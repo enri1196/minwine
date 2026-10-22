@@ -125,7 +125,7 @@ plan ntdll.dll NtQueryDefaultLocale|ZwQueryDefaultLocale|NtQueryDefaultUILanguag
 # console program reaches (UMS, enclaves, boot, drivers, power, TxF, WNF,
 # telemetry, CET, ARM64EC).
 plan ntdll.dll KiUserApcDispatcher|NtTestAlert|ZwTestAlert|KiUserCallbackDispatcher|NtCallbackReturn|ZwCallbackReturn|Ntdll*WndProc*|NtDisplayString|ZwDisplayString|NtDrawText|ZwDrawText   wontfix
-plan ntdll.dll NtVdmControl|ZwVdmControl|NtSetLdtEntries|ZwSetLdtEntries|*IoCompletion*|*WaitCompletionPacket*|*IoRing*|NtCancelIoFileEx|ZwCancelIoFileEx|Nt*FileScatter|Zw*FileScatter|Nt*FileGather|Zw*FileGather   wontfix
+plan ntdll.dll NtVdmControl|ZwVdmControl|NtSetLdtEntries|ZwSetLdtEntries|*WaitCompletionPacket*|*IoRing*|NtCancelIoFileEx|ZwCancelIoFileEx|Nt*FileScatter|Zw*FileScatter|Nt*FileGather|Zw*FileGather   wontfix
 plan ntdll.dll Rtl*Ums*|Rtlp*Ums*|*Enclave*|*NonVolatile*|*Wnf*|WinSqm*|RtlReportSqmEscalation|Sb*Procedure|ShipAssert*|*FeatureConfiguration*|*FeatureUsage*|RtlNotifyFeatureUsage   wontfix
 plan ntdll.dll *Boot*|*DriverEntr*|NtLoadDriver|ZwLoadDriver|NtUnloadDriver|ZwUnloadDriver|*Power*|*Wakeup*|NtShutdownSystem|ZwShutdownSystem|*LastKnownGood|*SystemEnvironmentValue*|NtIsSystemResumeAutomatic|ZwIsSystemResumeAutomatic   wontfix
 plan ntdll.dll *Transaction*|*Enlistment*|*ResourceManager*|NtCommitComplete|ZwCommitComplete|Nt*PrepareComplete|Zw*PrepareComplete|NtRollbackComplete|ZwRollbackComplete|NtPropagation*|ZwPropagation*|NtSinglePhaseReject|ZwSinglePhaseReject|Rtl*RXact*   wontfix
@@ -149,6 +149,8 @@ plan ntdll.dll Rtl*BoundaryDescriptor|*PrivateNamespace|RtlQueryTokenHostIdAsUlo
 plan ntdll.dll Nt*AuditAlarm|Zw*AuditAlarm|NtPrivilege*|ZwPrivilege*|Nt*SigningLevel*|Zw*SigningLevel*|NtRevertContainerImpersonation|ZwRevertContainerImpersonation   later
 # Object namespace.
 plan ntdll.dll Nt*DirectoryObject*|Zw*DirectoryObject*|Nt*SymbolicLinkObject|Zw*SymbolicLinkObject|Nt*PermanentObject|Zw*PermanentObject|Nt*TemporaryObject|Zw*TemporaryObject|NtCompareObjects|ZwCompareObjects   later
+# Completion ports: what kernel32's CreateIoCompletionPort and friends sit on.
+plan ntdll.dll Nt*IoCompletion*|Zw*IoCompletion*                            later
 # Timers and the thread pool's worker factories.
 plan ntdll.dll Nt*Timer*|Zw*Timer*|Nt*WorkerFactory*|Zw*WorkerFactory*|RtlSetThreadPoolStartFunc   later
 # Child processes, fibers, process/thread odds and ends.
@@ -229,7 +231,7 @@ plan kernel*.dll LoadString*|SHLoadIndirectString                               
 # GUI, 16/32-bit, setting system state) and OS internals no console program
 # reaches (packaged apps, appcompat, enclaves, UMS, tape, TxF, firmware,
 # power, AWE, terminal server, WER internals).
-plan kernel*.dll QueueUserAPC*|CancelIo|CancelIoEx|CancelSynchronousIo|CreateIoCompletionPort|GetQueuedCompletionStatus*|PostQueuedCompletionStatus|BindIoCompletionCallback|*IoRing*   wontfix
+plan kernel*.dll QueueUserAPC*|CancelIoEx|CancelSynchronousIo|BindIoCompletionCallback|*IoRing*   wontfix
 plan kernel*.dll RegisterWaitForInputIdle|SetMessageWaitingIndicator|GetIntegratedDisplaySize|*VDM*|RegisterWow*|RaiseInvalid16BitExeError|BaseIsDosApplication|CmdBatNotification|UTRegister|UTUnRegister   wontfix
 plan kernel*.dll *Package*|*ApplicationUserModelId*|AppPolicy*|AppX*|GetStateFolder|GetSystemAppDataKey|OpenState*|CloseState|*Enclave*|*Ums*|*Tape*|*Transacted*|FindFirstStream*|FindNextStream*   wontfix
 plan kernel*.dll Base*|Quirk*|Werp*|CeipIsOptedIn|*OOBE*|*Termsrv*|RegKrn*|NotifyMountMgr|InstallELAMCertificateInfo|IsNativeVhdBoot|CheckElevation*|CheckForReadOnlyResource*|LoadAppInitDlls|TokenBinding*   wontfix
@@ -238,9 +240,10 @@ plan kernel*.dll *PhysicalPages*|*Firmware*|*Power*|*WakeupRequest*|RequestDevic
 # Later, by family. No catch-all: a name new to the reference must get a
 # rule before `api-status --strict` passes (D25). `--corpus` promotes any of
 # these that a target program needs.
-# Overlapped-result queries: overlapped I/O is a non-goal, but two corpus
-# programs import GetOverlappedResult statically, so it stays open (D25).
-plan kernel*.dll GetOverlappedResult*                                       later
+# Overlapped I/O is a non-goal, but corpus programs import these statically
+# (fd, sqlite3: GetOverlappedResult; fd: CancelIo; gojq: the completion-port
+# trio, which Go's runtime poller uses), so they stay open (D25).
+plan kernel*.dll GetOverlappedResult*|CancelIo|CreateIoCompletionPort|GetQueuedCompletionStatus*|PostQueuedCompletionStatus   later
 # Activation contexts and security.
 plan kernel*.dll *ActCtx*|*BoundaryDescriptor*|*PrivateNamespace*|CheckTokenCapability|CheckTokenMembershipEx|GetAppContainer*|AddResourceAttributeAce|AddScopedPolicyIDAce   later
 plan kernel*.dll CheckAllowDecryptedRemoteDestinationPolicy|*SigningLevel|*ProtectedPolicy|CompareObjectHandles|EncodeRemotePointer|DecodeRemotePointer   later

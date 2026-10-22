@@ -195,6 +195,13 @@ Plan §5.1 made planning every core-tier function part of M1. The new `api/scope
 
 **No catch-all for core-tier DLLs.** A first draft ended ntdll and kernel32 with `plan ... * later`. That was rejected: a name added when the reference is regenerated would silently become `later` instead of failing `--strict`. With explicit families it fails CI until someone assigns it (checked by adding a fake ntdll export). Writing the families out also caught five functions the catch-all had misfiled as `later`: `NtdllDefWindowProc_A/W` (GUI), `RtlRemoteCall` (another thread's context) and `ReplacePartitionUnit`/`RequestDeviceWakeup` (hardware) are `wontfix`.
 
-**`GetOverlappedResult(Ex)` is `later`, not `wontfix`.** Overlapped I/O is a non-goal, but two corpus programs import `GetOverlappedResult` statically. A static import only matters if it is called (M4 binds it to a terminating thunk), and `later` keeps the door open if a corpus run reaches it. The rest of the overlapped group (completion ports, `CancelIo*`, APCs) stays `wontfix`.
+**Overlapped-I/O functions that corpus programs import are `later`, not `wontfix`.** Overlapped I/O is a non-goal: it would make the broker keep guest buffer and `IO_STATUS_BLOCK` addresses across calls, against plan §4.3. But corpus programs statically import some of the group:
+
+- fd and sqlite3 import `GetOverlappedResult`, and fd imports `CancelIo`;
+- gojq imports `CreateIoCompletionPort`, `GetQueuedCompletionStatusEx` and `PostQueuedCompletionStatus`, because Go's runtime poller is built on a completion port.
+
+These, plus `GetQueuedCompletionStatus` and the ntdll `Nt*IoCompletion*` calls under them, are `later`. A completion port with no files attached is just a broker-side queue with post and wait, like an M6 event, and keeps no guest pointers across calls. If the M8 corpus run shows gojq reaching it, adding one is a plan change to discuss first.
+
+The rest of the group stays `wontfix`: APCs (`QueueUserAPC*`, which would mean injecting code into guest threads), `CancelIoEx`, `CancelSynchronousIo`, `BindIoCompletionCallback`, wait completion packets and I/O rings. No corpus program imports any of them.
 
 Result: 0 unplanned in the core tier. `cargo xtask ci` runs `api-status --strict`.

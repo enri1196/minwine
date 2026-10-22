@@ -30,8 +30,8 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | M7 | 150 | 0 | 0 | 0 | 0 | 150 |
 | M8 | 5310 | 0 | 0 | 0 | 0 | 5310 |
 | M9 | 0 | 0 | 0 | 0 | 0 | 0 |
-| later | 2305 | 0 | 0 | 0 | 0 | 2305 |
-| wontfix | 706 | 0 | 0 | 0 | 0 | 706 |
+| later | 2329 | 0 | 0 | 0 | 0 | 2329 |
+| wontfix | 682 | 0 | 0 | 0 | 0 | 682 |
 
 ## Later tier
 
