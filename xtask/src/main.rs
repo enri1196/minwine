@@ -1,0 +1,170 @@
+//! `cargo xtask <command>`: project automation. Run `cargo xtask help`.
+
+mod apiref;
+mod checks;
+mod coverage;
+mod defs;
+mod guest;
+mod oracle;
+mod util;
+
+use std::path::PathBuf;
+use std::process::{Command, ExitCode};
+
+use util::Result;
+
+const HELP: &str = "\
+cargo xtask <command>
+
+API coverage
+  api-status [--check] [--strict] [--write]   coverage report against api/reference (text, or --write api/STATUS.md)
+  api-status --list <dll-glob> [--target M4] [--status missing]
+                                              one line per function: dll, name, target, status
+  api-status --corpus <dir> [--top N]         per-program import coverage + most-needed missing functions
+  api-ref import-mingw <mingw-w64 checkout>   regenerate api/reference/exports-x64.tsv
+  api-ref import-syscalls <windows-syscalls checkout>
+                                              regenerate api/reference/nt-syscalls-x64.tsv
+
+Builds
+  guest-dlls [--release]                      build guest-dlls/ into target/guest/system32/
+  guest-progs                                 build tests/guest-progs/*.c with $MINGW_CC
+  oracle [--wine <path>] [case...]            record golden outputs under Wine
+
+Checks
+  check-lints                                 unsafe-code lint levels of every crate
+  check-guest-unsafe                          unsafe confinement in guest DLL sources
+  check-guest-binaries                        imports/exports of built guest DLLs
+  ci                                          fmt, clippy, tests, check-lints, check-guest-unsafe, api-status --check
+";
+
+fn report(errs: Vec<String>, what: &str) -> Result<()> {
+    if errs.is_empty() {
+        println!("{what}: ok");
+        Ok(())
+    } else {
+        for e in &errs {
+            eprintln!("error: {e}");
+        }
+        Err(format!("{what}: {} error(s)", errs.len()))
+    }
+}
+
+fn take_value(args: &mut Vec<String>, flag: &str) -> Option<String> {
+    let i = args.iter().position(|a| a == flag)?;
+    args.remove(i);
+    (i < args.len()).then(|| args.remove(i))
+}
+
+fn take_flag(args: &mut Vec<String>, flag: &str) -> bool {
+    match args.iter().position(|a| a == flag) {
+        Some(i) => {
+            args.remove(i);
+            true
+        }
+        None => false,
+    }
+}
+
+fn no_more(args: &[String]) -> Result<()> {
+    if args.is_empty() { Ok(()) } else { Err(format!("unexpected arguments: {args:?}")) }
+}
+
+fn api_status(mut args: Vec<String>) -> Result<()> {
+    let root = util::root();
+    let m = coverage::Model::load(&root)?;
+    if let Some(dir) = take_value(&mut args, "--corpus") {
+        let top = take_value(&mut args, "--top").map(|t| t.parse().map_err(|_| "bad --top")).transpose()?.unwrap_or(30);
+        no_more(&args)?;
+        print!("{}", coverage::corpus(&m, &PathBuf::from(dir), top)?);
+        return Ok(());
+    }
+    if let Some(dll) = take_value(&mut args, "--list") {
+        let target = take_value(&mut args, "--target");
+        let status = take_value(&mut args, "--status");
+        no_more(&args)?;
+        print!("{}", coverage::list(&m, &dll, target.as_deref(), status.as_deref())?);
+        return Ok(());
+    }
+    let check = take_flag(&mut args, "--check");
+    let strict = take_flag(&mut args, "--strict");
+    let write = take_flag(&mut args, "--write");
+    no_more(&args)?;
+    if check || strict {
+        report(coverage::check(&m, strict), "api-status --check")?;
+        let md = coverage::render_markdown(&m);
+        let current = util::read(&root.join(coverage::STATUS_MD)).unwrap_or_default();
+        if md != current {
+            return Err(format!("{} is out of date: run `cargo xtask api-status --write`", coverage::STATUS_MD));
+        }
+        println!("{}", coverage::status_counts(&m));
+        return Ok(());
+    }
+    if write {
+        util::write(&root.join(coverage::STATUS_MD), &coverage::render_markdown(&m))?;
+        println!("wrote {}", coverage::STATUS_MD);
+    } else {
+        print!("{}", coverage::render_text(&m));
+    }
+    Ok(())
+}
+
+fn ci() -> Result<()> {
+    let root = util::root();
+    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+    let c = |args: &[&str]| {
+        let mut cmd = Command::new(&cargo);
+        cmd.current_dir(&root).args(args);
+        util::run(&mut cmd)
+    };
+    c(&["fmt", "--all", "--", "--check"])?;
+    c(&["clippy", "--workspace", "--all-targets", "--", "-D", "warnings"])?;
+    c(&["test", "--workspace"])?;
+    report(checks::lints(&root), "check-lints")?;
+    report(checks::guest_unsafe(&root), "check-guest-unsafe")?;
+    api_status(vec!["--check".into()])
+}
+
+fn main() -> ExitCode {
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    if args.is_empty() {
+        print!("{HELP}");
+        return ExitCode::SUCCESS;
+    }
+    let cmd = args.remove(0);
+    let root = util::root();
+    let r = match cmd.as_str() {
+        "help" | "-h" | "--help" => {
+            print!("{HELP}");
+            Ok(())
+        }
+        "api-status" => api_status(args),
+        "api-ref" => match args.as_slice() {
+            [sub, path] if sub == "import-mingw" => apiref::import_mingw(&PathBuf::from(path)),
+            [sub, path] if sub == "import-syscalls" => apiref::import_syscalls(&PathBuf::from(path)),
+            _ => Err("usage: api-ref import-mingw|import-syscalls <checkout>".into()),
+        },
+        "guest-dlls" => {
+            let release = take_flag(&mut args, "--release");
+            no_more(&args).and_then(|()| guest::build_dlls(&root, release))
+        }
+        "guest-progs" => no_more(&args).and_then(|()| guest::build_progs(&root).map(|_| ())),
+        "oracle" => {
+            let wine = take_value(&mut args, "--wine");
+            oracle::run(&root, wine, &args)
+        }
+        "check-lints" => no_more(&args).and_then(|()| report(checks::lints(&root), "check-lints")),
+        "check-guest-unsafe" => no_more(&args).and_then(|()| report(checks::guest_unsafe(&root), "check-guest-unsafe")),
+        "check-guest-binaries" => {
+            no_more(&args).and_then(|()| checks::guest_binaries(&root)).and_then(|e| report(e, "check-guest-binaries"))
+        }
+        "ci" => no_more(&args).and_then(|()| ci()),
+        other => Err(format!("unknown command {other:?}; see `cargo xtask help`")),
+    };
+    match r {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("xtask: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}

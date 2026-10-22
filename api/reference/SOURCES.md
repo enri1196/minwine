@@ -1,0 +1,51 @@
+# Reference API lists
+
+Generated files. Do not edit by hand; regenerate with `cargo xtask api-ref`.
+
+| File | Source | Pinned commit | License of source |
+|---|---|---|---|
+| `exports-x64.tsv` | [mingw-w64](https://github.com/mingw-w64/mingw-w64) `mingw-w64-crt/lib64` + `lib-common` `.def` files, preprocessed for x86-64 | `dbbc8e99d9b85408f2c0a5565cb689c44eef0650` | Public domain (DISCLAIMER.PD); ZPL 2.1 for parts so marked |
+| `nt-syscalls-x64.tsv` | [j00ru/windows-syscalls](https://github.com/j00ru/windows-syscalls) `x64/csv/nt.csv` | `8a6806ac9148633e8afbbdb42e6002930b002741` | No license file; only function names and presence flags are kept |
+
+## What they contain
+
+- `exports-x64.tsv`: 1,169 DLLs and 98,883 exports, the union of everything
+  mingw-w64's import libraries know for x86-64. Columns: `dll`, `name`,
+  `kind` (`code`/`data`), `ordinal`, `forward`. Ordinal-only exports are
+  named `#N`. Subset variants (`*_windowsapp`, `*_onecore`) and include
+  fragments (`*-common`) are skipped, and `a == b` aliases record the real
+  export `b`.
+- `nt-syscalls-x64.tsv`: 506 NT syscall names across all x64 builds, 473 of
+  them present in the target build (Windows 10 22H2, 10.0.19045). Columns:
+  `name`, `in_target`, `in_latest`, `first_seen`. Windows' syscall numbers
+  are deliberately not kept: ours are defined in `crates/nt-types`.
+
+## Known gaps
+
+- **kernelbase.dll has no list.** mingw-w64 ships no import library for it.
+  kernel32's list covers the functions kernel32 forwards to kernelbase.
+  Closing the gap needs an export dump of a real `kernelbase.dll`.
+- **msvcp140.dll has no list** (the C++ standard library). Add one when the
+  corpus needs it.
+- **The lists are a union across Windows versions**, not exactly 10.0.19045.
+  A function may be listed that the target build lacks, or the reverse.
+  Diffing against a real 19045 export dump would close this.
+- **Undocumented exports** that no import library declares are missing.
+  The corpus report (`cargo xtask api-status --corpus`) shows any that real
+  programs import.
+
+## Regenerating
+
+```sh
+git clone https://github.com/mingw-w64/mingw-w64 /tmp/mingw-w64
+git -C /tmp/mingw-w64 checkout <commit>
+cargo xtask api-ref import-mingw /tmp/mingw-w64        # needs a C preprocessor (cc -E)
+
+git clone https://github.com/j00ru/windows-syscalls /tmp/windows-syscalls
+cargo xtask api-ref import-syscalls /tmp/windows-syscalls
+
+cargo xtask api-status --write && cargo xtask api-status --check
+```
+
+Review the diff, update the commits in the table above, and commit both the
+lists and `api/STATUS.md`.

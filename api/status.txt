@@ -1,0 +1,24 @@
+# Status of every function our guest DLLs export directly.
+# See docs/api-coverage.md. Checked by `cargo xtask api-status --check`.
+#
+#   <dll> <name> <status> [tests=<id>,<id>]
+#
+# status: stub | partial | implemented | tested
+#   stub         exported, fails closed (e.g. returns STATUS_NOT_IMPLEMENTED)
+#   partial      works for a documented subset (say which in a comment)
+#   implemented  complete for our scope, no automated test yet
+#   tested       complete and covered by the listed tests (required)
+#
+# Forwarders (kernel32 -> kernelbase) and API set contracts are not listed:
+# they take the status of their target. Functions we do not export are
+# `missing` automatically.
+
+# ntdll: syscall stubs. They build a RawCall and call through the gate page;
+# nothing behind the gate handles them until M3, so they are stubs.
+ntdll.dll NtTerminateProcess    stub
+ntdll.dll NtWriteFile           stub
+
+# kernelbase: thin wrappers. Not loadable until the M3/M4 loader exists.
+kernelbase.dll GetLastError     implemented   # reads TEB.LastErrorValue (gs:[0x68])
+kernelbase.dll SetLastError     implemented   # writes TEB.LastErrorValue
+kernelbase.dll ExitProcess      partial       # NtTerminateProcess only; no DLL_PROCESS_DETACH until M4

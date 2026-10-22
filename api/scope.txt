@@ -1,0 +1,137 @@
+# API scope: which DLLs we track, and which milestone each function targets.
+# See docs/api-coverage.md. Checked by `cargo xtask api-status --check`.
+#
+#   tier  <dll-glob>                 core | later | out      (first match wins; default out)
+#   plan  <dll-glob> <name-glob>     M0..M9 | later | wontfix | host
+#                                    (first match wins; default unplanned; `host` = use the
+#                                    target of the contract's host DLL from api/apiset.txt)
+#   noref <dll>                      our DLL with no reference list (expected)
+#
+# Globs: case-insensitive, `*` `?`, and `|` alternation. Order matters: put
+# specific rules before broad ones. API set contracts with no rule of their
+# own also inherit the target of their host DLL (api/apiset.txt).
+#
+# The goal for the core tier is zero `unplanned`: every known function gets
+# a milestone, `later`, or `wontfix`. `cargo xtask api-status --strict`
+# enforces that once we get there.
+
+# ------------------------------------------------------------------ tiers
+tier ntdll.dll                     core
+tier kernel32.dll                  core
+tier kernelbase.dll                core
+tier ucrtbase.dll                  core
+tier vcruntime140.dll              core
+tier api-ms-win-crt-*              core
+tier api-ms-win-core-*             core
+
+tier msvcrt.dll                    later
+tier advapi32.dll                  later
+tier bcrypt.dll                    later
+tier ws2_32.dll                    later
+tier shell32.dll                   later
+tier shlwapi.dll                   later
+tier ole32.dll                     later
+tier oleaut32.dll                  later
+tier user32.dll                    later
+tier gdi32.dll                     later
+tier version.dll                   later
+tier api-ms-win-*                  later
+
+# kernelbase has no mingw-w64 import library; kernel32's list covers it.
+# (msvcp140 has none either: add it with `noref` when the corpus needs it.)
+noref kernelbase.dll
+
+# ------------------------------------------------------- API set contracts
+plan api-ms-win-crt-*|api-ms-win-core-*  *                                  host
+plan api-ms-win-*|ext-ms-win-*           *                                  later
+
+# ------------------------------------------------------------------ ntdll
+plan ntdll.dll Wow64*|RtlWow64*|*Wow64*                                     wontfix
+plan ntdll.dll Nt*UserProcess|Zw*UserProcess|Nt*CreateProcess*|Zw*CreateProcess*   later
+
+# M3: gateway v0, Rtl basics (plan M3)
+plan ntdll.dll NtTerminateProcess|ZwTerminateProcess                        M3
+plan ntdll.dll NtClose|ZwClose                                              M3
+plan ntdll.dll Nt*File|Zw*File|NtQueryAttributesFile|ZwQueryAttributesFile|NtQueryFullAttributesFile|ZwQueryFullAttributesFile   M3
+plan ntdll.dll Nt*VirtualMemory|Zw*VirtualMemory                            M3
+plan ntdll.dll NtQueryInformationProcess|ZwQueryInformationProcess|NtQuerySystemInformation|ZwQuerySystemInformation   M3
+plan ntdll.dll LdrLoadDll|LdrGetDllHandle|LdrGetProcedureAddress            M3
+plan ntdll.dll Rtl*Heap*                                                    M3
+plan ntdll.dll Rtl*CriticalSection*                                         M3
+plan ntdll.dll Rtl*UnicodeString*|Rtl*AnsiString*|Rtl*OemString*|RtlInitString*|RtlCopyString|RtlCompareString|RtlEqualString   M3
+plan ntdll.dll RtlMultiByteToUnicode*|RtlUnicodeToMultiByte*|RtlUTF8ToUnicodeN|RtlUnicodeToUTF8N|RtlUpcaseUnicodeChar|RtlDowncaseUnicodeChar   M3
+plan ntdll.dll RtlNtStatusToDosError*|RtlGetLastWin32Error|RtlSetLastWin32Error*|RtlGetCurrentPeb   M3
+
+# M4: loader completion, process environment
+plan ntdll.dll Ldr*                                                         M4
+plan ntdll.dll RtlDosPathNameToNtPathName*|RtlGetFullPathName*|RtlDetermineDosPathNameType*|RtlIsDosDeviceName*|Rtl*CurrentDirectory*   M4
+plan ntdll.dll Rtl*Environment*                                             M4
+plan ntdll.dll RtlGetVersion|RtlGetNtVersionNumbers|RtlVerifyVersionInfo|RtlQueryPerformance*|Rtl*Time*|NtQueryPerformanceCounter|ZwQueryPerformanceCounter|NtQuerySystemTime|ZwQuerySystemTime   M4
+plan ntdll.dll RtlImageNtHeader*|RtlImageDirectoryEntryToData|RtlImageRvaToVa|RtlFindExportedRoutineByName   M4
+plan ntdll.dll Nt*Information*|Zw*Information*|NtDuplicateObject|ZwDuplicateObject|NtQueryObject|ZwQueryObject   M4
+
+# M6: threads and synchronisation
+plan ntdll.dll Nt*Thread*|Zw*Thread*                                        M6
+plan ntdll.dll Nt*Event*|Zw*Event*|Nt*Mutant*|Zw*Mutant*|Nt*Semaphore*|Zw*Semaphore*|NtWaitFor*|ZwWaitFor*   M6
+plan ntdll.dll NtDelayExecution|ZwDelayExecution|NtYieldExecution|ZwYieldExecution   M6
+plan ntdll.dll Rtl*SRWLock*|Rtl*ConditionVariable*|RtlWaitOnAddress|RtlWakeAddress*|Rtl*InitOnce*|Rtl*RunOnce*   M6
+plan ntdll.dll Rtl*Fls*|RtlTls*|RtlUserThreadStart|RtlExitUserThread        M6
+
+# M7: SEH
+plan ntdll.dll Rtl*Exception*|RtlVirtualUnwind*|RtlUnwind*|RtlCaptureContext*|RtlLookupFunctionEntry|RtlRestoreContext   M7
+plan ntdll.dll RtlPcToFileHeader|Rtl*FunctionTable*|Rtl*VectoredExceptionHandler|Rtl*VectoredContinueHandler   M7
+plan ntdll.dll KiUserExceptionDispatcher|NtRaiseException|ZwRaiseException|NtContinue|ZwContinue|__C_specific_handler|_setjmp*|_local_unwind|longjmp   M7
+
+# M8: the CRT subset ntdll exports
+plan ntdll.dll _*|mem*|str*|wcs*|*printf*|*scanf|ato*|to*|is*|isw*|qsort|bsearch|abs|labs|strtol|strtoul|sin|cos|tan|atan|ceil|floor|fabs|log|pow|sqrt   M8
+
+# Later: registry, security, ALPC, ETW, debugging, thread pools, sections
+plan ntdll.dll Nt*Key*|Zw*Key*|Rtl*Registry*                                later
+plan ntdll.dll Nt*Token*|Zw*Token*|Rtl*Sid*|Rtl*Acl*|Rtl*Ace*|Rtl*Security*|Nt*Security*|Zw*Security*|NtAccessCheck*|ZwAccessCheck*   later
+plan ntdll.dll Alpc*|Nt*Alpc*|Zw*Alpc*|Nt*Port*|Zw*Port*|Csr*              later
+plan ntdll.dll Etw*|Evt*|Wer*|Dbg*|Nt*Debug*|Zw*Debug*|Pss*                 later
+plan ntdll.dll Tp*|RtlRegisterWait|RtlDeregisterWait*|RtlQueueWorkItem|RtlCreateTimer*|RtlDeleteTimer*|RtlUpdateTimer   later
+plan ntdll.dll Nt*Section*|Zw*Section*|Nt*ViewOfSection*|Zw*ViewOfSection*  later
+plan ntdll.dll Nt*Job*|Zw*Job*|Nt*Process*|Zw*Process*                      later
+
+# ------------------------------------------------- kernel32 + kernelbase
+# kernel*.dll matches both; API set contracts hosted by kernelbase inherit these.
+plan kernel*.dll IsWow64Process*                                            M4
+plan kernel*.dll *Wow64*                                                    wontfix
+
+# M4 (plan M4): files, memory, heap, TLS, errors, modules, environment, console, time
+plan kernel*.dll ExitProcess|TerminateProcess|GetCurrentProcess*|GetCurrentThread|GetCurrentThreadId|GetStartupInfo*   M4
+plan kernel*.dll CloseHandle|DuplicateHandle|GetHandleInformation|SetHandleInformation|IsDebuggerPresent|OutputDebugString*   M4
+plan kernel*.dll *File*|*Directory*|GetFullPathName*|GetLongPathName*|GetShortPathName*|GetTempPath*|GetTempFileName*|SearchPath*   M4
+plan kernel*.dll Heap*|GetProcessHeap*|Local*|Global*|Virtual*                M4
+plan kernel*.dll Tls*|Fls*                                                  M4
+plan kernel*.dll *LastError*|SetErrorMode|GetErrorMode|SetThreadErrorMode|GetThreadErrorMode|FormatMessage*   M4
+plan kernel*.dll GetModule*|LoadLibrary*|FreeLibrary*|GetProcAddress|*DllDirector*|DisableThreadLibraryCalls|LoadPackagedLibrary   M4
+plan kernel*.dll *Environment*|GetCommandLine*                              M4
+plan kernel*.dll GetStdHandle|SetStdHandle|*Console*                        M4
+plan kernel*.dll QueryPerformance*|GetSystemTime*|GetTickCount*|*FileTime*|GetLocalTime|SetLocalTime|*TimeZone*|SystemTimeToTzSpecificLocalTime*   M4
+plan kernel*.dll GetVersion*|VerifyVersionInfo*|IsProcessorFeaturePresent|GetSystemInfo|GetNativeSystemInfo|GetLogicalProcessorInformation*|GetComputerName*   M4
+plan kernel*.dll MultiByteToWideChar|WideCharToMultiByte|GetACP|GetOEMCP|GetCPInfo*|IsValidCodePage|lstr*   M4
+plan kernel*.dll IsBadReadPtr|IsBadWritePtr|IsBadCodePtr|IsBadStringPtr*   M4
+
+# M6: threads and synchronisation
+plan kernel*.dll Sleep*|SwitchToThread|*Thread*|*Event*|*Mutex*|*Semaphore*|WaitFor*|SignalObjectAndWait   M6
+plan kernel*.dll *CriticalSection*|*SRWLock*|*ConditionVariable*|*InitOnce*|WaitOnAddress|WakeByAddress*|*Interlocked*   M6
+
+# M7: SEH
+plan kernel*.dll *Exception*|RtlUnwind*|RtlVirtualUnwind|RtlLookupFunctionEntry|RtlCaptureContext*|RtlPcToFileHeader|RtlRestoreContext|RaiseException|*UnhandledExceptionFilter|*VectoredExceptionHandler|*VectoredContinueHandler   M7
+
+# M8: locale and NLS (CRT dependencies), resources
+plan kernel*.dll *Locale*|*NLS*|*Calendar*|*Date*|*Number*|*Currency*|CompareString*|LCMapString*|GetStringType*|FoldString*|*Geo*|EnumSystemCodePages*   M8
+plan kernel*.dll FindResource*|LoadResource|LockResource|SizeofResource|FreeResource|EnumResource*   M8
+
+# Later
+plan kernel*.dll *Process*|*Pipe*|*Mailslot*|*Job*|*Fiber*|*Atom*|*Debug*|*Comm*|*Timer*|*Threadpool*|*Pool*   later
+
+# ------------------------------------------------------- CRT (plan M8)
+plan ucrtbase.dll _exec*|_wexec*|_spawn*|_wspawn*|system|_wsystem|_popen|_wpopen|_pclose   later
+plan ucrtbase.dll *                                                          M8
+plan vcruntime140.dll *                                                      M8
+
+# --------------------------------------------- later tier: whole DLLs
+plan msvcrt.dll|advapi32.dll|bcrypt.dll|ws2_32.dll|shell32.dll|shlwapi.dll|ole32.dll|oleaut32.dll|user32.dll|gdi32.dll|version.dll *   later

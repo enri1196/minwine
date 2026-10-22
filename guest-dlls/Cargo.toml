@@ -1,0 +1,34 @@
+# Guest DLL workspace (plan §3.1). Separate from the host workspace because
+# the target (x86_64-pc-windows-gnu) and panic strategy (abort) differ.
+# Build with `cargo xtask guest-dlls` from the repository root.
+[workspace]
+resolver = "3"
+members = ["guest-build", "guest-common", "ntdll", "kernelbase", "kernel32"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.97"
+publish = false
+
+# Guest DLLs are outside the TCB and must dereference caller pointers, so
+# unsafe is allowed, but confined to ptr.rs / imports.rs (checked by
+# `cargo xtask check-guest-unsafe`) and always documented.
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+undocumented_unsafe_blocks = "deny"
+
+[workspace.dependencies]
+nt-types = { path = "../crates/nt-types" }
+guest-common = { path = "guest-common" }
+guest-build = { path = "guest-build" }
+
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
+opt-level = 2
+debug = "line-tables-only"

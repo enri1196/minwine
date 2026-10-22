@@ -1,0 +1,8 @@
+; Exports of our ntdll.dll. This file is the source of truth for the API
+; coverage report (`cargo xtask api-status`) and is checked against the
+; built DLL (`cargo xtask check-guest-binaries`). Every direct export needs
+; an entry in api/status.txt.
+LIBRARY ntdll.dll
+EXPORTS
+NtTerminateProcess
+NtWriteFile

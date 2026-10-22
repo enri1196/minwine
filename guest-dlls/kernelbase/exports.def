@@ -1,0 +1,7 @@
+; Exports of our kernelbase.dll. Source of truth for the coverage report;
+; every direct export needs an entry in api/status.txt.
+LIBRARY kernelbase.dll
+EXPORTS
+ExitProcess
+GetLastError
+SetLastError

@@ -1,0 +1,13 @@
+[package]
+name = "pe"
+description = "PE32+ parsing, validation and layout on Vec<u8>. Relocation and import binding arrive in M1."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+goblin.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,16 @@
+[package]
+name = "gateway"
+description = "NtGateway: the security boundary. InProcessGateway now, RingGateway in M5."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+nt-types.workspace = true
+nt-abi.workspace = true
+guest-mem.workspace = true
+broker.workspace = true
+
+[lints]
+workspace = true

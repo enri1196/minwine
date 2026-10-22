@@ -1,0 +1,165 @@
+//! `cargo xtask oracle`: record golden outputs by running the guest test
+//! programs under a pinned Wine (plan M0). Wine is a test oracle only, never
+//! a dependency; CI compares against the committed golden files and never
+//! needs Wine.
+//!
+//! Case layout:
+//!
+//! ```text
+//! tests/conformance/<case>/case.txt      exe = hello.exe
+//!                                        args = one two        (optional, whitespace-split)
+//!                                        stdin = input.txt     (optional, relative to the case dir)
+//! tests/conformance/<case>/expected/     stdout, stderr, exit, work/** (written by this command)
+//! ```
+//!
+//! Determinism: fresh prefix per invocation, `WINEDEBUG=-all`,
+//! `LANG=C.UTF-8`, `TZ=UTC`, Windows version `win10`, stdout/stderr
+//! redirected to files (never a tty). Unix exit statuses are 8 bits, so
+//! `exit` holds the low byte of the Windows exit code; tests that need the
+//! full code must print it.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use crate::util::{self, Result, data_lines};
+
+struct Case {
+    name: String,
+    dir: PathBuf,
+    exe: String,
+    args: Vec<String>,
+    stdin: Option<PathBuf>,
+}
+
+fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
+    let mut cases = Vec::new();
+    let base = root.join("tests/conformance");
+    let mut dirs: Vec<PathBuf> = std::fs::read_dir(&base)
+        .map_err(|e| e.to_string())?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.join("case.txt").is_file())
+        .collect();
+    dirs.sort();
+    for dir in dirs {
+        let name = dir.file_name().unwrap().to_string_lossy().into_owned();
+        if !only.is_empty() && !only.contains(&name) {
+            continue;
+        }
+        let text = util::read(&dir.join("case.txt"))?;
+        let (mut exe, mut args, mut stdin) = (None, Vec::new(), None);
+        for (n, l) in data_lines(&text) {
+            let (k, v) = l.split_once('=').ok_or(format!("{name}/case.txt:{n}: expected key = value"))?;
+            match k.trim() {
+                "exe" => exe = Some(v.trim().to_string()),
+                "args" => args = v.split_whitespace().map(String::from).collect(),
+                "stdin" => stdin = Some(dir.join(v.trim())),
+                other => return Err(format!("{name}/case.txt:{n}: unknown key {other:?}")),
+            }
+        }
+        let exe = exe.ok_or(format!("{name}/case.txt: missing exe"))?;
+        cases.push(Case { name, dir, exe, args, stdin });
+    }
+    Ok(cases)
+}
+
+fn copy_tree(src: &Path, dst: &Path) -> Result<()> {
+    for f in util::walk(src) {
+        let rel = f.strip_prefix(src).unwrap();
+        let to = dst.join(rel);
+        std::fs::create_dir_all(to.parent().unwrap()).map_err(|e| e.to_string())?;
+        std::fs::copy(&f, &to).map_err(|e| format!("{}: {e}", f.display()))?;
+    }
+    Ok(())
+}
+
+pub fn run(root: &Path, wine: Option<String>, only: &[String]) -> Result<()> {
+    let wine = wine.or_else(|| std::env::var("WINE").ok()).unwrap_or_else(|| "wine".into());
+    let wineserver = std::env::var("WINESERVER").unwrap_or_else(|_| "wineserver".into());
+    let version = util::output(Command::new(&wine).arg("--version"))?;
+    println!("oracle: {}", version.trim());
+
+    let cases = load_cases(root, only)?;
+    if cases.is_empty() {
+        return Err("no conformance cases selected".into());
+    }
+    let prefix = root.join("target/oracle/prefix");
+    let _ = std::fs::remove_dir_all(&prefix);
+    std::fs::create_dir_all(&prefix).map_err(|e| e.to_string())?;
+    let env = |c: &mut Command| {
+        c.env("WINEPREFIX", &prefix)
+            .env("WINEARCH", "win64")
+            .env("WINEDEBUG", "-all")
+            .env("WINEDLLOVERRIDES", "mscoree,mshtml=")
+            .env("LANG", "C.UTF-8")
+            .env("LC_ALL", "C.UTF-8")
+            .env("TZ", "UTC")
+            .env_remove("DISPLAY")
+            .env_remove("WAYLAND_DISPLAY");
+    };
+    let mut c = Command::new(&wine);
+    env(&mut c);
+    util::run(c.args(["wineboot", "-i"]).stdout(Stdio::null()).stderr(Stdio::null()))?;
+    let mut c = Command::new(&wine);
+    env(&mut c);
+    util::run(
+        c.args([
+            "reg",
+            "add",
+            r"HKEY_CURRENT_USER\Software\Wine",
+            "/v",
+            "Version",
+            "/t",
+            "REG_SZ",
+            "/d",
+            "win10",
+            "/f",
+        ])
+        .stdout(Stdio::null()),
+    )?;
+    let mut c = Command::new(&wineserver);
+    env(&mut c);
+    util::run(c.arg("-w"))?;
+
+    let progs = root.join("target/guest-progs");
+    for case in &cases {
+        let drive_c = prefix.join("drive_c");
+        let (work, app) = (drive_c.join("work"), drive_c.join("app"));
+        let _ = std::fs::remove_dir_all(&work);
+        let _ = std::fs::remove_dir_all(&app);
+        std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
+        std::fs::create_dir_all(&app).map_err(|e| e.to_string())?;
+        let exe_src = progs.join(&case.exe);
+        std::fs::copy(&exe_src, app.join(&case.exe))
+            .map_err(|e| format!("{}: {e} (run `cargo xtask guest-progs` first)", exe_src.display()))?;
+
+        let expected = case.dir.join("expected");
+        let _ = std::fs::remove_dir_all(&expected);
+        std::fs::create_dir_all(&expected).map_err(|e| e.to_string())?;
+        let stdout = std::fs::File::create(expected.join("stdout")).map_err(|e| e.to_string())?;
+        let stderr = std::fs::File::create(expected.join("stderr")).map_err(|e| e.to_string())?;
+        let stdin = match &case.stdin {
+            Some(p) => Stdio::from(std::fs::File::open(p).map_err(|e| format!("{}: {e}", p.display()))?),
+            None => Stdio::null(),
+        };
+        let mut c = Command::new(&wine);
+        env(&mut c);
+        let st = c
+            .arg(format!(r"C:\app\{}", case.exe))
+            .args(&case.args)
+            .current_dir(&work)
+            .stdin(stdin)
+            .stdout(stdout)
+            .stderr(stderr)
+            .status()
+            .map_err(|e| e.to_string())?;
+        let code = st.code().ok_or(format!("{}: killed by a signal", case.name))?;
+        util::write(&expected.join("exit"), &format!("{code}\n"))?;
+        copy_tree(&work, &expected.join("work"))?;
+        println!("{}: exit {code}", case.name);
+    }
+    let mut c = Command::new(&wineserver);
+    env(&mut c);
+    let _ = c.arg("-k").status();
+    Ok(())
+}

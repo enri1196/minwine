@@ -1,0 +1,6 @@
+/target
+/guest-dlls/target
+/api/.cache
+*.swp
+.DS_Store
+/tests/corpus/bin

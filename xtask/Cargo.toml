@@ -1,0 +1,14 @@
+[package]
+name = "xtask"
+description = "Project automation: guest builds, CI checks, API coverage, Wine oracle."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+goblin.workspace = true
+nt-types.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,19 @@
+[package]
+name = "guest-common"
+description = "Runtime pieces linked into every guest DLL: entry point, mem intrinsics, panic handler, gate call, TEB access."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+# no_std with its own panic handler: the std test harness cannot link it.
+test = false
+doctest = false
+bench = false
+
+[dependencies]
+nt-types.workspace = true
+
+[lints]
+workspace = true

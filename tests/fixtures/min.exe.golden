@@ -1,0 +1,12 @@
+kind            exe
+preferred_base  0x140000000
+entry_rva       0x1000
+size_of_image   0x4000
+size_of_headers 0x400
+alignment       section=0x1000 file=0x200
+subsystem       3
+dll_chars       0x8160
+stack           reserve=0x100000 commit=0x1000
+section .text    rva=0x01000 vsize=0x00011 raw=0x00400+0x00200 r-x
+section .rdata   rva=0x02000 vsize=0x0001c raw=0x00600+0x00200 r--
+section .data    rva=0x03000 vsize=0x00004 raw=0x00000+0x00000 rw-

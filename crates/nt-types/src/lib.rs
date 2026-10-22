@@ -1,0 +1,43 @@
+//! Types shared between the host and the guest DLLs.
+//!
+//! This crate is `no_std` and has no dependencies so that the guest DLL
+//! workspace (target `x86_64-pc-windows-gnu`, `panic = "abort"`) can use it
+//! unchanged. Everything here describes the guest-visible ABI: changing a
+//! value is an ABI break and must be recorded in `docs/abi.md`.
+
+#![no_std]
+
+pub mod layout;
+pub mod status;
+pub mod syscall;
+
+pub use status::NtStatus;
+pub use syscall::{Class, MAX_ARGS, RawCall, SYSCALLS, SyscallDesc, Sysno};
+
+/// A guest handle value as the guest sees it.
+///
+/// Handle values are opaque integers. They are never host file descriptors
+/// (plan §8, invariant 4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[repr(transparent)]
+pub struct Handle(pub u64);
+
+impl Handle {
+    /// `NtCurrentProcess()`: `(HANDLE)-1`.
+    pub const CURRENT_PROCESS: Handle = Handle(u64::MAX);
+    /// `NtCurrentThread()`: `(HANDLE)-2`.
+    pub const CURRENT_THREAD: Handle = Handle(u64::MAX - 1);
+    /// The null handle.
+    pub const NULL: Handle = Handle(0);
+
+    /// True for the two pseudo-handles the broker understands.
+    pub const fn is_pseudo(self) -> bool {
+        self.0 == Self::CURRENT_PROCESS.0 || self.0 == Self::CURRENT_THREAD.0
+    }
+
+    /// Negative values other than the pseudo-handles are always invalid
+    /// (plan M3, handle table rules).
+    pub const fn is_negative(self) -> bool {
+        (self.0 as i64) < 0
+    }
+}

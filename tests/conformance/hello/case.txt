@@ -1,0 +1,3 @@
+# M0 hello world (plan M0 exit criterion). Golden files in expected/ are
+# recorded with `cargo xtask oracle hello` under the pinned Wine.
+exe = hello.exe

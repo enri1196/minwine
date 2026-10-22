@@ -1,0 +1,12 @@
+# Corpus of real programs (plan M0 and M8). Pick 64-bit console programs that
+# create no child processes and use no network. Aim for five or more now and
+# about 20 by M8.
+#
+# Binaries are not committed. Put them under tests/corpus/bin/ (gitignored)
+# and check the hashes, then:
+#   cargo xtask api-status --corpus tests/corpus/bin
+#
+# columns: name  crt(ucrt|msvcrt|none)  sha256  source-url
+#
+# example:
+# rg.exe   ucrt   <sha256>   https://github.com/BurntSushi/ripgrep/releases/...

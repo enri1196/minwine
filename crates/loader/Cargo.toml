@@ -1,0 +1,10 @@
+[package]
+name = "loader"
+description = "Guest-process loader: module graph, API sets, PEB/TEB/LDR, LoadLibrary, import thunks (M1, M4)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

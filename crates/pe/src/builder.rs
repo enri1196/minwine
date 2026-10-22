@@ -1,0 +1,126 @@
+//! A tiny PE32+ writer for tests. Produces structurally valid images that
+//! individual tests then corrupt.
+
+pub const SCN_CODE: u32 = 0x0000_0020 | 0x2000_0000 | 0x4000_0000; // CODE | EXECUTE | READ
+pub const SCN_RDATA: u32 = 0x0000_0040 | 0x4000_0000; // INITIALIZED_DATA | READ
+pub const SCN_DATA: u32 = 0x0000_0040 | 0x4000_0000 | 0x8000_0000; // + WRITE
+
+pub struct Sec {
+    pub name: &'static str,
+    pub rva: u32,
+    pub vsize: u32,
+    pub data: Vec<u8>,
+    pub chars: u32,
+}
+
+pub struct Builder {
+    pub machine: u16,
+    pub magic: u16,
+    pub image_base: u64,
+    pub entry: u32,
+    pub section_alignment: u32,
+    pub file_alignment: u32,
+    pub size_of_image: Option<u32>,
+    pub size_of_headers: u32,
+    pub dll: bool,
+    pub sections: Vec<Sec>,
+    pub dirs: [(u32, u32); 16],
+}
+
+impl Default for Builder {
+    fn default() -> Self {
+        Self {
+            machine: 0x8664,
+            magic: 0x20b,
+            image_base: 0x1_4000_0000,
+            entry: 0x1000,
+            section_alignment: 0x1000,
+            file_alignment: 0x200,
+            size_of_image: None,
+            size_of_headers: 0x400,
+            dll: false,
+            sections: vec![
+                Sec { name: ".text", rva: 0x1000, vsize: 0x10, data: vec![0xC3; 0x10], chars: SCN_CODE },
+                Sec { name: ".data", rva: 0x2000, vsize: 0x1800, data: b"DATA".to_vec(), chars: SCN_DATA },
+            ],
+            dirs: [(0, 0); 16],
+        }
+    }
+}
+
+fn put16(b: &mut [u8], o: usize, v: u16) {
+    b[o..o + 2].copy_from_slice(&v.to_le_bytes());
+}
+fn put32(b: &mut [u8], o: usize, v: u32) {
+    b[o..o + 4].copy_from_slice(&v.to_le_bytes());
+}
+fn put64(b: &mut [u8], o: usize, v: u64) {
+    b[o..o + 8].copy_from_slice(&v.to_le_bytes());
+}
+
+impl Builder {
+    pub fn build(&self) -> Vec<u8> {
+        let fa = self.file_alignment as usize;
+        let mut file = vec![0u8; self.size_of_headers as usize];
+        let mut raw = Vec::new();
+        for s in &self.sections {
+            let off = file.len().div_ceil(fa) * fa;
+            file.resize(off, 0);
+            raw.push((off as u32, s.data.len().div_ceil(fa) as u32 * fa as u32));
+            file.extend_from_slice(&s.data);
+        }
+        let end = file.len().div_ceil(fa) * fa;
+        file.resize(end, 0);
+
+        // DOS header.
+        file[0..2].copy_from_slice(b"MZ");
+        put32(&mut file, 0x3C, 0x40);
+        // PE signature + COFF header.
+        let pe = 0x40;
+        file[pe..pe + 4].copy_from_slice(b"PE\0\0");
+        let coff = pe + 4;
+        put16(&mut file, coff, self.machine);
+        put16(&mut file, coff + 2, self.sections.len() as u16);
+        put16(&mut file, coff + 16, 240);
+        put16(&mut file, coff + 18, 0x0022 | if self.dll { 0x2000 } else { 0 });
+        // Optional header (PE32+).
+        let o = coff + 20;
+        put16(&mut file, o, self.magic);
+        put32(&mut file, o + 16, self.entry);
+        put64(&mut file, o + 24, self.image_base);
+        put32(&mut file, o + 32, self.section_alignment);
+        put32(&mut file, o + 36, self.file_alignment);
+        put16(&mut file, o + 40, 6);
+        put16(&mut file, o + 48, 6);
+        let last_end = self.sections.iter().map(|s| s.rva + s.vsize).max().unwrap_or(0);
+        let soi =
+            self.size_of_image.unwrap_or_else(|| last_end.div_ceil(self.section_alignment) * self.section_alignment);
+        put32(&mut file, o + 56, soi);
+        put32(&mut file, o + 60, self.size_of_headers);
+        put16(&mut file, o + 68, 3); // console
+        put16(&mut file, o + 70, 0x8160); // high-entropy VA | dynamic base | NX | terminal server aware
+        put64(&mut file, o + 72, 0x10_0000);
+        put64(&mut file, o + 80, 0x1000);
+        put64(&mut file, o + 88, 0x10_0000);
+        put64(&mut file, o + 96, 0x1000);
+        put32(&mut file, o + 108, 16);
+        for (i, (rva, size)) in self.dirs.iter().enumerate() {
+            put32(&mut file, o + 112 + i * 8, *rva);
+            put32(&mut file, o + 116 + i * 8, *size);
+        }
+        // Section table.
+        let mut t = o + 240;
+        for (s, (off, rsize)) in self.sections.iter().zip(&raw) {
+            let mut name = [0u8; 8];
+            name[..s.name.len()].copy_from_slice(s.name.as_bytes());
+            file[t..t + 8].copy_from_slice(&name);
+            put32(&mut file, t + 8, s.vsize);
+            put32(&mut file, t + 12, s.rva);
+            put32(&mut file, t + 16, *rsize);
+            put32(&mut file, t + 20, *off);
+            put32(&mut file, t + 36, s.chars);
+            t += 40;
+        }
+        file
+    }
+}

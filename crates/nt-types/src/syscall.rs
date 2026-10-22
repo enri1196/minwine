@@ -1,0 +1,167 @@
+//! The call record that crosses the gate, and the syscall table.
+//!
+//! Syscall numbers are **our own** and stable (plan §4.1). They have nothing
+//! to do with Windows' per-build syscall numbers, which guests must never
+//! rely on. Rules:
+//!
+//! - Never renumber or reuse a number. Retired calls keep their slot.
+//! - Every entry's name must exist in `api/reference/nt-syscalls-x64.tsv`
+//!   (checked by `cargo xtask api-status --check`).
+//! - `argc` is the exact Win64 argument count of the Nt function. The decoder
+//!   rejects a `RawCall` whose `argc` differs.
+
+/// Maximum number of arguments a call can carry.
+pub const MAX_ARGS: usize = 16;
+
+/// The fixed-size record an ntdll stub builds on the guest stack and passes
+/// through the gate page. This is the only thing that crosses the gateway;
+/// decoding happens on the broker side (plan §4.1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub struct RawCall {
+    pub nr: u32,
+    pub argc: u32,
+    pub args: [u64; MAX_ARGS],
+}
+
+impl RawCall {
+    /// Size of the record in guest memory and on the ring.
+    pub const SIZE: usize = 8 + 8 * MAX_ARGS;
+
+    pub const fn new(nr: Sysno, args: &[u64]) -> Self {
+        let mut a = [0u64; MAX_ARGS];
+        let mut i = 0;
+        while i < args.len() && i < MAX_ARGS {
+            a[i] = args[i];
+            i += 1;
+        }
+        Self { nr: nr as u32, argc: args.len() as u32, args: a }
+    }
+
+    /// Serialize for the ring (little-endian, no padding).
+    pub fn to_bytes(&self) -> [u8; Self::SIZE] {
+        let mut out = [0u8; Self::SIZE];
+        out[0..4].copy_from_slice(&self.nr.to_le_bytes());
+        out[4..8].copy_from_slice(&self.argc.to_le_bytes());
+        for (i, a) in self.args.iter().enumerate() {
+            out[8 + i * 8..16 + i * 8].copy_from_slice(&a.to_le_bytes());
+        }
+        out
+    }
+
+    /// Deserialize a record that was copied out of guest-writable memory.
+    /// Callers must copy the bytes first, then call this (plan §4.3).
+    pub fn from_bytes(b: &[u8; Self::SIZE]) -> Self {
+        let u32_at = |o: usize| u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]);
+        let mut args = [0u64; MAX_ARGS];
+        for (i, a) in args.iter_mut().enumerate() {
+            let o = 8 + i * 8;
+            let mut w = [0u8; 8];
+            w.copy_from_slice(&b[o..o + 8]);
+            *a = u64::from_le_bytes(w);
+        }
+        Self { nr: u32_at(0), argc: u32_at(4), args }
+    }
+}
+
+/// Where a call is handled (plan §2, principle 2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Class {
+    /// Handled in the guest process: address space, image mapping, thread
+    /// mechanics. Not a security boundary.
+    Local,
+    /// Forwarded through `NtGateway` to the broker. The security boundary.
+    Broker,
+}
+
+macro_rules! syscalls {
+    ($( $nr:literal $name:ident $class:ident $argc:literal ; )*) => {
+        /// Our syscall numbers.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        #[repr(u32)]
+        pub enum Sysno { $( $name = $nr, )* }
+
+        /// The syscall table: number, NT name, class and argument count.
+        pub const SYSCALLS: &[SyscallDesc] = &[
+            $( SyscallDesc { nr: Sysno::$name, name: stringify!($name), class: Class::$class, argc: $argc }, )*
+        ];
+    };
+}
+
+/// One row of the syscall table.
+#[derive(Clone, Copy, Debug)]
+pub struct SyscallDesc {
+    pub nr: Sysno,
+    pub name: &'static str,
+    pub class: Class,
+    pub argc: u32,
+}
+
+// nr  name                         class   argc
+syscalls! {
+    1  NtTerminateProcess           Broker  2;
+    2  NtWriteFile                  Broker  9;
+    3  NtReadFile                   Broker  9;
+    4  NtCreateFile                 Broker  11;
+    5  NtClose                      Broker  1;
+    6  NtQueryInformationFile       Broker  5;
+    7  NtSetInformationFile         Broker  5;
+    8  NtQueryInformationProcess    Broker  5;
+    9  NtQuerySystemInformation     Broker  4;
+    10 NtAllocateVirtualMemory      Local   6;
+    11 NtFreeVirtualMemory          Local   4;
+    12 NtProtectVirtualMemory       Local   5;
+    13 NtQueryVirtualMemory         Local   6;
+}
+
+impl Sysno {
+    /// Look up a number from a `RawCall`. Unknown numbers yield `None`, which
+    /// the dispatcher turns into `STATUS_NOT_IMPLEMENTED`.
+    pub fn from_raw(nr: u32) -> Option<Self> {
+        SYSCALLS.iter().find(|d| d.nr as u32 == nr).map(|d| d.nr)
+    }
+
+    pub fn desc(self) -> &'static SyscallDesc {
+        // The table is generated from the same macro input as the enum, so
+        // every variant has exactly one row.
+        match SYSCALLS.iter().find(|d| d.nr == self) {
+            Some(d) => d,
+            None => unreachable!(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn table_is_consistent() {
+        for (i, a) in SYSCALLS.iter().enumerate() {
+            assert!(a.nr as u32 != 0, "0 is reserved as invalid");
+            assert!(a.argc as usize <= MAX_ARGS, "{} has too many args", a.name);
+            assert!(a.name.starts_with("Nt"), "{} must be an Nt* name", a.name);
+            for b in &SYSCALLS[i + 1..] {
+                assert_ne!(a.nr as u32, b.nr as u32, "duplicate number");
+                assert_ne!(a.name, b.name, "duplicate name");
+            }
+        }
+    }
+
+    #[test]
+    fn lookup() {
+        assert_eq!(Sysno::from_raw(2), Some(Sysno::NtWriteFile));
+        assert_eq!(Sysno::from_raw(0), None);
+        assert_eq!(Sysno::from_raw(u32::MAX), None);
+        assert_eq!(Sysno::NtWriteFile.desc().argc, 9);
+        assert_eq!(Sysno::NtAllocateVirtualMemory.desc().class, Class::Local);
+    }
+
+    #[test]
+    fn raw_call_roundtrip() {
+        let c = RawCall::new(Sysno::NtClose, &[0x44]);
+        assert_eq!(c.argc, 1);
+        assert_eq!(RawCall::from_bytes(&c.to_bytes()), c);
+        assert_eq!(core::mem::size_of::<RawCall>(), RawCall::SIZE);
+    }
+}

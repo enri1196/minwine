@@ -1,0 +1,17 @@
+[package]
+name = "cli"
+description = "The minwine command."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "minwine"
+path = "src/main.rs"
+
+[dependencies]
+pe.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,19 @@
+[package]
+name = "sys"
+description = "The only host crate allowed to contain unsafe code (audited). Linux x86-64 only."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# Deliberately NOT `workspace = true`: this crate may use unsafe code, but
+# every unsafe block needs a `// SAFETY:` comment and unsafe fns must not
+# contain implicit unsafe operations. `cargo xtask check-lints` verifies
+# that only this crate opts out.
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+missing_debug_implementations = "warn"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"
+multiple_unsafe_ops_per_block = "deny"

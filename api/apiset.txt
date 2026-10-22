@@ -1,0 +1,16 @@
+# API set contract -> host DLL. First match wins.
+#   <contract-glob> <host-dll>
+#
+# Used by the coverage report (a contract's functions take the status of
+# the host's functions) and, from M1, by the loader's API set resolution.
+#
+# The api-ms-win-crt-* mapping is fixed by the Universal CRT. The core
+# mappings below follow Windows 10, where most core contracts are hosted by
+# kernelbase.dll. They are an approximation: replace this table with a dump
+# of apisetschema.dll from a real Windows 10 22H2 install before M1 relies on
+# it (see docs/api-coverage.md, "Open items").
+
+api-ms-win-crt-*                                ucrtbase.dll
+
+api-ms-win-core-rtlsupport-*                    ntdll.dll
+api-ms-win-core-*                               kernelbase.dll

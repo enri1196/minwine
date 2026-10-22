@@ -1,0 +1,40 @@
+# Host workspace. The guest DLLs live in a separate workspace under guest-dlls/
+# because they target x86_64-pc-windows-gnu with panic=abort (plan §3.1).
+[workspace]
+resolver = "3"
+members = ["crates/*", "xtask"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.97"
+publish = false
+
+# Plan §2 principle 4: every host crate except `sys` opts into these with
+# `[lints] workspace = true`. `cargo xtask check-lints` enforces that.
+[workspace.lints.rust]
+unsafe_code = "forbid"
+unsafe_op_in_unsafe_fn = "deny"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+undocumented_unsafe_blocks = "deny"
+
+[workspace.dependencies]
+goblin = { version = "0.10", default-features = false, features = ["std", "pe32", "pe64"] }
+
+nt-types = { path = "crates/nt-types" }
+nt-abi = { path = "crates/nt-abi" }
+guest-mem = { path = "crates/guest-mem" }
+pe = { path = "crates/pe" }
+broker = { path = "crates/broker" }
+gateway = { path = "crates/gateway" }
+loader = { path = "crates/loader" }
+runtime = { path = "crates/runtime" }
+sys = { path = "crates/sys" }
+
+[profile.dev]
+panic = "unwind"
+
+[profile.release]
+debug = "line-tables-only"

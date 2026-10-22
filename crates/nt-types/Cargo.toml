@@ -1,0 +1,10 @@
+[package]
+name = "nt-types"
+description = "NT types shared by the host and the guest DLLs: NTSTATUS, RawCall, syscall table, guest struct layouts."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

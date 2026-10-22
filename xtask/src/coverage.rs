@@ -1,0 +1,801 @@
+//! `cargo xtask api-status`: API coverage against the reference lists.
+//!
+//! Inputs (all plain text, see `docs/api-coverage.md`):
+//! - `api/reference/exports-x64.tsv`: every known export (generated).
+//! - `api/reference/nt-syscalls-x64.tsv`: every known NT syscall (generated).
+//! - `api/scope.txt`: tier per DLL and target milestone per function.
+//! - `api/apiset.txt`: API set contract -> host DLL.
+//! - `api/status.txt`: status of each function our DLLs export.
+//! - `guest-dlls/*/exports.def`: what our DLLs export (the source of truth).
+//!
+//! A function's status is derived, never guessed: not exported by our DLL
+//! means `missing`; exported with no status entry is a `--check` error;
+//! forwarders and API set contracts take the status of their target.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+
+use crate::apiref::{EXPORTS_TSV, SYSCALLS_TSV};
+use crate::defs;
+use crate::util::{self, Result, data_lines, glob};
+
+pub const SCOPE: &str = "api/scope.txt";
+pub const APISET: &str = "api/apiset.txt";
+pub const STATUS: &str = "api/status.txt";
+pub const STATUS_MD: &str = "api/STATUS.md";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Tier {
+    Core,
+    Later,
+    Out,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Target {
+    M(u8),
+    Later,
+    WontFix,
+    Unplanned,
+    /// Only in `api/scope.txt`: take the target of the contract's host DLL.
+    Host,
+}
+
+impl Target {
+    fn parse(s: &str) -> Option<Self> {
+        match s {
+            "later" => Some(Target::Later),
+            "wontfix" => Some(Target::WontFix),
+            "unplanned" => Some(Target::Unplanned),
+            "host" => Some(Target::Host),
+            m if m.len() == 2 && m.starts_with('M') => m[1..].parse().ok().map(Target::M),
+            _ => None,
+        }
+    }
+    fn label(self) -> String {
+        match self {
+            Target::M(n) => format!("M{n}"),
+            Target::Later => "later".into(),
+            Target::WontFix => "wontfix".into(),
+            Target::Unplanned => "unplanned".into(),
+            Target::Host => "host".into(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Status {
+    Missing,
+    Stub,
+    Partial,
+    Implemented,
+    Tested,
+}
+
+impl Status {
+    const ALL: [Status; 5] = [Status::Tested, Status::Implemented, Status::Partial, Status::Stub, Status::Missing];
+    fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "stub" => Status::Stub,
+            "partial" => Status::Partial,
+            "implemented" => Status::Implemented,
+            "tested" => Status::Tested,
+            _ => return None,
+        })
+    }
+    fn label(self) -> &'static str {
+        match self {
+            Status::Missing => "missing",
+            Status::Stub => "stub",
+            Status::Partial => "partial",
+            Status::Implemented => "implemented",
+            Status::Tested => "tested",
+        }
+    }
+    /// Usable by a program: partial or better.
+    fn usable(self) -> bool {
+        self >= Status::Partial
+    }
+}
+
+#[derive(Debug)]
+struct StatusEntry {
+    status: Status,
+    tests: Vec<String>,
+    line: usize,
+}
+
+#[derive(Debug)]
+struct GuestDll {
+    def_path: PathBuf,
+    /// name -> forward target (`None` for a direct export).
+    exports: BTreeMap<String, Option<String>>,
+}
+
+#[derive(Debug, Default)]
+pub struct Model {
+    /// dll -> export names (reference).
+    reference: BTreeMap<String, BTreeSet<String>>,
+    /// (name, in_target, in_latest)
+    syscalls: Vec<(String, bool, bool)>,
+    tiers: Vec<(String, Tier)>,
+    plans: Vec<(String, String, Target)>,
+    noref: Vec<String>,
+    apisets: Vec<(String, String)>,
+    status: BTreeMap<(String, String), StatusEntry>,
+    guest: BTreeMap<String, GuestDll>,
+    /// Parse errors found while loading (reported by `--check`).
+    load_errors: Vec<String>,
+}
+
+pub fn is_contract(dll: &str) -> bool {
+    dll.starts_with("api-ms-") || dll.starts_with("ext-ms-")
+}
+
+impl Model {
+    pub fn load(root: &Path) -> Result<Model> {
+        let mut m = Model::default();
+        let text = util::read(&root.join(EXPORTS_TSV))?;
+        for (_, l) in data_lines(&text) {
+            let mut c = l.split('\t');
+            if let (Some(dll), Some(name)) = (c.next(), c.next()) {
+                m.reference.entry(dll.to_string()).or_default().insert(name.to_string());
+            }
+        }
+        let text = util::read(&root.join(SYSCALLS_TSV))?;
+        for (_, l) in data_lines(&text) {
+            let c: Vec<&str> = l.split('\t').collect();
+            if c.len() >= 3 {
+                m.syscalls.push((c[0].to_string(), c[1] == "y", c[2] == "y"));
+            }
+        }
+
+        let text = util::read(&root.join(SCOPE))?;
+        for (n, l) in data_lines(&text) {
+            let t: Vec<&str> = l.split_whitespace().collect();
+            match t.as_slice() {
+                ["tier", dll, tier] => {
+                    let tier = match *tier {
+                        "core" => Tier::Core,
+                        "later" => Tier::Later,
+                        "out" => Tier::Out,
+                        _ => {
+                            m.load_errors.push(format!("{SCOPE}:{n}: unknown tier {tier:?}"));
+                            continue;
+                        }
+                    };
+                    m.tiers.push((dll.to_string(), tier));
+                }
+                ["plan", dll, name, target] => match Target::parse(target) {
+                    Some(tg) => m.plans.push((dll.to_string(), name.to_string(), tg)),
+                    None => m.load_errors.push(format!("{SCOPE}:{n}: unknown target {target:?}")),
+                },
+                ["noref", dll] => m.noref.push(dll.to_string()),
+                _ => m.load_errors.push(format!("{SCOPE}:{n}: cannot parse {l:?}")),
+            }
+        }
+
+        let text = util::read(&root.join(APISET))?;
+        for (n, l) in data_lines(&text) {
+            match l.split_whitespace().collect::<Vec<_>>().as_slice() {
+                [contract, host] => m.apisets.push((contract.to_string(), defs::dll_name(host))),
+                _ => m.load_errors.push(format!("{APISET}:{n}: expected `<contract-glob> <host-dll>`")),
+            }
+        }
+
+        let text = util::read(&root.join(STATUS))?;
+        for (n, l) in data_lines(&text) {
+            let t: Vec<&str> = l.split_whitespace().collect();
+            if t.len() < 3 {
+                m.load_errors.push(format!("{STATUS}:{n}: expected `<dll> <name> <status> [tests=a,b]`"));
+                continue;
+            }
+            let Some(status) = Status::parse(t[2]) else {
+                m.load_errors.push(format!("{STATUS}:{n}: unknown status {:?}", t[2]));
+                continue;
+            };
+            let mut tests = Vec::new();
+            for extra in &t[3..] {
+                match extra.strip_prefix("tests=") {
+                    Some(v) => tests.extend(v.split(',').filter(|s| !s.is_empty()).map(String::from)),
+                    None => m.load_errors.push(format!("{STATUS}:{n}: unexpected field {extra:?}")),
+                }
+            }
+            let key = (defs::dll_name(t[0]), t[1].to_string());
+            if m.status.insert(key, StatusEntry { status, tests, line: n }).is_some() {
+                m.load_errors.push(format!("{STATUS}:{n}: duplicate entry for {} {}", t[0], t[1]));
+            }
+        }
+
+        for p in util::walk(&root.join("guest-dlls")) {
+            if p.file_name().is_some_and(|n| n == "exports.def") {
+                let d = defs::parse(&util::read(&p)?);
+                let Some(lib) = d.library else {
+                    m.load_errors.push(format!("{}: missing LIBRARY", p.display()));
+                    continue;
+                };
+                let exports = d.exports.into_iter().map(|e| (e.name, e.forward)).collect();
+                m.guest.insert(lib, GuestDll { def_path: p, exports });
+            }
+        }
+        Ok(m)
+    }
+
+    fn tier(&self, dll: &str) -> Tier {
+        self.tiers.iter().find(|(g, _)| glob(g, dll)).map(|(_, t)| *t).unwrap_or(Tier::Out)
+    }
+
+    fn contract_host(&self, dll: &str) -> Option<&str> {
+        self.apisets.iter().find(|(g, _)| glob(g, dll)).map(|(_, h)| h.as_str())
+    }
+
+    fn target(&self, dll: &str, name: &str) -> Target {
+        let own = self.plans.iter().find(|(d, n, _)| glob(d, dll) && glob(n, name)).map(|(_, _, t)| *t);
+        match (own, is_contract(dll), self.contract_host(dll)) {
+            (Some(Target::Host) | None, true, Some(host)) => self.target(host, name),
+            (Some(Target::Host) | None, _, _) => Target::Unplanned,
+            (Some(t), _, _) => t,
+        }
+    }
+
+    fn status_of(&self, dll: &str, name: &str) -> Status {
+        self.status_depth(dll, name, 0)
+    }
+
+    fn status_depth(&self, dll: &str, name: &str, depth: u32) -> Status {
+        if depth > 8 {
+            return Status::Missing;
+        }
+        if is_contract(dll)
+            && !self.guest.contains_key(dll)
+            && let Some(host) = self.contract_host(dll)
+        {
+            return self.status_depth(host, name, depth + 1);
+        }
+        let Some(g) = self.guest.get(dll) else { return Status::Missing };
+        match g.exports.get(name) {
+            None => Status::Missing,
+            Some(Some(fwd)) => match fwd.rsplit_once('.') {
+                Some((tdll, tname)) => self.status_depth(&defs::dll_name(tdll), tname, depth + 1),
+                None => Status::Missing,
+            },
+            Some(None) => {
+                self.status.get(&(dll.to_string(), name.to_string())).map(|e| e.status).unwrap_or(Status::Stub)
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- report
+
+#[derive(Default, Clone)]
+struct Row {
+    total: usize,
+    by_status: BTreeMap<Status, usize>,
+    by_target: BTreeMap<Target, usize>,
+    /// (target, status) for the per-milestone table.
+    cells: BTreeMap<(Target, Status), usize>,
+}
+
+impl Row {
+    fn add(&mut self, t: Target, s: Status) {
+        self.total += 1;
+        *self.by_status.entry(s).or_default() += 1;
+        *self.by_target.entry(t).or_default() += 1;
+        *self.cells.entry((t, s)).or_default() += 1;
+    }
+    fn n(&self, s: Status) -> usize {
+        self.by_status.get(&s).copied().unwrap_or(0)
+    }
+    fn merge(&mut self, o: &Row) {
+        self.total += o.total;
+        for (k, v) in &o.by_status {
+            *self.by_status.entry(*k).or_default() += v;
+        }
+        for (k, v) in &o.by_target {
+            *self.by_target.entry(*k).or_default() += v;
+        }
+        for (k, v) in &o.cells {
+            *self.cells.entry(*k).or_default() += v;
+        }
+    }
+}
+
+fn pct(a: usize, b: usize) -> String {
+    if b == 0 { "-".into() } else { format!("{:.1}%", a as f64 * 100.0 / b as f64) }
+}
+
+/// Group key: API set contracts are summarised per family
+/// (`api-ms-win-crt-*`); everything else per DLL.
+fn group_key(dll: &str) -> String {
+    if is_contract(dll) {
+        let parts: Vec<&str> = dll.splitn(5, '-').collect();
+        if parts.len() >= 4 {
+            return format!("{}-*", parts[..4].join("-"));
+        }
+    }
+    dll.to_string()
+}
+
+struct Report {
+    rows: BTreeMap<(Tier, String), Row>,
+}
+
+fn build_report(m: &Model) -> Report {
+    let mut rows: BTreeMap<(Tier, String), Row> = BTreeMap::new();
+    let mut seen: BTreeSet<(String, String)> = BTreeSet::new();
+    for (dll, names) in &m.reference {
+        let tier = m.tier(dll);
+        let key = group_key(dll);
+        for name in names {
+            // Within a contract family count each function once.
+            if is_contract(dll) && !seen.insert((key.clone(), name.clone())) {
+                continue;
+            }
+            let row = rows.entry((tier, key.clone())).or_default();
+            row.add(m.target(dll, name), m.status_of(dll, name));
+        }
+    }
+    Report { rows }
+}
+
+fn row_line(name: &str, r: &Row) -> String {
+    format!(
+        "| {name} | {} | {} | {} | {} | {} | {} | {} | {} |",
+        r.total,
+        r.n(Status::Tested),
+        r.n(Status::Implemented),
+        r.n(Status::Partial),
+        r.n(Status::Stub),
+        r.n(Status::Missing),
+        r.by_target.get(&Target::Unplanned).copied().unwrap_or(0),
+        pct(r.n(Status::Tested), r.total),
+    )
+}
+
+pub fn render_markdown(m: &Model) -> String {
+    let rep = build_report(m);
+    let mut s = String::new();
+    let _ = writeln!(s, "# API status\n");
+    let _ = writeln!(s, "Generated by `cargo xtask api-status --write`. Do not edit; see `docs/api-coverage.md`.\n");
+    let _ = writeln!(
+        s,
+        "Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` assigns a milestone yet.\n"
+    );
+
+    for (tier, title) in [(Tier::Core, "Core tier"), (Tier::Later, "Later tier")] {
+        let _ = writeln!(s, "## {title}\n");
+        let _ = writeln!(s, "| DLL | total | tested | implemented | partial | stub | missing | unplanned | % tested |");
+        let _ = writeln!(s, "|---|---:|---:|---:|---:|---:|---:|---:|---:|");
+        let mut sum = Row::default();
+        for ((t, name), r) in &rep.rows {
+            if *t == tier {
+                let _ = writeln!(s, "{}", row_line(name, r));
+                sum.merge(r);
+            }
+        }
+        let _ = writeln!(s, "{}\n", row_line("**total**", &sum));
+
+        if tier == Tier::Core {
+            let _ = writeln!(s, "### Core tier by target milestone\n");
+            let _ = writeln!(s, "| target | planned | tested | implemented | partial | stub | missing |");
+            let _ = writeln!(s, "|---|---:|---:|---:|---:|---:|---:|");
+            let mut targets: BTreeSet<Target> = sum.by_target.keys().copied().collect();
+            targets.extend((0..=9).map(Target::M));
+            for t in targets {
+                let c = |st| sum.cells.get(&(t, st)).copied().unwrap_or(0);
+                let _ = writeln!(
+                    s,
+                    "| {} | {} | {} | {} | {} | {} | {} |",
+                    t.label(),
+                    sum.by_target.get(&t).copied().unwrap_or(0),
+                    c(Status::Tested),
+                    c(Status::Implemented),
+                    c(Status::Partial),
+                    c(Status::Stub),
+                    c(Status::Missing),
+                );
+            }
+            let _ = writeln!(s);
+        }
+    }
+
+    let mut out_sum = Row::default();
+    let mut out_dlls = 0;
+    for ((t, _), r) in &rep.rows {
+        if *t == Tier::Out {
+            out_sum.merge(r);
+            out_dlls += 1;
+        }
+    }
+    let _ = writeln!(s, "## Out of scope\n");
+    let _ = writeln!(
+        s,
+        "{out_dlls} DLLs / API set families with {} exports are tracked in the reference but out of scope; \
+         {} of them are implemented by us.\n",
+        out_sum.total,
+        out_sum.total - out_sum.n(Status::Missing)
+    );
+
+    let in_target = m.syscalls.iter().filter(|s| s.1).count();
+    let ours: Vec<_> = nt_types::SYSCALLS.iter().collect();
+    let _ = writeln!(s, "## NT syscalls (gateway table)\n");
+    let _ = writeln!(
+        s,
+        "{} of {in_target} NT syscalls of the target build (10.0.19045) have a number in `nt-types` \
+         ({} known across all x64 builds).\n",
+        ours.len(),
+        m.syscalls.len()
+    );
+    let _ = writeln!(s, "| nr | syscall | class | argc |");
+    let _ = writeln!(s, "|---:|---|---|---:|");
+    for d in ours {
+        let _ = writeln!(s, "| {} | {} | {:?} | {} |", d.nr as u32, d.name, d.class, d.argc);
+    }
+    s
+}
+
+pub fn render_text(m: &Model) -> String {
+    let rep = build_report(m);
+    let mut s = String::new();
+    let _ = writeln!(
+        s,
+        "{:<34} {:>6} {:>7} {:>7} {:>7} {:>6} {:>8} {:>9} {:>8}",
+        "dll", "total", "tested", "impl", "partial", "stub", "missing", "unplanned", "%tested"
+    );
+    let mut last_tier = None;
+    for ((t, name), r) in &rep.rows {
+        if *t == Tier::Out {
+            continue;
+        }
+        if last_tier != Some(*t) {
+            let _ = writeln!(s, "-- {t:?} tier");
+            last_tier = Some(*t);
+        }
+        let _ = writeln!(
+            s,
+            "{:<34} {:>6} {:>7} {:>7} {:>7} {:>6} {:>8} {:>9} {:>8}",
+            name,
+            r.total,
+            r.n(Status::Tested),
+            r.n(Status::Implemented),
+            r.n(Status::Partial),
+            r.n(Status::Stub),
+            r.n(Status::Missing),
+            r.by_target.get(&Target::Unplanned).copied().unwrap_or(0),
+            pct(r.n(Status::Tested), r.total)
+        );
+    }
+    let out: usize = rep.rows.iter().filter(|((t, _), _)| *t == Tier::Out).map(|(_, r)| r.total).sum();
+    let _ = writeln!(s, "-- Out tier: {out} exports (see {STATUS_MD})");
+    s
+}
+
+/// `--list`: one line per function, filtered.
+pub fn list(m: &Model, dll_glob: &str, target: Option<&str>, status: Option<&str>) -> Result<String> {
+    let tf = target.map(|t| Target::parse(t).ok_or(format!("unknown target {t:?}"))).transpose()?;
+    let sf = status
+        .map(|s| {
+            if s == "missing" { Some(Status::Missing) } else { Status::parse(s) }.ok_or(format!("unknown status {s:?}"))
+        })
+        .transpose()?;
+    let mut s = String::new();
+    for (dll, names) in &m.reference {
+        if !glob(dll_glob, dll) {
+            continue;
+        }
+        for name in names {
+            let (t, st) = (m.target(dll, name), m.status_of(dll, name));
+            if tf.is_some_and(|x| x != t) || sf.is_some_and(|x| x != st) {
+                continue;
+            }
+            let _ = writeln!(s, "{dll}\t{name}\t{}\t{}", t.label(), st.label());
+        }
+    }
+    Ok(s)
+}
+
+/// `--check`: consistency of the hand-maintained files. Returns errors.
+pub fn check(m: &Model, strict: bool) -> Vec<String> {
+    let mut errs = m.load_errors.clone();
+
+    let ours: BTreeSet<&str> = m.guest.keys().map(String::as_str).collect();
+    for (dll, g) in &m.guest {
+        let has_ref = m.reference.contains_key(dll);
+        let noref = m.noref.iter().any(|n| glob(n, dll));
+        if !has_ref && !noref {
+            errs.push(format!(
+                "{}: {dll} has no reference export list; add `noref {dll}` to {SCOPE} if that is expected",
+                g.def_path.display()
+            ));
+        }
+        for (name, fwd) in &g.exports {
+            match fwd {
+                None => match m.status.get(&(dll.clone(), name.clone())) {
+                    None => errs.push(format!("{}: export {name} has no entry in {STATUS}", g.def_path.display())),
+                    Some(e) if e.status == Status::Tested && e.tests.is_empty() => {
+                        errs.push(format!("{STATUS}:{}: {dll} {name} is `tested` but lists no tests=", e.line))
+                    }
+                    Some(_) => {}
+                },
+                Some(f) => {
+                    let tdll = f.rsplit_once('.').map(|(d, _)| defs::dll_name(d)).unwrap_or_default();
+                    if !ours.contains(tdll.as_str()) {
+                        errs.push(format!(
+                            "{}: {name} forwards to {f}, which is not one of our DLLs",
+                            g.def_path.display()
+                        ));
+                    }
+                }
+            }
+            if has_ref && !m.reference[dll].contains(name) {
+                errs.push(format!("{}: {dll} {name} is not in the reference list (typo?)", g.def_path.display()));
+            }
+        }
+    }
+    for ((dll, name), e) in &m.status {
+        let direct = m.guest.get(dll).and_then(|g| g.exports.get(name)).is_some_and(Option::is_none);
+        if !direct {
+            errs.push(format!("{STATUS}:{}: {dll} {name} is not a direct export of our {dll}", e.line));
+        }
+    }
+
+    let known: BTreeMap<&str, bool> = m.syscalls.iter().map(|(n, t, _)| (n.as_str(), *t)).collect();
+    for d in nt_types::SYSCALLS {
+        match known.get(d.name) {
+            Some(true) => {}
+            Some(false) => errs.push(format!("nt-types: {} is not a syscall in the target build", d.name)),
+            None => errs.push(format!("nt-types: {} is not a known NT syscall", d.name)),
+        }
+    }
+
+    for (g, _) in &m.tiers {
+        if !m.reference.keys().any(|d| glob(g, d)) && !m.noref.iter().any(|n| glob(g, n)) {
+            errs.push(format!("{SCOPE}: tier pattern {g:?} matches no DLL"));
+        }
+    }
+    for (g, _) in &m.apisets {
+        if !m.reference.keys().any(|d| glob(g, d)) {
+            errs.push(format!("{APISET}: pattern {g:?} matches no contract"));
+        }
+    }
+
+    if strict {
+        for (dll, names) in &m.reference {
+            if m.tier(dll) != Tier::Core {
+                continue;
+            }
+            let n = names.iter().filter(|n| m.target(dll, n) == Target::Unplanned).count();
+            if n > 0 {
+                errs.push(format!("--strict: {dll}: {n} core-tier exports have no target milestone"));
+            }
+        }
+    }
+    errs
+}
+
+// ---------------------------------------------------------------- corpus
+
+/// Imports of one PE file: (dll, name or `#ordinal`), including delay-load.
+fn imports_of(bytes: &[u8]) -> Result<Vec<(String, String)>> {
+    let mut opts = goblin::pe::options::ParseOptions::default();
+    opts.parse_attribute_certificates = false;
+    opts.parse_resources = false;
+    opts.parse_tls_data = false;
+    let pe = goblin::pe::PE::parse_with_opts(bytes, &opts).map_err(|e| e.to_string())?;
+    let mut out: Vec<(String, String)> = pe
+        .imports
+        .iter()
+        .map(|i| {
+            let name = match i.name.strip_prefix("ORDINAL ") {
+                Some(o) => format!("#{o}"),
+                None => i.name.to_string(),
+            };
+            (defs::dll_name(i.dll), name)
+        })
+        .collect();
+    out.extend(delay_imports(bytes, &pe));
+    out.sort();
+    out.dedup();
+    Ok(out)
+}
+
+/// goblin does not parse the delay-load directory; do it here (bounded).
+fn delay_imports(bytes: &[u8], pe: &goblin::pe::PE) -> Vec<(String, String)> {
+    let Some(dir) = pe.header.optional_header.and_then(|o| o.data_directories.get_delay_import_descriptor().copied())
+    else {
+        return Vec::new();
+    };
+    let rva_to_off = |rva: u64| -> Option<usize> {
+        pe.sections.iter().find_map(|s| {
+            let (va, size) = (s.virtual_address as u64, s.size_of_raw_data.max(s.virtual_size) as u64);
+            (rva >= va && rva < va + size).then(|| (rva - va + s.pointer_to_raw_data as u64) as usize)
+        })
+    };
+    let u32_at = |o: usize| bytes.get(o..o + 4).map(|b| u32::from_le_bytes(b.try_into().unwrap()));
+    let u64_at = |o: usize| bytes.get(o..o + 8).map(|b| u64::from_le_bytes(b.try_into().unwrap()));
+    let cstr_at = |o: usize| -> Option<String> {
+        let b = bytes.get(o..)?;
+        let end = b.iter().take(512).position(|&c| c == 0)?;
+        Some(String::from_utf8_lossy(&b[..end]).into_owned())
+    };
+    let mut out = Vec::new();
+    let Some(mut d) = rva_to_off(dir.virtual_address as u64) else { return out };
+    for _ in 0..256 {
+        let (Some(attrs), Some(name_rva), Some(int_rva)) = (u32_at(d), u32_at(d + 4), u32_at(d + 16)) else { break };
+        if name_rva == 0 {
+            break;
+        }
+        // attrs bit 0 set: RVAs (all x64 images); otherwise VAs.
+        let fix = |v: u64| if attrs & 1 == 1 { v } else { v.wrapping_sub(pe.image_base) };
+        let Some(dll) = rva_to_off(fix(name_rva as u64)).and_then(cstr_at) else { break };
+        if let Some(mut t) = rva_to_off(fix(int_rva as u64)) {
+            for _ in 0..65536 {
+                let Some(thunk) = u64_at(t) else { break };
+                if thunk == 0 {
+                    break;
+                }
+                let name = if thunk & (1 << 63) != 0 {
+                    Some(format!("#{}", thunk & 0xFFFF))
+                } else {
+                    rva_to_off(fix(thunk & 0x7FFF_FFFF)).and_then(|o| cstr_at(o + 2))
+                };
+                if let Some(n) = name {
+                    out.push((defs::dll_name(&dll), n));
+                }
+                t += 8;
+            }
+        }
+        d += 32;
+    }
+    out
+}
+
+pub fn corpus(m: &Model, dir: &Path, top: usize) -> Result<String> {
+    let files: Vec<PathBuf> = util::walk(dir)
+        .into_iter()
+        .filter(|p| {
+            p.extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| e.eq_ignore_ascii_case("exe") || e.eq_ignore_ascii_case("dll"))
+        })
+        .collect();
+    // DLLs shipped with the corpus are the programs' own, not system APIs.
+    let own: BTreeSet<String> =
+        files.iter().filter_map(|p| p.file_name().and_then(|n| n.to_str()).map(defs::dll_name)).collect();
+    let mut s = String::new();
+    let mut blockers: BTreeMap<(String, String), usize> = BTreeMap::new();
+    let _ = writeln!(s, "{:<40} {:>8} {:>8} {:>8}", "program", "imports", "usable", "%");
+    for f in &files {
+        let rel = f.strip_prefix(dir).unwrap_or(f).display().to_string();
+        let bytes = std::fs::read(f).map_err(|e| format!("{}: {e}", f.display()))?;
+        let imports = match imports_of(&bytes) {
+            Ok(v) => v,
+            Err(e) => {
+                let _ = writeln!(s, "{rel:<40} (unparseable: {e})");
+                continue;
+            }
+        };
+        let system: Vec<_> = imports.into_iter().filter(|(d, _)| !own.contains(d)).collect();
+        let usable = system.iter().filter(|(d, n)| m.status_of(d, n).usable()).count();
+        for (d, n) in system.iter().filter(|(d, n)| !m.status_of(d, n).usable()) {
+            *blockers.entry((d.clone(), n.clone())).or_default() += 1;
+        }
+        let _ = writeln!(s, "{rel:<40} {:>8} {:>8} {:>8}", system.len(), usable, pct(usable, system.len()));
+    }
+    let mut ranked: Vec<_> = blockers.into_iter().collect();
+    ranked.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    let _ = writeln!(s, "\nmost-needed missing functions (programs blocked):");
+    for ((d, n), c) in ranked.into_iter().take(top) {
+        let _ = writeln!(s, "{c:>5}  {d}!{n}  [target {}]", m.target(&d, &n).label());
+    }
+    Ok(s)
+}
+
+pub fn status_counts(m: &Model) -> String {
+    let rep = build_report(m);
+    let mut core = Row::default();
+    for ((t, _), r) in &rep.rows {
+        if *t == Tier::Core {
+            core.merge(r);
+        }
+    }
+    let parts: Vec<String> = Status::ALL.iter().map(|s| format!("{} {}", core.n(*s), s.label())).collect();
+    format!("core tier: {} exports: {}", core.total, parts.join(", "))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn model() -> Model {
+        let mut m = Model::default();
+        m.reference.insert("ntdll.dll".into(), ["NtClose", "NtWriteFile"].iter().map(|s| s.to_string()).collect());
+        m.reference.insert("kernel32.dll".into(), ["ExitProcess", "Beep"].iter().map(|s| s.to_string()).collect());
+        m.reference.insert("api-ms-win-core-processthreads-l1-1-0.dll".into(), ["ExitProcess".to_string()].into());
+        m.tiers = vec![("*".into(), Tier::Core)];
+        m.plans =
+            vec![("ntdll.dll".into(), "Nt*".into(), Target::M(3)), ("kernel32.dll".into(), "*".into(), Target::M(4))];
+        m.apisets = vec![("api-ms-win-core-*".into(), "kernelbase.dll".into())];
+        m.guest.insert(
+            "ntdll.dll".into(),
+            GuestDll { def_path: "n".into(), exports: [("NtWriteFile".to_string(), None)].into() },
+        );
+        m.guest.insert(
+            "kernelbase.dll".into(),
+            GuestDll { def_path: "kb".into(), exports: [("ExitProcess".to_string(), None)].into() },
+        );
+        m.guest.insert(
+            "kernel32.dll".into(),
+            GuestDll {
+                def_path: "k32".into(),
+                exports: [("ExitProcess".to_string(), Some("kernelbase.ExitProcess".to_string()))].into(),
+            },
+        );
+        m.status.insert(
+            ("ntdll.dll".into(), "NtWriteFile".into()),
+            StatusEntry { status: Status::Tested, tests: vec!["t".into()], line: 1 },
+        );
+        m.status.insert(
+            ("kernelbase.dll".into(), "ExitProcess".into()),
+            StatusEntry { status: Status::Implemented, tests: vec![], line: 2 },
+        );
+        m.noref = vec!["kernelbase.dll".into()];
+        m
+    }
+
+    #[test]
+    fn status_resolution() {
+        let m = model();
+        assert_eq!(m.status_of("ntdll.dll", "NtWriteFile"), Status::Tested);
+        assert_eq!(m.status_of("ntdll.dll", "NtClose"), Status::Missing);
+        assert_eq!(m.status_of("kernel32.dll", "ExitProcess"), Status::Implemented, "via forwarder");
+        assert_eq!(
+            m.status_of("api-ms-win-core-processthreads-l1-1-0.dll", "ExitProcess"),
+            Status::Implemented,
+            "via API set"
+        );
+        assert_eq!(m.status_of("user32.dll", "MessageBoxW"), Status::Missing);
+    }
+
+    #[test]
+    fn targets_and_contract_inheritance() {
+        let m = model();
+        assert_eq!(m.target("ntdll.dll", "NtClose"), Target::M(3));
+        assert_eq!(m.target("ntdll.dll", "RtlFoo"), Target::Unplanned);
+        // Contract without its own rule inherits the host's (kernelbase has none here).
+        assert_eq!(m.target("api-ms-win-core-processthreads-l1-1-0.dll", "ExitProcess"), Target::Unplanned);
+        let mut m = model();
+        m.plans.insert(0, ("kernelbase.dll".into(), "Exit*".into(), Target::M(4)));
+        m.plans.insert(0, ("api-ms-win-core-*".into(), "*".into(), Target::Host));
+        m.plans.push(("api-ms-win-*".into(), "*".into(), Target::Later));
+        assert_eq!(m.target("api-ms-win-core-processthreads-l1-1-0.dll", "ExitProcess"), Target::M(4), "host rule");
+        assert_eq!(m.target("api-ms-win-shell-foo-l1-1-0.dll", "X"), Target::Later);
+    }
+
+    #[test]
+    fn check_finds_inconsistencies() {
+        let mut m = model();
+        m.syscalls = nt_types::SYSCALLS.iter().map(|d| (d.name.to_string(), true, true)).collect();
+        assert!(check(&m, false).is_empty(), "{:?}", check(&m, false));
+
+        m.guest.get_mut("ntdll.dll").unwrap().exports.insert("NtClose".into(), None);
+        let e = check(&m, false);
+        assert!(e.iter().any(|e| e.contains("NtClose has no entry")), "{e:?}");
+
+        m.status.insert(
+            ("ntdll.dll".into(), "NtBogus".into()),
+            StatusEntry { status: Status::Stub, tests: vec![], line: 9 },
+        );
+        assert!(check(&m, false).iter().any(|e| e.contains("NtBogus is not a direct export")));
+
+        assert!(check(&m, true).iter().any(|e| e.contains("--strict")));
+    }
+
+    #[test]
+    fn grouping() {
+        assert_eq!(group_key("api-ms-win-crt-stdio-l1-1-0.dll"), "api-ms-win-crt-*");
+        assert_eq!(group_key("ntdll.dll"), "ntdll.dll");
+    }
+}

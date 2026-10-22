@@ -1,0 +1,45 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+  # Pinned toolchain for guest DLLs and test programs (docs/decisions.md, D15).
+  LLVM_MINGW_VERSION: "20261006"
+
+jobs:
+  host:
+    name: host workspace + API coverage
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the pinned Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+      # fmt, clippy -D warnings, tests, check-lints, check-guest-unsafe,
+      # api-status --check (includes "api/STATUS.md is up to date").
+      - run: cargo xtask ci
+
+  guest:
+    name: guest DLLs + test programs
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the pinned Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+      - name: Install llvm-mingw
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$LLVM_MINGW_VERSION" -R mstorsjo/llvm-mingw \
+            -p "llvm-mingw-${LLVM_MINGW_VERSION}-ucrt-ubuntu-*-x86_64.tar.xz" -D "$RUNNER_TEMP"
+          tar -xJf "$RUNNER_TEMP"/llvm-mingw-*.tar.xz -C "$RUNNER_TEMP"
+          echo "$(ls -d "$RUNNER_TEMP"/llvm-mingw-*-x86_64)/bin" >> "$GITHUB_PATH"
+      - run: x86_64-w64-mingw32-clang --version
+      - run: cargo clippy --manifest-path guest-dlls/Cargo.toml --workspace --target x86_64-pc-windows-gnu -- -D warnings
+      - run: cargo xtask guest-dlls --release
+      - run: cargo xtask check-guest-binaries
+      - run: cargo xtask guest-progs
+      - name: Coverage of the test programs
+        run: cargo xtask api-status --corpus target/guest-progs

@@ -1,0 +1,34 @@
+# DLLs the M4 loader may synthesize when a program statically imports them
+# but we don't ship them (plan M4). Every export of a synthesized module is
+# a fail-closed thunk that logs `dll!Function` and terminates with
+# STATUS_NOT_IMPLEMENTED if called. A missing DLL not listed here fails to
+# load with STATUS_DLL_NOT_FOUND. LoadLibrary never synthesizes.
+advapi32.dll
+bcrypt.dll
+comctl32.dll
+comdlg32.dll
+crypt32.dll
+dbghelp.dll
+gdi32.dll
+imm32.dll
+iphlpapi.dll
+mpr.dll
+msvcrt.dll
+netapi32.dll
+ole32.dll
+oleaut32.dll
+psapi.dll
+rpcrt4.dll
+secur32.dll
+setupapi.dll
+shell32.dll
+shlwapi.dll
+user32.dll
+userenv.dll
+uxtheme.dll
+version.dll
+winhttp.dll
+wininet.dll
+winmm.dll
+ws2_32.dll
+wsock32.dll
