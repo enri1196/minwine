@@ -7,11 +7,16 @@
 //! - `import-syscalls <windows-syscalls checkout>`: NT syscall names for
 //!   x64 Windows builds (j00ru's tables). Only names and presence flags are
 //!   kept.
+//! - `import-apiset <apisetschema.dll>`: the API set schema of the target
+//!   build into `api/apiset.txt`. Only contract names and host DLL names are
+//!   kept.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 use std::path::Path;
 use std::process::Command;
 
+use crate::coverage::APISET;
 use crate::defs;
 use crate::util::{self, Result};
 
@@ -150,4 +155,225 @@ pub fn import_syscalls(src: &Path) -> Result<()> {
     util::write(&util::root().join(SYSCALLS_TSV), &out)?;
     println!("wrote {SYSCALLS_TSV}: {n} syscalls, {in_target} in the target build");
     Ok(())
+}
+
+/// One contract of an API set schema.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Contract {
+    pub name: String,
+    /// `None` when the schema names no host: loading the contract fails.
+    pub host: Option<String>,
+    /// Importer-specific hosts: (importing DLL, host).
+    pub exceptions: Vec<(String, String)>,
+}
+
+/// Parse an API set namespace, schema version 6 (Windows 10), as found in
+/// the `.apiset` section of `apisetschema.dll`. All fields are
+/// little-endian u32; offsets are from the start of the namespace and
+/// lengths are in bytes of UTF-16LE.
+///
+/// ```text
+/// namespace: Version Size Flags Count EntryOffset HashOffset HashFactor
+/// entry:     Flags NameOffset NameLength HashedLength ValueOffset ValueCount   (24 bytes)
+/// value:     Flags NameOffset NameLength ValueOffset ValueLength               (20 bytes)
+/// ```
+///
+/// A value with an empty name is the default host; the others redirect
+/// one importing DLL. `HashedLength` covers the name minus its last `-N`
+/// component, which is what lookups compare; this is checked for every
+/// entry because `api/apiset.txt` users rely on it.
+pub fn parse_apiset(ns: &[u8]) -> Result<Vec<Contract>> {
+    let u32_at = |off: usize| -> Result<usize> {
+        off.checked_add(4)
+            .and_then(|end| ns.get(off..end))
+            .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize)
+            .ok_or_else(|| format!("apiset: u32 at {off:#x} is out of bounds"))
+    };
+    let string = |off: usize, len: usize| -> Result<String> {
+        let b = off
+            .checked_add(len)
+            .and_then(|end| ns.get(off..end))
+            .filter(|b| b.len() % 2 == 0)
+            .ok_or_else(|| format!("apiset: string at {off:#x}+{len:#x} is out of bounds or odd"))?;
+        let units: Vec<u16> = b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        String::from_utf16(&units).map_err(|e| format!("apiset: string at {off:#x}: {e}"))
+    };
+    let record = |base: usize, i: usize, size: usize| -> Result<usize> {
+        i.checked_mul(size)
+            .and_then(|o| o.checked_add(base))
+            .ok_or_else(|| "apiset: record offset overflows".to_string())
+    };
+
+    let version = u32_at(0)?;
+    if version != 6 {
+        return Err(format!("apiset: schema version {version}, only 6 (Windows 10) is supported"));
+    }
+    let (count, entries) = (u32_at(12)?, u32_at(16)?);
+    if count > ns.len() / 24 {
+        return Err(format!("apiset: {count} entries cannot fit in {} bytes", ns.len()));
+    }
+    let mut out = Vec::with_capacity(count);
+    for i in 0..count {
+        let e = record(entries, i, 24)?;
+        let (name_len, hashed_len) = (u32_at(e + 8)?, u32_at(e + 12)?);
+        let name = string(u32_at(e + 4)?, name_len)?;
+        let (values, value_count) = (u32_at(e + 16)?, u32_at(e + 20)?);
+        let hashed = name.get(..hashed_len / 2).filter(|_| hashed_len <= name_len);
+        let rest = hashed.map(|h| &name[h.len()..]);
+        if !rest.is_some_and(|r| r.len() > 1 && r.starts_with('-') && r[1..].bytes().all(|c| c.is_ascii_digit())) {
+            return Err(format!("apiset: {name}: hashed part is not the name minus its last `-N`"));
+        }
+        if value_count > ns.len() / 20 {
+            return Err(format!("apiset: {name}: {value_count} values cannot fit"));
+        }
+        let mut c = Contract { name, host: None, exceptions: Vec::new() };
+        for j in 0..value_count {
+            let v = record(values, j, 20)?;
+            let importer = string(u32_at(v + 4)?, u32_at(v + 8)?)?;
+            let host = string(u32_at(v + 12)?, u32_at(v + 16)?)?;
+            match (importer.is_empty(), host.is_empty()) {
+                (true, false) if c.host.is_none() => c.host = Some(host),
+                (true, _) => {}
+                (false, false) => c.exceptions.push((importer, host)),
+                (false, true) => return Err(format!("apiset: {}: empty host for importer {importer}", c.name)),
+            }
+        }
+        out.push(c);
+    }
+    Ok(out)
+}
+
+pub fn import_apiset(dll: &Path) -> Result<()> {
+    let bytes = std::fs::read(dll).map_err(|e| format!("{}: {e}", dll.display()))?;
+    let pe = goblin::pe::PE::parse(&bytes).map_err(|e| format!("{}: {e}", dll.display()))?;
+    let sec = pe
+        .sections
+        .iter()
+        .find(|s| s.name().is_ok_and(|n| n == ".apiset"))
+        .ok_or_else(|| format!("{}: no .apiset section", dll.display()))?;
+    let start = sec.pointer_to_raw_data as usize;
+    let ns = start
+        .checked_add(sec.size_of_raw_data as usize)
+        .and_then(|end| bytes.get(start..end))
+        .ok_or_else(|| format!("{}: .apiset section is out of bounds", dll.display()))?;
+    let mut contracts = parse_apiset(ns)?;
+    contracts.sort_by(|a, b| a.name.cmp(&b.name));
+
+    // The Microsoft symbol server key: TimeDateStamp (8 hex digits) and SizeOfImage.
+    let size_of_image = pe.header.optional_header.map_or(0, |o| o.windows_fields.size_of_image);
+    let key = format!("{:08X}{size_of_image:x}", pe.header.coff_header.time_date_stamp);
+    let sha256 = util::output(Command::new("sha256sum").arg(dll))?;
+    let sha256 = sha256.split_whitespace().next().unwrap_or("unknown");
+
+    let mut out = String::new();
+    out.push_str("# API set contracts -> host DLL, Windows 10 22H2 (10.0.19045).\n");
+    let _ = writeln!(out, "# source: apisetschema.dll, sha256 {sha256}, symbol server key {key}");
+    out.push_str("#   (see api/reference/SOURCES.md). Only contract and host DLL names are kept.\n");
+    out.push_str("# generated by: cargo xtask api-ref import-apiset <apisetschema.dll>   (do not edit by hand)\n");
+    out.push_str("#\n");
+    out.push_str("# columns: contract  host  [importer=host ...]\n");
+    out.push_str("#   host          `-` when the schema names none: loading the contract fails\n");
+    out.push_str("#   importer=host a different host when that DLL is the importer\n");
+    out.push_str("#\n");
+    out.push_str("# Lookup, as Windows does it: drop `.dll` and the last `-N` component of the\n");
+    out.push_str("# requested name, and compare the rest case-insensitively with the contract\n");
+    out.push_str("# name minus its last `-N`. So api-ms-win-core-file-l1-2-0.dll resolves\n");
+    out.push_str("# through api-ms-win-core-file-l1-2-3. Used by the coverage report and,\n");
+    out.push_str("# from M1, by the loader.\n");
+    let (mut hosted, mut exceptions) = (0, 0);
+    for c in &contracts {
+        let _ = write!(out, "{:<56} {}", c.name, c.host.as_deref().unwrap_or("-"));
+        for (importer, host) in &c.exceptions {
+            let _ = write!(out, " {importer}={host}");
+        }
+        out.push('\n');
+        hosted += c.host.is_some() as usize;
+        exceptions += c.exceptions.len();
+    }
+    util::write(&util::root().join(APISET), &out)?;
+    println!("wrote {APISET}: {} contracts, {hosted} with a host, {exceptions} importer exceptions", contracts.len());
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// (name, hashed chars, values as (importer, host)).
+    type Entry<'a> = (&'a str, usize, &'a [(&'a str, &'a str)]);
+
+    /// Build a schema v6 namespace.
+    fn namespace(entries: &[Entry]) -> Vec<u8> {
+        let mut strings: Vec<u8> = Vec::new();
+        let add = |s: &str, strings: &mut Vec<u8>| -> (u32, u32) {
+            let off = strings.len();
+            strings.extend(s.encode_utf16().flat_map(u16::to_le_bytes));
+            (off as u32, (strings.len() - off) as u32)
+        };
+        let n_values: usize = entries.iter().map(|e| e.2.len()).sum();
+        let entry_off = 28;
+        let value_off = entry_off + 24 * entries.len();
+        let string_off = (value_off + 20 * n_values) as u32;
+        let (mut e_bytes, mut v_bytes) = (Vec::new(), Vec::new());
+        let mut vi = 0;
+        for (name, hashed, values) in entries {
+            let (no, nl) = add(name, &mut strings);
+            let fields =
+                [0, no + string_off, nl, 2 * *hashed as u32, (value_off + 20 * vi) as u32, values.len() as u32];
+            e_bytes.extend(fields.iter().flat_map(|f| f.to_le_bytes()));
+            for (importer, host) in *values {
+                let (io, il) = add(importer, &mut strings);
+                let (ho, hl) = add(host, &mut strings);
+                let fields = [0, io + string_off, il, ho + string_off, hl];
+                v_bytes.extend(fields.iter().flat_map(|f| f.to_le_bytes()));
+                vi += 1;
+            }
+        }
+        let header = [6u32, 0, 0, entries.len() as u32, entry_off as u32, 0, 0];
+        let mut ns: Vec<u8> = header.iter().flat_map(|f| f.to_le_bytes()).collect();
+        ns.extend(e_bytes);
+        ns.extend(v_bytes);
+        ns.extend(strings);
+        ns
+    }
+
+    #[test]
+    fn parses_hosts_and_exceptions() {
+        let ns = namespace(&[
+            ("api-ms-win-core-io-l1-1-1", 23, &[("", "kernel32.dll"), ("kernel32.dll", "kernelbase.dll")]),
+            ("ext-ms-win-none-l1-1-0", 20, &[]),
+            ("ext-ms-win-empty-l1-1-0", 21, &[("", "")]),
+        ]);
+        let c = parse_apiset(&ns).unwrap();
+        assert_eq!(
+            c[0],
+            Contract {
+                name: "api-ms-win-core-io-l1-1-1".into(),
+                host: Some("kernel32.dll".into()),
+                exceptions: vec![("kernel32.dll".into(), "kernelbase.dll".into())],
+            }
+        );
+        assert_eq!((c[1].host.as_deref(), c[2].host.as_deref()), (None, None));
+    }
+
+    #[test]
+    fn rejects_malformed_namespaces() {
+        let good = namespace(&[("api-ms-win-core-io-l1-1-1", 23, &[("", "kernel32.dll")])]);
+        assert!(parse_apiset(&good).is_ok());
+        // Wrong version, truncated, absurd count, hashed part not `name - "-N"`.
+        let mut v = good.clone();
+        v[0] = 4;
+        assert!(parse_apiset(&v).is_err());
+        assert!(parse_apiset(&good[..40]).is_err());
+        let mut n = good.clone();
+        n[12..16].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert!(parse_apiset(&n).is_err());
+        let bad_hash = namespace(&[("api-ms-win-core-io-l1-1-1", 20, &[("", "kernel32.dll")])]);
+        assert!(parse_apiset(&bad_hash).is_err());
+        // A value record pointing past the end.
+        let mut far = good;
+        let value = 28 + 24;
+        far[value + 12..value + 16].copy_from_slice(&0xffff_fff0u32.to_le_bytes());
+        assert!(parse_apiset(&far).is_err());
+    }
 }

@@ -6,6 +6,7 @@ Generated files. Do not edit by hand; regenerate with `cargo xtask api-ref`.
 |---|---|---|---|
 | `exports-x64.tsv` | [mingw-w64](https://github.com/mingw-w64/mingw-w64) `mingw-w64-crt/lib64` + `lib-common` `.def` files, preprocessed for x86-64 | `dbbc8e99d9b85408f2c0a5565cb689c44eef0650` | Public domain (DISCLAIMER.PD); ZPL 2.1 for parts so marked |
 | `nt-syscalls-x64.tsv` | [j00ru/windows-syscalls](https://github.com/j00ru/windows-syscalls) `x64/csv/nt.csv` | `8a6806ac9148633e8afbbdb42e6002930b002741` | No license file; only function names and presence flags are kept |
+| `../apiset.txt` | `apisetschema.dll` 10.0.19041.2788 (Windows 10 22H2, KB5025297, 19045.2913) from the Microsoft symbol server | sha256 `714abf6fb87298d04c3137fb2a53c86335fb6fbe1f3d922a000293482b21b576` | Microsoft binary, not committed; only contract and host DLL names are kept |
 
 ## What they contain
 
@@ -19,6 +20,12 @@ Generated files. Do not edit by hand; regenerate with `cargo xtask api-ref`.
   them present in the target build (Windows 10 22H2, 10.0.19045). Columns:
   `name`, `in_target`, `in_latest`, `first_seen`. Windows' syscall numbers
   are deliberately not kept: ours are defined in `crates/nt-types`.
+- `../apiset.txt`: the API set schema (version 6) of the target build: 891
+  contracts with their default host and importer exceptions (format in
+  `docs/abi.md`). The binary comes from 19045.2913, the newest 22H2 build
+  that [Winbindex](https://winbindex.m417z.com/?file=apisetschema.dll)
+  lists and the symbol server still serves. All 211 core-tier contracts in
+  `exports-x64.tsv` resolve through it.
 
 ## Known gaps
 
@@ -43,6 +50,12 @@ cargo xtask api-ref import-mingw /tmp/mingw-w64        # needs a C preprocessor 
 
 git clone https://github.com/j00ru/windows-syscalls /tmp/windows-syscalls
 cargo xtask api-ref import-syscalls /tmp/windows-syscalls
+
+# symbol server key = TimeDateStamp (8 hex digits) + SizeOfImage (hex)
+curl -fL -o /tmp/apisetschema.dll \
+  https://msdl.microsoft.com/download/symbols/apisetschema.dll/71AFFC1B20000/apisetschema.dll
+sha256sum /tmp/apisetschema.dll    # must match the table above
+cargo xtask api-ref import-apiset /tmp/apisetschema.dll
 
 cargo xtask api-status --write && cargo xtask api-status --check
 ```

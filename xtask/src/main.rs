@@ -24,6 +24,7 @@ API coverage
   api-ref import-mingw <mingw-w64 checkout>   regenerate api/reference/exports-x64.tsv
   api-ref import-syscalls <windows-syscalls checkout>
                                               regenerate api/reference/nt-syscalls-x64.tsv
+  api-ref import-apiset <apisetschema.dll>    regenerate api/apiset.txt
 
 Builds
   guest-dlls [--release]                      build guest-dlls/ into target/guest/system32/
@@ -141,7 +142,10 @@ fn main() -> ExitCode {
         "api-ref" => match args.as_slice() {
             [sub, path] if sub == "import-mingw" => apiref::import_mingw(&PathBuf::from(path)),
             [sub, path] if sub == "import-syscalls" => apiref::import_syscalls(&PathBuf::from(path)),
-            _ => Err("usage: api-ref import-mingw|import-syscalls <checkout>".into()),
+            [sub, path] if sub == "import-apiset" => apiref::import_apiset(&PathBuf::from(path)),
+            _ => {
+                Err("usage: api-ref import-mingw|import-syscalls <checkout> | import-apiset <apisetschema.dll>".into())
+            }
         },
         "guest-dlls" => {
             let release = take_flag(&mut args, "--release");

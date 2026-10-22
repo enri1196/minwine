@@ -90,5 +90,21 @@ against the `phnt` headers.
 
 ## API sets
 
-`api/apiset.txt` maps contract globs to host DLLs. It is currently an
-approximation; replace it with a real `apisetschema` dump before M1.
+`api/apiset.txt` is the API set schema of 10.0.19045, generated from a real
+`apisetschema.dll` by `cargo xtask api-ref import-apiset` (D18). One line
+per contract:
+
+```text
+<contract> <host|-> [importer=host ...]
+api-ms-win-core-file-l1-2-3     kernelbase.dll
+api-ms-win-core-io-l1-1-1       kernel32.dll kernel32.dll=kernelbase.dll
+```
+
+- **Lookup:** drop `.dll` and the last `-N` component of the requested name,
+  then compare the rest case-insensitively with the contract name minus its
+  last `-N`. So `api-ms-win-core-file-l1-2-0.dll` resolves through
+  `api-ms-win-core-file-l1-2-3`.
+- **Host `-`:** the schema names no host, and loading the contract fails.
+- **`importer=host`:** this host replaces the default when the importing
+  module is `importer`. kernel32 importing `api-ms-win-core-io-*` gets
+  kernelbase, which stops kernel32 from resolving to itself.

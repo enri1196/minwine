@@ -85,9 +85,9 @@ Read these before a non-trivial task:
   ones. Changes to the guest ABI go in `docs/abi.md`.
 - **Don't add dependencies** without a `docs/decisions.md` entry. The host
   deliberately depends only on `goblin`.
-- **Never hand-edit generated files:** `api/reference/*.tsv` (use `cargo
-  xtask api-ref`) and `api/STATUS.md` (use `cargo xtask api-status
-  --write`).
+- **Never hand-edit generated files:** `api/reference/*.tsv` and
+  `api/apiset.txt` (use `cargo xtask api-ref`), and `api/STATUS.md` (use
+  `cargo xtask api-status --write`).
 - **Keep to the requested scope:** no unrelated refactors, renames or
   reformatting of untouched code.
 - **No GUI, installers, child processes, 32-bit, overlapped I/O or APCs**
@@ -151,9 +151,13 @@ cargo run -p cli -- inspect <image>
   (truncate them). `NTSTATUS` is 32 bits.
 - **`.def` directives are case-sensitive** (`HeapSize` is an export,
   `HEAPSIZE` a directive). `a == b` means the DLL exports `b`.
-- **`api/apiset.txt` is approximate** until it is replaced with a real
-  `apisetschema` dump. Don't build loader behaviour on its details before
-  that.
+- **API set lookup is not a glob.** `api/apiset.txt` is a real 10.0.19045
+  schema dump. Match names the Windows way: drop the last `-N` and compare
+  the rest. Honour the `importer=host` exceptions (`docs/abi.md`, D18).
+- **The Windows-gnu target always links `-lgcc_eh -lgcc`.** llvm-mingw has
+  no libgcc, so `guest-build` supplies empty archives (D16). An undefined
+  symbol from them means a real libgcc dependency crept in: fix the code
+  rather than linking a real libgcc.
 - **Wine is not Windows.** When the oracle and documented Windows
   behaviour disagree, follow Windows and record the difference in
   `docs/decisions.md`.

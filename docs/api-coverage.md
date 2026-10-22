@@ -60,7 +60,8 @@ cargo xtask api-status --corpus tests/corpus/bin --top 50
 - `tested` lists no tests;
 - a forwarder points to a DLL that isn't ours;
 - an `nt-types` syscall is not a real syscall of the target build;
-- a `tier` or `apiset` pattern matches nothing;
+- a `tier` pattern matches nothing;
+- `api/apiset.txt` has a malformed line or lists a contract twice;
 - `api/STATUS.md` is out of date.
 
 ## How it drives the work
@@ -87,8 +88,6 @@ cargo xtask api-status --corpus tests/corpus/bin --top 50
 
 ## Open items
 
-- Replace the approximate `api/apiset.txt` with a dump of `apisetschema.dll`
-  from a real Windows 10 22H2 install (needed by the M1 loader).
 - Add export dumps of `kernelbase.dll` and `msvcp140.dll` (see SOURCES.md).
 - Optionally diff the reference against a real 10.0.19045 export dump, to
   mark functions that don't exist in the target build.

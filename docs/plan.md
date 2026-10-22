@@ -181,6 +181,8 @@ pub trait NtGateway: Send + Sync {
 Each milestone has an exit criterion that can be tested automatically. From M5 on, "passes" means it passes under both `--gateway=inproc` and `--gateway=ring`.
 
 ### M0: Skeleton and tooling (about 1 week)
+**Status: done (2026-10-22).** Exit criterion met; see §10 and decisions D16 to D19.
+
 - API coverage (§5.1): reference lists generated from pinned sources, `api/scope.txt` tiers and targets, `cargo xtask api-status` with `--check` in CI, and an initial `tests/corpus/manifest.txt` of five or more target programs.
 - Host workspace, `guest-dlls` workspace and `xtask`. CI runs fmt, clippy and tests for both workspaces, the unsafe lint check, and the guest DLL import check. The `cargo-geiger` report is informational.
 - Pin the Rust and llvm-mingw versions.
@@ -191,7 +193,7 @@ Each milestone has an exit criterion that can be tested automatically. From M5 o
 ### M1: PE loader on a `Vec<u8>` (1 to 2 weeks)
 - Parse with `goblin` and validate. Reject images with `SectionAlignment` below 4096, W+X sections, overlapping or out-of-bounds sections, and arithmetic overflow in sizes, each with an explicit error.
 - Lay out sections and apply `.reloc` (DIR64 and ABSOLUTE; reject other types) to any base.
-- Import resolution against a module table: by name and by ordinal, forwarders (named and `#ordinal`), and API set names (`api-ms-win-*`, `ext-ms-win-*`) through a fixed schema table in `docs/abi.md`.
+- Import resolution against a module table: by name and by ordinal, forwarders (named and `#ordinal`), and API set names (`api-ms-win-*`, `ext-ms-win-*`) through the schema table in `api/apiset.txt` (format and lookup rule in `docs/abi.md`, D18).
 - Delay-load imports are **not** handled by the loader. The image's own `__delayLoadHelper2` calls `LoadLibrary`/`GetProcAddress`, so the delay IAT is left untouched (tested in M4).
 - Parse the TLS directory (index slot, callbacks, template) for M2 and M4.
 - **Exit:** for a fixture exe and DLL loaded at a non-preferred base, tests assert three things. Every `.reloc` site equals the file value plus (actual base minus preferred base). Every IAT slot equals the address of the named export in the mock module table. Forwarder chains and API set names resolve to the expected targets. A `cargo-fuzz` target for the parser runs for 10 minutes in CI (longer nightly) without panics.
@@ -350,9 +352,9 @@ Done in the initial scaffold (verified: 56 host tests + 1 guest-build test pass,
 - [x] API coverage: reference lists, scope, status, report, `--check`, corpus scan.
 - [x] `docs/decisions.md`.
 
-Still open for M0 (needs your machine):
+Finished on the development machine (llvm-mingw 20261006, Wine 11.20):
 
-- [ ] Build the guest DLLs for real (`cargo xtask guest-dlls && cargo xtask check-guest-binaries`). The scaffold type-checks them, but the Windows target could not be installed where it was written.
-- [ ] Record the hello golden files under Wine (`cargo xtask guest-progs && cargo xtask oracle hello`) and commit `tests/conformance/hello/expected/`.
-- [ ] Fill `tests/corpus/manifest.txt` with the first five or more target programs.
-- [ ] Replace `api/apiset.txt` with a real `apisetschema` dump (before M1).
+- [x] Build the guest DLLs for real (`cargo xtask guest-dlls [--release] && cargo xtask check-guest-binaries`). This needed empty libgcc archives for the link (D16).
+- [x] Record the hello golden files under Wine (`cargo xtask guest-progs && cargo xtask oracle hello`) into `tests/conformance/hello/expected/`. The oracle is pinned to Wine 11.20 and has Vulkan disabled (D17).
+- [x] Fill `tests/corpus/manifest.txt` with the first target programs: ten of them, covering every CRT flavor (D19).
+- [x] Replace `api/apiset.txt` with a real `apisetschema` dump from 10.0.19045 (D18).

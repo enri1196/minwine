@@ -6,7 +6,33 @@
 # and check the hashes, then:
 #   cargo xtask api-status --corpus tests/corpus/bin
 #
-# columns: name  crt(ucrt|msvcrt|none)  sha256  source-url
+# columns: name  crt  sha256  source-url  member
+#   crt     ucrt    dynamic UCRT (api-ms-win-crt-*)
+#           msvcrt  the system msvcrt.dll
+#           static  CRT linked into the image (MSVC /MT, Rust +crt-static)
+#           none    no C runtime (Go)
+#   sha256  of the file itself, not of the archive
+#   member  path of the file inside the downloaded archive, `-` if the URL is
+#           the file itself
 #
-# example:
-# rg.exe   ucrt   <sha256>   https://github.com/BurntSushi/ripgrep/releases/...
+# Verify:
+#   awk '!/^#/ && NF { print $3 "  tests/corpus/bin/" $1 }' tests/corpus/manifest.txt | sha256sum -c
+#
+# Notes:
+# - rg.exe, fd.exe and sqlite3.exe statically import CreateProcessW. It is
+#   only reached by opt-in features (rg --pre/-z, fd -x/-X, sqlite .system/
+#   .shell), which corpus runs must not use.
+# - 7za.exe also imports user32.dll and oleaut32.dll.
+# - lua54.exe needs its own lua54.dll from the same archive.
+
+rg.exe                 static  14231169855ec5205cf5a1b6f1db358ff4aed4247c86b69ce8aae647c77f6680  https://github.com/BurntSushi/ripgrep/releases/download/15.2.0/ripgrep-15.2.0-x86_64-pc-windows-msvc.zip  ripgrep-15.2.0-x86_64-pc-windows-msvc/rg.exe
+fd.exe                 static  d67d27a8e375ed7e9bca2b506a9dd5082bc24547aeba908b863f6f8b8ab0c3b9  https://github.com/sharkdp/fd/releases/download/v10.5.0/fd-v10.5.0-x86_64-pc-windows-msvc.zip  fd-v10.5.0-x86_64-pc-windows-msvc/fd.exe
+hexyl.exe              ucrt    9fa04c965ba6b670580e30f9395c87391fd83bb719d930fa503f92357f40a44a  https://github.com/sharkdp/hexyl/releases/download/v0.17.0/hexyl-v0.17.0-x86_64-pc-windows-msvc.zip  hexyl-v0.17.0-x86_64-pc-windows-msvc/hexyl.exe
+sqlite3.exe            static  3627c4ce2632949ee6d795c92e0a33f68fb30235f0a55a7719f0636414d8e1d3  https://sqlite.org/2026/sqlite-tools-win-x64-3540100.zip  sqlite3.exe
+jq-windows-amd64.exe   ucrt    7451fbbf37feffb9bf262bd97c54f0da558c63f0748e64152dd87b0a07b6d6ab  https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-windows-amd64.exe  -
+zstd.exe               msvcrt  8076aae03feac7c66b319579e82172eed168deed2a3f25e5e2d3c60f55e84111  https://github.com/facebook/zstd/releases/download/v1.5.7/zstd-v1.5.7-win64.zip  zstd-v1.5.7-win64/zstd.exe
+xz.exe                 ucrt    855aadc2fe3ebc1ecb3b1e38e99dc517dbd12af948ce515cb3749f1b4d5604cf  https://github.com/tukaani-project/xz/releases/download/v5.8.4/xz-5.8.4-windows.zip  bin_x86-64/xz.exe
+gojq.exe               none    d4a9fb37e0d8b89af5be78a544516f7acdf077283f12496df9cfb034317cf02d  https://github.com/itchyny/gojq/releases/download/v0.12.19/gojq_v0.12.19_windows_amd64.zip  gojq_v0.12.19_windows_amd64/gojq.exe
+7za.exe                msvcrt  7ddf0a3bc451e166679296be630d6f0573eb386159c04184761c43020c484291  https://github.com/ip7z/7zip/releases/download/26.05/7z2605-extra.7z  x64/7za.exe
+lua54.exe              msvcrt  8c95679e6210e5c3972ea473d248607d41b2cb734af67a60dd9eec4bf3ca237d  https://sourceforge.net/projects/luabinaries/files/5.4.8/Tools%20Executables/lua-5.4.8_Win64_bin.zip/download  lua54.exe
+lua54.dll              msvcrt  a842f0d33c897ce08411ea2565e8c19859b45a2374b905de2d56434c7fa4d732  https://sourceforge.net/projects/luabinaries/files/5.4.8/Tools%20Executables/lua-5.4.8_Win64_bin.zip/download  lua54.dll

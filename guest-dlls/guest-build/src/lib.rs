@@ -30,6 +30,9 @@ pub struct Dll {
     pub imports: &'static [&'static str],
 }
 
+/// An `ar` archive with no members.
+const EMPTY_ARCHIVE: &[u8] = b"!<arch>\n";
+
 fn env(k: &str) -> String {
     std::env::var(k).unwrap_or_else(|_| panic!("{k} not set (run from a build script)"))
 }
@@ -94,6 +97,12 @@ pub fn configure(dll: Dll) {
         let dep_def = manifest.join("..").join(dep).join("exports.def");
         println!("cargo:rerun-if-changed={}", dep_def.display());
         import_lib(&dep_def, &out.join(format!("libminwine_{dep}.a")));
+    }
+    // rustc's x86_64-pc-windows-gnu target always adds `-lgcc_eh -lgcc`,
+    // which llvm-mingw does not ship. Empty archives satisfy the flags; a
+    // real dependency on libgcc still fails as an undefined symbol (D16).
+    for lib in ["libgcc.a", "libgcc_eh.a"] {
+        std::fs::write(out.join(lib), EMPTY_ARCHIVE).expect("write empty archive");
     }
     println!("cargo:rustc-link-search=native={}", out.display());
 

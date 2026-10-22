@@ -122,7 +122,9 @@ pub struct Model {
     tiers: Vec<(String, Tier)>,
     plans: Vec<(String, String, Target)>,
     noref: Vec<String>,
-    apisets: Vec<(String, String)>,
+    /// API set lookup key ([`apiset_key`]) -> default host. Contracts with
+    /// no host are left out.
+    apisets: BTreeMap<String, String>,
     status: BTreeMap<(String, String), StatusEntry>,
     guest: BTreeMap<String, GuestDll>,
     /// Parse errors found while loading (reported by `--check`).
@@ -131,6 +133,14 @@ pub struct Model {
 
 pub fn is_contract(dll: &str) -> bool {
     dll.starts_with("api-ms-") || dll.starts_with("ext-ms-")
+}
+
+/// The part of an API set name that Windows compares: lowercased, without
+/// `.dll` and without the last `-N` component (see `api/apiset.txt`).
+pub fn apiset_key(name: &str) -> String {
+    let n = name.to_ascii_lowercase();
+    let n = n.strip_suffix(".dll").unwrap_or(&n);
+    n.rsplit_once('-').map_or(n, |(k, _)| k).to_string()
 }
 
 impl Model {
@@ -177,10 +187,18 @@ impl Model {
         }
 
         let text = util::read(&root.join(APISET))?;
+        let mut contracts = BTreeSet::new();
         for (n, l) in data_lines(&text) {
             match l.split_whitespace().collect::<Vec<_>>().as_slice() {
-                [contract, host] => m.apisets.push((contract.to_string(), defs::dll_name(host))),
-                _ => m.load_errors.push(format!("{APISET}:{n}: expected `<contract-glob> <host-dll>`")),
+                [contract, host, exceptions @ ..] if exceptions.iter().all(|e| e.contains('=')) => {
+                    let key = apiset_key(contract);
+                    if !contracts.insert(key.clone()) {
+                        m.load_errors.push(format!("{APISET}:{n}: {contract} duplicates an earlier contract"));
+                    } else if *host != "-" {
+                        m.apisets.insert(key, defs::dll_name(host));
+                    }
+                }
+                _ => m.load_errors.push(format!("{APISET}:{n}: expected `<contract> <host|-> [importer=host ...]`")),
             }
         }
 
@@ -227,7 +245,7 @@ impl Model {
     }
 
     fn contract_host(&self, dll: &str) -> Option<&str> {
-        self.apisets.iter().find(|(g, _)| glob(g, dll)).map(|(_, h)| h.as_str())
+        self.apisets.get(&apiset_key(dll)).map(String::as_str)
     }
 
     fn target(&self, dll: &str, name: &str) -> Target {
@@ -555,11 +573,6 @@ pub fn check(m: &Model, strict: bool) -> Vec<String> {
             errs.push(format!("{SCOPE}: tier pattern {g:?} matches no DLL"));
         }
     }
-    for (g, _) in &m.apisets {
-        if !m.reference.keys().any(|d| glob(g, d)) {
-            errs.push(format!("{APISET}: pattern {g:?} matches no contract"));
-        }
-    }
 
     if strict {
         for (dll, names) in &m.reference {
@@ -717,7 +730,8 @@ mod tests {
         m.tiers = vec![("*".into(), Tier::Core)];
         m.plans =
             vec![("ntdll.dll".into(), "Nt*".into(), Target::M(3)), ("kernel32.dll".into(), "*".into(), Target::M(4))];
-        m.apisets = vec![("api-ms-win-core-*".into(), "kernelbase.dll".into())];
+        // The schema's newer minor version serves the reference's -l1-1-0.
+        m.apisets.insert(apiset_key("api-ms-win-core-processthreads-l1-1-3"), "kernelbase.dll".into());
         m.guest.insert(
             "ntdll.dll".into(),
             GuestDll { def_path: "n".into(), exports: [("NtWriteFile".to_string(), None)].into() },
@@ -743,6 +757,16 @@ mod tests {
         );
         m.noref = vec!["kernelbase.dll".into()];
         m
+    }
+
+    #[test]
+    fn apiset_lookup_ignores_last_component() {
+        assert_eq!(apiset_key("API-MS-Win-Core-File-L1-2-0.dll"), "api-ms-win-core-file-l1-2");
+        assert_eq!(apiset_key("api-ms-win-core-file-l1-2-4"), "api-ms-win-core-file-l1-2");
+        assert_ne!(apiset_key("api-ms-win-core-file-l1-2-0.dll"), apiset_key("api-ms-win-core-file-l2-1-0.dll"));
+        let m = model();
+        assert_eq!(m.contract_host("api-ms-win-core-processthreads-l1-1-0.dll"), Some("kernelbase.dll"));
+        assert_eq!(m.contract_host("api-ms-win-core-processthreads-l1-2-0.dll"), None);
     }
 
     #[test]

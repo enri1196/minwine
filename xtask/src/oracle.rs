@@ -12,8 +12,10 @@
 //! tests/conformance/<case>/expected/     stdout, stderr, exit, work/** (written by this command)
 //! ```
 //!
-//! Determinism: fresh prefix per invocation, `WINEDEBUG=-all`,
-//! `LANG=C.UTF-8`, `TZ=UTC`, Windows version `win10`, stdout/stderr
+//! Determinism: Wine version pinned to [`WINE_VERSION`] (D17), fresh prefix
+//! per invocation, `WINEDEBUG=-all`, `LANG=C.UTF-8`, `TZ=UTC`, Windows
+//! version `win10` (10.0.19045), Vulkan drivers disabled (Mesa prints
+//! host-specific warnings to stderr otherwise), stdout/stderr
 //! redirected to files (never a tty). Unix exit statuses are 8 bits, so
 //! `exit` holds the low byte of the Windows exit code; tests that need the
 //! full code must print it.
@@ -22,6 +24,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use crate::util::{self, Result, data_lines};
+
+/// The oracle's Wine, as printed by `wine --version` (D17). Changing it
+/// means re-recording every case under `tests/conformance/`.
+pub const WINE_VERSION: &str = "wine-11.20";
 
 struct Case {
     name: String,
@@ -77,7 +83,11 @@ pub fn run(root: &Path, wine: Option<String>, only: &[String]) -> Result<()> {
     let wine = wine.or_else(|| std::env::var("WINE").ok()).unwrap_or_else(|| "wine".into());
     let wineserver = std::env::var("WINESERVER").unwrap_or_else(|_| "wineserver".into());
     let version = util::output(Command::new(&wine).arg("--version"))?;
-    println!("oracle: {}", version.trim());
+    let version = version.trim();
+    if version != WINE_VERSION {
+        return Err(format!("oracle needs {WINE_VERSION}, found {version} (see docs/decisions.md D17)"));
+    }
+    println!("oracle: {version}");
 
     let cases = load_cases(root, only)?;
     if cases.is_empty() {
@@ -94,6 +104,7 @@ pub fn run(root: &Path, wine: Option<String>, only: &[String]) -> Result<()> {
             .env("LANG", "C.UTF-8")
             .env("LC_ALL", "C.UTF-8")
             .env("TZ", "UTC")
+            .env("VK_LOADER_DRIVERS_DISABLE", "*")
             .env_remove("DISPLAY")
             .env_remove("WAYLAND_DISPLAY");
     };
