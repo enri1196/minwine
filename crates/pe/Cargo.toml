@@ -1,6 +1,6 @@
 [package]
 name = "pe"
-description = "PE32+ parsing, validation and layout on Vec<u8>. Relocation and import binding arrive in M1."
+description = "PE32+ parsing and validation, layout, relocation, and the export, import and TLS directories, on Vec<u8>."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

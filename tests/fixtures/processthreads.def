@@ -1,0 +1,5 @@
+; fixexe.exe imports these through an API set name, not through kernel32.
+LIBRARY api-ms-win-core-processthreads-l1-1-0.dll
+EXPORTS
+    ExitProcess
+    GetCurrentProcessId

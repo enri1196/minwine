@@ -13,6 +13,10 @@ pub struct Sec {
     pub chars: u32,
 }
 
+/// File offset of the section table (DOS stub 0x40, PE signature, COFF
+/// header, 240-byte optional header).
+pub const SECTION_TABLE: usize = 0x40 + 4 + 20 + 240;
+
 pub struct Builder {
     pub machine: u16,
     pub magic: u16,
@@ -23,6 +27,8 @@ pub struct Builder {
     pub size_of_image: Option<u32>,
     pub size_of_headers: u32,
     pub dll: bool,
+    /// COFF characteristics other than `IMAGE_FILE_DLL`.
+    pub characteristics: u16,
     pub sections: Vec<Sec>,
     pub dirs: [(u32, u32); 16],
 }
@@ -39,6 +45,7 @@ impl Default for Builder {
             size_of_image: None,
             size_of_headers: 0x400,
             dll: false,
+            characteristics: 0x0022, // EXECUTABLE_IMAGE | LARGE_ADDRESS_AWARE
             sections: vec![
                 Sec { name: ".text", rva: 0x1000, vsize: 0x10, data: vec![0xC3; 0x10], chars: SCN_CODE },
                 Sec { name: ".data", rva: 0x2000, vsize: 0x1800, data: b"DATA".to_vec(), chars: SCN_DATA },
@@ -48,13 +55,13 @@ impl Default for Builder {
     }
 }
 
-fn put16(b: &mut [u8], o: usize, v: u16) {
+pub fn put16(b: &mut [u8], o: usize, v: u16) {
     b[o..o + 2].copy_from_slice(&v.to_le_bytes());
 }
-fn put32(b: &mut [u8], o: usize, v: u32) {
+pub fn put32(b: &mut [u8], o: usize, v: u32) {
     b[o..o + 4].copy_from_slice(&v.to_le_bytes());
 }
-fn put64(b: &mut [u8], o: usize, v: u64) {
+pub fn put64(b: &mut [u8], o: usize, v: u64) {
     b[o..o + 8].copy_from_slice(&v.to_le_bytes());
 }
 
@@ -82,7 +89,7 @@ impl Builder {
         put16(&mut file, coff, self.machine);
         put16(&mut file, coff + 2, self.sections.len() as u16);
         put16(&mut file, coff + 16, 240);
-        put16(&mut file, coff + 18, 0x0022 | if self.dll { 0x2000 } else { 0 });
+        put16(&mut file, coff + 18, self.characteristics | if self.dll { 0x2000 } else { 0 });
         // Optional header (PE32+).
         let o = coff + 20;
         put16(&mut file, o, self.magic);
@@ -92,9 +99,10 @@ impl Builder {
         put32(&mut file, o + 36, self.file_alignment);
         put16(&mut file, o + 40, 6);
         put16(&mut file, o + 48, 6);
-        let last_end = self.sections.iter().map(|s| s.rva + s.vsize).max().unwrap_or(0);
-        let soi =
-            self.size_of_image.unwrap_or_else(|| last_end.div_ceil(self.section_alignment) * self.section_alignment);
+        let soi = self.size_of_image.unwrap_or_else(|| {
+            let last_end = self.sections.iter().map(|s| s.rva + s.vsize).max().unwrap_or(0);
+            last_end.div_ceil(self.section_alignment) * self.section_alignment
+        });
         put32(&mut file, o + 56, soi);
         put32(&mut file, o + 60, self.size_of_headers);
         put16(&mut file, o + 68, 3); // console

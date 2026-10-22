@@ -6,7 +6,7 @@ code. The security boundary is a narrow NT-level gateway to a broker
 process, enforced by the kernel. The Win32 DLLs are compatibility code
 only.
 
-> **Status: M0 done, M1 (PE loader) next.** Nothing here is a sandbox yet. `minwine run`
+> **Status: M0 and M1 (PE loader) done, M2 next.** Nothing here is a sandbox yet. `minwine run`
 > refuses to start without `--unsandboxed` until M9.
 
 - Plan: [`docs/plan.md`](docs/plan.md)
@@ -26,7 +26,7 @@ only.
 ## Quick start
 
 ```sh
-cargo xtask ci                      # fmt, clippy, tests, lint + unsafe checks, API coverage check
+cargo xtask ci                      # fmt, clippy, tests, lint + unsafe checks, API coverage --strict
 cargo xtask api-status              # coverage summary against every known Windows API
 
 cargo xtask guest-dlls              # build our ntdll/kernelbase/kernel32 into target/guest/system32
@@ -46,6 +46,7 @@ crates/        host workspace: nt-types, nt-abi, guest-mem, pe, broker, gateway,
                loader, runtime, sys (the only unsafe host crate), cli
 guest-dlls/    separate workspace for our PE DLLs (x86_64-pc-windows-gnu, no_std)
 xtask/         automation: builds, checks, API coverage, Wine oracle
+fuzz/          cargo-fuzz targets (separate workspace, pinned nightly)
 api/           reference API lists (generated), scope, status, STATUS.md
 tests/         guest-progs, conformance (golden), corpus, escape, fixtures
 docs/          plan, decisions, ABI, API coverage

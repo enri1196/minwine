@@ -1,0 +1,27 @@
+# Fuzz targets (plan §6.3). A separate workspace on a pinned nightly
+# (rust-toolchain.toml here), because cargo-fuzz needs -Zsanitizer; the host
+# workspace stays on stable 1.97.0. See docs/decisions.md D23 and D24.
+#
+#   cd fuzz && cargo fuzz run --debug-assertions pe_parse -- -max_total_time=600
+[package]
+name = "minwine-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "=0.4.13"
+pe = { path = "../crates/pe" }
+
+[[bin]]
+name = "pe_parse"
+path = "fuzz_targets/pe_parse.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]
+members = ["."]

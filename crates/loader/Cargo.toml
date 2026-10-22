@@ -1,10 +1,17 @@
 [package]
 name = "loader"
-description = "Guest-process loader: module graph, API sets, PEB/TEB/LDR, LoadLibrary, import thunks (M1, M4)."
+description = "Guest-process loader: module table, API sets, import binding (M1); PEB/TEB/LDR, LoadLibrary, import thunks (M2, M4)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
+
+[dependencies]
+pe.workspace = true
+
+[dev-dependencies]
+# Independent reading of the fixtures' export and import tables (tests only).
+goblin.workspace = true
 
 [lints]
 workspace = true

@@ -1,0 +1,13 @@
+; Import library for fixexe.exe. fix_mul and fix_hidden are NONAME here, so
+; the exe imports them by ordinal (2 and 3).
+LIBRARY fixdll.dll
+EXPORTS
+    fix_add
+    fix_mul          @2 NONAME
+    fix_hidden       @3 NONAME
+    fix_data         DATA
+    fix_fwd_self
+    fix_fwd_ord
+    fix_fwd_chain
+    fix_fwd_k32
+    fix_fwd_apiset

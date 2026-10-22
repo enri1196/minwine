@@ -1,0 +1,5 @@
+# cargo-fuzz needs nightly. Pinned so fuzzing is reproducible; the host
+# workspace stays on the stable pin in ../rust-toolchain.toml (D23).
+[toolchain]
+channel = "nightly-2026-10-12"
+profile = "minimal"

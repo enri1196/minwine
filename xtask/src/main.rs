@@ -1,6 +1,7 @@
 //! `cargo xtask <command>`: project automation. Run `cargo xtask help`.
 
 mod apiref;
+mod apisets;
 mod checks;
 mod coverage;
 mod defs;
@@ -24,7 +25,8 @@ API coverage
   api-ref import-mingw <mingw-w64 checkout>   regenerate api/reference/exports-x64.tsv
   api-ref import-syscalls <windows-syscalls checkout>
                                               regenerate api/reference/nt-syscalls-x64.tsv
-  api-ref import-apiset <apisetschema.dll>    regenerate api/apiset.txt
+  api-ref import-apiset <apisetschema.dll>    regenerate api/apiset.txt (and the loader's table)
+  apiset-table [--check]                      compile api/apiset.txt into crates/loader/src/apiset_table.rs
 
 Builds
   guest-dlls [--release]                      build guest-dlls/ into target/guest/system32/
@@ -35,7 +37,9 @@ Checks
   check-lints                                 unsafe-code lint levels of every crate
   check-guest-unsafe                          unsafe confinement in guest DLL sources
   check-guest-binaries                        imports/exports of built guest DLLs
-  ci                                          fmt, clippy, tests, check-lints, check-guest-unsafe, api-status --check
+  check-broker-deps                           the broker cannot reach the loader or the PE parser
+  ci                                          fmt, clippy, tests, check-lints, check-guest-unsafe,
+                                              check-broker-deps, apiset-table --check, api-status --strict
 ";
 
 fn report(errs: Vec<String>, what: &str) -> Result<()> {
@@ -91,7 +95,7 @@ fn api_status(mut args: Vec<String>) -> Result<()> {
     let write = take_flag(&mut args, "--write");
     no_more(&args)?;
     if check || strict {
-        report(coverage::check(&m, strict), "api-status --check")?;
+        report(coverage::check(&m, strict), if strict { "api-status --strict" } else { "api-status --check" })?;
         let md = coverage::render_markdown(&m);
         let current = util::read(&root.join(coverage::STATUS_MD)).unwrap_or_default();
         if md != current {
@@ -122,7 +126,9 @@ fn ci() -> Result<()> {
     c(&["test", "--workspace"])?;
     report(checks::lints(&root), "check-lints")?;
     report(checks::guest_unsafe(&root), "check-guest-unsafe")?;
-    api_status(vec!["--check".into()])
+    report(checks::broker_deps(&root), "check-broker-deps")?;
+    apisets::check(&root)?;
+    api_status(vec!["--strict".into()])
 }
 
 fn main() -> ExitCode {
@@ -142,7 +148,9 @@ fn main() -> ExitCode {
         "api-ref" => match args.as_slice() {
             [sub, path] if sub == "import-mingw" => apiref::import_mingw(&PathBuf::from(path)),
             [sub, path] if sub == "import-syscalls" => apiref::import_syscalls(&PathBuf::from(path)),
-            [sub, path] if sub == "import-apiset" => apiref::import_apiset(&PathBuf::from(path)),
+            [sub, path] if sub == "import-apiset" => {
+                apiref::import_apiset(&PathBuf::from(path)).and_then(|()| apisets::write(&root))
+            }
             _ => {
                 Err("usage: api-ref import-mingw|import-syscalls <checkout> | import-apiset <apisetschema.dll>".into())
             }
@@ -156,6 +164,11 @@ fn main() -> ExitCode {
             let wine = take_value(&mut args, "--wine");
             oracle::run(&root, wine, &args)
         }
+        "apiset-table" => {
+            let check = take_flag(&mut args, "--check");
+            no_more(&args).and_then(|()| if check { apisets::check(&root) } else { apisets::write(&root) })
+        }
+        "check-broker-deps" => no_more(&args).and_then(|()| report(checks::broker_deps(&root), "check-broker-deps")),
         "check-lints" => no_more(&args).and_then(|()| report(checks::lints(&root), "check-lints")),
         "check-guest-unsafe" => no_more(&args).and_then(|()| report(checks::guest_unsafe(&root), "check-guest-unsafe")),
         "check-guest-binaries" => {

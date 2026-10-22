@@ -1,0 +1,14 @@
+; Exports of fixdll.dll (README.md). Ordinals are pinned for the tests.
+LIBRARY fixdll.dll
+EXPORTS
+    fix_add          @1
+    fix_mul          @2
+    fix_hidden       @3 NONAME
+    fix_data         @4 DATA
+    ; Forwarders: to itself by name and by #ordinal, a two-hop chain, and
+    ; out to kernel32 and to an API set.
+    fix_fwd_self     = fixdll.fix_add
+    fix_fwd_ord      = fixdll.#3
+    fix_fwd_chain    = fixdll.fix_fwd_self
+    fix_fwd_k32      = kernel32.ExitProcess
+    fix_fwd_apiset   = "api-ms-win-core-processthreads-l1-1-0.GetCurrentProcessId"

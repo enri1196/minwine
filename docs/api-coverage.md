@@ -40,8 +40,8 @@ target, so each function is implemented and tracked once.
 ```sh
 cargo xtask api-status                       # summary table per DLL (core and later tiers)
 cargo xtask api-status --write               # regenerate api/STATUS.md (committed)
-cargo xtask api-status --check               # consistency; CI runs this
-cargo xtask api-status --strict              # also fail on any unplanned core-tier function
+cargo xtask api-status --check               # consistency
+cargo xtask api-status --strict              # also fail on any unplanned core-tier function; CI runs this
 
 # Work lists
 cargo xtask api-status --list ntdll.dll --target M3 --status missing
@@ -66,10 +66,10 @@ cargo xtask api-status --corpus tests/corpus/bin --top 50
 
 ## How it drives the work
 
-1. **Plan coverage.** Shrink *unplanned* in the core tier to zero by adding
-   `plan` rules, then turn on `--strict` in CI. Nothing known is then
-   forgotten: every function has a milestone or an explicit `later` or
-   `wontfix`.
+1. **Plan coverage.** *Unplanned* in the core tier is zero, and `--strict`
+   runs in CI (M1, D25). Nothing known is forgotten: every function has a
+   milestone or an explicit `later` or `wontfix`. New core-tier names need
+   a rule before CI passes.
 2. **Milestone exit.** A milestone is done when everything targeting it is
    `tested`, or explicitly moved. `api/STATUS.md` has a per-milestone table.
 3. **Priority within a milestone.** Use `--corpus`: implement first what
@@ -91,4 +91,3 @@ cargo xtask api-status --corpus tests/corpus/bin --top 50
 - Add export dumps of `kernelbase.dll` and `msvcp140.dll` (see SOURCES.md).
 - Optionally diff the reference against a real 10.0.19045 export dump, to
   mark functions that don't exist in the target build.
-- Assign targets to the remaining unplanned core functions.

@@ -94,6 +94,89 @@ plan ntdll.dll Tp*|RtlRegisterWait|RtlDeregisterWait*|RtlQueueWorkItem|RtlCreate
 plan ntdll.dll Nt*Section*|Zw*Section*|Nt*ViewOfSection*|Zw*ViewOfSection*  later
 plan ntdll.dll Nt*Job*|Zw*Job*|Nt*Process*|Zw*Process*                      later
 
+# Planned at M1 (plan §5.1): everything above was assigned first, so these
+# rules only place what was still unplanned.
+plan ntdll.dll RtlCopyMemory*|RtlMoveMemory|RtlFillMemory*|RtlZeroMemory|RtlCompareMemory*|RtlIsZeroMemory|RtlCopyMappedMemory   M3
+plan ntdll.dll RtlAppend*String*|RtlUpperString|RtlUpperChar|RtlPrefixString|RtlCharToInteger|RtlIntegerToChar|RtlLargeIntegerToChar|RtlFindUnicodeSubstring   M3
+plan ntdll.dll Rtl*UTF8String*|RtlAnsiCharToUnicodeChar|RtlOemToUnicodeN|RtlUnicodeToOemN|RtlUpcaseUnicodeToMultiByteN|RtlUpcaseUnicodeToOemN|RtlConsoleMultiByteToUnicodeN   M3
+plan ntdll.dll RtlGetLastNtStatus|RtlRestoreLastWin32Error                  M3
+plan ntdll.dll RtlAcquirePebLock|RtlReleasePebLock|RtlTryAcquirePebLock|RtlExitUserProcess|RtlDllShutdownInProgress|RtlIsThreadWithinLoaderCallout   M4
+plan ntdll.dll RtlEncodePointer|RtlDecodePointer|RtlEncodeSystemPointer|RtlDecodeSystemPointer|RtlGetThreadErrorMode|RtlSetThreadErrorMode   M4
+plan ntdll.dll ApiSetQueryApiSetPresence*|RtlIsApiSetImplemented|RtlFormatMessage*|RtlFindMessage|RtlImageRvaToSection|RtlAddressInSectionTable   M4
+plan ntdll.dll RtlDosPathNameToRelativeNtPathName*|RtlDosLongPathNameTo*|RtlNtPathNameToDosPathName|RtlGetLengthWithout*|RtlGetLongestNtPathLength|RtlAppendPathElement|RtlReleaseRelativeName   M4
+plan ntdll.dll RtlDoesFileExists_U|RtlDosSearchPath_U*|RtlGetSearchPath|RtlReleasePath|RtlSetSearchPathMode|RtlGetExePath|RtlAreLongPathsEnabled|RtlGetNtSystemRoot|RtlNtdllName   M4
+plan ntdll.dll RtlIsNameInExpression|RtlIsNameInUnUpcasedExpression|RtlDoesNameContainWildCards|NtQueryDirectoryFileEx|ZwQueryDirectoryFileEx|NtFlushBuffersFileEx|ZwFlushBuffersFileEx   M4
+plan ntdll.dll VerSetConditionMask|RtlGetNtProductType|RtlGetProductInfo|RtlGetSuiteMask|RtlGetNtGlobalFlags|RtlIsProcessorFeaturePresent|RtlGetCurrentProcessorNumber*|RtlGetNativeSystemInformation   M4
+plan ntdll.dll NtGetTickCount|NtFlushInstructionCache|ZwFlushInstructionCache M4
+plan ntdll.dll Rtl*SList*|ExpInterlockedPopEntrySList*|Rtl*Barrier*|RtlDelayExecution|NtSignalAndWaitForSingleObject|ZwSignalAndWaitForSingleObject   M6
+plan ntdll.dll RtlInitializeResource|RtlDeleteResource|RtlAcquireResource*|RtlReleaseResource|RtlConvertExclusiveToShared|RtlConvertSharedToExclusive|RtlDumpResource   M6
+plan ntdll.dll RtlCreateUserThread|RtlCreateUserStack|RtlFreeUserStack|RtlFreeUserThreadStack|RtlIsCurrentThreadAttachExempt   M6
+plan ntdll.dll KiRaiseUserExceptionDispatcher|KiUserInvertedFunctionTable|RtlRaiseStatus|NtContinueEx|ZwContinueEx|RtlInitializeContext   M7
+plan ntdll.dll RtlCopyContext|RtlCopyExtendedContext|RtlGetExtendedContextLength*|RtlInitializeExtendedContext*|RtlLocateExtendedFeature*|RtlLocateLegacyContext   M7
+plan ntdll.dll RtlGetEnabledExtendedFeatures|RtlGetExtendedFeaturesMask|RtlSetExtendedFeaturesMask|RtlWalkFrameChain|RtlGetCallersAddress|RtlGetFrame|RtlPushFrame|RtlPopFrame|RtlGuardCheckLongJumpTarget   M7
+plan ntdll.dll atan2|bsearch_s|mbstowcs|qsort_s|sscanf_s|swscanf_s|Nls*|RtlLoadString                 M8
+plan ntdll.dll RtlInitCodePageTable|RtlInitNlsTables|RtlResetRtlTranslations|RtlGetLocaleFileMappingAddress|RtlCustomCPToUnicodeN|RtlUnicodeToCustomCPN|RtlUpcaseUnicodeToCustomCPN   M8
+plan ntdll.dll RtlLCIDToCultureName|RtlCultureNameToLCID|RtlLcidToLocaleName|RtlLocaleNameToLcid|RtlIsValidLocaleName|RtlConvertLCIDToString|RtlGetParentLocaleName|Rtl*UILanguage*   M8
+plan ntdll.dll RtlGetThreadLangIdByIndex|RtlCleanUpTEBLangLists|RtlpConvert*|RtlpGet*LangInfoNode|RtlpIsQualifiedLanguage|RtlIsTextUnicode|RtlIsNormalizedString|RtlNormalizeString|RtlIdnTo*   M8
+plan ntdll.dll NtQueryDefaultLocale|ZwQueryDefaultLocale|NtQueryDefaultUILanguage|ZwQueryDefaultUILanguage|NtQueryInstallUILanguage|ZwQueryInstallUILanguage   M8
+
+# Won't fix: plan §1 non-goals (APCs, overlapped I/O and completion ports,
+# GUI callbacks, 16/32-bit, setting system state) and OS internals no
+# console program reaches (UMS, enclaves, boot, drivers, power, TxF, WNF,
+# telemetry, CET, ARM64EC).
+plan ntdll.dll KiUserApcDispatcher|NtTestAlert|ZwTestAlert|KiUserCallbackDispatcher|NtCallbackReturn|ZwCallbackReturn|Ntdll*WndProc*|NtDisplayString|ZwDisplayString|NtDrawText|ZwDrawText   wontfix
+plan ntdll.dll NtVdmControl|ZwVdmControl|NtSetLdtEntries|ZwSetLdtEntries|*IoCompletion*|*WaitCompletionPacket*|*IoRing*|NtCancelIoFileEx|ZwCancelIoFileEx|Nt*FileScatter|Zw*FileScatter|Nt*FileGather|Zw*FileGather   wontfix
+plan ntdll.dll Rtl*Ums*|Rtlp*Ums*|*Enclave*|*NonVolatile*|*Wnf*|WinSqm*|RtlReportSqmEscalation|Sb*Procedure|ShipAssert*|*FeatureConfiguration*|*FeatureUsage*|RtlNotifyFeatureUsage   wontfix
+plan ntdll.dll *Boot*|*DriverEntr*|NtLoadDriver|ZwLoadDriver|NtUnloadDriver|ZwUnloadDriver|*Power*|*Wakeup*|NtShutdownSystem|ZwShutdownSystem|*LastKnownGood|*SystemEnvironmentValue*|NtIsSystemResumeAutomatic|ZwIsSystemResumeAutomatic   wontfix
+plan ntdll.dll *Transaction*|*Enlistment*|*ResourceManager*|NtCommitComplete|ZwCommitComplete|Nt*PrepareComplete|Zw*PrepareComplete|NtRollbackComplete|ZwRollbackComplete|NtPropagation*|ZwPropagation*|NtSinglePhaseReject|ZwSinglePhaseReject|Rtl*RXact*   wontfix
+plan ntdll.dll *PhysicalPages*|*Partition*|NtManageHotPatch|ZwManageHotPatch|NtMapCMFModule|ZwMapCMFModule|NtPlugPlayControl|ZwPlugPlayControl|NtDirectGraphicsCall|ZwDirectGraphicsCall|*IRTimer|NtApphelpCacheControl|ZwApphelpCacheControl   wontfix
+plan ntdll.dll NtSetSystemTime|ZwSetSystemTime|NtFreezeRegistry|ZwFreezeRegistry|NtThawRegistry|ZwThawRegistry|NtInitializeRegistry|ZwInitializeRegistry|RtlConnectToSm|RtlSendMsgToSm|RtlRegisterThreadWithCsrss   wontfix
+plan ntdll.dll RtlCreateSystemVolumeInformationFolder|RtlCompareAltitudes|Rtl*DecodeMemIoResource|Rtl*EncodeMemIoResource|RtlConstructCrossVm*|RtlOpenCrossProcessEmulatorWorkConnection|RtlSwitchedVVI|RtlSetUnicodeCallouts|Rtl*NtUserPfn   wontfix
+plan ntdll.dll RtlIsEcCode|RtlGetReturnAddressHijackTarget|RtlSetIoCompletionCallback|NtdllDefWindowProc_*|RtlRemoteCall   wontfix
+
+# Later, by family. No catch-all: a name new to the reference must get a
+# rule before `api-status --strict` passes (D25). `--corpus` promotes any of
+# these that a target program needs.
+# Data structures: bitmaps, generic/AVL/splay/red-black/hash/handle tables, prefix tables.
+plan ntdll.dll Rtl*Bit*|RtlFind*Run*|RtlFind*SignificantBit|Rtl*GenericTable*|RtlSplay|RtlDelete|RtlDeleteNoSplay|RtlSubtree*|RtlReal*|RtlAvl*|RtlRb*|Rtl*HashTable*|Pfx*   later
+plan ntdll.dll Rtl*HandleTable|RtlAllocateHandle|RtlFreeHandle|RtlIsValid*Handle|*Atom*      later
+# Activation contexts (side-by-side manifests).
+plan ntdll.dll Rtl*ActivationContext*|RtlDosApplyFileIsolationRedirection_Ustr|RtlComputePrivatizedDllName_U   later
+# Security: privileges, tokens, security descriptors, app containers, namespaces, signing.
+plan ntdll.dll Rtl*Privilege*|RtlImpersonateSelf*|Rtl*SD|Rtl*SD2|RtlAre*AccessesGranted|RtlMapGenericMask|RtlCheckToken*|RtlCapabilityCheck*|Rtl*AppContainer*   later
+plan ntdll.dll RtlIsElevatedRid|RtlCheckSandboxedToken|RtlQueryElevationFlags|RtlIsUntrustedObject|RtlValidProcessProtection|RtlTestProtectedAccess|Rtl*ProtectedPolicy   later
+plan ntdll.dll Rtl*BoundaryDescriptor|*PrivateNamespace|RtlQueryTokenHostIdAsUlong64|RtlGetTokenNamedObjectPath|RtlCopyLuid*|RtlEqualLuid|NtAllocateLocallyUniqueId|ZwAllocateLocallyUniqueId   later
+plan ntdll.dll Nt*AuditAlarm|Zw*AuditAlarm|NtPrivilege*|ZwPrivilege*|Nt*SigningLevel*|Zw*SigningLevel*|NtRevertContainerImpersonation|ZwRevertContainerImpersonation   later
+# Object namespace.
+plan ntdll.dll Nt*DirectoryObject*|Zw*DirectoryObject*|Nt*SymbolicLinkObject|Zw*SymbolicLinkObject|Nt*PermanentObject|Zw*PermanentObject|Nt*TemporaryObject|Zw*TemporaryObject|NtCompareObjects|ZwCompareObjects   later
+# Timers and the thread pool's worker factories.
+plan ntdll.dll Nt*Timer*|Zw*Timer*|Nt*WorkerFactory*|Zw*WorkerFactory*|RtlSetThreadPoolStartFunc   later
+# Child processes, fibers, process/thread odds and ends.
+plan ntdll.dll Rtl*ProcessParameters*|Rtl*ProcessParams|RtlCreateUserProcess*|RtlCloneUserProcess|Rtl*ProcessCloning|RtlCreateProcessReflection|RtlReportSilentProcessExit   later
+plan ntdll.dll RtlUserFiberStart|Rtl*FiberShadowStack|RtlSet*IsCritical|RtlIsCurrentProcess|RtlIsCurrentThread|Rtl*CurrentThread|Rtl*WorkOnBehalfTicket|RtlSetThreadSubProcessTag   later
+# Debugging, profiling, tracing.
+plan ntdll.dll Rtl*DebugBuffer|Rtl*ProcessDebugInformation*|Rtlp*ProcessDebugInformation*|Rtl*DebugInfo|RtlQueryProcessLockInformation|Rtl*ThreadProfiling*|vDbgPrint*|RtlAssert|RtlApplicationVerifierStop   later
+plan ntdll.dll NtCreateProfileEx|ZwCreateProfileEx|NtTraceControl|ZwTraceControl|NtPssCaptureVaSpaceBulk|ZwPssCaptureVaSpaceBulk|NtRaiseHardError|ZwRaiseHardError   later
+# Hashes, compression, network address and GUID strings.
+plan ntdll.dll A_SHA*|MD4*|MD5*|Rtl*Crc*|RtlCompressBuffer|RtlDecompress*|RtlFindClosestEncodableLength|RtlIpv4*|RtlIpv6*|RtlEthernet*|RtlGUIDFromString|RtlStringFromGUID*   later
+# COM-style memory streams and property stores, pointer mappings, memory zones.
+plan ntdll.dll Rtl*MemoryStream*|Rtl*PropertyStore*|Rtl*PointerMapping*|Rtl*MemoryZone*|PropertyLengthAsVariant|RtlConvertPropertyToVariant|RtlConvertVariantToProperty   later
+# Memory and module extras beyond M3/M4.
+plan ntdll.dll NtAllocateVirtualMemoryEx|ZwAllocateVirtualMemoryEx|NtReadVirtualMemoryEx|ZwReadVirtualMemoryEx|Nt*WriteWatch|Zw*WriteWatch|NtFlushWriteBuffer|ZwFlushWriteBuffer|NtAreMappedFilesTheSame|ZwAreMappedFilesTheSame   later
+plan ntdll.dll NtAllocateReserveObject|ZwAllocateReserveObject|Rtl*SecureMemoryCache*|Rtl*ModuleSection|RtlQueryModuleInformation|RtlComputeImportTableHash|Rtl*codeRemotePointer   later
+# Registry helpers and setting (not querying) the UI language.
+plan ntdll.dll Rtlp*Key|RtlFormatCurrentUserKeyPath|RtlOpenCurrentUser|NtSetDefault*|ZwSetDefault*|NtFlushInstallUILanguage|ZwFlushInstallUILanguage|NtIsUILanguageComitted|ZwIsUILanguageComitted   later
+plan ntdll.dll NtInitializeNlsFiles|ZwInitializeNlsFiles|NtGetMUIRegistryInfo|ZwGetMUIRegistryInfo|RtlpLoad*UIByPolicy|RtlpSetInstallLanguage|RtlConvertUiListToApiList|RtlGetFileMUIPath   later
+# System, session, SKU and packaging information.
+plan ntdll.dll Rtl*DeviceFamilyInfo*|RtlGetSystemGlobalData|RtlGetActiveConsoleId|RtlGetCurrentServiceSessionId|RtlGetImageFileMachines|RtlOsDeploymentState|Rtl*PortableOperatingSystem|RtlGetSessionProperties|RtlIsMulti*Sku   later
+plan ntdll.dll RtlIsStateSeparationEnabled|RtlIsNonEmptyDirectoryReparsePointAllowed|RtlAppxIsFileOwnedByTrustedInstaller|RtlQueryPackage*|Rtl*ImageMitigationPolicy|RtlQueryValidationRunlevel|RtlQueryResourcePolicy   later
+plan ntdll.dll RtlGetPersistedStateLocation|RtlRaiseCustomSystemEventTrigger|Rtl*CorrelationVector|NtQueryLicenseValue|ZwQueryLicenseValue|NtOpenSession|ZwOpenSession|NtNotifyChangeSession|ZwNotifyChangeSession   later
+plan ntdll.dll NtQueryAuxiliaryCounterFrequency|ZwQueryAuxiliaryCounterFrequency|NtConvertBetweenAuxiliaryCounterAndPerformanceCounter|ZwConvertBetweenAuxiliaryCounterAndPerformanceCounter   later
+# Miscellaneous helpers.
+plan ntdll.dll RtlRandom*|RtlUniform|RtlUdiv128|RtlDnsHostNameToComputerName|RtlEqualComputerName|RtlEqualDomainName|RtlCanonicalizeDomainName|RtlGenerate8dot3Name|RtlIsNameLegalDOS8Dot3   later
+plan ntdll.dll RtlpApplyLengthFunction|RtlpEnsureBufferSize|NtAllocateUuids|ZwAllocateUuids|NtSetUuidSeed|ZwSetUuidSeed|NtNotifyChangeDirectoryFileEx|ZwNotifyChangeDirectoryFileEx   later
+plan ntdll.dll Nt*RequestData|Zw*RequestData|NtTranslateFilePath|ZwTranslateFilePath  later
+
 # ------------------------------------------------- kernel32 + kernelbase
 # kernel*.dll matches both; API set contracts hosted by kernelbase inherit these.
 plan kernel*.dll IsWow64Process*                                            M4
@@ -128,6 +211,63 @@ plan kernel*.dll FindResource*|LoadResource|LockResource|SizeofResource|FreeReso
 # Later
 plan kernel*.dll *Process*|*Pipe*|*Mailslot*|*Job*|*Fiber*|*Atom*|*Debug*|*Comm*|*Timer*|*Threadpool*|*Pool*   later
 
+# Planned at M1 (plan §5.1): everything above was assigned first, so these
+# rules only place what was still unplanned.
+plan kernel*.dll FindClose|EncodePointer|DecodePointer|EncodeSystemPointer|DecodeSystemPointer|FlushInstructionCache|MulDiv|SetHandleCount|SetStdHandleEx|SetSearchPathMode   M4
+plan kernel*.dll FatalAppExit*|FatalExit|VerSetConditionMask|GetProductInfo|IsApiSetImplemented|IsBadHugeReadPtr|IsBadHugeWritePtr|uaw_*   M4
+plan kernel*.dll GetDiskFreeSpace*|GetDiskSpaceInformation*|GetDriveType*|GetLogicalDrives|GetLogicalDriveStrings*|GetVolumeInformation*|GetVolumePathName*|GetFinalPathNameByHandle*|QueryDosDevice*   M4
+plan kernel*.dll QueryUnbiasedInterruptTime|TzSpecificLocalTimeToSystemTime*|ResolveDelayLoadedAPI|ResolveDelayLoadsFromDll|DelayLoadFailureHook|QueryOptionalDelayLoadedAPI   M4
+plan kernel*.dll RtlCompareMemory|RtlCopyMemory|RtlFillMemory|RtlMoveMemory|RtlZeroMemory               M4
+plan kernel*.dll InitializeSListHead|QueryDepthSList|*SynchronizationBarrier*                            M6
+plan kernel*.dll RtlCaptureStackBackTrace|RtlAddFunctionTable|RtlDeleteFunctionTable|RtlInstallFunctionTableCallback|RtlVirtualUnwind2|__C_specific_handler|_local_unwind|__misaligned_access   M7
+plan kernel*.dll *XState*|*ExtendedContext*|*ExtendedFeature*|InitializeContext*|CopyContext|LocateLegacyContext                     M7
+plan kernel*.dll Get*Default*LCID|Get*Default*LangID|*UILanguage*|*LanguageGroup*|VerLanguageName*|GetTimeFormat*|EnumTimeFormats*|GetDurationFormat*|GetEraNameCountedString   M8
+plan kernel*.dll IsDBCSLeadByte*|GetStringScripts|VerifyScripts|IsNormalizedString|NormalizeString|Idn*|FindStringOrdinal|GetDefaultSortkeySize|GetLinguistLangSize|SortGetHandle|SortCloseHandle|SetCPGlobal|GetAcceptLanguages*   M8
+plan kernel*.dll LoadString*|SHLoadIndirectString                                                        M8
+
+# Won't fix: plan §1 non-goals (APCs, overlapped I/O and completion ports,
+# GUI, 16/32-bit, setting system state) and OS internals no console program
+# reaches (packaged apps, appcompat, enclaves, UMS, tape, TxF, firmware,
+# power, AWE, terminal server, WER internals).
+plan kernel*.dll QueueUserAPC*|CancelIo|CancelIoEx|CancelSynchronousIo|CreateIoCompletionPort|GetQueuedCompletionStatus*|PostQueuedCompletionStatus|BindIoCompletionCallback|*IoRing*   wontfix
+plan kernel*.dll RegisterWaitForInputIdle|SetMessageWaitingIndicator|GetIntegratedDisplaySize|*VDM*|RegisterWow*|RaiseInvalid16BitExeError|BaseIsDosApplication|CmdBatNotification|UTRegister|UTUnRegister   wontfix
+plan kernel*.dll *Package*|*ApplicationUserModelId*|AppPolicy*|AppX*|GetStateFolder|GetSystemAppDataKey|OpenState*|CloseState|*Enclave*|*Ums*|*Tape*|*Transacted*|FindFirstStream*|FindNextStream*   wontfix
+plan kernel*.dll Base*|Quirk*|Werp*|CeipIsOptedIn|*OOBE*|*Termsrv*|RegKrn*|NotifyMountMgr|InstallELAMCertificateInfo|IsNativeVhdBoot|CheckElevation*|CheckForReadOnlyResource*|LoadAppInitDlls|TokenBinding*   wontfix
+plan kernel*.dll *PhysicalPages*|*Firmware*|*Power*|*WakeupRequest*|RequestDeviceWakeup|RequestWakeupLatency|GetDevicePowerState|IsSystemResumeAutomatic|SetSystemTime*|ReplacePartitionUnit|RtlIsEcCode   wontfix
+
+# Later, by family. No catch-all: a name new to the reference must get a
+# rule before `api-status --strict` passes (D25). `--corpus` promotes any of
+# these that a target program needs.
+# Overlapped-result queries: overlapped I/O is a non-goal, but two corpus
+# programs import GetOverlappedResult statically, so it stays open (D25).
+plan kernel*.dll GetOverlappedResult*                                       later
+# Activation contexts and security.
+plan kernel*.dll *ActCtx*|*BoundaryDescriptor*|*PrivateNamespace*|CheckTokenCapability|CheckTokenMembershipEx|GetAppContainer*|AddResourceAttributeAce|AddScopedPolicyIDAce   later
+plan kernel*.dll CheckAllowDecryptedRemoteDestinationPolicy|*SigningLevel|*ProtectedPolicy|CompareObjectHandles|EncodeRemotePointer|DecodeRemotePointer   later
+# Process tools: toolhelp, psapi (K32*), snapshots, priority, legacy launchers.
+plan kernel*.dll CreateToolhelp32Snapshot|Module32*|K32*|Pss*|GetBinaryType*|LoadModule|WinExec|GetPriorityClass|SetPriorityClass   later
+# Volumes, links, device I/O, change notifications, backup, short names.
+plan kernel*.dll *Volume*|*MountPoint*|DefineDosDevice*|DosPathToSessionPath*|*ChangeNotification*|CreateHardLink*|CreateSymbolicLink*|DeviceIoControl   later
+plan kernel*.dll Backup*|AreShortNamesEnabled|CheckNameLegalDOS8Dot3*        later
+# Legacy 16-bit-era file APIs and LZ decompression.
+plan kernel*.dll _l*|_h*|LZ*|GetExpandedName*                               later
+# Computer names (the Get* ones are M4).
+plan kernel*.dll *ComputerName*                                             later
+# Memory and system information beyond M4.
+plan kernel*.dll *Numa*|GetLargePageMinimum|GetMemoryErrorHandlingCapabilities|GetPhysicallyInstalledSystemMemory|GetSystemCpuSetInformation|GetSystemDEPPolicy|GetMachineTypeAttributes   later
+plan kernel*.dll GetSystemRegistryQuota|GetOsManufacturingMode|GetOsSafeBootMode|*MemoryResourceNotification|*BadMemoryNotification|*SecureMemoryCacheCallback   later
+plan kernel*.dll *WriteWatch|OfferVirtualMemory|ReclaimVirtualMemory|DiscardVirtualMemory|PrefetchVirtualMemory|QueryVirtualMemoryInformation   later
+plan kernel*.dll QueryInterruptTime*|QueryUnbiasedInterruptTimePrecise|*AuxiliaryCounter*|GetSystemLeapSecondInformation   later
+# Thread-pool waits and work items.
+plan kernel*.dll QueueUserWorkItem|RegisterWaitForSingleObject*|UnregisterWait*|CallbackMayRunLong   later
+# Error reporting and restart registration.
+plan kernel*.dll Wer*|*ApplicationRecovery*|*ApplicationRestart*            later
+# shlwapi, user32, registry, perf-counter and version functions kernelbase
+# hosts for API sets.
+plan kernel*.dll Reg*|GetRegistryValueWithFallbackW|Path*|Url*|ParseURL*|HashData|IsInternetESCEnabled|Char*|IsChar*|Perf*|VerQueryValue*   later
+# Console odds and ends.
+plan kernel*.dll Beep|CtrlRoutine                                           later
+
 # ------------------------------------------------------- CRT (plan M8)
 plan ucrtbase.dll _exec*|_wexec*|_spawn*|_wspawn*|system|_wsystem|_popen|_wpopen|_pclose   later
 plan ucrtbase.dll *                                                          M8
@@ -135,3 +275,8 @@ plan vcruntime140.dll *                                                      M8
 
 # --------------------------------------------- later tier: whole DLLs
 plan msvcrt.dll|advapi32.dll|bcrypt.dll|ws2_32.dll|shell32.dll|shlwapi.dll|ole32.dll|oleaut32.dll|user32.dll|gdi32.dll|version.dll *   later
+
+# Hosts of core-tier API set contracts that are not core-tier DLLs
+# themselves (COM, structured storage, app-model and storage brokers): the
+# contracts take their hosts' target.
+plan combase.dll|coml2.dll|windows.storage.onecore.dll|shcore.dll|dbgcore.dll|twinapi.appcore.dll|clipc.dll|wintypes.dll *   later

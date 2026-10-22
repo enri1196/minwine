@@ -43,7 +43,8 @@ Read these before a non-trivial task:
 | a Win32 function | `guest-dlls/kernelbase` (the implementation) + a forwarder line in `guest-dlls/kernel32/exports.def` | Implement over our ntdll exports; never call the host. |
 | a CRT function | `guest-dlls/ucrtbase` / `vcruntime140` (M8) | Reached via `api-ms-win-crt-*` (see `api/apiset.txt`). |
 | PE parsing/validation | `crates/pe` | Every malformed input gets an explicit `PeError`. |
-| loader logic | `crates/loader` | Runs in the guest process. Gets image bytes only through broker file requests. |
+| loader logic | `crates/loader` | Runs in the guest process. Gets image bytes only through broker file requests. Reads no files; the API set schema is compiled in (D21). |
+| fuzz targets | `fuzz/` | Separate workspace on a pinned nightly (D23). Run from inside `fuzz/`. |
 | raw syscalls, mmap, asm, signals | `crates/sys` | The **only** host crate allowed `unsafe`. |
 | automation or checks | `xtask/` | Plain line-based data formats, no new deps (D10). |
 
@@ -86,8 +87,9 @@ Read these before a non-trivial task:
 - **Don't add dependencies** without a `docs/decisions.md` entry. The host
   deliberately depends only on `goblin`.
 - **Never hand-edit generated files:** `api/reference/*.tsv` and
-  `api/apiset.txt` (use `cargo xtask api-ref`), and `api/STATUS.md` (use
-  `cargo xtask api-status --write`).
+  `api/apiset.txt` (use `cargo xtask api-ref`), `api/STATUS.md` (use
+  `cargo xtask api-status --write`), and `crates/loader/src/apiset_table.rs`
+  (use `cargo xtask apiset-table`).
 - **Keep to the requested scope:** no unrelated refactors, renames or
   reformatting of untouched code.
 - **No GUI, installers, child processes, 32-bit, overlapped I/O or APCs**
@@ -112,8 +114,11 @@ Read these before a non-trivial task:
   - `api/scope.txt` is adjusted if the target milestone is wrong;
   - `cargo xtask api-status --write` has been run.
 - `cargo xtask ci` passes. It runs fmt, clippy `-D warnings`, the tests,
-  the lint, unsafe and API coverage checks, and the STATUS.md freshness
-  check.
+  the lint, unsafe and broker-dependency checks, `api-status --strict`
+  (every core-tier function needs a target), and the STATUS.md and API set
+  table freshness checks.
+- Changes to `crates/pe` also survive the fuzzer: `cd fuzz && cargo fuzz
+  run --debug-assertions pe_parse -- -max_total_time=600`.
 - Guest DLL changes also pass: `cargo xtask guest-dlls && cargo xtask
   check-guest-binaries`. These require llvm-mingw.
 - New decisions are logged in `docs/decisions.md`.
@@ -124,6 +129,7 @@ Read these before a non-trivial task:
 cargo xtask ci                         # everything CI runs for the host workspace
 cargo test -p <crate>                  # one crate
 cargo xtask api-status [--check|--write|--strict]
+cargo xtask apiset-table [--check]     # api/apiset.txt -> crates/loader/src/apiset_table.rs
 cargo xtask guest-dlls [--release]     # needs llvm-mingw on PATH (x86_64-w64-mingw32-clang, -dlltool)
 cargo xtask check-guest-binaries       # ntdll imports nothing; exports == exports.def
 cargo xtask check-guest-unsafe

@@ -50,6 +50,10 @@ dependencies = [
 [[package]]
 name = "loader"
 version = "0.0.0"
+dependencies = [
+ "goblin",
+ "pe",
+]
 
 [[package]]
 name = "log"

@@ -1,0 +1,79 @@
+//! Base relocations (`.reloc`, data directory 5).
+//!
+//! Only the two types a PE32+ x86-64 image uses are accepted: DIR64 (add the
+//! delta to 8 bytes) and ABSOLUTE (padding, skipped). Any other type is
+//! rejected, as is any site whose 8 bytes leave the image.
+
+use crate::{ALLOCATION_GRANULARITY, Image, PeError, u16_at, u32_at, u64_at};
+
+pub const REL_ABSOLUTE: u8 = 0;
+pub const REL_DIR64: u8 = 10;
+
+/// Size of a block header (`VirtualAddress`, `SizeOfBlock`).
+const BLOCK_HEADER: u32 = 8;
+
+/// Every DIR64 site of the image's relocation directory, in directory order.
+/// The whole directory is validated before anything is returned.
+pub fn reloc_sites(mapped: &[u8], image: &Image) -> Result<Vec<u32>, PeError> {
+    let Some(dir) = image.dirs.base_reloc else { return Ok(Vec::new()) };
+    let mut sites = Vec::new();
+    let mut off = 0u32;
+    while off < dir.size {
+        // `parse` checked that the directory lies inside the image, so
+        // `dir.rva + off` cannot overflow.
+        let block = dir.rva + off;
+        let bad = PeError::BadRelocBlock { rva: block };
+        let remaining = dir.size - off;
+        if remaining < BLOCK_HEADER {
+            return Err(bad);
+        }
+        let (Some(page), Some(size)) = (u32_at(mapped, block), u32_at(mapped, block + 4)) else { return Err(bad) };
+        if size < BLOCK_HEADER || size > remaining || !size.is_multiple_of(2) {
+            return Err(bad);
+        }
+        for i in 0..(size - BLOCK_HEADER) / 2 {
+            let entry = u16_at(mapped, block + BLOCK_HEADER + 2 * i).ok_or(bad.clone())?;
+            let kind = (entry >> 12) as u8;
+            let rva = page.wrapping_add((entry & 0xFFF) as u32);
+            match kind {
+                REL_ABSOLUTE => {}
+                REL_DIR64 => {
+                    let fits =
+                        page.checked_add((entry & 0xFFF) as u32).is_some_and(|r| r as u64 + 8 <= mapped.len() as u64);
+                    if !fits {
+                        return Err(PeError::RelocOutOfImage { rva });
+                    }
+                    sites.push(rva);
+                }
+                kind => return Err(PeError::UnsupportedRelocType { kind, rva }),
+            }
+        }
+        off += size;
+    }
+    Ok(sites)
+}
+
+/// Relocate a mapped image so it runs at `new_base`: every DIR64 site gets
+/// `new_base - preferred_base` added (mod 2^64). Nothing is written unless
+/// the whole directory is valid.
+///
+/// As on Windows, an image without a relocation directory loads anywhere
+/// (it has nothing to fix up) unless it is marked relocs-stripped.
+pub fn relocate(mapped: &mut [u8], image: &Image, new_base: u64) -> Result<(), PeError> {
+    if !new_base.is_multiple_of(ALLOCATION_GRANULARITY) || new_base.checked_add(image.size_of_image as u64).is_none() {
+        return Err(PeError::BadImageBase(new_base));
+    }
+    let delta = new_base.wrapping_sub(image.preferred_base);
+    if delta == 0 {
+        return Ok(());
+    }
+    if image.relocs_stripped {
+        return Err(PeError::RelocsStripped);
+    }
+    for rva in reloc_sites(mapped, image)? {
+        // In bounds: `reloc_sites` checked every site.
+        let v = u64_at(mapped, rva).ok_or(PeError::RelocOutOfImage { rva })?.wrapping_add(delta);
+        mapped[rva as usize..rva as usize + 8].copy_from_slice(&v.to_le_bytes());
+    }
+    Ok(())
+}

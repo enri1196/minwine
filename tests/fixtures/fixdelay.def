@@ -1,0 +1,5 @@
+; Delay-loaded by fixexe.exe. The DLL does not exist: the loader must leave
+; the delay IAT alone.
+LIBRARY fixdelay.dll
+EXPORTS
+    delayed_fn

@@ -33,14 +33,14 @@ fn rejects_wrong_machine_and_pe32() {
 }
 
 #[test]
-fn rejects_small_or_odd_section_alignment() {
-    for sa in [0x200, 0x1800, 0] {
-        let b = Builder { section_alignment: sa, size_of_image: Some(0x4000), ..Default::default() };
-        assert!(
-            matches!(parse(&b.build()), Err(PeError::BadSectionAlignment(_)) | Err(PeError::Malformed(_))),
-            "{sa:#x}"
-        );
+fn rejects_section_alignment_below_a_page() {
+    for sa in [0, 0x200, 0x800, 0xFFF] {
+        let b =
+            Builder { section_alignment: sa, file_alignment: 0x200, size_of_image: Some(0x4000), ..Default::default() };
+        assert_eq!(parse(&b.build()).unwrap_err(), PeError::SectionAlignmentTooSmall(sa), "{sa:#x}");
     }
+    let b = Builder { section_alignment: 0x1800, size_of_image: Some(0x4800), ..Default::default() };
+    assert_eq!(parse(&b.build()).unwrap_err(), PeError::BadSectionAlignment(0x1800));
 }
 
 #[test]
@@ -51,22 +51,63 @@ fn rejects_write_execute_sections() {
 }
 
 #[test]
-fn rejects_overlapping_unaligned_and_out_of_image_sections() {
+fn rejects_overlapping_sections() {
     let mut b = Builder::default();
-    b.sections[1].rva = 0x1000; // overlaps .text
-    assert!(matches!(parse(&b.build()), Err(PeError::BadSectionLayout { .. })));
+    b.sections[1].rva = 0x1000; // same page as .text
+    assert_eq!(parse(&b.build()).unwrap_err(), PeError::SectionOverlap { name: ".data".into() });
 
     let mut b = Builder::default();
-    b.sections[1].rva = 0x2100; // unaligned
-    assert!(matches!(parse(&b.build()), Err(PeError::BadSectionLayout { .. })));
+    b.sections[0].vsize = 0x1001; // .text now spills into .data's page
+    b.sections[0].data = vec![0xC3; 0x1001];
+    assert_eq!(parse(&b.build()).unwrap_err(), PeError::SectionOverlap { name: ".data".into() });
 
-    let b = Builder { size_of_image: Some(0x3000), ..Default::default() }; // .data ends at 0x3800
-    assert!(matches!(parse(&b.build()), Err(PeError::BadSectionLayout { .. })));
+    let mut b = Builder::default();
+    b.sections.swap(0, 1); // out of order
+    assert_eq!(parse(&b.build()).unwrap_err(), PeError::SectionOverlap { name: ".text".into() });
 
     let mut b = Builder::default();
     b.sections[0].rva = 0; // overlaps the headers
     b.entry = 0;
-    assert!(matches!(parse(&b.build()), Err(PeError::BadSectionLayout { .. })));
+    b.size_of_image = Some(0x4000);
+    assert_eq!(parse(&b.build()).unwrap_err(), PeError::SectionOverlap { name: ".text".into() });
+}
+
+#[test]
+fn rejects_sections_outside_the_image() {
+    let b = Builder { size_of_image: Some(0x3000), ..Default::default() }; // .data ends at 0x3800
+    assert_eq!(parse(&b.build()).unwrap_err(), PeError::SectionOutOfImage { name: ".data".into() });
+}
+
+#[test]
+fn rejects_unaligned_and_empty_sections() {
+    let mut b = Builder::default();
+    b.sections[1].rva = 0x2100;
+    assert_eq!(parse(&b.build()).unwrap_err(), PeError::BadSectionLayout { name: ".data".into() });
+
+    let mut b = Builder::default();
+    b.sections[1].vsize = 0;
+    b.sections[1].data.clear();
+    b.size_of_image = Some(0x4000);
+    assert_eq!(parse(&b.build()).unwrap_err(), PeError::BadSectionLayout { name: ".data".into() });
+}
+
+#[test]
+fn rejects_size_overflow() {
+    // VirtualAddress + VirtualSize wraps.
+    let mut b = Builder { size_of_image: Some(0x4000), ..Default::default() };
+    b.sections[1].rva = 0xFFFF_F000;
+    b.sections[1].vsize = 0x2000;
+    assert!(matches!(parse(&b.build()), Err(PeError::SizeOverflow { what }) if what.contains("VirtualSize")));
+
+    // PointerToRawData + SizeOfRawData wraps.
+    let mut bytes = Builder::default().build();
+    put32(&mut bytes, SECTION_TABLE + 40 + 20, 0xFFFF_FF00);
+    assert!(matches!(parse(&bytes), Err(PeError::SizeOverflow { what }) if what.contains("SizeOfRawData")));
+
+    // A data directory's RVA + Size wraps.
+    let mut b = Builder::default();
+    b.dirs[1] = (0xFFFF_FF00, 0x200);
+    assert_eq!(parse(&b.build()).unwrap_err(), PeError::SizeOverflow { what: "data directory 1".into() });
 }
 
 #[test]
@@ -135,4 +176,393 @@ fn read_only_section_protection() {
     b.sections.push(Sec { name: ".rdata", rva: 0x4000, vsize: 0x20, data: vec![1; 0x20], chars: SCN_RDATA });
     let img = parse(&b.build()).unwrap();
     assert_eq!(img.sections[2].prot, Prot { read: true, write: false, execute: false });
+}
+
+// ---------------------------------------------------------------- directories
+//
+// The tests below lay a directory into the mapped default image (.data is
+// RW at 0x2000..0x3800, .text is RX at 0x1000..0x1010) and point the
+// parsed `Image` at it.
+
+fn mapped() -> (Image, Vec<u8>) {
+    let bytes = Builder::default().build();
+    let img = parse(&bytes).unwrap();
+    let m = map(&bytes, &img);
+    (img, m)
+}
+
+fn put_str(m: &mut [u8], at: usize, s: &str) {
+    m[at..at + s.len()].copy_from_slice(s.as_bytes());
+    m[at + s.len()] = 0;
+}
+
+/// A relocation block: page RVA, then (type, offset) entries.
+fn reloc_block(m: &mut [u8], at: usize, page: u32, entries: &[(u16, u16)]) -> u32 {
+    let size = 8 + 2 * entries.len() as u32;
+    put32(m, at, page);
+    put32(m, at + 4, size);
+    for (i, (kind, off)) in entries.iter().enumerate() {
+        put16(m, at + 8 + 2 * i, kind << 12 | off);
+    }
+    size
+}
+
+#[test]
+fn relocates_dir64_and_skips_absolute() {
+    let (mut img, mut m) = mapped();
+    put64(&mut m, 0x2010, 0x1_4000_1000);
+    put64(&mut m, 0x2018, 0x1_4000_2004);
+    put64(&mut m, 0x2000, 0x1111); // only an ABSOLUTE entry points here
+    let size = reloc_block(&mut m, 0x2800, 0x2000, &[(10, 0x10), (10, 0x18), (0, 0)]);
+    img.dirs.base_reloc = Some(Dir { rva: 0x2800, size });
+    assert_eq!(reloc_sites(&m, &img).unwrap(), vec![0x2010, 0x2018]);
+
+    let mut up = m.clone();
+    relocate(&mut up, &img, 0x7FF0_0000_0000).unwrap();
+    let delta = 0x7FF0_0000_0000u64.wrapping_sub(0x1_4000_0000);
+    assert_eq!(&up[0x2010..0x2018], &(0x1_4000_1000u64.wrapping_add(delta)).to_le_bytes());
+    assert_eq!(&up[0x2018..0x2020], &(0x1_4000_2004u64.wrapping_add(delta)).to_le_bytes());
+    assert_eq!(&up[0x2000..0x2008], &0x1111u64.to_le_bytes());
+
+    // A lower base (negative delta) wraps back to the same addresses.
+    let mut down = m.clone();
+    relocate(&mut down, &img, 0x1_0000).unwrap();
+    assert_eq!(&down[0x2010..0x2018], &0x1_1000u64.to_le_bytes());
+
+    // The preferred base needs no work.
+    let mut same = m.clone();
+    relocate(&mut same, &img, img.preferred_base).unwrap();
+    assert_eq!(same, m);
+}
+
+#[test]
+fn rejects_unsupported_relocation_types_without_writing() {
+    let (mut img, mut m) = mapped();
+    put64(&mut m, 0x2010, 0x1_4000_1000);
+    // HIGHLOW (3) after a valid DIR64: nothing may be written.
+    let size = reloc_block(&mut m, 0x2800, 0x2000, &[(10, 0x10), (3, 0x20)]);
+    img.dirs.base_reloc = Some(Dir { rva: 0x2800, size });
+    let before = m.clone();
+    assert_eq!(
+        relocate(&mut m, &img, 0x2_0000_0000).unwrap_err(),
+        PeError::UnsupportedRelocType { kind: 3, rva: 0x2020 }
+    );
+    assert_eq!(m, before);
+    for kind in [1, 2, 4, 5, 9, 11, 15] {
+        reloc_block(&mut m, 0x2800, 0x2000, &[(kind, 0x30), (0, 0)]);
+        assert!(matches!(reloc_sites(&m, &img), Err(PeError::UnsupportedRelocType { .. })), "type {kind}");
+    }
+}
+
+#[test]
+fn rejects_relocation_sites_outside_the_image() {
+    let (mut img, mut m) = mapped();
+    // 0x3FFC + 8 > SizeOfImage (0x4000).
+    let size = reloc_block(&mut m, 0x2800, 0x3000, &[(10, 0xFFC), (0, 0)]);
+    img.dirs.base_reloc = Some(Dir { rva: 0x2800, size });
+    assert_eq!(reloc_sites(&m, &img).unwrap_err(), PeError::RelocOutOfImage { rva: 0x3FFC });
+    // A page RVA so large that page + offset wraps.
+    reloc_block(&mut m, 0x2800, 0xFFFF_F000, &[(10, 0xFFF), (0, 0)]);
+    assert!(matches!(reloc_sites(&m, &img), Err(PeError::RelocOutOfImage { .. })));
+}
+
+#[test]
+fn rejects_malformed_relocation_blocks() {
+    let (mut img, mut m) = mapped();
+    for (size_field, dir_size) in [(4, 12), (0, 12), (13, 16), (24, 12)] {
+        put32(&mut m, 0x2800, 0x2000);
+        put32(&mut m, 0x2804, size_field);
+        img.dirs.base_reloc = Some(Dir { rva: 0x2800, size: dir_size });
+        assert_eq!(reloc_sites(&m, &img).unwrap_err(), PeError::BadRelocBlock { rva: 0x2800 }, "{size_field}");
+    }
+    // A directory with a trailing partial header.
+    let size = reloc_block(&mut m, 0x2800, 0x2000, &[(10, 0), (0, 0)]);
+    img.dirs.base_reloc = Some(Dir { rva: 0x2800, size: size + 4 });
+    assert_eq!(reloc_sites(&m, &img).unwrap_err(), PeError::BadRelocBlock { rva: 0x2800 + size });
+}
+
+#[test]
+fn relocation_needs_an_aligned_base_and_relocations() {
+    let (img, mut m) = mapped();
+    assert_eq!(relocate(&mut m, &img, 0x1_4000_1000).unwrap_err(), PeError::BadImageBase(0x1_4000_1000));
+    // The image would wrap the address space.
+    let top = u64::MAX - 0xFFFF;
+    let big = Builder { size_of_image: Some(0x2_0000), ..Default::default() }.build();
+    let big_img = parse(&big).unwrap();
+    assert_eq!(relocate(&mut map(&big, &big_img), &big_img, top).unwrap_err(), PeError::BadImageBase(top));
+    // No relocation directory and not stripped: nothing to fix up.
+    relocate(&mut m, &img, 0x2_0000_0000).unwrap();
+
+    let b = Builder { characteristics: 0x0023, ..Default::default() }; // + RELOCS_STRIPPED
+    let bytes = b.build();
+    let img = parse(&bytes).unwrap();
+    assert!(img.relocs_stripped);
+    let mut m = map(&bytes, &img);
+    relocate(&mut m, &img, img.preferred_base).unwrap();
+    assert_eq!(relocate(&mut m, &img, 0x2_0000_0000).unwrap_err(), PeError::RelocsStripped);
+}
+
+/// An export directory at 0x2100 (size 0x200) with base 10:
+/// 10 `Alpha` -> 0x1000, 11 unused, 12 (no name) -> 0x1008,
+/// 13 `Fwd` -> `other.Target`, 14 `FwdOrd` -> `other.#7`, 15 `Data` -> 0x2000.
+fn export_image() -> (Image, Vec<u8>) {
+    let (mut img, mut m) = mapped();
+    let d = 0x2100;
+    put32(&mut m, d + 12, 0x2280); // Name
+    put32(&mut m, d + 16, 10); // Base
+    put32(&mut m, d + 20, 6); // NumberOfFunctions
+    put32(&mut m, d + 24, 4); // NumberOfNames
+    put32(&mut m, d + 28, 0x2140); // AddressOfFunctions
+    put32(&mut m, d + 32, 0x2160); // AddressOfNames
+    put32(&mut m, d + 36, 0x2180); // AddressOfNameOrdinals
+    for (i, rva) in [0x1000, 0, 0x1008, 0x2200, 0x2220, 0x2000].iter().enumerate() {
+        put32(&mut m, 0x2140 + 4 * i, *rva);
+    }
+    // Names in ascending order, as the format requires.
+    for (i, (name_rva, index)) in [(0x2240, 0u16), (0x2250, 5), (0x2260, 3), (0x2270, 4)].iter().enumerate() {
+        put32(&mut m, 0x2160 + 4 * i, *name_rva);
+        put16(&mut m, 0x2180 + 2 * i, *index);
+    }
+    put_str(&mut m, 0x2200, "other.Target");
+    put_str(&mut m, 0x2220, "other.#7");
+    put_str(&mut m, 0x2240, "Alpha");
+    put_str(&mut m, 0x2250, "Data");
+    put_str(&mut m, 0x2260, "Fwd");
+    put_str(&mut m, 0x2270, "FwdOrd");
+    put_str(&mut m, 0x2280, "test.dll");
+    img.dirs.export = Some(Dir { rva: d as u32, size: 0x200 });
+    (img, m)
+}
+
+#[test]
+fn parses_exports_by_name_ordinal_and_forwarder() {
+    let (img, m) = export_image();
+    let e = exports(&m, &img).unwrap().unwrap();
+    assert_eq!(e.dll_name, "test.dll");
+    assert_eq!(e.ordinal_base, 10);
+    assert_eq!(e.by_name("Alpha"), Some(&ExportTarget::Rva(0x1000)));
+    assert_eq!(e.by_ordinal(10), Some(&ExportTarget::Rva(0x1000)));
+    assert_eq!(e.by_ordinal(11), None, "unused slot");
+    assert_eq!(e.by_ordinal(12), Some(&ExportTarget::Rva(0x1008)), "ordinal-only export");
+    assert_eq!(e.by_name("Data"), Some(&ExportTarget::Rva(0x2000)));
+    let fwd = |dll: &str, symbol| Some(ExportTarget::Forward(Forwarder { dll: dll.into(), symbol }));
+    assert_eq!(e.by_name("Fwd").cloned(), fwd("other", Symbol::Name("Target".into())));
+    assert_eq!(e.by_name("FwdOrd").cloned(), fwd("other", Symbol::Ordinal(7)));
+    assert_eq!(e.by_ordinal(9), None);
+    assert_eq!(e.by_ordinal(16), None);
+    assert_eq!(e.names.len(), 4);
+}
+
+#[test]
+fn rejects_malformed_export_directories() {
+    let bad = |f: &dyn Fn(&mut Image, &mut Vec<u8>)| {
+        let (mut img, mut m) = export_image();
+        f(&mut img, &mut m);
+        exports(&m, &img).unwrap_err()
+    };
+    let reason = |e| match e {
+        PeError::BadExportDirectory { reason } => reason,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(
+        reason(bad(&|i, _| i.dirs.export = Some(Dir { rva: 0x2100, size: 39 }))),
+        "smaller than IMAGE_EXPORT_DIRECTORY"
+    );
+    assert_eq!(reason(bad(&|_, m| put32(m, 0x2100 + 20, 0x1_0001))), "too many entries");
+    assert_eq!(reason(bad(&|_, m| put32(m, 0x2100 + 16, 0xFFFF))), "ordinals above 65535");
+    assert_eq!(reason(bad(&|_, m| put32(m, 0x2100 + 16, 0x1_0000))), "ordinal base above 65535");
+    assert_eq!(reason(bad(&|_, m| put32(m, 0x2100 + 28, 0x3FF0))), "table outside the image");
+    assert_eq!(reason(bad(&|_, m| put32(m, 0x2100 + 36, 0x3FFF))), "table outside the image");
+    assert_eq!(reason(bad(&|_, m| put16(m, 0x2180, 6))), "name ordinal outside the address table");
+    assert_eq!(reason(bad(&|_, m| put32(m, 0x2164, 0x2240))), "duplicate name");
+    assert_eq!(bad(&|_, m| put32(m, 0x2140, 0x4000)), PeError::ExportOutOfImage { ordinal: 10 });
+    assert_eq!(bad(&|_, m| put_str(m, 0x2200, "noDot")), PeError::BadForwarder { ordinal: 13 });
+    assert_eq!(bad(&|_, m| put_str(m, 0x2220, "other.#99999")), PeError::BadForwarder { ordinal: 14 });
+    assert_eq!(bad(&|_, m| m[0x2241] = 0x80), PeError::BadName { rva: 0x2240 });
+    assert_eq!(bad(&|_, m| m[0x2240] = 0), PeError::BadName { rva: 0x2240 });
+    assert_eq!(bad(&|_, m| put32(m, 0x2160, 0x3FFE)), PeError::BadName { rva: 0x3FFE }, "unterminated at the end");
+    assert_eq!(bad(&|_, m| m[0x2240..0x2240 + MAX_NAME_LEN + 1].fill(b'a')), PeError::BadName { rva: 0x2240 });
+}
+
+/// An import directory at 0x2400: `one.dll` imports `Foo` (hint/name at
+/// 0x2500) and ordinal 7 through an INT at 0x2440 and IAT at 0x2460;
+/// `TWO.DLL` has no INT, so its IAT at 0x2480 is read for `Bar`.
+fn import_image() -> (Image, Vec<u8>) {
+    let (mut img, mut m) = mapped();
+    let d = 0x2400;
+    put32(&mut m, d, 0x2440);
+    put32(&mut m, d + 12, 0x2520);
+    put32(&mut m, d + 16, 0x2460);
+    put32(&mut m, d + 20 + 12, 0x2530);
+    put32(&mut m, d + 20 + 16, 0x2480);
+    // Third descriptor all zero: end of list.
+    for (table, entries) in [(0x2440, [0x2500, 1 << 63 | 7]), (0x2460, [0x2500, 1 << 63 | 7])] {
+        put64(&mut m, table, entries[0]);
+        put64(&mut m, table + 8, entries[1]);
+    }
+    put64(&mut m, 0x2480, 0x2510);
+    put_str(&mut m, 0x2502, "Foo");
+    put_str(&mut m, 0x2512, "Bar");
+    put_str(&mut m, 0x2520, "one.dll");
+    put_str(&mut m, 0x2530, "TWO.DLL");
+    img.dirs.import = Some(Dir { rva: d as u32, size: 60 });
+    (img, m)
+}
+
+#[test]
+fn parses_imports_by_name_and_ordinal() {
+    let (img, m) = import_image();
+    let v = imports(&m, &img).unwrap();
+    assert_eq!(
+        v,
+        vec![
+            ImportDll {
+                dll: "one.dll".into(),
+                entries: vec![
+                    Import { slot_rva: 0x2460, symbol: Symbol::Name("Foo".into()) },
+                    Import { slot_rva: 0x2468, symbol: Symbol::Ordinal(7) },
+                ],
+            },
+            ImportDll {
+                dll: "TWO.DLL".into(),
+                entries: vec![Import { slot_rva: 0x2480, symbol: Symbol::Name("Bar".into()) }],
+            },
+        ]
+    );
+    let mut m = m;
+    write_iat_slot(&mut m, 0x2460, 0xDEAD_BEEF).unwrap();
+    assert_eq!(&m[0x2460..0x2468], &0xDEAD_BEEFu64.to_le_bytes());
+    assert!(write_iat_slot(&mut m, 0x3FF9, 1).is_err());
+}
+
+#[test]
+fn rejects_malformed_import_directories() {
+    let bad = |f: &dyn Fn(&mut Image, &mut Vec<u8>)| {
+        let (mut img, mut m) = import_image();
+        f(&mut img, &mut m);
+        imports(&m, &img).unwrap_err()
+    };
+    let reason = |e| match e {
+        PeError::BadImportDirectory { reason } => reason,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(reason(bad(&|_, m| put64(m, 0x2448, 1 << 63 | 1 << 20))), "reserved bits set in an ordinal thunk");
+    assert_eq!(reason(bad(&|_, m| put64(m, 0x2440, 0x8000_2500))), "reserved bits set in a name thunk");
+    assert_eq!(reason(bad(&|_, m| put64(m, 0x2440, 1 << 40))), "reserved bits set in a name thunk");
+    assert_eq!(reason(bad(&|_, m| put32(m, 0x2400 + 16, 0x3FF8))), "IAT slot outside the image");
+    assert_eq!(reason(bad(&|_, m| put32(m, 0x2400, 0x3FFC))), "thunk table outside the image");
+    assert_eq!(
+        reason(bad(&|i, _| i.dirs.import = Some(Dir { rva: 0x3FF0, size: 0x10 }))),
+        "descriptor outside the image"
+    );
+    // No terminating descriptor before the end of the image.
+    let (mut img, mut m) = import_image();
+    for d in (0x3000..0x4000).step_by(20).take_while(|d| d + 20 <= 0x4000) {
+        put32(&mut m, d + 12, 0x2530);
+        put32(&mut m, d + 16, 0x2480);
+    }
+    img.dirs.import = Some(Dir { rva: 0x3000, size: 20 });
+    assert_eq!(reason(imports(&m, &img).unwrap_err()), "descriptor outside the image");
+    assert_eq!(bad(&|_, m| put32(m, 0x2400 + 12, 0x3FFF)), PeError::BadName { rva: 0x3FFF });
+    assert_eq!(bad(&|_, m| m[0x2502] = b' '), PeError::BadName { rva: 0x2502 });
+}
+
+/// A TLS directory at 0x2600: template 0x2700..0x2710, index at 0x2720,
+/// callbacks at 0x2730 -> [.text+0, .text+8].
+fn tls_image() -> (Image, Vec<u8>) {
+    let (mut img, mut m) = mapped();
+    let base = img.preferred_base;
+    put64(&mut m, 0x2600, base + 0x2700);
+    put64(&mut m, 0x2608, base + 0x2710);
+    put64(&mut m, 0x2610, base + 0x2720);
+    put64(&mut m, 0x2618, base + 0x2730);
+    put32(&mut m, 0x2620, 0x20);
+    put32(&mut m, 0x2624, 0x0030_0000);
+    put64(&mut m, 0x2730, base + 0x1000);
+    put64(&mut m, 0x2738, base + 0x1008);
+    img.dirs.tls = Some(Dir { rva: 0x2600, size: 40 });
+    (img, m)
+}
+
+#[test]
+fn parses_the_tls_directory() {
+    let (img, m) = tls_image();
+    let t = tls(&m, &img, img.preferred_base).unwrap().unwrap();
+    assert_eq!(
+        t,
+        Tls {
+            template_rva: 0x2700,
+            template_size: 0x10,
+            zero_fill: 0x20,
+            index_rva: 0x2720,
+            callbacks: vec![0x1000, 0x1008],
+            characteristics: 0x0030_0000,
+        }
+    );
+    // After relocation the same directory reads the same through the new base.
+    let mut img2 = img.clone();
+    let mut m2 = m.clone();
+    let mut sites = Vec::new();
+    for rva in [0x2600u16, 0x2608, 0x2610, 0x2618, 0x2730, 0x2738] {
+        sites.push((10u16, rva - 0x2000));
+    }
+    let size = reloc_block(&mut m2, 0x2800, 0x2000, &sites);
+    img2.dirs.base_reloc = Some(Dir { rva: 0x2800, size });
+    relocate(&mut m2, &img2, 0x5_0000_0000).unwrap();
+    assert_eq!(tls(&m2, &img2, 0x5_0000_0000).unwrap().unwrap(), t);
+
+    // No callbacks and an empty template are fine.
+    let (img, mut m) = tls_image();
+    put64(&mut m, 0x2618, 0);
+    put64(&mut m, 0x2600, 0);
+    put64(&mut m, 0x2608, 0);
+    let t = tls(&m, &img, img.preferred_base).unwrap().unwrap();
+    assert_eq!((t.template_size, t.callbacks.len()), (0, 0));
+}
+
+#[test]
+fn rejects_malformed_tls_directories() {
+    let bad = |f: &dyn Fn(&mut Image, &mut Vec<u8>)| {
+        let (mut img, mut m) = tls_image();
+        f(&mut img, &mut m);
+        match tls(&m, &img, img.preferred_base).unwrap_err() {
+            PeError::BadTlsDirectory { reason } => reason,
+            other => panic!("{other:?}"),
+        }
+    };
+    let base = 0x1_4000_0000u64;
+    assert_eq!(bad(&|i, _| i.dirs.tls = Some(Dir { rva: 0x2600, size: 16 })), "smaller than IMAGE_TLS_DIRECTORY64");
+    assert_eq!(bad(&|_, m| put64(m, 0x2608, base + 0x26FF)), "template ends before it starts");
+    assert_eq!(bad(&|_, m| put64(m, 0x2608, base + 0x4001)), "template outside the image");
+    assert_eq!(bad(&|_, m| put64(m, 0x2600, base - 0x1000)), "template outside the image");
+    assert_eq!(bad(&|_, m| put64(m, 0x2610, base + 0x3FFD)), "index slot outside the image");
+    assert_eq!(bad(&|_, m| put64(m, 0x2610, 0)), "index slot outside the image");
+    assert_eq!(bad(&|_, m| put64(m, 0x2618, base + 0x3FFC)), "callback array outside the image");
+    assert_eq!(bad(&|_, m| put64(m, 0x2738, base + 0x2000)), "callback not in an executable section");
+    assert_eq!(bad(&|_, m| put64(m, 0x2738, base + 0x1010)), "callback not in an executable section");
+    assert_eq!(bad(&|_, m| put64(m, 0x2738, base + 0x9000)), "callback outside the image");
+    assert_eq!(
+        bad(&|i, m| {
+            // Move the directory out of the way of a 1025-entry array at 0x1100.
+            m.copy_within(0x2600..0x2628, 0x3F00);
+            i.dirs.tls = Some(Dir { rva: 0x3F00, size: 40 });
+            put64(m, 0x3F18, base + 0x1100);
+            for n in 0..=MAX_TLS_CALLBACKS as usize {
+                put64(m, 0x1100 + 8 * n, base + 0x1000);
+            }
+        }),
+        "too many callbacks"
+    );
+}
+
+/// Found by the fuzzer: a section with no raw data may carry any
+/// `PointerToRawData`; `map` must not slice the file at it.
+#[test]
+fn maps_sections_without_raw_data_regardless_of_their_pointer() {
+    let mut bytes = Builder::default().build();
+    put32(&mut bytes, SECTION_TABLE + 40 + 16, 0); // .data SizeOfRawData
+    put32(&mut bytes, SECTION_TABLE + 40 + 20, 0xCCCC_CC00); // PointerToRawData
+    let img = parse(&bytes).unwrap();
+    let m = map(&bytes, &img);
+    assert!(m[0x2000..0x3800].iter().all(|&b| b == 0));
 }

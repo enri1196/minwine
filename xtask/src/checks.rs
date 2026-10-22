@@ -38,6 +38,52 @@ pub fn lints(root: &Path) -> Vec<String> {
     errs
 }
 
+/// Host crates the broker must never depend on, directly or not: the PE
+/// parser and the loader (with its API set table) run in the guest process,
+/// and the broker parses nothing guest-supplied beyond `RawCall` (plan §8,
+/// invariant 8).
+const BROKER_FORBIDDEN: [&str; 3] = ["loader", "pe", "goblin"];
+
+/// Names in the `[dependencies]` table of a manifest (dev- and
+/// build-dependencies are not part of the shipped broker).
+fn dependencies(manifest: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut in_deps = false;
+    for line in manifest.lines().map(str::trim) {
+        if line.starts_with('[') {
+            in_deps = line == "[dependencies]";
+            continue;
+        }
+        if in_deps && let Some(name) = line.split(['.', '=', ' ']).next().filter(|n| !n.is_empty()) {
+            out.push(name.to_string());
+        }
+    }
+    out
+}
+
+/// `check-broker-deps`: walk the broker's host-crate dependency closure.
+pub fn broker_deps(root: &Path) -> Vec<String> {
+    let mut errs = Vec::new();
+    let mut seen = BTreeSet::new();
+    let mut stack = vec![("broker".to_string(), "broker".to_string())];
+    while let Some((krate, via)) = stack.pop() {
+        if !seen.insert(krate.clone()) {
+            continue;
+        }
+        if BROKER_FORBIDDEN.contains(&krate.as_str()) {
+            errs.push(format!("broker depends on {krate} (via {via})"));
+            continue;
+        }
+        // Only workspace crates have manifests here; external crates other
+        // than the forbidden ones are leaves for this check.
+        let Ok(text) = util::read(&root.join("crates").join(&krate).join("Cargo.toml")) else { continue };
+        for d in dependencies(&text) {
+            stack.push((d.clone(), format!("{via} -> {d}")));
+        }
+    }
+    errs
+}
+
 /// Guest DLL `unsafe` confinement (plan §2, principle 4, as refined in
 /// docs/decisions.md): unsafe blocks, unsafe fns, unsafe impls and extern
 /// blocks are allowed only in `ptr.rs` and `imports.rs` of each DLL, and in

@@ -18,7 +18,8 @@ jobs:
       - name: Install the pinned Rust toolchain (rust-toolchain.toml)
         run: rustup toolchain install
       # fmt, clippy -D warnings, tests, check-lints, check-guest-unsafe,
-      # api-status --check (includes "api/STATUS.md is up to date").
+      # check-broker-deps, apiset-table --check (the loader's table is fresh),
+      # api-status --strict (includes "api/STATUS.md is up to date").
       - run: cargo xtask ci
 
   guest:
@@ -43,3 +44,30 @@ jobs:
       - run: cargo xtask guest-progs
       - name: Coverage of the test programs
         run: cargo xtask api-status --corpus target/guest-progs
+
+  fuzz:
+    name: fuzz the PE parser (10 minutes)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      # fuzz/ is its own workspace on the nightly pinned in
+      # fuzz/rust-toolchain.toml (D23); the host stays on stable.
+      - name: Install the pinned nightly (fuzz/rust-toolchain.toml)
+        working-directory: fuzz
+        run: rustup toolchain install
+      - name: Install cargo-fuzz
+        working-directory: fuzz
+        run: cargo install cargo-fuzz --version 0.13.2 --locked
+      - name: Seed the corpus with the committed fixtures
+        run: |
+          mkdir -p fuzz/corpus/pe_parse
+          cp tests/fixtures/*.exe tests/fixtures/*.dll fuzz/corpus/pe_parse/
+      - name: Run pe_parse for 10 minutes
+        working-directory: fuzz
+        run: cargo fuzz run --debug-assertions pe_parse -- -max_total_time=600
+      - name: Keep the crashing input
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-artifacts
+          path: fuzz/artifacts/

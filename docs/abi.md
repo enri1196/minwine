@@ -107,4 +107,11 @@ api-ms-win-core-io-l1-1-1       kernel32.dll kernel32.dll=kernelbase.dll
 - **Host `-`:** the schema names no host, and loading the contract fails.
 - **`importer=host`:** this host replaces the default when the importing
   module is `importer`. kernel32 importing `api-ms-win-core-io-*` gets
-  kernelbase, which stops kernel32 from resolving to itself.
+  kernelbase, which stops kernel32 from resolving to itself. For a
+  forwarder that names an API set, the importer is the forwarding module.
+- **Not in the schema:** only names starting with `api-` or `ext-` are
+  looked up. One the schema doesn't list is treated as an ordinary DLL name.
+
+The loader doesn't read `api/apiset.txt` at runtime. `cargo xtask
+apiset-table` compiles it into `crates/loader/src/apiset_table.rs`, and CI
+checks that the table is up to date (D21).

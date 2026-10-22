@@ -134,3 +134,67 @@ There are ten programs, chosen by the user and listed in `tests/corpus/manifest.
 All are x64 console images with no delay imports. The manifest gains a `static` flavor and a `member` column (the path inside the downloaded archive), so every file can be re-fetched and checked with `sha256sum -c`.
 
 rg, fd and sqlite3 statically import `CreateProcessW`, which only opt-in features reach. Corpus runs must not use those features (plan §1: no child processes). 7za imports user32 and oleaut32.
+
+## D20. PE directories and import binding (M1)
+
+**Parsing.** goblin still parses and validates the headers. The relocation, export, import and TLS directories are read by our own bounded parsers in `crates/pe`, working on the mapped image, where an RVA is an offset. That keeps every bound explicit (`PeError` for each failure) and makes the whole path a fuzz target (D23). Limits: 65,536 exports or names, 4,096 imported DLLs, 65,536 imports per DLL, 1,024 TLS callbacks, 4,096-byte names of printable ASCII.
+
+**New validation.** `SectionAlignmentTooSmall`, `SectionOverlap`, `SectionOutOfImage` and `SizeOverflow` replace the old catch-all `BadSectionLayout`, which now covers only unaligned or empty sections. Address plus size is checked in 32 bits, as the format stores it.
+
+**Rules where the plan was silent, following Windows:**
+
+- An image with no relocation directory loads at any base, unless `IMAGE_FILE_RELOCS_STRIPPED` is set. Load bases must be 64 KiB aligned. Relocation checks the whole directory before writing anything.
+- A forwarder is split at its last `.`, and its module part always names a DLL (`.dll` is appended).
+- When a forwarder leads to an API set, the **forwarding module** is the importer for the `importer=host` exceptions. So kernel32 forwarding into `api-ms-win-core-processthreads-*` reaches kernelbase, not kernel32 again.
+- An `api-`/`ext-` name the schema doesn't list is looked up as an ordinary DLL name. A contract the schema lists with no host fails (`ApiSetNoHost`).
+- Forwarder chains stop after 16 hops (`ForwarderTooDeep`), so cycles fail.
+- Binding is all or nothing: every import is resolved before any IAT slot is written. A missing export is an error until M4's fail-closed thunks exist. The delay-load directory is never read.
+- `pe::tls` takes the base the image's pointers currently refer to, so it reads the same directory before and after relocation.
+
+**Fuzzing found a bug in M0's `pe::map`.** A section with `SizeOfRawData = 0` may carry any `PointerToRawData`. `parse` correctly ignored it, but `map` still sliced the file there and panicked. Fixed, with a regression test.
+
+## D21. API set schema compiled into the loader (M1)
+
+**Decision.** `cargo xtask apiset-table` compiles `api/apiset.txt` into `crates/loader/src/apiset_table.rs`: a static table sorted by lookup key, searched with binary search. The file is generated and committed. `cargo xtask ci` runs `apiset-table --check`, and `api-ref import-apiset` regenerates it along with `apiset.txt`.
+
+**Why not `build.rs`.** The task allowed either. A generated, committed file follows the same pattern as `api/STATUS.md`: schema changes show up in review as a diff of the table. The key rule (`coverage::apiset_key`) stays implemented once, in xtask, for building the table. No build script reads files outside its crate, which would matter for the fuzz workspace and any later guest-side build. The loader has its own `apiset::key` for requests, and a test checks it agrees with every key in the table.
+
+**Consequences.** The loader reads no files at runtime. The broker can't see the table: `cargo xtask check-broker-deps` (in `ci`) fails if the broker's dependency closure reaches `loader`, `pe` or `goblin`. That also enforces plan §8 invariant 8, the broker parses no PE images.
+
+## D22. Committed M1 fixtures (M1)
+
+`tests/fixtures/fixdll.dll` and `fixexe.exe` are committed together with their sources, `.def` files and build commands (`tests/fixtures/README.md`), as `min.exe` is. The host CI job therefore needs no llvm-mingw. They are built with the pinned llvm-mingw 20261006 (clang and lld 23.1.3, D15) using `--no-insert-timestamp`, and rebuilding gives identical bytes.
+
+- llvm-dlltool cannot write delay-import libraries, so the exe's delay import comes from lld-link's `/delayload`, passed with `-Xlink`. `__delayLoadHelper2` is a placeholder in the exe.
+- The DLL is `-nostdlib`, so its TLS directory (`_tls_used`, `.tls` bounds, callbacks) is written by hand in `fixdll.c`.
+- The tests take their expected values from the files through goblin and a separate `.reloc` walk, not from the code under test. A rebuild that changes layout only needs the README hashes updated.
+
+## D23. Fuzzing in a separate workspace on a pinned nightly (M1)
+
+`cargo-fuzz` needs nightly (`-Zsanitizer=address`), while the host workspace stays on stable 1.97.0 (D15). So `fuzz/` is its own cargo workspace, outside the host's `members`, with its own `rust-toolchain.toml`:
+
+- toolchain `nightly-2026-10-12` (rustc 1.101.0-nightly 080cc2714, 2026-10-11);
+- `cargo-fuzz` 0.13.2, installed with `--locked`;
+- one target, `pe_parse`: `parse`, `describe`, `map`, the export, import and TLS directories, and `relocate` to an input-derived base. It runs with `--debug-assertions`, so arithmetic overflow panics.
+
+The CI job `fuzz` runs it for 10 minutes, seeded with the committed fixtures, and uploads any crashing input. The longer nightly run from plan §5 M1 is not set up yet.
+
+`fuzz/` is tooling, not a host crate: `check-lints` doesn't cover it, and it doesn't use the workspace lint table. Changing the pin means updating `fuzz/rust-toolchain.toml` and this entry.
+
+## D24. `libfuzzer-sys` dependency (M1)
+
+`fuzz/` depends on `libfuzzer-sys = "=0.4.13"` (released 2026-06-04), which builds libFuzzer from source with the C++ compiler. It is a dependency of the fuzz workspace only. The host workspace still depends only on `goblin`, plus `goblin` as a dev-dependency of `loader`, where the fixture tests use it as an independent reader. `cargo-fuzz` is a tool, not a dependency. No other fuzzing crate (`arbitrary`, `afl`) is used: the parser takes raw bytes.
+
+## D25. Core tier fully planned; `--strict` in CI (M1)
+
+Plan §5.1 made planning every core-tier function part of M1. The new `api/scope.txt` rules are **appended after** the existing ones, and since the first match wins, no function that already had a target changed (checked by diffing `--list '*'` before and after). In three layers:
+
+1. **Milestone rules** for what M3 to M8 need: memory and string helpers (M3); paths, PEB lock, pointer encoding, version and system info, delay-load helpers, volume queries (M4); SLists, resources, barriers (M6); context, XState, frame walking (M7); NLS and locale (M8).
+2. **`wontfix`** for plan §1 non-goals (APCs, overlapped I/O and completion ports, GUI callbacks, 16/32-bit, setting system state) and OS internals no console program reaches (UMS, enclaves, boot, drivers, power, TxF, WNF, telemetry, packaged apps, appcompat, tape).
+3. **`later` rules by family**, written out explicitly: data structures (bitmaps, generic/AVL/hash tables), atoms, activation contexts, security, object namespace, timers and worker factories, child processes and fibers, debugging and profiling, hashes and compression, address and GUID strings, memory streams, registry helpers, system and SKU information, toolhelp and psapi, volumes and links, legacy `_l*`/LZ file APIs, computer names, thread-pool waits, error reporting, and the shlwapi/registry/perf functions kernelbase hosts for API sets. That covers 504 ntdll and 210 kernel32/kernelbase functions. The hosts of core-tier contracts that are not core-tier DLLs themselves (combase, coml2, shcore, ...) get `later` for all their exports, the style scope.txt already uses for later-tier DLLs. `--corpus` promotes anything a target program needs.
+
+**No catch-all for core-tier DLLs.** A first draft ended ntdll and kernel32 with `plan ... * later`. That was rejected: a name added when the reference is regenerated would silently become `later` instead of failing `--strict`. With explicit families it fails CI until someone assigns it (checked by adding a fake ntdll export). Writing the families out also caught five functions the catch-all had misfiled as `later`: `NtdllDefWindowProc_A/W` (GUI), `RtlRemoteCall` (another thread's context) and `ReplacePartitionUnit`/`RequestDeviceWakeup` (hardware) are `wontfix`.
+
+**`GetOverlappedResult(Ex)` is `later`, not `wontfix`.** Overlapped I/O is a non-goal, but two corpus programs import `GetOverlappedResult` statically. A static import only matters if it is called (M4 binds it to a terminating thunk), and `later` keeps the door open if a corpus run reaches it. The rest of the overlapped group (completion ports, `CancelIo*`, APCs) stays `wontfix`.
+
+Result: 0 unplanned in the core tier. `cargo xtask ci` runs `api-status --strict`.

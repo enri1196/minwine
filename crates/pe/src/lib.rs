@@ -5,10 +5,16 @@
 //! with an explicit error, because silent acceptance turns into confusing
 //! loader bugs later, and it is a fuzzing target.
 //!
-//! Present: header and section-table validation, [`map`] into a zeroed
-//! buffer of `SizeOfImage` bytes.
-//! M1: base relocations, import binding against a module table, forwarders,
-//! API set names, TLS directory.
+//! - [`parse`]: header and section-table validation.
+//! - [`map`]: lay the image out in a zeroed buffer of `SizeOfImage` bytes.
+//!   Everything below works on that buffer, where an RVA is an offset.
+//! - [`relocate`]: apply `.reloc` (DIR64 and ABSOLUTE only) for any base.
+//! - [`exports`], [`imports`], [`tls`]: the export, import and TLS
+//!   directories. Binding imports against other modules is the loader's job
+//!   (`crates/loader`); [`write_u64`] patches an IAT slot.
+//!
+//! Delay-load imports are never parsed or bound here: the image's own
+//! `__delayLoadHelper2` resolves them (plan M1).
 
 use std::fmt;
 
@@ -16,12 +22,27 @@ use goblin::pe::header::{COFF_MACHINE_X86_64, Header};
 use goblin::pe::optional_header::MAGIC_64;
 use goblin::pe::section_table::{IMAGE_SCN_MEM_EXECUTE, IMAGE_SCN_MEM_READ, IMAGE_SCN_MEM_WRITE};
 
+mod exports;
+mod imports;
+mod reloc;
+mod tls;
+
+pub use exports::{ExportTarget, Exports, Forwarder, exports};
+pub use imports::{Import, ImportDll, imports};
+pub use reloc::{REL_ABSOLUTE, REL_DIR64, reloc_sites, relocate};
+pub use tls::{MAX_TLS_CALLBACKS, Tls, tls};
+
 /// Upper bound on `SizeOfImage` we accept (2 GiB).
 pub const MAX_IMAGE_SIZE: u32 = 0x8000_0000;
 /// Windows' limit on the number of sections.
 pub const MAX_SECTIONS: usize = 96;
 pub const PAGE_SIZE: u32 = 0x1000;
+/// Image bases are multiples of the 64 KiB allocation granularity.
+pub const ALLOCATION_GRANULARITY: u64 = 0x1_0000;
+/// Longest export, import or forwarder name we accept.
+pub const MAX_NAME_LEN: usize = 4096;
 
+const IMAGE_FILE_RELOCS_STRIPPED: u16 = 0x0001;
 const IMAGE_FILE_DLL: u16 = 0x2000;
 
 /// Why an image was rejected.
@@ -33,15 +54,30 @@ pub enum PeError {
     NoOptionalHeader,
     /// PE32 (32-bit) images are a non-goal (plan §1).
     NotPe32Plus(u16),
+    /// `SectionAlignment` below the 4 KiB page size.
+    SectionAlignmentTooSmall(u32),
+    /// `SectionAlignment` not a power of two.
     BadSectionAlignment(u32),
     BadFileAlignment(u32),
     BadSizeOfImage(u32),
     BadSizeOfHeaders(u32),
     BadSectionCount(usize),
-    /// A section's address is unaligned, overlaps another or the headers,
-    /// or extends past `SizeOfImage`.
+    /// A section's address is not a multiple of `SectionAlignment`, or its
+    /// size is zero.
     BadSectionLayout {
         name: String,
+    },
+    /// A section starts before the previous one (or the headers) ends.
+    SectionOverlap {
+        name: String,
+    },
+    /// A section extends past `SizeOfImage`.
+    SectionOutOfImage {
+        name: String,
+    },
+    /// An address plus a size does not fit in 32 bits.
+    SizeOverflow {
+        what: String,
     },
     /// A section's raw data lies outside the file.
     SectionDataOutOfFile {
@@ -55,6 +91,45 @@ pub enum PeError {
     BadDataDirectory {
         index: usize,
     },
+    /// A load address that is not 64 KiB aligned, or where the image would
+    /// wrap the address space.
+    BadImageBase(u64),
+    /// The image must move but has `IMAGE_FILE_RELOCS_STRIPPED` set.
+    RelocsStripped,
+    /// A base relocation block header is truncated or has a bad size.
+    BadRelocBlock {
+        rva: u32,
+    },
+    /// A relocation type other than ABSOLUTE or DIR64.
+    UnsupportedRelocType {
+        kind: u8,
+        rva: u32,
+    },
+    /// A DIR64 site whose 8 bytes are not all inside the image.
+    RelocOutOfImage {
+        rva: u32,
+    },
+    BadExportDirectory {
+        reason: &'static str,
+    },
+    /// A (non-forwarder) export RVA outside the image.
+    ExportOutOfImage {
+        ordinal: u16,
+    },
+    /// A forwarder string that is not `dll.Name` or `dll.#ordinal`.
+    BadForwarder {
+        ordinal: u16,
+    },
+    BadImportDirectory {
+        reason: &'static str,
+    },
+    BadTlsDirectory {
+        reason: &'static str,
+    },
+    /// A name that is unterminated, too long, empty or not printable ASCII.
+    BadName {
+        rva: u32,
+    },
 }
 
 impl fmt::Display for PeError {
@@ -64,18 +139,35 @@ impl fmt::Display for PeError {
             PeError::UnsupportedMachine(m) => write!(f, "unsupported machine {m:#06x} (x86-64 only)"),
             PeError::NoOptionalHeader => f.write_str("missing optional header"),
             PeError::NotPe32Plus(m) => write!(f, "optional header magic {m:#06x}: only PE32+ (64-bit) is supported"),
-            PeError::BadSectionAlignment(a) => write!(f, "SectionAlignment {a:#x} must be a power of two >= 4096"),
+            PeError::SectionAlignmentTooSmall(a) => write!(f, "SectionAlignment {a:#x} is below the 4096-byte page"),
+            PeError::BadSectionAlignment(a) => write!(f, "SectionAlignment {a:#x} must be a power of two"),
             PeError::BadFileAlignment(a) => {
                 write!(f, "FileAlignment {a:#x} must be a power of two in 512..=SectionAlignment")
             }
             PeError::BadSizeOfImage(s) => write!(f, "SizeOfImage {s:#x} is invalid"),
             PeError::BadSizeOfHeaders(s) => write!(f, "SizeOfHeaders {s:#x} is invalid"),
             PeError::BadSectionCount(n) => write!(f, "{n} sections (expected 1..={MAX_SECTIONS})"),
-            PeError::BadSectionLayout { name } => write!(f, "section {name:?} has an invalid layout"),
+            PeError::BadSectionLayout { name } => write!(f, "section {name:?} is unaligned or empty"),
+            PeError::SectionOverlap { name } => write!(f, "section {name:?} overlaps the headers or another section"),
+            PeError::SectionOutOfImage { name } => write!(f, "section {name:?} extends past SizeOfImage"),
+            PeError::SizeOverflow { what } => write!(f, "{what} overflows 32 bits"),
             PeError::SectionDataOutOfFile { name } => write!(f, "section {name:?} raw data is outside the file"),
             PeError::WriteExecuteSection { name } => write!(f, "section {name:?} is writable and executable"),
             PeError::BadEntryPoint(rva) => write!(f, "entry point {rva:#x} is not in an executable section"),
             PeError::BadDataDirectory { index } => write!(f, "data directory {index} is outside the image"),
+            PeError::BadImageBase(b) => write!(f, "cannot load at {b:#x}: not 64 KiB aligned or wraps"),
+            PeError::RelocsStripped => f.write_str("the image must be relocated but its relocations are stripped"),
+            PeError::BadRelocBlock { rva } => write!(f, "base relocation block at {rva:#x} is malformed"),
+            PeError::UnsupportedRelocType { kind, rva } => {
+                write!(f, "relocation type {kind} at {rva:#x} is not supported")
+            }
+            PeError::RelocOutOfImage { rva } => write!(f, "relocation site {rva:#x} is outside the image"),
+            PeError::BadExportDirectory { reason } => write!(f, "export directory: {reason}"),
+            PeError::ExportOutOfImage { ordinal } => write!(f, "export ordinal {ordinal} points outside the image"),
+            PeError::BadForwarder { ordinal } => write!(f, "export ordinal {ordinal} has a malformed forwarder"),
+            PeError::BadImportDirectory { reason } => write!(f, "import directory: {reason}"),
+            PeError::BadTlsDirectory { reason } => write!(f, "TLS directory: {reason}"),
+            PeError::BadName { rva } => write!(f, "name at {rva:#x} is malformed"),
         }
     }
 }
@@ -127,6 +219,9 @@ pub struct Dirs {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Image {
     pub is_dll: bool,
+    /// `IMAGE_FILE_RELOCS_STRIPPED`: the image can only load at its
+    /// preferred base.
+    pub relocs_stripped: bool,
     pub preferred_base: u64,
     pub entry_rva: u32,
     pub size_of_image: u32,
@@ -164,7 +259,10 @@ pub fn parse(bytes: &[u8]) -> Result<Image, PeError> {
     let w = opt.windows_fields;
 
     let sa = w.section_alignment;
-    if sa < PAGE_SIZE || !sa.is_power_of_two() {
+    if sa < PAGE_SIZE {
+        return Err(PeError::SectionAlignmentTooSmall(sa));
+    }
+    if !sa.is_power_of_two() {
         return Err(PeError::BadSectionAlignment(sa));
     }
     let fa = w.file_alignment;
@@ -195,17 +293,26 @@ pub fn parse(bytes: &[u8]) -> Result<Image, PeError> {
     let mut next_free = align_up(size_of_headers as u64, sa as u64);
     for s in &table {
         let name = s.real_name.clone().unwrap_or_else(|| section_name(&s.name));
-        let bad_layout = || PeError::BadSectionLayout { name: name.clone() };
         let vsize = if s.virtual_size == 0 { s.size_of_raw_data } else { s.virtual_size };
-        let rva = s.virtual_address as u64;
-        let end = rva + vsize as u64; // u32 + u32 cannot overflow u64
-        if !rva.is_multiple_of(sa as u64) || rva < next_free || end > size_of_image as u64 || vsize == 0 {
-            return Err(bad_layout());
+        let rva = s.virtual_address;
+        if !rva.is_multiple_of(sa) || vsize == 0 {
+            return Err(PeError::BadSectionLayout { name });
         }
-        next_free = align_up(end, sa as u64);
+        let end = rva
+            .checked_add(vsize)
+            .ok_or_else(|| PeError::SizeOverflow { what: format!("section {name:?} VirtualAddress + VirtualSize") })?;
+        if (rva as u64) < next_free {
+            return Err(PeError::SectionOverlap { name });
+        }
+        if end > size_of_image {
+            return Err(PeError::SectionOutOfImage { name });
+        }
+        next_free = align_up(end as u64, sa as u64);
         if s.size_of_raw_data != 0 {
-            let raw_end = s.pointer_to_raw_data as u64 + s.size_of_raw_data as u64;
-            if raw_end > bytes.len() as u64 {
+            let raw_end = s.pointer_to_raw_data.checked_add(s.size_of_raw_data).ok_or_else(|| {
+                PeError::SizeOverflow { what: format!("section {name:?} PointerToRawData + SizeOfRawData") }
+            })?;
+            if raw_end as usize > bytes.len() {
                 return Err(PeError::SectionDataOutOfFile { name });
             }
         }
@@ -244,7 +351,11 @@ pub fn parse(bytes: &[u8]) -> Result<Image, PeError> {
     let dir = |index: usize, d: Option<&goblin::pe::data_directories::DataDirectory>| -> Result<Option<Dir>, PeError> {
         match d {
             Some(d) if d.virtual_address != 0 || d.size != 0 => {
-                if d.virtual_address as u64 + d.size as u64 > size_of_image as u64 {
+                let end = d
+                    .virtual_address
+                    .checked_add(d.size)
+                    .ok_or_else(|| PeError::SizeOverflow { what: format!("data directory {index}") })?;
+                if end > size_of_image {
                     return Err(PeError::BadDataDirectory { index });
                 }
                 Ok(Some(Dir { rva: d.virtual_address, size: d.size }))
@@ -266,6 +377,7 @@ pub fn parse(bytes: &[u8]) -> Result<Image, PeError> {
 
     Ok(Image {
         is_dll,
+        relocs_stripped: coff.characteristics & IMAGE_FILE_RELOCS_STRIPPED != 0,
         preferred_base: w.image_base,
         entry_rva,
         size_of_image,
@@ -290,10 +402,72 @@ pub fn map(bytes: &[u8], image: &Image) -> Vec<u8> {
     out[..h].copy_from_slice(&bytes[..h]);
     for s in &image.sections {
         let n = s.raw_size.min(s.virtual_size) as usize;
+        // No raw data (bss): `PointerToRawData` is meaningless and unchecked.
+        if n == 0 {
+            continue;
+        }
         let (src, dst) = (s.raw_offset as usize, s.rva as usize);
         out[dst..dst + n].copy_from_slice(&bytes[src..src + n]);
     }
     out
+}
+
+/// What an import or a forwarder asks for: an export name or an ordinal.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Symbol {
+    Name(String),
+    Ordinal(u16),
+}
+
+impl fmt::Display for Symbol {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Symbol::Name(n) => f.write_str(n),
+            Symbol::Ordinal(o) => write!(f, "#{o}"),
+        }
+    }
+}
+
+/// Write an IAT slot (8 bytes, little-endian) of a mapped image.
+pub fn write_iat_slot(mapped: &mut [u8], rva: u32, value: u64) -> Result<(), PeError> {
+    let slot = mapped
+        .get_mut(rva as usize..)
+        .and_then(|t| t.get_mut(..8))
+        .ok_or(PeError::BadImportDirectory { reason: "IAT slot outside the image" })?;
+    slot.copy_from_slice(&value.to_le_bytes());
+    Ok(())
+}
+
+// Bounds-checked readers over a mapped image (RVA == offset).
+
+fn bytes_at(m: &[u8], rva: u32, len: usize) -> Option<&[u8]> {
+    m.get(rva as usize..)?.get(..len)
+}
+
+fn u16_at(m: &[u8], rva: u32) -> Option<u16> {
+    bytes_at(m, rva, 2).map(|b| u16::from_le_bytes([b[0], b[1]]))
+}
+
+fn u32_at(m: &[u8], rva: u32) -> Option<u32> {
+    bytes_at(m, rva, 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+}
+
+fn u64_at(m: &[u8], rva: u32) -> Option<u64> {
+    let b = bytes_at(m, rva, 8)?;
+    Some(u64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]))
+}
+
+/// A NUL-terminated, non-empty name of printable ASCII, at most
+/// [`MAX_NAME_LEN`] bytes.
+fn name_at(m: &[u8], rva: u32) -> Result<String, PeError> {
+    let bad = PeError::BadName { rva };
+    let tail = m.get(rva as usize..).ok_or(bad.clone())?;
+    let len = tail.iter().take(MAX_NAME_LEN + 1).position(|&b| b == 0).ok_or(bad.clone())?;
+    let s = &tail[..len];
+    if s.is_empty() || !s.iter().all(u8::is_ascii_graphic) {
+        return Err(bad);
+    }
+    Ok(s.iter().map(|&b| b as char).collect())
 }
 
 /// A stable, human-readable summary used by golden tests and `minwine inspect`.
