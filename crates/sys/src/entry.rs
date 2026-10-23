@@ -4,15 +4,32 @@ use std::fmt;
 
 use crate::mm;
 
-// `minwine_call_entry(entry, stack_top, arg) -> u32`, SysV ABI.
+// `minwine_call_entry(entry, stack_top, a1, a2, a3) -> u64`, SysV ABI.
 //
-// Saves the host stack pointer in R12 (callee-saved under both ABIs),
-// switches to the guest stack, leaves 32 bytes of shadow space with RSP
-// 16-byte aligned before the `call` (Win64), passes `arg` in RCX and calls
-// `entry`. The guest's return value comes back in EAX. RBX, RBP and R12 are
-// saved here; the guest preserves the rest of the Win64 callee-saved set,
-// which includes all of SysV's.
+// Saves the host stack pointer in R12 (callee-saved under both ABIs) and in
+// the thread's entry-frame slot, switches to the guest stack, leaves 32
+// bytes of shadow space with RSP 16-byte aligned before the `call` (Win64),
+// passes a1, a2 and a3 in RCX, RDX and R8 and calls `entry`. The guest's
+// EAX comes back zero-extended. RBX, RBP and R12 are saved here; the guest
+// preserves the rest of the Win64 callee-saved set, which includes all of
+// SysV's.
+//
+// `minwine_exit_to_entry(code)` (SysV, from the gate on the host gate
+// stack) abandons the guest frames: it restores RSP from the entry-frame
+// slot and returns from `minwine_call_entry` with `code | 1 << 32`. No Rust
+// frame lies between the two, so nothing is skipped but guest code.
+//
+// The slot holds the previous value while a call is in progress, so calls
+// nest (M4 calls DllMain from inside a gate call).
 core::arch::global_asm!(
+    ".section .tbss,\"awT\",@nobits",
+    ".p2align 3",
+    ".globl minwine_entry_frame",
+    ".hidden minwine_entry_frame",
+    ".type minwine_entry_frame,@object",
+    ".size minwine_entry_frame,8",
+    "minwine_entry_frame:",
+    ".zero 8",
     ".text",
     ".p2align 4",
     ".globl minwine_call_entry",
@@ -29,13 +46,23 @@ core::arch::global_asm!(
     ".cfi_offset rbx, -24",
     "push r12",
     ".cfi_offset r12, -32",
+    "mov rax, qword ptr [rip + minwine_entry_frame@GOTTPOFF]",
+    "push qword ptr fs:[rax]",
+    "mov qword ptr fs:[rax], rsp",
     "mov r12, rsp",
     "mov rax, rdi",
-    "mov rcx, rdx",
+    "xchg rcx, rdx",
     "mov rsp, rsi",
     "sub rsp, 32",
     "call rax",
+    "mov eax, eax",
     "mov rsp, r12",
+    ".globl minwine_entry_epilogue",
+    ".hidden minwine_entry_epilogue",
+    "minwine_entry_epilogue:",
+    "mov rcx, qword ptr [rip + minwine_entry_frame@GOTTPOFF]",
+    "pop rdx",
+    "mov qword ptr fs:[rcx], rdx",
     "pop r12",
     "pop rbx",
     "pop rbp",
@@ -43,14 +70,47 @@ core::arch::global_asm!(
     "ret",
     ".cfi_endproc",
     ".size minwine_call_entry, .-minwine_call_entry",
+    ".p2align 4",
+    ".globl minwine_exit_to_entry",
+    ".hidden minwine_exit_to_entry",
+    ".type minwine_exit_to_entry,@function",
+    "minwine_exit_to_entry:",
+    "mov rcx, qword ptr [rip + minwine_entry_frame@GOTTPOFF]",
+    "mov rax, qword ptr fs:[rcx]",
+    "test rax, rax",
+    "jz 2f",
+    "mov rsp, rax",
+    "mov eax, edi",
+    "bts rax, 32",
+    "cld",
+    "jmp minwine_entry_epilogue",
+    "2:",
+    "ud2",
+    ".size minwine_exit_to_entry, .-minwine_exit_to_entry",
 );
 
 unsafe extern "sysv64" {
-    fn minwine_call_entry(entry: u64, stack_top: u64, arg: u64) -> u32;
+    fn minwine_call_entry(entry: u64, stack_top: u64, a1: u64, a2: u64, a3: u64) -> u64;
 }
 
-/// Call guest code at `entry` as `extern "win64" fn(arg) -> u32`, on the
-/// stack whose top is `stack_top`, and return its result.
+/// How a call into guest code ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GuestReturn {
+    /// The guest function returned this value (EAX).
+    Returned(u32),
+    /// The process exits with this code: `NtTerminateProcess`, or a panic
+    /// in the gate (plan §4.2). The guest frames were abandoned.
+    Exited(u32),
+}
+
+impl GuestReturn {
+    fn from_raw(v: u64) -> GuestReturn {
+        if v >> 32 & 1 == 1 { GuestReturn::Exited(v as u32) } else { GuestReturn::Returned(v as u32) }
+    }
+}
+
+/// Call guest code at `entry` as `extern "win64" fn(a1, a2, a3) -> u32`,
+/// on the stack whose top is `stack_top`.
 ///
 /// # Safety
 ///
@@ -63,17 +123,19 @@ unsafe extern "sysv64" {
 ///    No Rust object lives there.
 /// 3. The guest code honours the Win64 ABI: it preserves RBX, RBP, RDI,
 ///    RSI, R12 to R15 and RSP, clears the direction flag, and returns with
-///    `ret`. It also leaves host memory alone.
+///    `ret`, unless it leaves through the gate's exit path. It also leaves
+///    host memory alone.
 ///
 /// Clauses 1 and 2 can be checked, and [`enter_guest`] checks the address
 /// ranges. Clause 3 cannot be: a guest that breaks it can corrupt this
 /// process. Plan §2 (principle 1) accepts that. Everything in the guest
 /// process is compatibility code, and the security boundary is the kernel
 /// and the broker.
-pub unsafe fn call_entry(entry: u64, stack_top: u64, arg: u64) -> u32 {
+pub unsafe fn call_entry(entry: u64, stack_top: u64, args: [u64; 3]) -> GuestReturn {
     // SAFETY: the caller upholds the contract above, which is exactly what
     // `minwine_call_entry` needs.
-    unsafe { minwine_call_entry(entry, stack_top, arg) }
+    let v = unsafe { minwine_call_entry(entry, stack_top, args[0], args[1], args[2]) };
+    GuestReturn::from_raw(v)
 }
 
 /// Why [`enter_guest`] refused to enter.
@@ -106,7 +168,7 @@ impl std::error::Error for EntryError {}
 /// checking that both addresses lie in the guest range is enough to keep
 /// guest execution away from host memory. The ABI clause remains a trust
 /// assumption (see [`call_entry`]).
-pub fn enter_guest(entry: u64, stack_top: u64, arg: u64) -> Result<u32, EntryError> {
+pub fn enter_guest(entry: u64, stack_top: u64, args: [u64; 3]) -> Result<GuestReturn, EntryError> {
     let (start, end) = mm::guest_range().ok_or(EntryError::NoGuestRange)?;
     if !(start..end).contains(&entry) {
         return Err(EntryError::EntryOutsideGuest(entry));
@@ -119,7 +181,7 @@ pub fn enter_guest(entry: u64, stack_top: u64, arg: u64) -> Result<u32, EntryErr
     // no Rust object lives, and the stack is 16-byte aligned (clauses 1 and
     // 2, as far as they can be checked; a bad mapping faults in the guest).
     // Clause 3 is the documented trust assumption of plan §2.
-    Ok(unsafe { call_entry(entry, stack_top, arg) })
+    Ok(unsafe { call_entry(entry, stack_top, args) })
 }
 
 #[cfg(test)]
@@ -131,6 +193,13 @@ mod tests {
     /// a fresh thread (GS is per thread) with GS at `gs`, and return the
     /// result.
     fn run(at: u64, code: &[u8], gs: u64, arg: u64) -> u32 {
+        match run_with(at, code, gs, arg) {
+            GuestReturn::Returned(v) => v,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    pub(crate) fn run_with(at: u64, code: &[u8], gs: u64, arg: u64) -> GuestReturn {
         crate::mm::tests::claim();
         let pid = std::process::id();
         map_fixed_noreplace(at, 0x1000, Prot::RW).unwrap();
@@ -140,7 +209,7 @@ mod tests {
         map_fixed_noreplace(stack, 0x1_0000, Prot::RW).unwrap();
         let r = std::thread::spawn(move || {
             crate::thread::set_gs_base(gs).unwrap();
-            enter_guest(at, stack + 0x1_0000, arg).unwrap()
+            enter_guest(at, stack + 0x1_0000, [arg, 0, 0]).unwrap()
         })
         .join()
         .unwrap();
@@ -153,6 +222,23 @@ mod tests {
     fn passes_the_argument_in_rcx_and_returns_eax() {
         // mov eax, ecx; ret
         assert_eq!(run(0x2100_0000_0000, &[0x89, 0xC8, 0xC3], 0, 0x1234_5678), 0x1234_5678);
+    }
+
+    #[test]
+    fn passes_three_arguments() {
+        // lea rax, [rcx + rdx*2]; add rax, r8; ret
+        let code = [0x48, 0x8D, 0x04, 0x51, 0x4C, 0x01, 0xC0, 0xC3];
+        crate::mm::tests::claim();
+        let (at, stack) = (0x2100_0040_0000, 0x2100_0041_0000);
+        let pid = std::process::id();
+        map_fixed_noreplace(at, 0x1000, Prot::RW).unwrap();
+        crate::process_vm::write(pid, at, &code).unwrap();
+        protect(at, 0x1000, Prot::RX).unwrap();
+        map_fixed_noreplace(stack, 0x1_0000, Prot::RW).unwrap();
+        let r = std::thread::spawn(move || enter_guest(at, stack + 0x1_0000, [100, 10, 1]).unwrap()).join().unwrap();
+        assert_eq!(r, GuestReturn::Returned(121));
+        unmap(at, 0x1000).unwrap();
+        unmap(stack, 0x1_0000).unwrap();
     }
 
     #[test]
@@ -184,9 +270,10 @@ mod tests {
     fn refuses_addresses_outside_the_guest_range() {
         crate::mm::tests::claim();
         let host = refuses_addresses_outside_the_guest_range as *const () as u64;
-        assert_eq!(enter_guest(host, 0x2000_0000_0000, 0), Err(EntryError::EntryOutsideGuest(host)));
-        assert_eq!(enter_guest(0x2000_0000_0000, 0x2000_0000_0008, 0), Err(EntryError::BadStack(0x2000_0000_0008)));
-        assert_eq!(enter_guest(0x2000_0000_0000, 0x4000_0000_0010, 0), Err(EntryError::BadStack(0x4000_0000_0010)));
-        assert_eq!(enter_guest(0x2000_0000_0000, 0x1_0010, 0), Err(EntryError::BadStack(0x1_0010)));
+        let a = [0; 3];
+        assert_eq!(enter_guest(host, 0x2000_0000_0000, a), Err(EntryError::EntryOutsideGuest(host)));
+        assert_eq!(enter_guest(0x2000_0000_0000, 0x2000_0000_0008, a), Err(EntryError::BadStack(0x2000_0000_0008)));
+        assert_eq!(enter_guest(0x2000_0000_0000, 0x4000_0000_0010, a), Err(EntryError::BadStack(0x4000_0000_0010)));
+        assert_eq!(enter_guest(0x2000_0000_0000, 0x1_0010, a), Err(EntryError::BadStack(0x1_0010)));
     }
 }

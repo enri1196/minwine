@@ -1,0 +1,6 @@
+# M3: the ntdll exports the pinned Wine lacks, checked against their
+# documented behaviour by the program itself (tests/guest-progs/
+# ntdll_selfcheck.c). No goldens: it must exit 0 (D49).
+exe = ntdll_selfcheck.exe
+since = M3
+oracle = no

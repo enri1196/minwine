@@ -561,6 +561,13 @@ pub fn check(m: &Model, strict: bool) -> Vec<String> {
 
     let known: BTreeMap<&str, bool> = m.syscalls.iter().map(|(n, t, _)| (n.as_str(), *t)).collect();
     for d in nt_types::SYSCALLS {
+        // The loader's Local calls are ntdll exports, not syscalls (D47).
+        if d.name.starts_with("Ldr") {
+            if d.class != nt_types::Class::Local || !m.reference.get("ntdll.dll").is_some_and(|r| r.contains(d.name)) {
+                errs.push(format!("nt-types: {} is not a Local call named after an ntdll export", d.name));
+            }
+            continue;
+        }
         match known.get(d.name) {
             Some(true) => {}
             Some(false) => errs.push(format!("nt-types: {} is not a syscall in the target build", d.name)),
@@ -801,7 +808,13 @@ mod tests {
     #[test]
     fn check_finds_inconsistencies() {
         let mut m = model();
-        m.syscalls = nt_types::SYSCALLS.iter().map(|d| (d.name.to_string(), true, true)).collect();
+        // Nt* names are syscalls; Ldr* names must be ntdll exports instead (D47).
+        let (ldr, nt): (Vec<&nt_types::SyscallDesc>, Vec<_>) =
+            nt_types::SYSCALLS.iter().partition(|d| d.name.starts_with("Ldr"));
+        m.syscalls = nt.iter().map(|d| (d.name.to_string(), true, true)).collect();
+        let e = check(&m, false);
+        assert!(e.iter().any(|e| e.contains("LdrLoadDll is not a Local call named after an ntdll export")), "{e:?}");
+        m.reference.entry("ntdll.dll".into()).or_default().extend(ldr.iter().map(|d| d.name.to_string()));
         assert!(check(&m, false).is_empty(), "{:?}", check(&m, false));
 
         m.guest.get_mut("ntdll.dll").unwrap().exports.insert("NtClose".into(), None);

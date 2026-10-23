@@ -1,0 +1,77 @@
+hello from ntdll
+create 0x0
+create information 0x2
+write 0x0
+written 0x12
+standard 0x0
+end of file 0x12
+links 0x1
+directory 0x0
+position after write 0x12
+open relative 0x0
+open information 0x1
+read 0x0
+line one
+line two
+read at end 0xffffffffc0000011
+iosb status at end 0xc0000011
+iosb information at end 0x0
+set position 0x0
+after seek: one
+at offset 9: line two
+position after offset read 0x12
+write to read-only handle 0xffffffffc0000022
+open exe 0x0
+exe starts with MZ
+missing file 0xffffffffc0000034
+missing directory 0xffffffffc000003a
+directory as a file 0xffffffffc00000ba
+close bad handle 0xffffffffc0000008
+close current process 0x0
+stdin 0x0
+stdin says: input from stdin
+process basic information 0x0
+return length 0x30
+exit status while running 0x103
+peb matches yes
+pid matches teb yes
+wrong length 0xffffffffc0000004
+system basic information 0x0
+page size 0x1000
+allocation granularity 0x10000
+processors yes
+reserve 0x0
+reserved size 0x100000
+commit 0x0
+committed offset 0x1000
+committed size 0x2000
+memory works yes
+protect 0x0
+old protection 0x4
+query 0x0
+query return length 0x30
+region offset 0x2000
+allocation base yes
+allocation protect 0x4
+region size 0x1000
+state 0x1000
+protection 0x2
+type 0x20000
+decommit 0x0
+decommitted state 0x2000
+release not at base 0xffffffffc000009f
+release 0x0
+released size 0x100000
+released state 0x10000
+released protection 0x1
+ntdll handle 0x0
+ntdll handle is not null yes
+NtClose address 0x0
+matches the import yes
+missing procedure 0xffffffffc000007a
+missing dll 0xffffffffc0000135
+load kernelbase 0x0
+kernelbase handle 0x0
+same module yes
+last error through kernelbase 0x4d2
+bye

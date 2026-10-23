@@ -114,3 +114,19 @@ impl Host for MockHost {
         Ok(())
     }
 }
+
+/// Guest memory over a VA manager on the mock host, honouring its
+/// protections, as `ProcessVmMemory` does over the real one.
+#[derive(Debug)]
+pub struct VmMemory(pub std::sync::Arc<std::sync::Mutex<crate::vm::Vm<MockHost>>>);
+
+impl guest_mem::GuestMemory for VmMemory {
+    fn read(&self, addr: u64, buf: &mut [u8]) -> Result<(), guest_mem::MemError> {
+        let fault = guest_mem::MemError::Fault { addr, len: buf.len() as u64 };
+        self.0.lock().unwrap().read(addr, buf).map_err(|_| fault)
+    }
+    fn write(&self, addr: u64, data: &[u8]) -> Result<(), guest_mem::MemError> {
+        let fault = guest_mem::MemError::Fault { addr, len: data.len() as u64 };
+        self.0.lock().unwrap().write(addr, data).map_err(|_| fault)
+    }
+}

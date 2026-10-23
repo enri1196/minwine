@@ -13,12 +13,142 @@
 # they take the status of their target. Functions we do not export are
 # `missing` automatically.
 
-# ntdll: syscall stubs. They build a RawCall and call through the gate page;
-# nothing behind the gate handles them until M3, so they are stubs.
-ntdll.dll NtTerminateProcess    stub
-ntdll.dll NtWriteFile           stub
+# ntdll (M3). The Nt*/Zw* stubs build a RawCall and call through the gate;
+# the broker or the runtime handles them. Rtl* run in the guest; their logic
+# is in crates/rtl. conformance:<case> is a case under tests/conformance/,
+# <crate>::<module> a unit-test module. Functions the pinned Wine lacks are
+# covered by the self-checking case ntdll_selfcheck (D49).
+ntdll.dll LdrGetDllHandle                              tested   tests=conformance:ntdll_io,runtime::modules::tests,runtime::dispatch::tests
+ntdll.dll LdrGetProcedureAddress                       tested   tests=conformance:ntdll_io,runtime::modules::tests,runtime::dispatch::tests
+ntdll.dll LdrLoadDll                                   partial  tests=conformance:ntdll_io,runtime::modules::tests,runtime::dispatch::tests   # C:\Windows\System32 only, no DllMain or static TLS until M4 (D46)
+ntdll.dll NtAllocateVirtualMemory                      tested   tests=conformance:ntdll_io,runtime::local::tests
+ntdll.dll NtClose                                      tested   tests=conformance:ntdll_io,broker::tests
+ntdll.dll NtCreateFile                                 tested   tests=conformance:ntdll_io,broker::tests,broker::vfs,nt_abi::tests
+ntdll.dll NtFreeVirtualMemory                          tested   tests=conformance:ntdll_io,runtime::local::tests
+ntdll.dll NtOpenFile                                   tested   tests=conformance:ntdll_io,broker::tests,nt_abi::tests
+ntdll.dll NtProtectVirtualMemory                       tested   tests=conformance:ntdll_io,runtime::local::tests
+ntdll.dll NtQueryInformationFile                       partial  tests=conformance:ntdll_io,broker::tests   # FileStandardInformation and FilePositionInformation; std streams and devices NOT_IMPLEMENTED
+ntdll.dll NtQueryInformationProcess                    partial  tests=conformance:ntdll_io,broker::tests   # ProcessBasicInformation only
+ntdll.dll NtQuerySystemInformation                     partial  tests=conformance:ntdll_io,broker::tests   # SystemBasicInformation only
+ntdll.dll NtQueryVirtualMemory                         partial  tests=conformance:ntdll_io,runtime::local::tests   # MemoryBasicInformation only
+ntdll.dll NtReadFile                                   tested   tests=conformance:ntdll_io,broker::tests,nt_abi::tests
+ntdll.dll NtSetInformationFile                         partial  tests=conformance:ntdll_io,broker::tests   # FilePositionInformation only
+ntdll.dll NtTerminateProcess                           tested   tests=conformance:ntdll_io,conformance:ntdll_rtl,broker::tests,gateway::tests
+ntdll.dll NtWriteFile                                  tested   tests=conformance:ntdll_io,broker::tests,nt_abi::tests
+ntdll.dll RtlAllocateHeap                              tested   tests=conformance:ntdll_rtl,rtl::heap
+ntdll.dll RtlAnsiCharToUnicodeChar                     tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlAnsiStringToUnicodeSize                   tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlAnsiStringToUnicodeString                 tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlAppendAsciizToString                      tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlAppendStringToString                      tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlAppendUnicodeStringToString               tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlAppendUnicodeToString                     tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlCharToInteger                             tested   tests=conformance:ntdll_rtl,rtl::number
+ntdll.dll RtlCompareMemory                             tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlCompareMemoryUlong                        tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlCompareString                             tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlCompareUnicodeString                      tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlCompareUnicodeStrings                     tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlCopyMemory                                tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlCopyString                                tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlCopyUnicodeString                         tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlCreateHeap                                partial  tests=conformance:ntdll_rtl,rtl::heap   # growable heaps in fresh memory; not serialized until M6 (D48)
+ntdll.dll RtlCreateUnicodeString                       tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlCreateUnicodeStringFromAsciiz             tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlDeleteCriticalSection                     tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlDestroyHeap                               tested   tests=conformance:ntdll_rtl,rtl::heap
+ntdll.dll RtlDowncaseUnicodeChar                       tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlDowncaseUnicodeString                     tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlDuplicateUnicodeString                    tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlEnterCriticalSection                      partial  tests=conformance:ntdll_rtl   # no contention until M6: a section held by another thread terminates
+ntdll.dll RtlEqualString                               tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlEqualUnicodeString                        tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlEraseUnicodeString                        tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlFillMemory                                tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlFindCharInUnicodeString                   tested   tests=conformance:ntdll_rtl,conformance:ntdll_selfcheck
+ntdll.dll RtlFreeAnsiString                            tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlFreeHeap                                  tested   tests=conformance:ntdll_rtl,rtl::heap
+ntdll.dll RtlFreeUnicodeString                         tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlFreeUTF8String                            tested   tests=conformance:ntdll_selfcheck
+ntdll.dll RtlGetCriticalSectionRecursionCount          tested   tests=conformance:ntdll_selfcheck
+ntdll.dll RtlGetCurrentPeb                             tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlGetLastNtStatus                           tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlGetLastWin32Error                         tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlGetProcessHeaps                           tested   tests=conformance:ntdll_rtl,rtl::heap
+ntdll.dll RtlHashUnicodeString                         tested   tests=conformance:ntdll_rtl,rtl::hash
+ntdll.dll RtlInitAnsiString                            tested   tests=conformance:ntdll_rtl,conformance:ntdll_io
+ntdll.dll RtlInitAnsiStringEx                          tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlInitializeCriticalSection                 tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlInitializeCriticalSectionAndSpinCount     tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlInitializeCriticalSectionEx               tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlInitString                                tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlInitStringEx                              tested   tests=conformance:ntdll_selfcheck
+ntdll.dll RtlInitUnicodeString                         tested   tests=conformance:ntdll_rtl,conformance:ntdll_io
+ntdll.dll RtlInitUnicodeStringEx                       tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlInitUTF8String                            tested   tests=conformance:ntdll_selfcheck
+ntdll.dll RtlInitUTF8StringEx                          tested   tests=conformance:ntdll_selfcheck
+ntdll.dll RtlInt64ToUnicodeString                      tested   tests=conformance:ntdll_rtl,rtl::number
+ntdll.dll RtlIntegerToChar                             tested   tests=conformance:ntdll_rtl,rtl::number
+ntdll.dll RtlIntegerToUnicodeString                    tested   tests=conformance:ntdll_rtl,rtl::number
+ntdll.dll RtlIsCriticalSectionLocked                   tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlIsCriticalSectionLockedByThread           tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlIsZeroMemory                              tested   tests=conformance:ntdll_selfcheck
+ntdll.dll RtlLargeIntegerToChar                        tested   tests=conformance:ntdll_rtl,rtl::number
+ntdll.dll RtlLeaveCriticalSection                      tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlLockHeap                                  tested   tests=conformance:ntdll_rtl,rtl::heap
+ntdll.dll RtlMoveMemory                                tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlMultiByteToUnicodeN                       tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlMultiByteToUnicodeSize                    tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlNtStatusToDosError                        tested   tests=conformance:ntdll_rtl,rtl::error
+ntdll.dll RtlNtStatusToDosErrorNoTeb                   tested   tests=conformance:ntdll_rtl,rtl::error
+ntdll.dll RtlPrefixString                              tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlPrefixUnicodeString                       tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlQueryHeapInformation                      partial  tests=conformance:ntdll_rtl,rtl::heap   # HeapCompatibilityInformation only
+ntdll.dll RtlReAllocateHeap                            tested   tests=conformance:ntdll_rtl,rtl::heap
+ntdll.dll RtlRestoreLastWin32Error                     tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlSetCriticalSectionSpinCount               tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlSetHeapInformation                        partial  tests=conformance:ntdll_rtl,rtl::heap   # termination on corruption and compatibility hints only
+ntdll.dll RtlSetLastWin32Error                         tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlSetLastWin32ErrorAndNtStatusFromNtStatus  tested   tests=conformance:ntdll_rtl,rtl::error
+ntdll.dll RtlSizeHeap                                  tested   tests=conformance:ntdll_rtl,rtl::heap
+ntdll.dll RtlTryEnterCriticalSection                   partial  tests=conformance:ntdll_rtl   # no contention until M6
+ntdll.dll RtlUnicodeStringToAnsiSize                   tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlUnicodeStringToAnsiString                 tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlUnicodeStringToInteger                    tested   tests=conformance:ntdll_rtl,rtl::number
+ntdll.dll RtlUnicodeStringToUTF8String                 tested   tests=conformance:ntdll_selfcheck
+ntdll.dll RtlUnicodeToMultiByteN                       tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlUnicodeToMultiByteSize                    tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlUnicodeToUTF8N                            tested   tests=conformance:ntdll_rtl,rtl::utf8
+ntdll.dll RtlUnlockHeap                                tested   tests=conformance:ntdll_rtl,rtl::heap
+ntdll.dll RtlUpcaseUnicodeChar                         tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlUpcaseUnicodeString                       tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlUpcaseUnicodeStringToAnsiString           tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlUpcaseUnicodeToMultiByteN                 tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlUpperChar                                 tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlUpperString                               tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlUTF8StringToUnicodeString                 tested   tests=conformance:ntdll_selfcheck
+ntdll.dll RtlUTF8ToUnicodeN                            tested   tests=conformance:ntdll_rtl,rtl::utf8
+ntdll.dll RtlValidateHeap                              tested   tests=conformance:ntdll_rtl,rtl::heap
+ntdll.dll RtlValidateUnicodeString                     tested   tests=conformance:ntdll_selfcheck
+ntdll.dll RtlxAnsiStringToUnicodeSize                  tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlxUnicodeStringToAnsiSize                  tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlZeroMemory                                tested   tests=conformance:ntdll_rtl
+ntdll.dll ZwAllocateVirtualMemory                      tested   tests=conformance:ntdll_io,conformance:ntdll_rtl,runtime::local::tests   # (alias of NtAllocateVirtualMemory)
+ntdll.dll ZwClose                                      tested   tests=conformance:ntdll_io,conformance:ntdll_rtl,broker::tests   # (alias of NtClose)
+ntdll.dll ZwCreateFile                                 tested   tests=conformance:ntdll_io,conformance:ntdll_rtl,broker::tests,broker::vfs,nt_abi::tests   # (alias of NtCreateFile)
+ntdll.dll ZwFreeVirtualMemory                          tested   tests=conformance:ntdll_io,conformance:ntdll_rtl,runtime::local::tests   # (alias of NtFreeVirtualMemory)
+ntdll.dll ZwOpenFile                                   tested   tests=conformance:ntdll_io,conformance:ntdll_rtl,broker::tests,nt_abi::tests   # (alias of NtOpenFile)
+ntdll.dll ZwProtectVirtualMemory                       tested   tests=conformance:ntdll_io,conformance:ntdll_rtl,runtime::local::tests   # (alias of NtProtectVirtualMemory)
+ntdll.dll ZwQueryInformationFile                       partial  tests=conformance:ntdll_io,conformance:ntdll_rtl,broker::tests   # FileStandardInformation and FilePositionInformation; std streams and devices NOT_IMPLEMENTED
+ntdll.dll ZwQueryInformationProcess                    partial  tests=conformance:ntdll_io,conformance:ntdll_rtl,broker::tests   # ProcessBasicInformation only
+ntdll.dll ZwQuerySystemInformation                     partial  tests=conformance:ntdll_io,conformance:ntdll_rtl,broker::tests   # SystemBasicInformation only
+ntdll.dll ZwQueryVirtualMemory                         partial  tests=conformance:ntdll_io,conformance:ntdll_rtl,runtime::local::tests   # MemoryBasicInformation only
+ntdll.dll ZwReadFile                                   tested   tests=conformance:ntdll_io,conformance:ntdll_rtl,broker::tests,nt_abi::tests   # (alias of NtReadFile)
+ntdll.dll ZwSetInformationFile                         partial  tests=conformance:ntdll_io,conformance:ntdll_rtl,broker::tests   # FilePositionInformation only
+ntdll.dll ZwTerminateProcess                           tested   tests=conformance:ntdll_io,conformance:ntdll_rtl,broker::tests,gateway::tests   # (alias of NtTerminateProcess)
+ntdll.dll ZwWriteFile                                  tested   tests=conformance:ntdll_io,conformance:ntdll_rtl,broker::tests,nt_abi::tests   # (alias of NtWriteFile)
 
-# kernelbase: thin wrappers. Not loadable until the M3/M4 loader exists.
+# kernelbase: thin wrappers. LdrLoadDll loads it from M3 (D46).
 kernelbase.dll GetLastError     implemented   # reads TEB.LastErrorValue (gs:[0x68])
 kernelbase.dll SetLastError     implemented   # writes TEB.LastErrorValue
 kernelbase.dll ExitProcess      partial       # NtTerminateProcess only; no DLL_PROCESS_DETACH until M4

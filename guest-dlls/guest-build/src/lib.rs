@@ -3,10 +3,12 @@
 //! For a DLL crate whose directory contains `exports.def`, [`configure`]:
 //!
 //! 1. writes `$OUT_DIR/forwarders.s`: a `.drectve` section with one
-//!    `-export:Name=dll.Func` directive per forwarder in `exports.def`. The
-//!    crate includes it with `global_asm!`. Rust cannot express PE
-//!    forwarders, and passing a second `.def` to lld next to rustc's own
-//!    does not work, so this is how forwarders reach the linker.
+//!    `-export:Name=dll.Func` directive per forwarder in `exports.def`, and
+//!    one `-export:Name=Other` per alias (`ZwClose = NtClose`: a second
+//!    name for one of the DLL's own functions). The crate includes it with
+//!    `global_asm!`. Rust cannot express PE forwarders or aliases, and
+//!    passing a second `.def` to lld next to rustc's own does not work, so
+//!    this is how they reach the linker.
 //! 2. generates an import library `libminwine_<dll>.a` with dlltool from
 //!    the `exports.def` of every guest DLL it imports from. Imports are
 //!    therefore checked against our own export lists at link time, never
@@ -37,7 +39,8 @@ fn env(k: &str) -> String {
     std::env::var(k).unwrap_or_else(|_| panic!("{k} not set (run from a build script)"))
 }
 
-/// A forwarder from `exports.def`: (`Name`, `dll.Func`).
+/// The forwarders (`Name = dll.Func`) and aliases (`Name = Other`) of
+/// `exports.def`, as (`Name`, target) pairs.
 pub fn forwarders(def: &str) -> Vec<(String, String)> {
     let mut out = Vec::new();
     let mut in_exports = false;
@@ -59,7 +62,7 @@ pub fn forwarders(def: &str) -> Vec<(String, String)> {
         }
         if let Some((name, target)) = line.split_once('=') {
             let target = target.split_whitespace().next().unwrap_or("");
-            if target.contains('.') && !line.contains("==") {
+            if !target.is_empty() && !line.contains("==") {
                 out.push((name.trim().to_string(), target.to_string()));
             }
         }
@@ -136,9 +139,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn extracts_forwarders_only() {
-        let def = "LIBRARY kernel32.dll\nEXPORTS\nExitProcess = kernelbase.ExitProcess\nBeep\nFoo = Bar\n; x = y.z\n";
-        assert_eq!(forwarders(def), vec![("ExitProcess".to_string(), "kernelbase.ExitProcess".to_string())]);
+    fn extracts_forwarders_and_aliases() {
+        let def =
+            "LIBRARY kernel32.dll\nEXPORTS\nExitProcess = kernelbase.ExitProcess\nBeep\nFoo = Bar\n; x = y.z\nA == B\n";
+        assert_eq!(
+            forwarders(def),
+            vec![
+                ("ExitProcess".to_string(), "kernelbase.ExitProcess".to_string()),
+                ("Foo".to_string(), "Bar".to_string())
+            ]
+        );
         let asm = forwarders_asm(&forwarders(def));
         assert!(asm.contains(".ascii \" -export:ExitProcess=kernelbase.ExitProcess\""));
         assert!(forwarders_asm(&[]).lines().count() == 1);

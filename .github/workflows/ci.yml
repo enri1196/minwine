@@ -50,7 +50,7 @@ jobs:
         run: cargo xtask api-status --corpus target/guest-progs
 
   fuzz:
-    name: fuzz the PE parser (10 minutes)
+    name: fuzz the PE parser and the RawCall decoder (10 minutes each)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -69,6 +69,10 @@ jobs:
       - name: Run pe_parse for 10 minutes
         working-directory: fuzz
         run: cargo fuzz run --debug-assertions pe_parse -- -max_total_time=600
+      # Random RawCall plus random mock guest memory (D51).
+      - name: Run nt_decode for 10 minutes
+        working-directory: fuzz
+        run: cargo fuzz run --debug-assertions nt_decode -- -max_total_time=600
       - name: Keep the crashing input
         if: failure()
         uses: actions/upload-artifact@v4

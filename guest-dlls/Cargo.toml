@@ -22,6 +22,7 @@ undocumented_unsafe_blocks = "deny"
 
 [workspace.dependencies]
 nt-types = { path = "../crates/nt-types" }
+rtl = { path = "../crates/rtl" }
 guest-common = { path = "guest-common" }
 guest-build = { path = "guest-build" }
 

@@ -1,0 +1,7 @@
+# M3 exit criterion: an ntdll-only program prints to stdout and reads a
+# file (tests/guest-progs/ntdll_io.c), plus the M3 broker and local calls as
+# a program sees them. It leaves data.txt in C:\work and exits with 7
+# through NtTerminateProcess.
+exe = ntdll_io.exe
+since = M3
+stdin = input.txt

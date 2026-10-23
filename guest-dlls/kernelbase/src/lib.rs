@@ -11,6 +11,9 @@ use nt_types::{Handle, NtStatus};
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
 
+// Nothing to initialise yet; per-DLL initialisation arrives in M4.
+guest_common::dll_entry!();
+
 /// `DWORD GetLastError(void)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetLastError() -> u32 {

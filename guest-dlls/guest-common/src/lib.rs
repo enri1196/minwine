@@ -1,10 +1,11 @@
 //! Shared runtime for the guest DLLs. `no_std`, no allocator.
 //!
 //! - [`rt`]: panic handler and fail-fast.
-//! - [`intrinsics`]: `DllMainCRTStartup`, `memcpy`/`memmove`/`memset`/
-//!   `memcmp`/`bcmp`/`strlen`, and the unwinding symbols `core` references.
-//!   Written in `global_asm!` so rustc does not export them from every DLL
-//!   (it exports every `#[no_mangle]` item of every crate in a cdylib).
+//! - [`intrinsics`]: the mem functions (`memcpy`, `memmove`, `memset`,
+//!   `memcmp`, `bcmp`, `strlen`) and the unwinding symbols `core` references. Written in `global_asm!`
+//!   so rustc does not export them from every DLL (it exports every
+//!   `#[no_mangle]` item of every crate in a cdylib).
+//! - [`dll_entry!`]: each DLL's `DllMainCRTStartup`, the same way.
 //! - [`ptr`]: the only module here that touches raw guest state: the gate
 //!   call and TEB fields.
 
@@ -15,3 +16,36 @@ pub mod ptr;
 pub mod rt;
 
 pub use nt_types;
+
+/// Define the DLL entry point `DllMainCRTStartup` in `global_asm!`, so
+/// rustc does not export it (D11). Without an argument the entry returns
+/// TRUE. With the path of an `extern "system" fn(instance: u64, reason:
+/// u32, reserved: u64) -> u32`, the entry jumps there, arguments untouched.
+#[macro_export]
+macro_rules! dll_entry {
+    () => {
+        #[cfg(windows)]
+        core::arch::global_asm!(
+            ".text",
+            ".globl DllMainCRTStartup",
+            ".def DllMainCRTStartup; .scl 2; .type 32; .endef",
+            "DllMainCRTStartup:",
+            "mov eax, 1",
+            "ret",
+        );
+    };
+    ($f:path) => {
+        #[cfg(windows)]
+        core::arch::global_asm!(
+            ".text",
+            ".globl DllMainCRTStartup",
+            ".def DllMainCRTStartup; .scl 2; .type 32; .endef",
+            "DllMainCRTStartup:",
+            "jmp {f}",
+            f = sym $f,
+        );
+        // Elsewhere (a host type-check), only check the signature.
+        #[cfg(not(windows))]
+        const _: extern "system" fn(u64, u32, u64) -> u32 = $f;
+    };
+}

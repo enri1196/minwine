@@ -46,6 +46,9 @@ pub mod teb {
     pub const THREAD_LOCAL_STORAGE_POINTER: usize = 0x58;
     pub const PEB: usize = 0x60;
     pub const LAST_ERROR_VALUE: usize = 0x68;
+    /// Checked under the oracle: `RtlSetLastWin32ErrorAndNtStatusFromNtStatus`
+    /// stores here.
+    pub const LAST_STATUS_VALUE: usize = 0x1250;
     pub const DEALLOCATION_STACK: usize = 0x1478;
     pub const TLS_SLOTS: usize = 0x1480;
     pub const TLS_EXPANSION_SLOTS: usize = 0x1780;
@@ -155,4 +158,74 @@ pub mod object_attributes {
     pub const ATTRIBUTES: usize = 24;
     pub const SECURITY_DESCRIPTOR: usize = 32;
     pub const SECURITY_QUALITY_OF_SERVICE: usize = 40;
+}
+
+/// `ANSI_STRING`/`STRING`: the same layout as `UNICODE_STRING` with a
+/// byte buffer.
+pub mod ansi_string {
+    pub use super::unicode_string::{BUFFER, LENGTH, MAXIMUM_LENGTH, SIZE};
+}
+
+/// `FILE_STANDARD_INFORMATION`.
+pub mod file_standard_information {
+    pub const SIZE: usize = 24;
+    pub const ALLOCATION_SIZE: usize = 0;
+    pub const END_OF_FILE: usize = 8;
+    pub const NUMBER_OF_LINKS: usize = 16;
+    pub const DELETE_PENDING: usize = 20;
+    pub const DIRECTORY: usize = 21;
+}
+
+/// `FILE_POSITION_INFORMATION`: one `LARGE_INTEGER CurrentByteOffset`.
+pub mod file_position_information {
+    pub const SIZE: usize = 8;
+}
+
+/// `PROCESS_BASIC_INFORMATION`.
+pub mod process_basic_information {
+    pub const SIZE: usize = 48;
+    pub const EXIT_STATUS: usize = 0;
+    pub const PEB_BASE_ADDRESS: usize = 8;
+    pub const AFFINITY_MASK: usize = 16;
+    pub const BASE_PRIORITY: usize = 24;
+    pub const UNIQUE_PROCESS_ID: usize = 32;
+    pub const INHERITED_FROM_UNIQUE_PROCESS_ID: usize = 40;
+}
+
+/// `SYSTEM_BASIC_INFORMATION`.
+pub mod system_basic_information {
+    pub const SIZE: usize = 64;
+    pub const TIMER_RESOLUTION: usize = 4;
+    pub const PAGE_SIZE: usize = 8;
+    pub const NUMBER_OF_PHYSICAL_PAGES: usize = 12;
+    pub const LOWEST_PHYSICAL_PAGE_NUMBER: usize = 16;
+    pub const HIGHEST_PHYSICAL_PAGE_NUMBER: usize = 20;
+    pub const ALLOCATION_GRANULARITY: usize = 24;
+    pub const MINIMUM_USER_MODE_ADDRESS: usize = 32;
+    pub const MAXIMUM_USER_MODE_ADDRESS: usize = 40;
+    pub const ACTIVE_PROCESSORS_AFFINITY_MASK: usize = 48;
+    pub const NUMBER_OF_PROCESSORS: usize = 56;
+}
+
+/// `MEMORY_BASIC_INFORMATION` (x64).
+pub mod memory_basic_information {
+    pub const SIZE: usize = 48;
+    pub const BASE_ADDRESS: usize = 0;
+    pub const ALLOCATION_BASE: usize = 8;
+    pub const ALLOCATION_PROTECT: usize = 16;
+    pub const REGION_SIZE: usize = 24;
+    pub const STATE: usize = 32;
+    pub const PROTECT: usize = 36;
+    pub const TYPE: usize = 40;
+}
+
+/// `RTL_CRITICAL_SECTION` (x64).
+pub mod critical_section {
+    pub const SIZE: usize = 40;
+    pub const DEBUG_INFO: usize = 0;
+    pub const LOCK_COUNT: usize = 8;
+    pub const RECURSION_COUNT: usize = 12;
+    pub const OWNING_THREAD: usize = 16;
+    pub const LOCK_SEMAPHORE: usize = 24;
+    pub const SPIN_COUNT: usize = 32;
 }

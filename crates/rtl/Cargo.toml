@@ -1,0 +1,13 @@
+[package]
+name = "rtl"
+description = "Pure logic behind ntdll's Rtl functions (strings, code pages, numbers, errors, heap). no_std; shared with the guest DLLs and tested on the host."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+nt-types.workspace = true
+
+[lints]
+workspace = true

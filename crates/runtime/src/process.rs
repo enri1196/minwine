@@ -1,9 +1,12 @@
 //! Building the guest process in the VA manager (plan §5 M2): the fixed
-//! pages, the image, the main thread's stack, and the environment, process
-//! parameters, PEB and TEB. The loader supplies the bytes (D28).
+//! pages, the images, the main thread's stack, and the environment, process
+//! parameters, PEB and TEB. The loader supplies the bytes (D28); the module
+//! loader ([`crate::modules`]) maps the images with [`reserve_image`] and
+//! [`write_image`].
 
 use loader::LoadError;
 use loader::process::{self as lp, PebInfo, ProcessParams, TebInfo};
+use nt_types::Handle;
 use nt_types::layout::{self, ALLOCATION_GRANULARITY, GATE_PAGE, KUSER_SHARED_DATA, PAGE_SIZE};
 use pe::{Image, PeError};
 
@@ -14,15 +17,6 @@ use crate::vm::{Host, MemType, Protect, Vm, VmError};
 /// hostile header cannot ask for an unbounded commit (D36).
 pub const MAX_STACK_RESERVE: u64 = 1 << 30;
 
-/// The process id the guest sees (`ClientId.UniqueProcess`). Process and
-/// thread ids share one namespace, as on Windows: multiples of 4, never 0
-/// (Idle) or 4 (System), and never host pids or tids (D37). M3's broker
-/// takes over assigning them.
-pub const PROCESS_ID: u64 = 8;
-/// The main thread's id (`ClientId.UniqueThread`), the next id after
-/// [`PROCESS_ID`].
-pub const MAIN_THREAD_ID: u64 = 12;
-
 /// Is `id` a valid Windows process or thread id: a multiple of 4 that is
 /// not 0 or 4?
 pub fn valid_client_id(id: u64) -> bool {
@@ -32,18 +26,43 @@ pub fn valid_client_id(id: u64) -> bool {
 /// What to run.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProcessSpec {
-    pub exe: Vec<u8>,
     /// The exe's file name, which becomes `C:\app\<file_name>`.
     pub file_name: String,
     /// Guest arguments after `argv[0]`.
     pub args: Vec<String>,
     /// `--env K=V` additions to the fixed environment.
     pub env: Vec<(String, String)>,
-    /// Guest-visible ids; see [`PROCESS_ID`].
+    /// Guest-visible ids, assigned by the broker (D37, D40): multiples of
+    /// 4 in one namespace for processes and threads, never 0 or 4.
     pub process_id: u64,
     pub thread_id: u64,
     /// Reported in the PEB and as `NUMBER_OF_PROCESSORS`.
     pub number_of_processors: u32,
+    /// The broker's std handles and current-directory handle, stored in
+    /// the process parameters.
+    pub std_handles: [Handle; 3],
+    pub current_directory: Handle,
+}
+
+/// The mapped executable, as [`build`] needs it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ExeInfo {
+    pub base: u64,
+    pub entry: u64,
+    /// `SizeOfStackReserve`.
+    pub stack_reserve: u64,
+    pub subsystem: u16,
+}
+
+impl ExeInfo {
+    pub fn new(image: &Image, base: u64) -> ExeInfo {
+        ExeInfo {
+            base,
+            entry: base + image.entry_rva as u64,
+            stack_reserve: image.stack_reserve,
+            subsystem: image.subsystem,
+        }
+    }
 }
 
 /// The built process: where everything the entry needs is.
@@ -113,11 +132,10 @@ pub fn image_page_protections(image: &Image) -> Vec<Protect> {
     prot
 }
 
-/// Map an image: at its preferred base if that is free, otherwise anywhere
-/// with relocations applied. Committed read-write while the bytes are
-/// written, then each run of pages gets its final protection, so no page
-/// is ever writable and executable. Returns the base.
-pub fn map_image<H: Host>(vm: &mut Vm<H>, image: &Image, mut mapped: Vec<u8>) -> Result<u64, RunError> {
+/// Reserve an image's address range: at its preferred base if that is
+/// free, otherwise anywhere, with relocations applied to `mapped`. Returns
+/// the base.
+pub fn reserve_image<H: Host>(vm: &mut Vm<H>, image: &Image, mapped: &mut [u8]) -> Result<u64, RunError> {
     let size = image.size_of_image as u64;
     let at_preferred = if image.preferred_base.is_multiple_of(ALLOCATION_GRANULARITY) {
         match vm.reserve(Some(image.preferred_base), size, MemType::Image, Protect::ReadOnly) {
@@ -135,12 +153,23 @@ pub fn map_image<H: Host>(vm: &mut Vm<H>, image: &Image, mut mapped: Vec<u8>) ->
                 return Err(LoadError::Pe(PeError::RelocsStripped).into());
             }
             let b = vm.reserve(None, size, MemType::Image, Protect::ReadOnly).map_err(vm_err("image"))?;
-            pe::relocate(&mut mapped, image, b).map_err(LoadError::Pe)?;
+            if let Err(e) = pe::relocate(mapped, image, b) {
+                let _ = vm.release(b);
+                return Err(LoadError::Pe(e).into());
+            }
             b
         }
     };
+    Ok(base)
+}
+
+/// Commit a reserved image read-write, write its bytes, then give each run
+/// of pages its final protection, so no page is ever writable and
+/// executable.
+pub fn write_image<H: Host>(vm: &mut Vm<H>, image: &Image, base: u64, mapped: &[u8]) -> Result<(), RunError> {
+    let size = image.size_of_image as u64;
     vm.commit(base, size, Protect::ReadWrite).map_err(vm_err("image"))?;
-    vm.write(base, &mapped).map_err(vm_err("image"))?;
+    vm.write(base, mapped).map_err(vm_err("image"))?;
     let prot = image_page_protections(image);
     let mut i = 0;
     while i < prot.len() {
@@ -150,6 +179,14 @@ pub fn map_image<H: Host>(vm: &mut Vm<H>, image: &Image, mut mapped: Vec<u8>) ->
         }
         i += run;
     }
+    Ok(())
+}
+
+/// Map an image with no imports to bind: [`reserve_image`], then
+/// [`write_image`]. Returns the base.
+pub fn map_image<H: Host>(vm: &mut Vm<H>, image: &Image, mut mapped: Vec<u8>) -> Result<u64, RunError> {
+    let base = reserve_image(vm, image, &mut mapped)?;
+    write_image(vm, image, base, &mapped)?;
     Ok(base)
 }
 
@@ -164,28 +201,28 @@ pub fn stack_reserve(size_of_stack_reserve: u64) -> Result<u64, RunError> {
         .ok_or(RunError::StackTooLarge(size_of_stack_reserve))
 }
 
-/// Build the process: everything the entry point expects to find. Nothing
-/// is mapped unless the image passes the M2 checks.
-pub fn build<H: Host>(vm: &mut Vm<H>, spec: &ProcessSpec) -> Result<Process, RunError> {
-    let image = pe::parse(&spec.exe).map_err(LoadError::Pe)?;
-    let mapped = pe::map(&spec.exe, &image);
-    lp::check_m2_image(&mapped, &image)?;
+/// Map the fixed pages: `KUSER_SHARED_DATA` and the gate page, whose
+/// entry slot holds `gate_entry` (D32). They come first, before any image,
+/// so nothing can take their addresses.
+pub fn map_fixed_pages<H: Host>(vm: &mut Vm<H>, gate_entry: u64) -> Result<(), RunError> {
+    let kusd = lp::kuser_shared_data();
+    place(vm, "KUSER_SHARED_DATA", Some(KUSER_SHARED_DATA), kusd.len(), Protect::ReadOnly, |_| Ok(kusd))?;
+    let mut gate = vec![0u8; PAGE_SIZE as usize];
+    gate[..8].copy_from_slice(&gate_entry.to_le_bytes());
+    place(vm, "gate page", Some(GATE_PAGE), gate.len(), Protect::ReadOnly, |_| Ok(gate))?;
+    Ok(())
+}
+
+/// Build the rest of the process around the mapped exe: the main thread's
+/// stack, the environment, the process parameters, the PEB and the TEB.
+pub fn build<H: Host>(vm: &mut Vm<H>, spec: &ProcessSpec, exe: &ExeInfo) -> Result<Process, RunError> {
     let image_path = lp::image_path(&spec.file_name)?;
     let mut argv = vec![image_path.clone()];
     argv.extend(spec.args.iter().cloned());
     let command_line = lp::command_line(&argv)?;
     debug_assert!(valid_client_id(spec.process_id) && valid_client_id(spec.thread_id));
     let env_block = lp::environment_block(&lp::environment(spec.number_of_processors, &spec.env)?)?;
-    let stack_size = stack_reserve(image.stack_reserve)?;
-
-    // Fixed pages first, then the image at its preferred base, so our own
-    // allocations never push the image off it.
-    let kusd = lp::kuser_shared_data();
-    place(vm, "KUSER_SHARED_DATA", Some(KUSER_SHARED_DATA), kusd.len(), Protect::ReadOnly, |_| Ok(kusd))?;
-    // The gate entry slot stays 0 until the gate exists (M3, D32).
-    let gate = vec![0u8; PAGE_SIZE as usize];
-    place(vm, "gate page", Some(GATE_PAGE), gate.len(), Protect::ReadOnly, |_| Ok(gate))?;
-    let image_base = map_image(vm, &image, mapped)?;
+    let stack_size = stack_reserve(exe.stack_reserve)?;
 
     // The stack: the lowest page stays reserved as the guard page, the rest
     // is committed.
@@ -195,16 +232,18 @@ pub fn build<H: Host>(vm: &mut Vm<H>, spec: &ProcessSpec) -> Result<Process, Run
 
     let env_size = env_block.len() as u64;
     let environment = place(vm, "environment", None, env_block.len(), Protect::ReadWrite, |_| Ok(env_block))?;
-    let params = ProcessParams::new(image_path, command_line, environment, env_size);
+    let mut params = ProcessParams::new(image_path, command_line, environment, env_size);
+    params.std_handles = spec.std_handles;
+    params.current_directory_handle = spec.current_directory;
     let params_len = lp::process_parameters_len(&params)?;
     let process_parameters = place(vm, "process parameters", None, params_len, Protect::ReadWrite, |base| {
         Ok(lp::process_parameters(&params, base)?)
     })?;
     let peb_info = PebInfo {
-        image_base,
+        image_base: exe.base,
         process_parameters,
         number_of_processors: spec.number_of_processors,
-        subsystem: image.subsystem,
+        subsystem: exe.subsystem,
     };
     let peb = place(vm, "PEB", None, layout::peb::ALLOC_SIZE, Protect::ReadWrite, |_| Ok(lp::peb(&peb_info)))?;
     let teb = place(vm, "TEB", None, layout::teb::ALLOC_SIZE, Protect::ReadWrite, |base| {
@@ -219,15 +258,7 @@ pub fn build<H: Host>(vm: &mut Vm<H>, spec: &ProcessSpec) -> Result<Process, Run
         }))
     })?;
 
-    Ok(Process {
-        image_base,
-        entry: image_base + image.entry_rva as u64,
-        peb,
-        teb,
-        stack_base,
-        stack_limit,
-        deallocation_stack: stack,
-    })
+    Ok(Process { image_base: exe.base, entry: exe.entry, peb, teb, stack_base, stack_limit, deallocation_stack: stack })
 }
 
 #[cfg(test)]

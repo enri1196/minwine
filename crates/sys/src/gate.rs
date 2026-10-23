@@ -1,0 +1,308 @@
+//! The gate (plan §4.2): the only way guest code enters host code.
+//!
+//! The gate page's entry slot holds the address of [`gate_entry`] (D32,
+//! D39). An ntdll stub builds a `RawCall` on the guest stack and calls
+//! through the slot with its address in RCX. `gate_entry`:
+//!
+//! 1. takes the thread's host gate stack from a thread-local slot and
+//!    clears the slot, so a nested gate call fails instead of reusing the
+//!    stack;
+//! 2. switches to it, saves RDI, RSI and XMM6 to XMM15 there (callee-saved
+//!    under Win64 but not under SysV), and calls the dispatcher;
+//! 3. restores them and the slot, switches back and returns the status in
+//!    EAX, or, if the dispatcher asked the process to exit, leaves through
+//!    the entry frame ([`crate::entry`]) without returning to guest code.
+//!
+//! Host Rust code therefore never runs on the guest stack. The dispatcher
+//! runs inside `catch_unwind`: a panic is logged and terminates the guest
+//! with `STATUS_INTERNAL_ERROR`, and unwinding never reaches guest frames.
+
+use std::cell::RefCell;
+use std::marker::PhantomData;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::rc::Rc;
+
+use crate::mm::HostStack;
+
+/// `STATUS_INTERNAL_ERROR`: a gate call on a thread without a gate, or a
+/// panic in the dispatcher.
+pub const STATUS_INTERNAL_ERROR: u32 = 0xC000_00E5;
+
+/// What the dispatcher wants the gate to do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GateResult {
+    /// Return this NTSTATUS to the guest.
+    Return(u32),
+    /// Exit the process with this code: control goes back to the frame of
+    /// [`crate::entry::call_entry`], which returns
+    /// [`crate::entry::GuestReturn::Exited`].
+    Exit(u32),
+}
+
+/// The dispatcher: given the guest address of a `RawCall`, handle it.
+pub type Dispatch = Rc<dyn Fn(u64) -> GateResult>;
+
+// The per-thread top of the host gate stack; 0 when the thread has no gate
+// or a gate call is in progress.
+core::arch::global_asm!(
+    ".section .tbss,\"awT\",@nobits",
+    ".p2align 3",
+    ".globl minwine_gate_stack",
+    ".hidden minwine_gate_stack",
+    ".type minwine_gate_stack,@object",
+    ".size minwine_gate_stack,8",
+    "minwine_gate_stack:",
+    ".zero 8",
+    ".text",
+    ".p2align 4",
+    ".globl minwine_gate_set_stack",
+    ".hidden minwine_gate_set_stack",
+    ".type minwine_gate_set_stack,@function",
+    "minwine_gate_set_stack:",
+    "mov rax, qword ptr [rip + minwine_gate_stack@GOTTPOFF]",
+    "mov qword ptr fs:[rax], rdi",
+    "ret",
+    ".size minwine_gate_set_stack, .-minwine_gate_set_stack",
+);
+
+unsafe extern "sysv64" {
+    fn minwine_gate_set_stack(top: u64);
+}
+
+/// The gate entry, `extern "win64" fn(call: *const RawCall) -> NTSTATUS`.
+/// Its address goes in the gate page's entry slot.
+#[unsafe(naked)]
+pub extern "win64" fn gate_entry(call: u64) -> u32 {
+    // Entry: RCX = the RawCall's address, RSP = the guest stack.
+    // Host stack layout from its top: the stack top (to restore the slot),
+    // the guest RSP, RDI, RSI, then XMM6 to XMM15 (160 bytes). The top is
+    // 16-byte aligned, so RSP is 16-byte aligned at the `call`.
+    core::arch::naked_asm!(
+        "mov rax, qword ptr [rip + minwine_gate_stack@GOTTPOFF]",
+        "mov r10, qword ptr fs:[rax]",
+        "test r10, r10",
+        "jz 3f",
+        "mov qword ptr fs:[rax], 0",
+        "mov r11, rsp",
+        "mov rsp, r10",
+        "push r10",
+        "push r11",
+        "push rdi",
+        "push rsi",
+        "sub rsp, 160",
+        "movaps [rsp], xmm6",
+        "movaps [rsp + 16], xmm7",
+        "movaps [rsp + 32], xmm8",
+        "movaps [rsp + 48], xmm9",
+        "movaps [rsp + 64], xmm10",
+        "movaps [rsp + 80], xmm11",
+        "movaps [rsp + 96], xmm12",
+        "movaps [rsp + 112], xmm13",
+        "movaps [rsp + 128], xmm14",
+        "movaps [rsp + 144], xmm15",
+        "cld",
+        "mov rdi, rcx",
+        "call {dispatch}",
+        "movaps xmm6, [rsp]",
+        "movaps xmm7, [rsp + 16]",
+        "movaps xmm8, [rsp + 32]",
+        "movaps xmm9, [rsp + 48]",
+        "movaps xmm10, [rsp + 64]",
+        "movaps xmm11, [rsp + 80]",
+        "movaps xmm12, [rsp + 96]",
+        "movaps xmm13, [rsp + 112]",
+        "movaps xmm14, [rsp + 128]",
+        "movaps xmm15, [rsp + 144]",
+        "add rsp, 160",
+        "pop rsi",
+        "pop rdi",
+        "pop r11",
+        "pop r10",
+        "mov rcx, qword ptr [rip + minwine_gate_stack@GOTTPOFF]",
+        "mov qword ptr fs:[rcx], r10",
+        "bt rax, 32",
+        "jc 2f",
+        "mov rsp, r11",
+        "ret",
+        // Exit: EAX holds the exit code.
+        "2:",
+        "mov edi, eax",
+        "jmp minwine_exit_to_entry",
+        // No gate on this thread, or a nested call.
+        "3:",
+        "mov eax, {internal_error}",
+        "ret",
+        dispatch = sym minwine_gate_dispatch,
+        internal_error = const STATUS_INTERNAL_ERROR,
+    )
+}
+
+/// The address to store in the gate page's entry slot.
+pub fn gate_entry_address() -> u64 {
+    gate_entry as extern "win64" fn(u64) -> u32 as usize as u64
+}
+
+thread_local! {
+    static DISPATCH: RefCell<Option<Dispatch>> = const { RefCell::new(None) };
+}
+
+/// Encode a result for the asm: bit 32 set means "exit".
+fn encode(r: GateResult) -> u64 {
+    match r {
+        GateResult::Return(s) => s as u64,
+        GateResult::Exit(code) => code as u64 | 1 << 32,
+    }
+}
+
+/// Called by [`gate_entry`] on the host gate stack.
+extern "sysv64" fn minwine_gate_dispatch(call: u64) -> u64 {
+    let Some(f) = DISPATCH.with(|d| d.borrow().clone()) else {
+        return STATUS_INTERNAL_ERROR as u64;
+    };
+    match catch_unwind(AssertUnwindSafe(|| f(call))) {
+        Ok(r) => encode(r),
+        Err(_) => {
+            // The panic hook has printed the message. Guest code never
+            // resumes after a panic (plan §4.2).
+            eprintln!("minwine: internal error: a panic in the gate terminates the guest with 0xC00000E5");
+            encode(GateResult::Exit(STATUS_INTERNAL_ERROR))
+        }
+    }
+}
+
+/// The current thread's gate. Dropping it removes the gate from the thread.
+#[derive(Debug)]
+pub struct GateGuard<'a> {
+    // The stack must outlive the gate; the guard is not Send, like the
+    // thread-local state it owns.
+    _stack: PhantomData<&'a HostStack>,
+    _not_send: PhantomData<*const ()>,
+}
+
+/// Give the current thread a gate: gate calls run `dispatch` on `stack`.
+pub fn install<'a>(stack: &'a HostStack, dispatch: Dispatch) -> GateGuard<'a> {
+    DISPATCH.with(|d| *d.borrow_mut() = Some(dispatch));
+    // SAFETY: `stack` is a host stack mapping that outlives the returned
+    // guard, which clears the slot again; storing its top in this thread's
+    // slot only lets `gate_entry` on this thread switch to it.
+    unsafe { minwine_gate_set_stack(stack.top()) };
+    GateGuard { _stack: PhantomData, _not_send: PhantomData }
+}
+
+impl Drop for GateGuard<'_> {
+    fn drop(&mut self) {
+        // SAFETY: clearing the slot makes later gate calls on this thread
+        // fail with STATUS_INTERNAL_ERROR instead of using the stack.
+        unsafe { minwine_gate_set_stack(0) };
+        DISPATCH.with(|d| *d.borrow_mut() = None);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::entry::{GuestReturn, enter_guest};
+    use crate::mm::{Prot, map_fixed_noreplace, protect, unmap};
+
+    /// Guest code that loads RSI, RDI and XMM6 with known values, calls the
+    /// gate with RCX unchanged (the RawCall address from the caller),
+    /// checks the three registers survived, and returns the gate's EAX, or
+    /// 0xBAD if a register was clobbered.
+    fn caller(gate: u64) -> Vec<u8> {
+        let mut c = vec![
+            0x56, // push rsi
+            0x57, // push rdi
+            0x48, 0x83, 0xEC, 0x28, // sub rsp, 40
+            0x48, 0xBE, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, // mov rsi, 0x1111..
+            0x48, 0xBF, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, // mov rdi, 0x2222..
+            0x48, 0xBA, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, // mov rdx, 0x3333..
+            0x66, 0x48, 0x0F, 0x6E, 0xF2, // movq xmm6, rdx
+            0x48, 0xB8, // mov rax, imm64
+        ];
+        c.extend(gate.to_le_bytes());
+        c.extend([
+            0xFF, 0xD0, // call rax
+            0x48, 0xBA, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, // mov rdx, 0x1111..
+            0x48, 0x39, 0xD6, // cmp rsi, rdx
+            0x75, 0x23, // jne fail
+            0x48, 0xBA, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, // mov rdx, 0x2222..
+            0x48, 0x39, 0xD7, // cmp rdi, rdx
+            0x75, 0x14, // jne fail
+            0x66, 0x48, 0x0F, 0x7E, 0xF1, // movq rcx, xmm6
+            0x48, 0xBA, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, // mov rdx, 0x3333..
+            0x48, 0x39, 0xD1, // cmp rcx, rdx
+            0x74, 0x05, // je ok
+            0xB8, 0xAD, 0x0B, 0x00, 0x00, // fail: mov eax, 0xBAD
+            0x48, 0x83, 0xC4, 0x28, // ok: add rsp, 40
+            0x5F, // pop rdi
+            0x5E, // pop rsi
+            0xC3, // ret
+        ]);
+        c
+    }
+
+    /// Run `caller` at `at` on a fresh thread with `dispatch` as its gate
+    /// (or no gate).
+    fn run(at: u64, arg: u64, dispatch: Option<fn(u64) -> GateResult>) -> GuestReturn {
+        crate::mm::tests::claim();
+        let pid = std::process::id();
+        map_fixed_noreplace(at, 0x1000, Prot::RW).unwrap();
+        crate::process_vm::write(pid, at, &caller(gate_entry_address())).unwrap();
+        protect(at, 0x1000, Prot::RX).unwrap();
+        let stack = at + 0x1_0000;
+        map_fixed_noreplace(stack, 0x1_0000, Prot::RW).unwrap();
+        let r = std::thread::spawn(move || {
+            let host = HostStack::new(256 * 1024).unwrap();
+            let _gate = dispatch.map(|f| install(&host, Rc::new(f)));
+            enter_guest(at, stack + 0x1_0000, [arg, 0, 0]).unwrap()
+        })
+        .join()
+        .unwrap();
+        unmap(at, 0x1000).unwrap();
+        unmap(stack, 0x1_0000).unwrap();
+        r
+    }
+
+    fn on_host_stack(call: u64) -> GateResult {
+        // A local of the dispatcher lies outside the guest range: it runs
+        // on the host gate stack, never on the guest stack.
+        let local = 0u8;
+        let at = &local as *const u8 as u64;
+        let (_, end) = crate::mm::guest_range().unwrap();
+        GateResult::Return(if at >= end { call as u32 ^ 0x5A5A } else { 1 })
+    }
+
+    #[test]
+    fn dispatches_on_the_host_stack_and_preserves_win64_registers() {
+        assert_eq!(run(0x2200_0000_0000, 0x1234, Some(on_host_stack)), GuestReturn::Returned(0x1234 ^ 0x5A5A));
+    }
+
+    #[test]
+    fn exit_leaves_through_the_entry_frame() {
+        let r = run(0x2200_0010_0000, 0, Some(|_| GateResult::Exit(42)));
+        assert_eq!(r, GuestReturn::Exited(42));
+    }
+
+    #[test]
+    fn a_panic_terminates_with_internal_error() {
+        let r = run(0x2200_0020_0000, 0, Some(|_| panic!("deliberate panic in a gate test")));
+        assert_eq!(r, GuestReturn::Exited(STATUS_INTERNAL_ERROR));
+    }
+
+    #[test]
+    fn a_thread_without_a_gate_gets_internal_error() {
+        assert_eq!(run(0x2200_0030_0000, 0, None), GuestReturn::Returned(STATUS_INTERNAL_ERROR));
+    }
+
+    #[test]
+    fn the_guard_removes_the_gate() {
+        // After the guard drops, the same thread has no gate any more.
+        std::thread::spawn(|| {
+            let host = HostStack::new(64 * 1024).unwrap();
+            drop(install(&host, Rc::new(|_| GateResult::Return(0))));
+            assert!(DISPATCH.with(|d| d.borrow().is_none()));
+        })
+        .join()
+        .unwrap();
+    }
+}

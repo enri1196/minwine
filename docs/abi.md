@@ -9,7 +9,8 @@ them.
 
 Our own numbers (`nt_types::SYSCALLS`), unrelated to Windows' per-build
 numbers. Never renumber or reuse a number. `cargo xtask api-status --check`
-verifies that every name is a real syscall of 10.0.19045.
+verifies that every `Nt*` name is a real syscall of 10.0.19045, and that
+every `Ldr*` name (the loader's `Local` calls, D47) is an ntdll export.
 
 | nr | syscall | class | argc |
 |---:|---|---|---:|
@@ -26,6 +27,10 @@ verifies that every name is a real syscall of 10.0.19045.
 | 11 | NtFreeVirtualMemory | Local | 4 |
 | 12 | NtProtectVirtualMemory | Local | 5 |
 | 13 | NtQueryVirtualMemory | Local | 6 |
+| 14 | NtOpenFile | Broker | 6 |
+| 15 | LdrLoadDll | Local | 4 |
+| 16 | LdrGetDllHandle | Local | 4 |
+| 17 | LdrGetProcedureAddress | Local | 4 |
 
 `api/STATUS.md` regenerates this table from the code; if the two disagree,
 the code wins.
@@ -49,30 +54,40 @@ gate entry.
 |---|---|---|
 | guest range | `0x1_0000` to `0x4000_0000_0000` (exclusive) | every guest mapping lies here (D26) |
 | `KUSER_SHARED_DATA` | `0x7FFE_0000` | one page, read-only; static fields only (D31) |
-| gate page | `0x7FFD_0000` | read-only; first 8 bytes = address of the `extern "win64"` gate entry, 0 until M3 (D32) |
+| gate page | `0x7FFD_0000` | read-only; first 8 bytes = address of `sys::gate::gate_entry` (D32, D39) |
 
 Everything else is placed by the VA manager at run time, bottom-up from the
 start of the range: the stack, the environment, the process parameters, the
-PEB and the TEB. The exe goes at its preferred base if that is free (D36).
+PEB and the TEB. The exe and the DLLs go at their preferred bases if those
+are free (D36). `NtQueryVirtualMemory` refuses addresses at or above the end
+of the guest range, which `SystemBasicInformation` reports as the highest
+user address (D42).
 
-## Process entry (M2)
+## Process entry (M2, M3)
 
 - GS base = the TEB. `gs:[0x30]` is `NtTib.Self`, and `gs:[0x60]` is the
   PEB.
-- `ClientId` is synthetic: process 8, main thread 12. Ids are multiples of 4
-  in one namespace for processes and threads, never 0 or 4, and never host
-  pids or tids (D37).
+- `ClientId` is synthetic and assigned by the broker: process 8, main
+  thread 12. Ids are multiples of 4 in one namespace for processes and
+  threads, never 0 or 4, and never host pids or tids (D37, D40).
+  `NtQueryInformationProcess` reports the same process id.
+- ntdll.dll is always loaded. The exe's static imports are bound against
+  DLLs from `C:\Windows\System32`; DLLs next to the exe, `DllMain` and
+  static TLS arrive in M4 (D46).
+- Before the exe, ntdll's entry point is called as `DllMain(ntdll base,
+  DLL_PROCESS_ATTACH, PEB)`. It creates the process heap
+  (`PEB.ProcessHeap`).
 - The exe's entry point is called as `extern "win64" fn(peb: *mut PEB) -> u32`
   on the guest stack: RSP is 16-byte aligned before the `call`, with 32
   bytes of shadow space.
-- Returning from the entry point exits the process with the returned value.
+- Returning from the entry point exits the process with the returned
+  value, and so does `NtTerminateProcess(-1, status)` with its status.
 - Guest stack: a `SizeOfStackReserve` reservation (rounded up to 64 KiB, at
   most 1 GiB), fully committed except the lowest page, which stays
   `PROT_NONE` as the guard page. `StackBase` is the top, `StackLimit` is the
   base plus a page, and `DeallocationStack` is the base.
 - `ThreadLocalStoragePointer` is NULL; images with a TLS directory are
-  refused until M4 (D29). Images with static imports are refused until DLLs
-  load (D33).
+  refused until M4 (D29).
 - An unhandled fault exits with `0xC0000005` (SIGSEGV/SIGBUS), `0xC000001D`
   (SIGILL) or `0xC0000094` (SIGFPE), until M7 (D38).
 
@@ -83,7 +98,15 @@ PEB and the TEB. The exe goes at its preferred base if that is free (D36).
 - Callee-saved: RBX, RBP, RDI, RSI, R12 to R15, XMM6 to XMM15.
 - The caller provides 32 bytes of shadow space, and RSP is 16-byte aligned
   before the `call`.
-- The gate switches to a per-thread host stack.
+- The gate switches to a per-thread host stack and returns the status in
+  EAX. A nested gate call, or one on a thread without a gate, returns
+  `STATUS_INTERNAL_ERROR` (D39).
+- The `RawCall` is copied out of guest memory once; a record that cannot
+  be read gives `STATUS_ACCESS_VIOLATION`, an unknown number
+  `STATUS_NOT_IMPLEMENTED`, a wrong `argc` `STATUS_INVALID_PARAMETER`.
+- Output pointers must be aligned for their type (8 for
+  `IO_STATUS_BLOCK`, handles, `PVOID`/`SIZE_T`; 4 for `ULONG`), or the
+  call returns `STATUS_DATATYPE_MISALIGNMENT` (D45).
 
 ## Guest DLL preferred bases
 
@@ -109,20 +132,23 @@ They sit just below the end of the guest range. Windows uses
 | stdout | 8 | write |
 | stderr | 12 | write |
 
-They are stored in `RTL_USER_PROCESS_PARAMETERS` from M2
-(`nt_types::Handle::STD_INPUT` and so on). Handle values are multiples of 4,
-and the low two bits are ignored, as on Windows.
+They are the broker's handles, created first, and stored in
+`RTL_USER_PROCESS_PARAMETERS` (`nt_types::Handle::STD_INPUT` and so on).
+The current directory's handle there is the broker's handle for
+`C:\work` (16), opened before the guest runs (D40). Handle values are
+multiples of 4, and the low two bits are ignored, as on Windows.
 
 ## TEB / PEB / structure offsets (x64)
 
 See `crates/nt-types/src/layout.rs` and plan §7. Verify any new offset
 against the `phnt` headers. The TEB, PEB, `RTL_USER_PROCESS_PARAMETERS`
 and `KUSER_SHARED_DATA` offsets used so far were checked in M2 (D31).
+`TEB.LastStatusValue` (0x1250) was checked under the oracle in M3.
 
 | structure | allocated | notes |
 |---|---|---|
 | TEB | 2 pages | 0x1838 bytes in 10.0.19045 |
-| PEB | 1 page | 0x7C8 bytes in 10.0.19045; `Ldr` and `ProcessHeap` NULL in M2 |
+| PEB | 1 page | 0x7C8 bytes in 10.0.19045; `Ldr` NULL until M4; `ProcessHeap` set by ntdll (M3) |
 | `RTL_USER_PROCESS_PARAMETERS` | 0x440 + strings | normalized; the strings follow the structure (D37) |
 | environment block | its size | separate allocation; UTF-16 `NAME=value\0`... `\0` (D37) |
 

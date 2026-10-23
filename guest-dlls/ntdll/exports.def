@@ -1,8 +1,137 @@
 ; Exports of our ntdll.dll. This file is the source of truth for the API
 ; coverage report (`cargo xtask api-status`) and is checked against the
 ; built DLL (`cargo xtask check-guest-binaries`). Every direct export needs
-; an entry in api/status.txt.
+; an entry in api/status.txt. `Zw* = Nt*` lines are aliases: the same
+; function under its second name (guest-build emits them as .drectve
+; directives).
 LIBRARY ntdll.dll
 EXPORTS
+LdrGetDllHandle
+LdrGetProcedureAddress
+LdrLoadDll
+NtAllocateVirtualMemory
+NtClose
+NtCreateFile
+NtFreeVirtualMemory
+NtOpenFile
+NtProtectVirtualMemory
+NtQueryInformationFile
+NtQueryInformationProcess
+NtQuerySystemInformation
+NtQueryVirtualMemory
+NtReadFile
+NtSetInformationFile
 NtTerminateProcess
 NtWriteFile
+RtlAllocateHeap
+RtlAnsiCharToUnicodeChar
+RtlAnsiStringToUnicodeSize
+RtlAnsiStringToUnicodeString
+RtlAppendAsciizToString
+RtlAppendStringToString
+RtlAppendUnicodeStringToString
+RtlAppendUnicodeToString
+RtlCharToInteger
+RtlCompareMemory
+RtlCompareMemoryUlong
+RtlCompareString
+RtlCompareUnicodeString
+RtlCompareUnicodeStrings
+RtlCopyMemory
+RtlCopyString
+RtlCopyUnicodeString
+RtlCreateHeap
+RtlCreateUnicodeString
+RtlCreateUnicodeStringFromAsciiz
+RtlDeleteCriticalSection
+RtlDestroyHeap
+RtlDowncaseUnicodeChar
+RtlDowncaseUnicodeString
+RtlDuplicateUnicodeString
+RtlEnterCriticalSection
+RtlEqualString
+RtlEqualUnicodeString
+RtlEraseUnicodeString
+RtlFillMemory
+RtlFindCharInUnicodeString
+RtlFreeAnsiString
+RtlFreeHeap
+RtlFreeUnicodeString
+RtlFreeUTF8String
+RtlGetCriticalSectionRecursionCount
+RtlGetCurrentPeb
+RtlGetLastNtStatus
+RtlGetLastWin32Error
+RtlGetProcessHeaps
+RtlHashUnicodeString
+RtlInitAnsiString
+RtlInitAnsiStringEx
+RtlInitializeCriticalSection
+RtlInitializeCriticalSectionAndSpinCount
+RtlInitializeCriticalSectionEx
+RtlInitString
+RtlInitStringEx
+RtlInitUnicodeString
+RtlInitUnicodeStringEx
+RtlInitUTF8String
+RtlInitUTF8StringEx
+RtlInt64ToUnicodeString
+RtlIntegerToChar
+RtlIntegerToUnicodeString
+RtlIsCriticalSectionLocked
+RtlIsCriticalSectionLockedByThread
+RtlIsZeroMemory
+RtlLargeIntegerToChar
+RtlLeaveCriticalSection
+RtlLockHeap
+RtlMoveMemory
+RtlMultiByteToUnicodeN
+RtlMultiByteToUnicodeSize
+RtlNtStatusToDosError
+RtlNtStatusToDosErrorNoTeb
+RtlPrefixString
+RtlPrefixUnicodeString
+RtlQueryHeapInformation
+RtlReAllocateHeap
+RtlRestoreLastWin32Error
+RtlSetCriticalSectionSpinCount
+RtlSetHeapInformation
+RtlSetLastWin32Error
+RtlSetLastWin32ErrorAndNtStatusFromNtStatus
+RtlSizeHeap
+RtlTryEnterCriticalSection
+RtlUnicodeStringToAnsiSize
+RtlUnicodeStringToAnsiString
+RtlUnicodeStringToInteger
+RtlUnicodeStringToUTF8String
+RtlUnicodeToMultiByteN
+RtlUnicodeToMultiByteSize
+RtlUnicodeToUTF8N
+RtlUnlockHeap
+RtlUpcaseUnicodeChar
+RtlUpcaseUnicodeString
+RtlUpcaseUnicodeStringToAnsiString
+RtlUpcaseUnicodeToMultiByteN
+RtlUpperChar
+RtlUpperString
+RtlUTF8StringToUnicodeString
+RtlUTF8ToUnicodeN
+RtlValidateHeap
+RtlValidateUnicodeString
+RtlxAnsiStringToUnicodeSize
+RtlxUnicodeStringToAnsiSize
+RtlZeroMemory
+ZwAllocateVirtualMemory = NtAllocateVirtualMemory
+ZwClose = NtClose
+ZwCreateFile = NtCreateFile
+ZwFreeVirtualMemory = NtFreeVirtualMemory
+ZwOpenFile = NtOpenFile
+ZwProtectVirtualMemory = NtProtectVirtualMemory
+ZwQueryInformationFile = NtQueryInformationFile
+ZwQueryInformationProcess = NtQueryInformationProcess
+ZwQuerySystemInformation = NtQuerySystemInformation
+ZwQueryVirtualMemory = NtQueryVirtualMemory
+ZwReadFile = NtReadFile
+ZwSetInformationFile = NtSetInformationFile
+ZwTerminateProcess = NtTerminateProcess
+ZwWriteFile = NtWriteFile

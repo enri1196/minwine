@@ -12,15 +12,20 @@
 //! - [`entry`]: `unsafe fn call_entry` (`extern "win64"` call on the guest
 //!   stack) and its checked wrapper `enter_guest` (M2).
 //! - [`signals`]: sigaltstack and the fault-handler stopgap (M2, until M7).
+//! - [`gate`]: the `extern "win64"` gate entry, its stack switch and exit
+//!   path (M3).
+//! - [`fs`]: `openat2` beneath a directory fd, directory listing and
+//!   `mkdirat`, for the broker's virtual FS (M3).
 //!
 //! Planned, by milestone (plan §5):
-//! - M3: `gate` (the `extern "win64"` gate entry and stack switch).
 //! - M9: `seccomp`, `sud` (Syscall User Dispatch), `rlimit`, `namespaces`.
 
 #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
 compile_error!("minwine runs on Linux x86-64 only (plan §1, host requirements)");
 
 pub mod entry;
+pub mod fs;
+pub mod gate;
 pub mod mm;
 pub mod process_vm;
 pub mod signals;

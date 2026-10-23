@@ -7,7 +7,9 @@
 
 #![no_std]
 
+pub mod file;
 pub mod layout;
+pub mod memory;
 pub mod status;
 pub mod syscall;
 

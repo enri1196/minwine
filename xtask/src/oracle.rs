@@ -13,11 +13,15 @@
 //!                                        stdin = input.txt     (optional, relative to the case dir)
 //!                                        compare = exit stdout (optional, default `exit stdout stderr`;
 //!                                                               what `conformance` compares)
+//!                                        oracle = no           (optional: a self-checking program for
+//!                                                               functions the pinned Wine lacks; it has
+//!                                                               no goldens and must exit 0, D49)
 //! tests/conformance/<case>/expected/     stdout, stderr, exit, work/** (written by this command)
 //! ```
 //!
 //! Determinism: Wine version pinned to [`WINE_VERSION`] (D17), fresh prefix
-//! per invocation, `WINEDEBUG=-all`, `LANG=C.UTF-8`, `TZ=UTC`, Windows
+//! per invocation, the program started by a launcher with minwine's fixed
+//! environment (`loader::process::environment`, D41), `WINEDEBUG=-all`, `LANG=C.UTF-8`, `TZ=UTC`, Windows
 //! version `win10` (10.0.19045), Vulkan drivers disabled (Mesa prints
 //! host-specific warnings to stderr otherwise), `winedbg.exe` disabled (on
 //! an unhandled exception it dumps registers, host library addresses and
@@ -45,6 +49,8 @@ pub struct Case {
     pub stdin: Option<PathBuf>,
     /// The outputs `conformance` compares: a subset of exit, stdout, stderr.
     pub compare: Vec<String>,
+    /// False for a self-checking case with no goldens (D49).
+    pub oracle: bool,
 }
 
 /// What `compare` may name.
@@ -71,7 +77,7 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
             continue;
         }
         let text = util::read(&dir.join("case.txt"))?;
-        let (mut exe, mut since, mut args, mut stdin) = (None, None, Vec::new(), None);
+        let (mut exe, mut since, mut args, mut stdin, mut use_oracle) = (None, None, Vec::new(), None, true);
         let mut compare: Vec<String> = OUTPUTS.iter().map(|s| s.to_string()).collect();
         for (n, l) in data_lines(&text) {
             let (k, v) = l.split_once('=').ok_or(format!("{name}/case.txt:{n}: expected key = value"))?;
@@ -80,6 +86,13 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
                 "since" => since = Some(milestone(v.trim()).ok_or(format!("{name}/case.txt:{n}: since must be M<n>"))?),
                 "args" => args = v.split_whitespace().map(String::from).collect(),
                 "stdin" => stdin = Some(dir.join(v.trim())),
+                "oracle" => {
+                    use_oracle = match v.trim() {
+                        "yes" => true,
+                        "no" => false,
+                        _ => return Err(format!("{name}/case.txt:{n}: oracle must be yes or no")),
+                    }
+                }
                 "compare" => {
                     compare = v.split_whitespace().map(String::from).collect();
                     if compare.is_empty() || compare.iter().any(|c| !OUTPUTS.contains(&c.as_str())) {
@@ -91,7 +104,7 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
         }
         let exe = exe.ok_or(format!("{name}/case.txt: missing exe"))?;
         let since = since.ok_or(format!("{name}/case.txt: missing since"))?;
-        cases.push(Case { name, dir, exe, since, args, stdin, compare });
+        cases.push(Case { name, dir, exe, since, args, stdin, compare, oracle: use_oracle });
     }
     Ok(cases)
 }
@@ -104,6 +117,34 @@ fn copy_tree(src: &Path, dst: &Path) -> Result<()> {
         std::fs::copy(&f, &to).map_err(|e| format!("{}: {e}", f.display()))?;
     }
     Ok(())
+}
+
+/// The launcher's source; see the comment at its top.
+const LAUNCHER: &str = include_str!("oracle_launch.c");
+
+/// Build the launcher with the pinned llvm-mingw clang.
+fn build_launcher(root: &Path) -> Result<PathBuf> {
+    let dir = root.join("target/oracle");
+    let (src, exe) = (dir.join("launch.c"), dir.join("launch.exe"));
+    util::write(&src, LAUNCHER)?;
+    let cc = std::env::var("MINGW_CC").unwrap_or_else(|_| "x86_64-w64-mingw32-clang".into());
+    util::run(
+        Command::new(cc)
+            .args(["-O1", "-Wall", "-Werror", "-ffreestanding", "-fno-builtin", "-nostdlib", "-e", "entry"])
+            .args(["-Wl,--subsystem,console", "-o"])
+            .arg(&exe)
+            .arg(&src)
+            .arg("-lkernel32"),
+    )?;
+    Ok(exe)
+}
+
+/// minwine's environment for a guest (`loader::process::environment`), as
+/// `MINWINE_ENV_<NNN>_<NAME>` variables for the launcher.
+fn launcher_env() -> Result<Vec<(String, String)>> {
+    let nproc = std::thread::available_parallelism().map_or(1, |n| n.get() as u32);
+    let vars = loader::process::environment(nproc, &[]).map_err(|e| e.to_string())?;
+    Ok(vars.into_iter().enumerate().map(|(i, (k, v))| (format!("MINWINE_ENV_{i:03}_{k}"), v)).collect())
 }
 
 pub fn run(root: &Path, wine: Option<String>, only: &[String]) -> Result<()> {
@@ -160,7 +201,17 @@ pub fn run(root: &Path, wine: Option<String>, only: &[String]) -> Result<()> {
     util::run(c.arg("-w"))?;
 
     let progs = root.join("target/guest-progs");
-    for case in &cases {
+    let launcher = build_launcher(root)?;
+    let launch_dir = prefix.join("drive_c/minwine-oracle");
+    std::fs::create_dir_all(&launch_dir).map_err(|e| e.to_string())?;
+    std::fs::copy(&launcher, launch_dir.join("launch.exe")).map_err(|e| format!("{}: {e}", launcher.display()))?;
+    let guest_env = launcher_env()?;
+    for case in cases.iter().filter(|c| {
+        if !c.oracle {
+            println!("{}: no oracle (self-checking)", c.name);
+        }
+        c.oracle
+    }) {
         let drive_c = prefix.join("drive_c");
         let (work, app) = (drive_c.join("work"), drive_c.join("app"));
         let _ = std::fs::remove_dir_all(&work);
@@ -182,7 +233,9 @@ pub fn run(root: &Path, wine: Option<String>, only: &[String]) -> Result<()> {
         };
         let mut c = Command::new(&wine);
         env(&mut c);
+        c.envs(guest_env.iter().map(|(k, v)| (k, v)));
         let st = c
+            .arg(r"C:\minwine-oracle\launch.exe")
             .arg(format!(r"C:\app\{}", case.exe))
             .args(&case.args)
             .current_dir(&work)

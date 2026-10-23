@@ -10,19 +10,29 @@
 //!   `STATUS_OBJECT_TYPE_MISMATCH` for the wrong kind of object.
 //! - The table is bounded (plan §8, invariant 5).
 
+use std::fs::File;
+
+use nt_types::file::access as a;
 use nt_types::{Handle, NtStatus};
 
-/// Granted access rights (a subset of the NT access mask).
+use crate::vfs::NtPath;
+
+/// Granted access rights: an NT access mask with the generic rights
+/// already mapped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Access(pub u32);
 
 impl Access {
-    pub const READ: Access = Access(0x0001); // FILE_READ_DATA
-    pub const WRITE: Access = Access(0x0002 | 0x0004); // FILE_WRITE_DATA | FILE_APPEND_DATA
-    pub const SYNCHRONIZE: Access = Access(0x0010_0000);
+    pub const READ: Access = Access(a::FILE_READ_DATA);
+    pub const WRITE: Access = Access(a::FILE_WRITE_DATA | a::FILE_APPEND_DATA);
+    pub const SYNCHRONIZE: Access = Access(a::SYNCHRONIZE);
 
     pub const fn intersects(self, o: Access) -> bool {
         self.0 & o.0 != 0
+    }
+
+    pub const fn contains(self, o: Access) -> bool {
+        self.0 & o.0 == o.0
     }
 }
 
@@ -34,11 +44,26 @@ pub enum StdStream {
     Stderr,
 }
 
+/// A host file or directory opened through the virtual FS.
+#[derive(Debug)]
+pub struct FileObject {
+    pub file: File,
+    /// The normalized path it was opened by: the base for relative opens.
+    pub path: NtPath,
+    pub is_dir: bool,
+    /// The file pointer. All files are synchronous (plan M3), so the I/O
+    /// manager's per-handle position applies.
+    pub position: u64,
+}
+
 /// Objects a handle can refer to. Grows with the milestones (files in M3,
 /// events/mutexes/semaphores/threads in M6).
 #[derive(Debug)]
 pub enum Object {
     StdStream(StdStream),
+    File(FileObject),
+    /// `\Device\Null`.
+    NullDevice,
 }
 
 #[derive(Debug)]
@@ -88,6 +113,11 @@ impl HandleTable {
     pub fn get(&self, h: Handle) -> Result<&Entry, NtStatus> {
         let i = Self::index(h)?;
         self.slots.get(i).and_then(Option::as_ref).ok_or(NtStatus::INVALID_HANDLE)
+    }
+
+    pub fn get_mut(&mut self, h: Handle) -> Result<&mut Entry, NtStatus> {
+        let i = Self::index(h)?;
+        self.slots.get_mut(i).and_then(Option::as_mut).ok_or(NtStatus::INVALID_HANDLE)
     }
 
     pub fn remove(&mut self, h: Handle) -> Result<Entry, NtStatus> {

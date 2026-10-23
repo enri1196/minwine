@@ -1,42 +1,55 @@
-//! Our ntdll.dll (plan M3).
+//! Our ntdll.dll (plan M3, §3.1).
 //!
-//! Syscall stubs build a [`RawCall`] and call through the gate page; they
-//! never issue a `syscall` instruction. Argument types are the Win64
-//! register widths: pointers and handles are `u64` (guest pointers are
-//! numbers, plan §4.3), `ULONG` is `u32`, `NTSTATUS` is returned as `u32`.
+//! - [`stubs`]: the syscall stubs. They build a `RawCall` and call through
+//!   the gate page; they never issue a `syscall` instruction. `Zw*` are
+//!   aliases (`exports.def`). The `Ldr*` stubs are `Local` calls into the
+//!   runtime's loader.
+//! - Rtl basics: [`strings`], [`convert`] (ANSI 1252 and UTF-8),
+//!   [`misc`] (memory, integers, errors), [`heap`], [`critsec`]. Their
+//!   logic lives in the host-tested `rtl` crate.
+//! - The process initialization: the runtime calls this DLL's entry point
+//!   with `DLL_PROCESS_ATTACH` before the exe's (D46), which creates the
+//!   process heap.
 //!
 //! ntdll imports nothing (checked by `cargo xtask check-guest-binaries`).
 
 #![no_std]
 #![allow(non_snake_case)]
 
-use guest_common::ptr::gate_call;
-use nt_types::{RawCall, Sysno};
+pub mod convert;
+pub mod critsec;
+pub mod heap;
+pub mod misc;
+mod ptr;
+pub mod strings;
+pub mod stubs;
 
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
 
-/// `NTSTATUS NtTerminateProcess(HANDLE ProcessHandle, NTSTATUS ExitStatus)`
-#[unsafe(no_mangle)]
-pub extern "system" fn NtTerminateProcess(process: u64, exit_status: u32) -> u32 {
-    gate_call(&RawCall::new(Sysno::NtTerminateProcess, &[process, exit_status as u64])).to_raw()
+guest_common::dll_entry!(dll_main);
+
+/// `DLL_PROCESS_ATTACH`.
+const DLL_PROCESS_ATTACH: u32 = 1;
+
+/// The PEB (`gs:[0x60]`, through the TEB).
+pub(crate) fn peb() -> u64 {
+    ptr::read_u64(ptr::teb() + nt_types::layout::teb::PEB as u64)
 }
 
-/// `NTSTATUS NtWriteFile(HANDLE FileHandle, HANDLE Event, PIO_APC_ROUTINE ApcRoutine,
-/// PVOID ApcContext, PIO_STATUS_BLOCK IoStatusBlock, PVOID Buffer, ULONG Length,
-/// PLARGE_INTEGER ByteOffset, PULONG Key)`
-#[unsafe(no_mangle)]
-pub extern "system" fn NtWriteFile(
-    file: u64,
-    event: u64,
-    apc_routine: u64,
-    apc_context: u64,
-    io_status: u64,
-    buffer: u64,
-    length: u32,
-    byte_offset: u64,
-    key: u64,
-) -> u32 {
-    let args = [file, event, apc_routine, apc_context, io_status, buffer, length as u64, byte_offset, key];
-    gate_call(&RawCall::new(Sysno::NtWriteFile, &args)).to_raw()
+/// ntdll's entry point: process initialization on `DLL_PROCESS_ATTACH`.
+/// Creates the process heap unless the PEB already has one. Returns FALSE
+/// (the runtime then refuses to start the exe) if that fails.
+extern "system" fn dll_main(_instance: u64, reason: u32, _reserved: u64) -> u32 {
+    if reason == DLL_PROCESS_ATTACH {
+        let slot = peb() + nt_types::layout::peb::PROCESS_HEAP as u64;
+        if ptr::read_u64(slot) == 0 {
+            let h = heap::create(rtl::heap::HEAP_GROWABLE);
+            if h == 0 {
+                return 0;
+            }
+            ptr::write_u64(slot, h);
+        }
+    }
+    1
 }

@@ -118,7 +118,7 @@ Rule: on the host side, only `sys` may contain `unsafe`. The workspace lint enfo
 - The C toolchain is pinned to llvm-mingw (clang, `x86_64-w64-mingw32`, version recorded in `docs/decisions.md`). GCC mingw lowers `__thread` to emutls, which never touches the PE TLS directory. TLS tests therefore use clang, so the loader's static TLS path actually runs.
 - Programs are built at four levels:
   - `freestanding`: `-nostdlib -e entry`, no libraries and no imports; the program reports through its exit code (M2, D30)
-  - `ntdll-only`: `-nostdlib -e entry -lntdll` (M3)
+  - `ntdll-only`: `-nostdlib -e entry -lntdll` (M3), with `// cflags: -ffreestanding -fno-builtin` so the compiler emits no `memset`/`memcpy` calls; shared prototypes and output helpers are in `tests/guest-progs/ntdll.h`
   - `kernel32-only`: `-nostdlib -e entry -lkernel32` (M0, M4 to M7)
   - `crt`: default startup. llvm-mingw links against UCRT, so these import `api-ms-win-crt-*` (from M8).
 - Rust guest test programs are added from M8, when a CRT exists.
@@ -215,6 +215,8 @@ Each milestone has an exit criterion that can be tested automatically. From M5 o
 - **Exit:** a freestanding guest exe reads `gs:[0x30]`, `gs:[0x60]`, `gs:[0x58]` and `LastError` correctly and returns an exit code. A guest that dereferences NULL exits with `0xC0000005`, matching the oracle's exit code.
 
 ### M3: Gateway and `ntdll` v0 (2 to 3 weeks)
+**Status: done (2026-10-23).** Exit criterion met; see decisions D39 to D51. `ntdll_io` prints, reads files and stdin, and matches the oracle; `ntdll_rtl` covers the Rtl basics against the oracle, and `ntdll_selfcheck` the functions the pinned Wine lacks (D49). The oracle now starts programs with minwine's environment (D41), and the decoder fuzz target is `nt_decode` (D51).
+
 - `nt-types` (`RawCall`, syscall table), `nt-abi` decode and copy-out, `NtGateway`, `InProcessGateway`, gate trampoline, `ProcessVmMemory`, handle table, policy hook, and the virtual FS from section 4.4.
 - Handle table: values are multiples of 4 starting at 4. `-1` means the current process and `-2` the current thread; other negative values are rejected. Each entry stores the object and its granted access. A wrong object type returns `STATUS_OBJECT_TYPE_MISMATCH`, an unknown value returns `STATUS_INVALID_HANDLE`, and an operation outside the granted access returns `STATUS_ACCESS_DENIED`.
 - `ntdll.dll` built per section 3.1. It contains the stubs, Rtl basics (heap, string and Unicode helpers, critical sections), and `LdrLoadDll`, `LdrGetDllHandle` and `LdrGetProcedureAddress` as `Local` calls into the loader.
@@ -298,7 +300,7 @@ Networking (`ws2_32`, always brokered), registry subset (`advapi32`), child proc
 
 1. **Unit tests against the `GuestMemory` mock:** every broker handler runs without any native code. This includes malicious-argument tests from M3: every new handler adds at least one (null, huge length, overlapping pointers, bad handle, wrong object type).
 2. **Golden tests:** the same exe is run once under the pinned Wine oracle (section M0) to record stdout, stderr, the exit code and file effects. Our output must match: `cargo xtask conformance` runs every case whose `since` milestone is done (from M2, D34).
-3. **Fuzzing:** the `pe` parser (from M1), the `RawCall` decoder over mock memory (from M3), and path normalization. Time-boxed in CI, longer nightly.
+3. **Fuzzing:** the `pe` parser (from M1, `pe_parse`), the `RawCall` decoders over mock memory (from M3, `nt_decode`), and path normalization. Time-boxed in CI, longer nightly.
 4. **Dual gateway (from M5):** every test runs in-process and over the ring.
 5. **Escape tests (M9):** the hostile-guest suite.
 6. **Flakiness:** concurrency tests run in loops in CI.

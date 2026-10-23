@@ -1,4 +1,5 @@
-//! Symbols the linker needs that rustc must not export.
+//! Symbols the linker needs that rustc must not export. The DLL entry
+//! point is per DLL: see [`crate::dll_entry`].
 //!
 //! `core` calls `memcpy` and friends, and on `x86_64-pc-windows-gnu` they
 //! normally come from msvcrt.dll, which would make every guest DLL import
@@ -15,14 +16,6 @@
 core::arch::global_asm!(
     r#"
     .text
-
-    // DLL entry point: nothing to initialise yet. Per-DLL initialisation
-    // (kernelbase process parameters, DLL_THREAD_ATTACH work) arrives in M4.
-    .globl DllMainCRTStartup
-    .def DllMainCRTStartup; .scl 2; .type 32; .endef
-DllMainCRTStartup:
-    mov eax, 1
-    ret
 
     .globl memcpy
     .def memcpy; .scl 2; .type 32; .endef

@@ -70,3 +70,55 @@ The tests read the expected export, import and relocation tables from the
 files independently (goblin and a separate `.reloc` walk), so a rebuild that
 changes layout only needs the hashes above updated; check the result with
 `llvm-readobj --coff-exports --coff-imports --coff-basereloc --coff-tls-directory`.
+
+## `ntdll_min.dll`
+
+The `ntdll.dll` of the host tests of `minwine run` (`crates/cli/tests/run.rs`,
+D46). The runtime always loads ntdll and calls its entry point, and the host
+CI job has no llvm-mingw to build the real one. Its entry point returns TRUE;
+it exports nothing. Built with llvm-mingw 20261006:
+
+```sh
+x86_64-w64-mingw32-clang -O1 -Wall -Werror -shared -nostdlib -Wl,--entry,DllEntry \
+    -Wl,--no-insert-timestamp -o ntdll_min.dll ntdll_min.c
+```
+
+SHA-256: `bc93016c68fc5eef7efba21a27edfebf5d8e63e37c3d6c0de6f753944428231d`.
+
+The same tests run a hand-assembled guest that calls the broker through the
+gate page (`a_guest_calls_the_broker_through_the_gate`). Its source, assembled
+with `x86_64-w64-mingw32-clang -c` and dumped with `llvm-objdump -d`:
+
+```asm
+sub rsp, 0xD8
+mov dword ptr [rsp+32], 2            ; RawCall.nr = NtWriteFile
+mov dword ptr [rsp+36], 9            ; argc
+mov qword ptr [rsp+40], 8            ; STD_OUTPUT
+mov qword ptr [rsp+48], 0
+mov qword ptr [rsp+56], 0
+mov qword ptr [rsp+64], 0
+lea rax, [rsp+176]                   ; IO_STATUS_BLOCK
+mov qword ptr [rsp+72], rax
+mov dword ptr [rsp+200], 0x0a6968    ; "hi\n"
+lea rax, [rsp+200]
+mov qword ptr [rsp+80], rax
+mov qword ptr [rsp+88], 3
+mov qword ptr [rsp+96], 0
+mov qword ptr [rsp+104], 0
+lea rcx, [rsp+32]
+mov rax, qword ptr [0x7FFD0000]      ; the gate page's entry slot
+call rax
+test eax, eax
+jnz 1f
+mov dword ptr [rsp+32], 1            ; NtTerminateProcess
+mov dword ptr [rsp+36], 2
+mov qword ptr [rsp+40], -1
+mov qword ptr [rsp+48], 42
+lea rcx, [rsp+32]
+mov rax, qword ptr [0x7FFD0000]
+call rax
+mov eax, 99                          ; not reached
+1:
+add rsp, 0xD8
+ret
+```

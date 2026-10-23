@@ -1,0 +1,66 @@
+//! The logic behind ntdll's `Rtl*` functions, without guest memory.
+//!
+//! Guest DLLs are `no_std` with `test = false`, so what can be tested on
+//! the host lives here (CLAUDE.md, "Known pitfalls"). This crate is
+//! `no_std`, has no allocator and no `unsafe`; ntdll wraps each function
+//! with the guest-pointer access of its `ptr` module.
+//!
+//! - [`case`] for `RtlUpcaseUnicodeChar`, `RtlDowncaseUnicodeChar` and
+//!   `RtlUpperChar`;
+//! - [`cp1252`], the ANSI code page (D48);
+//! - [`utf8`] for `RtlUTF8ToUnicodeN` and `RtlUnicodeToUTF8N`;
+//! - [`number`] for `RtlCharToInteger` and the `RtlIntegerToChar` family;
+//! - [`error`] for `RtlNtStatusToDosError`;
+//! - [`hash`] for `RtlHashUnicodeString`;
+//! - [`heap`], the `RtlAllocateHeap` family over an abstract memory.
+
+#![no_std]
+
+pub mod case;
+pub mod cp1252;
+pub mod error;
+pub mod hash;
+pub mod heap;
+pub mod number;
+pub mod utf8;
+
+/// Compare two strings of `T`, after `fold`: the difference of the first
+/// differing pair, or of the lengths, as `RtlCompareUnicodeString` and
+/// `RtlCompareString` return it.
+pub fn compare<T: Copy + Into<i32>>(
+    a: impl IntoIterator<Item = T>,
+    b: impl IntoIterator<Item = T>,
+    fold: impl Fn(T) -> T,
+) -> i32 {
+    let (mut a, mut b) = (a.into_iter(), b.into_iter());
+    loop {
+        match (a.next(), b.next()) {
+            (Some(x), Some(y)) => {
+                let d = fold(x).into() - fold(y).into();
+                if d != 0 {
+                    return d;
+                }
+            }
+            (Some(_), None) => return 1 + a.count() as i32,
+            (None, Some(_)) => return -1 - b.count() as i32,
+            (None, None) => return 0,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compare_is_the_first_difference_or_the_length_difference() {
+        let (abc, abd, ab) = ([97u16, 98, 99], [97u16, 98, 100], [97u16, 98]);
+        assert_eq!(compare(abc, abd, |c| c), -1);
+        assert_eq!(compare(abc, ab, |c| c), 1);
+        assert_eq!(compare(ab, abc, |c| c), -1);
+        assert_eq!(compare([65u16, 66, 67], abc, case::upcase), 0);
+        assert_eq!(compare([65u16, 66, 67], abc, |c| c), -32);
+        assert_eq!(compare(*b"b", *b"A", case::upper_char), 1);
+        assert_eq!(compare(*b"\xE9", *b"\xC9", case::upper_char), 0x20, "ASCII-only case folding");
+    }
+}

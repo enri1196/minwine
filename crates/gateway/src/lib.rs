@@ -53,6 +53,14 @@ impl InProcessGateway {
     pub fn new(broker: Broker, mem: Arc<dyn GuestMemory>, limits: Limits) -> Self {
         Self { broker: Mutex::new(broker), mem, limits }
     }
+
+    /// Process setup by the runtime before guest code runs: reading the
+    /// client ids, recording the PEB address (D40). Guest calls never reach
+    /// this; in phase 2 the same data travels over the setup channel.
+    pub fn setup<R>(&self, f: impl FnOnce(&mut Broker) -> R) -> R {
+        let mut b = self.broker.lock().unwrap_or_else(|p| p.into_inner());
+        f(&mut b)
+    }
 }
 
 impl NtGateway for InProcessGateway {
@@ -64,24 +72,31 @@ impl NtGateway for InProcessGateway {
         // A poisoned lock means a handler panicked earlier; the gate has
         // already terminated the guest in that case (plan §4.2), so failing
         // closed here is only a backstop.
-        let reply = match self.broker.lock() {
-            Ok(mut b) => b.handle(&ctx, req),
-            Err(_) => return Completion::Return(NtStatus::INTERNAL_ERROR),
+        let Ok(mut broker) = self.broker.lock() else {
+            return Completion::Return(NtStatus::INTERNAL_ERROR);
         };
-        match reply {
-            NtReply::ExitProcess { exit_status } => Completion::ExitProcess(exit_status),
-            other => Completion::Return(nt_abi::complete(&other, &*self.mem)),
+        let reply = broker.handle(&ctx, req);
+        if let NtReply::ExitProcess { exit_status } = reply {
+            return Completion::ExitProcess(exit_status);
         }
+        let done = nt_abi::complete(&reply, &*self.mem);
+        if let Some(h) = done.orphan {
+            // The guest never received the handle.
+            broker.close_orphan(h);
+        }
+        Completion::Return(done.status)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use broker::{AllowAll, STD_OUTPUT, Streams};
+    use broker::{AllowAll, Roots, STD_OUTPUT, Streams, SystemInfo, Vfs};
     use guest_mem::{GuestMemoryExt, VecMemory};
+    use nt_types::layout::object_attributes as oa;
     use nt_types::{Handle, Sysno};
     use std::io::Write;
+    use std::path::PathBuf;
 
     #[derive(Clone, Default)]
     struct Capture(Arc<Mutex<Vec<u8>>>);
@@ -97,25 +112,37 @@ mod tests {
 
     const BUF: u64 = 0x40_0000;
     const IOSB: u64 = 0x50_0000;
+    const OA: u64 = 0x60_0000;
 
-    fn setup() -> (InProcessGateway, Arc<VecMemory>, Capture) {
+    fn setup(name: &str) -> (InProcessGateway, Arc<VecMemory>, Capture, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("minwine-gateway-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let vfs = Vfs::new(&Roots { system32: &dir, app: &dir, work: &dir }).unwrap();
         let out = Capture::default();
         let broker = Broker::new(
             Box::new(AllowAll),
-            Streams { stdout: Box::new(out.clone()), stderr: Box::new(std::io::sink()) },
+            Streams {
+                stdin: Box::new(std::io::empty()),
+                stdout: Box::new(out.clone()),
+                stderr: Box::new(std::io::sink()),
+            },
+            vfs,
+            SystemInfo { number_of_processors: 1, physical_pages: 1 },
         );
         let mem = Arc::new(VecMemory::new());
         mem.map_bytes(BUF, b"hello from the guest\n");
         mem.map(IOSB, 16);
+        mem.map(OA, 0x200);
         let gw = InProcessGateway::new(broker, mem.clone(), Limits::default());
-        (gw, mem, out)
+        (gw, mem, out, dir)
     }
 
     const CTX: CallCtx = CallCtx { pid: 1, tid: 1 };
 
     #[test]
     fn write_then_exit_end_to_end() {
-        let (gw, mem, out) = setup();
+        let (gw, mem, out, dir) = setup("write");
         let w = RawCall::new(Sysno::NtWriteFile, &[STD_OUTPUT.0, 0, 0, 0, IOSB, BUF, 21, 0, 0]);
         assert_eq!(gw.call(CTX, &w), Completion::Return(NtStatus::SUCCESS));
         assert_eq!(&*out.0.lock().unwrap(), b"hello from the guest\n");
@@ -123,13 +150,41 @@ mod tests {
 
         let t = RawCall::new(Sysno::NtTerminateProcess, &[Handle::CURRENT_PROCESS.0, 42]);
         assert_eq!(gw.call(CTX, &t), Completion::ExitProcess(42));
+        assert_eq!(gw.setup(|b| b.exit_status()), Some(42));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
     fn decode_errors_reach_the_guest() {
-        let (gw, _, out) = setup();
+        let (gw, _, out, dir) = setup("decode");
         let w = RawCall::new(Sysno::NtWriteFile, &[STD_OUTPUT.0, 0, 0, 0, IOSB, 0xdead_0000, 4, 0, 0]);
         assert_eq!(gw.call(CTX, &w), Completion::Return(NtStatus::ACCESS_VIOLATION));
         assert!(out.0.lock().unwrap().is_empty(), "nothing written on a decode failure");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn an_undeliverable_handle_is_closed() {
+        let (gw, mem, _, dir) = setup("orphan");
+        let name: Vec<u8> = "\\??\\C:\\work\\f".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        mem.write_u32(OA, oa::SIZE as u32).unwrap();
+        mem.write_u64(OA + oa::OBJECT_NAME as u64, OA + 0x80).unwrap();
+        mem.write(OA + 0x80, &(name.len() as u16).to_le_bytes()).unwrap();
+        mem.write(OA + 0x82, &(name.len() as u16).to_le_bytes()).unwrap();
+        mem.write_u64(OA + 0x88, OA + 0x100).unwrap();
+        mem.write(OA + 0x100, &name).unwrap();
+        // The handle output lies in a page the guest cannot write.
+        let c = RawCall::new(Sysno::NtCreateFile, &[0x7000_0000, 0xC010_0000, OA, IOSB, 0, 0, 0, 3, 0x20, 0, 0]);
+        assert_eq!(gw.call(CTX, &c), Completion::Return(NtStatus::ACCESS_VIOLATION));
+        assert_eq!(gw.setup(|b| b.handles().len()), 3, "only the std handles remain");
+        assert!(dir.join("f").is_file(), "the file itself was created, as on Windows");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn setup_reads_the_client_ids() {
+        let (gw, _, _, dir) = setup("ids");
+        assert_eq!(gw.setup(|b| (b.process_id(), b.main_thread_id())), (8, 12));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

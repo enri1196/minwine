@@ -1,23 +1,66 @@
 //! Decoder tests against mock memory, including malicious arguments
-//! (plan §6: null, huge length, faults, wrong argc, unknown numbers).
+//! (plan §6: null, huge length, buffer past the mapping, wrapping address,
+//! misalignment, wrong argc, unknown numbers).
 
 use super::*;
 use guest_mem::VecMemory;
+use nt_types::layout::object_attributes as oa;
 
 const BUF: u64 = 0x10_000;
 const IOSB: u64 = 0x20_000;
 const OFF: u64 = 0x30_000;
+const OA: u64 = 0x40_000;
+const NAME: u64 = 0x50_000;
+const OUT: u64 = 0x60_000;
 
 fn mem() -> VecMemory {
     let m = VecMemory::new();
     m.map_bytes(BUF, b"hello, world");
     m.map(IOSB, 16);
     m.map_bytes(OFF, &(-1i64).to_le_bytes());
+    m.map(OA, 0x100);
+    m.map(NAME, 0x1000);
+    m.map(OUT, 0x100);
     m
+}
+
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().collect()
+}
+
+/// Write a UNICODE_STRING for `text` at `at` with its buffer at `buf`.
+fn put_unicode(m: &VecMemory, at: u64, buf: u64, text: &str) {
+    let bytes: Vec<u8> = wide(text).iter().flat_map(|u| u.to_le_bytes()).collect();
+    m.write(buf, &bytes).unwrap();
+    m.write(at, &(bytes.len() as u16).to_le_bytes()).unwrap();
+    m.write(at + 2, &(bytes.len() as u16).to_le_bytes()).unwrap();
+    m.write_u64(at + 8, buf).unwrap();
+}
+
+/// An OBJECT_ATTRIBUTES at OA naming `text` (string header at NAME, text
+/// right after it).
+fn put_oa(m: &VecMemory, root: u64, text: &str) {
+    m.write_u32(OA + oa::LENGTH as u64, oa::SIZE as u32).unwrap();
+    m.write_u64(OA + oa::ROOT_DIRECTORY as u64, root).unwrap();
+    m.write_u64(OA + oa::OBJECT_NAME as u64, NAME).unwrap();
+    m.write_u32(OA + oa::ATTRIBUTES as u64, 0x40).unwrap();
+    put_unicode(m, NAME, NAME + 16, text);
 }
 
 fn write_call(buf: u64, len: u64, iosb: u64) -> RawCall {
     RawCall::new(Sysno::NtWriteFile, &[0x10, 0, 0, 0, iosb, buf, len, 0, 0])
+}
+
+fn read_call(buf: u64, len: u64, iosb: u64) -> RawCall {
+    RawCall::new(Sysno::NtReadFile, &[0x10, 0, 0, 0, iosb, buf, len, 0, 0])
+}
+
+fn create_call(out: u64, oa: u64, iosb: u64) -> RawCall {
+    RawCall::new(Sysno::NtCreateFile, &[out, 0x8010_0000, oa, iosb, 0, 0x80, 1, 1, 0x60, 0, 0])
+}
+
+fn d(c: RawCall, m: &VecMemory) -> Result<NtRequest, NtStatus> {
+    decode(&c, m, &Limits { max_io_len: 1024, max_info_len: 64 })
 }
 
 #[test]
@@ -59,34 +102,228 @@ fn length_upper_bits_are_ignored() {
 }
 
 #[test]
-fn malicious_arguments_fail_closed() {
+fn write_file_malicious_arguments() {
     let m = mem();
-    let l = Limits { max_io_len: 1024 };
-    let d = |c: RawCall| decode(&c, &m, &l).unwrap_err();
 
     // Null buffer with a length.
-    assert_eq!(d(write_call(0, 4, IOSB)), NtStatus::ACCESS_VIOLATION);
+    assert_eq!(d(write_call(0, 4, IOSB), &m), Err(NtStatus::ACCESS_VIOLATION));
     // Buffer runs past the mapping.
-    assert_eq!(d(write_call(BUF, 13, IOSB)), NtStatus::ACCESS_VIOLATION);
+    assert_eq!(d(write_call(BUF, 13, IOSB), &m), Err(NtStatus::ACCESS_VIOLATION));
     // Unmapped buffer.
-    assert_eq!(d(write_call(0xdead_0000, 4, IOSB)), NtStatus::ACCESS_VIOLATION);
+    assert_eq!(d(write_call(0xdead_0000, 4, IOSB), &m), Err(NtStatus::ACCESS_VIOLATION));
     // Wrapping buffer.
-    assert_eq!(d(write_call(u64::MAX - 1, 4, IOSB)), NtStatus::ACCESS_VIOLATION);
+    assert_eq!(d(write_call(u64::MAX - 1, 4, IOSB), &m), Err(NtStatus::ACCESS_VIOLATION));
     // Huge length is bounded before any copy.
-    assert_eq!(d(write_call(BUF, 1025, IOSB)), NtStatus::INVALID_PARAMETER);
-    // Null IO_STATUS_BLOCK.
-    assert_eq!(d(write_call(BUF, 4, 0)), NtStatus::ACCESS_VIOLATION);
-    // Unmapped byte-offset pointer.
+    assert_eq!(d(write_call(BUF, 1025, IOSB), &m), Err(NtStatus::INVALID_PARAMETER));
+    assert_eq!(d(write_call(BUF, u32::MAX as u64, IOSB), &m), Err(NtStatus::INVALID_PARAMETER));
+    // Null or misaligned IO_STATUS_BLOCK.
+    assert_eq!(d(write_call(BUF, 4, 0), &m), Err(NtStatus::ACCESS_VIOLATION));
+    assert_eq!(d(write_call(BUF, 4, IOSB + 4), &m), Err(NtStatus::DATATYPE_MISALIGNMENT));
+    // Unmapped byte-offset and key pointers.
     let mut c = write_call(BUF, 4, IOSB);
     c.args[7] = 0x1;
-    assert_eq!(d(c), NtStatus::ACCESS_VIOLATION);
+    assert_eq!(d(c, &m), Err(NtStatus::ACCESS_VIOLATION));
+    let mut c = write_call(BUF, 4, IOSB);
+    c.args[8] = u64::MAX;
+    assert_eq!(d(c, &m), Err(NtStatus::ACCESS_VIOLATION));
     // Event and APC are not supported.
     let mut c = write_call(BUF, 4, IOSB);
     c.args[1] = 0x44;
-    assert_eq!(d(c), NtStatus::NOT_SUPPORTED);
+    assert_eq!(d(c, &m), Err(NtStatus::NOT_SUPPORTED));
     let mut c = write_call(BUF, 4, IOSB);
     c.args[2] = 0x1234;
-    assert_eq!(d(c), NtStatus::NOT_SUPPORTED);
+    assert_eq!(d(c, &m), Err(NtStatus::NOT_SUPPORTED));
+}
+
+#[test]
+fn write_file_with_overlapping_buffer_and_io_status() {
+    // The data is copied in before anything is written back, so an
+    // IO_STATUS_BLOCK inside the buffer cannot change what is written.
+    let m = mem();
+    let req = d(write_call(BUF, 12, BUF), &m).unwrap();
+    match req {
+        NtRequest::WriteFile { data, io_status, .. } => {
+            assert_eq!(data, b"hello, world");
+            assert_eq!(io_status.addr(), BUF);
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn read_file_decodes_and_bounds_the_length() {
+    let m = mem();
+    match d(read_call(BUF, 12, IOSB), &m).unwrap() {
+        NtRequest::ReadFile { buffer, length, .. } => assert_eq!((buffer.addr(), length), (BUF, 12)),
+        other => panic!("{other:?}"),
+    }
+    // A huge read is shortened, not refused, and nothing is read from the
+    // output buffer.
+    match d(read_call(0x7000_0000, u32::MAX as u64, IOSB), &m).unwrap() {
+        NtRequest::ReadFile { length, .. } => assert_eq!(length, 1024),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn read_file_malicious_arguments() {
+    let m = mem();
+    assert_eq!(d(read_call(0, 4, IOSB), &m), Err(NtStatus::ACCESS_VIOLATION));
+    assert_eq!(d(read_call(u64::MAX - 1, 4, IOSB), &m), Err(NtStatus::ACCESS_VIOLATION));
+    assert_eq!(d(read_call(BUF, 4, 0), &m), Err(NtStatus::ACCESS_VIOLATION));
+    assert_eq!(d(read_call(BUF, 4, IOSB + 1), &m), Err(NtStatus::DATATYPE_MISALIGNMENT));
+    let mut c = read_call(BUF, 4, IOSB);
+    c.args[1] = 4;
+    assert_eq!(d(c, &m), Err(NtStatus::NOT_SUPPORTED));
+    let mut c = read_call(BUF, 4, IOSB);
+    c.args[7] = 0xdead_0000;
+    assert_eq!(d(c, &m), Err(NtStatus::ACCESS_VIOLATION));
+}
+
+#[test]
+fn create_file_copies_object_attributes() {
+    let m = mem();
+    put_oa(&m, 0x18, r"\??\C:\work\a.txt");
+    let req = d(create_call(OUT, OA, IOSB), &m).unwrap();
+    assert_eq!(
+        req,
+        NtRequest::CreateFile(CreateFile {
+            handle_out: GuestPtr::new(OUT),
+            access: 0x8010_0000,
+            object: ObjectAttributes { root: Handle(0x18), name: Some(wide(r"\??\C:\work\a.txt")), attributes: 0x40 },
+            io_status: GuestPtr::new(IOSB),
+            allocation_size: None,
+            file_attributes: 0x80,
+            share_access: 1,
+            disposition: 1,
+            options: 0x60,
+        })
+    );
+    // NtOpenFile is FILE_OPEN with no attributes.
+    let c = RawCall::new(Sysno::NtOpenFile, &[OUT, 0x8010_0000, OA, IOSB, 7, 0x20]);
+    match d(c, &m).unwrap() {
+        NtRequest::CreateFile(cf) => {
+            assert_eq!((cf.disposition, cf.share_access, cf.options, cf.file_attributes), (1, 7, 0x20, 0));
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn create_file_malicious_arguments() {
+    let m = mem();
+    put_oa(&m, 0, r"\??\C:\work\a.txt");
+    // Null, misaligned or unmapped handle output.
+    assert_eq!(d(create_call(0, OA, IOSB), &m), Err(NtStatus::ACCESS_VIOLATION));
+    assert_eq!(d(create_call(OUT + 2, OA, IOSB), &m), Err(NtStatus::DATATYPE_MISALIGNMENT));
+    // Null object attributes, unmapped object attributes.
+    assert_eq!(d(create_call(OUT, 0, IOSB), &m), Err(NtStatus::INVALID_PARAMETER));
+    assert_eq!(d(create_call(OUT, 0xdead_0000, IOSB), &m), Err(NtStatus::ACCESS_VIOLATION));
+    // Object attributes running past the mapping, or wrapping.
+    assert_eq!(d(create_call(OUT, OA + 0x100 - 8, IOSB), &m), Err(NtStatus::ACCESS_VIOLATION));
+    assert_eq!(d(create_call(OUT, u64::MAX - 8, IOSB), &m), Err(NtStatus::ACCESS_VIOLATION));
+    // Null IO_STATUS_BLOCK.
+    assert_eq!(d(create_call(OUT, OA, 0), &m), Err(NtStatus::ACCESS_VIOLATION));
+    // Extended attributes.
+    let mut c = create_call(OUT, OA, IOSB);
+    c.args[9] = BUF;
+    c.args[10] = 4;
+    assert_eq!(d(c, &m), Err(NtStatus::NOT_SUPPORTED));
+    // Unmapped allocation size.
+    let mut c = create_call(OUT, OA, IOSB);
+    c.args[4] = 8;
+    assert_eq!(d(c, &m), Err(NtStatus::ACCESS_VIOLATION));
+}
+
+#[test]
+fn object_attributes_and_unicode_string_validation() {
+    let m = mem();
+    put_oa(&m, 0, "x");
+    let r = |m: &VecMemory| read_object_attributes(m, OA);
+    // Wrong Length field.
+    m.write_u32(OA, 47).unwrap();
+    assert_eq!(r(&m), Err(NtStatus::INVALID_PARAMETER));
+    m.write_u32(OA, 48).unwrap();
+    // No name at all.
+    m.write_u64(OA + oa::OBJECT_NAME as u64, 0).unwrap();
+    assert_eq!(r(&m).unwrap().name, None);
+    m.write_u64(OA + oa::OBJECT_NAME as u64, NAME).unwrap();
+    // Odd length, length above the maximum.
+    m.write(NAME, &[3, 0, 4, 0]).unwrap();
+    assert_eq!(r(&m), Err(NtStatus::OBJECT_NAME_INVALID));
+    m.write(NAME, &[4, 0, 2, 0]).unwrap();
+    assert_eq!(r(&m), Err(NtStatus::OBJECT_NAME_INVALID));
+    // Misaligned buffer.
+    m.write(NAME, &[2, 0, 2, 0]).unwrap();
+    m.write_u64(NAME + 8, NAME + 17).unwrap();
+    assert_eq!(r(&m), Err(NtStatus::DATATYPE_MISALIGNMENT));
+    // Null buffer with a length; a buffer past the mapping; a wrapping one.
+    m.write_u64(NAME + 8, 0).unwrap();
+    assert_eq!(r(&m), Err(NtStatus::ACCESS_VIOLATION));
+    m.write(NAME, &[0xFE, 0xFF, 0xFE, 0xFF]).unwrap();
+    m.write_u64(NAME + 8, NAME + 0x1000 - 2).unwrap();
+    assert_eq!(r(&m), Err(NtStatus::ACCESS_VIOLATION));
+    m.write_u64(NAME + 8, u64::MAX - 1).unwrap();
+    assert_eq!(r(&m), Err(NtStatus::ACCESS_VIOLATION));
+    // The largest legal name is copied whole.
+    m.write_u64(NAME + 8, NAME + 16).unwrap();
+    m.write(NAME, &[0xF0, 0x0F, 0xF0, 0x0F]).unwrap();
+    assert_eq!(r(&m).unwrap().name.unwrap().len(), 0xFF0 / 2);
+}
+
+#[test]
+fn information_calls_decode() {
+    let m = mem();
+    let c = RawCall::new(Sysno::NtQueryInformationFile, &[8, IOSB, BUF, 24, 5]);
+    assert_eq!(
+        d(c, &m),
+        Ok(NtRequest::QueryInformationFile {
+            file: Handle(8),
+            io_status: GuestPtr::new(IOSB),
+            buffer: GuestPtr::new(BUF),
+            length: 24,
+            class: 5
+        })
+    );
+    let c = RawCall::new(Sysno::NtSetInformationFile, &[8, IOSB, OFF, 8, 14]);
+    match d(c, &m).unwrap() {
+        NtRequest::SetInformationFile { data, class, .. } => {
+            assert_eq!((data, class), ((-1i64).to_le_bytes().to_vec(), 14))
+        }
+        other => panic!("{other:?}"),
+    }
+    let c = RawCall::new(Sysno::NtQueryInformationProcess, &[u64::MAX, 0, BUF, 48, OUT]);
+    match d(c, &m).unwrap() {
+        NtRequest::QueryInformationProcess { return_length, .. } => assert_eq!(return_length, Some(GuestPtr::new(OUT))),
+        other => panic!("{other:?}"),
+    }
+    let c = RawCall::new(Sysno::NtQuerySystemInformation, &[0, BUF, 64, 0]);
+    match d(c, &m).unwrap() {
+        NtRequest::QuerySystemInformation { return_length, length, .. } => {
+            assert_eq!((return_length, length), (None, 64))
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn information_calls_malicious_arguments() {
+    let m = mem();
+    // Set: huge length, null buffer, unmapped buffer, wrapping buffer.
+    let set = |buf, len| RawCall::new(Sysno::NtSetInformationFile, &[8, IOSB, buf, len, 14]);
+    assert_eq!(d(set(OFF, 65), &m), Err(NtStatus::INVALID_PARAMETER));
+    assert_eq!(d(set(0, 8), &m), Err(NtStatus::ACCESS_VIOLATION));
+    assert_eq!(d(set(OFF + 4, 8), &m), Err(NtStatus::ACCESS_VIOLATION));
+    assert_eq!(d(set(u64::MAX - 3, 8), &m), Err(NtStatus::ACCESS_VIOLATION));
+    // Query file: IO_STATUS_BLOCK null or misaligned.
+    let q = |iosb| RawCall::new(Sysno::NtQueryInformationFile, &[8, iosb, BUF, 24, 5]);
+    assert_eq!(d(q(0), &m), Err(NtStatus::ACCESS_VIOLATION));
+    assert_eq!(d(q(IOSB + 2), &m), Err(NtStatus::DATATYPE_MISALIGNMENT));
+    // Misaligned return-length pointers.
+    let c = RawCall::new(Sysno::NtQueryInformationProcess, &[u64::MAX, 0, BUF, 48, OUT + 1]);
+    assert_eq!(d(c, &m), Err(NtStatus::DATATYPE_MISALIGNMENT));
+    let c = RawCall::new(Sysno::NtQuerySystemInformation, &[0, BUF, 64, OUT + 2]);
+    assert_eq!(d(c, &m), Err(NtStatus::DATATYPE_MISALIGNMENT));
 }
 
 #[test]
@@ -96,40 +333,187 @@ fn call_shape_errors() {
     // Unknown number.
     let c = RawCall { nr: 9999, argc: 0, args: [0; 16] };
     assert_eq!(decode(&c, &m, &l).unwrap_err(), NtStatus::NOT_IMPLEMENTED);
-    // Wrong argc.
-    let mut c = write_call(BUF, 1, IOSB);
-    c.argc = 8;
-    assert_eq!(decode(&c, &m, &l).unwrap_err(), NtStatus::INVALID_PARAMETER);
+    let c = RawCall { nr: 0, argc: 0, args: [0; 16] };
+    assert_eq!(decode(&c, &m, &l).unwrap_err(), NtStatus::NOT_IMPLEMENTED);
+    // Wrong argc, for every broker call.
+    for desc in nt_types::SYSCALLS.iter().filter(|s| s.class == Class::Broker) {
+        for argc in [0, desc.argc - 1, desc.argc + 1, u32::MAX] {
+            let c = RawCall { nr: desc.nr as u32, argc, args: [0; 16] };
+            assert_eq!(decode(&c, &m, &l).unwrap_err(), NtStatus::INVALID_PARAMETER, "{} argc {argc}", desc.name);
+        }
+    }
     // Local calls never reach the broker.
     let c = RawCall::new(Sysno::NtAllocateVirtualMemory, &[0; 6]);
     assert_eq!(decode(&c, &m, &l).unwrap_err(), NtStatus::NOT_IMPLEMENTED);
-    // Known broker call without a decoder yet.
-    let c = RawCall::new(Sysno::NtClose, &[4]);
+    let c = RawCall::new(Sysno::LdrLoadDll, &[0; 4]);
     assert_eq!(decode(&c, &m, &l).unwrap_err(), NtStatus::NOT_IMPLEMENTED);
 }
 
 #[test]
-fn terminate_process_truncates_status() {
+fn close_and_terminate() {
     let m = mem();
+    let l = Limits::default();
+    let c = RawCall::new(Sysno::NtClose, &[u64::MAX - 1]);
+    assert_eq!(decode(&c, &m, &l).unwrap(), NtRequest::Close { handle: Handle::CURRENT_THREAD });
     let c = RawCall::new(Sysno::NtTerminateProcess, &[u64::MAX, 0xFFFF_FFFF_0000_0007]);
     assert_eq!(
-        decode(&c, &m, &Limits::default()).unwrap(),
+        decode(&c, &m, &l).unwrap(),
         NtRequest::TerminateProcess { process: Handle::CURRENT_PROCESS, exit_status: 7 }
     );
 }
 
 #[test]
-fn complete_writes_io_status_block() {
+fn complete_writes_outputs_in_order() {
     let m = mem();
-    let r = NtReply::Io { status: NtStatus::SUCCESS, information: 5, io_status: GuestPtr::new(IOSB) };
-    assert_eq!(complete(&r, &m), NtStatus::SUCCESS);
+    let r = NtReply::io_data(NtStatus::SUCCESS, GuestPtr::new(BUF), b"HEL".to_vec(), GuestPtr::new(IOSB));
+    assert_eq!(complete(&r, &m), Completion { status: NtStatus::SUCCESS, orphan: None });
+    assert_eq!(m.read_vec(BUF, 5).unwrap(), b"HELlo");
     assert_eq!(m.read_u32(IOSB).unwrap(), 0);
-    assert_eq!(m.read_u64(IOSB + 8).unwrap(), 5);
+    assert_eq!(m.read_u64(IOSB + 8).unwrap(), 3);
+    // A failure status is still returned after the outputs are written.
+    let r = NtReply::io(NtStatus::END_OF_FILE, 0, GuestPtr::new(IOSB));
+    assert_eq!(complete(&r, &m).status, NtStatus::END_OF_FILE);
+    assert_eq!(m.read_u32(IOSB).unwrap(), NtStatus::END_OF_FILE.to_raw());
 }
 
 #[test]
-fn complete_reports_unwritable_io_status_block() {
+fn complete_reports_unwritable_outputs() {
     let m = mem();
-    let r = NtReply::Io { status: NtStatus::SUCCESS, information: 5, io_status: GuestPtr::new(0x99_0000) };
-    assert_eq!(complete(&r, &m), NtStatus::ACCESS_VIOLATION);
+    let r = NtReply::io(NtStatus::SUCCESS, 5, GuestPtr::new(0x99_0000));
+    assert_eq!(complete(&r, &m).status, NtStatus::ACCESS_VIOLATION);
+    let r = NtReply::io_data(NtStatus::SUCCESS, GuestPtr::new(0x99_0000), b"x".to_vec(), GuestPtr::new(IOSB));
+    assert_eq!(complete(&r, &m).status, NtStatus::ACCESS_VIOLATION);
+    m.write_u64(IOSB + 8, 77).unwrap();
+    assert_eq!(m.read_u64(IOSB + 8).unwrap(), 77, "IO_STATUS_BLOCK not written after the data failed");
+}
+
+#[test]
+fn complete_created_handle() {
+    let m = mem();
+    let r = NtReply::Created {
+        handle: Handle(0x20),
+        handle_out: GuestPtr::new(OUT),
+        io_status: GuestPtr::new(IOSB),
+        information: 2,
+    };
+    assert_eq!(complete(&r, &m), Completion { status: NtStatus::SUCCESS, orphan: None });
+    assert_eq!(m.read_u64(OUT).unwrap(), 0x20);
+    assert_eq!(m.read_u64(IOSB + 8).unwrap(), 2);
+    // The handle cannot be delivered: it is returned for closing.
+    let r = NtReply::Created {
+        handle: Handle(0x24),
+        handle_out: GuestPtr::new(0x99_0000),
+        io_status: GuestPtr::new(IOSB),
+        information: 2,
+    };
+    assert_eq!(complete(&r, &m), Completion { status: NtStatus::ACCESS_VIOLATION, orphan: Some(Handle(0x24)) });
+}
+
+mod local_calls {
+    use super::*;
+    use crate::local::{self, LocalRequest};
+
+    const BASE: u64 = 0x70_000;
+
+    fn lmem() -> VecMemory {
+        let m = mem();
+        m.map(BASE, 0x100);
+        m.write_u64(BASE, 0x1234_0000).unwrap();
+        m.write_u64(BASE + 8, 0x2000).unwrap();
+        m
+    }
+
+    #[test]
+    fn virtual_memory_calls_copy_in_the_in_out_values() {
+        let m = lmem();
+        let c = RawCall::new(Sysno::NtAllocateVirtualMemory, &[u64::MAX, BASE, 0, BASE + 8, 0x3000, 4]);
+        assert_eq!(
+            local::decode(&c, &m),
+            Ok(LocalRequest::AllocateVirtualMemory {
+                process: Handle::CURRENT_PROCESS,
+                base_ptr: GuestPtr::new(BASE),
+                base: 0x1234_0000,
+                zero_bits: 0,
+                size_ptr: GuestPtr::new(BASE + 8),
+                size: 0x2000,
+                allocation_type: 0x3000,
+                protect: 4,
+            })
+        );
+        let c = RawCall::new(Sysno::NtProtectVirtualMemory, &[u64::MAX, BASE, BASE + 8, 2, BASE + 16]);
+        assert!(matches!(local::decode(&c, &m), Ok(LocalRequest::ProtectVirtualMemory { new_protect: 2, .. })));
+        let c = RawCall::new(Sysno::NtFreeVirtualMemory, &[u64::MAX, BASE, BASE + 8, 0x8000]);
+        assert!(matches!(local::decode(&c, &m), Ok(LocalRequest::FreeVirtualMemory { free_type: 0x8000, .. })));
+        let c = RawCall::new(Sysno::NtQueryVirtualMemory, &[u64::MAX, 0x1234, 0, BUF, 48, 0]);
+        assert!(matches!(local::decode(&c, &m), Ok(LocalRequest::QueryVirtualMemory { return_length: None, .. })));
+    }
+
+    #[test]
+    fn virtual_memory_calls_malicious_arguments() {
+        let m = lmem();
+        let alloc = |b, s| RawCall::new(Sysno::NtAllocateVirtualMemory, &[u64::MAX, b, 0, s, 0x3000, 4]);
+        assert_eq!(local::decode(&alloc(0, BASE + 8), &m), Err(NtStatus::ACCESS_VIOLATION));
+        assert_eq!(local::decode(&alloc(BASE, 0), &m), Err(NtStatus::ACCESS_VIOLATION));
+        assert_eq!(local::decode(&alloc(BASE + 4, BASE + 8), &m), Err(NtStatus::DATATYPE_MISALIGNMENT));
+        assert_eq!(local::decode(&alloc(0xdead_0000, BASE + 8), &m), Err(NtStatus::ACCESS_VIOLATION));
+        assert_eq!(local::decode(&alloc(u64::MAX - 7, BASE + 8), &m), Err(NtStatus::ACCESS_VIOLATION));
+        let prot = |old| RawCall::new(Sysno::NtProtectVirtualMemory, &[u64::MAX, BASE, BASE + 8, 2, old]);
+        assert_eq!(local::decode(&prot(0), &m), Err(NtStatus::ACCESS_VIOLATION));
+        assert_eq!(local::decode(&prot(BASE + 17), &m), Err(NtStatus::DATATYPE_MISALIGNMENT));
+        let q = RawCall::new(Sysno::NtQueryVirtualMemory, &[u64::MAX, 0, 0, BUF, 48, BASE + 4]);
+        assert_eq!(local::decode(&q, &m), Err(NtStatus::DATATYPE_MISALIGNMENT));
+        // Wrong argc, for every local call.
+        for desc in nt_types::SYSCALLS.iter().filter(|s| s.class == Class::Local) {
+            let c = RawCall { nr: desc.nr as u32, argc: desc.argc + 1, args: [0; 16] };
+            assert_eq!(local::decode(&c, &m), Err(NtStatus::INVALID_PARAMETER), "{}", desc.name);
+        }
+        // Broker calls never reach the local decoder.
+        let c = RawCall::new(Sysno::NtClose, &[4]);
+        assert_eq!(local::decode(&c, &m), Err(NtStatus::NOT_IMPLEMENTED));
+    }
+
+    #[test]
+    fn loader_calls() {
+        let m = lmem();
+        put_unicode(&m, NAME, NAME + 16, "ntdll.dll");
+        let c = RawCall::new(Sysno::LdrLoadDll, &[0, 0, NAME, OUT]);
+        assert_eq!(
+            local::decode(&c, &m),
+            Ok(LocalRequest::LoadDll { name: wide("ntdll.dll"), handle_out: GuestPtr::new(OUT) })
+        );
+        let c = RawCall::new(Sysno::LdrGetDllHandle, &[1, 0, NAME, OUT]);
+        assert!(matches!(local::decode(&c, &m), Ok(LocalRequest::GetDllHandle { .. })));
+        // Null name, null or misaligned output.
+        let c = RawCall::new(Sysno::LdrLoadDll, &[0, 0, 0, OUT]);
+        assert_eq!(local::decode(&c, &m), Err(NtStatus::INVALID_PARAMETER));
+        let c = RawCall::new(Sysno::LdrGetDllHandle, &[0, 0, NAME, 0]);
+        assert_eq!(local::decode(&c, &m), Err(NtStatus::ACCESS_VIOLATION));
+        let c = RawCall::new(Sysno::LdrGetDllHandle, &[0, 0, NAME, OUT + 3]);
+        assert_eq!(local::decode(&c, &m), Err(NtStatus::DATATYPE_MISALIGNMENT));
+
+        // ANSI procedure names, or ordinals.
+        m.write(NAME + 0x100, b"NtClose").unwrap();
+        m.write(NAME + 0x80, &[7, 0, 8, 0]).unwrap();
+        m.write_u64(NAME + 0x88, NAME + 0x100).unwrap();
+        let c = RawCall::new(Sysno::LdrGetProcedureAddress, &[0x3FF8_0000_0000, NAME + 0x80, 0, OUT]);
+        assert_eq!(
+            local::decode(&c, &m),
+            Ok(LocalRequest::GetProcedureAddress {
+                module: 0x3FF8_0000_0000,
+                name: Some(b"NtClose".to_vec()),
+                ordinal: 0,
+                address_out: GuestPtr::new(OUT)
+            })
+        );
+        let c = RawCall::new(Sysno::LdrGetProcedureAddress, &[0x3FF8_0000_0000, 0, 0xFFFF_FFFF_0000_0003, OUT]);
+        assert!(matches!(local::decode(&c, &m), Ok(LocalRequest::GetProcedureAddress { name: None, ordinal: 3, .. })));
+        // A name whose length exceeds its maximum, or whose buffer is
+        // unmapped.
+        m.write(NAME + 0x80, &[9, 0, 8, 0]).unwrap();
+        let c = RawCall::new(Sysno::LdrGetProcedureAddress, &[0, NAME + 0x80, 0, OUT]);
+        assert_eq!(local::decode(&c, &m), Err(NtStatus::INVALID_PARAMETER));
+        m.write(NAME + 0x80, &[7, 0, 8, 0]).unwrap();
+        m.write_u64(NAME + 0x88, 0xdead_0000).unwrap();
+        assert_eq!(local::decode(&c, &m), Err(NtStatus::ACCESS_VIOLATION));
+    }
 }

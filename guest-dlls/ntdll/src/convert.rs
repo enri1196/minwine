@@ -1,0 +1,271 @@
+//! Conversions between UTF-16 and the ANSI code page (1252, D48) or UTF-8.
+//! The OEM code page arrives with NLS in M8.
+
+use nt_types::NtStatus;
+use rtl::{case, cp1252, utf8};
+
+use crate::ptr::{self, read_u8, read_u16, write_u8, write_u16, write_u32};
+use crate::strings::{self, Str, get, set, units, us_units};
+
+/// `STATUS_INVALID_PARAMETER_2` and `_4`.
+const INVALID_PARAMETER_2: u32 = 0xC000_00F0;
+const INVALID_PARAMETER_4: u32 = 0xC000_00F2;
+
+fn opt_write_u32(p: u64, v: u32) {
+    if p != 0 {
+        write_u32(p, v);
+    }
+}
+
+/// `NTSTATUS RtlMultiByteToUnicodeN(PWCH UnicodeString, ULONG MaxBytesInUnicodeString,
+/// PULONG BytesInUnicodeString, const CHAR *MultiByteString, ULONG BytesInMultiByteString)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlMultiByteToUnicodeN(dst: u64, dst_bytes: u32, written: u64, src: u64, src_bytes: u32) -> u32 {
+    let n = (src_bytes as u64).min(dst_bytes as u64 / 2);
+    for i in 0..n {
+        write_u16(dst + 2 * i, cp1252::to_unicode(read_u8(src + i)));
+    }
+    opt_write_u32(written, (2 * n) as u32);
+    NtStatus::SUCCESS.to_raw()
+}
+
+/// `NTSTATUS RtlMultiByteToUnicodeSize(PULONG BytesInUnicodeString,
+/// const CHAR *MultiByteString, ULONG BytesInMultiByteString)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlMultiByteToUnicodeSize(size: u64, _src: u64, src_bytes: u32) -> u32 {
+    write_u32(size, src_bytes.wrapping_mul(2));
+    NtStatus::SUCCESS.to_raw()
+}
+
+fn to_ansi(dst: u64, dst_bytes: u32, written: u64, src: u64, src_bytes: u32, f: fn(u16) -> u16) -> u32 {
+    let n = (src_bytes as u64 / 2).min(dst_bytes as u64);
+    for i in 0..n {
+        let c = f(read_u16(src + 2 * i));
+        write_u8(dst + i, cp1252::from_unicode(c).unwrap_or(cp1252::DEFAULT_CHAR));
+    }
+    opt_write_u32(written, n as u32);
+    NtStatus::SUCCESS.to_raw()
+}
+
+/// `NTSTATUS RtlUnicodeToMultiByteN(PCHAR MultiByteString, ULONG MaxBytesInMultiByteString,
+/// PULONG BytesInMultiByteString, PCWCH UnicodeString, ULONG BytesInUnicodeString)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlUnicodeToMultiByteN(dst: u64, dst_bytes: u32, written: u64, src: u64, src_bytes: u32) -> u32 {
+    to_ansi(dst, dst_bytes, written, src, src_bytes, |c| c)
+}
+
+/// `NTSTATUS RtlUpcaseUnicodeToMultiByteN(PCHAR MultiByteString, ULONG MaxBytesInMultiByteString,
+/// PULONG BytesInMultiByteString, PCWCH UnicodeString, ULONG BytesInUnicodeString)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlUpcaseUnicodeToMultiByteN(
+    dst: u64,
+    dst_bytes: u32,
+    written: u64,
+    src: u64,
+    src_bytes: u32,
+) -> u32 {
+    to_ansi(dst, dst_bytes, written, src, src_bytes, case::upcase)
+}
+
+/// `NTSTATUS RtlUnicodeToMultiByteSize(PULONG BytesInMultiByteString, PCWCH UnicodeString,
+/// ULONG BytesInUnicodeString)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlUnicodeToMultiByteSize(size: u64, _src: u64, src_bytes: u32) -> u32 {
+    write_u32(size, src_bytes / 2);
+    NtStatus::SUCCESS.to_raw()
+}
+
+/// `ULONG RtlAnsiStringToUnicodeSize(PCANSI_STRING AnsiString)`: bytes
+/// including the terminator.
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlAnsiStringToUnicodeSize(s: u64) -> u32 {
+    (get(s).len as u32 + 1) * 2
+}
+
+/// `ULONG RtlxAnsiStringToUnicodeSize(PCANSI_STRING AnsiString)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlxAnsiStringToUnicodeSize(s: u64) -> u32 {
+    RtlAnsiStringToUnicodeSize(s)
+}
+
+/// `ULONG RtlUnicodeStringToAnsiSize(PCUNICODE_STRING UnicodeString)`: bytes
+/// including the terminator.
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlUnicodeStringToAnsiSize(s: u64) -> u32 {
+    get(s).len as u32 / 2 + 1
+}
+
+/// `ULONG RtlxUnicodeStringToAnsiSize(PCUNICODE_STRING UnicodeString)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlxUnicodeStringToAnsiSize(s: u64) -> u32 {
+    RtlUnicodeStringToAnsiSize(s)
+}
+
+/// `NTSTATUS RtlAnsiStringToUnicodeString(PUNICODE_STRING DestinationString,
+/// PCANSI_STRING SourceString, BOOLEAN AllocateDestinationString)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlAnsiStringToUnicodeString(dst: u64, src: u64, alloc: u8) -> u32 {
+    let s = get(src);
+    let total = RtlAnsiStringToUnicodeSize(src);
+    if total > 0xFFFF {
+        return INVALID_PARAMETER_2;
+    }
+    let mut d = get(dst);
+    d.len = (total - 2) as u16;
+    if alloc != 0 {
+        d.max = total as u16;
+        d.buf = strings::alloc(total as u64);
+        if d.buf == 0 {
+            return NtStatus::NO_MEMORY.to_raw();
+        }
+    } else if total > d.max as u32 {
+        set(dst, d);
+        return NtStatus::BUFFER_OVERFLOW.to_raw();
+    }
+    RtlMultiByteToUnicodeN(d.buf, d.len as u32, 0, s.buf, s.len as u32);
+    write_u16(d.buf + d.len as u64, 0);
+    set(dst, d);
+    NtStatus::SUCCESS.to_raw()
+}
+
+fn unicode_to_ansi_string(dst: u64, src: u64, alloc: u8, f: fn(u16) -> u16) -> u32 {
+    let s = get(src);
+    let total = RtlUnicodeStringToAnsiSize(src);
+    if total > 0xFFFF {
+        return INVALID_PARAMETER_2;
+    }
+    let mut d = get(dst);
+    let mut status = NtStatus::SUCCESS;
+    d.len = (total - 1) as u16;
+    if alloc != 0 {
+        d.max = total as u16;
+        d.buf = strings::alloc(total as u64);
+        if d.buf == 0 {
+            return NtStatus::NO_MEMORY.to_raw();
+        }
+    } else if (d.max as u32) < total {
+        if d.max == 0 {
+            return NtStatus::BUFFER_OVERFLOW.to_raw();
+        }
+        d.len = d.max - 1;
+        status = NtStatus::BUFFER_OVERFLOW;
+    }
+    to_ansi(d.buf, d.len as u32, 0, s.buf, s.len as u32, f);
+    write_u8(d.buf + d.len as u64, 0);
+    set(dst, d);
+    status.to_raw()
+}
+
+/// `NTSTATUS RtlUnicodeStringToAnsiString(PANSI_STRING DestinationString,
+/// PCUNICODE_STRING SourceString, BOOLEAN AllocateDestinationString)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlUnicodeStringToAnsiString(dst: u64, src: u64, alloc: u8) -> u32 {
+    unicode_to_ansi_string(dst, src, alloc, |c| c)
+}
+
+/// `NTSTATUS RtlUpcaseUnicodeStringToAnsiString(PANSI_STRING DestinationString,
+/// PCUNICODE_STRING SourceString, BOOLEAN AllocateDestinationString)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlUpcaseUnicodeStringToAnsiString(dst: u64, src: u64, alloc: u8) -> u32 {
+    unicode_to_ansi_string(dst, src, alloc, case::upcase)
+}
+
+/// `WCHAR RtlAnsiCharToUnicodeChar(PUCHAR *SourceCharacter)`: converts one
+/// character and advances the pointer (1252 is single-byte).
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlAnsiCharToUnicodeChar(src: u64) -> u16 {
+    let p = ptr::read_u64(src);
+    ptr::write_u64(src, p + 1);
+    cp1252::to_unicode(read_u8(p))
+}
+
+/// `NTSTATUS RtlUTF8ToUnicodeN(PWSTR UnicodeStringDestination, ULONG UnicodeStringMaxByteCount,
+/// PULONG UnicodeStringActualByteCount, PCCH UTF8StringSource, ULONG UTF8StringByteCount)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlUTF8ToUnicodeN(dst: u64, dst_bytes: u32, actual: u64, src: u64, src_bytes: u32) -> u32 {
+    if src == 0 {
+        return INVALID_PARAMETER_4;
+    }
+    if actual == 0 {
+        return NtStatus::INVALID_PARAMETER.to_raw();
+    }
+    let input = ptr::bytes(src, src_bytes as usize);
+    let c = if dst == 0 {
+        utf8::to_utf16(input, None, |_, _| {})
+    } else {
+        utf8::to_utf16(input, Some(dst_bytes as usize / 2), |i, u| write_u16(dst + 2 * i as u64, u))
+    };
+    write_u32(actual, (2 * c.units) as u32);
+    c.status.to_raw()
+}
+
+/// `NTSTATUS RtlUnicodeToUTF8N(PCHAR UTF8StringDestination, ULONG UTF8StringMaxByteCount,
+/// PULONG UTF8StringActualByteCount, PCWCH UnicodeStringSource, ULONG UnicodeStringByteCount)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlUnicodeToUTF8N(dst: u64, dst_bytes: u32, actual: u64, src: u64, src_bytes: u32) -> u32 {
+    if src == 0 {
+        return INVALID_PARAMETER_4;
+    }
+    if actual == 0 {
+        return NtStatus::INVALID_PARAMETER.to_raw();
+    }
+    let input = units(src, src_bytes as usize / 2);
+    let c = if dst == 0 {
+        utf8::to_utf8(input, None, |_, _| {})
+    } else {
+        utf8::to_utf8(input, Some(dst_bytes as usize), |i, b| write_u8(dst + i as u64, b))
+    };
+    write_u32(actual, c.units as u32);
+    c.status.to_raw()
+}
+
+/// `NTSTATUS RtlUTF8StringToUnicodeString(PUNICODE_STRING DestinationString,
+/// PCUTF8_STRING SourceString, BOOLEAN AllocateDestinationString)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlUTF8StringToUnicodeString(dst: u64, src: u64, alloc: u8) -> u32 {
+    let s = get(src);
+    let input = ptr::bytes(s.buf, s.len as usize);
+    let total = 2 * utf8::to_utf16(input, None, |_, _| {}).units + 2;
+    if total > 0xFFFF {
+        return INVALID_PARAMETER_2;
+    }
+    let mut d = get(dst);
+    if alloc != 0 {
+        d = Str { len: 0, max: total as u16, buf: strings::alloc(total as u64) };
+        if d.buf == 0 {
+            return NtStatus::NO_MEMORY.to_raw();
+        }
+    } else if (d.max as usize) < total {
+        return NtStatus::BUFFER_OVERFLOW.to_raw();
+    }
+    let c = utf8::to_utf16(input, None, |i, u| write_u16(d.buf + 2 * i as u64, u));
+    d.len = (2 * c.units) as u16;
+    write_u16(d.buf + d.len as u64, 0);
+    set(dst, d);
+    c.status.to_raw()
+}
+
+/// `NTSTATUS RtlUnicodeStringToUTF8String(PUTF8_STRING DestinationString,
+/// PCUNICODE_STRING SourceString, BOOLEAN AllocateDestinationString)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlUnicodeStringToUTF8String(dst: u64, src: u64, alloc: u8) -> u32 {
+    let s = get(src);
+    let total = utf8::to_utf8(us_units(s), None, |_, _| {}).units + 1;
+    if total > 0xFFFF {
+        return INVALID_PARAMETER_2;
+    }
+    let mut d = get(dst);
+    if alloc != 0 {
+        d = Str { len: 0, max: total as u16, buf: strings::alloc(total as u64) };
+        if d.buf == 0 {
+            return NtStatus::NO_MEMORY.to_raw();
+        }
+    } else if (d.max as usize) < total {
+        return NtStatus::BUFFER_OVERFLOW.to_raw();
+    }
+    let c = utf8::to_utf8(us_units(s), None, |i, b| write_u8(d.buf + i as u64, b));
+    d.len = c.units as u16;
+    write_u8(d.buf + d.len as u64, 0);
+    set(dst, d);
+    c.status.to_raw()
+}

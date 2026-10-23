@@ -1,0 +1,127 @@
+//! `RtlNtStatusToDosError`: NTSTATUS to Win32 error codes.
+//!
+//! The mapping is Windows' for the statuses this project returns, plus
+//! the common ones programs test for; every entry is compared with the
+//! oracle by the `ntdll_rtl` conformance case. Customer statuses (bit 29)
+//! come back unchanged, and statuses not in the table give
+//! `ERROR_MR_MID_NOT_FOUND`, as on Windows.
+
+/// `ERROR_MR_MID_NOT_FOUND`: no Win32 code for that status.
+pub const ERROR_MR_MID_NOT_FOUND: u32 = 317;
+
+/// (NTSTATUS, Win32 error), sorted by status.
+const TABLE: &[(u32, u32)] = &[
+    (0x0000_0000, 0),    // SUCCESS
+    (0x0000_0102, 1460), // TIMEOUT -> ERROR_TIMEOUT
+    (0x0000_0103, 997),  // PENDING -> ERROR_IO_PENDING
+    (0x0000_0107, 1301), // SOME_NOT_MAPPED
+    (0x4000_0000, 698),  // OBJECT_NAME_EXISTS
+    (0x8000_0002, 998),  // DATATYPE_MISALIGNMENT -> ERROR_NOACCESS
+    (0x8000_0005, 234),  // BUFFER_OVERFLOW -> ERROR_MORE_DATA
+    (0x8000_0006, 18),   // NO_MORE_FILES
+    (0x8000_001A, 259),  // NO_MORE_ENTRIES -> ERROR_NO_MORE_ITEMS
+    (0xC000_0001, 31),   // UNSUCCESSFUL -> ERROR_GEN_FAILURE
+    (0xC000_0002, 1),    // NOT_IMPLEMENTED -> ERROR_INVALID_FUNCTION
+    (0xC000_0003, 87),   // INVALID_INFO_CLASS -> ERROR_INVALID_PARAMETER
+    (0xC000_0004, 24),   // INFO_LENGTH_MISMATCH -> ERROR_BAD_LENGTH
+    (0xC000_0005, 998),  // ACCESS_VIOLATION -> ERROR_NOACCESS
+    (0xC000_0008, 6),    // INVALID_HANDLE
+    (0xC000_000B, 87),   // INVALID_CID
+    (0xC000_000D, 87),   // INVALID_PARAMETER
+    (0xC000_000E, 433),  // NO_SUCH_DEVICE
+    (0xC000_000F, 2),    // NO_SUCH_FILE -> ERROR_FILE_NOT_FOUND
+    (0xC000_0010, 1),    // INVALID_DEVICE_REQUEST -> ERROR_INVALID_FUNCTION
+    (0xC000_0011, 38),   // END_OF_FILE -> ERROR_HANDLE_EOF
+    (0xC000_0017, 8),    // NO_MEMORY -> ERROR_NOT_ENOUGH_MEMORY
+    (0xC000_0018, 487),  // CONFLICTING_ADDRESSES -> ERROR_INVALID_ADDRESS
+    (0xC000_0019, 487),  // NOT_MAPPED_VIEW -> ERROR_INVALID_ADDRESS
+    (0xC000_001A, 87),   // UNABLE_TO_FREE_VM
+    (0xC000_001B, 87),   // UNABLE_TO_DELETE_SECTION
+    (0xC000_0022, 5),    // ACCESS_DENIED
+    (0xC000_0023, 122),  // BUFFER_TOO_SMALL -> ERROR_INSUFFICIENT_BUFFER
+    (0xC000_0024, 6),    // OBJECT_TYPE_MISMATCH -> ERROR_INVALID_HANDLE
+    (0xC000_002D, 487),  // NOT_COMMITTED -> ERROR_INVALID_ADDRESS
+    (0xC000_0030, 87),   // INVALID_PARAMETER_MIX
+    (0xC000_0033, 123),  // OBJECT_NAME_INVALID -> ERROR_INVALID_NAME
+    (0xC000_0034, 2),    // OBJECT_NAME_NOT_FOUND -> ERROR_FILE_NOT_FOUND
+    (0xC000_0035, 183),  // OBJECT_NAME_COLLISION -> ERROR_ALREADY_EXISTS
+    (0xC000_0039, 161),  // OBJECT_PATH_INVALID -> ERROR_BAD_PATHNAME
+    (0xC000_003A, 3),    // OBJECT_PATH_NOT_FOUND -> ERROR_PATH_NOT_FOUND
+    (0xC000_003B, 161),  // OBJECT_PATH_SYNTAX_BAD -> ERROR_BAD_PATHNAME
+    (0xC000_0043, 32),   // SHARING_VIOLATION
+    (0xC000_0045, 87),   // INVALID_PAGE_PROTECTION -> ERROR_INVALID_PARAMETER
+    (0xC000_0056, 5),    // DELETE_PENDING -> ERROR_ACCESS_DENIED
+    (0xC000_0061, 1314), // PRIVILEGE_NOT_HELD
+    (0xC000_007A, 127),  // PROCEDURE_NOT_FOUND -> ERROR_PROC_NOT_FOUND
+    (0xC000_007B, 193),  // INVALID_IMAGE_FORMAT -> ERROR_BAD_EXE_FORMAT
+    (0xC000_007F, 112),  // DISK_FULL
+    (0xC000_009A, 1450), // INSUFFICIENT_RESOURCES -> ERROR_NO_SYSTEM_RESOURCES
+    (0xC000_009F, 487),  // FREE_VM_NOT_AT_BASE -> ERROR_INVALID_ADDRESS
+    (0xC000_00A0, 487),  // MEMORY_NOT_ALLOCATED -> ERROR_INVALID_ADDRESS
+    (0xC000_00BA, 5),    // FILE_IS_A_DIRECTORY -> ERROR_ACCESS_DENIED
+    (0xC000_00BB, 50),   // NOT_SUPPORTED
+    (0xC000_00D4, 17),   // NOT_SAME_DEVICE
+    (0xC000_00E5, 1359), // INTERNAL_ERROR
+    (0xC000_00EF, 87),   // INVALID_PARAMETER_1
+    (0xC000_00F0, 87),
+    (0xC000_00F1, 87),
+    (0xC000_00F2, 87),
+    (0xC000_00F3, 87),
+    (0xC000_00F4, 87),
+    (0xC000_00F5, 87),
+    (0xC000_00F6, 87),
+    (0xC000_00F7, 87),
+    (0xC000_00F8, 87),
+    (0xC000_00F9, 87),
+    (0xC000_00FA, 87),   // INVALID_PARAMETER_12
+    (0xC000_00FD, 1001), // STACK_OVERFLOW
+    (0xC000_0101, 145),  // DIRECTORY_NOT_EMPTY -> ERROR_DIR_NOT_EMPTY
+    (0xC000_0103, 267),  // NOT_A_DIRECTORY -> ERROR_DIRECTORY
+    (0xC000_0106, 206),  // NAME_TOO_LONG -> ERROR_FILENAME_EXCED_RANGE
+    (0xC000_0120, 995),  // CANCELLED -> ERROR_OPERATION_ABORTED
+    (0xC000_0121, 5),    // CANNOT_DELETE -> ERROR_ACCESS_DENIED
+    (0xC000_0123, 5),    // FILE_DELETED -> ERROR_ACCESS_DENIED
+    (0xC000_0135, 126),  // DLL_NOT_FOUND -> ERROR_MOD_NOT_FOUND
+    (0xC000_0138, 182),  // ORDINAL_NOT_FOUND -> ERROR_INVALID_ORDINAL
+    (0xC000_0139, 127),  // ENTRYPOINT_NOT_FOUND -> ERROR_PROC_NOT_FOUND
+    (0xC000_014B, 109),  // PIPE_BROKEN -> ERROR_BROKEN_PIPE
+    (0xC000_0225, 1168), // NOT_FOUND
+];
+
+/// The Win32 error for `status`.
+pub fn dos_error(status: u32) -> u32 {
+    if status & 0x2000_0000 != 0 {
+        return status;
+    }
+    // NTSTATUS values that wrap a Win32 error (FACILITY_WIN32, as warning
+    // or error) carry it in the low word.
+    if status & 0x3FFF_0000 == 0x0007_0000 && status & 0x8000_0000 != 0 {
+        return status & 0xFFFF;
+    }
+    match TABLE.binary_search_by_key(&status, |&(s, _)| s) {
+        Ok(i) => TABLE[i].1,
+        Err(_) => ERROR_MR_MID_NOT_FOUND,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn table_is_sorted() {
+        assert!(TABLE.windows(2).all(|w| w[0].0 < w[1].0));
+    }
+
+    #[test]
+    fn mappings() {
+        assert_eq!(dos_error(0), 0);
+        assert_eq!(dos_error(0xC000_0034), 2);
+        assert_eq!(dos_error(0xC000_003A), 3);
+        assert_eq!(dos_error(0xC000_0022), 5);
+        assert_eq!(dos_error(0xC007_0005), 5, "FACILITY_WIN32 error");
+        assert_eq!(dos_error(0x8007_0057), 87, "FACILITY_WIN32 warning");
+        assert_eq!(dos_error(0xC0FF_EE00), ERROR_MR_MID_NOT_FOUND);
+        assert_eq!(dos_error(0xE000_0001), 0xE000_0001, "customer statuses pass through");
+    }
+}

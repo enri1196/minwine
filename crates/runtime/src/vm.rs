@@ -32,21 +32,10 @@ pub enum Protect {
     ExecuteRead,
 }
 
-pub const PAGE_NOACCESS: u32 = 0x01;
-pub const PAGE_READONLY: u32 = 0x02;
-pub const PAGE_READWRITE: u32 = 0x04;
-pub const PAGE_WRITECOPY: u32 = 0x08;
-pub const PAGE_EXECUTE: u32 = 0x10;
-pub const PAGE_EXECUTE_READ: u32 = 0x20;
-pub const PAGE_EXECUTE_READWRITE: u32 = 0x40;
-pub const PAGE_EXECUTE_WRITECOPY: u32 = 0x80;
-
-pub const MEM_COMMIT: u32 = 0x1000;
-pub const MEM_RESERVE: u32 = 0x2000;
-pub const MEM_FREE: u32 = 0x1_0000;
-pub const MEM_PRIVATE: u32 = 0x2_0000;
-pub const MEM_MAPPED: u32 = 0x4_0000;
-pub const MEM_IMAGE: u32 = 0x100_0000;
+pub use nt_types::memory::{
+    MEM_COMMIT, MEM_FREE, MEM_IMAGE, MEM_MAPPED, MEM_PRIVATE, MEM_RESERVE, PAGE_EXECUTE, PAGE_EXECUTE_READ,
+    PAGE_EXECUTE_READWRITE, PAGE_EXECUTE_WRITECOPY, PAGE_NOACCESS, PAGE_READONLY, PAGE_READWRITE, PAGE_WRITECOPY,
+};
 
 impl Protect {
     /// From a Windows `PAGE_*` value. W+X values and the modifiers
@@ -281,6 +270,28 @@ impl<H: Host> Vm<H> {
         self.regions.values().map(|r| r.base..r.end())
     }
 
+    /// Does `addr..end` lie in reservations, crossing only adjacent ones?
+    pub fn contains_range(&self, addr: u64, end: u64) -> bool {
+        let mut at = addr;
+        while at < end {
+            match self.regions.range(..=at).next_back().map(|(_, r)| r).filter(|r| at < r.end()) {
+                Some(r) => at = r.end(),
+                None => return false,
+            }
+        }
+        true
+    }
+
+    /// The reservation holding `addr`: its base, size and type.
+    pub fn region_at(&self, addr: u64) -> Option<(u64, u64, MemType)> {
+        self.regions
+            .range(..=addr)
+            .next_back()
+            .map(|(_, r)| r)
+            .filter(|r| addr < r.end())
+            .map(|r| (r.base, r.size, r.kind))
+    }
+
     /// Page-aligned `[addr, addr + size)`, rounded outwards.
     fn page_range(&self, addr: u64, size: u64) -> Result<(u64, u64), VmError> {
         if size == 0 {
@@ -430,6 +441,27 @@ impl<H: Host> Vm<H> {
         let r = self.regions.get(&base).ok_or(VmError::NotAtBase { addr: base })?;
         self.host.release(r.base, r.size)?;
         self.regions.remove(&base);
+        Ok(())
+    }
+
+    /// Release the pages of `[addr, addr + size)`, which must lie in one
+    /// reservation. What remains of it on either side becomes a reservation
+    /// of its own, whose allocation base is its first page, as Windows
+    /// splits the region.
+    pub fn release_range(&mut self, addr: u64, size: u64) -> Result<(), VmError> {
+        let (start, end) = self.page_range(addr, size)?;
+        let r = self.region_of(start, end)?.clone();
+        self.host.release(start, end - start)?;
+        self.regions.remove(&r.base);
+        let (a, b) = (r.page_index(start), r.page_index(end));
+        if start > r.base {
+            let lower = Region { size: start - r.base, pages: r.pages[..a].to_vec(), ..r.clone() };
+            self.regions.insert(lower.base, lower);
+        }
+        if end < r.end() {
+            let upper = Region { base: end, size: r.end() - end, pages: r.pages[b..].to_vec(), ..r };
+            self.regions.insert(upper.base, upper);
+        }
         Ok(())
     }
 

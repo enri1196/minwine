@@ -1,0 +1,4 @@
+# M3: ntdll's Rtl basics, critical sections and the Zw* aliases
+# (tests/guest-progs/ntdll_rtl.c). Leaves zw.txt in C:\work.
+exe = ntdll_rtl.exe
+since = M3

@@ -9,6 +9,9 @@
 //! - M2: PEB/TEB construction, `RTL_USER_PROCESS_PARAMETERS`, the
 //!   environment block and `KUSER_SHARED_DATA`, as bytes ([`process`]);
 //!   the runtime maps them.
+//! - M3: the runtime loads ntdll and the exe's imports from
+//!   `C:\Windows\System32` with this module table, and answers `LdrLoadDll`,
+//!   `LdrGetDllHandle` and `LdrGetProcedureAddress` from it (D46).
 //! - M4: DLL initialisation order, `DllMain`, static TLS, the three PEB LDR
 //!   lists, `LoadLibrary`/`GetProcAddress`, fail-closed import thunks and
 //!   synthesized modules for `docs/known-dlls.txt`.
@@ -29,6 +32,9 @@ pub mod process;
 /// Bound on forwarder hops (`a.X -> b.Y -> ...`) before giving up, so a
 /// forwarder cycle fails instead of looping.
 pub const MAX_FORWARDER_DEPTH: u32 = 16;
+
+/// Bound on the modules of a process (plan §8, invariant 5).
+pub const MAX_MODULES: usize = 256;
 
 /// Why a module could not be loaded or bound.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -56,8 +62,11 @@ pub enum LoadError {
     Managed,
     /// The image has a TLS directory; static TLS arrives in M4 (D29).
     StaticTlsUnsupported,
-    /// The image imports from a DLL; DLLs load from M3/M4 (D33).
-    ImportsUnsupported(String),
+    /// A DLL was expected (`LdrLoadDll`, an import) but the image is an
+    /// executable.
+    NotADll(String),
+    /// More modules than [`MAX_MODULES`].
+    TooManyModules,
     /// A file name that is not a valid Windows file name.
     BadFileName(String),
     /// The command line exceeds [`process::MAX_COMMAND_LINE`] characters.
@@ -83,9 +92,8 @@ impl fmt::Display for LoadError {
             LoadError::NotAnExecutable => f.write_str("the image is a DLL, not an executable"),
             LoadError::Managed => f.write_str("managed (.NET) executables are not supported"),
             LoadError::StaticTlsUnsupported => f.write_str("the image has a TLS directory: static TLS arrives in M4"),
-            LoadError::ImportsUnsupported(dll) => {
-                write!(f, "the image imports from {dll}: loading DLLs arrives in M3 (ntdll) and M4 (kernel32)")
-            }
+            LoadError::NotADll(n) => write!(f, "{n} is not a DLL"),
+            LoadError::TooManyModules => write!(f, "more than {MAX_MODULES} modules"),
             LoadError::BadFileName(n) => write!(f, "{n:?} is not a valid Windows file name"),
             LoadError::CommandLineTooLong => {
                 write!(f, "the command line is longer than {} characters", process::MAX_COMMAND_LINE)
@@ -177,6 +185,24 @@ impl ModuleTable {
 
     pub fn get(&self, name: &str) -> Option<&Module> {
         self.modules.get(&module_key(name))
+    }
+
+    /// Remove a module (a load that failed half-way is rolled back).
+    pub fn remove(&mut self, name: &str) -> Option<Module> {
+        self.modules.remove(&module_key(name))
+    }
+
+    /// The module loaded at `base`.
+    pub fn by_base(&self, base: u64) -> Option<&Module> {
+        self.modules.values().find(|m| m.base == base)
+    }
+
+    pub fn len(&self) -> usize {
+        self.modules.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.modules.is_empty()
     }
 
     /// The module a DLL name refers to when `importer` asks for it. API set

@@ -1,5 +1,7 @@
 use nt_types::layout::{GUEST_END, GUEST_START, kuser_shared_data as kusd, peb, process_parameters as pp, teb};
 
+use nt_types::Handle;
+
 use super::*;
 use crate::testing::MockHost;
 use crate::vm::State;
@@ -9,16 +11,29 @@ fn fixture(name: &str) -> Vec<u8> {
     std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
 }
 
-fn spec(exe: Vec<u8>) -> ProcessSpec {
+fn spec() -> ProcessSpec {
     ProcessSpec {
-        exe,
         file_name: "min.exe".into(),
         args: vec!["one".into(), "two words".into()],
         env: vec![("EXTRA".into(), "1".into())],
         process_id: 100,
         thread_id: 104,
         number_of_processors: 4,
+        std_handles: [Handle::STD_INPUT, Handle::STD_OUTPUT, Handle::STD_ERROR],
+        current_directory: Handle(0x10),
     }
+}
+
+const GATE_ENTRY: u64 = 0x5555_1234_5678;
+
+/// What `runtime::run` does for an exe with no imports: check it, map the
+/// fixed pages, map it, build the process around it.
+fn build_exe(vm: &mut Vm<MockHost>, exe: &[u8]) -> Result<Process, RunError> {
+    let image = pe::parse(exe).map_err(LoadError::Pe)?;
+    lp::check_image(&image, "min.exe", false)?;
+    map_fixed_pages(vm, GATE_ENTRY)?;
+    let base = map_image(vm, &image, pe::map(exe, &image))?;
+    build(vm, &spec(), &ExeInfo::new(&image, base))
 }
 
 fn new_vm() -> Vm<MockHost> {
@@ -47,7 +62,7 @@ fn unicode(h: &MockHost, addr: u64) -> String {
 #[test]
 fn builds_a_freestanding_exe() {
     let mut vm = new_vm();
-    let p = build(&mut vm, &spec(fixture("min.exe"))).unwrap();
+    let p = build_exe(&mut vm, &fixture("min.exe")).unwrap();
     let h = vm.host();
 
     // KUSER_SHARED_DATA and the gate page: read-only, at their addresses.
@@ -55,7 +70,7 @@ fn builds_a_freestanding_exe() {
     assert_eq!(h.peek(KUSER_SHARED_DATA + kusd::NT_MAJOR_VERSION as u64, 4), 10u32.to_le_bytes());
     assert_eq!(h.peek(KUSER_SHARED_DATA + kusd::NT_BUILD_NUMBER as u64, 4), 19045u32.to_le_bytes());
     assert_eq!(h.prot(GATE_PAGE), Some(Some(Protect::ReadOnly)));
-    assert_eq!(h.peek_u64(GATE_PAGE), 0, "no gate entry until M3");
+    assert_eq!(h.peek_u64(GATE_PAGE), GATE_ENTRY, "the gate entry (D32)");
 
     // The image at its preferred base, per-section protections.
     assert_eq!(p.image_base, 0x1_4000_0000);
@@ -95,6 +110,7 @@ fn builds_a_freestanding_exe() {
     assert_eq!(unicode(h, params + pp::COMMAND_LINE as u64), r#"C:\app\min.exe one "two words""#);
     assert_eq!(unicode(h, params + pp::CURRENT_DIRECTORY_DOS_PATH as u64), r"C:\work\");
     assert_eq!(h.peek_u64(params + pp::STANDARD_OUTPUT as u64), 8);
+    assert_eq!(h.peek_u64(params + pp::CURRENT_DIRECTORY_HANDLE as u64), 0x10);
     let env = h.peek_u64(params + pp::ENVIRONMENT as u64);
     let env_size = h.peek_u64(params + pp::ENVIRONMENT_SIZE as u64) as usize;
     let env = wide(&h.peek(env, env_size));
@@ -109,7 +125,7 @@ fn builds_a_freestanding_exe() {
 fn relocates_when_the_preferred_base_is_taken() {
     let mut vm = new_vm();
     vm.host_mut_for_tests().occupied.push(0x1_4000_0000..0x1_4001_0000);
-    let p = build(&mut vm, &spec(fixture("min.exe"))).unwrap();
+    let p = build_exe(&mut vm, &fixture("min.exe")).unwrap();
     assert_ne!(p.image_base, 0x1_4000_0000);
     assert_eq!(p.entry, p.image_base + 0x1000);
 
@@ -133,7 +149,7 @@ fn relocs_stripped_image_cannot_move() {
     exe[coff_chars] |= 0x01; // IMAGE_FILE_RELOCS_STRIPPED
     let mut vm = new_vm();
     vm.host_mut_for_tests().occupied.push(0x1_4000_0000..0x1_4001_0000);
-    let e = build(&mut vm, &spec(exe)).unwrap_err();
+    let e = build_exe(&mut vm, &exe).unwrap_err();
     assert!(matches!(e, RunError::Load(LoadError::Pe(PeError::RelocsStripped))), "{e}");
 }
 
@@ -144,30 +160,24 @@ fn refuses_static_tls_before_mapping_anything() {
     put32(&mut exe, tls_dir, 0x2000);
     put32(&mut exe, tls_dir + 4, 40);
     let mut vm = new_vm();
-    let e = build(&mut vm, &spec(exe)).unwrap_err();
+    let e = build_exe(&mut vm, &exe).unwrap_err();
     assert!(matches!(e, RunError::Load(LoadError::StaticTlsUnsupported)), "{e}");
     assert_eq!(e.to_string(), "the image has a TLS directory: static TLS arrives in M4");
     assert!(vm.host().pages.is_empty());
 }
 
 #[test]
-fn refuses_imports_and_huge_stacks_before_mapping_anything() {
+fn refuses_huge_stacks() {
     let mut vm = new_vm();
-    let mut s = spec(fixture("fixexe.exe"));
-    let e = build(&mut vm, &s).unwrap_err();
-    assert!(matches!(e, RunError::Load(LoadError::ImportsUnsupported(_))), "{e}");
-
-    s.exe = fixture("min.exe");
-    let reserve = opt_header(&s.exe) + 72;
-    s.exe[reserve..reserve + 8].copy_from_slice(&(MAX_STACK_RESERVE + 1).to_le_bytes());
-    assert!(matches!(build(&mut vm, &s), Err(RunError::StackTooLarge(_))));
-    assert!(vm.host().pages.is_empty());
+    let mut exe = fixture("min.exe");
+    let reserve = opt_header(&exe) + 72;
+    exe[reserve..reserve + 8].copy_from_slice(&(MAX_STACK_RESERVE + 1).to_le_bytes());
+    assert!(matches!(build_exe(&mut vm, &exe), Err(RunError::StackTooLarge(_))));
 }
 
 #[test]
 fn client_ids_are_windows_style() {
-    assert!(valid_client_id(PROCESS_ID) && valid_client_id(MAIN_THREAD_ID));
-    assert_ne!(PROCESS_ID, MAIN_THREAD_ID, "one namespace for processes and threads");
+    assert!(valid_client_id(8) && valid_client_id(12), "the broker's first ids (D37)");
     for bad in [0, 4, 6, 9, 1 << 32] {
         assert!(!valid_client_id(bad), "{bad}");
     }

@@ -1,10 +1,11 @@
-//! End-to-end `minwine run --unsandboxed` on small images (M2). Each run is
-//! its own process, so the fixed guest addresses never collide.
+//! End-to-end `minwine run --unsandboxed` on small images (M2, M3). Each
+//! run is its own process, so the fixed guest addresses never collide.
 //!
 //! The images are `tests/fixtures/min.exe` with its `.text` replaced by the
-//! hand-assembled code below, so the host CI job needs no llvm-mingw. The
-//! compiled M2 programs in `tests/guest-progs/` run in the guest job
-//! (`cargo xtask conformance`).
+//! hand-assembled code below, and `C:\Windows\System32` holds only
+//! `tests/fixtures/ntdll_min.dll` as `ntdll.dll`, so the host CI job needs
+//! no llvm-mingw. The compiled programs in `tests/guest-progs/` run against
+//! the real guest DLLs in the guest job (`cargo xtask conformance`).
 
 use std::path::PathBuf;
 use std::process::{Command, Output};
@@ -40,8 +41,26 @@ fn run_bytes(name: &str, exe: &[u8], args: &[&str]) -> Output {
     run_path(&path, args)
 }
 
+/// A System32 directory with only the minimal ntdll in it.
+fn system32() -> PathBuf {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("system32-min");
+    std::fs::create_dir_all(&dir).unwrap();
+    // Tests run in parallel: copy under a unique name and rename, so no run
+    // ever reads a half-written DLL.
+    let tmp = dir.join(format!("ntdll.{:?}.tmp", std::thread::current().id()));
+    std::fs::copy(fixture("ntdll_min.dll"), &tmp).unwrap();
+    std::fs::rename(&tmp, dir.join("ntdll.dll")).unwrap();
+    dir
+}
+
 fn run_path(path: &std::path::Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_minwine")).args(["run", "--unsandboxed"]).arg(path).args(args).output().unwrap()
+    Command::new(env!("CARGO_BIN_EXE_minwine"))
+        .args(["run", "--unsandboxed", "--system32"])
+        .arg(system32())
+        .arg(path)
+        .args(args)
+        .output()
+        .unwrap()
 }
 
 fn stderr(o: &Output) -> String {
@@ -133,9 +152,78 @@ fn images_m2_cannot_run_are_refused_clearly() {
     assert_eq!(o.status.code(), Some(1));
     assert!(stderr(&o).contains("the image has a TLS directory: static TLS arrives in M4"), "{}", stderr(&o));
 
+    // Imports load from C:\Windows\System32 only until M4 (D46).
     let o = run_path(&fixture("fixexe.exe"), &[]);
     assert_eq!(o.status.code(), Some(1));
-    assert!(stderr(&o).contains("imports from fixdll.dll"), "{}", stderr(&o));
+    assert!(stderr(&o).contains("fixdll.dll not found"), "{}", stderr(&o));
+}
+
+#[test]
+fn a_guest_calls_the_broker_through_the_gate() {
+    // NtWriteFile(STD_OUTPUT, ..., "hi\n") and NtTerminateProcess(-1, 42),
+    // each as a RawCall on the guest stack, called through the gate page's
+    // entry slot (tests/fixtures/README.md has the source).
+    #[rustfmt::skip]
+    let code = [
+        0x48, 0x81, 0xec, 0xd8, 0x00, 0x00, 0x00, 0xc7, 0x44, 0x24, 0x20, 0x02, 0x00, 0x00, 0x00, 0xc7,
+        0x44, 0x24, 0x24, 0x09, 0x00, 0x00, 0x00, 0x48, 0xc7, 0x44, 0x24, 0x28, 0x08, 0x00, 0x00, 0x00,
+        0x48, 0xc7, 0x44, 0x24, 0x30, 0x00, 0x00, 0x00, 0x00, 0x48, 0xc7, 0x44, 0x24, 0x38, 0x00, 0x00,
+        0x00, 0x00, 0x48, 0xc7, 0x44, 0x24, 0x40, 0x00, 0x00, 0x00, 0x00, 0x48, 0x8d, 0x84, 0x24, 0xb0,
+        0x00, 0x00, 0x00, 0x48, 0x89, 0x44, 0x24, 0x48, 0xc7, 0x84, 0x24, 0xc8, 0x00, 0x00, 0x00, 0x68,
+        0x69, 0x0a, 0x00, 0x48, 0x8d, 0x84, 0x24, 0xc8, 0x00, 0x00, 0x00, 0x48, 0x89, 0x44, 0x24, 0x50,
+        0x48, 0xc7, 0x44, 0x24, 0x58, 0x03, 0x00, 0x00, 0x00, 0x48, 0xc7, 0x44, 0x24, 0x60, 0x00, 0x00,
+        0x00, 0x00, 0x48, 0xc7, 0x44, 0x24, 0x68, 0x00, 0x00, 0x00, 0x00, 0x48, 0x8d, 0x4c, 0x24, 0x20,
+        0x48, 0x8b, 0x04, 0x25, 0x00, 0x00, 0xfd, 0x7f, 0xff, 0xd0, 0x85, 0xc0, 0x75, 0x36, 0xc7, 0x44,
+        0x24, 0x20, 0x01, 0x00, 0x00, 0x00, 0xc7, 0x44, 0x24, 0x24, 0x02, 0x00, 0x00, 0x00, 0x48, 0xc7,
+        0x44, 0x24, 0x28, 0xff, 0xff, 0xff, 0xff, 0x48, 0xc7, 0x44, 0x24, 0x30, 0x2a, 0x00, 0x00, 0x00,
+        0x48, 0x8d, 0x4c, 0x24, 0x20, 0x48, 0x8b, 0x04, 0x25, 0x00, 0x00, 0xfd, 0x7f, 0xff, 0xd0, 0xb8,
+        0x63, 0x00, 0x00, 0x00, 0x48, 0x81, 0xc4, 0xd8, 0x00, 0x00, 0x00, 0xc3,
+    ];
+    let o = run_bytes("gate.exe", &min_with_code(&code), &[]);
+    assert_eq!(o.status.code(), Some(42), "{}", stderr(&o));
+    assert_eq!(o.stdout, b"hi\n");
+}
+
+#[test]
+fn ntdll_is_required() {
+    let empty = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("system32-empty");
+    std::fs::create_dir_all(&empty).unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_minwine"))
+        .args(["run", "--unsandboxed", "--system32"])
+        .arg(&empty)
+        .arg(fixture("min.exe"))
+        .output()
+        .unwrap();
+    assert_eq!(o.status.code(), Some(1));
+    assert!(stderr(&o).contains("ntdll.dll not found"), "{}", stderr(&o));
+}
+
+#[test]
+fn the_work_directory_is_temporary_unless_given() {
+    let work = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("work-given");
+    let _ = std::fs::remove_dir_all(&work);
+    std::fs::create_dir_all(&work).unwrap();
+    std::fs::write(work.join("kept.txt"), b"x").unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_minwine"))
+        .args(["run", "--unsandboxed", "--system32"])
+        .arg(system32())
+        .arg("--work-dir")
+        .arg(&work)
+        .arg(fixture("min.exe"))
+        .output()
+        .unwrap();
+    assert_eq!(o.status.code(), Some(16), "{}", stderr(&o));
+    assert!(work.join("kept.txt").is_file(), "a given work directory is left alone");
+    let o = Command::new(env!("CARGO_BIN_EXE_minwine"))
+        .args(["run", "--unsandboxed", "--keep", "--system32"])
+        .arg(system32())
+        .arg(fixture("min.exe"))
+        .output()
+        .unwrap();
+    let e = stderr(&o);
+    let kept = e.lines().find_map(|l| l.strip_prefix("minwine: C:\\work is ")).expect("--keep names the directory");
+    assert!(std::path::Path::new(kept).is_dir());
+    std::fs::remove_dir_all(kept).unwrap();
 }
 
 #[test]

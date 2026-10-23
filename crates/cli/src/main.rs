@@ -1,17 +1,24 @@
 //! `minwine`: run or inspect Windows x64 console programs.
 //!
 //! Until M9 is complete nothing here is a sandbox, so `run` refuses to start
-//! without `--unsandboxed` (plan §1). From M2, `run` maps a freestanding exe
-//! (no imports, no static TLS) and calls its entry point in this process.
+//! without `--unsandboxed` (plan §1). From M3, `run` loads ntdll and the
+//! exe (imports from `C:\Windows\System32` only, no static TLS) and runs
+//! it in this process, with the broker behind the in-process gateway.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 const USAGE: &str = "\
 usage:
-  minwine run [--unsandboxed] [--gateway=inproc|ring] [--env K=V]... [--keep] <app.exe> [args...]
+  minwine run [--unsandboxed] [--gateway=inproc|ring] [--env K=V]... [--keep]
+              [--work-dir DIR] [--system32 DIR] <app.exe> [args...]
   minwine inspect <image>
   minwine --version
+
+C:\\work is a fresh temporary directory, removed on exit unless --keep is
+given, or DIR with --work-dir (kept). C:\\Windows\\System32 is DIR with
+--system32, by default ../guest/system32 next to this binary (the output of
+`cargo xtask guest-dlls`). C:\\app is the directory of app.exe.
 
 run exits with the guest's exit code (its low 8 bits); otherwise
 exit codes: 0 ok, 1 error, 2 usage, 3 not implemented yet";
@@ -28,6 +35,8 @@ struct RunOpts {
     gateway: GatewayKind,
     env: Vec<(String, String)>,
     keep: bool,
+    work_dir: Option<PathBuf>,
+    system32: Option<PathBuf>,
     exe: PathBuf,
     args: Vec<String>,
 }
@@ -55,6 +64,8 @@ fn parse_args(argv: &[String]) -> Result<Command, String> {
                 gateway: GatewayKind::InProc,
                 env: Vec::new(),
                 keep: false,
+                work_dir: None,
+                system32: None,
                 exe: PathBuf::new(),
                 args: Vec::new(),
             };
@@ -65,6 +76,8 @@ fn parse_args(argv: &[String]) -> Result<Command, String> {
                     "--keep" => o.keep = true,
                     "--gateway=inproc" => o.gateway = GatewayKind::InProc,
                     "--gateway=ring" => o.gateway = GatewayKind::Ring,
+                    "--work-dir" => o.work_dir = Some(PathBuf::from(it.next().ok_or("--work-dir needs a directory")?)),
+                    "--system32" => o.system32 = Some(PathBuf::from(it.next().ok_or("--system32 needs a directory")?)),
                     "--env" => {
                         let kv = it.next().ok_or("--env needs K=V")?;
                         let (k, v) = kv.split_once('=').ok_or("--env needs K=V")?;
@@ -110,25 +123,102 @@ fn run(o: RunOpts) -> ExitCode {
         eprintln!("minwine: --gateway=ring is not implemented yet (plan M5)");
         return ExitCode::from(3);
     }
-    let exe = match std::fs::read(&o.exe) {
-        Ok(b) => b,
-        Err(e) => {
-            eprintln!("minwine: {}: {e}", o.exe.display());
-            return ExitCode::FAILURE;
-        }
-    };
+    if !o.exe.is_file() {
+        eprintln!("minwine: {}: not a file", o.exe.display());
+        return ExitCode::FAILURE;
+    }
     let Some(file_name) = o.exe.file_name().and_then(|n| n.to_str()) else {
         eprintln!("minwine: {}: the file name is not valid UTF-8", o.exe.display());
         return ExitCode::FAILURE;
     };
-    let cfg = runtime::RunConfig { exe, file_name: file_name.to_string(), args: o.args, env: o.env };
-    match runtime::run(cfg) {
-        // The entry point returned: that is the exit code. Linux keeps its
-        // low 8 bits, as the oracle records them.
+    let app_dir = match o.exe.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p.to_path_buf(),
+        _ => PathBuf::from("."),
+    };
+    let system32 = match o.system32.clone().or_else(default_system32) {
+        Some(d) => d,
+        None => {
+            eprintln!("minwine: cannot locate the guest DLLs; pass --system32 DIR");
+            return ExitCode::FAILURE;
+        }
+    };
+    let work = match WorkDir::new(o.work_dir.clone(), o.keep) {
+        Ok(w) => w,
+        Err(e) => {
+            eprintln!("minwine: creating C:\\work: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let cfg = runtime::RunConfig {
+        file_name: file_name.to_string(),
+        args: o.args,
+        env: o.env,
+        app_dir,
+        system32,
+        work_dir: work.path.clone(),
+    };
+    let r = runtime::run(cfg);
+    // Remove the work directory before exiting (std::process::exit runs no
+    // destructors).
+    drop(work);
+    match r {
+        // The entry point returned or the guest exited: that is the exit
+        // code. Linux keeps its low 8 bits, as the oracle records them.
         Ok(code) => std::process::exit(code as i32),
         Err(e) => {
             eprintln!("minwine: {}: {e}", o.exe.display());
             ExitCode::FAILURE
+        }
+    }
+}
+
+/// `../guest/system32` next to this binary: where `cargo xtask guest-dlls`
+/// puts the DLLs relative to `target/<profile>/minwine`.
+fn default_system32() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    Some(exe.parent()?.parent()?.join("guest/system32"))
+}
+
+/// The host directory behind `C:\work`: a fresh temporary directory removed
+/// on drop unless kept, or one the user named (never removed).
+struct WorkDir {
+    path: PathBuf,
+    remove: bool,
+}
+
+impl WorkDir {
+    fn new(given: Option<PathBuf>, keep: bool) -> std::io::Result<WorkDir> {
+        if let Some(path) = given {
+            if !path.is_dir() {
+                return Err(std::io::Error::other(format!("{} is not a directory", path.display())));
+            }
+            return Ok(WorkDir { path, remove: false });
+        }
+        let base = std::env::temp_dir();
+        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
+        for i in 0..100u32 {
+            let path = base.join(format!("minwine-work-{}-{nanos:x}-{i}", std::process::id()));
+            match std::fs::create_dir(&path) {
+                Ok(()) => {
+                    if keep {
+                        eprintln!("minwine: C:\\work is {}", path.display());
+                    }
+                    return Ok(WorkDir { path, remove: !keep });
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        Err(std::io::Error::other("no free temporary directory name"))
+    }
+}
+
+impl Drop for WorkDir {
+    fn drop(&mut self) {
+        if self.remove {
+            // remove_dir_all does not follow symlinks the guest may have
+            // left behind.
+            let _ = std::fs::remove_dir_all(&self.path);
         }
     }
 }
@@ -183,6 +273,29 @@ mod tests {
     }
 
     #[test]
+    fn directories() {
+        let Command::Run(o) = p(&["run", "--work-dir", "/w", "--system32", "/s", "a.exe"]).unwrap() else { panic!() };
+        assert_eq!((o.work_dir, o.system32), (Some(PathBuf::from("/w")), Some(PathBuf::from("/s"))));
+    }
+
+    #[test]
+    fn temporary_work_dirs_are_removed_unless_kept() {
+        let w = WorkDir::new(None, false).unwrap();
+        let path = w.path.clone();
+        std::fs::write(path.join("f"), b"x").unwrap();
+        drop(w);
+        assert!(!path.exists());
+        let w = WorkDir::new(None, true).unwrap();
+        let path = w.path.clone();
+        drop(w);
+        assert!(path.is_dir());
+        std::fs::remove_dir_all(&path).unwrap();
+        let given = WorkDir::new(Some(std::env::temp_dir()), false).unwrap();
+        assert!(!given.remove);
+        assert!(WorkDir::new(Some(PathBuf::from("/nonexistent/minwine")), false).is_err());
+    }
+
+    #[test]
     fn double_dash_allows_exe_names_starting_with_dashes() {
         let Command::Run(o) = p(&["run", "--", "--weird.exe"]).unwrap() else { panic!() };
         assert_eq!(o.exe, PathBuf::from("--weird.exe"));
@@ -193,6 +306,8 @@ mod tests {
         assert!(p(&["run"]).is_err());
         assert!(p(&["run", "--bogus", "a.exe"]).is_err());
         assert!(p(&["run", "--env", "noequals", "a.exe"]).is_err());
+        assert!(p(&["run", "--work-dir"]).is_err());
+        assert!(p(&["run", "--system32"]).is_err());
         assert!(p(&["inspect"]).is_err());
         assert!(p(&["frobnicate"]).is_err());
     }

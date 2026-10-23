@@ -39,7 +39,8 @@ Read these before a non-trivial task:
 
 | You are adding... | Put it in | Notes |
 |---|---|---|
-| a new NT call | `crates/nt-types` (number, class, argc) → `crates/nt-abi` (decode/copy-out) → `crates/broker` (handler) → `guest-dlls/ntdll` (stub) | `Broker` class unless it must change the guest address space or threads (`Local`, handled in `crates/runtime`). |
+| a new NT call | `crates/nt-types` (number, class, argc) → `crates/nt-abi` (decode/copy-out; `local.rs` for `Local` calls) → `crates/broker` (handler) → `guest-dlls/ntdll` (`stubs.rs`, plus a `Zw* = Nt*` alias line in `exports.def`) | `Broker` class unless it must change the guest address space or threads (`Local`, handled in `crates/runtime`: `local.rs`, `modules.rs`). |
+| an `Rtl*` function | the logic in `crates/rtl` (no_std, host-tested), the export in `guest-dlls/ntdll` | Raw guest memory only through ntdll's `ptr.rs`. Read UTF-16 through iterators: guest buffers may be unaligned. |
 | a Win32 function | `guest-dlls/kernelbase` (the implementation) + a forwarder line in `guest-dlls/kernel32/exports.def` | Implement over our ntdll exports; never call the host. |
 | a CRT function | `guest-dlls/ucrtbase` / `vcruntime140` (M8) | Reached via `api-ms-win-crt-*` (see `api/apiset.txt`). |
 | PE parsing/validation | `crates/pe` | Every malformed input gets an explicit `PeError`. |
@@ -134,9 +135,10 @@ cargo xtask guest-dlls [--release]     # needs llvm-mingw on PATH (x86_64-w64-mi
 cargo xtask check-guest-binaries       # ntdll imports nothing; exports == exports.def
 cargo xtask check-guest-unsafe
 cargo xtask guest-progs                # tests/guest-progs/*.c, `// level:` header selects the build
-cargo xtask oracle <case>              # record golden output under Wine
+cargo xtask oracle <case>              # record golden output under Wine (through the launcher, D41)
 cargo xtask conformance [case...]      # run cases (`since` <= done milestone) under minwine, diff with goldens
-cargo run -p cli -- run --unsandboxed <exe>   # M2: freestanding exes only (no imports, no static TLS)
+cargo run -p cli -- run --unsandboxed <exe>   # M3: imports from target/guest/system32 only, no static TLS
+cd fuzz && cargo fuzz run --debug-assertions nt_decode -- -max_total_time=600   # the RawCall decoders
 cargo run -p cli -- inspect <image>
 ```
 
@@ -168,4 +170,8 @@ cargo run -p cli -- inspect <image>
   rather than linking a real libgcc.
 - **Wine is not Windows.** When the oracle and documented Windows
   behaviour disagree, follow Windows and record the difference in
-  `docs/decisions.md`.
+  `docs/decisions.md`. Keep such cases out of goldens; functions Wine
+  lacks go in an `oracle = no` self-checking case (D49).
+- **Guest programs print, they don't compute addresses.** Goldens must not
+  contain addresses, pids, host paths or Wine's own environment variables
+  (`SystemRoot` differs, D41). Print comparisons ("matches: yes") instead.

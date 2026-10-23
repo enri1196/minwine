@@ -55,6 +55,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "guest-mem"
+version = "0.0.0"
+dependencies = [
+ "nt-types",
+ "sys",
+]
+
+[[package]]
 name = "jobserver"
 version = "0.1.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -90,9 +98,24 @@ checksum = "f9f8bd3e56ce4dfc153cf470fffbfa98c7620958b312ca5c3a4b8d5181fd13c6"
 name = "minwine-fuzz"
 version = "0.0.0"
 dependencies = [
+ "guest-mem",
  "libfuzzer-sys",
+ "nt-abi",
+ "nt-types",
  "pe",
 ]
+
+[[package]]
+name = "nt-abi"
+version = "0.0.0"
+dependencies = [
+ "guest-mem",
+ "nt-types",
+]
+
+[[package]]
+name = "nt-types"
+version = "0.0.0"
 
 [[package]]
 name = "pe"
@@ -167,6 +190,10 @@ dependencies = [
  "quote",
  "unicode-ident",
 ]
+
+[[package]]
+name = "sys"
+version = "0.0.0"
 
 [[package]]
 name = "unicode-ident"

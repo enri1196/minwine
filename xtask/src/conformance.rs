@@ -4,11 +4,13 @@
 //!
 //! - Only cases whose `since` milestone is at most [`IMPLEMENTED`] run; the
 //!   others are listed as skipped.
+//! - A case with `oracle = no` checks itself and must exit 0 (D49).
 //! - `exit`, `stdout` and `stderr` are compared as the case's `compare` key
 //!   says. Lines minwine itself writes to stderr (prefixed `minwine: `) are
 //!   dropped before comparing.
-//! - If the golden has a `work/` tree, the run's working directory must
-//!   match it file for file.
+//! - `C:\work` is a fresh directory per case (`--work-dir`), also the host
+//!   working directory. If the golden has a `work/` tree, it must match
+//!   file for file; otherwise it must stay empty.
 //!
 //! Needs `cargo xtask guest-progs` first; builds the CLI itself.
 
@@ -21,7 +23,7 @@ use crate::util::{self, Result};
 
 /// The last finished milestone: cases with `since` up to this one must
 /// pass.
-pub const IMPLEMENTED: u32 = 2;
+pub const IMPLEMENTED: u32 = 3;
 
 /// Drop the diagnostics minwine itself writes to stderr.
 pub fn guest_stderr(stderr: &[u8]) -> Vec<u8> {
@@ -65,7 +67,8 @@ fn check(root: &Path, minwine: &Path, case: &Case) -> Result<Vec<String>> {
         None => Stdio::null(),
     };
     let out = Command::new(minwine)
-        .args(["run", "--unsandboxed"])
+        .args(["run", "--unsandboxed", "--work-dir"])
+        .arg(&work)
         .arg(&exe)
         .args(&case.args)
         .current_dir(&work)
@@ -73,6 +76,15 @@ fn check(root: &Path, minwine: &Path, case: &Case) -> Result<Vec<String>> {
         .output()
         .map_err(|e| format!("{}: {e}", minwine.display()))?;
 
+    if !case.oracle {
+        // Self-checking (D49): it reports its own failures and exits 0 when
+        // there are none.
+        return Ok(if out.status.code() == Some(0) {
+            Vec::new()
+        } else {
+            vec![format!("exit {:?} (expected 0), stdout: {}", out.status.code(), show(&out.stdout))]
+        });
+    }
     let expected = case.dir.join("expected");
     let golden = |f: &str| std::fs::read(expected.join(f)).map_err(|e| format!("{}/expected/{f}: {e}", case.name));
     let mut diffs = Vec::new();

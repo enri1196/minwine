@@ -9,6 +9,7 @@ dependencies = [
  "guest-mem",
  "nt-abi",
  "nt-types",
+ "sys",
 ]
 
 [[package]]
@@ -107,10 +108,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtl"
+version = "0.0.0"
+dependencies = [
+ "nt-types",
+]
+
+[[package]]
 name = "runtime"
 version = "0.0.0"
 dependencies = [
+ "broker",
+ "gateway",
+ "guest-mem",
  "loader",
+ "nt-abi",
  "nt-types",
  "pe",
  "sys",
@@ -162,5 +174,6 @@ name = "xtask"
 version = "0.0.0"
 dependencies = [
  "goblin",
+ "loader",
  "nt-types",
 ]

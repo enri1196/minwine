@@ -7,7 +7,7 @@
 //! manager, asks for the bytes for that address and writes them (D28).
 //!
 //! Also here: the process environment of plan §4.4 (command line, image
-//! path, environment variables) and the M2 image checks.
+//! path, environment variables) and the image checks.
 
 use nt_types::Handle;
 use nt_types::layout::{self, kuser_shared_data as kusd, peb, process_parameters as pp, teb, unicode_string};
@@ -46,21 +46,21 @@ pub const BASE_ENVIRONMENT: [(&str, &str); 13] = [
     ("windir", SYSTEM_ROOT),
 ];
 
-/// Reject images M2 cannot run, before anything is mapped: DLLs, managed
-/// (.NET) images (plan §1), static TLS (M4, D29) and static imports (M3/M4:
-/// no DLL is loaded yet, D33).
-pub fn check_m2_image(mapped: &[u8], image: &Image) -> Result<(), LoadError> {
-    if image.is_dll {
-        return Err(LoadError::NotAnExecutable);
+/// Reject images that cannot be loaded yet, before anything is mapped:
+/// managed (.NET) images (plan §1) and static TLS (M4, D29). `dll` says
+/// whether a DLL or an executable is expected. Imports are allowed from M3:
+/// the runtime binds them against DLLs from `C:\Windows\System32` (D46).
+pub fn check_image(image: &Image, name: &str, dll: bool) -> Result<(), LoadError> {
+    match (dll, image.is_dll) {
+        (false, true) => return Err(LoadError::NotAnExecutable),
+        (true, false) => return Err(LoadError::NotADll(name.to_string())),
+        _ => {}
     }
     if image.dirs.clr.is_some() {
         return Err(LoadError::Managed);
     }
     if image.dirs.tls.is_some() {
         return Err(LoadError::StaticTlsUnsupported);
-    }
-    if let Some(first) = pe::imports(mapped, image)?.into_iter().next() {
-        return Err(LoadError::ImportsUnsupported(first.dll));
     }
     Ok(())
 }
@@ -187,13 +187,16 @@ pub struct ProcessParams {
     /// Address and size in bytes of the environment block.
     pub environment: u64,
     pub environment_size: u64,
-    /// Placeholders for the broker's std handles until M3 creates them.
+    /// The broker's std handles (plan §4.4).
     pub std_handles: [Handle; 3],
+    /// The broker's handle for the current directory.
+    pub current_directory_handle: Handle,
 }
 
 impl ProcessParams {
     /// The parameters plan §4.4 gives a process: `C:\work\` as the current
-    /// directory and the std handles 4, 8 and 12.
+    /// directory and the std handles 4, 8 and 12. The current directory's
+    /// handle is NULL until the caller sets the broker's.
     pub fn new(image_path: String, command_line: String, environment: u64, environment_size: u64) -> Self {
         ProcessParams {
             image_path,
@@ -202,6 +205,7 @@ impl ProcessParams {
             environment,
             environment_size,
             std_handles: [Handle::STD_INPUT, Handle::STD_OUTPUT, Handle::STD_ERROR],
+            current_directory_handle: Handle::NULL,
         }
     }
 }
@@ -273,6 +277,7 @@ pub fn process_parameters(p: &ProcessParams, base: u64) -> Result<Vec<u8>, LoadE
     put64(&mut b, pp::STANDARD_INPUT, p.std_handles[0].0);
     put64(&mut b, pp::STANDARD_OUTPUT, p.std_handles[1].0);
     put64(&mut b, pp::STANDARD_ERROR, p.std_handles[2].0);
+    put64(&mut b, pp::CURRENT_DIRECTORY_HANDLE, p.current_directory_handle.0);
     put64(&mut b, pp::ENVIRONMENT, p.environment);
     put64(&mut b, pp::ENVIRONMENT_SIZE, p.environment_size);
     let mut off = pp::SIZE;

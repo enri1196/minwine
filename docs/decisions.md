@@ -317,3 +317,175 @@ These fill in what plan §4.4 leaves open:
 The handler is async-signal-safe. It formats into a stack buffer, `write(2)`s "minwine: unhandled SIGSEGV at rip=0x..., fault address 0x...; exiting with 0xC0000005" and calls `_exit` with `0xC0000005` (SIGSEGV, SIGBUS), `0xC000001D` (SIGILL) or `0xC0000094` (SIGFPE). The process's exit status is the low byte of that code (5, 0x1D, 0x94), the same as under Wine.
 
 A host-side fault in the guest process is reported the same way, since the stopgap cannot tell the two apart. M7 replaces this with exception dispatch.
+
+## D39. The gate (M3)
+
+As decided for M3: the gate page's entry slot holds the address of `sys::gate::gate_entry` (it held 0 in M2, D32). The details:
+
+- **`gate_entry` is a naked `extern "win64"` function**, written in `naked_asm!`. A Rust function body would run its prologue on the guest stack, and plan §4.2 rules that out.
+- **The host gate stack** is the 256 KiB `HostStack` of `runtime::Thread`. Its top is kept in a thread-local slot defined in `global_asm!` and read FS-relative (`@GOTTPOFF`). The guest cannot see it, unlike a TEB field. The slot is cleared while a call is in progress, so a nested gate call fails with `STATUS_INTERNAL_ERROR` instead of reusing the stack. A thread with no gate gets the same status.
+- On the host stack the gate saves RDI, RSI and XMM6 to XMM15, which Win64 preserves and SysV does not, and calls the dispatcher. A unit test checks that they survive and that the dispatcher runs outside the guest range.
+- **The dispatcher runs inside `catch_unwind`.** A panic is logged and becomes an exit with `STATUS_INTERNAL_ERROR`. Control never returns to guest code, and unwinding never reaches guest frames.
+- **Exit path.** When the dispatcher answers "exit" (`NtTerminateProcess`, or a panic), the gate jumps to `minwine_exit_to_entry`. That restores RSP from a second thread-local slot, the frame of `sys::entry::minwine_call_entry`, and returns from it with the exit code and bit 32 set. `enter_guest` then returns `GuestReturn::Exited(code)`, and `runtime::run` returns normally, so destructors run (the CLI removes the temporary `C:\work`). Only guest frames are abandoned; no Rust frame lies between the entry and the gate.
+- `call_entry` now passes three arguments (RCX, RDX, R8) for `DllMain` (D46). Its entry-frame slot saves the previous value, so calls can nest when M4 calls `DllMain` from inside a gate call.
+
+**Rejected.** Calling `std::process::exit` from inside the gate, which skips cleanup and cannot serve M6's thread exits. Storing the host stack in the TEB, which is guest-writable and guest-visible.
+
+## D40. Client ids and process setup in the broker (M3)
+
+As decided for M3, client ids move to the broker (completing D37). `Broker::new` allocates them from one namespace, multiples of 4 starting at 8, never host pids or tids: the process is 8 and the main thread 12, the TEB values of M2. `NtQueryInformationProcess(ProcessBasicInformation)` reports the same `UniqueProcessId` (checked by `ntdll_io`: "pid matches teb").
+
+**Setup interface.** Before guest code runs, the runtime reads the ids and records the PEB address (for `PebBaseAddress`) through `InProcessGateway::setup`. No `RawCall` reaches it. In phase 2 the same data travels over the setup channel.
+
+**Handles in `RTL_USER_PROCESS_PARAMETERS`**, as decided:
+
+- The std handles 4, 8 and 12 are the broker's, created first.
+- The current-directory handle, NULL in M2, is a real broker handle for `C:\work`. The runtime opens it with an ordinary `NtOpenFile` (`FILE_TRAVERSE | SYNCHRONIZE`, directory, synchronous), as `RtlSetCurrentDirectory_U` does. It is handle 16.
+
+## D41. The oracle runs programs with minwine's environment (M3)
+
+This is the D37 addendum decided for M3, done before any file I/O golden was recorded. Wine passes the whole host environment to a program, and sets `TEMP`, `TMP` and `USERPROFILE` to its own profile directories. `cargo xtask oracle` now starts each program through a launcher, `xtask/src/oracle_launch.c`, built with the pinned llvm-mingw:
+
+- xtask passes `loader::process::environment(nproc, &[])`, the same block minwine builds, as `MINWINE_ENV_<NNN>_<NAME>` Unix variables. NNN keeps the order, which does not survive Wine.
+- The launcher calls `CreateProcessW` with exactly that block (`CREATE_UNICODE_ENVIRONMENT`), `C:\work` as the current directory and the std handles inherited. It exits with the child's exit code.
+
+So `TEMP`, `TMP` and `USERPROFILE` are `C:\work` under both. Wine still appends its internal `WINE*` variables and forces `SystemRoot=C:\windows`, `SystemDrive` and `PROCESSOR_ARCHITECTURE`, so goldens must not print those or the whole block.
+
+All cases were re-recorded. The goldens are unchanged, except `null_deref/expected/stderr`, whose Wine thread id moved; that file is not compared (D34), so the old one was kept.
+
+## D42. The virtual-memory calls (M3)
+
+`Nt{Allocate,Free,Protect,Query}VirtualMemory` are `Local` calls on the VA manager (`runtime::local`). Where Windows documents nothing, the status values were taken from the oracle, measured with throwaway ntdll-only programs during M3:
+
+| situation | status |
+|---|---|
+| commit in free memory, or running past the reservation | `STATUS_NOT_MAPPED_VIEW` |
+| protect free memory or past the reservation, free or decommit an image view | `STATUS_INVALID_PARAMETER` |
+| protect reserved pages | `STATUS_NOT_COMMITTED` |
+| release not at the base / of free memory | `STATUS_FREE_VM_NOT_AT_BASE` / `STATUS_MEMORY_NOT_ALLOCATED` |
+| `ZeroBits` 22 to 31 | `STATUS_INVALID_PARAMETER_3` |
+| `PAGE_WRITECOPY` on private memory, protection 0 | `STATUS_INVALID_PAGE_PROTECTION` |
+| a process handle other than -1 | `STATUS_INVALID_HANDLE` |
+
+Other rules:
+
+- **Committing committed pages with a different protection** applies the new protection. The oracle agrees, and Windows documents only that the call does not fail, so D36 stands and `Vm::commit` is unchanged (the decided check).
+- **Partial `MEM_RELEASE`** works under the oracle and splits the reservation, so `Vm::release_range` splits too. The upper piece becomes its own allocation, with its first page as `AllocationBase`.
+- `NtProtectVirtualMemory` with size 0 protects one page.
+- `MEM_RESET` and `MEM_RESET_UNDO` are accepted alone on committed pages, as no-ops (keeping the contents is a valid way to discard them). Combined with other flags they are `STATUS_INVALID_PARAMETER`, as Windows documents (Wine accepts the combination). `MEM_WRITE_WATCH`, `MEM_PHYSICAL` and `MEM_LARGE_PAGES` are `STATUS_NOT_SUPPORTED`.
+- `ZeroBits` 1 to 21 limits the address to `2^(32-ZeroBits)-1`, and 32 or more is a mask, as under the oracle. Placement is bottom-up first fit, so a limit fails only when nothing fits below it.
+- **Queries.** Below the guest range the answer is free and `PAGE_NOACCESS` up to `0x10000`, as Windows reports the first 64 KiB. At or above `GUEST_END` it is `STATUS_INVALID_PARAMETER`. `SystemBasicInformation` reports `GUEST_END - 1` as `MaximumUserModeAddress`, so the two agree. Classes 1 to 15 are `STATUS_NOT_IMPLEMENTED`, larger ones `STATUS_INVALID_INFO_CLASS`.
+- **Known differences from Wine.** `PAGE_EXECUTE_READWRITE` and `PAGE_EXECUTE_WRITECOPY` are refused (plan §8). `PAGE_GUARD`, `PAGE_NOCACHE` and `PAGE_WRITECOMBINE` are refused too (D36), where Wine accepts `PAGE_GUARD`. Neither case is in a golden; unit tests cover them.
+
+## D43. Phase-1 guest memory follows the VA manager (M3)
+
+As decided, the production `ProcessVmMemory` (own pid) is restricted to the VA manager's regions, so a guest pointer into host memory fails like an unmapped one (plan §4.3). The regions change as the guest allocates, so `guest_mem::GuestRegions` is consulted on every access. `runtime::VmRegions` implements it with `Vm::contains_range`, which may cross adjacent reservations, as a real buffer can.
+
+**Locking.** The VA manager is behind a mutex that the region check takes. Runtime code never holds it across a broker call: local calls drop it before copy-out, and the module loader takes it only around mapping.
+
+## D44. The virtual file system (M3)
+
+Plan §4.4 in detail (`broker::vfs`, `sys::fs`):
+
+- **Namespace.** `\??\C:\Windows\System32\` is a read-only view of the `--system32` directory, `\??\C:\app\` of the exe's directory, and `\??\C:\work\` is read-write. `\DosDevices\` and `\GLOBAL??\` are accepted spellings of `\??\`. `\??\NUL` and `\Device\Null` are a null device. `\??\CON`, `CONIN$` and `CONOUT$` are `STATUS_NOT_SUPPORTED` until a console object exists (M4). Everything else, including `C:\` and `C:\Windows`, is `STATUS_OBJECT_PATH_NOT_FOUND`.
+- **Normalization**, before policy and without touching the host:
+  - `.`, `..`, empty components, control characters and `<>:"/\|?*` are `STATUS_OBJECT_NAME_INVALID`, as NTFS refuses them. So are components over 255 units and unpaired surrogates.
+  - A colon (an alternate data stream) is refused as plan §4.4 says. Windows and the oracle answer `STATUS_OBJECT_NAME_NOT_FOUND` for a stream of a missing file. That case is kept out of goldens and covered by unit tests.
+  - A trailing backslash requires a directory.
+  - A relative name needs a directory handle as `RootDirectory`. A file handle there is `STATUS_NOT_A_DIRECTORY`, and other objects `STATUS_OBJECT_TYPE_MISMATCH`. A name that is not absolute and has no root is `STATUS_OBJECT_PATH_SYNTAX_BAD`.
+- **Host resolution.**
+  - The path is walked one component at a time from the root's directory fd, each step an `openat2` with `RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS | RESOLVE_NO_MAGICLINKS` (`sys::fs::open_beneath`, which always sets them). No host path string is built.
+  - Names match the exact spelling first, then the smallest case-insensitive match (Unicode simple uppercase). A created file keeps the guest's spelling.
+  - A symlink anywhere, or an escape, is `STATUS_ACCESS_DENIED`.
+  - Files are probed with `O_NONBLOCK`, so a planted FIFO cannot block the broker. Anything that is not a regular file or a directory is `STATUS_ACCESS_DENIED`.
+  - Directories are created with `mkdirat` of one validated component.
+- **Opens.**
+  - Generic rights are mapped. `MAXIMUM_ALLOWED` grants `FILE_ALL_ACCESS` in `C:\work` and read and execute elsewhere. Rights that modify anything are `STATUS_ACCESS_DENIED` under the read-only roots.
+  - Only synchronous I/O, as the plan says: no `FILE_SYNCHRONOUS_IO_*` flag is `STATUS_NOT_SUPPORTED`. A synchronous open without `SYNCHRONIZE` is `STATUS_INVALID_PARAMETER`, as on Windows.
+  - Delete-on-close, open-by-id and EAs are `STATUS_NOT_SUPPORTED`. `ACCESS_SYSTEM_SECURITY` is `STATUS_PRIVILEGE_NOT_HELD`.
+  - Share modes are validated but not enforced (one process).
+  - The six dispositions and their `IO_STATUS_BLOCK.Information` values follow Windows.
+
+## D45. File I/O, information classes and copy-out (M3)
+
+- **Positions.** Every file is synchronous, so each handle has a file pointer kept in the broker. Reads and writes are positional on the host fd.
+  - An explicit offset also moves the pointer.
+  - `FILE_WRITE_TO_END_OF_FILE` and `FILE_USE_FILE_POINTER_POSITION` are honoured, and a handle with only `FILE_APPEND_DATA` always writes at the end.
+  - A read at the end returns `STATUS_END_OF_FILE` and writes the `IO_STATUS_BLOCK` (status, 0), as the oracle does.
+  - stdin at EOF is `STATUS_END_OF_FILE`.
+- **Bounds.** A write larger than `max_io_len` (64 MiB) is refused. A larger read is shortened, since reads may return less. `NtSetInformationFile` copies in at most 64 KiB.
+- **Output pointers** are checked at decode for NULL (`STATUS_ACCESS_VIOLATION`) and alignment (`STATUS_DATATYPE_MISALIGNMENT`), as Windows probes them: 8 bytes for `IO_STATUS_BLOCK`, handles, and in/out `PVOID`/`SIZE_T`; 4 for `ULONG` return lengths; per class for information buffers.
+- **Copy-out.** Whether an output is writable is only known at copy-out, so a read into an unwritable buffer has consumed its data before the guest gets `STATUS_ACCESS_VIOLATION`; Windows would fail before reading. A handle that cannot be delivered is closed again (`Completion::orphan`), so nothing leaks.
+- **`NtClose`** of a pseudo-handle succeeds, as under the oracle. NULL and unknown values are `STATUS_INVALID_HANDLE`.
+- **Information classes.**
+  - Files: `FileStandardInformation` (5) and `FilePositionInformation` (14), and for set, position only. Other classes 1 to 75 are `STATUS_NOT_IMPLEMENTED`, others `STATUS_INVALID_INFO_CLASS`. Std streams and devices answer no class yet (`STATUS_NOT_IMPLEMENTED`).
+  - `ProcessBasicInformation`: `ExitStatus` `STATUS_PENDING`, the PEB, an affinity mask of the processor count, priority 8, and parent id 0, since no parent is visible.
+  - `SystemBasicInformation`: 4 KiB pages, 64 KiB granularity, the guest range as user addresses, timer resolution 156250, and 8 GiB of physical memory (`SystemInfo::DEFAULT_PHYSICAL_PAGES`). M9 ties that to the sandbox's memory limit instead of exposing the host's.
+  - For both query calls, classes below 0x100 are `STATUS_NOT_IMPLEMENTED`; the exact length is required (`STATUS_INFO_LENGTH_MISMATCH`).
+
+## D46. Loading DLLs in M3
+
+**ntdll is always loaded**, first. Then the exe, whose static imports bind against DLLs loaded from `C:\Windows\System32` (`runtime::modules`, over `loader::ModuleTable`). This replaces D33's refusal of images with imports. DLLs next to the exe, `DllMain` and static TLS still wait for M4 (`check_image` refuses TLS). API set names map through the schema, and forwarders to a DLL that is not loaded load it. A load is all or nothing: a failure releases every image it mapped. At most 256 modules.
+
+**Image bytes come from the broker.** The runtime reads the exe (`C:\app\<name>`) and every DLL with ordinary `NtOpenFile`/`NtReadFile` calls through the gateway, with arguments in a scratch region of guest memory (`runtime::client`). The runtime never opens a host file itself, as plan M5 requires, and policy applies.
+
+**The `Ldr*` calls** are `Local` calls answered from the module table. `LdrLoadDll` accepts a bare name or a path in `C:\Windows\System32` and calls no `DllMain` until M4, so it is `partial`. Our DLLs' entry points do nothing yet apart from ntdll's.
+
+**ntdll's process initialization.** Before the exe's entry point, the runtime calls ntdll's entry point with `DLL_PROCESS_ATTACH` (`DllMain(base, 1, peb)`). It creates the process heap and stores it in `PEB.ProcessHeap`; FALSE stops the start. To give ntdll its own entry point, `DllMainCRTStartup` moved from `guest-common`'s intrinsics into a `dll_entry!` macro that each DLL invokes. It is still `global_asm!`, so not exported (D11), and with an argument it jumps to a Rust function.
+
+**Where System32 is.** The CLI's `--system32 DIR` defaults to `../guest/system32` next to the binary, the output of `cargo xtask guest-dlls`. Host CI has no llvm-mingw, so the CLI tests run against `tests/fixtures/ntdll_min.dll`, an ntdll whose entry returns TRUE, plus a hand-assembled guest that calls the broker through the gate.
+
+## D47. `Ldr*` and `NtOpenFile` in the syscall table (M3)
+
+`NtOpenFile` (14, Broker) is `NtCreateFile` with `FILE_OPEN`. `LdrLoadDll` (15), `LdrGetDllHandle` (16) and `LdrGetProcedureAddress` (17) are `Local`. The plan makes them local calls into the loader, and the dispatcher routes by the table, so they take numbers like any other call. They are not syscalls on Windows: `api-status --check` requires an `Ldr*` entry to be `Local` and an ntdll export in the reference, instead of a 10.0.19045 syscall.
+
+## D48. ntdll v0 (M3)
+
+**Scope.** 115 functions plus 14 `Zw*` aliases:
+
+- the 14 syscall stubs and the 3 `Ldr*` stubs;
+- memory helpers;
+- `STRING`/`UNICODE_STRING` functions;
+- ANSI and UTF-8 conversions;
+- integer conversions;
+- errors and last-error/last-status;
+- heaps and critical sections.
+
+Every M3 target not implemented was moved explicitly (the block at the top of the M3 rules in `api/scope.txt`): file and memory calls M3 does not need to M4, `Rtlp*CriticalSection` waits to M6, `RtlCopyMappedMemory` (it catches faults) to M7, the OEM code page to M8, and the rest to `later` or `wontfix`. Functions that cover only part of their Windows surface in M3 are `partial` in `api/status.txt`, with what is missing.
+
+**The `rtl` crate.** The logic is in `crates/rtl`, which is `no_std` with no `unsafe`, shared with the guest workspace as `nt-types` is, and unit-tested on the host. ntdll wraps it with guest-pointer access confined to its `ptr.rs`. UTF-16 input is read through iterators, because guest buffers may be unaligned.
+
+**Behaviour, checked under the oracle (`ntdll_rtl`):**
+
+- **ANSI code page.** The ANSI code page is 1252, as under the oracle (`RtlUnicodeToMultiByteN` maps U+20AC to 0x80). Best-fit mappings and the OEM code page come with NLS in M8.
+- **Case.** Case mapping is the Unicode simple mapping on single UTF-16 units. `RtlUpperChar`, and so `RtlUpperString` and case-insensitive `RtlCompareString`, change only `a` to `z`. That was a first guess corrected by the oracle; Wine's tests assert it against Windows.
+- **Errors.** `RtlNtStatusToDosError` was compared entry by entry. The oracle corrected three entries (`STATUS_TIMEOUT` 1460, `STATUS_OBJECT_NAME_EXISTS` 698, `STATUS_NO_SUCH_DEVICE` 433). Customer statuses (bit 29) pass through unchanged, `FACILITY_WIN32` statuses give their low word, and unknown ones give `ERROR_MR_MID_NOT_FOUND`.
+- **UTF-8.** Invalid input becomes U+FFFD with `STATUS_SOME_NOT_MAPPED`. A short buffer gets the whole characters that fit and `STATUS_BUFFER_TOO_SMALL`.
+
+**Heap** (`rtl::heap`):
+
+- Segregated size classes with 16-byte headers and 16-byte aligned blocks: multiples of 16 up to 1 KiB, then four classes per power of two up to 512 KiB.
+- 4 MiB segments, committed 64 KiB at a time. Larger blocks get their own reservation.
+- Free lists per class, with no coalescing.
+- A bad or freed pointer makes `RtlFreeHeap` return FALSE instead of corrupting anything, and `RtlSizeHeap` `(SIZE_T)-1`.
+- Heaps in caller-supplied memory are refused, and so is `HEAP_CREATE_ENABLE_EXECUTE` (W+X).
+- The process's heaps are listed in a fixed table of 64 for `RtlGetProcessHeaps`.
+- Nothing is serialized until M6 adds threads.
+
+**Critical sections** use the classic layout: `LockCount` is -1 when free, then `OwningThread` and `RecursionCount`. With one thread a contended `Enter` can only mean corruption, so it terminates with `STATUS_NOT_IMPLEMENTED` instead of hanging. M6 adds waiting.
+
+**`Zw*` aliases** are `ZwX = NtX` lines in `exports.def`. `guest-build` emits them as `.drectve` `-export:` directives, like forwarders (D12).
+
+## D49. Self-checking cases for what the oracle lacks (M3)
+
+Wine 11.20 does not export `RtlInitStringEx`, `RtlInitUTF8String(Ex)`, `RtlFreeUTF8String`, `RtlUTF8StringToUnicodeString`, `RtlUnicodeStringToUTF8String`, `RtlIsZeroMemory`, `RtlValidateUnicodeString` or `RtlGetCriticalSectionRecursionCount`. It also ignores `RtlFindCharInUnicodeString`'s documented case-insensitive flag. So no golden can be recorded for them.
+
+A conformance case may say `oracle = no`. Its program checks its own results against the documented Windows behaviour, prints `FAIL <check>` for each failure, and exits with the number of failures. `cargo xtask oracle` skips it, and `cargo xtask conformance` requires exit 0. That is an assertion-based test, not a hand-written golden, so the rule that goldens come only from the oracle stands. `ntdll_selfcheck` is the first such case.
+
+## D50. The `minwine run` work directory (M3)
+
+`C:\work` is a fresh directory under the host's temp dir, removed when `run` returns. `--keep` keeps it and prints its path. `--work-dir DIR` uses an existing directory and never removes it; `cargo xtask conformance` passes the directory it compares with the goldens. Until M7 replaces the fault stopgap (D38), a guest that faults exits from the signal handler, which leaves the temporary directory behind.
+
+## D51. The decoder fuzz target (M3)
+
+`fuzz/fuzz_targets/nt_decode.rs` runs both decoders (`nt_abi::decode` and `nt_abi::local::decode`) on a `RawCall` built from the input, against mock memory with two input-filled regions: one low, one ending at the top of the address space. Arguments are mostly pointers into those regions, so `OBJECT_ATTRIBUTES`, `UNICODE_STRING` and the in/out pointers are parsed. Most calls are real numbers with the right argc, the rest anything. Copy-out runs on replies built from the decoded output pointers. Like `pe_parse`, it runs with `--debug-assertions`, and the CI fuzz job runs it for 10 minutes.

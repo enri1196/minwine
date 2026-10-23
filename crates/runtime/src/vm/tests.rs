@@ -191,3 +191,26 @@ fn nothing_is_ever_mapped_write_execute() {
     vm.protect(a, 0x1000, Protect::ExecuteRead).unwrap();
     assert!(vm.host.protects.iter().all(|(_, _, p)| !(p.writable() && p.executable())));
 }
+
+#[test]
+fn partial_release_splits_the_reservation() {
+    let mut vm = vm();
+    let a = vm.reserve(None, 0x4_0000, MemType::Private, Protect::ReadWrite).unwrap();
+    vm.commit(a, 0x4_0000, Protect::ReadWrite).unwrap();
+    vm.release_range(a + 0x1_0000, 0x1_0000).unwrap();
+    assert_eq!(vm.query(a).unwrap().region_size, 0x1_0000, "the lower piece keeps its base");
+    let q = vm.query(a + 0x1_0000).unwrap();
+    assert_eq!((q.state, q.region_size), (State::Free, 0x1_0000));
+    let q = vm.query(a + 0x2_8000).unwrap();
+    assert_eq!((q.allocation_base, q.state), (a + 0x2_0000, State::Committed(Protect::ReadWrite)));
+    assert_eq!(vm.host.prot(a + 0x1_0000), None, "the hole is unmapped");
+    assert!(vm.contains_range(a, a + 0x1_0000));
+    assert!(!vm.contains_range(a, a + 0x1_0001), "the hole is not guest memory any more");
+    // The hole is a free granule again.
+    assert_eq!(vm.reserve(Some(a + 0x1_0000), 0x1_0000, MemType::Private, Protect::ReadWrite).unwrap(), a + 0x1_0000);
+    assert!(vm.contains_range(a, a + 0x4_0000), "adjacent reservations");
+    assert_eq!(vm.release_range(a, 0x2_0000), Err(VmError::NotReserved { addr: a }));
+    vm.release_range(a + 0x2_0000, 0x2_0000).unwrap();
+    assert_eq!(vm.region_at(a + 0x2_0000), None);
+    assert_eq!(vm.region_at(a + 0x1_0010), Some((a + 0x1_0000, 0x1_0000, MemType::Private)));
+}

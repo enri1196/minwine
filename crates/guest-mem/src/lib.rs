@@ -11,7 +11,7 @@
 
 use std::marker::PhantomData;
 use std::ops::Range;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use nt_types::NtStatus;
 
@@ -178,6 +178,34 @@ impl GuestMemory for VecMemory {
     }
 }
 
+/// The guest regions a phase-1 [`ProcessVmMemory`] may touch. The VA
+/// manager's reservations change while the guest runs, so the set is
+/// consulted on every access (plan §4.3).
+pub trait GuestRegions: Send + Sync + std::fmt::Debug {
+    /// Does `addr..end` lie in guest regions? Adjacent regions may be
+    /// crossed, as real memory allows.
+    fn contains(&self, addr: u64, end: u64) -> bool;
+}
+
+/// A fixed list of ranges.
+impl GuestRegions for Vec<Range<u64>> {
+    fn contains(&self, addr: u64, end: u64) -> bool {
+        let mut at = addr;
+        // Each step moves `at` to the end of a range that holds it, so this
+        // ends after at most `self.len()` steps.
+        for _ in 0..=self.len() {
+            if at >= end {
+                return true;
+            }
+            match self.iter().find(|r| r.start <= at && at < r.end) {
+                Some(r) => at = r.end,
+                None => return false,
+            }
+        }
+        at >= end
+    }
+}
+
 /// Production guest memory: `process_vm_readv`/`process_vm_writev` against a
 /// pid. In phase 1 the pid is our own and `regions` restricts access to the
 /// guest ranges recorded by the VA manager, so a guest pointer into host
@@ -185,7 +213,7 @@ impl GuestMemory for VecMemory {
 #[derive(Debug)]
 pub struct ProcessVmMemory {
     pid: u32,
-    regions: Option<Vec<Range<u64>>>,
+    regions: Option<Arc<dyn GuestRegions>>,
 }
 
 impl ProcessVmMemory {
@@ -194,16 +222,22 @@ impl ProcessVmMemory {
         Self { pid, regions: None }
     }
 
-    /// Access only `regions` of `pid` (phase 1: our own pid).
+    /// Access only the fixed `regions` of `pid`.
     pub fn restricted(pid: u32, regions: impl IntoIterator<Item = Range<u64>>) -> Self {
-        Self { pid, regions: Some(regions.into_iter().collect()) }
+        Self::with_regions(pid, Arc::new(regions.into_iter().collect::<Vec<_>>()))
+    }
+
+    /// Access only what `regions` contains at the time of each access
+    /// (phase 1: our own pid, restricted to the VA manager's regions).
+    pub fn with_regions(pid: u32, regions: Arc<dyn GuestRegions>) -> Self {
+        Self { pid, regions: Some(regions) }
     }
 
     fn check(&self, addr: u64, len: usize) -> Result<(), MemError> {
         let end = end_of(addr, len)?;
         match &self.regions {
             None => Ok(()),
-            Some(rs) if rs.iter().any(|r| addr >= r.start && end <= r.end) => Ok(()),
+            Some(rs) if rs.contains(addr, end) => Ok(()),
             Some(_) => Err(MemError::Fault { addr, len: len as u64 }),
         }
     }
@@ -278,6 +312,16 @@ mod tests {
         assert!(m.read_vec(base, 32).is_ok());
         assert!(m.read_vec(base, 33).is_err(), "outside the guest region");
         assert!(m.read_vec(base + 32, 1).is_err());
+    }
+
+    #[test]
+    fn region_lists_allow_adjacent_ranges_only() {
+        let r: Vec<Range<u64>> = vec![0x3000..0x4000, 0x1000..0x2000, 0x2000..0x3000, 0x5000..0x6000];
+        assert!(r.contains(0x1800, 0x3800), "three adjacent ranges");
+        assert!(!r.contains(0x3800, 0x5800), "a hole between them");
+        assert!(!r.contains(0x0, 0x10));
+        assert!(r.contains(0x5000, 0x6000));
+        assert!(!r.contains(0x5000, 0x6001));
     }
 
     #[test]

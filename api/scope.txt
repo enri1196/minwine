@@ -49,6 +49,22 @@ plan api-ms-win-*|ext-ms-win-*           *                                  late
 plan ntdll.dll Wow64*|RtlWow64*|*Wow64*                                     wontfix
 plan ntdll.dll Nt*UserProcess|Zw*UserProcess|Nt*CreateProcess*|Zw*CreateProcess*   later
 
+# Moved out of M3 when M3 finished (D48). First match wins, so these come
+# before the M3 rules: what M3 does not need goes to the milestone that
+# uses it, the rest to later or wontfix.
+plan ntdll.dll NtDeleteFile|ZwDeleteFile|NtFlushBuffersFile|ZwFlushBuffersFile|NtQueryAttributesFile|ZwQueryAttributesFile|NtQueryFullAttributesFile|ZwQueryFullAttributesFile|NtQueryDirectoryFile|ZwQueryDirectoryFile|NtQueryVolumeInformationFile|ZwQueryVolumeInformationFile|NtLockFile|ZwLockFile|NtUnlockFile|ZwUnlockFile   M4
+plan ntdll.dll NtLockVirtualMemory|ZwLockVirtualMemory|NtUnlockVirtualMemory|ZwUnlockVirtualMemory|RtlConsoleMultiByteToUnicodeN   M4
+plan ntdll.dll RtlpWaitForCriticalSection|RtlpUnWaitCriticalSection|RtlpNotOwnerCriticalSection   M6
+plan ntdll.dll RtlCopyMappedMemory                                          M7
+plan ntdll.dll Rtl*Oem*|RtlUnicodeToOemN|RtlUpcaseUnicodeToOemN               M8
+plan ntdll.dll NtCancelIoFile|ZwCancelIoFile|NtCancelSynchronousIoFile|ZwCancelSynchronousIoFile|NtDeviceIoControlFile|ZwDeviceIoControlFile|NtFsControlFile|ZwFsControlFile|NtNotifyChangeDirectoryFile|ZwNotifyChangeDirectoryFile   later
+plan ntdll.dll NtQueryEaFile|ZwQueryEaFile|NtSetEaFile|ZwSetEaFile|NtCreateNamedPipeFile|ZwCreateNamedPipeFile|NtCreateMailslotFile|ZwCreateMailslotFile|Nt*Profile|Zw*Profile   later
+plan ntdll.dll NtReadVirtualMemory|ZwReadVirtualMemory|NtWriteVirtualMemory|ZwWriteVirtualMemory|NtFlushVirtualMemory|ZwFlushVirtualMemory|NtSetInformationVirtualMemory|ZwSetInformationVirtualMemory   later
+plan ntdll.dll RtlConvertSidToUnicodeString|RtlLengthSidAsUnicodeString|RtlCopyMemoryNonTemporal|RtlFillMemoryNonTemporal|RtlCopyMemoryStreamTo|RtlFindUnicodeSubstring|RtlMultiAppendUnicodeStringBuffer|Rtl*codeUnicodeString   later
+plan ntdll.dll RtlCompactHeap|RtlCreateTagHeap|RtlDetectHeapLeaks|RtlEnumProcessHeaps|RtlExtendHeap|RtlFlushHeaps|RtlGetUserInfoHeap|RtlHeapTrkInitialize|RtlMultipleAllocateHeap|RtlMultipleFreeHeap|RtlProtectHeap|RtlQueryProcessHeapInformation|RtlQueryTagHeap|RtlSetUser*Heap|RtlUsageHeap|RtlValidateProcessHeaps|RtlWalkHeap|RtlZeroHeap   later
+plan ntdll.dll RtlCheckForOrphanedCriticalSections|RtlEnableEarlyCriticalSectionEventCreation|RtlQueryCriticalSectionOwner|RtlUpdateClonedCriticalSection   later
+plan ntdll.dll NtCreatePagingFile|ZwCreatePagingFile|NtQueryQuotaInformationFile|ZwQueryQuotaInformationFile|NtSetQuotaInformationFile|ZwSetQuotaInformationFile|NtSetVolumeInformationFile|ZwSetVolumeInformationFile   wontfix
+
 # M3: gateway v0, Rtl basics (plan M3)
 plan ntdll.dll NtTerminateProcess|ZwTerminateProcess                        M3
 plan ntdll.dll NtClose|ZwClose                                              M3

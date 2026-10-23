@@ -181,6 +181,10 @@ fn process_parameters_layout() {
     assert_eq!(u64_at(&b, pp::ENVIRONMENT), 0x6_0000);
     assert_eq!(u64_at(&b, pp::ENVIRONMENT_SIZE), 0x40);
     assert_eq!(u64_at(&b, pp::CURRENT_DIRECTORY_HANDLE), 0);
+    let mut p = p;
+    p.current_directory_handle = Handle(0x10);
+    let b = process_parameters(&p, base).unwrap();
+    assert_eq!(u64_at(&b, pp::CURRENT_DIRECTORY_HANDLE), 0x10);
     assert_eq!(unicode_at(&b, base, pp::CURRENT_DIRECTORY_DOS_PATH), (r"C:\work\".into(), 520));
     assert_eq!(unicode_at(&b, base, pp::IMAGE_PATH_NAME).0, r"C:\app\t.exe");
     assert_eq!(unicode_at(&b, base, pp::COMMAND_LINE).0, r"C:\app\t.exe a");
@@ -261,27 +265,29 @@ fn kuser_shared_data_version_fields() {
 }
 
 #[test]
-fn m2_accepts_a_freestanding_exe() {
-    let (image, mapped) = fixture("min.exe");
-    assert_eq!(check_m2_image(&mapped, &image), Ok(()));
+fn accepts_executables_with_and_without_imports() {
+    let (image, _) = fixture("min.exe");
+    assert_eq!(check_image(&image, "min.exe", false), Ok(()));
+    let (image, _) = fixture("fixexe.exe");
+    assert_eq!(check_image(&image, "fixexe.exe", false), Ok(()), "imports bind from M3 (D46)");
 }
 
 #[test]
-fn m2_refuses_images_with_a_tls_directory() {
-    let (mut image, mapped) = fixture("min.exe");
+fn refuses_images_with_a_tls_directory() {
+    let (mut image, _) = fixture("min.exe");
     image.dirs.tls = Some(pe::Dir { rva: 0x2000, size: 40 });
-    let e = check_m2_image(&mapped, &image).unwrap_err();
+    let e = check_image(&image, "min.exe", false).unwrap_err();
     assert_eq!(e, LoadError::StaticTlsUnsupported);
     assert!(e.to_string().contains("static TLS arrives in M4"), "{e}");
 }
 
 #[test]
-fn m2_refuses_imports_dlls_and_managed_images() {
-    let (image, mapped) = fixture("fixexe.exe");
-    assert_eq!(check_m2_image(&mapped, &image), Err(LoadError::ImportsUnsupported("fixdll.dll".into())));
-    let (image, mapped) = fixture("fixdll.dll");
-    assert_eq!(check_m2_image(&mapped, &image), Err(LoadError::NotAnExecutable));
-    let (mut image, mapped) = fixture("min.exe");
+fn refuses_the_wrong_kind_and_managed_images() {
+    let (image, _) = fixture("fixdll.dll");
+    assert_eq!(check_image(&image, "fixdll.dll", false), Err(LoadError::NotAnExecutable));
+    let (image, _) = fixture("min.exe");
+    assert_eq!(check_image(&image, "min.exe", true), Err(LoadError::NotADll("min.exe".into())));
+    let (mut image, _) = fixture("min.exe");
     image.dirs.clr = Some(pe::Dir { rva: 0x2000, size: 0x48 });
-    assert_eq!(check_m2_image(&mapped, &image), Err(LoadError::Managed));
+    assert_eq!(check_image(&image, "min.exe", false), Err(LoadError::Managed));
 }

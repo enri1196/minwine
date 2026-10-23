@@ -5,25 +5,42 @@
 //!   per-page protections, `MAP_FIXED_NOREPLACE` only, never W+X),
 //!   KUSER_SHARED_DATA and gate page mapping, image mapping, guest and host
 //!   stacks, PEB/TEB/process parameters ([`process`]), and entry ([`run`]).
-//! - M3: dispatcher behind the gate: `Local` calls handled here, `Broker`
-//!   calls sent through `NtGateway`, unknown numbers return
-//!   `STATUS_NOT_IMPLEMENTED`; `catch_unwind` around every call.
+//! - M3: the dispatcher behind the gate ([`dispatch`]): `Local` calls are
+//!   handled here (the virtual-memory calls in [`local`], the `Ldr*` calls
+//!   in [`modules`]), `Broker` calls go through `NtGateway`, unknown
+//!   numbers return `STATUS_NOT_IMPLEMENTED`; `sys::gate` runs it inside
+//!   `catch_unwind`. The process starts with ntdll loaded and initialized,
+//!   and the exe's imports bound (D46).
 //! - M6: thread creation mechanics, `NtWaitForAlertByThreadId` /
 //!   `NtAlertThreadByThreadId` on futex.
 //!
 //! All raw operations go through `sys`; this crate stays `forbid(unsafe)`.
 
 use std::fmt;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 
+use broker::{AllowAll, Broker, Roots, Streams, SystemInfo, Vfs};
+use gateway::{CallCtx, InProcessGateway};
+use guest_mem::{GuestMemory, ProcessVmMemory};
 use loader::LoadError;
+use nt_abi::Limits;
 use nt_types::layout::{GUEST_END, GUEST_START};
+use nt_types::{Handle, NtStatus};
+use sys::entry::GuestReturn;
 
+pub mod client;
+pub mod dispatch;
+pub mod local;
+pub mod modules;
 pub mod process;
 pub mod vm;
 
 #[cfg(test)]
 mod testing;
 
+pub use dispatch::Runtime;
 pub use process::{Process, ProcessSpec};
 use vm::{Host, HostError, Protect, Vm, VmError};
 
@@ -43,6 +60,8 @@ pub enum RunError {
     StackTooLarge(u64),
     /// A host operation (stacks, signals, GS) failed.
     Host { what: &'static str, err: String },
+    /// A broker request for the process itself failed.
+    Status { what: String, status: NtStatus },
 }
 
 impl fmt::Display for RunError {
@@ -57,6 +76,7 @@ impl fmt::Display for RunError {
                 process::MAX_STACK_RESERVE
             ),
             RunError::Host { what, err } => write!(f, "{what}: {err}"),
+            RunError::Status { what, status } => write!(f, "{what}: {status}"),
         }
     }
 }
@@ -134,17 +154,21 @@ impl Host for LinuxHost {
 /// What `minwine run` runs.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunConfig {
-    pub exe: Vec<u8>,
+    /// The exe's file name; the exe is `C:\app\<file_name>`.
     pub file_name: String,
     pub args: Vec<String>,
     pub env: Vec<(String, String)>,
+    /// Host directories behind `C:\app`, `C:\Windows\System32` and
+    /// `C:\work` (plan §4.4).
+    pub app_dir: PathBuf,
+    pub system32: PathBuf,
+    pub work_dir: PathBuf,
 }
 
 /// A guest thread's host-side resources.
 #[derive(Debug)]
 pub struct Thread {
-    /// The stack the gate switches to (plan §4.2). Allocated with the
-    /// thread; used from M3, when the gate exists.
+    /// The stack the gate switches to (plan §4.2).
     pub host_gate_stack: sys::mm::HostStack,
 }
 
@@ -152,27 +176,88 @@ fn host_err(what: &'static str) -> impl FnOnce(std::io::Error) -> RunError {
     move |e| RunError::Host { what, err: e.to_string() }
 }
 
-/// Build the process on this thread and call its entry point. Returns the
-/// entry point's return value, which is the process exit code. A fault in
-/// the guest never returns: the stopgap handlers exit the process (M2,
+/// The VA manager's reservations, as the regions phase-1 guest memory may
+/// touch (plan §4.3).
+#[derive(Debug)]
+pub struct VmRegions<H>(pub Arc<Mutex<Vm<H>>>);
+
+impl<H: Host + Send + std::fmt::Debug> guest_mem::GuestRegions for VmRegions<H> {
+    fn contains(&self, addr: u64, end: u64) -> bool {
+        self.0.lock().is_ok_and(|vm| vm.contains_range(addr, end))
+    }
+}
+
+/// `DLL_PROCESS_ATTACH`.
+const DLL_PROCESS_ATTACH: u64 = 1;
+
+/// Build the process on this thread and run it: ntdll's process
+/// initialization, then the exe's entry point. Returns the exit code: the
+/// entry point's return value, or the `NtTerminateProcess` status. A fault
+/// in the guest never returns: the stopgap handlers exit the process (M2,
 /// until M7).
 pub fn run(cfg: RunConfig) -> Result<u32, RunError> {
     sys::mm::claim_guest_range(GUEST_START, GUEST_END).map_err(|e| RunError::GuestRange(e.to_string()))?;
-    let mut vm = Vm::new(LinuxHost::new(), GUEST_START, GUEST_END);
+    let vm = Arc::new(Mutex::new(Vm::new(LinuxHost::new(), GUEST_START, GUEST_END)));
+    let mem: Arc<dyn GuestMemory> =
+        Arc::new(ProcessVmMemory::with_regions(std::process::id(), Arc::new(VmRegions(vm.clone()))));
+    let roots = Roots { system32: &cfg.system32, app: &cfg.app_dir, work: &cfg.work_dir };
+    let vfs = Vfs::new(&roots).map_err(host_err("opening the virtual file system"))?;
+    let number_of_processors = std::thread::available_parallelism().map_or(1, |n| n.get() as u32);
+    let system = SystemInfo { number_of_processors, physical_pages: SystemInfo::DEFAULT_PHYSICAL_PAGES };
+    let broker = Broker::new(Box::new(AllowAll), Streams::host(), vfs, system);
+    let gw = Arc::new(InProcessGateway::new(broker, mem.clone(), Limits::default()));
+    let ctx = CallCtx { pid: std::process::id(), tid: sys::thread::gettid() };
+    let rt = Rc::new(Runtime::new(vm, gw.clone(), mem, ctx));
+
+    rt.with_vm(|vm| process::map_fixed_pages(vm, sys::gate::gate_entry_address()))?;
+    let image_path = loader::process::image_path(&cfg.file_name)?;
+    let exe = rt
+        .read_file(&format!(r"\??\{image_path}"))
+        .map_err(|status| RunError::Status { what: format!("reading {image_path}"), status })?;
+    let (image, base) = rt.load_process_modules(&cfg.file_name, &exe)?;
+    let cwd = rt
+        .open_directory(loader::process::WORK_DIR)
+        .map_err(|status| RunError::Status { what: "opening the current directory".into(), status })?;
+    let (process_id, thread_id) = gw.setup(|b| (b.process_id(), b.main_thread_id()));
     let spec = ProcessSpec {
-        exe: cfg.exe,
         file_name: cfg.file_name,
         args: cfg.args,
         env: cfg.env,
-        process_id: process::PROCESS_ID,
-        thread_id: process::MAIN_THREAD_ID,
-        number_of_processors: std::thread::available_parallelism().map_or(1, |n| n.get() as u32),
+        process_id,
+        thread_id,
+        number_of_processors,
+        std_handles: [Handle::STD_INPUT, Handle::STD_OUTPUT, Handle::STD_ERROR],
+        current_directory: cwd,
     };
-    let p = process::build(&mut vm, &spec)?;
-    let _thread =
+    let p = rt.with_vm(|vm| process::build(vm, &spec, &process::ExeInfo::new(&image, base)))?;
+    gw.setup(|b| b.set_peb(p.peb));
+
+    let thread =
         Thread { host_gate_stack: sys::mm::HostStack::new(HOST_GATE_STACK_SIZE).map_err(host_err("host gate stack"))? };
+    let dispatcher = rt.clone();
+    let _gate = sys::gate::install(&thread.host_gate_stack, Rc::new(move |call| dispatcher.dispatch(call)));
     let _alt_stack = sys::signals::install_fault_handlers().map_err(host_err("fault handlers"))?;
     sys::thread::set_gs_base(p.teb).map_err(host_err("setting the GS base"))?;
-    sys::entry::enter_guest(p.entry, p.stack_base, p.peb)
-        .map_err(|e| RunError::Host { what: "entering the guest", err: e.to_string() })
+    let enter = |entry, args| {
+        sys::entry::enter_guest(entry, p.stack_base, args)
+            .map_err(|e| RunError::Host { what: "entering the guest", err: e.to_string() })
+    };
+
+    // ntdll's process initialization (the process heap), in place of the
+    // DllMain calls M4 adds for every DLL.
+    if let Some(ntdll) = rt.ntdll_entry() {
+        match enter(ntdll.1, [ntdll.0, DLL_PROCESS_ATTACH, p.peb])? {
+            GuestReturn::Exited(code) => return Ok(code),
+            GuestReturn::Returned(0) => {
+                return Err(RunError::Host {
+                    what: "initializing ntdll.dll",
+                    err: "its entry point returned FALSE".into(),
+                });
+            }
+            GuestReturn::Returned(_) => {}
+        }
+    }
+    match enter(p.entry, [p.peb, 0, 0])? {
+        GuestReturn::Returned(code) | GuestReturn::Exited(code) => Ok(code),
+    }
 }

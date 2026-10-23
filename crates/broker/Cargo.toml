@@ -9,9 +9,8 @@ publish.workspace = true
 [dependencies]
 nt-types.workspace = true
 nt-abi.workspace = true
-
-[dev-dependencies]
 guest-mem.workspace = true
+sys.workspace = true
 
 [lints]
 workspace = true

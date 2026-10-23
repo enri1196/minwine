@@ -5,8 +5,10 @@
 //! rely on. Rules:
 //!
 //! - Never renumber or reuse a number. Retired calls keep their slot.
-//! - Every entry's name must exist in `api/reference/nt-syscalls-x64.tsv`
+//! - Every `Nt*` entry's name must exist in `api/reference/nt-syscalls-x64.tsv`
 //!   (checked by `cargo xtask api-status --check`).
+//! - `Ldr*` entries are the loader's `Local` calls (plan M3). They are not
+//!   syscalls on Windows, so their names must be ntdll exports instead.
 //! - `argc` is the exact Win64 argument count of the Nt function. The decoder
 //!   rejects a `RawCall` whose `argc` differs.
 
@@ -112,6 +114,10 @@ syscalls! {
     11 NtFreeVirtualMemory          Local   4;
     12 NtProtectVirtualMemory       Local   5;
     13 NtQueryVirtualMemory         Local   6;
+    14 NtOpenFile                   Broker  6;
+    15 LdrLoadDll                   Local   4;
+    16 LdrGetDllHandle              Local   4;
+    17 LdrGetProcedureAddress       Local   4;
 }
 
 impl Sysno {
@@ -140,7 +146,12 @@ mod tests {
         for (i, a) in SYSCALLS.iter().enumerate() {
             assert!(a.nr as u32 != 0, "0 is reserved as invalid");
             assert!(a.argc as usize <= MAX_ARGS, "{} has too many args", a.name);
-            assert!(a.name.starts_with("Nt"), "{} must be an Nt* name", a.name);
+            match a.class {
+                Class::Broker => assert!(a.name.starts_with("Nt"), "{} must be an Nt* name", a.name),
+                Class::Local => {
+                    assert!(a.name.starts_with("Nt") || a.name.starts_with("Ldr"), "{} must be Nt* or Ldr*", a.name)
+                }
+            }
             for b in &SYSCALLS[i + 1..] {
                 assert_ne!(a.nr as u32, b.nr as u32, "duplicate number");
                 assert_ne!(a.name, b.name, "duplicate name");
