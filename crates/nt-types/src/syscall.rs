@@ -9,6 +9,9 @@
 //!   (checked by `cargo xtask api-status --check`).
 //! - `Ldr*` entries are the loader's `Local` calls (plan M3). They are not
 //!   syscalls on Windows, so their names must be ntdll exports instead.
+//! - `Minwine*` entries are private `Local` calls of the runtime, made by
+//!   code the loader generates (M4: the fail-closed import thunks, D54).
+//!   ntdll never exports them, and no Windows name exists for them.
 //! - `argc` is the exact Win64 argument count of the Nt function. The decoder
 //!   rejects a `RawCall` whose `argc` differs.
 
@@ -118,6 +121,26 @@ syscalls! {
     15 LdrLoadDll                   Local   4;
     16 LdrGetDllHandle              Local   4;
     17 LdrGetProcedureAddress       Local   4;
+    18 LdrUnloadDll                 Local   1;
+    19 LdrShutdownProcess           Local   0;
+    20 LdrAddRefDll                 Local   2;
+    21 LdrDisableThreadCalloutsForDll Local 1;
+    22 MinwineFailClosedThunk       Local   1;
+    23 NtQuerySystemTime            Local   1;
+    24 NtQueryPerformanceCounter    Local   2;
+    25 NtFlushInstructionCache      Local   3;
+    26 NtQueryAttributesFile        Broker  2;
+    27 NtQueryFullAttributesFile    Broker  2;
+    28 NtQueryDirectoryFile         Broker  11;
+    29 NtQueryDirectoryFileEx       Broker  10;
+    30 NtDeleteFile                 Broker  1;
+    31 NtFlushBuffersFile           Broker  2;
+    32 NtQueryVolumeInformationFile Broker  5;
+    33 NtDuplicateObject            Broker  7;
+    34 NtQueryObject                Broker  5;
+    35 NtSetInformationObject       Broker  4;
+    36 NtLockFile                   Broker  10;
+    37 NtUnlockFile                 Broker  5;
 }
 
 impl Sysno {
@@ -148,9 +171,11 @@ mod tests {
             assert!(a.argc as usize <= MAX_ARGS, "{} has too many args", a.name);
             match a.class {
                 Class::Broker => assert!(a.name.starts_with("Nt"), "{} must be an Nt* name", a.name),
-                Class::Local => {
-                    assert!(a.name.starts_with("Nt") || a.name.starts_with("Ldr"), "{} must be Nt* or Ldr*", a.name)
-                }
+                Class::Local => assert!(
+                    a.name.starts_with("Nt") || a.name.starts_with("Ldr") || a.name.starts_with("Minwine"),
+                    "{} must be Nt*, Ldr* or Minwine*",
+                    a.name
+                ),
             }
             for b in &SYSCALLS[i + 1..] {
                 assert_ne!(a.nr as u32, b.nr as u32, "duplicate number");

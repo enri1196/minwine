@@ -479,8 +479,25 @@ mod local_calls {
         let c = RawCall::new(Sysno::LdrLoadDll, &[0, 0, NAME, OUT]);
         assert_eq!(
             local::decode(&c, &m),
-            Ok(LocalRequest::LoadDll { name: wide("ntdll.dll"), handle_out: GuestPtr::new(OUT) })
+            Ok(LocalRequest::LoadDll {
+                search_flags: None,
+                characteristics: 0,
+                name: wide("ntdll.dll"),
+                handle_out: GuestPtr::new(OUT)
+            })
         );
+        // DllPath with bit 0 carries LOAD_LIBRARY_SEARCH_* flags; a search
+        // path pointer is ignored. DllCharacteristics is read when given.
+        m.write_u32(BASE + 16, 2).unwrap();
+        let c = RawCall::new(Sysno::LdrLoadDll, &[0x801, BASE + 16, NAME, OUT]);
+        assert!(matches!(
+            local::decode(&c, &m),
+            Ok(LocalRequest::LoadDll { search_flags: Some(0x800), characteristics: 2, .. })
+        ));
+        let c = RawCall::new(Sysno::LdrLoadDll, &[NAME, 0, NAME, OUT]);
+        assert!(matches!(local::decode(&c, &m), Ok(LocalRequest::LoadDll { search_flags: None, .. })));
+        let c = RawCall::new(Sysno::LdrLoadDll, &[0, 0xdead_0000, NAME, OUT]);
+        assert_eq!(local::decode(&c, &m), Err(NtStatus::ACCESS_VIOLATION), "unreadable DllCharacteristics");
         let c = RawCall::new(Sysno::LdrGetDllHandle, &[1, 0, NAME, OUT]);
         assert!(matches!(local::decode(&c, &m), Ok(LocalRequest::GetDllHandle { .. })));
         // Null name, null or misaligned output.
@@ -515,5 +532,37 @@ mod local_calls {
         m.write(NAME + 0x80, &[7, 0, 8, 0]).unwrap();
         m.write_u64(NAME + 0x88, 0xdead_0000).unwrap();
         assert_eq!(local::decode(&c, &m), Err(NtStatus::ACCESS_VIOLATION));
+    }
+
+    #[test]
+    fn m4_local_calls() {
+        let m = lmem();
+        let d = |nr, args: &[u64]| local::decode(&RawCall::new(nr, args), &m);
+        assert_eq!(d(Sysno::LdrUnloadDll, &[0x1234]), Ok(LocalRequest::UnloadDll { base: 0x1234 }));
+        assert_eq!(d(Sysno::LdrShutdownProcess, &[]), Ok(LocalRequest::ShutdownProcess));
+        assert_eq!(
+            d(Sysno::LdrAddRefDll, &[0xFFFF_FFFF_0000_0001, 8]),
+            Ok(LocalRequest::AddRefDll { flags: 1, base: 8 }),
+            "ULONG flags are truncated"
+        );
+        assert_eq!(d(Sysno::LdrDisableThreadCalloutsForDll, &[8]), Ok(LocalRequest::DisableThreadCallouts { base: 8 }));
+        assert_eq!(d(Sysno::MinwineFailClosedThunk, &[0x1_0000_0007]), Ok(LocalRequest::FailClosedThunk { id: 7 }));
+        assert_eq!(
+            d(Sysno::NtQuerySystemTime, &[BASE + 4]),
+            Ok(LocalRequest::QuerySystemTime { time_out: GuestPtr::new(BASE + 4) })
+        );
+        assert_eq!(
+            d(Sysno::NtQueryPerformanceCounter, &[BASE, 0]),
+            Ok(LocalRequest::QueryPerformanceCounter { counter_out: GuestPtr::new(BASE), frequency_out: None })
+        );
+        assert_eq!(
+            d(Sysno::NtFlushInstructionCache, &[u64::MAX, 0, 0]),
+            Ok(LocalRequest::FlushInstructionCache { process: Handle::CURRENT_PROCESS })
+        );
+        // Null and misaligned outputs.
+        assert_eq!(d(Sysno::NtQuerySystemTime, &[0]), Err(NtStatus::ACCESS_VIOLATION));
+        assert_eq!(d(Sysno::NtQuerySystemTime, &[BASE + 2]), Err(NtStatus::DATATYPE_MISALIGNMENT));
+        assert_eq!(d(Sysno::NtQueryPerformanceCounter, &[0, BASE]), Err(NtStatus::ACCESS_VIOLATION));
+        assert_eq!(d(Sysno::NtQueryPerformanceCounter, &[BASE, BASE + 1]), Err(NtStatus::DATATYPE_MISALIGNMENT));
     }
 }

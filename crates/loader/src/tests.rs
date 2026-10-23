@@ -135,3 +135,21 @@ fn forwarder_cycles_fail() {
     let top = format!("F{MAX_FORWARDER_DEPTH}");
     assert_eq!(t.resolve("app.exe", "c.dll", &name(&top)).unwrap().1, 0x3000_1234);
 }
+
+#[test]
+fn init_order_puts_imports_first_and_breaks_cycles() {
+    let deps = |m: &str| -> Vec<String> {
+        match m {
+            "exe" => vec!["a.dll".into(), "b.dll".into()],
+            "a.dll" => vec!["k32.dll".into(), "b.dll".into()],
+            "b.dll" => vec!["k32.dll".into(), "a.dll".into()],
+            "k32.dll" => vec!["kb.dll".into()],
+            _ => vec![],
+        }
+    };
+    let none = |_: &str| false;
+    assert_eq!(init_order("exe", deps, none), ["kb.dll", "k32.dll", "b.dll", "a.dll", "exe"]);
+    let done = |m: &str| m == "k32.dll" || m == "kb.dll";
+    assert_eq!(init_order("a.dll", deps, done), ["b.dll", "a.dll"]);
+    assert!(init_order("k32.dll", deps, done).is_empty());
+}

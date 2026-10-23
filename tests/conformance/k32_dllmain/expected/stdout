@@ -1,0 +1,30 @@
+tlsdll: tls callback reason 1 reserved=null
+tlsdll: callback module is ours yes
+tlsdll: DllMain reason 1 reserved=set
+tlsdll: instance is ours yes
+tlsdll: counter at attach 42
+exe: tls callback reason 1 reserved=null
+exe: callback module is ours yes
+exe: entry
+exe: tlsdll_next 42 43
+exe: own counter 100 101
+dyndll: DllMain reason 1 reserved=null
+dyndll: DisableThreadLibraryCalls yes err=0
+exe: LoadLibrary yes
+exe: second LoadLibrary is the same module yes
+exe: dyn_add(1, 2) 10 dyn_value 7
+exe: GetProcAddress missing no err=127
+exe: first FreeLibrary yes err=127
+exe: still loaded yes
+exe: second FreeLibrary
+dyndll: DllMain reason 0 reserved=null
+exe: second FreeLibrary yes err=127
+exe: loaded after free no err=126
+dyndll: DllMain reason 1 reserved=null
+dyndll: DisableThreadLibraryCalls yes err=0
+exe: loaded again yes
+exe: exit
+dyndll: DllMain reason 0 reserved=set
+tlsdll: tls callback reason 0 reserved=null
+tlsdll: callback module is ours yes
+tlsdll: DllMain reason 0 reserved=set

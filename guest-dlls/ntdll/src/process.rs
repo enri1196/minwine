@@ -1,0 +1,300 @@
+//! Process-wide state (M4): the PEB lock, process exit, pointer encoding,
+//! the version, processor features, global flags and error modes.
+
+use core::sync::atomic::{AtomicU64, Ordering};
+
+use nt_types::layout::{KUSER_SHARED_DATA, kuser_shared_data as kusd, peb as p, peb_ldr_data};
+use nt_types::{Handle, NtStatus};
+use rtl::version::{self, Version};
+
+use crate::critsec;
+use crate::peb;
+use crate::ptr::{self, addr_of, read_u8, read_u16, read_u32, read_u64, write_u8, write_u16, write_u32, write_u64};
+use crate::stubs;
+
+/// `RTL_USER_PROCESS_PARAMETERS` of the process.
+pub(crate) fn params() -> u64 {
+    read_u64(peb() + p::PROCESS_PARAMETERS as u64)
+}
+
+/// Set up what the process-wide functions need, once the heap exists:
+/// `PEB.FastPebLock` and the TLS bitmaps `PEB.TlsBitmap` and
+/// `PEB.TlsExpansionBitmap` (kernelbase's `TlsAlloc` uses them).
+pub(crate) fn init() -> bool {
+    let peb = peb();
+    let lock = crate::heap::process_alloc(rtl::heap::HEAP_ZERO_MEMORY, nt_types::layout::critical_section::SIZE as u64);
+    let bitmaps = crate::heap::process_alloc(rtl::heap::HEAP_ZERO_MEMORY, 32);
+    if lock == 0 || bitmaps == 0 {
+        return false;
+    }
+    critsec::RtlInitializeCriticalSection(lock);
+    write_u64(peb + p::FAST_PEB_LOCK as u64, lock);
+    write_u32(bitmaps, 64);
+    write_u64(bitmaps + 8, peb + p::TLS_BITMAP_BITS as u64);
+    write_u32(bitmaps + 16, 1024);
+    write_u64(bitmaps + 24, peb + p::TLS_EXPANSION_BITMAP_BITS as u64);
+    write_u64(peb + p::TLS_BITMAP as u64, bitmaps);
+    write_u64(peb + p::TLS_EXPANSION_BITMAP as u64, bitmaps + 16);
+    true
+}
+
+/// `VOID RtlAcquirePebLock(VOID)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlAcquirePebLock() {
+    let lock = read_u64(peb() + p::FAST_PEB_LOCK as u64);
+    if lock != 0 {
+        critsec::RtlEnterCriticalSection(lock);
+    }
+}
+
+/// `VOID RtlReleasePebLock(VOID)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlReleasePebLock() {
+    let lock = read_u64(peb() + p::FAST_PEB_LOCK as u64);
+    if lock != 0 {
+        critsec::RtlLeaveCriticalSection(lock);
+    }
+}
+
+/// `LOGICAL RtlTryAcquirePebLock(VOID)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlTryAcquirePebLock() -> u32 {
+    let lock = read_u64(peb() + p::FAST_PEB_LOCK as u64);
+    if lock == 0 { 1 } else { critsec::RtlTryEnterCriticalSection(lock) as u32 }
+}
+
+/// `VOID RtlExitUserProcess(NTSTATUS ExitStatus)`: the other threads end,
+/// the DLLs get `DLL_PROCESS_DETACH`, then the process ends.
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlExitUserProcess(status: u32) -> ! {
+    stubs::NtTerminateProcess(Handle::NULL.0, status);
+    stubs::LdrShutdownProcess();
+    stubs::NtTerminateProcess(Handle::CURRENT_PROCESS.0, status);
+    guest_common::rt::fail_fast(NtStatus::INTERNAL_ERROR)
+}
+
+/// `BOOLEAN RtlDllShutdownInProgress(VOID)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlDllShutdownInProgress() -> u8 {
+    let ldr = read_u64(peb() + p::LDR as u64);
+    if ldr == 0 { 0 } else { (read_u8(ldr + peb_ldr_data::SHUTDOWN_IN_PROGRESS as u64) != 0) as u8 }
+}
+
+// ------------------------------------------------------------ pointers
+
+static COOKIE: AtomicU64 = AtomicU64::new(0);
+
+/// The process cookie (`ProcessCookie`), fetched once; bit 32 marks it
+/// fetched.
+fn cookie() -> u32 {
+    let c = COOKIE.load(Ordering::Relaxed);
+    if c != 0 {
+        return c as u32;
+    }
+    let mut v = 0u32;
+    let s = stubs::NtQueryInformationProcess(
+        Handle::CURRENT_PROCESS.0,
+        nt_types::memory::PROCESS_COOKIE,
+        addr_of(&mut v),
+        4,
+        0,
+    );
+    if s != 0 {
+        v = 0;
+    }
+    COOKIE.store(v as u64 | 1 << 32, Ordering::Relaxed);
+    v
+}
+
+/// `PVOID RtlEncodePointer(PVOID Ptr)`: rotated by the cookie's low six
+/// bits after an XOR with it, as Windows encodes.
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlEncodePointer(ptr: u64) -> u64 {
+    let c = cookie() as u64;
+    (ptr ^ c).rotate_right((c & 0x3F) as u32)
+}
+
+/// `PVOID RtlDecodePointer(PVOID Ptr)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlDecodePointer(ptr: u64) -> u64 {
+    let c = cookie() as u64;
+    ptr.rotate_left((c & 0x3F) as u32) ^ c
+}
+
+/// `PVOID RtlEncodeSystemPointer(PVOID Ptr)`: XOR with
+/// `KUSER_SHARED_DATA.Cookie`.
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlEncodeSystemPointer(ptr: u64) -> u64 {
+    ptr ^ read_u32(KUSER_SHARED_DATA + kusd::COOKIE as u64) as u64
+}
+
+/// `PVOID RtlDecodeSystemPointer(PVOID Ptr)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlDecodeSystemPointer(ptr: u64) -> u64 {
+    RtlEncodeSystemPointer(ptr)
+}
+
+// ------------------------------------------------------------ version
+
+/// The real version (D9): 10.0.19045, a workstation.
+pub(crate) const VERSION: Version = Version {
+    major: nt_types::layout::OS_MAJOR,
+    minor: nt_types::layout::OS_MINOR,
+    build: nt_types::layout::OS_BUILD,
+    platform: 2,
+    sp_major: 0,
+    sp_minor: 0,
+    // VER_SUITE_SINGLEUSERTS, as the oracle reports.
+    suite: 0x100,
+    product_type: 1,
+};
+
+/// `sizeof(OSVERSIONINFOW)` and `sizeof(OSVERSIONINFOEXW)`.
+pub(crate) const OSVERSIONINFOW_SIZE: u32 = 276;
+pub(crate) const OSVERSIONINFOEXW_SIZE: u32 = 284;
+
+/// Fill an `OSVERSIONINFO(EX)W` at `info` (its size field says which) with
+/// `v`. False for any other size.
+pub(crate) fn fill_version(info: u64, v: &Version) -> bool {
+    let size = read_u32(info);
+    if size != OSVERSIONINFOW_SIZE && size != OSVERSIONINFOEXW_SIZE {
+        return false;
+    }
+    write_u32(info + 4, v.major);
+    write_u32(info + 8, v.minor);
+    write_u32(info + 12, v.build);
+    write_u32(info + 16, v.platform);
+    ptr::fill(info + 20, 256, 0);
+    if size == OSVERSIONINFOEXW_SIZE {
+        write_u16(info + 276, v.sp_major);
+        write_u16(info + 278, v.sp_minor);
+        write_u16(info + 280, v.suite);
+        write_u8(info + 282, v.product_type);
+        write_u8(info + 283, 0);
+    }
+    true
+}
+
+/// Read the fields of an `OSVERSIONINFOEXW` for comparison.
+pub(crate) fn read_version(info: u64) -> Version {
+    Version {
+        major: read_u32(info + 4),
+        minor: read_u32(info + 8),
+        build: read_u32(info + 12),
+        platform: read_u32(info + 16),
+        sp_major: read_u16(info + 276),
+        sp_minor: read_u16(info + 278),
+        suite: read_u16(info + 280),
+        product_type: read_u8(info + 282),
+    }
+}
+
+/// `NTSTATUS RtlGetVersion(PRTL_OSVERSIONINFOW lpVersionInformation)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlGetVersion(info: u64) -> u32 {
+    if fill_version(info, &VERSION) { NtStatus::SUCCESS.to_raw() } else { NtStatus::INVALID_PARAMETER.to_raw() }
+}
+
+/// `VOID RtlGetNtVersionNumbers(PULONG Major, PULONG Minor, PULONG Build)`:
+/// the build has the free-build marker 0xF in its top nibble.
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlGetNtVersionNumbers(major: u64, minor: u64, build: u64) {
+    if major != 0 {
+        write_u32(major, VERSION.major);
+    }
+    if minor != 0 {
+        write_u32(minor, VERSION.minor);
+    }
+    if build != 0 {
+        write_u32(build, VERSION.build | 0xF000_0000);
+    }
+}
+
+/// `NTSTATUS RtlVerifyVersionInfo(PRTL_OSVERSIONINFOEXW VersionInfo, ULONG TypeMask,
+/// ULONGLONG ConditionMask)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlVerifyVersionInfo(info: u64, type_mask: u32, conditions: u64) -> u32 {
+    match version::verify(&VERSION, &read_version(info), type_mask, conditions) {
+        Ok(()) => NtStatus::SUCCESS.to_raw(),
+        Err(s) => s.to_raw(),
+    }
+}
+
+/// `ULONGLONG VerSetConditionMask(ULONGLONG ConditionMask, ULONG TypeMask, UCHAR Condition)`
+#[unsafe(no_mangle)]
+pub extern "system" fn VerSetConditionMask(mask: u64, type_mask: u32, condition: u8) -> u64 {
+    version::set_condition(mask, type_mask, condition)
+}
+
+/// `BOOLEAN RtlGetNtProductType(PNT_PRODUCT_TYPE NtProductType)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlGetNtProductType(product: u64) -> u8 {
+    if product != 0 {
+        write_u32(product, VERSION.product_type as u32);
+    }
+    1
+}
+
+// ------------------------------------------------------------ system
+
+/// `BOOLEAN RtlIsProcessorFeaturePresent(ULONG ProcessorFeature)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlIsProcessorFeaturePresent(feature: u32) -> u8 {
+    if feature as usize >= kusd::PROCESSOR_FEATURES_COUNT {
+        return 0;
+    }
+    (read_u8(KUSER_SHARED_DATA + kusd::PROCESSOR_FEATURES as u64 + feature as u64) != 0) as u8
+}
+
+/// `ULONG RtlGetCurrentProcessorNumber(VOID)`: the guest is not told where
+/// it runs; one processor answers.
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlGetCurrentProcessorNumber() -> u32 {
+    0
+}
+
+/// `VOID RtlGetCurrentProcessorNumberEx(PPROCESSOR_NUMBER ProcessorNumber)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlGetCurrentProcessorNumberEx(number: u64) {
+    if number != 0 {
+        write_u32(number, 0);
+    }
+}
+
+/// `ULONG RtlGetNtGlobalFlags(VOID)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlGetNtGlobalFlags() -> u32 {
+    read_u32(peb() + p::NT_GLOBAL_FLAG as u64)
+}
+
+/// `TEB.HardErrorMode`.
+const HARD_ERROR_MODE: u64 = 0x16B0;
+
+/// `ULONG RtlGetThreadErrorMode(VOID)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlGetThreadErrorMode() -> u32 {
+    read_u32(ptr::teb() + HARD_ERROR_MODE)
+}
+
+/// `NTSTATUS RtlSetThreadErrorMode(ULONG NewMode, PULONG OldMode)`: the
+/// `RTL_ERRORMODE_*` bits (`FAILCRITICALERRORS` 0x10, `NOGPFAULTERRORBOX`
+/// 0x20, `NOOPENFILEERRORBOX` 0x40); kernelbase converts the `SEM_*` ones.
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlSetThreadErrorMode(mode: u32, old: u64) -> u32 {
+    if mode & !0x70 != 0 {
+        return NtStatus::INVALID_PARAMETER_1.to_raw();
+    }
+    let at = ptr::teb() + HARD_ERROR_MODE;
+    if old != 0 {
+        write_u32(old, read_u32(at));
+    }
+    write_u32(at, mode);
+    NtStatus::SUCCESS.to_raw()
+}
+
+/// `NTSTATUS RtlGetNativeSystemInformation(...)`: x64 is native, so the
+/// same as `NtQuerySystemInformation`.
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlGetNativeSystemInformation(class: u32, info: u64, length: u32, ret: u64) -> u32 {
+    stubs::NtQuerySystemInformation(class, info, length, ret)
+}

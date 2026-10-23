@@ -5,23 +5,76 @@
 //! once, then routed by the syscall table: `Local` calls run here, `Broker`
 //! calls go through the gateway, and unknown numbers return
 //! `STATUS_NOT_IMPLEMENTED`.
+//!
+//! Module initialization (M4) calls guest code: `DllMain` and TLS
+//! callbacks, at process start on the main guest stack and from
+//! `LdrLoadDll`, `LdrUnloadDll` and `LdrShutdownProcess` nested inside the
+//! gate call ([`GuestCaller`]). The module lock is never held while guest
+//! code runs, so that code can call the loader again.
 
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use gateway::{CallCtx, Completion, InProcessGateway, NtGateway};
 use guest_mem::GuestMemory;
-use loader::module_key;
 use nt_abi::local::LocalRequest;
 use nt_abi::{NtReply, Output};
 use nt_types::file::access;
+use nt_types::layout::peb;
 use nt_types::{Class, Handle, NtStatus, RawCall, Sysno};
 use pe::{Image, Symbol};
+use sys::entry::GuestReturn;
 use sys::gate::GateResult;
 
 use crate::client::{Client, SCRATCH_SIZE};
-use crate::modules::{self, ModuleEnv, Modules, SYSTEM32};
+use crate::clock::TimeBase;
+use crate::modules::{self, DLL_PROCESS_ATTACH, DLL_PROCESS_DETACH, InitStep, ModuleEnv, Modules, Search};
 use crate::vm::{Host, MemType, Protect, Vm};
 use crate::{RunError, local};
+
+/// How the runtime calls guest code: `extern "win64" fn(a1, a2, a3) -> u32`.
+pub trait GuestCaller {
+    fn call(&self, entry: u64, args: [u64; 3]) -> Result<GuestReturn, RunError>;
+}
+
+/// The caller before the process can run guest code: refuses.
+#[derive(Debug)]
+struct NoGuest;
+
+impl GuestCaller for NoGuest {
+    fn call(&self, entry: u64, _: [u64; 3]) -> Result<GuestReturn, RunError> {
+        Err(RunError::Host { what: "calling guest code", err: format!("no guest thread to call {entry:#x} on") })
+    }
+}
+
+/// The production caller: on the main guest stack at process start, nested
+/// inside the gate call from the dispatcher (`sys::gate::call_nested`).
+#[derive(Debug)]
+pub struct SysCaller {
+    /// Top of the main thread's guest stack.
+    pub stack_top: u64,
+}
+
+impl GuestCaller for SysCaller {
+    fn call(&self, entry: u64, args: [u64; 3]) -> Result<GuestReturn, RunError> {
+        if sys::gate::in_gate_call() {
+            sys::gate::call_nested(entry, args)
+                .map_err(|e| RunError::Host { what: "calling guest code from a gate call", err: e.to_string() })
+        } else {
+            sys::entry::enter_guest(entry, self.stack_top, args)
+                .map_err(|e| RunError::Host { what: "entering the guest", err: e.to_string() })
+        }
+    }
+}
+
+/// Why initialization stopped.
+#[derive(Debug)]
+pub enum InitError {
+    /// The guest exited the process from inside a callback.
+    Exit(u32),
+    /// This module's `DllMain(PROCESS_ATTACH)` returned FALSE.
+    Failed(String),
+    Host(RunError),
+}
 
 /// The guest process's runtime state: what the dispatcher needs.
 pub struct Runtime<H> {
@@ -32,6 +85,10 @@ pub struct Runtime<H> {
     /// thread itself in phase 1), never from guest data.
     ctx: CallCtx,
     modules: Mutex<Modules>,
+    time: TimeBase,
+    caller: Mutex<Arc<dyn GuestCaller>>,
+    /// The PEB, once built: passed as `lpReserved` for static loads.
+    peb: Mutex<u64>,
 }
 
 impl<H> std::fmt::Debug for Runtime<H> {
@@ -48,8 +105,8 @@ struct Env<'a, H> {
 
 impl<H: Host> ModuleEnv for Env<'_, H> {
     type H = H;
-    fn read_system32(&mut self, name: &str) -> Result<Vec<u8>, NtStatus> {
-        self.rt.read_file(&format!("{SYSTEM32}{name}"))
+    fn read_file(&mut self, nt_path: &str) -> Result<Vec<u8>, NtStatus> {
+        self.rt.read_file(nt_path)
     }
     fn vm<R>(&mut self, f: impl FnOnce(&mut Vm<H>) -> R) -> R {
         f(&mut self.rt.lock_vm())
@@ -62,9 +119,27 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
 }
 
+/// Copy a reply out and return its status to the guest.
+fn reply(r: NtReply, mem: &dyn GuestMemory) -> GateResult {
+    GateResult::Return(nt_abi::complete(&r, mem).status.to_raw())
+}
+
+fn status(s: NtStatus) -> GateResult {
+    GateResult::Return(s.to_raw())
+}
+
 impl<H: Host> Runtime<H> {
     pub fn new(vm: Arc<Mutex<Vm<H>>>, gw: Arc<InProcessGateway>, mem: Arc<dyn GuestMemory>, ctx: CallCtx) -> Self {
-        Runtime { vm, gw, mem, ctx, modules: Mutex::new(Modules::new()) }
+        Runtime {
+            vm,
+            gw,
+            mem,
+            ctx,
+            modules: Mutex::new(Modules::new()),
+            time: TimeBase::new(),
+            caller: Mutex::new(Arc::new(NoGuest)),
+            peb: Mutex::new(0),
+        }
     }
 
     fn lock_vm(&self) -> MutexGuard<'_, Vm<H>> {
@@ -74,6 +149,27 @@ impl<H: Host> Runtime<H> {
     /// Run `f` on the VA manager.
     pub fn with_vm<R>(&self, f: impl FnOnce(&mut Vm<H>) -> R) -> R {
         f(&mut self.lock_vm())
+    }
+
+    /// Run `f` on the module table.
+    fn with_modules<R>(&self, f: impl FnOnce(&mut Modules, &mut Env<'_, H>) -> R) -> R {
+        let mut m = lock(&self.modules);
+        f(&mut m, &mut Env { rt: self })
+    }
+
+    /// The process's time base.
+    pub fn time(&self) -> TimeBase {
+        self.time
+    }
+
+    /// How guest code is called from now on.
+    pub fn set_caller(&self, caller: Arc<dyn GuestCaller>) {
+        *lock(&self.caller) = caller;
+    }
+
+    fn call_guest(&self, entry: u64, args: [u64; 3]) -> Result<GuestReturn, RunError> {
+        let caller = lock(&self.caller).clone();
+        caller.call(entry, args)
     }
 
     /// Run `f` with a broker client whose scratch region is a fresh
@@ -107,10 +203,10 @@ impl<H: Host> Runtime<H> {
     /// Load ntdll, then the exe from `bytes` with its imports. Returns the
     /// exe's image and base.
     pub fn load_process_modules(&self, file_name: &str, bytes: &[u8]) -> Result<(Image, u64), RunError> {
-        let mut m = lock(&self.modules);
-        let mut env = Env { rt: self };
-        m.load_dll(&mut env, "ntdll.dll", "")?;
-        m.load_exe(&mut env, file_name, bytes)
+        self.with_modules(|m, env| {
+            m.load_dll(env, "ntdll.dll", "")?;
+            m.load_exe(env, file_name, bytes)
+        })
     }
 
     /// ntdll's base and entry point.
@@ -120,59 +216,279 @@ impl<H: Host> Runtime<H> {
         Some((ntdll.base, ntdll.entry?))
     }
 
+    /// The PEB is built: point `PEB.Ldr` at the loader data.
+    pub fn set_peb(&self, peb_addr: u64) -> Result<(), RunError> {
+        *lock(&self.peb) = peb_addr;
+        let ldr = lock(&self.modules).ldr_data().unwrap_or(0);
+        self.with_vm(|vm| vm.write(peb_addr + peb::LDR as u64, &ldr.to_le_bytes()))
+            .map_err(|err| RunError::Vm { what: "PEB", err })
+    }
+
+    /// The main thread's TEB is built: lay out its static TLS.
+    pub fn set_main_teb(&self, teb: u64) -> Result<(), RunError> {
+        self.with_modules(|m, env| m.set_main_teb(env, teb))
+    }
+
+    /// Process start, after ntdll's own initialization: initialize every
+    /// DLL in dependency order, then run the exe's TLS callbacks. Returns
+    /// the exit code if the process must end instead of entering the exe.
+    pub fn start_process(&self, exe: &str) -> Result<Option<u32>, RunError> {
+        self.with_modules(|m, env| {
+            m.begin_init(env, "ntdll.dll");
+            m.end_init(env, "ntdll.dll");
+        });
+        let steps = lock(&self.modules).init_steps(exe);
+        let peb_addr = *lock(&self.peb);
+        let r = self.run_init(steps, peb_addr);
+        lock(&self.modules).end_process_start();
+        match r {
+            Ok(()) => Ok(None),
+            Err(InitError::Exit(code)) => Ok(Some(code)),
+            Err(InitError::Failed(name)) => {
+                eprintln!("minwine: {name}: DllMain failed during process initialization");
+                Ok(Some(NtStatus::DLL_INIT_FAILED.to_raw()))
+            }
+            Err(InitError::Host(e)) => Err(e),
+        }
+    }
+
+    /// The exe's entry point returned: detach every DLL. Returns a new exit
+    /// code if a callback exited the process.
+    pub fn end_process(&self) -> Result<Option<u32>, RunError> {
+        let steps = self.with_modules(|m, env| m.shutdown_steps(env));
+        let peb_addr = *lock(&self.peb);
+        match self.run_detach(steps, peb_addr) {
+            Ok(()) => Ok(None),
+            Err(InitError::Exit(code)) => Ok(Some(code)),
+            Err(InitError::Host(e)) => Err(e),
+            Err(InitError::Failed(_)) => Ok(None),
+        }
+    }
+
+    fn call_step(&self, entry: u64, args: [u64; 3]) -> Result<u32, InitError> {
+        match self.call_guest(entry, args).map_err(InitError::Host)? {
+            GuestReturn::Returned(v) => Ok(v),
+            GuestReturn::Exited(code) => Err(InitError::Exit(code)),
+        }
+    }
+
+    /// Initialize modules: for each, its TLS callbacks (with a NULL
+    /// reserved argument, as on Windows), then its `DllMain` with
+    /// `DLL_PROCESS_ATTACH`. A `DllMain` that returns FALSE gets
+    /// `DLL_PROCESS_DETACH` at once, as Windows documents, and stops the
+    /// initialization.
+    fn run_init(&self, steps: Vec<InitStep>, reserved: u64) -> Result<(), InitError> {
+        for s in steps {
+            self.with_modules(|m, env| m.begin_init(env, &s.name));
+            for &cb in &s.callbacks {
+                self.call_step(cb, [s.base, DLL_PROCESS_ATTACH, 0])?;
+            }
+            if let Some(entry) = s.entry
+                && self.call_step(entry, [s.base, DLL_PROCESS_ATTACH, reserved])? == 0
+            {
+                self.call_step(entry, [s.base, DLL_PROCESS_DETACH, reserved])?;
+                return Err(InitError::Failed(s.name));
+            }
+            self.with_modules(|m, env| m.end_init(env, &s.name));
+        }
+        Ok(())
+    }
+
+    /// Detach modules: their TLS callbacks, then `DllMain` with
+    /// `DLL_PROCESS_DETACH`.
+    fn run_detach(&self, steps: Vec<InitStep>, reserved: u64) -> Result<(), InitError> {
+        for s in steps {
+            for &cb in &s.callbacks {
+                self.call_step(cb, [s.base, DLL_PROCESS_DETACH, 0])?;
+            }
+            if let Some(entry) = s.entry {
+                self.call_step(entry, [s.base, DLL_PROCESS_DETACH, reserved])?;
+            }
+        }
+        Ok(())
+    }
+
     /// Handle the call whose `RawCall` is at guest address `call`.
     pub fn dispatch(&self, call: u64) -> GateResult {
         let mut raw = [0u8; RawCall::SIZE];
         if self.mem.read(call, &mut raw).is_err() {
-            return GateResult::Return(NtStatus::ACCESS_VIOLATION.to_raw());
+            return status(NtStatus::ACCESS_VIOLATION);
         }
         // Copied once; nothing below reads the guest's record again.
         let call = RawCall::from_bytes(&raw);
         let Some(nr) = Sysno::from_raw(call.nr) else {
-            return GateResult::Return(NtStatus::NOT_IMPLEMENTED.to_raw());
+            return status(NtStatus::NOT_IMPLEMENTED);
         };
         match nr.desc().class {
             Class::Broker => match self.gw.call(self.ctx, &call) {
-                Completion::Return(s) => GateResult::Return(s.to_raw()),
+                Completion::Return(s) => status(s),
                 Completion::ExitProcess(code) => GateResult::Exit(code),
             },
-            Class::Local => GateResult::Return(self.local(&call).to_raw()),
+            Class::Local => self.local(&call),
         }
     }
 
-    fn local(&self, call: &RawCall) -> NtStatus {
+    fn local(&self, call: &RawCall) -> GateResult {
         let req = match nt_abi::local::decode(call, &*self.mem) {
             Ok(r) => r,
-            Err(s) => return s,
+            Err(s) => return status(s),
         };
-        let reply = match req {
-            LocalRequest::LoadDll { name, handle_out } => pointer_reply(self.load_dll(&name), handle_out),
+        let mem = &*self.mem;
+        match req {
+            LocalRequest::LoadDll { search_flags, characteristics, name, handle_out } => {
+                self.load_dll(search_flags, characteristics, &name, handle_out)
+            }
             LocalRequest::GetDllHandle { name, handle_out } => {
                 let name = String::from_utf16(&name).map_err(|_| NtStatus::DLL_NOT_FOUND);
-                pointer_reply(name.and_then(|n| lock(&self.modules).dll_handle(&n)), handle_out)
+                reply(pointer_reply(name.and_then(|n| lock(&self.modules).dll_handle(&n)), handle_out), mem)
             }
             LocalRequest::GetProcedureAddress { module, name, ordinal, address_out } => {
-                let symbol = match name {
-                    Some(n) => String::from_utf8(n).map(Symbol::Name).map_err(|_| NtStatus::PROCEDURE_NOT_FOUND),
-                    None => u16::try_from(ordinal).map(Symbol::Ordinal).map_err(|_| NtStatus::ORDINAL_NOT_FOUND),
-                };
-                let addr = symbol.and_then(|s| lock(&self.modules).procedure(&mut Env { rt: self }, module, &s));
-                pointer_reply(addr, address_out)
+                self.procedure(module, name, ordinal, address_out)
+            }
+            LocalRequest::UnloadDll { base } => self.unload_dll(base),
+            LocalRequest::ShutdownProcess => match self.end_process() {
+                Ok(None) => status(NtStatus::SUCCESS),
+                Ok(Some(code)) => GateResult::Exit(code),
+                Err(e) => {
+                    eprintln!("minwine: process shutdown: {e}");
+                    status(NtStatus::INTERNAL_ERROR)
+                }
+            },
+            LocalRequest::AddRefDll { flags, base } => {
+                status(lock(&self.modules).add_ref(flags, base).err().unwrap_or(NtStatus::SUCCESS))
+            }
+            LocalRequest::DisableThreadCallouts { base } => {
+                status(self.with_modules(|m, env| m.disable_thread_calls(env, base)).err().unwrap_or(NtStatus::SUCCESS))
+            }
+            LocalRequest::FailClosedThunk { id } => {
+                let name = lock(&self.modules).thunk_name(id).map(str::to_string);
+                let name = name.unwrap_or_else(|| format!("unknown import thunk {id}"));
+                eprintln!("minwine: {name} is not implemented: terminating with STATUS_NOT_IMPLEMENTED");
+                self.terminate(NtStatus::NOT_IMPLEMENTED)
+            }
+            LocalRequest::QuerySystemTime { time_out } => {
+                let t = self.time.system_time();
+                reply(NtReply::Out { status: NtStatus::SUCCESS, outputs: vec![Output::u64(time_out, t)] }, mem)
+            }
+            LocalRequest::QueryPerformanceCounter { counter_out, frequency_out } => {
+                let mut outputs = vec![Output::u64(counter_out, self.time.interrupt_time())];
+                if let Some(f) = frequency_out {
+                    outputs.push(Output::u64(f, nt_types::layout::kuser_shared_data::QPC_FREQUENCY_VALUE));
+                }
+                reply(NtReply::Out { status: NtStatus::SUCCESS, outputs }, mem)
+            }
+            LocalRequest::FlushInstructionCache { process } => {
+                // x86 keeps instruction caches coherent: nothing to flush.
+                status(if process == Handle::CURRENT_PROCESS { NtStatus::SUCCESS } else { NtStatus::INVALID_HANDLE })
             }
             // The VA manager is unlocked again before copy-out, which
             // consults it.
-            other => local::handle(&mut self.lock_vm(), other),
-        };
-        nt_abi::complete(&reply, &*self.mem).status
+            other => {
+                let r = local::handle(&mut self.lock_vm(), other);
+                reply(r, mem)
+            }
+        }
     }
 
-    /// `LdrLoadDll`: a DLL from `C:\Windows\System32`, with its imports.
-    /// `DllMain` is not called until M4 (D46).
-    fn load_dll(&self, name: &[u16]) -> Result<u64, NtStatus> {
-        let name = String::from_utf16(name).map_err(|_| NtStatus::DLL_NOT_FOUND)?;
-        let file = modules::system32_name(&name).map_err(|e| modules::status_of(&RunError::Load(e)))?;
-        let mut m = lock(&self.modules);
-        m.load_dll(&mut Env { rt: self }, &module_key(&file), "").map_err(|e| modules::status_of(&e))
+    /// End the process with `code`, recorded by the broker as
+    /// `NtTerminateProcess(-1, code)` would.
+    fn terminate(&self, code: NtStatus) -> GateResult {
+        let call = RawCall::new(Sysno::NtTerminateProcess, &[Handle::CURRENT_PROCESS.0, code.to_raw() as u64]);
+        match self.gw.call(self.ctx, &call) {
+            Completion::ExitProcess(c) => GateResult::Exit(c),
+            Completion::Return(_) => GateResult::Exit(code.to_raw()),
+        }
+    }
+
+    /// `LdrLoadDll`: load, then initialize what was added. A failed
+    /// `DllMain` unloads the whole load again.
+    fn load_dll(
+        &self,
+        search_flags: Option<u32>,
+        characteristics: u32,
+        name: &[u16],
+        handle_out: guest_mem::GuestPtr<u64>,
+    ) -> GateResult {
+        // IMAGE_FILE_EXECUTABLE_IMAGE: DONT_RESOLVE_DLL_REFERENCES, a load
+        // without imports or DllMain, is not supported.
+        if characteristics & 2 != 0 {
+            return status(NtStatus::NOT_SUPPORTED);
+        }
+        let Ok(name) = String::from_utf16(name) else { return status(NtStatus::DLL_NOT_FOUND) };
+        let req = match modules::parse_request(&name) {
+            Ok(r) => r,
+            Err(e) => return status(modules::status_of(&RunError::Load(e))),
+        };
+        let search = search_flags.map_or(Search::DEFAULT, Search::from_flags);
+        let loaded = match self.with_modules(|m, env| m.load_dynamic(env, &req, search)) {
+            Ok(l) => l,
+            Err(e) => return status(modules::status_of(&e)),
+        };
+        match self.run_init(loaded.steps, 0) {
+            Ok(()) => reply(pointer_reply(Ok(loaded.base), handle_out), &*self.mem),
+            Err(InitError::Exit(code)) => GateResult::Exit(code),
+            Err(InitError::Failed(_)) => match self.unload(loaded.base) {
+                Ok(()) => status(NtStatus::DLL_INIT_FAILED),
+                Err(r) => r,
+            },
+            Err(InitError::Host(e)) => {
+                eprintln!("minwine: {e}");
+                status(NtStatus::INTERNAL_ERROR)
+            }
+        }
+    }
+
+    /// Drop a reference and unload what that frees, after its detach calls.
+    /// `Err` carries the gate result if the guest exited or the call
+    /// failed.
+    fn unload(&self, base: u64) -> Result<(), GateResult> {
+        let (steps, names) = lock(&self.modules).release(base).map_err(status)?;
+        let r = self.run_detach(steps, 0);
+        self.with_modules(|m, env| m.finish_unload(env, &names));
+        match r {
+            Ok(()) | Err(InitError::Failed(_)) => Ok(()),
+            Err(InitError::Exit(code)) => Err(GateResult::Exit(code)),
+            Err(InitError::Host(e)) => {
+                eprintln!("minwine: {e}");
+                Err(status(NtStatus::INTERNAL_ERROR))
+            }
+        }
+    }
+
+    fn unload_dll(&self, base: u64) -> GateResult {
+        match self.unload(base) {
+            Ok(()) => status(NtStatus::SUCCESS),
+            Err(r) => r,
+        }
+    }
+
+    /// `LdrGetProcedureAddress`, initializing a forwarder's target it had
+    /// to load.
+    fn procedure(
+        &self,
+        module: u64,
+        name: Option<Vec<u8>>,
+        ordinal: u32,
+        address_out: guest_mem::GuestPtr<u64>,
+    ) -> GateResult {
+        let symbol = match name {
+            Some(n) => String::from_utf8(n).map(Symbol::Name).map_err(|_| NtStatus::PROCEDURE_NOT_FOUND),
+            None => u16::try_from(ordinal).map(Symbol::Ordinal).map_err(|_| NtStatus::ORDINAL_NOT_FOUND),
+        };
+        let r = symbol.and_then(|s| self.with_modules(|m, env| m.procedure(env, module, &s)));
+        let (addr, steps) = match r {
+            Ok(v) => v,
+            Err(s) => return status(s),
+        };
+        match self.run_init(steps, 0) {
+            Ok(()) => reply(pointer_reply(Ok(addr), address_out), &*self.mem),
+            Err(InitError::Exit(code)) => GateResult::Exit(code),
+            Err(InitError::Failed(_)) => status(NtStatus::DLL_INIT_FAILED),
+            Err(InitError::Host(e)) => {
+                eprintln!("minwine: {e}");
+                status(NtStatus::INTERNAL_ERROR)
+            }
+        }
     }
 }
 

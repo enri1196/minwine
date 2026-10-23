@@ -13,6 +13,8 @@
 //!                                        stdin = input.txt     (optional, relative to the case dir)
 //!                                        compare = exit stdout (optional, default `exit stdout stderr`;
 //!                                                               what `conformance` compares)
+//!                                        files = a.dll b.dll   (optional: more programs copied next
+//!                                                               to the exe, e.g. test DLLs)
 //!                                        oracle = no           (optional: a self-checking program for
 //!                                                               functions the pinned Wine lacks; it has
 //!                                                               no goldens and must exit 0, D49)
@@ -51,6 +53,9 @@ pub struct Case {
     pub compare: Vec<String>,
     /// False for a self-checking case with no goldens (D49).
     pub oracle: bool,
+    /// More files of `target/guest-progs` that go next to the exe in
+    /// `C:\app` (test DLLs).
+    pub files: Vec<String>,
 }
 
 /// What `compare` may name.
@@ -78,6 +83,7 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
         }
         let text = util::read(&dir.join("case.txt"))?;
         let (mut exe, mut since, mut args, mut stdin, mut use_oracle) = (None, None, Vec::new(), None, true);
+        let mut files = Vec::new();
         let mut compare: Vec<String> = OUTPUTS.iter().map(|s| s.to_string()).collect();
         for (n, l) in data_lines(&text) {
             let (k, v) = l.split_once('=').ok_or(format!("{name}/case.txt:{n}: expected key = value"))?;
@@ -85,6 +91,7 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
                 "exe" => exe = Some(v.trim().to_string()),
                 "since" => since = Some(milestone(v.trim()).ok_or(format!("{name}/case.txt:{n}: since must be M<n>"))?),
                 "args" => args = v.split_whitespace().map(String::from).collect(),
+                "files" => files = v.split_whitespace().map(String::from).collect(),
                 "stdin" => stdin = Some(dir.join(v.trim())),
                 "oracle" => {
                     use_oracle = match v.trim() {
@@ -104,7 +111,7 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
         }
         let exe = exe.ok_or(format!("{name}/case.txt: missing exe"))?;
         let since = since.ok_or(format!("{name}/case.txt: missing since"))?;
-        cases.push(Case { name, dir, exe, since, args, stdin, compare, oracle: use_oracle });
+        cases.push(Case { name, dir, exe, since, args, stdin, compare, oracle: use_oracle, files });
     }
     Ok(cases)
 }
@@ -218,9 +225,11 @@ pub fn run(root: &Path, wine: Option<String>, only: &[String]) -> Result<()> {
         let _ = std::fs::remove_dir_all(&app);
         std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
         std::fs::create_dir_all(&app).map_err(|e| e.to_string())?;
-        let exe_src = progs.join(&case.exe);
-        std::fs::copy(&exe_src, app.join(&case.exe))
-            .map_err(|e| format!("{}: {e} (run `cargo xtask guest-progs` first)", exe_src.display()))?;
+        for f in std::iter::once(&case.exe).chain(&case.files) {
+            let src = progs.join(f);
+            std::fs::copy(&src, app.join(f))
+                .map_err(|e| format!("{}: {e} (run `cargo xtask guest-progs` first)", src.display()))?;
+        }
 
         let expected = case.dir.join("expected");
         let _ = std::fs::remove_dir_all(&expected);

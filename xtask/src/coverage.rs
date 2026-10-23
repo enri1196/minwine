@@ -568,6 +568,15 @@ pub fn check(m: &Model, strict: bool) -> Vec<String> {
             }
             continue;
         }
+        // The runtime's private Local calls are no Windows name (D54): they
+        // must be Local and must not be exported by our ntdll.
+        if d.name.starts_with("Minwine") {
+            let exported = m.guest.get("ntdll.dll").is_some_and(|g| g.exports.contains_key(d.name));
+            if d.class != nt_types::Class::Local || exported {
+                errs.push(format!("nt-types: {} is not a private Local call", d.name));
+            }
+            continue;
+        }
         match known.get(d.name) {
             Some(true) => {}
             Some(false) => errs.push(format!("nt-types: {} is not a syscall in the target build", d.name)),
@@ -809,8 +818,10 @@ mod tests {
     fn check_finds_inconsistencies() {
         let mut m = model();
         // Nt* names are syscalls; Ldr* names must be ntdll exports instead (D47).
-        let (ldr, nt): (Vec<&nt_types::SyscallDesc>, Vec<_>) =
-            nt_types::SYSCALLS.iter().partition(|d| d.name.starts_with("Ldr"));
+        let (ldr, nt): (Vec<&nt_types::SyscallDesc>, Vec<_>) = nt_types::SYSCALLS
+            .iter()
+            .filter(|d| !d.name.starts_with("Minwine"))
+            .partition(|d| d.name.starts_with("Ldr"));
         m.syscalls = nt.iter().map(|d| (d.name.to_string(), true, true)).collect();
         let e = check(&m, false);
         assert!(e.iter().any(|e| e.contains("LdrLoadDll is not a Local call named after an ntdll export")), "{e:?}");

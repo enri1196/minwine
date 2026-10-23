@@ -56,10 +56,27 @@ pub enum LocalRequest {
         length: u64,
         return_length: Option<GuestPtr<u64>>,
     },
-    /// `LdrLoadDll(DllPath, DllCharacteristics, DllName, *DllHandle)`. The
-    /// search path and characteristics are ignored: DLLs come from
-    /// `C:\Windows\System32` only (D46).
-    LoadDll { name: Vec<u16>, handle_out: GuestPtr<u64> },
+    /// `LdrLoadDll(DllPath, DllCharacteristics, DllName, *DllHandle)`.
+    /// `search_flags` are the `LOAD_LIBRARY_SEARCH_*` flags when `DllPath`
+    /// carries them (its low bit set); a search path string is ignored.
+    /// `characteristics` is `*DllCharacteristics`, 0 when NULL.
+    LoadDll { search_flags: Option<u32>, characteristics: u32, name: Vec<u16>, handle_out: GuestPtr<u64> },
+    /// `LdrUnloadDll(DllHandle)`.
+    UnloadDll { base: u64 },
+    /// `LdrShutdownProcess()`.
+    ShutdownProcess,
+    /// `LdrAddRefDll(Flags, DllHandle)`.
+    AddRefDll { flags: u32, base: u64 },
+    /// `LdrDisableThreadCalloutsForDll(DllHandle)`.
+    DisableThreadCallouts { base: u64 },
+    /// The runtime's private call from a fail-closed import thunk (D54).
+    FailClosedThunk { id: u32 },
+    /// `NtQuerySystemTime(*SystemTime)`.
+    QuerySystemTime { time_out: GuestPtr<u64> },
+    /// `NtQueryPerformanceCounter(*Counter, *Frequency)`.
+    QueryPerformanceCounter { counter_out: GuestPtr<u64>, frequency_out: Option<GuestPtr<u64>> },
+    /// `NtFlushInstructionCache(ProcessHandle, BaseAddress, Length)`.
+    FlushInstructionCache { process: Handle },
     /// `LdrGetDllHandle(DllPath, DllCharacteristics, DllName, *DllHandle)`.
     GetDllHandle { name: Vec<u16>, handle_out: GuestPtr<u64> },
     /// `LdrGetProcedureAddress(DllHandle, ProcedureName, ProcedureNumber,
@@ -134,11 +151,31 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory) -> Result<LocalRequest, NtS
             let name = read_unicode_string(mem, a[2])?;
             let handle_out = out_ptr(a[3], 8)?;
             Ok(if nr == Sysno::LdrLoadDll {
-                LocalRequest::LoadDll { name, handle_out }
+                // Bit 0 of DllPath marks LOAD_LIBRARY_SEARCH_* flags, not a
+                // pointer to a search path.
+                let search_flags = (a[0] & 1 == 1).then_some((a[0] & !1) as u32);
+                let characteristics = match a[1] {
+                    0 => 0,
+                    p => mem.read_u32(p)?,
+                };
+                LocalRequest::LoadDll { search_flags, characteristics, name, handle_out }
             } else {
                 LocalRequest::GetDllHandle { name, handle_out }
             })
         }
+        Sysno::LdrUnloadDll => Ok(LocalRequest::UnloadDll { base: a[0] }),
+        Sysno::LdrShutdownProcess => Ok(LocalRequest::ShutdownProcess),
+        Sysno::LdrAddRefDll => Ok(LocalRequest::AddRefDll { flags: a[0] as u32, base: a[1] }),
+        Sysno::LdrDisableThreadCalloutsForDll => Ok(LocalRequest::DisableThreadCallouts { base: a[0] }),
+        Sysno::MinwineFailClosedThunk => Ok(LocalRequest::FailClosedThunk { id: a[0] as u32 }),
+        // LARGE_INTEGER outputs are probed for ULONG alignment, as Windows
+        // does.
+        Sysno::NtQuerySystemTime => Ok(LocalRequest::QuerySystemTime { time_out: out_ptr(a[0], 4)? }),
+        Sysno::NtQueryPerformanceCounter => Ok(LocalRequest::QueryPerformanceCounter {
+            counter_out: out_ptr(a[0], 4)?,
+            frequency_out: crate::opt_out_ptr(a[1], 4)?,
+        }),
+        Sysno::NtFlushInstructionCache => Ok(LocalRequest::FlushInstructionCache { process: Handle(a[0]) }),
         Sysno::LdrGetProcedureAddress => {
             let name = match a[1] {
                 0 => None,

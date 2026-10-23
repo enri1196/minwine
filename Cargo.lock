@@ -9,6 +9,7 @@ dependencies = [
  "guest-mem",
  "nt-abi",
  "nt-types",
+ "rtl",
  "sys",
 ]
 
@@ -56,6 +57,7 @@ dependencies = [
  "goblin",
  "nt-types",
  "pe",
+ "rtl",
 ]
 
 [[package]]

@@ -1,0 +1,424 @@
+//! Code pages and the `lstr*` functions.
+//!
+//! The ANSI code page is 1252 and the OEM code page is reported as 437
+//! (D48); conversions support 1252, UTF-8 (65001) and US-ASCII (20127).
+//! Best-fit mappings and the OEM tables come with NLS in M8, so other code
+//! pages are invalid. `lstrcmp`/`lstrcmpi` compare by upcased units, not
+//! by the linguistic sort Windows uses (M8).
+
+use guest_common::ptr::{self, read_u8, read_u16, write_u8, write_u16, write_u32};
+use rtl::{cp1252, utf8};
+
+use crate::base::{self, FALSE, TRUE, err, fail};
+
+const CP_ACP: u32 = 0;
+const CP_THREAD_ACP: u32 = 3;
+const CP_UTF8: u32 = 65001;
+const CP_ASCII: u32 = 20127;
+const ANSI: u32 = 1252;
+const OEM: u32 = 437;
+
+const MB_ERR_INVALID_CHARS: u32 = 0x8;
+const WC_ERR_INVALID_CHARS: u32 = 0x80;
+
+/// The code page a request means, if we convert it.
+fn resolve(cp: u32) -> Option<u32> {
+    match cp {
+        CP_ACP | CP_THREAD_ACP | ANSI => Some(ANSI),
+        CP_UTF8 => Some(CP_UTF8),
+        CP_ASCII => Some(CP_ASCII),
+        _ => None,
+    }
+}
+
+/// `UINT GetACP(void)`
+#[unsafe(no_mangle)]
+pub extern "system" fn GetACP() -> u32 {
+    ANSI
+}
+
+/// `UINT GetOEMCP(void)`
+#[unsafe(no_mangle)]
+pub extern "system" fn GetOEMCP() -> u32 {
+    OEM
+}
+
+/// `BOOL IsValidCodePage(UINT CodePage)`: the ones we convert.
+#[unsafe(no_mangle)]
+pub extern "system" fn IsValidCodePage(cp: u32) -> u32 {
+    if matches!(cp, ANSI | CP_UTF8 | CP_ASCII) {
+        TRUE
+    } else {
+        base::set_error(err::INVALID_PARAMETER);
+        FALSE
+    }
+}
+
+/// `int MultiByteToWideChar(UINT CodePage, DWORD dwFlags, LPCCH lpMultiByteStr,
+/// int cbMultiByte, LPWSTR lpWideCharStr, int cchWideChar)`
+#[unsafe(no_mangle)]
+pub extern "system" fn MultiByteToWideChar(cp: u32, flags: u32, src: u64, len: i32, dst: u64, cap: i32) -> i32 {
+    let Some(cp) = resolve(cp) else {
+        base::set_error(err::INVALID_PARAMETER);
+        return 0;
+    };
+    if src == 0 || len == 0 || cap < 0 || (cap > 0 && dst == 0) {
+        base::set_error(err::INVALID_PARAMETER);
+        return 0;
+    }
+    if cp == CP_UTF8 && flags & !MB_ERR_INVALID_CHARS != 0 {
+        base::set_error(err::INVALID_FLAGS);
+        return 0;
+    }
+    let n = if len < 0 { ptr::strlen(src) + 1 } else { len as usize };
+    let bytes = ptr::bytes(src, n);
+    let capacity = (cap > 0).then_some(cap as usize);
+    let units = match cp {
+        CP_UTF8 => {
+            let r = utf8::to_utf16(bytes, capacity, |i, u| write_u16(dst + 2 * i as u64, u));
+            if flags & MB_ERR_INVALID_CHARS != 0 && r.status == nt_types::NtStatus::SOME_NOT_MAPPED {
+                base::set_error(err::NO_UNICODE_TRANSLATION);
+                return 0;
+            }
+            if r.status == nt_types::NtStatus::BUFFER_TOO_SMALL {
+                base::set_error(err::INSUFFICIENT_BUFFER);
+                return 0;
+            }
+            r.units
+        }
+        _ => {
+            if capacity.is_some_and(|c| c < n) {
+                base::set_error(err::INSUFFICIENT_BUFFER);
+                return 0;
+            }
+            if capacity.is_some() {
+                for (i, &b) in bytes.iter().enumerate() {
+                    let u = if cp == CP_ASCII { (b & 0x7F) as u16 } else { cp1252::to_unicode(b) };
+                    write_u16(dst + 2 * i as u64, u);
+                }
+            }
+            n
+        }
+    };
+    units as i32
+}
+
+/// `int WideCharToMultiByte(UINT CodePage, DWORD dwFlags, LPCWCH lpWideCharStr,
+/// int cchWideChar, LPSTR lpMultiByteStr, int cbMultiByte, LPCCH lpDefaultChar,
+/// LPBOOL lpUsedDefaultChar)`
+#[unsafe(no_mangle)]
+pub extern "system" fn WideCharToMultiByte(
+    cp: u32,
+    flags: u32,
+    src: u64,
+    len: i32,
+    dst: u64,
+    cap: i32,
+    default: u64,
+    used_default: u64,
+) -> i32 {
+    let Some(cp) = resolve(cp) else {
+        base::set_error(err::INVALID_PARAMETER);
+        return 0;
+    };
+    if src == 0 || len == 0 || cap < 0 || (cap > 0 && dst == 0) {
+        base::set_error(err::INVALID_PARAMETER);
+        return 0;
+    }
+    let n = if len < 0 { ptr::wcslen(src) + 1 } else { len as usize };
+    let units = (0..n as u64).map(|i| read_u16(src + 2 * i));
+    let capacity = (cap > 0).then_some(cap as usize);
+    if cp == CP_UTF8 {
+        if default != 0 || used_default != 0 {
+            base::set_error(err::INVALID_PARAMETER);
+            return 0;
+        }
+        if flags & !WC_ERR_INVALID_CHARS != 0 {
+            base::set_error(err::INVALID_FLAGS);
+            return 0;
+        }
+        let r = utf8::to_utf8(units, capacity, |i, b| write_u8(dst + i as u64, b));
+        if flags & WC_ERR_INVALID_CHARS != 0 && r.status == nt_types::NtStatus::SOME_NOT_MAPPED {
+            base::set_error(err::NO_UNICODE_TRANSLATION);
+            return 0;
+        }
+        if r.status == nt_types::NtStatus::BUFFER_TOO_SMALL {
+            base::set_error(err::INSUFFICIENT_BUFFER);
+            return 0;
+        }
+        return r.units as i32;
+    }
+    if capacity.is_some_and(|c| c < n) {
+        base::set_error(err::INSUFFICIENT_BUFFER);
+        return 0;
+    }
+    let def = if default != 0 { read_u8(default) } else { cp1252::DEFAULT_CHAR };
+    let mut used = false;
+    for (i, u) in units.enumerate() {
+        let b = match cp {
+            CP_ASCII if u < 0x80 => Some(u as u8),
+            CP_ASCII => None,
+            _ => cp1252::from_unicode(u),
+        };
+        let b = b.unwrap_or_else(|| {
+            used = true;
+            def
+        });
+        if capacity.is_some() {
+            write_u8(dst + i as u64, b);
+        }
+    }
+    if used_default != 0 {
+        write_u32(used_default, used as u32);
+    }
+    n as i32
+}
+
+/// `CPINFO`: `MaxCharSize`, `DefaultChar[2]`, `LeadByte[12]`.
+fn fill_cpinfo(cp: u32, info: u64) {
+    ptr::fill(info, 20, 0);
+    write_u32(info, if cp == CP_UTF8 { 4 } else { 1 });
+    write_u8(info + 4, b'?');
+}
+
+/// `BOOL GetCPInfo(UINT CodePage, LPCPINFO lpCPInfo)`
+#[unsafe(no_mangle)]
+pub extern "system" fn GetCPInfo(cp: u32, info: u64) -> u32 {
+    let Some(cp) = resolve(cp) else { return fail(err::INVALID_PARAMETER) };
+    fill_cpinfo(cp, info);
+    TRUE
+}
+
+/// The names Windows gives the code pages.
+fn cp_name(cp: u32) -> &'static str {
+    match cp {
+        ANSI => "1252  (ANSI - Latin I)",
+        CP_UTF8 => "65001 (UTF-8)",
+        _ => "20127 (US-ASCII)",
+    }
+}
+
+/// `BOOL GetCPInfoExW(UINT CodePage, DWORD dwFlags, LPCPINFOEXW lpCPInfoEx)`
+#[unsafe(no_mangle)]
+pub extern "system" fn GetCPInfoExW(cp: u32, _flags: u32, info: u64) -> u32 {
+    let Some(cp) = resolve(cp) else { return fail(err::INVALID_PARAMETER) };
+    fill_cpinfo(cp, info);
+    write_u16(info + 18, if cp == CP_UTF8 { 0xFFFD } else { b'?' as u16 });
+    write_u32(info + 20, cp);
+    ptr::fill(info + 24, 520, 0);
+    for (i, c) in cp_name(cp).encode_utf16().enumerate() {
+        write_u16(info + 24 + 2 * i as u64, c);
+    }
+    TRUE
+}
+
+/// `BOOL GetCPInfoExA(UINT CodePage, DWORD dwFlags, LPCPINFOEXA lpCPInfoEx)`
+#[unsafe(no_mangle)]
+pub extern "system" fn GetCPInfoExA(cp: u32, _flags: u32, info: u64) -> u32 {
+    let Some(cp) = resolve(cp) else { return fail(err::INVALID_PARAMETER) };
+    fill_cpinfo(cp, info);
+    write_u16(info + 18, if cp == CP_UTF8 { 0xFFFD } else { b'?' as u16 });
+    write_u32(info + 20, cp);
+    ptr::fill(info + 24, 260, 0);
+    for (i, c) in cp_name(cp).bytes().enumerate() {
+        write_u8(info + 24 + i as u64, c);
+    }
+    TRUE
+}
+
+// ------------------------------------------------------------ lstr*
+
+/// `int lstrlenW(LPCWSTR lpString)`: NULL is 0.
+#[unsafe(no_mangle)]
+pub extern "system" fn lstrlenW(s: u64) -> i32 {
+    if s == 0 { 0 } else { ptr::wcslen(s) as i32 }
+}
+
+/// `int lstrlenA(LPCSTR lpString)`
+#[unsafe(no_mangle)]
+pub extern "system" fn lstrlenA(s: u64) -> i32 {
+    if s == 0 { 0 } else { ptr::strlen(s) as i32 }
+}
+
+/// `LPWSTR lstrcpyW(LPWSTR lpString1, LPCWSTR lpString2)`
+#[unsafe(no_mangle)]
+pub extern "system" fn lstrcpyW(dst: u64, src: u64) -> u64 {
+    if dst == 0 || src == 0 {
+        return 0;
+    }
+    ptr::copy(dst, src, 2 * (ptr::wcslen(src) as u64 + 1));
+    dst
+}
+
+/// `LPSTR lstrcpyA(LPSTR lpString1, LPCSTR lpString2)`
+#[unsafe(no_mangle)]
+pub extern "system" fn lstrcpyA(dst: u64, src: u64) -> u64 {
+    if dst == 0 || src == 0 {
+        return 0;
+    }
+    ptr::copy(dst, src, ptr::strlen(src) as u64 + 1);
+    dst
+}
+
+/// `LPWSTR lstrcpynW(LPWSTR lpString1, LPCWSTR lpString2, int iMaxLength)`: at most
+/// `iMaxLength - 1` units and a NUL.
+#[unsafe(no_mangle)]
+pub extern "system" fn lstrcpynW(dst: u64, src: u64, max: i32) -> u64 {
+    if dst == 0 || src == 0 || max <= 0 {
+        return 0;
+    }
+    let mut i = 0u64;
+    while i + 1 < max as u64 {
+        let c = read_u16(src + 2 * i);
+        if c == 0 {
+            break;
+        }
+        write_u16(dst + 2 * i, c);
+        i += 1;
+    }
+    write_u16(dst + 2 * i, 0);
+    dst
+}
+
+/// `LPSTR lstrcpynA(LPSTR lpString1, LPCSTR lpString2, int iMaxLength)`
+#[unsafe(no_mangle)]
+pub extern "system" fn lstrcpynA(dst: u64, src: u64, max: i32) -> u64 {
+    if dst == 0 || src == 0 || max <= 0 {
+        return 0;
+    }
+    let mut i = 0u64;
+    while i + 1 < max as u64 {
+        let c = read_u8(src + i);
+        if c == 0 {
+            break;
+        }
+        write_u8(dst + i, c);
+        i += 1;
+    }
+    write_u8(dst + i, 0);
+    dst
+}
+
+/// `LPWSTR lstrcatW(LPWSTR lpString1, LPCWSTR lpString2)`
+#[unsafe(no_mangle)]
+pub extern "system" fn lstrcatW(dst: u64, src: u64) -> u64 {
+    if dst == 0 || src == 0 {
+        return 0;
+    }
+    lstrcpyW(dst + 2 * ptr::wcslen(dst) as u64, src);
+    dst
+}
+
+/// `LPSTR lstrcatA(LPSTR lpString1, LPCSTR lpString2)`
+#[unsafe(no_mangle)]
+pub extern "system" fn lstrcatA(dst: u64, src: u64) -> u64 {
+    if dst == 0 || src == 0 {
+        return 0;
+    }
+    lstrcpyA(dst + ptr::strlen(dst) as u64, src);
+    dst
+}
+
+fn sign(d: i32) -> i32 {
+    d.signum()
+}
+
+fn cmp_w(a: u64, b: u64, fold: fn(u16) -> u16) -> i32 {
+    match (a, b) {
+        (0, 0) => return 0,
+        (0, _) => return -1,
+        (_, 0) => return 1,
+        _ => {}
+    }
+    let (na, nb) = (ptr::wcslen(a), ptr::wcslen(b));
+    sign(rtl::compare((0..na as u64).map(|i| read_u16(a + 2 * i)), (0..nb as u64).map(|i| read_u16(b + 2 * i)), fold))
+}
+
+fn cmp_a(a: u64, b: u64, fold: fn(u16) -> u16) -> i32 {
+    match (a, b) {
+        (0, 0) => return 0,
+        (0, _) => return -1,
+        (_, 0) => return 1,
+        _ => {}
+    }
+    let (na, nb) = (ptr::strlen(a), ptr::strlen(b));
+    let wa = (0..na as u64).map(|i| cp1252::to_unicode(read_u8(a + i)));
+    let wb = (0..nb as u64).map(|i| cp1252::to_unicode(read_u8(b + i)));
+    sign(rtl::compare(wa, wb, fold))
+}
+
+/// `int lstrcmpW(LPCWSTR lpString1, LPCWSTR lpString2)`
+#[unsafe(no_mangle)]
+pub extern "system" fn lstrcmpW(a: u64, b: u64) -> i32 {
+    cmp_w(a, b, |c| c)
+}
+
+/// `int lstrcmpiW(LPCWSTR lpString1, LPCWSTR lpString2)`
+#[unsafe(no_mangle)]
+pub extern "system" fn lstrcmpiW(a: u64, b: u64) -> i32 {
+    cmp_w(a, b, rtl::case::upcase)
+}
+
+/// `int lstrcmpA(LPCSTR lpString1, LPCSTR lpString2)`
+#[unsafe(no_mangle)]
+pub extern "system" fn lstrcmpA(a: u64, b: u64) -> i32 {
+    cmp_a(a, b, |c| c)
+}
+
+/// `int lstrcmpiA(LPCSTR lpString1, LPCSTR lpString2)`
+#[unsafe(no_mangle)]
+pub extern "system" fn lstrcmpiA(a: u64, b: u64) -> i32 {
+    cmp_a(a, b, rtl::case::upcase)
+}
+
+// ------------------------------------------------------------ uaw_*
+
+/// `int uaw_lstrlenW(PCUWSTR String)`: unaligned strings are fine anyway.
+#[unsafe(no_mangle)]
+pub extern "system" fn uaw_lstrlenW(s: u64) -> i32 {
+    lstrlenW(s)
+}
+
+/// `int uaw_lstrcmpW(PCUWSTR String1, PCUWSTR String2)`
+#[unsafe(no_mangle)]
+pub extern "system" fn uaw_lstrcmpW(a: u64, b: u64) -> i32 {
+    lstrcmpW(a, b)
+}
+
+/// `int uaw_lstrcmpiW(PCUWSTR String1, PCUWSTR String2)`
+#[unsafe(no_mangle)]
+pub extern "system" fn uaw_lstrcmpiW(a: u64, b: u64) -> i32 {
+    lstrcmpiW(a, b)
+}
+
+/// `size_t uaw_wcslen(PCUWSTR String)`
+#[unsafe(no_mangle)]
+pub extern "system" fn uaw_wcslen(s: u64) -> u64 {
+    ptr::wcslen(s) as u64
+}
+
+/// `PUWSTR uaw_wcscpy(PUWSTR Destination, PCUWSTR Source)`
+#[unsafe(no_mangle)]
+pub extern "system" fn uaw_wcscpy(dst: u64, src: u64) -> u64 {
+    lstrcpyW(dst, src)
+}
+
+/// `int uaw_wcsicmp(PCUWSTR String1, PCUWSTR String2)`
+#[unsafe(no_mangle)]
+pub extern "system" fn uaw_wcsicmp(a: u64, b: u64) -> i32 {
+    lstrcmpiW(a, b)
+}
+
+/// `PUWSTR uaw_wcschr(PCUWSTR String, WCHAR Character)`
+#[unsafe(no_mangle)]
+pub extern "system" fn uaw_wcschr(s: u64, c: u16) -> u64 {
+    let n = ptr::wcslen(s) as u64;
+    (0..=n).map(|i| s + 2 * i).find(|&p| read_u16(p) == c).unwrap_or(0)
+}
+
+/// `PUWSTR uaw_wcsrchr(PCUWSTR String, WCHAR Character)`
+#[unsafe(no_mangle)]
+pub extern "system" fn uaw_wcsrchr(s: u64, c: u16) -> u64 {
+    let n = ptr::wcslen(s) as u64;
+    (0..=n).rev().map(|i| s + 2 * i).find(|&p| read_u16(p) == c).unwrap_or(0)
+}

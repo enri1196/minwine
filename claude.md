@@ -25,7 +25,7 @@ Read these before a non-trivial task:
    before doing it.
 2. **For API work, start from the coverage data, not from memory:**
    ```sh
-   cargo xtask api-status --list ntdll.dll --target M3 --status missing
+   cargo xtask api-status --list kernel32.dll --target M6 --status missing
    cargo xtask api-status --corpus tests/corpus/bin      # what real programs need first
    ```
 3. **Check the plan's constraints** for the area: §4 (gateway), §4.4
@@ -134,10 +134,10 @@ cargo xtask apiset-table [--check]     # api/apiset.txt -> crates/loader/src/api
 cargo xtask guest-dlls [--release]     # needs llvm-mingw on PATH (x86_64-w64-mingw32-clang, -dlltool)
 cargo xtask check-guest-binaries       # ntdll imports nothing; exports == exports.def
 cargo xtask check-guest-unsafe
-cargo xtask guest-progs                # tests/guest-progs/*.c, `// level:` header selects the build
+cargo xtask guest-progs                # tests/guest-progs/*.c; headers `// level:`, `// output: dll`, `// link:`, `// cflags:`
 cargo xtask oracle <case>              # record golden output under Wine (through the launcher, D41)
 cargo xtask conformance [case...]      # run cases (`since` <= done milestone) under minwine, diff with goldens
-cargo run -p cli -- run --unsandboxed <exe>   # M3: imports from target/guest/system32 only, no static TLS
+cargo run -p cli -- run --unsandboxed <exe>   # DLLs from the exe's directory, then target/guest/system32
 cd fuzz && cargo fuzz run --debug-assertions nt_decode -- -max_total_time=600   # the RawCall decoders
 cargo run -p cli -- inspect <image>
 ```

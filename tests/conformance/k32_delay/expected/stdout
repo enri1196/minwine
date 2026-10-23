@@ -1,0 +1,8 @@
+delay: loaded before the call no err=126
+delay: calling
+dyndll: DllMain reason 1 reserved=null
+dyndll: DisableThreadLibraryCalls yes err=0
+delay: dyn_add(2, 3) 12
+delay: loaded after the call yes
+delay: again 37
+dyndll: DllMain reason 0 reserved=set

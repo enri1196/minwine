@@ -1,0 +1,9 @@
+# M4: the rest of kernelbase as programs see it, next to k32_basics
+# (tests/guest-progs/k32_more.c): wide forms, file information classes,
+# paths, Local/Global handles, process and system information, the console
+# calls without a console, FormatMessage, time conversions, the version
+# check. It leaves w\keep.txt in C:\work and exits with 5 through
+# FreeLibraryAndExitThread.
+exe = k32_more.exe
+files = k32_dyndll.dll
+since = M4

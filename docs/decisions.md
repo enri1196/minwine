@@ -232,6 +232,8 @@ Dependencies go `runtime -> loader` only. The loader knows nothing about memory.
 
 `ThreadLocalStoragePointer` is NULL. An image with a TLS directory is refused before anything is mapped, with "the image has a TLS directory: static TLS arrives in M4". Host unit tests cover both: `loader::process` tests and `runtime::process` tests.
 
+Superseded in M4 by D55: TLS directories are loaded, and only a malformed one is refused.
+
 ## D30. The `freestanding` guest-program level (M2)
 
 `// level: freestanding` builds with `-nostdlib -e entry -Wl,--subsystem,console` and no libraries. The image has no imports, because M2 loads no DLLs. Such a program reports through its exit code. The M2 programs return a bitmask of failed checks (0 = all pass) or crash on purpose. Plan §3.2 lists the level.
@@ -406,6 +408,8 @@ Plan §4.4 in detail (`broker::vfs`, `sys::fs`):
   - Share modes are validated but not enforced (one process).
   - The six dispositions and their `IO_STATUS_BLOCK.Information` values follow Windows.
 
+M4 changed three points: the console names fail as without a console (D57), delete-on-close is supported (D58), and a missing name directly in `C:\` or `C:\Windows\` is `STATUS_OBJECT_NAME_NOT_FOUND` (D58).
+
 ## D45. File I/O, information classes and copy-out (M3)
 
 - **Positions.** Every file is synchronous, so each handle has a file pointer kept in the broker. Reads and writes are positional on the host fd.
@@ -423,6 +427,8 @@ Plan §4.4 in detail (`broker::vfs`, `sys::fs`):
   - `SystemBasicInformation`: 4 KiB pages, 64 KiB granularity, the guest range as user addresses, timer resolution 156250, and 8 GiB of physical memory (`SystemInfo::DEFAULT_PHYSICAL_PAGES`). M9 ties that to the sandbox's memory limit instead of exposing the host's.
   - For both query calls, classes below 0x100 are `STATUS_NOT_IMPLEMENTED`; the exact length is required (`STATUS_INFO_LENGTH_MISMATCH`).
 
+M4 added the classes kernelbase needs, std streams and devices included (D58).
+
 ## D46. Loading DLLs in M3
 
 **ntdll is always loaded**, first. Then the exe, whose static imports bind against DLLs loaded from `C:\Windows\System32` (`runtime::modules`, over `loader::ModuleTable`). This replaces D33's refusal of images with imports. DLLs next to the exe, `DllMain` and static TLS still wait for M4 (`check_image` refuses TLS). API set names map through the schema, and forwarders to a DLL that is not loaded load it. A load is all or nothing: a failure releases every image it mapped. At most 256 modules.
@@ -432,6 +438,8 @@ Plan §4.4 in detail (`broker::vfs`, `sys::fs`):
 **The `Ldr*` calls** are `Local` calls answered from the module table. `LdrLoadDll` accepts a bare name or a path in `C:\Windows\System32` and calls no `DllMain` until M4, so it is `partial`. Our DLLs' entry points do nothing yet apart from ntdll's.
 
 **ntdll's process initialization.** Before the exe's entry point, the runtime calls ntdll's entry point with `DLL_PROCESS_ATTACH` (`DllMain(base, 1, peb)`). It creates the process heap and stores it in `PEB.ProcessHeap`; FALSE stops the start. To give ntdll its own entry point, `DllMainCRTStartup` moved from `guest-common`'s intrinsics into a `dll_entry!` macro that each DLL invokes. It is still `global_asm!`, so not exported (D11), and with an argument it jumps to a Rust function.
+
+**M4** completes the loader (D55): DLLs next to the exe, `DllMain`, static TLS and `LdrLoadDll` without the M3 limits.
 
 **Where System32 is.** The CLI's `--system32 DIR` defaults to `../guest/system32` next to the binary, the output of `cargo xtask guest-dlls`. Host CI has no llvm-mingw, so the CLI tests run against `tests/fixtures/ntdll_min.dll`, an ntdll whose entry returns TRUE, plus a hand-assembled guest that calls the broker through the gate.
 
@@ -489,3 +497,99 @@ A conformance case may say `oracle = no`. Its program checks its own results aga
 ## D51. The decoder fuzz target (M3)
 
 `fuzz/fuzz_targets/nt_decode.rs` runs both decoders (`nt_abi::decode` and `nt_abi::local::decode`) on a `RawCall` built from the input, against mock memory with two input-filled regions: one low, one ending at the top of the address space. Arguments are mostly pointers into those regions, so `OBJECT_ATTRIBUTES`, `UNICODE_STRING` and the in/out pointers are parsed. Most calls are real numbers with the right argc, the rest anything. Copy-out runs on replies built from the decoded output pointers. Like `pe_parse`, it runs with `--debug-assertions`, and the CI fuzz job runs it for 10 minutes.
+
+## D52. Guest calls from inside a gate call (M4)
+
+`DllMain`, TLS callbacks and FLS callbacks are guest code that the runtime calls while it handles a gate call (`LdrLoadDll`, `LdrUnloadDll`, `LdrShutdownProcess`, process start). D39's gate allowed nested `call_entry`; M4 uses it:
+
+- `sys::gate::call_nested(entry, args)` runs `entry` on the guest stack, below the frame of the guest's own call (the guest `rsp` is passed to the dispatcher), and re-arms the gate's host-stack slot below the current host frame, so the callee can make gate calls of its own. The slot is restored on return.
+- Depth is bounded by `MAX_NESTING` (16), and each level needs `NESTED_STACK_RESERVE` (48 KiB) of host stack left. Past either, the call fails instead of overflowing.
+- A callee that exits the process (`ExitProcess` from `DllMain`) unwinds every level: the exit propagates as `GuestReturn::Exited`.
+- Outside a gate call (process start), the runtime enters the guest as for the entry point. Both paths are behind the runtime's `GuestCaller` trait, so dispatcher tests use a mock.
+
+## D53. The live `KUSER_SHARED_DATA` page and time (M4)
+
+Answered by the user: the time fields are live now, not M6.
+
+- The page is a `memfd` (`sys::mm::SharedPage`) mapped read-only into the guest at `0x7FFE0000` over the VA manager's reservation, and read-write in the host. A clock thread rewrites it every 15.625 ms (the Windows tick).
+- `KSYSTEM_TIME` fields are written High2, Low, High1, as the kernel does, so a reader that compares High1 and High2 never sees a torn value.
+- Interrupt time, the tick count (`TickCountMultiplier` 0x0FA00000) and the QPC count run from process start. System time is the host's `CLOCK_REALTIME`. The time zone is UTC only: the bias is 0 and local time is system time.
+- QPC frequency is 10 MHz, the value Windows 10 reports on most hardware and the oracle's. `NtQueryPerformanceCounter` (24) and `NtQuerySystemTime` (23) are `Local` calls on the same clock.
+- The processor-feature bits come from host CPUID detection, with FSGSBASE (22) and RDTSCP (32) reported absent: the guest cannot rely on them.
+- The process cookie (`ProcessCookie`, used by `RtlEncodePointer`) is random per process.
+
+## D54. Fail-closed thunks and synthesized modules (M4)
+
+- A static import of a function a DLL does not export binds to a thunk: a 16-byte `mov ecx, id; jmp stub` in a runtime-owned region (64 KiB at a time, at most 65536 thunks), written while the page is read-write, then made read-execute. No page is ever writable and executable.
+- The stub makes the `Local` call `MinwineFailClosedThunk` (22, a `Minwine*` name: it has no Windows counterpart, so `api-status --check` accepts it as `Local` and not exported). The runtime logs `minwine: <dll>!<name> is not implemented: terminating with STATUS_NOT_IMPLEMENTED` and terminates the process with that status.
+- A missing statically imported DLL named in `docs/known-dlls.txt` (user32, gdi32 and the like) is synthesized: a header-only module with no exports, so every import from it is a thunk. `minwine` logs `<dll> is not available; its functions fail closed` once.
+- `LdrLoadDll` and `LdrGetProcedureAddress` never produce either: a dynamic load of a missing DLL is `STATUS_DLL_NOT_FOUND`, and `GetProcAddress` of a missing function NULL with `ERROR_PROC_NOT_FOUND`, as programs test for.
+
+## D55. The loader, complete for M4 (M4)
+
+- **Search order.** A DLL named without a path, by a static import or `LdrLoadDll`, is looked for in `C:\app`, then `C:\Windows\System32`. API set hosts come from System32 only. `LoadLibraryEx`'s search flags select those two directories; there are no user directories (`AddDllDirectory` fails closed, `SetDllDirectory` takes only the default).
+- **Initialization order.** Modules are initialized in dependency order (a post-order walk of the imports), each with its TLS callbacks and then `DllMain(base, DLL_PROCESS_ATTACH, reserved)`. `reserved` is the PEB for modules loaded with the process and NULL for dynamic loads; TLS callbacks always get NULL, as on Windows and under the oracle. The exe's TLS callbacks run after the DLLs, before its entry point.
+- **Failure.** A `DllMain` that returns FALSE gets `DLL_PROCESS_DETACH` at once. At process start the process exits with `STATUS_DLL_INIT_FAILED`; a dynamic load is undone and fails with that status.
+- **Static TLS.** Every module with a TLS directory gets an index and a block for the main thread in the array `ThreadLocalStoragePointer` points at, including DLLs loaded later (as Windows does since Vista). M6 adds the blocks of other threads. Supersedes D29.
+- **PEB lists.** Each module has an `LDR_DATA_TABLE_ENTRY` in a runtime-owned region, linked into the load, memory and initialization order lists of `PEB.Ldr` with the flags Windows sets. The runtime's table stays the authority; the lists are written, never read back.
+- **Reference counts.** Modules loaded with the process are pinned. A dynamic load counts one reference for the caller and one per importer; `LdrUnloadDll` of the last reference detaches and unloads the module and the dependencies only it held. `LdrAddRefDll` can pin.
+- **Shutdown** (`LdrShutdownProcess`, from `RtlExitUserProcess` or when the entry point returns) runs once: `PEB_LDR_DATA.ShutdownInProgress` is set, the DLLs get `DLL_PROCESS_DETACH` (TLS callbacks then `DllMain`, reserved non-NULL) in reverse initialization order, then the exe's TLS callbacks. Windows calls the exe's callbacks there; the pinned Wine does not, so the golden program prints only their attach. ntdll's entry is never called for detach.
+- **Delay loads** need nothing from the loader: the program's own helper (`__delayLoadHelper2`, static code from the toolchain) calls `LoadLibrary` and `GetProcAddress`. `ResolveDelayLoadedAPI` is later.
+- **Not supported:** `DONT_RESOLVE_DLL_REFERENCES` (`STATUS_NOT_SUPPORTED`), and data-file and image-resource loads until resources exist (M6/M8).
+
+## D56. DOS paths follow Windows 10 (M4)
+
+Answered by the user: full Windows 10 rules, in `rtl::path`, used by ntdll's `Rtl*Path*` functions and so by every kernelbase path function.
+
+- `/` and `\` are separators and runs of them collapse. `.` goes, and `..` removes the previous component but never the root (`C:\`, `\\server\share\`, `\\.\`, `\\?\`).
+- The last component loses its trailing dots and spaces. Another component that ends in a single dot (`b.`, not `b..`) loses that dot, as Windows documents. The oracle removes one dot from `a..` as well; Windows does not, so `k32_selfcheck` covers it.
+- The DOS device names (`CON`, `PRN`, `AUX`, `NUL`, `COM1`-`COM9`, `LPT1`-`LPT9`, `CONIN$`, `CONOUT$`) name the device in any directory and with any extension, as before Windows 11.
+- `\\?\` paths pass to `\??\` unchanged, `\\.\` paths are normalized first, and UNC paths become `\??\UNC\`. `/` alone is the current drive's root (the oracle says `Z:\`, so that case is in `k32_selfcheck`). Another drive's current directory is its root: there are no `=X:` variables.
+- Wildcards follow `FsRtlIsNameInExpression` (`*`, `?`, and `DOS_STAR`, `DOS_QM`, `DOS_DOT`), and `FindFirstFile` translates Win32 patterns into them as Windows does (`*.*` is `*`; `?` is `DOS_QM`; `*` before a dot is `DOS_STAR`; a dot before `?`, `*` or the end is `DOS_DOT`).
+- `RtlGetFullPathName_UEx` returns the length and writes the path type, as the oracle and ReactOS have it (phnt's `NTSTATUS` prototype is not what it does). `RtlGetLongestNtPathLength` is 277.
+
+## D57. No console object (M4)
+
+Plan §4.4 leaves the console open. minwine has none: the process behaves as a Windows process without a console, with its std handles redirected (the oracle's std handles are files too, D61).
+
+- `CON`, `CONIN$` and `CONOUT$` fail with `ERROR_INVALID_HANDLE` (`STATUS_INVALID_HANDLE`).
+- The console calls fail as under the oracle without a console, probed one by one: most with `ERROR_INVALID_HANDLE`; the code-page and title calls (`Get`/`SetConsoleCP`, `Get`/`SetConsoleOutputCP`, `Get`/`SetConsoleTitle`) and `GenerateConsoleCtrlEvent` return 0 with `ERROR_INVALID_ACCESS`; `AttachConsole` with `ERROR_ACCESS_DENIED`; `CreateConsoleScreenBuffer` returns `INVALID_HANDLE_VALUE`; `FreeConsole` succeeds; `AllocConsole` fails with `ERROR_ACCESS_DENIED` (no terminal window is made).
+- `SetConsoleCtrlHandler` keeps its list, though no control event ever arrives; removing a handler that is not there is `ERROR_INVALID_PARAMETER`.
+- The undocumented console-host internals (IME, OS/2, VDM, fonts, palette, NLS mode) are `wontfix` in `api/scope.txt`.
+
+## D58. Files, volumes and handles in the broker, M4 (M4)
+
+- **Ids.** File ids (`FileInternalInformation`, `FileIdInformation`, directory entries) are synthetic, from 0x10000 in the order files are first seen, and stable for a process; host inode numbers never reach the guest. The volume is a fixed virtual one: serial 0x4D57494E, 64 GiB with 32 GiB free, 512-byte sectors, 4 KiB clusters, `NTFS` with case-preserved and Unicode names, on a `FILE_DEVICE_DISK` (the oracle says `FILE_DEVICE_DISK_FILE_SYSTEM`, so the type is in `ntdll_selfcheck`). Host disk sizes never reach the guest.
+- **Attributes.** `FILE_ATTRIBUTE_DIRECTORY`, else `ARCHIVE`, plus `READONLY` when the owner-write bit is clear; setting `READONLY` clears it. Other attributes are not stored. Times come from the host and can be set.
+- **Listings.** `NtQueryDirectoryFile(Ex)` lists `.` and `..`, then the entries in NTFS order (upcased, ordinal), at most `MAX_LISTING` (65536) per directory, with the six directory classes. The pattern is taken on the first call or a restart. `SL_INDEX_SPECIFIED` is `STATUS_NOT_SUPPORTED`.
+- **Deletion and renames.** Delete-on-close needs `DELETE` access (`STATUS_INVALID_PARAMETER` otherwise); the file is unlinked when its last handle closes, if it is still the same host file. Disposition and rename classes, with and without `Ex`, work in `C:\work`; renames use `renameat2`, with `RENAME_NOREPLACE` unless replacing.
+- **Locks.** `NtLockFile`/`NtUnlockFile` keep at most `MAX_LOCKS` (4096) byte ranges per process. Reads and writes respect them as on Windows: another file object's exclusive lock stops both, a shared lock stops every write. A lock that would have to wait is `STATUS_NOT_IMPLEMENTED` until M6 (one thread). The oracle's `NtLockFile` refuses an `IO_STATUS_BLOCK` and its reads ignore locks, so those checks are self-checks.
+- **Handles.** `NtDuplicateObject` grants at most the source's access; `DUPLICATE_CLOSE_SOURCE` closes the source even on failure, as Windows does. Handles carry the inherit and protect-from-close flags (`NtQueryObject`/`NtSetInformationObject` `ObjectHandleFlagInformation`); closing a protected handle is `STATUS_HANDLE_NOT_CLOSABLE`. `NtQueryObject` answers basic, name, type and handle-flag information.
+- **Information classes.** The file classes kernelbase and programs use are answered for files, directories, std streams (from the host fd's metadata) and devices; see `api/status.txt` for the list. Process: basic and cookie. System: basic and processor information.
+- **Namespace.** A missing name directly in `C:\` or `C:\Windows\` (which exist on Windows) is `STATUS_OBJECT_NAME_NOT_FOUND`; deeper paths outside the roots stay `STATUS_OBJECT_PATH_NOT_FOUND`. `C:\` and `C:\Windows` themselves cannot be opened, so they cannot be the current directory.
+- **Status mapping.** The new statuses' Win32 codes were taken from the oracle (`ntdll_rtl`); exception codes such as `STATUS_ILLEGAL_INSTRUCTION` map to themselves, as on Windows.
+
+## D59. The version a program sees (M4)
+
+Answered by the user: follow Windows. `GetVersion`, `GetVersionEx` and `VerifyVersionInfo` report 6.2.9200, as Windows 8.1 and later do for a program without a compatibility manifest; minwine reads no manifests (resources are M6/M8), so every program gets that. `RtlGetVersion`, `RtlGetNtVersionNumbers` and the PEB report the real 10.0.19045. The oracle agrees on both.
+
+## D60. M4 scope, moves and statuses (M4)
+
+Answered by the user: the plan's list, the corpus's needs and the cheap families are done; the rest of the M4 targets moved explicitly (the "Moved out of M4" blocks in `api/scope.txt`), as for M3 (D48):
+
+- file mappings (`CreateFileMapping`, `MapViewOfFile` and friends, the only M4 targets the corpus needs) to M8 with sections and resources; resources and message tables (`Ldr*Resource*`, `RtlFormatMessage`, `FORMAT_MESSAGE_FROM_SYSTEM`) to M8; loader-lock and per-thread calls to M6;
+- the rest of the loader (DLL notifications, user directories, image-file options, delay-load resolution), ini files, atoms, toolhelp heaps, the newer file APIs (`CreateFile3`, `ReplaceFile`, ...), change notifications, the time-zone and environment extras, and `GetLogicalProcessorInformation` to later;
+- transacted files, IoRing, scatter/gather, firmware variables, console-host internals and private helpers to `wontfix`.
+
+The broad M4 rules (`Ldr*`, `Nt*Information*`) became lists of what M4 implements, so the families they swept in (thread, token, job information) fall to their own milestones. `api-status --strict` passes.
+
+Behaviour corrected by the oracle during M4, beyond what D52 to D59 say: heap failures set `ERROR_NOT_ENOUGH_MEMORY`; a fixed-size heap (`HeapCreate` with a maximum) does not grow; the heap checks that a pointer is one of its blocks before reading its header, so `LocalFree` of a bad handle fails with `ERROR_INVALID_HANDLE`; moveable `Local`/`Global` memory keeps a lock count; `GetTempFileName` writes `<prefix><hex>.tmp` (upper-case hex, no leading zeros, lower-case extension, as Windows does, not the documented `.TMP`); thread error modes are `RTL_ERRORMODE_*` bits in ntdll and `SEM_*` in kernelbase; `VerifyVersionInfo` with an empty mask is `ERROR_BAD_ARGUMENTS`. `lstrcmp` and `lstrcmpi` compare code units until `CompareString` and its linguistic order arrive in M8, so they are `partial`.
+
+## D61. M4 test programs (M4)
+
+- `cargo xtask guest-progs` builds `// output: dll` programs first, with an import library `lib<name>.a`, and `// link: <libs>` links them (and the toolchain's libraries, such as `mingwex` for the delay-load helper). A program without the CRT gets a TLS directory from `K32_TLS_DIRECTORY` in `tests/guest-progs/k32.h`, as the CRT's `tlssup.c` would provide.
+- A case's `files = a.dll b.dll` puts more programs next to the exe in `C:\app` under the oracle; minwine's `C:\app` is the exe's directory, so they are already there.
+- `cargo xtask conformance` sends minwine's stdout and stderr to files, as the oracle's are, so `GetFileType` and the console calls see the same kind of handle under both.
+- The M4 cases: `hello` (since M4), `k32_basics` and `k32_more` (kernelbase, compared with the oracle), `k32_dllmain` (a DLL with `DllMain` and a TLS callback, static and dynamic loads), `k32_delay` (a delay-loaded DLL), `k32_user32` (an unused user32 import), `ntdll_m4` (the ntdll functions kernelbase needs), and the self-checks `k32_selfcheck` and the extended `ntdll_selfcheck` (D49). The CLI test `missing_imports_bind_to_thunks_that_fail_closed` runs `tests/fixtures/thunk.exe`, which calls a thunk.
+- Lines whose result differs between the oracle and Windows were taken out of the golden programs and checked in the self-checks, or compared in a way both satisfy (case-insensitive paths).
+

@@ -1,0 +1,156 @@
+-- version
+RtlGetVersion 0x0
+  10.0.19045 platform 2 product 1 suite 0x100
+RtlGetNtVersionNumbers 10.0 0xf0004a65
+RtlGetNtProductType yes
+RtlGetNtGlobalFlags 0x0
+VerSetConditionMask 0x18
+RtlVerifyVersionInfo 10 0x0
+RtlVerifyVersionInfo 11 0xc0000059
+RtlVerifyVersionInfo no mask 0xc000000d
+-- process
+RtlIsProcessorFeaturePresent SSE2 0x1
+RtlIsProcessorFeaturePresent 64 0x0
+RtlSetThreadErrorMode 0x0
+  old 0x0
+RtlGetThreadErrorMode 0x10
+RtlSetThreadErrorMode bad 0xc00000ef
+RtlDllShutdownInProgress 0x0
+RtlGetCurrentProcessorNumberEx group 0 yes
+RtlGetNativeSystemInformation 0x0
+  length 0x40
+  page size 0x1000
+RtlEncodePointer changes it yes
+RtlDecodePointer yes
+RtlDecodeSystemPointer yes
+RtlEncodePointer NULL round trip yes
+-- time
+RtlTimeToTimeFields 2024-2-29 13:45:30.250 weekday 4
+RtlTimeFieldsToTime yes
+RtlTimeFieldsToTime Feb 30 yes
+RtlTimeToSecondsSince1970 yes
+  seconds 1709214330
+RtlTimeToSecondsSince1980 yes
+  seconds 1393681530
+RtlTimeToSecondsSince1970 before 1970 yes
+RtlSecondsSince1970ToTime 0x19db2a7ffa84000
+RtlSecondsSince1980ToTime 0x1a8e8690c3f4000
+RtlSystemTimeToLocalTime 0x0
+  UTC yes
+RtlLocalTimeToSystemTime 0x0
+  UTC yes
+RtlQueryPerformanceFrequency yes
+  frequency 10000000
+RtlQueryPerformanceCounter yes
+NtQueryPerformanceCounter 0x0
+  advances yes
+ZwQueryPerformanceCounter 0x0
+NtQuerySystemTime 0x0
+  after 2020 yes
+ZwQuerySystemTime 0x0
+RtlGetSystemTimePrecise yes
+NtGetTickCount matches the shared page yes
+-- environment
+RtlCreateEnvironment 0x0
+RtlSetEnvironmentVariable 0x0
+RtlQueryEnvironmentVariable_U 0x0
+  value "first"
+  too small 0xc0000023
+  needed 10
+RtlQueryEnvironmentVariable 0x0
+  length 10
+RtlExpandEnvironmentStrings_U 0x0
+  expanded "<[%MW_ONE%]> <%MW_NONE%>"
+  bytes 50
+RtlQueryEnvironmentVariable_U missing 0xc0000100
+RtlSetEnvironmentVariable delete 0x0
+  then 0xc0000100
+RtlSetCurrentEnvironment 0x0
+  current has MW_TWO 0x0
+  restored 0xc0000100
+RtlDestroyEnvironment 0x0
+-- paths
+RtlDetermineDosPathNameType_U drive 2
+RtlDetermineDosPathNameType_U UNC 1
+RtlDetermineDosPathNameType_U relative 5
+RtlDetermineDosPathNameType_U device 6
+RtlIsDosDeviceName_U 0x100006
+RtlIsDosDeviceName_U plain 0x0
+RtlGetFullPathName_U 30
+  path "C:\work\b\c.txt"
+  file part "c.txt"
+RtlGetFullPathName_UEx too small 24
+  path type 5
+RtlDosPathNameToNtPathName_U yes
+  nt "\??\C:\work\x.txt"
+  file part "x.txt"
+RtlDosPathNameToNtPathName_U_WithStatus 0x0
+  nt "\??\UNC\srv\sh\f"
+RtlDosPathNameToNtPathName_U_WithStatus empty 0xc0000033
+RtlDosPathNameToRelativeNtPathName_U yes
+  nt "\??\C:\work\y.txt"
+RtlDosPathNameToRelativeNtPathName_U_WithStatus 0x0
+  nt "\??\C:\z"
+RtlGetLongestNtPathLength 277
+RtlGetCurrentDirectory_U 14
+  directory "C:\work"
+RtlSetCurrentDirectory_U 0x0
+  now "C:\app"
+RtlSetCurrentDirectory_U missing 0xc0000034
+RtlDoesFileExists_U directory 0x1
+RtlDoesFileExists_U missing 0x0
+-- images
+RtlImageNtHeader yes
+RtlImageNtHeader NULL yes
+RtlImageDirectoryEntryToData yes
+RtlImageDirectoryEntryToData empty yes
+RtlImageRvaToSection yes
+  section ".text"
+RtlImageRvaToVa is file-relative yes
+RtlImageRvaToSection outside yes
+RtlPcToFileHeader yes
+RtlPcToFileHeader nowhere yes
+LdrFindEntryForAddress 0x0
+  DllBase yes
+LdrFindEntryForAddress nowhere 0x8000001a
+LdrGetDllHandleEx 0x0
+LdrGetDllFullName 0x0
+  is System32's yes
+LdrGetDllFullName exe 0x0
+  is the exe yes
+RtlFindExportedRoutineByName yes
+RtlFindExportedRoutineByName missing yes
+LdrAddRefDll 0x0
+LdrAddRefDll pin 0x0
+LdrDisableThreadCalloutsForDll 0x0
+NtFlushInstructionCache 0x0
+ZwFlushInstructionCache 0x0
+-- files
+NtCreateFile 0x0
+NtFlushBuffersFile 0x0
+ZwFlushBuffersFile 0x0
+NtQueryAttributesFile 0x0
+  attributes 0x20
+ZwQueryAttributesFile 0x0
+NtQueryFullAttributesFile 0x0
+  end of file 10
+ZwQueryFullAttributesFile 0x0
+NtDuplicateObject 0x0
+NtQueryObject handle flags 0x0
+  inherit 0x0
+  length 0x2
+NtSetInformationObject 0x0
+  inherit now 0x1
+ZwDuplicateObject closing the source 0x0
+  close the new one 0x0
+NtQueryVolumeInformationFile device 0x0
+ZwQueryVolumeInformationFile size 0x0
+  bytes per sector 0x200
+NtQueryDirectoryFile *.txt 0x0
+  entry "m4.txt"
+  next 0x80000006
+NtQueryDirectoryFile small buffer 0xc0000004
+NtDeleteFile 0x0
+  then 0xc0000034
+ZwDeleteFile missing 0xc0000034
+-- exit

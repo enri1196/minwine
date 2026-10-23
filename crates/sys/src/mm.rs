@@ -18,10 +18,17 @@
 //! Windows bookkeeping; this module only performs the operations.
 //!
 //! W+X is refused here as well as in the VA manager (plan §8, invariant 3).
+//!
+//! [`SharedPage`] is the one exception to anonymous memory: a memfd page
+//! mapped read-only into the guest (over the VA manager's own reservation)
+//! and read-write at a host address, so the host can update
+//! `KUSER_SHARED_DATA`'s clocks while the guest reads them (D53).
 
 use std::fmt;
 use std::io;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 const PAGE: u64 = 0x1000;
 
@@ -29,7 +36,9 @@ const PROT_NONE: i32 = 0;
 const PROT_READ: i32 = 1;
 const PROT_WRITE: i32 = 2;
 const PROT_EXEC: i32 = 4;
+const MAP_SHARED: i32 = 0x01;
 const MAP_PRIVATE: i32 = 0x02;
+const MAP_FIXED: i32 = 0x10;
 const MAP_ANONYMOUS: i32 = 0x20;
 const MAP_STACK: i32 = 0x2_0000;
 const MAP_FIXED_NOREPLACE: i32 = 0x10_0000;
@@ -54,7 +63,11 @@ unsafe extern "C" {
     fn munmap(addr: *mut core::ffi::c_void, len: usize) -> i32;
     fn mprotect(addr: *mut core::ffi::c_void, len: usize, prot: i32) -> i32;
     fn madvise(addr: *mut core::ffi::c_void, len: usize, advice: i32) -> i32;
+    fn memfd_create(name: *const core::ffi::c_char, flags: u32) -> i32;
+    fn ftruncate(fd: i32, len: i64) -> i32;
 }
+
+const MFD_CLOEXEC: u32 = 1;
 
 /// Host page protection. Never writable and executable at once.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -217,6 +230,117 @@ pub fn unmap(addr: u64, len: u64) -> io::Result<()> {
     if r != 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
 }
 
+/// One page of shared memory (a memfd): read-write at a host address,
+/// mappable read-only into the guest. The host mapping is unmapped on drop;
+/// guest mappings belong to the VA manager.
+#[derive(Debug)]
+pub struct SharedPage {
+    fd: OwnedFd,
+    host: u64,
+}
+
+impl SharedPage {
+    pub const SIZE: usize = PAGE as usize;
+
+    /// A zero-filled page.
+    pub fn new() -> io::Result<SharedPage> {
+        // SAFETY: the name is a NUL-terminated string literal; memfd_create
+        // returns a new descriptor or -1.
+        let fd = unsafe { memfd_create(c"minwine-shared".as_ptr(), MFD_CLOEXEC) };
+        if fd < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: `fd` was just returned by the kernel and nothing else owns it.
+        let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+        // SAFETY: plain syscall on our own descriptor.
+        if unsafe { ftruncate(fd.as_raw_fd(), PAGE as i64) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let flags = MAP_SHARED;
+        // SAFETY: a NULL address lets the kernel choose a free range, so no
+        // existing mapping is affected; the fd is a page-sized memfd.
+        let p = unsafe { mmap(core::ptr::null_mut(), PAGE as usize, PROT_READ | PROT_WRITE, flags, fd.as_raw_fd(), 0) };
+        if p as usize == MAP_FAILED {
+            return Err(io::Error::last_os_error());
+        }
+        let page = SharedPage { fd, host: p as u64 };
+        if let Some((start, end)) = guest_range()
+            && page.host < end
+            && page.host + PAGE > start
+        {
+            return Err(io::Error::other("the kernel placed a shared page inside the guest range"));
+        }
+        Ok(page)
+    }
+
+    fn check(&self, off: usize, len: usize, align: usize) -> io::Result<u64> {
+        if off.checked_add(len).is_none_or(|e| e > Self::SIZE) || !off.is_multiple_of(align) {
+            return Err(err(EINVAL));
+        }
+        Ok(self.host + off as u64)
+    }
+
+    /// Copy `data` in at `off` (setup, before the guest maps it).
+    pub fn write(&self, off: usize, data: &[u8]) -> io::Result<()> {
+        let at = self.check(off, data.len(), 1)?;
+        // SAFETY: `at..at+len` lies in our own host mapping of the page
+        // (checked), which no Rust object aliases.
+        unsafe { core::ptr::copy_nonoverlapping(data.as_ptr(), at as *mut u8, data.len()) };
+        Ok(())
+    }
+
+    /// An atomic release store of a naturally aligned `u32` at `off`.
+    pub fn store_u32(&self, off: usize, v: u32) -> io::Result<()> {
+        let at = self.check(off, 4, 4)?;
+        // SAFETY: `at` is 4-byte aligned inside our own mapping, which lives
+        // as long as `self`; all host accesses to it are atomic.
+        let a = unsafe { AtomicU32::from_ptr(at as *mut u32) };
+        a.store(v, Ordering::Release);
+        Ok(())
+    }
+
+    /// An atomic release store of a naturally aligned `u64` at `off`.
+    pub fn store_u64(&self, off: usize, v: u64) -> io::Result<()> {
+        let at = self.check(off, 8, 8)?;
+        // SAFETY: as for `store_u32`, 8-byte aligned.
+        let a = unsafe { AtomicU64::from_ptr(at as *mut u64) };
+        a.store(v, Ordering::Release);
+        Ok(())
+    }
+
+    /// An atomic load of a naturally aligned `u32` at `off`.
+    pub fn load_u32(&self, off: usize) -> io::Result<u32> {
+        let at = self.check(off, 4, 4)?;
+        // SAFETY: as for `store_u32`.
+        let a = unsafe { AtomicU32::from_ptr(at as *mut u32) };
+        Ok(a.load(Ordering::Acquire))
+    }
+
+    /// Map the page read-only at the guest address `addr`, replacing the
+    /// guest page there (`MAP_FIXED`). The caller owns `addr` in its VA
+    /// manager: this is only for a page it reserved itself.
+    pub fn map_into_guest(&self, addr: u64) -> io::Result<()> {
+        check_guest(addr, PAGE)?;
+        let flags = MAP_SHARED | MAP_FIXED;
+        // SAFETY: the page lies inside the claimed guest range, where no
+        // Rust object lives, and the caller reserved it; replacing it with
+        // a read-only view of the memfd affects only guest memory.
+        let p = unsafe { mmap(addr as *mut _, PAGE as usize, PROT_READ, flags, self.fd.as_raw_fd(), 0) };
+        if p as usize == MAP_FAILED {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+}
+
+impl Drop for SharedPage {
+    fn drop(&mut self) {
+        // SAFETY: the host mapping was created by `SharedPage::new` and is
+        // owned by this value; only atomics through `self` touched it.
+        unsafe { munmap(self.host as *mut _, PAGE as usize) };
+    }
+}
+
 /// A host-owned stack outside the guest range: read-write, with an
 /// inaccessible guard page below it. Unmapped on drop. Used for the
 /// per-thread host gate stack (plan §4.2) and the signal stack.
@@ -350,6 +474,34 @@ pub(crate) mod tests {
             assert_eq!(protect(addr, len, Prot::R).unwrap_err().raw_os_error(), Some(EINVAL), "{addr:#x}+{len:#x}");
         }
         unmap(a, 0x1000).unwrap();
+    }
+
+    #[test]
+    fn shared_page_is_read_only_in_the_guest_and_live() {
+        claim();
+        let a = 0x2000_0002_0000;
+        let pid = std::process::id();
+        let page = SharedPage::new().unwrap();
+        page.write(0x30, b"abc").unwrap();
+        map_fixed_noreplace(a, PAGE, Prot::R).unwrap();
+        page.map_into_guest(a).unwrap();
+        let mut b = [0u8; 3];
+        crate::process_vm::read(pid, a + 0x30, &mut b).unwrap();
+        assert_eq!(&b, b"abc");
+        page.store_u32(0x8, 0x1234_5678).unwrap();
+        page.store_u64(0x10, 0xAABB_CCDD_EEFF_0011).unwrap();
+        let mut w = [0u8; 16];
+        crate::process_vm::read(pid, a + 0x8, &mut w).unwrap();
+        assert_eq!(u32::from_le_bytes(w[0..4].try_into().unwrap()), 0x1234_5678, "host stores are visible");
+        assert_eq!(u64::from_le_bytes(w[8..16].try_into().unwrap()), 0xAABB_CCDD_EEFF_0011);
+        assert_eq!(page.load_u32(0x8).unwrap(), 0x1234_5678);
+        assert!(crate::process_vm::write(pid, a, &[1]).is_err(), "read-only in the guest");
+        for bad in [(0x1001usize, 4usize), (0xFFE, 4), (0x2, 4), (usize::MAX - 1, 4)] {
+            assert!(page.store_u32(bad.0, 0).is_err(), "{bad:?}");
+        }
+        assert!(page.write(0xFFF, &[1, 2]).is_err());
+        assert_eq!(page.map_into_guest(0x1000).unwrap_err().raw_os_error(), Some(EINVAL));
+        unmap(a, PAGE).unwrap();
     }
 
     #[test]

@@ -1,0 +1,5 @@
+# M4 exit criterion: a delay-loaded DLL resolves on first call
+# (tests/guest-progs/k32_delay.c, k32_dyndll.c).
+exe = k32_delay.exe
+files = k32_dyndll.dll
+since = M4

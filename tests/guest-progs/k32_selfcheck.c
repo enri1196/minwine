@@ -1,0 +1,217 @@
+// level: kernel32-only
+// cflags: -ffreestanding -fno-builtin
+//
+// M4: the kernel32 exports the pinned Wine (11.20) lacks, looked up with
+// GetProcAddress so the program links against any kernel32, and the
+// documented Windows behaviour where Wine differs (invalid dates, reads in
+// a locked range, path normalization, the UTC zone's names). Each check
+// states the documented result; the program prints "FAIL <check>" for each
+// one that does not hold and exits with the number of failures. The case
+// has `oracle = no` (D49).
+
+#include "k32.h"
+
+static int failures;
+
+static void expect(const char *what, int ok) {
+    if (!ok) {
+        out("FAIL ");
+        out(what);
+        out("\n");
+        failures++;
+    }
+}
+
+static int wsame(const WCHAR *a, const char *b) {
+    while (*a && *a == (WCHAR)(unsigned char)*b)
+        a++, b++;
+    return *a == (WCHAR)(unsigned char)*b;
+}
+
+static HMODULE k32;
+
+static FARPROC get(const char *name) {
+    FARPROC p = GetProcAddress(k32, name);
+    expect(name, p != 0);
+    return p;
+}
+
+static void dates(void) {
+    SYSTEMTIME bad = {2023, 2, 0, 29, 0, 0, 0, 0};
+    FILETIME ft;
+    SetLastError(0);
+    expect("SystemTimeToFileTime refuses Feb 29 2023",
+           !SystemTimeToFileTime(&bad, &ft) && GetLastError() == ERROR_INVALID_PARAMETER);
+    SYSTEMTIME hour = {2024, 1, 0, 1, 24, 0, 0, 0};
+    expect("SystemTimeToFileTime refuses hour 24", !SystemTimeToFileTime(&hour, &ft));
+}
+
+static void locks(void) {
+    HANDLE a = CreateFileA("locked.txt", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, 0,
+                           CREATE_ALWAYS, FILE_FLAG_DELETE_ON_CLOSE, 0);
+    HANDLE b = CreateFileA("locked.txt", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                           0, OPEN_EXISTING, 0, 0);
+    expect("open locked.txt twice", a != INVALID_HANDLE_VALUE && b != INVALID_HANDLE_VALUE);
+    DWORD n;
+    char c[8];
+    WriteFile(a, "12345678", 8, &n, 0);
+    expect("LockFile", LockFile(a, 0, 0, 4, 0));
+    SetFilePointer(b, 0, 0, FILE_BEGIN);
+    SetLastError(0);
+    expect("ReadFile in another handle's locked range fails",
+           !ReadFile(b, c, 2, &n, 0) && GetLastError() == ERROR_LOCK_VIOLATION);
+    SetFilePointer(b, 2, 0, FILE_BEGIN);
+    SetLastError(0);
+    expect("WriteFile in another handle's locked range fails",
+           !WriteFile(b, "x", 1, &n, 0) && GetLastError() == ERROR_LOCK_VIOLATION);
+    SetFilePointer(b, 4, 0, FILE_BEGIN);
+    expect("ReadFile after the locked range", ReadFile(b, c, 2, &n, 0) && n == 2);
+    SetFilePointer(a, 0, 0, FILE_BEGIN);
+    expect("the owner reads its locked range", ReadFile(a, c, 2, &n, 0) && n == 2);
+    expect("UnlockFile", UnlockFile(a, 0, 0, 4, 0));
+    SetFilePointer(b, 0, 0, FILE_BEGIN);
+    expect("ReadFile after UnlockFile", ReadFile(b, c, 2, &n, 0) && n == 2);
+    CloseHandle(b);
+    CloseHandle(a);
+}
+
+static void paths(void) {
+    static char buf[MAX_PATH];
+    GetFullPathNameA("a..\\b", sizeof buf, buf, 0);
+    expect("a..\\b keeps both dots", same(buf, "C:\\work\\a..\\b"));
+    GetFullPathNameA("/", sizeof buf, buf, 0);
+    expect("/ is the current drive's root", same(buf, "C:\\"));
+    GetFullPathNameA("C:\\a\\b.\\c", sizeof buf, buf, 0);
+    expect("b. loses its dot", same(buf, "C:\\a\\b\\c"));
+}
+
+static void time_zone(void) {
+    TIME_ZONE_INFORMATION tz;
+    expect("GetTimeZoneInformation", GetTimeZoneInformation(&tz) == TIME_ZONE_ID_UNKNOWN);
+    expect("UTC has no bias", tz.Bias == 0 && tz.StandardBias == 0 && tz.DaylightBias == 0);
+    expect("UTC standard name", wsame(tz.StandardName, "Coordinated Universal Time"));
+    expect("UTC daylight name", wsame(tz.DaylightName, "Coordinated Universal Time"));
+    DYNAMIC_TIME_ZONE_INFORMATION d;
+    GetDynamicTimeZoneInformation(&d);
+    expect("UTC key name", wsame(d.TimeZoneKeyName, "UTC"));
+
+    SYSTEMTIME st = {2024, 7, 0, 14, 10, 30, 0, 0}, local;
+    BOOL(WINAPI * to_local)(const DYNAMIC_TIME_ZONE_INFORMATION *, const SYSTEMTIME *, SYSTEMTIME *) =
+        (void *)get("SystemTimeToTzSpecificLocalTimeEx");
+    BOOL(WINAPI * to_utc)(const DYNAMIC_TIME_ZONE_INFORMATION *, const SYSTEMTIME *, SYSTEMTIME *) =
+        (void *)get("TzSpecificLocalTimeToSystemTimeEx");
+    if (to_local && to_utc) {
+        expect("SystemTimeToTzSpecificLocalTimeEx in UTC", to_local(0, &st, &local) && local.wHour == 10);
+        expect("TzSpecificLocalTimeToSystemTimeEx in UTC", to_utc(0, &st, &local) && local.wMinute == 30);
+    }
+    BOOL(WINAPI * lft)(const TIME_ZONE_INFORMATION *, const FILETIME *, SYSTEMTIME *) =
+        (void *)get("LocalFileTimeToLocalSystemTime");
+    BOOL(WINAPI * lst)(const TIME_ZONE_INFORMATION *, const SYSTEMTIME *, FILETIME *) =
+        (void *)get("LocalSystemTimeToLocalFileTime");
+    if (lft && lst) {
+        FILETIME ft;
+        SYSTEMTIME back;
+        expect("LocalSystemTimeToLocalFileTime", lst(&tz, &st, &ft));
+        expect("LocalFileTimeToLocalSystemTime", lft(&tz, &ft, &back) && back.wDay == 14 && back.wMinute == 30);
+    }
+    BOOLEAN(WINAPI * redirect)(void) = (void *)get("IsTimeZoneRedirectionEnabled");
+    if (redirect)
+        expect("no time zone redirection", !redirect());
+    BOOL(WINAPI * set_dtz)(const DYNAMIC_TIME_ZONE_INFORMATION *) = (void *)get("SetDynamicTimeZoneInformation");
+    if (set_dtz) {
+        SetLastError(0);
+        expect("SetDynamicTimeZoneInformation needs a privilege",
+               !set_dtz(&d) && GetLastError() == ERROR_PRIVILEGE_NOT_HELD);
+    }
+}
+
+static void tls2(void) {
+    LPVOID(WINAPI * tls_get2)(DWORD) = (void *)get("TlsGetValue2");
+    PVOID(WINAPI * fls_get2)(DWORD) = (void *)get("FlsGetValue2");
+    DWORD t = TlsAlloc(), f = FlsAlloc(0);
+    TlsSetValue(t, (void *)0x77);
+    FlsSetValue(f, (void *)0x88);
+    if (tls_get2) {
+        SetLastError(1234);
+        expect("TlsGetValue2", tls_get2(t) == (void *)0x77);
+        expect("TlsGetValue2 keeps the last error", GetLastError() == 1234);
+    }
+    if (fls_get2)
+        expect("FlsGetValue2", fls_get2(f) == (void *)0x88);
+    TlsFree(t);
+    FlsFree(f);
+}
+
+static void console(void) {
+    CONSOLE_HISTORY_INFO h;
+    h.cbSize = sizeof h;
+    BOOL(WINAPI * get_history)(CONSOLE_HISTORY_INFO *) = (void *)get("GetConsoleHistoryInfo");
+    BOOL(WINAPI * set_history)(const CONSOLE_HISTORY_INFO *) = (void *)get("SetConsoleHistoryInfo");
+    BOOL(WINAPI * selection)(CONSOLE_SELECTION_INFO *) = (void *)get("GetConsoleSelectionInfo");
+    HRESULT(WINAPI * alloc_with)(void *, void *) = (void *)get("AllocConsoleWithOptions");
+    // No console (D57): the calls fail as they do for a process without one.
+    if (get_history) {
+        SetLastError(0);
+        expect("GetConsoleHistoryInfo without a console", !get_history(&h) && GetLastError() == ERROR_INVALID_HANDLE);
+    }
+    if (set_history) {
+        SetLastError(0);
+        expect("SetConsoleHistoryInfo without a console", !set_history(&h) && GetLastError() == ERROR_INVALID_HANDLE);
+    }
+    if (selection) {
+        CONSOLE_SELECTION_INFO s;
+        SetLastError(0);
+        expect("GetConsoleSelectionInfo without a console", !selection(&s) && GetLastError() == ERROR_INVALID_HANDLE);
+    }
+    if (alloc_with)
+        expect("AllocConsoleWithOptions is refused", alloc_with(0, 0) == E_ACCESSDENIED);
+}
+
+static void unaligned(void) {
+    static const WCHAR abc[] = L"abcba";
+    int(WINAPI * len)(const WCHAR *) = (void *)get("uaw_lstrlenW");
+    size_t(WINAPI * wlen)(const WCHAR *) = (void *)get("uaw_wcslen");
+    WCHAR *(WINAPI * chr)(const WCHAR *, WCHAR) = (void *)get("uaw_wcschr");
+    WCHAR *(WINAPI * rchr)(const WCHAR *, WCHAR) = (void *)get("uaw_wcsrchr");
+    WCHAR *(WINAPI * cpy)(WCHAR *, const WCHAR *) = (void *)get("uaw_wcscpy");
+    int(WINAPI * cmp)(const WCHAR *, const WCHAR *) = (void *)get("uaw_lstrcmpW");
+    int(WINAPI * cmpi)(const WCHAR *, const WCHAR *) = (void *)get("uaw_lstrcmpiW");
+    int(WINAPI * icmp)(const WCHAR *, const WCHAR *) = (void *)get("uaw_wcsicmp");
+    if (!(len && wlen && chr && rchr && cpy && cmp && cmpi && icmp))
+        return;
+    static WCHAR copy[8];
+    expect("uaw_lstrlenW", len(abc) == 5 && len(0) == 0);
+    expect("uaw_wcslen", wlen(abc) == 5);
+    expect("uaw_wcschr", chr(abc, 'b') == abc + 1 && chr(abc, 'z') == 0);
+    expect("uaw_wcsrchr", rchr(abc, 'b') == abc + 3);
+    expect("uaw_wcscpy", cpy(copy, abc) == copy && wsame(copy, "abcba"));
+    expect("uaw_lstrcmpW", cmp(L"abc", L"abd") < 0 && cmp(L"b", L"a") > 0);
+    expect("uaw_lstrcmpiW", cmpi(L"ABC", L"abc") == 0);
+    expect("uaw_wcsicmp", icmp(L"ABC", L"abc") == 0 && icmp(L"a", L"B") < 0);
+}
+
+static void names(void) {
+    static char name[MAX_COMPUTERNAME_LENGTH + 1], env[64];
+    DWORD n = sizeof name;
+    expect("GetComputerName", GetComputerNameA(name, &n) && n > 0);
+    if (GetEnvironmentVariableA("COMPUTERNAME", env, sizeof env))
+        expect("GetComputerName matches COMPUTERNAME", same(name, env));
+    CPINFOEXA cp;
+    expect("GetCPInfoEx", GetCPInfoExA(1252, 0, &cp) && cp.CodePage == 1252);
+    expect("code page name", same(cp.CodePageName, "1252  (ANSI - Latin I)"));
+    expect("GetCPInfoEx UTF-8", GetCPInfoExA(CP_UTF8, 0, &cp) && same(cp.CodePageName, "65001 (UTF-8)"));
+}
+
+void entry(void) {
+    k32 = GetModuleHandleA("kernel32.dll");
+    dates();
+    locks();
+    paths();
+    time_zone();
+    tls2();
+    console();
+    unaligned();
+    names();
+    out(failures ? "failures\n" : "all checks passed\n");
+    ExitProcess(failures);
+}

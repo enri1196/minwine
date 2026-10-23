@@ -53,7 +53,6 @@ plan ntdll.dll Nt*UserProcess|Zw*UserProcess|Nt*CreateProcess*|Zw*CreateProcess*
 # before the M3 rules: what M3 does not need goes to the milestone that
 # uses it, the rest to later or wontfix.
 plan ntdll.dll NtDeleteFile|ZwDeleteFile|NtFlushBuffersFile|ZwFlushBuffersFile|NtQueryAttributesFile|ZwQueryAttributesFile|NtQueryFullAttributesFile|ZwQueryFullAttributesFile|NtQueryDirectoryFile|ZwQueryDirectoryFile|NtQueryVolumeInformationFile|ZwQueryVolumeInformationFile|NtLockFile|ZwLockFile|NtUnlockFile|ZwUnlockFile   M4
-plan ntdll.dll NtLockVirtualMemory|ZwLockVirtualMemory|NtUnlockVirtualMemory|ZwUnlockVirtualMemory|RtlConsoleMultiByteToUnicodeN   M4
 plan ntdll.dll RtlpWaitForCriticalSection|RtlpUnWaitCriticalSection|RtlpNotOwnerCriticalSection   M6
 plan ntdll.dll RtlCopyMappedMemory                                          M7
 plan ntdll.dll Rtl*Oem*|RtlUnicodeToOemN|RtlUpcaseUnicodeToOemN               M8
@@ -64,6 +63,19 @@ plan ntdll.dll RtlConvertSidToUnicodeString|RtlLengthSidAsUnicodeString|RtlCopyM
 plan ntdll.dll RtlCompactHeap|RtlCreateTagHeap|RtlDetectHeapLeaks|RtlEnumProcessHeaps|RtlExtendHeap|RtlFlushHeaps|RtlGetUserInfoHeap|RtlHeapTrkInitialize|RtlMultipleAllocateHeap|RtlMultipleFreeHeap|RtlProtectHeap|RtlQueryProcessHeapInformation|RtlQueryTagHeap|RtlSetUser*Heap|RtlUsageHeap|RtlValidateProcessHeaps|RtlWalkHeap|RtlZeroHeap   later
 plan ntdll.dll RtlCheckForOrphanedCriticalSections|RtlEnableEarlyCriticalSectionEventCreation|RtlQueryCriticalSectionOwner|RtlUpdateClonedCriticalSection   later
 plan ntdll.dll NtCreatePagingFile|ZwCreatePagingFile|NtQueryQuotaInformationFile|ZwQueryQuotaInformationFile|NtSetQuotaInformationFile|ZwSetQuotaInformationFile|NtSetVolumeInformationFile|ZwSetVolumeInformationFile   wontfix
+
+# Moved out of M4 when M4 finished (D60), before the M4 rules for the
+# same reason as above: resources and message tables go to M8 with the
+# other resource work, loader-lock and per-thread calls to M6, the rest of
+# the loader, path, time-zone and environment extras to later.
+plan ntdll.dll Ldr*Resource*|LdrRes*|Ldrp*Res*|LdrFindResource*|LdrEnumResources|LdrRscIsTypeExist|LdrSetMUICacheType|RtlFindMessage|RtlFormatMessage*|RtlConsoleMultiByteToUnicodeN   M8
+plan ntdll.dll LdrShutdownThread|LdrLockLoaderLock|LdrUnlockLoaderLock      M6
+plan ntdll.dll NtLockVirtualMemory|ZwLockVirtualMemory|NtUnlockVirtualMemory|ZwUnlockVirtualMemory|NtFlushBuffersFileEx|ZwFlushBuffersFileEx   later
+plan ntdll.dll Rtl*Timer*|RtlCancelTimer|RtlSetTimer                        later
+plan ntdll.dll Rtl*TimeZoneInformation|RtlpCheckDynamicTimeZoneInformation|RtlpFreezeTimeBias|RtlCutoverTimeToSystemTime|RtlGetSystemTimeAndBias|RtlTimeToElapsedTimeFields|RtlpTimeFieldsToTime|RtlpTimeToTimeFields|RtlGetMultiTimePrecise|RtlDebugPrintTimes|RtlQueryUnbiasedInterruptTime   later
+plan ntdll.dll RtlCreateEnvironmentEx|RtlSetEnvironmentStrings|RtlSetEnvironmentVar|RtlExpandEnvironmentStrings   later
+plan ntdll.dll ApiSetQueryApiSetPresence*|RtlIsApiSetImplemented|RtlAddressInSectionTable|RtlAppendPathElement|RtlAreLongPathsEnabled|RtlDosLongPathNameTo*|RtlDosSearchPath_U*|RtlGetExePath   later
+plan ntdll.dll RtlGetFullPathName_UstrEx|RtlGetLengthWithout*|RtlGetNtSystemRoot|RtlGetProductInfo|RtlGetSearchPath|RtlGetSuiteMask|RtlIsNameInUnUpcasedExpression|RtlIsThreadWithinLoaderCallout|RtlNtPathNameToDosPathName|RtlNtdllName|RtlReleasePath|RtlSetSearchPathMode   later
 
 # M3: gateway v0, Rtl basics (plan M3)
 plan ntdll.dll NtTerminateProcess|ZwTerminateProcess                        M3
@@ -79,12 +91,12 @@ plan ntdll.dll RtlMultiByteToUnicode*|RtlUnicodeToMultiByte*|RtlUTF8ToUnicodeN|R
 plan ntdll.dll RtlNtStatusToDosError*|RtlGetLastWin32Error|RtlSetLastWin32Error*|RtlGetCurrentPeb   M3
 
 # M4: loader completion, process environment
-plan ntdll.dll Ldr*                                                         M4
+plan ntdll.dll LdrLoadDll|LdrUnloadDll|LdrAddRefDll|LdrShutdownProcess|LdrDisableThreadCalloutsForDll|LdrFindEntryForAddress|LdrGetDllFullName|LdrGetDllHandleEx   M4
 plan ntdll.dll RtlDosPathNameToNtPathName*|RtlGetFullPathName*|RtlDetermineDosPathNameType*|RtlIsDosDeviceName*|Rtl*CurrentDirectory*   M4
 plan ntdll.dll Rtl*Environment*                                             M4
 plan ntdll.dll RtlGetVersion|RtlGetNtVersionNumbers|RtlVerifyVersionInfo|RtlQueryPerformance*|Rtl*Time*|NtQueryPerformanceCounter|ZwQueryPerformanceCounter|NtQuerySystemTime|ZwQuerySystemTime   M4
 plan ntdll.dll RtlImageNtHeader*|RtlImageDirectoryEntryToData|RtlImageRvaToVa|RtlFindExportedRoutineByName   M4
-plan ntdll.dll Nt*Information*|Zw*Information*|NtDuplicateObject|ZwDuplicateObject|NtQueryObject|ZwQueryObject   M4
+plan ntdll.dll NtSetInformationObject|ZwSetInformationObject|NtDuplicateObject|ZwDuplicateObject|NtQueryObject|ZwQueryObject   M4
 
 # M6: threads and synchronisation
 plan ntdll.dll Nt*Thread*|Zw*Thread*                                        M6
@@ -101,7 +113,11 @@ plan ntdll.dll KiUserExceptionDispatcher|NtRaiseException|ZwRaiseException|NtCon
 # M8: the CRT subset ntdll exports
 plan ntdll.dll _*|mem*|str*|wcs*|*printf*|*scanf|ato*|to*|is*|isw*|qsort|bsearch|abs|labs|strtol|strtoul|sin|cos|tan|atan|ceil|floor|fabs|log|pow|sqrt   M8
 
-# Later: registry, security, ALPC, ETW, debugging, thread pools, sections
+# Later: registry, security, ALPC, ETW, debugging, thread pools, sections,
+# the loader's internals and extras (DLL notifications, directories,
+# image-file options, delay-load resolution, relocation helpers)
+plan ntdll.dll Ldr*                                                         later
+plan ntdll.dll NtQueryInformationByName|ZwQueryInformationByName|NtQuerySystemInformationEx|ZwQuerySystemInformationEx|NtSetSystemInformation|ZwSetSystemInformation|NtSetInformationSymbolicLink|ZwSetInformationSymbolicLink|NtRegisterProtocolAddressInformation|ZwRegisterProtocolAddressInformation   later
 plan ntdll.dll Nt*Key*|Zw*Key*|Rtl*Registry*                                later
 plan ntdll.dll Nt*Token*|Zw*Token*|Rtl*Sid*|Rtl*Acl*|Rtl*Ace*|Rtl*Security*|Nt*Security*|Zw*Security*|NtAccessCheck*|ZwAccessCheck*   later
 plan ntdll.dll Alpc*|Nt*Alpc*|Zw*Alpc*|Nt*Port*|Zw*Port*|Csr*              later
@@ -118,11 +134,10 @@ plan ntdll.dll Rtl*UTF8String*|RtlAnsiCharToUnicodeChar|RtlOemToUnicodeN|RtlUnic
 plan ntdll.dll RtlGetLastNtStatus|RtlRestoreLastWin32Error                  M3
 plan ntdll.dll RtlAcquirePebLock|RtlReleasePebLock|RtlTryAcquirePebLock|RtlExitUserProcess|RtlDllShutdownInProgress|RtlIsThreadWithinLoaderCallout   M4
 plan ntdll.dll RtlEncodePointer|RtlDecodePointer|RtlEncodeSystemPointer|RtlDecodeSystemPointer|RtlGetThreadErrorMode|RtlSetThreadErrorMode   M4
-plan ntdll.dll ApiSetQueryApiSetPresence*|RtlIsApiSetImplemented|RtlFormatMessage*|RtlFindMessage|RtlImageRvaToSection|RtlAddressInSectionTable   M4
-plan ntdll.dll RtlDosPathNameToRelativeNtPathName*|RtlDosLongPathNameTo*|RtlNtPathNameToDosPathName|RtlGetLengthWithout*|RtlGetLongestNtPathLength|RtlAppendPathElement|RtlReleaseRelativeName   M4
-plan ntdll.dll RtlDoesFileExists_U|RtlDosSearchPath_U*|RtlGetSearchPath|RtlReleasePath|RtlSetSearchPathMode|RtlGetExePath|RtlAreLongPathsEnabled|RtlGetNtSystemRoot|RtlNtdllName   M4
-plan ntdll.dll RtlIsNameInExpression|RtlIsNameInUnUpcasedExpression|RtlDoesNameContainWildCards|NtQueryDirectoryFileEx|ZwQueryDirectoryFileEx|NtFlushBuffersFileEx|ZwFlushBuffersFileEx   M4
-plan ntdll.dll VerSetConditionMask|RtlGetNtProductType|RtlGetProductInfo|RtlGetSuiteMask|RtlGetNtGlobalFlags|RtlIsProcessorFeaturePresent|RtlGetCurrentProcessorNumber*|RtlGetNativeSystemInformation   M4
+plan ntdll.dll RtlImageRvaToSection                                         M4
+plan ntdll.dll RtlDosPathNameToRelativeNtPathName*|RtlGetLongestNtPathLength|RtlReleaseRelativeName|RtlDoesFileExists_U   M4
+plan ntdll.dll RtlIsNameInExpression|RtlDoesNameContainWildCards|NtQueryDirectoryFileEx|ZwQueryDirectoryFileEx   M4
+plan ntdll.dll VerSetConditionMask|RtlGetNtProductType|RtlGetNtGlobalFlags|RtlIsProcessorFeaturePresent|RtlGetCurrentProcessorNumber*|RtlGetNativeSystemInformation   M4
 plan ntdll.dll NtGetTickCount|NtFlushInstructionCache|ZwFlushInstructionCache M4
 plan ntdll.dll Rtl*SList*|ExpInterlockedPopEntrySList*|Rtl*Barrier*|RtlDelayExecution|NtSignalAndWaitForSingleObject|ZwSignalAndWaitForSingleObject   M6
 plan ntdll.dll RtlInitializeResource|RtlDeleteResource|RtlAcquireResource*|RtlReleaseResource|RtlConvertExclusiveToShared|RtlConvertSharedToExclusive|RtlDumpResource   M6
@@ -200,6 +215,21 @@ plan ntdll.dll Nt*RequestData|Zw*RequestData|NtTranslateFilePath|ZwTranslateFile
 plan kernel*.dll IsWow64Process*                                            M4
 plan kernel*.dll *Wow64*                                                    wontfix
 
+# Moved out of M4 when M4 finished (D60), before the M4 globs: file
+# mappings go to M8 (with sections and resources), the rest of these
+# families to later, and console-host internals, transactions, overlapped
+# scatter/gather, firmware and private copy helpers are won't-fix.
+plan kernel*.dll CreateFileMapping*|OpenFileMapping*|MapViewOfFile*|UnmapViewOfFile*|FlushViewOfFile|GetFileMUIInfo|GetFileMUIPath|LocaleNameToLCID   M8
+plan kernel*.dll *Transacted*|ReadFileScatter|WriteFileGather|SetFileIoOverlappedRange|*Firmware*|IsUserCetAvailableInEnvironment|PrivCopyFileExW|PrivMoveFileIdentityW|AppPolicy*|Base*|*IoRing*|*Termsrv*|*VDM*   wontfix
+plan kernel*.dll ConsoleIMERoutine|ConsoleMenuControl|DuplicateConsoleHandle|GetConsoleCharType|*ConsoleCursorMode|*ConsoleFont*|GetNumberOfConsoleFonts|*ConsoleHardwareState|*ConsoleNlsMode|*ConsoleInputExeName*   wontfix
+plan kernel*.dll GetConsoleInputWaitHandle|GetConsoleKeyboardLayoutName*|InvalidateConsoleDIBits|OpenConsoleW*|RegisterConsole*|UnregisterConsoleIME|SetConsoleCommandHistoryMode|SetConsoleIcon|SetConsoleKeyShortcuts   wontfix
+plan kernel*.dll SetConsoleLocalEUDC|SetConsoleMaximumWindowSize|SetConsoleMenuClose|SetConsoleOS2OemFormat|SetConsolePalette|SetLastConsoleEventActive|ShowConsoleCursor   wontfix
+plan kernel*.dll *PrivateProfile*|*ProfileString*|*ProfileInt*|*ProfileSection*|OpenProfileUserMapping|CloseProfileUserMapping|*Atom*|Heap32*|HeapWalk|HeapSummary|HeapUsage|HeapExtend|HeapCreateTagsW|HeapQueryTagW   later
+plan kernel*.dll ReplaceFile*|OpenFile|OpenFileById|ReOpenFile|OpenDataFile|CreateFile3|CreateDirectory2*|RemoveDirectory2*|DeleteFile2*|GetFileInformationByName|FindFirstFileNameW|FindNextFileNameW   later
+plan kernel*.dll GetDiskSpaceInformation*|QueryDosDevice*|GetVolumePathNamesForVolumeName*|ReadDirectoryChanges*|SetFileShortName*|SetFileValidData|*FileBandwidthReservation|SetFileCompletionNotificationModes   later
+plan kernel*.dll GetSystemFileCacheSize|SetSystemFileCacheSize|GetSystemTimes|GetLogicalProcessorInformation*|LZ*|CopyLZFile|K32*|DuplicateEncryptionInfoFileExt|GetEncryptedFileVersionExt|GetCPFileNameFromRegistry   later
+plan kernel*.dll DelayLoadFailureHook|ResolveDelayLoadedAPI|ResolveDelayLoadsFromDll|QueryOptionalDelayLoadedAPI|FreeLibraryWhenCallbackReturns|SetSearchPathMode|SetEnvironmentStringsA|ReleasePseudoConsole|WTSGetActiveConsoleSessionId|WerRegisterFile*|WerUnregisterFile*   later
+
 # M4 (plan M4): files, memory, heap, TLS, errors, modules, environment, console, time
 plan kernel*.dll ExitProcess|TerminateProcess|GetCurrentProcess*|GetCurrentThread|GetCurrentThreadId|GetStartupInfo*   M4
 plan kernel*.dll CloseHandle|DuplicateHandle|GetHandleInformation|SetHandleInformation|IsDebuggerPresent|OutputDebugString*   M4
@@ -231,10 +261,10 @@ plan kernel*.dll *Process*|*Pipe*|*Mailslot*|*Job*|*Fiber*|*Atom*|*Debug*|*Comm*
 
 # Planned at M1 (plan §5.1): everything above was assigned first, so these
 # rules only place what was still unplanned.
-plan kernel*.dll FindClose|EncodePointer|DecodePointer|EncodeSystemPointer|DecodeSystemPointer|FlushInstructionCache|MulDiv|SetHandleCount|SetStdHandleEx|SetSearchPathMode   M4
+plan kernel*.dll FindClose|EncodePointer|DecodePointer|EncodeSystemPointer|DecodeSystemPointer|FlushInstructionCache|MulDiv|SetHandleCount|SetStdHandleEx   M4
 plan kernel*.dll FatalAppExit*|FatalExit|VerSetConditionMask|GetProductInfo|IsApiSetImplemented|IsBadHugeReadPtr|IsBadHugeWritePtr|uaw_*   M4
-plan kernel*.dll GetDiskFreeSpace*|GetDiskSpaceInformation*|GetDriveType*|GetLogicalDrives|GetLogicalDriveStrings*|GetVolumeInformation*|GetVolumePathName*|GetFinalPathNameByHandle*|QueryDosDevice*   M4
-plan kernel*.dll QueryUnbiasedInterruptTime|TzSpecificLocalTimeToSystemTime*|ResolveDelayLoadedAPI|ResolveDelayLoadsFromDll|DelayLoadFailureHook|QueryOptionalDelayLoadedAPI   M4
+plan kernel*.dll GetDiskFreeSpace*|GetDriveType*|GetLogicalDrives|GetLogicalDriveStrings*|GetVolumeInformation*|GetVolumePathName*|GetFinalPathNameByHandle*   M4
+plan kernel*.dll QueryUnbiasedInterruptTime|TzSpecificLocalTimeToSystemTime*   M4
 plan kernel*.dll RtlCompareMemory|RtlCopyMemory|RtlFillMemory|RtlMoveMemory|RtlZeroMemory               M4
 plan kernel*.dll InitializeSListHead|QueryDepthSList|*SynchronizationBarrier*                            M6
 plan kernel*.dll RtlCaptureStackBackTrace|RtlAddFunctionTable|RtlDeleteFunctionTable|RtlInstallFunctionTableCallback|RtlVirtualUnwind2|__C_specific_handler|_local_unwind|__misaligned_access   M7

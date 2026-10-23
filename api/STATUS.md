@@ -8,13 +8,13 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 
 | DLL | total | tested | implemented | partial | stub | missing | unplanned | % tested |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| api-ms-win-core-* | 1671 | 1 | 2 | 1 | 0 | 1667 | 0 | 0.1% |
+| api-ms-win-core-* | 1671 | 267 | 102 | 15 | 5 | 1282 | 0 | 16.0% |
 | api-ms-win-crt-* | 2383 | 0 | 0 | 0 | 0 | 2383 | 0 | 0.0% |
-| kernel32.dll | 1669 | 0 | 2 | 1 | 0 | 1666 | 0 | 0.0% |
-| ntdll.dll | 2522 | 113 | 0 | 16 | 0 | 2393 | 0 | 4.5% |
+| kernel32.dll | 1669 | 296 | 118 | 17 | 5 | 1233 | 0 | 17.7% |
+| ntdll.dll | 2522 | 204 | 0 | 25 | 0 | 2293 | 0 | 8.1% |
 | ucrtbase.dll | 2387 | 0 | 0 | 0 | 0 | 2387 | 0 | 0.0% |
 | vcruntime140.dll | 71 | 0 | 0 | 0 | 0 | 71 | 0 | 0.0% |
-| **total** | 10703 | 114 | 4 | 18 | 0 | 10567 | 0 | 1.1% |
+| **total** | 10703 | 767 | 220 | 57 | 10 | 9649 | 0 | 7.2% |
 
 ### Core tier by target milestone
 
@@ -24,14 +24,14 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | M1 | 0 | 0 | 0 | 0 | 0 | 0 |
 | M2 | 0 | 0 | 0 | 0 | 0 | 0 |
 | M3 | 130 | 114 | 0 | 16 | 0 | 0 |
-| M4 | 1470 | 0 | 4 | 2 | 0 | 1464 |
+| M4 | 916 | 637 | 212 | 37 | 10 | 20 |
 | M5 | 0 | 0 | 0 | 0 | 0 | 0 |
-| M6 | 542 | 0 | 0 | 0 | 0 | 542 |
-| M7 | 151 | 0 | 0 | 0 | 0 | 151 |
-| M8 | 5323 | 0 | 0 | 0 | 0 | 5323 |
+| M6 | 544 | 12 | 0 | 4 | 0 | 528 |
+| M7 | 151 | 2 | 0 | 0 | 0 | 149 |
+| M8 | 5386 | 0 | 0 | 0 | 0 | 5386 |
 | M9 | 0 | 0 | 0 | 0 | 0 | 0 |
-| later | 2397 | 0 | 0 | 0 | 0 | 2397 |
-| wontfix | 690 | 0 | 0 | 0 | 0 | 690 |
+| later | 2716 | 0 | 0 | 0 | 0 | 2716 |
+| wontfix | 860 | 2 | 8 | 0 | 0 | 850 |
 
 ## Later tier
 
@@ -73,7 +73,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 
 ## NT syscalls (gateway table)
 
-17 of 473 NT syscalls of the target build (10.0.19045) have a number in `nt-types` (506 known across all x64 builds).
+37 of 473 NT syscalls of the target build (10.0.19045) have a number in `nt-types` (506 known across all x64 builds).
 
 | nr | syscall | class | argc |
 |---:|---|---|---:|
@@ -94,3 +94,23 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | 15 | LdrLoadDll | Local | 4 |
 | 16 | LdrGetDllHandle | Local | 4 |
 | 17 | LdrGetProcedureAddress | Local | 4 |
+| 18 | LdrUnloadDll | Local | 1 |
+| 19 | LdrShutdownProcess | Local | 0 |
+| 20 | LdrAddRefDll | Local | 2 |
+| 21 | LdrDisableThreadCalloutsForDll | Local | 1 |
+| 22 | MinwineFailClosedThunk | Local | 1 |
+| 23 | NtQuerySystemTime | Local | 1 |
+| 24 | NtQueryPerformanceCounter | Local | 2 |
+| 25 | NtFlushInstructionCache | Local | 3 |
+| 26 | NtQueryAttributesFile | Broker | 2 |
+| 27 | NtQueryFullAttributesFile | Broker | 2 |
+| 28 | NtQueryDirectoryFile | Broker | 11 |
+| 29 | NtQueryDirectoryFileEx | Broker | 10 |
+| 30 | NtDeleteFile | Broker | 1 |
+| 31 | NtFlushBuffersFile | Broker | 2 |
+| 32 | NtQueryVolumeInformationFile | Broker | 5 |
+| 33 | NtDuplicateObject | Broker | 7 |
+| 34 | NtQueryObject | Broker | 5 |
+| 35 | NtSetInformationObject | Broker | 4 |
+| 36 | NtLockFile | Broker | 10 |
+| 37 | NtUnlockFile | Broker | 5 |

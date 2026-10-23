@@ -1,0 +1,202 @@
+//! Handles as objects (plan M4): `NtDuplicateObject`, `NtQueryObject` and
+//! `NtSetInformationObject`.
+//!
+//! - Only the current process exists, so both process arguments of a
+//!   duplicate must name it (`-1`, or a handle duplicated from it).
+//! - A duplicate never grants more than its source handle (D58): the
+//!   broker's open-time checks (read-only roots) would otherwise be
+//!   bypassed. `DUPLICATE_CLOSE_SOURCE` closes the source even when the
+//!   duplicate fails, as Windows documents.
+//! - Duplicating `-1` or `-2` gives a real handle to the process or the
+//!   main thread.
+
+use guest_mem::GuestPtr;
+use nt_abi::NtReply;
+use nt_types::file::{OBJ_INHERIT, duplicate as dup, object_class as oc};
+use nt_types::layout::{object_basic_information as obi, object_handle_flag_information as ohf};
+use nt_types::{Handle, NtStatus};
+
+use crate::handles::{Entry, PROCESS_ALL_ACCESS, THREAD_ALL_ACCESS};
+use crate::{Access, Broker, Object, StdStream, files};
+
+/// Is `h` the current process: `-1`, or a real handle to it?
+fn is_own_process(b: &Broker, h: Handle) -> Result<(), NtStatus> {
+    if h == Handle::CURRENT_PROCESS {
+        return Ok(());
+    }
+    if h.is_pseudo() {
+        return Err(NtStatus::OBJECT_TYPE_MISMATCH);
+    }
+    match b.handles.get(h)?.object {
+        Object::Process => Ok(()),
+        _ => Err(NtStatus::OBJECT_TYPE_MISMATCH),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn duplicate(
+    b: &mut Broker,
+    source_process: Handle,
+    source: Handle,
+    target_process: Handle,
+    target_out: Option<GuestPtr<Handle>>,
+    access: u32,
+    attributes: u32,
+    options: u32,
+) -> Result<NtReply, NtStatus> {
+    is_own_process(b, source_process)?;
+    let (object, granted, inherit) = match source {
+        Handle::CURRENT_PROCESS => (Object::Process, PROCESS_ALL_ACCESS, false),
+        Handle::CURRENT_THREAD => (Object::Thread, THREAD_ALL_ACCESS, false),
+        h => {
+            let e = b.handles.get(h)?;
+            (e.object.clone(), e.access.0, e.inherit)
+        }
+    };
+    let close_source = options & dup::CLOSE_SOURCE != 0 && !source.is_pseudo();
+    let r = (|| {
+        is_own_process(b, target_process)?;
+        let Some(out) = target_out else {
+            return if options & dup::CLOSE_SOURCE != 0 { Ok(None) } else { Err(NtStatus::INVALID_PARAMETER) };
+        };
+        let new_access = if options & dup::SAME_ACCESS != 0 {
+            granted
+        } else {
+            let want = match &object {
+                Object::Process | Object::Thread => access,
+                _ => nt_types::file::access::map_generic(access),
+            };
+            if want & !granted != 0 {
+                return Err(NtStatus::ACCESS_DENIED);
+            }
+            want
+        };
+        let inherit = if options & dup::SAME_ATTRIBUTES != 0 { inherit } else { attributes & OBJ_INHERIT != 0 };
+        let entry = Entry { object: object.clone(), access: Access(new_access), inherit, protect: false };
+        Ok(Some((b.handles.insert_entry(entry)?, out)))
+    })();
+    if close_source && b.handles.get(source).is_ok_and(|e| !e.protect) {
+        let _ = b.drop_handle(source);
+    }
+    match r? {
+        Some((handle, handle_out)) => Ok(NtReply::Handle { handle, handle_out }),
+        None => Ok(NtReply::Status(NtStatus::SUCCESS)),
+    }
+}
+
+/// The entry for a handle, pseudo-handles included (as `Process` and
+/// `Thread` with all access).
+fn lookup(b: &Broker, h: Handle) -> Result<(Object, u32, bool, bool), NtStatus> {
+    match h {
+        Handle::CURRENT_PROCESS => Ok((Object::Process, PROCESS_ALL_ACCESS, false, false)),
+        Handle::CURRENT_THREAD => Ok((Object::Thread, THREAD_ALL_ACCESS, false, false)),
+        h => {
+            let e = b.handles.get(h)?;
+            Ok((e.object.clone(), e.access.0, e.inherit, e.protect))
+        }
+    }
+}
+
+fn type_name(o: &Object) -> &'static str {
+    match o {
+        Object::File(_) | Object::StdStream(_) | Object::NullDevice => "File",
+        Object::Process => "Process",
+        Object::Thread => "Thread",
+    }
+}
+
+/// `OBJECT_TYPE_INFORMATION` (x64): `TypeName`, then counters; the name
+/// follows.
+const TYPE_INFO_SIZE: usize = 0x68;
+
+/// `NtQueryObject`: returns the status, the bytes for the buffer, and the
+/// `ReturnLength`.
+pub(crate) fn query(
+    b: &mut Broker,
+    h: Handle,
+    class: u32,
+    length: u32,
+    buffer: u64,
+) -> Result<(NtStatus, Vec<u8>, u32), NtStatus> {
+    let (object, granted, inherit, protect) = lookup(b, h)?;
+    let unicode = |name: &str, at: usize| -> Vec<u8> {
+        // UNICODE_STRING { Length, MaximumLength, Buffer } then the units.
+        let units: Vec<u8> = name.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let mut v = vec![0u8; 16];
+        v[0..2].copy_from_slice(&(units.len() as u16).to_le_bytes());
+        v[2..4].copy_from_slice(&(units.len() as u16 + 2).to_le_bytes());
+        if !units.is_empty() {
+            v[8..16].copy_from_slice(&(buffer + at as u64).to_le_bytes());
+        }
+        v.extend(units);
+        v.extend([0, 0]);
+        v
+    };
+    let data = match class {
+        oc::BASIC => {
+            if length as usize != obi::SIZE {
+                return Err(NtStatus::INFO_LENGTH_MISMATCH);
+            }
+            let mut v = vec![0u8; obi::SIZE];
+            let attrs = ((inherit as u32) * OBJ_INHERIT) | ((protect as u32) * nt_types::file::OBJ_PROTECT_CLOSE);
+            v[obi::ATTRIBUTES..obi::ATTRIBUTES + 4].copy_from_slice(&attrs.to_le_bytes());
+            v[obi::GRANTED_ACCESS..obi::GRANTED_ACCESS + 4].copy_from_slice(&granted.to_le_bytes());
+            v[obi::HANDLE_COUNT..obi::HANDLE_COUNT + 4].copy_from_slice(&1u32.to_le_bytes());
+            v[obi::POINTER_COUNT..obi::POINTER_COUNT + 4].copy_from_slice(&1u32.to_le_bytes());
+            return Ok((NtStatus::SUCCESS, v, obi::SIZE as u32));
+        }
+        oc::NAME => {
+            let name = match &object {
+                Object::File(f) => format!(r"\Device\HarddiskVolume1{}", files::volume_path(&f.nt_path())),
+                Object::NullDevice => r"\Device\Null".to_string(),
+                Object::StdStream(StdStream::Stdin | StdStream::Stdout | StdStream::Stderr) => String::new(),
+                Object::Process | Object::Thread => String::new(),
+            };
+            unicode(&name, 16)
+        }
+        oc::TYPE => {
+            let mut v = unicode(type_name(&object), TYPE_INFO_SIZE);
+            // The name goes after the whole structure.
+            let name = v.split_off(16);
+            v.resize(TYPE_INFO_SIZE, 0);
+            v.extend(name);
+            v
+        }
+        oc::HANDLE_FLAG => {
+            if (length as usize) < ohf::SIZE {
+                return Err(NtStatus::INFO_LENGTH_MISMATCH);
+            }
+            return Ok((NtStatus::SUCCESS, vec![inherit as u8, protect as u8], ohf::SIZE as u32));
+        }
+        c if c < oc::MAXIMUM => return Err(NtStatus::NOT_IMPLEMENTED),
+        _ => return Err(NtStatus::INVALID_INFO_CLASS),
+    };
+    if !buffer.is_multiple_of(8) {
+        return Err(NtStatus::DATATYPE_MISALIGNMENT);
+    }
+    let needed = data.len() as u32;
+    if (length as usize) < data.len() {
+        // Too small: only the needed length is returned.
+        return Ok((NtStatus::INFO_LENGTH_MISMATCH, Vec::new(), needed));
+    }
+    Ok((NtStatus::SUCCESS, data, needed))
+}
+
+/// `NtSetInformationObject`: the handle flags only.
+pub(crate) fn set(b: &mut Broker, h: Handle, class: u32, data: &[u8]) -> Result<(), NtStatus> {
+    match class {
+        oc::HANDLE_FLAG => {}
+        c if c < oc::MAXIMUM => return Err(NtStatus::INVALID_INFO_CLASS),
+        _ => return Err(NtStatus::INVALID_INFO_CLASS),
+    }
+    if data.len() != ohf::SIZE {
+        return Err(NtStatus::INFO_LENGTH_MISMATCH);
+    }
+    if h.is_pseudo() {
+        return Err(NtStatus::INVALID_HANDLE);
+    }
+    let e = b.handles.get_mut(h)?;
+    e.inherit = data[ohf::INHERIT] != 0;
+    e.protect = data[ohf::PROTECT_FROM_CLOSE] != 0;
+    Ok(())
+}

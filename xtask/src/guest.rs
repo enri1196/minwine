@@ -65,7 +65,10 @@ pub fn level_of(src: &str) -> Result<Level> {
 
 /// `cargo xtask guest-progs`: compile `tests/guest-progs/*.c` with the
 /// pinned llvm-mingw clang (`$MINGW_CC`, default `x86_64-w64-mingw32-clang`)
-/// into `target/guest-progs/`.
+/// into `target/guest-progs/`. Header lines: `// level:` (required),
+/// `// output: dll` (a DLL with entry `DllMain` and an import library
+/// `lib<name>.a`; DLLs are built first), `// link: <libs>` (libraries,
+/// e.g. a test DLL's, searched in `target/guest-progs/`) and `// cflags:`.
 pub fn build_progs(root: &Path) -> Result<Vec<PathBuf>> {
     let cc = std::env::var("MINGW_CC").unwrap_or_else(|_| "x86_64-w64-mingw32-clang".into());
     let out = root.join("target/guest-progs");
@@ -78,18 +81,40 @@ pub fn build_progs(root: &Path) -> Result<Vec<PathBuf>> {
         .filter(|p| p.extension().is_some_and(|e| e == "c"))
         .collect();
     srcs.sort();
+    let mut progs = Vec::new();
     for src in srcs {
         let text = util::read(&src)?;
+        progs.push((header_value(&text, "output") == Some("dll"), src, text));
+    }
+    // DLLs first: programs link their import libraries.
+    progs.sort_by_key(|(dll, _, _)| !*dll);
+    for (dll, src, text) in progs {
         let level = level_of(&text).map_err(|e| format!("{}: {e}", src.display()))?;
-        let exe = out.join(src.with_extension("exe").file_name().unwrap());
+        let exe = out.join(src.with_extension(if dll { "dll" } else { "exe" }).file_name().unwrap());
         let mut cmd = Command::new(&cc);
         cmd.args(["-O1", "-Wall", "-Werror", "-o"]).arg(&exe).arg(&src);
+        if dll {
+            let implib = out.join(format!("lib{}.a", src.file_stem().unwrap().to_string_lossy()));
+            cmd.args(["-shared", "-Wl,--entry,DllMain"]).arg(format!("-Wl,--out-implib,{}", implib.display()));
+        } else if level != Level::Crt {
+            cmd.args(["-e", "entry", "-Wl,--subsystem,console"]);
+        }
+        if level != Level::Crt {
+            cmd.arg("-nostdlib");
+        }
+        if let Some(libs) = header_value(&text, "link") {
+            cmd.arg(format!("-L{}", out.display()));
+            cmd.args(libs.split_whitespace().map(|l| format!("-l{l}")));
+        }
         match level {
-            Level::Freestanding => cmd.args(["-nostdlib", "-e", "entry", "-Wl,--subsystem,console"]),
-            Level::NtdllOnly => cmd.args(["-nostdlib", "-e", "entry", "-Wl,--subsystem,console", "-lntdll"]),
-            Level::Kernel32Only => cmd.args(["-nostdlib", "-e", "entry", "-Wl,--subsystem,console", "-lkernel32"]),
-            Level::Crt => &mut cmd,
-        };
+            Level::NtdllOnly => {
+                cmd.arg("-lntdll");
+            }
+            Level::Kernel32Only => {
+                cmd.arg("-lkernel32");
+            }
+            Level::Freestanding | Level::Crt => {}
+        }
         if let Some(extra) = header_value(&text, "cflags") {
             cmd.args(extra.split_whitespace());
         }

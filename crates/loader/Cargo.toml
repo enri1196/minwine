@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 nt-types.workspace = true
 pe.workspace = true
+rtl.workspace = true
 
 [dev-dependencies]
 # Independent reading of the fixtures' export and import tables (tests only).

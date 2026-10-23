@@ -1,0 +1,793 @@
+//! M4 handler tests: the information classes, delete and rename, directory
+//! scans, path queries, flush, volume information, handle duplication and
+//! object information, byte-range locks. As in the M3 tests, every call
+//! goes through the real decoder and copy-out over mock memory, and every
+//! handler has malicious-argument cases.
+
+use nt_types::file::{attribute, device as dev, duplicate as dupo, info_class as ic};
+use nt_types::layout::file_directory_information as fdi;
+
+use super::*;
+
+const DELETE_RW: u32 = RW | acc::DELETE;
+
+impl T {
+    fn put(&self, rel: &str, data: &[u8]) {
+        std::fs::write(self._dirs.path(rel), data).unwrap();
+    }
+
+    fn exists(&self, rel: &str) -> bool {
+        self._dirs.path(rel).exists()
+    }
+
+    /// Open a directory for listing.
+    fn dir(&mut self, name: &str, access: u32) -> Handle {
+        let (s, h) = self.create(0, name, access | acc::SYNCHRONIZE, disp::FILE_OPEN, SYNC | opt::FILE_DIRECTORY_FILE);
+        assert_eq!(s, NtStatus::SUCCESS, "{name}");
+        h
+    }
+
+    /// `NtQueryDirectoryFile` into BUF with `len` bytes; the pattern, if
+    /// any, goes in the UNICODE_STRING at NAME.
+    fn list(
+        &mut self,
+        h: Handle,
+        class: u32,
+        len: u64,
+        single: bool,
+        pattern: Option<&str>,
+        restart: bool,
+    ) -> NtStatus {
+        let name = match pattern {
+            Some(p) => {
+                self.set_name(0, p);
+                NAME
+            }
+            None => 0,
+        };
+        let c = RawCall::new(
+            Sysno::NtQueryDirectoryFile,
+            &[h.0, 0, 0, 0, IOSB, BUF, len, class as u64, single as u64, name, restart as u64],
+        );
+        self.call(c)
+    }
+
+    /// The names in BUF after a directory query of `class`.
+    fn names(&self, class: u32) -> Vec<String> {
+        let (len_at, name_at) = if class == ic::FILE_NAMES_INFORMATION {
+            (fdi::NAMES_FILE_NAME_LENGTH, fdi::NAME_NAMES)
+        } else {
+            (
+                fdi::FILE_NAME_LENGTH,
+                match class {
+                    ic::FILE_DIRECTORY_INFORMATION => fdi::NAME_DIRECTORY,
+                    ic::FILE_FULL_DIRECTORY_INFORMATION => fdi::NAME_FULL,
+                    ic::FILE_BOTH_DIRECTORY_INFORMATION => fdi::NAME_BOTH,
+                    ic::FILE_ID_BOTH_DIRECTORY_INFORMATION => fdi::NAME_ID_BOTH,
+                    _ => fdi::NAME_ID_FULL,
+                },
+            )
+        };
+        let mut out = Vec::new();
+        let mut at = BUF;
+        loop {
+            let n = self.m.read_u32(at + len_at as u64).unwrap() as usize;
+            let b = self.m.read_vec(at + name_at as u64, n).unwrap();
+            out.push(
+                String::from_utf16(&b.chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>()).unwrap(),
+            );
+            let next = self.m.read_u32(at).unwrap();
+            if next == 0 {
+                return out;
+            }
+            assert_eq!(next % 8, 0, "entries are 8-byte aligned");
+            at += next as u64;
+        }
+    }
+
+    fn set_file(&mut self, h: Handle, class: u32, data: &[u8]) -> NtStatus {
+        self.m.write(BUF + 0x4000, data).unwrap();
+        self.call(RawCall::new(
+            Sysno::NtSetInformationFile,
+            &[h.0, IOSB, BUF + 0x4000, data.len() as u64, class as u64],
+        ))
+    }
+
+    fn rename(&mut self, h: Handle, root: Handle, name: &str, replace: bool) -> NtStatus {
+        let units: Vec<u8> = name.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let mut d = vec![0u8; 20];
+        d[0] = replace as u8;
+        d[8..16].copy_from_slice(&root.0.to_le_bytes());
+        d[16..20].copy_from_slice(&(units.len() as u32).to_le_bytes());
+        d.extend(units);
+        self.set_file(h, ic::FILE_RENAME_INFORMATION, &d)
+    }
+
+    fn u32_at(&self, off: u64) -> u32 {
+        self.m.read_u32(BUF + off).unwrap()
+    }
+
+    fn u64_at(&self, off: u64) -> u64 {
+        self.m.read_u64(BUF + off).unwrap()
+    }
+}
+
+/// A `T` whose decode limits allow rename buffers.
+fn t(name: &str) -> T {
+    T::new(name)
+}
+
+// ------------------------------------------------------------ information classes
+
+#[test]
+fn file_information_classes() {
+    let mut t = t("classes");
+    t.put("work/data.bin", &[7u8; 5000]);
+    let h = t.open(r"\??\C:\work\data.bin", acc::GENERIC_READ);
+    assert_eq!(t.query_file(h, ic::FILE_BASIC_INFORMATION, 40), NtStatus::SUCCESS);
+    let write_time = t.u64_at(16);
+    assert!(write_time > 133_000_000_000_000_000, "a FILETIME of this decade: {write_time}");
+    assert_eq!(t.u32_at(32), attribute::ARCHIVE);
+    assert_eq!(t.query_file(h, ic::FILE_STANDARD_INFORMATION, 24), NtStatus::SUCCESS);
+    assert_eq!((t.u64_at(0), t.u64_at(8)), (8192, 5000), "allocation in 4 KiB clusters");
+    assert_eq!(t.query_file(h, ic::FILE_INTERNAL_INFORMATION, 8), NtStatus::SUCCESS);
+    let id = t.u64_at(0);
+    assert!((0x1_0000..0x2_0000).contains(&id), "synthetic, not an inode: {id:#x}");
+    let h2 = t.open(r"\??\C:\work\DATA.BIN", acc::GENERIC_READ);
+    assert_eq!(t.query_file(h2, ic::FILE_INTERNAL_INFORMATION, 8), NtStatus::SUCCESS);
+    assert_eq!(t.u64_at(0), id, "the same file has the same id");
+    assert_eq!(t.query_file(h, ic::FILE_ACCESS_INFORMATION, 4), NtStatus::SUCCESS);
+    assert_eq!(t.u32_at(0), acc::FILE_GENERIC_READ);
+    assert_eq!(t.query_file(h, ic::FILE_MODE_INFORMATION, 4), NtStatus::SUCCESS);
+    assert_eq!(t.u32_at(0), SYNC);
+    assert_eq!(t.query_file(h, ic::FILE_NETWORK_OPEN_INFORMATION, 56), NtStatus::SUCCESS);
+    assert_eq!((t.u64_at(16), t.u64_at(40), t.u32_at(48)), (write_time, 5000, attribute::ARCHIVE));
+    assert_eq!(t.query_file(h, ic::FILE_ATTRIBUTE_TAG_INFORMATION, 8), NtStatus::SUCCESS);
+    assert_eq!(t.query_file(h, ic::FILE_ID_INFORMATION, 24), NtStatus::SUCCESS);
+    assert_eq!((t.u64_at(0), t.u64_at(8)), (crate::files::VOLUME_SERIAL as u64, id));
+    // Names: below the volume, cut with BUFFER_OVERFLOW.
+    assert_eq!(t.query_file(h, ic::FILE_NAME_INFORMATION, 200), NtStatus::SUCCESS);
+    let want = r"\work\data.bin";
+    assert_eq!(t.u32_at(0) as usize, 2 * want.len());
+    assert_eq!(
+        t.m.read_vec(BUF + 4, 2 * want.len()).unwrap(),
+        want.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<_>>()
+    );
+    assert_eq!(t.query_file(h, ic::FILE_NAME_INFORMATION, 10), NtStatus::BUFFER_OVERFLOW);
+    assert_eq!(t.info(), 10, "IoStatus.Information: what was written");
+    assert_eq!(t.u32_at(0) as usize, 2 * want.len(), "the full length");
+    assert_eq!(t.query_file(h, ic::FILE_NAME_INFORMATION, 3), NtStatus::INFO_LENGTH_MISMATCH);
+    assert_eq!(t.query_file(h, ic::FILE_ALL_INFORMATION, 104), NtStatus::BUFFER_OVERFLOW);
+    assert_eq!(t.query_file(h, ic::FILE_ALL_INFORMATION, 400), NtStatus::SUCCESS);
+    assert_eq!(t.u64_at(40 + 8), 5000, "StandardInformation.EndOfFile");
+    assert_eq!(t.u64_at(64), id, "InternalInformation");
+    assert_eq!(t.query_file(h, ic::FILE_ALL_INFORMATION, 99), NtStatus::INFO_LENGTH_MISMATCH);
+    // Directories.
+    let d = t.dir(r"\??\C:\work", acc::FILE_LIST_DIRECTORY);
+    assert_eq!(t.query_file(d, ic::FILE_BASIC_INFORMATION, 40), NtStatus::SUCCESS);
+    assert_eq!(t.u32_at(32), attribute::DIRECTORY);
+    assert_eq!(t.query_file(d, ic::FILE_NAME_INFORMATION, 100), NtStatus::SUCCESS);
+    assert_eq!(t.u32_at(0), 10, r"\work");
+    // Malicious: misaligned, unmapped, wrong objects.
+    let q = |h: Handle, buf, len, class: u32| {
+        RawCall::new(Sysno::NtQueryInformationFile, &[h.0, IOSB, buf, len, class as u64])
+    };
+    assert_eq!(t.call(q(h, BUF + 4, 40, 4)), NtStatus::DATATYPE_MISALIGNMENT);
+    assert_eq!(t.call(q(h, BUF + 2, 4, 8)), NtStatus::DATATYPE_MISALIGNMENT);
+    assert_eq!(t.call(q(h, RO, 40, 4)), NtStatus::ACCESS_VIOLATION);
+    assert_eq!(t.call(q(h, BUF, 40, 4)), NtStatus::SUCCESS);
+    t.close(h);
+    assert_eq!(t.call(q(h, BUF, 40, 4)), NtStatus::INVALID_HANDLE, "stale handle");
+}
+
+#[test]
+fn std_streams_and_devices_answer_their_classes() {
+    let mut t = t("stdinfo");
+    // Without host fds the std streams answer as pipes.
+    assert_eq!(t.query_file(STD_OUTPUT, ic::FILE_STANDARD_INFORMATION, 24), NtStatus::SUCCESS);
+    assert_eq!(t.u32_at(16), 1, "one link");
+    assert_eq!(t.query_file(STD_OUTPUT, ic::FILE_MODE_INFORMATION, 4), NtStatus::SUCCESS);
+    assert_eq!(t.u32_at(0), SYNC);
+    assert_eq!(t.query_file(STD_INPUT, ic::FILE_ACCESS_INFORMATION, 4), NtStatus::SUCCESS);
+    assert_eq!(t.u32_at(0), acc::FILE_GENERIC_READ);
+    assert_eq!(t.query_file(STD_ERROR, ic::FILE_NAME_INFORMATION, 100), NtStatus::INVALID_DEVICE_REQUEST);
+    // A std stream on a regular host file reports it.
+    t.put("work/redirected", b"0123456789");
+    let f = std::fs::File::open(t._dirs.path("work/redirected")).unwrap();
+    t.b.streams.files[1] = Some(f);
+    assert_eq!(t.query_file(STD_OUTPUT, ic::FILE_STANDARD_INFORMATION, 24), NtStatus::SUCCESS);
+    assert_eq!(t.u64_at(8), 10, "its end of file");
+    assert_eq!(t.query_volume(STD_OUTPUT, 4, 8), NtStatus::SUCCESS);
+    assert_eq!(t.u32_at(0), dev::DISK);
+    assert_eq!(t.query_volume(STD_ERROR, 4, 8), NtStatus::SUCCESS);
+    assert_eq!(t.u32_at(0), dev::NAMED_PIPE);
+    let f = std::fs::File::open("/dev/null").unwrap();
+    t.b.streams.files[0] = Some(f);
+    assert_eq!(t.query_volume(STD_INPUT, 4, 8), NtStatus::SUCCESS);
+    assert_eq!(t.u32_at(0), dev::NULL);
+}
+
+#[test]
+fn setting_times_size_and_read_only() {
+    let mut t = t("setinfo");
+    let (s, h) = t.create(0, r"\??\C:\work\f.txt", RW, disp::FILE_CREATE, SYNC);
+    assert_eq!(s, NtStatus::SUCCESS);
+    assert_eq!(t.write(h, b"hello world", None), NtStatus::SUCCESS);
+    // End of file, then allocation (which only shrinks).
+    assert_eq!(t.set_file(h, ic::FILE_END_OF_FILE_INFORMATION, &5u64.to_le_bytes()), NtStatus::SUCCESS);
+    assert_eq!(std::fs::read(t._dirs.path("work/f.txt")).unwrap(), b"hello");
+    assert_eq!(t.set_file(h, ic::FILE_ALLOCATION_INFORMATION, &100u64.to_le_bytes()), NtStatus::SUCCESS);
+    assert_eq!(std::fs::metadata(t._dirs.path("work/f.txt")).unwrap().len(), 5);
+    assert_eq!(t.set_file(h, ic::FILE_ALLOCATION_INFORMATION, &2u64.to_le_bytes()), NtStatus::SUCCESS);
+    assert_eq!(std::fs::read(t._dirs.path("work/f.txt")).unwrap(), b"he");
+    assert_eq!(t.set_file(h, ic::FILE_END_OF_FILE_INFORMATION, &(-1i64).to_le_bytes()), NtStatus::INVALID_PARAMETER);
+    assert_eq!(t.set_file(h, ic::FILE_END_OF_FILE_INFORMATION, &[0; 7]), NtStatus::INFO_LENGTH_MISMATCH);
+    // Times: 2001-09-09 01:46:40 UTC as last write; 0 leaves a time alone.
+    let mut basic = [0u8; 40];
+    let ft = crate::files::filetime(1_000_000_000, 0);
+    basic[16..24].copy_from_slice(&ft.to_le_bytes());
+    assert_eq!(t.set_file(h, ic::FILE_BASIC_INFORMATION, &basic), NtStatus::SUCCESS);
+    use std::os::unix::fs::MetadataExt;
+    assert_eq!(std::fs::metadata(t._dirs.path("work/f.txt")).unwrap().mtime(), 1_000_000_000);
+    // Read-only maps to the owner's write bit, and back.
+    basic[16..24].fill(0);
+    basic[32..36].copy_from_slice(&attribute::READONLY.to_le_bytes());
+    assert_eq!(t.set_file(h, ic::FILE_BASIC_INFORMATION, &basic), NtStatus::SUCCESS);
+    assert_eq!(t.query_file(h, ic::FILE_BASIC_INFORMATION, 40), NtStatus::SUCCESS);
+    assert_eq!(t.u32_at(32), attribute::ARCHIVE | attribute::READONLY);
+    basic[32..36].copy_from_slice(&attribute::NORMAL.to_le_bytes());
+    assert_eq!(t.set_file(h, ic::FILE_BASIC_INFORMATION, &basic), NtStatus::SUCCESS);
+    assert_eq!(t.query_file(h, ic::FILE_BASIC_INFORMATION, 40), NtStatus::SUCCESS);
+    assert_eq!(t.u32_at(32), attribute::ARCHIVE);
+    // Access is checked.
+    let ro = t.open(r"\??\C:\work\f.txt", acc::GENERIC_READ);
+    assert_eq!(t.set_file(ro, ic::FILE_END_OF_FILE_INFORMATION, &0u64.to_le_bytes()), NtStatus::ACCESS_DENIED);
+    assert_eq!(t.set_file(ro, ic::FILE_BASIC_INFORMATION, &basic), NtStatus::ACCESS_DENIED);
+    let d = t.dir(r"\??\C:\work", acc::FILE_LIST_DIRECTORY | acc::FILE_WRITE_DATA);
+    assert_eq!(t.set_file(d, ic::FILE_END_OF_FILE_INFORMATION, &0u64.to_le_bytes()), NtStatus::INVALID_PARAMETER);
+    assert_eq!(t.set_file(STD_OUTPUT, ic::FILE_BASIC_INFORMATION, &basic), NtStatus::INVALID_DEVICE_REQUEST);
+}
+
+// ------------------------------------------------------------ delete and rename
+
+#[test]
+fn deleting_files_and_directories() {
+    let mut t = t("delete");
+    t.put("work/a.txt", b"a");
+    // Delete on close, with the disposition class.
+    let h = t.open(r"\??\C:\work\a.txt", acc::GENERIC_READ | acc::DELETE);
+    assert_eq!(t.set_file(h, ic::FILE_DISPOSITION_INFORMATION, &[1]), NtStatus::SUCCESS);
+    assert!(t.exists("work/a.txt"), "until the last handle closes");
+    assert_eq!(t.query_file(h, ic::FILE_STANDARD_INFORMATION, 24), NtStatus::SUCCESS);
+    assert_eq!(t.m.read_vec(BUF + 20, 1).unwrap(), [1], "DeletePending");
+    assert_eq!(t.close(h), NtStatus::SUCCESS);
+    assert!(!t.exists("work/a.txt"));
+    // Cleared again, nothing happens.
+    t.put("work/b.txt", b"b");
+    let h = t.open(r"\??\C:\work\b.txt", acc::DELETE);
+    assert_eq!(t.set_file(h, ic::FILE_DISPOSITION_INFORMATION, &[1]), NtStatus::SUCCESS);
+    assert_eq!(t.set_file(h, ic::FILE_DISPOSITION_INFORMATION, &[0]), NtStatus::SUCCESS);
+    t.close(h);
+    assert!(t.exists("work/b.txt"));
+    // POSIX semantics: gone at once.
+    let h = t.open(r"\??\C:\work\b.txt", acc::DELETE);
+    assert_eq!(t.set_file(h, ic::FILE_DISPOSITION_INFORMATION_EX, &3u32.to_le_bytes()), NtStatus::SUCCESS);
+    assert!(!t.exists("work/b.txt"));
+    t.close(h);
+    // FILE_DELETE_ON_CLOSE at create.
+    let (s, h) = t.create(0, r"\??\C:\work\tmp", DELETE_RW, disp::FILE_CREATE, SYNC | opt::FILE_DELETE_ON_CLOSE);
+    assert_eq!(s, NtStatus::SUCCESS);
+    assert!(t.exists("work/tmp"));
+    t.close(h);
+    assert!(!t.exists("work/tmp"));
+    // A directory must be empty; a read-only file is refused.
+    std::fs::create_dir(t._dirs.path("work/d")).unwrap();
+    t.put("work/d/x", b"x");
+    let d = t.dir(r"\??\C:\work\d", acc::DELETE);
+    assert_eq!(t.set_file(d, ic::FILE_DISPOSITION_INFORMATION, &[1]), NtStatus::DIRECTORY_NOT_EMPTY);
+    std::fs::remove_file(t._dirs.path("work/d/x")).unwrap();
+    assert_eq!(t.set_file(d, ic::FILE_DISPOSITION_INFORMATION, &[1]), NtStatus::SUCCESS);
+    t.close(d);
+    assert!(!t.exists("work/d"));
+    t.put("work/ro", b"r");
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(t._dirs.path("work/ro"), std::fs::Permissions::from_mode(0o444)).unwrap();
+    let h = t.open(r"\??\C:\work\ro", acc::DELETE);
+    assert_eq!(t.set_file(h, ic::FILE_DISPOSITION_INFORMATION, &[1]), NtStatus::CANNOT_DELETE);
+    assert_eq!(
+        t.set_file(h, ic::FILE_DISPOSITION_INFORMATION_EX, &0x11u32.to_le_bytes()),
+        NtStatus::SUCCESS,
+        "ignore read-only"
+    );
+    t.close(h);
+    assert!(!t.exists("work/ro"));
+    // Not under a read-only root, and not the root itself.
+    assert_eq!(
+        t.create(0, r"\??\C:\app\Prog.exe", acc::DELETE | acc::SYNCHRONIZE, disp::FILE_OPEN, SYNC).0,
+        NtStatus::ACCESS_DENIED
+    );
+    let root = t.dir(r"\??\C:\work", acc::DELETE);
+    assert_eq!(t.set_file(root, ic::FILE_DISPOSITION_INFORMATION, &[1]), NtStatus::ACCESS_DENIED);
+    // A file replaced after the mark is not deleted by the stale handle.
+    t.put("work/c", b"old");
+    let h = t.open(r"\??\C:\work\c", acc::DELETE);
+    assert_eq!(t.set_file(h, ic::FILE_DISPOSITION_INFORMATION, &[1]), NtStatus::SUCCESS);
+    std::fs::remove_file(t._dirs.path("work/c")).unwrap();
+    t.put("work/c", b"new");
+    t.close(h);
+    assert_eq!(std::fs::read(t._dirs.path("work/c")).unwrap(), b"new");
+}
+
+#[test]
+fn nt_delete_file() {
+    let mut t = t("ntdelete");
+    t.put("work/x", b"x");
+    std::fs::create_dir_all(t._dirs.path("work/full/sub")).unwrap();
+    let del = |t: &mut T, name: &str| {
+        t.set_name(0, name);
+        t.call(RawCall::new(Sysno::NtDeleteFile, &[OA]))
+    };
+    assert_eq!(del(&mut t, r"\??\C:\work\x"), NtStatus::SUCCESS);
+    assert!(!t.exists("work/x"));
+    assert_eq!(del(&mut t, r"\??\C:\work\x"), NtStatus::OBJECT_NAME_NOT_FOUND);
+    assert_eq!(del(&mut t, r"\??\C:\work\full"), NtStatus::DIRECTORY_NOT_EMPTY);
+    assert_eq!(del(&mut t, r"\??\C:\work\full\sub"), NtStatus::SUCCESS);
+    assert_eq!(del(&mut t, r"\??\C:\app\Prog.exe"), NtStatus::ACCESS_DENIED);
+    assert_eq!(del(&mut t, r"\??\C:\work\..\x"), NtStatus::OBJECT_NAME_INVALID);
+    assert_eq!(del(&mut t, r"\??\NUL"), NtStatus::OBJECT_TYPE_MISMATCH);
+    assert_eq!(t.call(RawCall::new(Sysno::NtDeleteFile, &[0])), NtStatus::INVALID_PARAMETER);
+    assert_eq!(t.call(RawCall::new(Sysno::NtDeleteFile, &[RO])), NtStatus::ACCESS_VIOLATION);
+    assert!(t.exists("app/Prog.exe"));
+}
+
+#[test]
+fn renaming() {
+    let mut t = t("rename");
+    t.put("work/a.txt", b"A");
+    t.put("work/b.txt", b"B");
+    std::fs::create_dir(t._dirs.path("work/sub")).unwrap();
+    let h = t.open(r"\??\C:\work\a.txt", acc::GENERIC_READ | acc::DELETE);
+    // A bare name stays in the directory; an existing target needs
+    // ReplaceIfExists.
+    assert_eq!(t.rename(h, Handle::NULL, "b.txt", false), NtStatus::OBJECT_NAME_COLLISION);
+    assert_eq!(t.rename(h, Handle::NULL, "c.txt", false), NtStatus::SUCCESS);
+    assert!(!t.exists("work/a.txt") && t.exists("work/c.txt"));
+    assert_eq!(t.query_file(h, ic::FILE_NAME_INFORMATION, 100), NtStatus::SUCCESS);
+    assert_eq!(t.u32_at(0), 2 * r"\work\c.txt".len() as u32, "the handle follows the rename");
+    assert_eq!(t.rename(h, Handle::NULL, "b.txt", true), NtStatus::SUCCESS);
+    assert_eq!(std::fs::read(t._dirs.path("work/b.txt")).unwrap(), b"A");
+    // Relative to a directory handle, and absolute.
+    let d = t.dir(r"\??\C:\work\sub", acc::FILE_LIST_DIRECTORY);
+    assert_eq!(t.rename(h, d, "in-sub", false), NtStatus::SUCCESS);
+    assert!(t.exists("work/sub/in-sub"));
+    assert_eq!(t.rename(h, Handle::NULL, r"\??\C:\work\back", false), NtStatus::SUCCESS);
+    assert!(t.exists("work/back"));
+    // Malicious: other roots, escapes, no DELETE, bad buffers.
+    assert_eq!(t.rename(h, Handle::NULL, r"\??\C:\app\x", false), NtStatus::ACCESS_DENIED);
+    assert_eq!(t.rename(h, Handle::NULL, r"\??\D:\x", false), NtStatus::OBJECT_PATH_NOT_FOUND);
+    assert_eq!(t.rename(h, Handle::NULL, r"..\escape", false), NtStatus::OBJECT_PATH_SYNTAX_BAD, "not absolute");
+    assert_eq!(t.rename(h, Handle::NULL, "..", false), NtStatus::OBJECT_NAME_INVALID);
+    assert_eq!(t.rename(h, Handle::NULL, "a:b", false), NtStatus::OBJECT_NAME_INVALID);
+    assert_eq!(t.rename(h, Handle(0x7770), "x", false), NtStatus::INVALID_HANDLE);
+    assert_eq!(t.rename(h, h, "x", false), NtStatus::NOT_A_DIRECTORY);
+    let ro = t.open(r"\??\C:\work\back", acc::GENERIC_READ);
+    assert_eq!(t.rename(ro, Handle::NULL, "y", false), NtStatus::ACCESS_DENIED);
+    let mut d2 = vec![0u8; 20];
+    d2[16..20].copy_from_slice(&9u32.to_le_bytes());
+    d2.extend([b'x', 0, b'y', 0, b'z', 0, b'w', 0, b'v']);
+    assert_eq!(t.set_file(h, ic::FILE_RENAME_INFORMATION, &d2), NtStatus::INVALID_PARAMETER, "odd length");
+    d2[16..20].copy_from_slice(&40u32.to_le_bytes());
+    assert_eq!(t.set_file(h, ic::FILE_RENAME_INFORMATION, &d2), NtStatus::INVALID_PARAMETER, "past the buffer");
+    assert_eq!(t.set_file(h, ic::FILE_RENAME_INFORMATION, &[0; 19]), NtStatus::INFO_LENGTH_MISMATCH);
+    assert!(t.exists("work/back"));
+}
+
+// ------------------------------------------------------------ directories
+
+#[test]
+fn directory_scans() {
+    let mut t = t("scan");
+    for n in ["b.txt", "A.txt", "c.dat", "Zeta", "alpha"] {
+        t.put(&format!("work/{n}"), n.as_bytes());
+    }
+    std::fs::create_dir(t._dirs.path("work/Dir")).unwrap();
+    // Host names no Windows program could open are left out.
+    t.put("work/bad:name", b"");
+    std::os::unix::fs::symlink("b.txt", t._dirs.path("work/link")).unwrap();
+    let d = t.dir(r"\??\C:\work", acc::FILE_LIST_DIRECTORY);
+    let class = ic::FILE_FULL_DIRECTORY_INFORMATION;
+    assert_eq!(t.list(d, class, 0x8000, false, None, false), NtStatus::SUCCESS);
+    assert_eq!(t.names(class), [".", "..", "A.txt", "alpha", "b.txt", "c.dat", "Dir", "Zeta"], "NTFS order");
+    assert_eq!(t.list(d, class, 0x8000, false, None, false), NtStatus::NO_MORE_FILES);
+    // Restart with an expression; then one entry at a time.
+    assert_eq!(t.list(d, class, 0x8000, false, Some("*.TXT"), true), NtStatus::SUCCESS);
+    assert_eq!(t.names(class), ["A.txt", "b.txt"]);
+    assert_eq!(t.list(d, ic::FILE_NAMES_INFORMATION, 0x8000, true, Some("<.dat"), true), NtStatus::SUCCESS);
+    assert_eq!(t.names(ic::FILE_NAMES_INFORMATION), ["c.dat"]);
+    assert_eq!(t.list(d, ic::FILE_NAMES_INFORMATION, 0x8000, true, None, false), NtStatus::NO_MORE_FILES);
+    assert_eq!(t.list(d, class, 0x8000, false, Some("nothing*"), true), NtStatus::NO_SUCH_FILE);
+    // Entry contents: sizes, attributes, ids.
+    assert_eq!(t.list(d, ic::FILE_ID_BOTH_DIRECTORY_INFORMATION, 0x8000, true, Some("c.dat"), true), NtStatus::SUCCESS);
+    assert_eq!(t.u64_at(fdi::END_OF_FILE as u64), 5);
+    assert_eq!(t.u32_at(fdi::FILE_ATTRIBUTES as u64), attribute::ARCHIVE);
+    assert_eq!(t.m.read_vec(BUF + fdi::SHORT_NAME_LENGTH as u64, 1).unwrap(), [0], "no 8.3 names");
+    assert!(t.u64_at(fdi::FILE_ID_BOTH as u64) >= 0x1_0000);
+    assert_eq!(t.list(d, ic::FILE_BOTH_DIRECTORY_INFORMATION, 0x8000, true, Some("Dir"), true), NtStatus::SUCCESS);
+    assert_eq!(t.u32_at(fdi::FILE_ATTRIBUTES as u64), attribute::DIRECTORY);
+    // A buffer that holds only part of the first name: BUFFER_OVERFLOW,
+    // and the scan moves on. Smaller than the fixed part: a length error.
+    assert_eq!(t.list(d, ic::FILE_DIRECTORY_INFORMATION, 66, false, Some("alpha"), true), NtStatus::BUFFER_OVERFLOW);
+    assert_eq!(t.u32_at(fdi::FILE_NAME_LENGTH as u64), 10, "the full length");
+    assert_eq!(t.list(d, ic::FILE_DIRECTORY_INFORMATION, 63, false, None, true), NtStatus::INFO_LENGTH_MISMATCH);
+    // A buffer for two entries returns two, then the rest.
+    assert_eq!(t.list(d, ic::FILE_NAMES_INFORMATION, 40, false, None, true), NtStatus::SUCCESS);
+    assert_eq!(t.names(ic::FILE_NAMES_INFORMATION), [".", ".."]);
+    // Malicious: not a directory, no list access, bad classes, buffers,
+    // events, handles.
+    let f = t.open(r"\??\C:\work\b.txt", acc::GENERIC_READ);
+    assert_eq!(t.list(f, class, 0x8000, false, None, false), NtStatus::INVALID_PARAMETER);
+    let noaccess = t.dir(r"\??\C:\work", acc::FILE_READ_ATTRIBUTES);
+    assert_eq!(t.list(noaccess, class, 0x8000, false, None, false), NtStatus::ACCESS_DENIED);
+    assert_eq!(t.list(d, ic::FILE_BASIC_INFORMATION, 0x8000, false, None, false), NtStatus::INVALID_INFO_CLASS);
+    assert_eq!(t.list(d, 0, 0x8000, false, None, false), NtStatus::INVALID_INFO_CLASS);
+    assert_eq!(t.list(STD_OUTPUT, class, 0x8000, false, None, false), NtStatus::INVALID_DEVICE_REQUEST);
+    assert_eq!(t.list(Handle::CURRENT_PROCESS, class, 0x8000, false, None, false), NtStatus::OBJECT_TYPE_MISMATCH);
+    assert_eq!(t.list(Handle(0x4444), class, 0x8000, false, None, false), NtStatus::INVALID_HANDLE);
+    let q = |buf: u64, event: u64| {
+        RawCall::new(Sysno::NtQueryDirectoryFile, &[d.0, event, 0, 0, IOSB, buf, 0x100, class as u64, 0, 0, 1])
+    };
+    assert_eq!(t.call(q(0, 0)), NtStatus::ACCESS_VIOLATION);
+    assert_eq!(t.call(q(BUF + 2, 0)), NtStatus::DATATYPE_MISALIGNMENT);
+    assert_eq!(t.call(q(BUF, 4)), NtStatus::NOT_SUPPORTED, "no events: synchronous only");
+    assert_eq!(t.call(q(RO, 0)), NtStatus::ACCESS_VIOLATION, "an unwritable buffer");
+    assert_eq!(t.call(q(u64::MAX - 0x3F, 0)), NtStatus::ACCESS_VIOLATION, "wrapping");
+    // The Ex form: flags instead of booleans.
+    let ex = |flags: u64| {
+        RawCall::new(Sysno::NtQueryDirectoryFileEx, &[d.0, 0, 0, 0, IOSB, BUF, 0x8000, class as u64, flags, 0])
+    };
+    assert_eq!(t.call(ex(1 | 2)), NtStatus::SUCCESS);
+    assert_eq!(t.names(class), ["."]);
+    assert_eq!(t.call(ex(4)), NtStatus::NOT_SUPPORTED, "SL_INDEX_SPECIFIED");
+}
+
+#[test]
+fn path_attribute_queries() {
+    let mut t = t("attrs");
+    t.put("work/f", b"12345");
+    let q = |t: &mut T, nr, root: u64, name: &str, out: u64| {
+        t.set_name(root, name);
+        t.call(RawCall::new(nr, &[OA, out]))
+    };
+    assert_eq!(q(&mut t, Sysno::NtQueryAttributesFile, 0, r"\??\C:\work\F", BUF), NtStatus::SUCCESS);
+    assert_eq!(t.u32_at(32), attribute::ARCHIVE);
+    assert_eq!(q(&mut t, Sysno::NtQueryFullAttributesFile, 0, r"\??\C:\work\f", BUF), NtStatus::SUCCESS);
+    assert_eq!((t.u64_at(40), t.u32_at(48)), (5, attribute::ARCHIVE));
+    assert_eq!(q(&mut t, Sysno::NtQueryAttributesFile, 0, r"\??\C:\work", BUF), NtStatus::SUCCESS);
+    assert_eq!(t.u32_at(32), attribute::DIRECTORY);
+    let d = t.dir(r"\??\C:\work", acc::FILE_LIST_DIRECTORY);
+    assert_eq!(q(&mut t, Sysno::NtQueryAttributesFile, d.0, "f", BUF), NtStatus::SUCCESS, "relative to a handle");
+    assert_eq!(q(&mut t, Sysno::NtQueryAttributesFile, 0, r"\??\C:\work\nope", BUF), NtStatus::OBJECT_NAME_NOT_FOUND);
+    assert_eq!(q(&mut t, Sysno::NtQueryAttributesFile, 0, r"\??\C:\work\nope\x", BUF), NtStatus::OBJECT_PATH_NOT_FOUND);
+    assert_eq!(q(&mut t, Sysno::NtQueryAttributesFile, 0, r"\??\C:\work\f\", BUF), NtStatus::OBJECT_NAME_INVALID);
+    assert_eq!(q(&mut t, Sysno::NtQueryAttributesFile, 0, r"\??\C:\Windows", BUF), NtStatus::OBJECT_PATH_NOT_FOUND);
+    assert_eq!(q(&mut t, Sysno::NtQueryAttributesFile, 0, r"\??\NUL", BUF), NtStatus::INVALID_DEVICE_REQUEST);
+    assert_eq!(q(&mut t, Sysno::NtQueryAttributesFile, 0, r"\??\C:\work\f", 0), NtStatus::ACCESS_VIOLATION);
+    assert_eq!(q(&mut t, Sysno::NtQueryAttributesFile, 0, r"\??\C:\work\f", BUF + 2), NtStatus::DATATYPE_MISALIGNMENT);
+    assert_eq!(q(&mut t, Sysno::NtQueryAttributesFile, 0, r"\??\C:\work\f", RO), NtStatus::ACCESS_VIOLATION);
+    assert_eq!(t.call(RawCall::new(Sysno::NtQueryAttributesFile, &[0, BUF])), NtStatus::INVALID_PARAMETER);
+    std::os::unix::fs::symlink("f", t._dirs.path("work/link")).unwrap();
+    assert_eq!(
+        q(&mut t, Sysno::NtQueryAttributesFile, 0, r"\??\C:\work\link", BUF),
+        NtStatus::ACCESS_DENIED,
+        "symlinks"
+    );
+}
+
+// ------------------------------------------------------------ flush, volume
+
+impl T {
+    fn query_volume(&mut self, h: Handle, class: u32, len: u64) -> NtStatus {
+        self.call(RawCall::new(Sysno::NtQueryVolumeInformationFile, &[h.0, IOSB, BUF, len, class as u64]))
+    }
+}
+
+#[test]
+fn flush_buffers() {
+    let mut t = t("flush");
+    let (_, w) = t.create(0, r"\??\C:\work\w", RW, disp::FILE_CREATE, SYNC);
+    let flush = |t: &mut T, h: Handle, iosb| t.call(RawCall::new(Sysno::NtFlushBuffersFile, &[h.0, iosb]));
+    assert_eq!(flush(&mut t, w, IOSB), NtStatus::SUCCESS);
+    assert_eq!(flush(&mut t, STD_OUTPUT, IOSB), NtStatus::SUCCESS);
+    let r = t.open(r"\??\C:\app\Prog.exe", acc::GENERIC_READ);
+    assert_eq!(flush(&mut t, r, IOSB), NtStatus::ACCESS_DENIED);
+    assert_eq!(flush(&mut t, STD_INPUT, IOSB), NtStatus::ACCESS_DENIED);
+    assert_eq!(flush(&mut t, Handle::CURRENT_THREAD, IOSB), NtStatus::OBJECT_TYPE_MISMATCH);
+    assert_eq!(flush(&mut t, Handle(0x10000), IOSB), NtStatus::INVALID_HANDLE);
+    assert_eq!(flush(&mut t, w, 0), NtStatus::ACCESS_VIOLATION);
+    assert_eq!(flush(&mut t, w, IOSB + 4), NtStatus::DATATYPE_MISALIGNMENT);
+}
+
+#[test]
+fn volume_information() {
+    let mut t = t("volume");
+    let f = t.open(r"\??\C:\app\Prog.exe", acc::GENERIC_READ);
+    assert_eq!(t.query_volume(f, 4, 8), NtStatus::SUCCESS);
+    assert_eq!(t.u32_at(0), dev::DISK);
+    assert_eq!(t.query_volume(f, 1, 64), NtStatus::SUCCESS);
+    assert_eq!(t.u32_at(8), crate::files::VOLUME_SERIAL);
+    assert_eq!(t.query_volume(f, 3, 24), NtStatus::SUCCESS);
+    assert_eq!(t.u64_at(0) * 4096, crate::files::VOLUME_BYTES);
+    assert_eq!(t.query_volume(f, 7, 32), NtStatus::SUCCESS);
+    assert_eq!(t.u64_at(8) * 4096, crate::files::VOLUME_FREE_BYTES);
+    assert_eq!(t.query_volume(f, 5, 64), NtStatus::SUCCESS);
+    assert_eq!(t.u32_at(4), 255);
+    assert_eq!(t.u32_at(8), 8, "NTFS");
+    assert_eq!(t.query_volume(f, 5, 14), NtStatus::BUFFER_OVERFLOW, "the name cut");
+    assert_eq!(t.query_volume(f, 5, 11), NtStatus::INFO_LENGTH_MISMATCH);
+    let (_, nul) = t.create(0, r"\??\NUL", RW, disp::FILE_OPEN, SYNC);
+    assert_eq!(t.query_volume(nul, 4, 8), NtStatus::SUCCESS);
+    assert_eq!(t.u32_at(0), dev::NULL);
+    assert_eq!(t.query_volume(nul, 1, 64), NtStatus::INVALID_DEVICE_REQUEST);
+    assert_eq!(t.query_volume(STD_OUTPUT, 4, 8), NtStatus::SUCCESS);
+    assert_eq!(t.u32_at(0), dev::NAMED_PIPE);
+    assert_eq!(t.query_volume(f, 2, 64), NtStatus::NOT_IMPLEMENTED, "FileFsLabelInformation");
+    assert_eq!(t.query_volume(f, 0, 64), NtStatus::INVALID_INFO_CLASS);
+    assert_eq!(t.query_volume(f, 99, 64), NtStatus::INVALID_INFO_CLASS);
+    assert_eq!(t.query_volume(f, 4, 7), NtStatus::INFO_LENGTH_MISMATCH);
+    assert_eq!(t.query_volume(Handle::CURRENT_PROCESS, 4, 8), NtStatus::OBJECT_TYPE_MISMATCH);
+    let c = RawCall::new(Sysno::NtQueryVolumeInformationFile, &[f.0, IOSB, BUF + 4, 24, 3]);
+    assert_eq!(t.call(c), NtStatus::DATATYPE_MISALIGNMENT);
+    let c = RawCall::new(Sysno::NtQueryVolumeInformationFile, &[f.0, IOSB, RO, 24, 3]);
+    assert_eq!(t.call(c), NtStatus::ACCESS_VIOLATION);
+}
+
+// ------------------------------------------------------------ handles as objects
+
+impl T {
+    fn dup(&mut self, src: Handle, access: u32, attrs: u32, options: u32) -> (NtStatus, Handle) {
+        self.m.write_u64(OUT, 0).unwrap();
+        let c = RawCall::new(
+            Sysno::NtDuplicateObject,
+            &[u64::MAX, src.0, u64::MAX, OUT, access as u64, attrs as u64, options as u64],
+        );
+        let s = self.call(c);
+        (s, Handle(self.m.read_u64(OUT).unwrap()))
+    }
+}
+
+#[test]
+fn duplicated_handles_share_the_file() {
+    let mut t = t("dup");
+    t.put("work/f", b"abcdef");
+    let h = t.open(r"\??\C:\work\f", acc::GENERIC_READ);
+    let (s, d) = t.dup(h, 0, 0, dupo::SAME_ACCESS);
+    assert_eq!(s, NtStatus::SUCCESS);
+    assert_ne!(d, h);
+    assert_eq!(t.read(h, 2, None).1, b"ab");
+    assert_eq!(t.read(d, 2, None).1, b"cd", "one file pointer");
+    // Less access is fine, more is refused.
+    let (s, narrow) = t.dup(h, acc::FILE_READ_ATTRIBUTES, 0, 0);
+    assert_eq!(s, NtStatus::SUCCESS);
+    assert_eq!(t.read(narrow, 1, None).0, NtStatus::ACCESS_DENIED);
+    assert_eq!(t.dup(h, acc::GENERIC_WRITE, 0, 0).0, NtStatus::ACCESS_DENIED, "no escalation");
+    assert_eq!(t.dup(h, acc::GENERIC_ALL, 0, 0).0, NtStatus::ACCESS_DENIED);
+    // Close source: closed even when the duplicate fails.
+    let (s, moved) = t.dup(d, 0, 0, dupo::SAME_ACCESS | dupo::CLOSE_SOURCE);
+    assert_eq!(s, NtStatus::SUCCESS);
+    assert_eq!(t.close(d), NtStatus::INVALID_HANDLE);
+    assert_eq!(t.dup(moved, acc::GENERIC_WRITE, 0, dupo::CLOSE_SOURCE).0, NtStatus::ACCESS_DENIED);
+    assert_eq!(t.close(moved), NtStatus::INVALID_HANDLE);
+    // Inheritance is recorded.
+    let (_, inh) = t.dup(h, 0, nt_types::file::OBJ_INHERIT, dupo::SAME_ACCESS);
+    assert!(t.b.handles().get(inh).unwrap().inherit);
+    // Std streams duplicate too.
+    let (s, out) = t.dup(STD_OUTPUT, 0, 0, dupo::SAME_ACCESS);
+    assert_eq!(s, NtStatus::SUCCESS);
+    assert_eq!(t.write(out, b"via dup", None), NtStatus::SUCCESS);
+    assert_eq!(&*t.out.0.lock().unwrap(), b"via dup");
+}
+
+#[test]
+fn duplicating_pseudo_handles_and_bad_arguments() {
+    let mut t = t("duppseudo");
+    let (s, p) = t.dup(Handle::CURRENT_PROCESS, 0, 0, dupo::SAME_ACCESS);
+    assert_eq!(s, NtStatus::SUCCESS);
+    assert!(matches!(t.b.handles().get(p).unwrap().object, Object::Process));
+    let (s, th) = t.dup(Handle::CURRENT_THREAD, 0, 0, dupo::SAME_ACCESS);
+    assert_eq!(s, NtStatus::SUCCESS);
+    assert!(matches!(t.b.handles().get(th).unwrap().object, Object::Thread));
+    // A real process handle works where -1 does.
+    let q = RawCall::new(Sysno::NtQueryInformationProcess, &[p.0, 0, BUF, 48, 0]);
+    assert_eq!(t.call(q), NtStatus::SUCCESS);
+    let q = RawCall::new(Sysno::NtQueryInformationProcess, &[th.0, 0, BUF, 48, 0]);
+    assert_eq!(t.call(q), NtStatus::OBJECT_TYPE_MISMATCH);
+    // Process arguments must be the current process.
+    let c = |sp: u64, tp: u64, out: u64| RawCall::new(Sysno::NtDuplicateObject, &[sp, STD_OUTPUT.0, tp, out, 0, 0, 2]);
+    assert_eq!(t.call(c(STD_INPUT.0, u64::MAX, OUT)), NtStatus::OBJECT_TYPE_MISMATCH);
+    assert_eq!(t.call(c(u64::MAX, u64::MAX - 1, OUT)), NtStatus::OBJECT_TYPE_MISMATCH);
+    assert_eq!(t.call(c(0x8888, u64::MAX, OUT)), NtStatus::INVALID_HANDLE);
+    assert_eq!(t.call(c(p.0, p.0, OUT)), NtStatus::SUCCESS);
+    // Target pointer: NULL only with close-source, aligned, writable; an
+    // undeliverable handle is closed again.
+    assert_eq!(t.call(c(u64::MAX, u64::MAX, 0)), NtStatus::INVALID_PARAMETER);
+    assert_eq!(t.call(c(u64::MAX, u64::MAX, OUT + 4)), NtStatus::DATATYPE_MISALIGNMENT);
+    let before = t.b.handles().len();
+    assert_eq!(t.call(c(u64::MAX, u64::MAX, RO)), NtStatus::ACCESS_VIOLATION);
+    assert_eq!(t.b.handles().len(), before, "the orphan was closed");
+    assert_eq!(t.dup(Handle(0x9990), 0, 0, 2).0, NtStatus::INVALID_HANDLE);
+    let mut c2 = RawCall::new(Sysno::NtDuplicateObject, &[u64::MAX, 4, u64::MAX, OUT, 0, 0, 2]);
+    c2.argc = 6;
+    assert_eq!(t.call(c2), NtStatus::INVALID_PARAMETER);
+    // TerminateProcess through a duplicated handle ends the process.
+    let c = RawCall::new(Sysno::NtTerminateProcess, &[p.0, 3]);
+    assert_eq!(t.call(c), NtStatus::SUCCESS);
+    assert_eq!(t.b.exit_status(), Some(3));
+}
+
+#[test]
+fn object_information_and_handle_flags() {
+    let mut t = t("objinfo");
+    let h = t.open(r"\??\C:\work", acc::FILE_LIST_DIRECTORY);
+    let q = |h: Handle, class: u64, buf: u64, len: u64, rl: u64| {
+        RawCall::new(Sysno::NtQueryObject, &[h.0, class, buf, len, rl])
+    };
+    assert_eq!(t.call(q(h, 0, BUF, 56, OUT)), NtStatus::SUCCESS);
+    assert_eq!(t.u32_at(4), acc::FILE_LIST_DIRECTORY | acc::SYNCHRONIZE, "GrantedAccess");
+    assert_eq!(t.call(q(h, 0, BUF, 55, OUT)), NtStatus::INFO_LENGTH_MISMATCH);
+    assert_eq!(t.call(q(h, 1, BUF, 0x200, OUT)), NtStatus::SUCCESS);
+    let len = u16::from_le_bytes(t.m.read_vec(BUF, 2).unwrap().try_into().unwrap()) as usize;
+    let name = t.m.read_vec(t.u64_at(8), len).unwrap();
+    let name =
+        String::from_utf16(&name.chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>()).unwrap();
+    assert_eq!(name, r"\Device\HarddiskVolume1\work");
+    assert_eq!(t.call(q(h, 1, BUF, 8, OUT)), NtStatus::INFO_LENGTH_MISMATCH);
+    assert_eq!(t.m.read_u32(OUT).unwrap() as usize, 16 + len + 2, "ReturnLength says what is needed");
+    assert_eq!(t.call(q(h, 2, BUF, 0x200, 0)), NtStatus::SUCCESS);
+    assert_eq!(t.call(q(Handle::CURRENT_PROCESS, 2, BUF, 0x200, 0)), NtStatus::SUCCESS);
+    assert_eq!(t.call(q(h, 4, BUF, 2, 0)), NtStatus::SUCCESS);
+    assert_eq!(t.m.read_vec(BUF, 2).unwrap(), [0, 0]);
+    assert_eq!(t.call(q(h, 3, BUF, 0x200, 0)), NtStatus::NOT_IMPLEMENTED, "ObjectTypesInformation");
+    assert_eq!(t.call(q(h, 99, BUF, 0x200, 0)), NtStatus::INVALID_INFO_CLASS);
+    assert_eq!(t.call(q(Handle(0x5550), 0, BUF, 56, 0)), NtStatus::INVALID_HANDLE);
+    assert_eq!(t.call(q(h, 1, BUF + 4, 0x200, 0)), NtStatus::DATATYPE_MISALIGNMENT);
+    assert_eq!(t.call(q(h, 1, RO, 0x200, 0)), NtStatus::ACCESS_VIOLATION);
+    assert_eq!(t.call(q(h, 0, BUF, 56, OUT + 2)), NtStatus::DATATYPE_MISALIGNMENT);
+    // Protect from close, then release.
+    let set = |t: &mut T, h: Handle, class: u64, flags: &[u8]| {
+        t.m.write(BUF + 0x100, flags).unwrap();
+        t.call(RawCall::new(Sysno::NtSetInformationObject, &[h.0, class, BUF + 0x100, flags.len() as u64]))
+    };
+    assert_eq!(set(&mut t, h, 4, &[1, 1]), NtStatus::SUCCESS);
+    assert_eq!(t.close(h), NtStatus::HANDLE_NOT_CLOSABLE);
+    assert_eq!(t.call(q(h, 4, BUF, 2, 0)), NtStatus::SUCCESS);
+    assert_eq!(t.m.read_vec(BUF, 2).unwrap(), [1, 1]);
+    assert_eq!(set(&mut t, h, 4, &[0, 0]), NtStatus::SUCCESS);
+    assert_eq!(t.close(h), NtStatus::SUCCESS);
+    assert_eq!(set(&mut t, STD_OUTPUT, 4, &[0]), NtStatus::INFO_LENGTH_MISMATCH);
+    assert_eq!(set(&mut t, STD_OUTPUT, 0, &[0, 0]), NtStatus::INVALID_INFO_CLASS);
+    assert_eq!(set(&mut t, Handle::CURRENT_PROCESS, 4, &[0, 0]), NtStatus::INVALID_HANDLE);
+    assert_eq!(set(&mut t, h, 4, &[0, 0]), NtStatus::INVALID_HANDLE, "closed");
+    let c = RawCall::new(Sysno::NtSetInformationObject, &[STD_OUTPUT.0, 4, 0, 2]);
+    assert_eq!(t.call(c), NtStatus::ACCESS_VIOLATION);
+    let c = RawCall::new(Sysno::NtSetInformationObject, &[STD_OUTPUT.0, 4, BUF, 1 << 20]);
+    assert_eq!(t.call(c), NtStatus::INVALID_PARAMETER, "huge length");
+}
+
+// ------------------------------------------------------------ locks
+
+impl T {
+    fn lock(&mut self, h: Handle, off: u64, len: u64, fail_now: bool, exclusive: bool) -> NtStatus {
+        self.m.write_u64(OUT, off).unwrap();
+        self.m.write_u64(OUT + 8, len).unwrap();
+        let c =
+            RawCall::new(Sysno::NtLockFile, &[h.0, 0, 0, 0, IOSB, OUT, OUT + 8, 0, fail_now as u64, exclusive as u64]);
+        self.call(c)
+    }
+
+    fn unlock(&mut self, h: Handle, off: u64, len: u64) -> NtStatus {
+        self.m.write_u64(OUT, off).unwrap();
+        self.m.write_u64(OUT + 8, len).unwrap();
+        self.call(RawCall::new(Sysno::NtUnlockFile, &[h.0, IOSB, OUT, OUT + 8, 0]))
+    }
+}
+
+#[test]
+fn byte_range_locks() {
+    let mut t = t("locks");
+    t.put("work/db", b"");
+    let a = t.open(r"\??\C:\work\db", acc::GENERIC_READ | acc::GENERIC_WRITE);
+    let b = t.open(r"\??\C:\work\db", acc::GENERIC_READ | acc::GENERIC_WRITE);
+    assert_eq!(t.lock(a, 100, 10, true, true), NtStatus::SUCCESS);
+    assert_eq!(t.lock(b, 105, 10, true, false), NtStatus::LOCK_NOT_GRANTED, "overlaps an exclusive lock");
+    assert_eq!(t.lock(a, 105, 1, true, true), NtStatus::LOCK_NOT_GRANTED, "even through the same handle");
+    assert_eq!(t.lock(b, 110, 10, true, true), NtStatus::SUCCESS, "adjacent");
+    assert_eq!(t.lock(b, 0, 1, false, true), NtStatus::SUCCESS);
+    assert_eq!(t.lock(a, 0, 1, false, true), NtStatus::NOT_IMPLEMENTED, "a wait needs threads (M6)");
+    // Shared locks overlap each other.
+    assert_eq!(t.lock(a, 200, 10, true, false), NtStatus::SUCCESS);
+    assert_eq!(t.lock(b, 205, 10, true, false), NtStatus::SUCCESS);
+    assert_eq!(t.lock(b, 205, 1, true, true), NtStatus::LOCK_NOT_GRANTED);
+    // Unlock exactly what was locked.
+    assert_eq!(t.unlock(a, 100, 9), NtStatus::RANGE_NOT_LOCKED);
+    assert_eq!(t.unlock(b, 100, 10), NtStatus::RANGE_NOT_LOCKED, "another handle's lock");
+    assert_eq!(t.unlock(a, 100, 10), NtStatus::SUCCESS);
+    assert_eq!(t.lock(b, 100, 10, true, true), NtStatus::SUCCESS);
+    // Closing the last handle releases the locks.
+    let (_, b2) = t.dup(b, 0, 0, dupo::SAME_ACCESS);
+    t.close(b);
+    assert_eq!(t.lock(a, 100, 10, true, true), NtStatus::LOCK_NOT_GRANTED, "the duplicate still holds them");
+    t.close(b2);
+    assert_eq!(t.lock(a, 100, 10, true, true), NtStatus::SUCCESS);
+    // Malicious: overflowing range, missing pointers, events, objects.
+    assert_eq!(t.lock(a, u64::MAX - 1, 5, true, true), NtStatus::INVALID_LOCK_RANGE);
+    let c = RawCall::new(Sysno::NtLockFile, &[a.0, 0, 0, 0, IOSB, 0, OUT + 8, 0, 1, 1]);
+    assert_eq!(t.call(c), NtStatus::ACCESS_VIOLATION);
+    let c = RawCall::new(Sysno::NtLockFile, &[a.0, 8, 0, 0, IOSB, OUT, OUT + 8, 0, 1, 1]);
+    assert_eq!(t.call(c), NtStatus::NOT_SUPPORTED);
+    let c = RawCall::new(Sysno::NtUnlockFile, &[a.0, IOSB, RO, OUT + 8, 0]);
+    assert_eq!(t.call(c), NtStatus::ACCESS_VIOLATION);
+    let d = t.dir(r"\??\C:\work", acc::FILE_LIST_DIRECTORY);
+    assert_eq!(t.lock(d, 0, 1, true, true), NtStatus::INVALID_DEVICE_REQUEST);
+    assert_eq!(t.lock(STD_OUTPUT, 0, 1, true, true), NtStatus::INVALID_DEVICE_REQUEST);
+    assert_eq!(t.lock(Handle::CURRENT_THREAD, 0, 1, true, true), NtStatus::OBJECT_TYPE_MISMATCH);
+    let attrs_only = t.open(r"\??\C:\work\db", acc::FILE_READ_ATTRIBUTES);
+    assert_eq!(t.lock(attrs_only, 0, 1, true, true), NtStatus::ACCESS_DENIED);
+}
+
+#[test]
+fn reads_and_writes_respect_locks() {
+    let mut t = t("lockio");
+    t.put("work/db", b"0123456789");
+    let a = t.open(r"\??\C:\work\db", acc::GENERIC_READ | acc::GENERIC_WRITE);
+    let b = t.open(r"\??\C:\work\db", acc::GENERIC_READ | acc::GENERIC_WRITE);
+    assert_eq!(t.lock(a, 2, 4, true, true), NtStatus::SUCCESS);
+    assert_eq!(t.read(b, 2, Some(0)).0, NtStatus::SUCCESS, "before the range");
+    assert_eq!(t.read(b, 2, Some(1)).0, NtStatus::FILE_LOCK_CONFLICT, "overlaps the start");
+    assert_eq!(t.write(b, b"x", Some(5)), NtStatus::FILE_LOCK_CONFLICT);
+    assert_eq!(t.read(b, 4, Some(6)).0, NtStatus::SUCCESS, "after the range");
+    assert_eq!(t.read(a, 4, Some(2)).0, NtStatus::SUCCESS, "the owner");
+    assert_eq!(t.write(a, b"ab", Some(2)), NtStatus::SUCCESS);
+    // A shared lock stops every write, the owner's too, and no read.
+    assert_eq!(t.lock(b, 8, 2, true, false), NtStatus::SUCCESS);
+    assert_eq!(t.write(b, b"x", Some(9)), NtStatus::FILE_LOCK_CONFLICT);
+    assert_eq!(t.write(a, b"x", Some(8)), NtStatus::FILE_LOCK_CONFLICT);
+    assert_eq!(t.read(a, 2, Some(8)).0, NtStatus::SUCCESS);
+    // A huge request at the end of the offsets does not overflow.
+    assert_eq!(t.read(b, 16, Some(i64::MAX - 4)).0, NtStatus::END_OF_FILE);
+    assert_eq!(t.unlock(a, 2, 4), NtStatus::SUCCESS);
+    assert_eq!(t.read(b, 2, Some(1)).0, NtStatus::SUCCESS);
+}
+
+// ------------------------------------------------------------ the rest
+
+#[test]
+fn every_broker_call_checks_its_argument_count() {
+    let mut t = t("argc");
+    for desc in nt_types::SYSCALLS.iter().filter(|s| s.class == nt_types::Class::Broker) {
+        for argc in [desc.argc.wrapping_sub(1), desc.argc + 1, 16] {
+            if argc == desc.argc || argc > 16 {
+                continue;
+            }
+            let c = RawCall { nr: desc.nr as u32, argc, args: [0; 16] };
+            assert_eq!(t.call(c), NtStatus::INVALID_PARAMETER, "{} with argc {argc}", desc.name);
+        }
+    }
+}
+
+#[test]
+fn process_cookie_and_processor_information() {
+    let mut t = t("cookie");
+    t.b.set_cookie(0x1234_5678);
+    let q = RawCall::new(Sysno::NtQueryInformationProcess, &[u64::MAX, 36, BUF, 4, 0]);
+    assert_eq!(t.call(q), NtStatus::SUCCESS);
+    assert_eq!(t.u32_at(0), 0x1234_5678);
+    let q = RawCall::new(Sysno::NtQueryInformationProcess, &[u64::MAX, 36, BUF, 8, 0]);
+    assert_eq!(t.call(q), NtStatus::INFO_LENGTH_MISMATCH);
+    let q = RawCall::new(Sysno::NtQueryInformationProcess, &[u64::MAX, 36, BUF + 1, 4, 0]);
+    assert_eq!(t.call(q), NtStatus::DATATYPE_MISALIGNMENT);
+    let q = RawCall::new(Sysno::NtQuerySystemInformation, &[1, BUF, 12, OUT]);
+    assert_eq!(t.call(q), NtStatus::SUCCESS);
+    assert_eq!(t.m.read_vec(BUF, 4).unwrap(), [9, 0, 6, 0], "AMD64, level 6");
+    let q = RawCall::new(Sysno::NtQuerySystemInformation, &[1, BUF, 11, OUT]);
+    assert_eq!(t.call(q), NtStatus::INFO_LENGTH_MISMATCH);
+}

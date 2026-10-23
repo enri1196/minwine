@@ -1,0 +1,251 @@
+-- last error
+GetLastError 0x4d2
+cleared 0x0
+-- heap
+GetProcessHeap yes
+HeapAlloc zeroed yes
+HeapSize 0x64
+HeapReAlloc keeps the contents yes
+HeapSize after realloc 0x1388
+HeapReAlloc in place only no err=8
+HeapValidate yes
+HeapFree yes
+HeapFree NULL yes
+HeapCreate yes
+private heap blocks yes
+HeapDestroy yes
+fixed-size HeapCreate yes
+fixed heap refuses too much yes
+LocalAlloc yes
+LocalSize 0x20
+LocalFree yes
+GlobalAlloc yes
+GlobalSize 0x30
+GlobalFree yes
+-- virtual memory
+reserve yes
+commit yes
+VirtualProtect yes
+old protection 0x4
+VirtualQuery 0x30
+region base yes
+allocation base yes
+region size 0x1000
+state 0x1000
+protect 0x2
+allocation protect 0x1
+type 0x20000
+reserved state 0x2000
+reserved size 0x1c000
+VirtualFree with a size and MEM_RELEASE no err=87
+decommit yes
+release yes
+VirtualAlloc with bad protection no err=87
+-- tls
+TlsAlloc yes
+TlsGetValue of a new index is NULL yes err=0
+TlsSetValue yes
+TlsGetValue 0x1234
+TlsFree yes
+100 distinct indexes yes
+values in every slot yes
+freed yes
+a freed index is reused with a NULL value yes
+TlsSetValue out of range no err=87
+FlsAlloc yes
+FlsSetValue yes
+FlsGetValue 0x55
+FlsFree yes
+callback calls 0x1
+callback value 0x55
+-- files
+CreateFile CREATE_NEW yes
+WriteFile yes
+written 0xb
+GetFileSize 0xb
+GetFileSizeEx yes
+size 0xb
+GetFileType 0x1
+SetFilePointer 0x6
+ReadFile yes
+read 0x5
+data "world"
+ReadFile at end yes
+read at end 0x0
+SetFilePointerEx from the end yes
+position 0x8
+SetFilePointerEx before the start no err=131
+SetEndOfFile yes
+size after SetEndOfFile 0x5
+FlushFileBuffers yes
+GetFileInformationByHandle yes
+attributes 0x20
+links 0x1
+size low 0x5
+SetFileTime yes
+GetFileTime yes
+write time kept yes
+second handle yes
+LockFile yes
+LockFile overlapping no err=33
+UnlockFile yes
+UnlockFile again no err=158
+DuplicateHandle yes
+ReadFile through the duplicate yes
+shared position "el"
+CloseHandle duplicate yes
+CloseHandle yes
+CloseHandle yes
+CloseHandle again no err=6
+CreateFile CREATE_NEW existing no err=80
+CreateFile CREATE_ALWAYS existing yes err=183
+CreateFile OPEN_ALWAYS existing yes err=183
+size after CREATE_ALWAYS 0x0
+OPEN_EXISTING missing no err=2
+OPEN_EXISTING in a missing directory no err=3
+CreateFile on a directory without backup semantics no err=5
+GetFileAttributes 0x20
+GetFileAttributes missing no err=2
+GetFileAttributesEx yes
+attribute data size 0x0
+CreateDirectory yes
+CreateDirectory again no err=183
+directory attributes 0x10
+CopyFile yes
+CopyFile without overwrite no err=80
+MoveFile yes
+MoveFile onto an existing file no err=183
+MoveFileEx replace yes
+FindFirstFile "d\*"
+  FindNextFile end no err=18
+  entry "."
+  entry ".."
+  entry "gone.tmp"
+  entry "kept.txt"
+  FindClose yes
+FindFirstFile "d\*.txt"
+  FindNextFile end no err=18
+  entry "kept.txt"
+  FindClose yes
+FindFirstFile "d\k?pt.*"
+  FindNextFile end no err=18
+  entry "kept.txt"
+  FindClose yes
+FindFirstFile "d\*.none"
+  none no err=2
+FindFirstFile "nodir\*"
+  none no err=3
+RemoveDirectory not empty no err=145
+DeleteFile yes
+DeleteFile missing no err=2
+SetFileAttributes read-only yes
+read-only attributes 0x21
+open read-only for writing no err=5
+DeleteFile read-only no err=5
+clear read-only yes
+DeleteFile yes
+delete-on-close file yes
+exists while open yes
+gone after close yes
+CreateDirectory e yes
+RemoveDirectory empty yes
+-- paths
+GetCurrentDirectory 0x7
+current directory "C:\work"
+GetCurrentDirectory size query 0x8
+GetFullPathName "C:\work\x\y.txt"
+file part "y.txt"
+rooted "C:\top.txt"
+drive relative "C:\work\rel.txt"
+UNC "\\server\share\b"
+trailing dots and spaces "C:\a\b\c"
+too small returns the size 0x10
+SetCurrentDirectory yes
+now in "C:\work\d"
+relative open from the new directory yes
+SetCurrentDirectory .. yes
+SetCurrentDirectory missing no err=2
+back in "C:\work"
+GetLongPathName 0xa
+long path "d\kept.txt"
+-- modules
+GetModuleHandle(NULL) is the image base yes
+GetModuleHandle kernel32 yes
+GetModuleHandle without extension yes
+GetModuleHandleW yes
+LoadLibrary kernel32 is the same module yes
+FreeLibrary kernel32 yes
+GetProcAddress yes
+GetProcAddress gives the bound import yes
+GetProcAddress missing no err=127
+LoadLibrary missing no err=126
+GetModuleHandle not loaded no err=126
+GetModuleHandleEx by address yes
+  is the exe yes
+GetModuleFileName 0x15
+exe path "C:\app\k32_basics.exe"
+GetModuleFileName truncated yes err=122
+  returned 0x8
+C:\app\0
+GetModuleFileNameW kernel32 yes
+kernel32 path yes
+-- environment
+SetEnvironmentVariable yes
+GetEnvironmentVariable 0x3
+value "abc"
+size query 0x4
+ExpandEnvironmentStrings 0x14
+expanded "abc-%NO_SUCH_VAR%-%"
+delete yes
+GetEnvironmentVariable deleted no err=203
+SetEnvironmentVariable with = no err=87
+SystemRoot yes
+GetEnvironmentStrings yes
+FreeEnvironmentStrings yes
+GetCommandLine "C:\app\k32_basics.exe one two"
+STARTUPINFO cb 0x68
+-- std handles
+GetStdHandle yes
+stdout type 0x1
+stderr type 0x1
+GetStdHandle bad no err=6
+GetConsoleMode on a file no err=6
+SetStdHandle yes err=0
+via stderr slot
+-- time
+SystemTimeToFileTime yes
+high 0x1da6b15
+low 0x8f3d5ea0
+FileTimeToSystemTime yes
+back 2024-2-29 dow 4 13:45:30.250
+FileTimeToDosDateTime yes
+dos date 0x585d
+dos time 0x6daf
+CompareFileTime 0xffffffff
+system time after 2020 yes
+local time is UTC yes
+QueryPerformanceFrequency yes
+QueryPerformanceCounter advances yes
+GetTickCount64 does not go back yes
+GetTickCount matches yes
+-- version
+GetVersionEx yes
+version 6.2.9200 platform 2 product 1
+GetVersion 0x23f00206
+GetVersionEx with a bad size no err=122
+-- strings
+lstrlenA 0x5
+lstrlenA NULL 0x0
+lstrcmpiA 0xffffffff
+MultiByteToWideChar UTF-8 0x6
+second unit 0xe9
+WideCharToMultiByte UTF-8 0x7
+round trip yes
+cp1252 euro 0x20ac
+cp1252 e acute 0xe9
+invalid UTF-8 no err=1113
+GetACP 0x4e4
+GetOEMCP 0x1b5
+GetCPInfo yes
+max char size 0x1
+-- exit

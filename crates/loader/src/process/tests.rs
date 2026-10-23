@@ -242,7 +242,7 @@ fn teb_fields_and_null_tls_pointer() {
     assert_eq!(u64_at(&b, teb::SELF), 0x7_0000);
     assert_eq!(u64_at(&b, teb::CLIENT_ID_PROCESS), 42);
     assert_eq!(u64_at(&b, teb::CLIENT_ID_THREAD), 43);
-    assert_eq!(u64_at(&b, teb::THREAD_LOCAL_STORAGE_POINTER), 0, "no static TLS until M4");
+    assert_eq!(u64_at(&b, teb::THREAD_LOCAL_STORAGE_POINTER), 0, "the runtime lays out static TLS (D55)");
     assert_eq!(u64_at(&b, teb::PEB), 0x6_0000);
     assert_eq!(u32_at(&b, teb::LAST_ERROR_VALUE), 0);
     assert_eq!(u64_at(&b, teb::DEALLOCATION_STACK), 0x10_0000);
@@ -273,12 +273,11 @@ fn accepts_executables_with_and_without_imports() {
 }
 
 #[test]
-fn refuses_images_with_a_tls_directory() {
+fn accepts_images_with_a_tls_directory() {
+    // Static TLS is supported from M4 (D29 is superseded).
     let (mut image, _) = fixture("min.exe");
     image.dirs.tls = Some(pe::Dir { rva: 0x2000, size: 40 });
-    let e = check_image(&image, "min.exe", false).unwrap_err();
-    assert_eq!(e, LoadError::StaticTlsUnsupported);
-    assert!(e.to_string().contains("static TLS arrives in M4"), "{e}");
+    assert_eq!(check_image(&image, "min.exe", false), Ok(()));
 }
 
 #[test]

@@ -12,8 +12,12 @@ impl NtStatus {
     pub const SUCCESS: Self = Self(0x0000_0000);
     pub const PENDING: Self = Self(0x0000_0103);
     pub const SOME_NOT_MAPPED: Self = Self(0x0000_0107);
+    pub const OBJECT_NAME_EXISTS: Self = Self(0x4000_0000);
+    pub const IMAGE_MACHINE_TYPE_MISMATCH: Self = Self(0x4000_000E);
     pub const DATATYPE_MISALIGNMENT: Self = Self(0x8000_0002);
     pub const BUFFER_OVERFLOW: Self = Self(0x8000_0005);
+    pub const NO_MORE_FILES: Self = Self(0x8000_0006);
+    pub const NO_MORE_ENTRIES: Self = Self(0x8000_001A);
     pub const UNSUCCESSFUL: Self = Self(0xC000_0001);
     pub const NOT_IMPLEMENTED: Self = Self(0xC000_0002);
     pub const INVALID_INFO_CLASS: Self = Self(0xC000_0003);
@@ -21,6 +25,7 @@ impl NtStatus {
     pub const ACCESS_VIOLATION: Self = Self(0xC000_0005);
     pub const INVALID_HANDLE: Self = Self(0xC000_0008);
     pub const INVALID_PARAMETER: Self = Self(0xC000_000D);
+    pub const NO_SUCH_FILE: Self = Self(0xC000_000F);
     pub const INVALID_DEVICE_REQUEST: Self = Self(0xC000_0010);
     pub const END_OF_FILE: Self = Self(0xC000_0011);
     pub const NO_MEMORY: Self = Self(0xC000_0017);
@@ -37,12 +42,18 @@ impl NtStatus {
     pub const OBJECT_NAME_INVALID: Self = Self(0xC000_0033);
     pub const OBJECT_NAME_NOT_FOUND: Self = Self(0xC000_0034);
     pub const OBJECT_NAME_COLLISION: Self = Self(0xC000_0035);
+    pub const OBJECT_PATH_INVALID: Self = Self(0xC000_0039);
     pub const OBJECT_PATH_NOT_FOUND: Self = Self(0xC000_003A);
     pub const OBJECT_PATH_SYNTAX_BAD: Self = Self(0xC000_003B);
     pub const INVALID_PAGE_PROTECTION: Self = Self(0xC000_0045);
+    pub const FILE_LOCK_CONFLICT: Self = Self(0xC000_0054);
+    pub const LOCK_NOT_GRANTED: Self = Self(0xC000_0055);
+    pub const DELETE_PENDING: Self = Self(0xC000_0056);
+    pub const REVISION_MISMATCH: Self = Self(0xC000_0059);
     pub const PRIVILEGE_NOT_HELD: Self = Self(0xC000_0061);
     pub const PROCEDURE_NOT_FOUND: Self = Self(0xC000_007A);
     pub const INVALID_IMAGE_FORMAT: Self = Self(0xC000_007B);
+    pub const RANGE_NOT_LOCKED: Self = Self(0xC000_007E);
     pub const DISK_FULL: Self = Self(0xC000_007F);
     pub const INTEGER_DIVIDE_BY_ZERO: Self = Self(0xC000_0094);
     pub const INSUFFICIENT_RESOURCES: Self = Self(0xC000_009A);
@@ -50,12 +61,26 @@ impl NtStatus {
     pub const MEMORY_NOT_ALLOCATED: Self = Self(0xC000_00A0);
     pub const FILE_IS_A_DIRECTORY: Self = Self(0xC000_00BA);
     pub const NOT_SUPPORTED: Self = Self(0xC000_00BB);
+    pub const NOT_SAME_DEVICE: Self = Self(0xC000_00D4);
     pub const INTERNAL_ERROR: Self = Self(0xC000_00E5);
+    pub const INVALID_LOCK_RANGE: Self = Self(0xC000_01A1);
+    pub const INVALID_PARAMETER_1: Self = Self(0xC000_00EF);
+    pub const INVALID_PARAMETER_2: Self = Self(0xC000_00F0);
+    pub const INVALID_PARAMETER_3: Self = Self(0xC000_00F1);
+    pub const STACK_OVERFLOW: Self = Self(0xC000_00FD);
+    pub const VARIABLE_NOT_FOUND: Self = Self(0xC000_0100);
+    pub const DIRECTORY_NOT_EMPTY: Self = Self(0xC000_0101);
     pub const NOT_A_DIRECTORY: Self = Self(0xC000_0103);
     pub const NAME_TOO_LONG: Self = Self(0xC000_0106);
+    pub const CANNOT_DELETE: Self = Self(0xC000_0121);
     pub const DLL_NOT_FOUND: Self = Self(0xC000_0135);
     pub const ORDINAL_NOT_FOUND: Self = Self(0xC000_0138);
+    pub const ENTRYPOINT_NOT_FOUND: Self = Self(0xC000_0139);
+    pub const INVALID_ADDRESS: Self = Self(0xC000_0141);
+    pub const DLL_INIT_FAILED: Self = Self(0xC000_0142);
     pub const PIPE_BROKEN: Self = Self(0xC000_014B);
+    pub const NOT_FOUND: Self = Self(0xC000_0225);
+    pub const HANDLE_NOT_CLOSABLE: Self = Self(0xC000_0235);
 
     /// `NT_SUCCESS(status)`: success and informational codes.
     pub const fn is_success(self) -> bool {
@@ -72,8 +97,12 @@ impl NtStatus {
             0x0000_0000 => "STATUS_SUCCESS",
             0x0000_0103 => "STATUS_PENDING",
             0x0000_0107 => "STATUS_SOME_NOT_MAPPED",
+            0x4000_0000 => "STATUS_OBJECT_NAME_EXISTS",
+            0x4000_000E => "STATUS_IMAGE_MACHINE_TYPE_MISMATCH",
             0x8000_0002 => "STATUS_DATATYPE_MISALIGNMENT",
             0x8000_0005 => "STATUS_BUFFER_OVERFLOW",
+            0x8000_0006 => "STATUS_NO_MORE_FILES",
+            0x8000_001A => "STATUS_NO_MORE_ENTRIES",
             0xC000_0001 => "STATUS_UNSUCCESSFUL",
             0xC000_0002 => "STATUS_NOT_IMPLEMENTED",
             0xC000_0003 => "STATUS_INVALID_INFO_CLASS",
@@ -81,6 +110,7 @@ impl NtStatus {
             0xC000_0005 => "STATUS_ACCESS_VIOLATION",
             0xC000_0008 => "STATUS_INVALID_HANDLE",
             0xC000_000D => "STATUS_INVALID_PARAMETER",
+            0xC000_000F => "STATUS_NO_SUCH_FILE",
             0xC000_0010 => "STATUS_INVALID_DEVICE_REQUEST",
             0xC000_0011 => "STATUS_END_OF_FILE",
             0xC000_0017 => "STATUS_NO_MEMORY",
@@ -97,12 +127,18 @@ impl NtStatus {
             0xC000_0033 => "STATUS_OBJECT_NAME_INVALID",
             0xC000_0034 => "STATUS_OBJECT_NAME_NOT_FOUND",
             0xC000_0035 => "STATUS_OBJECT_NAME_COLLISION",
+            0xC000_0039 => "STATUS_OBJECT_PATH_INVALID",
             0xC000_003A => "STATUS_OBJECT_PATH_NOT_FOUND",
             0xC000_003B => "STATUS_OBJECT_PATH_SYNTAX_BAD",
             0xC000_0045 => "STATUS_INVALID_PAGE_PROTECTION",
+            0xC000_0054 => "STATUS_FILE_LOCK_CONFLICT",
+            0xC000_0055 => "STATUS_LOCK_NOT_GRANTED",
+            0xC000_0056 => "STATUS_DELETE_PENDING",
+            0xC000_0059 => "STATUS_REVISION_MISMATCH",
             0xC000_0061 => "STATUS_PRIVILEGE_NOT_HELD",
             0xC000_007A => "STATUS_PROCEDURE_NOT_FOUND",
             0xC000_007B => "STATUS_INVALID_IMAGE_FORMAT",
+            0xC000_007E => "STATUS_RANGE_NOT_LOCKED",
             0xC000_007F => "STATUS_DISK_FULL",
             0xC000_0094 => "STATUS_INTEGER_DIVIDE_BY_ZERO",
             0xC000_009A => "STATUS_INSUFFICIENT_RESOURCES",
@@ -110,12 +146,26 @@ impl NtStatus {
             0xC000_00A0 => "STATUS_MEMORY_NOT_ALLOCATED",
             0xC000_00BA => "STATUS_FILE_IS_A_DIRECTORY",
             0xC000_00BB => "STATUS_NOT_SUPPORTED",
+            0xC000_00D4 => "STATUS_NOT_SAME_DEVICE",
             0xC000_00E5 => "STATUS_INTERNAL_ERROR",
+            0xC000_01A1 => "STATUS_INVALID_LOCK_RANGE",
+            0xC000_00EF => "STATUS_INVALID_PARAMETER_1",
+            0xC000_00F0 => "STATUS_INVALID_PARAMETER_2",
+            0xC000_00F1 => "STATUS_INVALID_PARAMETER_3",
+            0xC000_00FD => "STATUS_STACK_OVERFLOW",
+            0xC000_0100 => "STATUS_VARIABLE_NOT_FOUND",
+            0xC000_0101 => "STATUS_DIRECTORY_NOT_EMPTY",
             0xC000_0103 => "STATUS_NOT_A_DIRECTORY",
             0xC000_0106 => "STATUS_NAME_TOO_LONG",
+            0xC000_0121 => "STATUS_CANNOT_DELETE",
             0xC000_0135 => "STATUS_DLL_NOT_FOUND",
             0xC000_0138 => "STATUS_ORDINAL_NOT_FOUND",
+            0xC000_0139 => "STATUS_ENTRYPOINT_NOT_FOUND",
+            0xC000_0141 => "STATUS_INVALID_ADDRESS",
+            0xC000_0142 => "STATUS_DLL_INIT_FAILED",
             0xC000_014B => "STATUS_PIPE_BROKEN",
+            0xC000_0225 => "STATUS_NOT_FOUND",
+            0xC000_0235 => "STATUS_HANDLE_NOT_CLOSABLE",
             _ => return None,
         })
     }

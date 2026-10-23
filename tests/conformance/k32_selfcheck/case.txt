@@ -1,0 +1,6 @@
+# M4: the kernel32 exports the pinned Wine lacks, and the documented
+# Windows behaviour where Wine differs, checked by the program itself
+# (tests/guest-progs/k32_selfcheck.c). No goldens: it must exit 0 (D49).
+exe = k32_selfcheck.exe
+since = M4
+oracle = no

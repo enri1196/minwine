@@ -1,16 +1,38 @@
-//! File handlers: read, write, and the information classes (plan M3).
+//! File handlers: read, write, the information classes, directory scans,
+//! flush, volume information and byte-range locks (plan M3, M4).
 //!
-//! Every file is synchronous, so each handle has a file pointer. Reads and
-//! writes use positional I/O on the host fd with the broker's position, so
-//! two handles to the same file keep independent pointers, as on Windows.
+//! Every file is synchronous, so each file object has a file pointer.
+//! Reads and writes use positional I/O on the host fd with the broker's
+//! position, so two opens of the same file keep independent pointers, as
+//! on Windows, while duplicated handles share one.
+//!
+//! What the guest learns about host files is limited to their names (as
+//! the guest spelled them or the directory lists them), sizes, times and
+//! the owner-write bit (`FILE_ATTRIBUTE_READONLY`). File ids are synthetic
+//! ([`FileIds`]), and the volume is a fixed virtual one ([`VOLUME_SERIAL`],
+//! [`VOLUME_BYTES`]): no host inode numbers, device numbers or disk sizes
+//! (D58).
 
-use std::io::{ErrorKind, Read, Write};
-use std::os::unix::fs::{FileExt, MetadataExt};
+use std::collections::HashMap;
+use std::io::{ErrorKind, Read, Seek, Write};
+use std::os::unix::fs::{FileExt, MetadataExt, PermissionsExt};
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
-use nt_types::file::{FILE_USE_FILE_POINTER_POSITION, FILE_WRITE_TO_END_OF_FILE, access as acc, info_class};
-use nt_types::layout::{file_position_information as fpi, file_standard_information as fsi};
+use nt_types::file::{
+    FILE_USE_FILE_POINTER_POSITION, FILE_WRITE_TO_END_OF_FILE, access as acc, attribute as attr, device,
+    disposition_ex, fs_class, info_class as ic, options as opt, rename_ex,
+};
+use nt_types::layout::{
+    file_all_information as fai, file_basic_information as fbi, file_directory_information as fdi,
+    file_fs_attribute_information as ffa, file_fs_device_information as ffd, file_fs_full_size_information as fff,
+    file_fs_size_information as ffs, file_fs_volume_information as ffv, file_network_open_information as fno,
+    file_rename_information as fri, file_standard_information as fsi,
+};
 use nt_types::{Handle, NtStatus};
 
+use crate::handles::{DirEntry, DirScan, FileObject};
+use crate::vfs::{self, NtPath, Vfs};
 use crate::{Access, Broker, Object, StdStream, known_file_class};
 
 /// The outcome of a read that did not fail.
@@ -21,12 +43,65 @@ pub(crate) enum ReadResult {
     EndOfFile,
 }
 
+/// The serial number of the virtual C: volume (`GetVolumeInformation`).
+pub const VOLUME_SERIAL: u32 = 0x4D57_494E;
+/// The size of the virtual volume, and what is free on it (D58).
+pub const VOLUME_BYTES: u64 = 64 << 30;
+pub const VOLUME_FREE_BYTES: u64 = 32 << 30;
+const SECTOR: u32 = 512;
+const SECTORS_PER_CLUSTER: u32 = 8;
+const CLUSTER: u64 = (SECTOR * SECTORS_PER_CLUSTER) as u64;
+
+/// `FILE_CASE_PRESERVED_NAMES | FILE_UNICODE_ON_DISK`: what the virtual
+/// file system really does (names keep their case and are Unicode; there
+/// are no ACLs, streams, compression or hard links).
+const FS_ATTRIBUTES: u32 = 0x0000_0006;
+
+/// Synthetic file ids: the guest sees small numbers in the order files are
+/// first asked about, never host inode numbers.
+#[derive(Debug, Default)]
+pub struct FileIds {
+    ids: HashMap<(u64, u64), u64>,
+}
+
+impl FileIds {
+    const FIRST: u64 = 0x1_0000;
+    const MAX: usize = 1 << 20;
+
+    pub fn id(&mut self, m: &std::fs::Metadata) -> u64 {
+        let next = Self::FIRST + self.ids.len() as u64;
+        if self.ids.len() >= Self::MAX {
+            return *self.ids.get(&(m.dev(), m.ino())).unwrap_or(&0);
+        }
+        *self.ids.entry((m.dev(), m.ino())).or_insert(next)
+    }
+}
+
+/// A byte-range lock (`NtLockFile`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Lock {
+    /// The locked file, as (device, inode): opens of the same file
+    /// conflict.
+    file: (u64, u64),
+    /// The file object holding it.
+    owner: usize,
+    key: u32,
+    offset: u64,
+    len: u64,
+    exclusive: bool,
+}
+
 fn io_status(e: &std::io::Error) -> NtStatus {
     match e.kind() {
         ErrorKind::BrokenPipe => NtStatus::PIPE_BROKEN,
         ErrorKind::StorageFull | ErrorKind::FileTooLarge | ErrorKind::QuotaExceeded => NtStatus::DISK_FULL,
+        ErrorKind::PermissionDenied => NtStatus::ACCESS_DENIED,
         _ => NtStatus::UNSUCCESSFUL,
     }
+}
+
+fn put(b: &mut [u8], off: usize, v: &[u8]) {
+    b[off..off + v.len()].copy_from_slice(v);
 }
 
 /// Look up a handle for a file operation: pseudo-handles are processes or
@@ -36,6 +111,16 @@ fn entry(b: &mut Broker, h: Handle) -> Result<&mut crate::handles::Entry, NtStat
         return Err(NtStatus::OBJECT_TYPE_MISMATCH);
     }
     b.handles.get_mut(h)
+}
+
+/// A file object and the access its handle grants.
+fn file_of(b: &mut Broker, h: Handle) -> Result<(Arc<FileObject>, Access), NtStatus> {
+    let e = entry(b, h)?;
+    match &e.object {
+        Object::File(f) => Ok((f.clone(), e.access)),
+        Object::Process | Object::Thread => Err(NtStatus::OBJECT_TYPE_MISMATCH),
+        _ => Err(NtStatus::INVALID_DEVICE_REQUEST),
+    }
 }
 
 /// The offset an explicit `ByteOffset` asks for, or `None` for the file
@@ -49,11 +134,11 @@ fn explicit_offset(byte_offset: Option<i64>) -> Result<Option<u64>, NtStatus> {
 }
 
 pub(crate) fn read(b: &mut Broker, h: Handle, length: usize, byte_offset: Option<i64>) -> Result<ReadResult, NtStatus> {
-    let e = entry(b, h)?;
-    if !e.access.contains(Access::READ) {
+    let (access, object) = entry(b, h).map(|e| (e.access, e.object.clone()))?;
+    if !access.contains(Access::READ) {
         return Err(NtStatus::ACCESS_DENIED);
     }
-    match &mut e.object {
+    match &object {
         Object::StdStream(StdStream::Stdin) => {
             let mut buf = vec![0u8; length];
             let n = loop {
@@ -68,17 +153,22 @@ pub(crate) fn read(b: &mut Broker, h: Handle, length: usize, byte_offset: Option
         }
         Object::StdStream(_) => Err(NtStatus::ACCESS_DENIED),
         Object::NullDevice => Ok(if length > 0 { ReadResult::EndOfFile } else { ReadResult::Data(Vec::new()) }),
+        Object::Process | Object::Thread => Err(NtStatus::OBJECT_TYPE_MISMATCH),
         Object::File(f) => {
             if f.is_dir {
                 return Err(NtStatus::INVALID_DEVICE_REQUEST);
             }
-            let offset = explicit_offset(byte_offset)?.unwrap_or(f.position);
+            let offset = explicit_offset(byte_offset)?.unwrap_or(f.position());
             if length == 0 {
                 return Ok(ReadResult::Data(Vec::new()));
             }
-            let mut buf = vec![0u8; length];
+            check_locks(b, f, offset, length as u64, false)?;
+            // Nothing exists past the largest offset (pread refuses to go
+            // there): a read that reaches it stops at it.
+            let room = (i64::MAX as u64).saturating_sub(offset);
+            let mut buf = vec![0u8; length.min(usize::try_from(room).unwrap_or(usize::MAX))];
             let mut n = 0;
-            while n < length {
+            while n < buf.len() {
                 let at = offset.checked_add(n as u64).ok_or(NtStatus::INVALID_PARAMETER)?;
                 match f.file.read_at(&mut buf[n..], at) {
                     Ok(0) => break,
@@ -91,23 +181,24 @@ pub(crate) fn read(b: &mut Broker, h: Handle, length: usize, byte_offset: Option
                 return Ok(ReadResult::EndOfFile);
             }
             buf.truncate(n);
-            f.position = offset + n as u64;
+            f.set_position(offset + n as u64);
             Ok(ReadResult::Data(buf))
         }
     }
 }
 
 pub(crate) fn write(b: &mut Broker, h: Handle, data: &[u8], byte_offset: Option<i64>) -> Result<usize, NtStatus> {
-    let e = entry(b, h)?;
-    if !e.access.intersects(Access::WRITE) {
+    let (access, object) = entry(b, h).map(|e| (e.access, e.object.clone()))?;
+    if !access.intersects(Access::WRITE) {
         return Err(NtStatus::ACCESS_DENIED);
     }
-    let append_only = e.access.0 & acc::FILE_WRITE_DATA == 0;
-    let sink = match &mut e.object {
+    let append_only = access.0 & acc::FILE_WRITE_DATA == 0;
+    let sink = match &object {
         Object::StdStream(StdStream::Stdout) => &mut b.streams.stdout,
         Object::StdStream(StdStream::Stderr) => &mut b.streams.stderr,
         Object::StdStream(StdStream::Stdin) => return Err(NtStatus::ACCESS_DENIED),
         Object::NullDevice => return Ok(data.len()),
+        Object::Process | Object::Thread => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
         Object::File(f) => {
             if f.is_dir {
                 return Err(NtStatus::INVALID_DEVICE_REQUEST);
@@ -116,12 +207,13 @@ pub(crate) fn write(b: &mut Broker, h: Handle, data: &[u8], byte_offset: Option<
             let offset = match byte_offset {
                 _ if append_only => end()?,
                 Some(FILE_WRITE_TO_END_OF_FILE) => end()?,
-                other => explicit_offset(other)?.unwrap_or(f.position),
+                other => explicit_offset(other)?.unwrap_or(f.position()),
             };
             let new_pos = offset.checked_add(data.len() as u64).filter(|&p| p <= i64::MAX as u64);
             let new_pos = new_pos.ok_or(NtStatus::INVALID_PARAMETER)?;
+            check_locks(b, f, offset, data.len() as u64, true)?;
             f.file.write_all_at(data, offset).map_err(|e| io_status(&e))?;
-            f.position = new_pos;
+            f.set_position(new_pos);
             return Ok(data.len());
         }
     };
@@ -134,63 +226,775 @@ pub(crate) fn write(b: &mut Broker, h: Handle, data: &[u8], byte_offset: Option<
     Ok(data.len())
 }
 
-/// `FILE_STANDARD_INFORMATION` and `FILE_POSITION_INFORMATION`. Returns
-/// the bytes to copy to the guest's buffer at `buffer`.
+/// Unix time to a `FILETIME` (100 ns since 1601); 0 before 1601.
+pub fn filetime(secs: i64, nanos: i64) -> u64 {
+    let t = (secs as i128 + 11_644_473_600) * 10_000_000 + nanos as i128 / 100;
+    t.clamp(0, u64::MAX as i128) as u64
+}
+
+/// A `FILETIME` back to Unix time.
+fn unix_time(ft: u64) -> std::time::SystemTime {
+    let units = ft as i128 - 11_644_473_600 * 10_000_000;
+    let d = std::time::Duration::from_nanos((units.unsigned_abs() * 100).min(u64::MAX as u128) as u64);
+    if units >= 0 { std::time::UNIX_EPOCH + d } else { std::time::UNIX_EPOCH - d }
+}
+
+/// Creation, last access, last write and change times. Without a birth
+/// time on the host, creation is the last write.
+fn times(m: &std::fs::Metadata) -> [u64; 4] {
+    let write = filetime(m.mtime(), m.mtime_nsec());
+    let created = m
+        .created()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(write, |d| filetime(d.as_secs() as i64, d.subsec_nanos() as i64));
+    [created, filetime(m.atime(), m.atime_nsec()), write, filetime(m.ctime(), m.ctime_nsec())]
+}
+
+/// `FILE_ATTRIBUTE_*` of a host file: a directory, or an archived file,
+/// read-only when the owner may not write it.
+pub fn attributes(m: &std::fs::Metadata) -> u32 {
+    if m.is_dir() {
+        return attr::DIRECTORY;
+    }
+    let mut a = attr::ARCHIVE;
+    if m.mode() & 0o200 == 0 {
+        a |= attr::READONLY;
+    }
+    a
+}
+
+/// End of file and allocation size (whole clusters).
+fn sizes(m: &std::fs::Metadata) -> (u64, u64) {
+    if m.is_dir() { (0, 0) } else { (m.len(), m.len().next_multiple_of(CLUSTER)) }
+}
+
+fn basic(m: &std::fs::Metadata) -> Vec<u8> {
+    let mut b = vec![0u8; fbi::SIZE];
+    let t = times(m);
+    for (i, off) in
+        [fbi::CREATION_TIME, fbi::LAST_ACCESS_TIME, fbi::LAST_WRITE_TIME, fbi::CHANGE_TIME].iter().enumerate()
+    {
+        put(&mut b, *off, &t[i].to_le_bytes());
+    }
+    put(&mut b, fbi::FILE_ATTRIBUTES, &attributes(m).to_le_bytes());
+    b
+}
+
+fn network_open(m: &std::fs::Metadata) -> Vec<u8> {
+    let mut b = vec![0u8; fno::SIZE];
+    b[..32].copy_from_slice(&basic(m)[..32]);
+    let (eof, alloc) = sizes(m);
+    put(&mut b, fno::ALLOCATION_SIZE, &alloc.to_le_bytes());
+    put(&mut b, fno::END_OF_FILE, &eof.to_le_bytes());
+    put(&mut b, fno::FILE_ATTRIBUTES, &attributes(m).to_le_bytes());
+    b
+}
+
+fn standard(m: &std::fs::Metadata, delete_pending: bool) -> Vec<u8> {
+    let mut b = vec![0u8; fsi::SIZE];
+    let (eof, alloc) = sizes(m);
+    put(&mut b, fsi::ALLOCATION_SIZE, &alloc.to_le_bytes());
+    put(&mut b, fsi::END_OF_FILE, &eof.to_le_bytes());
+    put(&mut b, fsi::NUMBER_OF_LINKS, &(m.nlink().min(u32::MAX as u64) as u32).to_le_bytes());
+    b[fsi::DELETE_PENDING] = delete_pending as u8;
+    b[fsi::DIRECTORY] = m.is_dir() as u8;
+    b
+}
+
+/// The name `FileNameInformation` reports: the path below the volume
+/// (`\work\a.txt`).
+pub fn volume_path(p: &NtPath) -> String {
+    let s = p.to_string();
+    s.strip_prefix(r"\??\C:").map(str::to_string).unwrap_or(s)
+}
+
+fn utf16_bytes(s: &str) -> Vec<u8> {
+    s.encode_utf16().flat_map(u16::to_le_bytes).collect()
+}
+
+/// A `ULONG Length` + name structure into `length` bytes, with the name
+/// at `name_off`: `STATUS_BUFFER_OVERFLOW` and a cut name if it does not
+/// fit.
+fn with_name(mut fixed: Vec<u8>, len_off: usize, name_off: usize, name: &[u8], length: u32) -> (NtStatus, Vec<u8>) {
+    put(&mut fixed, len_off, &(name.len() as u32).to_le_bytes());
+    let room = (length as usize).saturating_sub(name_off);
+    let n = name.len().min(room) & !1;
+    fixed.truncate(name_off);
+    fixed.extend_from_slice(&name[..n]);
+    (if n < name.len() { NtStatus::BUFFER_OVERFLOW } else { NtStatus::SUCCESS }, fixed)
+}
+
+/// The fixed size a query class needs, or the class is not answered.
+fn query_size(class: u32) -> Result<usize, NtStatus> {
+    Ok(match class {
+        ic::FILE_BASIC_INFORMATION => fbi::SIZE,
+        ic::FILE_STANDARD_INFORMATION => fsi::SIZE,
+        ic::FILE_INTERNAL_INFORMATION | ic::FILE_POSITION_INFORMATION => 8,
+        ic::FILE_EA_INFORMATION
+        | ic::FILE_ACCESS_INFORMATION
+        | ic::FILE_MODE_INFORMATION
+        | ic::FILE_ALIGNMENT_INFORMATION => 4,
+        ic::FILE_NAME_INFORMATION | ic::FILE_NORMALIZED_NAME_INFORMATION => 4,
+        ic::FILE_ALL_INFORMATION => fai::FIXED_SIZE,
+        ic::FILE_NETWORK_OPEN_INFORMATION => fno::SIZE,
+        ic::FILE_ATTRIBUTE_TAG_INFORMATION => 8,
+        ic::FILE_ID_INFORMATION => 24,
+        c if known_file_class(c) => return Err(NtStatus::NOT_IMPLEMENTED),
+        _ => return Err(NtStatus::INVALID_INFO_CLASS),
+    })
+}
+
+/// `NtQueryInformationFile`. Returns the status (`STATUS_BUFFER_OVERFLOW`
+/// for a cut name) and the bytes for the guest's buffer at `buffer`.
 pub(crate) fn query_information(
     b: &mut Broker,
     h: Handle,
     class: u32,
     length: u32,
     buffer: u64,
-) -> Result<Vec<u8>, NtStatus> {
-    let size = match class {
-        info_class::FILE_STANDARD_INFORMATION => fsi::SIZE,
-        info_class::FILE_POSITION_INFORMATION => fpi::SIZE,
+) -> Result<(NtStatus, Vec<u8>), NtStatus> {
+    let size = query_size(class)?;
+    if (length as usize) < size {
+        return Err(NtStatus::INFO_LENGTH_MISMATCH);
+    }
+    if !buffer.is_multiple_of(if size >= 8 { 8 } else { 4 }) {
+        return Err(NtStatus::DATATYPE_MISALIGNMENT);
+    }
+    let e = entry(b, h)?;
+    let (object, granted) = (e.object.clone(), e.access.0);
+    let f = match &object {
+        Object::File(f) => f.clone(),
+        Object::StdStream(s) => return std_query(b, *s, class, granted),
+        Object::NullDevice => return device_query(class, granted),
+        Object::Process | Object::Thread => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
+    };
+    let m = f.file.metadata().map_err(|e| io_status(&e))?;
+    let pending = f.delete_on_close.load(Ordering::Relaxed);
+    let id = b.ids.id(&m);
+    let name = utf16_bytes(&volume_path(&f.nt_path()));
+    let mode = f.mode;
+    let fixed: Vec<u8> = match class {
+        ic::FILE_BASIC_INFORMATION => basic(&m),
+        ic::FILE_STANDARD_INFORMATION => standard(&m, pending),
+        ic::FILE_INTERNAL_INFORMATION => id.to_le_bytes().to_vec(),
+        ic::FILE_EA_INFORMATION | ic::FILE_ALIGNMENT_INFORMATION => vec![0; 4],
+        ic::FILE_ACCESS_INFORMATION => granted.to_le_bytes().to_vec(),
+        ic::FILE_POSITION_INFORMATION => f.position().to_le_bytes().to_vec(),
+        ic::FILE_MODE_INFORMATION => mode.to_le_bytes().to_vec(),
+        ic::FILE_NETWORK_OPEN_INFORMATION => network_open(&m),
+        ic::FILE_ATTRIBUTE_TAG_INFORMATION => {
+            let mut v = attributes(&m).to_le_bytes().to_vec();
+            v.extend([0; 4]);
+            v
+        }
+        ic::FILE_ID_INFORMATION => {
+            let mut v = vec![0u8; 24];
+            put(&mut v, 0, &(VOLUME_SERIAL as u64).to_le_bytes());
+            put(&mut v, 8, &id.to_le_bytes());
+            v
+        }
+        ic::FILE_NAME_INFORMATION | ic::FILE_NORMALIZED_NAME_INFORMATION => {
+            return Ok(with_name(vec![0; 4], 0, 4, &name, length));
+        }
+        ic::FILE_ALL_INFORMATION => {
+            let mut v = vec![0u8; fai::FIXED_SIZE];
+            put(&mut v, fai::BASIC, &basic(&m));
+            put(&mut v, fai::STANDARD, &standard(&m, pending));
+            put(&mut v, fai::INTERNAL, &id.to_le_bytes());
+            put(&mut v, fai::ACCESS, &granted.to_le_bytes());
+            put(&mut v, fai::POSITION, &f.position().to_le_bytes());
+            put(&mut v, fai::MODE, &mode.to_le_bytes());
+            return Ok(with_name(v, fai::NAME, fai::NAME + 4, &name, length));
+        }
+        _ => unreachable!("query_size admitted it"),
+    };
+    Ok((NtStatus::SUCCESS, fixed))
+}
+
+/// What the host says about a std stream's fd: its metadata, if the fd is
+/// there and is a regular file or a device.
+fn std_meta(b: &Broker, s: StdStream) -> Option<std::fs::Metadata> {
+    b.streams.files[s as usize].as_ref()?.metadata().ok()
+}
+
+/// The device type a std stream reports.
+fn std_device(b: &Broker, s: StdStream) -> u32 {
+    use std::os::unix::fs::FileTypeExt;
+    match std_meta(b, s) {
+        Some(m) if m.is_file() => device::DISK,
+        Some(m) if m.file_type().is_char_device() => {
+            // /dev/null (1, 3) is the null device; any other character
+            // device, a terminal for one, reports as a console device
+            // (`FILE_TYPE_CHAR`), though no console object exists.
+            if m.rdev() == 0x0103 { device::NULL } else { device::CONSOLE }
+        }
+        _ => device::NAMED_PIPE,
+    }
+}
+
+/// The information classes of a std stream: what Windows answers for a
+/// redirected handle of that kind. A regular file reports its size, times
+/// and position; pipes and devices report zeros.
+fn std_query(b: &Broker, s: StdStream, class: u32, granted: u32) -> Result<(NtStatus, Vec<u8>), NtStatus> {
+    let meta = std_meta(b, s).filter(|m| m.is_file());
+    let Some(m) = meta else { return device_query(class, granted) };
+    let pos = || {
+        let f = b.streams.files[s as usize].as_ref().expect("has metadata");
+        let mut f: &std::fs::File = f;
+        f.stream_position().unwrap_or(0)
+    };
+    let v = match class {
+        ic::FILE_BASIC_INFORMATION => basic(&m),
+        ic::FILE_STANDARD_INFORMATION => standard(&m, false),
+        ic::FILE_POSITION_INFORMATION => pos().to_le_bytes().to_vec(),
+        ic::FILE_NETWORK_OPEN_INFORMATION => network_open(&m),
+        ic::FILE_ATTRIBUTE_TAG_INFORMATION => {
+            let mut v = attributes(&m).to_le_bytes().to_vec();
+            v.extend([0; 4]);
+            v
+        }
+        ic::FILE_ACCESS_INFORMATION => granted.to_le_bytes().to_vec(),
+        ic::FILE_MODE_INFORMATION => opt::FILE_SYNCHRONOUS_IO_NONALERT.to_le_bytes().to_vec(),
+        ic::FILE_EA_INFORMATION | ic::FILE_ALIGNMENT_INFORMATION => vec![0; 4],
+        // The host path of a redirected std stream is not the guest's to
+        // know.
+        _ => return Err(NtStatus::INVALID_DEVICE_REQUEST),
+    };
+    Ok((NtStatus::SUCCESS, v))
+}
+
+/// Information classes of the null device and of std streams that are
+/// pipes or devices.
+fn device_query(class: u32, granted: u32) -> Result<(NtStatus, Vec<u8>), NtStatus> {
+    let v = match class {
+        ic::FILE_STANDARD_INFORMATION => {
+            let mut v = vec![0u8; fsi::SIZE];
+            put(&mut v, fsi::NUMBER_OF_LINKS, &1u32.to_le_bytes());
+            v
+        }
+        ic::FILE_POSITION_INFORMATION => vec![0; 8],
+        ic::FILE_ACCESS_INFORMATION => granted.to_le_bytes().to_vec(),
+        ic::FILE_MODE_INFORMATION => opt::FILE_SYNCHRONOUS_IO_NONALERT.to_le_bytes().to_vec(),
+        ic::FILE_EA_INFORMATION | ic::FILE_ALIGNMENT_INFORMATION => vec![0; 4],
+        _ => return Err(NtStatus::INVALID_DEVICE_REQUEST),
+    };
+    Ok((NtStatus::SUCCESS, v))
+}
+
+/// `NtSetInformationFile`: basic (times, read-only), rename, disposition,
+/// position, allocation and end of file.
+pub(crate) fn set_information(
+    b: &mut Broker,
+    ctx: &crate::CallCtx,
+    h: Handle,
+    class: u32,
+    data: &[u8],
+) -> Result<(), NtStatus> {
+    let min = match class {
+        ic::FILE_BASIC_INFORMATION => fbi::SIZE,
+        ic::FILE_RENAME_INFORMATION | ic::FILE_RENAME_INFORMATION_EX => fri::FILE_NAME,
+        ic::FILE_DISPOSITION_INFORMATION => 1,
+        ic::FILE_DISPOSITION_INFORMATION_EX => 4,
+        ic::FILE_POSITION_INFORMATION | ic::FILE_ALLOCATION_INFORMATION | ic::FILE_END_OF_FILE_INFORMATION => 8,
         c if known_file_class(c) => return Err(NtStatus::NOT_IMPLEMENTED),
+        _ => return Err(NtStatus::INVALID_INFO_CLASS),
+    };
+    if data.len() < min {
+        return Err(NtStatus::INFO_LENGTH_MISMATCH);
+    }
+    let i64_at = |o: usize| i64::from_le_bytes(data[o..o + 8].try_into().expect("8 bytes"));
+    let u32_at = |o: usize| u32::from_le_bytes(data[o..o + 4].try_into().expect("4 bytes"));
+    let e = entry(b, h)?;
+    let granted = e.access.0;
+    let f = match &e.object {
+        Object::File(f) => f.clone(),
+        Object::Process | Object::Thread => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
+        // Positions of streams and devices are not kept; nothing else
+        // applies to them.
+        _ if class == ic::FILE_POSITION_INFORMATION => {
+            return if i64_at(0) < 0 { Err(NtStatus::INVALID_PARAMETER) } else { Ok(()) };
+        }
+        _ => return Err(NtStatus::INVALID_DEVICE_REQUEST),
+    };
+    let need = |right: u32| if granted & right != 0 { Ok(()) } else { Err(NtStatus::ACCESS_DENIED) };
+    match class {
+        ic::FILE_POSITION_INFORMATION => {
+            let pos = i64_at(0);
+            if pos < 0 {
+                return Err(NtStatus::INVALID_PARAMETER);
+            }
+            f.set_position(pos as u64);
+            Ok(())
+        }
+        ic::FILE_END_OF_FILE_INFORMATION | ic::FILE_ALLOCATION_INFORMATION => {
+            need(acc::FILE_WRITE_DATA)?;
+            if f.is_dir {
+                return Err(NtStatus::INVALID_PARAMETER);
+            }
+            let size = i64_at(0);
+            if size < 0 {
+                return Err(NtStatus::INVALID_PARAMETER);
+            }
+            let len = f.file.metadata().map_err(|e| io_status(&e))?.len();
+            // Allocation only ever shrinks the file (to the new allocation).
+            if class == ic::FILE_END_OF_FILE_INFORMATION || (size as u64) < len {
+                f.file.set_len(size as u64).map_err(|e| io_status(&e))?;
+            }
+            Ok(())
+        }
+        ic::FILE_BASIC_INFORMATION => {
+            need(acc::FILE_WRITE_ATTRIBUTES)?;
+            let mut t = std::fs::FileTimes::new();
+            let (access_time, write_time) = (i64_at(fbi::LAST_ACCESS_TIME), i64_at(fbi::LAST_WRITE_TIME));
+            // 0 leaves a time alone, and so do -1 and -2 (stop and resume
+            // updating it), which a host file cannot honour.
+            if access_time > 0 {
+                t = t.set_accessed(unix_time(access_time as u64));
+            }
+            if write_time > 0 {
+                t = t.set_modified(unix_time(write_time as u64));
+            }
+            f.file.set_times(t).map_err(|e| io_status(&e))?;
+            let a = u32_at(fbi::FILE_ATTRIBUTES);
+            if a != 0 && !f.is_dir {
+                let mut p = f.file.metadata().map_err(|e| io_status(&e))?.permissions();
+                let mode = if a & attr::READONLY != 0 { p.mode() & !0o222 } else { p.mode() | 0o200 };
+                p.set_mode(mode);
+                f.file.set_permissions(p).map_err(|e| io_status(&e))?;
+            }
+            Ok(())
+        }
+        ic::FILE_DISPOSITION_INFORMATION | ic::FILE_DISPOSITION_INFORMATION_EX => {
+            let flags = if class == ic::FILE_DISPOSITION_INFORMATION {
+                if data[0] != 0 { disposition_ex::DELETE } else { 0 }
+            } else {
+                u32_at(0)
+            };
+            need(acc::DELETE)?;
+            dispose(&f, flags)
+        }
+        ic::FILE_RENAME_INFORMATION | ic::FILE_RENAME_INFORMATION_EX => {
+            need(acc::DELETE)?;
+            let flags = if class == ic::FILE_RENAME_INFORMATION { (data[0] != 0) as u32 } else { u32_at(0) };
+            let root = Handle(i64_at(fri::ROOT_DIRECTORY) as u64);
+            let len = u32_at(fri::FILE_NAME_LENGTH) as usize;
+            if !len.is_multiple_of(2) || data.len() < fri::FILE_NAME + len || len == 0 {
+                return Err(NtStatus::INVALID_PARAMETER);
+            }
+            let units: Vec<u16> = data[fri::FILE_NAME..fri::FILE_NAME + len]
+                .chunks_exact(2)
+                .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                .collect();
+            let name = vfs::utf16_name(&units)?;
+            rename(b, ctx, &f, root, &name, flags & rename_ex::REPLACE_IF_EXISTS != 0)
+        }
+        _ => unreachable!("matched above"),
+    }
+}
+
+/// Mark a file for deletion, or delete it now with POSIX semantics. A
+/// directory must be empty and a read-only file is refused, as Windows
+/// does.
+pub(crate) fn dispose(f: &FileObject, flags: u32) -> Result<(), NtStatus> {
+    if flags & disposition_ex::DELETE == 0 {
+        f.delete_on_close.store(false, Ordering::Relaxed);
+        return Ok(());
+    }
+    let host = f.host.lock().unwrap_or_else(|p| p.into_inner());
+    let Some(h) = host.as_ref() else {
+        // A root directory, or already deleted.
+        return Err(NtStatus::ACCESS_DENIED);
+    };
+    let m = f.file.metadata().map_err(|e| io_status(&e))?;
+    if f.is_dir && !Vfs::is_empty_dir(&f.file)? {
+        return Err(NtStatus::DIRECTORY_NOT_EMPTY);
+    }
+    if !f.is_dir && m.mode() & 0o200 == 0 && flags & disposition_ex::IGNORE_READONLY_ATTRIBUTE == 0 {
+        return Err(NtStatus::CANNOT_DELETE);
+    }
+    if flags & disposition_ex::POSIX_SEMANTICS != 0 {
+        use std::os::fd::AsFd;
+        sys::fs::unlink_in(h.parent.as_fd(), &h.name, f.is_dir).map_err(|e| io_status(&e))?;
+        drop(host);
+        *f.host.lock().unwrap_or_else(|p| p.into_inner()) = None;
+        return Ok(());
+    }
+    f.delete_on_close.store(true, Ordering::Relaxed);
+    Ok(())
+}
+
+/// `FileRenameInformation`: a name with no separator stays in the same
+/// directory; otherwise it is relative to `root`, or an absolute NT path.
+fn rename(
+    b: &mut Broker,
+    ctx: &crate::CallCtx,
+    f: &Arc<FileObject>,
+    root: Handle,
+    name: &str,
+    replace: bool,
+) -> Result<(), NtStatus> {
+    let from = f.nt_path();
+    let target = if root != Handle::NULL {
+        let base = match &b.handles.get(root)?.object {
+            Object::File(d) if d.is_dir => d.nt_path(),
+            Object::File(_) => return Err(NtStatus::NOT_A_DIRECTORY),
+            _ => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
+        };
+        vfs::normalize_relative(&base, name)?
+    } else if !name.contains('\\') {
+        match &from {
+            NtPath::File { root, components, .. } if !components.is_empty() => {
+                let parent = NtPath::File {
+                    root: *root,
+                    components: components[..components.len() - 1].to_vec(),
+                    trailing_separator: false,
+                };
+                vfs::normalize_relative(&parent, name)?
+            }
+            _ => return Err(NtStatus::ACCESS_DENIED),
+        }
+    } else {
+        vfs::normalize_absolute(name)?
+    };
+    match (&from, &target) {
+        (NtPath::File { root: a, .. }, NtPath::File { root: c, .. }) if a == c => {}
+        (NtPath::File { .. }, NtPath::File { root, .. }) if !root.writable() => return Err(NtStatus::ACCESS_DENIED),
+        _ => return Err(NtStatus::NOT_SAME_DEVICE),
+    }
+    b.policy.check(ctx, &crate::Request::Rename { from: &from, to: &target })?;
+    let mut host = f.host.lock().unwrap_or_else(|p| p.into_inner());
+    let h = host.as_ref().ok_or(NtStatus::ACCESS_DENIED)?;
+    let new = b.vfs.rename(h, &target, replace)?;
+    *host = Some(new);
+    *f.path.lock().unwrap_or_else(|p| p.into_inner()) = target;
+    Ok(())
+}
+
+/// `NtFlushBuffersFile`: data is written through to the host as it
+/// arrives, so flushing makes it durable (`fsync`), or flushes a stream.
+pub(crate) fn flush(b: &mut Broker, h: Handle) -> Result<(), NtStatus> {
+    let e = entry(b, h)?;
+    if !e.access.intersects(Access::WRITE) {
+        return Err(NtStatus::ACCESS_DENIED);
+    }
+    match &e.object {
+        Object::File(f) if f.is_dir => Err(NtStatus::INVALID_DEVICE_REQUEST),
+        Object::File(f) => f.file.sync_data().map_err(|e| io_status(&e)),
+        Object::StdStream(StdStream::Stdout) => b.streams.stdout.flush().map_err(|e| io_status(&e)),
+        Object::StdStream(StdStream::Stderr) => b.streams.stderr.flush().map_err(|e| io_status(&e)),
+        Object::StdStream(StdStream::Stdin) | Object::NullDevice => Ok(()),
+        Object::Process | Object::Thread => Err(NtStatus::OBJECT_TYPE_MISMATCH),
+    }
+}
+
+/// `NtQueryVolumeInformationFile`. Files and directories are on the
+/// virtual C: volume; std streams and the null device are devices.
+pub(crate) fn query_volume(
+    b: &mut Broker,
+    h: Handle,
+    class: u32,
+    length: u32,
+    buffer: u64,
+) -> Result<(NtStatus, Vec<u8>), NtStatus> {
+    let size = match class {
+        fs_class::VOLUME => ffv::VOLUME_LABEL,
+        fs_class::SIZE => ffs::SIZE,
+        fs_class::DEVICE => ffd::SIZE,
+        fs_class::ATTRIBUTE => ffa::FILE_SYSTEM_NAME,
+        fs_class::FULL_SIZE => fff::SIZE,
+        c if (1..fs_class::MAXIMUM).contains(&c) => return Err(NtStatus::NOT_IMPLEMENTED),
         _ => return Err(NtStatus::INVALID_INFO_CLASS),
     };
     if (length as usize) < size {
         return Err(NtStatus::INFO_LENGTH_MISMATCH);
     }
-    if !buffer.is_multiple_of(8) {
+    if !buffer.is_multiple_of(if size >= 8 { 8 } else { 4 }) {
         return Err(NtStatus::DATATYPE_MISALIGNMENT);
     }
     let e = entry(b, h)?;
-    let Object::File(f) = &e.object else {
-        // Std streams and devices: not implemented yet (they need host
-        // fds behind them, plan §4.4).
-        return Err(NtStatus::NOT_IMPLEMENTED);
+    let object = e.object.clone();
+    let device_type = match &object {
+        Object::File(_) => device::DISK,
+        Object::StdStream(s) => std_device(b, *s),
+        Object::NullDevice => device::NULL,
+        Object::Process | Object::Thread => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
     };
-    let mut out = vec![0u8; size];
-    match class {
-        info_class::FILE_STANDARD_INFORMATION => {
-            let m = f.file.metadata().map_err(|e| io_status(&e))?;
-            let (alloc, eof) = if f.is_dir { (0, 0) } else { (m.blocks() * 512, m.len()) };
-            out[fsi::ALLOCATION_SIZE..fsi::ALLOCATION_SIZE + 8].copy_from_slice(&alloc.to_le_bytes());
-            out[fsi::END_OF_FILE..fsi::END_OF_FILE + 8].copy_from_slice(&eof.to_le_bytes());
-            let links = m.nlink().min(u32::MAX as u64) as u32;
-            out[fsi::NUMBER_OF_LINKS..fsi::NUMBER_OF_LINKS + 4].copy_from_slice(&links.to_le_bytes());
-            out[fsi::DIRECTORY] = f.is_dir as u8;
-        }
-        _ => out.copy_from_slice(&f.position.to_le_bytes()),
+    if class == fs_class::DEVICE {
+        let mut v = vec![0u8; ffd::SIZE];
+        put(&mut v, ffd::DEVICE_TYPE, &device_type.to_le_bytes());
+        let chars = if device_type == device::DISK { device::IS_MOUNTED } else { 0 };
+        put(&mut v, ffd::CHARACTERISTICS, &chars.to_le_bytes());
+        return Ok((NtStatus::SUCCESS, v));
     }
-    Ok(out)
+    if !matches!(object, Object::File(_)) {
+        return Err(NtStatus::INVALID_DEVICE_REQUEST);
+    }
+    let (total, free) = (VOLUME_BYTES / CLUSTER, VOLUME_FREE_BYTES / CLUSTER);
+    let v = match class {
+        fs_class::VOLUME => {
+            let mut v = vec![0u8; ffv::VOLUME_LABEL];
+            put(&mut v, ffv::VOLUME_SERIAL_NUMBER, &VOLUME_SERIAL.to_le_bytes());
+            v
+        }
+        fs_class::SIZE => {
+            let mut v = vec![0u8; ffs::SIZE];
+            put(&mut v, ffs::TOTAL_ALLOCATION_UNITS, &total.to_le_bytes());
+            put(&mut v, ffs::AVAILABLE_ALLOCATION_UNITS, &free.to_le_bytes());
+            put(&mut v, ffs::SECTORS_PER_ALLOCATION_UNIT, &SECTORS_PER_CLUSTER.to_le_bytes());
+            put(&mut v, ffs::BYTES_PER_SECTOR, &SECTOR.to_le_bytes());
+            v
+        }
+        fs_class::FULL_SIZE => {
+            let mut v = vec![0u8; fff::SIZE];
+            put(&mut v, fff::TOTAL_ALLOCATION_UNITS, &total.to_le_bytes());
+            put(&mut v, fff::CALLER_AVAILABLE_ALLOCATION_UNITS, &free.to_le_bytes());
+            put(&mut v, fff::ACTUAL_AVAILABLE_ALLOCATION_UNITS, &free.to_le_bytes());
+            put(&mut v, fff::SECTORS_PER_ALLOCATION_UNIT, &SECTORS_PER_CLUSTER.to_le_bytes());
+            put(&mut v, fff::BYTES_PER_SECTOR, &SECTOR.to_le_bytes());
+            v
+        }
+        fs_class::ATTRIBUTE => {
+            let mut v = vec![0u8; ffa::FILE_SYSTEM_NAME];
+            put(&mut v, ffa::FILE_SYSTEM_ATTRIBUTES, &FS_ATTRIBUTES.to_le_bytes());
+            put(&mut v, ffa::MAXIMUM_COMPONENT_NAME_LENGTH, &(vfs::MAX_COMPONENT as u32).to_le_bytes());
+            return Ok(with_name(v, ffa::FILE_SYSTEM_NAME_LENGTH, ffa::FILE_SYSTEM_NAME, &utf16_bytes("NTFS"), length));
+        }
+        _ => unreachable!("sized above"),
+    };
+    Ok((NtStatus::SUCCESS, v))
 }
 
-/// `FilePositionInformation` only.
-pub(crate) fn set_information(b: &mut Broker, h: Handle, class: u32, data: &[u8]) -> Result<(), NtStatus> {
-    match class {
-        info_class::FILE_POSITION_INFORMATION => {}
-        c if known_file_class(c) => return Err(NtStatus::NOT_IMPLEMENTED),
+/// Where each directory class puts the name.
+fn dir_name_offset(class: u32) -> Result<usize, NtStatus> {
+    Ok(match class {
+        ic::FILE_DIRECTORY_INFORMATION => fdi::NAME_DIRECTORY,
+        ic::FILE_FULL_DIRECTORY_INFORMATION => fdi::NAME_FULL,
+        ic::FILE_ID_FULL_DIRECTORY_INFORMATION => fdi::NAME_ID_FULL,
+        ic::FILE_BOTH_DIRECTORY_INFORMATION => fdi::NAME_BOTH,
+        ic::FILE_ID_BOTH_DIRECTORY_INFORMATION => fdi::NAME_ID_BOTH,
+        ic::FILE_NAMES_INFORMATION => fdi::NAME_NAMES,
         _ => return Err(NtStatus::INVALID_INFO_CLASS),
+    })
+}
+
+/// One directory entry of `class`, with its name cut to `room` bytes.
+fn dir_entry(class: u32, e: &DirEntry, id: u64, name: &[u8]) -> Vec<u8> {
+    let off = dir_name_offset(class).expect("checked");
+    let mut v = vec![0u8; off];
+    v.extend_from_slice(name);
+    if class == ic::FILE_NAMES_INFORMATION {
+        put(&mut v, fdi::NAMES_FILE_NAME_LENGTH, &(name.len() as u32).to_le_bytes());
+        return v;
     }
-    let Some(pos) = data.get(..fpi::SIZE) else { return Err(NtStatus::INFO_LENGTH_MISMATCH) };
-    let pos = i64::from_le_bytes(pos.try_into().expect("8 bytes"));
-    let e = entry(b, h)?;
-    let Object::File(f) = &mut e.object else { return Err(NtStatus::NOT_IMPLEMENTED) };
-    if pos < 0 {
+    let t = times(&e.meta);
+    put(&mut v, fdi::CREATION_TIME, &t[0].to_le_bytes());
+    put(&mut v, fdi::LAST_ACCESS_TIME, &t[1].to_le_bytes());
+    put(&mut v, fdi::LAST_WRITE_TIME, &t[2].to_le_bytes());
+    put(&mut v, fdi::CHANGE_TIME, &t[3].to_le_bytes());
+    let (eof, alloc) = sizes(&e.meta);
+    put(&mut v, fdi::END_OF_FILE, &eof.to_le_bytes());
+    put(&mut v, fdi::ALLOCATION_SIZE, &alloc.to_le_bytes());
+    put(&mut v, fdi::FILE_ATTRIBUTES, &attributes(&e.meta).to_le_bytes());
+    put(&mut v, fdi::FILE_NAME_LENGTH, &(name.len() as u32).to_le_bytes());
+    match class {
+        ic::FILE_ID_FULL_DIRECTORY_INFORMATION => put(&mut v, fdi::FILE_ID_FULL, &id.to_le_bytes()),
+        ic::FILE_ID_BOTH_DIRECTORY_INFORMATION => put(&mut v, fdi::FILE_ID_BOTH, &id.to_le_bytes()),
+        _ => {}
+    }
+    v
+}
+
+/// `NtQueryDirectoryFile`. The first call (or a restart) takes the
+/// expression and a sorted snapshot of the directory, `.` and `..` first;
+/// each call returns as many entries as fit. Returns the status and the
+/// bytes for the guest's buffer.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn query_directory(
+    b: &mut Broker,
+    h: Handle,
+    class: u32,
+    length: u32,
+    single: bool,
+    pattern: Option<&[u16]>,
+    restart: bool,
+) -> Result<(NtStatus, Vec<u8>), NtStatus> {
+    let header = dir_name_offset(class)?;
+    let (f, granted) = file_of(b, h)?;
+    if !f.is_dir {
         return Err(NtStatus::INVALID_PARAMETER);
     }
-    f.position = pos as u64;
+    if granted.0 & acc::FILE_LIST_DIRECTORY == 0 {
+        return Err(NtStatus::ACCESS_DENIED);
+    }
+    if (length as usize) < header {
+        return Err(NtStatus::INFO_LENGTH_MISMATCH);
+    }
+    let mut scan = f.scan.lock().unwrap_or_else(|p| p.into_inner());
+    if scan.is_none() || restart {
+        let star = [b'*' as u16];
+        let expr = pattern.unwrap_or(&star);
+        let me = f.file.metadata().map_err(|e| io_status(&e))?;
+        let mut entries =
+            vec![DirEntry { name: ".".into(), meta: me.clone() }, DirEntry { name: "..".into(), meta: me }];
+        entries.extend(Vfs::list(&f.file)?);
+        entries.retain(|e| {
+            let n: Vec<u16> = e.name.encode_utf16().collect();
+            rtl::wildcard::matches(expr, &n, true)
+        });
+        *scan = Some(DirScan { entries, next: 0 });
+    }
+    let s = scan.as_mut().expect("set above");
+    if s.next >= s.entries.len() {
+        return Err(if s.next == 0 { NtStatus::NO_SUCH_FILE } else { NtStatus::NO_MORE_FILES });
+    }
+    let mut out: Vec<u8> = Vec::new();
+    let mut prev: Option<usize> = None;
+    let mut status = NtStatus::SUCCESS;
+    while s.next < s.entries.len() {
+        let e = &s.entries[s.next];
+        let name = utf16_bytes(&e.name);
+        let start = out.len().next_multiple_of(8);
+        let room = (length as usize).saturating_sub(start + header);
+        if name.len() > room {
+            if prev.is_some() {
+                break;
+            }
+            // Not even one whole entry fits: as much as does, and the scan
+            // moves on.
+            let id = b.ids.id(&e.meta);
+            out = dir_entry(class, e, id, &name[..room & !1]);
+            let full = name.len() as u32;
+            let len_at =
+                if class == ic::FILE_NAMES_INFORMATION { fdi::NAMES_FILE_NAME_LENGTH } else { fdi::FILE_NAME_LENGTH };
+            put(&mut out, len_at, &full.to_le_bytes());
+            s.next += 1;
+            status = NtStatus::BUFFER_OVERFLOW;
+            break;
+        }
+        let id = b.ids.id(&e.meta);
+        let bytes = dir_entry(class, e, id, &name);
+        out.resize(start, 0);
+        if let Some(p) = prev {
+            put(&mut out, p + fdi::NEXT_ENTRY_OFFSET, &((start - p) as u32).to_le_bytes());
+        }
+        out.extend_from_slice(&bytes);
+        prev = Some(start);
+        s.next += 1;
+        if single {
+            break;
+        }
+    }
+    Ok((status, out))
+}
+
+/// `NtLockFile`. Locks of any open of the same file conflict where they
+/// overlap, unless both are shared. Without `FailImmediately` a conflict
+/// would wait, which needs threads (M6): it fails closed.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn lock(
+    b: &mut Broker,
+    h: Handle,
+    offset: i64,
+    length: i64,
+    key: u32,
+    fail_immediately: bool,
+    exclusive: bool,
+) -> Result<(), NtStatus> {
+    let (f, granted) = file_of(b, h)?;
+    if f.is_dir {
+        return Err(NtStatus::INVALID_DEVICE_REQUEST);
+    }
+    if granted.0 & (acc::FILE_READ_DATA | acc::FILE_WRITE_DATA) == 0 {
+        return Err(NtStatus::ACCESS_DENIED);
+    }
+    let (offset, len) = (offset as u64, length as u64);
+    offset.checked_add(len).ok_or(NtStatus::INVALID_LOCK_RANGE)?;
+    let m = f.file.metadata().map_err(|e| io_status(&e))?;
+    let new = Lock { file: (m.dev(), m.ino()), owner: Arc::as_ptr(&f) as usize, key, offset, len, exclusive };
+    let overlaps = |l: &Lock| l.len > 0 && len > 0 && l.offset < offset + len && offset < l.offset + l.len;
+    if b.locks.iter().any(|l| l.file == new.file && overlaps(l) && (l.exclusive || exclusive)) {
+        return Err(if fail_immediately { NtStatus::LOCK_NOT_GRANTED } else { NtStatus::NOT_IMPLEMENTED });
+    }
+    if b.locks.len() >= MAX_LOCKS {
+        return Err(NtStatus::INSUFFICIENT_RESOURCES);
+    }
+    b.locks.push(new);
     Ok(())
+}
+
+/// Reads and writes respect the byte-range locks, as on Windows: another
+/// file object's exclusive lock stops both, and a shared lock stops every
+/// write, the owner's too.
+fn check_locks(b: &Broker, f: &Arc<FileObject>, offset: u64, len: u64, write: bool) -> Result<(), NtStatus> {
+    if b.locks.is_empty() || len == 0 {
+        return Ok(());
+    }
+    let m = f.file.metadata().map_err(|e| io_status(&e))?;
+    let (file, owner) = ((m.dev(), m.ino()), Arc::as_ptr(f) as usize);
+    let end = offset.saturating_add(len);
+    let conflict = b.locks.iter().any(|l| {
+        l.file == file
+            && l.len > 0
+            && l.offset < end
+            && offset < l.offset.saturating_add(l.len)
+            && if l.exclusive { l.owner != owner } else { write }
+    });
+    if conflict { Err(NtStatus::FILE_LOCK_CONFLICT) } else { Ok(()) }
+}
+
+/// Most byte-range locks at once (plan §8, invariant 5).
+pub const MAX_LOCKS: usize = 4096;
+
+/// `NtUnlockFile`: exactly the range a lock of this file object took.
+pub(crate) fn unlock(b: &mut Broker, h: Handle, offset: i64, length: i64, key: u32) -> Result<(), NtStatus> {
+    let (f, _) = file_of(b, h)?;
+    let owner = Arc::as_ptr(&f) as usize;
+    let (offset, len) = (offset as u64, length as u64);
+    let i = b
+        .locks
+        .iter()
+        .position(|l| l.owner == owner && l.key == key && l.offset == offset && l.len == len)
+        .ok_or(NtStatus::RANGE_NOT_LOCKED)?;
+    b.locks.remove(i);
+    Ok(())
+}
+
+/// The locks of a file object go when its last handle closes.
+pub(crate) fn release_locks(b: &mut Broker, f: &Arc<FileObject>) {
+    let owner = Arc::as_ptr(f) as usize;
+    b.locks.retain(|l| l.owner != owner);
+}
+
+/// The metadata `NtQueryAttributesFile` reports for a path.
+pub(crate) fn path_attributes(b: &mut Broker, path: &NtPath, full: bool) -> Result<Vec<u8>, NtStatus> {
+    let m = match path {
+        NtPath::NullDevice => return Err(NtStatus::INVALID_DEVICE_REQUEST),
+        NtPath::File { .. } => b.vfs.stat(path)?,
+    };
+    Ok(if full { network_open(&m) } else { basic(&m) })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn filetimes() {
+        assert_eq!(filetime(0, 0), 116_444_736_000_000_000);
+        assert_eq!(filetime(-11_644_473_600, 0), 0);
+        assert_eq!(filetime(-20_000_000_000, 0), 0, "before 1601");
+        assert_eq!(filetime(1, 500), 116_444_736_010_000_005);
+        let t = unix_time(filetime(1_700_000_000, 123_400));
+        assert_eq!(t.duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos(), 1_700_000_000_000_123_400);
+    }
+
+    #[test]
+    fn names_are_cut_with_buffer_overflow() {
+        let (s, v) = with_name(vec![0; 4], 0, 4, b"a\0b\0c\0", 8);
+        assert_eq!(s, NtStatus::BUFFER_OVERFLOW);
+        assert_eq!(v, [6, 0, 0, 0, b'a', 0, b'b', 0]);
+        let (s, v) = with_name(vec![0; 4], 0, 4, b"a\0", 100);
+        assert_eq!((s, v.len()), (NtStatus::SUCCESS, 6));
+    }
 }

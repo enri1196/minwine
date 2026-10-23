@@ -1,7 +1,7 @@
 // level: ntdll-only
 // cflags: -ffreestanding -fno-builtin
 //
-// M3: the ntdll exports the pinned Wine (11.20) does not implement, so the
+// M3, M4: the ntdll exports the pinned Wine (11.20) does not implement, so the
 // oracle cannot record goldens for them, and the documented Windows
 // behaviour where Wine differs (RtlFindCharInUnicodeString's
 // case-insensitive flag). Each check states the documented result; the
@@ -25,6 +25,23 @@ IMPORT NTSTATUS NTAPI RtlEnterCriticalSection(void *);
 IMPORT NTSTATUS NTAPI RtlLeaveCriticalSection(void *);
 IMPORT u32 NTAPI RtlGetCriticalSectionRecursionCount(void *);
 IMPORT NTSTATUS NTAPI RtlFindCharInUnicodeString(u32, const UNICODE_STRING *, const UNICODE_STRING *, u16 *);
+IMPORT BOOLEAN NTAPI RtlIsNameInExpression(UNICODE_STRING *, UNICODE_STRING *, BOOLEAN, u16 *);
+IMPORT BOOLEAN NTAPI RtlDoesNameContainWildCards(UNICODE_STRING *);
+IMPORT u32 NTAPI RtlGetCurrentProcessorNumber(void);
+IMPORT u64 NTAPI RtlGetInterruptTimePrecise(u64 *);
+IMPORT NTSTATUS NTAPI RtlImageNtHeaderEx(u32, void *, u64, void **);
+IMPORT u32 NTAPI RtlTryAcquirePebLock(void);
+IMPORT void NTAPI RtlReleasePebLock(void);
+IMPORT NTSTATUS NTAPI NtQueryDirectoryFileEx(HANDLE, HANDLE, void *, void *, IO_STATUS_BLOCK *, void *, u32, u32, u32,
+                                             UNICODE_STRING *);
+IMPORT NTSTATUS NTAPI NtLockFile(HANDLE, HANDLE, void *, void *, IO_STATUS_BLOCK *, i64 *, i64 *, u32, BOOLEAN, BOOLEAN);
+IMPORT NTSTATUS NTAPI NtUnlockFile(HANDLE, IO_STATUS_BLOCK *, i64 *, i64 *, u32);
+IMPORT NTSTATUS NTAPI ZwLockFile(HANDLE, HANDLE, void *, void *, IO_STATUS_BLOCK *, i64 *, i64 *, u32, BOOLEAN, BOOLEAN);
+IMPORT NTSTATUS NTAPI ZwUnlockFile(HANDLE, IO_STATUS_BLOCK *, i64 *, i64 *, u32);
+IMPORT NTSTATUS NTAPI NtSetInformationObject(HANDLE, u32, void *, u32);
+IMPORT NTSTATUS NTAPI NtQueryVolumeInformationFile(HANDLE, IO_STATUS_BLOCK *, void *, u32, u32);
+IMPORT NTSTATUS NTAPI ZwQueryDirectoryFileEx(HANDLE, HANDLE, void *, void *, IO_STATUS_BLOCK *, void *, u32, u32, u32,
+                                             UNICODE_STRING *);
 
 #define STATUS_SUCCESS 0
 #define STATUS_INVALID_PARAMETER ((NTSTATUS)0xC000000D)
@@ -139,6 +156,109 @@ static void find_char(void) {
     expect("RtlFindCharInUnicodeString bad flags", RtlFindCharInUnicodeString(8, &s, &set, &pos) == STATUS_INVALID_PARAMETER);
 }
 
+static void wildcards(void) {
+    UNICODE_STRING e, n;
+    RtlInitUnicodeString(&e, L"*.TXT");
+    RtlInitUnicodeString(&n, L"notes.txt");
+    expect("RtlIsNameInExpression ignoring case", RtlIsNameInExpression(&e, &n, 1, 0));
+    // With IgnoreCase FALSE the name is compared as given; the expression
+    // must already be upper case for a case-insensitive match.
+    expect("RtlIsNameInExpression case sensitive", !RtlIsNameInExpression(&e, &n, 0, 0));
+    RtlInitUnicodeString(&e, L"a?c");
+    RtlInitUnicodeString(&n, L"abc");
+    expect("RtlIsNameInExpression ?", RtlIsNameInExpression(&e, &n, 0, 0));
+    RtlInitUnicodeString(&n, L"ac");
+    expect("RtlIsNameInExpression ? needs a character", !RtlIsNameInExpression(&e, &n, 0, 0));
+    // DOS_STAR (<) matches up to the last dot, DOS_DOT (") a dot or the end.
+    static const u16 dos[] = {'<', '"', 'T', 'X', 'T', 0};
+    RtlInitUnicodeString(&e, dos);
+    RtlInitUnicodeString(&n, L"A.B.TXT");
+    expect("RtlIsNameInExpression DOS_STAR DOS_DOT", RtlIsNameInExpression(&e, &n, 0, 0));
+    RtlInitUnicodeString(&e, L"a*b");
+    expect("RtlDoesNameContainWildCards *", RtlDoesNameContainWildCards(&e));
+    RtlInitUnicodeString(&e, L"plain.txt");
+    expect("RtlDoesNameContainWildCards none", !RtlDoesNameContainWildCards(&e));
+}
+
+static void process_bits(void) {
+    expect("RtlGetCurrentProcessorNumber", RtlGetCurrentProcessorNumber() < 64);
+    u64 qpc = 0, t1 = RtlGetInterruptTimePrecise(&qpc), t2 = RtlGetInterruptTimePrecise(0);
+    expect("RtlGetInterruptTimePrecise", t1 > 0 && t2 >= t1 && qpc > 0);
+    // The interrupt time is KUSER_SHARED_DATA's, give or take a tick.
+    u64 kusd = *(volatile u64 *)0x7FFE0008;
+    expect("RtlGetInterruptTimePrecise matches the shared page", kusd + 200000 > t1 && t1 + 200000 > kusd);
+    expect("RtlTryAcquirePebLock", RtlTryAcquirePebLock());
+    RtlReleasePebLock();
+
+    void *base = *(void **)(peb() + 0x10), *nt = 0;
+    expect("RtlImageNtHeaderEx", RtlImageNtHeaderEx(0, base, 0x1000, &nt) == STATUS_SUCCESS &&
+                                     nt == (char *)base + *(u32 *)((char *)base + 0x3C));
+    expect("RtlImageNtHeaderEx size check", RtlImageNtHeaderEx(0, base, 0x40, &nt) == (NTSTATUS)0xC000007B);
+    expect("RtlImageNtHeaderEx no size check", RtlImageNtHeaderEx(1, base, 0x40, &nt) == STATUS_SUCCESS);
+    expect("RtlImageNtHeaderEx bad flags", RtlImageNtHeaderEx(2, base, 0x1000, &nt) == STATUS_INVALID_PARAMETER);
+}
+
+static void directory_ex(void) {
+    UNICODE_STRING name;
+    OBJECT_ATTRIBUTES oa;
+    IO_STATUS_BLOCK io;
+    HANDLE dir = 0;
+    RtlInitUnicodeString(&name, L"\\??\\C:\\work");
+    attrs(&oa, &name, 0);
+    // FILE_LIST_DIRECTORY | SYNCHRONIZE; FILE_DIRECTORY_FILE |
+    // FILE_SYNCHRONOUS_IO_NONALERT.
+    expect("open C:\\work", NtOpenFile(&dir, 0x100001, &oa, &io, 7, 0x21) == STATUS_SUCCESS);
+    static u32 info[64];
+    // FileNamesInformation (12), SL_RESTART_SCAN | SL_RETURN_SINGLE_ENTRY.
+    NTSTATUS s = NtQueryDirectoryFileEx(dir, 0, 0, 0, &io, info, sizeof info, 12, 3, 0);
+    expect("NtQueryDirectoryFileEx first entry", s == STATUS_SUCCESS && info[0] == 0 && info[2] == 2 &&
+                                                     *(u16 *)&info[3] == '.');
+    s = ZwQueryDirectoryFileEx(dir, 0, 0, 0, &io, info, sizeof info, 12, 2, 0);
+    expect("ZwQueryDirectoryFileEx second entry", s == STATUS_SUCCESS && info[2] == 4);
+    s = NtQueryDirectoryFileEx(dir, 0, 0, 0, &io, info, sizeof info, 12, 0, 0);
+    expect("NtQueryDirectoryFileEx end", s == (NTSTATUS)0x80000006);
+    UNICODE_STRING pattern;
+    RtlInitUnicodeString(&pattern, L"*.none");
+    s = NtQueryDirectoryFileEx(dir, 0, 0, 0, &io, info, sizeof info, 12, 1, &pattern);
+    expect("NtQueryDirectoryFileEx no match", s == (NTSTATUS)0xC000000F);
+    // SL_INDEX_SPECIFIED is not supported.
+    s = NtQueryDirectoryFileEx(dir, 0, 0, 0, &io, info, sizeof info, 12, 4, 0);
+    expect("NtQueryDirectoryFileEx index", s != STATUS_SUCCESS);
+    NtClose(dir);
+}
+
+// The pinned Wine's NtLockFile refuses an IO_STATUS_BLOCK (Windows
+// requires one), and it differs on the statuses and the device type below.
+static void files(void) {
+    UNICODE_STRING name;
+    OBJECT_ATTRIBUTES oa;
+    IO_STATUS_BLOCK io;
+    HANDLE a = 0, b = 0;
+    RtlInitUnicodeString(&name, L"\\??\\C:\\work\\lock.bin");
+    attrs(&oa, &name, 0);
+    // GENERIC_READ | GENERIC_WRITE | DELETE, share all, FILE_OPEN_IF,
+    // synchronous, delete on close.
+    expect("create lock.bin", NtCreateFile(&a, 0xC0110000, &oa, &io, 0, 0x80, 7, 3, 0x1020, 0, 0) == STATUS_SUCCESS);
+    expect("open it again", NtOpenFile(&b, 0xC0100000, &oa, &io, 7, 0x20) == STATUS_SUCCESS);
+    i64 off = 2, len = 3, inside = 3, one = 1;
+    expect("NtLockFile", NtLockFile(a, 0, 0, 0, &io, &off, &len, 0, 1, 1) == STATUS_SUCCESS && io.Status == 0);
+    expect("ZwLockFile overlapping", ZwLockFile(b, 0, 0, 0, &io, &inside, &one, 0, 1, 0) == (NTSTATUS)0xC0000055);
+    expect("NtLockFile without an IO_STATUS_BLOCK", NtLockFile(a, 0, 0, 0, 0, &off, &len, 0, 1, 1) == (NTSTATUS)0xC0000005);
+    expect("NtUnlockFile another range", NtUnlockFile(a, &io, &inside, &one, 0) == (NTSTATUS)0xC000007E);
+    expect("NtUnlockFile another handle", NtUnlockFile(b, &io, &off, &len, 0) == (NTSTATUS)0xC000007E);
+    expect("NtUnlockFile", NtUnlockFile(a, &io, &off, &len, 0) == STATUS_SUCCESS);
+    expect("ZwUnlockFile again", ZwUnlockFile(a, &io, &off, &len, 0) == (NTSTATUS)0xC000007E);
+    expect("ZwLockFile after the unlock", ZwLockFile(b, 0, 0, 0, &io, &inside, &one, 0, 1, 0) == STATUS_SUCCESS);
+    u8 flags[2] = {0, 0};
+    expect("NtSetInformationObject bad class", NtSetInformationObject(a, 99, flags, 2) == (NTSTATUS)0xC0000003);
+    u32 dev[2] = {0, 0};
+    expect("FileFsDeviceInformation", NtQueryVolumeInformationFile(a, &io, dev, sizeof dev, 4) == STATUS_SUCCESS);
+    expect("a file is on a FILE_DEVICE_DISK", dev[0] == 7);
+    expect("volume class 0", NtQueryVolumeInformationFile(a, &io, dev, sizeof dev, 0) == (NTSTATUS)0xC0000003);
+    NtClose(b);
+    NtClose(a);
+}
+
 void entry(void) {
     init_strings();
     utf8_strings();
@@ -146,6 +266,10 @@ void entry(void) {
     validate();
     recursion_count();
     find_char();
+    wildcards();
+    process_bits();
+    directory_ex();
+    files();
     out(failures ? "selfcheck failed\n" : "selfcheck ok\n");
     NtTerminateProcess(CURRENT_PROCESS, failures);
 }

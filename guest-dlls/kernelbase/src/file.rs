@@ -1,0 +1,655 @@
+//! Files by handle: `CreateFile`, `ReadFile`, `WriteFile`, pointers, sizes,
+//! types, information classes, times, locks and final paths.
+
+use guest_common::ptr::{self, addr_of, read_u32, read_u64, write_u32, write_u64};
+use nt_types::NtStatus;
+use nt_types::file::{
+    access as acc, attribute, created, device, disposition as d, fs_class, info_class as ic, options as opt,
+};
+
+use crate::base::{
+    self, FALSE, INVALID_HANDLE_VALUE, IoStatus, NtPath, OBJ_CASE_INSENSITIVE, OBJ_INHERIT, ObjectAttributes, TRUE,
+    Wide, bool_of, err, fail,
+};
+use crate::imports;
+
+/// `CreateFile` flags (`FILE_FLAG_*`).
+mod flag {
+    pub const WRITE_THROUGH: u32 = 0x8000_0000;
+    pub const OVERLAPPED: u32 = 0x4000_0000;
+    pub const NO_BUFFERING: u32 = 0x2000_0000;
+    pub const RANDOM_ACCESS: u32 = 0x1000_0000;
+    pub const SEQUENTIAL_SCAN: u32 = 0x0800_0000;
+    pub const DELETE_ON_CLOSE: u32 = 0x0400_0000;
+    pub const BACKUP_SEMANTICS: u32 = 0x0200_0000;
+    pub const POSIX_SEMANTICS: u32 = 0x0100_0000;
+    pub const OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+}
+
+/// The NT create disposition of a Win32 one.
+fn disposition(creation: u32) -> Option<u32> {
+    Some(match creation {
+        1 => d::FILE_CREATE,       // CREATE_NEW
+        2 => d::FILE_OVERWRITE_IF, // CREATE_ALWAYS
+        3 => d::FILE_OPEN,         // OPEN_EXISTING
+        4 => d::FILE_OPEN_IF,      // OPEN_ALWAYS
+        5 => d::FILE_OVERWRITE,    // TRUNCATE_EXISTING
+        _ => return None,
+    })
+}
+
+/// `HANDLE CreateFileW(LPCWSTR lpFileName, DWORD dwDesiredAccess, DWORD dwShareMode,
+/// LPSECURITY_ATTRIBUTES lpSecurityAttributes, DWORD dwCreationDisposition,
+/// DWORD dwFlagsAndAttributes, HANDLE hTemplateFile)`
+#[unsafe(no_mangle)]
+pub extern "system" fn CreateFileW(
+    name: u64,
+    access: u32,
+    share: u32,
+    sa: u64,
+    creation: u32,
+    flags: u32,
+    _template: u64,
+) -> u64 {
+    let Some(disp) = disposition(creation) else {
+        base::set_error(err::INVALID_PARAMETER);
+        return INVALID_HANDLE_VALUE;
+    };
+    if creation == 5 && access & (acc::GENERIC_WRITE | acc::FILE_WRITE_DATA | acc::GENERIC_ALL) == 0 {
+        base::set_error(err::INVALID_PARAMETER);
+        return INVALID_HANDLE_VALUE;
+    }
+    let mut path = match NtPath::new(name) {
+        Ok(p) => p,
+        Err(s) => {
+            base::nt_error(s);
+            return INVALID_HANDLE_VALUE;
+        }
+    };
+    let mut options = 0;
+    if flags & flag::OVERLAPPED == 0 {
+        options |= opt::FILE_SYNCHRONOUS_IO_NONALERT;
+    }
+    if flags & flag::WRITE_THROUGH != 0 {
+        options |= opt::FILE_WRITE_THROUGH;
+    }
+    if flags & flag::NO_BUFFERING != 0 {
+        options |= opt::FILE_NO_INTERMEDIATE_BUFFERING;
+    }
+    if flags & flag::RANDOM_ACCESS != 0 {
+        options |= opt::FILE_RANDOM_ACCESS;
+    }
+    if flags & flag::SEQUENTIAL_SCAN != 0 {
+        options |= opt::FILE_SEQUENTIAL_ONLY;
+    }
+    let mut access = access | acc::SYNCHRONIZE | acc::FILE_READ_ATTRIBUTES;
+    if flags & flag::DELETE_ON_CLOSE != 0 {
+        options |= opt::FILE_DELETE_ON_CLOSE;
+        access |= acc::DELETE;
+    }
+    if flags & flag::BACKUP_SEMANTICS != 0 {
+        options |= opt::FILE_OPEN_FOR_BACKUP_INTENT;
+    } else {
+        options |= opt::FILE_NON_DIRECTORY_FILE;
+    }
+    if flags & flag::OPEN_REPARSE_POINT != 0 {
+        options |= opt::FILE_OPEN_REPARSE_POINT;
+    }
+    let mut attrs = if flags & flag::POSIX_SEMANTICS != 0 { 0 } else { OBJ_CASE_INSENSITIVE };
+    if sa != 0 && read_u32(sa + 16) != 0 {
+        attrs |= OBJ_INHERIT;
+    }
+    let mut oa = ObjectAttributes::new(&mut path.us, attrs);
+    let (mut h, mut iosb) = (0u64, IoStatus::default());
+    let s = imports::NtCreateFile(
+        addr_of(&mut h),
+        access,
+        addr_of(&mut oa),
+        addr_of(&mut iosb),
+        0,
+        flags & nt_types::file::FILE_ATTRIBUTE_VALID_FLAGS & !attribute::DIRECTORY,
+        share,
+        disp,
+        options,
+        0,
+        0,
+    );
+    if s != 0 {
+        if s == NtStatus::OBJECT_NAME_COLLISION.to_raw() && creation == 1 {
+            base::set_error(err::FILE_EXISTS);
+        } else {
+            base::nt_error(s);
+        }
+        return INVALID_HANDLE_VALUE;
+    }
+    // CREATE_ALWAYS and OPEN_ALWAYS say whether the file was there.
+    let existed = matches!(iosb.information, created::FILE_OPENED | created::FILE_OVERWRITTEN);
+    base::set_error(if (creation == 2 || creation == 4) && existed { err::ALREADY_EXISTS } else { err::SUCCESS });
+    h
+}
+
+/// `HANDLE CreateFileA(...)`
+#[unsafe(no_mangle)]
+pub extern "system" fn CreateFileA(
+    name: u64,
+    access: u32,
+    share: u32,
+    sa: u64,
+    creation: u32,
+    flags: u32,
+    template: u64,
+) -> u64 {
+    let Some(w) = Wide::from_ansi(name) else {
+        base::set_error(err::NOT_ENOUGH_MEMORY);
+        return INVALID_HANDLE_VALUE;
+    };
+    CreateFileW(w.ptr(), access, share, sa, creation, flags, template)
+}
+
+/// `HANDLE CreateFile2(LPCWSTR lpFileName, DWORD dwDesiredAccess, DWORD dwShareMode,
+/// DWORD dwCreationDisposition, LPCREATEFILE2_EXTENDED_PARAMETERS pCreateExParams)`
+#[unsafe(no_mangle)]
+pub extern "system" fn CreateFile2(name: u64, access: u32, share: u32, creation: u32, ex: u64) -> u64 {
+    // CREATEFILE2_EXTENDED_PARAMETERS { dwSize, dwFileAttributes, dwFileFlags,
+    // dwSecurityQosFlags, lpSecurityAttributes, hTemplateFile }.
+    let (flags, sa) = if ex == 0 { (0, 0) } else { (read_u32(ex + 4) | read_u32(ex + 8), read_u64(ex + 16)) };
+    CreateFileW(name, access, share, sa, creation, flags, 0)
+}
+
+/// `OVERLAPPED.Offset | OffsetHigh << 32`.
+fn overlapped_offset(ov: u64) -> u64 {
+    read_u32(ov + 16) as u64 | (read_u32(ov + 20) as u64) << 32
+}
+
+/// `BOOL ReadFile(HANDLE hFile, LPVOID lpBuffer, DWORD nNumberOfBytesToRead,
+/// LPDWORD lpNumberOfBytesRead, LPOVERLAPPED lpOverlapped)`. An OVERLAPPED
+/// on a synchronous handle gives the offset, as on Windows.
+#[unsafe(no_mangle)]
+pub extern "system" fn ReadFile(h: u64, buffer: u64, n: u32, read: u64, ov: u64) -> u32 {
+    if read != 0 {
+        write_u32(read, 0);
+    }
+    let mut iosb = IoStatus::default();
+    let mut offset = if ov != 0 { overlapped_offset(ov) } else { 0 };
+    let off_ptr = if ov != 0 { addr_of(&mut offset) } else { 0 };
+    let s = imports::NtReadFile(h, 0, 0, 0, addr_of(&mut iosb), buffer, n, off_ptr, 0);
+    if ov != 0 {
+        write_u64(ov, s as u64);
+        write_u64(ov + 8, iosb.information);
+    }
+    if s == NtStatus::END_OF_FILE.to_raw() {
+        // At the end: TRUE with nothing read, or ERROR_HANDLE_EOF for an
+        // OVERLAPPED read.
+        return if ov != 0 { fail(err::HANDLE_EOF) } else { TRUE };
+    }
+    if s != 0 {
+        return bool_of(s);
+    }
+    if read != 0 {
+        write_u32(read, iosb.information as u32);
+    }
+    TRUE
+}
+
+/// `BOOL WriteFile(HANDLE hFile, LPCVOID lpBuffer, DWORD nNumberOfBytesToWrite,
+/// LPDWORD lpNumberOfBytesWritten, LPOVERLAPPED lpOverlapped)`
+#[unsafe(no_mangle)]
+pub extern "system" fn WriteFile(h: u64, buffer: u64, n: u32, written: u64, ov: u64) -> u32 {
+    if written != 0 {
+        write_u32(written, 0);
+    }
+    let mut iosb = IoStatus::default();
+    let mut offset = if ov != 0 { overlapped_offset(ov) } else { 0 };
+    let off_ptr = if ov != 0 { addr_of(&mut offset) } else { 0 };
+    let s = imports::NtWriteFile(h, 0, 0, 0, addr_of(&mut iosb), buffer, n, off_ptr, 0);
+    if ov != 0 {
+        write_u64(ov, s as u64);
+        write_u64(ov + 8, iosb.information);
+    }
+    if s != 0 {
+        return bool_of(s);
+    }
+    if written != 0 {
+        write_u32(written, iosb.information as u32);
+    }
+    TRUE
+}
+
+/// `BOOL ReadFileEx(...)`: completion routines are APCs, a non-goal (plan
+/// §1).
+#[unsafe(no_mangle)]
+pub extern "system" fn ReadFileEx(_h: u64, _buffer: u64, _n: u32, _ov: u64, _routine: u64) -> u32 {
+    fail(err::NOT_SUPPORTED)
+}
+
+/// `BOOL WriteFileEx(...)`: as `ReadFileEx`.
+#[unsafe(no_mangle)]
+pub extern "system" fn WriteFileEx(_h: u64, _buffer: u64, _n: u32, _ov: u64, _routine: u64) -> u32 {
+    fail(err::NOT_SUPPORTED)
+}
+
+/// Query an information class into a stack buffer.
+pub(crate) fn query<const N: usize>(h: u64, class: u32) -> Result<[u64; N], u32> {
+    let mut buf = [0u64; N];
+    let mut iosb = IoStatus::default();
+    let s = imports::NtQueryInformationFile(h, addr_of(&mut iosb), addr_of(&mut buf), (8 * N) as u32, class);
+    if NtStatus(s).is_success() { Ok(buf) } else { Err(s) }
+}
+
+pub(crate) fn set_info(h: u64, class: u32, data: u64, len: u32) -> u32 {
+    let mut iosb = IoStatus::default();
+    imports::NtSetInformationFile(h, addr_of(&mut iosb), data, len, class)
+}
+
+/// The file's end of file.
+fn size_of(h: u64) -> Result<u64, u32> {
+    query::<3>(h, ic::FILE_STANDARD_INFORMATION).map(|b| b[1])
+}
+
+/// `BOOL GetFileSizeEx(HANDLE hFile, PLARGE_INTEGER lpFileSize)`
+#[unsafe(no_mangle)]
+pub extern "system" fn GetFileSizeEx(h: u64, size: u64) -> u32 {
+    match size_of(h) {
+        Ok(n) => {
+            write_u64(size, n);
+            TRUE
+        }
+        Err(s) => bool_of(s),
+    }
+}
+
+/// `INVALID_FILE_SIZE`.
+const INVALID_FILE_SIZE: u32 = u32::MAX;
+
+/// `DWORD GetFileSize(HANDLE hFile, LPDWORD lpFileSizeHigh)`
+#[unsafe(no_mangle)]
+pub extern "system" fn GetFileSize(h: u64, high: u64) -> u32 {
+    match size_of(h) {
+        Ok(n) => {
+            if high != 0 {
+                write_u32(high, (n >> 32) as u32);
+            }
+            if n as u32 == INVALID_FILE_SIZE {
+                base::set_error(err::SUCCESS);
+            }
+            n as u32
+        }
+        Err(s) => {
+            base::nt_error(s);
+            INVALID_FILE_SIZE
+        }
+    }
+}
+
+/// `BOOL SetFilePointerEx(HANDLE hFile, LARGE_INTEGER liDistanceToMove,
+/// PLARGE_INTEGER lpNewFilePointer, DWORD dwMoveMethod)`
+#[unsafe(no_mangle)]
+pub extern "system" fn SetFilePointerEx(h: u64, distance: i64, new: u64, method: u32) -> u32 {
+    let start = match method {
+        0 => 0, // FILE_BEGIN
+        1 => match query::<1>(h, ic::FILE_POSITION_INFORMATION) {
+            Ok(b) => b[0] as i64,
+            Err(s) => return bool_of(s),
+        },
+        2 => match size_of(h) {
+            Ok(n) => n as i64,
+            Err(s) => return bool_of(s),
+        },
+        _ => return fail(err::INVALID_PARAMETER),
+    };
+    let Some(pos) = start.checked_add(distance) else { return fail(err::INVALID_PARAMETER) };
+    if pos < 0 {
+        return fail(err::NEGATIVE_SEEK);
+    }
+    let mut p = pos as u64;
+    let s = set_info(h, ic::FILE_POSITION_INFORMATION, addr_of(&mut p), 8);
+    if s != 0 {
+        return bool_of(s);
+    }
+    if new != 0 {
+        write_u64(new, pos as u64);
+    }
+    TRUE
+}
+
+/// `INVALID_SET_FILE_POINTER`.
+const INVALID_SET_FILE_POINTER: u32 = u32::MAX;
+
+/// `DWORD SetFilePointer(HANDLE hFile, LONG lDistanceToMove, PLONG lpDistanceToMoveHigh,
+/// DWORD dwMoveMethod)`
+#[unsafe(no_mangle)]
+pub extern "system" fn SetFilePointer(h: u64, low: i32, high: u64, method: u32) -> u32 {
+    let distance = if high != 0 { (read_u32(high) as i64) << 32 | low as u32 as i64 } else { low as i64 };
+    let mut new = 0u64;
+    if SetFilePointerEx(h, distance, addr_of(&mut new), method) == FALSE {
+        return INVALID_SET_FILE_POINTER;
+    }
+    if high != 0 {
+        write_u32(high, (new >> 32) as u32);
+    }
+    if new as u32 == INVALID_SET_FILE_POINTER {
+        base::set_error(err::SUCCESS);
+    }
+    new as u32
+}
+
+/// `BOOL SetEndOfFile(HANDLE hFile)`: at the file pointer.
+#[unsafe(no_mangle)]
+pub extern "system" fn SetEndOfFile(h: u64) -> u32 {
+    let mut pos = match query::<1>(h, ic::FILE_POSITION_INFORMATION) {
+        Ok(b) => b[0],
+        Err(s) => return bool_of(s),
+    };
+    let s = set_info(h, ic::FILE_END_OF_FILE_INFORMATION, addr_of(&mut pos), 8);
+    if s != 0 {
+        return bool_of(s);
+    }
+    bool_of(set_info(h, ic::FILE_ALLOCATION_INFORMATION, addr_of(&mut pos), 8))
+}
+
+/// `BOOL FlushFileBuffers(HANDLE hFile)`
+#[unsafe(no_mangle)]
+pub extern "system" fn FlushFileBuffers(h: u64) -> u32 {
+    let mut iosb = IoStatus::default();
+    bool_of(imports::NtFlushBuffersFile(h, addr_of(&mut iosb)))
+}
+
+/// The device type of a handle (`FileFsDeviceInformation`).
+pub(crate) fn device_type(h: u64) -> Result<u32, u32> {
+    let mut info = [0u32; 2];
+    let mut iosb = IoStatus::default();
+    let s = imports::NtQueryVolumeInformationFile(h, addr_of(&mut iosb), addr_of(&mut info), 8, fs_class::DEVICE);
+    if s != 0 { Err(s) } else { Ok(info[0]) }
+}
+
+/// `DWORD GetFileType(HANDLE hFile)`: `FILE_TYPE_DISK` (1), `CHAR` (2),
+/// `PIPE` (3) or `UNKNOWN` (0).
+#[unsafe(no_mangle)]
+pub extern "system" fn GetFileType(h: u64) -> u32 {
+    match device_type(h) {
+        Ok(device::DISK) => 1,
+        Ok(device::NULL | device::CONSOLE) => 2,
+        Ok(device::NAMED_PIPE) => 3,
+        Ok(_) => {
+            base::set_error(err::SUCCESS);
+            0
+        }
+        Err(s) => {
+            base::nt_error(s);
+            0
+        }
+    }
+}
+
+/// `BOOL GetFileInformationByHandle(HANDLE hFile, LPBY_HANDLE_FILE_INFORMATION lpFileInformation)`
+#[unsafe(no_mangle)]
+pub extern "system" fn GetFileInformationByHandle(h: u64, info: u64) -> u32 {
+    // FILE_ALL_INFORMATION's fixed part; a long name is cut with
+    // STATUS_BUFFER_OVERFLOW, which is fine here.
+    let mut all = [0u64; 16];
+    let mut iosb = IoStatus::default();
+    let s = imports::NtQueryInformationFile(h, addr_of(&mut iosb), addr_of(&mut all), 128, ic::FILE_ALL_INFORMATION);
+    if s != 0 && s != NtStatus::BUFFER_OVERFLOW.to_raw() {
+        return bool_of(s);
+    }
+    let mut vol = [0u32; 6];
+    let mut iosb = IoStatus::default();
+    let s = imports::NtQueryVolumeInformationFile(h, addr_of(&mut iosb), addr_of(&mut vol), 24, fs_class::VOLUME);
+    if s != 0 && s != NtStatus::BUFFER_OVERFLOW.to_raw() {
+        return bool_of(s);
+    }
+    // FILE_ALL_INFORMATION: basic (times at 0..32, attributes at 32),
+    // standard (allocation 40, end of file 48, links 56), internal (64).
+    write_u32(info, all[4] as u32);
+    for i in 0..3 {
+        write_u64(info + 4 + 8 * i, all[i as usize]);
+    }
+    write_u32(info + 28, vol[2]);
+    let eof = all[6];
+    write_u32(info + 32, (eof >> 32) as u32);
+    write_u32(info + 36, eof as u32);
+    write_u32(info + 40, all[7] as u32);
+    write_u32(info + 44, (all[8] >> 32) as u32);
+    write_u32(info + 48, all[8] as u32);
+    TRUE
+}
+
+/// The NT class for a `FILE_INFO_BY_HANDLE_CLASS` query: (class, is a
+/// directory scan, restart).
+fn by_handle_class(class: u32) -> Option<(u32, bool, bool)> {
+    Some(match class {
+        0 => (ic::FILE_BASIC_INFORMATION, false, false),
+        1 => (ic::FILE_STANDARD_INFORMATION, false, false),
+        2 => (ic::FILE_NAME_INFORMATION, false, false),
+        9 => (ic::FILE_ATTRIBUTE_TAG_INFORMATION, false, false),
+        10 => (ic::FILE_ID_BOTH_DIRECTORY_INFORMATION, true, false),
+        11 => (ic::FILE_ID_BOTH_DIRECTORY_INFORMATION, true, true),
+        14 => (ic::FILE_FULL_DIRECTORY_INFORMATION, true, false),
+        15 => (ic::FILE_FULL_DIRECTORY_INFORMATION, true, true),
+        17 => (ic::FILE_ALIGNMENT_INFORMATION, false, false),
+        18 => (ic::FILE_ID_INFORMATION, false, false),
+        24 => (ic::FILE_NORMALIZED_NAME_INFORMATION, false, false),
+        _ => return None,
+    })
+}
+
+/// `BOOL GetFileInformationByHandleEx(HANDLE hFile, FILE_INFO_BY_HANDLE_CLASS
+/// FileInformationClass, LPVOID lpFileInformation, DWORD dwBufferSize)`
+#[unsafe(no_mangle)]
+pub extern "system" fn GetFileInformationByHandleEx(h: u64, class: u32, info: u64, size: u32) -> u32 {
+    let Some((nt, dir, restart)) = by_handle_class(class) else { return fail(err::INVALID_PARAMETER) };
+    let mut iosb = IoStatus::default();
+    let s = if dir {
+        imports::NtQueryDirectoryFile(h, 0, 0, 0, addr_of(&mut iosb), info, size, nt, 0, 0, restart as u8)
+    } else {
+        imports::NtQueryInformationFile(h, addr_of(&mut iosb), info, size, nt)
+    };
+    if s == NtStatus::BUFFER_OVERFLOW.to_raw() {
+        return fail(err::MORE_DATA);
+    }
+    bool_of(s)
+}
+
+/// The NT class of a `SetFileInformationByHandle` class.
+fn set_class(class: u32) -> Option<u32> {
+    Some(match class {
+        0 => ic::FILE_BASIC_INFORMATION,
+        3 => ic::FILE_RENAME_INFORMATION,
+        4 => ic::FILE_DISPOSITION_INFORMATION,
+        5 => ic::FILE_ALLOCATION_INFORMATION,
+        6 => ic::FILE_END_OF_FILE_INFORMATION,
+        21 => ic::FILE_DISPOSITION_INFORMATION_EX,
+        22 => ic::FILE_RENAME_INFORMATION_EX,
+        _ => return None,
+    })
+}
+
+/// `BOOL SetFileInformationByHandle(HANDLE hFile, FILE_INFO_BY_HANDLE_CLASS
+/// FileInformationClass, LPVOID lpFileInformation, DWORD dwBufferSize)`. A
+/// rename target that is a DOS path is converted to its NT path.
+#[unsafe(no_mangle)]
+pub extern "system" fn SetFileInformationByHandle(h: u64, class: u32, info: u64, size: u32) -> u32 {
+    let Some(nt) = set_class(class) else { return fail(err::INVALID_PARAMETER) };
+    if nt != ic::FILE_RENAME_INFORMATION && nt != ic::FILE_RENAME_INFORMATION_EX {
+        return bool_of(set_info(h, nt, info, size));
+    }
+    if size < 20 {
+        return fail(err::INVALID_PARAMETER);
+    }
+    let len = read_u32(info + 16) as usize / 2;
+    let name = info + 20;
+    let has_sep = (0..len).any(|i| ptr::read_u16(name + 2 * i as u64) == b'\\' as u16);
+    if !has_sep || read_u64(info + 8) != 0 {
+        return bool_of(set_info(h, nt, info, size));
+    }
+    // A full DOS path: convert it, then build the information again.
+    let Some(z) = base::Block::new(2 * (len as u64 + 1)) else { return fail(err::NOT_ENOUGH_MEMORY) };
+    ptr::copy(z.0, name, 2 * len as u64);
+    ptr::write_u16(z.0 + 2 * len as u64, 0);
+    let p = match NtPath::new(z.0) {
+        Ok(p) => p,
+        Err(s) => return bool_of(s),
+    };
+    let n = p.us.len as u64;
+    let Some(b) = base::Block::new(20 + n + 2) else { return fail(err::NOT_ENOUGH_MEMORY) };
+    ptr::copy(b.0, info, 16);
+    write_u32(b.0 + 16, n as u32);
+    ptr::copy(b.0 + 20, p.us.buf, n);
+    bool_of(set_info(h, nt, b.0, (20 + n) as u32))
+}
+
+/// `BOOL GetFileTime(HANDLE hFile, LPFILETIME lpCreationTime, LPFILETIME lpLastAccessTime,
+/// LPFILETIME lpLastWriteTime)`
+#[unsafe(no_mangle)]
+pub extern "system" fn GetFileTime(h: u64, creation: u64, access: u64, write: u64) -> u32 {
+    let b = match query::<5>(h, ic::FILE_BASIC_INFORMATION) {
+        Ok(b) => b,
+        Err(s) => return bool_of(s),
+    };
+    for (i, p) in [creation, access, write].iter().enumerate() {
+        if *p != 0 {
+            write_u64(*p, b[i]);
+        }
+    }
+    TRUE
+}
+
+/// `BOOL SetFileTime(HANDLE hFile, const FILETIME *lpCreationTime,
+/// const FILETIME *lpLastAccessTime, const FILETIME *lpLastWriteTime)`
+#[unsafe(no_mangle)]
+pub extern "system" fn SetFileTime(h: u64, creation: u64, access: u64, write: u64) -> u32 {
+    let mut b = [0u64; 5];
+    for (i, p) in [creation, access, write].iter().enumerate() {
+        if *p != 0 {
+            b[i] = read_u64(*p);
+        }
+    }
+    bool_of(set_info(h, ic::FILE_BASIC_INFORMATION, addr_of(&mut b), 40))
+}
+
+/// `LOCKFILE_FAIL_IMMEDIATELY`, `LOCKFILE_EXCLUSIVE_LOCK`.
+const LOCK_FAIL_IMMEDIATELY: u32 = 1;
+const LOCK_EXCLUSIVE: u32 = 2;
+
+fn lock(h: u64, offset: u64, length: u64, flags: u32) -> u32 {
+    let (mut off, mut len, mut iosb) = (offset, length, IoStatus::default());
+    let s = imports::NtLockFile(
+        h,
+        0,
+        0,
+        0,
+        addr_of(&mut iosb),
+        addr_of(&mut off),
+        addr_of(&mut len),
+        0,
+        (flags & LOCK_FAIL_IMMEDIATELY != 0) as u8,
+        (flags & LOCK_EXCLUSIVE != 0) as u8,
+    );
+    bool_of(s)
+}
+
+fn unlock(h: u64, offset: u64, length: u64) -> u32 {
+    let (mut off, mut len, mut iosb) = (offset, length, IoStatus::default());
+    bool_of(imports::NtUnlockFile(h, addr_of(&mut iosb), addr_of(&mut off), addr_of(&mut len), 0))
+}
+
+fn dwords(low: u32, high: u32) -> u64 {
+    (high as u64) << 32 | low as u64
+}
+
+/// `BOOL LockFile(HANDLE hFile, DWORD dwFileOffsetLow, DWORD dwFileOffsetHigh,
+/// DWORD nNumberOfBytesToLockLow, DWORD nNumberOfBytesToLockHigh)`
+#[unsafe(no_mangle)]
+pub extern "system" fn LockFile(h: u64, off_lo: u32, off_hi: u32, len_lo: u32, len_hi: u32) -> u32 {
+    lock(h, dwords(off_lo, off_hi), dwords(len_lo, len_hi), LOCK_FAIL_IMMEDIATELY | LOCK_EXCLUSIVE)
+}
+
+/// `BOOL LockFileEx(HANDLE hFile, DWORD dwFlags, DWORD dwReserved,
+/// DWORD nNumberOfBytesToLockLow, DWORD nNumberOfBytesToLockHigh, LPOVERLAPPED lpOverlapped)`
+#[unsafe(no_mangle)]
+pub extern "system" fn LockFileEx(h: u64, flags: u32, reserved: u32, len_lo: u32, len_hi: u32, ov: u64) -> u32 {
+    if reserved != 0 || ov == 0 {
+        return fail(err::INVALID_PARAMETER);
+    }
+    lock(h, overlapped_offset(ov), dwords(len_lo, len_hi), flags)
+}
+
+/// `BOOL UnlockFile(HANDLE hFile, DWORD dwFileOffsetLow, DWORD dwFileOffsetHigh,
+/// DWORD nNumberOfBytesToUnlockLow, DWORD nNumberOfBytesToUnlockHigh)`
+#[unsafe(no_mangle)]
+pub extern "system" fn UnlockFile(h: u64, off_lo: u32, off_hi: u32, len_lo: u32, len_hi: u32) -> u32 {
+    unlock(h, dwords(off_lo, off_hi), dwords(len_lo, len_hi))
+}
+
+/// `BOOL UnlockFileEx(HANDLE hFile, DWORD dwReserved, DWORD nNumberOfBytesToUnlockLow,
+/// DWORD nNumberOfBytesToUnlockHigh, LPOVERLAPPED lpOverlapped)`
+#[unsafe(no_mangle)]
+pub extern "system" fn UnlockFileEx(h: u64, reserved: u32, len_lo: u32, len_hi: u32, ov: u64) -> u32 {
+    if reserved != 0 || ov == 0 {
+        return fail(err::INVALID_PARAMETER);
+    }
+    unlock(h, overlapped_offset(ov), dwords(len_lo, len_hi))
+}
+
+/// `DWORD GetFinalPathNameByHandleW(HANDLE hFile, LPWSTR lpszFilePath, DWORD cchFilePath,
+/// DWORD dwFlags)`: `VOLUME_NAME_DOS` (0) gives `\\?\C:\...`, `VOLUME_NAME_NT`
+/// (2) `\Device\HarddiskVolume1\...`, `VOLUME_NAME_NONE` (4) the path below
+/// the volume. `VOLUME_NAME_GUID` (1) is not supported.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetFinalPathNameByHandleW(h: u64, out: u64, size: u32, flags: u32) -> u32 {
+    let prefix: &[u16] = match flags & 7 {
+        0 => &[b'\\' as u16, b'\\' as u16, b'?' as u16, b'\\' as u16, b'C' as u16, b':' as u16],
+        2 => &[],
+        4 => &[],
+        _ => {
+            base::set_error(err::INVALID_PARAMETER);
+            return 0;
+        }
+    };
+    let Some(buf) = base::Block::new(4 + 2 * 32768) else {
+        base::set_error(err::NOT_ENOUGH_MEMORY);
+        return 0;
+    };
+    let mut iosb = IoStatus::default();
+    let s = imports::NtQueryInformationFile(h, addr_of(&mut iosb), buf.0, 4 + 2 * 32768, ic::FILE_NAME_INFORMATION);
+    if s != 0 {
+        base::nt_error(s);
+        return 0;
+    }
+    let name_len = read_u32(buf.0) as usize / 2;
+    let nt_prefix = "\\Device\\HarddiskVolume1";
+    let pre_len = if flags & 7 == 2 { nt_prefix.len() } else { prefix.len() };
+    let total = pre_len + name_len;
+    if total + 1 > size as usize {
+        return (total + 1) as u32;
+    }
+    let mut at = out;
+    if flags & 7 == 2 {
+        for c in nt_prefix.encode_utf16() {
+            ptr::write_u16(at, c);
+            at += 2;
+        }
+    } else {
+        for &c in prefix {
+            ptr::write_u16(at, c);
+            at += 2;
+        }
+    }
+    ptr::copy(at, buf.0 + 4, 2 * name_len as u64);
+    ptr::write_u16(at + 2 * name_len as u64, 0);
+    total as u32
+}
+
+/// `DWORD GetFinalPathNameByHandleA(...)`
+#[unsafe(no_mangle)]
+pub extern "system" fn GetFinalPathNameByHandleA(h: u64, out: u64, size: u32, flags: u32) -> u32 {
+    let Some(w) = base::Block::new(2 * 32800) else {
+        base::set_error(err::NOT_ENOUGH_MEMORY);
+        return 0;
+    };
+    let n = GetFinalPathNameByHandleW(h, w.0, 32800, flags);
+    if n == 0 || n >= 32800 {
+        return n;
+    }
+    base::to_ansi(w.0, n as usize, out, size as usize) as u32
+}

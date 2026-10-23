@@ -1,0 +1,4 @@
+# M4 exit criterion: a program importing a user32 function it never calls
+# runs to completion (tests/guest-progs/k32_user32.c).
+exe = k32_user32.exe
+since = M4

@@ -126,6 +126,80 @@ pub enum NtRequest {
         length: u32,
         return_length: Option<GuestPtr<u32>>,
     },
+    /// `NtQueryAttributesFile` (`full` false, `FILE_BASIC_INFORMATION`)
+    /// and `NtQueryFullAttributesFile` (`full`,
+    /// `FILE_NETWORK_OPEN_INFORMATION`).
+    QueryAttributesFile {
+        object: ObjectAttributes,
+        info: GuestPtr<u8>,
+        full: bool,
+    },
+    /// `NtQueryDirectoryFile` and `NtQueryDirectoryFileEx`. `length` is
+    /// already bounded by [`Limits::max_io_len`].
+    QueryDirectoryFile {
+        file: Handle,
+        io_status: GuestPtr<IoStatusBlock>,
+        buffer: GuestPtr<u8>,
+        length: u32,
+        class: u32,
+        single_entry: bool,
+        /// The search expression; `None` when the pointer is NULL.
+        file_name: Option<Vec<u16>>,
+        restart_scan: bool,
+    },
+    DeleteFile {
+        object: ObjectAttributes,
+    },
+    FlushBuffersFile {
+        file: Handle,
+        io_status: GuestPtr<IoStatusBlock>,
+    },
+    QueryVolumeInformationFile {
+        file: Handle,
+        io_status: GuestPtr<IoStatusBlock>,
+        buffer: GuestPtr<u8>,
+        length: u32,
+        class: u32,
+    },
+    DuplicateObject {
+        source_process: Handle,
+        source: Handle,
+        target_process: Handle,
+        /// `None` when `TargetHandle` is NULL (only with
+        /// `DUPLICATE_CLOSE_SOURCE`).
+        target_out: Option<GuestPtr<Handle>>,
+        access: u32,
+        attributes: u32,
+        options: u32,
+    },
+    QueryObject {
+        handle: Handle,
+        class: u32,
+        buffer: GuestPtr<u8>,
+        length: u32,
+        return_length: Option<GuestPtr<u32>>,
+    },
+    SetInformationObject {
+        handle: Handle,
+        class: u32,
+        data: Vec<u8>,
+    },
+    LockFile {
+        file: Handle,
+        io_status: GuestPtr<IoStatusBlock>,
+        offset: i64,
+        length: i64,
+        key: u32,
+        fail_immediately: bool,
+        exclusive: bool,
+    },
+    UnlockFile {
+        file: Handle,
+        io_status: GuestPtr<IoStatusBlock>,
+        offset: i64,
+        length: i64,
+        key: u32,
+    },
 }
 
 /// Bytes to write to guest memory at copy-out.
@@ -171,6 +245,9 @@ pub enum NtReply {
     /// The process must exit with this code. The guest runtime performs the
     /// exit; the broker has already recorded it.
     ExitProcess { exit_status: u32 },
+    /// A new handle written to `handle_out` alone (`NtDuplicateObject`).
+    /// If it cannot be written, the caller must close it again.
+    Handle { handle: Handle, handle_out: GuestPtr<Handle> },
 }
 
 impl NtReply {
@@ -360,8 +437,147 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
             length: a[2] as u32,
             return_length: opt_out_ptr(a[3], 4)?,
         }),
+        Sysno::NtQueryAttributesFile | Sysno::NtQueryFullAttributesFile => {
+            let object = read_object_attributes(mem, a[0])?;
+            Ok(NtRequest::QueryAttributesFile {
+                object,
+                info: out_ptr(a[1], 4)?,
+                full: nr == Sysno::NtQueryFullAttributesFile,
+            })
+        }
+        Sysno::NtQueryDirectoryFile => {
+            // (FileHandle, Event, ApcRoutine, ApcContext, IoStatusBlock,
+            // FileInformation, Length, FileInformationClass,
+            // ReturnSingleEntry, FileName, RestartScan)
+            decode_query_directory(a, mem, limits, a[8] as u8 != 0, a[9], a[10] as u8 != 0)
+        }
+        Sysno::NtQueryDirectoryFileEx => {
+            // (..., FileInformationClass, QueryFlags, FileName)
+            use nt_types::file::query_flags as q;
+            let flags = a[8] as u32;
+            if flags & q::INDEX_SPECIFIED != 0 {
+                return Err(NtStatus::NOT_SUPPORTED);
+            }
+            decode_query_directory(
+                a,
+                mem,
+                limits,
+                flags & q::RETURN_SINGLE_ENTRY != 0,
+                a[9],
+                flags & q::RESTART_SCAN != 0,
+            )
+        }
+        Sysno::NtDeleteFile => Ok(NtRequest::DeleteFile { object: read_object_attributes(mem, a[0])? }),
+        Sysno::NtFlushBuffersFile => {
+            Ok(NtRequest::FlushBuffersFile { file: Handle(a[0]), io_status: io_status_ptr(a[1])? })
+        }
+        Sysno::NtQueryVolumeInformationFile => Ok(NtRequest::QueryVolumeInformationFile {
+            file: Handle(a[0]),
+            io_status: io_status_ptr(a[1])?,
+            buffer: GuestPtr::new(a[2]),
+            length: (a[3] as u32).min(limits.max_io_len as u32),
+            class: a[4] as u32,
+        }),
+        Sysno::NtDuplicateObject => Ok(NtRequest::DuplicateObject {
+            source_process: Handle(a[0]),
+            source: Handle(a[1]),
+            target_process: Handle(a[2]),
+            target_out: opt_out_ptr(a[3], 8)?,
+            access: a[4] as u32,
+            attributes: a[5] as u32,
+            options: a[6] as u32,
+        }),
+        Sysno::NtQueryObject => Ok(NtRequest::QueryObject {
+            handle: Handle(a[0]),
+            class: a[1] as u32,
+            buffer: GuestPtr::new(a[2]),
+            length: (a[3] as u32).min(limits.max_io_len as u32),
+            return_length: opt_out_ptr(a[4], 4)?,
+        }),
+        Sysno::NtSetInformationObject => {
+            let (buffer, length) = (a[2], a[3] as u32 as usize);
+            if length > limits.max_info_len {
+                return Err(NtStatus::INVALID_PARAMETER);
+            }
+            if buffer == 0 && length != 0 {
+                return Err(NtStatus::ACCESS_VIOLATION);
+            }
+            Ok(NtRequest::SetInformationObject {
+                handle: Handle(a[0]),
+                class: a[1] as u32,
+                data: mem.read_vec(buffer, length)?,
+            })
+        }
+        Sysno::NtLockFile => {
+            // (FileHandle, Event, ApcRoutine, ApcContext, IoStatusBlock,
+            // ByteOffset, Length, Key, FailImmediately, ExclusiveLock)
+            if a[1] != 0 || a[2] != 0 {
+                return Err(NtStatus::NOT_SUPPORTED);
+            }
+            let io_status = io_status_ptr(a[4])?;
+            let (offset, length) = lock_range(mem, a[5], a[6])?;
+            Ok(NtRequest::LockFile {
+                file: Handle(a[0]),
+                io_status,
+                offset,
+                length,
+                key: a[7] as u32,
+                fail_immediately: a[8] as u8 != 0,
+                exclusive: a[9] as u8 != 0,
+            })
+        }
+        Sysno::NtUnlockFile => {
+            // (FileHandle, IoStatusBlock, ByteOffset, Length, Key)
+            let io_status = io_status_ptr(a[1])?;
+            let (offset, length) = lock_range(mem, a[2], a[3])?;
+            Ok(NtRequest::UnlockFile { file: Handle(a[0]), io_status, offset, length, key: a[4] as u32 })
+        }
         _ => Err(NtStatus::NOT_IMPLEMENTED),
     }
+}
+
+/// The `ByteOffset` and `Length` of a lock request: both required.
+fn lock_range(mem: &dyn GuestMemory, offset: u64, length: u64) -> Result<(i64, i64), NtStatus> {
+    if offset == 0 || length == 0 {
+        return Err(NtStatus::ACCESS_VIOLATION);
+    }
+    Ok((mem.read_u64(offset)? as i64, mem.read_u64(length)? as i64))
+}
+
+fn decode_query_directory(
+    a: &[u64],
+    mem: &dyn GuestMemory,
+    limits: &Limits,
+    single_entry: bool,
+    file_name: u64,
+    restart_scan: bool,
+) -> Result<NtRequest, NtStatus> {
+    if a[1] != 0 || a[2] != 0 {
+        return Err(NtStatus::NOT_SUPPORTED);
+    }
+    let io_status = io_status_ptr(a[4])?;
+    let (buffer, length) = (a[5], a[6] as u32);
+    if buffer == 0 {
+        return Err(NtStatus::ACCESS_VIOLATION);
+    }
+    // Entries are 8-byte aligned, starting with the buffer (ULONG probe).
+    if !buffer.is_multiple_of(4) {
+        return Err(NtStatus::DATATYPE_MISALIGNMENT);
+    }
+    let file_name = match file_name {
+        0 => None,
+        p => Some(read_unicode_string(mem, p)?),
+    };
+    Ok(NtRequest::QueryDirectoryFile {
+        file: Handle(a[0]),
+        io_status,
+        buffer: GuestPtr::new(buffer),
+        length: length.min(limits.max_io_len as u32),
+        class: a[7] as u32,
+        single_entry,
+        file_name,
+        restart_scan,
+    })
 }
 
 /// The optional `ByteOffset` and `Key` of a read or write.
@@ -510,6 +726,10 @@ pub fn complete(reply: &NtReply, mem: &dyn GuestMemory) -> Completion {
         }
         // Never returned to guest code; the runtime exits the process.
         NtReply::ExitProcess { .. } => done(NtStatus::SUCCESS),
+        NtReply::Handle { handle, handle_out } => match mem.write_u64(handle_out.addr(), handle.0) {
+            Ok(()) => done(NtStatus::SUCCESS),
+            Err(e) => Completion { status: e.into(), orphan: Some(*handle) },
+        },
     }
 }
 

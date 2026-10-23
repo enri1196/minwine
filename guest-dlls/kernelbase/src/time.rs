@@ -1,0 +1,335 @@
+//! Time (D53): the clocks of `KUSER_SHARED_DATA`, the precise system
+//! time and the performance counter, calendar conversions, and the time
+//! zone, which is always UTC ("Coordinated Universal Time", as Windows
+//! names it; the host's zone is never exposed).
+
+use guest_common::ptr::{self, read_u16, read_u32, read_u64, write_u16, write_u32, write_u64};
+use nt_types::layout::{KUSER_SHARED_DATA, kuser_shared_data as kusd};
+use rtl::time::{self as rt, TimeFields};
+
+use crate::base::{FALSE, TRUE, err, fail};
+use crate::imports;
+
+/// A `KSYSTEM_TIME` of `KUSER_SHARED_DATA`: until `High1Time` and
+/// `High2Time` agree.
+fn ksystem_time(off: usize) -> u64 {
+    let at = KUSER_SHARED_DATA + off as u64;
+    loop {
+        let h1 = ptr::read_u32_volatile(at + kusd::KSYSTEM_TIME_HIGH1 as u64);
+        let lo = ptr::read_u32_volatile(at + kusd::KSYSTEM_TIME_LOW as u64);
+        let h2 = ptr::read_u32_volatile(at + kusd::KSYSTEM_TIME_HIGH2 as u64);
+        if h1 == h2 {
+            return (h1 as u64) << 32 | lo as u64;
+        }
+    }
+}
+
+/// `void GetSystemTimeAsFileTime(LPFILETIME lpSystemTimeAsFileTime)`
+#[unsafe(no_mangle)]
+pub extern "system" fn GetSystemTimeAsFileTime(ft: u64) {
+    write_u64(ft, ksystem_time(kusd::SYSTEM_TIME));
+}
+
+/// `void GetSystemTimePreciseAsFileTime(LPFILETIME lpSystemTimeAsFileTime)`
+#[unsafe(no_mangle)]
+pub extern "system" fn GetSystemTimePreciseAsFileTime(ft: u64) {
+    write_u64(ft, imports::RtlGetSystemTimePrecise());
+}
+
+/// `SYSTEMTIME { wYear, wMonth, wDayOfWeek, wDay, wHour, wMinute, wSecond,
+/// wMilliseconds }`.
+fn write_systemtime(st: u64, f: &TimeFields) {
+    for (i, v) in [f.year, f.month, f.weekday, f.day, f.hour, f.minute, f.second, f.milliseconds].iter().enumerate() {
+        write_u16(st + 2 * i as u64, *v);
+    }
+}
+
+fn read_systemtime(st: u64) -> TimeFields {
+    let g = |i: u64| read_u16(st + 2 * i);
+    TimeFields {
+        year: g(0),
+        month: g(1),
+        weekday: g(2),
+        day: g(3),
+        hour: g(4),
+        minute: g(5),
+        second: g(6),
+        milliseconds: g(7),
+    }
+}
+
+/// `void GetSystemTime(LPSYSTEMTIME lpSystemTime)`
+#[unsafe(no_mangle)]
+pub extern "system" fn GetSystemTime(st: u64) {
+    let t = ksystem_time(kusd::SYSTEM_TIME) as i64;
+    write_systemtime(st, &rt::to_fields(t).unwrap_or_default());
+}
+
+/// `void GetLocalTime(LPSYSTEMTIME lpSystemTime)`: UTC.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetLocalTime(st: u64) {
+    GetSystemTime(st)
+}
+
+/// `BOOL SetSystemTime(const SYSTEMTIME *lpSystemTime)`: not the guest's to set.
+#[unsafe(no_mangle)]
+pub extern "system" fn SetSystemTime(_st: u64) -> u32 {
+    fail(err::PRIVILEGE_NOT_HELD)
+}
+
+/// `BOOL SetLocalTime(const SYSTEMTIME *lpSystemTime)`
+#[unsafe(no_mangle)]
+pub extern "system" fn SetLocalTime(_st: u64) -> u32 {
+    fail(err::PRIVILEGE_NOT_HELD)
+}
+
+/// `DWORD GetTickCount(void)`: milliseconds since process start (D53).
+#[unsafe(no_mangle)]
+pub extern "system" fn GetTickCount() -> u32 {
+    imports::NtGetTickCount()
+}
+
+/// `ULONGLONG GetTickCount64(void)`
+#[unsafe(no_mangle)]
+pub extern "system" fn GetTickCount64() -> u64 {
+    let ticks = ksystem_time(kusd::TICK_COUNT) as u128;
+    let mul = read_u32(KUSER_SHARED_DATA + kusd::TICK_COUNT_MULTIPLIER as u64) as u128;
+    ((ticks * mul) >> 24) as u64
+}
+
+/// `BOOL QueryPerformanceCounter(LARGE_INTEGER *lpPerformanceCount)`
+#[unsafe(no_mangle)]
+pub extern "system" fn QueryPerformanceCounter(counter: u64) -> u32 {
+    crate::base::bool_of(imports::NtQueryPerformanceCounter(counter, 0))
+}
+
+/// `BOOL QueryPerformanceFrequency(LARGE_INTEGER *lpFrequency)`
+#[unsafe(no_mangle)]
+pub extern "system" fn QueryPerformanceFrequency(frequency: u64) -> u32 {
+    write_u64(frequency, read_u64(KUSER_SHARED_DATA + kusd::QPC_FREQUENCY as u64));
+    TRUE
+}
+
+/// `BOOL QueryUnbiasedInterruptTime(PULONGLONG UnbiasedTime)`
+#[unsafe(no_mangle)]
+pub extern "system" fn QueryUnbiasedInterruptTime(t: u64) -> u32 {
+    if t == 0 {
+        return fail(err::INVALID_PARAMETER);
+    }
+    write_u64(t, ksystem_time(kusd::INTERRUPT_TIME));
+    TRUE
+}
+
+/// `BOOL GetSystemTimeAdjustment(PDWORD lpTimeAdjustment, PDWORD lpTimeIncrement,
+/// PBOOL lpTimeAdjustmentDisabled)`
+#[unsafe(no_mangle)]
+pub extern "system" fn GetSystemTimeAdjustment(adj: u64, incr: u64, disabled: u64) -> u32 {
+    write_u32(adj, kusd::TIME_INCREMENT as u32);
+    write_u32(incr, kusd::TIME_INCREMENT as u32);
+    write_u32(disabled, TRUE);
+    TRUE
+}
+
+/// `BOOL FileTimeToSystemTime(const FILETIME *lpFileTime, LPSYSTEMTIME lpSystemTime)`
+#[unsafe(no_mangle)]
+pub extern "system" fn FileTimeToSystemTime(ft: u64, st: u64) -> u32 {
+    match rt::to_fields(read_u64(ft) as i64) {
+        Some(f) => {
+            write_systemtime(st, &f);
+            TRUE
+        }
+        None => fail(err::INVALID_PARAMETER),
+    }
+}
+
+/// `BOOL SystemTimeToFileTime(const SYSTEMTIME *lpSystemTime, LPFILETIME lpFileTime)`
+#[unsafe(no_mangle)]
+pub extern "system" fn SystemTimeToFileTime(st: u64, ft: u64) -> u32 {
+    match rt::from_fields(&read_systemtime(st)) {
+        Some(t) => {
+            write_u64(ft, t as u64);
+            TRUE
+        }
+        None => fail(err::INVALID_PARAMETER),
+    }
+}
+
+/// `BOOL FileTimeToLocalFileTime(const FILETIME *lpFileTime, LPFILETIME lpLocalFileTime)`
+#[unsafe(no_mangle)]
+pub extern "system" fn FileTimeToLocalFileTime(ft: u64, local: u64) -> u32 {
+    write_u64(local, read_u64(ft));
+    TRUE
+}
+
+/// `BOOL LocalFileTimeToFileTime(const FILETIME *lpLocalFileTime, LPFILETIME lpFileTime)`
+#[unsafe(no_mangle)]
+pub extern "system" fn LocalFileTimeToFileTime(local: u64, ft: u64) -> u32 {
+    write_u64(ft, read_u64(local));
+    TRUE
+}
+
+/// `BOOL LocalFileTimeToLocalSystemTime(const TIME_ZONE_INFORMATION *timeZoneInformation,
+/// const FILETIME *localFileTime, SYSTEMTIME *localSystemTime)`
+#[unsafe(no_mangle)]
+pub extern "system" fn LocalFileTimeToLocalSystemTime(_tz: u64, ft: u64, st: u64) -> u32 {
+    FileTimeToSystemTime(ft, st)
+}
+
+/// `BOOL LocalSystemTimeToLocalFileTime(const TIME_ZONE_INFORMATION *timeZoneInformation,
+/// const SYSTEMTIME *localSystemTime, FILETIME *localFileTime)`
+#[unsafe(no_mangle)]
+pub extern "system" fn LocalSystemTimeToLocalFileTime(_tz: u64, st: u64, ft: u64) -> u32 {
+    SystemTimeToFileTime(st, ft)
+}
+
+/// `LONG CompareFileTime(const FILETIME *lpFileTime1, const FILETIME *lpFileTime2)`
+#[unsafe(no_mangle)]
+pub extern "system" fn CompareFileTime(a: u64, b: u64) -> i32 {
+    match read_u64(a).cmp(&read_u64(b)) {
+        core::cmp::Ordering::Less => -1,
+        core::cmp::Ordering::Equal => 0,
+        core::cmp::Ordering::Greater => 1,
+    }
+}
+
+/// `BOOL DosDateTimeToFileTime(WORD wFatDate, WORD wFatTime, LPFILETIME lpFileTime)`
+#[unsafe(no_mangle)]
+pub extern "system" fn DosDateTimeToFileTime(date: u16, time: u16, ft: u64) -> u32 {
+    let f = TimeFields {
+        year: 1980 + (date >> 9),
+        month: (date >> 5) & 0xF,
+        day: date & 0x1F,
+        hour: time >> 11,
+        minute: (time >> 5) & 0x3F,
+        second: 2 * (time & 0x1F),
+        milliseconds: 0,
+        weekday: 0,
+    };
+    match rt::from_fields(&f) {
+        Some(t) => {
+            write_u64(ft, t as u64);
+            TRUE
+        }
+        None => fail(err::INVALID_PARAMETER),
+    }
+}
+
+/// `BOOL FileTimeToDosDateTime(const FILETIME *lpFileTime, LPWORD lpFatDate, LPWORD lpFatTime)`:
+/// 1980 to 2107 only.
+#[unsafe(no_mangle)]
+pub extern "system" fn FileTimeToDosDateTime(ft: u64, date: u64, time: u64) -> u32 {
+    let Some(f) = rt::to_fields(read_u64(ft) as i64) else { return fail(err::INVALID_PARAMETER) };
+    if !(1980..=2107).contains(&f.year) {
+        return fail(err::INVALID_PARAMETER);
+    }
+    write_u16(date, (f.year - 1980) << 9 | f.month << 5 | f.day);
+    write_u16(time, f.hour << 11 | f.minute << 5 | (f.second / 2));
+    TRUE
+}
+
+/// "Coordinated Universal Time", the standard and daylight name of UTC.
+fn utc_name(at: u64) {
+    ptr::fill(at, 64, 0);
+    for (i, c) in "Coordinated Universal Time".encode_utf16().enumerate() {
+        write_u16(at + 2 * i as u64, c);
+    }
+}
+
+/// `TIME_ZONE_INFORMATION` for UTC: bias 0, no daylight time.
+fn fill_tz(tz: u64) {
+    ptr::fill(tz, 172, 0);
+    utc_name(tz + 4);
+    utc_name(tz + 88);
+}
+
+/// `TIME_ZONE_ID_UNKNOWN`: no daylight saving time.
+const TIME_ZONE_ID_UNKNOWN: u32 = 0;
+
+/// `DWORD GetTimeZoneInformation(LPTIME_ZONE_INFORMATION lpTimeZoneInformation)`
+#[unsafe(no_mangle)]
+pub extern "system" fn GetTimeZoneInformation(tz: u64) -> u32 {
+    fill_tz(tz);
+    TIME_ZONE_ID_UNKNOWN
+}
+
+/// `DWORD GetDynamicTimeZoneInformation(PDYNAMIC_TIME_ZONE_INFORMATION pTimeZoneInformation)`:
+/// key `UTC`.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetDynamicTimeZoneInformation(dtz: u64) -> u32 {
+    fill_tz(dtz);
+    ptr::fill(dtz + 172, 260, 0);
+    for (i, c) in "UTC".encode_utf16().enumerate() {
+        write_u16(dtz + 172 + 2 * i as u64, c);
+    }
+    TIME_ZONE_ID_UNKNOWN
+}
+
+/// `BOOL GetTimeZoneInformationForYear(USHORT wYear, PDYNAMIC_TIME_ZONE_INFORMATION pdtzi,
+/// LPTIME_ZONE_INFORMATION ptzi)`
+#[unsafe(no_mangle)]
+pub extern "system" fn GetTimeZoneInformationForYear(_year: u16, _dtz: u64, tz: u64) -> u32 {
+    fill_tz(tz);
+    TRUE
+}
+
+/// `BOOL SetTimeZoneInformation(const TIME_ZONE_INFORMATION *lpTimeZoneInformation)`
+#[unsafe(no_mangle)]
+pub extern "system" fn SetTimeZoneInformation(_tz: u64) -> u32 {
+    fail(err::PRIVILEGE_NOT_HELD)
+}
+
+/// `BOOL SetDynamicTimeZoneInformation(const DYNAMIC_TIME_ZONE_INFORMATION *lpTimeZoneInformation)`
+#[unsafe(no_mangle)]
+pub extern "system" fn SetDynamicTimeZoneInformation(_tz: u64) -> u32 {
+    fail(err::PRIVILEGE_NOT_HELD)
+}
+
+/// Shift a `SYSTEMTIME` by `minutes`.
+fn shift(src: u64, dst: u64, minutes: i64) -> u32 {
+    let Some(t) = rt::from_fields(&read_systemtime(src)) else { return fail(err::INVALID_PARAMETER) };
+    match rt::to_fields(t + minutes * 60 * rt::TICKS_PER_SECOND) {
+        Some(f) => {
+            write_systemtime(dst, &f);
+            TRUE
+        }
+        None => fail(err::INVALID_PARAMETER),
+    }
+}
+
+/// The bias of a `TIME_ZONE_INFORMATION` (NULL: the current zone, UTC):
+/// `Bias + StandardBias`. Daylight saving rules are not applied.
+fn bias(tz: u64) -> i64 {
+    if tz == 0 { 0 } else { read_u32(tz) as i32 as i64 + read_u32(tz + 84) as i32 as i64 }
+}
+
+/// `BOOL SystemTimeToTzSpecificLocalTime(const TIME_ZONE_INFORMATION *lpTimeZoneInformation,
+/// const SYSTEMTIME *lpUniversalTime, LPSYSTEMTIME lpLocalTime)`
+#[unsafe(no_mangle)]
+pub extern "system" fn SystemTimeToTzSpecificLocalTime(tz: u64, utc: u64, local: u64) -> u32 {
+    shift(utc, local, -bias(tz))
+}
+
+/// `BOOL SystemTimeToTzSpecificLocalTimeEx(const DYNAMIC_TIME_ZONE_INFORMATION *, ...)`
+#[unsafe(no_mangle)]
+pub extern "system" fn SystemTimeToTzSpecificLocalTimeEx(tz: u64, utc: u64, local: u64) -> u32 {
+    shift(utc, local, -bias(tz))
+}
+
+/// `BOOL TzSpecificLocalTimeToSystemTime(const TIME_ZONE_INFORMATION *lpTimeZoneInformation,
+/// const SYSTEMTIME *lpLocalTime, LPSYSTEMTIME lpUniversalTime)`
+#[unsafe(no_mangle)]
+pub extern "system" fn TzSpecificLocalTimeToSystemTime(tz: u64, local: u64, utc: u64) -> u32 {
+    shift(local, utc, bias(tz))
+}
+
+/// `BOOL TzSpecificLocalTimeToSystemTimeEx(...)`
+#[unsafe(no_mangle)]
+pub extern "system" fn TzSpecificLocalTimeToSystemTimeEx(tz: u64, local: u64, utc: u64) -> u32 {
+    shift(local, utc, bias(tz))
+}
+
+/// `BOOLEAN IsTimeZoneRedirectionEnabled(void)`
+#[unsafe(no_mangle)]
+pub extern "system" fn IsTimeZoneRedirectionEnabled() -> u8 {
+    FALSE as u8
+}

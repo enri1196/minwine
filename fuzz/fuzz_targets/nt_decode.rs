@@ -73,6 +73,13 @@ fuzz_target!(|data: &[u8]| {
             let reply = NtReply::Created { handle: nt_types::Handle(16), handle_out: cf.handle_out, io_status: cf.io_status, information: 2 };
             let _ = nt_abi::complete(&reply, &mem);
         }
+        Ok(NtRequest::QueryDirectoryFile { io_status, buffer, length, .. }) => {
+            let data = vec![0xA5; (length as usize).min(96)];
+            let _ = nt_abi::complete(&NtReply::io_data(NtStatus::SUCCESS, buffer, data, io_status), &mem);
+        }
+        Ok(NtRequest::DuplicateObject { target_out: Some(handle_out), .. }) => {
+            let _ = nt_abi::complete(&NtReply::Handle { handle: nt_types::Handle(20), handle_out }, &mem);
+        }
         Ok(_) | Err(_) => {}
     }
     if let Ok(nt_abi::local::LocalRequest::QueryVirtualMemory { buffer, return_length, .. }) =

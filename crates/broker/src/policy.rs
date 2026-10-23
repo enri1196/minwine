@@ -18,8 +18,12 @@ pub enum Request<'a> {
     /// A decoded call that names no path.
     Call(&'a NtRequest),
     /// A file open, after normalization: the canonical path, the access it
-    /// asks for (generic rights mapped) and the create disposition.
+    /// asks for (generic rights mapped) and the create disposition. Path
+    /// queries (`NtQueryAttributesFile`) and `NtDeleteFile` arrive as opens
+    /// with the access they need.
     Open { path: &'a NtPath, access: u32, disposition: u32 },
+    /// A rename (`FileRenameInformation`), both paths normalized.
+    Rename { from: &'a NtPath, to: &'a NtPath },
 }
 
 pub trait Policy: Send + std::fmt::Debug {

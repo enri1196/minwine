@@ -4,7 +4,7 @@ use std::fmt;
 
 use crate::mm;
 
-// `minwine_call_entry(entry, stack_top, a1, a2, a3) -> u64`, SysV ABI.
+// `minwine_call_entry(entry, stack_top, a1, a2, a3, rearm) -> u64`, SysV ABI.
 //
 // Saves the host stack pointer in R12 (callee-saved under both ABIs) and in
 // the thread's entry-frame slot, switches to the guest stack, leaves 32
@@ -21,6 +21,12 @@ use crate::mm;
 //
 // The slot holds the previous value while a call is in progress, so calls
 // nest (M4 calls DllMain from inside a gate call).
+//
+// The gate's host-stack slot (`minwine_gate_stack`, `crate::gate`) is saved
+// in the frame too and restored on both ways out. With `rearm` set (R9),
+// the slot is pointed just below this frame for the duration of the call,
+// so the guest code may call the gate again: the nested gate call runs on
+// the rest of the host gate stack (D52).
 core::arch::global_asm!(
     ".section .tbss,\"awT\",@nobits",
     ".p2align 3",
@@ -48,8 +54,16 @@ core::arch::global_asm!(
     ".cfi_offset r12, -32",
     "mov rax, qword ptr [rip + minwine_entry_frame@GOTTPOFF]",
     "push qword ptr fs:[rax]",
+    "mov r10, qword ptr [rip + minwine_gate_stack@GOTTPOFF]",
+    "push qword ptr fs:[r10]",
     "mov qword ptr fs:[rax], rsp",
     "mov r12, rsp",
+    "test r9, r9",
+    "jz 3f",
+    "lea r11, [rsp - 64]",
+    "and r11, -16",
+    "mov qword ptr fs:[r10], r11",
+    "3:",
     "mov rax, rdi",
     "xchg rcx, rdx",
     "mov rsp, rsi",
@@ -60,6 +74,9 @@ core::arch::global_asm!(
     ".globl minwine_entry_epilogue",
     ".hidden minwine_entry_epilogue",
     "minwine_entry_epilogue:",
+    "mov rcx, qword ptr [rip + minwine_gate_stack@GOTTPOFF]",
+    "pop rdx",
+    "mov qword ptr fs:[rcx], rdx",
     "mov rcx, qword ptr [rip + minwine_entry_frame@GOTTPOFF]",
     "pop rdx",
     "mov qword ptr fs:[rcx], rdx",
@@ -90,7 +107,7 @@ core::arch::global_asm!(
 );
 
 unsafe extern "sysv64" {
-    fn minwine_call_entry(entry: u64, stack_top: u64, a1: u64, a2: u64, a3: u64) -> u64;
+    fn minwine_call_entry(entry: u64, stack_top: u64, a1: u64, a2: u64, a3: u64, rearm: u64) -> u64;
 }
 
 /// How a call into guest code ended.
@@ -134,7 +151,21 @@ impl GuestReturn {
 pub unsafe fn call_entry(entry: u64, stack_top: u64, args: [u64; 3]) -> GuestReturn {
     // SAFETY: the caller upholds the contract above, which is exactly what
     // `minwine_call_entry` needs.
-    let v = unsafe { minwine_call_entry(entry, stack_top, args[0], args[1], args[2]) };
+    let v = unsafe { minwine_call_entry(entry, stack_top, args[0], args[1], args[2], 0) };
+    GuestReturn::from_raw(v)
+}
+
+/// [`call_entry`] from inside a gate call, with the gate re-armed below the
+/// current host frame so the guest code can make gate calls of its own
+/// (`crate::gate::call_nested`).
+///
+/// # Safety
+///
+/// As for [`call_entry`], and the caller runs on the host gate stack with
+/// enough of it left below the current frame for the nested gate calls.
+pub(crate) unsafe fn call_entry_rearmed(entry: u64, stack_top: u64, args: [u64; 3]) -> GuestReturn {
+    // SAFETY: the caller upholds the contract above.
+    let v = unsafe { minwine_call_entry(entry, stack_top, args[0], args[1], args[2], 1) };
     GuestReturn::from_raw(v)
 }
 
@@ -161,6 +192,20 @@ impl fmt::Display for EntryError {
 
 impl std::error::Error for EntryError {}
 
+/// The address clauses of [`call_entry`]'s contract: `entry` and the stack
+/// (with its 32 bytes of shadow space) lie in the claimed guest range, and
+/// the stack top is 16-byte aligned.
+pub(crate) fn check_entry(entry: u64, stack_top: u64) -> Result<(), EntryError> {
+    let (start, end) = mm::guest_range().ok_or(EntryError::NoGuestRange)?;
+    if !(start..end).contains(&entry) {
+        return Err(EntryError::EntryOutsideGuest(entry));
+    }
+    if !stack_top.is_multiple_of(16) || stack_top > end || stack_top < start + 32 {
+        return Err(EntryError::BadStack(stack_top));
+    }
+    Ok(())
+}
+
 /// Check the address clauses of [`call_entry`]'s contract, then call it.
 ///
 /// A guest page that is unmapped or has the wrong protection faults inside
@@ -169,14 +214,7 @@ impl std::error::Error for EntryError {}
 /// guest execution away from host memory. The ABI clause remains a trust
 /// assumption (see [`call_entry`]).
 pub fn enter_guest(entry: u64, stack_top: u64, args: [u64; 3]) -> Result<GuestReturn, EntryError> {
-    let (start, end) = mm::guest_range().ok_or(EntryError::NoGuestRange)?;
-    if !(start..end).contains(&entry) {
-        return Err(EntryError::EntryOutsideGuest(entry));
-    }
-    // The 32 bytes of shadow space must lie in the range too.
-    if !stack_top.is_multiple_of(16) || stack_top > end || stack_top < start + 32 {
-        return Err(EntryError::BadStack(stack_top));
-    }
+    check_entry(entry, stack_top)?;
     // SAFETY: `entry` and `stack_top` lie in the claimed guest range, where
     // no Rust object lives, and the stack is 16-byte aligned (clauses 1 and
     // 2, as far as they can be checked; a bad mapping faults in the guest).

@@ -46,10 +46,9 @@ pub const BASE_ENVIRONMENT: [(&str, &str); 13] = [
     ("windir", SYSTEM_ROOT),
 ];
 
-/// Reject images that cannot be loaded yet, before anything is mapped:
-/// managed (.NET) images (plan §1) and static TLS (M4, D29). `dll` says
-/// whether a DLL or an executable is expected. Imports are allowed from M3:
-/// the runtime binds them against DLLs from `C:\Windows\System32` (D46).
+/// Reject images that cannot be loaded, before anything is mapped: managed
+/// (.NET) images (plan §1), and an executable where a DLL is expected or the
+/// other way round. Static TLS is supported from M4 (D29 is superseded).
 pub fn check_image(image: &Image, name: &str, dll: bool) -> Result<(), LoadError> {
     match (dll, image.is_dll) {
         (false, true) => return Err(LoadError::NotAnExecutable),
@@ -58,9 +57,6 @@ pub fn check_image(image: &Image, name: &str, dll: bool) -> Result<(), LoadError
     }
     if image.dirs.clr.is_some() {
         return Err(LoadError::Managed);
-    }
-    if image.dirs.tls.is_some() {
-        return Err(LoadError::StaticTlsUnsupported);
     }
     Ok(())
 }
@@ -334,7 +330,7 @@ pub struct TebInfo {
 }
 
 /// The TEB ([`teb::ALLOC_SIZE`] bytes). `ThreadLocalStoragePointer` is NULL
-/// in M2: images with static TLS are refused until M4 (D29).
+/// here; the runtime sets it when it lays out static TLS (M4).
 pub fn teb(info: &TebInfo) -> Vec<u8> {
     let mut b = vec![0u8; teb::ALLOC_SIZE];
     put64(&mut b, teb::STACK_BASE, info.stack_base);
@@ -350,7 +346,8 @@ pub fn teb(info: &TebInfo) -> Vec<u8> {
 
 /// The `KUSER_SHARED_DATA` page: the static fields only. Version 10.0.19045
 /// (D9), a workstation product on AMD64, and `NtSystemRoot` `C:\Windows`.
-/// The time fields stay zero until time is implemented (M4).
+/// The time and processor-feature fields are the runtime's, which keeps
+/// them live (`runtime::clock`, D53).
 pub fn kuser_shared_data() -> Vec<u8> {
     let mut b = vec![0u8; layout::PAGE_SIZE as usize];
     put16(&mut b, kusd::IMAGE_NUMBER_LOW, kusd::MACHINE_AMD64);

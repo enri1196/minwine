@@ -1,16 +1,24 @@
-//! The handle table (plan M3).
+//! The handle table (plan M3, M4).
 //!
 //! - Values are multiples of 4 starting at 4. As on Windows, the low two
 //!   bits of a handle value are tag bits and are ignored on lookup.
 //! - `-1` (current process) and `-2` (current thread) are pseudo-handles and
 //!   are interpreted by the handlers, not stored here. Every other negative
 //!   value is `STATUS_INVALID_HANDLE`.
-//! - Each entry stores the object and the access granted when it was opened.
-//!   Handlers check the granted access, and return
-//!   `STATUS_OBJECT_TYPE_MISMATCH` for the wrong kind of object.
+//! - Each entry stores the object, the access granted when it was opened,
+//!   and its handle flags (inherit, protect from close). Handlers check the
+//!   granted access, and return `STATUS_OBJECT_TYPE_MISMATCH` for the wrong
+//!   kind of object.
+//! - Duplicated handles share one object (M4): a file's position, its
+//!   directory scan and its delete-on-close state belong to the file
+//!   object, as on Windows.
 //! - The table is bounded (plan §8, invariant 5).
 
 use std::fs::File;
+use std::os::fd::AsFd;
+use std::os::unix::fs::MetadataExt;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 use nt_types::file::access as a;
 use nt_types::{Handle, NtStatus};
@@ -44,32 +52,124 @@ pub enum StdStream {
     Stderr,
 }
 
+/// One entry of a directory scan: a validated name and its metadata.
+#[derive(Debug)]
+pub struct DirEntry {
+    pub name: String,
+    pub meta: std::fs::Metadata,
+}
+
+/// The state of `NtQueryDirectoryFile` on a directory handle: the
+/// matching entries, sorted, and how many were returned.
+#[derive(Debug, Default)]
+pub struct DirScan {
+    pub entries: Vec<DirEntry>,
+    pub next: usize,
+}
+
+/// Where a file lives on the host, for delete and rename: its directory
+/// and its host name there.
+#[derive(Debug)]
+pub struct HostName {
+    pub parent: File,
+    pub name: Vec<u8>,
+}
+
 /// A host file or directory opened through the virtual FS.
 #[derive(Debug)]
 pub struct FileObject {
     pub file: File,
-    /// The normalized path it was opened by: the base for relative opens.
-    pub path: NtPath,
+    /// The normalized path it was opened by (renames update it): the base
+    /// for relative opens.
+    pub path: Mutex<NtPath>,
     pub is_dir: bool,
     /// The file pointer. All files are synchronous (plan M3), so the I/O
-    /// manager's per-handle position applies.
-    pub position: u64,
+    /// manager's per-object position applies.
+    pub position: AtomicU64,
+    /// The create options `FileModeInformation` reports.
+    pub mode: u32,
+    /// Set when the open may delete or rename (DELETE access, or
+    /// delete-on-close).
+    pub host: Mutex<Option<HostName>>,
+    /// `FILE_DELETE_ON_CLOSE`, or a disposition set without POSIX
+    /// semantics: unlinked when the last handle closes.
+    pub delete_on_close: AtomicBool,
+    pub scan: Mutex<Option<DirScan>>,
+}
+
+impl FileObject {
+    pub fn new(file: File, path: NtPath, is_dir: bool, mode: u32, host: Option<HostName>) -> Self {
+        FileObject {
+            file,
+            path: Mutex::new(path),
+            is_dir,
+            position: AtomicU64::new(0),
+            mode,
+            host: Mutex::new(host),
+            delete_on_close: AtomicBool::new(false),
+            scan: Mutex::new(None),
+        }
+    }
+
+    pub fn position(&self) -> u64 {
+        self.position.load(Ordering::Relaxed)
+    }
+
+    pub fn set_position(&self, p: u64) {
+        self.position.store(p, Ordering::Relaxed)
+    }
+
+    /// The current path.
+    pub fn nt_path(&self) -> NtPath {
+        self.path.lock().unwrap_or_else(|p| p.into_inner()).clone()
+    }
+}
+
+impl Drop for FileObject {
+    fn drop(&mut self) {
+        if !self.delete_on_close.load(Ordering::Relaxed) {
+            return;
+        }
+        let host = self.host.lock().unwrap_or_else(|p| p.into_inner());
+        let Some(h) = host.as_ref() else { return };
+        // Only if the name still refers to this file: something else may
+        // have been renamed over it since.
+        let (Ok(mine), Ok(there)) = (self.file.metadata(), sys::fs::stat_in(h.parent.as_fd(), &h.name)) else {
+            return;
+        };
+        if (mine.dev(), mine.ino()) == (there.dev(), there.ino()) {
+            let _ = sys::fs::unlink_in(h.parent.as_fd(), &h.name, self.is_dir);
+        }
+    }
 }
 
 /// Objects a handle can refer to. Grows with the milestones (files in M3,
 /// events/mutexes/semaphores/threads in M6).
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum Object {
     StdStream(StdStream),
-    File(FileObject),
+    File(Arc<FileObject>),
     /// `\Device\Null`.
     NullDevice,
+    /// A real handle to the current process or its main thread, from
+    /// duplicating a pseudo-handle (M4).
+    Process,
+    Thread,
 }
+
+/// `PROCESS_ALL_ACCESS` and `THREAD_ALL_ACCESS` (10.0.19045).
+pub const PROCESS_ALL_ACCESS: u32 = 0x001F_FFFF;
+pub const THREAD_ALL_ACCESS: u32 = 0x001F_FFFF;
 
 #[derive(Debug)]
 pub struct Entry {
     pub object: Object,
     pub access: Access,
+    /// `HANDLE_FLAG_INHERIT`: recorded, meaningless without child
+    /// processes.
+    pub inherit: bool,
+    /// `HANDLE_FLAG_PROTECT_FROM_CLOSE`: `NtClose` refuses it.
+    pub protect: bool,
 }
 
 #[derive(Debug)]
@@ -95,6 +195,10 @@ impl HandleTable {
 
     /// Insert an object, returning the lowest free handle value.
     pub fn insert(&mut self, object: Object, access: Access) -> Result<Handle, NtStatus> {
+        self.insert_entry(Entry { object, access, inherit: false, protect: false })
+    }
+
+    pub fn insert_entry(&mut self, entry: Entry) -> Result<Handle, NtStatus> {
         if self.live >= self.limit {
             return Err(NtStatus::INSUFFICIENT_RESOURCES);
         }
@@ -105,7 +209,7 @@ impl HandleTable {
                 self.slots.len() - 1
             }
         };
-        self.slots[i] = Some(Entry { object, access });
+        self.slots[i] = Some(entry);
         self.live += 1;
         Ok(Handle((i as u64 + 1) * 4))
     }

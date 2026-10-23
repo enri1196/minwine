@@ -1,38 +1,158 @@
-//! The module loader of the guest process (plan M3, D46).
+//! The module loader of the guest process (plan M3, M4; D46, D55).
 //!
-//! - ntdll is always loaded, then the exe, whose static imports are bound
-//!   against DLLs loaded from `C:\Windows\System32` (our guest DLLs). DLLs
-//!   next to the exe, `DllMain` and static TLS arrive in M4.
-//! - `LdrLoadDll`, `LdrGetDllHandle` and `LdrGetProcedureAddress` are
-//!   answered from the same module table. Forwarders to a DLL that is not
-//!   loaded load it, as on Windows.
+//! - ntdll is always loaded, then the exe. A DLL named without a path, by
+//!   a static import or `LdrLoadDll`, is looked for in `C:\app`, then in
+//!   `C:\Windows\System32`. API set hosts come from System32 only, as
+//!   Windows loads them from the system directory. A load either completes,
+//!   with every import bound, or leaves nothing behind.
+//! - Every module gets an `LDR_DATA_TABLE_ENTRY` in a region the runtime
+//!   owns, chained into the PEB's three lists ([`loader::ldr`]). This table
+//!   stays the authority; the lists are never read back.
+//! - Static TLS: each module with a TLS directory gets an index, written to
+//!   its `_tls_index` slot, and a block for the main thread in the array
+//!   `ThreadLocalStoragePointer` points at (M6 adds the other threads).
+//! - A missing export of a static import binds to a fail-closed thunk; a
+//!   missing statically imported DLL listed in `docs/known-dlls.txt` is
+//!   synthesized ([`loader::thunks`]). `LdrLoadDll` and
+//!   `LdrGetProcedureAddress` never produce either.
+//! - `DllMain` and the TLS callbacks are guest code: this module only says
+//!   what to call ([`InitStep`]), in initialization order, and the runtime
+//!   calls it (`crate::dispatch`) without holding the module lock.
+//! - Reference counts: modules loaded with the process are pinned; a
+//!   dynamic load counts one reference for the caller and one per importer,
+//!   and `LdrUnloadDll` unloads a module and the dependencies it alone held.
 //!
-//! Image bytes come from the broker ([`ModuleEnv::read_system32`]), never
-//! from host files. A load either completes, with every import bound, or
-//! leaves nothing behind.
+//! Image bytes come from the broker ([`ModuleEnv::read_file`]), never from
+//! host files.
 
-use loader::{LoadError, MAX_FORWARDER_DEPTH, MAX_MODULES, Module, ModuleTable, apiset, module_key};
+use loader::ldr::{self, EntryInfo, List};
+use loader::{LoadError, MAX_FORWARDER_DEPTH, MAX_MODULES, Module, ModuleTable, apiset, module_key, thunks};
 use nt_types::NtStatus;
+use nt_types::layout::{PAGE_SIZE, ldr_data_table_entry as le, peb_ldr_data as pl, teb};
 use pe::{Image, Symbol};
 
 use crate::RunError;
 use crate::process::{reserve_image, write_image};
-use crate::vm::{Host, Vm};
+use crate::vm::{Host, MemType, Protect, Vm, VmError};
 
-/// The NT path of the system directory.
+/// The NT paths of the directories DLLs are searched in.
+pub const APP: &str = r"\??\C:\app\";
 pub const SYSTEM32: &str = r"\??\C:\Windows\System32\";
 
-/// `STATUS_ENTRYPOINT_NOT_FOUND`.
-const ENTRYPOINT_NOT_FOUND: NtStatus = NtStatus(0xC000_0139);
+/// The syscall number the fail-closed thunks call (D54).
+const THUNK_SYSNO: u32 = nt_types::Sysno::MinwineFailClosedThunk as u32;
+
+/// Most fail-closed thunks in a process (plan §8, invariant 5).
+pub const MAX_THUNKS: usize = 1 << 16;
+
+/// Largest TLS block of one module (template plus zero fill).
+pub const MAX_TLS_BLOCK: u64 = 16 << 20;
+
+/// `DLL_PROCESS_DETACH`, `DLL_PROCESS_ATTACH`.
+pub const DLL_PROCESS_DETACH: u64 = 0;
+pub const DLL_PROCESS_ATTACH: u64 = 1;
 
 /// What the loader needs from the process.
 pub trait ModuleEnv {
     type H: Host;
-    /// The bytes of `C:\Windows\System32\<name>`, through the broker.
-    fn read_system32(&mut self, name: &str) -> Result<Vec<u8>, NtStatus>;
+    /// The bytes of the file at an NT path, through the broker.
+    fn read_file(&mut self, nt_path: &str) -> Result<Vec<u8>, NtStatus>;
     /// Run `f` on the VA manager. Not called while a broker call is in
     /// progress, so implementations may lock.
     fn vm<R>(&mut self, f: impl FnOnce(&mut Vm<Self::H>) -> R) -> R;
+}
+
+/// Where a DLL named without a path is looked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Search {
+    pub app: bool,
+    pub system32: bool,
+}
+
+impl Search {
+    /// `C:\app`, then `C:\Windows\System32`.
+    pub const DEFAULT: Search = Search { app: true, system32: true };
+    pub const SYSTEM32: Search = Search { app: false, system32: true };
+
+    /// The `LOAD_LIBRARY_SEARCH_*` flags `LdrLoadDll` gets in its search
+    /// path argument: application directory (0x200), System32 (0x800),
+    /// default directories (0x1000). Without one of those, the default
+    /// order. `LOAD_LIBRARY_SEARCH_USER_DIRS` adds nothing: there is no way
+    /// to add a directory yet.
+    pub fn from_flags(flags: u32) -> Search {
+        let app = flags & 0x200 != 0;
+        let system32 = flags & 0x800 != 0;
+        if flags & 0x1000 != 0 || !(app || system32) { Search::DEFAULT } else { Search { app, system32 } }
+    }
+}
+
+/// A DLL `LdrLoadDll` should load.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Request {
+    /// A file name, searched for.
+    Name(String),
+    /// A full path: its NT path and its DOS path.
+    Path { nt: String, dos: String },
+}
+
+impl Request {
+    /// The module key of the file it names.
+    pub fn key(&self) -> String {
+        match self {
+            Request::Name(n) => module_key(n),
+            Request::Path { dos, .. } => module_key(dos.rsplit('\\').next().unwrap_or(dos)),
+        }
+    }
+}
+
+/// Parse the name `LdrLoadDll` received: a file name, or an absolute path
+/// (`C:\...`, `\\?\C:\...` or `\??\C:\...`). A relative path is resolved by
+/// kernelbase before it gets here, so it is not found.
+pub fn parse_request(name: &str) -> Result<Request, LoadError> {
+    let not_found = || LoadError::DllNotFound(name.to_string());
+    let name = name.replace('/', "\\");
+    if !name.contains('\\') {
+        loader::process::image_path(&name).map_err(|_| not_found())?;
+        return Ok(Request::Name(name));
+    }
+    let dos = name.strip_prefix(r"\??\").or_else(|| name.strip_prefix(r"\\?\")).unwrap_or(&name);
+    let b = dos.as_bytes();
+    if b.len() < 4 || !b[0].is_ascii_alphabetic() || b[1] != b':' || b[2] != b'\\' {
+        return Err(not_found());
+    }
+    let file = dos.rsplit('\\').next().unwrap_or("");
+    loader::process::image_path(file).map_err(|_| not_found())?;
+    if dos.split('\\').any(|c| c.is_empty() || c == "." || c == "..") {
+        return Err(not_found());
+    }
+    Ok(Request::Path { nt: format!(r"\??\{dos}"), dos: dos.to_string() })
+}
+
+/// The guest-visible status for a failed load.
+pub fn status_of(e: &RunError) -> NtStatus {
+    match e {
+        RunError::Load(l) => match l {
+            LoadError::DllNotFound(_) | LoadError::ApiSetNoHost(_) => NtStatus::DLL_NOT_FOUND,
+            LoadError::ExportNotFound { symbol: Symbol::Ordinal(_), .. } => NtStatus::ORDINAL_NOT_FOUND,
+            LoadError::ExportNotFound { .. } | LoadError::ForwarderTooDeep { .. } => NtStatus::ENTRYPOINT_NOT_FOUND,
+            LoadError::TooManyModules => NtStatus::INSUFFICIENT_RESOURCES,
+            _ => NtStatus::INVALID_IMAGE_FORMAT,
+        },
+        RunError::Vm { .. } => NtStatus::NO_MEMORY,
+        RunError::Status { status, .. } => *status,
+        _ => NtStatus::UNSUCCESSFUL,
+    }
+}
+
+/// A module's static TLS.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TlsInfo {
+    pub index: u32,
+    /// The initialized part of each thread's block.
+    template: Vec<u8>,
+    zero_fill: u32,
+    /// The main thread's block, once there is a TEB.
+    block: Option<u64>,
 }
 
 /// A mapped module.
@@ -44,54 +164,126 @@ pub struct LoadedModule {
     pub size: u64,
     /// The entry point, if the image has one.
     pub entry: Option<u64>,
+    /// The DOS path it was loaded from.
+    pub path: String,
+    pub is_exe: bool,
+    /// A stand-in for a missing known DLL (no image, no exports).
+    pub synthetic: bool,
+    /// The modules it imports (keys).
+    pub deps: Vec<String>,
+    pub tls: Option<TlsInfo>,
+    pub tls_callbacks: Vec<u64>,
+    pub refs: u32,
+    pub pinned: bool,
+    /// Initialization done: `DllMain(PROCESS_ATTACH)` returned TRUE, or
+    /// there was nothing to call.
+    pub attached: bool,
+    /// Initialization in progress: a `DllMain` that loads its own DLL gets
+    /// the handle, not a second call.
+    pub initializing: bool,
+    /// `LdrDisableThreadCalloutsForDll` (M6 skips its thread notifications).
+    pub thread_calls: bool,
+    slot: usize,
+}
+
+/// One module's initialization or detach: its TLS callbacks, then its
+/// `DllMain` (for DLLs).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InitStep {
+    pub name: String,
+    pub base: u64,
+    pub callbacks: Vec<u64>,
+    /// `DllMain`; `None` for the exe and for DLLs without an entry point.
+    pub entry: Option<u64>,
+}
+
+/// The region holding `PEB_LDR_DATA` and the entries.
+#[derive(Debug)]
+struct LdrRegion {
+    base: u64,
+    slots: Vec<bool>,
+}
+
+impl LdrRegion {
+    /// `PEB_LDR_DATA` gets the first page, the entries the rest.
+    const HEADER: u64 = PAGE_SIZE;
+    const SIZE: u64 = Self::HEADER + (MAX_MODULES * ldr::SLOT_SIZE) as u64;
+
+    fn slot_addr(&self, i: usize) -> u64 {
+        self.base + Self::HEADER + (i * ldr::SLOT_SIZE) as u64
+    }
+}
+
+/// Regions of fail-closed thunks: the common stub, then 16-byte thunks.
+#[derive(Debug, Default)]
+struct ThunkPool {
+    /// (base, thunks used) per region.
+    regions: Vec<(u64, usize)>,
+    /// `dll!Function` per thunk id.
+    names: Vec<String>,
+}
+
+impl ThunkPool {
+    const REGION: u64 = 0x1_0000;
+    const PER_REGION: usize = (Self::REGION as usize - thunks::STUB_SIZE) / thunks::THUNK_SIZE;
+
+    fn get<H: Host>(&mut self, vm: &mut Vm<H>, name: String) -> Result<u64, VmError> {
+        if self.names.len() >= MAX_THUNKS {
+            return Err(VmError::NoMemory { size: thunks::THUNK_SIZE as u64 });
+        }
+        if self.regions.last().is_none_or(|r| r.1 >= Self::PER_REGION) {
+            let b = vm.reserve(None, Self::REGION, MemType::Private, Protect::ReadWrite)?;
+            vm.commit(b, Self::REGION, Protect::ReadWrite)?;
+            vm.write(b, &thunks::stub(THUNK_SYSNO))?;
+            vm.protect(b, Self::REGION, Protect::ExecuteRead)?;
+            self.regions.push((b, 0));
+        }
+        let id = self.names.len() as u32;
+        let (base, used) = self.regions.last_mut().expect("a region");
+        let at = *base + (thunks::STUB_SIZE + *used * thunks::THUNK_SIZE) as u64;
+        let page = at & !(PAGE_SIZE - 1);
+        // Written while read-write, then executable again: never both.
+        vm.protect(page, PAGE_SIZE, Protect::ReadWrite)?;
+        let w = vm.write(at, &thunks::thunk(at, *base, id));
+        vm.protect(page, PAGE_SIZE, Protect::ExecuteRead)?;
+        w?;
+        *used += 1;
+        self.names.push(name);
+        Ok(at)
+    }
 }
 
 /// The modules of the process.
 #[derive(Debug, Default)]
 pub struct Modules {
     table: ModuleTable,
+    /// In load order.
     loaded: Vec<LoadedModule>,
+    /// Keys, in initialization order (the exe is not in it).
+    init_order: Vec<String>,
+    ldr: Option<LdrRegion>,
+    thunks: ThunkPool,
+    /// TLS indexes in use.
+    tls_used: Vec<bool>,
+    /// The main thread's TEB and its TLS pointer array.
+    main_teb: Option<u64>,
+    tls_array: Option<u64>,
+    /// Modules loaded now are pinned (process start).
+    pin_new: bool,
+    shutdown: bool,
 }
 
-/// The guest-visible status for a failed load.
-pub fn status_of(e: &RunError) -> NtStatus {
-    match e {
-        RunError::Load(l) => match l {
-            LoadError::DllNotFound(_) | LoadError::ApiSetNoHost(_) => NtStatus::DLL_NOT_FOUND,
-            LoadError::ExportNotFound { symbol: Symbol::Ordinal(_), .. } => NtStatus::ORDINAL_NOT_FOUND,
-            LoadError::ExportNotFound { .. } | LoadError::ForwarderTooDeep { .. } => ENTRYPOINT_NOT_FOUND,
-            LoadError::StaticTlsUnsupported => NtStatus::NOT_SUPPORTED,
-            LoadError::TooManyModules => NtStatus::INSUFFICIENT_RESOURCES,
-            _ => NtStatus::INVALID_IMAGE_FORMAT,
-        },
-        RunError::Vm { .. } => NtStatus::NO_MEMORY,
-        RunError::Status { status, .. } => *status,
-        _ => NtStatus::UNSUCCESSFUL,
-    }
-}
-
-/// The file name `LdrLoadDll` should look for: a bare name, or a path
-/// inside `C:\Windows\System32`. Anything else is not found (DLLs next to
-/// the exe load from M4).
-pub fn system32_name(requested: &str) -> Result<String, LoadError> {
-    let not_found = || LoadError::DllNotFound(requested.to_string());
-    let (dir, file) = match requested.rfind(['\\', '/']) {
-        Some(i) => (Some(&requested[..i]), &requested[i + 1..]),
-        None => (None, requested),
-    };
-    if let Some(d) = dir {
-        let d = d.strip_prefix(r"\??\").unwrap_or(d).replace('/', "\\");
-        if !d.eq_ignore_ascii_case(r"C:\Windows\System32") {
-            return Err(not_found());
-        }
-    }
-    loader::process::image_path(file).map_err(|_| not_found())?;
-    Ok(file.to_string())
+/// What a dynamic load produced.
+#[derive(Debug)]
+pub struct Loaded {
+    pub base: u64,
+    /// Calls to make, in order, to initialize what the load added.
+    pub steps: Vec<InitStep>,
 }
 
 impl Modules {
     pub fn new() -> Self {
-        Self::default()
+        Modules { pin_new: true, ..Self::default() }
     }
 
     pub fn loaded(&self) -> &[LoadedModule] {
@@ -103,13 +295,40 @@ impl Modules {
         self.loaded.iter().find(|m| m.name == key)
     }
 
-    /// The DLL name `importer` gets for `dll`, after API set mapping.
-    fn host_name(dll: &str, importer: &str) -> Result<String, LoadError> {
+    fn get_mut(&mut self, key: &str) -> Option<&mut LoadedModule> {
+        self.loaded.iter_mut().find(|m| m.name == key)
+    }
+
+    fn by_base(&self, base: u64) -> Option<&LoadedModule> {
+        self.loaded.iter().find(|m| m.base == base)
+    }
+
+    /// `PEB.Ldr`: the `PEB_LDR_DATA` address, once a module is loaded.
+    pub fn ldr_data(&self) -> Option<u64> {
+        self.ldr.as_ref().map(|l| l.base)
+    }
+
+    /// The name of fail-closed thunk `id` (`dll!Function`).
+    pub fn thunk_name(&self, id: u32) -> Option<&str> {
+        self.thunks.names.get(id as usize).map(String::as_str)
+    }
+
+    /// Process start is over: modules loaded from now on are counted, not
+    /// pinned.
+    pub fn end_process_start(&mut self) {
+        self.pin_new = false;
+    }
+
+    /// The DLL name `importer` gets for `dll`, after API set mapping, and
+    /// whether it must come from System32.
+    fn host_name(dll: &str, importer: &str) -> Result<(String, bool), LoadError> {
         Ok(match apiset::lookup(dll) {
             Some(set) => {
-                module_key(set.host_for(&module_key(importer)).ok_or_else(|| LoadError::ApiSetNoHost(dll.to_string()))?)
+                let host =
+                    set.host_for(&module_key(importer)).ok_or_else(|| LoadError::ApiSetNoHost(dll.to_string()))?;
+                (module_key(host), true)
             }
-            None => module_key(dll),
+            None => (module_key(dll), false),
         })
     }
 
@@ -124,9 +343,14 @@ impl Modules {
         let image = pe::parse(bytes).map_err(LoadError::Pe)?;
         loader::process::check_image(&image, file_name, false)?;
         let mut added = Vec::new();
-        let r = self.map_and_bind(env, &module_key(file_name), &image, pe::map(bytes, &image), 0, &mut added);
+        let path = format!(r"C:\app\{file_name}");
+        let key = module_key(file_name);
+        let r = self.map_and_bind(env, &key, &path, &image, pe::map(bytes, &image), 0, &mut added, true);
         match r {
-            Ok(base) => Ok((image, base)),
+            Ok(base) => {
+                self.commit_refs(&added, None);
+                Ok((image, base))
+            }
             Err(e) => {
                 self.roll_back(env, &added);
                 Err(e)
@@ -134,52 +358,281 @@ impl Modules {
         }
     }
 
-    /// Load `dll` (as `importer` names it) and its imports, unless it is
-    /// loaded already. Returns its base.
+    /// Load `dll` (as `importer` names it, searched in the default order)
+    /// with its imports, unless it is loaded already, and pin it. Returns
+    /// its base. For ntdll and forwarder targets; `LdrLoadDll` goes through
+    /// [`Modules::load_dynamic`].
     pub fn load_dll<E: ModuleEnv>(&mut self, env: &mut E, dll: &str, importer: &str) -> Result<u64, RunError> {
         let mut added = Vec::new();
-        let r = self.load_dll_inner(env, dll, importer, 0, &mut added);
-        if r.is_err() {
-            self.roll_back(env, &added);
+        let r =
+            self.load_dll_inner(env, &Request::Name(dll.to_string()), importer, Search::DEFAULT, 0, false, &mut added);
+        match r {
+            Ok(base) => {
+                self.commit_refs(&added, None);
+                if let Some(m) = self.loaded.iter_mut().find(|m| m.base == base) {
+                    m.pinned = true;
+                }
+                Ok(base)
+            }
+            Err(e) => {
+                self.roll_back(env, &added);
+                Err(e)
+            }
         }
-        r
     }
 
+    /// `LdrLoadDll`: load what `req` names, count a reference for the
+    /// caller, and say what to initialize.
+    pub fn load_dynamic<E: ModuleEnv>(
+        &mut self,
+        env: &mut E,
+        req: &Request,
+        search: Search,
+    ) -> Result<Loaded, RunError> {
+        if self.shutdown {
+            return Err(RunError::Status {
+                what: "loading during process shutdown".into(),
+                status: NtStatus::DLL_INIT_FAILED,
+            });
+        }
+        let mut added = Vec::new();
+        let r = self.load_dll_inner(env, req, "", search, 0, false, &mut added);
+        let base = match r {
+            Ok(b) => b,
+            Err(e) => {
+                self.roll_back(env, &added);
+                return Err(e);
+            }
+        };
+        let root = self.by_base(base).map(|m| m.name.clone()).expect("just loaded");
+        self.commit_refs(&added, Some(&root));
+        if let Err(e) = self.setup_tls(env, &added) {
+            // Undo the whole load, including the reference just counted.
+            let (_, names) = self.release(base).unwrap_or_default();
+            self.finish_unload(env, &names);
+            return Err(e);
+        }
+        Ok(Loaded { base, steps: self.init_steps(&root) })
+    }
+
+    #[allow(clippy::too_many_arguments)]
     fn load_dll_inner<E: ModuleEnv>(
         &mut self,
         env: &mut E,
-        dll: &str,
+        req: &Request,
         importer: &str,
+        search: Search,
         depth: u32,
+        static_import: bool,
         added: &mut Vec<String>,
     ) -> Result<u64, RunError> {
-        let key = Self::host_name(dll, importer)?;
+        let (key, search) = match req {
+            Request::Name(n) => {
+                let (key, system_only) = Self::host_name(n, importer)?;
+                (key, if system_only { Search::SYSTEM32 } else { search })
+            }
+            Request::Path { .. } => (req.key(), search),
+        };
         if let Some(m) = self.get(&key) {
             return Ok(m.base);
         }
         if depth > MAX_FORWARDER_DEPTH {
             return Err(LoadError::TooManyModules.into());
         }
-        let bytes = env.read_system32(&key).map_err(|s| match s {
-            NtStatus::OBJECT_NAME_NOT_FOUND | NtStatus::OBJECT_PATH_NOT_FOUND | NtStatus::OBJECT_NAME_INVALID => {
-                RunError::Load(LoadError::DllNotFound(key.clone()))
+        let (path, bytes) = match self.read_dll(env, req, &key, search) {
+            Ok(found) => found,
+            Err(RunError::Load(LoadError::DllNotFound(_))) if static_import && thunks::is_known_dll(&key) => {
+                return self.synthesize(env, &key, added);
             }
-            status => RunError::Status { what: format!("reading {key}"), status },
-        })?;
+            Err(e) => return Err(e),
+        };
         let image = pe::parse(&bytes).map_err(LoadError::Pe)?;
         loader::process::check_image(&image, &key, true)?;
-        self.map_and_bind(env, &key, &image, pe::map(&bytes, &image), depth, added)
+        self.map_and_bind(env, &key, &path, &image, pe::map(&bytes, &image), depth, added, false)
     }
 
-    /// Reserve, relocate, register, load the imports, bind, write.
+    /// Find and read a DLL: its DOS path and bytes.
+    fn read_dll<E: ModuleEnv>(
+        &mut self,
+        env: &mut E,
+        req: &Request,
+        key: &str,
+        search: Search,
+    ) -> Result<(String, Vec<u8>), RunError> {
+        let not_found = |s: NtStatus| {
+            matches!(
+                s,
+                NtStatus::OBJECT_NAME_NOT_FOUND | NtStatus::OBJECT_PATH_NOT_FOUND | NtStatus::OBJECT_NAME_INVALID
+            )
+        };
+        let candidates: Vec<(String, String)> = match req {
+            Request::Path { nt, dos } => vec![(nt.clone(), dos.clone())],
+            Request::Name(_) => {
+                let mut c = Vec::new();
+                if search.app {
+                    c.push((format!("{APP}{key}"), format!(r"C:\app\{key}")));
+                }
+                if search.system32 {
+                    c.push((format!("{SYSTEM32}{key}"), format!(r"C:\Windows\System32\{key}")));
+                }
+                c
+            }
+        };
+        for (nt, dos) in candidates {
+            match env.read_file(&nt) {
+                Ok(bytes) => return Ok((dos, bytes)),
+                Err(s) if not_found(s) => continue,
+                Err(status) => return Err(RunError::Status { what: format!("reading {dos}"), status }),
+            }
+        }
+        Err(LoadError::DllNotFound(key.to_string()).into())
+    }
+
+    /// A stand-in for a missing known DLL: a header page, no exports.
+    fn synthesize<E: ModuleEnv>(&mut self, env: &mut E, key: &str, added: &mut Vec<String>) -> Result<u64, RunError> {
+        if self.loaded.len() >= MAX_MODULES {
+            return Err(LoadError::TooManyModules.into());
+        }
+        let size = 0x1_0000u64;
+        let base = env
+            .vm(|vm| -> Result<u64, VmError> {
+                let b = vm.reserve(None, size, MemType::Image, Protect::ReadOnly)?;
+                vm.commit(b, PAGE_SIZE, Protect::ReadWrite)?;
+                vm.write(b, &thunks::synthetic_header(b, size as u32))?;
+                vm.protect(b, PAGE_SIZE, Protect::ReadOnly)?;
+                Ok(b)
+            })
+            .map_err(|err| RunError::Vm { what: "synthesized module", err })?;
+        eprintln!("minwine: {key} is not available; its functions fail closed");
+        let path = format!(r"C:\Windows\System32\{key}");
+        self.register(env, key, &path, base, size, None, false, true, Vec::new(), None, Vec::new(), added)?;
+        self.table.insert(Module::mock(key, base, pe::Exports::default()))?;
+        Ok(base)
+    }
+
+    /// Record a mapped module: the table entry, its LDR entry, and the
+    /// load-order lists.
+    #[allow(clippy::too_many_arguments)]
+    fn register<E: ModuleEnv>(
+        &mut self,
+        env: &mut E,
+        key: &str,
+        path: &str,
+        base: u64,
+        size: u64,
+        entry: Option<u64>,
+        is_exe: bool,
+        synthetic: bool,
+        deps: Vec<String>,
+        tls: Option<TlsInfo>,
+        tls_callbacks: Vec<u64>,
+        added: &mut Vec<String>,
+    ) -> Result<(), RunError> {
+        let ldr_err = |err| RunError::Vm { what: "loader data", err };
+        if self.ldr.is_none() {
+            let r = env.vm(|vm| -> Result<u64, VmError> {
+                let b = vm.reserve(None, LdrRegion::SIZE, MemType::Private, Protect::ReadWrite)?;
+                vm.commit(b, LdrRegion::SIZE, Protect::ReadWrite)?;
+                vm.write(b, &ldr::ldr_data(b))?;
+                Ok(b)
+            });
+            self.ldr = Some(LdrRegion { base: r.map_err(ldr_err)?, slots: vec![false; MAX_MODULES] });
+        }
+        let region = self.ldr.as_mut().expect("created above");
+        let slot = region.slots.iter().position(|u| !u).ok_or(LoadError::TooManyModules)?;
+        region.slots[slot] = true;
+        let at = region.slot_addr(slot);
+        let mut flags = le::IN_LEGACY_LISTS;
+        if !is_exe {
+            flags |= le::IMAGE_DLL;
+        }
+        if self.pin_new {
+            flags |= le::PROCESS_STATIC_IMPORT;
+        }
+        let info = EntryInfo {
+            base,
+            entry_point: entry.unwrap_or(0),
+            size_of_image: size as u32,
+            full_name: path,
+            flags,
+            load_count: if self.pin_new { le::PINNED_LOAD_COUNT } else { 1 },
+            tls_index: tls.as_ref().map_or(0xFFFF, |t| t.index as u16),
+            time_date_stamp: 0,
+            original_base: base,
+            load_reason: if self.pin_new { le::LOAD_REASON_STATIC_DEPENDENCY } else { le::LOAD_REASON_DYNAMIC_LOAD },
+        };
+        env.vm(|vm| vm.write(at, &ldr::entry(&info, at))).map_err(ldr_err)?;
+        self.loaded.push(LoadedModule {
+            name: key.to_string(),
+            base,
+            size,
+            entry,
+            path: path.to_string(),
+            is_exe,
+            synthetic,
+            deps,
+            tls,
+            tls_callbacks,
+            refs: 0,
+            pinned: self.pin_new || is_exe,
+            attached: false,
+            initializing: false,
+            thread_calls: true,
+            slot,
+        });
+        added.push(key.to_string());
+        self.write_lists(env)
+    }
+
+    /// Chain the LDR entries into the PEB's lists, as the table says.
+    fn write_lists<E: ModuleEnv>(&self, env: &mut E) -> Result<(), RunError> {
+        let Some(region) = &self.ldr else { return Ok(()) };
+        let addr = |m: &LoadedModule| region.slot_addr(m.slot);
+        let order: Vec<u64> = self.loaded.iter().map(addr).collect();
+        let init: Vec<u64> = self.init_order.iter().filter_map(|n| self.get(n)).map(addr).collect();
+        let mut writes = ldr::link(region.base, List::Load, &order);
+        writes.extend(ldr::link(region.base, List::Memory, &order));
+        writes.extend(ldr::link(region.base, List::Initialization, &init));
+        for m in self.loaded.iter().filter(|m| !self.init_order.contains(&m.name)) {
+            writes.push(ldr::unlink(addr(m), List::Initialization));
+        }
+        env.vm(|vm| -> Result<(), VmError> {
+            for (at, flink, blink) in writes {
+                let mut b = [0u8; 16];
+                b[..8].copy_from_slice(&flink.to_le_bytes());
+                b[8..].copy_from_slice(&blink.to_le_bytes());
+                vm.write(at, &b)?;
+            }
+            Ok(())
+        })
+        .map_err(|err| RunError::Vm { what: "loader data", err })
+    }
+
+    /// Set bits in a module's LDR `Flags`.
+    fn set_ldr_flags<E: ModuleEnv>(&self, env: &mut E, key: &str, set: u32) {
+        let (Some(region), Some(m)) = (&self.ldr, self.get(key)) else { return };
+        let at = region.slot_addr(m.slot) + le::FLAGS as u64;
+        env.vm(|vm| {
+            let mut b = [0u8; 4];
+            if vm.read(at, &mut b).is_ok() {
+                let _ = vm.write(at, &(u32::from_le_bytes(b) | set).to_le_bytes());
+            }
+        });
+    }
+
+    /// Reserve, relocate, assign TLS, register, load the imports, bind,
+    /// write.
+    #[allow(clippy::too_many_arguments)]
     fn map_and_bind<E: ModuleEnv>(
         &mut self,
         env: &mut E,
         key: &str,
+        path: &str,
         image: &Image,
         mut mapped: Vec<u8>,
         depth: u32,
         added: &mut Vec<String>,
+        is_exe: bool,
     ) -> Result<u64, RunError> {
         if self.loaded.len() >= MAX_MODULES {
             return Err(LoadError::TooManyModules.into());
@@ -188,17 +641,182 @@ impl Modules {
             return Err(LoadError::DuplicateModule(key.to_string()).into());
         }
         let base = env.vm(|vm| reserve_image(vm, image, &mut mapped))?;
-        // Registered before its imports load, so import cycles resolve.
         let entry = (image.entry_rva != 0).then(|| base + image.entry_rva as u64);
-        self.loaded.push(LoadedModule { name: key.to_string(), base, size: image.size_of_image as u64, entry });
-        added.push(key.to_string());
-        self.table.insert(Module::from_image(key, base, &mapped, image)?)?;
-        for imp in pe::imports(&mapped, image).map_err(LoadError::Pe)? {
-            self.load_dll_inner(env, &imp.dll, key, depth + 1, added)?;
+        let (tls, callbacks) = match self.assign_tls(&mut mapped, image, base) {
+            Ok(t) => t,
+            Err(e) => {
+                let _ = env.vm(|vm| vm.release(base));
+                return Err(e);
+            }
+        };
+        let imports = match pe::imports(&mapped, image) {
+            Ok(i) => i,
+            Err(e) => {
+                self.free_tls_index(&tls);
+                let _ = env.vm(|vm| vm.release(base));
+                return Err(LoadError::Pe(e).into());
+            }
+        };
+        let mut deps = Vec::new();
+        for imp in &imports {
+            if let Ok((k, _)) = Self::host_name(&imp.dll, key)
+                && k != key
+                && !deps.contains(&k)
+            {
+                deps.push(k);
+            }
         }
-        loader::bind_imports(&mut mapped, image, key, &self.table)?;
+        // Registered before its imports load, so import cycles resolve.
+        let size = image.size_of_image as u64;
+        if let Err(e) =
+            self.register(env, key, path, base, size, entry, is_exe, false, deps, tls.clone(), callbacks, added)
+        {
+            self.free_tls_index(&tls);
+            let _ = env.vm(|vm| vm.release(base));
+            return Err(e);
+        }
+        self.table.insert(Module::from_image(key, base, &mapped, image)?)?;
+        for imp in &imports {
+            self.load_dll_inner(env, &Request::Name(imp.dll.clone()), key, Search::DEFAULT, depth + 1, true, added)?;
+        }
+        // A forwarder can lead to a DLL nothing imports yet (kernel32 to
+        // kernelbase): load it, as Windows does, and bind again. Each round
+        // loads one more module, so this ends.
+        loop {
+            let (table, thunk_pool) = (&self.table, &mut self.thunks);
+            let r = env.vm(|vm| {
+                loader::bind_imports_with(&mut mapped, image, key, table, |e| match e {
+                    LoadError::ExportNotFound { dll, symbol } => {
+                        thunk_pool.get(vm, format!("{dll}!{symbol}")).map_err(|_| LoadError::TooManyModules)
+                    }
+                    e => Err(e),
+                })
+            });
+            match r {
+                Ok(_) => break,
+                Err(LoadError::DllNotFound(dll)) if self.get(&dll).is_none() => {
+                    self.load_dll_inner(
+                        env,
+                        &Request::Name(dll.clone()),
+                        key,
+                        Search::DEFAULT,
+                        depth + 1,
+                        false,
+                        added,
+                    )?;
+                    // It initializes before the module that needed it.
+                    if let Some(m) = self.get_mut(key)
+                        && !m.deps.contains(&dll)
+                    {
+                        m.deps.push(dll);
+                    }
+                }
+                Err(e) => return Err(e.into()),
+            }
+        }
         env.vm(|vm| write_image(vm, image, base, &mapped))?;
         Ok(base)
+    }
+
+    /// Give a module with a TLS directory an index, written to its
+    /// `_tls_index` slot in `mapped`. Returns the TLS state and the
+    /// callbacks' addresses.
+    fn assign_tls(
+        &mut self,
+        mapped: &mut [u8],
+        image: &Image,
+        base: u64,
+    ) -> Result<(Option<TlsInfo>, Vec<u64>), RunError> {
+        let Some(t) = pe::tls(mapped, image, base).map_err(LoadError::Pe)? else { return Ok((None, Vec::new())) };
+        if t.template_size as u64 + t.zero_fill as u64 > MAX_TLS_BLOCK {
+            return Err(LoadError::Pe(pe::PeError::BadTlsDirectory { reason: "TLS block too large" }).into());
+        }
+        if self.tls_used.is_empty() {
+            self.tls_used = vec![false; MAX_MODULES];
+        }
+        let index = self.tls_used.iter().position(|u| !u).ok_or(LoadError::TooManyModules)?;
+        self.tls_used[index] = true;
+        let slot = t.index_rva as usize;
+        mapped[slot..slot + 4].copy_from_slice(&(index as u32).to_le_bytes());
+        let start = t.template_rva as usize;
+        let template = mapped[start..start + t.template_size as usize].to_vec();
+        let callbacks = t.callbacks.iter().map(|&rva| base + rva as u64).collect();
+        Ok((Some(TlsInfo { index: index as u32, template, zero_fill: t.zero_fill, block: None }), callbacks))
+    }
+
+    fn free_tls_index(&mut self, tls: &Option<TlsInfo>) {
+        if let Some(t) = tls
+            && let Some(u) = self.tls_used.get_mut(t.index as usize)
+        {
+            *u = false;
+        }
+    }
+
+    /// The main thread's TEB is known: lay out its static TLS for every
+    /// module loaded so far.
+    pub fn set_main_teb<E: ModuleEnv>(&mut self, env: &mut E, teb: u64) -> Result<(), RunError> {
+        self.main_teb = Some(teb);
+        let all: Vec<String> = self.loaded.iter().map(|m| m.name.clone()).collect();
+        self.setup_tls(env, &all)
+    }
+
+    /// Allocate the main thread's TLS blocks for `names`, and its pointer
+    /// array if needed.
+    fn setup_tls<E: ModuleEnv>(&mut self, env: &mut E, names: &[String]) -> Result<(), RunError> {
+        let Some(teb_addr) = self.main_teb else { return Ok(()) };
+        let tls_err = |err| RunError::Vm { what: "static TLS", err };
+        for name in names {
+            let Some(t) = self.get(name).and_then(|m| m.tls.clone()) else { continue };
+            if t.block.is_some() {
+                continue;
+            }
+            if self.tls_array.is_none() {
+                let a = env
+                    .vm(|vm| -> Result<u64, VmError> {
+                        let a = vm.reserve(None, PAGE_SIZE, MemType::Private, Protect::ReadWrite)?;
+                        vm.commit(a, PAGE_SIZE, Protect::ReadWrite)?;
+                        vm.write(teb_addr + teb::THREAD_LOCAL_STORAGE_POINTER as u64, &a.to_le_bytes())?;
+                        Ok(a)
+                    })
+                    .map_err(tls_err)?;
+                self.tls_array = Some(a);
+            }
+            let array = self.tls_array.expect("allocated above");
+            let size = (t.template.len() as u64 + t.zero_fill as u64).max(1);
+            let block = env
+                .vm(|vm| -> Result<u64, VmError> {
+                    let b = vm.reserve(None, size, MemType::Private, Protect::ReadWrite)?;
+                    vm.commit(b, size, Protect::ReadWrite)?;
+                    vm.write(b, &t.template)?;
+                    vm.write(array + 8 * t.index as u64, &b.to_le_bytes())?;
+                    Ok(b)
+                })
+                .map_err(tls_err)?;
+            if let Some(m) = self.get_mut(name)
+                && let Some(t) = m.tls.as_mut()
+            {
+                t.block = Some(block);
+            }
+        }
+        Ok(())
+    }
+
+    /// Count the references a successful load created: one per importer
+    /// for each dependency, and one for the caller of `LdrLoadDll`.
+    fn commit_refs(&mut self, added: &[String], root: Option<&str>) {
+        for name in added {
+            let deps = self.get(name).map(|m| m.deps.clone()).unwrap_or_default();
+            for d in deps {
+                if let Some(m) = self.get_mut(&d) {
+                    m.refs += 1;
+                }
+            }
+        }
+        if let Some(r) = root
+            && let Some(m) = self.get_mut(r)
+        {
+            m.refs += 1;
+        }
     }
 
     fn roll_back<E: ModuleEnv>(&mut self, env: &mut E, added: &[String]) {
@@ -206,27 +824,220 @@ impl Modules {
             self.table.remove(name);
             if let Some(i) = self.loaded.iter().position(|m| &m.name == name) {
                 let m = self.loaded.remove(i);
+                self.free_tls_index(&m.tls);
+                if let Some(r) = self.ldr.as_mut() {
+                    r.slots[m.slot] = false;
+                }
                 let _ = env.vm(|vm| vm.release(m.base));
             }
         }
+        let _ = self.write_lists(env);
     }
 
-    /// `LdrGetDllHandle`: the base of a loaded module, API set names
-    /// included.
+    /// The initialization steps for `root` and what it depends on that is
+    /// not initialized yet, dependencies first.
+    pub fn init_steps(&self, root: &str) -> Vec<InitStep> {
+        let deps = |n: &str| self.get(n).map(|m| m.deps.clone()).unwrap_or_default();
+        let done = |n: &str| self.get(n).is_none_or(|m| m.attached || m.initializing);
+        loader::init_order(&module_key(root), deps, done)
+            .into_iter()
+            .filter_map(|n| self.get(&n))
+            .map(|m| InitStep {
+                name: m.name.clone(),
+                base: m.base,
+                callbacks: m.tls_callbacks.clone(),
+                entry: if m.is_exe { None } else { m.entry },
+            })
+            .collect()
+    }
+
+    /// A module's initialization is starting: it joins the initialization
+    /// order list (the exe never does).
+    pub fn begin_init<E: ModuleEnv>(&mut self, env: &mut E, key: &str) {
+        if let Some(m) = self.get_mut(key) {
+            m.initializing = true;
+        }
+        if self.get(key).is_some_and(|m| !m.is_exe) && !self.init_order.iter().any(|n| n == key) {
+            self.init_order.push(key.to_string());
+            let _ = self.write_lists(env);
+        }
+    }
+
+    /// A module's initialization succeeded.
+    pub fn end_init<E: ModuleEnv>(&mut self, env: &mut E, key: &str) {
+        if let Some(m) = self.get_mut(key) {
+            m.attached = true;
+            m.initializing = false;
+        }
+        self.set_ldr_flags(env, key, le::ENTRY_PROCESSED | le::PROCESS_ATTACH_CALLED);
+    }
+
+    /// Process shutdown (`LdrShutdownProcess`, or the exe's entry point
+    /// returned): the detach steps for every initialized module, the DLLs
+    /// in reverse initialization order, then the exe's TLS callbacks (as
+    /// Windows's LdrShutdownProcess does; Wine does not call them). ntdll's
+    /// own entry is never called for detach. A second call returns nothing.
+    /// `PEB_LDR_DATA.ShutdownInProgress` is set first
+    /// (`RtlDllShutdownInProgress`).
+    pub fn shutdown_steps<E: ModuleEnv>(&mut self, env: &mut E) -> Vec<InitStep> {
+        if std::mem::replace(&mut self.shutdown, true) {
+            return Vec::new();
+        }
+        if let Some(region) = &self.ldr {
+            let at = region.base + pl::SHUTDOWN_IN_PROGRESS as u64;
+            env.vm(|vm| {
+                let _ = vm.write(at, &[1]);
+            });
+        }
+        let mut steps = Vec::new();
+        for name in self.init_order.iter().rev() {
+            if let Some(m) = self.get(name)
+                && m.attached
+                && m.name != "ntdll.dll"
+            {
+                steps.push(InitStep {
+                    name: m.name.clone(),
+                    base: m.base,
+                    callbacks: m.tls_callbacks.clone(),
+                    entry: m.entry,
+                });
+            }
+        }
+        if let Some(exe) = self.loaded.iter().find(|m| m.is_exe && !m.tls_callbacks.is_empty()) {
+            steps.push(InitStep {
+                name: exe.name.clone(),
+                base: exe.base,
+                callbacks: exe.tls_callbacks.clone(),
+                entry: None,
+            });
+        }
+        steps
+    }
+
+    /// Is the process shutting down (`RtlDllShutdownInProgress`)?
+    pub fn shutting_down(&self) -> bool {
+        self.shutdown
+    }
+
+    /// `LdrUnloadDll`: drop a reference to the module at `base`. If it was
+    /// the last, the module and the dependencies only it held are to be
+    /// unloaded: returns their detach steps (to call first) and their keys
+    /// (for [`Modules::finish_unload`]). Pinned modules stay.
+    pub fn release(&mut self, base: u64) -> Result<(Vec<InitStep>, Vec<String>), NtStatus> {
+        let root = self.by_base(base).ok_or(NtStatus::DLL_NOT_FOUND)?;
+        if root.pinned {
+            return Ok((Vec::new(), Vec::new()));
+        }
+        let mut go = Vec::new();
+        let mut work = vec![root.name.clone()];
+        while let Some(name) = work.pop() {
+            let Some(m) = self.get_mut(&name) else { continue };
+            if m.pinned {
+                continue;
+            }
+            m.refs = m.refs.saturating_sub(1);
+            if m.refs > 0 || go.contains(&name) {
+                continue;
+            }
+            work.extend(m.deps.clone());
+            go.push(name);
+        }
+        let steps = self
+            .init_order
+            .iter()
+            .rev()
+            .filter(|n| go.contains(n))
+            .filter_map(|n| self.get(n))
+            .filter(|m| m.attached)
+            .map(|m| InitStep {
+                name: m.name.clone(),
+                base: m.base,
+                callbacks: m.tls_callbacks.clone(),
+                entry: m.entry,
+            })
+            .collect();
+        Ok((steps, go))
+    }
+
+    /// Unmap modules [`Modules::release`] gave up, after their detach calls.
+    pub fn finish_unload<E: ModuleEnv>(&mut self, env: &mut E, names: &[String]) {
+        for name in names {
+            let Some(i) = self.loaded.iter().position(|m| &m.name == name) else { continue };
+            let m = self.loaded.remove(i);
+            self.table.remove(name);
+            self.init_order.retain(|n| n != name);
+            if let Some(r) = self.ldr.as_mut() {
+                r.slots[m.slot] = false;
+            }
+            if let Some(t) = &m.tls {
+                if let (Some(array), Some(block)) = (self.tls_array, t.block) {
+                    let _ = env.vm(|vm| {
+                        let _ = vm.write(array + 8 * t.index as u64, &0u64.to_le_bytes());
+                        vm.release(block)
+                    });
+                }
+                self.free_tls_index(&m.tls);
+            }
+            let _ = env.vm(|vm| vm.release(m.base));
+        }
+        let _ = self.write_lists(env);
+    }
+
+    /// `LdrAddRefDll`: count a reference, or with `LDR_ADDREF_DLL_PIN` (1)
+    /// pin the module.
+    pub fn add_ref(&mut self, flags: u32, base: u64) -> Result<(), NtStatus> {
+        if flags & !1 != 0 {
+            return Err(NtStatus::INVALID_PARAMETER);
+        }
+        let key = self.by_base(base).ok_or(NtStatus::DLL_NOT_FOUND)?.name.clone();
+        let m = self.get_mut(&key).expect("found above");
+        if flags & 1 != 0 {
+            m.pinned = true;
+        } else {
+            m.refs = m.refs.saturating_add(1);
+        }
+        Ok(())
+    }
+
+    /// `LdrDisableThreadCalloutsForDll`.
+    pub fn disable_thread_calls<E: ModuleEnv>(&mut self, env: &mut E, base: u64) -> Result<(), NtStatus> {
+        let key = self.by_base(base).ok_or(NtStatus::DLL_NOT_FOUND)?.name.clone();
+        if let Some(m) = self.get_mut(&key) {
+            m.thread_calls = false;
+        }
+        self.set_ldr_flags(env, &key, le::DONT_CALL_FOR_THREADS);
+        Ok(())
+    }
+
+    /// `LdrGetDllHandle`: the base of a loaded module, by file name or path,
+    /// API set names included.
     pub fn dll_handle(&self, name: &str) -> Result<u64, NtStatus> {
-        let key = Self::host_name(name, "").map_err(|_| NtStatus::DLL_NOT_FOUND)?;
+        let file = name.rsplit(['\\', '/']).next().unwrap_or(name);
+        let (key, _) = Self::host_name(file, "").map_err(|_| NtStatus::DLL_NOT_FOUND)?;
         self.get(&key).map(|m| m.base).ok_or(NtStatus::DLL_NOT_FOUND)
     }
 
     /// `LdrGetProcedureAddress`: the address of `symbol` in the module at
-    /// `base`, following forwarders and loading their DLLs.
-    pub fn procedure<E: ModuleEnv>(&mut self, env: &mut E, base: u64, symbol: &Symbol) -> Result<u64, NtStatus> {
+    /// `base`, following forwarders and loading their DLLs, and the
+    /// initialization steps of what that loaded. Never a thunk.
+    pub fn procedure<E: ModuleEnv>(
+        &mut self,
+        env: &mut E,
+        base: u64,
+        symbol: &Symbol,
+    ) -> Result<(u64, Vec<InitStep>), NtStatus> {
         let name = self.table.by_base(base).ok_or(NtStatus::DLL_NOT_FOUND)?.name.clone();
+        let mut steps = Vec::new();
         for _ in 0..=MAX_FORWARDER_DEPTH {
             match self.table.resolve(&name, &name, symbol) {
-                Ok((_, addr)) => return Ok(addr),
+                Ok((_, addr)) => return Ok((addr, steps)),
                 Err(LoadError::DllNotFound(dll)) => {
-                    self.load_dll(env, &dll, &name).map_err(|e| status_of(&e))?;
+                    // A forwarder's target stays loaded: it is pinned.
+                    let target = self.load_dll(env, &dll, &name).map_err(|e| status_of(&e))?;
+                    let key = self.by_base(target).map(|m| m.name.clone()).expect("just loaded");
+                    let all: Vec<String> = self.loaded.iter().map(|m| m.name.clone()).collect();
+                    self.setup_tls(env, &all).map_err(|e| status_of(&e))?;
+                    steps.extend(self.init_steps(&key));
                 }
                 Err(LoadError::ExportNotFound { symbol: Symbol::Ordinal(_), .. }) => {
                     return Err(NtStatus::ORDINAL_NOT_FOUND);

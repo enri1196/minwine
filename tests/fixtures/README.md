@@ -85,6 +85,25 @@ x86_64-w64-mingw32-clang -O1 -Wall -Werror -shared -nostdlib -Wl,--entry,DllEntr
 
 SHA-256: `bc93016c68fc5eef7efba21a27edfebf5d8e63e37c3d6c0de6f753944428231d`.
 
+## `thunk.exe`
+
+The fail-closed thunk fixture of `crates/cli/tests/run.rs` (D54, D55):
+`thunk.c` imports `user32.dll!MessageBoxA` (a known DLL that minwine
+synthesizes) and `ntdll.dll!MinwineNoSuchExport` (missing from a DLL that
+exists), and calls MessageBoxA. Built with llvm-mingw 20261006, import
+libraries in a scratch directory:
+
+```sh
+T=$(mktemp -d)
+for d in thunk-user32 thunk-ntdll; do
+    x86_64-w64-mingw32-dlltool -d $d.def -l $T/lib$d.a
+done
+x86_64-w64-mingw32-clang -O1 -Wall -Werror -nostdlib -e entry -Wl,--subsystem,console \
+    -Wl,--no-insert-timestamp -o thunk.exe thunk.c $T/libthunk-user32.a $T/libthunk-ntdll.a
+```
+
+SHA-256: `b176fe869c9a4b95779b60b68c1846b13b382ccf78f7b6a69714afb9662758d0`.
+
 The same tests run a hand-assembled guest that calls the broker through the
 gate page (`a_guest_calls_the_broker_through_the_gate`). Its source, assembled
 with `x86_64-w64-mingw32-clang -c` and dumped with `llvm-objdump -d`:

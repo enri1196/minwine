@@ -13,28 +13,52 @@
 # they take the status of their target. Functions we do not export are
 # `missing` automatically.
 
-# ntdll (M3). The Nt*/Zw* stubs build a RawCall and call through the gate;
+# ntdll (M3, M4). The Nt*/Zw* stubs build a RawCall and call through the gate;
 # the broker or the runtime handles them. Rtl* run in the guest; their logic
 # is in crates/rtl. conformance:<case> is a case under tests/conformance/,
 # <crate>::<module> a unit-test module. Functions the pinned Wine lacks are
 # covered by the self-checking case ntdll_selfcheck (D49).
+ntdll.dll LdrAddRefDll                                 tested   tests=conformance:ntdll_m4,runtime::modules::tests,runtime::dispatch::tests
+ntdll.dll LdrDisableThreadCalloutsForDll               tested   tests=conformance:ntdll_m4,conformance:k32_dllmain,runtime::modules::tests,runtime::dispatch::tests
+ntdll.dll LdrFindEntryForAddress                       tested   tests=conformance:ntdll_m4,runtime::modules::tests
+ntdll.dll LdrGetDllFullName                            tested   tests=conformance:ntdll_m4,runtime::modules::tests
 ntdll.dll LdrGetDllHandle                              tested   tests=conformance:ntdll_io,runtime::modules::tests,runtime::dispatch::tests
+ntdll.dll LdrGetDllHandleEx                            tested   tests=conformance:ntdll_m4,runtime::modules::tests
 ntdll.dll LdrGetProcedureAddress                       tested   tests=conformance:ntdll_io,runtime::modules::tests,runtime::dispatch::tests
-ntdll.dll LdrLoadDll                                   partial  tests=conformance:ntdll_io,runtime::modules::tests,runtime::dispatch::tests   # C:\Windows\System32 only, no DllMain or static TLS until M4 (D46)
+ntdll.dll LdrLoadDll                                   partial  tests=conformance:ntdll_io,conformance:k32_dllmain,conformance:k32_delay,runtime::modules::tests,runtime::dispatch::tests   # DONT_RESOLVE_DLL_REFERENCES (characteristics 2) NOT_SUPPORTED
+ntdll.dll LdrShutdownProcess                           tested   tests=conformance:k32_dllmain,conformance:k32_delay,runtime::modules::tests,runtime::dispatch::tests
+ntdll.dll LdrUnloadDll                                 tested   tests=conformance:k32_dllmain,conformance:k32_more,runtime::modules::tests,runtime::dispatch::tests
 ntdll.dll NtAllocateVirtualMemory                      tested   tests=conformance:ntdll_io,runtime::local::tests
 ntdll.dll NtClose                                      tested   tests=conformance:ntdll_io,broker::tests
 ntdll.dll NtCreateFile                                 tested   tests=conformance:ntdll_io,broker::tests,broker::vfs,nt_abi::tests
+ntdll.dll NtDeleteFile                                 tested   tests=conformance:ntdll_m4,broker::tests::m4
+ntdll.dll NtDuplicateObject                            tested   tests=conformance:ntdll_m4,broker::tests::m4
+ntdll.dll NtFlushBuffersFile                           tested   tests=conformance:ntdll_m4,broker::tests::m4
+ntdll.dll NtFlushInstructionCache                      tested   tests=conformance:ntdll_m4,runtime::dispatch::tests
 ntdll.dll NtFreeVirtualMemory                          tested   tests=conformance:ntdll_io,runtime::local::tests
+ntdll.dll NtGetTickCount                               tested   tests=conformance:ntdll_m4
+ntdll.dll NtLockFile                                   partial  tests=conformance:k32_basics,conformance:k32_selfcheck,conformance:ntdll_selfcheck,broker::tests::m4,nt_abi::tests   # a lock that would wait is NOT_IMPLEMENTED until threads (M6)
 ntdll.dll NtOpenFile                                   tested   tests=conformance:ntdll_io,broker::tests,nt_abi::tests
 ntdll.dll NtProtectVirtualMemory                       tested   tests=conformance:ntdll_io,runtime::local::tests
-ntdll.dll NtQueryInformationFile                       partial  tests=conformance:ntdll_io,broker::tests   # FileStandardInformation and FilePositionInformation; std streams and devices NOT_IMPLEMENTED
-ntdll.dll NtQueryInformationProcess                    partial  tests=conformance:ntdll_io,broker::tests   # ProcessBasicInformation only
-ntdll.dll NtQuerySystemInformation                     partial  tests=conformance:ntdll_io,broker::tests   # SystemBasicInformation only
+ntdll.dll NtQueryAttributesFile                        tested   tests=conformance:ntdll_m4,broker::tests::m4
+ntdll.dll NtQueryDirectoryFile                         tested   tests=conformance:ntdll_m4,broker::tests::m4
+ntdll.dll NtQueryDirectoryFileEx                       partial  tests=conformance:ntdll_selfcheck,broker::tests::m4,nt_abi::tests   # SL_INDEX_SPECIFIED NOT_SUPPORTED
+ntdll.dll NtQueryFullAttributesFile                    tested   tests=conformance:ntdll_m4,broker::tests::m4
+ntdll.dll NtQueryInformationFile                       partial  tests=conformance:ntdll_io,conformance:k32_basics,conformance:k32_more,broker::tests,broker::tests::m4   # the classes of files, directories, std streams and devices programs use (basic, standard, internal, EA, access, position, mode, alignment, all, network open, attribute tag, id, name, normalized name); others NOT_IMPLEMENTED
+ntdll.dll NtQueryInformationProcess                    partial  tests=conformance:ntdll_io,broker::tests,broker::tests::m4   # ProcessBasicInformation and ProcessCookie
+ntdll.dll NtQueryObject                                partial  tests=conformance:ntdll_m4,broker::tests::m4,nt_abi::tests   # ObjectBasicInformation, ObjectNameInformation, ObjectTypeInformation, ObjectHandleFlagInformation
+ntdll.dll NtQueryPerformanceCounter                    tested   tests=conformance:ntdll_m4,runtime::dispatch::tests
+ntdll.dll NtQuerySystemInformation                     partial  tests=conformance:ntdll_io,broker::tests,broker::tests::m4   # SystemBasicInformation and SystemProcessorInformation
+ntdll.dll NtQuerySystemTime                            tested   tests=conformance:ntdll_m4,runtime::dispatch::tests
 ntdll.dll NtQueryVirtualMemory                         partial  tests=conformance:ntdll_io,runtime::local::tests   # MemoryBasicInformation only
+ntdll.dll NtQueryVolumeInformationFile                 partial  tests=conformance:ntdll_m4,conformance:ntdll_selfcheck,conformance:k32_more,broker::tests::m4,nt_abi::tests   # volume, size, device, attribute and full size of a fixed virtual volume (D58)
 ntdll.dll NtReadFile                                   tested   tests=conformance:ntdll_io,broker::tests,nt_abi::tests
-ntdll.dll NtSetInformationFile                         partial  tests=conformance:ntdll_io,broker::tests   # FilePositionInformation only
+ntdll.dll NtSetInformationFile                         partial  tests=conformance:ntdll_io,conformance:k32_basics,conformance:k32_more,broker::tests,broker::tests::m4   # basic, rename (ex), disposition (ex), position, allocation, end of file; others NOT_IMPLEMENTED
+ntdll.dll NtSetInformationObject                       tested   tests=conformance:ntdll_m4,conformance:ntdll_selfcheck,broker::tests::m4
 ntdll.dll NtTerminateProcess                           tested   tests=conformance:ntdll_io,conformance:ntdll_rtl,broker::tests,gateway::tests
+ntdll.dll NtUnlockFile                                 tested   tests=conformance:k32_basics,conformance:ntdll_selfcheck,broker::tests::m4,nt_abi::tests
 ntdll.dll NtWriteFile                                  tested   tests=conformance:ntdll_io,broker::tests,nt_abi::tests
+ntdll.dll RtlAcquirePebLock                            tested   tests=conformance:ntdll_m4
 ntdll.dll RtlAllocateHeap                              tested   tests=conformance:ntdll_rtl,rtl::heap
 ntdll.dll RtlAnsiCharToUnicodeChar                     tested   tests=conformance:ntdll_rtl
 ntdll.dll RtlAnsiStringToUnicodeSize                   tested   tests=conformance:ntdll_rtl
@@ -52,66 +76,127 @@ ntdll.dll RtlCompareUnicodeStrings                     tested   tests=conformanc
 ntdll.dll RtlCopyMemory                                tested   tests=conformance:ntdll_rtl
 ntdll.dll RtlCopyString                                tested   tests=conformance:ntdll_rtl
 ntdll.dll RtlCopyUnicodeString                         tested   tests=conformance:ntdll_rtl
-ntdll.dll RtlCreateHeap                                partial  tests=conformance:ntdll_rtl,rtl::heap   # growable heaps in fresh memory; not serialized until M6 (D48)
+ntdll.dll RtlCreateEnvironment                         tested   tests=conformance:ntdll_m4,rtl::env
+ntdll.dll RtlCreateHeap                                partial  tests=conformance:ntdll_rtl,conformance:k32_basics,rtl::heap   # growable and fixed-size heaps in fresh memory; not serialized until M6 (D48)
 ntdll.dll RtlCreateUnicodeString                       tested   tests=conformance:ntdll_rtl
 ntdll.dll RtlCreateUnicodeStringFromAsciiz             tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlDecodePointer                             tested   tests=conformance:ntdll_m4
+ntdll.dll RtlDecodeSystemPointer                       tested   tests=conformance:ntdll_m4
 ntdll.dll RtlDeleteCriticalSection                     tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlDestroyEnvironment                        tested   tests=conformance:ntdll_m4,rtl::env
 ntdll.dll RtlDestroyHeap                               tested   tests=conformance:ntdll_rtl,rtl::heap
+ntdll.dll RtlDetermineDosPathNameType_U                tested   tests=conformance:ntdll_m4,rtl::path
+ntdll.dll RtlDllShutdownInProgress                     tested   tests=conformance:ntdll_m4
+ntdll.dll RtlDoesFileExists_U                          tested   tests=conformance:ntdll_m4,rtl::path
+ntdll.dll RtlDoesNameContainWildCards                  tested   tests=conformance:ntdll_selfcheck,rtl::wildcard
+ntdll.dll RtlDosPathNameToNtPathName_U                 tested   tests=conformance:ntdll_m4,rtl::path
+ntdll.dll RtlDosPathNameToNtPathName_U_WithStatus      tested   tests=conformance:ntdll_m4,rtl::path
+ntdll.dll RtlDosPathNameToRelativeNtPathName_U         tested   tests=conformance:ntdll_m4,rtl::path   # the relative name is always empty: callers open the full NT path
+ntdll.dll RtlDosPathNameToRelativeNtPathName_U_WithStatus tested   tests=conformance:ntdll_m4,rtl::path   # the relative name is always empty: callers open the full NT path
 ntdll.dll RtlDowncaseUnicodeChar                       tested   tests=conformance:ntdll_rtl
 ntdll.dll RtlDowncaseUnicodeString                     tested   tests=conformance:ntdll_rtl
 ntdll.dll RtlDuplicateUnicodeString                    tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlEncodePointer                             tested   tests=conformance:ntdll_m4
+ntdll.dll RtlEncodeSystemPointer                       tested   tests=conformance:ntdll_m4
 ntdll.dll RtlEnterCriticalSection                      partial  tests=conformance:ntdll_rtl   # no contention until M6: a section held by another thread terminates
 ntdll.dll RtlEqualString                               tested   tests=conformance:ntdll_rtl
 ntdll.dll RtlEqualUnicodeString                        tested   tests=conformance:ntdll_rtl
 ntdll.dll RtlEraseUnicodeString                        tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlExitUserProcess                           tested   tests=conformance:ntdll_m4
+ntdll.dll RtlExpandEnvironmentStrings_U                tested   tests=conformance:ntdll_m4,rtl::env
 ntdll.dll RtlFillMemory                                tested   tests=conformance:ntdll_rtl
 ntdll.dll RtlFindCharInUnicodeString                   tested   tests=conformance:ntdll_rtl,conformance:ntdll_selfcheck
+ntdll.dll RtlFindExportedRoutineByName                 tested   tests=conformance:ntdll_m4
 ntdll.dll RtlFreeAnsiString                            tested   tests=conformance:ntdll_rtl
 ntdll.dll RtlFreeHeap                                  tested   tests=conformance:ntdll_rtl,rtl::heap
-ntdll.dll RtlFreeUnicodeString                         tested   tests=conformance:ntdll_rtl
 ntdll.dll RtlFreeUTF8String                            tested   tests=conformance:ntdll_selfcheck
+ntdll.dll RtlFreeUnicodeString                         tested   tests=conformance:ntdll_rtl
 ntdll.dll RtlGetCriticalSectionRecursionCount          tested   tests=conformance:ntdll_selfcheck
+ntdll.dll RtlGetCurrentDirectory_U                     tested   tests=conformance:ntdll_m4,rtl::path
 ntdll.dll RtlGetCurrentPeb                             tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlGetCurrentProcessorNumber                 tested   tests=conformance:ntdll_selfcheck
+ntdll.dll RtlGetCurrentProcessorNumberEx               tested   tests=conformance:ntdll_m4
+ntdll.dll RtlGetFullPathName_U                         tested   tests=conformance:ntdll_m4,rtl::path
+ntdll.dll RtlGetFullPathName_UEx                       tested   tests=conformance:ntdll_m4,rtl::path
+ntdll.dll RtlGetInterruptTimePrecise                   tested   tests=conformance:ntdll_selfcheck,rtl::time
 ntdll.dll RtlGetLastNtStatus                           tested   tests=conformance:ntdll_rtl
 ntdll.dll RtlGetLastWin32Error                         tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlGetLongestNtPathLength                    tested   tests=conformance:ntdll_m4,rtl::path
+ntdll.dll RtlGetNativeSystemInformation                partial  tests=conformance:ntdll_m4   # as NtQuerySystemInformation
+ntdll.dll RtlGetNtGlobalFlags                          tested   tests=conformance:ntdll_m4
+ntdll.dll RtlGetNtProductType                          tested   tests=conformance:ntdll_m4
+ntdll.dll RtlGetNtVersionNumbers                       tested   tests=conformance:ntdll_m4
 ntdll.dll RtlGetProcessHeaps                           tested   tests=conformance:ntdll_rtl,rtl::heap
+ntdll.dll RtlGetSystemTimePrecise                      tested   tests=conformance:ntdll_m4,rtl::time
+ntdll.dll RtlGetThreadErrorMode                        tested   tests=conformance:ntdll_m4
+ntdll.dll RtlGetVersion                                tested   tests=conformance:ntdll_m4
 ntdll.dll RtlHashUnicodeString                         tested   tests=conformance:ntdll_rtl,rtl::hash
+ntdll.dll RtlImageDirectoryEntryToData                 tested   tests=conformance:ntdll_m4,rtl::path
+ntdll.dll RtlImageNtHeader                             tested   tests=conformance:ntdll_m4
+ntdll.dll RtlImageNtHeaderEx                           tested   tests=conformance:ntdll_selfcheck
+ntdll.dll RtlImageRvaToSection                         tested   tests=conformance:ntdll_m4
+ntdll.dll RtlImageRvaToVa                              tested   tests=conformance:ntdll_m4
 ntdll.dll RtlInitAnsiString                            tested   tests=conformance:ntdll_rtl,conformance:ntdll_io
 ntdll.dll RtlInitAnsiStringEx                          tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlInitString                                tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlInitStringEx                              tested   tests=conformance:ntdll_selfcheck
+ntdll.dll RtlInitUTF8String                            tested   tests=conformance:ntdll_selfcheck
+ntdll.dll RtlInitUTF8StringEx                          tested   tests=conformance:ntdll_selfcheck
+ntdll.dll RtlInitUnicodeString                         tested   tests=conformance:ntdll_rtl,conformance:ntdll_io
+ntdll.dll RtlInitUnicodeStringEx                       tested   tests=conformance:ntdll_rtl
 ntdll.dll RtlInitializeCriticalSection                 tested   tests=conformance:ntdll_rtl
 ntdll.dll RtlInitializeCriticalSectionAndSpinCount     tested   tests=conformance:ntdll_rtl
 ntdll.dll RtlInitializeCriticalSectionEx               tested   tests=conformance:ntdll_rtl
-ntdll.dll RtlInitString                                tested   tests=conformance:ntdll_rtl
-ntdll.dll RtlInitStringEx                              tested   tests=conformance:ntdll_selfcheck
-ntdll.dll RtlInitUnicodeString                         tested   tests=conformance:ntdll_rtl,conformance:ntdll_io
-ntdll.dll RtlInitUnicodeStringEx                       tested   tests=conformance:ntdll_rtl
-ntdll.dll RtlInitUTF8String                            tested   tests=conformance:ntdll_selfcheck
-ntdll.dll RtlInitUTF8StringEx                          tested   tests=conformance:ntdll_selfcheck
 ntdll.dll RtlInt64ToUnicodeString                      tested   tests=conformance:ntdll_rtl,rtl::number
 ntdll.dll RtlIntegerToChar                             tested   tests=conformance:ntdll_rtl,rtl::number
 ntdll.dll RtlIntegerToUnicodeString                    tested   tests=conformance:ntdll_rtl,rtl::number
 ntdll.dll RtlIsCriticalSectionLocked                   tested   tests=conformance:ntdll_rtl
 ntdll.dll RtlIsCriticalSectionLockedByThread           tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlIsDosDeviceName_U                         tested   tests=conformance:ntdll_m4,rtl::path
+ntdll.dll RtlIsNameInExpression                        tested   tests=conformance:ntdll_selfcheck,rtl::wildcard
+ntdll.dll RtlIsProcessorFeaturePresent                 tested   tests=conformance:ntdll_m4
 ntdll.dll RtlIsZeroMemory                              tested   tests=conformance:ntdll_selfcheck
 ntdll.dll RtlLargeIntegerToChar                        tested   tests=conformance:ntdll_rtl,rtl::number
 ntdll.dll RtlLeaveCriticalSection                      tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlLocalTimeToSystemTime                     tested   tests=conformance:ntdll_m4,rtl::time
 ntdll.dll RtlLockHeap                                  tested   tests=conformance:ntdll_rtl,rtl::heap
 ntdll.dll RtlMoveMemory                                tested   tests=conformance:ntdll_rtl
 ntdll.dll RtlMultiByteToUnicodeN                       tested   tests=conformance:ntdll_rtl
 ntdll.dll RtlMultiByteToUnicodeSize                    tested   tests=conformance:ntdll_rtl
 ntdll.dll RtlNtStatusToDosError                        tested   tests=conformance:ntdll_rtl,rtl::error
 ntdll.dll RtlNtStatusToDosErrorNoTeb                   tested   tests=conformance:ntdll_rtl,rtl::error
+ntdll.dll RtlPcToFileHeader                            tested   tests=conformance:ntdll_m4
 ntdll.dll RtlPrefixString                              tested   tests=conformance:ntdll_rtl
 ntdll.dll RtlPrefixUnicodeString                       tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlQueryEnvironmentVariable                  tested   tests=conformance:ntdll_m4,rtl::env
+ntdll.dll RtlQueryEnvironmentVariable_U                tested   tests=conformance:ntdll_m4,rtl::env
 ntdll.dll RtlQueryHeapInformation                      partial  tests=conformance:ntdll_rtl,rtl::heap   # HeapCompatibilityInformation only
+ntdll.dll RtlQueryPerformanceCounter                   tested   tests=conformance:ntdll_m4
+ntdll.dll RtlQueryPerformanceFrequency                 tested   tests=conformance:ntdll_m4
 ntdll.dll RtlReAllocateHeap                            tested   tests=conformance:ntdll_rtl,rtl::heap
+ntdll.dll RtlReleasePebLock                            tested   tests=conformance:ntdll_m4,conformance:ntdll_selfcheck
+ntdll.dll RtlReleaseRelativeName                       tested   tests=conformance:ntdll_m4
 ntdll.dll RtlRestoreLastWin32Error                     tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlSecondsSince1970ToTime                    tested   tests=conformance:ntdll_m4,rtl::time
+ntdll.dll RtlSecondsSince1980ToTime                    tested   tests=conformance:ntdll_m4,rtl::time
 ntdll.dll RtlSetCriticalSectionSpinCount               tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlSetCurrentDirectory_U                     tested   tests=conformance:ntdll_m4,rtl::path
+ntdll.dll RtlSetCurrentEnvironment                     tested   tests=conformance:ntdll_m4,rtl::env
+ntdll.dll RtlSetEnvironmentVariable                    tested   tests=conformance:ntdll_m4,rtl::env
 ntdll.dll RtlSetHeapInformation                        partial  tests=conformance:ntdll_rtl,rtl::heap   # termination on corruption and compatibility hints only
 ntdll.dll RtlSetLastWin32Error                         tested   tests=conformance:ntdll_rtl
 ntdll.dll RtlSetLastWin32ErrorAndNtStatusFromNtStatus  tested   tests=conformance:ntdll_rtl,rtl::error
+ntdll.dll RtlSetThreadErrorMode                        tested   tests=conformance:ntdll_m4
 ntdll.dll RtlSizeHeap                                  tested   tests=conformance:ntdll_rtl,rtl::heap
+ntdll.dll RtlSystemTimeToLocalTime                     tested   tests=conformance:ntdll_m4,rtl::time
+ntdll.dll RtlTimeFieldsToTime                          tested   tests=conformance:ntdll_m4,rtl::time
+ntdll.dll RtlTimeToSecondsSince1970                    tested   tests=conformance:ntdll_m4,rtl::time
+ntdll.dll RtlTimeToSecondsSince1980                    tested   tests=conformance:ntdll_m4,rtl::time
+ntdll.dll RtlTimeToTimeFields                          tested   tests=conformance:ntdll_m4,rtl::time
+ntdll.dll RtlTryAcquirePebLock                         tested   tests=conformance:ntdll_selfcheck
 ntdll.dll RtlTryEnterCriticalSection                   partial  tests=conformance:ntdll_rtl   # no contention until M6
+ntdll.dll RtlUTF8StringToUnicodeString                 tested   tests=conformance:ntdll_selfcheck
+ntdll.dll RtlUTF8ToUnicodeN                            tested   tests=conformance:ntdll_rtl,rtl::utf8
 ntdll.dll RtlUnicodeStringToAnsiSize                   tested   tests=conformance:ntdll_rtl
 ntdll.dll RtlUnicodeStringToAnsiString                 tested   tests=conformance:ntdll_rtl
 ntdll.dll RtlUnicodeStringToInteger                    tested   tests=conformance:ntdll_rtl,rtl::number
@@ -126,29 +211,458 @@ ntdll.dll RtlUpcaseUnicodeStringToAnsiString           tested   tests=conformanc
 ntdll.dll RtlUpcaseUnicodeToMultiByteN                 tested   tests=conformance:ntdll_rtl
 ntdll.dll RtlUpperChar                                 tested   tests=conformance:ntdll_rtl
 ntdll.dll RtlUpperString                               tested   tests=conformance:ntdll_rtl
-ntdll.dll RtlUTF8StringToUnicodeString                 tested   tests=conformance:ntdll_selfcheck
-ntdll.dll RtlUTF8ToUnicodeN                            tested   tests=conformance:ntdll_rtl,rtl::utf8
 ntdll.dll RtlValidateHeap                              tested   tests=conformance:ntdll_rtl,rtl::heap
 ntdll.dll RtlValidateUnicodeString                     tested   tests=conformance:ntdll_selfcheck
+ntdll.dll RtlVerifyVersionInfo                         tested   tests=conformance:ntdll_m4,rtl::version
+ntdll.dll RtlZeroMemory                                tested   tests=conformance:ntdll_rtl
 ntdll.dll RtlxAnsiStringToUnicodeSize                  tested   tests=conformance:ntdll_rtl
 ntdll.dll RtlxUnicodeStringToAnsiSize                  tested   tests=conformance:ntdll_rtl
-ntdll.dll RtlZeroMemory                                tested   tests=conformance:ntdll_rtl
+ntdll.dll VerSetConditionMask                          tested   tests=conformance:k32_more,conformance:ntdll_m4,rtl::version
 ntdll.dll ZwAllocateVirtualMemory                      tested   tests=conformance:ntdll_io,conformance:ntdll_rtl,runtime::local::tests   # (alias of NtAllocateVirtualMemory)
 ntdll.dll ZwClose                                      tested   tests=conformance:ntdll_io,conformance:ntdll_rtl,broker::tests   # (alias of NtClose)
 ntdll.dll ZwCreateFile                                 tested   tests=conformance:ntdll_io,conformance:ntdll_rtl,broker::tests,broker::vfs,nt_abi::tests   # (alias of NtCreateFile)
+ntdll.dll ZwDeleteFile                                 tested   tests=conformance:ntdll_m4,broker::tests::m4   # (alias of NtDeleteFile)
+ntdll.dll ZwDuplicateObject                            tested   tests=conformance:ntdll_m4,broker::tests::m4   # (alias of NtDuplicateObject)
+ntdll.dll ZwFlushBuffersFile                           tested   tests=conformance:ntdll_m4,broker::tests::m4   # (alias of NtFlushBuffersFile)
+ntdll.dll ZwFlushInstructionCache                      tested   tests=conformance:ntdll_m4,runtime::dispatch::tests   # (alias of NtFlushInstructionCache)
 ntdll.dll ZwFreeVirtualMemory                          tested   tests=conformance:ntdll_io,conformance:ntdll_rtl,runtime::local::tests   # (alias of NtFreeVirtualMemory)
+ntdll.dll ZwLockFile                                   partial  tests=conformance:k32_basics,conformance:k32_selfcheck,conformance:ntdll_selfcheck,broker::tests::m4,nt_abi::tests   # a lock that would wait is NOT_IMPLEMENTED until threads (M6)
 ntdll.dll ZwOpenFile                                   tested   tests=conformance:ntdll_io,conformance:ntdll_rtl,broker::tests,nt_abi::tests   # (alias of NtOpenFile)
 ntdll.dll ZwProtectVirtualMemory                       tested   tests=conformance:ntdll_io,conformance:ntdll_rtl,runtime::local::tests   # (alias of NtProtectVirtualMemory)
-ntdll.dll ZwQueryInformationFile                       partial  tests=conformance:ntdll_io,conformance:ntdll_rtl,broker::tests   # FileStandardInformation and FilePositionInformation; std streams and devices NOT_IMPLEMENTED
-ntdll.dll ZwQueryInformationProcess                    partial  tests=conformance:ntdll_io,conformance:ntdll_rtl,broker::tests   # ProcessBasicInformation only
-ntdll.dll ZwQuerySystemInformation                     partial  tests=conformance:ntdll_io,conformance:ntdll_rtl,broker::tests   # SystemBasicInformation only
+ntdll.dll ZwQueryAttributesFile                        tested   tests=conformance:ntdll_m4,broker::tests::m4   # (alias of NtQueryAttributesFile)
+ntdll.dll ZwQueryDirectoryFile                         tested   tests=conformance:ntdll_m4,broker::tests::m4   # (alias of NtQueryDirectoryFile)
+ntdll.dll ZwQueryDirectoryFileEx                       partial  tests=conformance:ntdll_selfcheck,broker::tests::m4,nt_abi::tests   # SL_INDEX_SPECIFIED NOT_SUPPORTED
+ntdll.dll ZwQueryFullAttributesFile                    tested   tests=conformance:ntdll_m4,broker::tests::m4   # (alias of NtQueryFullAttributesFile)
+ntdll.dll ZwQueryInformationFile                       partial  tests=conformance:ntdll_io,conformance:k32_basics,conformance:k32_more,broker::tests,broker::tests::m4   # the classes of files, directories, std streams and devices programs use (basic, standard, internal, EA, access, position, mode, alignment, all, network open, attribute tag, id, name, normalized name); others NOT_IMPLEMENTED
+ntdll.dll ZwQueryInformationProcess                    partial  tests=conformance:ntdll_io,broker::tests,broker::tests::m4   # ProcessBasicInformation and ProcessCookie
+ntdll.dll ZwQueryObject                                partial  tests=conformance:ntdll_m4,broker::tests::m4,nt_abi::tests   # ObjectBasicInformation, ObjectNameInformation, ObjectTypeInformation, ObjectHandleFlagInformation
+ntdll.dll ZwQueryPerformanceCounter                    tested   tests=conformance:ntdll_m4,runtime::dispatch::tests   # (alias of NtQueryPerformanceCounter)
+ntdll.dll ZwQuerySystemInformation                     partial  tests=conformance:ntdll_io,broker::tests,broker::tests::m4   # SystemBasicInformation and SystemProcessorInformation
+ntdll.dll ZwQuerySystemTime                            tested   tests=conformance:ntdll_m4,runtime::dispatch::tests   # (alias of NtQuerySystemTime)
 ntdll.dll ZwQueryVirtualMemory                         partial  tests=conformance:ntdll_io,conformance:ntdll_rtl,runtime::local::tests   # MemoryBasicInformation only
+ntdll.dll ZwQueryVolumeInformationFile                 partial  tests=conformance:ntdll_m4,conformance:ntdll_selfcheck,conformance:k32_more,broker::tests::m4,nt_abi::tests   # volume, size, device, attribute and full size of a fixed virtual volume (D58)
 ntdll.dll ZwReadFile                                   tested   tests=conformance:ntdll_io,conformance:ntdll_rtl,broker::tests,nt_abi::tests   # (alias of NtReadFile)
-ntdll.dll ZwSetInformationFile                         partial  tests=conformance:ntdll_io,conformance:ntdll_rtl,broker::tests   # FilePositionInformation only
+ntdll.dll ZwSetInformationFile                         partial  tests=conformance:ntdll_io,conformance:k32_basics,conformance:k32_more,broker::tests,broker::tests::m4   # basic, rename (ex), disposition (ex), position, allocation, end of file; others NOT_IMPLEMENTED
+ntdll.dll ZwSetInformationObject                       tested   tests=conformance:ntdll_m4,conformance:ntdll_selfcheck,broker::tests::m4   # (alias of NtSetInformationObject)
 ntdll.dll ZwTerminateProcess                           tested   tests=conformance:ntdll_io,conformance:ntdll_rtl,broker::tests,gateway::tests   # (alias of NtTerminateProcess)
+ntdll.dll ZwUnlockFile                                 tested   tests=conformance:k32_basics,conformance:ntdll_selfcheck,broker::tests::m4,nt_abi::tests   # (alias of NtUnlockFile)
 ntdll.dll ZwWriteFile                                  tested   tests=conformance:ntdll_io,conformance:ntdll_rtl,broker::tests,nt_abi::tests   # (alias of NtWriteFile)
 
-# kernelbase: thin wrappers. LdrLoadDll loads it from M3 (D46).
-kernelbase.dll GetLastError     implemented   # reads TEB.LastErrorValue (gs:[0x68])
-kernelbase.dll SetLastError     implemented   # writes TEB.LastErrorValue
-kernelbase.dll ExitProcess      partial       # NtTerminateProcess only; no DLL_PROCESS_DETACH until M4
+# kernelbase (M4): thin wrappers over our ntdll; kernel32 forwards to it.
+# Heap allocation, pointer encoding and critical sections are forwarders
+# to ntdll (not listed). Functions the pinned Wine lacks are covered by
+# the self-checking case k32_selfcheck (D49).
+kernelbase.dll AddConsoleAliasA                             implemented   # no console (D57)
+kernelbase.dll AddConsoleAliasW                             implemented   # no console (D57)
+kernelbase.dll AddDllDirectory                              stub       # no user directories are searched; fails closed
+kernelbase.dll AllocConsole                                 implemented   # no console (D57)
+kernelbase.dll AllocConsoleWithOptions                      tested   tests=conformance:k32_selfcheck   # no console (D57)
+kernelbase.dll AreFileApisANSI                              tested   tests=conformance:k32_more,rtl::path
+kernelbase.dll AttachConsole                                implemented   # no console (D57)
+kernelbase.dll CloseConsoleHandle                           implemented   # no console (D57)
+kernelbase.dll CloseHandle                                  tested   tests=conformance:k32_basics,conformance:k32_more,conformance:k32_selfcheck
+kernelbase.dll ClosePseudoConsole                           implemented   # no console (D57)
+kernelbase.dll CompareFileTime                              tested   tests=conformance:k32_basics,conformance:k32_more,rtl::time
+kernelbase.dll CopyFile2                                    implemented
+kernelbase.dll CopyFileA                                    tested   tests=conformance:k32_basics,rtl::path
+kernelbase.dll CopyFileExA                                  implemented
+kernelbase.dll CopyFileExW                                  tested   tests=conformance:k32_more,rtl::path
+kernelbase.dll CopyFileW                                    tested   tests=conformance:k32_more,rtl::path
+kernelbase.dll CreateConsoleScreenBuffer                    tested   tests=conformance:k32_more   # no console (D57)
+kernelbase.dll CreateDirectoryA                             tested   tests=conformance:k32_basics,rtl::path
+kernelbase.dll CreateDirectoryExA                           implemented
+kernelbase.dll CreateDirectoryExW                           tested   tests=conformance:k32_more,rtl::path
+kernelbase.dll CreateDirectoryW                             tested   tests=conformance:k32_more,rtl::path
+kernelbase.dll CreateFile2                                  implemented
+kernelbase.dll CreateFileA                                  tested   tests=conformance:k32_basics,conformance:k32_more,conformance:k32_selfcheck
+kernelbase.dll CreateFileW                                  tested   tests=conformance:k32_more
+kernelbase.dll CreatePseudoConsole                          implemented   # no console (D57)
+kernelbase.dll DeleteFileA                                  tested   tests=conformance:k32_basics,rtl::path
+kernelbase.dll DeleteFileW                                  tested   tests=conformance:k32_more,rtl::path
+kernelbase.dll DisableThreadLibraryCalls                    tested   tests=conformance:k32_delay,conformance:k32_dllmain,conformance:k32_more
+kernelbase.dll DosDateTimeToFileTime                        tested   tests=conformance:k32_more,rtl::time
+kernelbase.dll DuplicateHandle                              tested   tests=conformance:k32_basics
+kernelbase.dll ExitProcess                                  tested   tests=conformance:hello,conformance:k32_basics,conformance:k32_delay,conformance:k32_dllmain,conformance:k32_selfcheck,conformance:k32_user32
+kernelbase.dll ExpandEnvironmentStringsA                    tested   tests=conformance:k32_basics,rtl::env
+kernelbase.dll ExpandEnvironmentStringsW                    tested   tests=conformance:k32_more,rtl::env
+kernelbase.dll ExpungeConsoleCommandHistoryA                implemented   # no console (D57)
+kernelbase.dll ExpungeConsoleCommandHistoryW                implemented   # no console (D57)
+kernelbase.dll FatalAppExitA                                implemented
+kernelbase.dll FatalAppExitW                                implemented
+kernelbase.dll FatalExit                                    implemented
+kernelbase.dll FileTimeToDosDateTime                        tested   tests=conformance:k32_basics,rtl::time
+kernelbase.dll FileTimeToLocalFileTime                      tested   tests=conformance:k32_more,rtl::time
+kernelbase.dll FileTimeToSystemTime                         tested   tests=conformance:k32_basics,rtl::time
+kernelbase.dll FillConsoleOutputAttribute                   implemented   # no console (D57)
+kernelbase.dll FillConsoleOutputCharacterA                  tested   tests=conformance:k32_more   # no console (D57)
+kernelbase.dll FillConsoleOutputCharacterW                  implemented   # no console (D57)
+kernelbase.dll FindClose                                    tested   tests=conformance:k32_basics,conformance:k32_more,rtl::wildcard
+kernelbase.dll FindFirstFileA                               tested   tests=conformance:k32_basics,rtl::wildcard
+kernelbase.dll FindFirstFileExA                             implemented
+kernelbase.dll FindFirstFileExW                             tested   tests=conformance:k32_more,rtl::wildcard
+kernelbase.dll FindFirstFileW                               tested   tests=conformance:k32_more,rtl::wildcard
+kernelbase.dll FindNextFileA                                tested   tests=conformance:k32_basics,rtl::wildcard
+kernelbase.dll FindNextFileW                                tested   tests=conformance:k32_more,rtl::wildcard
+kernelbase.dll FlsAlloc                                     tested   tests=conformance:k32_basics,conformance:k32_selfcheck
+kernelbase.dll FlsFree                                      tested   tests=conformance:k32_basics,conformance:k32_selfcheck
+kernelbase.dll FlsGetValue                                  tested   tests=conformance:k32_basics
+kernelbase.dll FlsGetValue2                                 tested   tests=conformance:k32_selfcheck
+kernelbase.dll FlsSetValue                                  tested   tests=conformance:k32_basics,conformance:k32_selfcheck
+kernelbase.dll FlushConsoleInputBuffer                      tested   tests=conformance:k32_more   # no console (D57)
+kernelbase.dll FlushFileBuffers                             tested   tests=conformance:k32_basics
+kernelbase.dll FlushInstructionCache                        tested   tests=conformance:k32_more
+kernelbase.dll FormatMessageA                               partial  tests=conformance:k32_more   # FORMAT_MESSAGE_FROM_STRING; message tables are resources (M6); no * widths
+kernelbase.dll FormatMessageW                               partial  tests=conformance:k32_more   # FORMAT_MESSAGE_FROM_STRING; message tables are resources (M6); no * widths
+kernelbase.dll FreeConsole                                  tested   tests=conformance:k32_more   # no console (D57)
+kernelbase.dll FreeEnvironmentStringsA                      tested   tests=conformance:k32_basics,rtl::env
+kernelbase.dll FreeEnvironmentStringsW                      tested   tests=conformance:k32_more,rtl::env
+kernelbase.dll FreeLibrary                                  tested   tests=conformance:k32_basics,conformance:k32_dllmain,conformance:k32_more
+kernelbase.dll FreeLibraryAndExitThread                     tested   tests=conformance:k32_more
+kernelbase.dll GenerateConsoleCtrlEvent                     implemented   # no console (D57)
+kernelbase.dll GetACP                                       tested   tests=conformance:k32_basics
+kernelbase.dll GetCommandLineA                              tested   tests=conformance:k32_basics,conformance:k32_user32,rtl::env
+kernelbase.dll GetCommandLineW                              tested   tests=conformance:k32_more,rtl::env
+kernelbase.dll GetCompressedFileSizeA                       implemented
+kernelbase.dll GetCompressedFileSizeW                       tested   tests=conformance:k32_more,rtl::path
+kernelbase.dll GetComputerNameA                             tested   tests=conformance:k32_selfcheck,rtl::version
+kernelbase.dll GetComputerNameExA                           implemented
+kernelbase.dll GetComputerNameExW                           implemented
+kernelbase.dll GetComputerNameW                             implemented
+kernelbase.dll GetConsoleAliasA                             implemented   # no console (D57)
+kernelbase.dll GetConsoleAliasesA                           implemented   # no console (D57)
+kernelbase.dll GetConsoleAliasesLengthA                     implemented   # no console (D57)
+kernelbase.dll GetConsoleAliasesLengthW                     implemented   # no console (D57)
+kernelbase.dll GetConsoleAliasesW                           implemented   # no console (D57)
+kernelbase.dll GetConsoleAliasExesA                         implemented   # no console (D57)
+kernelbase.dll GetConsoleAliasExesLengthA                   implemented   # no console (D57)
+kernelbase.dll GetConsoleAliasExesLengthW                   implemented   # no console (D57)
+kernelbase.dll GetConsoleAliasExesW                         implemented   # no console (D57)
+kernelbase.dll GetConsoleAliasW                             implemented   # no console (D57)
+kernelbase.dll GetConsoleCommandHistoryA                    implemented   # no console (D57)
+kernelbase.dll GetConsoleCommandHistoryLengthA              implemented   # no console (D57)
+kernelbase.dll GetConsoleCommandHistoryLengthW              implemented   # no console (D57)
+kernelbase.dll GetConsoleCommandHistoryW                    implemented   # no console (D57)
+kernelbase.dll GetConsoleCP                                 tested   tests=conformance:k32_more   # no console (D57)
+kernelbase.dll GetConsoleCursorInfo                         tested   tests=conformance:k32_more   # no console (D57)
+kernelbase.dll GetConsoleDisplayMode                        implemented   # no console (D57)
+kernelbase.dll GetConsoleFontSize                           implemented   # no console (D57)
+kernelbase.dll GetConsoleHistoryInfo                        tested   tests=conformance:k32_selfcheck   # no console (D57)
+kernelbase.dll GetConsoleMode                               tested   tests=conformance:k32_basics,conformance:k32_more   # no console (D57)
+kernelbase.dll GetConsoleOriginalTitleA                     implemented   # no console (D57)
+kernelbase.dll GetConsoleOriginalTitleW                     implemented   # no console (D57)
+kernelbase.dll GetConsoleOutputCP                           tested   tests=conformance:k32_more   # no console (D57)
+kernelbase.dll GetConsoleProcessList                        implemented   # no console (D57)
+kernelbase.dll GetConsoleScreenBufferInfo                   tested   tests=conformance:k32_more   # no console (D57)
+kernelbase.dll GetConsoleScreenBufferInfoEx                 implemented   # no console (D57)
+kernelbase.dll GetConsoleSelectionInfo                      tested   tests=conformance:k32_selfcheck   # no console (D57)
+kernelbase.dll GetConsoleTitleA                             tested   tests=conformance:k32_more   # no console (D57)
+kernelbase.dll GetConsoleTitleW                             implemented   # no console (D57)
+kernelbase.dll GetConsoleWindow                             tested   tests=conformance:k32_more   # no console (D57)
+kernelbase.dll GetCPInfo                                    tested   tests=conformance:k32_basics
+kernelbase.dll GetCPInfoExA                                 tested   tests=conformance:k32_selfcheck
+kernelbase.dll GetCPInfoExW                                 tested   tests=conformance:k32_more
+kernelbase.dll GetCurrentConsoleFont                        implemented   # no console (D57)
+kernelbase.dll GetCurrentConsoleFontEx                      implemented   # no console (D57)
+kernelbase.dll GetCurrentDirectoryA                         tested   tests=conformance:k32_basics,rtl::path
+kernelbase.dll GetCurrentDirectoryW                         tested   tests=conformance:k32_more,rtl::path
+kernelbase.dll GetCurrentProcess                            tested   tests=conformance:k32_basics,conformance:k32_more
+kernelbase.dll GetCurrentProcessId                          tested   tests=conformance:k32_more
+kernelbase.dll GetCurrentProcessorNumber                    tested   tests=conformance:k32_more
+kernelbase.dll GetCurrentProcessorNumberEx                  tested   tests=conformance:k32_more
+kernelbase.dll GetCurrentThread                             tested   tests=conformance:k32_more
+kernelbase.dll GetCurrentThreadId                           tested   tests=conformance:k32_more
+kernelbase.dll GetDiskFreeSpaceA                            tested   tests=conformance:k32_more
+kernelbase.dll GetDiskFreeSpaceExA                          implemented
+kernelbase.dll GetDiskFreeSpaceExW                          tested   tests=conformance:k32_more
+kernelbase.dll GetDiskFreeSpaceW                            implemented
+kernelbase.dll GetDllDirectoryA                             implemented
+kernelbase.dll GetDllDirectoryW                             tested   tests=conformance:k32_more
+kernelbase.dll GetDriveTypeA                                tested   tests=conformance:k32_more
+kernelbase.dll GetDriveTypeW                                tested   tests=conformance:k32_more
+kernelbase.dll GetDynamicTimeZoneInformation                tested   tests=conformance:k32_selfcheck,rtl::time
+kernelbase.dll GetEnvironmentStrings                        tested   tests=conformance:k32_basics,rtl::env   # (alias of GetEnvironmentStringsA)
+kernelbase.dll GetEnvironmentStringsA                       tested   tests=conformance:k32_basics,rtl::env
+kernelbase.dll GetEnvironmentStringsW                       tested   tests=conformance:k32_more,rtl::env
+kernelbase.dll GetEnvironmentVariableA                      tested   tests=conformance:k32_basics,conformance:k32_selfcheck,rtl::env
+kernelbase.dll GetEnvironmentVariableW                      tested   tests=conformance:k32_more,rtl::env
+kernelbase.dll GetErrorMode                                 tested   tests=conformance:k32_more
+kernelbase.dll GetFileAttributesA                           tested   tests=conformance:k32_basics,rtl::path
+kernelbase.dll GetFileAttributesExA                         tested   tests=conformance:k32_basics,rtl::path
+kernelbase.dll GetFileAttributesExW                         tested   tests=conformance:k32_more,rtl::path
+kernelbase.dll GetFileAttributesW                           tested   tests=conformance:k32_more,rtl::path
+kernelbase.dll GetFileInformationByHandle                   tested   tests=conformance:k32_basics
+kernelbase.dll GetFileInformationByHandleEx                 partial  tests=conformance:k32_more   # basic, standard, name, attribute tag, id both/full directory, alignment, id, normalized name
+kernelbase.dll GetFileSize                                  tested   tests=conformance:k32_basics,conformance:k32_more
+kernelbase.dll GetFileSizeEx                                tested   tests=conformance:k32_basics
+kernelbase.dll GetFileTime                                  tested   tests=conformance:k32_basics
+kernelbase.dll GetFileType                                  tested   tests=conformance:k32_basics
+kernelbase.dll GetFinalPathNameByHandleA                    tested   tests=conformance:k32_more
+kernelbase.dll GetFinalPathNameByHandleW                    tested   tests=conformance:k32_more
+kernelbase.dll GetFullPathNameA                             tested   tests=conformance:k32_basics,conformance:k32_selfcheck,rtl::path
+kernelbase.dll GetFullPathNameW                             tested   tests=conformance:k32_more,rtl::path
+kernelbase.dll GetHandleInformation                         tested   tests=conformance:k32_more
+kernelbase.dll GetLargestConsoleWindowSize                  implemented   # no console (D57)
+kernelbase.dll GetLastError                                 tested   tests=conformance:k32_basics,conformance:k32_more,conformance:k32_selfcheck
+kernelbase.dll GetLocalTime                                 tested   tests=conformance:k32_basics,rtl::time
+kernelbase.dll GetLogicalDrives                             tested   tests=conformance:k32_more
+kernelbase.dll GetLogicalDriveStringsA                      implemented
+kernelbase.dll GetLogicalDriveStringsW                      implemented
+kernelbase.dll GetLongPathNameA                             tested   tests=conformance:k32_basics,rtl::path
+kernelbase.dll GetLongPathNameW                             tested   tests=conformance:k32_more,rtl::path
+kernelbase.dll GetModuleFileNameA                           tested   tests=conformance:k32_basics
+kernelbase.dll GetModuleFileNameW                           tested   tests=conformance:k32_basics,conformance:k32_more
+kernelbase.dll GetModuleHandleA                             tested   tests=conformance:k32_basics,conformance:k32_delay,conformance:k32_dllmain,conformance:k32_selfcheck,conformance:k32_user32
+kernelbase.dll GetModuleHandleExA                           tested   tests=conformance:k32_basics
+kernelbase.dll GetModuleHandleExW                           tested   tests=conformance:k32_more
+kernelbase.dll GetModuleHandleW                             tested   tests=conformance:k32_basics
+kernelbase.dll GetNativeSystemInfo                          tested   tests=conformance:k32_more,rtl::version
+kernelbase.dll GetNumberOfConsoleInputEvents                tested   tests=conformance:k32_more   # no console (D57)
+kernelbase.dll GetNumberOfConsoleMouseButtons               implemented   # no console (D57)
+kernelbase.dll GetOEMCP                                     tested   tests=conformance:k32_basics
+kernelbase.dll GetProcAddress                               tested   tests=conformance:k32_basics,conformance:k32_delay,conformance:k32_dllmain,conformance:k32_selfcheck
+kernelbase.dll GetProcessHeap                               tested   tests=conformance:k32_basics,conformance:k32_more,rtl::heap
+kernelbase.dll GetProcessHeaps                              tested   tests=conformance:k32_more,rtl::heap
+kernelbase.dll GetProductInfo                               implemented
+kernelbase.dll GetShortPathNameA                            implemented
+kernelbase.dll GetShortPathNameW                            implemented
+kernelbase.dll GetStartupInfoA                              tested   tests=conformance:k32_basics
+kernelbase.dll GetStartupInfoW                              tested   tests=conformance:k32_more
+kernelbase.dll GetStdHandle                                 tested   tests=conformance:hello,conformance:k32_basics,conformance:k32_more
+kernelbase.dll GetSystemDirectoryA                          tested   tests=conformance:k32_more,rtl::path
+kernelbase.dll GetSystemDirectoryW                          tested   tests=conformance:k32_more,rtl::path
+kernelbase.dll GetSystemInfo                                tested   tests=conformance:k32_more,rtl::version
+kernelbase.dll GetSystemTime                                tested   tests=conformance:k32_basics,rtl::time
+kernelbase.dll GetSystemTimeAdjustment                      tested   tests=conformance:k32_more,rtl::time
+kernelbase.dll GetSystemTimeAsFileTime                      tested   tests=conformance:k32_basics,conformance:k32_more,rtl::time
+kernelbase.dll GetSystemTimePreciseAsFileTime               tested   tests=conformance:k32_more,rtl::time
+kernelbase.dll GetSystemWindowsDirectoryA                   tested   tests=conformance:k32_more,rtl::path
+kernelbase.dll GetSystemWindowsDirectoryW                   implemented
+kernelbase.dll GetTempFileNameA                             tested   tests=conformance:k32_more,rtl::path
+kernelbase.dll GetTempFileNameW                             tested   tests=conformance:k32_more,rtl::path
+kernelbase.dll GetTempPath2A                                implemented
+kernelbase.dll GetTempPath2W                                implemented
+kernelbase.dll GetTempPathA                                 implemented
+kernelbase.dll GetTempPathW                                 implemented
+kernelbase.dll GetThreadErrorMode                           tested   tests=conformance:k32_more
+kernelbase.dll GetTickCount                                 tested   tests=conformance:k32_basics,rtl::time
+kernelbase.dll GetTickCount64                               tested   tests=conformance:k32_basics,rtl::time
+kernelbase.dll GetTimeZoneInformation                       tested   tests=conformance:k32_selfcheck,rtl::time
+kernelbase.dll GetTimeZoneInformationForYear                tested   tests=conformance:k32_more,rtl::time
+kernelbase.dll GetVersion                                   tested   tests=conformance:k32_basics,rtl::version
+kernelbase.dll GetVersionExA                                tested   tests=conformance:k32_basics,rtl::version
+kernelbase.dll GetVersionExW                                tested   tests=conformance:k32_more,rtl::version
+kernelbase.dll GetVolumeInformationA                        implemented
+kernelbase.dll GetVolumeInformationByHandleW                implemented
+kernelbase.dll GetVolumeInformationW                        tested   tests=conformance:k32_more
+kernelbase.dll GetVolumePathNameA                           implemented
+kernelbase.dll GetVolumePathNameW                           tested   tests=conformance:k32_more
+kernelbase.dll GetWindowsDirectoryA                         tested   tests=conformance:k32_more,rtl::path
+kernelbase.dll GetWindowsDirectoryW                         implemented
+kernelbase.dll GlobalAlloc                                  tested   tests=conformance:k32_basics,conformance:k32_more
+kernelbase.dll GlobalCompact                                implemented
+kernelbase.dll GlobalFix                                    implemented
+kernelbase.dll GlobalFlags                                  tested   tests=conformance:k32_more
+kernelbase.dll GlobalFree                                   tested   tests=conformance:k32_basics,conformance:k32_more
+kernelbase.dll GlobalHandle                                 tested   tests=conformance:k32_more
+kernelbase.dll GlobalLock                                   tested   tests=conformance:k32_more
+kernelbase.dll GlobalMemoryStatus                           implemented
+kernelbase.dll GlobalMemoryStatusEx                         tested   tests=conformance:k32_more,rtl::heap
+kernelbase.dll GlobalReAlloc                                tested   tests=conformance:k32_more
+kernelbase.dll GlobalSize                                   tested   tests=conformance:k32_basics,conformance:k32_more
+kernelbase.dll GlobalUnfix                                  implemented
+kernelbase.dll GlobalUnlock                                 tested   tests=conformance:k32_more
+kernelbase.dll GlobalUnWire                                 implemented
+kernelbase.dll GlobalWire                                   implemented
+kernelbase.dll HeapCompact                                  implemented
+kernelbase.dll HeapCreate                                   tested   tests=conformance:k32_basics,rtl::heap
+kernelbase.dll HeapDestroy                                  tested   tests=conformance:k32_basics,rtl::heap
+kernelbase.dll HeapFree                                     tested   tests=conformance:k32_basics,rtl::heap
+kernelbase.dll HeapLock                                     tested   tests=conformance:k32_more,rtl::heap
+kernelbase.dll HeapQueryInformation                         tested   tests=conformance:k32_more,rtl::heap
+kernelbase.dll HeapSetInformation                           tested   tests=conformance:k32_more,rtl::heap
+kernelbase.dll HeapUnlock                                   tested   tests=conformance:k32_more,rtl::heap
+kernelbase.dll HeapValidate                                 tested   tests=conformance:k32_basics,rtl::heap
+kernelbase.dll IsBadCodePtr                                 tested   tests=conformance:k32_more,rtl::heap
+kernelbase.dll IsBadHugeReadPtr                             tested   tests=conformance:k32_more,rtl::heap
+kernelbase.dll IsBadHugeWritePtr                            tested   tests=conformance:k32_more,rtl::heap
+kernelbase.dll IsBadReadPtr                                 tested   tests=conformance:k32_more,rtl::heap
+kernelbase.dll IsBadStringPtrA                              tested   tests=conformance:k32_more,rtl::heap
+kernelbase.dll IsBadStringPtrW                              tested   tests=conformance:k32_more,rtl::heap
+kernelbase.dll IsBadWritePtr                                tested   tests=conformance:k32_more,rtl::heap
+kernelbase.dll IsDebuggerPresent                            tested   tests=conformance:k32_more
+kernelbase.dll IsProcessorFeaturePresent                    tested   tests=conformance:k32_more,rtl::version
+kernelbase.dll IsTimeZoneRedirectionEnabled                 tested   tests=conformance:k32_selfcheck,rtl::time
+kernelbase.dll IsValidCodePage                              tested   tests=conformance:k32_more
+kernelbase.dll IsWow64Process                               tested   tests=conformance:k32_more
+kernelbase.dll IsWow64Process2                              tested   tests=conformance:k32_more
+kernelbase.dll LoadLibraryA                                 tested   tests=conformance:k32_basics,conformance:k32_dllmain
+kernelbase.dll LoadLibraryExA                               partial  tests=conformance:k32_more   # data-file and image-resource loads NOT_SUPPORTED until resources (M6)
+kernelbase.dll LoadLibraryExW                               partial    # data-file and image-resource loads NOT_SUPPORTED until resources (M6)
+kernelbase.dll LoadLibraryW                                 tested   tests=conformance:k32_more
+kernelbase.dll LoadPackagedLibrary                          tested   tests=conformance:k32_more
+kernelbase.dll LocalAlloc                                   tested   tests=conformance:k32_basics,conformance:k32_more
+kernelbase.dll LocalCompact                                 implemented
+kernelbase.dll LocalFileTimeToFileTime                      tested   tests=conformance:k32_more,rtl::time
+kernelbase.dll LocalFileTimeToLocalSystemTime               tested   tests=conformance:k32_selfcheck,rtl::time
+kernelbase.dll LocalFlags                                   tested   tests=conformance:k32_more
+kernelbase.dll LocalFree                                    tested   tests=conformance:k32_basics,conformance:k32_more
+kernelbase.dll LocalHandle                                  tested   tests=conformance:k32_more
+kernelbase.dll LocalLock                                    tested   tests=conformance:k32_more
+kernelbase.dll LocalReAlloc                                 tested   tests=conformance:k32_more
+kernelbase.dll LocalShrink                                  implemented
+kernelbase.dll LocalSize                                    tested   tests=conformance:k32_basics,conformance:k32_more
+kernelbase.dll LocalSystemTimeToLocalFileTime               tested   tests=conformance:k32_selfcheck,rtl::time
+kernelbase.dll LocalUnlock                                  tested   tests=conformance:k32_more
+kernelbase.dll LockFile                                     tested   tests=conformance:k32_basics,conformance:k32_selfcheck
+kernelbase.dll LockFileEx                                   partial  tests=conformance:k32_more   # a lock that would wait is NOT_IMPLEMENTED until threads (M6)
+kernelbase.dll lstrcat                                      tested   tests=conformance:k32_more   # (alias of lstrcatA)
+kernelbase.dll lstrcatA                                     tested   tests=conformance:k32_more
+kernelbase.dll lstrcatW                                     tested   tests=conformance:k32_more
+kernelbase.dll lstrcmp                                      partial  tests=conformance:k32_more   # code-unit order; the linguistic order comes with CompareString (M8); (alias of lstrcmpA)
+kernelbase.dll lstrcmpA                                     partial  tests=conformance:k32_more   # code-unit order; the linguistic order comes with CompareString (M8)
+kernelbase.dll lstrcmpi                                     partial  tests=conformance:k32_basics,conformance:k32_more   # upcased code-unit order; the linguistic order comes with CompareString (M8); (alias of lstrcmpiA)
+kernelbase.dll lstrcmpiA                                    partial  tests=conformance:k32_basics,conformance:k32_more   # upcased code-unit order; the linguistic order comes with CompareString (M8)
+kernelbase.dll lstrcmpiW                                    partial  tests=conformance:k32_more   # upcased code-unit order; the linguistic order comes with CompareString (M8)
+kernelbase.dll lstrcmpW                                     partial  tests=conformance:k32_more   # code-unit order; the linguistic order comes with CompareString (M8)
+kernelbase.dll lstrcpy                                      tested   tests=conformance:k32_basics   # (alias of lstrcpyA)
+kernelbase.dll lstrcpyA                                     tested   tests=conformance:k32_basics
+kernelbase.dll lstrcpyn                                     tested   tests=conformance:k32_basics   # (alias of lstrcpynA)
+kernelbase.dll lstrcpynA                                    tested   tests=conformance:k32_basics
+kernelbase.dll lstrcpynW                                    tested   tests=conformance:k32_more
+kernelbase.dll lstrcpyW                                     tested   tests=conformance:k32_more
+kernelbase.dll lstrlen                                      tested   tests=conformance:k32_basics   # (alias of lstrlenA)
+kernelbase.dll lstrlenA                                     tested   tests=conformance:k32_basics
+kernelbase.dll lstrlenW                                     tested   tests=conformance:k32_more
+kernelbase.dll MoveFileA                                    tested   tests=conformance:k32_basics,rtl::path
+kernelbase.dll MoveFileExA                                  tested   tests=conformance:k32_basics,rtl::path
+kernelbase.dll MoveFileExW                                  tested   tests=conformance:k32_more,rtl::path
+kernelbase.dll MoveFileW                                    tested   tests=conformance:k32_more,rtl::path
+kernelbase.dll MoveFileWithProgressA                        implemented
+kernelbase.dll MoveFileWithProgressW                        tested   tests=conformance:k32_more,rtl::path
+kernelbase.dll MulDiv                                       tested   tests=conformance:k32_more
+kernelbase.dll MultiByteToWideChar                          tested   tests=conformance:k32_basics
+kernelbase.dll NeedCurrentDirectoryForExePathA              implemented
+kernelbase.dll NeedCurrentDirectoryForExePathW              tested   tests=conformance:k32_more,rtl::path
+kernelbase.dll OutputDebugStringA                           tested   tests=conformance:k32_more
+kernelbase.dll OutputDebugStringW                           tested   tests=conformance:k32_more
+kernelbase.dll PeekConsoleInputA                            implemented   # no console (D57)
+kernelbase.dll PeekConsoleInputW                            implemented   # no console (D57)
+kernelbase.dll QueryPerformanceCounter                      tested   tests=conformance:k32_basics,rtl::time
+kernelbase.dll QueryPerformanceFrequency                    tested   tests=conformance:k32_basics,rtl::time
+kernelbase.dll QueryUnbiasedInterruptTime                   tested   tests=conformance:k32_more,rtl::time
+kernelbase.dll ReadConsoleA                                 tested   tests=conformance:k32_more   # no console (D57)
+kernelbase.dll ReadConsoleInputA                            implemented   # no console (D57)
+kernelbase.dll ReadConsoleInputExA                          implemented   # no console (D57)
+kernelbase.dll ReadConsoleInputExW                          implemented   # no console (D57)
+kernelbase.dll ReadConsoleInputW                            implemented   # no console (D57)
+kernelbase.dll ReadConsoleOutputA                           implemented   # no console (D57)
+kernelbase.dll ReadConsoleOutputAttribute                   implemented   # no console (D57)
+kernelbase.dll ReadConsoleOutputCharacterA                  implemented   # no console (D57)
+kernelbase.dll ReadConsoleOutputCharacterW                  implemented   # no console (D57)
+kernelbase.dll ReadConsoleOutputW                           implemented   # no console (D57)
+kernelbase.dll ReadConsoleW                                 implemented   # no console (D57)
+kernelbase.dll ReadFile                                     tested   tests=conformance:k32_basics,conformance:k32_selfcheck
+kernelbase.dll ReadFileEx                                   stub       # completion routines are APCs, a non-goal (plan §1)
+kernelbase.dll RemoveDirectoryA                             tested   tests=conformance:k32_basics,rtl::path
+kernelbase.dll RemoveDirectoryW                             tested   tests=conformance:k32_more,rtl::path
+kernelbase.dll RemoveDllDirectory                           implemented
+kernelbase.dll ResizePseudoConsole                          implemented   # no console (D57)
+kernelbase.dll RestoreLastError                             tested   tests=conformance:k32_more
+kernelbase.dll ScrollConsoleScreenBufferA                   implemented   # no console (D57)
+kernelbase.dll ScrollConsoleScreenBufferW                   implemented   # no console (D57)
+kernelbase.dll SearchPathA                                  tested   tests=conformance:k32_more,rtl::path
+kernelbase.dll SearchPathW                                  tested   tests=conformance:k32_more,rtl::path
+kernelbase.dll SetConsoleActiveScreenBuffer                 implemented   # no console (D57)
+kernelbase.dll SetConsoleCP                                 implemented   # no console (D57)
+kernelbase.dll SetConsoleCtrlHandler                        tested   tests=conformance:k32_more   # no console (D57)
+kernelbase.dll SetConsoleCursor                             implemented   # no console (D57)
+kernelbase.dll SetConsoleCursorInfo                         implemented   # no console (D57)
+kernelbase.dll SetConsoleCursorPosition                     tested   tests=conformance:k32_more   # no console (D57)
+kernelbase.dll SetConsoleDisplayMode                        implemented   # no console (D57)
+kernelbase.dll SetConsoleHistoryInfo                        tested   tests=conformance:k32_selfcheck   # no console (D57)
+kernelbase.dll SetConsoleMode                               tested   tests=conformance:k32_more   # no console (D57)
+kernelbase.dll SetConsoleNumberOfCommandsA                  implemented   # no console (D57)
+kernelbase.dll SetConsoleNumberOfCommandsW                  implemented   # no console (D57)
+kernelbase.dll SetConsoleOutputCP                           implemented   # no console (D57)
+kernelbase.dll SetConsoleScreenBufferInfoEx                 implemented   # no console (D57)
+kernelbase.dll SetConsoleScreenBufferSize                   implemented   # no console (D57)
+kernelbase.dll SetConsoleTextAttribute                      tested   tests=conformance:k32_more   # no console (D57)
+kernelbase.dll SetConsoleTitleA                             implemented   # no console (D57)
+kernelbase.dll SetConsoleTitleW                             implemented   # no console (D57)
+kernelbase.dll SetConsoleWindowInfo                         implemented   # no console (D57)
+kernelbase.dll SetCurrentConsoleFontEx                      implemented   # no console (D57)
+kernelbase.dll SetCurrentDirectoryA                         tested   tests=conformance:k32_basics,rtl::path
+kernelbase.dll SetCurrentDirectoryW                         tested   tests=conformance:k32_more,rtl::path
+kernelbase.dll SetDefaultDllDirectories                     tested   tests=conformance:k32_more
+kernelbase.dll SetDllDirectoryA                             partial    # only the default (NULL or empty); no user directories are searched
+kernelbase.dll SetDllDirectoryW                             partial  tests=conformance:k32_more   # only the default (NULL or empty); no user directories are searched
+kernelbase.dll SetDynamicTimeZoneInformation                tested   tests=conformance:k32_selfcheck,rtl::time
+kernelbase.dll SetEndOfFile                                 tested   tests=conformance:k32_basics
+kernelbase.dll SetEnvironmentStringsW                       tested   tests=conformance:k32_more,rtl::env
+kernelbase.dll SetEnvironmentVariableA                      tested   tests=conformance:k32_basics,rtl::env
+kernelbase.dll SetEnvironmentVariableW                      tested   tests=conformance:k32_more,rtl::env
+kernelbase.dll SetErrorMode                                 tested   tests=conformance:k32_more
+kernelbase.dll SetFileApisToANSI                            tested   tests=conformance:k32_more,rtl::path
+kernelbase.dll SetFileApisToOEM                             tested   tests=conformance:k32_more,rtl::path
+kernelbase.dll SetFileAttributesA                           tested   tests=conformance:k32_basics,rtl::path
+kernelbase.dll SetFileAttributesW                           tested   tests=conformance:k32_more,rtl::path
+kernelbase.dll SetFileInformationByHandle                   partial  tests=conformance:k32_more   # basic, rename (ex), disposition (ex), allocation, end of file
+kernelbase.dll SetFilePointer                               tested   tests=conformance:k32_basics,conformance:k32_selfcheck
+kernelbase.dll SetFilePointerEx                             tested   tests=conformance:k32_basics
+kernelbase.dll SetFileTime                                  tested   tests=conformance:k32_basics
+kernelbase.dll SetHandleCount                               tested   tests=conformance:k32_more
+kernelbase.dll SetHandleInformation                         tested   tests=conformance:k32_more
+kernelbase.dll SetLastError                                 tested   tests=conformance:k32_basics,conformance:k32_delay,conformance:k32_dllmain,conformance:k32_more,conformance:k32_selfcheck
+kernelbase.dll SetLocalTime                                 tested   tests=conformance:k32_more,rtl::time
+kernelbase.dll SetStdHandle                                 tested   tests=conformance:k32_basics
+kernelbase.dll SetStdHandleEx                               implemented
+kernelbase.dll SetSystemTime                                tested   tests=conformance:k32_more,rtl::time
+kernelbase.dll SetThreadErrorMode                           tested   tests=conformance:k32_more
+kernelbase.dll SetTimeZoneInformation                       implemented
+kernelbase.dll SystemTimeToFileTime                         tested   tests=conformance:k32_basics,conformance:k32_selfcheck,rtl::time
+kernelbase.dll SystemTimeToTzSpecificLocalTime              tested   tests=conformance:k32_more,rtl::time
+kernelbase.dll SystemTimeToTzSpecificLocalTimeEx            tested   tests=conformance:k32_selfcheck,rtl::time
+kernelbase.dll TerminateProcess                             tested   tests=conformance:k32_more
+kernelbase.dll TlsAlloc                                     tested   tests=conformance:k32_basics,conformance:k32_selfcheck
+kernelbase.dll TlsFree                                      tested   tests=conformance:k32_basics,conformance:k32_selfcheck
+kernelbase.dll TlsGetValue                                  tested   tests=conformance:k32_basics
+kernelbase.dll TlsGetValue2                                 tested   tests=conformance:k32_selfcheck
+kernelbase.dll TlsSetValue                                  tested   tests=conformance:k32_basics,conformance:k32_selfcheck
+kernelbase.dll TzSpecificLocalTimeToSystemTime              tested   tests=conformance:k32_more,rtl::time
+kernelbase.dll TzSpecificLocalTimeToSystemTimeEx            tested   tests=conformance:k32_selfcheck,rtl::time
+kernelbase.dll uaw_lstrcmpiW                                tested   tests=conformance:k32_selfcheck
+kernelbase.dll uaw_lstrcmpW                                 tested   tests=conformance:k32_selfcheck
+kernelbase.dll uaw_lstrlenW                                 tested   tests=conformance:k32_selfcheck
+kernelbase.dll uaw_wcschr                                   tested   tests=conformance:k32_selfcheck
+kernelbase.dll uaw_wcscpy                                   tested   tests=conformance:k32_selfcheck
+kernelbase.dll uaw_wcsicmp                                  tested   tests=conformance:k32_selfcheck
+kernelbase.dll uaw_wcslen                                   tested   tests=conformance:k32_selfcheck
+kernelbase.dll uaw_wcsrchr                                  tested   tests=conformance:k32_selfcheck
+kernelbase.dll UnlockFile                                   tested   tests=conformance:k32_basics,conformance:k32_selfcheck
+kernelbase.dll UnlockFileEx                                 tested   tests=conformance:k32_more
+kernelbase.dll VerifyConsoleIoHandle                        implemented   # no console (D57)
+kernelbase.dll VerifyVersionInfoA                           tested   tests=conformance:k32_more,rtl::version
+kernelbase.dll VerifyVersionInfoW                           tested   tests=conformance:k32_more,rtl::version
+kernelbase.dll VirtualAlloc                                 tested   tests=conformance:k32_basics,rtl::heap
+kernelbase.dll VirtualAllocEx                               tested   tests=conformance:k32_more,rtl::heap
+kernelbase.dll VirtualAllocExNuma                           implemented
+kernelbase.dll VirtualFree                                  tested   tests=conformance:k32_basics,rtl::heap
+kernelbase.dll VirtualFreeEx                                tested   tests=conformance:k32_more,rtl::heap
+kernelbase.dll VirtualLock                                  stub       # pages cannot be pinned; fails closed
+kernelbase.dll VirtualProtect                               tested   tests=conformance:k32_basics,rtl::heap
+kernelbase.dll VirtualProtectEx                             tested   tests=conformance:k32_more,rtl::heap
+kernelbase.dll VirtualQuery                                 tested   tests=conformance:k32_basics,rtl::heap
+kernelbase.dll VirtualQueryEx                               tested   tests=conformance:k32_more,rtl::heap
+kernelbase.dll VirtualUnlock                                stub       # pages cannot be pinned; fails closed
+kernelbase.dll WideCharToMultiByte                          tested   tests=conformance:k32_basics,conformance:k32_more
+kernelbase.dll WriteConsoleA                                tested   tests=conformance:k32_more   # no console (D57)
+kernelbase.dll WriteConsoleInputA                           implemented   # no console (D57)
+kernelbase.dll WriteConsoleInputW                           implemented   # no console (D57)
+kernelbase.dll WriteConsoleOutputA                          implemented   # no console (D57)
+kernelbase.dll WriteConsoleOutputAttribute                  implemented   # no console (D57)
+kernelbase.dll WriteConsoleOutputCharacterA                 implemented   # no console (D57)
+kernelbase.dll WriteConsoleOutputCharacterW                 implemented   # no console (D57)
+kernelbase.dll WriteConsoleOutputW                          implemented   # no console (D57)
+kernelbase.dll WriteConsoleW                                tested   tests=conformance:k32_more   # no console (D57)
+kernelbase.dll WriteFile                                    tested   tests=conformance:hello,conformance:k32_basics,conformance:k32_more,conformance:k32_selfcheck
+kernelbase.dll WriteFileEx                                  stub       # completion routines are APCs, a non-goal (plan §1)

@@ -1,0 +1,283 @@
+-- wide files
+CreateDirectoryW yes
+CreateDirectoryExW yes
+CreateDirectoryExW attributes 0x10
+RemoveDirectoryW yes
+CreateFileW yes
+GetFileInformationByHandleEx basic yes
+  attributes 0x20
+  write time set yes
+GetFileInformationByHandleEx standard yes
+  end of file 0xa
+  links 0x1
+  directory 0x0
+GetFileInformationByHandleEx name yes
+  name "\work\w\a.txt"
+GetFileInformationByHandleEx too small no err=24
+SetFileInformationByHandle end of file yes
+  size 0x4
+SetFileInformationByHandle basic yes
+  attributes now 0x20
+  write time set yes
+GetFinalPathNameByHandleW 0x13
+  path "\\?\C:\work\w\a.txt"
+GetFinalPathNameByHandleA without the volume "\work\w\a.txt"
+LockFileEx yes
+UnlockFileEx yes
+UnlockFileEx again no err=158
+SetFileInformationByHandle disposition yes
+deleted on close yes
+CopyFileW yes
+CopyFileExW yes
+CopyFileExW existing no err=80
+MoveFileW yes
+MoveFileExW yes
+MoveFileWithProgressW yes
+MoveFileExW onto a directory no err=5
+SetFileAttributesW yes
+GetFileAttributesExW yes
+  size 0x5
+GetCompressedFileSizeW 0x5
+FindFirstFileExW yes
+  entries 0x2
+  no short names with FindExInfoBasic yes
+FindFirstFileW one file yes
+  name "b.txt"
+  size 0x5
+  FindNextFileW no err=18
+DeleteFileW yes
+-- wide paths
+GetCurrentDirectoryW 0x7
+  directory "C:\work"
+SetCurrentDirectoryW yes
+  now "C:\work\w"
+GetFullPathNameW 0x12
+  full "C:\work\w\keep.txt"
+  file part "keep.txt"
+GetLongPathNameW 0x12
+  long "C:\work\w\keep.txt"
+GetLongPathNameW missing no err=2
+GetTempFileNameW 0x1234
+  name ".\pre1234.tmp"
+GetTempFileNameA 0xbeef
+  name "C:\work\w\abBEEF.tmp"
+GetTempFileNameA small number 0x12
+  name "w\x12.tmp"
+GetSystemDirectoryW yes
+GetWindowsDirectoryA yes
+GetSystemWindowsDirectoryA yes
+GetSystemDirectoryA too small 0x14
+SearchPath finds kernel32 in System32 yes
+SearchPathW in a directory "C:\work\w\keep.txt"
+  file part "keep.txt"
+SearchPathW missing no err=2
+NeedCurrentDirectoryForExePathW plain 0x1
+NeedCurrentDirectoryForExePathW with a path 0x1
+GetDriveTypeW C: 0x3
+GetDriveTypeA current 0x3
+GetLogicalDrives has C: yes
+GetVolumePathNameW yes
+  volume "C:\"
+GetDiskFreeSpaceExW yes
+  free <= total yes
+GetDiskFreeSpaceA yes
+GetVolumeInformationW yes
+  max component length 0xff
+-- wide environment
+SetEnvironmentVariableW yes
+GetEnvironmentVariableW 0x3
+  first unit 0xe9
+  size query 0x4
+ExpandEnvironmentStringsW 0x6
+  units 0x5
+ExpandEnvironmentStringsW too small 0x6
+GetEnvironmentStringsW has the variable yes
+FreeEnvironmentStringsW yes
+SetEnvironmentStringsW yes
+  sets MW_B yes
+  drops the rest yes
+GetCommandLineW "C:\app\k32_more.exe"
+STARTUPINFOW cb 0x68
+-- memory handles
+LocalAlloc moveable yes
+LocalLock yes
+LocalFlags locked 0x1
+LocalHandle yes
+LocalUnlock yes
+LocalFlags unlocked 0x0
+LocalReAlloc yes
+LocalSize 0x64
+LocalFree yes
+LocalLock fixed yes
+LocalFlags fixed 0x0
+GlobalLock yes
+GlobalFlags 0x1
+GlobalHandle yes
+GlobalUnlock yes
+GlobalReAlloc keeps the contents yes
+GlobalSize 0x80
+GlobalFree yes
+LocalFree of a bad handle no err=6
+VirtualAllocEx yes
+VirtualProtectEx yes
+VirtualQueryEx protect 0x1
+IsBadReadPtr on no access yes
+IsBadReadPtr after it yes
+IsBadWritePtr yes
+IsBadWritePtr NULL yes
+IsBadStringPtrA yes
+IsBadStringPtrW yes
+IsBadCodePtr yes
+IsBadHugeReadPtr yes
+IsBadHugeWritePtr yes
+VirtualFreeEx yes
+HeapLock yes
+HeapUnlock yes
+GetProcessHeaps yes
+HeapQueryInformation yes
+  returned size 0x4
+HeapSetInformation yes
+GlobalMemoryStatusEx yes
+GlobalMemoryStatusEx bad size no err=87
+-- process
+GetCurrentProcessId yes
+GetCurrentThreadId yes
+GetCurrentThread 0xfffffffffffffffe
+GetCurrentProcess 0xffffffffffffffff
+IsDebuggerPresent 0x0
+IsWow64Process yes
+  wow64 0x0
+IsWow64Process2 yes
+  process machine 0x0
+  native machine 0x8664
+SetErrorMode 0x0
+GetErrorMode 0x1
+SetThreadErrorMode yes
+  old 0x0
+GetThreadErrorMode 0x2
+SetThreadErrorMode bad mode no err=87
+GetHandleInformation yes
+  flags 0x0
+SetHandleInformation yes
+  now 0x1
+protect from close yes
+CloseHandle protected no err=6
+CloseHandle yes
+GetHandleInformation closed no err=6
+TerminateProcess bad handle no err=6
+MulDiv 0xb
+MulDiv negative 0xfffffff5
+MulDiv by zero 0xffffffff
+MulDiv overflow 0xffffffff
+after OutputDebugString 0x0
+RestoreLastError 0x37
+SetHandleCount 0x28
+GetCurrentProcessorNumber yes
+GetCurrentProcessorNumberEx yes
+IsProcessorFeaturePresent SSE2 0x1
+IsProcessorFeaturePresent NX 0x1
+IsProcessorFeaturePresent out of range 0x0
+FlushInstructionCache yes
+architecture 0x9
+page size 0x1000
+allocation granularity 0x10000
+minimum address 0x10000
+maximum address yes
+processors yes
+GetNativeSystemInfo matches yes
+-- console
+GetConsoleMode no err=6
+SetConsoleMode no err=6
+WriteConsoleA no err=6
+WriteConsoleW no err=6
+ReadConsoleA no err=6
+GetConsoleScreenBufferInfo no err=6
+SetConsoleTextAttribute no err=6
+GetConsoleCursorInfo no err=6
+SetConsoleCursorPosition no err=6
+FillConsoleOutputCharacterA no err=6
+FlushConsoleInputBuffer no err=6
+GetNumberOfConsoleInputEvents no err=6
+GetConsoleCP 0x0
+GetConsoleOutputCP 0x0
+GetConsoleWindow yes
+GetConsoleTitleA no err=12
+SetConsoleCtrlHandler add yes
+SetConsoleCtrlHandler remove yes
+SetConsoleCtrlHandler remove again no err=87
+SetConsoleCtrlHandler ignore yes
+handler calls 0x0
+CreateConsoleScreenBuffer no err=6
+CreateFile CONOUT$ no err=6
+FreeConsole yes
+-- messages
+FormatMessageA 0x1c
+  text "42 text BEEF wide
+100% done"
+FormatMessageW 0x14
+  text "<two> <    7> <+007>"
+  text "<two> <7  |>"
+FormatMessageA allocated 0xd
+  text "keep %1 as is"
+FormatMessageA too small no err=122
+-- time conversions
+FileTimeToLocalFileTime yes
+LocalFileTimeToFileTime yes
+  UTC is local yes
+DosDateTimeToFileTime yes
+  high 0x1da6b15
+  low 0x8f173900
+DosDateTimeToFileTime bad date yes
+SystemTimeToTzSpecificLocalTime yes
+  same time yes
+TzSpecificLocalTimeToSystemTime yes
+  day of week 0x2
+with a bias yes
+  shifted to 2025-1-1 0
+GetSystemTimeAdjustment yes
+  disabled 0x1
+QueryUnbiasedInterruptTime yes
+GetSystemTimePreciseAsFileTime yes
+SetSystemTime no err=1314
+SetLocalTime no err=1314
+GetTimeZoneInformationForYear yes
+  bias 0x0
+-- versions
+GetVersionExW yes
+  6.2.9200 sp 0 suite 0x100
+VerifyVersionInfoW major >= 6 yes err=0
+VerifyVersionInfoW major == 5 no err=1150
+VerifyVersionInfoW no type no err=160
+VerifyVersionInfoA workstation yes err=0
+-- strings
+lstrcatA yes
+lstrcatW yes
+lstrcmpA 0xffffffff
+lstrcmpW 0x1
+lstrcmpiW 0x0
+lstrcpyW yes
+lstrcpynW 0x3
+lstrlenW NULL 0x0
+IsValidCodePage 1252 0x1
+IsValidCodePage 65001 0x1
+IsValidCodePage 12345 0x0
+GetCPInfoExW yes
+  max char size 0x4
+  unicode default 0xfffd
+SetFileApisToOEM then AreFileApisANSI 0x0
+AreFileApisANSI 0x1
+-- modules
+dyndll: DllMain reason 1 reserved=null
+dyndll: DisableThreadLibraryCalls yes err=0
+LoadLibraryW yes
+LoadLibraryExA same module yes
+GetModuleHandleExW yes
+GetModuleFileNameW 0x15
+  path "C:\app\k32_dyndll.dll"
+LoadLibraryW missing no err=126
+SetDllDirectoryW NULL yes
+GetDllDirectoryW 0x0
+LoadPackagedLibrary no err=15700
+SetDefaultDllDirectories yes
+-- exit through FreeLibraryAndExitThread
+dyndll: DllMain reason 0 reserved=null

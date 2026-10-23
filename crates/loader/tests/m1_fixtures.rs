@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 
 use goblin::pe::PE;
 use goblin::pe::export::Reexport;
-use loader::{LoadError, Module, ModuleTable, bind_imports, map_at};
+use loader::{LoadError, Module, ModuleTable, bind_imports, bind_imports_with, map_at};
 use pe::{ExportTarget, Exports, Forwarder, Symbol};
 
 const DLL_BASE: u64 = 0x7FF7_1230_0000;
@@ -283,6 +283,43 @@ fn binding_is_all_or_nothing() {
     let err = bind_imports(&mut exe, &l.exe_image, "fixexe.exe", &table).unwrap_err();
     assert_eq!(err, LoadError::DllNotFound("kernelbase.dll".into()));
     assert_eq!(exe, l.exe, "nothing written on failure");
+}
+
+#[test]
+fn a_missing_export_binds_to_the_fallback() {
+    // kernel32 without GetCurrentProcessId: the fallback (M4's fail-closed
+    // thunk) gets that import, everything else binds as usual.
+    let l = load_all();
+    let mut table = ModuleTable::new();
+    table.insert(l.table.get("fixdll.dll").unwrap().clone()).unwrap();
+    table.insert(l.table.get("kernelbase.dll").unwrap().clone()).unwrap();
+    let mut k32 = Exports::new("kernel32.dll", 1);
+    let fwd =
+        Forwarder { dll: "api-ms-win-core-processthreads-l1-1-0".into(), symbol: Symbol::Name("ExitProcess".into()) };
+    k32.push(Some("ExitProcess"), ExportTarget::Forward(fwd));
+    table.insert(Module::mock("kernel32.dll", KERNEL32_BASE, k32)).unwrap();
+    let mut exe = l.exe.clone();
+    assert!(matches!(
+        bind_imports(&mut exe.clone(), &l.exe_image, "fixexe.exe", &table),
+        Err(LoadError::ExportNotFound { .. })
+    ));
+    let mut asked = Vec::new();
+    let b = bind_imports_with(&mut exe, &l.exe_image, "fixexe.exe", &table, |e| match e {
+        LoadError::ExportNotFound { dll, symbol } => {
+            asked.push(format!("{dll}!{symbol}"));
+            Ok(0xDEAD_0000)
+        }
+        e => Err(e),
+    })
+    .unwrap();
+    // The fixture imports it twice (by name and through a forwarder).
+    assert!(!asked.is_empty() && asked.iter().all(|a| a == "kernel32.dll!GetCurrentProcessId"), "{asked:?}");
+    // The bindings keep the imported names; the forwarders' targets are
+    // what was missing.
+    let thunks: Vec<_> = b.iter().filter(|b| b.address == 0xDEAD_0000).collect();
+    assert_eq!(thunks.len(), asked.len());
+    assert!(thunks.iter().all(|b| b.provider.is_empty()));
+    assert!(b.iter().filter(|b| b.address != 0xDEAD_0000).all(|b| !b.provider.is_empty()));
 }
 
 #[test]

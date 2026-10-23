@@ -1,14 +1,18 @@
 //! `NtQueryInformationProcess` and `NtQuerySystemInformation`: the basic
-//! classes (plan M3: "minimal").
+//! classes (plan M3: "minimal"), and from M4 `ProcessCookie` and
+//! `SystemProcessorInformation`.
 
 use nt_types::layout::{
     ALLOCATION_GRANULARITY, GUEST_END, GUEST_START, PAGE_SIZE, process_basic_information as pbi,
-    system_basic_information as sbi,
+    system_basic_information as sbi, system_processor_information as spi,
 };
-use nt_types::memory::{PROCESS_BASIC_INFORMATION, SYSTEM_BASIC_INFORMATION};
+use nt_types::memory::{
+    PROCESS_BASIC_INFORMATION, PROCESS_COOKIE, PROCESSOR_ARCHITECTURE_AMD64, SYSTEM_BASIC_INFORMATION,
+    SYSTEM_PROCESSOR_INFORMATION,
+};
 use nt_types::{Handle, NtStatus};
 
-use crate::Broker;
+use crate::{Broker, Object};
 
 /// One past the last `PROCESSINFOCLASS`/`SYSTEM_INFORMATION_CLASS` value
 /// treated as known: valid classes we do not implement fail with
@@ -31,16 +35,26 @@ fn affinity_mask(processors: u32) -> u64 {
 
 pub(crate) fn query_process(b: &Broker, h: Handle, class: u32, length: u32, buffer: u64) -> Result<Vec<u8>, NtStatus> {
     if h != Handle::CURRENT_PROCESS {
-        // There are no process objects: a thread pseudo-handle or a real
-        // handle is the wrong type, anything else invalid.
+        // Only the current process exists: a thread or a file is the wrong
+        // type, anything else invalid.
         if h == Handle::CURRENT_THREAD {
             return Err(NtStatus::OBJECT_TYPE_MISMATCH);
         }
-        b.handles.get(h)?;
-        return Err(NtStatus::OBJECT_TYPE_MISMATCH);
+        if !matches!(b.handles.get(h)?.object, Object::Process) {
+            return Err(NtStatus::OBJECT_TYPE_MISMATCH);
+        }
     }
     match class {
         PROCESS_BASIC_INFORMATION => {}
+        PROCESS_COOKIE => {
+            if length != 4 {
+                return Err(NtStatus::INFO_LENGTH_MISMATCH);
+            }
+            if !buffer.is_multiple_of(4) {
+                return Err(NtStatus::DATATYPE_MISALIGNMENT);
+            }
+            return Ok(b.cookie.to_le_bytes().to_vec());
+        }
         c if c < MAX_PROCESS_CLASS => return Err(NtStatus::NOT_IMPLEMENTED),
         _ => return Err(NtStatus::INVALID_INFO_CLASS),
     }
@@ -64,6 +78,21 @@ pub(crate) fn query_process(b: &Broker, h: Handle, class: u32, length: u32, buff
 pub(crate) fn query_system(b: &Broker, class: u32, length: u32, buffer: u64) -> Result<Vec<u8>, NtStatus> {
     match class {
         SYSTEM_BASIC_INFORMATION => {}
+        SYSTEM_PROCESSOR_INFORMATION => {
+            if length as usize != spi::SIZE {
+                return Err(NtStatus::INFO_LENGTH_MISMATCH);
+            }
+            if !buffer.is_multiple_of(4) {
+                return Err(NtStatus::DATATYPE_MISALIGNMENT);
+            }
+            let mut out = vec![0u8; spi::SIZE];
+            put(&mut out, spi::PROCESSOR_ARCHITECTURE, &PROCESSOR_ARCHITECTURE_AMD64.to_le_bytes());
+            // A family 6 processor, as most x86-64 CPUs report; the host's
+            // model is not exposed.
+            put(&mut out, spi::PROCESSOR_LEVEL, &6u16.to_le_bytes());
+            put(&mut out, spi::MAXIMUM_PROCESSORS, &(b.system.number_of_processors.min(64) as u16).to_le_bytes());
+            return Ok(out);
+        }
         c if c < MAX_SYSTEM_CLASS => return Err(NtStatus::NOT_IMPLEMENTED),
         _ => return Err(NtStatus::INVALID_INFO_CLASS),
     }

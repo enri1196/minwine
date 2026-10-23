@@ -9,8 +9,10 @@ them.
 
 Our own numbers (`nt_types::SYSCALLS`), unrelated to Windows' per-build
 numbers. Never renumber or reuse a number. `cargo xtask api-status --check`
-verifies that every `Nt*` name is a real syscall of 10.0.19045, and that
-every `Ldr*` name (the loader's `Local` calls, D47) is an ntdll export.
+verifies that every `Nt*` name is a real syscall of 10.0.19045, that
+every `Ldr*` name (the loader's `Local` calls, D47) is an ntdll export, and
+that a `Minwine*` name (a runtime-private call with no Windows counterpart,
+D54) is `Local` and not exported by our ntdll.
 
 | nr | syscall | class | argc |
 |---:|---|---|---:|
@@ -31,6 +33,30 @@ every `Ldr*` name (the loader's `Local` calls, D47) is an ntdll export.
 | 15 | LdrLoadDll | Local | 4 |
 | 16 | LdrGetDllHandle | Local | 4 |
 | 17 | LdrGetProcedureAddress | Local | 4 |
+| 18 | LdrUnloadDll | Local | 1 |
+| 19 | LdrShutdownProcess | Local | 0 |
+| 20 | LdrAddRefDll | Local | 2 |
+| 21 | LdrDisableThreadCalloutsForDll | Local | 1 |
+| 22 | MinwineFailClosedThunk | Local | 1 |
+| 23 | NtQuerySystemTime | Local | 1 |
+| 24 | NtQueryPerformanceCounter | Local | 2 |
+| 25 | NtFlushInstructionCache | Local | 3 |
+| 26 | NtQueryAttributesFile | Broker | 2 |
+| 27 | NtQueryFullAttributesFile | Broker | 2 |
+| 28 | NtQueryDirectoryFile | Broker | 11 |
+| 29 | NtQueryDirectoryFileEx | Broker | 10 |
+| 30 | NtDeleteFile | Broker | 1 |
+| 31 | NtFlushBuffersFile | Broker | 2 |
+| 32 | NtQueryVolumeInformationFile | Broker | 5 |
+| 33 | NtDuplicateObject | Broker | 7 |
+| 34 | NtQueryObject | Broker | 5 |
+| 35 | NtSetInformationObject | Broker | 4 |
+| 36 | NtLockFile | Broker | 10 |
+| 37 | NtUnlockFile | Broker | 5 |
+
+`MinwineFailClosedThunk(id)` is what a fail-closed thunk calls: the runtime
+logs the function's name and terminates the process with
+`STATUS_NOT_IMPLEMENTED` (D54). It never returns.
 
 `api/STATUS.md` regenerates this table from the code; if the two disagree,
 the code wins.
@@ -53,7 +79,7 @@ gate entry.
 | what | address | notes |
 |---|---|---|
 | guest range | `0x1_0000` to `0x4000_0000_0000` (exclusive) | every guest mapping lies here (D26) |
-| `KUSER_SHARED_DATA` | `0x7FFE_0000` | one page, read-only; static fields only (D31) |
+| `KUSER_SHARED_DATA` | `0x7FFE_0000` | one page, read-only to the guest; the time fields are live, rewritten every 15.625 ms (D31, D53) |
 | gate page | `0x7FFD_0000` | read-only; first 8 bytes = address of `sys::gate::gate_entry` (D32, D39) |
 
 Everything else is placed by the VA manager at run time, bottom-up from the
@@ -63,7 +89,7 @@ are free (D36). `NtQueryVirtualMemory` refuses addresses at or above the end
 of the guest range, which `SystemBasicInformation` reports as the highest
 user address (D42).
 
-## Process entry (M2, M3)
+## Process entry (M2 to M4)
 
 - GS base = the TEB. `gs:[0x30]` is `NtTib.Self`, and `gs:[0x60]` is the
   PEB.
@@ -72,22 +98,29 @@ user address (D42).
   threads, never 0 or 4, and never host pids or tids (D37, D40).
   `NtQueryInformationProcess` reports the same process id.
 - ntdll.dll is always loaded. The exe's static imports are bound against
-  DLLs from `C:\Windows\System32`; DLLs next to the exe, `DllMain` and
-  static TLS arrive in M4 (D46).
+  DLLs from `C:\app`, then `C:\Windows\System32`; API set hosts come
+  from System32 (D55). A missing export binds to a fail-closed thunk, and
+  a missing DLL listed in `docs/known-dlls.txt` is synthesized (D54).
 - Before the exe, ntdll's entry point is called as `DllMain(ntdll base,
   DLL_PROCESS_ATTACH, PEB)`. It creates the process heap
-  (`PEB.ProcessHeap`).
+  (`PEB.ProcessHeap`) and the PEB lock and TLS bitmaps. Then each DLL, in
+  dependency order, gets its TLS callbacks (`reserved` NULL) and
+  `DllMain(base, DLL_PROCESS_ATTACH, PEB)`; then the exe's TLS callbacks
+  run (D55).
 - The exe's entry point is called as `extern "win64" fn(peb: *mut PEB) -> u32`
   on the guest stack: RSP is 16-byte aligned before the `call`, with 32
   bytes of shadow space.
 - Returning from the entry point exits the process with the returned
-  value, and so does `NtTerminateProcess(-1, status)` with its status.
+  value after `LdrShutdownProcess` (D55), and so does `ExitProcess`
+  (`RtlExitUserProcess`). `NtTerminateProcess(-1, status)` exits with its
+  status at once, with no detach.
 - Guest stack: a `SizeOfStackReserve` reservation (rounded up to 64 KiB, at
   most 1 GiB), fully committed except the lowest page, which stays
   `PROT_NONE` as the guard page. `StackBase` is the top, `StackLimit` is the
   base plus a page, and `DeallocationStack` is the base.
-- `ThreadLocalStoragePointer` is NULL; images with a TLS directory are
-  refused until M4 (D29).
+- `ThreadLocalStoragePointer` points at the main thread's TLS array, one
+  page in the guest range with a block per module that has a TLS
+  directory; each module's `_tls_index` holds its index (D55).
 - An unhandled fault exits with `0xC0000005` (SIGSEGV/SIGBUS), `0xC000001D`
   (SIGILL) or `0xC0000094` (SIGFPE), until M7 (D38).
 
@@ -99,8 +132,11 @@ user address (D42).
 - The caller provides 32 bytes of shadow space, and RSP is 16-byte aligned
   before the `call`.
 - The gate switches to a per-thread host stack and returns the status in
-  EAX. A nested gate call, or one on a thread without a gate, returns
-  `STATUS_INTERNAL_ERROR` (D39).
+  EAX. A gate call on a thread without a gate returns
+  `STATUS_INTERNAL_ERROR` (D39). Guest code the runtime calls while it
+  handles a gate call (`DllMain`, TLS and FLS callbacks) runs below the
+  caller's guest frame and may make gate calls of its own, up to 16 levels
+  deep (D52).
 - The `RawCall` is copied out of guest memory once; a record that cannot
   be read gives `STATUS_ACCESS_VIOLATION`, an unknown number
   `STATUS_NOT_IMPLEMENTED`, a wrong `argc` `STATUS_INVALID_PARAMETER`.
@@ -143,12 +179,18 @@ multiples of 4, and the low two bits are ignored, as on Windows.
 See `crates/nt-types/src/layout.rs` and plan §7. Verify any new offset
 against the `phnt` headers. The TEB, PEB, `RTL_USER_PROCESS_PARAMETERS`
 and `KUSER_SHARED_DATA` offsets used so far were checked in M2 (D31).
-`TEB.LastStatusValue` (0x1250) was checked under the oracle in M3.
+`TEB.LastStatusValue` (0x1250) was checked under the oracle in M3, and the
+loader structures, TLS fields and `KUSER_SHARED_DATA` time fields in M4.
+
+The version a program sees (D59): `GetVersion(Ex)` and `VerifyVersionInfo`
+report 6.2.9200, as for a program without a compatibility manifest;
+`RtlGetVersion` and the PEB report 10.0.19045.
 
 | structure | allocated | notes |
 |---|---|---|
 | TEB | 2 pages | 0x1838 bytes in 10.0.19045 |
-| PEB | 1 page | 0x7C8 bytes in 10.0.19045; `Ldr` NULL until M4; `ProcessHeap` set by ntdll (M3) |
+| PEB | 1 page | 0x7C8 bytes in 10.0.19045; `Ldr` points at the runtime's `PEB_LDR_DATA` (M4, D55); `ProcessHeap` set by ntdll (M3) |
+| `PEB_LDR_DATA`, `LDR_DATA_TABLE_ENTRY` | a runtime-owned region | 0x58 and 0x120 bytes; the three module lists, written by the runtime and never read back (D55) |
 | `RTL_USER_PROCESS_PARAMETERS` | 0x440 + strings | normalized; the strings follow the structure (D37) |
 | environment block | its size | separate allocation; UTF-16 `NAME=value\0`... `\0` (D37) |
 

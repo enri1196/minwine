@@ -122,11 +122,7 @@ mod tests {
         let out = Capture::default();
         let broker = Broker::new(
             Box::new(AllowAll),
-            Streams {
-                stdin: Box::new(std::io::empty()),
-                stdout: Box::new(out.clone()),
-                stderr: Box::new(std::io::sink()),
-            },
+            Streams::new(Box::new(std::io::empty()), Box::new(out.clone()), Box::new(std::io::sink())),
             vfs,
             SystemInfo { number_of_processors: 1, physical_pages: 1 },
         );

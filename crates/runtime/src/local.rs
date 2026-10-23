@@ -67,8 +67,8 @@ fn base_and_size(base_ptr: GuestPtr<u64>, base: u64, size_ptr: GuestPtr<u64>, si
     NtReply::Out { status: NtStatus::SUCCESS, outputs: vec![Output::u64(base_ptr, base), Output::u64(size_ptr, size)] }
 }
 
-/// Handle a virtual-memory request. `Ldr*` requests are the module
-/// loader's (`crate::modules`) and are refused here.
+/// Handle a virtual-memory request. The other local requests are the
+/// dispatcher's (`crate::dispatch`) and are refused here.
 pub fn handle<H: Host>(vm: &mut Vm<H>, req: LocalRequest) -> NtReply {
     let r = match req {
         LocalRequest::AllocateVirtualMemory {
@@ -101,9 +101,8 @@ pub fn handle<H: Host>(vm: &mut Vm<H>, req: LocalRequest) -> NtReply {
                 NtReply::Out { status: NtStatus::SUCCESS, outputs }
             })
         }
-        LocalRequest::LoadDll { .. } | LocalRequest::GetDllHandle { .. } | LocalRequest::GetProcedureAddress { .. } => {
-            Err(NtStatus::NOT_IMPLEMENTED)
-        }
+        // The loader's and the time calls are the dispatcher's.
+        _ => Err(NtStatus::NOT_IMPLEMENTED),
     };
     r.unwrap_or_else(NtReply::Status)
 }

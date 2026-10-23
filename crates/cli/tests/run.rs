@@ -144,18 +144,35 @@ fn writing_to_code_faults() {
 }
 
 #[test]
-fn images_m2_cannot_run_are_refused_clearly() {
+fn images_that_cannot_run_are_refused_clearly() {
+    // A TLS directory is loaded from M4; a malformed one is refused.
     let mut exe = std::fs::read(fixture("min.exe")).unwrap();
     let tls_dir = u32_at(&exe, 0x3C) + 24 + 112 + 9 * 8;
     exe[tls_dir..tls_dir + 8].copy_from_slice(&[0x00, 0x20, 0, 0, 40, 0, 0, 0]);
     let o = run_bytes("tls.exe", &exe, &[]);
     assert_eq!(o.status.code(), Some(1));
-    assert!(stderr(&o).contains("the image has a TLS directory: static TLS arrives in M4"), "{}", stderr(&o));
+    assert!(stderr(&o).contains("TLS directory"), "{}", stderr(&o));
 
-    // Imports load from C:\Windows\System32 only until M4 (D46).
+    // fixdll.dll is found next to the exe (C:\app, M4); the API set hosts
+    // are not in this System32, and are no known DLLs either.
     let o = run_path(&fixture("fixexe.exe"), &[]);
     assert_eq!(o.status.code(), Some(1));
-    assert!(stderr(&o).contains("fixdll.dll not found"), "{}", stderr(&o));
+    assert!(stderr(&o).contains("kernel32.dll not found"), "{}", stderr(&o));
+}
+
+#[test]
+fn missing_imports_bind_to_thunks_that_fail_closed() {
+    // tests/fixtures/thunk.exe imports user32.dll!MessageBoxA (a known DLL,
+    // synthesized) and a function ntdll does not export; it starts, and its
+    // call to MessageBoxA ends it with STATUS_NOT_IMPLEMENTED.
+    let o = run_path(&fixture("thunk.exe"), &[]);
+    assert_eq!(o.status.code(), Some(0x02), "{}", stderr(&o));
+    let e = stderr(&o);
+    assert!(e.contains("minwine: user32.dll is not available; its functions fail closed"), "{e}");
+    assert!(
+        e.contains("minwine: user32.dll!MessageBoxA is not implemented: terminating with STATUS_NOT_IMPLEMENTED"),
+        "{e}"
+    );
 }
 
 #[test]

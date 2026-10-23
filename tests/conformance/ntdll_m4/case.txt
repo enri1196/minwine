@@ -1,0 +1,7 @@
+# M4: the ntdll functions kernelbase needs, called directly
+# (tests/guest-progs/ntdll_m4.c): version, time, environment, DOS paths,
+# image and loader helpers, pointer encoding, and the M4 file and object
+# calls. It leaves kept.txt in C:\work and exits with 9 through
+# RtlExitUserProcess.
+exe = ntdll_m4.exe
+since = M4

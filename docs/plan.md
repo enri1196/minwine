@@ -119,8 +119,9 @@ Rule: on the host side, only `sys` may contain `unsafe`. The workspace lint enfo
 - Programs are built at four levels:
   - `freestanding`: `-nostdlib -e entry`, no libraries and no imports; the program reports through its exit code (M2, D30)
   - `ntdll-only`: `-nostdlib -e entry -lntdll` (M3), with `// cflags: -ffreestanding -fno-builtin` so the compiler emits no `memset`/`memcpy` calls; shared prototypes and output helpers are in `tests/guest-progs/ntdll.h`
-  - `kernel32-only`: `-nostdlib -e entry -lkernel32` (M0, M4 to M7)
+  - `kernel32-only`: `-nostdlib -e entry -lkernel32` (M0, M4 to M7); shared helpers and a CRT-less TLS directory are in `tests/guest-progs/k32.h`
   - `crt`: default startup. llvm-mingw links against UCRT, so these import `api-ms-win-crt-*` (from M8).
+- `// output: dll` builds a test DLL (entry `DllMain`, import library `lib<name>.a`) before the programs, and `// link: <libs>` links a program against it; a conformance case's `files =` puts such DLLs next to the exe (M4, D61).
 - Rust guest test programs are added from M8, when a CRT exists.
 
 ## 4. The gateway design
@@ -175,8 +176,8 @@ pub trait NtGateway: Send + Sync {
 - Every host file access is `openat2(root_fd, relative_path, RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS | RESOLVE_NO_MAGICLINKS)`. The broker never builds host paths by string concatenation.
 - The environment block is a fixed minimal set (`PATH`, `SystemRoot`, `TEMP`, `TMP`, `USERPROFILE`, `COMPUTERNAME`, ...) plus `--env K=V`. The host environment is never passed through.
 - The command line is built from host argv with quoting compatible with `CommandLineToArgvW`.
-- Std handles are broker file objects wrapping host fds 0, 1 and 2, stored in `RTL_USER_PROCESS_PARAMETERS`. Console calls (`GetConsoleMode` and similar) fail as they would on a redirected handle, until a console object exists.
-- The emulated Windows version is 10.0.19045. It is used in the PEB, `RtlGetVersion`/`GetVersionEx`, and the oracle prefix.
+- Std handles are broker file objects wrapping host fds 0, 1 and 2, stored in `RTL_USER_PROCESS_PARAMETERS`. Console calls (`GetConsoleMode` and similar) fail as they would on a redirected handle: there is no console object, and `CON`, `CONIN$` and `CONOUT$` fail as for a process without a console (D57).
+- The emulated Windows version is 10.0.19045. It is used in the PEB, `RtlGetVersion`, and the oracle prefix. `GetVersion(Ex)` and `VerifyVersionInfo` report 6.2.9200, as Windows does for a program without a compatibility manifest (D59).
 
 ## 5. Milestones
 
@@ -224,6 +225,8 @@ Each milestone has an exit criterion that can be tested automatically. From M5 o
 - **Exit:** a program using only `ntdll` prints to stdout and reads a file. Every broker handler has unit tests against the mock `GuestMemory` with no native code, including malicious-argument tests (null, huge length, overlapping input and output, bad handle, wrong object type, misalignment). The decoder fuzz target (random `RawCall` plus random mock memory) runs without panics.
 
 ### M4: `kernelbase` and `kernel32` (3 to 4 weeks)
+**Status: done (2026-10-23).** Exit criterion met; see decisions D52 to D61. `k32_basics` and `k32_more` match the oracle, `k32_dllmain` loads a DLL with `DllMain` and a TLS callback, `k32_delay` resolves a delay-loaded DLL, `k32_user32` runs with an unused user32 import, `ntdll_m4` covers the ntdll functions kernelbase needs, and `k32_selfcheck` what the pinned Wine lacks or gets wrong. The time fields of `KUSER_SHARED_DATA` are live (D53), paths follow Windows 10 (D56), and the M4 targets not done moved explicitly, file mappings to M8 (D60).
+
 - Thin wrappers over `ntdll`: files, memory, heap, TLS, `LastError`, `GetModuleHandle`/`LoadLibrary`/`GetProcAddress`/`GetModuleFileName`, environment, command line, std handles, time (`QueryPerformanceCounter`, `GetSystemTimeAsFileTime`), `GetVersionEx`, and console calls per section 4.4.
 - Loader completion: DLL initialization order, `DllMain` attach and detach, static TLS for the main thread, TLS callbacks, and the three PEB LDR lists.
 - Unimplemented functionality:

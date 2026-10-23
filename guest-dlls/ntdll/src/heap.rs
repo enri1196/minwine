@@ -79,9 +79,9 @@ pub(crate) fn process_free(p: u64) {
 }
 
 /// Create a heap and list it. 0 on failure.
-pub(crate) fn create(flags: u32) -> u64 {
+pub(crate) fn create(flags: u32, reserve: u64) -> u64 {
     let Some(slot) = HEAPS.iter().find(|s| s.load(Ordering::Relaxed) == 0) else { return 0 };
-    match heap::create(&mut Guest, flags) {
+    match heap::create(&mut Guest, flags, reserve) {
         Some(h) => {
             slot.store(h.0, Ordering::Relaxed);
             h.0
@@ -97,7 +97,7 @@ pub(crate) fn create(flags: u32) -> u64 {
 pub extern "system" fn RtlCreateHeap(
     flags: u32,
     base: u64,
-    _reserve: u64,
+    reserve: u64,
     _commit: u64,
     lock: u64,
     _params: u64,
@@ -105,7 +105,16 @@ pub extern "system" fn RtlCreateHeap(
     if base != 0 || lock != 0 {
         return 0;
     }
-    create(flags)
+    create(flags, reserve)
+}
+
+/// A failed allocation sets the last error to `ERROR_NOT_ENOUGH_MEMORY`,
+/// as Windows' heap does.
+fn or_no_memory(p: Option<u64>) -> u64 {
+    p.unwrap_or_else(|| {
+        crate::misc::RtlSetLastWin32ErrorAndNtStatusFromNtStatus(NtStatus::NO_MEMORY.to_raw());
+        0
+    })
 }
 
 /// `PVOID RtlDestroyHeap(PVOID HeapHandle)`: NULL on success, the heap
@@ -126,7 +135,7 @@ pub extern "system" fn RtlDestroyHeap(h: u64) -> u64 {
 /// `PVOID RtlAllocateHeap(PVOID HeapHandle, ULONG Flags, SIZE_T Size)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlAllocateHeap(h: u64, flags: u32, size: u64) -> u64 {
-    Heap(h).alloc(&mut Guest, flags, size).unwrap_or(0)
+    or_no_memory(Heap(h).alloc(&mut Guest, flags, size))
 }
 
 /// `BOOLEAN RtlFreeHeap(PVOID HeapHandle, ULONG Flags, PVOID BaseAddress)`
@@ -138,7 +147,7 @@ pub extern "system" fn RtlFreeHeap(h: u64, _flags: u32, p: u64) -> u8 {
 /// `PVOID RtlReAllocateHeap(PVOID HeapHandle, ULONG Flags, PVOID BaseAddress, SIZE_T Size)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlReAllocateHeap(h: u64, flags: u32, p: u64, size: u64) -> u64 {
-    Heap(h).realloc(&mut Guest, flags, p, size).unwrap_or(0)
+    or_no_memory(Heap(h).realloc(&mut Guest, flags, p, size))
 }
 
 /// `SIZE_T RtlSizeHeap(PVOID HeapHandle, ULONG Flags, PVOID BaseAddress)`:

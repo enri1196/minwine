@@ -16,12 +16,19 @@
 //! Host Rust code therefore never runs on the guest stack. The dispatcher
 //! runs inside `catch_unwind`: a panic is logged and terminates the guest
 //! with `STATUS_INTERNAL_ERROR`, and unwinding never reaches guest frames.
+//!
+//! The dispatcher may call guest code itself with [`call_nested`] (M4:
+//! `DllMain` and TLS callbacks from `LdrLoadDll`). That code runs on the
+//! guest stack below the caller's frame, and the gate is re-armed below the
+//! dispatcher's host frame, so its own gate calls work. Nesting is bounded
+//! by [`MAX_NESTING`] and by the host stack left (D52).
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::marker::PhantomData;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 
+use crate::entry::{EntryError, GuestReturn};
 use crate::mm::HostStack;
 
 /// `STATUS_INTERNAL_ERROR`: a gate call on a thread without a gate, or a
@@ -102,6 +109,7 @@ pub extern "win64" fn gate_entry(call: u64) -> u32 {
         "movaps [rsp + 144], xmm15",
         "cld",
         "mov rdi, rcx",
+        "mov rsi, r11",
         "call {dispatch}",
         "movaps xmm6, [rsp]",
         "movaps xmm7, [rsp + 16]",
@@ -144,6 +152,81 @@ pub fn gate_entry_address() -> u64 {
 
 thread_local! {
     static DISPATCH: RefCell<Option<Dispatch>> = const { RefCell::new(None) };
+    /// The guest RSP of the gate call in progress (0 outside one).
+    static GUEST_RSP: Cell<u64> = const { Cell::new(0) };
+    /// Nested calls in progress ([`call_nested`]).
+    static DEPTH: Cell<u32> = const { Cell::new(0) };
+    /// The lowest usable address of this thread's host gate stack.
+    static HOST_LIMIT: Cell<u64> = const { Cell::new(0) };
+}
+
+/// Most nested calls into guest code at once ([`call_nested`]).
+pub const MAX_NESTING: u32 = 16;
+
+/// Host gate stack a nested call needs below the current frame: the
+/// dispatcher and the loader run there again.
+pub const NESTED_STACK_RESERVE: u64 = 48 * 1024;
+
+/// Why [`call_nested`] refused.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NestError {
+    /// Not called from inside a gate call on this thread.
+    NotInGateCall,
+    /// [`MAX_NESTING`] calls are in progress, or too little host gate stack
+    /// is left.
+    TooDeep,
+    Entry(EntryError),
+}
+
+impl std::fmt::Display for NestError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            NestError::NotInGateCall => f.write_str("a nested guest call outside a gate call"),
+            NestError::TooDeep => write!(f, "nested guest calls deeper than {MAX_NESTING} or out of host stack"),
+            NestError::Entry(e) => e.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for NestError {}
+
+/// Is a gate call in progress on this thread (are we inside the
+/// dispatcher)? Then guest code must be called with [`call_nested`].
+pub fn in_gate_call() -> bool {
+    GUEST_RSP.with(Cell::get) != 0
+}
+
+/// From inside the dispatcher, call guest code at `entry` as
+/// `extern "win64" fn(a1, a2, a3) -> u32`, on the guest stack just below
+/// the frame of the gate call in progress. The gate is re-armed for the
+/// duration, so the guest code can make gate calls of its own. If it exits
+/// the process, this returns [`GuestReturn::Exited`] and the dispatcher must
+/// pass the exit on.
+pub fn call_nested(entry: u64, args: [u64; 3]) -> Result<GuestReturn, NestError> {
+    let guest_rsp = GUEST_RSP.with(Cell::get);
+    if guest_rsp == 0 {
+        return Err(NestError::NotInGateCall);
+    }
+    let depth = DEPTH.with(Cell::get);
+    let marker = 0u8;
+    let sp = &marker as *const u8 as u64;
+    let limit = HOST_LIMIT.with(Cell::get);
+    if depth >= MAX_NESTING || sp < limit || sp - limit < NESTED_STACK_RESERVE {
+        return Err(NestError::TooDeep);
+    }
+    // Everything at or above the guest RSP is live (the stub's frame and
+    // its RawCall); Win64 has no red zone, so the space below is free.
+    let stack_top = guest_rsp & !15;
+    crate::entry::check_entry(entry, stack_top).map_err(NestError::Entry)?;
+    DEPTH.with(|d| d.set(depth + 1));
+    // SAFETY: `entry` and `stack_top` lie in the claimed guest range, the
+    // stack is 16-byte aligned and below every live guest frame (clauses 1
+    // and 2 of `call_entry`, as far as they can be checked; clause 3 is the
+    // documented trust assumption). We run on the host gate stack inside a
+    // gate call, with `NESTED_STACK_RESERVE` bytes left below this frame.
+    let r = unsafe { crate::entry::call_entry_rearmed(entry, stack_top, args) };
+    DEPTH.with(|d| d.set(depth));
+    Ok(r)
 }
 
 /// Encode a result for the asm: bit 32 set means "exit".
@@ -154,12 +237,16 @@ fn encode(r: GateResult) -> u64 {
     }
 }
 
-/// Called by [`gate_entry`] on the host gate stack.
-extern "sysv64" fn minwine_gate_dispatch(call: u64) -> u64 {
+/// Called by [`gate_entry`] on the host gate stack, with the guest's RSP at
+/// the gate call.
+extern "sysv64" fn minwine_gate_dispatch(call: u64, guest_rsp: u64) -> u64 {
     let Some(f) = DISPATCH.with(|d| d.borrow().clone()) else {
         return STATUS_INTERNAL_ERROR as u64;
     };
-    match catch_unwind(AssertUnwindSafe(|| f(call))) {
+    let outer = GUEST_RSP.with(|g| g.replace(guest_rsp));
+    let r = catch_unwind(AssertUnwindSafe(|| f(call)));
+    GUEST_RSP.with(|g| g.set(outer));
+    match r {
         Ok(r) => encode(r),
         Err(_) => {
             // The panic hook has printed the message. Guest code never
@@ -182,6 +269,7 @@ pub struct GateGuard<'a> {
 /// Give the current thread a gate: gate calls run `dispatch` on `stack`.
 pub fn install<'a>(stack: &'a HostStack, dispatch: Dispatch) -> GateGuard<'a> {
     DISPATCH.with(|d| *d.borrow_mut() = Some(dispatch));
+    HOST_LIMIT.with(|l| l.set(stack.limit()));
     // SAFETY: `stack` is a host stack mapping that outlives the returned
     // guard, which clears the slot again; storing its top in this thread's
     // slot only lets `gate_entry` on this thread switch to it.
@@ -195,6 +283,7 @@ impl Drop for GateGuard<'_> {
         // fail with STATUS_INTERNAL_ERROR instead of using the stack.
         unsafe { minwine_gate_set_stack(0) };
         DISPATCH.with(|d| *d.borrow_mut() = None);
+        HOST_LIMIT.with(|l| l.set(0));
     }
 }
 
@@ -292,6 +381,62 @@ mod tests {
     #[test]
     fn a_thread_without_a_gate_gets_internal_error() {
         assert_eq!(run(0x2200_0030_0000, 0, None), GuestReturn::Returned(STATUS_INTERNAL_ERROR));
+    }
+
+    const NEST_OUTER: u64 = 0x2200_0040_0000;
+    const NEST_INNER: u64 = 0x2200_0050_0000;
+
+    /// The outer guest call (RCX = 1) makes the dispatcher call the inner
+    /// guest code nested (RCX = 2), which calls the gate again. With 3 the
+    /// inner call exits the process from inside the nesting.
+    fn nesting(call: u64) -> GateResult {
+        match call {
+            1 | 3 => match call_nested(NEST_INNER, [call + 1, 0, 0]).unwrap() {
+                GuestReturn::Returned(v) => GateResult::Return(v + 100),
+                GuestReturn::Exited(code) => GateResult::Exit(code),
+            },
+            2 => {
+                assert_eq!(call_nested(NEST_INNER, [9, 0, 0]).unwrap(), GuestReturn::Returned(0x77));
+                GateResult::Return(7)
+            }
+            4 => GateResult::Exit(0x55),
+            9 => GateResult::Return(0x77),
+            _ => GateResult::Return(0xBAD),
+        }
+    }
+
+    fn run_nested(arg: u64) -> GuestReturn {
+        crate::mm::tests::claim();
+        let pid = std::process::id();
+        for at in [NEST_OUTER, NEST_INNER] {
+            map_fixed_noreplace(at, 0x1000, Prot::RW).unwrap();
+            crate::process_vm::write(pid, at, &caller(gate_entry_address())).unwrap();
+            protect(at, 0x1000, Prot::RX).unwrap();
+        }
+        let stack = NEST_OUTER + 0x1_0000;
+        map_fixed_noreplace(stack, 0x1_0000, Prot::RW).unwrap();
+        let r = std::thread::spawn(move || {
+            let host = HostStack::new(256 * 1024).unwrap();
+            let _gate = install(&host, Rc::new(nesting));
+            assert_eq!(call_nested(NEST_INNER, [0; 3]), Err(NestError::NotInGateCall));
+            enter_guest(NEST_OUTER, stack + 0x1_0000, [arg, 0, 0]).unwrap()
+        })
+        .join()
+        .unwrap();
+        for at in [NEST_OUTER, NEST_INNER] {
+            unmap(at, 0x1000).unwrap();
+        }
+        unmap(stack, 0x1_0000).unwrap();
+        r
+    }
+
+    #[test]
+    fn nested_guest_calls_can_call_the_gate_and_exit() {
+        // Outer: dispatcher(1) -> nested inner -> dispatcher(2) -> nested
+        // inner -> dispatcher(9) = 0x77; 2 returns 7; 1 returns 107.
+        assert_eq!(run_nested(1), GuestReturn::Returned(107));
+        // An exit from the nested call leaves through both entry frames.
+        assert_eq!(run_nested(3), GuestReturn::Exited(0x55));
     }
 
     #[test]

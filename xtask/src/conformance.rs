@@ -23,7 +23,7 @@ use crate::util::{self, Result};
 
 /// The last finished milestone: cases with `since` up to this one must
 /// pass.
-pub const IMPLEMENTED: u32 = 3;
+pub const IMPLEMENTED: u32 = 4;
 
 /// Drop the diagnostics minwine itself writes to stderr.
 pub fn guest_stderr(stderr: &[u8]) -> Vec<u8> {
@@ -66,15 +66,24 @@ fn check(root: &Path, minwine: &Path, case: &Case) -> Result<Vec<String>> {
         Some(p) => Stdio::from(std::fs::File::open(p).map_err(|e| format!("{}: {e}", p.display()))?),
         None => Stdio::null(),
     };
-    let out = Command::new(minwine)
+    // stdout and stderr go to files, as under the oracle, so the program
+    // sees the same kind of handle (GetFileType) in both.
+    let outs = root.join("target/conformance").join(&case.name);
+    let (out_path, err_path) = (outs.join("stdout"), outs.join("stderr"));
+    let create = |p: &Path| std::fs::File::create(p).map_err(|e| format!("{}: {e}", p.display()));
+    let status = Command::new(minwine)
         .args(["run", "--unsandboxed", "--work-dir"])
         .arg(&work)
         .arg(&exe)
         .args(&case.args)
         .current_dir(&work)
         .stdin(stdin)
-        .output()
+        .stdout(create(&out_path)?)
+        .stderr(create(&err_path)?)
+        .status()
         .map_err(|e| format!("{}: {e}", minwine.display()))?;
+    let read = |p: &Path| std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()));
+    let out = std::process::Output { status, stdout: read(&out_path)?, stderr: read(&err_path)? };
 
     if !case.oracle {
         // Self-checking (D49): it reports its own failures and exits 0 when

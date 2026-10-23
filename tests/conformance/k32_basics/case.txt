@@ -1,0 +1,7 @@
+# M4 exit criterion: a kernel32-only program using file, heap, TLS and
+# LoadLibrary APIs, plus the rest of M4's kernelbase as programs see it
+# (tests/guest-progs/k32_basics.c). It leaves out.txt and d\kept.txt in
+# C:\work and exits with 3.
+exe = k32_basics.exe
+args = one two
+since = M4

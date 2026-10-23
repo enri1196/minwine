@@ -1,0 +1,342 @@
+//! Modules: handles, `LoadLibrary`, `GetProcAddress`, file names and the
+//! DLL directory functions, over the loader's `Ldr*` calls (D55).
+//!
+//! `LoadLibrary` never synthesizes a missing DLL and `GetProcAddress`
+//! never returns a fail-closed thunk (plan M4): a program probing for an
+//! optional API gets NULL and falls back.
+
+use core::sync::atomic::{AtomicU32, Ordering};
+
+use guest_common::ptr::{self, addr_of, read_u16, read_u64, write_u16, write_u64};
+use nt_types::layout::{ldr_data_table_entry as le, peb};
+
+use crate::base::{self, Block, FALSE, TRUE, UnicodeString, Wide, bool_of, err, fail};
+use crate::imports;
+
+fn exe_base() -> u64 {
+    read_u64(base::peb_addr() + peb::IMAGE_BASE_ADDRESS as u64)
+}
+
+/// `HMODULE GetModuleHandleW(LPCWSTR lpModuleName)`: NULL is the exe.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetModuleHandleW(name: u64) -> u64 {
+    if name == 0 {
+        return exe_base();
+    }
+    let mut us = UnicodeString::of(name);
+    let mut h = 0u64;
+    let s = imports::LdrGetDllHandle(0, 0, us.addr(), addr_of(&mut h));
+    if s != 0 {
+        base::nt_error(s);
+        return 0;
+    }
+    h
+}
+
+/// `HMODULE GetModuleHandleA(LPCSTR lpModuleName)`
+#[unsafe(no_mangle)]
+pub extern "system" fn GetModuleHandleA(name: u64) -> u64 {
+    match Wide::from_ansi(name) {
+        Some(w) => GetModuleHandleW(w.ptr()),
+        None => {
+            base::set_error(err::NOT_ENOUGH_MEMORY);
+            0
+        }
+    }
+}
+
+/// `GET_MODULE_HANDLE_EX_FLAG_*`.
+const GMH_PIN: u32 = 1;
+const GMH_UNCHANGED_REFCOUNT: u32 = 2;
+const GMH_FROM_ADDRESS: u32 = 4;
+
+/// `BOOL GetModuleHandleExW(DWORD dwFlags, LPCWSTR lpModuleName, HMODULE *phModule)`
+#[unsafe(no_mangle)]
+pub extern "system" fn GetModuleHandleExW(flags: u32, name: u64, out: u64) -> u32 {
+    if out == 0 || flags & !7 != 0 || flags & GMH_PIN != 0 && flags & GMH_UNCHANGED_REFCOUNT != 0 {
+        return fail(err::INVALID_PARAMETER);
+    }
+    write_u64(out, 0);
+    let h = if flags & GMH_FROM_ADDRESS != 0 {
+        let mut b = 0u64;
+        imports::RtlPcToFileHeader(name, addr_of(&mut b));
+        if b == 0 {
+            return fail(err::MOD_NOT_FOUND);
+        }
+        b
+    } else if name == 0 {
+        exe_base()
+    } else {
+        let h = GetModuleHandleW(name);
+        if h == 0 {
+            return FALSE;
+        }
+        h
+    };
+    if flags & GMH_UNCHANGED_REFCOUNT == 0 {
+        let s = imports::LdrAddRefDll((flags & GMH_PIN != 0) as u32, h);
+        if s != 0 {
+            return bool_of(s);
+        }
+    }
+    write_u64(out, h);
+    TRUE
+}
+
+/// `BOOL GetModuleHandleExA(...)`
+#[unsafe(no_mangle)]
+pub extern "system" fn GetModuleHandleExA(flags: u32, name: u64, out: u64) -> u32 {
+    if flags & GMH_FROM_ADDRESS != 0 {
+        return GetModuleHandleExW(flags, name, out);
+    }
+    match Wide::from_ansi(name) {
+        Some(w) => GetModuleHandleExW(flags, w.ptr(), out),
+        None => fail(err::NOT_ENOUGH_MEMORY),
+    }
+}
+
+/// `LOAD_LIBRARY_*` flags.
+const DONT_RESOLVE_DLL_REFERENCES: u32 = 0x1;
+const AS_DATAFILE: u32 = 0x2;
+const AS_IMAGE_RESOURCE: u32 = 0x20;
+const AS_DATAFILE_EXCLUSIVE: u32 = 0x40;
+const SEARCH_FLAGS: u32 = 0x100 | 0x200 | 0x400 | 0x800 | 0x1000;
+
+/// `SetDefaultDllDirectories`'s flags (0: the standard order).
+static DEFAULT_DIRS: AtomicU32 = AtomicU32::new(0);
+
+/// `HMODULE LoadLibraryExW(LPCWSTR lpLibFileName, HANDLE hFile, DWORD dwFlags)`
+#[unsafe(no_mangle)]
+pub extern "system" fn LoadLibraryExW(name: u64, file: u64, flags: u32) -> u64 {
+    if name == 0 || file != 0 {
+        base::set_error(err::INVALID_PARAMETER);
+        return 0;
+    }
+    // Data-file and resource loads need resources (M6): fail closed.
+    if flags & (AS_DATAFILE | AS_IMAGE_RESOURCE | AS_DATAFILE_EXCLUSIVE) != 0 {
+        base::set_error(err::NOT_SUPPORTED);
+        return 0;
+    }
+    let n = ptr::wcslen(name);
+    let has_sep = (0..n).any(|i| matches!(read_u16(name + 2 * i as u64), 0x5C | 0x2F));
+    // A relative path with a directory part is made absolute here, as
+    // Windows does; the loader only takes names and absolute paths.
+    let full = if has_sep && imports::RtlDetermineDosPathNameType_U(name) == 5 {
+        let Some(b) = Block::new(2 * 32800) else {
+            base::set_error(err::NOT_ENOUGH_MEMORY);
+            return 0;
+        };
+        if imports::RtlGetFullPathName_U(name, 2 * 32800, b.0, 0) == 0 {
+            base::set_error(err::MOD_NOT_FOUND);
+            return 0;
+        }
+        Some(b)
+    } else {
+        None
+    };
+    let mut us = UnicodeString::of(full.as_ref().map_or(name, |b| b.0));
+    let search = match flags & SEARCH_FLAGS {
+        0 => DEFAULT_DIRS.load(Ordering::Relaxed),
+        f => f,
+    };
+    let path = if search != 0 { search as u64 | 1 } else { 0 };
+    let mut chars = if flags & DONT_RESOLVE_DLL_REFERENCES != 0 { 2u32 } else { 0 };
+    let chars_ptr = if chars != 0 { addr_of(&mut chars) } else { 0 };
+    let mut h = 0u64;
+    let s = imports::LdrLoadDll(path, chars_ptr, us.addr(), addr_of(&mut h));
+    if s != 0 {
+        base::nt_error(s);
+        return 0;
+    }
+    h
+}
+
+/// `HMODULE LoadLibraryExA(LPCSTR lpLibFileName, HANDLE hFile, DWORD dwFlags)`
+#[unsafe(no_mangle)]
+pub extern "system" fn LoadLibraryExA(name: u64, file: u64, flags: u32) -> u64 {
+    match Wide::from_ansi(name) {
+        Some(w) => LoadLibraryExW(w.ptr(), file, flags),
+        None => {
+            base::set_error(err::NOT_ENOUGH_MEMORY);
+            0
+        }
+    }
+}
+
+/// `HMODULE LoadLibraryW(LPCWSTR lpLibFileName)`
+#[unsafe(no_mangle)]
+pub extern "system" fn LoadLibraryW(name: u64) -> u64 {
+    LoadLibraryExW(name, 0, 0)
+}
+
+/// `HMODULE LoadLibraryA(LPCSTR lpLibFileName)`
+#[unsafe(no_mangle)]
+pub extern "system" fn LoadLibraryA(name: u64) -> u64 {
+    LoadLibraryExA(name, 0, 0)
+}
+
+/// `HMODULE LoadPackagedLibrary(LPCWSTR lpwLibFileName, DWORD Reserved)`: no
+/// package.
+#[unsafe(no_mangle)]
+pub extern "system" fn LoadPackagedLibrary(_name: u64, _reserved: u32) -> u64 {
+    base::set_error(err::APPMODEL_NO_PACKAGE);
+    0
+}
+
+/// `BOOL FreeLibrary(HMODULE hLibModule)`
+#[unsafe(no_mangle)]
+pub extern "system" fn FreeLibrary(h: u64) -> u32 {
+    if h == 0 {
+        return fail(err::INVALID_HANDLE);
+    }
+    bool_of(imports::LdrUnloadDll(h))
+}
+
+/// `void FreeLibraryAndExitThread(HMODULE hLibModule, DWORD dwExitCode)`: with one
+/// thread (until M6), ending it ends the process.
+#[unsafe(no_mangle)]
+pub extern "system" fn FreeLibraryAndExitThread(h: u64, code: u32) -> ! {
+    FreeLibrary(h);
+    crate::process::ExitProcess(code)
+}
+
+/// `FARPROC GetProcAddress(HMODULE hModule, LPCSTR lpProcName)`: by name, or
+/// by ordinal when the high bits are 0.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetProcAddress(module: u64, name: u64) -> u64 {
+    let module = if module == 0 { exe_base() } else { module };
+    let mut addr = 0u64;
+    let s = if name >> 16 == 0 {
+        imports::LdrGetProcedureAddress(module, 0, name as u32, addr_of(&mut addr))
+    } else {
+        // An ANSI_STRING.
+        let n = ptr::strlen(name).min(0xFFFE) as u16;
+        let mut a = UnicodeString { len: n, max: n + 1, buf: name };
+        imports::LdrGetProcedureAddress(module, a.addr(), 0, addr_of(&mut addr))
+    };
+    if s != 0 {
+        base::nt_error(s);
+        return 0;
+    }
+    addr
+}
+
+/// The LDR entry of the module at `base` (NULL: the exe).
+fn entry_of(module: u64) -> Option<u64> {
+    let base = if module == 0 { exe_base() } else { module };
+    let mut e = 0u64;
+    if imports::LdrFindEntryForAddress(base, addr_of(&mut e)) != 0 || read_u64(e + le::DLL_BASE as u64) != base {
+        return None;
+    }
+    Some(e)
+}
+
+/// `DWORD GetModuleFileNameW(HMODULE hModule, LPWSTR lpFilename, DWORD nSize)`: a cut
+/// name returns `nSize` with `ERROR_INSUFFICIENT_BUFFER`.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetModuleFileNameW(module: u64, out: u64, size: u32) -> u32 {
+    let Some(e) = entry_of(module) else {
+        base::set_error(err::MOD_NOT_FOUND);
+        return 0;
+    };
+    let name = e + le::FULL_DLL_NAME as u64;
+    let (len, buf) = (read_u16(name) as u32 / 2, read_u64(name + 8));
+    if size == 0 {
+        base::set_error(err::INSUFFICIENT_BUFFER);
+        return 0;
+    }
+    if len < size {
+        ptr::copy(out, buf, 2 * len as u64);
+        write_u16(out + 2 * len as u64, 0);
+        base::set_error(err::SUCCESS);
+        return len;
+    }
+    ptr::copy(out, buf, 2 * (size as u64 - 1));
+    write_u16(out + 2 * (size as u64 - 1), 0);
+    base::set_error(err::INSUFFICIENT_BUFFER);
+    size
+}
+
+/// `DWORD GetModuleFileNameA(HMODULE hModule, LPSTR lpFilename, DWORD nSize)`
+#[unsafe(no_mangle)]
+pub extern "system" fn GetModuleFileNameA(module: u64, out: u64, size: u32) -> u32 {
+    let Some(w) = Block::new(2 * 1024) else { return fail(err::NOT_ENOUGH_MEMORY) };
+    let n = GetModuleFileNameW(module, w.0, 1024);
+    if n == 0 {
+        return 0;
+    }
+    if size == 0 {
+        base::set_error(err::INSUFFICIENT_BUFFER);
+        return 0;
+    }
+    if n < size {
+        base::to_ansi(w.0, n as usize, out, size as usize);
+        return n;
+    }
+    base::to_ansi(w.0, size as usize - 1, out, size as usize);
+    base::set_error(err::INSUFFICIENT_BUFFER);
+    size
+}
+
+/// `BOOL DisableThreadLibraryCalls(HMODULE hLibModule)`
+#[unsafe(no_mangle)]
+pub extern "system" fn DisableThreadLibraryCalls(h: u64) -> u32 {
+    bool_of(imports::LdrDisableThreadCalloutsForDll(h))
+}
+
+/// `BOOL SetDefaultDllDirectories(DWORD DirectoryFlags)`
+#[unsafe(no_mangle)]
+pub extern "system" fn SetDefaultDllDirectories(flags: u32) -> u32 {
+    if flags == 0 || flags & !(0x200 | 0x400 | 0x800 | 0x1000) != 0 {
+        return fail(err::INVALID_PARAMETER);
+    }
+    DEFAULT_DIRS.store(flags, Ordering::Relaxed);
+    TRUE
+}
+
+/// `DLL_DIRECTORY_COOKIE AddDllDirectory(PCWSTR NewDirectory)`: the loader
+/// searches no user directories; fails closed.
+#[unsafe(no_mangle)]
+pub extern "system" fn AddDllDirectory(_dir: u64) -> u64 {
+    base::set_error(err::NOT_SUPPORTED);
+    0
+}
+
+/// `BOOL RemoveDllDirectory(DLL_DIRECTORY_COOKIE Cookie)`: no cookie exists.
+#[unsafe(no_mangle)]
+pub extern "system" fn RemoveDllDirectory(_cookie: u64) -> u32 {
+    fail(err::INVALID_PARAMETER)
+}
+
+/// `BOOL SetDllDirectoryW(LPCWSTR lpPathName)`: only the default (NULL or
+/// empty) can be set.
+#[unsafe(no_mangle)]
+pub extern "system" fn SetDllDirectoryW(path: u64) -> u32 {
+    if path == 0 || read_u16(path) == 0 { TRUE } else { fail(err::NOT_SUPPORTED) }
+}
+
+/// `BOOL SetDllDirectoryA(LPCSTR lpPathName)`
+#[unsafe(no_mangle)]
+pub extern "system" fn SetDllDirectoryA(path: u64) -> u32 {
+    if path == 0 || ptr::read_u8(path) == 0 { TRUE } else { fail(err::NOT_SUPPORTED) }
+}
+
+/// `DWORD GetDllDirectoryW(DWORD nBufferLength, LPWSTR lpBuffer)`: none.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetDllDirectoryW(size: u32, buffer: u64) -> u32 {
+    if size > 0 && buffer != 0 {
+        write_u16(buffer, 0);
+    }
+    base::set_error(err::SUCCESS);
+    0
+}
+
+/// `DWORD GetDllDirectoryA(DWORD nBufferLength, LPSTR lpBuffer)`
+#[unsafe(no_mangle)]
+pub extern "system" fn GetDllDirectoryA(size: u32, buffer: u64) -> u32 {
+    if size > 0 && buffer != 0 {
+        ptr::write_u8(buffer, 0);
+    }
+    base::set_error(err::SUCCESS);
+    0
+}

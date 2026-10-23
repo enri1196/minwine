@@ -90,7 +90,7 @@ impl T {
     fn with_stdin(name: &str, stdin: &'static [u8]) -> T {
         let dirs = Dirs::new(name);
         let (out, err) = (Capture::default(), Capture::default());
-        let streams = Streams { stdin: Box::new(stdin), stdout: Box::new(out.clone()), stderr: Box::new(err.clone()) };
+        let streams = Streams::new(Box::new(stdin), Box::new(out.clone()), Box::new(err.clone()));
         let b = Broker::new(Box::new(AllowAll), streams, dirs.vfs(), SYSTEM);
         let m = VecMemory::new();
         m.map(BUF, 0x1_0000).map(IOSB, 16).map(OUT, 16).map(OA, 0x100).map(NAME, 0x1000);
@@ -415,7 +415,7 @@ fn read_only_roots_and_the_namespace() {
     assert_eq!(t.write(h, b"x", None), NtStatus::ACCESS_DENIED);
     assert_eq!(std::fs::read(t._dirs.path("app/Prog.exe")).unwrap(), b"MZ program");
     // Outside the namespace and traversal.
-    assert_eq!(t.create(0, r"\??\C:\Windows\win.ini", r, disp::FILE_OPEN, SYNC).0, NtStatus::OBJECT_PATH_NOT_FOUND);
+    assert_eq!(t.create(0, r"\??\C:\Windows\win.ini", r, disp::FILE_OPEN, SYNC).0, NtStatus::OBJECT_NAME_NOT_FOUND);
     assert_eq!(t.create(0, r"\??\C:\work\..\app\Prog.exe", r, disp::FILE_OPEN, SYNC).0, NtStatus::OBJECT_NAME_INVALID);
     assert_eq!(t.create(0, r"\??\C:\work\a:b", RW, disp::FILE_OPEN_IF, SYNC).0, NtStatus::OBJECT_NAME_INVALID);
     assert_eq!(t.create(0, "relative.txt", RW, disp::FILE_OPEN_IF, SYNC).0, NtStatus::OBJECT_PATH_SYNTAX_BAD);
@@ -453,7 +453,8 @@ fn create_option_and_access_checks() {
         NtStatus::INVALID_PARAMETER
     );
     assert_eq!(c(&mut t, RW, SYNC | 0x0100_0000), NtStatus::INVALID_PARAMETER);
-    assert_eq!(c(&mut t, RW, SYNC | opt::FILE_DELETE_ON_CLOSE), NtStatus::NOT_SUPPORTED);
+    assert_eq!(c(&mut t, RW, SYNC | opt::FILE_DELETE_ON_CLOSE), NtStatus::INVALID_PARAMETER, "without DELETE");
+    assert_eq!(c(&mut t, RW, SYNC | opt::FILE_OPEN_BY_FILE_ID), NtStatus::NOT_SUPPORTED);
     assert_eq!(c(&mut t, RW | acc::ACCESS_SYSTEM_SECURITY, SYNC), NtStatus::PRIVILEGE_NOT_HELD);
     assert!(!t._dirs.path("work/f").exists(), "nothing was created by a refused call");
     // Bad share access, file attributes, object attributes.
@@ -521,10 +522,13 @@ fn null_device() {
         assert_eq!(t.write(h, b"discarded", None), NtStatus::SUCCESS);
         assert_eq!(t.info(), 9);
         assert_eq!(t.read(h, 4, None).0, NtStatus::END_OF_FILE);
-        assert_eq!(t.query_file(h, 5, 24), NtStatus::NOT_IMPLEMENTED);
+        assert_eq!(t.query_file(h, 5, 24), NtStatus::SUCCESS, "standard information of a device (M4)");
+        assert_eq!(t.m.read_u64(BUF + 8).unwrap(), 0, "no end of file");
+        assert_eq!(t.query_file(h, 4, 40), NtStatus::INVALID_DEVICE_REQUEST, "no times");
         assert_eq!(t.create(h.0, "x", RW, disp::FILE_OPEN, SYNC).0, NtStatus::OBJECT_TYPE_MISMATCH);
     }
-    assert_eq!(t.create(0, r"\??\CON", RW, disp::FILE_OPEN, SYNC).0, NtStatus::NOT_SUPPORTED);
+    // No console (M4, D57).
+    assert_eq!(t.create(0, r"\??\CON", RW, disp::FILE_OPEN, SYNC).0, NtStatus::INVALID_HANDLE);
 }
 
 // ------------------------------------------------------------ close
@@ -562,7 +566,8 @@ fn file_information_malicious_arguments() {
     let h = t.open(r"\??\C:\app\Prog.exe", acc::GENERIC_READ);
     assert_eq!(t.query_file(h, 5, 23), NtStatus::INFO_LENGTH_MISMATCH);
     assert_eq!(t.query_file(h, 14, 0), NtStatus::INFO_LENGTH_MISMATCH);
-    assert_eq!(t.query_file(h, 4, 40), NtStatus::NOT_IMPLEMENTED, "FileBasicInformation");
+    assert_eq!(t.query_file(h, 4, 39), NtStatus::INFO_LENGTH_MISMATCH, "FileBasicInformation");
+    assert_eq!(t.query_file(h, 22, 400), NtStatus::NOT_IMPLEMENTED, "FileStreamInformation");
     assert_eq!(t.query_file(h, 0, 40), NtStatus::INVALID_INFO_CLASS);
     assert_eq!(t.query_file(h, 76, 40), NtStatus::INVALID_INFO_CLASS);
     assert_eq!(t.query_file(h, u32::MAX, 40), NtStatus::INVALID_INFO_CLASS);
@@ -573,16 +578,18 @@ fn file_information_malicious_arguments() {
     assert_eq!(t.call(q(h, u64::MAX - 7)), NtStatus::ACCESS_VIOLATION, "wrapping");
     assert_eq!(t.call(q(Handle::CURRENT_PROCESS, BUF)), NtStatus::OBJECT_TYPE_MISMATCH);
     assert_eq!(t.call(q(Handle(0x888), BUF)), NtStatus::INVALID_HANDLE);
-    assert_eq!(t.call(q(STD_OUTPUT, BUF)), NtStatus::NOT_IMPLEMENTED);
+    assert_eq!(t.call(q(STD_OUTPUT, BUF)), NtStatus::SUCCESS, "a std stream answers as a pipe (M4)");
     // Set: short buffer, negative position, unknown class, wrong handle.
     let set = |h: Handle, len, class| RawCall::new(Sysno::NtSetInformationFile, &[h.0, IOSB, BUF, len, class]);
     t.m.write_u64(BUF, 3).unwrap();
     assert_eq!(t.call(set(h, 7, 14)), NtStatus::INFO_LENGTH_MISMATCH);
     assert_eq!(t.call(set(h, 8, 99)), NtStatus::INVALID_INFO_CLASS);
-    assert_eq!(t.call(set(h, 8, 13)), NtStatus::NOT_IMPLEMENTED, "FileDispositionInformation");
+    assert_eq!(t.call(set(h, 8, 13)), NtStatus::ACCESS_DENIED, "FileDispositionInformation without DELETE");
+    assert_eq!(t.call(set(h, 8, 11)), NtStatus::NOT_IMPLEMENTED, "FileLinkInformation");
     assert_eq!(t.call(set(Handle::CURRENT_THREAD, 8, 14)), NtStatus::OBJECT_TYPE_MISMATCH);
     assert_eq!(t.call(set(Handle(0x999), 8, 14)), NtStatus::INVALID_HANDLE);
-    assert_eq!(t.call(set(STD_INPUT, 8, 14)), NtStatus::NOT_IMPLEMENTED);
+    assert_eq!(t.call(set(STD_INPUT, 8, 14)), NtStatus::SUCCESS, "positions of streams are not kept");
+    assert_eq!(t.call(set(STD_INPUT, 8, 20)), NtStatus::INVALID_DEVICE_REQUEST);
     assert_eq!(t.set_position(h, -1), NtStatus::INVALID_PARAMETER);
     assert_eq!(t.call(set(h, 8, 14)), NtStatus::SUCCESS);
     assert_eq!(t.read(h, 2, None).1, b"pr");
@@ -683,11 +690,7 @@ impl Policy for DenyWritesAndWork {
 #[test]
 fn policy_runs_before_the_handler_on_normalized_paths() {
     let mut t = T::new("policy");
-    let streams = Streams {
-        stdin: Box::new(std::io::empty()),
-        stdout: Box::new(t.out.clone()),
-        stderr: Box::new(std::io::sink()),
-    };
+    let streams = Streams::new(Box::new(std::io::empty()), Box::new(t.out.clone()), Box::new(std::io::sink()));
     t.b = Broker::new(Box::new(DenyWritesAndWork), streams, t._dirs.vfs(), SYSTEM);
     assert_eq!(t.write(STD_OUTPUT, b"x", None), NtStatus::ACCESS_DENIED);
     assert!(t.out.0.lock().unwrap().is_empty());
@@ -706,3 +709,5 @@ fn unknown_and_local_calls_fail_closed() {
     let _ = GuestPtr::<u8>::null();
     let _: &dyn GuestMemory = &t.m;
 }
+
+mod m4;

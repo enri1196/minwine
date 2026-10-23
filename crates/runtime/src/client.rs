@@ -155,11 +155,7 @@ mod tests {
             std::fs::create_dir_all(dir.join(d)).unwrap();
         }
         let vfs = Vfs::new(&Roots { system32: &dir.join("s"), app: &dir.join("a"), work: &dir.join("w") }).unwrap();
-        let streams = Streams {
-            stdin: Box::new(std::io::empty()),
-            stdout: Box::new(std::io::sink()),
-            stderr: Box::new(std::io::sink()),
-        };
+        let streams = Streams::new(Box::new(std::io::empty()), Box::new(std::io::sink()), Box::new(std::io::sink()));
         let b =
             Broker::new(Box::new(AllowAll), streams, vfs, SystemInfo { number_of_processors: 1, physical_pages: 1 });
         let mem = Arc::new(VecMemory::new());

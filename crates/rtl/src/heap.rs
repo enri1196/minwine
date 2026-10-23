@@ -12,6 +12,9 @@
 //!   address space, committed 64 KiB at a time.
 //! - Larger blocks get their own reservation, on a doubly linked list so
 //!   `RtlDestroyHeap` can release them.
+//! - A fixed-size heap (not `HEAP_GROWABLE`, with a reserve size) is one
+//!   segment of that size and has no large blocks, so requests that do not
+//!   fit fail, as on Windows.
 //!
 //! The heap state lives in guest memory, behind the [`Memory`] trait, so
 //! ntdll runs it on guest pointers and the tests on a mock. It is not
@@ -69,12 +72,16 @@ const H_BUMP: u64 = 24;
 const H_COMMITTED: u64 = 32;
 const H_SEGMENT_END: u64 = 40;
 const H_LARGE: u64 = 48;
+/// How far blocks were carved in the first segment, once a later one is
+/// current (the current segment's is `H_BUMP`).
+const H_FIRST_USED: u64 = 56;
 const H_FREE: u64 = 64;
 const H_SIZE: u64 = H_FREE + 8 * CLASSES as u64;
 /// Where blocks start in the first segment.
 const FIRST_BLOCK: u64 = H_SIZE.next_multiple_of(HEADER);
-/// A later segment: [next, size], then blocks.
-const SEGMENT_HEADER: u64 = 16;
+/// A later segment: [next, size, how far blocks were carved (once it is
+/// not current), unused], then blocks.
+const SEGMENT_HEADER: u64 = 32;
 /// A large block's own header before its block header: [next, prev,
 /// reservation size, unused].
 const LARGE_HEADER: u64 = 32;
@@ -109,23 +116,30 @@ fn tag(state: u64, class: usize) -> u64 {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Heap(pub u64);
 
-/// `RtlCreateHeap`: a growable heap in fresh memory. `HEAP_CREATE_ENABLE_
-/// EXECUTE` is refused (no W+X memory, plan §8).
-pub fn create<M: Memory>(m: &mut M, flags: u32) -> Option<Heap> {
-    if flags & HEAP_CREATE_ENABLE_EXECUTE != 0 {
+/// Set in the stored flags of a fixed-size heap.
+const FIXED: u64 = 1 << 63;
+
+/// `RtlCreateHeap`: a heap in fresh memory, growable unless `flags` lacks
+/// `HEAP_GROWABLE` and `reserve` is not 0 (then it is `reserve` bytes,
+/// rounded up to 64 KiB). `HEAP_CREATE_ENABLE_EXECUTE` is refused (no W+X
+/// memory, plan §8).
+pub fn create<M: Memory>(m: &mut M, flags: u32, reserve: u64) -> Option<Heap> {
+    if flags & HEAP_CREATE_ENABLE_EXECUTE != 0 || reserve > MAX_REQUEST {
         return None;
     }
-    let base = m.reserve(SEGMENT)?;
+    let fixed = flags & HEAP_GROWABLE == 0 && reserve != 0;
+    let size = if fixed { reserve.next_multiple_of(COMMIT_STEP) } else { SEGMENT };
+    let base = m.reserve(size)?;
     if !m.commit(base, COMMIT_STEP) {
         m.release(base);
         return None;
     }
     m.zero(base, H_SIZE);
     m.write_u64(base + H_MAGIC, HEAP_MAGIC);
-    m.write_u64(base + H_FLAGS, flags as u64);
+    m.write_u64(base + H_FLAGS, flags as u64 | if fixed { FIXED } else { 0 });
     m.write_u64(base + H_BUMP, base + FIRST_BLOCK);
     m.write_u64(base + H_COMMITTED, base + COMMIT_STEP);
-    m.write_u64(base + H_SEGMENT_END, base + SEGMENT);
+    m.write_u64(base + H_SEGMENT_END, base + size);
     Some(Heap(base))
 }
 
@@ -144,20 +158,32 @@ impl Heap {
         m.write_u64(self.0 + field, v)
     }
 
+    fn fixed<M: Memory>(self, m: &M) -> bool {
+        self.get(m, H_FLAGS) & FIXED != 0
+    }
+
     /// Carve `size` bytes from the current segment, starting a new one if
     /// needed.
     fn bump<M: Memory>(self, m: &mut M, size: u64) -> Option<u64> {
         let (mut at, mut committed, mut end) =
             (self.get(m, H_BUMP), self.get(m, H_COMMITTED), self.get(m, H_SEGMENT_END));
         if at + size > end {
+            if self.fixed(m) {
+                return None;
+            }
             let seg_size = SEGMENT.max((size + SEGMENT_HEADER).next_multiple_of(COMMIT_STEP));
             let seg = m.reserve(seg_size)?;
             if !m.commit(seg, COMMIT_STEP) {
                 m.release(seg);
                 return None;
             }
+            match self.get(m, H_SEGMENTS) {
+                0 => self.set(m, H_FIRST_USED, at),
+                old => m.write_u64(old + 16, at),
+            }
             m.write_u64(seg, self.get(m, H_SEGMENTS));
             m.write_u64(seg + 8, seg_size);
+            m.write_u64(seg + 16, 0);
             self.set(m, H_SEGMENTS, seg);
             (at, committed, end) = (seg + SEGMENT_HEADER, seg + COMMIT_STEP, seg + seg_size);
             self.set(m, H_SEGMENT_END, end);
@@ -181,6 +207,9 @@ impl Heap {
         }
         let total = (size + HEADER).next_multiple_of(HEADER);
         if total > LARGE {
+            if self.fixed(m) {
+                return None;
+            }
             let reservation = (total + LARGE_HEADER).next_multiple_of(0x1000);
             let base = m.reserve(reservation)?;
             if !m.commit(base, reservation) {
@@ -217,9 +246,37 @@ impl Heap {
         Some(block + HEADER)
     }
 
+    /// Is `block` where a block of this heap can start: in the carved part
+    /// of a segment, or a large block? Checked before a block header is
+    /// read, so a pointer the heap never gave out fails instead of
+    /// faulting.
+    fn owns<M: Memory>(self, m: &M, block: u64) -> bool {
+        let head = self.get(m, H_SEGMENTS);
+        let first_end = if head == 0 { self.get(m, H_BUMP) } else { self.get(m, H_FIRST_USED) };
+        if (self.0 + FIRST_BLOCK..first_end).contains(&block) {
+            return true;
+        }
+        let mut seg = head;
+        while seg != 0 {
+            let end = if seg == head { self.get(m, H_BUMP) } else { m.read_u64(seg + 16) };
+            if (seg + SEGMENT_HEADER..end).contains(&block) {
+                return true;
+            }
+            seg = m.read_u64(seg);
+        }
+        let mut large = self.get(m, H_LARGE);
+        while large != 0 {
+            if block == large + LARGE_HEADER {
+                return true;
+            }
+            large = m.read_u64(large);
+        }
+        false
+    }
+
     /// The header of a busy block, or `None` for anything else.
     fn busy<M: Memory>(self, m: &M, ptr: u64) -> Option<(u64, u64, u64)> {
-        if !self.valid(m) || !ptr.is_multiple_of(HEADER) || ptr < HEADER {
+        if !self.valid(m) || !ptr.is_multiple_of(HEADER) || ptr < HEADER || !self.owns(m, ptr - HEADER) {
             return None;
         }
         let block = ptr - HEADER;
@@ -425,7 +482,7 @@ mod tests {
     #[test]
     fn allocate_free_reuse_and_size() {
         let mut m = Mock::default();
-        let h = create(&mut m, HEAP_GROWABLE).unwrap();
+        let h = create(&mut m, HEAP_GROWABLE, 0).unwrap();
         let a = h.alloc(&mut m, 0, 24).unwrap();
         let b = h.alloc(&mut m, HEAP_ZERO_MEMORY, 100).unwrap();
         assert_eq!(a % 16, 0);
@@ -444,7 +501,7 @@ mod tests {
     #[test]
     fn segments_grow_and_large_blocks_have_their_own_memory() {
         let mut m = Mock::default();
-        let h = create(&mut m, 0).unwrap();
+        let h = create(&mut m, 0, 0).unwrap();
         let mut last = 0;
         for _ in 0..20 {
             last = h.alloc(&mut m, 0, 400 * 1024).unwrap();
@@ -462,7 +519,7 @@ mod tests {
     #[test]
     fn realloc_in_place_and_moving() {
         let mut m = Mock::default();
-        let h = create(&mut m, 0).unwrap();
+        let h = create(&mut m, 0, 0).unwrap();
         let a = h.alloc(&mut m, 0, 20).unwrap();
         m.write_u64(a, 0x1122_3344);
         assert_eq!(h.realloc(&mut m, 0, a, 8), Some(a), "shrinks in place");
@@ -479,10 +536,25 @@ mod tests {
     }
 
     #[test]
+    fn fixed_heaps_do_not_grow() {
+        let mut m = Mock::default();
+        let h = create(&mut m, 0, 0x1_0000).unwrap();
+        assert_eq!(h.alloc(&mut m, 0, 0x2_0000), None, "more than the heap");
+        assert_eq!(h.alloc(&mut m, 0, LARGE), None, "no large blocks");
+        let mut n = 0;
+        while h.alloc(&mut m, 0, 1000).is_some() {
+            n += 1;
+        }
+        assert!((50..64).contains(&n), "{n} blocks of 1000 bytes in 64 KiB");
+        let g = create(&mut m, HEAP_GROWABLE, 0x1_0000).unwrap();
+        assert!(g.alloc(&mut m, 0, 0x2_0000).is_some(), "growable heaps take the reserve as a hint");
+    }
+
+    #[test]
     fn bad_heaps_and_requests_fail() {
         let mut m = Mock::default();
-        let h = create(&mut m, 0).unwrap();
-        assert!(create(&mut m, HEAP_CREATE_ENABLE_EXECUTE).is_none());
+        let h = create(&mut m, 0, 0).unwrap();
+        assert!(create(&mut m, HEAP_CREATE_ENABLE_EXECUTE, 0).is_none());
         assert!(!Heap(0).valid(&m));
         assert!(!Heap(h.0 + 0x10).valid(&m));
         assert_eq!(h.alloc(&mut m, 0, MAX_REQUEST + 1), None);
@@ -490,5 +562,35 @@ mod tests {
         m.write_u64(h.0, 0);
         assert_eq!(h.alloc(&mut m, 0, 8), None, "a corrupt header");
         assert!(!h.free(&mut m, a));
+    }
+
+    #[test]
+    fn foreign_pointers_are_refused_without_reading_them() {
+        // The mock panics on any access outside committed memory, so these
+        // pass only if the heap never looks behind such pointers.
+        let mut m = Mock::default();
+        let h = create(&mut m, HEAP_GROWABLE, 0).unwrap();
+        let other = create(&mut m, HEAP_GROWABLE, 0).unwrap();
+        let theirs = other.alloc(&mut m, 0, 32).unwrap();
+        let small = h.alloc(&mut m, 0, 32).unwrap();
+        let large = h.alloc(&mut m, 0, LARGE * 2).unwrap();
+        for p in [0x10, 0x20_0000_0000, theirs, h.0 + SEGMENT - 0x100, large + 0x1000] {
+            assert!(!h.free(&mut m, p), "{p:#x}");
+            assert_eq!(h.size(&m, p), None, "{p:#x}");
+            assert!(!h.validate(&m, p), "{p:#x}");
+            assert_eq!(h.realloc(&mut m, 0, p, 64), None, "{p:#x}");
+        }
+        // Fill the first segment so a second one starts; blocks of both stay
+        // known.
+        let mut last = 0;
+        for _ in 0..(SEGMENT / (64 << 10)) + 2 {
+            last = h.alloc(&mut m, 0, 60 << 10).unwrap();
+        }
+        assert_ne!(h.get(&m, H_SEGMENTS), 0, "a second segment");
+        assert_eq!(h.size(&m, small), Some(32));
+        assert_eq!(h.size(&m, last), Some(60 << 10));
+        assert!(h.free(&mut m, large));
+        assert_eq!(h.size(&m, large), None, "a released large block");
+        assert!(h.free(&mut m, small) && h.free(&mut m, last));
     }
 }

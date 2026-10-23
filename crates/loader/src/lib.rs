@@ -12,9 +12,10 @@
 //! - M3: the runtime loads ntdll and the exe's imports from
 //!   `C:\Windows\System32` with this module table, and answers `LdrLoadDll`,
 //!   `LdrGetDllHandle` and `LdrGetProcedureAddress` from it (D46).
-//! - M4: DLL initialisation order, `DllMain`, static TLS, the three PEB LDR
-//!   lists, `LoadLibrary`/`GetProcAddress`, fail-closed import thunks and
-//!   synthesized modules for `docs/known-dlls.txt`.
+//! - M4: DLL initialisation order ([`init_order`]), the three PEB LDR lists
+//!   ([`ldr`]), fail-closed import thunks and synthesized modules for
+//!   `docs/known-dlls.txt` ([`thunks`], [`bind_imports_with`]). The runtime
+//!   maps the bytes and calls `DllMain` and the TLS callbacks.
 //!
 //! Image bytes always arrive through broker file requests; the loader never
 //! opens host files (plan M5). The API set schema is compiled in
@@ -27,7 +28,9 @@ use pe::{ExportTarget, Exports, Image, PeError, Symbol};
 
 pub mod apiset;
 mod apiset_table;
+pub mod ldr;
 pub mod process;
+pub mod thunks;
 
 /// Bound on forwarder hops (`a.X -> b.Y -> ...`) before giving up, so a
 /// forwarder cycle fails instead of looping.
@@ -44,8 +47,8 @@ pub enum LoadError {
     DllNotFound(String),
     /// An API set the schema lists with no host.
     ApiSetNoHost(String),
-    /// The module has no export of that name or ordinal. M4 binds these to
-    /// fail-closed thunks instead.
+    /// The module has no export of that name or ordinal. Static imports
+    /// bind these to fail-closed thunks instead (M4).
     ExportNotFound {
         dll: String,
         symbol: Symbol,
@@ -60,8 +63,6 @@ pub enum LoadError {
     NotAnExecutable,
     /// A managed (.NET) image (plan §1 non-goal).
     Managed,
-    /// The image has a TLS directory; static TLS arrives in M4 (D29).
-    StaticTlsUnsupported,
     /// A DLL was expected (`LdrLoadDll`, an import) but the image is an
     /// executable.
     NotADll(String),
@@ -91,7 +92,6 @@ impl fmt::Display for LoadError {
             LoadError::DuplicateModule(n) => write!(f, "{n} is already loaded"),
             LoadError::NotAnExecutable => f.write_str("the image is a DLL, not an executable"),
             LoadError::Managed => f.write_str("managed (.NET) executables are not supported"),
-            LoadError::StaticTlsUnsupported => f.write_str("the image has a TLS directory: static TLS arrives in M4"),
             LoadError::NotADll(n) => write!(f, "{n} is not a DLL"),
             LoadError::TooManyModules => write!(f, "more than {MAX_MODULES} modules"),
             LoadError::BadFileName(n) => write!(f, "{n:?} is not a valid Windows file name"),
@@ -242,6 +242,35 @@ impl ModuleTable {
     }
 }
 
+/// The order to initialise newly loaded modules in: every module after the
+/// modules it imports (a post-order walk from `root` over `deps`), skipping
+/// those `done` says are initialised already. A cycle is broken where it is
+/// first met, as Windows does. Modules `deps` does not list have no imports.
+pub fn init_order(root: &str, deps: impl Fn(&str) -> Vec<String>, done: impl Fn(&str) -> bool) -> Vec<String> {
+    let mut order = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    // An explicit stack instead of recursion: (module, next dependency).
+    let mut stack: Vec<(String, Vec<String>, usize)> = Vec::new();
+    if done(root) {
+        return order;
+    }
+    seen.insert(root.to_string());
+    stack.push((root.to_string(), deps(root), 0));
+    while let Some((name, ds, i)) = stack.last_mut() {
+        if let Some(d) = ds.get(*i).cloned() {
+            *i += 1;
+            if !done(&d) && seen.insert(d.clone()) {
+                let next = deps(&d);
+                stack.push((d, next, 0));
+            }
+        } else {
+            order.push(std::mem::take(name));
+            stack.pop();
+        }
+    }
+    order
+}
+
 /// Parse, lay out and relocate an image for `base`.
 pub fn map_at(bytes: &[u8], base: u64) -> Result<(Image, Vec<u8>), LoadError> {
     let image = pe::parse(bytes)?;
@@ -259,17 +288,28 @@ pub fn bind_imports(
     importer: &str,
     table: &ModuleTable,
 ) -> Result<Vec<Binding>, LoadError> {
+    bind_imports_with(mapped, image, importer, table, Err)
+}
+
+/// [`bind_imports`], with `missing` deciding what a missing export binds
+/// to: it gets the [`LoadError::ExportNotFound`] and returns an address
+/// (M4: a fail-closed thunk) or the error. Other errors fail the bind.
+pub fn bind_imports_with(
+    mapped: &mut [u8],
+    image: &Image,
+    importer: &str,
+    table: &ModuleTable,
+    mut missing: impl FnMut(LoadError) -> Result<u64, LoadError>,
+) -> Result<Vec<Binding>, LoadError> {
     let mut bindings = Vec::new();
     for imp in pe::imports(mapped, image)? {
         for e in imp.entries {
-            let (provider, address) = table.resolve(importer, &imp.dll, &e.symbol)?;
-            bindings.push(Binding {
-                slot_rva: e.slot_rva,
-                dll: imp.dll.clone(),
-                symbol: e.symbol,
-                provider: provider.to_string(),
-                address,
-            });
+            let (provider, address) = match table.resolve(importer, &imp.dll, &e.symbol) {
+                Ok((p, a)) => (p.to_string(), a),
+                Err(err @ LoadError::ExportNotFound { .. }) => (String::new(), missing(err)?),
+                Err(err) => return Err(err),
+            };
+            bindings.push(Binding { slot_rva: e.slot_rva, dll: imp.dll.clone(), symbol: e.symbol, provider, address });
         }
     }
     for b in &bindings {

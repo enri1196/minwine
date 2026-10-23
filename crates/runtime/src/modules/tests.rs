@@ -3,26 +3,65 @@
 
 use std::collections::BTreeMap;
 
-use nt_types::layout::{GUEST_END, GUEST_START};
+use nt_types::layout::{GUEST_END, GUEST_START, ldr_data_table_entry as le, peb_ldr_data as pl};
 
 use super::*;
 use crate::testing::MockHost;
-use crate::vm::MemType;
+use crate::vm::{MemType, State};
 
 struct Env {
     vm: Vm<MockHost>,
+    /// By NT path.
     files: BTreeMap<String, Vec<u8>>,
     reads: Vec<String>,
 }
 
 impl ModuleEnv for Env {
     type H = MockHost;
-    fn read_system32(&mut self, name: &str) -> Result<Vec<u8>, NtStatus> {
-        self.reads.push(name.to_string());
-        self.files.get(name).cloned().ok_or(NtStatus::OBJECT_NAME_NOT_FOUND)
+    fn read_file(&mut self, nt_path: &str) -> Result<Vec<u8>, NtStatus> {
+        self.reads.push(nt_path.to_string());
+        self.files.get(nt_path).cloned().ok_or(NtStatus::OBJECT_NAME_NOT_FOUND)
     }
     fn vm<R>(&mut self, f: impl FnOnce(&mut Vm<MockHost>) -> R) -> R {
         f(&mut self.vm)
+    }
+}
+
+impl Env {
+    fn sys(&mut self, name: &str, bytes: Vec<u8>) {
+        self.files.insert(format!("{SYSTEM32}{name}"), bytes);
+    }
+    fn app(&mut self, name: &str, bytes: Vec<u8>) {
+        self.files.insert(format!("{APP}{name}"), bytes);
+    }
+    fn u64(&self, at: u64) -> u64 {
+        self.vm.host().peek_u64(at)
+    }
+    fn u8(&self, at: u64) -> u8 {
+        self.vm.host().peek(at, 1)[0]
+    }
+    fn u32(&self, at: u64) -> u32 {
+        u32::from_le_bytes(self.vm.host().peek(at, 4).try_into().unwrap())
+    }
+    /// The UNICODE_STRING at `at`, as a Rust string.
+    fn unicode(&self, at: u64) -> String {
+        let len = u16::from_le_bytes(self.vm.host().peek(at, 2).try_into().unwrap()) as usize;
+        let b = self.vm.host().peek(self.u64(at + 8), len);
+        String::from_utf16(&b.chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>()).unwrap()
+    }
+    /// Walk a PEB_LDR_DATA list: the base names, in order.
+    fn walk(&self, ldr: u64, head: usize, links: usize) -> Vec<String> {
+        let head = ldr + head as u64;
+        let mut out = Vec::new();
+        let mut p = self.u64(head);
+        while p != head && out.len() < 300 {
+            let entry = p - links as u64;
+            out.push(self.unicode(entry + le::BASE_DLL_NAME as u64));
+            let next = self.u64(p);
+            assert_eq!(self.u64(next + 8), p, "Blink of the next entry");
+            p = next;
+        }
+        out
     }
 }
 
@@ -35,14 +74,6 @@ fn u32_at(b: &[u8], o: usize) -> usize {
     u32::from_le_bytes(b[o..o + 4].try_into().unwrap()) as usize
 }
 
-/// fixdll.dll without its TLS directory (static TLS arrives in M4).
-fn fixdll() -> Vec<u8> {
-    let mut b = fixture("fixdll.dll");
-    let tls = u32_at(&b, 0x3C) + 24 + 112 + 9 * 8;
-    b[tls..tls + 8].fill(0);
-    b
-}
-
 /// min.exe with IMAGE_FILE_DLL set: a DLL with no imports or exports.
 fn plain_dll() -> Vec<u8> {
     let mut b = fixture("min.exe");
@@ -51,11 +82,32 @@ fn plain_dll() -> Vec<u8> {
     b
 }
 
+/// fixexe.exe with its imports from `fixdll.dll` renamed to `user32.dll`
+/// (same length), a known DLL we do not ship.
+fn exe_importing_user32() -> Vec<u8> {
+    let mut b = fixture("fixexe.exe");
+    let mut n = 0;
+    while let Some(i) = b.windows(10).position(|w| w.eq_ignore_ascii_case(b"fixdll.dll")) {
+        b[i..i + 10].copy_from_slice(b"user32.dll");
+        n += 1;
+    }
+    assert!(n > 0);
+    b
+}
+
 fn env() -> Env {
-    let mut files = BTreeMap::new();
-    files.insert("fixdll.dll".to_string(), fixdll());
-    files.insert("ntdll.dll".to_string(), plain_dll());
-    Env { vm: Vm::new(MockHost::default(), GUEST_START, GUEST_END), files, reads: Vec::new() }
+    let mut e =
+        Env { vm: Vm::new(MockHost::default(), GUEST_START, GUEST_END), files: BTreeMap::new(), reads: Vec::new() };
+    e.sys("fixdll.dll", fixture("fixdll.dll"));
+    e.sys("ntdll.dll", plain_dll());
+    e
+}
+
+/// A committed read-write page to stand in for the TEB.
+fn teb(e: &mut Env) -> u64 {
+    let t = e.vm.reserve(None, 0x2000, MemType::Private, Protect::ReadWrite).unwrap();
+    e.vm.commit(t, 0x2000, Protect::ReadWrite).unwrap();
+    t
 }
 
 #[test]
@@ -63,35 +115,101 @@ fn loads_a_dll_once_and_answers_ldr_queries() {
     let (mut e, mut m) = (env(), Modules::new());
     let base = m.load_dll(&mut e, "FixDll", "").unwrap();
     assert_eq!(m.load_dll(&mut e, "fixdll.dll", "").unwrap(), base, "already loaded");
-    assert_eq!(e.reads, ["fixdll.dll"]);
+    assert_eq!(e.reads, [format!("{APP}fixdll.dll"), format!("{SYSTEM32}fixdll.dll")], "C:\\app first");
+    assert_eq!(m.get("fixdll").unwrap().path, r"C:\Windows\System32\fixdll.dll");
     assert_eq!(m.dll_handle("FIXDLL.DLL"), Ok(base));
+    assert_eq!(m.dll_handle(r"C:\somewhere\fixdll.dll"), Ok(base), "by file name");
     assert_eq!(m.dll_handle("kernel32.dll"), Err(NtStatus::DLL_NOT_FOUND));
     assert_eq!(e.vm.query(base).unwrap().kind, Some(MemType::Image));
 
-    let add = m.procedure(&mut e, base, &Symbol::Name("fix_add".into())).unwrap();
-    assert_eq!(m.procedure(&mut e, base, &Symbol::Ordinal(1)), Ok(add));
-    assert_eq!(m.procedure(&mut e, base, &Symbol::Name("fix_fwd_self".into())), Ok(add), "forwarder to itself");
-    assert_eq!(m.procedure(&mut e, base, &Symbol::Name("fix_fwd_chain".into())), Ok(add), "two hops");
-    let hidden = m.procedure(&mut e, base, &Symbol::Ordinal(3)).unwrap();
-    assert_eq!(m.procedure(&mut e, base, &Symbol::Name("fix_fwd_ord".into())), Ok(hidden));
-    assert_eq!(m.procedure(&mut e, base, &Symbol::Name("fix_ADD".into())), Err(NtStatus::PROCEDURE_NOT_FOUND));
-    assert_eq!(m.procedure(&mut e, base, &Symbol::Ordinal(99)), Err(NtStatus::ORDINAL_NOT_FOUND));
-    assert_eq!(m.procedure(&mut e, base + 0x1000, &Symbol::Ordinal(1)), Err(NtStatus::DLL_NOT_FOUND));
-    // A forwarder to a DLL that is not there tries to load it.
-    assert_eq!(m.procedure(&mut e, base, &Symbol::Name("fix_fwd_k32".into())), Err(NtStatus::DLL_NOT_FOUND));
-    assert!(e.reads.contains(&"kernel32.dll".to_string()));
+    let p = |m: &mut Modules, e: &mut Env, s: Symbol| m.procedure(e, base, &s).map(|(a, _)| a);
+    let add = p(&mut m, &mut e, Symbol::Name("fix_add".into())).unwrap();
+    assert_eq!(p(&mut m, &mut e, Symbol::Ordinal(1)), Ok(add));
+    assert_eq!(p(&mut m, &mut e, Symbol::Name("fix_fwd_self".into())), Ok(add), "forwarder to itself");
+    assert_eq!(p(&mut m, &mut e, Symbol::Name("fix_fwd_chain".into())), Ok(add), "two hops");
+    let hidden = p(&mut m, &mut e, Symbol::Ordinal(3)).unwrap();
+    assert_eq!(p(&mut m, &mut e, Symbol::Name("fix_fwd_ord".into())), Ok(hidden));
+    assert_eq!(p(&mut m, &mut e, Symbol::Name("fix_ADD".into())), Err(NtStatus::PROCEDURE_NOT_FOUND));
+    assert_eq!(p(&mut m, &mut e, Symbol::Ordinal(99)), Err(NtStatus::ORDINAL_NOT_FOUND));
+    assert_eq!(m.procedure(&mut e, base + 0x1000, &Symbol::Ordinal(1)).map(|r| r.0), Err(NtStatus::DLL_NOT_FOUND));
+    // A forwarder to a DLL that is not there tries to load it, and never
+    // synthesizes it.
+    assert_eq!(p(&mut m, &mut e, Symbol::Name("fix_fwd_k32".into())), Err(NtStatus::DLL_NOT_FOUND));
+    assert!(e.reads.contains(&format!("{SYSTEM32}kernel32.dll")));
+}
+
+#[test]
+fn the_app_directory_comes_first_and_api_sets_come_from_system32() {
+    let (mut e, mut m) = (env(), Modules::new());
+    e.app("mine.dll", plain_dll());
+    e.sys("mine.dll", plain_dll());
+    m.load_dll(&mut e, "mine.dll", "").unwrap();
+    assert_eq!(m.get("mine.dll").unwrap().path, r"C:\app\mine.dll");
+    // An API set host is never taken from C:\app.
+    e.app("kernel32.dll", plain_dll());
+    let err = m.load_dll(&mut e, "api-ms-win-core-processthreads-l1-1-0.dll", "").unwrap_err();
+    assert_eq!(status_of(&err), NtStatus::DLL_NOT_FOUND);
+    assert!(!e.reads.contains(&format!("{APP}kernel32.dll")));
+    e.sys("kernel32.dll", plain_dll());
+    let k32 = m.load_dll(&mut e, "api-ms-win-core-processthreads-l1-1-0.dll", "").unwrap();
+    assert_eq!(m.get("kernel32.dll").unwrap().base, k32);
+    assert_eq!(m.get("kernel32.dll").unwrap().path, r"C:\Windows\System32\kernel32.dll");
+}
+
+#[test]
+fn ldr_requests_and_search_flags() {
+    assert_eq!(parse_request("kernel32"), Ok(Request::Name("kernel32".into())));
+    assert_eq!(
+        parse_request(r"C:\app\Lua54.dll"),
+        Ok(Request::Path { nt: r"\??\C:\app\Lua54.dll".into(), dos: r"C:\app\Lua54.dll".into() })
+    );
+    assert_eq!(parse_request(r"\\?\C:\work/x.dll").unwrap().key(), "x.dll");
+    assert_eq!(parse_request(r"\??\c:\work\x.dll").unwrap(), parse_request(r"c:\work\x.dll").unwrap());
+    for bad in
+        [r"..\foo.dll", r"sub\foo.dll", r"C:\a\..\x.dll", r"C:foo.dll", "", "a:b.dll", r"C:\work\", r"\\srv\s\x.dll"]
+    {
+        assert!(parse_request(bad).is_err(), "{bad}");
+    }
+    assert_eq!(Search::from_flags(0), Search::DEFAULT);
+    assert_eq!(Search::from_flags(0x800), Search::SYSTEM32);
+    assert_eq!(Search::from_flags(0x200), Search { app: true, system32: false });
+    assert_eq!(Search::from_flags(0x1000 | 0x800), Search::DEFAULT);
+}
+
+#[test]
+fn loads_by_path_and_with_search_flags() {
+    let (mut e, mut m) = (env(), Modules::new());
+    m.end_process_start();
+    e.files.insert(r"\??\C:\work\sub\x.dll".into(), plain_dll());
+    let req = parse_request(r"C:\work\sub\x.dll").unwrap();
+    let l = m.load_dynamic(&mut e, &req, Search::DEFAULT).unwrap();
+    assert_eq!(m.get("x.dll").unwrap().path, r"C:\work\sub\x.dll");
+    assert_eq!(m.get("x.dll").unwrap().base, l.base);
+    // System32 only: the copy in C:\app is not seen.
+    e.app("only-app.dll", plain_dll());
+    let r = m.load_dynamic(&mut e, &Request::Name("only-app.dll".into()), Search::SYSTEM32);
+    assert_eq!(status_of(&r.unwrap_err()), NtStatus::DLL_NOT_FOUND);
+    // LoadLibrary never synthesizes a known DLL.
+    let r = m.load_dynamic(&mut e, &Request::Name("comctl32.dll".into()), Search::DEFAULT);
+    assert_eq!(status_of(&r.unwrap_err()), NtStatus::DLL_NOT_FOUND);
+    assert!(m.get("comctl32.dll").is_none());
 }
 
 #[test]
 fn a_failed_load_leaves_nothing_behind() {
     let (mut e, mut m) = (env(), Modules::new());
-    // fixexe imports fixdll and two API sets whose hosts are missing.
+    // fixexe imports fixdll and two API sets whose host (kernel32) is not
+    // there, and not a known DLL either.
     let err = m.load_exe(&mut e, "fixexe.exe", &fixture("fixexe.exe")).unwrap_err();
     assert!(matches!(err, RunError::Load(LoadError::DllNotFound(_))), "{err}");
     assert_eq!(status_of(&err), NtStatus::DLL_NOT_FOUND);
     assert!(m.loaded().is_empty());
-    assert!(e.vm.regions().next().is_none(), "every image released");
+    // Only the (now empty) loader data region is left.
+    let regions: Vec<_> = e.vm.regions().collect();
+    assert_eq!(regions.len(), 1, "every image released: {regions:x?}");
     assert_eq!(m.dll_handle("fixdll.dll"), Err(NtStatus::DLL_NOT_FOUND));
+    let ldr = m.ldr_data().unwrap();
+    assert!(e.walk(ldr, pl::IN_LOAD_ORDER_MODULE_LIST, le::IN_LOAD_ORDER_LINKS).is_empty());
 }
 
 #[test]
@@ -101,24 +219,193 @@ fn loads_an_exe_without_imports_and_refuses_the_wrong_kinds() {
     assert_eq!(base, image.preferred_base);
     assert_eq!(m.dll_handle("min.exe"), Ok(base), "the exe is a module too");
     assert!(matches!(m.load_exe(&mut e, "x.exe", &plain_dll()), Err(RunError::Load(LoadError::NotAnExecutable))));
-    e.files.insert("notdll.dll".into(), fixture("min.exe"));
+    e.sys("notdll.dll", fixture("min.exe"));
     let err = m.load_dll(&mut e, "notdll.dll", "").unwrap_err();
     assert_eq!(status_of(&err), NtStatus::INVALID_IMAGE_FORMAT);
-    e.files.insert("tls.dll".into(), fixture("fixdll.dll"));
-    let err = m.load_dll(&mut e, "tls.dll", "").unwrap_err();
-    assert_eq!(status_of(&err), NtStatus::NOT_SUPPORTED, "static TLS arrives in M4");
-    e.files.insert("junk.dll".into(), b"MZ junk".to_vec());
+    e.sys("junk.dll", b"MZ junk".to_vec());
     assert_eq!(status_of(&m.load_dll(&mut e, "junk.dll", "").unwrap_err()), NtStatus::INVALID_IMAGE_FORMAT);
 }
 
 #[test]
-fn system32_names() {
-    assert_eq!(system32_name("kernel32.dll").unwrap(), "kernel32.dll");
-    assert_eq!(system32_name(r"C:\Windows\System32\Kernel32.dll").unwrap(), "Kernel32.dll");
-    assert_eq!(system32_name(r"\??\c:\windows\system32\ntdll.dll").unwrap(), "ntdll.dll");
-    for bad in [r"C:\app\foo.dll", r"..\foo.dll", r"C:\Windows\System32\..\x.dll", "", "a:b.dll", r"C:\work\"] {
-        assert!(system32_name(bad).is_err(), "{bad}");
+fn the_ldr_lists_follow_load_and_initialization_order() {
+    let (mut e, mut m) = (env(), Modules::new());
+    e.sys("kernel32.dll", plain_dll());
+    e.sys("kernelbase.dll", plain_dll());
+    m.load_dll(&mut e, "ntdll.dll", "").unwrap();
+    m.load_exe(&mut e, "fixexe.exe", &fixture("fixexe.exe")).unwrap();
+    let ldr = m.ldr_data().unwrap();
+    assert_eq!(e.u32(ldr + pl::LENGTH as u64), pl::SIZE as u32);
+    let load = e.walk(ldr, pl::IN_LOAD_ORDER_MODULE_LIST, le::IN_LOAD_ORDER_LINKS);
+    assert_eq!(load, ["ntdll.dll", "fixexe.exe", "fixdll.dll", "kernel32.dll", "kernelbase.dll"]);
+    assert_eq!(e.walk(ldr, pl::IN_MEMORY_ORDER_MODULE_LIST, le::IN_MEMORY_ORDER_LINKS), load);
+    assert!(e.walk(ldr, pl::IN_INITIALIZATION_ORDER_MODULE_LIST, le::IN_INITIALIZATION_ORDER_LINKS).is_empty());
+
+    // Dependencies first; the exe last, with no DllMain.
+    let steps = m.init_steps("fixexe.exe");
+    let names: Vec<_> = steps.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(names, ["fixdll.dll", "kernel32.dll", "kernelbase.dll", "fixexe.exe"]);
+    assert_eq!(steps[0].entry, m.get("fixdll.dll").unwrap().entry);
+    assert_eq!(steps[0].callbacks.len(), 2, "fixdll's two TLS callbacks");
+    assert_eq!(steps[3].entry, None);
+    for s in ["ntdll.dll", "fixdll.dll", "kernel32.dll", "kernelbase.dll", "fixexe.exe"] {
+        m.begin_init(&mut e, s);
+        m.end_init(&mut e, s);
     }
+    let init = e.walk(ldr, pl::IN_INITIALIZATION_ORDER_MODULE_LIST, le::IN_INITIALIZATION_ORDER_LINKS);
+    assert_eq!(init, ["ntdll.dll", "fixdll.dll", "kernel32.dll", "kernelbase.dll"], "the exe is not in it");
+    assert!(m.init_steps("fixexe.exe").is_empty(), "all initialized");
+
+    // Entries: DllBase, FullDllName, flags.
+    let entry = e.u64(ldr + pl::IN_LOAD_ORDER_MODULE_LIST as u64) - le::IN_LOAD_ORDER_LINKS as u64;
+    assert_eq!(e.u64(entry + le::DLL_BASE as u64), m.get("ntdll.dll").unwrap().base);
+    assert_eq!(e.unicode(entry + le::FULL_DLL_NAME as u64), r"C:\Windows\System32\ntdll.dll");
+    let flags = e.u32(entry + le::FLAGS as u64);
+    assert_eq!(flags & (le::IMAGE_DLL | le::PROCESS_ATTACH_CALLED), le::IMAGE_DLL | le::PROCESS_ATTACH_CALLED);
+
+    // Shutdown: the DLLs in reverse, never ntdll, then the exe's TLS
+    // callbacks (none here); only once.
+    assert_eq!(e.u8(ldr + pl::SHUTDOWN_IN_PROGRESS as u64), 0);
+    let names: Vec<_> = m.shutdown_steps(&mut e).into_iter().map(|s| s.name).collect();
+    assert_eq!(names, ["kernelbase.dll", "kernel32.dll", "fixdll.dll"]);
+    assert!(m.shutdown_steps(&mut e).is_empty());
+    assert_eq!(e.u8(ldr + pl::SHUTDOWN_IN_PROGRESS as u64), 1);
+    assert!(m.shutting_down());
+    assert!(m.load_dynamic(&mut e, &Request::Name("x.dll".into()), Search::DEFAULT).is_err());
+}
+
+#[test]
+fn static_tls_gets_an_index_a_block_and_callbacks() {
+    let (mut e, mut m) = (env(), Modules::new());
+    let base = m.load_dll(&mut e, "fixdll.dll", "").unwrap();
+    let bytes = fixture("fixdll.dll");
+    let image = pe::parse(&bytes).unwrap();
+    let mapped = pe::map(&bytes, &image);
+    let t = pe::tls(&mapped, &image, image.preferred_base).unwrap().unwrap();
+    let info = m.get("fixdll.dll").unwrap().tls.clone().unwrap();
+    assert_eq!(info.index, 0);
+    assert_eq!(e.u32(base + t.index_rva as u64), 0, "the index is written to _tls_index");
+    let cbs = &m.get("fixdll.dll").unwrap().tls_callbacks;
+    assert_eq!(cbs, &t.callbacks.iter().map(|&r| base + r as u64).collect::<Vec<_>>());
+    assert_eq!(info.block, None, "no TEB yet");
+
+    let teb_addr = teb(&mut e);
+    m.set_main_teb(&mut e, teb_addr).unwrap();
+    let array = e.u64(teb_addr + teb::THREAD_LOCAL_STORAGE_POINTER as u64);
+    assert_ne!(array, 0);
+    let block = e.u64(array);
+    assert_eq!(Some(block), m.get("fixdll.dll").unwrap().tls.as_ref().unwrap().block);
+    let template = &mapped[t.template_rva as usize..(t.template_rva + t.template_size) as usize];
+    assert_eq!(e.vm.host().peek(block, template.len()), template, "the template is copied");
+    assert_eq!(e.vm.query(block).unwrap().region_size, ((template.len() + 16) as u64).next_multiple_of(PAGE_SIZE));
+
+    // A second TLS module loaded later gets index 1 and its block at once.
+    m.end_process_start();
+    e.sys("tls2.dll", fixture("fixdll.dll"));
+    let l = m.load_dynamic(&mut e, &Request::Name("tls2.dll".into()), Search::DEFAULT).unwrap();
+    assert_eq!(m.get("tls2.dll").unwrap().tls.as_ref().unwrap().index, 1);
+    let b2 = e.u64(array + 8);
+    assert_ne!(b2, 0);
+    // Unloading frees the block and the index.
+    let (_, names) = m.release(l.base).unwrap();
+    assert_eq!(names, ["tls2.dll"]);
+    m.finish_unload(&mut e, &names);
+    assert_eq!(e.u64(array + 8), 0);
+    assert_eq!(e.vm.query(b2).unwrap().state, State::Free);
+    e.sys("tls3.dll", fixture("fixdll.dll"));
+    m.load_dynamic(&mut e, &Request::Name("tls3.dll".into()), Search::DEFAULT).unwrap();
+    assert_eq!(m.get("tls3.dll").unwrap().tls.as_ref().unwrap().index, 1, "index reused");
+}
+
+#[test]
+fn missing_exports_bind_to_fail_closed_thunks() {
+    let (mut e, mut m) = (env(), Modules::new());
+    // kernel32 and kernelbase exist but export nothing: every import from
+    // them, and fixdll's forwarders into kernel32, become thunks.
+    e.sys("kernel32.dll", plain_dll());
+    e.sys("kernelbase.dll", plain_dll());
+    let (_, base) = m.load_exe(&mut e, "fixexe.exe", &fixture("fixexe.exe")).unwrap();
+    let names: Vec<_> = (0..).map_while(|i| m.thunk_name(i)).collect();
+    assert!(names.contains(&"kernel32.dll!ExitProcess"), "{names:?}");
+    assert!(names.contains(&"kernel32.dll!GetCurrentProcessId"), "{names:?}");
+    assert!(names.contains(&"kernelbase.dll!Sleep"), "{names:?}");
+    // The IAT slots point at executable, non-writable thunk memory.
+    let bytes = fixture("fixexe.exe");
+    let image = pe::parse(&bytes).unwrap();
+    let imports = pe::imports(&pe::map(&bytes, &image), &image).unwrap();
+    let synch = imports.iter().find(|i| i.dll.starts_with("api-ms-win-core-synch")).unwrap();
+    let slot = e.u64(base + synch.entries[0].slot_rva as u64);
+    let q = e.vm.query(slot).unwrap();
+    assert_eq!(q.state, State::Committed(Protect::ExecuteRead));
+    let code = e.vm.host().peek(slot, 10);
+    assert_eq!(code[0], 0xB9, "mov ecx, id");
+    let id = u32::from_le_bytes(code[1..5].try_into().unwrap());
+    assert_eq!(m.thunk_name(id), Some("kernelbase.dll!Sleep"));
+    assert!(e.vm.host().protects.iter().all(|p| !(p.2.writable() && p.2.executable())), "never W+X");
+    // GetProcAddress never returns a thunk.
+    let k32 = m.get("kernel32.dll").unwrap().base;
+    assert_eq!(
+        m.procedure(&mut e, k32, &Symbol::Name("Sleep".into())).map(|r| r.0),
+        Err(NtStatus::PROCEDURE_NOT_FOUND)
+    );
+}
+
+#[test]
+fn a_missing_known_dll_is_synthesized_for_static_imports() {
+    let (mut e, mut m) = (env(), Modules::new());
+    e.sys("kernel32.dll", plain_dll());
+    e.sys("kernelbase.dll", plain_dll());
+    m.load_exe(&mut e, "app.exe", &exe_importing_user32()).unwrap();
+    let u = m.get("user32.dll").unwrap().clone();
+    assert!(u.synthetic);
+    assert_eq!(u.path, r"C:\Windows\System32\user32.dll");
+    assert_eq!(&e.vm.host().peek(u.base, 2), b"MZ");
+    assert_eq!(m.dll_handle("USER32"), Ok(u.base));
+    let names: Vec<_> = (0..).map_while(|i| m.thunk_name(i)).collect();
+    assert!(names.contains(&"user32.dll!fix_add"), "{names:?}");
+    assert!(names.contains(&"user32.dll!#2"), "by ordinal: {names:?}");
+    assert_eq!(
+        m.procedure(&mut e, u.base, &Symbol::Name("fix_add".into())).map(|r| r.0),
+        Err(NtStatus::PROCEDURE_NOT_FOUND)
+    );
+    // It is in the lists and initializes as a no-op.
+    let steps = m.init_steps("app.exe");
+    let s = steps.iter().find(|s| s.name == "user32.dll").unwrap();
+    assert_eq!((s.entry, s.callbacks.len()), (None, 0));
+}
+
+#[test]
+fn references_unload_dynamic_modules_and_their_dependencies() {
+    let (mut e, mut m) = (env(), Modules::new());
+    m.load_dll(&mut e, "ntdll.dll", "").unwrap();
+    m.end_process_start();
+    e.sys("kernel32.dll", plain_dll());
+    // Two loads count two references; the second unload frees it.
+    let a = m.load_dynamic(&mut e, &Request::Name("fixdll.dll".into()), Search::DEFAULT).unwrap();
+    assert_eq!(a.steps.len(), 1);
+    assert_eq!(m.load_dynamic(&mut e, &Request::Name("FIXDLL".into()), Search::DEFAULT).unwrap().base, a.base);
+    assert_eq!(m.get("fixdll.dll").unwrap().refs, 2);
+    let (steps, names) = m.release(a.base).unwrap();
+    assert!(steps.is_empty() && names.is_empty(), "one reference left");
+    m.begin_init(&mut e, "fixdll.dll");
+    m.end_init(&mut e, "fixdll.dll");
+    let (steps, names) = m.release(a.base).unwrap();
+    assert_eq!(names, ["fixdll.dll"]);
+    assert_eq!(steps.len(), 1, "its detach");
+    m.finish_unload(&mut e, &names);
+    assert!(m.get("fixdll.dll").is_none());
+    assert_eq!(e.vm.query(a.base).unwrap().state, State::Free);
+    // Pinned and unknown modules.
+    let ntdll = m.get("ntdll.dll").unwrap().base;
+    assert_eq!(m.release(ntdll), Ok((Vec::new(), Vec::new())));
+    assert_eq!(m.release(0x1234).unwrap_err(), NtStatus::DLL_NOT_FOUND);
+    assert_eq!(m.add_ref(0, 0x1234), Err(NtStatus::DLL_NOT_FOUND));
+    assert_eq!(m.add_ref(2, ntdll), Err(NtStatus::INVALID_PARAMETER));
+    // Pinning keeps a dynamic module.
+    let b = m.load_dynamic(&mut e, &Request::Name("fixdll.dll".into()), Search::DEFAULT).unwrap();
+    m.add_ref(1, b.base).unwrap();
+    assert_eq!(m.release(b.base).unwrap().1, Vec::<String>::new());
+    assert_eq!(m.disable_thread_calls(&mut e, b.base), Ok(()));
+    assert!(!m.get("fixdll.dll").unwrap().thread_calls);
 }
 
 #[test]
@@ -126,10 +413,10 @@ fn modules_are_bounded() {
     let (mut e, mut m) = (env(), Modules::new());
     for i in 0..MAX_MODULES {
         let name = format!("d{i}.dll");
-        e.files.insert(name.clone(), plain_dll());
+        e.sys(&name, plain_dll());
         m.load_dll(&mut e, &name, "").unwrap();
     }
-    e.files.insert("one-more.dll".into(), plain_dll());
+    e.sys("one-more.dll", plain_dll());
     let err = m.load_dll(&mut e, "one-more.dll", "").unwrap_err();
     assert_eq!(status_of(&err), NtStatus::INSUFFICIENT_RESOURCES);
 }

@@ -1,0 +1,7 @@
+# M4 exit criterion: a DLL with DllMain and a TLS callback loads correctly
+# (tests/guest-progs/k32_dllmain.c, k32_tlsdll.c, k32_dyndll.c): static
+# TLS, TLS callbacks and DllMain in load and exit order, LoadLibrary and
+# FreeLibrary reference counts.
+exe = k32_dllmain.exe
+files = k32_tlsdll.dll k32_dyndll.dll
+since = M4

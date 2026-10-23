@@ -154,16 +154,15 @@ fn relocs_stripped_image_cannot_move() {
 }
 
 #[test]
-fn refuses_static_tls_before_mapping_anything() {
+fn accepts_an_exe_with_a_tls_directory() {
+    // Static TLS is laid out by the module loader from M4 (D29 is
+    // superseded; crate::modules tests it).
     let mut exe = fixture("min.exe");
     let tls_dir = opt_header(&exe) + 112 + 9 * 8;
     put32(&mut exe, tls_dir, 0x2000);
     put32(&mut exe, tls_dir + 4, 40);
     let mut vm = new_vm();
-    let e = build_exe(&mut vm, &exe).unwrap_err();
-    assert!(matches!(e, RunError::Load(LoadError::StaticTlsUnsupported)), "{e}");
-    assert_eq!(e.to_string(), "the image has a TLS directory: static TLS arrives in M4");
-    assert!(vm.host().pages.is_empty());
+    assert!(build_exe(&mut vm, &exe).is_ok());
 }
 
 #[test]

@@ -12,17 +12,27 @@
 //! - [`number`] for `RtlCharToInteger` and the `RtlIntegerToChar` family;
 //! - [`error`] for `RtlNtStatusToDosError`;
 //! - [`hash`] for `RtlHashUnicodeString`;
-//! - [`heap`], the `RtlAllocateHeap` family over an abstract memory.
+//! - [`heap`], the `RtlAllocateHeap` family over an abstract memory;
+//! - [`path`], DOS path types, device names, full and NT paths (M4);
+//! - [`wildcard`], `RtlIsNameInExpression` and its DOS wildcards (M4);
+//! - [`env`], environment blocks (M4);
+//! - [`time`], calendar fields of `LARGE_INTEGER` times (M4);
+//! - [`version`], `RtlVerifyVersionInfo` and `VerSetConditionMask` (M4).
 
 #![no_std]
 
 pub mod case;
 pub mod cp1252;
+pub mod env;
 pub mod error;
 pub mod hash;
 pub mod heap;
 pub mod number;
+pub mod path;
+pub mod time;
 pub mod utf8;
+pub mod version;
+pub mod wildcard;
 
 /// Compare two strings of `T`, after `fold`: the difference of the first
 /// differing pair, or of the lengths, as `RtlCompareUnicodeString` and

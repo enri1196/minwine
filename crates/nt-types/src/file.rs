@@ -135,10 +135,123 @@ pub mod created {
 pub const FILE_WRITE_TO_END_OF_FILE: i64 = -1;
 pub const FILE_USE_FILE_POINTER_POSITION: i64 = -2;
 
+/// `FILE_ATTRIBUTE_*`.
+pub mod attribute {
+    pub const READONLY: u32 = 0x0001;
+    pub const HIDDEN: u32 = 0x0002;
+    pub const SYSTEM: u32 = 0x0004;
+    pub const DIRECTORY: u32 = 0x0010;
+    pub const ARCHIVE: u32 = 0x0020;
+    pub const DEVICE: u32 = 0x0040;
+    pub const NORMAL: u32 = 0x0080;
+    pub const TEMPORARY: u32 = 0x0100;
+    pub const REPARSE_POINT: u32 = 0x0400;
+}
+
+/// `FILE_DEVICE_*` (`FILE_FS_DEVICE_INFORMATION.DeviceType`).
+pub mod device {
+    pub const DISK: u32 = 0x07;
+    pub const NAMED_PIPE: u32 = 0x11;
+    pub const NULL: u32 = 0x15;
+    pub const UNKNOWN: u32 = 0x22;
+    pub const CONSOLE: u32 = 0x50;
+    /// `FILE_DEVICE_IS_MOUNTED` (`Characteristics`).
+    pub const IS_MOUNTED: u32 = 0x20;
+}
+
+/// `FILE_DISPOSITION_INFORMATION_EX` flags.
+pub mod disposition_ex {
+    pub const DELETE: u32 = 0x01;
+    pub const POSIX_SEMANTICS: u32 = 0x02;
+    pub const FORCE_IMAGE_SECTION_CHECK: u32 = 0x04;
+    pub const ON_CLOSE: u32 = 0x08;
+    pub const IGNORE_READONLY_ATTRIBUTE: u32 = 0x10;
+}
+
+/// `FILE_RENAME_INFORMATION_EX` flags.
+pub mod rename_ex {
+    pub const REPLACE_IF_EXISTS: u32 = 0x01;
+    pub const POSIX_SEMANTICS: u32 = 0x02;
+    pub const IGNORE_READONLY_ATTRIBUTE: u32 = 0x40;
+}
+
+/// `NtQueryDirectoryFileEx` `QueryFlags`.
+pub mod query_flags {
+    pub const RESTART_SCAN: u32 = 0x01;
+    pub const RETURN_SINGLE_ENTRY: u32 = 0x02;
+    pub const INDEX_SPECIFIED: u32 = 0x04;
+    pub const RETURN_ON_DISK_ENTRIES_ONLY: u32 = 0x08;
+}
+
+/// `NtDuplicateObject` `Options`.
+pub mod duplicate {
+    pub const CLOSE_SOURCE: u32 = 0x1;
+    pub const SAME_ACCESS: u32 = 0x2;
+    pub const SAME_ATTRIBUTES: u32 = 0x4;
+}
+
+/// `OBJ_INHERIT` (`HandleAttributes`).
+pub const OBJ_INHERIT: u32 = 0x02;
+/// `OBJ_PROTECT_CLOSE`.
+pub const OBJ_PROTECT_CLOSE: u32 = 0x01;
+
+/// `FS_INFORMATION_CLASS`.
+pub mod fs_class {
+    pub const VOLUME: u32 = 1;
+    pub const LABEL: u32 = 2;
+    pub const SIZE: u32 = 3;
+    pub const DEVICE: u32 = 4;
+    pub const ATTRIBUTE: u32 = 5;
+    pub const CONTROL: u32 = 6;
+    pub const FULL_SIZE: u32 = 7;
+    pub const OBJECT_ID: u32 = 8;
+    pub const SECTOR_SIZE: u32 = 11;
+    /// One past the last class 10.0.19045 defines
+    /// (`FileFsMaximumInformation`).
+    pub const MAXIMUM: u32 = 15;
+}
+
+/// `OBJECT_INFORMATION_CLASS`.
+pub mod object_class {
+    pub const BASIC: u32 = 0;
+    pub const NAME: u32 = 1;
+    pub const TYPE: u32 = 2;
+    pub const TYPES: u32 = 3;
+    pub const HANDLE_FLAG: u32 = 4;
+    pub const SESSION: u32 = 5;
+    /// One past the last class (`MaxObjectInfoClass`).
+    pub const MAXIMUM: u32 = 8;
+}
+
 /// `FILE_INFORMATION_CLASS`.
 pub mod info_class {
+    pub const FILE_DIRECTORY_INFORMATION: u32 = 1;
+    pub const FILE_FULL_DIRECTORY_INFORMATION: u32 = 2;
+    pub const FILE_BOTH_DIRECTORY_INFORMATION: u32 = 3;
+    pub const FILE_BASIC_INFORMATION: u32 = 4;
     pub const FILE_STANDARD_INFORMATION: u32 = 5;
+    pub const FILE_INTERNAL_INFORMATION: u32 = 6;
+    pub const FILE_EA_INFORMATION: u32 = 7;
+    pub const FILE_ACCESS_INFORMATION: u32 = 8;
+    pub const FILE_NAME_INFORMATION: u32 = 9;
+    pub const FILE_RENAME_INFORMATION: u32 = 10;
+    pub const FILE_LINK_INFORMATION: u32 = 11;
+    pub const FILE_NAMES_INFORMATION: u32 = 12;
+    pub const FILE_DISPOSITION_INFORMATION: u32 = 13;
     pub const FILE_POSITION_INFORMATION: u32 = 14;
+    pub const FILE_MODE_INFORMATION: u32 = 16;
+    pub const FILE_ALIGNMENT_INFORMATION: u32 = 17;
+    pub const FILE_ALL_INFORMATION: u32 = 18;
+    pub const FILE_ALLOCATION_INFORMATION: u32 = 19;
+    pub const FILE_END_OF_FILE_INFORMATION: u32 = 20;
+    pub const FILE_NETWORK_OPEN_INFORMATION: u32 = 34;
+    pub const FILE_ATTRIBUTE_TAG_INFORMATION: u32 = 35;
+    pub const FILE_ID_BOTH_DIRECTORY_INFORMATION: u32 = 37;
+    pub const FILE_ID_FULL_DIRECTORY_INFORMATION: u32 = 38;
+    pub const FILE_NORMALIZED_NAME_INFORMATION: u32 = 48;
+    pub const FILE_ID_INFORMATION: u32 = 59;
+    pub const FILE_DISPOSITION_INFORMATION_EX: u32 = 64;
+    pub const FILE_RENAME_INFORMATION_EX: u32 = 65;
     /// One past the last class 10.0.19045 defines
     /// (`FileMaximumInformation`).
     pub const FILE_MAXIMUM_INFORMATION: u32 = 76;

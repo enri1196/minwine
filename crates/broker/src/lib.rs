@@ -10,6 +10,12 @@
 //! `NtWriteFile`, `NtClose`, the standard and position information classes,
 //! `NtQueryInformationProcess` (basic) and `NtQuerySystemInformation`
 //! (basic), and the process's client ids (D37, D40).
+//!
+//! M4: the file information classes kernelbase needs, for files, std
+//! streams and the null device; delete and rename; directory scans;
+//! `NtQueryAttributesFile`, `NtDeleteFile`, `NtFlushBuffersFile`,
+//! `NtQueryVolumeInformationFile`, byte-range locks; `NtDuplicateObject`,
+//! `NtQueryObject` and `NtSetInformationObject` ([`objects`]).
 
 use std::io::{Read, Write};
 
@@ -17,9 +23,10 @@ use nt_abi::{CreateFile, NtReply, NtRequest, Output};
 use nt_types::file::{access as acc, info_class, options as opt};
 use nt_types::{Handle, NtStatus};
 
-mod files;
+pub mod files;
 pub mod handles;
 mod info;
+mod objects;
 pub mod policy;
 pub mod vfs;
 
@@ -40,6 +47,10 @@ pub struct Streams {
     pub stdin: Box<dyn Read + Send>,
     pub stdout: Box<dyn Write + Send>,
     pub stderr: Box<dyn Write + Send>,
+    /// Duplicates of the host fds behind stdin, stdout and stderr, for the
+    /// information classes (what kind of file each is, its size and
+    /// position). `None` answers as a pipe.
+    pub files: [Option<std::fs::File>; 3],
 }
 
 impl std::fmt::Debug for Streams {
@@ -51,11 +62,19 @@ impl std::fmt::Debug for Streams {
 impl Streams {
     /// The host process's own stdin, stdout and stderr.
     pub fn host() -> Self {
+        use std::os::fd::AsFd;
+        let dup = |fd: std::os::fd::BorrowedFd<'_>| fd.try_clone_to_owned().ok().map(std::fs::File::from);
         Self {
             stdin: Box::new(std::io::stdin()),
             stdout: Box::new(std::io::stdout()),
             stderr: Box::new(std::io::stderr()),
+            files: [dup(std::io::stdin().as_fd()), dup(std::io::stdout().as_fd()), dup(std::io::stderr().as_fd())],
         }
+    }
+
+    /// In-memory streams with no host fds (tests).
+    pub fn new(stdin: Box<dyn Read + Send>, stdout: Box<dyn Write + Send>, stderr: Box<dyn Write + Send>) -> Self {
+        Self { stdin, stdout, stderr, files: [None, None, None] }
     }
 }
 
@@ -117,6 +136,10 @@ pub struct Broker {
     process_id: u64,
     main_thread_id: u64,
     peb: u64,
+    /// `ProcessCookie`, for `RtlEncodePointer`.
+    cookie: u32,
+    ids: files::FileIds,
+    locks: Vec<files::Lock>,
 }
 
 impl Broker {
@@ -134,7 +157,26 @@ impl Broker {
         let mut ids = ClientIds::new();
         let process_id = ids.allocate().expect("first id");
         let main_thread_id = ids.allocate().expect("second id");
-        Self { handles, policy, streams, vfs, system, exit_status: None, process_id, main_thread_id, peb: 0 }
+        Self {
+            handles,
+            policy,
+            streams,
+            vfs,
+            system,
+            exit_status: None,
+            process_id,
+            main_thread_id,
+            peb: 0,
+            cookie: 0,
+            ids: files::FileIds::default(),
+            locks: Vec::new(),
+        }
+    }
+
+    /// Process setup: the process's pointer-encoding cookie. Not reachable
+    /// from guest calls.
+    pub fn set_cookie(&mut self, cookie: u32) {
+        self.cookie = cookie;
     }
 
     /// The exit status recorded by `NtTerminateProcess`, if any.
@@ -192,10 +234,75 @@ impl Broker {
             NtRequest::Close { handle } => self.close(handle),
             NtRequest::QueryInformationFile { file, io_status, buffer, length, class } => {
                 files::query_information(self, file, class, length, buffer.addr())
-                    .map(|data| NtReply::io_data(NtStatus::SUCCESS, buffer, data, io_status))
+                    .map(|(status, data)| NtReply::io_data(status, buffer, data, io_status))
             }
             NtRequest::SetInformationFile { file, io_status, data, class } => {
-                files::set_information(self, file, class, &data).map(|()| NtReply::io(NtStatus::SUCCESS, 0, io_status))
+                files::set_information(self, ctx, file, class, &data)
+                    .map(|()| NtReply::io(NtStatus::SUCCESS, 0, io_status))
+            }
+            NtRequest::QueryAttributesFile { object, info, full } => self
+                .query_attributes(ctx, &object, full)
+                .map(|data| NtReply::Out { status: NtStatus::SUCCESS, outputs: vec![Output::new(info.addr(), data)] }),
+            NtRequest::QueryDirectoryFile {
+                file,
+                io_status,
+                buffer,
+                length,
+                class,
+                single_entry,
+                file_name,
+                restart_scan,
+            } => files::query_directory(self, file, class, length, single_entry, file_name.as_deref(), restart_scan)
+                .map(|(status, data)| NtReply::io_data(status, buffer, data, io_status)),
+            NtRequest::DeleteFile { object } => {
+                self.delete_file(ctx, &object).map(|()| NtReply::Status(NtStatus::SUCCESS))
+            }
+            NtRequest::FlushBuffersFile { file, io_status } => {
+                files::flush(self, file).map(|()| NtReply::io(NtStatus::SUCCESS, 0, io_status))
+            }
+            NtRequest::QueryVolumeInformationFile { file, io_status, buffer, length, class } => {
+                files::query_volume(self, file, class, length, buffer.addr())
+                    .map(|(status, data)| NtReply::io_data(status, buffer, data, io_status))
+            }
+            NtRequest::DuplicateObject {
+                source_process,
+                source,
+                target_process,
+                target_out,
+                access,
+                attributes,
+                options,
+            } => objects::duplicate(
+                self,
+                source_process,
+                source,
+                target_process,
+                target_out,
+                access,
+                attributes,
+                options,
+            ),
+            NtRequest::QueryObject { handle, class, buffer, length, return_length } => {
+                objects::query(self, handle, class, length, buffer.addr()).map(|(status, data, needed)| {
+                    let mut outputs = Vec::new();
+                    if !data.is_empty() {
+                        outputs.push(Output::new(buffer.addr(), data));
+                    }
+                    if let Some(rl) = return_length {
+                        outputs.push(Output::u32(rl, needed));
+                    }
+                    NtReply::Out { status, outputs }
+                })
+            }
+            NtRequest::SetInformationObject { handle, class, data } => {
+                objects::set(self, handle, class, &data).map(|()| NtReply::Status(NtStatus::SUCCESS))
+            }
+            NtRequest::LockFile { file, io_status, offset, length, key, fail_immediately, exclusive } => {
+                files::lock(self, file, offset, length, key, fail_immediately, exclusive)
+                    .map(|()| NtReply::io(NtStatus::SUCCESS, 0, io_status))
+            }
+            NtRequest::UnlockFile { file, io_status, offset, length, key } => {
+                files::unlock(self, file, offset, length, key).map(|()| NtReply::io(NtStatus::SUCCESS, 0, io_status))
             }
             NtRequest::QueryInformationProcess { process, class, buffer, length, return_length } => {
                 info::query_process(self, process, class, length, buffer.addr())
@@ -210,7 +317,9 @@ impl Broker {
     }
 
     fn terminate_process(&mut self, process: Handle, exit_status: u32) -> Result<NtReply, NtStatus> {
-        if process == Handle::CURRENT_PROCESS {
+        let own = process == Handle::CURRENT_PROCESS
+            || !process.is_pseudo() && matches!(self.handles.get(process).map(|e| &e.object), Ok(Object::Process));
+        if own {
             self.exit_status = Some(exit_status);
             return Ok(NtReply::ExitProcess { exit_status });
         }
@@ -233,30 +342,78 @@ impl Broker {
         if handle.is_pseudo() {
             return Ok(NtReply::Status(NtStatus::SUCCESS));
         }
-        self.handles.remove(handle)?;
+        if self.handles.get(handle)?.protect {
+            return Err(NtStatus::HANDLE_NOT_CLOSABLE);
+        }
+        self.drop_handle(handle)?;
         Ok(NtReply::Status(NtStatus::SUCCESS))
     }
 
-    /// Normalize the name of an open: absolute, or relative to a directory
+    /// Remove a handle; the last handle of a file object takes its locks.
+    fn drop_handle(&mut self, handle: Handle) -> Result<(), NtStatus> {
+        let e = self.handles.remove(handle)?;
+        if let Object::File(f) = &e.object
+            && std::sync::Arc::strong_count(f) == 1
+        {
+            files::release_locks(self, f);
+        }
+        Ok(())
+    }
+
+    /// Normalize an object name: absolute, or relative to a directory
     /// handle.
-    fn normalize(&self, cf: &CreateFile) -> Result<NtPath, NtStatus> {
-        let name = cf.object.name.as_deref().map(vfs::utf16_name).transpose()?;
-        if cf.object.root == Handle::NULL {
+    fn normalize(&self, object: &nt_abi::ObjectAttributes) -> Result<NtPath, NtStatus> {
+        let name = object.name.as_deref().map(vfs::utf16_name).transpose()?;
+        if object.root == Handle::NULL {
             return match name {
                 None => Err(NtStatus::OBJECT_PATH_SYNTAX_BAD),
                 Some(n) if n.is_empty() => Err(NtStatus::OBJECT_NAME_INVALID),
                 Some(n) => vfs::normalize_absolute(&n),
             };
         }
-        if cf.object.root.is_pseudo() {
+        if object.root.is_pseudo() {
             return Err(NtStatus::OBJECT_TYPE_MISMATCH);
         }
-        let base = match &self.handles.get(cf.object.root)?.object {
-            Object::File(f) if f.is_dir => &f.path,
+        let base = match &self.handles.get(object.root)?.object {
+            Object::File(f) if f.is_dir => f.nt_path(),
             Object::File(_) => return Err(NtStatus::NOT_A_DIRECTORY),
-            Object::StdStream(_) | Object::NullDevice => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
+            _ => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
         };
-        vfs::normalize_relative(base, name.as_deref().unwrap_or(""))
+        vfs::normalize_relative(&base, name.as_deref().unwrap_or(""))
+    }
+
+    /// `NtQueryAttributesFile` and `NtQueryFullAttributesFile`.
+    fn query_attributes(
+        &mut self,
+        ctx: &CallCtx,
+        object: &nt_abi::ObjectAttributes,
+        full: bool,
+    ) -> Result<Vec<u8>, NtStatus> {
+        let path = self.normalize(object)?;
+        self.policy.check(ctx, &Request::Open { path: &path, access: acc::FILE_READ_ATTRIBUTES, disposition: 1 })?;
+        files::path_attributes(self, &path, full)
+    }
+
+    /// `NtDeleteFile`: open for delete, mark, close (Windows deletes on
+    /// close too).
+    fn delete_file(&mut self, ctx: &CallCtx, object: &nt_abi::ObjectAttributes) -> Result<(), NtStatus> {
+        let path = self.normalize(object)?;
+        let NtPath::File { root, .. } = &path else { return Err(NtStatus::OBJECT_TYPE_MISMATCH) };
+        if !root.writable() {
+            return Err(NtStatus::ACCESS_DENIED);
+        }
+        self.policy.check(ctx, &Request::Open { path: &path, access: acc::DELETE, disposition: 1 })?;
+        let mode = vfs::OpenMode {
+            disposition: nt_types::file::disposition::FILE_OPEN,
+            directory: false,
+            non_directory: false,
+            read: false,
+            write: false,
+            keep_name: true,
+        };
+        let opened = self.vfs.open(&path, &mode)?;
+        let f = FileObject::new(opened.file, path, opened.is_dir, 0, opened.host);
+        files::dispose(&f, nt_types::file::disposition_ex::DELETE)
     }
 
     fn create_file(&mut self, ctx: &CallCtx, cf: CreateFile) -> Result<NtReply, NtStatus> {
@@ -279,13 +436,18 @@ impl Broker {
         if sync == 0 {
             return Err(NtStatus::NOT_SUPPORTED);
         }
-        if o & (opt::FILE_DELETE_ON_CLOSE | opt::FILE_OPEN_BY_FILE_ID) != 0 {
+        if o & opt::FILE_OPEN_BY_FILE_ID != 0 {
             return Err(NtStatus::NOT_SUPPORTED);
+        }
+        // Delete-on-close needs the right to delete (Windows checks this
+        // before the open).
+        if o & opt::FILE_DELETE_ON_CLOSE != 0 && access & acc::DELETE == 0 {
+            return Err(NtStatus::INVALID_PARAMETER);
         }
         if access & acc::ACCESS_SYSTEM_SECURITY != 0 {
             return Err(NtStatus::PRIVILEGE_NOT_HELD);
         }
-        let path = self.normalize(&cf)?;
+        let path = self.normalize(&cf.object)?;
         let writable = match &path {
             NtPath::File { root, .. } => root.writable(),
             NtPath::NullDevice => true,
@@ -308,10 +470,21 @@ impl Broker {
                     non_directory: o & opt::FILE_NON_DIRECTORY_FILE != 0,
                     read: access & (acc::FILE_READ_DATA | acc::FILE_EXECUTE) != 0,
                     write: access & (acc::FILE_WRITE_DATA | acc::FILE_APPEND_DATA) != 0,
+                    keep_name: access & acc::DELETE != 0,
                 };
                 let opened = self.vfs.open(&path, &mode)?;
-                let object = FileObject { file: opened.file, path, is_dir: opened.is_dir, position: 0 };
-                (Object::File(object), opened.information)
+                // The options FileModeInformation reports.
+                let kept = opt::FILE_WRITE_THROUGH
+                    | opt::FILE_SEQUENTIAL_ONLY
+                    | opt::FILE_NO_INTERMEDIATE_BUFFERING
+                    | opt::FILE_SYNCHRONOUS_IO_ALERT
+                    | opt::FILE_SYNCHRONOUS_IO_NONALERT
+                    | opt::FILE_DELETE_ON_CLOSE;
+                let object = FileObject::new(opened.file, path, opened.is_dir, o & kept, opened.host);
+                if o & opt::FILE_DELETE_ON_CLOSE != 0 {
+                    files::dispose(&object, nt_types::file::disposition_ex::DELETE)?;
+                }
+                (Object::File(std::sync::Arc::new(object)), opened.information)
             }
         };
         let handle = self.handles.insert(object, Access(access))?;
