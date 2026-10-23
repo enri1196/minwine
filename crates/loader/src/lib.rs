@@ -6,7 +6,9 @@
 //!   (named and `#ordinal`); API set resolution from `api/apiset.txt`; TLS
 //!   directory parsing. Delay-load imports are left to the image's own
 //!   `__delayLoadHelper2`.
-//! - M2: PEB/TEB construction, `RTL_USER_PROCESS_PARAMETERS`.
+//! - M2: PEB/TEB construction, `RTL_USER_PROCESS_PARAMETERS`, the
+//!   environment block and `KUSER_SHARED_DATA`, as bytes ([`process`]);
+//!   the runtime maps them.
 //! - M4: DLL initialisation order, `DllMain`, static TLS, the three PEB LDR
 //!   lists, `LoadLibrary`/`GetProcAddress`, fail-closed import thunks and
 //!   synthesized modules for `docs/known-dlls.txt`.
@@ -22,6 +24,7 @@ use pe::{ExportTarget, Exports, Image, PeError, Symbol};
 
 pub mod apiset;
 mod apiset_table;
+pub mod process;
 
 /// Bound on forwarder hops (`a.X -> b.Y -> ...`) before giving up, so a
 /// forwarder cycle fails instead of looping.
@@ -47,6 +50,23 @@ pub enum LoadError {
         symbol: Symbol,
     },
     DuplicateModule(String),
+    /// `minwine run` was given a DLL.
+    NotAnExecutable,
+    /// A managed (.NET) image (plan §1 non-goal).
+    Managed,
+    /// The image has a TLS directory; static TLS arrives in M4 (D29).
+    StaticTlsUnsupported,
+    /// The image imports from a DLL; DLLs load from M3/M4 (D33).
+    ImportsUnsupported(String),
+    /// A file name that is not a valid Windows file name.
+    BadFileName(String),
+    /// The command line exceeds [`process::MAX_COMMAND_LINE`] characters.
+    CommandLineTooLong,
+    /// An environment variable with an empty name, or a name containing `=`
+    /// or NUL, or a value containing NUL.
+    BadEnvironment(String),
+    /// The environment block exceeds [`process::MAX_ENVIRONMENT`] bytes.
+    EnvironmentTooLarge,
 }
 
 impl fmt::Display for LoadError {
@@ -60,6 +80,20 @@ impl fmt::Display for LoadError {
                 write!(f, "forwarder chain from {dll}!{symbol} is longer than {MAX_FORWARDER_DEPTH}")
             }
             LoadError::DuplicateModule(n) => write!(f, "{n} is already loaded"),
+            LoadError::NotAnExecutable => f.write_str("the image is a DLL, not an executable"),
+            LoadError::Managed => f.write_str("managed (.NET) executables are not supported"),
+            LoadError::StaticTlsUnsupported => f.write_str("the image has a TLS directory: static TLS arrives in M4"),
+            LoadError::ImportsUnsupported(dll) => {
+                write!(f, "the image imports from {dll}: loading DLLs arrives in M3 (ntdll) and M4 (kernel32)")
+            }
+            LoadError::BadFileName(n) => write!(f, "{n:?} is not a valid Windows file name"),
+            LoadError::CommandLineTooLong => {
+                write!(f, "the command line is longer than {} characters", process::MAX_COMMAND_LINE)
+            }
+            LoadError::BadEnvironment(k) => write!(f, "invalid environment variable {k:?}"),
+            LoadError::EnvironmentTooLarge => {
+                write!(f, "the environment block is larger than {} bytes", process::MAX_ENVIRONMENT)
+            }
         }
     }
 }

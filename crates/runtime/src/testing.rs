@@ -1,0 +1,116 @@
+//! A mock [`Host`] for unit tests: pages in a map, with simulated host
+//! mappings that make `MAP_FIXED_NOREPLACE` fail.
+
+use std::collections::BTreeMap;
+use std::ops::Range;
+
+use nt_types::layout::PAGE_SIZE;
+
+use crate::vm::{Host, HostError, Protect};
+
+#[derive(Debug, Default)]
+pub struct MockHost {
+    /// Mapped pages: protection (`None` = reserved, `PROT_NONE`) and bytes.
+    pub pages: BTreeMap<u64, (Option<Protect>, Vec<u8>)>,
+    /// Ranges where the "host" already has mappings.
+    pub occupied: Vec<Range<u64>>,
+    /// Every `protect` call, in order, to check that nothing is ever W+X
+    /// and to count transitions.
+    pub protects: Vec<(u64, u64, Protect)>,
+}
+
+impl MockHost {
+    fn each_page(addr: u64, len: u64) -> impl Iterator<Item = u64> {
+        (addr..addr + len).step_by(PAGE_SIZE as usize)
+    }
+
+    fn page(&self, addr: u64) -> Result<&(Option<Protect>, Vec<u8>), HostError> {
+        self.pages.get(&(addr & !(PAGE_SIZE - 1))).ok_or(HostError::Other(format!("{addr:#x} unmapped")))
+    }
+
+    /// The protection the host has for the page at `addr`.
+    pub fn prot(&self, addr: u64) -> Option<Option<Protect>> {
+        self.page(addr).ok().map(|p| p.0)
+    }
+
+    /// Read regardless of protection, as a test inspecting the result.
+    pub fn peek(&self, addr: u64, len: usize) -> Vec<u8> {
+        (0..len)
+            .map(|i| {
+                let a = addr + i as u64;
+                self.page(a).expect("mapped").1[(a % PAGE_SIZE) as usize]
+            })
+            .collect()
+    }
+
+    pub fn peek_u64(&self, addr: u64) -> u64 {
+        u64::from_le_bytes(self.peek(addr, 8).try_into().unwrap())
+    }
+}
+
+impl Host for MockHost {
+    fn reserve(&mut self, addr: u64, len: u64) -> Result<(), HostError> {
+        let end = addr + len;
+        if self.occupied.iter().any(|r| r.start < end && addr < r.end)
+            || Self::each_page(addr, len).any(|p| self.pages.contains_key(&p))
+        {
+            return Err(HostError::Occupied);
+        }
+        for p in Self::each_page(addr, len) {
+            self.pages.insert(p, (None, vec![0; PAGE_SIZE as usize]));
+        }
+        Ok(())
+    }
+
+    fn protect(&mut self, addr: u64, len: u64, prot: Protect) -> Result<(), HostError> {
+        for p in Self::each_page(addr, len) {
+            self.page(p)?;
+        }
+        for p in Self::each_page(addr, len) {
+            self.pages.get_mut(&p).unwrap().0 = Some(prot);
+        }
+        self.protects.push((addr, len, prot));
+        Ok(())
+    }
+
+    fn decommit(&mut self, addr: u64, len: u64) -> Result<(), HostError> {
+        for p in Self::each_page(addr, len) {
+            self.page(p)?;
+        }
+        for p in Self::each_page(addr, len) {
+            *self.pages.get_mut(&p).unwrap() = (None, vec![0; PAGE_SIZE as usize]);
+        }
+        Ok(())
+    }
+
+    fn release(&mut self, addr: u64, len: u64) -> Result<(), HostError> {
+        for p in Self::each_page(addr, len) {
+            self.pages.remove(&p).ok_or(HostError::Other(format!("{p:#x} unmapped")))?;
+        }
+        Ok(())
+    }
+
+    fn write(&mut self, addr: u64, data: &[u8]) -> Result<(), HostError> {
+        for (i, b) in data.iter().enumerate() {
+            let a = addr + i as u64;
+            let page = self.pages.get_mut(&(a & !(PAGE_SIZE - 1))).ok_or(HostError::Other("unmapped".into()))?;
+            if !page.0.is_some_and(Protect::writable) {
+                return Err(HostError::Other(format!("{a:#x} not writable")));
+            }
+            page.1[(a % PAGE_SIZE) as usize] = *b;
+        }
+        Ok(())
+    }
+
+    fn read(&self, addr: u64, buf: &mut [u8]) -> Result<(), HostError> {
+        for (i, b) in buf.iter_mut().enumerate() {
+            let a = addr + i as u64;
+            let page = self.page(a)?;
+            if !page.0.is_some_and(Protect::readable) {
+                return Err(HostError::Other(format!("{a:#x} not readable")));
+            }
+            *b = page.1[(a % PAGE_SIZE) as usize];
+        }
+        Ok(())
+    }
+}

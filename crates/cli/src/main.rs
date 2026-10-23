@@ -1,7 +1,8 @@
 //! `minwine`: run or inspect Windows x64 console programs.
 //!
 //! Until M9 is complete nothing here is a sandbox, so `run` refuses to start
-//! without `--unsandboxed` (plan §1).
+//! without `--unsandboxed` (plan §1). From M2, `run` maps a freestanding exe
+//! (no imports, no static TLS) and calls its entry point in this process.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -12,6 +13,7 @@ usage:
   minwine inspect <image>
   minwine --version
 
+run exits with the guest's exit code (its low 8 bits); otherwise
 exit codes: 0 ok, 1 error, 2 usage, 3 not implemented yet";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -90,10 +92,9 @@ fn parse_args(argv: &[String]) -> Result<Command, String> {
     }
 }
 
-fn load(path: &PathBuf) -> Result<(Vec<u8>, pe::Image), String> {
+fn load(path: &PathBuf) -> Result<pe::Image, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let img = pe::parse(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
-    Ok((bytes, img))
+    pe::parse(&bytes).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 fn run(o: RunOpts) -> ExitCode {
@@ -109,18 +110,24 @@ fn run(o: RunOpts) -> ExitCode {
         eprintln!("minwine: --gateway=ring is not implemented yet (plan M5)");
         return ExitCode::from(3);
     }
-    match load(&o.exe) {
-        Ok((_, img)) => {
-            eprintln!(
-                "minwine: {} is a valid PE32+ {} ({} sections); execution is not implemented yet (plan M2)",
-                o.exe.display(),
-                if img.is_dll { "DLL" } else { "executable" },
-                img.sections.len()
-            );
-            ExitCode::from(3)
-        }
+    let exe = match std::fs::read(&o.exe) {
+        Ok(b) => b,
         Err(e) => {
-            eprintln!("minwine: {e}");
+            eprintln!("minwine: {}: {e}", o.exe.display());
+            return ExitCode::FAILURE;
+        }
+    };
+    let Some(file_name) = o.exe.file_name().and_then(|n| n.to_str()) else {
+        eprintln!("minwine: {}: the file name is not valid UTF-8", o.exe.display());
+        return ExitCode::FAILURE;
+    };
+    let cfg = runtime::RunConfig { exe, file_name: file_name.to_string(), args: o.args, env: o.env };
+    match runtime::run(cfg) {
+        // The entry point returned: that is the exit code. Linux keeps its
+        // low 8 bits, as the oracle records them.
+        Ok(code) => std::process::exit(code as i32),
+        Err(e) => {
+            eprintln!("minwine: {}: {e}", o.exe.display());
             ExitCode::FAILURE
         }
     }
@@ -138,7 +145,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Ok(Command::Inspect(p)) => match load(&p) {
-            Ok((_, img)) => {
+            Ok(img) => {
                 print!("{}", pe::describe(&img));
                 ExitCode::SUCCESS
             }

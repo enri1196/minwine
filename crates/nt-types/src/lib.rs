@@ -29,6 +29,11 @@ impl Handle {
     pub const CURRENT_THREAD: Handle = Handle(u64::MAX - 1);
     /// The null handle.
     pub const NULL: Handle = Handle(0);
+    /// The std handles the broker creates first (`docs/abi.md`). They are
+    /// stored in `RTL_USER_PROCESS_PARAMETERS` from M2.
+    pub const STD_INPUT: Handle = Handle(4);
+    pub const STD_OUTPUT: Handle = Handle(8);
+    pub const STD_ERROR: Handle = Handle(12);
 
     /// True for the two pseudo-handles the broker understands.
     pub const fn is_pseudo(self) -> bool {

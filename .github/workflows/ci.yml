@@ -42,6 +42,10 @@ jobs:
       - run: cargo xtask guest-dlls --release
       - run: cargo xtask check-guest-binaries
       - run: cargo xtask guest-progs
+      # Runs the cases whose `since` milestone is implemented under
+      # `minwine run --unsandboxed` and compares them with the committed
+      # goldens (D34).
+      - run: cargo xtask conformance
       - name: Coverage of the test programs
         run: cargo xtask api-status --corpus target/guest-progs
 

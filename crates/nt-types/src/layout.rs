@@ -2,11 +2,21 @@
 //! (x64). Offsets are taken from the `phnt` headers; re-verify before
 //! relying on a new one (plan §7).
 
+/// The guest address range, `[GUEST_START, GUEST_END)`. Every guest
+/// mapping lies inside it and is made with `MAP_FIXED_NOREPLACE`; nothing
+/// is reserved up front. The runtime checks at startup that no host
+/// mapping intersects it (D26).
+pub const GUEST_START: u64 = 0x1_0000;
+/// 64 TiB. Linux places host mappings (the executable, shared libraries,
+/// thread stacks) well above this on a 47-bit address space.
+pub const GUEST_END: u64 = 0x4000_0000_0000;
+
 /// Read-only `KUSER_SHARED_DATA` page.
 pub const KUSER_SHARED_DATA: u64 = 0x7FFE_0000;
 
 /// The gate page. Its first 8 bytes hold the address of the gate entry
-/// (`sys::gate_entry`); ntdll stubs call through it (plan §4.2).
+/// (`sys::gate_entry`); ntdll stubs call through it (plan §4.2). Until the
+/// gate exists (M3) the slot holds 0, so a call through it faults (D32).
 /// 64 KiB aligned, just below `KUSER_SHARED_DATA`.
 pub const GATE_PAGE: u64 = 0x7FFD_0000;
 
@@ -19,8 +29,15 @@ pub const OS_MAJOR: u32 = 10;
 pub const OS_MINOR: u32 = 0;
 pub const OS_BUILD: u32 = 19045;
 
+// The offsets below were checked against the phnt headers (commit 53fbbdc,
+// 2026-03-25) by compiling their structure definitions with llvm-mingw and
+// printing `offsetof` (D31).
+
 /// `TEB` field offsets.
 pub mod teb {
+    /// Bytes reserved for a TEB: two pages (the 10.0.19045 TEB is 0x1838
+    /// bytes).
+    pub const ALLOC_SIZE: usize = 0x2000;
     pub const STACK_BASE: usize = 0x08;
     pub const STACK_LIMIT: usize = 0x10;
     pub const SELF: usize = 0x30;
@@ -36,6 +53,10 @@ pub mod teb {
 
 /// `PEB` field offsets.
 pub mod peb {
+    /// Bytes reserved for the PEB: one page (the 10.0.19045 PEB is 0x7C8
+    /// bytes).
+    pub const ALLOC_SIZE: usize = 0x1000;
+    pub const BEING_DEBUGGED: usize = 0x02;
     pub const IMAGE_BASE_ADDRESS: usize = 0x10;
     pub const LDR: usize = 0x18;
     pub const PROCESS_PARAMETERS: usize = 0x20;
@@ -44,6 +65,70 @@ pub mod peb {
     pub const OS_MAJOR_VERSION: usize = 0x118;
     pub const OS_MINOR_VERSION: usize = 0x11C;
     pub const OS_BUILD_NUMBER: usize = 0x120;
+    pub const OS_CSD_VERSION: usize = 0x122;
+    pub const OS_PLATFORM_ID: usize = 0x124;
+    pub const IMAGE_SUBSYSTEM: usize = 0x128;
+    pub const IMAGE_SUBSYSTEM_MAJOR_VERSION: usize = 0x12C;
+    pub const IMAGE_SUBSYSTEM_MINOR_VERSION: usize = 0x130;
+    /// `VER_PLATFORM_WIN32_NT`.
+    pub const PLATFORM_WIN32_NT: u32 = 2;
+}
+
+/// `RTL_USER_PROCESS_PARAMETERS` field offsets.
+pub mod process_parameters {
+    /// The structure without the strings that follow it, as 10.0.19045
+    /// lays it out (up to `DefaultThreadpoolThreadMaximum`).
+    pub const SIZE: usize = 0x440;
+    pub const MAXIMUM_LENGTH: usize = 0x00;
+    pub const LENGTH: usize = 0x04;
+    pub const FLAGS: usize = 0x08;
+    pub const DEBUG_FLAGS: usize = 0x0C;
+    pub const CONSOLE_HANDLE: usize = 0x10;
+    pub const CONSOLE_FLAGS: usize = 0x18;
+    pub const STANDARD_INPUT: usize = 0x20;
+    pub const STANDARD_OUTPUT: usize = 0x28;
+    pub const STANDARD_ERROR: usize = 0x30;
+    /// `CURDIR { UNICODE_STRING DosPath; HANDLE Handle; }`.
+    pub const CURRENT_DIRECTORY_DOS_PATH: usize = 0x38;
+    pub const CURRENT_DIRECTORY_HANDLE: usize = 0x48;
+    pub const DLL_PATH: usize = 0x50;
+    pub const IMAGE_PATH_NAME: usize = 0x60;
+    pub const COMMAND_LINE: usize = 0x70;
+    pub const ENVIRONMENT: usize = 0x80;
+    pub const WINDOW_TITLE: usize = 0xB0;
+    pub const DESKTOP_INFO: usize = 0xC0;
+    pub const SHELL_INFO: usize = 0xD0;
+    pub const RUNTIME_DATA: usize = 0xE0;
+    pub const CURRENT_DIRECTORIES: usize = 0xF0;
+    pub const ENVIRONMENT_SIZE: usize = 0x3F0;
+    pub const ENVIRONMENT_VERSION: usize = 0x3F8;
+    /// `RTL_USER_PROC_PARAMS_NORMALIZED`: the string buffers hold absolute
+    /// addresses, not offsets from the structure.
+    pub const FLAG_NORMALIZED: u32 = 0x01;
+    /// Characters in the current-directory buffer (`MAX_PATH`), so it can
+    /// be changed in place.
+    pub const CURRENT_DIRECTORY_CHARS: usize = 260;
+}
+
+/// `KUSER_SHARED_DATA` field offsets (the static fields we fill in).
+pub mod kuser_shared_data {
+    pub const IMAGE_NUMBER_LOW: usize = 0x02C;
+    pub const IMAGE_NUMBER_HIGH: usize = 0x02E;
+    /// `WCHAR NtSystemRoot[260]`.
+    pub const NT_SYSTEM_ROOT: usize = 0x030;
+    pub const NT_SYSTEM_ROOT_CHARS: usize = 260;
+    pub const NT_BUILD_NUMBER: usize = 0x260;
+    pub const NT_PRODUCT_TYPE: usize = 0x264;
+    pub const PRODUCT_TYPE_IS_VALID: usize = 0x268;
+    pub const NATIVE_PROCESSOR_ARCHITECTURE: usize = 0x26A;
+    pub const NT_MAJOR_VERSION: usize = 0x26C;
+    pub const NT_MINOR_VERSION: usize = 0x270;
+    /// `IMAGE_FILE_MACHINE_AMD64`.
+    pub const MACHINE_AMD64: u16 = 0x8664;
+    /// `NtProductWinNt` (a workstation).
+    pub const PRODUCT_WIN_NT: u32 = 1;
+    /// `PROCESSOR_ARCHITECTURE_AMD64`.
+    pub const PROCESSOR_ARCHITECTURE_AMD64: u16 = 9;
 }
 
 /// `UNICODE_STRING`: `{ u16 Length; u16 MaximumLength; u32 pad; u64 Buffer }`.

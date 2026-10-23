@@ -12,7 +12,7 @@ Read these before a non-trivial task:
 | file | read it for |
 |---|---|
 | `docs/plan.md` | milestones M0 to M9, exit criteria, security invariants (§8) |
-| `docs/decisions.md` | why things are the way they are (D1 to D15) |
+| `docs/decisions.md` | why things are the way they are (D1 onwards) |
 | `docs/abi.md` | syscall numbers, gate ABI, fixed addresses, DLL bases |
 | `docs/api-coverage.md` | how API work is planned and tracked |
 | `api/STATUS.md` | what exists right now |
@@ -135,6 +135,8 @@ cargo xtask check-guest-binaries       # ntdll imports nothing; exports == expor
 cargo xtask check-guest-unsafe
 cargo xtask guest-progs                # tests/guest-progs/*.c, `// level:` header selects the build
 cargo xtask oracle <case>              # record golden output under Wine
+cargo xtask conformance [case...]      # run cases (`since` <= done milestone) under minwine, diff with goldens
+cargo run -p cli -- run --unsandboxed <exe>   # M2: freestanding exes only (no imports, no static TLS)
 cargo run -p cli -- inspect <image>
 ```
 

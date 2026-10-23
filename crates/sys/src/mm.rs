@@ -1,0 +1,367 @@
+//! Guest address-space primitives (`mmap`, `mprotect`, `madvise`,
+//! `munmap`) and host-owned stacks.
+//!
+//! **Why these functions can be safe.** Every guest operation is confined to
+//! the guest range claimed with [`claim_guest_range`], and the claim
+//! succeeds only if no host mapping intersects the range. After that, host
+//! code never maps there:
+//!
+//! - every guest mapping uses `MAP_FIXED_NOREPLACE`, so it never replaces
+//!   anything;
+//! - host allocations (the Rust heap, thread stacks, [`HostStack`]) use
+//!   `mmap(NULL)`, which the kernel places top-down from near the top of the
+//!   47-bit address space, far above the range. [`HostStack::new`] checks
+//!   this anyway.
+//!
+//! So no Rust object ever lives in guest memory, and changing or unmapping
+//! guest memory cannot invalidate one. The VA manager (`runtime`) does the
+//! Windows bookkeeping; this module only performs the operations.
+//!
+//! W+X is refused here as well as in the VA manager (plan §8, invariant 3).
+
+use std::fmt;
+use std::io;
+use std::sync::OnceLock;
+
+const PAGE: u64 = 0x1000;
+
+const PROT_NONE: i32 = 0;
+const PROT_READ: i32 = 1;
+const PROT_WRITE: i32 = 2;
+const PROT_EXEC: i32 = 4;
+const MAP_PRIVATE: i32 = 0x02;
+const MAP_ANONYMOUS: i32 = 0x20;
+const MAP_STACK: i32 = 0x2_0000;
+const MAP_FIXED_NOREPLACE: i32 = 0x10_0000;
+const MADV_DONTNEED: i32 = 4;
+const MAP_FAILED: usize = usize::MAX;
+
+const EINVAL: i32 = 22;
+const EPERM: i32 = 1;
+/// The `errno` of a `MAP_FIXED_NOREPLACE` request that overlaps an existing
+/// mapping.
+pub const EEXIST: i32 = 17;
+
+unsafe extern "C" {
+    fn mmap(
+        addr: *mut core::ffi::c_void,
+        len: usize,
+        prot: i32,
+        flags: i32,
+        fd: i32,
+        off: i64,
+    ) -> *mut core::ffi::c_void;
+    fn munmap(addr: *mut core::ffi::c_void, len: usize) -> i32;
+    fn mprotect(addr: *mut core::ffi::c_void, len: usize, prot: i32) -> i32;
+    fn madvise(addr: *mut core::ffi::c_void, len: usize, advice: i32) -> i32;
+}
+
+/// Host page protection. Never writable and executable at once.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Prot {
+    pub read: bool,
+    pub write: bool,
+    pub exec: bool,
+}
+
+impl Prot {
+    pub const NONE: Prot = Prot { read: false, write: false, exec: false };
+    pub const R: Prot = Prot { read: true, write: false, exec: false };
+    pub const RW: Prot = Prot { read: true, write: true, exec: false };
+    pub const RX: Prot = Prot { read: true, write: false, exec: true };
+    pub const X: Prot = Prot { read: false, write: false, exec: true };
+
+    fn bits(self) -> io::Result<i32> {
+        if self.write && self.exec {
+            return Err(io::Error::new(io::ErrorKind::PermissionDenied, "writable and executable memory is refused"));
+        }
+        Ok((if self.read { PROT_READ } else { 0 })
+            | (if self.write { PROT_WRITE } else { 0 })
+            | (if self.exec { PROT_EXEC } else { 0 }))
+    }
+}
+
+static GUEST_RANGE: OnceLock<(u64, u64)> = OnceLock::new();
+
+/// Why [`claim_guest_range`] failed.
+#[derive(Debug)]
+pub enum ClaimError {
+    /// `start..end` is empty or not page aligned.
+    BadRange { start: u64, end: u64 },
+    /// `/proc/self/maps` could not be read.
+    Maps(io::Error),
+    /// A host mapping already lies in the range.
+    Occupied { start: u64, end: u64, what: String },
+    /// A different range was claimed earlier.
+    AlreadyClaimed { start: u64, end: u64 },
+}
+
+impl fmt::Display for ClaimError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ClaimError::BadRange { start, end } => write!(f, "bad guest range {start:#x}..{end:#x}"),
+            ClaimError::Maps(e) => write!(f, "cannot read /proc/self/maps: {e}"),
+            ClaimError::Occupied { start, end, what } => write!(
+                f,
+                "the guest address range is not free: host mapping {start:#x}..{end:#x} {what} lies inside it"
+            ),
+            ClaimError::AlreadyClaimed { start, end } => {
+                write!(f, "a different guest range {start:#x}..{end:#x} is already claimed")
+            }
+        }
+    }
+}
+
+impl std::error::Error for ClaimError {}
+
+/// The first mapping in `maps` (the text of `/proc/<pid>/maps`) that
+/// intersects `start..end`: its range and the rest of its line.
+pub fn find_conflict(maps: &str, start: u64, end: u64) -> Option<(u64, u64, String)> {
+    maps.lines().find_map(|line| {
+        let (range, rest) = line.split_once(' ').unwrap_or((line, ""));
+        let (a, b) = range.split_once('-')?;
+        let (a, b) = (u64::from_str_radix(a, 16).ok()?, u64::from_str_radix(b, 16).ok()?);
+        (a < end && b > start).then(|| (a, b, rest.trim().to_string()))
+    })
+}
+
+/// Claim `start..end` for the guest. Fails if any host mapping intersects
+/// it. Claiming the same range again succeeds; a different one fails.
+pub fn claim_guest_range(start: u64, end: u64) -> Result<(), ClaimError> {
+    if start >= end || !start.is_multiple_of(PAGE) || !end.is_multiple_of(PAGE) {
+        return Err(ClaimError::BadRange { start, end });
+    }
+    if let Some(&(s, e)) = GUEST_RANGE.get() {
+        return if (s, e) == (start, end) { Ok(()) } else { Err(ClaimError::AlreadyClaimed { start: s, end: e }) };
+    }
+    let maps = std::fs::read_to_string("/proc/self/maps").map_err(ClaimError::Maps)?;
+    if let Some((a, b, what)) = find_conflict(&maps, start, end) {
+        return Err(ClaimError::Occupied { start: a, end: b, what });
+    }
+    let claimed = *GUEST_RANGE.get_or_init(|| (start, end));
+    if claimed != (start, end) {
+        return Err(ClaimError::AlreadyClaimed { start: claimed.0, end: claimed.1 });
+    }
+    Ok(())
+}
+
+/// The claimed guest range, if any.
+pub fn guest_range() -> Option<(u64, u64)> {
+    GUEST_RANGE.get().copied()
+}
+
+fn err(errno: i32) -> io::Error {
+    io::Error::from_raw_os_error(errno)
+}
+
+/// Check that `addr..addr+len` is non-empty, page aligned and inside the
+/// claimed guest range.
+fn check_guest(addr: u64, len: u64) -> io::Result<()> {
+    let (start, end) = guest_range().ok_or(err(EPERM))?;
+    let last = addr.checked_add(len).ok_or(err(EINVAL))?;
+    if len == 0 || !addr.is_multiple_of(PAGE) || !len.is_multiple_of(PAGE) || addr < start || last > end {
+        return Err(err(EINVAL));
+    }
+    Ok(())
+}
+
+/// Map anonymous private memory at exactly `addr` with `MAP_FIXED_NOREPLACE`.
+/// Fails with `EEXIST` if anything is mapped there already.
+pub fn map_fixed_noreplace(addr: u64, len: u64, prot: Prot) -> io::Result<()> {
+    check_guest(addr, len)?;
+    let bits = prot.bits()?;
+    let flags = MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE;
+    // SAFETY: MAP_FIXED_NOREPLACE never replaces an existing mapping, and the
+    // range is inside the claimed guest range, where no Rust object lives.
+    let p = unsafe { mmap(addr as *mut _, len as usize, bits, flags, -1, 0) };
+    if p as usize == MAP_FAILED {
+        return Err(io::Error::last_os_error());
+    }
+    if p as u64 != addr {
+        // A kernel that ignores the flag treats `addr` as a hint. Undo the
+        // mapping we did not ask for.
+        // SAFETY: `p` is the mapping just created by this call; nothing else
+        // refers to it.
+        unsafe { munmap(p, len as usize) };
+        return Err(err(EEXIST));
+    }
+    Ok(())
+}
+
+/// Change the protection of guest pages.
+pub fn protect(addr: u64, len: u64, prot: Prot) -> io::Result<()> {
+    check_guest(addr, len)?;
+    let bits = prot.bits()?;
+    // SAFETY: the range is inside the claimed guest range, where no Rust
+    // object lives.
+    let r = unsafe { mprotect(addr as *mut _, len as usize, bits) };
+    if r != 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
+}
+
+/// Decommit guest pages: make them inaccessible and drop their contents, so
+/// they read as zero when committed again. The range stays mapped.
+pub fn decommit(addr: u64, len: u64) -> io::Result<()> {
+    protect(addr, len, Prot::NONE)?;
+    // SAFETY: the range is inside the claimed guest range (checked by
+    // `protect`), and dropping private anonymous pages only zeroes them.
+    let r = unsafe { madvise(addr as *mut _, len as usize, MADV_DONTNEED) };
+    if r != 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
+}
+
+/// Unmap guest pages.
+pub fn unmap(addr: u64, len: u64) -> io::Result<()> {
+    check_guest(addr, len)?;
+    // SAFETY: the range is inside the claimed guest range, where no Rust
+    // object lives.
+    let r = unsafe { munmap(addr as *mut _, len as usize) };
+    if r != 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
+}
+
+/// A host-owned stack outside the guest range: read-write, with an
+/// inaccessible guard page below it. Unmapped on drop. Used for the
+/// per-thread host gate stack (plan §4.2) and the signal stack.
+#[derive(Debug)]
+pub struct HostStack {
+    /// Start of the mapping (the guard page).
+    base: u64,
+    /// Whole mapping, guard page included.
+    len: u64,
+}
+
+impl HostStack {
+    /// Map a stack of `size` usable bytes (rounded up to pages).
+    pub fn new(size: u64) -> io::Result<HostStack> {
+        let usable = size.checked_next_multiple_of(PAGE).filter(|&s| s > 0).ok_or(err(EINVAL))?;
+        let len = usable.checked_add(PAGE).ok_or(err(EINVAL))?;
+        let flags = MAP_PRIVATE | MAP_ANONYMOUS | MAP_STACK;
+        // SAFETY: a NULL address lets the kernel choose a free range, so no
+        // existing mapping is affected.
+        let p = unsafe { mmap(core::ptr::null_mut(), len as usize, PROT_READ | PROT_WRITE, flags, -1, 0) };
+        if p as usize == MAP_FAILED {
+            return Err(io::Error::last_os_error());
+        }
+        // Owned from here on, so every error path below unmaps it.
+        let stack = HostStack { base: p as u64, len };
+        if let Some((start, end)) = guest_range()
+            && stack.base < end
+            && stack.base + len > start
+        {
+            return Err(io::Error::other("the kernel placed a host stack inside the guest range"));
+        }
+        // SAFETY: the guard page is the first page of the mapping created
+        // above, which nothing else refers to.
+        let r = unsafe { mprotect(p, PAGE as usize, PROT_NONE) };
+        if r != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(stack)
+    }
+
+    /// The lowest usable address (just above the guard page).
+    pub fn limit(&self) -> u64 {
+        self.base + PAGE
+    }
+
+    /// The top of the stack (exclusive), 16-byte aligned.
+    pub fn top(&self) -> u64 {
+        self.base + self.len
+    }
+}
+
+impl Drop for HostStack {
+    fn drop(&mut self) {
+        // SAFETY: the mapping was created by `HostStack::new` and is owned by
+        // this value; only addresses of it were ever handed out.
+        unsafe { munmap(self.base as *mut _, self.len as usize) };
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    /// The range the tests claim: the same as the real guest range, so
+    /// tests in this binary agree with each other.
+    pub(crate) const TEST_START: u64 = 0x1_0000;
+    pub(crate) const TEST_END: u64 = 0x4000_0000_0000;
+
+    pub(crate) fn claim() {
+        claim_guest_range(TEST_START, TEST_END).expect("guest range free in the test process");
+    }
+
+    #[test]
+    fn find_conflict_reports_intersections_only() {
+        let maps = "\
+00010000-00020000 r--p 00000000 00:00 0
+555555554000-555555556000 r--p 00000000 08:01 42   /usr/bin/minwine
+7ffff7fc1000-7ffff7fc5000 r--p 00000000 00:00 0    [vvar]
+";
+        assert_eq!(find_conflict(maps, 0x2_0000, 0x4000_0000_0000), None);
+        let (a, b, what) = find_conflict(maps, 0x1_0000, 0x4000_0000_0000).unwrap();
+        assert_eq!((a, b), (0x1_0000, 0x2_0000));
+        assert!(what.starts_with("r--p"));
+        let (_, _, what) = find_conflict(maps, 0x5555_0000_0000, 0x5556_0000_0000).unwrap();
+        assert!(what.ends_with("/usr/bin/minwine"));
+        assert_eq!(find_conflict("garbage\n\n", 0, u64::MAX), None);
+    }
+
+    #[test]
+    fn claim_is_idempotent_and_exclusive() {
+        claim();
+        claim();
+        assert!(matches!(claim_guest_range(0x2_0000, 0x3_0000), Err(ClaimError::AlreadyClaimed { .. })));
+        assert!(matches!(claim_guest_range(0x3_0000, 0x2_0000), Err(ClaimError::BadRange { .. })));
+    }
+
+    #[test]
+    fn map_protect_decommit_unmap() {
+        claim();
+        let a = 0x2000_0000_0000;
+        let pid = std::process::id();
+        map_fixed_noreplace(a, 0x2000, Prot::NONE).unwrap();
+        assert_eq!(map_fixed_noreplace(a, 0x1000, Prot::NONE).unwrap_err().raw_os_error(), Some(EEXIST));
+        assert!(crate::process_vm::write(pid, a, &[1]).is_err(), "PROT_NONE is not writable");
+        protect(a, 0x2000, Prot::RW).unwrap();
+        assert_eq!(crate::process_vm::write(pid, a, &[1, 2, 3]).unwrap(), 3);
+        protect(a, 0x1000, Prot::R).unwrap();
+        assert!(crate::process_vm::write(pid, a, &[9]).is_err(), "read-only is not writable");
+        let mut b = [0u8; 3];
+        crate::process_vm::read(pid, a, &mut b).unwrap();
+        assert_eq!(b, [1, 2, 3]);
+        decommit(a, 0x1000).unwrap();
+        protect(a, 0x1000, Prot::RW).unwrap();
+        crate::process_vm::read(pid, a, &mut b).unwrap();
+        assert_eq!(b, [0, 0, 0], "decommitted pages come back zeroed");
+        unmap(a, 0x2000).unwrap();
+        assert!(crate::process_vm::read(pid, a, &mut b).is_err());
+    }
+
+    #[test]
+    fn refuses_write_execute_and_out_of_range() {
+        claim();
+        let a = 0x2000_0001_0000;
+        let wx = Prot { read: true, write: true, exec: true };
+        assert_eq!(map_fixed_noreplace(a, 0x1000, wx).unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+        map_fixed_noreplace(a, 0x1000, Prot::RW).unwrap();
+        assert_eq!(protect(a, 0x1000, wx).unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+        for (addr, len) in
+            [(a + 1, 0x1000), (a, 0x800), (a, 0), (0x0, 0x1000), (TEST_END, 0x1000), (u64::MAX - 0xFFF, 0x1000)]
+        {
+            assert_eq!(protect(addr, len, Prot::R).unwrap_err().raw_os_error(), Some(EINVAL), "{addr:#x}+{len:#x}");
+        }
+        unmap(a, 0x1000).unwrap();
+    }
+
+    #[test]
+    fn host_stack_has_a_guard_page_and_lies_outside_the_guest_range() {
+        claim();
+        let s = HostStack::new(256 * 1024).unwrap();
+        assert_eq!(s.top() - s.limit(), 256 * 1024);
+        assert!(s.limit() >= TEST_END);
+        assert_eq!(s.top() % 16, 0);
+        let pid = std::process::id();
+        assert_eq!(crate::process_vm::write(pid, s.top() - 8, &[1; 8]).unwrap(), 8);
+        assert_eq!(crate::process_vm::write(pid, s.limit(), &[1; 8]).unwrap(), 8);
+        assert!(crate::process_vm::write(pid, s.limit() - 8, &[1; 8]).is_err(), "guard page");
+    }
+}

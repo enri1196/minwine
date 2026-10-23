@@ -205,3 +205,115 @@ These, plus `GetQueuedCompletionStatus` and the ntdll `Nt*IoCompletion*` calls u
 The rest of the group stays `wontfix`: APCs (`QueueUserAPC*`, which would mean injecting code into guest threads), `CancelIoEx`, `CancelSynchronousIo`, `BindIoCompletionCallback`, wait completion packets and I/O rings. No corpus program imports any of them.
 
 Result: 0 unplanned in the core tier. `cargo xtask ci` runs `api-status --strict`.
+
+## D26. The guest address range (M2)
+
+Every guest mapping lies in `[0x1_0000, 0x4000_0000_0000)`, the low 64 TiB (`nt_types::layout::GUEST_START`/`GUEST_END`). Nothing is reserved up front. Each mapping is made with `MAP_FIXED_NOREPLACE` when it is needed.
+
+At startup the runtime claims the range (`sys::mm::claim_guest_range`). It reads `/proc/self/maps` and fails with the conflicting mapping's address and name if any host mapping intersects the range. Linux places the host's mappings far above it on a 47-bit address space: the PIE executable at about `0x5555_xxxx_xxxx`, and the libraries, heap arenas and thread stacks at `0x7Fxx_xxxx_xxxx`. After the claim, `sys::mm` operates only inside the range (`EINVAL` outside it, `EPERM` before a claim). Host stacks are checked to lie outside it.
+
+**Rejected.** Reserving the whole range with `PROT_NONE` at startup. Every guest mapping would then need `MAP_FIXED` over our own reservation. That is allowed, but it gives up the kernel's "is this free?" answer that `MAP_FIXED_NOREPLACE` provides, and it charges 64 TiB of `RLIMIT_AS` before M9 sets limits.
+
+## D27. Guest DLL preferred bases move to `0x3FF8_xxxx_xxxx` (M2)
+
+The bases were `0x7FF8_xxxx_xxxx`, as on Windows. On Linux that is where host mappings live, outside the guest range (D26), so every guest DLL would have been relocated. They move to `0x3FF8_0000_0000` (ntdll), `0x3FF8_0100_0000` (kernelbase), `0x3FF8_0200_0000` (kernel32), `0x3FF8_0300_0000` (ucrtbase, M8) and `0x3FF8_0400_0000` (vcruntime140, M8), just below the end of the range.
+
+This is an ABI change. `docs/abi.md` and each DLL's `build.rs` are updated, and the DLLs were rebuilt and passed `cargo xtask check-guest-binaries`. The loader tests' mock bases follow the new values.
+
+## D28. Process structures: the loader builds, the runtime maps, `sys` enters (M2)
+
+- `loader::process` builds the bytes of the PEB, the TEB, `RTL_USER_PROCESS_PARAMETERS`, the environment block and `KUSER_SHARED_DATA`. These are pure functions of values and the target address, laid out with `nt_types::layout`, and are unit-tested.
+- `runtime::process` allocates guest memory through the VA manager, asks the loader for the bytes at that address and writes them.
+- `sys` sets GS and enters the guest.
+
+Dependencies go `runtime -> loader` only. The loader knows nothing about memory. The order is: the fixed pages, then the image, so it gets its preferred base, then the stack, the environment, the process parameters, the PEB and the TEB.
+
+## D29. No static TLS in M2 (M2)
+
+`ThreadLocalStoragePointer` is NULL. An image with a TLS directory is refused before anything is mapped, with "the image has a TLS directory: static TLS arrives in M4". Host unit tests cover both: `loader::process` tests and `runtime::process` tests.
+
+## D30. The `freestanding` guest-program level (M2)
+
+`// level: freestanding` builds with `-nostdlib -e entry -Wl,--subsystem,console` and no libraries. The image has no imports, because M2 loads no DLLs. Such a program reports through its exit code. The M2 programs return a bitmask of failed checks (0 = all pass) or crash on purpose. Plan §3.2 lists the level.
+
+## D31. Structure offsets checked against phnt; `KUSER_SHARED_DATA` contents (M2)
+
+The TEB, PEB and `RTL_USER_PROCESS_PARAMETERS` offsets in `nt_types::layout` were checked against phnt (commit `53fbbdc`, 2026-03-25). Their structure definitions were compiled with llvm-mingw and `offsetof` printed under Wine. All plan §7 offsets match. The `KUSER_SHARED_DATA` offsets match phnt's own `static_assert`s.
+
+phnt describes the newest Windows, so its sizes are larger than 10.0.19045's. The allocations use 10.0.19045 sizes rounded up to pages: the TEB is 0x1838 bytes (2 pages), the PEB 0x7C8 (1 page), and the process parameters structure 0x440 (up to `DefaultThreadpoolThreadMaximum`).
+
+`KUSER_SHARED_DATA` holds the static fields only:
+- `NtMajorVersion`/`NtMinorVersion`/`NtBuildNumber` 10.0.19045;
+- `NtProductType` 1 (workstation) with `ProductTypeIsValid`;
+- `NativeProcessorArchitecture` 9 (AMD64);
+- `ImageNumberLow`/`High` 0x8664;
+- `NtSystemRoot` `C:\Windows`.
+
+The time fields stay zero until time is implemented (M4), and the page is read-only.
+
+## D32. The gate page's entry slot holds 0 until M3 (M2)
+
+The gate page at `0x7FFD0000` is mapped read-only in M2. The gate trampoline is M3 work (plan §4.2), so its first 8 bytes are 0, and a guest that calls through it faults with `0xC0000005`. That fails closed. M3 writes `sys::gate_entry` there. The 256 KiB host gate stack is still allocated with the thread, as plan M2 asks (`runtime::Thread`).
+
+## D33. M2 refuses images it cannot run (M2)
+
+M2 maps only the executable. No DLL loads before ntdll (M3) and kernel32 (M4). The loader therefore refuses these images before mapping anything, each with an explicit `LoadError`:
+- an image with static imports (`ImportsUnsupported`, naming the first DLL);
+- a DLL;
+- a managed (.NET) image (plan §1);
+- an image with static TLS (D29).
+
+A refusal makes `minwine` exit with 1 and print "minwine: <exe>: <reason>".
+
+## D34. Conformance runner; the oracle disables winedbg (M2)
+
+`cargo xtask conformance [case...]` runs each case under `minwine run --unsandboxed` from a fresh working directory and compares the result with the oracle's goldens. It runs in the CI guest job after `guest-progs`.
+
+- `case.txt` gains a required `since = M<n>` key. Cases whose milestone is above `conformance::IMPLEMENTED` (2) are listed as skipped. `hello` is `since = M4`.
+- `exit`, `stdout` and `stderr` are compared, or the subset named by an optional `compare` key. Lines minwine writes to stderr itself (`minwine: ...`) are dropped first. A `work/` golden tree must match the working directory.
+
+**winedbg.** On an unhandled exception Wine starts `winedbg --auto`. It writes registers, host library addresses and the host kernel version to stdout, and that must not end up in goldens (as in D17). Deleting the `AeDebug` `Debugger` value doesn't help, because Wine falls back to winedbg. The oracle therefore sets `WINEDLLOVERRIDES=...;winedbg.exe=d`. hello's goldens are unchanged by this.
+
+**Wine and Windows differ here.** Wine also prints "wine: Unhandled page fault on read access to ... (thread NNNN), starting debugger..." to stderr. Windows prints nothing, and the thread id depends on the order cases run in. Following Windows, `null_deref` compares `exit` and `stdout` only. The exit code matches: 5, the low byte of `0xC0000005`, since Unix statuses keep 8 bits.
+
+## D35. Safe `sys` primitives and the entry trust contract (M2)
+
+Host crates other than `sys` cannot write `unsafe`, so `sys` offers safe functions whose soundness rests on the guest range (D26):
+
+- **`sys::mm`** (`map_fixed_noreplace`, `protect`, `decommit`, `unmap`) acts only inside the claimed range. No Rust object lives there: the claim found no host mapping in it, every guest mapping is `MAP_FIXED_NOREPLACE`, and host allocations are `mmap(NULL)`, which the kernel places far above it. `sys::mm` refuses W+X too.
+- **Guest memory is written with `process_vm_writev` on our own pid** (`runtime::LinuxHost`). It is already safe, and a write the protection forbids is an error, not a fault.
+- **`sys::entry::call_entry` is `unsafe`.** Its documented trust contract: the entry is executable guest code in the range; the stack top is 16-byte aligned, committed and writable, and in the range; and the guest honours the Win64 ABI (preserves RBX, RBP, RDI, RSI, R12 to R15 and RSP, and returns). `sys::entry::enter_guest` checks the address clauses and calls it. A bad mapping faults in the guest, and the stopgap reports it. The ABI clause cannot be checked: a guest that breaks it can corrupt the process, which plan §2 principle 1 accepts.
+- **The call itself** (`minwine_call_entry`, `global_asm!`) keeps the host RSP in R12, switches to the guest stack, leaves 32 bytes of shadow space with RSP 16-byte aligned before the `call`, and passes the PEB in RCX, as Windows' `BaseThreadInitThunk` passes it to a process's start address. The return value in EAX is the exit code.
+- **GS** is set with `arch_prctl(ARCH_SET_GS)` (`sys::thread::set_gs_base`). glibc and Rust use FS on x86-64, never GS.
+
+## D36. VA manager semantics, stacks (M2)
+
+- **Granularity.** Reservations start on 64 KiB boundaries and are page-rounded. The rest of the last granule cannot be reserved by anything else, as on Windows. An address passed to `reserve` is rounded down to 64 KiB, as `NtAllocateVirtualMemory` does. Without an address, placement is first fit from the bottom of the range. A candidate the host has already mapped (`EEXIST`) is skipped, at most 1024 times.
+- **States.** Pages are reserved (host `PROT_NONE`) or committed with a `Protect`. Decommit is `PROT_NONE` plus `MADV_DONTNEED`, so the pages read as zero when committed again. Release unmaps the whole reservation and must be given its base. Queries report `MEMORY_BASIC_INFORMATION` fields, including free ranges up to the next reservation.
+- **Protections.** `Protect` has no W+X value. `PAGE_EXECUTE_READWRITE` and `PAGE_EXECUTE_WRITECOPY` are refused (`STATUS_INVALID_PAGE_PROTECTION` from M3). So are `PAGE_GUARD`, `PAGE_NOCACHE` and `PAGE_WRITECOMBINE`, which are not emulated. Committing pages that are already committed applies the new protection; M3 should check this against the oracle. Image regions report `PAGE_EXECUTE_WRITECOPY` as their allocation protection, and writable sections report `PAGE_WRITECOPY`, as Windows does. Both are only reported values: the host mapping is never W+X.
+- **Images.** An image is reserved at its preferred base, or anywhere with `pe::relocate` if that base is taken or outside the range. It is committed read-write, written, and then each run of pages gets its final protection: headers and gaps read-only, sections per their characteristics.
+- **Guest stack.** The reservation is `SizeOfStackReserve` rounded up to 64 KiB, with a minimum of 64 KiB and a maximum of 1 GiB (refused above that). The lowest page stays reserved (`PROT_NONE`) as the guard page, and everything above it is committed read-write. `StackBase` is the reservation's end, `StackLimit` its base plus a page, and `DeallocationStack` its base. Windows marks a guard page `PAGE_GUARD`, which M7 can emulate when stack growth matters.
+- **Host stacks** (`sys::mm::HostStack`) are `mmap(NULL)` with a `PROT_NONE` guard page below: 256 KiB for the gate, 64 KiB for the signal stack.
+
+## D37. Process environment details (M2)
+
+These fill in what plan §4.4 leaves open:
+
+- **Image path.** `C:\app\<file name>`. The file name must be a valid Windows file name: no `<>:"/\|?*` or control characters, no trailing dot or space, at most 255 characters.
+- **Command line.** argv[0] is the image path, quoted only if it contains a space or tab. CommandLineToArgvW reads argv[0] without escapes, and the path cannot contain a quote. The other arguments are quoted with the documented backslash rules, and a test parser checks the round trip. At most 32766 characters.
+- **Environment.** `COMPUTERNAME=MINWINE`, `OS=Windows_NT`, `PATH=C:\Windows\System32;C:\Windows`, `PATHEXT=.COM;.EXE;.BAT;.CMD`, `PROCESSOR_ARCHITECTURE=AMD64`, `SystemDrive=C:`, `SystemRoot=C:\Windows`, `windir=C:\Windows`, `TEMP`/`TMP`/`USERPROFILE=C:\work` (the only writable directory), `USERDOMAIN=MINWINE`, `USERNAME=minwine` and `NUMBER_OF_PROCESSORS`, plus `--env K=V`.
+  - `NUMBER_OF_PROCESSORS` is the same count as `PEB.NumberOfProcessors` (the host's available parallelism), as on Windows, where the two never disagree. Programs size thread pools from either one. `--env` may still override it.
+  - A later name replaces an earlier one case-insensitively, keeping the first spelling.
+  - The block is sorted by uppercased name.
+  - Names must not be empty or contain `=` or NUL, and the block is at most 1 MiB.
+- **Process parameters.** Normalized, with the strings after the structure. The current directory `C:\work\` sits in a 260-character buffer so it can change in place. `WindowTitle` is the image path. `DllPath`, `DesktopInfo`, `ShellInfo` and `RuntimeData` are empty. `ConsoleHandle` is NULL until a console object exists. The std handles are the placeholders 4, 8 and 12 (`docs/abi.md`), and the current directory handle is NULL until M3.
+- **PEB.** `ImageBaseAddress`, `ProcessParameters`, the version (10.0.19045, `OSPlatformId` 2), `ImageSubsystem` and `NumberOfProcessors` (the host's available parallelism). `Ldr` (M4) and `ProcessHeap` (M3) are NULL.
+- **Client ids.** `ClientId` holds synthetic, Windows-style ids, never host pids or tids. As on Windows, processes and threads share one id namespace: multiples of 4, never 0 (Idle) or 4 (System). In M2 the process is 8 and the main thread 12 (`runtime::process::PROCESS_ID`, `MAIN_THREAD_ID`). M3's broker takes over assigning them, so `GetCurrentProcessId` (from the TEB) and `NtQueryInformationProcess` (from the broker) agree by construction. The host pid and tid stay internal (`CallCtx`). They would tell untrusted code about the host, and from M9 they are meaningless inside the pid namespace. Fixed ids also keep goldens stable.
+
+## D38. Fault-handling stopgap (M2, until M7)
+
+`sys::signals::install_fault_handlers` gives the guest thread a 64 KiB alternate stack and installs SA_SIGINFO | SA_ONSTACK handlers for SIGSEGV, SIGBUS, SIGILL and SIGFPE.
+
+The handler is async-signal-safe. It formats into a stack buffer, `write(2)`s "minwine: unhandled SIGSEGV at rip=0x..., fault address 0x...; exiting with 0xC0000005" and calls `_exit` with `0xC0000005` (SIGSEGV, SIGBUS), `0xC000001D` (SIGILL) or `0xC0000094` (SIGFPE). The process's exit status is the low byte of that code (5, 0x1D, 0x94), the same as under Wine.
+
+A host-side fault in the guest process is reported the same way, since the stopgap cannot tell the two apart. M7 replaces this with exception dispatch.

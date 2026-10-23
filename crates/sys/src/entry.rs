@@ -1,0 +1,192 @@
+//! Entering guest code: a Win64 call on the guest stack (plan §5 M2).
+
+use std::fmt;
+
+use crate::mm;
+
+// `minwine_call_entry(entry, stack_top, arg) -> u32`, SysV ABI.
+//
+// Saves the host stack pointer in R12 (callee-saved under both ABIs),
+// switches to the guest stack, leaves 32 bytes of shadow space with RSP
+// 16-byte aligned before the `call` (Win64), passes `arg` in RCX and calls
+// `entry`. The guest's return value comes back in EAX. RBX, RBP and R12 are
+// saved here; the guest preserves the rest of the Win64 callee-saved set,
+// which includes all of SysV's.
+core::arch::global_asm!(
+    ".text",
+    ".p2align 4",
+    ".globl minwine_call_entry",
+    ".hidden minwine_call_entry",
+    ".type minwine_call_entry,@function",
+    "minwine_call_entry:",
+    ".cfi_startproc",
+    "push rbp",
+    ".cfi_def_cfa_offset 16",
+    ".cfi_offset rbp, -16",
+    "mov rbp, rsp",
+    ".cfi_def_cfa_register rbp",
+    "push rbx",
+    ".cfi_offset rbx, -24",
+    "push r12",
+    ".cfi_offset r12, -32",
+    "mov r12, rsp",
+    "mov rax, rdi",
+    "mov rcx, rdx",
+    "mov rsp, rsi",
+    "sub rsp, 32",
+    "call rax",
+    "mov rsp, r12",
+    "pop r12",
+    "pop rbx",
+    "pop rbp",
+    ".cfi_def_cfa rsp, 8",
+    "ret",
+    ".cfi_endproc",
+    ".size minwine_call_entry, .-minwine_call_entry",
+);
+
+unsafe extern "sysv64" {
+    fn minwine_call_entry(entry: u64, stack_top: u64, arg: u64) -> u32;
+}
+
+/// Call guest code at `entry` as `extern "win64" fn(arg) -> u32`, on the
+/// stack whose top is `stack_top`, and return its result.
+///
+/// # Safety
+///
+/// This is the trust contract between the host and guest code:
+///
+/// 1. `entry` is the address of guest code, mapped executable inside the
+///    claimed guest range ([`mm::claim_guest_range`]).
+/// 2. `stack_top` is 16-byte aligned and is the top of committed, writable
+///    guest memory inside the guest range, large enough for the guest's use.
+///    No Rust object lives there.
+/// 3. The guest code honours the Win64 ABI: it preserves RBX, RBP, RDI,
+///    RSI, R12 to R15 and RSP, clears the direction flag, and returns with
+///    `ret`. It also leaves host memory alone.
+///
+/// Clauses 1 and 2 can be checked, and [`enter_guest`] checks the address
+/// ranges. Clause 3 cannot be: a guest that breaks it can corrupt this
+/// process. Plan §2 (principle 1) accepts that. Everything in the guest
+/// process is compatibility code, and the security boundary is the kernel
+/// and the broker.
+pub unsafe fn call_entry(entry: u64, stack_top: u64, arg: u64) -> u32 {
+    // SAFETY: the caller upholds the contract above, which is exactly what
+    // `minwine_call_entry` needs.
+    unsafe { minwine_call_entry(entry, stack_top, arg) }
+}
+
+/// Why [`enter_guest`] refused to enter.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EntryError {
+    /// No guest range has been claimed.
+    NoGuestRange,
+    /// `entry` is not inside the guest range.
+    EntryOutsideGuest(u64),
+    /// `stack_top` is unaligned or not inside the guest range.
+    BadStack(u64),
+}
+
+impl fmt::Display for EntryError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            EntryError::NoGuestRange => f.write_str("no guest address range has been claimed"),
+            EntryError::EntryOutsideGuest(a) => write!(f, "entry point {a:#x} is outside the guest range"),
+            EntryError::BadStack(a) => write!(f, "guest stack top {a:#x} is unaligned or outside the guest range"),
+        }
+    }
+}
+
+impl std::error::Error for EntryError {}
+
+/// Check the address clauses of [`call_entry`]'s contract, then call it.
+///
+/// A guest page that is unmapped or has the wrong protection faults inside
+/// the guest, and the fault handlers ([`crate::signals`]) report it. So
+/// checking that both addresses lie in the guest range is enough to keep
+/// guest execution away from host memory. The ABI clause remains a trust
+/// assumption (see [`call_entry`]).
+pub fn enter_guest(entry: u64, stack_top: u64, arg: u64) -> Result<u32, EntryError> {
+    let (start, end) = mm::guest_range().ok_or(EntryError::NoGuestRange)?;
+    if !(start..end).contains(&entry) {
+        return Err(EntryError::EntryOutsideGuest(entry));
+    }
+    // The 32 bytes of shadow space must lie in the range too.
+    if !stack_top.is_multiple_of(16) || stack_top > end || stack_top < start + 32 {
+        return Err(EntryError::BadStack(stack_top));
+    }
+    // SAFETY: `entry` and `stack_top` lie in the claimed guest range, where
+    // no Rust object lives, and the stack is 16-byte aligned (clauses 1 and
+    // 2, as far as they can be checked; a bad mapping faults in the guest).
+    // Clause 3 is the documented trust assumption of plan §2.
+    Ok(unsafe { call_entry(entry, stack_top, arg) })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mm::{Prot, map_fixed_noreplace, protect, unmap};
+
+    /// Map `code` executable at `at` and a 64 KiB stack after it, run it on
+    /// a fresh thread (GS is per thread) with GS at `gs`, and return the
+    /// result.
+    fn run(at: u64, code: &[u8], gs: u64, arg: u64) -> u32 {
+        crate::mm::tests::claim();
+        let pid = std::process::id();
+        map_fixed_noreplace(at, 0x1000, Prot::RW).unwrap();
+        crate::process_vm::write(pid, at, code).unwrap();
+        protect(at, 0x1000, Prot::RX).unwrap();
+        let stack = at + 0x1_0000;
+        map_fixed_noreplace(stack, 0x1_0000, Prot::RW).unwrap();
+        let r = std::thread::spawn(move || {
+            crate::thread::set_gs_base(gs).unwrap();
+            enter_guest(at, stack + 0x1_0000, arg).unwrap()
+        })
+        .join()
+        .unwrap();
+        unmap(at, 0x1000).unwrap();
+        unmap(stack, 0x1_0000).unwrap();
+        r
+    }
+
+    #[test]
+    fn passes_the_argument_in_rcx_and_returns_eax() {
+        // mov eax, ecx; ret
+        assert_eq!(run(0x2100_0000_0000, &[0x89, 0xC8, 0xC3], 0, 0x1234_5678), 0x1234_5678);
+    }
+
+    #[test]
+    fn stack_is_win64_aligned_with_shadow_space() {
+        // At entry RSP + 8 is 16-byte aligned, and the 32 bytes above the
+        // return address (the shadow space) are writable:
+        //   mov [rsp+8], rcx; mov [rsp+32], rcx   (home slots 1 and 4)
+        //   lea rax, [rsp+8]; and eax, 15; ret
+        let code = [
+            0x48, 0x89, 0x4C, 0x24, 0x08, 0x48, 0x89, 0x4C, 0x24, 0x20, 0x48, 0x8D, 0x44, 0x24, 0x08, 0x83, 0xE0, 0x0F,
+            0xC3,
+        ];
+        assert_eq!(run(0x2100_0010_0000, &code, 0, 7), 0);
+    }
+
+    #[test]
+    fn guest_reads_gs() {
+        crate::mm::tests::claim();
+        let teb = 0x2100_0020_0000;
+        map_fixed_noreplace(teb, 0x1000, Prot::RW).unwrap();
+        crate::process_vm::write(std::process::id(), teb + 0x30, &0xABCD_u64.to_le_bytes()).unwrap();
+        // mov rax, gs:[0x30]; ret
+        let code = [0x65, 0x48, 0x8B, 0x04, 0x25, 0x30, 0x00, 0x00, 0x00, 0xC3];
+        assert_eq!(run(0x2100_0030_0000, &code, teb, 0), 0xABCD);
+        unmap(teb, 0x1000).unwrap();
+    }
+
+    #[test]
+    fn refuses_addresses_outside_the_guest_range() {
+        crate::mm::tests::claim();
+        let host = refuses_addresses_outside_the_guest_range as *const () as u64;
+        assert_eq!(enter_guest(host, 0x2000_0000_0000, 0), Err(EntryError::EntryOutsideGuest(host)));
+        assert_eq!(enter_guest(0x2000_0000_0000, 0x2000_0000_0008, 0), Err(EntryError::BadStack(0x2000_0000_0008)));
+        assert_eq!(enter_guest(0x2000_0000_0000, 0x4000_0000_0010, 0), Err(EntryError::BadStack(0x4000_0000_0010)));
+        assert_eq!(enter_guest(0x2000_0000_0000, 0x1_0010, 0), Err(EntryError::BadStack(0x1_0010)));
+    }
+}

@@ -1,0 +1,8 @@
+# M2 exit criterion: a NULL read exits with 0xC0000005. Exit statuses keep
+# the low 8 bits, so the golden exit is 5.
+exe = null_deref.exe
+since = M2
+# Wine writes its own "wine: Unhandled page fault ... (thread NNNN)" line to
+# stderr. Windows prints nothing there, and the thread id depends on the
+# order cases run in, so stderr is recorded but not compared (D34).
+compare = exit stdout

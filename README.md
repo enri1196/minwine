@@ -6,8 +6,8 @@ code. The security boundary is a narrow NT-level gateway to a broker
 process, enforced by the kernel. The Win32 DLLs are compatibility code
 only.
 
-> **Status: M0 and M1 (PE loader) done, M2 next.** Nothing here is a sandbox yet. `minwine run`
-> refuses to start without `--unsandboxed` until M9.
+> **Status: M0, M1 (PE loader) and M2 (runtime: freestanding exes run) done, M3 next.** Nothing
+> here is a sandbox yet. `minwine run` refuses to start without `--unsandboxed` until M9.
 
 - Plan: [`docs/plan.md`](docs/plan.md)
 - Decisions: [`docs/decisions.md`](docs/decisions.md)

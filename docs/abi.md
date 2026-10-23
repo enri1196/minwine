@@ -47,8 +47,34 @@ gate entry.
 
 | what | address | notes |
 |---|---|---|
-| `KUSER_SHARED_DATA` | `0x7FFE_0000` | one page, read-only |
-| gate page | `0x7FFD_0000` | read-only; first 8 bytes = address of the `extern "win64"` gate entry |
+| guest range | `0x1_0000` to `0x4000_0000_0000` (exclusive) | every guest mapping lies here (D26) |
+| `KUSER_SHARED_DATA` | `0x7FFE_0000` | one page, read-only; static fields only (D31) |
+| gate page | `0x7FFD_0000` | read-only; first 8 bytes = address of the `extern "win64"` gate entry, 0 until M3 (D32) |
+
+Everything else is placed by the VA manager at run time, bottom-up from the
+start of the range: the stack, the environment, the process parameters, the
+PEB and the TEB. The exe goes at its preferred base if that is free (D36).
+
+## Process entry (M2)
+
+- GS base = the TEB. `gs:[0x30]` is `NtTib.Self`, and `gs:[0x60]` is the
+  PEB.
+- `ClientId` is synthetic: process 8, main thread 12. Ids are multiples of 4
+  in one namespace for processes and threads, never 0 or 4, and never host
+  pids or tids (D37).
+- The exe's entry point is called as `extern "win64" fn(peb: *mut PEB) -> u32`
+  on the guest stack: RSP is 16-byte aligned before the `call`, with 32
+  bytes of shadow space.
+- Returning from the entry point exits the process with the returned value.
+- Guest stack: a `SizeOfStackReserve` reservation (rounded up to 64 KiB, at
+  most 1 GiB), fully committed except the lowest page, which stays
+  `PROT_NONE` as the guard page. `StackBase` is the top, `StackLimit` is the
+  base plus a page, and `DeallocationStack` is the base.
+- `ThreadLocalStoragePointer` is NULL; images with a TLS directory are
+  refused until M4 (D29). Images with static imports are refused until DLLs
+  load (D33).
+- An unhandled fault exits with `0xC0000005` (SIGSEGV/SIGBUS), `0xC000001D`
+  (SIGILL) or `0xC0000094` (SIGFPE), until M7 (D38).
 
 ## Gate calling convention
 
@@ -66,11 +92,14 @@ each DLL's `build.rs`.
 
 | DLL | preferred base |
 |---|---|
-| ntdll.dll | `0x7FF8_0000_0000` |
-| kernelbase.dll | `0x7FF8_0100_0000` |
-| kernel32.dll | `0x7FF8_0200_0000` |
-| ucrtbase.dll (M8) | `0x7FF8_0300_0000` |
-| vcruntime140.dll (M8) | `0x7FF8_0400_0000` |
+| ntdll.dll | `0x3FF8_0000_0000` |
+| kernelbase.dll | `0x3FF8_0100_0000` |
+| kernel32.dll | `0x3FF8_0200_0000` |
+| ucrtbase.dll (M8) | `0x3FF8_0300_0000` |
+| vcruntime140.dll (M8) | `0x3FF8_0400_0000` |
+
+They sit just below the end of the guest range. Windows uses
+`0x7FF8_xxxx_xxxx`, but on Linux that is where host mappings live (D27).
 
 ## Std handles
 
@@ -80,13 +109,22 @@ each DLL's `build.rs`.
 | stdout | 8 | write |
 | stderr | 12 | write |
 
-They are stored in `RTL_USER_PROCESS_PARAMETERS` from M2. Handle values
-are multiples of 4, and the low two bits are ignored, as on Windows.
+They are stored in `RTL_USER_PROCESS_PARAMETERS` from M2
+(`nt_types::Handle::STD_INPUT` and so on). Handle values are multiples of 4,
+and the low two bits are ignored, as on Windows.
 
 ## TEB / PEB / structure offsets (x64)
 
 See `crates/nt-types/src/layout.rs` and plan §7. Verify any new offset
-against the `phnt` headers.
+against the `phnt` headers. The TEB, PEB, `RTL_USER_PROCESS_PARAMETERS`
+and `KUSER_SHARED_DATA` offsets used so far were checked in M2 (D31).
+
+| structure | allocated | notes |
+|---|---|---|
+| TEB | 2 pages | 0x1838 bytes in 10.0.19045 |
+| PEB | 1 page | 0x7C8 bytes in 10.0.19045; `Ldr` and `ProcessHeap` NULL in M2 |
+| `RTL_USER_PROCESS_PARAMETERS` | 0x440 + strings | normalized; the strings follow the structure (D37) |
+| environment block | its size | separate allocation; UTF-16 `NAME=value\0`... `\0` (D37) |
 
 ## API sets
 

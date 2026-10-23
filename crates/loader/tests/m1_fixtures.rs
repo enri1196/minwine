@@ -19,8 +19,8 @@ use pe::{ExportTarget, Exports, Forwarder, Symbol};
 
 const DLL_BASE: u64 = 0x7FF7_1230_0000;
 const EXE_BASE: u64 = 0x5_5550_0000;
-const KERNEL32_BASE: u64 = 0x7FF8_0200_0000;
-const KERNELBASE_BASE: u64 = 0x7FF8_0100_0000;
+const KERNEL32_BASE: u64 = 0x3FF8_0200_0000;
+const KERNELBASE_BASE: u64 = 0x3FF8_0100_0000;
 // Mock export RVAs.
 const KB_SLEEP: u32 = 0x1000;
 const KB_EXIT: u32 = 0x1010;

@@ -3,6 +3,7 @@
 mod apiref;
 mod apisets;
 mod checks;
+mod conformance;
 mod coverage;
 mod defs;
 mod guest;
@@ -32,6 +33,7 @@ Builds
   guest-dlls [--release]                      build guest-dlls/ into target/guest/system32/
   guest-progs                                 build tests/guest-progs/*.c with $MINGW_CC
   oracle [--wine <path>] [case...]            record golden outputs under Wine
+  conformance [case...]                       run the cases under minwine and compare with the goldens
 
 Checks
   check-lints                                 unsafe-code lint levels of every crate
@@ -164,6 +166,7 @@ fn main() -> ExitCode {
             let wine = take_value(&mut args, "--wine");
             oracle::run(&root, wine, &args)
         }
+        "conformance" => conformance::run(&root, &args),
         "apiset-table" => {
             let check = take_flag(&mut args, "--check");
             no_more(&args).and_then(|()| if check { apisets::check(&root) } else { apisets::write(&root) })

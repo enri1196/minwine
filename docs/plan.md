@@ -116,9 +116,10 @@ Rule: on the host side, only `sys` may contain `unsafe`. The workspace lint enfo
 ### 3.2 Guest test program build contract
 
 - The C toolchain is pinned to llvm-mingw (clang, `x86_64-w64-mingw32`, version recorded in `docs/decisions.md`). GCC mingw lowers `__thread` to emutls, which never touches the PE TLS directory. TLS tests therefore use clang, so the loader's static TLS path actually runs.
-- Programs are built at three levels:
+- Programs are built at four levels:
+  - `freestanding`: `-nostdlib -e entry`, no libraries and no imports; the program reports through its exit code (M2, D30)
   - `ntdll-only`: `-nostdlib -e entry -lntdll` (M3)
-  - `kernel32-only`: `-nostdlib -e entry -lkernel32` (M0, M2, M4 to M7)
+  - `kernel32-only`: `-nostdlib -e entry -lkernel32` (M0, M4 to M7)
   - `crt`: default startup. llvm-mingw links against UCRT, so these import `api-ms-win-crt-*` (from M8).
 - Rust guest test programs are added from M8, when a CRT exists.
 
@@ -202,6 +203,8 @@ Each milestone has an exit criterion that can be tested automatically. From M5 o
 - **Exit:** for a fixture exe and DLL loaded at a non-preferred base, tests assert three things. Every `.reloc` site equals the file value plus (actual base minus preferred base). Every IAT slot equals the address of the named export in the mock module table. Forwarder chains and API set names resolve to the expected targets. A `cargo-fuzz` target for the parser runs for 10 minutes in CI (longer nightly) without panics.
 
 ### M2: `sys`, runtime and process environment (1 to 2 weeks)
+**Status: done (2026-10-23).** Exit criterion met; see decisions D26 to D38. The guest range is `[0x1_0000, 0x4000_0000_0000)` and the guest DLL bases moved to `0x3FF8_xxxx_xxxx` (D26, D27). `cargo xtask conformance` compares `minwine run` with the goldens in the CI guest job (D34).
+
 - VA manager in `runtime`. Guest regions live in a dedicated address range with 64 KiB allocation granularity. It distinguishes reserve (`PROT_NONE`) from commit, tracks per-page protections, and answers queries. Every mapping uses `MAP_FIXED_NOREPLACE`; if the preferred base is taken, the image is relocated. `MAP_FIXED` is never used over memory the VA manager doesn't own.
 - W^X: per-section protections, and never W+X.
 - Map a read-only `KUSER_SHARED_DATA` page at `0x7FFE0000` with the version fields filled in. Map the gate page.
@@ -294,7 +297,7 @@ Networking (`ws2_32`, always brokered), registry subset (`advapi32`), child proc
 ## 6. Testing strategy
 
 1. **Unit tests against the `GuestMemory` mock:** every broker handler runs without any native code. This includes malicious-argument tests from M3: every new handler adds at least one (null, huge length, overlapping pointers, bad handle, wrong object type).
-2. **Golden tests:** the same exe is run once under the pinned Wine oracle (section M0) to record stdout, stderr, the exit code and file effects. Our output must match.
+2. **Golden tests:** the same exe is run once under the pinned Wine oracle (section M0) to record stdout, stderr, the exit code and file effects. Our output must match: `cargo xtask conformance` runs every case whose `since` milestone is done (from M2, D34).
 3. **Fuzzing:** the `pe` parser (from M1), the `RawCall` decoder over mock memory (from M3), and path normalization. Time-boxed in CI, longer nightly.
 4. **Dual gateway (from M5):** every test runs in-process and over the ring.
 5. **Escape tests (M9):** the hostile-guest suite.

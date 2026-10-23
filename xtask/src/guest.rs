@@ -35,9 +35,12 @@ pub fn build_dlls(root: &Path, release: bool) -> Result<()> {
 }
 
 /// Build level declared in a test program's header (plan §3.2):
-/// `// level: ntdll-only | kernel32-only | crt`.
+/// `// level: freestanding | ntdll-only | kernel32-only | crt`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Level {
+    /// No libraries and no imports at all (M2, D30). The program reports
+    /// through its exit code.
+    Freestanding,
     NtdllOnly,
     Kernel32Only,
     Crt,
@@ -51,6 +54,7 @@ fn header_value<'a>(src: &'a str, key: &str) -> Option<&'a str> {
 
 pub fn level_of(src: &str) -> Result<Level> {
     match header_value(src, "level") {
+        Some("freestanding") => Ok(Level::Freestanding),
         Some("ntdll-only") => Ok(Level::NtdllOnly),
         Some("kernel32-only") => Ok(Level::Kernel32Only),
         Some("crt") => Ok(Level::Crt),
@@ -81,6 +85,7 @@ pub fn build_progs(root: &Path) -> Result<Vec<PathBuf>> {
         let mut cmd = Command::new(&cc);
         cmd.args(["-O1", "-Wall", "-Werror", "-o"]).arg(&exe).arg(&src);
         match level {
+            Level::Freestanding => cmd.args(["-nostdlib", "-e", "entry", "-Wl,--subsystem,console"]),
             Level::NtdllOnly => cmd.args(["-nostdlib", "-e", "entry", "-Wl,--subsystem,console", "-lntdll"]),
             Level::Kernel32Only => cmd.args(["-nostdlib", "-e", "entry", "-Wl,--subsystem,console", "-lkernel32"]),
             Level::Crt => &mut cmd,
@@ -102,6 +107,7 @@ mod tests {
     #[test]
     fn reads_level_header() {
         assert_eq!(level_of("/* x */\n// level: kernel32-only\nint x;").unwrap(), Level::Kernel32Only);
+        assert_eq!(level_of("// level: freestanding\n").unwrap(), Level::Freestanding);
         assert!(level_of("int x;").is_err());
         assert!(level_of("// level: bogus").is_err());
         assert_eq!(header_value("// cflags: -DFOO -O2\n", "cflags"), Some("-DFOO -O2"));

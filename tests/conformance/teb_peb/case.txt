@@ -1,0 +1,4 @@
+# M2 exit criterion: TEB and PEB through GS (tests/guest-progs/teb_peb.c).
+# The exit code is a bitmask of failed checks; the golden is 0.
+exe = teb_peb.exe
+since = M2

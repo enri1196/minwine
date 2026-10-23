@@ -24,8 +24,8 @@ fn table() -> ModuleTable {
     k32.push(Some("GetTickCount"), ExportTarget::Rva(0x2000));
     k32.push(Some("ByOrd"), fwd("KERNELBASE", Symbol::Ordinal(2)));
     let mut t = ModuleTable::new();
-    t.insert(Module::mock("KernelBase.dll", 0x7FF8_0100_0000, kb)).unwrap();
-    t.insert(Module::mock("kernel32", 0x7FF8_0200_0000, k32)).unwrap();
+    t.insert(Module::mock("KernelBase.dll", 0x3FF8_0100_0000, kb)).unwrap();
+    t.insert(Module::mock("kernel32", 0x3FF8_0200_0000, k32)).unwrap();
     t
 }
 
@@ -49,9 +49,9 @@ fn resolves_by_name_and_ordinal() {
     let t = table();
     assert_eq!(
         t.resolve("app.exe", "KERNEL32.dll", &name("GetTickCount")).unwrap(),
-        ("kernel32.dll", 0x7FF8_0200_2000)
+        ("kernel32.dll", 0x3FF8_0200_2000)
     );
-    assert_eq!(t.resolve("app.exe", "kernelbase.dll", &Symbol::Ordinal(2)).unwrap().1, 0x7FF8_0100_1010);
+    assert_eq!(t.resolve("app.exe", "kernelbase.dll", &Symbol::Ordinal(2)).unwrap().1, 0x3FF8_0100_1010);
     assert_eq!(
         t.resolve("app.exe", "kernel32.dll", &name("gettickcount")).unwrap_err(),
         LoadError::ExportNotFound { dll: "kernel32.dll".into(), symbol: name("gettickcount") }
@@ -69,8 +69,8 @@ fn resolves_by_name_and_ordinal() {
 #[test]
 fn follows_named_and_ordinal_forwarders() {
     let t = table();
-    assert_eq!(t.resolve("app.exe", "kernel32.dll", &name("Sleep")).unwrap(), ("kernelbase.dll", 0x7FF8_0100_1000));
-    assert_eq!(t.resolve("app.exe", "kernel32.dll", &name("ByOrd")).unwrap(), ("kernelbase.dll", 0x7FF8_0100_1010));
+    assert_eq!(t.resolve("app.exe", "kernel32.dll", &name("Sleep")).unwrap(), ("kernelbase.dll", 0x3FF8_0100_1000));
+    assert_eq!(t.resolve("app.exe", "kernel32.dll", &name("ByOrd")).unwrap(), ("kernelbase.dll", 0x3FF8_0100_1010));
     // A forwarder to a missing export reports the module where it failed.
     let mut t = table();
     let mut x = Exports::new("x.dll", 1);
@@ -92,7 +92,7 @@ fn api_sets_use_the_schema_and_importer_exceptions() {
     assert_eq!(t.find_dll("KERNEL32", ps).unwrap().name, "kernelbase.dll");
     // So the app's ExitProcess goes kernel32 -> (forwarder, importer
     // kernel32) API set -> kernelbase instead of looping on kernel32.
-    assert_eq!(t.resolve("app.exe", ps, &name("ExitProcess")).unwrap(), ("kernelbase.dll", 0x7FF8_0100_1010));
+    assert_eq!(t.resolve("app.exe", ps, &name("ExitProcess")).unwrap(), ("kernelbase.dll", 0x3FF8_0100_1010));
     // Version suffixes don't matter; case doesn't either.
     assert_eq!(t.find_dll("app.exe", "API-MS-WIN-CORE-PROCESSTHREADS-L1-1-3.DLL").unwrap().name, "kernel32.dll");
     // A contract with no host fails; an unknown api-ms name is an ordinary

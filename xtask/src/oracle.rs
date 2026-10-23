@@ -7,15 +7,21 @@
 //!
 //! ```text
 //! tests/conformance/<case>/case.txt      exe = hello.exe
+//!                                        since = M4            (the milestone from which minwine
+//!                                                               must match; see `conformance`)
 //!                                        args = one two        (optional, whitespace-split)
 //!                                        stdin = input.txt     (optional, relative to the case dir)
+//!                                        compare = exit stdout (optional, default `exit stdout stderr`;
+//!                                                               what `conformance` compares)
 //! tests/conformance/<case>/expected/     stdout, stderr, exit, work/** (written by this command)
 //! ```
 //!
 //! Determinism: Wine version pinned to [`WINE_VERSION`] (D17), fresh prefix
 //! per invocation, `WINEDEBUG=-all`, `LANG=C.UTF-8`, `TZ=UTC`, Windows
 //! version `win10` (10.0.19045), Vulkan drivers disabled (Mesa prints
-//! host-specific warnings to stderr otherwise), stdout/stderr
+//! host-specific warnings to stderr otherwise), `winedbg.exe` disabled (on
+//! an unhandled exception it dumps registers, host library addresses and
+//! the host kernel version to stdout), stdout/stderr
 //! redirected to files (never a tty). Unix exit statuses are 8 bits, so
 //! `exit` holds the low byte of the Windows exit code; tests that need the
 //! full code must print it.
@@ -29,15 +35,27 @@ use crate::util::{self, Result, data_lines};
 /// means re-recording every case under `tests/conformance/`.
 pub const WINE_VERSION: &str = "wine-11.20";
 
-struct Case {
-    name: String,
-    dir: PathBuf,
-    exe: String,
-    args: Vec<String>,
-    stdin: Option<PathBuf>,
+pub struct Case {
+    pub name: String,
+    pub dir: PathBuf,
+    pub exe: String,
+    /// The milestone (`M2` -> 2) from which minwine must match the golden.
+    pub since: u32,
+    pub args: Vec<String>,
+    pub stdin: Option<PathBuf>,
+    /// The outputs `conformance` compares: a subset of exit, stdout, stderr.
+    pub compare: Vec<String>,
 }
 
-fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
+/// What `compare` may name.
+pub const OUTPUTS: [&str; 3] = ["exit", "stdout", "stderr"];
+
+/// `M<n>` -> `n`.
+pub fn milestone(s: &str) -> Option<u32> {
+    s.strip_prefix('M')?.parse().ok()
+}
+
+pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
     let mut cases = Vec::new();
     let base = root.join("tests/conformance");
     let mut dirs: Vec<PathBuf> = std::fs::read_dir(&base)
@@ -53,18 +71,27 @@ fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
             continue;
         }
         let text = util::read(&dir.join("case.txt"))?;
-        let (mut exe, mut args, mut stdin) = (None, Vec::new(), None);
+        let (mut exe, mut since, mut args, mut stdin) = (None, None, Vec::new(), None);
+        let mut compare: Vec<String> = OUTPUTS.iter().map(|s| s.to_string()).collect();
         for (n, l) in data_lines(&text) {
             let (k, v) = l.split_once('=').ok_or(format!("{name}/case.txt:{n}: expected key = value"))?;
             match k.trim() {
                 "exe" => exe = Some(v.trim().to_string()),
+                "since" => since = Some(milestone(v.trim()).ok_or(format!("{name}/case.txt:{n}: since must be M<n>"))?),
                 "args" => args = v.split_whitespace().map(String::from).collect(),
                 "stdin" => stdin = Some(dir.join(v.trim())),
+                "compare" => {
+                    compare = v.split_whitespace().map(String::from).collect();
+                    if compare.is_empty() || compare.iter().any(|c| !OUTPUTS.contains(&c.as_str())) {
+                        return Err(format!("{name}/case.txt:{n}: compare takes a subset of {OUTPUTS:?}"));
+                    }
+                }
                 other => return Err(format!("{name}/case.txt:{n}: unknown key {other:?}")),
             }
         }
         let exe = exe.ok_or(format!("{name}/case.txt: missing exe"))?;
-        cases.push(Case { name, dir, exe, args, stdin });
+        let since = since.ok_or(format!("{name}/case.txt: missing since"))?;
+        cases.push(Case { name, dir, exe, since, args, stdin, compare });
     }
     Ok(cases)
 }
@@ -100,7 +127,7 @@ pub fn run(root: &Path, wine: Option<String>, only: &[String]) -> Result<()> {
         c.env("WINEPREFIX", &prefix)
             .env("WINEARCH", "win64")
             .env("WINEDEBUG", "-all")
-            .env("WINEDLLOVERRIDES", "mscoree,mshtml=")
+            .env("WINEDLLOVERRIDES", "mscoree,mshtml=;winedbg.exe=d")
             .env("LANG", "C.UTF-8")
             .env("LC_ALL", "C.UTF-8")
             .env("TZ", "UTC")

@@ -1,0 +1,365 @@
+//! Process structures (M2): the bytes of the PEB, the TEB,
+//! `RTL_USER_PROCESS_PARAMETERS`, the environment block and
+//! `KUSER_SHARED_DATA`.
+//!
+//! Everything here is a pure function from values to bytes, laid out with
+//! `nt_types::layout`. The runtime allocates guest memory through the VA
+//! manager, asks for the bytes for that address and writes them (D28).
+//!
+//! Also here: the process environment of plan §4.4 (command line, image
+//! path, environment variables) and the M2 image checks.
+
+use nt_types::Handle;
+use nt_types::layout::{self, kuser_shared_data as kusd, peb, process_parameters as pp, teb, unicode_string};
+use pe::Image;
+
+use crate::LoadError;
+
+/// Where the guest finds its own executable (plan §4.4: `C:\app\` is the
+/// directory containing the exe).
+pub const APP_DIR: &str = r"C:\app\";
+/// The writable per-run directory, which is also the current directory.
+pub const WORK_DIR: &str = r"C:\work\";
+pub const SYSTEM_ROOT: &str = r"C:\Windows";
+
+/// Longest command line Windows accepts, in UTF-16 units, without the NUL.
+pub const MAX_COMMAND_LINE: usize = 32766;
+/// Bound on the environment block, in bytes.
+pub const MAX_ENVIRONMENT: usize = 1 << 20;
+
+/// The fixed environment of plan §4.4. The host environment is never passed
+/// through. [`environment`] adds `NUMBER_OF_PROCESSORS`, and `--env K=V`
+/// adds to or replaces these.
+pub const BASE_ENVIRONMENT: [(&str, &str); 13] = [
+    ("COMPUTERNAME", "MINWINE"),
+    ("OS", "Windows_NT"),
+    ("PATH", r"C:\Windows\System32;C:\Windows"),
+    ("PATHEXT", ".COM;.EXE;.BAT;.CMD"),
+    ("PROCESSOR_ARCHITECTURE", "AMD64"),
+    ("SystemDrive", "C:"),
+    ("SystemRoot", SYSTEM_ROOT),
+    ("TEMP", r"C:\work"),
+    ("TMP", r"C:\work"),
+    ("USERDOMAIN", "MINWINE"),
+    ("USERNAME", "minwine"),
+    ("USERPROFILE", r"C:\work"),
+    ("windir", SYSTEM_ROOT),
+];
+
+/// Reject images M2 cannot run, before anything is mapped: DLLs, managed
+/// (.NET) images (plan §1), static TLS (M4, D29) and static imports (M3/M4:
+/// no DLL is loaded yet, D33).
+pub fn check_m2_image(mapped: &[u8], image: &Image) -> Result<(), LoadError> {
+    if image.is_dll {
+        return Err(LoadError::NotAnExecutable);
+    }
+    if image.dirs.clr.is_some() {
+        return Err(LoadError::Managed);
+    }
+    if image.dirs.tls.is_some() {
+        return Err(LoadError::StaticTlsUnsupported);
+    }
+    if let Some(first) = pe::imports(mapped, image)?.into_iter().next() {
+        return Err(LoadError::ImportsUnsupported(first.dll));
+    }
+    Ok(())
+}
+
+/// `C:\app\<file_name>`. The name must be a valid Windows file name.
+pub fn image_path(file_name: &str) -> Result<String, LoadError> {
+    let bad = file_name.is_empty()
+        || file_name.len() > 255
+        || file_name.ends_with(['.', ' '])
+        || file_name.chars().any(|c| c < ' ' || r#"<>:"/\|?*"#.contains(c));
+    if bad {
+        return Err(LoadError::BadFileName(file_name.to_string()));
+    }
+    Ok(format!("{APP_DIR}{file_name}"))
+}
+
+/// Quote one argument so `CommandLineToArgvW` gives it back unchanged.
+fn quote_arg(out: &mut String, arg: &str) {
+    if !arg.is_empty() && !arg.contains([' ', '\t', '\n', '\x0b', '"']) {
+        out.push_str(arg);
+        return;
+    }
+    out.push('"');
+    let mut backslashes = 0;
+    for c in arg.chars() {
+        match c {
+            '\\' => backslashes += 1,
+            '"' => {
+                // Backslashes before a quote are doubled, and the quote is
+                // escaped.
+                out.extend(std::iter::repeat_n('\\', 2 * backslashes + 1));
+                out.push('"');
+                backslashes = 0;
+            }
+            c => {
+                out.extend(std::iter::repeat_n('\\', backslashes));
+                out.push(c);
+                backslashes = 0;
+            }
+        }
+    }
+    // Backslashes before the closing quote are doubled.
+    out.extend(std::iter::repeat_n('\\', 2 * backslashes));
+    out.push('"');
+}
+
+/// The command line for `argv`, quoted so that `CommandLineToArgvW` returns
+/// `argv` again (plan §4.4). `argv[0]` is the image path. The parser reads
+/// it without backslash escapes, so it is only wrapped in quotes when it
+/// contains a space or tab. It cannot contain a quote, which
+/// [`image_path`] guarantees.
+pub fn command_line(argv: &[String]) -> Result<String, LoadError> {
+    let mut out = String::new();
+    if let Some((first, rest)) = argv.split_first() {
+        if first.contains('"') {
+            return Err(LoadError::BadFileName(first.clone()));
+        }
+        if first.is_empty() || first.contains([' ', '\t']) {
+            out.push('"');
+            out.push_str(first);
+            out.push('"');
+        } else {
+            out.push_str(first);
+        }
+        for a in rest {
+            out.push(' ');
+            quote_arg(&mut out, a);
+        }
+    }
+    if out.encode_utf16().count() > MAX_COMMAND_LINE {
+        return Err(LoadError::CommandLineTooLong);
+    }
+    Ok(out)
+}
+
+/// [`BASE_ENVIRONMENT`], then `NUMBER_OF_PROCESSORS` (the same count the
+/// PEB reports), then `extra`. A later entry replaces an earlier one with
+/// the same name, compared case-insensitively as Windows does. The result is
+/// sorted the way Windows sorts an environment block: by uppercased name.
+pub fn environment(number_of_processors: u32, extra: &[(String, String)]) -> Result<Vec<(String, String)>, LoadError> {
+    let mut vars: Vec<(String, String)> = Vec::new();
+    let base = BASE_ENVIRONMENT.iter().map(|(k, v)| (k.to_string(), v.to_string()));
+    let nproc = ("NUMBER_OF_PROCESSORS".to_string(), number_of_processors.to_string());
+    for (k, v) in base.chain([nproc]).chain(extra.iter().cloned()) {
+        if k.is_empty() || k.contains(['=', '\0']) || v.contains('\0') {
+            return Err(LoadError::BadEnvironment(k));
+        }
+        match vars.iter_mut().find(|(n, _)| n.eq_ignore_ascii_case(&k)) {
+            Some(slot) => slot.1 = v,
+            None => vars.push((k, v)),
+        }
+    }
+    vars.sort_by_key(|(k, _)| k.to_ascii_uppercase());
+    Ok(vars)
+}
+
+fn utf16(s: &str) -> Vec<u8> {
+    s.encode_utf16().flat_map(u16::to_le_bytes).collect()
+}
+
+/// The environment block: `NAME=value\0` for each variable in UTF-16, then
+/// a final `\0`.
+pub fn environment_block(vars: &[(String, String)]) -> Result<Vec<u8>, LoadError> {
+    let mut out = Vec::new();
+    for (k, v) in vars {
+        out.extend(utf16(&format!("{k}={v}\0")));
+    }
+    out.extend([0, 0]);
+    if out.len() > MAX_ENVIRONMENT {
+        return Err(LoadError::EnvironmentTooLarge);
+    }
+    Ok(out)
+}
+
+/// Inputs for [`process_parameters`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProcessParams {
+    /// From [`image_path`].
+    pub image_path: String,
+    /// From [`command_line`].
+    pub command_line: String,
+    /// The current directory with its trailing backslash (`C:\work\`).
+    pub current_directory: String,
+    /// Address and size in bytes of the environment block.
+    pub environment: u64,
+    pub environment_size: u64,
+    /// Placeholders for the broker's std handles until M3 creates them.
+    pub std_handles: [Handle; 3],
+}
+
+impl ProcessParams {
+    /// The parameters plan §4.4 gives a process: `C:\work\` as the current
+    /// directory and the std handles 4, 8 and 12.
+    pub fn new(image_path: String, command_line: String, environment: u64, environment_size: u64) -> Self {
+        ProcessParams {
+            image_path,
+            command_line,
+            current_directory: WORK_DIR.to_string(),
+            environment,
+            environment_size,
+            std_handles: [Handle::STD_INPUT, Handle::STD_OUTPUT, Handle::STD_ERROR],
+        }
+    }
+}
+
+/// A `UNICODE_STRING` to lay out after the structure: its field offset, its
+/// text and the capacity of its buffer in UTF-16 units (at least the text
+/// plus a NUL).
+struct Str {
+    field: usize,
+    text: Vec<u8>,
+    capacity: usize,
+}
+
+fn strings(p: &ProcessParams) -> Result<Vec<Str>, LoadError> {
+    let s = |field, text: &str, min_capacity: usize| -> Result<Str, LoadError> {
+        let text = utf16(text);
+        let units = text.len() / 2;
+        if units > MAX_COMMAND_LINE {
+            return Err(LoadError::CommandLineTooLong);
+        }
+        Ok(Str { field, text, capacity: (units + 1).max(min_capacity) })
+    };
+    if p.current_directory.encode_utf16().count() >= pp::CURRENT_DIRECTORY_CHARS {
+        return Err(LoadError::BadFileName(p.current_directory.clone()));
+    }
+    Ok(vec![
+        s(pp::CURRENT_DIRECTORY_DOS_PATH, &p.current_directory, pp::CURRENT_DIRECTORY_CHARS)?,
+        s(pp::IMAGE_PATH_NAME, &p.image_path, 0)?,
+        s(pp::COMMAND_LINE, &p.command_line, 0)?,
+        // A console program started from a console sees its image path as
+        // the window title.
+        s(pp::WINDOW_TITLE, &p.image_path, 0)?,
+    ])
+}
+
+fn put16(b: &mut [u8], off: usize, v: u16) {
+    b[off..off + 2].copy_from_slice(&v.to_le_bytes());
+}
+
+fn put32(b: &mut [u8], off: usize, v: u32) {
+    b[off..off + 4].copy_from_slice(&v.to_le_bytes());
+}
+
+fn put64(b: &mut [u8], off: usize, v: u64) {
+    b[off..off + 8].copy_from_slice(&v.to_le_bytes());
+}
+
+fn align8(n: usize) -> usize {
+    n.next_multiple_of(8)
+}
+
+/// Size in bytes of [`process_parameters`]' output, so the runtime can
+/// allocate before it knows the address.
+pub fn process_parameters_len(p: &ProcessParams) -> Result<usize, LoadError> {
+    Ok(strings(p)?.iter().fold(pp::SIZE, |off, s| align8(off) + 2 * s.capacity))
+}
+
+/// A normalized `RTL_USER_PROCESS_PARAMETERS` for address `base`: the
+/// structure followed by its string buffers, all pointers absolute.
+/// `DllPath`, `DesktopInfo`, `ShellInfo` and `RuntimeData` are empty, and
+/// `ConsoleHandle` is NULL until a console object exists (plan §4.4).
+pub fn process_parameters(p: &ProcessParams, base: u64) -> Result<Vec<u8>, LoadError> {
+    let strs = strings(p)?;
+    let len = process_parameters_len(p)?;
+    let mut b = vec![0u8; len];
+    put32(&mut b, pp::MAXIMUM_LENGTH, len as u32);
+    put32(&mut b, pp::LENGTH, len as u32);
+    put32(&mut b, pp::FLAGS, pp::FLAG_NORMALIZED);
+    put64(&mut b, pp::STANDARD_INPUT, p.std_handles[0].0);
+    put64(&mut b, pp::STANDARD_OUTPUT, p.std_handles[1].0);
+    put64(&mut b, pp::STANDARD_ERROR, p.std_handles[2].0);
+    put64(&mut b, pp::ENVIRONMENT, p.environment);
+    put64(&mut b, pp::ENVIRONMENT_SIZE, p.environment_size);
+    let mut off = pp::SIZE;
+    for s in &strs {
+        off = align8(off);
+        put16(&mut b, s.field + unicode_string::LENGTH, s.text.len() as u16);
+        put16(&mut b, s.field + unicode_string::MAXIMUM_LENGTH, (2 * s.capacity) as u16);
+        put64(&mut b, s.field + unicode_string::BUFFER, base + off as u64);
+        b[off..off + s.text.len()].copy_from_slice(&s.text);
+        off += 2 * s.capacity;
+    }
+    Ok(b)
+}
+
+/// Inputs for [`peb`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PebInfo {
+    pub image_base: u64,
+    pub process_parameters: u64,
+    pub number_of_processors: u32,
+    /// `IMAGE_OPTIONAL_HEADER.Subsystem`.
+    pub subsystem: u16,
+}
+
+/// The PEB ([`peb::ALLOC_SIZE`] bytes). `Ldr` (M4) and `ProcessHeap` (M3)
+/// are NULL in M2.
+pub fn peb(info: &PebInfo) -> Vec<u8> {
+    let mut b = vec![0u8; peb::ALLOC_SIZE];
+    put64(&mut b, peb::IMAGE_BASE_ADDRESS, info.image_base);
+    put64(&mut b, peb::PROCESS_PARAMETERS, info.process_parameters);
+    put32(&mut b, peb::NUMBER_OF_PROCESSORS, info.number_of_processors);
+    put32(&mut b, peb::OS_MAJOR_VERSION, layout::OS_MAJOR);
+    put32(&mut b, peb::OS_MINOR_VERSION, layout::OS_MINOR);
+    put16(&mut b, peb::OS_BUILD_NUMBER, layout::OS_BUILD as u16);
+    put32(&mut b, peb::OS_PLATFORM_ID, peb::PLATFORM_WIN32_NT);
+    put32(&mut b, peb::IMAGE_SUBSYSTEM, info.subsystem as u32);
+    b
+}
+
+/// Inputs for [`teb`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TebInfo {
+    /// The TEB's own address (`NtTib.Self`).
+    pub teb: u64,
+    pub peb: u64,
+    /// Top of the guest stack (exclusive).
+    pub stack_base: u64,
+    /// Lowest committed address of the guest stack.
+    pub stack_limit: u64,
+    /// Start of the stack's reservation.
+    pub deallocation_stack: u64,
+    pub process_id: u64,
+    pub thread_id: u64,
+}
+
+/// The TEB ([`teb::ALLOC_SIZE`] bytes). `ThreadLocalStoragePointer` is NULL
+/// in M2: images with static TLS are refused until M4 (D29).
+pub fn teb(info: &TebInfo) -> Vec<u8> {
+    let mut b = vec![0u8; teb::ALLOC_SIZE];
+    put64(&mut b, teb::STACK_BASE, info.stack_base);
+    put64(&mut b, teb::STACK_LIMIT, info.stack_limit);
+    put64(&mut b, teb::SELF, info.teb);
+    put64(&mut b, teb::CLIENT_ID_PROCESS, info.process_id);
+    put64(&mut b, teb::CLIENT_ID_THREAD, info.thread_id);
+    put64(&mut b, teb::THREAD_LOCAL_STORAGE_POINTER, 0);
+    put64(&mut b, teb::PEB, info.peb);
+    put64(&mut b, teb::DEALLOCATION_STACK, info.deallocation_stack);
+    b
+}
+
+/// The `KUSER_SHARED_DATA` page: the static fields only. Version 10.0.19045
+/// (D9), a workstation product on AMD64, and `NtSystemRoot` `C:\Windows`.
+/// The time fields stay zero until time is implemented (M4).
+pub fn kuser_shared_data() -> Vec<u8> {
+    let mut b = vec![0u8; layout::PAGE_SIZE as usize];
+    put16(&mut b, kusd::IMAGE_NUMBER_LOW, kusd::MACHINE_AMD64);
+    put16(&mut b, kusd::IMAGE_NUMBER_HIGH, kusd::MACHINE_AMD64);
+    let root = utf16(SYSTEM_ROOT);
+    b[kusd::NT_SYSTEM_ROOT..kusd::NT_SYSTEM_ROOT + root.len()].copy_from_slice(&root);
+    put32(&mut b, kusd::NT_BUILD_NUMBER, layout::OS_BUILD);
+    put32(&mut b, kusd::NT_PRODUCT_TYPE, kusd::PRODUCT_WIN_NT);
+    b[kusd::PRODUCT_TYPE_IS_VALID] = 1;
+    put16(&mut b, kusd::NATIVE_PROCESSOR_ARCHITECTURE, kusd::PROCESSOR_ARCHITECTURE_AMD64);
+    put32(&mut b, kusd::NT_MAJOR_VERSION, layout::OS_MAJOR);
+    put32(&mut b, kusd::NT_MINOR_VERSION, layout::OS_MINOR);
+    b
+}
+
+#[cfg(test)]
+mod tests;
