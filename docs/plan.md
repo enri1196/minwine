@@ -236,7 +236,7 @@ Each milestone has an exit criterion that can be tested automatically. From M5 o
 - **Exit:** a `kernel32-only` program using the file, heap, TLS and `LoadLibrary` APIs gives output identical to the Wine reference. A DLL with `DllMain` and a TLS callback loads correctly. A delay-loaded DLL resolves on first call. A program that imports an unused user32 function runs to completion.
 
 ### M5: Process split, functional (2 to 3 weeks)
-- `minwine run` forks. The parent becomes the broker and the child runs the guest runtime. The child sets `PR_SET_PDEATHSIG` and closes every fd except its ring memfd. It never opens host files itself: the loader gets the exe and DLL bytes through ordinary broker file requests, subject to policy.
+- `minwine run` forks. The parent becomes the broker and the child runs the guest runtime. The child sets `PR_SET_PDEATHSIG` and closes every fd except its ring memfd. The broker opens a pidfd for the child (`pidfd_open`) and learns of its exit through it, not through SIGCHLD (D62). It never opens host files itself: the loader gets the exe and DLL bytes through ordinary broker file requests, subject to policy.
 - `RingGateway`: one slot per guest thread in a shared memfd, holding the `RawCall`, the status and a futex word, with one broker worker per slot. The broker copies the slot contents before decoding.
 - `GuestMemory` is `ProcessVmMemory` against the child's pid. The broker checks Yama `ptrace_scope` at startup and fails with a clear message if it is 2 or 3.
 - `Local` calls stay in the child. There is no seccomp yet, so `--unsandboxed` is still required.
@@ -246,7 +246,7 @@ Each milestone has an exit criterion that can be tested automatically. From M5 o
 ### M6: Threads and synchronization (2 to 3 weeks)
 - `NtCreateThreadEx` (the path `CreateThread` takes). The runtime creates a host thread with its own TEB, guest stack, host gate stack, GS base and ring slot. The broker records the thread and returns its handle.
 - ntdll thread start: static TLS allocation per thread, `DLL_THREAD_ATTACH` and `DLL_THREAD_DETACH`, and TLS callbacks.
-- Broker objects: events, mutexes (abandoned on owner exit), semaphores, `NtWaitForSingleObject` and `NtWaitForMultipleObjects` (any, all, timeouts), `NtDelayExecution`, `NtYieldExecution`.
+- Broker objects: events, mutexes (abandoned on owner exit), semaphores, `NtWaitForSingleObject` and `NtWaitForMultipleObjects` (any, all, timeouts), `NtDelayExecution`, `NtYieldExecution`. A wait blocks the calling thread's broker worker on the broker's own objects. Whether object state moves into shared memory with `futex_waitv`, to save the gateway round trip, is decided at the start of M6 from the M5 microbenchmark (D62).
 - SRW locks, condition variables and critical-section contention are implemented in ntdll on `NtWaitForAlertByThreadId`/`NtAlertThreadByThreadId`, which are `Local` calls backed by futex.
 - `NtTerminateThread` works on the current thread only; for any other thread it returns `STATUS_NOT_IMPLEMENTED`. Process exit while threads are running uses `exit_group`, and broker waits are cancelled.
 - **Exit:** a multi-threaded producer/consumer test and a test of TLS plus `DLL_THREAD_ATTACH` pass 1000 times in a row.
@@ -272,7 +272,7 @@ Each milestone has an exit criterion that can be tested automatically. From M5 o
   5. Install the seccomp filter.
   6. Only then request the exe bytes from the broker.
 - seccomp filter, with default action KILL_PROCESS:
-  - It must never allow filesystem, network, ptrace, process-creation or exec syscalls. It must never allow `mmap`/`mprotect` with PROT_WRITE and PROT_EXEC together, or `mmap` of any fd other than the ring memfd. It must never allow `clone` with flags other than thread creation, and `clone3` returns ENOSYS.
+  - It must never allow filesystem, network, ptrace, process-creation or exec syscalls, nor `io_uring_setup`, `io_uring_enter` or `io_uring_register`: operations submitted through a ring bypass the filter (D62). It must never allow `mmap`/`mprotect` with PROT_WRITE and PROT_EXEC together, or `mmap` of any fd other than the ring memfd. It must never allow `clone` with flags other than thread creation, and `clone3` returns ENOSYS.
   - Derive the exact allowlist by running the M2 to M8 suite with `SECCOMP_RET_LOG`. Record it in `docs/seccomp.md` together with the pinned glibc version, since glibc can start using new syscalls (`rseq`, `clone3`).
 - Syscall User Dispatch: the gate toggles the selector byte, so any syscall issued from guest code raises SIGSYS and terminates the guest with a defined status. This is for deterministic behavior only, since the selector byte is guest-writable; seccomp is the security layer.
 - Tighten policy: path allowlists, and limits on handles, threads, open files, request size and CPU time (`RLIMIT_CPU` plus a broker timer).
@@ -297,7 +297,7 @@ The goal is to account for **every known API**, not just the ones we happen to h
 - **Rules:** `api-status --check` runs in CI from M0. Driving core-tier *unplanned* to zero is part of M1; after that `--strict` runs in CI (done at M1, D25). A milestone exits when everything targeting it is `tested` or explicitly moved. Within a milestone, `--corpus` ranks work by how many real programs each missing function blocks.
 
 ### Later (not scheduled)
-Networking (`ws2_32`, always brokered), registry subset (`advapi32`), child processes, GUI services (`user32`/`gdi32` as a brokered service), 32-bit guests, installers, then graphics and the DXVK work.
+Networking (`ws2_32`, always brokered), registry subset (`advapi32`), child processes, GUI services (`user32`/`gdi32` as a brokered service), 32-bit guests, installers, then graphics and the DXVK work. If overlapped I/O and completion ports are ever taken on, the broker backs them with io_uring behind a runtime probe and keeps the synchronous path (D62).
 
 ## 6. Testing strategy
 
