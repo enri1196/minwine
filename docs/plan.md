@@ -236,11 +236,12 @@ Each milestone has an exit criterion that can be tested automatically. From M5 o
 - **Exit:** a `kernel32-only` program using the file, heap, TLS and `LoadLibrary` APIs gives output identical to the Wine reference. A DLL with `DllMain` and a TLS callback loads correctly. A delay-loaded DLL resolves on first call. A program that imports an unused user32 function runs to completion.
 
 ### M5: Process split, functional (2 to 3 weeks)
-- `minwine run` forks. The parent becomes the broker and the child runs the guest runtime. The child sets `PR_SET_PDEATHSIG` and closes every fd except its ring memfd. The broker opens a pidfd for the child (`pidfd_open`) and learns of its exit through it, not through SIGCHLD (D62). It never opens host files itself: the loader gets the exe and DLL bytes through ordinary broker file requests, subject to policy.
-- `RingGateway`: one slot per guest thread in a shared memfd, holding the `RawCall`, the status and a futex word, with one broker worker per slot. The broker copies the slot contents before decoding.
-- `GuestMemory` is `ProcessVmMemory` against the child's pid. The broker checks Yama `ptrace_scope` at startup and fails with a clear message if it is 2 or 3.
+- `minwine run` forks. The parent becomes the broker; the child sets `PR_SET_PDEATHSIG`, checks its parent, and execs `minwine __guest` with an empty environment and the ring memfd as its only fd, so no broker memory reaches the guest (D63). The broker opens a pidfd for the child (`pidfd_open`) and learns of its exit through it, not through SIGCHLD (D62, D66). The child never opens host files itself: the loader gets the exe and DLL bytes through ordinary broker file requests, subject to policy.
+- `RingGateway`: one page-sized slot per guest thread in a sealed shared memfd, holding request and response sequence futexes, the reply and the `RawCall`, with one broker worker per slot. The broker copies the slot contents once before decoding (D64). The slot identifies the thread; setup data travels in a bootstrap area and one `MinwineProcessStarted` call (D65).
+- `GuestMemory` is `ProcessVmMemory` against the child's pid, restricted to the guest range, and the child is reaped only after every worker has stopped (D65). The broker checks Yama `ptrace_scope` at startup and fails with a clear message if it is 2 or 3.
 - `Local` calls stay in the child. There is no seccomp yet, so `--unsandboxed` is still required.
-- CI runs the whole suite under both gateways. A microbenchmark of a trivial call measures both.
+- CI runs the whole suite under both gateways (`cargo xtask conformance --gateway both`), and `ring` becomes the default. A microbenchmark of a trivial call and of a small guest-memory read measures both (D66).
+- Exit codes, crash records, child diagnostics (`MinwineLog`) and protocol violations follow D66.
 - **Exit:** the M2 to M4 suite passes unchanged through `RingGateway`. If the child crashes, the broker reports the correct exit code. If the broker dies, the child dies too, and no processes are orphaned.
 
 ### M6: Threads and synchronization (2 to 3 weeks)

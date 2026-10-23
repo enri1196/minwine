@@ -603,3 +603,73 @@ Wine routes waits and asynchronous I/O through one server process and is only no
 - **`futex_waitv`: an open question for M6.** As planned, `NtWaitForMultipleObjects` blocks the calling thread's broker worker on objects the broker owns, so it needs no `futex_waitv`: the broker waits in its own address space. `futex_waitv` (Linux 5.16) matters only if object state moves into memory shared with the guest, so that `SetEvent` and an uncontended wait skip the gateway round trip, as fsync does for Wine. That would need the 5.16 minimum or a fallback, and broker-side checks of state the guest can write. M6 decides it from the M5 microbenchmark of a trivial call.
 - **Landlock** stays optional hardening for the broker (plan host requirements), considered in M9.
 
+## D63. The guest child: fork, then exec (decided before M5)
+
+A forked child inherits a copy of the broker's memory: the VFS roots' host paths, the host environment, argv and the broker's heap. Guest code runs in the child and can read all of it, which would break plan §4.4 (the guest never sees host paths or the host environment). So:
+
+- `minwine run` forks, and the child **execs `minwine` again** in a hidden mode (`minwine __guest`), through a descriptor of its own binary opened at startup (`execveat`), so the file cannot be swapped in between. The new image gets an empty environment and a fixed argv.
+- The ring memfd is the only inherited descriptor, as fd 3; everything else is close-on-exec. The child refuses to start if fd 3 is not a ring with the right magic and version.
+- Between fork and exec the child sets `PR_SET_PDEATHSIG(SIGKILL)` and then checks that `getppid()` is still the broker, which closes the race of a broker that dies before the prctl.
+- The broker forks while it has exactly one thread (asserted). The clock thread lives in the child; the broker's workers and supervisor start after the fork.
+- The VFS root descriptors and the std streams stay in the broker. The child reads the exe and DLLs through ordinary broker requests (D46).
+
+## D64. The ring: layout and call protocol (decided before M5)
+
+**The memfd** is created and sized by the broker, then sealed with `F_SEAL_SHRINK | F_SEAL_GROW`: a guest that could `ftruncate` it would make the broker take SIGBUS on its own mapping. Layout, in 4 KiB pages:
+
+| page | contents |
+|---|---|
+| 0, header | magic, version, slot count and size; the bootstrap area (D65); the exit record (D66) |
+| 1 + i, slot i | 0x00 `req_seq` (u32, futex); 0x04 `resp_seq` (u32, futex); 0x08 reply kind (0 return, 1 exit process); 0x0C status; 0x40 the `RawCall` (136 bytes); the rest reserved |
+
+One page per slot keeps threads off each other's cache lines and leaves room for inline buffers later. There are 256 slots (about 1 MiB), a hard ceiling on threads that M9's limits can only lower. The child maps the ring outside the guest range, so a guest pointer into a slot fails the guest-range check (D65) under both gateways.
+
+**A call** uses two counters, one per direction, as shared (not `FUTEX_PRIVATE`) futexes:
+
+- The calling thread writes the `RawCall`, sets `req_seq = n + 1` (release) and wakes it, then waits until `resp_seq == n + 1` (acquire) and reads the kind and status.
+- The slot's broker worker waits until `req_seq` changes. A value other than `last + 1` means the guest corrupted its slot: the child is killed (D66). Otherwise it copies the 136 bytes once, decodes and handles the call, writes the kind and status, sets `resp_seq` (release) and wakes it.
+- The broker never reads the slot again after the copy, so rewriting it mid-call has no effect (the M9 escape test "rewriting the ring slot during a call").
+- No spinning in M5; the M5 benchmark (D66) decides whether a short spin pays off.
+
+**Code.** The shared mapping, its atomics, futex, fork/exec and pidfd are a safe `sys::ring` API (unsafe stays in `sys`). In `gateway`, which stays `forbid(unsafe)`, the child side is a `RingGateway` implementing `NtGateway`, so the runtime is unchanged, and the broker side is a server with one worker per slot under the existing broker lock.
+
+## D65. Thread identity, setup data and guest memory across the split (decided before M5)
+
+**Slots and threads.**
+- The main thread is slot 0. From M6 the broker assigns slots, in `NtCreateThreadEx`, which is a broker call already: the lowest free slot, whose worker it starts, returned to the runtime with the thread handle. The child never picks one.
+- `CallCtx` comes from the slot: process 8 and the thread id the broker gave the slot (12, 16, ...), under both gateways. Host pids and tids no longer reach the broker.
+- The slot identifies a thread for bookkeeping (mutex ownership, waits); it is not a permission. Guest code can write into another thread's slot, since the whole child is guest-controlled, but every thread belongs to the same untrusted process with one handle table, so nothing is gained. The broker never makes access decisions per thread.
+- A thread's last broker call retires its slot; before reuse both counters are reset to a common fresh value.
+- Nested guest calls (D52) use the thread's own slot. That is safe as long as the runtime never runs guest code while a broker request of its own is outstanding (`LdrLoadDll` reads the file, gets the reply, then calls `DllMain`). The child-side `RingGateway` asserts it with a busy flag; a violation is an internal error, not a hang.
+
+**Setup data.** `runtime::run` no longer reaches into the broker (`gw.setup`):
+- Broker to child: a bounded, length-prefixed bootstrap area in the ring header, written before the fork, with the exe's file name, the arguments, the environment and the processor count. No host paths: the child needs none.
+- Child to broker: one broker call, `MinwineProcessStarted(peb)`, accepted once (again: `STATUS_ACCESS_DENIED`). The broker makes the process cookie itself before the fork. Guest code can call it too, but all it can do is make `NtQueryInformationProcess` report a false PEB back to itself.
+- The in-process gateway takes the same path, so the two cannot drift. `Minwine*` names may now be `Broker` calls as well, and `api-status --check` accepts that (D54's rule extended).
+
+**Guest memory.**
+- Phase 2 uses `ProcessVmMemory` on the child restricted to the fixed guest range. An address phase 1 refuses inside the range is unmapped in the child anyway, so both give `STATUS_ACCESS_VIOLATION`, and a pointer into the runtime's heap fails under both gateways.
+- `process_vm_readv`/`writev` take a pid, not a pidfd. If the broker reaped a child that died mid-request, the pid could be reused and the broker would write into an unrelated process. So the broker reaps the child only after every worker has stopped (an unreaped zombie keeps its pid), and never sets `SIGCHLD` to `SIG_IGN`.
+- The broker checks Yama `ptrace_scope` at startup (0 or 1 work, since it is the child's parent) and keeps the child dumpable. M9's user namespaces still allow it: the broker owns the namespace it creates.
+
+## D66. Exit, crashes, diagnostics and the gateway choice (decided before M5)
+
+**Supervision.** A supervisor thread in the broker polls the child's pidfd (D62). When the child exits it cancels the workers, wakes their futexes, joins them, and then reaps (D65). The broker never waits for the child to answer anything: a guest that computes or sleeps forever is a legitimate program, and CPU and wall-clock limits are M9's. Hangs in CI, in either direction, are caught by a per-case timeout in `cargo xtask conformance`.
+
+**Exit codes.**
+- Every orderly exit goes through the broker: when the entry point returns, the runtime sends `NtTerminateProcess` itself, so the broker always records the full status first (plan §4.1).
+- The fault stopgap cannot make a gate call from a signal handler, and the child has no stderr. It stores `{signal, rip, fault address, exit code}` in the header's exit record (plain stores, safe in a handler) and calls `exit_group`. The broker prints the message the stopgap prints today ("minwine: unhandled SIGSEGV at rip=…, fault address …; exiting with 0xC0000005").
+- Order of precedence: the status the broker recorded, then the exit record, then a signal death as `128 + signal` with "minwine: guest killed by SIG…". The record is guest-writable, so a guest can choose its own exit code, as `ExitProcess` lets it anyway.
+- A ring protocol violation kills the child (`pidfd_send_signal(SIGKILL)`) and exits with `STATUS_FAIL_FAST_EXCEPTION` (0xC0000602), the nearest Windows meaning.
+- The parent survives a guest crash, so under the ring gateway it removes the temporary work directory then too, which lifts D50's limit.
+
+**Broker death.** `PR_SET_PDEATHSIG` (D63) kills the child. The test makes itself a child subreaper (`PR_SET_CHILD_SUBREAPER`), runs `minwine` on a guest blocked reading stdin, SIGKILLs the broker, then reaps the orphaned child and checks it died of SIGKILL promptly.
+
+**Diagnostics.** The child has no stderr, so the runtime's own messages (missing DLLs, fail-closed thunks) go through a broker call, `MinwineLog(ptr, len)`, bounded to 512 bytes and rate-limited because guest code can call it. After M9 the runtime is as untrusted as the guest, so the broker prints these as `minwine[guest]: …`, apart from its own `minwine: …` lines; conformance drops both prefixes from stderr comparisons.
+
+**Choosing the gateway.** `--gateway=inproc|ring` (plan §2). The default is `ring` once M5's exit criterion passes: it is the production architecture and M9 needs it. `inproc` stays as the reference and for debugging the guest and broker in one process; from M9 it requires `--unsandboxed`. `cargo xtask conformance --gateway both` runs every case under both and requires identical results, and the CLI tests run under both.
+
+**Benchmark.** 10^6 trivial calls under each gateway (`NtClose` of an invalid handle), and a call that reads a few hundred bytes of guest memory (`NtWriteFile` to the null device), in ns per call, recorded in the decision log. M6 decides the `futex_waitv` question (D62) and spinning (D64) from these numbers.
+
+**Left for later.** Moving `KUSER_SHARED_DATA` into the ring memfd, so that M9's "mmap only the ring memfd" rule holds without exception and the clock can run in the broker, is M9's to decide.
+
