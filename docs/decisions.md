@@ -600,7 +600,7 @@ Wine routes waits and asynchronous I/O through one server process and is only no
 - **io_uring, never in the guest.** Operations submitted through a ring do not pass the seccomp filter, and io_uring has been a large share of recent kernel exploits (Google disabled it on ChromeOS and its servers; Docker's default profile blocks it). The M9 allowlist must not contain `io_uring_setup`, `io_uring_enter` or `io_uring_register`; one showing up in the `SECCOMP_RET_LOG` run is a bug to fix, not a syscall to allow.
 - **io_uring in the broker, only for asynchronous I/O.** Synchronous, one-call-at-a-time I/O gains nothing from it. If overlapped I/O and completion ports move out of `later` (Go's runtime uses completion ports), the broker backs them with io_uring: an NT completion port maps closely onto a completion queue, and `IORING_OP_OPENAT2` keeps `RESOLVE_BENEATH` (plan §8 invariant 9). It is probed at startup (`kernel.io_uring_disabled` can turn it off), and the synchronous path stays as the fallback.
 - **pidfd in M5.** The broker opens a pidfd for the child right after the fork (`pidfd_open`, Linux 5.3, within the 5.11 minimum) and watches it to learn of the child's exit, instead of relying on SIGCHLD. The child keeps `PR_SET_PDEATHSIG` for the other direction.
-- **`futex_waitv`: an open question for M6.** As planned, `NtWaitForMultipleObjects` blocks the calling thread's broker worker on objects the broker owns, so it needs no `futex_waitv`: the broker waits in its own address space. `futex_waitv` (Linux 5.16) matters only if object state moves into memory shared with the guest, so that `SetEvent` and an uncontended wait skip the gateway round trip, as fsync does for Wine. That would need the 5.16 minimum or a fallback, and broker-side checks of state the guest can write. M6 decides it from the M5 microbenchmark of a trivial call.
+- **`futex_waitv`: an open question for M6.** As planned, `NtWaitForMultipleObjects` blocks the calling thread's broker worker on objects the broker owns, so it needs no `futex_waitv`: the broker waits in its own address space. `futex_waitv` (Linux 5.16) matters only if object state moves into memory shared with the guest, so that `SetEvent` and an uncontended wait skip the gateway round trip, as fsync does for Wine. That would need the 5.16 minimum or a fallback, and broker-side checks of state the guest can write. M6 decides it from the M5 microbenchmark of a trivial call. (Decided in D69: no.)
 - **Landlock** stays optional hardening for the broker (plan host requirements), considered in M9.
 
 ## D63. The guest child: fork, then exec (decided before M5)
@@ -730,3 +730,88 @@ D63 to D66 decided the design; this records what M5 refined while building it, a
 - So a broker call costs about 2.4 µs, and the ring hop is ~90% of that.
 
 These are the inputs M6 asked for (D62, D64). Nothing is decided here: whether object state moves into shared memory (`futex_waitv`), and whether a short spin before the futex wait pays off, are M6's decisions.
+
+## D69. Synchronization objects: a userspace engine in the broker, modelled on ntsync (decided before M6)
+
+Answered by the user, after weighing ntsync. Windows needs events (manual and auto reset, `PulseEvent`), semaphores, mutexes (owner, recursion, abandonment), waitable threads and processes, and `NtWaitForMultipleObjects` with wait-any and an **atomic** wait-all over up to 64 objects, with relative or absolute timeouts.
+
+**Why not ntsync or `futex_waitv`.** Wine's pain had two causes. Waits went through a single-threaded wineserver for every process. esync and fsync moved object state out of the server to avoid that, and with no lock spanning several objects, wait-all could not be atomic: `futex_waitv` can sleep on N words but cannot acquire N things at once. ntsync (Linux 6.14) fixes both by putting all objects under one kernel lock. minwine has neither problem: every object already lives in the broker for one guest process, served by one worker per guest thread, so one lock gives atomic wait-all by construction. And every object operation is a broker call anyway (the security boundary), so the ring hop (about 2.2 µs, D68) dominates whatever waits inside the broker. The options were:
+- **ntsync in the broker:** exact semantics, no speed gain. It needs Linux 6.14 with `/dev/ntsync`, which excludes hosts in the 5.11 minimum and probably CI's runners, and a fallback would still be needed.
+- **ntsync in the guest (Wine's model):** fast, but it needs fd passing (the ring cannot carry fds), makes handles host fds behind the runtime (plan §8 invariant 4), adds a young driver's ioctls to M9's guest allowlist (seccomp cannot tell fd types apart; the D62 reasoning about io_uring), and splits object state between the guest's kernel objects and the broker.
+- **Shared state with `futex_waitv`:** no atomic wait-all, and the broker would trust guest-written state.
+
+So D62's open question is closed: no shared object state and no `futex_waitv`.
+
+**Decision.**
+- The broker gets a sync engine whose object model copies ntsync's uapi one for one: semaphore create/release/read; mutex create/unlock/kill/read with an owner id; event set/reset/pulse/read; wait-any and wait-all over at most 64 objects, with a timeout and an alert. Thread and process objects live in the same engine, signaled at exit.
+- **Its own lock.** The engine state is behind its own mutex, not the broker's. Handles hold `Arc`s of objects, resolved under the broker lock, which is released before a worker blocks: a wait never holds the broker lock.
+- **Waiters** are FIFO entries, each with its own condvar, re-evaluated on every state change. A wait-all waiter acquires all its objects in one step under the lock, only when all are signaled.
+- **Mutex owner** is the synthetic thread id the slot carries (D65). When a thread exits, its mutexes are killed: the next waiter gets `STATUS_ABANDONED_WAIT_0 + i`.
+- **Cancellation** is a token per worker, the counterpart of ntsync's alert, set at process exit and when the child dies.
+- **Timeouts:** relative ones run on the monotonic clock; absolute ones are system time, waited for on `CLOCK_REALTIME`.
+- The engine sits behind a small backend trait, so ntsync can be added later if a real program ever measures as sync-bound.
+
+**ntsync as the test oracle.** A differential test runs random operation sequences (creates, sets, releases, pulses, mutex kills, waits with timeouts, several threads) against the engine and against `/dev/ntsync`, and requires identical results. It runs where the device is usable (the development machine) and skips cleanly elsewhere. The oracle goldens and the documented Windows behaviour remain the references for statuses (D49).
+
+## D70. Spinning on the ring (decided before M6)
+
+Answered by the user. A ring call is two cross-process futex wake-ups (D68); the handler itself takes about 0.2 µs. Both sides spin before they sleep:
+- the guest thread spins on `resp_seq` after posting a request;
+- a worker spins on `req_seq` after posting a reply, because programs make calls in bursts.
+
+The budget is about 2 µs (a calibrated `pause` loop), then `FUTEX_WAIT` as now. There is no spin with a single CPU, and none while no request is outstanding. It is a local change to `RingGateway::call` and the worker loop; the protocol (D64) is unchanged.
+
+It is kept only if `cargo xtask bench` shows the trivial call at least 30% faster. The before and after numbers are recorded as a follow-up to D68.
+
+## D71. Threads: creation, slots, ids and exit (decided before M6)
+
+Answered by the user. Thread creation is split as plan §2 principle 2 says: the address space and host threads belong to the runtime, while ids, handles and slots belong to the broker (D65).
+
+- **Creating a thread.**
+  - `NtCreateThreadEx` is a `Local` call. The runtime validates it, then makes a new private `Broker` call, `MinwineCreateThread`, appended to the syscall table.
+  - The broker allocates the next thread id (16, 20, ...), the lowest free slot with both counters reset to `FRESH_SEQ`, a waitable thread object and a handle with the requested access. It starts the slot's worker and returns the id, the slot and the handle. Past the slot ceiling (D64), or a lower limit M9 sets, the call fails with `STATUS_INSUFFICIENT_RESOURCES`.
+  - The runtime then builds the TEB (`ClientId`), a guest stack sized from the call or the PE header with a guard page, a host gate stack, an alternate signal stack and a `RingGateway` on the slot. It spawns the host thread, which sets GS and runs ntdll's thread start: static TLS, `DLL_THREAD_ATTACH` and TLS callbacks under the loader lock (D73), then the start routine.
+- **`CREATE_SUSPENDED`** is a start gate: the new thread waits on an engine event before entering guest code, and `NtResumeThread` of a thread that has never run opens it. Suspending or resuming a running thread stays `STATUS_NOT_IMPLEMENTED` (plan §1).
+- **Thread exit** (`RtlExitUserThread`, or the start routine returning):
+  1. `DLL_THREAD_DETACH` and the TLS callbacks run, under the loader lock.
+  2. The thread's TLS blocks are freed.
+  3. `NtTerminateThread(current, code)`: the broker records the code, signals the thread object, abandons the thread's mutexes and retires the slot.
+  4. The host thread frees the guest stack from its host stack.
+
+  `NtTerminateThread` of any other thread is `STATUS_NOT_IMPLEMENTED`. The last thread to exit ends the process with its code, as on Windows.
+- **Slot reuse.** Slots are reused lowest first, with their counters reset when the slot is reassigned. A stale thread writing to a reused slot is a protocol violation, so it fails closed (D66).
+
+## D72. Process exit with threads running (decided before M6)
+
+Answered by the user. Windows' `ExitProcess` first ends every other thread, then runs `DLL_PROCESS_DETACH` on the exiting thread alone, then ends the process; detach code may rely on that. Ending another thread is a non-goal (plan §1), but exit needs the effect, so the other threads are parked:
+
+1. **`NtTerminateProcess(NULL)`.** The broker cancels every other thread's waits: the workers stop without replying. From then on the broker serves only the exiting thread's slot.
+2. **Parking at a safe point.** The runtime sends every other host thread a reserved real-time signal.
+   - A thread in guest code parks inside the handler, in `sigsuspend` for good.
+   - A thread inside the gate (host code) only sets a flag in the handler, and parks when it leaves the gate. A thread parked while holding a runtime lock would deadlock the detach that follows.
+   - A thread blocked on its slot is parked already, since no reply will come.
+
+   The exiting thread waits at most about 100 ms for the acknowledgements, then goes on.
+3. **Detach, then exit.** `DLL_PROCESS_DETACH` runs on the exiting thread. Then comes `NtTerminateProcess(-1)` with D67's rule (no slot is served after the recorded exit, and the child is killed one second later if it lingers), then `exit_group`.
+
+When the child dies, the supervisor cancels every engine wait, then wakes the workers as in M5.
+
+## D73. Locking inside the guest process (decided before M6)
+
+Answered by the user. The hot locks never reach the broker.
+
+- **Thread parking.** `NtWaitForAlertByThreadId` and `NtAlertThreadByThreadId` are `Local` calls on a per-thread futex word kept in runtime (host) memory, not in the TEB, with `FUTEX_PRIVATE`. The synthetic thread id is looked up in the runtime's thread table.
+- **Address waits.** `RtlWaitOnAddress`, `RtlWakeAddressSingle` and `RtlWakeAddressAll` in ntdll: a hash table of waiter lists whose threads park through the calls above, as Windows does since Windows 8. Critical-section contention (the `Rtlp*` waits moved to M6 in D48), SRW locks, condition variables, `InitOnce` and `WaitOnAddress` are built on them.
+- **The heap** gets a lock per heap (a critical section, as on Windows) that honours `HEAP_NO_SERIALIZE`; this lifts D48's "nothing is serialized until M6". The PEB lock is a critical section.
+- **The loader lock** is a runtime-side re-entrant lock (owner thread id, count, condvar) held across the whole of `LdrLoadDll`, unload, shutdown and thread attach and detach, guest callbacks included. It is re-entrant because `DllMain` may load libraries itself (D52), and it deadlocks exactly where Windows' loader lock does.
+- **TLS arrays** have a fixed capacity of 256 entries (the module limit, D46), so they never move. A DLL with a TLS directory that loads later gets a block in every live thread, under the loader lock, as Windows does since Vista (completes D55).
+- **The VA manager** keeps its mutex (D43).
+- **The broker** is not locked during waits (D69).
+
+## D74. Smaller M6 defaults (decided before M6)
+
+Answered by the user.
+- `NtDelayExecution` (`Sleep`) and `NtYieldExecution` are `Local` calls (`clock_nanosleep`, `sched_yield`), not broker calls as plan M6 listed them. They touch no broker resource, and spin-wait code that calls `Sleep(0)` would otherwise pay a ring hop each time.
+- Alertable waits are accepted and never alerted: there are no APCs (plan §1), so `STATUS_USER_APC` never happens.
+- Named events, mutexes and semaphores live in a per-sandbox namespace in the broker. Creating an existing name opens it with `STATUS_OBJECT_NAME_EXISTS`, which single-instance checks rely on.
+- A wait takes at most 64 handles, and the same handle twice in a wait-all is an error. The exact statuses come from the oracle.

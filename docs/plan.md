@@ -247,11 +247,18 @@ Each milestone has an exit criterion that can be tested automatically. From M5 o
 - **Exit:** the M2 to M4 suite passes unchanged through `RingGateway`. If the child crashes, the broker reports the correct exit code. If the broker dies, the child dies too, and no processes are orphaned.
 
 ### M6: Threads and synchronization (2 to 3 weeks)
-- `NtCreateThreadEx` (the path `CreateThread` takes). The runtime creates a host thread with its own TEB, guest stack, host gate stack, GS base and ring slot. The broker records the thread and returns its handle.
-- ntdll thread start: static TLS allocation per thread, `DLL_THREAD_ATTACH` and `DLL_THREAD_DETACH`, and TLS callbacks.
-- Broker objects: events, mutexes (abandoned on owner exit), semaphores, `NtWaitForSingleObject` and `NtWaitForMultipleObjects` (any, all, timeouts), `NtDelayExecution`, `NtYieldExecution`. A wait blocks the calling thread's broker worker on the broker's own objects. Whether object state moves into shared memory with `futex_waitv`, to save the gateway round trip, is decided at the start of M6 from the M5 microbenchmark (D62).
-- SRW locks, condition variables and critical-section contention are implemented in ntdll on `NtWaitForAlertByThreadId`/`NtAlertThreadByThreadId`, which are `Local` calls backed by futex.
-- `NtTerminateThread` works on the current thread only; for any other thread it returns `STATUS_NOT_IMPLEMENTED`. Process exit while threads are running uses `exit_group`, and broker waits are cancelled.
+Designed before starting: D69 to D74.
+- `NtCreateThreadEx` (the path `CreateThread` takes) is `Local`. The runtime creates a host thread with its own TEB, guest stack, host gate stack, GS base and ring slot. The broker assigns the thread id, the slot and the handle through the private call `MinwineCreateThread`. `CREATE_SUSPENDED` is a start gate opened by `NtResumeThread`. The last thread to exit ends the process (D71).
+- ntdll thread start: static TLS allocation per thread, `DLL_THREAD_ATTACH` and `DLL_THREAD_DETACH`, and TLS callbacks, under a re-entrant loader lock. A DLL with TLS that loads later gets a block in every live thread (D73).
+- Broker objects in a sync engine modelled on ntsync, with its own lock, so a wait never holds the broker lock:
+  - events, mutexes (abandoned on owner exit) and semaphores, plus waitable threads;
+  - `NtWaitForSingleObject` and `NtWaitForMultipleObjects` (any, atomic all, timeouts, at most 64 handles);
+  - named objects in a per-sandbox namespace.
+
+  A wait blocks the calling thread's broker worker. No object state is shared with the guest and there is no `futex_waitv` (D62, D69). A differential test checks the engine against `/dev/ntsync` where the device is available. `NtDelayExecution` and `NtYieldExecution` are `Local` (D74).
+- `NtWaitForAlertByThreadId`/`NtAlertThreadByThreadId` are `Local` calls on a futex in runtime memory. In ntdll, `RtlWaitOnAddress` is built on them, and on it SRW locks, condition variables, `InitOnce` and critical-section contention. Heaps get a lock each (D73).
+- The ring spins for about 2 µs before sleeping, on both sides, if `cargo xtask bench` shows it pays (D70).
+- `NtTerminateThread` works on the current thread only; for any other thread it returns `STATUS_NOT_IMPLEMENTED`. Process exit while threads are running parks the other threads at a safe point, cancels their broker waits, detaches the DLLs on the exiting thread, then uses `exit_group` (D72).
 - **Exit:** a multi-threaded producer/consumer test and a test of TLS plus `DLL_THREAD_ATTACH` pass 1000 times in a row.
 
 ### M7: SEH and C++ exceptions (3 to 5 weeks)
