@@ -15,6 +15,12 @@
 //!   TLS, `DllMain` and TLS callbacks, fail-closed thunks, synthesized
 //!   modules), the time calls and the live `KUSER_SHARED_DATA` clocks
 //!   ([`clock`]).
+//! - M5: the process split. [`run_guest`] runs the same way under both
+//!   gateways: in this process behind [`InProcessGateway`] ([`run`]), or
+//!   in the guest child behind `RingGateway` (the CLI's `__guest` mode).
+//!   Setup data comes from a [`Bootstrap`], the PEB goes back through
+//!   `MinwineProcessStarted`, diagnostics through `MinwineLog`, and every
+//!   orderly exit through `NtTerminateProcess` (D65, D66).
 //! - M6: thread creation mechanics, `NtWaitForAlertByThreadId` /
 //!   `NtAlertThreadByThreadId` on futex.
 //!
@@ -26,7 +32,8 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
 use broker::{AllowAll, Broker, Roots, Streams, SystemInfo, Vfs};
-use gateway::{CallCtx, InProcessGateway};
+use gateway::ring::Bootstrap;
+use gateway::{CallCtx, InProcessGateway, NtGateway};
 use guest_mem::{GuestMemory, ProcessVmMemory};
 use loader::LoadError;
 use nt_abi::Limits;
@@ -216,53 +223,92 @@ fn live_kuser_shared_data(time: clock::TimeBase, processors: u32) -> Result<cloc
     clock::Clock::start(page, time).map_err(host_err("the clock thread"))
 }
 
+/// The host's processor count, as the guest sees it (D37).
+pub fn number_of_processors() -> u32 {
+    std::thread::available_parallelism().map_or(1, |n| n.get() as u32)
+}
+
+/// Claim the guest range and start the VA manager (D26).
+pub fn claim_guest_range() -> Result<Arc<Mutex<Vm<LinuxHost>>>, RunError> {
+    sys::mm::claim_guest_range(GUEST_START, GUEST_END).map_err(|e| RunError::GuestRange(e.to_string()))?;
+    Ok(Arc::new(Mutex::new(Vm::new(LinuxHost::new(), GUEST_START, GUEST_END))))
+}
+
+/// The broker for `cfg`: the virtual FS over its directories, the host's
+/// std streams, and a fresh process cookie (D65).
+pub fn broker(cfg: &RunConfig, number_of_processors: u32) -> Result<Broker, RunError> {
+    let roots = Roots { system32: &cfg.system32, app: &cfg.app_dir, work: &cfg.work_dir };
+    let vfs = Vfs::new(&roots).map_err(host_err("opening the virtual file system"))?;
+    let system = SystemInfo { number_of_processors, physical_pages: SystemInfo::DEFAULT_PHYSICAL_PAGES };
+    let mut broker = Broker::new(Box::new(AllowAll), Streams::host(), vfs, system);
+    broker.set_cookie(random_u32());
+    Ok(broker)
+}
+
+/// What the broker tells the runtime before it starts (D65): no host
+/// paths.
+pub fn bootstrap(cfg: &RunConfig, broker: &Broker, number_of_processors: u32) -> Bootstrap {
+    Bootstrap {
+        process_id: broker.process_id() as u32,
+        main_thread_id: broker.main_thread_id() as u32,
+        number_of_processors,
+        file_name: cfg.file_name.clone(),
+        args: cfg.args.clone(),
+        env: cfg.env.clone(),
+    }
+}
+
+/// Run the process with the broker in this process (`--gateway=inproc`).
+/// The setup data takes the same path as across the ring: encoded and
+/// decoded, so the two cannot drift (D65).
+pub fn run(cfg: RunConfig) -> Result<u32, RunError> {
+    let vm = claim_guest_range()?;
+    let nproc = number_of_processors();
+    let broker = broker(&cfg, nproc)?;
+    let boot = Bootstrap::decode(&bootstrap(&cfg, &broker, nproc).encode())
+        .map_err(|err| RunError::Host { what: "the bootstrap data", err })?;
+    let mem: Arc<dyn GuestMemory> =
+        Arc::new(ProcessVmMemory::with_regions(std::process::id(), Arc::new(VmRegions(vm.clone()))));
+    let gw = Arc::new(InProcessGateway::new(broker, mem, Limits::default()));
+    run_guest(&boot, vm, gw)
+}
+
 /// Build the process on this thread and run it: ntdll's process
 /// initialization, every DLL's `DllMain` and TLS callbacks in dependency
 /// order, then the exe's TLS callbacks and entry point. When the entry
-/// point returns, the DLLs are detached. Returns the exit code: the entry
-/// point's return value, or the `NtTerminateProcess` status. A fault in
-/// the guest never returns: the stopgap handlers exit the process (M2,
-/// until M7).
-pub fn run(cfg: RunConfig) -> Result<u32, RunError> {
-    sys::mm::claim_guest_range(GUEST_START, GUEST_END).map_err(|e| RunError::GuestRange(e.to_string()))?;
-    let vm = Arc::new(Mutex::new(Vm::new(LinuxHost::new(), GUEST_START, GUEST_END)));
+/// point returns, the DLLs are detached. Returns the exit code the broker
+/// recorded: the entry point's return value, or the `NtTerminateProcess`
+/// status. A fault in the guest never returns: the stopgap handlers exit
+/// the process (M2, until M7).
+pub fn run_guest(boot: &Bootstrap, vm: Arc<Mutex<Vm<LinuxHost>>>, gw: Arc<dyn NtGateway>) -> Result<u32, RunError> {
     let mem: Arc<dyn GuestMemory> =
         Arc::new(ProcessVmMemory::with_regions(std::process::id(), Arc::new(VmRegions(vm.clone()))));
-    let roots = Roots { system32: &cfg.system32, app: &cfg.app_dir, work: &cfg.work_dir };
-    let vfs = Vfs::new(&roots).map_err(host_err("opening the virtual file system"))?;
-    let number_of_processors = std::thread::available_parallelism().map_or(1, |n| n.get() as u32);
-    let system = SystemInfo { number_of_processors, physical_pages: SystemInfo::DEFAULT_PHYSICAL_PAGES };
-    let broker = Broker::new(Box::new(AllowAll), Streams::host(), vfs, system);
-    let gw = Arc::new(InProcessGateway::new(broker, mem.clone(), Limits::default()));
-    let ctx = CallCtx { pid: std::process::id(), tid: sys::thread::gettid() };
-    let rt = Rc::new(Runtime::new(vm, gw.clone(), mem, ctx));
+    let ctx = CallCtx { pid: boot.process_id, tid: boot.main_thread_id };
+    let rt = Rc::new(Runtime::new(vm, gw, mem, ctx));
+    let file_name = &boot.file_name;
 
     rt.with_vm(|vm| process::map_fixed_pages(vm, sys::gate::gate_entry_address()))?;
-    let _clock = live_kuser_shared_data(rt.time(), number_of_processors)?;
-    let image_path = loader::process::image_path(&cfg.file_name)?;
+    let _clock = live_kuser_shared_data(rt.time(), boot.number_of_processors)?;
+    let image_path = loader::process::image_path(file_name)?;
     let exe = rt
         .read_file(&format!(r"\??\{image_path}"))
         .map_err(|status| RunError::Status { what: format!("reading {image_path}"), status })?;
-    let (image, base) = rt.load_process_modules(&cfg.file_name, &exe)?;
+    let (image, base) = rt.load_process_modules(file_name, &exe)?;
     let cwd = rt
         .open_directory(loader::process::WORK_DIR)
         .map_err(|status| RunError::Status { what: "opening the current directory".into(), status })?;
-    let (process_id, thread_id) = gw.setup(|b| (b.process_id(), b.main_thread_id()));
     let spec = ProcessSpec {
-        file_name: cfg.file_name.clone(),
-        args: cfg.args,
-        env: cfg.env,
-        process_id,
-        thread_id,
-        number_of_processors,
+        file_name: file_name.clone(),
+        args: boot.args.clone(),
+        env: boot.env.clone(),
+        process_id: boot.process_id as u64,
+        thread_id: boot.main_thread_id as u64,
+        number_of_processors: boot.number_of_processors,
         std_handles: [Handle::STD_INPUT, Handle::STD_OUTPUT, Handle::STD_ERROR],
         current_directory: cwd,
     };
     let p = rt.with_vm(|vm| process::build(vm, &spec, &process::ExeInfo::new(&image, base)))?;
-    gw.setup(|b| {
-        b.set_peb(p.peb);
-        b.set_cookie(random_u32());
-    });
+    rt.process_started(p.peb).map_err(|status| RunError::Status { what: "MinwineProcessStarted".into(), status })?;
     rt.set_peb(p.peb)?;
     rt.set_main_teb(p.teb)?;
 
@@ -281,7 +327,7 @@ pub fn run(cfg: RunConfig) -> Result<u32, RunError> {
     // ntdll's process initialization (the process heap) comes first.
     if let Some(ntdll) = rt.ntdll_entry() {
         match enter(ntdll.1, [ntdll.0, DLL_PROCESS_ATTACH, p.peb])? {
-            GuestReturn::Exited(code) => return Ok(code),
+            GuestReturn::Exited(code) => return Ok(rt.finish(code)),
             GuestReturn::Returned(0) => {
                 return Err(RunError::Host {
                     what: "initializing ntdll.dll",
@@ -291,13 +337,14 @@ pub fn run(cfg: RunConfig) -> Result<u32, RunError> {
             GuestReturn::Returned(_) => {}
         }
     }
-    if let Some(code) = rt.start_process(&cfg.file_name)? {
-        return Ok(code);
+    if let Some(code) = rt.start_process(file_name)? {
+        return Ok(rt.finish(code));
     }
-    match enter(p.entry, [p.peb, 0, 0])? {
+    let code = match enter(p.entry, [p.peb, 0, 0])? {
         // Returning from the entry point ends the process as ExitProcess
         // does: the DLLs are detached first (NtTerminateProcess skips that).
-        GuestReturn::Returned(code) => Ok(rt.end_process()?.unwrap_or(code)),
-        GuestReturn::Exited(code) => Ok(code),
-    }
+        GuestReturn::Returned(code) => rt.end_process()?.unwrap_or(code),
+        GuestReturn::Exited(code) => code,
+    };
+    Ok(rt.finish(code))
 }

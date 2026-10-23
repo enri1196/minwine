@@ -9,9 +9,11 @@
 //!   (checked by `cargo xtask api-status --check`).
 //! - `Ldr*` entries are the loader's `Local` calls (plan M3). They are not
 //!   syscalls on Windows, so their names must be ntdll exports instead.
-//! - `Minwine*` entries are private `Local` calls of the runtime, made by
-//!   code the loader generates (M4: the fail-closed import thunks, D54).
-//!   ntdll never exports them, and no Windows name exists for them.
+//! - `Minwine*` entries are private calls of the runtime with no Windows
+//!   name, which ntdll never exports: `Local` ones made by code the loader
+//!   generates (M4: the fail-closed import thunks, D54), and `Broker` ones
+//!   the runtime makes on its own behalf (M5: diagnostics and process
+//!   start, D65, D66).
 //! - `argc` is the exact Win64 argument count of the Nt function. The decoder
 //!   rejects a `RawCall` whose `argc` differs.
 
@@ -141,6 +143,8 @@ syscalls! {
     35 NtSetInformationObject       Broker  4;
     36 NtLockFile                   Broker  10;
     37 NtUnlockFile                 Broker  5;
+    38 MinwineLog                   Broker  2;
+    39 MinwineProcessStarted        Broker  1;
 }
 
 impl Sysno {
@@ -170,7 +174,11 @@ mod tests {
             assert!(a.nr as u32 != 0, "0 is reserved as invalid");
             assert!(a.argc as usize <= MAX_ARGS, "{} has too many args", a.name);
             match a.class {
-                Class::Broker => assert!(a.name.starts_with("Nt"), "{} must be an Nt* name", a.name),
+                Class::Broker => assert!(
+                    a.name.starts_with("Nt") || a.name.starts_with("Minwine"),
+                    "{} must be Nt* or Minwine*",
+                    a.name
+                ),
                 Class::Local => assert!(
                     a.name.starts_with("Nt") || a.name.starts_with("Ldr") || a.name.starts_with("Minwine"),
                     "{} must be Nt*, Ldr* or Minwine*",

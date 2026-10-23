@@ -12,9 +12,10 @@
 //! gate call ([`GuestCaller`]). The module lock is never held while guest
 //! code runs, so that code can call the loader again.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use gateway::{CallCtx, Completion, InProcessGateway, NtGateway};
+use gateway::{CallCtx, Completion, NtGateway};
 use guest_mem::GuestMemory;
 use nt_abi::local::LocalRequest;
 use nt_abi::{NtReply, Output};
@@ -79,11 +80,15 @@ pub enum InitError {
 /// The guest process's runtime state: what the dispatcher needs.
 pub struct Runtime<H> {
     vm: Arc<Mutex<Vm<H>>>,
-    gw: Arc<InProcessGateway>,
+    gw: Arc<dyn NtGateway>,
     mem: Arc<dyn GuestMemory>,
-    /// The identity of the calling thread, from the channel (the host
-    /// thread itself in phase 1), never from guest data.
+    /// The identity of the calling thread for the in-process gateway: the
+    /// synthetic ids of the bootstrap (D65). The ring gateway ignores it
+    /// and the broker takes the identity from the slot.
     ctx: CallCtx,
+    /// The broker has recorded the process's exit (it answered a call with
+    /// `ExitProcess`).
+    exit_recorded: AtomicBool,
     modules: Mutex<Modules>,
     time: TimeBase,
     caller: Mutex<Arc<dyn GuestCaller>>,
@@ -108,6 +113,9 @@ impl<H: Host> ModuleEnv for Env<'_, H> {
     fn read_file(&mut self, nt_path: &str) -> Result<Vec<u8>, NtStatus> {
         self.rt.read_file(nt_path)
     }
+    fn log(&mut self, msg: &str) {
+        self.rt.log(msg);
+    }
     fn vm<R>(&mut self, f: impl FnOnce(&mut Vm<H>) -> R) -> R {
         f(&mut self.rt.lock_vm())
     }
@@ -129,12 +137,13 @@ fn status(s: NtStatus) -> GateResult {
 }
 
 impl<H: Host> Runtime<H> {
-    pub fn new(vm: Arc<Mutex<Vm<H>>>, gw: Arc<InProcessGateway>, mem: Arc<dyn GuestMemory>, ctx: CallCtx) -> Self {
+    pub fn new(vm: Arc<Mutex<Vm<H>>>, gw: Arc<dyn NtGateway>, mem: Arc<dyn GuestMemory>, ctx: CallCtx) -> Self {
         Runtime {
             vm,
             gw,
             mem,
             ctx,
+            exit_recorded: AtomicBool::new(false),
             modules: Mutex::new(Modules::new()),
             time: TimeBase::new(),
             caller: Mutex::new(Arc::new(NoGuest)),
@@ -182,10 +191,50 @@ impl<H: Host> Runtime<H> {
                 vm.commit(b, SCRATCH_SIZE, Protect::ReadWrite).map(|()| b)
             })
             .map_err(|_| NtStatus::NO_MEMORY)?;
-        let client = Client { gw: &*self.gw, mem: &*self.mem, ctx: self.ctx, scratch };
+        let client = Client { gw: self.gw.as_ref(), mem: &*self.mem, ctx: self.ctx, scratch };
         let r = f(&client);
         let _ = self.with_vm(|vm| vm.release(scratch));
         r
+    }
+
+    /// A broker call of the runtime's own; notes an exit the broker
+    /// recorded.
+    fn gw_call(&self, call: &RawCall) -> Completion {
+        let c = self.gw.call(self.ctx, call);
+        if matches!(c, Completion::ExitProcess(_)) {
+            self.exit_recorded.store(true, Ordering::Release);
+        }
+        c
+    }
+
+    /// A diagnostic line through `MinwineLog`, which the broker prints as
+    /// `minwine[guest]: ...` (D66). Best effort: without guest memory for
+    /// the message, it is dropped.
+    pub fn log(&self, msg: &str) {
+        let _ = self.with_client(|c| c.log(msg));
+    }
+
+    /// Tell the broker where the PEB is (`MinwineProcessStarted`, D65).
+    pub fn process_started(&self, peb_addr: u64) -> Result<(), NtStatus> {
+        match self.gw_call(&RawCall::new(Sysno::MinwineProcessStarted, &[peb_addr])) {
+            Completion::Return(s) if s.is_success() => Ok(()),
+            Completion::Return(s) => Err(s),
+            Completion::ExitProcess(_) => Err(NtStatus::INTERNAL_ERROR),
+        }
+    }
+
+    /// The process ends with `code`. Every orderly exit goes through the
+    /// broker (D66): unless the broker recorded the exit already, it gets
+    /// `NtTerminateProcess(-1, code)` now. Returns the exit code the broker
+    /// recorded.
+    pub fn finish(&self, code: u32) -> u32 {
+        if self.exit_recorded.load(Ordering::Acquire) {
+            return code;
+        }
+        match self.gw_call(&RawCall::new(Sysno::NtTerminateProcess, &[Handle::CURRENT_PROCESS.0, code as u64])) {
+            Completion::ExitProcess(c) => c,
+            Completion::Return(_) => code,
+        }
     }
 
     /// Read a whole file through the broker.
@@ -245,7 +294,7 @@ impl<H: Host> Runtime<H> {
             Ok(()) => Ok(None),
             Err(InitError::Exit(code)) => Ok(Some(code)),
             Err(InitError::Failed(name)) => {
-                eprintln!("minwine: {name}: DllMain failed during process initialization");
+                self.log(&format!("{name}: DllMain failed during process initialization"));
                 Ok(Some(NtStatus::DLL_INIT_FAILED.to_raw()))
             }
             Err(InitError::Host(e)) => Err(e),
@@ -320,7 +369,7 @@ impl<H: Host> Runtime<H> {
             return status(NtStatus::NOT_IMPLEMENTED);
         };
         match nr.desc().class {
-            Class::Broker => match self.gw.call(self.ctx, &call) {
+            Class::Broker => match self.gw_call(&call) {
                 Completion::Return(s) => status(s),
                 Completion::ExitProcess(code) => GateResult::Exit(code),
             },
@@ -350,7 +399,7 @@ impl<H: Host> Runtime<H> {
                 Ok(None) => status(NtStatus::SUCCESS),
                 Ok(Some(code)) => GateResult::Exit(code),
                 Err(e) => {
-                    eprintln!("minwine: process shutdown: {e}");
+                    self.log(&format!("process shutdown: {e}"));
                     status(NtStatus::INTERNAL_ERROR)
                 }
             },
@@ -363,7 +412,7 @@ impl<H: Host> Runtime<H> {
             LocalRequest::FailClosedThunk { id } => {
                 let name = lock(&self.modules).thunk_name(id).map(str::to_string);
                 let name = name.unwrap_or_else(|| format!("unknown import thunk {id}"));
-                eprintln!("minwine: {name} is not implemented: terminating with STATUS_NOT_IMPLEMENTED");
+                self.log(&format!("{name} is not implemented: terminating with STATUS_NOT_IMPLEMENTED"));
                 self.terminate(NtStatus::NOT_IMPLEMENTED)
             }
             LocalRequest::QuerySystemTime { time_out } => {
@@ -394,7 +443,7 @@ impl<H: Host> Runtime<H> {
     /// `NtTerminateProcess(-1, code)` would.
     fn terminate(&self, code: NtStatus) -> GateResult {
         let call = RawCall::new(Sysno::NtTerminateProcess, &[Handle::CURRENT_PROCESS.0, code.to_raw() as u64]);
-        match self.gw.call(self.ctx, &call) {
+        match self.gw_call(&call) {
             Completion::ExitProcess(c) => GateResult::Exit(c),
             Completion::Return(_) => GateResult::Exit(code.to_raw()),
         }
@@ -432,7 +481,7 @@ impl<H: Host> Runtime<H> {
                 Err(r) => r,
             },
             Err(InitError::Host(e)) => {
-                eprintln!("minwine: {e}");
+                self.log(&e.to_string());
                 status(NtStatus::INTERNAL_ERROR)
             }
         }
@@ -449,7 +498,7 @@ impl<H: Host> Runtime<H> {
             Ok(()) | Err(InitError::Failed(_)) => Ok(()),
             Err(InitError::Exit(code)) => Err(GateResult::Exit(code)),
             Err(InitError::Host(e)) => {
-                eprintln!("minwine: {e}");
+                self.log(&e.to_string());
                 Err(status(NtStatus::INTERNAL_ERROR))
             }
         }
@@ -485,7 +534,7 @@ impl<H: Host> Runtime<H> {
             Err(InitError::Exit(code)) => GateResult::Exit(code),
             Err(InitError::Failed(_)) => status(NtStatus::DLL_INIT_FAILED),
             Err(InitError::Host(e)) => {
-                eprintln!("minwine: {e}");
+                self.log(&e.to_string());
                 status(NtStatus::INTERNAL_ERROR)
             }
         }

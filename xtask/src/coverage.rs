@@ -568,12 +568,12 @@ pub fn check(m: &Model, strict: bool) -> Vec<String> {
             }
             continue;
         }
-        // The runtime's private Local calls are no Windows name (D54): they
-        // must be Local and must not be exported by our ntdll.
+        // The runtime's private calls have no Windows name (D54): Local
+        // (thunks) or Broker (diagnostics, process start; D65), but never
+        // exported by our ntdll.
         if d.name.starts_with("Minwine") {
-            let exported = m.guest.get("ntdll.dll").is_some_and(|g| g.exports.contains_key(d.name));
-            if d.class != nt_types::Class::Local || exported {
-                errs.push(format!("nt-types: {} is not a private Local call", d.name));
+            if m.guest.get("ntdll.dll").is_some_and(|g| g.exports.contains_key(d.name)) {
+                errs.push(format!("nt-types: {} is a private call but our ntdll exports it", d.name));
             }
             continue;
         }

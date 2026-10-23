@@ -17,8 +17,14 @@ dependencies = [
 name = "cli"
 version = "0.0.0"
 dependencies = [
+ "broker",
+ "gateway",
+ "guest-mem",
+ "nt-abi",
+ "nt-types",
  "pe",
  "runtime",
+ "sys",
 ]
 
 [[package]]
@@ -29,6 +35,7 @@ dependencies = [
  "guest-mem",
  "nt-abi",
  "nt-types",
+ "sys",
 ]
 
 [[package]]

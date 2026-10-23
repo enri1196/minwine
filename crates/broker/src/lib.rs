@@ -16,6 +16,9 @@
 //! `NtQueryAttributesFile`, `NtDeleteFile`, `NtFlushBuffersFile`,
 //! `NtQueryVolumeInformationFile`, byte-range locks; `NtDuplicateObject`,
 //! `NtQueryObject` and `NtSetInformationObject` ([`objects`]).
+//!
+//! M5: the runtime's own calls, `MinwineLog` ([`diag`]) and
+//! `MinwineProcessStarted` (D65, D66).
 
 use std::io::{Read, Write};
 
@@ -23,6 +26,7 @@ use nt_abi::{CreateFile, NtReply, NtRequest, Output};
 use nt_types::file::{access as acc, info_class, options as opt};
 use nt_types::{Handle, NtStatus};
 
+pub mod diag;
 pub mod files;
 pub mod handles;
 mod info;
@@ -30,6 +34,7 @@ mod objects;
 pub mod policy;
 pub mod vfs;
 
+pub use diag::Diagnostics;
 pub use handles::{Access, FileObject, HandleTable, Object, StdStream};
 pub use policy::{AllowAll, Policy, Request};
 pub use vfs::{NtPath, Roots, Vfs};
@@ -136,8 +141,11 @@ pub struct Broker {
     process_id: u64,
     main_thread_id: u64,
     peb: u64,
+    /// `MinwineProcessStarted` has been accepted (once, D65).
+    started: bool,
     /// `ProcessCookie`, for `RtlEncodePointer`.
     cookie: u32,
+    diagnostics: Diagnostics,
     ids: files::FileIds,
     locks: Vec<files::Lock>,
 }
@@ -167,16 +175,24 @@ impl Broker {
             process_id,
             main_thread_id,
             peb: 0,
+            started: false,
             cookie: 0,
+            diagnostics: Diagnostics::stderr(),
             ids: files::FileIds::default(),
             locks: Vec::new(),
         }
     }
 
-    /// Process setup: the process's pointer-encoding cookie. Not reachable
-    /// from guest calls.
+    /// Process setup: the process's pointer-encoding cookie, made by the
+    /// broker before the guest starts (D65). Not reachable from guest
+    /// calls.
     pub fn set_cookie(&mut self, cookie: u32) {
         self.cookie = cookie;
+    }
+
+    /// Where `MinwineLog` messages go (the broker's stderr by default).
+    pub fn set_diagnostics(&mut self, d: Diagnostics) {
+        self.diagnostics = d;
     }
 
     /// The exit status recorded by `NtTerminateProcess`, if any.
@@ -198,10 +214,9 @@ impl Broker {
         self.main_thread_id
     }
 
-    /// Process setup, before guest code runs: where the PEB is, for
-    /// `ProcessBasicInformation`. Not reachable from guest calls (D40).
-    pub fn set_peb(&mut self, peb: u64) {
-        self.peb = peb;
+    /// The PEB `MinwineProcessStarted` reported (0 before it).
+    pub fn peb(&self) -> u64 {
+        self.peb
     }
 
     /// Close a handle the guest never received (see
@@ -312,6 +327,11 @@ impl Broker {
                 info::query_system(self, class, length, buffer.addr())
                     .map(|data| query_reply(buffer.addr(), data, return_length))
             }
+            NtRequest::Log { message } => {
+                self.diagnostics.message(&message);
+                Ok(NtReply::Status(NtStatus::SUCCESS))
+            }
+            NtRequest::ProcessStarted { peb } => self.process_started(peb),
         };
         r.unwrap_or_else(NtReply::Status)
     }
@@ -335,6 +355,18 @@ impl Broker {
         // wrong object type, and anything else is invalid.
         self.handles.get(process)?;
         Err(NtStatus::OBJECT_TYPE_MISMATCH)
+    }
+
+    /// `MinwineProcessStarted`: where the PEB is, for
+    /// `ProcessBasicInformation`. Accepted once; guest code calling it
+    /// again gets `STATUS_ACCESS_DENIED` (D65).
+    fn process_started(&mut self, peb: u64) -> Result<NtReply, NtStatus> {
+        if self.started {
+            return Err(NtStatus::ACCESS_DENIED);
+        }
+        self.started = true;
+        self.peb = peb;
+        Ok(NtReply::Status(NtStatus::SUCCESS))
     }
 
     fn close(&mut self, handle: Handle) -> Result<NtReply, NtStatus> {

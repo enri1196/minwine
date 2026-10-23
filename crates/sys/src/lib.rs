@@ -17,6 +17,9 @@
 //! - [`fs`]: `openat2` beneath a directory fd, directory listing and
 //!   `mkdirat`, for the broker's virtual FS (M3).
 //!
+//! - [`ring`]: the shared ring memfd between broker and guest child, its
+//!   atomics and futexes, and the process side: fork, exec, pidfd (M5).
+//!
 //! Planned, by milestone (plan §5):
 //! - M9: `seccomp`, `sud` (Syscall User Dispatch), `rlimit`, `namespaces`.
 
@@ -28,5 +31,6 @@ pub mod fs;
 pub mod gate;
 pub mod mm;
 pub mod process_vm;
+pub mod ring;
 pub mod signals;
 pub mod thread;

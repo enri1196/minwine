@@ -11,6 +11,7 @@ nt-types.workspace = true
 nt-abi.workspace = true
 guest-mem.workspace = true
 broker.workspace = true
+sys.workspace = true
 
 [lints]
 workspace = true

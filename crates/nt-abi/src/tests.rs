@@ -566,3 +566,28 @@ mod local_calls {
         assert_eq!(d(Sysno::NtQueryPerformanceCounter, &[BASE, BASE + 1]), Err(NtStatus::DATATYPE_MISALIGNMENT));
     }
 }
+
+#[test]
+fn minwine_log_copies_a_bounded_message() {
+    let m = mem();
+    let log = |p: u64, n: u64| d(RawCall::new(Sysno::MinwineLog, &[p, n]), &m);
+    assert_eq!(log(BUF, 5), Ok(NtRequest::Log { message: b"hello".to_vec() }));
+    assert_eq!(log(0, 0), Ok(NtRequest::Log { message: Vec::new() }), "an empty message reads nothing");
+    // The length is a ULONG: the upper half of the register is ignored.
+    assert_eq!(log(BUF, 0xFFFF_FFFF_0000_0002), Ok(NtRequest::Log { message: b"he".to_vec() }));
+    assert_eq!(log(NAME, MAX_LOG_LEN as u64).map(|_| ()), Ok(()));
+    assert_eq!(log(NAME, MAX_LOG_LEN as u64 + 1), Err(NtStatus::INVALID_PARAMETER), "huge length");
+    assert_eq!(log(0, 4), Err(NtStatus::ACCESS_VIOLATION), "null");
+    assert_eq!(log(BUF + 8, 16), Err(NtStatus::ACCESS_VIOLATION), "past the mapping");
+    assert_eq!(log(u64::MAX - 2, 8), Err(NtStatus::ACCESS_VIOLATION), "wrapping");
+    assert_eq!(d(RawCall::new(Sysno::MinwineLog, &[BUF]), &m), Err(NtStatus::INVALID_PARAMETER), "wrong argc");
+}
+
+#[test]
+fn minwine_process_started_takes_the_peb() {
+    let m = mem();
+    let c = RawCall::new(Sysno::MinwineProcessStarted, &[0x7000_0000]);
+    assert_eq!(d(c, &m), Ok(NtRequest::ProcessStarted { peb: 0x7000_0000 }));
+    let c = RawCall::new(Sysno::MinwineProcessStarted, &[1, 2]);
+    assert_eq!(d(c, &m), Err(NtStatus::INVALID_PARAMETER), "wrong argc");
+}

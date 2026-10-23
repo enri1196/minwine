@@ -44,8 +44,8 @@ jobs:
       - run: cargo xtask guest-progs
       # Runs the cases whose `since` milestone is implemented under
       # `minwine run --unsandboxed` and compares them with the committed
-      # goldens (D34).
-      - run: cargo xtask conformance
+      # goldens (D34), under both gateways, which must agree (D66).
+      - run: cargo xtask conformance --gateway both
       - name: Coverage of the test programs
         run: cargo xtask api-status --corpus target/guest-progs
 

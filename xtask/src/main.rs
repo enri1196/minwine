@@ -33,7 +33,10 @@ Builds
   guest-dlls [--release]                      build guest-dlls/ into target/guest/system32/
   guest-progs                                 build tests/guest-progs/*.c with $MINGW_CC
   oracle [--wine <path>] [case...]            record golden outputs under Wine
-  conformance [case...]                       run the cases under minwine and compare with the goldens
+  conformance [--gateway inproc|ring|both] [case...]
+                                              run the cases under minwine (both gateways by default)
+                                              and compare with the goldens
+  bench [--gateway inproc|ring|both]          ns per call of a trivial and a small-I/O broker call (D66)
 
 Checks
   check-lints                                 unsafe-code lint levels of every crate
@@ -166,7 +169,16 @@ fn main() -> ExitCode {
             let wine = take_value(&mut args, "--wine");
             oracle::run(&root, wine, &args)
         }
-        "conformance" => conformance::run(&root, &args),
+        "conformance" => {
+            let g = take_value(&mut args, "--gateway")
+                .map_or(Ok(conformance::Gateways::Both), |g| conformance::Gateways::parse(&g));
+            g.and_then(|g| conformance::run(&root, g, &args))
+        }
+        "bench" => {
+            let g = take_value(&mut args, "--gateway")
+                .map_or(Ok(conformance::Gateways::Both), |g| conformance::Gateways::parse(&g));
+            g.and_then(|g| no_more(&args).and_then(|()| conformance::bench(&root, g)))
+        }
         "apiset-table" => {
             let check = take_flag(&mut args, "--check");
             no_more(&args).and_then(|()| if check { apisets::check(&root) } else { apisets::write(&root) })

@@ -12,7 +12,7 @@ numbers. Never renumber or reuse a number. `cargo xtask api-status --check`
 verifies that every `Nt*` name is a real syscall of 10.0.19045, that
 every `Ldr*` name (the loader's `Local` calls, D47) is an ntdll export, and
 that a `Minwine*` name (a runtime-private call with no Windows counterpart,
-D54) is `Local` and not exported by our ntdll.
+D54, D65) is not exported by our ntdll; it may be `Local` or `Broker`.
 
 | nr | syscall | class | argc |
 |---:|---|---|---:|
@@ -53,10 +53,21 @@ D54) is `Local` and not exported by our ntdll.
 | 35 | NtSetInformationObject | Broker | 4 |
 | 36 | NtLockFile | Broker | 10 |
 | 37 | NtUnlockFile | Broker | 5 |
+| 38 | MinwineLog | Broker | 2 |
+| 39 | MinwineProcessStarted | Broker | 1 |
 
 `MinwineFailClosedThunk(id)` is what a fail-closed thunk calls: the runtime
 logs the function's name and terminates the process with
 `STATUS_NOT_IMPLEMENTED` (D54). It never returns.
+
+`MinwineLog(Message, Length)` is the runtime's diagnostic line: at most
+512 bytes (`Length` is a `ULONG`; more is `STATUS_INVALID_PARAMETER`),
+printed by the broker as `minwine[guest]: ...` with control characters
+escaped, at most 64 per process (D66, D67).
+`MinwineProcessStarted(Peb)` tells the broker where the PEB is, for
+`ProcessBasicInformation`; it is accepted once, then
+`STATUS_ACCESS_DENIED` (D65). Guest code can make both calls; neither
+gives it anything it could not do already.
 
 `api/STATUS.md` regenerates this table from the code; if the two disagree,
 the code wins.
@@ -89,14 +100,15 @@ are free (D36). `NtQueryVirtualMemory` refuses addresses at or above the end
 of the guest range, which `SystemBasicInformation` reports as the highest
 user address (D42).
 
-## Process entry (M2 to M4)
+## Process entry (M2 to M5)
 
 - GS base = the TEB. `gs:[0x30]` is `NtTib.Self`, and `gs:[0x60]` is the
   PEB.
 - `ClientId` is synthetic and assigned by the broker: process 8, main
-  thread 12. Ids are multiples of 4 in one namespace for processes and
-  threads, never 0 or 4, and never host pids or tids (D37, D40).
-  `NtQueryInformationProcess` reports the same process id.
+  thread 12, passed to the runtime in the bootstrap (D65). Ids are
+  multiples of 4 in one namespace for processes and threads, never 0 or
+  4, and never host pids or tids (D37, D40). `NtQueryInformationProcess`
+  reports the same process id.
 - ntdll.dll is always loaded. The exe's static imports are bound against
   DLLs from `C:\app`, then `C:\Windows\System32`; API set hosts come
   from System32 (D55). A missing export binds to a fail-closed thunk, and
@@ -113,7 +125,9 @@ user address (D42).
 - Returning from the entry point exits the process with the returned
   value after `LdrShutdownProcess` (D55), and so does `ExitProcess`
   (`RtlExitUserProcess`). `NtTerminateProcess(-1, status)` exits with its
-  status at once, with no detach.
+  status at once, with no detach. Every orderly exit reaches the broker as
+  an `NtTerminateProcess`, which the runtime sends itself when the guest
+  did not (D66).
 - Guest stack: a `SizeOfStackReserve` reservation (rounded up to 64 KiB, at
   most 1 GiB), fully committed except the lowest page, which stays
   `PROT_NONE` as the guard page. `StackBase` is the top, `StackLimit` is the
@@ -123,6 +137,36 @@ user address (D42).
   directory; each module's `_tls_index` holds its index (D55).
 - An unhandled fault exits with `0xC0000005` (SIGSEGV/SIGBUS), `0xC000001D`
   (SIGILL) or `0xC0000094` (SIGFPE), until M7 (D38).
+
+## The ring (M5)
+
+Under `--gateway=ring` (the default) the guest runs in a child process,
+`minwine __guest`, which talks to the broker through a sealed memfd on
+fd 3 (D63, D64, D67). It lies outside the guest range, so guest pointers
+into it fail like any other non-guest address, but guest code can find
+and write it: the broker trusts nothing in it. `sys::ring` is the source
+of truth for the offsets.
+
+```text
+page 0, header      0x00 magic "MWRN"  0x04 version (1)  0x08 slot count (256)
+                    0x0C slot size (4096)  0x10 bootstrap offset (u64)
+                    0x18 bootstrap length
+                    0x40 exit record: 0x40 state (1 = written, last)
+                    0x44 kind (1 fault, 2 runtime error, 3 panic)
+                    0x48 exit code  0x4C signal  0x50 RIP  0x58 fault address
+                    0x60 message length  0x80 message (256 bytes)
+page 1 + i, slot i  0x00 req_seq  0x04 resp_seq (u32, shared futexes)
+                    0x08 reply kind (0 return, 1 exit process)  0x0C status
+                    0x40 RawCall (136 bytes)
+page 257 ...        bootstrap: process id, main thread id, processor
+                    count (u32 each), file name, arguments, environment
+                    (u32-length-prefixed UTF-8; counts as u32)
+```
+
+A call on a slot: write the `RawCall`, set `req_seq` to the next number
+(the first is 1), wait for `resp_seq` to reach it, read kind and status.
+Any other change of `req_seq` is a protocol violation: the broker kills
+the process, which exits with `STATUS_FAIL_FAST_EXCEPTION` (0xC0000602).
 
 ## Gate calling convention
 

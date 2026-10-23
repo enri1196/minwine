@@ -1,0 +1,128 @@
+//! Diagnostics from the guest side (D66).
+//!
+//! The guest runtime has no stderr after the split, so its messages
+//! (missing DLLs, fail-closed thunks) arrive as `MinwineLog` calls, and its
+//! fatal errors in the ring's exit record. Both are guest-controlled text:
+//! from M9 the runtime is as untrusted as the guest. So every line is
+//! printed as `minwine[guest]: ...`, distinct from the broker's own
+//! `minwine: ...` lines, with control characters and invalid UTF-8
+//! escaped, so a message can neither forge a second line nor send a
+//! terminal escape sequence. The number of messages is capped.
+
+use std::io::Write;
+
+/// The prefix of every guest diagnostic line.
+pub const PREFIX: &str = "minwine[guest]: ";
+
+/// Most `MinwineLog` messages printed per process; the next one prints a
+/// single "suppressed" line, and the rest are dropped (D67).
+pub const MAX_MESSAGES: u32 = 64;
+
+/// `bytes` as one printable line: valid UTF-8 kept, control characters
+/// (newlines included) and invalid bytes written as `\xNN`, `\u{..}` or
+/// the usual `\n`, `\t`, `\r` escapes. One trailing newline is dropped.
+pub fn sanitize(bytes: &[u8]) -> String {
+    let bytes = bytes.strip_suffix(b"\n").unwrap_or(bytes);
+    let mut out = String::with_capacity(bytes.len());
+    for chunk in bytes.utf8_chunks() {
+        for c in chunk.valid().chars() {
+            match c {
+                '\n' => out.push_str("\\n"),
+                '\t' => out.push_str("\\t"),
+                '\r' => out.push_str("\\r"),
+                '\\' => out.push_str("\\\\"),
+                c if c.is_control() || matches!(c, '\u{2028}'..='\u{202E}' | '\u{2066}'..='\u{2069}') => {
+                    out.push_str(&format!("\\u{{{:x}}}", c as u32))
+                }
+                c => out.push(c),
+            }
+        }
+        for b in chunk.invalid() {
+            out.push_str(&format!("\\x{b:02x}"));
+        }
+    }
+    out
+}
+
+/// Where guest diagnostics go, with the per-process cap.
+pub struct Diagnostics {
+    out: Box<dyn Write + Send>,
+    printed: u32,
+}
+
+impl std::fmt::Debug for Diagnostics {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Diagnostics").field("printed", &self.printed).finish_non_exhaustive()
+    }
+}
+
+impl Diagnostics {
+    pub fn new(out: Box<dyn Write + Send>) -> Self {
+        Diagnostics { out, printed: 0 }
+    }
+
+    /// The broker's own stderr.
+    pub fn stderr() -> Self {
+        Self::new(Box::new(std::io::stderr()))
+    }
+
+    /// Print one guest message, unless the cap is reached.
+    pub fn message(&mut self, bytes: &[u8]) {
+        if self.printed > MAX_MESSAGES {
+            return;
+        }
+        self.printed += 1;
+        let line = if self.printed > MAX_MESSAGES {
+            format!("{PREFIX}(further guest messages suppressed)\n")
+        } else {
+            format!("{PREFIX}{}\n", sanitize(bytes))
+        };
+        // Diagnostics are best effort: a closed stderr must not fail the
+        // guest's call.
+        let _ = self.out.write_all(line.as_bytes());
+        let _ = self.out.flush();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn sanitize_keeps_one_line() {
+        assert_eq!(sanitize(b"user32.dll is not available\n"), "user32.dll is not available");
+        assert_eq!(sanitize(b"a\nminwine: forged"), "a\\nminwine: forged");
+        assert_eq!(sanitize(b"\x1b[2J\r\t\\"), "\\u{1b}[2J\\r\\t\\\\");
+        assert_eq!(sanitize(b"caf\xc3\xa9 \xff\xfe"), "caf\u{e9} \\xff\\xfe");
+        assert_eq!(sanitize("\u{202E}x\u{2066}".as_bytes()), "\\u{202e}x\\u{2066}");
+        assert_eq!(sanitize(b""), "");
+    }
+
+    #[derive(Clone, Default)]
+    struct Capture(Arc<Mutex<Vec<u8>>>);
+    impl Write for Capture {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(b);
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn messages_are_capped() {
+        let c = Capture::default();
+        let mut d = Diagnostics::new(Box::new(c.clone()));
+        for i in 0..200 {
+            d.message(format!("m{i}").as_bytes());
+        }
+        let text = String::from_utf8(c.0.lock().unwrap().clone()).unwrap();
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines.len() as u32, MAX_MESSAGES + 1);
+        assert_eq!(lines[0], "minwine[guest]: m0");
+        assert_eq!(lines[MAX_MESSAGES as usize - 1], format!("minwine[guest]: m{}", MAX_MESSAGES - 1));
+        assert_eq!(lines[MAX_MESSAGES as usize], "minwine[guest]: (further guest messages suppressed)");
+    }
+}

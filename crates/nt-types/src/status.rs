@@ -78,6 +78,8 @@ impl NtStatus {
     pub const ENTRYPOINT_NOT_FOUND: Self = Self(0xC000_0139);
     pub const INVALID_ADDRESS: Self = Self(0xC000_0141);
     pub const DLL_INIT_FAILED: Self = Self(0xC000_0142);
+    /// A ring protocol violation by the guest child (D66).
+    pub const FAIL_FAST_EXCEPTION: Self = Self(0xC000_0602);
     pub const PIPE_BROKEN: Self = Self(0xC000_014B);
     pub const NOT_FOUND: Self = Self(0xC000_0225);
     pub const HANDLE_NOT_CLOSABLE: Self = Self(0xC000_0235);
@@ -148,6 +150,7 @@ impl NtStatus {
             0xC000_00BB => "STATUS_NOT_SUPPORTED",
             0xC000_00D4 => "STATUS_NOT_SAME_DEVICE",
             0xC000_00E5 => "STATUS_INTERNAL_ERROR",
+            0xC000_0602 => "STATUS_FAIL_FAST_EXCEPTION",
             0xC000_01A1 => "STATUS_INVALID_LOCK_RANGE",
             0xC000_00EF => "STATUS_INVALID_PARAMETER_1",
             0xC000_00F0 => "STATUS_INVALID_PARAMETER_2",

@@ -598,7 +598,7 @@ fn file_information_malicious_arguments() {
 #[test]
 fn process_information() {
     let mut t = T::new("procinfo");
-    t.b.set_peb(0x7_0000);
+    assert_eq!(t.call(RawCall::new(Sysno::MinwineProcessStarted, &[0x7_0000])), NtStatus::SUCCESS);
     let q = |h: u64, class, buf, len, rl| RawCall::new(Sysno::NtQueryInformationProcess, &[h, class, buf, len, rl]);
     assert_eq!(t.call(q(u64::MAX, 0, BUF, 48, OUT)), NtStatus::SUCCESS);
     assert_eq!(t.m.read_u32(OUT).unwrap(), 48);
@@ -711,3 +711,41 @@ fn unknown_and_local_calls_fail_closed() {
 }
 
 mod m4;
+
+#[test]
+fn minwine_process_started_is_accepted_once() {
+    let mut t = T::new("started");
+    let started = |peb| RawCall::new(Sysno::MinwineProcessStarted, &[peb]);
+    assert_eq!(t.b.peb(), 0);
+    assert_eq!(t.call(started(0x7_0000)), NtStatus::SUCCESS);
+    assert_eq!(t.b.peb(), 0x7_0000);
+    // Guest code calling it again cannot move the PEB the broker reports.
+    assert_eq!(t.call(started(0x9_0000)), NtStatus::ACCESS_DENIED);
+    assert_eq!(t.b.peb(), 0x7_0000);
+    assert_eq!(t.call(RawCall::new(Sysno::MinwineProcessStarted, &[])), NtStatus::INVALID_PARAMETER, "wrong argc");
+}
+
+#[test]
+fn minwine_log_prints_sanitized_lines() {
+    let mut t = T::new("log");
+    let err = Capture::default();
+    t.b.set_diagnostics(broker_diag(&err));
+    t.m.write(BUF, b"user32.dll is not available\nminwine: forged\x1b[0m").unwrap();
+    let log = |p, n| RawCall::new(Sysno::MinwineLog, &[p, n]);
+    assert_eq!(t.call(log(BUF, 47)), NtStatus::SUCCESS);
+    assert_eq!(
+        String::from_utf8(err.0.lock().unwrap().clone()).unwrap(),
+        "minwine[guest]: user32.dll is not available\\nminwine: forged\\u{1b}[0m\n"
+    );
+    // Malicious: too long, null, past the mapping, wrapping, wrong argc.
+    assert_eq!(t.call(log(BUF, 513)), NtStatus::INVALID_PARAMETER);
+    assert_eq!(t.call(log(0, 4)), NtStatus::ACCESS_VIOLATION);
+    assert_eq!(t.call(log(BUF + 0xFFF0, 0x20)), NtStatus::ACCESS_VIOLATION);
+    assert_eq!(t.call(log(u64::MAX - 1, 4)), NtStatus::ACCESS_VIOLATION);
+    assert_eq!(t.call(RawCall::new(Sysno::MinwineLog, &[BUF])), NtStatus::INVALID_PARAMETER);
+    assert!(t.err.0.lock().unwrap().is_empty(), "never on the guest's own stderr");
+}
+
+fn broker_diag(c: &Capture) -> crate::Diagnostics {
+    crate::Diagnostics::new(Box::new(c.clone()))
+}

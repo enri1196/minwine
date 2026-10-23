@@ -6,6 +6,7 @@ use std::io::Write;
 use std::path::PathBuf;
 
 use broker::{AllowAll, Broker, Roots, Streams, SystemInfo, Vfs};
+use gateway::InProcessGateway;
 use guest_mem::GuestMemoryExt;
 use nt_abi::Limits;
 use nt_types::layout::{GUEST_END, GUEST_START};

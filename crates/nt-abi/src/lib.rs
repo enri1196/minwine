@@ -200,7 +200,20 @@ pub enum NtRequest {
         length: i64,
         key: u32,
     },
+    /// `MinwineLog(Message, Length)`: a diagnostic line from the guest
+    /// runtime, at most [`MAX_LOG_LEN`] bytes (D66). Guest-controlled text.
+    Log {
+        message: Vec<u8>,
+    },
+    /// `MinwineProcessStarted(Peb)`: the runtime has built the process
+    /// (D65).
+    ProcessStarted {
+        peb: u64,
+    },
 }
+
+/// The longest `MinwineLog` message (D66).
+pub const MAX_LOG_LEN: usize = 512;
 
 /// Bytes to write to guest memory at copy-out.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -532,6 +545,15 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
             let (offset, length) = lock_range(mem, a[2], a[3])?;
             Ok(NtRequest::UnlockFile { file: Handle(a[0]), io_status, offset, length, key: a[4] as u32 })
         }
+        Sysno::MinwineLog => {
+            // (Message, Length: ULONG)
+            let len = a[1] as u32 as usize;
+            if len > MAX_LOG_LEN {
+                return Err(NtStatus::INVALID_PARAMETER);
+            }
+            Ok(NtRequest::Log { message: mem.read_vec(a[0], len)? })
+        }
+        Sysno::MinwineProcessStarted => Ok(NtRequest::ProcessStarted { peb: a[0] }),
         _ => Err(NtStatus::NOT_IMPLEMENTED),
     }
 }

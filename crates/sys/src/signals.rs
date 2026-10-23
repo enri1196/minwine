@@ -8,8 +8,14 @@
 //!
 //! The handler is async-signal-safe: no allocation and no locks, only
 //! `write(2)` and `_exit(2)`.
+//!
+//! In the guest child (M5) there is no stderr: the handler stores the
+//! signal, RIP, fault address and exit code in the ring's exit record
+//! instead, with plain atomic stores, and the broker prints the message
+//! (D66, [`set_exit_record`]).
 
 use std::io;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::mm::HostStack;
 
@@ -58,6 +64,16 @@ unsafe extern "C" {
     fn _exit(code: i32) -> !;
 }
 
+/// The exit record the handler fills instead of printing (0: none).
+static EXIT_RECORD: AtomicU64 = AtomicU64::new(0);
+
+/// Make the handler write faults to the exit record at `state` (the
+/// guest child). Only `crate::ring::Ring::install_fault_record` calls
+/// this, with a ring that lives for the rest of the process.
+pub(crate) fn set_exit_record(state: u64) {
+    EXIT_RECORD.store(state, Ordering::Release);
+}
+
 /// The exit status and a name for a fault signal.
 pub fn status_for(sig: i32) -> (u32, &'static str) {
     match sig {
@@ -104,6 +120,12 @@ impl Line {
     }
 }
 
+/// The message the handler prints: the broker prints the same for a
+/// fault in the exit record.
+pub fn fault_line_text(sig: i32, rip: u64, addr: u64) -> String {
+    String::from_utf8_lossy(fault_line(sig, rip, addr).as_bytes()).into_owned()
+}
+
 /// The message the handler prints.
 fn fault_line(sig: i32, rip: u64, addr: u64) -> Line {
     let (status, name) = status_for(sig);
@@ -129,6 +151,12 @@ extern "C" fn on_fault(sig: i32, info: *mut core::ffi::c_void, ctx: *mut core::f
     // SAFETY: the kernel passes a valid `ucontext_t` to an SA_SIGINFO
     // handler; the saved RIP is at this offset in glibc's layout.
     let rip = unsafe { rip_p.read_unaligned() };
+    let record = EXIT_RECORD.load(Ordering::Acquire);
+    if record != 0 {
+        crate::ring::record_fault(record, sig as u32, status_for(sig).0, rip, addr);
+        // SAFETY: _exit(2) is async-signal-safe and does not return.
+        unsafe { _exit(status_for(sig).0 as i32) }
+    }
     let line = fault_line(sig, rip, addr);
     let bytes = line.as_bytes();
     // SAFETY: `bytes` is a valid buffer of `bytes.len()` bytes; write(2) is

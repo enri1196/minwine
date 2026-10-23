@@ -73,7 +73,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 
 ## NT syscalls (gateway table)
 
-37 of 473 NT syscalls of the target build (10.0.19045) have a number in `nt-types` (506 known across all x64 builds).
+39 of 473 NT syscalls of the target build (10.0.19045) have a number in `nt-types` (506 known across all x64 builds).
 
 | nr | syscall | class | argc |
 |---:|---|---|---:|
@@ -114,3 +114,5 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | 35 | NtSetInformationObject | Broker | 4 |
 | 36 | NtLockFile | Broker | 10 |
 | 37 | NtUnlockFile | Broker | 5 |
+| 38 | MinwineLog | Broker | 2 |
+| 39 | MinwineProcessStarted | Broker | 1 |

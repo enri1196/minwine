@@ -3,8 +3,9 @@
 //! Only a [`RawCall`] crosses it. The implementation decodes the call
 //! against guest memory (copy-in), runs policy and the handler, and copies
 //! the reply out. [`InProcessGateway`] does this with a function call;
-//! `RingGateway` (M5) does the same across a process boundary, with the
-//! `RawCall` copied out of a shared ring slot before any field is read.
+//! [`ring::RingGateway`] (M5) does the same across a process boundary, with
+//! the `RawCall` copied out of a shared ring slot before any field is read,
+//! and [`ring::RingServer`] serves it in the broker with the same code.
 
 use std::sync::{Arc, Mutex};
 
@@ -14,6 +15,8 @@ use nt_abi::{Limits, NtReply};
 use nt_types::{NtStatus, RawCall};
 
 pub use broker::CallCtx;
+
+pub mod ring;
 
 /// What the guest runtime must do after a call.
 ///
@@ -54,10 +57,10 @@ impl InProcessGateway {
         Self { broker: Mutex::new(broker), mem, limits }
     }
 
-    /// Process setup by the runtime before guest code runs: reading the
-    /// client ids, recording the PEB address (D40). Guest calls never reach
-    /// this; in phase 2 the same data travels over the setup channel.
-    pub fn setup<R>(&self, f: impl FnOnce(&mut Broker) -> R) -> R {
+    /// The broker itself, for the broker side only (the exit status after
+    /// the guest is gone, tests). The runtime never reaches it: setup data
+    /// travels in the bootstrap and `MinwineProcessStarted` (D65).
+    pub fn with_broker<R>(&self, f: impl FnOnce(&mut Broker) -> R) -> R {
         let mut b = self.broker.lock().unwrap_or_else(|p| p.into_inner());
         f(&mut b)
     }
@@ -146,7 +149,7 @@ mod tests {
 
         let t = RawCall::new(Sysno::NtTerminateProcess, &[Handle::CURRENT_PROCESS.0, 42]);
         assert_eq!(gw.call(CTX, &t), Completion::ExitProcess(42));
-        assert_eq!(gw.setup(|b| b.exit_status()), Some(42));
+        assert_eq!(gw.with_broker(|b| b.exit_status()), Some(42));
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -172,7 +175,7 @@ mod tests {
         // The handle output lies in a page the guest cannot write.
         let c = RawCall::new(Sysno::NtCreateFile, &[0x7000_0000, 0xC010_0000, OA, IOSB, 0, 0, 0, 3, 0x20, 0, 0]);
         assert_eq!(gw.call(CTX, &c), Completion::Return(NtStatus::ACCESS_VIOLATION));
-        assert_eq!(gw.setup(|b| b.handles().len()), 3, "only the std handles remain");
+        assert_eq!(gw.with_broker(|b| b.handles().len()), 3, "only the std handles remain");
         assert!(dir.join("f").is_file(), "the file itself was created, as on Windows");
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -180,7 +183,7 @@ mod tests {
     #[test]
     fn setup_reads_the_client_ids() {
         let (gw, _, _, dir) = setup("ids");
-        assert_eq!(gw.setup(|b| (b.process_id(), b.main_thread_id())), (8, 12));
+        assert_eq!(gw.with_broker(|b| (b.process_id(), b.main_thread_id())), (8, 12));
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

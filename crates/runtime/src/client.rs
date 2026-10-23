@@ -1,5 +1,6 @@
 //! Broker calls the runtime makes on its own behalf: reading the exe and
-//! DLL images, and opening the current directory (D46).
+//! DLL images, opening the current directory (D46), and its diagnostics
+//! (`MinwineLog`, D66).
 //!
 //! They are ordinary `RawCall`s through the gateway, with their arguments
 //! in a scratch region of guest memory, exactly as a guest would make them.
@@ -130,6 +131,18 @@ impl Client<'_> {
         Ok(out)
     }
 
+    /// Send a diagnostic line through `MinwineLog`, cut to the broker's
+    /// limit at a character boundary.
+    pub fn log(&self, msg: &str) -> Result<(), NtStatus> {
+        let mut n = msg.len().min(nt_abi::MAX_LOG_LEN);
+        while !msg.is_char_boundary(n) {
+            n -= 1;
+        }
+        let s = self.scratch;
+        self.mem.write(s + DATA, &msg.as_bytes()[..n])?;
+        Self::ok(self.call(Sysno::MinwineLog, &[s + DATA, n as u64]))
+    }
+
     /// Open a directory for use as the current directory, as
     /// `RtlSetCurrentDirectory_U` does.
     pub fn open_directory(&self, path: &str) -> Result<Handle, NtStatus> {
@@ -174,7 +187,7 @@ mod tests {
         assert_eq!(c.read_file(r"\??\C:\work"), Err(NtStatus::FILE_IS_A_DIRECTORY));
         let h = c.open_directory(r"\??\C:\work\").unwrap();
         assert_eq!(h, Handle(16), "the first handle after the std handles");
-        assert_eq!(gw.setup(|b| b.handles().len()), 4, "read_file closed its handles");
+        assert_eq!(gw.with_broker(|b| b.handles().len()), 4, "read_file closed its handles");
         let long = format!(r"\??\C:\work\{}", "x".repeat(4000));
         assert_eq!(c.open(&long, access::FILE_GENERIC_READ, 0), Err(NtStatus::NAME_TOO_LONG));
         std::fs::remove_dir_all(dir).unwrap();

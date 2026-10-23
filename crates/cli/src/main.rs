@@ -1,12 +1,15 @@
 //! `minwine`: run or inspect Windows x64 console programs.
 //!
 //! Until M9 is complete nothing here is a sandbox, so `run` refuses to start
-//! without `--unsandboxed` (plan §1). From M3, `run` loads ntdll and the
-//! exe (imports from `C:\Windows\System32` only, no static TLS) and runs
-//! it in this process, with the broker behind the in-process gateway.
+//! without `--unsandboxed` (plan §1). `run` runs the exe in a guest child
+//! behind the ring gateway (M5, the default), or in this process behind
+//! the in-process gateway (`--gateway=inproc`). The child is this binary
+//! again, started as `minwine __guest` ([`ring`]).
 
 use std::path::PathBuf;
 use std::process::ExitCode;
+
+mod ring;
 
 const USAGE: &str = "\
 usage:
@@ -14,6 +17,9 @@ usage:
               [--work-dir DIR] [--system32 DIR] <app.exe> [args...]
   minwine inspect <image>
   minwine --version
+
+--gateway=ring (the default) runs the guest in a child process; inproc
+runs it in this process.
 
 C:\\work is a fresh temporary directory, removed on exit unless --keep is
 given, or DIR with --work-dir (kept). C:\\Windows\\System32 is DIR with
@@ -47,6 +53,8 @@ enum Command {
     Inspect(PathBuf),
     Version,
     Help,
+    /// The guest child (D63); not for users.
+    Guest,
 }
 
 fn parse_args(argv: &[String]) -> Result<Command, String> {
@@ -54,6 +62,7 @@ fn parse_args(argv: &[String]) -> Result<Command, String> {
     match it.next().map(String::as_str) {
         None | Some("-h" | "--help" | "help") => Ok(Command::Help),
         Some("--version" | "-V") => Ok(Command::Version),
+        Some("__guest") if argv.len() == 1 => Ok(Command::Guest),
         Some("inspect") => match (it.next(), it.next()) {
             (Some(p), None) => Ok(Command::Inspect(PathBuf::from(p))),
             _ => Err("inspect takes exactly one path".into()),
@@ -61,7 +70,7 @@ fn parse_args(argv: &[String]) -> Result<Command, String> {
         Some("run") => {
             let mut o = RunOpts {
                 unsandboxed: false,
-                gateway: GatewayKind::InProc,
+                gateway: GatewayKind::Ring,
                 env: Vec::new(),
                 keep: false,
                 work_dir: None,
@@ -111,6 +120,17 @@ fn load(path: &PathBuf) -> Result<pe::Image, String> {
 }
 
 fn run(o: RunOpts) -> ExitCode {
+    // This binary as it started: the guest child execs it (D63).
+    let self_exe = match o.gateway {
+        GatewayKind::Ring => match sys::ring::process::open_self_exe() {
+            Ok(fd) => Some(fd),
+            Err(e) => {
+                eprintln!("minwine: opening /proc/self/exe: {e}");
+                return ExitCode::FAILURE;
+            }
+        },
+        GatewayKind::InProc => None,
+    };
     if !o.unsandboxed {
         eprintln!(
             "minwine: refusing to run: the sandbox is not implemented yet (plan M9).\n\
@@ -119,10 +139,6 @@ fn run(o: RunOpts) -> ExitCode {
         return ExitCode::from(2);
     }
     eprintln!("minwine: WARNING: running without a sandbox");
-    if o.gateway == GatewayKind::Ring {
-        eprintln!("minwine: --gateway=ring is not implemented yet (plan M5)");
-        return ExitCode::from(3);
-    }
     if !o.exe.is_file() {
         eprintln!("minwine: {}: not a file", o.exe.display());
         return ExitCode::FAILURE;
@@ -157,7 +173,22 @@ fn run(o: RunOpts) -> ExitCode {
         system32,
         work_dir: work.path.clone(),
     };
-    let r = runtime::run(cfg);
+    let r = match &self_exe {
+        Some(exe) => {
+            // The broker survives the guest, so the work directory goes even
+            // after a crash (D66).
+            let r = ring::run_broker(&cfg, exe);
+            drop(work);
+            return match r {
+                Ok(code) => std::process::exit(code),
+                Err(e) => {
+                    eprintln!("minwine: {e}");
+                    ExitCode::FAILURE
+                }
+            };
+        }
+        None => runtime::run(cfg),
+    };
     // Remove the work directory before exiting (std::process::exit runs no
     // destructors).
     drop(work);
@@ -245,6 +276,7 @@ fn main() -> ExitCode {
             }
         },
         Ok(Command::Run(o)) => run(o),
+        Ok(Command::Guest) => ring::guest_main(),
         Err(e) => {
             eprintln!("minwine: {e}\n\n{USAGE}");
             ExitCode::from(2)
@@ -299,6 +331,16 @@ mod tests {
     fn double_dash_allows_exe_names_starting_with_dashes() {
         let Command::Run(o) = p(&["run", "--", "--weird.exe"]).unwrap() else { panic!() };
         assert_eq!(o.exe, PathBuf::from("--weird.exe"));
+    }
+
+    #[test]
+    fn gateways() {
+        let Command::Run(o) = p(&["run", "a.exe"]).unwrap() else { panic!() };
+        assert_eq!(o.gateway, GatewayKind::Ring, "the default from M5 (D66)");
+        let Command::Run(o) = p(&["run", "--gateway=inproc", "a.exe"]).unwrap() else { panic!() };
+        assert_eq!(o.gateway, GatewayKind::InProc);
+        assert_eq!(p(&["__guest"]), Ok(Command::Guest));
+        assert!(p(&["__guest", "x"]).is_err(), "the guest mode takes no arguments");
     }
 
     #[test]

@@ -13,6 +13,12 @@ path = "src/main.rs"
 [dependencies]
 pe.workspace = true
 runtime.workspace = true
+broker.workspace = true
+gateway.workspace = true
+guest-mem.workspace = true
+nt-abi.workspace = true
+nt-types.workspace = true
+sys.workspace = true
 
 [lints]
 workspace = true

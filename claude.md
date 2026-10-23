@@ -136,8 +136,9 @@ cargo xtask check-guest-binaries       # ntdll imports nothing; exports == expor
 cargo xtask check-guest-unsafe
 cargo xtask guest-progs                # tests/guest-progs/*.c; headers `// level:`, `// output: dll`, `// link:`, `// cflags:`
 cargo xtask oracle <case>              # record golden output under Wine (through the launcher, D41)
-cargo xtask conformance [case...]      # run cases (`since` <= done milestone) under minwine, diff with goldens
-cargo run -p cli -- run --unsandboxed <exe>   # DLLs from the exe's directory, then target/guest/system32
+cargo xtask conformance [--gateway inproc|ring|both] [case...]   # run cases (`since` <= done milestone), diff with goldens; both gateways by default
+cargo xtask bench                      # ns per broker call under each gateway (needs guest-dlls, guest-progs)
+cargo run -p cli -- run --unsandboxed [--gateway=inproc] <exe>   # DLLs from the exe's directory, then target/guest/system32; ring by default
 cd fuzz && cargo fuzz run --debug-assertions nt_decode -- -max_total_time=600   # the RawCall decoders
 cargo run -p cli -- inspect <image>
 ```
@@ -172,6 +173,11 @@ cargo run -p cli -- inspect <image>
   behaviour disagree, follow Windows and record the difference in
   `docs/decisions.md`. Keep such cases out of goldens; functions Wine
   lacks go in an `oracle = no` self-checking case (D49).
+- **The runtime has no stderr under the ring gateway (M5).** It runs in
+  the guest child, whose fds 0 to 2 are `/dev/null`. Report through
+  `Runtime::log` (`MinwineLog`, printed as `minwine[guest]: ...`), or the
+  ring's exit record for fatal errors; never `eprintln!` in `runtime`
+  (D66, D67).
 - **Guest programs print, they don't compute addresses.** Goldens must not
   contain addresses, pids, host paths or Wine's own environment variables
   (`SystemRoot` differs, D41). Print comparisons ("matches: yes") instead.

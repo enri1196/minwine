@@ -60,6 +60,8 @@ pub trait ModuleEnv {
     /// Run `f` on the VA manager. Not called while a broker call is in
     /// progress, so implementations may lock.
     fn vm<R>(&mut self, f: impl FnOnce(&mut Vm<Self::H>) -> R) -> R;
+    /// A diagnostic line for the broker (`MinwineLog`, D66).
+    fn log(&mut self, _msg: &str) {}
 }
 
 /// Where a DLL named without a path is looked for.
@@ -503,7 +505,7 @@ impl Modules {
                 Ok(b)
             })
             .map_err(|err| RunError::Vm { what: "synthesized module", err })?;
-        eprintln!("minwine: {key} is not available; its functions fail closed");
+        env.log(&format!("{key} is not available; its functions fail closed"));
         let path = format!(r"C:\Windows\System32\{key}");
         self.register(env, key, &path, base, size, None, false, true, Vec::new(), None, Vec::new(), added)?;
         self.table.insert(Module::mock(key, base, pe::Exports::default()))?;
