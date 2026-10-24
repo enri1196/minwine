@@ -403,14 +403,23 @@ impl Drop for HostStack {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use std::sync::Once;
 
     /// The range the tests claim: the same as the real guest range, so
     /// tests in this binary agree with each other.
     pub(crate) const TEST_START: u64 = 0x1_0000;
     pub(crate) const TEST_END: u64 = 0x4000_0000_0000;
 
+    /// Claim the range once for the whole test binary. The claim reads
+    /// `/proc/self/maps`, and tests run in parallel: without this `Once`, a
+    /// second caller could read the maps after another test had claimed the
+    /// range and mapped a guest page, and fail with `Occupied` even though
+    /// the range was free when it started.
     pub(crate) fn claim() {
-        claim_guest_range(TEST_START, TEST_END).expect("guest range free in the test process");
+        static CLAIM: Once = Once::new();
+        CLAIM.call_once(|| {
+            claim_guest_range(TEST_START, TEST_END).expect("guest range free in the test process");
+        });
     }
 
     #[test]
