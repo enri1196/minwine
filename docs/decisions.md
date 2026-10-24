@@ -870,3 +870,128 @@ The trivial call is 85% faster, far past the 30% bar, so the spin stays. The ben
 **What the goldens settled** (D74: the exact statuses come from the oracle). `ResumeThread` of a thread that has ended succeeds and returns 0; suspending one fails. Creating an object under a name that exists with another type is `STATUS_OBJECT_NAME_COLLISION` without `OBJ_OPENIF` and `STATUS_OBJECT_TYPE_MISMATCH` with it. `RtlTryEnterCriticalSection` returns a full `ULONG`, since kernel32's `TryEnterCriticalSection` forwards to it. An environment's `FinalizationCallback` runs after every callback of the object, not once when it is freed. A one-shot pool timer still reports itself set after it fired. Where the pinned Wine differs from Windows (`SetThreadpoolWaitEx` and `SetThreadIdealProcessorEx` are stubs there, its thread description functions return `HRESULT_FROM_NT(STATUS_SUCCESS)`, it lacks `MutantOwnerInformation`, and it accepts a bad wait type, a duplicate in a wait-all, a short `ThreadBasicInformation` and an unknown thread class), `m6_selfcheck` checks the documented Windows result instead (D49).
 
 **Conformance.** `cargo xtask conformance` gains `--repeat N`, for the exit criterion of 1000 runs in a row. Every run also fails if a process outlives it: once minwine exits, nothing may still have the case's work directory as its working directory (the guest child inherits it). This is how "process exit with threads running leaves nothing behind" is checked, for every case.
+
+## D76. Host signals become guest exceptions (decided before M7)
+
+Answered by the user. This replaces D38's stopgap for faults in guest code; faults anywhere else stay fatal.
+
+- **Which faults are the guest's.** The handler in `sys` dispatches a fault as an exception only if all of these hold, and otherwise takes the fatal path:
+  - the thread is a registered guest thread, armed with ntdll's `KiUserExceptionDispatcher`;
+  - `IN_HOST` (D75) is false;
+  - RIP lies in the guest range (D26);
+  - the thread is not already delivering an exception.
+
+  RIP outside the guest range covers the gate assembly, the runtime and the park handler.
+- **Building the exception.** On the sigaltstack, the handler converts the ucontext into a `CONTEXT` and an `EXCEPTION_RECORD`. The FXSAVE part of the signal frame has the layout of `XMM_SAVE_AREA32`, and Linux's user CS and SS (0x33, 0x2B) are Windows' values. It writes both **on the guest stack** below the faulting RSP, in Windows' layout: the `CONTEXT` at the new RSP, the record at RSP+0x4F0, then a machine frame with the fault's RIP and RSP. The exact offsets go in `docs/abi.md` when built.
+- **Resuming.** The handler sets the ucontext's RIP to `KiUserExceptionDispatcher` and its RSP to that frame, clears DF, and returns through `sigreturn`. Guest handlers therefore never run on the alternate stack or inside a signal handler, and the kernel restores the signal mask. The runtime finds `KiUserExceptionDispatcher` among ntdll's exports, as it finds `RtlUserThreadStart`. A thread without it gets the fatal path.
+- **`KiUserExceptionDispatcher`** is assembly in ntdll whose unwind info pushes the machine frame (`.seh_pushframe`), so every unwinder walks from it to the faulting frame. It calls `RtlDispatchException`. If that handles the exception, it calls `RtlRestoreContext`; otherwise it calls `NtRaiseException(record, context, FALSE)` (D78).
+- **A bad guest stack.** Writing the frame can fault, for example when RSP is unmapped, read-only or in the guard page. The handler is installed with `SA_NODEFER` and sets a per-thread "delivering" flag until `sigreturn`, so a second fault in the handler takes the fatal path with the first fault's code. The handler does not probe with `process_vm_writev` against its own pid, because M9's allowlist must not contain it.
+- **The mapping:**
+
+  | host signal | exception |
+  |---|---|
+  | SIGSEGV, SIGBUS | `STATUS_ACCESS_VIOLATION`; `ExceptionInformation` is {0 read, 1 write, 8 execute} from the page-fault error code (`REG_ERR`), then the address; a general-protection fault (`SI_KERNEL`) reports the address as all ones, as Windows does |
+  | SIGSEGV from `hlt`, `cli`, `in`, `out` and the like | `STATUS_PRIVILEGED_INSTRUCTION`, decoded from the bytes at RIP |
+  | SIGSEGV from `int 0x29` (`__fastfail`) | no dispatch: the process exits with `STATUS_STACK_BUFFER_OVERRUN` (0xC0000409), as Windows' fast fail bypasses every handler |
+  | SIGILL | `STATUS_ILLEGAL_INSTRUCTION` |
+  | SIGFPE | `STATUS_INTEGER_DIVIDE_BY_ZERO` or `STATUS_INTEGER_OVERFLOW`, and the `STATUS_FLOAT_*` codes for unmasked floating-point exceptions, from `si_code` |
+  | SIGTRAP | `STATUS_BREAKPOINT` (`int3`, reported at the instruction's address as Windows does) or `STATUS_SINGLE_STEP` (the trap flag) |
+
+  The oracle settles each exact address and flag.
+- **The fatal path** is D38's and D67's: the exit record in the child, the stderr line in-process, with the code from the table. A fault in host code says "in host code" in its message: it is a minwine bug, never a guest exception.
+- **Stack overflow.** The guest stack is fully committed above a single guard page (D36), so a fault in the guard page leaves no room for an exception frame. A fault address in the thread's guard page (recorded per thread in `sys`, not read from the TEB) exits with `STATUS_STACK_OVERFLOW` (0xC00000FD) and no dispatch. Dispatching stack overflow as Windows does needs a larger guard region, which would change the stack layout in `docs/abi.md`, so it moves to later.
+- **A thread asked to park** (D72, D75) that faults parks instead of dispatching, so no guest handler runs during process exit.
+
+**Rejected.** Running the dispatcher on the alternate stack, or calling handlers from inside the signal handler: guest code would run on a host stack with the fault signal blocked, and a `longjmp` or `RtlUnwindEx` out of a handler would leave the signal frame behind.
+
+## D77. The unwinder and function lookup (decided before M7)
+
+Answered by the user.
+
+- **The logic lives in `rtl`**, `no_std` and tested on the host, generic over a small fallible memory trait. ntdll implements the trait through `ptr.rs`, and the tests use a mock. The logic covers:
+  - the unwind-code interpreter behind `RtlVirtualUnwind`;
+  - the `.pdata` binary search;
+  - the scope-table walk of `__C_specific_handler`;
+  - the dispatch and unwind loops of `RtlDispatchException` and `RtlUnwindEx`, including nested exceptions and collided unwinds.
+
+  ntdll supplies context capture and restore, and the assembly that calls handlers (`RtlpExecuteHandlerForException` and `...ForUnwind`, each with its own handler for the nested and collided cases).
+- **Hostile tables.** Unwind data is guest-controlled, so every bad input becomes an error status, never a panic or an endless loop:
+  - codes that overrun their count;
+  - unknown opcodes or versions;
+  - chained unwind info more than 32 deep;
+  - reads that fail;
+  - frames outside the TEB stack limits or misaligned;
+  - an RSP that does not grow from frame to frame;
+  - more than 4096 frames.
+
+  The dispatcher then treats the exception as unhandled, and `RtlVirtualUnwind` returns what Windows returns for a bad table. The unit tests include each of these cases.
+- **Finding a function's table.** ntdll exports `KiUserInvertedFunctionTable`, a data export in ntdll's `.data`, laid out as Windows 10's: `CurrentSize`, `MaximumSize` (512, which covers the 256-module limit of D46), `Epoch` and `Overflow`, then sorted entries of function table, image base, image size and table size. The runtime loader updates it under the loader lock on every image map and unmap, keeping `Epoch` odd while it writes. `RtlLookupFunctionEntry` and `RtlPcToFileHeader` read it without a lock and retry when the epoch changed. An exception on one thread therefore never waits for a `DllMain` that holds the loader lock on another.
+- **Dynamic tables.** `RtlAddFunctionTable`, `RtlInstallFunctionTableCallback`, the growable tables and their deletes keep a list in ntdll under an SRW lock. Lookup consults it after the inverted table misses, as Windows does.
+
+**Rejected.** Walking the PEB loader lists from ntdll: the runtime writes them under its own lock, so a concurrent load would hand an exception on another thread a torn list. A `Local` lookup call per frame would cost a gate hop for every frame unwound.
+
+## D78. No new syscalls: continuing, raising and thread contexts stay in the guest (decided before M7)
+
+Answered by the user. These calls change only the calling thread's own registers, which guest code controls anyway, so none is a `Local` or `Broker` call. M7 adds no syscall numbers and no `nt-abi` decoders.
+
+- **`RtlRestoreContext`, `NtContinue` and `NtContinueEx`** are ntdll assembly. They load the general registers, XMM0 to XMM15, MXCSR and the x87 state, then leave with `iretq`, which sets RIP, RSP and EFLAGS at once in user mode without writing below the target RSP. `RtlRestoreContext` also handles a `STATUS_LONGJUMP` record (D80) and `STATUS_UNWIND_CONSOLIDATE`. The alert argument does nothing, because there are no APCs (D74).
+- **`NtRaiseException(record, context, FirstChance)`.** With `FirstChance` TRUE it runs the same dispatch as `KiUserExceptionDispatcher`. With FALSE, which means nothing handled the exception, it logs one line through `MinwineLog` and calls `NtTerminateProcess(-1, code)`. That is what Windows does with no debugger attached.
+- **`RtlRaiseException`** captures the context, sets the exception address from its return address and dispatches. If nothing handles the exception, it makes the second-chance call. `RaiseException` (kernelbase) builds the record with at most 15 parameters and the non-continuable flag, then calls `RtlRaiseException`.
+- **`NtGetContextThread` and `NtSetContextThread`** work on the calling thread: the pseudo-handle, or a real handle whose `ThreadBasicInformation` client id is the caller's. Get returns the context as of the call's return, and set is a restore. Any other thread gets `STATUS_NOT_IMPLEMENTED`, since reading or setting another thread's context is a non-goal (plan §1). Debug registers read as zero, and setting a nonzero one is `STATUS_NOT_SUPPORTED`.
+
+## D79. Unhandled exceptions, the exit code, threads and host boundaries (decided before M7)
+
+Answered by the user.
+
+- **The Windows layout.** `RtlUserThreadStart` is rewritten in assembly with an exception handler (`.seh_handler`). This is the `__except` that ends every thread, the main one included. Its filter calls the routine registered with `RtlSetUnhandledExceptionFilter`, which kernelbase sets to `UnhandledExceptionFilter` in its `DLL_PROCESS_ATTACH`. `UnhandledExceptionFilter` calls the program's own filter, set with `SetUnhandledExceptionFilter`, which returns the previous filter and keeps it encoded as Windows does.
+  - `EXCEPTION_CONTINUE_EXECUTION` resumes the faulting context.
+  - `EXCEPTION_EXECUTE_HANDLER`, `EXCEPTION_CONTINUE_SEARCH` (the default action, since there is no debugger and no error reporting) or no filter at all, as in a program without kernelbase, all end the process.
+- **The exit.** The handler's body logs `unhandled exception 0x… at 0x…` through `MinwineLog` (so stderr comparisons drop it) and calls `NtTerminateProcess(-1, code)`. The exit code is the exception code (plan M7). As on Windows, the process gets no `DLL_PROCESS_DETACH`, and since nothing is detached, D72's parking is not needed: the broker records the status and the process ends (D67).
+- **Other threads.** Each thread already has its own alternate stack, TEB and guest stack (D71), and the handler's per-thread state lives in `sys` thread-locals. An unhandled exception in any thread ends the whole process with its code. If two threads fault at once, the first recorded status wins (D67).
+- **Host boundaries.** The runtime calls some guest code from inside a gate call: `DllMain`, TLS callbacks and FLS callbacks (D52). Above those frames lies host code, which has no unwind data. A walk that reaches a return address outside the guest range ends there, and the exception is unhandled at that point: the second chance ends the process with its code. A `longjmp` or `RtlUnwindEx` to a frame beyond a boundary finds no target and raises `STATUS_INVALID_UNWIND_TARGET`. Windows' loader may instead catch an exception raised in `DllMain`; if the oracle shows that it does, this rule is refined then.
+
+## D80. setjmp and longjmp (decided before M7)
+
+Answered by the user.
+
+- ntdll exports `_setjmp`, `_setjmpex` and `longjmp`, as Windows' x64 ntdll does. The buffer is Windows' x64 `_JUMP_BUFFER`: `Frame`, the non-volatile registers, RSP, RIP, MXCSR, the x87 control word and XMM6 to XMM15. `_setjmp(buffer, frame)` stores the frame argument, which mingw passes as `__builtin_frame_address(0)`.
+- `longjmp` with a `Frame` of zero restores the buffer directly. Otherwise it calls `RtlUnwindEx(Frame, Rip, record, value)` with a `STATUS_LONGJUMP` record whose first parameter is the buffer. Every `__finally` block and unwind handler in between runs, and `RtlRestoreContext` (D78) takes the registers from the buffer at the end.
+- M8's ucrt and vcruntime exports forward to these.
+
+## D81. Unwinding through our own Rust frames (decided before M7)
+
+Answered by the user. An exception can unwind through a guest DLL's frames to a handler above them: a C++ exception thrown from an `InitOnce` callback, a pool work item, an FLS callback or a vectored handler, caught by user code. Windows lets that happen to its own DLLs' frames, and so does minwine.
+
+- Guest DLLs keep their unwind tables. rustc emits them for Windows targets, panic=abort included, and the dispatcher needs them to unwind through ntdll's own frames.
+- Unwinding through a Rust frame skips it like a `longjmp`. **The rule:** a guest DLL holds nothing across a call into user code that must be dropped or released for correctness. A lock that a frame holds stays held, as on Windows. The callers into user code are listed in the code where they happen, and the dispatcher itself follows the rule.
+
+## D82. M7 test programs (decided before M7)
+
+Answered by the user. C++ exceptions with llvm-mingw need libc++, libc++abi and libunwind, which need about fifteen CRT symbols, and the CRT is M8.
+
+- **C SEH:** `kernel32-only` programs with `// cflags: -fms-extensions`. `__try` lowers to `__C_specific_handler`, which mingw's `libkernel32.a` imports from kernel32, a forwarder to ntdll as on Windows. A fault meant for a `__try` happens in a `noinline` function called inside it: clang does not implement asynchronous exceptions (`/EHa`), and only call sites are reliably covered.
+- **setjmp and longjmp:** mingw's import libraries carry them only for the ucrt. A checked-in `.def` for ntdll's three exports becomes an import library at `cargo xtask guest-progs` time, as the test DLLs' import libraries do.
+- **C++:** `kernel32-only` programs linked statically against libc++, libc++abi and libunwind, with a test-side shim (`tests/guest-progs/cxxrt.h`) that provides what they import over kernel32:
+  - `malloc`, `calloc` and `free` over the process heap;
+  - `abort`, `getenv`, `strcmp`, `memcpy` and `memset`;
+  - `fflush` and the `__mingw_*fprintf` functions over `WriteFile`;
+  - `___chkstk_ms`, `__guard_dispatch_icall_fptr`, and `_tls_index` from `k32.h`'s TLS directory.
+
+  This exercises the unwinder exactly as libunwind uses it (`RaiseException`, `RtlUnwindEx`, `RtlLookupFunctionEntry`, `RtlVirtualUnwind`). The programs are self-contained, so they run the same under the oracle. They move to the `crt` level when M8 brings the CRT.
+- **Cases:**
+  - `__try`/`__except`/`__finally`, including faults, `RaiseException`, nesting, filters and continued execution;
+  - vectored handlers;
+  - `setjmp`/`longjmp` through `__finally`;
+  - C++ throw and catch, rethrow and destructors, in the main thread and in a second thread;
+  - an unhandled fault in a second thread while the main thread waits, which exits with the code and runs no `DLL_PROCESS_DETACH`.
+
+  Where the pinned Wine differs from Windows, an `oracle = no` self-check covers it (D49). The unwinder's unit tests run against the mock memory, malicious unwind codes included.
+
+## D83. M7 scope defaults (decided before M7)
+
+Answered by the user.
+
+- **Extended context:** the legacy part only. `GetEnabledXStateFeatures` and `RtlGetEnabledExtendedFeatures` report x87 and SSE, so the `InitializeContext`, `CopyContext`, `LocateLegacyContext` and extended-context family works for legacy state. AVX state (`CONTEXT_XSTATE`) moves to later.
+- **Windows error reporting** (`RtlReportException`, `RtlReportExceptionEx`, `RtlWerpReportException`): wontfix.
+- **`RtlGuardCheckLongJumpTarget`** accepts every target. minwine does not enforce Control Flow Guard.
+- Dispatching stack overflow (D76), Windows' possible catching of exceptions in `DllMain` (D79), and reading or setting another thread's context (D78, plan §1) stay outside M7.

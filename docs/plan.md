@@ -263,8 +263,12 @@ Designed before starting: D69 to D74.
 - **Exit:** a multi-threaded producer/consumer test and a test of TLS plus `DLL_THREAD_ATTACH` pass 1000 times in a row.
 
 ### M7: SEH and C++ exceptions (3 to 5 weeks)
-- `.pdata` unwind tables, `RtlVirtualUnwind`, `RtlUnwindEx`, `RtlDispatchException`, `RtlRaiseException`, vectored handlers, `__C_specific_handler`, an unhandled-exception filter (exit code is the exception code), and longjmp that unwinds through `RtlUnwindEx`.
-- Host signal to exception translation (access violation, illegal instruction, divide error) replaces the M2 stopgap. Handlers run on the `sigaltstack`.
+Designed before starting: D76 to D83.
+- `.pdata` unwind tables, `RtlVirtualUnwind`, `RtlUnwindEx`, `RtlDispatchException`, `RtlRaiseException`, vectored handlers, `__C_specific_handler`, an unhandled-exception filter (exit code is the exception code), and longjmp that unwinds through `RtlUnwindEx`. The logic lives in `rtl` and is hardened against hostile unwind data. Function tables are found through ntdll's `KiUserInvertedFunctionTable`, which the runtime loader keeps up to date (D77, D80).
+- Host signal to exception translation (access violation, illegal instruction, divide error, plus breakpoint, privileged instruction and fast fail) replaces the M2 stopgap. The handler runs on the `sigaltstack` and builds the `CONTEXT` and `EXCEPTION_RECORD` on the guest stack, then resumes at `KiUserExceptionDispatcher` through `sigreturn`. A fault in host code, a fault while delivering, and a stack overflow stay fatal (D76).
+- No new syscalls. `NtContinue`, `NtRaiseException` and `Get/SetThreadContext` of the calling thread are guest-side in ntdll; another thread's context stays `STATUS_NOT_IMPLEMENTED` (D78).
+- An unhandled exception in any thread reaches `RtlUserThreadStart`'s handler and `UnhandledExceptionFilter`, then `NtTerminateProcess(-1, code)`, with no detach. A walk that reaches host code ends there, unhandled (D79). Our Rust frames may be unwound through (D81).
+- C++ tests link libc++, libc++abi and libunwind statically with a kernel32 shim until M8 (D82).
 - **Exit:** C programs using `__try/__except` and `setjmp/longjmp`, and llvm-mingw C++ programs that throw and catch exceptions, match the oracle.
 
 ### M8: C runtime and real-world console programs (4 to 6 weeks)
