@@ -1,0 +1,112 @@
+//! Interlocked singly linked lists (`SLIST_HEADER`, M6) in the x64 layout
+//! Windows 8 and later use: the first word holds the depth (16 bits) and a
+//! sequence number (48 bits, against ABA), the second the first entry's
+//! address shifted right by 4 (entries are 16-byte aligned) above 4 header
+//! bits. Every change is one `cmpxchg16b` of the whole header.
+
+use crate::ptr::{self, cas_u128};
+
+const DEPTH_MASK: u64 = 0xFFFF;
+const SEQUENCE_ONE: u64 = 1 << 16;
+const TYPE_BITS: u64 = 0xF;
+
+fn first(hi: u64) -> u64 {
+    hi & !TYPE_BITS
+}
+
+fn read(head: u64) -> (u64, u64) {
+    (ptr::load_u64(head), ptr::load_u64(head + 8))
+}
+
+/// The header word after a change of `delta` entries.
+fn next_lo(lo: u64, delta: i64) -> u64 {
+    let depth = ((lo & DEPTH_MASK) as i64 + delta) as u64 & DEPTH_MASK;
+    (lo & !DEPTH_MASK).wrapping_add(SEQUENCE_ONE) | depth
+}
+
+/// `VOID RtlInitializeSListHead(PSLIST_HEADER ListHead)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlInitializeSListHead(head: u64) {
+    ptr::store_u64(head, 0);
+    ptr::store_u64(head + 8, 0);
+}
+
+/// `PSLIST_ENTRY RtlFirstEntrySList(const SLIST_HEADER *ListHead)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlFirstEntrySList(head: u64) -> u64 {
+    first(ptr::load_u64(head + 8))
+}
+
+/// `USHORT RtlQueryDepthSList(PSLIST_HEADER ListHead)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlQueryDepthSList(head: u64) -> u16 {
+    (ptr::load_u64(head) & DEPTH_MASK) as u16
+}
+
+/// Push the chain `list..=last` (`count` entries); the previous first
+/// entry.
+fn push_list(head: u64, list: u64, last: u64, count: u64) -> u64 {
+    loop {
+        let (lo, hi) = read(head);
+        ptr::write_u64(last, first(hi));
+        let new = (next_lo(lo, count as i64), list | (hi & TYPE_BITS));
+        if cas_u128(head, (lo, hi), new).0 {
+            return first(hi);
+        }
+    }
+}
+
+/// `PSLIST_ENTRY RtlInterlockedPushEntrySList(PSLIST_HEADER ListHead, PSLIST_ENTRY ListEntry)`:
+/// the previous first entry.
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlInterlockedPushEntrySList(head: u64, entry: u64) -> u64 {
+    push_list(head, entry, entry, 1)
+}
+
+/// `PSLIST_ENTRY RtlInterlockedPushListSListEx(PSLIST_HEADER ListHead, PSLIST_ENTRY List,
+/// PSLIST_ENTRY ListEnd, ULONG Count)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlInterlockedPushListSListEx(head: u64, list: u64, last: u64, count: u32) -> u64 {
+    push_list(head, list, last, count as u64)
+}
+
+/// `PSLIST_ENTRY RtlInterlockedPushListSList(PSLIST_HEADER ListHead, PSLIST_ENTRY List,
+/// PSLIST_ENTRY ListEnd, ULONG Count)`: on x64, the same as the `Ex` form.
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlInterlockedPushListSList(head: u64, list: u64, last: u64, count: u32) -> u64 {
+    push_list(head, list, last, count as u64)
+}
+
+/// `PSLIST_ENTRY RtlInterlockedPopEntrySList(PSLIST_HEADER ListHead)`: NULL
+/// when empty.
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlInterlockedPopEntrySList(head: u64) -> u64 {
+    loop {
+        let (lo, hi) = read(head);
+        let entry = first(hi);
+        if entry == 0 {
+            return 0;
+        }
+        let next = ptr::read_u64(entry);
+        if cas_u128(head, (lo, hi), (next_lo(lo, -1), next | (hi & TYPE_BITS))).0 {
+            return entry;
+        }
+    }
+}
+
+/// `PSLIST_ENTRY RtlInterlockedFlushSList(PSLIST_HEADER ListHead)`: the
+/// whole chain, the list left empty.
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlInterlockedFlushSList(head: u64) -> u64 {
+    loop {
+        let (lo, hi) = read(head);
+        let entry = first(hi);
+        if entry == 0 {
+            return 0;
+        }
+        let depth = lo & DEPTH_MASK;
+        if cas_u128(head, (lo, hi), (next_lo(lo, -(depth as i64)), hi & TYPE_BITS)).0 {
+            return entry;
+        }
+    }
+}

@@ -1,0 +1,911 @@
+//! M6 handler tests: events, mutexes, semaphores, the named-object
+//! namespace, waits, threads and process exit with threads running. As in
+//! the M3 and M4 tests, calls go through the real decoder and copy-out over
+//! mock memory, and every handler has malicious-argument cases. Calls that
+//! block are dispatched and run on a helper thread, as the gateways do.
+
+use std::thread::sleep;
+use std::time::Duration;
+
+use nt_types::file::OBJ_CASE_INSENSITIVE;
+use nt_types::sync::thread::{self as th, basic_information as tbi};
+use nt_types::sync::{OBJ_OPENIF, event, mutant, semaphore};
+
+use super::*;
+
+// Scratch in the 64 KiB data buffer.
+const TIME: u64 = BUF + 0x100; // a LARGE_INTEGER timeout
+const PREV: u64 = BUF + 0x200; // previous counts and states
+const LIST: u64 = BUF + 0x300; // handle arrays, up to 64
+const QBUF: u64 = BUF + 0x800; // query and set buffers
+const CID: u64 = BUF + 0x900; // a CLIENT_ID
+const INFO: u64 = BUF + 0xA00; // MinwineCreateThread's thread info
+
+const LIMITS: Limits = Limits { max_io_len: 0x1_0000, max_info_len: 64 };
+
+/// A thread of the test process other than the main one.
+fn ctx(tid: u32) -> CallCtx {
+    CallCtx { pid: CTX.pid, tid }
+}
+
+fn ok(r: (NtStatus, Handle)) -> Handle {
+    assert_eq!(r.0, NtStatus::SUCCESS);
+    r.1
+}
+
+impl T {
+    /// OBJECT_ATTRIBUTES at OA naming `name`, with `attributes`.
+    fn named(&self, name: &str, attributes: u32) -> u64 {
+        self.set_name(0, name);
+        self.m.write_u32(OA + oa::ATTRIBUTES as u64, attributes).unwrap();
+        OA
+    }
+
+    /// OBJECT_ATTRIBUTES at OA without a name.
+    fn unnamed(&self) -> u64 {
+        self.m.write(OA, &[0; oa::SIZE]).unwrap();
+        self.m.write_u32(OA + oa::LENGTH as u64, oa::SIZE as u32).unwrap();
+        OA
+    }
+
+    fn handle_out(&mut self, c: RawCall) -> (NtStatus, Handle) {
+        self.m.write_u64(OUT, 0).unwrap();
+        let s = self.call(c);
+        (s, Handle(self.m.read_u64(OUT).unwrap()))
+    }
+
+    fn event_with(&mut self, access: u32, oa: u64, notification: bool, signaled: bool) -> (NtStatus, Handle) {
+        let ty = if notification { event::NOTIFICATION } else { event::SYNCHRONIZATION };
+        self.handle_out(RawCall::new(Sysno::NtCreateEvent, &[OUT, access as u64, oa, ty as u64, signaled as u64]))
+    }
+
+    fn event(&mut self, oa: u64, notification: bool, signaled: bool) -> (NtStatus, Handle) {
+        self.event_with(event::ALL_ACCESS, oa, notification, signaled)
+    }
+
+    fn mutant(&mut self, oa: u64, owned: bool) -> (NtStatus, Handle) {
+        self.handle_out(RawCall::new(Sysno::NtCreateMutant, &[OUT, mutant::ALL_ACCESS as u64, oa, owned as u64]))
+    }
+
+    fn semaphore(&mut self, oa: u64, initial: i32, maximum: i32) -> (NtStatus, Handle) {
+        let a = [OUT, semaphore::ALL_ACCESS as u64, oa, initial as u32 as u64, maximum as u32 as u64];
+        self.handle_out(RawCall::new(Sysno::NtCreateSemaphore, &a))
+    }
+
+    fn open_sync(&mut self, nr: Sysno, access: u32, oa: u64) -> (NtStatus, Handle) {
+        self.handle_out(RawCall::new(nr, &[OUT, access as u64, oa]))
+    }
+
+    /// `NtSetEvent`-style call with a previous-state output.
+    fn event_op(&mut self, nr: Sysno, h: Handle) -> (NtStatus, i32) {
+        self.m.write_u32(PREV, 0xDEAD).unwrap();
+        let s = self.call(RawCall::new(nr, &[h.0, PREV]));
+        (s, self.m.read_u32(PREV).unwrap() as i32)
+    }
+
+    fn release_mutant_as(&mut self, c: &CallCtx, h: Handle) -> (NtStatus, i32) {
+        self.m.write_u32(PREV, 0xDEAD).unwrap();
+        let s = self.call_as(c, RawCall::new(Sysno::NtReleaseMutant, &[h.0, PREV]));
+        (s, self.m.read_u32(PREV).unwrap() as i32)
+    }
+
+    fn release_semaphore(&mut self, h: Handle, count: i32) -> (NtStatus, i32) {
+        self.m.write_u32(PREV, 0xDEAD).unwrap();
+        let s = self.call(RawCall::new(Sysno::NtReleaseSemaphore, &[h.0, count as u32 as u64, PREV]));
+        (s, self.m.read_u32(PREV).unwrap() as i32)
+    }
+
+    /// `NtQuery{Event,Mutant,Semaphore}` into QBUF.
+    fn query_sync(&mut self, nr: Sysno, h: Handle, class: u32, len: u64) -> NtStatus {
+        self.m.write(QBUF, &[0xCC; 16]).unwrap();
+        self.call(RawCall::new(nr, &[h.0, class as u64, QBUF, len, 0]))
+    }
+
+    fn q32(&self, off: u64) -> u32 {
+        self.m.read_u32(QBUF + off).unwrap()
+    }
+
+    fn q64(&self, off: u64) -> u64 {
+        self.m.read_u64(QBUF + off).unwrap()
+    }
+
+    /// The timeout pointer for `t`: NULL for forever.
+    fn timeout(&self, t: Option<i64>) -> u64 {
+        match t {
+            Some(v) => {
+                self.m.write_u64(TIME, v as u64).unwrap();
+                TIME
+            }
+            None => 0,
+        }
+    }
+
+    fn wait_as(&mut self, c: &CallCtx, h: Handle, t: Option<i64>) -> NtStatus {
+        let t = self.timeout(t);
+        self.call_as(c, RawCall::new(Sysno::NtWaitForSingleObject, &[h.0, 0, t]))
+    }
+
+    /// A wait that must not block.
+    fn poll(&mut self, h: Handle) -> NtStatus {
+        self.wait_as(&CTX, h, Some(0))
+    }
+
+    fn wait_many_raw(&mut self, hs: &[Handle], all: bool, t: Option<i64>) -> RawCall {
+        for (i, h) in hs.iter().enumerate() {
+            self.m.write_u64(LIST + 8 * i as u64, h.0).unwrap();
+        }
+        let t = self.timeout(t);
+        RawCall::new(Sysno::NtWaitForMultipleObjects, &[hs.len() as u64, LIST, !all as u64, 0, t])
+    }
+
+    fn wait_many(&mut self, hs: &[Handle], all: bool, t: Option<i64>) -> NtStatus {
+        let c = self.wait_many_raw(hs, all, t);
+        self.call(c)
+    }
+
+    fn dispatch_as(&mut self, c: &CallCtx, call: RawCall) -> Handled {
+        let req = nt_abi::decode(&call, &self.m, &LIMITS).unwrap();
+        self.b.dispatch(c, req)
+    }
+
+    /// `MinwineCreateThread`: status, handle, thread id, slot.
+    fn create_thread(&mut self, flags: u32) -> (NtStatus, Handle, u32, u32) {
+        self.m.write(INFO, &[0xCC; 16]).unwrap();
+        let (s, h) = self.handle_out(RawCall::new(
+            Sysno::MinwineCreateThread,
+            &[OUT, th::ALL_ACCESS as u64, 0, flags as u64, 0x1234, INFO],
+        ));
+        (s, h, self.m.read_u64(INFO).unwrap() as u32, self.m.read_u32(INFO + 8).unwrap())
+    }
+
+    /// A thread that runs: created, and past its start gate.
+    fn running_thread(&mut self) -> (Handle, u32) {
+        let (s, h, tid, _) = self.create_thread(0);
+        assert_eq!(s, NtStatus::SUCCESS);
+        assert_eq!(
+            self.b.handle(&ctx(tid), NtRequest::ThreadStart { teb: 0x7000 }),
+            NtReply::Status(NtStatus::SUCCESS)
+        );
+        (h, tid)
+    }
+
+    fn exit_thread(&mut self, tid: u32, code: u32) -> NtReply {
+        self.b.handle(&ctx(tid), NtRequest::TerminateThread { thread: Handle::CURRENT_THREAD, exit_status: code })
+    }
+
+    fn query_thread(&mut self, h: Handle, class: u32, len: u64) -> NtStatus {
+        self.m.write(QBUF, &[0xCC; 64]).unwrap();
+        self.call(RawCall::new(Sysno::NtQueryInformationThread, &[h.0, class as u64, QBUF, len, PREV]))
+    }
+
+    fn set_thread(&mut self, h: Handle, class: u32, data: &[u8]) -> NtStatus {
+        self.m.write(QBUF, data).unwrap();
+        self.call(RawCall::new(Sysno::NtSetInformationThread, &[h.0, class as u64, QBUF, data.len() as u64]))
+    }
+
+    fn open_thread(&mut self, access: u32, pid: u64, tid: u64) -> (NtStatus, Handle) {
+        self.m.write_u64(CID, pid).unwrap();
+        self.m.write_u64(CID + 8, tid).unwrap();
+        let oa = self.unnamed();
+        self.handle_out(RawCall::new(Sysno::NtOpenThread, &[OUT, access as u64, oa, CID]))
+    }
+
+    fn file(&mut self) -> Handle {
+        std::fs::write(self._dirs.path("work/f"), b"").unwrap();
+        self.open(r"\??\C:\work\f", acc::GENERIC_READ)
+    }
+}
+
+/// A blocking call run on its own thread: still blocked after a while.
+fn spawn_blocked(b: Handled) -> std::thread::JoinHandle<Unblocked> {
+    let Handled::Block(b) = b else { panic!("the call must block, got {b:?}") };
+    let j = std::thread::spawn(move || b.run());
+    sleep(Duration::from_millis(20));
+    assert!(!j.is_finished(), "still blocked");
+    j
+}
+
+// ------------------------------------------------------------ events
+
+#[test]
+fn events_set_reset_pulse_and_query() {
+    let mut t = T::new("events");
+    let n = ok(t.event(0, true, false));
+    let s = ok(t.event(0, false, true));
+    assert_eq!(t.event_op(Sysno::NtSetEvent, n), (NtStatus::SUCCESS, 0));
+    assert_eq!(t.event_op(Sysno::NtSetEvent, n), (NtStatus::SUCCESS, 1));
+    assert_eq!(t.poll(n), NtStatus(0), "a notification event stays set");
+    assert_eq!(t.poll(n), NtStatus(0));
+    assert_eq!(t.event_op(Sysno::NtResetEvent, n), (NtStatus::SUCCESS, 1));
+    assert_eq!(t.poll(n), NtStatus::TIMEOUT);
+    assert_eq!(t.event_op(Sysno::NtPulseEvent, n), (NtStatus::SUCCESS, 0));
+    assert_eq!(t.poll(n), NtStatus::TIMEOUT, "a pulse with no waiter leaves it reset");
+    assert_eq!(t.poll(s), NtStatus(0), "a synchronization event is taken by a wait");
+    assert_eq!(t.poll(s), NtStatus::TIMEOUT);
+    assert_eq!(t.call(RawCall::new(Sysno::NtSetEventBoostPriority, &[s.0])), NtStatus::SUCCESS);
+    assert_eq!(t.query_sync(Sysno::NtQueryEvent, s, event::BASIC_INFORMATION, 8), NtStatus::SUCCESS);
+    assert_eq!((t.q32(0), t.q32(4)), (event::SYNCHRONIZATION, 1));
+    assert_eq!(t.call(RawCall::new(Sysno::NtClearEvent, &[s.0])), NtStatus::SUCCESS);
+    assert_eq!(t.query_sync(Sysno::NtQueryEvent, s, event::BASIC_INFORMATION, 8), NtStatus::SUCCESS);
+    assert_eq!(t.q32(4), 0);
+    assert_eq!(t.call(RawCall::new(Sysno::NtSetEvent, &[n.0, 0])), NtStatus::SUCCESS, "no previous state wanted");
+    assert_eq!(t.query_sync(Sysno::NtQueryEvent, n, event::BASIC_INFORMATION, 8), NtStatus::SUCCESS);
+    assert_eq!((t.q32(0), t.q32(4)), (event::NOTIFICATION, 1));
+}
+
+#[test]
+fn event_malicious_arguments() {
+    let mut t = T::new("eventbad");
+    assert_eq!(t.event(0, true, false).0, NtStatus::SUCCESS);
+    let c = RawCall::new(Sysno::NtCreateEvent, &[OUT, event::ALL_ACCESS as u64, 0, 2, 0]);
+    assert_eq!(t.call(c), NtStatus::INVALID_PARAMETER, "no such event type");
+    let c = RawCall::new(Sysno::NtCreateEvent, &[0, event::ALL_ACCESS as u64, 0, 0, 0]);
+    assert_eq!(t.call(c), NtStatus::ACCESS_VIOLATION, "no handle output");
+    let c = RawCall::new(Sysno::NtCreateEvent, &[OUT + 4, event::ALL_ACCESS as u64, 0, 0, 0]);
+    assert_eq!(t.call(c), NtStatus::DATATYPE_MISALIGNMENT);
+    let c = RawCall::new(Sysno::NtCreateEvent, &[OUT, event::ALL_ACCESS as u64, RO, 0, 0]);
+    assert_eq!(t.call(c), NtStatus::ACCESS_VIOLATION, "unmapped attributes");
+    let n = ok(t.event(0, true, false));
+    assert_eq!(t.call(RawCall::new(Sysno::NtSetEvent, &[n.0, PREV + 2])), NtStatus::DATATYPE_MISALIGNMENT);
+    assert_eq!(t.call(RawCall::new(Sysno::NtSetEvent, &[n.0, RO])), NtStatus::ACCESS_VIOLATION);
+    // Wrong handles and objects.
+    let m = ok(t.mutant(0, false));
+    let f = t.file();
+    for (h, s) in [
+        (m, NtStatus::OBJECT_TYPE_MISMATCH),
+        (f, NtStatus::OBJECT_TYPE_MISMATCH),
+        (Handle::CURRENT_PROCESS, NtStatus::OBJECT_TYPE_MISMATCH),
+        (Handle::CURRENT_THREAD, NtStatus::OBJECT_TYPE_MISMATCH),
+        (Handle(0x9998), NtStatus::INVALID_HANDLE),
+        (Handle::NULL, NtStatus::INVALID_HANDLE),
+    ] {
+        assert_eq!(t.event_op(Sysno::NtSetEvent, h).0, s, "{h:?}");
+        assert_eq!(t.query_sync(Sysno::NtQueryEvent, h, 0, 8), s, "{h:?}");
+    }
+    // Access: SYNCHRONIZE alone waits but cannot modify or query.
+    let w = ok(t.event_with(acc::SYNCHRONIZE, 0, true, true));
+    assert_eq!(t.event_op(Sysno::NtSetEvent, w).0, NtStatus::ACCESS_DENIED);
+    assert_eq!(t.query_sync(Sysno::NtQueryEvent, w, 0, 8), NtStatus::ACCESS_DENIED);
+    assert_eq!(t.poll(w), NtStatus(0));
+    let none = ok(t.event_with(event::MODIFY_STATE, 0, true, true));
+    assert_eq!(t.poll(none), NtStatus::ACCESS_DENIED, "waiting needs SYNCHRONIZE");
+    let g = ok(t.event_with(acc::GENERIC_WRITE, 0, true, false));
+    assert_eq!(t.event_op(Sysno::NtSetEvent, g).0, NtStatus::SUCCESS, "GENERIC_WRITE maps to MODIFY_STATE");
+    // Queries.
+    assert_eq!(t.query_sync(Sysno::NtQueryEvent, n, 1, 8), NtStatus::INVALID_INFO_CLASS);
+    assert_eq!(t.query_sync(Sysno::NtQueryEvent, n, 0, 4), NtStatus::INFO_LENGTH_MISMATCH);
+    assert_eq!(t.query_sync(Sysno::NtQueryEvent, n, 0, 9), NtStatus::INFO_LENGTH_MISMATCH);
+    let c = RawCall::new(Sysno::NtQueryEvent, &[n.0, 0, QBUF + 2, 8, 0]);
+    assert_eq!(t.call(c), NtStatus::DATATYPE_MISALIGNMENT);
+    let c = RawCall::new(Sysno::NtQueryEvent, &[n.0, 0, RO, 8, 0]);
+    assert_eq!(t.call(c), NtStatus::ACCESS_VIOLATION);
+    assert_eq!(t.query_sync(Sysno::NtQueryMutant, n, 0, 8), NtStatus::OBJECT_TYPE_MISMATCH);
+}
+
+// ------------------------------------------------------------ mutexes
+
+#[test]
+fn mutexes_count_recursion_and_check_the_owner() {
+    let mut t = T::new("mutex");
+    let m = ok(t.mutant(0, true));
+    assert_eq!(t.query_sync(Sysno::NtQueryMutant, m, mutant::BASIC_INFORMATION, 8), NtStatus::SUCCESS);
+    assert_eq!((t.q32(0) as i32, t.q32(4)), (0, 1), "count 0, owned by the caller, not abandoned");
+    assert_eq!(t.poll(m), NtStatus(0), "the owner acquires again");
+    assert_eq!(t.query_sync(Sysno::NtQueryMutant, m, mutant::BASIC_INFORMATION, 8), NtStatus::SUCCESS);
+    assert_eq!(t.q32(0) as i32, -1);
+    assert_eq!(t.wait_as(&ctx(99), m, Some(0)), NtStatus::TIMEOUT, "another thread cannot");
+    assert_eq!(t.release_mutant_as(&ctx(99), m).0, NtStatus::MUTANT_NOT_OWNED);
+    assert_eq!(t.query_sync(Sysno::NtQueryMutant, m, mutant::OWNER_INFORMATION, 16), NtStatus::SUCCESS);
+    assert_eq!((t.q64(0), t.q64(8)), (8, 12), "the owner's CLIENT_ID");
+    assert_eq!(t.release_mutant_as(&CTX, m), (NtStatus::SUCCESS, -1));
+    assert_eq!(t.release_mutant_as(&CTX, m), (NtStatus::SUCCESS, 0));
+    assert_eq!(t.release_mutant_as(&CTX, m).0, NtStatus::MUTANT_NOT_OWNED, "released as often as acquired");
+    assert_eq!(t.query_sync(Sysno::NtQueryMutant, m, mutant::BASIC_INFORMATION, 8), NtStatus::SUCCESS);
+    assert_eq!((t.q32(0) as i32, t.q32(4)), (1, 0));
+    assert_eq!(t.query_sync(Sysno::NtQueryMutant, m, mutant::OWNER_INFORMATION, 16), NtStatus::SUCCESS);
+    assert_eq!((t.q64(0), t.q64(8)), (0, 0), "no owner");
+    assert_eq!(t.wait_as(&ctx(99), m, Some(0)), NtStatus(0));
+    assert_eq!(t.query_sync(Sysno::NtQueryMutant, m, mutant::BASIC_INFORMATION, 8), NtStatus::SUCCESS);
+    assert_eq!((t.q32(0) as i32, t.q32(4)), (0, 0), "owned, but not by the caller");
+    // Malicious.
+    let e = ok(t.event(0, true, false));
+    assert_eq!(t.release_mutant_as(&CTX, e).0, NtStatus::OBJECT_TYPE_MISMATCH);
+    assert_eq!(t.release_mutant_as(&CTX, Handle(0x9998)).0, NtStatus::INVALID_HANDLE);
+    assert_eq!(t.release_mutant_as(&CTX, Handle::CURRENT_THREAD).0, NtStatus::OBJECT_TYPE_MISMATCH);
+    let c = RawCall::new(Sysno::NtReleaseMutant, &[m.0, PREV + 1]);
+    assert_eq!(t.call(c), NtStatus::DATATYPE_MISALIGNMENT);
+    assert_eq!(t.query_sync(Sysno::NtQueryMutant, m, mutant::OWNER_INFORMATION, 8), NtStatus::INFO_LENGTH_MISMATCH);
+    assert_eq!(t.query_sync(Sysno::NtQueryMutant, m, 2, 8), NtStatus::INVALID_INFO_CLASS);
+}
+
+#[test]
+fn an_exiting_thread_abandons_its_mutexes() {
+    let mut t = T::new("abandon");
+    let m = ok(t.mutant(0, false));
+    let (h, tid) = t.running_thread();
+    assert_eq!(t.wait_as(&ctx(tid), m, Some(0)), NtStatus(0));
+    assert_eq!(t.wait_as(&ctx(tid), m, Some(0)), NtStatus(0), "twice");
+    assert_eq!(t.poll(m), NtStatus::TIMEOUT);
+    assert_eq!(t.exit_thread(tid, 4), NtReply::ExitThread { exit_status: 4 });
+    assert_eq!(t.query_sync(Sysno::NtQueryMutant, m, mutant::BASIC_INFORMATION, 8), NtStatus::SUCCESS);
+    assert_eq!((t.q32(0) as i32, t.q32(4)), (1, 0x0100), "free, and abandoned");
+    assert_eq!(t.poll(m), NtStatus(0x80), "STATUS_ABANDONED_WAIT_0");
+    assert_eq!(t.query_sync(Sysno::NtQueryMutant, m, mutant::BASIC_INFORMATION, 8), NtStatus::SUCCESS);
+    assert_eq!((t.q32(0) as i32, t.q32(4)), (0, 1), "the new owner clears it");
+    assert_eq!(t.poll(h), NtStatus(0), "the thread object is signaled");
+    // In a wait-any the index rides on the abandoned status.
+    let (_, tid2) = t.running_thread();
+    let m2 = ok(t.mutant(0, false));
+    assert_eq!(t.wait_as(&ctx(tid2), m2, Some(0)), NtStatus(0));
+    t.exit_thread(tid2, 0);
+    let e = ok(t.event(0, true, false));
+    assert_eq!(t.wait_many(&[e, m2], false, Some(0)), NtStatus(0x81));
+}
+
+// ------------------------------------------------------------ semaphores
+
+#[test]
+fn semaphores_count_up_to_their_maximum() {
+    let mut t = T::new("sem");
+    let s = ok(t.semaphore(0, 1, 2));
+    assert_eq!(t.release_semaphore(s, 1), (NtStatus::SUCCESS, 1));
+    assert_eq!(t.release_semaphore(s, 1).0, NtStatus::SEMAPHORE_LIMIT_EXCEEDED);
+    assert_eq!(t.query_sync(Sysno::NtQuerySemaphore, s, 0, 8), NtStatus::SUCCESS);
+    assert_eq!((t.q32(0), t.q32(4)), (2, 2), "a failed release changes nothing");
+    assert_eq!(t.poll(s), NtStatus(0));
+    assert_eq!(t.poll(s), NtStatus(0));
+    assert_eq!(t.poll(s), NtStatus::TIMEOUT);
+    assert_eq!(t.release_semaphore(s, 2), (NtStatus::SUCCESS, 0));
+    // The extremes.
+    let big = ok(t.semaphore(0, 0, i32::MAX));
+    assert_eq!(t.release_semaphore(big, i32::MAX), (NtStatus::SUCCESS, 0));
+    assert_eq!(t.release_semaphore(big, 1).0, NtStatus::SEMAPHORE_LIMIT_EXCEEDED);
+    // Malicious.
+    for (initial, max) in [(3, 2), (0, 0), (-1, 1), (0, -5), (i32::MIN, i32::MAX)] {
+        assert_eq!(t.semaphore(0, initial, max).0, NtStatus::INVALID_PARAMETER, "{initial}/{max}");
+    }
+    assert_eq!(t.release_semaphore(s, 0).0, NtStatus::INVALID_PARAMETER);
+    assert_eq!(t.release_semaphore(s, -1).0, NtStatus::INVALID_PARAMETER);
+    let e = ok(t.event(0, true, false));
+    assert_eq!(t.release_semaphore(e, 1).0, NtStatus::OBJECT_TYPE_MISMATCH);
+    assert_eq!(t.query_sync(Sysno::NtQuerySemaphore, s, 1, 8), NtStatus::INVALID_INFO_CLASS);
+    assert_eq!(t.query_sync(Sysno::NtQuerySemaphore, s, 0, 16), NtStatus::INFO_LENGTH_MISMATCH);
+    let a = [OUT, semaphore::QUERY_STATE as u64 | acc::SYNCHRONIZE as u64, 0, 1, 1];
+    let q = ok(t.handle_out(RawCall::new(Sysno::NtCreateSemaphore, &a)));
+    assert_eq!(t.release_semaphore(q, 1).0, NtStatus::ACCESS_DENIED);
+}
+
+// ------------------------------------------------------------ names
+
+#[test]
+fn named_objects_live_in_two_flat_directories() {
+    let mut t = T::new("names");
+    let oa = t.named(r"\BaseNamedObjects\m6", 0);
+    let e = ok(t.event(oa, true, false));
+    assert_eq!(t.event(oa, true, false).0, NtStatus::OBJECT_NAME_COLLISION);
+    assert_eq!(t.mutant(oa, false).0, NtStatus::OBJECT_NAME_COLLISION, "without OBJ_OPENIF, any type collides");
+    let oa = t.named(r"\BaseNamedObjects\m6", OBJ_OPENIF);
+    assert_eq!(t.mutant(oa, false).0, NtStatus::OBJECT_TYPE_MISMATCH, "a name has one type");
+    let (s, e2) = t.event(oa, false, true);
+    assert_eq!(s, NtStatus::OBJECT_NAME_EXISTS, "opened, and the parameters ignored");
+    assert_eq!(t.query_sync(Sysno::NtQueryEvent, e, 0, 8), NtStatus::SUCCESS);
+    assert_eq!((t.q32(0), t.q32(4)), (event::NOTIFICATION, 0));
+    assert_eq!(t.event_op(Sysno::NtSetEvent, e2).0, NtStatus::SUCCESS);
+    assert_eq!(t.poll(e), NtStatus(0), "both handles reach one object");
+    // Opening: case-sensitive unless asked, the directory always not.
+    let oa = t.named(r"\BaseNamedObjects\M6", 0);
+    assert_eq!(t.open_sync(Sysno::NtOpenEvent, event::ALL_ACCESS, oa).0, NtStatus::OBJECT_NAME_NOT_FOUND);
+    let oa = t.named(r"\BaseNamedObjects\M6", OBJ_CASE_INSENSITIVE);
+    let e3 = ok(t.open_sync(Sysno::NtOpenEvent, event::ALL_ACCESS, oa));
+    let oa = t.named(r"\basenamedobjects\m6", 0);
+    let e4 = ok(t.open_sync(Sysno::NtOpenEvent, acc::SYNCHRONIZE, oa));
+    assert_eq!(t.event_op(Sysno::NtResetEvent, e4).0, NtStatus::ACCESS_DENIED, "the access asked for");
+    assert_eq!(t.open_sync(Sysno::NtOpenMutant, mutant::ALL_ACCESS, oa).0, NtStatus::OBJECT_TYPE_MISMATCH);
+    // The session's directory is another namespace.
+    let oa = t.named(r"\Sessions\1\BaseNamedObjects\m6", 0);
+    let m = ok(t.mutant(oa, false));
+    assert_eq!(t.open_sync(Sysno::NtOpenMutant, mutant::ALL_ACCESS, oa).0, NtStatus::SUCCESS);
+    // The name goes with the last handle.
+    for h in [e, e2, e3, e4] {
+        assert_eq!(t.close(h), NtStatus::SUCCESS);
+    }
+    let oa = t.named(r"\BaseNamedObjects\m6", 0);
+    assert_eq!(t.open_sync(Sysno::NtOpenEvent, event::ALL_ACCESS, oa).0, NtStatus::OBJECT_NAME_NOT_FOUND);
+    assert_eq!(t.event(oa, true, false).0, NtStatus::SUCCESS, "free again");
+    assert_eq!(t.close(m), NtStatus::SUCCESS);
+    // An empty name is no name.
+    let oa = t.named("", 0);
+    assert_eq!(t.semaphore(oa, 0, 1).0, NtStatus::SUCCESS);
+    assert_eq!(t.semaphore(oa, 0, 1).0, NtStatus::SUCCESS);
+}
+
+#[test]
+fn bad_object_names() {
+    let mut t = T::new("badnames");
+    let f = t.file();
+    for (name, s) in [
+        ("m6", NtStatus::OBJECT_PATH_SYNTAX_BAD),
+        (r"\Other\m6", NtStatus::OBJECT_PATH_NOT_FOUND),
+        (r"\BaseNamedObjects\a\b", NtStatus::OBJECT_PATH_NOT_FOUND),
+        (r"\BaseNamedObjects\", NtStatus::OBJECT_NAME_INVALID),
+        (r"\BaseNamedObjects", NtStatus::OBJECT_TYPE_MISMATCH),
+        (r"\Sessions\1\BaseNamedObjects", NtStatus::OBJECT_TYPE_MISMATCH),
+        (r"\Sessions\2\BaseNamedObjects\m6", NtStatus::OBJECT_PATH_NOT_FOUND),
+    ] {
+        let oa = t.named(name, 0);
+        assert_eq!(t.event(oa, true, false).0, s, "{name}");
+        assert_eq!(t.open_sync(Sysno::NtOpenEvent, event::ALL_ACCESS, oa).0, s, "{name}");
+    }
+    // No directory objects: a root handle is the wrong type, or no handle.
+    t.set_name(f.0, "m6");
+    assert_eq!(t.event(OA, true, false).0, NtStatus::OBJECT_TYPE_MISMATCH);
+    t.set_name(0x9998, "m6");
+    assert_eq!(t.event(OA, true, false).0, NtStatus::INVALID_HANDLE);
+    let oa = t.named(r"\BaseNamedObjects\m6", 0x8000_0000);
+    assert_eq!(t.event(oa, true, false).0, NtStatus::INVALID_PARAMETER, "invalid attributes");
+    let oa = t.unnamed();
+    assert_eq!(t.open_sync(Sysno::NtOpenEvent, event::ALL_ACCESS, oa).0, NtStatus::OBJECT_PATH_SYNTAX_BAD);
+    let c = RawCall::new(Sysno::NtOpenEvent, &[OUT, 0, 0]);
+    assert_eq!(t.call(c), NtStatus::INVALID_PARAMETER, "opening needs attributes");
+    assert_eq!(t.b.handles().len(), 4, "no handle leaked");
+}
+
+// ------------------------------------------------------------ waits
+
+#[test]
+fn waits_on_many_objects() {
+    let mut t = T::new("waitmany");
+    let unset = ok(t.event(0, true, false));
+    let set = ok(t.event(0, true, true));
+    let s = ok(t.semaphore(0, 1, 1));
+    assert_eq!(t.wait_many(&[unset, s, set], false, Some(0)), NtStatus(1), "the first signaled");
+    assert_eq!(t.wait_many(&[unset, s, set], false, Some(0)), NtStatus(2), "the semaphore was taken");
+    assert_eq!(t.release_semaphore(s, 1).0, NtStatus::SUCCESS);
+    assert_eq!(t.wait_many(&[unset, s], true, Some(0)), NtStatus::TIMEOUT);
+    assert_eq!(t.poll(s), NtStatus(0), "a failed wait-all takes nothing");
+    assert_eq!(t.release_semaphore(s, 1).0, NtStatus::SUCCESS);
+    assert_eq!(t.wait_many(&[set, s], true, Some(0)), NtStatus(0));
+    assert_eq!(t.poll(s), NtStatus::TIMEOUT, "a wait-all takes everything");
+    // The process and the current thread never signal while running.
+    assert_eq!(t.poll(Handle::CURRENT_PROCESS), NtStatus::TIMEOUT);
+    assert_eq!(t.poll(Handle::CURRENT_THREAD), NtStatus::TIMEOUT);
+    // A synchronous file object is signaled between operations.
+    let f = t.file();
+    assert_eq!(t.poll(f), NtStatus(0));
+    assert_eq!(t.poll(STD_OUTPUT), NtStatus(0));
+    // The most handles, all one object, in a wait-any.
+    assert_eq!(t.wait_many(&[set; 64], false, Some(0)), NtStatus(0));
+    // Timeouts: relative, and absolute in the past.
+    assert_eq!(t.wait_as(&CTX, unset, Some(-100_000)), NtStatus::TIMEOUT);
+    assert_eq!(t.wait_as(&CTX, unset, Some(1)), NtStatus::TIMEOUT);
+}
+
+#[test]
+fn wait_malicious_arguments() {
+    let mut t = T::new("waitbad");
+    let e = ok(t.event(0, true, true));
+    let c = t.wait_many_raw(&[e], false, Some(0));
+    let with = |c: &RawCall, i: usize, v: u64| {
+        let mut a = c.args;
+        a[i] = v;
+        RawCall::new(Sysno::NtWaitForMultipleObjects, &a[..5])
+    };
+    assert_eq!(t.call(with(&c, 0, 0)), NtStatus::INVALID_PARAMETER_1, "no handles");
+    assert_eq!(t.call(with(&c, 0, 65)), NtStatus::INVALID_PARAMETER_1, "too many");
+    assert_eq!(t.call(with(&c, 0, 1 << 32 | 1)), NtStatus(0), "the count is a ULONG");
+    assert_eq!(t.call(with(&c, 2, 2)), NtStatus::INVALID_PARAMETER_3, "no such wait type");
+    assert_eq!(t.call(with(&c, 1, 0)), NtStatus::ACCESS_VIOLATION);
+    assert_eq!(t.call(with(&c, 1, RO)), NtStatus::ACCESS_VIOLATION);
+    assert_eq!(t.call(with(&c, 4, TIME + 2)), NtStatus::DATATYPE_MISALIGNMENT);
+    assert_eq!(t.call(with(&c, 4, RO)), NtStatus::ACCESS_VIOLATION);
+    let c = RawCall::new(Sysno::NtWaitForSingleObject, &[e.0, 0, TIME + 4]);
+    assert_eq!(t.call(c), NtStatus(0), "ULONG alignment is enough");
+    // Duplicates are fine in a wait-any, not in a wait-all, even through
+    // another handle to the same object.
+    assert_eq!(t.wait_many(&[e, e], false, Some(0)), NtStatus(0));
+    assert_eq!(t.wait_many(&[e, e], true, Some(0)), NtStatus::INVALID_PARAMETER_MIX);
+    let oa = t.named(r"\BaseNamedObjects\w", 0);
+    let a = ok(t.event(oa, true, true));
+    let oa = t.named(r"\BaseNamedObjects\w", OBJ_OPENIF);
+    let (_, b) = t.event(oa, true, true);
+    assert_eq!(t.wait_many(&[a, b], true, Some(0)), NtStatus::INVALID_PARAMETER_MIX);
+    // One bad handle fails the whole wait before it starts.
+    let s = ok(t.semaphore(0, 1, 1));
+    assert_eq!(t.wait_many(&[s, Handle(0x9998)], false, Some(0)), NtStatus::INVALID_HANDLE);
+    assert_eq!(t.wait_many(&[s, Handle::NULL], false, Some(0)), NtStatus::INVALID_HANDLE);
+    assert_eq!(t.poll(s), NtStatus(0), "and takes nothing");
+}
+
+#[test]
+fn a_blocked_wait_all_wakes_when_the_last_object_signals() {
+    let mut t = T::new("waitall");
+    let (_, tid) = t.running_thread();
+    let e = ok(t.event(0, false, false));
+    let s = ok(t.semaphore(0, 0, 1));
+    let c = t.wait_many_raw(&[e, s], true, None);
+    let waiter = spawn_blocked(t.dispatch_as(&ctx(tid), c));
+    assert_eq!(t.event_op(Sysno::NtSetEvent, e).0, NtStatus::SUCCESS);
+    sleep(Duration::from_millis(20));
+    assert!(!waiter.is_finished(), "half the objects are not enough");
+    assert_eq!(t.query_sync(Sysno::NtQueryEvent, e, 0, 8), NtStatus::SUCCESS);
+    assert_eq!(t.q32(4), 1, "and the event is not taken yet");
+    assert_eq!(t.release_semaphore(s, 1).0, NtStatus::SUCCESS);
+    assert!(matches!(waiter.join().unwrap(), Unblocked::Reply(NtReply::Status(NtStatus(0)))));
+    assert_eq!(t.query_sync(Sysno::NtQueryEvent, e, 0, 8), NtStatus::SUCCESS);
+    assert_eq!(t.q32(4), 0, "now it is");
+    assert_eq!(t.poll(s), NtStatus::TIMEOUT);
+}
+
+#[test]
+fn signal_and_wait() {
+    let mut t = T::new("signalwait");
+    let saw = |t: &mut T, sig: Handle, wait: Handle| {
+        let to = t.timeout(Some(0));
+        t.call(RawCall::new(Sysno::NtSignalAndWaitForSingleObject, &[sig.0, wait.0, 0, to]))
+    };
+    let e = ok(t.event(0, false, false));
+    assert_eq!(saw(&mut t, e, e), NtStatus(0), "set, then taken");
+    assert_eq!(t.poll(e), NtStatus::TIMEOUT);
+    let s = ok(t.semaphore(0, 0, 1));
+    assert_eq!(saw(&mut t, s, s), NtStatus(0));
+    assert_eq!(saw(&mut t, e, s), NtStatus::TIMEOUT, "the event is still signaled");
+    assert_eq!(t.poll(e), NtStatus(0));
+    let m = ok(t.mutant(0, true));
+    assert_eq!(saw(&mut t, m, m), NtStatus(0), "released, then acquired again");
+    assert_eq!(t.release_mutant_as(&CTX, m), (NtStatus::SUCCESS, 0));
+    // Malicious.
+    assert_eq!(saw(&mut t, m, e), NtStatus::MUTANT_NOT_OWNED);
+    let full = ok(t.semaphore(0, 1, 1));
+    assert_eq!(saw(&mut t, full, e), NtStatus::SEMAPHORE_LIMIT_EXCEEDED);
+    let f = t.file();
+    assert_eq!(saw(&mut t, f, e), NtStatus::OBJECT_TYPE_MISMATCH);
+    assert_eq!(saw(&mut t, Handle::CURRENT_PROCESS, e), NtStatus::OBJECT_TYPE_MISMATCH);
+    assert_eq!(saw(&mut t, Handle(0x9998), e), NtStatus::INVALID_HANDLE);
+    let w = ok(t.event_with(acc::SYNCHRONIZE, 0, true, false));
+    assert_eq!(saw(&mut t, w, e), NtStatus::ACCESS_DENIED);
+    assert_eq!(saw(&mut t, e, Handle(0x9998)), NtStatus::INVALID_HANDLE);
+    assert_eq!(t.poll(e), NtStatus::TIMEOUT, "a failed wait signals nothing");
+    let c = RawCall::new(Sysno::NtSignalAndWaitForSingleObject, &[e.0, e.0, 0, TIME + 2]);
+    assert_eq!(t.call(c), NtStatus::DATATYPE_MISALIGNMENT);
+}
+
+// ------------------------------------------------------------ threads
+
+#[test]
+fn threads_start_exit_and_are_waited_for() {
+    let mut t = T::new("threads");
+    let (s, h, tid, slot) = t.create_thread(0);
+    assert_eq!(s, NtStatus::SUCCESS);
+    assert_eq!((tid, slot), (16, 1), "the next client id and the lowest free slot");
+    assert_eq!(t.b.threads_mut().take_new(), vec![(1, 16)], "for the ring to start a worker");
+    assert!(t.b.threads_mut().take_new().is_empty());
+    assert_eq!(t.query_thread(h, th::BASIC_INFORMATION, tbi::SIZE as u64), NtStatus::SUCCESS);
+    assert_eq!(t.q32(tbi::EXIT_STATUS as u64), NtStatus::PENDING.to_raw(), "STILL_ACTIVE");
+    assert_eq!(t.q64(tbi::TEB_BASE_ADDRESS as u64), 0, "not started yet");
+    assert_eq!((t.q64(tbi::CLIENT_ID as u64), t.q64(tbi::CLIENT_ID as u64 + 8)), (8, 16));
+    assert_eq!(t.q64(tbi::AFFINITY_MASK as u64), 0xF);
+    assert_eq!((t.q32(tbi::PRIORITY as u64), t.q32(tbi::BASE_PRIORITY as u64)), (8, 0));
+    assert_eq!(t.b.handle(&ctx(tid), NtRequest::ThreadStart { teb: 0x7000 }), NtReply::Status(NtStatus::SUCCESS));
+    let again = t.b.handle(&ctx(tid), NtRequest::ThreadStart { teb: 0x8000 });
+    assert_eq!(again, NtReply::Status(NtStatus::ACCESS_DENIED), "once per thread");
+    assert_eq!(t.b.handle(&ctx(99), NtRequest::ThreadStart { teb: 0 }), NtReply::Status(NtStatus::ACCESS_DENIED));
+    assert_eq!(t.query_thread(h, th::BASIC_INFORMATION, tbi::SIZE as u64), NtStatus::SUCCESS);
+    assert_eq!(t.q64(tbi::TEB_BASE_ADDRESS as u64), 0x7000);
+    assert_eq!(t.query_thread(h, th::QUERY_SET_WIN32_START_ADDRESS, 8), NtStatus::SUCCESS);
+    assert_eq!(t.q64(0), 0x1234);
+    assert_eq!(t.query_thread(Handle::CURRENT_THREAD, th::AM_I_LAST_THREAD, 4), NtStatus::SUCCESS);
+    assert_eq!(t.q32(0), 0);
+    // A running thread cannot be suspended or terminated from outside.
+    assert_eq!(t.call(RawCall::new(Sysno::NtSuspendThread, &[h.0, 0])), NtStatus::NOT_IMPLEMENTED);
+    assert_eq!(t.call(RawCall::new(Sysno::NtTerminateThread, &[h.0, 1])), NtStatus::NOT_IMPLEMENTED);
+    assert_eq!(t.call(RawCall::new(Sysno::NtResumeThread, &[h.0, PREV])), NtStatus::SUCCESS);
+    assert_eq!(t.m.read_u32(PREV).unwrap(), 0, "resuming a running thread does nothing");
+    // A waiter on the thread wakes when it exits.
+    let c = RawCall::new(Sysno::NtWaitForSingleObject, &[h.0, 0, 0]);
+    let waiter = spawn_blocked(t.dispatch_as(&CTX, c));
+    let r = t.b.handle(&ctx(tid), NtRequest::TerminateThread { thread: Handle::NULL, exit_status: 3 });
+    assert_eq!(r, NtReply::ExitThread { exit_status: 3 }, "NULL is the current thread while others run");
+    assert!(matches!(waiter.join().unwrap(), Unblocked::Reply(NtReply::Status(NtStatus(0)))));
+    assert_eq!(t.query_thread(h, th::BASIC_INFORMATION, tbi::SIZE as u64), NtStatus::SUCCESS);
+    assert_eq!(t.q32(tbi::EXIT_STATUS as u64), 3);
+    assert_eq!(t.query_thread(h, th::IS_TERMINATED, 4), NtStatus::SUCCESS);
+    assert_eq!(t.q32(0), 1);
+    assert_eq!(t.call(RawCall::new(Sysno::NtTerminateThread, &[h.0, 1])), NtStatus::THREAD_IS_TERMINATING);
+    assert_eq!(t.query_thread(Handle::CURRENT_THREAD, th::AM_I_LAST_THREAD, 4), NtStatus::SUCCESS);
+    assert_eq!(t.q32(0), 1);
+    // The exited thread's calls about itself fail.
+    let r = t.b.handle(&ctx(tid), NtRequest::TerminateThread { thread: Handle::CURRENT_THREAD, exit_status: 0 });
+    assert_eq!(r, NtReply::Status(NtStatus::THREAD_IS_TERMINATING));
+}
+
+#[test]
+fn the_last_thread_to_exit_ends_the_process() {
+    let mut t = T::new("lastthread");
+    let (_, tid) = t.running_thread();
+    assert_eq!(t.exit_thread(12, 1), NtReply::ExitThread { exit_status: 1 }, "the main thread may go first");
+    assert_eq!(t.b.exit_status(), None);
+    let r = t.b.handle(&ctx(tid), NtRequest::TerminateThread { thread: Handle::NULL, exit_status: 2 });
+    assert_eq!(r, NtReply::Status(NtStatus::CANT_TERMINATE_SELF), "NULL spares the last thread");
+    assert_eq!(t.exit_thread(tid, 2), NtReply::ExitProcess { exit_status: 2 });
+    assert_eq!(t.b.exit_status(), Some(2));
+    assert!(!t.b.serves(tid));
+    assert_eq!(t.create_thread(0).0, NtStatus::PROCESS_IS_TERMINATING);
+}
+
+#[test]
+fn suspended_threads_wait_at_their_start_gate() {
+    let mut t = T::new("suspended");
+    let (_, h, tid, _) = t.create_thread(th::CREATE_SUSPENDED);
+    assert_eq!(t.query_thread(h, th::SUSPEND_COUNT, 4), NtStatus::SUCCESS);
+    assert_eq!(t.q32(0), 1);
+    assert_eq!(t.call(RawCall::new(Sysno::NtSuspendThread, &[h.0, PREV])), NtStatus::SUCCESS);
+    assert_eq!(t.m.read_u32(PREV).unwrap(), 1);
+    let starter = spawn_blocked(t.dispatch_as(&ctx(tid), RawCall::new(Sysno::MinwineThreadStart, &[0x7000])));
+    assert_eq!(t.call(RawCall::new(Sysno::NtResumeThread, &[h.0, PREV])), NtStatus::SUCCESS);
+    assert_eq!(t.m.read_u32(PREV).unwrap(), 2);
+    sleep(Duration::from_millis(20));
+    assert!(!starter.is_finished(), "still suspended once");
+    assert_eq!(t.call(RawCall::new(Sysno::NtResumeThread, &[h.0, PREV])), NtStatus::SUCCESS);
+    assert_eq!(t.m.read_u32(PREV).unwrap(), 1);
+    assert!(matches!(starter.join().unwrap(), Unblocked::Reply(NtReply::Status(NtStatus::SUCCESS))));
+    assert_eq!(t.call(RawCall::new(Sysno::NtSuspendThread, &[h.0, 0])), NtStatus::NOT_IMPLEMENTED, "it runs now");
+    // The suspend count has a ceiling.
+    let (_, h2, _, _) = t.create_thread(th::CREATE_SUSPENDED);
+    for _ in 1..0x7F {
+        assert_eq!(t.call(RawCall::new(Sysno::NtSuspendThread, &[h2.0, 0])), NtStatus::SUCCESS);
+    }
+    assert_eq!(t.call(RawCall::new(Sysno::NtSuspendThread, &[h2.0, 0])), NtStatus::SUSPEND_COUNT_EXCEEDED);
+    assert_eq!(t.call(RawCall::new(Sysno::NtResumeThread, &[h2.0, PREV])), NtStatus::SUCCESS);
+    assert_eq!(t.m.read_u32(PREV).unwrap(), 0x7F);
+}
+
+#[test]
+fn a_thread_that_has_not_started_can_be_suspended_or_terminated() {
+    let mut t = T::new("notstarted");
+    let (_, h, tid, _) = t.create_thread(0);
+    assert_eq!(t.call(RawCall::new(Sysno::NtSuspendThread, &[h.0, PREV])), NtStatus::SUCCESS);
+    assert_eq!(t.m.read_u32(PREV).unwrap(), 0);
+    let starter = spawn_blocked(t.dispatch_as(&ctx(tid), RawCall::new(Sysno::MinwineThreadStart, &[0x7000])));
+    assert_eq!(t.call(RawCall::new(Sysno::NtResumeThread, &[h.0, 0])), NtStatus::SUCCESS);
+    assert!(matches!(starter.join().unwrap(), Unblocked::Reply(NtReply::Status(NtStatus::SUCCESS))));
+    let (_, h2, tid2, _) = t.create_thread(0);
+    assert_eq!(t.call(RawCall::new(Sysno::NtTerminateThread, &[h2.0, 8])), NtStatus::SUCCESS);
+    assert_eq!(t.b.handle(&ctx(tid2), NtRequest::ThreadStart { teb: 0 }), NtReply::ExitThread { exit_status: 8 });
+}
+
+#[test]
+fn a_thread_terminated_before_it_ran_exits_at_its_gate() {
+    let mut t = T::new("killed");
+    let (_, h, tid, _) = t.create_thread(th::CREATE_SUSPENDED);
+    assert_eq!(t.call(RawCall::new(Sysno::NtTerminateThread, &[h.0, 9])), NtStatus::SUCCESS);
+    assert_eq!(t.poll(h), NtStatus(0));
+    assert_eq!(t.b.handle(&ctx(tid), NtRequest::ThreadStart { teb: 0x7000 }), NtReply::ExitThread { exit_status: 9 });
+    assert_eq!(t.query_thread(h, th::BASIC_INFORMATION, tbi::SIZE as u64), NtStatus::SUCCESS);
+    assert_eq!(t.q32(tbi::EXIT_STATUS as u64), 9);
+    assert_eq!(t.call(RawCall::new(Sysno::NtResumeThread, &[h.0, 0])), NtStatus::SUCCESS, "does nothing");
+    assert_eq!(t.call(RawCall::new(Sysno::NtSuspendThread, &[h.0, 0])), NtStatus::THREAD_IS_TERMINATING);
+    assert_eq!(t.call(RawCall::new(Sysno::NtTerminateThread, &[h.0, 1])), NtStatus::THREAD_IS_TERMINATING);
+    assert_eq!(t.b.threads_mut().live(), 1);
+    // Its start may come before the termination, too: the gate opens.
+    let (_, h2, tid2, _) = t.create_thread(th::CREATE_SUSPENDED);
+    let starter = spawn_blocked(t.dispatch_as(&ctx(tid2), RawCall::new(Sysno::MinwineThreadStart, &[0x7000])));
+    assert_eq!(t.call(RawCall::new(Sysno::NtTerminateThread, &[h2.0, 5])), NtStatus::SUCCESS);
+    assert!(matches!(starter.join().unwrap(), Unblocked::Reply(NtReply::ExitThread { exit_status: 5 })));
+}
+
+#[test]
+fn thread_slots_run_out_and_are_reused() {
+    let mut t = T::new("slots");
+    let mut tids = Vec::new();
+    for slot in 1..threads::SLOTS {
+        let (s, h, tid, got) = t.create_thread(0);
+        assert_eq!((s, got), (NtStatus::SUCCESS, slot));
+        assert_eq!(t.close(h), NtStatus::SUCCESS, "the thread lives on without its handle");
+        tids.push(tid);
+    }
+    assert_eq!(t.create_thread(0).0, NtStatus::INSUFFICIENT_RESOURCES);
+    assert_eq!(t.b.handles().len(), 3, "no handle leaked");
+    assert_eq!(t.exit_thread(tids[9], 0), NtReply::ExitThread { exit_status: 0 });
+    let (s, _, tid, slot) = t.create_thread(0);
+    assert_eq!((s, slot), (NtStatus::SUCCESS, 10), "a retired slot, free at once without a check");
+    assert!(tid > *tids.last().unwrap(), "thread ids are not reused");
+    // With a check, a retired slot waits until the gateway lets it go.
+    let free = Arc::new(Mutex::new(false));
+    let f = free.clone();
+    t.b.threads_mut().set_slot_check(Box::new(move |slot| slot == 20 && *f.lock().unwrap()));
+    t.exit_thread(tids[19], 0);
+    assert_eq!(t.create_thread(0).0, NtStatus::INSUFFICIENT_RESOURCES);
+    *free.lock().unwrap() = true;
+    assert_eq!(t.create_thread(0).3, 20);
+    // Opening an exited thread whose handles are all closed fails.
+    assert_eq!(t.open_thread(th::ALL_ACCESS, 8, tids[19] as u64).0, NtStatus::INVALID_CID);
+}
+
+#[test]
+fn opening_threads_by_client_id() {
+    let mut t = T::new("openthread");
+    let (h, tid) = t.running_thread();
+    let s = ok(t.open_thread(acc::SYNCHRONIZE, 8, tid as u64));
+    assert_eq!(t.poll(s), NtStatus::TIMEOUT);
+    assert_eq!(t.query_thread(s, th::BASIC_INFORMATION, tbi::SIZE as u64), NtStatus::ACCESS_DENIED);
+    let l = ok(t.open_thread(th::QUERY_LIMITED_INFORMATION, 0, tid as u64));
+    assert_eq!(t.query_thread(l, th::BASIC_INFORMATION, tbi::SIZE as u64), NtStatus::SUCCESS, "pid 0 is ours");
+    assert_eq!(t.query_thread(l, th::QUERY_SET_WIN32_START_ADDRESS, 8), NtStatus::ACCESS_DENIED);
+    assert_eq!(t.poll(l), NtStatus::ACCESS_DENIED);
+    let q = ok(t.open_thread(th::QUERY_INFORMATION, 8, 12));
+    assert_eq!(t.query_thread(q, th::BASIC_INFORMATION, tbi::SIZE as u64), NtStatus::SUCCESS, "full implies limited");
+    assert_eq!(t.q64(tbi::CLIENT_ID as u64 + 8), 12);
+    assert_eq!(t.call(RawCall::new(Sysno::NtTerminateThread, &[q.0, 0])), NtStatus::ACCESS_DENIED);
+    // An exited thread can be opened while its object lives.
+    t.exit_thread(tid, 6);
+    let e = ok(t.open_thread(th::QUERY_LIMITED_INFORMATION | acc::SYNCHRONIZE, 8, tid as u64));
+    assert_eq!(t.poll(e), NtStatus(0));
+    assert_eq!(t.close(h), NtStatus::SUCCESS);
+    // Malicious.
+    assert_eq!(t.open_thread(th::ALL_ACCESS, 9, tid as u64).0, NtStatus::INVALID_CID, "another process");
+    assert_eq!(t.open_thread(th::ALL_ACCESS, 8, 999).0, NtStatus::INVALID_CID);
+    assert_eq!(t.open_thread(th::ALL_ACCESS, 8, 1 << 32 | 12).0, NtStatus::INVALID_CID);
+    assert_eq!(t.open_thread(th::ALL_ACCESS, 8, 8).0, NtStatus::INVALID_CID, "the process id is no thread");
+    let oa = t.unnamed();
+    let c = RawCall::new(Sysno::NtOpenThread, &[OUT, th::ALL_ACCESS as u64, oa, 0]);
+    assert_eq!(t.call(c), NtStatus::INVALID_PARAMETER_MIX, "no client id");
+    t.named(r"\BaseNamedObjects\x", 0);
+    let c = RawCall::new(Sysno::NtOpenThread, &[OUT, th::ALL_ACCESS as u64, OA, CID]);
+    assert_eq!(t.call(c), NtStatus::INVALID_PARAMETER_MIX, "a name and a client id");
+    let c = RawCall::new(Sysno::NtOpenThread, &[OUT, th::ALL_ACCESS as u64, oa, RO]);
+    assert_eq!(t.call(c), NtStatus::ACCESS_VIOLATION);
+    let c = RawCall::new(Sysno::NtOpenThread, &[0, th::ALL_ACCESS as u64, oa, CID]);
+    assert_eq!(t.call(c), NtStatus::ACCESS_VIOLATION);
+}
+
+#[test]
+fn thread_information_is_recorded_not_applied() {
+    let mut t = T::new("threadinfo");
+    let me = Handle::CURRENT_THREAD;
+    assert_eq!(t.set_thread(me, th::PRIORITY, &10u32.to_le_bytes()), NtStatus::SUCCESS);
+    assert_eq!(t.query_thread(me, th::BASIC_INFORMATION, tbi::SIZE as u64), NtStatus::SUCCESS);
+    assert_eq!((t.q32(tbi::PRIORITY as u64), t.q32(tbi::BASE_PRIORITY as u64)), (10, 2));
+    assert_eq!(t.set_thread(me, th::BASE_PRIORITY, &16u32.to_le_bytes()), NtStatus::SUCCESS);
+    assert_eq!(t.query_thread(me, th::BASIC_INFORMATION, tbi::SIZE as u64), NtStatus::SUCCESS);
+    assert_eq!((t.q32(tbi::PRIORITY as u64), t.q32(tbi::BASE_PRIORITY as u64)), (15, 16));
+    assert_eq!(t.set_thread(me, th::BASE_PRIORITY, &(-16i32).to_le_bytes()), NtStatus::SUCCESS);
+    assert_eq!(t.query_thread(me, th::BASIC_INFORMATION, tbi::SIZE as u64), NtStatus::SUCCESS);
+    assert_eq!(t.q32(tbi::PRIORITY as u64), 1);
+    assert_eq!(t.set_thread(me, th::AFFINITY_MASK, &3u64.to_le_bytes()), NtStatus::SUCCESS);
+    assert_eq!(t.query_thread(me, th::BASIC_INFORMATION, tbi::SIZE as u64), NtStatus::SUCCESS);
+    assert_eq!(t.q64(tbi::AFFINITY_MASK as u64), 3);
+    assert_eq!(t.set_thread(me, th::IDEAL_PROCESSOR, &2u32.to_le_bytes()), NtStatus(0), "was 0");
+    assert_eq!(t.set_thread(me, th::IDEAL_PROCESSOR, &64u32.to_le_bytes()), NtStatus(2), "64 only asks");
+    assert_eq!(t.set_thread(me, th::IDEAL_PROCESSOR, &1u32.to_le_bytes()), NtStatus(2));
+    assert_eq!(t.set_thread(me, th::PRIORITY_BOOST, &1u32.to_le_bytes()), NtStatus::SUCCESS);
+    assert_eq!(t.query_thread(me, th::PRIORITY_BOOST, 4), NtStatus::SUCCESS);
+    assert_eq!(t.q32(0), 1);
+    assert_eq!(t.set_thread(me, th::HIDE_FROM_DEBUGGER_CLASS, &[]), NtStatus::SUCCESS);
+    assert_eq!(t.query_thread(me, th::HIDE_FROM_DEBUGGER_CLASS, 1), NtStatus::SUCCESS);
+    assert_eq!(t.m.read_u32(QBUF).unwrap() & 0xFF, 1);
+    assert_eq!(t.query_thread(me, th::IS_IO_PENDING, 4), NtStatus::SUCCESS);
+    assert_eq!(t.q32(0), 0);
+    // The description: a UNICODE_STRING in, the same back.
+    t.set_name(0, "worker");
+    let c = RawCall::new(Sysno::NtSetInformationThread, &[me.0, th::NAME_INFORMATION as u64, NAME, 16]);
+    assert_eq!(t.call(c), NtStatus::SUCCESS);
+    assert_eq!(t.query_thread(me, th::NAME_INFORMATION, 20), NtStatus::BUFFER_TOO_SMALL);
+    assert_eq!(t.m.read_u32(PREV).unwrap(), 28, "the length needed");
+    assert_eq!(t.query_thread(me, th::NAME_INFORMATION, 64), NtStatus::SUCCESS);
+    assert_eq!((t.m.read_u32(QBUF).unwrap() & 0xFFFF, t.q64(8)), (12, QBUF + 16));
+    assert_eq!(
+        t.m.read_vec(QBUF + 16, 12).unwrap(),
+        "worker".encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<_>>()
+    );
+    // Malicious values.
+    for (class, data, s) in [
+        (th::PRIORITY, 0u32.to_le_bytes().to_vec(), NtStatus::INVALID_PARAMETER),
+        (th::PRIORITY, 16u32.to_le_bytes().to_vec(), NtStatus::PRIVILEGE_NOT_HELD),
+        (th::PRIORITY, u32::MAX.to_le_bytes().to_vec(), NtStatus::INVALID_PARAMETER),
+        (th::BASE_PRIORITY, 3u32.to_le_bytes().to_vec(), NtStatus::INVALID_PARAMETER),
+        (th::BASE_PRIORITY, 15u32.to_le_bytes().to_vec(), NtStatus::INVALID_PARAMETER),
+        (th::AFFINITY_MASK, 0u64.to_le_bytes().to_vec(), NtStatus::INVALID_PARAMETER),
+        (th::AFFINITY_MASK, 0x10u64.to_le_bytes().to_vec(), NtStatus::INVALID_PARAMETER),
+        (th::IDEAL_PROCESSOR, 4u32.to_le_bytes().to_vec(), NtStatus::INVALID_PARAMETER),
+        (th::PRIORITY, vec![0; 8], NtStatus::INFO_LENGTH_MISMATCH),
+        (th::AFFINITY_MASK, vec![0; 4], NtStatus::INFO_LENGTH_MISMATCH),
+        (th::HIDE_FROM_DEBUGGER_CLASS, vec![1], NtStatus::INFO_LENGTH_MISMATCH),
+        (th::NAME_INFORMATION, vec![0; 8], NtStatus::INFO_LENGTH_MISMATCH),
+        (th::ZERO_TLS_CELL, vec![0; 4], NtStatus::NOT_IMPLEMENTED),
+        (th::MAX_CLASS, vec![0; 4], NtStatus::INVALID_INFO_CLASS),
+        (u32::MAX, vec![0; 4], NtStatus::INVALID_INFO_CLASS),
+    ] {
+        assert_eq!(t.set_thread(me, class, &data), s, "class {class}, {data:?}");
+    }
+    assert_eq!(t.query_thread(me, th::BASIC_INFORMATION, tbi::SIZE as u64), NtStatus::SUCCESS);
+    assert_eq!(t.q32(tbi::BASE_PRIORITY as u64) as i32, -16, "failed sets change nothing");
+    let c = RawCall::new(Sysno::NtSetInformationThread, &[me.0, th::PRIORITY as u64, 0, 4]);
+    assert_eq!(t.call(c), NtStatus::ACCESS_VIOLATION);
+    let c = RawCall::new(Sysno::NtSetInformationThread, &[me.0, th::PRIORITY as u64, QBUF, 65]);
+    assert_eq!(t.call(c), NtStatus::INVALID_PARAMETER, "longer than any class");
+    t.m.write(NAME, &3u16.to_le_bytes()).unwrap();
+    let c = RawCall::new(Sysno::NtSetInformationThread, &[me.0, th::NAME_INFORMATION as u64, NAME, 16]);
+    assert_eq!(t.call(c), NtStatus::INVALID_PARAMETER, "an odd length");
+    for (class, len, s) in [
+        (th::BASIC_INFORMATION, 40, NtStatus::INFO_LENGTH_MISMATCH),
+        (th::IS_TERMINATED, 8, NtStatus::INFO_LENGTH_MISMATCH),
+        (th::TIMES, 32, NtStatus::NOT_IMPLEMENTED),
+        (th::MAX_CLASS, 4, NtStatus::INVALID_INFO_CLASS),
+    ] {
+        assert_eq!(t.query_thread(me, class, len), s, "class {class}");
+    }
+    let c = RawCall::new(Sysno::NtQueryInformationThread, &[me.0, 0, QBUF + 2, tbi::SIZE as u64, 0]);
+    assert_eq!(t.call(c), NtStatus::DATATYPE_MISALIGNMENT);
+    let c = RawCall::new(Sysno::NtQueryInformationThread, &[me.0, 0, RO, tbi::SIZE as u64, 0]);
+    assert_eq!(t.call(c), NtStatus::ACCESS_VIOLATION);
+    assert_eq!(t.query_thread(Handle::CURRENT_PROCESS, 0, tbi::SIZE as u64), NtStatus::OBJECT_TYPE_MISMATCH);
+    let e = ok(t.event(0, true, false));
+    assert_eq!(t.query_thread(e, 0, tbi::SIZE as u64), NtStatus::OBJECT_TYPE_MISMATCH);
+    // A thread's handle opened for limited queries cannot set.
+    let l = ok(t.open_thread(th::QUERY_LIMITED_INFORMATION, 8, 12));
+    assert_eq!(t.set_thread(l, th::PRIORITY, &10u32.to_le_bytes()), NtStatus::ACCESS_DENIED);
+}
+
+#[test]
+fn create_thread_malicious_arguments() {
+    let mut t = T::new("createbad");
+    let c = |flags: u64, attrs: u64, handle: u64, info: u64| {
+        RawCall::new(Sysno::MinwineCreateThread, &[handle, th::ALL_ACCESS as u64, attrs, flags, 0, info])
+    };
+    assert_eq!(t.call(c(0x80, 0, OUT, INFO)), NtStatus::INVALID_PARAMETER, "unknown flag");
+    assert_eq!(t.call(c(0, 0x8000_0000, OUT, INFO)), NtStatus::INVALID_PARAMETER, "unknown attribute");
+    assert_eq!(t.call(c(0, 0, 0, INFO)), NtStatus::ACCESS_VIOLATION);
+    assert_eq!(t.call(c(0, 0, OUT, 0)), NtStatus::ACCESS_VIOLATION);
+    assert_eq!(t.call(c(0, 0, OUT, INFO + 4)), NtStatus::DATATYPE_MISALIGNMENT);
+    assert_eq!(t.b.threads_mut().live(), 1, "nothing was made");
+    // An unmapped info buffer fails at copy-out: the handle is closed and
+    // the thread never starts.
+    assert_eq!(t.call(c(0, 0, OUT, RO)), NtStatus::ACCESS_VIOLATION);
+    assert_eq!(t.b.handles().len(), 3, "the handle was orphaned and closed");
+    assert_eq!(t.b.threads_mut().live(), 1, "and the thread with it");
+    let r = t.b.handle(&ctx(16), NtRequest::ThreadStart { teb: 0 });
+    assert_eq!(r, NtReply::Status(NtStatus::ACCESS_DENIED), "nothing left to start");
+    // Terminate with odd handles.
+    assert_eq!(
+        t.call(RawCall::new(Sysno::NtTerminateThread, &[Handle::CURRENT_PROCESS.0, 0])),
+        NtStatus::OBJECT_TYPE_MISMATCH
+    );
+    assert_eq!(t.call(RawCall::new(Sysno::NtTerminateThread, &[0x9998, 0])), NtStatus::INVALID_HANDLE);
+    assert_eq!(t.call(RawCall::new(Sysno::NtTerminateThread, &[0, 0])), NtStatus::CANT_TERMINATE_SELF);
+    assert_eq!(
+        t.call(RawCall::new(Sysno::NtResumeThread, &[Handle::CURRENT_THREAD.0, PREV + 1])),
+        NtStatus::DATATYPE_MISALIGNMENT
+    );
+}
+
+// ------------------------------------------------------------ process exit
+
+#[test]
+fn process_exit_cancels_the_other_threads_waits() {
+    let mut t = T::new("procexit");
+    let (h, tid) = t.running_thread();
+    let m = ok(t.mutant(0, false));
+    assert_eq!(t.wait_as(&ctx(tid), m, Some(0)), NtStatus(0));
+    let e = ok(t.event(0, true, false));
+    let c = RawCall::new(Sysno::NtWaitForSingleObject, &[e.0, 0, 0]);
+    let waiter = spawn_blocked(t.dispatch_as(&ctx(tid), c));
+    let r = t.b.handle(&CTX, NtRequest::TerminateProcess { process: Handle::NULL, exit_status: 0x55 });
+    assert_eq!(r, NtReply::Status(NtStatus::SUCCESS));
+    assert!(matches!(waiter.join().unwrap(), Unblocked::Cancelled));
+    assert!(t.b.serves(12) && !t.b.serves(tid), "only the exiting thread is served");
+    assert_eq!(t.poll(h), NtStatus(0), "the other thread has ended");
+    assert_eq!(t.query_thread(h, th::BASIC_INFORMATION, tbi::SIZE as u64), NtStatus::SUCCESS);
+    assert_eq!(t.q32(tbi::EXIT_STATUS as u64), 0x55, "with the process's status");
+    assert_eq!(t.poll(m), NtStatus(0x80), "abandoning its mutex");
+    assert_eq!(t.create_thread(0).0, NtStatus::PROCESS_IS_TERMINATING);
+    // A later wait of a cancelled thread ends at once; the exiting
+    // thread's waits still work.
+    let Handled::Block(w) = t.dispatch_as(&ctx(tid), c) else { panic!() };
+    assert!(matches!(w.run(), Unblocked::Cancelled));
+    assert_eq!(t.poll(e), NtStatus::TIMEOUT);
+    assert_eq!(t.query_thread(Handle::CURRENT_THREAD, th::AM_I_LAST_THREAD, 4), NtStatus::SUCCESS);
+    assert_eq!(t.q32(0), 1, "the exiting thread is the last one");
+    let r = t.b.handle(&CTX, NtRequest::TerminateProcess { process: Handle::CURRENT_PROCESS, exit_status: 7 });
+    assert_eq!(r, NtReply::ExitProcess { exit_status: 7 });
+    assert!(!t.b.serves(12));
+}

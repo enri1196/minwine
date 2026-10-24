@@ -1,0 +1,29 @@
+process attach 0x1
+thread attach before 0x0
+main sees template 0x2a
+isolated threads 0x8
+main kept its value 0x9
+exe tls kept 0x5
+thread attach 0x8
+thread detach 0x8
+nothr attach 0x8
+nothr detach 0x8
+disable yes
+nothr attach after disable 0x8
+tlsthr still notified 0x9
+free yes
+same slot again yes
+other thread's slot after free 0x0
+fls alloc yes
+fls callbacks at thread exit 0x2
+fls sum 0x30
+fls free yes
+fls callbacks after free 0x3
+fls sum after free 0x130
+dynamic tls load yes
+main dynamic tls 0x7
+running thread's dynamic tls 0x2c4
+dynamic attaches for running threads 0x0
+new thread's dynamic tls 0x2c4
+dynamic attaches after 0x1
+unload yes

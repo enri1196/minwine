@@ -1,0 +1,4 @@
+dll ready yes
+exiting with threads running
+exitdll: process detach, heap usable yes
+exitdll: process ending yes

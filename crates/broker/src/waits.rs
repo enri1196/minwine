@@ -1,0 +1,465 @@
+//! Events, mutexes and semaphores, waits and the named-object namespace
+//! (M6, D69, D74, D75): NT semantics over the sync engine ([`crate::sync`]).
+//!
+//! - A handle holds a [`SyncHandle`]: the engine object and its NT name.
+//!   Mutex owners are the calling thread's synthetic id.
+//! - A wait resolves its handles under the broker lock and returns a
+//!   [`Blocking`] wait, which the gateway runs after releasing the lock
+//!   (D69). Threads and the process are waitable through engine events;
+//!   file objects are always signaled, as a synchronous file object's
+//!   event is between operations.
+//! - Named objects live in two flat directories, the global
+//!   `\BaseNamedObjects` and the session's `\Sessions\1\BaseNamedObjects`
+//!   (kernelbase maps `Global\` and `Local\` names onto them, D75). There
+//!   are no directory objects: `RootDirectory` must be NULL. Names are
+//!   case-sensitive unless `OBJ_CASE_INSENSITIVE` is given.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Weak};
+
+use nt_abi::{EventOp, NtReply, ObjectAttributes, Output, SyncKind, SyncParams};
+use nt_types::file::{OBJ_CASE_INSENSITIVE, OBJ_INHERIT, OBJ_VALID_ATTRIBUTES, access::SYNCHRONIZE};
+use nt_types::sync::{self, Mapping, event, mutant, semaphore};
+use nt_types::{Handle, NtStatus};
+
+use crate::handles::Entry;
+use crate::sync::{SyncBackend, SyncError, SyncObject, Timeout, Woken};
+use crate::{Access, Broker, CallCtx, Object, vfs};
+
+/// An event, mutex or semaphore, as handles see it.
+#[derive(Debug)]
+pub struct SyncHandle {
+    pub kind: SyncKind,
+    pub obj: SyncObject,
+    /// The full NT name (`\BaseNamedObjects\x`), for named objects.
+    pub name: Option<String>,
+}
+
+/// Most named objects at once (plan §8, invariant 5).
+pub const MAX_NAMES: usize = 1 << 16;
+
+/// The named objects: weak, so an object goes away with its last handle.
+#[derive(Debug, Default)]
+pub struct Names {
+    map: HashMap<String, Weak<SyncHandle>>,
+}
+
+impl Names {
+    fn find(&self, name: &str, case_insensitive: bool) -> Option<Arc<SyncHandle>> {
+        if let Some(h) = self.map.get(name).and_then(Weak::upgrade) {
+            return Some(h);
+        }
+        if !case_insensitive {
+            return None;
+        }
+        let upcase = |s: &str| s.encode_utf16().map(rtl::case::upcase).collect::<Vec<u16>>();
+        let up = upcase(name);
+        self.map.iter().filter(|(k, _)| upcase(k) == up).find_map(|(_, w)| w.upgrade())
+    }
+
+    fn insert(&mut self, name: &str, h: &Arc<SyncHandle>) -> Result<(), NtStatus> {
+        if self.map.len() >= MAX_NAMES {
+            self.map.retain(|_, w| w.strong_count() > 0);
+            if self.map.len() >= MAX_NAMES {
+                return Err(NtStatus::INSUFFICIENT_RESOURCES);
+            }
+        }
+        self.map.insert(name.to_string(), Arc::downgrade(h));
+        Ok(())
+    }
+}
+
+/// The access mapping of a type.
+pub(crate) fn mapping(kind: SyncKind) -> &'static Mapping {
+    match kind {
+        SyncKind::Event => &event::MAPPING,
+        SyncKind::Mutant => &mutant::MAPPING,
+        SyncKind::Semaphore => &semaphore::MAPPING,
+    }
+}
+
+/// The NT name of a named object: `None` for an unnamed one (no name, or
+/// an empty one).
+fn object_name(b: &Broker, oa: &ObjectAttributes) -> Result<Option<String>, NtStatus> {
+    if oa.attributes & !OBJ_VALID_ATTRIBUTES != 0 {
+        return Err(NtStatus::INVALID_PARAMETER);
+    }
+    if oa.root != Handle::NULL {
+        // There are no directory objects for a name to be relative to.
+        if !oa.root.is_pseudo() {
+            b.handles.get(oa.root)?;
+        }
+        return Err(NtStatus::OBJECT_TYPE_MISMATCH);
+    }
+    let Some(units) = oa.name.as_deref().filter(|n| !n.is_empty()) else { return Ok(None) };
+    let name = vfs::utf16_name(units)?;
+    if !name.starts_with('\\') {
+        return Err(NtStatus::OBJECT_PATH_SYNTAX_BAD);
+    }
+    for dir in [sync::GLOBAL_OBJECTS, sync::SESSION_OBJECTS] {
+        let n = dir.len();
+        if name.len() >= n && name.is_char_boundary(n) && name[..n].eq_ignore_ascii_case(dir) {
+            let leaf = &name[n..];
+            if leaf.is_empty() {
+                return Err(NtStatus::OBJECT_NAME_INVALID);
+            }
+            if leaf.contains('\\') {
+                return Err(NtStatus::OBJECT_PATH_NOT_FOUND);
+            }
+            return Ok(Some(format!("{dir}{leaf}")));
+        }
+        if name.eq_ignore_ascii_case(dir.trim_end_matches('\\')) {
+            // The directory itself.
+            return Err(NtStatus::OBJECT_TYPE_MISMATCH);
+        }
+    }
+    Err(NtStatus::OBJECT_PATH_NOT_FOUND)
+}
+
+fn new_entry(object: Object, access: u32, attributes: u32) -> Entry {
+    Entry { object, access: Access(access), inherit: attributes & OBJ_INHERIT != 0, protect: false }
+}
+
+/// `NtCreateEvent`, `NtCreateMutant`, `NtCreateSemaphore`.
+pub(crate) fn create(
+    b: &mut Broker,
+    ctx: &CallCtx,
+    kind: SyncKind,
+    handle_out: guest_mem::GuestPtr<Handle>,
+    access: u32,
+    object: Option<&ObjectAttributes>,
+    params: SyncParams,
+) -> Result<NtReply, NtStatus> {
+    match params {
+        SyncParams::Event { event_type, .. } if event_type > event::SYNCHRONIZATION => {
+            return Err(NtStatus::INVALID_PARAMETER);
+        }
+        SyncParams::Semaphore { initial, maximum } if maximum <= 0 || initial < 0 || initial > maximum => {
+            return Err(NtStatus::INVALID_PARAMETER);
+        }
+        _ => {}
+    }
+    let attributes = object.map_or(0, |o| o.attributes);
+    let name = match object {
+        Some(o) => object_name(b, o)?,
+        None => None,
+    };
+    let granted = mapping(kind).map(access);
+    if let Some(n) = &name
+        && let Some(existing) = b.names.find(n, attributes & OBJ_CASE_INSENSITIVE != 0)
+    {
+        // Without OBJ_OPENIF any existing name collides; with it, only an
+        // object of the same type can be opened (the oracle).
+        if attributes & sync::OBJ_OPENIF == 0 {
+            return Err(NtStatus::OBJECT_NAME_COLLISION);
+        }
+        if existing.kind != kind {
+            return Err(NtStatus::OBJECT_TYPE_MISMATCH);
+        }
+        let handle = b.handles.insert_entry(new_entry(Object::Sync(existing), granted, attributes))?;
+        return Ok(NtReply::Handle { status: NtStatus::OBJECT_NAME_EXISTS, handle, handle_out, extra: Vec::new() });
+    }
+    let e = &b.engine;
+    let obj = match params {
+        SyncParams::Event { event_type, signaled } => e.create_event(event_type == event::NOTIFICATION, signaled),
+        SyncParams::Mutant { initial_owner: true } => e.create_mutex(ctx.tid, 1),
+        SyncParams::Mutant { initial_owner: false } => e.create_mutex(0, 0),
+        SyncParams::Semaphore { initial, maximum } => e.create_semaphore(initial as u32, maximum as u32),
+    }
+    .map_err(|_| NtStatus::INVALID_PARAMETER)?;
+    let h = Arc::new(SyncHandle { kind, obj, name: name.clone() });
+    let handle = b.handles.insert_entry(new_entry(Object::Sync(h.clone()), granted, attributes))?;
+    if let Some(n) = &name
+        && let Err(s) = b.names.insert(n, &h)
+    {
+        let _ = b.handles.remove(handle);
+        return Err(s);
+    }
+    Ok(NtReply::Handle { status: NtStatus::SUCCESS, handle, handle_out, extra: Vec::new() })
+}
+
+/// `NtOpenEvent`, `NtOpenMutant`, `NtOpenSemaphore`.
+pub(crate) fn open(
+    b: &mut Broker,
+    kind: SyncKind,
+    handle_out: guest_mem::GuestPtr<Handle>,
+    access: u32,
+    object: &ObjectAttributes,
+) -> Result<NtReply, NtStatus> {
+    let name = object_name(b, object)?.ok_or(NtStatus::OBJECT_PATH_SYNTAX_BAD)?;
+    let h =
+        b.names.find(&name, object.attributes & OBJ_CASE_INSENSITIVE != 0).ok_or(NtStatus::OBJECT_NAME_NOT_FOUND)?;
+    if h.kind != kind {
+        return Err(NtStatus::OBJECT_TYPE_MISMATCH);
+    }
+    let granted = mapping(kind).map(access);
+    let handle = b.handles.insert_entry(new_entry(Object::Sync(h), granted, object.attributes))?;
+    Ok(NtReply::Handle { status: NtStatus::SUCCESS, handle, handle_out, extra: Vec::new() })
+}
+
+/// The object behind `h`, which must be of `kind`, with `needed` access.
+fn sync_of(b: &Broker, h: Handle, kind: SyncKind, needed: u32) -> Result<Arc<SyncHandle>, NtStatus> {
+    if h.is_pseudo() {
+        return Err(NtStatus::OBJECT_TYPE_MISMATCH);
+    }
+    let e = b.handles.get(h)?;
+    match &e.object {
+        Object::Sync(s) if s.kind == kind => {
+            if e.access.0 & needed != needed {
+                return Err(NtStatus::ACCESS_DENIED);
+            }
+            Ok(s.clone())
+        }
+        _ => Err(NtStatus::OBJECT_TYPE_MISMATCH),
+    }
+}
+
+/// A previous count or state, as the `LONG` the calls return.
+fn previous(status: NtStatus, out: Option<guest_mem::GuestPtr<u32>>, v: i32) -> NtReply {
+    match out {
+        Some(p) => NtReply::Out { status, outputs: vec![Output::u32(p, v as u32)] },
+        None => NtReply::Status(status),
+    }
+}
+
+/// `NtSetEvent` and friends.
+pub(crate) fn event_op(
+    b: &mut Broker,
+    op: EventOp,
+    h: Handle,
+    out: Option<guest_mem::GuestPtr<u32>>,
+) -> Result<NtReply, NtStatus> {
+    let s = sync_of(b, h, SyncKind::Event, event::MODIFY_STATE)?;
+    let e = &b.engine;
+    let prev = match op {
+        EventOp::Set | EventOp::SetBoost => e.set_event(&s.obj),
+        EventOp::Reset | EventOp::Clear => e.reset_event(&s.obj),
+        EventOp::Pulse => e.pulse_event(&s.obj),
+    }
+    .map_err(|_| NtStatus::OBJECT_TYPE_MISMATCH)?;
+    Ok(previous(NtStatus::SUCCESS, out, prev as i32))
+}
+
+/// A mutex's `CurrentCount`: 1 when free, then down by one per acquisition.
+fn mutant_count(recursion: u32) -> i32 {
+    1i32.wrapping_sub(recursion as i32)
+}
+
+/// `NtReleaseMutant`: only the owner may.
+pub(crate) fn release_mutant(
+    b: &mut Broker,
+    ctx: &CallCtx,
+    h: Handle,
+    out: Option<guest_mem::GuestPtr<u32>>,
+) -> Result<NtReply, NtStatus> {
+    let s = sync_of(b, h, SyncKind::Mutant, 0)?;
+    let prev = signal_mutant(b, ctx, &s)?;
+    Ok(previous(NtStatus::SUCCESS, out, mutant_count(prev)))
+}
+
+fn signal_mutant(b: &Broker, ctx: &CallCtx, s: &SyncHandle) -> Result<u32, NtStatus> {
+    b.engine.unlock_mutex(&s.obj, ctx.tid).map_err(|e| match e {
+        SyncError::NotOwner => NtStatus::MUTANT_NOT_OWNED,
+        _ => NtStatus::INVALID_PARAMETER,
+    })
+}
+
+fn signal_semaphore(b: &Broker, s: &SyncHandle, count: i32) -> Result<u32, NtStatus> {
+    if count <= 0 {
+        return Err(NtStatus::INVALID_PARAMETER);
+    }
+    b.engine.release_semaphore(&s.obj, count as u32).map_err(|e| match e {
+        SyncError::Overflow => NtStatus::SEMAPHORE_LIMIT_EXCEEDED,
+        _ => NtStatus::INVALID_PARAMETER,
+    })
+}
+
+/// `NtReleaseSemaphore`.
+pub(crate) fn release_semaphore(
+    b: &mut Broker,
+    h: Handle,
+    count: i32,
+    out: Option<guest_mem::GuestPtr<u32>>,
+) -> Result<NtReply, NtStatus> {
+    let s = sync_of(b, h, SyncKind::Semaphore, semaphore::MODIFY_STATE)?;
+    let prev = signal_semaphore(b, &s, count)?;
+    Ok(previous(NtStatus::SUCCESS, out, prev as i32))
+}
+
+/// `NtQueryEvent`, `NtQueryMutant`, `NtQuerySemaphore`: the data for the
+/// buffer.
+pub(crate) fn query(
+    b: &mut Broker,
+    ctx: &CallCtx,
+    kind: SyncKind,
+    h: Handle,
+    class: u32,
+    length: u32,
+    buffer: u64,
+) -> Result<Vec<u8>, NtStatus> {
+    let size = match (kind, class) {
+        (SyncKind::Event, event::BASIC_INFORMATION) => event::BASIC_INFORMATION_SIZE,
+        (SyncKind::Mutant, mutant::BASIC_INFORMATION) => mutant::BASIC_INFORMATION_SIZE,
+        (SyncKind::Mutant, mutant::OWNER_INFORMATION) => mutant::OWNER_INFORMATION_SIZE,
+        (SyncKind::Semaphore, semaphore::BASIC_INFORMATION) => semaphore::BASIC_INFORMATION_SIZE,
+        _ => return Err(NtStatus::INVALID_INFO_CLASS),
+    };
+    if length as usize != size {
+        return Err(NtStatus::INFO_LENGTH_MISMATCH);
+    }
+    if !buffer.is_multiple_of(4) {
+        return Err(NtStatus::DATATYPE_MISALIGNMENT);
+    }
+    let s = sync_of(b, h, kind, 1)?;
+    let e = &b.engine;
+    let mut v = Vec::with_capacity(size);
+    match (kind, class) {
+        (SyncKind::Event, _) => {
+            let (manual, signaled) = e.read_event(&s.obj).map_err(|_| NtStatus::OBJECT_TYPE_MISMATCH)?;
+            let event_type = if manual { event::NOTIFICATION } else { event::SYNCHRONIZATION };
+            v.extend(event_type.to_le_bytes());
+            v.extend((signaled as u32).to_le_bytes());
+        }
+        (SyncKind::Mutant, mutant::BASIC_INFORMATION) => {
+            let m = e.read_mutex(&s.obj).map_err(|_| NtStatus::OBJECT_TYPE_MISMATCH)?;
+            v.extend(mutant_count(m.count).to_le_bytes());
+            v.push((m.owner != 0 && m.owner == ctx.tid) as u8);
+            v.push(m.abandoned as u8);
+            v.extend([0, 0]);
+        }
+        (SyncKind::Mutant, _) => {
+            let m = e.read_mutex(&s.obj).map_err(|_| NtStatus::OBJECT_TYPE_MISMATCH)?;
+            let pid = if m.owner != 0 { b.process_id } else { 0 };
+            v.extend(pid.to_le_bytes());
+            v.extend((m.owner as u64).to_le_bytes());
+        }
+        (SyncKind::Semaphore, _) => {
+            let (count, max) = e.read_semaphore(&s.obj).map_err(|_| NtStatus::OBJECT_TYPE_MISMATCH)?;
+            v.extend(count.to_le_bytes());
+            v.extend(max.to_le_bytes());
+        }
+    }
+    Ok(v)
+}
+
+/// The engine object a wait on `h` waits for. Needs `SYNCHRONIZE`.
+fn waitable(b: &Broker, ctx: &CallCtx, h: Handle) -> Result<SyncObject, NtStatus> {
+    match h {
+        Handle::CURRENT_PROCESS => return Ok(b.process_event.clone()),
+        Handle::CURRENT_THREAD => return b.threads.current(ctx).map(|t| t.exited.clone()),
+        _ => {}
+    }
+    let e = b.handles.get(h)?;
+    if e.access.0 & SYNCHRONIZE == 0 {
+        return Err(NtStatus::ACCESS_DENIED);
+    }
+    Ok(match &e.object {
+        Object::Sync(s) => s.obj.clone(),
+        Object::Thread(t) => t.exited.clone(),
+        Object::Process => b.process_event.clone(),
+        Object::File(_) | Object::StdStream(_) | Object::NullDevice => b.always_signaled.clone(),
+    })
+}
+
+/// The engine's timeout for a wait's `LARGE_INTEGER`: negative is relative
+/// in 100 ns units, positive an absolute system time, NULL forever.
+pub fn timeout(t: Option<i64>) -> Timeout {
+    match t {
+        None => Timeout::Infinite,
+        Some(v) if v <= 0 => Timeout::Relative(std::time::Duration::from_nanos(v.unsigned_abs().saturating_mul(100))),
+        Some(v) => Timeout::Absolute((v.saturating_sub(sync::UNIX_EPOCH_AS_NT).max(0) as u64).saturating_mul(100)),
+    }
+}
+
+/// A wait that blocks outside the broker lock (D69).
+#[derive(Debug)]
+pub struct WaitOp {
+    pub(crate) engine: crate::sync::Engine,
+    pub(crate) objs: Vec<SyncObject>,
+    pub(crate) all: bool,
+    pub(crate) owner: u32,
+    pub(crate) timeout: Timeout,
+}
+
+impl WaitOp {
+    /// Wait; `None` if the waiter was cancelled.
+    pub fn run(&self) -> Option<NtReply> {
+        let refs: Vec<&SyncObject> = self.objs.iter().collect();
+        let status = match self.engine.wait(&refs, self.all, self.owner, self.timeout) {
+            Ok(Woken { index, abandoned }) => {
+                NtStatus(if abandoned { sync::STATUS_ABANDONED_WAIT_0 } else { sync::STATUS_WAIT_0 } + index)
+            }
+            Err(SyncError::Timeout) => NtStatus::TIMEOUT,
+            Err(SyncError::Cancelled) => return None,
+            Err(_) => NtStatus::INVALID_PARAMETER,
+        };
+        Some(NtReply::Status(status))
+    }
+}
+
+/// `NtWaitForSingleObject` and `NtWaitForMultipleObjects`: resolve the
+/// handles now, wait later.
+pub(crate) fn wait(
+    b: &Broker,
+    ctx: &CallCtx,
+    handles: &[Handle],
+    all: bool,
+    t: Option<i64>,
+) -> Result<WaitOp, NtStatus> {
+    let objs = handles.iter().map(|&h| waitable(b, ctx, h)).collect::<Result<Vec<_>, _>>()?;
+    if all && objs.iter().enumerate().any(|(i, o)| objs[..i].contains(o)) {
+        return Err(NtStatus::INVALID_PARAMETER_MIX);
+    }
+    Ok(WaitOp { engine: b.engine.clone(), objs, all, owner: ctx.tid, timeout: timeout(t) })
+}
+
+/// `NtSignalAndWaitForSingleObject`: signal one object (an event is set, a
+/// semaphore released once, a mutex released), then wait for the other.
+pub(crate) fn signal_and_wait(
+    b: &mut Broker,
+    ctx: &CallCtx,
+    signal: Handle,
+    wait_on: Handle,
+    t: Option<i64>,
+) -> Result<WaitOp, NtStatus> {
+    let op = wait(b, ctx, &[wait_on], false, t)?;
+    if signal.is_pseudo() {
+        return Err(NtStatus::OBJECT_TYPE_MISMATCH);
+    }
+    let e = b.handles.get(signal)?;
+    let Object::Sync(s) = &e.object else { return Err(NtStatus::OBJECT_TYPE_MISMATCH) };
+    let (s, granted) = (s.clone(), e.access.0);
+    match s.kind {
+        SyncKind::Event | SyncKind::Semaphore if granted & event::MODIFY_STATE == 0 => {
+            return Err(NtStatus::ACCESS_DENIED);
+        }
+        SyncKind::Event => {
+            b.engine.set_event(&s.obj).map_err(|_| NtStatus::OBJECT_TYPE_MISMATCH)?;
+        }
+        SyncKind::Semaphore => {
+            signal_semaphore(b, &s, 1)?;
+        }
+        SyncKind::Mutant => {
+            signal_mutant(b, ctx, &s)?;
+        }
+    }
+    Ok(op)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn timeouts_convert() {
+        use std::time::Duration;
+        assert_eq!(timeout(None), Timeout::Infinite);
+        assert_eq!(timeout(Some(0)), Timeout::Relative(Duration::ZERO));
+        assert_eq!(timeout(Some(-10_000)), Timeout::Relative(Duration::from_millis(1)));
+        assert_eq!(timeout(Some(i64::MIN)).clone(), Timeout::Relative(Duration::from_nanos(u64::MAX)));
+        assert_eq!(timeout(Some(sync::UNIX_EPOCH_AS_NT + 10)), Timeout::Absolute(1000));
+        assert_eq!(timeout(Some(1)), Timeout::Absolute(0), "before 1970: already past");
+        assert_eq!(mutant_count(0), 1);
+        assert_eq!(mutant_count(2), -1);
+    }
+}

@@ -1,0 +1,6 @@
+# M6: what the pinned Wine lacks or does differently from Windows, and the
+# non-goals that fail closed, checked by the program itself
+# (tests/guest-progs/m6_selfcheck.c). No goldens: it must exit 0 (D49).
+exe = m6_selfcheck.exe
+since = M6
+oracle = no

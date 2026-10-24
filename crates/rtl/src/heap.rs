@@ -17,8 +17,9 @@
 //!   fit fail, as on Windows.
 //!
 //! The heap state lives in guest memory, behind the [`Memory`] trait, so
-//! ntdll runs it on guest pointers and the tests on a mock. It is not
-//! serialized: there is one thread until M6, which adds the heap lock.
+//! ntdll runs it on guest pointers and the tests on a mock. The header has
+//! room for a lock (two words, [`Heap::lock_word`]); ntdll takes it around
+//! every operation unless `HEAP_NO_SERIALIZE` says not to (M6, D73).
 
 /// Guest memory and address space, as the heap uses them.
 pub trait Memory {
@@ -75,7 +76,9 @@ const H_LARGE: u64 = 48;
 /// How far blocks were carved in the first segment, once a later one is
 /// current (the current segment's is `H_BUMP`).
 const H_FIRST_USED: u64 = 56;
-const H_FREE: u64 = 64;
+/// The heap lock: the owner and the recursion count (ntdll's).
+const H_LOCK: u64 = 64;
+const H_FREE: u64 = 80;
 const H_SIZE: u64 = H_FREE + 8 * CLASSES as u64;
 /// Where blocks start in the first segment.
 const FIRST_BLOCK: u64 = H_SIZE.next_multiple_of(HEADER);
@@ -146,6 +149,17 @@ pub fn create<M: Memory>(m: &mut M, flags: u32, reserve: u64) -> Option<Heap> {
 impl Heap {
     /// Does `self` point at a heap? Checked before every operation, so a
     /// bad heap handle fails instead of corrupting memory.
+    /// The two words of the heap's lock.
+    pub fn lock_word(self) -> u64 {
+        self.0 + H_LOCK
+    }
+
+    /// Must an operation with `flags` take the heap's lock? Not if the heap
+    /// or the call has `HEAP_NO_SERIALIZE`.
+    pub fn serialized<M: Memory>(self, m: &M, flags: u32) -> bool {
+        (self.get(m, H_FLAGS) as u32 | flags) & HEAP_NO_SERIALIZE == 0
+    }
+
     pub fn valid<M: Memory>(self, m: &M) -> bool {
         self.0 != 0 && self.0.is_multiple_of(COMMIT_STEP) && m.read_u64(self.0 + H_MAGIC) == HEAP_MAGIC
     }

@@ -145,6 +145,42 @@ syscalls! {
     37 NtUnlockFile                 Broker  5;
     38 MinwineLog                   Broker  2;
     39 MinwineProcessStarted        Broker  1;
+    // M6: synchronization objects, waits and threads (D69 to D75).
+    40 NtCreateEvent                Broker  5;
+    41 NtOpenEvent                  Broker  3;
+    42 NtSetEvent                   Broker  2;
+    43 NtResetEvent                 Broker  2;
+    44 NtClearEvent                 Broker  1;
+    45 NtPulseEvent                 Broker  2;
+    46 NtQueryEvent                 Broker  5;
+    47 NtSetEventBoostPriority      Broker  1;
+    48 NtCreateMutant               Broker  4;
+    49 NtOpenMutant                 Broker  3;
+    50 NtReleaseMutant              Broker  2;
+    51 NtQueryMutant                Broker  5;
+    52 NtCreateSemaphore            Broker  5;
+    53 NtOpenSemaphore              Broker  3;
+    54 NtReleaseSemaphore           Broker  3;
+    55 NtQuerySemaphore             Broker  5;
+    56 NtWaitForSingleObject        Broker  3;
+    57 NtWaitForMultipleObjects     Broker  5;
+    58 NtSignalAndWaitForSingleObject Broker 4;
+    59 NtCreateThreadEx             Local   11;
+    60 MinwineCreateThread          Broker  6;
+    61 MinwineThreadStart           Broker  1;
+    62 NtTerminateThread            Broker  2;
+    63 NtResumeThread               Broker  2;
+    64 NtSuspendThread              Broker  2;
+    65 NtOpenThread                 Broker  4;
+    66 NtQueryInformationThread     Broker  5;
+    67 NtSetInformationThread       Broker  4;
+    68 NtDelayExecution             Local   2;
+    69 NtYieldExecution             Local   0;
+    70 NtWaitForAlertByThreadId     Local   2;
+    71 NtAlertThreadByThreadId      Local   1;
+    72 LdrShutdownThread            Local   0;
+    73 LdrLockLoaderLock            Local   3;
+    74 LdrUnlockLoaderLock          Local   2;
 }
 
 impl Sysno {

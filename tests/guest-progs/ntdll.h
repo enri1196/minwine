@@ -138,3 +138,43 @@ __attribute__((unused)) static void attrs(OBJECT_ATTRIBUTES *oa, UNICODE_STRING 
     oa->SecurityDescriptor = 0;
     oa->SecurityQualityOfService = 0;
 }
+
+// M6: synchronization objects, waits and threads.
+typedef struct {
+    HANDLE UniqueProcess, UniqueThread;
+} CLIENT_ID;
+IMPORT NTSTATUS NTAPI NtCreateEvent(HANDLE *, u32, OBJECT_ATTRIBUTES *, u32, BOOLEAN);
+IMPORT NTSTATUS NTAPI NtOpenEvent(HANDLE *, u32, OBJECT_ATTRIBUTES *);
+IMPORT NTSTATUS NTAPI NtSetEvent(HANDLE, int *);
+IMPORT NTSTATUS NTAPI NtResetEvent(HANDLE, int *);
+IMPORT NTSTATUS NTAPI NtClearEvent(HANDLE);
+IMPORT NTSTATUS NTAPI NtPulseEvent(HANDLE, int *);
+IMPORT NTSTATUS NTAPI NtQueryEvent(HANDLE, u32, void *, u32, u32 *);
+IMPORT NTSTATUS NTAPI NtCreateMutant(HANDLE *, u32, OBJECT_ATTRIBUTES *, BOOLEAN);
+IMPORT NTSTATUS NTAPI NtReleaseMutant(HANDLE, int *);
+IMPORT NTSTATUS NTAPI NtQueryMutant(HANDLE, u32, void *, u32, u32 *);
+IMPORT NTSTATUS NTAPI NtCreateSemaphore(HANDLE *, u32, OBJECT_ATTRIBUTES *, int, int);
+IMPORT NTSTATUS NTAPI NtOpenSemaphore(HANDLE *, u32, OBJECT_ATTRIBUTES *);
+IMPORT NTSTATUS NTAPI NtReleaseSemaphore(HANDLE, int, int *);
+IMPORT NTSTATUS NTAPI NtQuerySemaphore(HANDLE, u32, void *, u32, u32 *);
+IMPORT NTSTATUS NTAPI NtWaitForSingleObject(HANDLE, BOOLEAN, i64 *);
+IMPORT NTSTATUS NTAPI NtWaitForMultipleObjects(u32, HANDLE *, u32, BOOLEAN, i64 *);
+IMPORT NTSTATUS NTAPI NtSignalAndWaitForSingleObject(HANDLE, HANDLE, BOOLEAN, i64 *);
+IMPORT NTSTATUS NTAPI NtDelayExecution(BOOLEAN, i64 *);
+IMPORT NTSTATUS NTAPI NtYieldExecution(void);
+IMPORT NTSTATUS NTAPI NtCreateThreadEx(HANDLE *, u32, OBJECT_ATTRIBUTES *, HANDLE, void *, void *, u32, u64, u64, u64,
+                                       void *);
+IMPORT NTSTATUS NTAPI NtTerminateThread(HANDLE, NTSTATUS);
+IMPORT NTSTATUS NTAPI NtResumeThread(HANDLE, u32 *);
+IMPORT NTSTATUS NTAPI NtOpenThread(HANDLE *, u32, OBJECT_ATTRIBUTES *, CLIENT_ID *);
+IMPORT NTSTATUS NTAPI NtQueryInformationThread(HANDLE, u32, void *, u32, u32 *);
+IMPORT NTSTATUS NTAPI NtSetInformationThread(HANDLE, u32, void *, u32);
+IMPORT NTSTATUS NTAPI NtWaitForAlertByThreadId(void *, i64 *);
+IMPORT NTSTATUS NTAPI NtAlertThreadByThreadId(HANDLE);
+IMPORT NTSTATUS NTAPI RtlWaitOnAddress(const void *, const void *, u64, i64 *);
+IMPORT void NTAPI RtlWakeAddressSingle(const void *);
+IMPORT void NTAPI RtlWakeAddressAll(const void *);
+IMPORT void NTAPI RtlExitUserThread(NTSTATUS);
+IMPORT NTSTATUS NTAPI RtlCreateUserThread(HANDLE, void *, BOOLEAN, u32, u64, u64, void *, void *, HANDLE *, CLIENT_ID *);
+
+#define CURRENT_THREAD ((HANDLE)(i64)-2)

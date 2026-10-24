@@ -82,6 +82,79 @@ pub enum LocalRequest {
     /// `LdrGetProcedureAddress(DllHandle, ProcedureName, ProcedureNumber,
     /// *ProcedureAddress)`. `name` is `None` for a lookup by ordinal.
     GetProcedureAddress { module: u64, name: Option<Vec<u8>>, ordinal: u32, address_out: GuestPtr<u64> },
+    /// `NtCreateThreadEx(ThreadHandle, DesiredAccess, ObjectAttributes,
+    /// ProcessHandle, StartRoutine, Argument, CreateFlags, ZeroBits,
+    /// StackSize, MaximumStackSize, AttributeList)` (D71). `attributes` are
+    /// the `OBJECT_ATTRIBUTES` flags; the attribute list's client-id and
+    /// TEB outputs are the only attributes taken.
+    CreateThread(CreateThread),
+    /// `NtDelayExecution(Alertable, DelayInterval)`: the `LARGE_INTEGER`.
+    Delay { interval: i64 },
+    /// `NtYieldExecution()`.
+    Yield,
+    /// `NtWaitForAlertByThreadId(Address, Timeout)`.
+    WaitForAlert { address: u64, timeout: Option<i64> },
+    /// `NtAlertThreadByThreadId(ThreadId)`.
+    AlertThread { thread_id: u64 },
+    /// `LdrShutdownThread()`.
+    ShutdownThread,
+    /// `LdrLockLoaderLock(Flags, Disposition, Cookie)`.
+    LockLoaderLock { flags: u32, disposition: Option<GuestPtr<u32>>, cookie: GuestPtr<u64> },
+    /// `LdrUnlockLoaderLock(Flags, Cookie)`.
+    UnlockLoaderLock { flags: u32, cookie: u64 },
+}
+
+/// `NtCreateThreadEx`, decoded.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CreateThread {
+    pub handle_out: GuestPtr<u64>,
+    pub access: u32,
+    pub attributes: u32,
+    pub process: Handle,
+    pub start: u64,
+    pub argument: u64,
+    pub flags: u32,
+    pub zero_bits: u64,
+    pub stack_size: u64,
+    pub max_stack_size: u64,
+    /// Where the new thread's `CLIENT_ID` goes (`PsAttributeClientId`).
+    pub client_id_out: Option<GuestPtr<u8>>,
+    /// Where its TEB address goes (`PsAttributeTebAddress`).
+    pub teb_out: Option<GuestPtr<u64>>,
+}
+
+/// `LDR_LOCK_LOADER_LOCK_FLAG_RAISE_ON_ERRORS`, `_TRY_ONLY`.
+pub const LOCK_RAISE_ON_ERRORS: u32 = 1;
+pub const LOCK_TRY_ONLY: u32 = 2;
+
+/// `PS_ATTRIBUTE`: Attribute, Size, Value/ValuePtr, ReturnLength.
+const PS_ATTRIBUTE_SIZE: usize = 32;
+
+/// The outputs a `PS_ATTRIBUTE_LIST` asks for: the client id and the TEB.
+type ThreadAttributes = (Option<GuestPtr<u8>>, Option<GuestPtr<u64>>);
+
+/// Read a `PS_ATTRIBUTE_LIST`: its client-id and TEB outputs. Any other
+/// attribute is refused (fail closed).
+fn thread_attributes(mem: &dyn GuestMemory, list: u64) -> Result<ThreadAttributes, NtStatus> {
+    use nt_types::sync::thread::{ATTRIBUTE_CLIENT_ID, ATTRIBUTE_TEB_ADDRESS, MAX_ATTRIBUTES};
+    if list == 0 {
+        return Ok((None, None));
+    }
+    let total = mem.read_u64(list)? as usize;
+    if total < 8 || !(total - 8).is_multiple_of(PS_ATTRIBUTE_SIZE) || (total - 8) / PS_ATTRIBUTE_SIZE > MAX_ATTRIBUTES {
+        return Err(NtStatus::INVALID_PARAMETER);
+    }
+    let raw = mem.read_vec(list.checked_add(8).ok_or(NtStatus::ACCESS_VIOLATION)?, total - 8)?;
+    let (mut client_id, mut teb) = (None, None);
+    for a in raw.chunks_exact(PS_ATTRIBUTE_SIZE) {
+        let field = |i: usize| u64::from_le_bytes(a[i * 8..i * 8 + 8].try_into().unwrap_or([0; 8]));
+        match (field(0), field(1)) {
+            (ATTRIBUTE_CLIENT_ID, 16) => client_id = Some(out_ptr(field(2), 8)?),
+            (ATTRIBUTE_TEB_ADDRESS, 8) => teb = Some(out_ptr(field(2), 8)?),
+            _ => return Err(NtStatus::INVALID_PARAMETER),
+        }
+    }
+    Ok((client_id, teb))
 }
 
 /// Read an in/out `PVOID`/`SIZE_T` pointer: not NULL, 8-byte aligned,
@@ -187,6 +260,64 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory) -> Result<LocalRequest, NtS
                 ordinal: a[2] as u32,
                 address_out: out_ptr(a[3], 8)?,
             })
+        }
+        Sysno::NtCreateThreadEx => {
+            let handle_out = out_ptr(a[0], 8)?;
+            let attributes = match a[2] {
+                0 => 0,
+                p => {
+                    let oa = crate::read_object_attributes(mem, p)?;
+                    // Thread objects have no names.
+                    if oa.name.is_some() {
+                        return Err(NtStatus::OBJECT_NAME_INVALID);
+                    }
+                    oa.attributes
+                }
+            };
+            let (client_id_out, teb_out) = thread_attributes(mem, a[10])?;
+            Ok(LocalRequest::CreateThread(CreateThread {
+                handle_out,
+                access: a[1] as u32,
+                attributes,
+                process: Handle(a[3]),
+                start: a[4],
+                argument: a[5],
+                flags: a[6] as u32,
+                zero_bits: a[7],
+                stack_size: a[8],
+                max_stack_size: a[9],
+                client_id_out,
+                teb_out,
+            }))
+        }
+        Sysno::NtDelayExecution => match crate::read_timeout(mem, a[1])? {
+            Some(interval) => Ok(LocalRequest::Delay { interval }),
+            None => Err(NtStatus::ACCESS_VIOLATION),
+        },
+        Sysno::NtYieldExecution => Ok(LocalRequest::Yield),
+        Sysno::NtWaitForAlertByThreadId => {
+            Ok(LocalRequest::WaitForAlert { address: a[0], timeout: crate::read_timeout(mem, a[1])? })
+        }
+        Sysno::NtAlertThreadByThreadId => Ok(LocalRequest::AlertThread { thread_id: a[0] }),
+        Sysno::LdrShutdownThread => Ok(LocalRequest::ShutdownThread),
+        Sysno::LdrLockLoaderLock => {
+            let flags = a[0] as u32;
+            if flags & !(LOCK_RAISE_ON_ERRORS | LOCK_TRY_ONLY) != 0 {
+                return Err(NtStatus::INVALID_PARAMETER_1);
+            }
+            let disposition = crate::opt_out_ptr(a[1], 4)?;
+            if flags & LOCK_TRY_ONLY != 0 && disposition.is_none() {
+                return Err(NtStatus::INVALID_PARAMETER_2);
+            }
+            let cookie = crate::opt_out_ptr(a[2], 8)?.ok_or(NtStatus::INVALID_PARAMETER_3)?;
+            Ok(LocalRequest::LockLoaderLock { flags, disposition, cookie })
+        }
+        Sysno::LdrUnlockLoaderLock => {
+            let flags = a[0] as u32;
+            if flags & !LOCK_RAISE_ON_ERRORS != 0 {
+                return Err(NtStatus::INVALID_PARAMETER_1);
+            }
+            Ok(LocalRequest::UnlockLoaderLock { flags, cookie: a[1] })
         }
         _ => Err(NtStatus::NOT_IMPLEMENTED),
     }

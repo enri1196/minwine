@@ -11,13 +11,20 @@
 //! `LdrLoadDll`, `LdrUnloadDll` and `LdrShutdownProcess` nested inside the
 //! gate call ([`GuestCaller`]). The module lock is never held while guest
 //! code runs, so that code can call the loader again.
+//!
+//! M6: every guest thread dispatches through the same runtime, with its own
+//! gateway, `CallCtx` and guest caller ([`crate::threads::Current`]). The
+//! loader lock (D73) is held across loads, unloads, shutdown and thread
+//! notifications, guest callbacks included. Thread creation and the thread
+//! calls are in [`crate::spawn`].
 
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
+use std::time::{Duration, Instant};
 
-use gateway::{CallCtx, Completion, NtGateway};
+use gateway::{CallCtx, Completion, Gateways, NtGateway};
 use guest_mem::GuestMemory;
-use nt_abi::local::LocalRequest;
+use nt_abi::local::{LOCK_TRY_ONLY, LocalRequest};
 use nt_abi::{NtReply, Output};
 use nt_types::file::access;
 use nt_types::layout::peb;
@@ -27,13 +34,14 @@ use sys::entry::GuestReturn;
 use sys::gate::GateResult;
 
 use crate::client::{Client, SCRATCH_SIZE};
-use crate::clock::TimeBase;
+use crate::clock::{Clock, TimeBase};
 use crate::modules::{self, DLL_PROCESS_ATTACH, DLL_PROCESS_DETACH, InitStep, ModuleEnv, Modules, Search};
+use crate::threads::{self, LoaderLock, ProcessEnd, ThreadTable};
 use crate::vm::{Host, MemType, Protect, Vm};
 use crate::{RunError, local};
 
 /// How the runtime calls guest code: `extern "win64" fn(a1, a2, a3) -> u32`.
-pub trait GuestCaller {
+pub trait GuestCaller: Send + Sync {
     fn call(&self, entry: u64, args: [u64; 3]) -> Result<GuestReturn, RunError>;
 }
 
@@ -47,11 +55,12 @@ impl GuestCaller for NoGuest {
     }
 }
 
-/// The production caller: on the main guest stack at process start, nested
-/// inside the gate call from the dispatcher (`sys::gate::call_nested`).
+/// The production caller: on the thread's guest stack outside a gate call
+/// (process and thread start), nested inside the gate call from the
+/// dispatcher (`sys::gate::call_nested`).
 #[derive(Debug)]
 pub struct SysCaller {
-    /// Top of the main thread's guest stack.
+    /// Top of the thread's guest stack.
     pub stack_top: u64,
 }
 
@@ -72,6 +81,8 @@ impl GuestCaller for SysCaller {
 pub enum InitError {
     /// The guest exited the process from inside a callback.
     Exit(u32),
+    /// The guest ended the calling thread from inside a callback.
+    ThreadExit(u32),
     /// This module's `DllMain(PROCESS_ATTACH)` returned FALSE.
     Failed(String),
     Host(RunError),
@@ -81,19 +92,32 @@ pub enum InitError {
 pub struct Runtime<H> {
     vm: Arc<Mutex<Vm<H>>>,
     gw: Arc<dyn NtGateway>,
-    mem: Arc<dyn GuestMemory>,
+    pub(crate) mem: Arc<dyn GuestMemory>,
     /// The identity of the calling thread for the in-process gateway: the
     /// synthetic ids of the bootstrap (D65). The ring gateway ignores it
     /// and the broker takes the identity from the slot.
-    ctx: CallCtx,
+    pub(crate) ctx: CallCtx,
     /// The broker has recorded the process's exit (it answered a call with
     /// `ExitProcess`).
     exit_recorded: AtomicBool,
-    modules: Mutex<Modules>,
+    pub(crate) modules: Mutex<Modules>,
     time: TimeBase,
     caller: Mutex<Arc<dyn GuestCaller>>,
     /// The PEB, once built: passed as `lpReserved` for static loads.
-    peb: Mutex<u64>,
+    pub(crate) peb: Mutex<u64>,
+    /// The runtime itself, to start threads that share it.
+    pub(crate) me: OnceLock<Weak<Runtime<H>>>,
+    /// How a new thread's calls reach the broker.
+    pub(crate) gateways: Mutex<Option<Arc<dyn Gateways>>>,
+    pub(crate) threads: ThreadTable,
+    pub(crate) loader: LoaderLock,
+    pub(crate) end: ProcessEnd,
+    /// `ntdll!RtlUserThreadStart`, where every thread starts (D75).
+    pub(crate) thread_start: AtomicU64,
+    /// The exe's `SizeOfStackReserve`, for threads that ask for no size.
+    pub(crate) default_stack: AtomicU64,
+    /// The `KUSER_SHARED_DATA` clock, kept as long as the process runs.
+    clock: Mutex<Option<Clock>>,
 }
 
 impl<H> std::fmt::Debug for Runtime<H> {
@@ -104,7 +128,7 @@ impl<H> std::fmt::Debug for Runtime<H> {
 
 /// [`ModuleEnv`] over the runtime: image bytes through the broker, the VA
 /// manager behind its lock.
-struct Env<'a, H> {
+pub(crate) struct Env<'a, H> {
     rt: &'a Runtime<H>,
 }
 
@@ -121,19 +145,39 @@ impl<H: Host> ModuleEnv for Env<'_, H> {
     }
 }
 
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     // A poisoned lock means a panic in the gate, which terminated the
     // guest (plan §4.2); the state is only read on the way out.
     m.lock().unwrap_or_else(|p| p.into_inner())
 }
 
 /// Copy a reply out and return its status to the guest.
-fn reply(r: NtReply, mem: &dyn GuestMemory) -> GateResult {
+pub(crate) fn reply(r: NtReply, mem: &dyn GuestMemory) -> GateResult {
     GateResult::Return(nt_abi::complete(&r, mem).status.to_raw())
 }
 
-fn status(s: NtStatus) -> GateResult {
+pub(crate) fn status(s: NtStatus) -> GateResult {
     GateResult::Return(s.to_raw())
+}
+
+/// The gate's result for a completion of the calling thread's own call.
+pub(crate) fn completion(c: Completion) -> GateResult {
+    match c {
+        Completion::Return(s) => status(s),
+        Completion::ExitProcess(code) => GateResult::Exit(code),
+        Completion::ExitThread(code) => GateResult::ExitThread(code),
+        // The call was cancelled or is not served: the process exits.
+        Completion::Park => sys::park::park_now(),
+    }
+}
+
+/// An NT timeout (`LARGE_INTEGER`: negative is relative in 100 ns units,
+/// positive an absolute system time) as a deadline, `system_time` being
+/// the current system time.
+pub(crate) fn deadline(t: i64, system_time: u64) -> Instant {
+    let ticks = if t <= 0 { t.unsigned_abs() } else { (t as u64).saturating_sub(system_time) };
+    let wait = Duration::from_nanos(ticks.saturating_mul(100));
+    Instant::now().checked_add(wait).unwrap_or_else(|| Instant::now() + Duration::from_secs(1 << 40))
 }
 
 impl<H: Host> Runtime<H> {
@@ -148,7 +192,87 @@ impl<H: Host> Runtime<H> {
             time: TimeBase::new(),
             caller: Mutex::new(Arc::new(NoGuest)),
             peb: Mutex::new(0),
+            me: OnceLock::new(),
+            gateways: Mutex::new(None),
+            threads: ThreadTable::default(),
+            loader: LoaderLock::default(),
+            end: ProcessEnd::default(),
+            thread_start: AtomicU64::new(0),
+            default_stack: AtomicU64::new(0),
+            clock: Mutex::new(None),
         }
+    }
+
+    /// A runtime that can start threads: shared, and knowing itself.
+    pub fn new_shared(
+        vm: Arc<Mutex<Vm<H>>>,
+        gw: Arc<dyn NtGateway>,
+        mem: Arc<dyn GuestMemory>,
+        ctx: CallCtx,
+    ) -> Arc<Self> {
+        let rt = Arc::new(Self::new(vm, gw, mem, ctx));
+        let _ = rt.me.set(Arc::downgrade(&rt));
+        rt
+    }
+
+    /// How new threads reach the broker.
+    pub fn set_gateways(&self, g: Arc<dyn Gateways>) {
+        *lock(&self.gateways) = Some(g);
+    }
+
+    /// Keep the `KUSER_SHARED_DATA` clock running for the process.
+    pub fn set_clock(&self, c: Clock) {
+        *lock(&self.clock) = Some(c);
+    }
+
+    /// The calling thread's gateway and identity: its own, or the
+    /// runtime's (the main thread before it runs, unit tests).
+    pub(crate) fn gateway(&self) -> (Arc<dyn NtGateway>, CallCtx) {
+        match threads::current() {
+            Some(c) => (c.gw.clone(), c.ctx),
+            None => (self.gw.clone(), self.ctx),
+        }
+    }
+
+    /// The main thread's gateway and identity.
+    pub(crate) fn main_gateway(&self) -> Arc<dyn NtGateway> {
+        self.gw.clone()
+    }
+
+    pub(crate) fn main_ctx(&self) -> CallCtx {
+        self.ctx
+    }
+
+    /// End the calling thread from host code, after its start routine
+    /// returned outside `RtlUserThreadStart`; the process's exit code if
+    /// that ends the process.
+    pub(crate) fn exit_thread_from_host(&self, code: u32) -> Option<u32> {
+        match self.exit_thread(code) {
+            GateResult::Exit(code) => Some(code),
+            _ => None,
+        }
+    }
+
+    /// The calling thread's guest id.
+    pub(crate) fn tid(&self) -> u32 {
+        threads::current().map_or(self.ctx.tid, |c| c.ctx.tid)
+    }
+
+    /// Wait until a thread has ended the process; its exit code.
+    pub fn wait_for_end(&self) -> Result<u32, RunError> {
+        self.end.wait()
+    }
+
+    /// The process ends with `code`, from the calling thread: the broker
+    /// records it (unless it has) and `run_guest` returns.
+    pub(crate) fn process_exit(&self, code: u32) {
+        let c = self.finish(code);
+        self.end.set(Ok(c));
+    }
+
+    /// The process could not be run.
+    pub(crate) fn process_failed(&self, e: RunError) {
+        self.end.set(Err(e));
     }
 
     fn lock_vm(&self) -> MutexGuard<'_, Vm<H>> {
@@ -161,7 +285,7 @@ impl<H: Host> Runtime<H> {
     }
 
     /// Run `f` on the module table.
-    fn with_modules<R>(&self, f: impl FnOnce(&mut Modules, &mut Env<'_, H>) -> R) -> R {
+    pub(crate) fn with_modules<R>(&self, f: impl FnOnce(&mut Modules, &mut Env<'_, H>) -> R) -> R {
         let mut m = lock(&self.modules);
         f(&mut m, &mut Env { rt: self })
     }
@@ -177,30 +301,44 @@ impl<H: Host> Runtime<H> {
     }
 
     fn call_guest(&self, entry: u64, args: [u64; 3]) -> Result<GuestReturn, RunError> {
-        let caller = lock(&self.caller).clone();
+        let caller = match threads::current() {
+            Some(c) => c.caller.clone(),
+            None => lock(&self.caller).clone(),
+        };
         caller.call(entry, args)
     }
 
     /// Run `f` with a broker client whose scratch region is a fresh
     /// read-write reservation, released afterwards. The VA manager is not
     /// locked while `f` runs: guest memory accesses consult it.
-    fn with_client<R>(&self, f: impl FnOnce(&Client<'_>) -> Result<R, NtStatus>) -> Result<R, NtStatus> {
+    pub(crate) fn with_client<R>(&self, f: impl FnOnce(&Client<'_>) -> Result<R, NtStatus>) -> Result<R, NtStatus> {
         let scratch = self
             .with_vm(|vm| {
                 let b = vm.reserve(None, SCRATCH_SIZE, MemType::Private, Protect::ReadWrite)?;
                 vm.commit(b, SCRATCH_SIZE, Protect::ReadWrite).map(|()| b)
             })
             .map_err(|_| NtStatus::NO_MEMORY)?;
-        let client = Client { gw: self.gw.as_ref(), mem: &*self.mem, ctx: self.ctx, scratch };
+        let (gw, ctx) = self.gateway();
+        let client = Client { gw: gw.as_ref(), mem: &*self.mem, ctx, scratch };
         let r = f(&client);
         let _ = self.with_vm(|vm| vm.release(scratch));
         r
     }
 
-    /// A broker call of the runtime's own; notes an exit the broker
-    /// recorded.
-    fn gw_call(&self, call: &RawCall) -> Completion {
-        let c = self.gw.call(self.ctx, call);
+    /// A broker call on the calling thread's gateway; notes an exit the
+    /// broker recorded. While it waits for the reply, the thread counts as
+    /// parked (D75).
+    pub(crate) fn gw_call(&self, call: &RawCall) -> Completion {
+        let cur = threads::current();
+        let c = match &cur {
+            Some(cur) => {
+                cur.info.park.set_in_broker(true);
+                let c = cur.gw.call(cur.ctx, call);
+                cur.info.park.set_in_broker(false);
+                c
+            }
+            None => self.gw.call(self.ctx, call),
+        };
         if matches!(c, Completion::ExitProcess(_)) {
             self.exit_recorded.store(true, Ordering::Release);
         }
@@ -219,7 +357,7 @@ impl<H: Host> Runtime<H> {
         match self.gw_call(&RawCall::new(Sysno::MinwineProcessStarted, &[peb_addr])) {
             Completion::Return(s) if s.is_success() => Ok(()),
             Completion::Return(s) => Err(s),
-            Completion::ExitProcess(_) => Err(NtStatus::INTERNAL_ERROR),
+            _ => Err(NtStatus::INTERNAL_ERROR),
         }
     }
 
@@ -233,7 +371,7 @@ impl<H: Host> Runtime<H> {
         }
         match self.gw_call(&RawCall::new(Sysno::NtTerminateProcess, &[Handle::CURRENT_PROCESS.0, code as u64])) {
             Completion::ExitProcess(c) => c,
-            Completion::Return(_) => code,
+            _ => code,
         }
     }
 
@@ -278,10 +416,22 @@ impl<H: Host> Runtime<H> {
         self.with_modules(|m, env| m.set_main_teb(env, teb))
     }
 
+    /// Where threads start: `ntdll!RtlUserThreadStart`, if ntdll exports
+    /// it (D75). Also notes the exe's default stack reserve.
+    pub fn set_thread_start(&self, stack_reserve: u64) -> Option<u64> {
+        self.default_stack.store(stack_reserve, Ordering::Relaxed);
+        let ntdll = self.ntdll_entry()?.0;
+        let symbol = Symbol::Name("RtlUserThreadStart".into());
+        let (addr, _) = self.with_modules(|m, env| m.procedure(env, ntdll, &symbol)).ok()?;
+        self.thread_start.store(addr, Ordering::Relaxed);
+        Some(addr)
+    }
+
     /// Process start, after ntdll's own initialization: initialize every
     /// DLL in dependency order, then run the exe's TLS callbacks. Returns
     /// the exit code if the process must end instead of entering the exe.
     pub fn start_process(&self, exe: &str) -> Result<Option<u32>, RunError> {
+        let _loader = self.loader.guard(self.tid());
         self.with_modules(|m, env| {
             m.begin_init(env, "ntdll.dll");
             m.end_init(env, "ntdll.dll");
@@ -297,6 +447,9 @@ impl<H: Host> Runtime<H> {
                 self.log(&format!("{name}: DllMain failed during process initialization"));
                 Ok(Some(NtStatus::DLL_INIT_FAILED.to_raw()))
             }
+            Err(InitError::ThreadExit(_)) => {
+                Err(RunError::Host { what: "initializing the process", err: "a DllMain ended the main thread".into() })
+            }
             Err(InitError::Host(e)) => Err(e),
         }
     }
@@ -304,20 +457,21 @@ impl<H: Host> Runtime<H> {
     /// The exe's entry point returned: detach every DLL. Returns a new exit
     /// code if a callback exited the process.
     pub fn end_process(&self) -> Result<Option<u32>, RunError> {
+        let _loader = self.loader.guard(self.tid());
         let steps = self.with_modules(|m, env| m.shutdown_steps(env));
         let peb_addr = *lock(&self.peb);
         match self.run_detach(steps, peb_addr) {
-            Ok(()) => Ok(None),
+            Ok(()) | Err(InitError::Failed(_)) | Err(InitError::ThreadExit(_)) => Ok(None),
             Err(InitError::Exit(code)) => Ok(Some(code)),
             Err(InitError::Host(e)) => Err(e),
-            Err(InitError::Failed(_)) => Ok(None),
         }
     }
 
-    fn call_step(&self, entry: u64, args: [u64; 3]) -> Result<u32, InitError> {
+    pub(crate) fn call_step(&self, entry: u64, args: [u64; 3]) -> Result<u32, InitError> {
         match self.call_guest(entry, args).map_err(InitError::Host)? {
             GuestReturn::Returned(v) => Ok(v),
             GuestReturn::Exited(code) => Err(InitError::Exit(code)),
+            GuestReturn::ThreadExited(code) => Err(InitError::ThreadExit(code)),
         }
     }
 
@@ -326,7 +480,7 @@ impl<H: Host> Runtime<H> {
     /// `DLL_PROCESS_ATTACH`. A `DllMain` that returns FALSE gets
     /// `DLL_PROCESS_DETACH` at once, as Windows documents, and stops the
     /// initialization.
-    fn run_init(&self, steps: Vec<InitStep>, reserved: u64) -> Result<(), InitError> {
+    pub(crate) fn run_init(&self, steps: Vec<InitStep>, reserved: u64) -> Result<(), InitError> {
         for s in steps {
             self.with_modules(|m, env| m.begin_init(env, &s.name));
             for &cb in &s.callbacks {
@@ -345,7 +499,7 @@ impl<H: Host> Runtime<H> {
 
     /// Detach modules: their TLS callbacks, then `DllMain` with
     /// `DLL_PROCESS_DETACH`.
-    fn run_detach(&self, steps: Vec<InitStep>, reserved: u64) -> Result<(), InitError> {
+    pub(crate) fn run_detach(&self, steps: Vec<InitStep>, reserved: u64) -> Result<(), InitError> {
         for s in steps {
             for &cb in &s.callbacks {
                 self.call_step(cb, [s.base, DLL_PROCESS_DETACH, 0])?;
@@ -369,10 +523,14 @@ impl<H: Host> Runtime<H> {
             return status(NtStatus::NOT_IMPLEMENTED);
         };
         match nr.desc().class {
-            Class::Broker => match self.gw_call(&call) {
-                Completion::Return(s) => status(s),
-                Completion::ExitProcess(code) => GateResult::Exit(code),
-            },
+            Class::Broker => {
+                let c = self.gw_call(&call);
+                if nr == Sysno::NtTerminateProcess && call.args[0] == 0 && c == Completion::Return(NtStatus::SUCCESS) {
+                    // The broker ended the other threads: park them (D72).
+                    self.threads.park_others(self.tid());
+                }
+                completion(c)
+            }
             Class::Local => self.local(&call),
         }
     }
@@ -395,6 +553,69 @@ impl<H: Host> Runtime<H> {
                 self.procedure(module, name, ordinal, address_out)
             }
             LocalRequest::UnloadDll { base } => self.unload_dll(base),
+            LocalRequest::CreateThread(ct) => self.create_thread(ct),
+            LocalRequest::ShutdownThread => self.shutdown_thread(),
+            LocalRequest::Delay { interval } => {
+                if interval == 0 {
+                    std::thread::yield_now();
+                } else {
+                    let until = deadline(interval, self.time.system_time());
+                    blocked(|| {
+                        while let Some(left) = until.checked_duration_since(Instant::now()).filter(|d| !d.is_zero()) {
+                            std::thread::sleep(left);
+                        }
+                    });
+                }
+                status(NtStatus::SUCCESS)
+            }
+            LocalRequest::Yield => {
+                std::thread::yield_now();
+                status(NtStatus::SUCCESS)
+            }
+            LocalRequest::WaitForAlert { address: _, timeout } => {
+                let Some(cur) = threads::current() else { return status(NtStatus::INTERNAL_ERROR) };
+                let until = timeout.map(|t| deadline(t, self.time.system_time()));
+                status(if blocked(|| cur.info.wait_for_alert(until)) { NtStatus::ALERTED } else { NtStatus::TIMEOUT })
+            }
+            LocalRequest::AlertThread { thread_id } => {
+                match u32::try_from(thread_id).ok().and_then(|t| self.threads.get(t)) {
+                    Some(t) => {
+                        t.alert();
+                        status(NtStatus::SUCCESS)
+                    }
+                    None => status(NtStatus::INVALID_CID),
+                }
+            }
+            LocalRequest::LockLoaderLock { flags, disposition, cookie } => {
+                let tid = self.tid();
+                let count = if flags & LOCK_TRY_ONLY != 0 {
+                    self.loader.try_acquire(tid)
+                } else {
+                    Some(self.loader.acquire(tid))
+                };
+                let mut outputs = vec![Output::u64(cookie, count.map_or(0, |c| loader_cookie(tid, c)))];
+                if let Some(d) = disposition {
+                    let v = if count.is_some() { threads::LOCK_ACQUIRED } else { threads::LOCK_NOT_ACQUIRED };
+                    outputs.push(Output::u32(d, v));
+                }
+                let done = nt_abi::complete(&NtReply::Out { status: NtStatus::SUCCESS, outputs }, mem);
+                if !done.status.is_success() && count.is_some() {
+                    // The caller never learned it holds the lock.
+                    self.loader.release(tid);
+                }
+                status(done.status)
+            }
+            LocalRequest::UnlockLoaderLock { flags: _, cookie } => {
+                if cookie == 0 {
+                    return status(NtStatus::SUCCESS);
+                }
+                let tid = self.tid();
+                let count = cookie as u32;
+                if cookie >> 32 != tid as u64 || !self.loader.held_at(tid, count) || !self.loader.release(tid) {
+                    return status(NtStatus::INVALID_PARAMETER_2);
+                }
+                status(NtStatus::SUCCESS)
+            }
             LocalRequest::ShutdownProcess => match self.end_process() {
                 Ok(None) => status(NtStatus::SUCCESS),
                 Ok(Some(code)) => GateResult::Exit(code),
@@ -445,7 +666,8 @@ impl<H: Host> Runtime<H> {
         let call = RawCall::new(Sysno::NtTerminateProcess, &[Handle::CURRENT_PROCESS.0, code.to_raw() as u64]);
         match self.gw_call(&call) {
             Completion::ExitProcess(c) => GateResult::Exit(c),
-            Completion::Return(_) => GateResult::Exit(code.to_raw()),
+            Completion::Park => sys::park::park_now(),
+            _ => GateResult::Exit(code.to_raw()),
         }
     }
 
@@ -469,6 +691,7 @@ impl<H: Host> Runtime<H> {
             Err(e) => return status(modules::status_of(&RunError::Load(e))),
         };
         let search = search_flags.map_or(Search::DEFAULT, Search::from_flags);
+        let _loader = self.loader.guard(self.tid());
         let loaded = match self.with_modules(|m, env| m.load_dynamic(env, &req, search)) {
             Ok(l) => l,
             Err(e) => return status(modules::status_of(&e)),
@@ -476,6 +699,7 @@ impl<H: Host> Runtime<H> {
         match self.run_init(loaded.steps, 0) {
             Ok(()) => reply(pointer_reply(Ok(loaded.base), handle_out), &*self.mem),
             Err(InitError::Exit(code)) => GateResult::Exit(code),
+            Err(InitError::ThreadExit(code)) => GateResult::ExitThread(code),
             Err(InitError::Failed(_)) => match self.unload(loaded.base) {
                 Ok(()) => status(NtStatus::DLL_INIT_FAILED),
                 Err(r) => r,
@@ -491,12 +715,14 @@ impl<H: Host> Runtime<H> {
     /// `Err` carries the gate result if the guest exited or the call
     /// failed.
     fn unload(&self, base: u64) -> Result<(), GateResult> {
+        let _loader = self.loader.guard(self.tid());
         let (steps, names) = lock(&self.modules).release(base).map_err(status)?;
         let r = self.run_detach(steps, 0);
         self.with_modules(|m, env| m.finish_unload(env, &names));
         match r {
             Ok(()) | Err(InitError::Failed(_)) => Ok(()),
             Err(InitError::Exit(code)) => Err(GateResult::Exit(code)),
+            Err(InitError::ThreadExit(code)) => Err(GateResult::ExitThread(code)),
             Err(InitError::Host(e)) => {
                 self.log(&e.to_string());
                 Err(status(NtStatus::INTERNAL_ERROR))
@@ -524,6 +750,7 @@ impl<H: Host> Runtime<H> {
             Some(n) => String::from_utf8(n).map(Symbol::Name).map_err(|_| NtStatus::PROCEDURE_NOT_FOUND),
             None => u16::try_from(ordinal).map(Symbol::Ordinal).map_err(|_| NtStatus::ORDINAL_NOT_FOUND),
         };
+        let _loader = self.loader.guard(self.tid());
         let r = symbol.and_then(|s| self.with_modules(|m, env| m.procedure(env, module, &s)));
         let (addr, steps) = match r {
             Ok(v) => v,
@@ -532,6 +759,7 @@ impl<H: Host> Runtime<H> {
         match self.run_init(steps, 0) {
             Ok(()) => reply(pointer_reply(Ok(addr), address_out), &*self.mem),
             Err(InitError::Exit(code)) => GateResult::Exit(code),
+            Err(InitError::ThreadExit(code)) => GateResult::ExitThread(code),
             Err(InitError::Failed(_)) => status(NtStatus::DLL_INIT_FAILED),
             Err(InitError::Host(e)) => {
                 self.log(&e.to_string());
@@ -539,6 +767,27 @@ impl<H: Host> Runtime<H> {
             }
         }
     }
+}
+
+/// Run `f`, a wait that holds no runtime lock, with the calling thread
+/// counted as parked: if the process exits meanwhile, the thread parks as
+/// it leaves the gate (D75).
+fn blocked<R>(f: impl FnOnce() -> R) -> R {
+    let cur = threads::current();
+    if let Some(c) = &cur {
+        c.info.park.set_in_broker(true);
+    }
+    let r = f();
+    if let Some(c) = &cur {
+        c.info.park.set_in_broker(false);
+    }
+    r
+}
+
+/// The cookie `LdrLockLoaderLock` returns: the owner's thread id and the
+/// recursion level the call took.
+fn loader_cookie(tid: u32, count: u32) -> u64 {
+    (tid as u64) << 32 | count as u64
 }
 
 fn pointer_reply(r: Result<u64, NtStatus>, out: guest_mem::GuestPtr<u64>) -> NtReply {

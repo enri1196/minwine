@@ -1,4 +1,4 @@
-//! `cargo xtask conformance [--gateway inproc|ring|both] [case...]`: run
+//! `cargo xtask conformance [--gateway inproc|ring|both] [--repeat N] [case...]`: run
 //! the conformance cases under `minwine run --unsandboxed` and compare them
 //! with the oracle's golden files (plan §6, golden tests; D34).
 //!
@@ -16,6 +16,12 @@
 //!   CI): then each run must pass, and the two must give identical results
 //!   (D66). A run that takes longer than [`CASE_TIMEOUT`] is killed and
 //!   fails.
+//! - No process may outlive a run: once minwine has exited, nothing may
+//!   still have the case's work directory as its working directory (the
+//!   guest child inherits it), or the run fails (M6: process exit with
+//!   threads running leaves nothing behind, D72).
+//! - `--repeat N` runs each case N times in a row and stops it at the
+//!   first failing run (the M6 exit criterion: 1000 runs, D75).
 //!
 //! Needs `cargo xtask guest-progs` first; builds the CLI itself.
 
@@ -29,7 +35,7 @@ use crate::util::{self, Result};
 
 /// The last finished milestone: cases with `since` up to this one must
 /// pass.
-pub const IMPLEMENTED: u32 = 5;
+pub const IMPLEMENTED: u32 = 6;
 
 /// Longest a case may run, so a hang in the guest or the broker fails the
 /// case instead of the job (D66).
@@ -100,6 +106,30 @@ struct Run {
     /// With minwine's own lines dropped.
     stderr: Vec<u8>,
     work: BTreeMap<PathBuf, Vec<u8>>,
+    /// Processes still in the work directory after minwine exited.
+    left: Vec<u32>,
+}
+
+/// The processes whose working directory is `dir`.
+fn processes_in(dir: &Path) -> Vec<u32> {
+    let Ok(entries) = std::fs::read_dir("/proc") else { return Vec::new() };
+    entries
+        .flatten()
+        .filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok())
+        .filter(|pid| std::fs::read_link(format!("/proc/{pid}/cwd")).is_ok_and(|cwd| cwd == dir))
+        .collect()
+}
+
+/// The processes left in `dir`, after a moment's grace for ones exiting.
+fn leftovers(dir: &Path) -> Vec<u32> {
+    let deadline = Instant::now() + Duration::from_millis(500);
+    loop {
+        let left = processes_in(dir);
+        if left.is_empty() || Instant::now() > deadline {
+            return left;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 /// Run one case under `gateway`.
@@ -143,16 +173,25 @@ fn execute(root: &Path, minwine: &Path, case: &Case, gateway: &str) -> Result<Ru
         }
         std::thread::sleep(Duration::from_millis(10));
     };
+    let work_dir = work.canonicalize().map_err(|e| format!("{}: {e}", work.display()))?;
+    let left = leftovers(&work_dir);
+    for pid in &left {
+        // Exactly the processes found, so the next run starts clean.
+        let _ = Command::new("kill").args(["-9", &pid.to_string()]).status();
+    }
     let read = |p: &Path| std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()));
     let exit = match status {
         Some(s) => s.code().map_or_else(|| s.to_string(), |c| c.to_string()),
         None => format!("timed out after {} s", CASE_TIMEOUT.as_secs()),
     };
-    Ok(Run { exit, stdout: read(&out_path)?, stderr: guest_stderr(&read(&err_path)?), work: tree(&work)? })
+    Ok(Run { exit, stdout: read(&out_path)?, stderr: guest_stderr(&read(&err_path)?), work: tree(&work)?, left })
 }
 
 /// Compare a run with the case's expectations; returns the differences.
 fn check(case: &Case, out: &Run) -> Result<Vec<String>> {
+    if !out.left.is_empty() {
+        return Ok(vec![format!("processes left behind: {:?}", out.left)]);
+    }
     if !case.oracle {
         // Self-checking (D49): it reports its own failures and exits 0 when
         // there are none.
@@ -212,7 +251,7 @@ fn differences(a: &Run, b: &Run) -> Vec<&'static str> {
     d
 }
 
-pub fn run(root: &Path, gateways: Gateways, only: &[String]) -> Result<()> {
+pub fn run(root: &Path, gateways: Gateways, repeat: u32, only: &[String]) -> Result<()> {
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
     util::run(Command::new(&cargo).current_dir(root).args(["build", "-p", "cli"]))?;
     let minwine = root.join("target/debug/minwine");
@@ -227,25 +266,37 @@ pub fn run(root: &Path, gateways: Gateways, only: &[String]) -> Result<()> {
             continue;
         }
         let mut diffs = Vec::new();
-        let mut runs = Vec::new();
-        for &g in gateways.names() {
-            let r = execute(root, &minwine, case, g)?;
-            let d = check(case, &r)?;
-            if !d.is_empty() {
-                diffs.extend(d.into_iter().map(|d| format!("[{g}] {d}")));
-                let raw = root.join("target/conformance").join(g).join(&case.name).join("stderr");
-                diffs.push(format!("[{g}] minwine stderr: {}", show(&std::fs::read(raw).unwrap_or_default())));
+        let mut passed = 0;
+        while passed < repeat.max(1) && diffs.is_empty() {
+            let mut runs = Vec::new();
+            for &g in gateways.names() {
+                let r = execute(root, &minwine, case, g)?;
+                let d = check(case, &r)?;
+                if !d.is_empty() {
+                    diffs.extend(d.into_iter().map(|d| format!("[{g}] {d}")));
+                    let raw = root.join("target/conformance").join(g).join(&case.name).join("stderr");
+                    diffs.push(format!("[{g}] minwine stderr: {}", show(&std::fs::read(raw).unwrap_or_default())));
+                }
+                runs.push((g, r));
             }
-            runs.push((g, r));
-        }
-        if let [(a, ra), (b, rb)] = &runs[..] {
-            let d = differences(ra, rb);
-            if !d.is_empty() {
-                diffs.push(format!("{a} and {b} differ in: {}", d.join(", ")));
+            if let [(a, ra), (b, rb)] = &runs[..] {
+                let d = differences(ra, rb);
+                if !d.is_empty() {
+                    diffs.push(format!("{a} and {b} differ in: {}", d.join(", ")));
+                }
+            }
+            if diffs.is_empty() {
+                passed += 1;
+            } else if repeat > 1 {
+                diffs.insert(0, format!("run {} of {repeat} failed, after {passed} passed", passed + 1));
             }
         }
         if diffs.is_empty() {
-            println!("{}: ok", case.name);
+            if repeat > 1 {
+                println!("{}: ok ({repeat} runs)", case.name);
+            } else {
+                println!("{}: ok", case.name);
+            }
         } else {
             failed += 1;
             println!("{}: FAILED", case.name);
@@ -308,9 +359,28 @@ mod tests {
 
     #[test]
     fn runs_compare_field_by_field() {
-        let r =
-            |exit: &str| Run { exit: exit.into(), stdout: b"o".to_vec(), stderr: Vec::new(), work: BTreeMap::new() };
+        let r = |exit: &str| Run {
+            exit: exit.into(),
+            stdout: b"o".to_vec(),
+            stderr: Vec::new(),
+            work: BTreeMap::new(),
+            left: Vec::new(),
+        };
         assert!(differences(&r("0"), &r("0")).is_empty());
         assert_eq!(differences(&r("0"), &r("5")), vec!["exit"]);
+    }
+
+    #[test]
+    fn finds_processes_left_in_a_directory() {
+        let dir = std::env::temp_dir().join(format!("minwine-leftover-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let dir = dir.canonicalize().unwrap();
+        assert!(processes_in(&dir).is_empty());
+        let mut child = Command::new("sleep").arg("10").current_dir(&dir).spawn().unwrap();
+        assert_eq!(processes_in(&dir), vec![child.id()]);
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert!(processes_in(&dir).is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

@@ -1,0 +1,644 @@
+//! Address waits and the locks built on them (M6, D73). None of these
+//! reaches the broker: a thread that must wait parks itself with
+//! `NtWaitForAlertByThreadId`, a `Local` call on a futex in the runtime.
+//!
+//! - [`RtlWaitOnAddress`] and the `RtlWakeAddress*` functions keep a hash
+//!   table of waiter lists, as Windows does since Windows 8. A waiter's
+//!   node lives on its own stack; a waker unlinks it, marks it woken and
+//!   alerts its thread. A wait may return early (Windows allows that too):
+//!   callers check their condition again.
+//! - SRW locks, condition variables, run-once and barriers are words in
+//!   guest memory waited on through the table. Critical sections
+//!   ([`crate::critsec`]) and the heap locks ([`crate::heap`]) use it too.
+
+use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+
+use nt_types::NtStatus;
+use nt_types::layout::teb;
+
+use crate::ptr::{self, addr_of, cas_u32, cas_u64, fetch_add_u64, load_u32, load_u64, store_u32, store_u64};
+use crate::stubs;
+
+/// The calling thread's id (`TEB.ClientId.UniqueThread`).
+pub(crate) fn thread_id() -> u64 {
+    ptr::read_u64(ptr::teb() + teb::CLIENT_ID_THREAD as u64)
+}
+
+/// Spin briefly, then give the processor away.
+fn backoff(n: &mut u32) {
+    *n += 1;
+    if *n < 64 {
+        core::hint::spin_loop();
+    } else {
+        stubs::NtYieldExecution();
+    }
+}
+
+// ------------------------------------------------------------ the wait table
+
+/// A bucket of the wait table: a spin lock (held only to link and unlink
+/// nodes) and the first waiter's node address.
+struct Bucket {
+    lock: AtomicU32,
+    head: AtomicU64,
+}
+
+const BUCKETS: usize = 128;
+static TABLE: [Bucket; BUCKETS] = [const { Bucket { lock: AtomicU32::new(0), head: AtomicU64::new(0) } }; BUCKETS];
+
+impl Bucket {
+    fn of(address: u64) -> &'static Bucket {
+        let h = (address >> 3) ^ (address >> 11) ^ (address >> 19);
+        &TABLE[h as usize % BUCKETS]
+    }
+
+    fn lock(&self) {
+        let mut n = 0;
+        while self.lock.compare_exchange_weak(0, 1, Ordering::Acquire, Ordering::Relaxed).is_err() {
+            backoff(&mut n);
+        }
+    }
+
+    fn unlock(&self) {
+        self.lock.store(0, Ordering::Release);
+    }
+}
+
+/// A waiter's node: five words on its stack. `NEXT` and `PREV` link the
+/// bucket's list; `WOKEN` is set by the waker, after which the node is
+/// the waiter's again.
+const N_ADDRESS: u64 = 0;
+const N_TID: u64 = 8;
+const N_NEXT: u64 = 16;
+const N_PREV: u64 = 24;
+const N_WOKEN: u64 = 32;
+
+/// Append `node` to the bucket's list (FIFO). Under the bucket lock.
+fn link(b: &Bucket, node: u64) {
+    store_u64(node + N_NEXT, 0);
+    let head = b.head.load(Ordering::Relaxed);
+    if head == 0 {
+        store_u64(node + N_PREV, 0);
+        b.head.store(node, Ordering::Relaxed);
+        return;
+    }
+    let mut last = head;
+    while load_u64(last + N_NEXT) != 0 {
+        last = load_u64(last + N_NEXT);
+    }
+    store_u64(last + N_NEXT, node);
+    store_u64(node + N_PREV, last);
+}
+
+/// Remove `node` from the bucket's list. Under the bucket lock.
+fn unlink(b: &Bucket, node: u64) {
+    let (next, prev) = (load_u64(node + N_NEXT), load_u64(node + N_PREV));
+    if prev == 0 {
+        b.head.store(next, Ordering::Relaxed);
+    } else {
+        store_u64(prev + N_NEXT, next);
+    }
+    if next != 0 {
+        store_u64(next + N_PREV, prev);
+    }
+}
+
+/// Does the value at `address` equal the one at `compare` (`size` bytes)?
+fn same(address: u64, compare: u64, size: u64) -> bool {
+    match size {
+        1 => ptr::read_u8(address) == ptr::read_u8(compare),
+        2 => ptr::read_u16(address) == ptr::read_u16(compare),
+        4 => load_u32(address) == ptr::read_u32(compare),
+        _ => load_u64(address) == ptr::read_u64(compare),
+    }
+}
+
+/// `NTSTATUS RtlWaitOnAddress(volatile VOID *Address, PVOID CompareAddress, SIZE_T AddressSize,
+/// PLARGE_INTEGER Timeout)`: wait while `*Address` equals `*CompareAddress`, until a wake or
+/// the timeout. `STATUS_SUCCESS` may come early; `STATUS_TIMEOUT` on time-out.
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlWaitOnAddress(address: u64, compare: u64, size: u64, timeout: u64) -> u32 {
+    if !matches!(size, 1 | 2 | 4 | 8) {
+        return NtStatus::INVALID_PARAMETER.to_raw();
+    }
+    let b = Bucket::of(address);
+    let mut node = [0u64; 5];
+    let n = addr_of(&mut node);
+    b.lock();
+    if !same(address, compare, size) {
+        b.unlock();
+        return NtStatus::SUCCESS.to_raw();
+    }
+    store_u64(n + N_ADDRESS, address);
+    store_u64(n + N_TID, thread_id());
+    store_u64(n + N_WOKEN, 0);
+    link(b, n);
+    b.unlock();
+    let s = stubs::NtWaitForAlertByThreadId(address, timeout);
+    if load_u64(n + N_WOKEN) != 0 {
+        return NtStatus::SUCCESS.to_raw();
+    }
+    b.lock();
+    let woken = load_u64(n + N_WOKEN) != 0;
+    if !woken {
+        unlink(b, n);
+    }
+    b.unlock();
+    if !woken && s == NtStatus::TIMEOUT.to_raw() { NtStatus::TIMEOUT.to_raw() } else { NtStatus::SUCCESS.to_raw() }
+}
+
+/// Wake the first waiter on `address`, or all of them.
+fn wake(address: u64, all: bool) {
+    let b = Bucket::of(address);
+    b.lock();
+    let mut at = b.head.load(Ordering::Relaxed);
+    while at != 0 {
+        let next = load_u64(at + N_NEXT);
+        if load_u64(at + N_ADDRESS) == address {
+            unlink(b, at);
+            let tid = load_u64(at + N_TID);
+            // The node is the waiter's again from here: no more access.
+            store_u64(at + N_WOKEN, 1);
+            stubs::NtAlertThreadByThreadId(tid);
+            if !all {
+                break;
+            }
+        }
+        at = next;
+    }
+    b.unlock();
+}
+
+/// `VOID RtlWakeAddressSingle(PVOID Address)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlWakeAddressSingle(address: u64) {
+    wake(address, false)
+}
+
+/// `VOID RtlWakeAddressAll(PVOID Address)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlWakeAddressAll(address: u64) {
+    wake(address, true)
+}
+
+/// `VOID RtlWakeAddressSingleNoFence(PVOID Address)`: the same here (the
+/// table's lock orders it anyway).
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlWakeAddressSingleNoFence(address: u64) {
+    wake(address, false)
+}
+
+/// `VOID RtlWakeAddressAllNoFence(PVOID Address)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlWakeAddressAllNoFence(address: u64) {
+    wake(address, true)
+}
+
+/// Wait while the 8-byte word at `word` is `seen`, with no timeout.
+fn wait_u64(word: u64, mut seen: u64) {
+    RtlWaitOnAddress(word, addr_of(&mut seen), 8, 0);
+}
+
+fn wait_u32(word: u64, mut seen: u32) {
+    RtlWaitOnAddress(word, addr_of(&mut seen), 4, 0);
+}
+
+// ------------------------------------------------------------ internal locks
+
+/// A recursive lock in two words at `word`: the owner's thread id (bit 0
+/// set while threads wait) and the recursion count. The heap locks.
+pub(crate) fn lock_recursive(word: u64) {
+    let me = thread_id();
+    let v = load_u64(word);
+    if v & !3 == me {
+        store_u64(word + 8, load_u64(word + 8) + 1);
+        return;
+    }
+    if !cas_u64(word, 0, me) {
+        loop {
+            let v = load_u64(word);
+            // After a wait, take it as contended, so no wake is lost.
+            if v == 0 {
+                if cas_u64(word, 0, me | 1) {
+                    break;
+                }
+                continue;
+            }
+            if v & 1 == 0 && !cas_u64(word, v, v | 1) {
+                continue;
+            }
+            wait_u64(word, v | 1);
+        }
+    }
+    store_u64(word + 8, 1);
+}
+
+/// Release one level of [`lock_recursive`]. False if the caller does not
+/// hold it.
+pub(crate) fn unlock_recursive(word: u64) -> bool {
+    let me = thread_id();
+    if load_u64(word) & !3 != me {
+        return false;
+    }
+    let count = load_u64(word + 8);
+    if count > 1 {
+        store_u64(word + 8, count - 1);
+        return true;
+    }
+    store_u64(word + 8, 0);
+    if ptr::swap_u64(word, 0) & 1 != 0 {
+        RtlWakeAddressSingle(word);
+    }
+    true
+}
+
+// ------------------------------------------------------------ SRW locks
+
+/// An `RTL_SRWLOCK`: bit 0 held exclusively, bit 1 threads wait, the rest
+/// the number of shared holders (in units of 4). Not recursive, as on
+/// Windows. Readers wait while a writer waits, so writers are not starved.
+const SRW_LOCKED: u64 = 1;
+const SRW_WAITING: u64 = 2;
+const SRW_SHARED: u64 = 4;
+
+/// `VOID RtlInitializeSRWLock(PRTL_SRWLOCK SRWLock)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlInitializeSRWLock(l: u64) {
+    store_u64(l, 0);
+}
+
+/// `VOID RtlAcquireSRWLockExclusive(PRTL_SRWLOCK SRWLock)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlAcquireSRWLockExclusive(l: u64) {
+    loop {
+        let v = load_u64(l);
+        if v & !SRW_WAITING == 0 {
+            if cas_u64(l, v, v | SRW_LOCKED) {
+                return;
+            }
+            continue;
+        }
+        if v & SRW_WAITING == 0 && !cas_u64(l, v, v | SRW_WAITING) {
+            continue;
+        }
+        wait_u64(l, v | SRW_WAITING);
+    }
+}
+
+/// `VOID RtlAcquireSRWLockShared(PRTL_SRWLOCK SRWLock)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlAcquireSRWLockShared(l: u64) {
+    loop {
+        let v = load_u64(l);
+        if shared_ok(v) {
+            if cas_u64(l, v, v + SRW_SHARED) {
+                return;
+            }
+            continue;
+        }
+        if v & SRW_WAITING == 0 && !cas_u64(l, v, v | SRW_WAITING) {
+            continue;
+        }
+        wait_u64(l, v | SRW_WAITING);
+    }
+}
+
+/// May a reader take the lock in state `v`? Not while a writer holds it,
+/// nor while threads wait behind readers (a writer, most likely).
+fn shared_ok(v: u64) -> bool {
+    v & SRW_LOCKED == 0 && (v & SRW_WAITING == 0 || v < SRW_SHARED)
+}
+
+/// `VOID RtlReleaseSRWLockExclusive(PRTL_SRWLOCK SRWLock)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlReleaseSRWLockExclusive(l: u64) {
+    if ptr::swap_u64(l, 0) & SRW_WAITING != 0 {
+        RtlWakeAddressAll(l);
+    }
+}
+
+/// `VOID RtlReleaseSRWLockShared(PRTL_SRWLOCK SRWLock)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlReleaseSRWLockShared(l: u64) {
+    loop {
+        let v = load_u64(l);
+        let left = v.wrapping_sub(SRW_SHARED);
+        if left & !SRW_WAITING == 0 {
+            // The last holder: whoever waits may go now.
+            if cas_u64(l, v, 0) {
+                if v & SRW_WAITING != 0 {
+                    RtlWakeAddressAll(l);
+                }
+                return;
+            }
+        } else if cas_u64(l, v, left) {
+            return;
+        }
+    }
+}
+
+/// `BOOLEAN RtlTryAcquireSRWLockExclusive(PRTL_SRWLOCK SRWLock)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlTryAcquireSRWLockExclusive(l: u64) -> u8 {
+    let v = load_u64(l);
+    (v & !SRW_WAITING == 0 && cas_u64(l, v, v | SRW_LOCKED)) as u8
+}
+
+/// `BOOLEAN RtlTryAcquireSRWLockShared(PRTL_SRWLOCK SRWLock)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlTryAcquireSRWLockShared(l: u64) -> u8 {
+    loop {
+        let v = load_u64(l);
+        if !shared_ok(v) {
+            return 0;
+        }
+        if cas_u64(l, v, v + SRW_SHARED) {
+            return 1;
+        }
+    }
+}
+
+/// `VOID RtlAcquireReleaseSRWLockExclusive(PRTL_SRWLOCK SRWLock)`: wait
+/// until the lock can be held exclusively, then leave it free.
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlAcquireReleaseSRWLockExclusive(l: u64) {
+    RtlAcquireSRWLockExclusive(l);
+    RtlReleaseSRWLockExclusive(l);
+}
+
+/// `VOID RtlConvertSRWLockExclusiveToShared(PRTL_SRWLOCK SRWLock)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlConvertSRWLockExclusiveToShared(l: u64) {
+    let old = ptr::swap_u64(l, SRW_SHARED);
+    if old & SRW_WAITING != 0 {
+        RtlWakeAddressAll(l);
+    }
+}
+
+/// `BOOLEAN RtlTryConvertSRWLockSharedToExclusiveOrRelease(PRTL_SRWLOCK SRWLock)`: exclusive
+/// if the caller is the only holder; otherwise its shared hold is released.
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlTryConvertSRWLockSharedToExclusiveOrRelease(l: u64) -> u8 {
+    let v = load_u64(l);
+    if v & !SRW_WAITING == SRW_SHARED && cas_u64(l, v, (v & SRW_WAITING) | SRW_LOCKED) {
+        return 1;
+    }
+    RtlReleaseSRWLockShared(l);
+    0
+}
+
+// ------------------------------------------------------------ condition variables
+
+/// `CONDITION_VARIABLE_LOCKMODE_SHARED`.
+const LOCKMODE_SHARED: u32 = 1;
+
+/// `VOID RtlInitializeConditionVariable(PRTL_CONDITION_VARIABLE ConditionVariable)`. The
+/// variable is a wake counter: a sleeper waits for it to move.
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlInitializeConditionVariable(cv: u64) {
+    store_u64(cv, 0);
+}
+
+fn sleep_on(cv: u64, timeout: u64, release: impl FnOnce(), acquire: impl FnOnce()) -> u32 {
+    let mut seen = load_u64(cv);
+    release();
+    let s = RtlWaitOnAddress(cv, addr_of(&mut seen), 8, timeout);
+    acquire();
+    if s == NtStatus::TIMEOUT.to_raw() { s } else { NtStatus::SUCCESS.to_raw() }
+}
+
+/// `NTSTATUS RtlSleepConditionVariableCS(PRTL_CONDITION_VARIABLE ConditionVariable,
+/// PRTL_CRITICAL_SECTION CriticalSection, PLARGE_INTEGER Timeout)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlSleepConditionVariableCS(cv: u64, cs: u64, timeout: u64) -> u32 {
+    sleep_on(
+        cv,
+        timeout,
+        || {
+            crate::critsec::RtlLeaveCriticalSection(cs);
+        },
+        || {
+            crate::critsec::RtlEnterCriticalSection(cs);
+        },
+    )
+}
+
+/// `NTSTATUS RtlSleepConditionVariableSRW(PRTL_CONDITION_VARIABLE ConditionVariable,
+/// PRTL_SRWLOCK SRWLock, PLARGE_INTEGER Timeout, ULONG Flags)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlSleepConditionVariableSRW(cv: u64, l: u64, timeout: u64, flags: u32) -> u32 {
+    if flags & !LOCKMODE_SHARED != 0 {
+        return NtStatus::INVALID_PARAMETER_4.to_raw();
+    }
+    if flags & LOCKMODE_SHARED != 0 {
+        sleep_on(cv, timeout, || RtlReleaseSRWLockShared(l), || RtlAcquireSRWLockShared(l))
+    } else {
+        sleep_on(cv, timeout, || RtlReleaseSRWLockExclusive(l), || RtlAcquireSRWLockExclusive(l))
+    }
+}
+
+/// `VOID RtlWakeConditionVariable(PRTL_CONDITION_VARIABLE ConditionVariable)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlWakeConditionVariable(cv: u64) {
+    fetch_add_u64(cv, 1);
+    RtlWakeAddressSingle(cv);
+}
+
+/// `VOID RtlWakeAllConditionVariable(PRTL_CONDITION_VARIABLE ConditionVariable)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlWakeAllConditionVariable(cv: u64) {
+    fetch_add_u64(cv, 1);
+    RtlWakeAddressAll(cv);
+}
+
+// ------------------------------------------------------------ run once
+
+/// `RTL_RUN_ONCE` states in the low two bits; a completed one keeps its
+/// context in the rest.
+const ONCE_PENDING: u64 = 1;
+const ONCE_DONE: u64 = 2;
+const ONCE_ASYNC_PENDING: u64 = 3;
+/// `RTL_RUN_ONCE_CHECK_ONLY`, `_ASYNC`, `_INIT_FAILED`.
+const RUN_ONCE_CHECK_ONLY: u32 = 1;
+const RUN_ONCE_ASYNC: u32 = 2;
+const RUN_ONCE_INIT_FAILED: u32 = 4;
+
+/// `VOID RtlRunOnceInitialize(PRTL_RUN_ONCE RunOnce)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlRunOnceInitialize(once: u64) {
+    store_u64(once, 0);
+}
+
+/// `NTSTATUS RtlRunOnceBeginInitialize(PRTL_RUN_ONCE RunOnce, ULONG Flags, PVOID *Context)`:
+/// `STATUS_SUCCESS` (done, with the context) or `STATUS_PENDING` (the caller initializes).
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlRunOnceBeginInitialize(once: u64, flags: u32, context: u64) -> u32 {
+    if flags & !(RUN_ONCE_CHECK_ONLY | RUN_ONCE_ASYNC) != 0 {
+        return NtStatus::INVALID_PARAMETER_2.to_raw();
+    }
+    let (check, asynchronous) = (flags & RUN_ONCE_CHECK_ONLY != 0, flags & RUN_ONCE_ASYNC != 0);
+    loop {
+        let v = load_u64(once);
+        match v & 3 {
+            ONCE_DONE => {
+                if context != 0 {
+                    ptr::write_u64(context, v & !3);
+                }
+                return NtStatus::SUCCESS.to_raw();
+            }
+            0 => {
+                if check {
+                    return NtStatus::UNSUCCESSFUL.to_raw();
+                }
+                let pending = if asynchronous { ONCE_ASYNC_PENDING } else { ONCE_PENDING };
+                if cas_u64(once, 0, pending) {
+                    return NtStatus::PENDING.to_raw();
+                }
+            }
+            ONCE_PENDING => {
+                if asynchronous {
+                    return NtStatus::INVALID_PARAMETER.to_raw();
+                }
+                if check {
+                    return NtStatus::UNSUCCESSFUL.to_raw();
+                }
+                wait_u64(once, v);
+            }
+            _ => {
+                if !asynchronous {
+                    return NtStatus::INVALID_PARAMETER.to_raw();
+                }
+                if check {
+                    return NtStatus::UNSUCCESSFUL.to_raw();
+                }
+                return NtStatus::PENDING.to_raw();
+            }
+        }
+    }
+}
+
+/// `NTSTATUS RtlRunOnceComplete(PRTL_RUN_ONCE RunOnce, ULONG Flags, PVOID Context)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlRunOnceComplete(once: u64, flags: u32, context: u64) -> u32 {
+    if flags & !(RUN_ONCE_ASYNC | RUN_ONCE_INIT_FAILED) != 0 {
+        return NtStatus::INVALID_PARAMETER_2.to_raw();
+    }
+    if context & 3 != 0 {
+        return NtStatus::INVALID_PARAMETER_3.to_raw();
+    }
+    let v = load_u64(once);
+    let asynchronous = flags & RUN_ONCE_ASYNC != 0;
+    if flags & RUN_ONCE_INIT_FAILED != 0 {
+        if asynchronous || v & 3 != ONCE_PENDING {
+            return NtStatus::INVALID_PARAMETER.to_raw();
+        }
+        store_u64(once, 0);
+        RtlWakeAddressAll(once);
+        return NtStatus::SUCCESS.to_raw();
+    }
+    match (v & 3, asynchronous) {
+        (ONCE_PENDING, false) => {
+            store_u64(once, context | ONCE_DONE);
+            RtlWakeAddressAll(once);
+            NtStatus::SUCCESS.to_raw()
+        }
+        (ONCE_ASYNC_PENDING, true) => {
+            if cas_u64(once, v, context | ONCE_DONE) {
+                NtStatus::SUCCESS.to_raw()
+            } else {
+                NtStatus::UNSUCCESSFUL.to_raw()
+            }
+        }
+        (ONCE_DONE, true) => NtStatus::UNSUCCESSFUL.to_raw(),
+        _ => NtStatus::INVALID_PARAMETER.to_raw(),
+    }
+}
+
+/// `NTSTATUS RtlRunOnceExecuteOnce(PRTL_RUN_ONCE RunOnce, PRTL_RUN_ONCE_INIT_FN InitFn,
+/// PVOID Parameter, PVOID *Context)`: run `InitFn(RunOnce, Parameter, &Context)` once; its
+/// non-zero result completes the initialization.
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlRunOnceExecuteOnce(once: u64, init: u64, param: u64, context: u64) -> u32 {
+    let s = RtlRunOnceBeginInitialize(once, 0, context);
+    if s != NtStatus::PENDING.to_raw() {
+        return s;
+    }
+    let mut ctx = 0u64;
+    if ptr::call3(init, once, param, addr_of(&mut ctx)) as u32 == 0 {
+        RtlRunOnceComplete(once, RUN_ONCE_INIT_FAILED, 0);
+        return NtStatus::UNSUCCESSFUL.to_raw();
+    }
+    let s = RtlRunOnceComplete(once, 0, ctx);
+    if s == NtStatus::SUCCESS.to_raw() && context != 0 {
+        ptr::write_u64(context, ctx);
+    }
+    s
+}
+
+// ------------------------------------------------------------ barriers
+
+/// An `RTL_BARRIER` (32 bytes): the thread count, the threads still to
+/// arrive, the generation (bumped when the last one arrives).
+const B_TOTAL: u64 = 0;
+const B_LEFT: u64 = 4;
+const B_GENERATION: u64 = 8;
+
+/// `NTSTATUS RtlInitBarrier(PRTL_BARRIER Barrier, ULONG TotalThreads, ULONG SpinCount)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlInitBarrier(b: u64, total: u32, _spin: u32) -> u32 {
+    if total == 0 {
+        return NtStatus::INVALID_PARAMETER_2.to_raw();
+    }
+    store_u32(b + B_TOTAL, total);
+    store_u32(b + B_LEFT, total);
+    store_u64(b + B_GENERATION, 0);
+    ptr::write_u64(b + 16, 0);
+    ptr::write_u64(b + 24, 0);
+    NtStatus::SUCCESS.to_raw()
+}
+
+/// `BOOLEAN RtlBarrier(PRTL_BARRIER Barrier, ULONG Flags)`: wait for the
+/// others; TRUE for the last thread to arrive.
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlBarrier(b: u64, _flags: u32) -> u8 {
+    let generation = load_u64(b + B_GENERATION);
+    let mut n = 0;
+    loop {
+        let left = load_u32(b + B_LEFT);
+        if left == 0 {
+            // Not initialized, or already deleted: nothing to wait for.
+            return 1;
+        }
+        if cas_u32(b + B_LEFT, left, left - 1) {
+            if left == 1 {
+                store_u32(b + B_LEFT, load_u32(b + B_TOTAL));
+                fetch_add_u64(b + B_GENERATION, 1);
+                RtlWakeAddressAll(b + B_GENERATION);
+                return 1;
+            }
+            break;
+        }
+        backoff(&mut n);
+    }
+    while load_u64(b + B_GENERATION) == generation {
+        wait_u64(b + B_GENERATION, generation);
+    }
+    0
+}
+
+/// `BOOLEAN RtlBarrierForDelete(PRTL_BARRIER Barrier, ULONG Flags)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlBarrierForDelete(b: u64, flags: u32) -> u8 {
+    RtlBarrier(b, flags)
+}
+
+/// `NTSTATUS RtlDeleteBarrier(PRTL_BARRIER Barrier)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlDeleteBarrier(_b: u64) -> u32 {
+    NtStatus::SUCCESS.to_raw()
+}
+
+/// Wait for the 32-bit word at `word` to leave `seen` (critical sections).
+pub(crate) fn wait_word(word: u64, seen: u32) {
+    wait_u32(word, seen);
+}

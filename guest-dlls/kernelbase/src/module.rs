@@ -192,12 +192,11 @@ pub extern "system" fn FreeLibrary(h: u64) -> u32 {
     bool_of(imports::LdrUnloadDll(h))
 }
 
-/// `void FreeLibraryAndExitThread(HMODULE hLibModule, DWORD dwExitCode)`: with one
-/// thread (until M6), ending it ends the process.
+/// `void FreeLibraryAndExitThread(HMODULE hLibModule, DWORD dwExitCode)`
 #[unsafe(no_mangle)]
 pub extern "system" fn FreeLibraryAndExitThread(h: u64, code: u32) -> ! {
     FreeLibrary(h);
-    crate::process::ExitProcess(code)
+    crate::thread::ExitThread(code)
 }
 
 /// `FARPROC GetProcAddress(HMODULE hModule, LPCSTR lpProcName)`: by name, or

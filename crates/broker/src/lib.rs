@@ -19,6 +19,12 @@
 //!
 //! M5: the runtime's own calls, `MinwineLog` ([`diag`]) and
 //! `MinwineProcessStarted` (D65, D66).
+//!
+//! M6: the sync engine ([`sync`], D69); events, mutexes, semaphores, waits
+//! and named objects ([`waits`]); threads ([`threads`], D71); process exit
+//! with threads running (D72). A call that must block comes back from
+//! [`Broker::dispatch`] as a [`Blocking`] operation, which the gateway runs
+//! after releasing the broker lock.
 
 use std::io::{Read, Write};
 
@@ -32,7 +38,10 @@ pub mod handles;
 mod info;
 mod objects;
 pub mod policy;
+pub mod sync;
+pub mod threads;
 pub mod vfs;
+pub mod waits;
 
 pub use diag::Diagnostics;
 pub use handles::{Access, FileObject, HandleTable, Object, StdStream};
@@ -129,6 +138,51 @@ impl ClientIds {
     }
 }
 
+/// What [`Broker::dispatch`] made of a request.
+#[derive(Debug)]
+pub enum Handled {
+    Reply(NtReply),
+    /// The call blocks: run it without the broker lock (D69).
+    Block(Blocking),
+}
+
+/// A call that blocks: a wait, a thread at its start gate, or a byte-range
+/// lock that has to wait for another to go.
+#[derive(Debug)]
+pub enum Blocking {
+    Wait(waits::WaitOp),
+    Start(threads::StartOp),
+    /// Wait for a lock to be released, then try `retry` again.
+    Lock {
+        wait: waits::WaitOp,
+        retry: NtRequest,
+    },
+}
+
+/// How a blocking call ended.
+#[derive(Debug)]
+pub enum Unblocked {
+    Reply(NtReply),
+    /// Dispatch this request again (under the broker lock).
+    Retry(NtRequest),
+    /// The thread's waits were cancelled (process exit, D72): no reply.
+    Cancelled,
+}
+
+impl Blocking {
+    /// Block. Takes no broker lock.
+    pub fn run(self) -> Unblocked {
+        let r = match self {
+            Blocking::Wait(w) => w.run(),
+            Blocking::Start(s) => s.run(),
+            Blocking::Lock { wait, retry } => {
+                return wait.run().map_or(Unblocked::Cancelled, |_| Unblocked::Retry(retry));
+            }
+        };
+        r.map_or(Unblocked::Cancelled, Unblocked::Reply)
+    }
+}
+
 /// Broker state for one guest process.
 #[derive(Debug)]
 pub struct Broker {
@@ -148,6 +202,19 @@ pub struct Broker {
     diagnostics: Diagnostics,
     ids: files::FileIds,
     locks: Vec<files::Lock>,
+    client_ids: ClientIds,
+    engine: sync::Engine,
+    threads: threads::Threads,
+    names: waits::Names,
+    /// Never set while the process runs: waits on the process.
+    process_event: sync::SyncObject,
+    /// Always set: waits on file objects.
+    always_signaled: sync::SyncObject,
+    /// Reset by a lock that has to wait, set when a lock goes.
+    lock_event: sync::SyncObject,
+    /// The thread that called `NtTerminateProcess(NULL)`: from then on
+    /// only it is served (D72).
+    exiting: Option<u32>,
 }
 
 impl Broker {
@@ -162,9 +229,17 @@ impl Broker {
             let h = handles.insert(Object::StdStream(s), Access(access)).expect("fresh table");
             debug_assert_eq!(h, expected);
         }
-        let mut ids = ClientIds::new();
-        let process_id = ids.allocate().expect("first id");
-        let main_thread_id = ids.allocate().expect("second id");
+        let mut client_ids = ClientIds::new();
+        let process_id = client_ids.allocate().expect("first id");
+        let main_thread_id = client_ids.allocate().expect("second id");
+        let engine = sync::Engine::new();
+        let event = |signaled| sync::SyncBackend::create_event(&engine, true, signaled).expect("a fresh engine");
+        let (process_event, always_signaled, lock_event) = (event(false), event(true), event(false));
+        let threads = threads::Threads::new(
+            &engine,
+            main_thread_id as u32,
+            threads::process_affinity(system.number_of_processors),
+        );
         Self {
             handles,
             policy,
@@ -180,7 +255,32 @@ impl Broker {
             diagnostics: Diagnostics::stderr(),
             ids: files::FileIds::default(),
             locks: Vec::new(),
+            client_ids,
+            engine,
+            threads,
+            names: waits::Names::default(),
+            process_event,
+            always_signaled,
+            lock_event,
+            exiting: None,
         }
+    }
+
+    /// The sync engine (the gateway cancels waits through it, D72).
+    pub fn engine(&self) -> &sync::Engine {
+        &self.engine
+    }
+
+    /// The threads (the ring server starts and checks slots through them).
+    pub fn threads_mut(&mut self) -> &mut threads::Threads {
+        &mut self.threads
+    }
+
+    /// Is a call from thread `tid` served? Not after the process's exit
+    /// was recorded, and during process exit only the exiting thread's
+    /// (D67, D72).
+    pub fn serves(&self, tid: u32) -> bool {
+        self.exit_status.is_none() && self.exiting.is_none_or(|e| e == tid)
     }
 
     /// Process setup: the process's pointer-encoding cookie, made by the
@@ -222,19 +322,73 @@ impl Broker {
     /// Close a handle the guest never received (see
     /// `nt_abi::Completion::orphan`).
     pub fn close_orphan(&mut self, h: Handle) {
-        let _ = self.handles.remove(h);
+        if let Ok(e) = self.handles.remove(h)
+            && let Object::Thread(t) = &e.object
+        {
+            threads::orphaned(self, t, h);
+        }
     }
 
-    /// Run policy and the handler for one request.
+    /// Run policy and the handler for one request, blocking in place if it
+    /// must (tests; the gateways use [`Broker::dispatch`]).
     pub fn handle(&mut self, ctx: &CallCtx, req: NtRequest) -> NtReply {
+        match self.dispatch(ctx, req) {
+            Handled::Reply(r) => r,
+            Handled::Block(b) => match b.run() {
+                Unblocked::Reply(r) => r,
+                Unblocked::Retry(req) => self.handle(ctx, req),
+                Unblocked::Cancelled => NtReply::Status(NtStatus::THREAD_IS_TERMINATING),
+            },
+        }
+    }
+
+    /// Run policy and the handler for one request. A call that must block
+    /// comes back as [`Handled::Block`], to run without the broker lock.
+    pub fn dispatch(&mut self, ctx: &CallCtx, req: NtRequest) -> Handled {
         if let NtRequest::CreateFile(cf) = req {
-            return self.create_file(ctx, cf).unwrap_or_else(NtReply::Status);
+            return Handled::Reply(self.create_file(ctx, cf).unwrap_or_else(NtReply::Status));
         }
         if let Err(s) = self.policy.check(ctx, &Request::Call(&req)) {
-            return NtReply::Status(s);
+            return Handled::Reply(NtReply::Status(s));
+        }
+        let blocking = match &req {
+            NtRequest::Wait { handles, all, timeout } => {
+                Some(waits::wait(self, ctx, handles, *all, *timeout).map(Blocking::Wait))
+            }
+            NtRequest::SignalAndWait { signal, wait, timeout } => {
+                Some(waits::signal_and_wait(self, ctx, *signal, *wait, *timeout).map(Blocking::Wait))
+            }
+            NtRequest::ThreadStart { teb } => Some(threads::start(self, ctx, *teb).map(Blocking::Start)),
+            NtRequest::LockFile { file, offset, length, key, fail_immediately, exclusive, .. } => {
+                match files::lock(self, *file, *offset, *length, *key, *fail_immediately, *exclusive) {
+                    // Another lock is in the way: wait for one to go.
+                    Err(NtStatus::PENDING) => {
+                        let _ = sync::SyncBackend::reset_event(&self.engine, &self.lock_event);
+                        let wait = waits::WaitOp {
+                            engine: self.engine.clone(),
+                            objs: vec![self.lock_event.clone()],
+                            all: false,
+                            owner: ctx.tid,
+                            timeout: sync::Timeout::Infinite,
+                        };
+                        return Handled::Block(Blocking::Lock { wait, retry: req });
+                    }
+                    Err(s) => Some(Err(s)),
+                    Ok(()) => {
+                        let NtRequest::LockFile { io_status, .. } = req else { unreachable!() };
+                        return Handled::Reply(NtReply::io(NtStatus::SUCCESS, 0, io_status));
+                    }
+                }
+            }
+            _ => None,
+        };
+        match blocking {
+            Some(Ok(b)) => return Handled::Block(b),
+            Some(Err(s)) => return Handled::Reply(NtReply::Status(s)),
+            None => {}
         }
         let r = match req {
-            NtRequest::TerminateProcess { process, exit_status } => self.terminate_process(process, exit_status),
+            NtRequest::TerminateProcess { process, exit_status } => self.terminate_process(ctx, process, exit_status),
             NtRequest::WriteFile { file, io_status, data, byte_offset, key: _ } => {
                 files::write(self, file, &data, byte_offset)
                     .map(|n| NtReply::io(NtStatus::SUCCESS, n as u64, io_status))
@@ -289,6 +443,7 @@ impl Broker {
                 options,
             } => objects::duplicate(
                 self,
+                ctx,
                 source_process,
                 source,
                 target_process,
@@ -298,7 +453,7 @@ impl Broker {
                 options,
             ),
             NtRequest::QueryObject { handle, class, buffer, length, return_length } => {
-                objects::query(self, handle, class, length, buffer.addr()).map(|(status, data, needed)| {
+                objects::query(self, ctx, handle, class, length, buffer.addr()).map(|(status, data, needed)| {
                     let mut outputs = Vec::new();
                     if !data.is_empty() {
                         outputs.push(Output::new(buffer.addr(), data));
@@ -312,10 +467,10 @@ impl Broker {
             NtRequest::SetInformationObject { handle, class, data } => {
                 objects::set(self, handle, class, &data).map(|()| NtReply::Status(NtStatus::SUCCESS))
             }
-            NtRequest::LockFile { file, io_status, offset, length, key, fail_immediately, exclusive } => {
-                files::lock(self, file, offset, length, key, fail_immediately, exclusive)
-                    .map(|()| NtReply::io(NtStatus::SUCCESS, 0, io_status))
-            }
+            NtRequest::LockFile { .. }
+            | NtRequest::Wait { .. }
+            | NtRequest::SignalAndWait { .. }
+            | NtRequest::ThreadStart { .. } => unreachable!("dispatched above"),
             NtRequest::UnlockFile { file, io_status, offset, length, key } => {
                 files::unlock(self, file, offset, length, key).map(|()| NtReply::io(NtStatus::SUCCESS, 0, io_status))
             }
@@ -332,11 +487,51 @@ impl Broker {
                 Ok(NtReply::Status(NtStatus::SUCCESS))
             }
             NtRequest::ProcessStarted { peb } => self.process_started(peb),
+            NtRequest::CreateSync { kind, handle_out, access, object, params } => {
+                waits::create(self, ctx, kind, handle_out, access, object.as_ref(), params)
+            }
+            NtRequest::OpenSync { kind, handle_out, access, object } => {
+                waits::open(self, kind, handle_out, access, &object)
+            }
+            NtRequest::EventOp { op, handle, previous } => waits::event_op(self, op, handle, previous),
+            NtRequest::ReleaseMutant { handle, previous } => waits::release_mutant(self, ctx, handle, previous),
+            NtRequest::ReleaseSemaphore { handle, count, previous } => {
+                waits::release_semaphore(self, handle, count, previous)
+            }
+            NtRequest::QuerySync { kind, handle, class, buffer, length, return_length } => {
+                waits::query(self, ctx, kind, handle, class, length, buffer.addr())
+                    .map(|data| query_reply(buffer.addr(), data, return_length))
+            }
+            NtRequest::CreateThread { handle_out, access, attributes, flags, start_address, info_out } => {
+                threads::create(self, handle_out, access, attributes, flags, start_address, info_out)
+            }
+            NtRequest::TerminateThread { thread, exit_status } => threads::terminate(self, ctx, thread, exit_status),
+            NtRequest::SuspendResume { thread, resume, previous } => {
+                threads::suspend_resume(self, ctx, thread, resume, previous)
+            }
+            NtRequest::OpenThread { handle_out, access, object, client_id } => {
+                threads::open(self, handle_out, access, &object, client_id)
+            }
+            NtRequest::QueryInformationThread { thread, class, buffer, length, return_length } => {
+                threads::query(self, ctx, thread, class, length, buffer.addr()).map(|(status, data, needed)| {
+                    let mut outputs = Vec::new();
+                    if !data.is_empty() {
+                        outputs.push(Output::new(buffer.addr(), data));
+                    }
+                    if let Some(rl) = return_length {
+                        outputs.push(Output::u32(rl, needed));
+                    }
+                    NtReply::Out { status, outputs }
+                })
+            }
+            NtRequest::SetInformationThread { thread, class, data, name } => {
+                threads::set(self, ctx, thread, class, &data, name.as_deref()).map(NtReply::Status)
+            }
         };
-        r.unwrap_or_else(NtReply::Status)
+        Handled::Reply(r.unwrap_or_else(NtReply::Status))
     }
 
-    fn terminate_process(&mut self, process: Handle, exit_status: u32) -> Result<NtReply, NtStatus> {
+    fn terminate_process(&mut self, ctx: &CallCtx, process: Handle, exit_status: u32) -> Result<NtReply, NtStatus> {
         let own = process == Handle::CURRENT_PROCESS
             || !process.is_pseudo() && matches!(self.handles.get(process).map(|e| &e.object), Ok(Object::Process));
         if own {
@@ -344,8 +539,12 @@ impl Broker {
             return Ok(NtReply::ExitProcess { exit_status });
         }
         if process == Handle::NULL {
-            // NtTerminateProcess(NULL, ...) terminates every other thread of
-            // the current process and returns. With one thread, a no-op.
+            // NtTerminateProcess(NULL, ...) ends every other thread of the
+            // process and returns: their waits are cancelled and from now
+            // on only this thread is served (D72). The runtime parks them.
+            self.exiting = Some(ctx.tid);
+            self.engine.cancel_all(Some(ctx.tid));
+            threads::end_others(self, ctx, exit_status);
             return Ok(NtReply::Status(NtStatus::SUCCESS));
         }
         if process == Handle::CURRENT_THREAD {
@@ -390,6 +589,11 @@ impl Broker {
             files::release_locks(self, f);
         }
         Ok(())
+    }
+
+    /// A byte-range lock went: wake the locks waiting for one.
+    pub(crate) fn locks_released(&self) {
+        let _ = sync::SyncBackend::set_event(&self.engine, &self.lock_event);
     }
 
     /// Normalize an object name: absolute, or relative to a directory

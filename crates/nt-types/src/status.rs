@@ -81,6 +81,24 @@ impl NtStatus {
     /// A ring protocol violation by the guest child (D66).
     pub const FAIL_FAST_EXCEPTION: Self = Self(0xC000_0602);
     pub const PIPE_BROKEN: Self = Self(0xC000_014B);
+    // M6: waits, synchronization objects and threads.
+    pub const ABANDONED_WAIT_0: Self = Self(0x0000_0080);
+    pub const USER_APC: Self = Self(0x0000_00C0);
+    pub const ALERTED: Self = Self(0x0000_0101);
+    pub const TIMEOUT: Self = Self(0x0000_0102);
+    pub const NO_YIELD_PERFORMED: Self = Self(0x4000_0024);
+    pub const INVALID_CID: Self = Self(0xC000_000B);
+    pub const MUTANT_NOT_OWNED: Self = Self(0xC000_0046);
+    pub const SEMAPHORE_LIMIT_EXCEEDED: Self = Self(0xC000_0047);
+    pub const SUSPEND_COUNT_EXCEEDED: Self = Self(0xC000_004A);
+    pub const THREAD_IS_TERMINATING: Self = Self(0xC000_004B);
+    pub const CANT_TERMINATE_SELF: Self = Self(0xC000_00DB);
+    pub const INVALID_PARAMETER_4: Self = Self(0xC000_00F2);
+    pub const INVALID_PARAMETER_5: Self = Self(0xC000_00F3);
+    pub const MUTANT_LIMIT_EXCEEDED: Self = Self(0xC000_0191);
+    pub const PROCESS_IS_TERMINATING: Self = Self(0xC000_010A);
+    pub const RESOURCE_NOT_OWNED: Self = Self(0xC000_0264);
+    pub const TOO_MANY_THREADS: Self = Self(0xC000_0129);
     pub const NOT_FOUND: Self = Self(0xC000_0225);
     pub const HANDLE_NOT_CLOSABLE: Self = Self(0xC000_0235);
 
@@ -167,6 +185,23 @@ impl NtStatus {
             0xC000_0141 => "STATUS_INVALID_ADDRESS",
             0xC000_0142 => "STATUS_DLL_INIT_FAILED",
             0xC000_014B => "STATUS_PIPE_BROKEN",
+            0x0000_0080 => "STATUS_ABANDONED_WAIT_0",
+            0x0000_00C0 => "STATUS_USER_APC",
+            0x0000_0101 => "STATUS_ALERTED",
+            0x0000_0102 => "STATUS_TIMEOUT",
+            0x4000_0024 => "STATUS_NO_YIELD_PERFORMED",
+            0xC000_000B => "STATUS_INVALID_CID",
+            0xC000_0046 => "STATUS_MUTANT_NOT_OWNED",
+            0xC000_0047 => "STATUS_SEMAPHORE_LIMIT_EXCEEDED",
+            0xC000_004A => "STATUS_SUSPEND_COUNT_EXCEEDED",
+            0xC000_004B => "STATUS_THREAD_IS_TERMINATING",
+            0xC000_00DB => "STATUS_CANT_TERMINATE_SELF",
+            0xC000_00F2 => "STATUS_INVALID_PARAMETER_4",
+            0xC000_00F3 => "STATUS_INVALID_PARAMETER_5",
+            0xC000_0191 => "STATUS_MUTANT_LIMIT_EXCEEDED",
+            0xC000_010A => "STATUS_PROCESS_IS_TERMINATING",
+            0xC000_0264 => "STATUS_RESOURCE_NOT_OWNED",
+            0xC000_0129 => "STATUS_TOO_MANY_THREADS",
             0xC000_0225 => "STATUS_NOT_FOUND",
             0xC000_0235 => "STATUS_HANDLE_NOT_CLOSABLE",
             _ => return None,

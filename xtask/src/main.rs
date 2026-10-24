@@ -33,7 +33,7 @@ Builds
   guest-dlls [--release]                      build guest-dlls/ into target/guest/system32/
   guest-progs                                 build tests/guest-progs/*.c with $MINGW_CC
   oracle [--wine <path>] [case...]            record golden outputs under Wine
-  conformance [--gateway inproc|ring|both] [case...]
+  conformance [--gateway inproc|ring|both] [--repeat N] [case...]
                                               run the cases under minwine (both gateways by default)
                                               and compare with the goldens
   bench [--gateway inproc|ring|both]          ns per call of a trivial and a small-I/O broker call (D66)
@@ -172,7 +172,9 @@ fn main() -> ExitCode {
         "conformance" => {
             let g = take_value(&mut args, "--gateway")
                 .map_or(Ok(conformance::Gateways::Both), |g| conformance::Gateways::parse(&g));
-            g.and_then(|g| conformance::run(&root, g, &args))
+            let repeat = take_value(&mut args, "--repeat")
+                .map_or(Ok(1), |n| n.parse::<u32>().map_err(|_| format!("--repeat takes a number, not {n:?}")));
+            g.and_then(|g| repeat.and_then(|r| conformance::run(&root, g, r, &args)))
         }
         "bench" => {
             let g = take_value(&mut args, "--gateway")

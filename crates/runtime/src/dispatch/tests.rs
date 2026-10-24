@@ -13,6 +13,7 @@ use nt_types::layout::{GUEST_END, GUEST_START};
 
 use super::*;
 use crate::testing::{MockHost, VmMemory};
+use crate::threads::{Current, ThreadInfo};
 
 #[derive(Clone, Default)]
 struct Capture(Arc<Mutex<Vec<u8>>>);
@@ -317,4 +318,123 @@ fn thunks_terminate_and_time_calls_answer() {
     assert_eq!(t.status(RawCall::new(Sysno::NtQuerySystemTime, &[0x7000_0000])), NtStatus::ACCESS_VIOLATION);
     assert_eq!(t.status(RawCall::new(Sysno::NtFlushInstructionCache, &[u64::MAX, 0, 0])), NtStatus::SUCCESS);
     assert_eq!(t.status(RawCall::new(Sysno::NtFlushInstructionCache, &[8, 0, 0])), NtStatus::INVALID_HANDLE);
+}
+
+// ------------------------------------------------------------ threads (M6)
+
+#[test]
+fn the_loader_lock_calls_hand_out_cookies() {
+    let t = T::new("loaderlock");
+    let (disp, cookie) = (t.page + 0x400, t.page + 0x408);
+    let lock = |flags: u64, d: u64, c: u64| RawCall::new(Sysno::LdrLockLoaderLock, &[flags, d, c]);
+    let unlock = |c: u64| RawCall::new(Sysno::LdrUnlockLoaderLock, &[0, c]);
+    assert_eq!(t.status(lock(0, disp, cookie)), NtStatus::SUCCESS);
+    assert_eq!(t.mem.read_u32(disp).unwrap(), threads::LOCK_ACQUIRED);
+    let c1 = t.mem.read_u64(cookie).unwrap();
+    assert_eq!(c1, 1 << 32 | 1, "the owner and the level");
+    assert_eq!(t.status(lock(LOCK_TRY_ONLY as u64, disp, cookie)), NtStatus::SUCCESS);
+    let c2 = t.mem.read_u64(cookie).unwrap();
+    assert_eq!((t.mem.read_u32(disp).unwrap(), c2), (threads::LOCK_ACQUIRED, 1 << 32 | 2), "re-entrant");
+    assert_eq!(t.status(unlock(2 << 32 | 2)), NtStatus::INVALID_PARAMETER_2, "another thread's cookie");
+    assert_eq!(t.status(unlock(1 << 32 | 3)), NtStatus::INVALID_PARAMETER_2, "a level not held");
+    assert_eq!(t.status(unlock(c2)), NtStatus::SUCCESS);
+    assert_eq!(t.status(unlock(c1)), NtStatus::SUCCESS);
+    assert_eq!(t.status(unlock(c1)), NtStatus::INVALID_PARAMETER_2, "already released");
+    assert_eq!(t.status(unlock(0)), NtStatus::SUCCESS, "a NULL cookie does nothing");
+    // Held by another thread: a try fails without waiting.
+    t.rt.loader.acquire(99);
+    assert_eq!(t.status(lock(LOCK_TRY_ONLY as u64, disp, cookie)), NtStatus::SUCCESS);
+    assert_eq!((t.mem.read_u32(disp).unwrap(), t.mem.read_u64(cookie).unwrap()), (threads::LOCK_NOT_ACQUIRED, 0));
+    t.rt.loader.release(99);
+    // Malicious arguments.
+    assert_eq!(t.status(lock(4, disp, cookie)), NtStatus::INVALID_PARAMETER_1);
+    assert_eq!(t.status(lock(LOCK_TRY_ONLY as u64, 0, cookie)), NtStatus::INVALID_PARAMETER_2);
+    assert_eq!(t.status(lock(0, disp, 0)), NtStatus::INVALID_PARAMETER_3);
+    assert_eq!(t.status(lock(0, disp + 1, cookie)), NtStatus::DATATYPE_MISALIGNMENT);
+    assert_eq!(t.status(lock(0, disp, 0x7000_0000)), NtStatus::ACCESS_VIOLATION, "an unmapped cookie");
+    assert_eq!(t.status(unlock(1 << 32 | 1)), NtStatus::INVALID_PARAMETER_2, "and the lock is not held");
+    assert_eq!(t.status(RawCall::new(Sysno::LdrUnlockLoaderLock, &[2, 0])), NtStatus::INVALID_PARAMETER_1);
+}
+
+#[test]
+fn alerts_wake_the_thread_they_name() {
+    let t = T::new("alerts");
+    let info = ThreadInfo::new(1, 0, 0);
+    t.rt.threads.add(info.clone());
+    let _cur =
+        threads::enter(Current { gw: t.rt.main_gateway(), ctx: t.rt.main_ctx(), caller: Arc::new(NoGuest), info });
+    let time = t.page + 0x400;
+    let wait = |timeout: u64| RawCall::new(Sysno::NtWaitForAlertByThreadId, &[0, timeout]);
+    t.mem.write_u64(time, (-100_000i64) as u64).unwrap();
+    let start = Instant::now();
+    assert_eq!(t.status(wait(time)), NtStatus::TIMEOUT);
+    assert!(start.elapsed() >= Duration::from_millis(10));
+    assert_eq!(t.status(RawCall::new(Sysno::NtAlertThreadByThreadId, &[1])), NtStatus::SUCCESS);
+    assert_eq!(t.status(wait(0)), NtStatus::ALERTED, "a pending alert, without a timeout");
+    assert_eq!(t.status(wait(time)), NtStatus::TIMEOUT, "consumed");
+    assert_eq!(t.status(RawCall::new(Sysno::NtAlertThreadByThreadId, &[999])), NtStatus::INVALID_CID);
+    assert_eq!(t.status(RawCall::new(Sysno::NtAlertThreadByThreadId, &[1 << 32 | 1])), NtStatus::INVALID_CID);
+    assert_eq!(t.status(wait(time + 2)), NtStatus::DATATYPE_MISALIGNMENT);
+    // Another thread's alert wakes a waiter.
+    let info2 = t.rt.threads.get(1).unwrap();
+    let waker = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(10));
+        info2.alert();
+    });
+    assert_eq!(t.status(wait(0)), NtStatus::ALERTED);
+    waker.join().unwrap();
+}
+
+#[test]
+fn delay_and_yield() {
+    let t = T::new("delay");
+    let time = t.page + 0x400;
+    t.mem.write_u64(time, (-200_000i64) as u64).unwrap();
+    let start = Instant::now();
+    assert_eq!(t.status(RawCall::new(Sysno::NtDelayExecution, &[0, time])), NtStatus::SUCCESS);
+    assert!(start.elapsed() >= Duration::from_millis(20));
+    t.mem.write_u64(time, 1).unwrap();
+    let start = Instant::now();
+    assert_eq!(
+        t.status(RawCall::new(Sysno::NtDelayExecution, &[1, time])),
+        NtStatus::SUCCESS,
+        "alertable, in the past"
+    );
+    assert!(start.elapsed() < Duration::from_secs(1));
+    t.mem.write_u64(time, 0).unwrap();
+    assert_eq!(t.status(RawCall::new(Sysno::NtDelayExecution, &[0, time])), NtStatus::SUCCESS);
+    assert_eq!(t.status(RawCall::new(Sysno::NtDelayExecution, &[0, 0])), NtStatus::ACCESS_VIOLATION);
+    assert_eq!(t.status(RawCall::new(Sysno::NtDelayExecution, &[0, time + 2])), NtStatus::DATATYPE_MISALIGNMENT);
+    assert_eq!(t.status(RawCall::new(Sysno::NtYieldExecution, &[])), NtStatus::SUCCESS);
+    assert_eq!(t.status(RawCall::new(Sysno::LdrShutdownThread, &[])), NtStatus::SUCCESS, "not a guest thread");
+}
+
+#[test]
+fn create_thread_checks_its_arguments() {
+    let t = T::new("createthread");
+    let out = t.page + 0x400;
+    let create = |process: u64, flags: u64, oa: u64, attrs: u64| {
+        RawCall::new(Sysno::NtCreateThreadEx, &[out, 0x1F_FFFF, oa, process, 0x1000, 0, flags, 0, 0, 0, attrs])
+    };
+    let me = Handle::CURRENT_PROCESS.0;
+    assert_eq!(t.status(create(0, 0, 0, 0)), NtStatus::INVALID_HANDLE);
+    assert_eq!(t.status(create(0x44, 0, 0, 0)), NtStatus::NOT_IMPLEMENTED, "another process");
+    assert_eq!(t.status(create(me, 0x80, 0, 0)), NtStatus::INVALID_PARAMETER, "an unknown flag");
+    assert_eq!(t.status(create(me, 0, 0, 0)), NtStatus::NOT_SUPPORTED, "a runtime that cannot start threads");
+    let c = RawCall::new(Sysno::NtCreateThreadEx, &[0, 0, 0, me, 0, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(t.status(c), NtStatus::ACCESS_VIOLATION);
+    let c = RawCall::new(Sysno::NtCreateThreadEx, &[out, 0, 0, me, 0, 0, 0, 25, 0, 0, 0]);
+    assert_eq!(t.status(c), NtStatus(0xC000_00F1), "a bad ZeroBits");
+    // A name, and attributes it does not know.
+    let oa = t.page + 0x500;
+    let name = t.unicode("x");
+    t.mem.write_u32(oa, 48).unwrap();
+    t.mem.write_u64(oa + 16, name).unwrap();
+    assert_eq!(t.status(create(me, 0, oa, 0)), NtStatus::OBJECT_NAME_INVALID);
+    let list = t.page + 0x600;
+    t.mem.write_u64(list, 8 + 32).unwrap();
+    t.mem.write_u64(list + 8, 0x2_0005).unwrap();
+    assert_eq!(t.status(create(me, 0, 0, list)), NtStatus::INVALID_PARAMETER);
+    t.mem.write_u64(list, 7).unwrap();
+    assert_eq!(t.status(create(me, 0, 0, list)), NtStatus::INVALID_PARAMETER, "a bad list size");
 }

@@ -14,11 +14,21 @@ LdrGetDllHandle
 LdrGetDllHandleEx
 LdrGetProcedureAddress
 LdrLoadDll
+LdrLockLoaderLock
 LdrShutdownProcess
+LdrShutdownThread
 LdrUnloadDll
+LdrUnlockLoaderLock
+NtAlertThreadByThreadId
 NtAllocateVirtualMemory
+NtClearEvent
 NtClose
+NtCreateEvent
 NtCreateFile
+NtCreateMutant
+NtCreateSemaphore
+NtCreateThreadEx
+NtDelayExecution
 NtDeleteFile
 NtDuplicateObject
 NtFlushBuffersFile
@@ -26,27 +36,53 @@ NtFlushInstructionCache
 NtFreeVirtualMemory
 NtGetTickCount
 NtLockFile
+NtOpenEvent
 NtOpenFile
+NtOpenMutant
+NtOpenSemaphore
+NtOpenThread
 NtProtectVirtualMemory
+NtPulseEvent
 NtQueryAttributesFile
 NtQueryDirectoryFile
 NtQueryDirectoryFileEx
+NtQueryEvent
 NtQueryFullAttributesFile
 NtQueryInformationFile
 NtQueryInformationProcess
+NtQueryInformationThread
+NtQueryMutant
 NtQueryObject
 NtQueryPerformanceCounter
+NtQuerySemaphore
 NtQuerySystemInformation
 NtQuerySystemTime
 NtQueryVirtualMemory
 NtQueryVolumeInformationFile
 NtReadFile
+NtReleaseMutant
+NtReleaseSemaphore
+NtResetEvent
+NtResumeThread
+NtSetEvent
+NtSetEventBoostPriority
 NtSetInformationFile
 NtSetInformationObject
+NtSetInformationThread
+NtSignalAndWaitForSingleObject
+NtSuspendThread
 NtTerminateProcess
+NtTerminateThread
 NtUnlockFile
+NtWaitForAlertByThreadId
+NtWaitForMultipleObjects
+NtWaitForSingleObject
 NtWriteFile
+NtYieldExecution
 RtlAcquirePebLock
+RtlAcquireReleaseSRWLockExclusive
+RtlAcquireSRWLockExclusive
+RtlAcquireSRWLockShared
 RtlAllocateHeap
 RtlAnsiCharToUnicodeChar
 RtlAnsiStringToUnicodeSize
@@ -55,12 +91,15 @@ RtlAppendAsciizToString
 RtlAppendStringToString
 RtlAppendUnicodeStringToString
 RtlAppendUnicodeToString
+RtlBarrier
+RtlBarrierForDelete
 RtlCharToInteger
 RtlCompareMemory
 RtlCompareMemoryUlong
 RtlCompareString
 RtlCompareUnicodeString
 RtlCompareUnicodeStrings
+RtlConvertSRWLockExclusiveToShared
 RtlCopyMemory
 RtlCopyString
 RtlCopyUnicodeString
@@ -68,8 +107,11 @@ RtlCreateEnvironment
 RtlCreateHeap
 RtlCreateUnicodeString
 RtlCreateUnicodeStringFromAsciiz
+RtlCreateUserThread
 RtlDecodePointer
 RtlDecodeSystemPointer
+RtlDelayExecution
+RtlDeleteBarrier
 RtlDeleteCriticalSection
 RtlDestroyEnvironment
 RtlDestroyHeap
@@ -91,10 +133,16 @@ RtlEqualString
 RtlEqualUnicodeString
 RtlEraseUnicodeString
 RtlExitUserProcess
+RtlExitUserThread
 RtlExpandEnvironmentStrings_U
 RtlFillMemory
 RtlFindCharInUnicodeString
 RtlFindExportedRoutineByName
+RtlFirstEntrySList
+RtlFlsAlloc
+RtlFlsFree
+RtlFlsGetValue
+RtlFlsSetValue
 RtlFreeAnsiString
 RtlFreeHeap
 RtlFreeUTF8String
@@ -126,20 +174,30 @@ RtlImageRvaToSection
 RtlImageRvaToVa
 RtlInitAnsiString
 RtlInitAnsiStringEx
+RtlInitBarrier
 RtlInitString
 RtlInitStringEx
 RtlInitUTF8String
 RtlInitUTF8StringEx
 RtlInitUnicodeString
 RtlInitUnicodeStringEx
+RtlInitializeConditionVariable
 RtlInitializeCriticalSection
 RtlInitializeCriticalSectionAndSpinCount
 RtlInitializeCriticalSectionEx
+RtlInitializeSListHead
+RtlInitializeSRWLock
 RtlInt64ToUnicodeString
 RtlIntegerToChar
 RtlIntegerToUnicodeString
+RtlInterlockedFlushSList
+RtlInterlockedPopEntrySList
+RtlInterlockedPushEntrySList
+RtlInterlockedPushListSList
+RtlInterlockedPushListSListEx
 RtlIsCriticalSectionLocked
 RtlIsCriticalSectionLockedByThread
+RtlIsCurrentThreadAttachExempt
 RtlIsDosDeviceName_U
 RtlIsNameInExpression
 RtlIsProcessorFeaturePresent
@@ -156,6 +214,8 @@ RtlNtStatusToDosErrorNoTeb
 RtlPcToFileHeader
 RtlPrefixString
 RtlPrefixUnicodeString
+RtlProcessFlsData
+RtlQueryDepthSList
 RtlQueryEnvironmentVariable
 RtlQueryEnvironmentVariable_U
 RtlQueryHeapInformation
@@ -164,7 +224,13 @@ RtlQueryPerformanceFrequency
 RtlReAllocateHeap
 RtlReleasePebLock
 RtlReleaseRelativeName
+RtlReleaseSRWLockExclusive
+RtlReleaseSRWLockShared
 RtlRestoreLastWin32Error
+RtlRunOnceBeginInitialize
+RtlRunOnceComplete
+RtlRunOnceExecuteOnce
+RtlRunOnceInitialize
 RtlSecondsSince1970ToTime
 RtlSecondsSince1980ToTime
 RtlSetCriticalSectionSpinCount
@@ -176,12 +242,17 @@ RtlSetLastWin32Error
 RtlSetLastWin32ErrorAndNtStatusFromNtStatus
 RtlSetThreadErrorMode
 RtlSizeHeap
+RtlSleepConditionVariableCS
+RtlSleepConditionVariableSRW
 RtlSystemTimeToLocalTime
 RtlTimeFieldsToTime
 RtlTimeToSecondsSince1970
 RtlTimeToSecondsSince1980
 RtlTimeToTimeFields
 RtlTryAcquirePebLock
+RtlTryAcquireSRWLockExclusive
+RtlTryAcquireSRWLockShared
+RtlTryConvertSRWLockSharedToExclusiveOrRelease
 RtlTryEnterCriticalSection
 RtlUTF8StringToUnicodeString
 RtlUTF8ToUnicodeN
@@ -199,39 +270,112 @@ RtlUpcaseUnicodeStringToAnsiString
 RtlUpcaseUnicodeToMultiByteN
 RtlUpperChar
 RtlUpperString
+RtlUserThreadStart
 RtlValidateHeap
 RtlValidateUnicodeString
 RtlVerifyVersionInfo
+RtlWaitOnAddress
+RtlWakeAddressAll
+RtlWakeAddressAllNoFence
+RtlWakeAddressSingle
+RtlWakeAddressSingleNoFence
+RtlWakeAllConditionVariable
+RtlWakeConditionVariable
 RtlZeroMemory
+RtlpNotOwnerCriticalSection
+RtlpUnWaitCriticalSection
+RtlpWaitForCriticalSection
 RtlxAnsiStringToUnicodeSize
 RtlxUnicodeStringToAnsiSize
+TpAllocCleanupGroup
+TpAllocPool
+TpAllocTimer
+TpAllocWait
+TpAllocWork
+TpCallbackLeaveCriticalSectionOnCompletion
+TpCallbackMayRunLong
+TpCallbackReleaseMutexOnCompletion
+TpCallbackReleaseSemaphoreOnCompletion
+TpCallbackSetEventOnCompletion
+TpCallbackUnloadDllOnCompletion
+TpDisassociateCallback
+TpIsTimerSet
+TpPostWork
+TpQueryPoolStackInformation
+TpReleaseCleanupGroup
+TpReleaseCleanupGroupMembers
+TpReleasePool
+TpReleaseTimer
+TpReleaseWait
+TpReleaseWork
+TpSetPoolMaxThreads
+TpSetPoolMinThreads
+TpSetPoolStackInformation
+TpSetTimer
+TpSetTimerEx
+TpSetWait
+TpSetWaitEx
+TpSimpleTryPost
+TpWaitForTimer
+TpWaitForWait
+TpWaitForWork
 VerSetConditionMask
+ZwAlertThreadByThreadId = NtAlertThreadByThreadId
 ZwAllocateVirtualMemory = NtAllocateVirtualMemory
+ZwClearEvent = NtClearEvent
 ZwClose = NtClose
+ZwCreateEvent = NtCreateEvent
 ZwCreateFile = NtCreateFile
+ZwCreateMutant = NtCreateMutant
+ZwCreateSemaphore = NtCreateSemaphore
+ZwCreateThreadEx = NtCreateThreadEx
+ZwDelayExecution = NtDelayExecution
 ZwDeleteFile = NtDeleteFile
 ZwDuplicateObject = NtDuplicateObject
 ZwFlushBuffersFile = NtFlushBuffersFile
 ZwFlushInstructionCache = NtFlushInstructionCache
 ZwFreeVirtualMemory = NtFreeVirtualMemory
 ZwLockFile = NtLockFile
+ZwOpenEvent = NtOpenEvent
 ZwOpenFile = NtOpenFile
+ZwOpenMutant = NtOpenMutant
+ZwOpenSemaphore = NtOpenSemaphore
+ZwOpenThread = NtOpenThread
 ZwProtectVirtualMemory = NtProtectVirtualMemory
+ZwPulseEvent = NtPulseEvent
 ZwQueryAttributesFile = NtQueryAttributesFile
 ZwQueryDirectoryFile = NtQueryDirectoryFile
 ZwQueryDirectoryFileEx = NtQueryDirectoryFileEx
+ZwQueryEvent = NtQueryEvent
 ZwQueryFullAttributesFile = NtQueryFullAttributesFile
 ZwQueryInformationFile = NtQueryInformationFile
 ZwQueryInformationProcess = NtQueryInformationProcess
+ZwQueryInformationThread = NtQueryInformationThread
+ZwQueryMutant = NtQueryMutant
 ZwQueryObject = NtQueryObject
 ZwQueryPerformanceCounter = NtQueryPerformanceCounter
+ZwQuerySemaphore = NtQuerySemaphore
 ZwQuerySystemInformation = NtQuerySystemInformation
 ZwQuerySystemTime = NtQuerySystemTime
 ZwQueryVirtualMemory = NtQueryVirtualMemory
 ZwQueryVolumeInformationFile = NtQueryVolumeInformationFile
 ZwReadFile = NtReadFile
+ZwReleaseMutant = NtReleaseMutant
+ZwReleaseSemaphore = NtReleaseSemaphore
+ZwResetEvent = NtResetEvent
+ZwResumeThread = NtResumeThread
+ZwSetEvent = NtSetEvent
+ZwSetEventBoostPriority = NtSetEventBoostPriority
 ZwSetInformationFile = NtSetInformationFile
 ZwSetInformationObject = NtSetInformationObject
+ZwSetInformationThread = NtSetInformationThread
+ZwSignalAndWaitForSingleObject = NtSignalAndWaitForSingleObject
+ZwSuspendThread = NtSuspendThread
 ZwTerminateProcess = NtTerminateProcess
+ZwTerminateThread = NtTerminateThread
 ZwUnlockFile = NtUnlockFile
+ZwWaitForAlertByThreadId = NtWaitForAlertByThreadId
+ZwWaitForMultipleObjects = NtWaitForMultipleObjects
+ZwWaitForSingleObject = NtWaitForSingleObject
 ZwWriteFile = NtWriteFile
+ZwYieldExecution = NtYieldExecution

@@ -1,0 +1,119 @@
+threads
+create yes
+tid set yes
+wait 0x0
+exit code yes
+thread id yes
+process id of thread yes
+wait again 0x0
+ExitThread code 0x4d
+suspended code 0x103
+suspended wait 0x102
+resume 0x1
+resumed wait 0x0
+resumed code 0x9
+resume ended 0x0
+terminate suspended yes
+terminated wait 0x0
+terminated code 0x5
+open by id yes
+resume through it 0x1
+wait through it 0x0
+code through it 0x7
+open bad id no err=87
+wait all workers 0x0
+counter 0x7d00
+events
+manual unset 0x102
+manual set 0x0
+manual stays 0x0
+manual reset 0x102
+auto set 0x0
+auto taken 0x102
+pulse without waiter 0x102
+timeout 0x102
+relayed 0x0
+relay saw 0x0
+any none 0x102
+any second 0x1
+all one missing 0x102
+auto untouched 0x0
+all 0x0
+auto taken by all 0x102
+manual kept by all 0x0
+all duplicate 0xffffffff
+duplicate error 0x57
+count 0 0xffffffff
+count 0 error 0x57
+bad handle 0xffffffff
+bad handle error 0x6
+signal and wait 0x0
+signal and wait timeout 0x102
+mutexes and semaphores
+owned recursion 0x0
+release 1 yes err=0
+release 2 yes err=0
+release unowned no err=288
+abandoned 0x80
+now owned 0x0
+release after abandon yes err=0
+release again yes err=0
+release once more no err=288
+sem release yes err=0
+sem previous 0x1
+sem over limit no err=298
+sem take 0x0
+sem take 0x0
+sem empty 0x102
+sem bad count no err=87
+sem create bad no err=87
+sem posted 0x3
+names
+named create yes err=0
+named again yes err=183
+same object 0x0
+open yes err=183
+open local yes err=183
+other type no err=6
+open missing no err=2
+global create yes err=0
+global open yes err=0
+semaphore open yes err=0
+semaphore through name yes err=0
+semaphore count 0x0
+open null no err=87
+gone with its handles no err=2
+hints
+priority 0x0
+set priority yes err=2
+priority now 0x1
+set time critical yes err=2
+priority now 0xf
+set bad priority no err=87
+boost yes err=87
+boost disabled 0x0
+boost disabled now 0x1
+affinity was set yes
+affinity now 0x1
+affinity zero no err=87
+ideal 0x0
+ideal query 0x0
+stack limits yes
+switch yes
+slept yes
+sleep ex 0x0
+extras
+stack guarantee yes err=87
+ideal ex get yes err=87
+ideal ex group 0 yes
+io pending yes
+pending 0x0
+description text yes
+event ex yes err=0
+event ex unset 0x102
+mutex ex owned yes err=0
+semaphore ex 0x0
+remote thread in this process 0xb
+remote thread ex 0xc
+not a fiber yes
+done

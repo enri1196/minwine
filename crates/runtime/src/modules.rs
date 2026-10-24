@@ -9,8 +9,13 @@
 //!   owns, chained into the PEB's three lists ([`loader::ldr`]). This table
 //!   stays the authority; the lists are never read back.
 //! - Static TLS: each module with a TLS directory gets an index, written to
-//!   its `_tls_index` slot, and a block for the main thread in the array
-//!   `ThreadLocalStoragePointer` points at (M6 adds the other threads).
+//!   its `_tls_index` slot, and a block in every thread's array, which
+//!   `ThreadLocalStoragePointer` points at. The arrays have room for every
+//!   module and never move; a module loaded later gets a block in every
+//!   live thread (M6, D73).
+//! - Thread notifications (M6): [`Modules::thread_steps`] lists the TLS
+//!   callbacks and `DllMain`s to call with `DLL_THREAD_ATTACH` or
+//!   `DLL_THREAD_DETACH`.
 //! - A missing export of a static import binds to a fail-closed thunk; a
 //!   missing statically imported DLL listed in `docs/known-dlls.txt` is
 //!   synthesized ([`loader::thunks`]). `LdrLoadDll` and
@@ -48,9 +53,16 @@ pub const MAX_THUNKS: usize = 1 << 16;
 /// Largest TLS block of one module (template plus zero fill).
 pub const MAX_TLS_BLOCK: u64 = 16 << 20;
 
-/// `DLL_PROCESS_DETACH`, `DLL_PROCESS_ATTACH`.
+/// `DLL_PROCESS_DETACH`, `DLL_PROCESS_ATTACH`, `DLL_THREAD_ATTACH`,
+/// `DLL_THREAD_DETACH`.
 pub const DLL_PROCESS_DETACH: u64 = 0;
 pub const DLL_PROCESS_ATTACH: u64 = 1;
+pub const DLL_THREAD_ATTACH: u64 = 2;
+pub const DLL_THREAD_DETACH: u64 = 3;
+
+/// A thread's TLS pointer array: one page, room for every module.
+const TLS_ARRAY_SIZE: u64 = PAGE_SIZE;
+const _: () = assert!(TLS_ARRAY_SIZE as usize >= 8 * MAX_MODULES);
 
 /// What the loader needs from the process.
 pub trait ModuleEnv {
@@ -153,8 +165,16 @@ pub struct TlsInfo {
     /// The initialized part of each thread's block.
     template: Vec<u8>,
     zero_fill: u32,
-    /// The main thread's block, once there is a TEB.
-    block: Option<u64>,
+}
+
+/// One thread's static TLS.
+#[derive(Debug)]
+struct TlsThread {
+    teb: u64,
+    /// The pointer array (`ThreadLocalStoragePointer`).
+    array: u64,
+    /// Its blocks, by TLS index.
+    blocks: std::collections::BTreeMap<u32, u64>,
 }
 
 /// A mapped module.
@@ -267,9 +287,8 @@ pub struct Modules {
     thunks: ThunkPool,
     /// TLS indexes in use.
     tls_used: Vec<bool>,
-    /// The main thread's TEB and its TLS pointer array.
-    main_teb: Option<u64>,
-    tls_array: Option<u64>,
+    /// The threads with static TLS: every live thread once it has a TEB.
+    tls_threads: Vec<TlsThread>,
     /// Modules loaded now are pinned (process start).
     pin_new: bool,
     shutdown: bool,
@@ -743,7 +762,7 @@ impl Modules {
         let start = t.template_rva as usize;
         let template = mapped[start..start + t.template_size as usize].to_vec();
         let callbacks = t.callbacks.iter().map(|&rva| base + rva as u64).collect();
-        Ok((Some(TlsInfo { index: index as u32, template, zero_fill: t.zero_fill, block: None }), callbacks))
+        Ok((Some(TlsInfo { index: index as u32, template, zero_fill: t.zero_fill }), callbacks))
     }
 
     fn free_tls_index(&mut self, tls: &Option<TlsInfo>) {
@@ -757,47 +776,69 @@ impl Modules {
     /// The main thread's TEB is known: lay out its static TLS for every
     /// module loaded so far.
     pub fn set_main_teb<E: ModuleEnv>(&mut self, env: &mut E, teb: u64) -> Result<(), RunError> {
-        self.main_teb = Some(teb);
+        self.add_thread(env, teb)
+    }
+
+    /// A thread with TEB `teb` starts (M6): give it a TLS pointer array and
+    /// a block for every module with static TLS.
+    pub fn add_thread<E: ModuleEnv>(&mut self, env: &mut E, teb_addr: u64) -> Result<(), RunError> {
+        if self.tls_threads.iter().any(|t| t.teb == teb_addr) {
+            return Ok(());
+        }
+        let array = env
+            .vm(|vm| -> Result<u64, VmError> {
+                let a = vm.reserve(None, TLS_ARRAY_SIZE, MemType::Private, Protect::ReadWrite)?;
+                vm.commit(a, TLS_ARRAY_SIZE, Protect::ReadWrite)?;
+                vm.write(teb_addr + teb::THREAD_LOCAL_STORAGE_POINTER as u64, &a.to_le_bytes())?;
+                Ok(a)
+            })
+            .map_err(|err| RunError::Vm { what: "static TLS", err })?;
+        self.tls_threads.push(TlsThread { teb: teb_addr, array, blocks: Default::default() });
         let all: Vec<String> = self.loaded.iter().map(|m| m.name.clone()).collect();
         self.setup_tls(env, &all)
     }
 
-    /// Allocate the main thread's TLS blocks for `names`, and its pointer
-    /// array if needed.
+    /// The thread with TEB `teb` ends (`LdrShutdownThread`): free its
+    /// blocks and its array.
+    pub fn remove_thread<E: ModuleEnv>(&mut self, env: &mut E, teb_addr: u64) {
+        let Some(i) = self.tls_threads.iter().position(|t| t.teb == teb_addr) else { return };
+        let t = self.tls_threads.remove(i);
+        env.vm(|vm| {
+            for &b in t.blocks.values() {
+                let _ = vm.release(b);
+            }
+            let _ = vm.write(teb_addr + teb::THREAD_LOCAL_STORAGE_POINTER as u64, &0u64.to_le_bytes());
+            let _ = vm.release(t.array);
+        });
+    }
+
+    /// The block of module `name` in the thread with TEB `teb`.
+    pub fn tls_block(&self, teb_addr: u64, name: &str) -> Option<u64> {
+        let index = self.get(name)?.tls.as_ref()?.index;
+        self.tls_threads.iter().find(|t| t.teb == teb_addr)?.blocks.get(&index).copied()
+    }
+
+    /// Allocate every thread's TLS blocks for `names` that it lacks.
     fn setup_tls<E: ModuleEnv>(&mut self, env: &mut E, names: &[String]) -> Result<(), RunError> {
-        let Some(teb_addr) = self.main_teb else { return Ok(()) };
         let tls_err = |err| RunError::Vm { what: "static TLS", err };
         for name in names {
             let Some(t) = self.get(name).and_then(|m| m.tls.clone()) else { continue };
-            if t.block.is_some() {
-                continue;
-            }
-            if self.tls_array.is_none() {
-                let a = env
+            for thread in &mut self.tls_threads {
+                if thread.blocks.contains_key(&t.index) {
+                    continue;
+                }
+                let size = (t.template.len() as u64 + t.zero_fill as u64).max(1);
+                let array = thread.array;
+                let block = env
                     .vm(|vm| -> Result<u64, VmError> {
-                        let a = vm.reserve(None, PAGE_SIZE, MemType::Private, Protect::ReadWrite)?;
-                        vm.commit(a, PAGE_SIZE, Protect::ReadWrite)?;
-                        vm.write(teb_addr + teb::THREAD_LOCAL_STORAGE_POINTER as u64, &a.to_le_bytes())?;
-                        Ok(a)
+                        let b = vm.reserve(None, size, MemType::Private, Protect::ReadWrite)?;
+                        vm.commit(b, size, Protect::ReadWrite)?;
+                        vm.write(b, &t.template)?;
+                        vm.write(array + 8 * t.index as u64, &b.to_le_bytes())?;
+                        Ok(b)
                     })
                     .map_err(tls_err)?;
-                self.tls_array = Some(a);
-            }
-            let array = self.tls_array.expect("allocated above");
-            let size = (t.template.len() as u64 + t.zero_fill as u64).max(1);
-            let block = env
-                .vm(|vm| -> Result<u64, VmError> {
-                    let b = vm.reserve(None, size, MemType::Private, Protect::ReadWrite)?;
-                    vm.commit(b, size, Protect::ReadWrite)?;
-                    vm.write(b, &t.template)?;
-                    vm.write(array + 8 * t.index as u64, &b.to_le_bytes())?;
-                    Ok(b)
-                })
-                .map_err(tls_err)?;
-            if let Some(m) = self.get_mut(name)
-                && let Some(t) = m.tls.as_mut()
-            {
-                t.block = Some(block);
+                thread.blocks.insert(t.index, block);
             }
         }
         Ok(())
@@ -916,6 +957,34 @@ impl Modules {
         steps
     }
 
+    /// The thread notifications (M6): for `DLL_THREAD_ATTACH`, every
+    /// initialized module that takes thread calls, in initialization order,
+    /// then the exe's TLS callbacks; for `DLL_THREAD_DETACH` the modules in
+    /// reverse, then the exe's callbacks, as Windows's loader does. ntdll
+    /// is included: its own `DllMain` keeps the list of TEBs. Nothing once
+    /// the process is shutting down.
+    pub fn thread_steps(&self, attach: bool) -> Vec<InitStep> {
+        if self.shutdown {
+            return Vec::new();
+        }
+        let step = |m: &LoadedModule| InitStep {
+            name: m.name.clone(),
+            base: m.base,
+            callbacks: m.tls_callbacks.clone(),
+            entry: if m.is_exe { None } else { m.entry },
+        };
+        let wanted = |n: &String| self.get(n).filter(|m| m.attached && m.thread_calls);
+        let mut steps: Vec<InitStep> = if attach {
+            self.init_order.iter().filter_map(wanted).map(step).collect()
+        } else {
+            self.init_order.iter().rev().filter_map(wanted).map(step).collect()
+        };
+        if let Some(exe) = self.loaded.iter().find(|m| m.is_exe && !m.tls_callbacks.is_empty()) {
+            steps.push(step(exe));
+        }
+        steps
+    }
+
     /// Is the process shutting down (`RtlDllShutdownInProgress`)?
     pub fn shutting_down(&self) -> bool {
         self.shutdown
@@ -972,11 +1041,14 @@ impl Modules {
                 r.slots[m.slot] = false;
             }
             if let Some(t) = &m.tls {
-                if let (Some(array), Some(block)) = (self.tls_array, t.block) {
-                    let _ = env.vm(|vm| {
-                        let _ = vm.write(array + 8 * t.index as u64, &0u64.to_le_bytes());
-                        vm.release(block)
-                    });
+                for thread in &mut self.tls_threads {
+                    if let Some(block) = thread.blocks.remove(&t.index) {
+                        let array = thread.array;
+                        let _ = env.vm(|vm| {
+                            let _ = vm.write(array + 8 * t.index as u64, &0u64.to_le_bytes());
+                            vm.release(block)
+                        });
+                    }
                 }
                 self.free_tls_index(&m.tls);
             }

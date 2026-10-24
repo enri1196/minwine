@@ -595,7 +595,7 @@ fn duplicating_pseudo_handles_and_bad_arguments() {
     assert!(matches!(t.b.handles().get(p).unwrap().object, Object::Process));
     let (s, th) = t.dup(Handle::CURRENT_THREAD, 0, 0, dupo::SAME_ACCESS);
     assert_eq!(s, NtStatus::SUCCESS);
-    assert!(matches!(t.b.handles().get(th).unwrap().object, Object::Thread));
+    assert!(matches!(t.b.handles().get(th).unwrap().object, Object::Thread(_)));
     // A real process handle works where -1 does.
     let q = RawCall::new(Sysno::NtQueryInformationProcess, &[p.0, 0, BUF, 48, 0]);
     assert_eq!(t.call(q), NtStatus::SUCCESS);
@@ -684,6 +684,15 @@ impl T {
         self.call(c)
     }
 
+    /// A waiting exclusive `NtLockFile`, dispatched without blocking.
+    fn lock_dispatch(&mut self, h: Handle, off: u64, len: u64) -> Handled {
+        self.m.write_u64(OUT, off).unwrap();
+        self.m.write_u64(OUT + 8, len).unwrap();
+        let c = RawCall::new(Sysno::NtLockFile, &[h.0, 0, 0, 0, IOSB, OUT, OUT + 8, 0, 0, 1]);
+        let req = nt_abi::decode(&c, &self.m, &Limits { max_io_len: 0x1_0000, max_info_len: 64 }).unwrap();
+        self.b.dispatch(&CTX, req)
+    }
+
     fn unlock(&mut self, h: Handle, off: u64, len: u64) -> NtStatus {
         self.m.write_u64(OUT, off).unwrap();
         self.m.write_u64(OUT + 8, len).unwrap();
@@ -702,7 +711,17 @@ fn byte_range_locks() {
     assert_eq!(t.lock(a, 105, 1, true, true), NtStatus::LOCK_NOT_GRANTED, "even through the same handle");
     assert_eq!(t.lock(b, 110, 10, true, true), NtStatus::SUCCESS, "adjacent");
     assert_eq!(t.lock(b, 0, 1, false, true), NtStatus::SUCCESS);
-    assert_eq!(t.lock(a, 0, 1, false, true), NtStatus::NOT_IMPLEMENTED, "a wait needs threads (M6)");
+    // A lock that has to wait blocks until the one in its way goes (D58).
+    let Handled::Block(wait) = t.lock_dispatch(a, 0, 1) else { panic!("a conflicting lock must block") };
+    let waiter = std::thread::spawn(move || wait.run());
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    assert!(!waiter.is_finished(), "still blocked while b holds the range");
+    assert_eq!(t.unlock(b, 0, 1), NtStatus::SUCCESS);
+    let Unblocked::Retry(retry) = waiter.join().unwrap() else { panic!("an unlock wakes the waiter") };
+    let reply = t.b.handle(&CTX, retry);
+    assert_eq!(nt_abi::complete(&reply, &t.m).status, NtStatus::SUCCESS);
+    assert_eq!(t.lock(b, 0, 1, true, true), NtStatus::LOCK_NOT_GRANTED, "a now holds it");
+    assert_eq!(t.unlock(a, 0, 1), NtStatus::SUCCESS);
     // Shared locks overlap each other.
     assert_eq!(t.lock(a, 200, 10, true, false), NtStatus::SUCCESS);
     assert_eq!(t.lock(b, 205, 10, true, false), NtStatus::SUCCESS);

@@ -286,14 +286,14 @@ fn static_tls_gets_an_index_a_block_and_callbacks() {
     assert_eq!(e.u32(base + t.index_rva as u64), 0, "the index is written to _tls_index");
     let cbs = &m.get("fixdll.dll").unwrap().tls_callbacks;
     assert_eq!(cbs, &t.callbacks.iter().map(|&r| base + r as u64).collect::<Vec<_>>());
-    assert_eq!(info.block, None, "no TEB yet");
-
     let teb_addr = teb(&mut e);
+    assert_eq!(m.tls_block(teb_addr, "fixdll.dll"), None, "no TEB yet");
+
     m.set_main_teb(&mut e, teb_addr).unwrap();
     let array = e.u64(teb_addr + teb::THREAD_LOCAL_STORAGE_POINTER as u64);
     assert_ne!(array, 0);
     let block = e.u64(array);
-    assert_eq!(Some(block), m.get("fixdll.dll").unwrap().tls.as_ref().unwrap().block);
+    assert_eq!(Some(block), m.tls_block(teb_addr, "fixdll.dll"));
     let template = &mapped[t.template_rva as usize..(t.template_rva + t.template_size) as usize];
     assert_eq!(e.vm.host().peek(block, template.len()), template, "the template is copied");
     assert_eq!(e.vm.query(block).unwrap().region_size, ((template.len() + 16) as u64).next_multiple_of(PAGE_SIZE));
@@ -314,6 +314,25 @@ fn static_tls_gets_an_index_a_block_and_callbacks() {
     e.sys("tls3.dll", fixture("fixdll.dll"));
     m.load_dynamic(&mut e, &Request::Name("tls3.dll".into()), Search::DEFAULT).unwrap();
     assert_eq!(m.get("tls3.dll").unwrap().tls.as_ref().unwrap().index, 1, "index reused");
+
+    // Another thread gets its own array and blocks, for every TLS module,
+    // and a module loaded later gets a block in both threads.
+    let teb2 = teb(&mut e);
+    m.add_thread(&mut e, teb2).unwrap();
+    let array2 = e.u64(teb2 + teb::THREAD_LOCAL_STORAGE_POINTER as u64);
+    assert!(array2 != 0 && array2 != array);
+    let (b0, b1) = (e.u64(array2), e.u64(array2 + 8));
+    assert!(b0 != 0 && b1 != 0 && b0 != block, "its own copies");
+    assert_eq!(e.vm.host().peek(b0, template.len()), template);
+    e.sys("tls4.dll", fixture("fixdll.dll"));
+    m.load_dynamic(&mut e, &Request::Name("tls4.dll".into()), Search::DEFAULT).unwrap();
+    assert!(e.u64(array + 16) != 0 && e.u64(array2 + 16) != 0, "a later module gets a block in every thread");
+    // Ending the thread frees what it had.
+    m.remove_thread(&mut e, teb2);
+    assert_eq!(e.u64(teb2 + teb::THREAD_LOCAL_STORAGE_POINTER as u64), 0);
+    assert_eq!(e.vm.query(b0).unwrap().state, State::Free);
+    assert_eq!(e.vm.query(array2).unwrap().state, State::Free);
+    assert_ne!(e.u64(array), 0, "the main thread keeps its blocks");
 }
 
 #[test]

@@ -60,14 +60,24 @@ pub extern "system" fn RtlReleasePebLock() {
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlTryAcquirePebLock() -> u32 {
     let lock = read_u64(peb() + p::FAST_PEB_LOCK as u64);
-    if lock == 0 { 1 } else { critsec::RtlTryEnterCriticalSection(lock) as u32 }
+    if lock == 0 { 1 } else { critsec::RtlTryEnterCriticalSection(lock) }
 }
 
 /// `VOID RtlExitUserProcess(NTSTATUS ExitStatus)`: the other threads end,
-/// the DLLs get `DLL_PROCESS_DETACH`, then the process ends.
+/// the DLLs get `DLL_PROCESS_DETACH`, then the process ends. The loader
+/// lock, the PEB lock and the process heap's lock are taken first, so no
+/// other thread is stopped while it holds one (D72, D75); the loader lock
+/// stays held through the detach calls.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlExitUserProcess(status: u32) -> ! {
+    let mut cookie = 0u64;
+    stubs::LdrLockLoaderLock(0, 0, addr_of(&mut cookie));
+    RtlAcquirePebLock();
+    let heap = crate::heap::process_heap();
+    crate::heap::RtlLockHeap(heap);
     stubs::NtTerminateProcess(Handle::NULL.0, status);
+    crate::heap::RtlUnlockHeap(heap);
+    RtlReleasePebLock();
     stubs::LdrShutdownProcess();
     stubs::NtTerminateProcess(Handle::CURRENT_PROCESS.0, status);
     guest_common::rt::fail_fast(NtStatus::INTERNAL_ERROR)

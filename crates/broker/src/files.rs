@@ -118,7 +118,7 @@ fn file_of(b: &mut Broker, h: Handle) -> Result<(Arc<FileObject>, Access), NtSta
     let e = entry(b, h)?;
     match &e.object {
         Object::File(f) => Ok((f.clone(), e.access)),
-        Object::Process | Object::Thread => Err(NtStatus::OBJECT_TYPE_MISMATCH),
+        Object::Process | Object::Thread(_) | Object::Sync(_) => Err(NtStatus::OBJECT_TYPE_MISMATCH),
         _ => Err(NtStatus::INVALID_DEVICE_REQUEST),
     }
 }
@@ -153,7 +153,7 @@ pub(crate) fn read(b: &mut Broker, h: Handle, length: usize, byte_offset: Option
         }
         Object::StdStream(_) => Err(NtStatus::ACCESS_DENIED),
         Object::NullDevice => Ok(if length > 0 { ReadResult::EndOfFile } else { ReadResult::Data(Vec::new()) }),
-        Object::Process | Object::Thread => Err(NtStatus::OBJECT_TYPE_MISMATCH),
+        Object::Process | Object::Thread(_) | Object::Sync(_) => Err(NtStatus::OBJECT_TYPE_MISMATCH),
         Object::File(f) => {
             if f.is_dir {
                 return Err(NtStatus::INVALID_DEVICE_REQUEST);
@@ -198,7 +198,7 @@ pub(crate) fn write(b: &mut Broker, h: Handle, data: &[u8], byte_offset: Option<
         Object::StdStream(StdStream::Stderr) => &mut b.streams.stderr,
         Object::StdStream(StdStream::Stdin) => return Err(NtStatus::ACCESS_DENIED),
         Object::NullDevice => return Ok(data.len()),
-        Object::Process | Object::Thread => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
+        Object::Process | Object::Thread(_) | Object::Sync(_) => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
         Object::File(f) => {
             if f.is_dir {
                 return Err(NtStatus::INVALID_DEVICE_REQUEST);
@@ -367,7 +367,7 @@ pub(crate) fn query_information(
         Object::File(f) => f.clone(),
         Object::StdStream(s) => return std_query(b, *s, class, granted),
         Object::NullDevice => return device_query(class, granted),
-        Object::Process | Object::Thread => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
+        Object::Process | Object::Thread(_) | Object::Sync(_) => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
     };
     let m = f.file.metadata().map_err(|e| io_status(&e))?;
     let pending = f.delete_on_close.load(Ordering::Relaxed);
@@ -509,7 +509,7 @@ pub(crate) fn set_information(
     let granted = e.access.0;
     let f = match &e.object {
         Object::File(f) => f.clone(),
-        Object::Process | Object::Thread => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
+        Object::Process | Object::Thread(_) | Object::Sync(_) => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
         // Positions of streams and devices are not kept; nothing else
         // applies to them.
         _ if class == ic::FILE_POSITION_INFORMATION => {
@@ -684,7 +684,7 @@ pub(crate) fn flush(b: &mut Broker, h: Handle) -> Result<(), NtStatus> {
         Object::StdStream(StdStream::Stdout) => b.streams.stdout.flush().map_err(|e| io_status(&e)),
         Object::StdStream(StdStream::Stderr) => b.streams.stderr.flush().map_err(|e| io_status(&e)),
         Object::StdStream(StdStream::Stdin) | Object::NullDevice => Ok(()),
-        Object::Process | Object::Thread => Err(NtStatus::OBJECT_TYPE_MISMATCH),
+        Object::Process | Object::Thread(_) | Object::Sync(_) => Err(NtStatus::OBJECT_TYPE_MISMATCH),
     }
 }
 
@@ -718,7 +718,7 @@ pub(crate) fn query_volume(
         Object::File(_) => device::DISK,
         Object::StdStream(s) => std_device(b, *s),
         Object::NullDevice => device::NULL,
-        Object::Process | Object::Thread => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
+        Object::Process | Object::Thread(_) | Object::Sync(_) => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
     };
     if class == fs_class::DEVICE {
         let mut v = vec![0u8; ffd::SIZE];
@@ -914,7 +914,8 @@ pub(crate) fn lock(
     let new = Lock { file: (m.dev(), m.ino()), owner: Arc::as_ptr(&f) as usize, key, offset, len, exclusive };
     let overlaps = |l: &Lock| l.len > 0 && len > 0 && l.offset < offset + len && offset < l.offset + l.len;
     if b.locks.iter().any(|l| l.file == new.file && overlaps(l) && (l.exclusive || exclusive)) {
-        return Err(if fail_immediately { NtStatus::LOCK_NOT_GRANTED } else { NtStatus::NOT_IMPLEMENTED });
+        // STATUS_PENDING asks the dispatcher to wait for a lock to go.
+        return Err(if fail_immediately { NtStatus::LOCK_NOT_GRANTED } else { NtStatus::PENDING });
     }
     if b.locks.len() >= MAX_LOCKS {
         return Err(NtStatus::INSUFFICIENT_RESOURCES);
@@ -957,13 +958,18 @@ pub(crate) fn unlock(b: &mut Broker, h: Handle, offset: i64, length: i64, key: u
         .position(|l| l.owner == owner && l.key == key && l.offset == offset && l.len == len)
         .ok_or(NtStatus::RANGE_NOT_LOCKED)?;
     b.locks.remove(i);
+    b.locks_released();
     Ok(())
 }
 
 /// The locks of a file object go when its last handle closes.
 pub(crate) fn release_locks(b: &mut Broker, f: &Arc<FileObject>) {
     let owner = Arc::as_ptr(f) as usize;
+    let before = b.locks.len();
     b.locks.retain(|l| l.owner != owner);
+    if b.locks.len() != before {
+        b.locks_released();
+    }
 }
 
 /// The metadata `NtQueryAttributesFile` reports for a path.

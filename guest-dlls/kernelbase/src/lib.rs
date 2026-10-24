@@ -6,6 +6,10 @@
 //!   path, directory listings, the volume;
 //! - [`memory`]: `Virtual*`, `Heap*`, `Local*`/`Global*`;
 //! - [`tls`]: TLS and FLS;
+//! - [`sync`]: events, mutexes, semaphores, waits, condition variables,
+//!   one-time initialization, address waits, barriers (M6);
+//! - [`thread`]: threads (M6);
+//! - [`pool`]: the thread pool (M6);
 //! - [`module`]: `LoadLibrary`, `GetProcAddress`, module names;
 //! - [`env`]: the environment and the command line;
 //! - [`time`], [`version`], [`string`], [`console`], [`error`]
@@ -28,9 +32,11 @@ pub mod find;
 mod imports;
 pub mod memory;
 pub mod module;
+pub mod pool;
 pub mod process;
-mod ptr;
 pub mod string;
+pub mod sync;
+pub mod thread;
 pub mod time;
 pub mod tls;
 pub mod version;
@@ -41,14 +47,21 @@ core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")))
 
 guest_common::dll_entry!(dll_main);
 
-/// `DLL_PROCESS_DETACH`.
+/// `DLL_PROCESS_DETACH`, `_ATTACH`, `DLL_THREAD_ATTACH`, `_DETACH`.
 const DLL_PROCESS_DETACH: u32 = 0;
+const DLL_PROCESS_ATTACH: u32 = 1;
+const DLL_THREAD_ATTACH: u32 = 2;
+const DLL_THREAD_DETACH: u32 = 3;
 
-/// kernelbase's entry point: at process detach the main thread's FLS
-/// callbacks run, as they do when a thread ends.
+/// kernelbase's entry point: every thread joins the list of TEBs `TlsFree`
+/// walks and leaves it when it ends; at process detach the main thread's
+/// FLS callbacks run, as they do when any thread ends.
 extern "system" fn dll_main(_instance: u64, reason: u32, _reserved: u64) -> u32 {
-    if reason == DLL_PROCESS_DETACH {
-        tls::run_fls_callbacks();
+    match reason {
+        DLL_PROCESS_ATTACH | DLL_THREAD_ATTACH => thread::add_teb(),
+        DLL_THREAD_DETACH => thread::remove_teb(),
+        DLL_PROCESS_DETACH => tls::run_fls_callbacks(),
+        _ => {}
     }
     1
 }

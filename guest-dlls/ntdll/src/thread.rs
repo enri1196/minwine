@@ -1,0 +1,110 @@
+//! Threads in ntdll (M6, D71, D75): where every thread starts and how it
+//! ends.
+//!
+//! - [`RtlUserThreadStart`]: the runtime enters every thread here, the main
+//!   one included, with the start routine and its argument. The routine's
+//!   return value goes to [`RtlExitUserThread`].
+//! - [`RtlExitUserThread`]: the last thread ends the process
+//!   (`RtlExitUserProcess`, with `DLL_PROCESS_DETACH`); any other runs its
+//!   FLS callbacks, `LdrShutdownThread` (`DLL_THREAD_DETACH`, TLS) and
+//!   `NtTerminateThread(-2)`.
+//! - [`RtlCreateUserThread`]: over `NtCreateThreadEx`.
+
+use nt_types::layout::teb;
+use nt_types::sync::thread as th;
+use nt_types::{Handle, NtStatus};
+
+use crate::ptr::{self, addr_of};
+use crate::stubs;
+
+/// `VOID RtlUserThreadStart(PTHREAD_START_ROUTINE Function, PVOID Parameter)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlUserThreadStart(start: u64, parameter: u64) -> ! {
+    let code = ptr::call1(start, parameter) as u32;
+    RtlExitUserThread(code)
+}
+
+/// `VOID RtlExitUserThread(NTSTATUS ExitStatus)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlExitUserThread(status: u32) -> ! {
+    let mut last = 0u32;
+    let s = stubs::NtQueryInformationThread(Handle::CURRENT_THREAD.0, th::AM_I_LAST_THREAD, addr_of(&mut last), 4, 0);
+    if s == 0 && last != 0 {
+        crate::process::RtlExitUserProcess(status);
+    }
+    let fls = ptr::read_u64(ptr::teb() + teb::FLS_DATA as u64);
+    crate::fls::RtlProcessFlsData(fls, crate::fls::FLS_RUN_CALLBACKS | crate::fls::FLS_FREE);
+    stubs::LdrShutdownThread();
+    stubs::NtTerminateThread(Handle::CURRENT_THREAD.0, status);
+    guest_common::rt::fail_fast(NtStatus::INTERNAL_ERROR)
+}
+
+/// `PS_ATTRIBUTE_LIST` with one entry: TotalLength, then Attribute, Size,
+/// ValuePtr, ReturnLength.
+const ATTRIBUTE_LIST_SIZE: usize = 8 + 32;
+
+/// `NTSTATUS RtlCreateUserThread(HANDLE Process, PSECURITY_DESCRIPTOR ThreadSecurityDescriptor,
+/// BOOLEAN CreateSuspended, ULONG ZeroBits, SIZE_T MaximumStackSize, SIZE_T CommittedStackSize,
+/// PUSER_THREAD_START_ROUTINE StartAddress, PVOID Parameter, PHANDLE ThreadHandle,
+/// PCLIENT_ID ClientId)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlCreateUserThread(
+    process: u64,
+    _security: u64,
+    suspended: u8,
+    zero_bits: u32,
+    max_stack: u64,
+    commit_stack: u64,
+    start: u64,
+    parameter: u64,
+    handle_out: u64,
+    client_id: u64,
+) -> u32 {
+    let mut list = [0u64; ATTRIBUTE_LIST_SIZE / 8];
+    let attributes = if client_id != 0 {
+        list[0] = ATTRIBUTE_LIST_SIZE as u64;
+        list[1] = th::ATTRIBUTE_CLIENT_ID;
+        list[2] = nt_types::sync::CLIENT_ID_SIZE as u64;
+        list[3] = client_id;
+        addr_of(&mut list)
+    } else {
+        0
+    };
+    let mut h = 0u64;
+    let flags = if suspended != 0 { th::CREATE_SUSPENDED } else { 0 };
+    let s = stubs::NtCreateThreadEx(
+        addr_of(&mut h),
+        th::ALL_ACCESS,
+        0,
+        process,
+        start,
+        parameter,
+        flags,
+        zero_bits as u64,
+        commit_stack,
+        max_stack,
+        attributes,
+    );
+    if s != 0 {
+        return s;
+    }
+    if handle_out != 0 {
+        ptr::write_u64(handle_out, h);
+    } else {
+        stubs::NtClose(h);
+    }
+    NtStatus::SUCCESS.to_raw()
+}
+
+/// `NTSTATUS RtlDelayExecution(BOOLEAN Alertable, PLARGE_INTEGER DelayInterval)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlDelayExecution(alertable: u8, interval: u64) -> u32 {
+    stubs::NtDelayExecution(alertable, interval)
+}
+
+/// `BOOLEAN RtlIsCurrentThreadAttachExempt(VOID)`: whether the thread was
+/// created without thread notifications. Not recorded: FALSE.
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlIsCurrentThreadAttachExempt() -> u8 {
+    0
+}

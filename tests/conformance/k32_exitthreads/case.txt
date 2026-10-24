@@ -1,0 +1,6 @@
+# M6 exit criterion: ExitProcess while threads wait, spin, sleep and use
+# the heap; the DLLs are detached on the exiting thread and the process
+# ends with its code (tests/guest-progs/k32_exitthreads.c, k32_exitdll.c).
+exe = k32_exitthreads.exe
+files = k32_exitdll.dll
+since = M6

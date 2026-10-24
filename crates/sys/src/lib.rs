@@ -19,6 +19,10 @@
 //!
 //! - [`ring`]: the shared ring memfd between broker and guest child, its
 //!   atomics and futexes, and the process side: fork, exec, pidfd (M5).
+//! - [`ntsync`]: `/dev/ntsync`, the differential oracle for the broker's
+//!   sync engine (M6, D69).
+//! - [`futex`]: process-private futexes for thread parking (M6, D73).
+//! - [`park`]: parking guest threads at process exit (M6, D72).
 //!
 //! Planned, by milestone (plan §5):
 //! - M9: `seccomp`, `sud` (Syscall User Dispatch), `rlimit`, `namespaces`.
@@ -28,8 +32,11 @@ compile_error!("minwine runs on Linux x86-64 only (plan §1, host requirements)"
 
 pub mod entry;
 pub mod fs;
+pub mod futex;
 pub mod gate;
 pub mod mm;
+pub mod ntsync;
+pub mod park;
 pub mod process_vm;
 pub mod ring;
 pub mod signals;

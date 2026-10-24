@@ -44,6 +44,9 @@ pub enum GateResult {
     /// [`crate::entry::call_entry`], which returns
     /// [`crate::entry::GuestReturn::Exited`].
     Exit(u32),
+    /// End the calling thread with this code (M6): the same way out, which
+    /// returns [`crate::entry::GuestReturn::ThreadExited`].
+    ExitThread(u32),
 }
 
 /// The dispatcher: given the guest address of a `RawCall`, handle it.
@@ -132,9 +135,9 @@ pub extern "win64" fn gate_entry(call: u64) -> u32 {
         "jc 2f",
         "mov rsp, r11",
         "ret",
-        // Exit: EAX holds the exit code.
+        // Exit: EAX holds the exit code, bit 33 marks a thread exit.
         "2:",
-        "mov edi, eax",
+        "mov rdi, rax",
         "jmp minwine_exit_to_entry",
         // No gate on this thread, or a nested call.
         "3:",
@@ -229,11 +232,13 @@ pub fn call_nested(entry: u64, args: [u64; 3]) -> Result<GuestReturn, NestError>
     Ok(r)
 }
 
-/// Encode a result for the asm: bit 32 set means "exit".
+/// Encode a result for the asm: bit 32 set means "leave", bit 33 "only
+/// this thread".
 fn encode(r: GateResult) -> u64 {
     match r {
         GateResult::Return(s) => s as u64,
         GateResult::Exit(code) => code as u64 | 1 << 32,
+        GateResult::ExitThread(code) => code as u64 | 3 << 32,
     }
 }
 
@@ -244,8 +249,13 @@ extern "sysv64" fn minwine_gate_dispatch(call: u64, guest_rsp: u64) -> u64 {
         return STATUS_INTERNAL_ERROR as u64;
     };
     let outer = GUEST_RSP.with(|g| g.replace(guest_rsp));
+    let was_host = crate::park::set_in_host(true);
     let r = catch_unwind(AssertUnwindSafe(|| f(call)));
     GUEST_RSP.with(|g| g.set(outer));
+    // The dispatcher holds nothing now: a thread asked to park does so
+    // here rather than going back to guest code (D72).
+    crate::park::park_if_requested();
+    crate::park::set_in_host(was_host);
     match r {
         Ok(r) => encode(r),
         Err(_) => {
@@ -370,6 +380,8 @@ mod tests {
     fn exit_leaves_through_the_entry_frame() {
         let r = run(0x2200_0010_0000, 0, Some(|_| GateResult::Exit(42)));
         assert_eq!(r, GuestReturn::Exited(42));
+        let r = run(0x2200_0060_0000, 0, Some(|_| GateResult::ExitThread(0xC000_0005)));
+        assert_eq!(r, GuestReturn::ThreadExited(0xC000_0005));
     }
 
     #[test]
@@ -394,6 +406,7 @@ mod tests {
             1 | 3 => match call_nested(NEST_INNER, [call + 1, 0, 0]).unwrap() {
                 GuestReturn::Returned(v) => GateResult::Return(v + 100),
                 GuestReturn::Exited(code) => GateResult::Exit(code),
+                GuestReturn::ThreadExited(code) => GateResult::ExitThread(code),
             },
             2 => {
                 assert_eq!(call_nested(NEST_INNER, [9, 0, 0]).unwrap(), GuestReturn::Returned(0x77));
@@ -437,6 +450,74 @@ mod tests {
         assert_eq!(run_nested(1), GuestReturn::Returned(107));
         // An exit from the nested call leaves through both entry frames.
         assert_eq!(run_nested(3), GuestReturn::Exited(0x55));
+    }
+
+    /// Guest code that clobbers every SysV callee-saved register but RBP,
+    /// then calls the gate, whose dispatcher exits.
+    fn clobber_then_exit(gate: u64) -> Vec<u8> {
+        let mut c = Vec::new();
+        for (prefix, op) in [(0x48u8, 0xBBu8), (0x49, 0xBC), (0x49, 0xBD), (0x49, 0xBE), (0x49, 0xBF)] {
+            c.extend([prefix, op]); // mov rbx/r12/r13/r14/r15, imm64
+            c.extend(0xDEAD_0000_0000_0000u64.to_le_bytes());
+        }
+        c.extend([0x48, 0xB8]); // mov rax, gate
+        c.extend(gate.to_le_bytes());
+        c.extend([0xFF, 0xD0, 0xC3]); // call rax; ret
+        c
+    }
+
+    #[test]
+    fn an_exit_restores_the_hosts_callee_saved_registers() {
+        crate::mm::tests::claim();
+        let (at, stack) = (0x2200_0070_0000u64, 0x2200_0071_0000u64);
+        let pid = std::process::id();
+        map_fixed_noreplace(at, 0x1000, Prot::RW).unwrap();
+        crate::process_vm::write(pid, at, &clobber_then_exit(gate_entry_address())).unwrap();
+        protect(at, 0x1000, Prot::RX).unwrap();
+        map_fixed_noreplace(stack, 0x1_0000, Prot::RW).unwrap();
+        let regs = std::thread::spawn(move || {
+            let host = HostStack::new(256 * 1024).unwrap();
+            let _gate = install(&host, Rc::new(|_| GateResult::ExitThread(3)));
+            let (r12, r13, r14, r15, ret): (u64, u64, u64, u64, u64);
+            // SAFETY: calls `minwine_call_entry` as `call_entry` does, on an
+            // aligned host stack, with the guest code and stack mapped
+            // above; every register the call may change is an operand or
+            // clobbered, and RBX is saved by hand (LLVM reserves it).
+            unsafe {
+                core::arch::asm!(
+                    "push rbx",
+                    "push rbp",
+                    "mov rbp, rsp",
+                    "and rsp, -16",
+                    "mov rbx, 0x5151",
+                    "call {f}",
+                    "cmp rbx, 0x5151",
+                    "jne 2f",
+                    "mov rbx, 0",
+                    "2:",
+                    "mov rsp, rbp",
+                    "pop rbp",
+                    "mov rdx, rbx",
+                    "pop rbx",
+                    f = sym crate::entry::tests::call_entry_raw,
+                    in("rdi") at,
+                    in("rsi") stack + 0x1_0000,
+                    inout("r12") 0x1212u64 => r12,
+                    inout("r13") 0x1313u64 => r13,
+                    inout("r14") 0x1414u64 => r14,
+                    inout("r15") 0x1515u64 => r15,
+                    out("rax") ret,
+                    out("rdx") _,
+                    clobber_abi("sysv64"),
+                )
+            };
+            (r12, r13, r14, r15, ret)
+        })
+        .join()
+        .unwrap();
+        unmap(at, 0x1000).unwrap();
+        unmap(stack, 0x1_0000).unwrap();
+        assert_eq!(regs, (0x1212, 0x1313, 0x1414, 0x1515, 3 | 3 << 32), "RBX is checked in the asm");
     }
 
     #[test]

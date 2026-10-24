@@ -1,0 +1,58 @@
+critical sections
+cs total 0x9c40
+try while held elsewhere 0x0
+try when free 0x1
+srw locks
+srw total 0x9c40
+shared beside shared 0x1
+exclusive beside shared 0x0
+shared beside exclusive 0x0
+exclusive beside exclusive 0x0
+exclusive when free 0x1
+try own exclusive 0x1
+condition variables
+consumed 0xfa0
+sum 0xb722d0
+consumed 0xfa0
+sum 0xb722d0
+cs sleep timeout no err=1460
+cs still held yes
+srw shared sleep timeout no err=1460
+init once
+init calls 0x1
+contexts 0x40
+check only, not done no err=31
+begin yes err=31
+pending 0x1
+complete yes err=31
+begin done yes err=31
+pending after 0x0
+context after 0x40
+complete bad context no err=87
+execute failing no err=87
+begin async yes err=87
+async pending 0x1
+begin async again yes err=87
+complete async yes err=87
+complete async again no err=31
+address waits
+woken with 0x5
+different value yes err=31
+timeout no err=1460
+bad size no err=87
+barriers
+init barrier yes err=87
+last arrivals 0x32
+phase errors 0x0
+slists
+empty depth 0x0
+empty pop yes
+depth 0x200
+popped 0x200
+popped sum 0x1ff00
+push returns previous yes
+flush returns first yes
+depth after flush 0x0
+depth after list push 0x2
+depth after another 0x3
+done

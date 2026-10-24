@@ -1,8 +1,6 @@
 //! Thread-local storage: TLS slots over the PEB's bitmaps and the TEB's
 //! slots (`TlsSlots`, then `TlsExpansionSlots`), and fiber-local storage
-//! with its callbacks (per-thread data behind `TEB.FlsData`).
-
-use core::sync::atomic::{AtomicU64, Ordering};
+//! over ntdll's `RtlFls*` (M6).
 
 use guest_common::ptr::{self, read_u32, read_u64, write_u32, write_u64};
 use nt_types::layout::{peb, teb};
@@ -82,8 +80,8 @@ pub extern "system" fn TlsAlloc() -> u32 {
     }
 }
 
-/// `BOOL TlsFree(DWORD dwTlsIndex)`: the slot is cleared (in the one
-/// thread until M6).
+/// `BOOL TlsFree(DWORD dwTlsIndex)`: the slot is cleared in every thread
+/// (D75: kernelbase keeps the list of TEBs, [`crate::thread::for_each_teb`]).
 #[unsafe(no_mangle)]
 pub extern "system" fn TlsFree(i: u32) -> u32 {
     if i >= SLOTS + EXPANSION {
@@ -99,6 +97,16 @@ pub extern "system" fn TlsFree(i: u32) -> u32 {
     if !was {
         return fail(err::INVALID_PARAMETER);
     }
+    crate::thread::for_each_teb(|t| {
+        if i < SLOTS {
+            write_u64(t + teb::TLS_SLOTS as u64 + 8 * i as u64, 0);
+        } else {
+            let x = read_u64(t + teb::TLS_EXPANSION_SLOTS as u64);
+            if x != 0 {
+                write_u64(x + 8 * (i - SLOTS) as u64, 0);
+            }
+        }
+    });
     if let Some(s) = slot(i, false) {
         write_u64(s, 0);
     }
@@ -145,61 +153,25 @@ pub extern "system" fn TlsSetValue(i: u32, v: u64) -> u32 {
 
 // ------------------------------------------------------------ FLS
 
-/// `FLS_MAXIMUM_AVAILABLE` (10.0.19045).
-pub const FLS_SLOTS: usize = 4080;
-
-/// Per index: 0 free, else the callback with bit 0 set (callbacks are
-/// aligned code addresses, so the bit is free).
-static FLS: [AtomicU64; FLS_SLOTS] = [const { AtomicU64::new(0) }; FLS_SLOTS];
-
-/// The current thread's FLS array, allocated if `create`.
-fn fls_data(create: bool) -> Option<u64> {
-    let at = ptr::teb() + teb::FLS_DATA as u64;
-    let d = read_u64(at);
-    if d != 0 || !create {
-        return (d != 0).then_some(d);
-    }
-    let d = imports::RtlAllocateHeap(base::process_heap(), 0x8, 8 * FLS_SLOTS as u64);
-    if d != 0 {
-        write_u64(at, d);
-    }
-    (d != 0).then_some(d)
-}
-
-fn fls_valid(i: u32) -> bool {
-    (i as usize) < FLS_SLOTS && FLS[i as usize].load(Ordering::Acquire) != 0
-}
-
-/// `DWORD FlsAlloc(PFLS_CALLBACK_FUNCTION lpCallback)`: index 0 is never
-/// handed out.
+/// `DWORD FlsAlloc(PFLS_CALLBACK_FUNCTION lpCallback)`: over ntdll's
+/// `RtlFlsAlloc` (M6), which keeps the values and runs the callbacks when
+/// a thread ends.
 #[unsafe(no_mangle)]
 pub extern "system" fn FlsAlloc(callback: u64) -> u32 {
-    for (i, slot) in FLS.iter().enumerate().skip(1) {
-        if slot.compare_exchange(0, callback | 1, Ordering::AcqRel, Ordering::Relaxed).is_ok() {
-            if let Some(d) = fls_data(false) {
-                write_u64(d + 8 * i as u64, 0);
-            }
-            return i as u32;
-        }
+    let mut i = 0u32;
+    if imports::RtlFlsAlloc(callback, ptr::addr_of(&mut i)) != 0 {
+        base::set_error(ERROR_NO_MORE_ITEMS);
+        return OUT_OF_INDEXES;
     }
-    base::set_error(ERROR_NO_MORE_ITEMS);
-    OUT_OF_INDEXES
+    i
 }
 
-/// `BOOL FlsFree(DWORD dwFlsIndex)`: the callback runs for the current
-/// thread's value, if it is set.
+/// `BOOL FlsFree(DWORD dwFlsIndex)`: the callback runs for every thread's
+/// value that is set.
 #[unsafe(no_mangle)]
 pub extern "system" fn FlsFree(i: u32) -> u32 {
-    if !fls_valid(i) {
+    if imports::RtlFlsFree(i) != 0 {
         return fail(err::INVALID_PARAMETER);
-    }
-    let cb = FLS[i as usize].swap(0, Ordering::AcqRel) & !1;
-    if let Some(d) = fls_data(false) {
-        let v = read_u64(d + 8 * i as u64);
-        write_u64(d + 8 * i as u64, 0);
-        if v != 0 {
-            crate::ptr::call_fls_callback(cb, v);
-        }
     }
     TRUE
 }
@@ -207,11 +179,12 @@ pub extern "system" fn FlsFree(i: u32) -> u32 {
 /// `PVOID FlsGetValue(DWORD dwFlsIndex)`
 #[unsafe(no_mangle)]
 pub extern "system" fn FlsGetValue(i: u32) -> u64 {
-    if !fls_valid(i) {
+    let mut v = 0u64;
+    if imports::RtlFlsGetValue(i, ptr::addr_of(&mut v)) != 0 {
         base::set_error(err::INVALID_PARAMETER);
         return 0;
     }
-    fls_data(false).map_or(0, |d| read_u64(d + 8 * i as u64))
+    v
 }
 
 /// `PVOID FlsGetValue2(DWORD dwFlsIndex)`
@@ -223,31 +196,15 @@ pub extern "system" fn FlsGetValue2(i: u32) -> u64 {
 /// `BOOL FlsSetValue(DWORD dwFlsIndex, PVOID lpFlsData)`
 #[unsafe(no_mangle)]
 pub extern "system" fn FlsSetValue(i: u32, v: u64) -> u32 {
-    if !fls_valid(i) {
-        return fail(err::INVALID_PARAMETER);
-    }
-    match fls_data(true) {
-        Some(d) => {
-            write_u64(d + 8 * i as u64, v);
-            TRUE
-        }
-        None => fail(err::NOT_ENOUGH_MEMORY),
+    match imports::RtlFlsSetValue(i, v) {
+        0 => TRUE,
+        s if s == nt_types::NtStatus::NO_MEMORY.to_raw() => fail(err::NOT_ENOUGH_MEMORY),
+        _ => fail(err::INVALID_PARAMETER),
     }
 }
 
-/// The thread is ending (process detach until M6): the callbacks run for
-/// its values.
+/// The process is detaching: the main thread's FLS callbacks run, as they
+/// do when any other thread ends (`RtlExitUserThread`).
 pub(crate) fn run_fls_callbacks() {
-    let Some(d) = fls_data(false) else { return };
-    for (i, f) in FLS.iter().enumerate() {
-        let cb = f.load(Ordering::Acquire);
-        if cb == 0 {
-            continue;
-        }
-        let v = read_u64(d + 8 * i as u64);
-        if v != 0 {
-            write_u64(d + 8 * i as u64, 0);
-            crate::ptr::call_fls_callback(cb & !1, v);
-        }
-    }
+    imports::RtlProcessFlsData(read_u64(ptr::teb() + teb::FLS_DATA as u64), 1);
 }

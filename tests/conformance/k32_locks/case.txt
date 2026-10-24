@@ -1,0 +1,5 @@
+# M6: critical sections, SRW locks, condition variables, one-time
+# initialization, WaitOnAddress, barriers and SLists under several threads
+# (tests/guest-progs/k32_locks.c).
+exe = k32_locks.exe
+since = M6

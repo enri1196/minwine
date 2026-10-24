@@ -78,18 +78,55 @@ fuzz_target!(|data: &[u8]| {
             let _ = nt_abi::complete(&NtReply::io_data(NtStatus::SUCCESS, buffer, data, io_status), &mem);
         }
         Ok(NtRequest::DuplicateObject { target_out: Some(handle_out), .. }) => {
-            let _ = nt_abi::complete(&NtReply::Handle { handle: nt_types::Handle(20), handle_out }, &mem);
+            let reply = NtReply::Handle { status: NtStatus::SUCCESS, handle: nt_types::Handle(20), handle_out, extra: Vec::new() };
+            let _ = nt_abi::complete(&reply, &mem);
+        }
+        Ok(NtRequest::CreateSync { handle_out, .. } | NtRequest::OpenSync { handle_out, .. }) => {
+            let reply = NtReply::Handle { status: NtStatus::OBJECT_NAME_EXISTS, handle: nt_types::Handle(24), handle_out, extra: Vec::new() };
+            let _ = nt_abi::complete(&reply, &mem);
+        }
+        Ok(NtRequest::CreateThread { handle_out, info_out, .. }) => {
+            // The thread info goes out first; the handle is orphaned if it
+            // cannot be written.
+            let extra = vec![Output::new(info_out.addr(), vec![0x11; 16])];
+            let reply = NtReply::Handle { status: NtStatus::SUCCESS, handle: nt_types::Handle(28), handle_out, extra };
+            let _ = nt_abi::complete(&reply, &mem);
+        }
+        Ok(NtRequest::QueryInformationThread { buffer, length, return_length, .. }) => {
+            let mut outputs = vec![Output::new(buffer.addr(), vec![0x22; (length as usize).min(48)])];
+            if let Some(rl) = return_length {
+                outputs.push(Output::u32(rl, length));
+            }
+            let _ = nt_abi::complete(&NtReply::Out { status: NtStatus::SUCCESS, outputs }, &mem);
         }
         Ok(_) | Err(_) => {}
     }
-    if let Ok(nt_abi::local::LocalRequest::QueryVirtualMemory { buffer, return_length, .. }) =
-        nt_abi::local::decode(&call, &mem)
-    {
-        let mut outputs = vec![Output::new(buffer.addr(), vec![0; 48])];
-        if let Some(rl) = return_length {
-            outputs.push(Output::u64(rl, 48));
+    match nt_abi::local::decode(&call, &mem) {
+        Ok(nt_abi::local::LocalRequest::QueryVirtualMemory { buffer, return_length, .. }) => {
+            let mut outputs = vec![Output::new(buffer.addr(), vec![0; 48])];
+            if let Some(rl) = return_length {
+                outputs.push(Output::u64(rl, 48));
+            }
+            let _ = nt_abi::complete(&NtReply::Out { status: NtStatus::SUCCESS, outputs }, &mem);
         }
-        let _ = nt_abi::complete(&NtReply::Out { status: NtStatus::SUCCESS, outputs }, &mem);
+        Ok(nt_abi::local::LocalRequest::CreateThread(ct)) => {
+            let mut outputs = vec![Output::u64(ct.handle_out, 32)];
+            if let Some(p) = ct.client_id_out {
+                outputs.push(Output::new(p.addr(), vec![0x33; 16]));
+            }
+            if let Some(p) = ct.teb_out {
+                outputs.push(Output::u64(p, 0x7000));
+            }
+            let _ = nt_abi::complete(&NtReply::Out { status: NtStatus::SUCCESS, outputs }, &mem);
+        }
+        Ok(nt_abi::local::LocalRequest::LockLoaderLock { disposition, cookie, .. }) => {
+            let mut outputs = vec![Output::u64(cookie, 1)];
+            if let Some(d) = disposition {
+                outputs.push(Output::u32(d, 1));
+            }
+            let _ = nt_abi::complete(&NtReply::Out { status: NtStatus::SUCCESS, outputs }, &mem);
+        }
+        _ => {}
     }
     let _ = GuestPtr::<u8>::null();
 });

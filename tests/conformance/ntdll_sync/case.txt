@@ -1,0 +1,5 @@
+# M6: the native synchronization and thread calls and their statuses:
+# events, mutants, semaphores, named objects, waits, delays, threads,
+# address waits and alerts (tests/guest-progs/ntdll_sync.c).
+exe = ntdll_sync.exe
+since = M6

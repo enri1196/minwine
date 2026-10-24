@@ -11,6 +11,7 @@ AllocConsole
 AllocConsoleWithOptions
 AreFileApisANSI
 AttachConsole
+CallbackMayRunLong
 CloseConsoleHandle
 CloseHandle
 ClosePseudoConsole
@@ -25,16 +26,39 @@ CreateDirectoryA
 CreateDirectoryExA
 CreateDirectoryExW
 CreateDirectoryW
+CreateEventA
+CreateEventExA
+CreateEventExW
+CreateEventW
 CreateFile2
 CreateFileA
 CreateFileW
+CreateMutexA
+CreateMutexExA
+CreateMutexExW
+CreateMutexW
 CreatePseudoConsole
+CreateRemoteThread
+CreateRemoteThreadEx
+CreateSemaphoreA
+CreateSemaphoreExA
+CreateSemaphoreExW
+CreateSemaphoreW
+CreateThread
+CreateThreadpool
+CreateThreadpoolCleanupGroup
+CreateThreadpoolTimer
+CreateThreadpoolWait
+CreateThreadpoolWork
 DeleteFileA
 DeleteFileW
+DeleteSynchronizationBarrier
 DisableThreadLibraryCalls
 DosDateTimeToFileTime
 DuplicateHandle
+EnterSynchronizationBarrier
 ExitProcess
+ExitThread
 ExpandEnvironmentStringsA
 ExpandEnvironmentStringsW
 ExpungeConsoleCommandHistoryA
@@ -123,6 +147,7 @@ GetCurrentProcessorNumber
 GetCurrentProcessorNumberEx
 GetCurrentThread
 GetCurrentThreadId
+GetCurrentThreadStackLimits
 GetDiskFreeSpaceA
 GetDiskFreeSpaceExA
 GetDiskFreeSpaceExW
@@ -137,6 +162,7 @@ GetEnvironmentStringsW
 GetEnvironmentVariableA
 GetEnvironmentVariableW
 GetErrorMode
+GetExitCodeThread
 GetFileAttributesA
 GetFileAttributesExA
 GetFileAttributesExW
@@ -173,6 +199,7 @@ GetOEMCP
 GetProcAddress
 GetProcessHeap
 GetProcessHeaps
+GetProcessIdOfThread
 GetProductInfo
 GetShortPathNameA
 GetShortPathNameW
@@ -194,7 +221,13 @@ GetTempPath2A
 GetTempPath2W
 GetTempPathA
 GetTempPathW
+GetThreadDescription
 GetThreadErrorMode
+GetThreadIOPendingFlag
+GetThreadId
+GetThreadIdealProcessorEx
+GetThreadPriority
+GetThreadPriorityBoost
 GetTickCount
 GetTickCount64
 GetTimeZoneInformation
@@ -233,6 +266,10 @@ HeapQueryInformation
 HeapSetInformation
 HeapUnlock
 HeapValidate
+InitOnceBeginInitialize
+InitOnceComplete
+InitOnceExecuteOnce
+InitializeSynchronizationBarrier
 IsBadCodePtr
 IsBadHugeReadPtr
 IsBadHugeWritePtr
@@ -242,6 +279,7 @@ IsBadStringPtrW
 IsBadWritePtr
 IsDebuggerPresent
 IsProcessorFeaturePresent
+IsThreadAFiber
 IsTimeZoneRedirectionEnabled
 IsValidCodePage
 IsWow64Process
@@ -276,13 +314,23 @@ MulDiv
 MultiByteToWideChar
 NeedCurrentDirectoryForExePathA
 NeedCurrentDirectoryForExePathW
+OpenEventA
+OpenEventW
+OpenMutexA
+OpenMutexW
+OpenSemaphoreA
+OpenSemaphoreW
+OpenThread
 OutputDebugStringA
 OutputDebugStringW
 PeekConsoleInputA
 PeekConsoleInputW
+PulseEvent
 QueryPerformanceCounter
 QueryPerformanceFrequency
+QueryThreadpoolStackInformation
 QueryUnbiasedInterruptTime
+QueueUserWorkItem
 ReadConsoleA
 ReadConsoleInputA
 ReadConsoleInputExA
@@ -296,11 +344,16 @@ ReadConsoleOutputW
 ReadConsoleW
 ReadFile
 ReadFileEx
+RegisterWaitForSingleObject
+ReleaseMutex
+ReleaseSemaphore
 RemoveDirectoryA
 RemoveDirectoryW
 RemoveDllDirectory
+ResetEvent
 ResizePseudoConsole
 RestoreLastError
+ResumeThread
 ScrollConsoleScreenBufferA
 ScrollConsoleScreenBufferW
 SearchPathA
@@ -335,6 +388,7 @@ SetEnvironmentStringsW
 SetEnvironmentVariableA
 SetEnvironmentVariableW
 SetErrorMode
+SetEvent
 SetFileApisToANSI
 SetFileApisToOEM
 SetFileAttributesA
@@ -350,21 +404,41 @@ SetLocalTime
 SetStdHandle
 SetStdHandleEx
 SetSystemTime
+SetThreadAffinityMask
+SetThreadDescription
 SetThreadErrorMode
+SetThreadIdealProcessor
+SetThreadIdealProcessorEx
+SetThreadPriority
+SetThreadPriorityBoost
+SetThreadStackGuarantee
+SetThreadpoolStackInformation
+SetThreadpoolThreadMinimum
 SetTimeZoneInformation
+SignalObjectAndWait
+Sleep
+SleepConditionVariableCS
+SleepConditionVariableSRW
+SleepEx
+SuspendThread
+SwitchToThread
 SystemTimeToFileTime
 SystemTimeToTzSpecificLocalTime
 SystemTimeToTzSpecificLocalTimeEx
 TerminateProcess
+TerminateThread
 TlsAlloc
 TlsFree
 TlsGetValue
 TlsGetValue2
 TlsSetValue
+TrySubmitThreadpoolCallback
 TzSpecificLocalTimeToSystemTime
 TzSpecificLocalTimeToSystemTimeEx
 UnlockFile
 UnlockFileEx
+UnregisterWait
+UnregisterWaitEx
 VerifyConsoleIoHandle
 VerifyVersionInfoA
 VerifyVersionInfoW
@@ -379,6 +453,11 @@ VirtualProtectEx
 VirtualQuery
 VirtualQueryEx
 VirtualUnlock
+WaitForMultipleObjects
+WaitForMultipleObjectsEx
+WaitForSingleObject
+WaitForSingleObjectEx
+WaitOnAddress
 WideCharToMultiByte
 WriteConsoleA
 WriteConsoleInputA
@@ -411,23 +490,65 @@ uaw_wcscpy
 uaw_wcsicmp
 uaw_wcslen
 uaw_wcsrchr
+AcquireSRWLockExclusive = ntdll.RtlAcquireSRWLockExclusive
+AcquireSRWLockShared = ntdll.RtlAcquireSRWLockShared
+CloseThreadpool = ntdll.TpReleasePool
+CloseThreadpoolCleanupGroup = ntdll.TpReleaseCleanupGroup
+CloseThreadpoolCleanupGroupMembers = ntdll.TpReleaseCleanupGroupMembers
+CloseThreadpoolTimer = ntdll.TpReleaseTimer
+CloseThreadpoolWait = ntdll.TpReleaseWait
+CloseThreadpoolWork = ntdll.TpReleaseWork
 DecodePointer = ntdll.RtlDecodePointer
 DecodeSystemPointer = ntdll.RtlDecodeSystemPointer
 DeleteCriticalSection = ntdll.RtlDeleteCriticalSection
+DisassociateCurrentThreadFromCallback = ntdll.TpDisassociateCallback
 EncodePointer = ntdll.RtlEncodePointer
 EncodeSystemPointer = ntdll.RtlEncodeSystemPointer
 EnterCriticalSection = ntdll.RtlEnterCriticalSection
+FreeLibraryWhenCallbackReturns = ntdll.TpCallbackUnloadDllOnCompletion
+GetEnvironmentStrings = GetEnvironmentStringsA
 HeapAlloc = ntdll.RtlAllocateHeap
 HeapReAlloc = ntdll.RtlReAllocateHeap
 HeapSize = ntdll.RtlSizeHeap
+InitOnceInitialize = ntdll.RtlRunOnceInitialize
+InitializeConditionVariable = ntdll.RtlInitializeConditionVariable
 InitializeCriticalSection = ntdll.RtlInitializeCriticalSection
 InitializeCriticalSectionAndSpinCount = ntdll.RtlInitializeCriticalSectionAndSpinCount
 InitializeCriticalSectionEx = ntdll.RtlInitializeCriticalSectionEx
+InitializeSListHead = ntdll.RtlInitializeSListHead
+InitializeSRWLock = ntdll.RtlInitializeSRWLock
+InterlockedFlushSList = ntdll.RtlInterlockedFlushSList
+InterlockedPopEntrySList = ntdll.RtlInterlockedPopEntrySList
+InterlockedPushEntrySList = ntdll.RtlInterlockedPushEntrySList
+InterlockedPushListSList = ntdll.RtlInterlockedPushListSList
+InterlockedPushListSListEx = ntdll.RtlInterlockedPushListSListEx
+IsThreadpoolTimerSet = ntdll.TpIsTimerSet
 LeaveCriticalSection = ntdll.RtlLeaveCriticalSection
+LeaveCriticalSectionWhenCallbackReturns = ntdll.TpCallbackLeaveCriticalSectionOnCompletion
+QueryDepthSList = ntdll.RtlQueryDepthSList
+ReleaseMutexWhenCallbackReturns = ntdll.TpCallbackReleaseMutexOnCompletion
+ReleaseSRWLockExclusive = ntdll.RtlReleaseSRWLockExclusive
+ReleaseSRWLockShared = ntdll.RtlReleaseSRWLockShared
+ReleaseSemaphoreWhenCallbackReturns = ntdll.TpCallbackReleaseSemaphoreOnCompletion
 SetCriticalSectionSpinCount = ntdll.RtlSetCriticalSectionSpinCount
+SetEventWhenCallbackReturns = ntdll.TpCallbackSetEventOnCompletion
+SetThreadpoolThreadMaximum = ntdll.TpSetPoolMaxThreads
+SetThreadpoolTimer = ntdll.TpSetTimer
+SetThreadpoolTimerEx = ntdll.TpSetTimerEx
+SetThreadpoolWait = ntdll.TpSetWait
+SetThreadpoolWaitEx = ntdll.TpSetWaitEx
+SubmitThreadpoolWork = ntdll.TpPostWork
+TryAcquireSRWLockExclusive = ntdll.RtlTryAcquireSRWLockExclusive
+TryAcquireSRWLockShared = ntdll.RtlTryAcquireSRWLockShared
 TryEnterCriticalSection = ntdll.RtlTryEnterCriticalSection
 VerSetConditionMask = ntdll.VerSetConditionMask
-GetEnvironmentStrings = GetEnvironmentStringsA
+WaitForThreadpoolTimerCallbacks = ntdll.TpWaitForTimer
+WaitForThreadpoolWaitCallbacks = ntdll.TpWaitForWait
+WaitForThreadpoolWorkCallbacks = ntdll.TpWaitForWork
+WakeAllConditionVariable = ntdll.RtlWakeAllConditionVariable
+WakeByAddressAll = ntdll.RtlWakeAddressAll
+WakeByAddressSingle = ntdll.RtlWakeAddressSingle
+WakeConditionVariable = ntdll.RtlWakeConditionVariable
 lstrcat = lstrcatA
 lstrcmp = lstrcmpA
 lstrcmpi = lstrcmpiA

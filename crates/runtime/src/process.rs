@@ -261,5 +261,58 @@ pub fn build<H: Host>(vm: &mut Vm<H>, spec: &ProcessSpec, exe: &ExeInfo) -> Resu
     Ok(Process { image_base: exe.base, entry: exe.entry, peb, teb, stack_base, stack_limit, deallocation_stack: stack })
 }
 
+/// A new thread's stack and TEB (M6).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ThreadMemory {
+    pub teb: u64,
+    /// Top of the stack (exclusive); the thread starts here.
+    pub stack_base: u64,
+    /// Base of the stack reservation (the guard page).
+    pub deallocation_stack: u64,
+}
+
+/// Reserve a stack of `reserve` bytes (all but the guard page committed,
+/// as for the main thread) and a TEB for thread `thread_id` of the process
+/// whose PEB is `peb`. Nothing is left behind on failure.
+pub fn build_thread<H: Host>(
+    vm: &mut Vm<H>,
+    peb: u64,
+    process_id: u64,
+    thread_id: u64,
+    reserve: u64,
+) -> Result<ThreadMemory, RunError> {
+    let stack_size = stack_reserve(reserve)?;
+    let stack = vm.reserve(None, stack_size, MemType::Private, Protect::ReadWrite).map_err(vm_err("stack"))?;
+    if let Err(e) = vm.commit(stack + PAGE_SIZE, stack_size - PAGE_SIZE, Protect::ReadWrite) {
+        let _ = vm.release(stack);
+        return Err(vm_err("stack")(e));
+    }
+    let (stack_base, stack_limit) = (stack + stack_size, stack + PAGE_SIZE);
+    let teb = place(vm, "TEB", None, layout::teb::ALLOC_SIZE, Protect::ReadWrite, |base| {
+        Ok(lp::teb(&TebInfo {
+            teb: base,
+            peb,
+            stack_base,
+            stack_limit,
+            deallocation_stack: stack,
+            process_id,
+            thread_id,
+        }))
+    });
+    match teb {
+        Ok(teb) => Ok(ThreadMemory { teb, stack_base, deallocation_stack: stack }),
+        Err(e) => {
+            let _ = vm.release(stack);
+            Err(e)
+        }
+    }
+}
+
+/// Free what [`build_thread`] made.
+pub fn free_thread<H: Host>(vm: &mut Vm<H>, t: &ThreadMemory) {
+    let _ = vm.release(t.deallocation_stack);
+    let _ = vm.release(t.teb);
+}
+
 #[cfg(test)]
 mod tests;

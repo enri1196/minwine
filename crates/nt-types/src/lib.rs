@@ -11,6 +11,7 @@ pub mod file;
 pub mod layout;
 pub mod memory;
 pub mod status;
+pub mod sync;
 pub mod syscall;
 
 pub use status::NtStatus;

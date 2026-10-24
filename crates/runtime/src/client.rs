@@ -51,7 +51,9 @@ impl Client<'_> {
         match self.gw.call(self.ctx, &RawCall::new(nr, args)) {
             Completion::Return(s) => s,
             // The runtime never asks the broker to exit.
-            Completion::ExitProcess(_) => NtStatus::INTERNAL_ERROR,
+            Completion::ExitProcess(_) | Completion::ExitThread(_) => NtStatus::INTERNAL_ERROR,
+            // The process is exiting: this thread goes no further (D72).
+            Completion::Park => sys::park::park_now(),
         }
     }
 
@@ -94,6 +96,30 @@ impl Client<'_> {
 
     pub fn close(&self, h: Handle) -> Result<(), NtStatus> {
         Self::ok(self.call(Sysno::NtClose, &[h.0]))
+    }
+
+    /// `MinwineCreateThread` (M6, D75): the new thread's handle, id and
+    /// slot.
+    pub fn create_thread(
+        &self,
+        access: u32,
+        attributes: u32,
+        flags: u32,
+        start: u64,
+    ) -> Result<(Handle, u32, u32), NtStatus> {
+        let s = self.scratch;
+        let args = [s + HANDLE_OUT, access as u64, attributes as u64, flags as u64, start, s + INFO];
+        Self::ok(self.call(Sysno::MinwineCreateThread, &args))?;
+        let h = Handle(self.mem.read_u64(s + HANDLE_OUT)?);
+        let tid = self.mem.read_u64(s + INFO)?;
+        let slot = self.mem.read_u32(s + INFO + 8)?;
+        Ok((h, tid as u32, slot))
+    }
+
+    /// `NtTerminateThread` of a thread that has not started (to undo a
+    /// creation).
+    pub fn terminate_thread(&self, h: Handle, code: NtStatus) -> Result<(), NtStatus> {
+        Self::ok(self.call(Sysno::NtTerminateThread, &[h.0, code.to_raw() as u64]))
     }
 
     /// The `EndOfFile` of an open file.

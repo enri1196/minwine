@@ -11,6 +11,11 @@
 //!   blocks ([`env`]), time ([`time`]), the process-wide state
 //!   ([`process`]: PEB lock, exit, pointer encoding, version) and image
 //!   headers and the LDR lists ([`image`]).
+//! - M6: threads ([`thread`]: where every thread starts and ends), address
+//!   waits and the locks on them ([`sync`]: SRW locks, condition
+//!   variables, run-once, barriers), critical sections that wait, per-heap
+//!   locks, SLists ([`slist`]), FLS ([`fls`]) and the thread pool
+//!   ([`pool`]: the `Tp*` functions).
 //! - The process initialization: the runtime calls this DLL's entry point
 //!   with `DLL_PROCESS_ATTACH` before every other DLL's (D46), which
 //!   creates the process heap, the PEB lock and the TLS bitmaps.
@@ -23,14 +28,19 @@
 pub mod convert;
 pub mod critsec;
 pub mod env;
+pub mod fls;
 pub mod heap;
 pub mod image;
 pub mod misc;
 pub mod path;
+pub mod pool;
 pub mod process;
 mod ptr;
+pub mod slist;
 pub mod strings;
 pub mod stubs;
+pub mod sync;
+pub mod thread;
 pub mod time;
 
 #[cfg(windows)]

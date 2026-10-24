@@ -210,7 +210,154 @@ pub enum NtRequest {
     ProcessStarted {
         peb: u64,
     },
+    // M6: synchronization objects, waits and threads.
+    /// `NtCreateEvent`, `NtCreateMutant`, `NtCreateSemaphore`. `object` is
+    /// `None` when `ObjectAttributes` is NULL (an unnamed object).
+    CreateSync {
+        kind: SyncKind,
+        handle_out: GuestPtr<Handle>,
+        access: u32,
+        object: Option<ObjectAttributes>,
+        params: SyncParams,
+    },
+    /// `NtOpenEvent`, `NtOpenMutant`, `NtOpenSemaphore`.
+    OpenSync {
+        kind: SyncKind,
+        handle_out: GuestPtr<Handle>,
+        access: u32,
+        object: ObjectAttributes,
+    },
+    /// `NtSetEvent`, `NtResetEvent`, `NtPulseEvent`, `NtClearEvent`,
+    /// `NtSetEventBoostPriority`; `previous` receives the previous state.
+    EventOp {
+        op: EventOp,
+        handle: Handle,
+        previous: Option<GuestPtr<u32>>,
+    },
+    ReleaseMutant {
+        handle: Handle,
+        previous: Option<GuestPtr<u32>>,
+    },
+    ReleaseSemaphore {
+        handle: Handle,
+        count: i32,
+        previous: Option<GuestPtr<u32>>,
+    },
+    /// `NtQueryEvent`, `NtQueryMutant`, `NtQuerySemaphore`.
+    QuerySync {
+        kind: SyncKind,
+        handle: Handle,
+        class: u32,
+        buffer: GuestPtr<u8>,
+        length: u32,
+        return_length: Option<GuestPtr<u32>>,
+    },
+    /// `NtWaitForSingleObject` (one handle) and `NtWaitForMultipleObjects`.
+    /// `timeout` is the `LARGE_INTEGER`, `None` when the pointer is NULL
+    /// (wait forever). Alertable waits are accepted and never alerted (D74).
+    Wait {
+        handles: Vec<Handle>,
+        all: bool,
+        timeout: Option<i64>,
+    },
+    SignalAndWait {
+        signal: Handle,
+        wait: Handle,
+        timeout: Option<i64>,
+    },
+    /// `MinwineCreateThread(ThreadHandle, DesiredAccess, Attributes,
+    /// CreateFlags, StartAddress, Info)`: the broker's half of
+    /// `NtCreateThreadEx` (D71). `Info` receives the thread id (8 bytes)
+    /// and the slot (4).
+    CreateThread {
+        handle_out: GuestPtr<Handle>,
+        access: u32,
+        attributes: u32,
+        flags: u32,
+        start_address: u64,
+        info_out: GuestPtr<u8>,
+    },
+    /// `MinwineThreadStart(Teb)`: the calling thread is about to run guest
+    /// code (D71, D75); it blocks while the thread is suspended.
+    ThreadStart {
+        teb: u64,
+    },
+    TerminateThread {
+        thread: Handle,
+        exit_status: u32,
+    },
+    /// `NtResumeThread` (`resume`) and `NtSuspendThread`.
+    SuspendResume {
+        thread: Handle,
+        resume: bool,
+        previous: Option<GuestPtr<u32>>,
+    },
+    /// `NtOpenThread`: by client id only (`client_id` is `None` when the
+    /// pointer is NULL).
+    OpenThread {
+        handle_out: GuestPtr<Handle>,
+        access: u32,
+        object: ObjectAttributes,
+        client_id: Option<(u64, u64)>,
+    },
+    QueryInformationThread {
+        thread: Handle,
+        class: u32,
+        buffer: GuestPtr<u8>,
+        length: u32,
+        return_length: Option<GuestPtr<u32>>,
+    },
+    /// `NtSetInformationThread`. For `ThreadNameInformation` the
+    /// `UNICODE_STRING` is followed and its text copied into `name`.
+    SetInformationThread {
+        thread: Handle,
+        class: u32,
+        data: Vec<u8>,
+        name: Option<Vec<u16>>,
+    },
 }
+
+/// The three synchronization object types.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SyncKind {
+    Event,
+    Mutant,
+    Semaphore,
+}
+
+/// What a new synchronization object starts as.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SyncParams {
+    /// `EVENT_TYPE` (`NotificationEvent` 0, `SynchronizationEvent` 1) and
+    /// the initial state.
+    Event {
+        event_type: u32,
+        signaled: bool,
+    },
+    Mutant {
+        initial_owner: bool,
+    },
+    Semaphore {
+        initial: i32,
+        maximum: i32,
+    },
+}
+
+/// The event calls.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EventOp {
+    Set,
+    Reset,
+    Pulse,
+    /// `NtClearEvent`: a reset without the previous state.
+    Clear,
+    /// `NtSetEventBoostPriority`: a set without the previous state.
+    SetBoost,
+}
+
+/// The longest thread name `NtSetInformationThread` takes, in UTF-16
+/// units (a `UNICODE_STRING`'s limit).
+pub const MAX_THREAD_NAME: usize = 0x7FFF;
 
 /// The longest `MinwineLog` message (D66).
 pub const MAX_LOG_LEN: usize = 512;
@@ -258,9 +405,16 @@ pub enum NtReply {
     /// The process must exit with this code. The guest runtime performs the
     /// exit; the broker has already recorded it.
     ExitProcess { exit_status: u32 },
-    /// A new handle written to `handle_out` alone (`NtDuplicateObject`).
-    /// If it cannot be written, the caller must close it again.
-    Handle { handle: Handle, handle_out: GuestPtr<Handle> },
+    /// A new handle written to `handle_out` (`NtDuplicateObject`, the
+    /// create and open calls of M6), after `extra`, then `status` (a
+    /// success: `STATUS_OBJECT_NAME_EXISTS` for an existing named object).
+    /// If anything cannot be written, the caller must close the handle
+    /// again.
+    Handle { status: NtStatus, handle: Handle, handle_out: GuestPtr<Handle>, extra: Vec<Output> },
+    /// The calling thread ends with this code (`NtTerminateThread` of the
+    /// current thread, D71). The guest runtime ends the thread; the broker
+    /// has already recorded it.
+    ExitThread { exit_status: u32 },
 }
 
 impl NtReply {
@@ -554,8 +708,181 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
             Ok(NtRequest::Log { message: mem.read_vec(a[0], len)? })
         }
         Sysno::MinwineProcessStarted => Ok(NtRequest::ProcessStarted { peb: a[0] }),
+        Sysno::NtCreateEvent => {
+            // (EventHandle, DesiredAccess, ObjectAttributes, EventType, InitialState)
+            let params = SyncParams::Event { event_type: a[3] as u32, signaled: a[4] as u8 != 0 };
+            decode_create_sync(a, mem, SyncKind::Event, params)
+        }
+        Sysno::NtCreateMutant => {
+            // (MutantHandle, DesiredAccess, ObjectAttributes, InitialOwner)
+            decode_create_sync(a, mem, SyncKind::Mutant, SyncParams::Mutant { initial_owner: a[3] as u8 != 0 })
+        }
+        Sysno::NtCreateSemaphore => {
+            // (SemaphoreHandle, DesiredAccess, ObjectAttributes, InitialCount, MaximumCount)
+            let params = SyncParams::Semaphore { initial: a[3] as i32, maximum: a[4] as i32 };
+            decode_create_sync(a, mem, SyncKind::Semaphore, params)
+        }
+        Sysno::NtOpenEvent | Sysno::NtOpenMutant | Sysno::NtOpenSemaphore => {
+            let kind = match nr {
+                Sysno::NtOpenEvent => SyncKind::Event,
+                Sysno::NtOpenMutant => SyncKind::Mutant,
+                _ => SyncKind::Semaphore,
+            };
+            let handle_out = out_ptr(a[0], 8)?;
+            Ok(NtRequest::OpenSync {
+                kind,
+                handle_out,
+                access: a[1] as u32,
+                object: read_object_attributes(mem, a[2])?,
+            })
+        }
+        Sysno::NtSetEvent | Sysno::NtResetEvent | Sysno::NtPulseEvent => {
+            let op = match nr {
+                Sysno::NtSetEvent => EventOp::Set,
+                Sysno::NtResetEvent => EventOp::Reset,
+                _ => EventOp::Pulse,
+            };
+            Ok(NtRequest::EventOp { op, handle: Handle(a[0]), previous: opt_out_ptr(a[1], 4)? })
+        }
+        Sysno::NtClearEvent => Ok(NtRequest::EventOp { op: EventOp::Clear, handle: Handle(a[0]), previous: None }),
+        Sysno::NtSetEventBoostPriority => {
+            Ok(NtRequest::EventOp { op: EventOp::SetBoost, handle: Handle(a[0]), previous: None })
+        }
+        Sysno::NtReleaseMutant => {
+            Ok(NtRequest::ReleaseMutant { handle: Handle(a[0]), previous: opt_out_ptr(a[1], 4)? })
+        }
+        Sysno::NtReleaseSemaphore => Ok(NtRequest::ReleaseSemaphore {
+            handle: Handle(a[0]),
+            count: a[1] as i32,
+            previous: opt_out_ptr(a[2], 4)?,
+        }),
+        Sysno::NtQueryEvent | Sysno::NtQueryMutant | Sysno::NtQuerySemaphore => {
+            let kind = match nr {
+                Sysno::NtQueryEvent => SyncKind::Event,
+                Sysno::NtQueryMutant => SyncKind::Mutant,
+                _ => SyncKind::Semaphore,
+            };
+            Ok(NtRequest::QuerySync {
+                kind,
+                handle: Handle(a[0]),
+                class: a[1] as u32,
+                buffer: GuestPtr::new(a[2]),
+                length: a[3] as u32,
+                return_length: opt_out_ptr(a[4], 4)?,
+            })
+        }
+        Sysno::NtWaitForSingleObject => {
+            // (Handle, Alertable, Timeout)
+            Ok(NtRequest::Wait { handles: vec![Handle(a[0])], all: false, timeout: read_timeout(mem, a[2])? })
+        }
+        Sysno::NtWaitForMultipleObjects => {
+            // (Count, Handles, WaitType, Alertable, Timeout)
+            use nt_types::sync::{MAXIMUM_WAIT_OBJECTS, wait_type};
+            let count = a[0] as u32 as usize;
+            if count == 0 || count > MAXIMUM_WAIT_OBJECTS {
+                return Err(NtStatus::INVALID_PARAMETER_1);
+            }
+            let all = match a[2] as u32 {
+                wait_type::WAIT_ALL => true,
+                wait_type::WAIT_ANY => false,
+                _ => return Err(NtStatus::INVALID_PARAMETER_3),
+            };
+            if a[1] == 0 {
+                return Err(NtStatus::ACCESS_VIOLATION);
+            }
+            let raw = mem.read_vec(a[1], count * 8)?;
+            let handles =
+                raw.chunks_exact(8).map(|c| Handle(u64::from_le_bytes(c.try_into().unwrap_or([0; 8])))).collect();
+            Ok(NtRequest::Wait { handles, all, timeout: read_timeout(mem, a[4])? })
+        }
+        Sysno::NtSignalAndWaitForSingleObject => {
+            // (SignalHandle, WaitHandle, Alertable, Timeout)
+            Ok(NtRequest::SignalAndWait { signal: Handle(a[0]), wait: Handle(a[1]), timeout: read_timeout(mem, a[3])? })
+        }
+        Sysno::MinwineCreateThread => Ok(NtRequest::CreateThread {
+            handle_out: out_ptr(a[0], 8)?,
+            access: a[1] as u32,
+            attributes: a[2] as u32,
+            flags: a[3] as u32,
+            start_address: a[4],
+            info_out: out_ptr(a[5], 8)?,
+        }),
+        Sysno::MinwineThreadStart => Ok(NtRequest::ThreadStart { teb: a[0] }),
+        Sysno::NtTerminateThread => Ok(NtRequest::TerminateThread { thread: Handle(a[0]), exit_status: a[1] as u32 }),
+        Sysno::NtResumeThread | Sysno::NtSuspendThread => Ok(NtRequest::SuspendResume {
+            thread: Handle(a[0]),
+            resume: nr == Sysno::NtResumeThread,
+            previous: opt_out_ptr(a[1], 4)?,
+        }),
+        Sysno::NtOpenThread => {
+            // (ThreadHandle, DesiredAccess, ObjectAttributes, ClientId)
+            let handle_out = out_ptr(a[0], 8)?;
+            let object = read_object_attributes(mem, a[2])?;
+            let client_id = match a[3] {
+                0 => None,
+                p => Some((mem.read_u64(p)?, mem.read_u64(p.checked_add(8).ok_or(NtStatus::ACCESS_VIOLATION)?)?)),
+            };
+            Ok(NtRequest::OpenThread { handle_out, access: a[1] as u32, object, client_id })
+        }
+        Sysno::NtQueryInformationThread => Ok(NtRequest::QueryInformationThread {
+            thread: Handle(a[0]),
+            class: a[1] as u32,
+            buffer: GuestPtr::new(a[2]),
+            length: (a[3] as u32).min(limits.max_info_len as u32),
+            return_length: opt_out_ptr(a[4], 4)?,
+        }),
+        Sysno::NtSetInformationThread => {
+            // (ThreadHandle, ThreadInformationClass, ThreadInformation, Length)
+            let (class, buffer, length) = (a[1] as u32, a[2], a[3] as u32 as usize);
+            if length > limits.max_info_len {
+                return Err(NtStatus::INVALID_PARAMETER);
+            }
+            if buffer == 0 && length != 0 {
+                return Err(NtStatus::ACCESS_VIOLATION);
+            }
+            let data = mem.read_vec(buffer, length)?;
+            let name = if class == nt_types::sync::thread::NAME_INFORMATION && length == unicode_string::SIZE {
+                let units = read_unicode_string(mem, buffer)
+                    .map_err(|e| if e == NtStatus::OBJECT_NAME_INVALID { NtStatus::INVALID_PARAMETER } else { e })?;
+                if units.len() > MAX_THREAD_NAME {
+                    return Err(NtStatus::INVALID_PARAMETER);
+                }
+                Some(units)
+            } else {
+                None
+            };
+            Ok(NtRequest::SetInformationThread { thread: Handle(a[0]), class, data, name })
+        }
         _ => Err(NtStatus::NOT_IMPLEMENTED),
     }
+}
+
+/// The create calls of the synchronization objects: `(Handle,
+/// DesiredAccess, ObjectAttributes, ...)`, the attributes optional.
+fn decode_create_sync(
+    a: &[u64],
+    mem: &dyn GuestMemory,
+    kind: SyncKind,
+    params: SyncParams,
+) -> Result<NtRequest, NtStatus> {
+    let handle_out = out_ptr(a[0], 8)?;
+    let object = match a[2] {
+        0 => None,
+        p => Some(read_object_attributes(mem, p)?),
+    };
+    Ok(NtRequest::CreateSync { kind, handle_out, access: a[1] as u32, object, params })
+}
+
+/// A wait's `PLARGE_INTEGER Timeout`: NULL waits forever. Windows probes
+/// it for `ULONG` alignment.
+pub(crate) fn read_timeout(mem: &dyn GuestMemory, addr: u64) -> Result<Option<i64>, NtStatus> {
+    if addr == 0 {
+        return Ok(None);
+    }
+    if misaligned(addr, 4) {
+        return Err(NtStatus::DATATYPE_MISALIGNMENT);
+    }
+    Ok(Some(mem.read_u64(addr)? as i64))
 }
 
 /// The `ByteOffset` and `Length` of a lock request: both required.
@@ -746,12 +1073,20 @@ pub fn complete(reply: &NtReply, mem: &dyn GuestMemory) -> Completion {
                 Err(e) => done(e.into()),
             }
         }
-        // Never returned to guest code; the runtime exits the process.
-        NtReply::ExitProcess { .. } => done(NtStatus::SUCCESS),
-        NtReply::Handle { handle, handle_out } => match mem.write_u64(handle_out.addr(), handle.0) {
-            Ok(()) => done(NtStatus::SUCCESS),
-            Err(e) => Completion { status: e.into(), orphan: Some(*handle) },
-        },
+        // Never returned to guest code; the runtime exits the process or
+        // the thread.
+        NtReply::ExitProcess { .. } | NtReply::ExitThread { .. } => done(NtStatus::SUCCESS),
+        NtReply::Handle { status, handle, handle_out, extra } => {
+            for o in extra {
+                if let Err(e) = mem.write(o.addr, &o.data) {
+                    return Completion { status: e.into(), orphan: Some(*handle) };
+                }
+            }
+            match mem.write_u64(handle_out.addr(), handle.0) {
+                Ok(()) => done(*status),
+                Err(e) => Completion { status: e.into(), orphan: Some(*handle) },
+            }
+        }
     }
 }
 

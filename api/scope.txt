@@ -98,12 +98,29 @@ plan ntdll.dll RtlGetVersion|RtlGetNtVersionNumbers|RtlVerifyVersionInfo|RtlQuer
 plan ntdll.dll RtlImageNtHeader*|RtlImageDirectoryEntryToData|RtlImageRvaToVa|RtlFindExportedRoutineByName   M4
 plan ntdll.dll NtSetInformationObject|ZwSetInformationObject|NtDuplicateObject|ZwDuplicateObject|NtQueryObject|ZwQueryObject   M4
 
-# M6: threads and synchronisation
+# M6: threads and synchronisation. First the families the M6 globs below
+# would catch but D75 moves: thread contexts to M7 (SEH), old-style and
+# remote-process thread calls, tokens, ALPC, debugging, tracing and the
+# worker factory to later, and APCs, alerts, keyed events, event pairs,
+# cross-VM objects, UMS, WNF, power, WoW64 and process cloning to wontfix.
+plan ntdll.dll NtGetContextThread|ZwGetContextThread|NtSetContextThread|ZwSetContextThread   M7
+plan ntdll.dll NtCreateThread|ZwCreateThread|NtCreateThreadStateChange|ZwCreateThreadStateChange|NtChangeThreadState|ZwChangeThreadState|NtGetNextThread|ZwGetNextThread   later
+plan ntdll.dll NtImpersonateThread|ZwImpersonateThread|NtOpenThreadToken|ZwOpenThreadToken|NtOpenThreadTokenEx|ZwOpenThreadTokenEx|NtAlpcOpenSenderThread|ZwAlpcOpenSenderThread   later
+plan ntdll.dll NtRegisterThreadTerminatePort|ZwRegisterThreadTerminatePort|NtWaitForDebugEvent|ZwWaitForDebugEvent|NtTraceEvent|ZwTraceEvent|NtWaitForWorkViaWorkerFactory|ZwWaitForWorkViaWorkerFactory   later
+plan ntdll.dll RtlInitializeResource|RtlDeleteResource|RtlAcquireResource*|RtlReleaseResource|RtlConvertExclusiveToShared|RtlConvertSharedToExclusive|RtlDumpResource|RtlCreateUserStack|RtlFreeUserStack|RtlFreeUserThreadStack   later
+plan ntdll.dll Nt*Apc*|Zw*Apc*|NtAlertThread|ZwAlertThread|NtAlertResumeThread|ZwAlertResumeThread|Nt*KeyedEvent|Zw*KeyedEvent|Nt*EventPair|Zw*EventPair|Nt*CrossVm*|Zw*CrossVm*   wontfix
+plan ntdll.dll NtUmsThreadYield|ZwUmsThreadYield|RtlGetNextUmsListItem|NtSetWnfProcessNotificationEvent|ZwSetWnfProcessNotificationEvent|NtGetPlugPlayEvent|ZwGetPlugPlayEvent   wontfix
+plan ntdll.dll NtSetThreadExecutionState|ZwSetThreadExecutionState|NtWaitForMultipleObjects32|ZwWaitForMultipleObjects32|ExpInterlockedPopEntrySList*|RtlUpdateClonedSRWLock   wontfix
 plan ntdll.dll Nt*Thread*|Zw*Thread*                                        M6
 plan ntdll.dll Nt*Event*|Zw*Event*|Nt*Mutant*|Zw*Mutant*|Nt*Semaphore*|Zw*Semaphore*|NtWaitFor*|ZwWaitFor*   M6
 plan ntdll.dll NtDelayExecution|ZwDelayExecution|NtYieldExecution|ZwYieldExecution   M6
 plan ntdll.dll Rtl*SRWLock*|Rtl*ConditionVariable*|RtlWaitOnAddress|RtlWakeAddress*|Rtl*InitOnce*|Rtl*RunOnce*   M6
 plan ntdll.dll Rtl*Fls*|RtlTls*|RtlUserThreadStart|RtlExitUserThread        M6
+# The thread pool is ntdll's, as on Windows (D75); I/O completion is later.
+plan ntdll.dll TpAllocPool|TpReleasePool|TpSetPoolMaxThreads|TpSetPoolMinThreads|TpSetPoolStackInformation|TpQueryPoolStackInformation   M6
+plan ntdll.dll TpAllocWork|TpPostWork|TpReleaseWork|TpWaitForWork|TpSimpleTryPost|TpAllocTimer|TpSetTimer|TpSetTimerEx|TpIsTimerSet|TpWaitForTimer|TpReleaseTimer   M6
+plan ntdll.dll TpAllocWait|TpSetWait|TpSetWaitEx|TpWaitForWait|TpReleaseWait|TpAllocCleanupGroup|TpReleaseCleanupGroupMembers|TpReleaseCleanupGroup   M6
+plan ntdll.dll TpCallbackSetEventOnCompletion|TpCallbackReleaseSemaphoreOnCompletion|TpCallbackReleaseMutexOnCompletion|TpCallbackLeaveCriticalSectionOnCompletion|TpCallbackUnloadDllOnCompletion|TpCallbackMayRunLong|TpDisassociateCallback   M6
 
 # M7: SEH
 plan ntdll.dll Rtl*Exception*|RtlVirtualUnwind*|RtlUnwind*|RtlCaptureContext*|RtlLookupFunctionEntry|RtlRestoreContext   M7
@@ -228,7 +245,7 @@ plan kernel*.dll *PrivateProfile*|*ProfileString*|*ProfileInt*|*ProfileSection*|
 plan kernel*.dll ReplaceFile*|OpenFile|OpenFileById|ReOpenFile|OpenDataFile|CreateFile3|CreateDirectory2*|RemoveDirectory2*|DeleteFile2*|GetFileInformationByName|FindFirstFileNameW|FindNextFileNameW   later
 plan kernel*.dll GetDiskSpaceInformation*|QueryDosDevice*|GetVolumePathNamesForVolumeName*|ReadDirectoryChanges*|SetFileShortName*|SetFileValidData|*FileBandwidthReservation|SetFileCompletionNotificationModes   later
 plan kernel*.dll GetSystemFileCacheSize|SetSystemFileCacheSize|GetSystemTimes|GetLogicalProcessorInformation*|LZ*|CopyLZFile|K32*|DuplicateEncryptionInfoFileExt|GetEncryptedFileVersionExt|GetCPFileNameFromRegistry   later
-plan kernel*.dll DelayLoadFailureHook|ResolveDelayLoadedAPI|ResolveDelayLoadsFromDll|QueryOptionalDelayLoadedAPI|FreeLibraryWhenCallbackReturns|SetSearchPathMode|SetEnvironmentStringsA|ReleasePseudoConsole|WTSGetActiveConsoleSessionId|WerRegisterFile*|WerUnregisterFile*   later
+plan kernel*.dll DelayLoadFailureHook|ResolveDelayLoadedAPI|ResolveDelayLoadsFromDll|QueryOptionalDelayLoadedAPI|SetSearchPathMode|SetEnvironmentStringsA|ReleasePseudoConsole|WTSGetActiveConsoleSessionId|WerRegisterFile*|WerUnregisterFile*   later
 
 # M4 (plan M4): files, memory, heap, TLS, errors, modules, environment, console, time
 plan kernel*.dll ExitProcess|TerminateProcess|GetCurrentProcess*|GetCurrentThread|GetCurrentThreadId|GetStartupInfo*   M4
@@ -246,6 +263,21 @@ plan kernel*.dll MultiByteToWideChar|WideCharToMultiByte|GetACP|GetOEMCP|GetCPIn
 plan kernel*.dll IsBadReadPtr|IsBadWritePtr|IsBadCodePtr|IsBadStringPtr*   M4
 
 # M6: threads and synchronisation
+# Thread-pool I/O needs completion ports (D75).
+plan kernel*.dll *ThreadpoolIo*                                             later
+# Moved by D75: contexts to M7, the thread locale and UI languages to M8;
+# fibers, debugging, profiling, CPU sets, group affinity, thread times and
+# information classes, process attribute lists, toolhelp and comm events to
+# later; UMS, x86 selectors, power requests and NLS tracing to wontfix.
+plan kernel*.dll GetThreadContext|SetThreadContext|GetThreadEnabledXStateFeatures   M7
+plan kernel*.dll GetThreadLocale|SetThreadLocale|GetThreadUILanguage|SetThreadUILanguage|*ThreadPreferredUILanguages*   M8
+plan kernel*.dll OpenThreadToken|SetThreadToken                             later
+plan kernel*.dll RaiseCustomSystemEventTrigger                               wontfix
+plan kernel*.dll ConvertFiberToThread|ConvertThreadToFiber|ConvertThreadToFiberEx|ContinueDebugEvent|WaitForDebugEvent|WaitForDebugEventEx|*ThreadProfiling*|ReadThreadProfilingData   later
+plan kernel*.dll GetThreadSelectedCpuSet*|SetThreadSelectedCpuSet*|GetThreadGroupAffinity|SetThreadGroupAffinity|GetThreadTimes|QueryThreadCycleTime|GetThreadInformation|SetThreadInformation   later
+plan kernel*.dll *ProcThreadAttribute*|Thread32First|Thread32Next|WaitCommEvent   later
+plan kernel*.dll *Ums*|GetThreadSelectorEntry|SetThreadExecutionState|NlsEventDataDescCreate|NlsWriteEtwEvent   wontfix
+plan kernel*.dll QueueUserWorkItem|RegisterWaitForSingleObject|UnregisterWait|UnregisterWaitEx|CallbackMayRunLong|FreeLibraryWhenCallbackReturns   M6
 plan kernel*.dll Sleep*|SwitchToThread|*Thread*|*Event*|*Mutex*|*Semaphore*|WaitFor*|SignalObjectAndWait   M6
 plan kernel*.dll *CriticalSection*|*SRWLock*|*ConditionVariable*|*InitOnce*|WaitOnAddress|WakeByAddress*|*Interlocked*   M6
 

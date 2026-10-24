@@ -1,0 +1,60 @@
+work
+work yes
+work done 0xa
+simple submit yes
+simple submit yes
+simple submit yes
+simple submit yes
+simple submit yes
+simple sum 0xf
+private pool
+pool yes
+minimum yes
+private pool done 0x8
+at most one at a time 0x1
+stack info yes
+stack info back yes
+timers
+not set yet yes
+set yes
+one-shot fired 0x0
+one-shot ticks 0x1
+one-shot no longer set no
+periodic third tick 0x0
+periodic still set yes
+periodic stopped yes
+ex reports set yes
+cancelled yes
+waits
+wait yes
+not yet 0x0
+signaled fired 0x0
+result 0x0
+one shot 0x1
+timeout fired 0x0
+timeout result 0x102
+after cancel 0x2
+cleanup groups
+group yes
+group runs 0x6
+finalized 0x6
+instances
+mutex released for us 0x0
+may run long 0x1
+loaded in the callback yes
+unloaded after it yes
+left for us yes
+not waited for 0x0
+finished later 0x1
+legacy
+queue yes
+queued ran 0x7
+register yes
+registered 0x1
+timed out 0x0
+unregister yes
+register timeout yes
+timed out now 0x1
+unregister repeating yes
+no more calls yes
+done

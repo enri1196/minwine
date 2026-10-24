@@ -8,13 +8,13 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 
 | DLL | total | tested | implemented | partial | stub | missing | unplanned | % tested |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| api-ms-win-core-* | 1671 | 267 | 102 | 15 | 5 | 1282 | 0 | 16.0% |
+| api-ms-win-core-* | 1671 | 385 | 102 | 17 | 5 | 1162 | 0 | 23.0% |
 | api-ms-win-crt-* | 2383 | 0 | 0 | 0 | 0 | 2383 | 0 | 0.0% |
-| kernel32.dll | 1669 | 296 | 118 | 17 | 5 | 1233 | 0 | 17.7% |
-| ntdll.dll | 2522 | 204 | 0 | 25 | 0 | 2293 | 0 | 8.1% |
+| kernel32.dll | 1669 | 412 | 118 | 19 | 5 | 1115 | 0 | 24.7% |
+| ntdll.dll | 2522 | 342 | 0 | 31 | 0 | 2149 | 0 | 13.6% |
 | ucrtbase.dll | 2387 | 0 | 0 | 0 | 0 | 2387 | 0 | 0.0% |
 | vcruntime140.dll | 71 | 0 | 0 | 0 | 0 | 71 | 0 | 0.0% |
-| **total** | 10703 | 767 | 220 | 57 | 10 | 9649 | 0 | 7.2% |
+| **total** | 10703 | 1139 | 220 | 67 | 10 | 9267 | 0 | 10.6% |
 
 ### Core tier by target milestone
 
@@ -23,15 +23,15 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | M0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | M1 | 0 | 0 | 0 | 0 | 0 | 0 |
 | M2 | 0 | 0 | 0 | 0 | 0 | 0 |
-| M3 | 130 | 114 | 0 | 16 | 0 | 0 |
-| M4 | 916 | 637 | 212 | 37 | 10 | 20 |
+| M3 | 130 | 116 | 0 | 14 | 0 | 0 |
+| M4 | 918 | 643 | 212 | 33 | 10 | 20 |
 | M5 | 0 | 0 | 0 | 0 | 0 | 0 |
-| M6 | 544 | 12 | 0 | 4 | 0 | 528 |
-| M7 | 151 | 2 | 0 | 0 | 0 | 149 |
-| M8 | 5386 | 0 | 0 | 0 | 0 | 5386 |
+| M6 | 396 | 376 | 0 | 20 | 0 | 0 |
+| M7 | 160 | 2 | 0 | 0 | 0 | 158 |
+| M8 | 5382 | 0 | 0 | 0 | 0 | 5382 |
 | M9 | 0 | 0 | 0 | 0 | 0 | 0 |
-| later | 2716 | 0 | 0 | 0 | 0 | 2716 |
-| wontfix | 860 | 2 | 8 | 0 | 0 | 850 |
+| later | 2765 | 0 | 0 | 0 | 0 | 2765 |
+| wontfix | 952 | 2 | 8 | 0 | 0 | 942 |
 
 ## Later tier
 
@@ -73,7 +73,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 
 ## NT syscalls (gateway table)
 
-39 of 473 NT syscalls of the target build (10.0.19045) have a number in `nt-types` (506 known across all x64 builds).
+74 of 473 NT syscalls of the target build (10.0.19045) have a number in `nt-types` (506 known across all x64 builds).
 
 | nr | syscall | class | argc |
 |---:|---|---|---:|
@@ -116,3 +116,38 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | 37 | NtUnlockFile | Broker | 5 |
 | 38 | MinwineLog | Broker | 2 |
 | 39 | MinwineProcessStarted | Broker | 1 |
+| 40 | NtCreateEvent | Broker | 5 |
+| 41 | NtOpenEvent | Broker | 3 |
+| 42 | NtSetEvent | Broker | 2 |
+| 43 | NtResetEvent | Broker | 2 |
+| 44 | NtClearEvent | Broker | 1 |
+| 45 | NtPulseEvent | Broker | 2 |
+| 46 | NtQueryEvent | Broker | 5 |
+| 47 | NtSetEventBoostPriority | Broker | 1 |
+| 48 | NtCreateMutant | Broker | 4 |
+| 49 | NtOpenMutant | Broker | 3 |
+| 50 | NtReleaseMutant | Broker | 2 |
+| 51 | NtQueryMutant | Broker | 5 |
+| 52 | NtCreateSemaphore | Broker | 5 |
+| 53 | NtOpenSemaphore | Broker | 3 |
+| 54 | NtReleaseSemaphore | Broker | 3 |
+| 55 | NtQuerySemaphore | Broker | 5 |
+| 56 | NtWaitForSingleObject | Broker | 3 |
+| 57 | NtWaitForMultipleObjects | Broker | 5 |
+| 58 | NtSignalAndWaitForSingleObject | Broker | 4 |
+| 59 | NtCreateThreadEx | Local | 11 |
+| 60 | MinwineCreateThread | Broker | 6 |
+| 61 | MinwineThreadStart | Broker | 1 |
+| 62 | NtTerminateThread | Broker | 2 |
+| 63 | NtResumeThread | Broker | 2 |
+| 64 | NtSuspendThread | Broker | 2 |
+| 65 | NtOpenThread | Broker | 4 |
+| 66 | NtQueryInformationThread | Broker | 5 |
+| 67 | NtSetInformationThread | Broker | 4 |
+| 68 | NtDelayExecution | Local | 2 |
+| 69 | NtYieldExecution | Local | 0 |
+| 70 | NtWaitForAlertByThreadId | Local | 2 |
+| 71 | NtAlertThreadByThreadId | Local | 1 |
+| 72 | LdrShutdownThread | Local | 0 |
+| 73 | LdrLockLoaderLock | Local | 3 |
+| 74 | LdrUnlockLoaderLock | Local | 2 |

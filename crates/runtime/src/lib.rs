@@ -21,8 +21,11 @@
 //!   Setup data comes from a [`Bootstrap`], the PEB goes back through
 //!   `MinwineProcessStarted`, diagnostics through `MinwineLog`, and every
 //!   orderly exit through `NtTerminateProcess` (D65, D66).
-//! - M6: thread creation mechanics, `NtWaitForAlertByThreadId` /
-//!   `NtAlertThreadByThreadId` on futex.
+//! - M6: threads ([`threads`], `spawn`): `NtCreateThreadEx` on a host
+//!   thread per guest thread, each with its own gateway, static TLS and
+//!   thread notifications under the loader lock; `NtWaitForAlertByThreadId`
+//!   and `NtAlertThreadByThreadId` on a futex; parking at process exit
+//!   (D71 to D75).
 //!
 //! All raw operations go through `sys`; this crate stays `forbid(unsafe)`.
 
@@ -32,14 +35,15 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
 use broker::{AllowAll, Broker, Roots, Streams, SystemInfo, Vfs};
-use gateway::ring::Bootstrap;
-use gateway::{CallCtx, InProcessGateway, NtGateway};
+use gateway::ring::{Bootstrap, MAIN_SLOT};
+use gateway::{CallCtx, Completion, Gateways, InProcessGateway, InProcessGateways};
 use guest_mem::{GuestMemory, ProcessVmMemory};
 use loader::LoadError;
 use nt_abi::Limits;
 use nt_types::layout::{GUEST_END, GUEST_START};
-use nt_types::{Handle, NtStatus};
+use nt_types::{Handle, NtStatus, RawCall, Sysno};
 use sys::entry::GuestReturn;
+use threads::{Current, ThreadInfo};
 
 pub mod client;
 pub mod clock;
@@ -47,6 +51,8 @@ pub mod dispatch;
 pub mod local;
 pub mod modules;
 pub mod process;
+mod spawn;
+pub mod threads;
 pub mod vm;
 
 #[cfg(test)]
@@ -177,13 +183,6 @@ pub struct RunConfig {
     pub work_dir: PathBuf,
 }
 
-/// A guest thread's host-side resources.
-#[derive(Debug)]
-pub struct Thread {
-    /// The stack the gate switches to (plan §4.2).
-    pub host_gate_stack: sys::mm::HostStack,
-}
-
 fn host_err(what: &'static str) -> impl FnOnce(std::io::Error) -> RunError {
     move |e| RunError::Host { what, err: e.to_string() }
 }
@@ -270,25 +269,71 @@ pub fn run(cfg: RunConfig) -> Result<u32, RunError> {
     let mem: Arc<dyn GuestMemory> =
         Arc::new(ProcessVmMemory::with_regions(std::process::id(), Arc::new(VmRegions(vm.clone()))));
     let gw = Arc::new(InProcessGateway::new(broker, mem, Limits::default()));
-    run_guest(&boot, vm, gw)
+    run_guest(&boot, vm, Arc::new(InProcessGateways(gw)))
 }
 
-/// Build the process on this thread and run it: ntdll's process
-/// initialization, every DLL's `DllMain` and TLS callbacks in dependency
-/// order, then the exe's TLS callbacks and entry point. When the entry
-/// point returns, the DLLs are detached. Returns the exit code the broker
-/// recorded: the entry point's return value, or the `NtTerminateProcess`
-/// status. A fault in the guest never returns: the stopgap handlers exit
-/// the process (M2, until M7).
-pub fn run_guest(boot: &Bootstrap, vm: Arc<Mutex<Vm<LinuxHost>>>, gw: Arc<dyn NtGateway>) -> Result<u32, RunError> {
+/// Host stack of the guest main thread's host thread: process
+/// initialization (the loader) runs there, outside the gate.
+const MAIN_HOST_STACK: usize = 8 << 20;
+
+/// Build the process and run it: ntdll's process initialization, every
+/// DLL's `DllMain` and TLS callbacks in dependency order, then the exe's
+/// TLS callbacks and its entry point, on a guest main thread of its own
+/// (M6). Returns, once a thread has ended the process, the exit code the
+/// broker recorded: by the Windows rule, the last thread's exit code or the
+/// `NtTerminateProcess` status (D75). A fault in the guest never returns:
+/// the stopgap handlers exit the process (M2, until M7).
+pub fn run_guest(
+    boot: &Bootstrap,
+    vm: Arc<Mutex<Vm<LinuxHost>>>,
+    gateways: Arc<dyn Gateways>,
+) -> Result<u32, RunError> {
     let mem: Arc<dyn GuestMemory> =
         Arc::new(ProcessVmMemory::with_regions(std::process::id(), Arc::new(VmRegions(vm.clone()))));
     let ctx = CallCtx { pid: boot.process_id, tid: boot.main_thread_id };
-    let rt = Rc::new(Runtime::new(vm, gw, mem, ctx));
-    let file_name = &boot.file_name;
+    let rt = Runtime::new_shared(vm, gateways.for_slot(MAIN_SLOT), mem, ctx);
+    rt.set_gateways(gateways.clone());
+    sys::park::install_handler().map_err(host_err("the park signal"))?;
+    let (r, boot) = (rt.clone(), boot.clone());
+    std::thread::Builder::new()
+        .name("guest-main".into())
+        .stack_size(MAIN_HOST_STACK)
+        .spawn(move || match main_thread(&r, &boot) {
+            Ok(Ended::Process(code)) => r.process_exit(code),
+            Ok(Ended::Thread) => {
+                r.threads.remove(boot.main_thread_id);
+                gateways.release(MAIN_SLOT);
+            }
+            Err(e) => r.process_failed(e),
+        })
+        .map_err(host_err("starting the guest main thread"))?;
+    rt.wait_for_end()
+}
 
+/// How the guest main thread's run ended.
+enum Ended {
+    /// The process ends with this code (not yet recorded by the broker).
+    Process(u32),
+    /// Only the main thread ended; the process goes on.
+    Thread,
+}
+
+impl Ended {
+    /// How a guest call that did not return ended the thread.
+    fn of(r: GuestReturn) -> Option<Ended> {
+        match r {
+            GuestReturn::Returned(_) => None,
+            GuestReturn::Exited(code) => Some(Ended::Process(code)),
+            GuestReturn::ThreadExited(_) => Some(Ended::Thread),
+        }
+    }
+}
+
+/// The guest main thread: build the process and run it.
+fn main_thread(rt: &Arc<Runtime<LinuxHost>>, boot: &Bootstrap) -> Result<Ended, RunError> {
+    let file_name = &boot.file_name;
     rt.with_vm(|vm| process::map_fixed_pages(vm, sys::gate::gate_entry_address()))?;
-    let _clock = live_kuser_shared_data(rt.time(), boot.number_of_processors)?;
+    rt.set_clock(live_kuser_shared_data(rt.time(), boot.number_of_processors)?);
     let image_path = loader::process::image_path(file_name)?;
     let exe = rt
         .read_file(&format!(r"\??\{image_path}"))
@@ -311,14 +356,28 @@ pub fn run_guest(boot: &Bootstrap, vm: Arc<Mutex<Vm<LinuxHost>>>, gw: Arc<dyn Nt
     rt.process_started(p.peb).map_err(|status| RunError::Status { what: "MinwineProcessStarted".into(), status })?;
     rt.set_peb(p.peb)?;
     rt.set_main_teb(p.teb)?;
+    let thread_start = rt.set_thread_start(image.stack_reserve);
 
-    let thread =
-        Thread { host_gate_stack: sys::mm::HostStack::new(HOST_GATE_STACK_SIZE).map_err(host_err("host gate stack"))? };
+    let host_gate_stack = sys::mm::HostStack::new(HOST_GATE_STACK_SIZE).map_err(host_err("host gate stack"))?;
     let dispatcher = rt.clone();
-    let _gate = sys::gate::install(&thread.host_gate_stack, Rc::new(move |call| dispatcher.dispatch(call)));
+    let _gate = sys::gate::install(&host_gate_stack, Rc::new(move |call| dispatcher.dispatch(call)));
     let _alt_stack = sys::signals::install_fault_handlers().map_err(host_err("fault handlers"))?;
     sys::thread::set_gs_base(p.teb).map_err(host_err("setting the GS base"))?;
-    rt.set_caller(Arc::new(SysCaller { stack_top: p.stack_base }));
+    let info = ThreadInfo::new(boot.main_thread_id, MAIN_SLOT, p.teb);
+    rt.threads.add(info.clone());
+    let _park = sys::park::register(info.park.clone());
+    info.set_host_tid(sys::thread::gettid());
+    let caller = Arc::new(SysCaller { stack_top: p.stack_base });
+    rt.set_caller(caller.clone());
+    let _current = threads::enter(Current { gw: rt.main_gateway(), ctx: rt.main_ctx(), caller, info });
+    match rt.gw_call(&RawCall::new(Sysno::MinwineThreadStart, &[p.teb])) {
+        Completion::Return(s) if s.is_success() => {}
+        Completion::ExitProcess(code) => return Ok(Ended::Process(code)),
+        Completion::Park => sys::park::park_now(),
+        other => {
+            return Err(RunError::Host { what: "starting the main thread", err: format!("{other:?}") });
+        }
+    }
     let enter = |entry, args| {
         sys::entry::enter_guest(entry, p.stack_base, args)
             .map_err(|e| RunError::Host { what: "entering the guest", err: e.to_string() })
@@ -327,24 +386,37 @@ pub fn run_guest(boot: &Bootstrap, vm: Arc<Mutex<Vm<LinuxHost>>>, gw: Arc<dyn Nt
     // ntdll's process initialization (the process heap) comes first.
     if let Some(ntdll) = rt.ntdll_entry() {
         match enter(ntdll.1, [ntdll.0, DLL_PROCESS_ATTACH, p.peb])? {
-            GuestReturn::Exited(code) => return Ok(rt.finish(code)),
             GuestReturn::Returned(0) => {
                 return Err(RunError::Host {
                     what: "initializing ntdll.dll",
                     err: "its entry point returned FALSE".into(),
                 });
             }
-            GuestReturn::Returned(_) => {}
+            r => {
+                if let Some(e) = Ended::of(r) {
+                    return Ok(e);
+                }
+            }
         }
     }
     if let Some(code) = rt.start_process(file_name)? {
-        return Ok(rt.finish(code));
+        return Ok(Ended::Process(code));
     }
-    let code = match enter(p.entry, [p.peb, 0, 0])? {
-        // Returning from the entry point ends the process as ExitProcess
-        // does: the DLLs are detached first (NtTerminateProcess skips that).
-        GuestReturn::Returned(code) => rt.end_process()?.unwrap_or(code),
-        GuestReturn::Exited(code) => code,
-    };
-    Ok(rt.finish(code))
+    match thread_start {
+        // The Windows rule (D75): the main thread starts like any other.
+        Some(start) => match enter(start, [p.entry, p.peb, 0])? {
+            GuestReturn::Returned(code) => Ok(match rt.exit_thread_from_host(code) {
+                Some(code) => Ended::Process(code),
+                None => Ended::Thread,
+            }),
+            r => Ok(Ended::of(r).expect("not Returned")),
+        },
+        // An ntdll without RtlUserThreadStart: returning from the entry
+        // point ends the process as ExitProcess does, the DLLs detached
+        // first (NtTerminateProcess skips that).
+        None => match enter(p.entry, [p.peb, 0, 0])? {
+            GuestReturn::Returned(code) => Ok(Ended::Process(rt.end_process()?.unwrap_or(code))),
+            r => Ok(Ended::of(r).expect("not Returned")),
+        },
+    }
 }

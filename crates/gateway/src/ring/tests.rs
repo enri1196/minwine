@@ -5,7 +5,7 @@
 
 use super::*;
 use broker::{Broker, Policy, Request, Roots, STD_OUTPUT, Streams, SystemInfo, Vfs};
-use guest_mem::VecMemory;
+use guest_mem::{GuestMemoryExt, VecMemory};
 use nt_abi::{Limits, NtRequest};
 use nt_types::{Handle, Sysno};
 use std::io::Write;
@@ -39,11 +39,16 @@ impl Policy for Spy {
 
 const BUF: u64 = 0x40_0000;
 const IOSB: u64 = 0x50_0000;
+/// Handle outputs, thread info and a zero timeout.
+const OUT: u64 = 0x60_0000;
+const INFO: u64 = OUT + 0x10;
+const ZERO: u64 = OUT + 0x20;
 
 struct Setup {
     server: RingServer,
     guest: RingGateway,
     broker_ring: Arc<Ring>,
+    mem: Arc<VecMemory>,
     out: Capture,
     seen: Arc<Mutex<Vec<CallCtx>>>,
     dir: PathBuf,
@@ -62,13 +67,15 @@ fn setup(name: &str) -> Setup {
     let mem = Arc::new(VecMemory::new());
     mem.map_bytes(BUF, b"through the ring\n");
     mem.map(IOSB, 16);
-    let core = Arc::new(InProcessGateway::new(broker, mem, Limits::default()));
+    mem.map(OUT, 0x1000);
+    let core = Arc::new(InProcessGateway::new(broker, mem.clone(), Limits::default()));
     let broker_ring = Arc::new(Ring::create(&[]).unwrap());
     let guest_ring = Arc::new(Ring::from_fd(broker_ring.fd().try_clone_to_owned().unwrap()).unwrap());
     Setup {
         server: RingServer::new(broker_ring.clone(), core, 8, 12),
         guest: RingGateway::new(guest_ring, MAIN_SLOT),
         broker_ring,
+        mem,
         out,
         seen,
         dir,
@@ -199,4 +206,102 @@ fn bootstrap_round_trips_and_refuses_malformed_input() {
     let mut bad = bytes;
     bad[16] = 0xFF;
     assert!(Bootstrap::decode(&bad).is_err());
+}
+
+// ------------------------------------------------------------ threads (M6)
+
+/// `MinwineCreateThread` through `g`: the handle, thread id and slot.
+fn create_thread(g: &dyn NtGateway, mem: &VecMemory) -> (Handle, u32, u32) {
+    let c = RawCall::new(Sysno::MinwineCreateThread, &[OUT, 0x1F_FFFF, 0, 0, 0x1234, INFO]);
+    assert_eq!(g.call(ANY, &c), Completion::Return(NtStatus::SUCCESS));
+    let h = Handle(mem.read_u64(OUT).unwrap());
+    (h, mem.read_u64(INFO).unwrap() as u32, mem.read_u32(INFO + 8).unwrap())
+}
+
+fn event(g: &dyn NtGateway, mem: &VecMemory) -> Handle {
+    let c = RawCall::new(Sysno::NtCreateEvent, &[OUT, 0x1F_0003, 0, 0, 0]);
+    assert_eq!(g.call(ANY, &c), Completion::Return(NtStatus::SUCCESS));
+    Handle(mem.read_u64(OUT).unwrap())
+}
+
+fn wait(h: Handle, timeout: u64) -> RawCall {
+    RawCall::new(Sysno::NtWaitForSingleObject, &[h.0, 0, timeout])
+}
+
+fn start() -> RawCall {
+    RawCall::new(Sysno::MinwineThreadStart, &[0x7000])
+}
+
+#[test]
+fn threads_get_their_own_slots_and_release_them() {
+    let Setup { server, guest, mem, dir, .. } = setup("threads");
+    let server = std::thread::spawn(move || server.serve(stand_in()));
+    let gws = RingGateways(guest.ring.clone());
+    let main: Arc<dyn NtGateway> = Arc::new(guest);
+    let (h, tid, slot) = create_thread(&*main, &mem);
+    assert_eq!((tid, slot), (16, 1));
+    let a = gws.for_slot(slot);
+    assert_eq!(a.call(ANY, &start()), Completion::Return(NtStatus::SUCCESS), "its worker serves it");
+    assert_eq!(main.call(ANY, &wait(h, ZERO)), Completion::Return(NtStatus::TIMEOUT));
+    // A wait on the main slot blocks its worker only; the thread's exit
+    // wakes it.
+    let m = main.clone();
+    let waiter = std::thread::spawn(move || m.call(ANY, &wait(h, 0)));
+    std::thread::sleep(Duration::from_millis(20));
+    assert!(!waiter.is_finished());
+    let exit = RawCall::new(Sysno::NtTerminateThread, &[Handle::CURRENT_THREAD.0, 5]);
+    assert_eq!(a.call(ANY, &exit), Completion::ExitThread(5));
+    assert_eq!(waiter.join().unwrap(), Completion::Return(NtStatus(0)));
+    // Its slot is reused only once released.
+    let (_, _, slot2) = create_thread(&*main, &mem);
+    assert_eq!(slot2, 2, "slot 1 is not released yet");
+    gws.release(slot);
+    let (_, tid3, slot3) = create_thread(&*main, &mem);
+    assert_eq!((tid3, slot3), (24, 1));
+    let c = gws.for_slot(slot3);
+    assert_eq!(c.call(ANY, &start()), Completion::Return(NtStatus::SUCCESS), "the counters start afresh");
+    let exit = RawCall::new(Sysno::NtTerminateProcess, &[Handle::CURRENT_PROCESS.0, 7]);
+    assert_eq!(c.call(ANY, &exit), Completion::ExitProcess(7));
+    let o = server.join().unwrap();
+    assert_eq!((o.exit_status, o.verdict, o.reaped), (Some(7), None, true));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn process_exit_parks_the_other_threads() {
+    let Setup { server, guest, mem, dir, .. } = setup("park");
+    let server = std::thread::spawn(move || server.serve(stand_in()));
+    let gws = RingGateways(guest.ring.clone());
+    let (_, _, slot) = create_thread(&guest, &mem);
+    let e = event(&guest, &mem);
+    let a = gws.for_slot(slot);
+    assert_eq!(a.call(ANY, &start()), Completion::Return(NtStatus::SUCCESS));
+    let blocked = std::thread::spawn(move || a.call(ANY, &wait(e, 0)));
+    std::thread::sleep(Duration::from_millis(20));
+    let null = RawCall::new(Sysno::NtTerminateProcess, &[0, 3]);
+    assert_eq!(guest.call(ANY, &null), Completion::Return(NtStatus::SUCCESS));
+    std::thread::sleep(Duration::from_millis(50));
+    assert!(!blocked.is_finished(), "a cancelled wait gets no reply");
+    // The exiting thread is still served.
+    assert_eq!(guest.call(ANY, &wait(e, ZERO)), Completion::Return(NtStatus::TIMEOUT));
+    let exit = RawCall::new(Sysno::NtTerminateProcess, &[Handle::CURRENT_PROCESS.0, 3]);
+    assert_eq!(guest.call(ANY, &exit), Completion::ExitProcess(3));
+    let o = server.join().unwrap();
+    assert_eq!((o.exit_status, o.reaped), (Some(3), true), "every worker stopped");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn the_child_dying_cancels_every_wait() {
+    let Setup { server, guest, mem, dir, .. } = setup("childdies");
+    let child = stand_in();
+    let pid = child.pid();
+    let server = std::thread::spawn(move || server.serve(child));
+    let e = event(&guest, &mem);
+    let _blocked = std::thread::spawn(move || guest.call(ANY, &wait(e, 0)));
+    std::thread::sleep(Duration::from_millis(20));
+    std::process::Command::new("kill").arg(pid.to_string()).status().unwrap();
+    let o = server.join().unwrap();
+    assert_eq!((o.child, o.reaped), (ChildStatus::Signaled(15), true), "the waiting worker stopped");
+    std::fs::remove_dir_all(dir).unwrap();
 }

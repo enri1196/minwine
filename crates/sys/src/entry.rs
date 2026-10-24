@@ -10,14 +10,16 @@ use crate::mm;
 // the thread's entry-frame slot, switches to the guest stack, leaves 32
 // bytes of shadow space with RSP 16-byte aligned before the `call` (Win64),
 // passes a1, a2 and a3 in RCX, RDX and R8 and calls `entry`. The guest's
-// EAX comes back zero-extended. RBX, RBP and R12 are saved here; the guest
-// preserves the rest of the Win64 callee-saved set, which includes all of
-// SysV's.
+// EAX comes back zero-extended. Every SysV callee-saved register (RBX,
+// RBP, R12 to R15) is saved here: a guest that returns preserves them
+// (Win64's set includes SysV's), but one that leaves through the exit
+// path below abandons its frames without restoring anything.
 //
-// `minwine_exit_to_entry(code)` (SysV, from the gate on the host gate
+// `minwine_exit_to_entry(result)` (SysV, from the gate on the host gate
 // stack) abandons the guest frames: it restores RSP from the entry-frame
-// slot and returns from `minwine_call_entry` with `code | 1 << 32`. No Rust
-// frame lies between the two, so nothing is skipped but guest code.
+// slot and returns from `minwine_call_entry` with `result | 1 << 32` (the
+// gate sets bit 33 for a thread exit). No Rust frame lies between the
+// two, so nothing is skipped but guest code.
 //
 // The slot holds the previous value while a call is in progress, so calls
 // nest (M4 calls DllMain from inside a gate call).
@@ -52,6 +54,12 @@ core::arch::global_asm!(
     ".cfi_offset rbx, -24",
     "push r12",
     ".cfi_offset r12, -32",
+    "push r13",
+    ".cfi_offset r13, -40",
+    "push r14",
+    ".cfi_offset r14, -48",
+    "push r15",
+    ".cfi_offset r15, -56",
     "mov rax, qword ptr [rip + minwine_entry_frame@GOTTPOFF]",
     "push qword ptr fs:[rax]",
     "mov r10, qword ptr [rip + minwine_gate_stack@GOTTPOFF]",
@@ -80,6 +88,9 @@ core::arch::global_asm!(
     "mov rcx, qword ptr [rip + minwine_entry_frame@GOTTPOFF]",
     "pop rdx",
     "mov qword ptr fs:[rcx], rdx",
+    "pop r15",
+    "pop r14",
+    "pop r13",
     "pop r12",
     "pop rbx",
     "pop rbp",
@@ -97,7 +108,7 @@ core::arch::global_asm!(
     "test rax, rax",
     "jz 2f",
     "mov rsp, rax",
-    "mov eax, edi",
+    "mov rax, rdi",
     "bts rax, 32",
     "cld",
     "jmp minwine_entry_epilogue",
@@ -118,12 +129,29 @@ pub enum GuestReturn {
     /// The process exits with this code: `NtTerminateProcess`, or a panic
     /// in the gate (plan §4.2). The guest frames were abandoned.
     Exited(u32),
+    /// This thread ended with this code (`NtTerminateThread`, M6); the
+    /// process goes on. The guest frames were abandoned.
+    ThreadExited(u32),
 }
 
 impl GuestReturn {
     fn from_raw(v: u64) -> GuestReturn {
-        if v >> 32 & 1 == 1 { GuestReturn::Exited(v as u32) } else { GuestReturn::Returned(v as u32) }
+        match v >> 32 & 3 {
+            0 => GuestReturn::Returned(v as u32),
+            1 => GuestReturn::Exited(v as u32),
+            _ => GuestReturn::ThreadExited(v as u32),
+        }
     }
+}
+
+/// Run `f` (a call into guest code) with the thread marked as outside host
+/// Rust code; a thread asked to park does so first (D72).
+fn in_guest<R>(f: impl FnOnce() -> R) -> R {
+    crate::park::park_if_requested();
+    let was_host = crate::park::set_in_host(false);
+    let r = f();
+    crate::park::set_in_host(was_host);
+    r
 }
 
 /// Call guest code at `entry` as `extern "win64" fn(a1, a2, a3) -> u32`,
@@ -151,7 +179,7 @@ impl GuestReturn {
 pub unsafe fn call_entry(entry: u64, stack_top: u64, args: [u64; 3]) -> GuestReturn {
     // SAFETY: the caller upholds the contract above, which is exactly what
     // `minwine_call_entry` needs.
-    let v = unsafe { minwine_call_entry(entry, stack_top, args[0], args[1], args[2], 0) };
+    let v = in_guest(|| unsafe { minwine_call_entry(entry, stack_top, args[0], args[1], args[2], 0) });
     GuestReturn::from_raw(v)
 }
 
@@ -165,7 +193,7 @@ pub unsafe fn call_entry(entry: u64, stack_top: u64, args: [u64; 3]) -> GuestRet
 /// enough of it left below the current frame for the nested gate calls.
 pub(crate) unsafe fn call_entry_rearmed(entry: u64, stack_top: u64, args: [u64; 3]) -> GuestReturn {
     // SAFETY: the caller upholds the contract above.
-    let v = unsafe { minwine_call_entry(entry, stack_top, args[0], args[1], args[2], 1) };
+    let v = in_guest(|| unsafe { minwine_call_entry(entry, stack_top, args[0], args[1], args[2], 1) });
     GuestReturn::from_raw(v)
 }
 
@@ -223,9 +251,17 @@ pub fn enter_guest(entry: u64, stack_top: u64, args: [u64; 3]) -> Result<GuestRe
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::mm::{Prot, map_fixed_noreplace, protect, unmap};
+
+    /// `minwine_call_entry(entry, stack_top, 0, 0, 0, 0)` for a test that
+    /// calls it from inline assembly to watch the callee-saved registers.
+    pub(crate) extern "sysv64" fn call_entry_raw(entry: u64, stack_top: u64) -> u64 {
+        // SAFETY: the calling test maps `entry` and the stack in the guest
+        // range and installs a gate for the guest's call.
+        unsafe { minwine_call_entry(entry, stack_top, 0, 0, 0, 0) }
+    }
 
     /// Map `code` executable at `at` and a 64 KiB stack after it, run it on
     /// a fresh thread (GS is per thread) with GS at `gs`, and return the

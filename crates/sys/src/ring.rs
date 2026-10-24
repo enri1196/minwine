@@ -71,9 +71,14 @@ mod slot {
     pub const CALL: usize = 0x40;
 }
 
-/// Reply kinds (D64).
+/// Reply kinds (D64, D75).
 pub const REPLY_RETURN: u32 = 0;
 pub const REPLY_EXIT: u32 = 1;
+pub const REPLY_EXIT_THREAD: u32 = 2;
+
+/// What an ended thread leaves in its slot's `req_seq` (D75): the slot may
+/// be given to a new thread.
+pub const RELEASED: u32 = 0xFFFF_FFFF;
 
 /// What the exit record says (D66, D67).
 pub mod exit_kind {
@@ -444,6 +449,23 @@ impl Slot<'_> {
     pub fn reply(&self) -> (u32, u32) {
         (self.word(slot::KIND).load(Ordering::Relaxed), self.word(slot::STATUS).load(Ordering::Relaxed))
     }
+
+    /// The guest side: the slot's thread has ended and lets the slot go
+    /// (D75). Nothing on that thread touches the slot afterwards.
+    pub fn release(&self) {
+        self.word(slot::REQ_SEQ).store(RELEASED, Ordering::Release);
+    }
+
+    /// The broker side, for a new thread: if the old one released the
+    /// slot, reset both counters to `fresh` and return true.
+    pub fn reset_if_released(&self, fresh: u32) -> bool {
+        if self.req_seq() != RELEASED {
+            return false;
+        }
+        self.word(slot::RESP_SEQ).store(fresh, Ordering::Relaxed);
+        self.word(slot::REQ_SEQ).store(fresh, Ordering::Release);
+        true
+    }
 }
 
 #[cfg(test)]
@@ -506,6 +528,20 @@ mod tests {
         b.post_reply(REPLY_EXIT, 0xC000_0005, 1);
         assert_eq!((g.resp_seq(), g.reply()), (1, (REPLY_EXIT, 0xC000_0005)));
         assert_eq!(broker.slot(2).unwrap().req_seq(), 0, "other slots are untouched");
+    }
+
+    #[test]
+    fn a_released_slot_is_reset_for_a_new_thread() {
+        let broker = Ring::create(&[]).unwrap();
+        let guest = reopen(&broker);
+        let (b, g) = (broker.slot(5).unwrap(), guest.slot(5).unwrap());
+        g.post_request(&[0; CALL_SIZE], 1);
+        b.post_reply(REPLY_EXIT_THREAD, 3, 1);
+        assert!(!b.reset_if_released(0), "still in use");
+        g.release();
+        assert!(b.reset_if_released(0));
+        assert_eq!((g.req_seq(), g.resp_seq()), (0, 0));
+        assert!(!b.reset_if_released(0), "reset once");
     }
 
     #[test]

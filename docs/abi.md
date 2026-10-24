@@ -55,6 +55,41 @@ D54, D65) is not exported by our ntdll; it may be `Local` or `Broker`.
 | 37 | NtUnlockFile | Broker | 5 |
 | 38 | MinwineLog | Broker | 2 |
 | 39 | MinwineProcessStarted | Broker | 1 |
+| 40 | NtCreateEvent | Broker | 5 |
+| 41 | NtOpenEvent | Broker | 3 |
+| 42 | NtSetEvent | Broker | 2 |
+| 43 | NtResetEvent | Broker | 2 |
+| 44 | NtClearEvent | Broker | 1 |
+| 45 | NtPulseEvent | Broker | 2 |
+| 46 | NtQueryEvent | Broker | 5 |
+| 47 | NtSetEventBoostPriority | Broker | 1 |
+| 48 | NtCreateMutant | Broker | 4 |
+| 49 | NtOpenMutant | Broker | 3 |
+| 50 | NtReleaseMutant | Broker | 2 |
+| 51 | NtQueryMutant | Broker | 5 |
+| 52 | NtCreateSemaphore | Broker | 5 |
+| 53 | NtOpenSemaphore | Broker | 3 |
+| 54 | NtReleaseSemaphore | Broker | 3 |
+| 55 | NtQuerySemaphore | Broker | 5 |
+| 56 | NtWaitForSingleObject | Broker | 3 |
+| 57 | NtWaitForMultipleObjects | Broker | 5 |
+| 58 | NtSignalAndWaitForSingleObject | Broker | 4 |
+| 59 | NtCreateThreadEx | Local | 11 |
+| 60 | MinwineCreateThread | Broker | 6 |
+| 61 | MinwineThreadStart | Broker | 1 |
+| 62 | NtTerminateThread | Broker | 2 |
+| 63 | NtResumeThread | Broker | 2 |
+| 64 | NtSuspendThread | Broker | 2 |
+| 65 | NtOpenThread | Broker | 4 |
+| 66 | NtQueryInformationThread | Broker | 5 |
+| 67 | NtSetInformationThread | Broker | 4 |
+| 68 | NtDelayExecution | Local | 2 |
+| 69 | NtYieldExecution | Local | 0 |
+| 70 | NtWaitForAlertByThreadId | Local | 2 |
+| 71 | NtAlertThreadByThreadId | Local | 1 |
+| 72 | LdrShutdownThread | Local | 0 |
+| 73 | LdrLockLoaderLock | Local | 3 |
+| 74 | LdrUnlockLoaderLock | Local | 2 |
 
 `MinwineFailClosedThunk(id)` is what a fail-closed thunk calls: the runtime
 logs the function's name and terminates the process with
@@ -68,6 +103,16 @@ escaped, at most 64 per process (D66, D67).
 `ProcessBasicInformation`; it is accepted once, then
 `STATUS_ACCESS_DENIED` (D65). Guest code can make both calls; neither
 gives it anything it could not do already.
+
+`MinwineCreateThread(Handle*, Access, Attributes, Flags, StartAddress,
+Info*)` is the broker's half of `NtCreateThreadEx` (D71, D75): it returns
+the new thread's handle and writes `{ThreadId: u64, Slot: u32, 0: u32}` at
+`Info`. `MinwineThreadStart(Teb)` is the first call of every thread, the
+main one included: the broker records the TEB and holds a suspended thread
+there until `NtResumeThread`; a thread terminated before it ran gets the
+exit-thread reply instead. It is accepted once per thread, then
+`STATUS_ACCESS_DENIED`. Guest code can make either call; neither gives it
+anything `NtCreateThreadEx` does not.
 
 `api/STATUS.md` regenerates this table from the code; if the two disagree,
 the code wins.
@@ -100,7 +145,7 @@ are free (D36). `NtQueryVirtualMemory` refuses addresses at or above the end
 of the guest range, which `SystemBasicInformation` reports as the highest
 user address (D42).
 
-## Process entry (M2 to M5)
+## Process entry (M2 to M6)
 
 - GS base = the TEB. `gs:[0x30]` is `NtTib.Self`, and `gs:[0x60]` is the
   PEB.
@@ -119,12 +164,16 @@ user address (D42).
   dependency order, gets its TLS callbacks (`reserved` NULL) and
   `DllMain(base, DLL_PROCESS_ATTACH, PEB)`; then the exe's TLS callbacks
   run (D55).
-- The exe's entry point is called as `extern "win64" fn(peb: *mut PEB) -> u32`
-  on the guest stack: RSP is 16-byte aligned before the `call`, with 32
-  bytes of shadow space.
-- Returning from the entry point exits the process with the returned
-  value after `LdrShutdownProcess` (D55), and so does `ExitProcess`
-  (`RtlExitUserProcess`). `NtTerminateProcess(-1, status)` exits with its
+- The main thread enters `ntdll!RtlUserThreadStart(entry, PEB)` on the
+  guest stack (RSP 16-byte aligned before the `call`, with 32 bytes of
+  shadow space), which calls the exe's entry point as
+  `extern "win64" fn(peb: *mut PEB) -> u32` (D75). Before that it makes
+  `MinwineThreadStart(Teb)`.
+- The entry point's return value goes to `RtlExitUserThread`: the Windows
+  rule (D75). If the main thread is the last one, the process exits with
+  it after `LdrShutdownProcess`, as `ExitProcess` (`RtlExitUserProcess`)
+  does; otherwise only the main thread ends and the process goes on until
+  its last thread exits. `NtTerminateProcess(-1, status)` exits with its
   status at once, with no detach. Every orderly exit reaches the broker as
   an `NtTerminateProcess`, which the runtime sends itself when the guest
   did not (D66).
@@ -132,13 +181,43 @@ user address (D42).
   most 1 GiB), fully committed except the lowest page, which stays
   `PROT_NONE` as the guard page. `StackBase` is the top, `StackLimit` is the
   base plus a page, and `DeallocationStack` is the base.
-- `ThreadLocalStoragePointer` points at the main thread's TLS array, one
-  page in the guest range with a block per module that has a TLS
-  directory; each module's `_tls_index` holds its index (D55).
+- `ThreadLocalStoragePointer` points at the thread's TLS array, one page
+  in the guest range with a block per module that has a TLS directory;
+  each module's `_tls_index` holds its index (D55). Every thread has its
+  own array and blocks, and a module loaded later gets a block in each
+  live thread (D73).
 - An unhandled fault exits with `0xC0000005` (SIGSEGV/SIGBUS), `0xC000001D`
   (SIGILL) or `0xC0000094` (SIGFPE), until M7 (D38).
 
-## The ring (M5)
+## Threads (M6)
+
+- `NtCreateThreadEx` is a `Local` call (D71, D75): the runtime checks it,
+  calls `MinwineCreateThread`, builds the stack (the requested reserve or
+  commit, else the exe's `SizeOfStackReserve`, committed but the guard
+  page) and the TEB, and starts a host thread. Its `PS_ATTRIBUTE_LIST`
+  may ask for the client id (`0x10003`) and the TEB address (`0x10004`);
+  any other attribute is `STATUS_INVALID_PARAMETER`.
+- A new thread makes `MinwineThreadStart(Teb)`, gets its static TLS, runs
+  every module's TLS callbacks and `DllMain(DLL_THREAD_ATTACH)` in
+  initialization order under the loader lock (unless created with
+  `THREAD_CREATE_FLAGS_SKIP_THREAD_ATTACH`, or the module disabled thread
+  calls), then enters `ntdll!RtlUserThreadStart(start, argument)`.
+- `RtlExitUserThread(status)` ends the process if the caller is the last
+  thread (`ThreadAmILastThread`), else runs the thread's FLS callbacks,
+  `LdrShutdownThread` (`DLL_THREAD_DETACH` in reverse order, then the TLS
+  blocks go) and `NtTerminateThread(-2, status)`.
+- Thread ids continue the client-id sequence: 16, 20, ... A thread object
+  is signaled when its thread ends; its exit status is `STILL_ACTIVE`
+  (0x103) until then. The thread's mutexes are abandoned.
+- `NtTerminateProcess(NULL, status)` ends every other thread (their
+  objects are signaled with `status`) and parks them at a safe point with
+  glibc's `SIGRTMIN` (D72, D75); `RtlExitUserProcess` takes the loader
+  lock, the PEB lock and the process heap's lock first.
+- Named events, mutants and semaphores live in `\BaseNamedObjects\` and
+  `\Sessions\1\BaseNamedObjects\`, flat; `RootDirectory` must be NULL
+  (D74, D75).
+
+## The ring (M5, M6)
 
 Under `--gateway=ring` (the default) the guest runs in a child process,
 `minwine __guest`, which talks to the broker through a sealed memfd on
@@ -156,7 +235,8 @@ page 0, header      0x00 magic "MWRN"  0x04 version (1)  0x08 slot count (256)
                     0x48 exit code  0x4C signal  0x50 RIP  0x58 fault address
                     0x60 message length  0x80 message (256 bytes)
 page 1 + i, slot i  0x00 req_seq  0x04 resp_seq (u32, shared futexes)
-                    0x08 reply kind (0 return, 1 exit process)  0x0C status
+                    0x08 reply kind (0 return, 1 exit process,
+                    2 exit thread)  0x0C status
                     0x40 RawCall (136 bytes)
 page 257 ...        bootstrap: process id, main thread id, processor
                     count (u32 each), file name, arguments, environment
@@ -167,6 +247,13 @@ A call on a slot: write the `RawCall`, set `req_seq` to the next number
 (the first is 1), wait for `resp_seq` to reach it, read kind and status.
 Any other change of `req_seq` is a protocol violation: the broker kills
 the process, which exits with `STATUS_FAIL_FAST_EXCEPTION` (0xC0000602).
+
+Each guest thread has its own slot (the main thread slot 0, the others
+the lowest free one) and a broker worker serving it (D71, D75). After an
+exit-thread reply the thread stores `RELEASED` (0xFFFFFFFF) in `req_seq`
+and never touches the slot again; the broker hands a released slot to a
+new thread with both counters reset to 0. Both sides spin for about 2 µs
+before sleeping on the futex (D70).
 
 ## Gate calling convention
 

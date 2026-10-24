@@ -151,10 +151,13 @@ pub enum Object {
     File(Arc<FileObject>),
     /// `\Device\Null`.
     NullDevice,
-    /// A real handle to the current process or its main thread, from
-    /// duplicating a pseudo-handle (M4).
+    /// A real handle to the current process, from duplicating `-1` (M4).
     Process,
-    Thread,
+    /// A thread (M6): from `MinwineCreateThread`, `NtOpenThread`, or
+    /// duplicating `-2`.
+    Thread(Arc<crate::threads::ThreadObject>),
+    /// An event, mutex or semaphore (M6).
+    Sync(Arc<crate::waits::SyncHandle>),
 }
 
 /// `PROCESS_ALL_ACCESS` and `THREAD_ALL_ACCESS` (10.0.19045).

@@ -187,7 +187,7 @@ impl From<HostError> for VmError {
 
 /// The raw memory operations the VA manager needs. Addresses and lengths
 /// are page aligned and inside the guest range.
-pub trait Host {
+pub trait Host: Send + 'static {
     /// Reserve `len` bytes at exactly `addr`, inaccessible, without
     /// replacing anything (`MAP_FIXED_NOREPLACE`).
     fn reserve(&mut self, addr: u64, len: u64) -> Result<(), HostError>;

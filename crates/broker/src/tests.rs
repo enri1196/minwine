@@ -63,7 +63,8 @@ impl Drop for Dirs {
     }
 }
 
-const CTX: CallCtx = CallCtx { pid: 1, tid: 1 };
+/// The main thread of the process `Broker::new` makes (pid 8, tid 12).
+const CTX: CallCtx = CallCtx { pid: 8, tid: 12 };
 const SYSTEM: SystemInfo = SystemInfo { number_of_processors: 4, physical_pages: 0x10_0000 };
 
 // Guest memory layout of the tests.
@@ -100,11 +101,16 @@ impl T {
     /// Decode `call` against the mock memory, handle it and copy the reply
     /// out, as the gateway does. Returns the status the guest sees.
     fn call(&mut self, call: RawCall) -> NtStatus {
+        self.call_as(&CTX, call)
+    }
+
+    /// [`T::call`] from another thread of the process.
+    fn call_as(&mut self, ctx: &CallCtx, call: RawCall) -> NtStatus {
         let req = match nt_abi::decode(&call, &self.m, &Limits { max_io_len: 0x1_0000, max_info_len: 64 }) {
             Ok(r) => r,
             Err(s) => return s,
         };
-        let reply = self.b.handle(&CTX, req);
+        let reply = self.b.handle(ctx, req);
         let c = nt_abi::complete(&reply, &self.m);
         if let Some(h) = c.orphan {
             self.b.close_orphan(h);
@@ -711,6 +717,7 @@ fn unknown_and_local_calls_fail_closed() {
 }
 
 mod m4;
+mod m6;
 
 #[test]
 fn minwine_process_started_is_accepted_once() {

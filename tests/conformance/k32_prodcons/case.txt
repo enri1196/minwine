@@ -1,0 +1,5 @@
+# M6 exit criterion: a producer/consumer over a mutex and two semaphores,
+# run 1000 times in a row under both gateways with --repeat
+# (tests/guest-progs/k32_prodcons.c).
+exe = k32_prodcons.exe
+since = M6

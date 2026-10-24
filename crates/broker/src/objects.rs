@@ -17,7 +17,7 @@ use nt_types::layout::{object_basic_information as obi, object_handle_flag_infor
 use nt_types::{Handle, NtStatus};
 
 use crate::handles::{Entry, PROCESS_ALL_ACCESS, THREAD_ALL_ACCESS};
-use crate::{Access, Broker, Object, StdStream, files};
+use crate::{Access, Broker, CallCtx, Object, StdStream, files};
 
 /// Is `h` the current process: `-1`, or a real handle to it?
 fn is_own_process(b: &Broker, h: Handle) -> Result<(), NtStatus> {
@@ -36,6 +36,7 @@ fn is_own_process(b: &Broker, h: Handle) -> Result<(), NtStatus> {
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn duplicate(
     b: &mut Broker,
+    ctx: &CallCtx,
     source_process: Handle,
     source: Handle,
     target_process: Handle,
@@ -47,7 +48,7 @@ pub(crate) fn duplicate(
     is_own_process(b, source_process)?;
     let (object, granted, inherit) = match source {
         Handle::CURRENT_PROCESS => (Object::Process, PROCESS_ALL_ACCESS, false),
-        Handle::CURRENT_THREAD => (Object::Thread, THREAD_ALL_ACCESS, false),
+        Handle::CURRENT_THREAD => (Object::Thread(b.threads.current(ctx)?), THREAD_ALL_ACCESS, false),
         h => {
             let e = b.handles.get(h)?;
             (e.object.clone(), e.access.0, e.inherit)
@@ -63,7 +64,9 @@ pub(crate) fn duplicate(
             granted
         } else {
             let want = match &object {
-                Object::Process | Object::Thread => access,
+                Object::Process => access,
+                Object::Thread(_) => nt_types::sync::thread::MAPPING.map(access),
+                Object::Sync(s) => crate::waits::mapping(s.kind).map(access),
                 _ => nt_types::file::access::map_generic(access),
             };
             if want & !granted != 0 {
@@ -79,17 +82,19 @@ pub(crate) fn duplicate(
         let _ = b.drop_handle(source);
     }
     match r? {
-        Some((handle, handle_out)) => Ok(NtReply::Handle { handle, handle_out }),
+        Some((handle, handle_out)) => {
+            Ok(NtReply::Handle { status: NtStatus::SUCCESS, handle, handle_out, extra: Vec::new() })
+        }
         None => Ok(NtReply::Status(NtStatus::SUCCESS)),
     }
 }
 
 /// The entry for a handle, pseudo-handles included (as `Process` and
 /// `Thread` with all access).
-fn lookup(b: &Broker, h: Handle) -> Result<(Object, u32, bool, bool), NtStatus> {
+fn lookup(b: &Broker, ctx: &CallCtx, h: Handle) -> Result<(Object, u32, bool, bool), NtStatus> {
     match h {
         Handle::CURRENT_PROCESS => Ok((Object::Process, PROCESS_ALL_ACCESS, false, false)),
-        Handle::CURRENT_THREAD => Ok((Object::Thread, THREAD_ALL_ACCESS, false, false)),
+        Handle::CURRENT_THREAD => Ok((Object::Thread(b.threads.current(ctx)?), THREAD_ALL_ACCESS, false, false)),
         h => {
             let e = b.handles.get(h)?;
             Ok((e.object.clone(), e.access.0, e.inherit, e.protect))
@@ -101,7 +106,12 @@ fn type_name(o: &Object) -> &'static str {
     match o {
         Object::File(_) | Object::StdStream(_) | Object::NullDevice => "File",
         Object::Process => "Process",
-        Object::Thread => "Thread",
+        Object::Thread(_) => "Thread",
+        Object::Sync(s) => match s.kind {
+            nt_abi::SyncKind::Event => "Event",
+            nt_abi::SyncKind::Mutant => "Mutant",
+            nt_abi::SyncKind::Semaphore => "Semaphore",
+        },
     }
 }
 
@@ -113,12 +123,13 @@ const TYPE_INFO_SIZE: usize = 0x68;
 /// `ReturnLength`.
 pub(crate) fn query(
     b: &mut Broker,
+    ctx: &CallCtx,
     h: Handle,
     class: u32,
     length: u32,
     buffer: u64,
 ) -> Result<(NtStatus, Vec<u8>, u32), NtStatus> {
-    let (object, granted, inherit, protect) = lookup(b, h)?;
+    let (object, granted, inherit, protect) = lookup(b, ctx, h)?;
     let unicode = |name: &str, at: usize| -> Vec<u8> {
         // UNICODE_STRING { Length, MaximumLength, Buffer } then the units.
         let units: Vec<u8> = name.encode_utf16().flat_map(u16::to_le_bytes).collect();
@@ -150,7 +161,8 @@ pub(crate) fn query(
                 Object::File(f) => format!(r"\Device\HarddiskVolume1{}", files::volume_path(&f.nt_path())),
                 Object::NullDevice => r"\Device\Null".to_string(),
                 Object::StdStream(StdStream::Stdin | StdStream::Stdout | StdStream::Stderr) => String::new(),
-                Object::Process | Object::Thread => String::new(),
+                Object::Process | Object::Thread(_) => String::new(),
+                Object::Sync(s) => s.name.clone().unwrap_or_default(),
             };
             unicode(&name, 16)
         }

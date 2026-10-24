@@ -225,3 +225,147 @@ pub fn bytes_mut<'a>(addr: u64, n: usize) -> &'a mut [u8] {
     // SAFETY: guest-pointer contract above; the caller owns the bytes.
     unsafe { core::slice::from_raw_parts_mut(addr as *mut u8, n) }
 }
+
+// ------------------------------------------------------------ atomics (M6)
+//
+// The synchronization objects of the guest DLLs (critical sections, SRW
+// locks, condition variables, the address waits) are words in guest
+// memory. These are the interlocked operations on them, sequentially
+// consistent as the `Interlocked*` functions are. Each address must be
+// naturally aligned (a misaligned one faults, as `lock` prefixes do not on
+// x86 but Windows documents the requirement).
+
+fn atomic_u64<'a>(addr: u64) -> &'a AtomicU64 {
+    // SAFETY: guest-pointer contract above; the word is naturally aligned
+    // and only accessed atomically while it is used for synchronization.
+    unsafe { AtomicU64::from_ptr(addr as *mut u64) }
+}
+
+fn atomic_u32<'a>(addr: u64) -> &'a core::sync::atomic::AtomicU32 {
+    // SAFETY: as for `atomic_u64`, for a naturally aligned 32-bit word.
+    unsafe { core::sync::atomic::AtomicU32::from_ptr(addr as *mut u32) }
+}
+
+pub fn load_u64(addr: u64) -> u64 {
+    atomic_u64(addr).load(Ordering::SeqCst)
+}
+
+pub fn store_u64(addr: u64, v: u64) {
+    atomic_u64(addr).store(v, Ordering::SeqCst)
+}
+
+/// Returns the previous value.
+pub fn swap_u64(addr: u64, v: u64) -> u64 {
+    atomic_u64(addr).swap(v, Ordering::SeqCst)
+}
+
+/// Returns the previous value.
+pub fn fetch_add_u64(addr: u64, v: u64) -> u64 {
+    atomic_u64(addr).fetch_add(v, Ordering::SeqCst)
+}
+
+/// Returns the previous value.
+pub fn fetch_or_u64(addr: u64, v: u64) -> u64 {
+    atomic_u64(addr).fetch_or(v, Ordering::SeqCst)
+}
+
+/// Returns the previous value.
+pub fn fetch_and_u64(addr: u64, v: u64) -> u64 {
+    atomic_u64(addr).fetch_and(v, Ordering::SeqCst)
+}
+
+/// True if the word held `old` and now holds `new`.
+pub fn cas_u64(addr: u64, old: u64, new: u64) -> bool {
+    atomic_u64(addr).compare_exchange(old, new, Ordering::SeqCst, Ordering::SeqCst).is_ok()
+}
+
+pub fn load_u32(addr: u64) -> u32 {
+    atomic_u32(addr).load(Ordering::SeqCst)
+}
+
+pub fn store_u32(addr: u64, v: u32) {
+    atomic_u32(addr).store(v, Ordering::SeqCst)
+}
+
+/// Returns the previous value.
+pub fn swap_u32(addr: u64, v: u32) -> u32 {
+    atomic_u32(addr).swap(v, Ordering::SeqCst)
+}
+
+/// Returns the previous value.
+pub fn fetch_add_u32(addr: u64, v: u32) -> u32 {
+    atomic_u32(addr).fetch_add(v, Ordering::SeqCst)
+}
+
+/// True if the word held `old` and now holds `new`.
+pub fn cas_u32(addr: u64, old: u32, new: u32) -> bool {
+    atomic_u32(addr).compare_exchange(old, new, Ordering::SeqCst, Ordering::SeqCst).is_ok()
+}
+
+/// `cmpxchg16b` on the 16-byte aligned pair at `addr` (low word first):
+/// if it holds `old`, store `new`. Returns whether it did and the value it
+/// held.
+pub fn cas_u128(addr: u64, old: (u64, u64), new: (u64, u64)) -> (bool, (u64, u64)) {
+    let (mut lo, mut hi) = old;
+    let ok: u64;
+    // SAFETY: guest-pointer contract above; `cmpxchg16b` needs a 16-byte
+    // aligned operand, which callers (SList headers) guarantee as Windows
+    // requires. RBX cannot be an operand, so the new low word goes through
+    // R8 and RBX is restored after. Every operand is a fixed register:
+    // with `in(reg)` the compiler may pick RBX itself for one of them.
+    unsafe {
+        core::arch::asm!(
+            "xor r9d, r9d",
+            "xchg rbx, r8",
+            "lock cmpxchg16b xmmword ptr [rdi]",
+            "setz r9b",
+            "mov rbx, r8",
+            in("rdi") addr,
+            inout("r8") new.0 => _,
+            out("r9") ok,
+            inout("rax") lo,
+            inout("rdx") hi,
+            in("rcx") new.1,
+            options(nostack),
+        )
+    };
+    (ok != 0, (lo, hi))
+}
+
+/// A full memory barrier (`MemoryBarrier`).
+pub fn fence() {
+    core::sync::atomic::fence(Ordering::SeqCst);
+}
+
+// ------------------------------------------------------------ guest calls
+
+/// Call guest code at `f` as `ULONG_PTR (WINAPI *)(ULONG_PTR)`: thread
+/// start routines, callbacks. The guest-pointer contract: a bad address
+/// faults in the guest, as it would on Windows.
+pub fn call1(f: u64, a: u64) -> u64 {
+    // SAFETY: `f` is code the program registered; calling it with the
+    // Win64 convention is what Windows does, under the same contract.
+    let g = unsafe { core::mem::transmute::<u64, extern "system" fn(u64) -> u64>(f) };
+    g(a)
+}
+
+/// As [`call1`], with two arguments.
+pub fn call2(f: u64, a: u64, b: u64) -> u64 {
+    // SAFETY: as for `call1`.
+    let g = unsafe { core::mem::transmute::<u64, extern "system" fn(u64, u64) -> u64>(f) };
+    g(a, b)
+}
+
+/// As [`call1`], with three arguments.
+pub fn call3(f: u64, a: u64, b: u64, c: u64) -> u64 {
+    // SAFETY: as for `call1`.
+    let g = unsafe { core::mem::transmute::<u64, extern "system" fn(u64, u64, u64) -> u64>(f) };
+    g(a, b, c)
+}
+
+/// As [`call1`], with four arguments.
+pub fn call4(f: u64, a: u64, b: u64, c: u64, d: u64) -> u64 {
+    // SAFETY: as for `call1`.
+    let g = unsafe { core::mem::transmute::<u64, extern "system" fn(u64, u64, u64, u64) -> u64>(f) };
+    g(a, b, c, d)
+}

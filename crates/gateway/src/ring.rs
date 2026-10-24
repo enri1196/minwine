@@ -14,17 +14,26 @@
 //! same decode, policy and copy-out as [`InProcessGateway`]) and writes
 //! the reply. The identity of the caller comes from the slot, never from
 //! the record (D65).
+//!
+//! **Threads (M6, D75).** Each guest thread has a slot and a worker. A
+//! worker starts for every slot `MinwineCreateThread` hands out, and stops
+//! after an exit reply, or without replying when its call is cancelled or
+//! no longer served (process exit, D72). An ended thread stores
+//! `RELEASED` in its slot; only then may the broker give the slot to a
+//! new thread, with its counters reset.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use nt_types::{NtStatus, RawCall};
+use broker::sync::Engine;
+use nt_types::{NtStatus, RawCall, Sysno};
 use sys::ring::process::{Child, ChildStatus};
-use sys::ring::{ExitRecord, REPLY_EXIT, REPLY_RETURN, Ring};
+use sys::ring::{ExitRecord, REPLY_EXIT, REPLY_EXIT_THREAD, REPLY_RETURN, Ring};
 
-use crate::{CallCtx, Completion, InProcessGateway, NtGateway};
+use crate::{CallCtx, Completion, Gateways, InProcessGateway, NtGateway};
 
 /// The slot of the main thread (D65).
 pub const MAIN_SLOT: u32 = 0;
@@ -41,6 +50,31 @@ pub const EXIT_GRACE: Duration = Duration::from_secs(1);
 /// How long the supervisor waits for the workers once the child is gone;
 /// after that it leaves the child unreaped (D67).
 pub const WORKER_GRACE: Duration = Duration::from_secs(2);
+
+/// How long each side spins on the other's counter before it sleeps on
+/// the futex (D70).
+pub const SPIN: Duration = Duration::from_micros(2);
+
+/// Spin until `ready()` or [`SPIN`] has passed; true if it became ready.
+/// No spinning on a single processor: the other side cannot run meanwhile.
+fn spin(ready: impl Fn() -> bool) -> bool {
+    static CPUS: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    if *CPUS.get_or_init(|| std::thread::available_parallelism().map_or(1, |n| n.get())) < 2 {
+        return ready();
+    }
+    let start = Instant::now();
+    let mut n = 0u32;
+    loop {
+        if ready() {
+            return true;
+        }
+        n += 1;
+        if n.is_multiple_of(32) && start.elapsed() >= SPIN {
+            return false;
+        }
+        std::hint::spin_loop();
+    }
+}
 
 /// What the broker gives the child before it starts (D65): no host paths.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -149,6 +183,7 @@ impl NtGateway for RingGateway {
         let seq = self.seq.load(Ordering::Relaxed).wrapping_add(1);
         self.seq.store(seq, Ordering::Relaxed);
         slot.post_request(&call.to_bytes(), seq);
+        spin(|| slot.resp_seq() == seq);
         loop {
             let seen = slot.resp_seq();
             if seen == seq {
@@ -158,7 +193,28 @@ impl NtGateway for RingGateway {
         }
         let (kind, status) = slot.reply();
         self.busy.store(false, Ordering::Release);
-        if kind == REPLY_EXIT { Completion::ExitProcess(status) } else { Completion::Return(NtStatus(status)) }
+        match kind {
+            REPLY_EXIT => Completion::ExitProcess(status),
+            REPLY_EXIT_THREAD => Completion::ExitThread(status),
+            _ => Completion::Return(NtStatus(status)),
+        }
+    }
+}
+
+/// The child's side for every thread: a [`RingGateway`] per slot.
+#[derive(Debug)]
+pub struct RingGateways(pub Arc<Ring>);
+
+impl Gateways for RingGateways {
+    fn for_slot(&self, slot: u32) -> Arc<dyn NtGateway> {
+        Arc::new(RingGateway::new(self.0.clone(), slot))
+    }
+
+    /// Store `RELEASED` in the slot: the broker may reuse it (D75).
+    fn release(&self, slot: u32) {
+        if let Some(s) = self.0.slot(slot) {
+            s.release();
+        }
     }
 }
 
@@ -191,12 +247,21 @@ pub struct Outcome {
 struct Shared {
     ring: Arc<Ring>,
     core: Arc<InProcessGateway>,
+    /// The broker's sync engine, reachable without the broker lock.
+    engine: Engine,
+    process_id: u32,
     child: Child,
     /// The child is gone: workers stop.
     cancel: AtomicBool,
     verdict: Mutex<Option<Verdict>>,
     /// When the broker recorded the exit; from then on no slot is served.
     exited: Mutex<Option<Instant>>,
+    /// Every worker started, by slot.
+    workers: Mutex<Vec<(u32, JoinHandle<()>)>>,
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|p| p.into_inner())
 }
 
 impl Shared {
@@ -208,7 +273,25 @@ impl Shared {
     }
 
     fn has_exited(&self) -> bool {
-        self.exited.lock().unwrap_or_else(|p| p.into_inner()).is_some()
+        lock(&self.exited).is_some()
+    }
+
+    /// Start the worker of `slot`, whose thread is `tid`, unless the child
+    /// is gone.
+    fn start_worker(self: &Arc<Self>, slot: u32, tid: u32) {
+        let ctx = CallCtx { pid: self.process_id, tid };
+        let mut workers = lock(&self.workers);
+        if self.cancel.load(Ordering::Acquire) {
+            return;
+        }
+        let s = self.clone();
+        match std::thread::Builder::new().name(format!("minwine-slot-{slot}")).spawn(move || worker(&s, slot, ctx)) {
+            Ok(h) => workers.push((slot, h)),
+            Err(e) => {
+                drop(workers);
+                self.give_verdict(Verdict::BrokerPanic(format!("starting a worker: {e}")));
+            }
+        }
     }
 }
 
@@ -230,35 +313,40 @@ impl RingServer {
     /// `core` is the broker with guest memory over the child (D65);
     /// the main thread's slot has `main_thread_id`.
     pub fn new(ring: Arc<Ring>, core: Arc<InProcessGateway>, process_id: u32, main_thread_id: u32) -> Self {
+        // A retired slot is reused once its old thread released it (D75).
+        let r = ring.clone();
+        core.with_broker(|b| {
+            b.threads_mut()
+                .set_slot_check(Box::new(move |slot| r.slot(slot).is_some_and(|s| s.reset_if_released(FRESH_SEQ))))
+        });
         RingServer { ring, core, process_id, threads: vec![(MAIN_SLOT, main_thread_id)] }
     }
 
     /// Serve until the child exits; then stop the workers and reap it if
     /// they all stopped (D65, D66).
     pub fn serve(self, child: Child) -> Outcome {
+        let engine = self.core.with_broker(|b| b.engine().clone());
         let shared = Arc::new(Shared {
             ring: self.ring,
             core: self.core,
+            engine,
+            process_id: self.process_id,
             child,
             cancel: AtomicBool::new(false),
             verdict: Mutex::new(None),
             exited: Mutex::new(None),
+            workers: Mutex::new(Vec::new()),
         });
-        let mut workers = Vec::new();
         for &(slot, tid) in &self.threads {
-            let ctx = CallCtx { pid: self.process_id, tid };
-            let s = shared.clone();
-            let spawned =
-                std::thread::Builder::new().name(format!("minwine-slot-{slot}")).spawn(move || worker(&s, slot, ctx));
-            match spawned {
-                Ok(h) => workers.push((slot, h)),
-                Err(e) => shared.give_verdict(Verdict::BrokerPanic(format!("starting a worker: {e}"))),
-            }
+            shared.start_worker(slot, tid);
         }
         let status = supervise(&shared);
-        // The child is gone: nothing else writes the ring now. Wake every
-        // worker with a counter value it cannot mistake for a request.
+        // The child is gone: nothing else writes the ring now. Cancel every
+        // wait (D72), then wake every worker with a counter value it cannot
+        // mistake for a request. No worker starts after this.
         shared.cancel.store(true, Ordering::Release);
+        shared.engine.cancel_all(None);
+        let workers = std::mem::take(&mut *lock(&shared.workers));
         for (slot, _) in &workers {
             if let Some(s) = shared.ring.slot(*slot) {
                 s.store_req_seq(s.req_seq() ^ 0x8000_0000);
@@ -278,7 +366,7 @@ impl RingServer {
         // write to the child's pid: leave it unreaped, so the pid cannot
         // be reused, and let the caller exit (D67).
         let reaped = all_stopped && shared.child.reap().is_ok();
-        let verdict = shared.verdict.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        let verdict = lock(&shared.verdict).clone();
         Outcome {
             verdict,
             exit_status: shared.core.with_broker(|b| b.exit_status()),
@@ -301,15 +389,16 @@ fn supervise(shared: &Shared) -> ChildStatus {
                 let _ = shared.child.kill();
             }
         }
-        let exited = *shared.exited.lock().unwrap_or_else(|p| p.into_inner());
+        let exited = *lock(&shared.exited);
         if exited.is_some_and(|t| t.elapsed() >= EXIT_GRACE) {
             let _ = shared.child.kill();
         }
     }
 }
 
-/// Serve one slot.
-fn worker(shared: &Shared, slot_nr: u32, ctx: CallCtx) {
+/// Serve one slot until its thread ends, the process exits or the child
+/// is gone.
+fn worker(shared: &Arc<Shared>, slot_nr: u32, ctx: CallCtx) {
     let Some(slot) = shared.ring.slot(slot_nr) else { return };
     let mut last = FRESH_SEQ;
     loop {
@@ -318,8 +407,11 @@ fn worker(shared: &Shared, slot_nr: u32, ctx: CallCtx) {
         }
         let seq = slot.req_seq();
         if seq == last {
-            // The timeout is only a backstop: the supervisor wakes us.
-            slot.wait_request(last, Some(Duration::from_secs(1)));
+            // Calls come in bursts: spin a little first (D70). The
+            // timeout is only a backstop: the supervisor wakes us.
+            if !spin(|| slot.req_seq() != last) {
+                slot.wait_request(last, Some(Duration::from_secs(1)));
+            }
             continue;
         }
         if seq != last.wrapping_add(1) {
@@ -328,7 +420,14 @@ fn worker(shared: &Shared, slot_nr: u32, ctx: CallCtx) {
         }
         // Copied once; the slot is not read again for this call.
         let call = RawCall::from_bytes(&slot.read_call());
-        match catch_unwind(AssertUnwindSafe(|| shared.core.call(ctx, &call))) {
+        let done = catch_unwind(AssertUnwindSafe(|| shared.core.call(ctx, &call)));
+        if call.nr == Sysno::MinwineCreateThread as u32 {
+            // Serve the new thread's slot before its creator hears of it.
+            for (slot, tid) in shared.core.with_broker(|b| b.threads_mut().take_new()) {
+                shared.start_worker(slot, tid);
+            }
+        }
+        match done {
             Err(p) => {
                 shared.give_verdict(Verdict::BrokerPanic(panic_text(&*p)));
                 return;
@@ -336,10 +435,16 @@ fn worker(shared: &Shared, slot_nr: u32, ctx: CallCtx) {
             Ok(Completion::Return(s)) => slot.post_reply(REPLY_RETURN, s.to_raw(), seq),
             Ok(Completion::ExitProcess(code)) => {
                 // Recorded by the broker; from now on no slot is served.
-                *shared.exited.lock().unwrap_or_else(|p| p.into_inner()) = Some(Instant::now());
+                *lock(&shared.exited) = Some(Instant::now());
                 slot.post_reply(REPLY_EXIT, code, seq);
                 return;
             }
+            Ok(Completion::ExitThread(code)) => {
+                slot.post_reply(REPLY_EXIT_THREAD, code, seq);
+                return;
+            }
+            // Cancelled or not served: the thread waits for good (D72).
+            Ok(Completion::Park) => return,
         }
         last = seq;
     }

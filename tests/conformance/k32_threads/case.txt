@@ -1,0 +1,5 @@
+# M6: threads with exit codes, suspended starts, events, mutexes with
+# abandonment, semaphores, wait-any and wait-all with timeouts, named
+# objects, scheduling hints (tests/guest-progs/k32_threads.c).
+exe = k32_threads.exe
+since = M6

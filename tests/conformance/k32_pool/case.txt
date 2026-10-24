@@ -1,0 +1,6 @@
+# M6: the thread pool: work, simple callbacks, a private pool, timers,
+# waits, cleanup groups, callback instances, QueueUserWorkItem and
+# RegisterWaitForSingleObject (tests/guest-progs/k32_pool.c).
+exe = k32_pool.exe
+files = k32_tlsdyn.dll
+since = M6

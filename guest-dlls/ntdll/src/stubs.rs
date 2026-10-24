@@ -415,3 +415,255 @@ pub extern "system" fn NtLockFile(
 pub extern "system" fn NtUnlockFile(file: u64, io_status: u64, offset: u64, length: u64, key: u32) -> u32 {
     call(Sysno::NtUnlockFile, &[file, io_status, offset, length, key as u64])
 }
+
+// ------------------------------------------------------------ M6: sync objects
+
+/// `NTSTATUS NtCreateEvent(PHANDLE EventHandle, ACCESS_MASK DesiredAccess,
+/// POBJECT_ATTRIBUTES ObjectAttributes, EVENT_TYPE EventType, BOOLEAN InitialState)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtCreateEvent(handle: u64, access: u32, oa: u64, event_type: u32, initial: u8) -> u32 {
+    call(Sysno::NtCreateEvent, &[handle, access as u64, oa, event_type as u64, initial as u64])
+}
+
+/// `NTSTATUS NtOpenEvent(PHANDLE EventHandle, ACCESS_MASK DesiredAccess,
+/// POBJECT_ATTRIBUTES ObjectAttributes)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtOpenEvent(handle: u64, access: u32, oa: u64) -> u32 {
+    call(Sysno::NtOpenEvent, &[handle, access as u64, oa])
+}
+
+/// `NTSTATUS NtSetEvent(HANDLE EventHandle, PLONG PreviousState)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtSetEvent(handle: u64, previous: u64) -> u32 {
+    call(Sysno::NtSetEvent, &[handle, previous])
+}
+
+/// `NTSTATUS NtResetEvent(HANDLE EventHandle, PLONG PreviousState)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtResetEvent(handle: u64, previous: u64) -> u32 {
+    call(Sysno::NtResetEvent, &[handle, previous])
+}
+
+/// `NTSTATUS NtClearEvent(HANDLE EventHandle)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtClearEvent(handle: u64) -> u32 {
+    call(Sysno::NtClearEvent, &[handle])
+}
+
+/// `NTSTATUS NtPulseEvent(HANDLE EventHandle, PLONG PreviousState)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtPulseEvent(handle: u64, previous: u64) -> u32 {
+    call(Sysno::NtPulseEvent, &[handle, previous])
+}
+
+/// `NTSTATUS NtQueryEvent(HANDLE EventHandle, EVENT_INFORMATION_CLASS EventInformationClass,
+/// PVOID EventInformation, ULONG EventInformationLength, PULONG ReturnLength)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtQueryEvent(handle: u64, class: u32, info: u64, length: u32, ret: u64) -> u32 {
+    call(Sysno::NtQueryEvent, &[handle, class as u64, info, length as u64, ret])
+}
+
+/// `NTSTATUS NtSetEventBoostPriority(HANDLE EventHandle)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtSetEventBoostPriority(handle: u64) -> u32 {
+    call(Sysno::NtSetEventBoostPriority, &[handle])
+}
+
+/// `NTSTATUS NtCreateMutant(PHANDLE MutantHandle, ACCESS_MASK DesiredAccess,
+/// POBJECT_ATTRIBUTES ObjectAttributes, BOOLEAN InitialOwner)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtCreateMutant(handle: u64, access: u32, oa: u64, owner: u8) -> u32 {
+    call(Sysno::NtCreateMutant, &[handle, access as u64, oa, owner as u64])
+}
+
+/// `NTSTATUS NtOpenMutant(PHANDLE MutantHandle, ACCESS_MASK DesiredAccess,
+/// POBJECT_ATTRIBUTES ObjectAttributes)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtOpenMutant(handle: u64, access: u32, oa: u64) -> u32 {
+    call(Sysno::NtOpenMutant, &[handle, access as u64, oa])
+}
+
+/// `NTSTATUS NtReleaseMutant(HANDLE MutantHandle, PLONG PreviousCount)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtReleaseMutant(handle: u64, previous: u64) -> u32 {
+    call(Sysno::NtReleaseMutant, &[handle, previous])
+}
+
+/// `NTSTATUS NtQueryMutant(HANDLE MutantHandle, MUTANT_INFORMATION_CLASS MutantInformationClass,
+/// PVOID MutantInformation, ULONG MutantInformationLength, PULONG ReturnLength)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtQueryMutant(handle: u64, class: u32, info: u64, length: u32, ret: u64) -> u32 {
+    call(Sysno::NtQueryMutant, &[handle, class as u64, info, length as u64, ret])
+}
+
+/// `NTSTATUS NtCreateSemaphore(PHANDLE SemaphoreHandle, ACCESS_MASK DesiredAccess,
+/// POBJECT_ATTRIBUTES ObjectAttributes, LONG InitialCount, LONG MaximumCount)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtCreateSemaphore(handle: u64, access: u32, oa: u64, initial: i32, maximum: i32) -> u32 {
+    call(Sysno::NtCreateSemaphore, &[handle, access as u64, oa, initial as u32 as u64, maximum as u32 as u64])
+}
+
+/// `NTSTATUS NtOpenSemaphore(PHANDLE SemaphoreHandle, ACCESS_MASK DesiredAccess,
+/// POBJECT_ATTRIBUTES ObjectAttributes)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtOpenSemaphore(handle: u64, access: u32, oa: u64) -> u32 {
+    call(Sysno::NtOpenSemaphore, &[handle, access as u64, oa])
+}
+
+/// `NTSTATUS NtReleaseSemaphore(HANDLE SemaphoreHandle, LONG ReleaseCount, PLONG PreviousCount)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtReleaseSemaphore(handle: u64, count: i32, previous: u64) -> u32 {
+    call(Sysno::NtReleaseSemaphore, &[handle, count as u32 as u64, previous])
+}
+
+/// `NTSTATUS NtQuerySemaphore(HANDLE SemaphoreHandle, SEMAPHORE_INFORMATION_CLASS
+/// SemaphoreInformationClass, PVOID SemaphoreInformation, ULONG SemaphoreInformationLength,
+/// PULONG ReturnLength)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtQuerySemaphore(handle: u64, class: u32, info: u64, length: u32, ret: u64) -> u32 {
+    call(Sysno::NtQuerySemaphore, &[handle, class as u64, info, length as u64, ret])
+}
+
+/// `NTSTATUS NtWaitForSingleObject(HANDLE Handle, BOOLEAN Alertable, PLARGE_INTEGER Timeout)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtWaitForSingleObject(handle: u64, alertable: u8, timeout: u64) -> u32 {
+    call(Sysno::NtWaitForSingleObject, &[handle, alertable as u64, timeout])
+}
+
+/// `NTSTATUS NtWaitForMultipleObjects(ULONG Count, HANDLE Handles[], WAIT_TYPE WaitType,
+/// BOOLEAN Alertable, PLARGE_INTEGER Timeout)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtWaitForMultipleObjects(
+    count: u32,
+    handles: u64,
+    wait_type: u32,
+    alertable: u8,
+    timeout: u64,
+) -> u32 {
+    call(Sysno::NtWaitForMultipleObjects, &[count as u64, handles, wait_type as u64, alertable as u64, timeout])
+}
+
+/// `NTSTATUS NtSignalAndWaitForSingleObject(HANDLE SignalHandle, HANDLE WaitHandle,
+/// BOOLEAN Alertable, PLARGE_INTEGER Timeout)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtSignalAndWaitForSingleObject(signal: u64, wait: u64, alertable: u8, timeout: u64) -> u32 {
+    call(Sysno::NtSignalAndWaitForSingleObject, &[signal, wait, alertable as u64, timeout])
+}
+
+// ------------------------------------------------------------ M6: threads
+
+/// `NTSTATUS NtCreateThreadEx(PHANDLE ThreadHandle, ACCESS_MASK DesiredAccess,
+/// POBJECT_ATTRIBUTES ObjectAttributes, HANDLE ProcessHandle, PVOID StartRoutine,
+/// PVOID Argument, ULONG CreateFlags, SIZE_T ZeroBits, SIZE_T StackSize,
+/// SIZE_T MaximumStackSize, PPS_ATTRIBUTE_LIST AttributeList)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtCreateThreadEx(
+    handle: u64,
+    access: u32,
+    oa: u64,
+    process: u64,
+    start: u64,
+    argument: u64,
+    flags: u32,
+    zero_bits: u64,
+    stack_size: u64,
+    max_stack_size: u64,
+    attributes: u64,
+) -> u32 {
+    let args = [
+        handle,
+        access as u64,
+        oa,
+        process,
+        start,
+        argument,
+        flags as u64,
+        zero_bits,
+        stack_size,
+        max_stack_size,
+        attributes,
+    ];
+    call(Sysno::NtCreateThreadEx, &args)
+}
+
+/// `NTSTATUS NtTerminateThread(HANDLE ThreadHandle, NTSTATUS ExitStatus)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtTerminateThread(thread: u64, exit_status: u32) -> u32 {
+    call(Sysno::NtTerminateThread, &[thread, exit_status as u64])
+}
+
+/// `NTSTATUS NtResumeThread(HANDLE ThreadHandle, PULONG PreviousSuspendCount)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtResumeThread(thread: u64, previous: u64) -> u32 {
+    call(Sysno::NtResumeThread, &[thread, previous])
+}
+
+/// `NTSTATUS NtSuspendThread(HANDLE ThreadHandle, PULONG PreviousSuspendCount)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtSuspendThread(thread: u64, previous: u64) -> u32 {
+    call(Sysno::NtSuspendThread, &[thread, previous])
+}
+
+/// `NTSTATUS NtOpenThread(PHANDLE ThreadHandle, ACCESS_MASK DesiredAccess,
+/// POBJECT_ATTRIBUTES ObjectAttributes, PCLIENT_ID ClientId)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtOpenThread(handle: u64, access: u32, oa: u64, client_id: u64) -> u32 {
+    call(Sysno::NtOpenThread, &[handle, access as u64, oa, client_id])
+}
+
+/// `NTSTATUS NtQueryInformationThread(HANDLE ThreadHandle, THREADINFOCLASS
+/// ThreadInformationClass, PVOID ThreadInformation, ULONG ThreadInformationLength,
+/// PULONG ReturnLength)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtQueryInformationThread(thread: u64, class: u32, info: u64, length: u32, ret: u64) -> u32 {
+    call(Sysno::NtQueryInformationThread, &[thread, class as u64, info, length as u64, ret])
+}
+
+/// `NTSTATUS NtSetInformationThread(HANDLE ThreadHandle, THREADINFOCLASS
+/// ThreadInformationClass, PVOID ThreadInformation, ULONG ThreadInformationLength)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtSetInformationThread(thread: u64, class: u32, info: u64, length: u32) -> u32 {
+    call(Sysno::NtSetInformationThread, &[thread, class as u64, info, length as u64])
+}
+
+/// `NTSTATUS NtDelayExecution(BOOLEAN Alertable, PLARGE_INTEGER DelayInterval)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtDelayExecution(alertable: u8, interval: u64) -> u32 {
+    call(Sysno::NtDelayExecution, &[alertable as u64, interval])
+}
+
+/// `NTSTATUS NtYieldExecution(VOID)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtYieldExecution() -> u32 {
+    call(Sysno::NtYieldExecution, &[])
+}
+
+/// `NTSTATUS NtWaitForAlertByThreadId(PVOID Address, PLARGE_INTEGER Timeout)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtWaitForAlertByThreadId(address: u64, timeout: u64) -> u32 {
+    call(Sysno::NtWaitForAlertByThreadId, &[address, timeout])
+}
+
+/// `NTSTATUS NtAlertThreadByThreadId(HANDLE ThreadId)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtAlertThreadByThreadId(thread_id: u64) -> u32 {
+    call(Sysno::NtAlertThreadByThreadId, &[thread_id])
+}
+
+/// `NTSTATUS LdrShutdownThread(VOID)`
+#[unsafe(no_mangle)]
+pub extern "system" fn LdrShutdownThread() -> u32 {
+    call(Sysno::LdrShutdownThread, &[])
+}
+
+/// `NTSTATUS LdrLockLoaderLock(ULONG Flags, PULONG Disposition, PULONG_PTR Cookie)`
+#[unsafe(no_mangle)]
+pub extern "system" fn LdrLockLoaderLock(flags: u32, disposition: u64, cookie: u64) -> u32 {
+    call(Sysno::LdrLockLoaderLock, &[flags as u64, disposition, cookie])
+}
+
+/// `NTSTATUS LdrUnlockLoaderLock(ULONG Flags, ULONG_PTR Cookie)`
+#[unsafe(no_mangle)]
+pub extern "system" fn LdrUnlockLoaderLock(flags: u32, cookie: u64) -> u32 {
+    call(Sysno::LdrUnlockLoaderLock, &[flags as u64, cookie])
+}

@@ -9,7 +9,7 @@ use std::os::fd::OwnedFd;
 use std::sync::Arc;
 
 use gateway::InProcessGateway;
-use gateway::ring::{Bootstrap, MAIN_SLOT, Outcome, RingGateway, RingServer, Verdict};
+use gateway::ring::{Bootstrap, Outcome, RingGateways, RingServer, Verdict};
 use guest_mem::ProcessVmMemory;
 use nt_abi::Limits;
 use nt_types::NtStatus;
@@ -164,7 +164,7 @@ fn guest() -> i32 {
         Ok(b) => b,
         Err(e) => return fail(format!("the bootstrap data: {e}")),
     };
-    let gw = Arc::new(RingGateway::new(ring.clone(), MAIN_SLOT));
+    let gw = Arc::new(RingGateways(ring.clone()));
     let r = std::panic::catch_unwind(|| runtime::claim_guest_range().and_then(|vm| runtime::run_guest(&boot, vm, gw)));
     match r {
         // The broker has recorded the exit (D66).

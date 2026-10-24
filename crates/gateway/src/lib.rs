@@ -6,12 +6,17 @@
 //! [`ring::RingGateway`] (M5) does the same across a process boundary, with
 //! the `RawCall` copied out of a shared ring slot before any field is read,
 //! and [`ring::RingServer`] serves it in the broker with the same code.
+//!
+//! M6: a call may block (a wait, a thread's start gate, a byte-range
+//! lock). The broker hands it back as [`broker::Blocking`], which runs
+//! without the broker lock (D69). Every guest thread has its own gateway
+//! ([`Gateways`]).
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 
-use broker::Broker;
+use broker::{Broker, Handled, Unblocked};
 use guest_mem::GuestMemory;
-use nt_abi::{Limits, NtReply};
+use nt_abi::{Limits, NtReply, NtRequest};
 use nt_types::{NtStatus, RawCall};
 
 pub use broker::CallCtx;
@@ -29,6 +34,14 @@ pub enum Completion {
     Return(NtStatus),
     /// Exit the guest process with this code. Never returns to guest code.
     ExitProcess(u32),
+    /// End the calling thread with this code (M6, D71). Never returns to
+    /// guest code.
+    ExitThread(u32),
+    /// The call was cancelled or is not served because the process is
+    /// exiting (D72): the thread must park and never run guest code again.
+    /// Only the in-process gateway returns it; a ring worker sends no
+    /// reply instead.
+    Park,
 }
 
 /// The security boundary. Adding a call never changes this trait.
@@ -37,10 +50,18 @@ pub trait NtGateway: Send + Sync {
     fn call(&self, ctx: CallCtx, call: &RawCall) -> Completion;
 }
 
+/// Where each guest thread's calls go (M6): a gateway per thread slot.
+pub trait Gateways: Send + Sync {
+    /// The gateway of the thread on `slot`.
+    fn for_slot(&self, slot: u32) -> Arc<dyn NtGateway>;
+    /// The thread on `slot` has ended and will make no more calls (D75).
+    fn release(&self, slot: u32);
+}
+
 /// Phase 1: the broker runs in the same process, on the calling thread's
 /// host stack (plan §4.3, concurrency model).
 pub struct InProcessGateway {
-    // One lock for the whole broker is enough until M6 adds blocking waits.
+    // One lock for the whole broker; blocking calls run outside it (D69).
     broker: Mutex<Broker>,
     mem: Arc<dyn GuestMemory>,
     limits: Limits,
@@ -57,12 +78,40 @@ impl InProcessGateway {
         Self { broker: Mutex::new(broker), mem, limits }
     }
 
+    /// The broker, locked. A poisoned lock means a handler panicked
+    /// earlier; the gate (or the ring worker) has already terminated the
+    /// guest then (plan §4.2), and the state is only read on the way out.
+    fn lock(&self) -> MutexGuard<'_, Broker> {
+        self.broker.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Run a decoded request to its reply, blocking without the broker lock
+    /// where it must; `None` if the thread must park (D72).
+    fn run(&self, ctx: &CallCtx, mut req: NtRequest) -> Option<NtReply> {
+        loop {
+            let handled = {
+                let mut b = self.lock();
+                if !b.serves(ctx.tid) {
+                    return None;
+                }
+                b.dispatch(ctx, req)
+            };
+            match handled {
+                Handled::Reply(r) => return Some(r),
+                Handled::Block(op) => match op.run() {
+                    Unblocked::Reply(r) => return Some(r),
+                    Unblocked::Retry(r) => req = r,
+                    Unblocked::Cancelled => return None,
+                },
+            }
+        }
+    }
+
     /// The broker itself, for the broker side only (the exit status after
     /// the guest is gone, tests). The runtime never reaches it: setup data
     /// travels in the bootstrap and `MinwineProcessStarted` (D65).
     pub fn with_broker<R>(&self, f: impl FnOnce(&mut Broker) -> R) -> R {
-        let mut b = self.broker.lock().unwrap_or_else(|p| p.into_inner());
-        f(&mut b)
+        f(&mut self.lock())
     }
 }
 
@@ -72,23 +121,32 @@ impl NtGateway for InProcessGateway {
             Ok(r) => r,
             Err(s) => return Completion::Return(s),
         };
-        // A poisoned lock means a handler panicked earlier; the gate has
-        // already terminated the guest in that case (plan §4.2), so failing
-        // closed here is only a backstop.
-        let Ok(mut broker) = self.broker.lock() else {
-            return Completion::Return(NtStatus::INTERNAL_ERROR);
-        };
-        let reply = broker.handle(&ctx, req);
-        if let NtReply::ExitProcess { exit_status } = reply {
-            return Completion::ExitProcess(exit_status);
+        let Some(reply) = self.run(&ctx, req) else { return Completion::Park };
+        match reply {
+            NtReply::ExitProcess { exit_status } => return Completion::ExitProcess(exit_status),
+            NtReply::ExitThread { exit_status } => return Completion::ExitThread(exit_status),
+            _ => {}
         }
         let done = nt_abi::complete(&reply, &*self.mem);
         if let Some(h) = done.orphan {
             // The guest never received the handle.
-            broker.close_orphan(h);
+            self.lock().close_orphan(h);
         }
         Completion::Return(done.status)
     }
+}
+
+/// Every thread of an in-process guest shares the one gateway; the
+/// `CallCtx` tells them apart.
+#[derive(Debug)]
+pub struct InProcessGateways(pub Arc<InProcessGateway>);
+
+impl Gateways for InProcessGateways {
+    fn for_slot(&self, _slot: u32) -> Arc<dyn NtGateway> {
+        self.0.clone()
+    }
+
+    fn release(&self, _slot: u32) {}
 }
 
 #[cfg(test)]
@@ -137,7 +195,8 @@ mod tests {
         (gw, mem, out, dir)
     }
 
-    const CTX: CallCtx = CallCtx { pid: 1, tid: 1 };
+    /// The main thread of the broker `setup` makes.
+    const CTX: CallCtx = CallCtx { pid: 8, tid: 12 };
 
     #[test]
     fn write_then_exit_end_to_end() {
@@ -177,6 +236,42 @@ mod tests {
         assert_eq!(gw.call(CTX, &c), Completion::Return(NtStatus::ACCESS_VIOLATION));
         assert_eq!(gw.with_broker(|b| b.handles().len()), 3, "only the std handles remain");
         assert!(dir.join("f").is_file(), "the file itself was created, as on Windows");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_blocking_wait_runs_without_the_broker_lock_and_parks_at_exit() {
+        let (gw, mem, _, dir) = setup("blocking");
+        let gw = Arc::new(gw);
+        let (out, zero) = (OA, OA + 0x10);
+        mem.write_u64(zero, 0).unwrap();
+        let c = RawCall::new(Sysno::NtCreateEvent, &[out, 0x1F_0003, 0, 0, 0]);
+        assert_eq!(gw.call(CTX, &c), Completion::Return(NtStatus::SUCCESS));
+        let e = mem.read_u64(out).unwrap();
+        let c = RawCall::new(Sysno::MinwineCreateThread, &[out, 0x1F_FFFF, 0, 0, 0, OA + 0x20]);
+        assert_eq!(gw.call(CTX, &c), Completion::Return(NtStatus::SUCCESS));
+        let other = CallCtx { pid: 8, tid: mem.read_u64(OA + 0x20).unwrap() as u32 };
+        let start = RawCall::new(Sysno::MinwineThreadStart, &[0x7000]);
+        assert_eq!(gw.call(other, &start), Completion::Return(NtStatus::SUCCESS));
+        // The other thread blocks; the main thread's calls still go through.
+        let g = gw.clone();
+        let waiter = std::thread::spawn(move || g.call(other, &RawCall::new(Sysno::NtWaitForSingleObject, &[e, 0, 0])));
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        assert!(!waiter.is_finished());
+        assert_eq!(gw.call(CTX, &RawCall::new(Sysno::NtSetEvent, &[e, 0])), Completion::Return(NtStatus::SUCCESS));
+        assert_eq!(waiter.join().unwrap(), Completion::Return(NtStatus(0)));
+        // After NtTerminateProcess(NULL), the other thread parks.
+        assert_eq!(gw.call(CTX, &RawCall::new(Sysno::NtResetEvent, &[e, 0])), Completion::Return(NtStatus::SUCCESS));
+        let g = gw.clone();
+        let waiter = std::thread::spawn(move || g.call(other, &RawCall::new(Sysno::NtWaitForSingleObject, &[e, 0, 0])));
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let t = RawCall::new(Sysno::NtTerminateProcess, &[0, 1]);
+        assert_eq!(gw.call(CTX, &t), Completion::Return(NtStatus::SUCCESS));
+        assert_eq!(waiter.join().unwrap(), Completion::Park, "its wait was cancelled");
+        let close = RawCall::new(Sysno::NtClose, &[e]);
+        assert_eq!(gw.call(other, &close), Completion::Park, "and it is no longer served");
+        let exit = RawCall::new(Sysno::NtTerminateThread, &[Handle::CURRENT_THREAD.0, 4]);
+        assert_eq!(gw.call(CTX, &exit), Completion::ExitProcess(4), "the exiting thread is the last one");
         std::fs::remove_dir_all(dir).unwrap();
     }
 

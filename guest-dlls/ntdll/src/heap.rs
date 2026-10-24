@@ -3,7 +3,9 @@
 //! and stored in `PEB.ProcessHeap`.
 //!
 //! The heaps of the process are listed in a fixed table, for
-//! `RtlGetProcessHeaps`. Nothing is serialized until M6 adds threads.
+//! `RtlGetProcessHeaps`. Each heap has a recursive lock in its header,
+//! taken around every operation unless the heap or the call has
+//! `HEAP_NO_SERIALIZE`; `RtlLockHeap` takes it too (M6, D73).
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
@@ -12,7 +14,7 @@ use nt_types::{Handle, NtStatus};
 use rtl::heap::{self, Heap, Memory};
 
 use crate::ptr::{self, addr_of};
-use crate::stubs;
+use crate::{stubs, sync};
 
 /// Most heaps a process can have at once.
 const MAX_HEAPS: usize = 64;
@@ -65,28 +67,52 @@ impl Memory for Guest {
     }
 }
 
-fn process_heap() -> u64 {
+pub(crate) fn process_heap() -> u64 {
     ptr::read_u64(crate::peb() + nt_types::layout::peb::PROCESS_HEAP as u64)
+}
+
+/// Run `f` under heap `h`'s lock, unless `flags` or the heap say not to
+/// serialize, or `h` is not a heap (then `f` fails on its own).
+fn locked<R>(h: u64, flags: u32, f: impl FnOnce() -> R) -> R {
+    let heap = Heap(h);
+    if !heap.valid(&Guest) || !heap.serialized(&Guest, flags) {
+        return f();
+    }
+    sync::lock_recursive(heap.lock_word());
+    let r = f();
+    sync::unlock_recursive(heap.lock_word());
+    r
 }
 
 /// Allocate from the process heap; 0 on failure.
 pub(crate) fn process_alloc(flags: u32, size: u64) -> u64 {
-    Heap(process_heap()).alloc(&mut Guest, flags, size).unwrap_or(0)
+    let h = process_heap();
+    locked(h, flags, || Heap(h).alloc(&mut Guest, flags, size).unwrap_or(0))
 }
 
 pub(crate) fn process_free(p: u64) {
-    Heap(process_heap()).free(&mut Guest, p);
+    let h = process_heap();
+    locked(h, 0, || Heap(h).free(&mut Guest, p));
 }
+
+/// A slot of the heap table being filled.
+const CLAIMED: u64 = 1;
 
 /// Create a heap and list it. 0 on failure.
 pub(crate) fn create(flags: u32, reserve: u64) -> u64 {
-    let Some(slot) = HEAPS.iter().find(|s| s.load(Ordering::Relaxed) == 0) else { return 0 };
+    let Some(slot) = HEAPS.iter().find(|s| s.compare_exchange(0, CLAIMED, Ordering::AcqRel, Ordering::Relaxed).is_ok())
+    else {
+        return 0;
+    };
     match heap::create(&mut Guest, flags, reserve) {
         Some(h) => {
-            slot.store(h.0, Ordering::Relaxed);
+            slot.store(h.0, Ordering::Release);
             h.0
         }
-        None => 0,
+        None => {
+            slot.store(0, Ordering::Release);
+            0
+        }
     }
 }
 
@@ -124,56 +150,67 @@ pub extern "system" fn RtlDestroyHeap(h: u64) -> u64 {
     if h == process_heap() {
         return h;
     }
-    let Some(slot) = HEAPS.iter().find(|s| s.load(Ordering::Relaxed) == h && h != 0) else { return h };
+    let Some(slot) = HEAPS.iter().find(|s| s.load(Ordering::Acquire) == h && h > CLAIMED) else { return h };
     if !Heap(h).destroy(&mut Guest) {
         return h;
     }
-    slot.store(0, Ordering::Relaxed);
+    slot.store(0, Ordering::Release);
     0
 }
 
 /// `PVOID RtlAllocateHeap(PVOID HeapHandle, ULONG Flags, SIZE_T Size)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlAllocateHeap(h: u64, flags: u32, size: u64) -> u64 {
-    or_no_memory(Heap(h).alloc(&mut Guest, flags, size))
+    or_no_memory(locked(h, flags, || Heap(h).alloc(&mut Guest, flags, size)))
 }
 
 /// `BOOLEAN RtlFreeHeap(PVOID HeapHandle, ULONG Flags, PVOID BaseAddress)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlFreeHeap(h: u64, _flags: u32, p: u64) -> u8 {
-    Heap(h).free(&mut Guest, p) as u8
+pub extern "system" fn RtlFreeHeap(h: u64, flags: u32, p: u64) -> u8 {
+    locked(h, flags, || Heap(h).free(&mut Guest, p)) as u8
 }
 
 /// `PVOID RtlReAllocateHeap(PVOID HeapHandle, ULONG Flags, PVOID BaseAddress, SIZE_T Size)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlReAllocateHeap(h: u64, flags: u32, p: u64, size: u64) -> u64 {
-    or_no_memory(Heap(h).realloc(&mut Guest, flags, p, size))
+    or_no_memory(locked(h, flags, || Heap(h).realloc(&mut Guest, flags, p, size)))
 }
 
 /// `SIZE_T RtlSizeHeap(PVOID HeapHandle, ULONG Flags, PVOID BaseAddress)`:
 /// `(SIZE_T)-1` for anything that is not a block of the heap.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlSizeHeap(h: u64, _flags: u32, p: u64) -> u64 {
-    Heap(h).size(&Guest, p).unwrap_or(u64::MAX)
+pub extern "system" fn RtlSizeHeap(h: u64, flags: u32, p: u64) -> u64 {
+    locked(h, flags, || Heap(h).size(&Guest, p)).unwrap_or(u64::MAX)
 }
 
 /// `BOOLEAN RtlValidateHeap(PVOID HeapHandle, ULONG Flags, LPCVOID BaseAddress)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlValidateHeap(h: u64, _flags: u32, p: u64) -> u8 {
-    Heap(h).validate(&Guest, p) as u8
+pub extern "system" fn RtlValidateHeap(h: u64, flags: u32, p: u64) -> u8 {
+    locked(h, flags, || Heap(h).validate(&Guest, p)) as u8
 }
 
-/// `BOOLEAN RtlLockHeap(PVOID HeapHandle)`. There is one thread until M6,
-/// so locking only checks the heap.
+/// `BOOLEAN RtlLockHeap(PVOID HeapHandle)`: recursive, as Windows' heap
+/// lock. A heap without serialization only checks the heap.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlLockHeap(h: u64) -> u8 {
-    Heap(h).valid(&Guest) as u8
+    let heap = Heap(h);
+    if !heap.valid(&Guest) {
+        return 0;
+    }
+    if heap.serialized(&Guest, 0) {
+        sync::lock_recursive(heap.lock_word());
+    }
+    1
 }
 
 /// `BOOLEAN RtlUnlockHeap(PVOID HeapHandle)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlUnlockHeap(h: u64) -> u8 {
-    Heap(h).valid(&Guest) as u8
+    let heap = Heap(h);
+    if !heap.valid(&Guest) {
+        return 0;
+    }
+    (!heap.serialized(&Guest, 0) || sync::unlock_recursive(heap.lock_word())) as u8
 }
 
 /// `ULONG RtlGetProcessHeaps(ULONG NumberOfHeaps, PVOID *ProcessHeaps)`: the
@@ -181,7 +218,7 @@ pub extern "system" fn RtlUnlockHeap(h: u64) -> u8 {
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlGetProcessHeaps(count: u32, out: u64) -> u32 {
     let mut n = 0u32;
-    for h in HEAPS.iter().map(|s| s.load(Ordering::Relaxed)).filter(|&h| h != 0) {
+    for h in HEAPS.iter().map(|s| s.load(Ordering::Acquire)).filter(|&h| h > CLAIMED) {
         if n < count {
             ptr::write_u64(out + 8 * n as u64, h);
         }

@@ -1,0 +1,8 @@
+# M6 exit criterion: static TLS per thread, DLL_THREAD_ATTACH and DETACH,
+# DisableThreadLibraryCalls, TlsFree across threads, FLS callbacks at
+# thread exit, a TLS DLL loaded while threads run; run 1000 times in a row
+# under both gateways with --repeat (tests/guest-progs/k32_tlsthreads.c,
+# k32_tlsthr.c, k32_nothr.c, k32_tlsdyn.c).
+exe = k32_tlsthreads.exe
+files = k32_tlsthr.dll k32_nothr.dll k32_tlsdyn.dll
+since = M6

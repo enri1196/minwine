@@ -2,15 +2,18 @@
 //!
 //! `LockCount` is -1 when free and counts acquisitions above that, as the
 //! classic NT layout does; `OwningThread` holds the owner's thread id and
-//! `RecursionCount` its recursion depth. With one thread (until M6) the
-//! section can only be held by the caller, so a contended `Enter` means the
-//! section was corrupted or copied: it terminates the process instead of
-//! waiting forever. M6 adds waiting on `NtWaitForAlertByThreadId`.
+//! `RecursionCount` its recursion depth. A thread that finds the section
+//! held by another (M6) spins up to `SpinCount` times on a multiprocessor,
+//! then waits for a token: the low half of `LockSemaphore` counts the
+//! wake-ups `Leave` hands out, one per waiter, and waiters sleep on it
+//! with `RtlWaitOnAddress` ([`crate::sync`]), as NT's waiters sleep on the
+//! semaphore.
 
 use nt_types::NtStatus;
-use nt_types::layout::{critical_section as cs, teb};
+use nt_types::layout::{critical_section as cs, peb};
 
 use crate::ptr::{self, read_u32, read_u64, write_u32, write_u64};
+use crate::sync;
 
 /// `DebugInfo` of a section without debug information.
 const NO_DEBUG_INFO: u64 = u64::MAX;
@@ -18,7 +21,18 @@ const NO_DEBUG_INFO: u64 = u64::MAX;
 const SPIN_COUNT_MASK: u64 = 0x00FF_FFFF;
 
 fn thread_id() -> u64 {
-    ptr::read_u64(ptr::teb() + teb::CLIENT_ID_THREAD as u64)
+    sync::thread_id()
+}
+
+/// Does spinning make sense (more than one processor)?
+fn multiprocessor() -> bool {
+    ptr::read_u32(crate::peb() + peb::NUMBER_OF_PROCESSORS as u64) > 1
+}
+
+/// Take ownership of a section whose `LockCount` the caller moved.
+fn own(c: u64, me: u64) {
+    write_u64(field(c, cs::OWNING_THREAD), me);
+    write_u32(field(c, cs::RECURSION_COUNT), 1);
 }
 
 fn field(c: u64, off: usize) -> u64 {
@@ -70,22 +84,66 @@ pub extern "system" fn RtlDeleteCriticalSection(c: u64) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlEnterCriticalSection(c: u64) -> u32 {
     let me = thread_id();
+    let spin = read_u64(field(c, cs::SPIN_COUNT)) & SPIN_COUNT_MASK;
+    if spin != 0 && read_u64(field(c, cs::OWNING_THREAD)) != me && multiprocessor() {
+        for _ in 0..spin {
+            if ptr::compare_exchange_i32(field(c, cs::LOCK_COUNT), -1, 0) {
+                own(c, me);
+                return NtStatus::SUCCESS.to_raw();
+            }
+            core::hint::spin_loop();
+        }
+    }
     if ptr::atomic_add_i32(field(c, cs::LOCK_COUNT), 1) != 0 {
         if read_u64(field(c, cs::OWNING_THREAD)) == me {
             write_u32(field(c, cs::RECURSION_COUNT), read_u32(field(c, cs::RECURSION_COUNT)) + 1);
             return NtStatus::SUCCESS.to_raw();
         }
-        // Held by another thread, which cannot exist before M6.
-        guest_common::rt::fail_fast(NtStatus::NOT_IMPLEMENTED);
+        RtlpWaitForCriticalSection(c);
     }
-    write_u64(field(c, cs::OWNING_THREAD), me);
-    write_u32(field(c, cs::RECURSION_COUNT), 1);
+    own(c, me);
     NtStatus::SUCCESS.to_raw()
 }
 
-/// `BOOLEAN RtlTryEnterCriticalSection(PRTL_CRITICAL_SECTION CriticalSection)`
+/// `NTSTATUS RtlpWaitForCriticalSection(PRTL_CRITICAL_SECTION CriticalSection)`: the slow
+/// path of `Enter`, for a caller that counted itself in `LockCount`: wait for the token the
+/// owner's `Leave` hands over.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlTryEnterCriticalSection(c: u64) -> u8 {
+pub extern "system" fn RtlpWaitForCriticalSection(c: u64) -> u32 {
+    let tokens = field(c, cs::LOCK_SEMAPHORE);
+    loop {
+        let t = ptr::load_u32(tokens);
+        if t != 0 {
+            if ptr::cas_u32(tokens, t, t - 1) {
+                return NtStatus::SUCCESS.to_raw();
+            }
+            continue;
+        }
+        sync::wait_word(tokens, 0);
+    }
+}
+
+/// `VOID RtlpUnWaitCriticalSection(PRTL_CRITICAL_SECTION CriticalSection)`: hand one waiter
+/// its token.
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlpUnWaitCriticalSection(c: u64) {
+    let tokens = field(c, cs::LOCK_SEMAPHORE);
+    ptr::fetch_add_u32(tokens, 1);
+    sync::RtlWakeAddressSingle(tokens);
+}
+
+/// `VOID RtlpNotOwnerCriticalSection(PRTL_CRITICAL_SECTION CriticalSection)`: a thread left a
+/// section it does not own. Windows raises `STATUS_RESOURCE_NOT_OWNED`; without exceptions
+/// (M7) the process ends with it.
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlpNotOwnerCriticalSection(_c: u64) {
+    guest_common::rt::fail_fast(NtStatus::RESOURCE_NOT_OWNED);
+}
+
+/// `LOGICAL RtlTryEnterCriticalSection(PRTL_CRITICAL_SECTION CriticalSection)`: a full
+/// `ULONG`, since kernel32's `TryEnterCriticalSection` (a `BOOL`) forwards here.
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlTryEnterCriticalSection(c: u64) -> u32 {
     let me = thread_id();
     if ptr::compare_exchange_i32(field(c, cs::LOCK_COUNT), -1, 0) {
         write_u64(field(c, cs::OWNING_THREAD), me);
@@ -101,7 +159,8 @@ pub extern "system" fn RtlTryEnterCriticalSection(c: u64) -> u8 {
 }
 
 /// `NTSTATUS RtlLeaveCriticalSection(PRTL_CRITICAL_SECTION CriticalSection)`.
-/// Leaving a section that is not held does nothing.
+/// Leaving a section that is not held does nothing, as on Windows' free
+/// builds.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlLeaveCriticalSection(c: u64) -> u32 {
     let depth = read_u32(field(c, cs::RECURSION_COUNT)) as i32;
@@ -109,10 +168,15 @@ pub extern "system" fn RtlLeaveCriticalSection(c: u64) -> u32 {
         return NtStatus::SUCCESS.to_raw();
     }
     write_u32(field(c, cs::RECURSION_COUNT), (depth - 1) as u32);
-    if depth == 1 {
-        write_u64(field(c, cs::OWNING_THREAD), 0);
+    if depth > 1 {
+        ptr::atomic_add_i32(field(c, cs::LOCK_COUNT), -1);
+        return NtStatus::SUCCESS.to_raw();
     }
-    ptr::atomic_add_i32(field(c, cs::LOCK_COUNT), -1);
+    write_u64(field(c, cs::OWNING_THREAD), 0);
+    if ptr::atomic_add_i32(field(c, cs::LOCK_COUNT), -1) >= 0 {
+        // Others counted themselves in: one of them goes next.
+        RtlpUnWaitCriticalSection(c);
+    }
     NtStatus::SUCCESS.to_raw()
 }
 
