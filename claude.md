@@ -1,17 +1,19 @@
 # CLAUDE.md: working on minwine
 
-minwine runs untrusted 64-bit Windows **console** programs on Linux x86-64
-inside a sandbox, with the Windows API layer written in Rust.
+minwine is a fast, modern runtime for 64-bit Windows programs and games on
+Linux x86-64, with the Windows API layer written in Rust. Compatibility,
+performance and breadth come first, in that order.
 
-**The security boundary is the gateway to the broker, enforced by the
-kernel.** It is not the Win32 DLLs. Everything in the guest process is
-compatibility code.
+**minwine is not a sandbox (D89).** Programs run with the user's
+privileges, as under Wine. There is no security boundary anywhere: the
+broker crate is an in-process NT layer, and the ring/child-process split is
+being removed in M8a. Never keep, add or shape code to preserve isolation.
 
 Read these before a non-trivial task:
 
 | file | read it for |
 |---|---|
-| `docs/plan.md` | milestones M0 to M9, exit criteria, security invariants (§8) |
+| `docs/plan.md` | milestones M0 to M11, the target set (§5.2), benchmarks (§6), invariants (§8) |
 | `docs/decisions.md` | why things are the way they are (D1 onwards) |
 | `docs/abi.md` | syscall numbers, gate ABI, fixed addresses, DLL bases |
 | `docs/api-coverage.md` | how API work is planned and tracked |
@@ -28,9 +30,13 @@ Read these before a non-trivial task:
    cargo xtask api-status --list kernel32.dll --target M6 --status missing
    cargo xtask api-status --corpus tests/corpus/bin      # what real programs need first
    ```
-3. **Check the plan's constraints** for the area: §4 (gateway), §4.4
-   (policy, virtual FS, environment) and §8 (invariants).
-4. **When the plan doesn't answer something, stop and ask.** If the plan is
+3. **Check the plan's constraints** for the area: §4 (NT dispatch), §4.4
+   (namespace, environment) and §8 (invariants). Text in M0 to M7 or in
+   D1 to D88 that assumes the sandbox is superseded by D89.
+4. **Measure performance work.** An optimization needs a before/after
+   number from `cargo xtask bench`; a "faster than Wine" claim needs the
+   Wine/Proton comparison (§6).
+5. **When the plan doesn't answer something, stop and ask.** If the plan is
    ambiguous or wrong for the task, ask the user before inventing an
    architecture. Record each decision taken as a new `Dn` entry in
    `docs/decisions.md`, and update `docs/plan.md` if it changes.
@@ -44,39 +50,32 @@ Read these before a non-trivial task:
 | a Win32 function | `guest-dlls/kernelbase` (the implementation) + a forwarder line in `guest-dlls/kernel32/exports.def` | Implement over our ntdll exports; never call the host. |
 | a CRT function | `guest-dlls/ucrtbase` / `vcruntime140` (M8) | Reached via `api-ms-win-crt-*` (see `api/apiset.txt`). |
 | PE parsing/validation | `crates/pe` | Every malformed input gets an explicit `PeError`. |
-| loader logic | `crates/loader` | Runs in the guest process. Gets image bytes only through broker file requests. Reads no files; the API set schema is compiled in (D21). |
+| loader logic | `crates/loader` | Gets image bytes through NT file requests. Reads no files itself; the API set schema is compiled in (D21). |
 | fuzz targets | `fuzz/` | Separate workspace on a pinned nightly (D23). Run from inside `fuzz/`. |
-| raw syscalls, mmap, asm, signals | `crates/sys` | The **only** host crate allowed `unsafe`. |
+| raw syscalls, mmap, asm, signals | `crates/sys` | Host `unsafe` lives here (plus the direct guest-memory module once M8a names it). |
 | automation or checks | `xtask/` | Plain line-based data formats, no new deps (D10). |
 
 ## Invariants: never break these
 
-1. **The broker trusts nothing from the guest.** It validates lengths,
-   alignment, handle types and granted access. `CallCtx` comes from the
-   channel, never from guest data.
-2. **Only `RawCall` crosses the gateway.** Decode (copy-in) happens once,
-   in `nt-abi`. Handlers see owned data plus `GuestPtr` output addresses,
-   never re-read guest memory and never hold guest pointers across calls.
-3. **No W+X memory, ever.** Images with W+X sections are rejected, and so
-   are `PAGE_EXECUTE_READWRITE` requests.
-4. **Handles are opaque integers**, never host fds.
-5. **Everything is bounded:** request sizes, handles, threads, files.
-6. **`unsafe` placement:**
-   - host side: only in `crates/sys`, every block with `// SAFETY:` and one
-     unsafe op per block;
+1. **Windows semantics for bad arguments.** Handlers validate lengths,
+   alignment, handle types and access masks and return the NTSTATUS Windows
+   returns. This is correctness, not containment.
+2. **A bad guest pointer is an exception or an error status, never a host
+   crash.** Handlers go through `GuestMemory`.
+3. **Handles are integers into the handle table**, never host fds.
+4. **`unsafe` placement:**
+   - host side: only in `crates/sys` (and the direct guest-memory module
+     from M8a), every block with `// SAFETY:` and one unsafe op per block;
    - guest DLLs: only in `ptr.rs` / `imports.rs` (and `rt.rs` /
      `intrinsics.rs` in guest-common). `#[unsafe(no_mangle)]` is allowed
      anywhere.
-7. **Fail closed.** An unknown syscall returns `STATUS_NOT_IMPLEMENTED`. A
-   missing static import gets a terminating thunk. `GetProcAddress`
-   returns NULL. Never return fake success.
-8. **The broker parses nothing guest-supplied** beyond `RawCall` decoding.
-   In particular it never parses PE images.
-9. **Host files are opened only via `openat2(root_fd, ..., RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS | RESOLVE_NO_MAGICLINKS)`.**
-   Never build host paths by string concatenation. Policy checks run on the
-   normalized request, never on raw guest strings.
-10. **A broker panic terminates the guest.** Guest code never resumes after
-    a panic, and unwinding never crosses into guest frames.
+5. **Fail visibly.** An unknown syscall returns `STATUS_NOT_IMPLEMENTED`. A
+   missing static import gets a logging thunk. `GetProcAddress` returns
+   NULL. A success stub is allowed only when a target program needs it,
+   recorded as `stub` with a reason in `api/status.txt`. Never silent fake
+   success.
+6. **A host panic terminates the process.** Guest code never resumes after
+   a panic, and unwinding never crosses into guest frames.
 
 ## Hard rules
 
@@ -85,26 +84,27 @@ Read these before a non-trivial task:
   never copied.
 - **Don't renumber or reuse syscall numbers** in `nt-types`. Append new
   ones. Changes to the guest ABI go in `docs/abi.md`.
-- **Don't add dependencies** without a `docs/decisions.md` entry. The host
-  deliberately depends only on `goblin`.
+- **Don't add dependencies** without a `docs/decisions.md` entry. Reused
+  components (DXVK, vkd3d-proton, FAudio, SDL3) are pinned, permissively
+  licensed or LGPL used unmodified, and get one entry each (D89).
 - **Never hand-edit generated files:** `api/reference/*.tsv` and
   `api/apiset.txt` (use `cargo xtask api-ref`), `api/STATUS.md` (use
   `cargo xtask api-status --write`), and `crates/loader/src/apiset_table.rs`
   (use `cargo xtask apiset-table`).
 - **Keep to the requested scope:** no unrelated refactors, renames or
   reformatting of untouched code.
-- **No GUI, installers, child processes, 32-bit, overlapped I/O or APCs**
-  (plan §1 non-goals). Return `STATUS_NOT_IMPLEMENTED` or
-  `STATUS_NOT_SUPPORTED` instead.
+- **Non-goals are plan §1's:** 32-bit guests, .NET, kernel anti-cheat,
+  and security isolation. GUI, GPU, child processes, overlapped I/O, APCs
+  and RWX memory are in scope, scheduled in §5.
 - **Don't commit or push** unless the user asks.
 
 ## Definition of done for a change
 
 - Tests are added:
-  - every broker handler gets unit tests against `guest_mem::VecMemory`,
-    including **malicious-argument** cases: null, huge length, buffer past
-    the mapping, wrapping address, bad/stale/pseudo handle, wrong object
-    type, and wrong argc;
+  - every NT layer handler gets unit tests against `guest_mem::VecMemory`,
+    including bad-argument cases (null, huge length, buffer past the
+    mapping, bad/stale/pseudo handle, wrong object type) with the status
+    Windows returns;
   - behaviour visible to programs gets a guest program in
     `tests/guest-progs/` plus a conformance case in `tests/conformance/`,
     with golden output from `cargo xtask oracle` (never hand-written).
@@ -115,7 +115,7 @@ Read these before a non-trivial task:
   - `api/scope.txt` is adjusted if the target milestone is wrong;
   - `cargo xtask api-status --write` has been run.
 - `cargo xtask ci` passes. It runs fmt, clippy `-D warnings`, the tests,
-  the lint, unsafe and broker-dependency checks, `api-status --strict`
+  the lint and unsafe checks, `api-status --strict`
   (every core-tier function needs a target), and the STATUS.md and API set
   table freshness checks.
 - Changes to `crates/pe` also survive the fuzzer: `cd fuzz && cargo fuzz
@@ -173,11 +173,9 @@ cargo run -p cli -- inspect <image>
   behaviour disagree, follow Windows and record the difference in
   `docs/decisions.md`. Keep such cases out of goldens; functions Wine
   lacks go in an `oracle = no` self-checking case (D49).
-- **The runtime has no stderr under the ring gateway (M5).** It runs in
-  the guest child, whose fds 0 to 2 are `/dev/null`. Report through
-  `Runtime::log` (`MinwineLog`, printed as `minwine[guest]: ...`), or the
-  ring's exit record for fatal errors; never `eprintln!` in `runtime`
-  (D66, D67).
+- **Until M8a removes the ring, the runtime has no stderr under the ring
+  gateway.** Report through `Runtime::log` (`MinwineLog`); never
+  `eprintln!` in `runtime` (D66, D67).
 - **Guest programs print, they don't compute addresses.** Goldens must not
   contain addresses, pids, host paths or Wine's own environment variables
   (`SystemRoot` differs, D41). Print comparisons ("matches: yes") instead.

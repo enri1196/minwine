@@ -1,13 +1,26 @@
 # minwine
 
-A sandboxed runtime for 64-bit Windows console programs on Linux x86-64,
-with the Windows API layer written in Rust. It is not Wine and uses no Wine
-code. The security boundary is a narrow NT-level gateway to a broker
-process, enforced by the kernel. The Win32 DLLs are compatibility code
-only.
+A fast, modern runtime for 64-bit Windows programs and games on Linux
+x86-64, with the Windows API layer written in Rust. It is not Wine and uses
+no Wine code. Programs run through our own loader and real PE DLLs, in a
+single process with in-process NT dispatch (from M8a), and graphics and
+audio reuse DXVK, vkd3d-proton, FAudio and SDL3.
 
-> **Status: M0 to M5 done (PE loader, runtime, gateway and ntdll, kernelbase and kernel32, and the process split: the guest runs in a child process behind the ring gateway), M6 next.** Nothing
-> here is a sandbox yet. `minwine run` refuses to start without `--unsandboxed` until M9.
+minwine is **not a sandbox**: a program runs with your user's privileges and
+can reach anything you can, as under Wine (D89). If you need isolation, run
+minwine inside a container or as a separate user.
+
+"Faster" and "more complete" are measured: every performance claim comes from
+benchmarks against pinned Wine and Proton builds, and completeness is the pass
+count over a declared target set of programs and games (plan §5.2, §6).
+
+> **Status: M0 to M7 done** (PE loader, runtime, ntdll, kernelbase and
+> kernel32, threads and synchronization, SEH and C++ exceptions). They were
+> built under the earlier sandbox plan; **M8 is next**: first removing the
+> broker/ring split for the single-process runtime and adding the Wine/Proton
+> benchmarks, then the C runtime. After that: windowing, input and audio
+> (M9), graphics (M10), game compatibility (M11). Until M8a lands, `minwine
+> run` still needs `--unsandboxed`.
 
 - Plan: [`docs/plan.md`](docs/plan.md)
 - Decisions: [`docs/decisions.md`](docs/decisions.md)
@@ -22,6 +35,8 @@ only.
 - To build the guest DLLs and test programs: [llvm-mingw](https://github.com/mstorsjo/llvm-mingw)
   (pinned version in `docs/decisions.md`) with its `bin/` on `PATH`.
 - To record golden outputs: Wine (oracle only; CI never needs it).
+- For benchmarks (from M8): pinned Wine and Proton builds.
+- For graphics (from M10): a Vulkan 1.3 driver.
 
 ## Quick start
 
@@ -42,12 +57,12 @@ cargo run -p cli -- inspect target/guest-progs/hello.exe
 ## Layout
 
 ```text
-crates/        host workspace: nt-types, nt-abi, guest-mem, pe, broker, gateway,
-               loader, runtime, sys (the only unsafe host crate), cli
+crates/        host workspace: nt-types, nt-abi, guest-mem, pe, broker (the NT layer),
+               gateway, loader, runtime, sys (unsafe, confined), cli
 guest-dlls/    separate workspace for our PE DLLs (x86_64-pc-windows-gnu, no_std)
 xtask/         automation: builds, checks, API coverage, Wine oracle
 fuzz/          cargo-fuzz targets (separate workspace, pinned nightly)
 api/           reference API lists (generated), scope, status, STATUS.md
-tests/         guest-progs, conformance (golden), corpus, escape, fixtures
+tests/         guest-progs, conformance (golden), corpus, fixtures; targets from M8
 docs/          plan, decisions, ABI, API coverage
 ```

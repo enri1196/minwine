@@ -1,66 +1,68 @@
-# Sandboxed Windows Runtime in Rust: Project Plan (rev. 3)
+# A Fast Windows Runtime in Rust: Project Plan (rev. 4)
 
 Working name: `minwine` (rename freely).
 
-**Changes in rev. 3:** API coverage tracking against the full known API surface (new §5.1, M0). Own `global_asm!` mem intrinsics instead of compiler_builtins' `mem` feature. Forwarders via `.drectve` directives. `NtGateway::call` returns a `Completion`. `ProcessVmMemory` goes through `sys`, not rustix. The guest `unsafe` rule now names the allowed files. See `docs/decisions.md`.
+**Changes in rev. 4 (D89):** minwine is no longer a sandbox. The goal is a fast, modern 64-bit Windows runtime for real programs and games, and compatibility, performance and breadth come first. Programs run with the user's privileges, as under Wine. The broker process, the ring gateway, the runtime child-process split and the security-boundary machinery go; the default and only path is a single process with in-process NT dispatch and direct guest memory. M9 (sandbox hardening) and the escape suite are dropped. W^X, GPU and device access, child processes, overlapped I/O and APCs are no longer non-goals, and "fail closed" gives way to "fail visibly". The milestone ladder after M7 is now M8 CRT and the pivot, M9 windowing, input and audio, M10 graphics, M11 game compatibility. Wine/Proton benchmarks start in M8, and "more complete" is measured against a target set (§5.2).
 
-**Changes from rev. 1:** a raw, fixed-size call record crosses the gateway, and decoding happens in the broker. Address-space and thread operations are now "local" calls that run in the guest process. The loader runs in the guest process. `GuestMemory` uses `process_vm_readv/writev`. The process split moves from M7 to M5, and hardening becomes M9. SEH moves before the CRT. Installers move to "later". The guest DLL and test-program build contracts, the virtual FS and process environment, and the Win64 gate ABI are now specified.
+**Changes in rev. 3:** API coverage tracking against the full known API surface (§5.1, M0). Own `global_asm!` mem intrinsics instead of compiler_builtins' `mem` feature. Forwarders via `.drectve` directives. `NtGateway::call` returns a `Completion`. `ProcessVmMemory` goes through `sys`, not rustix. The guest `unsafe` rule now names the allowed files. See `docs/decisions.md`.
+
+**Changes from rev. 1:** a raw, fixed-size call record crosses the gateway, and decoding happens in the broker. Address-space and thread operations are "local" calls that run in the guest process. The loader runs in the guest process. SEH moves before the CRT. The guest DLL and test-program build contracts, the virtual FS and process environment, and the Win64 gate ABI are specified. (The process split and hardening that rev. 2 scheduled are withdrawn by rev. 4.)
 
 ## 1. Goal and non-goals
 
-**Goal.** Run untrusted 64-bit Windows **console** programs inside a sandbox on a Linux x86-64 host, with a Windows API layer written in Rust. The security boundary is the process boundary between the sandboxed guest process and the broker. The kernel enforces it (seccomp, rlimits/cgroups), and the broker validates every request on its side. The Win32 DLLs are not part of the boundary.
+**Goal.** Run real 64-bit Windows programs and games on Linux x86-64, faster than Wine/Proton on the same machine and correctly on a declared target set (§5.2), with the Windows API layer written in Rust. minwine is a runtime, not a sandbox: a guest program runs with the privileges of the user who started it and can do whatever that user can do, as under Wine. Isolation, if someone wants it, comes from outside (a container, a separate user, Flatpak); minwine neither provides nor promises it.
 
-**Host requirements.** Linux x86-64, kernel 5.11 or newer (needed for `openat2`, `MAP_FIXED_NOREPLACE` and Syscall User Dispatch). For the split gateway, Yama `ptrace_scope` must be 0 or 1. User namespaces and Landlock are optional hardening.
+**Priorities, in order.**
+1. **Compatibility.** Behave like Windows 10 (19045) where programs can tell. When Wine and Windows disagree, follow Windows.
+2. **Performance.** Every claim of "faster" is a number from the benchmark suite (§6), measured against pinned Wine and Proton builds on the same host.
+3. **Breadth.** Grow the API surface in the order the target set needs it, driven by the coverage data (§5.1).
 
-**Nothing is a sandbox until M9 is complete.** Before then the CLI refuses to run unless `--unsandboxed` is passed, and it prints a warning.
+**Kept from the earlier plan.** The loader and real PE DLLs (§2, §3.1), our own CRT (M8), SEH and C++ exceptions (M7), threads and the sync engine (M6), API accounting (§5.1), `unsafe` confined to named, documented places (§8), and the no-Wine-code rule.
+
+**Reused, not reimplemented.** Graphics and audio translation layers come from permissively licensed projects, loaded as the PE DLLs they already are where possible: DXVK (D3D8/9/10/11 and DXGI over Vulkan, zlib), vkd3d-proton (D3D12 over Vulkan, LGPL-2.1, used unmodified as separate DLLs), FAudio (XAudio2, zlib) and SDL3 (windows, input, audio, zlib). Each one is pinned and gets its own D entry when it is brought in. None of them is Wine code; anything that is (Wine DLLs, `winevulkan`, `.spec` files) stays excluded.
+
+**Host requirements.** Linux x86-64, kernel 5.11 or newer. A Vulkan 1.3 driver from M10. No Yama `ptrace_scope` requirement: nothing uses `process_vm_*` any more.
 
 **Non-goals (for now)**
-- Wine compatibility, or reusing any Wine code or DLLs.
-- GUI programs and installers. Most installers (NSIS, Inno Setup) ship 32-bit GUI stubs, and MSI needs msiexec and COM.
-- Games, GPU access, DXVK/vkd3d.
-- Programs that issue raw Windows `syscall` instructions. From M9 they are terminated deterministically. Before M9 their behavior is undefined.
-- 32-bit guests, non-x86 hosts, non-Linux hosts, emulation backends.
-- Creating child processes (`NtCreateUserProcess`/`CreateProcess`). These return `STATUS_NOT_IMPLEMENTED`.
-- .NET (managed) executables.
-- Memory that is writable and executable at the same time: `PAGE_EXECUTE_READWRITE`, W+X image sections, packed or JIT programs that request RWX. These are refused.
-- Overlapped/asynchronous I/O, APCs, terminating another thread, and suspending or reading the context of another thread.
+- Reusing Wine code, DLLs or Wine-derived data. Wine is a test oracle and a benchmark baseline only.
+- 32-bit guests (WoW64), non-x86 hosts, non-Linux hosts, emulation backends.
+- .NET (managed) executables, until the target set needs them.
+- Kernel-mode anti-cheat and drivers. Games that need them are out of the target set.
+- Security isolation of any kind (D89). No feature is designed around a guest being hostile, and none is held back to keep a split possible.
 
-**Wedge.** Safe execution of untrusted Windows binaries. Failing closed on an unimplemented API is correct behavior.
+**No longer non-goals (D89):** GUI programs, games, GPU and device access, writable-and-executable memory (JIT, packers), application child processes, overlapped I/O, completion ports and APCs, raw Windows `syscall` instructions (dispatched later through Syscall User Dispatch for compatibility, not refused). Each is scheduled in §5 or under "Later".
+
+**Failure policy: fail visibly, not necessarily closed.** An unimplemented API still defaults to `STATUS_NOT_IMPLEMENTED`, a logging thunk or NULL from `GetProcAddress`. A stub that returns success is allowed when a target program needs it, but only as a recorded `stub` in `api/status.txt` with a reason, and it logs when hit with `MINWINE_LOG` enabled. Silent fake success stays forbidden.
 
 ## 2. Architecture
 
 ```
-┌──────────── guest process (untrusted from the first guest instruction) ────────────┐
-│ guest exe                                                                          │
-│  └─ our kernel32 / kernelbase / ucrtbase / vcruntime140 ...  (PE, compat only)      │
+┌──────────────────────────────── one host process ──────────────────────────────────┐
+│ guest exe + its DLLs (and reused PE DLLs: DXVK, vkd3d-proton, FAudio)              │
+│  └─ our kernel32 / kernelbase / user32 / ucrtbase / vcruntime140 ...  (PE)         │
 │       └─ our ntdll.dll (PE): syscall stubs build a RawCall, call through gate page  │
-│            └─ guest runtime (ELF, Rust): gate trampoline, dispatcher,               │
-│               loader, VA manager, thread mechanics                                  │
-│                 ├─ Local calls: handled here (not a security boundary)              │
-│                 └─ Broker calls: NtGateway ──────────────┐                          │
-└──────────────────────────────────────────────────────────│──────────────────────────┘
-                                                           ▼
-                         broker: decode + copy-in, policy, handles, objects, virtual FS
+│            └─ runtime (ELF, Rust): gate trampoline, dispatcher, loader, VA manager, │
+│               threads, signals → exceptions                                         │
+│                 └─ NT layer (ex-broker): handles, objects, sync engine, files,      │
+│                    namespace; called directly, reads guest memory directly          │
+│                      └─ host services: files, SDL3 (windows/input/audio), Vulkan    │
+└────────────────────────────────────────────────────────────────────────────────────┘
 ```
-
-In phase 1 both halves run in one process, and `NtGateway` is a function call.
 
 Principles
 
-1. **Everything in the guest process is compatibility, not security.** This includes the guest runtime (loader, VA manager). Security comes from kernel enforcement on the guest process and from broker validation of every request. The guest can bypass our DLLs and corrupt our runtime.
-2. **Two interfaces, one security boundary.**
-   - `NtGateway` is the security boundary. Every operation on resources outside the guest's address space goes through it: files, console and std handles, kernel objects, handles, sync objects that live in the broker, and process/thread bookkeeping.
-   - `Local` calls run inside the guest process because they must change its address space or threads: `Nt*VirtualMemory`, image mapping and `Ldr*` (loader), the mechanics of creating threads, GS/TEB setup, and thread parking (`NtWaitForAlertByThreadId`/`NtAlertThreadByThreadId`). These calls may ask the broker for policy, quota or file bytes through `NtGateway`.
-   - Each syscall number is assigned to `Local` or `Broker` in a table in `nt-types`. The dispatcher in the gate routes calls by that table.
-3. **In-process first, split early.** Phase 1 implements the gateway as a direct call. `RingGateway` arrives at M5, right after the Win32 basics. From then on CI runs every test through both gateways. Sandbox hardening is M9.
-4. **Safe Rust by default.** All host crates except `sys` set `unsafe_code = "forbid"` through workspace lints. Guest DLLs are untrusted compatibility code that must dereference caller pointers. They may use `unsafe`, but only inside a per-DLL `ptr` module, and every block has a `// SAFETY:` comment. They are outside the trusted computing base.
-5. **Our DLLs are real PE files.** They are built as `x86_64-pc-windows-gnu` cdylibs in a separate cargo workspace (section 3.1) and loaded by our loader. Module lookup, `GetProcAddress`, forwarders and the PEB module lists then follow from the loader and aren't faked per function.
+1. **One process, one address space.** The guest and the runtime share a process. NT calls are function calls on the calling thread, on its host gate stack. Guest memory is read and written directly, not copied through a syscall.
+2. **The NT layer is a dispatch layer, not a boundary.** The former broker crate keeps its handle table, objects, sync engine and NT semantics because they are correct and tested; it is renamed as part of M8 and may be split or inlined where that is faster. The `Local`/`Broker` classification in `nt-types` stays only as an internal routing table and may disappear.
+3. **Measure before optimizing, optimize what the target set hits.** Hot paths (waits, file I/O, heap, `QueryPerformanceCounter`, critical sections) may skip the generic `RawCall` decode once benchmarks show it matters (§4.1).
+4. **Safe Rust where it costs nothing; confined `unsafe` where speed or the ABI needs it.** `unsafe` is allowed only in named modules (§8), each block with a `// SAFETY:` comment.
+5. **Our DLLs are real PE files.** They are built as `x86_64-pc-windows-gnu` cdylibs in a separate cargo workspace (§3.1) and loaded by our loader. Module lookup, `GetProcAddress`, forwarders and the PEB module lists follow from the loader and aren't faked per function. Third-party PE DLLs (DXVK and the rest) load through the same loader.
+6. **Host bridges are explicit.** Where a guest DLL must reach a host library (Vulkan, SDL3), it does so through a private NT-style call or a documented "unix call" table in the runtime, listed in `docs/abi.md`. Guest DLLs never `dlopen` anything themselves.
 
 ## 3. Workspace layout
 
 ```
 minwine/
-├─ Cargo.toml        host workspace; [workspace.lints.rust] unsafe_code = "forbid"
+├─ Cargo.toml        host workspace; [workspace.lints.rust] unsafe_code = "forbid" (except §8 #3)
 ├─ xtask/            builds guest-dlls and guest test programs, runs the Wine oracle, CI checks,
 │                    API coverage (api-status, api-ref)
 ├─ api/              reference/ (generated API universe), scope.txt, apiset.txt, status.txt, STATUS.md
@@ -71,17 +73,18 @@ minwine/
 │  ├─ nt-abi/        forbid(unsafe): NtRequest/NtReply enums (host only),
 │  │                 decode (RawCall + GuestMemory -> NtRequest), copy-out of NtReply
 │  ├─ pe/            forbid(unsafe): parse, validate, layout, relocate, import patching on Vec<u8>
-│  ├─ guest-mem/     forbid(unsafe): GuestMemory trait, GuestPtr<T>, Vec mock,
-│  │                 ProcessVmMemory (process_vm_readv/writev through sys)
-│  ├─ broker/        forbid(unsafe): handle table, objects, policy, virtual FS, NT semantics
-│  ├─ gateway/       forbid(unsafe): NtGateway trait, InProcessGateway, RingGateway (M5)
+│  ├─ guest-mem/     GuestMemory trait, GuestPtr<T>, Vec mock; direct guest memory from M8a
+│  │                 (ProcessVmMemory removed)
+│  ├─ broker/        forbid(unsafe): handle table, objects, sync engine, namespace, NT semantics
+│  │                 (becomes the in-process NT layer and is renamed in M8a)
+│  ├─ gateway/       forbid(unsafe): NtGateway trait, InProcessGateway; RingGateway removed in M8a
 │  ├─ loader/        forbid(unsafe): module graph, API set resolution, PEB/TEB/LDR building,
 │  │                 LoadLibrary logic, import thunks. Runs in the guest process.
 │  ├─ runtime/       forbid(unsafe): guest-process runtime: dispatcher, VA manager,
 │  │                 thread bookkeeping. Uses sys for raw operations.
 │  ├─ sys/           UNSAFE (audited): mmap/mprotect (MAP_FIXED_NOREPLACE), arch_prctl(GS),
-│  │                 stacks, gate trampoline, jump to guest, signal handlers, later seccomp/SUD
-│  └─ cli/           forbid(unsafe): `minwine run [--unsandboxed] [--gateway=inproc|ring] app.exe`
+│  │                 stacks, gate trampoline, jump to guest, signal handlers, fault-recovering copy, later SUD
+│  └─ cli/           forbid(unsafe): `minwine run [--prefix DIR] app.exe`
 ├─ guest-dlls/       SEPARATE cargo workspace (target x86_64-pc-windows-gnu, no_std, panic=abort)
 │  ├─ guest-build/   build.rs helper (host): forwarders, import libs, link flags
 │  ├─ guest-common/  entry point, mem intrinsics (global_asm), panic handler, gate call, TEB access
@@ -89,18 +92,19 @@ minwine/
 │  ├─ kernelbase/
 │  ├─ kernel32/      forwarders to kernelbase (exports.def -> .drectve)
 │  ├─ ucrtbase/      M8
-│  └─ vcruntime140/  M8
+│  ├─ vcruntime140/  M8
+│  └─ user32/ ...    M9 onwards
 ├─ fuzz/             SEPARATE cargo workspace on a pinned nightly: cargo-fuzz targets (D23)
 ├─ tests/
 │  ├─ guest-progs/   small test exes (C and Rust), built per section 3.2
 │  ├─ conformance/   golden-output tests
-│  ├─ corpus/        manifest of real programs (from M0; name, source, hash, CRT flavor)
-│  └─ escape/        hostile-guest suite (M9)
-└─ docs/             abi.md (syscall numbers, DLL bases, API set table), seccomp.md,
-                     security invariants, decisions.md
+│  ├─ corpus/        manifest of real console programs (from M0; name, source, hash, CRT flavor)
+│  └─ targets/       target set manifest and scripted runs (§5.2, from M8a)
+└─ docs/             abi.md (syscall numbers, DLL bases, API set table), decisions.md,
+                     targets.md (target-set results, from M11)
 ```
 
-Rule: on the host side, only `sys` may contain `unsafe`. The workspace lint enforces this at compile time. `sys` opts out explicitly, and a CI check fails if any other crate's `Cargo.toml` changes its lint level. `cargo-geiger` runs as an informational report only, because dependencies such as `goblin` contain `unsafe`.
+Rule: on the host side, only `sys` (and from M8a the direct guest-memory module, §8) may contain `unsafe`. The workspace lint enforces this at compile time. Those crates opt out explicitly, and a CI check fails if any other crate's `Cargo.toml` changes its lint level. `cargo-geiger` runs as an informational report only, because dependencies such as `goblin` contain `unsafe`.
 
 ### 3.1 Guest DLL build contract
 
@@ -123,66 +127,51 @@ Rule: on the host side, only `sys` may contain `unsafe`. The workspace lint enfo
   - `crt`: default startup. llvm-mingw links against UCRT, so these import `api-ms-win-crt-*` (from M8).
 - `// output: dll` builds a test DLL (entry `DllMain`, import library `lib<name>.a`) before the programs, and `// link: <libs>` links a program against it; a conformance case's `files =` puts such DLLs next to the exe (M4, D61).
 - `*.cpp` programs build with clang++; until M8 they link libc++, libc++abi and libunwind statically over `tests/guest-progs/cxxrt.h`. Each `tests/guest-progs/<name>.def` becomes an import library `lib<name>.a` first, for exports mingw's libraries lack (M7, D82, D87).
-- Rust guest test programs are added from M8, when a CRT exists.
+- Rust guest test programs are added from M8, when a CRT exists. Third-party PE DLLs (DXVK, vkd3d-proton, FAudio) are not built here: they are pinned upstream binaries fetched by `xtask` with a recorded hash (M9, M10).
 
-## 4. The gateway design
 
-### 4.1 What crosses the boundary
+## 4. NT dispatch
+
+### 4.1 Calls
 
 ```rust
 // nt-types (no_std, shared with guest DLLs)
 #[repr(C)]
 pub struct RawCall { pub nr: u32, pub argc: u32, pub args: [u64; 16] }
-
-// gateway (host only)
-pub struct CallCtx { pub pid: u32, pub tid: u32 }   // set by the gateway from the channel, never from guest data
-
-pub enum Completion { Return(NtStatus), ExitProcess(u32) }
-
-pub trait NtGateway: Send + Sync {
-    fn call(&self, ctx: CallCtx, call: &RawCall) -> Completion;
-}
 ```
 
-- The guest DLLs know only `RawCall` and the gate. An ntdll stub copies its register and stack arguments into a `RawCall` on the guest stack and calls through the gate page. Syscall numbers are our own, stable, and listed in `docs/abi.md`. Calls take at most 16 arguments.
-- Inside the broker the pipeline is: `decode(RawCall, &dyn GuestMemory)` produces an `NtRequest`. This step is the copy-in, and all strings and structs become owned data. Then normalize (canonical NT path, resolved handle object and granted access), then `Policy::check`, then the handler, which returns an `NtReply`. Finally the reply is copied out through `GuestMemory` and the call returns an `NtStatus`.
-- `Completion::ExitProcess` exists because the guest runtime, which owns the threads, performs the exit. The broker records the exit status first.
-- `NtRequest`/`NtReply` never cross a process boundary. The `RingGateway` wire format is the fixed-size `RawCall` plus a status. The decoder is fuzzed from M3.
+- An ntdll stub copies its register and stack arguments into a `RawCall` on the guest stack and calls through the gate page. Syscall numbers are our own, stable, and listed in `docs/abi.md`. Calls take at most 16 arguments.
+- The dispatcher routes every number to its handler in the same process. The existing pipeline (decode into `NtRequest`, handler, `NtReply` copied out) stays as the default because it is tested; it is no longer required to be the only path. A handler may read its arguments straight from guest memory when a benchmark shows the decode costs something real. Unknown numbers return `STATUS_NOT_IMPLEMENTED`.
+- `Completion::ExitProcess` stays: the runtime owns the threads and performs the exit.
+- `CallCtx` (pid, tid) comes from the calling thread's TEB/runtime state.
 
 ### 4.2 Gate page and trampoline
 
-- The guest runtime maps a gate page at a fixed address (recorded in `nt-types`). It holds the address of `sys::gate_entry`, and ntdll stubs call through it.
-- `sys::gate_entry` is `extern "win64"`, so the compiler preserves the Win64 callee-saved registers (RSI, RDI, XMM6 to XMM15, which SysV treats as caller-saved) around the host code. It switches to a per-thread host stack (256 KiB, allocated with the thread), calls the dispatcher, and switches back. This is decided now: host Rust code never runs on the guest stack.
-- The dispatcher routes `Local` numbers to the runtime and `Broker` numbers to `NtGateway`. Unknown numbers return `STATUS_NOT_IMPLEMENTED`.
-- Panics: the gate wraps the dispatcher in `catch_unwind`. A panic terminates the guest process with exit status `STATUS_INTERNAL_ERROR` (0xC00000E5) and logs the panic. Control never returns into guest code after a panic, and unwinding never crosses into guest frames. In phase 2, a broker panic also terminates the guest.
+- The runtime maps a gate page at a fixed address (recorded in `nt-types`). It holds the address of `sys::gate_entry`, and ntdll stubs call through it.
+- `sys::gate_entry` is `extern "win64"`, so the compiler preserves the Win64 callee-saved registers (RSI, RDI, XMM6 to XMM15) around the host code. It switches to a per-thread host stack and calls the dispatcher. Host Rust code never runs on the guest stack.
+- Panics: the gate wraps the dispatcher in `catch_unwind`. A panic terminates the process with `STATUS_INTERNAL_ERROR` (0xC00000E5) and logs the panic. Unwinding never crosses into guest frames.
 
-### 4.3 Constraints that keep the split mechanical
+### 4.3 Guest memory
 
-- **Guest pointers are numbers.** `NtRequest` holds copied-in data and `GuestPtr<T>` output addresses, never references into guest memory.
-- **Copy-in, copy-out.** Arguments are copied out of guest memory exactly once, during decode, and results are written back once at the end. No pointers are kept across calls. In phase 2 the ring slot is guest-writable shared memory, so the broker copies the `RawCall` out of the slot before reading any field.
-- **One production `GuestMemory`:** `process_vm_readv`/`process_vm_writev` against a pid. Phase 1 uses its own pid and phase 2 uses the child's. Faults come back as `STATUS_ACCESS_VIOLATION` instead of crashing the host, and no `unsafe` is needed. In phase 1 the implementation also rejects ranges outside the guest regions recorded by the VA manager, so a guest pointer into host memory fails just as an unmapped pointer would after the split.
-- **No shared Rust state across the boundary.** The broker owns the handle table. The guest holds only integer handles.
-- **Concurrency model (decided now):** each guest thread makes synchronous calls. In phase 1 the broker code runs on the calling guest thread, on its host stack. In phase 2 there is one broker worker thread per guest thread, each with its own ring slot, and the slot identifies the thread. A blocking call blocks only its own worker. Waits use broker-side primitives with timeouts and a per-thread cancellation flag, so process exit interrupts them.
-- **Errors are NTSTATUS values.** Unimplemented calls return `STATUS_NOT_IMPLEMENTED`. Panics follow section 4.2.
+- `GuestMemory` stays as the interface handlers use, so the tested handlers and their `VecMemory` unit tests keep working. The production implementation reads and writes the guest range directly. A bad guest pointer must still become `STATUS_ACCESS_VIOLATION` for the program, not a host crash: the direct copy runs through a fault-recovering copy routine in `sys` (a fault inside it returns an error instead of being fatal), as Windows' kernel does with probes.
+- Handles remain integers into the NT layer's handle table. That is Windows semantics, not a security property, and it keeps `DuplicateHandle`, inheritance and waits honest.
 
-### 4.4 Policy, virtual FS and process environment
+### 4.4 Namespace and process environment
 
-- `Policy::check(&ctx, &req)` runs on the decoded, normalized request (canonical path, resolved handle object), never on raw guest strings. The handler then enforces the same constraint again when it touches the host.
-- Initial namespace:
-  - `C:\Windows\System32\`: read-only view of `target/guest/system32/`.
-  - `C:\app\`: read-only view of the directory containing the exe.
-  - `C:\work\`: a writable per-run host temp dir, which is also the current directory. It is removed on exit unless `--keep` is passed.
-  - Anything else returns `STATUS_OBJECT_PATH_NOT_FOUND`.
-- Path handling covers DOS to NT conversion in kernelbase, `\??\` prefixes, case-insensitive lookup on the host, and the reserved device names `NUL` and `CON` (handled as devices). Alternate data streams (`name:stream`) return `STATUS_OBJECT_NAME_INVALID`.
-- Every host file access is `openat2(root_fd, relative_path, RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS | RESOLVE_NO_MAGICLINKS)`. The broker never builds host paths by string concatenation.
-- The environment block is a fixed minimal set (`PATH`, `SystemRoot`, `TEMP`, `TMP`, `USERPROFILE`, `COMPUTERNAME`, ...) plus `--env K=V`. The host environment is never passed through.
+- Drives map to host directories through a per-user **prefix** (`~/.local/share/minwine/prefix` by default, `--prefix`):
+  - `C:\` is the prefix's `drive_c` (with `Windows\System32` holding our DLLs, `Users\<name>`, `ProgramData`, `Program Files`);
+  - `Z:\` is the host root `/`, as under Wine, so programs can open any file the user can;
+  - the program's own directory is reachable under its real host path through `Z:`, and as the current directory by default.
+- Path handling covers DOS to NT conversion in kernelbase, `\??\` prefixes, case-insensitive lookup on the host (with a per-directory cache for speed), and the reserved device names. Alternate data streams return `STATUS_OBJECT_NAME_INVALID` until a target needs them.
+- The host side opens files with ordinary `openat` relative to cached directory fds. `openat2` with `RESOLVE_BENEATH` is no longer required.
+- The environment block is built from the prefix's defaults (`PATH`, `SystemRoot`, `TEMP`, `USERPROFILE`, `COMPUTERNAME`, ...) plus `--env K=V`; selected host variables (`DISPLAY`, `WAYLAND_DISPLAY`, `XDG_RUNTIME_DIR`, Vulkan and SDL variables) are passed to the runtime for its own host libraries, not into the Windows environment.
 - The command line is built from host argv with quoting compatible with `CommandLineToArgvW`.
-- Std handles are broker file objects wrapping host fds 0, 1 and 2, stored in `RTL_USER_PROCESS_PARAMETERS`. Console calls (`GetConsoleMode` and similar) fail as they would on a redirected handle: there is no console object, and `CON`, `CONIN$` and `CONOUT$` fail as for a process without a console (D57).
-- The emulated Windows version is 10.0.19045. It is used in the PEB, `RtlGetVersion`, and the oracle prefix. `GetVersion(Ex)` and `VerifyVersionInfo` report 6.2.9200, as Windows does for a program without a compatibility manifest (D59).
+- Std handles wrap host fds 0, 1 and 2. A console object (M9) makes `GetConsoleMode`, `WriteConsoleW` and `CONOUT$` work on a terminal; until then console calls behave as on a redirected handle (D57).
+- The emulated Windows version is 10.0.19045, in the PEB, `RtlGetVersion` and the oracle prefix. `GetVersion(Ex)` and `VerifyVersionInfo` report 6.2.9200 without a compatibility manifest (D59), and honour the manifest once manifests are parsed (M9).
 
 ## 5. Milestones
 
-Each milestone has an exit criterion that can be tested automatically. From M5 on, "passes" means it passes under both `--gateway=inproc` and `--gateway=ring`.
+Each milestone has an exit criterion that can be tested automatically. M0 to M7 are history: they were built under the sandbox plan, and their text is kept as built. Where it mentions the broker, the ring, `--unsandboxed` or W^X, rev. 4 supersedes it (D89), and M8a removes or relaxes those parts.
 
 ### M0: Skeleton and tooling (about 1 week)
 **Status: done (2026-10-22).** Exit criterion met; see §10 and decisions D16 to D19.
@@ -237,7 +226,7 @@ Each milestone has an exit criterion that can be tested automatically. From M5 o
 - **Exit:** a `kernel32-only` program using the file, heap, TLS and `LoadLibrary` APIs gives output identical to the Wine reference. A DLL with `DllMain` and a TLS callback loads correctly. A delay-loaded DLL resolves on first call. A program that imports an unused user32 function runs to completion.
 
 ### M5: Process split, functional (2 to 3 weeks)
-**Status: done (2026-10-23).** Exit criterion met; see decisions D67 and D68. `ring` is the default gateway; `cargo xtask conformance` runs every case under both gateways and requires identical results; the CLI tests run under both, plus the crash, signal, slot-corruption and orphan tests. Fatal errors in the child travel in the ring's exit record, and the broker stops serving and kills a child that lingers after its exit is recorded (D67). The microbenchmark is `cargo xtask bench` (D68).
+**Status: done (2026-10-23); superseded by D89.** The split is removed in M8a. Exit criterion met; see decisions D67 and D68. `ring` is the default gateway; `cargo xtask conformance` runs every case under both gateways and requires identical results; the CLI tests run under both, plus the crash, signal, slot-corruption and orphan tests. Fatal errors in the child travel in the ring's exit record, and the broker stops serving and kills a child that lingers after its exit is recorded (D67). The microbenchmark is `cargo xtask bench` (D68).
 
 - `minwine run` forks. The parent becomes the broker; the child sets `PR_SET_PDEATHSIG`, checks its parent, and execs `minwine __guest` with an empty environment and the ring memfd as its only fd, so no broker memory reaches the guest (D63). The broker opens a pidfd for the child (`pidfd_open`) and learns of its exit through it, not through SIGCHLD (D62, D66). The child never opens host files itself: the loader gets the exe and DLL bytes through ordinary broker file requests, subject to policy.
 - `RingGateway`: one page-sized slot per guest thread in a sealed shared memfd, holding request and response sequence futexes, the reply and the `RawCall`, with one broker worker per slot. The broker copies the slot contents once before decoding (D64). The slot identifies the thread; setup data travels in a bootstrap area and one `MinwineProcessStarted` call (D65).
@@ -273,60 +262,73 @@ Designed before starting: D76 to D83.
 - C++ tests link libc++, libc++abi and libunwind statically with a kernel32 shim until M8 (D82).
 - **Exit:** C programs using `__try/__except` and `setjmp/longjmp`, and llvm-mingw C++ programs that throw and catch exceptions, match the oracle.
 
-### M8: C runtime and real-world console programs (4 to 6 weeks)
-- `ucrtbase` subset in Rust, reached through the `api-ms-win-crt-*` API sets: stdio, string, memory, math, locale basics, the `printf` family, `getenv` and exit paths. Also a `vcruntime140` subset: the mem functions, `__C_specific_handler`, `__CxxFrameHandler3`/`4`, `_CxxThrowException`. `msvcrt.dll` and `msvcp140` are built only if the corpus needs them.
-- Grow the corpus started in M0 (`tests/corpus/manifest.txt`) to about 20 programs, all 64-bit console programs that create no child processes and use no network. Record each one's source, hash and CRT flavor.
-- Add dedicated golden tests for floating-point `printf` formatting.
-- Let the logging thunks drive the work list.
-- **Exit:** every corpus program matches its reference output.
 
-### M9: Sandbox hardening (3 to 5 weeks)
-- The child is fully confined **before any guest-controlled byte is parsed**, in this order:
-  1. New user, mount, network and IPC namespaces where available.
-  2. Close all fds except the ring memfd.
-  3. Resource limits: cgroup `memory.max` and `pids.max` where available, otherwise `RLIMIT_AS` (which counts reservations, so set it generously). Also a small `RLIMIT_NOFILE` and `RLIMIT_CORE=0`.
-  4. `PR_SET_NO_NEW_PRIVS`.
-  5. Install the seccomp filter.
-  6. Only then request the exe bytes from the broker.
-- seccomp filter, with default action KILL_PROCESS:
-  - It must never allow filesystem, network, ptrace, process-creation or exec syscalls, nor `io_uring_setup`, `io_uring_enter` or `io_uring_register`: operations submitted through a ring bypass the filter (D62). It must never allow `mmap`/`mprotect` with PROT_WRITE and PROT_EXEC together, or `mmap` of any fd other than the ring memfd. It must never allow `clone` with flags other than thread creation, and `clone3` returns ENOSYS.
-  - Derive the exact allowlist by running the M2 to M8 suite with `SECCOMP_RET_LOG`. Record it in `docs/seccomp.md` together with the pinned glibc version, since glibc can start using new syscalls (`rseq`, `clone3`).
-- Syscall User Dispatch: the gate toggles the selector byte, so any syscall issued from guest code raises SIGSYS and terminates the guest with a defined status. This is for deterministic behavior only, since the selector byte is guest-writable; seccomp is the security layer.
-- Tighten policy: path allowlists, and limits on handles, threads, open files, request size and CPU time (`RLIMIT_CPU` plus a broker timer).
-- Escape suite in `tests/escape/`:
-  - raw syscalls, including Windows syscall numbers that collide with allowed Linux syscall numbers
-  - path traversal: `..`, host symlinks planted in `C:\work` by the harness, `\??\` and device paths, alternate data streams
-  - handle forging: random values, pseudo-handles, reuse of closed handles
-  - oversized and overlapping requests
-  - rewriting the ring slot during a call
-  - `mprotect` to W+X, `mmap` of other fds
-  - opening host files directly
-- The sandbox becomes the default. `--unsandboxed` is no longer required, and the CLI refuses to run if seccomp is unavailable.
-- **Exit:** the full suite passes under the hardened sandbox. Every escape test fails closed: the guest is terminated or gets an error status, the broker is unaffected, and the harness confirms that no host file outside the sandbox root was touched.
+### M8: Single-process runtime, C runtime and benchmarks (5 to 7 weeks)
+Designed before starting: D89 sets the direction; the detailed M8 decisions get their own D entries first.
+
+**M8a: the pivot (first, before any CRT work).**
+- Remove the ring gateway, the guest child, `minwine __guest`, the bootstrap area, `--gateway`, `--unsandboxed` and the both-gateway conformance mode. `minwine run app.exe` runs the program in one process.
+- Turn the broker into the in-process NT layer (rename the crate), drop `ProcessVmMemory` for direct guest memory with fault recovery (§4.3), and drop the `openat2` confinement for the prefix namespace (§4.4).
+- Allow `PAGE_EXECUTE_READWRITE`, W+X image sections and RWX `NtAllocateVirtualMemory`/`NtProtectVirtualMemory`, with correct `NtFlushInstructionCache`. Packed and JIT programs become ordinary cases.
+- Keep every M2 to M7 conformance case green in the single-process runtime, then delete the ring-only tests (slot corruption, orphan, broker-death).
+- **Benchmarks from day one** (§6): `cargo xtask bench` grows a Wine/Proton comparison. Pinned Wine and Proton builds run the same guest benchmark programs on the same host, and the report stores both sides per commit. First set: process start to `main`, trivial NT call, file open/read/close, heap alloc/free, critical section and SRW contention, event ping-pong between threads, `QueryPerformanceCounter`, `printf` throughput (after M8b), and SEH throw/catch.
+
+**M8b: the C runtime.**
+- `ucrtbase` subset in Rust, reached through the `api-ms-win-crt-*` API sets: stdio, string, memory, math, locale basics, the `printf` family, `getenv`, time, threads (`_beginthreadex`) and exit paths. A `vcruntime140` subset: the mem functions, `__C_specific_handler`, `__CxxFrameHandler3`/`4`, `_CxxThrowException`. `msvcp140` and `msvcrt.dll` as the corpus needs them. Dedicated goldens for floating-point formatting.
+- Grow the console corpus (`tests/corpus/manifest.txt`) to about 20 programs. Child processes and networking are no longer excluded from the corpus; those that need them are tagged with the milestone that brings them.
+- Let the logging thunks and `api-status --corpus` drive the work list.
+- **Exit:** every M2 to M7 case passes in the single-process runtime and no ring code is left; every console corpus program without a `needs=` tag matches its reference output; the benchmark report compares every benchmark with Wine and Proton, and the trivial NT call and process start are faster than Wine's.
+
+### M9: Windowing, input, audio and the Win32 breadth around them (8 to 12 weeks)
+- **Windows and messages:** `user32` and the `gdi32` basics over SDL3: window classes, `CreateWindowEx`, the message queue per thread, `PeekMessage`/`GetMessage`/`DispatchMessage`, window procedures, focus, cursor, clipboard text, DPI awareness, display modes and fullscreen, and `MsgWaitForMultipleObjects`. Enough GDI for a window to clear and blit (no full GDI renderer).
+- **Input:** keyboard and mouse messages, raw input, XInput (`xinput1_4`) and DirectInput 8 basics over SDL's gamepad API.
+- **Audio:** `mmdevapi`/WASAPI shared mode over SDL3 audio, XAudio2 through FAudio, `winmm` `waveOut` basics.
+- **What games need around them:** overlapped I/O, I/O completion ports and APCs (`NtQueueApcThread`, alertable waits); the registry (`advapi32`, prefix-backed hives); `CreateProcess` for application child processes (a second minwine process in the same prefix, with handle inheritance and wait); the console object (§4.4); manifests and activation contexts; `shell32`/`shlwapi` known-folder paths; COM basics (`CoInitializeEx`, `CoCreateInstance` for in-process servers, the class factories the audio and input stack needs).
+- **Exit:** a set of SDL-free Win32 test programs (window plus message loop, raw input, XInput, WASAPI tone, XAudio2 through FAudio, overlapped file read with an IOCP, child process with an inherited pipe) match Windows-documented behaviour; at least two target-set programs that need no 3D graphics run to their scripted end state.
+
+### M10: Graphics (8 to 12 weeks)
+- **Vulkan:** our `vulkan-1.dll` (PE) forwards to the host Vulkan loader through the runtime's host-call table, translating `VK_KHR_win32_surface` to the SDL3 window's Vulkan surface. Written from the Vulkan spec, not from `winevulkan`.
+- **DXVK** for D3D9, D3D10, D3D11 and DXGI, loaded unmodified as PE DLLs from a pinned release; **vkd3d-proton** for D3D12, the same way. D3D8 through DXVK's d3d8 when a target needs it.
+- **OpenGL** (`opengl32`, WGL) over the host GL/EGL, only if a target needs it.
+- What these DLLs import from us (`dxgi` helpers they don't provide, `d3dcompiler_47` if a target ships HLSL source, `setupapi`/`cfgmgr32` adapter queries, `dwmapi`, `winmm` timers) is driven by `api-status --corpus` over the DLLs themselves.
+- **Exit:** the DXVK and vkd3d-proton test applications render the expected frames (image comparison with a tolerance); a D3D11 and a D3D12 target-set game reach in-game rendering; frame-time benchmarks against Proton (same DXVK/vkd3d-proton versions) are in the report.
+
+### M11: Game compatibility (open-ended, measured)
+- Work through the target set (§5.2) in rank order. For each title: a scripted run (start, menu, a fixed in-game scene or benchmark mode), a pass/fail state and frame-time statistics against Proton.
+- Typical areas: `NtQuerySystemInformation` breadth, CPU topology, `winhttp`/`ws2_32` networking, `dbghelp`, `bcrypt`/`crypt32` hashing, `setupapi`, `hid`, `dinput`, shader caches, launchers' child processes, raw `syscall` instructions through Syscall User Dispatch.
+- **Exit per release:** the target-set pass count and the Proton comparison are published in `docs/targets.md`; a regression in either blocks the release.
 
 ### 5.1 API coverage (all milestones)
 
 The goal is to account for **every known API**, not just the ones we happen to hit. `docs/api-coverage.md` has the details.
 
 - **Universe:** `api/reference/` lists every x86-64 export of the 1,169 DLLs mingw-w64 knows (98,883 exports) and every NT syscall (473 in 10.0.19045). Generated by `cargo xtask api-ref` from pinned commits.
-- **Plan:** `api/scope.txt` puts each DLL in a tier (`core`/`later`/`out`) and gives each function a target (`M0`..`M9`, `later`, `wontfix`). Anything without one is *unplanned*.
+- **Plan:** `api/scope.txt` puts each DLL in a tier (`core`/`later`/`out`) and gives each function a target (`M0`..`M11`, `later`, `wontfix`; `xtask` accepts M10 and M11 from M8a). Anything without one is *unplanned*.
 - **Reality:** status is derived from `guest-dlls/*/exports.def` and `api/status.txt` (`stub`/`partial`/`implemented`/`tested`). Forwarders and API sets inherit their target's status. Only `tested` counts as done.
 - **Rules:** `api-status --check` runs in CI from M0. Driving core-tier *unplanned* to zero is part of M1; after that `--strict` runs in CI (done at M1, D25). A milestone exits when everything targeting it is `tested` or explicitly moved. Within a milestone, `--corpus` ranks work by how many real programs each missing function blocks.
 
+### 5.2 Target set ("more complete" means this)
+
+"More complete" is never measured against Windows as a whole; it is the pass count over a declared, versioned target set in `tests/targets/manifest.txt` (created in M8a):
+- **Tiers:** `console` (the M8 corpus), `win32` (GUI programs without 3D: editors, tools, 2D SDL/Win32 games), `d3d11`, `d3d12`, `vulkan`, plus `gl` only if added.
+- **Each entry:** name, version and hash, where it is obtained, the tier, the scripted run, the milestone that should make it pass, and the Proton result on the pinned Proton build (the bar to beat).
+- **Selection rules:** 64-bit only; no kernel anti-cheat; prefer titles with a built-in benchmark or deterministic demo mode, and freely obtainable ones (free or open-source Windows builds) so CI can run them; paid titles are allowed for local runs and marked `local-only`.
+- The first list is chosen with the user and recorded in a D entry before M8a ends; it grows only through D entries, so the pass rate is comparable across releases.
+
 ### Later (not scheduled)
-Networking (`ws2_32`, always brokered), registry subset (`advapi32`), child processes, GUI services (`user32`/`gdi32` as a brokered service), 32-bit guests, installers, then graphics and the DXVK work. If overlapped I/O and completion ports are ever taken on, the broker backs them with io_uring behind a runtime probe and keeps the synchronous path (D62).
+32-bit guests (WoW64), .NET, installers (NSIS, Inno Setup, MSI), video playback (Media Foundation, through a permissive decoder stack), printing, full GDI rendering, a native D3D-to-Vulkan path of our own if DXVK/vkd3d-proton ever limit performance, and an optional external isolation mode (a container or Landlock wrapper around the whole process, never an internal split).
 
-## 6. Testing strategy
+## 6. Testing and measurement
 
-1. **Unit tests against the `GuestMemory` mock:** every broker handler runs without any native code. This includes malicious-argument tests from M3: every new handler adds at least one (null, huge length, overlapping pointers, bad handle, wrong object type).
-2. **Golden tests:** the same exe is run once under the pinned Wine oracle (section M0) to record stdout, stderr, the exit code and file effects. Our output must match: `cargo xtask conformance` runs every case whose `since` milestone is done (from M2, D34).
-3. **Fuzzing:** the `pe` parser (from M1, `pe_parse`), the `RawCall` decoders over mock memory (from M3, `nt_decode`), and path normalization. Time-boxed in CI, longer nightly.
-4. **Dual gateway (from M5):** every test runs in-process and over the ring.
-5. **Escape tests (M9):** the hostile-guest suite.
-6. **Flakiness:** concurrency tests run in loops in CI.
-7. **Performance:** a microbenchmark of a trivial call, in-process and from M5 over `RingGateway`, tracked per commit.
-8. **Build checks:** guest DLL import and export tables, `unsafe` confinement, and lint levels on every crate.
-9. **API coverage:** `cargo xtask api-status --check` (and `--strict` once the core tier is fully planned).
+1. **Unit tests against the `GuestMemory` mock:** NT layer handlers run without native code. Edge-case argument tests (null, huge length, bad or stale handle, wrong object type) stay, because Windows returns defined errors for them; they are correctness tests now, not escape tests.
+2. **Golden tests:** the same exe runs under the pinned Wine oracle to record stdout, stderr, the exit code and file effects; `cargo xtask conformance` compares. Where Wine and Windows disagree, a self-checking case follows Windows (D49).
+3. **Rendered output (from M10):** frame captures compared with references within a tolerance.
+4. **Target set (from M8a):** scripted runs of `tests/targets/manifest.txt`, reported per tier.
+5. **Benchmarks against Wine and Proton (from M8a):** `cargo xtask bench` runs each guest benchmark under minwine, the pinned Wine and the pinned Proton (through `umu`/the Proton script, no Steam needed) on the same host, several runs each, and reports medians and spread. Microbenchmarks first, then startup time, then frame-time percentiles for the target set. Results are stored per commit; a slowdown beyond the noise band is a CI failure for microbenchmarks and a report for games. Benchmark hosts and driver versions are recorded with the results.
+6. **Fuzzing:** the `pe` parser and the `RawCall` decoders stay fuzzed; they guard against crashes on malformed real-world input.
+7. **Flakiness:** concurrency tests run in loops in CI.
+8. **Build checks:** guest DLL import and export tables, `unsafe` confinement, and lint levels.
+9. **API coverage:** `cargo xtask api-status --check` and `--strict`.
 
 ## 7. Reference notes
 
@@ -338,32 +340,29 @@ Verify all offsets against the `phnt` headers before relying on them.
 
 **Useful references:** Windows Internals (books), `phnt` headers, ReactOS source (an alternate implementation to compare against), Wine's `ntdll` tests as a source of documented edge-case behavior (read for behavior, don't copy code), Geoff Chappell's structure notes.
 
-## 8. Security invariants (keep this list short and enforced)
 
-1. Guest-supplied values are never trusted. The broker validates lengths, alignment, handle types and access rights. `CallCtx` comes from the channel, never from guest data.
-2. Arguments are copied once, including the `RawCall` from the ring slot. There is no TOCTOU on guest memory.
-3. No W+X mappings. The VA manager enforces this from M2 and seccomp from M9.
-4. The guest holds integer handles only. Handle values are not host file descriptors.
-5. All resource use is bounded. The kernel enforces bounds for resources the guest process controls (memory, threads), and the broker enforces them for broker objects (handles, files, request size).
-6. On the host, `unsafe` exists only in `sys`. In guest DLLs it is confined to each DLL's `ptr` module, which is outside the TCB. Every block has a `// SAFETY:` comment.
-7. Unimplemented functionality fails closed. An unknown syscall returns `STATUS_NOT_IMPLEMENTED`, a missing static import terminates through its thunk, and `GetProcAddress` returns NULL.
-8. The broker never parses PE images or any other guest-supplied format beyond the `RawCall` decoder.
-9. Host files are accessed only through `openat2` beneath the sandbox root. Host paths are never built by string concatenation.
-10. A broker panic terminates the guest. Guest code never resumes after it.
-11. From M9, the guest process is fully confined before it parses any guest-controlled bytes.
+## 8. Engineering invariants (keep this list short and enforced)
+
+1. **Windows semantics for bad arguments.** Handlers validate lengths, alignment, handle types and access masks because Windows does and programs depend on the error codes, not to contain a hostile guest.
+2. **A bad guest pointer is an exception or an error status, never a host crash** (§4.3).
+3. **`unsafe` is confined and documented.** Host side: `crates/sys` and the direct guest-memory module named in the M8a D entry, nothing else; every block has a `// SAFETY:` comment. Guest DLLs: `ptr.rs`, `imports.rs`, and `rt.rs`/`intrinsics.rs` in guest-common. The workspace lint and `check-guest-unsafe` enforce it.
+4. **Fail visibly.** Unknown syscalls return `STATUS_NOT_IMPLEMENTED`; missing static imports get logging thunks; `GetProcAddress` returns NULL for what we don't export. A success stub exists only as a recorded `stub` with a reason (§1).
+5. **No Wine code, DLLs or Wine-derived data.** Reused components are permissively licensed (or LGPL used as unmodified separate DLLs), pinned, and each has a D entry.
+6. **A host panic terminates the process**, and unwinding never crosses into guest frames.
+7. **Performance claims come from the benchmark suite.** No optimization lands without a before/after number, and no "faster than Wine" claim without the comparison report.
 
 ## 9. Risks and open questions
 
 | Risk / question | Mitigation or next step |
 |---|---|
-| Win64 ABI details at the gate (alignment, shadow space, callee-saved XMM registers) | `extern "win64"` gate. Stub tests with randomized argument counts that check the preserved registers. |
-| Cost of a syscall per guest-memory copy with `process_vm_*` | Benchmark from M3. If needed, batch copy-in per call or move to a shared-mapping design later, keeping the same trait. |
-| Yama `ptrace_scope` of 2 or 3 blocks `process_vm_*` | Checked at startup. Document the fallback (shared memfd-backed guest memory) as a future decision. |
-| Large CRT surface and exact `printf` float formatting | Fixed corpus, logging thunks, dedicated formatting goldens. |
-| Spec drift from real NT behavior, and Wine differing from Windows | Golden tests plus reading Wine and ReactOS for edge cases. Record known Wine and Windows differences in `docs/`. |
-| seccomp allowlist drifting with glibc versions (`rseq`, `clone3`) | Pin glibc in CI, keep `clone3` returning ENOSYS, regenerate the allowlist with `SECCOMP_RET_LOG`. |
-| W^X breaks JIT and packed programs | Explicit non-goal. Revisit with fault-driven W/X toggling if real targets need it. |
-| Licensing | All code is original. Wine and ReactOS are references for behavior only. |
+| Removing the ring breaks assumptions in tested code (thread identity from the slot, exit through the exit record) | M8a keeps every M2 to M7 case green before deleting ring code; D-entries record each replaced mechanism. |
+| Direct guest memory faults inside host code | Fault-recovering copy routine in `sys` with its own tests; handlers keep using `GuestMemory`. |
+| User32/GDI semantics are vast | Scope by target set and `api-status --corpus`; SDL3 for the platform layer, no full GDI renderer. |
+| DXVK/vkd3d-proton expect Wine-like behaviour in places (DXGI, `setupapi`, window and swapchain interaction) | Read their source for what they call (they are permissive, and reading is allowed); test their own test apps first. |
+| LGPL obligations for vkd3d-proton | Ship unmodified upstream DLLs separately, with license text and source pointer; record in its D entry. |
+| Being faster than Wine is not a given (Wine is mature, Proton has fsync/ntsync) | Benchmarks from M8a so we learn early; use `/dev/ntsync` where available (the sync engine is already modelled on it, D69). |
+| Spec drift from real NT behaviour, and Wine differing from Windows | Golden tests plus self-checking cases that follow Windows. |
+| Licensing | All our code is original. Wine and ReactOS are references for behaviour only. |
 
 ## 10. First week checklist
 
