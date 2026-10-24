@@ -248,9 +248,11 @@ user address (D42).
   a general-protection fault reports address `~0`, or
   `STATUS_PRIVILEGED_INSTRUCTION` for `hlt`, `cli`, `sti`, `in`, `out`,
   `ins`, `outs` and `0F 00/01/06-09/20-23/30/32/35`. SIGILL:
-  `STATUS_ILLEGAL_INSTRUCTION`. SIGFPE by `si_code`: 1 divide by zero
-  (also for the `INT_MIN / -1` overflow: Linux does not tell them apart),
-  2 integer overflow, 3 to 7 the `STATUS_FLOAT_*` codes, 8 array bounds.
+  `STATUS_ILLEGAL_INSTRUCTION`. SIGFPE by `si_code`: 1 (`#DE`) integer
+  overflow when the faulting `div`/`idiv`'s divisor is nonzero
+  (`INT_MIN / -1`, a quotient too large), divide by zero when it is zero
+  or cannot be read (D85), 2 integer overflow, 3 to 7 the
+  `STATUS_FLOAT_*` codes, 8 array bounds.
   `int3`: `STATUS_BREAKPOINT` at the `int3` itself (the context's RIP too),
   one parameter, 0. The trap flag: `STATUS_SINGLE_STEP`, TF cleared in the
   context.

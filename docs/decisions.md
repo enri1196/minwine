@@ -1017,7 +1017,7 @@ The reason goes into the exit record's message, and `fault_line` prints it.
 
 - **Floating-point state.** The `CONTEXT`'s `FltSave` is the kernel's FXSAVE image with its last 96 bytes zeroed: Linux keeps its XSAVE magic there, and Windows keeps that part reserved. The handler resets the x87 control word and MXCSR in the signal frame. When the frame carries an XSAVE header, it also sets the x87 and SSE bits of `xstate_bv`, or `XRSTOR` would load their init state (control word 0x37F) instead of 0x27F.
 - **Segments** in the `CONTEXT` are Windows' values: CS 0x33, SS, DS, ES and GS 0x2B, FS 0x53.
-- **Integer overflow.** `INT_MIN / -1` raises `#DE`, which Linux reports as `FPE_INTDIV`, the same as a division by zero. Windows reports `STATUS_INTEGER_OVERFLOW`, minwine `STATUS_INTEGER_DIVIDE_BY_ZERO`. The pinned Wine does the same as minwine, so no case covers it. Telling the two apart would mean decoding the divisor's operand.
+- **Integer overflow.** `INT_MIN / -1`, and any quotient too large for its destination, raises `#DE`, which Linux reports as `FPE_INTDIV`, the same as a division by zero. Windows reports `STATUS_INTEGER_OVERFLOW` for it; the pinned Wine reports `STATUS_INTEGER_DIVIDE_BY_ZERO`. minwine decodes the faulting `div` or `idiv` (`F6`/`F7` `/6` `/7`, with prefixes, REX, ModRM, SIB, displacements and RIP-relative operands, 15 bytes at most) and reads its divisor: a register from the signal context, or memory through the handler's guarded fetch. A nonzero divisor is `STATUS_INTEGER_OVERFLOW`, zero `STATUS_INTEGER_DIVIDE_BY_ZERO`. Only the operand size counts (`div cl` with ECX = 0x100 divides by zero). A memory divisor is read only inside the guest range; a GS override adds the GS base (`arch_prctl`), and an FS override, the host's TLS, is not followed. When the divisor cannot be read, the fault stays a division by zero, as before. Another thread may change a memory divisor between the fault and the read; the code then follows the value read. Wine disagrees, so `m7_selfcheck` checks it (D87).
 - **Arming.** The runtime looks up `KiUserExceptionDispatcher` together with `RtlUserThreadStart` and arms each guest thread (the main one and every spawned one) with it and its guard page `[DeallocationStack, DeallocationStack + 4096)`.
 
 ## D86. The dispatcher and unwinder as built (M7)
@@ -1047,10 +1047,11 @@ Refines D82.
   - `null_deref` keeps its golden.
 - **Where the pinned Wine differs from Windows**, `m7_selfcheck` checks Windows' behaviour:
   - Wine never calls vectored continue handlers;
-  - Wine does not chain the continued record to `STATUS_NONCONTINUABLE_EXCEPTION`.
+  - Wine does not chain the continued record to `STATUS_NONCONTINUABLE_EXCEPTION`;
+  - Wine reports every divide error as `STATUS_INTEGER_DIVIDE_BY_ZERO`, where Windows reports `STATUS_INTEGER_OVERFLOW` for a nonzero divisor (D85). The self-check divides `INT_MIN` by -1 with the divisor in a register and in memory, overflows an unsigned quotient, and divides by a zero byte register (ECX = 0x100) and a zero in memory.
 
   The self-check also checks the non-goals: another thread's context fails closed with `ERROR_INVALID_FUNCTION`, debug registers read as zero, and setting one is `ERROR_NOT_SUPPORTED`.
-- **Not covered by a case.** Stack overflow has no case: the pinned Wine exits with 1 and prints nothing, Windows would dispatch it, and minwine ends the process with `STATUS_STACK_OVERFLOW` (D76). Integer overflow has none either (D85).
+- **Not covered by a case.** Stack overflow has no case: the pinned Wine exits with 1 and prints nothing, Windows would dispatch it, and minwine ends the process with `STATUS_STACK_OVERFLOW` (D76).
 
 ## D88. M7 scope as built, and M7 done (M7)
 
@@ -1069,7 +1070,6 @@ Answered by the user while M7 was built.
   - kernel32 forwards the vectored handlers and the `Rtl*` names to ntdll, and the Win7-era `*ExtendedContext`/`*ExtendedFeature*` names to ntdll's `Rtl*`, as Windows 10 does.
 - **Left for later**, each a place where minwine could match Windows more closely:
   - dispatching stack overflow (D76);
-  - telling integer overflow from division by zero (D85);
   - AVX state (`CONTEXT_XSTATE`, D83);
   - catching exceptions in `DllMain` (D79);
   - another thread's context (a non-goal, D78).

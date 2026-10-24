@@ -21,7 +21,8 @@
 //! A thread asked to park (D72) that faults parks instead.
 //!
 //! The handler is async-signal-safe: no allocation and no locks; it reads
-//! thread-locals, writes memory, and calls only `write(2)` and `_exit(2)`.
+//! thread-locals, writes memory, and calls only `write(2)`, `_exit(2)` and,
+//! for a division fault, `arch_prctl(2)` (the GS base).
 
 use std::cell::Cell;
 use std::io;
@@ -58,6 +59,8 @@ const SIGINFO_CODE: usize = 8;
 const SIGINFO_ADDR: usize = 16;
 /// `SI_KERNEL`: a general-protection fault, or `int3`.
 const SI_KERNEL: i32 = 0x80;
+/// `FPE_INTDIV`: `#DE`, raised by `div` and `idiv`.
+const FPE_INTDIV: i32 = 1;
 const TRAP_TRACE: i32 = 2;
 const TRAP_HWBKPT: i32 = 4;
 
@@ -90,6 +93,26 @@ mod reg {
     pub const TRAPNO: usize = 20;
     pub const COUNT: usize = 23;
 }
+/// The general registers in encoding order (ModRM, SIB, REX; also the
+/// `CONTEXT`'s order): RAX, RCX, RDX, RBX, RSP, RBP, RSI, RDI, R8 to R15.
+const GPR: [usize; 16] = [
+    reg::RAX,
+    reg::RCX,
+    reg::RDX,
+    reg::RBX,
+    reg::RSP,
+    reg::RBP,
+    reg::RSI,
+    reg::RDI,
+    reg::R8,
+    reg::R9,
+    reg::R10,
+    reg::R11,
+    reg::R12,
+    reg::R13,
+    reg::R14,
+    reg::R15,
+];
 /// The page-fault vector, and the error code's write and instruction-fetch
 /// bits.
 const TRAP_PAGE_FAULT: u64 = 14;
@@ -312,14 +335,128 @@ fn is_fast_fail(rip: u64, mut fetch: impl FnMut(u64) -> u8) -> bool {
     fetch(rip) == 0xCD && fetch(rip.wrapping_add(1)) == 0x29
 }
 
+/// The next instruction byte at `*at`, or `None` at `end`.
+fn next_byte(fetch: &mut impl FnMut(u64) -> u8, at: &mut u64, end: u64) -> Option<u8> {
+    if *at == end {
+        return None;
+    }
+    let b = fetch(*at);
+    *at = at.wrapping_add(1);
+    Some(b)
+}
+
+/// The divisor of the `div` or `idiv` (`F6 /6 /7`, `F7 /6 /7`) at RIP,
+/// zero-extended from its operand size: a register, or memory in the guest
+/// range. `None` when the instruction is something else or the operand is
+/// out of reach (FS, GS without a base, outside the guest range). `fetch`
+/// reads instruction bytes and the memory operand; `gs` is the GS base.
+fn divisor(g: &[u64; reg::COUNT], gs: Option<u64>, mut fetch: impl FnMut(u64) -> u8) -> Option<u64> {
+    let rip = g[reg::RIP];
+    // An instruction is at most 15 bytes long.
+    let end = rip.wrapping_add(15);
+    let mut at = rip;
+    let (mut op16, mut addr32, mut seg, mut rex) = (false, false, 0u8, 0u8);
+    let op = loop {
+        let b = next_byte(&mut fetch, &mut at, end)?;
+        match b {
+            0x40..=0x4F => {
+                rex = b;
+                continue;
+            }
+            0x66 => op16 = true,
+            0x67 => addr32 = true,
+            0x64 | 0x65 => seg = b,
+            // ES, CS, SS and DS overrides are ignored in 64-bit mode.
+            0x26 | 0x2E | 0x36 | 0x3E | 0xF0 | 0xF2 | 0xF3 => {}
+            _ => break b,
+        }
+        // A REX prefix counts only right before the opcode.
+        rex = 0;
+    };
+    let (rex_w, rex_x, rex_b) = (rex & 8 != 0, (rex & 2) << 2, (rex & 1) << 3);
+    let size: u64 = match op {
+        0xF6 => 1,
+        0xF7 if rex_w => 8,
+        0xF7 if op16 => 2,
+        0xF7 => 4,
+        _ => return None,
+    };
+    let modrm = next_byte(&mut fetch, &mut at, end)?;
+    // The reg field is the opcode extension (REX.R does not apply): /6 div,
+    // /7 idiv.
+    if (modrm >> 3) & 7 < 6 {
+        return None;
+    }
+    let (md, rm) = (modrm >> 6, modrm & 7);
+    let value = if md == 3 {
+        let r = usize::from(rm | rex_b);
+        if size == 1 && rex == 0 && r >= 4 {
+            // AH, CH, DH, BH; with any REX, SPL, BPL, SIL, DIL.
+            g[GPR[r - 4]] >> 8
+        } else {
+            g[GPR[r]]
+        }
+    } else {
+        let mut ea = 0u64;
+        let mut disp_size = [0, 1, 4][usize::from(md)];
+        let mut rip_relative = false;
+        if rm == 4 {
+            let sib = next_byte(&mut fetch, &mut at, end)?;
+            let (scale, index, base) = (sib >> 6, (sib >> 3) & 7 | rex_x, sib & 7);
+            if index != 4 {
+                ea = g[GPR[usize::from(index)]] << scale;
+            }
+            if base == 5 && md == 0 {
+                disp_size = 4;
+            } else {
+                ea = ea.wrapping_add(g[GPR[usize::from(base | rex_b)]]);
+            }
+        } else if rm == 5 && md == 0 {
+            rip_relative = true;
+            disp_size = 4;
+        } else {
+            ea = g[GPR[usize::from(rm | rex_b)]];
+        }
+        let mut disp = 0u64;
+        for i in 0..disp_size {
+            disp |= u64::from(next_byte(&mut fetch, &mut at, end)?) << (8 * i);
+        }
+        let disp = match disp_size {
+            1 => disp as u8 as i8 as u64,
+            4 => disp as u32 as i32 as u64,
+            _ => 0,
+        };
+        ea = ea.wrapping_add(disp);
+        if rip_relative {
+            // No immediate follows, so `at` is the next instruction.
+            ea = ea.wrapping_add(at);
+        }
+        if addr32 {
+            ea &= 0xFFFF_FFFF;
+        }
+        match seg {
+            0x64 => return None,
+            0x65 => ea = ea.wrapping_add(gs?),
+            _ => {}
+        }
+        if ea < GUEST_START || ea.checked_add(size)? > GUEST_END {
+            return None;
+        }
+        (0..size).fold(0, |v, i| v | u64::from(fetch(ea + i)) << (8 * i))
+    };
+    Some(value & (u64::MAX >> (64 - 8 * size)))
+}
+
 /// The exception for a fault, or `None` for `__fastfail`, which no handler
 /// may see. `fetch` reads instruction bytes (only for a general-protection
-/// fault).
+/// fault) and a `div`'s memory divisor; `gs` is the GS base (only needed
+/// for `#DE`).
 fn classify(
     sig: i32,
     si_code: i32,
     addr: u64,
     g: &[u64; reg::COUNT],
+    gs: Option<u64>,
     fetch: impl FnMut(u64) -> u8,
 ) -> Option<Exception> {
     let rip = g[reg::RIP];
@@ -354,6 +491,13 @@ fn classify(
         SIGILL => e.code = STATUS_ILLEGAL_INSTRUCTION,
         SIGFPE => {
             e.code = match si_code {
+                // `#DE` is a zero divisor or a quotient too large for the
+                // destination (`INT_MIN / -1`), which Linux does not tell
+                // apart: the divisor does (D85).
+                FPE_INTDIV => match divisor(g, gs, fetch) {
+                    Some(d) if d != 0 => NtStatus::INTEGER_OVERFLOW,
+                    _ => NtStatus::INTEGER_DIVIDE_BY_ZERO,
+                },
                 2 => NtStatus::INTEGER_OVERFLOW,
                 3 => NtStatus::FLOAT_DIVIDE_BY_ZERO,
                 4 => NtStatus::FLOAT_OVERFLOW,
@@ -408,27 +552,8 @@ fn build_frame(e: &Exception, g: &[u64; reg::COUNT], fx: Option<&[u8; xsa::SIZE]
         eflags &= !cx::EFLAGS_TF;
     }
     put32(c, cx::EFLAGS, eflags);
-    // The general registers in Win64 order (RAX, RCX, RDX, RBX, RSP, RBP,
-    // RSI, RDI, R8 to R15).
-    let order = [
-        reg::RAX,
-        reg::RCX,
-        reg::RDX,
-        reg::RBX,
-        reg::RSP,
-        reg::RBP,
-        reg::RSI,
-        reg::RDI,
-        reg::R8,
-        reg::R9,
-        reg::R10,
-        reg::R11,
-        reg::R12,
-        reg::R13,
-        reg::R14,
-        reg::R15,
-    ];
-    for (n, r) in order.into_iter().enumerate() {
+    // The general registers in Win64 order, which is the encoding's.
+    for (n, r) in GPR.into_iter().enumerate() {
         put64(c, cx::RAX + 8 * n, g[r]);
     }
     put64(c, cx::RIP, e.address);
@@ -513,11 +638,13 @@ extern "C" fn on_fault(sig: i32, info: *mut core::ffi::c_void, uc: *mut core::ff
     // nested one.
     DELIVERING.with(|d| d.set(Some(First { sig, code, rip, addr })));
     let fetch = |at: u64| {
-        // SAFETY: the faulting instruction was fetched from `at`; if it is
-        // no longer readable, the fault is a nested one and fatal.
+        // SAFETY: the faulting instruction was fetched from `at`, or its
+        // memory operand read from it (a guest address); if it is no longer
+        // readable, the fault is a nested one and fatal.
         unsafe { (at as *const u8).read_volatile() }
     };
-    let Some(e) = classify(sig, si_code, addr, &g, fetch) else {
+    let gs = if sig == SIGFPE && si_code == FPE_INTDIV { crate::thread::gs_base().ok() } else { None };
+    let Some(e) = classify(sig, si_code, addr, &g, gs, fetch) else {
         fatal(sig, NtStatus::STACK_BUFFER_OVERRUN.to_raw(), rip, addr, b"fast fail");
     };
     DELIVERING.with(|d| d.set(Some(First { sig, code: e.code, rip, addr })));

@@ -58,13 +58,13 @@ fn page_faults_report_the_access_and_the_address() {
     g[reg::TRAPNO] = TRAP_PAGE_FAULT;
     for (err, kind) in [(0x4, 0), (0x6, 1), (0x14, 8), (0x15, 8)] {
         g[reg::ERR] = err;
-        let e = classify(SIGSEGV, 1, 0x1234, &g, no_code).unwrap();
+        let e = classify(SIGSEGV, 1, 0x1234, &g, None, no_code).unwrap();
         assert_eq!((e.code, e.address, e.nparams, e.params), (0xC000_0005, RIP, 2, [kind, 0x1234]), "err {err:#x}");
     }
     // Not a page fault: the error code means nothing.
     g[reg::TRAPNO] = 17;
     g[reg::ERR] = 0x6;
-    let e = classify(SIGBUS, 1, 0x99, &g, no_code).unwrap();
+    let e = classify(SIGBUS, 1, 0x99, &g, None, no_code).unwrap();
     assert_eq!(e.params, [0, 0x99]);
 }
 
@@ -87,30 +87,29 @@ fn general_protection_faults_decode_the_instruction() {
         &[0x0F, 0x01, 0xD0],
         &[0x0F, 0x09],
     ] {
-        let e = classify(SIGSEGV, SI_KERNEL, 0, &g, code(bytes)).unwrap();
+        let e = classify(SIGSEGV, SI_KERNEL, 0, &g, None, code(bytes)).unwrap();
         assert_eq!((e.code, e.nparams), (priv_, 0), "{bytes:02X?}");
     }
     // Anything else is an access violation at an unknown address.
     for bytes in [&[0x8B, 0x00][..], &[0x0F, 0x0B], &[0xCD, 0x2E], &[0x48, 0x0F, 0x05]] {
-        let e = classify(SIGSEGV, SI_KERNEL, 0, &g, code(bytes)).unwrap();
+        let e = classify(SIGSEGV, SI_KERNEL, 0, &g, None, code(bytes)).unwrap();
         assert_eq!((e.code, e.nparams, e.params), (0xC000_0005, 2, [0, u64::MAX]), "{bytes:02X?}");
     }
     // More prefixes than an instruction can hold stop the decoder.
-    let e = classify(SIGSEGV, SI_KERNEL, 0, &g, code(&[0x66; 15])).unwrap();
+    let e = classify(SIGSEGV, SI_KERNEL, 0, &g, None, code(&[0x66; 15])).unwrap();
     assert_eq!(e.code, 0xC000_0005);
 }
 
 #[test]
 fn fast_fail_is_not_an_exception() {
-    assert_eq!(classify(SIGSEGV, SI_KERNEL, 0, &regs(), code(&[0xCD, 0x29])), None);
+    assert_eq!(classify(SIGSEGV, SI_KERNEL, 0, &regs(), None, code(&[0xCD, 0x29])), None);
 }
 
 #[test]
 fn other_signals_map_by_code() {
     let g = regs();
-    assert_eq!(classify(SIGILL, 2, 0, &g, no_code).unwrap().code, 0xC000_001D);
+    assert_eq!(classify(SIGILL, 2, 0, &g, None, no_code).unwrap().code, 0xC000_001D);
     for (c, want) in [
-        (1, 0xC000_0094),
         (2, 0xC000_0095),
         (3, 0xC000_008E),
         (4, 0xC000_0091),
@@ -119,13 +118,188 @@ fn other_signals_map_by_code() {
         (7, 0xC000_0090),
         (8, 0xC000_008C),
     ] {
-        let e = classify(SIGFPE, c, 0, &g, no_code).unwrap();
+        let e = classify(SIGFPE, c, 0, &g, None, no_code).unwrap();
         assert_eq!((e.code, e.address, e.nparams), (want, RIP, 0), "si_code {c}");
     }
-    let e = classify(SIGTRAP, SI_KERNEL, 0, &g, no_code).unwrap();
+    let e = classify(SIGTRAP, SI_KERNEL, 0, &g, None, no_code).unwrap();
     assert_eq!((e.code, e.address, e.nparams, e.params, e.clear_tf), (0x8000_0003, RIP - 1, 1, [0, 0], false));
-    let e = classify(SIGTRAP, TRAP_TRACE, 0, &g, no_code).unwrap();
+    let e = classify(SIGTRAP, TRAP_TRACE, 0, &g, None, no_code).unwrap();
     assert_eq!((e.code, e.address, e.nparams, e.clear_tf), (0x8000_0004, RIP, 0, true));
+}
+
+/// Guest memory for divisors: below 4 GiB (for 0x67) and within 2 GiB of
+/// `RIP` (for RIP-relative operands).
+const DATA: u64 = 0xF000_0000;
+
+/// Instruction bytes at `RIP`, and `data` at `DATA`.
+fn code_and_data(bytes: &'static [u8], data: &'static [u8]) -> impl FnMut(u64) -> u8 {
+    let mut code = code(bytes);
+    move |at| match at.checked_sub(DATA) {
+        Some(i) if i < data.len() as u64 => data[i as usize],
+        _ => code(at),
+    }
+}
+
+const DIVISOR: &[u8] = &[0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88];
+
+#[test]
+fn register_divisors_have_every_operand_size() {
+    let mut g = regs();
+    g[reg::RAX] = 0x1111_2222_3333_4455;
+    g[reg::RCX] = 0x8877_6655_4433_2211;
+    g[reg::RSP] = 0x0000_0000_0020_ab00;
+    g[reg::RDI] = 0x0000_0000_0000_9966;
+    g[reg::R8] = 0xFFFF_FFFF_FFFF_FF01;
+    g[reg::R15] = 0x0123_4567_89AB_CDEF;
+    for (bytes, want) in [
+        // div cl, idiv cl, div ah (no REX), div spl, div dil, div r8b.
+        (&[0xF6, 0xF1][..], 0x11),
+        (&[0xF6, 0xF9], 0x11),
+        (&[0xF6, 0xF4], 0x44),
+        (&[0x40, 0xF6, 0xF4], 0x00),
+        (&[0x40, 0xF6, 0xF7], 0x66),
+        (&[0x41, 0xF6, 0xF0], 0x01),
+        // div cx, div ecx, idiv rcx, idiv r15, div r8d.
+        (&[0x66, 0xF7, 0xF1], 0x2211),
+        (&[0xF7, 0xF1], 0x4433_2211),
+        (&[0x48, 0xF7, 0xF9], 0x8877_6655_4433_2211),
+        (&[0x49, 0xF7, 0xFF], 0x0123_4567_89AB_CDEF),
+        (&[0x41, 0xF7, 0xF0], 0xFFFF_FF01),
+        // REX.R does not change the opcode extension.
+        (&[0x44, 0xF7, 0xF1], 0x4433_2211),
+    ] {
+        assert_eq!(divisor(&g, None, code(bytes)), Some(want), "{bytes:02X?}");
+    }
+}
+
+/// `div cx` after `n` 0x66 prefixes.
+fn div_cx_after(n: usize) -> &'static [u8] {
+    let mut v = vec![0x66; n];
+    v.extend([0xF7, 0xF1]);
+    v.leak()
+}
+
+#[test]
+fn prefixes_change_the_operand_size_only_by_the_rules() {
+    let mut g = regs();
+    g[reg::RCX] = 0x8877_6655_4433_2211;
+    for (bytes, want) in [
+        // REX.W wins over 0x66.
+        (&[0x66, 0x48, 0xF7, 0xF1][..], Some(0x8877_6655_4433_2211)),
+        // A REX prefix before another prefix is ignored.
+        (&[0x48, 0x66, 0xF7, 0xF1], Some(0x2211)),
+        (&[0x48, 0xF2, 0xF7, 0xF1], Some(0x4433_2211)),
+        // Ignored prefixes: segment overrides on a register, LOCK, REP.
+        (&[0x2E, 0x3E, 0xF3, 0xF7, 0xF1], Some(0x4433_2211)),
+        (&[0x64, 0xF7, 0xF1], Some(0x4433_2211)),
+        // 15 bytes at most.
+        (div_cx_after(14), None),
+        (&[0x66; 15], None),
+        // Not a division: mul ecx, neg ecx, imul ecx, test ecx, nop.
+        (&[0xF7, 0xE1], None),
+        (&[0xF7, 0xD9], None),
+        (&[0xF7, 0xE9], None),
+        (&[0xF7, 0xC1, 0, 0, 0, 0], None),
+        (&[0x90], None),
+    ] {
+        assert_eq!(divisor(&g, None, code(bytes)), want, "{bytes:02X?}");
+    }
+    // 13 prefixes still fit.
+    assert_eq!(divisor(&g, None, code(div_cx_after(13))), Some(0x2211));
+}
+
+#[test]
+fn memory_divisors_decode_every_addressing_form() {
+    let mut g = regs();
+    g[reg::RAX] = DATA - 0x100 - 8 * 3;
+    g[reg::RCX] = 3;
+    g[reg::RSP] = DATA;
+    g[reg::RBP] = DATA - 0x10;
+    g[reg::RDX] = DATA - 4;
+    g[reg::RSI] = 0xFFFF_FFFF_0000_0000 | DATA;
+    g[reg::R12] = DATA;
+    g[reg::R13] = DATA + 0x10;
+    // div dword [rip + rel32]: relative to the next instruction.
+    let rel = DATA.wrapping_sub(RIP + 6) as u32;
+    let rip_relative: &'static [u8] = Vec::leak([&[0xF7, 0x35][..], &rel.to_le_bytes()].concat());
+    for (bytes, want) in [
+        // div dword [rsp], [rsp + 0] (disp8), [rbp + 0x10], [rdx + 4]
+        // (disp32).
+        (&[0xF7, 0x34, 0x24][..], 0x8483_8281),
+        (&[0xF7, 0x74, 0x24, 0x00], 0x8483_8281),
+        (&[0xF7, 0x75, 0x10], 0x8483_8281),
+        (&[0xF7, 0xB2, 0x04, 0, 0, 0], 0x8483_8281),
+        // [rax + rcx*8 + 0x100], [rsp + rcx - 3] (a negative disp8).
+        (&[0xF7, 0xB4, 0xC8, 0x00, 0x01, 0, 0], 0x8483_8281),
+        (&[0xF7, 0x74, 0x0C, 0xFD], 0x8483_8281),
+        // REX.B: [r12] (needs a SIB), [r13 - 0x10] (needs a displacement).
+        (&[0x41, 0xF7, 0x34, 0x24], 0x8483_8281),
+        (&[0x41, 0xF7, 0x75, 0xF0], 0x8483_8281),
+        // REX.X: index field 4 is r12, not "no index": [r12 + disp32 0].
+        (&[0x42, 0xF7, 0x34, 0x25, 0, 0, 0, 0], 0x8483_8281),
+        // 0x67: [esi] drops the upper half.
+        (&[0x67, 0xF7, 0x36], 0x8483_8281),
+        // Operand sizes: byte, word and qword [rsp].
+        (&[0xF6, 0x34, 0x24], 0x81),
+        (&[0x66, 0xF7, 0x34, 0x24], 0x8281),
+        (&[0x48, 0xF7, 0x3C, 0x24], 0x8887_8685_8483_8281),
+        (rip_relative, 0x8483_8281),
+    ] {
+        assert_eq!(divisor(&g, None, code_and_data(bytes, DIVISOR)), Some(want), "{bytes:02X?}");
+    }
+}
+
+#[test]
+fn segment_overrides_use_the_gs_base() {
+    let mut g = regs();
+    g[reg::RCX] = 0x30;
+    // idiv qword gs:[rcx], and gs:[0x30] (SIB without base or index):
+    // the GS base, or nothing without one.
+    for bytes in [&[0x65, 0x48, 0xF7, 0x39][..], &[0x65, 0x48, 0xF7, 0x3C, 0x25, 0x30, 0, 0, 0]] {
+        let d = divisor(&g, Some(DATA - 0x30), code_and_data(bytes, DIVISOR));
+        assert_eq!(d, Some(0x8887_8685_8483_8281), "{bytes:02X?}");
+        assert_eq!(divisor(&g, None, code(bytes)), None, "{bytes:02X?}");
+    }
+    // FS is the host's.
+    assert_eq!(divisor(&g, Some(DATA - 0x30), code(&[0x64, 0x48, 0xF7, 0x39])), None);
+    // DS is ignored.
+    g[reg::RCX] = DATA;
+    assert_eq!(divisor(&g, Some(0x1000), code_and_data(&[0x3E, 0xF7, 0x31], DIVISOR)), Some(0x8483_8281));
+}
+
+#[test]
+fn memory_divisors_outside_the_guest_range_are_not_read() {
+    let mut g = regs();
+    for at in [0, GUEST_START - 1, GUEST_END - 7, GUEST_END, u64::MAX - 3] {
+        g[reg::RCX] = at;
+        assert_eq!(divisor(&g, None, code(&[0x48, 0xF7, 0x31])), None, "{at:#x}");
+    }
+    // The last qword of the range is.
+    g[reg::RCX] = GUEST_END - 8;
+    assert_eq!(
+        divisor(&g, None, |at| if at < RIP + 3 { [0x48, 0xF7, 0x31][(at - RIP) as usize] } else { 1 }),
+        Some(0x0101_0101_0101_0101)
+    );
+}
+
+#[test]
+fn division_faults_tell_overflow_from_a_zero_divisor() {
+    let mut g = regs();
+    g[reg::RCX] = 0xFFFF_FFFF;
+    // idiv ecx with ecx = -1: INT_MIN / -1.
+    let e = classify(SIGFPE, FPE_INTDIV, 0, &g, None, code(&[0xF7, 0xF9])).unwrap();
+    assert_eq!((e.code, e.address, e.nparams), (0xC000_0095, RIP, 0));
+    // Only the operand size counts: cx is zero.
+    g[reg::RCX] = 0xFFFF_0000;
+    let e = classify(SIGFPE, FPE_INTDIV, 0, &g, None, code(&[0x66, 0xF7, 0xF9])).unwrap();
+    assert_eq!(e.code, 0xC000_0094);
+    // A zero divisor in memory.
+    g[reg::RSP] = DATA;
+    let e = classify(SIGFPE, FPE_INTDIV, 0, &g, None, code_and_data(&[0xF7, 0x34, 0x24], &[0; 4])).unwrap();
+    assert_eq!(e.code, 0xC000_0094);
+    // Anything that cannot be decoded stays a division by zero.
+    let e = classify(SIGFPE, FPE_INTDIV, 0, &g, None, code(&[0x90])).unwrap();
+    assert_eq!(e.code, 0xC000_0094);
 }
 
 fn get16(b: &[u8], at: usize) -> u16 {

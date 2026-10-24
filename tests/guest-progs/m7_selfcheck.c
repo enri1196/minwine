@@ -5,8 +5,11 @@
 // by the program itself (D49): STATUS_NONCONTINUABLE_EXCEPTION chains the
 // exception that was continued, and the vectored continue handlers run
 // after a vectored or a frame handler continues an exception (Wine never
-// calls them). Also the non-goals, which fail closed (D78): another
-// thread's context, and debug registers. It prints "FAIL <check>" for each
+// calls them). A division fault with a nonzero divisor (INT_MIN / -1, a
+// quotient too large) is STATUS_INTEGER_OVERFLOW, a zero divisor
+// STATUS_INTEGER_DIVIDE_BY_ZERO (Wine reports the latter for both, D85).
+// Also the non-goals, which fail closed (D78): another thread's context,
+// and debug registers. It prints "FAIL <check>" for each
 // check that does not hold and exits with the number of failures. The
 // case has `oracle = no`.
 
@@ -53,6 +56,49 @@ static LONG CALLBACK on_continue(EXCEPTION_POINTERS *ep) {
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
+// Each division faults with #DE in its own function, with the divisor in
+// a register or in memory.
+__attribute__((noinline)) static void idiv_reg32(int n, int d) {
+    __asm__ volatile("cltd\n\tidivl %1" : "+a"(n) : "r"(d) : "edx");
+}
+
+__attribute__((noinline)) static void idiv_mem64(long long n, volatile long long *d) {
+    __asm__ volatile("cqto\n\tidivq %1" : "+a"(n) : "m"(*d) : "rdx");
+}
+
+// EDX:EAX = 1:0 over d: the quotient does not fit in 32 bits for d = 1.
+__attribute__((noinline)) static void div_reg32_wide(unsigned d) {
+    __asm__ volatile("movl $1, %%edx\n\txorl %%eax, %%eax\n\tdivl %0" : : "r"(d) : "eax", "edx");
+}
+
+// div cl: only the low byte of ECX is the divisor.
+__attribute__((noinline)) static void div_cl(unsigned ecx) {
+    __asm__ volatile("movl $7, %%eax\n\tdivb %%cl" : : "c"(ecx) : "eax");
+}
+
+__attribute__((noinline)) static void idiv_mem32(int n, volatile int *d) {
+    __asm__ volatile("cltd\n\tidivl %1" : "+a"(n) : "m"(*d) : "edx");
+}
+
+static volatile long long minus_one64 = -1;
+static volatile int zero32;
+
+static DWORD division_fault(int which) {
+    DWORD code = 0;
+    __try {
+        switch (which) {
+        case 0: idiv_reg32((int)0x80000000, -1); break;
+        case 1: idiv_mem64((long long)0x8000000000000000ull, &minus_one64); break;
+        case 2: div_reg32_wide(1); break;
+        case 3: div_cl(0x100); break;
+        case 4: idiv_mem32(7, &zero32); break;
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        code = GetExceptionCode();
+    }
+    return code;
+}
+
 static DWORD WINAPI idle(LPVOID p) {
     (void)p;
     return 0;
@@ -92,6 +138,13 @@ int entry(void) {
     expect("vectored handler saw every exception", vectored_calls == 3);
     RemoveVectoredContinueHandler(c);
     RemoveVectoredExceptionHandler(v);
+
+    // Division faults: Linux reports both kinds as a divide error.
+    expect("INT_MIN / -1 in a register: integer overflow", division_fault(0) == EXCEPTION_INT_OVERFLOW);
+    expect("INT64_MIN / -1 in memory: integer overflow", division_fault(1) == EXCEPTION_INT_OVERFLOW);
+    expect("unsigned quotient too large: integer overflow", division_fault(2) == EXCEPTION_INT_OVERFLOW);
+    expect("zero byte divisor: divide by zero", division_fault(3) == EXCEPTION_INT_DIVIDE_BY_ZERO);
+    expect("zero divisor in memory: divide by zero", division_fault(4) == EXCEPTION_INT_DIVIDE_BY_ZERO);
 
     // Another thread's context is a non-goal (plan §1, D78).
     HANDLE t = CreateThread(0, 0, idle, 0, CREATE_SUSPENDED, 0);
