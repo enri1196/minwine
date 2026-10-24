@@ -1,0 +1,6 @@
+# M7: RaiseFailFastException with a record ends the process with its code
+# past every handler (tests/guest-progs/k32_failfast.c).
+exe = k32_failfast.exe
+args = record
+since = M7
+compare = exit stdout

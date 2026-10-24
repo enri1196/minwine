@@ -205,6 +205,8 @@ pub struct LoadedModule {
     pub initializing: bool,
     /// `LdrDisableThreadCalloutsForDll` (M6 skips its thread notifications).
     pub thread_calls: bool,
+    /// The exception directory (`.pdata`): RVA and size in bytes (M7).
+    pub exception: (u32, u32),
     slot: usize,
 }
 
@@ -292,6 +294,8 @@ pub struct Modules {
     /// Modules loaded now are pinned (process start).
     pin_new: bool,
     shutdown: bool,
+    /// The last epoch written to `KiUserInvertedFunctionTable` (M7).
+    table_epoch: u32,
 }
 
 /// What a dynamic load produced.
@@ -370,6 +374,7 @@ impl Modules {
         match r {
             Ok(base) => {
                 self.commit_refs(&added, None);
+                self.write_function_table(env);
                 Ok((image, base))
             }
             Err(e) => {
@@ -393,6 +398,7 @@ impl Modules {
                 if let Some(m) = self.loaded.iter_mut().find(|m| m.base == base) {
                     m.pinned = true;
                 }
+                self.write_function_table(env);
                 Ok(base)
             }
             Err(e) => {
@@ -433,6 +439,7 @@ impl Modules {
             self.finish_unload(env, &names);
             return Err(e);
         }
+        self.write_function_table(env);
         Ok(Loaded { base, steps: self.init_steps(&root) })
     }
 
@@ -599,6 +606,7 @@ impl Modules {
             attached: false,
             initializing: false,
             thread_calls: true,
+            exception: (0, 0),
             slot,
         });
         added.push(key.to_string());
@@ -697,6 +705,9 @@ impl Modules {
             return Err(e);
         }
         self.table.insert(Module::from_image(key, base, &mapped, image)?)?;
+        if let (Some(m), Some(d)) = (self.get_mut(key), image.dirs.exception) {
+            m.exception = (d.rva, d.size);
+        }
         for imp in &imports {
             self.load_dll_inner(env, &Request::Name(imp.dll.clone()), key, Search::DEFAULT, depth + 1, true, added)?;
         }
@@ -863,6 +874,7 @@ impl Modules {
     }
 
     fn roll_back<E: ModuleEnv>(&mut self, env: &mut E, added: &[String]) {
+        let mut release = Vec::new();
         for name in added.iter().rev() {
             self.table.remove(name);
             if let Some(i) = self.loaded.iter().position(|m| &m.name == name) {
@@ -871,10 +883,55 @@ impl Modules {
                 if let Some(r) = self.ldr.as_mut() {
                     r.slots[m.slot] = false;
                 }
-                let _ = env.vm(|vm| vm.release(m.base));
+                release.push(m.base);
             }
         }
         let _ = self.write_lists(env);
+        // Out of the function table before the memory goes (D77).
+        self.write_function_table(env);
+        for base in release {
+            let _ = env.vm(|vm| vm.release(base));
+        }
+    }
+
+    /// Rewrite ntdll's `KiUserInvertedFunctionTable` from the loaded
+    /// modules, sorted by base (D77). The epoch is odd while the entries
+    /// change, so a reader on another thread retries. Called under the
+    /// loader lock at the end of every load and before an unload releases
+    /// memory; nothing happens until ntdll, which holds the table, is
+    /// loaded.
+    fn write_function_table<E: ModuleEnv>(&mut self, env: &mut E) {
+        use nt_types::layout::inverted_function_table as ift;
+        let symbol = Symbol::Name("KiUserInvertedFunctionTable".into());
+        let Ok((_, at)) = self.table.resolve("ntdll.dll", "ntdll.dll", &symbol) else { return };
+        let mut images: Vec<&LoadedModule> = self.loaded.iter().collect();
+        images.sort_by_key(|m| m.base);
+        images.truncate(ift::MAX_ENTRIES);
+        let mut entries = vec![0u8; images.len() * ift::entry::SIZE];
+        for (m, e) in images.iter().zip(entries.chunks_exact_mut(ift::entry::SIZE)) {
+            let (rva, size) = m.exception;
+            let table = if size != 0 { m.base + rva as u64 } else { 0 };
+            e[ift::entry::FUNCTION_TABLE..][..8].copy_from_slice(&table.to_le_bytes());
+            e[ift::entry::IMAGE_BASE..][..8].copy_from_slice(&m.base.to_le_bytes());
+            e[ift::entry::SIZE_OF_IMAGE..][..4].copy_from_slice(&(m.size as u32).to_le_bytes());
+            e[ift::entry::SIZE_OF_TABLE..][..4].copy_from_slice(&size.to_le_bytes());
+        }
+        let mut header = [0u8; ift::ENTRIES];
+        header[ift::CURRENT_SIZE..][..4].copy_from_slice(&(images.len() as u32).to_le_bytes());
+        header[ift::MAXIMUM_SIZE..][..4].copy_from_slice(&(ift::MAX_ENTRIES as u32).to_le_bytes());
+        let busy = self.table_epoch.wrapping_add(1) | 1;
+        let done = busy.wrapping_add(1);
+        header[ift::EPOCH..][..4].copy_from_slice(&busy.to_le_bytes());
+        let r = env.vm(|vm| -> Result<(), VmError> {
+            vm.write(at + ift::EPOCH as u64, &busy.to_le_bytes())?;
+            vm.write(at + ift::ENTRIES as u64, &entries)?;
+            vm.write(at, &header)?;
+            vm.write(at + ift::EPOCH as u64, &done.to_le_bytes())
+        });
+        match r {
+            Ok(()) => self.table_epoch = done,
+            Err(e) => env.log(&format!("KiUserInvertedFunctionTable: {e}")),
+        }
     }
 
     /// The initialization steps for `root` and what it depends on that is
@@ -1032,6 +1089,7 @@ impl Modules {
 
     /// Unmap modules [`Modules::release`] gave up, after their detach calls.
     pub fn finish_unload<E: ModuleEnv>(&mut self, env: &mut E, names: &[String]) {
+        let mut release = Vec::new();
         for name in names {
             let Some(i) = self.loaded.iter().position(|m| &m.name == name) else { continue };
             let m = self.loaded.remove(i);
@@ -1052,9 +1110,14 @@ impl Modules {
                 }
                 self.free_tls_index(&m.tls);
             }
-            let _ = env.vm(|vm| vm.release(m.base));
+            release.push(m.base);
         }
         let _ = self.write_lists(env);
+        // Out of the function table before the memory goes (D77).
+        self.write_function_table(env);
+        for base in release {
+            let _ = env.vm(|vm| vm.release(base));
+        }
     }
 
     /// `LdrAddRefDll`: count a reference, or with `LDR_ADDREF_DLL_PIN` (1)

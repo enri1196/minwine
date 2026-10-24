@@ -1,30 +1,49 @@
-//! Fault-handling stopgap until M7 (plan §5 M2).
+//! Host signals become guest exceptions (M7, D76), replacing the M2
+//! stopgap (D38) for faults in guest code.
 //!
-//! SIGSEGV/SIGBUS, SIGILL and SIGFPE run a handler on an alternate signal
-//! stack. It logs the signal, RIP and the fault address to stderr, then
-//! exits the process with the matching NTSTATUS: `0xC0000005`,
-//! `0xC000001D` or `0xC0000094`. M7 replaces this with translation into SEH
-//! exceptions.
+//! SIGSEGV, SIGBUS, SIGILL, SIGFPE and SIGTRAP run [`on_fault`] on the
+//! thread's alternate signal stack, with `SA_NODEFER`. A fault is the
+//! guest's when the thread is armed with ntdll's `KiUserExceptionDispatcher`
+//! ([`arm`]), runs guest code (not host Rust code, D75), its RIP lies in
+//! the guest range, and it is not already delivering one. Then the handler
+//! writes the exception frame on the guest stack (`CONTEXT`, `EXCEPTION_RECORD`,
+//! machine frame: `nt_types::layout::exception_frame`) and returns through
+//! `sigreturn` to the dispatcher with RSP at the frame. Guest handlers
+//! never run on the alternate stack.
 //!
-//! The handler is async-signal-safe: no allocation and no locks, only
-//! `write(2)` and `_exit(2)`.
+//! Everything else is fatal, with the exception's code as the exit status:
+//! a fault in host code, a fault while delivering (a bad guest stack), a
+//! fault in the thread's guard page (stack overflow), `__fastfail`, and any
+//! fault on a thread that is not armed. The handler then writes the
+//! message to stderr, or in the guest child (M5) stores it in the ring's
+//! exit record for the broker to print (D66, [`set_exit_record`]).
 //!
-//! In the guest child (M5) there is no stderr: the handler stores the
-//! signal, RIP, fault address and exit code in the ring's exit record
-//! instead, with plain atomic stores, and the broker prints the message
-//! (D66, [`set_exit_record`]).
+//! A thread asked to park (D72) that faults parks instead.
+//!
+//! The handler is async-signal-safe: no allocation and no locks; it reads
+//! thread-locals, writes memory, and calls only `write(2)` and `_exit(2)`.
 
+use std::cell::Cell;
 use std::io;
+use std::marker::PhantomData;
 use std::sync::atomic::{AtomicU64, Ordering};
+
+use nt_types::NtStatus;
+use nt_types::layout::{
+    GUEST_END, GUEST_START, context as cx, exception_frame as ef, exception_record as er, machine_frame as mf,
+    xmm_save_area as xsa,
+};
 
 use crate::mm::HostStack;
 
 const SIGILL: i32 = 4;
+const SIGTRAP: i32 = 5;
 const SIGBUS: i32 = 7;
 const SIGFPE: i32 = 8;
 const SIGSEGV: i32 = 11;
 const SA_SIGINFO: i32 = 0x4;
 const SA_ONSTACK: i32 = 0x0800_0000;
+const SA_NODEFER: i32 = 0x4000_0000;
 const SS_DISABLE: i32 = 2;
 
 pub const STATUS_ACCESS_VIOLATION: u32 = 0xC000_0005;
@@ -34,11 +53,57 @@ pub const STATUS_INTEGER_DIVIDE_BY_ZERO: u32 = 0xC000_0094;
 /// Size of the alternate signal stack.
 pub const ALT_STACK_SIZE: u64 = 64 * 1024;
 
-/// `si_addr` in `siginfo_t` for the fault signals (x86-64).
+/// `siginfo_t` (x86-64): `si_code` and, for the fault signals, `si_addr`.
+const SIGINFO_CODE: usize = 8;
 const SIGINFO_ADDR: usize = 16;
-/// `uc_mcontext.gregs[REG_RIP]` in glibc's `ucontext_t` (x86-64): the
-/// context starts at 40, and `REG_RIP` is register 16.
-const UCONTEXT_RIP: usize = 40 + 16 * 8;
+/// `SI_KERNEL`: a general-protection fault, or `int3`.
+const SI_KERNEL: i32 = 0x80;
+const TRAP_TRACE: i32 = 2;
+const TRAP_HWBKPT: i32 = 4;
+
+/// `ucontext_t` (x86-64, the kernel's and glibc's layout): `uc_mcontext`
+/// starts with the general registers, in `REG_*` order, then the pointer
+/// to the FXSAVE image.
+const UC_GREGS: usize = 40;
+const UC_FPSTATE: usize = UC_GREGS + 23 * 8;
+/// `REG_*` indices.
+mod reg {
+    pub const R8: usize = 0;
+    pub const R9: usize = 1;
+    pub const R10: usize = 2;
+    pub const R11: usize = 3;
+    pub const R12: usize = 4;
+    pub const R13: usize = 5;
+    pub const R14: usize = 6;
+    pub const R15: usize = 7;
+    pub const RDI: usize = 8;
+    pub const RSI: usize = 9;
+    pub const RBP: usize = 10;
+    pub const RBX: usize = 11;
+    pub const RDX: usize = 12;
+    pub const RAX: usize = 13;
+    pub const RCX: usize = 14;
+    pub const RSP: usize = 15;
+    pub const RIP: usize = 16;
+    pub const EFL: usize = 17;
+    pub const ERR: usize = 19;
+    pub const TRAPNO: usize = 20;
+    pub const COUNT: usize = 23;
+}
+/// The page-fault vector, and the error code's write and instruction-fetch
+/// bits.
+const TRAP_PAGE_FAULT: u64 = 14;
+const PF_WRITE: u64 = 0x2;
+const PF_INSTR: u64 = 0x10;
+/// The FXSAVE image's software area (`struct _fpx_sw_bytes`): its magic
+/// says an XSAVE header follows the 512 bytes, whose first field is
+/// `xstate_bv`.
+const FP_SW_MAGIC: usize = 464;
+const FP_XSTATE_MAGIC1: u32 = 0x4650_5853;
+const XSAVE_XSTATE_BV: usize = 512;
+/// What the guest sees of the FXSAVE image: Windows' `XMM_SAVE_AREA32`
+/// keeps the rest reserved.
+const FLT_SAVE_USED: usize = xsa::XMM_REGISTERS + 16 * 16;
 
 /// glibc's `struct sigaction` on x86-64.
 #[repr(C)]
@@ -74,26 +139,69 @@ pub(crate) fn set_exit_record(state: u64) {
     EXIT_RECORD.store(state, Ordering::Release);
 }
 
-/// The exit status and a name for a fault signal.
+/// The first fault of a delivery, reported if delivering it faults.
+#[derive(Clone, Copy, Debug)]
+struct First {
+    sig: i32,
+    code: u32,
+    rip: u64,
+    addr: u64,
+}
+
+thread_local! {
+    /// `KiUserExceptionDispatcher` (0: the thread is not armed).
+    static DISPATCHER: Cell<u64> = const { Cell::new(0) };
+    /// The guest stack's guard page, `[lo, hi)`.
+    static GUARD: Cell<(u64, u64)> = const { Cell::new((0, 0)) };
+    /// Set while the handler writes an exception frame.
+    static DELIVERING: Cell<Option<First>> = const { Cell::new(None) };
+}
+
+/// The current thread delivers faults in guest code to the guest. Dropping
+/// it disarms the thread.
+#[derive(Debug)]
+pub struct Armed {
+    _not_send: PhantomData<*const ()>,
+}
+
+/// Arm the current thread: guest faults resume at `dispatcher` (ntdll's
+/// `KiUserExceptionDispatcher`); a fault in `[guard_lo, guard_hi)`, the
+/// guest stack's guard page, is a stack overflow.
+pub fn arm(dispatcher: u64, guard_lo: u64, guard_hi: u64) -> Armed {
+    GUARD.with(|g| g.set((guard_lo, guard_hi)));
+    DISPATCHER.with(|d| d.set(dispatcher));
+    Armed { _not_send: PhantomData }
+}
+
+impl Drop for Armed {
+    fn drop(&mut self) {
+        DISPATCHER.with(|d| d.set(0));
+        GUARD.with(|g| g.set((0, 0)));
+    }
+}
+
+/// The exit status and a name for a fault signal on the fatal path when
+/// nothing more is known (D38).
 pub fn status_for(sig: i32) -> (u32, &'static str) {
     match sig {
         SIGSEGV => (STATUS_ACCESS_VIOLATION, "SIGSEGV"),
         SIGBUS => (STATUS_ACCESS_VIOLATION, "SIGBUS"),
         SIGILL => (STATUS_ILLEGAL_INSTRUCTION, "SIGILL"),
         SIGFPE => (STATUS_INTEGER_DIVIDE_BY_ZERO, "SIGFPE"),
+        SIGTRAP => (NtStatus::BREAKPOINT.to_raw(), "SIGTRAP"),
         _ => (STATUS_ACCESS_VIOLATION, "signal"),
     }
 }
 
 /// A fixed-size line buffer, so the handler never allocates.
 struct Line {
-    buf: [u8; 160],
+    buf: [u8; 224],
     len: usize,
 }
 
 impl Line {
     fn new() -> Line {
-        Line { buf: [0; 160], len: 0 }
+        Line { buf: [0; 224], len: 0 }
     }
 
     fn push(&mut self, s: &[u8]) {
@@ -121,49 +229,346 @@ impl Line {
 }
 
 /// The message the handler prints: the broker prints the same for a
-/// fault in the exit record.
-pub fn fault_line_text(sig: i32, rip: u64, addr: u64) -> String {
-    String::from_utf8_lossy(fault_line(sig, rip, addr).as_bytes()).into_owned()
+/// fault in the exit record, whose message is the reason.
+pub fn fault_line_text(sig: i32, code: u32, rip: u64, addr: u64, reason: &[u8]) -> String {
+    String::from_utf8_lossy(fault_line(sig, code, rip, addr, reason).as_bytes()).into_owned()
 }
 
 /// The message the handler prints.
-fn fault_line(sig: i32, rip: u64, addr: u64) -> Line {
-    let (status, name) = status_for(sig);
+fn fault_line(sig: i32, code: u32, rip: u64, addr: u64, reason: &[u8]) -> Line {
     let mut l = Line::new();
     l.push(b"minwine: unhandled ");
-    l.push(name.as_bytes());
+    l.push(status_for(sig).1.as_bytes());
     l.push(b" at rip=");
     l.hex(rip, 1);
     l.push(b", fault address ");
     l.hex(addr, 1);
+    if !reason.is_empty() {
+        l.push(b" (");
+        l.push(reason);
+        l.push(b")");
+    }
     l.push(b"; exiting with ");
-    l.hex(status as u64, 8);
+    l.hex(code as u64, 8);
     l.push(b"\n");
     l
 }
 
-extern "C" fn on_fault(sig: i32, info: *mut core::ffi::c_void, ctx: *mut core::ffi::c_void) {
-    let addr_p = info.cast::<u8>().wrapping_add(SIGINFO_ADDR).cast::<u64>();
-    // SAFETY: the kernel passes a valid `siginfo_t` to an SA_SIGINFO handler,
-    // and `si_addr` is at this offset for the fault signals.
-    let addr = unsafe { addr_p.read_unaligned() };
-    let rip_p = ctx.cast::<u8>().wrapping_add(UCONTEXT_RIP).cast::<u64>();
-    // SAFETY: the kernel passes a valid `ucontext_t` to an SA_SIGINFO
-    // handler; the saved RIP is at this offset in glibc's layout.
-    let rip = unsafe { rip_p.read_unaligned() };
+/// End the process with `code`, reporting the fault (async-signal-safe).
+fn fatal(sig: i32, code: u32, rip: u64, addr: u64, reason: &[u8]) -> ! {
     let record = EXIT_RECORD.load(Ordering::Acquire);
     if record != 0 {
-        crate::ring::record_fault(record, sig as u32, status_for(sig).0, rip, addr);
-        // SAFETY: _exit(2) is async-signal-safe and does not return.
-        unsafe { _exit(status_for(sig).0 as i32) }
+        crate::ring::record_fault(record, sig as u32, code, rip, addr, reason);
+    } else {
+        let line = fault_line(sig, code, rip, addr, reason);
+        let bytes = line.as_bytes();
+        // SAFETY: `bytes` is a valid buffer of `bytes.len()` bytes; write(2)
+        // is async-signal-safe. A short or failed write is ignored: we exit
+        // anyway.
+        unsafe { write(2, bytes.as_ptr(), bytes.len()) };
     }
-    let line = fault_line(sig, rip, addr);
-    let bytes = line.as_bytes();
-    // SAFETY: `bytes` is a valid buffer of `bytes.len()` bytes; write(2) is
-    // async-signal-safe. A short or failed write is ignored: we exit anyway.
-    unsafe { write(2, bytes.as_ptr(), bytes.len()) };
     // SAFETY: _exit(2) is async-signal-safe and does not return.
-    unsafe { _exit(status_for(sig).0 as i32) }
+    unsafe { _exit(code as i32) }
+}
+
+/// What a fault becomes in the guest.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Exception {
+    code: u32,
+    /// `ExceptionAddress`, and the `CONTEXT`'s RIP.
+    address: u64,
+    params: [u64; 2],
+    nparams: u32,
+    /// Clear the trap flag in the `CONTEXT` (single step).
+    clear_tf: bool,
+}
+
+/// Does the instruction at `rip` need privilege (a general-protection
+/// fault that Windows reports as `STATUS_PRIVILEGED_INSTRUCTION`)? `fetch`
+/// reads one instruction byte.
+fn is_privileged(rip: u64, mut fetch: impl FnMut(u64) -> u8) -> bool {
+    // At most 14 prefix bytes: an instruction is at most 15 bytes long.
+    let mut at = rip;
+    let mut op = fetch(at);
+    for _ in 0..14 {
+        match op {
+            0x26 | 0x2E | 0x36 | 0x3E | 0x64 | 0x65 | 0x66 | 0x67 | 0xF0 | 0xF2 | 0xF3 | 0x40..=0x4F => {
+                at = at.wrapping_add(1);
+                op = fetch(at);
+            }
+            _ => break,
+        }
+    }
+    match op {
+        // ins, outs, in, out, hlt, cli, sti.
+        0x6C..=0x6F | 0xE4..=0xE7 | 0xEC..=0xEF | 0xF4 | 0xFA | 0xFB => true,
+        0x0F => matches!(fetch(at.wrapping_add(1)), 0x00 | 0x01 | 0x06..=0x09 | 0x20..=0x23 | 0x30 | 0x32 | 0x35),
+        _ => false,
+    }
+}
+
+/// Is the instruction at `rip` `int 0x29` (`__fastfail`)?
+fn is_fast_fail(rip: u64, mut fetch: impl FnMut(u64) -> u8) -> bool {
+    fetch(rip) == 0xCD && fetch(rip.wrapping_add(1)) == 0x29
+}
+
+/// The exception for a fault, or `None` for `__fastfail`, which no handler
+/// may see. `fetch` reads instruction bytes (only for a general-protection
+/// fault).
+fn classify(
+    sig: i32,
+    si_code: i32,
+    addr: u64,
+    g: &[u64; reg::COUNT],
+    fetch: impl FnMut(u64) -> u8,
+) -> Option<Exception> {
+    let rip = g[reg::RIP];
+    let mut e = Exception { code: 0, address: rip, params: [0; 2], nparams: 0, clear_tf: false };
+    match sig {
+        SIGSEGV | SIGBUS if si_code == SI_KERNEL => {
+            let mut fetch = fetch;
+            if is_fast_fail(rip, &mut fetch) {
+                return None;
+            }
+            if is_privileged(rip, &mut fetch) {
+                e.code = NtStatus::PRIVILEGED_INSTRUCTION.to_raw();
+            } else {
+                e.code = STATUS_ACCESS_VIOLATION;
+                e.params = [0, u64::MAX];
+                e.nparams = 2;
+            }
+        }
+        SIGSEGV | SIGBUS => {
+            let err = if g[reg::TRAPNO] == TRAP_PAGE_FAULT { g[reg::ERR] } else { 0 };
+            let kind = if err & PF_INSTR != 0 {
+                8
+            } else if err & PF_WRITE != 0 {
+                1
+            } else {
+                0
+            };
+            e.code = STATUS_ACCESS_VIOLATION;
+            e.params = [kind, addr];
+            e.nparams = 2;
+        }
+        SIGILL => e.code = STATUS_ILLEGAL_INSTRUCTION,
+        SIGFPE => {
+            e.code = match si_code {
+                2 => NtStatus::INTEGER_OVERFLOW,
+                3 => NtStatus::FLOAT_DIVIDE_BY_ZERO,
+                4 => NtStatus::FLOAT_OVERFLOW,
+                5 => NtStatus::FLOAT_UNDERFLOW,
+                6 => NtStatus::FLOAT_INEXACT_RESULT,
+                7 => NtStatus::FLOAT_INVALID_OPERATION,
+                8 => NtStatus::ARRAY_BOUNDS_EXCEEDED,
+                _ => NtStatus::INTEGER_DIVIDE_BY_ZERO,
+            }
+            .to_raw();
+        }
+        SIGTRAP if si_code == TRAP_TRACE || si_code == TRAP_HWBKPT => {
+            e.code = NtStatus::SINGLE_STEP.to_raw();
+            e.clear_tf = true;
+        }
+        _ => {
+            // int3 (SI_KERNEL) and other breakpoints: Windows reports the
+            // instruction's address, not the one after it.
+            e.code = NtStatus::BREAKPOINT.to_raw();
+            e.address = rip.wrapping_sub(1);
+            e.nparams = 1;
+        }
+    }
+    Some(e)
+}
+
+fn put16(b: &mut [u8], at: usize, v: u16) {
+    b[at..at + 2].copy_from_slice(&v.to_le_bytes());
+}
+
+fn put32(b: &mut [u8], at: usize, v: u32) {
+    b[at..at + 4].copy_from_slice(&v.to_le_bytes());
+}
+
+fn put64(b: &mut [u8], at: usize, v: u64) {
+    b[at..at + 8].copy_from_slice(&v.to_le_bytes());
+}
+
+/// The exception frame (D76, `docs/abi.md`) for `e`, given the faulting
+/// registers and the FXSAVE image, if any.
+fn build_frame(e: &Exception, g: &[u64; reg::COUNT], fx: Option<&[u8; xsa::SIZE]>) -> [u8; ef::SIZE] {
+    let mut f = [0u8; ef::SIZE];
+    let c = &mut f[ef::CONTEXT..ef::CONTEXT + cx::SIZE];
+    put32(c, cx::CONTEXT_FLAGS, cx::ALL);
+    put16(c, cx::SEG_CS, cx::USER_CS);
+    for at in [cx::SEG_DS, cx::SEG_ES, cx::SEG_GS, cx::SEG_SS] {
+        put16(c, at, cx::USER_SS);
+    }
+    put16(c, cx::SEG_FS, 0x53);
+    let mut eflags = g[reg::EFL] as u32;
+    if e.clear_tf {
+        eflags &= !cx::EFLAGS_TF;
+    }
+    put32(c, cx::EFLAGS, eflags);
+    // The general registers in Win64 order (RAX, RCX, RDX, RBX, RSP, RBP,
+    // RSI, RDI, R8 to R15).
+    let order = [
+        reg::RAX,
+        reg::RCX,
+        reg::RDX,
+        reg::RBX,
+        reg::RSP,
+        reg::RBP,
+        reg::RSI,
+        reg::RDI,
+        reg::R8,
+        reg::R9,
+        reg::R10,
+        reg::R11,
+        reg::R12,
+        reg::R13,
+        reg::R14,
+        reg::R15,
+    ];
+    for (n, r) in order.into_iter().enumerate() {
+        put64(c, cx::RAX + 8 * n, g[r]);
+    }
+    put64(c, cx::RIP, e.address);
+    match fx {
+        Some(fx) => {
+            c[cx::FLT_SAVE..cx::FLT_SAVE + FLT_SAVE_USED].copy_from_slice(&fx[..FLT_SAVE_USED]);
+            c[cx::MX_CSR..cx::MX_CSR + 4].copy_from_slice(&fx[xsa::MX_CSR..xsa::MX_CSR + 4]);
+        }
+        None => {
+            put32(c, cx::MX_CSR, cx::DEFAULT_MXCSR);
+            put16(c, cx::FLT_SAVE + xsa::CONTROL_WORD, cx::DEFAULT_FPU_CW);
+            put32(c, cx::FLT_SAVE + xsa::MX_CSR, cx::DEFAULT_MXCSR);
+        }
+    }
+
+    let r = &mut f[ef::RECORD..ef::RECORD + er::SIZE];
+    put32(r, er::CODE, e.code);
+    put64(r, er::ADDRESS, e.address);
+    put32(r, er::NUMBER_PARAMETERS, e.nparams);
+    put64(r, er::INFORMATION, e.params[0]);
+    put64(r, er::INFORMATION + 8, e.params[1]);
+
+    let m = &mut f[ef::MACHINE_FRAME..ef::MACHINE_FRAME + mf::SIZE];
+    put64(m, mf::RIP, e.address);
+    put64(m, mf::SEG_CS, cx::USER_CS as u64);
+    put64(m, mf::EFLAGS, eflags as u64);
+    put64(m, mf::RSP, g[reg::RSP]);
+    put64(m, mf::SEG_SS, cx::USER_SS as u64);
+    f
+}
+
+/// Where the frame goes below `rsp`: 16-byte aligned, inside the guest
+/// range.
+fn frame_address(rsp: u64) -> Option<u64> {
+    let at = rsp.checked_sub(ef::SIZE as u64)? & !15;
+    (at >= GUEST_START && rsp <= GUEST_END).then_some(at)
+}
+
+/// Read a `u64` at `p + off`.
+fn read64(p: *const u8, off: usize) -> u64 {
+    // SAFETY: callers pass the kernel's `siginfo_t` or `ucontext_t`, or the
+    // FXSAVE image it points to, with an offset inside it.
+    unsafe { p.wrapping_add(off).cast::<u64>().read_unaligned() }
+}
+
+extern "C" fn on_fault(sig: i32, info: *mut core::ffi::c_void, uc: *mut core::ffi::c_void) {
+    let info = info.cast::<u8>().cast_const();
+    let uc = uc.cast::<u8>();
+    let si_code = read64(info, SIGINFO_CODE) as i32;
+    let addr = read64(info, SIGINFO_ADDR);
+    let mut g = [0u64; reg::COUNT];
+    for (i, r) in g.iter_mut().enumerate() {
+        *r = read64(uc, UC_GREGS + 8 * i);
+    }
+    let rip = g[reg::RIP];
+
+    if let Some(first) = DELIVERING.with(Cell::get) {
+        fatal(first.sig, first.code, first.rip, first.addr, b"nested fault");
+    }
+    if crate::park::park_requested() {
+        crate::park::park_now();
+    }
+    let (code, _) = status_for(sig);
+    let dispatcher = DISPATCHER.with(Cell::get);
+    if dispatcher == 0 {
+        fatal(sig, code, rip, addr, b"");
+    }
+    if crate::park::in_host() || !(GUEST_START..GUEST_END).contains(&rip) {
+        fatal(sig, code, rip, addr, b"in host code");
+    }
+    if si_code <= 0 {
+        // Sent with kill(2) or tgkill(2), not raised by an instruction.
+        fatal(sig, code, rip, addr, b"not a fault");
+    }
+    let (guard_lo, guard_hi) = GUARD.with(Cell::get);
+    let overflow = NtStatus::STACK_OVERFLOW.to_raw();
+    if (sig == SIGSEGV || sig == SIGBUS) && (guard_lo..guard_hi).contains(&addr) {
+        fatal(sig, overflow, rip, addr, b"stack overflow");
+    }
+
+    // From here a fault (reading the instruction, writing the frame) is a
+    // nested one.
+    DELIVERING.with(|d| d.set(Some(First { sig, code, rip, addr })));
+    let fetch = |at: u64| {
+        // SAFETY: the faulting instruction was fetched from `at`; if it is
+        // no longer readable, the fault is a nested one and fatal.
+        unsafe { (at as *const u8).read_volatile() }
+    };
+    let Some(e) = classify(sig, si_code, addr, &g, fetch) else {
+        fatal(sig, NtStatus::STACK_BUFFER_OVERRUN.to_raw(), rip, addr, b"fast fail");
+    };
+    DELIVERING.with(|d| d.set(Some(First { sig, code: e.code, rip, addr })));
+    let rsp = g[reg::RSP];
+    let Some(at) = frame_address(rsp) else {
+        fatal(sig, e.code, rip, addr, b"bad stack");
+    };
+    if at < guard_hi && rsp > guard_lo {
+        fatal(sig, overflow, rip, addr, b"stack overflow");
+    }
+    let fpstate = read64(uc, UC_FPSTATE) as *mut u8;
+    let fx = if fpstate.is_null() {
+        None
+    } else {
+        // SAFETY: a non-null `fpstate` points at the kernel's FXSAVE image
+        // of 512 bytes in the signal frame.
+        Some(unsafe { &*fpstate.cast::<[u8; xsa::SIZE]>() })
+    };
+    let frame = build_frame(&e, &g, fx);
+    // SAFETY: `at..at + SIZE` lies in the guest range, below the guest RSP
+    // and above the guard page; if it is not writable, the fault is a nested
+    // one and fatal. No host data lives there.
+    unsafe { core::ptr::copy_nonoverlapping(frame.as_ptr(), at as *mut u8, ef::SIZE) };
+
+    // Resume in the dispatcher, with a clean floating-point environment.
+    let gregs = uc.wrapping_add(UC_GREGS).cast::<u64>();
+    let set = |r: usize, v: u64| {
+        // SAFETY: `gregs` is the kernel's register array in the
+        // `ucontext_t`, which `sigreturn` restores; `r < COUNT`.
+        unsafe { gregs.wrapping_add(r).write_unaligned(v) }
+    };
+    set(reg::RIP, dispatcher);
+    set(reg::RSP, at);
+    set(reg::EFL, g[reg::EFL] & !u64::from(cx::EFLAGS_TF | cx::EFLAGS_DF));
+    if !fpstate.is_null() {
+        // SAFETY: the FXSAVE image is writable kernel signal-frame memory
+        // that `sigreturn` restores from.
+        let fx = unsafe { &mut *fpstate.cast::<[u8; xsa::SIZE]>() };
+        put16(fx, xsa::CONTROL_WORD, cx::DEFAULT_FPU_CW);
+        put32(fx, xsa::MX_CSR, cx::DEFAULT_MXCSR);
+        if read64(fpstate, FP_SW_MAGIC) as u32 == FP_XSTATE_MAGIC1 {
+            // An XSAVE header follows: make XRSTOR load the x87 and SSE
+            // state just written rather than their init state.
+            let bv = fpstate.wrapping_add(XSAVE_XSTATE_BV).cast::<u64>();
+            let v = read64(fpstate, XSAVE_XSTATE_BV) | 3;
+            // SAFETY: the magic says the XSAVE header follows the 512
+            // bytes, in the same signal frame.
+            unsafe { bv.write_unaligned(v) };
+        }
+    }
+    DELIVERING.with(|d| d.set(None));
 }
 
 /// The alternate signal stack of the current thread. Dropping it disables
@@ -198,8 +603,13 @@ pub fn install_fault_handlers() -> io::Result<AltStack> {
     }
     let alt = AltStack { _stack: stack };
     let handler: extern "C" fn(i32, *mut core::ffi::c_void, *mut core::ffi::c_void) = on_fault;
-    let act = SigAction { handler: handler as usize, mask: [0; 16], flags: SA_SIGINFO | SA_ONSTACK, restorer: 0 };
-    for sig in [SIGSEGV, SIGBUS, SIGILL, SIGFPE] {
+    let act = SigAction {
+        handler: handler as usize,
+        mask: [0; 16],
+        flags: SA_SIGINFO | SA_ONSTACK | SA_NODEFER,
+        restorer: 0,
+    };
+    for sig in [SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGTRAP] {
         // SAFETY: `act` is a valid `struct sigaction` whose handler is an
         // async-signal-safe `extern "C"` function with the SA_SIGINFO
         // signature.
@@ -212,29 +622,4 @@ pub fn install_fault_handlers() -> io::Result<AltStack> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn statuses() {
-        assert_eq!(status_for(SIGSEGV).0, 0xC000_0005);
-        assert_eq!(status_for(SIGBUS).0, 0xC000_0005);
-        assert_eq!(status_for(SIGILL).0, 0xC000_001D);
-        assert_eq!(status_for(SIGFPE).0, 0xC000_0094);
-    }
-
-    #[test]
-    fn fault_line_format() {
-        let l = fault_line(SIGSEGV, 0x1_4000_1000, 0);
-        assert_eq!(
-            std::str::from_utf8(l.as_bytes()).unwrap(),
-            "minwine: unhandled SIGSEGV at rip=0x140001000, fault address 0x0; exiting with 0xC0000005\n"
-        );
-        let l = fault_line(SIGFPE, u64::MAX, u64::MAX);
-        assert_eq!(
-            std::str::from_utf8(l.as_bytes()).unwrap(),
-            "minwine: unhandled SIGFPE at rip=0xFFFFFFFFFFFFFFFF, fault address 0xFFFFFFFFFFFFFFFF; \
-             exiting with 0xC0000094\n"
-        );
-    }
-}
+mod tests;

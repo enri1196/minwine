@@ -428,6 +428,52 @@ fn references_unload_dynamic_modules_and_their_dependencies() {
 }
 
 #[test]
+fn the_inverted_function_table_follows_loads_and_unloads() {
+    use nt_types::layout::inverted_function_table as ift;
+    let (mut e, mut m) = (env(), Modules::new());
+    e.sys("kernel32.dll", plain_dll());
+    e.sys("kernelbase.dll", plain_dll());
+    m.load_dll(&mut e, "ntdll.dll", "").unwrap();
+    // Stand in for ntdll's data export with a read-write region.
+    let ntdll = m.get("ntdll.dll").unwrap().base;
+    let table = e.vm.reserve(Some(ntdll + 0x10_0000), 0x1_0000, MemType::Private, Protect::ReadWrite).unwrap();
+    e.vm.commit(table, 0x1_0000, Protect::ReadWrite).unwrap();
+    let mut exports = pe::Exports::default();
+    exports.push(Some("KiUserInvertedFunctionTable"), pe::ExportTarget::Rva((table - ntdll) as u32));
+    m.table.remove("ntdll.dll");
+    m.table.insert(Module::mock("ntdll.dll", ntdll, exports)).unwrap();
+    let entry = |e: &Env, i: u64| {
+        let at = table + ift::ENTRIES as u64 + i * ift::entry::SIZE as u64;
+        (e.u64(at), e.u64(at + 8), e.u32(at + 16), e.u32(at + 20))
+    };
+
+    let size = |e: &Env| e.u32(table + ift::CURRENT_SIZE as u64);
+    let epoch = |e: &Env| e.u32(table + ift::EPOCH as u64);
+    m.load_exe(&mut e, "fixexe.exe", &fixture("fixexe.exe")).unwrap();
+    m.end_process_start();
+    assert_eq!((size(&e), epoch(&e)), (5, 2), "ntdll, the exe and its three DLLs; even once written");
+    assert_eq!(e.u32(table + ift::MAXIMUM_SIZE as u64), ift::MAX_ENTRIES as u32);
+    let exe = m.get("fixexe.exe").unwrap().clone();
+    assert_ne!(exe.exception.1, 0, "fixexe has .pdata");
+    let want = (exe.base + exe.exception.0 as u64, exe.base, exe.size as u32, exe.exception.1);
+    assert!((0..5).any(|i| entry(&e, i) == want));
+    assert!((0..4).all(|i| entry(&e, i).1 < entry(&e, i + 1).1), "sorted by base");
+
+    e.sys("extra.dll", plain_dll());
+    let a = m.load_dynamic(&mut e, &Request::Name("extra.dll".into()), Search::DEFAULT).unwrap();
+    assert_eq!((size(&e), epoch(&e)), (6, 4));
+    assert!((0..6).any(|i| entry(&e, i) == (0, a.base, m.get("extra.dll").unwrap().size as u32, 0)), "no .pdata");
+    let (_, names) = m.release(a.base).unwrap();
+    m.finish_unload(&mut e, &names);
+    assert_eq!((size(&e), epoch(&e)), (5, 6));
+    assert!((0..5).all(|i| entry(&e, i).1 != a.base));
+    // A failed load leaves the table as it was.
+    e.app("broken.dll", vec![0x4D, 0x5A, 0, 0]);
+    assert!(m.load_dynamic(&mut e, &Request::Name("broken.dll".into()), Search::DEFAULT).is_err());
+    assert_eq!((size(&e), epoch(&e)), (5, 8), "rewritten, unchanged");
+}
+
+#[test]
 fn modules_are_bounded() {
     let (mut e, mut m) = (env(), Modules::new());
     for i in 0..MAX_MODULES {

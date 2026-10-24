@@ -13,7 +13,9 @@
 //! - [`module`]: `LoadLibrary`, `GetProcAddress`, module names;
 //! - [`env`]: the environment and the command line;
 //! - [`time`], [`version`], [`string`], [`console`], [`error`]
-//!   (`FormatMessage`).
+//!   (`FormatMessage`);
+//! - [`except`]: `RaiseException`, the unhandled-exception filter, thread
+//!   contexts and the extended context (M7).
 //!
 //! Every NT call goes through ntdll ([`imports`]); kernelbase never calls
 //! the host. Heap allocation, pointer encoding and critical sections are
@@ -26,6 +28,7 @@ mod base;
 pub mod console;
 pub mod env;
 pub mod error;
+pub mod except;
 pub mod file;
 pub mod fileops;
 pub mod find;
@@ -53,12 +56,17 @@ const DLL_PROCESS_ATTACH: u32 = 1;
 const DLL_THREAD_ATTACH: u32 = 2;
 const DLL_THREAD_DETACH: u32 = 3;
 
-/// kernelbase's entry point: every thread joins the list of TEBs `TlsFree`
-/// walks and leaves it when it ends; at process detach the main thread's
-/// FLS callbacks run, as they do when any thread ends.
+/// kernelbase's entry point: `UnhandledExceptionFilter` becomes ntdll's
+/// unhandled-exception filter (D79); every thread joins the list of TEBs
+/// `TlsFree` walks and leaves it when it ends; at process detach the main
+/// thread's FLS callbacks run, as they do when any thread ends.
 extern "system" fn dll_main(_instance: u64, reason: u32, _reserved: u64) -> u32 {
     match reason {
-        DLL_PROCESS_ATTACH | DLL_THREAD_ATTACH => thread::add_teb(),
+        DLL_PROCESS_ATTACH => {
+            except::install_unhandled_filter();
+            thread::add_teb();
+        }
+        DLL_THREAD_ATTACH => thread::add_teb(),
         DLL_THREAD_DETACH => thread::remove_teb(),
         DLL_PROCESS_DETACH => tls::run_fls_callbacks(),
         _ => {}

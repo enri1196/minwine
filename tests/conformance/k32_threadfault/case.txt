@@ -1,0 +1,6 @@
+# M7: an unhandled fault in a second thread ends the process with its code,
+# without DLL_PROCESS_DETACH (tests/guest-progs/k32_threadfault.c). Wine
+# writes its own unhandled exception line to stderr (D34).
+exe = k32_threadfault.exe
+since = M7
+compare = exit stdout

@@ -1,0 +1,13 @@
+setjmp returned 0
+setjmp returned 5
+setjmp returned 1
+count kept across jumps yes
+through __finally blocks:
+  finally 0 abnormal
+  finally 1 abnormal
+  finally 2 abnormal
+  finally 3 abnormal
+  returned 7 from depth 0
+out of an __except block:
+  handler
+  returned 9

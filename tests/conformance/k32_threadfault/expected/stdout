@@ -1,0 +1,4 @@
+process attach
+main starts the worker
+thread attach
+worker faults

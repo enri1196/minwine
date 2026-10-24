@@ -10,7 +10,6 @@ use nt_types::NtStatus;
 use nt_types::layout::{ldr_data_table_entry as le, peb as p, peb_ldr_data as pl};
 
 use crate::peb;
-use crate::process::{RtlAcquirePebLock, RtlReleasePebLock};
 use crate::ptr::{self, addr_of, read_u16, read_u32, read_u64, write_u64};
 use crate::strings::{get, set};
 use crate::stubs;
@@ -54,16 +53,6 @@ pub extern "system" fn LdrFindEntryForAddress(addr: u64, entry: u64) -> u32 {
         }
         None => NtStatus::NO_MORE_ENTRIES.to_raw(),
     }
-}
-
-/// `PVOID RtlPcToFileHeader(PVOID PcValue, PVOID *BaseOfImage)`
-#[unsafe(no_mangle)]
-pub extern "system" fn RtlPcToFileHeader(pc: u64, base: u64) -> u64 {
-    RtlAcquirePebLock();
-    let b = entry_for(pc).map_or(0, |e| read_u64(e + le::DLL_BASE as u64));
-    RtlReleasePebLock();
-    write_u64(base, b);
-    b
 }
 
 /// `NTSTATUS LdrGetDllFullName(PVOID DllHandle, PUNICODE_STRING FullDllName)`:

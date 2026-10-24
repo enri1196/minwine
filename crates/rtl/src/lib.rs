@@ -17,7 +17,11 @@
 //! - [`wildcard`], `RtlIsNameInExpression` and its DOS wildcards (M4);
 //! - [`env`], environment blocks (M4);
 //! - [`time`], calendar fields of `LARGE_INTEGER` times (M4);
-//! - [`version`], `RtlVerifyVersionInfo` and `VerSetConditionMask` (M4).
+//! - [`version`], `RtlVerifyVersionInfo` and `VerSetConditionMask` (M4);
+//! - [`unwind`], x64 unwind data, function tables and `RtlVirtualUnwind`
+//!   (M7);
+//! - [`except`], exception dispatch, `RtlUnwindEx` and
+//!   `__C_specific_handler` (M7).
 
 #![no_std]
 
@@ -25,11 +29,13 @@ pub mod case;
 pub mod cp1252;
 pub mod env;
 pub mod error;
+pub mod except;
 pub mod hash;
 pub mod heap;
 pub mod number;
 pub mod path;
 pub mod time;
+pub mod unwind;
 pub mod utf8;
 pub mod version;
 pub mod wildcard;

@@ -122,7 +122,11 @@ plan ntdll.dll TpAllocWork|TpPostWork|TpReleaseWork|TpWaitForWork|TpSimpleTryPos
 plan ntdll.dll TpAllocWait|TpSetWait|TpSetWaitEx|TpWaitForWait|TpReleaseWait|TpAllocCleanupGroup|TpReleaseCleanupGroupMembers|TpReleaseCleanupGroup   M6
 plan ntdll.dll TpCallbackSetEventOnCompletion|TpCallbackReleaseSemaphoreOnCompletion|TpCallbackReleaseMutexOnCompletion|TpCallbackLeaveCriticalSectionOnCompletion|TpCallbackUnloadDllOnCompletion|TpCallbackMayRunLong|TpDisassociateCallback   M6
 
-# M7: SEH
+# M7: SEH. Windows error reporting is wontfix (D83); RtlKnownExceptionFilter
+# is undocumented and moves later (D88).
+plan ntdll.dll RtlReportException|RtlReportExceptionEx|RtlWerpReportException   wontfix
+plan ntdll.dll RtlKnownExceptionFilter                                       later
+plan ntdll.dll RtlCaptureStackBackTrace                                      M7
 plan ntdll.dll Rtl*Exception*|RtlVirtualUnwind*|RtlUnwind*|RtlCaptureContext*|RtlLookupFunctionEntry|RtlRestoreContext   M7
 plan ntdll.dll RtlPcToFileHeader|Rtl*FunctionTable*|Rtl*VectoredExceptionHandler|Rtl*VectoredContinueHandler   M7
 plan ntdll.dll KiUserExceptionDispatcher|NtRaiseException|ZwRaiseException|NtContinue|ZwContinue|__C_specific_handler|_setjmp*|_local_unwind|longjmp   M7
@@ -281,7 +285,9 @@ plan kernel*.dll QueueUserWorkItem|RegisterWaitForSingleObject|UnregisterWait|Un
 plan kernel*.dll Sleep*|SwitchToThread|*Thread*|*Event*|*Mutex*|*Semaphore*|WaitFor*|SignalObjectAndWait   M6
 plan kernel*.dll *CriticalSection*|*SRWLock*|*ConditionVariable*|*InitOnce*|WaitOnAddress|WakeByAddress*|*Interlocked*   M6
 
-# M7: SEH
+# M7: SEH. Windows error reporting is wontfix (D83); __misaligned_access is
+# an IA-64 leftover that x64 code never calls (D88).
+plan kernel*.dll WerRegisterRuntimeExceptionModule*|WerUnregisterRuntimeExceptionModule*|__misaligned_access   wontfix
 plan kernel*.dll *Exception*|RtlUnwind*|RtlVirtualUnwind|RtlLookupFunctionEntry|RtlCaptureContext*|RtlPcToFileHeader|RtlRestoreContext|RaiseException|*UnhandledExceptionFilter|*VectoredExceptionHandler|*VectoredContinueHandler   M7
 
 # M8: locale and NLS (CRT dependencies), resources
@@ -299,7 +305,7 @@ plan kernel*.dll GetDiskFreeSpace*|GetDriveType*|GetLogicalDrives|GetLogicalDriv
 plan kernel*.dll QueryUnbiasedInterruptTime|TzSpecificLocalTimeToSystemTime*   M4
 plan kernel*.dll RtlCompareMemory|RtlCopyMemory|RtlFillMemory|RtlMoveMemory|RtlZeroMemory               M4
 plan kernel*.dll InitializeSListHead|QueryDepthSList|*SynchronizationBarrier*                            M6
-plan kernel*.dll RtlCaptureStackBackTrace|RtlAddFunctionTable|RtlDeleteFunctionTable|RtlInstallFunctionTableCallback|RtlVirtualUnwind2|__C_specific_handler|_local_unwind|__misaligned_access   M7
+plan kernel*.dll RtlCaptureStackBackTrace|RtlAddFunctionTable|RtlDeleteFunctionTable|RtlInstallFunctionTableCallback|RtlVirtualUnwind2|__C_specific_handler|_local_unwind   M7
 plan kernel*.dll *XState*|*ExtendedContext*|*ExtendedFeature*|InitializeContext*|CopyContext|LocateLegacyContext                     M7
 plan kernel*.dll Get*Default*LCID|Get*Default*LangID|*UILanguage*|*LanguageGroup*|VerLanguageName*|GetTimeFormat*|EnumTimeFormats*|GetDurationFormat*|GetEraNameCountedString   M8
 plan kernel*.dll IsDBCSLeadByte*|GetStringScripts|VerifyScripts|IsNormalizedString|NormalizeString|Idn*|FindStringOrdinal|GetDefaultSortkeySize|GetLinguistLangSize|SortGetHandle|SortCloseHandle|SetCPGlobal|GetAcceptLanguages*   M8

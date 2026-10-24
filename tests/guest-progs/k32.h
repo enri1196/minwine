@@ -87,15 +87,22 @@ __attribute__((unused)) static int same(const char *a, const char *b) {
     return *a == *b;
 }
 
+// C linkage for what the linker and the CRT look up by name, in C++ too.
+#ifdef __cplusplus
+#define K32_C extern "C"
+#else
+#define K32_C
+#endif
+
 // A TLS directory, as the CRT's tlssup.c provides one: the linker points
 // the image's TLS data directory at `_tls_used`. The template is the
 // `.tls` section (`__thread` variables) between `_tls_start` and
 // `_tls_end`; `callbacks` is a NULL-terminated array.
 #define K32_TLS_DIRECTORY(...)                                                                                  \
-    char _tls_start __attribute__((section(".tls"), used)) = 0;                                                \
-    char _tls_end __attribute__((section(".tls$ZZZ"), used)) = 0;                                              \
-    ULONG _tls_index = 0;                                                                                       \
+    K32_C char _tls_start __attribute__((section(".tls"), used)) = 0;                                          \
+    K32_C char _tls_end __attribute__((section(".tls$ZZZ"), used)) = 0;                                        \
+    K32_C ULONG _tls_index = 0;                                                                                 \
     static PIMAGE_TLS_CALLBACK k32_tls_callbacks[] __attribute__((used)) = {__VA_ARGS__, 0};                   \
-    const IMAGE_TLS_DIRECTORY64 _tls_used __attribute__((used)) = {                                             \
+    K32_C const IMAGE_TLS_DIRECTORY64 _tls_used __attribute__((used)) = {                                       \
         (ULONGLONG)&_tls_start, (ULONGLONG)&_tls_end, (ULONGLONG)&_tls_index, (ULONGLONG)k32_tls_callbacks, 0, 0, \
     }

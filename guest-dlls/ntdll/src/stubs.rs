@@ -14,6 +14,12 @@ fn call(nr: Sysno, args: &[u64]) -> u32 {
     gate_call(&RawCall::new(nr, args)).to_raw()
 }
 
+/// `MinwineLog(Message, Length)`: one diagnostic line, which the broker
+/// prints as `minwine[guest]: ...` (D66).
+pub(crate) fn minwine_log(msg: &[u8]) {
+    call(Sysno::MinwineLog, &[msg.as_ptr() as u64, msg.len() as u64]);
+}
+
 /// `NTSTATUS NtTerminateProcess(HANDLE ProcessHandle, NTSTATUS ExitStatus)`
 #[unsafe(no_mangle)]
 pub extern "system" fn NtTerminateProcess(process: u64, exit_status: u32) -> u32 {

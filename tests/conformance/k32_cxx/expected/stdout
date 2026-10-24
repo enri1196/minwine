@@ -1,0 +1,38 @@
+main thread:
+    ~throw_int
+  caught int 5
+    ~deeper 0
+    ~deeper 1
+    ~deeper 2
+  caught Base& 40
+  caught std::exception& Error
+    ~throw_int
+  inner caught 6, rethrowing
+  outer caught 6
+    ~throw_int
+  caught ... after a non-matching handler
+    ~throw_int
+  throwing a new exception from a handler
+  caught Derived& 10
+    ~init callback
+  caught from InitOnceExecuteOnce 77
+  no exception in flight yes
+second thread:
+    ~throw_int
+  caught int 5
+    ~deeper 0
+    ~deeper 1
+    ~deeper 2
+  caught Base& 40
+  caught std::exception& Error
+    ~throw_int
+  inner caught 6, rethrowing
+  outer caught 6
+    ~throw_int
+  caught ... after a non-matching handler
+    ~throw_int
+  throwing a new exception from a handler
+  caught Derived& 10
+    ~init callback
+  caught from InitOnceExecuteOnce 77
+  no exception in flight yes

@@ -1,8 +1,9 @@
 //! Threads in ntdll (M6, D71, D75): where every thread starts and how it
 //! ends.
 //!
-//! - [`RtlUserThreadStart`]: the runtime enters every thread here, the main
-//!   one included, with the start routine and its argument. The routine's
+//! - `RtlUserThreadStart` (assembly, with the `__except` that ends every
+//!   thread, M7): the runtime enters every thread here, the main one
+//!   included, with the start routine and its argument. The routine's
 //!   return value goes to [`RtlExitUserThread`].
 //! - [`RtlExitUserThread`]: the last thread ends the process
 //!   (`RtlExitUserProcess`, with `DLL_PROCESS_DETACH`); any other runs its
@@ -17,12 +18,39 @@ use nt_types::{Handle, NtStatus};
 use crate::ptr::{self, addr_of};
 use crate::stubs;
 
-/// `VOID RtlUserThreadStart(PTHREAD_START_ROUTINE Function, PVOID Parameter)`
-#[unsafe(no_mangle)]
-pub extern "system" fn RtlUserThreadStart(start: u64, parameter: u64) -> ! {
-    let code = ptr::call1(start, parameter) as u32;
-    RtlExitUserThread(code)
-}
+// `VOID RtlUserThreadStart(PTHREAD_START_ROUTINE Function, PVOID Parameter)`:
+// call the start routine and end the thread with its result, inside the
+// `__except` that ends every thread (D79): its handler,
+// `except::thread_start_handler`, ends the process from the search phase,
+// so nothing is unwound (D84).
+#[cfg(windows)]
+core::arch::global_asm!(
+    r#"
+    .text
+    .globl RtlUserThreadStart
+    .def RtlUserThreadStart; .scl 2; .type 32; .endef
+    .p2align 4
+RtlUserThreadStart:
+    .seh_proc RtlUserThreadStart
+    .seh_handler {handler}, @except
+    sub rsp, 0x28
+    .seh_stackalloc 0x28
+    .seh_endprologue
+    mov rax, rcx
+    mov rcx, rdx
+    call rax
+    mov ecx, eax
+    call {exit_thread}
+    ud2
+    .seh_endproc
+
+    // rustc exports only Rust items (D12).
+    .section .drectve,"yni"
+    .ascii " -export:RtlUserThreadStart"
+"#,
+    handler = sym crate::except::thread_start_handler,
+    exit_thread = sym RtlExitUserThread,
+);
 
 /// `VOID RtlExitUserThread(NTSTATUS ExitStatus)`
 #[unsafe(no_mangle)]

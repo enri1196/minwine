@@ -6,6 +6,9 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[dependencies]
+nt-types.workspace = true
+
 # Deliberately NOT `workspace = true`: this crate may use unsafe code, but
 # every unsafe block needs a `// SAFETY:` comment and unsafe fns must not
 # contain implicit unsafe operations. `cargo xtask check-lints` verifies

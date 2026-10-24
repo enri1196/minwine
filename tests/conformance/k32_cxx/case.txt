@@ -1,0 +1,5 @@
+# M7: C++ throw and catch over libunwind's SEH personality, in the main
+# thread and a second thread, including through kernelbase and ntdll
+# frames (tests/guest-progs/k32_cxx.cpp, cxxrt.h; D81, D82).
+exe = k32_cxx.exe
+since = M7

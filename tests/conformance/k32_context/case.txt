@@ -1,0 +1,5 @@
+# M7: the calling thread's context, the stack walk from a function to its
+# caller, and the extended context's legacy part
+# (tests/guest-progs/k32_context.c).
+exe = k32_context.exe
+since = M7

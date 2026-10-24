@@ -891,3 +891,86 @@ ntdll.dll ZwWaitForAlertByThreadId                      tested   tests=conforman
 ntdll.dll ZwWaitForMultipleObjects                      tested   tests=conformance:ntdll_sync,conformance:k32_threads,broker::tests::m6,nt_abi::tests,conformance:m6_selfcheck   # (alias of NtWaitForMultipleObjects)
 ntdll.dll ZwWaitForSingleObject                         tested   tests=conformance:ntdll_sync,conformance:k32_threads,broker::tests::m6,nt_abi::tests   # (alias of NtWaitForSingleObject)
 ntdll.dll ZwYieldExecution                              tested   tests=conformance:ntdll_sync,runtime::dispatch::tests   # (alias of NtYieldExecution)
+
+# M7: structured exception handling, unwinding, contexts and C++
+# exceptions (D76 to D84). Functions the pinned Wine gets wrong are covered
+# by the self-checking case m7_selfcheck (D49).
+ntdll.dll KiRaiseUserExceptionDispatcher                 implemented   # raises TEB.ExceptionCode
+ntdll.dll KiUserExceptionDispatcher                      tested   tests=conformance:k32_seh,conformance:k32_veh,conformance:k32_threadfault,conformance:null_deref,conformance:k32_failfast_fastfail,sys::signals::tests   # where the runtime delivers faults (D76)
+ntdll.dll KiUserInvertedFunctionTable                    tested   tests=runtime::modules::tests,conformance:k32_context,conformance:k32_cxx   # data; the runtime keeps it (D77)
+ntdll.dll NtContinue                                     implemented   # guest-side (D78); the alert argument does nothing: no APCs
+ntdll.dll NtContinueEx                                   implemented   # guest-side (D78); the alert argument does nothing: no APCs
+ntdll.dll NtGetContextThread                             partial  tests=conformance:k32_context,conformance:m7_selfcheck   # the calling thread only (D78); another is NOT_IMPLEMENTED; debug registers read as zero
+ntdll.dll NtRaiseException                               implemented   # guest-side (D78); a second chance ends the process with the code
+ntdll.dll NtSetContextThread                             partial  tests=conformance:m7_selfcheck   # the calling thread only (D78); another is NOT_IMPLEMENTED; a nonzero debug register NOT_SUPPORTED
+ntdll.dll RtlAddFunctionTable                            tested   tests=conformance:k32_dyntable
+ntdll.dll RtlAddGrowableFunctionTable                    implemented
+ntdll.dll RtlAddVectoredContinueHandler                  tested   tests=conformance:k32_veh,conformance:m7_selfcheck   # at most 64 per list
+ntdll.dll RtlAddVectoredExceptionHandler                 tested   tests=conformance:k32_veh,conformance:m7_selfcheck   # at most 64 per list
+ntdll.dll RtlCaptureContext                              tested   tests=conformance:k32_context,conformance:k32_cxx
+ntdll.dll RtlCaptureContext2                             partial    # legacy state only: x87 and SSE; CONTEXT_XSTATE is NOT_SUPPORTED (D83)
+ntdll.dll RtlCaptureStackBackTrace                       tested   tests=conformance:k32_dyntable
+ntdll.dll RtlCopyContext                                 partial  tests=conformance:k32_context   # legacy state only: x87 and SSE; CONTEXT_XSTATE is NOT_SUPPORTED (D83)
+ntdll.dll RtlCopyExtendedContext                         partial    # legacy state only: x87 and SSE; CONTEXT_XSTATE is NOT_SUPPORTED (D83)
+ntdll.dll RtlCopyMappedMemory                            implemented
+ntdll.dll RtlDeleteFunctionTable                         tested   tests=conformance:k32_dyntable
+ntdll.dll RtlDeleteGrowableFunctionTable                 implemented
+ntdll.dll RtlGetCallersAddress                           implemented
+ntdll.dll RtlGetEnabledExtendedFeatures                  partial  tests=conformance:k32_context   # legacy state only: x87 and SSE; CONTEXT_XSTATE is NOT_SUPPORTED (D83)
+ntdll.dll RtlGetExtendedContextLength                    partial    # legacy state only: x87 and SSE; CONTEXT_XSTATE is NOT_SUPPORTED (D83)
+ntdll.dll RtlGetExtendedContextLength2                   partial  tests=conformance:k32_context   # legacy state only: x87 and SSE; CONTEXT_XSTATE is NOT_SUPPORTED (D83)
+ntdll.dll RtlGetExtendedFeaturesMask                     partial    # legacy state only: x87 and SSE; CONTEXT_XSTATE is NOT_SUPPORTED (D83)
+ntdll.dll RtlGetFrame                                    implemented
+ntdll.dll RtlGetFunctionTableListHead                    implemented
+ntdll.dll RtlGrowFunctionTable                           implemented
+ntdll.dll RtlGuardCheckLongJumpTarget                    implemented   # accepts every target: no Control Flow Guard (D83)
+ntdll.dll RtlInitializeContext                           implemented
+ntdll.dll RtlInitializeExtendedContext                   partial    # legacy state only: x87 and SSE; CONTEXT_XSTATE is NOT_SUPPORTED (D83)
+ntdll.dll RtlInitializeExtendedContext2                  partial  tests=conformance:k32_context   # legacy state only: x87 and SSE; CONTEXT_XSTATE is NOT_SUPPORTED (D83)
+ntdll.dll RtlInstallFunctionTableCallback                tested   tests=conformance:k32_dyntable
+ntdll.dll RtlLocateExtendedFeature                       partial    # legacy state only: x87 and SSE; CONTEXT_XSTATE is NOT_SUPPORTED (D83)
+ntdll.dll RtlLocateExtendedFeature2                      partial    # legacy state only: x87 and SSE; CONTEXT_XSTATE is NOT_SUPPORTED (D83)
+ntdll.dll RtlLocateLegacyContext                         tested   tests=conformance:k32_context
+ntdll.dll RtlLookupFunctionEntry                         tested   tests=conformance:k32_context,conformance:k32_cxx,conformance:k32_dyntable,rtl::unwind::tests
+ntdll.dll RtlLookupFunctionTable                         implemented
+ntdll.dll RtlPopFrame                                    implemented
+ntdll.dll RtlPushFrame                                   implemented
+ntdll.dll RtlRaiseException                              tested   tests=conformance:k32_seh,conformance:k32_cxx,rtl::except::tests
+ntdll.dll RtlRaiseNoncontinuableException                implemented
+ntdll.dll RtlRaiseStatus                                 implemented
+ntdll.dll RtlRemoveVectoredContinueHandler               tested   tests=conformance:k32_veh,conformance:m7_selfcheck
+ntdll.dll RtlRemoveVectoredExceptionHandler              tested   tests=conformance:k32_veh,conformance:m7_selfcheck
+ntdll.dll RtlRestoreContext                              tested   tests=conformance:k32_seh,conformance:k32_veh,conformance:k32_jmp,conformance:k32_cxx
+ntdll.dll RtlSetExtendedFeaturesMask                     partial    # legacy state only: x87 and SSE; CONTEXT_XSTATE is NOT_SUPPORTED (D83)
+ntdll.dll RtlSetUnhandledExceptionFilter                 tested   tests=conformance:k32_seh
+ntdll.dll RtlUnhandledExceptionFilter                    implemented   # no debugger: EXCEPTION_CONTINUE_SEARCH
+ntdll.dll RtlUnhandledExceptionFilter2                   implemented   # no debugger: EXCEPTION_CONTINUE_SEARCH
+ntdll.dll RtlUnwind                                      implemented
+ntdll.dll RtlUnwindEx                                    tested   tests=conformance:k32_seh,conformance:k32_jmp,conformance:k32_cxx,rtl::except::tests
+ntdll.dll RtlVirtualUnwind                               tested   tests=conformance:k32_context,conformance:k32_cxx,rtl::unwind::tests
+ntdll.dll RtlVirtualUnwind2                              implemented
+ntdll.dll RtlWalkFrameChain                              implemented
+ntdll.dll ZwContinue                                     implemented   # (alias of NtContinue)
+ntdll.dll ZwContinueEx                                   implemented   # (alias of NtContinueEx)
+ntdll.dll ZwGetContextThread                             partial  tests=conformance:k32_context,conformance:m7_selfcheck   # (alias of NtGetContextThread); the calling thread only (D78)
+ntdll.dll ZwRaiseException                               implemented   # (alias of NtRaiseException)
+ntdll.dll ZwSetContextThread                             partial  tests=conformance:m7_selfcheck   # (alias of NtSetContextThread); the calling thread only (D78)
+ntdll.dll __C_specific_handler                           tested   tests=conformance:k32_seh,conformance:k32_jmp,rtl::except::tests
+ntdll.dll _local_unwind                                  implemented
+ntdll.dll _setjmp                                        tested   tests=conformance:k32_jmp
+ntdll.dll _setjmpex                                      implemented   # the same as _setjmp
+ntdll.dll longjmp                                        tested   tests=conformance:k32_jmp
+kernelbase.dll CopyContext                               partial  tests=conformance:k32_context   # legacy state only: x87 and SSE; CONTEXT_XSTATE is NOT_SUPPORTED (D83)
+kernelbase.dll GetEnabledXStateFeatures                  partial  tests=conformance:k32_context   # legacy state only: x87 and SSE; CONTEXT_XSTATE is NOT_SUPPORTED (D83)
+kernelbase.dll GetThreadContext                          partial  tests=conformance:k32_context,conformance:m7_selfcheck   # the calling thread only (D78)
+kernelbase.dll GetThreadEnabledXStateFeatures            partial    # legacy state only: x87 and SSE; CONTEXT_XSTATE is NOT_SUPPORTED (D83)
+kernelbase.dll GetXStateFeaturesMask                     tested   tests=conformance:k32_context
+kernelbase.dll InitializeContext                         partial  tests=conformance:k32_context   # legacy state only: x87 and SSE; CONTEXT_XSTATE is NOT_SUPPORTED (D83)
+kernelbase.dll InitializeContext2                        partial    # legacy state only: x87 and SSE; CONTEXT_XSTATE is NOT_SUPPORTED (D83)
+kernelbase.dll LocateXStateFeature                       tested   tests=conformance:k32_context
+kernelbase.dll RaiseException                            tested   tests=conformance:k32_seh,conformance:k32_cxx
+kernelbase.dll RaiseFailFastException                    tested   tests=conformance:k32_failfast_raise,conformance:k32_failfast_record
+kernelbase.dll SetThreadContext                          partial  tests=conformance:m7_selfcheck   # the calling thread only (D78)
+kernelbase.dll SetUnhandledExceptionFilter               tested   tests=conformance:k32_seh
+kernelbase.dll SetXStateFeaturesMask                     tested   tests=conformance:k32_context
+kernelbase.dll UnhandledExceptionFilter                  tested   tests=conformance:k32_seh   # no debugger and no error reporting: the default action ends the process (D79)

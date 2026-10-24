@@ -16,6 +16,10 @@
 //!   variables, run-once, barriers), critical sections that wait, per-heap
 //!   locks, SLists ([`slist`]), FLS ([`fls`]) and the thread pool
 //!   ([`pool`]: the `Tp*` functions).
+//! - M7: structured exception handling ([`except`]: dispatch, raising,
+//!   unwinding, `__C_specific_handler`, setjmp/longjmp, thread contexts),
+//!   dynamic function tables ([`functable`]) and the legacy extended
+//!   context ([`xstate`]). The unwinding logic lives in `rtl`.
 //! - The process initialization: the runtime calls this DLL's entry point
 //!   with `DLL_PROCESS_ATTACH` before every other DLL's (D46), which
 //!   creates the process heap, the PEB lock and the TLS bitmaps.
@@ -28,7 +32,9 @@
 pub mod convert;
 pub mod critsec;
 pub mod env;
+pub mod except;
 pub mod fls;
+pub mod functable;
 pub mod heap;
 pub mod image;
 pub mod misc;
@@ -42,6 +48,7 @@ pub mod stubs;
 pub mod sync;
 pub mod thread;
 pub mod time;
+pub mod xstate;
 
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));

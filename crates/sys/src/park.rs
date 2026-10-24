@@ -95,6 +95,20 @@ pub(crate) fn set_in_host(on: bool) -> bool {
     IN_HOST.with(|h| h.replace(on))
 }
 
+/// Is the current thread running host Rust code (the fault handler's
+/// test, M7)?
+pub(crate) fn in_host() -> bool {
+    IN_HOST.with(Cell::get)
+}
+
+/// Was the current thread asked to park (a fault then parks instead of
+/// dispatching, D76)?
+pub(crate) fn park_requested() -> bool {
+    let p = PARK.with(Cell::get);
+    // SAFETY: as in `park_now`: `p` stays valid while it is registered.
+    !p.is_null() && unsafe { &*p }.requested()
+}
+
 /// The current thread's registration. Dropping it unregisters the thread.
 #[derive(Debug)]
 pub struct ParkGuard {

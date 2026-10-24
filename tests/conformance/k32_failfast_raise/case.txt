@@ -1,0 +1,7 @@
+# M7: RaiseFailFastException without a record ends the process with
+# STATUS_FAIL_FAST_EXCEPTION past every handler
+# (tests/guest-progs/k32_failfast.c).
+exe = k32_failfast.exe
+args = raise
+since = M7
+compare = exit stdout

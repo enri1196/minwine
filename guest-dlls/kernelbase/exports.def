@@ -16,6 +16,7 @@ CloseConsoleHandle
 CloseHandle
 ClosePseudoConsole
 CompareFileTime
+CopyContext
 CopyFile2
 CopyFileA
 CopyFileExA
@@ -157,6 +158,7 @@ GetDllDirectoryW
 GetDriveTypeA
 GetDriveTypeW
 GetDynamicTimeZoneInformation
+GetEnabledXStateFeatures
 GetEnvironmentStringsA
 GetEnvironmentStringsW
 GetEnvironmentVariableA
@@ -221,7 +223,9 @@ GetTempPath2A
 GetTempPath2W
 GetTempPathA
 GetTempPathW
+GetThreadContext
 GetThreadDescription
+GetThreadEnabledXStateFeatures
 GetThreadErrorMode
 GetThreadIOPendingFlag
 GetThreadId
@@ -242,6 +246,7 @@ GetVolumePathNameA
 GetVolumePathNameW
 GetWindowsDirectoryA
 GetWindowsDirectoryW
+GetXStateFeaturesMask
 GlobalAlloc
 GlobalCompact
 GlobalFix
@@ -269,6 +274,8 @@ HeapValidate
 InitOnceBeginInitialize
 InitOnceComplete
 InitOnceExecuteOnce
+InitializeContext
+InitializeContext2
 InitializeSynchronizationBarrier
 IsBadCodePtr
 IsBadHugeReadPtr
@@ -302,6 +309,7 @@ LocalShrink
 LocalSize
 LocalSystemTimeToLocalFileTime
 LocalUnlock
+LocateXStateFeature
 LockFile
 LockFileEx
 MoveFileA
@@ -331,6 +339,8 @@ QueryPerformanceFrequency
 QueryThreadpoolStackInformation
 QueryUnbiasedInterruptTime
 QueueUserWorkItem
+RaiseException
+RaiseFailFastException
 ReadConsoleA
 ReadConsoleInputA
 ReadConsoleInputExA
@@ -405,6 +415,7 @@ SetStdHandle
 SetStdHandleEx
 SetSystemTime
 SetThreadAffinityMask
+SetThreadContext
 SetThreadDescription
 SetThreadErrorMode
 SetThreadIdealProcessor
@@ -415,6 +426,8 @@ SetThreadStackGuarantee
 SetThreadpoolStackInformation
 SetThreadpoolThreadMinimum
 SetTimeZoneInformation
+SetUnhandledExceptionFilter
+SetXStateFeaturesMask
 SignalObjectAndWait
 Sleep
 SleepConditionVariableCS
@@ -435,6 +448,7 @@ TlsSetValue
 TrySubmitThreadpoolCallback
 TzSpecificLocalTimeToSystemTime
 TzSpecificLocalTimeToSystemTimeEx
+UnhandledExceptionFilter
 UnlockFile
 UnlockFileEx
 UnregisterWait
@@ -492,6 +506,8 @@ uaw_wcslen
 uaw_wcsrchr
 AcquireSRWLockExclusive = ntdll.RtlAcquireSRWLockExclusive
 AcquireSRWLockShared = ntdll.RtlAcquireSRWLockShared
+AddVectoredContinueHandler = ntdll.RtlAddVectoredContinueHandler
+AddVectoredExceptionHandler = ntdll.RtlAddVectoredExceptionHandler
 CloseThreadpool = ntdll.TpReleasePool
 CloseThreadpoolCleanupGroup = ntdll.TpReleaseCleanupGroup
 CloseThreadpoolCleanupGroupMembers = ntdll.TpReleaseCleanupGroupMembers
@@ -530,6 +546,8 @@ ReleaseMutexWhenCallbackReturns = ntdll.TpCallbackReleaseMutexOnCompletion
 ReleaseSRWLockExclusive = ntdll.RtlReleaseSRWLockExclusive
 ReleaseSRWLockShared = ntdll.RtlReleaseSRWLockShared
 ReleaseSemaphoreWhenCallbackReturns = ntdll.TpCallbackReleaseSemaphoreOnCompletion
+RemoveVectoredContinueHandler = ntdll.RtlRemoveVectoredContinueHandler
+RemoveVectoredExceptionHandler = ntdll.RtlRemoveVectoredExceptionHandler
 SetCriticalSectionSpinCount = ntdll.RtlSetCriticalSectionSpinCount
 SetEventWhenCallbackReturns = ntdll.TpCallbackSetEventOnCompletion
 SetThreadpoolThreadMaximum = ntdll.TpSetPoolMaxThreads

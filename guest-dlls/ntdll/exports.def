@@ -6,6 +6,9 @@
 ; directives).
 LIBRARY ntdll.dll
 EXPORTS
+KiRaiseUserExceptionDispatcher
+KiUserExceptionDispatcher
+KiUserInvertedFunctionTable DATA
 LdrAddRefDll
 LdrDisableThreadCalloutsForDll
 LdrFindEntryForAddress
@@ -23,6 +26,8 @@ NtAlertThreadByThreadId
 NtAllocateVirtualMemory
 NtClearEvent
 NtClose
+NtContinue
+NtContinueEx
 NtCreateEvent
 NtCreateFile
 NtCreateMutant
@@ -34,6 +39,7 @@ NtDuplicateObject
 NtFlushBuffersFile
 NtFlushInstructionCache
 NtFreeVirtualMemory
+NtGetContextThread
 NtGetTickCount
 NtLockFile
 NtOpenEvent
@@ -59,11 +65,13 @@ NtQuerySystemInformation
 NtQuerySystemTime
 NtQueryVirtualMemory
 NtQueryVolumeInformationFile
+NtRaiseException
 NtReadFile
 NtReleaseMutant
 NtReleaseSemaphore
 NtResetEvent
 NtResumeThread
+NtSetContextThread
 NtSetEvent
 NtSetEventBoostPriority
 NtSetInformationFile
@@ -83,6 +91,10 @@ RtlAcquirePebLock
 RtlAcquireReleaseSRWLockExclusive
 RtlAcquireSRWLockExclusive
 RtlAcquireSRWLockShared
+RtlAddFunctionTable
+RtlAddGrowableFunctionTable
+RtlAddVectoredContinueHandler
+RtlAddVectoredExceptionHandler
 RtlAllocateHeap
 RtlAnsiCharToUnicodeChar
 RtlAnsiStringToUnicodeSize
@@ -93,6 +105,9 @@ RtlAppendUnicodeStringToString
 RtlAppendUnicodeToString
 RtlBarrier
 RtlBarrierForDelete
+RtlCaptureContext
+RtlCaptureContext2
+RtlCaptureStackBackTrace
 RtlCharToInteger
 RtlCompareMemory
 RtlCompareMemoryUlong
@@ -100,6 +115,9 @@ RtlCompareString
 RtlCompareUnicodeString
 RtlCompareUnicodeStrings
 RtlConvertSRWLockExclusiveToShared
+RtlCopyContext
+RtlCopyExtendedContext
+RtlCopyMappedMemory
 RtlCopyMemory
 RtlCopyString
 RtlCopyUnicodeString
@@ -113,6 +131,8 @@ RtlDecodeSystemPointer
 RtlDelayExecution
 RtlDeleteBarrier
 RtlDeleteCriticalSection
+RtlDeleteFunctionTable
+RtlDeleteGrowableFunctionTable
 RtlDestroyEnvironment
 RtlDestroyHeap
 RtlDetermineDosPathNameType_U
@@ -147,13 +167,20 @@ RtlFreeAnsiString
 RtlFreeHeap
 RtlFreeUTF8String
 RtlFreeUnicodeString
+RtlGetCallersAddress
 RtlGetCriticalSectionRecursionCount
 RtlGetCurrentDirectory_U
 RtlGetCurrentPeb
 RtlGetCurrentProcessorNumber
 RtlGetCurrentProcessorNumberEx
+RtlGetEnabledExtendedFeatures
+RtlGetExtendedContextLength
+RtlGetExtendedContextLength2
+RtlGetExtendedFeaturesMask
+RtlGetFrame
 RtlGetFullPathName_U
 RtlGetFullPathName_UEx
+RtlGetFunctionTableListHead
 RtlGetInterruptTimePrecise
 RtlGetLastNtStatus
 RtlGetLastWin32Error
@@ -166,6 +193,8 @@ RtlGetProcessHeaps
 RtlGetSystemTimePrecise
 RtlGetThreadErrorMode
 RtlGetVersion
+RtlGrowFunctionTable
+RtlGuardCheckLongJumpTarget
 RtlHashUnicodeString
 RtlImageDirectoryEntryToData
 RtlImageNtHeader
@@ -182,11 +211,15 @@ RtlInitUTF8StringEx
 RtlInitUnicodeString
 RtlInitUnicodeStringEx
 RtlInitializeConditionVariable
+RtlInitializeContext
 RtlInitializeCriticalSection
 RtlInitializeCriticalSectionAndSpinCount
 RtlInitializeCriticalSectionEx
+RtlInitializeExtendedContext
+RtlInitializeExtendedContext2
 RtlInitializeSListHead
 RtlInitializeSRWLock
+RtlInstallFunctionTableCallback
 RtlInt64ToUnicodeString
 RtlIntegerToChar
 RtlIntegerToUnicodeString
@@ -205,27 +238,40 @@ RtlIsZeroMemory
 RtlLargeIntegerToChar
 RtlLeaveCriticalSection
 RtlLocalTimeToSystemTime
+RtlLocateExtendedFeature
+RtlLocateExtendedFeature2
+RtlLocateLegacyContext
 RtlLockHeap
+RtlLookupFunctionEntry
+RtlLookupFunctionTable
 RtlMoveMemory
 RtlMultiByteToUnicodeN
 RtlMultiByteToUnicodeSize
 RtlNtStatusToDosError
 RtlNtStatusToDosErrorNoTeb
 RtlPcToFileHeader
+RtlPopFrame
 RtlPrefixString
 RtlPrefixUnicodeString
 RtlProcessFlsData
+RtlPushFrame
 RtlQueryDepthSList
 RtlQueryEnvironmentVariable
 RtlQueryEnvironmentVariable_U
 RtlQueryHeapInformation
 RtlQueryPerformanceCounter
 RtlQueryPerformanceFrequency
+RtlRaiseException
+RtlRaiseNoncontinuableException
+RtlRaiseStatus
 RtlReAllocateHeap
 RtlReleasePebLock
 RtlReleaseRelativeName
 RtlReleaseSRWLockExclusive
 RtlReleaseSRWLockShared
+RtlRemoveVectoredContinueHandler
+RtlRemoveVectoredExceptionHandler
+RtlRestoreContext
 RtlRestoreLastWin32Error
 RtlRunOnceBeginInitialize
 RtlRunOnceComplete
@@ -237,10 +283,12 @@ RtlSetCriticalSectionSpinCount
 RtlSetCurrentDirectory_U
 RtlSetCurrentEnvironment
 RtlSetEnvironmentVariable
+RtlSetExtendedFeaturesMask
 RtlSetHeapInformation
 RtlSetLastWin32Error
 RtlSetLastWin32ErrorAndNtStatusFromNtStatus
 RtlSetThreadErrorMode
+RtlSetUnhandledExceptionFilter
 RtlSizeHeap
 RtlSleepConditionVariableCS
 RtlSleepConditionVariableSRW
@@ -256,6 +304,8 @@ RtlTryConvertSRWLockSharedToExclusiveOrRelease
 RtlTryEnterCriticalSection
 RtlUTF8StringToUnicodeString
 RtlUTF8ToUnicodeN
+RtlUnhandledExceptionFilter
+RtlUnhandledExceptionFilter2
 RtlUnicodeStringToAnsiSize
 RtlUnicodeStringToAnsiString
 RtlUnicodeStringToInteger
@@ -264,6 +314,8 @@ RtlUnicodeToMultiByteN
 RtlUnicodeToMultiByteSize
 RtlUnicodeToUTF8N
 RtlUnlockHeap
+RtlUnwind
+RtlUnwindEx
 RtlUpcaseUnicodeChar
 RtlUpcaseUnicodeString
 RtlUpcaseUnicodeStringToAnsiString
@@ -274,6 +326,8 @@ RtlUserThreadStart
 RtlValidateHeap
 RtlValidateUnicodeString
 RtlVerifyVersionInfo
+RtlVirtualUnwind
+RtlVirtualUnwind2
 RtlWaitOnAddress
 RtlWakeAddressAll
 RtlWakeAddressAllNoFence
@@ -281,6 +335,7 @@ RtlWakeAddressSingle
 RtlWakeAddressSingleNoFence
 RtlWakeAllConditionVariable
 RtlWakeConditionVariable
+RtlWalkFrameChain
 RtlZeroMemory
 RtlpNotOwnerCriticalSection
 RtlpUnWaitCriticalSection
@@ -320,10 +375,17 @@ TpWaitForTimer
 TpWaitForWait
 TpWaitForWork
 VerSetConditionMask
+__C_specific_handler
+_local_unwind
+_setjmp
+_setjmpex
+longjmp
 ZwAlertThreadByThreadId = NtAlertThreadByThreadId
 ZwAllocateVirtualMemory = NtAllocateVirtualMemory
 ZwClearEvent = NtClearEvent
 ZwClose = NtClose
+ZwContinue = NtContinue
+ZwContinueEx = NtContinueEx
 ZwCreateEvent = NtCreateEvent
 ZwCreateFile = NtCreateFile
 ZwCreateMutant = NtCreateMutant
@@ -335,6 +397,7 @@ ZwDuplicateObject = NtDuplicateObject
 ZwFlushBuffersFile = NtFlushBuffersFile
 ZwFlushInstructionCache = NtFlushInstructionCache
 ZwFreeVirtualMemory = NtFreeVirtualMemory
+ZwGetContextThread = NtGetContextThread
 ZwLockFile = NtLockFile
 ZwOpenEvent = NtOpenEvent
 ZwOpenFile = NtOpenFile
@@ -359,11 +422,13 @@ ZwQuerySystemInformation = NtQuerySystemInformation
 ZwQuerySystemTime = NtQuerySystemTime
 ZwQueryVirtualMemory = NtQueryVirtualMemory
 ZwQueryVolumeInformationFile = NtQueryVolumeInformationFile
+ZwRaiseException = NtRaiseException
 ZwReadFile = NtReadFile
 ZwReleaseMutant = NtReleaseMutant
 ZwReleaseSemaphore = NtReleaseSemaphore
 ZwResetEvent = NtResetEvent
 ZwResumeThread = NtResumeThread
+ZwSetContextThread = NtSetContextThread
 ZwSetEvent = NtSetEvent
 ZwSetEventBoostPriority = NtSetEventBoostPriority
 ZwSetInformationFile = NtSetInformationFile

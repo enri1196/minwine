@@ -1,0 +1,4 @@
+# M7: setjmp and longjmp from ntdll, through __finally blocks and out of an
+# __except block (tests/guest-progs/k32_jmp.c).
+exe = k32_jmp.exe
+since = M7

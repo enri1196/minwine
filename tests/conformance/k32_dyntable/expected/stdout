@@ -1,0 +1,15 @@
+RtlAddFunctionTable yes err=0
+lookup finds it yes
+fault in generated code caught yes
+RtlDeleteFunctionTable yes err=0
+lookup after delete yes
+RtlDeleteFunctionTable again no err=0
+RtlInstallFunctionTableCallback yes err=0
+callback lookup finds it yes
+callback called yes
+fault in generated code caught yes
+RtlInstallFunctionTableCallback with a bad identifier no err=0
+RtlDeleteFunctionTable of the callback yes err=0
+backtrace has frames yes
+backtrace starts in the caller yes
+another call site, another hash yes

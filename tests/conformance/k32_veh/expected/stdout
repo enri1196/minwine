@@ -1,0 +1,37 @@
+registered yes
+breakpoint continued by a vectored handler:
+  first 0x80000003
+  last 0x80000003
+  rip is the int3 yes
+  after the breakpoint
+fault fixed by a vectored handler:
+  loaded   first 0xc0000005
+  last 0xc0000005
+  rcx is the bad pointer yes
+42
+raise continued by a vectored handler:
+  first 0xe0000003
+  last 0xe0000003
+  after the raise
+passed on to the frames:
+  first 0xe0000004
+  last 0xe0000004
+  frame filter 0xe0000004
+  handler
+continued by a frame filter:
+  first 0xe0000005
+  last 0xe0000005
+  frame filter 0xe0000005
+  after the raise
+removed:
+  continue handler registered yes
+  remove first yes
+  remove first again no
+  remove continue handler yes
+  remove the continue handler as an exception handler no
+  last 0xe0000006
+  frame filter 0xe0000006
+  handler
+  remove last yes
+  frame filter 0xe0000007
+  handler

@@ -1,0 +1,5 @@
+# M7: dynamic function tables for generated code (RtlAddFunctionTable,
+# RtlInstallFunctionTableCallback), exceptions unwinding through it, and
+# RtlCaptureStackBackTrace (tests/guest-progs/k32_dyntable.c).
+exe = k32_dyntable.exe
+since = M7

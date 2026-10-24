@@ -105,7 +105,9 @@ pub fn exit_code(o: &Outcome) -> i32 {
     }
     if let Some(r) = &o.record {
         match r.kind {
-            exit_kind::FAULT => eprint!("{}", sys::signals::fault_line_text(r.signal as i32, r.rip, r.addr)),
+            exit_kind::FAULT => {
+                eprint!("{}", sys::signals::fault_line_text(r.signal as i32, r.code, r.rip, r.addr, &r.message))
+            }
             exit_kind::RUNTIME_ERROR | exit_kind::PANIC => {}
             other => eprintln!("minwine: the guest wrote an exit record of unknown kind {other}"),
         }
@@ -132,7 +134,7 @@ fn guest() -> i32 {
     // Without a valid ring there is nobody to report to (D63).
     let Ok(fd) = process::take_ring_fd() else { return EXIT_NO_RING };
     let Ok(ring) = Ring::from_fd(fd) else { return EXIT_NO_RING };
-    // The ring lives until the process exits: the fault stopgap and the
+    // The ring lives until the process exits: the fault handler and the
     // panic hook write its exit record (D66).
     let ring: &'static Arc<Ring> = Box::leak(Box::new(Arc::new(ring)));
     Ring::install_fault_record(ring);

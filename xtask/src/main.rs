@@ -31,7 +31,7 @@ API coverage
 
 Builds
   guest-dlls [--release]                      build guest-dlls/ into target/guest/system32/
-  guest-progs                                 build tests/guest-progs/*.c with $MINGW_CC
+  guest-progs                                 build tests/guest-progs/*.c, *.cpp, *.def
   oracle [--wine <path>] [case...]            record golden outputs under Wine
   conformance [--gateway inproc|ring|both] [--repeat N] [case...]
                                               run the cases under minwine (both gateways by default)

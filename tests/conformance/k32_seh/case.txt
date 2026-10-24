@@ -1,0 +1,9 @@
+# M7: C structured exception handling: hardware faults and RaiseException
+# caught by __try/__except, filters, nesting, __finally, __leave, continued
+# and noncontinuable exceptions, an exception raised in a filter, and the
+# top-level filter, which lets the last exception end the process with its
+# code (tests/guest-progs/k32_seh.c). Wine writes its own unhandled
+# exception line to stderr, so stderr is not compared (D34).
+exe = k32_seh.exe
+since = M7
+compare = exit stdout

@@ -145,7 +145,7 @@ are free (D36). `NtQueryVirtualMemory` refuses addresses at or above the end
 of the guest range, which `SystemBasicInformation` reports as the highest
 user address (D42).
 
-## Process entry (M2 to M6)
+## Process entry (M2 to M7)
 
 - GS base = the TEB. `gs:[0x30]` is `NtTib.Self`, and `gs:[0x60]` is the
   PEB.
@@ -186,8 +186,8 @@ user address (D42).
   each module's `_tls_index` holds its index (D55). Every thread has its
   own array and blocks, and a module loaded later gets a block in each
   live thread (D73).
-- An unhandled fault exits with `0xC0000005` (SIGSEGV/SIGBUS), `0xC000001D`
-  (SIGILL) or `0xC0000094` (SIGFPE), until M7 (D38).
+- A fault in guest code is an exception, and an unhandled exception ends
+  the process with its code (M7, below). D38's stopgap is gone.
 
 ## Threads (M6)
 
@@ -217,6 +217,73 @@ user address (D42).
   `\Sessions\1\BaseNamedObjects\`, flat; `RootDirectory` must be NULL
   (D74, D75).
 
+## Exceptions (M7)
+
+- **Faults.** SIGSEGV, SIGBUS, SIGILL, SIGFPE and SIGTRAP run `sys`'s
+  handler on the thread's alternate stack (D76, D85). A fault is
+  dispatched to the guest when the thread is armed (the runtime arms
+  every guest thread with ntdll's `KiUserExceptionDispatcher` and its
+  stack's guard page), runs guest code, has RIP in the guest range, was
+  raised by an instruction (`si_code > 0`) and is not already being
+  delivered. The handler writes the frame below at `(RSP - 0x5C0) & ~15`
+  and returns through `sigreturn` with RIP = `KiUserExceptionDispatcher`,
+  RSP = the frame, DF and TF clear, MXCSR = 0x1F80 and the x87 control
+  word = 0x27F.
+
+  ```text
+  0x000  CONTEXT (0x4D0): ContextFlags 0x10001F, the general registers,
+         SegCs 0x33, SegSs/Ds/Es/Gs 0x2B, SegFs 0x53, EFlags, the FXSAVE
+         image in FltSave (its last 96 bytes zero), no debug registers
+  0x4D0  zero (room for a CONTEXT_EX)
+  0x4F0  EXCEPTION_RECORD (0x98)
+  0x590  MACHINE_FRAME: RIP, CS 0x33, EFLAGS, RSP (the faulting one), SS 0x2B
+  0x5B8  padding; the frame is 0x5C0 bytes
+  ```
+
+  `KiUserExceptionDispatcher`'s unwind information is `.seh_pushframe`
+  plus a 0x590-byte allocation, so unwinders walk from it to the faulting
+  frame.
+- **Codes.** Access violation (SIGSEGV, SIGBUS): two parameters, {0 read,
+  1 write, 8 execute} from the page-fault error code, then the address;
+  a general-protection fault reports address `~0`, or
+  `STATUS_PRIVILEGED_INSTRUCTION` for `hlt`, `cli`, `sti`, `in`, `out`,
+  `ins`, `outs` and `0F 00/01/06-09/20-23/30/32/35`. SIGILL:
+  `STATUS_ILLEGAL_INSTRUCTION`. SIGFPE by `si_code`: 1 divide by zero
+  (also for the `INT_MIN / -1` overflow: Linux does not tell them apart),
+  2 integer overflow, 3 to 7 the `STATUS_FLOAT_*` codes, 8 array bounds.
+  `int3`: `STATUS_BREAKPOINT` at the `int3` itself (the context's RIP too),
+  one parameter, 0. The trap flag: `STATUS_SINGLE_STEP`, TF cleared in the
+  context.
+- **Fatal, no dispatch** (exit with the code, the exit record or stderr
+  says why): a fault on a thread that is not armed, in host code, sent
+  with `kill`, in the guard page or with no room above it
+  (`STATUS_STACK_OVERFLOW`), a frame outside the guest range, a fault
+  while writing the frame (the first fault's code), and `int 0x29`
+  (`__fastfail`: `STATUS_STACK_BUFFER_OVERRUN`). A thread asked to park
+  (D72) parks instead. The exit record's message (0x80) holds the reason.
+- **Dispatch** (ntdll): the vectored exception handlers, the frames'
+  handlers (found through `KiUserInvertedFunctionTable`, then the dynamic
+  tables), then the vectored continue handlers if the exception is
+  continued. What nothing handles ends the process: one `MinwineLog` line
+  and `NtTerminateProcess(-1, code)` (D78).
+- **Unhandled exceptions.** Every thread runs inside
+  `RtlUserThreadStart`'s handler (D79). It calls the filter registered
+  with `RtlSetUnhandledExceptionFilter` (kernelbase's
+  `UnhandledExceptionFilter`, which calls the program's
+  `SetUnhandledExceptionFilter` filter). `EXCEPTION_CONTINUE_EXECUTION`
+  resumes; anything else logs `unhandled exception 0x<code> at 0x<address>`
+  and calls `NtTerminateProcess(-1, code)` from the search phase: no
+  `__finally` block runs and there is no `DLL_PROCESS_DETACH` (D84). The
+  exit status is the code's low byte.
+- **`KiUserInvertedFunctionTable`** (ntdll `.data` export): `CurrentSize`,
+  `MaximumSize` (512), `Epoch`, `Overflow` (u32 each), then entries sorted
+  by image base: function table, image base (u64 each), image size, table
+  size in bytes (u32 each). The runtime rewrites it on every image map and
+  unmap under the loader lock, `Epoch` odd while it writes (D77).
+- **`_JUMP_BUFFER`** (`_setjmp`, `longjmp`, D80): `Frame`, RBX, RSP, RBP,
+  RSI, RDI, R12 to R15, RIP (u64 each at 0x00 to 0x50), MXCSR (0x58), the
+  x87 control word (0x5C), XMM6 to XMM15 (0x60).
+
 ## The ring (M5, M6)
 
 Under `--gateway=ring` (the default) the guest runs in a child process,
@@ -233,7 +300,8 @@ page 0, header      0x00 magic "MWRN"  0x04 version (1)  0x08 slot count (256)
                     0x40 exit record: 0x40 state (1 = written, last)
                     0x44 kind (1 fault, 2 runtime error, 3 panic)
                     0x48 exit code  0x4C signal  0x50 RIP  0x58 fault address
-                    0x60 message length  0x80 message (256 bytes)
+                    0x60 message length  0x80 message (256 bytes;
+                    for a fault, the reason, M7)
 page 1 + i, slot i  0x00 req_seq  0x04 resp_seq (u32, shared futexes)
                     0x08 reply kind (0 return, 1 exit process,
                     2 exit thread)  0x0C status

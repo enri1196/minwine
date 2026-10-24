@@ -82,7 +82,8 @@ pub const RELEASED: u32 = 0xFFFF_FFFF;
 
 /// What the exit record says (D66, D67).
 pub mod exit_kind {
-    /// The fault stopgap: signal, RIP and fault address are set.
+    /// A fatal fault (D76, D85): signal, RIP and fault address are set,
+    /// and the message is the reason.
     pub const FAULT: u32 = 1;
     /// The runtime failed (it could not start the process): a message.
     pub const RUNTIME_ERROR: u32 = 2;
@@ -314,9 +315,9 @@ impl Ring {
         })
     }
 
-    /// Let the fault stopgap write this ring's exit record instead of
-    /// printing (the child, D66). The ring must live until the process
-    /// exits, hence `'static`.
+    /// Let the fault handler's fatal path write this ring's exit record
+    /// instead of printing (the child, D66). The ring must live until the
+    /// process exits, hence `'static`.
     pub fn install_fault_record(&'static self) {
         crate::signals::set_exit_record(self.host + hdr::EXIT_STATE as u64);
     }
@@ -331,8 +332,9 @@ impl Drop for Ring {
 }
 
 /// Write a fault into the exit record whose state field is at `state`, from
-/// the signal handler: plain atomic stores, async-signal-safe.
-pub(crate) fn record_fault(state: u64, signal: u32, code: u32, rip: u64, addr: u64) {
+/// the signal handler: plain atomic stores, async-signal-safe. `reason`
+/// (M7: "in host code", "stack overflow", ...) goes in the message.
+pub(crate) fn record_fault(state: u64, signal: u32, code: u32, rip: u64, addr: u64, reason: &[u8]) {
     let base = state - hdr::EXIT_STATE as u64;
     let u32_at = |o: usize| {
         // SAFETY: `state` was registered by `install_fault_record` from a
@@ -349,7 +351,13 @@ pub(crate) fn record_fault(state: u64, signal: u32, code: u32, rip: u64, addr: u
     u32_at(hdr::EXIT_SIGNAL).store(signal, Ordering::Relaxed);
     u64_at(hdr::EXIT_RIP).store(rip, Ordering::Relaxed);
     u64_at(hdr::EXIT_ADDR).store(addr, Ordering::Relaxed);
-    u32_at(hdr::EXIT_MSG_LEN).store(0, Ordering::Relaxed);
+    let reason = &reason[..reason.len().min(EXIT_MESSAGE_MAX)];
+    for (i, &b) in reason.iter().enumerate() {
+        // SAFETY: as above; the message area lies in the header page.
+        let byte = unsafe { core::sync::atomic::AtomicU8::from_ptr((base + (hdr::EXIT_MSG + i) as u64) as *mut u8) };
+        byte.store(b, Ordering::Relaxed);
+    }
+    u32_at(hdr::EXIT_MSG_LEN).store(reason.len() as u32, Ordering::Relaxed);
     u32_at(hdr::EXIT_STATE).store(1, Ordering::Release);
 }
 
@@ -583,7 +591,7 @@ mod tests {
         let got = reopen(&r).exit_record().unwrap();
         assert_eq!(got.message.len(), EXIT_MESSAGE_MAX);
         assert_eq!((got.kind, got.code, got.rip, got.addr), (exit_kind::PANIC, 0xC000_00E5, 1, 2));
-        record_fault(r.host + hdr::EXIT_STATE as u64, 11, 0xC000_0005, 0x1400, 0);
+        record_fault(r.host + hdr::EXIT_STATE as u64, 11, 0xC000_0005, 0x1400, 0, b"");
         let f = r.exit_record().unwrap();
         assert_eq!((f.kind, f.signal, f.code, f.rip, f.message.len()), (exit_kind::FAULT, 11, 0xC000_0005, 0x1400, 0));
     }

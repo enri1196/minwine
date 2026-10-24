@@ -46,6 +46,8 @@ pub mod teb {
     pub const THREAD_LOCAL_STORAGE_POINTER: usize = 0x58;
     pub const PEB: usize = 0x60;
     pub const LAST_ERROR_VALUE: usize = 0x68;
+    /// `ExceptionCode`: what `KiRaiseUserExceptionDispatcher` raises (M7).
+    pub const EXCEPTION_CODE: usize = 0x2C0;
     /// Checked under the oracle: `RtlSetLastWin32ErrorAndNtStatusFromNtStatus`
     /// stores here.
     pub const LAST_STATUS_VALUE: usize = 0x1250;
@@ -56,6 +58,8 @@ pub mod teb {
     pub const TLS_EXPANSION_SLOTS: usize = 0x1780;
     /// `TLS_EXPANSION_SLOTS`: slots behind `TlsExpansionSlots`.
     pub const TLS_EXPANSION_SLOT_COUNT: usize = 1024;
+    /// `ActiveFrame`: the `RtlPushFrame` list (M7).
+    pub const ACTIVE_FRAME: usize = 0x17C0;
     /// `FlsData`: kernelbase's per-thread fiber-local storage (M4).
     pub const FLS_DATA: usize = 0x17C8;
 }
@@ -489,4 +493,211 @@ pub mod critical_section {
     pub const OWNING_THREAD: usize = 16;
     pub const LOCK_SEMAPHORE: usize = 24;
     pub const SPIN_COUNT: usize = 32;
+}
+
+// ------------------------------------------------------------ M7: exceptions
+//
+// The x64 structures of structured exception handling, as `winnt.h` lays
+// them out (checked against phnt and the SDK headers).
+
+/// `CONTEXT` (x64): 16-byte aligned, `XMM_SAVE_AREA32` in `FltSave`.
+pub mod context {
+    pub const SIZE: usize = 0x4D0;
+    pub const ALIGN: usize = 16;
+    /// `P1Home` to `P6Home`: the home slots a callee may use.
+    pub const P1_HOME: usize = 0x00;
+    pub const CONTEXT_FLAGS: usize = 0x30;
+    pub const MX_CSR: usize = 0x34;
+    pub const SEG_CS: usize = 0x38;
+    pub const SEG_DS: usize = 0x3A;
+    pub const SEG_ES: usize = 0x3C;
+    pub const SEG_FS: usize = 0x3E;
+    pub const SEG_GS: usize = 0x40;
+    pub const SEG_SS: usize = 0x42;
+    pub const EFLAGS: usize = 0x44;
+    pub const DR0: usize = 0x48;
+    pub const DR7: usize = 0x70;
+    /// RAX; the general registers follow in the Win64 register number
+    /// order the unwind codes use (RAX, RCX, RDX, RBX, RSP, RBP, RSI, RDI,
+    /// R8 to R15): register `n` is at `RAX + 8 * n`.
+    pub const RAX: usize = 0x78;
+    pub const RCX: usize = 0x80;
+    pub const RDX: usize = 0x88;
+    pub const RBX: usize = 0x90;
+    pub const RSP: usize = 0x98;
+    pub const RBP: usize = 0xA0;
+    pub const RSI: usize = 0xA8;
+    pub const RDI: usize = 0xB0;
+    pub const R8: usize = 0xB8;
+    pub const R12: usize = 0xD8;
+    pub const R15: usize = 0xF0;
+    pub const RIP: usize = 0xF8;
+    /// `XMM_SAVE_AREA32` (the `FXSAVE` image).
+    pub const FLT_SAVE: usize = 0x100;
+    /// `Xmm0`; register `n` is at `XMM0 + 16 * n`.
+    pub const XMM0: usize = 0x1A0;
+    pub const VECTOR_REGISTER: usize = 0x300;
+    pub const VECTOR_CONTROL: usize = 0x4A0;
+    pub const DEBUG_CONTROL: usize = 0x4A8;
+    pub const LAST_BRANCH_TO_RIP: usize = 0x4B0;
+    pub const LAST_BRANCH_FROM_RIP: usize = 0x4B8;
+    pub const LAST_EXCEPTION_TO_RIP: usize = 0x4C0;
+    pub const LAST_EXCEPTION_FROM_RIP: usize = 0x4C8;
+
+    /// `ContextFlags`.
+    pub const AMD64: u32 = 0x0010_0000;
+    pub const CONTROL: u32 = AMD64 | 0x01;
+    pub const INTEGER: u32 = AMD64 | 0x02;
+    pub const SEGMENTS: u32 = AMD64 | 0x04;
+    pub const FLOATING_POINT: u32 = AMD64 | 0x08;
+    pub const DEBUG_REGISTERS: u32 = AMD64 | 0x10;
+    pub const FULL: u32 = CONTROL | INTEGER | FLOATING_POINT;
+    pub const ALL: u32 = FULL | SEGMENTS | DEBUG_REGISTERS;
+    pub const XSTATE: u32 = AMD64 | 0x40;
+    /// `CONTEXT_UNWOUND_TO_CALL`: RIP is a return address.
+    pub const UNWOUND_TO_CALL: u32 = 0x2000_0000;
+
+    /// User-mode selectors: Linux's and Windows' are the same values.
+    pub const USER_CS: u16 = 0x33;
+    pub const USER_SS: u16 = 0x2B;
+    /// `EFLAGS`: the trap flag, the direction flag, and bit 1 (always set).
+    pub const EFLAGS_TF: u32 = 0x100;
+    pub const EFLAGS_DF: u32 = 0x400;
+    pub const EFLAGS_RESERVED: u32 = 0x2;
+    /// The default `MXCSR` (every exception masked) and x87 control word.
+    pub const DEFAULT_MXCSR: u32 = 0x1F80;
+    pub const DEFAULT_FPU_CW: u16 = 0x27F;
+}
+
+/// `XMM_SAVE_AREA32`, the `FXSAVE` layout (512 bytes).
+pub mod xmm_save_area {
+    pub const SIZE: usize = 512;
+    pub const CONTROL_WORD: usize = 0x00;
+    pub const STATUS_WORD: usize = 0x02;
+    pub const TAG_WORD: usize = 0x04;
+    pub const MX_CSR: usize = 0x18;
+    pub const MX_CSR_MASK: usize = 0x1C;
+    pub const FLOAT_REGISTERS: usize = 0x20;
+    pub const XMM_REGISTERS: usize = 0xA0;
+}
+
+/// `EXCEPTION_RECORD` (x64).
+pub mod exception_record {
+    pub const SIZE: usize = 0x98;
+    pub const CODE: usize = 0x00;
+    pub const FLAGS: usize = 0x04;
+    pub const RECORD: usize = 0x08;
+    pub const ADDRESS: usize = 0x10;
+    pub const NUMBER_PARAMETERS: usize = 0x18;
+    pub const INFORMATION: usize = 0x20;
+    /// `EXCEPTION_MAXIMUM_PARAMETERS`.
+    pub const MAXIMUM_PARAMETERS: usize = 15;
+
+    /// `ExceptionFlags`.
+    pub const NONCONTINUABLE: u32 = 0x01;
+    pub const UNWINDING: u32 = 0x02;
+    pub const EXIT_UNWIND: u32 = 0x04;
+    pub const STACK_INVALID: u32 = 0x08;
+    pub const NESTED_CALL: u32 = 0x10;
+    pub const TARGET_UNWIND: u32 = 0x20;
+    pub const COLLIDED_UNWIND: u32 = 0x40;
+    pub const SOFTWARE: u32 = 0x80;
+    /// Either unwinding flag.
+    pub const UNWIND: u32 = UNWINDING | EXIT_UNWIND;
+}
+
+/// `DISPATCHER_CONTEXT` (x64).
+pub mod dispatcher_context {
+    pub const SIZE: usize = 0x50;
+    pub const CONTROL_PC: usize = 0x00;
+    pub const IMAGE_BASE: usize = 0x08;
+    pub const FUNCTION_ENTRY: usize = 0x10;
+    pub const ESTABLISHER_FRAME: usize = 0x18;
+    pub const TARGET_IP: usize = 0x20;
+    pub const CONTEXT_RECORD: usize = 0x28;
+    pub const LANGUAGE_HANDLER: usize = 0x30;
+    pub const HANDLER_DATA: usize = 0x38;
+    pub const HISTORY_TABLE: usize = 0x40;
+    pub const SCOPE_INDEX: usize = 0x48;
+    pub const FILL0: usize = 0x4C;
+}
+
+/// `EXCEPTION_DISPOSITION`, and the filter results of `__except`.
+pub mod disposition {
+    pub const CONTINUE_EXECUTION: u32 = 0;
+    pub const CONTINUE_SEARCH: u32 = 1;
+    pub const NESTED_EXCEPTION: u32 = 2;
+    pub const COLLIDED_UNWIND: u32 = 3;
+    /// `EXCEPTION_EXECUTE_HANDLER`, `EXCEPTION_CONTINUE_SEARCH` and
+    /// `EXCEPTION_CONTINUE_EXECUTION`, as a filter returns them (`LONG`).
+    pub const FILTER_EXECUTE_HANDLER: i32 = 1;
+    pub const FILTER_CONTINUE_SEARCH: i32 = 0;
+    pub const FILTER_CONTINUE_EXECUTION: i32 = -1;
+}
+
+/// What the runtime writes on the guest stack for `KiUserExceptionDispatcher`
+/// (D76, `docs/abi.md`): the `CONTEXT` at the new RSP, room for a
+/// `CONTEXT_EX`, the `EXCEPTION_RECORD`, then the machine frame its unwind
+/// information pushes (`UWOP_PUSH_MACHFRAME`).
+pub mod exception_frame {
+    pub const CONTEXT: usize = 0x000;
+    pub const RECORD: usize = 0x4F0;
+    pub const MACHINE_FRAME: usize = 0x590;
+    /// The whole frame, a multiple of 16.
+    pub const SIZE: usize = MACHINE_FRAME + super::machine_frame::SIZE + 8;
+    const _: () = assert!(SIZE.is_multiple_of(16));
+    const _: () = assert!(RECORD >= super::context::SIZE && MACHINE_FRAME >= RECORD + super::exception_record::SIZE);
+}
+
+/// `MACHINE_FRAME`: what an interrupt pushes, lowest address first.
+pub mod machine_frame {
+    pub const SIZE: usize = 0x28;
+    pub const RIP: usize = 0x00;
+    pub const SEG_CS: usize = 0x08;
+    pub const EFLAGS: usize = 0x10;
+    pub const RSP: usize = 0x18;
+    pub const SEG_SS: usize = 0x20;
+}
+
+/// `_JUMP_BUFFER` (x64), what `_setjmp` fills (D80).
+pub mod jump_buffer {
+    pub const SIZE: usize = 0x100;
+    pub const FRAME: usize = 0x00;
+    pub const RBX: usize = 0x08;
+    pub const RSP: usize = 0x10;
+    pub const RBP: usize = 0x18;
+    pub const RSI: usize = 0x20;
+    pub const RDI: usize = 0x28;
+    pub const R12: usize = 0x30;
+    pub const R13: usize = 0x38;
+    pub const R14: usize = 0x40;
+    pub const R15: usize = 0x48;
+    pub const RIP: usize = 0x50;
+    pub const MX_CSR: usize = 0x58;
+    pub const FP_CSR: usize = 0x5C;
+    pub const XMM6: usize = 0x60;
+}
+
+/// `KiUserInvertedFunctionTable`, Windows 10's `INVERTED_FUNCTION_TABLE`
+/// (D77): a header, then entries sorted by image base.
+pub mod inverted_function_table {
+    pub const CURRENT_SIZE: usize = 0x00;
+    pub const MAXIMUM_SIZE: usize = 0x04;
+    /// Odd while the runtime writes the table.
+    pub const EPOCH: usize = 0x08;
+    pub const OVERFLOW: usize = 0x0C;
+    pub const ENTRIES: usize = 0x10;
+    /// Entries (covers the 256-module limit, D46).
+    pub const MAX_ENTRIES: usize = 512;
+    pub const SIZE: usize = ENTRIES + MAX_ENTRIES * entry::SIZE;
+
+    /// `INVERTED_FUNCTION_TABLE_ENTRY`.
+    pub mod entry {
+        pub const SIZE: usize = 0x18;
+        pub const FUNCTION_TABLE: usize = 0x00;
+        pub const IMAGE_BASE: usize = 0x08;
+        pub const SIZE_OF_IMAGE: usize = 0x10;
+        /// In bytes.
+        pub const SIZE_OF_TABLE: usize = 0x14;
+    }
 }

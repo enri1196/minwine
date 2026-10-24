@@ -101,6 +101,32 @@ impl NtStatus {
     pub const TOO_MANY_THREADS: Self = Self(0xC000_0129);
     pub const NOT_FOUND: Self = Self(0xC000_0225);
     pub const HANDLE_NOT_CLOSABLE: Self = Self(0xC000_0235);
+    // M7: exceptions.
+    pub const GUARD_PAGE_VIOLATION: Self = Self(0x8000_0001);
+    pub const IN_PAGE_ERROR: Self = Self(0xC000_0006);
+    pub const BREAKPOINT: Self = Self(0x8000_0003);
+    pub const SINGLE_STEP: Self = Self(0x8000_0004);
+    pub const LONGJUMP: Self = Self(0x8000_0026);
+    pub const UNWIND_CONSOLIDATE: Self = Self(0x8000_0029);
+    pub const NONCONTINUABLE_EXCEPTION: Self = Self(0xC000_0025);
+    pub const INVALID_DISPOSITION: Self = Self(0xC000_0026);
+    pub const UNWIND: Self = Self(0xC000_0027);
+    pub const BAD_STACK: Self = Self(0xC000_0028);
+    pub const INVALID_UNWIND_TARGET: Self = Self(0xC000_0029);
+    pub const ARRAY_BOUNDS_EXCEEDED: Self = Self(0xC000_008C);
+    pub const FLOAT_DENORMAL_OPERAND: Self = Self(0xC000_008D);
+    pub const FLOAT_DIVIDE_BY_ZERO: Self = Self(0xC000_008E);
+    pub const FLOAT_INEXACT_RESULT: Self = Self(0xC000_008F);
+    pub const FLOAT_INVALID_OPERATION: Self = Self(0xC000_0090);
+    pub const FLOAT_OVERFLOW: Self = Self(0xC000_0091);
+    pub const FLOAT_STACK_CHECK: Self = Self(0xC000_0092);
+    pub const FLOAT_UNDERFLOW: Self = Self(0xC000_0093);
+    pub const INTEGER_OVERFLOW: Self = Self(0xC000_0095);
+    pub const PRIVILEGED_INSTRUCTION: Self = Self(0xC000_0096);
+    pub const BAD_FUNCTION_TABLE: Self = Self(0xC000_00FF);
+    pub const UNHANDLED_EXCEPTION: Self = Self(0xC000_0144);
+    pub const STACK_BUFFER_OVERRUN: Self = Self(0xC000_0409);
+    pub const ASSERTION_FAILURE: Self = Self(0xC000_0420);
 
     /// `NT_SUCCESS(status)`: success and informational codes.
     pub const fn is_success(self) -> bool {
@@ -204,6 +230,31 @@ impl NtStatus {
             0xC000_0129 => "STATUS_TOO_MANY_THREADS",
             0xC000_0225 => "STATUS_NOT_FOUND",
             0xC000_0235 => "STATUS_HANDLE_NOT_CLOSABLE",
+            0x8000_0001 => "STATUS_GUARD_PAGE_VIOLATION",
+            0xC000_0006 => "STATUS_IN_PAGE_ERROR",
+            0x8000_0003 => "STATUS_BREAKPOINT",
+            0x8000_0004 => "STATUS_SINGLE_STEP",
+            0x8000_0026 => "STATUS_LONGJUMP",
+            0x8000_0029 => "STATUS_UNWIND_CONSOLIDATE",
+            0xC000_0025 => "STATUS_NONCONTINUABLE_EXCEPTION",
+            0xC000_0026 => "STATUS_INVALID_DISPOSITION",
+            0xC000_0027 => "STATUS_UNWIND",
+            0xC000_0028 => "STATUS_BAD_STACK",
+            0xC000_0029 => "STATUS_INVALID_UNWIND_TARGET",
+            0xC000_008C => "STATUS_ARRAY_BOUNDS_EXCEEDED",
+            0xC000_008D => "STATUS_FLOAT_DENORMAL_OPERAND",
+            0xC000_008E => "STATUS_FLOAT_DIVIDE_BY_ZERO",
+            0xC000_008F => "STATUS_FLOAT_INEXACT_RESULT",
+            0xC000_0090 => "STATUS_FLOAT_INVALID_OPERATION",
+            0xC000_0091 => "STATUS_FLOAT_OVERFLOW",
+            0xC000_0092 => "STATUS_FLOAT_STACK_CHECK",
+            0xC000_0093 => "STATUS_FLOAT_UNDERFLOW",
+            0xC000_0095 => "STATUS_INTEGER_OVERFLOW",
+            0xC000_0096 => "STATUS_PRIVILEGED_INSTRUCTION",
+            0xC000_00FF => "STATUS_BAD_FUNCTION_TABLE",
+            0xC000_0144 => "STATUS_UNHANDLED_EXCEPTION",
+            0xC000_0409 => "STATUS_STACK_BUFFER_OVERRUN",
+            0xC000_0420 => "STATUS_ASSERTION_FAILURE",
             _ => return None,
         })
     }

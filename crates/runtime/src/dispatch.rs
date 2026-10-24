@@ -27,7 +27,7 @@ use guest_mem::GuestMemory;
 use nt_abi::local::{LOCK_TRY_ONLY, LocalRequest};
 use nt_abi::{NtReply, Output};
 use nt_types::file::access;
-use nt_types::layout::peb;
+use nt_types::layout::{PAGE_SIZE, peb};
 use nt_types::{Class, Handle, NtStatus, RawCall, Sysno};
 use pe::{Image, Symbol};
 use sys::entry::GuestReturn;
@@ -114,6 +114,8 @@ pub struct Runtime<H> {
     pub(crate) end: ProcessEnd,
     /// `ntdll!RtlUserThreadStart`, where every thread starts (D75).
     pub(crate) thread_start: AtomicU64,
+    /// `ntdll!KiUserExceptionDispatcher`, where guest faults resume (D76).
+    pub(crate) exception_dispatcher: AtomicU64,
     /// The exe's `SizeOfStackReserve`, for threads that ask for no size.
     pub(crate) default_stack: AtomicU64,
     /// The `KUSER_SHARED_DATA` clock, kept as long as the process runs.
@@ -198,6 +200,7 @@ impl<H: Host> Runtime<H> {
             loader: LoaderLock::default(),
             end: ProcessEnd::default(),
             thread_start: AtomicU64::new(0),
+            exception_dispatcher: AtomicU64::new(0),
             default_stack: AtomicU64::new(0),
             clock: Mutex::new(None),
         }
@@ -417,14 +420,29 @@ impl<H: Host> Runtime<H> {
     }
 
     /// Where threads start: `ntdll!RtlUserThreadStart`, if ntdll exports
-    /// it (D75). Also notes the exe's default stack reserve.
+    /// it (D75). Also notes the exe's default stack reserve, and where
+    /// guest faults resume: `ntdll!KiUserExceptionDispatcher` (D76).
     pub fn set_thread_start(&self, stack_reserve: u64) -> Option<u64> {
         self.default_stack.store(stack_reserve, Ordering::Relaxed);
         let ntdll = self.ntdll_entry()?.0;
-        let symbol = Symbol::Name("RtlUserThreadStart".into());
-        let (addr, _) = self.with_modules(|m, env| m.procedure(env, ntdll, &symbol)).ok()?;
+        let export = |name: &str| {
+            let symbol = Symbol::Name(name.into());
+            self.with_modules(|m, env| m.procedure(env, ntdll, &symbol)).ok().map(|(addr, _)| addr)
+        };
+        if let Some(addr) = export("KiUserExceptionDispatcher") {
+            self.exception_dispatcher.store(addr, Ordering::Relaxed);
+        }
+        let addr = export("RtlUserThreadStart")?;
         self.thread_start.store(addr, Ordering::Relaxed);
         Some(addr)
+    }
+
+    /// Deliver the calling thread's guest faults to the guest (D76), if
+    /// ntdll exports `KiUserExceptionDispatcher`; `deallocation_stack` is
+    /// the base of its stack, the guard page. Without it, faults stay fatal.
+    pub(crate) fn arm_faults(&self, deallocation_stack: u64) -> Option<sys::signals::Armed> {
+        let dispatcher = self.exception_dispatcher.load(Ordering::Relaxed);
+        (dispatcher != 0).then(|| sys::signals::arm(dispatcher, deallocation_stack, deallocation_stack + PAGE_SIZE))
     }
 
     /// Process start, after ntdll's own initialization: initialize every

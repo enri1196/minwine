@@ -1,5 +1,70 @@
 //! Raw guest memory for ntdll: the helpers moved to `guest_common::ptr` in
 //! M4, so every guest DLL shares them (the guest-pointer contract, D14, is
 //! documented there).
+//!
+//! M7 adds the calls into ntdll's exception assembly (`except.rs`): the
+//! context capture and restore, and the handler calls.
 
 pub use guest_common::ptr::*;
+
+use rtl::unwind::Context;
+
+unsafe extern "system" {
+    fn RtlCaptureContext(context: *mut Context);
+    fn minwine_load_context(context: *const Context) -> !;
+    fn minwine_execute_handler_for_exception(record: u64, frame: u64, context: u64, dc: u64, handler: u64) -> u32;
+    fn minwine_execute_handler_for_unwind(record: u64, frame: u64, context: u64, dc: u64, handler: u64) -> u32;
+    fn minwine_copy_mapped_done();
+}
+
+/// Where `RtlCopyMappedMemory` returns its status (except.rs).
+pub fn copy_mapped_done() -> u64 {
+    minwine_copy_mapped_done as unsafe extern "system" fn() as usize as u64
+}
+
+/// Capture the caller's registers into `c`, as of the return from the
+/// capture: RIP is a return address in the caller. Always inlined, so the
+/// caller is the function that calls this.
+#[inline(always)]
+pub fn capture_context(c: &mut Context) {
+    // SAFETY: `RtlCaptureContext` (except.rs) writes a whole CONTEXT to a
+    // 16-byte aligned buffer, which `Context` is, and changes no register
+    // the Win64 convention keeps.
+    unsafe { RtlCaptureContext(c) }
+}
+
+/// Load every register from `c` and continue there (`iretq`).
+pub fn load_context(c: &Context) -> ! {
+    // SAFETY: `minwine_load_context` reads the CONTEXT at a 16-byte aligned
+    // address and never returns. Where it continues is guest-controlled, as
+    // `NtContinue` is on Windows: the guest-pointer contract.
+    unsafe { minwine_load_context(c) }
+}
+
+/// Call a language handler through `RtlpExecuteHandlerForException` or
+/// `...ForUnwind`, whose frames mark a nested exception or a collided
+/// unwind (D77).
+pub fn execute_handler(unwinding: bool, record: u64, frame: u64, context: u64, dc: u64, handler: u64) -> u32 {
+    // SAFETY: both stubs call `handler` with the Win64 convention and the
+    // four arguments; the handler is guest code the image's unwind data
+    // names, called under the guest-pointer contract.
+    unsafe {
+        if unwinding {
+            minwine_execute_handler_for_unwind(record, frame, context, dc, handler)
+        } else {
+            minwine_execute_handler_for_exception(record, frame, context, dc, handler)
+        }
+    }
+}
+
+/// The `CONTEXT` at `addr`, copied.
+pub fn read_context(addr: u64) -> Context {
+    let mut c = Context::default();
+    copy(addr_of(&mut c.bytes), addr, c.bytes.len() as u64);
+    c
+}
+
+/// Write `c` to the `CONTEXT` at `addr`.
+pub fn write_context(addr: u64, c: &Context) {
+    copy(addr, c.bytes.as_ptr() as u64, c.bytes.len() as u64);
+}

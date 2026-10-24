@@ -1,0 +1,53 @@
+read null code=0xc0000005 flags=0x0 params=2 in_function=yes rip_is_address=yes full_context=yes
+  kind 0x0
+  address 0x0
+read 0x1234 address 0x1234
+write read-only code=0xc0000005 flags=0x0 params=2 in_function=yes rip_is_address=yes full_context=yes
+  kind 0x1
+  address matches yes
+execute data code=0xc0000005
+  kind 0x8
+  address matches yes
+  at the data yes
+general protection code=0xc0000005 flags=0x0 params=2 in_function=yes rip_is_address=yes full_context=yes
+  kind 0x0
+  address 0xffffffffffffffff
+divide by zero code=0xc0000094 flags=0x0 params=0 in_function=yes rip_is_address=yes full_context=yes
+breakpoint code=0x80000003 flags=0x0 params=1 in_function=yes rip_is_address=yes full_context=yes
+  at the int3 yes
+  info0 0x0
+illegal code=0xc000001d flags=0x0 params=0 in_function=yes rip_is_address=yes full_context=yes
+privileged code=0xc0000096 flags=0x0 params=0 in_function=yes rip_is_address=yes full_context=yes
+raise code=0xe0000001 flags=0x0 params=3 info=100,102
+  address in kernel32 or kernelbase yes
+raise 20 args: flags=0x0 params=15 last=114
+raise without args: params=0
+continued after a continuable exception
+continuing a noncontinuable exception: code=0xc0000025
+nested:
+  inner filter
+  outer filter
+  inner finally
+  outer handler code=0xe0000010
+unwinding through frames:
+  finally 0 abnormal
+  finally 1 abnormal
+  finally 2 abnormal
+  finally 3 abnormal
+  handler code=0xc0000005
+finally without an exception:
+  body
+  finally normal
+leave:
+  before leave
+  finally normal
+  after the try
+raise in a filter:
+  filter sees 0xe0000012
+  filter sees 0xe0000011
+  inner handler code=0xe0000011
+first previous filter is null yes
+second previous filter is ours yes
+top-level filter code=0xe0000020
+continued by the top-level filter
+top-level filter code=0xe0000042

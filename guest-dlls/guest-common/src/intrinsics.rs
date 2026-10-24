@@ -123,12 +123,47 @@ strlen:
     sub rax, rcx
     ret
 
-    // core is precompiled with unwinding; with panic=abort these are never
-    // reached, but the linker needs them. Trap if they ever are.
+    // `___chkstk_ms`: LLVM calls it before allocating a frame of 4 KiB or
+    // more, with the size in RAX; it touches every page of the new frame
+    // from the top down, so a frame cannot skip the guard page. Every
+    // register is preserved but the flags.
+    .globl ___chkstk_ms
+    .def ___chkstk_ms; .scl 2; .type 32; .endef
+    .seh_proc ___chkstk_ms
+___chkstk_ms:
+    push rcx
+    .seh_pushreg rcx
+    push rax
+    .seh_pushreg rax
+    .seh_endprologue
+    lea rcx, [rsp + 24]
+8:
+    cmp rax, 0x1000
+    jb 9f
+    sub rcx, 0x1000
+    or qword ptr [rcx], 0
+    sub rax, 0x1000
+    jmp 8b
+9:
+    sub rcx, rax
+    or qword ptr [rcx], 0
+    pop rax
+    pop rcx
+    ret
+    .seh_endproc
+
+    // The language handler rustc names in the unwind information of
+    // functions with cleanups. With panic=abort no Rust unwinding ever
+    // happens, but an SEH exception may unwind through our frames to a
+    // handler above them (D81): skip the frame, `ExceptionContinueSearch`.
     .globl rust_eh_personality
     .def rust_eh_personality; .scl 2; .type 32; .endef
 rust_eh_personality:
-    ud2
+    mov eax, 1
+    ret
+
+    // core is precompiled with unwinding; with panic=abort this is never
+    // reached, but the linker needs it. Trap if it ever is.
 
     .globl _Unwind_Resume
     .def _Unwind_Resume; .scl 2; .type 32; .endef

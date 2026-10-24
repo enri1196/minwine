@@ -148,6 +148,7 @@ impl<H: Host> Runtime<H> {
         let d = self.clone();
         let _gate = sys::gate::install(&stack, Rc::new(move |call| d.dispatch(call)));
         let _alt = sys::signals::install_fault_handlers().map_err(host_err("fault handlers"))?;
+        let _armed = self.arm_faults(job.mem.deallocation_stack);
         sys::thread::set_gs_base(job.info.teb).map_err(host_err("setting the GS base"))?;
         let _park = sys::park::register(job.info.park.clone());
         job.info.set_host_tid(sys::thread::gettid());

@@ -134,7 +134,7 @@ cargo xtask apiset-table [--check]     # api/apiset.txt -> crates/loader/src/api
 cargo xtask guest-dlls [--release]     # needs llvm-mingw on PATH (x86_64-w64-mingw32-clang, -dlltool)
 cargo xtask check-guest-binaries       # ntdll imports nothing; exports == exports.def
 cargo xtask check-guest-unsafe
-cargo xtask guest-progs                # tests/guest-progs/*.c; headers `// level:`, `// output: dll`, `// link:`, `// cflags:`
+cargo xtask guest-progs                # tests/guest-progs/*.c, *.cpp (and *.def import libs); headers `// level:`, `// output: dll`, `// link:`, `// cflags:`
 cargo xtask oracle <case>              # record golden output under Wine (through the launcher, D41)
 cargo xtask conformance [--gateway inproc|ring|both] [case...]   # run cases (`since` <= done milestone), diff with goldens; both gateways by default
 cargo xtask bench                      # ns per broker call under each gateway (needs guest-dlls, guest-progs)

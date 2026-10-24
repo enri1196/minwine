@@ -995,3 +995,87 @@ Answered by the user.
 - **Windows error reporting** (`RtlReportException`, `RtlReportExceptionEx`, `RtlWerpReportException`): wontfix.
 - **`RtlGuardCheckLongJumpTarget`** accepts every target. minwine does not enforce Control Flow Guard.
 - Dispatching stack overflow (D76), Windows' possible catching of exceptions in `DllMain` (D79), and reading or setting another thread's context (D78, plan §1) stay outside M7.
+
+## D84. Unhandled exceptions end the process from the search phase (M7)
+
+Answered by the user while M7 was built; refines D79. `RtlUserThreadStart`'s handler calls the registered filter during the search phase, as D79 says. If the filter does not return `EXCEPTION_CONTINUE_EXECUTION`, the handler logs the exception and calls `NtTerminateProcess(-1, code)` right there. It does not return `EXCEPTION_EXECUTE_HANDLER` and unwind to an `__except` block, so no `__finally` block between the fault and the thread's start runs.
+
+This is Windows' behaviour: its default filter ends the process before anything is unwound, so an unhandled exception runs no `__finally` block. Unwinding first, which was planned, would run program code that Windows never runs at that point. The oracle happens to agree (`k32_seh`), but the reason is Windows. `RtlUserThreadStart` therefore no longer has an `__except` block of its own.
+
+## D85. The fault path as built (M7)
+
+Refines D76. `sys::signals` builds the frame of `docs/abi.md` and checks a fault in this order:
+1. A fault while delivering is fatal, with the first fault's code and "nested fault".
+2. A thread asked to park parks.
+3. A thread that is not armed is fatal, as under D38.
+4. A fault in host code (`IN_HOST`, or RIP outside the guest range) is fatal with "in host code".
+5. A signal with `si_code <= 0`, sent with `kill` or `tgkill` rather than raised by an instruction, is fatal with "not a fault".
+6. A fault address in the guard page is `STATUS_STACK_OVERFLOW`, fatal.
+7. Only then is the instruction decoded (`int 0x29`, privileged instructions) and the frame placed. A frame outside the guest range is fatal ("bad stack"), and one that would reach the guard page is a stack overflow.
+
+The reason goes into the exit record's message, and `fault_line` prints it.
+
+- **Floating-point state.** The `CONTEXT`'s `FltSave` is the kernel's FXSAVE image with its last 96 bytes zeroed: Linux keeps its XSAVE magic there, and Windows keeps that part reserved. The handler resets the x87 control word and MXCSR in the signal frame. When the frame carries an XSAVE header, it also sets the x87 and SSE bits of `xstate_bv`, or `XRSTOR` would load their init state (control word 0x37F) instead of 0x27F.
+- **Segments** in the `CONTEXT` are Windows' values: CS 0x33, SS, DS, ES and GS 0x2B, FS 0x53.
+- **Integer overflow.** `INT_MIN / -1` raises `#DE`, which Linux reports as `FPE_INTDIV`, the same as a division by zero. Windows reports `STATUS_INTEGER_OVERFLOW`, minwine `STATUS_INTEGER_DIVIDE_BY_ZERO`. The pinned Wine does the same as minwine, so no case covers it. Telling the two apart would mean decoding the divisor's operand.
+- **Arming.** The runtime looks up `KiUserExceptionDispatcher` together with `RtlUserThreadStart` and arms each guest thread (the main one and every spawned one) with it and its guard page `[DeallocationStack, DeallocationStack + 4096)`.
+
+## D86. The dispatcher and unwinder as built (M7)
+
+Refines D77, D78, D80 and D81.
+- **Checked reads.** The dispatcher, the unwinder and the scope walk read guest memory only through `Walk`. `Walk` admits the thread's stack (TEB limits), images in the inverted table, the dynamic tables, and the record, context and dispatcher context it was given. Anything else reads as a failure, which ends the walk as a bad table, so a hostile table cannot make the dispatcher fault again. A dynamic table covers its code range, its entry array, and the span of its entries' unwind information, computed when the table is added or grown. JITs put unwind data outside the code range (`k32_dyntable`). `RtlVirtualUnwind` on a bad table returns NULL and leaves the context unchanged.
+- **Nested exceptions follow the Windows x64 model:** `NESTED_CALL` marks the frames up to the establisher of the handler that raised, and no frame is skipped. A filter that raises is therefore called again for its own exception: one that always raises recurses until the stack overflows, as on Windows (the WRK's `RtlDispatchException`). `k32_seh` covers a filter that raises once.
+- **Smaller choices:**
+  - `RtlUnwindEx` ignores its `ContextRecord` argument and unwinds a context of its own;
+  - the `UNWIND_CONSOLIDATE` callback is called directly;
+  - vectored handlers are at most 64 per list and are called outside the list's lock;
+  - `STATUS_NONCONTINUABLE_EXCEPTION` chains the record that was continued, as Windows does.
+- **Assembly exports.** Functions written in `global_asm!` (`KiUserExceptionDispatcher`, `RtlCaptureContext`, `_setjmp`, `RtlUserThreadStart`, ...) are exported through a `.drectve` section, since rustc exports only Rust items (D12).
+- **Our Rust frames (D81).** `rust_eh_personality` in guest-common returns `ExceptionContinueSearch` instead of trapping, so an exception unwinds through guest DLL frames. `___chkstk_ms` lives there too. `k32_cxx` throws from an `InitOnceExecuteOnce` callback through kernelbase and ntdll frames to user code.
+
+## D87. The M7 test programs as built (M7)
+
+Refines D82.
+- **Unwind tables.** `-ffreestanding` makes clang drop the unwind tables of C code, and a non-leaf function without `.pdata` cannot be unwound through, on Windows too. The C SEH programs add `-fasynchronous-unwind-tables`.
+- **The build.**
+  - `cargo xtask guest-progs` builds `*.cpp` with `$MINGW_CXX` (`x86_64-w64-mingw32-clang++`).
+  - It turns each `tests/guest-progs/<name>.def` into an import library `lib<name>.a` with dlltool first: `ntdll_jmp.def` gives ntdll's `_setjmp`, `_setjmpex` and `longjmp`.
+  - `k32.h`'s TLS directory keeps C linkage in C++.
+- **`cxxrt.h`** provides D82's list and what this libc++ build also needs: `realloc`, `memmove`, `memcmp`, `memchr` (under an assembler name, since C++ declares it as overloads), `strlen` and `__mingw_snprintf`. It also provides the `__imp_` pointers for `__acrt_iob_func`, `_aligned_malloc`/`_aligned_free`, `_assert` and `_beginthreadex`.
+- **Cases:**
+  - `k32_seh`, `k32_veh`, `k32_jmp`, `k32_cxx` (both threads), `k32_threadfault`, `k32_context`, `k32_dyntable` and three `k32_failfast_*` cases (`__fastfail`, `RaiseFailFastException` with and without a record) match the oracle;
+  - `null_deref` keeps its golden.
+- **Where the pinned Wine differs from Windows**, `m7_selfcheck` checks Windows' behaviour:
+  - Wine never calls vectored continue handlers;
+  - Wine does not chain the continued record to `STATUS_NONCONTINUABLE_EXCEPTION`.
+
+  The self-check also checks the non-goals: another thread's context fails closed with `ERROR_INVALID_FUNCTION`, debug registers read as zero, and setting one is `ERROR_NOT_SUPPORTED`.
+- **Not covered by a case.** Stack overflow has no case: the pinned Wine exits with 1 and prints nothing, Windows would dispatch it, and minwine ends the process with `STATUS_STACK_OVERFLOW` (D76). Integer overflow has none either (D85).
+
+## D88. M7 scope as built, and M7 done (M7)
+
+Answered by the user while M7 was built.
+- **Scope moves.**
+  - `RtlKnownExceptionFilter` is undocumented and moves to later.
+  - kernel32's `__misaligned_access`, an IA-64 leftover that x64 code never calls, is wontfix.
+  - kernel32's `Wer(Un)RegisterRuntimeExceptionModule(Worker)` join ntdll's error-reporting functions as wontfix (D83).
+  - ntdll's `RtlCaptureStackBackTrace` is planned for M7, since kernel32's M7 forwarder needs it.
+- **Kernelbase.**
+  - `RaiseException` keeps at most 15 parameters and only `EXCEPTION_NONCONTINUABLE`.
+  - `SetUnhandledExceptionFilter` keeps the filter encoded and returns the previous one.
+  - `UnhandledExceptionFilter` turns the program filter's `EXCEPTION_CONTINUE_SEARCH`, or no filter, into `EXCEPTION_EXECUTE_HANDLER`; kernelbase registers it with `RtlSetUnhandledExceptionFilter` at process attach.
+  - `RaiseFailFastException` ends the process at once with the record's code, or `STATUS_FAIL_FAST_EXCEPTION` without one.
+  - The XState functions report x87 and SSE (`LocateXStateFeature`: `FltSave` with 0xA0 bytes, `Xmm0` with 0x100).
+  - kernel32 forwards the vectored handlers and the `Rtl*` names to ntdll, and the Win7-era `*ExtendedContext`/`*ExtendedFeature*` names to ntdll's `Rtl*`, as Windows 10 does.
+- **Left for later**, each a place where minwine could match Windows more closely:
+  - dispatching stack overflow (D76);
+  - telling integer overflow from division by zero (D85);
+  - AVX state (`CONTEXT_XSTATE`, D83);
+  - catching exceptions in `DllMain` (D79);
+  - another thread's context (a non-goal, D78).
+- **Exit.** The exit criterion is met: C programs with `__try`/`__except`/`__finally` and `setjmp`/`longjmp`, and llvm-mingw C++ programs that throw and catch in two threads, match the oracle (D87). Every gate passes, and conformance runs the M7 cases (`IMPLEMENTED` = 7):
+  - `cargo xtask ci`;
+  - guest clippy;
+  - `cargo xtask guest-dlls --release` and `check-guest-binaries`;
+  - `cargo xtask guest-progs`;
+  - `cargo xtask conformance --gateway both`, 32 cases, with debug and with release guest DLLs.

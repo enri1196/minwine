@@ -63,22 +63,39 @@ pub fn level_of(src: &str) -> Result<Level> {
     }
 }
 
-/// `cargo xtask guest-progs`: compile `tests/guest-progs/*.c` with the
-/// pinned llvm-mingw clang (`$MINGW_CC`, default `x86_64-w64-mingw32-clang`)
-/// into `target/guest-progs/`. Header lines: `// level:` (required),
+/// `cargo xtask guest-progs`: compile `tests/guest-progs/*.c` and `*.cpp`
+/// with the pinned llvm-mingw clang (`$MINGW_CC`, default
+/// `x86_64-w64-mingw32-clang`; `$MINGW_CXX`, `...-clang++`, for C++) into
+/// `target/guest-progs/`. Header lines: `// level:` (required),
 /// `// output: dll` (a DLL with entry `DllMain` and an import library
 /// `lib<name>.a`; DLLs are built first), `// link: <libs>` (libraries,
 /// e.g. a test DLL's, searched in `target/guest-progs/`) and `// cflags:`.
+/// Each `tests/guest-progs/<name>.def` becomes an import library
+/// `lib<name>.a` first, for exports mingw's own libraries lack (D82).
 pub fn build_progs(root: &Path) -> Result<Vec<PathBuf>> {
     let cc = std::env::var("MINGW_CC").unwrap_or_else(|_| "x86_64-w64-mingw32-clang".into());
+    let cxx = std::env::var("MINGW_CXX").unwrap_or_else(|_| "x86_64-w64-mingw32-clang++".into());
+    let dlltool = std::env::var("DLLTOOL").unwrap_or_else(|_| "x86_64-w64-mingw32-dlltool".into());
     let out = root.join("target/guest-progs");
     std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
     let mut built = Vec::new();
+    let mut defs: Vec<PathBuf> = std::fs::read_dir(root.join("tests/guest-progs"))
+        .map_err(|e| e.to_string())?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|e| e == "def"))
+        .collect();
+    defs.sort();
+    for def in defs {
+        let lib = out.join(format!("lib{}.a", def.file_stem().unwrap().to_string_lossy()));
+        util::run(Command::new(&dlltool).args(["-m", "i386:x86-64", "-d"]).arg(&def).arg("-l").arg(&lib))?;
+        println!("built {}", lib.display());
+    }
     let mut srcs: Vec<PathBuf> = std::fs::read_dir(root.join("tests/guest-progs"))
         .map_err(|e| e.to_string())?
         .flatten()
         .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|e| e == "c"))
+        .filter(|p| p.extension().is_some_and(|e| e == "c" || e == "cpp"))
         .collect();
     srcs.sort();
     let mut progs = Vec::new();
@@ -91,7 +108,7 @@ pub fn build_progs(root: &Path) -> Result<Vec<PathBuf>> {
     for (dll, src, text) in progs {
         let level = level_of(&text).map_err(|e| format!("{}: {e}", src.display()))?;
         let exe = out.join(src.with_extension(if dll { "dll" } else { "exe" }).file_name().unwrap());
-        let mut cmd = Command::new(&cc);
+        let mut cmd = Command::new(if src.extension().is_some_and(|e| e == "cpp") { &cxx } else { &cc });
         cmd.args(["-O1", "-Wall", "-Werror", "-o"]).arg(&exe).arg(&src);
         if dll {
             let implib = out.join(format!("lib{}.a", src.file_stem().unwrap().to_string_lossy()));

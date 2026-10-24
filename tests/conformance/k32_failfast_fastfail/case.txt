@@ -1,0 +1,7 @@
+# M7: __fastfail (int 0x29) ends the process with STATUS_STACK_BUFFER_OVERRUN
+# past every handler (tests/guest-progs/k32_failfast.c, D76). Wine reports
+# it on stderr (D34).
+exe = k32_failfast.exe
+args = fastfail
+since = M7
+compare = exit stdout

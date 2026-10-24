@@ -1,0 +1,8 @@
+; ntdll's setjmp and longjmp (D80), which mingw's import libraries carry
+; only for the ucrt: `cargo xtask guest-progs` makes libntdll_jmp.a of it
+; (D82).
+LIBRARY ntdll.dll
+EXPORTS
+_setjmp
+_setjmpex
+longjmp

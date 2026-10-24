@@ -1,0 +1,5 @@
+# M7: vectored exception and continue handlers: order, continuing after
+# fixing the context, passing on to the frames, removal
+# (tests/guest-progs/k32_veh.c).
+exe = k32_veh.exe
+since = M7

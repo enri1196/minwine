@@ -281,8 +281,8 @@ const MAIN_HOST_STACK: usize = 8 << 20;
 /// TLS callbacks and its entry point, on a guest main thread of its own
 /// (M6). Returns, once a thread has ended the process, the exit code the
 /// broker recorded: by the Windows rule, the last thread's exit code or the
-/// `NtTerminateProcess` status (D75). A fault in the guest never returns:
-/// the stopgap handlers exit the process (M2, until M7).
+/// `NtTerminateProcess` status (D75). A fault in the guest is an exception
+/// (D76), and an unhandled one ends the process with its code (D79).
 pub fn run_guest(
     boot: &Bootstrap,
     vm: Arc<Mutex<Vm<LinuxHost>>>,
@@ -362,6 +362,7 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, boot: &Bootstrap) -> Result<Ended, 
     let dispatcher = rt.clone();
     let _gate = sys::gate::install(&host_gate_stack, Rc::new(move |call| dispatcher.dispatch(call)));
     let _alt_stack = sys::signals::install_fault_handlers().map_err(host_err("fault handlers"))?;
+    let _armed = rt.arm_faults(p.deallocation_stack);
     sys::thread::set_gs_base(p.teb).map_err(host_err("setting the GS base"))?;
     let info = ThreadInfo::new(boot.main_thread_id, MAIN_SLOT, p.teb);
     rt.threads.add(info.clone());

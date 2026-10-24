@@ -1,0 +1,39 @@
+GetThreadContext yes err=0
+  rsp on this stack yes
+  rip outside the exe yes
+stack walk:
+  captured rip in callee yes
+  captured flags 0x10000b
+  function entry found yes
+  image base is the exe yes
+  entry covers callee yes
+  unwound to the return address yes
+  establisher frame is the callee's rsp yes
+  no entry for a non-image address yes
+extended context:
+  InitializeContext without a buffer no err=122
+  length 0x4f7
+  InitializeContext too small no err=122
+  length 0x4f7
+  InitializeContext yes err=122
+  context aligned in the buffer yes
+  flags 0x10001f
+  InitializeContext control only yes err=122
+  length 0x4f7
+  CopyContext integer yes err=122
+  copied rax 0x1
+  copied rip 0x0
+  flags 0x100003
+  CopyContext without CONTEXT_AMD64 no err=87
+GetEnabledXStateFeatures legacy 0x3
+GetXStateFeaturesMask full yes err=87
+  mask 0x3
+GetXStateFeaturesMask control yes err=87
+  mask 0x0
+SetXStateFeaturesMask legacy yes err=87
+  flags 0x100009
+LocateXStateFeature x87 is FltSave yes
+  length 0xa0
+LocateXStateFeature SSE is Xmm0 yes
+  length 0x100
+LocateXStateFeature without CONTEXT_AMD64 yes

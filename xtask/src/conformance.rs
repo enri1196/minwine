@@ -35,7 +35,7 @@ use crate::util::{self, Result};
 
 /// The last finished milestone: cases with `since` up to this one must
 /// pass.
-pub const IMPLEMENTED: u32 = 6;
+pub const IMPLEMENTED: u32 = 7;
 
 /// Longest a case may run, so a hang in the guest or the broker fails the
 /// case instead of the job (D66).

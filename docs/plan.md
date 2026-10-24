@@ -122,6 +122,7 @@ Rule: on the host side, only `sys` may contain `unsafe`. The workspace lint enfo
   - `kernel32-only`: `-nostdlib -e entry -lkernel32` (M0, M4 to M7); shared helpers and a CRT-less TLS directory are in `tests/guest-progs/k32.h`
   - `crt`: default startup. llvm-mingw links against UCRT, so these import `api-ms-win-crt-*` (from M8).
 - `// output: dll` builds a test DLL (entry `DllMain`, import library `lib<name>.a`) before the programs, and `// link: <libs>` links a program against it; a conformance case's `files =` puts such DLLs next to the exe (M4, D61).
+- `*.cpp` programs build with clang++; until M8 they link libc++, libc++abi and libunwind statically over `tests/guest-progs/cxxrt.h`. Each `tests/guest-progs/<name>.def` becomes an import library `lib<name>.a` first, for exports mingw's libraries lack (M7, D82, D87).
 - Rust guest test programs are added from M8, when a CRT exists.
 
 ## 4. The gateway design
@@ -263,6 +264,7 @@ Designed before starting: D69 to D74.
 - **Exit:** a multi-threaded producer/consumer test and a test of TLS plus `DLL_THREAD_ATTACH` pass 1000 times in a row.
 
 ### M7: SEH and C++ exceptions (3 to 5 weeks)
+**Status: done (2026-10-24).** Exit criterion met; see D84 to D88. Faults in guest code become exceptions delivered to `KiUserExceptionDispatcher` on the guest stack. `k32_seh`, `k32_veh`, `k32_jmp`, `k32_cxx` (C++ in two threads, also through kernelbase and ntdll frames), `k32_threadfault`, `k32_context`, `k32_dyntable` and the fail-fast cases match the oracle under both gateways; `m7_selfcheck` covers where the pinned Wine differs from Windows. An unhandled exception ends the process from the search phase, as on Windows (D84).
 Designed before starting: D76 to D83.
 - `.pdata` unwind tables, `RtlVirtualUnwind`, `RtlUnwindEx`, `RtlDispatchException`, `RtlRaiseException`, vectored handlers, `__C_specific_handler`, an unhandled-exception filter (exit code is the exception code), and longjmp that unwinds through `RtlUnwindEx`. The logic lives in `rtl` and is hardened against hostile unwind data. Function tables are found through ntdll's `KiUserInvertedFunctionTable`, which the runtime loader keeps up to date (D77, D80).
 - Host signal to exception translation (access violation, illegal instruction, divide error, plus breakpoint, privileged instruction and fast fail) replaces the M2 stopgap. The handler runs on the `sigaltstack` and builds the `CONTEXT` and `EXCEPTION_RECORD` on the guest stack, then resumes at `KiUserExceptionDispatcher` through `sigreturn`. A fault in host code, a fault while delivering, and a stack overflow stay fatal (D76).

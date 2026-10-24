@@ -11,7 +11,7 @@
 //! - [`thread`]: `arch_prctl(ARCH_SET_GS)` and `gettid` (M2).
 //! - [`entry`]: `unsafe fn call_entry` (`extern "win64"` call on the guest
 //!   stack) and its checked wrapper `enter_guest` (M2).
-//! - [`signals`]: sigaltstack and the fault-handler stopgap (M2, until M7).
+//! - [`signals`]: sigaltstack, and host faults as guest exceptions (M2, M7).
 //! - [`gate`]: the `extern "win64"` gate entry, its stack switch and exit
 //!   path (M3).
 //! - [`fs`]: `openat2` beneath a directory fd, directory listing and

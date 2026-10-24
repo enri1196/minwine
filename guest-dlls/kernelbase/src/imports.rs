@@ -152,4 +152,15 @@ ntdll! {
     fn TpSetWait(wait: u64, handle: u64, timeout: u64) -> ();
     fn TpWaitForWait(wait: u64, cancel: u32) -> ();
     fn TpReleaseWait(wait: u64) -> ();
+    fn RtlEncodePointer(ptr: u64) -> u64;
+    fn RtlDecodePointer(ptr: u64) -> u64;
+    fn RtlRaiseException(record: u64) -> ();
+    fn RtlSetUnhandledExceptionFilter(filter: u64) -> ();
+    fn NtGetContextThread(thread: u64, context: u64) -> u32;
+    fn NtSetContextThread(thread: u64, context: u64) -> u32;
+    fn RtlCopyContext(dst: u64, flags: u32, src: u64) -> u32;
+    fn RtlGetEnabledExtendedFeatures(mask: u64) -> u64;
+    fn RtlGetExtendedContextLength2(flags: u32, length: u64, mask: u64) -> u32;
+    fn RtlInitializeExtendedContext2(buffer: u64, flags: u32, context_ex: u64, mask: u64) -> u32;
+    fn RtlLocateLegacyContext(context_ex: u64, length: u64) -> u64;
 }
