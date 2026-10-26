@@ -45,9 +45,9 @@ jobs:
       # Common Windows workload protocol only; no hosted-runner performance gate.
       - run: cargo xtask bench --smoke
       # Runs the cases whose `since` milestone is implemented under
-      # `minwine run --unsandboxed` and compares them with the committed
-      # goldens (D34), under both gateways, which must agree (D66).
-      - run: cargo xtask conformance --gateway both
+      # `minwine run` and compares them with the committed
+      # goldens (D34) through the sole in-process execution path.
+      - run: cargo xtask conformance
       - name: Coverage of the test programs
         run: cargo xtask api-status --corpus target/guest-progs
 

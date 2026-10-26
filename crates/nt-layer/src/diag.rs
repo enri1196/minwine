@@ -1,8 +1,7 @@
 //! Guest/runtime diagnostics (D66, D89).
 //!
-//! The guest runtime has no stderr after the split, so its messages
-//! (missing DLLs, fail-closed thunks) arrive as `MinwineLog` calls, and its
-//! fatal errors in the ring's exit record until its removal in M8a.
+//! Runtime messages (missing DLLs, fail-visible thunks) arrive through
+//! `MinwineLog`. Fatal faults and panics use the separate D94 terminal path.
 //! Every line is printed as `minwine[guest]: ...`, distinct from the host's
 //! `minwine: ...` lines, with control characters and invalid UTF-8
 //! escaped, so a message can neither forge a second line nor send a

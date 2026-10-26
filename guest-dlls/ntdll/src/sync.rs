@@ -64,6 +64,19 @@ impl Bucket {
     }
 }
 
+/// All other guest threads have been terminated and parked by
+/// NtTerminateProcess(NULL). Their waiter nodes and bucket locks can be
+/// abandoned, including a worker parked inside wake while releasing the
+/// process heap. Discard that state before the exiting thread unlocks the
+/// heap and runs DLL detach; acquiring these abandoned locks would deadlock.
+/// The caller must be outside the wait table, with every other thread stopped.
+pub(crate) fn discard_terminated_waiters() {
+    for bucket in &TABLE {
+        bucket.head.store(0, Ordering::Relaxed);
+        bucket.lock.store(0, Ordering::Release);
+    }
+}
+
 /// A waiter's node: five words on its stack. `NEXT` and `PREV` link the
 /// bucket's list; `WOKEN` is set by the waker, after which the node is
 /// the waiter's again.

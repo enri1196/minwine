@@ -17,9 +17,7 @@
 //!   ([`clock`]).
 //! - M8a: [`run`] uses typed NT-layer identity and handles, one shared direct
 //!   memory adapter, typed PEB/thread registration and a shared in-process
-//!   gateway (D93). [`run_guest`] is the transitional M5 ring entry only;
-//!   its wire bootstrap and slot machinery remain until the separate
-//!   transport-deletion checkpoint passes.
+//!   gateway (D93). This is the sole execution path; no child transport remains.
 //! - M6: threads ([`threads`], `spawn`): `NtCreateThreadEx` on a host
 //!   thread per guest thread, each with its own identity, static TLS and
 //!   thread notifications under the loader lock; `NtWaitForAlertByThreadId`
@@ -33,14 +31,13 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
-use gateway::ring::{Bootstrap, MAIN_SLOT};
-use gateway::{CallCtx, Completion, Gateways, InProcessGateway};
+use gateway::{Completion, InProcessGateway};
 use guest_mem::{DirectMemory, GuestMemory};
 use loader::LoadError;
 use nt_abi::Limits;
 use nt_layer::{AllowAll, NtLayer, Roots, StartupInfo, Streams, SystemInfo, Vfs};
+use nt_types::NtStatus;
 use nt_types::layout::{GUEST_END, GUEST_START};
-use nt_types::{Handle, NtStatus};
 use sys::entry::GuestReturn;
 use threads::{Current, ThreadInfo};
 
@@ -241,21 +238,7 @@ pub fn nt_layer(cfg: &RunConfig, number_of_processors: u32) -> Result<NtLayer, R
     Ok(nt_layer)
 }
 
-/// What the broker tells the runtime before it starts (D65): no host
-/// paths.
-pub fn bootstrap(cfg: &RunConfig, nt_layer: &NtLayer, number_of_processors: u32) -> Bootstrap {
-    Bootstrap {
-        process_id: nt_layer.process_id() as u32,
-        main_thread_id: nt_layer.main_thread_id() as u32,
-        number_of_processors,
-        file_name: cfg.file_name.clone(),
-        args: cfg.args.clone(),
-        env: cfg.env.clone(),
-    }
-}
-
-/// Typed process parameters for host startup, independent of the legacy wire
-/// format. The NT layer supplies identity and actual allocated handles (D93).
+/// Host startup parameters, including NT-layer identity and allocated handles (D93).
 #[derive(Clone, Debug)]
 struct Startup {
     identity: StartupInfo,
@@ -274,7 +257,7 @@ pub fn run(cfg: RunConfig) -> Result<u32, RunError> {
     let mem = direct_memory()?;
     let gw = Arc::new(InProcessGateway::new(nt_layer, mem, Limits::default()));
     let rt = Runtime::new_in_process(vm, gw, startup.identity.main_thread);
-    run_prepared(rt, startup, None)
+    run_prepared(rt, startup)
 }
 
 /// Host stack of the guest main thread's host thread: process
@@ -288,35 +271,7 @@ const MAIN_HOST_STACK: usize = 8 << 20;
 /// broker recorded: by the Windows rule, the last thread's exit code or the
 /// `NtTerminateProcess` status (D75). A fault in the guest is an exception
 /// (D76), and an unhandled one ends the process with its code (D79).
-pub fn run_guest(
-    boot: &Bootstrap,
-    vm: Arc<Mutex<Vm<LinuxHost>>>,
-    gateways: Arc<dyn Gateways>,
-) -> Result<u32, RunError> {
-    let mem = direct_memory()?;
-    let ctx = CallCtx { pid: boot.process_id, tid: boot.main_thread_id };
-    let rt = Runtime::new_shared(vm, gateways.for_slot(MAIN_SLOT), mem, ctx);
-    rt.set_gateways(gateways.clone());
-    // Transitional wire decoding ends at this edge. The direct path above
-    // constructs Startup from NT state and never touches Bootstrap.
-    let startup = Startup {
-        identity: StartupInfo {
-            main_thread: ctx,
-            number_of_processors: boot.number_of_processors,
-            std_handles: [Handle::STD_INPUT, Handle::STD_OUTPUT, Handle::STD_ERROR],
-        },
-        file_name: boot.file_name.clone(),
-        args: boot.args.clone(),
-        env: boot.env.clone(),
-    };
-    run_prepared(rt, startup, Some(gateways))
-}
-
-fn run_prepared(
-    rt: Arc<Runtime<LinuxHost>>,
-    startup: Startup,
-    legacy_gateways: Option<Arc<dyn Gateways>>,
-) -> Result<u32, RunError> {
+fn run_prepared(rt: Arc<Runtime<LinuxHost>>, startup: Startup) -> Result<u32, RunError> {
     sys::park::install_handler().map_err(host_err("the park signal"))?;
     let r = rt.clone();
     std::thread::Builder::new()
@@ -327,9 +282,6 @@ fn run_prepared(
                 Ok(Ended::Process(code)) => r.process_exit(code),
                 Ok(Ended::Thread) => {
                     r.threads.remove(startup.identity.main_thread.tid);
-                    if let Some(gateways) = legacy_gateways {
-                        gateways.release(MAIN_SLOT);
-                    }
                 }
                 Err(e) => r.process_failed(e),
             })

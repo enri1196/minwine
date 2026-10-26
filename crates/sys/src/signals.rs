@@ -17,8 +17,8 @@
 //! a fault in host code, a fault while delivering (a bad guest stack), a
 //! fault in the thread's guard page (stack overflow), `__fastfail`, and any
 //! fault on a thread that is not armed. The handler then writes the
-//! message to stderr, or in the guest child (M5) stores it in the ring's
-//! exit record for the broker to print (D66, [`set_exit_record`]).
+//! diagnostic to stderr and selects the optional terminal-status record
+//! (D94). Publication and diagnostics are best effort.
 //!
 //! A thread asked to park (D72) that faults outside a guarded copy parks instead.
 //!
@@ -29,7 +29,6 @@
 use std::cell::Cell;
 use std::io;
 use std::marker::PhantomData;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use nt_types::NtStatus;
 use nt_types::layout::{
@@ -154,16 +153,6 @@ unsafe extern "C" {
     fn _exit(code: i32) -> !;
 }
 
-/// The exit record the handler fills instead of printing (0: none).
-static EXIT_RECORD: AtomicU64 = AtomicU64::new(0);
-
-/// Make the handler write faults to the exit record at `state` (the
-/// guest child). Only `crate::ring::Ring::install_fault_record` calls
-/// this, with a ring that lives for the rest of the process.
-pub(crate) fn set_exit_record(state: u64) {
-    EXIT_RECORD.store(state, Ordering::Release);
-}
-
 /// The first fault of a delivery, reported if delivering it faults.
 #[derive(Clone, Copy, Debug)]
 struct First {
@@ -259,13 +248,6 @@ impl Line {
     }
 }
 
-/// The message the handler prints: the broker prints the same for a
-/// fault in the exit record, whose message is the reason.
-pub fn fault_line_text(sig: i32, code: u32, rip: u64, addr: u64, reason: &[u8]) -> String {
-    String::from_utf8_lossy(fault_line(sig, code, rip, addr, reason).as_bytes()).into_owned()
-}
-
-/// The message the handler prints.
 fn fault_line(sig: i32, code: u32, rip: u64, addr: u64, reason: &[u8]) -> Line {
     let mut l = Line::new();
     l.push(b"minwine: unhandled ");
@@ -288,19 +270,11 @@ fn fault_line(sig: i32, code: u32, rip: u64, addr: u64, reason: &[u8]) -> Line {
 /// End the process with `code`, reporting the fault (async-signal-safe).
 fn fatal(sig: i32, code: u32, rip: u64, addr: u64, reason: &[u8]) -> ! {
     let selected = crate::terminal::select(crate::terminal::Kind::Fault, code);
-    let record = EXIT_RECORD.load(Ordering::Acquire);
-    if record != 0 {
-        crate::ring::record_fault(record, sig as u32, code, rip, addr, reason);
-    } else {
-        let line = fault_line(sig, code, rip, addr, reason);
-        let bytes = line.as_bytes();
-        // SAFETY: `bytes` is a valid buffer of `bytes.len()` bytes; write(2)
-        // is async-signal-safe. A short or failed write is ignored: we exit
-        // anyway.
-        if !crate::terminal::diagnostic(bytes) {
-            // SAFETY: `bytes` remains live and write is async-signal-safe.
-            unsafe { write(2, bytes.as_ptr(), bytes.len()) };
-        }
+    let line = fault_line(sig, code, rip, addr, reason);
+    let bytes = line.as_bytes();
+    if !crate::terminal::diagnostic(bytes) {
+        // SAFETY: `bytes` remains live and write is async-signal-safe.
+        unsafe { write(2, bytes.as_ptr(), bytes.len()) };
     }
     // SAFETY: _exit(2) is async-signal-safe and does not return.
     unsafe { _exit(selected as i32) }

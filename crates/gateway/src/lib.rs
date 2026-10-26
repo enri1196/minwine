@@ -1,16 +1,8 @@
 //! The gateway: the default NT decode/dispatch/copy-out adapter (plan §4).
 //!
-//! Only a [`RawCall`] crosses it. The implementation decodes the call
-//! against guest memory (copy-in), runs policy and the handler, and copies
-//! the reply out. [`InProcessGateway`] does this with a function call;
-//! [`ring::RingGateway`] (M5) does the same across a process boundary, with
-//! the `RawCall` copied out of a shared ring slot before any field is read,
-//! and [`ring::RingServer`] serves it in the broker with the same code.
-//!
-//! M6: a call may block (a wait, a thread's start gate, a byte-range
-//! lock). The NT layer hands it back as [`nt_layer::Blocking`], which runs
-//! without the NT-layer lock (D69). Every guest thread has its own gateway
-//! ([`Gateways`]).
+//! RawCall decoding copies guest arguments into owned requests. The shared
+//! NT layer dispatches them on the calling host thread, releasing its mutex
+//! for blocking operations before copying the reply back to guest memory.
 
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -20,8 +12,6 @@ use nt_layer::{Handled, NtLayer, Unblocked};
 use nt_types::{NtStatus, RawCall};
 
 pub use nt_layer::CallCtx;
-
-pub mod ring;
 
 /// What the guest runtime must do after a call.
 ///
@@ -39,23 +29,13 @@ pub enum Completion {
     ExitThread(u32),
     /// The call was cancelled or is not served because the process is
     /// exiting (D72): the thread must park and never run guest code again.
-    /// Only the in-process gateway returns it; a ring worker sends no
-    /// reply instead.
     Park,
 }
 
 /// Internal NT dispatch adapter. Adding a call never changes this trait.
 pub trait NtGateway: Send + Sync {
-    /// `ctx` comes from the channel the call arrived on, never from guest data.
+    /// `ctx` is the runtime's host thread identity, never guest call data.
     fn call(&self, ctx: CallCtx, call: &RawCall) -> Completion;
-}
-
-/// Where each guest thread's calls go (M6): a gateway per thread slot.
-pub trait Gateways: Send + Sync {
-    /// The gateway of the thread on `slot`.
-    fn for_slot(&self, slot: u32) -> Arc<dyn NtGateway>;
-    /// The thread on `slot` has ended and will make no more calls (D75).
-    fn release(&self, slot: u32);
 }
 
 /// The NT layer runs in the same process, on the calling thread's
@@ -79,7 +59,7 @@ impl InProcessGateway {
     }
 
     /// The NT layer, locked. A poisoned lock means a handler panicked
-    /// earlier; the gate (or the ring worker) has already terminated the
+    /// earlier; the gate has already terminated the
     /// guest then (plan §4.2), and the state is only read on the way out.
     fn lock(&self) -> MutexGuard<'_, NtLayer> {
         self.nt_layer.lock().unwrap_or_else(|p| p.into_inner())
@@ -113,7 +93,6 @@ impl InProcessGateway {
     }
 
     /// Access NT state for typed host setup, supervision and tests (D93).
-    /// Only the transitional ring path uses bootstrap/private setup calls.
     pub fn with_nt_layer<R>(&self, f: impl FnOnce(&mut NtLayer) -> R) -> R {
         f(&mut self.lock())
     }
@@ -153,19 +132,6 @@ impl NtGateway for InProcessGateway {
         }
         Completion::Return(done.status)
     }
-}
-
-/// Every thread of an in-process guest shares the one gateway; the
-/// `CallCtx` tells them apart.
-#[derive(Debug)]
-pub struct InProcessGateways(pub Arc<InProcessGateway>);
-
-impl Gateways for InProcessGateways {
-    fn for_slot(&self, _slot: u32) -> Arc<dyn NtGateway> {
-        self.0.clone()
-    }
-
-    fn release(&self, _slot: u32) {}
 }
 
 #[cfg(test)]
@@ -267,11 +233,9 @@ mod tests {
         let c = RawCall::new(Sysno::NtCreateEvent, &[out, 0x1F_0003, 0, 0, 0]);
         assert_eq!(gw.call(CTX, &c), Completion::Return(NtStatus::SUCCESS));
         let e = mem.read_u64(out).unwrap();
-        let c = RawCall::new(Sysno::MinwineCreateThread, &[out, 0x1F_FFFF, 0, 0, 0, OA + 0x20]);
-        assert_eq!(gw.call(CTX, &c), Completion::Return(NtStatus::SUCCESS));
-        let other = CallCtx { pid: 8, tid: mem.read_u64(OA + 0x20).unwrap() as u32 };
-        let start = RawCall::new(Sysno::MinwineThreadStart, &[0x7000]);
-        assert_eq!(gw.call(other, &start), Completion::Return(NtStatus::SUCCESS));
+        let registration = gw.with_nt_layer(|nt| nt.register_thread(0x1F_FFFF, 0, 0, 0)).unwrap();
+        let other = CallCtx { pid: 8, tid: registration.tid };
+        assert_eq!(gw.start_thread(other, 0x7000), Completion::Return(NtStatus::SUCCESS));
         // The other thread blocks; the main thread's calls still go through.
         let g = gw.clone();
         let waiter = std::thread::spawn(move || g.call(other, &RawCall::new(Sysno::NtWaitForSingleObject, &[e, 0, 0])));

@@ -22,7 +22,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
-use gateway::{CallCtx, Completion, Gateways, InProcessGateway, NtGateway};
+use gateway::{CallCtx, Completion, InProcessGateway, NtGateway};
 use guest_mem::GuestMemory;
 use nt_abi::local::{LOCK_TRY_ONLY, LocalRequest};
 use nt_abi::{NtReply, Output};
@@ -92,12 +92,10 @@ pub enum InitError {
 pub struct Runtime<H> {
     vm: Arc<Mutex<Vm<H>>>,
     gw: Arc<dyn NtGateway>,
-    /// Typed host setup on the new path; absent only for legacy/tests.
+    /// Typed host setup; absent only for isolated dispatcher tests.
     pub(crate) in_process: Option<Arc<InProcessGateway>>,
     pub(crate) mem: Arc<dyn GuestMemory>,
-    /// The identity of the calling thread for the in-process gateway: the
-    /// synthetic ids of the bootstrap (D65). The ring gateway ignores it
-    /// and the broker takes the identity from the slot.
+    /// Synthetic process/main-thread identity from typed NT-layer startup.
     pub(crate) ctx: CallCtx,
     /// The broker has recorded the process's exit (it answered a call with
     /// `ExitProcess`).
@@ -109,8 +107,6 @@ pub struct Runtime<H> {
     pub(crate) peb: Mutex<u64>,
     /// The runtime itself, to start threads that share it.
     pub(crate) me: OnceLock<Weak<Runtime<H>>>,
-    /// How a new thread's calls reach the broker.
-    pub(crate) gateways: Mutex<Option<Arc<dyn Gateways>>>,
     pub(crate) threads: ThreadTable,
     pub(crate) loader: LoaderLock,
     pub(crate) end: ProcessEnd,
@@ -198,7 +194,6 @@ impl<H: Host> Runtime<H> {
             caller: Mutex::new(Arc::new(NoGuest)),
             peb: Mutex::new(0),
             me: OnceLock::new(),
-            gateways: Mutex::new(None),
             threads: ThreadTable::default(),
             loader: LoaderLock::default(),
             end: ProcessEnd::default(),
@@ -238,11 +233,6 @@ impl<H: Host> Runtime<H> {
             let code = sys::terminal::select(sys::terminal::Kind::Panic, NtStatus::INTERNAL_ERROR.to_raw());
             self.end.set(Ok(code));
         }
-    }
-
-    /// How new threads reach the broker.
-    pub fn set_gateways(&self, g: Arc<dyn Gateways>) {
-        *lock(&self.gateways) = Some(g);
     }
 
     /// Keep the `KUSER_SHARED_DATA` clock running for the process.
@@ -289,7 +279,7 @@ impl<H: Host> Runtime<H> {
     }
 
     /// The process ends with `code`, from the calling thread: the broker
-    /// records it (unless it has) and `run_guest` returns.
+    /// records it (unless it has) and `run` returns.
     pub(crate) fn process_exit(&self, code: u32) {
         let c = self.finish(code);
         self.end.set(Ok(c));
@@ -378,23 +368,18 @@ impl<H: Host> Runtime<H> {
         let _ = self.with_client(|c| c.log(msg));
     }
 
-    /// Tell the broker where the PEB is (`MinwineProcessStarted`, D65).
+    /// Register the PEB in the NT layer through the host setup API.
     pub fn process_started(&self, peb_addr: u64) -> Result<(), NtStatus> {
         if let Some(gateway) = &self.in_process {
             return gateway.with_nt_layer(|nt| nt.register_process(peb_addr));
         }
-        match self.gw_call(&RawCall::new(Sysno::MinwineProcessStarted, &[peb_addr])) {
-            Completion::Return(s) if s.is_success() => Ok(()),
-            Completion::Return(s) => Err(s),
-            _ => Err(NtStatus::INTERNAL_ERROR),
-        }
+        Err(NtStatus::NOT_SUPPORTED)
     }
 
-    /// Typed thread start on the direct path; only the legacy path needs a
-    /// private RawCall. The suspended start gate never holds the NT lock.
+    /// Typed thread start. The suspended start gate never holds the NT lock.
     pub(crate) fn thread_started(&self, teb: u64) -> Completion {
         let Some(gateway) = &self.in_process else {
-            return self.gw_call(&RawCall::new(Sysno::MinwineThreadStart, &[teb]));
+            return Completion::Return(NtStatus::NOT_SUPPORTED);
         };
         let cur = threads::current();
         if let Some(cur) = &cur {

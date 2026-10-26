@@ -137,8 +137,6 @@ const TIMER: u32 = 2;
 const WAIT: u32 = 3;
 const SIMPLE: u32 = 4;
 
-/// The most workers a pool starts (the ring has 256 thread slots, D64).
-const MAX_WORKERS: u32 = 128;
 /// Windows' default maximum.
 const DEFAULT_MAX: u32 = 500;
 
@@ -222,18 +220,21 @@ fn env_pool(e: u64) -> u64 {
 /// pool's lock; the thread itself starts after it.
 fn want_worker(p: u64) -> bool {
     let threads = load_u32(p + pl::THREADS);
-    if load_u32(p + pl::IDLE) == 0 && threads < load_u32(p + pl::MAX).min(MAX_WORKERS) {
+    if load_u32(p + pl::IDLE) == 0 && threads < load_u32(p + pl::MAX) {
         store_u32(p + pl::THREADS, threads + 1);
         return true;
     }
     false
 }
 
-fn start_worker(p: u64) {
-    if !spawn(worker, p, read_u64(p + pl::STACK_RESERVE), read_u64(p + pl::STACK_COMMIT)) {
+fn start_worker(p: u64) -> bool {
+    if spawn(worker, p, read_u64(p + pl::STACK_RESERVE), read_u64(p + pl::STACK_COMMIT)) {
+        true
+    } else {
         lock(p + pl::LOCK);
         store_u32(p + pl::THREADS, load_u32(p + pl::THREADS) - 1);
         unlock(p + pl::LOCK);
+        false
     }
 }
 
@@ -545,7 +546,7 @@ pub extern "system" fn TpSetPoolMinThreads(p: u64, min: u32) -> u32 {
     loop {
         lock(p + pl::LOCK);
         let threads = load_u32(p + pl::THREADS);
-        let more = threads < min.min(MAX_WORKERS);
+        let more = threads < min;
         if more {
             store_u32(p + pl::THREADS, threads + 1);
         }
@@ -553,7 +554,9 @@ pub extern "system" fn TpSetPoolMinThreads(p: u64, min: u32) -> u32 {
         if !more {
             return NtStatus::SUCCESS.to_raw();
         }
-        start_worker(p);
+        if !start_worker(p) {
+            return NtStatus::INSUFFICIENT_RESOURCES.to_raw();
+        }
     }
 }
 
@@ -666,7 +669,7 @@ pub extern "system" fn TpCallbackUnloadDllOnCompletion(i: u64, dll: u64) {
 pub extern "system" fn TpCallbackMayRunLong(i: u64) -> u32 {
     let p = read_u64(read_u64(i + inst::OBJECT) + obj::POOL);
     lock(p + pl::LOCK);
-    let room = load_u32(p + pl::THREADS) < load_u32(p + pl::MAX).min(MAX_WORKERS) || load_u32(p + pl::IDLE) > 0;
+    let room = load_u32(p + pl::THREADS) < load_u32(p + pl::MAX) || load_u32(p + pl::IDLE) > 0;
     unlock(p + pl::LOCK);
     if room { NtStatus::SUCCESS.to_raw() } else { NtStatus::TOO_MANY_THREADS.to_raw() }
 }

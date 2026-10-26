@@ -32,7 +32,7 @@ pub struct RawCall {
 }
 
 impl RawCall {
-    /// Size of the record in guest memory and on the ring.
+    /// Size of the record in guest memory.
     pub const SIZE: usize = 8 + 8 * MAX_ARGS;
 
     pub const fn new(nr: Sysno, args: &[u64]) -> Self {
@@ -45,7 +45,7 @@ impl RawCall {
         Self { nr: nr as u32, argc: args.len() as u32, args: a }
     }
 
-    /// Serialize for the ring (little-endian, no padding).
+    /// Serialize for the guest stack (little-endian, no padding).
     pub fn to_bytes(&self) -> [u8; Self::SIZE] {
         let mut out = [0u8; Self::SIZE];
         out[0..4].copy_from_slice(&self.nr.to_le_bytes());
@@ -77,7 +77,7 @@ pub enum Class {
     /// Handled in the guest process: address space, image mapping, thread
     /// mechanics. Not a security boundary.
     Local,
-    /// Forwarded through `NtGateway` to the broker. The security boundary.
+    /// Dispatched through `NtGateway` to the in-process NT layer.
     Broker,
 }
 
@@ -144,7 +144,7 @@ syscalls! {
     36 NtLockFile                   Broker  10;
     37 NtUnlockFile                 Broker  5;
     38 MinwineLog                   Broker  2;
-    39 MinwineProcessStarted        Broker  1;
+    // 39 retired: MinwineProcessStarted (typed host setup, M8a).
     // M6: synchronization objects, waits and threads (D69 to D75).
     40 NtCreateEvent                Broker  5;
     41 NtOpenEvent                  Broker  3;
@@ -166,8 +166,8 @@ syscalls! {
     57 NtWaitForMultipleObjects     Broker  5;
     58 NtSignalAndWaitForSingleObject Broker 4;
     59 NtCreateThreadEx             Local   11;
-    60 MinwineCreateThread          Broker  6;
-    61 MinwineThreadStart           Broker  1;
+    // 60 retired: MinwineCreateThread (typed host setup, M8a).
+    // 61 retired: MinwineThreadStart (typed host setup, M8a).
     62 NtTerminateThread            Broker  2;
     63 NtResumeThread               Broker  2;
     64 NtSuspendThread              Broker  2;
@@ -232,6 +232,9 @@ mod tests {
     fn lookup() {
         assert_eq!(Sysno::from_raw(2), Some(Sysno::NtWriteFile));
         assert_eq!(Sysno::from_raw(0), None);
+        for retired in [39, 60, 61] {
+            assert_eq!(Sysno::from_raw(retired), None, "retired setup number");
+        }
         assert_eq!(Sysno::from_raw(u32::MAX), None);
         assert_eq!(Sysno::NtWriteFile.desc().argc, 9);
         assert_eq!(Sysno::NtAllocateVirtualMemory.desc().class, Class::Local);

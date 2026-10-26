@@ -1,13 +1,10 @@
 //! Shared by the CLI tests: hand-assembled guests in `min.exe`, the
-//! minimal System32, and finding the guest child of a running broker.
+//! minimal System32 and bounded process supervision.
 #![allow(dead_code)]
 
 use std::path::PathBuf;
 use std::process::Command;
 use std::time::{Duration, Instant};
-
-/// The two gateways (D66): every CLI test runs under both.
-pub const GATEWAYS: [&str; 2] = ["--gateway=inproc", "--gateway=ring"];
 
 pub fn fixture(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures").join(name)
@@ -52,11 +49,11 @@ pub fn system32() -> PathBuf {
     dir
 }
 
-/// `minwine run --unsandboxed <gateway> --system32 <minimal>`; the caller
+/// `minwine run --system32 <minimal>`; the caller
 /// adds the exe and its arguments.
-pub fn minwine(gateway: &str) -> Command {
+pub fn minwine() -> Command {
     let mut c = Command::new(env!("CARGO_BIN_EXE_minwine"));
-    c.args(["run", "--unsandboxed", gateway, "--system32"]).arg(system32());
+    c.args(["run", "--system32"]).arg(system32());
     c
 }
 
@@ -78,24 +75,22 @@ pub const READ_STDIN: [u8; 140] = [
     0x33, 0x00, 0x00, 0x00, 0x48, 0x81, 0xc4, 0xd8, 0x00, 0x00, 0x00, 0xc3,
 ];
 
-/// The guest child of the broker `pid`, once it runs `minwine __guest`.
-pub fn guest_pid(broker: u32) -> u32 {
+/// Wait until the runtime has started its guest and clock host threads.
+/// This also proves the launcher has exec'd the actual minwine process.
+pub fn wait_started(child: &mut std::process::Child) {
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
-        let children = std::fs::read_to_string(format!("/proc/{broker}/task/{broker}/children")).unwrap_or_default();
-        for pid in children.split_whitespace().filter_map(|p| p.parse::<u32>().ok()) {
-            let cmdline = std::fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
-            if cmdline.split(|&b| b == 0).any(|a| a == b"__guest") {
-                return pid;
-            }
+        assert!(child.try_wait().unwrap().is_none(), "minwine exited before startup");
+        let tasks = std::fs::read_dir(format!("/proc/{}/task", child.id())).unwrap().count();
+        if tasks >= 3 {
+            return;
         }
-        assert!(Instant::now() < deadline, "no guest child of {broker}");
-        std::thread::sleep(Duration::from_millis(10));
+        assert!(Instant::now() < deadline, "minwine never started its guest threads");
+        std::thread::sleep(Duration::from_millis(5));
     }
 }
 
-/// Kills the broker if a test fails half-way; its guest child follows
-/// (`PR_SET_PDEATHSIG`).
+/// Kills and reaps minwine if a test fails half-way.
 pub struct KillOnDrop(pub std::process::Child);
 
 impl Drop for KillOnDrop {

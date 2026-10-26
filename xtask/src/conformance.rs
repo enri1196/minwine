@@ -1,5 +1,5 @@
-//! `cargo xtask conformance [--gateway inproc|ring|both] [--repeat N] [case...]`: run
-//! the conformance cases under `minwine run --unsandboxed` and compare them
+//! `cargo xtask conformance [--repeat N] [case...]`: run
+//! the conformance cases under `minwine run` and compare them
 //! with the oracle's golden files (plan §6, golden tests; D34).
 //!
 //! - Only cases whose `since` milestone is at most [`IMPLEMENTED`] run; the
@@ -12,13 +12,11 @@
 //! - `C:\work` is a fresh directory per case (`--work-dir`), also the host
 //!   working directory. If the golden has a `work/` tree, it must match
 //!   file for file; otherwise it must stay empty.
-//! - Each case runs under the chosen gateway, or both (the default, as in
-//!   CI): then each run must pass, and the two must give identical results
-//!   (D66). A run that takes longer than [`CASE_TIMEOUT`] is killed and
-//!   fails.
+//! - Each case runs through the default in-process path. A run that takes
+//!   longer than [`CASE_TIMEOUT`] is killed and fails.
 //! - No process may outlive a run: once minwine has exited, nothing may
 //!   still have the case's work directory as its working directory (the
-//!   guest child inherits it), or the run fails (M6: process exit with
+//!   runtime inherits it), or the run fails (M6: process exit with
 //!   threads running leaves nothing behind, D72).
 //! - `--repeat N` runs each case N times in a row and stops it at the
 //!   first failing run (the M6 exit criterion: 1000 runs, D75).
@@ -40,33 +38,6 @@ pub const IMPLEMENTED: u32 = 7;
 /// Longest a case may run, so a hang in the guest or the broker fails the
 /// case instead of the job (D66).
 pub const CASE_TIMEOUT: Duration = Duration::from_secs(60);
-
-/// The gateways a run uses.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Gateways {
-    InProc,
-    Ring,
-    Both,
-}
-
-impl Gateways {
-    pub fn parse(s: &str) -> Result<Gateways> {
-        match s {
-            "inproc" => Ok(Gateways::InProc),
-            "ring" => Ok(Gateways::Ring),
-            "both" => Ok(Gateways::Both),
-            _ => Err(format!("--gateway takes inproc, ring or both, not {s:?}")),
-        }
-    }
-
-    pub fn names(self) -> &'static [&'static str] {
-        match self {
-            Gateways::InProc => &["inproc"],
-            Gateways::Ring => &["ring"],
-            Gateways::Both => &["inproc", "ring"],
-        }
-    }
-}
 
 /// Drop the diagnostics minwine itself writes to stderr: the broker's
 /// (`minwine: `) and the guest runtime's (`minwine[guest]: `, D66).
@@ -132,13 +103,13 @@ fn leftovers(dir: &Path) -> Vec<u32> {
     }
 }
 
-/// Run one case under `gateway`.
-fn execute(root: &Path, minwine: &Path, case: &Case, gateway: &str) -> Result<Run> {
+/// Run one case through the default runtime.
+fn execute(root: &Path, minwine: &Path, case: &Case) -> Result<Run> {
     let exe = root.join("target/guest-progs").join(&case.exe);
     if !exe.is_file() {
         return Err(format!("{}: {} missing (run `cargo xtask guest-progs` first)", case.name, exe.display()));
     }
-    let outs = root.join("target/conformance").join(gateway).join(&case.name);
+    let outs = root.join("target/conformance").join(&case.name);
     let work = outs.join("work");
     let _ = std::fs::remove_dir_all(&work);
     std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
@@ -151,7 +122,7 @@ fn execute(root: &Path, minwine: &Path, case: &Case, gateway: &str) -> Result<Ru
     let (out_path, err_path) = (outs.join("stdout"), outs.join("stderr"));
     let create = |p: &Path| std::fs::File::create(p).map_err(|e| format!("{}: {e}", p.display()));
     let mut child = Command::new(minwine)
-        .args(["run", "--unsandboxed", &format!("--gateway={gateway}"), "--work-dir"])
+        .args(["run", "--work-dir"])
         .arg(&work)
         .arg(&exe)
         .args(&case.args)
@@ -233,25 +204,7 @@ fn check(case: &Case, out: &Run) -> Result<Vec<String>> {
     Ok(diffs)
 }
 
-/// What differs between two runs of the same case.
-fn differences(a: &Run, b: &Run) -> Vec<&'static str> {
-    let mut d = Vec::new();
-    if a.exit != b.exit {
-        d.push("exit");
-    }
-    if a.stdout != b.stdout {
-        d.push("stdout");
-    }
-    if a.stderr != b.stderr {
-        d.push("stderr");
-    }
-    if a.work != b.work {
-        d.push("work/");
-    }
-    d
-}
-
-pub fn run(root: &Path, gateways: Gateways, repeat: u32, only: &[String]) -> Result<()> {
+pub fn run(root: &Path, repeat: u32, only: &[String]) -> Result<()> {
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
     util::run(Command::new(&cargo).current_dir(root).args(["build", "-p", "cli"]))?;
     let minwine = root.join("target/debug/minwine");
@@ -268,22 +221,11 @@ pub fn run(root: &Path, gateways: Gateways, repeat: u32, only: &[String]) -> Res
         let mut diffs = Vec::new();
         let mut passed = 0;
         while passed < repeat.max(1) && diffs.is_empty() {
-            let mut runs = Vec::new();
-            for &g in gateways.names() {
-                let r = execute(root, &minwine, case, g)?;
-                let d = check(case, &r)?;
-                if !d.is_empty() {
-                    diffs.extend(d.into_iter().map(|d| format!("[{g}] {d}")));
-                    let raw = root.join("target/conformance").join(g).join(&case.name).join("stderr");
-                    diffs.push(format!("[{g}] minwine stderr: {}", show(&std::fs::read(raw).unwrap_or_default())));
-                }
-                runs.push((g, r));
-            }
-            if let [(a, ra), (b, rb)] = &runs[..] {
-                let d = differences(ra, rb);
-                if !d.is_empty() {
-                    diffs.push(format!("{a} and {b} differ in: {}", d.join(", ")));
-                }
+            let r = execute(root, &minwine, case)?;
+            diffs = check(case, &r)?;
+            if !diffs.is_empty() {
+                let raw = root.join("target/conformance").join(&case.name).join("stderr");
+                diffs.push(format!("minwine stderr: {}", show(&std::fs::read(raw).unwrap_or_default())));
             }
             if diffs.is_empty() {
                 passed += 1;
@@ -316,26 +258,6 @@ mod tests {
     fn drops_only_minwine_lines() {
         let s = b"minwine: WARNING: x\nguest line\nminwine: fault\nminwine[guest]: dll\nminwine:no-space\nlast";
         assert_eq!(guest_stderr(s), b"guest line\nminwine:no-space\nlast");
-    }
-
-    #[test]
-    fn gateway_names() {
-        assert_eq!(Gateways::parse("both").unwrap().names(), &["inproc", "ring"]);
-        assert_eq!(Gateways::parse("ring").unwrap(), Gateways::Ring);
-        assert!(Gateways::parse("x").is_err());
-    }
-
-    #[test]
-    fn runs_compare_field_by_field() {
-        let r = |exit: &str| Run {
-            exit: exit.into(),
-            stdout: b"o".to_vec(),
-            stderr: Vec::new(),
-            work: BTreeMap::new(),
-            left: Vec::new(),
-        };
-        assert!(differences(&r("0"), &r("0")).is_empty());
-        assert_eq!(differences(&r("0"), &r("5")), vec!["exit"]);
     }
 
     #[test]

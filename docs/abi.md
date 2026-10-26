@@ -5,30 +5,22 @@ ABI break: update this file and `docs/decisions.md` in the same change.
 `crates/nt-types` is the source of truth for the values; this file explains
 them.
 
-**M8a migration:** the host `broker` crate/state have been renamed to
-`nt-layer` / `NtLayer` (D90). This mechanical checkpoint does not change
-the guest ABI below: `Broker` is still an internal syscall routing label,
-and the ring/bootstrap remain until their replacement checkpoint passes.
-Guarded local memory copies (D92) also leave syscall numbers, layouts and
-completions unchanged. They return access-violation errors for failed copies;
-partial writes are not transactional.
-The typed-startup checkpoint (D93) removes bootstrap serialization, private
-setup calls and thread slots from the in-process path. NT-layer IDs and
-allocated standard handles are passed as host types; PEB publication, thread
-registration, rollback and suspended start gates use host methods. The
-temporary ring path retains the wire layouts below until transport deletion;
-public syscall numbers and guest-observable thread behavior do not change.
-The optional full-status descriptor is implemented on the in-process path
-(D94); the migration ring record is retained for its separate deletion.
+M8a uses one host process with in-process NT dispatch and guarded direct
+memory copies (D92–D96). `Broker` remains an internal syscall routing label,
+not a process or security boundary. NT-layer IDs and standard handles pass as
+host types; PEB publication, thread registration, rollback and suspended start
+gates use host methods. The ring, bootstrap wire format and transport slots
+are removed. Public syscall numbers and guest-observable thread behavior are
+unchanged; retired private setup numbers remain reserved. Failed guest copies
+return access-violation errors; partial writes are not transactional.
 
 ## Launcher terminal-status channel (M8a, D94)
 
-`minwine run --gateway=inproc --status-fd N ...` optionally writes one record
+`minwine run --status-fd N ...` optionally writes one record
 on an inherited writable nonblocking pipe/FIFO, N >= 3. The CLI retains a
 CLOEXEC duplicate and leaves the original descriptor and its flags alone.
 Keep that shared open-file description nonblocking until the child exits.
-Close launcher write ends after spawn to allow EOF. The option with the
-legacy ring gateway is an explicit usage error during migration.
+Close launcher write ends after spawn to allow EOF.
 
 | Offset | Size | Value |
 |---:|---:|---|
@@ -99,7 +91,7 @@ D54, D65) is not exported by our ntdll; it may be `Local` or `Broker`.
 | 36 | NtLockFile | Broker | 10 |
 | 37 | NtUnlockFile | Broker | 5 |
 | 38 | MinwineLog | Broker | 2 |
-| 39 | MinwineProcessStarted | Broker | 1 |
+| 39 | reserved (retired MinwineProcessStarted) | — | — |
 | 40 | NtCreateEvent | Broker | 5 |
 | 41 | NtOpenEvent | Broker | 3 |
 | 42 | NtSetEvent | Broker | 2 |
@@ -120,8 +112,8 @@ D54, D65) is not exported by our ntdll; it may be `Local` or `Broker`.
 | 57 | NtWaitForMultipleObjects | Broker | 5 |
 | 58 | NtSignalAndWaitForSingleObject | Broker | 4 |
 | 59 | NtCreateThreadEx | Local | 11 |
-| 60 | MinwineCreateThread | Broker | 6 |
-| 61 | MinwineThreadStart | Broker | 1 |
+| 60 | reserved (retired MinwineCreateThread) | — | — |
+| 61 | reserved (retired MinwineThreadStart) | — | — |
 | 62 | NtTerminateThread | Broker | 2 |
 | 63 | NtResumeThread | Broker | 2 |
 | 64 | NtSuspendThread | Broker | 2 |
@@ -144,20 +136,11 @@ logs the function's name and terminates the process with
 512 bytes (`Length` is a `ULONG`; more is `STATUS_INVALID_PARAMETER`),
 printed by the broker as `minwine[guest]: ...` with control characters
 escaped, at most 64 per process (D66, D67).
-`MinwineProcessStarted(Peb)` tells the broker where the PEB is, for
-`ProcessBasicInformation`; it is accepted once, then
-`STATUS_ACCESS_DENIED` (D65). Guest code can make both calls; neither
-gives it anything it could not do already.
-
-`MinwineCreateThread(Handle*, Access, Attributes, Flags, StartAddress,
-Info*)` is the broker's half of `NtCreateThreadEx` (D71, D75): it returns
-the new thread's handle and writes `{ThreadId: u64, Slot: u32, 0: u32}` at
-`Info`. `MinwineThreadStart(Teb)` is the first call of every thread, the
-main one included: the broker records the TEB and holds a suspended thread
-there until `NtResumeThread`; a thread terminated before it ran gets the
-exit-thread reply instead. It is accepted once per thread, then
-`STATUS_ACCESS_DENIED`. Guest code can make either call; neither gives it
-anything `NtCreateThreadEx` does not.
+Numbers 39, 60 and 61 are retired and never reused. Raw calls to them return
+`STATUS_NOT_IMPLEMENTED`. Process PEB registration and thread allocation/start
+are typed host operations (D93, D96), unreachable through guest syscall data.
+The start gate still waits outside the NT-layer mutex while a thread is
+suspended and accepts a TEB once per thread.
 
 `api/STATUS.md` regenerates this table from the code; if the two disagree,
 the code wins.
@@ -195,7 +178,7 @@ user address (D42).
 - GS base = the TEB. `gs:[0x30]` is `NtTib.Self`, and `gs:[0x60]` is the
   PEB.
 - `ClientId` is synthetic and assigned by the broker: process 8, main
-  thread 12, passed to the runtime in the bootstrap (D65). Ids are
+  thread 12, passed through typed host startup (D93). Ids are
   multiples of 4 in one namespace for processes and threads, never 0 or
   4, and never host pids or tids (D37, D40). `NtQueryInformationProcess`
   reports the same process id.
@@ -212,8 +195,8 @@ user address (D42).
 - The main thread enters `ntdll!RtlUserThreadStart(entry, PEB)` on the
   guest stack (RSP 16-byte aligned before the `call`, with 32 bytes of
   shadow space), which calls the exe's entry point as
-  `extern "win64" fn(peb: *mut PEB) -> u32` (D75). Before that it makes
-  `MinwineThreadStart(Teb)`.
+  `extern "win64" fn(peb: *mut PEB) -> u32` (D75). Before that the runtime
+  registers its TEB and passes the typed host start gate.
 - The entry point's return value goes to `RtlExitUserThread`: the Windows
   rule (D75). If the main thread is the last one, the process exits with
   it after `LdrShutdownProcess`, as `ExitProcess` (`RtlExitUserProcess`)
@@ -237,12 +220,12 @@ user address (D42).
 ## Threads (M6)
 
 - `NtCreateThreadEx` is a `Local` call (D71, D75): the runtime checks it,
-  calls `MinwineCreateThread`, builds the stack (the requested reserve or
+  registers its thread through the host NT-layer API, builds the stack (the requested reserve or
   commit, else the exe's `SizeOfStackReserve`, committed but the guard
   page) and the TEB, and starts a host thread. Its `PS_ATTRIBUTE_LIST`
   may ask for the client id (`0x10003`) and the TEB address (`0x10004`);
   any other attribute is `STATUS_INVALID_PARAMETER`.
-- A new thread makes `MinwineThreadStart(Teb)`, gets its static TLS, runs
+- A new thread passes its typed host start gate, gets its static TLS, runs
   every module's TLS callbacks and `DllMain(DLL_THREAD_ATTACH)` in
   initialization order under the loader lock (unless created with
   `THREAD_CREATE_FLAGS_SKIP_THREAD_ATTACH`, or the module disabled thread
@@ -301,13 +284,13 @@ user address (D42).
   `int3`: `STATUS_BREAKPOINT` at the `int3` itself (the context's RIP too),
   one parameter, 0. The trap flag: `STATUS_SINGLE_STEP`, TF cleared in the
   context.
-- **Fatal, no dispatch** (exit with the code, the exit record or stderr
-  says why): a fault on a thread that is not armed, in host code, sent
+- **Fatal, no dispatch** (exit with the code; the optional status channel
+  and best-effort stderr report it): a fault on a thread that is not armed, in host code, sent
   with `kill`, in the guard page or with no room above it
   (`STATUS_STACK_OVERFLOW`), a frame outside the guest range, a fault
   while writing the frame (the first fault's code), and `int 0x29`
   (`__fastfail`: `STATUS_STACK_BUFFER_OVERRUN`). A thread asked to park
-  (D72) parks instead. The exit record's message (0x80) holds the reason.
+  (D72) parks instead.
 - **Dispatch** (ntdll): the vectored exception handlers, the frames'
   handlers (found through `KiUserInvertedFunctionTable`, then the dynamic
   tables), then the vectored continue handlers if the exception is
@@ -330,45 +313,6 @@ user address (D42).
 - **`_JUMP_BUFFER`** (`_setjmp`, `longjmp`, D80): `Frame`, RBX, RSP, RBP,
   RSI, RDI, R12 to R15, RIP (u64 each at 0x00 to 0x50), MXCSR (0x58), the
   x87 control word (0x5C), XMM6 to XMM15 (0x60).
-
-## The ring (M5, M6)
-
-Under `--gateway=ring` (the default) the guest runs in a child process,
-`minwine __guest`, which talks to the broker through a sealed memfd on
-fd 3 (D63, D64, D67). It lies outside the guest range, so guest pointers
-into it fail like any other non-guest address, but guest code can find
-and write it: the broker trusts nothing in it. `sys::ring` is the source
-of truth for the offsets.
-
-```text
-page 0, header      0x00 magic "MWRN"  0x04 version (1)  0x08 slot count (256)
-                    0x0C slot size (4096)  0x10 bootstrap offset (u64)
-                    0x18 bootstrap length
-                    0x40 exit record: 0x40 state (1 = written, last)
-                    0x44 kind (1 fault, 2 runtime error, 3 panic)
-                    0x48 exit code  0x4C signal  0x50 RIP  0x58 fault address
-                    0x60 message length  0x80 message (256 bytes;
-                    for a fault, the reason, M7)
-page 1 + i, slot i  0x00 req_seq  0x04 resp_seq (u32, shared futexes)
-                    0x08 reply kind (0 return, 1 exit process,
-                    2 exit thread)  0x0C status
-                    0x40 RawCall (136 bytes)
-page 257 ...        bootstrap: process id, main thread id, processor
-                    count (u32 each), file name, arguments, environment
-                    (u32-length-prefixed UTF-8; counts as u32)
-```
-
-A call on a slot: write the `RawCall`, set `req_seq` to the next number
-(the first is 1), wait for `resp_seq` to reach it, read kind and status.
-Any other change of `req_seq` is a protocol violation: the broker kills
-the process, which exits with `STATUS_FAIL_FAST_EXCEPTION` (0xC0000602).
-
-Each guest thread has its own slot (the main thread slot 0, the others
-the lowest free one) and a broker worker serving it (D71, D75). After an
-exit-thread reply the thread stores `RELEASED` (0xFFFFFFFF) in `req_seq`
-and never touches the slot again; the broker hands a released slot to a
-new thread with both counters reset to 0. Both sides spin for about 2 µs
-before sleeping on the futex (D70).
 
 ## Gate calling convention
 

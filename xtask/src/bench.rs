@@ -1,12 +1,11 @@
-//! Benchmark orchestration. Historical transport measurements and common
-//! workload protocol smoke are distinct from the future pinned comparisons.
+//! Common workload protocol smoke, distinct from future pinned comparisons.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use crate::conformance::{self, Gateways};
+use crate::conformance;
 use crate::util::{self, Result};
 
 const MANIFEST: &str = "tests/bench/manifest.txt";
@@ -211,7 +210,7 @@ fn validate_output(workload: &Workload, stdout: &[u8], stderr: &[u8]) -> Result<
     Ok(result)
 }
 
-pub fn smoke(root: &Path, gateways: Gateways) -> Result<()> {
+pub fn smoke(root: &Path) -> Result<()> {
     let workloads = load(root)?;
     let ready: Vec<_> = workloads.iter().filter(|w| w.state == State::Ready).collect();
     if ready.is_empty() {
@@ -229,52 +228,21 @@ pub fn smoke(root: &Path, gateways: Gateways) -> Result<()> {
         let exe = root.join("target/guest-progs").join(&w.exe);
         common_binary(&exe)?;
         util::write(&base.join(format!("{}.sha256", w.id)), &hash(&exe)?)?;
-        for g in gateways.names() {
-            let dir = base.join(g).join(&w.id);
-            std::fs::create_dir_all(dir.join("work")).map_err(|e| e.to_string())?;
-            let mut cmd = Command::new(&minwine);
-            cmd.args(["run", "--unsandboxed", &format!("--gateway={g}"), "--system32"])
-                .arg(root.join("target/guest/system32"))
-                .arg("--work-dir")
-                .arg(dir.join("work"))
-                .arg(&exe)
-                .current_dir(dir.join("work"));
-            bounded(&mut cmd, &dir, TIMEOUT).map_err(|e| format!("{} [{g}]: {e}; logs: {}", w.id, dir.display()))?;
-            let read = |name| std::fs::read(dir.join(name)).map_err(|e| e.to_string());
-            let result = validate_output(w, &read("stdout")?, &read("stderr")?);
-            util::write(&dir.join("validation.txt"), &format!("{result:?}\n"))?;
-            let result = result.map_err(|e| format!("[{g}] {e}; logs: {}", dir.display()))?;
-            println!("{} [{g}]: protocol ok ({} validated operations)", w.id, result.operations);
-        }
-    }
-    Ok(())
-}
-
-/// Transitional D68 measurement. Do not present it as a Wine/Proton result.
-pub fn historical(root: &Path, gateways: Gateways) -> Result<()> {
-    println!("Historical ring/inproc microbenchmark only; not a Wine/Proton comparison.");
-    let minwine = build_cli(root)?;
-    let exe = root.join("target/guest-progs/bench_calls.exe");
-    if !exe.is_file() {
-        return Err(format!("{} missing (run `cargo xtask guest-progs` first)", exe.display()));
-    }
-    let system32 = root.join("target/guest/system32");
-    for &g in gateways.names() {
-        let work = root.join("target/bench").join(g);
-        let _ = std::fs::remove_dir_all(&work);
-        std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
-        let out = util::output(
-            Command::new(&minwine)
-                .args(["run", "--unsandboxed", &format!("--gateway={g}"), "--system32"])
-                .arg(&system32)
-                .arg("--work-dir")
-                .arg(&work)
-                .arg(&exe)
-                .stderr(Stdio::null()),
-        )?;
-        for line in out.lines() {
-            println!("{g:>6}  {line}");
-        }
+        let dir = base.join(&w.id);
+        std::fs::create_dir_all(dir.join("work")).map_err(|e| e.to_string())?;
+        let mut cmd = Command::new(&minwine);
+        cmd.args(["run", "--system32"])
+            .arg(root.join("target/guest/system32"))
+            .arg("--work-dir")
+            .arg(dir.join("work"))
+            .arg(&exe)
+            .current_dir(dir.join("work"));
+        bounded(&mut cmd, &dir, TIMEOUT).map_err(|e| format!("{}: {e}; logs: {}", w.id, dir.display()))?;
+        let read = |name| std::fs::read(dir.join(name)).map_err(|e| e.to_string());
+        let result = validate_output(w, &read("stdout")?, &read("stderr")?);
+        util::write(&dir.join("validation.txt"), &format!("{result:?}\n"))?;
+        let result = result.map_err(|e| format!("{e}; logs: {}", dir.display()))?;
+        println!("{}: protocol ok ({} validated operations)", w.id, result.operations);
     }
     Ok(())
 }

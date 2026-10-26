@@ -13,10 +13,6 @@
 //!   to exit ends the process with its code.
 //!   Another thread can be terminated or suspended only before it runs
 //!   guest code; one that runs gets `STATUS_NOT_IMPLEMENTED` (plan §1).
-//! - The transitional ring path alone enables legacy slots and the private
-//!   wire calls. A retired slot is reused only once the gateway says it is free
-//!   ([`Threads::set_slot_check`]: the ring checks that the old thread has
-//!   let go of it), with its counters reset.
 //! - Priority, affinity, ideal processor, priority boost and the
 //!   description are recorded and reported back, never applied to the host
 //!   (D75).
@@ -32,9 +28,6 @@ use nt_types::{Handle, NtStatus};
 use crate::handles::Entry;
 use crate::sync::{Engine, SyncBackend, SyncObject};
 use crate::{Access, CallCtx, NtLayer, Object, ThreadRegistration};
-
-/// Thread slots: the ring's (D64).
-pub const SLOTS: u32 = sys::ring::SLOTS;
 
 /// `MAXIMUM_SUSPEND_COUNT`.
 const MAX_SUSPEND: u32 = 0x7F;
@@ -54,7 +47,7 @@ pub struct ThreadObject {
 struct ThreadState {
     exit_code: Option<u32>,
     teb: u64,
-    /// `MinwineThreadStart` has been called.
+    /// typed host startup has been called.
     start_called: bool,
     /// The start gate is open: the thread runs (or will, without blocking).
     running: bool,
@@ -69,7 +62,7 @@ struct ThreadState {
     hidden: bool,
     name: Vec<u16>,
     start_address: u64,
-    /// The handle `MinwineCreateThread` returned, until the thread starts.
+    /// The handle host thread registration returned, until the thread starts.
     create_handle: Option<Handle>,
 }
 
@@ -98,22 +91,11 @@ impl ThreadObject {
         self.state().exit_code
     }
 
-    /// The TEB its `MinwineThreadStart` reported (0 before).
+    /// The TEB its typed host startup reported (0 before).
     pub fn teb(&self) -> u64 {
         self.state().teb
     }
 }
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Slot {
-    Free,
-    Used,
-    /// Its thread exited; reusable once the gateway agrees.
-    Retired,
-}
-
-/// Is a retired slot free to reuse?
-pub type SlotCheck = Box<dyn Fn(u32) -> bool + Send>;
 
 /// The threads of the process.
 pub struct Threads {
@@ -121,17 +103,11 @@ pub struct Threads {
     live: BTreeMap<u32, Arc<ThreadObject>>,
     /// Every thread whose object still exists, for `NtOpenThread`.
     all: BTreeMap<u32, Weak<ThreadObject>>,
-    slots: Vec<Slot>,
-    /// Transitional ring allocation only. Empty on the slot-free path.
-    slot_ids: BTreeMap<u32, u32>,
-    /// Slots assigned since the gateway last looked: (slot, thread id).
-    new: Vec<(u32, u32)>,
-    check: Option<SlotCheck>,
 }
 
 impl std::fmt::Debug for Threads {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Threads").field("live", &self.live.keys()).field("slots", &self.slots).finish_non_exhaustive()
+        f.debug_struct("Threads").field("live", &self.live.keys()).finish_non_exhaustive()
     }
 }
 
@@ -139,39 +115,10 @@ impl Threads {
     /// The main thread `tid`, running. No transport allocation (D93).
     pub(crate) fn new(e: &Engine, tid: u32, affinity: u64) -> Threads {
         let main = ThreadObject::new(e, tid, false, affinity).expect("a fresh engine");
-        let mut t = Threads {
-            live: BTreeMap::new(),
-            all: BTreeMap::new(),
-            slots: Vec::new(),
-            slot_ids: BTreeMap::new(),
-            new: Vec::new(),
-            check: None,
-        };
+        let mut t = Threads { live: BTreeMap::new(), all: BTreeMap::new() };
         t.all.insert(tid, Arc::downgrade(&main));
         t.live.insert(tid, main);
         t
-    }
-
-    /// Temporary ring comparison setup, before any worker registration.
-    /// The direct runtime never enables this allocator.
-    pub fn enable_legacy_slots(&mut self) {
-        assert!(self.slots.is_empty() && self.live.len() == 1);
-        self.slots = vec![Slot::Free; SLOTS as usize];
-        self.slots[0] = Slot::Used;
-        self.slot_ids.insert(*self.live.keys().next().expect("the main thread"), 0);
-    }
-
-    /// How the gateway tells whether a retired slot is free again (the
-    /// ring: the old thread has released it). Without one, a retired slot
-    /// is free at once.
-    pub fn set_slot_check(&mut self, check: SlotCheck) {
-        self.check = Some(check);
-    }
-
-    /// The slots assigned since the last call, for the ring server to
-    /// start their workers: (slot, thread id).
-    pub fn take_new(&mut self) -> Vec<(u32, u32)> {
-        std::mem::take(&mut self.new)
     }
 
     /// Threads that have not exited.
@@ -179,36 +126,14 @@ impl Threads {
         self.live.len()
     }
 
-    fn alloc_slot(&mut self) -> Result<Option<u32>, NtStatus> {
-        if self.slots.is_empty() {
-            return Ok(None);
-        }
-        for (i, s) in self.slots.iter_mut().enumerate() {
-            let free = match *s {
-                Slot::Free => true,
-                Slot::Retired => self.check.as_ref().is_none_or(|c| c(i as u32)),
-                Slot::Used => false,
-            };
-            if free {
-                *s = Slot::Used;
-                return Ok(Some(i as u32));
-            }
-        }
-        Err(NtStatus::INSUFFICIENT_RESOURCES)
-    }
-
     /// The calling thread.
     pub(crate) fn current(&self, ctx: &CallCtx) -> Result<Arc<ThreadObject>, NtStatus> {
         self.live.get(&ctx.tid).cloned().ok_or(NtStatus::THREAD_IS_TERMINATING)
     }
 
-    /// Thread `tid` has exited: it is no longer live and its slot retires.
+    /// Thread `tid` has exited: it is no longer live and its live identity retires.
     fn retire(&mut self, t: &ThreadObject) {
         self.live.remove(&t.tid);
-        if let Some(slot) = self.slot_ids.remove(&t.tid) {
-            let s = &mut self.slots[slot as usize];
-            *s = Slot::Retired;
-        }
         self.all.retain(|_, w| w.strong_count() > 0);
     }
 }
@@ -234,27 +159,6 @@ fn thread_of(b: &NtLayer, ctx: &CallCtx, h: Handle, needed: u32) -> Result<Arc<T
     }
 }
 
-/// `MinwineCreateThread`.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn create(
-    b: &mut NtLayer,
-    handle_out: guest_mem::GuestPtr<Handle>,
-    access: u32,
-    attributes: u32,
-    flags: u32,
-    start_address: u64,
-    info_out: guest_mem::GuestPtr<u8>,
-) -> Result<NtReply, NtStatus> {
-    let r = register(b, access, attributes, flags, start_address)?;
-    // Only the legacy wire reply contains a slot. Direct setup never reads it.
-    let slot = b.threads.slot_ids.get(&r.tid).copied().unwrap_or(0);
-    let mut info = (r.tid as u64).to_le_bytes().to_vec();
-    info.extend(slot.to_le_bytes());
-    info.extend([0; 4]);
-    let extra = vec![Output::new(info_out.addr(), info)];
-    Ok(NtReply::Handle { status: NtStatus::SUCCESS, handle: r.handle, handle_out, extra })
-}
-
 pub(crate) fn register(
     b: &mut NtLayer,
     access: u32,
@@ -268,39 +172,22 @@ pub(crate) fn register(
     if flags & !th::CREATE_FLAGS_VALID != 0 || attributes & !OBJ_VALID_ATTRIBUTES != 0 {
         return Err(NtStatus::INVALID_PARAMETER);
     }
-    let slot = b.threads.alloc_slot()?;
-    let made = (|| {
-        let tid = u32::try_from(b.client_ids.allocate()?).map_err(|_| NtStatus::INSUFFICIENT_RESOURCES)?;
-        let affinity = process_affinity(b.system.number_of_processors);
-        let t = ThreadObject::new(&b.engine, tid, flags & th::CREATE_SUSPENDED != 0, affinity)?;
-        t.state().start_address = start_address;
-        t.state().hidden = flags & th::HIDE_FROM_DEBUGGER != 0;
-        let granted = th::with_implied(th::MAPPING.map(access));
-        let entry = Entry {
-            object: Object::Thread(t.clone()),
-            access: Access(granted),
-            inherit: attributes & OBJ_INHERIT != 0,
-            protect: false,
-        };
-        let handle = b.handles.insert_entry(entry)?;
-        t.state().create_handle = Some(handle);
-        Ok((t, handle))
-    })();
-    let (t, handle) = match made {
-        Ok(v) => v,
-        Err(s) => {
-            if let Some(slot) = slot {
-                b.threads.slots[slot as usize] = Slot::Free;
-            }
-            return Err(s);
-        }
+    let tid = u32::try_from(b.client_ids.allocate()?).map_err(|_| NtStatus::INSUFFICIENT_RESOURCES)?;
+    let affinity = process_affinity(b.system.number_of_processors);
+    let t = ThreadObject::new(&b.engine, tid, flags & th::CREATE_SUSPENDED != 0, affinity)?;
+    t.state().start_address = start_address;
+    t.state().hidden = flags & th::HIDE_FROM_DEBUGGER != 0;
+    let granted = th::with_implied(th::MAPPING.map(access));
+    let entry = Entry {
+        object: Object::Thread(t.clone()),
+        access: Access(granted),
+        inherit: attributes & OBJ_INHERIT != 0,
+        protect: false,
     };
+    let handle = b.handles.insert_entry(entry)?;
+    t.state().create_handle = Some(handle);
     b.threads.all.insert(t.tid, Arc::downgrade(&t));
     b.threads.live.insert(t.tid, t.clone());
-    if let Some(slot) = slot {
-        b.threads.slot_ids.insert(t.tid, slot);
-        b.threads.new.push((slot, t.tid));
-    }
     Ok(ThreadRegistration { handle, tid: t.tid })
 }
 
@@ -323,7 +210,7 @@ pub(crate) fn abort(b: &mut NtLayer, r: ThreadRegistration, code: u32) -> Result
     Ok(())
 }
 
-/// A thread waiting at its start gate (`MinwineThreadStart`), outside the
+/// A thread waiting at its start gate (typed host startup), outside the
 /// broker lock.
 #[derive(Debug)]
 pub struct StartOp {
@@ -344,7 +231,7 @@ impl StartOp {
     }
 }
 
-/// `MinwineThreadStart(Teb)`: accepted once per thread.
+/// Typed host thread start: accepted once per thread.
 pub(crate) fn start(b: &mut NtLayer, ctx: &CallCtx, teb: u64) -> Result<StartOp, NtStatus> {
     let t = b.threads.current(ctx).or_else(|_| {
         // A thread terminated before it ran still comes here, to learn so.
@@ -430,7 +317,7 @@ fn kill_unstarted(b: &mut NtLayer, t: &ThreadObject, code: u32) {
 }
 
 /// Handle `h` to `t` never reached the guest. If it was the one
-/// `MinwineCreateThread` made, the runtime will not start the thread: it
+/// host thread registration made, the runtime will not start the thread: it
 /// ends before it ran, or it would keep the process alive forever.
 pub(crate) fn orphaned(b: &mut NtLayer, t: &ThreadObject, h: Handle) {
     let unstarted = {

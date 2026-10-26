@@ -5,11 +5,9 @@
 //!
 //! - [`VecMemory`]: mock used by NT unit tests (no native code).
 //! - [`DirectMemory`]: guarded local access via `sys` (D92).
-//! - [`ProcessVmMemory`]: transitional remote adapter for the legacy ring.
 
 use std::marker::PhantomData;
-use std::ops::Range;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
 use nt_types::NtStatus;
 
@@ -177,44 +175,6 @@ impl GuestMemory for VecMemory {
     }
 }
 
-/// The guest regions a legacy [`ProcessVmMemory`] may touch. The VA
-/// manager's reservations change while the guest runs, so the set is
-/// consulted on every access (plan §4.3).
-pub trait GuestRegions: Send + Sync + std::fmt::Debug {
-    /// Does `addr..end` lie in guest regions? Adjacent regions may be
-    /// crossed, as real memory allows.
-    fn contains(&self, addr: u64, end: u64) -> bool;
-}
-
-/// A fixed list of ranges.
-impl GuestRegions for Vec<Range<u64>> {
-    fn contains(&self, addr: u64, end: u64) -> bool {
-        let mut at = addr;
-        // Each step moves `at` to the end of a range that holds it, so this
-        // ends after at most `self.len()` steps.
-        for _ in 0..=self.len() {
-            if at >= end {
-                return true;
-            }
-            match self.iter().find(|r| r.start <= at && at < r.end) {
-                Some(r) => at = r.end,
-                None => return false,
-            }
-        }
-        at >= end
-    }
-}
-
-/// Transitional remote guest memory: `process_vm_readv`/`process_vm_writev` against a
-/// pid. In phase 1 the pid is our own and `regions` restricts access to the
-/// guest ranges recorded by the VA manager, so a guest pointer into host
-/// memory fails exactly as an unmapped pointer will after the split.
-#[derive(Debug)]
-pub struct ProcessVmMemory {
-    pid: u32,
-    regions: Option<Arc<dyn GuestRegions>>,
-}
-
 /// Production local memory (D92). Construction requires the `sys::mm` guest
 /// claim. Each accessing thread must keep a `sys::signals::AltStack` guard
 /// alive; nonempty copies without that setup fail instead of touching memory.
@@ -241,56 +201,6 @@ impl GuestMemory for DirectMemory {
 
     fn write(&self, addr: u64, data: &[u8]) -> Result<(), MemError> {
         self.0.write(addr, data).map_err(|e| Self::error(addr, data.len(), e))
-    }
-}
-
-impl ProcessVmMemory {
-    /// Access the whole address space of `pid` (phase 2: the guest child).
-    pub fn new(pid: u32) -> Self {
-        Self { pid, regions: None }
-    }
-
-    /// Access only the fixed `regions` of `pid`.
-    pub fn restricted(pid: u32, regions: impl IntoIterator<Item = Range<u64>>) -> Self {
-        Self::with_regions(pid, Arc::new(regions.into_iter().collect::<Vec<_>>()))
-    }
-
-    /// Access only what `regions` contains at the time of each access
-    /// (phase 1: our own pid, restricted to the VA manager's regions).
-    pub fn with_regions(pid: u32, regions: Arc<dyn GuestRegions>) -> Self {
-        Self { pid, regions: Some(regions) }
-    }
-
-    fn check(&self, addr: u64, len: usize) -> Result<(), MemError> {
-        let end = end_of(addr, len)?;
-        match &self.regions {
-            None => Ok(()),
-            Some(rs) if rs.contains(addr, end) => Ok(()),
-            Some(_) => Err(MemError::Fault { addr, len: len as u64 }),
-        }
-    }
-}
-
-impl GuestMemory for ProcessVmMemory {
-    fn read(&self, addr: u64, buf: &mut [u8]) -> Result<(), MemError> {
-        if buf.is_empty() {
-            return Ok(());
-        }
-        self.check(addr, buf.len())?;
-        match sys::process_vm::read(self.pid, addr, buf) {
-            Ok(n) if n == buf.len() => Ok(()),
-            _ => Err(MemError::Fault { addr, len: buf.len() as u64 }),
-        }
-    }
-    fn write(&self, addr: u64, data: &[u8]) -> Result<(), MemError> {
-        if data.is_empty() {
-            return Ok(());
-        }
-        self.check(addr, data.len())?;
-        match sys::process_vm::write(self.pid, addr, data) {
-            Ok(n) if n == data.len() => Ok(()),
-            _ => Err(MemError::Fault { addr, len: data.len() as u64 }),
-        }
     }
 }
 
@@ -321,40 +231,5 @@ mod tests {
         // Adjacent regions are separate mappings; a read spanning both faults.
         // This is stricter than real memory, which keeps tests conservative.
         assert!(m.read_vec(0x1008, 0x10).is_err());
-    }
-
-    #[test]
-    fn process_vm_memory_own_pid() {
-        let data = [0x11u8; 64];
-        let base = data.as_ptr() as u64;
-        let m = ProcessVmMemory::new(std::process::id());
-        assert_eq!(m.read_vec(base, 64).unwrap(), data);
-        assert!(m.read_u64(0x10).is_err(), "unmapped read must fail, not crash");
-    }
-
-    #[test]
-    fn process_vm_memory_restriction() {
-        let data = [0x22u8; 64];
-        let base = data.as_ptr() as u64;
-        let m = ProcessVmMemory::restricted(std::process::id(), std::iter::once(base..base + 32));
-        assert!(m.read_vec(base, 32).is_ok());
-        assert!(m.read_vec(base, 33).is_err(), "outside the guest region");
-        assert!(m.read_vec(base + 32, 1).is_err());
-    }
-
-    #[test]
-    fn region_lists_allow_adjacent_ranges_only() {
-        let r: Vec<Range<u64>> = vec![0x3000..0x4000, 0x1000..0x2000, 0x2000..0x3000, 0x5000..0x6000];
-        assert!(r.contains(0x1800, 0x3800), "three adjacent ranges");
-        assert!(!r.contains(0x3800, 0x5800), "a hole between them");
-        assert!(!r.contains(0x0, 0x10));
-        assert!(r.contains(0x5000, 0x6000));
-        assert!(!r.contains(0x5000, 0x6001));
-    }
-
-    #[test]
-    fn mem_error_maps_to_access_violation() {
-        let s: NtStatus = MemError::Overflow.into();
-        assert_eq!(s, NtStatus::ACCESS_VIOLATION);
     }
 }

@@ -30,7 +30,7 @@ fn fault_line_format() {
         "minwine: unhandled SIGFPE at rip=0xFFFFFFFFFFFFFFFF, fault address 0xFFFFFFFFFFFFFFFF (in host code); \
          exiting with 0xC0000094\n"
     );
-    assert_eq!(fault_line_text(SIGSEGV, 0xC000_00FD, 1, 2, b"stack overflow"), {
+    assert_eq!(std::str::from_utf8(fault_line(SIGSEGV, 0xC000_00FD, 1, 2, b"stack overflow").as_bytes()).unwrap(), {
         "minwine: unhandled SIGSEGV at rip=0x1, fault address 0x2 (stack overflow); exiting with 0xC00000FD\n"
     });
 }

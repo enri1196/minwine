@@ -582,12 +582,3 @@ fn minwine_log_copies_a_bounded_message() {
     assert_eq!(log(u64::MAX - 2, 8), Err(NtStatus::ACCESS_VIOLATION), "wrapping");
     assert_eq!(d(RawCall::new(Sysno::MinwineLog, &[BUF]), &m), Err(NtStatus::INVALID_PARAMETER), "wrong argc");
 }
-
-#[test]
-fn minwine_process_started_takes_the_peb() {
-    let m = mem();
-    let c = RawCall::new(Sysno::MinwineProcessStarted, &[0x7000_0000]);
-    assert_eq!(d(c, &m), Ok(NtRequest::ProcessStarted { peb: 0x7000_0000 }));
-    let c = RawCall::new(Sysno::MinwineProcessStarted, &[1, 2]);
-    assert_eq!(d(c, &m), Err(NtStatus::INVALID_PARAMETER), "wrong argc");
-}

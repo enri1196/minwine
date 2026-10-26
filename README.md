@@ -14,13 +14,11 @@ minwine inside a container or as a separate user.
 benchmarks against pinned Wine and Proton builds, and completeness is the pass
 count over a declared target set of programs and games (plan §5.2, §6).
 
-> **Status: M0 to M7 done** (PE loader, runtime, ntdll, kernelbase and
-> kernel32, threads and synchronization, SEH and C++ exceptions). They were
-> built under the earlier sandbox plan; **M8 is next**: first removing the
-> broker/ring split for the single-process runtime and adding the Wine/Proton
-> benchmarks, then the C runtime. After that: windowing, input and audio
-> (M9), graphics (M10), game compatibility (M11). Until M8a lands, `minwine
-> run` still needs `--unsandboxed`.
+> **Status: M0 to M7 done; M8a in progress.** The runtime now runs in one
+> process with guarded direct memory, typed startup, full-status reporting and
+> no ring transport. Persistent prefixes, RWX/cache behavior, Wine/Proton
+> comparisons and the approved target set remain before M8a closes. CRT work
+> belongs to the following M8b checkpoint.
 
 - Plan: [`docs/plan.md`](docs/plan.md)
 - Decisions: [`docs/decisions.md`](docs/decisions.md)
@@ -50,18 +48,23 @@ cargo xtask guest-progs             # build tests/guest-progs/*.c
 cargo xtask oracle hello            # record golden output under Wine
 
 cargo run -p cli -- inspect target/guest-progs/hello.exe
+cargo run -p cli -- run target/guest-progs/hello.exe
 ```
 
 `cargo xtask help` lists every command.
 
-The first M8a checkpoint renames the NT layer without changing the runtime
-path (D90). The guarded-memory checkpoint switches local copies to checked
-direct access with narrow signal recovery (D92); the ring still remains.
-`cargo xtask bench --check` validates the common workload manifest;
-`cargo xtask bench --smoke` checks ready Windows workloads under minwine.
-Plain `bench` still reports the historical ring/inproc measurements, not a
-Wine/Proton comparison. See [`tests/bench/README.md`](tests/bench/README.md)
-for the scaffold's current limits.
+`minwine run app.exe [args...]` is the sole run path. The retired
+`--gateway`, `--unsandboxed` and `__guest` interfaces are rejected. Optional
+`--status-fd N` reports the full terminal NTSTATUS on an inherited writable
+nonblocking pipe (see the ABI). Normal runs add no stdout/stderr output.
+The current namespace still uses `C:\app`, `C:\Windows\System32` and a
+temporary `C:\work`; persistent C:/Z: prefixes are a separate M8a task.
+
+`cargo xtask bench --check` validates the common workload manifest.
+`cargo xtask bench` (also `bench --smoke`) checks ready Windows workloads
+through the default runtime. Historical ring/inproc benchmarking was removed;
+its earlier results remain in decision D68. These are protocol checks, not
+Wine/Proton comparisons. See [`tests/bench/README.md`](tests/bench/README.md).
 
 ## Layout
 

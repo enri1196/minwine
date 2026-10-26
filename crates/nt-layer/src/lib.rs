@@ -17,8 +17,8 @@
 //! `NtQueryVolumeInformationFile`, byte-range locks; `NtDuplicateObject`,
 //! `NtQueryObject` and `NtSetInformationObject` ([`objects`]).
 //!
-//! M5: the runtime's own calls, `MinwineLog` ([`diag`]) and
-//! `MinwineProcessStarted` (D65, D66).
+//! Runtime diagnostics use `MinwineLog` ([`diag`], D66); process and thread
+//! setup use typed host APIs (D93, D96).
 //!
 //! M6: the sync engine ([`sync`], D69); events, mutexes, semaphores, waits
 //! and named objects ([`waits`]); threads ([`threads`], D71); process exit
@@ -221,7 +221,7 @@ pub struct NtLayer {
     process_id: u64,
     main_thread_id: u64,
     peb: u64,
-    /// `MinwineProcessStarted` has been accepted (once, D65).
+    /// Typed host process registration has been accepted once (D93).
     started: bool,
     /// `ProcessCookie`, for `RtlEncodePointer`.
     cookie: u32,
@@ -302,7 +302,7 @@ impl NtLayer {
         &self.engine
     }
 
-    /// The threads (the ring server starts and checks slots through them).
+    /// The process thread objects.
     pub fn threads_mut(&mut self) -> &mut threads::Threads {
         &mut self.threads
     }
@@ -381,7 +381,7 @@ impl NtLayer {
         threads::abort(self, thread, code)
     }
 
-    /// The PEB `MinwineProcessStarted` reported (0 before it).
+    /// The PEB registered by host setup (0 before it).
     pub fn peb(&self) -> u64 {
         self.peb
     }
@@ -560,7 +560,6 @@ impl NtLayer {
                 }
                 Ok(NtReply::Status(NtStatus::SUCCESS))
             }
-            NtRequest::ProcessStarted { peb } => self.process_started(peb),
             NtRequest::CreateSync { kind, handle_out, access, object, params } => {
                 waits::create(self, ctx, kind, handle_out, access, object.as_ref(), params)
             }
@@ -575,9 +574,6 @@ impl NtLayer {
             NtRequest::QuerySync { kind, handle, class, buffer, length, return_length } => {
                 waits::query(self, ctx, kind, handle, class, length, buffer.addr())
                     .map(|data| query_reply(buffer.addr(), data, return_length))
-            }
-            NtRequest::CreateThread { handle_out, access, attributes, flags, start_address, info_out } => {
-                threads::create(self, handle_out, access, attributes, flags, start_address, info_out)
             }
             NtRequest::TerminateThread { thread, exit_status } => threads::terminate(self, ctx, thread, exit_status),
             NtRequest::SuspendResume { thread, resume, previous } => {
@@ -629,14 +625,6 @@ impl NtLayer {
         // wrong object type, and anything else is invalid.
         self.handles.get(process)?;
         Err(NtStatus::OBJECT_TYPE_MISMATCH)
-    }
-
-    /// `MinwineProcessStarted`: where the PEB is, for
-    /// `ProcessBasicInformation`. Accepted once; guest code calling it
-    /// again gets `STATUS_ACCESS_DENIED` (D65).
-    fn process_started(&mut self, peb: u64) -> Result<NtReply, NtStatus> {
-        self.register_process(peb)?;
-        Ok(NtReply::Status(NtStatus::SUCCESS))
     }
 
     fn close(&mut self, handle: Handle) -> Result<NtReply, NtStatus> {

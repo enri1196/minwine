@@ -7,12 +7,12 @@ statistical reporting and durable per-commit comparisons are still required.
 ```sh
 cargo xtask bench --check       # manifest validation, no guest toolchain needed
 cargo xtask guest-progs         # builds the common PE workloads too
-cargo xtask bench --smoke       # release CLI, ready workloads, both legacy gateways
-cargo xtask bench               # historical D68 ring/inproc microbenchmark only
+cargo xtask bench --smoke       # release CLI, ready workloads, default runtime
+cargo xtask bench               # same protocol smoke; no engine comparison yet
 ```
 
-The transitional `--gateway inproc|ring|both` flag applies to historical runs
-and smoke only. It disappears with the ring; it is not a new runtime mode.
+The transport selector and historical D68 runner were removed with the ring
+(D96); the earlier measurements remain historical evidence in the decisions.
 Wine/Proton engines are not implemented or silently substituted by smoke.
 
 ## Manifest schema 1

@@ -1,27 +1,16 @@
 //! `minwine`: run or inspect Windows x64 console programs.
 //!
-//! Until M9 is complete nothing here is a sandbox, so `run` refuses to start
-//! without `--unsandboxed` (plan §1). `run` runs the exe in a guest child
-//! behind the ring gateway (M5, the default), or in this process behind
-//! the in-process gateway (`--gateway=inproc`). The child is this binary
-//! again, started as `minwine __guest` ([`ring`]).
-
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-mod ring;
-
 const USAGE: &str = "\
 usage:
-  minwine run [--unsandboxed] [--gateway=inproc|ring] [--env K=V]... [--keep]
+  minwine run [--env K=V]... [--keep]
               [--work-dir DIR] [--system32 DIR] [--status-fd N] <app.exe> [args...]
   minwine inspect <image>
   minwine --version
 
---gateway=ring (the default) runs the guest in a child process; inproc
-runs it in this process.
-
---status-fd N (inproc only during migration) reports one binary MWST v1
+--status-fd N reports one binary MWST v1
 terminal record on an inherited writable nonblocking pipe, fd >= 3.
 
 C:\\work is a fresh temporary directory, removed on exit unless --keep is
@@ -32,16 +21,8 @@ given, or DIR with --work-dir (kept). C:\\Windows\\System32 is DIR with
 run exits with the guest's exit code (its low 8 bits); otherwise
 exit codes: 0 ok, 1 error, 2 usage, 3 not implemented yet";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum GatewayKind {
-    InProc,
-    Ring,
-}
-
 #[derive(Debug, PartialEq, Eq)]
 struct RunOpts {
-    unsandboxed: bool,
-    gateway: GatewayKind,
     env: Vec<(String, String)>,
     keep: bool,
     work_dir: Option<PathBuf>,
@@ -57,8 +38,6 @@ enum Command {
     Inspect(PathBuf),
     Version,
     Help,
-    /// The guest child (D63); not for users.
-    Guest,
 }
 
 fn parse_args(argv: &[String]) -> Result<Command, String> {
@@ -66,15 +45,12 @@ fn parse_args(argv: &[String]) -> Result<Command, String> {
     match it.next().map(String::as_str) {
         None | Some("-h" | "--help" | "help") => Ok(Command::Help),
         Some("--version" | "-V") => Ok(Command::Version),
-        Some("__guest") if argv.len() == 1 => Ok(Command::Guest),
         Some("inspect") => match (it.next(), it.next()) {
             (Some(p), None) => Ok(Command::Inspect(PathBuf::from(p))),
             _ => Err("inspect takes exactly one path".into()),
         },
         Some("run") => {
             let mut o = RunOpts {
-                unsandboxed: false,
-                gateway: GatewayKind::Ring,
                 env: Vec::new(),
                 keep: false,
                 work_dir: None,
@@ -86,10 +62,7 @@ fn parse_args(argv: &[String]) -> Result<Command, String> {
             loop {
                 let Some(a) = it.next() else { return Err("run: missing <app.exe>".into()) };
                 match a.as_str() {
-                    "--unsandboxed" => o.unsandboxed = true,
                     "--keep" => o.keep = true,
-                    "--gateway=inproc" => o.gateway = GatewayKind::InProc,
-                    "--gateway=ring" => o.gateway = GatewayKind::Ring,
                     "--work-dir" => o.work_dir = Some(PathBuf::from(it.next().ok_or("--work-dir needs a directory")?)),
                     "--system32" => o.system32 = Some(PathBuf::from(it.next().ok_or("--system32 needs a directory")?)),
                     "--status-fd" => {
@@ -133,36 +106,11 @@ fn load(path: &PathBuf) -> Result<pe::Image, String> {
 }
 
 fn run(o: RunOpts) -> ExitCode {
-    if o.status_fd.is_some() && o.gateway != GatewayKind::InProc {
-        eprintln!("minwine: --status-fd currently requires --gateway=inproc");
-        return ExitCode::from(2);
-    }
-    if o.gateway == GatewayKind::InProc
-        && let Err(e) = sys::terminal::initialize(o.status_fd)
-    {
+    if let Err(e) = sys::terminal::initialize(o.status_fd) {
         eprintln!("minwine: --status-fd: {e}");
         return ExitCode::from(2);
     }
     let _report = StartupReport;
-    // This binary as it started: the guest child execs it (D63).
-    let self_exe = match o.gateway {
-        GatewayKind::Ring => match sys::ring::process::open_self_exe() {
-            Ok(fd) => Some(fd),
-            Err(e) => {
-                eprintln!("minwine: opening /proc/self/exe: {e}");
-                return ExitCode::FAILURE;
-            }
-        },
-        GatewayKind::InProc => None,
-    };
-    if !o.unsandboxed {
-        eprintln!(
-            "minwine: refusing to run: the sandbox is not implemented yet (plan M9).\n\
-             Pass --unsandboxed to run untrusted code WITHOUT isolation."
-        );
-        return ExitCode::from(2);
-    }
-    eprintln!("minwine: WARNING: running without a sandbox");
     if !o.exe.is_file() {
         eprintln!("minwine: {}: not a file", o.exe.display());
         return ExitCode::FAILURE;
@@ -197,22 +145,7 @@ fn run(o: RunOpts) -> ExitCode {
         system32,
         work_dir: work.path.clone(),
     };
-    let r = match &self_exe {
-        Some(exe) => {
-            // The broker survives the guest, so the work directory goes even
-            // after a crash (D66).
-            let r = ring::run_broker(&cfg, exe);
-            drop(work);
-            return match r {
-                Ok(code) => std::process::exit(code),
-                Err(e) => {
-                    eprintln!("minwine: {e}");
-                    ExitCode::FAILURE
-                }
-            };
-        }
-        None => runtime::run(cfg),
-    };
+    let r = runtime::run(cfg);
     // Remove the work directory before exiting (std::process::exit runs no
     // destructors).
     drop(work);
@@ -232,7 +165,7 @@ fn run(o: RunOpts) -> ExitCode {
 }
 
 /// Early host setup failures still produce a terminal record. Ordinary CLI
-/// setup errors keep Unix exit code 1 (usage/refusal keeps 2).
+/// setup errors keep Unix exit code 1 (usage keeps 2).
 struct StartupReport;
 
 impl Drop for StartupReport {
@@ -314,7 +247,6 @@ fn main() -> ExitCode {
             }
         },
         Ok(Command::Run(o)) => run(o),
-        Ok(Command::Guest) => ring::guest_main(),
         Err(e) => {
             eprintln!("minwine: {e}\n\n{USAGE}");
             ExitCode::from(2)
@@ -332,10 +264,7 @@ mod tests {
 
     #[test]
     fn run_options_stop_at_the_exe() {
-        let Command::Run(o) = p(&["run", "--unsandboxed", "--env", "A=1", "app.exe", "--keep", "x"]).unwrap() else {
-            panic!()
-        };
-        assert!(o.unsandboxed);
+        let Command::Run(o) = p(&["run", "--env", "A=1", "app.exe", "--keep", "x"]).unwrap() else { panic!() };
         assert!(!o.keep, "options after the exe belong to the guest");
         assert_eq!(o.env, vec![("A".into(), "1".into())]);
         assert_eq!(o.exe, PathBuf::from("app.exe"));
@@ -372,13 +301,13 @@ mod tests {
     }
 
     #[test]
-    fn gateways() {
-        let Command::Run(o) = p(&["run", "a.exe"]).unwrap() else { panic!() };
-        assert_eq!(o.gateway, GatewayKind::Ring, "the default from M5 (D66)");
-        let Command::Run(o) = p(&["run", "--gateway=inproc", "a.exe"]).unwrap() else { panic!() };
-        assert_eq!(o.gateway, GatewayKind::InProc);
-        assert_eq!(p(&["__guest"]), Ok(Command::Guest));
-        assert!(p(&["__guest", "x"]).is_err(), "the guest mode takes no arguments");
+    fn retired_transport_options_are_rejected_only_before_the_exe() {
+        for flag in ["--gateway=inproc", "--gateway=ring", "--gateway", "--unsandboxed"] {
+            assert!(p(&["run", flag, "a.exe"]).unwrap_err().contains("unknown option"));
+            let Command::Run(o) = p(&["run", "a.exe", flag]).unwrap() else { panic!() };
+            assert_eq!(o.args, [flag]);
+        }
+        assert!(p(&["__guest"]).unwrap_err().contains("unknown command"));
     }
 
     #[test]

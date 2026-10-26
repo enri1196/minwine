@@ -78,7 +78,7 @@ impl NtStatus {
     pub const ENTRYPOINT_NOT_FOUND: Self = Self(0xC000_0139);
     pub const INVALID_ADDRESS: Self = Self(0xC000_0141);
     pub const DLL_INIT_FAILED: Self = Self(0xC000_0142);
-    /// A ring protocol violation by the guest child (D66).
+    /// Fail-fast termination, including RaiseFailFastException without a record.
     pub const FAIL_FAST_EXCEPTION: Self = Self(0xC000_0602);
     pub const PIPE_BROKEN: Self = Self(0xC000_014B);
     // M6: waits, synchronization objects and threads.

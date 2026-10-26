@@ -604,7 +604,7 @@ fn file_information_malicious_arguments() {
 #[test]
 fn process_information() {
     let mut t = T::new("procinfo");
-    assert_eq!(t.call(RawCall::new(Sysno::MinwineProcessStarted, &[0x7_0000])), NtStatus::SUCCESS);
+    assert_eq!(t.b.register_process(0x7_0000), Ok(()));
     let q = |h: u64, class, buf, len, rl| RawCall::new(Sysno::NtQueryInformationProcess, &[h, class, buf, len, rl]);
     assert_eq!(t.call(q(u64::MAX, 0, BUF, 48, OUT)), NtStatus::SUCCESS);
     assert_eq!(t.m.read_u32(OUT).unwrap(), 48);
@@ -720,19 +720,6 @@ mod m4;
 mod m6;
 
 #[test]
-fn minwine_process_started_is_accepted_once() {
-    let mut t = T::new("started");
-    let started = |peb| RawCall::new(Sysno::MinwineProcessStarted, &[peb]);
-    assert_eq!(t.b.peb(), 0);
-    assert_eq!(t.call(started(0x7_0000)), NtStatus::SUCCESS);
-    assert_eq!(t.b.peb(), 0x7_0000);
-    // Guest code calling it again cannot move the PEB the broker reports.
-    assert_eq!(t.call(started(0x9_0000)), NtStatus::ACCESS_DENIED);
-    assert_eq!(t.b.peb(), 0x7_0000);
-    assert_eq!(t.call(RawCall::new(Sysno::MinwineProcessStarted, &[])), NtStatus::INVALID_PARAMETER, "wrong argc");
-}
-
-#[test]
 fn typed_startup_reports_allocated_identity_and_handles() {
     let mut t = T::new("typed-startup");
     let startup = t.b.startup_info();
@@ -746,7 +733,9 @@ fn typed_startup_reports_allocated_identity_and_handles() {
     assert_eq!(t.b.register_process(0x7_0000), Ok(()));
     assert_eq!(t.b.peb(), 0x7_0000);
     assert_eq!(t.b.register_process(0x9_0000), Err(NtStatus::ACCESS_DENIED));
-    assert_eq!(t.call(RawCall::new(Sysno::MinwineProcessStarted, &[0x9_0000])), NtStatus::ACCESS_DENIED);
+    for nr in [39, 60, 61] {
+        assert_eq!(t.call(RawCall { nr, argc: 0, args: [0; 16] }), NtStatus::NOT_IMPLEMENTED);
+    }
     assert_eq!(t.b.peb(), 0x7_0000);
 }
 

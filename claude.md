@@ -6,8 +6,7 @@ performance and breadth come first, in that order.
 
 **minwine is not a sandbox (D89).** Programs run with the user's
 privileges, as under Wine. There is no security boundary anywhere: the
-nt-layer crate owns NT semantics, and the ring/child-process split is
-being removed in M8a. Never keep, add or shape code to preserve isolation.
+nt-layer crate owns NT semantics; M8a removed the ring/child-process split. Never keep, add or shape code to preserve isolation.
 
 Read these before a non-trivial task:
 
@@ -136,11 +135,11 @@ cargo xtask check-guest-binaries       # ntdll imports nothing; exports == expor
 cargo xtask check-guest-unsafe
 cargo xtask guest-progs                # tests/guest-progs/*.c, *.cpp (and *.def import libs); headers `// level:`, `// output: dll`, `// link:`, `// cflags:`
 cargo xtask oracle <case>              # record golden output under Wine (through the launcher, D41)
-cargo xtask conformance [--gateway inproc|ring|both] [case...]   # run cases (`since` <= done milestone), diff with goldens; both gateways by default
-cargo xtask bench                      # ns per broker call under each gateway (needs guest-dlls, guest-progs)
+cargo xtask conformance [--repeat N] [case...]   # default runtime; compare cases with goldens
+cargo xtask bench                      # common protocol smoke (needs guest-dlls, guest-progs)
 cargo xtask bench --check              # validate the M8a common-workload manifest
 cargo xtask bench --smoke              # common Windows protocol smoke, not a Wine/Proton comparison
-cargo run -p cli -- run --unsandboxed [--gateway=inproc] <exe>   # DLLs from the exe's directory, then target/guest/system32; ring by default
+cargo run -p cli -- run <exe>           # sole in-process path; DLLs from app directory, then target/guest/system32
 cd fuzz && cargo fuzz run --debug-assertions nt_decode -- -max_total_time=600   # the RawCall decoders
 cargo run -p cli -- inspect <image>
 ```
@@ -175,9 +174,8 @@ cargo run -p cli -- inspect <image>
   behaviour disagree, follow Windows and record the difference in
   `docs/decisions.md`. Keep such cases out of goldens; functions Wine
   lacks go in an `oracle = no` self-checking case (D49).
-- **Until M8a removes the ring, the runtime has no stderr under the ring
-  gateway.** Report through `Runtime::log` (`MinwineLog`); never
-  `eprintln!` in `runtime` (D66, D67).
+- **Use the runtime diagnostic path.** Report through `Runtime::log`
+  (`MinwineLog`); never `eprintln!` in `runtime` (D66, D95).
 - **Guest programs print, they don't compute addresses.** Goldens must not
   contain addresses, pids, host paths or Wine's own environment variables
   (`SystemRoot` differs, D41). Print comparisons ("matches: yes") instead.

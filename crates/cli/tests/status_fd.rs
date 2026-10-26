@@ -1,7 +1,7 @@
 //! The launcher contract is exercised through inherited fd 3 in a subprocess.
 mod common;
 
-use std::io::{BufRead, Read, Write};
+use std::io::{Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::process::ExitStatusExt;
@@ -46,7 +46,7 @@ fn launch(name: &str, exe: &Path, channel: &str) -> (Child, Option<std::io::Pipe
         .args(["-c", "exec 3>&1; exec 1>\"$1\"; shift; exec \"$@\"", "status-test"])
         .arg(&stdout)
         .arg(env!("CARGO_BIN_EXE_minwine"))
-        .args(["run", "--unsandboxed", "--gateway=inproc", "--status-fd", "3", "--system32"])
+        .args(["run", "--status-fd", "3", "--system32"])
         .arg(common::system32())
         .arg(exe)
         .stdout(Stdio::from(writer))
@@ -100,7 +100,7 @@ fn reports_full_guest_status_and_fatal_faults_on_a_separate_channel() {
         let mut stderr = String::new();
         child.stderr.take().unwrap().read_to_string(&mut stderr).unwrap();
         if kind == 1 {
-            assert_eq!(stderr, "minwine: WARNING: running without a sandbox\n");
+            assert_eq!(stderr, "");
         } else {
             assert!(stderr.contains("exiting with 0xC00000"), "{stderr}");
         }
@@ -131,10 +131,7 @@ fn startup_errors_are_reported_and_sigkill_has_no_terminal_record() {
     let (mut child, reader, _) = launch("kill", &exe, "normal");
     // Wait until exec and reporter initialization are complete: kill the
     // actual minwine process rather than the short-lived launcher shell.
-    let mut stderr = std::io::BufReader::new(child.stderr.take().unwrap());
-    let mut line = String::new();
-    stderr.read_line(&mut line).unwrap();
-    assert_eq!(line, "minwine: WARNING: running without a sandbox\n");
+    common::wait_started(&mut child);
     child.kill().unwrap();
     assert_eq!(wait(&mut child).signal(), Some(9));
     assert!(record(reader.unwrap()).is_empty());
@@ -142,9 +139,9 @@ fn startup_errors_are_reported_and_sigkill_has_no_terminal_record() {
 
 #[test]
 fn invalid_or_unsupported_descriptors_are_usage_errors_without_guest_entry() {
-    for args in [vec!["--gateway=inproc", "--status-fd", "2147483647"], vec!["--gateway=ring", "--status-fd", "3"]] {
+    for args in [vec!["--status-fd", "2147483647"], vec!["--status-fd", "3"]] {
         let output = Command::new(env!("CARGO_BIN_EXE_minwine"))
-            .args(["run", "--unsandboxed"])
+            .arg("run")
             .args(args)
             .arg(common::fixture("min.exe"))
             .output()

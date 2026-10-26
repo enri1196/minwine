@@ -349,11 +349,77 @@ restriction. This did not require changing host ptrace policy.
 These are checkpoint results. **M8a remains incomplete**. The transport and
 all legacy options remain for their separate deletion checkpoint.
 
+## Transport deletion (D96; checkpoint 4)
+
+Base commit: `9d92d25` (full-status descriptor and data-I/O shutdown).
+This checkpoint is implemented and validated. The implementation plan and
+Codegraph daemon PID are excluded from the commit.
+
+- `minwine run app.exe` now uses the sole in-process path, with one host
+  process and host threads for guest threads. Removed CLI/ring orchestration,
+  ring mappings/workers/bootstrap/counters, pidfd/parent-death machinery,
+  remote `ProcessVmMemory`/`process_vm_*`, transport slots and gateway factories.
+  Generic futex, signal, park and thread support remain.
+- `__guest`, `--gateway` and `--unsandboxed` are rejected; post-executable
+  arguments remain guest arguments. Ordinary runs no longer emit the sandbox
+  warning. `--status-fd` uses the default path with unchanged D94 framing.
+  Private setup numbers 39, 60 and 61 are reserved and return
+  STATUS_NOT_IMPLEMENTED; public NT syscall numbers are unchanged.
+- Conformance, CI, CLI tests and benchmark smoke use the default runtime.
+  Removed only transport-specific corruption/orphan/broker-death coverage;
+  retained generic crash, signal, argument, terminal, TLS and shutdown checks.
+  The historical D68 benchmark runner/workload are removed. Plain `bench`
+  now runs common protocol smoke, like `bench --smoke`.
+- Removed the pool's ring-derived 128-worker clamp. Minimum-worker creation
+  now returns a resource error if spawning fails, instead of retrying forever.
+- The initial stress run hung on repetition 8 of `k32_exitthreads`. Debugger
+  reproduction showed a parked heap worker left an address-wait bucket locked;
+  the exiting thread then spun in heap-unlock wakeup before DLL detach.
+  After stopping the other threads, RtlExitUserProcess now discards their
+  abandoned waiter nodes/locks before releasing the heap/PEB locks. The initial
+  failed run and debugger traces are retained alongside the successful reruns.
+- The generated API report now counts actual Nt* entries, excluding loader
+  and private calls. Retiring three setup calls does not reduce Windows API
+  support. README, ABI, roadmap, decisions and working commands are updated.
+
+### Validation
+
+Evidence: `target/m8a/checkpoint-4-transport/`, including final `results.json`,
+command logs, metadata, source snapshot, SHA-256 manifest, implementation patch,
+conformance outputs, native probe sources and debugger captures.
+
+- Host CI passed **440 tests** with fmt, clippy, lint/layering checks and strict
+  API-status freshness. Release CLI tests and final clippy also passed. The
+  lower test count reflects transport-only test deletion. Both ntsync
+  differential tests ran explicitly outside the sandbox, without a skip.
+- All **32 conformance cases** passed with release and debug DLLs:
+  **64 case/profile executions** through the sole runtime path. Guest lint,
+  both DLL builds and import/export checks passed. **No goldens changed.**
+- Final debug-DLL stress passed **1,000 repetitions each** of `k32_prodcons`,
+  `k32_tlsthreads` and `k32_exitthreads`: **3,000 executions**. The repaired
+  shutdown case also passed a separate 1,000-run regression check.
+- Benchmark protocol smoke passed with both DLL profiles: 100,000 validated
+  NT queries per execution. These are protocol checks, not engine comparisons
+  or performance claims.
+- The blocked-stream native probe passed **20 runs** (ten per debug/release
+  CLI): workers blocked on empty stdin and unread stdout/stderr while
+  ExitProcess selected one full 0xDEADBEEF status record and Unix code 239.
+- A native pool probe observed **129 workers / 132 host threads**, beyond the
+  deleted cap, and exited cleanly. It also forced worker-creation failure with
+  an oversized stack and verified the minimum-worker request returns promptly.
+- Source/symbol audits found no production transport/remote-memory machinery;
+  retired option names remain only in rejection tests, and historical decision
+  text remains history. No validation jobs remain running.
+
+Abrupt faults, signals and panics can leave the current temporary C:\work
+behind because host process exit runs no cleanup; D96 records this change
+from the old supervising broker. Given work directories remain untouched.
+Persistent prefixes are the next separate namespace checkpoint.
+
+**M8a remains incomplete.**
+
 ## Still required
 
-Delete ring/child/bootstrap, legacy setup calls/slot machinery and legacy
-options as a separate checkpoint after the now-validated shutdown/full-status
-follow-up.
 Persistent prefixes/C:/Z:, RWX
 and instruction-cache semantics, remaining benchmark workloads, real pinned
 Wine/Proton launch adapters and statistical/durable comparison reports,

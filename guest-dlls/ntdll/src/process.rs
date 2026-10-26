@@ -76,6 +76,7 @@ pub extern "system" fn RtlExitUserProcess(status: u32) -> ! {
     let heap = crate::heap::process_heap();
     crate::heap::RtlLockHeap(heap);
     stubs::NtTerminateProcess(Handle::NULL.0, status);
+    crate::sync::discard_terminated_waiters();
     crate::heap::RtlUnlockHeap(heap);
     RtlReleasePebLock();
     stubs::LdrShutdownProcess();

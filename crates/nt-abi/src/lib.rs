@@ -205,11 +205,6 @@ pub enum NtRequest {
     Log {
         message: Vec<u8>,
     },
-    /// `MinwineProcessStarted(Peb)`: the runtime has built the process
-    /// (D65).
-    ProcessStarted {
-        peb: u64,
-    },
     // M6: synchronization objects, waits and threads.
     /// `NtCreateEvent`, `NtCreateMutant`, `NtCreateSemaphore`. `object` is
     /// `None` when `ObjectAttributes` is NULL (an unnamed object).
@@ -265,19 +260,7 @@ pub enum NtRequest {
         wait: Handle,
         timeout: Option<i64>,
     },
-    /// `MinwineCreateThread(ThreadHandle, DesiredAccess, Attributes,
-    /// CreateFlags, StartAddress, Info)`: the broker's half of
-    /// `NtCreateThreadEx` (D71). `Info` receives the thread id (8 bytes)
-    /// and the slot (4).
-    CreateThread {
-        handle_out: GuestPtr<Handle>,
-        access: u32,
-        attributes: u32,
-        flags: u32,
-        start_address: u64,
-        info_out: GuestPtr<u8>,
-    },
-    /// `MinwineThreadStart(Teb)`: the calling thread is about to run guest
+    /// Typed host setup: the calling thread is about to run guest
     /// code (D71, D75); it blocks while the thread is suspended.
     ThreadStart {
         teb: u64,
@@ -707,7 +690,6 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
             }
             Ok(NtRequest::Log { message: mem.read_vec(a[0], len)? })
         }
-        Sysno::MinwineProcessStarted => Ok(NtRequest::ProcessStarted { peb: a[0] }),
         Sysno::NtCreateEvent => {
             // (EventHandle, DesiredAccess, ObjectAttributes, EventType, InitialState)
             let params = SyncParams::Event { event_type: a[3] as u32, signaled: a[4] as u8 != 0 };
@@ -799,15 +781,6 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
             // (SignalHandle, WaitHandle, Alertable, Timeout)
             Ok(NtRequest::SignalAndWait { signal: Handle(a[0]), wait: Handle(a[1]), timeout: read_timeout(mem, a[3])? })
         }
-        Sysno::MinwineCreateThread => Ok(NtRequest::CreateThread {
-            handle_out: out_ptr(a[0], 8)?,
-            access: a[1] as u32,
-            attributes: a[2] as u32,
-            flags: a[3] as u32,
-            start_address: a[4],
-            info_out: out_ptr(a[5], 8)?,
-        }),
-        Sysno::MinwineThreadStart => Ok(NtRequest::ThreadStart { teb: a[0] }),
         Sysno::NtTerminateThread => Ok(NtRequest::TerminateThread { thread: Handle(a[0]), exit_status: a[1] as u32 }),
         Sysno::NtResumeThread | Sysno::NtSuspendThread => Ok(NtRequest::SuspendResume {
             thread: Handle(a[0]),

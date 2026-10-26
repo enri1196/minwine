@@ -7,14 +7,13 @@
 //! then runs the thread
 //! notifications under the loader lock, and enters
 //! `ntdll!RtlUserThreadStart(start, argument)`. When its guest code ends
-//! the thread (`NtTerminateThread`), it frees the stack and TEB. Only the
-//! temporary legacy ring branch uses private calls and a slot-release token.
+//! the thread (`NtTerminateThread`), it frees the stack and TEB.
 
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use gateway::{CallCtx, Completion, Gateways, NtGateway};
+use gateway::{CallCtx, Completion, NtGateway};
 use nt_abi::local::CreateThread;
 use nt_abi::{NtReply, Output};
 use nt_types::sync::thread as th;
@@ -74,10 +73,9 @@ impl<H: Host> Runtime<H> {
         let Some(rt) = self.me.get().and_then(std::sync::Weak::upgrade) else {
             return status(NtStatus::NOT_SUPPORTED);
         };
-        let legacy_gateways = lock(&self.gateways).clone();
-        if self.in_process.is_none() && legacy_gateways.is_none() {
+        let Some(gateway) = &self.in_process else {
             return status(NtStatus::NOT_SUPPORTED);
-        }
+        };
         let start_at = self.thread_start.load(Ordering::Relaxed);
         if start_at == 0 {
             return status(NtStatus::NOT_SUPPORTED);
@@ -86,22 +84,12 @@ impl<H: Host> Runtime<H> {
             (0, 0) => self.default_stack.load(Ordering::Relaxed),
             (max, commit) => max.max(commit),
         };
-        let (registration, gateway, legacy_release) = if let Some(gateway) = &self.in_process {
-            let registered =
-                gateway.with_nt_layer(|nt| nt.register_thread(ct.access, ct.attributes, ct.flags, ct.start));
-            match registered {
-                Ok(r) => (r, self.main_gateway(), None),
+        let registration =
+            match gateway.with_nt_layer(|nt| nt.register_thread(ct.access, ct.attributes, ct.flags, ct.start)) {
+                Ok(r) => r,
                 Err(s) => return status(s),
-            }
-        } else {
-            let gateways = legacy_gateways.expect("checked above");
-            match self.with_client(|c| c.create_thread(ct.access, ct.attributes, ct.flags, ct.start)) {
-                Ok((handle, tid, slot)) => {
-                    (nt_layer::ThreadRegistration { handle, tid }, gateways.for_slot(slot), Some((gateways, slot)))
-                }
-                Err(s) => return status(s),
-            }
-        };
+            };
+        let gateway = self.main_gateway();
         let nt_layer::ThreadRegistration { handle, tid } = registration;
         // The direct path rolls back typed identity/handle ownership even if
         // the requested guest handle does not include THREAD_TERMINATE.
@@ -141,7 +129,6 @@ impl<H: Host> Runtime<H> {
             argument: ct.argument,
             flags: ct.flags,
             gateway,
-            legacy_release,
             registration,
         };
         let spawned = spawn(rt, job);
@@ -171,11 +158,7 @@ impl<H: Host> Runtime<H> {
         self.with_modules(|m, env| m.remove_thread(env, job.info.teb));
         self.with_vm(|vm| process::free_thread(vm, &job.mem));
         match ended {
-            Ok(Ended::Thread) => {
-                if let Some((gateways, slot)) = job.legacy_release {
-                    gateways.release(slot);
-                }
-            }
+            Ok(Ended::Thread) => {}
             Ok(Ended::Process(code)) => self.process_exit(code),
             Err(e) => {
                 self.log(&format!("thread {}: {e}", job.info.tid));
@@ -187,11 +170,6 @@ impl<H: Host> Runtime<H> {
     fn abort_registration(&self, registration: nt_layer::ThreadRegistration, status: NtStatus) {
         if let Some(gateway) = &self.in_process {
             let _ = gateway.with_nt_layer(|nt| nt.abort_thread(registration, status.to_raw()));
-        } else {
-            let _ = self.with_client(|c| {
-                let _ = c.terminate_thread(registration.handle, status);
-                c.close(registration.handle)
-            });
         }
     }
 
@@ -320,8 +298,7 @@ struct ThreadJob {
     argument: u64,
     flags: u32,
     gateway: Arc<dyn NtGateway>,
-    /// Temporary legacy transport cleanup, never present on the direct path.
-    legacy_release: Option<(Arc<dyn Gateways>, u32)>,
+    /// Registration retained for failure rollback.
     registration: nt_layer::ThreadRegistration,
 }
 
@@ -352,7 +329,6 @@ mod tests {
         let rt = Runtime::new_in_process(vm, gateway.clone(), ctx);
         assert!(Arc::ptr_eq(&rt.mem, &mem));
         assert!(Arc::ptr_eq(&rt.mem, &gateway.memory()));
-        assert!(lock(&rt.gateways).is_none(), "no slot factory");
         assert_eq!(rt.process_started(0x50000), Ok(()));
         assert_eq!(gateway.with_nt_layer(|nt| nt.peb()), 0x50000);
         rt.thread_start.store(0x10000, Ordering::Relaxed);
@@ -397,10 +373,7 @@ mod tests {
         assert_eq!(rt.create_thread_with(bad_out, |_, _| panic!("must not spawn")), status(NtStatus::ACCESS_VIOLATION));
         check_rollback();
         assert_eq!(
-            rt.create_thread_with(ct, |_, job| {
-                assert!(job.legacy_release.is_none());
-                Err(std::io::Error::other("injected host spawn failure"))
-            }),
+            rt.create_thread_with(ct, |_, _| Err(std::io::Error::other("injected host spawn failure"))),
             status(NtStatus::INSUFFICIENT_RESOURCES)
         );
         check_rollback();

@@ -156,7 +156,7 @@ pub enum Object {
     NullDevice,
     /// A real handle to the current process, from duplicating `-1` (M4).
     Process,
-    /// A thread (M6): from `MinwineCreateThread`, `NtOpenThread`, or
+    /// A thread (M6): from host registration, `NtOpenThread`, or
     /// duplicating `-2`.
     Thread(Arc<crate::threads::ThreadObject>),
     /// An event, mutex or semaphore (M6).

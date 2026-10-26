@@ -73,7 +73,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 
 ## NT syscalls (gateway table)
 
-74 of 473 NT syscalls of the target build (10.0.19045) have a number in `nt-types` (506 known across all x64 builds).
+59 of 473 NT syscalls of the target build (10.0.19045) have a number in `nt-types` (506 known across all x64 builds).
 
 | nr | syscall | class | argc |
 |---:|---|---|---:|
@@ -115,7 +115,6 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | 36 | NtLockFile | Broker | 10 |
 | 37 | NtUnlockFile | Broker | 5 |
 | 38 | MinwineLog | Broker | 2 |
-| 39 | MinwineProcessStarted | Broker | 1 |
 | 40 | NtCreateEvent | Broker | 5 |
 | 41 | NtOpenEvent | Broker | 3 |
 | 42 | NtSetEvent | Broker | 2 |
@@ -136,8 +135,6 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | 57 | NtWaitForMultipleObjects | Broker | 5 |
 | 58 | NtSignalAndWaitForSingleObject | Broker | 4 |
 | 59 | NtCreateThreadEx | Local | 11 |
-| 60 | MinwineCreateThread | Broker | 6 |
-| 61 | MinwineThreadStart | Broker | 1 |
 | 62 | NtTerminateThread | Broker | 2 |
 | 63 | NtResumeThread | Broker | 2 |
 | 64 | NtSuspendThread | Broker | 2 |

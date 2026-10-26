@@ -267,21 +267,17 @@ Designed before starting: D76 to D83.
 Designed before starting: D89 sets the direction; the detailed M8 decisions get their own D entries first.
 
 **M8a: the pivot (first, before any CRT work).**
-**Status: in progress.** The first checkpoint renames `broker` to `nt-layer`
-(`NtLayer`, D90), with no runtime behavior change. The ring and legacy run
-options still exist until the startup/memory/transport checkpoints pass.
-The common benchmark manifest and protocol smoke scaffold are in place (D91);
-Wine/Proton pinning, launch adapters and comparison results remain open.
-The guarded-memory checkpoint adds claimed-range direct copies and exact signal fixups
-(D92), switching local runtime memory and the in-process gateway while keeping
-the ring's remote adapter for comparison. Startup serialization and thread
-slots are not removed by this memory checkpoint.
-The subsequent typed-startup checkpoint (D93) shares one direct memory adapter
-and gateway, publishes the PEB through host setup, and gives in-process threads
-typed registration/rollback/start gates without ring slots or their 256-thread
-ceiling. The ring still exists only for migration validation. D94 records the
-approved full-status descriptor; its implementation and terminal/shutdown audit
-remain required before deleting the transport.
+**Status: in progress.** The NT layer is renamed (`NtLayer`, D90), guarded
+direct memory copies and signal fixups are implemented (D92), and startup and
+thread registration use typed host APIs without transport slots (D93).
+The full-status descriptor and blocking data-I/O shutdown repair are
+implemented and validated (D94/D95). D96 removes the ring/child/bootstrap,
+remote-memory adapter and legacy CLI/tooling switches; `minwine run app.exe`
+now uses the sole in-process path. Public syscall numbers remain stable.
+The common benchmark manifest/protocol smoke scaffold exists (D91), but
+Wine/Proton pinning, launch adapters and comparisons remain open. Persistent
+prefixes/C:/Z:, RWX/cache semantics, the approved target set, API target
+parsing and final fuzz/documentation/CI audit still prevent M8a closeout.
 
 - Remove the ring gateway, the guest child, `minwine __guest`, the bootstrap area, `--gateway`, `--unsandboxed` and the both-gateway conformance mode. `minwine run app.exe` runs the program in one process.
 - Turn the broker into the in-process NT layer (rename the crate), drop `ProcessVmMemory` for direct guest memory with fault recovery (§4.3), and drop the `openat2` confinement for the prefix namespace (§4.4).

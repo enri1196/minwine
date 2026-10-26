@@ -19,7 +19,6 @@ const PREV: u64 = BUF + 0x200; // previous counts and states
 const LIST: u64 = BUF + 0x300; // handle arrays, up to 64
 const QBUF: u64 = BUF + 0x800; // query and set buffers
 const CID: u64 = BUF + 0x900; // a CLIENT_ID
-const INFO: u64 = BUF + 0xA00; // MinwineCreateThread's thread info
 
 const LIMITS: Limits = Limits { max_io_len: 0x1_0000, max_info_len: 64 };
 
@@ -148,19 +147,17 @@ impl T {
         self.b.dispatch(c, req)
     }
 
-    /// `MinwineCreateThread`: status, handle, thread id, slot.
-    fn create_thread(&mut self, flags: u32) -> (NtStatus, Handle, u32, u32) {
-        self.m.write(INFO, &[0xCC; 16]).unwrap();
-        let (s, h) = self.handle_out(RawCall::new(
-            Sysno::MinwineCreateThread,
-            &[OUT, th::ALL_ACCESS as u64, 0, flags as u64, 0x1234, INFO],
-        ));
-        (s, h, self.m.read_u64(INFO).unwrap() as u32, self.m.read_u32(INFO + 8).unwrap())
+    /// Typed host registration: status, handle and thread id.
+    fn create_thread(&mut self, flags: u32) -> (NtStatus, Handle, u32) {
+        match self.b.register_thread(th::ALL_ACCESS, 0, flags, 0x1234) {
+            Ok(r) => (NtStatus::SUCCESS, r.handle, r.tid),
+            Err(s) => (s, Handle::NULL, 0),
+        }
     }
 
     /// A thread that runs: created, and past its start gate.
     fn running_thread(&mut self) -> (Handle, u32) {
-        let (s, h, tid, _) = self.create_thread(0);
+        let (s, h, tid) = self.create_thread(0);
         assert_eq!(s, NtStatus::SUCCESS);
         assert_eq!(
             self.b.handle(&ctx(tid), NtRequest::ThreadStart { teb: 0x7000 }),
@@ -574,12 +571,9 @@ fn signal_and_wait() {
 #[test]
 fn threads_start_exit_and_are_waited_for() {
     let mut t = T::new("threads");
-    t.b.threads_mut().enable_legacy_slots();
-    let (s, h, tid, slot) = t.create_thread(0);
+    let (s, h, tid) = t.create_thread(0);
     assert_eq!(s, NtStatus::SUCCESS);
-    assert_eq!((tid, slot), (16, 1), "the next client id and the lowest free slot");
-    assert_eq!(t.b.threads_mut().take_new(), vec![(1, 16)], "for the ring to start a worker");
-    assert!(t.b.threads_mut().take_new().is_empty());
+    assert_eq!(tid, 16, "the next synthetic client id");
     assert_eq!(t.query_thread(h, th::BASIC_INFORMATION, tbi::SIZE as u64), NtStatus::SUCCESS);
     assert_eq!(t.q32(tbi::EXIT_STATUS as u64), NtStatus::PENDING.to_raw(), "STILL_ACTIVE");
     assert_eq!(t.q64(tbi::TEB_BASE_ADDRESS as u64), 0, "not started yet");
@@ -636,12 +630,12 @@ fn the_last_thread_to_exit_ends_the_process() {
 #[test]
 fn suspended_threads_wait_at_their_start_gate() {
     let mut t = T::new("suspended");
-    let (_, h, tid, _) = t.create_thread(th::CREATE_SUSPENDED);
+    let (_, h, tid) = t.create_thread(th::CREATE_SUSPENDED);
     assert_eq!(t.query_thread(h, th::SUSPEND_COUNT, 4), NtStatus::SUCCESS);
     assert_eq!(t.q32(0), 1);
     assert_eq!(t.call(RawCall::new(Sysno::NtSuspendThread, &[h.0, PREV])), NtStatus::SUCCESS);
     assert_eq!(t.m.read_u32(PREV).unwrap(), 1);
-    let starter = spawn_blocked(t.dispatch_as(&ctx(tid), RawCall::new(Sysno::MinwineThreadStart, &[0x7000])));
+    let starter = spawn_blocked(t.b.dispatch(&ctx(tid), NtRequest::ThreadStart { teb: 0x7000 }));
     assert_eq!(t.call(RawCall::new(Sysno::NtResumeThread, &[h.0, PREV])), NtStatus::SUCCESS);
     assert_eq!(t.m.read_u32(PREV).unwrap(), 2);
     sleep(Duration::from_millis(20));
@@ -651,7 +645,7 @@ fn suspended_threads_wait_at_their_start_gate() {
     assert!(matches!(starter.join().unwrap(), Unblocked::Reply(NtReply::Status(NtStatus::SUCCESS))));
     assert_eq!(t.call(RawCall::new(Sysno::NtSuspendThread, &[h.0, 0])), NtStatus::NOT_IMPLEMENTED, "it runs now");
     // The suspend count has a ceiling.
-    let (_, h2, _, _) = t.create_thread(th::CREATE_SUSPENDED);
+    let (_, h2, _) = t.create_thread(th::CREATE_SUSPENDED);
     for _ in 1..0x7F {
         assert_eq!(t.call(RawCall::new(Sysno::NtSuspendThread, &[h2.0, 0])), NtStatus::SUCCESS);
     }
@@ -663,13 +657,13 @@ fn suspended_threads_wait_at_their_start_gate() {
 #[test]
 fn a_thread_that_has_not_started_can_be_suspended_or_terminated() {
     let mut t = T::new("notstarted");
-    let (_, h, tid, _) = t.create_thread(0);
+    let (_, h, tid) = t.create_thread(0);
     assert_eq!(t.call(RawCall::new(Sysno::NtSuspendThread, &[h.0, PREV])), NtStatus::SUCCESS);
     assert_eq!(t.m.read_u32(PREV).unwrap(), 0);
-    let starter = spawn_blocked(t.dispatch_as(&ctx(tid), RawCall::new(Sysno::MinwineThreadStart, &[0x7000])));
+    let starter = spawn_blocked(t.b.dispatch(&ctx(tid), NtRequest::ThreadStart { teb: 0x7000 }));
     assert_eq!(t.call(RawCall::new(Sysno::NtResumeThread, &[h.0, 0])), NtStatus::SUCCESS);
     assert!(matches!(starter.join().unwrap(), Unblocked::Reply(NtReply::Status(NtStatus::SUCCESS))));
-    let (_, h2, tid2, _) = t.create_thread(0);
+    let (_, h2, tid2) = t.create_thread(0);
     assert_eq!(t.call(RawCall::new(Sysno::NtTerminateThread, &[h2.0, 8])), NtStatus::SUCCESS);
     assert_eq!(t.b.handle(&ctx(tid2), NtRequest::ThreadStart { teb: 0 }), NtReply::ExitThread { exit_status: 8 });
 }
@@ -677,7 +671,7 @@ fn a_thread_that_has_not_started_can_be_suspended_or_terminated() {
 #[test]
 fn a_thread_terminated_before_it_ran_exits_at_its_gate() {
     let mut t = T::new("killed");
-    let (_, h, tid, _) = t.create_thread(th::CREATE_SUSPENDED);
+    let (_, h, tid) = t.create_thread(th::CREATE_SUSPENDED);
     assert_eq!(t.call(RawCall::new(Sysno::NtTerminateThread, &[h.0, 9])), NtStatus::SUCCESS);
     assert_eq!(t.poll(h), NtStatus(0));
     assert_eq!(t.b.handle(&ctx(tid), NtRequest::ThreadStart { teb: 0x7000 }), NtReply::ExitThread { exit_status: 9 });
@@ -688,61 +682,32 @@ fn a_thread_terminated_before_it_ran_exits_at_its_gate() {
     assert_eq!(t.call(RawCall::new(Sysno::NtTerminateThread, &[h.0, 1])), NtStatus::THREAD_IS_TERMINATING);
     assert_eq!(t.b.threads_mut().live(), 1);
     // Its start may come before the termination, too: the gate opens.
-    let (_, h2, tid2, _) = t.create_thread(th::CREATE_SUSPENDED);
-    let starter = spawn_blocked(t.dispatch_as(&ctx(tid2), RawCall::new(Sysno::MinwineThreadStart, &[0x7000])));
+    let (_, h2, tid2) = t.create_thread(th::CREATE_SUSPENDED);
+    let starter = spawn_blocked(t.b.dispatch(&ctx(tid2), NtRequest::ThreadStart { teb: 0x7000 }));
     assert_eq!(t.call(RawCall::new(Sysno::NtTerminateThread, &[h2.0, 5])), NtStatus::SUCCESS);
     assert!(matches!(starter.join().unwrap(), Unblocked::Reply(NtReply::ExitThread { exit_status: 5 })));
-}
-
-#[test]
-fn thread_slots_run_out_and_are_reused() {
-    let mut t = T::new("slots");
-    t.b.threads_mut().enable_legacy_slots();
-    let mut tids = Vec::new();
-    for slot in 1..threads::SLOTS {
-        let (s, h, tid, got) = t.create_thread(0);
-        assert_eq!((s, got), (NtStatus::SUCCESS, slot));
-        assert_eq!(t.close(h), NtStatus::SUCCESS, "the thread lives on without its handle");
-        tids.push(tid);
-    }
-    assert_eq!(t.create_thread(0).0, NtStatus::INSUFFICIENT_RESOURCES);
-    assert_eq!(t.b.handles().len(), 3, "no handle leaked");
-    assert_eq!(t.exit_thread(tids[9], 0), NtReply::ExitThread { exit_status: 0 });
-    let (s, _, tid, slot) = t.create_thread(0);
-    assert_eq!((s, slot), (NtStatus::SUCCESS, 10), "a retired slot, free at once without a check");
-    assert!(tid > *tids.last().unwrap(), "thread ids are not reused");
-    // With a check, a retired slot waits until the gateway lets it go.
-    let free = Arc::new(Mutex::new(false));
-    let f = free.clone();
-    t.b.threads_mut().set_slot_check(Box::new(move |slot| slot == 20 && *f.lock().unwrap()));
-    t.exit_thread(tids[19], 0);
-    assert_eq!(t.create_thread(0).0, NtStatus::INSUFFICIENT_RESOURCES);
-    *free.lock().unwrap() = true;
-    assert_eq!(t.create_thread(0).3, 20);
-    // Opening an exited thread whose handles are all closed fails.
-    assert_eq!(t.open_thread(th::ALL_ACCESS, 8, tids[19] as u64).0, NtStatus::INVALID_CID);
 }
 
 #[test]
 fn typed_threads_have_no_ring_ceiling_and_ids_are_not_slots() {
     let mut t = T::new("typed-threads");
     let mut registered = Vec::new();
-    for i in 0..threads::SLOTS + 8 {
+    for i in 0..264 {
         let r = t.b.register_thread(0, 0, th::CREATE_SUSPENDED, 0x1234).unwrap();
         assert_eq!(r.tid, 16 + i * 4);
         registered.push(r);
     }
     assert_eq!(t.b.threads.live(), registered.len() + 1);
-    assert!(t.b.threads.take_new().is_empty(), "no transport workers");
     for r in registered {
         // Access 0 has no terminate right: host rollback must not use the
         // guest-facing NtTerminateThread access check.
         t.b.abort_thread(r, NtStatus::NO_MEMORY.to_raw()).unwrap();
+        assert_eq!(t.open_thread(th::ALL_ACCESS, 8, r.tid as u64).0, NtStatus::INVALID_CID);
     }
     assert_eq!(t.b.threads.live(), 1);
     assert_eq!(t.b.handles.len(), 3);
     let next = t.b.register_thread(0, 0, 0, 0).unwrap();
-    assert_eq!(next.tid, 16 + (threads::SLOTS + 8) * 4, "retired ids are not reused");
+    assert_eq!(next.tid, 16 + 264 * 4, "retired ids are not reused");
     t.b.abort_thread(next, 1).unwrap();
 }
 
@@ -903,22 +868,11 @@ fn thread_information_is_recorded_not_applied() {
 #[test]
 fn create_thread_malicious_arguments() {
     let mut t = T::new("createbad");
-    let c = |flags: u64, attrs: u64, handle: u64, info: u64| {
-        RawCall::new(Sysno::MinwineCreateThread, &[handle, th::ALL_ACCESS as u64, attrs, flags, 0, info])
-    };
-    assert_eq!(t.call(c(0x80, 0, OUT, INFO)), NtStatus::INVALID_PARAMETER, "unknown flag");
-    assert_eq!(t.call(c(0, 0x8000_0000, OUT, INFO)), NtStatus::INVALID_PARAMETER, "unknown attribute");
-    assert_eq!(t.call(c(0, 0, 0, INFO)), NtStatus::ACCESS_VIOLATION);
-    assert_eq!(t.call(c(0, 0, OUT, 0)), NtStatus::ACCESS_VIOLATION);
-    assert_eq!(t.call(c(0, 0, OUT, INFO + 4)), NtStatus::DATATYPE_MISALIGNMENT);
+    assert_eq!(t.b.register_thread(th::ALL_ACCESS, 0, 0x80, 0), Err(NtStatus::INVALID_PARAMETER));
+    assert_eq!(t.b.register_thread(th::ALL_ACCESS, 0x8000_0000, 0, 0), Err(NtStatus::INVALID_PARAMETER));
     assert_eq!(t.b.threads_mut().live(), 1, "nothing was made");
-    // An unmapped info buffer fails at copy-out: the handle is closed and
-    // the thread never starts.
-    assert_eq!(t.call(c(0, 0, OUT, RO)), NtStatus::ACCESS_VIOLATION);
-    assert_eq!(t.b.handles().len(), 3, "the handle was orphaned and closed");
-    assert_eq!(t.b.threads_mut().live(), 1, "and the thread with it");
-    let r = t.b.handle(&ctx(16), NtRequest::ThreadStart { teb: 0 });
-    assert_eq!(r, NtReply::Status(NtStatus::ACCESS_DENIED), "nothing left to start");
+    // Guest output-pointer validation and failed copy-out rollback belong
+    // to the runtime's NtCreateThreadEx tests, where those pointers are used.
     // Terminate with odd handles.
     assert_eq!(
         t.call(RawCall::new(Sysno::NtTerminateThread, &[Handle::CURRENT_PROCESS.0, 0])),

@@ -34,12 +34,12 @@ Builds
   guest-dlls [--release]                      build guest-dlls/ into target/guest/system32/
   guest-progs                                 build tests/guest-progs/*.c, *.cpp, *.def
   oracle [--wine <path>] [case...]            record golden outputs under Wine
-  conformance [--gateway inproc|ring|both] [--repeat N] [case...]
-                                              run the cases under minwine (both gateways by default)
+  conformance [--repeat N] [case...]
+                                              run the cases under minwine
                                               and compare with the goldens
-  bench [--gateway inproc|ring|both]          historical D68 transport benchmark (not a Wine/Proton comparison)
+  bench                                    common workload protocol smoke (not a Wine/Proton comparison)
   bench --check                              validate the common workload manifest (D91)
-  bench --smoke [--gateway inproc|ring|both]  validate ready common workloads under minwine, not a comparison
+  bench --smoke                            validate ready common workloads under minwine, not a comparison
 
 Checks
   check-lints                                 unsafe-code lint levels of every crate
@@ -174,11 +174,13 @@ fn main() -> ExitCode {
             oracle::run(&root, wine, &args)
         }
         "conformance" => {
-            let g = take_value(&mut args, "--gateway")
-                .map_or(Ok(conformance::Gateways::Both), |g| conformance::Gateways::parse(&g));
             let repeat = take_value(&mut args, "--repeat")
                 .map_or(Ok(1), |n| n.parse::<u32>().map_err(|_| format!("--repeat takes a number, not {n:?}")));
-            g.and_then(|g| repeat.and_then(|r| conformance::run(&root, g, r, &args)))
+            if args.iter().any(|a| a.starts_with("--")) {
+                Err(format!("unknown conformance option: {args:?}"))
+            } else {
+                repeat.and_then(|r| conformance::run(&root, r, &args))
+            }
         }
         "bench" => {
             let check = take_flag(&mut args, "--check");
@@ -190,12 +192,7 @@ fn main() -> ExitCode {
                     no_more(&args).and_then(|()| bench::check(&root))
                 }
             } else {
-                let g = take_value(&mut args, "--gateway")
-                    .map_or(Ok(conformance::Gateways::Both), |g| conformance::Gateways::parse(&g));
-                g.and_then(|g| {
-                    no_more(&args)
-                        .and_then(|()| if smoke { bench::smoke(&root, g) } else { bench::historical(&root, g) })
-                })
+                no_more(&args).and_then(|()| bench::smoke(&root))
             }
         }
         "apiset-table" => {
