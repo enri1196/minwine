@@ -28,7 +28,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use broker::sync::Engine;
+use nt_layer::sync::Engine;
 use nt_types::{NtStatus, RawCall, Sysno};
 use sys::ring::process::{Child, ChildStatus};
 use sys::ring::{ExitRecord, REPLY_EXIT, REPLY_EXIT_THREAD, REPLY_RETURN, Ring};
@@ -315,7 +315,7 @@ impl RingServer {
     pub fn new(ring: Arc<Ring>, core: Arc<InProcessGateway>, process_id: u32, main_thread_id: u32) -> Self {
         // A retired slot is reused once its old thread released it (D75).
         let r = ring.clone();
-        core.with_broker(|b| {
+        core.with_nt_layer(|b| {
             b.threads_mut()
                 .set_slot_check(Box::new(move |slot| r.slot(slot).is_some_and(|s| s.reset_if_released(FRESH_SEQ))))
         });
@@ -325,7 +325,7 @@ impl RingServer {
     /// Serve until the child exits; then stop the workers and reap it if
     /// they all stopped (D65, D66).
     pub fn serve(self, child: Child) -> Outcome {
-        let engine = self.core.with_broker(|b| b.engine().clone());
+        let engine = self.core.with_nt_layer(|b| b.engine().clone());
         let shared = Arc::new(Shared {
             ring: self.ring,
             core: self.core,
@@ -369,7 +369,7 @@ impl RingServer {
         let verdict = lock(&shared.verdict).clone();
         Outcome {
             verdict,
-            exit_status: shared.core.with_broker(|b| b.exit_status()),
+            exit_status: shared.core.with_nt_layer(|b| b.exit_status()),
             record: shared.ring.exit_record(),
             child: status,
             reaped,
@@ -423,7 +423,7 @@ fn worker(shared: &Arc<Shared>, slot_nr: u32, ctx: CallCtx) {
         let done = catch_unwind(AssertUnwindSafe(|| shared.core.call(ctx, &call)));
         if call.nr == Sysno::MinwineCreateThread as u32 {
             // Serve the new thread's slot before its creator hears of it.
-            for (slot, tid) in shared.core.with_broker(|b| b.threads_mut().take_new()) {
+            for (slot, tid) in shared.core.with_nt_layer(|b| b.threads_mut().take_new()) {
                 shared.start_worker(slot, tid);
             }
         }

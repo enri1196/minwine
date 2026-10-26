@@ -4,9 +4,9 @@
 //! supervises and kills.
 
 use super::*;
-use broker::{Broker, Policy, Request, Roots, STD_OUTPUT, Streams, SystemInfo, Vfs};
 use guest_mem::{GuestMemoryExt, VecMemory};
 use nt_abi::{Limits, NtRequest};
+use nt_layer::{NtLayer, Policy, Request, Roots, STD_OUTPUT, Streams, SystemInfo, Vfs};
 use nt_types::{Handle, Sysno};
 use std::io::Write;
 use std::path::PathBuf;
@@ -63,12 +63,12 @@ fn setup(name: &str) -> Setup {
     let spy = Spy::default();
     let seen = spy.0.clone();
     let streams = Streams::new(Box::new(std::io::empty()), Box::new(out.clone()), Box::new(std::io::sink()));
-    let broker = Broker::new(Box::new(spy), streams, vfs, SystemInfo { number_of_processors: 1, physical_pages: 1 });
+    let nt_layer = NtLayer::new(Box::new(spy), streams, vfs, SystemInfo { number_of_processors: 1, physical_pages: 1 });
     let mem = Arc::new(VecMemory::new());
     mem.map_bytes(BUF, b"through the ring\n");
     mem.map(IOSB, 16);
     mem.map(OUT, 0x1000);
-    let core = Arc::new(InProcessGateway::new(broker, mem.clone(), Limits::default()));
+    let core = Arc::new(InProcessGateway::new(nt_layer, mem.clone(), Limits::default()));
     let broker_ring = Arc::new(Ring::create(&[]).unwrap());
     let guest_ring = Arc::new(Ring::from_fd(broker_ring.fd().try_clone_to_owned().unwrap()).unwrap());
     Setup {

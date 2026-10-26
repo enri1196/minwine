@@ -1,6 +1,6 @@
 [package]
 name = "nt-abi"
-description = "Broker-side decoding of RawCall into owned NtRequest values (copy-in), and copy-out of NtReply."
+description = "NT-call decoding of RawCall into owned NtRequest values (copy-in), and copy-out of NtReply."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

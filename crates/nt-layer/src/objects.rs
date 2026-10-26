@@ -17,10 +17,10 @@ use nt_types::layout::{object_basic_information as obi, object_handle_flag_infor
 use nt_types::{Handle, NtStatus};
 
 use crate::handles::{Entry, PROCESS_ALL_ACCESS, THREAD_ALL_ACCESS};
-use crate::{Access, Broker, CallCtx, Object, StdStream, files};
+use crate::{Access, CallCtx, NtLayer, Object, StdStream, files};
 
 /// Is `h` the current process: `-1`, or a real handle to it?
-fn is_own_process(b: &Broker, h: Handle) -> Result<(), NtStatus> {
+fn is_own_process(b: &NtLayer, h: Handle) -> Result<(), NtStatus> {
     if h == Handle::CURRENT_PROCESS {
         return Ok(());
     }
@@ -35,7 +35,7 @@ fn is_own_process(b: &Broker, h: Handle) -> Result<(), NtStatus> {
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn duplicate(
-    b: &mut Broker,
+    b: &mut NtLayer,
     ctx: &CallCtx,
     source_process: Handle,
     source: Handle,
@@ -91,7 +91,7 @@ pub(crate) fn duplicate(
 
 /// The entry for a handle, pseudo-handles included (as `Process` and
 /// `Thread` with all access).
-fn lookup(b: &Broker, ctx: &CallCtx, h: Handle) -> Result<(Object, u32, bool, bool), NtStatus> {
+fn lookup(b: &NtLayer, ctx: &CallCtx, h: Handle) -> Result<(Object, u32, bool, bool), NtStatus> {
     match h {
         Handle::CURRENT_PROCESS => Ok((Object::Process, PROCESS_ALL_ACCESS, false, false)),
         Handle::CURRENT_THREAD => Ok((Object::Thread(b.threads.current(ctx)?), THREAD_ALL_ACCESS, false, false)),
@@ -122,7 +122,7 @@ const TYPE_INFO_SIZE: usize = 0x68;
 /// `NtQueryObject`: returns the status, the bytes for the buffer, and the
 /// `ReturnLength`.
 pub(crate) fn query(
-    b: &mut Broker,
+    b: &mut NtLayer,
     ctx: &CallCtx,
     h: Handle,
     class: u32,
@@ -195,7 +195,7 @@ pub(crate) fn query(
 }
 
 /// `NtSetInformationObject`: the handle flags only.
-pub(crate) fn set(b: &mut Broker, h: Handle, class: u32, data: &[u8]) -> Result<(), NtStatus> {
+pub(crate) fn set(b: &mut NtLayer, h: Handle, class: u32, data: &[u8]) -> Result<(), NtStatus> {
     match class {
         oc::HANDLE_FLAG => {}
         c if c < oc::MAXIMUM => return Err(NtStatus::INVALID_INFO_CLASS),

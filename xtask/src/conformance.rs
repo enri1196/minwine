@@ -308,38 +308,6 @@ pub fn run(root: &Path, gateways: Gateways, repeat: u32, only: &[String]) -> Res
     if failed > 0 { Err(format!("conformance: {failed} case(s) failed")) } else { Ok(()) }
 }
 
-/// `cargo xtask bench`: run `bench_calls.exe` (a guest program, D66)
-/// under each gateway with a release build of the CLI and print its ns per
-/// call. Needs `cargo xtask guest-dlls` and `cargo xtask guest-progs`.
-pub fn bench(root: &Path, gateways: Gateways) -> Result<()> {
-    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
-    util::run(Command::new(&cargo).current_dir(root).args(["build", "--release", "-p", "cli"]))?;
-    let minwine = root.join("target/release/minwine");
-    let exe = root.join("target/guest-progs/bench_calls.exe");
-    if !exe.is_file() {
-        return Err(format!("{} missing (run `cargo xtask guest-progs` first)", exe.display()));
-    }
-    let system32 = root.join("target/guest/system32");
-    for &g in gateways.names() {
-        let work = root.join("target/bench").join(g);
-        let _ = std::fs::remove_dir_all(&work);
-        std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
-        let out = util::output(
-            Command::new(&minwine)
-                .args(["run", "--unsandboxed", &format!("--gateway={g}"), "--system32"])
-                .arg(&system32)
-                .arg("--work-dir")
-                .arg(&work)
-                .arg(&exe)
-                .stderr(Stdio::null()),
-        )?;
-        for line in out.lines() {
-            println!("{g:>6}  {line}");
-        }
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

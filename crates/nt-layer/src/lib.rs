@@ -1,9 +1,9 @@
-//! The broker: the trusted side of the gateway.
+//! The NT layer: handles, objects, synchronization, files and NT semantics.
 //!
-//! It owns every resource the guest can name (handles, objects, files) and
-//! receives only decoded, owned [`NtRequest`]s. It never touches guest memory
-//! and never parses guest-supplied formats beyond what `nt-abi` decoded
-//! (plan §8, invariant 8).
+//! It owns the emulated resources named by NT handles and receives decoded,
+//! owned [`NtRequest`]s. Guest-memory copy-in/out belongs to the gateway;
+//! PE parsing and module loading belong to the loader/runtime. This is a
+//! dispatch layer, not a security boundary (D89, D90).
 //!
 //! M3: the handle table, std streams, the virtual FS ([`vfs`]) with file
 //! objects, the null device, `NtCreateFile`/`NtOpenFile`, `NtReadFile`,
@@ -23,8 +23,8 @@
 //! M6: the sync engine ([`sync`], D69); events, mutexes, semaphores, waits
 //! and named objects ([`waits`]); threads ([`threads`], D71); process exit
 //! with threads running (D72). A call that must block comes back from
-//! [`Broker::dispatch`] as a [`Blocking`] operation, which the gateway runs
-//! after releasing the broker lock.
+//! [`NtLayer::dispatch`] as a [`Blocking`] operation, which the gateway runs
+//! after releasing the NT-layer lock.
 
 use std::io::{Read, Write};
 
@@ -48,8 +48,8 @@ pub use handles::{Access, FileObject, HandleTable, Object, StdStream};
 pub use policy::{AllowAll, Policy, Request};
 pub use vfs::{NtPath, Roots, Vfs};
 
-/// Identity of the calling guest thread. Set by the gateway from the channel
-/// the call arrived on, never from guest data (plan §8, invariant 1).
+/// Identity of the calling guest thread, supplied by runtime/gateway thread
+/// bookkeeping rather than the arguments of a guest call.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CallCtx {
     pub pid: u32,
@@ -107,8 +107,7 @@ pub struct SystemInfo {
 }
 
 impl SystemInfo {
-    /// The memory the guest is told it has: 8 GiB. M9 ties this to the
-    /// sandbox's memory limit.
+    /// The memory the guest is told it has: 8 GiB (D45).
     pub const DEFAULT_PHYSICAL_PAGES: u32 = (8u64 << 30 >> 12) as u32;
 }
 
@@ -138,11 +137,11 @@ impl ClientIds {
     }
 }
 
-/// What [`Broker::dispatch`] made of a request.
+/// What [`NtLayer::dispatch`] made of a request.
 #[derive(Debug)]
 pub enum Handled {
     Reply(NtReply),
-    /// The call blocks: run it without the broker lock (D69).
+    /// The call blocks: run it without the NT-layer lock (D69).
     Block(Blocking),
 }
 
@@ -163,14 +162,14 @@ pub enum Blocking {
 #[derive(Debug)]
 pub enum Unblocked {
     Reply(NtReply),
-    /// Dispatch this request again (under the broker lock).
+    /// Dispatch this request again (under the NT-layer lock).
     Retry(NtRequest),
     /// The thread's waits were cancelled (process exit, D72): no reply.
     Cancelled,
 }
 
 impl Blocking {
-    /// Block. Takes no broker lock.
+    /// Block. Takes no NT-layer lock.
     pub fn run(self) -> Unblocked {
         let r = match self {
             Blocking::Wait(w) => w.run(),
@@ -183,9 +182,9 @@ impl Blocking {
     }
 }
 
-/// Broker state for one guest process.
+/// NT state for one guest process.
 #[derive(Debug)]
-pub struct Broker {
+pub struct NtLayer {
     handles: HandleTable,
     policy: Box<dyn Policy>,
     streams: Streams,
@@ -217,7 +216,7 @@ pub struct Broker {
     exiting: Option<u32>,
 }
 
-impl Broker {
+impl NtLayer {
     pub fn new(policy: Box<dyn Policy>, streams: Streams, vfs: Vfs, system: SystemInfo) -> Self {
         let mut handles = HandleTable::new(HandleTable::DEFAULT_LIMIT);
         let std = [
@@ -284,13 +283,13 @@ impl Broker {
     }
 
     /// Process setup: the process's pointer-encoding cookie, made by the
-    /// broker before the guest starts (D65). Not reachable from guest
+    /// NT layer before the guest starts (D65). Not reachable from guest
     /// calls.
     pub fn set_cookie(&mut self, cookie: u32) {
         self.cookie = cookie;
     }
 
-    /// Where `MinwineLog` messages go (the broker's stderr by default).
+    /// Where `MinwineLog` messages go (the host's stderr by default).
     pub fn set_diagnostics(&mut self, d: Diagnostics) {
         self.diagnostics = d;
     }
@@ -330,7 +329,7 @@ impl Broker {
     }
 
     /// Run policy and the handler for one request, blocking in place if it
-    /// must (tests; the gateways use [`Broker::dispatch`]).
+    /// must (tests; the gateways use [`NtLayer::dispatch`]).
     pub fn handle(&mut self, ctx: &CallCtx, req: NtRequest) -> NtReply {
         match self.dispatch(ctx, req) {
             Handled::Reply(r) => r,
@@ -343,7 +342,7 @@ impl Broker {
     }
 
     /// Run policy and the handler for one request. A call that must block
-    /// comes back as [`Handled::Block`], to run without the broker lock.
+    /// comes back as [`Handled::Block`], to run without the NT-layer lock.
     pub fn dispatch(&mut self, ctx: &CallCtx, req: NtRequest) -> Handled {
         if let NtRequest::CreateFile(cf) = req {
             return Handled::Reply(self.create_file(ctx, cf).unwrap_or_else(NtReply::Status));

@@ -205,7 +205,7 @@ pub fn utf16_name(name: &[u16]) -> Result<String, NtStatus> {
     String::from_utf16(name).map_err(|_| NtStatus::OBJECT_NAME_INVALID)
 }
 
-/// How to open: derived from the disposition and options by the broker.
+/// How to open: derived from the disposition and options by the NT layer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OpenMode {
     pub disposition: u32,
@@ -250,8 +250,7 @@ pub struct Vfs {
     work: File,
 }
 
-/// Where the roots are on the host. Trusted configuration from the CLI,
-/// never from the guest.
+/// Where the roots are on the host, configured by the CLI.
 #[derive(Clone, Debug)]
 pub struct Roots<'a> {
     pub system32: &'a Path,

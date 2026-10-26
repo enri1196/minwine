@@ -41,13 +41,13 @@ pub fn check_ptrace_scope() -> Result<(), String> {
 pub fn run_broker(cfg: &runtime::RunConfig, exe: &OwnedFd) -> Result<i32, String> {
     check_ptrace_scope()?;
     let nproc = runtime::number_of_processors();
-    let broker = runtime::broker(cfg, nproc).map_err(|e| e.to_string())?;
-    let boot = runtime::bootstrap(cfg, &broker, nproc);
+    let nt_layer = runtime::nt_layer(cfg, nproc).map_err(|e| e.to_string())?;
+    let boot = runtime::bootstrap(cfg, &nt_layer, nproc);
     let ring = Arc::new(Ring::create(&boot.encode()).map_err(|e| format!("creating the ring: {e}"))?);
     let child = process::spawn_guest(exe, &ring, &GUEST_ARGV).map_err(|e| format!("starting the guest: {e}"))?;
     // Guest memory is the child's, and only its guest range (D65).
     let mem = Arc::new(ProcessVmMemory::restricted(child.pid(), std::iter::once(GUEST_START..GUEST_END)));
-    let core = Arc::new(InProcessGateway::new(broker, mem, Limits::default()));
+    let core = Arc::new(InProcessGateway::new(nt_layer, mem, Limits::default()));
     let outcome = RingServer::new(ring, core, boot.process_id, boot.main_thread_id).serve(child);
     Ok(exit_code(&outcome))
 }
@@ -76,7 +76,7 @@ fn signal_name(sig: i32) -> String {
 /// The guest's text in an exit record, as a `minwine[guest]:` line.
 fn print_record_message(r: &ExitRecord) {
     if !r.message.is_empty() {
-        eprintln!("{}{}", broker::diag::PREFIX, broker::diag::sanitize(&r.message));
+        eprintln!("{}{}", nt_layer::diag::PREFIX, nt_layer::diag::sanitize(&r.message));
     }
 }
 

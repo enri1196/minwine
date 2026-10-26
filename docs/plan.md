@@ -75,8 +75,8 @@ minwine/
 │  ├─ pe/            forbid(unsafe): parse, validate, layout, relocate, import patching on Vec<u8>
 │  ├─ guest-mem/     GuestMemory trait, GuestPtr<T>, Vec mock; direct guest memory from M8a
 │  │                 (ProcessVmMemory removed)
-│  ├─ broker/        forbid(unsafe): handle table, objects, sync engine, namespace, NT semantics
-│  │                 (becomes the in-process NT layer and is renamed in M8a)
+│  ├─ nt-layer/      forbid(unsafe): handle table, objects, sync engine, namespace, NT semantics
+│  │                 (renamed from broker in the first M8a checkpoint, D90)
 │  ├─ gateway/       forbid(unsafe): NtGateway trait, InProcessGateway; RingGateway removed in M8a
 │  ├─ loader/        forbid(unsafe): module graph, API set resolution, PEB/TEB/LDR building,
 │  │                 LoadLibrary logic, import thunks. Runs in the guest process.
@@ -267,6 +267,12 @@ Designed before starting: D76 to D83.
 Designed before starting: D89 sets the direction; the detailed M8 decisions get their own D entries first.
 
 **M8a: the pivot (first, before any CRT work).**
+**Status: in progress.** The first checkpoint renames `broker` to `nt-layer`
+(`NtLayer`, D90), with no runtime behavior change. The ring and legacy run
+options still exist until the startup/memory/transport checkpoints pass.
+The common benchmark manifest and protocol smoke scaffold are in place (D91);
+Wine/Proton pinning, launch adapters and comparison results remain open.
+
 - Remove the ring gateway, the guest child, `minwine __guest`, the bootstrap area, `--gateway`, `--unsandboxed` and the both-gateway conformance mode. `minwine run app.exe` runs the program in one process.
 - Turn the broker into the in-process NT layer (rename the crate), drop `ProcessVmMemory` for direct guest memory with fault recovery (§4.3), and drop the `openat2` confinement for the prefix namespace (§4.4).
 - Allow `PAGE_EXECUTE_READWRITE`, W+X image sections and RWX `NtAllocateVirtualMemory`/`NtProtectVirtualMemory`, with correct `NtFlushInstructionCache`. Packed and JIT programs become ordinary cases.

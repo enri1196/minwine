@@ -38,14 +38,12 @@ pub fn lints(root: &Path) -> Vec<String> {
     errs
 }
 
-/// Host crates the broker must never depend on, directly or not: the PE
-/// parser and the loader (with its API set table) run in the guest process,
-/// and the broker parses nothing guest-supplied beyond `RawCall` (plan §8,
-/// invariant 8).
-const BROKER_FORBIDDEN: [&str; 3] = ["loader", "pe", "goblin"];
+/// Keep PE parsing/module loading out of NT object and file semantics.
+/// This is a layering rule, not a security boundary (D90).
+const NT_LAYER_FORBIDDEN: [&str; 3] = ["loader", "pe", "goblin"];
 
 /// Names in the `[dependencies]` table of a manifest (dev- and
-/// build-dependencies are not part of the shipped broker).
+/// build-dependencies are not part of the shipped NT layer).
 fn dependencies(manifest: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut in_deps = false;
@@ -61,22 +59,31 @@ fn dependencies(manifest: &str) -> Vec<String> {
     out
 }
 
-/// `check-broker-deps`: walk the broker's host-crate dependency closure.
-pub fn broker_deps(root: &Path) -> Vec<String> {
+/// `check-nt-layer-deps`: walk the NT layer's host-crate dependency closure.
+pub fn nt_layer_deps(root: &Path) -> Vec<String> {
     let mut errs = Vec::new();
     let mut seen = BTreeSet::new();
-    let mut stack = vec![("broker".to_string(), "broker".to_string())];
+    let mut stack = vec![("nt-layer".to_string(), "nt-layer".to_string())];
     while let Some((krate, via)) = stack.pop() {
         if !seen.insert(krate.clone()) {
             continue;
         }
-        if BROKER_FORBIDDEN.contains(&krate.as_str()) {
-            errs.push(format!("broker depends on {krate} (via {via})"));
+        if NT_LAYER_FORBIDDEN.contains(&krate.as_str()) {
+            errs.push(format!("nt-layer depends on {krate} (via {via})"));
             continue;
         }
         // Only workspace crates have manifests here; external crates other
         // than the forbidden ones are leaves for this check.
-        let Ok(text) = util::read(&root.join("crates").join(&krate).join("Cargo.toml")) else { continue };
+        let manifest = root.join("crates").join(&krate).join("Cargo.toml");
+        let text = match util::read(&manifest) {
+            Ok(text) => text,
+            Err(e) => {
+                if krate == "nt-layer" || manifest.exists() {
+                    errs.push(e);
+                }
+                continue;
+            }
+        };
         for d in dependencies(&text) {
             stack.push((d.clone(), format!("{via} -> {d}")));
         }
@@ -156,4 +163,71 @@ pub fn guest_binaries(root: &Path) -> Result<Vec<String>> {
         }
     }
     Ok(errs)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    struct Fixture(PathBuf);
+
+    impl Fixture {
+        fn new(name: &str) -> Self {
+            let path = util::root().join("target/nt-layer-deps-tests").join(format!("{}-{name}", std::process::id()));
+            std::fs::create_dir_all(&path).unwrap();
+            Self(path)
+        }
+
+        fn manifest(&self, name: &str, text: &str) {
+            util::write(&self.0.join("crates").join(name).join("Cargo.toml"), text).unwrap();
+        }
+    }
+
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            std::fs::remove_dir_all(&self.0).unwrap();
+        }
+    }
+
+    #[test]
+    fn nt_layer_dependency_check_requires_its_root_manifest() {
+        let f = Fixture::new("missing");
+        assert_eq!(nt_layer_deps(&f.0).len(), 1);
+    }
+
+    #[test]
+    fn nt_layer_dependency_check_rejects_each_forbidden_crate() {
+        let f = Fixture::new("direct");
+        for name in NT_LAYER_FORBIDDEN {
+            f.manifest("nt-layer", &format!("[dependencies]\n{name}.workspace = true\n"));
+            assert_eq!(nt_layer_deps(&f.0), vec![format!("nt-layer depends on {name} (via nt-layer -> {name})")]);
+        }
+    }
+
+    #[test]
+    fn nt_layer_dependency_check_walks_transitive_dependencies() {
+        let f = Fixture::new("transitive");
+        f.manifest("nt-layer", "[dependencies]\nnt-abi.workspace = true\n");
+        f.manifest("nt-abi", "[dependencies]\npe.workspace = true\n");
+        assert_eq!(nt_layer_deps(&f.0), vec!["nt-layer depends on pe (via nt-layer -> nt-abi -> pe)"]);
+    }
+
+    #[test]
+    fn nt_layer_dependency_check_handles_cycles_and_external_leaves() {
+        let f = Fixture::new("cycle");
+        f.manifest("nt-layer", "[dependencies]\nnt-abi.workspace = true\nexternal = \"1\"\n");
+        f.manifest("nt-abi", "[dependencies]\nnt-layer.workspace = true\n");
+        assert!(nt_layer_deps(&f.0).is_empty());
+    }
+
+    #[test]
+    fn nt_layer_dependency_check_ignores_nonproduction_dependencies() {
+        let f = Fixture::new("dev");
+        f.manifest(
+            "nt-layer",
+            "[dev-dependencies]\nloader.workspace = true\n[build-dependencies]\npe.workspace = true\n",
+        );
+        assert!(nt_layer_deps(&f.0).is_empty());
+    }
 }

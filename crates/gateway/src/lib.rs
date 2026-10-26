@@ -1,4 +1,4 @@
-//! The gateway: the only way into the broker (plan §4).
+//! The gateway: the default NT decode/dispatch/copy-out adapter (plan §4).
 //!
 //! Only a [`RawCall`] crosses it. The implementation decodes the call
 //! against guest memory (copy-in), runs policy and the handler, and copies
@@ -8,18 +8,18 @@
 //! and [`ring::RingServer`] serves it in the broker with the same code.
 //!
 //! M6: a call may block (a wait, a thread's start gate, a byte-range
-//! lock). The broker hands it back as [`broker::Blocking`], which runs
-//! without the broker lock (D69). Every guest thread has its own gateway
+//! lock). The NT layer hands it back as [`nt_layer::Blocking`], which runs
+//! without the NT-layer lock (D69). Every guest thread has its own gateway
 //! ([`Gateways`]).
 
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use broker::{Broker, Handled, Unblocked};
 use guest_mem::GuestMemory;
 use nt_abi::{Limits, NtReply, NtRequest};
+use nt_layer::{Handled, NtLayer, Unblocked};
 use nt_types::{NtStatus, RawCall};
 
-pub use broker::CallCtx;
+pub use nt_layer::CallCtx;
 
 pub mod ring;
 
@@ -44,7 +44,7 @@ pub enum Completion {
     Park,
 }
 
-/// The security boundary. Adding a call never changes this trait.
+/// Internal NT dispatch adapter. Adding a call never changes this trait.
 pub trait NtGateway: Send + Sync {
     /// `ctx` comes from the channel the call arrived on, never from guest data.
     fn call(&self, ctx: CallCtx, call: &RawCall) -> Completion;
@@ -58,11 +58,11 @@ pub trait Gateways: Send + Sync {
     fn release(&self, slot: u32);
 }
 
-/// Phase 1: the broker runs in the same process, on the calling thread's
+/// The NT layer runs in the same process, on the calling thread's
 /// host stack (plan §4.3, concurrency model).
 pub struct InProcessGateway {
-    // One lock for the whole broker; blocking calls run outside it (D69).
-    broker: Mutex<Broker>,
+    // One lock for the NT layer; blocking calls run outside it (D69).
+    nt_layer: Mutex<NtLayer>,
     mem: Arc<dyn GuestMemory>,
     limits: Limits,
 }
@@ -74,18 +74,18 @@ impl std::fmt::Debug for InProcessGateway {
 }
 
 impl InProcessGateway {
-    pub fn new(broker: Broker, mem: Arc<dyn GuestMemory>, limits: Limits) -> Self {
-        Self { broker: Mutex::new(broker), mem, limits }
+    pub fn new(nt_layer: NtLayer, mem: Arc<dyn GuestMemory>, limits: Limits) -> Self {
+        Self { nt_layer: Mutex::new(nt_layer), mem, limits }
     }
 
-    /// The broker, locked. A poisoned lock means a handler panicked
+    /// The NT layer, locked. A poisoned lock means a handler panicked
     /// earlier; the gate (or the ring worker) has already terminated the
     /// guest then (plan §4.2), and the state is only read on the way out.
-    fn lock(&self) -> MutexGuard<'_, Broker> {
-        self.broker.lock().unwrap_or_else(|p| p.into_inner())
+    fn lock(&self) -> MutexGuard<'_, NtLayer> {
+        self.nt_layer.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    /// Run a decoded request to its reply, blocking without the broker lock
+    /// Run a decoded request to its reply, blocking without the NT-layer lock
     /// where it must; `None` if the thread must park (D72).
     fn run(&self, ctx: &CallCtx, mut req: NtRequest) -> Option<NtReply> {
         loop {
@@ -107,10 +107,10 @@ impl InProcessGateway {
         }
     }
 
-    /// The broker itself, for the broker side only (the exit status after
-    /// the guest is gone, tests). The runtime never reaches it: setup data
-    /// travels in the bootstrap and `MinwineProcessStarted` (D65).
-    pub fn with_broker<R>(&self, f: impl FnOnce(&mut Broker) -> R) -> R {
+    /// Access NT state for host setup, supervision and tests. During the
+    /// transport migration, runtime setup still uses the bootstrap and
+    /// `MinwineProcessStarted` (D65, D90).
+    pub fn with_nt_layer<R>(&self, f: impl FnOnce(&mut NtLayer) -> R) -> R {
         f(&mut self.lock())
     }
 }
@@ -152,8 +152,8 @@ impl Gateways for InProcessGateways {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use broker::{AllowAll, Roots, STD_OUTPUT, Streams, SystemInfo, Vfs};
     use guest_mem::{GuestMemoryExt, VecMemory};
+    use nt_layer::{AllowAll, Roots, STD_OUTPUT, Streams, SystemInfo, Vfs};
     use nt_types::layout::object_attributes as oa;
     use nt_types::{Handle, Sysno};
     use std::io::Write;
@@ -181,7 +181,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let vfs = Vfs::new(&Roots { system32: &dir, app: &dir, work: &dir }).unwrap();
         let out = Capture::default();
-        let broker = Broker::new(
+        let nt_layer = NtLayer::new(
             Box::new(AllowAll),
             Streams::new(Box::new(std::io::empty()), Box::new(out.clone()), Box::new(std::io::sink())),
             vfs,
@@ -191,7 +191,7 @@ mod tests {
         mem.map_bytes(BUF, b"hello from the guest\n");
         mem.map(IOSB, 16);
         mem.map(OA, 0x200);
-        let gw = InProcessGateway::new(broker, mem.clone(), Limits::default());
+        let gw = InProcessGateway::new(nt_layer, mem.clone(), Limits::default());
         (gw, mem, out, dir)
     }
 
@@ -208,7 +208,7 @@ mod tests {
 
         let t = RawCall::new(Sysno::NtTerminateProcess, &[Handle::CURRENT_PROCESS.0, 42]);
         assert_eq!(gw.call(CTX, &t), Completion::ExitProcess(42));
-        assert_eq!(gw.with_broker(|b| b.exit_status()), Some(42));
+        assert_eq!(gw.with_nt_layer(|b| b.exit_status()), Some(42));
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -234,13 +234,13 @@ mod tests {
         // The handle output lies in a page the guest cannot write.
         let c = RawCall::new(Sysno::NtCreateFile, &[0x7000_0000, 0xC010_0000, OA, IOSB, 0, 0, 0, 3, 0x20, 0, 0]);
         assert_eq!(gw.call(CTX, &c), Completion::Return(NtStatus::ACCESS_VIOLATION));
-        assert_eq!(gw.with_broker(|b| b.handles().len()), 3, "only the std handles remain");
+        assert_eq!(gw.with_nt_layer(|b| b.handles().len()), 3, "only the std handles remain");
         assert!(dir.join("f").is_file(), "the file itself was created, as on Windows");
         std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
-    fn a_blocking_wait_runs_without_the_broker_lock_and_parks_at_exit() {
+    fn a_blocking_wait_runs_without_the_nt_layer_lock_and_parks_at_exit() {
         let (gw, mem, _, dir) = setup("blocking");
         let gw = Arc::new(gw);
         let (out, zero) = (OA, OA + 0x10);
@@ -278,7 +278,7 @@ mod tests {
     #[test]
     fn setup_reads_the_client_ids() {
         let (gw, _, _, dir) = setup("ids");
-        assert_eq!(gw.with_broker(|b| (b.process_id(), b.main_thread_id())), (8, 12));
+        assert_eq!(gw.with_nt_layer(|b| (b.process_id(), b.main_thread_id())), (8, 12));
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

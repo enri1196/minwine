@@ -10,7 +10,7 @@ publish.workspace = true
 nt-types.workspace = true
 nt-abi.workspace = true
 guest-mem.workspace = true
-broker.workspace = true
+nt-layer.workspace = true
 sys.workspace = true
 
 [lints]

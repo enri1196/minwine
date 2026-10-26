@@ -3,24 +3,13 @@
 version = 4
 
 [[package]]
-name = "broker"
-version = "0.0.0"
-dependencies = [
- "guest-mem",
- "nt-abi",
- "nt-types",
- "rtl",
- "sys",
-]
-
-[[package]]
 name = "cli"
 version = "0.0.0"
 dependencies = [
- "broker",
  "gateway",
  "guest-mem",
  "nt-abi",
+ "nt-layer",
  "nt-types",
  "pe",
  "runtime",
@@ -31,9 +20,9 @@ dependencies = [
 name = "gateway"
 version = "0.0.0"
 dependencies = [
- "broker",
  "guest-mem",
  "nt-abi",
+ "nt-layer",
  "nt-types",
  "sys",
 ]
@@ -82,6 +71,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "nt-layer"
+version = "0.0.0"
+dependencies = [
+ "guest-mem",
+ "nt-abi",
+ "nt-types",
+ "rtl",
+ "sys",
+]
+
+[[package]]
 name = "nt-types"
 version = "0.0.0"
 
@@ -127,11 +127,11 @@ dependencies = [
 name = "runtime"
 version = "0.0.0"
 dependencies = [
- "broker",
  "gateway",
  "guest-mem",
  "loader",
  "nt-abi",
+ "nt-layer",
  "nt-types",
  "pe",
  "sys",

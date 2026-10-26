@@ -54,10 +54,17 @@ cargo run -p cli -- inspect target/guest-progs/hello.exe
 
 `cargo xtask help` lists every command.
 
+The first M8a checkpoint renames the NT layer without changing the runtime
+path (D90). `cargo xtask bench --check` validates the common workload manifest;
+`cargo xtask bench --smoke` checks ready Windows workloads under minwine.
+Plain `bench` still reports the historical ring/inproc measurements, not a
+Wine/Proton comparison. See [`tests/bench/README.md`](tests/bench/README.md)
+for the scaffold's current limits.
+
 ## Layout
 
 ```text
-crates/        host workspace: nt-types, nt-abi, guest-mem, pe, broker (the NT layer),
+crates/        host workspace: nt-types, nt-abi, guest-mem, pe, nt-layer,
                gateway, loader, runtime, sys (unsafe, confined), cli
 guest-dlls/    separate workspace for our PE DLLs (x86_64-pc-windows-gnu, no_std)
 xtask/         automation: builds, checks, API coverage, Wine oracle

@@ -1,0 +1,12 @@
+# M8a common Windows workloads, schema 1; see README.md.
+# id                     state     exe                  operations
+startup-entry            pending   -                    0
+nt-query                 ready     bench_nt_query.exe   100000
+file-open-read-close     pending   -                    0
+heap-alloc-free          pending   -                    0
+critical-section         pending   -                    0
+srw-contention           pending   -                    0
+event-ping-pong          pending   -                    0
+qpc                      pending   -                    0
+seh-throw-catch          pending   -                    0
+printf                   deferred  -                    0

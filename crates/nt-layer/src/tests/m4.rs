@@ -780,7 +780,7 @@ fn reads_and_writes_respect_locks() {
 // ------------------------------------------------------------ the rest
 
 #[test]
-fn every_broker_call_checks_its_argument_count() {
+fn every_nt_layer_call_checks_its_argument_count() {
     let mut t = t("argc");
     for desc in nt_types::SYSCALLS.iter().filter(|s| s.class == nt_types::Class::Broker) {
         for argc in [desc.argc.wrapping_sub(1), desc.argc + 1, 16] {

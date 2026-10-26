@@ -1,10 +1,9 @@
-//! Diagnostics from the guest side (D66).
+//! Guest/runtime diagnostics (D66, D89).
 //!
 //! The guest runtime has no stderr after the split, so its messages
 //! (missing DLLs, fail-closed thunks) arrive as `MinwineLog` calls, and its
-//! fatal errors in the ring's exit record. Both are guest-controlled text:
-//! from M9 the runtime is as untrusted as the guest. So every line is
-//! printed as `minwine[guest]: ...`, distinct from the broker's own
+//! fatal errors in the ring's exit record until its removal in M8a.
+//! Every line is printed as `minwine[guest]: ...`, distinct from the host's
 //! `minwine: ...` lines, with control characters and invalid UTF-8
 //! escaped, so a message can neither forge a second line nor send a
 //! terminal escape sequence. The number of messages is capped.
@@ -61,7 +60,7 @@ impl Diagnostics {
         Diagnostics { out, printed: 0 }
     }
 
-    /// The broker's own stderr.
+    /// The host process's stderr.
     pub fn stderr() -> Self {
         Self::new(Box::new(std::io::stderr()))
     }

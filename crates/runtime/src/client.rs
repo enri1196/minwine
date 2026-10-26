@@ -179,10 +179,10 @@ impl Client<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use broker::{AllowAll, Broker, Roots, Streams, SystemInfo, Vfs};
     use gateway::InProcessGateway;
     use guest_mem::VecMemory;
     use nt_abi::Limits;
+    use nt_layer::{AllowAll, NtLayer, Roots, Streams, SystemInfo, Vfs};
     use std::sync::Arc;
 
     const SCRATCH: u64 = 0x10_0000;
@@ -196,7 +196,7 @@ mod tests {
         let vfs = Vfs::new(&Roots { system32: &dir.join("s"), app: &dir.join("a"), work: &dir.join("w") }).unwrap();
         let streams = Streams::new(Box::new(std::io::empty()), Box::new(std::io::sink()), Box::new(std::io::sink()));
         let b =
-            Broker::new(Box::new(AllowAll), streams, vfs, SystemInfo { number_of_processors: 1, physical_pages: 1 });
+            NtLayer::new(Box::new(AllowAll), streams, vfs, SystemInfo { number_of_processors: 1, physical_pages: 1 });
         let mem = Arc::new(VecMemory::new());
         mem.map(SCRATCH, SCRATCH_SIZE as usize);
         (InProcessGateway::new(b, mem.clone(), Limits::default()), mem, dir)
@@ -213,7 +213,7 @@ mod tests {
         assert_eq!(c.read_file(r"\??\C:\work"), Err(NtStatus::FILE_IS_A_DIRECTORY));
         let h = c.open_directory(r"\??\C:\work\").unwrap();
         assert_eq!(h, Handle(16), "the first handle after the std handles");
-        assert_eq!(gw.with_broker(|b| b.handles().len()), 4, "read_file closed its handles");
+        assert_eq!(gw.with_nt_layer(|b| b.handles().len()), 4, "read_file closed its handles");
         let long = format!(r"\??\C:\work\{}", "x".repeat(4000));
         assert_eq!(c.open(&long, access::FILE_GENERIC_READ, 0), Err(NtStatus::NAME_TOO_LONG));
         std::fs::remove_dir_all(dir).unwrap();

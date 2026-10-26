@@ -6,7 +6,7 @@ performance and breadth come first, in that order.
 
 **minwine is not a sandbox (D89).** Programs run with the user's
 privileges, as under Wine. There is no security boundary anywhere: the
-broker crate is an in-process NT layer, and the ring/child-process split is
+nt-layer crate owns NT semantics, and the ring/child-process split is
 being removed in M8a. Never keep, add or shape code to preserve isolation.
 
 Read these before a non-trivial task:
@@ -45,7 +45,7 @@ Read these before a non-trivial task:
 
 | You are adding... | Put it in | Notes |
 |---|---|---|
-| a new NT call | `crates/nt-types` (number, class, argc) → `crates/nt-abi` (decode/copy-out; `local.rs` for `Local` calls) → `crates/broker` (handler) → `guest-dlls/ntdll` (`stubs.rs`, plus a `Zw* = Nt*` alias line in `exports.def`) | `Broker` class unless it must change the guest address space or threads (`Local`, handled in `crates/runtime`: `local.rs`, `modules.rs`). |
+| a new NT call | `crates/nt-types` (number, class, argc) → `crates/nt-abi` (decode/copy-out; `local.rs` for `Local` calls) → `crates/nt-layer` (handler) → `guest-dlls/ntdll` (`stubs.rs`, plus a `Zw* = Nt*` alias line in `exports.def`) | `Broker` class unless it must change the guest address space or threads (`Local`, handled in `crates/runtime`: `local.rs`, `modules.rs`). |
 | an `Rtl*` function | the logic in `crates/rtl` (no_std, host-tested), the export in `guest-dlls/ntdll` | Raw guest memory only through ntdll's `ptr.rs`. Read UTF-16 through iterators: guest buffers may be unaligned. |
 | a Win32 function | `guest-dlls/kernelbase` (the implementation) + a forwarder line in `guest-dlls/kernel32/exports.def` | Implement over our ntdll exports; never call the host. |
 | a CRT function | `guest-dlls/ucrtbase` / `vcruntime140` (M8) | Reached via `api-ms-win-crt-*` (see `api/apiset.txt`). |
@@ -138,6 +138,8 @@ cargo xtask guest-progs                # tests/guest-progs/*.c, *.cpp (and *.def
 cargo xtask oracle <case>              # record golden output under Wine (through the launcher, D41)
 cargo xtask conformance [--gateway inproc|ring|both] [case...]   # run cases (`since` <= done milestone), diff with goldens; both gateways by default
 cargo xtask bench                      # ns per broker call under each gateway (needs guest-dlls, guest-progs)
+cargo xtask bench --check              # validate the M8a common-workload manifest
+cargo xtask bench --smoke              # common Windows protocol smoke, not a Wine/Proton comparison
 cargo run -p cli -- run --unsandboxed [--gateway=inproc] <exe>   # DLLs from the exe's directory, then target/guest/system32; ring by default
 cd fuzz && cargo fuzz run --debug-assertions nt_decode -- -max_total_time=600   # the RawCall decoders
 cargo run -p cli -- inspect <image>

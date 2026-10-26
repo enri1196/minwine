@@ -31,7 +31,7 @@ use nt_types::{Handle, NtStatus};
 
 use crate::handles::Entry;
 use crate::sync::{Engine, SyncBackend, SyncObject};
-use crate::{Access, Broker, CallCtx, Object};
+use crate::{Access, CallCtx, NtLayer, Object};
 
 /// Thread slots: the ring's (D64).
 pub const SLOTS: u32 = sys::ring::SLOTS;
@@ -200,7 +200,7 @@ pub(crate) fn process_affinity(processors: u32) -> u64 {
 }
 
 /// The thread behind `h` (`-2` is the caller), with `needed` access.
-fn thread_of(b: &Broker, ctx: &CallCtx, h: Handle, needed: u32) -> Result<Arc<ThreadObject>, NtStatus> {
+fn thread_of(b: &NtLayer, ctx: &CallCtx, h: Handle, needed: u32) -> Result<Arc<ThreadObject>, NtStatus> {
     match h {
         Handle::CURRENT_THREAD => b.threads.current(ctx),
         Handle::CURRENT_PROCESS => Err(NtStatus::OBJECT_TYPE_MISMATCH),
@@ -218,7 +218,7 @@ fn thread_of(b: &Broker, ctx: &CallCtx, h: Handle, needed: u32) -> Result<Arc<Th
 /// `MinwineCreateThread`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn create(
-    b: &mut Broker,
+    b: &mut NtLayer,
     handle_out: guest_mem::GuestPtr<Handle>,
     access: u32,
     attributes: u32,
@@ -289,7 +289,7 @@ impl StartOp {
 }
 
 /// `MinwineThreadStart(Teb)`: accepted once per thread.
-pub(crate) fn start(b: &mut Broker, ctx: &CallCtx, teb: u64) -> Result<StartOp, NtStatus> {
+pub(crate) fn start(b: &mut NtLayer, ctx: &CallCtx, teb: u64) -> Result<StartOp, NtStatus> {
     let t = b.threads.current(ctx).or_else(|_| {
         // A thread terminated before it ran still comes here, to learn so.
         b.threads.all.get(&ctx.tid).and_then(Weak::upgrade).filter(|t| t.state().killed).ok_or(NtStatus::ACCESS_DENIED)
@@ -306,7 +306,7 @@ pub(crate) fn start(b: &mut Broker, ctx: &CallCtx, teb: u64) -> Result<StartOp, 
 }
 
 /// The calling thread ends with `code` (D71).
-fn exit_current(b: &mut Broker, t: &Arc<ThreadObject>, code: u32) -> NtReply {
+fn exit_current(b: &mut NtLayer, t: &Arc<ThreadObject>, code: u32) -> NtReply {
     t.state().exit_code = Some(code);
     let _ = b.engine.set_event(&t.exited);
     b.engine.abandon(t.tid);
@@ -322,7 +322,7 @@ fn exit_current(b: &mut Broker, t: &Arc<ThreadObject>, code: u32) -> NtReply {
 /// `NtTerminateProcess(NULL, code)`: every thread but the caller ends now,
 /// as far as the broker is concerned (D72): their objects are signaled
 /// with `code`, their mutexes abandoned. The runtime parks them.
-pub(crate) fn end_others(b: &mut Broker, ctx: &CallCtx, code: u32) {
+pub(crate) fn end_others(b: &mut NtLayer, ctx: &CallCtx, code: u32) {
     let others: Vec<Arc<ThreadObject>> = b.threads.live.values().filter(|t| t.tid != ctx.tid).cloned().collect();
     for t in others {
         t.state().exit_code = Some(code);
@@ -333,7 +333,7 @@ pub(crate) fn end_others(b: &mut Broker, ctx: &CallCtx, code: u32) {
 }
 
 /// `NtTerminateThread`.
-pub(crate) fn terminate(b: &mut Broker, ctx: &CallCtx, h: Handle, code: u32) -> Result<NtReply, NtStatus> {
+pub(crate) fn terminate(b: &mut NtLayer, ctx: &CallCtx, h: Handle, code: u32) -> Result<NtReply, NtStatus> {
     let t = if h == Handle::NULL {
         // The current thread, unless it is the last one.
         let t = b.threads.current(ctx)?;
@@ -361,7 +361,7 @@ pub(crate) fn terminate(b: &mut Broker, ctx: &CallCtx, h: Handle, code: u32) -> 
 }
 
 /// A thread that never ran ends at its start gate with `code`.
-fn kill_unstarted(b: &mut Broker, t: &ThreadObject, code: u32) {
+fn kill_unstarted(b: &mut NtLayer, t: &ThreadObject, code: u32) {
     {
         let mut st = t.state();
         st.killed = true;
@@ -375,7 +375,7 @@ fn kill_unstarted(b: &mut Broker, t: &ThreadObject, code: u32) {
 /// Handle `h` to `t` never reached the guest. If it was the one
 /// `MinwineCreateThread` made, the runtime will not start the thread: it
 /// ends before it ran, or it would keep the process alive forever.
-pub(crate) fn orphaned(b: &mut Broker, t: &ThreadObject, h: Handle) {
+pub(crate) fn orphaned(b: &mut NtLayer, t: &ThreadObject, h: Handle) {
     let unstarted = {
         let st = t.state();
         st.create_handle == Some(h) && !st.start_called && st.exit_code.is_none()
@@ -388,7 +388,7 @@ pub(crate) fn orphaned(b: &mut Broker, t: &ThreadObject, h: Handle) {
 /// `NtResumeThread` and `NtSuspendThread`. Only a thread that has not run
 /// guest code yet can be suspended (plan §1): its start gate closes.
 pub(crate) fn suspend_resume(
-    b: &mut Broker,
+    b: &mut NtLayer,
     ctx: &CallCtx,
     h: Handle,
     resume: bool,
@@ -442,7 +442,7 @@ pub(crate) fn suspend_resume(
 
 /// `NtOpenThread`, by client id.
 pub(crate) fn open(
-    b: &mut Broker,
+    b: &mut NtLayer,
     handle_out: guest_mem::GuestPtr<Handle>,
     access: u32,
     object: &ObjectAttributes,
@@ -485,7 +485,7 @@ fn priority_of(increment: i32) -> i32 {
 /// (`STATUS_BUFFER_TOO_SMALL` with the needed length for a short name
 /// buffer).
 pub(crate) fn query(
-    b: &mut Broker,
+    b: &mut NtLayer,
     ctx: &CallCtx,
     h: Handle,
     class: u32,
@@ -557,7 +557,7 @@ pub(crate) fn query(
 /// `NtSetInformationThread`. The status of `ThreadIdealProcessor` is the
 /// previous ideal processor, as on Windows.
 pub(crate) fn set(
-    b: &mut Broker,
+    b: &mut NtLayer,
     ctx: &CallCtx,
     h: Handle,
     class: u32,

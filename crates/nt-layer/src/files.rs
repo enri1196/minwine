@@ -33,7 +33,7 @@ use nt_types::{Handle, NtStatus};
 
 use crate::handles::{DirEntry, DirScan, FileObject};
 use crate::vfs::{self, NtPath, Vfs};
-use crate::{Access, Broker, Object, StdStream, known_file_class};
+use crate::{Access, NtLayer, Object, StdStream, known_file_class};
 
 /// The outcome of a read that did not fail.
 #[derive(Debug)]
@@ -106,7 +106,7 @@ fn put(b: &mut [u8], off: usize, v: &[u8]) {
 
 /// Look up a handle for a file operation: pseudo-handles are processes or
 /// threads, not files.
-fn entry(b: &mut Broker, h: Handle) -> Result<&mut crate::handles::Entry, NtStatus> {
+fn entry(b: &mut NtLayer, h: Handle) -> Result<&mut crate::handles::Entry, NtStatus> {
     if h.is_pseudo() {
         return Err(NtStatus::OBJECT_TYPE_MISMATCH);
     }
@@ -114,7 +114,7 @@ fn entry(b: &mut Broker, h: Handle) -> Result<&mut crate::handles::Entry, NtStat
 }
 
 /// A file object and the access its handle grants.
-fn file_of(b: &mut Broker, h: Handle) -> Result<(Arc<FileObject>, Access), NtStatus> {
+fn file_of(b: &mut NtLayer, h: Handle) -> Result<(Arc<FileObject>, Access), NtStatus> {
     let e = entry(b, h)?;
     match &e.object {
         Object::File(f) => Ok((f.clone(), e.access)),
@@ -133,7 +133,12 @@ fn explicit_offset(byte_offset: Option<i64>) -> Result<Option<u64>, NtStatus> {
     }
 }
 
-pub(crate) fn read(b: &mut Broker, h: Handle, length: usize, byte_offset: Option<i64>) -> Result<ReadResult, NtStatus> {
+pub(crate) fn read(
+    b: &mut NtLayer,
+    h: Handle,
+    length: usize,
+    byte_offset: Option<i64>,
+) -> Result<ReadResult, NtStatus> {
     let (access, object) = entry(b, h).map(|e| (e.access, e.object.clone()))?;
     if !access.contains(Access::READ) {
         return Err(NtStatus::ACCESS_DENIED);
@@ -187,7 +192,7 @@ pub(crate) fn read(b: &mut Broker, h: Handle, length: usize, byte_offset: Option
     }
 }
 
-pub(crate) fn write(b: &mut Broker, h: Handle, data: &[u8], byte_offset: Option<i64>) -> Result<usize, NtStatus> {
+pub(crate) fn write(b: &mut NtLayer, h: Handle, data: &[u8], byte_offset: Option<i64>) -> Result<usize, NtStatus> {
     let (access, object) = entry(b, h).map(|e| (e.access, e.object.clone()))?;
     if !access.intersects(Access::WRITE) {
         return Err(NtStatus::ACCESS_DENIED);
@@ -348,7 +353,7 @@ fn query_size(class: u32) -> Result<usize, NtStatus> {
 /// `NtQueryInformationFile`. Returns the status (`STATUS_BUFFER_OVERFLOW`
 /// for a cut name) and the bytes for the guest's buffer at `buffer`.
 pub(crate) fn query_information(
-    b: &mut Broker,
+    b: &mut NtLayer,
     h: Handle,
     class: u32,
     length: u32,
@@ -414,12 +419,12 @@ pub(crate) fn query_information(
 
 /// What the host says about a std stream's fd: its metadata, if the fd is
 /// there and is a regular file or a device.
-fn std_meta(b: &Broker, s: StdStream) -> Option<std::fs::Metadata> {
+fn std_meta(b: &NtLayer, s: StdStream) -> Option<std::fs::Metadata> {
     b.streams.files[s as usize].as_ref()?.metadata().ok()
 }
 
 /// The device type a std stream reports.
-fn std_device(b: &Broker, s: StdStream) -> u32 {
+fn std_device(b: &NtLayer, s: StdStream) -> u32 {
     use std::os::unix::fs::FileTypeExt;
     match std_meta(b, s) {
         Some(m) if m.is_file() => device::DISK,
@@ -436,7 +441,7 @@ fn std_device(b: &Broker, s: StdStream) -> u32 {
 /// The information classes of a std stream: what Windows answers for a
 /// redirected handle of that kind. A regular file reports its size, times
 /// and position; pipes and devices report zeros.
-fn std_query(b: &Broker, s: StdStream, class: u32, granted: u32) -> Result<(NtStatus, Vec<u8>), NtStatus> {
+fn std_query(b: &NtLayer, s: StdStream, class: u32, granted: u32) -> Result<(NtStatus, Vec<u8>), NtStatus> {
     let meta = std_meta(b, s).filter(|m| m.is_file());
     let Some(m) = meta else { return device_query(class, granted) };
     let pos = || {
@@ -485,7 +490,7 @@ fn device_query(class: u32, granted: u32) -> Result<(NtStatus, Vec<u8>), NtStatu
 /// `NtSetInformationFile`: basic (times, read-only), rename, disposition,
 /// position, allocation and end of file.
 pub(crate) fn set_information(
-    b: &mut Broker,
+    b: &mut NtLayer,
     ctx: &crate::CallCtx,
     h: Handle,
     class: u32,
@@ -627,7 +632,7 @@ pub(crate) fn dispose(f: &FileObject, flags: u32) -> Result<(), NtStatus> {
 /// `FileRenameInformation`: a name with no separator stays in the same
 /// directory; otherwise it is relative to `root`, or an absolute NT path.
 fn rename(
-    b: &mut Broker,
+    b: &mut NtLayer,
     ctx: &crate::CallCtx,
     f: &Arc<FileObject>,
     root: Handle,
@@ -673,7 +678,7 @@ fn rename(
 
 /// `NtFlushBuffersFile`: data is written through to the host as it
 /// arrives, so flushing makes it durable (`fsync`), or flushes a stream.
-pub(crate) fn flush(b: &mut Broker, h: Handle) -> Result<(), NtStatus> {
+pub(crate) fn flush(b: &mut NtLayer, h: Handle) -> Result<(), NtStatus> {
     let e = entry(b, h)?;
     if !e.access.intersects(Access::WRITE) {
         return Err(NtStatus::ACCESS_DENIED);
@@ -691,7 +696,7 @@ pub(crate) fn flush(b: &mut Broker, h: Handle) -> Result<(), NtStatus> {
 /// `NtQueryVolumeInformationFile`. Files and directories are on the
 /// virtual C: volume; std streams and the null device are devices.
 pub(crate) fn query_volume(
-    b: &mut Broker,
+    b: &mut NtLayer,
     h: Handle,
     class: u32,
     length: u32,
@@ -811,7 +816,7 @@ fn dir_entry(class: u32, e: &DirEntry, id: u64, name: &[u8]) -> Vec<u8> {
 /// bytes for the guest's buffer.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn query_directory(
-    b: &mut Broker,
+    b: &mut NtLayer,
     h: Handle,
     class: u32,
     length: u32,
@@ -893,7 +898,7 @@ pub(crate) fn query_directory(
 /// would wait, which needs threads (M6): it fails closed.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn lock(
-    b: &mut Broker,
+    b: &mut NtLayer,
     h: Handle,
     offset: i64,
     length: i64,
@@ -927,7 +932,7 @@ pub(crate) fn lock(
 /// Reads and writes respect the byte-range locks, as on Windows: another
 /// file object's exclusive lock stops both, and a shared lock stops every
 /// write, the owner's too.
-fn check_locks(b: &Broker, f: &Arc<FileObject>, offset: u64, len: u64, write: bool) -> Result<(), NtStatus> {
+fn check_locks(b: &NtLayer, f: &Arc<FileObject>, offset: u64, len: u64, write: bool) -> Result<(), NtStatus> {
     if b.locks.is_empty() || len == 0 {
         return Ok(());
     }
@@ -948,7 +953,7 @@ fn check_locks(b: &Broker, f: &Arc<FileObject>, offset: u64, len: u64, write: bo
 pub const MAX_LOCKS: usize = 4096;
 
 /// `NtUnlockFile`: exactly the range a lock of this file object took.
-pub(crate) fn unlock(b: &mut Broker, h: Handle, offset: i64, length: i64, key: u32) -> Result<(), NtStatus> {
+pub(crate) fn unlock(b: &mut NtLayer, h: Handle, offset: i64, length: i64, key: u32) -> Result<(), NtStatus> {
     let (f, _) = file_of(b, h)?;
     let owner = Arc::as_ptr(&f) as usize;
     let (offset, len) = (offset as u64, length as u64);
@@ -963,7 +968,7 @@ pub(crate) fn unlock(b: &mut Broker, h: Handle, offset: i64, length: i64, key: u
 }
 
 /// The locks of a file object go when its last handle closes.
-pub(crate) fn release_locks(b: &mut Broker, f: &Arc<FileObject>) {
+pub(crate) fn release_locks(b: &mut NtLayer, f: &Arc<FileObject>) {
     let owner = Arc::as_ptr(f) as usize;
     let before = b.locks.len();
     b.locks.retain(|l| l.owner != owner);
@@ -973,7 +978,7 @@ pub(crate) fn release_locks(b: &mut Broker, f: &Arc<FileObject>) {
 }
 
 /// The metadata `NtQueryAttributesFile` reports for a path.
-pub(crate) fn path_attributes(b: &mut Broker, path: &NtPath, full: bool) -> Result<Vec<u8>, NtStatus> {
+pub(crate) fn path_attributes(b: &mut NtLayer, path: &NtPath, full: bool) -> Result<Vec<u8>, NtStatus> {
     let m = match path {
         NtPath::NullDevice => return Err(NtStatus::INVALID_DEVICE_REQUEST),
         NtPath::File { .. } => b.vfs.stat(path)?,

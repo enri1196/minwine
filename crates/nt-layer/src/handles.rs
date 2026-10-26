@@ -44,7 +44,7 @@ impl Access {
     }
 }
 
-/// The std streams the broker wraps (plan §4.4).
+/// The std streams the NT layer wraps (plan §4.4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StdStream {
     Stdin,

@@ -18,7 +18,7 @@ jobs:
       - name: Install the pinned Rust toolchain (rust-toolchain.toml)
         run: rustup toolchain install
       # fmt, clippy -D warnings, tests, check-lints, check-guest-unsafe,
-      # check-broker-deps, apiset-table --check (the loader's table is fresh),
+      # check-nt-layer-deps, apiset-table --check (the loader's table is fresh),
       # api-status --strict (includes "api/STATUS.md is up to date").
       - run: cargo xtask ci
 
@@ -42,6 +42,8 @@ jobs:
       - run: cargo xtask guest-dlls --release
       - run: cargo xtask check-guest-binaries
       - run: cargo xtask guest-progs
+      # Common Windows workload protocol only; no hosted-runner performance gate.
+      - run: cargo xtask bench --smoke
       # Runs the cases whose `since` milestone is implemented under
       # `minwine run --unsandboxed` and compares them with the committed
       # goldens (D34), under both gateways, which must agree (D66).

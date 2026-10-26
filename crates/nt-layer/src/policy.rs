@@ -1,4 +1,4 @@
-//! The policy hook (plan §4.4).
+//! Legacy policy hook, retained during the mechanical rename (D90).
 //!
 //! `check` runs before the handler, on the normalized request: file opens
 //! arrive with their canonical [`NtPath`] and requested access, never as
@@ -30,7 +30,7 @@ pub trait Policy: Send + std::fmt::Debug {
     fn check(&self, ctx: &CallCtx, req: &Request<'_>) -> Result<(), NtStatus>;
 }
 
-/// Allows every request. The starting point; tightened in M9 (hardening).
+/// Allows every request. The production policy during the M8a migration.
 #[derive(Debug, Default)]
 pub struct AllowAll;
 

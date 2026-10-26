@@ -148,7 +148,7 @@ struct Shared {
 }
 
 fn lock(s: &Shared) -> MutexGuard<'_, State> {
-    // A panic under the lock is a broker panic, which ends the guest (plan
+    // A panic under the lock is an NT-layer panic, which ends the guest (plan
     // §8, invariant 10); the state is only read on the way out.
     s.state.lock().unwrap_or_else(|p| p.into_inner())
 }

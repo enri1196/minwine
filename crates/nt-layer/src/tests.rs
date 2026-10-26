@@ -1,4 +1,4 @@
-//! Broker handler tests (plan §6.1). Requests come from the real decoder
+//! NT-layer handler tests (plan §6.1). Requests come from the real decoder
 //! over mock guest memory (`guest_mem::VecMemory`), and replies are copied
 //! out through it, so each test exercises decode, policy, handler and
 //! copy-out without native code. Every handler has malicious-argument
@@ -63,7 +63,7 @@ impl Drop for Dirs {
     }
 }
 
-/// The main thread of the process `Broker::new` makes (pid 8, tid 12).
+/// The main thread of the process `NtLayer::new` makes (pid 8, tid 12).
 const CTX: CallCtx = CallCtx { pid: 8, tid: 12 };
 const SYSTEM: SystemInfo = SystemInfo { number_of_processors: 4, physical_pages: 0x10_0000 };
 
@@ -76,7 +76,7 @@ const NAME: u64 = 0x23_0000;
 const RO: u64 = 0x24_0000; // a read-only region: VecMemory has none, so this is unmapped
 
 struct T {
-    b: Broker,
+    b: NtLayer,
     m: VecMemory,
     out: Capture,
     err: Capture,
@@ -92,7 +92,7 @@ impl T {
         let dirs = Dirs::new(name);
         let (out, err) = (Capture::default(), Capture::default());
         let streams = Streams::new(Box::new(stdin), Box::new(out.clone()), Box::new(err.clone()));
-        let b = Broker::new(Box::new(AllowAll), streams, dirs.vfs(), SYSTEM);
+        let b = NtLayer::new(Box::new(AllowAll), streams, dirs.vfs(), SYSTEM);
         let m = VecMemory::new();
         m.map(BUF, 0x1_0000).map(IOSB, 16).map(OUT, 16).map(OA, 0x100).map(NAME, 0x1000);
         T { b, m, out, err, _dirs: dirs }
@@ -697,7 +697,7 @@ impl Policy for DenyWritesAndWork {
 fn policy_runs_before_the_handler_on_normalized_paths() {
     let mut t = T::new("policy");
     let streams = Streams::new(Box::new(std::io::empty()), Box::new(t.out.clone()), Box::new(std::io::sink()));
-    t.b = Broker::new(Box::new(DenyWritesAndWork), streams, t._dirs.vfs(), SYSTEM);
+    t.b = NtLayer::new(Box::new(DenyWritesAndWork), streams, t._dirs.vfs(), SYSTEM);
     assert_eq!(t.write(STD_OUTPUT, b"x", None), NtStatus::ACCESS_DENIED);
     assert!(t.out.0.lock().unwrap().is_empty());
     // The policy sees `\??\C:\work\...` however the guest spelled it.

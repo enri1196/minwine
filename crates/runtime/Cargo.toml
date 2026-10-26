@@ -7,7 +7,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
-broker.workspace = true
+nt-layer.workspace = true
 gateway.workspace = true
 guest-mem.workspace = true
 loader.workspace = true

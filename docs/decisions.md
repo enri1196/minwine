@@ -1100,3 +1100,60 @@ Decided by the user after M7.
 - **Measuring "more complete".** Completeness is the pass count over a declared, versioned target set (`tests/targets/manifest.txt`, plan §5.2), in tiers (`console`, `win32`, `d3d11`, `d3d12`, `vulkan`), each entry with a scripted run and the Proton result as the bar. The first list is chosen with the user before M8a ends.
 - **Superseded.** The boundary parts of D1 (NT as a security boundary, W^X), D2's `ptrace_scope` requirement, D62 to D68 (the split, the ring, the benchmark of the ring) and D70 (ring spinning) describe M5 as built and stay as history; M8a removes what they describe. D69's sync engine and D71 to D88 stay, with their ring-slot details replaced in M8a.
 - **Rules out.** Reintroducing a broker process or any in-process trust boundary as a default or hidden mode; refusing a compatibility feature because it would weaken isolation.
+
+## D90. NT-layer naming and the mechanical M8a checkpoint (M8a)
+
+The user approved the implementation plan's recommended names: directory
+`crates/nt-layer`, Cargo package `nt-layer`, Rust import `nt_layer`, and main
+state type `NtLayer`. `gateway` remains the internal decode/dispatch/copy-out
+adapter. Its state-access helper is `with_nt_layer`; runtime construction is
+`runtime::nt_layer`.
+
+This first checkpoint is a rename, not the completed single-process pivot.
+The ring, bootstrap, thread slots, memory adapter, namespace and CLI options
+remain until their replacement checkpoints pass. `Class::Broker` remains an
+internal routing label; syscall names, numbers, argument layouts and guest
+behavior do not change. Existing D entries and completed M0–M7 descriptions
+remain historical records.
+
+`check-nt-layer-deps` replaces `check-broker-deps`. It retains the prohibition
+on production dependencies on `loader`, `pe` and `goblin` as a layering rule:
+NT object/file semantics do not need the PE parser or loader's API-set table.
+It is not an isolation or security boundary. Tests must exercise both direct
+and transitive forbidden dependencies so a renamed/missing root manifest
+cannot silently disable the check.
+
+The legacy `Policy` hook currently has `AllowAll` as its production
+implementation and a normalized-path denial test. It is retained unchanged
+in the mechanical checkpoint; removal of containment-only policy belongs in
+the namespace checkpoint. Handle access masks, sharing checks and NT argument
+validation remain required Windows semantics, independently of that hook.
+
+## D91. M8a benchmark scaffold and common-workload protocol (M8a)
+
+Benchmark orchestration moves to `xtask/src/bench.rs`. Until the transport
+checkpoint, plain `cargo xtask bench` retains the D68 historical benchmark,
+explicitly labelled as such; it is not a Wine/Proton comparison.
+
+`tests/bench/manifest.txt` declares stable workload ids and separates `ready`,
+`pending` and `deferred` workloads. A ready workload has a guest executable
+and a positive operation count. `printf` is deferred until M8b, not a zero
+timing. `bench --check` validates the manifest without requiring guest tools.
+`bench --smoke` runs ready workloads under minwine, validates their standard
+Windows imports, exit status and strict `MWBENCH 1` result records, and keeps
+stdout/stderr, commands, binary hashes and host/revision metadata. It uses
+release CLI builds and runner-owned directories, with a bounded launch.
+Smoke results are protocol/correctness evidence, not statistical comparisons.
+
+The first common workload batches `NtQueryInformationProcess` for the current
+process's basic information, checking the returned PEB and process id against
+the TEB on every iteration. Timings include these checks. It uses only Windows
+NT exports, not minwine-private calls; the same immutable PE artifact can run
+under all three engines. The record carries operation count, elapsed QPC
+ticks, frequency and a completed-work checksum. Zero/invalid durations,
+wrong work counts, extra output and malformed records fail validation.
+
+This does not select or approve Wine/Proton pins, launch/server lifecycle,
+statistical defaults or regression thresholds. Those decisions and real
+three-engine results remain M8a requirements. Target-set approval is separate
+and also remains open; no target results are inferred from benchmark smoke.

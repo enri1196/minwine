@@ -2,6 +2,7 @@
 
 mod apiref;
 mod apisets;
+mod bench;
 mod checks;
 mod conformance;
 mod coverage;
@@ -36,15 +37,17 @@ Builds
   conformance [--gateway inproc|ring|both] [--repeat N] [case...]
                                               run the cases under minwine (both gateways by default)
                                               and compare with the goldens
-  bench [--gateway inproc|ring|both]          ns per call of a trivial and a small-I/O broker call (D66)
+  bench [--gateway inproc|ring|both]          historical D68 transport benchmark (not a Wine/Proton comparison)
+  bench --check                              validate the common workload manifest (D91)
+  bench --smoke [--gateway inproc|ring|both]  validate ready common workloads under minwine, not a comparison
 
 Checks
   check-lints                                 unsafe-code lint levels of every crate
   check-guest-unsafe                          unsafe confinement in guest DLL sources
   check-guest-binaries                        imports/exports of built guest DLLs
-  check-broker-deps                           the broker cannot reach the loader or the PE parser
+  check-nt-layer-deps                         NT semantics do not depend on the loader or PE parser (D90)
   ci                                          fmt, clippy, tests, check-lints, check-guest-unsafe,
-                                              check-broker-deps, apiset-table --check, api-status --strict
+                                              check-nt-layer-deps, apiset-table --check, api-status --strict
 ";
 
 fn report(errs: Vec<String>, what: &str) -> Result<()> {
@@ -131,7 +134,8 @@ fn ci() -> Result<()> {
     c(&["test", "--workspace"])?;
     report(checks::lints(&root), "check-lints")?;
     report(checks::guest_unsafe(&root), "check-guest-unsafe")?;
-    report(checks::broker_deps(&root), "check-broker-deps")?;
+    report(checks::nt_layer_deps(&root), "check-nt-layer-deps")?;
+    bench::check(&root)?;
     apisets::check(&root)?;
     api_status(vec!["--strict".into()])
 }
@@ -177,15 +181,30 @@ fn main() -> ExitCode {
             g.and_then(|g| repeat.and_then(|r| conformance::run(&root, g, r, &args)))
         }
         "bench" => {
-            let g = take_value(&mut args, "--gateway")
-                .map_or(Ok(conformance::Gateways::Both), |g| conformance::Gateways::parse(&g));
-            g.and_then(|g| no_more(&args).and_then(|()| conformance::bench(&root, g)))
+            let check = take_flag(&mut args, "--check");
+            let smoke = take_flag(&mut args, "--smoke");
+            if check {
+                if smoke {
+                    Err("bench --check and --smoke are separate modes".into())
+                } else {
+                    no_more(&args).and_then(|()| bench::check(&root))
+                }
+            } else {
+                let g = take_value(&mut args, "--gateway")
+                    .map_or(Ok(conformance::Gateways::Both), |g| conformance::Gateways::parse(&g));
+                g.and_then(|g| {
+                    no_more(&args)
+                        .and_then(|()| if smoke { bench::smoke(&root, g) } else { bench::historical(&root, g) })
+                })
+            }
         }
         "apiset-table" => {
             let check = take_flag(&mut args, "--check");
             no_more(&args).and_then(|()| if check { apisets::check(&root) } else { apisets::write(&root) })
         }
-        "check-broker-deps" => no_more(&args).and_then(|()| report(checks::broker_deps(&root), "check-broker-deps")),
+        "check-nt-layer-deps" => {
+            no_more(&args).and_then(|()| report(checks::nt_layer_deps(&root), "check-nt-layer-deps"))
+        }
         "check-lints" => no_more(&args).and_then(|()| report(checks::lints(&root), "check-lints")),
         "check-guest-unsafe" => no_more(&args).and_then(|()| report(checks::guest_unsafe(&root), "check-guest-unsafe")),
         "check-guest-binaries" => {

@@ -1,5 +1,10 @@
 # Escape suite (plan M9)
 
+**Historical proposal, withdrawn by D89.** There is no planned escape suite
+or internal isolation mode. The old proposal below is retained as history;
+bad-argument correctness tests remain in `crates/nt-abi/src/tests.rs` and
+`crates/nt-layer/src/tests.rs`. It is not an M8a acceptance requirement.
+
 Hostile guest programs. Every one must fail closed: the guest is
 terminated or receives an error status, the broker is unaffected, and the
 harness confirms no host file outside the sandbox root was touched.

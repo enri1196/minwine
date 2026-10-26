@@ -5,10 +5,10 @@
 use std::io::Write;
 use std::path::PathBuf;
 
-use broker::{AllowAll, Broker, Roots, Streams, SystemInfo, Vfs};
 use gateway::InProcessGateway;
 use guest_mem::GuestMemoryExt;
 use nt_abi::Limits;
+use nt_layer::{AllowAll, NtLayer, Roots, Streams, SystemInfo, Vfs};
 use nt_types::layout::{GUEST_END, GUEST_START};
 
 use super::*;
@@ -63,7 +63,7 @@ impl T {
         let out = Capture::default();
         let streams = Streams::new(Box::new(std::io::empty()), Box::new(out.clone()), Box::new(std::io::sink()));
         let b =
-            Broker::new(Box::new(AllowAll), streams, vfs, SystemInfo { number_of_processors: 1, physical_pages: 1 });
+            NtLayer::new(Box::new(AllowAll), streams, vfs, SystemInfo { number_of_processors: 1, physical_pages: 1 });
         let gw = Arc::new(InProcessGateway::new(b, mem.clone(), Limits::default()));
         let rt = Runtime::new(vm, gw, mem.clone(), CallCtx { pid: 1, tid: 1 });
         let page = rt

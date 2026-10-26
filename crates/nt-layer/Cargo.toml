@@ -1,6 +1,6 @@
 [package]
-name = "broker"
-description = "The trusted side: handle table, objects, policy, virtual FS and NT semantics."
+name = "nt-layer"
+description = "NT handle table, objects, synchronization, virtual FS and request semantics."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

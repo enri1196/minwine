@@ -34,12 +34,12 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
-use broker::{AllowAll, Broker, Roots, Streams, SystemInfo, Vfs};
 use gateway::ring::{Bootstrap, MAIN_SLOT};
 use gateway::{CallCtx, Completion, Gateways, InProcessGateway, InProcessGateways};
 use guest_mem::{GuestMemory, ProcessVmMemory};
 use loader::LoadError;
 use nt_abi::Limits;
+use nt_layer::{AllowAll, NtLayer, Roots, Streams, SystemInfo, Vfs};
 use nt_types::layout::{GUEST_END, GUEST_START};
 use nt_types::{Handle, NtStatus, RawCall, Sysno};
 use sys::entry::GuestReturn;
@@ -233,23 +233,23 @@ pub fn claim_guest_range() -> Result<Arc<Mutex<Vm<LinuxHost>>>, RunError> {
     Ok(Arc::new(Mutex::new(Vm::new(LinuxHost::new(), GUEST_START, GUEST_END))))
 }
 
-/// The broker for `cfg`: the virtual FS over its directories, the host's
+/// The NT layer for `cfg`: the virtual FS over its directories, the host's
 /// std streams, and a fresh process cookie (D65).
-pub fn broker(cfg: &RunConfig, number_of_processors: u32) -> Result<Broker, RunError> {
+pub fn nt_layer(cfg: &RunConfig, number_of_processors: u32) -> Result<NtLayer, RunError> {
     let roots = Roots { system32: &cfg.system32, app: &cfg.app_dir, work: &cfg.work_dir };
     let vfs = Vfs::new(&roots).map_err(host_err("opening the virtual file system"))?;
     let system = SystemInfo { number_of_processors, physical_pages: SystemInfo::DEFAULT_PHYSICAL_PAGES };
-    let mut broker = Broker::new(Box::new(AllowAll), Streams::host(), vfs, system);
-    broker.set_cookie(random_u32());
-    Ok(broker)
+    let mut nt_layer = NtLayer::new(Box::new(AllowAll), Streams::host(), vfs, system);
+    nt_layer.set_cookie(random_u32());
+    Ok(nt_layer)
 }
 
 /// What the broker tells the runtime before it starts (D65): no host
 /// paths.
-pub fn bootstrap(cfg: &RunConfig, broker: &Broker, number_of_processors: u32) -> Bootstrap {
+pub fn bootstrap(cfg: &RunConfig, nt_layer: &NtLayer, number_of_processors: u32) -> Bootstrap {
     Bootstrap {
-        process_id: broker.process_id() as u32,
-        main_thread_id: broker.main_thread_id() as u32,
+        process_id: nt_layer.process_id() as u32,
+        main_thread_id: nt_layer.main_thread_id() as u32,
         number_of_processors,
         file_name: cfg.file_name.clone(),
         args: cfg.args.clone(),
@@ -263,12 +263,12 @@ pub fn bootstrap(cfg: &RunConfig, broker: &Broker, number_of_processors: u32) ->
 pub fn run(cfg: RunConfig) -> Result<u32, RunError> {
     let vm = claim_guest_range()?;
     let nproc = number_of_processors();
-    let broker = broker(&cfg, nproc)?;
-    let boot = Bootstrap::decode(&bootstrap(&cfg, &broker, nproc).encode())
+    let nt_layer = nt_layer(&cfg, nproc)?;
+    let boot = Bootstrap::decode(&bootstrap(&cfg, &nt_layer, nproc).encode())
         .map_err(|err| RunError::Host { what: "the bootstrap data", err })?;
     let mem: Arc<dyn GuestMemory> =
         Arc::new(ProcessVmMemory::with_regions(std::process::id(), Arc::new(VmRegions(vm.clone()))));
-    let gw = Arc::new(InProcessGateway::new(broker, mem, Limits::default()));
+    let gw = Arc::new(InProcessGateway::new(nt_layer, mem, Limits::default()));
     run_guest(&boot, vm, Arc::new(InProcessGateways(gw)))
 }
 

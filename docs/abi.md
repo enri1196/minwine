@@ -5,6 +5,11 @@ ABI break: update this file and `docs/decisions.md` in the same change.
 `crates/nt-types` is the source of truth for the values; this file explains
 them.
 
+**M8a migration:** the host `broker` crate/state have been renamed to
+`nt-layer` / `NtLayer` (D90). This mechanical checkpoint does not change
+the guest ABI below: `Broker` is still an internal syscall routing label,
+and the ring/bootstrap remain until their replacement checkpoint passes.
+
 ## Syscall numbers
 
 Our own numbers (`nt_types::SYSCALLS`), unrelated to Windows' per-build

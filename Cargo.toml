@@ -28,7 +28,7 @@ nt-abi = { path = "crates/nt-abi" }
 guest-mem = { path = "crates/guest-mem" }
 pe = { path = "crates/pe" }
 rtl = { path = "crates/rtl" }
-broker = { path = "crates/broker" }
+nt-layer = { path = "crates/nt-layer" }
 gateway = { path = "crates/gateway" }
 loader = { path = "crates/loader" }
 runtime = { path = "crates/runtime" }

@@ -24,7 +24,7 @@ use nt_types::{Handle, NtStatus};
 
 use crate::handles::Entry;
 use crate::sync::{SyncBackend, SyncError, SyncObject, Timeout, Woken};
-use crate::{Access, Broker, CallCtx, Object, vfs};
+use crate::{Access, CallCtx, NtLayer, Object, vfs};
 
 /// An event, mutex or semaphore, as handles see it.
 #[derive(Debug)]
@@ -80,7 +80,7 @@ pub(crate) fn mapping(kind: SyncKind) -> &'static Mapping {
 
 /// The NT name of a named object: `None` for an unnamed one (no name, or
 /// an empty one).
-fn object_name(b: &Broker, oa: &ObjectAttributes) -> Result<Option<String>, NtStatus> {
+fn object_name(b: &NtLayer, oa: &ObjectAttributes) -> Result<Option<String>, NtStatus> {
     if oa.attributes & !OBJ_VALID_ATTRIBUTES != 0 {
         return Err(NtStatus::INVALID_PARAMETER);
     }
@@ -122,7 +122,7 @@ fn new_entry(object: Object, access: u32, attributes: u32) -> Entry {
 
 /// `NtCreateEvent`, `NtCreateMutant`, `NtCreateSemaphore`.
 pub(crate) fn create(
-    b: &mut Broker,
+    b: &mut NtLayer,
     ctx: &CallCtx,
     kind: SyncKind,
     handle_out: guest_mem::GuestPtr<Handle>,
@@ -180,7 +180,7 @@ pub(crate) fn create(
 
 /// `NtOpenEvent`, `NtOpenMutant`, `NtOpenSemaphore`.
 pub(crate) fn open(
-    b: &mut Broker,
+    b: &mut NtLayer,
     kind: SyncKind,
     handle_out: guest_mem::GuestPtr<Handle>,
     access: u32,
@@ -198,7 +198,7 @@ pub(crate) fn open(
 }
 
 /// The object behind `h`, which must be of `kind`, with `needed` access.
-fn sync_of(b: &Broker, h: Handle, kind: SyncKind, needed: u32) -> Result<Arc<SyncHandle>, NtStatus> {
+fn sync_of(b: &NtLayer, h: Handle, kind: SyncKind, needed: u32) -> Result<Arc<SyncHandle>, NtStatus> {
     if h.is_pseudo() {
         return Err(NtStatus::OBJECT_TYPE_MISMATCH);
     }
@@ -224,7 +224,7 @@ fn previous(status: NtStatus, out: Option<guest_mem::GuestPtr<u32>>, v: i32) -> 
 
 /// `NtSetEvent` and friends.
 pub(crate) fn event_op(
-    b: &mut Broker,
+    b: &mut NtLayer,
     op: EventOp,
     h: Handle,
     out: Option<guest_mem::GuestPtr<u32>>,
@@ -247,7 +247,7 @@ fn mutant_count(recursion: u32) -> i32 {
 
 /// `NtReleaseMutant`: only the owner may.
 pub(crate) fn release_mutant(
-    b: &mut Broker,
+    b: &mut NtLayer,
     ctx: &CallCtx,
     h: Handle,
     out: Option<guest_mem::GuestPtr<u32>>,
@@ -257,14 +257,14 @@ pub(crate) fn release_mutant(
     Ok(previous(NtStatus::SUCCESS, out, mutant_count(prev)))
 }
 
-fn signal_mutant(b: &Broker, ctx: &CallCtx, s: &SyncHandle) -> Result<u32, NtStatus> {
+fn signal_mutant(b: &NtLayer, ctx: &CallCtx, s: &SyncHandle) -> Result<u32, NtStatus> {
     b.engine.unlock_mutex(&s.obj, ctx.tid).map_err(|e| match e {
         SyncError::NotOwner => NtStatus::MUTANT_NOT_OWNED,
         _ => NtStatus::INVALID_PARAMETER,
     })
 }
 
-fn signal_semaphore(b: &Broker, s: &SyncHandle, count: i32) -> Result<u32, NtStatus> {
+fn signal_semaphore(b: &NtLayer, s: &SyncHandle, count: i32) -> Result<u32, NtStatus> {
     if count <= 0 {
         return Err(NtStatus::INVALID_PARAMETER);
     }
@@ -276,7 +276,7 @@ fn signal_semaphore(b: &Broker, s: &SyncHandle, count: i32) -> Result<u32, NtSta
 
 /// `NtReleaseSemaphore`.
 pub(crate) fn release_semaphore(
-    b: &mut Broker,
+    b: &mut NtLayer,
     h: Handle,
     count: i32,
     out: Option<guest_mem::GuestPtr<u32>>,
@@ -289,7 +289,7 @@ pub(crate) fn release_semaphore(
 /// `NtQueryEvent`, `NtQueryMutant`, `NtQuerySemaphore`: the data for the
 /// buffer.
 pub(crate) fn query(
-    b: &mut Broker,
+    b: &mut NtLayer,
     ctx: &CallCtx,
     kind: SyncKind,
     h: Handle,
@@ -343,7 +343,7 @@ pub(crate) fn query(
 }
 
 /// The engine object a wait on `h` waits for. Needs `SYNCHRONIZE`.
-fn waitable(b: &Broker, ctx: &CallCtx, h: Handle) -> Result<SyncObject, NtStatus> {
+fn waitable(b: &NtLayer, ctx: &CallCtx, h: Handle) -> Result<SyncObject, NtStatus> {
     match h {
         Handle::CURRENT_PROCESS => return Ok(b.process_event.clone()),
         Handle::CURRENT_THREAD => return b.threads.current(ctx).map(|t| t.exited.clone()),
@@ -400,7 +400,7 @@ impl WaitOp {
 /// `NtWaitForSingleObject` and `NtWaitForMultipleObjects`: resolve the
 /// handles now, wait later.
 pub(crate) fn wait(
-    b: &Broker,
+    b: &NtLayer,
     ctx: &CallCtx,
     handles: &[Handle],
     all: bool,
@@ -416,7 +416,7 @@ pub(crate) fn wait(
 /// `NtSignalAndWaitForSingleObject`: signal one object (an event is set, a
 /// semaphore released once, a mutex released), then wait for the other.
 pub(crate) fn signal_and_wait(
-    b: &mut Broker,
+    b: &mut NtLayer,
     ctx: &CallCtx,
     signal: Handle,
     wait_on: Handle,

@@ -12,7 +12,7 @@ use nt_types::memory::{
 };
 use nt_types::{Handle, NtStatus};
 
-use crate::{Broker, Object};
+use crate::{NtLayer, Object};
 
 /// One past the last `PROCESSINFOCLASS`/`SYSTEM_INFORMATION_CLASS` value
 /// treated as known: valid classes we do not implement fail with
@@ -33,7 +33,7 @@ fn affinity_mask(processors: u32) -> u64 {
     if processors >= 64 { u64::MAX } else { (1u64 << processors.max(1)) - 1 }
 }
 
-pub(crate) fn query_process(b: &Broker, h: Handle, class: u32, length: u32, buffer: u64) -> Result<Vec<u8>, NtStatus> {
+pub(crate) fn query_process(b: &NtLayer, h: Handle, class: u32, length: u32, buffer: u64) -> Result<Vec<u8>, NtStatus> {
     if h != Handle::CURRENT_PROCESS {
         // Only the current process exists: a thread or a file is the wrong
         // type, anything else invalid.
@@ -75,7 +75,7 @@ pub(crate) fn query_process(b: &Broker, h: Handle, class: u32, length: u32, buff
     Ok(out)
 }
 
-pub(crate) fn query_system(b: &Broker, class: u32, length: u32, buffer: u64) -> Result<Vec<u8>, NtStatus> {
+pub(crate) fn query_system(b: &NtLayer, class: u32, length: u32, buffer: u64) -> Result<Vec<u8>, NtStatus> {
     match class {
         SYSTEM_BASIC_INFORMATION => {}
         SYSTEM_PROCESSOR_INFORMATION => {
