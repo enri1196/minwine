@@ -275,9 +275,9 @@ pub(crate) mod tests {
 
     pub(crate) fn run_with(at: u64, code: &[u8], gs: u64, arg: u64) -> GuestReturn {
         crate::mm::tests::claim();
-        let pid = std::process::id();
+        let _alt = crate::signals::install_fault_handlers().unwrap();
         map_fixed_noreplace(at, 0x1000, Prot::RW).unwrap();
-        crate::process_vm::write(pid, at, code).unwrap();
+        crate::guest_copy::GuestAccess::new().unwrap().write(at, code).unwrap();
         protect(at, 0x1000, Prot::RX).unwrap();
         let stack = at + 0x1_0000;
         map_fixed_noreplace(stack, 0x1_0000, Prot::RW).unwrap();
@@ -304,9 +304,9 @@ pub(crate) mod tests {
         let code = [0x48, 0x8D, 0x04, 0x51, 0x4C, 0x01, 0xC0, 0xC3];
         crate::mm::tests::claim();
         let (at, stack) = (0x2100_0040_0000, 0x2100_0041_0000);
-        let pid = std::process::id();
+        let _alt = crate::signals::install_fault_handlers().unwrap();
         map_fixed_noreplace(at, 0x1000, Prot::RW).unwrap();
-        crate::process_vm::write(pid, at, &code).unwrap();
+        crate::guest_copy::GuestAccess::new().unwrap().write(at, &code).unwrap();
         protect(at, 0x1000, Prot::RX).unwrap();
         map_fixed_noreplace(stack, 0x1_0000, Prot::RW).unwrap();
         let r = std::thread::spawn(move || enter_guest(at, stack + 0x1_0000, [100, 10, 1]).unwrap()).join().unwrap();
@@ -333,7 +333,10 @@ pub(crate) mod tests {
         crate::mm::tests::claim();
         let teb = 0x2100_0020_0000;
         map_fixed_noreplace(teb, 0x1000, Prot::RW).unwrap();
-        crate::process_vm::write(std::process::id(), teb + 0x30, &0xABCD_u64.to_le_bytes()).unwrap();
+        {
+            let _alt = crate::signals::install_fault_handlers().unwrap();
+            crate::guest_copy::GuestAccess::new().unwrap().write(teb + 0x30, &0xABCD_u64.to_le_bytes()).unwrap();
+        }
         // mov rax, gs:[0x30]; ret
         let code = [0x65, 0x48, 0x8B, 0x04, 0x25, 0x30, 0x00, 0x00, 0x00, 0xC3];
         assert_eq!(run(0x2100_0030_0000, &code, teb, 0), 0xABCD);

@@ -1,13 +1,11 @@
-//! Access to guest memory from the broker side (plan §4.3).
+//! Byte copies for NT argument decoding and runtime access (plan §4.3).
 //!
-//! The broker never dereferences guest pointers. It copies bytes in and out
-//! through [`GuestMemory`], so a bad pointer becomes `STATUS_ACCESS_VIOLATION`
-//! instead of a host crash, and the same broker code works in-process and
-//! after the process split.
+//! Handlers copy through [`GuestMemory`], so bad pointers become errors rather
+//! than host faults. No Rust references to guest storage are exposed.
 //!
-//! - [`VecMemory`]: mock used by every broker unit test (no native code).
-//! - [`ProcessVmMemory`]: the single production implementation, built on
-//!   `process_vm_readv`/`process_vm_writev` against a pid.
+//! - [`VecMemory`]: mock used by NT unit tests (no native code).
+//! - [`DirectMemory`]: guarded local access via `sys` (D92).
+//! - [`ProcessVmMemory`]: transitional remote adapter for the legacy ring.
 
 use std::marker::PhantomData;
 use std::ops::Range;
@@ -34,7 +32,8 @@ impl From<MemError> for NtStatus {
 /// Byte-level access to the address space of one guest process.
 ///
 /// Implementations must be all-or-nothing from the caller's point of view: a
-/// partial read or write is reported as [`MemError::Fault`].
+/// partial read or write is reported as [`MemError::Fault`]. This does not
+/// promise rollback: a failed copy may already have changed a prefix.
 pub trait GuestMemory: Send + Sync {
     fn read(&self, addr: u64, buf: &mut [u8]) -> Result<(), MemError>;
     fn write(&self, addr: u64, data: &[u8]) -> Result<(), MemError>;
@@ -178,7 +177,7 @@ impl GuestMemory for VecMemory {
     }
 }
 
-/// The guest regions a phase-1 [`ProcessVmMemory`] may touch. The VA
+/// The guest regions a legacy [`ProcessVmMemory`] may touch. The VA
 /// manager's reservations change while the guest runs, so the set is
 /// consulted on every access (plan §4.3).
 pub trait GuestRegions: Send + Sync + std::fmt::Debug {
@@ -206,7 +205,7 @@ impl GuestRegions for Vec<Range<u64>> {
     }
 }
 
-/// Production guest memory: `process_vm_readv`/`process_vm_writev` against a
+/// Transitional remote guest memory: `process_vm_readv`/`process_vm_writev` against a
 /// pid. In phase 1 the pid is our own and `regions` restricts access to the
 /// guest ranges recorded by the VA manager, so a guest pointer into host
 /// memory fails exactly as an unmapped pointer will after the split.
@@ -214,6 +213,35 @@ impl GuestRegions for Vec<Range<u64>> {
 pub struct ProcessVmMemory {
     pid: u32,
     regions: Option<Arc<dyn GuestRegions>>,
+}
+
+/// Production local memory (D92). Construction requires the `sys::mm` guest
+/// claim. Each accessing thread must keep a `sys::signals::AltStack` guard
+/// alive; nonempty copies without that setup fail instead of touching memory.
+#[derive(Clone, Copy, Debug)]
+pub struct DirectMemory(sys::guest_copy::GuestAccess);
+
+impl DirectMemory {
+    pub fn new() -> Result<Self, sys::guest_copy::CopyError> {
+        sys::guest_copy::GuestAccess::new().map(Self)
+    }
+
+    fn error(addr: u64, len: usize, e: sys::guest_copy::CopyError) -> MemError {
+        match e {
+            sys::guest_copy::CopyError::Overflow => MemError::Overflow,
+            _ => MemError::Fault { addr, len: len as u64 },
+        }
+    }
+}
+
+impl GuestMemory for DirectMemory {
+    fn read(&self, addr: u64, buf: &mut [u8]) -> Result<(), MemError> {
+        self.0.read(addr, buf).map_err(|e| Self::error(addr, buf.len(), e))
+    }
+
+    fn write(&self, addr: u64, data: &[u8]) -> Result<(), MemError> {
+        self.0.write(addr, data).map_err(|e| Self::error(addr, data.len(), e))
+    }
 }
 
 impl ProcessVmMemory {

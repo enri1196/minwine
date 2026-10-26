@@ -344,9 +344,9 @@ mod tests {
     /// (or no gate).
     fn run(at: u64, arg: u64, dispatch: Option<fn(u64) -> GateResult>) -> GuestReturn {
         crate::mm::tests::claim();
-        let pid = std::process::id();
+        let _alt = crate::signals::install_fault_handlers().unwrap();
         map_fixed_noreplace(at, 0x1000, Prot::RW).unwrap();
-        crate::process_vm::write(pid, at, &caller(gate_entry_address())).unwrap();
+        crate::guest_copy::GuestAccess::new().unwrap().write(at, &caller(gate_entry_address())).unwrap();
         protect(at, 0x1000, Prot::RX).unwrap();
         let stack = at + 0x1_0000;
         map_fixed_noreplace(stack, 0x1_0000, Prot::RW).unwrap();
@@ -420,10 +420,10 @@ mod tests {
 
     fn run_nested(arg: u64) -> GuestReturn {
         crate::mm::tests::claim();
-        let pid = std::process::id();
+        let _alt = crate::signals::install_fault_handlers().unwrap();
         for at in [NEST_OUTER, NEST_INNER] {
             map_fixed_noreplace(at, 0x1000, Prot::RW).unwrap();
-            crate::process_vm::write(pid, at, &caller(gate_entry_address())).unwrap();
+            crate::guest_copy::GuestAccess::new().unwrap().write(at, &caller(gate_entry_address())).unwrap();
             protect(at, 0x1000, Prot::RX).unwrap();
         }
         let stack = NEST_OUTER + 0x1_0000;
@@ -470,9 +470,9 @@ mod tests {
     fn an_exit_restores_the_hosts_callee_saved_registers() {
         crate::mm::tests::claim();
         let (at, stack) = (0x2200_0070_0000u64, 0x2200_0071_0000u64);
-        let pid = std::process::id();
+        let _alt = crate::signals::install_fault_handlers().unwrap();
         map_fixed_noreplace(at, 0x1000, Prot::RW).unwrap();
-        crate::process_vm::write(pid, at, &clobber_then_exit(gate_entry_address())).unwrap();
+        crate::guest_copy::GuestAccess::new().unwrap().write(at, &clobber_then_exit(gate_entry_address())).unwrap();
         protect(at, 0x1000, Prot::RX).unwrap();
         map_fixed_noreplace(stack, 0x1_0000, Prot::RW).unwrap();
         let regs = std::thread::spawn(move || {

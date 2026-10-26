@@ -11,6 +11,8 @@
 //! `sigreturn` to the dispatcher with RSP at the frame. Guest handlers
 //! never run on the alternate stack.
 //!
+//! The one host-code exception is a guarded guest-copy fault (D92), recovered
+//! before arming/parking checks. Nested SEH delivery is still always fatal.
 //! Everything else is fatal, with the exception's code as the exit status:
 //! a fault in host code, a fault while delivering (a bad guest stack), a
 //! fault in the thread's guard page (stack overflow), `__fastfail`, and any
@@ -18,7 +20,7 @@
 //! message to stderr, or in the guest child (M5) stores it in the ring's
 //! exit record for the broker to print (D66, [`set_exit_record`]).
 //!
-//! A thread asked to park (D72) that faults parks instead.
+//! A thread asked to park (D72) that faults outside a guarded copy parks instead.
 //!
 //! The handler is async-signal-safe: no allocation and no locks; it reads
 //! thread-locals, writes memory, and calls only `write(2)`, `_exit(2)` and,
@@ -178,6 +180,12 @@ thread_local! {
     static GUARD: Cell<(u64, u64)> = const { Cell::new((0, 0)) };
     /// Set while the handler writes an exception frame.
     static DELIVERING: Cell<Option<First>> = const { Cell::new(None) };
+    /// The thread owns a live alternate stack and all handlers are installed.
+    static COPY_READY: Cell<bool> = const { Cell::new(false) };
+}
+
+pub(crate) fn copy_ready() -> bool {
+    COPY_READY.with(Cell::get)
 }
 
 /// The current thread delivers faults in guest code to the guest. Dropping
@@ -613,6 +621,14 @@ extern "C" fn on_fault(sig: i32, info: *mut core::ffi::c_void, uc: *mut core::ff
     if let Some(first) = DELIVERING.with(Cell::get) {
         fatal(first.sig, first.code, first.rip, first.addr, b"nested fault");
     }
+    if let Some(recovery) = crate::guest_copy::recovery(sig, si_code, addr, rip, g[reg::RDI], g[reg::RSI], g[reg::RCX])
+    {
+        // SAFETY: the kernel supplied the writable register array; only RIP
+        // changes. Sigreturn resumes the assembly recovery/return, so the
+        // caller can clear active TLS and release locks before parking.
+        unsafe { uc.wrapping_add(UC_GREGS + 8 * reg::RIP).cast::<u64>().write_unaligned(recovery) };
+        return;
+    }
     if crate::park::park_requested() {
         crate::park::park_now();
     }
@@ -704,10 +720,12 @@ extern "C" fn on_fault(sig: i32, info: *mut core::ffi::c_void, uc: *mut core::ff
 pub struct AltStack {
     /// Unmapped when this value drops, after `drop` has disabled it.
     _stack: HostStack,
+    _not_send: PhantomData<*const ()>,
 }
 
 impl Drop for AltStack {
     fn drop(&mut self) {
+        COPY_READY.with(|s| s.set(false));
         let ss = StackT { sp: core::ptr::null_mut(), flags: SS_DISABLE, size: 0 };
         // SAFETY: `ss` is a valid `stack_t`; disabling the alternate stack
         // has no other effect. The mapping is unmapped only afterwards.
@@ -717,8 +735,22 @@ impl Drop for AltStack {
 
 /// Give the current thread an alternate signal stack and install the fault
 /// handlers for the process. Keep the returned [`AltStack`] alive while
-/// guest code runs on this thread.
+/// guest code or guarded guest-memory copies run on this thread. The guard
+/// cannot be transferred to another thread, and nested installations fail.
 pub fn install_fault_handlers() -> io::Result<AltStack> {
+    if copy_ready() {
+        return Err(io::Error::other("this thread already has fault handlers and an alternate stack"));
+    }
+    crate::guest_copy::prepare();
+    DISPATCHER.with(|s| {
+        let _ = s.get();
+    });
+    GUARD.with(|s| {
+        let _ = s.get();
+    });
+    DELIVERING.with(|s| {
+        let _ = s.get();
+    });
     let stack = HostStack::new(ALT_STACK_SIZE)?;
     let ss = StackT { sp: stack.limit() as *mut _, flags: 0, size: (stack.top() - stack.limit()) as usize };
     // SAFETY: `ss` describes `stack`, a writable mapping owned by the
@@ -728,7 +760,7 @@ pub fn install_fault_handlers() -> io::Result<AltStack> {
     if r != 0 {
         return Err(io::Error::last_os_error());
     }
-    let alt = AltStack { _stack: stack };
+    let alt = AltStack { _stack: stack, _not_send: PhantomData };
     let handler: extern "C" fn(i32, *mut core::ffi::c_void, *mut core::ffi::c_void) = on_fault;
     let act = SigAction {
         handler: handler as usize,
@@ -745,8 +777,9 @@ pub fn install_fault_handlers() -> io::Result<AltStack> {
             return Err(io::Error::last_os_error());
         }
     }
+    COPY_READY.with(|s| s.set(true));
     Ok(alt)
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

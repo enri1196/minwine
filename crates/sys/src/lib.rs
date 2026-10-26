@@ -4,8 +4,9 @@
 //! performs a single unsafe operation (enforced by clippy).
 //!
 //! Present:
-//! - [`process_vm`]: safe wrappers over `process_vm_readv`/`process_vm_writev`,
-//!   used by `guest-mem::ProcessVmMemory` (plan §4.3).
+//! - [`guest_copy`]: claimed-range direct copies with narrowly scoped signal
+//!   recovery (M8a, D92). The safe adapter lives in `guest-mem`.
+//! - [`process_vm`]: transitional remote copies for the legacy ring only.
 //! - [`mm`]: the guest range claim, `mmap`/`mprotect`/`munmap` with
 //!   `MAP_FIXED_NOREPLACE` inside it, and host stacks (M2).
 //! - [`thread`]: `arch_prctl(ARCH_SET_GS)` and `gettid` (M2).
@@ -24,8 +25,7 @@
 //! - [`futex`]: process-private futexes for thread parking (M6, D73).
 //! - [`park`]: parking guest threads at process exit (M6, D72).
 //!
-//! Planned, by milestone (plan §5):
-//! - M9: `seccomp`, `sud` (Syscall User Dispatch), `rlimit`, `namespaces`.
+//! No replacement sandbox is planned (D89).
 
 #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
 compile_error!("minwine runs on Linux x86-64 only (plan §1, host requirements)");
@@ -34,6 +34,7 @@ pub mod entry;
 pub mod fs;
 pub mod futex;
 pub mod gate;
+pub mod guest_copy;
 pub mod mm;
 pub mod ntsync;
 pub mod park;

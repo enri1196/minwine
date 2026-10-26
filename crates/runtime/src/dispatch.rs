@@ -313,7 +313,8 @@ impl<H: Host> Runtime<H> {
 
     /// Run `f` with a broker client whose scratch region is a fresh
     /// read-write reservation, released afterwards. The VA manager is not
-    /// locked while `f` runs: guest memory accesses consult it.
+    /// locked while `f` runs: a call may block or reenter the runtime. Direct
+    /// guest copies themselves do not acquire it (D92).
     pub(crate) fn with_client<R>(&self, f: impl FnOnce(&Client<'_>) -> Result<R, NtStatus>) -> Result<R, NtStatus> {
         let scratch = self
             .with_vm(|vm| {

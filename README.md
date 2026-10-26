@@ -55,7 +55,9 @@ cargo run -p cli -- inspect target/guest-progs/hello.exe
 `cargo xtask help` lists every command.
 
 The first M8a checkpoint renames the NT layer without changing the runtime
-path (D90). `cargo xtask bench --check` validates the common workload manifest;
+path (D90). The guarded-memory checkpoint switches local copies to checked
+direct access with narrow signal recovery (D92); the ring still remains.
+`cargo xtask bench --check` validates the common workload manifest;
 `cargo xtask bench --smoke` checks ready Windows workloads under minwine.
 Plain `bench` still reports the historical ring/inproc measurements, not a
 Wine/Proton comparison. See [`tests/bench/README.md`](tests/bench/README.md)

@@ -128,6 +128,14 @@ impl<H: Host> Runtime<H> {
 
     /// The body of a new guest thread's host thread.
     fn thread_main(self: Arc<Self>, gateways: Arc<dyn gateway::Gateways>, job: ThreadJob) {
+        // Keep copy recovery installed through module/TLS teardown too.
+        let _alt = match sys::signals::install_fault_handlers() {
+            Ok(alt) => alt,
+            Err(e) => {
+                self.process_failed(RunError::Host { what: "fault handlers", err: e.to_string() });
+                return;
+            }
+        };
         let ended = self.run_thread(&gateways, &job);
         self.threads.remove(job.info.tid);
         self.with_modules(|m, env| m.remove_thread(env, job.info.teb));
@@ -147,7 +155,6 @@ impl<H: Host> Runtime<H> {
         let stack = sys::mm::HostStack::new(HOST_GATE_STACK_SIZE).map_err(host_err("host gate stack"))?;
         let d = self.clone();
         let _gate = sys::gate::install(&stack, Rc::new(move |call| d.dispatch(call)));
-        let _alt = sys::signals::install_fault_handlers().map_err(host_err("fault handlers"))?;
         let _armed = self.arm_faults(job.mem.deallocation_stack);
         sys::thread::set_gs_base(job.info.teb).map_err(host_err("setting the GS base"))?;
         let _park = sys::park::register(job.info.park.clone());

@@ -36,7 +36,7 @@ use std::sync::{Arc, Mutex};
 
 use gateway::ring::{Bootstrap, MAIN_SLOT};
 use gateway::{CallCtx, Completion, Gateways, InProcessGateway, InProcessGateways};
-use guest_mem::{GuestMemory, ProcessVmMemory};
+use guest_mem::{DirectMemory, GuestMemory};
 use loader::LoadError;
 use nt_abi::Limits;
 use nt_layer::{AllowAll, NtLayer, Roots, Streams, SystemInfo, Vfs};
@@ -107,17 +107,15 @@ impl From<LoadError> for RunError {
     }
 }
 
-/// The production [`Host`]: `sys::mm` for mappings and `process_vm_*` on
-/// our own pid for guest memory, so a write the protection forbids is an
-/// error rather than a fault.
+/// The production [`Host`]: `sys::mm` for mappings and guarded direct copies
+/// for guest memory, so bad pointers and permission
+/// faults become errors without acquiring the VM mutex again (D92).
 #[derive(Debug)]
-pub struct LinuxHost {
-    pid: u32,
-}
+pub struct LinuxHost;
 
 impl LinuxHost {
     pub fn new() -> Self {
-        LinuxHost { pid: std::process::id() }
+        LinuxHost
     }
 }
 
@@ -153,19 +151,13 @@ impl Host for LinuxHost {
     }
 
     fn write(&mut self, addr: u64, data: &[u8]) -> Result<(), HostError> {
-        match sys::process_vm::write(self.pid, addr, data) {
-            Ok(n) if n == data.len() => Ok(()),
-            Ok(n) => Err(HostError::Other(format!("short write at {addr:#x}: {n} of {} bytes", data.len()))),
-            Err(e) => Err(os(e)),
-        }
+        sys::guest_copy::GuestAccess::new()
+            .and_then(|m| m.write(addr, data))
+            .map_err(|e| HostError::Other(e.to_string()))
     }
 
     fn read(&self, addr: u64, buf: &mut [u8]) -> Result<(), HostError> {
-        match sys::process_vm::read(self.pid, addr, buf) {
-            Ok(n) if n == buf.len() => Ok(()),
-            Ok(n) => Err(HostError::Other(format!("short read at {addr:#x}: {n} of {} bytes", buf.len()))),
-            Err(e) => Err(os(e)),
-        }
+        sys::guest_copy::GuestAccess::new().and_then(|m| m.read(addr, buf)).map_err(|e| HostError::Other(e.to_string()))
     }
 }
 
@@ -187,15 +179,10 @@ fn host_err(what: &'static str) -> impl FnOnce(std::io::Error) -> RunError {
     move |e| RunError::Host { what, err: e.to_string() }
 }
 
-/// The VA manager's reservations, as the regions phase-1 guest memory may
-/// touch (plan §4.3).
-#[derive(Debug)]
-pub struct VmRegions<H>(pub Arc<Mutex<Vm<H>>>);
-
-impl<H: Host + Send + std::fmt::Debug> guest_mem::GuestRegions for VmRegions<H> {
-    fn contains(&self, addr: u64, end: u64) -> bool {
-        self.0.lock().is_ok_and(|vm| vm.contains_range(addr, end))
-    }
+fn direct_memory() -> Result<Arc<dyn GuestMemory>, RunError> {
+    DirectMemory::new()
+        .map(|m| Arc::new(m) as Arc<dyn GuestMemory>)
+        .map_err(|e| RunError::Host { what: "direct guest memory", err: e.to_string() })
 }
 
 /// `DLL_PROCESS_ATTACH`.
@@ -266,8 +253,7 @@ pub fn run(cfg: RunConfig) -> Result<u32, RunError> {
     let nt_layer = nt_layer(&cfg, nproc)?;
     let boot = Bootstrap::decode(&bootstrap(&cfg, &nt_layer, nproc).encode())
         .map_err(|err| RunError::Host { what: "the bootstrap data", err })?;
-    let mem: Arc<dyn GuestMemory> =
-        Arc::new(ProcessVmMemory::with_regions(std::process::id(), Arc::new(VmRegions(vm.clone()))));
+    let mem = direct_memory()?;
     let gw = Arc::new(InProcessGateway::new(nt_layer, mem, Limits::default()));
     run_guest(&boot, vm, Arc::new(InProcessGateways(gw)))
 }
@@ -288,8 +274,7 @@ pub fn run_guest(
     vm: Arc<Mutex<Vm<LinuxHost>>>,
     gateways: Arc<dyn Gateways>,
 ) -> Result<u32, RunError> {
-    let mem: Arc<dyn GuestMemory> =
-        Arc::new(ProcessVmMemory::with_regions(std::process::id(), Arc::new(VmRegions(vm.clone()))));
+    let mem = direct_memory()?;
     let ctx = CallCtx { pid: boot.process_id, tid: boot.main_thread_id };
     let rt = Runtime::new_shared(vm, gateways.for_slot(MAIN_SLOT), mem, ctx);
     rt.set_gateways(gateways.clone());
@@ -331,6 +316,8 @@ impl Ended {
 
 /// The guest main thread: build the process and run it.
 fn main_thread(rt: &Arc<Runtime<LinuxHost>>, boot: &Bootstrap) -> Result<Ended, RunError> {
+    // Loading and PEB/TEB construction use guarded copies before SEH is armed.
+    let _alt_stack = sys::signals::install_fault_handlers().map_err(host_err("fault handlers"))?;
     let file_name = &boot.file_name;
     rt.with_vm(|vm| process::map_fixed_pages(vm, sys::gate::gate_entry_address()))?;
     rt.set_clock(live_kuser_shared_data(rt.time(), boot.number_of_processors)?);
@@ -361,7 +348,6 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, boot: &Bootstrap) -> Result<Ended, 
     let host_gate_stack = sys::mm::HostStack::new(HOST_GATE_STACK_SIZE).map_err(host_err("host gate stack"))?;
     let dispatcher = rt.clone();
     let _gate = sys::gate::install(&host_gate_stack, Rc::new(move |call| dispatcher.dispatch(call)));
-    let _alt_stack = sys::signals::install_fault_handlers().map_err(host_err("fault handlers"))?;
     let _armed = rt.arm_faults(p.deallocation_stack);
     sys::thread::set_gs_base(p.teb).map_err(host_err("setting the GS base"))?;
     let info = ThreadInfo::new(boot.main_thread_id, MAIN_SLOT, p.teb);

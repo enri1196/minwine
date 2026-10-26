@@ -52,7 +52,7 @@ Read these before a non-trivial task:
 | PE parsing/validation | `crates/pe` | Every malformed input gets an explicit `PeError`. |
 | loader logic | `crates/loader` | Gets image bytes through NT file requests. Reads no files itself; the API set schema is compiled in (D21). |
 | fuzz targets | `fuzz/` | Separate workspace on a pinned nightly (D23). Run from inside `fuzz/`. |
-| raw syscalls, mmap, asm, signals | `crates/sys` | Host `unsafe` lives here (plus the direct guest-memory module once M8a names it). |
+| raw syscalls, mmap, asm, signals | `crates/sys` | Host `unsafe` lives here; `guest-mem::DirectMemory` delegates safely (D92). |
 | automation or checks | `xtask/` | Plain line-based data formats, no new deps (D10). |
 
 ## Invariants: never break these
@@ -64,8 +64,8 @@ Read these before a non-trivial task:
    crash.** Handlers go through `GuestMemory`.
 3. **Handles are integers into the handle table**, never host fds.
 4. **`unsafe` placement:**
-   - host side: only in `crates/sys` (and the direct guest-memory module
-     from M8a), every block with `// SAFETY:` and one unsafe op per block;
+   - host side: only in `crates/sys` (D92 needs no lint exception), every
+     block with `// SAFETY:` and one unsafe op per block;
    - guest DLLs: only in `ptr.rs` / `imports.rs` (and `rt.rs` /
      `intrinsics.rs` in guest-common). `#[unsafe(no_mangle)]` is allowed
      anywhere.

@@ -272,6 +272,10 @@ Designed before starting: D89 sets the direction; the detailed M8 decisions get 
 options still exist until the startup/memory/transport checkpoints pass.
 The common benchmark manifest and protocol smoke scaffold are in place (D91);
 Wine/Proton pinning, launch adapters and comparison results remain open.
+The guarded-memory checkpoint adds claimed-range direct copies and exact signal fixups
+(D92), switching local runtime memory and the in-process gateway while keeping
+the ring's remote adapter for comparison. Startup serialization and thread
+slots are not removed by this memory checkpoint.
 
 - Remove the ring gateway, the guest child, `minwine __guest`, the bootstrap area, `--gateway`, `--unsandboxed` and the both-gateway conformance mode. `minwine run app.exe` runs the program in one process.
 - Turn the broker into the in-process NT layer (rename the crate), drop `ProcessVmMemory` for direct guest memory with fault recovery (§4.3), and drop the `openat2` confinement for the prefix namespace (§4.4).

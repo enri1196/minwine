@@ -116,7 +116,7 @@ impl Host for MockHost {
 }
 
 /// Guest memory over a VA manager on the mock host, honouring its
-/// protections, as `ProcessVmMemory` does over the real one.
+/// protections, as guarded direct copies do over the real one.
 #[derive(Debug)]
 pub struct VmMemory(pub std::sync::Arc<std::sync::Mutex<crate::vm::Vm<MockHost>>>);
 

@@ -1,7 +1,7 @@
-# M8a progress: baseline and mechanical checkpoint
+# M8a progress: baseline and reviewable checkpoints
 
-M8a is **in progress, not complete**. This records the first reviewable
-checkpoint of `M8A_IMPLEMENTATION_PLAN.md`, not the single-process pivot's
+M8a is **in progress, not complete**. This records the reviewable
+checkpoints of `M8A_IMPLEMENTATION_PLAN.md`, not the single-process pivot's
 acceptance report. No CRT work is included.
 
 ## Starting state (2026-10-26)
@@ -123,10 +123,91 @@ cargo xtask conformance --gateway both --repeat 1000 k32_prodcons k32_tlsthreads
   slot-free/direct-memory path. Ten-minute fuzz runs were not performed in
   this checkpoint; they remain required for milestone closeout.
 
+## Guarded-memory checkpoint (D92)
+
+The first checkpoint is commit `320f2ec`. The second checkpoint implements
+plan step 2 independently of startup/transport deletion:
+
+- `sys::guest_copy::GuestAccess` can only use the immutable, collision-checked
+  guest interval and lease the mappings actually owned by `sys::mm`. Unmap
+  cannot expose host reuse while a copy holds that lease; permissions can
+  still race. A host allocation in an unmapped hole is refused, even inside
+  the numeric interval. Copies reject host slices intersecting it. No
+  guest-storage references or new unsafe/lint exception in `guest-mem` are
+  introduced.
+- One `rep movsb` instruction, an exact recovery PC and per-thread active
+  descriptors handle actual guest-side SIGSEGV/SIGBUS. Errors include partial
+  copies, without rollback. The handler checks guest/host cursors and remaining
+  length, and never recovers a host-buffer fault. Unprepared and reentrant
+  copies fail without touching memory or replacing active state.
+- Copy fixup precedes parking and unarmed/host-code rejection, but never
+  nested SEH delivery. This permits startup copies and returning from a fault
+  under a VM lock before the usual lock-free park point. Fault-handler fetch
+  and exception-frame writes remain separate, fatal-on-nested-fault operations.
+- `DirectMemory` replaces the local remote-copy adapters. `LinuxHost` uses
+  the same primitive without acquiring a VM mutex. The main thread installs
+  its alternate stack before loading, and workers retain theirs through
+  module/TLS teardown. `AltStack` is thread-affine and duplicate installation
+  is refused; dropping it makes subsequent copies fail safely.
+- Mapping, entry and gate tests now use direct guest copies. The host-stack
+  test writes only its owned mapping and checks the guard in `/proc/self/maps`.
+  The remaining `process_vm` calls are the ring remote adapter and its own
+  tests; they are not a hidden fallback for local faults.
+- Bounded subprocess tests exercise null/out-of-range/overflow/empty access,
+  absent setup, unmapped/PROT_NONE/read-only memory, exact page endpoints and
+  cross-page partial reads/writes, truncated-file SIGBUS, simultaneous copying,
+  protect/unmap races, host reuse of a hole and unmap exclusion by a lease,
+  exact/thread-local recovery, reentrancy, DF and register
+  preservation, and copy faults under a pending park request and a held lock.
+  Negative subprocesses require fatal host faults, host-operand faults,
+  unguarded copy-site faults, another thread's active descriptor and nested
+  SEH-delivery faults to remain fatal. Adapter/gateway subprocesses verify
+  NT error conversion, bad input and undeliverable-handle cleanup.
+
+Validation for this checkpoint is recorded separately under
+`target/m8a/checkpoint-2/`; it is not Wine/Proton comparison evidence.
+
+### Guarded-memory validation
+
+The final ownership-lease version is distinguished from earlier review runs
+by `ownership-final` log names and `ownership-final-results.json`:
+
+- Host CI passed **453 tests**, including the new real-memory adapter and
+  gateway subprocess tests, plus fmt, clippy, unsafe/lint checks, NT-layer
+  layering, manifest validation and API/STATUS freshness checks.
+- All 14 guarded-copy subprocess scenarios passed in debug and release host
+  builds. The debug suite also passed **100 repetitions** (1,400 fresh child
+  scenarios), recorded in `copy-repeat-results.json` / `copy-repeat-100.log`.
+- All **32 conformance cases** passed under both gateways with both debug
+  and release DLLs, including SEH, VEH, C++, contexts, dynamic tables and
+  thread faults. No goldens changed.
+- Common NT-query smoke passed under both gateways with each DLL profile
+  (release CLI; 100,000 checked operations per execution). Artifacts:
+  `target/bench/smoke/1793044095628659314-386134/` (release DLLs) and
+  `target/bench/smoke/1793044099039123525-387041/` (debug DLLs).
+- Guest clippy, program builds and both DLL import/export checks passed;
+  those artifacts are unchanged by the host-only ownership refinement. The
+  extracted historical benchmark ran again, without statistical/performance
+  claims (`historical-bench-ownership-final.log`).
+- Both ntsync differential tests passed without a device-unavailable skip
+  (`ntsync-differential.log`); NT-layer synchronization code is unchanged.
+- `copy-disassembly.txt`, `copy-test-sha256.txt`,
+  `fault-handler-disassembly.txt` and `copy-tls-disassembly.txt` preserve the
+  audited primitive and release handler/TLS access. The copy TLS accessor is
+  direct FS-relative addressing, with no lazy TLS resolver.
+
+The final ownership-lease version also passed 1,000 repetitions each of
+`k32_prodcons`, `k32_tlsthreads` and `k32_exitthreads` under both gateways:
+**6,000 guest executions**, with debug guest DLLs, in
+`thread-tls-stress-ownership-final.log`. Earlier review runs are retained but
+not substituted for this final-version evidence. All ten final validation
+commands passed; no jobs remain running. Ten-minute PE/NT-decode fuzzing
+remains a milestone-closeout item; these parser/decoder implementations were
+not changed in this checkpoint.
+
 ## Still required
 
-Direct-memory ownership/soundness and exact signal-fixup decisions/tests;
-typed startup, slot-free threads, shutdown/full-status contract; then deletion
+Typed startup, slot-free threads, shutdown/full-status contract; then deletion
 of ring/child/bootstrap and legacy options. Persistent prefixes/C:/Z:, RWX
 and instruction-cache semantics, remaining benchmark workloads, real pinned
 Wine/Proton launch adapters and statistical/durable comparison reports,

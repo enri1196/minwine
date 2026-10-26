@@ -1,5 +1,13 @@
 use super::*;
 
+/// Called only in the bounded copy-test child. Even an otherwise eligible
+/// copy fixup must not hide a fault during SEH delivery.
+pub(crate) fn nested_copy_fault(mem: crate::guest_copy::GuestAccess, addr: u64) {
+    DELIVERING.with(|s| s.set(Some(First { sig: SIGSEGV, code: STATUS_ACCESS_VIOLATION, rip: 0x1234, addr: 0 })));
+    let _ = mem.read(addr, &mut [0]);
+    panic!("a nested delivery fault returned");
+}
+
 #[test]
 fn statuses() {
     assert_eq!(status_for(SIGSEGV).0, 0xC000_0005);

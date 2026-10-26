@@ -9,6 +9,9 @@ them.
 `nt-layer` / `NtLayer` (D90). This mechanical checkpoint does not change
 the guest ABI below: `Broker` is still an internal syscall routing label,
 and the ring/bootstrap remain until their replacement checkpoint passes.
+Guarded local memory copies (D92) also leave syscall numbers, layouts and
+completions unchanged. They return access-violation errors for failed copies;
+partial writes are not transactional.
 
 ## Syscall numbers
 
