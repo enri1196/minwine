@@ -15,14 +15,13 @@
 //!   TLS, `DllMain` and TLS callbacks, fail-closed thunks, synthesized
 //!   modules), the time calls and the live `KUSER_SHARED_DATA` clocks
 //!   ([`clock`]).
-//! - M5: the process split. [`run_guest`] runs the same way under both
-//!   gateways: in this process behind [`InProcessGateway`] ([`run`]), or
-//!   in the guest child behind `RingGateway` (the CLI's `__guest` mode).
-//!   Setup data comes from a [`Bootstrap`], the PEB goes back through
-//!   `MinwineProcessStarted`, diagnostics through `MinwineLog`, and every
-//!   orderly exit through `NtTerminateProcess` (D65, D66).
+//! - M8a: [`run`] uses typed NT-layer identity and handles, one shared direct
+//!   memory adapter, typed PEB/thread registration and a shared in-process
+//!   gateway (D93). [`run_guest`] is the transitional M5 ring entry only;
+//!   its wire bootstrap and slot machinery remain until the separate
+//!   transport-deletion checkpoint passes.
 //! - M6: threads ([`threads`], `spawn`): `NtCreateThreadEx` on a host
-//!   thread per guest thread, each with its own gateway, static TLS and
+//!   thread per guest thread, each with its own identity, static TLS and
 //!   thread notifications under the loader lock; `NtWaitForAlertByThreadId`
 //!   and `NtAlertThreadByThreadId` on a futex; parking at process exit
 //!   (D71 to D75).
@@ -35,13 +34,13 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
 use gateway::ring::{Bootstrap, MAIN_SLOT};
-use gateway::{CallCtx, Completion, Gateways, InProcessGateway, InProcessGateways};
+use gateway::{CallCtx, Completion, Gateways, InProcessGateway};
 use guest_mem::{DirectMemory, GuestMemory};
 use loader::LoadError;
 use nt_abi::Limits;
-use nt_layer::{AllowAll, NtLayer, Roots, Streams, SystemInfo, Vfs};
+use nt_layer::{AllowAll, NtLayer, Roots, StartupInfo, Streams, SystemInfo, Vfs};
 use nt_types::layout::{GUEST_END, GUEST_START};
-use nt_types::{Handle, NtStatus, RawCall, Sysno};
+use nt_types::{Handle, NtStatus};
 use sys::entry::GuestReturn;
 use threads::{Current, ThreadInfo};
 
@@ -66,7 +65,7 @@ use vm::{Host, HostError, Protect, Vm, VmError};
 pub const HOST_GATE_STACK_SIZE: u64 = 256 * 1024;
 
 /// Why `minwine run` could not start or enter the guest.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum RunError {
     /// The guest address range is not free (D26).
     GuestRange(String),
@@ -244,18 +243,27 @@ pub fn bootstrap(cfg: &RunConfig, nt_layer: &NtLayer, number_of_processors: u32)
     }
 }
 
-/// Run the process with the broker in this process (`--gateway=inproc`).
-/// The setup data takes the same path as across the ring: encoded and
-/// decoded, so the two cannot drift (D65).
+/// Typed process parameters for host startup, independent of the legacy wire
+/// format. The NT layer supplies identity and actual allocated handles (D93).
+#[derive(Clone, Debug)]
+struct Startup {
+    identity: StartupInfo,
+    file_name: String,
+    args: Vec<String>,
+    env: Vec<(String, String)>,
+}
+
+/// Run one process with direct in-process NT dispatch (D93). This is not a
+/// reusable embedding API: guest-range and signal state live until host exit.
 pub fn run(cfg: RunConfig) -> Result<u32, RunError> {
     let vm = claim_guest_range()?;
     let nproc = number_of_processors();
     let nt_layer = nt_layer(&cfg, nproc)?;
-    let boot = Bootstrap::decode(&bootstrap(&cfg, &nt_layer, nproc).encode())
-        .map_err(|err| RunError::Host { what: "the bootstrap data", err })?;
+    let startup = Startup { identity: nt_layer.startup_info(), file_name: cfg.file_name, args: cfg.args, env: cfg.env };
     let mem = direct_memory()?;
     let gw = Arc::new(InProcessGateway::new(nt_layer, mem, Limits::default()));
-    run_guest(&boot, vm, Arc::new(InProcessGateways(gw)))
+    let rt = Runtime::new_in_process(vm, gw, startup.identity.main_thread);
+    run_prepared(rt, startup, None)
 }
 
 /// Host stack of the guest main thread's host thread: process
@@ -278,18 +286,42 @@ pub fn run_guest(
     let ctx = CallCtx { pid: boot.process_id, tid: boot.main_thread_id };
     let rt = Runtime::new_shared(vm, gateways.for_slot(MAIN_SLOT), mem, ctx);
     rt.set_gateways(gateways.clone());
+    // Transitional wire decoding ends at this edge. The direct path above
+    // constructs Startup from NT state and never touches Bootstrap.
+    let startup = Startup {
+        identity: StartupInfo {
+            main_thread: ctx,
+            number_of_processors: boot.number_of_processors,
+            std_handles: [Handle::STD_INPUT, Handle::STD_OUTPUT, Handle::STD_ERROR],
+        },
+        file_name: boot.file_name.clone(),
+        args: boot.args.clone(),
+        env: boot.env.clone(),
+    };
+    run_prepared(rt, startup, Some(gateways))
+}
+
+fn run_prepared(
+    rt: Arc<Runtime<LinuxHost>>,
+    startup: Startup,
+    legacy_gateways: Option<Arc<dyn Gateways>>,
+) -> Result<u32, RunError> {
     sys::park::install_handler().map_err(host_err("the park signal"))?;
-    let (r, boot) = (rt.clone(), boot.clone());
+    let r = rt.clone();
     std::thread::Builder::new()
         .name("guest-main".into())
         .stack_size(MAIN_HOST_STACK)
-        .spawn(move || match main_thread(&r, &boot) {
-            Ok(Ended::Process(code)) => r.process_exit(code),
-            Ok(Ended::Thread) => {
-                r.threads.remove(boot.main_thread_id);
-                gateways.release(MAIN_SLOT);
-            }
-            Err(e) => r.process_failed(e),
+        .spawn(move || {
+            r.host_thread(|| match main_thread(&r, &startup) {
+                Ok(Ended::Process(code)) => r.process_exit(code),
+                Ok(Ended::Thread) => {
+                    r.threads.remove(startup.identity.main_thread.tid);
+                    if let Some(gateways) = legacy_gateways {
+                        gateways.release(MAIN_SLOT);
+                    }
+                }
+                Err(e) => r.process_failed(e),
+            })
         })
         .map_err(host_err("starting the guest main thread"))?;
     rt.wait_for_end()
@@ -315,12 +347,13 @@ impl Ended {
 }
 
 /// The guest main thread: build the process and run it.
-fn main_thread(rt: &Arc<Runtime<LinuxHost>>, boot: &Bootstrap) -> Result<Ended, RunError> {
+fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended, RunError> {
     // Loading and PEB/TEB construction use guarded copies before SEH is armed.
     let _alt_stack = sys::signals::install_fault_handlers().map_err(host_err("fault handlers"))?;
-    let file_name = &boot.file_name;
+    let file_name = &startup.file_name;
+    let identity = startup.identity;
     rt.with_vm(|vm| process::map_fixed_pages(vm, sys::gate::gate_entry_address()))?;
-    rt.set_clock(live_kuser_shared_data(rt.time(), boot.number_of_processors)?);
+    rt.set_clock(live_kuser_shared_data(rt.time(), identity.number_of_processors)?);
     let image_path = loader::process::image_path(file_name)?;
     let exe = rt
         .read_file(&format!(r"\??\{image_path}"))
@@ -331,16 +364,17 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, boot: &Bootstrap) -> Result<Ended, 
         .map_err(|status| RunError::Status { what: "opening the current directory".into(), status })?;
     let spec = ProcessSpec {
         file_name: file_name.clone(),
-        args: boot.args.clone(),
-        env: boot.env.clone(),
-        process_id: boot.process_id as u64,
-        thread_id: boot.main_thread_id as u64,
-        number_of_processors: boot.number_of_processors,
-        std_handles: [Handle::STD_INPUT, Handle::STD_OUTPUT, Handle::STD_ERROR],
+        args: startup.args.clone(),
+        env: startup.env.clone(),
+        process_id: identity.main_thread.pid as u64,
+        thread_id: identity.main_thread.tid as u64,
+        number_of_processors: identity.number_of_processors,
+        std_handles: identity.std_handles,
         current_directory: cwd,
     };
     let p = rt.with_vm(|vm| process::build(vm, &spec, &process::ExeInfo::new(&image, base)))?;
-    rt.process_started(p.peb).map_err(|status| RunError::Status { what: "MinwineProcessStarted".into(), status })?;
+    rt.process_started(p.peb)
+        .map_err(|status| RunError::Status { what: "registering the process PEB".into(), status })?;
     rt.set_peb(p.peb)?;
     rt.set_main_teb(p.teb)?;
     let thread_start = rt.set_thread_start(image.stack_reserve);
@@ -350,14 +384,14 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, boot: &Bootstrap) -> Result<Ended, 
     let _gate = sys::gate::install(&host_gate_stack, Rc::new(move |call| dispatcher.dispatch(call)));
     let _armed = rt.arm_faults(p.deallocation_stack);
     sys::thread::set_gs_base(p.teb).map_err(host_err("setting the GS base"))?;
-    let info = ThreadInfo::new(boot.main_thread_id, MAIN_SLOT, p.teb);
+    let info = ThreadInfo::new(identity.main_thread.tid, p.teb);
     rt.threads.add(info.clone());
     let _park = sys::park::register(info.park.clone());
     info.set_host_tid(sys::thread::gettid());
     let caller = Arc::new(SysCaller { stack_top: p.stack_base });
     rt.set_caller(caller.clone());
     let _current = threads::enter(Current { gw: rt.main_gateway(), ctx: rt.main_ctx(), caller, info });
-    match rt.gw_call(&RawCall::new(Sysno::MinwineThreadStart, &[p.teb])) {
+    match rt.thread_started(p.teb) {
         Completion::Return(s) if s.is_success() => {}
         Completion::ExitProcess(code) => return Ok(Ended::Process(code)),
         Completion::Park => sys::park::park_now(),

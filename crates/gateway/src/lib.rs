@@ -107,11 +107,25 @@ impl InProcessGateway {
         }
     }
 
-    /// Access NT state for host setup, supervision and tests. During the
-    /// transport migration, runtime setup still uses the bootstrap and
-    /// `MinwineProcessStarted` (D65, D90).
+    /// Access NT state for typed host setup, supervision and tests (D93).
+    /// Only the transitional ring path uses bootstrap/private setup calls.
     pub fn with_nt_layer<R>(&self, f: impl FnOnce(&mut NtLayer) -> R) -> R {
         f(&mut self.lock())
+    }
+
+    /// The same adapter the runtime uses for typed in-process setup (D93).
+    pub fn memory(&self) -> Arc<dyn GuestMemory> {
+        self.mem.clone()
+    }
+
+    /// Host thread setup; a suspended start still waits outside the NT lock.
+    pub fn start_thread(&self, ctx: CallCtx, teb: u64) -> Completion {
+        match self.run(&ctx, NtRequest::ThreadStart { teb }) {
+            Some(NtReply::Status(s)) => Completion::Return(s),
+            Some(NtReply::ExitThread { exit_status }) => Completion::ExitThread(exit_status),
+            None => Completion::Park,
+            _ => Completion::Return(NtStatus::INTERNAL_ERROR),
+        }
     }
 }
 
@@ -279,6 +293,46 @@ mod tests {
     fn setup_reads_the_client_ids() {
         let (gw, _, _, dir) = setup("ids");
         assert_eq!(gw.with_nt_layer(|b| (b.process_id(), b.main_thread_id())), (8, 12));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn typed_start_gates_release_the_nt_lock_and_cancel_at_process_exit() {
+        use nt_types::sync::thread as th;
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        let (gateway, _, _, dir) = setup("typed-start");
+        let gateway = Arc::new(gateway);
+        let start = |g: &Arc<InProcessGateway>, tid| {
+            let g = g.clone();
+            let (send, recv) = mpsc::channel();
+            let join = std::thread::spawn(move || {
+                let result = g.start_thread(CallCtx { pid: CTX.pid, tid }, 0x7000);
+                send.send(result).unwrap();
+            });
+            (recv, join)
+        };
+        let a = gateway.with_nt_layer(|nt| nt.register_thread(th::ALL_ACCESS, 0, th::CREATE_SUSPENDED, 0)).unwrap();
+        let (reply, worker) = start(&gateway, a.tid);
+        assert!(matches!(reply.recv_timeout(Duration::from_millis(20)), Err(mpsc::RecvTimeoutError::Timeout)));
+        let resume = RawCall::new(Sysno::NtResumeThread, &[a.handle.0, 0]);
+        assert_eq!(gateway.call(CTX, &resume), Completion::Return(NtStatus::SUCCESS));
+        assert_eq!(reply.recv_timeout(Duration::from_secs(5)).unwrap(), Completion::Return(NtStatus::SUCCESS));
+        worker.join().unwrap();
+        assert_eq!(
+            gateway.start_thread(CallCtx { pid: CTX.pid, tid: a.tid }, 0x8000),
+            Completion::Return(NtStatus::ACCESS_DENIED)
+        );
+
+        let b = gateway.with_nt_layer(|nt| nt.register_thread(th::ALL_ACCESS, 0, th::CREATE_SUSPENDED, 0)).unwrap();
+        let (reply, worker) = start(&gateway, b.tid);
+        assert!(matches!(reply.recv_timeout(Duration::from_millis(20)), Err(mpsc::RecvTimeoutError::Timeout)));
+        let end_others = RawCall::new(Sysno::NtTerminateProcess, &[0, 0xC1234500]);
+        assert_eq!(gateway.call(CTX, &end_others), Completion::Return(NtStatus::SUCCESS));
+        assert_eq!(reply.recv_timeout(Duration::from_secs(5)).unwrap(), Completion::Park);
+        worker.join().unwrap();
+        assert_eq!(gateway.with_nt_layer(|nt| nt.register_thread(0, 0, 0, 0)), Err(NtStatus::PROCESS_IS_TERMINATING));
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

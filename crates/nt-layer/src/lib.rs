@@ -56,6 +56,21 @@ pub struct CallCtx {
     pub tid: u32,
 }
 
+/// Host-only process identity and handles, allocated by the NT layer (D93).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StartupInfo {
+    pub main_thread: CallCtx,
+    pub number_of_processors: u32,
+    pub std_handles: [Handle; 3],
+}
+
+/// An unstarted thread registered by the host, with no transport slot (D93).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ThreadRegistration {
+    pub handle: Handle,
+    pub tid: u32,
+}
+
 /// Where the guest's std streams go on the host.
 pub struct Streams {
     pub stdin: Box<dyn Read + Send>,
@@ -186,6 +201,7 @@ impl Blocking {
 #[derive(Debug)]
 pub struct NtLayer {
     handles: HandleTable,
+    std_handles: [Handle; 3],
     policy: Box<dyn Policy>,
     streams: Streams,
     vfs: Vfs,
@@ -224,9 +240,11 @@ impl NtLayer {
             (StdStream::Stdout, acc::FILE_GENERIC_WRITE, STD_OUTPUT),
             (StdStream::Stderr, acc::FILE_GENERIC_WRITE, STD_ERROR),
         ];
-        for (s, access, expected) in std {
+        let mut std_handles = [Handle::NULL; 3];
+        for (i, (s, access, expected)) in std.into_iter().enumerate() {
             let h = handles.insert(Object::StdStream(s), Access(access)).expect("fresh table");
             debug_assert_eq!(h, expected);
+            std_handles[i] = h;
         }
         let mut client_ids = ClientIds::new();
         let process_id = client_ids.allocate().expect("first id");
@@ -241,6 +259,7 @@ impl NtLayer {
         );
         Self {
             handles,
+            std_handles,
             policy,
             streams,
             vfs,
@@ -311,6 +330,42 @@ impl NtLayer {
     /// The guest-visible id of the main thread.
     pub fn main_thread_id(&self) -> u64 {
         self.main_thread_id
+    }
+
+    /// Typed setup, without bootstrap serialization or guessed handles.
+    pub fn startup_info(&self) -> StartupInfo {
+        StartupInfo {
+            main_thread: CallCtx { pid: self.process_id as u32, tid: self.main_thread_id as u32 },
+            number_of_processors: self.system.number_of_processors,
+            std_handles: self.std_handles,
+        }
+    }
+
+    /// Publish the host-built PEB once; shared with the transitional wire call.
+    pub fn register_process(&mut self, peb: u64) -> Result<(), NtStatus> {
+        if self.started {
+            return Err(NtStatus::ACCESS_DENIED);
+        }
+        self.started = true;
+        self.peb = peb;
+        Ok(())
+    }
+
+    /// Register a thread from host setup, without guest-memory outputs.
+    pub fn register_thread(
+        &mut self,
+        access: u32,
+        attributes: u32,
+        flags: u32,
+        start: u64,
+    ) -> Result<ThreadRegistration, NtStatus> {
+        threads::register(self, access, attributes, flags, start)
+    }
+
+    /// Roll back host creation before the new thread starts, regardless of
+    /// the access rights of its guest handle.
+    pub fn abort_thread(&mut self, thread: ThreadRegistration, code: u32) -> Result<(), NtStatus> {
+        threads::abort(self, thread, code)
     }
 
     /// The PEB `MinwineProcessStarted` reported (0 before it).
@@ -559,11 +614,7 @@ impl NtLayer {
     /// `ProcessBasicInformation`. Accepted once; guest code calling it
     /// again gets `STATUS_ACCESS_DENIED` (D65).
     fn process_started(&mut self, peb: u64) -> Result<NtReply, NtStatus> {
-        if self.started {
-            return Err(NtStatus::ACCESS_DENIED);
-        }
-        self.started = true;
-        self.peb = peb;
+        self.register_process(peb)?;
         Ok(NtReply::Status(NtStatus::SUCCESS))
     }
 

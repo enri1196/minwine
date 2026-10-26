@@ -733,6 +733,24 @@ fn minwine_process_started_is_accepted_once() {
 }
 
 #[test]
+fn typed_startup_reports_allocated_identity_and_handles() {
+    let mut t = T::new("typed-startup");
+    let startup = t.b.startup_info();
+    assert_eq!(startup.main_thread, CTX);
+    assert_eq!(startup.number_of_processors, t.b.system.number_of_processors);
+    for (handle, stream) in
+        startup.std_handles.into_iter().zip([StdStream::Stdin, StdStream::Stdout, StdStream::Stderr])
+    {
+        assert!(matches!(t.b.handles.get(handle).unwrap().object, Object::StdStream(s) if s == stream));
+    }
+    assert_eq!(t.b.register_process(0x7_0000), Ok(()));
+    assert_eq!(t.b.peb(), 0x7_0000);
+    assert_eq!(t.b.register_process(0x9_0000), Err(NtStatus::ACCESS_DENIED));
+    assert_eq!(t.call(RawCall::new(Sysno::MinwineProcessStarted, &[0x9_0000])), NtStatus::ACCESS_DENIED);
+    assert_eq!(t.b.peb(), 0x7_0000);
+}
+
+#[test]
 fn minwine_log_prints_sanitized_lines() {
     let mut t = T::new("log");
     let err = Capture::default();

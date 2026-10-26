@@ -574,6 +574,7 @@ fn signal_and_wait() {
 #[test]
 fn threads_start_exit_and_are_waited_for() {
     let mut t = T::new("threads");
+    t.b.threads_mut().enable_legacy_slots();
     let (s, h, tid, slot) = t.create_thread(0);
     assert_eq!(s, NtStatus::SUCCESS);
     assert_eq!((tid, slot), (16, 1), "the next client id and the lowest free slot");
@@ -696,6 +697,7 @@ fn a_thread_terminated_before_it_ran_exits_at_its_gate() {
 #[test]
 fn thread_slots_run_out_and_are_reused() {
     let mut t = T::new("slots");
+    t.b.threads_mut().enable_legacy_slots();
     let mut tids = Vec::new();
     for slot in 1..threads::SLOTS {
         let (s, h, tid, got) = t.create_thread(0);
@@ -719,6 +721,58 @@ fn thread_slots_run_out_and_are_reused() {
     assert_eq!(t.create_thread(0).3, 20);
     // Opening an exited thread whose handles are all closed fails.
     assert_eq!(t.open_thread(th::ALL_ACCESS, 8, tids[19] as u64).0, NtStatus::INVALID_CID);
+}
+
+#[test]
+fn typed_threads_have_no_ring_ceiling_and_ids_are_not_slots() {
+    let mut t = T::new("typed-threads");
+    let mut registered = Vec::new();
+    for i in 0..threads::SLOTS + 8 {
+        let r = t.b.register_thread(0, 0, th::CREATE_SUSPENDED, 0x1234).unwrap();
+        assert_eq!(r.tid, 16 + i * 4);
+        registered.push(r);
+    }
+    assert_eq!(t.b.threads.live(), registered.len() + 1);
+    assert!(t.b.threads.take_new().is_empty(), "no transport workers");
+    for r in registered {
+        // Access 0 has no terminate right: host rollback must not use the
+        // guest-facing NtTerminateThread access check.
+        t.b.abort_thread(r, NtStatus::NO_MEMORY.to_raw()).unwrap();
+    }
+    assert_eq!(t.b.threads.live(), 1);
+    assert_eq!(t.b.handles.len(), 3);
+    let next = t.b.register_thread(0, 0, 0, 0).unwrap();
+    assert_eq!(next.tid, 16 + (threads::SLOTS + 8) * 4, "retired ids are not reused");
+    t.b.abort_thread(next, 1).unwrap();
+}
+
+#[test]
+fn typed_registration_validation_and_rollback_preserve_other_threads() {
+    let mut t = T::new("typed-abort");
+    assert_eq!(t.b.register_thread(0, 0, !th::CREATE_FLAGS_VALID, 0), Err(NtStatus::INVALID_PARAMETER));
+    assert_eq!(t.b.register_thread(0, !nt_types::file::OBJ_VALID_ATTRIBUTES, 0, 0), Err(NtStatus::INVALID_PARAMETER));
+    assert_eq!((t.b.threads.live(), t.b.handles.len()), (1, 3));
+    let a = t.b.register_thread(0, 0, 0, 0).unwrap();
+    let b = t.b.register_thread(0, 0, 0, 0).unwrap();
+    let forged = ThreadRegistration { handle: b.handle, tid: a.tid };
+    assert_eq!(t.b.abort_thread(forged, 1), Err(NtStatus::ACCESS_DENIED));
+    t.b.abort_thread(a, 1).unwrap();
+    assert_eq!(t.b.abort_thread(a, 1), Err(NtStatus::INVALID_CID));
+    assert_eq!(t.b.handle(&ctx(b.tid), NtRequest::ThreadStart { teb: 0x7000 }), NtReply::Status(NtStatus::SUCCESS));
+    assert_eq!(t.b.abort_thread(b, 1), Err(NtStatus::ACCESS_DENIED), "already started");
+    assert_eq!(t.b.threads.live(), 2);
+}
+
+#[test]
+fn typed_rollback_never_closes_a_reused_guest_handle() {
+    let mut t = T::new("typed-reused-handle");
+    let r = t.b.register_thread(0, 0, th::CREATE_SUSPENDED, 0).unwrap();
+    assert_eq!(t.close(r.handle), NtStatus::SUCCESS);
+    let replacement = t.b.handles.insert(Object::StdStream(StdStream::Stdout), Access(0)).unwrap();
+    assert_eq!(replacement, r.handle);
+    t.b.abort_thread(r, NtStatus::INSUFFICIENT_RESOURCES.to_raw()).unwrap();
+    assert_eq!(t.b.threads.live(), 1);
+    assert!(matches!(t.b.handles.get(replacement).unwrap().object, Object::StdStream(StdStream::Stdout)));
 }
 
 #[test]

@@ -12,6 +12,13 @@ and the ring/bootstrap remain until their replacement checkpoint passes.
 Guarded local memory copies (D92) also leave syscall numbers, layouts and
 completions unchanged. They return access-violation errors for failed copies;
 partial writes are not transactional.
+The typed-startup checkpoint (D93) removes bootstrap serialization, private
+setup calls and thread slots from the in-process path. NT-layer IDs and
+allocated standard handles are passed as host types; PEB publication, thread
+registration, rollback and suspended start gates use host methods. The
+temporary ring path retains the wire layouts below until transport deletion;
+public syscall numbers and guest-observable thread behavior do not change.
+The optional full-status descriptor is approved (D94), not implemented yet.
 
 ## Syscall numbers
 

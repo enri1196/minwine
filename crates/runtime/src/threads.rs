@@ -30,7 +30,6 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 #[derive(Debug)]
 pub struct ThreadInfo {
     pub tid: u32,
-    pub slot: u32,
     pub teb: u64,
     /// The host thread id, once the thread runs (0 before).
     host_tid: AtomicU32,
@@ -40,10 +39,9 @@ pub struct ThreadInfo {
 }
 
 impl ThreadInfo {
-    pub fn new(tid: u32, slot: u32, teb: u64) -> Arc<ThreadInfo> {
+    pub fn new(tid: u32, teb: u64) -> Arc<ThreadInfo> {
         Arc::new(ThreadInfo {
             tid,
-            slot,
             teb,
             host_tid: AtomicU32::new(0),
             park: Arc::new(ParkState::default()),
@@ -259,12 +257,10 @@ impl ProcessEnd {
     pub fn wait(&self) -> Result<u32, RunError> {
         let mut g = lock(&self.result);
         loop {
-            if let Some(r) = g.take() {
-                // Later waiters see the same code.
-                if let Ok(c) = &r {
-                    *g = Some(Ok(*c));
-                }
-                return r;
+            if let Some(r) = &*g {
+                // Errors are terminal too. Never consume the decision or let
+                // a later thread replace it after the first waiter returns.
+                return r.clone();
             }
             g = self.ended.wait(g).unwrap_or_else(|p| p.into_inner());
         }
@@ -298,7 +294,7 @@ mod tests {
 
     #[test]
     fn alerts_are_consumed_once_and_wake_a_waiter() {
-        let t = ThreadInfo::new(16, 1, 0);
+        let t = ThreadInfo::new(16, 0);
         assert!(!t.wait_for_alert(Some(Instant::now() + Duration::from_millis(10))));
         t.alert();
         assert!(t.wait_for_alert(None), "a pending alert returns at once");
@@ -317,5 +313,30 @@ mod tests {
         e.set(Ok(4));
         assert_eq!(e.wait().unwrap(), 3);
         assert_eq!(e.wait().unwrap(), 3);
+    }
+
+    #[test]
+    fn a_startup_error_is_terminal_for_every_waiter() {
+        let e = ProcessEnd::default();
+        e.set(Err(RunError::GuestRange("occupied".into())));
+        assert_eq!(e.wait().unwrap_err().to_string(), "occupied");
+        e.set(Ok(0));
+        assert_eq!(e.wait().unwrap_err().to_string(), "occupied");
+    }
+
+    #[test]
+    fn concurrent_waiters_observe_one_full_width_status() {
+        let end = Arc::new(ProcessEnd::default());
+        let waiters: Vec<_> = (0..8)
+            .map(|_| {
+                let e = end.clone();
+                std::thread::spawn(move || e.wait().unwrap())
+            })
+            .collect();
+        end.set(Ok(0xC123_4500));
+        end.set(Ok(0));
+        for waiter in waiters {
+            assert_eq!(waiter.join().unwrap(), 0xC123_4500);
+        }
     }
 }

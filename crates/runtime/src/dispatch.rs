@@ -22,7 +22,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
-use gateway::{CallCtx, Completion, Gateways, NtGateway};
+use gateway::{CallCtx, Completion, Gateways, InProcessGateway, NtGateway};
 use guest_mem::GuestMemory;
 use nt_abi::local::{LOCK_TRY_ONLY, LocalRequest};
 use nt_abi::{NtReply, Output};
@@ -92,6 +92,8 @@ pub enum InitError {
 pub struct Runtime<H> {
     vm: Arc<Mutex<Vm<H>>>,
     gw: Arc<dyn NtGateway>,
+    /// Typed host setup on the new path; absent only for legacy/tests.
+    pub(crate) in_process: Option<Arc<InProcessGateway>>,
     pub(crate) mem: Arc<dyn GuestMemory>,
     /// The identity of the calling thread for the in-process gateway: the
     /// synthetic ids of the bootstrap (D65). The ring gateway ignores it
@@ -187,6 +189,7 @@ impl<H: Host> Runtime<H> {
         Runtime {
             vm,
             gw,
+            in_process: None,
             mem,
             ctx,
             exit_recorded: AtomicBool::new(false),
@@ -216,6 +219,24 @@ impl<H: Host> Runtime<H> {
         let rt = Arc::new(Self::new(vm, gw, mem, ctx));
         let _ = rt.me.set(Arc::downgrade(&rt));
         rt
+    }
+
+    /// Production in-process ownership: one gateway and exactly its memory
+    /// adapter, shared by runtime, loader clients and NT dispatch (D93).
+    pub fn new_in_process(vm: Arc<Mutex<Vm<H>>>, gateway: Arc<InProcessGateway>, ctx: CallCtx) -> Arc<Self> {
+        let mut rt = Self::new(vm, gateway.clone(), gateway.memory(), ctx);
+        rt.in_process = Some(gateway);
+        let rt = Arc::new(rt);
+        let _ = rt.me.set(Arc::downgrade(&rt));
+        rt
+    }
+
+    /// Catch panics in host setup/teardown as well as those inside the gate.
+    /// Do not call a gateway here: another thread may hold its lock forever.
+    pub(crate) fn host_thread(&self, run: impl FnOnce()) {
+        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).is_err() {
+            self.end.set(Ok(NtStatus::INTERNAL_ERROR.to_raw()));
+        }
     }
 
     /// How new threads reach the broker.
@@ -358,11 +379,32 @@ impl<H: Host> Runtime<H> {
 
     /// Tell the broker where the PEB is (`MinwineProcessStarted`, D65).
     pub fn process_started(&self, peb_addr: u64) -> Result<(), NtStatus> {
+        if let Some(gateway) = &self.in_process {
+            return gateway.with_nt_layer(|nt| nt.register_process(peb_addr));
+        }
         match self.gw_call(&RawCall::new(Sysno::MinwineProcessStarted, &[peb_addr])) {
             Completion::Return(s) if s.is_success() => Ok(()),
             Completion::Return(s) => Err(s),
             _ => Err(NtStatus::INTERNAL_ERROR),
         }
+    }
+
+    /// Typed thread start on the direct path; only the legacy path needs a
+    /// private RawCall. The suspended start gate never holds the NT lock.
+    pub(crate) fn thread_started(&self, teb: u64) -> Completion {
+        let Some(gateway) = &self.in_process else {
+            return self.gw_call(&RawCall::new(Sysno::MinwineThreadStart, &[teb]));
+        };
+        let cur = threads::current();
+        if let Some(cur) = &cur {
+            cur.info.park.set_in_broker(true);
+        }
+        let ctx = cur.as_ref().map_or(self.ctx, |cur| cur.ctx);
+        let c = gateway.start_thread(ctx, teb);
+        if let Some(cur) = &cur {
+            cur.info.park.set_in_broker(false);
+        }
+        c
     }
 
     /// The process ends with `code`. Every orderly exit goes through the

@@ -205,10 +205,90 @@ commands passed; no jobs remain running. Ten-minute PE/NT-decode fuzzing
 remains a milestone-closeout item; these parser/decoder implementations were
 not changed in this checkpoint.
 
+## Typed startup and slot-free direct threads (D93; checkpoint 3a)
+
+This is the startup/registration portion of step 3, independently of transport
+deletion and of the terminal-status/shutdown follow-up:
+
+- The NT layer supplies typed process/main-thread identity, processor count
+  and the standard handles it actually allocated. In-process startup does not
+  serialize/parse `Bootstrap`; only the temporary ring entry uses the wire
+  format. The runtime and gateway share the same direct-memory `Arc`.
+- PEB publication, worker registration, rollback and suspended start gates use
+  typed host methods on the direct path. Runtime thread records and NT thread
+  objects have no slots. The old ring allocator is explicitly enabled only by
+  the legacy server (and transport-specific unit tests); the direct path has
+  no ring-derived 256-thread ceiling. Public syscall numbers are unchanged.
+- Creation rollback no longer depends on `THREAD_TERMINATE` access in a guest
+  handle. It cleans identity/handles and guest mappings on stack-size,
+  copy-out and injected host-spawn failures. If another thread has closed and
+  reused an output handle before rollback, the replacement is left alone.
+  Alternate-stack setup failure also frees the worker's pending resources.
+- Main/worker host bodies catch panics outside the gate, waking the process
+  waiter with full-width `STATUS_INTERNAL_ERROR` without reacquiring a gateway
+  lock. `ProcessEnd` now retains errors as well as successful statuses for all
+  waiters; consuming an error can no longer allow a later exit to replace it.
+- Added tests cover typed identity/handles and once-only PEB publication,
+  registration beyond the old slot ceiling, monotonic IDs, bad flags and
+  rollback ownership, shared memory, failed creation, suspended start/resume
+  and cancellation without the NT lock, panics under a held gateway lock,
+  multiple waiters and full-width statuses. Existing legacy slot tests remain.
+
+The one-run-per-host-process contract is explicit in D93. Process-wide mappings
+on startup failure are reclaimed by CLI process exit, not by a reusable
+multi-run reset API. The `guest-main` host thread remains intentionally.
+
+### Status and shutdown follow-up
+
+The user approved a dedicated optional inherited status descriptor,
+`--status-fd N` (D94). It is **not implemented in this checkpoint**; framing,
+descriptor ownership, signal-safe/bounded publication and the common terminal
+winner still need implementation and tests. Unix exits still retain only the
+low eight bits, with the existing fatal diagnostics and legacy ring record.
+
+The lock audit confirms engine waits and typed suspended starts run outside
+the NT-layer mutex. However, synchronous standard-stream and file operations
+in `nt-layer/src/files.rs` still run under that mutex. Blocking stdin or a full
+output pipe can therefore delay other dispatch, including shutdown. This is
+an explicit follow-up before transport deletion, not covered by nominal
+conformance or the existing producer/consumer stress. Direct diagnostics and
+terminal selection must not depend on reacquiring that blocked lock.
+
+### Typed-startup validation
+
+All **14 commands passed**, recorded in
+`target/m8a/checkpoint-3-startup/results.json`, with individual logs,
+revision/dirty-state metadata and the tested implementation patch:
+
+- `cargo xtask ci`: **461 host tests**, no failures or ignored tests, plus
+  fmt, clippy, unsafe/lint checks, NT-layer dependency layering, benchmark
+  manifest validation and strict API/STATUS/API-set freshness checks.
+- Guest clippy and guest-program builds passed. Both debug and release
+  guest-DLL builds and their import/export checks passed.
+- All **32 conformance cases** passed under both gateways with each DLL
+  profile: **128 case/gateway/profile executions**, including exceptions,
+  contexts, C++, TLS, suspended threads and process shutdown. No goldens changed.
+- `k32_prodcons`, `k32_tlsthreads` and `k32_exitthreads` each passed **1,000
+  repetitions under both gateways**, with debug DLLs: **6,000 guest
+  executions**. This includes the new typed direct path, not only the old
+  bootstrap/slot path. It does not test the blocked-I/O shutdown issue above.
+- Both ntsync differential tests ran and passed without a device-unavailable
+  skip. The historical microbenchmark still runs; its single sample is in
+  `historical-bench.log`, with no statistical or speedup claim.
+- Common NT-query protocol smoke passed under both gateways with each DLL
+  profile (release CLI, 100,000 validated operations per execution). Artifacts:
+  `target/bench/smoke/1793045110114483658-516177/` (release DLLs) and
+  `target/bench/smoke/1793045113480107946-517053/` (debug DLLs).
+
+These are checkpoint correctness/protocol results, not Wine/Proton comparisons
+or M8a closeout. Ten-minute PE/NT-decode fuzz runs remain a closeout item; their
+parsers/decoders are unchanged by this checkpoint. No jobs remain running.
+
 ## Still required
 
-Typed startup, slot-free threads, shutdown/full-status contract; then deletion
-of ring/child/bootstrap and legacy options. Persistent prefixes/C:/Z:, RWX
+Complete the shutdown/full-status follow-up, then delete
+ring/child/bootstrap, legacy setup calls/slot machinery and legacy options.
+Persistent prefixes/C:/Z:, RWX
 and instruction-cache semantics, remaining benchmark workloads, real pinned
 Wine/Proton launch adapters and statistical/durable comparison reports,
 user-approved target-set v1, M10/M11 API target parsing, stress/fuzzing and the

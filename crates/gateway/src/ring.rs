@@ -316,6 +316,7 @@ impl RingServer {
         // A retired slot is reused once its old thread released it (D75).
         let r = ring.clone();
         core.with_nt_layer(|b| {
+            b.threads_mut().enable_legacy_slots();
             b.threads_mut()
                 .set_slot_check(Box::new(move |slot| r.slot(slot).is_some_and(|s| s.reset_if_released(FRESH_SEQ))))
         });

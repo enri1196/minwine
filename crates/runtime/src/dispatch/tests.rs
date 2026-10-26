@@ -359,7 +359,7 @@ fn the_loader_lock_calls_hand_out_cookies() {
 #[test]
 fn alerts_wake_the_thread_they_name() {
     let t = T::new("alerts");
-    let info = ThreadInfo::new(1, 0, 0);
+    let info = ThreadInfo::new(1, 0);
     t.rt.threads.add(info.clone());
     let _cur =
         threads::enter(Current { gw: t.rt.main_gateway(), ctx: t.rt.main_ctx(), caller: Arc::new(NoGuest), info });

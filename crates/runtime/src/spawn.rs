@@ -1,20 +1,20 @@
 //! Starting and ending guest threads (M6, D71, D75).
 //!
-//! `NtCreateThreadEx` is a `Local` call: the broker's half is
-//! `MinwineCreateThread` (id, slot, handle); the runtime builds the stack
-//! and the TEB and spawns the host thread. The host thread gets a host gate
-//! stack, an alternate signal stack, GS, its park state and its gateway,
-//! passes its start gate (`MinwineThreadStart`), runs the thread
+//! `NtCreateThreadEx` is a `Local` call: typed NT-layer registration returns
+//! an id and handle (D93); the runtime builds the stack and TEB and spawns
+//! the host thread. It gets a host gate stack, an alternate signal stack,
+//! GS, its park state and the shared gateway, passes its typed start gate,
+//! then runs the thread
 //! notifications under the loader lock, and enters
 //! `ntdll!RtlUserThreadStart(start, argument)`. When its guest code ends
-//! the thread (`NtTerminateThread`), it frees the stack and the TEB and
-//! releases its slot.
+//! the thread (`NtTerminateThread`), it frees the stack and TEB. Only the
+//! temporary legacy ring branch uses private calls and a slot-release token.
 
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use gateway::{CallCtx, Completion};
+use gateway::{CallCtx, Completion, Gateways, NtGateway};
 use nt_abi::local::CreateThread;
 use nt_abi::{NtReply, Output};
 use nt_types::sync::thread as th;
@@ -44,6 +44,21 @@ enum Ended {
 impl<H: Host> Runtime<H> {
     /// `NtCreateThreadEx`.
     pub(crate) fn create_thread(&self, ct: CreateThread) -> GateResult {
+        self.create_thread_with(ct, |rt, job| {
+            std::thread::Builder::new()
+                .name(format!("guest-thread-{}", job.info.tid))
+                .stack_size(HOST_THREAD_STACK)
+                .spawn(move || rt.host_thread(|| rt.thread_main(job)))
+        })
+    }
+
+    /// Keep host spawning injectable so failure rollback is tested without
+    /// exhausting the host's real thread resources.
+    fn create_thread_with(
+        &self,
+        ct: CreateThread,
+        spawn: impl FnOnce(Arc<Self>, ThreadJob) -> std::io::Result<std::thread::JoinHandle<()>>,
+    ) -> GateResult {
         match ct.process {
             Handle::CURRENT_PROCESS => {}
             Handle::NULL => return status(NtStatus::INVALID_HANDLE),
@@ -59,7 +74,10 @@ impl<H: Host> Runtime<H> {
         let Some(rt) = self.me.get().and_then(std::sync::Weak::upgrade) else {
             return status(NtStatus::NOT_SUPPORTED);
         };
-        let Some(gateways) = lock(&self.gateways).clone() else { return status(NtStatus::NOT_SUPPORTED) };
+        let legacy_gateways = lock(&self.gateways).clone();
+        if self.in_process.is_none() && legacy_gateways.is_none() {
+            return status(NtStatus::NOT_SUPPORTED);
+        }
         let start_at = self.thread_start.load(Ordering::Relaxed);
         if start_at == 0 {
             return status(NtStatus::NOT_SUPPORTED);
@@ -68,17 +86,27 @@ impl<H: Host> Runtime<H> {
             (0, 0) => self.default_stack.load(Ordering::Relaxed),
             (max, commit) => max.max(commit),
         };
-        let created = self.with_client(|c| c.create_thread(ct.access, ct.attributes, ct.flags, ct.start));
-        let (handle, tid, slot) = match created {
-            Ok(v) => v,
-            Err(s) => return status(s),
+        let (registration, gateway, legacy_release) = if let Some(gateway) = &self.in_process {
+            let registered =
+                gateway.with_nt_layer(|nt| nt.register_thread(ct.access, ct.attributes, ct.flags, ct.start));
+            match registered {
+                Ok(r) => (r, self.main_gateway(), None),
+                Err(s) => return status(s),
+            }
+        } else {
+            let gateways = legacy_gateways.expect("checked above");
+            match self.with_client(|c| c.create_thread(ct.access, ct.attributes, ct.flags, ct.start)) {
+                Ok((handle, tid, slot)) => {
+                    (nt_layer::ThreadRegistration { handle, tid }, gateways.for_slot(slot), Some((gateways, slot)))
+                }
+                Err(s) => return status(s),
+            }
         };
-        // Undo the broker's half: the thread has not started.
+        let nt_layer::ThreadRegistration { handle, tid } = registration;
+        // The direct path rolls back typed identity/handle ownership even if
+        // the requested guest handle does not include THREAD_TERMINATE.
         let undo = |s: NtStatus| {
-            let _ = self.with_client(|c| {
-                let _ = c.terminate_thread(handle, s);
-                c.close(handle)
-            });
+            self.abort_registration(registration, s);
             status(s)
         };
         let (pid, peb) = (self.ctx.pid as u64, *lock(&self.peb));
@@ -101,7 +129,7 @@ impl<H: Host> Runtime<H> {
             self.with_vm(|vm| process::free_thread(vm, &mem));
             return undo(out.status);
         }
-        let info = ThreadInfo::new(tid, slot, mem.teb);
+        let info = ThreadInfo::new(tid, mem.teb);
         self.threads.add(info.clone());
         let ctx = CallCtx { pid: self.ctx.pid, tid };
         let job = ThreadJob {
@@ -112,36 +140,42 @@ impl<H: Host> Runtime<H> {
             start: ct.start,
             argument: ct.argument,
             flags: ct.flags,
+            gateway,
+            legacy_release,
+            registration,
         };
-        let spawned = std::thread::Builder::new()
-            .name(format!("guest-thread-{tid}"))
-            .stack_size(HOST_THREAD_STACK)
-            .spawn(move || rt.thread_main(gateways, job));
+        let spawned = spawn(rt, job);
         if spawned.is_err() {
             self.threads.remove(tid);
             self.with_vm(|vm| process::free_thread(vm, &mem));
-            let _ = self.with_client(|c| c.terminate_thread(handle, NtStatus::INSUFFICIENT_RESOURCES));
-            return status(NtStatus::INSUFFICIENT_RESOURCES);
+            return undo(NtStatus::INSUFFICIENT_RESOURCES);
         }
         status(NtStatus::SUCCESS)
     }
 
     /// The body of a new guest thread's host thread.
-    fn thread_main(self: Arc<Self>, gateways: Arc<dyn gateway::Gateways>, job: ThreadJob) {
+    fn thread_main(self: &Arc<Self>, job: ThreadJob) {
         // Keep copy recovery installed through module/TLS teardown too.
         let _alt = match sys::signals::install_fault_handlers() {
             Ok(alt) => alt,
             Err(e) => {
+                self.threads.remove(job.info.tid);
+                self.with_vm(|vm| process::free_thread(vm, &job.mem));
+                self.abort_registration(job.registration, NtStatus::INTERNAL_ERROR);
                 self.process_failed(RunError::Host { what: "fault handlers", err: e.to_string() });
                 return;
             }
         };
-        let ended = self.run_thread(&gateways, &job);
+        let ended = self.run_thread(&job);
         self.threads.remove(job.info.tid);
         self.with_modules(|m, env| m.remove_thread(env, job.info.teb));
         self.with_vm(|vm| process::free_thread(vm, &job.mem));
         match ended {
-            Ok(Ended::Thread) => gateways.release(job.info.slot),
+            Ok(Ended::Thread) => {
+                if let Some((gateways, slot)) = job.legacy_release {
+                    gateways.release(slot);
+                }
+            }
             Ok(Ended::Process(code)) => self.process_exit(code),
             Err(e) => {
                 self.log(&format!("thread {}: {e}", job.info.tid));
@@ -150,7 +184,18 @@ impl<H: Host> Runtime<H> {
         }
     }
 
-    fn run_thread(self: &Arc<Self>, gateways: &Arc<dyn gateway::Gateways>, job: &ThreadJob) -> Result<Ended, RunError> {
+    fn abort_registration(&self, registration: nt_layer::ThreadRegistration, status: NtStatus) {
+        if let Some(gateway) = &self.in_process {
+            let _ = gateway.with_nt_layer(|nt| nt.abort_thread(registration, status.to_raw()));
+        } else {
+            let _ = self.with_client(|c| {
+                let _ = c.terminate_thread(registration.handle, status);
+                c.close(registration.handle)
+            });
+        }
+    }
+
+    fn run_thread(self: &Arc<Self>, job: &ThreadJob) -> Result<Ended, RunError> {
         let host_err = |what: &'static str| move |e: std::io::Error| RunError::Host { what, err: e.to_string() };
         let stack = sys::mm::HostStack::new(HOST_GATE_STACK_SIZE).map_err(host_err("host gate stack"))?;
         let d = self.clone();
@@ -160,13 +205,13 @@ impl<H: Host> Runtime<H> {
         let _park = sys::park::register(job.info.park.clone());
         job.info.set_host_tid(sys::thread::gettid());
         let _current = threads::enter(Current {
-            gw: gateways.for_slot(job.info.slot),
+            gw: job.gateway.clone(),
             ctx: job.ctx,
             caller: Arc::new(SysCaller { stack_top: job.mem.stack_base }),
             info: job.info.clone(),
         });
         // The start gate (D75).
-        match self.gw_call(&RawCall::new(Sysno::MinwineThreadStart, &[job.info.teb])) {
+        match self.thread_started(job.info.teb) {
             Completion::Return(s) if s.is_success() => {}
             Completion::ExitProcess(code) => return Ok(Ended::Process(code)),
             Completion::Park => sys::park::park_now(),
@@ -274,4 +319,98 @@ struct ThreadJob {
     start: u64,
     argument: u64,
     flags: u32,
+    gateway: Arc<dyn NtGateway>,
+    /// Temporary legacy transport cleanup, never present on the direct path.
+    legacy_release: Option<(Arc<dyn Gateways>, u32)>,
+    registration: nt_layer::ThreadRegistration,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{MockHost, VmMemory};
+    use crate::vm::{MemType, Protect, Vm};
+    use guest_mem::{GuestMemory, GuestPtr};
+    use nt_layer::{AllowAll, NtLayer, Roots, Streams, SystemInfo, Vfs};
+    use std::sync::Mutex;
+
+    #[test]
+    fn direct_startup_shares_memory_and_creation_failures_roll_back() {
+        let dir = std::env::temp_dir().join(format!("minwine-typed-spawn-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let vfs = Vfs::new(&Roots { app: &dir, system32: &dir, work: &dir }).unwrap();
+        let nt = NtLayer::new(
+            Box::new(AllowAll),
+            Streams::new(Box::new(std::io::empty()), Box::new(std::io::sink()), Box::new(std::io::sink())),
+            vfs,
+            SystemInfo { number_of_processors: 1, physical_pages: 1 },
+        );
+        let ctx = nt.startup_info().main_thread;
+        let vm = Arc::new(Mutex::new(Vm::new(MockHost::default(), 0x1_0000, 0x4000_0000)));
+        let mem: Arc<dyn GuestMemory> = Arc::new(VmMemory(vm.clone()));
+        let gateway = Arc::new(gateway::InProcessGateway::new(nt, mem.clone(), nt_abi::Limits::default()));
+        let rt = Runtime::new_in_process(vm, gateway.clone(), ctx);
+        assert!(Arc::ptr_eq(&rt.mem, &mem));
+        assert!(Arc::ptr_eq(&rt.mem, &gateway.memory()));
+        assert!(lock(&rt.gateways).is_none(), "no slot factory");
+        assert_eq!(rt.process_started(0x50000), Ok(()));
+        assert_eq!(gateway.with_nt_layer(|nt| nt.peb()), 0x50000);
+        rt.thread_start.store(0x10000, Ordering::Relaxed);
+        rt.default_stack.store(0x10000, Ordering::Relaxed);
+        let out = rt.with_vm(|vm| {
+            let b = vm.reserve(None, 0x10000, MemType::Private, Protect::ReadWrite).unwrap();
+            vm.commit(b, 0x10000, Protect::ReadWrite).unwrap();
+            b
+        });
+        let ct = CreateThread {
+            handle_out: GuestPtr::new(out),
+            access: 0,
+            attributes: 0,
+            process: Handle::CURRENT_PROCESS,
+            start: 0x10000,
+            argument: 0,
+            flags: th::CREATE_SUSPENDED,
+            zero_bits: 0,
+            stack_size: 0,
+            max_stack_size: 0,
+            client_id_out: None,
+            teb_out: None,
+        };
+        let before = rt.with_vm(|vm| vm.host().pages.len());
+        let check_rollback = || {
+            assert_eq!(gateway.with_nt_layer(|nt| nt.handles().len()), 3);
+            assert_eq!(gateway.with_nt_layer(|nt| nt.threads_mut().live()), 1);
+            assert_eq!(rt.with_vm(|vm| vm.host().pages.len()), before);
+            assert!(rt.threads.get(16).is_none());
+            assert!(rt.threads.get(20).is_none());
+            assert!(rt.threads.get(24).is_none());
+        };
+        let mut oversized = ct.clone();
+        oversized.max_stack_size = crate::process::MAX_STACK_RESERVE + 1;
+        assert_eq!(
+            rt.create_thread_with(oversized, |_, _| panic!("must not spawn")),
+            status(NtStatus::INVALID_PARAMETER)
+        );
+        check_rollback();
+        let mut bad_out = ct.clone();
+        bad_out.teb_out = Some(GuestPtr::new(0x7000_0000));
+        assert_eq!(rt.create_thread_with(bad_out, |_, _| panic!("must not spawn")), status(NtStatus::ACCESS_VIOLATION));
+        check_rollback();
+        assert_eq!(
+            rt.create_thread_with(ct, |_, job| {
+                assert!(job.legacy_release.is_none());
+                Err(std::io::Error::other("injected host spawn failure"))
+            }),
+            status(NtStatus::INSUFFICIENT_RESOURCES)
+        );
+        check_rollback();
+
+        // Holding the NT lock must not prevent an out-of-gate panic from
+        // waking the main waiter with the full internal-error status.
+        gateway.with_nt_layer(|_| rt.host_thread(|| panic!("injected startup/teardown panic")));
+        assert_eq!(rt.wait_for_end().unwrap(), NtStatus::INTERNAL_ERROR.to_raw());
+        drop(rt);
+        drop(gateway);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }
