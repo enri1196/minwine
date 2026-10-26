@@ -284,10 +284,76 @@ These are checkpoint correctness/protocol results, not Wine/Proton comparisons
 or M8a closeout. Ten-minute PE/NT-decode fuzz runs remain a closeout item; their
 parsers/decoders are unchanged by this checkpoint. No jobs remain running.
 
+## Full-status descriptor and data-I/O shutdown (D94/D95; checkpoint 3b)
+
+The validated typed-startup checkpoint was committed as `fa43442` before this
+work. The user's implementation plan and Codegraph daemon PID were excluded.
+This follow-up implements the approved status interface and the known
+blocked-I/O shutdown repair; transport deletion remains a separate change.
+
+- `--status-fd N` reports one 16-byte `MWST` v1 record containing terminal kind
+  and full NTSTATUS. It currently requires `--gateway=inproc` and an inherited
+  writable nonblocking pipe/FIFO, fd >= 3. D94 and `docs/abi.md` define framing,
+  descriptor ownership, invalid/absent records and host signal death.
+- NT process termination, last-thread exit, runtime errors, fatal faults and
+  host panics share one atomic terminal decision. Publication attempts one
+  atomic-sized nonblocking write, without the NT layer, stream locks,
+  allocation or retries. Full/closed channels preserve the Unix exit behavior.
+  The CLI panic hook terminates immediately with STATUS_INTERNAL_ERROR; fatal
+  diagnostics use a separate nonblocking stderr description.
+- Read/write/flush and file position/size changes now execute outside the
+  NT-layer mutex, including acquisition of stream/file I/O locks. Independent
+  opens of one inode share I/O serialization, preserving concurrent appends;
+  duplicated handles retain their shared position. Guest diagnostic writes
+  also execute outside the NT lock.
+- Pending operations retain their resolved objects across numeric handle
+  reuse. Last-handle close releases range locks despite pending I/O references.
+  The common gateway suppresses replies from operations that finish after
+  their thread stops being served. Shutdown exits the host process without
+  joining blocked host I/O. Namespace/metadata operations still have their
+  ordinary synchronous filesystem behavior; D95 states this limit explicitly.
+
+### Validation
+
+Evidence is in `target/m8a/checkpoint-3-status-io/`, with command logs,
+`results.json`, metadata, source snapshot and an implementation patch.
+
+- Host CI passed **474 tests**, including new status framing/validation,
+  full/closed channels, fatal faults, host panic and terminal races; blocked
+  stdin/stdout/stderr/flush/diagnostic dispatch and shutdown; concurrent file
+  positions/appends; and pending I/O across close/handle reuse. Both ntsync
+  differential tests also ran explicitly with `--nocapture`, without a skip.
+- All **32 conformance cases** passed under both gateways with debug and
+  release DLLs: **128 case/gateway/profile executions**. No goldens changed.
+- `k32_prodcons`, `k32_tlsthreads` and `k32_exitthreads` each passed **1,000
+  repetitions under both gateways**, with debug DLLs: **6,000 executions**.
+- Common NT-query benchmark protocol smoke passed under both gateways with
+  each DLL profile, 100,000 validated operations per execution. These remain
+  protocol checks, not Wine/Proton comparisons or performance claims.
+- CLI status-channel integration tests passed in debug and release. Final
+  clippy and focused terminal tests passed after strengthening fatal/panic
+  cases to use a full blocking stderr pipe.
+- A native guest probe started workers reading empty stdin and writing to
+  unread stdout/stderr pipes, then called ExitProcess. **Twenty final runs**
+  (ten per debug/release CLI, with debug DLLs) exited promptly with Unix code
+  239 and one full `0xDEADBEEF` record, without draining the pipes first. The
+  probe source, reproduction script, per-run results and log are retained.
+- Release terminal disassembly shows atomic operations and a direct `write`
+  call, with no TLS lookup, allocation or mutex acquisition. ELF dynamic flags
+  include BIND_NOW/NOW, avoiding lazy symbol resolution in the signal path.
+
+The initial sandboxed host-CI attempt could not access the legacy child with
+`process_vm_readv`; the successful checkpoint validation ran outside that
+restriction. This did not require changing host ptrace policy.
+
+These are checkpoint results. **M8a remains incomplete**. The transport and
+all legacy options remain for their separate deletion checkpoint.
+
 ## Still required
 
-Complete the shutdown/full-status follow-up, then delete
-ring/child/bootstrap, legacy setup calls/slot machinery and legacy options.
+Delete ring/child/bootstrap, legacy setup calls/slot machinery and legacy
+options as a separate checkpoint after the now-validated shutdown/full-status
+follow-up.
 Persistent prefixes/C:/Z:, RWX
 and instruction-cache semantics, remaining benchmark workloads, real pinned
 Wine/Proton launch adapters and statistical/durable comparison reports,

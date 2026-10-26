@@ -369,6 +369,7 @@ fn exit_current(b: &mut NtLayer, t: &Arc<ThreadObject>, code: u32) -> NtReply {
     b.threads.retire(t);
     if b.threads.live.is_empty() {
         // The last thread: the process ends with its code.
+        let code = sys::terminal::select(sys::terminal::Kind::Guest, code);
         b.exit_status = Some(code);
         return NtReply::ExitProcess { exit_status: code };
     }

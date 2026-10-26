@@ -287,6 +287,7 @@ fn fault_line(sig: i32, code: u32, rip: u64, addr: u64, reason: &[u8]) -> Line {
 
 /// End the process with `code`, reporting the fault (async-signal-safe).
 fn fatal(sig: i32, code: u32, rip: u64, addr: u64, reason: &[u8]) -> ! {
+    let selected = crate::terminal::select(crate::terminal::Kind::Fault, code);
     let record = EXIT_RECORD.load(Ordering::Acquire);
     if record != 0 {
         crate::ring::record_fault(record, sig as u32, code, rip, addr, reason);
@@ -296,10 +297,13 @@ fn fatal(sig: i32, code: u32, rip: u64, addr: u64, reason: &[u8]) -> ! {
         // SAFETY: `bytes` is a valid buffer of `bytes.len()` bytes; write(2)
         // is async-signal-safe. A short or failed write is ignored: we exit
         // anyway.
-        unsafe { write(2, bytes.as_ptr(), bytes.len()) };
+        if !crate::terminal::diagnostic(bytes) {
+            // SAFETY: `bytes` remains live and write is async-signal-safe.
+            unsafe { write(2, bytes.as_ptr(), bytes.len()) };
+        }
     }
     // SAFETY: _exit(2) is async-signal-safe and does not return.
-    unsafe { _exit(code as i32) }
+    unsafe { _exit(selected as i32) }
 }
 
 /// What a fault becomes in the guest.

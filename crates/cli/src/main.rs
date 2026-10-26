@@ -14,12 +14,15 @@ mod ring;
 const USAGE: &str = "\
 usage:
   minwine run [--unsandboxed] [--gateway=inproc|ring] [--env K=V]... [--keep]
-              [--work-dir DIR] [--system32 DIR] <app.exe> [args...]
+              [--work-dir DIR] [--system32 DIR] [--status-fd N] <app.exe> [args...]
   minwine inspect <image>
   minwine --version
 
 --gateway=ring (the default) runs the guest in a child process; inproc
 runs it in this process.
+
+--status-fd N (inproc only during migration) reports one binary MWST v1
+terminal record on an inherited writable nonblocking pipe, fd >= 3.
 
 C:\\work is a fresh temporary directory, removed on exit unless --keep is
 given, or DIR with --work-dir (kept). C:\\Windows\\System32 is DIR with
@@ -43,6 +46,7 @@ struct RunOpts {
     keep: bool,
     work_dir: Option<PathBuf>,
     system32: Option<PathBuf>,
+    status_fd: Option<i32>,
     exe: PathBuf,
     args: Vec<String>,
 }
@@ -75,6 +79,7 @@ fn parse_args(argv: &[String]) -> Result<Command, String> {
                 keep: false,
                 work_dir: None,
                 system32: None,
+                status_fd: None,
                 exe: PathBuf::new(),
                 args: Vec::new(),
             };
@@ -87,6 +92,14 @@ fn parse_args(argv: &[String]) -> Result<Command, String> {
                     "--gateway=ring" => o.gateway = GatewayKind::Ring,
                     "--work-dir" => o.work_dir = Some(PathBuf::from(it.next().ok_or("--work-dir needs a directory")?)),
                     "--system32" => o.system32 = Some(PathBuf::from(it.next().ok_or("--system32 needs a directory")?)),
+                    "--status-fd" => {
+                        if o.status_fd.is_some() {
+                            return Err("--status-fd may only be specified once".into());
+                        }
+                        let value = it.next().ok_or("--status-fd needs a descriptor")?;
+                        let fd = value.parse::<i32>().ok().filter(|&fd| fd >= 3);
+                        o.status_fd = Some(fd.ok_or("--status-fd requires an integer descriptor >= 3")?);
+                    }
                     "--env" => {
                         let kv = it.next().ok_or("--env needs K=V")?;
                         let (k, v) = kv.split_once('=').ok_or("--env needs K=V")?;
@@ -120,6 +133,17 @@ fn load(path: &PathBuf) -> Result<pe::Image, String> {
 }
 
 fn run(o: RunOpts) -> ExitCode {
+    if o.status_fd.is_some() && o.gateway != GatewayKind::InProc {
+        eprintln!("minwine: --status-fd currently requires --gateway=inproc");
+        return ExitCode::from(2);
+    }
+    if o.gateway == GatewayKind::InProc
+        && let Err(e) = sys::terminal::initialize(o.status_fd)
+    {
+        eprintln!("minwine: --status-fd: {e}");
+        return ExitCode::from(2);
+    }
+    let _report = StartupReport;
     // This binary as it started: the guest child execs it (D63).
     let self_exe = match o.gateway {
         GatewayKind::Ring => match sys::ring::process::open_self_exe() {
@@ -195,11 +219,25 @@ fn run(o: RunOpts) -> ExitCode {
     match r {
         // The entry point returned or the guest exited: that is the exit
         // code. Linux keeps its low 8 bits, as the oracle records them.
-        Ok(code) => std::process::exit(code as i32),
+        Ok(code) => {
+            let code = sys::terminal::select(sys::terminal::Kind::Guest, code);
+            std::process::exit(code as i32)
+        }
         Err(e) => {
+            sys::terminal::select(sys::terminal::Kind::Startup, e.terminal_status());
             eprintln!("minwine: {}: {e}", o.exe.display());
             ExitCode::FAILURE
         }
+    }
+}
+
+/// Early host setup failures still produce a terminal record. Ordinary CLI
+/// setup errors keep Unix exit code 1 (usage/refusal keeps 2).
+struct StartupReport;
+
+impl Drop for StartupReport {
+    fn drop(&mut self) {
+        sys::terminal::select(sys::terminal::Kind::Startup, nt_types::NtStatus::UNSUCCESSFUL.to_raw());
     }
 }
 
@@ -352,5 +390,21 @@ mod tests {
         assert!(p(&["run", "--system32"]).is_err());
         assert!(p(&["inspect"]).is_err());
         assert!(p(&["frobnicate"]).is_err());
+    }
+    #[test]
+    fn status_fd_is_a_single_host_option_before_the_exe() {
+        let Command::Run(o) = p(&["run", "--status-fd", "7", "a.exe", "--status-fd", "9"]).unwrap() else { panic!() };
+        assert_eq!(o.status_fd, Some(7));
+        assert_eq!(o.args, ["--status-fd", "9"]);
+        for args in [
+            vec!["run", "--status-fd"],
+            vec!["run", "--status-fd", "-1", "a.exe"],
+            vec!["run", "--status-fd", "2", "a.exe"],
+            vec!["run", "--status-fd", "no", "a.exe"],
+            vec!["run", "--status-fd", "2147483648", "a.exe"],
+            vec!["run", "--status-fd", "3", "--status-fd", "4", "a.exe"],
+        ] {
+            assert!(p(&args).is_err(), "{args:?}");
+        }
     }
 }

@@ -41,4 +41,5 @@ pub mod park;
 pub mod process_vm;
 pub mod ring;
 pub mod signals;
+pub mod terminal;
 pub mod thread;

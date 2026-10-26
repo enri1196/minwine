@@ -18,7 +18,37 @@ allocated standard handles are passed as host types; PEB publication, thread
 registration, rollback and suspended start gates use host methods. The
 temporary ring path retains the wire layouts below until transport deletion;
 public syscall numbers and guest-observable thread behavior do not change.
-The optional full-status descriptor is approved (D94), not implemented yet.
+The optional full-status descriptor is implemented on the in-process path
+(D94); the migration ring record is retained for its separate deletion.
+
+## Launcher terminal-status channel (M8a, D94)
+
+`minwine run --gateway=inproc --status-fd N ...` optionally writes one record
+on an inherited writable nonblocking pipe/FIFO, N >= 3. The CLI retains a
+CLOEXEC duplicate and leaves the original descriptor and its flags alone.
+Keep that shared open-file description nonblocking until the child exits.
+Close launcher write ends after spawn to allow EOF. The option with the
+legacy ring gateway is an explicit usage error during migration.
+
+| Offset | Size | Value |
+|---:|---:|---|
+| 0 | 4 | ASCII `MWST` |
+| 4 | 2 | u16 version, 1 |
+| 6 | 2 | u16 record length, 16 |
+| 8 | 4 | u32 kind: 1 guest, 2 fatal fault, 3 host panic, 4 startup failure |
+| 12 | 4 | u32 full terminal NTSTATUS |
+
+All integer fields are little-endian. Select the first terminal outcome once;
+publish it with one nonblocking write smaller than PIPE_BUF. A closed/full
+channel or interrupted publication leaves no record, with no retry. Validate
+exact length, magic, version and kind. Absence or invalid bytes are not an NT
+status. Inspect host wait status as well: a host signal death remains distinct
+even if bytes arrived before that signal; SIGKILL cannot publish a record.
+Guest/fatal/panic Unix exit codes still contain the selected low eight bits.
+Startup errors preserve existing Unix codes 1/2; kind 4 retains an NT startup
+error where available, otherwise STATUS_UNSUCCESSFUL. CLI parse/descriptor
+validation failures produce no record. Ordinary runs add no output to guest
+stdout/stderr. See D94 for ownership and failure details.
 
 ## Syscall numbers
 

@@ -235,7 +235,8 @@ impl<H: Host> Runtime<H> {
     /// Do not call a gateway here: another thread may hold its lock forever.
     pub(crate) fn host_thread(&self, run: impl FnOnce()) {
         if std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).is_err() {
-            self.end.set(Ok(NtStatus::INTERNAL_ERROR.to_raw()));
+            let code = sys::terminal::select(sys::terminal::Kind::Panic, NtStatus::INTERNAL_ERROR.to_raw());
+            self.end.set(Ok(code));
         }
     }
 

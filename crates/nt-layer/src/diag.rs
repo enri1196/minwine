@@ -9,6 +9,7 @@
 //! terminal escape sequence. The number of messages is capped.
 
 use std::io::Write;
+use std::sync::{Arc, Mutex};
 
 /// The prefix of every guest diagnostic line.
 pub const PREFIX: &str = "minwine[guest]: ";
@@ -45,7 +46,7 @@ pub fn sanitize(bytes: &[u8]) -> String {
 
 /// Where guest diagnostics go, with the per-process cap.
 pub struct Diagnostics {
-    out: Box<dyn Write + Send>,
+    out: Arc<Mutex<Box<dyn Write + Send>>>,
     printed: u32,
 }
 
@@ -57,7 +58,7 @@ impl std::fmt::Debug for Diagnostics {
 
 impl Diagnostics {
     pub fn new(out: Box<dyn Write + Send>) -> Self {
-        Diagnostics { out, printed: 0 }
+        Diagnostics { out: Arc::new(Mutex::new(out)), printed: 0 }
     }
 
     /// The host process's stderr.
@@ -65,10 +66,10 @@ impl Diagnostics {
         Self::new(Box::new(std::io::stderr()))
     }
 
-    /// Print one guest message, unless the cap is reached.
-    pub fn message(&mut self, bytes: &[u8]) {
+    /// Select and count a message under the NT lock; write it afterwards.
+    pub fn prepare(&mut self, bytes: &[u8]) -> Option<DiagnosticWrite> {
         if self.printed > MAX_MESSAGES {
-            return;
+            return None;
         }
         self.printed += 1;
         let line = if self.printed > MAX_MESSAGES {
@@ -76,10 +77,33 @@ impl Diagnostics {
         } else {
             format!("{PREFIX}{}\n", sanitize(bytes))
         };
-        // Diagnostics are best effort: a closed stderr must not fail the
-        // guest's call.
-        let _ = self.out.write_all(line.as_bytes());
-        let _ = self.out.flush();
+        Some(DiagnosticWrite { out: self.out.clone(), line })
+    }
+
+    /// Convenience for callers that do not hold the global NT-layer lock.
+    pub fn message(&mut self, bytes: &[u8]) {
+        if let Some(op) = self.prepare(bytes) {
+            op.run();
+        }
+    }
+}
+
+pub struct DiagnosticWrite {
+    out: Arc<Mutex<Box<dyn Write + Send>>>,
+    line: String,
+}
+
+impl std::fmt::Debug for DiagnosticWrite {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DiagnosticWrite").field("line", &self.line).finish_non_exhaustive()
+    }
+}
+
+impl DiagnosticWrite {
+    pub fn run(self) {
+        let mut out = self.out.lock().unwrap_or_else(|p| p.into_inner());
+        let _ = out.write_all(self.line.as_bytes());
+        let _ = out.flush();
     }
 }
 

@@ -81,6 +81,17 @@ pub enum RunError {
     Status { what: String, status: NtStatus },
 }
 
+impl RunError {
+    /// Startup failures with an NT error retain it; host/loader failures
+    /// without an NT equivalent use STATUS_UNSUCCESSFUL in the D94 record.
+    pub fn terminal_status(&self) -> u32 {
+        match self {
+            Self::Status { status, .. } => status.to_raw(),
+            _ => NtStatus::UNSUCCESSFUL.to_raw(),
+        }
+    }
+}
+
 impl fmt::Display for RunError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

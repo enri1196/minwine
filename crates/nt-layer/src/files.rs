@@ -16,7 +16,9 @@
 use std::collections::HashMap;
 use std::io::{ErrorKind, Read, Seek, Write};
 use std::os::unix::fs::{FileExt, MetadataExt, PermissionsExt};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+
+use nt_abi::{NtReply, NtRequest};
 use std::sync::atomic::Ordering;
 
 use nt_types::file::{
@@ -77,6 +79,25 @@ impl FileIds {
     }
 }
 
+/// Live opens of the same inode serialize data operations. In particular,
+/// two independent append handles must not select the same end-of-file.
+#[derive(Debug, Default)]
+pub(crate) struct IoLocks(HashMap<(u64, u64), std::sync::Weak<Mutex<()>>>);
+
+impl IoLocks {
+    pub fn for_file(&mut self, file: &std::fs::File) -> Result<Arc<Mutex<()>>, NtStatus> {
+        let meta = file.metadata().map_err(|e| io_status(&e))?;
+        let key = (meta.dev(), meta.ino());
+        if let Some(lock) = self.0.get(&key).and_then(std::sync::Weak::upgrade) {
+            return Ok(lock);
+        }
+        self.0.retain(|_, lock| lock.strong_count() > 0);
+        let lock = Arc::new(Mutex::new(()));
+        self.0.insert(key, Arc::downgrade(&lock));
+        Ok(lock)
+    }
+}
+
 /// A byte-range lock (`NtLockFile`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Lock {
@@ -133,102 +154,217 @@ fn explicit_offset(byte_offset: Option<i64>) -> Result<Option<u64>, NtStatus> {
     }
 }
 
-pub(crate) fn read(
-    b: &mut NtLayer,
-    h: Handle,
-    length: usize,
-    byte_offset: Option<i64>,
-) -> Result<ReadResult, NtStatus> {
-    let (access, object) = entry(b, h).map(|e| (e.access, e.object.clone()))?;
-    if !access.contains(Access::READ) {
-        return Err(NtStatus::ACCESS_DENIED);
-    }
-    match &object {
-        Object::StdStream(StdStream::Stdin) => {
-            let mut buf = vec![0u8; length];
-            let n = loop {
-                match b.streams.stdin.read(&mut buf) {
-                    Ok(n) => break n,
-                    Err(e) if e.kind() == ErrorKind::Interrupted => continue,
-                    Err(e) => return Err(io_status(&e)),
-                }
-            };
-            buf.truncate(n);
-            Ok(if n == 0 && length > 0 { ReadResult::EndOfFile } else { ReadResult::Data(buf) })
-        }
-        Object::StdStream(_) => Err(NtStatus::ACCESS_DENIED),
-        Object::NullDevice => Ok(if length > 0 { ReadResult::EndOfFile } else { ReadResult::Data(Vec::new()) }),
-        Object::Process | Object::Thread(_) | Object::Sync(_) => Err(NtStatus::OBJECT_TYPE_MISMATCH),
-        Object::File(f) => {
-            if f.is_dir {
-                return Err(NtStatus::INVALID_DEVICE_REQUEST);
-            }
-            let offset = explicit_offset(byte_offset)?.unwrap_or(f.position());
-            if length == 0 {
-                return Ok(ReadResult::Data(Vec::new()));
-            }
-            check_locks(b, f, offset, length as u64, false)?;
-            // Nothing exists past the largest offset (pread refuses to go
-            // there): a read that reaches it stops at it.
-            let room = (i64::MAX as u64).saturating_sub(offset);
-            let mut buf = vec![0u8; length.min(usize::try_from(room).unwrap_or(usize::MAX))];
-            let mut n = 0;
-            while n < buf.len() {
-                let at = offset.checked_add(n as u64).ok_or(NtStatus::INVALID_PARAMETER)?;
-                match f.file.read_at(&mut buf[n..], at) {
-                    Ok(0) => break,
-                    Ok(k) => n += k,
-                    Err(e) if e.kind() == ErrorKind::Interrupted => continue,
-                    Err(e) => return Err(io_status(&e)),
-                }
-            }
-            if n == 0 {
-                return Ok(ReadResult::EndOfFile);
-            }
-            buf.truncate(n);
-            f.set_position(offset + n as u64);
-            Ok(ReadResult::Data(buf))
-        }
+/// An owned synchronous operation. Handle resolution and policy run under
+/// the NT-layer lock; stream locks, per-file serialization and host I/O do not.
+/// Closing/reusing a handle cannot redirect an already resolved operation.
+pub struct IoOp {
+    object: Object,
+    access: Access,
+    request: NtRequest,
+    reader: Option<Arc<Mutex<Box<dyn Read + Send>>>>,
+    writer: Option<Arc<Mutex<Box<dyn Write + Send>>>>,
+    locks: Arc<Mutex<Vec<Lock>>>,
+}
+
+impl std::fmt::Debug for IoOp {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("IoOp").field("request", &self.request).finish_non_exhaustive()
     }
 }
 
-pub(crate) fn write(b: &mut NtLayer, h: Handle, data: &[u8], byte_offset: Option<i64>) -> Result<usize, NtStatus> {
-    let (access, object) = entry(b, h).map(|e| (e.access, e.object.clone()))?;
-    if !access.intersects(Access::WRITE) {
-        return Err(NtStatus::ACCESS_DENIED);
-    }
-    let append_only = access.0 & acc::FILE_WRITE_DATA == 0;
-    let sink = match &object {
-        Object::StdStream(StdStream::Stdout) => &mut b.streams.stdout,
-        Object::StdStream(StdStream::Stderr) => &mut b.streams.stderr,
-        Object::StdStream(StdStream::Stdin) => return Err(NtStatus::ACCESS_DENIED),
-        Object::NullDevice => return Ok(data.len()),
-        Object::Process | Object::Thread(_) | Object::Sync(_) => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
-        Object::File(f) => {
-            if f.is_dir {
-                return Err(NtStatus::INVALID_DEVICE_REQUEST);
-            }
-            let end = || f.file.metadata().map(|m| m.len()).map_err(|e| io_status(&e));
-            let offset = match byte_offset {
-                _ if append_only => end()?,
-                Some(FILE_WRITE_TO_END_OF_FILE) => end()?,
-                other => explicit_offset(other)?.unwrap_or(f.position()),
-            };
-            let new_pos = offset.checked_add(data.len() as u64).filter(|&p| p <= i64::MAX as u64);
-            let new_pos = new_pos.ok_or(NtStatus::INVALID_PARAMETER)?;
-            check_locks(b, f, offset, data.len() as u64, true)?;
-            f.file.write_all_at(data, offset).map_err(|e| io_status(&e))?;
-            f.set_position(new_pos);
-            return Ok(data.len());
-        }
+pub(crate) fn prepare_io(b: &mut NtLayer, request: NtRequest) -> Result<IoOp, NtStatus> {
+    let h = match &request {
+        NtRequest::ReadFile { file, .. }
+        | NtRequest::WriteFile { file, .. }
+        | NtRequest::FlushBuffersFile { file, .. }
+        | NtRequest::SetInformationFile { file, .. } => *file,
+        _ => unreachable!("only synchronous data operations"),
     };
-    // Synchronous I/O only (plan §1); the byte offset is meaningless on a
-    // stream and ignored, as Windows does for pipes and consoles.
-    sink.write_all(data).and_then(|()| sink.flush()).map_err(|e| match e.kind() {
-        ErrorKind::BrokenPipe => NtStatus::PIPE_BROKEN,
-        _ => NtStatus::INTERNAL_ERROR,
-    })?;
-    Ok(data.len())
+    let (access, object) = entry(b, h).map(|e| (e.access, e.object.clone()))?;
+    let reader = matches!(object, Object::StdStream(StdStream::Stdin)).then(|| b.streams.stdin.clone());
+    let writer = match object {
+        Object::StdStream(StdStream::Stdout) => Some(b.streams.stdout.clone()),
+        Object::StdStream(StdStream::Stderr) => Some(b.streams.stderr.clone()),
+        _ => None,
+    };
+    Ok(IoOp { object, access, request, reader, writer, locks: b.locks.clone() })
+}
+
+impl IoOp {
+    pub fn run(self) -> NtReply {
+        // Acquiring this lock can block behind another operation, so even
+        // lock acquisition belongs outside the global NT-layer mutex.
+        let _serial = match &self.object {
+            Object::File(f) => Some(f.io.lock().unwrap_or_else(|p| p.into_inner())),
+            _ => None,
+        };
+        let r = match &self.request {
+            NtRequest::ReadFile { io_status, buffer, length, byte_offset, .. } => {
+                self.read(*length, *byte_offset).map(|r| match r {
+                    ReadResult::Data(data) => NtReply::io_data(NtStatus::SUCCESS, *buffer, data, *io_status),
+                    ReadResult::EndOfFile => NtReply::io(NtStatus::END_OF_FILE, 0, *io_status),
+                })
+            }
+            NtRequest::WriteFile { io_status, data, byte_offset, .. } => {
+                self.write(data, *byte_offset).map(|n| NtReply::io(NtStatus::SUCCESS, n as u64, *io_status))
+            }
+            NtRequest::FlushBuffersFile { io_status, .. } => {
+                self.flush().map(|()| NtReply::io(NtStatus::SUCCESS, 0, *io_status))
+            }
+            NtRequest::SetInformationFile { io_status, class, data, .. } => {
+                self.set_position_or_size(*class, data).map(|()| NtReply::io(NtStatus::SUCCESS, 0, *io_status))
+            }
+            _ => unreachable!("prepared synchronous operation"),
+        };
+        r.unwrap_or_else(NtReply::Status)
+    }
+
+    fn read(&self, length: usize, byte_offset: Option<i64>) -> Result<ReadResult, NtStatus> {
+        let (access, object) = (self.access, &self.object);
+        if !access.contains(Access::READ) {
+            return Err(NtStatus::ACCESS_DENIED);
+        }
+        match &object {
+            Object::StdStream(StdStream::Stdin) => {
+                let mut buf = vec![0u8; length];
+                let n = loop {
+                    match self.reader.as_ref().expect("stdin").lock().unwrap_or_else(|p| p.into_inner()).read(&mut buf)
+                    {
+                        Ok(n) => break n,
+                        Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                        Err(e) => return Err(io_status(&e)),
+                    }
+                };
+                buf.truncate(n);
+                Ok(if n == 0 && length > 0 { ReadResult::EndOfFile } else { ReadResult::Data(buf) })
+            }
+            Object::StdStream(_) => Err(NtStatus::ACCESS_DENIED),
+            Object::NullDevice => Ok(if length > 0 { ReadResult::EndOfFile } else { ReadResult::Data(Vec::new()) }),
+            Object::Process | Object::Thread(_) | Object::Sync(_) => Err(NtStatus::OBJECT_TYPE_MISMATCH),
+            Object::File(f) => {
+                if f.is_dir {
+                    return Err(NtStatus::INVALID_DEVICE_REQUEST);
+                }
+                let offset = explicit_offset(byte_offset)?.unwrap_or(f.position());
+                if length == 0 {
+                    return Ok(ReadResult::Data(Vec::new()));
+                }
+                check_locks(&self.locks, f, offset, length as u64, false)?;
+                // Nothing exists past the largest offset (pread refuses to go
+                // there): a read that reaches it stops at it.
+                let room = (i64::MAX as u64).saturating_sub(offset);
+                let mut buf = vec![0u8; length.min(usize::try_from(room).unwrap_or(usize::MAX))];
+                let mut n = 0;
+                while n < buf.len() {
+                    let at = offset.checked_add(n as u64).ok_or(NtStatus::INVALID_PARAMETER)?;
+                    match f.file.read_at(&mut buf[n..], at) {
+                        Ok(0) => break,
+                        Ok(k) => n += k,
+                        Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                        Err(e) => return Err(io_status(&e)),
+                    }
+                }
+                if n == 0 {
+                    return Ok(ReadResult::EndOfFile);
+                }
+                buf.truncate(n);
+                f.set_position(offset + n as u64);
+                Ok(ReadResult::Data(buf))
+            }
+        }
+    }
+
+    fn write(&self, data: &[u8], byte_offset: Option<i64>) -> Result<usize, NtStatus> {
+        let (access, object) = (self.access, &self.object);
+        if !access.intersects(Access::WRITE) {
+            return Err(NtStatus::ACCESS_DENIED);
+        }
+        let append_only = access.0 & acc::FILE_WRITE_DATA == 0;
+        let sink = match &object {
+            Object::StdStream(StdStream::Stdout | StdStream::Stderr) => self.writer.as_ref().expect("output").clone(),
+            Object::StdStream(StdStream::Stdin) => return Err(NtStatus::ACCESS_DENIED),
+            Object::NullDevice => return Ok(data.len()),
+            Object::Process | Object::Thread(_) | Object::Sync(_) => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
+            Object::File(f) => {
+                if f.is_dir {
+                    return Err(NtStatus::INVALID_DEVICE_REQUEST);
+                }
+                let end = || f.file.metadata().map(|m| m.len()).map_err(|e| io_status(&e));
+                let offset = match byte_offset {
+                    _ if append_only => end()?,
+                    Some(FILE_WRITE_TO_END_OF_FILE) => end()?,
+                    other => explicit_offset(other)?.unwrap_or(f.position()),
+                };
+                let new_pos = offset.checked_add(data.len() as u64).filter(|&p| p <= i64::MAX as u64);
+                let new_pos = new_pos.ok_or(NtStatus::INVALID_PARAMETER)?;
+                check_locks(&self.locks, f, offset, data.len() as u64, true)?;
+                f.file.write_all_at(data, offset).map_err(|e| io_status(&e))?;
+                f.set_position(new_pos);
+                return Ok(data.len());
+            }
+        };
+        // Synchronous I/O only (plan §1); the byte offset is meaningless on a
+        // stream and ignored, as Windows does for pipes and consoles.
+        let mut sink = sink.lock().unwrap_or_else(|p| p.into_inner());
+        sink.write_all(data).and_then(|()| sink.flush()).map_err(|e| match e.kind() {
+            ErrorKind::BrokenPipe => NtStatus::PIPE_BROKEN,
+            _ => NtStatus::INTERNAL_ERROR,
+        })?;
+        Ok(data.len())
+    }
+
+    fn flush(&self) -> Result<(), NtStatus> {
+        if !self.access.intersects(Access::WRITE) {
+            return Err(NtStatus::ACCESS_DENIED);
+        }
+        match &self.object {
+            Object::File(f) if f.is_dir => Err(NtStatus::INVALID_DEVICE_REQUEST),
+            Object::File(f) => f.file.sync_data().map_err(|e| io_status(&e)),
+            Object::StdStream(StdStream::Stdout | StdStream::Stderr) => self
+                .writer
+                .as_ref()
+                .expect("output")
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .flush()
+                .map_err(|e| io_status(&e)),
+            Object::StdStream(StdStream::Stdin) | Object::NullDevice => Ok(()),
+            Object::Process | Object::Thread(_) | Object::Sync(_) => Err(NtStatus::OBJECT_TYPE_MISMATCH),
+        }
+    }
+
+    fn set_position_or_size(&self, class: u32, data: &[u8]) -> Result<(), NtStatus> {
+        if data.len() < 8 {
+            return Err(NtStatus::INFO_LENGTH_MISMATCH);
+        }
+        let value = i64::from_le_bytes(data[..8].try_into().expect("8 bytes"));
+        let f = match &self.object {
+            Object::File(f) => f,
+            Object::Process | Object::Thread(_) | Object::Sync(_) => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
+            _ if class == ic::FILE_POSITION_INFORMATION => {
+                return if value < 0 { Err(NtStatus::INVALID_PARAMETER) } else { Ok(()) };
+            }
+            _ => return Err(NtStatus::INVALID_DEVICE_REQUEST),
+        };
+        if class == ic::FILE_POSITION_INFORMATION {
+            if value < 0 {
+                return Err(NtStatus::INVALID_PARAMETER);
+            }
+            f.set_position(value as u64);
+            return Ok(());
+        }
+        if self.access.0 & acc::FILE_WRITE_DATA == 0 {
+            return Err(NtStatus::ACCESS_DENIED);
+        }
+        if f.is_dir || value < 0 {
+            return Err(NtStatus::INVALID_PARAMETER);
+        }
+        let len = f.file.metadata().map_err(|e| io_status(&e))?.len();
+        if class == ic::FILE_END_OF_FILE_INFORMATION || (value as u64) < len {
+            f.file.set_len(value as u64).map_err(|e| io_status(&e))?;
+        }
+        Ok(())
+    }
 }
 
 /// Unix time to a `FILETIME` (100 ns since 1601); 0 before 1601.
@@ -524,29 +660,8 @@ pub(crate) fn set_information(
     };
     let need = |right: u32| if granted & right != 0 { Ok(()) } else { Err(NtStatus::ACCESS_DENIED) };
     match class {
-        ic::FILE_POSITION_INFORMATION => {
-            let pos = i64_at(0);
-            if pos < 0 {
-                return Err(NtStatus::INVALID_PARAMETER);
-            }
-            f.set_position(pos as u64);
-            Ok(())
-        }
-        ic::FILE_END_OF_FILE_INFORMATION | ic::FILE_ALLOCATION_INFORMATION => {
-            need(acc::FILE_WRITE_DATA)?;
-            if f.is_dir {
-                return Err(NtStatus::INVALID_PARAMETER);
-            }
-            let size = i64_at(0);
-            if size < 0 {
-                return Err(NtStatus::INVALID_PARAMETER);
-            }
-            let len = f.file.metadata().map_err(|e| io_status(&e))?.len();
-            // Allocation only ever shrinks the file (to the new allocation).
-            if class == ic::FILE_END_OF_FILE_INFORMATION || (size as u64) < len {
-                f.file.set_len(size as u64).map_err(|e| io_status(&e))?;
-            }
-            Ok(())
+        ic::FILE_POSITION_INFORMATION | ic::FILE_END_OF_FILE_INFORMATION | ic::FILE_ALLOCATION_INFORMATION => {
+            unreachable!("deferred to IoOp outside the NT-layer mutex")
         }
         ic::FILE_BASIC_INFORMATION => {
             need(acc::FILE_WRITE_ATTRIBUTES)?;
@@ -678,21 +793,6 @@ fn rename(
 
 /// `NtFlushBuffersFile`: data is written through to the host as it
 /// arrives, so flushing makes it durable (`fsync`), or flushes a stream.
-pub(crate) fn flush(b: &mut NtLayer, h: Handle) -> Result<(), NtStatus> {
-    let e = entry(b, h)?;
-    if !e.access.intersects(Access::WRITE) {
-        return Err(NtStatus::ACCESS_DENIED);
-    }
-    match &e.object {
-        Object::File(f) if f.is_dir => Err(NtStatus::INVALID_DEVICE_REQUEST),
-        Object::File(f) => f.file.sync_data().map_err(|e| io_status(&e)),
-        Object::StdStream(StdStream::Stdout) => b.streams.stdout.flush().map_err(|e| io_status(&e)),
-        Object::StdStream(StdStream::Stderr) => b.streams.stderr.flush().map_err(|e| io_status(&e)),
-        Object::StdStream(StdStream::Stdin) | Object::NullDevice => Ok(()),
-        Object::Process | Object::Thread(_) | Object::Sync(_) => Err(NtStatus::OBJECT_TYPE_MISMATCH),
-    }
-}
-
 /// `NtQueryVolumeInformationFile`. Files and directories are on the
 /// virtual C: volume; std streams and the null device are devices.
 pub(crate) fn query_volume(
@@ -918,28 +1018,36 @@ pub(crate) fn lock(
     let m = f.file.metadata().map_err(|e| io_status(&e))?;
     let new = Lock { file: (m.dev(), m.ino()), owner: Arc::as_ptr(&f) as usize, key, offset, len, exclusive };
     let overlaps = |l: &Lock| l.len > 0 && len > 0 && l.offset < offset + len && offset < l.offset + l.len;
-    if b.locks.iter().any(|l| l.file == new.file && overlaps(l) && (l.exclusive || exclusive)) {
+    let mut locks = b.locks.lock().unwrap_or_else(|p| p.into_inner());
+    if locks.iter().any(|l| l.file == new.file && overlaps(l) && (l.exclusive || exclusive)) {
         // STATUS_PENDING asks the dispatcher to wait for a lock to go.
         return Err(if fail_immediately { NtStatus::LOCK_NOT_GRANTED } else { NtStatus::PENDING });
     }
-    if b.locks.len() >= MAX_LOCKS {
+    if locks.len() >= MAX_LOCKS {
         return Err(NtStatus::INSUFFICIENT_RESOURCES);
     }
-    b.locks.push(new);
+    locks.push(new);
     Ok(())
 }
 
 /// Reads and writes respect the byte-range locks, as on Windows: another
 /// file object's exclusive lock stops both, and a shared lock stops every
 /// write, the owner's too.
-fn check_locks(b: &NtLayer, f: &Arc<FileObject>, offset: u64, len: u64, write: bool) -> Result<(), NtStatus> {
-    if b.locks.is_empty() || len == 0 {
+fn check_locks(
+    locks: &Mutex<Vec<Lock>>,
+    f: &Arc<FileObject>,
+    offset: u64,
+    len: u64,
+    write: bool,
+) -> Result<(), NtStatus> {
+    if len == 0 || locks.lock().unwrap_or_else(|p| p.into_inner()).is_empty() {
         return Ok(());
     }
+    // Never hold the shared range-lock state across a host syscall.
     let m = f.file.metadata().map_err(|e| io_status(&e))?;
     let (file, owner) = ((m.dev(), m.ino()), Arc::as_ptr(f) as usize);
     let end = offset.saturating_add(len);
-    let conflict = b.locks.iter().any(|l| {
+    let conflict = locks.lock().unwrap_or_else(|p| p.into_inner()).iter().any(|l| {
         l.file == file
             && l.len > 0
             && l.offset < end
@@ -957,12 +1065,13 @@ pub(crate) fn unlock(b: &mut NtLayer, h: Handle, offset: i64, length: i64, key: 
     let (f, _) = file_of(b, h)?;
     let owner = Arc::as_ptr(&f) as usize;
     let (offset, len) = (offset as u64, length as u64);
-    let i = b
-        .locks
+    let mut locks = b.locks.lock().unwrap_or_else(|p| p.into_inner());
+    let i = locks
         .iter()
         .position(|l| l.owner == owner && l.key == key && l.offset == offset && l.len == len)
         .ok_or(NtStatus::RANGE_NOT_LOCKED)?;
-    b.locks.remove(i);
+    locks.remove(i);
+    drop(locks);
     b.locks_released();
     Ok(())
 }
@@ -970,9 +1079,12 @@ pub(crate) fn unlock(b: &mut NtLayer, h: Handle, offset: i64, length: i64, key: 
 /// The locks of a file object go when its last handle closes.
 pub(crate) fn release_locks(b: &mut NtLayer, f: &Arc<FileObject>) {
     let owner = Arc::as_ptr(f) as usize;
-    let before = b.locks.len();
-    b.locks.retain(|l| l.owner != owner);
-    if b.locks.len() != before {
+    let mut locks = b.locks.lock().unwrap_or_else(|p| p.into_inner());
+    let before = locks.len();
+    locks.retain(|l| l.owner != owner);
+    let changed = locks.len() != before;
+    drop(locks);
+    if changed {
         b.locks_released();
     }
 }

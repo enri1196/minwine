@@ -259,10 +259,11 @@ extern "sysv64" fn minwine_gate_dispatch(call: u64, guest_rsp: u64) -> u64 {
     match r {
         Ok(r) => encode(r),
         Err(_) => {
+            let code = crate::terminal::select(crate::terminal::Kind::Panic, STATUS_INTERNAL_ERROR);
             // The panic hook has printed the message. Guest code never
             // resumes after a panic (plan §4.2).
             eprintln!("minwine: internal error: a panic in the gate terminates the guest with 0xC00000E5");
-            encode(GateResult::Exit(STATUS_INTERNAL_ERROR))
+            encode(GateResult::Exit(code))
         }
     }
 }

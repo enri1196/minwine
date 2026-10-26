@@ -79,6 +79,8 @@ pub struct HostName {
 #[derive(Debug)]
 pub struct FileObject {
     pub file: File,
+    /// Serialize synchronous data operations without holding the NT-layer lock.
+    pub io: Arc<Mutex<()>>,
     /// The normalized path it was opened by (renames update it): the base
     /// for relative opens.
     pub path: Mutex<NtPath>,
@@ -101,6 +103,7 @@ impl FileObject {
     pub fn new(file: File, path: NtPath, is_dir: bool, mode: u32, host: Option<HostName>) -> Self {
         FileObject {
             file,
+            io: Arc::new(Mutex::new(())),
             path: Mutex::new(path),
             is_dir,
             position: AtomicU64::new(0),
@@ -232,6 +235,12 @@ impl HandleTable {
         let e = self.slots.get_mut(i).and_then(Option::take).ok_or(NtStatus::INVALID_HANDLE)?;
         self.live -= 1;
         Ok(e)
+    }
+
+    /// Outstanding I/O also retains Arc references; count actual handles
+    /// when deciding whether a close releases the object's byte-range locks.
+    pub fn contains_file(&self, file: &Arc<FileObject>) -> bool {
+        self.slots.iter().flatten().any(|e| matches!(&e.object, Object::File(f) if Arc::ptr_eq(f, file)))
     }
 
     pub fn len(&self) -> usize {

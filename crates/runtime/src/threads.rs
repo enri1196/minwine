@@ -248,6 +248,13 @@ impl ProcessEnd {
     pub fn set(&self, r: Result<u32, RunError>) {
         let mut g = lock(&self.result);
         if g.is_none() {
+            let r = match r {
+                Ok(code) => Ok(sys::terminal::select(sys::terminal::Kind::Guest, code)),
+                Err(e) => {
+                    let (kind, code) = sys::terminal::outcome(sys::terminal::Kind::Startup, e.terminal_status());
+                    if kind == sys::terminal::Kind::Startup { Err(e) } else { Ok(code) }
+                }
+            };
             *g = Some(r);
             self.ended.notify_all();
         }

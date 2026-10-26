@@ -27,6 +27,7 @@
 //! after releasing the NT-layer lock.
 
 use std::io::{Read, Write};
+use std::sync::{Arc, Mutex};
 
 use nt_abi::{CreateFile, NtReply, NtRequest, Output};
 use nt_types::file::{access as acc, info_class, options as opt};
@@ -73,9 +74,9 @@ pub struct ThreadRegistration {
 
 /// Where the guest's std streams go on the host.
 pub struct Streams {
-    pub stdin: Box<dyn Read + Send>,
-    pub stdout: Box<dyn Write + Send>,
-    pub stderr: Box<dyn Write + Send>,
+    pub stdin: Arc<Mutex<Box<dyn Read + Send>>>,
+    pub stdout: Arc<Mutex<Box<dyn Write + Send>>>,
+    pub stderr: Arc<Mutex<Box<dyn Write + Send>>>,
     /// Duplicates of the host fds behind stdin, stdout and stderr, for the
     /// information classes (what kind of file each is, its size and
     /// position). `None` answers as a pipe.
@@ -93,17 +94,20 @@ impl Streams {
     pub fn host() -> Self {
         use std::os::fd::AsFd;
         let dup = |fd: std::os::fd::BorrowedFd<'_>| fd.try_clone_to_owned().ok().map(std::fs::File::from);
-        Self {
-            stdin: Box::new(std::io::stdin()),
-            stdout: Box::new(std::io::stdout()),
-            stderr: Box::new(std::io::stderr()),
-            files: [dup(std::io::stdin().as_fd()), dup(std::io::stdout().as_fd()), dup(std::io::stderr().as_fd())],
-        }
+        let mut streams =
+            Self::new(Box::new(std::io::stdin()), Box::new(std::io::stdout()), Box::new(std::io::stderr()));
+        streams.files = [dup(std::io::stdin().as_fd()), dup(std::io::stdout().as_fd()), dup(std::io::stderr().as_fd())];
+        streams
     }
 
     /// In-memory streams with no host fds (tests).
     pub fn new(stdin: Box<dyn Read + Send>, stdout: Box<dyn Write + Send>, stderr: Box<dyn Write + Send>) -> Self {
-        Self { stdin, stdout, stderr, files: [None, None, None] }
+        Self {
+            stdin: Arc::new(Mutex::new(stdin)),
+            stdout: Arc::new(Mutex::new(stdout)),
+            stderr: Arc::new(Mutex::new(stderr)),
+            files: [None, None, None],
+        }
     }
 }
 
@@ -164,6 +168,8 @@ pub enum Handled {
 /// lock that has to wait for another to go.
 #[derive(Debug)]
 pub enum Blocking {
+    Io(files::IoOp),
+    Diagnostic(diag::DiagnosticWrite),
     Wait(waits::WaitOp),
     Start(threads::StartOp),
     /// Wait for a lock to be released, then try `retry` again.
@@ -187,6 +193,11 @@ impl Blocking {
     /// Block. Takes no NT-layer lock.
     pub fn run(self) -> Unblocked {
         let r = match self {
+            Blocking::Io(op) => return Unblocked::Reply(op.run()),
+            Blocking::Diagnostic(op) => {
+                op.run();
+                return Unblocked::Reply(NtReply::Status(NtStatus::SUCCESS));
+            }
             Blocking::Wait(w) => w.run(),
             Blocking::Start(s) => s.run(),
             Blocking::Lock { wait, retry } => {
@@ -216,7 +227,8 @@ pub struct NtLayer {
     cookie: u32,
     diagnostics: Diagnostics,
     ids: files::FileIds,
-    locks: Vec<files::Lock>,
+    io_locks: files::IoLocks,
+    locks: Arc<Mutex<Vec<files::Lock>>>,
     client_ids: ClientIds,
     engine: sync::Engine,
     threads: threads::Threads,
@@ -272,7 +284,8 @@ impl NtLayer {
             cookie: 0,
             diagnostics: Diagnostics::stderr(),
             ids: files::FileIds::default(),
-            locks: Vec::new(),
+            io_locks: files::IoLocks::default(),
+            locks: Arc::new(Mutex::new(Vec::new())),
             client_ids,
             engine,
             threads,
@@ -443,15 +456,23 @@ impl NtLayer {
         }
         let r = match req {
             NtRequest::TerminateProcess { process, exit_status } => self.terminate_process(ctx, process, exit_status),
-            NtRequest::WriteFile { file, io_status, data, byte_offset, key: _ } => {
-                files::write(self, file, &data, byte_offset)
-                    .map(|n| NtReply::io(NtStatus::SUCCESS, n as u64, io_status))
+            req @ (NtRequest::WriteFile { .. } | NtRequest::ReadFile { .. } | NtRequest::FlushBuffersFile { .. }) => {
+                return match files::prepare_io(self, req) {
+                    Ok(op) => Handled::Block(Blocking::Io(op)),
+                    Err(s) => Handled::Reply(NtReply::Status(s)),
+                };
             }
-            NtRequest::ReadFile { file, io_status, buffer, length, byte_offset, key: _ } => {
-                files::read(self, file, length, byte_offset).map(|r| match r {
-                    files::ReadResult::Data(data) => NtReply::io_data(NtStatus::SUCCESS, buffer, data, io_status),
-                    files::ReadResult::EndOfFile => NtReply::io(NtStatus::END_OF_FILE, 0, io_status),
-                })
+            req @ NtRequest::SetInformationFile {
+                class:
+                    info_class::FILE_POSITION_INFORMATION
+                    | info_class::FILE_END_OF_FILE_INFORMATION
+                    | info_class::FILE_ALLOCATION_INFORMATION,
+                ..
+            } => {
+                return match files::prepare_io(self, req) {
+                    Ok(op) => Handled::Block(Blocking::Io(op)),
+                    Err(s) => Handled::Reply(NtReply::Status(s)),
+                };
             }
             NtRequest::CreateFile(_) => unreachable!("handled above"),
             NtRequest::Close { handle } => self.close(handle),
@@ -479,9 +500,6 @@ impl NtLayer {
                 .map(|(status, data)| NtReply::io_data(status, buffer, data, io_status)),
             NtRequest::DeleteFile { object } => {
                 self.delete_file(ctx, &object).map(|()| NtReply::Status(NtStatus::SUCCESS))
-            }
-            NtRequest::FlushBuffersFile { file, io_status } => {
-                files::flush(self, file).map(|()| NtReply::io(NtStatus::SUCCESS, 0, io_status))
             }
             NtRequest::QueryVolumeInformationFile { file, io_status, buffer, length, class } => {
                 files::query_volume(self, file, class, length, buffer.addr())
@@ -537,7 +555,9 @@ impl NtLayer {
                     .map(|data| query_reply(buffer.addr(), data, return_length))
             }
             NtRequest::Log { message } => {
-                self.diagnostics.message(&message);
+                if let Some(op) = self.diagnostics.prepare(&message) {
+                    return Handled::Block(Blocking::Diagnostic(op));
+                }
                 Ok(NtReply::Status(NtStatus::SUCCESS))
             }
             NtRequest::ProcessStarted { peb } => self.process_started(peb),
@@ -589,6 +609,7 @@ impl NtLayer {
         let own = process == Handle::CURRENT_PROCESS
             || !process.is_pseudo() && matches!(self.handles.get(process).map(|e| &e.object), Ok(Object::Process));
         if own {
+            let exit_status = sys::terminal::select(sys::terminal::Kind::Guest, exit_status);
             self.exit_status = Some(exit_status);
             return Ok(NtReply::ExitProcess { exit_status });
         }
@@ -634,7 +655,7 @@ impl NtLayer {
     fn drop_handle(&mut self, handle: Handle) -> Result<(), NtStatus> {
         let e = self.handles.remove(handle)?;
         if let Object::File(f) = &e.object
-            && std::sync::Arc::strong_count(f) == 1
+            && !self.handles.contains_file(f)
         {
             files::release_locks(self, f);
         }
@@ -766,7 +787,9 @@ impl NtLayer {
                     | opt::FILE_SYNCHRONOUS_IO_ALERT
                     | opt::FILE_SYNCHRONOUS_IO_NONALERT
                     | opt::FILE_DELETE_ON_CLOSE;
-                let object = FileObject::new(opened.file, path, opened.is_dir, o & kept, opened.host);
+                let io = self.io_locks.for_file(&opened.file)?;
+                let mut object = FileObject::new(opened.file, path, opened.is_dir, o & kept, opened.host);
+                object.io = io;
                 if o & opt::FILE_DELETE_ON_CLOSE != 0 {
                     files::dispose(&object, nt_types::file::disposition_ex::DELETE)?;
                 }

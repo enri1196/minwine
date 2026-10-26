@@ -810,3 +810,87 @@ fn process_cookie_and_processor_information() {
     let q = RawCall::new(Sysno::NtQuerySystemInformation, &[1, BUF, 11, OUT]);
     assert_eq!(t.call(q), NtStatus::INFO_LENGTH_MISMATCH);
 }
+
+#[test]
+fn resolved_io_survives_handle_reuse_and_last_close_releases_locks() {
+    let mut t = t("io-close-reuse");
+    t.put("work/original", b"original");
+    t.put("work/replacement", b"replacement");
+    let h = t.open(r"\??\C:\work\original", acc::GENERIC_READ);
+    assert_eq!(t.lock(h, 0, 8, true, true), NtStatus::SUCCESS);
+    let req = NtRequest::ReadFile {
+        file: h,
+        io_status: GuestPtr::new(IOSB),
+        buffer: GuestPtr::new(BUF),
+        length: 8,
+        byte_offset: None,
+        key: None,
+    };
+    let Handled::Block(op) = t.b.dispatch(&CTX, req) else { panic!("read must be deferred") };
+    assert_eq!(t.close(h), NtStatus::SUCCESS);
+    assert!(t.b.locks.lock().unwrap().is_empty(), "count handles, not the pending I/O Arc");
+    let replacement = t.open(r"\??\C:\work\replacement", acc::GENERIC_READ);
+    assert_eq!(replacement, h, "reuse the numeric handle");
+    let Unblocked::Reply(reply) = op.run() else { panic!() };
+    assert_eq!(nt_abi::complete(&reply, &t.m).status, NtStatus::SUCCESS);
+    assert_eq!(t.m.read_vec(BUF, 8).unwrap(), b"original");
+    assert_eq!(t.read(replacement, 11, None).1, b"replacement");
+}
+
+#[test]
+fn concurrent_shared_position_and_independent_append_handles_preserve_every_write() {
+    use std::sync::Barrier;
+    for append in [false, true] {
+        let mut t = t(if append { "io-append" } else { "io-position" });
+        t.put("work/f", b"");
+        let first = t.open(r"\??\C:\work\f", acc::GENERIC_WRITE);
+        let mut operations = Vec::new();
+        let barrier = Arc::new(Barrier::new(16));
+        for i in 0..16u8 {
+            let handle = if append {
+                t.open(r"\??\C:\work\f", acc::FILE_APPEND_DATA)
+            } else {
+                let (status, h) = t.dup(first, 0, 0, dupo::SAME_ACCESS);
+                assert_eq!(status, NtStatus::SUCCESS);
+                h
+            };
+            let req = NtRequest::WriteFile {
+                file: handle,
+                io_status: GuestPtr::new(IOSB),
+                data: vec![i; 256],
+                byte_offset: None,
+                key: None,
+            };
+            let Handled::Block(op) = t.b.dispatch(&CTX, req) else { panic!("write must be deferred") };
+            let barrier = barrier.clone();
+            operations.push(std::thread::spawn(move || {
+                barrier.wait();
+                op.run()
+            }));
+        }
+        for op in operations {
+            assert_eq!(
+                nt_abi::complete(
+                    &match op.join().unwrap() {
+                        Unblocked::Reply(r) => r,
+                        _ => panic!(),
+                    },
+                    &t.m
+                )
+                .status,
+                NtStatus::SUCCESS
+            );
+        }
+        let data = std::fs::read(t._dirs.path("work/f")).unwrap();
+        assert_eq!(data.len(), 16 * 256);
+        let mut values: Vec<_> = data
+            .chunks_exact(256)
+            .map(|chunk| {
+                assert!(chunk.iter().all(|&value| value == chunk[0]));
+                chunk[0]
+            })
+            .collect();
+        values.sort();
+        assert_eq!(values, (0..16u8).collect::<Vec<_>>());
+    }
+}

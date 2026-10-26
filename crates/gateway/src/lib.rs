@@ -99,7 +99,12 @@ impl InProcessGateway {
             match handled {
                 Handled::Reply(r) => return Some(r),
                 Handled::Block(op) => match op.run() {
-                    Unblocked::Reply(r) => return Some(r),
+                    Unblocked::Reply(r) => {
+                        // A synchronous operation may finish after shutdown.
+                        // Its resolved resources stay alive, but its thread
+                        // must not resume guest code or copy a late reply out.
+                        return self.lock().serves(ctx.tid).then_some(r);
+                    }
                     Unblocked::Retry(r) => req = r,
                     Unblocked::Cancelled => return None,
                 },
@@ -335,4 +340,5 @@ mod tests {
         assert_eq!(gateway.with_nt_layer(|nt| nt.register_thread(0, 0, 0, 0)), Err(NtStatus::PROCESS_IS_TERMINATING));
         std::fs::remove_dir_all(dir).unwrap();
     }
+    mod io;
 }
