@@ -14,7 +14,7 @@ minwine inside a container or as a separate user.
 benchmarks against pinned Wine and Proton builds, and completeness is the pass
 count over a declared target set of programs and games (plan §5.2, §6).
 
-> **Status: M0 to M7 done; M8a in progress.** The runtime now runs in one
+> **Status: M0 to M8a done; M8b (the C runtime) next.** The runtime now runs in one
 > process with guarded direct memory, typed startup, full-status reporting and
 > no ring transport. Persistent C:/Z: prefixes, RWX memory and W+X images
 > (D98), the sampled minwine/Wine/Proton benchmark runner (D99) and API

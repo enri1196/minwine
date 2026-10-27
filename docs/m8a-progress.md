@@ -659,7 +659,7 @@ checkpoints 7 and 8.
 | prefix, C:/Z:, symlinks, cwd, DLL search, fixtures | done: D97 |
 | RWX allocation/protection, W+X images, flush | done: D98 |
 | pre-CRT workloads with validated three-engine results, raw samples | done for minwine, Wine and pinned Proton (checkpoint 9) |
-| pinned provenance and durable per-commit reports | pins and `bench-results` branch done (D101); **comparison of record open** |
+| pinned provenance and durable per-commit reports | done: D101 pins, comparison of record on `bench-results` |
 | entry vs `main` and deferred `printf` labelled | done: D99 |
 | M10/M11 API targets, current coverage reports | done: D100 |
 | CI, help, README, ABI and plan docs current | done (this audit) |
@@ -693,7 +693,43 @@ results go to `bench-results`.
   short 1 + 2 three-engine run passed; Proton's startup includes its
   Python launcher and protonfixes, about 300 ms here.
 
+## Comparison of record (D101)
+
+Commit `65028791038a`, host `cachyos-pc` (Ryzen 7 9800X3D), 5 warmups + 30
+samples, minwine against the pinned wine-11.20 and GE-Proton11-7, both
+with a warm persistent wineserver. Published to `bench-results` as run
+`1793104541998157728-203753` (`index.tsv`); log
+`target/m8a/bench-record.log`. Medians of `ns-per-op` (startup:
+`entry-ms`); a ratio above 1 means minwine is faster:
+
+| workload | minwine | Wine | Proton | Wine/minwine | Proton/minwine |
+|---|---:|---:|---:|---:|---:|
+| startup-entry (ms) | 2.30 | 44.11 | 286.31 | 19.22 | 124.77 |
+| nt-query | 148.5 | 2629.4 | 2624.6 | 17.70 | 17.67 |
+| file-open-read-close | 4062.8 | 19409.4 | 24995.2 | 4.78 | 6.15 |
+| srw-contention | 34.5 | 99.5 | 101.8 | 2.88 | 2.95 |
+| critical-section | 8.56 | 8.23 | 8.58 | 0.96 | 1.00 |
+| heap-alloc-free | 40.0 | 33.5 | 39.9 | 0.84 | 1.00 |
+| event-ping-pong | 2799.1 | 2381.5 | 2477.9 | 0.85 | 0.89 |
+| qpc | 84.0 | 56.3 | 65.1 | 0.67 | 0.78 |
+| critical-section-contention | 151.9 | 76.3 | 87.5 | 0.50 | 0.58 |
+| seh-throw-catch | 1868.9 | 693.8 | 3218.9 | 0.37 | 1.72 |
+
+- minwine is faster at process start, the trivial NT call, file
+  open/read/close and SRW contention against both engines, the M8b exit's
+  two required wins included.
+- It loses `critical-section-contention` (about 2x), `qpc` (1.2 to 1.5x),
+  `event-ping-pong`, `heap-alloc-free` against Wine, and `seh-throw-catch`
+  against vanilla Wine (2.7x). These are open performance items, reported
+  as measured.
+- **The Wine build matters.** The installed CachyOS `wine 11.20-1.1`
+  (checkpoint 7) and the pinned vanilla 11.20 differ well beyond noise:
+  startup 3.84 vs 44.11 ms, SEH 3201 vs 694 ns, heap 42.2 vs 33.5 ns. The
+  vanilla build's SEH matches neither the distribution build nor Proton,
+  and its startup is 11x the distribution build's. The cause is not
+  investigated yet. Only the pinned numbers count as results.
+
 ## Still required
 
-The pinned three-engine comparison of record on a clean commit, published
-to `bench-results`. Target-set v1 is no longer an M8a item (D99).
+Nothing for M8a. Target-set v1 is no longer an M8a item (D99); the losing
+workloads above are performance work for later checkpoints.

@@ -267,7 +267,7 @@ Designed before starting: D76 to D83.
 Designed before starting: D89 sets the direction; the detailed M8 decisions get their own D entries first.
 
 **M8a: the pivot (first, before any CRT work).**
-**Status: in progress.** The NT layer is renamed (`NtLayer`, D90), guarded
+**Status: done (2026-10-27).** The NT layer is renamed (`NtLayer`, D90), guarded
 direct memory copies and signal fixups are implemented (D92), and startup and
 thread registration use typed host APIs without transport slots (D93).
 The full-status descriptor and blocking data-I/O shutdown repair are
@@ -282,8 +282,11 @@ each tier, not in M8a (D99). API targets cover M0 to M11 and `--strict`
 refuses missing functions of finished milestones (D100). Wine is pinned to
 a vanilla 11.20 build and Proton to GE-Proton11-7, which runs headless
 through `runinprefix`, and runs are published to the `bench-results`
-branch (D101). The closeout audit has run. The pinned comparison of record
-on a clean commit still prevents M8a closeout.
+branch (D101). The closeout audit has run, and the pinned three-engine
+comparison of record is published (`docs/m8a-progress.md`): minwine wins
+process start, the trivial NT call, file I/O and SRW contention, and
+loses contended critical sections, QPC, event ping-pong and, against
+vanilla Wine, heap and SEH.
 
 - Remove the ring gateway, the guest child, `minwine __guest`, the bootstrap area, `--gateway`, `--unsandboxed` and the both-gateway conformance mode. `minwine run app.exe` runs the program in one process.
 - Turn the broker into the in-process NT layer (rename the crate), drop `ProcessVmMemory` for direct guest memory with fault recovery (§4.3), and drop the `openat2` confinement for the prefix namespace (§4.4).
