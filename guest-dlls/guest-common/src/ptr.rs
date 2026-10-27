@@ -156,6 +156,7 @@ pub fn atomic_add_i32(addr: u64, delta: i32) -> i32 {
 }
 
 /// `InterlockedCompareExchange` on an `i32`; true if it was `old`.
+#[inline]
 pub fn compare_exchange_i32(addr: u64, old: i32, new: i32) -> bool {
     // SAFETY: as for `atomic_add_i32`.
     let a = unsafe { AtomicI32::from_ptr(addr as *mut i32) };
@@ -279,6 +280,7 @@ pub fn cas_u64(addr: u64, old: u64, new: u64) -> bool {
     atomic_u64(addr).compare_exchange(old, new, Ordering::SeqCst, Ordering::SeqCst).is_ok()
 }
 
+#[inline]
 pub fn load_u32(addr: u64) -> u32 {
     atomic_u32(addr).load(Ordering::SeqCst)
 }

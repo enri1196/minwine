@@ -3,11 +3,13 @@
 //! `LockCount` is -1 when free and counts acquisitions above that, as the
 //! classic NT layout does; `OwningThread` holds the owner's thread id and
 //! `RecursionCount` its recursion depth. A thread that finds the section
-//! held by another (M6) spins up to `SpinCount` times on a multiprocessor,
+//! held by another (M6) spins up to `SpinCount` times on a multiprocessor
+//! (a short default when it is 0, D108) before counting itself in `LockCount`,
 //! then waits for a token: the low half of `LockSemaphore` counts the
 //! wake-ups `Leave` hands out, one per waiter, and waiters sleep on it
 //! with `RtlWaitOnAddress` ([`crate::sync`]), as NT's waiters sleep on the
-//! semaphore.
+//! semaphore. The high half counts the sleepers, so `Leave` skips the wake
+//! when nobody sleeps (D108).
 
 use nt_types::NtStatus;
 use nt_types::layout::{critical_section as cs, peb};
@@ -19,6 +21,12 @@ use crate::sync;
 const NO_DEBUG_INFO: u64 = u64::MAX;
 /// The flag bits of `SpinCount` (`RTL_CRITICAL_SECTION_ALL_FLAG_BITS`).
 const SPIN_COUNT_MASK: u64 = 0x00FF_FFFF;
+/// `LockSemaphore`: the low half counts the tokens `Leave` hands out, the
+/// high half the waiters asleep on them.
+const TOKEN: u64 = 1;
+const SLEEPER: u64 = 1 << 32;
+/// How long `Enter` spins on a held section whose `SpinCount` is 0 (D108).
+const DEFAULT_SPINS: u64 = 256;
 
 fn thread_id() -> u64 {
     sync::thread_id()
@@ -84,17 +92,36 @@ pub extern "system" fn RtlDeleteCriticalSection(c: u64) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlEnterCriticalSection(c: u64) -> u32 {
     let me = thread_id();
-    let spin = read_u64(field(c, cs::SPIN_COUNT)) & SPIN_COUNT_MASK;
-    if spin != 0 && read_u64(field(c, cs::OWNING_THREAD)) != me && multiprocessor() {
+    let lock = field(c, cs::LOCK_COUNT);
+    if ptr::load_u32(lock) as i32 != -1 || !ptr::compare_exchange_i32(lock, -1, 0) {
+        return enter_held(c, me);
+    }
+    own(c, me);
+    NtStatus::SUCCESS.to_raw()
+}
+
+/// `Enter` on a section that was held: recursion, the spin, then the wait.
+/// Out of line, so the free case stays short.
+#[inline(never)]
+fn enter_held(c: u64, me: u64) -> u32 {
+    let lock = field(c, cs::LOCK_COUNT);
+    if read_u64(field(c, cs::OWNING_THREAD)) != me && multiprocessor() {
+        // Spin while not counted in, so a section freed meanwhile is taken
+        // without a token (D108). Read before the exchange: polling with it
+        // would steal the line from the owner.
+        let spin = match read_u64(field(c, cs::SPIN_COUNT)) & SPIN_COUNT_MASK {
+            0 => DEFAULT_SPINS,
+            n => n,
+        };
         for _ in 0..spin {
-            if ptr::compare_exchange_i32(field(c, cs::LOCK_COUNT), -1, 0) {
+            if ptr::load_u32(lock) as i32 == -1 && ptr::compare_exchange_i32(lock, -1, 0) {
                 own(c, me);
                 return NtStatus::SUCCESS.to_raw();
             }
             core::hint::spin_loop();
         }
     }
-    if ptr::atomic_add_i32(field(c, cs::LOCK_COUNT), 1) != 0 {
+    if ptr::atomic_add_i32(lock, 1) != 0 {
         if read_u64(field(c, cs::OWNING_THREAD)) == me {
             write_u32(field(c, cs::RECURSION_COUNT), read_u32(field(c, cs::RECURSION_COUNT)) + 1);
             return NtStatus::SUCCESS.to_raw();
@@ -110,26 +137,32 @@ pub extern "system" fn RtlEnterCriticalSection(c: u64) -> u32 {
 /// owner's `Leave` hands over.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlpWaitForCriticalSection(c: u64) -> u32 {
-    let tokens = field(c, cs::LOCK_SEMAPHORE);
+    let sem = field(c, cs::LOCK_SEMAPHORE);
     loop {
-        let t = ptr::load_u32(tokens);
-        if t != 0 {
-            if ptr::cas_u32(tokens, t, t - 1) {
+        let v = ptr::load_u64(sem);
+        if v as u32 != 0 {
+            if ptr::cas_u64(sem, v, v - TOKEN) {
                 return NtStatus::SUCCESS.to_raw();
             }
             continue;
         }
-        sync::wait_word(tokens, 0);
+        // Count ourselves asleep in the same word the token arrives in, so
+        // a `Leave` either sees us or we see its token (D108).
+        if ptr::fetch_add_u64(sem, SLEEPER) as u32 == 0 {
+            sync::wait_word(sem, 0);
+        }
+        ptr::fetch_add_u64(sem, SLEEPER.wrapping_neg());
     }
 }
 
 /// `VOID RtlpUnWaitCriticalSection(PRTL_CRITICAL_SECTION CriticalSection)`: hand one waiter
-/// its token.
+/// its token, and wake one if any is asleep.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlpUnWaitCriticalSection(c: u64) {
-    let tokens = field(c, cs::LOCK_SEMAPHORE);
-    ptr::fetch_add_u32(tokens, 1);
-    sync::RtlWakeAddressSingle(tokens);
+    let sem = field(c, cs::LOCK_SEMAPHORE);
+    if ptr::fetch_add_u64(sem, TOKEN) >> 32 != 0 {
+        sync::RtlWakeAddressSingle(sem);
+    }
 }
 
 /// `VOID RtlpNotOwnerCriticalSection(PRTL_CRITICAL_SECTION CriticalSection)`: a thread left a
