@@ -346,6 +346,7 @@ each DLL's `build.rs`.
 | kernel32.dll | `0x3FF8_0200_0000` |
 | ucrtbase.dll (M8) | `0x3FF8_0300_0000` |
 | vcruntime140.dll (M8) | `0x3FF8_0400_0000` |
+| msvcrt.dll (M8, D107) | `0x3FF8_0500_0000` |
 
 They sit just below the end of the guest range. Windows uses
 `0x7FF8_xxxx_xxxx`, but on Linux that is where host mappings live (D27).

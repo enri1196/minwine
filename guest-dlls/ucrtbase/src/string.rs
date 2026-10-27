@@ -1,0 +1,658 @@
+//! String, memory and character-class functions in the "C" locale (D107).
+//!
+//! Narrow strings are read as slices after an assembly `strlen`; wide
+//! strings unit by unit, because guest buffers may be unaligned. Character
+//! classes return UCRT's table bits (`_UPPER` 0x1, `_LOWER` 0x2, `_DIGIT`
+//! 0x4, `_SPACE` 0x8, `_PUNCT` 0x10, `_CONTROL` 0x20, `_BLANK` 0x40, `_HEX`
+//! 0x80, alphabetic 0x100) masked by the class asked for. Bytes above 0x7F
+//! have no class in the "C" locale; wide characters above 0x7F are
+//! classified by Unicode (partial: Windows uses its own NLS tables).
+
+use guest_common::ptr;
+
+use crate::errno::{self, EINVAL, ERANGE, field};
+use crate::ptr::{cstr, strlen};
+use crate::{heap, invalid};
+
+const UPPER: u32 = 0x1;
+const LOWER: u32 = 0x2;
+const DIGIT: u32 = 0x4;
+const SPACE: u32 = 0x8;
+const PUNCT: u32 = 0x10;
+const CONTROL: u32 = 0x20;
+const BLANK: u32 = 0x40;
+const HEX: u32 = 0x80;
+const ALPHA: u32 = 0x100 | UPPER | LOWER;
+
+/// The table bits of `c` (0 to 0x7F) in the "C" locale.
+fn class(c: u32) -> u32 {
+    match c {
+        0x09..=0x0d => SPACE | CONTROL,
+        0x00..=0x1f | 0x7f => CONTROL,
+        0x20 => SPACE | BLANK,
+        0x30..=0x39 => DIGIT | HEX,
+        0x41..=0x46 => 0x100 | UPPER | HEX,
+        0x47..=0x5a => 0x100 | UPPER,
+        0x61..=0x66 => 0x100 | LOWER | HEX,
+        0x67..=0x7a => 0x100 | LOWER,
+        0x21..=0x7e => PUNCT,
+        _ => 0,
+    }
+}
+
+/// Unicode classification for wide characters above 0x7F.
+fn wide_class(c: u32) -> u32 {
+    if c < 0x80 {
+        return class(c);
+    }
+    let Some(ch) = char::from_u32(c) else { return 0 };
+    let mut m = 0;
+    if ch.is_uppercase() {
+        m |= 0x100 | UPPER;
+    } else if ch.is_lowercase() {
+        m |= 0x100 | LOWER;
+    } else if ch.is_alphabetic() {
+        m |= 0x100;
+    }
+    if ch.is_whitespace() {
+        m |= SPACE;
+        if c == 0xa0 || ch == '\u{3000}' {
+            m |= BLANK;
+        }
+    }
+    if ch.is_control() {
+        m |= CONTROL;
+    }
+    if m == 0 && !ch.is_numeric() && c != 0xad {
+        m |= PUNCT;
+    }
+    if ch.is_numeric() && ch.is_ascii_digit() {
+        m |= DIGIT;
+    }
+    m
+}
+
+fn narrow(c: i32, mask: u32) -> i32 {
+    if (0..0x80).contains(&c) { (class(c as u32) & mask) as i32 } else { 0 }
+}
+
+macro_rules! ctype {
+    ($($name:ident = $mask:expr;)*) => {$(
+        #[doc = concat!("`int ", stringify!($name), "(int c)`")]
+        #[unsafe(no_mangle)]
+        pub extern "C" fn $name(c: i32) -> i32 {
+            narrow(c, $mask)
+        }
+    )*};
+}
+
+ctype! {
+    isalpha = ALPHA;
+    isupper = UPPER;
+    islower = LOWER;
+    isdigit = DIGIT;
+    isxdigit = HEX;
+    isspace = SPACE;
+    ispunct = PUNCT;
+    isalnum = ALPHA | DIGIT;
+    isprint = BLANK | PUNCT | ALPHA | DIGIT;
+    isgraph = PUNCT | ALPHA | DIGIT;
+    iscntrl = CONTROL;
+}
+
+/// `int isblank(int c)`: space and tab.
+#[unsafe(no_mangle)]
+pub extern "C" fn isblank(c: i32) -> i32 {
+    if c == 0x09 { BLANK as i32 } else { narrow(c, BLANK) }
+}
+
+/// `int _isctype(int c, int mask)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _isctype(c: i32, mask: i32) -> i32 {
+    narrow(c, mask as u32)
+}
+
+/// `int tolower(int c)`
+#[unsafe(no_mangle)]
+pub extern "C" fn tolower(c: i32) -> i32 {
+    if (0x41..=0x5a).contains(&c) { c + 0x20 } else { c }
+}
+
+/// `int toupper(int c)`
+#[unsafe(no_mangle)]
+pub extern "C" fn toupper(c: i32) -> i32 {
+    if (0x61..=0x7a).contains(&c) { c - 0x20 } else { c }
+}
+
+/// `int _tolower(int c)`: no range check.
+#[unsafe(no_mangle)]
+pub extern "C" fn _tolower(c: i32) -> i32 {
+    c + 0x20
+}
+
+/// `int _toupper(int c)`: no range check.
+#[unsafe(no_mangle)]
+pub extern "C" fn _toupper(c: i32) -> i32 {
+    c - 0x20
+}
+
+/// `int iswctype(wint_t c, wctype_t mask)`
+#[unsafe(no_mangle)]
+pub extern "C" fn iswctype(c: u16, mask: u16) -> i32 {
+    if c == 0xffff { 0 } else { (wide_class(u32::from(c)) & u32::from(mask)) as i32 }
+}
+
+macro_rules! wctype {
+    ($($name:ident = $mask:expr;)*) => {$(
+        #[doc = concat!("`int ", stringify!($name), "(wint_t c)`")]
+        #[unsafe(no_mangle)]
+        pub extern "C" fn $name(c: u16) -> i32 {
+            iswctype(c, ($mask) as u16)
+        }
+    )*};
+}
+
+wctype! {
+    iswalpha = ALPHA;
+    iswupper = UPPER;
+    iswlower = LOWER;
+    iswdigit = DIGIT;
+    iswxdigit = HEX;
+    iswspace = SPACE;
+    iswpunct = PUNCT;
+    iswalnum = ALPHA | DIGIT;
+    iswprint = BLANK | PUNCT | ALPHA | DIGIT;
+    iswgraph = PUNCT | ALPHA | DIGIT;
+    iswcntrl = CONTROL;
+}
+
+/// `wint_t towlower(wint_t c)`
+#[unsafe(no_mangle)]
+pub extern "C" fn towlower(c: u16) -> u16 {
+    match char::from_u32(u32::from(c)) {
+        Some(ch) if c != 0xffff => {
+            let mut l = ch.to_lowercase();
+            match (l.next(), l.next()) {
+                (Some(x), None) if (x as u32) < 0x10000 => x as u32 as u16,
+                _ => c,
+            }
+        }
+        _ => c,
+    }
+}
+
+/// `wint_t towupper(wint_t c)`
+#[unsafe(no_mangle)]
+pub extern "C" fn towupper(c: u16) -> u16 {
+    match char::from_u32(u32::from(c)) {
+        Some(ch) if c != 0xffff => {
+            let mut u = ch.to_uppercase();
+            match (u.next(), u.next()) {
+                (Some(x), None) if (x as u32) < 0x10000 => x as u32 as u16,
+                _ => c,
+            }
+        }
+        _ => c,
+    }
+}
+
+// ------------------------------------------------------------ narrow strings
+
+fn sign(o: core::cmp::Ordering) -> i32 {
+    o as i32
+}
+
+/// `int strcmp(const char *a, const char *b)`
+#[unsafe(no_mangle)]
+pub extern "C" fn strcmp(a: u64, b: u64) -> i32 {
+    sign(cstr(a).cmp(cstr(b)))
+}
+
+/// `int strncmp(const char *a, const char *b, size_t n)`
+#[unsafe(no_mangle)]
+pub extern "C" fn strncmp(a: u64, b: u64, n: u64) -> i32 {
+    let (a, b) = (bounded(a, n), bounded(b, n));
+    sign(a.cmp(b))
+}
+
+/// The string at `addr`, at most `n` bytes.
+fn bounded<'a>(addr: u64, n: u64) -> &'a [u8] {
+    if n == 0 {
+        return &[];
+    }
+    let mut len = 0u64;
+    while len < n && ptr::read_u8(addr + len) != 0 {
+        len += 1;
+    }
+    ptr::bytes(addr, len as usize)
+}
+
+fn fold(a: &[u8], b: &[u8]) -> i32 {
+    let l = |c: &u8| c.to_ascii_lowercase();
+    sign(a.iter().map(l).cmp(b.iter().map(l)))
+}
+
+/// `_NLSCMPERROR`.
+const NLSCMPERROR: i32 = i32::MAX;
+
+/// `int _stricmp(const char *a, const char *b)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _stricmp(a: u64, b: u64) -> i32 {
+    if a == 0 || b == 0 {
+        return invalid::fail(NLSCMPERROR);
+    }
+    fold(cstr(a), cstr(b))
+}
+
+/// `int _strnicmp(const char *a, const char *b, size_t n)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _strnicmp(a: u64, b: u64, n: u64) -> i32 {
+    if n == 0 {
+        return 0;
+    }
+    if a == 0 || b == 0 {
+        return invalid::fail(NLSCMPERROR);
+    }
+    fold(bounded(a, n), bounded(b, n))
+}
+
+/// `size_t strnlen(const char *s, size_t n)`
+#[unsafe(no_mangle)]
+pub extern "C" fn strnlen(s: u64, n: u64) -> u64 {
+    bounded(s, n).len() as u64
+}
+
+/// `char *strcpy(char *dst, const char *src)`
+#[unsafe(no_mangle)]
+pub extern "C" fn strcpy(dst: u64, src: u64) -> u64 {
+    ptr::copy(dst, src, strlen(src) as u64 + 1);
+    dst
+}
+
+/// `char *strncpy(char *dst, const char *src, size_t n)`: pads with NULs.
+#[unsafe(no_mangle)]
+pub extern "C" fn strncpy(dst: u64, src: u64, n: u64) -> u64 {
+    let k = bounded(src, n).len() as u64;
+    ptr::copy(dst, src, k);
+    ptr::fill(dst + k, n - k, 0);
+    dst
+}
+
+/// `char *strcat(char *dst, const char *src)`
+#[unsafe(no_mangle)]
+pub extern "C" fn strcat(dst: u64, src: u64) -> u64 {
+    strcpy(dst + strlen(dst) as u64, src);
+    dst
+}
+
+/// `char *strncat(char *dst, const char *src, size_t n)`
+#[unsafe(no_mangle)]
+pub extern "C" fn strncat(dst: u64, src: u64, n: u64) -> u64 {
+    let end = dst + strlen(dst) as u64;
+    let k = bounded(src, n).len() as u64;
+    ptr::copy(end, src, k);
+    ptr::write_u8(end + k, 0);
+    dst
+}
+
+/// `char *strchr(const char *s, int c)`: the terminator counts.
+#[unsafe(no_mangle)]
+pub extern "C" fn strchr(s: u64, c: i32) -> u64 {
+    let c = c as u8;
+    let t = cstr(s);
+    if c == 0 {
+        return s + t.len() as u64;
+    }
+    t.iter().position(|&b| b == c).map_or(0, |i| s + i as u64)
+}
+
+/// `char *strrchr(const char *s, int c)`
+#[unsafe(no_mangle)]
+pub extern "C" fn strrchr(s: u64, c: i32) -> u64 {
+    let c = c as u8;
+    let t = cstr(s);
+    if c == 0 {
+        return s + t.len() as u64;
+    }
+    t.iter().rposition(|&b| b == c).map_or(0, |i| s + i as u64)
+}
+
+/// `char *strstr(const char *s, const char *sub)`
+#[unsafe(no_mangle)]
+pub extern "C" fn strstr(s: u64, sub: u64) -> u64 {
+    let (h, n) = (cstr(s), cstr(sub));
+    if n.is_empty() {
+        return s;
+    }
+    h.windows(n.len()).position(|w| w == n).map_or(0, |i| s + i as u64)
+}
+
+/// `void *memchr(const void *s, int c, size_t n)`
+#[unsafe(no_mangle)]
+pub extern "C" fn memchr(s: u64, c: i32, n: u64) -> u64 {
+    if n == 0 {
+        return 0;
+    }
+    ptr::bytes(s, n as usize).iter().position(|&b| b == c as u8).map_or(0, |i| s + i as u64)
+}
+
+fn set_of(addr: u64) -> [bool; 256] {
+    let mut set = [false; 256];
+    for &b in cstr(addr) {
+        set[usize::from(b)] = true;
+    }
+    set
+}
+
+/// `size_t strspn(const char *s, const char *accept)`
+#[unsafe(no_mangle)]
+pub extern "C" fn strspn(s: u64, accept: u64) -> u64 {
+    let set = set_of(accept);
+    cstr(s).iter().take_while(|&&b| set[usize::from(b)]).count() as u64
+}
+
+/// `size_t strcspn(const char *s, const char *reject)`
+#[unsafe(no_mangle)]
+pub extern "C" fn strcspn(s: u64, reject: u64) -> u64 {
+    let set = set_of(reject);
+    cstr(s).iter().take_while(|&&b| !set[usize::from(b)]).count() as u64
+}
+
+/// `char *strpbrk(const char *s, const char *accept)`
+#[unsafe(no_mangle)]
+pub extern "C" fn strpbrk(s: u64, accept: u64) -> u64 {
+    let set = set_of(accept);
+    cstr(s).iter().position(|&b| set[usize::from(b)]).map_or(0, |i| s + i as u64)
+}
+
+/// `char *_strdup(const char *s)`: NULL gives NULL.
+#[unsafe(no_mangle)]
+pub extern "C" fn _strdup(s: u64) -> u64 {
+    if s == 0 {
+        return 0;
+    }
+    let n = strlen(s) as u64 + 1;
+    let p = heap::alloc(n, false);
+    if p != 0 {
+        ptr::copy(p, s, n);
+    }
+    p
+}
+
+/// `strtok`'s scan from `s` (or the saved position at `ctx`).
+fn tok(s: u64, delim: u64, ctx: u64) -> u64 {
+    let set = set_of(delim);
+    let mut p = if s != 0 { s } else { ptr::read_u64(ctx) };
+    if p == 0 {
+        return 0;
+    }
+    while ptr::read_u8(p) != 0 && set[usize::from(ptr::read_u8(p))] {
+        p += 1;
+    }
+    if ptr::read_u8(p) == 0 {
+        ptr::write_u64(ctx, 0);
+        return 0;
+    }
+    let start = p;
+    while ptr::read_u8(p) != 0 && !set[usize::from(ptr::read_u8(p))] {
+        p += 1;
+    }
+    if ptr::read_u8(p) != 0 {
+        ptr::write_u8(p, 0);
+        p += 1;
+    }
+    ptr::write_u64(ctx, p);
+    start
+}
+
+/// `char *strtok(char *s, const char *delim)`: the position is kept per
+/// thread.
+#[unsafe(no_mangle)]
+pub extern "C" fn strtok(s: u64, delim: u64) -> u64 {
+    if delim == 0 {
+        return invalid::fail(0);
+    }
+    tok(s, delim, errno::ptd() + field::STRTOK)
+}
+
+/// `char *strtok_s(char *s, const char *delim, char **context)`
+#[unsafe(no_mangle)]
+pub extern "C" fn strtok_s(s: u64, delim: u64, context: u64) -> u64 {
+    if delim == 0 || context == 0 || (s == 0 && ptr::read_u64(context) == 0) {
+        return invalid::fail(0);
+    }
+    tok(s, delim, context)
+}
+
+/// Windows' `strerror` messages, by `errno`.
+const MESSAGES: [&[u8]; 43] = [
+    b"No error\0",
+    b"Operation not permitted\0",
+    b"No such file or directory\0",
+    b"No such process\0",
+    b"Interrupted function call\0",
+    b"Input/output error\0",
+    b"No such device or address\0",
+    b"Arg list too long\0",
+    b"Exec format error\0",
+    b"Bad file descriptor\0",
+    b"No child processes\0",
+    b"Resource temporarily unavailable\0",
+    b"Not enough space\0",
+    b"Permission denied\0",
+    b"Bad address\0",
+    b"Unknown error\0",
+    b"Resource device\0",
+    b"File exists\0",
+    b"Improper link\0",
+    b"No such device\0",
+    b"Not a directory\0",
+    b"Is a directory\0",
+    b"Invalid argument\0",
+    b"Too many open files in system\0",
+    b"Too many open files\0",
+    b"Inappropriate I/O control operation\0",
+    b"Unknown error\0",
+    b"File too large\0",
+    b"No space left on device\0",
+    b"Invalid seek\0",
+    b"Read-only file system\0",
+    b"Too many links\0",
+    b"Broken pipe\0",
+    b"Domain error\0",
+    b"Result too large\0",
+    b"Unknown error\0",
+    b"Resource deadlock avoided\0",
+    b"Unknown error\0",
+    b"Filename too long\0",
+    b"No locks available\0",
+    b"Function not implemented\0",
+    b"Directory not empty\0",
+    b"Illegal byte sequence\0",
+];
+
+pub fn message(e: i32) -> &'static [u8] {
+    usize::try_from(e).ok().and_then(|i| MESSAGES.get(i)).copied().unwrap_or(b"Unknown error\0")
+}
+
+/// `char *strerror(int errnum)`
+#[unsafe(no_mangle)]
+pub extern "C" fn strerror(errnum: i32) -> u64 {
+    message(errnum).as_ptr() as u64
+}
+
+/// `errno_t strerror_s(char *buffer, size_t size, int errnum)`: truncates.
+#[unsafe(no_mangle)]
+pub extern "C" fn strerror_s(buffer: u64, size: u64, errnum: i32) -> i32 {
+    if buffer == 0 || size == 0 {
+        return invalid::fail(EINVAL);
+    }
+    let m = message(errnum);
+    let k = (m.len() as u64 - 1).min(size - 1);
+    ptr::copy(buffer, m.as_ptr() as u64, k);
+    ptr::write_u8(buffer + k, 0);
+    if k < m.len() as u64 - 1 { ERANGE } else { 0 }
+}
+
+/// `void perror(const char *prefix)`: "prefix: message\n" on stderr.
+#[unsafe(no_mangle)]
+pub extern "C" fn perror(prefix: u64) {
+    let m = message(errno::get());
+    let err = crate::stdio::__acrt_iob_func(2);
+    crate::stdio::with(err, (), |s| {
+        if prefix != 0 && ptr::read_u8(prefix) != 0 {
+            s.write(prefix, strlen(prefix) as u64);
+            s.write(b": ".as_ptr() as u64, 2);
+        }
+        s.write(m.as_ptr() as u64, m.len() as u64 - 1);
+        s.write_byte(b'\n');
+        s.flush();
+    });
+}
+
+// -------------------------------------------------------------- wide strings
+
+fn wlen(s: u64) -> u64 {
+    ptr::wcslen(s) as u64
+}
+
+fn wbounded(s: u64, n: u64) -> u64 {
+    let mut k = 0;
+    while k < n && ptr::read_u16(s + 2 * k) != 0 {
+        k += 1;
+    }
+    k
+}
+
+fn wcmp(a: u64, b: u64, n: u64, fold: bool) -> i32 {
+    let f = |c: u16| if fold && (0x41..=0x5a).contains(&c) { c + 0x20 } else { c };
+    for i in 0..n {
+        let (x, y) = (f(ptr::read_u16(a + 2 * i)), f(ptr::read_u16(b + 2 * i)));
+        if x != y {
+            return if x < y { -1 } else { 1 };
+        }
+        if x == 0 {
+            return 0;
+        }
+    }
+    0
+}
+
+/// `size_t wcslen(const wchar_t *s)`
+#[unsafe(no_mangle)]
+pub extern "C" fn wcslen(s: u64) -> u64 {
+    wlen(s)
+}
+
+/// `size_t wcsnlen(const wchar_t *s, size_t n)`
+#[unsafe(no_mangle)]
+pub extern "C" fn wcsnlen(s: u64, n: u64) -> u64 {
+    wbounded(s, n)
+}
+
+/// `int wcscmp(const wchar_t *a, const wchar_t *b)`
+#[unsafe(no_mangle)]
+pub extern "C" fn wcscmp(a: u64, b: u64) -> i32 {
+    wcmp(a, b, u64::MAX, false)
+}
+
+/// `int wcsncmp(const wchar_t *a, const wchar_t *b, size_t n)`
+#[unsafe(no_mangle)]
+pub extern "C" fn wcsncmp(a: u64, b: u64, n: u64) -> i32 {
+    wcmp(a, b, n, false)
+}
+
+/// `int _wcsicmp(const wchar_t *a, const wchar_t *b)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _wcsicmp(a: u64, b: u64) -> i32 {
+    if a == 0 || b == 0 {
+        return invalid::fail(NLSCMPERROR);
+    }
+    wcmp(a, b, u64::MAX, true)
+}
+
+/// `int _wcsnicmp(const wchar_t *a, const wchar_t *b, size_t n)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _wcsnicmp(a: u64, b: u64, n: u64) -> i32 {
+    if n == 0 {
+        return 0;
+    }
+    if a == 0 || b == 0 {
+        return invalid::fail(NLSCMPERROR);
+    }
+    wcmp(a, b, n, true)
+}
+
+/// `wchar_t *wcscpy(wchar_t *dst, const wchar_t *src)`
+#[unsafe(no_mangle)]
+pub extern "C" fn wcscpy(dst: u64, src: u64) -> u64 {
+    ptr::copy(dst, src, 2 * (wlen(src) + 1));
+    dst
+}
+
+/// `wchar_t *wcsncpy(wchar_t *dst, const wchar_t *src, size_t n)`
+#[unsafe(no_mangle)]
+pub extern "C" fn wcsncpy(dst: u64, src: u64, n: u64) -> u64 {
+    let k = wbounded(src, n);
+    ptr::copy(dst, src, 2 * k);
+    ptr::fill(dst + 2 * k, 2 * (n - k), 0);
+    dst
+}
+
+/// `wchar_t *wcscat(wchar_t *dst, const wchar_t *src)`
+#[unsafe(no_mangle)]
+pub extern "C" fn wcscat(dst: u64, src: u64) -> u64 {
+    wcscpy(dst + 2 * wlen(dst), src);
+    dst
+}
+
+/// `wchar_t *wcschr(const wchar_t *s, wchar_t c)`
+#[unsafe(no_mangle)]
+pub extern "C" fn wcschr(s: u64, c: u16) -> u64 {
+    let mut p = s;
+    loop {
+        let u = ptr::read_u16(p);
+        if u == c {
+            return p;
+        }
+        if u == 0 {
+            return 0;
+        }
+        p += 2;
+    }
+}
+
+/// `wchar_t *wcsrchr(const wchar_t *s, wchar_t c)`
+#[unsafe(no_mangle)]
+pub extern "C" fn wcsrchr(s: u64, c: u16) -> u64 {
+    let n = wlen(s);
+    (0..=n).rev().map(|i| s + 2 * i).find(|&p| ptr::read_u16(p) == c).unwrap_or(0)
+}
+
+/// `wchar_t *wcsstr(const wchar_t *s, const wchar_t *sub)`
+#[unsafe(no_mangle)]
+pub extern "C" fn wcsstr(s: u64, sub: u64) -> u64 {
+    let (n, m) = (wlen(s), wlen(sub));
+    if m == 0 {
+        return s;
+    }
+    (0..=n.saturating_sub(m))
+        .take_while(|_| m <= n)
+        .map(|i| s + 2 * i)
+        .find(|&p| (0..m).all(|k| ptr::read_u16(p + 2 * k) == ptr::read_u16(sub + 2 * k)))
+        .unwrap_or(0)
+}
+
+/// `wchar_t *_wcsdup(const wchar_t *s)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _wcsdup(s: u64) -> u64 {
+    if s == 0 {
+        return 0;
+    }
+    let n = 2 * (wlen(s) + 1);
+    let p = heap::alloc(n, false);
+    if p != 0 {
+        ptr::copy(p, s, n);
+    }
+    p
+}

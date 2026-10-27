@@ -1,0 +1,707 @@
+//! What an image's startup code asks of the CRT before `main` (D104):
+//! argv, the environment copies, the initializer tables, the app type and
+//! the default modes, and the onexit tables `exit` runs.
+
+use core::sync::atomic::{AtomicI32, AtomicU64, Ordering};
+
+use crt::argv::{self, ArgSink};
+use guest_common::ptr;
+
+use crate::errno::{self, EINVAL, ENOMEM, ERANGE};
+use crate::heap;
+use crate::imports::{
+    FindClose, FindFirstFileW, FindNextFileW, FreeEnvironmentStringsW, GetCommandLineA, GetCommandLineW,
+    GetEnvironmentStringsW, WideCharToMultiByte,
+};
+use crate::invalid;
+use crate::lowio::{O_BINARY, O_TEXT};
+
+const CP_ACP: u32 = 0;
+
+static APP_TYPE: AtomicI32 = AtomicI32::new(0);
+static FMODE: AtomicI32 = AtomicI32::new(0);
+static COMMODE: AtomicI32 = AtomicI32::new(0);
+static USER_MATHERR: AtomicU64 = AtomicU64::new(0);
+
+static ARGC: AtomicI32 = AtomicI32::new(0);
+static ARGV: AtomicU64 = AtomicU64::new(0);
+static WARGV: AtomicU64 = AtomicU64::new(0);
+static ENVIRON: AtomicU64 = AtomicU64::new(0);
+static WENVIRON: AtomicU64 = AtomicU64::new(0);
+
+/// The `_fmode` default for new descriptors and streams.
+pub fn fmode() -> i32 {
+    FMODE.load(Ordering::Relaxed)
+}
+
+fn addr<T>(v: &T) -> u64 {
+    v as *const T as u64
+}
+
+/// `void _set_app_type(_crt_app_type type)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _set_app_type(kind: i32) {
+    APP_TYPE.store(kind, Ordering::Relaxed);
+}
+
+/// `_crt_app_type _query_app_type(void)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _query_app_type() -> i32 {
+    APP_TYPE.load(Ordering::Relaxed)
+}
+
+/// `int *__p__fmode(void)`
+#[unsafe(no_mangle)]
+pub extern "C" fn __p__fmode() -> u64 {
+    addr(&FMODE)
+}
+
+/// `int *__p__commode(void)`
+#[unsafe(no_mangle)]
+pub extern "C" fn __p__commode() -> u64 {
+    addr(&COMMODE)
+}
+
+/// `errno_t _set_fmode(int mode)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _set_fmode(mode: i32) -> i32 {
+    if mode != O_TEXT && mode != O_BINARY && mode != 0x10000 {
+        return invalid::fail(EINVAL);
+    }
+    FMODE.store(mode, Ordering::Relaxed);
+    0
+}
+
+/// `errno_t _get_fmode(int *mode)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _get_fmode(mode: u64) -> i32 {
+    if mode == 0 {
+        return invalid::fail(EINVAL);
+    }
+    ptr::write_u32(mode, fmode() as u32);
+    0
+}
+
+/// `void __setusermatherr(_UserMathErrorFunctionPointer f)`
+#[unsafe(no_mangle)]
+pub extern "C" fn __setusermatherr(f: u64) {
+    USER_MATHERR.store(f, Ordering::Relaxed);
+}
+
+// ------------------------------------------------------------------ argv
+
+#[derive(Default)]
+struct Count {
+    args: usize,
+    units: usize,
+}
+
+impl ArgSink for Count {
+    fn unit(&mut self, _c: u32) {
+        self.units += 1;
+    }
+    fn end(&mut self) {
+        self.args += 1;
+        self.units += 1;
+    }
+}
+
+struct Fill {
+    table: u64,
+    pos: u64,
+    start: u64,
+    index: u64,
+    unit: u64,
+}
+
+impl ArgSink for Fill {
+    fn unit(&mut self, c: u32) {
+        if self.unit == 2 {
+            ptr::write_u16(self.pos, c as u16)
+        } else {
+            ptr::write_u8(self.pos, c as u8)
+        }
+        self.pos += self.unit;
+    }
+    fn end(&mut self) {
+        self.unit(0);
+        ptr::write_u64(self.table + 8 * self.index, self.start);
+        self.index += 1;
+        self.start = self.pos;
+    }
+}
+
+/// Split the command line at `line` (units of `unit` bytes) into one
+/// block: the pointer table, then the strings. Returns (argc, table).
+fn build_argv(line: u64, unit: u64) -> Option<(usize, u64)> {
+    let at = |i: usize| -> u32 {
+        if unit == 2 { u32::from(ptr::read_u16(line + 2 * i as u64)) } else { u32::from(ptr::read_u8(line + i as u64)) }
+    };
+    let mut count = Count::default();
+    argv::split(at, &mut count);
+    let table_size = 8 * (count.args as u64 + 1);
+    let block = heap::alloc(table_size + unit * count.units as u64, false);
+    if block == 0 {
+        return None;
+    }
+    let mut fill = Fill { table: block, pos: block + table_size, start: block + table_size, index: 0, unit };
+    argv::split(at, &mut fill);
+    ptr::write_u64(block + 8 * count.args as u64, 0);
+    Some((count.args, block))
+}
+
+/// `_crt_argv_unexpanded_arguments`, `_crt_argv_expanded_arguments`.
+const ARGV_UNEXPANDED: i32 = 1;
+const ARGV_EXPANDED: i32 = 2;
+
+/// A growable table of pointers on the heap.
+struct List {
+    p: u64,
+    len: u64,
+    cap: u64,
+}
+
+impl List {
+    fn push(&mut self, v: u64) -> bool {
+        if self.len == self.cap {
+            let cap = (self.cap * 2).max(16);
+            let p = if self.p == 0 { heap::alloc(8 * cap, false) } else { heap::realloc(self.p, 8 * cap) };
+            if p == 0 {
+                return false;
+            }
+            self.p = p;
+            self.cap = cap;
+        }
+        ptr::write_u64(self.p + 8 * self.len, v);
+        self.len += 1;
+        true
+    }
+}
+
+fn unit_at(s: u64, i: u64, unit: u64) -> u32 {
+    if unit == 2 { u32::from(ptr::read_u16(s + 2 * i)) } else { u32::from(ptr::read_u8(s + i)) }
+}
+
+fn has_wildcard(s: u64, unit: u64) -> bool {
+    let mut i = 0;
+    loop {
+        match unit_at(s, i, unit) {
+            0 => return false,
+            0x2a | 0x3f => return true,
+            _ => i += 1,
+        }
+    }
+}
+
+/// Case-insensitive (ASCII) order of two strings, for sorting matches.
+fn less(a: u64, b: u64, unit: u64) -> bool {
+    let f = |c: u32| if (0x41..=0x5a).contains(&c) { c + 0x20 } else { c };
+    let mut i = 0;
+    loop {
+        let (x, y) = (f(unit_at(a, i, unit)), f(unit_at(b, i, unit)));
+        if x != y || x == 0 {
+            return x < y;
+        }
+        i += 1;
+    }
+}
+
+/// `WIN32_FIND_DATAW`: 592 bytes, `cFileName` at 44.
+const FIND_DATA_SIZE: usize = 592;
+const FIND_NAME: u64 = 44;
+
+/// Append to `out` the files matching the wildcard argument `arg`, each
+/// with the pattern's directory part, sorted. Returns how many.
+fn matches(arg: u64, unit: u64, out: &mut List) -> Option<u64> {
+    let pattern = if unit == 2 { arg } else { crate::stdio::widen(arg) };
+    if pattern == 0 {
+        return None;
+    }
+    let n = ptr::wcslen(pattern) as u64;
+    let prefix =
+        (0..n).rev().find(|&i| matches!(ptr::read_u16(pattern + 2 * i), 0x5c | 0x2f | 0x3a)).map_or(0, |i| i + 1);
+    let mut data = [0u8; FIND_DATA_SIZE];
+    let h = FindFirstFileW(pattern, ptr::addr_of(&mut data));
+    let start = out.len;
+    let mut ok = true;
+    if h != u64::MAX {
+        loop {
+            let name = ptr::addr_of(&mut data) + FIND_NAME;
+            let len = ptr::wcslen(name) as u64;
+            let dot = ptr::read_u16(name) == 0x2e;
+            let skip = dot && (len == 1 || (len == 2 && ptr::read_u16(name + 2) == 0x2e));
+            if !skip {
+                // The wide path: the pattern's directory, then the name.
+                let wide = heap::alloc(2 * (prefix + len + 1), false);
+                if wide == 0 {
+                    ok = false;
+                    break;
+                }
+                ptr::copy(wide, pattern, 2 * prefix);
+                ptr::copy(wide + 2 * prefix, name, 2 * (len + 1));
+                let entry = if unit == 2 {
+                    wide
+                } else {
+                    let size = WideCharToMultiByte(CP_ACP, 0, wide, -1, 0, 0, 0, 0);
+                    let narrow = if size > 0 { heap::alloc(size as u64, false) } else { 0 };
+                    if narrow != 0 {
+                        WideCharToMultiByte(CP_ACP, 0, wide, -1, narrow, size, 0, 0);
+                    }
+                    heap::release(wide);
+                    narrow
+                };
+                if entry == 0 || !out.push(entry) {
+                    ok = false;
+                    break;
+                }
+            }
+            if FindNextFileW(h, ptr::addr_of(&mut data)) == 0 {
+                break;
+            }
+        }
+        FindClose(h);
+    }
+    if unit != 2 {
+        heap::release(pattern);
+    }
+    // Insertion sort of this argument's matches.
+    for i in start + 1..out.len {
+        let v = ptr::read_u64(out.p + 8 * i);
+        let mut j = i;
+        while j > start && less(v, ptr::read_u64(out.p + 8 * (j - 1)), unit) {
+            ptr::write_u64(out.p + 8 * j, ptr::read_u64(out.p + 8 * (j - 1)));
+            j -= 1;
+        }
+        ptr::write_u64(out.p + 8 * j, v);
+    }
+    ok.then_some(out.len - start)
+}
+
+/// `_crt_argv_expanded_arguments`: each argument after the program name
+/// with `*` or `?` becomes the files it matches (sorted, with its
+/// directory part), or stays as it is if none match ("Expanding wildcard
+/// arguments", Microsoft Learn).
+fn expand(argc: usize, table: u64, unit: u64) -> Option<(usize, u64)> {
+    if !(1..argc).any(|i| has_wildcard(ptr::read_u64(table + 8 * i as u64), unit)) {
+        return Some((argc, table));
+    }
+    let mut out = List { p: 0, len: 0, cap: 0 };
+    for i in 0..argc {
+        let arg = ptr::read_u64(table + 8 * i as u64);
+        let found = if i > 0 && has_wildcard(arg, unit) { matches(arg, unit, &mut out)? } else { 0 };
+        if found == 0 && !out.push(arg) {
+            return None;
+        }
+    }
+    if !out.push(0) {
+        return None;
+    }
+    // The original strings stay in use; only the old table could go, and
+    // it shares their block, so it is kept.
+    Some((out.len as usize - 1, out.p))
+}
+
+fn configure_argv(mode: i32, wide: bool) -> i32 {
+    match mode {
+        0 => return 0,
+        ARGV_UNEXPANDED => {}
+        ARGV_EXPANDED => {}
+        _ => return invalid::fail(EINVAL),
+    }
+    let (line, unit, slot) = if wide { (GetCommandLineW(), 2, &WARGV) } else { (GetCommandLineA(), 1, &ARGV) };
+    let built = build_argv(line, unit);
+    let built = if mode == ARGV_EXPANDED { built.and_then(|(argc, t)| expand(argc, t, unit)) } else { built };
+    match built {
+        Some((argc, table)) => {
+            ARGC.store(argc as i32, Ordering::Relaxed);
+            let old = slot.swap(table, Ordering::AcqRel);
+            heap::release(old);
+            0
+        }
+        None => {
+            errno::set(ENOMEM);
+            ENOMEM
+        }
+    }
+}
+
+/// `errno_t _configure_narrow_argv(_crt_argv_mode mode)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _configure_narrow_argv(mode: i32) -> i32 {
+    configure_argv(mode, false)
+}
+
+/// `errno_t _configure_wide_argv(_crt_argv_mode mode)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _configure_wide_argv(mode: i32) -> i32 {
+    configure_argv(mode, true)
+}
+
+/// `int *__p___argc(void)`
+#[unsafe(no_mangle)]
+pub extern "C" fn __p___argc() -> u64 {
+    addr(&ARGC)
+}
+
+/// `char ***__p___argv(void)`
+#[unsafe(no_mangle)]
+pub extern "C" fn __p___argv() -> u64 {
+    addr(&ARGV)
+}
+
+/// `wchar_t ***__p___wargv(void)`
+#[unsafe(no_mangle)]
+pub extern "C" fn __p___wargv() -> u64 {
+    addr(&WARGV)
+}
+
+// ----------------------------------------------------------- environment
+
+/// The OS environment block's strings, without the `=C:`-style entries,
+/// as (address, length in units) of each.
+fn for_each_os_string(block: u64, mut f: impl FnMut(u64, usize) -> bool) -> bool {
+    let mut p = block;
+    loop {
+        let n = ptr::wcslen(p);
+        if n == 0 {
+            return true;
+        }
+        if ptr::read_u16(p) != u16::from(b'=') && !f(p, n) {
+            return false;
+        }
+        p += 2 * (n as u64 + 1);
+    }
+}
+
+/// Build the narrow (`wide == false`) or wide copy of the environment: a
+/// NULL-terminated table of separately allocated strings.
+fn build_environment(wide: bool) -> Option<u64> {
+    let block = GetEnvironmentStringsW();
+    if block == 0 {
+        return None;
+    }
+    let mut n = 0u64;
+    for_each_os_string(block, |_, _| {
+        n += 1;
+        true
+    });
+    let table = heap::alloc(8 * (n + 1), true);
+    if table == 0 {
+        FreeEnvironmentStringsW(block);
+        return None;
+    }
+    let mut i = 0u64;
+    let ok = for_each_os_string(block, |s, len| {
+        let copy = if wide {
+            let c = heap::alloc(2 * (len as u64 + 1), false);
+            if c != 0 {
+                ptr::copy(c, s, 2 * (len as u64 + 1));
+            }
+            c
+        } else {
+            let size = WideCharToMultiByte(CP_ACP, 0, s, -1, 0, 0, 0, 0);
+            let c = if size > 0 { heap::alloc(size as u64, false) } else { 0 };
+            if c != 0 {
+                WideCharToMultiByte(CP_ACP, 0, s, -1, c, size, 0, 0);
+            }
+            c
+        };
+        if copy == 0 {
+            return false;
+        }
+        ptr::write_u64(table + 8 * i, copy);
+        i += 1;
+        true
+    });
+    FreeEnvironmentStringsW(block);
+    if !ok {
+        for k in 0..i {
+            heap::release(ptr::read_u64(table + 8 * k));
+        }
+        heap::release(table);
+        return None;
+    }
+    Some(table)
+}
+
+fn initialize_environment(wide: bool) -> i32 {
+    let slot = if wide { &WENVIRON } else { &ENVIRON };
+    if slot.load(Ordering::Acquire) != 0 {
+        return 0;
+    }
+    match build_environment(wide) {
+        Some(t) => {
+            if slot.compare_exchange(0, t, Ordering::AcqRel, Ordering::Acquire).is_err() {
+                // Another thread got there first; keep its copy.
+                let mut k = 0;
+                while ptr::read_u64(t + 8 * k) != 0 {
+                    heap::release(ptr::read_u64(t + 8 * k));
+                    k += 1;
+                }
+                heap::release(t);
+            }
+            0
+        }
+        None => -1,
+    }
+}
+
+/// `int _initialize_narrow_environment(void)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _initialize_narrow_environment() -> i32 {
+    initialize_environment(false)
+}
+
+/// `int _initialize_wide_environment(void)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _initialize_wide_environment() -> i32 {
+    initialize_environment(true)
+}
+
+/// `char **_get_initial_narrow_environment(void)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _get_initial_narrow_environment() -> u64 {
+    initialize_environment(false);
+    ENVIRON.load(Ordering::Acquire)
+}
+
+/// `wchar_t **_get_initial_wide_environment(void)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _get_initial_wide_environment() -> u64 {
+    initialize_environment(true);
+    WENVIRON.load(Ordering::Acquire)
+}
+
+/// `char ***__p__environ(void)`
+#[unsafe(no_mangle)]
+pub extern "C" fn __p__environ() -> u64 {
+    addr(&ENVIRON)
+}
+
+/// `wchar_t ***__p__wenviron(void)`
+#[unsafe(no_mangle)]
+pub extern "C" fn __p__wenviron() -> u64 {
+    addr(&WENVIRON)
+}
+
+/// The value of `name` (`len` units of `unit` bytes, no `=`) in the
+/// environment copy `table`, compared without ASCII case.
+fn find(table: u64, name: u64, len: usize, unit: u64) -> u64 {
+    if table == 0 {
+        return 0;
+    }
+    let get = |a: u64| -> u32 { if unit == 2 { u32::from(ptr::read_u16(a)) } else { u32::from(ptr::read_u8(a)) } };
+    let upper = |c: u32| if (u32::from(b'a')..=u32::from(b'z')).contains(&c) { c - 32 } else { c };
+    let mut k = 0;
+    loop {
+        let entry = ptr::read_u64(table + 8 * k);
+        if entry == 0 {
+            return 0;
+        }
+        k += 1;
+        let same = (0..len as u64).all(|i| upper(get(entry + unit * i)) == upper(get(name + unit * i)));
+        if same && get(entry + unit * len as u64) == u32::from(b'=') {
+            return entry + unit * (len as u64 + 1);
+        }
+    }
+}
+
+fn getenv_impl(name: u64, wide: bool) -> u64 {
+    if name == 0 {
+        return invalid::fail(0);
+    }
+    let (unit, slot) = if wide { (2, &WENVIRON) } else { (1, &ENVIRON) };
+    initialize_environment(wide);
+    let len = if wide { ptr::wcslen(name) } else { ptr::strlen(name) };
+    find(slot.load(Ordering::Acquire), name, len, unit)
+}
+
+/// `char *getenv(const char *name)`
+#[unsafe(no_mangle)]
+pub extern "C" fn getenv(name: u64) -> u64 {
+    getenv_impl(name, false)
+}
+
+/// `wchar_t *_wgetenv(const wchar_t *name)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _wgetenv(name: u64) -> u64 {
+    getenv_impl(name, true)
+}
+
+/// `errno_t getenv_s(size_t *required, char *buffer, size_t size, const char *name)`
+#[unsafe(no_mangle)]
+pub extern "C" fn getenv_s(required: u64, buffer: u64, size: u64, name: u64) -> i32 {
+    if required == 0 || name == 0 || (buffer == 0 && size != 0) {
+        return invalid::fail(EINVAL);
+    }
+    ptr::write_u64(required, 0);
+    if buffer != 0 && size > 0 {
+        ptr::write_u8(buffer, 0);
+    }
+    let v = getenv_impl(name, false);
+    if v == 0 {
+        return 0;
+    }
+    let need = ptr::strlen(v) as u64 + 1;
+    ptr::write_u64(required, need);
+    if buffer == 0 {
+        return 0;
+    }
+    if size < need {
+        errno::set(ERANGE);
+        return ERANGE;
+    }
+    ptr::copy(buffer, v, need);
+    0
+}
+
+// ------------------------------------------------------------ initializers
+
+/// `void _initterm(_PVFV *first, _PVFV *last)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _initterm(first: u64, last: u64) {
+    let mut p = first;
+    while p < last {
+        let f = ptr::read_u64(p);
+        if f != 0 {
+            ptr::call0(f);
+        }
+        p += 8;
+    }
+}
+
+/// `int _initterm_e(_PIFV *first, _PIFV *last)`: stops at the first
+/// non-zero result and returns it.
+#[unsafe(no_mangle)]
+pub extern "C" fn _initterm_e(first: u64, last: u64) -> i32 {
+    let mut p = first;
+    while p < last {
+        let f = ptr::read_u64(p);
+        if f != 0 {
+            let r = ptr::call0(f) as i32;
+            if r != 0 {
+                return r;
+            }
+        }
+        p += 8;
+    }
+    0
+}
+
+/// `int _configthreadlocale(int type)`: `_ENABLE_PER_THREAD_LOCALE` (1),
+/// `_DISABLE_PER_THREAD_LOCALE` (2), 0 to ask, -1 for the global default.
+/// Returns the previous setting. Per-thread locales take effect with the
+/// locale work (D107); the setting is kept per thread now.
+#[unsafe(no_mangle)]
+pub extern "C" fn _configthreadlocale(kind: i32) -> i32 {
+    let slot = errno::ptd() + errno::field::LOCALE_MODE;
+    let old = if ptr::read_u32(slot) == 1 { 1 } else { 2 };
+    match kind {
+        0 => {}
+        1 | 2 => ptr::write_u32(slot, kind as u32),
+        -1 => ptr::write_u32(slot, 0),
+        _ => return invalid::fail(-1),
+    }
+    old
+}
+
+// --------------------------------------------------------- onexit tables
+
+/// `_onexit_table_t`: first, last, end.
+pub static EXE_ATEXIT: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
+pub static EXE_QUICK_EXIT: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
+pub static TLS_EXIT_CALLBACK: AtomicU64 = AtomicU64::new(0);
+
+pub fn table_addr(t: &[AtomicU64; 3]) -> u64 {
+    t.as_ptr() as u64
+}
+
+/// `int _initialize_onexit_table(_onexit_table_t *table)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _initialize_onexit_table(table: u64) -> i32 {
+    if table == 0 {
+        return -1;
+    }
+    if ptr::read_u64(table) == ptr::read_u64(table + 16) {
+        for k in 0..3 {
+            ptr::write_u64(table + 8 * k, 0);
+        }
+    }
+    0
+}
+
+/// `int _register_onexit_function(_onexit_table_t *table, _onexit_t f)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _register_onexit_function(table: u64, f: u64) -> i32 {
+    if table == 0 {
+        return -1;
+    }
+    crate::exit::lock();
+    let first = ptr::read_u64(table);
+    let mut last = ptr::read_u64(table + 8);
+    let end = ptr::read_u64(table + 16);
+    if last == end {
+        let count = (last - first) / 8;
+        let grown = (count * 2).max(32);
+        let block = if first == 0 { heap::alloc(8 * grown, false) } else { heap::realloc(first, 8 * grown) };
+        if block == 0 {
+            crate::exit::unlock();
+            return -1;
+        }
+        last = block + 8 * count;
+        ptr::write_u64(table, block);
+        ptr::write_u64(table + 16, block + 8 * grown);
+    }
+    ptr::write_u64(last, f);
+    ptr::write_u64(table + 8, last + 8);
+    crate::exit::unlock();
+    0
+}
+
+/// `int _execute_onexit_table(_onexit_table_t *table)`: last registered
+/// first. Functions registered while it runs run too.
+#[unsafe(no_mangle)]
+pub extern "C" fn _execute_onexit_table(table: u64) -> i32 {
+    if table == 0 {
+        return -1;
+    }
+    loop {
+        crate::exit::lock();
+        let first = ptr::read_u64(table);
+        let last = ptr::read_u64(table + 8);
+        if last <= first {
+            ptr::write_u64(table, 0);
+            ptr::write_u64(table + 8, 0);
+            ptr::write_u64(table + 16, 0);
+            crate::exit::unlock();
+            heap::release(first);
+            return 0;
+        }
+        let f = ptr::read_u64(last - 8);
+        ptr::write_u64(table + 8, last - 8);
+        crate::exit::unlock();
+        if f != 0 {
+            ptr::call0(f);
+        }
+    }
+}
+
+/// `int _crt_atexit(_PVFV f)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _crt_atexit(f: u64) -> i32 {
+    _register_onexit_function(table_addr(&EXE_ATEXIT), f)
+}
+
+/// `int _crt_at_quick_exit(_PVFV f)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _crt_at_quick_exit(f: u64) -> i32 {
+    _register_onexit_function(table_addr(&EXE_QUICK_EXIT), f)
+}
+
+/// `void _register_thread_local_exe_atexit_callback(_tls_callback_type cb)`:
+/// the exe's TLS destructor callback, called as `cb(0, DLL_PROCESS_DETACH,
+/// 0)` when `exit` starts.
+#[unsafe(no_mangle)]
+pub extern "C" fn _register_thread_local_exe_atexit_callback(cb: u64) {
+    TLS_EXIT_CALLBACK.store(cb, Ordering::Release);
+}

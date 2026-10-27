@@ -1,0 +1,6 @@
+# M8b: what the pinned Wine does differently from Windows in the CRT,
+# checked by the program itself (tests/guest-progs/crt_selfcheck.c). No
+# goldens: it must exit 0 (D49).
+exe = crt_selfcheck.exe
+since = M8
+oracle = no

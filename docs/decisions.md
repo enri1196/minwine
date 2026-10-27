@@ -1701,3 +1701,212 @@ the Wine reference as installed; the difference is not investigated.
 - The published M8a comparison (vanilla Wine, D101) stays as published.
   Later comparisons of record use the installed build. A change of the
   installed Wine package is recorded with the run, not as a new entry.
+
+## D103. The C runtime: crates, imports, exports and API set resolution (M8b)
+
+Decided with the user on 2026-10-27. The CRT uses only what Rust itself
+provides (`core`), no third-party crate or C code: relibc was considered
+and rejected (POSIX ABI and behaviour, `long` and `wchar_t` of the wrong
+size, nightly only, its POSIX symbols would leak into the export table),
+and so was the `libm` crate.
+
+- **Crates.** `crates/crt` is `no_std` with no `unsafe`, shared with the
+  guest workspace like `rtl` (D48) and unit-tested on the host. It holds the
+  logic that needs no guest state: the printf and scanf engines,
+  `strto*`, the argv parser, text-mode translation, time conversion and
+  math. `guest-dlls/ucrtbase` and `guest-dlls/vcruntime140` hold the
+  exports and the process state. Guest pointers stay confined to `ptr.rs` /
+  `imports.rs` (D11). The CRT uses no `alloc` crate: every allocation is an
+  explicit heap call.
+- **Imports.** ucrtbase imports ntdll and kernelbase, as Windows' ucrtbase
+  reaches kernelbase through `api-ms-win-core-*`. vcruntime140 imports
+  ntdll and ucrtbase. Preferred bases are those of `docs/abi.md`.
+- **API sets.** `api-ms-win-crt-*` already map to `ucrtbase.dll` in the
+  10.0.19045 schema (`api/apiset.txt`). The loader takes an API set host
+  from System32 only (`host_name`), so an app-local `ucrtbase.dll` behind an
+  API set is ignored, as on Windows 10, where the system UCRT always wins.
+  `vcruntime140.dll` and a directly named `ucrtbase.dll` follow the normal
+  search order (application directory first), so an app that ships
+  Microsoft's `vcruntime140.dll` runs it over our ucrtbase, as on Windows.
+- **Variadic functions.** Stable Rust cannot define a C-variadic function,
+  and UCRT mostly does not need one: its headers inline `printf` and
+  friends as calls to `__stdio_common_v*` with a `va_list`, which on Win64
+  is a pointer to 8-byte argument slots. The few variadic exports that are
+  called with a variable count (msvcrt's printf family, `_cprintf`,
+  `_execl`…) get a `global_asm!` thunk that spills RCX, RDX, R8 and R9 to
+  the home area and passes the address of the first variadic slot (Win64
+  passes variadic floats in the integer registers too). Exports with one
+  optional trailing argument (`_open`, `_sopen`) are ordinary functions:
+  that argument is in its register either way.
+- **Mem functions.** `memcpy`, `memmove`, `memset`, `memcmp` and `strlen`
+  exist once, as guest-common's `global_asm!` symbols (D11). ucrtbase and
+  vcruntime140 export them with `.drectve` `-export:` directives, as
+  forwarders are emitted (D12); guest-build gains that form.
+- **Not covered here.** vcruntime140's C++ exception support
+  (`__CxxFrameHandler3`/`4`, `_CxxThrowException`, `__current_exception*`)
+  gets its own entry when it is built: FH3 first, because Rust MSVC
+  programs use it (hexyl), FH4 when a corpus program needs it.
+  `__C_specific_handler` is a forwarder to ntdll's (M7).
+
+## D104. UCRT process state: startup, exit, threads, heap and errors (M8b)
+
+Behaviour follows Microsoft's documentation of the UCRT. Where it is
+silent, a guest program under the oracle settles it, and where Wine
+disagrees with documented Windows behaviour the case is a self-check
+(`oracle = no`, D49).
+
+- **Initialization.** ucrtbase's `DLL_PROCESS_ATTACH` sets up the heap
+  handle, the FLS slot for per-thread data, the low-level descriptors 0 to
+  2 from the standard handles, the stream table and the "C" locale. argv
+  and the environment are built when the image's startup code asks for
+  them (`_configure_narrow_argv`, `_initialize_narrow_environment` and their
+  wide forms), as in UCRT.
+- **argv.** The rules of "Parsing C command-line arguments" (Microsoft
+  Learn), applied to `GetCommandLineA`/`W`. `_crt_argv_unexpanded` is what
+  programs ask for by default. With `_crt_argv_expanded_arguments` (mingw's
+  `_dowildcard`, MSVC's `setargv.obj`; xz uses it) each argument after the
+  program name that holds `*` or `?` becomes the files it matches, with
+  the pattern's directory part, or stays as it is if none match
+  ("Expanding wildcard arguments", Microsoft Learn). Matches are sorted
+  without ASCII case so the order does not depend on the host directory.
+  A failed `_configure_*_argv` cannot be relied on to stop startup: mingw's
+  startup ignores its result.
+- **Environment.** The CRT keeps its own narrow and wide copies, made from
+  `GetEnvironmentStringsW` (narrow with the ANSI code page). `getenv`
+  searches the copy case-insensitively, and `_putenv` updates both copies
+  and the OS environment.
+- **Exit.** `exit` runs the `atexit`/`_onexit` table (filled through
+  `_crt_atexit`) last-in first-out, then ucrtbase's terminators, flushes
+  every stream and calls `ExitProcess`. `_cexit` does the same cleanup
+  without exiting, and `_c_exit` neither. `_exit`/`_Exit` skip the cleanup.
+  `quick_exit` runs the `at_quick_exit` table only. DLLs run their own
+  tables (`_initialize_onexit_table`, `_register_onexit_function`,
+  `_execute_onexit_table`) from their static CRT code. `abort` raises
+  `SIGABRT`; without a handler it takes `_set_abort_behavior`'s report-fault
+  path, which on Windows 8 and later is a fast fail. Exact exit codes are
+  checked by self-check cases.
+- **Threads.** `_beginthreadex` and `_beginthread` create the thread through
+  a CRT start routine that sets up the per-thread data, calls the user
+  function and ends with `_endthreadex`/`_endthread`. `_beginthread`'s
+  handle is closed when the thread ends.
+- **Per-thread data** lives in an FLS slot whose callback frees it, so
+  threads not created by the CRT are covered. It holds `errno`,
+  `_doserrno`, the `strtok`/`wcstok` contexts, the `rand` state (per thread
+  in UCRT), the `gmtime`/`localtime`/`asctime` buffers, the `strerror`
+  buffer and, with `_configthreadlocale(_ENABLE_PER_THREAD_LOCALE)`, the
+  thread's locale.
+- **Heap.** `malloc` and friends use the process heap, which
+  `_get_heap_handle` returns, as in UCRT. A zero-byte request becomes one
+  byte. Failure sets `ENOMEM` and, with `_set_new_mode(1)`, calls the new
+  handler first. `_aligned_*` keep their own header in front of the block.
+- **Errors.** `errno` values are Windows' (`EINVAL` 22, `ERANGE` 34,
+  `EILSEQ` 42…). OS errors map to `errno` with Windows' table, checked under
+  the oracle. An invalid parameter calls the thread's handler, else the
+  global one (`_set_invalid_parameter_handler`). The default ends the
+  process with `__fastfail(FAST_FAIL_INVALID_ARG)`, as UCRT's does: fail
+  visibly, never a silent return.
+
+## D105. UCRT low-level I/O and streams (M8b)
+
+- **Descriptors.** A table of descriptors over HANDLEs, with flags for
+  open, text mode, append, device, pipe and end of file, and the text
+  encoding (ANSI, UTF-8, UTF-16LE). It grows on demand to 8,192 entries.
+  `_open`, `_read`, `_write`, `_lseeki64`, `_close`, `_commit`, `_setmode`,
+  `_get_osfhandle`, `_open_osfhandle` and `_isatty` (`GetFileType` is
+  `FILE_TYPE_CHAR`) work on it.
+- **Text mode** (the default, `_fmode`): writes turn LF into CR LF, and reads
+  turn CR LF into LF and treat Ctrl+Z as end of file, as documented.
+  `_O_U8TEXT`, `_O_U16TEXT` and `_O_WTEXT` are added when a program needs
+  them. How narrow text reaches a console handle is settled with a guest
+  program when the first program depends on it.
+- **Streams.** UCRT's `FILE` is opaque (`_Placeholder`). Programs reach the
+  standard streams only through `__acrt_iob_func(0..2)`, so the layout is
+  ours. The stream table has 512 entries by default (`_getmaxstdio`) and
+  grows up to `_setmaxstdio`'s limit. Each stream has a critical section
+  (`_lock_file`).
+- **Buffering.** A stream gets a 4,096-byte buffer on first use. `setvbuf`
+  changes mode and buffer. Per Microsoft's documentation, stdout and stderr
+  are flushed when full, and after each library call when they write to a
+  character device. Everything is flushed at `exit` and at ucrtbase's
+  `DLL_PROCESS_DETACH`, never at `_exit`.
+- **File names.** Narrow names are converted with the ANSI code page, or
+  with UTF-8 when the current locale's code page is UTF-8, as UCRT does
+  (D107).
+
+## D106. printf, scanf and floating-point formatting (M8b)
+
+- **Entry points.** The engines implement `__stdio_common_vfprintf`,
+  `_vsprintf`, `_vsnprintf_s`, the `_s` and `_p` (positional) variants,
+  the wide forms and `__stdio_common_v*scanf`. Each takes UCRT's 64-bit
+  options word. Output goes to a sink (a locked stream, a counted buffer,
+  a counter) with no allocation. The buffer variants follow the
+  `LEGACY_VSPRINTF_NULL_TERMINATION` and `STANDARD_SNPRINTF_BEHAVIOR`
+  bits. mingw's startup sets printf options `0x24`
+  (`LEGACY_WIDE_SPECIFIERS | STANDARD_ROUNDING`) and scanf options `0x2`.
+- **Format specifications** are Windows': the `h`, `l`, `ll`, `L`, `w`,
+  `I`, `I32`, `I64`, `j`, `z` and `t` sizes; `%s` and `%c` in the wide
+  functions mean wide under `LEGACY_WIDE_SPECIFIERS` and narrow without it
+  (`%S` the opposite, `%hs`/`%ls` explicit); `%Z`; `%p` as 16 uppercase hex
+  digits; `%n` off unless `_set_printf_count_output` turns it on, otherwise
+  an invalid parameter. `long double` is `double`.
+- **Floating-point digits come from `core::fmt`**, which produces the exact
+  decimal value at any precision (`{:.1100}` of 5e-324 is exact) and rounds
+  ties to even. That is what UCRT does with `STANDARD_ROUNDING` (Windows 10
+  2004 and later, programs built with VS2019 16.2+ or mingw) under the
+  default round-to-nearest mode, and it is the fast path. Without the bit
+  (older MSVC builds) exact ties round away from zero, and with the bit a
+  non-default MXCSR rounding mode is honoured. Both slow paths take the
+  exact expansion from `core::fmt` and round it in our code.
+- **Our code also does** `%g` style selection and trailing-zero removal,
+  `%a` from the bits, two-digit minimum exponents (three with
+  `LEGACY_THREE_DIGIT_EXPONENTS`), `inf`, `nan`, `nan(ind)` and `nan(snan)`
+  (uppercase for `%E`, `%F`, `%G`, `%A`), and the msvcrt spellings
+  (`1.#INF`, `1.#QNAN`, `1.#IND`, `1.#SNAN`) under
+  `LEGACY_MSVCRT_COMPATIBILITY`. The decimal point is `.` in every locale
+  D107 accepts.
+- **Parsing.** `strtod`, `atof` and scanf's float conversions scan C's
+  syntax themselves (white space, sign, decimal and hexadecimal forms,
+  `inf`, `infinity`, `nan`, `nan(chars)`, and where parsing stopped). The
+  decimal digits are handed to `core`'s correctly rounded parser, and
+  hexadecimal floats are converted exactly by our code. Integer
+  conversions are our own.
+- **Tests.** Host unit tests in `crates/crt` cover the engines. Dedicated
+  floating-point goldens come from a guest program under the oracle. Where
+  Wine's output differs from documented Windows output (for example
+  `nan(ind)` or the legacy rounding), those lines go to a self-check case
+  instead (D49).
+
+## D107. M8b scope answers: math, locales, msvcrt.dll, the corpus (M8b)
+
+Answered by the user on 2026-10-27.
+
+- **Math accuracy.** `core` on stable 1.97 has no `sqrt`, `floor`, `sin` or
+  any other libm function, and the windows-gnu `compiler_builtins` exports
+  none, so every math function is our own, in `crates/crt`. Results must be
+  within 1 ulp, checked on the host against glibc's libm over edge cases
+  and many random inputs. Functions IEEE 754 or C specify exactly are exact:
+  `sqrt` (the `sqrtsd` instruction), `fma`, `floor`, `ceil`, `trunc`,
+  `round`, `nearbyint`, `rint`, `fmod`, `remainder`, `frexp`, `ldexp`,
+  `modf`, `fmin`, `fmax`, `fdim`, `copysign` and `nextafter`. A function
+  where 1 ulp is impractical (Bessel functions near their zeros) gets a
+  documented bound in its own entry. Algorithms come from the literature,
+  and polynomial coefficients are derived by our own documented tooling,
+  not copied from fdlibm, musl or glibc. The oracle's math is Wine's, not
+  Windows', so goldens print math results rounded (`%.15g`).
+- **Locales.** `setlocale` accepts `"C"`, `""` (the user default,
+  `English_United States.1252`, consistent with the ANSI code page 1252 of
+  D48) and the code-page forms `.1252`, `.UTF-8`, `.UTF8` and `.utf8`. Any
+  other name returns NULL, which is valid Windows behaviour and visible.
+  The "C" locale's multibyte and ctype behaviour above 0x7F is checked
+  under the oracle.
+- **msvcrt.dll** is part of M8b, after the ucrtbase core: zstd, 7za and
+  Lua (4 of the 11 corpus binaries) need it. It is our own DLL with its own
+  state (heap, `errno`, the public `_iob` layout of 48-byte `FILE`s, legacy
+  printf formats), reusing `crates/crt`, at the preferred base
+  `0x3FF8_0500_0000`. Only the functions the corpus imports move to M8 in
+  `api/scope.txt`, and `msvcrt.dll` leaves `docs/known-dlls.txt` when ours
+  ships. It gets its own entry when work starts.
+- **Corpus growth.** Programs are proposed by the agent and approved by the
+  user before anything is downloaded, across the CRT flavors. The corpus
+  runner, its run descriptions and the oracle goldens are decided with
+  that list.

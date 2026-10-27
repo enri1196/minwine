@@ -1,0 +1,6 @@
+# M8b: the first CRT program (tests/guest-progs/crt_hello.c): UCRT startup
+# and exit, streams, getenv, malloc and printf through our ucrtbase.dll.
+# It exits with 7.
+exe = crt_hello.exe
+args = one "two words" three
+since = M8

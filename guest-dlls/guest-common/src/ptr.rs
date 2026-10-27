@@ -349,6 +349,21 @@ pub fn call1(f: u64, a: u64) -> u64 {
     g(a)
 }
 
+/// As [`call1`], with no argument: `_initterm`'s `void (*)(void)` and
+/// `int (*)(void)` entries (the result is RAX).
+pub fn call0(f: u64) -> u64 {
+    // SAFETY: as for `call1`.
+    let g = unsafe { core::mem::transmute::<u64, extern "system" fn() -> u64>(f) };
+    g()
+}
+
+/// As [`call1`], with five arguments: the CRT's invalid-parameter handler.
+pub fn call5(f: u64, a: u64, b: u64, c: u64, d: u64, e: u64) -> u64 {
+    // SAFETY: as for `call1`.
+    let g = unsafe { core::mem::transmute::<u64, extern "system" fn(u64, u64, u64, u64, u64) -> u64>(f) };
+    g(a, b, c, d, e)
+}
+
 /// As [`call1`], with two arguments.
 pub fn call2(f: u64, a: u64, b: u64) -> u64 {
     // SAFETY: as for `call1`.

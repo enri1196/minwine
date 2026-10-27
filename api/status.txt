@@ -974,3 +974,227 @@ kernelbase.dll SetThreadContext                          partial  tests=conforma
 kernelbase.dll SetUnhandledExceptionFilter               tested   tests=conformance:k32_seh
 kernelbase.dll SetXStateFeaturesMask                     tested   tests=conformance:k32_context
 kernelbase.dll UnhandledExceptionFilter                  tested   tests=conformance:k32_seh   # no debugger and no error reporting: the default action ends the process (D79)
+
+# M8b: the C runtime (D103 to D107). The logic is in crates/crt; the
+# printf engine, float formatting, argv parser and number parsing have host
+# tests there. Wine-divergent behaviour is in the self-checking case
+# crt_selfcheck (D49).
+ucrtbase.dll __acrt_iob_func                          tested   tests=conformance:crt_hello,conformance:crt_selfcheck,conformance:crt_strings
+ucrtbase.dll __doserrno                               implemented
+ucrtbase.dll __p___argc                               tested   tests=conformance:crt_hello,conformance:crt_selfcheck,conformance:crt_strings
+ucrtbase.dll __p___argv                               tested   tests=conformance:crt_hello,conformance:crt_selfcheck,conformance:crt_strings
+ucrtbase.dll __p___wargv                              implemented
+ucrtbase.dll __p__commode                             tested   tests=conformance:crt_hello,conformance:crt_selfcheck,conformance:crt_strings
+ucrtbase.dll __p__environ                             tested   tests=conformance:crt_hello,conformance:crt_selfcheck,conformance:crt_strings
+ucrtbase.dll __p__fmode                               tested   tests=conformance:crt_hello,conformance:crt_selfcheck,conformance:crt_strings
+ucrtbase.dll __p__wenviron                            implemented
+ucrtbase.dll __setusermatherr                         tested   tests=conformance:crt_hello,conformance:crt_selfcheck,conformance:crt_strings
+ucrtbase.dll __stdio_common_vfprintf                  partial  tests=conformance:crt_hello,conformance:crt_selfcheck,conformance:crt_strings,crt::printf::tests,crt::float::tests   # no positional parameters (the _p variants); width of converted %ls/%hs strings counts output units
+ucrtbase.dll __stdio_common_vfwprintf                 partial   # as __stdio_common_vfprintf; output converted in the C locale only
+ucrtbase.dll __stdio_common_vsprintf                  partial  tests=conformance:crt_hello,conformance:crt_selfcheck,crt::printf::tests,crt::float::tests   # no positional parameters; LEGACY_VSPRINTF_NULL_TERMINATION follows the documented _vsnprintf rules
+ucrtbase.dll __stdio_common_vswprintf                 partial   # as __stdio_common_vsprintf
+ucrtbase.dll _atoi64                                  implemented
+ucrtbase.dll _c_exit                                  implemented
+ucrtbase.dll _calloc_base                             implemented
+ucrtbase.dll _cexit                                   implemented
+ucrtbase.dll _close                                   implemented
+ucrtbase.dll _commit                                  implemented
+ucrtbase.dll _configthreadlocale                      partial  tests=conformance:crt_hello,conformance:crt_selfcheck,conformance:crt_strings   # the setting is kept per thread; only the C locale exists (D107)
+ucrtbase.dll _configure_narrow_argv                   partial  tests=conformance:crt_hello,conformance:crt_selfcheck,conformance:crt_strings,crt::argv::tests   # wildcard expansion (D104) has no test yet
+ucrtbase.dll _configure_wide_argv                     partial   # wildcard expansion (D104) has no test yet
+ucrtbase.dll _crt_at_quick_exit                       implemented
+ucrtbase.dll _crt_atexit                              tested   tests=conformance:crt_hello,conformance:crt_selfcheck,conformance:crt_strings
+ucrtbase.dll _errno                                   tested   tests=conformance:crt_strings
+ucrtbase.dll _execute_onexit_table                    implemented
+ucrtbase.dll _Exit                                    implemented
+ucrtbase.dll _exit                                    implemented
+ucrtbase.dll _fcloseall                               implemented
+ucrtbase.dll _fdopen                                  partial   # as fopen
+ucrtbase.dll _fgetc_nolock                            implemented
+ucrtbase.dll _fileno                                  implemented
+ucrtbase.dll _flushall                                implemented
+ucrtbase.dll _fputc_nolock                            implemented
+ucrtbase.dll _free_base                               implemented
+ucrtbase.dll _fseeki64                                implemented
+ucrtbase.dll _ftelli64                                partial   # a text-mode read buffer is counted in delivered bytes
+ucrtbase.dll _get_doserrno                            implemented
+ucrtbase.dll _get_errno                               implemented
+ucrtbase.dll _get_fmode                               implemented
+ucrtbase.dll _get_heap_handle                         implemented
+ucrtbase.dll _get_initial_narrow_environment          implemented
+ucrtbase.dll _get_initial_wide_environment            implemented
+ucrtbase.dll _get_invalid_parameter_handler           implemented
+ucrtbase.dll _get_osfhandle                           implemented
+ucrtbase.dll _get_printf_count_output                 implemented
+ucrtbase.dll _get_thread_local_invalid_parameter_handler implemented
+ucrtbase.dll _i64toa                                  implemented
+ucrtbase.dll _initialize_narrow_environment           tested   tests=conformance:crt_hello,conformance:crt_selfcheck,conformance:crt_strings
+ucrtbase.dll _initialize_onexit_table                 implemented
+ucrtbase.dll _initialize_wide_environment             implemented
+ucrtbase.dll _initterm                                tested   tests=conformance:crt_hello,conformance:crt_selfcheck,conformance:crt_strings
+ucrtbase.dll _initterm_e                              tested   tests=conformance:crt_hello,conformance:crt_selfcheck,conformance:crt_strings
+ucrtbase.dll _invalid_parameter_noinfo                implemented
+ucrtbase.dll _invalid_parameter_noinfo_noreturn       implemented
+ucrtbase.dll _invoke_watson                           implemented
+ucrtbase.dll _isatty                                  implemented
+ucrtbase.dll _isctype                                 implemented
+ucrtbase.dll _itoa                                    tested   tests=conformance:crt_strings
+ucrtbase.dll _lock_file                               implemented
+ucrtbase.dll _lseek                                   implemented
+ucrtbase.dll _lseeki64                                implemented
+ucrtbase.dll _ltoa                                    implemented
+ucrtbase.dll _malloc_base                             implemented
+ucrtbase.dll _msize                                   implemented
+ucrtbase.dll _open_osfhandle                          implemented
+ucrtbase.dll _query_app_type                          implemented
+ucrtbase.dll _query_new_mode                          implemented
+ucrtbase.dll _read                                    implemented
+ucrtbase.dll _realloc_base                            implemented
+ucrtbase.dll _register_onexit_function                implemented
+ucrtbase.dll _register_thread_local_exe_atexit_callback implemented
+ucrtbase.dll _seh_filter_exe                          implemented
+ucrtbase.dll _set_abort_behavior                      implemented
+ucrtbase.dll _set_app_type                            tested   tests=conformance:crt_hello,conformance:crt_selfcheck,conformance:crt_strings
+ucrtbase.dll _set_doserrno                            implemented
+ucrtbase.dll _set_errno                               implemented
+ucrtbase.dll _set_fmode                               implemented
+ucrtbase.dll _set_invalid_parameter_handler           tested   tests=conformance:crt_hello,conformance:crt_selfcheck,conformance:crt_strings
+ucrtbase.dll _set_new_mode                            tested   tests=conformance:crt_hello,conformance:crt_selfcheck,conformance:crt_strings
+ucrtbase.dll _set_printf_count_output                 implemented
+ucrtbase.dll _set_thread_local_invalid_parameter_handler implemented
+ucrtbase.dll _setmode                                 partial   # no _O_U8TEXT/_O_U16TEXT/_O_WTEXT (EINVAL, D105)
+ucrtbase.dll _strdup                                  tested   tests=conformance:crt_strings
+ucrtbase.dll _stricmp                                 tested   tests=conformance:crt_strings
+ucrtbase.dll _strnicmp                                tested   tests=conformance:crt_strings
+ucrtbase.dll _strtoi64                                implemented
+ucrtbase.dll _strtoui64                               implemented
+ucrtbase.dll _tolower                                 implemented
+ucrtbase.dll _toupper                                 implemented
+ucrtbase.dll _ui64toa                                 implemented
+ucrtbase.dll _ultoa                                   tested   tests=conformance:crt_strings
+ucrtbase.dll _unlock_file                             implemented
+ucrtbase.dll _wcsdup                                  implemented
+ucrtbase.dll _wcsicmp                                 implemented
+ucrtbase.dll _wcsnicmp                                implemented
+ucrtbase.dll _wcstoi64                                implemented
+ucrtbase.dll _wcstoui64                               implemented
+ucrtbase.dll _wfopen                                  partial   # no ccs= encodings (D105)
+ucrtbase.dll _wgetenv                                 implemented
+ucrtbase.dll _write                                   implemented
+ucrtbase.dll _wtof                                    implemented
+ucrtbase.dll _wtoi                                    implemented
+ucrtbase.dll abort                                    implemented
+ucrtbase.dll atof                                     tested   tests=conformance:crt_strings,crt::strto::tests
+ucrtbase.dll atoi                                     tested   tests=conformance:crt_strings,crt::strto::tests
+ucrtbase.dll atol                                     implemented
+ucrtbase.dll atoll                                    implemented
+ucrtbase.dll calloc                                   implemented
+ucrtbase.dll clearerr                                 implemented
+ucrtbase.dll exit                                     tested   tests=conformance:crt_hello,conformance:crt_selfcheck,conformance:crt_strings
+ucrtbase.dll fclose                                   implemented
+ucrtbase.dll feof                                     implemented
+ucrtbase.dll ferror                                   implemented
+ucrtbase.dll fflush                                   tested   tests=conformance:crt_hello,conformance:crt_selfcheck,conformance:crt_strings
+ucrtbase.dll fgetc                                    implemented
+ucrtbase.dll fgets                                    implemented
+ucrtbase.dll fopen                                    partial   # no ccs= encodings (D105)
+ucrtbase.dll fopen_s                                  partial   # as fopen
+ucrtbase.dll fputc                                    implemented
+ucrtbase.dll fputs                                    implemented
+ucrtbase.dll fread                                    implemented
+ucrtbase.dll free                                     tested   tests=conformance:crt_hello,conformance:crt_strings
+ucrtbase.dll fseek                                    implemented
+ucrtbase.dll ftell                                    partial   # as _ftelli64
+ucrtbase.dll fwrite                                   tested   tests=conformance:crt_hello
+ucrtbase.dll getc                                     implemented
+ucrtbase.dll getchar                                  implemented
+ucrtbase.dll getenv                                   tested   tests=conformance:crt_hello
+ucrtbase.dll getenv_s                                 implemented
+ucrtbase.dll isalnum                                  implemented
+ucrtbase.dll isalpha                                  tested   tests=conformance:crt_strings
+ucrtbase.dll isblank                                  implemented
+ucrtbase.dll iscntrl                                  implemented
+ucrtbase.dll isdigit                                  implemented
+ucrtbase.dll isgraph                                  implemented
+ucrtbase.dll islower                                  tested   tests=conformance:crt_strings
+ucrtbase.dll isprint                                  tested   tests=conformance:crt_strings
+ucrtbase.dll ispunct                                  tested   tests=conformance:crt_strings
+ucrtbase.dll isspace                                  tested   tests=conformance:crt_strings
+ucrtbase.dll isupper                                  tested   tests=conformance:crt_strings
+ucrtbase.dll iswalnum                                 partial   # above U+007F classified by Unicode, not Windows' NLS tables
+ucrtbase.dll iswalpha                                 partial   # above U+007F classified by Unicode, not Windows' NLS tables
+ucrtbase.dll iswcntrl                                 partial   # above U+007F classified by Unicode, not Windows' NLS tables
+ucrtbase.dll iswctype                                 partial  tests=conformance:crt_strings   # above U+007F classified by Unicode, not Windows' NLS tables
+ucrtbase.dll iswdigit                                 partial   # above U+007F classified by Unicode, not Windows' NLS tables
+ucrtbase.dll iswgraph                                 partial   # above U+007F classified by Unicode, not Windows' NLS tables
+ucrtbase.dll iswlower                                 partial   # above U+007F classified by Unicode, not Windows' NLS tables
+ucrtbase.dll iswprint                                 partial   # above U+007F classified by Unicode, not Windows' NLS tables
+ucrtbase.dll iswpunct                                 partial   # above U+007F classified by Unicode, not Windows' NLS tables
+ucrtbase.dll iswspace                                 partial   # above U+007F classified by Unicode, not Windows' NLS tables
+ucrtbase.dll iswupper                                 partial   # above U+007F classified by Unicode, not Windows' NLS tables
+ucrtbase.dll iswxdigit                                partial   # above U+007F classified by Unicode, not Windows' NLS tables
+ucrtbase.dll isxdigit                                 tested   tests=conformance:crt_strings
+ucrtbase.dll malloc                                   tested   tests=conformance:crt_hello,conformance:crt_selfcheck,conformance:crt_strings
+ucrtbase.dll memchr                                   tested   tests=conformance:crt_strings
+ucrtbase.dll memcmp                                   implemented
+ucrtbase.dll memcpy                                   tested   tests=conformance:crt_hello,conformance:crt_selfcheck,conformance:crt_strings
+ucrtbase.dll memmove                                  implemented
+ucrtbase.dll memset                                   implemented
+ucrtbase.dll perror                                   implemented
+ucrtbase.dll putc                                     implemented
+ucrtbase.dll putchar                                  tested   tests=conformance:crt_strings
+ucrtbase.dll puts                                     tested   tests=conformance:crt_hello
+ucrtbase.dll quick_exit                               implemented
+ucrtbase.dll raise                                    implemented
+ucrtbase.dll realloc                                  implemented
+ucrtbase.dll rewind                                   implemented
+ucrtbase.dll setbuf                                   implemented
+ucrtbase.dll setvbuf                                  implemented
+ucrtbase.dll signal                                   partial   # SIGINT and SIGBREAK handlers are not wired to console events
+ucrtbase.dll strcat                                   tested   tests=conformance:crt_strings
+ucrtbase.dll strchr                                   tested   tests=conformance:crt_strings
+ucrtbase.dll strcmp                                   tested   tests=conformance:crt_selfcheck,conformance:crt_strings
+ucrtbase.dll strcpy                                   tested   tests=conformance:crt_strings
+ucrtbase.dll strcspn                                  implemented
+ucrtbase.dll strerror                                 tested   tests=conformance:crt_selfcheck
+ucrtbase.dll strerror_s                               tested   tests=conformance:crt_selfcheck
+ucrtbase.dll strlen                                   tested   tests=conformance:crt_hello,conformance:crt_selfcheck,conformance:crt_strings
+ucrtbase.dll strncat                                  implemented
+ucrtbase.dll strncmp                                  tested   tests=conformance:crt_strings
+ucrtbase.dll strncpy                                  tested   tests=conformance:crt_strings
+ucrtbase.dll strnlen                                  implemented
+ucrtbase.dll strpbrk                                  implemented
+ucrtbase.dll strrchr                                  tested   tests=conformance:crt_strings
+ucrtbase.dll strspn                                   implemented
+ucrtbase.dll strstr                                   tested   tests=conformance:crt_strings
+ucrtbase.dll strtod                                   tested   tests=conformance:crt_strings,crt::strto::tests
+ucrtbase.dll strtof                                   partial   # converted through double, so a value near a float tie can round twice
+ucrtbase.dll strtoimax                                implemented
+ucrtbase.dll strtok                                   tested   tests=conformance:crt_strings
+ucrtbase.dll strtok_s                                 implemented
+ucrtbase.dll strtol                                   tested   tests=conformance:crt_strings,crt::strto::tests
+ucrtbase.dll strtoll                                  implemented
+ucrtbase.dll strtoul                                  implemented
+ucrtbase.dll strtoull                                 implemented
+ucrtbase.dll strtoumax                                implemented
+ucrtbase.dll terminate                                implemented
+ucrtbase.dll tolower                                  tested   tests=conformance:crt_strings
+ucrtbase.dll toupper                                  tested   tests=conformance:crt_strings
+ucrtbase.dll towlower                                 partial   # above U+007F classified by Unicode, not Windows' NLS tables
+ucrtbase.dll towupper                                 partial  tests=conformance:crt_strings   # above U+007F classified by Unicode, not Windows' NLS tables
+ucrtbase.dll ungetc                                   implemented
+ucrtbase.dll wcscat                                   implemented
+ucrtbase.dll wcschr                                   tested   tests=conformance:crt_strings
+ucrtbase.dll wcscmp                                   tested   tests=conformance:crt_strings
+ucrtbase.dll wcscpy                                   implemented
+ucrtbase.dll wcslen                                   tested   tests=conformance:crt_strings
+ucrtbase.dll wcsncmp                                  implemented
+ucrtbase.dll wcsncpy                                  implemented
+ucrtbase.dll wcsnlen                                  implemented
+ucrtbase.dll wcsrchr                                  implemented
+ucrtbase.dll wcsstr                                   tested   tests=conformance:crt_strings
+ucrtbase.dll wcstod                                   tested   tests=conformance:crt_strings,crt::strto::tests
+ucrtbase.dll wcstol                                   tested   tests=conformance:crt_strings,crt::strto::tests
+ucrtbase.dll wcstoll                                  implemented
+ucrtbase.dll wcstoul                                  implemented
+ucrtbase.dll wcstoull                                 implemented

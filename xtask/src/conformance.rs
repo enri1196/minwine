@@ -3,7 +3,8 @@
 //! with the oracle's golden files (plan §6, golden tests; D34).
 //!
 //! - Only cases whose `since` milestone is at most [`IMPLEMENTED`] run; the
-//!   others are listed as skipped.
+//!   others are listed as skipped, unless they are named on the command
+//!   line (work on the milestone in progress).
 //! - A case with `oracle = no` checks itself and must exit 0 (D49).
 //! - `exit`, `stdout` and `stderr` are compared as the case's `compare` key
 //!   says. Lines minwine itself writes to stderr (prefixed `minwine: `, or
@@ -232,7 +233,7 @@ pub fn run(root: &Path, repeat: u32, only: &[String]) -> Result<()> {
     }
     let mut failed = 0;
     for case in &cases {
-        if case.since > IMPLEMENTED {
+        if case.since > IMPLEMENTED && !only.contains(&case.name) {
             println!("{}: skipped (since M{}, implemented up to M{IMPLEMENTED})", case.name, case.since);
             continue;
         }

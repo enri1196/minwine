@@ -1,0 +1,141 @@
+//! `malloc` and friends on the process heap, which `_get_heap_handle`
+//! returns, as in UCRT (D104). A zero-byte request becomes one byte;
+//! failure sets `ENOMEM`, after calling the new handler when
+//! `_set_new_mode(1)` asked for that (the handler is C++'s and is not
+//! settable yet, so there is none to call).
+
+use core::sync::atomic::{AtomicI32, AtomicU64, Ordering};
+
+use crate::errno::{self, EINVAL, ENOMEM};
+use crate::imports::{GetProcessHeap, RtlAllocateHeap, RtlFreeHeap, RtlReAllocateHeap, RtlSizeHeap};
+use crate::invalid;
+
+/// `HEAP_ZERO_MEMORY`.
+const ZERO: u32 = 0x8;
+
+static HEAP: AtomicU64 = AtomicU64::new(0);
+static NEW_MODE: AtomicI32 = AtomicI32::new(0);
+
+/// Called from `DLL_PROCESS_ATTACH`.
+pub fn init() {
+    HEAP.store(GetProcessHeap(), Ordering::Relaxed);
+}
+
+pub fn heap() -> u64 {
+    HEAP.load(Ordering::Relaxed)
+}
+
+/// Internal allocation: `size` bytes (at least one), or 0 with `ENOMEM`.
+pub fn alloc(size: u64, zero: bool) -> u64 {
+    let p = RtlAllocateHeap(heap(), if zero { ZERO } else { 0 }, size.max(1));
+    if p == 0 {
+        errno::set(ENOMEM);
+    }
+    p
+}
+
+pub fn release(p: u64) {
+    if p != 0 {
+        RtlFreeHeap(heap(), 0, p);
+    }
+}
+
+/// `void *malloc(size_t size)`
+#[unsafe(no_mangle)]
+pub extern "C" fn malloc(size: u64) -> u64 {
+    alloc(size, false)
+}
+
+/// `void *_malloc_base(size_t size)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _malloc_base(size: u64) -> u64 {
+    alloc(size, false)
+}
+
+/// `void *calloc(size_t count, size_t size)`
+#[unsafe(no_mangle)]
+pub extern "C" fn calloc(count: u64, size: u64) -> u64 {
+    match count.checked_mul(size) {
+        Some(n) => alloc(n, true),
+        None => {
+            errno::set(ENOMEM);
+            0
+        }
+    }
+}
+
+/// `void *_calloc_base(size_t count, size_t size)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _calloc_base(count: u64, size: u64) -> u64 {
+    calloc(count, size)
+}
+
+/// `void free(void *block)`
+#[unsafe(no_mangle)]
+pub extern "C" fn free(block: u64) {
+    release(block);
+}
+
+/// `void _free_base(void *block)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _free_base(block: u64) {
+    release(block);
+}
+
+/// `void *realloc(void *block, size_t size)`: NULL allocates; size 0 frees
+/// and returns NULL; failure leaves the block alone.
+#[unsafe(no_mangle)]
+pub extern "C" fn realloc(block: u64, size: u64) -> u64 {
+    if block == 0 {
+        return alloc(size, false);
+    }
+    if size == 0 {
+        release(block);
+        return 0;
+    }
+    let p = RtlReAllocateHeap(heap(), 0, block, size);
+    if p == 0 {
+        errno::set(ENOMEM);
+    }
+    p
+}
+
+/// `void *_realloc_base(void *block, size_t size)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _realloc_base(block: u64, size: u64) -> u64 {
+    realloc(block, size)
+}
+
+/// `size_t _msize(void *block)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _msize(block: u64) -> u64 {
+    if block == 0 {
+        invalid::parameter();
+        errno::set(EINVAL);
+        return u64::MAX;
+    }
+    RtlSizeHeap(heap(), 0, block)
+}
+
+/// `intptr_t _get_heap_handle(void)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _get_heap_handle() -> u64 {
+    heap()
+}
+
+/// `int _set_new_mode(int mode)`: 0 or 1; returns the previous mode.
+#[unsafe(no_mangle)]
+pub extern "C" fn _set_new_mode(mode: i32) -> i32 {
+    if mode != 0 && mode != 1 {
+        invalid::parameter();
+        errno::set(EINVAL);
+        return -1;
+    }
+    NEW_MODE.swap(mode, Ordering::Relaxed)
+}
+
+/// `int _query_new_mode(void)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _query_new_mode() -> i32 {
+    NEW_MODE.load(Ordering::Relaxed)
+}

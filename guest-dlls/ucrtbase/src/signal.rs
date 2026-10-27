@@ -1,0 +1,109 @@
+//! `signal`, `raise` and the exception-to-signal filter of the startup code.
+//!
+//! The handler table is process-wide. A handler is reset to `SIG_DFL`
+//! before it runs, as in UCRT. `SIGINT` and `SIGBREAK` handlers are kept
+//! but not yet wired to console control events.
+
+use core::sync::atomic::{AtomicU64, Ordering};
+
+use guest_common::ptr;
+
+use crate::invalid;
+
+pub const SIGINT: i32 = 2;
+pub const SIGILL: i32 = 4;
+pub const SIGABRT_COMPAT: i32 = 6;
+pub const SIGFPE: i32 = 8;
+pub const SIGSEGV: i32 = 11;
+pub const SIGTERM: i32 = 15;
+pub const SIGBREAK: i32 = 21;
+pub const SIGABRT: i32 = 22;
+
+const SIG_DFL: u64 = 0;
+const SIG_IGN: u64 = 1;
+const SIG_ERR: u64 = u64::MAX;
+
+/// `_FPE_EXPLICITGEN`: the second argument of a raised `SIGFPE`.
+const FPE_EXPLICITGEN: u64 = 0x8c;
+
+const SIGNALS: [i32; 7] = [SIGINT, SIGILL, SIGFPE, SIGSEGV, SIGTERM, SIGBREAK, SIGABRT];
+static HANDLERS: [AtomicU64; 7] = [const { AtomicU64::new(SIG_DFL) }; 7];
+
+fn slot(sig: i32) -> Option<&'static AtomicU64> {
+    let sig = if sig == SIGABRT_COMPAT { SIGABRT } else { sig };
+    SIGNALS.iter().position(|&s| s == sig).map(|i| &HANDLERS[i])
+}
+
+/// `void (*signal(int sig, void (*handler)(int)))(int)`
+#[unsafe(no_mangle)]
+pub extern "C" fn signal(sig: i32, handler: u64) -> u64 {
+    let Some(s) = slot(sig) else { return invalid::fail(SIG_ERR) };
+    if handler == SIG_ERR || (handler > SIG_IGN && handler < 0x10000) {
+        return invalid::fail(SIG_ERR);
+    }
+    s.swap(handler, Ordering::AcqRel)
+}
+
+fn deliver(sig: i32, s: &AtomicU64, extra: Option<u64>) {
+    let h = s.swap(SIG_DFL, Ordering::AcqRel);
+    match extra {
+        Some(code) => ptr::call2(h, sig as u64, code),
+        None => ptr::call1(h, sig as u64),
+    };
+}
+
+/// `int raise(int sig)`
+#[unsafe(no_mangle)]
+pub extern "C" fn raise(sig: i32) -> i32 {
+    let Some(s) = slot(sig) else { return invalid::fail(-1) };
+    match s.load(Ordering::Acquire) {
+        SIG_IGN => 0,
+        SIG_DFL => {
+            if sig == SIGABRT || sig == SIGABRT_COMPAT {
+                crate::exit::abort()
+            }
+            crate::exit::_exit(3)
+        }
+        _ => {
+            deliver(sig, s, (sig == SIGFPE).then_some(FPE_EXPLICITGEN));
+            0
+        }
+    }
+}
+
+/// `abort`'s `raise(SIGABRT)`: runs a handler if one is set, and returns
+/// otherwise so `abort` can finish.
+pub fn raise_abort() {
+    let s = &HANDLERS[6];
+    match s.load(Ordering::Acquire) {
+        SIG_DFL | SIG_IGN => {}
+        _ => deliver(SIGABRT, s, None),
+    }
+}
+
+const EXCEPTION_CONTINUE_SEARCH: i32 = 0;
+const EXCEPTION_CONTINUE_EXECUTION: i32 = -1;
+
+/// `int _seh_filter_exe(unsigned long code, struct _EXCEPTION_POINTERS *info)`:
+/// the startup code's filter around `main`. An exception with a signal
+/// (access violation: `SIGSEGV`; illegal or privileged instruction:
+/// `SIGILL`; floating point: `SIGFPE`) whose handler is set runs it and
+/// continues; otherwise the search goes on.
+#[unsafe(no_mangle)]
+pub extern "C" fn _seh_filter_exe(code: u32, _info: u64) -> i32 {
+    let sig = match code {
+        0xc000_0005 => SIGSEGV,
+        0xc000_001d | 0xc000_0096 => SIGILL,
+        0xc000_008d..=0xc000_0093 | 0xc000_02b4 | 0xc000_02b5 => SIGFPE,
+        _ => return EXCEPTION_CONTINUE_SEARCH,
+    };
+    let s = slot(sig).expect("mapped signal");
+    match s.load(Ordering::Acquire) {
+        SIG_DFL => EXCEPTION_CONTINUE_SEARCH,
+        SIG_IGN => EXCEPTION_CONTINUE_EXECUTION,
+        _ => {
+            deliver(sig, s, (sig == SIGFPE).then_some(u64::from(code)));
+            EXCEPTION_CONTINUE_EXECUTION
+        }
+    }
+}

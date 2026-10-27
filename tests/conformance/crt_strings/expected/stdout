@@ -1,0 +1,34 @@
+strlen 12 0
+strcmp -1 0 1 -1
+strncmp 0 -1
+_stricmp 0 -1 0
+strchr 4 8 1
+strchr-nul 12
+strstr 7 1 1
+memchr 5
+strspn 4 2 2
+strcpy/strcat [abcdef]
+strncpy 97 0 0 x
+_strdup [dup]
+strtok [one] [two] [three]
+isalpha 1 1 0 isdigit 1 0 isspace 1 1 0
+ispunct 1 0 isxdigit 1 0 isupper 1 islower 0
+high bytes 0 0 0
+tolower a 1 toupper B [
+strtol -1234 [xyz] 0
+strtol hex 31 oct 15 base36 1295
+strtol overflow 2147483647 1
+strtoul 4294967295 0
+strtoll -9223372036854775808 strtoull 18446744073709551615
+strtol none 0 1
+atoi 42 -7 0
+strtod 325 [rest]
+strtod hex 12 -0.25
+strtod overflow 1 1
+strtod inf/nan -inf 1
+atof 0.10000000000000001
+_itoa -255 ff 1111
+wcslen 9 wcscmp -1 0
+wcschr 5 wcsstr 5
+wcstol 77 wcstod 2.5
+iswalpha 1 0 towupper Q

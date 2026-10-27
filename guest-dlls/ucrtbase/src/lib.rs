@@ -1,0 +1,67 @@
+//! Our ucrtbase.dll (plan M8b, D103 to D107): the Universal C Runtime,
+//! reached through the `api-ms-win-crt-*` API sets.
+//!
+//! - [`startup`]: argv, the environment, the initializer and onexit
+//!   tables, the app type and default modes;
+//! - [`exit`]: `exit`, `_exit`, `quick_exit`, `abort` and friends;
+//! - [`heap`]: `malloc` and friends on the process heap;
+//! - [`errno`]: per-thread data and `errno`;
+//! - [`invalid`]: the invalid-parameter handlers;
+//! - [`lowio`]: descriptors over HANDLEs; [`stdio`]: streams;
+//! - [`printf`]: `__stdio_common_v*printf` over `crt::printf`;
+//! - [`signal`]: `signal`, `raise`, `_seh_filter_exe`;
+//! - [`string`]: strings, memory and character classes;
+//! - [`convert`]: `strtol`, `strtod`, `atoi`, `_itoa`;
+//! - [`locale`]: the "C" locale's conversions.
+//!
+//! Every OS call goes through kernelbase or ntdll ([`imports`]). The mem
+//! functions and `strlen` are guest-common's single assembly copy,
+//! exported by `exports.def` aliases (D103).
+
+#![no_std]
+#![allow(non_snake_case)]
+
+pub mod convert;
+pub mod errno;
+pub mod exit;
+pub mod heap;
+mod imports;
+pub mod invalid;
+pub mod locale;
+pub mod lowio;
+pub mod printf;
+mod ptr;
+pub mod signal;
+pub mod startup;
+pub mod stdio;
+pub mod string;
+
+#[cfg(windows)]
+core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
+
+guest_common::dll_entry!(dll_main);
+
+const DLL_PROCESS_DETACH: u32 = 0;
+const DLL_PROCESS_ATTACH: u32 = 1;
+
+/// ucrtbase's entry point: the heap, per-thread data, descriptors and
+/// streams at attach (D104); a final flush at detach unless an exit path
+/// that must not flush ran.
+extern "system" fn dll_main(_instance: u64, reason: u32, _reserved: u64) -> u32 {
+    match reason {
+        DLL_PROCESS_ATTACH => {
+            heap::init();
+            if !errno::init() {
+                return 0;
+            }
+            exit::init();
+            lowio::init();
+            stdio::init();
+        }
+        DLL_PROCESS_DETACH if exit::flush_at_detach() => {
+            stdio::flush_all();
+        }
+        _ => {}
+    }
+    1
+}

@@ -1,0 +1,143 @@
+//! Per-thread CRT data and `errno` (D104).
+//!
+//! Each thread's data is a zeroed heap block found through one FLS slot,
+//! whose callback frees it, so threads the CRT did not create are covered
+//! too. Looking it up preserves the thread's last error, as UCRT does: CRT
+//! calls must not disturb `GetLastError`.
+
+use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+
+use guest_common::ptr;
+
+use crate::imports::{FlsAlloc, FlsGetValue, FlsSetValue, GetLastError, RtlAllocateHeap, RtlFreeHeap, SetLastError};
+
+pub const ENOENT: i32 = 2;
+pub const EBADF: i32 = 9;
+pub const ENOMEM: i32 = 12;
+pub const EACCES: i32 = 13;
+pub const EINVAL: i32 = 22;
+pub const EMFILE: i32 = 24;
+pub const ENOSPC: i32 = 28;
+pub const ERANGE: i32 = 34;
+pub const EILSEQ: i32 = 42;
+
+/// Offsets in the per-thread block.
+pub mod field {
+    pub const ERRNO: u64 = 0;
+    pub const DOSERRNO: u64 = 4;
+    /// `strtok`'s and `wcstok`'s saved positions.
+    pub const STRTOK: u64 = 8;
+    pub const WCSTOK: u64 = 16;
+    /// `rand`'s state (per thread in UCRT).
+    pub const RAND: u64 = 24;
+    /// The thread's invalid-parameter handler.
+    pub const INVALID_HANDLER: u64 = 32;
+    /// `_configthreadlocale`'s setting: 0 default, 1 per thread, 2 global.
+    pub const LOCALE_MODE: u64 = 40;
+    pub const SIZE: u64 = 256;
+}
+
+/// `FLS_OUT_OF_INDEXES`.
+const NO_SLOT: u32 = u32::MAX;
+const ZERO: u32 = 0x8;
+
+static SLOT: AtomicU32 = AtomicU32::new(NO_SLOT);
+/// Used when a thread's block cannot be allocated, so `errno` still has
+/// somewhere to live.
+static FALLBACK: [AtomicU64; (field::SIZE / 8) as usize] = [const { AtomicU64::new(0) }; (field::SIZE / 8) as usize];
+
+extern "system" fn free_block(block: u64) {
+    if block != 0 && block != fallback() {
+        RtlFreeHeap(crate::heap::heap(), 0, block);
+    }
+}
+
+fn fallback() -> u64 {
+    FALLBACK.as_ptr() as u64
+}
+
+/// Called from `DLL_PROCESS_ATTACH`, after the heap.
+pub fn init() -> bool {
+    let slot = FlsAlloc(free_block as *const () as u64);
+    SLOT.store(slot, Ordering::Relaxed);
+    slot != NO_SLOT
+}
+
+/// This thread's block.
+pub fn ptd() -> u64 {
+    let slot = SLOT.load(Ordering::Relaxed);
+    if slot == NO_SLOT {
+        return fallback();
+    }
+    let saved = GetLastError();
+    let mut block = FlsGetValue(slot);
+    if block == 0 {
+        block = RtlAllocateHeap(crate::heap::heap(), ZERO, field::SIZE);
+        if block == 0 || FlsSetValue(slot, block) == 0 {
+            if block != 0 {
+                RtlFreeHeap(crate::heap::heap(), 0, block);
+            }
+            block = fallback();
+        } else {
+            ptr::write_u32(block + field::RAND, 1);
+        }
+    }
+    SetLastError(saved);
+    block
+}
+
+pub fn set(e: i32) {
+    ptr::write_u32(ptd() + field::ERRNO, e as u32);
+}
+
+pub fn get() -> i32 {
+    ptr::read_u32(ptd() + field::ERRNO) as i32
+}
+
+/// `int *_errno(void)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _errno() -> u64 {
+    ptd() + field::ERRNO
+}
+
+/// `unsigned long *__doserrno(void)`
+#[unsafe(no_mangle)]
+pub extern "C" fn __doserrno() -> u64 {
+    ptd() + field::DOSERRNO
+}
+
+/// `errno_t _get_errno(int *value)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _get_errno(value: u64) -> i32 {
+    if value == 0 {
+        crate::invalid::parameter();
+        return EINVAL;
+    }
+    ptr::write_u32(value, get() as u32);
+    0
+}
+
+/// `errno_t _set_errno(int value)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _set_errno(value: i32) -> i32 {
+    set(value);
+    0
+}
+
+/// `errno_t _get_doserrno(unsigned long *value)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _get_doserrno(value: u64) -> i32 {
+    if value == 0 {
+        crate::invalid::parameter();
+        return EINVAL;
+    }
+    ptr::write_u32(value, ptr::read_u32(ptd() + field::DOSERRNO));
+    0
+}
+
+/// `errno_t _set_doserrno(unsigned long value)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _set_doserrno(value: u32) -> i32 {
+    ptr::write_u32(ptd() + field::DOSERRNO, value);
+    0
+}

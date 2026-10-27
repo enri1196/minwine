@@ -1,0 +1,458 @@
+//! Low-level I/O: the descriptor table over HANDLEs (D105).
+//!
+//! Descriptors 0 to 2 come from the standard handles at process attach.
+//! In text mode (the default) writes turn LF into CR LF, and reads turn
+//! CR LF into LF and stop at Ctrl+Z, which ends a file (a device passes
+//! it on). A bad descriptor is an invalid parameter, then `EBADF`, as in
+//! UCRT.
+
+use core::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
+
+use guest_common::ptr;
+
+use crate::errno::{self, EACCES, EBADF, EINVAL, EMFILE, ENOENT, ENOMEM, ENOSPC};
+use crate::imports::{
+    CloseHandle, FlushFileBuffers, GetFileType, GetLastError, GetStdHandle, ReadFile, SetFilePointerEx, WriteFile,
+};
+use crate::invalid;
+
+/// Most descriptors a process can have (`_NHANDLE_`).
+pub const MAX_FDS: usize = 8192;
+
+// Descriptor flags (the `_osfile` bits).
+pub const FOPEN: u32 = 0x01;
+pub const FEOFLAG: u32 = 0x02;
+pub const FPIPE: u32 = 0x08;
+pub const FAPPEND: u32 = 0x20;
+pub const FDEV: u32 = 0x40;
+pub const FTEXT: u32 = 0x80;
+
+// `_setmode`/`_open` mode bits.
+pub const O_APPEND: i32 = 0x0008;
+pub const O_TEXT: i32 = 0x4000;
+pub const O_BINARY: i32 = 0x8000;
+pub const O_WTEXT: i32 = 0x10000;
+pub const O_U16TEXT: i32 = 0x20000;
+pub const O_U8TEXT: i32 = 0x40000;
+
+const INVALID_HANDLE: u64 = u64::MAX;
+const FILE_TYPE_CHAR: u32 = 2;
+const FILE_TYPE_PIPE: u32 = 3;
+const CTRL_Z: u8 = 0x1a;
+
+struct Fd {
+    handle: AtomicU64,
+    flags: AtomicU32,
+    /// A byte read ahead from a pipe or device after a CR, plus 0x100.
+    lookahead: AtomicU32,
+}
+
+static FDS: [Fd; MAX_FDS] =
+    [const { Fd { handle: AtomicU64::new(0), flags: AtomicU32::new(0), lookahead: AtomicU32::new(0) } }; MAX_FDS];
+/// Descriptors in use are below this.
+static TOP: AtomicI32 = AtomicI32::new(3);
+
+fn type_flags(h: u64) -> u32 {
+    match GetFileType(h) {
+        FILE_TYPE_CHAR => FDEV,
+        FILE_TYPE_PIPE => FPIPE,
+        _ => 0,
+    }
+}
+
+/// Called from `DLL_PROCESS_ATTACH`.
+pub fn init() {
+    for (fd, which) in [(0usize, -10i32), (1, -11), (2, -12)] {
+        let h = GetStdHandle(which as u32);
+        if h != 0 && h != INVALID_HANDLE {
+            FDS[fd].handle.store(h, Ordering::Relaxed);
+            FDS[fd].flags.store(FOPEN | FTEXT | type_flags(h), Ordering::Relaxed);
+        }
+    }
+}
+
+/// Windows' `errno` for an OS error.
+pub fn errno_of(os: u32) -> i32 {
+    match os {
+        2 | 3 | 15 | 18 | 53 | 161 => ENOENT,
+        4 => EMFILE,
+        5 | 19 | 32 | 33 | 36 | 65 | 67 | 89 | 108 | 132 | 145 | 158 => EACCES,
+        6 | 130 => EBADF,
+        8 | 14 => ENOMEM,
+        17 => 18,       // EXDEV
+        80 | 183 => 17, // EEXIST
+        109 => 32,      // EPIPE
+        112 => ENOSPC,
+        _ => EINVAL,
+    }
+}
+
+/// Record an OS error in `_doserrno` and `errno`.
+pub fn set_os_error(os: u32) {
+    ptr::write_u32(errno::ptd() + errno::field::DOSERRNO, os);
+    errno::set(errno_of(os));
+}
+
+/// The flags of `fd` if it is open; otherwise reports an invalid
+/// parameter and sets `EBADF`.
+pub fn check(fd: i32) -> Option<u32> {
+    if fd < 0 || fd as usize >= MAX_FDS {
+        invalid::parameter();
+        errno::set(EBADF);
+        return None;
+    }
+    let f = FDS[fd as usize].flags.load(Ordering::Acquire);
+    if f & FOPEN == 0 {
+        invalid::parameter();
+        errno::set(EBADF);
+        return None;
+    }
+    Some(f)
+}
+
+pub fn handle(fd: i32) -> u64 {
+    FDS[fd as usize].handle.load(Ordering::Acquire)
+}
+
+pub fn flags(fd: i32) -> u32 {
+    if fd < 0 || fd as usize >= MAX_FDS { 0 } else { FDS[fd as usize].flags.load(Ordering::Acquire) }
+}
+
+fn set_flags(fd: i32, f: u32) {
+    FDS[fd as usize].flags.store(f, Ordering::Release);
+}
+
+/// A new descriptor for `h`, or -1 with `EMFILE`.
+pub fn allocate(h: u64, f: u32) -> i32 {
+    for (i, slot) in FDS.iter().enumerate() {
+        if slot.flags.compare_exchange(0, FOPEN, Ordering::AcqRel, Ordering::Relaxed).is_ok() {
+            slot.handle.store(h, Ordering::Release);
+            slot.lookahead.store(0, Ordering::Relaxed);
+            slot.flags.store(FOPEN | f, Ordering::Release);
+            TOP.fetch_max(i as i32 + 1, Ordering::AcqRel);
+            return i as i32;
+        }
+    }
+    errno::set(EMFILE);
+    -1
+}
+
+/// `WriteFile` of all `n` bytes at `buf`. Returns the bytes written, or
+/// `None` after recording the OS error.
+fn write_all(h: u64, buf: u64, n: u64) -> Option<u64> {
+    let mut done = 0;
+    while done < n {
+        let chunk = (n - done).min(u64::from(u32::MAX >> 1)) as u32;
+        let mut written: u32 = 0;
+        if WriteFile(h, buf + done, chunk, ptr::addr_of(&mut written), 0) == 0 {
+            if done > 0 {
+                return Some(done);
+            }
+            set_os_error(GetLastError());
+            return None;
+        }
+        if written == 0 {
+            break;
+        }
+        done += u64::from(written);
+    }
+    Some(done)
+}
+
+/// `_write` without the descriptor check. Returns the source bytes
+/// written, or -1.
+pub fn write_raw(fd: i32, buf: u64, n: u64) -> i64 {
+    if n == 0 {
+        return 0;
+    }
+    let f = flags(fd);
+    let h = handle(fd);
+    if f & FAPPEND != 0 {
+        SetFilePointerEx(h, 0, 0, 2);
+    }
+    if f & FTEXT == 0 {
+        return match write_all(h, buf, n) {
+            Some(0) => {
+                // Nothing written and no error: a full disk, unless a
+                // device swallowed a Ctrl+Z.
+                if f & FDEV != 0 && ptr::read_u8(buf) == CTRL_Z {
+                    return 0;
+                }
+                errno::set(ENOSPC);
+                ptr::write_u32(errno::ptd() + errno::field::DOSERRNO, 0);
+                -1
+            }
+            Some(k) => k as i64,
+            None => -1,
+        };
+    }
+    // Text mode: LF becomes CR LF, through a local buffer.
+    let mut out = [0u8; 1026];
+    let src = ptr::bytes(buf, n as usize);
+    let mut done = 0usize;
+    while done < src.len() {
+        let mut k = 0;
+        let start = done;
+        while done < src.len() && k < 1024 {
+            let c = src[done];
+            if c == b'\n' {
+                out[k] = b'\r';
+                k += 1;
+            }
+            out[k] = c;
+            k += 1;
+            done += 1;
+        }
+        match write_all(h, ptr::addr_of(&mut out), k as u64) {
+            Some(w) if w as usize == k => {}
+            Some(_) => {
+                // A short write: count the source bytes that went out.
+                return if start == 0 { -1 } else { start as i64 };
+            }
+            None => return if start == 0 { -1 } else { start as i64 },
+        }
+    }
+    n as i64
+}
+
+/// `int _write(int fd, const void *buffer, unsigned count)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _write(fd: i32, buffer: u64, count: u32) -> i32 {
+    if check(fd).is_none() {
+        return -1;
+    }
+    if count > 0 && buffer == 0 {
+        return invalid::fail(-1);
+    }
+    write_raw(fd, buffer, u64::from(count)) as i32
+}
+
+/// `ReadFile` into `buf`; `Some(0)` at the end (a broken pipe ends a pipe).
+fn read_some(fd: i32, buf: u64, n: u32) -> Option<u32> {
+    let mut got: u32 = 0;
+    if ReadFile(handle(fd), buf, n, ptr::addr_of(&mut got), 0) == 0 {
+        let e = GetLastError();
+        if e == 109 {
+            return Some(0);
+        }
+        if e == 5 {
+            errno::set(EBADF);
+            ptr::write_u32(errno::ptd() + errno::field::DOSERRNO, e);
+            return None;
+        }
+        set_os_error(e);
+        return None;
+    }
+    Some(got)
+}
+
+/// `_read` without the descriptor check. Returns the bytes stored, 0 at
+/// the end, or -1.
+pub fn read_raw(fd: i32, buf: u64, n: u32) -> i32 {
+    if n == 0 {
+        return 0;
+    }
+    let f = flags(fd);
+    if f & FEOFLAG != 0 {
+        return 0;
+    }
+    let slot = &FDS[fd as usize];
+    let mut have = 0u32;
+    let la = slot.lookahead.swap(0, Ordering::AcqRel);
+    if la != 0 {
+        ptr::write_u8(buf, la as u8);
+        have = 1;
+    }
+    if have < n {
+        match read_some(fd, buf + u64::from(have), n - have) {
+            Some(k) => have += k,
+            None => return -1,
+        }
+    }
+    if f & FTEXT == 0 || have == 0 {
+        return have as i32;
+    }
+    // Text mode: CR LF becomes LF, Ctrl+Z ends the data.
+    let data = ptr::bytes_mut(buf, have as usize);
+    let mut w = 0usize;
+    let mut r = 0usize;
+    while r < data.len() {
+        let c = data[r];
+        if c == CTRL_Z {
+            if f & FDEV == 0 {
+                set_flags(fd, flags(fd) | FEOFLAG);
+            } else {
+                data[w] = c;
+                w += 1;
+            }
+            break;
+        }
+        if c != b'\r' {
+            data[w] = c;
+            w += 1;
+            r += 1;
+            continue;
+        }
+        if r + 1 < data.len() {
+            if data[r + 1] == b'\n' {
+                data[w] = b'\n';
+                r += 2;
+            } else {
+                data[w] = b'\r';
+                r += 1;
+            }
+            w += 1;
+            continue;
+        }
+        // A CR at the end of the data: look at the next byte.
+        r += 1;
+        let mut next: u8 = 0;
+        match read_some(fd, ptr::addr_of(&mut next), 1) {
+            Some(1) if next == b'\n' => data[w] = b'\n',
+            Some(1) => {
+                data[w] = b'\r';
+                if f & (FDEV | FPIPE) != 0 {
+                    slot.lookahead.store(0x100 | u32::from(next), Ordering::Release);
+                } else {
+                    SetFilePointerEx(handle(fd), -1, 0, 1);
+                }
+            }
+            _ => data[w] = b'\r',
+        }
+        w += 1;
+    }
+    w as i32
+}
+
+/// `int _read(int fd, void *buffer, unsigned count)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _read(fd: i32, buffer: u64, count: u32) -> i32 {
+    if check(fd).is_none() {
+        return -1;
+    }
+    if count > i32::MAX as u32 || (count > 0 && buffer == 0) {
+        return invalid::fail(-1);
+    }
+    read_raw(fd, buffer, count)
+}
+
+/// `__int64 _lseeki64(int fd, __int64 offset, int origin)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _lseeki64(fd: i32, offset: i64, origin: i32) -> i64 {
+    if check(fd).is_none() {
+        return -1;
+    }
+    if !(0..=2).contains(&origin) {
+        return invalid::fail(-1);
+    }
+    let mut pos: i64 = 0;
+    if SetFilePointerEx(handle(fd), offset, ptr::addr_of(&mut pos), origin as u32) == 0 {
+        set_os_error(GetLastError());
+        return -1;
+    }
+    set_flags(fd, flags(fd) & !FEOFLAG);
+    FDS[fd as usize].lookahead.store(0, Ordering::Release);
+    pos
+}
+
+/// `long _lseek(int fd, long offset, int origin)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _lseek(fd: i32, offset: i32, origin: i32) -> i32 {
+    let r = _lseeki64(fd, i64::from(offset), origin);
+    if r > i64::from(i32::MAX) {
+        errno::set(EINVAL);
+        return -1;
+    }
+    r as i32
+}
+
+/// `int _close(int fd)`: stdout and stderr sharing one handle leave it
+/// open for the other.
+#[unsafe(no_mangle)]
+pub extern "C" fn _close(fd: i32) -> i32 {
+    if check(fd).is_none() {
+        return -1;
+    }
+    let h = handle(fd);
+    let other = match fd {
+        1 => 2,
+        2 => 1,
+        _ => -1,
+    };
+    let shared = other >= 0 && flags(other) & FOPEN != 0 && handle(other) == h;
+    let ok = shared || CloseHandle(h) != 0;
+    let e = GetLastError();
+    FDS[fd as usize].handle.store(0, Ordering::Release);
+    set_flags(fd, 0);
+    if !ok {
+        set_os_error(e);
+        return -1;
+    }
+    0
+}
+
+/// `intptr_t _get_osfhandle(int fd)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _get_osfhandle(fd: i32) -> u64 {
+    if check(fd).is_none() {
+        return INVALID_HANDLE;
+    }
+    handle(fd)
+}
+
+/// `int _open_osfhandle(intptr_t handle, int flags)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _open_osfhandle(h: u64, oflags: i32) -> i32 {
+    let kind = type_flags(h);
+    let mut f = kind;
+    if oflags & O_APPEND != 0 {
+        f |= FAPPEND;
+    }
+    if oflags & O_BINARY == 0 && (oflags & O_TEXT != 0 || crate::startup::fmode() & O_BINARY == 0) {
+        f |= FTEXT;
+    }
+    allocate(h, f)
+}
+
+/// `int _isatty(int fd)`: the device bit (0x40) for a character device.
+#[unsafe(no_mangle)]
+pub extern "C" fn _isatty(fd: i32) -> i32 {
+    if fd < 0 || fd as usize >= MAX_FDS {
+        invalid::parameter();
+        errno::set(EBADF);
+        return 0;
+    }
+    (flags(fd) & FOPEN != 0 && flags(fd) & FDEV != 0) as i32 * FDEV as i32
+}
+
+/// `int _setmode(int fd, int mode)`: returns the previous mode.
+#[unsafe(no_mangle)]
+pub extern "C" fn _setmode(fd: i32, mode: i32) -> i32 {
+    let Some(f) = check(fd) else { return -1 };
+    if ![O_TEXT, O_BINARY, O_WTEXT, O_U8TEXT, O_U16TEXT].contains(&mode) {
+        return invalid::fail(-1);
+    }
+    if mode & (O_WTEXT | O_U8TEXT | O_U16TEXT) != 0 {
+        // Unicode text modes come when a program needs them (D105).
+        errno::set(EINVAL);
+        return -1;
+    }
+    let old = if f & FTEXT != 0 { O_TEXT } else { O_BINARY };
+    set_flags(fd, if mode == O_TEXT { f | FTEXT } else { f & !FTEXT });
+    old
+}
+
+/// `int _commit(int fd)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _commit(fd: i32) -> i32 {
+    if check(fd).is_none() {
+        return -1;
+    }
+    if FlushFileBuffers(handle(fd)) == 0 {
+        let e = GetLastError();
+        ptr::write_u32(errno::ptd() + errno::field::DOSERRNO, e);
+        errno::set(EBADF);
+        return -1;
+    }
+    0
+}

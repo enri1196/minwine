@@ -1,0 +1,15 @@
+argc=5
+argv[1]=[one]
+argv[2]=["two]
+argv[3]=[words"]
+argv[4]=[three]
+[   42|42   |-0042|+7|ff|0XFF|10|18446744073709551615]
+[abc|   right|left    |tr|Z]
+[1.500000|0.12|1.234568e+04|0.0001|1e+20|0|2]
+[    -3.250|6.0e+23   |1E-10]
+snprintf-99 11
+trun 9
+USERNAME=minwine
+missing=unset
+heap ok
+atexit ran

@@ -3,6 +3,10 @@
 version = 4
 
 [[package]]
+name = "crt"
+version = "0.0.0"
+
+[[package]]
 name = "guest-build"
 version = "0.0.0"
 
@@ -51,4 +55,15 @@ name = "rtl"
 version = "0.0.0"
 dependencies = [
  "nt-types",
+]
+
+[[package]]
+name = "ucrtbase"
+version = "0.0.0"
+dependencies = [
+ "crt",
+ "guest-build",
+ "guest-common",
+ "nt-types",
+ "rtl",
 ]

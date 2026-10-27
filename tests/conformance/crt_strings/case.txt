@@ -1,0 +1,4 @@
+# M8b: string, memory, character-class and number-conversion functions in
+# the "C" locale (tests/guest-progs/crt_strings.c).
+exe = crt_strings.exe
+since = M8

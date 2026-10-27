@@ -64,7 +64,7 @@ impl Prefix {
     /// publication tolerates concurrent launchers; existing DLLs stay intact.
     pub fn install(&self, source: &Path) -> io::Result<()> {
         let dest = &self.system32;
-        for name in ["ntdll.dll", "kernelbase.dll", "kernel32.dll", "user32.dll"] {
+        for name in ["ntdll.dll", "kernelbase.dll", "kernel32.dll", "user32.dll", "ucrtbase.dll"] {
             let exists = fs::read_dir(dest)?
                 .any(|e| e.is_ok_and(|e| e.file_name().to_str().is_some_and(|n| n.eq_ignore_ascii_case(name))));
             if exists {

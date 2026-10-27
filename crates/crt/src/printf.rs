@@ -1,0 +1,854 @@
+//! The printf engine behind `__stdio_common_v*printf` (D106).
+//!
+//! [`format`] reads the format string and the `va_list` through an
+//! [`Env`] (guest memory in the DLLs, vectors in the tests) and writes
+//! units to an [`Out`]. It is generic over the unit type: `u8` for the
+//! narrow functions, `u16` for the wide ones. Format specifications are
+//! Windows': the `h`, `hh`, `l`, `ll`, `L`, `w`, `I`, `I32`, `I64`, `j`,
+//! `z` and `t` sizes, `%Z`, `%p` as 16 uppercase digits, `%n` only when
+//! enabled, and `long double` as `double`.
+//!
+//! Padding follows UCRT: spaces before the prefix unless `-` or `0`, the
+//! prefix (sign, `0x`), zeros if `0` and not `-`, the text, then spaces if
+//! `-`. `0` applies to every conversion; integers drop it when a precision
+//! is given.
+
+use crate::float::{self, Body, Rounding, Style};
+
+pub const LEGACY_VSPRINTF_NULL_TERMINATION: u64 = 0x1;
+pub const STANDARD_SNPRINTF_BEHAVIOR: u64 = 0x2;
+pub const LEGACY_WIDE_SPECIFIERS: u64 = 0x4;
+pub const LEGACY_MSVCRT_COMPATIBILITY: u64 = 0x8;
+pub const LEGACY_THREE_DIGIT_EXPONENTS: u64 = 0x10;
+pub const STANDARD_ROUNDING: u64 = 0x20;
+
+/// A unit of format strings and output: `u8` or `u16`.
+pub trait Unit: Copy + Default + 'static {
+    const WIDE: bool;
+    fn from_u32(c: u32) -> Self;
+}
+
+impl Unit for u8 {
+    const WIDE: bool = false;
+    fn from_u32(c: u32) -> u8 {
+        c as u8
+    }
+}
+
+impl Unit for u16 {
+    const WIDE: bool = true;
+    fn from_u32(c: u32) -> u16 {
+        c as u16
+    }
+}
+
+/// What the engine needs from its caller.
+pub trait Env {
+    /// The next 8-byte slot of the `va_list`.
+    fn arg(&mut self) -> u64;
+    fn byte(&self, addr: u64) -> u8;
+    /// The UTF-16 unit at `addr`, which may be unaligned.
+    fn unit(&self, addr: u64) -> u16;
+    /// Store the low `size` bytes of `value` at `addr` (`%n`).
+    fn store(&mut self, addr: u64, value: u64, size: usize);
+    /// The multibyte character at the start of `bytes`, in the locale's
+    /// code page: its UTF-16 units, how many, and how many bytes it took.
+    /// `None` if it is invalid.
+    fn mb_to_wide(&self, bytes: &[u8]) -> Option<([u16; 2], usize, usize)>;
+    /// Code point `c` in the locale's code page, or `None`.
+    fn wide_to_mb(&self, c: u32) -> Option<([u8; 4], usize)>;
+}
+
+/// Where the units go.
+pub trait Out<C: Unit> {
+    fn put(&mut self, s: &[C]);
+}
+
+/// The options word and the rounding resolved from it.
+#[derive(Clone, Copy, Debug)]
+pub struct Config {
+    pub options: u64,
+    /// MXCSR, for the rounding mode under `STANDARD_ROUNDING`.
+    pub mxcsr: u32,
+    /// `%n` is allowed (`_set_printf_count_output`).
+    pub count_output: bool,
+}
+
+impl Config {
+    fn rounding(&self) -> Rounding {
+        if self.options & STANDARD_ROUNDING != 0 { Rounding::from_mxcsr(self.mxcsr) } else { Rounding::NearestAway }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Error {
+    /// A bad format specification, or `%n` while disabled: the caller
+    /// reports an invalid parameter.
+    Invalid,
+    /// A character the conversion cannot represent (`EILSEQ`).
+    Encoding,
+}
+
+/// Buffered writer that counts what it writes.
+struct W<'a, C: Unit, O: Out<C>> {
+    out: &'a mut O,
+    buf: [C; 128],
+    n: usize,
+    count: usize,
+}
+
+impl<C: Unit, O: Out<C>> W<'_, C, O> {
+    fn unit(&mut self, c: C) {
+        if self.n == self.buf.len() {
+            self.flush();
+        }
+        self.buf[self.n] = c;
+        self.n += 1;
+        self.count += 1;
+    }
+
+    fn ascii(&mut self, s: &[u8]) {
+        for &b in s {
+            self.unit(C::from_u32(u32::from(b)));
+        }
+    }
+
+    fn repeat(&mut self, b: u8, n: usize) {
+        for _ in 0..n {
+            self.unit(C::from_u32(u32::from(b)));
+        }
+    }
+
+    fn flush(&mut self) {
+        if self.n > 0 {
+            self.out.put(&self.buf[..self.n]);
+            self.n = 0;
+        }
+    }
+}
+
+#[derive(Clone, Copy, Default, Debug)]
+struct Flags {
+    left: bool,
+    plus: bool,
+    space: bool,
+    hash: bool,
+    zero: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Size {
+    Default,
+    Char,
+    Short,
+    Long,
+    LongLong,
+    /// `I`, `j`, `z`, `t`: pointer-sized.
+    Ptr,
+    /// `L`.
+    LongDouble,
+    /// `w`.
+    Wide,
+}
+
+/// The padded output of one conversion: `prefix` and the text, with
+/// `width` units at least.
+fn padded<C: Unit, O: Out<C>>(
+    w: &mut W<'_, C, O>,
+    flags: Flags,
+    width: usize,
+    prefix: &[u8],
+    len: usize,
+    text: impl FnOnce(&mut W<'_, C, O>) -> Result<(), Error>,
+) -> Result<(), Error> {
+    let pad = width.saturating_sub(prefix.len() + len);
+    if !flags.left && !flags.zero {
+        w.repeat(b' ', pad);
+    }
+    w.ascii(prefix);
+    if !flags.left && flags.zero {
+        w.repeat(b'0', pad);
+    }
+    text(w)?;
+    if flags.left {
+        w.repeat(b' ', pad);
+    }
+    Ok(())
+}
+
+/// A string argument: where it is, its width, and its length bound.
+#[derive(Clone, Copy)]
+struct Src {
+    addr: u64,
+    wide: bool,
+    /// A counted string (`%Z`): this many units, NULs included.
+    counted: Option<usize>,
+}
+
+/// Walk the output units of `src`, at most `limit` of them, calling `f`
+/// with each character's units. Returns how many units it produced.
+fn walk<C: Unit, E: Env>(env: &E, src: Src, limit: usize, mut f: impl FnMut(&[C])) -> Result<usize, Error> {
+    let mut n = 0;
+    let mut i = 0usize;
+    let end = src.counted.unwrap_or(usize::MAX);
+    let at = |i: usize| -> u32 {
+        if i >= end {
+            return 0;
+        }
+        if src.wide { u32::from(env.unit(src.addr + 2 * i as u64)) } else { u32::from(env.byte(src.addr + i as u64)) }
+    };
+    let counted = src.counted.is_some();
+    loop {
+        if i >= end {
+            break;
+        }
+        let c = at(i);
+        if c == 0 && !counted {
+            break;
+        }
+        let mut units = [C::default(); 4];
+        let k;
+        match (src.wide, C::WIDE) {
+            (false, false) | (true, true) => {
+                units[0] = C::from_u32(c);
+                k = 1;
+                i += 1;
+            }
+            (true, false) => {
+                let mut cp = c;
+                i += 1;
+                if (0xd800..0xdc00).contains(&c) {
+                    let lo = at(i);
+                    if (0xdc00..0xe000).contains(&lo) {
+                        cp = 0x10000 + ((c - 0xd800) << 10) + (lo - 0xdc00);
+                        i += 1;
+                    }
+                }
+                let (bytes, len) = env.wide_to_mb(cp).ok_or(Error::Encoding)?;
+                for (u, b) in units.iter_mut().zip(&bytes[..len]) {
+                    *u = C::from_u32(u32::from(*b));
+                }
+                k = len;
+            }
+            (false, true) => {
+                let mut bytes = [0u8; 4];
+                let mut m = 0;
+                while m < 4 {
+                    let b = at(i + m);
+                    if i + m >= end || (b == 0 && !counted) {
+                        break;
+                    }
+                    bytes[m] = b as u8;
+                    m += 1;
+                }
+                let (wide, len, used) = env.mb_to_wide(&bytes[..m]).ok_or(Error::Encoding)?;
+                for (u, c) in units.iter_mut().zip(&wide[..len]) {
+                    *u = C::from_u32(u32::from(*c));
+                }
+                k = len;
+                i += used.max(1);
+            }
+        }
+        if n + k > limit {
+            break;
+        }
+        f(&units[..k]);
+        n += k;
+    }
+    Ok(n)
+}
+
+fn digits_of(mut v: u64, base: u64, upper: bool, buf: &mut [u8; 24]) -> usize {
+    let set = if upper { b"0123456789ABCDEF" } else { b"0123456789abcdef" };
+    let mut n = 0;
+    while v > 0 {
+        buf[23 - n] = set[(v % base) as usize];
+        v /= base;
+        n += 1;
+    }
+    n
+}
+
+/// Format into `out`. Returns the number of units written.
+pub fn format<C: Unit, E: Env, O: Out<C>>(fmt: u64, env: &mut E, out: &mut O, cfg: &Config) -> Result<usize, Error> {
+    let mut w = W { out, buf: [C::default(); 128], n: 0, count: 0 };
+    let r = run(fmt, env, &mut w, cfg);
+    w.flush();
+    r.map(|()| w.count)
+}
+
+fn run<C: Unit, E: Env, O: Out<C>>(fmt: u64, env: &mut E, w: &mut W<'_, C, O>, cfg: &Config) -> Result<(), Error> {
+    let step = if C::WIDE { 2 } else { 1 };
+    let mut p = fmt;
+    let next = |env: &E, p: &mut u64| -> u32 {
+        let c = if C::WIDE { u32::from(env.unit(*p)) } else { u32::from(env.byte(*p)) };
+        *p += step;
+        c
+    };
+    loop {
+        let c = next(env, &mut p);
+        if c == 0 {
+            return Ok(());
+        }
+        if c != u32::from(b'%') {
+            w.unit(C::from_u32(c));
+            continue;
+        }
+        // Flags.
+        let mut flags = Flags::default();
+        let mut c = next(env, &mut p);
+        loop {
+            match c as u8 {
+                b'-' if c < 0x80 => flags.left = true,
+                b'+' if c < 0x80 => flags.plus = true,
+                b' ' if c < 0x80 => flags.space = true,
+                b'#' if c < 0x80 => flags.hash = true,
+                b'0' if c < 0x80 => flags.zero = true,
+                _ => break,
+            }
+            c = next(env, &mut p);
+        }
+        // Width.
+        let mut width = 0usize;
+        if c == u32::from(b'*') {
+            let v = env.arg() as i32;
+            if v < 0 {
+                flags.left = true;
+            }
+            width = v.unsigned_abs() as usize;
+            c = next(env, &mut p);
+        } else {
+            while (u32::from(b'0')..=u32::from(b'9')).contains(&c) {
+                width = width.saturating_mul(10).saturating_add((c - u32::from(b'0')) as usize);
+                c = next(env, &mut p);
+            }
+            if c == u32::from(b'$') {
+                // Positional parameters are for the `_p` functions only.
+                return Err(Error::Invalid);
+            }
+        }
+        // Precision.
+        let mut prec: Option<usize> = None;
+        if c == u32::from(b'.') {
+            c = next(env, &mut p);
+            if c == u32::from(b'*') {
+                let v = env.arg() as i32;
+                prec = if v < 0 { None } else { Some(v as usize) };
+                c = next(env, &mut p);
+            } else {
+                let mut v = 0usize;
+                while (u32::from(b'0')..=u32::from(b'9')).contains(&c) {
+                    v = v.saturating_mul(10).saturating_add((c - u32::from(b'0')) as usize);
+                    c = next(env, &mut p);
+                }
+                prec = Some(v);
+            }
+        }
+        // Size.
+        let mut size = Size::Default;
+        let peek = |env: &E, p: u64, k: u64| -> u32 {
+            let a = p + k * step;
+            if C::WIDE { u32::from(env.unit(a)) } else { u32::from(env.byte(a)) }
+        };
+        if c < 0x80 {
+            match c as u8 {
+                b'h' => {
+                    size = Size::Short;
+                    c = next(env, &mut p);
+                    if c == u32::from(b'h') {
+                        size = Size::Char;
+                        c = next(env, &mut p);
+                    }
+                }
+                b'l' => {
+                    size = Size::Long;
+                    c = next(env, &mut p);
+                    if c == u32::from(b'l') {
+                        size = Size::LongLong;
+                        c = next(env, &mut p);
+                    }
+                }
+                b'L' => {
+                    size = Size::LongDouble;
+                    c = next(env, &mut p);
+                }
+                b'w' => {
+                    size = Size::Wide;
+                    c = next(env, &mut p);
+                }
+                b'j' | b'z' | b't' => {
+                    size = Size::Ptr;
+                    c = next(env, &mut p);
+                }
+                b'I' => {
+                    let (a, b) = (peek(env, p, 0), peek(env, p, 1));
+                    if a == u32::from(b'6') && b == u32::from(b'4') {
+                        size = Size::LongLong;
+                        p += 2 * step;
+                    } else if a == u32::from(b'3') && b == u32::from(b'2') {
+                        size = Size::Long;
+                        p += 2 * step;
+                    } else {
+                        size = Size::Ptr;
+                    }
+                    c = next(env, &mut p);
+                }
+                _ => {}
+            }
+        }
+        if c == 0 || c >= 0x80 {
+            return Err(Error::Invalid);
+        }
+        let conv = c as u8;
+        match conv {
+            b'%' => w.unit(C::from_u32(u32::from(b'%'))),
+            b'd' | b'i' | b'u' | b'o' | b'x' | b'X' | b'p' => integer(w, env, conv, flags, width, prec, size)?,
+            b'c' | b'C' => {
+                let v = env.arg();
+                let wide = is_wide::<C>(conv == b'C', size, cfg);
+                // A character is a string of one, read from a local copy.
+                let one = CharEnv { inner: env, value: v };
+                let src = Src { addr: 0, wide, counted: Some(1) };
+                let len = walk::<C, _>(&one, src, usize::MAX, |_| {})?;
+                padded(w, flags, width, &[], len, |w| {
+                    walk::<C, _>(&one, src, usize::MAX, |u| u.iter().for_each(|&x| w.unit(x))).map(|_| ())
+                })?;
+            }
+            b's' | b'S' | b'Z' => {
+                let addr = env.arg();
+                let wide = is_wide::<C>(conv == b'S', size, cfg);
+                let limit = prec.unwrap_or(usize::MAX);
+                let mut src = Src { addr, wide, counted: None };
+                if conv == b'Z' && addr != 0 {
+                    // ANSI_STRING / UNICODE_STRING: Length in bytes, then the buffer.
+                    let bytes = usize::from(u16::from(env.byte(addr)) | (u16::from(env.byte(addr + 1)) << 8));
+                    let mut buf = 0u64;
+                    for k in 0..8 {
+                        buf |= u64::from(env.byte(addr + 8 + k)) << (8 * k);
+                    }
+                    src = Src { addr: buf, wide, counted: Some(if wide { bytes / 2 } else { bytes }) };
+                }
+                if src.addr == 0 {
+                    let null = b"(null)";
+                    let n = null.len().min(limit);
+                    padded(w, flags, width, &[], n, |w| {
+                        w.ascii(&null[..n]);
+                        Ok(())
+                    })?;
+                } else {
+                    let len = walk::<C, _>(env, src, limit, |_| {})?;
+                    padded(w, flags, width, &[], len, |w| {
+                        walk::<C, _>(env, src, limit, |u| u.iter().for_each(|&x| w.unit(x))).map(|_| ())
+                    })?;
+                }
+            }
+            b'e' | b'E' | b'f' | b'F' | b'g' | b'G' | b'a' | b'A' => {
+                floating(w, env.arg(), conv, flags, width, prec, cfg)?;
+            }
+            b'n' => {
+                if !cfg.count_output {
+                    return Err(Error::Invalid);
+                }
+                let addr = env.arg();
+                let n = match size {
+                    Size::Char => 1,
+                    Size::Short => 2,
+                    Size::LongLong | Size::Ptr => 8,
+                    _ => 4,
+                };
+                env.store(addr, w.count as u64, n);
+            }
+            _ => return Err(Error::Invalid),
+        }
+    }
+}
+
+/// Whether a `%c`/`%s` argument is wide. `upper` is `%C`/`%S`, which
+/// mean the other width.
+fn is_wide<C: Unit>(upper: bool, size: Size, cfg: &Config) -> bool {
+    match size {
+        Size::Short => false,
+        Size::Long | Size::Wide => true,
+        _ => {
+            let natural = C::WIDE && cfg.options & LEGACY_WIDE_SPECIFIERS != 0;
+            natural != upper
+        }
+    }
+}
+
+/// An [`Env`] whose memory is one character, `value`, at address 0.
+struct CharEnv<'a, E: Env> {
+    inner: &'a E,
+    value: u64,
+}
+
+impl<E: Env> Env for CharEnv<'_, E> {
+    fn arg(&mut self) -> u64 {
+        0
+    }
+    fn byte(&self, _addr: u64) -> u8 {
+        self.value as u8
+    }
+    fn unit(&self, _addr: u64) -> u16 {
+        self.value as u16
+    }
+    fn store(&mut self, _addr: u64, _value: u64, _size: usize) {}
+    fn mb_to_wide(&self, bytes: &[u8]) -> Option<([u16; 2], usize, usize)> {
+        self.inner.mb_to_wide(bytes)
+    }
+    fn wide_to_mb(&self, c: u32) -> Option<([u8; 4], usize)> {
+        self.inner.wide_to_mb(c)
+    }
+}
+
+fn integer<C: Unit, E: Env, O: Out<C>>(
+    w: &mut W<'_, C, O>,
+    env: &mut E,
+    conv: u8,
+    mut flags: Flags,
+    width: usize,
+    prec: Option<usize>,
+    size: Size,
+) -> Result<(), Error> {
+    let raw = env.arg();
+    let signed = matches!(conv, b'd' | b'i');
+    let (neg, mag) = if conv == b'p' {
+        (false, raw)
+    } else if signed {
+        let v: i64 = match size {
+            Size::Char => i64::from(raw as i8),
+            Size::Short => i64::from(raw as i16),
+            Size::LongLong | Size::Ptr => raw as i64,
+            _ => i64::from(raw as i32),
+        };
+        (v < 0, v.unsigned_abs())
+    } else {
+        let v: u64 = match size {
+            Size::Char => u64::from(raw as u8),
+            Size::Short => u64::from(raw as u16),
+            Size::LongLong | Size::Ptr => raw,
+            _ => u64::from(raw as u32),
+        };
+        (false, v)
+    };
+    let (base, upper) = match conv {
+        b'o' => (8, false),
+        b'x' => (16, false),
+        b'X' | b'p' => (16, true),
+        _ => (10, false),
+    };
+    let mut buf = [0u8; 24];
+    let n = digits_of(mag, base, upper, &mut buf);
+    let mut min_digits = if conv == b'p' { 16 } else { prec.unwrap_or(1) };
+    if prec.is_some() && conv != b'p' {
+        flags.zero = false;
+    }
+    if conv == b'o' && flags.hash && min_digits <= n {
+        min_digits = n + 1;
+    }
+    let mut prefix = [0u8; 3];
+    let mut plen = 0;
+    if signed {
+        if neg {
+            prefix[0] = b'-';
+            plen = 1;
+        } else if flags.plus {
+            prefix[0] = b'+';
+            plen = 1;
+        } else if flags.space {
+            prefix[0] = b' ';
+            plen = 1;
+        }
+    }
+    if flags.hash && mag != 0 && (conv == b'x' || conv == b'X') {
+        prefix[plen] = b'0';
+        prefix[plen + 1] = conv;
+        plen += 2;
+    }
+    let zeros = min_digits.saturating_sub(n);
+    padded(w, flags, width, &prefix[..plen], zeros + n, |w| {
+        w.repeat(b'0', zeros);
+        w.ascii(&buf[24 - n..]);
+        Ok(())
+    })
+}
+
+fn floating<C: Unit, O: Out<C>>(
+    w: &mut W<'_, C, O>,
+    bits: u64,
+    conv: u8,
+    flags: Flags,
+    width: usize,
+    prec: Option<usize>,
+    cfg: &Config,
+) -> Result<(), Error> {
+    let neg = bits >> 63 != 0;
+    let upper = conv.is_ascii_uppercase();
+    let mut prefix = [0u8; 3];
+    let mut plen = 0;
+    if neg {
+        prefix[0] = b'-';
+        plen = 1;
+    } else if flags.plus {
+        prefix[0] = b'+';
+        plen = 1;
+    } else if flags.space {
+        prefix[0] = b' ';
+        plen = 1;
+    }
+    let x = f64::from_bits(bits & !(1u64 << 63));
+    if !x.is_finite() {
+        let s = float::nonfinite(bits, upper);
+        return padded(w, flags, width, &prefix[..plen], s.len(), |w| {
+            w.ascii(s.as_bytes());
+            Ok(())
+        });
+    }
+    let style = Style {
+        hash: flags.hash,
+        upper,
+        three_digit_exponent: cfg.options & LEGACY_THREE_DIGIT_EXPONENTS != 0,
+        rounding: cfg.rounding(),
+    };
+    let body: Body = match conv.to_ascii_lowercase() {
+        b'f' => float::fixed(x, neg, prec.unwrap_or(6), style),
+        b'e' => float::exp(x, neg, prec.unwrap_or(6), style),
+        b'g' => float::general(x, neg, prec.unwrap_or(6), style),
+        _ => {
+            prefix[plen] = b'0';
+            prefix[plen + 1] = if upper { b'X' } else { b'x' };
+            plen += 2;
+            float::hex(bits, prec, style)
+        }
+    };
+    padded(w, flags, width, &prefix[..plen], body.len(), |w| {
+        w.ascii(body.head());
+        w.repeat(b'0', body.zeros);
+        w.ascii(body.tail());
+        Ok(())
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    extern crate std;
+    use super::*;
+    use std::string::String;
+    use std::vec::Vec;
+
+    /// Guest memory at address 0x1000 onwards, arguments as slots.
+    struct Mem {
+        mem: Vec<u8>,
+        args: Vec<u64>,
+        next: usize,
+    }
+
+    const BASE: u64 = 0x1000;
+
+    impl Mem {
+        fn new() -> Mem {
+            Mem { mem: Vec::new(), args: Vec::new(), next: 0 }
+        }
+        fn str8(&mut self, s: &str) -> u64 {
+            let a = BASE + self.mem.len() as u64;
+            self.mem.extend_from_slice(s.as_bytes());
+            self.mem.push(0);
+            a
+        }
+        fn str16(&mut self, s: &str) -> u64 {
+            // Odd address: guest buffers may be unaligned.
+            self.mem.push(0xee);
+            let a = BASE + self.mem.len() as u64;
+            for u in s.encode_utf16().chain([0]) {
+                self.mem.extend_from_slice(&u.to_le_bytes());
+            }
+            a
+        }
+    }
+
+    impl Env for Mem {
+        fn arg(&mut self) -> u64 {
+            self.next += 1;
+            self.args[self.next - 1]
+        }
+        fn byte(&self, addr: u64) -> u8 {
+            self.mem[(addr - BASE) as usize]
+        }
+        fn unit(&self, addr: u64) -> u16 {
+            u16::from(self.byte(addr)) | (u16::from(self.byte(addr + 1)) << 8)
+        }
+        fn store(&mut self, addr: u64, value: u64, size: usize) {
+            let off = (addr - BASE) as usize;
+            self.mem[off..off + size].copy_from_slice(&value.to_le_bytes()[..size]);
+        }
+        // The "C" locale of these tests: Latin-1.
+        fn mb_to_wide(&self, bytes: &[u8]) -> Option<([u16; 2], usize, usize)> {
+            Some(([u16::from(bytes[0]), 0], 1, 1))
+        }
+        fn wide_to_mb(&self, c: u32) -> Option<([u8; 4], usize)> {
+            if c < 0x100 { Some(([c as u8, 0, 0, 0], 1)) } else { None }
+        }
+    }
+
+    impl<C: Unit> Out<C> for Vec<C> {
+        fn put(&mut self, s: &[C]) {
+            self.extend_from_slice(s);
+        }
+    }
+
+    const CFG: Config = Config { options: 0x24, mxcsr: 0x1f80, count_output: false };
+
+    enum A<'a> {
+        I(i64),
+        F(f64),
+        S(&'a str),
+        W(&'a str),
+    }
+
+    fn run8(fmt: &str, args: &[A<'_>], cfg: Config) -> Result<String, Error> {
+        let mut m = Mem::new();
+        let f = m.str8(fmt);
+        for a in args {
+            let v = match a {
+                A::I(v) => *v as u64,
+                A::F(v) => v.to_bits(),
+                A::S(s) => m.str8(s),
+                A::W(s) => m.str16(s),
+            };
+            m.args.push(v);
+        }
+        let mut out: Vec<u8> = Vec::new();
+        let n = format(f, &mut m, &mut out, &cfg)?;
+        assert_eq!(n, out.len());
+        Ok(String::from_utf8(out).unwrap())
+    }
+
+    fn p(fmt: &str, args: &[A<'_>]) -> String {
+        run8(fmt, args, CFG).unwrap()
+    }
+
+    fn wp(fmt: &str, args: &[A<'_>], options: u64) -> String {
+        let mut m = Mem::new();
+        let f = m.str16(fmt);
+        for a in args {
+            let v = match a {
+                A::I(v) => *v as u64,
+                A::F(v) => v.to_bits(),
+                A::S(s) => m.str8(s),
+                A::W(s) => m.str16(s),
+            };
+            m.args.push(v);
+        }
+        let mut out: Vec<u16> = Vec::new();
+        format(f, &mut m, &mut out, &Config { options, ..CFG }).unwrap();
+        String::from_utf16(&out).unwrap()
+    }
+
+    #[test]
+    fn integers() {
+        use A::I;
+        assert_eq!(
+            p("%d|%5d|%-5d|%05d|%+d|% d", &[I(42), I(42), I(42), I(-42), I(42), I(42)]),
+            "42|   42|42   |-0042|+42| 42"
+        );
+        assert_eq!(p("%.3d|%8.3d|%08.3d|%.0d|", &[I(7), I(-7), I(7), I(0)]), "007|    -007|     007||");
+        assert_eq!(p("%x|%X|%#x|%#o|%o|%#x", &[I(255), I(255), I(255), I(8), I(8), I(0)]), "ff|FF|0xff|010|10|0");
+        assert_eq!(p("%u|%ld|%lu", &[I(-1), I(0x1_0000_0005), I(-1)]), "4294967295|5|4294967295");
+        assert_eq!(
+            p("%lld|%I64d|%I32d|%Id|%zu|%hd|%hhd", &[I(-1), I(i64::MIN), I(-1), I(-2), I(3), I(65537), I(255)]),
+            "-1|-9223372036854775808|-1|-2|3|1|-1"
+        );
+        assert_eq!(p("%p", &[I(0xabcdef)]), "0000000000ABCDEF");
+        assert_eq!(p("%*d|%-*d|%.*d", &[I(4), I(1), I(-4), I(2), I(3), I(5)]), "   1|2   |005");
+        assert_eq!(p("100%%", &[]), "100%");
+    }
+
+    #[test]
+    fn strings_and_characters() {
+        use A::{I, S, W};
+        assert_eq!(
+            p("[%s][%6s][%-6s][%.2s][%05s]", &[S("abc"), S("abc"), S("abc"), S("abc"), S("ab")]),
+            "[abc][   abc][abc   ][ab][000ab]"
+        );
+        assert_eq!(p("[%s]", &[I(0)]), "[(null)]");
+        assert_eq!(p("[%ls][%S][%hs][%ws]", &[W("wide"), W("w2"), S("n"), W("x")]), "[wide][w2][n][x]");
+        assert_eq!(
+            p("%c%c%3c%lc", &[I(b'a' as i64), I(0x100 + b'b' as i64), I(b'c' as i64), I(b'd' as i64)]),
+            "ab  cd"
+        );
+        assert_eq!(run8("%ls", &[W("\u{263a}")], CFG), Err(Error::Encoding));
+    }
+
+    #[test]
+    fn wide_output_and_legacy_specifiers() {
+        use A::{S, W};
+        // mingw's default options include LEGACY_WIDE_SPECIFIERS: %s is wide.
+        assert_eq!(wp("<%s|%S|%hs|%ls>", &[W("a"), S("b"), S("c"), W("d")], 0x24), "<a|b|c|d>");
+        // Standard behaviour: %s is narrow in the wide functions too.
+        assert_eq!(wp("<%s|%S>", &[S("a"), W("b")], 0x20), "<a|b>");
+        assert_eq!(wp("%d \u{263a}", &[A::I(5)], 0x24), "5 \u{263a}");
+    }
+
+    #[test]
+    fn floats() {
+        use A::F;
+        assert_eq!(
+            p("%f|%.2f|%10.3f|%-10.1f|%+.0f|%010.2f", &[F(1.5), F(0.125), F(2.34567), F(2.5), F(2.5), F(-2.34567)]),
+            "1.500000|0.12|     2.346|2.5       |+2|-000002.35"
+        );
+        assert_eq!(
+            p("%e|%E|%g|%G|%#g", &[F(12345.678), F(0.000123), F(1e-5), F(1e20), F(1.0)]),
+            "1.234568e+04|1.230000E-04|1e-05|1E+20|1.00000"
+        );
+        assert_eq!(p("%a|%A|%.1a", &[F(1.0), F(-0.5), F(1.0)]), "0x1.0000000000000p+0|-0X1.0000000000000P-1|0x1.0p+0");
+        assert_eq!(
+            p("%f|%f|%F|%5.1f|%e", &[F(f64::INFINITY), F(-f64::INFINITY), F(f64::NAN), F(f64::INFINITY), F(-0.0)]),
+            "inf|-inf|NAN|  inf|-0.000000e+00"
+        );
+        assert_eq!(p("%f", &[F(f64::from_bits(0xfff8_0000_0000_0000))]), "-nan(ind)");
+        assert_eq!(p("%Lf", &[F(0.5)]), "0.500000");
+    }
+
+    #[test]
+    fn rounding_follows_the_options() {
+        use A::F;
+        let legacy = Config { options: 0, ..CFG };
+        assert_eq!(run8("%.0f %.0f %.2f", &[F(0.5), F(2.5), F(0.125)], legacy).unwrap(), "1 3 0.13");
+        assert_eq!(p("%.0f %.0f %.2f", &[F(0.5), F(2.5), F(0.125)]), "0 2 0.12");
+        // MXCSR round-up mode under STANDARD_ROUNDING.
+        let up = Config { mxcsr: 0x1f80 | (2 << 13), ..CFG };
+        assert_eq!(run8("%.1f %.1f", &[F(0.11), F(-0.11)], up).unwrap(), "0.2 -0.1");
+        let three = Config { options: 0x24 | LEGACY_THREE_DIGIT_EXPONENTS, ..CFG };
+        assert_eq!(run8("%e", &[F(1.0)], three).unwrap(), "1.000000e+000");
+    }
+
+    #[test]
+    fn count_output_and_invalid_specifications() {
+        use A::I;
+        assert_eq!(run8("%y", &[], CFG), Err(Error::Invalid));
+        assert_eq!(run8("%", &[], CFG), Err(Error::Invalid));
+        assert_eq!(run8("%1$d", &[I(1)], CFG), Err(Error::Invalid));
+        assert_eq!(run8("ab%n", &[I(0)], CFG), Err(Error::Invalid));
+        let mut m = Mem::new();
+        let target = m.str8("xxxx");
+        let f = m.str8("abc%n");
+        m.args.push(target);
+        let mut out: Vec<u8> = Vec::new();
+        format(f, &mut m, &mut out, &Config { count_output: true, ..CFG }).unwrap();
+        assert_eq!(m.mem[..4], 3u32.to_le_bytes());
+    }
+
+    #[test]
+    fn counted_strings() {
+        let mut m = Mem::new();
+        let text = m.str8("hello");
+        let s = BASE + m.mem.len() as u64;
+        m.mem.extend_from_slice(&[4, 0, 6, 0, 0, 0, 0, 0]);
+        m.mem.extend_from_slice(&text.to_le_bytes());
+        let f = m.str8("[%Z]");
+        m.args.push(s);
+        let mut out: Vec<u8> = Vec::new();
+        format(f, &mut m, &mut out, &CFG).unwrap();
+        assert_eq!(out, b"[hell]");
+    }
+}

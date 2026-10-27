@@ -1,0 +1,452 @@
+//! Number parsing behind `strtol`, `strtoul`, `strtod` and friends, and
+//! scanf's conversions (D106). The text is read through `at(i)`, which
+//! returns 0 past the end, so narrow and wide callers share the code.
+//!
+//! - Integers: white space, a sign, `0x`/`0X` for base 16 or 0, a leading
+//!   `0` meaning octal for base 0, then digits. A value out of range
+//!   saturates and reports [`Int::overflow`]; an unsigned conversion of a
+//!   negative number negates in the unsigned type, as C says.
+//! - Floats: white space, a sign, then `inf`, `infinity`, `nan`,
+//!   `nan(chars)`, a hexadecimal float (`0x1.8p3`) or a decimal one.
+//!   Decimal digits go to `core`'s correctly rounded parser; hexadecimal
+//!   ones are rounded to nearest even here.
+
+/// C's white space in the "C" locale.
+pub fn is_space(c: u32) -> bool {
+    c == 0x20 || (0x09..=0x0d).contains(&c)
+}
+
+fn digit(c: u32) -> Option<u32> {
+    match c {
+        0x30..=0x39 => Some(c - 0x30),
+        0x41..=0x5a => Some(c - 0x41 + 10),
+        0x61..=0x7a => Some(c - 0x61 + 10),
+        _ => None,
+    }
+}
+
+fn lower(c: u32) -> u32 {
+    if (0x41..=0x5a).contains(&c) { c + 0x20 } else { c }
+}
+
+/// The result of an integer conversion.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Int {
+    /// The value, as the target type's bits (sign-extended for signed).
+    pub value: u64,
+    /// Units consumed; 0 if there was no number (the end pointer is the
+    /// start of the text).
+    pub end: usize,
+    pub overflow: bool,
+}
+
+/// Parse an integer of `bits` bits (32 or 64), `signed` or not. `base` is
+/// 0 or 2 to 36 (the caller rejects others).
+pub fn int(at: impl Fn(usize) -> u32, base: u32, signed: bool, bits: u32) -> Int {
+    let none = Int { value: 0, end: 0, overflow: false };
+    let mut i = 0;
+    while is_space(at(i)) {
+        i += 1;
+    }
+    let mut neg = false;
+    if at(i) == u32::from(b'-') || at(i) == u32::from(b'+') {
+        neg = at(i) == u32::from(b'-');
+        i += 1;
+    }
+    let mut base = base;
+    if (base == 0 || base == 16) && at(i) == u32::from(b'0') && lower(at(i + 1)) == u32::from(b'x') {
+        // "0x" counts only if a hex digit follows; otherwise the "0" is the number.
+        if digit(at(i + 2)).is_some_and(|d| d < 16) {
+            i += 2;
+            base = 16;
+        } else {
+            return Int { value: 0, end: i + 1, overflow: false };
+        }
+    } else if base == 0 {
+        base = if at(i) == u32::from(b'0') { 8 } else { 10 };
+    }
+    let start = i;
+    let mut mag: u64 = 0;
+    let mut wrapped = false;
+    while let Some(d) = digit(at(i)).filter(|&d| d < base) {
+        match mag.checked_mul(u64::from(base)).and_then(|m| m.checked_add(u64::from(d))) {
+            Some(m) => mag = m,
+            None => wrapped = true,
+        }
+        i += 1;
+    }
+    if i == start {
+        return none;
+    }
+    let umax: u64 = if bits == 64 { u64::MAX } else { u64::from(u32::MAX) };
+    if signed {
+        let max = umax >> 1;
+        let (limit, sat) = if neg { (max + 1, (max + 1).wrapping_neg()) } else { (max, max) };
+        if wrapped || mag > limit {
+            return Int { value: sext(sat, bits), end: i, overflow: true };
+        }
+        let v = if neg { mag.wrapping_neg() } else { mag };
+        Int { value: sext(v & umax, bits), end: i, overflow: false }
+    } else {
+        if wrapped || mag > umax {
+            return Int { value: umax, end: i, overflow: true };
+        }
+        let v = if neg { mag.wrapping_neg() & umax } else { mag };
+        Int { value: v, end: i, overflow: false }
+    }
+}
+
+fn sext(v: u64, bits: u32) -> u64 {
+    if bits == 64 { v } else { v as u32 as i32 as i64 as u64 }
+}
+
+/// The result of a floating-point conversion.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Float {
+    pub value: f64,
+    /// Units consumed; 0 if there was no number.
+    pub end: usize,
+    /// The value overflowed to infinity or underflowed to zero.
+    pub range: bool,
+}
+
+/// Significant decimal digits kept before the rest are summarized by one
+/// sticky digit: more than enough to round any double correctly.
+const KEEP: usize = 800;
+
+/// Parse a floating-point number.
+pub fn float(at: impl Fn(usize) -> u32) -> Float {
+    let none = Float { value: 0.0, end: 0, range: false };
+    let mut i = 0;
+    while is_space(at(i)) {
+        i += 1;
+    }
+    let mut neg = false;
+    if at(i) == u32::from(b'-') || at(i) == u32::from(b'+') {
+        neg = at(i) == u32::from(b'-');
+        i += 1;
+    }
+    let sign = |v: f64| if neg { -v } else { v };
+    let word = |w: &[u8], from: usize| w.iter().enumerate().all(|(k, &c)| lower(at(from + k)) == u32::from(c));
+    if word(b"inf", i) {
+        let end = if word(b"infinity", i) { i + 8 } else { i + 3 };
+        return Float { value: sign(f64::INFINITY), end, range: false };
+    }
+    if word(b"nan", i) {
+        let mut end = i + 3;
+        if at(end) == u32::from(b'(') {
+            let mut k = end + 1;
+            while digit(at(k)).is_some() || at(k) == u32::from(b'_') {
+                k += 1;
+            }
+            if at(k) == u32::from(b')') {
+                end = k + 1;
+            }
+        }
+        return Float { value: sign(f64::NAN), end, range: false };
+    }
+    if at(i) == u32::from(b'0') && lower(at(i + 1)) == u32::from(b'x') {
+        if let Some(r) = hex(&at, i + 2) {
+            return Float { value: sign(r.value), ..r };
+        }
+        // "0x" without hex digits: the "0" is the number.
+        return Float { value: sign(0.0), end: i + 1, range: false };
+    }
+    // Decimal: the significant digits (up to KEEP, then one sticky digit)
+    // as an integer, and the power of ten that scales it.
+    let mut buf = [0u8; KEEP + 32];
+    let mut n = 0;
+    let mut dexp: i64 = 0;
+    let mut sticky = false;
+    let mut any = false;
+    let mut seen_point = false;
+    loop {
+        let c = at(i);
+        if let Some(d) = digit(c).filter(|&d| d < 10) {
+            any = true;
+            if n == 0 && d == 0 {
+                if seen_point {
+                    dexp -= 1;
+                }
+            } else if n < KEEP {
+                buf[n] = b'0' + d as u8;
+                n += 1;
+                if seen_point {
+                    dexp -= 1;
+                }
+            } else {
+                sticky |= d != 0;
+                if !seen_point {
+                    dexp += 1;
+                }
+            }
+            i += 1;
+        } else if c == u32::from(b'.') && !seen_point {
+            seen_point = true;
+            i += 1;
+        } else {
+            break;
+        }
+    }
+    if !any {
+        return none;
+    }
+    let zeros_only = n == 0;
+    if sticky {
+        // Past the kept digits only "nonzero or not" matters.
+        buf[n] = b'1';
+        n += 1;
+        dexp -= 1;
+    }
+    let mut exp: i64 = 0;
+    if lower(at(i)) == u32::from(b'e') {
+        let mut k = i + 1;
+        let mut eneg = false;
+        if at(k) == u32::from(b'-') || at(k) == u32::from(b'+') {
+            eneg = at(k) == u32::from(b'-');
+            k += 1;
+        }
+        if digit(at(k)).is_some_and(|d| d < 10) {
+            let mut e: i64 = 0;
+            while let Some(d) = digit(at(k)).filter(|&d| d < 10) {
+                e = (e * 10 + i64::from(d)).min(1_000_000_000);
+                k += 1;
+            }
+            exp = if eneg { -e } else { e };
+            i = k;
+        }
+    }
+    if zeros_only {
+        return Float { value: sign(0.0), end: i, range: false };
+    }
+    let exp = exp + dexp;
+    buf[n] = b'e';
+    n += 1;
+    let mut e = [0u8; 24];
+    let mut k = 0;
+    let mut v = exp.unsigned_abs();
+    loop {
+        e[k] = b'0' + (v % 10) as u8;
+        v /= 10;
+        k += 1;
+        if v == 0 {
+            break;
+        }
+    }
+    if exp < 0 {
+        buf[n] = b'-';
+        n += 1;
+    }
+    while k > 0 {
+        k -= 1;
+        buf[n] = e[k];
+        n += 1;
+    }
+    let text = core::str::from_utf8(&buf[..n]).unwrap_or("0");
+    let value: f64 = text.parse().unwrap_or(0.0);
+    let range = value.is_infinite() || (value == 0.0 && !zeros_only);
+    Float { value: sign(value), end: i, range }
+}
+
+/// A hexadecimal float after the "0x" at `i`, or `None` without digits.
+fn hex(at: &impl Fn(usize) -> u32, mut i: usize) -> Option<Float> {
+    let mut mant: u64 = 0;
+    let mut exp: i64 = 0;
+    let mut sticky = false;
+    let mut any = false;
+    let mut seen_point = false;
+    loop {
+        let c = at(i);
+        if let Some(d) = digit(c).filter(|&d| d < 16) {
+            any = true;
+            if mant >> 60 == 0 {
+                mant = (mant << 4) | u64::from(d);
+                if seen_point {
+                    exp -= 4;
+                }
+            } else {
+                sticky |= d != 0;
+                if !seen_point {
+                    exp += 4;
+                }
+            }
+            i += 1;
+        } else if c == u32::from(b'.') && !seen_point {
+            seen_point = true;
+            i += 1;
+        } else {
+            break;
+        }
+    }
+    if !any {
+        return None;
+    }
+    if lower(at(i)) == u32::from(b'p') {
+        let mut k = i + 1;
+        let mut eneg = false;
+        if at(k) == u32::from(b'-') || at(k) == u32::from(b'+') {
+            eneg = at(k) == u32::from(b'-');
+            k += 1;
+        }
+        if digit(at(k)).is_some_and(|d| d < 10) {
+            let mut e: i64 = 0;
+            while let Some(d) = digit(at(k)).filter(|&d| d < 10) {
+                e = (e * 10 + i64::from(d)).min(1_000_000);
+                k += 1;
+            }
+            exp += if eneg { -e } else { e };
+            i = k;
+        }
+    }
+    let nonzero = mant != 0 || sticky;
+    let value = compose(mant, exp, sticky);
+    Some(Float { value, end: i, range: value.is_infinite() || (value == 0.0 && nonzero) })
+}
+
+/// `mant * 2^exp` (plus a sticky bit below `mant`), rounded to nearest
+/// even, with subnormals and overflow.
+fn compose(mant: u64, exp: i64, sticky: bool) -> f64 {
+    if mant == 0 {
+        return 0.0;
+    }
+    // Normalize so bit 63 is set.
+    let shift = mant.leading_zeros();
+    let m = mant << shift;
+    // Value = m * 2^(e - 63).
+    let e = exp + 63 - i64::from(shift);
+    if e > 1023 {
+        return f64::INFINITY;
+    }
+    // Bits to keep: 53 for normals, fewer for subnormals.
+    let keep: i64 = if e >= -1022 { 53 } else { 53 - (-1022 - e) };
+    if keep <= 0 {
+        // Below half the smallest subnormal, or exactly half: rounds to 0
+        // unless above half.
+        let half = keep == 0 && (m > 1 << 63 || (m == 1 << 63 && sticky));
+        return if half { f64::from_bits(1) } else { 0.0 };
+    }
+    let drop = 64 - keep as u32;
+    let kept = m >> drop;
+    let rem = m & ((1u64 << drop) - 1);
+    let halfway = 1u64 << (drop - 1);
+    let up = rem > halfway || (rem == halfway && (sticky || kept & 1 == 1));
+    let mut k = kept + u64::from(up);
+    if keep < 53 {
+        // A subnormal's bits are its value in units of 2^-1074; a carry
+        // into bit 52 is the smallest normal, which has the same bits.
+        return f64::from_bits(k);
+    }
+    let mut e = e;
+    if k >> 53 != 0 {
+        k >>= 1;
+        e += 1;
+        if e > 1023 {
+            return f64::INFINITY;
+        }
+    }
+    f64::from_bits(((e + 1023) as u64) << 52 | (k & ((1u64 << 52) - 1)))
+}
+
+#[cfg(test)]
+mod tests {
+    extern crate std;
+    use super::*;
+
+    const HEX_LONG: f64 = 5.373003642731685e21;
+
+    fn at(s: &str) -> impl Fn(usize) -> u32 + '_ {
+        move |i| s.as_bytes().get(i).copied().map_or(0, u32::from)
+    }
+
+    fn l(s: &str, base: u32) -> (i64, usize, bool) {
+        let r = int(at(s), base, true, 32);
+        (r.value as i64, r.end, r.overflow)
+    }
+
+    fn ul(s: &str, base: u32) -> (u64, usize, bool) {
+        let r = int(at(s), base, false, 32);
+        (r.value, r.end, r.overflow)
+    }
+
+    #[test]
+    fn integers() {
+        assert_eq!(l("  42abc", 10), (42, 4, false));
+        assert_eq!(l("-17", 10), (-17, 3, false));
+        assert_eq!(l("0x1F", 0), (31, 4, false));
+        assert_eq!(l("0x1F", 16), (31, 4, false));
+        assert_eq!(l("017", 0), (15, 3, false));
+        assert_eq!(l("0xg", 0), (0, 1, false));
+        assert_eq!(l("zz", 36), (1295, 2, false));
+        assert_eq!(l("  +", 10), (0, 0, false));
+        assert_eq!(l("abc", 10), (0, 0, false));
+        assert_eq!(l("2147483647", 10), (2147483647, 10, false));
+        assert_eq!(l("2147483648", 10), (2147483647, 10, true));
+        assert_eq!(l("-2147483648", 10), (-2147483648, 11, false));
+        assert_eq!(l("-2147483649", 10), (-2147483648, 11, true));
+        assert_eq!(l("99999999999999999999999", 10), (2147483647, 23, true));
+        assert_eq!(ul("4294967295", 10), (4294967295, 10, false));
+        assert_eq!(ul("4294967296", 10), (4294967295, 10, true));
+        assert_eq!(ul("-1", 10), (4294967295, 2, false));
+        let r = int(at("-9223372036854775808"), 10, true, 64);
+        assert_eq!((r.value as i64, r.overflow), (i64::MIN, false));
+        let r = int(at("18446744073709551616"), 10, false, 64);
+        assert_eq!((r.value, r.overflow), (u64::MAX, true));
+    }
+
+    fn d(s: &str) -> (f64, usize, bool) {
+        let r = float(at(s));
+        (r.value, r.end, r.range)
+    }
+
+    #[test]
+    fn decimal_floats() {
+        assert_eq!(d("1.5"), (1.5, 3, false));
+        assert_eq!(d("  -2.5e3x"), (-2500.0, 8, false));
+        assert_eq!(d(".5"), (0.5, 2, false));
+        assert_eq!(d("5."), (5.0, 2, false));
+        assert_eq!(d("1e"), (1.0, 1, false));
+        assert_eq!(d("1e+"), (1.0, 1, false));
+        assert_eq!(d("."), (0.0, 0, false));
+        assert_eq!(d("0.1"), (0.1, 3, false));
+        assert_eq!(d("1e400"), (f64::INFINITY, 5, true));
+        assert_eq!(d("1e-400"), (0.0, 6, true));
+        assert_eq!(d("0e-400"), (0.0, 6, false));
+        assert_eq!(d("4.9406564584124654e-324"), (5e-324, 23, false));
+        assert_eq!(d("000000000000000000000000000001"), (1.0, 30, false));
+        // Long input: the 1 far past the kept digits still rounds up.
+        // 1 + 2^-53 exactly is a tie and rounds to even; a 1 far past
+        // the kept digits makes it round up.
+        let tie = "1.00000000000000011102230246251565404236316680908203125";
+        assert_eq!(d(tie).0, 1.0);
+        let mut s = std::string::String::from(tie);
+        s.push_str(&"0".repeat(900));
+        s.push('1');
+        assert_eq!(d(&s).0, 1.0000000000000002);
+        // Leading zeros after the point do not use up the kept digits.
+        let small = std::format!("0.{}1234", "0".repeat(900));
+        assert_eq!(d(&small), (0.0, 906, true));
+        let small = std::format!("0.{}1234", "0".repeat(290));
+        assert_eq!(d(&small).0, 1.234e-291);
+        let big = "1".repeat(1000);
+        assert_eq!(d(&big).0, big.parse::<f64>().unwrap());
+    }
+
+    #[test]
+    fn special_and_hex_floats() {
+        assert_eq!(d("inf"), (f64::INFINITY, 3, false));
+        assert_eq!(d("-Infinity!"), (f64::NEG_INFINITY, 9, false));
+        assert!(d("nan").0.is_nan());
+        assert_eq!(d("nan(123)x").1, 8);
+        assert_eq!(d("nan(").1, 3);
+        assert_eq!(d("0x1.8p3"), (12.0, 7, false));
+        assert_eq!(d("0x.8"), (0.5, 4, false));
+        assert_eq!(d("0xp1"), (0.0, 1, false));
+        assert_eq!(d("0x1p-1074"), (5e-324, 9, false));
+        assert_eq!(d("0x1p-1075").0, 0.0);
+        assert_eq!(d("0x1.8p-1074").0, 1e-323);
+        assert_eq!(d("0x1p1024"), (f64::INFINITY, 8, true));
+        assert_eq!(d("0x1.fffffffffffff8p0").0, 2.0);
+        assert_eq!(d("0x1.fffffffffffff7p0").0, f64::from_bits(0x3fff_ffff_ffff_ffff));
+        assert_eq!(d("0x123456789abcdef0123p0").0, HEX_LONG);
+    }
+}

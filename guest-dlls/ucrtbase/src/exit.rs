@@ -1,0 +1,159 @@
+//! The exit paths (D104).
+//!
+//! - `exit`: the exe's TLS destructor callback, the `atexit` table (last
+//!   in, first out), every stream flushed, then `ExitProcess`;
+//! - `_cexit`: the same cleanup without exiting; `_c_exit`: neither;
+//! - `_exit`/`_Exit`: no cleanup and no flush, not even at the DLL detach
+//!   `ExitProcess` causes;
+//! - `quick_exit`: the `at_quick_exit` table, then as `_exit`;
+//! - `abort`: `SIGABRT`'s handler, then, by `_set_abort_behavior`'s
+//!   default, the report-fault path, which is a fast fail since Windows 8.
+//!
+//! The C termination runs once; a second `exit` (from an `atexit`
+//! function, or another thread) goes straight to `ExitProcess`.
+
+use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+
+use guest_common::ptr;
+
+use crate::imports::{ExitProcess, RtlEnterCriticalSection, RtlInitializeCriticalSection, RtlLeaveCriticalSection};
+use crate::startup::{EXE_ATEXIT, EXE_QUICK_EXIT, TLS_EXIT_CALLBACK, table_addr};
+use crate::{signal, stdio};
+
+/// `CRITICAL_SECTION` guarding the onexit tables and the termination.
+static LOCK: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
+static TERMINATED: AtomicBool = AtomicBool::new(false);
+/// Set by the paths that must not flush at DLL detach.
+static NO_FLUSH: AtomicBool = AtomicBool::new(false);
+
+/// `_WRITE_ABORT_MSG`, `_CALL_REPORTFAULT`.
+const CALL_REPORTFAULT: u32 = 2;
+static ABORT_BEHAVIOR: AtomicU32 = AtomicU32::new(CALL_REPORTFAULT);
+/// `FAST_FAIL_FATAL_APP_EXIT`.
+const FAST_FAIL_FATAL_APP_EXIT: u32 = 7;
+
+fn lock_addr() -> u64 {
+    LOCK.as_ptr() as u64
+}
+
+pub fn init() {
+    RtlInitializeCriticalSection(lock_addr());
+}
+
+pub fn lock() {
+    RtlEnterCriticalSection(lock_addr());
+}
+
+pub fn unlock() {
+    RtlLeaveCriticalSection(lock_addr());
+}
+
+/// Whether the DLL detach should still flush the streams.
+pub fn flush_at_detach() -> bool {
+    !NO_FLUSH.load(Ordering::Acquire)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Cleanup {
+    Full,
+    Quick,
+    None,
+}
+
+fn terminate_c(cleanup: Cleanup) {
+    lock();
+    let first = !TERMINATED.swap(true, Ordering::AcqRel);
+    unlock();
+    if !first {
+        return;
+    }
+    match cleanup {
+        Cleanup::Full => {
+            let cb = TLS_EXIT_CALLBACK.load(Ordering::Acquire);
+            if cb != 0 {
+                ptr::call3(cb, 0, 0, 0);
+            }
+            crate::startup::_execute_onexit_table(table_addr(&EXE_ATEXIT));
+            stdio::flush_all();
+        }
+        Cleanup::Quick => {
+            crate::startup::_execute_onexit_table(table_addr(&EXE_QUICK_EXIT));
+        }
+        Cleanup::None => {}
+    }
+}
+
+fn end(code: i32, cleanup: Cleanup) -> ! {
+    if cleanup != Cleanup::Full {
+        NO_FLUSH.store(true, Ordering::Release);
+    }
+    terminate_c(cleanup);
+    ExitProcess(code as u32);
+    crate::ptr::fastfail(FAST_FAIL_FATAL_APP_EXIT)
+}
+
+/// `void exit(int status)`
+#[unsafe(no_mangle)]
+pub extern "C" fn exit(status: i32) -> ! {
+    end(status, Cleanup::Full)
+}
+
+/// `void _exit(int status)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _exit(status: i32) -> ! {
+    end(status, Cleanup::None)
+}
+
+/// `void _Exit(int status)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _Exit(status: i32) -> ! {
+    end(status, Cleanup::None)
+}
+
+/// `void quick_exit(int status)`
+#[unsafe(no_mangle)]
+pub extern "C" fn quick_exit(status: i32) -> ! {
+    end(status, Cleanup::Quick)
+}
+
+/// `void _cexit(void)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _cexit() {
+    terminate_c(Cleanup::Full);
+}
+
+/// `void _c_exit(void)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _c_exit() {
+    NO_FLUSH.store(true, Ordering::Release);
+    terminate_c(Cleanup::None);
+}
+
+/// `unsigned int _set_abort_behavior(unsigned int flags, unsigned int mask)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _set_abort_behavior(flags: u32, mask: u32) -> u32 {
+    let mut old = ABORT_BEHAVIOR.load(Ordering::Relaxed);
+    loop {
+        let new = (old & !mask) | (flags & mask);
+        match ABORT_BEHAVIOR.compare_exchange(old, new, Ordering::AcqRel, Ordering::Relaxed) {
+            Ok(_) => return old,
+            Err(v) => old = v,
+        }
+    }
+}
+
+/// `void abort(void)`
+#[unsafe(no_mangle)]
+pub extern "C" fn abort() -> ! {
+    signal::raise_abort();
+    if ABORT_BEHAVIOR.load(Ordering::Relaxed) & CALL_REPORTFAULT != 0 {
+        crate::ptr::fastfail(FAST_FAIL_FATAL_APP_EXIT);
+    }
+    end(3, Cleanup::None)
+}
+
+/// `void terminate(void)`: C++'s default terminate handler is `abort`.
+#[unsafe(no_mangle)]
+pub extern "C" fn terminate() -> ! {
+    abort()
+}

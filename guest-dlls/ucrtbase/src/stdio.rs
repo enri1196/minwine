@@ -1,0 +1,950 @@
+//! Streams (D105).
+//!
+//! UCRT's `FILE` is opaque, and programs reach the standard streams only
+//! through `__acrt_iob_func`, so a `FILE *` here is the address of a slot
+//! in [`STREAMS`]. Each stream has a critical section. A stream gets a
+//! 4,096-byte buffer on first use. stdout and stderr on a character
+//! device are flushed at the end of every call (Microsoft documents
+//! "after each library call"); otherwise a stream is flushed when its
+//! buffer fills, by `fflush`, and at exit.
+
+use core::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
+
+use guest_common::ptr;
+
+use crate::errno::{self, EBADF, EINVAL};
+use crate::imports::{
+    CreateFileW, GetLastError, MultiByteToWideChar, RtlEnterCriticalSection, RtlInitializeCriticalSection,
+    RtlLeaveCriticalSection,
+};
+use crate::lowio::{self, FDEV, O_BINARY};
+use crate::{heap, invalid};
+
+pub const MAX_STREAMS: usize = 512;
+const BUFSIZ: u32 = 4096;
+pub const EOF: i32 = -1;
+
+// Stream flags.
+const IN_USE: u32 = 0x1;
+const READ: u32 = 0x2;
+const WRITE: u32 = 0x4;
+const UPDATE: u32 = 0x8;
+const AT_EOF: u32 = 0x10;
+const ERROR: u32 = 0x20;
+const OWN_BUFFER: u32 = 0x40;
+const UNBUFFERED: u32 = 0x80;
+const USER_BUFFER: u32 = 0x100;
+const SETVBUF: u32 = 0x200;
+const WRITING: u32 = 0x400;
+const READING: u32 = 0x800;
+
+pub struct Stream {
+    /// `CRITICAL_SECTION`.
+    lock: [AtomicU64; 5],
+    base: AtomicU64,
+    /// Next byte to read in the buffer.
+    pos: AtomicU64,
+    /// Bytes waiting to be written, or left to read.
+    cnt: AtomicU32,
+    size: AtomicU32,
+    flags: AtomicU32,
+    fd: AtomicI32,
+    /// `ungetc`'s byte when there is no room in the buffer, plus 0x100.
+    pushback: AtomicU32,
+    /// The lock is initialized (it outlives the slot's uses).
+    ready: AtomicU32,
+}
+
+static STREAMS: [Stream; MAX_STREAMS] = [const {
+    Stream {
+        lock: [const { AtomicU64::new(0) }; 5],
+        base: AtomicU64::new(0),
+        pos: AtomicU64::new(0),
+        cnt: AtomicU32::new(0),
+        size: AtomicU32::new(0),
+        flags: AtomicU32::new(0),
+        fd: AtomicI32::new(-1),
+        pushback: AtomicU32::new(0),
+        ready: AtomicU32::new(0),
+    }
+}; MAX_STREAMS];
+/// Guards allocating and freeing slots.
+static TABLE_LOCK: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
+/// `_set_printf_count_output`.
+pub static COUNT_OUTPUT: AtomicI32 = AtomicI32::new(0);
+
+const R: Ordering = Ordering::Relaxed;
+
+impl Stream {
+    fn lock_addr(&self) -> u64 {
+        self.lock.as_ptr() as u64
+    }
+    fn addr(&self) -> u64 {
+        self as *const Stream as u64
+    }
+    fn flags(&self) -> u32 {
+        self.flags.load(R)
+    }
+    fn set(&self, f: u32) {
+        self.flags.fetch_or(f, R);
+    }
+    fn clear(&self, f: u32) {
+        self.flags.fetch_and(!f, R);
+    }
+    pub fn fd(&self) -> i32 {
+        self.fd.load(R)
+    }
+    pub fn failed(&self) -> bool {
+        self.flags() & ERROR != 0
+    }
+    pub fn lock(&self) {
+        RtlEnterCriticalSection(self.lock_addr());
+    }
+    pub fn unlock(&self) {
+        RtlLeaveCriticalSection(self.lock_addr());
+    }
+
+    fn ensure_buffer(&self) {
+        if self.base.load(R) != 0 || self.flags() & UNBUFFERED != 0 {
+            return;
+        }
+        let b = heap::alloc(u64::from(BUFSIZ), false);
+        if b == 0 {
+            self.set(UNBUFFERED);
+            return;
+        }
+        self.base.store(b, R);
+        self.pos.store(b, R);
+        self.cnt.store(0, R);
+        self.size.store(BUFSIZ, R);
+        self.set(OWN_BUFFER);
+    }
+
+    /// Write out what the buffer holds. False after an error.
+    pub fn flush(&self) -> bool {
+        let f = self.flags();
+        if f & WRITING != 0 {
+            let n = self.cnt.swap(0, R);
+            if n > 0 && lowio::write_raw(self.fd(), self.base.load(R), u64::from(n)) != i64::from(n) {
+                self.set(ERROR);
+                return false;
+            }
+            if f & UPDATE != 0 {
+                self.clear(WRITING);
+            }
+        } else if f & READING != 0 {
+            // Unread input is dropped.
+            self.cnt.store(0, R);
+            self.pos.store(self.base.load(R), R);
+            self.pushback.store(0, R);
+            if f & UPDATE != 0 {
+                self.clear(READING);
+            }
+        }
+        true
+    }
+
+    fn start_writing(&self) -> bool {
+        let f = self.flags();
+        if f & (WRITE | UPDATE) == 0 || (f & READING != 0 && f & UPDATE == 0) {
+            self.set(ERROR);
+            errno::set(EBADF);
+            return false;
+        }
+        if f & READING != 0 {
+            self.flush();
+            self.clear(AT_EOF);
+        }
+        self.set(WRITING);
+        true
+    }
+
+    /// Append `len` bytes at `src`. Returns how many went out.
+    pub fn write(&self, src: u64, len: u64) -> u64 {
+        if len == 0 || !self.start_writing() {
+            return 0;
+        }
+        self.ensure_buffer();
+        if self.flags() & UNBUFFERED != 0 {
+            let w = lowio::write_raw(self.fd(), src, len);
+            if w != len as i64 {
+                self.set(ERROR);
+                return w.max(0) as u64;
+            }
+            return len;
+        }
+        let base = self.base.load(R);
+        let size = u64::from(self.size.load(R));
+        let mut done = 0;
+        while done < len {
+            let cnt = u64::from(self.cnt.load(R));
+            let left = len - done;
+            if cnt == 0 && left >= size {
+                // Large writes bypass the buffer.
+                let w = lowio::write_raw(self.fd(), src + done, left);
+                if w != left as i64 {
+                    self.set(ERROR);
+                    return done + w.max(0) as u64;
+                }
+                return len;
+            }
+            let k = left.min(size - cnt);
+            ptr::copy(base + cnt, src + done, k);
+            self.cnt.store((cnt + k) as u32, R);
+            done += k;
+            if cnt + k == size && !self.flush() {
+                return done;
+            }
+        }
+        len
+    }
+
+    pub fn write_byte(&self, b: u8) -> bool {
+        let mut c = b;
+        self.write(ptr::addr_of(&mut c), 1) == 1
+    }
+
+    /// End of a library call: device stdout and stderr flush now.
+    pub fn end_call(&self) {
+        let fd = self.fd();
+        if (fd == 1 || fd == 2) && self.flags() & SETVBUF == 0 && lowio::flags(fd) & FDEV != 0 {
+            self.flush();
+        }
+    }
+
+    fn start_reading(&self) -> bool {
+        let f = self.flags();
+        if f & (READ | UPDATE) == 0 || (f & WRITING != 0 && f & UPDATE == 0) {
+            self.set(ERROR);
+            errno::set(EBADF);
+            return false;
+        }
+        if f & WRITING != 0 && !self.flush() {
+            return false;
+        }
+        self.set(READING);
+        true
+    }
+
+    /// Refill the empty buffer. False at the end or after an error.
+    fn fill(&self) -> bool {
+        if self.flags() & AT_EOF != 0 {
+            return false;
+        }
+        self.ensure_buffer();
+        let (base, size) = if self.flags() & UNBUFFERED != 0 {
+            (self.pushback.as_ptr() as u64, 1)
+        } else {
+            (self.base.load(R), self.size.load(R))
+        };
+        let n = lowio::read_raw(self.fd(), base, size);
+        if n <= 0 {
+            self.set(if n == 0 { AT_EOF } else { ERROR });
+            return false;
+        }
+        if self.flags() & UNBUFFERED != 0 {
+            // The byte sits in `pushback`'s low byte; mark it pending.
+            let b = self.pushback.load(R) & 0xff;
+            self.pushback.store(0x100 | b, R);
+            return true;
+        }
+        self.pos.store(base, R);
+        self.cnt.store(n as u32, R);
+        true
+    }
+
+    /// The next byte, or `None` at the end or after an error.
+    pub fn read_byte(&self) -> Option<u8> {
+        if !self.start_reading() {
+            return None;
+        }
+        loop {
+            let pb = self.pushback.swap(0, R);
+            if pb != 0 {
+                return Some(pb as u8);
+            }
+            let cnt = self.cnt.load(R);
+            if cnt > 0 {
+                let p = self.pos.load(R);
+                self.pos.store(p + 1, R);
+                self.cnt.store(cnt - 1, R);
+                return Some(ptr::read_u8(p));
+            }
+            if !self.fill() {
+                return None;
+            }
+        }
+    }
+
+    /// Read up to `len` bytes into `dst`. Returns how many were read.
+    pub fn read(&self, dst: u64, len: u64) -> u64 {
+        if len == 0 || !self.start_reading() {
+            return 0;
+        }
+        let mut done = 0;
+        let pb = self.pushback.swap(0, R);
+        if pb != 0 {
+            ptr::write_u8(dst, pb as u8);
+            done = 1;
+        }
+        while done < len {
+            let cnt = u64::from(self.cnt.load(R));
+            if cnt > 0 {
+                let k = cnt.min(len - done);
+                let p = self.pos.load(R);
+                ptr::copy(dst + done, p, k);
+                self.pos.store(p + k, R);
+                self.cnt.store((cnt - k) as u32, R);
+                done += k;
+                continue;
+            }
+            if self.flags() & AT_EOF != 0 {
+                break;
+            }
+            self.ensure_buffer();
+            let size = u64::from(self.size.load(R));
+            if self.flags() & UNBUFFERED == 0 && len - done >= size {
+                // Large reads bypass the buffer.
+                let want = (len - done).min(u64::from(i32::MAX as u32)) as u32;
+                let n = lowio::read_raw(self.fd(), dst + done, want);
+                if n <= 0 {
+                    self.set(if n == 0 { AT_EOF } else { ERROR });
+                    break;
+                }
+                done += n as u64;
+                continue;
+            }
+            if !self.fill() {
+                break;
+            }
+            let pb = self.pushback.swap(0, R);
+            if pb != 0 {
+                ptr::write_u8(dst + done, pb as u8);
+                done += 1;
+            }
+        }
+        done
+    }
+
+    /// Release the buffer and the slot; close the descriptor. False if the
+    /// final flush or the close failed.
+    fn close(&self) -> bool {
+        let mut ok = self.flush();
+        if self.flags() & OWN_BUFFER != 0 {
+            heap::release(self.base.load(R));
+        }
+        self.base.store(0, R);
+        self.cnt.store(0, R);
+        self.pushback.store(0, R);
+        let fd = self.fd.swap(-1, R);
+        if fd >= 0 && lowio::flags(fd) & lowio::FOPEN != 0 && lowio::_close(fd) != 0 {
+            ok = false;
+        }
+        self.flags.store(0, Ordering::Release);
+        ok
+    }
+}
+
+/// The stream a `FILE *` names: one of ours, in use.
+pub fn stream(file: u64) -> Option<&'static Stream> {
+    let base = STREAMS.as_ptr() as u64;
+    let size = core::mem::size_of::<Stream>() as u64;
+    if file < base || !(file - base).is_multiple_of(size) || (file - base) / size >= MAX_STREAMS as u64 {
+        return None;
+    }
+    let s = &STREAMS[((file - base) / size) as usize];
+    (s.flags() & IN_USE != 0).then_some(s)
+}
+
+/// The stream for `file`, or an invalid parameter.
+pub fn checked(file: u64) -> Option<&'static Stream> {
+    let s = stream(file);
+    if s.is_none() {
+        invalid::parameter();
+        errno::set(EINVAL);
+    }
+    s
+}
+
+/// Run `f` with `file`'s stream locked, then end the call.
+pub fn with<T>(file: u64, fail: T, f: impl FnOnce(&Stream) -> T) -> T {
+    let Some(s) = checked(file) else { return fail };
+    s.lock();
+    let r = f(s);
+    s.end_call();
+    s.unlock();
+    r
+}
+
+/// Called from `DLL_PROCESS_ATTACH`, after the descriptors.
+pub fn init() {
+    RtlInitializeCriticalSection(TABLE_LOCK.as_ptr() as u64);
+    for (i, s) in STREAMS.iter().take(3).enumerate() {
+        RtlInitializeCriticalSection(s.lock_addr());
+        s.ready.store(1, R);
+        s.fd.store(i as i32, R);
+        s.flags.store(IN_USE | if i == 0 { READ } else { WRITE }, R);
+    }
+}
+
+/// Flush every stream that is writing. False if any failed.
+pub fn flush_all() -> bool {
+    let mut ok = true;
+    for s in &STREAMS {
+        if s.flags() & IN_USE != 0 && s.flags() & WRITING != 0 {
+            s.lock();
+            ok &= s.flush();
+            s.unlock();
+        }
+    }
+    ok
+}
+
+/// A free slot for descriptor `fd` with `flags`, locked; or 0 with
+/// `EMFILE`.
+fn allocate(fd: i32, flags: u32) -> Option<&'static Stream> {
+    RtlEnterCriticalSection(TABLE_LOCK.as_ptr() as u64);
+    let mut found = None;
+    for s in STREAMS.iter().skip(3) {
+        let f = s.flags.load(Ordering::Acquire);
+        if f & IN_USE == 0 {
+            if s.ready.swap(1, R) == 0 {
+                RtlInitializeCriticalSection(s.lock_addr());
+            }
+            s.fd.store(fd, R);
+            s.base.store(0, R);
+            s.cnt.store(0, R);
+            s.pushback.store(0, R);
+            s.flags.store(IN_USE | flags, Ordering::Release);
+            found = Some(s);
+            break;
+        }
+    }
+    RtlLeaveCriticalSection(TABLE_LOCK.as_ptr() as u64);
+    if found.is_none() {
+        errno::set(errno::EMFILE);
+    }
+    found
+}
+
+// ------------------------------------------------------------- exports
+
+/// `FILE *__acrt_iob_func(unsigned index)`
+#[unsafe(no_mangle)]
+pub extern "C" fn __acrt_iob_func(index: u32) -> u64 {
+    STREAMS[(index as usize).min(MAX_STREAMS - 1)].addr()
+}
+
+/// `size_t fwrite(const void *buffer, size_t size, size_t count, FILE *stream)`
+#[unsafe(no_mangle)]
+pub extern "C" fn fwrite(buffer: u64, size: u64, count: u64, file: u64) -> u64 {
+    if size == 0 || count == 0 {
+        return 0;
+    }
+    let Some(total) = size.checked_mul(count) else { return invalid::fail(0) };
+    if buffer == 0 {
+        return invalid::fail(0);
+    }
+    with(file, 0, |s| s.write(buffer, total) / size)
+}
+
+/// `size_t fread(void *buffer, size_t size, size_t count, FILE *stream)`
+#[unsafe(no_mangle)]
+pub extern "C" fn fread(buffer: u64, size: u64, count: u64, file: u64) -> u64 {
+    if size == 0 || count == 0 {
+        return 0;
+    }
+    let Some(total) = size.checked_mul(count) else { return invalid::fail(0) };
+    if buffer == 0 {
+        return invalid::fail(0);
+    }
+    with(file, 0, |s| s.read(buffer, total) / size)
+}
+
+/// `int fputs(const char *str, FILE *stream)`
+#[unsafe(no_mangle)]
+pub extern "C" fn fputs(text: u64, file: u64) -> i32 {
+    if text == 0 {
+        return invalid::fail(EOF);
+    }
+    let n = ptr::strlen(text) as u64;
+    with(file, EOF, |s| if s.write(text, n) == n { 0 } else { EOF })
+}
+
+/// `int puts(const char *str)`
+#[unsafe(no_mangle)]
+pub extern "C" fn puts(text: u64) -> i32 {
+    if text == 0 {
+        return invalid::fail(EOF);
+    }
+    let n = ptr::strlen(text) as u64;
+    with(__acrt_iob_func(1), EOF, |s| if s.write(text, n) == n && s.write_byte(b'\n') { 0 } else { EOF })
+}
+
+/// `int fputc(int c, FILE *stream)`
+#[unsafe(no_mangle)]
+pub extern "C" fn fputc(c: i32, file: u64) -> i32 {
+    with(file, EOF, |s| if s.write_byte(c as u8) { i32::from(c as u8) } else { EOF })
+}
+
+/// `int putc(int c, FILE *stream)`
+#[unsafe(no_mangle)]
+pub extern "C" fn putc(c: i32, file: u64) -> i32 {
+    fputc(c, file)
+}
+
+/// `int _fputc_nolock(int c, FILE *stream)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _fputc_nolock(c: i32, file: u64) -> i32 {
+    match checked(file) {
+        Some(s) if s.write_byte(c as u8) => i32::from(c as u8),
+        _ => EOF,
+    }
+}
+
+/// `int putchar(int c)`
+#[unsafe(no_mangle)]
+pub extern "C" fn putchar(c: i32) -> i32 {
+    fputc(c, __acrt_iob_func(1))
+}
+
+/// `int fgetc(FILE *stream)`
+#[unsafe(no_mangle)]
+pub extern "C" fn fgetc(file: u64) -> i32 {
+    with(file, EOF, |s| s.read_byte().map_or(EOF, i32::from))
+}
+
+/// `int getc(FILE *stream)`
+#[unsafe(no_mangle)]
+pub extern "C" fn getc(file: u64) -> i32 {
+    fgetc(file)
+}
+
+/// `int _fgetc_nolock(FILE *stream)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _fgetc_nolock(file: u64) -> i32 {
+    checked(file).and_then(|s| s.read_byte()).map_or(EOF, i32::from)
+}
+
+/// `int getchar(void)`
+#[unsafe(no_mangle)]
+pub extern "C" fn getchar() -> i32 {
+    fgetc(__acrt_iob_func(0))
+}
+
+/// `char *fgets(char *buffer, int n, FILE *stream)`: up to `n - 1` bytes,
+/// through the first newline; NULL if nothing was read.
+#[unsafe(no_mangle)]
+pub extern "C" fn fgets(buffer: u64, n: i32, file: u64) -> u64 {
+    if buffer == 0 || n <= 0 {
+        return invalid::fail(0);
+    }
+    with(file, 0, |s| {
+        let mut i = 0u64;
+        while i + 1 < n as u64 {
+            match s.read_byte() {
+                Some(b) => {
+                    ptr::write_u8(buffer + i, b);
+                    i += 1;
+                    if b == b'\n' {
+                        break;
+                    }
+                }
+                None => break,
+            }
+        }
+        if i == 0 {
+            return 0;
+        }
+        ptr::write_u8(buffer + i, 0);
+        buffer
+    })
+}
+
+/// `int ungetc(int c, FILE *stream)`
+#[unsafe(no_mangle)]
+pub extern "C" fn ungetc(c: i32, file: u64) -> i32 {
+    if c == EOF {
+        return EOF;
+    }
+    with(file, EOF, |s| {
+        if !s.start_reading() || s.pushback.load(R) != 0 {
+            return EOF;
+        }
+        s.pushback.store(0x100 | u32::from(c as u8), R);
+        s.clear(AT_EOF);
+        i32::from(c as u8)
+    })
+}
+
+/// `int fflush(FILE *stream)`: NULL flushes every stream.
+#[unsafe(no_mangle)]
+pub extern "C" fn fflush(file: u64) -> i32 {
+    if file == 0 {
+        return if flush_all() { 0 } else { EOF };
+    }
+    with(file, EOF, |s| if s.flush() { 0 } else { EOF })
+}
+
+/// `int _flushall(void)`: the number of open streams.
+#[unsafe(no_mangle)]
+pub extern "C" fn _flushall() -> i32 {
+    flush_all();
+    STREAMS.iter().filter(|s| s.flags() & IN_USE != 0).count() as i32
+}
+
+const IOFBF: i32 = 0x0000;
+const IOLBF: i32 = 0x0040;
+const IONBF: i32 = 0x0004;
+
+/// `int setvbuf(FILE *stream, char *buffer, int mode, size_t size)`
+#[unsafe(no_mangle)]
+pub extern "C" fn setvbuf(file: u64, buffer: u64, mode: i32, size: u64) -> i32 {
+    if mode != IOFBF && mode != IOLBF && mode != IONBF {
+        return invalid::fail(-1);
+    }
+    if mode != IONBF && !(2..=i32::MAX as u64).contains(&size) {
+        return invalid::fail(-1);
+    }
+    with(file, -1, |s| {
+        s.flush();
+        if s.flags() & OWN_BUFFER != 0 {
+            heap::release(s.base.load(R));
+        }
+        s.clear(OWN_BUFFER | USER_BUFFER | UNBUFFERED);
+        s.base.store(0, R);
+        s.cnt.store(0, R);
+        s.set(SETVBUF);
+        if mode == IONBF {
+            s.set(UNBUFFERED);
+            return 0;
+        }
+        let size = size & !1;
+        let (b, own) = if buffer == 0 { (heap::alloc(size, false), true) } else { (buffer, false) };
+        if b == 0 {
+            return -1;
+        }
+        s.base.store(b, R);
+        s.pos.store(b, R);
+        s.size.store(size.min(u64::from(u32::MAX)) as u32, R);
+        s.set(if own { OWN_BUFFER } else { USER_BUFFER });
+        0
+    })
+}
+
+/// `void setbuf(FILE *stream, char *buffer)`
+#[unsafe(no_mangle)]
+pub extern "C" fn setbuf(file: u64, buffer: u64) {
+    if buffer == 0 {
+        setvbuf(file, 0, IONBF, 0);
+    } else {
+        setvbuf(file, buffer, IOFBF, 512);
+    }
+}
+
+/// `int fclose(FILE *stream)`
+#[unsafe(no_mangle)]
+pub extern "C" fn fclose(file: u64) -> i32 {
+    let Some(s) = checked(file) else { return EOF };
+    s.lock();
+    let ok = s.close();
+    s.unlock();
+    if ok { 0 } else { EOF }
+}
+
+/// `int _fcloseall(void)`: closes every stream but the standard ones.
+#[unsafe(no_mangle)]
+pub extern "C" fn _fcloseall() -> i32 {
+    let mut n = 0;
+    for s in STREAMS.iter().skip(3) {
+        if s.flags() & IN_USE != 0 {
+            s.lock();
+            s.close();
+            s.unlock();
+            n += 1;
+        }
+    }
+    n
+}
+
+/// `int _fileno(FILE *stream)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _fileno(file: u64) -> i32 {
+    checked(file).map_or(-1, |s| s.fd())
+}
+
+/// `int feof(FILE *stream)`
+#[unsafe(no_mangle)]
+pub extern "C" fn feof(file: u64) -> i32 {
+    checked(file).map_or(0, |s| (s.flags() & AT_EOF != 0 && s.cnt.load(R) == 0 && s.pushback.load(R) == 0) as i32)
+}
+
+/// `int ferror(FILE *stream)`
+#[unsafe(no_mangle)]
+pub extern "C" fn ferror(file: u64) -> i32 {
+    checked(file).map_or(0, |s| s.failed() as i32)
+}
+
+/// `void clearerr(FILE *stream)`
+#[unsafe(no_mangle)]
+pub extern "C" fn clearerr(file: u64) {
+    if let Some(s) = checked(file) {
+        s.lock();
+        s.clear(ERROR | AT_EOF);
+        s.unlock();
+    }
+}
+
+/// `void _lock_file(FILE *stream)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _lock_file(file: u64) {
+    if let Some(s) = checked(file) {
+        s.lock();
+    }
+}
+
+/// `void _unlock_file(FILE *stream)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _unlock_file(file: u64) {
+    if let Some(s) = checked(file) {
+        s.unlock();
+    }
+}
+
+/// `int _fseeki64(FILE *stream, __int64 offset, int origin)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _fseeki64(file: u64, offset: i64, origin: i32) -> i32 {
+    if !(0..=2).contains(&origin) {
+        return invalid::fail(-1);
+    }
+    with(file, -1, |s| {
+        // A relative seek counts from the position the program sees.
+        let mut offset = offset;
+        if origin == 1 && s.flags() & READING != 0 {
+            offset -= i64::from(s.cnt.load(R)) + i64::from(s.pushback.load(R) != 0);
+        }
+        if !s.flush() {
+            return -1;
+        }
+        s.cnt.store(0, R);
+        s.pushback.store(0, R);
+        s.clear(AT_EOF);
+        if s.flags() & UPDATE != 0 {
+            s.clear(READING | WRITING);
+        }
+        if lowio::_lseeki64(s.fd(), offset, origin) < 0 { -1 } else { 0 }
+    })
+}
+
+/// `int fseek(FILE *stream, long offset, int origin)`
+#[unsafe(no_mangle)]
+pub extern "C" fn fseek(file: u64, offset: i32, origin: i32) -> i32 {
+    _fseeki64(file, i64::from(offset), origin)
+}
+
+/// `__int64 _ftelli64(FILE *stream)`: in text mode the position is the
+/// file's, so a read buffer holding translated line ends is counted in
+/// bytes delivered, not bytes read (partial).
+#[unsafe(no_mangle)]
+pub extern "C" fn _ftelli64(file: u64) -> i64 {
+    with(file, -1, |s| {
+        let pos = lowio::_lseeki64(s.fd(), 0, 1);
+        if pos < 0 {
+            return -1;
+        }
+        let f = s.flags();
+        if f & WRITING != 0 {
+            pos + i64::from(s.cnt.load(R))
+        } else if f & READING != 0 {
+            pos - i64::from(s.cnt.load(R)) - i64::from(s.pushback.load(R) != 0)
+        } else {
+            pos
+        }
+    })
+}
+
+/// `long ftell(FILE *stream)`
+#[unsafe(no_mangle)]
+pub extern "C" fn ftell(file: u64) -> i32 {
+    let p = _ftelli64(file);
+    if p > i64::from(i32::MAX) {
+        errno::set(EINVAL);
+        return -1;
+    }
+    p as i32
+}
+
+/// `void rewind(FILE *stream)`
+#[unsafe(no_mangle)]
+pub extern "C" fn rewind(file: u64) {
+    if _fseeki64(file, 0, 0) == 0
+        && let Some(s) = stream(file)
+    {
+        s.clear(ERROR);
+    }
+}
+
+// ------------------------------------------------------------- opening
+
+const GENERIC_READ: u32 = 0x8000_0000;
+const GENERIC_WRITE: u32 = 0x4000_0000;
+const SHARE_READ_WRITE: u32 = 0x3;
+const CREATE_NEW: u32 = 1;
+const CREATE_ALWAYS: u32 = 2;
+const OPEN_EXISTING: u32 = 3;
+const OPEN_ALWAYS: u32 = 4;
+const FILE_ATTRIBUTE_NORMAL: u32 = 0x80;
+
+/// A parsed `fopen` mode.
+struct Mode {
+    flags: u32,
+    access: u32,
+    disposition: u32,
+    append: bool,
+    text: bool,
+}
+
+/// Parse a mode string (`r`, `w`, `a`, then `+`, `b`, `t`, `x`, and the
+/// accepted hints `c`, `n`, `N`, `S`, `R`, `T`, `D`). Unicode encodings
+/// (`ccs=`) come with the Unicode text modes (D105).
+fn parse_mode(get: impl Fn(usize) -> u32) -> Option<Mode> {
+    let (mut m, rest) = match get(0) as u8 {
+        b'r' => (Mode { flags: READ, access: GENERIC_READ, disposition: OPEN_EXISTING, append: false, text: true }, 1),
+        b'w' => {
+            (Mode { flags: WRITE, access: GENERIC_WRITE, disposition: CREATE_ALWAYS, append: false, text: true }, 1)
+        }
+        b'a' => (Mode { flags: WRITE, access: GENERIC_WRITE, disposition: OPEN_ALWAYS, append: true, text: true }, 1),
+        _ => return None,
+    };
+    m.text = crate::startup::fmode() & O_BINARY == 0;
+    let mut i = rest;
+    let (mut plus, mut bt, mut x) = (false, false, false);
+    loop {
+        match get(i) {
+            0 => break,
+            c if c == u32::from(b'+') && !plus => {
+                plus = true;
+                m.flags = UPDATE;
+                m.access = GENERIC_READ | GENERIC_WRITE;
+            }
+            c if (c == u32::from(b'b') || c == u32::from(b't')) && !bt => {
+                bt = true;
+                m.text = c == u32::from(b't');
+            }
+            c if c == u32::from(b'x') && !x && m.disposition == CREATE_ALWAYS => {
+                x = true;
+                m.disposition = CREATE_NEW;
+            }
+            c if c == u32::from(b' ') => {}
+            c if b"cnNSRTD".iter().any(|&h| u32::from(h) == c) => {}
+            _ => return None,
+        }
+        i += 1;
+    }
+    Some(m)
+}
+
+/// Open the wide path `path` with `mode`; the stream or 0.
+fn open(path: u64, mode: Mode) -> u64 {
+    let h = CreateFileW(path, mode.access, SHARE_READ_WRITE, 0, mode.disposition, FILE_ATTRIBUTE_NORMAL, 0);
+    if h == u64::MAX {
+        lowio::set_os_error(GetLastError());
+        return 0;
+    }
+    let mut f = 0;
+    if mode.append {
+        f |= lowio::FAPPEND;
+    }
+    if mode.text {
+        f |= lowio::FTEXT;
+    }
+    let fd = lowio::allocate(h, f);
+    if fd < 0 {
+        crate::imports::CloseHandle(h);
+        return 0;
+    }
+    match allocate(fd, mode.flags) {
+        Some(s) => s.addr(),
+        None => {
+            lowio::_close(fd);
+            0
+        }
+    }
+}
+
+/// A narrow path converted to UTF-16 with the ANSI code page, in a heap
+/// block the caller frees.
+pub fn widen(path: u64) -> u64 {
+    let n = MultiByteToWideChar(0, 0, path, -1, 0, 0);
+    if n <= 0 {
+        lowio::set_os_error(GetLastError());
+        return 0;
+    }
+    let w = heap::alloc(2 * n as u64, false);
+    if w != 0 {
+        MultiByteToWideChar(0, 0, path, -1, w, n);
+    }
+    w
+}
+
+/// `FILE *_wfopen(const wchar_t *path, const wchar_t *mode)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _wfopen(path: u64, mode: u64) -> u64 {
+    if path == 0 || mode == 0 {
+        return invalid::fail(0);
+    }
+    let Some(m) = parse_mode(|i| u32::from(ptr::read_u16(mode + 2 * i as u64))) else { return invalid::fail(0) };
+    open(path, m)
+}
+
+/// `FILE *fopen(const char *path, const char *mode)`
+#[unsafe(no_mangle)]
+pub extern "C" fn fopen(path: u64, mode: u64) -> u64 {
+    if path == 0 || mode == 0 {
+        return invalid::fail(0);
+    }
+    let Some(m) = parse_mode(|i| u32::from(ptr::read_u8(mode + i as u64))) else { return invalid::fail(0) };
+    let w = widen(path);
+    if w == 0 {
+        return 0;
+    }
+    let r = open(w, m);
+    heap::release(w);
+    r
+}
+
+/// `errno_t fopen_s(FILE **result, const char *path, const char *mode)`
+#[unsafe(no_mangle)]
+pub extern "C" fn fopen_s(result: u64, path: u64, mode: u64) -> i32 {
+    if result == 0 {
+        return invalid::fail(EINVAL);
+    }
+    let f = fopen(path, mode);
+    ptr::write_u64(result, f);
+    if f == 0 { errno::get() } else { 0 }
+}
+
+/// `FILE *_fdopen(int fd, const char *mode)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _fdopen(fd: i32, mode: u64) -> u64 {
+    if mode == 0 {
+        return invalid::fail(0);
+    }
+    if lowio::check(fd).is_none() {
+        return 0;
+    }
+    let Some(m) = parse_mode(|i| u32::from(ptr::read_u8(mode + i as u64))) else { return invalid::fail(0) };
+    allocate(fd, m.flags).map_or(0, Stream::addr)
+}
+
+/// `int _set_printf_count_output(int enable)`: returns the old setting.
+#[unsafe(no_mangle)]
+pub extern "C" fn _set_printf_count_output(enable: i32) -> i32 {
+    COUNT_OUTPUT.swap((enable != 0) as i32, R)
+}
+
+/// `int _get_printf_count_output(void)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _get_printf_count_output() -> i32 {
+    COUNT_OUTPUT.load(R)
+}
