@@ -99,7 +99,7 @@ minwine/
 │  ├─ guest-progs/   small test exes (C and Rust), built per section 3.2
 │  ├─ conformance/   golden-output tests
 │  ├─ corpus/        manifest of real console programs (from M0; name, source, hash, CRT flavor)
-│  └─ targets/       target set manifest and scripted runs (§5.2, from M8a)
+│  └─ targets/       target set manifest and scripted runs (§5.2, D99)
 └─ docs/             abi.md (syscall numbers, DLL bases, API set table), decisions.md,
                      targets.md (target-set results, from M11)
 ```
@@ -274,12 +274,13 @@ The full-status descriptor and blocking data-I/O shutdown repair are
 implemented and validated (D94/D95). D96 removes the ring/child/bootstrap,
 remote-memory adapter and legacy CLI/tooling switches; `minwine run app.exe`
 now uses the sole in-process path. Public syscall numbers remain stable.
-The common benchmark manifest/protocol smoke scaffold exists (D91), but
-Wine/Proton pinning, launch adapters and comparisons remain open. Persistent
-prefixes and C:/Z: are implemented in D97. RWX memory, W+X images and the
-instruction-cache contract are implemented in D98. The Wine/Proton
-comparisons, the approved target set, API target parsing and the final
-fuzz/documentation/CI audit still prevent M8a closeout.
+Persistent prefixes and C:/Z: are implemented in D97. RWX memory, W+X
+images and the instruction-cache contract are implemented in D98. Every
+pre-CRT benchmark workload and the sampled minwine/Wine/Proton runner with
+statistics exist (D91, D99). The target set is chosen when minwine can run
+each tier, not in M8a (D99). The Wine/Proton pins and durable results store,
+API target parsing and the final fuzz/documentation/CI audit still prevent
+M8a closeout.
 
 - Remove the ring gateway, the guest child, `minwine __guest`, the bootstrap area, `--gateway`, `--unsandboxed` and the both-gateway conformance mode. `minwine run app.exe` runs the program in one process.
 - Turn the broker into the in-process NT layer (rename the crate), drop `ProcessVmMemory` for direct guest memory with fault recovery (§4.3), and drop the `openat2` confinement for the prefix namespace (§4.4).
@@ -323,11 +324,11 @@ The goal is to account for **every known API**, not just the ones we happen to h
 
 ### 5.2 Target set ("more complete" means this)
 
-"More complete" is never measured against Windows as a whole; it is the pass count over a declared, versioned target set in `tests/targets/manifest.txt` (created in M8a):
+"More complete" is never measured against Windows as a whole; it is the pass count over a declared, versioned target set in `tests/targets/manifest.txt` (created with the first tier, D99):
 - **Tiers:** `console` (the M8 corpus), `win32` (GUI programs without 3D: editors, tools, 2D SDL/Win32 games), `d3d11`, `d3d12`, `vulkan`, plus `gl` only if added.
 - **Each entry:** name, version and hash, where it is obtained, the tier, the scripted run, the milestone that should make it pass, and the Proton result on the pinned Proton build (the bar to beat).
 - **Selection rules:** 64-bit only; no kernel anti-cheat; prefer titles with a built-in benchmark or deterministic demo mode, and freely obtainable ones (free or open-source Windows builds) so CI can run them; paid titles are allowed for local runs and marked `local-only`.
-- The first list is chosen with the user and recorded in a D entry before M8a ends; it grows only through D entries, so the pass rate is comparable across releases.
+- The list is chosen with the user tier by tier, once minwine can run that tier (`console` from the M8b corpus, `win32` before M9's exit, the 3D tiers in M10), and recorded in D entries (D99); it grows only through D entries, so the pass rate is comparable across releases. The manifest and runner are created with the first tier that needs them.
 
 ### Later (not scheduled)
 32-bit guests (WoW64), .NET, installers (NSIS, Inno Setup, MSI), video playback (Media Foundation, through a permissive decoder stack), printing, full GDI rendering, a native D3D-to-Vulkan path of our own if DXVK/vkd3d-proton ever limit performance, and an optional external isolation mode (a container or Landlock wrapper around the whole process, never an internal split).
@@ -337,7 +338,7 @@ The goal is to account for **every known API**, not just the ones we happen to h
 1. **Unit tests against the `GuestMemory` mock:** NT layer handlers run without native code. Edge-case argument tests (null, huge length, bad or stale handle, wrong object type) stay, because Windows returns defined errors for them; they are correctness tests now, not escape tests.
 2. **Golden tests:** the same exe runs under the pinned Wine oracle to record stdout, stderr, the exit code and file effects; `cargo xtask conformance` compares. Where Wine and Windows disagree, a self-checking case follows Windows (D49).
 3. **Rendered output (from M10):** frame captures compared with references within a tolerance.
-4. **Target set (from M8a):** scripted runs of `tests/targets/manifest.txt`, reported per tier.
+4. **Target set (tier by tier from M8b/M9, D99):** scripted runs of `tests/targets/manifest.txt`, reported per tier.
 5. **Benchmarks against Wine and Proton (from M8a):** `cargo xtask bench` runs each guest benchmark under minwine, the pinned Wine and the pinned Proton (through `umu`/the Proton script, no Steam needed) on the same host, several runs each, and reports medians and spread. Microbenchmarks first, then startup time, then frame-time percentiles for the target set. Results are stored per commit; a slowdown beyond the noise band is a CI failure for microbenchmarks and a report for games. Benchmark hosts and driver versions are recorded with the results.
 6. **Fuzzing:** the `pe` parser and the `RawCall` decoders stay fuzzed; they guard against crashes on malformed real-world input.
 7. **Flakiness:** concurrency tests run in loops in CI.

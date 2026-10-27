@@ -556,12 +556,62 @@ Evidence: `target/m8a/checkpoint-6-rwx/` (command logs).
 - The 10-minute `pe_parse` fuzz run with debug assertions completed
   **19,232,750 runs in 601 s** without a crash (`fuzz-pe_parse.log`).
 
+## Benchmark workloads and the comparison runner (D99; checkpoint 7)
+
+Base commit: `4c90df0` (RWX). Decided with the user: games are chosen when
+minwine can run them, so target-set v1 leaves M8a closeout (D99).
+
+- Eight new CRT-less workloads complete the pre-CRT set: `startup-entry`
+  (host-timed), `file-open-read-close`, `heap-alloc-free`,
+  `critical-section`, `critical-section-contention`, `srw-contention`,
+  `event-ping-pong`, `qpc` and `seh-throw-catch`, beside `nt-query`. Each
+  validates every operation; `printf` stays deferred to M8b. The manifest
+  moves to schema 2 with a `timing` column.
+- `cargo xtask bench` is now the sampled comparison: engines minwine, Wine
+  and Proton (adapter command-line tested only, no Proton installed),
+  rotating engine order, 5 warmups and 30 samples by default, thread-stamped
+  entry and exit times without polling, strict output validation, and
+  `metadata.txt`, `samples.tsv`, `summary.tsv` and `report.md` per run.
+  `bench --smoke` remains CI's protocol check and covers all ten workloads.
+
+### Validation and first comparison
+
+- Host CI passed **456 tests**, including manifest schema 2, both result
+  protocols, metric normalization, statistics, missing-sample refusal,
+  ratios, engine order, engine command lines, fixtures, and timed launches
+  (entry/exit stamps, failure, timeout, a descendant holding stdout open).
+- Protocol smoke passed for all ten workloads under minwine.
+- First full comparison, 5 warmups + 30 samples, minwine against the
+  installed, **unpinned** Wine 11.20 with a warm persistent wineserver, on
+  the Ryzen 7 9800X3D (log `target/m8a/checkpoint-7-bench/bench-full.log`;
+  run directory listed there). Medians of `ns-per-op` (startup: `entry-ms`);
+  ratio = Wine / minwine, above 1 means minwine is faster:
+
+  | workload | minwine | Wine | ratio |
+  |---|---:|---:|---:|
+  | startup-entry (ms) | 2.18 | 3.84 | 1.76 |
+  | nt-query | 148.6 | 2740.4 | 18.44 |
+  | file-open-read-close | 4070.7 | 19886.5 | 4.89 |
+  | heap-alloc-free | 40.0 | 42.2 | 1.05 |
+  | critical-section | 8.57 | 8.22 | 0.96 |
+  | critical-section-contention | 152.8 | 76.1 | 0.50 |
+  | srw-contention | 34.9 | 99.4 | 2.85 |
+  | event-ping-pong | 2787.1 | 2357.2 | 0.85 |
+  | qpc | 83.95 | 56.34 | 0.67 |
+  | seh-throw-catch | 1871.9 | 3201.1 | 1.71 |
+
+  minwine loses `critical-section-contention` (2x), `qpc` (1.5x) and
+  `event-ping-pong` (1.2x); `critical-section` is within 4%. These are
+  open performance items, reported rather than relabelled. The engines are
+  unpinned, so this is not yet the M8a comparison of record.
+
 ## Still required
 
-Remaining benchmark workloads, real pinned
-Wine/Proton launch adapters and statistical/durable comparison reports,
-user-approved target-set v1, M10/M11 API target parsing, stress/fuzzing and the
-final documentation/CI audit also remain open.
+Real pinned
+Wine/Proton builds for the comparison of record, a durable per-commit results
+store, M10/M11 API target parsing, stress/fuzzing and the final
+documentation/CI audit remain open. Target-set v1 is no longer an M8a item
+(D99).
 
 Local files under `target/` are evidence for this development checkpoint,
 not the durable per-commit benchmark results store required for M8a closeout.

@@ -37,7 +37,10 @@ Builds
   conformance [--repeat N] [case...]
                                               run the cases under minwine
                                               and compare with the goldens
-  bench                                    common workload protocol smoke (not a Wine/Proton comparison)
+  bench [--engines minwine,wine,proton] [--wine PATH] [--proton PATH]
+        [--warmups N] [--samples N] [workload...]
+                                              sample the common workloads under each engine
+                                              and report statistics (D99; default minwine,wine)
   bench --check                              validate the common workload manifest (D91)
   bench --smoke                            validate ready common workloads under minwine, not a comparison
 
@@ -191,8 +194,25 @@ fn main() -> ExitCode {
                 } else {
                     no_more(&args).and_then(|()| bench::check(&root))
                 }
-            } else {
+            } else if smoke {
                 no_more(&args).and_then(|()| bench::smoke(&root))
+            } else {
+                let number = |args: &mut Vec<String>, flag: &str| -> Result<Option<u32>> {
+                    take_value(args, flag)
+                        .map(|v| v.parse().map_err(|_| format!("{flag} needs a number, not {v:?}")))
+                        .transpose()
+                };
+                let engines = take_value(&mut args, "--engines").unwrap_or_else(|| "minwine,wine".into());
+                let wine = take_value(&mut args, "--wine");
+                let proton = take_value(&mut args, "--proton");
+                number(&mut args, "--warmups").and_then(|warmups| {
+                    let samples = number(&mut args, "--samples")?;
+                    if let Some(a) = args.iter().find(|a| a.starts_with('-')) {
+                        return Err(format!("unknown bench option {a:?}"));
+                    }
+                    let engines = engines.split(',').map(str::to_string).collect();
+                    bench::compare(&root, bench::Options { engines, wine, proton, warmups, samples, only: args })
+                })
             }
         }
         "apiset-table" => {

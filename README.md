@@ -16,9 +16,12 @@ count over a declared target set of programs and games (plan §5.2, §6).
 
 > **Status: M0 to M7 done; M8a in progress.** The runtime now runs in one
 > process with guarded direct memory, typed startup, full-status reporting and
-> no ring transport. Persistent C:/Z: prefixes are implemented. RWX/cache
-> behavior, Wine/Proton comparisons and the approved target set remain before M8a closes. CRT work
-> belongs to the following M8b checkpoint.
+> no ring transport. Persistent C:/Z: prefixes, RWX memory and W+X images
+> (D98) and the sampled minwine/Wine/Proton benchmark runner (D99) are
+> implemented. API target parsing for M10/M11, pinned Wine/Proton builds and
+> a durable results store remain before M8a closes. Programs and games for the
+> target set are chosen once minwine can run them (D99). CRT work belongs to
+> M8b.
 
 - Plan: [`docs/plan.md`](docs/plan.md)
 - Decisions: [`docs/decisions.md`](docs/decisions.md)
@@ -71,11 +74,13 @@ environment defaults follow the prefix; `--env K=V` still overrides them.
 In-process sharing checks recognize C:/Z:/symlink aliases. Separate minwine
 processes do not yet coordinate sharing or byte-range locks (D97).
 
-`cargo xtask bench --check` validates the common workload manifest.
-`cargo xtask bench` (also `bench --smoke`) checks ready Windows workloads
-through the default runtime. Historical ring/inproc benchmarking was removed;
-its earlier results remain in decision D68. These are protocol checks, not
-Wine/Proton comparisons. See [`tests/bench/README.md`](tests/bench/README.md).
+`cargo xtask bench` samples the common Windows workloads (startup, NT call,
+file I/O, heap, locks, events, QPC, SEH) under minwine and Wine, or Proton
+with `--engines minwine,wine,proton --proton PATH`, and writes raw samples,
+medians, spread and ratios under `target/bench/` (D99). The engines are not
+pinned yet, so reports say `pinned=no`. `bench --smoke` is CI's protocol
+check under minwine; `bench --check` validates the manifest. See
+[`tests/bench/README.md`](tests/bench/README.md).
 
 ## Layout
 

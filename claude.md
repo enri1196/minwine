@@ -136,9 +136,9 @@ cargo xtask check-guest-unsafe
 cargo xtask guest-progs                # tests/guest-progs/*.c, *.cpp (and *.def import libs); headers `// level:`, `// output: dll`, `// link:`, `// cflags:`
 cargo xtask oracle <case>              # record golden output under Wine (through the launcher, D41)
 cargo xtask conformance [--repeat N] [case...]   # default runtime; compare cases with goldens
-cargo xtask bench                      # common protocol smoke (needs guest-dlls, guest-progs)
+cargo xtask bench [--engines minwine,wine,proton] [--proton PATH] [--samples N] [workload...]   # sampled comparison and report (D99)
 cargo xtask bench --check              # validate the M8a common-workload manifest
-cargo xtask bench --smoke              # common Windows protocol smoke, not a Wine/Proton comparison
+cargo xtask bench --smoke              # common Windows protocol smoke under minwine, not a comparison
 cargo run -p cli -- run <exe>           # sole in-process path; persistent prefix, DLLs from app directory then prefix System32
 cd fuzz && cargo fuzz run --debug-assertions nt_decode -- -max_total_time=600   # the RawCall decoders
 cargo run -p cli -- inspect <image>
