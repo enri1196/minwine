@@ -1679,3 +1679,8 @@ branch.
   local. `index.tsv` gets one line per run with each engine's pin. Only
   complete runs of a clean commit are accepted, and a run is published
   once. The branch is committed locally; pushing it is the user's step.
+- **Clean means no tracked changes.** Untracked files (local notes,
+  scratch) are not part of the commit, so they don't mark a run `-dirty`
+  and are left out of the recorded `git status`. `.codegraph/daemon.pid`,
+  which the codegraph daemon rewrites, was tracked by mistake; it is now
+  untracked and ignored with the daemon socket.

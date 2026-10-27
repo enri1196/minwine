@@ -229,13 +229,9 @@ fn host_conditions() -> String {
 
 fn metadata(root: &Path, minwine: &Path, kind: &str) -> Result<String> {
     let mut text = format!("schema=2\nkind={kind}\n");
-    for args in [
-        vec!["git", "rev-parse", "HEAD"],
-        vec!["git", "status", "--porcelain=v1"],
-        vec!["uname", "-a"],
-        vec!["rustc", "-Vv"],
-        vec!["lscpu"],
-    ] {
+    for args in
+        [vec!["git", "rev-parse", "HEAD"], STATUS.to_vec(), vec!["uname", "-a"], vec!["rustc", "-Vv"], vec!["lscpu"]]
+    {
         let output = util::output(Command::new(args[0]).args(&args[1..]).current_dir(root))?;
         text.push_str(&format!("\ncommand={args:?}\n{output}"));
     }
@@ -1079,9 +1075,13 @@ fn report_md(s: &BTreeMap<Key, Summary>, engines: &[Kind], header: &str) -> Stri
     text
 }
 
+/// Tracked changes only: untracked files (notes, scratch) are not part of
+/// the commit and do not make a run dirty.
+const STATUS: [&str; 4] = ["git", "status", "--porcelain=v1", "--untracked-files=no"];
+
 fn short_revision(root: &Path) -> Result<String> {
     let sha = util::output(Command::new("git").args(["rev-parse", "--short=12", "HEAD"]).current_dir(root))?;
-    let dirty = !util::output(Command::new("git").args(["status", "--porcelain=v1"]).current_dir(root))?.is_empty();
+    let dirty = !util::output(Command::new(STATUS[0]).args(&STATUS[1..]).current_dir(root))?.is_empty();
     Ok(format!("{}{}", sha.trim(), if dirty { "-dirty" } else { "" }))
 }
 
@@ -1554,6 +1554,11 @@ mod tests {
         let (root, run, sha) = repo_with_run("identity");
         let (s, _, id) = run_identity(&root, &run).unwrap();
         assert_eq!((s.as_str(), id.as_str()), (sha.as_str(), "100-1"));
+        std::fs::write(root.join("notes.md"), "untracked\n").unwrap();
+        assert_eq!(short_revision(&root).unwrap(), sha, "an untracked file is not a change");
+        std::fs::write(root.join(".gitignore"), "target/\nother/\n").unwrap();
+        assert_eq!(short_revision(&root).unwrap(), format!("{sha}-dirty"), "a tracked change is");
+        git(&root, &["checkout", "--quiet", ".gitignore"]);
         assert_eq!(newest_run(&root).unwrap(), run);
         let dirty = root.join("target/bench").join(format!("{sha}-dirty/h/1"));
         std::fs::create_dir_all(&dirty).unwrap();

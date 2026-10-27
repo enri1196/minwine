@@ -93,6 +93,7 @@ status.
 (default: HEAD's newest on this host), without its launch logs, to
 `results/<commit>/<host>/<run>/` on the orphan branch `bench-results`, adds
 a line to its `index.tsv` and commits it there through a worktree at
-`target/bench-results`. A run of a dirty tree is refused. Pushing the
+`target/bench-results`. A run of a tree with tracked changes is refused;
+untracked files do not count (nor appear in `metadata.txt`). Pushing the
 branch is a separate, manual step. There are no regression gates until a
 noise baseline exists on a controlled host (D99, D101).
