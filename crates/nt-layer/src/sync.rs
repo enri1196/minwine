@@ -12,6 +12,10 @@
 //!   are tried first, then its wait-any waiters in order, as ntsync does;
 //!   a wait-all waiter takes all its objects in one step, only when every
 //!   one is signaled for it.
+//! - **Waking.** The thread that satisfies a waiter dequeues it and
+//!   publishes its outcome in a word the waiter reads without the lock. On
+//!   a multiprocessor a waiter polls that word for about 2 µs before it
+//!   sleeps, and only a sleeping waiter is woken (D110).
 //! - **Mutex owners** are the synthetic thread ids the slots carry (D65).
 //!   [`Engine::abandon`] kills a dead thread's mutexes: the next owner gets
 //!   `abandoned` (`STATUS_ABANDONED_WAIT_0 + i`).
@@ -27,7 +31,8 @@
 //! use could be added behind it later (D69).
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Most objects one wait takes (`MAXIMUM_WAIT_OBJECTS`, ntsync's
@@ -37,6 +42,12 @@ pub const MAX_WAIT_OBJECTS: usize = 64;
 /// Longest single sleep of a waiter: an absolute timeout is re-checked at
 /// least this often, so a change of the system clock is noticed.
 const MAX_SLEEP: Duration = Duration::from_millis(250);
+
+/// How long a waiter polls its outcome before it sleeps, on a
+/// multiprocessor: about what a sleep and wake-up cost (D110). Windows
+/// does not spin on dispatcher objects; this is a bounded timing
+/// difference only.
+const SPIN: Duration = Duration::from_micros(2);
 
 /// Why an operation failed, with ntsync's error for each.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -127,8 +138,55 @@ struct Obj {
 struct Waiter {
     objs: Vec<u64>,
     owner: u32,
-    result: Option<Woken>,
-    cv: Arc<Condvar>,
+    outcome: Arc<Outcome>,
+    /// The waiter sleeps on `outcome.cv` (it only polls the word while
+    /// this is false, and then needs no wake).
+    sleeping: bool,
+}
+
+/// How a wait ended, published by the thread that satisfied it, so that
+/// the waiter can take it without the engine lock (D110).
+#[derive(Debug, Default)]
+struct Outcome {
+    /// 0 while pending, else `DONE | abandoned << 32 | index`. Written only
+    /// under the engine lock.
+    word: AtomicU64,
+    cv: Condvar,
+}
+
+impl Outcome {
+    const DONE: u64 = 1 << 63;
+
+    fn publish(&self, r: Woken) {
+        self.word.store(Self::DONE | (r.abandoned as u64) << 32 | r.index as u64, Ordering::Release);
+    }
+
+    fn get(&self) -> Option<Woken> {
+        let w = self.word.load(Ordering::Acquire);
+        (w & Self::DONE != 0).then_some(Woken { index: w as u32, abandoned: w & 1 << 32 != 0 })
+    }
+
+    /// Poll for up to [`SPIN`]; the outcome if it came.
+    fn spin(&self) -> Option<Woken> {
+        let start = Instant::now();
+        loop {
+            for _ in 0..32 {
+                if let Some(r) = self.get() {
+                    return Some(r);
+                }
+                std::hint::spin_loop();
+            }
+            if start.elapsed() >= SPIN {
+                return self.get();
+            }
+        }
+    }
+}
+
+/// Is there more than one processor to spin on?
+fn multiprocessor() -> bool {
+    static MP: OnceLock<bool> = OnceLock::new();
+    *MP.get_or_init(|| std::thread::available_parallelism().is_ok_and(|n| n.get() > 1))
 }
 
 #[derive(Debug, Default)]
@@ -250,16 +308,14 @@ impl State {
         Some(w)
     }
 
+    /// The waiter `wid` is satisfied: it leaves every queue, and gets its
+    /// outcome (and a wake, if it sleeps).
     fn finish(&mut self, wid: u64, result: Woken) {
-        for id in self.waiters.get(&wid).map(|w| w.objs.clone()).unwrap_or_default() {
-            if let Some(o) = self.objs.get_mut(&id) {
-                o.any.retain(|&x| x != wid);
-                o.all.retain(|&x| x != wid);
+        if let Some(w) = self.dequeue(wid) {
+            w.outcome.publish(result);
+            if w.sleeping {
+                w.outcome.cv.notify_one();
             }
-        }
-        if let Some(w) = self.waiters.get_mut(&wid) {
-            w.result = Some(result);
-            w.cv.notify_one();
         }
     }
 
@@ -276,10 +332,8 @@ impl State {
         }
         let any = self.objs.get(&id).map(|o| o.any.clone()).unwrap_or_default();
         for wid in any {
+            // A waiter that is gone was satisfied already.
             let Some(w) = self.waiters.get(&wid) else { continue };
-            if w.result.is_some() {
-                continue;
-            }
             let owner = w.owner;
             if !self.signaled(id, owner) {
                 // Only a mutex owned by someone else can skip a waiter and
@@ -354,7 +408,7 @@ impl Engine {
     /// Wake every waiter of the owners `cancelled` selects.
     fn wake_cancelled(st: &State) {
         for w in st.waiters.values().filter(|w| st.cancelled(w.owner)) {
-            w.cv.notify_one();
+            w.outcome.cv.notify_one();
         }
     }
 
@@ -563,16 +617,24 @@ impl SyncBackend for Engine {
         }
         let wid = st.next_waiter;
         st.next_waiter += 1;
-        let cv = Arc::new(Condvar::new());
+        let outcome = Arc::new(Outcome::default());
         for id in &ids {
             if let Some(o) = st.objs.get_mut(id) {
                 if all { o.all.push(wid) } else { o.any.push(wid) }
             }
         }
-        st.waiters.insert(wid, Waiter { objs: ids, owner, result: None, cv: cv.clone() });
+        st.waiters.insert(wid, Waiter { objs: ids, owner, outcome: outcome.clone(), sleeping: false });
+        if multiprocessor() {
+            // Queued and visible to every signaller; poll before sleeping.
+            // A satisfied waiter has been dequeued by its signaller.
+            drop(st);
+            if let Some(r) = outcome.spin() {
+                return Ok(r);
+            }
+            st = lock(&self.shared);
+        }
         loop {
-            if let Some(r) = st.waiters.get(&wid).and_then(|w| w.result) {
-                st.dequeue(wid);
+            if let Some(r) = outcome.get() {
                 return Ok(r);
             }
             if st.cancelled(owner) {
@@ -583,7 +645,13 @@ impl SyncBackend for Engine {
                 st.dequeue(wid);
                 return Err(SyncError::Timeout);
             };
-            st = cv.wait_timeout(st, sleep).map_or_else(|p| p.into_inner().0, |(g, _)| g);
+            if let Some(w) = st.waiters.get_mut(&wid) {
+                w.sleeping = true;
+            }
+            st = outcome.cv.wait_timeout(st, sleep).map_or_else(|p| p.into_inner().0, |(g, _)| g);
+            if let Some(w) = st.waiters.get_mut(&wid) {
+                w.sleeping = false;
+            }
         }
     }
 }

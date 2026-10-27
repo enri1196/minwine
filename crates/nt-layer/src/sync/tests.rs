@@ -117,6 +117,49 @@ fn blocked_waiters_wake_in_queue_order() {
 }
 
 #[test]
+fn a_satisfied_waiter_leaves_the_queues_with_its_signaller() {
+    let e = Engine::new();
+    let ev = e.create_event(false, false).unwrap();
+    let (e2, ev2) = (e.clone(), ev.clone());
+    let t = thread::spawn(move || e2.wait(&[&ev2], false, 8, Timeout::Infinite));
+    // Signal as soon as it is queued: most likely while it still polls (D110).
+    while e.waiters() == 0 {
+        thread::yield_now();
+    }
+    assert_eq!(e.set_event(&ev), Ok(false));
+    assert_eq!(e.waiters(), 0, "dequeued by set_event, not by the waiter");
+    assert_eq!(e.read_event(&ev), Ok((false, false)), "auto-reset at once");
+    assert_eq!(t.join().unwrap(), woken(0));
+}
+
+/// Two threads hand control back and forth through two auto-reset events,
+/// sometimes slower than the poll so that the waiter sleeps (D110). A lost
+/// wake would show as a timeout.
+#[test]
+fn ping_pong_loses_no_wake() {
+    const TRIPS: u32 = 20_000;
+    let e = Engine::new();
+    let (ping, pong) = (e.create_event(false, false).unwrap(), e.create_event(false, false).unwrap());
+    let limit = Timeout::Relative(Duration::from_secs(5));
+    let (e2, ping2, pong2) = (e.clone(), ping.clone(), pong.clone());
+    let t = thread::spawn(move || {
+        for i in 0..TRIPS {
+            assert_eq!(e2.wait(&[&ping2], false, 12, limit), woken(0), "trip {i}");
+            if i % 64 == 0 {
+                thread::sleep(Duration::from_micros(50));
+            }
+            assert_eq!(e2.set_event(&pong2), Ok(false));
+        }
+    });
+    for i in 0..TRIPS {
+        assert_eq!(e.set_event(&ping), Ok(false));
+        assert_eq!(e.wait(&[&pong], false, 8, limit), woken(0), "trip {i}");
+    }
+    t.join().unwrap();
+    assert_eq!(e.waiters(), 0);
+}
+
+#[test]
 fn wait_all_blocks_until_every_object_is_signaled() {
     let e = Engine::new();
     let a = e.create_event(true, false).unwrap();
