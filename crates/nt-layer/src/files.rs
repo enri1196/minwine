@@ -154,7 +154,7 @@ fn explicit_offset(byte_offset: Option<i64>) -> Result<Option<u64>, NtStatus> {
     }
 }
 
-/// An owned synchronous operation. Handle resolution and policy run under
+/// An owned synchronous operation. Handle resolution and access checks run under
 /// the NT-layer lock; stream locks, per-file serialization and host I/O do not.
 /// Closing/reusing a handle cannot redirect an already resolved operation.
 pub struct IoOp {
@@ -447,7 +447,7 @@ fn standard(m: &std::fs::Metadata, delete_pending: bool) -> Vec<u8> {
 /// (`\work\a.txt`).
 pub fn volume_path(p: &NtPath) -> String {
     let s = p.to_string();
-    s.strip_prefix(r"\??\C:").map(str::to_string).unwrap_or(s)
+    s.strip_prefix(r"\??\C:").or_else(|| s.strip_prefix(r"\??\Z:")).map(str::to_string).unwrap_or(s)
 }
 
 fn utf16_bytes(s: &str) -> Vec<u8> {
@@ -627,7 +627,7 @@ fn device_query(class: u32, granted: u32) -> Result<(NtStatus, Vec<u8>), NtStatu
 /// position, allocation and end of file.
 pub(crate) fn set_information(
     b: &mut NtLayer,
-    ctx: &crate::CallCtx,
+    _ctx: &crate::CallCtx,
     h: Handle,
     class: u32,
     data: &[u8],
@@ -707,7 +707,7 @@ pub(crate) fn set_information(
                 .map(|c| u16::from_le_bytes([c[0], c[1]]))
                 .collect();
             let name = vfs::utf16_name(&units)?;
-            rename(b, ctx, &f, root, &name, flags & rename_ex::REPLACE_IF_EXISTS != 0)
+            rename(b, &f, root, &name, flags & rename_ex::REPLACE_IF_EXISTS != 0)
         }
         _ => unreachable!("matched above"),
     }
@@ -746,14 +746,7 @@ pub(crate) fn dispose(f: &FileObject, flags: u32) -> Result<(), NtStatus> {
 
 /// `FileRenameInformation`: a name with no separator stays in the same
 /// directory; otherwise it is relative to `root`, or an absolute NT path.
-fn rename(
-    b: &mut NtLayer,
-    ctx: &crate::CallCtx,
-    f: &Arc<FileObject>,
-    root: Handle,
-    name: &str,
-    replace: bool,
-) -> Result<(), NtStatus> {
+fn rename(b: &mut NtLayer, f: &Arc<FileObject>, root: Handle, name: &str, replace: bool) -> Result<(), NtStatus> {
     let from = f.nt_path();
     let target = if root != Handle::NULL {
         let base = match &b.handles.get(root)?.object {
@@ -779,10 +772,15 @@ fn rename(
     };
     match (&from, &target) {
         (NtPath::File { root: a, .. }, NtPath::File { root: c, .. }) if a == c => {}
-        (NtPath::File { .. }, NtPath::File { root, .. }) if !root.writable() => return Err(NtStatus::ACCESS_DENIED),
         _ => return Err(NtStatus::NOT_SAME_DEVICE),
     }
-    b.policy.check(ctx, &crate::Request::Rename { from: &from, to: &target })?;
+    if replace {
+        match b.vfs.stat(&target) {
+            Ok(meta) => b.handles.check_sharing(&meta, acc::DELETE, nt_types::file::share::VALID)?,
+            Err(NtStatus::OBJECT_NAME_NOT_FOUND) => {}
+            Err(status) => return Err(status),
+        }
+    }
     let mut host = f.host.lock().unwrap_or_else(|p| p.into_inner());
     let h = host.as_ref().ok_or(NtStatus::ACCESS_DENIED)?;
     let new = b.vfs.rename(h, &target, replace)?;

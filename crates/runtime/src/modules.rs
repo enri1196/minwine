@@ -1,7 +1,7 @@
 //! The module loader of the guest process (plan M3, M4; D46, D55).
 //!
 //! - ntdll is always loaded, then the exe. A DLL named without a path, by
-//!   a static import or `LdrLoadDll`, is looked for in `C:\app`, then in
+//!   a static import or `LdrLoadDll`, is looked for in the executable's actual directory, then in
 //!   `C:\Windows\System32`. API set hosts come from System32 only, as
 //!   Windows loads them from the system directory. A load either completes,
 //!   with every import bound, or leaves nothing behind.
@@ -41,6 +41,7 @@ use crate::process::{reserve_image, write_image};
 use crate::vm::{Host, MemType, Protect, Vm, VmError};
 
 /// The NT paths of the directories DLLs are searched in.
+#[cfg(test)]
 pub const APP: &str = r"\??\C:\app\";
 pub const SYSTEM32: &str = r"\??\C:\Windows\System32\";
 
@@ -84,7 +85,7 @@ pub struct Search {
 }
 
 impl Search {
-    /// `C:\app`, then `C:\Windows\System32`.
+    /// The application directory, then `C:\Windows\System32`.
     pub const DEFAULT: Search = Search { app: true, system32: true };
     pub const SYSTEM32: Search = Search { app: false, system32: true };
 
@@ -280,6 +281,7 @@ impl ThunkPool {
 /// The modules of the process.
 #[derive(Debug, Default)]
 pub struct Modules {
+    app_dir: Option<String>,
     table: ModuleTable,
     /// In load order.
     loaded: Vec<LoadedModule>,
@@ -309,6 +311,20 @@ pub struct Loaded {
 impl Modules {
     pub fn new() -> Self {
         Modules { pin_new: true, ..Self::default() }
+    }
+
+    /// Set before even ntdll is loaded, so every application search uses
+    /// the executable's actual translated directory.
+    pub fn set_application_path(&mut self, image_path: &str) -> Result<(), LoadError> {
+        let Request::Path { .. } = parse_request(image_path)? else {
+            return Err(LoadError::BadFileName(image_path.into()));
+        };
+        if image_path.encode_utf16().count() > ldr::MAX_FULL_NAME {
+            return Err(LoadError::BadFileName(image_path.into()));
+        }
+        let (dir, _) = image_path.rsplit_once('\\').expect("validated absolute path");
+        self.app_dir = Some(format!("{dir}\\"));
+        Ok(())
     }
 
     pub fn loaded(&self) -> &[LoadedModule] {
@@ -362,13 +378,16 @@ impl Modules {
     pub fn load_exe<E: ModuleEnv>(
         &mut self,
         env: &mut E,
-        file_name: &str,
+        image_path: &str,
         bytes: &[u8],
     ) -> Result<(Image, u64), RunError> {
         let image = pe::parse(bytes).map_err(LoadError::Pe)?;
+        let (_, file_name) = image_path.rsplit_once('\\').ok_or_else(|| LoadError::BadFileName(image_path.into()))?;
+        loader::process::image_path(file_name)?;
+        self.set_application_path(image_path)?;
         loader::process::check_image(&image, file_name, false)?;
         let mut added = Vec::new();
-        let path = format!(r"C:\app\{file_name}");
+        let path = image_path.to_string();
         let key = module_key(file_name);
         let r = self.map_and_bind(env, &key, &path, &image, pe::map(bytes, &image), 0, &mut added, true);
         match r {
@@ -497,8 +516,11 @@ impl Modules {
             Request::Path { nt, dos } => vec![(nt.clone(), dos.clone())],
             Request::Name(_) => {
                 let mut c = Vec::new();
-                if search.app {
-                    c.push((format!("{APP}{key}"), format!(r"C:\app\{key}")));
+                if search.app
+                    && let Some(app) = self.app_dir.as_deref()
+                {
+                    let dos = format!("{app}{key}");
+                    c.push((format!(r"\??\{dos}"), dos));
                 }
                 if search.system32 {
                     c.push((format!("{SYSTEM32}{key}"), format!(r"C:\Windows\System32\{key}")));
@@ -507,6 +529,9 @@ impl Modules {
             }
         };
         for (nt, dos) in candidates {
+            if dos.encode_utf16().count() > ldr::MAX_FULL_NAME {
+                return Err(RunError::Status { what: format!("module name {dos}"), status: NtStatus::NAME_TOO_LONG });
+            }
             match env.read_file(&nt) {
                 Ok(bytes) => return Ok((dos, bytes)),
                 Err(s) if not_found(s) => continue,

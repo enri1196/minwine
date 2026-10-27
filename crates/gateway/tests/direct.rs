@@ -2,7 +2,7 @@
 use gateway::{CallCtx, Completion, InProcessGateway, NtGateway};
 use guest_mem::{DirectMemory, GuestMemoryExt};
 use nt_abi::Limits;
-use nt_layer::{AllowAll, NtLayer, Roots, Streams, SystemInfo, Vfs};
+use nt_layer::{NtLayer, Roots, Streams, SystemInfo, Vfs};
 use nt_types::{NtStatus, RawCall, Sysno};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
@@ -19,9 +19,8 @@ fn direct_gateway_child() {
     sys::mm::map_fixed_noreplace(addr, 0x1000, sys::mm::Prot::R).unwrap();
     let dir = std::env::temp_dir().join(format!("minwine-direct-gateway-{}", std::process::id()));
     std::fs::create_dir(&dir).unwrap();
-    let vfs = Vfs::new(&Roots { system32: &dir, app: &dir, work: &dir }).unwrap();
+    let vfs = Vfs::new(&Roots { drive_c: &dir, system32: Some(&dir), work: Some(&dir) }).unwrap();
     let state = NtLayer::new(
-        Box::new(AllowAll),
         Streams::new(Box::new(std::io::empty()), Box::new(std::io::sink()), Box::new(std::io::sink())),
         vfs,
         SystemInfo { number_of_processors: 1, physical_pages: 1 },

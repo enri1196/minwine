@@ -45,6 +45,7 @@ impl NtStatus {
     pub const OBJECT_PATH_INVALID: Self = Self(0xC000_0039);
     pub const OBJECT_PATH_NOT_FOUND: Self = Self(0xC000_003A);
     pub const OBJECT_PATH_SYNTAX_BAD: Self = Self(0xC000_003B);
+    pub const SHARING_VIOLATION: Self = Self(0xC000_0043);
     pub const INVALID_PAGE_PROTECTION: Self = Self(0xC000_0045);
     pub const FILE_LOCK_CONFLICT: Self = Self(0xC000_0054);
     pub const LOCK_NOT_GRANTED: Self = Self(0xC000_0055);
@@ -176,6 +177,7 @@ impl NtStatus {
             0xC000_0039 => "STATUS_OBJECT_PATH_INVALID",
             0xC000_003A => "STATUS_OBJECT_PATH_NOT_FOUND",
             0xC000_003B => "STATUS_OBJECT_PATH_SYNTAX_BAD",
+            0xC000_0043 => "STATUS_SHARING_VIOLATION",
             0xC000_0045 => "STATUS_INVALID_PAGE_PROTECTION",
             0xC000_0054 => "STATUS_FILE_LOCK_CONFLICT",
             0xC000_0055 => "STATUS_LOCK_NOT_GRANTED",

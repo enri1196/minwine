@@ -53,7 +53,7 @@ pub fn system32() -> PathBuf {
 /// adds the exe and its arguments.
 pub fn minwine() -> Command {
     let mut c = Command::new(env!("CARGO_BIN_EXE_minwine"));
-    c.args(["run", "--system32"]).arg(system32());
+    c.args(["run", "--prefix"]).arg(test_prefix()).arg("--system32").arg(system32());
     c
 }
 
@@ -98,4 +98,9 @@ impl Drop for KillOnDrop {
         let _ = self.0.kill();
         let _ = self.0.wait();
     }
+}
+
+/// Persistent but runner-owned, never the user's default prefix.
+pub fn test_prefix() -> PathBuf {
+    PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("cli-prefix-{}", std::process::id()))
 }

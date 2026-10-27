@@ -146,11 +146,35 @@ fn build_launcher(root: &Path) -> Result<PathBuf> {
     Ok(exe)
 }
 
-/// minwine's environment for a guest (`loader::process::environment`), as
-/// `MINWINE_ENV_<NNN>_<NAME>` variables for the launcher.
-fn launcher_env() -> Result<Vec<(String, String)>> {
+/// Preserve the historical conformance environment explicitly (D97).
+pub fn fixture_environment() -> Vec<(String, String)> {
+    [("USERNAME", "minwine"), ("USERPROFILE", r"C:\work"), ("TEMP", r"C:\work"), ("TMP", r"C:\work")]
+        .into_iter()
+        .map(|(k, v)| (k.into(), v.into()))
+        .collect()
+}
+
+/// Host data for the namespace case, outside the prefix and C: drive.
+/// Called only with runner-owned fixture prefixes.
+pub fn namespace_fixture(prefix: &Path) -> Result<Vec<(String, String)>> {
+    let host = prefix.parent().ok_or("fixture prefix needs parent")?.join("namespace-host");
+    std::fs::create_dir_all(&host).map_err(|e| e.to_string())?;
+    std::fs::write(host.join("Host.txt"), b"host").map_err(|e| e.to_string())?;
+    let host = host.canonicalize().map_err(|e| e.to_string())?;
+    let link = prefix.join("drive_c/namespace-link");
+    if !link.exists() {
+        std::os::unix::fs::symlink(&host, &link).map_err(|e| e.to_string())?;
+    }
+    let dos = format!("Z:{}", host.join("Host.txt").display().to_string().replace('/', "\\"));
+    Ok(vec![("MW_NAMESPACE_HOST".into(), dos)])
+}
+
+/// Encode the fixture environment as MINWINE_ENV_<NNN>_<NAME> variables.
+fn launcher_env(extra: &[(String, String)]) -> Result<Vec<(String, String)>> {
     let nproc = std::thread::available_parallelism().map_or(1, |n| n.get() as u32);
-    let vars = loader::process::environment(nproc, &[]).map_err(|e| e.to_string())?;
+    let mut vars = fixture_environment();
+    vars.extend_from_slice(extra);
+    let vars = loader::process::environment(nproc, &vars).map_err(|e| e.to_string())?;
     Ok(vars.into_iter().enumerate().map(|(i, (k, v))| (format!("MINWINE_ENV_{i:03}_{k}"), v)).collect())
 }
 
@@ -212,7 +236,6 @@ pub fn run(root: &Path, wine: Option<String>, only: &[String]) -> Result<()> {
     let launch_dir = prefix.join("drive_c/minwine-oracle");
     std::fs::create_dir_all(&launch_dir).map_err(|e| e.to_string())?;
     std::fs::copy(&launcher, launch_dir.join("launch.exe")).map_err(|e| format!("{}: {e}", launcher.display()))?;
-    let guest_env = launcher_env()?;
     for case in cases.iter().filter(|c| {
         if !c.oracle {
             println!("{}: no oracle (self-checking)", c.name);
@@ -225,6 +248,7 @@ pub fn run(root: &Path, wine: Option<String>, only: &[String]) -> Result<()> {
         let _ = std::fs::remove_dir_all(&app);
         std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
         std::fs::create_dir_all(&app).map_err(|e| e.to_string())?;
+        std::fs::create_dir_all(drive_c.join("ProgramData")).map_err(|e| e.to_string())?;
         for f in std::iter::once(&case.exe).chain(&case.files) {
             let src = progs.join(f);
             std::fs::copy(&src, app.join(f))
@@ -242,6 +266,8 @@ pub fn run(root: &Path, wine: Option<String>, only: &[String]) -> Result<()> {
         };
         let mut c = Command::new(&wine);
         env(&mut c);
+        let extra = if case.name == "prefix_namespace" { namespace_fixture(&prefix)? } else { Vec::new() };
+        let guest_env = launcher_env(&extra)?;
         c.envs(guest_env.iter().map(|(k, v)| (k, v)));
         let st = c
             .arg(r"C:\minwine-oracle\launch.exe")

@@ -13,7 +13,8 @@ fn fixture(name: &str) -> Vec<u8> {
 
 fn spec() -> ProcessSpec {
     ProcessSpec {
-        file_name: "min.exe".into(),
+        image_path: r"C:\app\min.exe".into(),
+        current_directory_path: r"C:\work\".into(),
         args: vec!["one".into(), "two words".into()],
         env: vec![("EXTRA".into(), "1".into())],
         process_id: 100,

@@ -1,7 +1,7 @@
 //! Files by handle: `CreateFile`, `ReadFile`, `WriteFile`, pointers, sizes,
 //! types, information classes, times, locks and final paths.
 
-use guest_common::ptr::{self, addr_of, read_u32, read_u64, write_u32, write_u64};
+use guest_common::ptr::{self, addr_of, read_u16, read_u32, read_u64, write_u32, write_u64};
 use nt_types::NtStatus;
 use nt_types::file::{
     access as acc, attribute, created, device, disposition as d, fs_class, info_class as ic, options as opt,
@@ -592,50 +592,66 @@ pub extern "system" fn UnlockFileEx(h: u64, reserved: u32, len_lo: u32, len_hi: 
 }
 
 /// `DWORD GetFinalPathNameByHandleW(HANDLE hFile, LPWSTR lpszFilePath, DWORD cchFilePath,
-/// DWORD dwFlags)`: `VOLUME_NAME_DOS` (0) gives `\\?\C:\...`, `VOLUME_NAME_NT`
-/// (2) `\Device\HarddiskVolume1\...`, `VOLUME_NAME_NONE` (4) the path below
+/// DWORD dwFlags)`: `VOLUME_NAME_DOS` (0) gives `\\?\C:\...` or Z:,
+/// `VOLUME_NAME_NT` (2) the native volume name, `VOLUME_NAME_NONE` (4) the path below
 /// the volume. `VOLUME_NAME_GUID` (1) is not supported.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetFinalPathNameByHandleW(h: u64, out: u64, size: u32, flags: u32) -> u32 {
-    let prefix: &[u16] = match flags & 7 {
-        0 => &[b'\\' as u16, b'\\' as u16, b'?' as u16, b'\\' as u16, b'C' as u16, b':' as u16],
-        2 => &[],
-        4 => &[],
-        _ => {
-            base::set_error(err::INVALID_PARAMETER);
-            return 0;
-        }
-    };
-    let Some(buf) = base::Block::new(4 + 2 * 32768) else {
+    if !matches!(flags & 7, 0 | 2 | 4) {
+        base::set_error(err::INVALID_PARAMETER);
+        return 0;
+    }
+    let Some(buf) = base::Block::new(16 + 2 * 32768) else {
         base::set_error(err::NOT_ENOUGH_MEMORY);
         return 0;
     };
+    // Keep file-handle/type validation: named synchronization objects also
+    // have an ObjectNameInformation string, but cannot name a final file path.
     let mut iosb = IoStatus::default();
-    let s = imports::NtQueryInformationFile(h, addr_of(&mut iosb), buf.0, 4 + 2 * 32768, ic::FILE_NAME_INFORMATION);
+    let s = imports::NtQueryInformationFile(h, addr_of(&mut iosb), buf.0, 16 + 2 * 32768, ic::FILE_NAME_INFORMATION);
     if s != 0 {
         base::nt_error(s);
         return 0;
     }
-    let name_len = read_u32(buf.0) as usize / 2;
-    let nt_prefix = "\\Device\\HarddiskVolume1";
-    let pre_len = if flags & 7 == 2 { nt_prefix.len() } else { prefix.len() };
-    let total = pre_len + name_len;
+    let s = imports::NtQueryObject(h, nt_types::file::object_class::NAME, buf.0, 16 + 2 * 32768, 0);
+    if s != 0 {
+        base::nt_error(s);
+        return 0;
+    }
+    let full = read_u64(buf.0 + 8);
+    let full_len = read_u16(buf.0) as usize / 2;
+    let device = r"\Device\HarddiskVolume1";
+    let prefix_len = device.len();
+    if full_len < prefix_len
+        || !device.bytes().take(prefix_len - 1).enumerate().all(|(i, c)| read_u16(full + 2 * i as u64) == c as u16)
+    {
+        base::nt_error(NtStatus::INVALID_DEVICE_REQUEST.to_raw());
+        return 0;
+    }
+    let drive = match read_u16(full + 2 * (prefix_len - 1) as u64) {
+        0x31 => b'C' as u16,
+        0x32 => b'Z' as u16,
+        _ => {
+            base::set_error(err::PATH_NOT_FOUND);
+            return 0;
+        }
+    };
+    let dos = [b'\\' as u16, b'\\' as u16, b'?' as u16, b'\\' as u16, drive, b':' as u16];
+    let (name, name_len, prefix): (u64, usize, &[u16]) = match flags & 7 {
+        0 => (full + 2 * prefix_len as u64, full_len - prefix_len, &dos),
+        2 => (full, full_len, &[]),
+        _ => (full + 2 * prefix_len as u64, full_len - prefix_len, &[]),
+    };
+    let total = prefix.len() + name_len;
     if total + 1 > size as usize {
         return (total + 1) as u32;
     }
     let mut at = out;
-    if flags & 7 == 2 {
-        for c in nt_prefix.encode_utf16() {
-            ptr::write_u16(at, c);
-            at += 2;
-        }
-    } else {
-        for &c in prefix {
-            ptr::write_u16(at, c);
-            at += 2;
-        }
+    for &c in prefix {
+        ptr::write_u16(at, c);
+        at += 2;
     }
-    ptr::copy(at, buf.0 + 4, 2 * name_len as u64);
+    ptr::copy(at, name, 2 * name_len as u64);
     ptr::write_u16(at + 2 * name_len as u64, 0);
     total as u32
 }

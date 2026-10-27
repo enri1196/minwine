@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use gateway::InProcessGateway;
 use guest_mem::GuestMemoryExt;
 use nt_abi::Limits;
-use nt_layer::{AllowAll, NtLayer, Roots, Streams, SystemInfo, Vfs};
+use nt_layer::{NtLayer, Roots, Streams, SystemInfo, Vfs};
 use nt_types::layout::{GUEST_END, GUEST_START};
 
 use super::*;
@@ -50,7 +50,7 @@ impl T {
     fn new(name: &str) -> T {
         let dir = std::env::temp_dir().join(format!("minwine-dispatch-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        for d in ["system32", "app", "work"] {
+        for d in ["system32", "app", "work", "Windows"] {
             std::fs::create_dir_all(dir.join(d)).unwrap();
         }
         std::fs::write(dir.join("system32/fixdll.dll"), fixture("fixdll.dll")).unwrap();
@@ -58,14 +58,13 @@ impl T {
 
         let vm = Arc::new(Mutex::new(Vm::new(MockHost::default(), GUEST_START, GUEST_END)));
         let mem = Arc::new(VmMemory(vm.clone()));
-        let vfs = Vfs::new(&Roots { system32: &dir.join("system32"), app: &dir.join("app"), work: &dir.join("work") })
-            .unwrap();
+        let vfs = Vfs::new(&Roots { drive_c: &dir, system32: Some(&dir.join("system32")), work: None }).unwrap();
         let out = Capture::default();
         let streams = Streams::new(Box::new(std::io::empty()), Box::new(out.clone()), Box::new(std::io::sink()));
-        let b =
-            NtLayer::new(Box::new(AllowAll), streams, vfs, SystemInfo { number_of_processors: 1, physical_pages: 1 });
+        let b = NtLayer::new(streams, vfs, SystemInfo { number_of_processors: 1, physical_pages: 1 });
         let gw = Arc::new(InProcessGateway::new(b, mem.clone(), Limits::default()));
         let rt = Runtime::new(vm, gw, mem.clone(), CallCtx { pid: 1, tid: 1 });
+        rt.with_modules(|m, _| m.set_application_path(r"C:\app\main.exe")).unwrap();
         let page = rt
             .with_vm(|vm| {
                 let p = vm.reserve(None, 0x1_0000, MemType::Private, Protect::ReadWrite)?;

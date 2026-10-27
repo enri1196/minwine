@@ -14,8 +14,8 @@
 //! - [`signals`]: sigaltstack, and host faults as guest exceptions (M2, M7).
 //! - [`gate`]: the `extern "win64"` gate entry, its stack switch and exit
 //!   path (M3).
-//! - [`fs`]: `openat2` beneath a directory fd, directory listing and
-//!   `mkdirat`, for the broker's virtual FS (M3).
+//! - [`fs`]: ordinary `openat`, directory listing and `mkdirat`, for
+//!   the NT layer's C:/Z: namespace (D97).
 //!
 //! - [`ntsync`]: `/dev/ntsync`, the differential oracle for the broker's
 //!   sync engine (M6, D69).

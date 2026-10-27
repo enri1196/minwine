@@ -56,9 +56,8 @@ fn blocked_streams_flushes_and_diagnostics_allow_dispatch_and_shutdown() {
             "diagnostic" => diagnostics = Some(nt_layer::Diagnostics::new(Box::new(blocker))),
             _ => unreachable!(),
         }
-        let vfs = Vfs::new(&Roots { system32: &dir, app: &dir, work: &dir }).unwrap();
-        let mut nt =
-            NtLayer::new(Box::new(AllowAll), streams, vfs, SystemInfo { number_of_processors: 2, physical_pages: 1 });
+        let vfs = Vfs::new(&Roots { drive_c: &dir, system32: Some(&dir), work: Some(&dir) }).unwrap();
+        let mut nt = NtLayer::new(streams, vfs, SystemInfo { number_of_processors: 2, physical_pages: 1 });
         if let Some(diagnostics) = diagnostics {
             nt.set_diagnostics(diagnostics);
         }

@@ -4,7 +4,7 @@
 //!
 //! They are ordinary `RawCall`s through the gateway, with their arguments
 //! in a scratch region of guest memory, exactly as a guest would make them.
-//! So the runtime never opens host files itself, and policy and the virtual
+//! So the runtime never opens host files itself, and NT access checks and the virtual
 //! FS apply to it (plan M5: "the loader gets the exe and DLL bytes through
 //! ordinary broker file requests").
 
@@ -158,7 +158,7 @@ mod tests {
     use gateway::InProcessGateway;
     use guest_mem::VecMemory;
     use nt_abi::Limits;
-    use nt_layer::{AllowAll, NtLayer, Roots, Streams, SystemInfo, Vfs};
+    use nt_layer::{NtLayer, Roots, Streams, SystemInfo, Vfs};
     use std::sync::Arc;
 
     const SCRATCH: u64 = 0x10_0000;
@@ -169,10 +169,10 @@ mod tests {
         for d in ["s", "a", "w"] {
             std::fs::create_dir_all(dir.join(d)).unwrap();
         }
-        let vfs = Vfs::new(&Roots { system32: &dir.join("s"), app: &dir.join("a"), work: &dir.join("w") }).unwrap();
+        let vfs =
+            Vfs::new(&Roots { drive_c: &dir, system32: Some(&dir.join("s")), work: Some(&dir.join("w")) }).unwrap();
         let streams = Streams::new(Box::new(std::io::empty()), Box::new(std::io::sink()), Box::new(std::io::sink()));
-        let b =
-            NtLayer::new(Box::new(AllowAll), streams, vfs, SystemInfo { number_of_processors: 1, physical_pages: 1 });
+        let b = NtLayer::new(streams, vfs, SystemInfo { number_of_processors: 1, physical_pages: 1 });
         let mem = Arc::new(VecMemory::new());
         mem.map(SCRATCH, SCRATCH_SIZE as usize);
         (InProcessGateway::new(b, mem.clone(), Limits::default()), mem, dir)

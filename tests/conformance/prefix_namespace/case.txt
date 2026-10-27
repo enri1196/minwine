@@ -1,0 +1,5 @@
+# D97 prefix filesystem and consistent loader/process names.
+# Uses only APIs available by M7; the namespace contract belongs to M8a.
+exe = prefix_namespace.exe
+files = namespace_dll.dll
+since = M7

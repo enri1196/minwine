@@ -301,12 +301,12 @@ fn deleting_files_and_directories() {
     );
     t.close(h);
     assert!(!t.exists("work/ro"));
-    // Not under a read-only root, and not the root itself.
+    // Application files are writable; a drive root cannot be deleted.
     assert_eq!(
         t.create(0, r"\??\C:\app\Prog.exe", acc::DELETE | acc::SYNCHRONIZE, disp::FILE_OPEN, SYNC).0,
-        NtStatus::ACCESS_DENIED
+        NtStatus::SUCCESS
     );
-    let root = t.dir(r"\??\C:\work", acc::DELETE);
+    let root = t.dir(r"\??\C:\", acc::DELETE);
     assert_eq!(t.set_file(root, ic::FILE_DISPOSITION_INFORMATION, &[1]), NtStatus::ACCESS_DENIED);
     // A file replaced after the mark is not deleted by the stale handle.
     t.put("work/c", b"old");
@@ -332,12 +332,12 @@ fn nt_delete_file() {
     assert_eq!(del(&mut t, r"\??\C:\work\x"), NtStatus::OBJECT_NAME_NOT_FOUND);
     assert_eq!(del(&mut t, r"\??\C:\work\full"), NtStatus::DIRECTORY_NOT_EMPTY);
     assert_eq!(del(&mut t, r"\??\C:\work\full\sub"), NtStatus::SUCCESS);
-    assert_eq!(del(&mut t, r"\??\C:\app\Prog.exe"), NtStatus::ACCESS_DENIED);
+    assert_eq!(del(&mut t, r"\??\C:\app\Prog.exe"), NtStatus::SUCCESS);
     assert_eq!(del(&mut t, r"\??\C:\work\..\x"), NtStatus::OBJECT_NAME_INVALID);
     assert_eq!(del(&mut t, r"\??\NUL"), NtStatus::OBJECT_TYPE_MISMATCH);
     assert_eq!(t.call(RawCall::new(Sysno::NtDeleteFile, &[0])), NtStatus::INVALID_PARAMETER);
     assert_eq!(t.call(RawCall::new(Sysno::NtDeleteFile, &[RO])), NtStatus::ACCESS_VIOLATION);
-    assert!(t.exists("app/Prog.exe"));
+    assert!(!t.exists("app/Prog.exe"));
 }
 
 #[test]
@@ -363,7 +363,8 @@ fn renaming() {
     assert_eq!(t.rename(h, Handle::NULL, r"\??\C:\work\back", false), NtStatus::SUCCESS);
     assert!(t.exists("work/back"));
     // Malicious: other roots, escapes, no DELETE, bad buffers.
-    assert_eq!(t.rename(h, Handle::NULL, r"\??\C:\app\x", false), NtStatus::ACCESS_DENIED);
+    assert_eq!(t.rename(h, Handle::NULL, r"\??\C:\app\x", false), NtStatus::SUCCESS);
+    assert_eq!(t.rename(h, Handle::NULL, r"\??\C:\work\back", false), NtStatus::SUCCESS);
     assert_eq!(t.rename(h, Handle::NULL, r"\??\D:\x", false), NtStatus::OBJECT_PATH_NOT_FOUND);
     assert_eq!(t.rename(h, Handle::NULL, r"..\escape", false), NtStatus::OBJECT_PATH_SYNTAX_BAD, "not absolute");
     assert_eq!(t.rename(h, Handle::NULL, "..", false), NtStatus::OBJECT_NAME_INVALID);
@@ -397,7 +398,7 @@ fn directory_scans() {
     let d = t.dir(r"\??\C:\work", acc::FILE_LIST_DIRECTORY);
     let class = ic::FILE_FULL_DIRECTORY_INFORMATION;
     assert_eq!(t.list(d, class, 0x8000, false, None, false), NtStatus::SUCCESS);
-    assert_eq!(t.names(class), [".", "..", "A.txt", "alpha", "b.txt", "c.dat", "Dir", "Zeta"], "NTFS order");
+    assert_eq!(t.names(class), [".", "..", "A.txt", "alpha", "b.txt", "c.dat", "Dir", "link", "Zeta"], "NTFS order");
     assert_eq!(t.list(d, class, 0x8000, false, None, false), NtStatus::NO_MORE_FILES);
     // Restart with an expression; then one entry at a time.
     assert_eq!(t.list(d, class, 0x8000, false, Some("*.TXT"), true), NtStatus::SUCCESS);
@@ -469,7 +470,7 @@ fn path_attribute_queries() {
     assert_eq!(q(&mut t, Sysno::NtQueryAttributesFile, 0, r"\??\C:\work\nope", BUF), NtStatus::OBJECT_NAME_NOT_FOUND);
     assert_eq!(q(&mut t, Sysno::NtQueryAttributesFile, 0, r"\??\C:\work\nope\x", BUF), NtStatus::OBJECT_PATH_NOT_FOUND);
     assert_eq!(q(&mut t, Sysno::NtQueryAttributesFile, 0, r"\??\C:\work\f\", BUF), NtStatus::OBJECT_NAME_INVALID);
-    assert_eq!(q(&mut t, Sysno::NtQueryAttributesFile, 0, r"\??\C:\Windows", BUF), NtStatus::OBJECT_PATH_NOT_FOUND);
+    assert_eq!(q(&mut t, Sysno::NtQueryAttributesFile, 0, r"\??\C:\Windows", BUF), NtStatus::SUCCESS);
     assert_eq!(q(&mut t, Sysno::NtQueryAttributesFile, 0, r"\??\NUL", BUF), NtStatus::INVALID_DEVICE_REQUEST);
     assert_eq!(q(&mut t, Sysno::NtQueryAttributesFile, 0, r"\??\C:\work\f", 0), NtStatus::ACCESS_VIOLATION);
     assert_eq!(q(&mut t, Sysno::NtQueryAttributesFile, 0, r"\??\C:\work\f", BUF + 2), NtStatus::DATATYPE_MISALIGNMENT);
@@ -478,8 +479,8 @@ fn path_attribute_queries() {
     std::os::unix::fs::symlink("f", t._dirs.path("work/link")).unwrap();
     assert_eq!(
         q(&mut t, Sysno::NtQueryAttributesFile, 0, r"\??\C:\work\link", BUF),
-        NtStatus::ACCESS_DENIED,
-        "symlinks"
+        NtStatus::SUCCESS,
+        "symlinks follow their targets"
     );
 }
 
@@ -893,4 +894,62 @@ fn concurrent_shared_position_and_independent_append_handles_preserve_every_writ
         values.sort();
         assert_eq!(values, (0..16u8).collect::<Vec<_>>());
     }
+}
+
+#[test]
+fn sharing_is_symmetric_survives_duplicates_and_precedes_truncation() {
+    let mut t = t("sharing");
+    t.put("work/shared", b"retained");
+    let open = |t: &mut T, access: u32, share: u32, disposition: u32| {
+        t.set_name(0, r"\??\C:\work\shared");
+        let status = t.call(RawCall::new(
+            Sysno::NtCreateFile,
+            &[
+                OUT,
+                (access | acc::SYNCHRONIZE) as u64,
+                OA,
+                IOSB,
+                0,
+                0,
+                share as u64,
+                disposition as u64,
+                SYNC as u64,
+                0,
+                0,
+            ],
+        ));
+        (status, Handle(t.m.read_u64(OUT).unwrap()))
+    };
+    let (status, first) = open(&mut t, acc::GENERIC_READ, 1, disp::FILE_OPEN);
+    assert_eq!(status, NtStatus::SUCCESS);
+    t.set_name(0, r"\??\C:\work\shared");
+    assert_eq!(t.call(RawCall::new(Sysno::NtDeleteFile, &[OA])), NtStatus::SHARING_VIOLATION);
+    t.put("work/replacement", b"source");
+    let source = t.open(r"\??\C:\work\replacement", acc::DELETE);
+    assert_eq!(t.rename(source, Handle::NULL, r"\??\C:\work\shared", true), NtStatus::SHARING_VIOLATION);
+    t.close(source);
+    assert_eq!(std::fs::read(t._dirs.path("work/replacement")).unwrap(), b"source");
+    assert_eq!(open(&mut t, acc::GENERIC_WRITE, 7, disp::FILE_OVERWRITE).0, NtStatus::SHARING_VIOLATION);
+    assert_eq!(std::fs::read(t._dirs.path("work/shared")).unwrap(), b"retained");
+    assert_eq!(
+        open(&mut t, acc::GENERIC_READ, 0, disp::FILE_OPEN).0,
+        NtStatus::SHARING_VIOLATION,
+        "new share must allow earlier readers"
+    );
+    let (status, attrs) = open(&mut t, acc::FILE_READ_ATTRIBUTES, 0, disp::FILE_OPEN);
+    assert_eq!(status, NtStatus::SUCCESS, "attribute-only open is exempt");
+    t.close(attrs);
+    let (status, duplicate) = t.dup(first, acc::FILE_READ_ATTRIBUTES, 0, 0);
+    assert_eq!(status, NtStatus::SUCCESS);
+    t.close(first);
+    assert_eq!(
+        open(&mut t, acc::DELETE, 7, disp::FILE_OPEN).0,
+        NtStatus::SHARING_VIOLATION,
+        "narrowed duplicate retains original sharing"
+    );
+    t.close(duplicate);
+    let (status, writer) = open(&mut t, acc::GENERIC_WRITE, 7, disp::FILE_OVERWRITE);
+    assert_eq!(status, NtStatus::SUCCESS);
+    t.close(writer);
+    assert_eq!(std::fs::read(t._dirs.path("work/shared")).unwrap(), b"");
 }

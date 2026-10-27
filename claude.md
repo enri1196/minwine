@@ -139,7 +139,7 @@ cargo xtask conformance [--repeat N] [case...]   # default runtime; compare case
 cargo xtask bench                      # common protocol smoke (needs guest-dlls, guest-progs)
 cargo xtask bench --check              # validate the M8a common-workload manifest
 cargo xtask bench --smoke              # common Windows protocol smoke, not a Wine/Proton comparison
-cargo run -p cli -- run <exe>           # sole in-process path; DLLs from app directory, then target/guest/system32
+cargo run -p cli -- run <exe>           # sole in-process path; persistent prefix, DLLs from app directory then prefix System32
 cd fuzz && cargo fuzz run --debug-assertions nt_decode -- -max_total_time=600   # the RawCall decoders
 cargo run -p cli -- inspect <image>
 ```

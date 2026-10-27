@@ -418,10 +418,92 @@ Persistent prefixes are the next separate namespace checkpoint.
 
 **M8a remains incomplete.**
 
+## Persistent prefixes and C:/Z: (D97; checkpoint 5)
+
+Base commit: `5430a4a` (transport deletion). This is a separate implemented
+and validated namespace checkpoint. The implementation plan and daemon PID
+remain excluded; no CRT or RWX/cache work is included.
+
+- Added `--prefix DIR` and the persistent default
+  `$HOME/.local/share/minwine/prefix`. Missing/invalid HOME has a clear error
+  unless a prefix is explicit. Initialization creates the Windows, user,
+  ProgramData, Program Files and temp directories idempotently, reusing case
+  variants. Runtime exit never deletes a prefix.
+- Missing built DLL names enter System32 through complete temporary copies
+  and atomic no-replace publication. Existing names and user files survive;
+  installed DLLs are not automatically refreshed. `--system32` remains a
+  development overlay, `--work-dir` retains its C:\work overlay/cwd, and
+  `--keep` is a documented deprecated no-op.
+- C: maps to drive_c, Z: to `/`; ordinary openat follows host symlinks,
+  including outside the prefix and creation through dangling links. Removed
+  the containment-only policy hook and read-only root restrictions. Retained
+  NT handle access, argument validation, directory-relative paths, device
+  names and stream rejection. Case lookup prefers exact spelling, otherwise
+  the smallest bytewise folded match; directory-name caches track inode and
+  nanosecond mtime/ctime and refresh after mutations/external changes.
+- Drive discovery, volume-root helpers and final-path formatting now accept
+  C: and Z:. Native object names use HarddiskVolume1/2 and can be reopened.
+  Existing synthetic volume data remains; final paths still report logical
+  names rather than resolving host symlink targets to a different DOS name.
+- The initial guest cwd is the exe's real directory by default. C:/Z:
+  translation now feeds executable reads, command line, current-directory
+  handles/parameters, application DLL search and PEB/LDR names together.
+  Prefix user/profile/temp defaults and --env overrides agree; host library
+  variables remain host-side. Existing directory/LDR storage bounds remain,
+  with long module names rejected instead of truncating their names.
+- Found and repaired a baseline gap: ShareAccess bits were validated but
+  conflicts were never enforced. Checks now use live opens and inode/device
+  identity across C:/Z:/symlink aliases, retain original sharing through
+  narrowed duplicates, exempt attribute-only opens, and reject conflicting
+  truncate/delete/replacement-rename operations without destroying data.
+  Sharing and byte-range locks remain per minwine process; independent
+  invocations/native opens do not yet share NT coordination (D97).
+- Conformance, benchmark and CLI fixtures own explicit disposable prefixes.
+  Existing cases keep logical C:\app/C:\work paths and explicit historical
+  environment overrides. Added `prefix_namespace` plus an application DLL;
+  only this new case's golden was generated under Wine 11.20. Volume checks
+  compare drive roots/name suffixes because Wine exposes this checkout's
+  Btrfs mount boundary; no machine-specific mount paths enter goldens.
+
+### Validation
+
+Evidence: `target/m8a/checkpoint-5-prefix/`: phase results/command logs,
+namespace and concurrent-invocation probes, Wine/ntsync output, metadata,
+implementation patch, source snapshot and SHA-256 manifest.
+
+- Host CI passed **445 tests**, fmt, clippy, lint/layering, strict API status
+  and freshness checks. Release CLI tests passed **28 tests**, including
+  full-status/fault checks and default/explicit prefix persistence.
+- Guest lint, release/debug DLL builds and import/export checks passed.
+  All **33 conformance cases passed with both DLL profiles** (**66 case/profile
+  executions**). All **32 preexisting goldens are unchanged**. The new
+  namespace golden is Wine-generated and passes under minwine.
+- Passed **1,000 repetitions each** of producer/consumer, TLS/thread
+  notifications and exit-with-running-threads (**3,000 executions**), plus
+  **100 namespace-case repetitions**, with debug DLLs.
+- Both live ntsync differential tests passed outside the filesystem sandbox,
+  without an unavailable-device skip.
+- Namespace probes passed four launches per DLL profile: an explicit prefix
+  with a C: app in a directory containing spaces, and a default HOME prefix
+  with an external Z: app, each run twice. They check persisted guest writes,
+  installed DLL/user-file retention, exact translated PEB/LDR/image/cwd names,
+  application DLL selection, drive enumeration/final-path formatting,
+  environment defaults/overrides, host-variable
+  exclusion, Z: reads, outside-prefix symlinks and alias sharing.
+- **Eight simultaneous independent invocations** initialized the same fresh
+  disposable prefix. All exited correctly; the three built DLLs matched the
+  build byte for byte, the user marker survived, and no temporary copies
+  remained. Unit tests also exercise concurrent initialization, existing case
+  variants, invalid host names, cache refresh and sharing failure semantics.
+- Benchmark protocol smoke passed with each DLL profile: **100,000 validated
+  queries per run**, using runner-owned prefixes. These are protocol checks,
+  not Wine/Proton comparisons or speed claims. API corpus reporting passed.
+
+**M8a remains incomplete.** No CRT work has begun.
+
 ## Still required
 
-Persistent prefixes/C:/Z:, RWX
-and instruction-cache semantics, remaining benchmark workloads, real pinned
+RWX and instruction-cache semantics, remaining benchmark workloads, real pinned
 Wine/Proton launch adapters and statistical/durable comparison reports,
 user-approved target-set v1, M10/M11 API target parsing, stress/fuzzing and the
 final documentation/CI audit also remain open.

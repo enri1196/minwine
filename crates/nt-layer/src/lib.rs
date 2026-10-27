@@ -38,7 +38,6 @@ pub mod files;
 pub mod handles;
 mod info;
 mod objects;
-pub mod policy;
 pub mod sync;
 pub mod threads;
 pub mod vfs;
@@ -46,7 +45,6 @@ pub mod waits;
 
 pub use diag::Diagnostics;
 pub use handles::{Access, FileObject, HandleTable, Object, StdStream};
-pub use policy::{AllowAll, Policy, Request};
 pub use vfs::{NtPath, Roots, Vfs};
 
 /// Identity of the calling guest thread, supplied by runtime/gateway thread
@@ -213,7 +211,6 @@ impl Blocking {
 pub struct NtLayer {
     handles: HandleTable,
     std_handles: [Handle; 3],
-    policy: Box<dyn Policy>,
     streams: Streams,
     vfs: Vfs,
     system: SystemInfo,
@@ -245,7 +242,7 @@ pub struct NtLayer {
 }
 
 impl NtLayer {
-    pub fn new(policy: Box<dyn Policy>, streams: Streams, vfs: Vfs, system: SystemInfo) -> Self {
+    pub fn new(streams: Streams, vfs: Vfs, system: SystemInfo) -> Self {
         let mut handles = HandleTable::new(HandleTable::DEFAULT_LIMIT);
         let std = [
             (StdStream::Stdin, acc::FILE_GENERIC_READ, STD_INPUT),
@@ -272,7 +269,6 @@ impl NtLayer {
         Self {
             handles,
             std_handles,
-            policy,
             streams,
             vfs,
             system,
@@ -396,7 +392,7 @@ impl NtLayer {
         }
     }
 
-    /// Run policy and the handler for one request, blocking in place if it
+    /// Run the handler for one request, blocking in place if it
     /// must (tests; the gateways use [`NtLayer::dispatch`]).
     pub fn handle(&mut self, ctx: &CallCtx, req: NtRequest) -> NtReply {
         match self.dispatch(ctx, req) {
@@ -409,14 +405,11 @@ impl NtLayer {
         }
     }
 
-    /// Run policy and the handler for one request. A call that must block
+    /// Run the handler for one request. A call that must block
     /// comes back as [`Handled::Block`], to run without the NT-layer lock.
     pub fn dispatch(&mut self, ctx: &CallCtx, req: NtRequest) -> Handled {
         if let NtRequest::CreateFile(cf) = req {
             return Handled::Reply(self.create_file(ctx, cf).unwrap_or_else(NtReply::Status));
-        }
-        if let Err(s) = self.policy.check(ctx, &Request::Call(&req)) {
-            return Handled::Reply(NtReply::Status(s));
         }
         let blocking = match &req {
             NtRequest::Wait { handles, all, timeout } => {
@@ -680,24 +673,19 @@ impl NtLayer {
     /// `NtQueryAttributesFile` and `NtQueryFullAttributesFile`.
     fn query_attributes(
         &mut self,
-        ctx: &CallCtx,
+        _ctx: &CallCtx,
         object: &nt_abi::ObjectAttributes,
         full: bool,
     ) -> Result<Vec<u8>, NtStatus> {
         let path = self.normalize(object)?;
-        self.policy.check(ctx, &Request::Open { path: &path, access: acc::FILE_READ_ATTRIBUTES, disposition: 1 })?;
         files::path_attributes(self, &path, full)
     }
 
     /// `NtDeleteFile`: open for delete, mark, close (Windows deletes on
     /// close too).
-    fn delete_file(&mut self, ctx: &CallCtx, object: &nt_abi::ObjectAttributes) -> Result<(), NtStatus> {
+    fn delete_file(&mut self, _ctx: &CallCtx, object: &nt_abi::ObjectAttributes) -> Result<(), NtStatus> {
         let path = self.normalize(object)?;
-        let NtPath::File { root, .. } = &path else { return Err(NtStatus::OBJECT_TYPE_MISMATCH) };
-        if !root.writable() {
-            return Err(NtStatus::ACCESS_DENIED);
-        }
-        self.policy.check(ctx, &Request::Open { path: &path, access: acc::DELETE, disposition: 1 })?;
+        let NtPath::File { .. } = &path else { return Err(NtStatus::OBJECT_TYPE_MISMATCH) };
         let mode = vfs::OpenMode {
             disposition: nt_types::file::disposition::FILE_OPEN,
             directory: false,
@@ -707,11 +695,16 @@ impl NtLayer {
             keep_name: true,
         };
         let opened = self.vfs.open(&path, &mode)?;
+        self.handles.check_sharing(
+            &opened.file.metadata().map_err(|_| NtStatus::ACCESS_DENIED)?,
+            acc::DELETE,
+            nt_types::file::share::VALID,
+        )?;
         let f = FileObject::new(opened.file, path, opened.is_dir, 0, opened.host);
         files::dispose(&f, nt_types::file::disposition_ex::DELETE)
     }
 
-    fn create_file(&mut self, ctx: &CallCtx, cf: CreateFile) -> Result<NtReply, NtStatus> {
+    fn create_file(&mut self, _ctx: &CallCtx, cf: CreateFile) -> Result<NtReply, NtStatus> {
         use nt_types::file::{FILE_ATTRIBUTE_VALID_FLAGS, OBJ_VALID_ATTRIBUTES, share};
         let o = cf.options;
         let sync = o & (opt::FILE_SYNCHRONOUS_IO_ALERT | opt::FILE_SYNCHRONOUS_IO_NONALERT);
@@ -743,18 +736,9 @@ impl NtLayer {
             return Err(NtStatus::PRIVILEGE_NOT_HELD);
         }
         let path = self.normalize(&cf.object)?;
-        let writable = match &path {
-            NtPath::File { root, .. } => root.writable(),
-            NtPath::NullDevice => true,
-        };
         if access & acc::MAXIMUM_ALLOWED != 0 {
-            access &= !acc::MAXIMUM_ALLOWED;
-            access |= if writable { acc::FILE_ALL_ACCESS } else { acc::FILE_GENERIC_READ | acc::FILE_GENERIC_EXECUTE };
+            access = (access & !acc::MAXIMUM_ALLOWED) | acc::FILE_ALL_ACCESS;
         }
-        if !writable && access & acc::MODIFYING != 0 {
-            return Err(NtStatus::ACCESS_DENIED);
-        }
-        self.policy.check(ctx, &Request::Open { path: &path, access, disposition: cf.disposition })?;
 
         let (object, information) = match path {
             NtPath::NullDevice => (Object::NullDevice, nt_types::file::created::FILE_OPENED),
@@ -768,6 +752,18 @@ impl NtLayer {
                     keep_name: access & acc::DELETE != 0,
                 };
                 let opened = self.vfs.open(&path, &mode)?;
+                // Vfs opens without truncating: a sharing failure must leave data intact.
+                self.handles.check_sharing(
+                    &opened.file.metadata().map_err(|_| NtStatus::ACCESS_DENIED)?,
+                    access,
+                    cf.share_access,
+                )?;
+                if matches!(
+                    opened.information,
+                    nt_types::file::created::FILE_SUPERSEDED | nt_types::file::created::FILE_OVERWRITTEN
+                ) {
+                    opened.file.set_len(0).map_err(|_| NtStatus::ACCESS_DENIED)?;
+                }
                 // The options FileModeInformation reports.
                 let kept = opt::FILE_WRITE_THROUGH
                     | opt::FILE_SEQUENTIAL_ONLY
@@ -777,6 +773,8 @@ impl NtLayer {
                     | opt::FILE_DELETE_ON_CLOSE;
                 let io = self.io_locks.for_file(&opened.file)?;
                 let mut object = FileObject::new(opened.file, path, opened.is_dir, o & kept, opened.host);
+                object.opened_access = access;
+                object.share_access = cf.share_access;
                 object.io = io;
                 if o & opt::FILE_DELETE_ON_CLOSE != 0 {
                     files::dispose(&object, nt_types::file::disposition_ex::DELETE)?;

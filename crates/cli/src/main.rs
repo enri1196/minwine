@@ -1,22 +1,26 @@
 //! `minwine`: run or inspect Windows x64 console programs.
 //!
+mod prefix;
+
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 const USAGE: &str = "\
 usage:
   minwine run [--env K=V]... [--keep]
-              [--work-dir DIR] [--system32 DIR] [--status-fd N] <app.exe> [args...]
+              [--prefix DIR] [--work-dir DIR] [--system32 DIR] [--status-fd N] <app.exe> [args...]
   minwine inspect <image>
   minwine --version
 
 --status-fd N reports one binary MWST v1
 terminal record on an inherited writable nonblocking pipe, fd >= 3.
 
-C:\\work is a fresh temporary directory, removed on exit unless --keep is
-given, or DIR with --work-dir (kept). C:\\Windows\\System32 is DIR with
---system32, by default ../guest/system32 next to this binary (the output of
-`cargo xtask guest-dlls`). C:\\app is the directory of app.exe.
+Prefixes persist at $HOME/.local/share/minwine/prefix, or --prefix DIR.
+C: maps to drive_c; Z: maps to /. The exe directory is the initial cwd.
+Missing built DLLs are installed into C:\\Windows\\System32; existing names
+are retained. --system32 DIR overrides that directory for development.
+--work-dir DIR maps C:\\work to DIR and selects it as cwd. --keep is a
+deprecated no-op; prefixes and given directories are always kept.
 
 run exits with the guest's exit code (its low 8 bits); otherwise
 exit codes: 0 ok, 1 error, 2 usage, 3 not implemented yet";
@@ -25,6 +29,7 @@ exit codes: 0 ok, 1 error, 2 usage, 3 not implemented yet";
 struct RunOpts {
     env: Vec<(String, String)>,
     keep: bool,
+    prefix: Option<PathBuf>,
     work_dir: Option<PathBuf>,
     system32: Option<PathBuf>,
     status_fd: Option<i32>,
@@ -53,6 +58,7 @@ fn parse_args(argv: &[String]) -> Result<Command, String> {
             let mut o = RunOpts {
                 env: Vec::new(),
                 keep: false,
+                prefix: None,
                 work_dir: None,
                 system32: None,
                 status_fd: None,
@@ -63,6 +69,12 @@ fn parse_args(argv: &[String]) -> Result<Command, String> {
                 let Some(a) = it.next() else { return Err("run: missing <app.exe>".into()) };
                 match a.as_str() {
                     "--keep" => o.keep = true,
+                    "--prefix" => {
+                        if o.prefix.is_some() {
+                            return Err("--prefix may only be specified once".into());
+                        }
+                        o.prefix = Some(PathBuf::from(it.next().ok_or("--prefix needs a directory")?));
+                    }
                     "--work-dir" => o.work_dir = Some(PathBuf::from(it.next().ok_or("--work-dir needs a directory")?)),
                     "--system32" => o.system32 = Some(PathBuf::from(it.next().ok_or("--system32 needs a directory")?)),
                     "--status-fd" => {
@@ -115,40 +127,17 @@ fn run(o: RunOpts) -> ExitCode {
         eprintln!("minwine: {}: not a file", o.exe.display());
         return ExitCode::FAILURE;
     }
-    let Some(file_name) = o.exe.file_name().and_then(|n| n.to_str()) else {
-        eprintln!("minwine: {}: the file name is not valid UTF-8", o.exe.display());
-        return ExitCode::FAILURE;
-    };
-    let app_dir = match o.exe.parent() {
-        Some(p) if !p.as_os_str().is_empty() => p.to_path_buf(),
-        _ => PathBuf::from("."),
-    };
-    let system32 = match o.system32.clone().or_else(default_system32) {
-        Some(d) => d,
-        None => {
-            eprintln!("minwine: cannot locate the guest DLLs; pass --system32 DIR");
-            return ExitCode::FAILURE;
-        }
-    };
-    let work = match WorkDir::new(o.work_dir.clone(), o.keep) {
-        Ok(w) => w,
+    let cfg = match configure(&o) {
+        Ok(cfg) => cfg,
         Err(e) => {
-            eprintln!("minwine: creating C:\\work: {e}");
+            eprintln!("minwine: {e}");
             return ExitCode::FAILURE;
         }
     };
-    let cfg = runtime::RunConfig {
-        file_name: file_name.to_string(),
-        args: o.args,
-        env: o.env,
-        app_dir,
-        system32,
-        work_dir: work.path.clone(),
-    };
+    if o.keep {
+        eprintln!("minwine: --keep is deprecated; prefixes always persist");
+    }
     let r = runtime::run(cfg);
-    // Remove the work directory before exiting (std::process::exit runs no
-    // destructors).
-    drop(work);
     match r {
         // The entry point returned or the guest exited: that is the exit
         // code. Linux keeps its low 8 bits, as the oracle records them.
@@ -181,48 +170,50 @@ fn default_system32() -> Option<PathBuf> {
     Some(exe.parent()?.parent()?.join("guest/system32"))
 }
 
-/// The host directory behind `C:\work`: a fresh temporary directory removed
-/// on drop unless kept, or one the user named (never removed).
-struct WorkDir {
-    path: PathBuf,
-    remove: bool,
+fn configure(o: &RunOpts) -> std::io::Result<runtime::RunConfig> {
+    let path = match &o.prefix {
+        Some(p) if !p.as_os_str().is_empty() => p.clone(),
+        Some(_) => return Err(std::io::Error::other("--prefix needs a nonempty directory")),
+        None => prefix::default_path(std::env::var_os("HOME").map(PathBuf::from))?,
+    };
+    let prefix = prefix::Prefix::new(&path, std::env::var("USER").ok().as_deref())?;
+    if o.system32.is_none()
+        && let Some(source) = default_system32()
+    {
+        prefix.install(&source)?;
+    }
+    let exe = o.exe.canonicalize()?;
+    let app = exe.parent().ok_or_else(|| std::io::Error::other("exe has no directory"))?;
+    let image_path = prefix.dos_path(&exe)?;
+    let current_directory = match &o.work_dir {
+        Some(dir) if dir.is_dir() => r"C:\work\".to_string(),
+        Some(_) => return Err(std::io::Error::other("--work-dir must name an existing directory")),
+        None => format!("{}\\", prefix.dos_path(app)?.trim_end_matches('\\')),
+    };
+    let mut env = loader_environment(&prefix.user);
+    env.extend(o.env.iter().cloned());
+    Ok(runtime::RunConfig {
+        image_path,
+        current_directory,
+        args: o.args.clone(),
+        env,
+        drive_c: prefix.drive_c,
+        system32: o.system32.clone(),
+        work_dir: o.work_dir.clone(),
+    })
 }
 
-impl WorkDir {
-    fn new(given: Option<PathBuf>, keep: bool) -> std::io::Result<WorkDir> {
-        if let Some(path) = given {
-            if !path.is_dir() {
-                return Err(std::io::Error::other(format!("{} is not a directory", path.display())));
-            }
-            return Ok(WorkDir { path, remove: false });
-        }
-        let base = std::env::temp_dir();
-        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
-        for i in 0..100u32 {
-            let path = base.join(format!("minwine-work-{}-{nanos:x}-{i}", std::process::id()));
-            match std::fs::create_dir(&path) {
-                Ok(()) => {
-                    if keep {
-                        eprintln!("minwine: C:\\work is {}", path.display());
-                    }
-                    return Ok(WorkDir { path, remove: !keep });
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-                Err(e) => return Err(e),
-            }
-        }
-        Err(std::io::Error::other("no free temporary directory name"))
-    }
-}
-
-impl Drop for WorkDir {
-    fn drop(&mut self) {
-        if self.remove {
-            // remove_dir_all does not follow symlinks the guest may have
-            // left behind.
-            let _ = std::fs::remove_dir_all(&self.path);
-        }
-    }
+fn loader_environment(user: &str) -> Vec<(String, String)> {
+    let profile = format!(r"C:\Users\{user}");
+    let temp = format!(r"{profile}\AppData\Local\Temp");
+    vec![
+        ("USERNAME".into(), user.into()),
+        ("USERPROFILE".into(), profile),
+        ("TEMP".into(), temp.clone()),
+        ("TMP".into(), temp),
+        ("ProgramData".into(), r"C:\ProgramData".into()),
+        ("ProgramFiles".into(), r"C:\Program Files".into()),
+    ]
 }
 
 fn main() -> ExitCode {
@@ -273,25 +264,12 @@ mod tests {
 
     #[test]
     fn directories() {
-        let Command::Run(o) = p(&["run", "--work-dir", "/w", "--system32", "/s", "a.exe"]).unwrap() else { panic!() };
+        let Command::Run(o) = p(&["run", "--prefix", "/p", "--work-dir", "/w", "--system32", "/s", "a.exe"]).unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(o.prefix, Some(PathBuf::from("/p")));
         assert_eq!((o.work_dir, o.system32), (Some(PathBuf::from("/w")), Some(PathBuf::from("/s"))));
-    }
-
-    #[test]
-    fn temporary_work_dirs_are_removed_unless_kept() {
-        let w = WorkDir::new(None, false).unwrap();
-        let path = w.path.clone();
-        std::fs::write(path.join("f"), b"x").unwrap();
-        drop(w);
-        assert!(!path.exists());
-        let w = WorkDir::new(None, true).unwrap();
-        let path = w.path.clone();
-        drop(w);
-        assert!(path.is_dir());
-        std::fs::remove_dir_all(&path).unwrap();
-        let given = WorkDir::new(Some(std::env::temp_dir()), false).unwrap();
-        assert!(!given.remove);
-        assert!(WorkDir::new(Some(PathBuf::from("/nonexistent/minwine")), false).is_err());
     }
 
     #[test]
@@ -316,6 +294,8 @@ mod tests {
         assert!(p(&["run", "--bogus", "a.exe"]).is_err());
         assert!(p(&["run", "--env", "noequals", "a.exe"]).is_err());
         assert!(p(&["run", "--work-dir"]).is_err());
+        assert!(p(&["run", "--prefix"]).is_err());
+        assert!(p(&["run", "--prefix", "a", "--prefix", "b", "x.exe"]).is_err());
         assert!(p(&["run", "--system32"]).is_err());
         assert!(p(&["inspect"]).is_err());
         assert!(p(&["frobnicate"]).is_err());

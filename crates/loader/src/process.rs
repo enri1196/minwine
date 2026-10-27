@@ -27,22 +27,23 @@ pub const MAX_COMMAND_LINE: usize = 32766;
 /// Bound on the environment block, in bytes.
 pub const MAX_ENVIRONMENT: usize = 1 << 20;
 
-/// The fixed environment of plan §4.4. The host environment is never passed
-/// through. [`environment`] adds `NUMBER_OF_PROCESSORS`, and `--env K=V`
-/// adds to or replaces these.
-pub const BASE_ENVIRONMENT: [(&str, &str); 13] = [
+/// Prefix defaults for the fallback user minwine. The CLI supplies the
+/// selected prefix user; --env overrides come last. Host variables stay host-side.
+pub const BASE_ENVIRONMENT: [(&str, &str); 15] = [
     ("COMPUTERNAME", "MINWINE"),
     ("OS", "Windows_NT"),
     ("PATH", r"C:\Windows\System32;C:\Windows"),
     ("PATHEXT", ".COM;.EXE;.BAT;.CMD"),
     ("PROCESSOR_ARCHITECTURE", "AMD64"),
+    ("ProgramData", r"C:\ProgramData"),
+    ("ProgramFiles", r"C:\Program Files"),
     ("SystemDrive", "C:"),
     ("SystemRoot", SYSTEM_ROOT),
-    ("TEMP", r"C:\work"),
-    ("TMP", r"C:\work"),
+    ("TEMP", r"C:\Users\minwine\AppData\Local\Temp"),
+    ("TMP", r"C:\Users\minwine\AppData\Local\Temp"),
     ("USERDOMAIN", "MINWINE"),
     ("USERNAME", "minwine"),
-    ("USERPROFILE", r"C:\work"),
+    ("USERPROFILE", r"C:\Users\minwine"),
     ("windir", SYSTEM_ROOT),
 ];
 

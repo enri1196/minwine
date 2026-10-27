@@ -276,8 +276,8 @@ remote-memory adapter and legacy CLI/tooling switches; `minwine run app.exe`
 now uses the sole in-process path. Public syscall numbers remain stable.
 The common benchmark manifest/protocol smoke scaffold exists (D91), but
 Wine/Proton pinning, launch adapters and comparisons remain open. Persistent
-prefixes/C:/Z:, RWX/cache semantics, the approved target set, API target
-parsing and final fuzz/documentation/CI audit still prevent M8a closeout.
+prefixes and C:/Z: are implemented in D97. RWX/cache semantics, the approved
+target set, API target parsing and final fuzz/documentation/CI audit still prevent M8a closeout.
 
 - Remove the ring gateway, the guest child, `minwine __guest`, the bootstrap area, `--gateway`, `--unsandboxed` and the both-gateway conformance mode. `minwine run app.exe` runs the program in one process.
 - Turn the broker into the in-process NT layer (rename the crate), drop `ProcessVmMemory` for direct guest memory with fault recovery (§4.3), and drop the `openat2` confinement for the prefix namespace (§4.4).

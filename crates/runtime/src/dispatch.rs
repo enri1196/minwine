@@ -421,10 +421,11 @@ impl<H: Host> Runtime<H> {
 
     /// Load ntdll, then the exe from `bytes` with its imports. Returns the
     /// exe's image and base.
-    pub fn load_process_modules(&self, file_name: &str, bytes: &[u8]) -> Result<(Image, u64), RunError> {
+    pub fn load_process_modules(&self, image_path: &str, bytes: &[u8]) -> Result<(Image, u64), RunError> {
         self.with_modules(|m, env| {
+            m.set_application_path(image_path)?;
             m.load_dll(env, "ntdll.dll", "")?;
-            m.load_exe(env, file_name, bytes)
+            m.load_exe(env, image_path, bytes)
         })
     }
 

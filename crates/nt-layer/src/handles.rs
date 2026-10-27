@@ -79,6 +79,9 @@ pub struct HostName {
 #[derive(Debug)]
 pub struct FileObject {
     pub file: File,
+    /// Original open rights and sharing survive narrowed duplicate handles.
+    pub opened_access: u32,
+    pub share_access: u32,
     /// Serialize synchronous data operations without holding the NT-layer lock.
     pub io: Arc<Mutex<()>>,
     /// The normalized path it was opened by (renames update it): the base
@@ -103,6 +106,8 @@ impl FileObject {
     pub fn new(file: File, path: NtPath, is_dir: bool, mode: u32, host: Option<HostName>) -> Self {
         FileObject {
             file,
+            opened_access: 0,
+            share_access: nt_types::file::share::VALID,
             io: Arc::new(Mutex::new(())),
             path: Mutex::new(path),
             is_dir,
@@ -241,6 +246,33 @@ impl HandleTable {
     /// when deciding whether a close releases the object's byte-range locks.
     pub fn contains_file(&self, file: &Arc<FileObject>) -> bool {
         self.slots.iter().flatten().any(|e| matches!(&e.object, Object::File(f) if Arc::ptr_eq(f, file)))
+    }
+
+    /// Check both directions against live opens, across DOS and symlink aliases.
+    pub fn check_sharing(&self, meta: &std::fs::Metadata, access: u32, share: u32) -> Result<(), NtStatus> {
+        use nt_types::file::{access as a, share as s};
+        let needs = |access: u32| {
+            (u32::from(access & (a::FILE_READ_DATA | a::FILE_EXECUTE) != 0) * s::READ)
+                | (u32::from(access & (a::FILE_WRITE_DATA | a::FILE_APPEND_DATA) != 0) * s::WRITE)
+                | (u32::from(access & a::DELETE != 0) * s::DELETE)
+        };
+        // Attribute-only opens do not participate in data/delete sharing.
+        if needs(access) == 0 {
+            return Ok(());
+        }
+        for entry in self.slots.iter().flatten() {
+            let Object::File(f) = &entry.object else { continue };
+            if needs(f.opened_access) == 0 {
+                continue;
+            }
+            let m = f.file.metadata().map_err(|_| NtStatus::ACCESS_DENIED)?;
+            if (meta.dev(), meta.ino()) == (m.dev(), m.ino())
+                && (needs(access) & !f.share_access != 0 || needs(f.opened_access) & !share != 0)
+            {
+                return Err(NtStatus::SHARING_VIOLATION);
+            }
+        }
+        Ok(())
     }
 
     pub fn len(&self) -> usize {

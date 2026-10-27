@@ -1,0 +1,23 @@
+absolute image name yes
+PEB image matches module yes
+LDR image matches module yes
+command line names image yes
+cwd handle and path usable yes
+relative DOS path uses cwd yes
+application DLL selected yes
+DLL full name uses app directory yes
+system DLL full name yes
+Z host file yes
+logical drives include C and Z yes
+drive string sizes yes
+drive strings include Z yes
+Z drive type yes
+Z volume paths yes
+Z volume can be queried yes
+Z final DOS path yes
+Z final wide path yes
+Z final path without volume yes
+symlink outside prefix yes
+sharing follows Z and symlink aliases yes
+persistent state yes
+C drive write yes

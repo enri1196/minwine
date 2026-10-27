@@ -181,7 +181,9 @@ fn ntdll_is_required() {
     let empty = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("system32-empty");
     std::fs::create_dir_all(&empty).unwrap();
     let o = Command::new(env!("CARGO_BIN_EXE_minwine"))
-        .args(["run", "--system32"])
+        .args(["run", "--prefix"])
+        .arg(common::test_prefix())
+        .arg("--system32")
         .arg(&empty)
         .arg(fixture("min.exe"))
         .output()
@@ -191,7 +193,7 @@ fn ntdll_is_required() {
 }
 
 #[test]
-fn the_work_directory_is_temporary_unless_given() {
+fn explicit_work_directory_and_persistent_prefix_are_kept() {
     let work = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("work-given");
     let _ = std::fs::remove_dir_all(&work);
     std::fs::create_dir_all(&work).unwrap();
@@ -201,9 +203,8 @@ fn the_work_directory_is_temporary_unless_given() {
     assert!(work.join("kept.txt").is_file(), "a given work directory is left alone");
     let o = minwine().arg("--keep").arg(fixture("min.exe")).output().unwrap();
     let e = stderr(&o);
-    let kept = e.lines().find_map(|l| l.strip_prefix("minwine: C:\\work is ")).expect("--keep names the directory");
-    assert!(std::path::Path::new(kept).is_dir());
-    std::fs::remove_dir_all(kept).unwrap();
+    assert!(e.contains("--keep is deprecated; prefixes always persist"));
+    assert!(common::test_prefix().join("drive_c").is_dir());
 }
 
 #[test]
@@ -233,4 +234,36 @@ fn the_guest_runs_in_this_process_and_host_signals_keep_their_identity() {
     }
     assert!(Command::new("kill").args(["-TERM", &pid.to_string()]).status().unwrap().success());
     assert_eq!(child.0.wait().unwrap().signal(), Some(15));
+}
+
+#[test]
+fn default_prefix_persists_and_explicit_prefix_needs_no_home() {
+    let home = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("prefix-home");
+    let drive = home.join(".local/share/minwine/prefix/drive_c");
+    std::fs::create_dir_all(drive.join("Windows/System32")).unwrap();
+    std::fs::copy(fixture("ntdll_min.dll"), drive.join("Windows/System32/ntdll.dll")).unwrap();
+    let marker = drive.join("retained.txt");
+    std::fs::write(&marker, b"keep").unwrap();
+    for _ in 0..2 {
+        let o = Command::new(env!("CARGO_BIN_EXE_minwine"))
+            .env("HOME", &home)
+            .env("USER", "fixture")
+            .args(["run"])
+            .arg(fixture("min.exe"))
+            .output()
+            .unwrap();
+        assert_eq!(o.status.code(), Some(16), "{}", stderr(&o));
+        assert_eq!(std::fs::read(&marker).unwrap(), b"keep");
+    }
+    let o = minwine().env_remove("HOME").arg(fixture("min.exe")).output().unwrap();
+    assert_eq!(o.status.code(), Some(16), "{}", stderr(&o));
+    let o = Command::new(env!("CARGO_BIN_EXE_minwine"))
+        .env_remove("HOME")
+        .args(["run", "--system32"])
+        .arg(common::system32())
+        .arg(fixture("min.exe"))
+        .output()
+        .unwrap();
+    assert_eq!(o.status.code(), Some(1));
+    assert!(stderr(&o).contains("cannot resolve HOME; pass --prefix"));
 }

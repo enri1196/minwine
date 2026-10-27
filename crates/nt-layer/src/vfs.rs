@@ -1,37 +1,17 @@
-//! The virtual file system (plan §4.4).
-//!
-//! Namespace:
-//!
-//! | NT path | host | access |
-//! |---|---|---|
-//! | `\??\C:\Windows\System32\` | `target/guest/system32/` (configurable) | read-only |
-//! | `\??\C:\app\` | the directory containing the exe | read-only |
-//! | `\??\C:\work\` | the per-run work directory | read-write |
-//! | `\??\NUL`, `\Device\Null` | the null device | read-write |
-//!
-//! There is no console (M4): `\??\CON`, `CONIN$` and `CONOUT$` are
-//! `STATUS_INVALID_HANDLE`, as for a Windows process without one. The other
-//! DOS devices (`PRN`, `AUX`, `COM1`-`COM9`, `LPT1`-`LPT9`) are not there:
-//! `STATUS_OBJECT_NAME_NOT_FOUND`, as are other names directly in `C:\` or
-//! `C:\Windows\`. Everything else is `STATUS_OBJECT_PATH_NOT_FOUND`. `\DosDevices\` and `\GLOBAL??\` are
-//! accepted as spellings of `\??\`.
-//!
-//! [`normalize`] turns a guest name into an [`NtPath`] without touching the
-//! host, and policy runs on that. [`Vfs::open`] then walks the host
-//! directories one component at a time with `sys::fs::open_beneath`
-//! (`openat2` with `RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS |
-//! RESOLVE_NO_MAGICLINKS`, plan §8 invariant 9), matching names
-//! case-insensitively. Host paths are never built from strings: each step
-//! opens one validated component relative to the previous directory's fd.
+//! C: maps to the persistent prefix drive_c; Z: maps to the host root.
+//! Descriptor-relative operations follow ordinary host symlinks (D97).
 
+use std::collections::HashMap;
 use std::fmt;
 use std::fs::File;
 use std::io;
 use std::os::fd::{AsFd, OwnedFd};
+use std::os::unix::fs::MetadataExt;
 use std::path::Path;
+use std::sync::Mutex;
 
 use nt_types::NtStatus;
-use sys::fs::flags::{O_CREAT, O_DIRECTORY, O_EXCL, O_NONBLOCK, O_RDONLY, O_RDWR, O_TRUNC, O_WRONLY};
+use sys::fs::flags::{O_CREAT, O_DIRECTORY, O_EXCL, O_NONBLOCK, O_RDONLY, O_RDWR, O_WRONLY};
 
 use crate::handles::{DirEntry, HostName};
 
@@ -44,26 +24,27 @@ pub const MAX_COMPONENT: usize = 255;
 /// A top-level directory of the namespace.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Root {
-    System32,
-    App,
-    Work,
+    C,
+    Z,
 }
 
 impl Root {
-    pub fn writable(self) -> bool {
-        self == Root::Work
+    pub fn device_prefix(self) -> &'static str {
+        match self {
+            Root::C => r"\Device\HarddiskVolume1",
+            Root::Z => r"\Device\HarddiskVolume2",
+        }
     }
 
     fn prefix(self) -> &'static str {
         match self {
-            Root::System32 => r"\??\C:\Windows\System32",
-            Root::App => r"\??\C:\app",
-            Root::Work => r"\??\C:\work",
+            Root::C => r"\??\C:",
+            Root::Z => r"\??\Z:",
         }
     }
 }
 
-/// A normalized NT path: what policy sees (plan §4.4).
+/// A normalized NT path: used for NT file semantics (plan §4.4).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum NtPath {
     /// A file or directory under one of the roots. `components` are
@@ -78,6 +59,9 @@ impl fmt::Display for NtPath {
         match self {
             NtPath::File { root, components, .. } => {
                 f.write_str(root.prefix())?;
+                if components.is_empty() {
+                    f.write_str("\\")?;
+                }
                 for c in components {
                     write!(f, "\\{c}")?;
                 }
@@ -152,6 +136,15 @@ pub fn normalize_absolute(name: &str) -> Result<NtPath, NtStatus> {
         return Err(NtStatus::OBJECT_PATH_SYNTAX_BAD);
     }
     let lower = name.to_ascii_lowercase();
+    for root in [Root::C, Root::Z] {
+        let device = root.device_prefix();
+        if lower.starts_with(&device.to_ascii_lowercase()) {
+            let suffix = &name[device.len()..];
+            if suffix.is_empty() || suffix.starts_with('\\') {
+                return normalize_absolute(&format!("{}{suffix}", root.prefix()));
+            }
+        }
+    }
     if lower == r"\device\null" {
         return Ok(NtPath::NullDevice);
     }
@@ -173,22 +166,12 @@ pub fn normalize_absolute(name: &str) -> Result<NtPath, NtStatus> {
         "CON" | "CONIN$" | "CONOUT$" if rest.is_none() => return Err(NtStatus::INVALID_HANDLE),
         "PRN" | "AUX" if rest.is_none() => return Err(NtStatus::OBJECT_NAME_NOT_FOUND),
         _ if rest.is_none() && (numbered("COM") || numbered("LPT")) => return Err(NtStatus::OBJECT_NAME_NOT_FOUND),
-        "C:" => {}
+        "C:" | "Z:" => {}
         _ => return Err(NtStatus::OBJECT_PATH_NOT_FOUND),
     }
     let (parts, trailing) = components(rest.unwrap_or(""))?;
-    let (root, skip) = match parts.as_slice() {
-        [w, s, ..] if eq_fold(w, "Windows") && eq_fold(s, "System32") => (Root::System32, 2),
-        [a, ..] if eq_fold(a, "app") => (Root::App, 1),
-        [w, ..] if eq_fold(w, "work") => (Root::Work, 1),
-        // A missing name in C:\ or C:\Windows, which exist, is a missing
-        // name; anything deeper is a missing path.
-        [w] if eq_fold(w, "Windows") => return Err(NtStatus::OBJECT_PATH_NOT_FOUND),
-        [_] => return Err(NtStatus::OBJECT_NAME_NOT_FOUND),
-        [w, _] if eq_fold(w, "Windows") => return Err(NtStatus::OBJECT_NAME_NOT_FOUND),
-        _ => return Err(NtStatus::OBJECT_PATH_NOT_FOUND),
-    };
-    Ok(NtPath::File { root, components: parts[skip..].to_vec(), trailing_separator: trailing })
+    let root = if upper == "C:" { Root::C } else { Root::Z };
+    Ok(NtPath::File { root, components: parts, trailing_separator: trailing })
 }
 
 /// Normalize a name relative to the directory at `base`.
@@ -245,23 +228,31 @@ fn windows_name(raw: &[u8]) -> Option<String> {
 /// The host side of the namespace: one directory descriptor per root.
 #[derive(Debug)]
 pub struct Vfs {
-    system32: File,
-    app: File,
-    work: File,
+    drive_c: File,
+    host: File,
+    system32: Option<File>,
+    work: Option<File>,
+    names: Mutex<HashMap<(u64, u64), NameCache>>,
 }
 
-/// Where the roots are on the host, configured by the CLI.
+#[derive(Debug)]
+struct NameCache {
+    stamp: (i64, i64, i64, i64),
+    names: Vec<Vec<u8>>,
+}
+
+/// Prefix drive and explicit development overlays. No implicit app mount.
 #[derive(Clone, Debug)]
 pub struct Roots<'a> {
-    pub system32: &'a Path,
-    pub app: &'a Path,
-    pub work: &'a Path,
+    pub drive_c: &'a Path,
+    pub system32: Option<&'a Path>,
+    pub work: Option<&'a Path>,
 }
 
 fn host_status(e: &io::Error, missing: NtStatus) -> NtStatus {
     match e.raw_os_error() {
         Some(sys::fs::ENOENT) | Some(sys::fs::ENOTDIR) => missing,
-        // A host symlink, or anything that would leave the root.
+        // Host permissions and symlink loops.
         Some(sys::fs::ELOOP) | Some(sys::fs::EXDEV) | Some(sys::fs::EACCES) => NtStatus::ACCESS_DENIED,
         Some(sys::fs::EEXIST) => NtStatus::OBJECT_NAME_COLLISION,
         Some(sys::fs::ENOTEMPTY) => NtStatus::DIRECTORY_NOT_EMPTY,
@@ -283,37 +274,64 @@ impl Vfs {
             }
             Ok(f)
         };
-        Ok(Vfs { system32: dir(roots.system32)?, app: dir(roots.app)?, work: dir(roots.work)? })
-    }
-
-    fn root(&self, r: Root) -> &File {
-        match r {
-            Root::System32 => &self.system32,
-            Root::App => &self.app,
-            Root::Work => &self.work,
-        }
+        Ok(Vfs {
+            drive_c: dir(roots.drive_c)?,
+            host: dir(Path::new("/"))?,
+            system32: roots.system32.map(dir).transpose()?,
+            work: roots.work.map(dir).transpose()?,
+            names: Mutex::new(HashMap::new()),
+        })
     }
 
     /// The host name of `want` in `dir`: the exact name if it exists,
     /// otherwise the smallest case-insensitive match, otherwise `None`.
-    fn find(dir: &File, want: &str) -> Result<Option<Vec<u8>>, NtStatus> {
-        match sys::fs::open_beneath(dir.as_fd(), want.as_bytes(), O_RDONLY | O_NONBLOCK, 0) {
+    fn find(&self, dir: &File, want: &str) -> Result<Option<Vec<u8>>, NtStatus> {
+        match sys::fs::open_at(dir.as_fd(), want.as_bytes(), sys::fs::flags::O_PATH, 0) {
             Ok(_) => return Ok(Some(want.as_bytes().to_vec())),
             Err(e) if e.raw_os_error() == Some(sys::fs::ENOENT) => {}
-            // It exists but cannot be opened read-only (a symlink, or no
-            // permission): let the real open report it.
+            // Let the actual open report host permissions or symlink loops.
             Err(_) => return Ok(Some(want.as_bytes().to_vec())),
         }
-        let names = sys::fs::list_dir(dir.as_fd()).map_err(|e| host_status(&e, NtStatus::OBJECT_PATH_NOT_FOUND))?;
-        Ok(names.into_iter().filter(|n| std::str::from_utf8(n).is_ok_and(|n| eq_fold(n, want))).min())
+        let meta = dir.metadata().map_err(|_| NtStatus::ACCESS_DENIED)?;
+        let key = (meta.dev(), meta.ino());
+        let stamp = (meta.mtime(), meta.mtime_nsec(), meta.ctime(), meta.ctime_nsec());
+        let mut cache = self.names.lock().unwrap_or_else(|p| p.into_inner());
+        if cache.get(&key).is_none_or(|c| c.stamp != stamp) {
+            let names = sys::fs::list_dir(dir.as_fd()).map_err(|e| host_status(&e, NtStatus::OBJECT_PATH_NOT_FOUND))?;
+            if names.len() > MAX_LISTING {
+                return Err(NtStatus::INSUFFICIENT_RESOURCES);
+            }
+            if cache.len() >= 1024 {
+                cache.clear();
+            }
+            cache.insert(key, NameCache { stamp, names });
+        }
+        Ok(cache[&key].names.iter().filter(|n| std::str::from_utf8(n).is_ok_and(|n| eq_fold(n, want))).min().cloned())
+    }
+
+    fn base(&self, root: Root, components: &[String]) -> (&File, usize) {
+        match (root, components) {
+            (Root::C, [w, s, ..]) if eq_fold(w, "Windows") && eq_fold(s, "System32") && self.system32.is_some() => {
+                (self.system32.as_ref().unwrap(), 2)
+            }
+            (Root::C, [w, ..]) if eq_fold(w, "work") && self.work.is_some() => (self.work.as_ref().unwrap(), 1),
+            (Root::C, _) => (&self.drive_c, 0),
+            (Root::Z, _) => (&self.host, 0),
+        }
+    }
+
+    fn overlay_root(&self, root: Root, components: &[String]) -> bool {
+        let (_, skip) = self.base(root, components);
+        skip > 0 && skip == components.len()
     }
 
     /// Open the directory at `components` under `root`.
     fn walk(&self, root: Root, components: &[String]) -> Result<File, NtStatus> {
-        let mut dir = self.root(root).try_clone().map_err(|_| NtStatus::INSUFFICIENT_RESOURCES)?;
-        for c in components {
-            let name = Self::find(&dir, c)?.ok_or(NtStatus::OBJECT_PATH_NOT_FOUND)?;
-            let fd = sys::fs::open_beneath(dir.as_fd(), &name, O_RDONLY | O_DIRECTORY, 0)
+        let (base, skip) = self.base(root, components);
+        let mut dir = base.try_clone().map_err(|_| NtStatus::INSUFFICIENT_RESOURCES)?;
+        for c in &components[skip..] {
+            let name = self.find(&dir, c)?.ok_or(NtStatus::OBJECT_PATH_NOT_FOUND)?;
+            let fd = sys::fs::open_at(dir.as_fd(), &name, O_RDONLY | O_DIRECTORY, 0)
                 .map_err(|e| host_status(&e, NtStatus::OBJECT_PATH_NOT_FOUND))?;
             dir = File::from(fd);
         }
@@ -336,8 +354,12 @@ impl Vfs {
             return Err(NtStatus::INVALID_PARAMETER);
         }
         let creates = matches!(mode.disposition, FILE_SUPERSEDE | FILE_CREATE | FILE_OPEN_IF | FILE_OVERWRITE_IF);
+        if creates {
+            self.names.lock().unwrap_or_else(|p| p.into_inner()).clear();
+        }
 
-        let Some((last, parents)) = components.split_last() else {
+        let overlay_root = self.overlay_root(*root, components);
+        let Some((last, parents)) = components.split_last().filter(|_| !overlay_root) else {
             // The root directory itself.
             if mode.non_directory {
                 return Err(NtStatus::FILE_IS_A_DIRECTORY);
@@ -347,11 +369,11 @@ impl Vfs {
                 FILE_CREATE => return Err(NtStatus::OBJECT_NAME_COLLISION),
                 _ => return Err(NtStatus::FILE_IS_A_DIRECTORY),
             }
-            let file = self.walk(*root, &[])?;
+            let file = self.walk(*root, components)?;
             return Ok(Opened { file, is_dir: true, information: FILE_OPENED, host: None });
         };
         let parent = self.walk(*root, parents)?;
-        let existing = Self::find(&parent, last)?;
+        let existing = self.find(&parent, last)?;
         let keep = |parent: &File, name: &[u8]| -> Option<HostName> {
             mode.keep_name
                 .then(|| parent.try_clone().ok().map(|p| HostName { parent: p, name: name.to_vec() }))
@@ -361,20 +383,17 @@ impl Vfs {
             if !creates {
                 return Err(NtStatus::OBJECT_NAME_NOT_FOUND);
             }
-            if !root.writable() {
-                return Err(NtStatus::ACCESS_DENIED);
-            }
             let name = last.as_bytes();
             if directory {
                 sys::fs::mkdir_in(parent.as_fd(), name, 0o777)
                     .map_err(|e| host_status(&e, NtStatus::OBJECT_PATH_NOT_FOUND))?;
-                let fd = sys::fs::open_beneath(parent.as_fd(), name, O_RDONLY | O_DIRECTORY, 0)
+                let fd = sys::fs::open_at(parent.as_fd(), name, O_RDONLY | O_DIRECTORY, 0)
                     .map_err(|e| host_status(&e, NtStatus::OBJECT_NAME_NOT_FOUND))?;
                 let host = keep(&parent, name);
                 return Ok(Opened { file: File::from(fd), is_dir: true, information: FILE_CREATED, host });
             }
             let flags = O_CREAT | O_EXCL | O_NONBLOCK | if mode.read { O_RDWR } else { O_WRONLY };
-            let fd = sys::fs::open_beneath(parent.as_fd(), name, flags, 0o666)
+            let fd = sys::fs::open_at(parent.as_fd(), name, flags, 0o666)
                 .map_err(|e| host_status(&e, NtStatus::OBJECT_NAME_NOT_FOUND))?;
             let host = keep(&parent, name);
             return Ok(Opened { file: File::from(fd), is_dir: false, information: FILE_CREATED, host });
@@ -385,8 +404,24 @@ impl Vfs {
         }
         // Open read-only first to learn what it is, without blocking on a
         // FIFO and without truncating a directory.
-        let probe = sys::fs::open_beneath(parent.as_fd(), &host_name, O_RDONLY | O_NONBLOCK, 0)
-            .map_err(|e| host_status(&e, NtStatus::OBJECT_NAME_NOT_FOUND))?;
+        let probe = match sys::fs::open_at(parent.as_fd(), &host_name, O_RDONLY | O_NONBLOCK, 0) {
+            Ok(fd) => fd,
+            // Follow a dangling host symlink for OPEN_IF/OVERWRITE_IF,
+            // just as ordinary openat(O_CREAT) does. FILE_CREATE already
+            // returned a collision for the existing symlink above.
+            Err(e) if e.raw_os_error() == Some(sys::fs::ENOENT) && creates && !directory => {
+                let flags = O_CREAT | O_NONBLOCK | if mode.read { O_RDWR } else { O_WRONLY };
+                let fd = sys::fs::open_at(parent.as_fd(), &host_name, flags, 0o666)
+                    .map_err(|e| host_status(&e, NtStatus::OBJECT_NAME_NOT_FOUND))?;
+                let file = File::from(fd);
+                if !file.metadata().map_err(|_| NtStatus::ACCESS_DENIED)?.is_file() {
+                    return Err(NtStatus::ACCESS_DENIED);
+                }
+                let host = keep(&parent, &host_name);
+                return Ok(Opened { file, is_dir: false, information: FILE_CREATED, host });
+            }
+            Err(e) => return Err(host_status(&e, NtStatus::OBJECT_NAME_NOT_FOUND)),
+        };
         let kind = File::from(probe).metadata().map_err(|_| NtStatus::ACCESS_DENIED)?.file_type();
         if kind.is_dir() {
             if mode.non_directory {
@@ -395,7 +430,7 @@ impl Vfs {
             if truncates {
                 return Err(NtStatus::FILE_IS_A_DIRECTORY);
             }
-            let fd = sys::fs::open_beneath(parent.as_fd(), &host_name, O_RDONLY | O_DIRECTORY, 0)
+            let fd = sys::fs::open_at(parent.as_fd(), &host_name, O_RDONLY | O_DIRECTORY, 0)
                 .map_err(|e| host_status(&e, NtStatus::OBJECT_NAME_NOT_FOUND))?;
             let host = keep(&parent, &host_name);
             return Ok(Opened { file: File::from(fd), is_dir: true, information: FILE_OPENED, host });
@@ -406,16 +441,14 @@ impl Vfs {
         if directory {
             return Err(if *trailing_separator { NtStatus::OBJECT_NAME_INVALID } else { NtStatus::NOT_A_DIRECTORY });
         }
-        if (mode.write || truncates) && !root.writable() {
-            return Err(NtStatus::ACCESS_DENIED);
-        }
         let access = match (mode.read, mode.write || truncates) {
             (_, false) => O_RDONLY,
             (false, true) => O_WRONLY,
             (true, true) => O_RDWR,
         };
-        let flags = access | O_NONBLOCK | if truncates { O_TRUNC } else { 0 };
-        let fd: OwnedFd = sys::fs::open_beneath(parent.as_fd(), &host_name, flags, 0)
+        // The NT layer checks sharing before applying the truncation.
+        let flags = access | O_NONBLOCK;
+        let fd: OwnedFd = sys::fs::open_at(parent.as_fd(), &host_name, flags, 0)
             .map_err(|e| host_status(&e, NtStatus::OBJECT_NAME_NOT_FOUND))?;
         let file = File::from(fd);
         // The name may have been replaced by something else in between.
@@ -437,11 +470,11 @@ impl Vfs {
         let NtPath::File { root, components, trailing_separator } = path else {
             return Err(NtStatus::OBJECT_TYPE_MISMATCH);
         };
-        let Some((last, parents)) = components.split_last() else {
-            return self.walk(*root, &[])?.metadata().map_err(|_| NtStatus::ACCESS_DENIED);
+        let Some((last, parents)) = components.split_last().filter(|_| !self.overlay_root(*root, components)) else {
+            return self.walk(*root, components)?.metadata().map_err(|_| NtStatus::ACCESS_DENIED);
         };
         let parent = self.walk(*root, parents)?;
-        let name = Self::find(&parent, last)?.ok_or(NtStatus::OBJECT_NAME_NOT_FOUND)?;
+        let name = self.find(&parent, last)?.ok_or(NtStatus::OBJECT_NAME_NOT_FOUND)?;
         let m =
             sys::fs::stat_in(parent.as_fd(), &name).map_err(|e| host_status(&e, NtStatus::OBJECT_NAME_NOT_FOUND))?;
         if !(m.is_file() || m.is_dir()) {
@@ -454,8 +487,7 @@ impl Vfs {
     }
 
     /// The entries of an open directory that can be Windows names, regular
-    /// files and directories only, in NTFS order. Symlinks and other host
-    /// objects are left out: they could not be opened either.
+    /// files and directories only, in NTFS order. Symlink targets are included when they are files or directories.
     pub fn list(dir: &File) -> Result<Vec<DirEntry>, NtStatus> {
         let names = sys::fs::list_dir(dir.as_fd()).map_err(|e| host_status(&e, NtStatus::OBJECT_PATH_NOT_FOUND))?;
         if names.len() > MAX_LISTING {
@@ -474,21 +506,23 @@ impl Vfs {
     }
 
     /// Rename the host file `from` to `to` (a [`NtPath::File`] under a
-    /// writable root). Returns the new host name.
+    /// drive). Returns the new host name.
     pub fn rename(&self, from: &HostName, to: &NtPath, replace: bool) -> Result<HostName, NtStatus> {
         let NtPath::File { root, components, .. } = to else { return Err(NtStatus::OBJECT_TYPE_MISMATCH) };
-        if !root.writable() {
+        if self.overlay_root(*root, components) {
             return Err(NtStatus::ACCESS_DENIED);
         }
         let Some((last, parents)) = components.split_last() else { return Err(NtStatus::ACCESS_DENIED) };
         let parent = self.walk(*root, parents)?;
         // An existing target keeps the spelling it has on the host.
-        let name = Self::find(&parent, last)?.unwrap_or_else(|| last.as_bytes().to_vec());
+        let name = self.find(&parent, last)?.unwrap_or_else(|| last.as_bytes().to_vec());
+        self.names.lock().unwrap_or_else(|p| p.into_inner()).clear();
         sys::fs::rename_in(from.parent.as_fd(), &from.name, parent.as_fd(), &name, replace).map_err(|e| {
             match e.raw_os_error() {
                 Some(sys::fs::EEXIST) => NtStatus::OBJECT_NAME_COLLISION,
                 Some(sys::fs::EISDIR) | Some(sys::fs::ENOTDIR) => NtStatus::ACCESS_DENIED,
                 Some(sys::fs::ENOTEMPTY) => NtStatus::ACCESS_DENIED,
+                Some(sys::fs::EXDEV) => NtStatus::NOT_SAME_DEVICE,
                 _ => host_status(&e, NtStatus::OBJECT_PATH_NOT_FOUND),
             }
         })?;
@@ -515,15 +549,20 @@ mod tests {
 
     #[test]
     fn namespace_roots() {
-        assert_eq!(abs(r"\??\C:\work\a.txt"), Ok(file(Root::Work, &["a.txt"])));
-        assert_eq!(abs(r"\??\c:\WORK\Sub\a.txt"), Ok(file(Root::Work, &["Sub", "a.txt"])));
-        assert_eq!(abs(r"\DosDevices\C:\app\x.exe"), Ok(file(Root::App, &["x.exe"])));
-        assert_eq!(abs(r"\GLOBAL??\C:\windows\SYSTEM32\ntdll.dll"), Ok(file(Root::System32, &["ntdll.dll"])));
-        assert_eq!(abs(r"\??\C:\work"), Ok(file(Root::Work, &[])));
+        assert_eq!(abs(r"\??\C:\work\a.txt"), Ok(file(Root::C, &["work", "a.txt"])));
+        assert_eq!(abs(r"\??\c:\WORK\Sub\a.txt"), Ok(file(Root::C, &["WORK", "Sub", "a.txt"])));
+        assert_eq!(abs(r"\DosDevices\C:\app\x.exe"), Ok(file(Root::C, &["app", "x.exe"])));
+        assert_eq!(
+            abs(r"\GLOBAL??\C:\windows\SYSTEM32\ntdll.dll"),
+            Ok(file(Root::C, &["windows", "SYSTEM32", "ntdll.dll"]))
+        );
+        assert_eq!(abs(r"\??\C:\work"), Ok(file(Root::C, &["work"])));
         assert_eq!(
             abs(r"\??\C:\work\"),
-            Ok(NtPath::File { root: Root::Work, components: vec![], trailing_separator: true })
+            Ok(NtPath::File { root: Root::C, components: vec!["work".into()], trailing_separator: true })
         );
+        assert_eq!(abs(r"\Device\HarddiskVolume1\work"), Ok(file(Root::C, &["work"])));
+        assert_eq!(abs(r"\Device\HarddiskVolume2\tmp"), Ok(file(Root::Z, &["tmp"])));
         assert_eq!(abs(r"\??\NUL"), Ok(NtPath::NullDevice));
         assert_eq!(abs(r"\??\nul"), Ok(NtPath::NullDevice));
         assert_eq!(abs(r"\Device\Null"), Ok(NtPath::NullDevice));
@@ -535,27 +574,21 @@ mod tests {
     }
 
     #[test]
-    fn outside_the_roots_is_not_found() {
+    fn unmapped_drives_and_devices_are_not_found() {
         for p in [
-            r"\??\C:\",
-            r"\??\C:",
-            r"\??\C:\Windows",
-            r"\??\C:\Windows\SysWOW64\x",
-            r"\??\C:\users\x",
             r"\??\D:\work\a",
             r"\??\UNC\server\share",
             r"\??\NUL\x",
-            r"\Device\HarddiskVolume1\work",
+            r"\Device\HarddiskVolume3\work",
             r"\",
             r"\etc\passwd",
             r"\??\",
         ] {
             assert_eq!(abs(p), Err(NtStatus::OBJECT_PATH_NOT_FOUND), "{p}");
         }
-        // A missing name in a directory that exists on Windows.
-        for p in [r"\??\C:\Windows\win.ini", r"\??\C:\x.txt", r"\??\C:\users"] {
-            assert_eq!(abs(p), Err(NtStatus::OBJECT_NAME_NOT_FOUND), "{p}");
-        }
+        assert_eq!(abs(r"\??\C:\"), Ok(file(Root::C, &[])));
+        assert_eq!(abs(r"\??\Z:\"), Ok(file(Root::Z, &[])));
+        assert_eq!(abs(r"\??\C:\Users\x"), Ok(file(Root::C, &["Users", "x"])));
     }
 
     #[test]
@@ -584,13 +617,13 @@ mod tests {
 
     #[test]
     fn relative_names() {
-        let work = file(Root::Work, &["sub"]);
-        assert_eq!(normalize_relative(&work, "a.txt"), Ok(file(Root::Work, &["sub", "a.txt"])));
-        assert_eq!(normalize_relative(&work, ""), Ok(file(Root::Work, &["sub"])));
+        let work = file(Root::C, &["work", "sub"]);
+        assert_eq!(normalize_relative(&work, "a.txt"), Ok(file(Root::C, &["work", "sub", "a.txt"])));
+        assert_eq!(normalize_relative(&work, ""), Ok(file(Root::C, &["work", "sub"])));
         assert_eq!(normalize_relative(&work, r"\a"), Err(NtStatus::OBJECT_NAME_INVALID));
         assert_eq!(normalize_relative(&work, r"..\x"), Err(NtStatus::OBJECT_NAME_INVALID));
         assert_eq!(normalize_relative(&NtPath::NullDevice, "x"), Err(NtStatus::OBJECT_TYPE_MISMATCH));
-        assert_eq!(file(Root::Work, &["sub", "a"]).to_string(), r"\??\C:\work\sub\a");
+        assert_eq!(file(Root::C, &["work", "sub", "a"]).to_string(), r"\??\C:\work\sub\a");
     }
 
     #[test]

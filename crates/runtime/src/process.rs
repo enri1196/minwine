@@ -26,8 +26,9 @@ pub fn valid_client_id(id: u64) -> bool {
 /// What to run.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProcessSpec {
-    /// The exe's file name, which becomes `C:\app\<file_name>`.
-    pub file_name: String,
+    /// Absolute DOS image and initial directory names.
+    pub image_path: String,
+    pub current_directory_path: String,
     /// Guest arguments after `argv[0]`.
     pub args: Vec<String>,
     /// `--env K=V` additions to the fixed environment.
@@ -216,7 +217,7 @@ pub fn map_fixed_pages<H: Host>(vm: &mut Vm<H>, gate_entry: u64) -> Result<(), R
 /// Build the rest of the process around the mapped exe: the main thread's
 /// stack, the environment, the process parameters, the PEB and the TEB.
 pub fn build<H: Host>(vm: &mut Vm<H>, spec: &ProcessSpec, exe: &ExeInfo) -> Result<Process, RunError> {
-    let image_path = lp::image_path(&spec.file_name)?;
+    let image_path = spec.image_path.clone();
     let mut argv = vec![image_path.clone()];
     argv.extend(spec.args.iter().cloned());
     let command_line = lp::command_line(&argv)?;
@@ -233,6 +234,7 @@ pub fn build<H: Host>(vm: &mut Vm<H>, spec: &ProcessSpec, exe: &ExeInfo) -> Resu
     let env_size = env_block.len() as u64;
     let environment = place(vm, "environment", None, env_block.len(), Protect::ReadWrite, |_| Ok(env_block))?;
     let mut params = ProcessParams::new(image_path, command_line, environment, env_size);
+    params.current_directory = spec.current_directory_path.clone();
     params.std_handles = spec.std_handles;
     params.current_directory_handle = spec.current_directory;
     let params_len = lp::process_parameters_len(&params)?;

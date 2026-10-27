@@ -1,10 +1,10 @@
-//! The one volume, C: (fixed and virtual, D58): free space, drive type,
+//! The C:/Z: drives (D97), with the existing virtual volume information (D58):
 //! the logical drives, volume information and volume paths.
 
 use guest_common::ptr::{self, addr_of, read_u16, write_u32, write_u64};
 use nt_types::file::fs_class;
 
-use crate::base::{self, Block, FALSE, IoStatus, TRUE, Wide, bool_of, err, fail};
+use crate::base::{self, Block, FALSE, IoStatus, NtPath, TRUE, Wide, bool_of, err, fail};
 use crate::fileops::volume_handle;
 use crate::imports;
 
@@ -82,14 +82,14 @@ const DRIVE_NO_ROOT_DIR: u32 = 1;
 const DRIVE_FIXED: u32 = 3;
 
 /// `UINT GetDriveTypeW(LPCWSTR lpRootPathName)`: C: (or the current
-/// drive) is fixed; nothing else exists.
+/// drive) and Z: are fixed; no other drive is mapped.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetDriveTypeW(root: u64) -> u32 {
     if root == 0 || read_u16(root) == 0 {
         return DRIVE_FIXED;
     }
     let c = read_u16(root) | 0x20;
-    if c == b'c' as u16 && read_u16(root + 2) == b':' as u16 { DRIVE_FIXED } else { DRIVE_NO_ROOT_DIR }
+    if matches!(c, 0x63 | 0x7a) && read_u16(root + 2) == b':' as u16 { DRIVE_FIXED } else { DRIVE_NO_ROOT_DIR }
 }
 
 /// `UINT GetDriveTypeA(LPCSTR lpRootPathName)`
@@ -101,34 +101,34 @@ pub extern "system" fn GetDriveTypeA(root: u64) -> u32 {
     }
 }
 
-/// `DWORD GetLogicalDrives(void)`: C: only.
+/// `DWORD GetLogicalDrives(void)`: C: and Z:.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetLogicalDrives() -> u32 {
-    1 << 2
+    (1 << 2) | (1 << 25)
 }
 
-/// `DWORD GetLogicalDriveStringsW(DWORD nBufferLength, LPWSTR lpBuffer)`: `C:\`.
+/// `DWORD GetLogicalDriveStringsW(DWORD nBufferLength, LPWSTR lpBuffer)`: C: and Z:.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetLogicalDriveStringsW(size: u32, buffer: u64) -> u32 {
-    if size < 5 {
-        return 5;
+    if size < 9 {
+        return 9;
     }
-    for (i, c) in [b'C', b':', b'\\', 0, 0].iter().enumerate() {
+    for (i, c) in [b'C', b':', b'\\', 0, b'Z', b':', b'\\', 0, 0].iter().enumerate() {
         ptr::write_u16(buffer + 2 * i as u64, *c as u16);
     }
-    4
+    8
 }
 
 /// `DWORD GetLogicalDriveStringsA(DWORD nBufferLength, LPSTR lpBuffer)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetLogicalDriveStringsA(size: u32, buffer: u64) -> u32 {
-    if size < 5 {
-        return 5;
+    if size < 9 {
+        return 9;
     }
-    for (i, c) in [b'C', b':', b'\\', 0, 0].iter().enumerate() {
+    for (i, c) in [b'C', b':', b'\\', 0, b'Z', b':', b'\\', 0, 0].iter().enumerate() {
         ptr::write_u8(buffer + i as u64, *c);
     }
-    4
+    8
 }
 
 /// Volume information of an open handle.
@@ -237,26 +237,69 @@ pub extern "system" fn GetVolumeInformationA(
 }
 
 /// `BOOL GetVolumePathNameW(LPCWSTR lpszFileName, LPWSTR lpszVolumePathName, DWORD cchBufferLength)`:
-/// every path is on `C:\`.
+/// Return the root of a normalized C:/Z: path.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetVolumePathNameW(_name: u64, out: u64, size: u32) -> u32 {
+pub extern "system" fn GetVolumePathNameW(name: u64, out: u64, size: u32) -> u32 {
     if size < 4 {
         return fail(err::FILENAME_EXCED_RANGE);
     }
-    for (i, c) in [b'C', b':', b'\\', 0].iter().enumerate() {
-        ptr::write_u16(out + 2 * i as u64, *c as u16);
+    let drive = match path_drive(name) {
+        Ok(d) => d,
+        Err(s) => {
+            base::nt_error(s);
+            return FALSE;
+        }
+    };
+    for (i, c) in [drive, b':' as u16, b'\\' as u16, 0].iter().enumerate() {
+        ptr::write_u16(out + 2 * i as u64, *c);
     }
     TRUE
 }
 
 /// `BOOL GetVolumePathNameA(...)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetVolumePathNameA(_name: u64, out: u64, size: u32) -> u32 {
+pub extern "system" fn GetVolumePathNameA(name: u64, out: u64, size: u32) -> u32 {
     if size < 4 {
         return fail(err::FILENAME_EXCED_RANGE);
     }
-    for (i, c) in [b'C', b':', b'\\', 0].iter().enumerate() {
+    let Some(wide) = Wide::from_ansi(name) else {
+        return fail(err::NOT_ENOUGH_MEMORY);
+    };
+    let drive = match path_drive(wide.ptr()) {
+        Ok(d) => d,
+        Err(s) => {
+            base::nt_error(s);
+            return FALSE;
+        }
+    };
+    for (i, c) in [drive as u8, b':', b'\\', 0].iter().enumerate() {
         ptr::write_u8(out + i as u64, *c);
     }
     TRUE
+}
+
+/// Windows reports the boot volume for an unqualified path. Qualified
+/// C:/Z: paths follow their drive, including extended DOS spellings.
+fn path_drive(name: u64) -> Result<u16, u32> {
+    if name == 0 {
+        return Err(nt_types::NtStatus::OBJECT_NAME_INVALID.to_raw());
+    }
+    if read_u16(name) == 0 {
+        return Err(0);
+    } // empty path: FALSE, ERROR_SUCCESS
+    let qualified = read_u16(name + 2) == b':' as u16
+        || (read_u16(name) == b'\\' as u16 && matches!(read_u16(name + 2), 0x5c | 0x3f));
+    if !qualified {
+        return Ok(b'C' as u16);
+    }
+    let path = NtPath::new(name)?;
+    if path.us.len < 12 {
+        return Err(nt_types::NtStatus::OBJECT_PATH_NOT_FOUND.to_raw());
+    }
+    let drive = read_u16(path.us.buf + 8) & !0x20;
+    if path.us.len >= 12 && matches!(drive, 0x43 | 0x5a) && read_u16(path.us.buf + 10) == b':' as u16 {
+        Ok(drive)
+    } else {
+        Err(nt_types::NtStatus::OBJECT_PATH_NOT_FOUND.to_raw())
+    }
 }

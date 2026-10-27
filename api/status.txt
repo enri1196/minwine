@@ -372,13 +372,13 @@ kernelbase.dll GetCurrentProcessorNumberEx                  tested   tests=confo
 kernelbase.dll GetCurrentThread                             tested   tests=conformance:k32_more
 kernelbase.dll GetCurrentThreadId                           tested   tests=conformance:k32_more
 kernelbase.dll GetDiskFreeSpaceA                            tested   tests=conformance:k32_more
-kernelbase.dll GetDiskFreeSpaceExA                          implemented
-kernelbase.dll GetDiskFreeSpaceExW                          tested   tests=conformance:k32_more
+kernelbase.dll GetDiskFreeSpaceExA                          tested   tests=conformance:prefix_namespace
+kernelbase.dll GetDiskFreeSpaceExW                          tested   tests=conformance:k32_more,conformance:prefix_namespace
 kernelbase.dll GetDiskFreeSpaceW                            implemented
 kernelbase.dll GetDllDirectoryA                             implemented
 kernelbase.dll GetDllDirectoryW                             tested   tests=conformance:k32_more
-kernelbase.dll GetDriveTypeA                                tested   tests=conformance:k32_more
-kernelbase.dll GetDriveTypeW                                tested   tests=conformance:k32_more
+kernelbase.dll GetDriveTypeA                                tested   tests=conformance:k32_more,conformance:prefix_namespace
+kernelbase.dll GetDriveTypeW                                tested   tests=conformance:k32_more,conformance:prefix_namespace
 kernelbase.dll GetDynamicTimeZoneInformation                tested   tests=conformance:k32_selfcheck,rtl::time
 kernelbase.dll GetEnvironmentStrings                        tested   tests=conformance:k32_basics,rtl::env   # (alias of GetEnvironmentStringsA)
 kernelbase.dll GetEnvironmentStringsA                       tested   tests=conformance:k32_basics,rtl::env
@@ -396,17 +396,17 @@ kernelbase.dll GetFileSize                                  tested   tests=confo
 kernelbase.dll GetFileSizeEx                                tested   tests=conformance:k32_basics
 kernelbase.dll GetFileTime                                  tested   tests=conformance:k32_basics
 kernelbase.dll GetFileType                                  tested   tests=conformance:k32_basics
-kernelbase.dll GetFinalPathNameByHandleA                    tested   tests=conformance:k32_more
-kernelbase.dll GetFinalPathNameByHandleW                    tested   tests=conformance:k32_more
+kernelbase.dll GetFinalPathNameByHandleA                    tested   tests=conformance:k32_more,conformance:prefix_namespace
+kernelbase.dll GetFinalPathNameByHandleW                    tested   tests=conformance:k32_more,conformance:prefix_namespace
 kernelbase.dll GetFullPathNameA                             tested   tests=conformance:k32_basics,conformance:k32_selfcheck,rtl::path
 kernelbase.dll GetFullPathNameW                             tested   tests=conformance:k32_more,rtl::path
 kernelbase.dll GetHandleInformation                         tested   tests=conformance:k32_more
 kernelbase.dll GetLargestConsoleWindowSize                  implemented   # no console (D57)
 kernelbase.dll GetLastError                                 tested   tests=conformance:k32_basics,conformance:k32_more,conformance:k32_selfcheck
 kernelbase.dll GetLocalTime                                 tested   tests=conformance:k32_basics,rtl::time
-kernelbase.dll GetLogicalDrives                             tested   tests=conformance:k32_more
-kernelbase.dll GetLogicalDriveStringsA                      implemented
-kernelbase.dll GetLogicalDriveStringsW                      implemented
+kernelbase.dll GetLogicalDrives                             tested   tests=conformance:k32_more,conformance:prefix_namespace
+kernelbase.dll GetLogicalDriveStringsA                      tested   tests=conformance:prefix_namespace
+kernelbase.dll GetLogicalDriveStringsW                      tested   tests=conformance:prefix_namespace
 kernelbase.dll GetLongPathNameA                             tested   tests=conformance:k32_basics,rtl::path
 kernelbase.dll GetLongPathNameW                             tested   tests=conformance:k32_more,rtl::path
 kernelbase.dll GetModuleFileNameA                           tested   tests=conformance:k32_basics
@@ -454,8 +454,8 @@ kernelbase.dll GetVersionExW                                tested   tests=confo
 kernelbase.dll GetVolumeInformationA                        implemented
 kernelbase.dll GetVolumeInformationByHandleW                implemented
 kernelbase.dll GetVolumeInformationW                        tested   tests=conformance:k32_more
-kernelbase.dll GetVolumePathNameA                           implemented
-kernelbase.dll GetVolumePathNameW                           tested   tests=conformance:k32_more
+kernelbase.dll GetVolumePathNameA                           tested   tests=conformance:prefix_namespace
+kernelbase.dll GetVolumePathNameW                           tested   tests=conformance:k32_more,conformance:prefix_namespace
 kernelbase.dll GetWindowsDirectoryA                         tested   tests=conformance:k32_more,rtl::path
 kernelbase.dll GetWindowsDirectoryW                         implemented
 kernelbase.dll GlobalAlloc                                  tested   tests=conformance:k32_basics,conformance:k32_more

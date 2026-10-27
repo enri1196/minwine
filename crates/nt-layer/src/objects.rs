@@ -4,7 +4,7 @@
 //! - Only the current process exists, so both process arguments of a
 //!   duplicate must name it (`-1`, or a handle duplicated from it).
 //! - A duplicate never grants more than its source handle (D58): the
-//!   broker's open-time checks (read-only roots) would otherwise be
+//!   NT-layer open-time access checks would otherwise be
 //!   bypassed. `DUPLICATE_CLOSE_SOURCE` closes the source even when the
 //!   duplicate fails, as Windows documents.
 //! - Duplicating `-1` or `-2` gives a real handle to the process or the
@@ -158,7 +158,11 @@ pub(crate) fn query(
         }
         oc::NAME => {
             let name = match &object {
-                Object::File(f) => format!(r"\Device\HarddiskVolume1{}", files::volume_path(&f.nt_path())),
+                Object::File(f) => {
+                    let path = f.nt_path();
+                    let crate::NtPath::File { root, .. } = &path else { unreachable!("file path") };
+                    format!("{}{}", root.device_prefix(), files::volume_path(&path))
+                }
                 Object::NullDevice => r"\Device\Null".to_string(),
                 Object::StdStream(StdStream::Stdin | StdStream::Stdout | StdStream::Stderr) => String::new(),
                 Object::Process | Object::Thread(_) => String::new(),

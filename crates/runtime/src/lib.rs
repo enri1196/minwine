@@ -35,7 +35,7 @@ use gateway::{Completion, InProcessGateway};
 use guest_mem::{DirectMemory, GuestMemory};
 use loader::LoadError;
 use nt_abi::Limits;
-use nt_layer::{AllowAll, NtLayer, Roots, StartupInfo, Streams, SystemInfo, Vfs};
+use nt_layer::{NtLayer, Roots, StartupInfo, Streams, SystemInfo, Vfs};
 use nt_types::NtStatus;
 use nt_types::layout::{GUEST_END, GUEST_START};
 use sys::entry::GuestReturn;
@@ -171,15 +171,15 @@ impl Host for LinuxHost {
 /// What `minwine run` runs.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunConfig {
-    /// The exe's file name; the exe is `C:\app\<file_name>`.
-    pub file_name: String,
+    /// Absolute DOS paths selected by prefix translation.
+    pub image_path: String,
+    pub current_directory: String,
     pub args: Vec<String>,
     pub env: Vec<(String, String)>,
-    /// Host directories behind `C:\app`, `C:\Windows\System32` and
-    /// `C:\work` (plan §4.4).
-    pub app_dir: PathBuf,
-    pub system32: PathBuf,
-    pub work_dir: PathBuf,
+    pub drive_c: PathBuf,
+    /// Explicit development overlays; None uses the persistent drive.
+    pub system32: Option<PathBuf>,
+    pub work_dir: Option<PathBuf>,
 }
 
 fn host_err(what: &'static str) -> impl FnOnce(std::io::Error) -> RunError {
@@ -230,10 +230,10 @@ pub fn claim_guest_range() -> Result<Arc<Mutex<Vm<LinuxHost>>>, RunError> {
 /// The NT layer for `cfg`: the virtual FS over its directories, the host's
 /// std streams, and a fresh process cookie (D65).
 pub fn nt_layer(cfg: &RunConfig, number_of_processors: u32) -> Result<NtLayer, RunError> {
-    let roots = Roots { system32: &cfg.system32, app: &cfg.app_dir, work: &cfg.work_dir };
+    let roots = Roots { drive_c: &cfg.drive_c, system32: cfg.system32.as_deref(), work: cfg.work_dir.as_deref() };
     let vfs = Vfs::new(&roots).map_err(host_err("opening the virtual file system"))?;
     let system = SystemInfo { number_of_processors, physical_pages: SystemInfo::DEFAULT_PHYSICAL_PAGES };
-    let mut nt_layer = NtLayer::new(Box::new(AllowAll), Streams::host(), vfs, system);
+    let mut nt_layer = NtLayer::new(Streams::host(), vfs, system);
     nt_layer.set_cookie(random_u32());
     Ok(nt_layer)
 }
@@ -242,7 +242,8 @@ pub fn nt_layer(cfg: &RunConfig, number_of_processors: u32) -> Result<NtLayer, R
 #[derive(Clone, Debug)]
 struct Startup {
     identity: StartupInfo,
-    file_name: String,
+    image_path: String,
+    current_directory: String,
     args: Vec<String>,
     env: Vec<(String, String)>,
 }
@@ -253,7 +254,13 @@ pub fn run(cfg: RunConfig) -> Result<u32, RunError> {
     let vm = claim_guest_range()?;
     let nproc = number_of_processors();
     let nt_layer = nt_layer(&cfg, nproc)?;
-    let startup = Startup { identity: nt_layer.startup_info(), file_name: cfg.file_name, args: cfg.args, env: cfg.env };
+    let startup = Startup {
+        identity: nt_layer.startup_info(),
+        image_path: cfg.image_path,
+        current_directory: cfg.current_directory,
+        args: cfg.args,
+        env: cfg.env,
+    };
     let mem = direct_memory()?;
     let gw = Arc::new(InProcessGateway::new(nt_layer, mem, Limits::default()));
     let rt = Runtime::new_in_process(vm, gw, startup.identity.main_thread);
@@ -313,20 +320,21 @@ impl Ended {
 fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended, RunError> {
     // Loading and PEB/TEB construction use guarded copies before SEH is armed.
     let _alt_stack = sys::signals::install_fault_handlers().map_err(host_err("fault handlers"))?;
-    let file_name = &startup.file_name;
+    let file_name = startup.image_path.rsplit('\\').next().expect("image file name");
     let identity = startup.identity;
     rt.with_vm(|vm| process::map_fixed_pages(vm, sys::gate::gate_entry_address()))?;
     rt.set_clock(live_kuser_shared_data(rt.time(), identity.number_of_processors)?);
-    let image_path = loader::process::image_path(file_name)?;
+    let image_path = &startup.image_path;
     let exe = rt
         .read_file(&format!(r"\??\{image_path}"))
         .map_err(|status| RunError::Status { what: format!("reading {image_path}"), status })?;
-    let (image, base) = rt.load_process_modules(file_name, &exe)?;
+    let (image, base) = rt.load_process_modules(image_path, &exe)?;
     let cwd = rt
-        .open_directory(loader::process::WORK_DIR)
+        .open_directory(&startup.current_directory)
         .map_err(|status| RunError::Status { what: "opening the current directory".into(), status })?;
     let spec = ProcessSpec {
-        file_name: file_name.clone(),
+        image_path: image_path.clone(),
+        current_directory_path: startup.current_directory.clone(),
         args: startup.args.clone(),
         env: startup.env.clone(),
         process_id: identity.main_thread.pid as u64,

@@ -110,6 +110,15 @@ fn execute(root: &Path, minwine: &Path, case: &Case) -> Result<Run> {
         return Err(format!("{}: {} missing (run `cargo xtask guest-progs` first)", case.name, exe.display()));
     }
     let outs = root.join("target/conformance").join(&case.name);
+    let prefix = outs.join("prefix");
+    // This path is owned by the conformance runner, never supplied by a user.
+    let _ = std::fs::remove_dir_all(&prefix);
+    let app = prefix.join("drive_c/app");
+    std::fs::create_dir_all(&app).map_err(|e| e.to_string())?;
+    for name in std::iter::once(&case.exe).chain(&case.files) {
+        std::fs::copy(root.join("target/guest-progs").join(name), app.join(name)).map_err(|e| e.to_string())?;
+    }
+    let exe = app.join(&case.exe);
     let work = outs.join("work");
     let _ = std::fs::remove_dir_all(&work);
     std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
@@ -121,8 +130,17 @@ fn execute(root: &Path, minwine: &Path, case: &Case) -> Result<Run> {
     // sees the same kind of handle (GetFileType) in both.
     let (out_path, err_path) = (outs.join("stdout"), outs.join("stderr"));
     let create = |p: &Path| std::fs::File::create(p).map_err(|e| format!("{}: {e}", p.display()));
-    let mut child = Command::new(minwine)
-        .args(["run", "--work-dir"])
+    let mut command = Command::new(minwine);
+    command.arg("run").arg("--prefix").arg(&prefix).arg("--system32").arg(root.join("target/guest/system32"));
+    let mut env = oracle::fixture_environment();
+    if case.name == "prefix_namespace" {
+        env.extend(oracle::namespace_fixture(&prefix)?);
+    }
+    for (k, v) in env {
+        command.arg("--env").arg(format!("{k}={v}"));
+    }
+    let mut child = command
+        .arg("--work-dir")
         .arg(&work)
         .arg(&exe)
         .args(&case.args)

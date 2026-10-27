@@ -1,6 +1,6 @@
 //! NT-layer handler tests (plan §6.1). Requests come from the real decoder
 //! over mock guest memory (`guest_mem::VecMemory`), and replies are copied
-//! out through it, so each test exercises decode, policy, handler and
+//! out through it, so each test exercises decode, handler and
 //! copy-out without native code. Every handler has malicious-argument
 //! cases: null, huge length, buffer past the mapping, wrapping address,
 //! bad/stale/pseudo handle, wrong object type, wrong argc.
@@ -40,7 +40,7 @@ impl Dirs {
     fn new(name: &str) -> Dirs {
         let base = std::env::temp_dir().join(format!("minwine-broker-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
-        for d in ["system32", "app", "work"] {
+        for d in ["system32", "app", "work", "Windows"] {
             std::fs::create_dir_all(base.join(d)).unwrap();
         }
         std::fs::write(base.join("system32/ntdll.dll"), b"MZ ntdll").unwrap();
@@ -53,7 +53,7 @@ impl Dirs {
     }
 
     fn vfs(&self) -> Vfs {
-        Vfs::new(&Roots { system32: &self.path("system32"), app: &self.path("app"), work: &self.path("work") }).unwrap()
+        Vfs::new(&Roots { drive_c: &self.base, system32: Some(&self.path("system32")), work: None }).unwrap()
     }
 }
 
@@ -92,7 +92,7 @@ impl T {
         let dirs = Dirs::new(name);
         let (out, err) = (Capture::default(), Capture::default());
         let streams = Streams::new(Box::new(stdin), Box::new(out.clone()), Box::new(err.clone()));
-        let b = NtLayer::new(Box::new(AllowAll), streams, dirs.vfs(), SYSTEM);
+        let b = NtLayer::new(streams, dirs.vfs(), SYSTEM);
         let m = VecMemory::new();
         m.map(BUF, 0x1_0000).map(IOSB, 16).map(OUT, 16).map(OA, 0x100).map(NAME, 0x1000);
         T { b, m, out, err, _dirs: dirs }
@@ -403,46 +403,88 @@ fn directories_and_relative_opens() {
 }
 
 #[test]
-fn read_only_roots_and_the_namespace() {
-    let mut t = T::new("readonly");
+fn drives_are_writable_but_handle_rights_are_enforced() {
+    let mut t = T::new("drives");
     for p in [r"\??\C:\app\Prog.exe", r"\??\C:\Windows\System32\ntdll.dll"] {
-        assert_eq!(t.create(0, p, RW, disp::FILE_OPEN, SYNC).0, NtStatus::ACCESS_DENIED, "{p}");
-        let w = acc::FILE_WRITE_ATTRIBUTES | acc::SYNCHRONIZE;
-        assert_eq!(t.create(0, p, w, disp::FILE_OPEN, SYNC).0, NtStatus::ACCESS_DENIED, "{p}");
-        let r = acc::GENERIC_READ;
-        assert_eq!(t.create(0, p, r, disp::FILE_OVERWRITE, SYNC).0, NtStatus::ACCESS_DENIED, "{p}");
+        let (status, h) = t.create(0, p, RW, disp::FILE_OPEN, SYNC);
+        assert_eq!(status, NtStatus::SUCCESS);
+        assert_eq!(t.write(h, b"X", None), NtStatus::SUCCESS);
+        t.close(h);
+        let h = t.open(p, acc::GENERIC_READ);
+        assert_eq!(t.write(h, b"x", None), NtStatus::ACCESS_DENIED);
+        t.close(h);
     }
-    let r = acc::GENERIC_READ;
-    assert_eq!(t.create(0, r"\??\C:\app\new.txt", r, disp::FILE_CREATE, SYNC).0, NtStatus::ACCESS_DENIED);
-    // MAXIMUM_ALLOWED grants read access there.
-    let (s, h) = t.create(0, r"\??\C:\app\Prog.exe", acc::MAXIMUM_ALLOWED | acc::SYNCHRONIZE, disp::FILE_OPEN, SYNC);
-    assert_eq!(s, NtStatus::SUCCESS);
-    assert_eq!(t.read(h, 2, None).1, b"MZ");
-    assert_eq!(t.write(h, b"x", None), NtStatus::ACCESS_DENIED);
-    assert_eq!(std::fs::read(t._dirs.path("app/Prog.exe")).unwrap(), b"MZ program");
-    // Outside the namespace and traversal.
-    assert_eq!(t.create(0, r"\??\C:\Windows\win.ini", r, disp::FILE_OPEN, SYNC).0, NtStatus::OBJECT_NAME_NOT_FOUND);
-    assert_eq!(t.create(0, r"\??\C:\work\..\app\Prog.exe", r, disp::FILE_OPEN, SYNC).0, NtStatus::OBJECT_NAME_INVALID);
+    let (status, h) =
+        t.create(0, r"\??\C:\app\Prog.exe", acc::MAXIMUM_ALLOWED | acc::SYNCHRONIZE, disp::FILE_OPEN, SYNC);
+    assert_eq!(status, NtStatus::SUCCESS);
+    assert_eq!(t.write(h, b"Y", None), NtStatus::SUCCESS);
+    t.close(h);
+    assert_eq!(t.create(0, r"\??\C:\work\..\app\Prog.exe", RW, disp::FILE_OPEN, SYNC).0, NtStatus::OBJECT_NAME_INVALID);
     assert_eq!(t.create(0, r"\??\C:\work\a:b", RW, disp::FILE_OPEN_IF, SYNC).0, NtStatus::OBJECT_NAME_INVALID);
     assert_eq!(t.create(0, "relative.txt", RW, disp::FILE_OPEN_IF, SYNC).0, NtStatus::OBJECT_PATH_SYNTAX_BAD);
 }
 
 #[test]
-fn host_symlinks_and_special_files_are_refused() {
+fn host_symlinks_and_z_aliases_follow_disposable_host_data() {
     let mut t = T::new("symlinks");
+    let outside = t._dirs.path("outside");
+    std::fs::create_dir(&outside).unwrap();
+    std::fs::write(outside.join("data"), b"host").unwrap();
+    std::os::unix::fs::symlink(&outside, t._dirs.path("work/link")).unwrap();
+    std::os::unix::fs::symlink(outside.join("data"), t._dirs.path("work/file")).unwrap();
+    for name in [r"\??\C:\work\LINK\DATA", r"\??\C:\work\file"] {
+        let h = t.open(name, RW);
+        assert_eq!(t.read(h, 4, None).1, b"host");
+        t.close(h);
+    }
+    let z = format!(r"\??\Z:{}\data", outside.display().to_string().replace('/', "\\"));
+    let h = t.open(&z, RW);
+    assert_eq!(t.write(h, b"Z", Some(0)), NtStatus::SUCCESS);
+    t.close(h);
+    assert_eq!(std::fs::read(outside.join("data")).unwrap(), b"Zost");
+    // Inode-based sharing applies through both drive and symlink aliases.
+    t.set_name(0, &z);
+    assert_eq!(
+        t.call(RawCall::new(
+            Sysno::NtCreateFile,
+            &[OUT, RW as u64, OA, IOSB, 0, 0, 0, disp::FILE_OPEN as u64, SYNC as u64, 0, 0]
+        )),
+        NtStatus::SUCCESS
+    );
+    let h = Handle(t.m.read_u64(OUT).unwrap());
+    assert_eq!(t.create(0, r"\??\C:\work\link\data", RW, disp::FILE_OPEN, SYNC).0, NtStatus::SHARING_VIOLATION);
+    t.close(h);
+    std::os::unix::fs::symlink(outside.join("created"), t._dirs.path("work/dangling")).unwrap();
+    let (status, h) = t.create(0, r"\??\C:\work\dangling", RW, disp::FILE_OPEN_IF, SYNC);
+    assert_eq!(status, NtStatus::SUCCESS);
+    assert_eq!(t.write(h, b"new", None), NtStatus::SUCCESS);
+    t.close(h);
+    assert_eq!(std::fs::read(outside.join("created")).unwrap(), b"new");
+}
+
+#[test]
+fn case_collisions_and_external_changes_refresh_directory_names() {
+    let mut t = T::new("case-cache");
     let work = t._dirs.path("work");
-    std::os::unix::fs::symlink("/etc/passwd", work.join("passwd")).unwrap();
-    std::os::unix::fs::symlink("/etc", work.join("etc")).unwrap();
-    std::os::unix::fs::symlink("../app", work.join("App2")).unwrap();
-    let r = acc::GENERIC_READ;
-    assert_eq!(t.create(0, r"\??\C:\work\passwd", r, disp::FILE_OPEN, SYNC).0, NtStatus::ACCESS_DENIED);
-    assert_eq!(t.create(0, r"\??\C:\work\PASSWD", r, disp::FILE_OPEN, SYNC).0, NtStatus::ACCESS_DENIED);
-    assert_eq!(t.create(0, r"\??\C:\work\etc\passwd", r, disp::FILE_OPEN, SYNC).0, NtStatus::ACCESS_DENIED);
-    assert_eq!(t.create(0, r"\??\C:\work\app2\Prog.exe", r, disp::FILE_OPEN, SYNC).0, NtStatus::ACCESS_DENIED);
-    // Creating over a dangling symlink does not follow it.
-    std::os::unix::fs::symlink(t._dirs.path("outside"), work.join("dangling")).unwrap();
-    assert_eq!(t.create(0, r"\??\C:\work\dangling", RW, disp::FILE_OPEN_IF, SYNC).0, NtStatus::ACCESS_DENIED);
-    assert!(!t._dirs.path("outside").exists());
+    std::fs::write(work.join("Mixed"), b"M").unwrap();
+    std::fs::write(work.join("mixed"), b"m").unwrap();
+    for (name, expected) in [("mixed", b"m"), ("MIXED", b"M")] {
+        let h = t.open(&format!(r"\??\C:\work\{name}"), acc::GENERIC_READ);
+        assert_eq!(t.read(h, 1, None).1, expected);
+        t.close(h);
+    }
+    std::fs::remove_file(work.join("Mixed")).unwrap();
+    let h = t.open(r"\??\C:\work\MIXED", acc::GENERIC_READ);
+    assert_eq!(t.read(h, 1, None).1, b"m");
+    t.close(h);
+    std::fs::rename(work.join("mixed"), work.join("Renamed")).unwrap();
+    let h = t.open(r"\??\C:\work\renamed", acc::GENERIC_READ);
+    assert_eq!(t.read(h, 1, None).1, b"m");
+    t.close(h);
+    assert_eq!(
+        t.create(0, r"\??\C:\work\MIXED", acc::GENERIC_READ, disp::FILE_OPEN, SYNC).0,
+        NtStatus::OBJECT_NAME_NOT_FOUND
+    );
 }
 
 #[test]
@@ -677,33 +719,6 @@ fn terminate_other_targets() {
     call.argc = 1;
     assert_eq!(t.call(call), NtStatus::INVALID_PARAMETER);
     assert_eq!(t.b.exit_status(), None);
-}
-
-// ------------------------------------------------------------ policy
-
-#[derive(Debug)]
-struct DenyWritesAndWork;
-impl Policy for DenyWritesAndWork {
-    fn check(&self, _: &CallCtx, req: &Request<'_>) -> Result<(), NtStatus> {
-        match req {
-            Request::Call(NtRequest::WriteFile { .. }) => Err(NtStatus::ACCESS_DENIED),
-            Request::Open { path: NtPath::File { root: vfs::Root::Work, .. }, .. } => Err(NtStatus::ACCESS_DENIED),
-            _ => Ok(()),
-        }
-    }
-}
-
-#[test]
-fn policy_runs_before_the_handler_on_normalized_paths() {
-    let mut t = T::new("policy");
-    let streams = Streams::new(Box::new(std::io::empty()), Box::new(t.out.clone()), Box::new(std::io::sink()));
-    t.b = NtLayer::new(Box::new(DenyWritesAndWork), streams, t._dirs.vfs(), SYSTEM);
-    assert_eq!(t.write(STD_OUTPUT, b"x", None), NtStatus::ACCESS_DENIED);
-    assert!(t.out.0.lock().unwrap().is_empty());
-    // The policy sees `\??\C:\work\...` however the guest spelled it.
-    assert_eq!(t.create(0, r"\GLOBAL??\c:\WORK\x", RW, disp::FILE_OPEN_IF, SYNC).0, NtStatus::ACCESS_DENIED);
-    assert!(!t._dirs.path("work/x").exists());
-    assert_eq!(t.create(0, r"\??\C:\app\Prog.exe", acc::GENERIC_READ, disp::FILE_OPEN, SYNC).0, NtStatus::SUCCESS);
 }
 
 #[test]

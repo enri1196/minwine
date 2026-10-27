@@ -138,7 +138,7 @@ impl NtGateway for InProcessGateway {
 mod tests {
     use super::*;
     use guest_mem::{GuestMemoryExt, VecMemory};
-    use nt_layer::{AllowAll, Roots, STD_OUTPUT, Streams, SystemInfo, Vfs};
+    use nt_layer::{Roots, STD_OUTPUT, Streams, SystemInfo, Vfs};
     use nt_types::layout::object_attributes as oa;
     use nt_types::{Handle, Sysno};
     use std::io::Write;
@@ -164,10 +164,9 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("minwine-gateway-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let vfs = Vfs::new(&Roots { system32: &dir, app: &dir, work: &dir }).unwrap();
+        let vfs = Vfs::new(&Roots { drive_c: &dir, system32: Some(&dir), work: Some(&dir) }).unwrap();
         let out = Capture::default();
         let nt_layer = NtLayer::new(
-            Box::new(AllowAll),
             Streams::new(Box::new(std::io::empty()), Box::new(out.clone()), Box::new(std::io::sink())),
             vfs,
             SystemInfo { number_of_processors: 1, physical_pages: 1 },

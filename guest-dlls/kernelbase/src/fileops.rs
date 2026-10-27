@@ -721,7 +721,7 @@ pub extern "system" fn SearchPathW(path: u64, name: u64, ext: u64, size: u32, bu
     } else {
         let Some(dirs) = Block::new(2 * 1024) else { return fail(err::NOT_ENOUGH_MEMORY) };
         let mut found = None;
-        // C:\app (the exe's directory), the current directory, System32,
+        // The executable's directory, the current directory, System32,
         // the Windows directory.
         for which in 0..4 {
             let n = match which {
@@ -864,18 +864,7 @@ pub extern "system" fn SetFileApisToOEM() {
 pub(crate) fn volume_handle(root: u64) -> Result<u64, u32> {
     let opts = opt::FILE_DIRECTORY_FILE | opt::FILE_OPEN_FOR_BACKUP_INTENT;
     if root != 0 && read_u16(root) != 0 {
-        // `C:\` itself is not in the namespace (D44): any directory of C:
-        // stands for the volume.
-        let drive = read_u16(root) | 0x20;
-        let is_root = read_u16(root + 2) == b':' as u16
-            && matches!(read_u16(root + 4), 0 | 0x5C)
-            && (read_u16(root + 4) == 0 || read_u16(root + 6) == 0);
-        if !is_root {
-            return base::open_dos(root, acc::FILE_READ_ATTRIBUTES, opts);
-        }
-        if drive != b'c' as u16 {
-            return Err(NtStatus::OBJECT_PATH_NOT_FOUND.to_raw());
-        }
+        return base::open_dos(root, acc::FILE_READ_ATTRIBUTES, opts);
     }
     let cwd = read_u64(base::params() + nt_types::layout::process_parameters::CURRENT_DIRECTORY_DOS_PATH as u64 + 8);
     base::open_dos(cwd, acc::FILE_READ_ATTRIBUTES, opts)

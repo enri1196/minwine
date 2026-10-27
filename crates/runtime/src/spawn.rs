@@ -308,16 +308,15 @@ mod tests {
     use crate::testing::{MockHost, VmMemory};
     use crate::vm::{MemType, Protect, Vm};
     use guest_mem::{GuestMemory, GuestPtr};
-    use nt_layer::{AllowAll, NtLayer, Roots, Streams, SystemInfo, Vfs};
+    use nt_layer::{NtLayer, Roots, Streams, SystemInfo, Vfs};
     use std::sync::Mutex;
 
     #[test]
     fn direct_startup_shares_memory_and_creation_failures_roll_back() {
         let dir = std::env::temp_dir().join(format!("minwine-typed-spawn-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let vfs = Vfs::new(&Roots { app: &dir, system32: &dir, work: &dir }).unwrap();
+        let vfs = Vfs::new(&Roots { drive_c: &dir, system32: Some(&dir), work: Some(&dir) }).unwrap();
         let nt = NtLayer::new(
-            Box::new(AllowAll),
             Streams::new(Box::new(std::io::empty()), Box::new(std::io::sink()), Box::new(std::io::sink())),
             vfs,
             SystemInfo { number_of_processors: 1, physical_pages: 1 },

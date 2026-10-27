@@ -183,8 +183,8 @@ user address (D42).
   4, and never host pids or tids (D37, D40). `NtQueryInformationProcess`
   reports the same process id.
 - ntdll.dll is always loaded. The exe's static imports are bound against
-  DLLs from `C:\app`, then `C:\Windows\System32`; API set hosts come
-  from System32 (D55). A missing export binds to a fail-closed thunk, and
+  DLLs from the executable's actual directory, then `C:\Windows\System32`;
+  API set hosts come from System32 (D55). A missing export binds to a fail-closed thunk, and
   a missing DLL listed in `docs/known-dlls.txt` is synthesized (D54).
 - Before the exe, ntdll's entry point is called as `DllMain(ntdll base,
   DLL_PROCESS_ATTACH, PEB)`. It creates the process heap
@@ -360,9 +360,30 @@ They sit just below the end of the guest range. Windows uses
 
 They are the broker's handles, created first, and stored in
 `RTL_USER_PROCESS_PARAMETERS` (`nt_types::Handle::STD_INPUT` and so on).
-The current directory's handle there is the broker's handle for
-`C:\work` (16), opened before the guest runs (D40). Handle values are
-multiples of 4, and the low two bits are ignored, as on Windows.
+The current directory's handle there names the executable's directory by
+default, or `C:\work` with `--work-dir` (D97), opened before the guest runs.
+Handle values are multiples of 4, and the low two bits are ignored, as on Windows.
+
+## Prefix namespace and process names (M8a, D97)
+
+C: is the persistent prefix's drive_c; Z: is the host root. Both use ordinary
+host symlinks and case-insensitive component lookup. --system32 and --work-dir
+retain explicit C: development overlays. Default image/current-directory names
+are C: paths when inside drive_c and Z: paths otherwise. The command line,
+process parameters, PEB/LDR full names and DLL application search use those
+same paths. Current-directory storage retains its existing 260-unit bound;
+module full names must fit the existing LDR slot rather than being truncated.
+Native object names use `\Device\HarddiskVolume1` for C: and
+`\Device\HarddiskVolume2` for Z:, with both spellings accepted by the resolver.
+Volume data stays synthetic. Final-path formatting uses the logical drive;
+physical symlink target canonicalization remains unsupported. No syscall
+numbers, structure offsets or status-fd framing change.
+
+The environment uses prefix defaults (including the selected user profile and
+temp directory), then --env overrides. Host display/Vulkan/SDL environment
+variables stay available to host libraries and are not copied into this block.
+Conformance explicitly pins its historical C:\app/C:\work layout and guest
+variables in a disposable prefix. Runtime launches never delete prefixes.
 
 ## TEB / PEB / structure offsets (x64)
 

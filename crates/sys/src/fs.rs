@@ -1,13 +1,5 @@
-//! Host file access for the broker's virtual FS (plan §4.4).
-//!
-//! Every open is `openat2(dir, path, ..., RESOLVE_BENEATH |
-//! RESOLVE_NO_SYMLINKS | RESOLVE_NO_MAGICLINKS)` (plan §8, invariant 9): the
-//! resolve flags are not optional here, so no caller can forget them. The
-//! kernel then refuses any path that leaves `dir`, and any symlink on the
-//! way, including the last component.
-//!
-//! Descriptors come back as `OwnedFd`; the broker reads and writes them
-//! through `std::fs::File`, which is safe.
+//! Ordinary descriptor-relative host filesystem operations (D97).
+//! Host symlinks follow normal Linux semantics.
 
 use std::ffi::CString;
 use std::io;
@@ -17,14 +9,10 @@ const SYS_GETDENTS64: i64 = 217;
 const SYS_MKDIRAT: i64 = 258;
 const SYS_UNLINKAT: i64 = 263;
 const SYS_RENAMEAT2: i64 = 316;
-const SYS_OPENAT2: i64 = 437;
+const SYS_OPENAT: i64 = 257;
 
 const AT_REMOVEDIR: i32 = 0x200;
 const RENAME_NOREPLACE: u32 = 1;
-
-const RESOLVE_NO_MAGICLINKS: u64 = 0x02;
-const RESOLVE_NO_SYMLINKS: u64 = 0x04;
-const RESOLVE_BENEATH: u64 = 0x08;
 
 const EINVAL: i32 = 22;
 const E2BIG: i32 = 7;
@@ -46,7 +34,7 @@ pub mod flags {
     pub const O_PATH: i32 = 0o10000000;
 }
 
-/// The `errno` of `RESOLVE_NO_SYMLINKS` meeting a symlink.
+/// Too many symbolic links.
 pub const ELOOP: i32 = 40;
 /// The `errno` of a missing path component.
 pub const ENOENT: i32 = 2;
@@ -63,13 +51,6 @@ pub const EBUSY: i32 = 16;
 /// exhaust the broker's memory (plan §8, invariant 5).
 pub const MAX_DIR_ENTRIES: usize = 1 << 20;
 
-#[repr(C)]
-struct OpenHow {
-    flags: u64,
-    mode: u64,
-    resolve: u64,
-}
-
 unsafe extern "C" {
     fn syscall(nr: i64, ...) -> i64;
 }
@@ -78,23 +59,14 @@ fn cstring(path: &[u8]) -> io::Result<CString> {
     CString::new(path).map_err(|_| io::Error::from_raw_os_error(EINVAL))
 }
 
-/// Open `path` beneath `dir` with `openat2` and
-/// `RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS | RESOLVE_NO_MAGICLINKS`.
-/// `O_CLOEXEC` and (except with `O_PATH`) `O_NOCTTY` are always added.
-pub fn open_beneath(dir: BorrowedFd<'_>, path: &[u8], flags: i32, mode: u32) -> io::Result<OwnedFd> {
+/// Open `path` relative to `dir`, following ordinary host symlinks.
+/// Always add CLOEXEC and, for data descriptors, NOCTTY.
+pub fn open_at(dir: BorrowedFd<'_>, path: &[u8], flags: i32, mode: u32) -> io::Result<OwnedFd> {
     let path = cstring(path)?;
-    // openat2 refuses O_NOCTTY together with O_PATH (it is meaningless).
     let extra = if flags & flags::O_PATH != 0 { flags::O_CLOEXEC } else { flags::O_CLOEXEC | flags::O_NOCTTY };
-    let how = OpenHow {
-        flags: (flags | extra) as u32 as u64,
-        mode: mode as u64,
-        resolve: RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS | RESOLVE_NO_MAGICLINKS,
-    };
-    let how_ptr: *const OpenHow = &how;
-    // SAFETY: `path` is a NUL-terminated string and `how` a valid
-    // `struct open_how` of the size passed; both outlive the call. The
-    // kernel returns a new descriptor or -1.
-    let fd = unsafe { syscall(SYS_OPENAT2, dir.as_raw_fd(), path.as_ptr(), how_ptr, core::mem::size_of::<OpenHow>()) };
+    // SAFETY: path is NUL-terminated and outlives openat. The kernel returns
+    // a new descriptor or -1; dir is a live borrowed descriptor.
+    let fd = unsafe { syscall(SYS_OPENAT, dir.as_raw_fd(), path.as_ptr(), flags | extra, mode) };
     if fd < 0 {
         return Err(io::Error::last_os_error());
     }
@@ -121,11 +93,10 @@ fn single_component(name: &[u8]) -> io::Result<CString> {
 }
 
 /// The metadata of `name` (one path component) in `dir`, through an
-/// `O_PATH` descriptor from [`open_beneath`], so a symlink is `ELOOP` and
-/// nothing is opened for I/O.
+/// `O_PATH` descriptor from [`open_at`], following symlinks without opening the target for I/O.
 pub fn stat_in(dir: BorrowedFd<'_>, name: &[u8]) -> io::Result<std::fs::Metadata> {
     single_component(name)?;
-    let fd = open_beneath(dir, name, flags::O_PATH, 0)?;
+    let fd = open_at(dir, name, flags::O_PATH, 0)?;
     std::fs::File::from(fd).metadata()
 }
 
@@ -163,7 +134,7 @@ pub fn rename_in(
 /// fresh descriptor, so `dir`'s own offset is untouched. Fails with `E2BIG`
 /// beyond [`MAX_DIR_ENTRIES`].
 pub fn list_dir(dir: BorrowedFd<'_>) -> io::Result<Vec<Vec<u8>>> {
-    let fd = open_beneath(dir, b".", flags::O_RDONLY | flags::O_DIRECTORY, 0)?;
+    let fd = open_at(dir, b".", flags::O_RDONLY | flags::O_DIRECTORY, 0)?;
     let mut names = Vec::new();
     let mut buf = vec![0u8; 32 * 1024];
     loop {
@@ -209,26 +180,21 @@ mod tests {
     }
 
     #[test]
-    fn opens_beneath_and_refuses_escapes_and_symlinks() {
-        let d = scratch("beneath");
+    fn opens_relative_and_follows_host_symlinks() {
+        let d = scratch("open-at");
         std::fs::create_dir(d.join("sub")).unwrap();
-        std::fs::write(d.join("sub/f"), b"data").unwrap();
-        std::os::unix::fs::symlink("f", d.join("sub/link")).unwrap();
-        std::os::unix::fs::symlink("/etc", d.join("abs")).unwrap();
+        std::fs::write(d.join("f"), b"data").unwrap();
+        std::os::unix::fs::symlink("../f", d.join("sub/link")).unwrap();
+        std::os::unix::fs::symlink(&d, d.join("abs")).unwrap();
         let root = std::fs::File::open(&d).unwrap();
-        let r = root.as_fd();
-        let fd = open_beneath(r, b"sub/f", flags::O_RDONLY, 0).unwrap();
-        let mut s = String::new();
-        std::io::Read::read_to_string(&mut std::fs::File::from(fd), &mut s).unwrap();
-        assert_eq!(s, "data");
-        let errno = |p: &[u8]| open_beneath(r, p, flags::O_RDONLY, 0).unwrap_err().raw_os_error();
-        assert_eq!(errno(b"../x"), Some(EXDEV), "escaping with ..");
-        assert_eq!(errno(b"/etc/passwd"), Some(EXDEV), "absolute path");
-        assert_eq!(errno(b"sub/link"), Some(ELOOP), "symlink as the last component");
-        assert_eq!(errno(b"abs/passwd"), Some(ELOOP), "symlink on the way");
-        assert_eq!(errno(b"nope"), Some(ENOENT));
-        assert_eq!(errno(b"a\0b"), Some(EINVAL), "embedded NUL");
-        std::fs::remove_dir_all(&d).unwrap();
+        for path in [b"sub/link".as_slice(), b"abs/f", b"sub/../f"] {
+            let fd = open_at(root.as_fd(), path, flags::O_RDONLY, 0).unwrap();
+            let mut s = String::new();
+            std::io::Read::read_to_string(&mut std::fs::File::from(fd), &mut s).unwrap();
+            assert_eq!(s, "data");
+        }
+        assert_eq!(open_at(root.as_fd(), b"a\0b", 0, 0).unwrap_err().raw_os_error(), Some(EINVAL));
+        std::fs::remove_dir_all(d).unwrap();
     }
 
     #[test]
@@ -242,7 +208,7 @@ mod tests {
         let r = root.as_fd();
         assert_eq!(stat_in(r, b"g").unwrap().len(), 2);
         assert!(stat_in(r, b"dir").unwrap().is_dir());
-        assert_eq!(stat_in(r, b"link").unwrap_err().raw_os_error(), Some(ELOOP));
+        assert_eq!(stat_in(r, b"link").unwrap().len(), 2);
         assert_eq!(stat_in(r, b"dir/f").unwrap_err().raw_os_error(), Some(EINVAL));
         assert_eq!(unlink_in(r, b"dir", true).unwrap_err().raw_os_error(), Some(ENOTEMPTY));
         assert_eq!(unlink_in(r, b"../x", false).unwrap_err().raw_os_error(), Some(EINVAL));
@@ -264,11 +230,9 @@ mod tests {
         let d = scratch("list");
         let root = std::fs::File::open(&d).unwrap();
         let r = root.as_fd();
-        open_beneath(r, b"new", flags::O_WRONLY | flags::O_CREAT | flags::O_EXCL, 0o644).unwrap();
+        open_at(r, b"new", flags::O_WRONLY | flags::O_CREAT | flags::O_EXCL, 0o644).unwrap();
         assert_eq!(
-            open_beneath(r, b"new", flags::O_WRONLY | flags::O_CREAT | flags::O_EXCL, 0o644)
-                .unwrap_err()
-                .raw_os_error(),
+            open_at(r, b"new", flags::O_WRONLY | flags::O_CREAT | flags::O_EXCL, 0o644).unwrap_err().raw_os_error(),
             Some(EEXIST)
         );
         mkdir_in(r, b"dir", 0o755).unwrap();

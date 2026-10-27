@@ -16,8 +16,8 @@ count over a declared target set of programs and games (plan §5.2, §6).
 
 > **Status: M0 to M7 done; M8a in progress.** The runtime now runs in one
 > process with guarded direct memory, typed startup, full-status reporting and
-> no ring transport. Persistent prefixes, RWX/cache behavior, Wine/Proton
-> comparisons and the approved target set remain before M8a closes. CRT work
+> no ring transport. Persistent C:/Z: prefixes are implemented. RWX/cache
+> behavior, Wine/Proton comparisons and the approved target set remain before M8a closes. CRT work
 > belongs to the following M8b checkpoint.
 
 - Plan: [`docs/plan.md`](docs/plan.md)
@@ -57,8 +57,19 @@ cargo run -p cli -- run target/guest-progs/hello.exe
 `--gateway`, `--unsandboxed` and `__guest` interfaces are rejected. Optional
 `--status-fd N` reports the full terminal NTSTATUS on an inherited writable
 nonblocking pipe (see the ABI). Normal runs add no stdout/stderr output.
-The current namespace still uses `C:\app`, `C:\Windows\System32` and a
-temporary `C:\work`; persistent C:/Z: prefixes are a separate M8a task.
+The persistent prefix defaults to `$HOME/.local/share/minwine/prefix`;
+select another with `--prefix DIR`. `C:\` maps to its `drive_c`, `Z:\` to
+the host root. The executable's real directory is the initial guest current
+directory. Host symlinks work normally, including outside the prefix.
+
+Missing built DLLs are copied atomically into `C:\Windows\System32`.
+Existing DLL names are retained, so rebuilds do not update installed copies.
+Use `--system32 DIR` to select development DLLs explicitly. `--work-dir DIR`
+keeps its C:\work mapping and selects that as the initial directory;
+`--keep` is a deprecated no-op because prefixes always persist. Guest
+environment defaults follow the prefix; `--env K=V` still overrides them.
+In-process sharing checks recognize C:/Z:/symlink aliases. Separate minwine
+processes do not yet coordinate sharing or byte-range locks (D97).
 
 `cargo xtask bench --check` validates the common workload manifest.
 `cargo xtask bench` (also `bench --smoke`) checks ready Windows workloads

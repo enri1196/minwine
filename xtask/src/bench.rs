@@ -231,7 +231,9 @@ pub fn smoke(root: &Path) -> Result<()> {
         let dir = base.join(&w.id);
         std::fs::create_dir_all(dir.join("work")).map_err(|e| e.to_string())?;
         let mut cmd = Command::new(&minwine);
-        cmd.args(["run", "--system32"])
+        cmd.args(["run", "--prefix"])
+            .arg(dir.join("prefix"))
+            .arg("--system32")
             .arg(root.join("target/guest/system32"))
             .arg("--work-dir")
             .arg(dir.join("work"))
