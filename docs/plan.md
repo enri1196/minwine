@@ -186,7 +186,7 @@ Each milestone has an exit criterion that can be tested automatically. M0 to M7 
 ### M1: PE loader on a `Vec<u8>` (1 to 2 weeks)
 **Status: done (2026-10-22).** Exit criterion met; see decisions D20 to D25. The fuzz target runs from `fuzz/`, a separate workspace on a pinned nightly (D23).
 
-- Parse with `goblin` and validate. Reject images with `SectionAlignment` below 4096, W+X sections, overlapping or out-of-bounds sections, and arithmetic overflow in sizes, each with an explicit error.
+- Parse with `goblin` and validate. Reject images with `SectionAlignment` below 4096, W+X sections, overlapping or out-of-bounds sections, and arithmetic overflow in sizes, each with an explicit error. (M8a accepts W+X sections, D98.)
 - Lay out sections and apply `.reloc` (DIR64 and ABSOLUTE; reject other types) to any base.
 - Import resolution against a module table: by name and by ordinal, forwarders (named and `#ordinal`), and API set names (`api-ms-win-*`, `ext-ms-win-*`) through the schema table in `api/apiset.txt` (format and lookup rule in `docs/abi.md`, D18).
 - Delay-load imports are **not** handled by the loader. The image's own `__delayLoadHelper2` calls `LoadLibrary`/`GetProcAddress`, so the delay IAT is left untouched (tested in M4).
@@ -197,7 +197,7 @@ Each milestone has an exit criterion that can be tested automatically. M0 to M7 
 **Status: done (2026-10-23).** Exit criterion met; see decisions D26 to D38. The guest range is `[0x1_0000, 0x4000_0000_0000)` and the guest DLL bases moved to `0x3FF8_xxxx_xxxx` (D26, D27). `cargo xtask conformance` compares `minwine run` with the goldens in the CI guest job (D34).
 
 - VA manager in `runtime`. Guest regions live in a dedicated address range with 64 KiB allocation granularity. It distinguishes reserve (`PROT_NONE`) from commit, tracks per-page protections, and answers queries. Every mapping uses `MAP_FIXED_NOREPLACE`; if the preferred base is taken, the image is relocated. `MAP_FIXED` is never used over memory the VA manager doesn't own.
-- W^X: per-section protections, and never W+X.
+- W^X: per-section protections, and never W+X. (Superseded in M8a: W+X sections and RWX memory are allowed, D98.)
 - Map a read-only `KUSER_SHARED_DATA` page at `0x7FFE0000` with the version fields filled in. Map the gate page.
 - Guest stack sized from the PE `SizeOfStackReserve`, fully committed, with a guard page below it. TEB `StackBase`, `StackLimit` and `DeallocationStack` are set consistently. Allocate the per-thread host gate stack.
 - Build the TEB and PEB (fields in section 7), including `ThreadLocalStoragePointer` and `ProcessParameters` (command line, environment, current directory, std handle placeholders).
@@ -276,8 +276,10 @@ remote-memory adapter and legacy CLI/tooling switches; `minwine run app.exe`
 now uses the sole in-process path. Public syscall numbers remain stable.
 The common benchmark manifest/protocol smoke scaffold exists (D91), but
 Wine/Proton pinning, launch adapters and comparisons remain open. Persistent
-prefixes and C:/Z: are implemented in D97. RWX/cache semantics, the approved
-target set, API target parsing and final fuzz/documentation/CI audit still prevent M8a closeout.
+prefixes and C:/Z: are implemented in D97. RWX memory, W+X images and the
+instruction-cache contract are implemented in D98. The Wine/Proton
+comparisons, the approved target set, API target parsing and the final
+fuzz/documentation/CI audit still prevent M8a closeout.
 
 - Remove the ring gateway, the guest child, `minwine __guest`, the bootstrap area, `--gateway`, `--unsandboxed` and the both-gateway conformance mode. `minwine run app.exe` runs the program in one process.
 - Turn the broker into the in-process NT layer (rename the crate), drop `ProcessVmMemory` for direct guest memory with fault recovery (§4.3), and drop the `openat2` confinement for the prefix namespace (§4.4).

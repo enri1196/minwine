@@ -194,6 +194,20 @@ fn stack_reserve_rounding_and_bound() {
 }
 
 #[test]
+fn section_characteristics_map_to_image_protections() {
+    let p = |read, write, execute| section_protect(pe::Prot { read, write, execute });
+    assert_eq!(p(true, true, true), Protect::ExecuteWriteCopy, "W+X sections map as Windows reports them");
+    assert_eq!(p(false, true, true), Protect::ExecuteWriteCopy);
+    assert_eq!(p(true, true, false), Protect::WriteCopy);
+    assert_eq!(p(true, false, true), Protect::ExecuteRead);
+    assert_eq!(p(false, false, true), Protect::Execute);
+    assert_eq!(p(true, false, false), Protect::ReadOnly);
+    assert_eq!(p(false, false, false), Protect::NoAccess);
+    let host = crate::host_prot(Protect::ExecuteWriteCopy);
+    assert!(host.read && host.write && host.exec, "host-mapped read-write-execute");
+}
+
+#[test]
 fn page_protections_cover_gaps_and_sections() {
     let image = pe::parse(&fixture("min.exe")).unwrap();
     assert_eq!(

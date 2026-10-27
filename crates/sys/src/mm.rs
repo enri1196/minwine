@@ -18,8 +18,6 @@
 //! it cannot invalidate one. The VA manager (`runtime`) does the
 //! Windows bookkeeping; this module only performs the operations.
 //!
-//! W+X is refused here as well as in the VA manager (plan §8, invariant 3).
-//!
 //! [`SharedPage`] is the one exception to anonymous memory: a memfd page
 //! mapped read-only into the guest (over the VA manager's own reservation)
 //! and read-write at a host address, so the host can update
@@ -71,7 +69,7 @@ unsafe extern "C" {
 
 const MFD_CLOEXEC: u32 = 1;
 
-/// Host page protection. Never writable and executable at once.
+/// Host page protection. Writable and executable at once is allowed (D98).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Prot {
     pub read: bool,
@@ -85,14 +83,12 @@ impl Prot {
     pub const RW: Prot = Prot { read: true, write: true, exec: false };
     pub const RX: Prot = Prot { read: true, write: false, exec: true };
     pub const X: Prot = Prot { read: false, write: false, exec: true };
+    pub const RWX: Prot = Prot { read: true, write: true, exec: true };
 
-    fn bits(self) -> io::Result<i32> {
-        if self.write && self.exec {
-            return Err(io::Error::new(io::ErrorKind::PermissionDenied, "writable and executable memory is refused"));
-        }
-        Ok((if self.read { PROT_READ } else { 0 })
+    fn bits(self) -> i32 {
+        (if self.read { PROT_READ } else { 0 })
             | (if self.write { PROT_WRITE } else { 0 })
-            | (if self.exec { PROT_EXEC } else { 0 }))
+            | (if self.exec { PROT_EXEC } else { 0 })
     }
 }
 
@@ -230,7 +226,7 @@ fn check_guest(addr: u64, len: u64) -> io::Result<()> {
 /// Fails with `EEXIST` if anything is mapped there already.
 pub fn map_fixed_noreplace(addr: u64, len: u64, prot: Prot) -> io::Result<()> {
     check_guest(addr, len)?;
-    let bits = prot.bits()?;
+    let bits = prot.bits();
     let mut regions = OWNED.write().map_err(|_| io::Error::other("guest mapping ownership lock poisoned"))?;
     let flags = MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE;
     // SAFETY: MAP_FIXED_NOREPLACE never replaces an existing mapping, and the
@@ -254,7 +250,7 @@ pub fn map_fixed_noreplace(addr: u64, len: u64, prot: Prot) -> io::Result<()> {
 /// Change the protection of guest pages.
 pub fn protect(addr: u64, len: u64, prot: Prot) -> io::Result<()> {
     check_guest(addr, len)?;
-    let bits = prot.bits()?;
+    let bits = prot.bits();
     let _owned = owned(addr, len)?;
     protect_owned(addr, len, bits)
 }
@@ -562,13 +558,22 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn refuses_write_execute_and_out_of_range() {
+    fn maps_write_execute_and_refuses_out_of_range() {
         claim();
         let a = 0x2000_0001_0000;
-        let wx = Prot { read: true, write: true, exec: true };
-        assert_eq!(map_fixed_noreplace(a, 0x1000, wx).unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+        let perms = |at: u64| {
+            let maps = std::fs::read_to_string("/proc/self/maps").unwrap();
+            let line = maps.lines().find(|l| l.starts_with(&format!("{at:x}-"))).map(str::to_owned);
+            line.and_then(|l| l.split_whitespace().nth(1).map(str::to_owned)).unwrap_or_default()
+        };
+        map_fixed_noreplace(a, 0x1000, Prot::RWX).unwrap();
+        assert_eq!(perms(a), "rwxp");
+        protect(a, 0x1000, Prot::RX).unwrap();
+        assert_eq!(perms(a), "r-xp");
+        protect(a, 0x1000, Prot::RWX).unwrap();
+        assert_eq!(perms(a), "rwxp");
+        unmap(a, 0x1000).unwrap();
         map_fixed_noreplace(a, 0x1000, Prot::RW).unwrap();
-        assert_eq!(protect(a, 0x1000, wx).unwrap_err().kind(), io::ErrorKind::PermissionDenied);
         for (addr, len) in
             [(a + 1, 0x1000), (a, 0x800), (a, 0), (0x0, 0x1000), (TEST_END, 0x1000), (u64::MAX - 0xFFF, 0x1000)]
         {

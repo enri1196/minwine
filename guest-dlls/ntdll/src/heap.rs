@@ -9,7 +9,7 @@
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
-use nt_types::memory::{MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_READWRITE};
+use nt_types::memory::{MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_EXECUTE_READWRITE, PAGE_READWRITE};
 use nt_types::{Handle, NtStatus};
 use rtl::heap::{self, Heap, Memory};
 
@@ -49,7 +49,7 @@ impl Memory for Guest {
         );
         (s == 0).then_some(base)
     }
-    fn commit(&mut self, addr: u64, size: u64) -> bool {
+    fn commit(&mut self, addr: u64, size: u64, execute: bool) -> bool {
         let (mut base, mut sz) = (addr, size);
         let s = stubs::NtAllocateVirtualMemory(
             Handle::CURRENT_PROCESS.0,
@@ -57,7 +57,7 @@ impl Memory for Guest {
             0,
             addr_of(&mut sz),
             MEM_COMMIT,
-            PAGE_READWRITE,
+            if execute { PAGE_EXECUTE_READWRITE } else { PAGE_READWRITE },
         );
         s == 0
     }

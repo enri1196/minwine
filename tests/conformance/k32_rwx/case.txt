@@ -1,0 +1,8 @@
+# D98 writable and executable memory: generated code in PAGE_EXECUTE_READWRITE
+# memory (VirtualAlloc, VirtualProtect, HEAP_CREATE_ENABLE_EXECUTE), rewritten
+# in place and published to a second thread; W+X sections in the exe and in a
+# relocated DLL; FlushInstructionCache (tests/guest-progs/k32_rwx.c).
+# Uses only APIs available by M7; the RWX contract belongs to M8a.
+exe = k32_rwx.exe
+files = rwx_dll.dll
+since = M7

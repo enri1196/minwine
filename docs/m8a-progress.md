@@ -501,9 +501,64 @@ implementation patch, source snapshot and SHA-256 manifest.
 
 **M8a remains incomplete.** No CRT work has begun.
 
+## RWX memory, W+X images and flushing (D98; checkpoint 6)
+
+Base commit: `ce91565` (persistent prefixes). The implementation plan and
+daemon PID remain excluded; no CRT or benchmark-comparison work is included.
+
+- `Protect` gains `ExecuteReadWrite` and `ExecuteWriteCopy`; `VmError::WriteExecute`
+  is gone. Private memory takes `PAGE_EXECUTE_READWRITE` in allocate, commit and
+  protect. Both write-copy values remain refused for private memory and
+  accepted for images. `sys::mm` maps RWX; ownership, alignment, range and
+  `MAP_FIXED_NOREPLACE` checks are unchanged.
+- `pe::parse` no longer rejects W+X sections (`PeError::WriteExecuteSection`
+  removed); every other validation is unchanged. W+X sections map as
+  `PAGE_EXECUTE_WRITECOPY`, host RWX. Runtime-owned thunks, PEB, LDR and TLS
+  memory remain non-W+X, and their tests still assert it.
+- `HEAP_CREATE_ENABLE_EXECUTE` heaps commit all memory RWX; `IsBadWritePtr`
+  and `IsBadCodePtr` count `PAGE_EXECUTE_READWRITE`.
+- `NtFlushInstructionCache` behaviour is unchanged (current-process pseudo
+  handle only; range ignored). D98 now documents the x86-64 coherence basis
+  and the cross-thread publication contract, and rejects a membarrier-based
+  flush.
+- Deferred, recorded in D98: write-copy pages keep reporting write-copy
+  after a write; `PAGE_GUARD`/`NOCACHE`/`WRITECOMBINE` stay refused; real
+  handles to the current process are not yet accepted by `Local` memory calls.
+
+### Validation
+
+Evidence: `target/m8a/checkpoint-6-rwx/` (command logs).
+
+- Host CI passed **448 tests** with fmt, clippy, lint/layering, benchmark
+  manifest validation and strict API status/freshness checks. New tests
+  cover the protection matrix, RWX allocate/protect/query with old-protection
+  output, private write-copy refusal, image `PAGE_EXECUTE_WRITECOPY`, W+X
+  section mapping, executable heap commits, host `rwxp` mappings and
+  accepted W+X PE sections.
+- Guest lint, guest-program build, release/debug DLL builds and import/export
+  checks passed. All **34 conformance cases passed with both DLL profiles**
+  (68 case/profile executions). The 33 earlier goldens are unchanged.
+- New case `k32_rwx` (Wine 11.20 golden), plus a W+X DLL that is always
+  relocated: generated code in RWX `VirtualAlloc` memory rewritten 1,000 times
+  in place; RW→RWX→RX→RW protection changes with old values and queries;
+  write-copy refusals (`ERROR_INVALID_PARAMETER`); executable heap blocks
+  (small and large); 200 code versions published to a second thread; W+X
+  sections in the exe and the DLL, with a base-relocated pointer, an import
+  called from W+X code and in-place patching; flush with NULL and a range.
+  Negative checks show that pages without the access still fault as under
+  DEP: executing read-write, read-only and no-longer-executable memory
+  raises an access violation of kind 8 at the page; writing read-only,
+  read-execute and the exe's code section raises kind 1 and leaves the byte
+  unchanged. It passed **1,000 repetitions** with debug DLLs, including the
+  fault checks.
+- Benchmark protocol smoke passed (100,000 validated queries). This is a
+  protocol check, not a Wine/Proton comparison.
+- The 10-minute `pe_parse` fuzz run with debug assertions completed
+  **19,232,750 runs in 601 s** without a crash (`fuzz-pe_parse.log`).
+
 ## Still required
 
-RWX and instruction-cache semantics, remaining benchmark workloads, real pinned
+Remaining benchmark workloads, real pinned
 Wine/Proton launch adapters and statistical/durable comparison reports,
 user-approved target-set v1, M10/M11 API target parsing, stress/fuzzing and the
 final documentation/CI audit also remain open.

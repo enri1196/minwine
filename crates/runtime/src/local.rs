@@ -24,7 +24,7 @@ const MAX_MEMORY_CLASS: u32 = 16;
 
 fn protect_status(e: VmError) -> NtStatus {
     match e {
-        VmError::WriteExecute | VmError::InvalidProtection(_) => NtStatus::INVALID_PAGE_PROTECTION,
+        VmError::InvalidProtection(_) => NtStatus::INVALID_PAGE_PROTECTION,
         VmError::InvalidParameter | VmError::OutOfRange { .. } => NtStatus::INVALID_PARAMETER,
         VmError::Conflict { .. } => NtStatus::CONFLICTING_ADDRESSES,
         VmError::NoMemory { .. } | VmError::Host(_) => NtStatus::NO_MEMORY,
@@ -35,11 +35,11 @@ fn protect_status(e: VmError) -> NtStatus {
     }
 }
 
-/// The page protection for a request. `PAGE_WRITECOPY` exists only for
-/// mapped and image memory.
+/// The page protection for a request. `PAGE_WRITECOPY` and
+/// `PAGE_EXECUTE_WRITECOPY` exist only for mapped and image memory.
 fn protection(v: u32, kind: MemType) -> Result<Protect, NtStatus> {
     let p = Protect::from_win32(v).map_err(protect_status)?;
-    if p == Protect::WriteCopy && kind == MemType::Private {
+    if p.write_copy() && kind == MemType::Private {
         return Err(NtStatus::INVALID_PAGE_PROTECTION);
     }
     Ok(p)

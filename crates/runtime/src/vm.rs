@@ -4,8 +4,8 @@
 //! Regions are reserved at 64 KiB allocation granularity. Within a
 //! reservation each 4 KiB page is either reserved (host `PROT_NONE`) or
 //! committed with a [`Protect`], and [`Vm::query`] answers in
-//! `MEMORY_BASIC_INFORMATION` terms. A [`Protect`] cannot be writable and
-//! executable at once, so W+X is unrepresentable (plan §8, invariant 3).
+//! `MEMORY_BASIC_INFORMATION` terms. Writable and executable pages are
+//! ordinary protections, as on Windows (D98).
 //!
 //! The bookkeeping is pure. The host operations go through the [`Host`]
 //! trait: [`crate::LinuxHost`] in production (via `sys`), a mock in tests.
@@ -19,7 +19,7 @@ use std::ops::Range;
 
 use nt_types::layout::{ALLOCATION_GRANULARITY, PAGE_SIZE};
 
-/// Windows page protection, without the W+X values (which are refused).
+/// Windows page protection (D98).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Protect {
     NoAccess,
@@ -30,6 +30,10 @@ pub enum Protect {
     WriteCopy,
     Execute,
     ExecuteRead,
+    ExecuteReadWrite,
+    /// Writable and executable image pages; host-mapped read-write-execute,
+    /// as [`Protect::WriteCopy`] is read-write.
+    ExecuteWriteCopy,
 }
 
 pub use nt_types::memory::{
@@ -38,8 +42,8 @@ pub use nt_types::memory::{
 };
 
 impl Protect {
-    /// From a Windows `PAGE_*` value. W+X values and the modifiers
-    /// (`PAGE_GUARD`, `PAGE_NOCACHE`, `PAGE_WRITECOMBINE`) are refused.
+    /// From a Windows `PAGE_*` value. The modifiers (`PAGE_GUARD`,
+    /// `PAGE_NOCACHE`, `PAGE_WRITECOMBINE`) are refused.
     pub fn from_win32(v: u32) -> Result<Protect, VmError> {
         match v {
             PAGE_NOACCESS => Ok(Protect::NoAccess),
@@ -48,7 +52,8 @@ impl Protect {
             PAGE_WRITECOPY => Ok(Protect::WriteCopy),
             PAGE_EXECUTE => Ok(Protect::Execute),
             PAGE_EXECUTE_READ => Ok(Protect::ExecuteRead),
-            PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY => Err(VmError::WriteExecute),
+            PAGE_EXECUTE_READWRITE => Ok(Protect::ExecuteReadWrite),
+            PAGE_EXECUTE_WRITECOPY => Ok(Protect::ExecuteWriteCopy),
             other => Err(VmError::InvalidProtection(other)),
         }
     }
@@ -61,6 +66,8 @@ impl Protect {
             Protect::WriteCopy => PAGE_WRITECOPY,
             Protect::Execute => PAGE_EXECUTE,
             Protect::ExecuteRead => PAGE_EXECUTE_READ,
+            Protect::ExecuteReadWrite => PAGE_EXECUTE_READWRITE,
+            Protect::ExecuteWriteCopy => PAGE_EXECUTE_WRITECOPY,
         }
     }
 
@@ -69,11 +76,17 @@ impl Protect {
     }
 
     pub fn writable(self) -> bool {
-        matches!(self, Protect::ReadWrite | Protect::WriteCopy)
+        matches!(self, Protect::ReadWrite | Protect::WriteCopy | Protect::ExecuteReadWrite | Protect::ExecuteWriteCopy)
     }
 
     pub fn executable(self) -> bool {
-        matches!(self, Protect::Execute | Protect::ExecuteRead)
+        matches!(self, Protect::Execute | Protect::ExecuteRead | Protect::ExecuteReadWrite | Protect::ExecuteWriteCopy)
+    }
+
+    /// `PAGE_WRITECOPY` or `PAGE_EXECUTE_WRITECOPY`: only for mapped and
+    /// image memory.
+    pub fn write_copy(self) -> bool {
+        matches!(self, Protect::WriteCopy | Protect::ExecuteWriteCopy)
     }
 }
 
@@ -139,10 +152,7 @@ pub enum VmError {
     AccessDenied { addr: u64 },
     /// Not the base of a reservation (`STATUS_FREE_VM_NOT_AT_BASE`).
     NotAtBase { addr: u64 },
-    /// `PAGE_EXECUTE_READWRITE` or `PAGE_EXECUTE_WRITECOPY`
-    /// (`STATUS_INVALID_PAGE_PROTECTION`).
-    WriteExecute,
-    /// Any other unsupported `PAGE_*` value.
+    /// An unsupported `PAGE_*` value.
     InvalidProtection(u32),
     /// The host operation failed.
     Host(String),
@@ -159,7 +169,6 @@ impl fmt::Display for VmError {
             VmError::NotCommitted { addr } => write!(f, "{addr:#x} is not committed"),
             VmError::AccessDenied { addr } => write!(f, "access to {addr:#x} denied by its protection"),
             VmError::NotAtBase { addr } => write!(f, "{addr:#x} is not the base of a reservation"),
-            VmError::WriteExecute => f.write_str("writable and executable memory is refused"),
             VmError::InvalidProtection(p) => write!(f, "unsupported page protection {p:#x}"),
             VmError::Host(e) => write!(f, "host memory operation failed: {e}"),
         }

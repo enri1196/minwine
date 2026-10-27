@@ -83,10 +83,6 @@ pub enum PeError {
     SectionDataOutOfFile {
         name: String,
     },
-    /// Writable and executable at once (plan §8, invariant 3).
-    WriteExecuteSection {
-        name: String,
-    },
     BadEntryPoint(u32),
     BadDataDirectory {
         index: usize,
@@ -152,7 +148,6 @@ impl fmt::Display for PeError {
             PeError::SectionOutOfImage { name } => write!(f, "section {name:?} extends past SizeOfImage"),
             PeError::SizeOverflow { what } => write!(f, "{what} overflows 32 bits"),
             PeError::SectionDataOutOfFile { name } => write!(f, "section {name:?} raw data is outside the file"),
-            PeError::WriteExecuteSection { name } => write!(f, "section {name:?} is writable and executable"),
             PeError::BadEntryPoint(rva) => write!(f, "entry point {rva:#x} is not in an executable section"),
             PeError::BadDataDirectory { index } => write!(f, "data directory {index} is outside the image"),
             PeError::BadImageBase(b) => write!(f, "cannot load at {b:#x}: not 64 KiB aligned or wraps"),
@@ -174,7 +169,7 @@ impl fmt::Display for PeError {
 
 impl std::error::Error for PeError {}
 
-/// Page protection derived from section characteristics. Never W+X.
+/// Page protection derived from section characteristics; may be W+X (D98).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Prot {
     pub read: bool,
@@ -322,9 +317,6 @@ pub fn parse(bytes: &[u8]) -> Result<Image, PeError> {
             write: c & IMAGE_SCN_MEM_WRITE != 0,
             execute: c & IMAGE_SCN_MEM_EXECUTE != 0,
         };
-        if prot.write && prot.execute {
-            return Err(PeError::WriteExecuteSection { name });
-        }
         sections.push(Section {
             name,
             rva: s.virtual_address,

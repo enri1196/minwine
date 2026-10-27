@@ -1,0 +1,77 @@
+-- VirtualAlloc PAGE_EXECUTE_READWRITE
+allocated yes
+rwx alloc=0x40 prot=0x40 type=0x20000
+flushed yes
+runs generated code yes
+rewrites in place 1000 times yes
+readable yes
+writable yes
+code yes
+protect rx yes err=0
+old 0x40
+rx alloc=0x40 prot=0x20 type=0x20000
+not writable yes
+still runs yes
+protect rwx yes err=0
+old 0x20
+runs rewritten code yes
+second page alloc=0x40 prot=0x40 type=0x20000
+free yes err=0
+-- read-write made executable
+protect rwx yes err=0
+old 0x4
+rwx alloc=0x4 prot=0x40 type=0x20000
+runs yes
+protect rx yes err=0
+old 0x40
+runs yes
+protect rw yes err=0
+old 0x20
+-- pages without the access still fault
+execute read-write faulted=yes kind=8 at-target=yes
+  returned through the handler yes
+execute read-only faulted=yes kind=8 at-target=yes
+  returned through the handler yes
+write read-only faulted=yes kind=1 at-target=yes
+  memory unchanged yes
+read-execute runs yes
+write read-execute faulted=yes kind=1 at-target=yes
+  memory unchanged yes
+read-write-execute runs yes
+old 0x40
+execute after dropping execute faulted=yes kind=8 at-target=yes
+  returned through the handler yes
+write exe code section faulted=yes kind=1 at-target=yes
+  memory unchanged yes
+handler removed yes
+-- refused
+alloc execute-writecopy no err=87
+protect execute-writecopy no err=87
+protect writecopy no err=87
+unchanged alloc=0x40 prot=0x40 type=0x20000
+-- HEAP_CREATE_ENABLE_EXECUTE
+created yes
+prot 0x40
+runs heap code yes
+large block prot 0x40
+runs large-block code yes
+destroyed yes err=0
+process heap prot 0x4
+-- published to a second thread
+worker ran each new version yes
+worker exited yes
+-- W+X image sections
+exe section alloc=0x80 prot=0x80 type=0x1000000
+exe pointer relocated correctly yes
+exe code 0x7
+exe code rewritten yes
+dll relocated yes
+dll section alloc=0x80 prot=0x80 type=0x1000000
+dll pointer relocated correctly yes
+dll code 0x1
+dll import from W+X code yes
+dll patch flushed yes
+dll code 0x2a
+-- FlushInstructionCache
+whole process yes err=0
+range yes err=0

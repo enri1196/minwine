@@ -30,8 +30,8 @@ pub trait Memory {
     fn copy(&mut self, dst: u64, src: u64, len: u64);
     /// Reserve `size` bytes of address space (64 KiB aligned).
     fn reserve(&mut self, size: u64) -> Option<u64>;
-    /// Commit `[addr, addr + size)` read-write.
-    fn commit(&mut self, addr: u64, size: u64) -> bool;
+    /// Commit `[addr, addr + size)` read-write, or read-write-execute.
+    fn commit(&mut self, addr: u64, size: u64, execute: bool) -> bool;
     /// Release a reservation, given its base.
     fn release(&mut self, base: u64);
 }
@@ -124,16 +124,16 @@ const FIXED: u64 = 1 << 63;
 
 /// `RtlCreateHeap`: a heap in fresh memory, growable unless `flags` lacks
 /// `HEAP_GROWABLE` and `reserve` is not 0 (then it is `reserve` bytes,
-/// rounded up to 64 KiB). `HEAP_CREATE_ENABLE_EXECUTE` is refused (no W+X
-/// memory, plan §8).
+/// rounded up to 64 KiB). With `HEAP_CREATE_ENABLE_EXECUTE` all of its
+/// memory is committed read-write-execute (D98).
 pub fn create<M: Memory>(m: &mut M, flags: u32, reserve: u64) -> Option<Heap> {
-    if flags & HEAP_CREATE_ENABLE_EXECUTE != 0 || reserve > MAX_REQUEST {
+    if reserve > MAX_REQUEST {
         return None;
     }
     let fixed = flags & HEAP_GROWABLE == 0 && reserve != 0;
     let size = if fixed { reserve.next_multiple_of(COMMIT_STEP) } else { SEGMENT };
     let base = m.reserve(size)?;
-    if !m.commit(base, COMMIT_STEP) {
+    if !m.commit(base, COMMIT_STEP, flags & HEAP_CREATE_ENABLE_EXECUTE != 0) {
         m.release(base);
         return None;
     }
@@ -176,6 +176,10 @@ impl Heap {
         self.get(m, H_FLAGS) & FIXED != 0
     }
 
+    fn executable<M: Memory>(self, m: &M) -> bool {
+        self.get(m, H_FLAGS) & HEAP_CREATE_ENABLE_EXECUTE as u64 != 0
+    }
+
     /// Carve `size` bytes from the current segment, starting a new one if
     /// needed.
     fn bump<M: Memory>(self, m: &mut M, size: u64) -> Option<u64> {
@@ -187,7 +191,7 @@ impl Heap {
             }
             let seg_size = SEGMENT.max((size + SEGMENT_HEADER).next_multiple_of(COMMIT_STEP));
             let seg = m.reserve(seg_size)?;
-            if !m.commit(seg, COMMIT_STEP) {
+            if !m.commit(seg, COMMIT_STEP, self.executable(m)) {
                 m.release(seg);
                 return None;
             }
@@ -204,7 +208,7 @@ impl Heap {
         }
         if at + size > committed {
             let new_committed = (at + size).next_multiple_of(COMMIT_STEP).min(end);
-            if !m.commit(committed, new_committed - committed) {
+            if !m.commit(committed, new_committed - committed, self.executable(m)) {
                 return None;
             }
             committed = new_committed;
@@ -226,7 +230,7 @@ impl Heap {
             }
             let reservation = (total + LARGE_HEADER).next_multiple_of(0x1000);
             let base = m.reserve(reservation)?;
-            if !m.commit(base, reservation) {
+            if !m.commit(base, reservation, self.executable(m)) {
                 m.release(base);
                 return None;
             }
@@ -426,6 +430,8 @@ mod tests {
         mem: std::collections::BTreeMap<u64, (u64, std::vec::Vec<u8>, std::vec::Vec<bool>)>,
         next: u64,
         released: usize,
+        /// Every commit: base, size, executable.
+        commits: std::vec::Vec<(u64, u64, bool)>,
     }
 
     extern crate std;
@@ -470,7 +476,8 @@ mod tests {
             self.mem.insert(base, (size, std::vec![0; size as usize], std::vec![false; pages]));
             Some(base)
         }
-        fn commit(&mut self, addr: u64, size: u64) -> bool {
+        fn commit(&mut self, addr: u64, size: u64, execute: bool) -> bool {
+            self.commits.push((addr, size, execute));
             let (&b, r) = self.mem.range_mut(..=addr).next_back().unwrap();
             for p in ((addr - b) / 0x1000)..((addr - b + size).div_ceil(0x1000)) {
                 r.2[p as usize] = true;
@@ -565,10 +572,25 @@ mod tests {
     }
 
     #[test]
+    fn executable_heaps_commit_all_their_memory_executable() {
+        let mut m = Mock::default();
+        let h = create(&mut m, HEAP_CREATE_ENABLE_EXECUTE | HEAP_GROWABLE, 0).unwrap();
+        assert!(h.alloc(&mut m, 0, 0x2_0000).is_some(), "grows the first segment");
+        assert!(h.alloc(&mut m, 0, LARGE + 1).is_some(), "a large block");
+        for _ in 0..12 {
+            assert!(h.alloc(&mut m, 0, LARGE - 0x100).is_some(), "fills segments, starting new ones");
+        }
+        assert!(m.commits.len() > 3 && m.commits.iter().all(|c| c.2), "{:?}", m.commits);
+        let n = m.commits.len();
+        let plain = create(&mut m, HEAP_GROWABLE, 0).unwrap();
+        assert!(plain.alloc(&mut m, 0, LARGE + 1).is_some());
+        assert!(m.commits[n..].iter().all(|c| !c.2), "ordinary heaps stay non-executable");
+    }
+
+    #[test]
     fn bad_heaps_and_requests_fail() {
         let mut m = Mock::default();
         let h = create(&mut m, 0, 0).unwrap();
-        assert!(create(&mut m, HEAP_CREATE_ENABLE_EXECUTE, 0).is_none());
         assert!(!Heap(0).valid(&m));
         assert!(!Heap(h.0 + 0x10).valid(&m));
         assert_eq!(h.alloc(&mut m, 0, MAX_REQUEST + 1), None);

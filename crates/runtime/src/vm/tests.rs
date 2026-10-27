@@ -9,20 +9,21 @@ fn vm() -> Vm<MockHost> {
 }
 
 #[test]
-fn protect_values_round_trip_and_refuse_write_execute() {
-    for p in [
-        Protect::NoAccess,
-        Protect::ReadOnly,
-        Protect::ReadWrite,
-        Protect::WriteCopy,
-        Protect::Execute,
-        Protect::ExecuteRead,
+fn protect_values_round_trip() {
+    // (protection, PAGE_*, readable, writable, executable, write-copy)
+    for (p, v, r, w, x, wc) in [
+        (Protect::NoAccess, PAGE_NOACCESS, false, false, false, false),
+        (Protect::ReadOnly, PAGE_READONLY, true, false, false, false),
+        (Protect::ReadWrite, PAGE_READWRITE, true, true, false, false),
+        (Protect::WriteCopy, PAGE_WRITECOPY, true, true, false, true),
+        (Protect::Execute, PAGE_EXECUTE, false, false, true, false),
+        (Protect::ExecuteRead, PAGE_EXECUTE_READ, true, false, true, false),
+        (Protect::ExecuteReadWrite, PAGE_EXECUTE_READWRITE, true, true, true, false),
+        (Protect::ExecuteWriteCopy, PAGE_EXECUTE_WRITECOPY, true, true, true, true),
     ] {
-        assert_eq!(Protect::from_win32(p.to_win32()), Ok(p));
-        assert!(!(p.writable() && p.executable()));
+        assert_eq!((Protect::from_win32(v), p.to_win32()), (Ok(p), v));
+        assert_eq!((p.readable(), p.writable(), p.executable(), p.write_copy()), (r, w, x, wc), "{p:?}");
     }
-    assert_eq!(Protect::from_win32(PAGE_EXECUTE_READWRITE), Err(VmError::WriteExecute));
-    assert_eq!(Protect::from_win32(PAGE_EXECUTE_WRITECOPY), Err(VmError::WriteExecute));
     for bad in [0, 0x03, 0x104, 0x200 | PAGE_READWRITE, 0x400 | PAGE_READONLY, 0x8000_0000] {
         assert_eq!(Protect::from_win32(bad), Err(VmError::InvalidProtection(bad)));
     }
@@ -184,12 +185,22 @@ fn write_and_read_check_commit_and_protection() {
 }
 
 #[test]
-fn nothing_is_ever_mapped_write_execute() {
+fn write_execute_pages_are_ordinary_protections() {
     let mut vm = vm();
-    let a = vm.reserve(None, 0x2000, MemType::Image, Protect::ReadOnly).unwrap();
-    vm.commit(a, 0x2000, Protect::ReadWrite).unwrap();
-    vm.protect(a, 0x1000, Protect::ExecuteRead).unwrap();
-    assert!(vm.host.protects.iter().all(|(_, _, p)| !(p.writable() && p.executable())));
+    let a = vm.reserve(None, 0x3000, MemType::Private, Protect::ExecuteReadWrite).unwrap();
+    assert_eq!(vm.query(a).unwrap().allocation_protect, PAGE_EXECUTE_READWRITE);
+    vm.commit(a, 0x2000, Protect::ExecuteReadWrite).unwrap();
+    vm.write(a, &[0xC3]).unwrap();
+    let mut b = [0u8; 1];
+    vm.read(a, &mut b).unwrap();
+    assert_eq!(b, [0xC3]);
+    assert_eq!(vm.protect(a, 0x1000, Protect::ExecuteRead), Ok(Protect::ExecuteReadWrite));
+    assert_eq!(vm.write(a, &[0x90]), Err(VmError::AccessDenied { addr: a }), "read-execute is not writable");
+    assert_eq!(vm.protect(a, 0x1000, Protect::ExecuteReadWrite), Ok(Protect::ExecuteRead));
+    let q = vm.query(a).unwrap();
+    assert_eq!((q.state, q.region_size), (State::Committed(Protect::ExecuteReadWrite), 0x2000));
+    assert_eq!(vm.host.prot(a), Some(Some(Protect::ExecuteReadWrite)));
+    assert_eq!(vm.host.protects.last(), Some(&(a, 0x1000, Protect::ExecuteReadWrite)));
 }
 
 #[test]

@@ -9,8 +9,8 @@
 use guest_common::ptr::{self, addr_of, read_u32, read_u64, write_u32, write_u64};
 use nt_types::layout::system_basic_information as sbi;
 use nt_types::memory::{
-    MEM_COMMIT, MEM_RELEASE, PAGE_EXECUTE, PAGE_EXECUTE_READ, PAGE_EXECUTE_WRITECOPY, PAGE_READONLY, PAGE_READWRITE,
-    PAGE_WRITECOPY,
+    MEM_COMMIT, MEM_RELEASE, PAGE_EXECUTE, PAGE_EXECUTE_READ, PAGE_EXECUTE_READWRITE, PAGE_EXECUTE_WRITECOPY,
+    PAGE_READONLY, PAGE_READWRITE, PAGE_WRITECOPY,
 };
 
 use crate::base::{self, FALSE, TRUE, bool_of, err, fail};
@@ -506,8 +506,9 @@ fn pages_ok(p: u64, n: u64, ok: &[u32]) -> bool {
 }
 
 const READABLE: [u32; 6] =
-    [PAGE_READONLY, PAGE_READWRITE, PAGE_WRITECOPY, PAGE_EXECUTE_READ, PAGE_EXECUTE_WRITECOPY, 0x40];
-const WRITABLE: [u32; 3] = [PAGE_READWRITE, PAGE_WRITECOPY, PAGE_EXECUTE_WRITECOPY];
+    [PAGE_READONLY, PAGE_READWRITE, PAGE_WRITECOPY, PAGE_EXECUTE_READ, PAGE_EXECUTE_WRITECOPY, PAGE_EXECUTE_READWRITE];
+const WRITABLE: [u32; 4] = [PAGE_READWRITE, PAGE_WRITECOPY, PAGE_EXECUTE_READWRITE, PAGE_EXECUTE_WRITECOPY];
+const EXECUTABLE: [u32; 4] = [PAGE_EXECUTE, PAGE_EXECUTE_READ, PAGE_EXECUTE_READWRITE, PAGE_EXECUTE_WRITECOPY];
 
 /// `BOOL IsBadReadPtr(const VOID *lp, UINT_PTR ucb)`
 #[unsafe(no_mangle)]
@@ -542,7 +543,7 @@ pub extern "system" fn IsBadHugeWritePtr(p: u64, n: u64) -> u32 {
 /// `BOOL IsBadCodePtr(FARPROC lpfn)`
 #[unsafe(no_mangle)]
 pub extern "system" fn IsBadCodePtr(p: u64) -> u32 {
-    (p == 0 || !pages_ok(p, 1, &[PAGE_EXECUTE, PAGE_EXECUTE_READ, PAGE_EXECUTE_WRITECOPY])) as u32
+    (p == 0 || !pages_ok(p, 1, &EXECUTABLE)) as u32
 }
 
 /// Is a string of `unit`-byte characters readable up to its NUL or `max`

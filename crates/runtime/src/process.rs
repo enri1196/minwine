@@ -108,11 +108,12 @@ fn place<H: Host>(
 }
 
 /// The protection of a section's pages. Writable sections are reported as
-/// `PAGE_WRITECOPY`, as Windows does for images. `pe::parse` already
-/// rejected W+X sections.
+/// `PAGE_WRITECOPY`, or `PAGE_EXECUTE_WRITECOPY` if also executable, as
+/// Windows does for images (D98).
 fn section_protect(p: pe::Prot) -> Protect {
     match (p.read, p.write, p.execute) {
-        (_, true, _) => Protect::WriteCopy,
+        (_, true, true) => Protect::ExecuteWriteCopy,
+        (_, true, false) => Protect::WriteCopy,
         (true, false, true) => Protect::ExecuteRead,
         (false, false, true) => Protect::Execute,
         (true, false, false) => Protect::ReadOnly,

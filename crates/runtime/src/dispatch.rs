@@ -696,7 +696,11 @@ impl<H: Host> Runtime<H> {
                 reply(NtReply::Out { status: NtStatus::SUCCESS, outputs }, mem)
             }
             LocalRequest::FlushInstructionCache { process } => {
-                // x86 keeps instruction caches coherent: nothing to flush.
+                // x86-64 keeps instruction fetch coherent with stores, as
+                // Windows relies on: nothing to flush, and the range is
+                // neither checked nor touched. Code another thread may be
+                // executing still needs the program's own synchronization
+                // (D98).
                 status(if process == Handle::CURRENT_PROCESS { NtStatus::SUCCESS } else { NtStatus::INVALID_HANDLE })
             }
             // The VA manager is unlocked again before copy-out, which

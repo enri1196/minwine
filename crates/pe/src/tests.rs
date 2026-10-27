@@ -44,10 +44,11 @@ fn rejects_section_alignment_below_a_page() {
 }
 
 #[test]
-fn rejects_write_execute_sections() {
+fn accepts_write_execute_sections() {
     let mut b = Builder::default();
     b.sections[0].chars = SCN_CODE | 0x8000_0000;
-    assert_eq!(parse(&b.build()).unwrap_err(), PeError::WriteExecuteSection { name: ".text".into() });
+    let image = parse(&b.build()).unwrap();
+    assert_eq!(image.sections[0].prot, Prot { read: true, write: true, execute: true });
 }
 
 #[test]

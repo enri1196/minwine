@@ -2,7 +2,7 @@
 //!
 //! Milestones (plan §5):
 //! - M2: VA manager ([`vm`]: 64 KiB granularity, reserve vs commit,
-//!   per-page protections, `MAP_FIXED_NOREPLACE` only, never W+X),
+//!   per-page protections, `MAP_FIXED_NOREPLACE` only; W+X since M8a, D98),
 //!   KUSER_SHARED_DATA and gate page mapping, image mapping, guest and host
 //!   stacks, PEB/TEB/process parameters ([`process`]), and entry ([`run`]).
 //! - M3: the dispatcher behind the gate ([`dispatch`]): `Local` calls are

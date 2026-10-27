@@ -14,8 +14,8 @@ pub struct MockHost {
     pub pages: BTreeMap<u64, (Option<Protect>, Vec<u8>)>,
     /// Ranges where the "host" already has mappings.
     pub occupied: Vec<Range<u64>>,
-    /// Every `protect` call, in order, to check that nothing is ever W+X
-    /// and to count transitions.
+    /// Every `protect` call, in order, to check that the runtime's own
+    /// memory is never W+X and to count transitions.
     pub protects: Vec<(u64, u64, Protect)>,
 }
 
