@@ -605,12 +605,71 @@ minwine can run them, so target-set v1 leaves M8a closeout (D99).
   open performance items, reported rather than relabelled. The engines are
   unpinned, so this is not yet the M8a comparison of record.
 
+## API targets M10/M11 and the finished-milestone check (D100; checkpoint 8)
+
+- `Target::parse` accepts `M0`..`M11` and refuses `M12`+, leading zeros and
+  `M8a`/`M8b`. The core per-milestone table lists M0..M11, and the later
+  tier has its own per-target table.
+- `api-status --strict` refuses missing core-tier functions targeting a
+  finished milestone. It found 20 left behind by M4, which are now moved
+  explicitly (10 to M8, 10 to later); M4 has 0 missing. `api/STATUS.md`
+  is regenerated; the M4/M8/later totals change by exactly those 20.
+- New xtask tests cover target parsing over the ladder and the
+  finished-milestone check (missing, moved, and stub cases).
+
+## Closeout audit (plan §13 checklist)
+
+Evidence: `target/m8a/closeout/` (command logs). Run on the working tree after
+checkpoints 7 and 8.
+
+- Host CI passed **458 tests** (fmt, clippy, lints/layering, manifest,
+  API-set freshness, strict API status). Release CLI tests passed **28**.
+- Guest lint, guest-program build, debug and release DLL builds and
+  import/export checks passed. All **34 conformance cases** passed with
+  both DLL profiles; no earlier golden changed in M8a except where a new
+  case added its own.
+- Stress: **1,000 repetitions each** of `k32_prodcons`, `k32_tlsthreads`
+  and `k32_exitthreads` (3,000 executions, debug DLLs) passed. `k32_rwx`
+  passed 1,000 repetitions in checkpoint 6. Both live ntsync differential
+  tests ran without a skip.
+- Fuzzing: `pe_parse` ran 10 minutes in checkpoint 6 without a crash; the
+  parser has not changed since. `nt_decode` no longer compiled: the
+  transport deletion (`5430a4a`) removed `NtRequest::CreateThread` but not
+  the fuzz target's arm for it, and the hosted CI fuzz job is the only one
+  that builds `fuzz/`. The stale arm is removed; the local `NtCreateThreadEx`
+  decode it also covered is still fuzzed. Its 10-minute run with debug
+  assertions then completed **105,711,196 runs in 601 s** without a crash
+  (`fuzz-nt_decode.log`).
+- Docs: README status, `docs/api-coverage.md` (logging thunks, M0..M11,
+  the finished-milestone check), the bench README, CLAUDE.md commands and
+  the plan reflect what landed. Source audit: the retired `--gateway`,
+  `--unsandboxed` and `__guest` names appear only in rejection tests; no
+  `ProcessVmMemory`, `process_vm_*` or Yama dependency remains. `Broker` in
+  `docs/abi.md` is the `nt_types::Class` name, not the removed process.
+
+| §13 item | state |
+|---|---|
+| D entries for architecture, memory/signals, prefix, RWX/flush | done: D90–D98 |
+| D entries for benchmark protocol | done: D91, D99 |
+| D entries for benchmark pins | **open: pins not chosen** |
+| target-set v1 | moved out of M8a by the user (D99) |
+| one host process, no transport, options removed, NT layer renamed | done: D90, D93, D96 |
+| guarded direct memory, fault recovery, negative tests | done: D92 |
+| M2–M7 cases, thread/TLS/shutdown stress | done (this audit) |
+| prefix, C:/Z:, symlinks, cwd, DLL search, fixtures | done: D97 |
+| RWX allocation/protection, W+X images, flush | done: D98 |
+| pre-CRT workloads with validated three-engine results, raw samples | workloads, runner and statistics done; minwine/Wine results only (unpinned) |
+| pinned provenance and durable per-commit reports | **open: pins and store not chosen** |
+| entry vs `main` and deferred `printf` labelled | done: D99 |
+| M10/M11 API targets, current coverage reports | done: D100 |
+| CI, help, README, ABI and plan docs current | done (this audit) |
+| no CRT/GUI/graphics/child-process work in M8a | done |
+
 ## Still required
 
 Real pinned
 Wine/Proton builds for the comparison of record, a durable per-commit results
-store, M10/M11 API target parsing, stress/fuzzing and the final
-documentation/CI audit remain open. Target-set v1 is no longer an M8a item
+store, stress/fuzzing and the final documentation/CI audit remain open. Target-set v1 is no longer an M8a item
 (D99).
 
 Local files under `target/` are evidence for this development checkpoint,

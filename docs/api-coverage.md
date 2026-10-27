@@ -13,8 +13,8 @@ real programs need first?*
 2. **The plan**, in `api/scope.txt`, maintained by hand:
    - a **tier** for each DLL: `core` (the plan's M0 to M8 scope), `later`
      (scheduled after M9), or `out`;
-   - a **target** for each function, assigned by glob rules: `M0`..`M9`,
-     `later`, `wontfix`, or `host` (an API set contract takes its host DLL's
+   - a **target** for each function, assigned by glob rules: `M0`..`M11`
+     (the whole milestone ladder, D100), `later`, `wontfix`, or `host` (an API set contract takes its host DLL's
      target). A function no rule matches is **unplanned**.
 3. **Reality**, derived and never hand-entered:
    - `guest-dlls/*/exports.def` lists what our DLLs export, and is checked
@@ -25,7 +25,7 @@ real programs need first?*
 
 | status | meaning |
 |---|---|
-| `missing` | Not exported by our DLL. Derived automatically. At runtime a static import of it binds to a fail-closed thunk (plan M4). |
+| `missing` | Not exported by our DLL. Derived automatically. At runtime a static import of it binds to a logging thunk that fails visibly (plan M4, D89). |
 | `stub` | Exported, but fails closed (for example `STATUS_NOT_IMPLEMENTED`). |
 | `partial` | Works for a documented subset. Say which in a comment. |
 | `implemented` | Complete for our scope, with no automated test yet. |
@@ -64,6 +64,13 @@ cargo xtask api-status --corpus tests/corpus/bin --top 50
 - `api/apiset.txt` has a malformed line or lists a contract twice;
 - `api/STATUS.md` is out of date.
 
+`--strict` (CI) also fails when:
+
+- a core-tier export has no target (*unplanned*);
+- a core-tier export targets a finished milestone (up to the last finished
+  one, M7) but is still `missing`. Implement it or move it with an explicit
+  rule; a `stub` with its reason is an explicit state and passes (D100).
+
 ## How it drives the work
 
 1. **Plan coverage.** *Unplanned* in the core tier is zero, and `--strict`
@@ -71,7 +78,9 @@ cargo xtask api-status --corpus tests/corpus/bin --top 50
    milestone or an explicit `later` or `wontfix`. New core-tier names need
    a rule before CI passes.
 2. **Milestone exit.** A milestone is done when everything targeting it is
-   `tested`, or explicitly moved. `api/STATUS.md` has a per-milestone table.
+   `tested`, or explicitly moved; `--strict` refuses missing functions of a
+   finished milestone. `api/STATUS.md` has a per-milestone table for the
+   core and the later tier.
 3. **Priority within a milestone.** Use `--corpus`: implement first what
    blocks the most corpus programs. The loader's logging thunks (M4) give
    the same answer at runtime, including `GetProcAddress` lookups that

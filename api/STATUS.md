@@ -24,13 +24,15 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | M1 | 0 | 0 | 0 | 0 | 0 | 0 |
 | M2 | 0 | 0 | 0 | 0 | 0 | 0 |
 | M3 | 130 | 116 | 0 | 14 | 0 | 0 |
-| M4 | 918 | 651 | 204 | 33 | 10 | 20 |
+| M4 | 898 | 651 | 204 | 33 | 10 | 0 |
 | M5 | 0 | 0 | 0 | 0 | 0 | 0 |
 | M6 | 396 | 376 | 0 | 20 | 0 | 0 |
 | M7 | 151 | 68 | 35 | 48 | 0 | 0 |
-| M8 | 5382 | 0 | 0 | 0 | 0 | 5382 |
+| M8 | 5392 | 0 | 0 | 0 | 0 | 5392 |
 | M9 | 0 | 0 | 0 | 0 | 0 | 0 |
-| later | 2764 | 0 | 0 | 0 | 0 | 2764 |
+| M10 | 0 | 0 | 0 | 0 | 0 | 0 |
+| M11 | 0 | 0 | 0 | 0 | 0 | 0 |
+| later | 2774 | 0 | 0 | 0 | 0 | 2774 |
 | wontfix | 962 | 2 | 8 | 0 | 0 | 952 |
 
 ## Later tier
@@ -66,6 +68,12 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | version.dll | 19 | 0 | 0 | 0 | 0 | 19 | 0 | 0.0% |
 | ws2_32.dll | 197 | 0 | 0 | 0 | 0 | 197 | 0 | 0.0% |
 | **total** | 7391 | 0 | 0 | 0 | 0 | 7391 | 0 | 0.0% |
+
+### Later tier by target milestone
+
+| target | planned | tested | implemented | partial | stub | missing |
+|---|---:|---:|---:|---:|---:|---:|
+| later | 7391 | 0 | 0 | 0 | 0 | 7391 |
 
 ## Out of scope
 

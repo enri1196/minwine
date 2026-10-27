@@ -17,9 +17,9 @@ count over a declared target set of programs and games (plan §5.2, §6).
 > **Status: M0 to M7 done; M8a in progress.** The runtime now runs in one
 > process with guarded direct memory, typed startup, full-status reporting and
 > no ring transport. Persistent C:/Z: prefixes, RWX memory and W+X images
-> (D98) and the sampled minwine/Wine/Proton benchmark runner (D99) are
-> implemented. API target parsing for M10/M11, pinned Wine/Proton builds and
-> a durable results store remain before M8a closes. Programs and games for the
+> (D98), the sampled minwine/Wine/Proton benchmark runner (D99) and API
+> targets up to M11 (D100) are implemented. Pinned Wine/Proton builds and a
+> durable results store remain before M8a closes. Programs and games for the
 > target set are chosen once minwine can run them (D99). CRT work belongs to
 > M8b.
 

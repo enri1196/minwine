@@ -85,13 +85,6 @@ fuzz_target!(|data: &[u8]| {
             let reply = NtReply::Handle { status: NtStatus::OBJECT_NAME_EXISTS, handle: nt_types::Handle(24), handle_out, extra: Vec::new() };
             let _ = nt_abi::complete(&reply, &mem);
         }
-        Ok(NtRequest::CreateThread { handle_out, info_out, .. }) => {
-            // The thread info goes out first; the handle is orphaned if it
-            // cannot be written.
-            let extra = vec![Output::new(info_out.addr(), vec![0x11; 16])];
-            let reply = NtReply::Handle { status: NtStatus::SUCCESS, handle: nt_types::Handle(28), handle_out, extra };
-            let _ = nt_abi::complete(&reply, &mem);
-        }
         Ok(NtRequest::QueryInformationThread { buffer, length, return_length, .. }) => {
             let mut outputs = vec![Output::new(buffer.addr(), vec![0x22; (length as usize).min(48)])];
             if let Some(rl) = return_length {

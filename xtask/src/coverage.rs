@@ -17,6 +17,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use crate::apiref::{EXPORTS_TSV, SYSCALLS_TSV};
+use crate::conformance;
 use crate::defs;
 use crate::util::{self, Result, data_lines, glob};
 
@@ -42,15 +43,25 @@ pub enum Target {
     Host,
 }
 
+/// The last milestone of the plan's ladder (M11, game compatibility).
+pub const LAST_MILESTONE: u8 = 11;
+
 impl Target {
+    /// `M0`..`M11` (no leading zeros), `later`, `wontfix`, `unplanned`, `host`.
     fn parse(s: &str) -> Option<Self> {
         match s {
             "later" => Some(Target::Later),
             "wontfix" => Some(Target::WontFix),
             "unplanned" => Some(Target::Unplanned),
             "host" => Some(Target::Host),
-            m if m.len() == 2 && m.starts_with('M') => m[1..].parse().ok().map(Target::M),
-            _ => None,
+            m => m
+                .strip_prefix('M')
+                .filter(|d| {
+                    (d.len() == 1 || d.len() == 2 && !d.starts_with('0')) && d.bytes().all(|b| b.is_ascii_digit())
+                })
+                .and_then(|d| d.parse().ok())
+                .filter(|n| *n <= LAST_MILESTONE)
+                .map(Target::M),
         }
     }
     fn label(self) -> String {
@@ -395,12 +406,14 @@ pub fn render_markdown(m: &Model) -> String {
         }
         let _ = writeln!(s, "{}\n", row_line("**total**", &sum));
 
-        if tier == Tier::Core {
-            let _ = writeln!(s, "### Core tier by target milestone\n");
+        {
+            let _ = writeln!(s, "### {title} by target milestone\n");
             let _ = writeln!(s, "| target | planned | tested | implemented | partial | stub | missing |");
             let _ = writeln!(s, "|---|---:|---:|---:|---:|---:|---:|");
             let mut targets: BTreeSet<Target> = sum.by_target.keys().copied().collect();
-            targets.extend((0..=9).map(Target::M));
+            if tier == Tier::Core {
+                targets.extend((0..=LAST_MILESTONE).map(Target::M));
+            }
             for t in targets {
                 let c = |st| sum.cells.get(&(t, st)).copied().unwrap_or(0);
                 let _ = writeln!(
@@ -599,6 +612,31 @@ pub fn check(m: &Model, strict: bool) -> Vec<String> {
             if n > 0 {
                 errs.push(format!("--strict: {dll}: {n} core-tier exports have no target milestone"));
             }
+        }
+        // A finished milestone's functions are done or explicitly moved
+        // (docs/api-coverage.md): none may still be missing.
+        let mut overdue: BTreeMap<u8, Vec<String>> = BTreeMap::new();
+        for (dll, names) in &m.reference {
+            if m.tier(dll) != Tier::Core {
+                continue;
+            }
+            for n in names {
+                if let Target::M(t) = m.target(dll, n)
+                    && u32::from(t) <= conformance::IMPLEMENTED
+                    && m.status_of(dll, n) == Status::Missing
+                {
+                    overdue.entry(t).or_default().push(format!("{dll}!{n}"));
+                }
+            }
+        }
+        for (t, names) in overdue {
+            let first: Vec<_> = names.iter().take(5).map(String::as_str).collect();
+            errs.push(format!(
+                "--strict: M{t} is finished but {} core-tier exports targeting it are missing ({}{}); implement them or move them in {SCOPE}",
+                names.len(),
+                first.join(", "),
+                if names.len() > 5 { ", ..." } else { "" }
+            ));
         }
     }
     errs
@@ -839,6 +877,51 @@ mod tests {
         assert!(check(&m, false).iter().any(|e| e.contains("NtBogus is not a direct export")));
 
         assert!(check(&m, true).iter().any(|e| e.contains("--strict")));
+    }
+
+    #[test]
+    fn targets_cover_the_whole_ladder() {
+        for (s, t) in [("M0", Target::M(0)), ("M9", Target::M(9)), ("M10", Target::M(10)), ("M11", Target::M(11))] {
+            assert_eq!(Target::parse(s), Some(t), "{s}");
+            assert_eq!(t.label(), s);
+        }
+        for bad in ["M12", "M99", "M01", "M00", "M", "M-1", "M1a", "m4", "M8a", "M100"] {
+            assert_eq!(Target::parse(bad), None, "{bad}");
+        }
+        assert_eq!(Target::parse("later"), Some(Target::Later));
+    }
+
+    #[test]
+    fn strict_refuses_missing_functions_of_finished_milestones() {
+        let mut m = model();
+        m.syscalls = nt_types::SYSCALLS.iter().map(|d| (d.name.to_string(), true, true)).collect();
+        m.reference
+            .entry("ntdll.dll".into())
+            .or_default()
+            .extend(nt_types::SYSCALLS.iter().filter(|d| d.name.starts_with("Ldr")).map(|d| d.name.to_string()));
+        let overdue =
+            |m: &Model| -> Vec<String> { check(m, true).into_iter().filter(|e| e.contains("is finished")).collect() };
+        // NtClose (M3) and kernel32 Beep (M4) are missing; the Ldr names
+        // target M3 too and are missing.
+        let e = overdue(&m);
+        assert!(
+            e.iter().any(|e| e.starts_with("--strict: M3 is finished") && e.contains("ntdll.dll!NtClose")),
+            "{e:?}"
+        );
+        assert!(e.iter().any(|e| e.contains("M4 is finished but 1 ") && e.contains("kernel32.dll!Beep")), "{e:?}");
+        assert!(check(&m, false).iter().all(|e| !e.contains("is finished")), "only --strict checks it");
+        // Moving them to a later milestone or `later` clears the error; a
+        // stub counts as an explicit, recorded state.
+        m.plans.insert(0, ("kernel32.dll".into(), "Beep".into(), Target::M(10)));
+        m.plans.insert(0, ("ntdll.dll".into(), "*".into(), Target::Later));
+        assert!(overdue(&m).is_empty(), "{:?}", overdue(&m));
+        m.plans.remove(0);
+        m.guest
+            .get_mut("ntdll.dll")
+            .unwrap()
+            .exports
+            .extend(m.reference["ntdll.dll"].iter().filter(|n| *n != "NtWriteFile").map(|n| (n.clone(), None)));
+        assert!(overdue(&m).is_empty(), "exported without a status line counts as a stub");
     }
 
     #[test]

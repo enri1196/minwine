@@ -278,9 +278,10 @@ Persistent prefixes and C:/Z: are implemented in D97. RWX memory, W+X
 images and the instruction-cache contract are implemented in D98. Every
 pre-CRT benchmark workload and the sampled minwine/Wine/Proton runner with
 statistics exist (D91, D99). The target set is chosen when minwine can run
-each tier, not in M8a (D99). The Wine/Proton pins and durable results store,
-API target parsing and the final fuzz/documentation/CI audit still prevent
-M8a closeout.
+each tier, not in M8a (D99). API targets cover M0 to M11 and `--strict`
+refuses missing functions of finished milestones (D100). The Wine/Proton
+pins and durable results store and the final fuzz/documentation/CI audit
+still prevent M8a closeout.
 
 - Remove the ring gateway, the guest child, `minwine __guest`, the bootstrap area, `--gateway`, `--unsandboxed` and the both-gateway conformance mode. `minwine run app.exe` runs the program in one process.
 - Turn the broker into the in-process NT layer (rename the crate), drop `ProcessVmMemory` for direct guest memory with fault recovery (§4.3), and drop the `openat2` confinement for the prefix namespace (§4.4).

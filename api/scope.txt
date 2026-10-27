@@ -2,7 +2,7 @@
 # See docs/api-coverage.md. Checked by `cargo xtask api-status --check`.
 #
 #   tier  <dll-glob>                 core | later | out      (first match wins; default out)
-#   plan  <dll-glob> <name-glob>     M0..M9 | later | wontfix | host
+#   plan  <dll-glob> <name-glob>     M0..M11 | later | wontfix | host
 #                                    (first match wins; default unplanned; `host` = use the
 #                                    target of the contract's host DLL from api/apiset.txt)
 #   noref <dll>                      our DLL with no reference list (expected)
@@ -251,6 +251,13 @@ plan kernel*.dll GetDiskSpaceInformation*|QueryDosDevice*|GetVolumePathNamesForV
 plan kernel*.dll GetSystemFileCacheSize|SetSystemFileCacheSize|GetSystemTimes|GetLogicalProcessorInformation*|LZ*|CopyLZFile|K32*|DuplicateEncryptionInfoFileExt|GetEncryptedFileVersionExt|GetCPFileNameFromRegistry   later
 plan kernel*.dll DelayLoadFailureHook|ResolveDelayLoadedAPI|ResolveDelayLoadsFromDll|QueryOptionalDelayLoadedAPI|SetSearchPathMode|SetEnvironmentStringsA|ReleasePseudoConsole|WTSGetActiveConsoleSessionId|WerRegisterFile*|WerUnregisterFile*   later
 
+# Missed when M4 finished; found by the finished-milestone check (D100).
+# Kernelbase-hosted contract functions the M4 globs caught: version
+# resources join D60's resource work in M8, the rest go to later.
+plan kernel*.dll GetFileVersionInfo*|VerFindFile*                              M8
+plan kernel*.dll VirtualAlloc2*|VirtualAllocFromApp|VirtualProtectFromApp|VirtualUnlockEx|PathCchRemoveFileSpec|GetSystemTimeAdjustmentPrecise   later
+plan kernel*.dll EnumDynamicTimeZoneInformation|GetDynamicTimeZoneInformationEffectiveYears|IsApiSetImplemented   later
+
 # M4 (plan M4): files, memory, heap, TLS, errors, modules, environment, console, time
 plan kernel*.dll ExitProcess|TerminateProcess|GetCurrentProcess*|GetCurrentThread|GetCurrentThreadId|GetStartupInfo*   M4
 plan kernel*.dll CloseHandle|DuplicateHandle|GetHandleInformation|SetHandleInformation|IsDebuggerPresent|OutputDebugString*   M4
@@ -300,7 +307,7 @@ plan kernel*.dll *Process*|*Pipe*|*Mailslot*|*Job*|*Fiber*|*Atom*|*Debug*|*Comm*
 # Planned at M1 (plan §5.1): everything above was assigned first, so these
 # rules only place what was still unplanned.
 plan kernel*.dll FindClose|EncodePointer|DecodePointer|EncodeSystemPointer|DecodeSystemPointer|FlushInstructionCache|MulDiv|SetHandleCount|SetStdHandleEx   M4
-plan kernel*.dll FatalAppExit*|FatalExit|VerSetConditionMask|GetProductInfo|IsApiSetImplemented|IsBadHugeReadPtr|IsBadHugeWritePtr|uaw_*   M4
+plan kernel*.dll FatalAppExit*|FatalExit|VerSetConditionMask|GetProductInfo|IsBadHugeReadPtr|IsBadHugeWritePtr|uaw_*   M4
 plan kernel*.dll GetDiskFreeSpace*|GetDriveType*|GetLogicalDrives|GetLogicalDriveStrings*|GetVolumeInformation*|GetVolumePathName*|GetFinalPathNameByHandle*   M4
 plan kernel*.dll QueryUnbiasedInterruptTime|TzSpecificLocalTimeToSystemTime*   M4
 plan kernel*.dll RtlCompareMemory|RtlCopyMemory|RtlFillMemory|RtlMoveMemory|RtlZeroMemory               M4
