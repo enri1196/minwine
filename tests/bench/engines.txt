@@ -1,12 +1,10 @@
 # Pinned benchmark engines (D101). `cargo xtask bench-engines` downloads
 # each archive into target/bench/engines/<name>/, verifies its SHA-512 and
-# the unpacked engine's own identity (Proton's version file, Wine's
-# `wine --version`), and `cargo xtask bench` then uses it.
+# the unpacked engine's own identity (Proton's version file), and
+# `cargo xtask bench` then uses it.
 #
-# Wine is Kron4ek's vanilla upstream build (no staging patches); its SHA-512
-# was computed from the archive after checking the SHA-256 the release
-# publishes.
+# Wine is not pinned here: the reference is the host's installed znver4
+# build, recorded by package and file hashes (D102).
 #
 #   engine name top-level-directory url sha512
-wine wine-11.20 wine-11.20-amd64 https://github.com/Kron4ek/Wine-Builds/releases/download/11.20/wine-11.20-amd64.tar.xz a2740f486e2dca640ad1be9aeb0b15232a5b593fe74814cb3ad7b732aba505a4732ec2c8c41e2c34bd292f9ddb83730e79847e18498519ddb0f0fd9a902f1652
 proton GE-Proton11-7 GE-Proton11-7-x86_64 https://github.com/GloriousEggroll/proton-ge-custom/releases/download/GE-Proton11-7/GE-Proton11-7-x86_64.tar.gz 7db87e9787e20c35cbdac26018431d5794626b626e4067b050684e45a88cc2ca229d7d263519eafb2e168cde5bef57611065d159d3685aaec152ccb9abe3073f

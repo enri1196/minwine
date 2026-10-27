@@ -6,7 +6,7 @@ Wine and Proton. They are not the application target set (plan §5.2, D99).
 ```sh
 cargo xtask bench --check       # manifest validation, no guest toolchain needed
 cargo xtask bench --smoke       # every ready workload once under minwine (CI)
-cargo xtask bench-engines       # download and verify the pinned Wine and GE-Proton (once)
+cargo xtask bench-engines       # download and verify the pinned GE-Proton (once)
 cargo xtask bench               # minwine, Wine and Proton, 5 warmups + 30 samples
 cargo xtask bench --engines minwine,wine --samples 10 nt-query qpc   # a subset
 cargo xtask bench-publish       # commit HEAD's newest clean run to bench-results
@@ -20,9 +20,11 @@ itself, so `target/guest/system32` holds release DLLs afterwards.
   `proton runinprefix`, without Steam or its `steam.exe` bridge (D101).
   `--proton` (or `$PROTON`) picks another `proton` script, reported as
   unpinned unless it is the pinned one.
-- **Wine** is the pinned vanilla wine-11.20 build from `engines.txt`, the
-  oracle's version, unpacked the same way. `--wine` (or `$WINE`) picks
-  another `wine`, reported as unpinned unless it is the pinned one.
+- **Wine** is the installed `wine` on PATH (D102): the CachyOS znver4 build.
+  It is not pinned. `--wine` (or `$WINE`) picks another `wine`. The run
+  records the owning pacman package (name, version, repository,
+  architecture) and the hashes of its main files in `metadata.txt`, and the
+  report labels it a znver4 build.
 
 Both get a run-owned prefix and a warm persistent `wineserver`.
 

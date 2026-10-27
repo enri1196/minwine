@@ -41,7 +41,7 @@ Builds
         [--warmups N] [--samples N] [workload...]
                                               sample the common workloads under each engine
                                               and report statistics (D99; default minwine,wine,proton;
-                                              Wine and Proton default to the pinned engines, D101)
+                                              Wine is the installed build and Proton the pinned one, D101, D102)
   bench --check                              validate the common workload manifest (D91)
   bench --smoke                            validate ready common workloads under minwine, not a comparison
   bench-engines                              download and verify the pinned engines (tests/bench/engines.txt)

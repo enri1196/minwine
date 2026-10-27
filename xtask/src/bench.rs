@@ -444,6 +444,10 @@ struct Engine {
     env: Vec<(String, String)>,
     /// The pin this engine's program comes from, if any.
     pin: Option<Pin>,
+    /// How the report names this engine's build.
+    reference: String,
+    /// Metadata lines describing the build (D102 for the installed Wine).
+    build: String,
 }
 
 /// The environment a Wine-based engine runs with; the same values as the
@@ -460,6 +464,60 @@ fn wine_env(prefix: &Path) -> Vec<(String, String)> {
     env
 }
 
+/// An absolute path for a program given by path, or found on PATH.
+fn resolve_program(p: &Path) -> Result<PathBuf> {
+    if p.components().count() > 1 {
+        return std::fs::canonicalize(p).map_err(|e| format!("{}: {e}", p.display()));
+    }
+    let found = util::output(Command::new("sh").args(["-c", "command -v \"$0\""]).arg(p))?;
+    std::fs::canonicalize(found.trim()).map_err(|e| format!("{}: {e}", p.display()))
+}
+
+/// The Wine reference is the installed build (D102): the package that owns
+/// the program, by name, version, repository and architecture (`pacman`),
+/// and the hashes of its main files. Returns the report's label for it and
+/// the metadata lines.
+fn wine_build(program: &Path) -> Result<(String, String)> {
+    let program = resolve_program(program)?;
+    // "/usr/bin/wine is owned by wine 11.20-1.1"; a file no package owns
+    // is still recorded, by its hashes alone.
+    let owner = util::output(Command::new("pacman").arg("-Qo").arg(&program)).unwrap_or_default();
+    let owned = owner.trim().rsplit_once(" by ").and_then(|(_, p)| p.split_whitespace().next());
+    let mut text = String::new();
+    let reference = match owned {
+        Some(name) => {
+            let info = util::output(Command::new("pacman").args(["-Qi", name]))?;
+            let field = |key: &str| {
+                info.lines()
+                    .find_map(|l| l.split_once(':').filter(|(k, _)| k.trim() == key).map(|(_, v)| v.trim().to_string()))
+                    .ok_or_else(|| format!("pacman -Qi {name}: no {key}"))
+            };
+            let (version, repo, arch) = (field("Version")?, field("Installed From")?, field("Architecture")?);
+            text.push_str(&format!("package={name}\npackage-version={version}\npackage-repository={repo}\n"));
+            text.push_str(&format!("package-architecture={arch}\n"));
+            let label = if arch == "x86_64_v4" { "znver4 build" } else { "build" };
+            format!("{label} ({name} {version} from {repo}, {arch}; not pinned)")
+        }
+        None => {
+            text.push_str("package=none (not owned by a pacman package)\n");
+            "unowned build (not pinned)".to_string()
+        }
+    };
+    let usr = program.parent().and_then(Path::parent).ok_or_else(|| format!("{}: no prefix", program.display()))?;
+    let lib = usr.join("lib/wine");
+    let files = [
+        program.clone(),
+        program.with_file_name("wineserver"),
+        lib.join("x86_64-unix/wine-preloader"),
+        lib.join("x86_64-unix/ntdll.so"),
+        lib.join("x86_64-windows/ntdll.dll"),
+    ];
+    for f in files {
+        text.push_str(&format!("file-sha256={}", hash(&f)?));
+    }
+    Ok((reference, text))
+}
+
 impl Engine {
     fn minwine(root: &Path, cli: &Path, run: &Path) -> Engine {
         Engine {
@@ -469,12 +527,24 @@ impl Engine {
             prefix: run.join("engines/minwine/prefix"),
             env: Vec::new(),
             pin: None,
+            reference: "this build".into(),
+            build: String::new(),
         }
     }
 
+    /// Wine's `reference` and `build` are set by the caller (`wine_build`).
     fn wine(program: PathBuf, run: &Path) -> Engine {
         let prefix = run.join("engines/wine/prefix");
-        Engine { kind: Kind::Wine, program, system32: PathBuf::new(), env: wine_env(&prefix), prefix, pin: None }
+        Engine {
+            kind: Kind::Wine,
+            program,
+            system32: PathBuf::new(),
+            env: wine_env(&prefix),
+            prefix,
+            pin: None,
+            reference: String::new(),
+            build: String::new(),
+        }
     }
 
     /// Proton through its own `proton` script and its `runinprefix` verb,
@@ -486,7 +556,16 @@ impl Engine {
         env.retain(|(k, _)| k != "WINEPREFIX");
         env.push(("STEAM_COMPAT_DATA_PATH".into(), data.display().to_string()));
         env.push(("STEAM_COMPAT_CLIENT_INSTALL_PATH".into(), run.join("engines/proton/client").display().to_string()));
-        Engine { kind: Kind::Proton, program: script, system32: PathBuf::new(), prefix: data, env, pin: None }
+        Engine {
+            kind: Kind::Proton,
+            program: script,
+            system32: PathBuf::new(),
+            prefix: data,
+            env,
+            pin: None,
+            reference: String::new(),
+            build: String::new(),
+        }
     }
 
     fn command(&self, exe: &Path, work: &Path) -> Command {
@@ -556,14 +635,7 @@ impl Engine {
     /// Returns the engine's metadata.
     fn setup(&self) -> Result<String> {
         std::fs::create_dir_all(&self.prefix).map_err(|e| e.to_string())?;
-        let resolved = |p: &Path| -> Result<PathBuf> {
-            if p.components().count() > 1 {
-                return std::fs::canonicalize(p).map_err(|e| format!("{}: {e}", p.display()));
-            }
-            let found = util::output(Command::new("sh").args(["-c", "command -v \"$0\""]).arg(p))?;
-            std::fs::canonicalize(found.trim()).map_err(|e| format!("{}: {e}", p.display()))
-        };
-        let program = resolved(&self.program).map_err(|e| format!("{} unavailable: {e}", self.kind.name()))?;
+        let program = resolve_program(&self.program).map_err(|e| format!("{} unavailable: {e}", self.kind.name()))?;
         let mut text =
             format!("engine={}\nprogram={}\nsha256={}", self.kind.name(), program.display(), hash(&program)?);
         match &self.pin {
@@ -577,6 +649,7 @@ impl Engine {
         match self.kind {
             Kind::Minwine => text.push_str("server=none (single process)\n"),
             Kind::Wine => {
+                text.push_str(&self.build);
                 let version = util::output(Command::new(&program).arg("--version"))
                     .map_err(|e| format!("wine unavailable: {e}"))?;
                 text.push_str(&format!("version={}\n", version.trim()));
@@ -586,7 +659,7 @@ impl Engine {
                     return Err(format!("wine: --version says {:?}, pin is {}", version.trim(), p.name));
                 }
                 let server = self.wineserver();
-                text.push_str(&format!("wineserver-sha256={}", hash(&resolved(&server)?)?));
+                text.push_str(&format!("wineserver-sha256={}", hash(&resolve_program(&server)?)?));
                 // The persistent server first: wineboot would otherwise
                 // start an ordinary one.
                 self.persistent_server()?;
@@ -620,7 +693,7 @@ impl Engine {
                 init.env_remove("DISPLAY").env_remove("WAYLAND_DISPLAY");
                 util::run(init.stdout(log("proton-init.log")?).stderr(log("proton-init.err")?))?;
                 self.persistent_server()?;
-                text.push_str(&format!("wineserver-sha256={}", hash(&resolved(&self.wineserver())?)?));
+                text.push_str(&format!("wineserver-sha256={}", hash(&resolve_program(&self.wineserver())?)?));
                 text.push_str("verb=runinprefix (no steam.exe client bridge)\n");
                 text.push_str("server=persistent wineserver started after prefix creation, before timing (warm)\n");
             }
@@ -1115,8 +1188,9 @@ pub fn compare(root: &Path, opts: Options) -> Result<()> {
     guest::build_progs(root)?;
     let run = create_run_dir(&root.join("target/bench").join(short_revision(root)?).join(host_name()?))?;
     let pins = pins(root)?;
-    // The pinned build unless another program is given; a given program
-    // counts as pinned only if it is the pinned one.
+    // Proton is the pinned build unless another program is given; a given
+    // program counts as pinned only if it is the pinned one. Wine is the
+    // installed build (D102) unless another program is given.
     let program = |kind: Kind, given: &Option<String>, var: &str| -> Result<(PathBuf, Option<Pin>)> {
         let pin = pins.iter().find(|p| p.engine == kind).cloned();
         let pinned = pin.as_ref().map(|p| p.program(root)).filter(|p| p.is_file());
@@ -1134,12 +1208,18 @@ pub fn compare(root: &Path, opts: Options) -> Result<()> {
             Ok(match k {
                 Kind::Minwine => Engine::minwine(root, &minwine, &run),
                 Kind::Wine => {
-                    let (program, pin) = program(Kind::Wine, &opts.wine, "WINE")?;
-                    Engine { pin, ..Engine::wine(program, &run) }
+                    let program = opts.wine.clone().or_else(|| std::env::var("WINE").ok());
+                    let program = program.map_or_else(|| PathBuf::from("wine"), PathBuf::from);
+                    let (reference, build) = wine_build(&program)?;
+                    Engine { reference, build, ..Engine::wine(program, &run) }
                 }
                 Kind::Proton => {
                     let (script, pin) = program(Kind::Proton, &opts.proton, "PROTON")?;
-                    Engine { pin, ..Engine::proton(script, &run) }
+                    let reference = match &pin {
+                        Some(p) => format!("pinned to {}", p.name),
+                        None => "**not pinned**".to_string(),
+                    };
+                    Engine { pin, reference, ..Engine::proton(script, &run) }
                 }
             })
         })
@@ -1201,23 +1281,20 @@ pub fn compare(root: &Path, opts: Options) -> Result<()> {
         util::write(&run.join("samples.tsv"), &samples_tsv(&records))?;
         let s = summaries(&records, samples as usize)?;
         util::write(&run.join("summary.tsv"), &summary_tsv(&s))?;
-        let pinning: Vec<String> = engines
+        let references: Vec<String> = engines
             .iter()
             .filter(|e| e.kind != Kind::Minwine)
-            .map(|e| match &e.pin {
-                Some(p) => format!("{} pinned to {}", e.kind.name(), p.name),
-                None => format!("{} **not pinned**", e.kind.name()),
-            })
+            .map(|e| format!("{} {}", e.kind.name(), e.reference))
             .collect();
         let header = format!(
             "Revision {}, host {}, {warmups} warmups and {samples} samples per engine and workload. \
-             Engines: {} (D101; see metadata.txt). ns-per-op comes from the guest's own QPC-timed \
+             Engines: {} (D101, D102; see metadata.txt). ns-per-op comes from the guest's own QPC-timed \
              batch, including validation and loop overhead; entry-ms is launch to the CRT-less entry \
              point's first output, lifetime-ms launch to exit, both host-measured. Wine and Proton \
              run with a warm persistent wineserver; Proton through `proton runinprefix`.",
             short_revision(root)?,
             host_name()?,
-            if pinning.is_empty() { "minwine only".to_string() } else { pinning.join(", ") }
+            if references.is_empty() { "minwine only".to_string() } else { references.join(", ") }
         );
         let md = report_md(&s, &kinds, &header);
         util::write(&run.join("report.md"), &md)?;
@@ -1450,18 +1527,12 @@ mod tests {
     #[test]
     fn parses_the_checked_in_pins_and_refuses_bad_ones() {
         let pins = pins(&util::root()).unwrap();
-        assert_eq!(pins.len(), 2);
+        assert_eq!(pins.len(), 1, "Wine is the installed build, not a pin (D102)");
         assert_eq!(
             (pins[0].engine, pins[0].name.as_str(), pins[0].dir.as_str()),
-            (Kind::Wine, "wine-11.20", "wine-11.20-amd64"),
-            "the oracle's version (D17)"
-        );
-        assert_eq!(pins[0].program(Path::new("/r")), PathBuf::from("/r/target/bench/engines/wine-11.20/bin/wine"));
-        assert_eq!(
-            (pins[1].engine, pins[1].name.as_str(), pins[1].dir.as_str()),
             (Kind::Proton, "GE-Proton11-7", "GE-Proton11-7-x86_64")
         );
-        assert_eq!(pins[1].program(Path::new("/r")), PathBuf::from("/r/target/bench/engines/GE-Proton11-7/proton"));
+        assert_eq!(pins[0].program(Path::new("/r")), PathBuf::from("/r/target/bench/engines/GE-Proton11-7/proton"));
         let ok = format!("proton GE-Proton11-7 GE-Proton11-7-x86_64 https://example.org/a.tar.gz {SHA}");
         assert_eq!(parse_pins(&ok).unwrap()[0].line(), format!("{ok}\n"));
         for bad in [
