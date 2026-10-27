@@ -1,4 +1,4 @@
-# Common benchmark workloads (M8a, D91, D99)
+# Common benchmark workloads (M8a, D91, D99, D101)
 
 These are the Windows workloads every engine runs, byte-identical: minwine,
 Wine and Proton. They are not the application target set (plan §5.2, D99).
@@ -6,17 +6,25 @@ Wine and Proton. They are not the application target set (plan §5.2, D99).
 ```sh
 cargo xtask bench --check       # manifest validation, no guest toolchain needed
 cargo xtask bench --smoke       # every ready workload once under minwine (CI)
-cargo xtask bench               # minwine and Wine, 5 warmups + 30 samples
-cargo xtask bench --engines minwine,wine,proton --proton ~/proton/proton
-cargo xtask bench --samples 10 nt-query qpc   # a subset
+cargo xtask bench-engines       # download and verify the pinned Wine and GE-Proton (once)
+cargo xtask bench               # minwine, Wine and Proton, 5 warmups + 30 samples
+cargo xtask bench --engines minwine,wine --samples 10 nt-query qpc   # a subset
+cargo xtask bench-publish       # commit HEAD's newest clean run to bench-results
 ```
 
 `bench` builds the release CLI, release guest DLLs and the guest programs
-itself, so `target/guest/system32` holds release DLLs afterwards. `--wine`
-(or `$WINE`) selects the `wine` binary, default `wine` on PATH; `--proton`
-(or `$PROTON`) the `proton` script. The engines are **not pinned yet**:
-reports say `pinned=no` and record each engine's resolved path, hash and
-version instead.
+itself, so `target/guest/system32` holds release DLLs afterwards.
+
+- **Proton** is the pinned GE-Proton from `engines.txt`, unpacked by
+  `bench-engines` into `target/bench/engines/`. It runs through
+  `proton runinprefix`, without Steam or its `steam.exe` bridge (D101).
+  `--proton` (or `$PROTON`) picks another `proton` script, reported as
+  unpinned unless it is the pinned one.
+- **Wine** is the pinned vanilla wine-11.20 build from `engines.txt`, the
+  oracle's version, unpacked the same way. `--wine` (or `$WINE`) picks
+  another `wine`, reported as unpinned unless it is the pinned one.
+
+Both get a run-owned prefix and a warm persistent `wineserver`.
 
 ## Manifest schema 2
 
@@ -68,14 +76,23 @@ Imports must be standard Windows exports, never `Minwine*`.
 ## Runs and reports
 
 Each round launches every workload once per engine, in an order rotated per
-round; warmup rounds are recorded but excluded from statistics. Wine gets a
-persistent `wineserver` started before timing (a warm server, recorded).
-Any failed launch or invalid output ends the run without a summary.
+round; warmup rounds are recorded but excluded from statistics. Wine and
+Proton get a persistent `wineserver` started before timing (a warm server,
+recorded). Any failed launch or invalid output ends the run without a
+summary.
 
 A run directory `target/bench/<commit>[-dirty]/<host>/<run>/` holds
 `metadata.txt`, `samples.tsv` (every value), `summary.tsv` (median,
 quartiles, IQR, MAD, p95, min, max and the ratio to minwine; above 1, minwine
 is faster), `report.md` and every launch's command, stdout, stderr and
-status. Local runs are not yet the durable per-commit store, and there are
-no regression gates until a noise baseline exists on a controlled host
-(D99).
+status.
+
+## The results store
+
+`cargo xtask bench-publish [RUN]` copies a complete run of a clean commit
+(default: HEAD's newest on this host), without its launch logs, to
+`results/<commit>/<host>/<run>/` on the orphan branch `bench-results`, adds
+a line to its `index.tsv` and commits it there through a worktree at
+`target/bench-results`. A run of a dirty tree is refused. Pushing the
+branch is a separate, manual step. There are no regression gates until a
+noise baseline exists on a controlled host (D99, D101).

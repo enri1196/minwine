@@ -40,9 +40,12 @@ Builds
   bench [--engines minwine,wine,proton] [--wine PATH] [--proton PATH]
         [--warmups N] [--samples N] [workload...]
                                               sample the common workloads under each engine
-                                              and report statistics (D99; default minwine,wine)
+                                              and report statistics (D99; default minwine,wine,proton;
+                                              Wine and Proton default to the pinned engines, D101)
   bench --check                              validate the common workload manifest (D91)
   bench --smoke                            validate ready common workloads under minwine, not a comparison
+  bench-engines                              download and verify the pinned engines (tests/bench/engines.txt)
+  bench-publish [RUN_DIR]                    commit a clean run (default: HEAD's newest) to bench-results
 
 Checks
   check-lints                                 unsafe-code lint levels of every crate
@@ -202,7 +205,7 @@ fn main() -> ExitCode {
                         .map(|v| v.parse().map_err(|_| format!("{flag} needs a number, not {v:?}")))
                         .transpose()
                 };
-                let engines = take_value(&mut args, "--engines").unwrap_or_else(|| "minwine,wine".into());
+                let engines = take_value(&mut args, "--engines").unwrap_or_else(|| "minwine,wine,proton".into());
                 let wine = take_value(&mut args, "--wine");
                 let proton = take_value(&mut args, "--proton");
                 number(&mut args, "--warmups").and_then(|warmups| {
@@ -215,6 +218,12 @@ fn main() -> ExitCode {
                 })
             }
         }
+        "bench-engines" => no_more(&args).and_then(|()| bench::fetch_engines(&root)),
+        "bench-publish" => match args.as_slice() {
+            [] => bench::publish(&root, None),
+            [run] if !run.starts_with('-') => bench::publish(&root, Some(run.into())),
+            _ => Err(format!("usage: bench-publish [RUN_DIR], not {args:?}")),
+        },
         "apiset-table" => {
             let check = take_flag(&mut args, "--check");
             no_more(&args).and_then(|()| if check { apisets::check(&root) } else { apisets::write(&root) })

@@ -18,8 +18,9 @@ count over a declared target set of programs and games (plan §5.2, §6).
 > process with guarded direct memory, typed startup, full-status reporting and
 > no ring transport. Persistent C:/Z: prefixes, RWX memory and W+X images
 > (D98), the sampled minwine/Wine/Proton benchmark runner (D99) and API
-> targets up to M11 (D100) are implemented. Pinned Wine/Proton builds and a
-> durable results store remain before M8a closes. Programs and games for the
+> targets up to M11 (D100) are implemented. Wine is pinned to 11.20 and
+> Proton to GE-Proton11-7, and results go to the `bench-results` branch
+> (D101). Programs and games for the
 > target set are chosen once minwine can run them (D99). CRT work belongs to
 > M8b.
 
@@ -75,12 +76,12 @@ In-process sharing checks recognize C:/Z:/symlink aliases. Separate minwine
 processes do not yet coordinate sharing or byte-range locks (D97).
 
 `cargo xtask bench` samples the common Windows workloads (startup, NT call,
-file I/O, heap, locks, events, QPC, SEH) under minwine and Wine, or Proton
-with `--engines minwine,wine,proton --proton PATH`, and writes raw samples,
-medians, spread and ratios under `target/bench/` (D99). The engines are not
-pinned yet, so reports say `pinned=no`. `bench --smoke` is CI's protocol
-check under minwine; `bench --check` validates the manifest. See
-[`tests/bench/README.md`](tests/bench/README.md).
+file I/O, heap, locks, events, QPC, SEH) under minwine and the pinned Wine
+11.20 and GE-Proton builds (`cargo xtask bench-engines` fetches and verifies
+them), and writes raw samples, medians, spread and ratios under
+`target/bench/` (D99, D101). `cargo xtask bench-publish` commits a clean run to the `bench-results`
+branch. `bench --smoke` is CI's protocol check under minwine; `bench --check`
+validates the manifest. See [`tests/bench/README.md`](tests/bench/README.md).
 
 ## Layout
 

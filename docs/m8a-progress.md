@@ -651,26 +651,49 @@ checkpoints 7 and 8.
 |---|---|
 | D entries for architecture, memory/signals, prefix, RWX/flush | done: D90–D98 |
 | D entries for benchmark protocol | done: D91, D99 |
-| D entries for benchmark pins | **open: pins not chosen** |
+| D entries for benchmark pins | done: D101 (wine-11.20, GE-Proton11-7) |
 | target-set v1 | moved out of M8a by the user (D99) |
 | one host process, no transport, options removed, NT layer renamed | done: D90, D93, D96 |
 | guarded direct memory, fault recovery, negative tests | done: D92 |
 | M2–M7 cases, thread/TLS/shutdown stress | done (this audit) |
 | prefix, C:/Z:, symlinks, cwd, DLL search, fixtures | done: D97 |
 | RWX allocation/protection, W+X images, flush | done: D98 |
-| pre-CRT workloads with validated three-engine results, raw samples | workloads, runner and statistics done; minwine/Wine results only (unpinned) |
-| pinned provenance and durable per-commit reports | **open: pins and store not chosen** |
+| pre-CRT workloads with validated three-engine results, raw samples | done for minwine, Wine and pinned Proton (checkpoint 9) |
+| pinned provenance and durable per-commit reports | pins and `bench-results` branch done (D101); **comparison of record open** |
 | entry vs `main` and deferred `printf` labelled | done: D99 |
 | M10/M11 API targets, current coverage reports | done: D100 |
 | CI, help, README, ABI and plan docs current | done (this audit) |
 | no CRT/GUI/graphics/child-process work in M8a | done |
 
+## Engine pins and the bench-results branch (D101; checkpoint 9)
+
+Decided with the user: Proton is GE-Proton, Wine a pinned 11.20 tarball;
+results go to `bench-results`.
+
+- `tests/bench/engines.txt` pins GE-Proton11-7 by URL, top-level directory
+  and published SHA-512. `cargo xtask bench-engines` downloaded the 564 MB
+  archive, verified it and its `version` file, and unpacked it; a second
+  run reuses the verified directory.
+- It also pins Kron4ek's vanilla `wine-11.20-amd64.tar.xz`, the oracle's
+  version. Its SHA-256 matched the release's published digest, and the
+  pinned SHA-512 was computed from that archive. `bench-engines` checks that
+  `bin/wine --version` prints `wine-11.20`, and the run checks it again.
+- `proton run` waited headless until the 10-minute timeout because its
+  `steam.exe` bridge expects a Steam client. The adapter uses
+  `proton runinprefix`, which ran every workload. Proton's prefix is created
+  untimed, and a persistent wineserver keeps it warm, as for Wine.
+- `bench` defaults to all three engines and to the pinned Wine and Proton; each
+  engine's `pinned=` line and the report header say what is pinned.
+- `cargo xtask bench-publish` commits clean, complete runs to the orphan
+  `bench-results` branch (results, `index.tsv`, README), refusing dirty or
+  incomplete runs and duplicates.
+- New xtask tests (41 in total) cover pin parsing and refusal, unpacked
+  identity checks, the Proton verb and server environment, run identity,
+  and publishing twice into a scratch repository's orphan branch. A
+  short 1 + 2 three-engine run passed; Proton's startup includes its
+  Python launcher and protonfixes, about 300 ms here.
+
 ## Still required
 
-Real pinned
-Wine/Proton builds for the comparison of record, a durable per-commit results
-store, stress/fuzzing and the final documentation/CI audit remain open. Target-set v1 is no longer an M8a item
-(D99).
-
-Local files under `target/` are evidence for this development checkpoint,
-not the durable per-commit benchmark results store required for M8a closeout.
+The pinned three-engine comparison of record on a clean commit, published
+to `bench-results`. Target-set v1 is no longer an M8a item (D99).

@@ -14,6 +14,12 @@ use crate::guest;
 use crate::util::{self, Result};
 
 const MANIFEST: &str = "tests/bench/manifest.txt";
+const ENGINES: &str = "tests/bench/engines.txt";
+/// Where pinned engines are unpacked, one directory per pin name.
+const ENGINE_DIR: &str = "target/bench/engines";
+/// The `bench-results` branch's worktree.
+const RESULTS_WORKTREE: &str = "target/bench-results";
+const RESULTS_BRANCH: &str = "bench-results";
 const TIMEOUT: Duration = Duration::from_secs(60);
 /// The first launch under an engine may initialize its prefix (Proton).
 const FIRST_TIMEOUT: Duration = Duration::from_secs(600);
@@ -440,6 +446,8 @@ struct Engine {
     system32: PathBuf,
     prefix: PathBuf,
     env: Vec<(String, String)>,
+    /// The pin this engine's program comes from, if any.
+    pin: Option<Pin>,
 }
 
 /// The environment a Wine-based engine runs with; the same values as the
@@ -464,24 +472,25 @@ impl Engine {
             system32: root.join("target/guest/system32"),
             prefix: run.join("engines/minwine/prefix"),
             env: Vec::new(),
+            pin: None,
         }
     }
 
     fn wine(program: PathBuf, run: &Path) -> Engine {
         let prefix = run.join("engines/wine/prefix");
-        Engine { kind: Kind::Wine, program, system32: PathBuf::new(), env: wine_env(&prefix), prefix }
+        Engine { kind: Kind::Wine, program, system32: PathBuf::new(), env: wine_env(&prefix), prefix, pin: None }
     }
 
-    /// Proton through its own `proton` script, without Steam: a
-    /// compatibility-data directory owned by the run and a stand-in client
-    /// directory.
+    /// Proton through its own `proton` script and its `runinprefix` verb,
+    /// without Steam: a compatibility-data directory owned by the run and a
+    /// stand-in client directory (D101).
     fn proton(script: PathBuf, run: &Path) -> Engine {
         let data = run.join("engines/proton/compatdata");
         let mut env = wine_env(&data.join("pfx"));
         env.retain(|(k, _)| k != "WINEPREFIX");
         env.push(("STEAM_COMPAT_DATA_PATH".into(), data.display().to_string()));
         env.push(("STEAM_COMPAT_CLIENT_INSTALL_PATH".into(), run.join("engines/proton/client").display().to_string()));
-        Engine { kind: Kind::Proton, program: script, system32: PathBuf::new(), prefix: data, env }
+        Engine { kind: Kind::Proton, program: script, system32: PathBuf::new(), prefix: data, env, pin: None }
     }
 
     fn command(&self, exe: &Path, work: &Path) -> Command {
@@ -496,8 +505,11 @@ impl Engine {
                     .arg(work);
             }
             Kind::Wine => {}
+            // `run` goes through Proton's steam.exe, which needs a running
+            // Steam client; `runinprefix` starts the program with Proton's
+            // Wine, prefix and environment directly (D101).
             Kind::Proton => {
-                cmd.arg("run");
+                cmd.arg("runinprefix");
             }
         }
         cmd.arg(exe).current_dir(work).envs(self.env.iter().map(|(k, v)| (k, v)));
@@ -507,10 +519,40 @@ impl Engine {
         cmd
     }
 
-    /// The `wineserver` next to a Wine engine's `wine`, else on PATH.
+    /// The `wineserver` next to a Wine engine's `wine`, else on PATH;
+    /// Proton's own under `files/bin`.
     fn wineserver(&self) -> PathBuf {
-        let sibling = self.program.parent().map(|d| d.join("wineserver"));
+        let dir = self.program.parent();
+        let sibling = match self.kind {
+            Kind::Proton => dir.map(|d| d.join("files/bin/wineserver")),
+            _ => dir.map(|d| d.join("wineserver")),
+        };
         sibling.filter(|p| p.is_file()).unwrap_or_else(|| PathBuf::from("wineserver"))
+    }
+
+    /// The environment of this engine's `wineserver`: Proton's prefix is
+    /// `pfx` inside its data directory.
+    fn server_env(&self) -> Vec<(String, String)> {
+        let mut env = self.env.clone();
+        if self.kind == Kind::Proton {
+            env.push(("WINEPREFIX".into(), self.prefix.join("pfx").display().to_string()));
+        }
+        env
+    }
+
+    /// Start a persistent server for the engine's prefix, so every sample
+    /// sees a warm one. A server still running for the prefix is waited
+    /// out first: `-p` cannot convert it.
+    fn persistent_server(&self) -> Result<()> {
+        let log = |name: &str| {
+            std::fs::File::create(self.prefix.with_file_name(name)).map(Stdio::from).map_err(|e| e.to_string())
+        };
+        let env = self.server_env();
+        let mut wait = Command::new(self.wineserver());
+        util::run(wait.arg("-w").envs(env.iter().map(|(k, v)| (k, v))))?;
+        let mut c = Command::new(self.wineserver());
+        c.arg("-p").envs(env.iter().map(|(k, v)| (k, v)));
+        util::run(c.stdout(log("wineserver.log")?).stderr(log("wineserver.err")?))
     }
 
     /// Prefix initialization and the server, outside timing. Wine gets a
@@ -528,6 +570,11 @@ impl Engine {
         let program = resolved(&self.program).map_err(|e| format!("{} unavailable: {e}", self.kind.name()))?;
         let mut text =
             format!("engine={}\nprogram={}\nsha256={}", self.kind.name(), program.display(), hash(&program)?);
+        match &self.pin {
+            Some(p) => text.push_str(&format!("pinned=yes {} sha512={} url={}\n", p.name, p.sha512, p.url)),
+            None if self.kind == Kind::Minwine => text.push_str("pinned=this build\n"),
+            None => text.push_str("pinned=no\n"),
+        }
         for (k, v) in &self.env {
             text.push_str(&format!("env {k}={v}\n"));
         }
@@ -537,16 +584,19 @@ impl Engine {
                 let version = util::output(Command::new(&program).arg("--version"))
                     .map_err(|e| format!("wine unavailable: {e}"))?;
                 text.push_str(&format!("version={}\n", version.trim()));
+                if let Some(p) = &self.pin
+                    && version.trim() != p.name
+                {
+                    return Err(format!("wine: --version says {:?}, pin is {}", version.trim(), p.name));
+                }
                 let server = self.wineserver();
                 text.push_str(&format!("wineserver-sha256={}", hash(&resolved(&server)?)?));
                 // The persistent server first: wineboot would otherwise
-                // start an ordinary one, and `-p` cannot convert it.
+                // start an ordinary one.
+                self.persistent_server()?;
                 let log = |name: &str| {
                     std::fs::File::create(self.prefix.with_file_name(name)).map(Stdio::from).map_err(|e| e.to_string())
                 };
-                let mut c = Command::new(&server);
-                c.arg("-p").envs(self.env.iter().map(|(k, v)| (k, v)));
-                util::run(c.stdout(log("wineserver.log")?).stderr(log("wineserver.err")?))?;
                 let mut boot = Command::new(&program);
                 boot.args(["wineboot", "-i"]).envs(self.env.iter().map(|(k, v)| (k, v)));
                 boot.env_remove("DISPLAY").env_remove("WAYLAND_DISPLAY");
@@ -559,18 +609,303 @@ impl Engine {
                 let version = program.parent().map(|d| d.join("version")).filter(|p| p.is_file());
                 let version = version.map(|p| util::read(&p)).transpose()?.unwrap_or_else(|| "unknown".into());
                 text.push_str(&format!("version={}\n", version.trim()));
-                text.push_str("server=as the proton script manages it; prefix initialized by the first warmup\n");
+                if let Some(p) = &self.pin
+                    && version.split_whitespace().nth(1) != Some(p.name.as_str())
+                {
+                    return Err(format!("proton: version file says {:?}, pin is {}", version.trim(), p.name));
+                }
+                // Proton creates and updates the prefix on its first
+                // launch: do that untimed, then keep its server warm.
+                let log = |name: &str| {
+                    std::fs::File::create(self.prefix.with_file_name(name)).map(Stdio::from).map_err(|e| e.to_string())
+                };
+                let mut init = Command::new(&program);
+                init.args(["runinprefix", "cmd", "/c", "exit"]).envs(self.env.iter().map(|(k, v)| (k, v)));
+                init.env_remove("DISPLAY").env_remove("WAYLAND_DISPLAY");
+                util::run(init.stdout(log("proton-init.log")?).stderr(log("proton-init.err")?))?;
+                self.persistent_server()?;
+                text.push_str(&format!("wineserver-sha256={}", hash(&resolved(&self.wineserver())?)?));
+                text.push_str("verb=runinprefix (no steam.exe client bridge)\n");
+                text.push_str("server=persistent wineserver started after prefix creation, before timing (warm)\n");
             }
         }
         Ok(text)
     }
 
     fn teardown(&self) {
-        if self.kind == Kind::Wine {
+        if self.kind != Kind::Minwine {
             let mut c = Command::new(self.wineserver());
-            let _ = c.arg("-k").envs(self.env.iter().map(|(k, v)| (k, v))).status();
+            let _ = c.arg("-k").envs(self.server_env().iter().map(|(k, v)| (k, v))).status();
         }
     }
+}
+
+/// One pinned engine build from `tests/bench/engines.txt` (D101).
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Pin {
+    engine: Kind,
+    name: String,
+    /// The archive's single top-level directory.
+    dir: String,
+    url: String,
+    sha512: String,
+}
+
+impl Pin {
+    fn root(&self, root: &Path) -> PathBuf {
+        root.join(ENGINE_DIR).join(&self.name)
+    }
+
+    /// The fetch marker: the pin line the directory was verified against.
+    fn marker(&self, root: &Path) -> PathBuf {
+        root.join(ENGINE_DIR).join(format!("{}.pin", self.name))
+    }
+
+    fn program(&self, root: &Path) -> PathBuf {
+        match self.engine {
+            Kind::Proton => self.root(root).join("proton"),
+            _ => self.root(root).join("bin/wine"),
+        }
+    }
+
+    fn line(&self) -> String {
+        format!("{} {} {} {} {}\n", self.engine.name(), self.name, self.dir, self.url, self.sha512)
+    }
+}
+
+fn parse_pins(text: &str) -> Result<Vec<Pin>> {
+    let name_ok = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b));
+    let mut pins: Vec<Pin> = Vec::new();
+    for (line, text) in util::data_lines(text) {
+        let invalid = |why: &str| format!("{ENGINES}:{line}: {why}");
+        let fields: Vec<_> = text.split_whitespace().collect();
+        let [engine, name, dir, url, sha512] = fields.as_slice() else {
+            return Err(invalid("expected engine name directory url sha512"));
+        };
+        let engine = Kind::parse(engine)?;
+        if engine == Kind::Minwine {
+            return Err(invalid("minwine is this build, not a pinned engine"));
+        }
+        if !name_ok(name) || !name_ok(dir) || name.starts_with('.') || dir.starts_with('.') {
+            return Err(invalid("bad name or directory"));
+        }
+        if !url.starts_with("https://") || url.contains(char::is_whitespace) {
+            return Err(invalid("the URL must be https"));
+        }
+        if sha512.len() != 128 || !sha512.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
+            return Err(invalid("expected a lower-case hex SHA-512"));
+        }
+        if pins.iter().any(|p| p.engine == engine || p.name == *name) {
+            return Err(invalid("one pin per engine and name"));
+        }
+        let (name, dir, url, sha512) = (name.to_string(), dir.to_string(), url.to_string(), sha512.to_string());
+        pins.push(Pin { engine, name, dir, url, sha512 });
+    }
+    Ok(pins)
+}
+
+fn pins(root: &Path) -> Result<Vec<Pin>> {
+    parse_pins(&util::read(&root.join(ENGINES))?)
+}
+
+/// An unpacked engine's own identity check: Proton's `version` file names
+/// the release (`<build> GE-Proton11-7`); Wine's `bin/wine --version`
+/// prints the pin name (`wine-11.20`) and `bin/wineserver` is beside it.
+fn check_unpacked(pin: &Pin, dir: &Path) -> Result<()> {
+    let (version, ok) = match pin.engine {
+        Kind::Proton => {
+            let version = util::read(&dir.join("version"))?;
+            let ok = version.split_whitespace().nth(1) == Some(pin.name.as_str()) && dir.join("proton").is_file();
+            (version, ok)
+        }
+        _ => {
+            let version = util::output(Command::new(dir.join("bin/wine")).arg("--version"))?;
+            let ok = version.trim() == pin.name && dir.join("bin/wineserver").is_file();
+            (version, ok)
+        }
+    };
+    if !ok {
+        return Err(format!("{}: unpacked archive is not {} (version {:?})", dir.display(), pin.name, version.trim()));
+    }
+    Ok(())
+}
+
+/// `cargo xtask bench-engines`: download every pinned engine, verify the
+/// archive's SHA-512 and the unpacked engine's identity, and unpack it to
+/// `target/bench/engines/<name>/`. A directory already verified against
+/// the same pin line is kept. Work happens in a fresh directory that is
+/// renamed into place only when complete.
+pub fn fetch_engines(root: &Path) -> Result<()> {
+    for pin in pins(root)? {
+        let dest = pin.root(root);
+        if dest.is_dir() && util::read(&pin.marker(root)).ok().as_deref() == Some(pin.line().as_str()) {
+            check_unpacked(&pin, &dest)?;
+            println!("{}: already fetched and verified ({})", pin.name, dest.display());
+            continue;
+        }
+        let tmp = root.join(ENGINE_DIR).join(format!(".fetch-{}-{}", pin.name, std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join("extract")).map_err(|e| e.to_string())?;
+        // tar detects the compression (gzip, xz) itself.
+        let archive = tmp.join("archive");
+        println!("{}: downloading {}", pin.name, pin.url);
+        util::run(Command::new("curl").args(["-fsSL", "--retry", "3", "-o"]).arg(&archive).arg(&pin.url))?;
+        let sum = util::output(Command::new("sha512sum").arg(&archive))?;
+        if sum.split_whitespace().next() != Some(pin.sha512.as_str()) {
+            return Err(format!("{}: SHA-512 mismatch (got {}); kept in {}", pin.name, sum.trim(), tmp.display()));
+        }
+        let extract = tmp.join("extract");
+        util::run(Command::new("tar").arg("-xf").arg(&archive).args(["--no-same-owner", "-C"]).arg(&extract))?;
+        let top: Vec<String> = std::fs::read_dir(&extract)
+            .map_err(|e| e.to_string())?
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        if top != [pin.dir.clone()] {
+            return Err(format!("{}: expected one top-level directory {}, found {top:?}", pin.name, pin.dir));
+        }
+        check_unpacked(&pin, &extract.join(&pin.dir))?;
+        let _ = std::fs::remove_file(pin.marker(root));
+        if dest.exists() {
+            std::fs::remove_dir_all(&dest).map_err(|e| format!("{}: {e}", dest.display()))?;
+        }
+        std::fs::rename(extract.join(&pin.dir), &dest).map_err(|e| e.to_string())?;
+        util::write(&pin.marker(root), &pin.line())?;
+        std::fs::remove_dir_all(&tmp).map_err(|e| e.to_string())?;
+        println!("{}: verified and unpacked to {}", pin.name, dest.display());
+    }
+    Ok(())
+}
+
+/// The files a published run must have; launch logs stay local.
+const PUBLISHED: [&str; 4] = ["metadata.txt", "samples.tsv", "summary.tsv", "report.md"];
+
+/// A finished run's commit, host and id, from its place under
+/// `target/bench/`. Runs of a dirty tree are refused: a result must belong
+/// to a commit.
+fn run_identity(root: &Path, run: &Path) -> Result<(String, String, String)> {
+    let base = std::fs::canonicalize(root.join("target/bench")).map_err(|e| e.to_string())?;
+    let run = std::fs::canonicalize(run).map_err(|e| format!("{}: {e}", run.display()))?;
+    let rel = run.strip_prefix(&base).map_err(|_| format!("{}: not a run under target/bench/", run.display()))?;
+    let parts: Vec<String> = rel.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
+    let [sha, host, id] = parts.as_slice() else {
+        return Err(format!("{}: expected target/bench/<commit>/<host>/<run>/", run.display()));
+    };
+    if sha.ends_with("-dirty") {
+        return Err(format!("{}: a run of a dirty tree cannot be published; commit and rerun", run.display()));
+    }
+    if sha.len() != 12 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(format!("{}: {sha:?} is not a commit", run.display()));
+    }
+    for f in PUBLISHED {
+        if !run.join(f).is_file() {
+            return Err(format!("{}: no {f}; only complete runs are published", run.display()));
+        }
+    }
+    Ok((sha.clone(), host.clone(), id.clone()))
+}
+
+/// The newest run of the current commit on this host.
+fn newest_run(root: &Path) -> Result<PathBuf> {
+    let rev = short_revision(root)?;
+    let dir = root.join("target/bench").join(&rev).join(host_name()?);
+    let mut runs: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .map_err(|_| format!("no benchmark runs for {rev} in {}", dir.display()))?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.join("summary.tsv").is_file())
+        .collect();
+    runs.sort();
+    runs.pop().ok_or_else(|| format!("no complete benchmark run in {}", dir.display()))
+}
+
+/// The `bench-results` worktree, creating the orphan branch on first use.
+fn results_worktree(root: &Path) -> Result<PathBuf> {
+    let wt = root.join(RESULTS_WORKTREE);
+    if wt.join(".git").exists() {
+        let branch = util::output(Command::new("git").current_dir(&wt).args(["rev-parse", "--abbrev-ref", "HEAD"]))?;
+        if branch.trim() != RESULTS_BRANCH {
+            return Err(format!("{} is on {:?}, not {RESULTS_BRANCH}", wt.display(), branch.trim()));
+        }
+        return Ok(wt);
+    }
+    let exists = Command::new("git")
+        .current_dir(root)
+        .args(["rev-parse", "--verify", "--quiet", &format!("refs/heads/{RESULTS_BRANCH}")])
+        .stdout(Stdio::null())
+        .status()
+        .map_err(|e| e.to_string())?
+        .success();
+    let mut add = Command::new("git");
+    add.current_dir(root).args(["worktree", "add", "--quiet"]);
+    if exists {
+        util::run(add.arg(&wt).arg(RESULTS_BRANCH))?;
+    } else {
+        util::run(add.args(["--orphan", "-b", RESULTS_BRANCH]).arg(&wt))?;
+        util::write(
+            &wt.join("README.md"),
+            "# minwine benchmark results\n\nThe durable per-commit store of `cargo xtask bench` (D101). Each run is\n\
+             `results/<commit>/<host>/<run>/` with `metadata.txt`, `samples.tsv`,\n\
+             `summary.tsv` and `report.md`, added by `cargo xtask bench-publish` from a\n\
+             clean checkout; `index.tsv` lists them. Launch logs stay with the run.\n",
+        )?;
+        util::write(&wt.join("index.tsv"), "# schema=1 commit host run engines\n")?;
+    }
+    Ok(wt)
+}
+
+/// `cargo xtask bench-publish [RUN]`: add a complete run of a clean commit
+/// (default: the newest run of HEAD on this host) to the `bench-results`
+/// branch and commit it there. Nothing is pushed.
+pub fn publish(root: &Path, run: Option<PathBuf>) -> Result<()> {
+    let run = match run {
+        Some(r) => r,
+        None => newest_run(root)?,
+    };
+    let (sha, host, id) = run_identity(root, &run)?;
+    let wt = results_worktree(root)?;
+    let dest = wt.join("results").join(&sha).join(&host).join(&id);
+    if dest.exists() {
+        return Err(format!("{sha}/{host}/{id} is already published"));
+    }
+    std::fs::create_dir_all(&dest).map_err(|e| e.to_string())?;
+    for f in PUBLISHED.iter().chain(&["final-conditions.txt"]) {
+        if run.join(f).is_file() {
+            std::fs::copy(run.join(f), dest.join(f)).map_err(|e| e.to_string())?;
+        }
+    }
+    let meta = util::read(&run.join("metadata.txt"))?;
+    let mut engines = Vec::new();
+    let mut current = None;
+    for line in meta.lines() {
+        if let Some(e) = line.strip_prefix("engine=") {
+            current = Some(e.to_string());
+        } else if let Some(p) = line.strip_prefix("pinned=")
+            && let Some(e) = current.take()
+        {
+            let label = match p.strip_prefix("yes ") {
+                Some(rest) => rest.split_whitespace().next().unwrap_or("yes").to_string(),
+                None => p.replace(' ', "-"),
+            };
+            engines.push(format!("{e}:{label}"));
+        }
+    }
+    let index = wt.join("index.tsv");
+    let mut text = util::read(&index)?;
+    text.push_str(&format!("{sha} {host} {id} {}\n", engines.join(",")));
+    util::write(&index, &text)?;
+    util::run(Command::new("git").current_dir(&wt).args(["add", "-A"]))?;
+    util::run(
+        Command::new("git")
+            .current_dir(&wt)
+            .args(["commit", "--quiet", "-m"])
+            .arg(format!("Add benchmark run {sha} {host} {id}")),
+    )?;
+    println!(
+        "published {sha}/{host}/{id} to {RESULTS_BRANCH} ({}); push it with `git push origin {RESULTS_BRANCH}`",
+        wt.display()
+    );
+    Ok(())
 }
 
 /// Options of a comparison run.
@@ -779,31 +1114,40 @@ pub fn compare(root: &Path, opts: Options) -> Result<()> {
     guest::build_dlls(root, true)?;
     guest::build_progs(root)?;
     let run = create_run_dir(&root.join("target/bench").join(short_revision(root)?).join(host_name()?))?;
+    let pins = pins(root)?;
+    // The pinned build unless another program is given; a given program
+    // counts as pinned only if it is the pinned one.
+    let program = |kind: Kind, given: &Option<String>, var: &str| -> Result<(PathBuf, Option<Pin>)> {
+        let pin = pins.iter().find(|p| p.engine == kind).cloned();
+        let pinned = pin.as_ref().map(|p| p.program(root)).filter(|p| p.is_file());
+        let given = given.clone().or_else(|| std::env::var(var).ok()).map(PathBuf::from);
+        let program = given.or(pinned.clone()).ok_or_else(|| {
+            format!("{} needs the pinned engine (`cargo xtask bench-engines`), --{0} PATH or ${var}", kind.name())
+        })?;
+        let same = |a: &Path, b: &Path| std::fs::canonicalize(a).ok() == std::fs::canonicalize(b).ok();
+        let pin = pin.filter(|_| pinned.as_deref().is_some_and(|p| same(p, &program)));
+        Ok((program, pin))
+    };
     let engines: Vec<Engine> = kinds
         .iter()
         .map(|k| -> Result<Engine> {
             Ok(match k {
                 Kind::Minwine => Engine::minwine(root, &minwine, &run),
-                Kind::Wine => Engine::wine(
-                    PathBuf::from(opts.wine.clone().or_else(|| std::env::var("WINE").ok()).unwrap_or("wine".into())),
-                    &run,
-                ),
-                Kind::Proton => Engine::proton(
-                    PathBuf::from(
-                        opts.proton
-                            .clone()
-                            .or_else(|| std::env::var("PROTON").ok())
-                            .ok_or("proton needs --proton PATH (the proton script) or $PROTON")?,
-                    ),
-                    &run,
-                ),
+                Kind::Wine => {
+                    let (program, pin) = program(Kind::Wine, &opts.wine, "WINE")?;
+                    Engine { pin, ..Engine::wine(program, &run) }
+                }
+                Kind::Proton => {
+                    let (script, pin) = program(Kind::Proton, &opts.proton, "PROTON")?;
+                    Engine { pin, ..Engine::proton(script, &run) }
+                }
             })
         })
         .collect::<Result<_>>()?;
     println!("benchmark run: {}", run.display());
     let mut meta = metadata(root, &minwine, "comparison")?;
     meta.push_str(&format!(
-        "warmups={warmups}\nsamples={samples}\norder=rotating per round\ntimeout={TIMEOUT:?}\nfirst-timeout={FIRST_TIMEOUT:?}\npinned=no (D99: pins not yet chosen)\n"
+        "warmups={warmups}\nsamples={samples}\norder=rotating per round\ntimeout={TIMEOUT:?}\nfirst-timeout={FIRST_TIMEOUT:?}\n"
     ));
     for w in &workloads {
         let exe = root.join("target/guest-progs").join(&w.exe);
@@ -857,14 +1201,23 @@ pub fn compare(root: &Path, opts: Options) -> Result<()> {
         util::write(&run.join("samples.tsv"), &samples_tsv(&records))?;
         let s = summaries(&records, samples as usize)?;
         util::write(&run.join("summary.tsv"), &summary_tsv(&s))?;
+        let pinning: Vec<String> = engines
+            .iter()
+            .filter(|e| e.kind != Kind::Minwine)
+            .map(|e| match &e.pin {
+                Some(p) => format!("{} pinned to {}", e.kind.name(), p.name),
+                None => format!("{} **not pinned**", e.kind.name()),
+            })
+            .collect();
         let header = format!(
             "Revision {}, host {}, {warmups} warmups and {samples} samples per engine and workload. \
-             Engines are **not pinned** yet (D99); see metadata.txt. ns-per-op comes from the guest's \
-             own QPC-timed batch, including validation and loop overhead; entry-ms is launch to the \
-             CRT-less entry point's first output, lifetime-ms launch to exit, both host-measured. \
-             Wine runs with a warm persistent wineserver.",
+             Engines: {} (D101; see metadata.txt). ns-per-op comes from the guest's own QPC-timed \
+             batch, including validation and loop overhead; entry-ms is launch to the CRT-less entry \
+             point's first output, lifetime-ms launch to exit, both host-measured. Wine and Proton \
+             run with a warm persistent wineserver; Proton through `proton runinprefix`.",
             short_revision(root)?,
-            host_name()?
+            host_name()?,
+            if pinning.is_empty() { "minwine only".to_string() } else { pinning.join(", ") }
         );
         let md = report_md(&s, &kinds, &header);
         util::write(&run.join("report.md"), &md)?;
@@ -1074,12 +1427,176 @@ mod tests {
         assert_eq!(env(&w, "WINEDEBUG").as_deref(), Some("-all"));
         assert!(w.get_envs().any(|(n, v)| n == "DISPLAY" && v.is_none()), "no display");
         let p = Engine::proton("/opt/proton/proton".into(), run).command(exe, work);
-        assert_eq!(args(&p), ["run", "/p/bench.exe"]);
+        assert_eq!(args(&p), ["runinprefix", "/p/bench.exe"], "no steam.exe bridge (D101)");
         assert_eq!(env(&p, "STEAM_COMPAT_DATA_PATH").as_deref(), Some("/run/engines/proton/compatdata"));
         assert_eq!(env(&p, "STEAM_COMPAT_CLIENT_INSTALL_PATH").as_deref(), Some("/run/engines/proton/client"));
         assert_eq!(env(&p, "WINEPREFIX"), None, "Proton chooses its prefix inside the data path");
         assert_eq!(Engine::wine("/opt/wine/bin/wine".into(), run).wineserver(), PathBuf::from("wineserver"));
         assert!(Kind::parse("ring").is_err());
+    }
+
+    #[test]
+    fn proton_servers_use_the_prefix_inside_the_data_path() {
+        let e = Engine::proton("/opt/proton/proton".into(), Path::new("/run"));
+        assert_eq!(e.wineserver(), PathBuf::from("wineserver"), "falls back to PATH when files/bin is absent");
+        let env = e.server_env();
+        assert!(env.iter().any(|(k, v)| k == "WINEPREFIX" && v == "/run/engines/proton/compatdata/pfx"), "{env:?}");
+        let w = Engine::wine("/opt/wine/bin/wine".into(), Path::new("/run"));
+        assert_eq!(w.server_env(), w.env, "Wine's environment already names its prefix");
+    }
+
+    const SHA: &str = "7db87e9787e20c35cbdac26018431d5794626b626e4067b050684e45a88cc2ca229d7d263519eafb2e168cde5bef57611065d159d3685aaec152ccb9abe3073f";
+
+    #[test]
+    fn parses_the_checked_in_pins_and_refuses_bad_ones() {
+        let pins = pins(&util::root()).unwrap();
+        assert_eq!(pins.len(), 2);
+        assert_eq!(
+            (pins[0].engine, pins[0].name.as_str(), pins[0].dir.as_str()),
+            (Kind::Wine, "wine-11.20", "wine-11.20-amd64"),
+            "the oracle's version (D17)"
+        );
+        assert_eq!(pins[0].program(Path::new("/r")), PathBuf::from("/r/target/bench/engines/wine-11.20/bin/wine"));
+        assert_eq!(
+            (pins[1].engine, pins[1].name.as_str(), pins[1].dir.as_str()),
+            (Kind::Proton, "GE-Proton11-7", "GE-Proton11-7-x86_64")
+        );
+        assert_eq!(pins[1].program(Path::new("/r")), PathBuf::from("/r/target/bench/engines/GE-Proton11-7/proton"));
+        let ok = format!("proton GE-Proton11-7 GE-Proton11-7-x86_64 https://example.org/a.tar.gz {SHA}");
+        assert_eq!(parse_pins(&ok).unwrap()[0].line(), format!("{ok}\n"));
+        for bad in [
+            format!("minwine x x https://e/a {SHA}"),
+            format!("ring x x https://e/a {SHA}"),
+            format!("proton x x http://e/a {SHA}"),
+            format!("proton ../x x https://e/a {SHA}"),
+            format!("proton .x x https://e/a {SHA}"),
+            format!("proton x x/y https://e/a {SHA}"),
+            "proton x x https://e/a abc".to_string(),
+            format!("proton x x https://e/a {}", SHA.to_uppercase()),
+            format!("proton x x https://e/a {SHA} extra"),
+            format!("{ok}\nproton y y https://e/b {SHA}"),
+        ] {
+            assert!(parse_pins(&bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn unpacked_proton_must_name_its_pin() {
+        let base = scratch("unpacked");
+        let pin = parse_pins(&format!("proton GE-Proton11-7 d https://e/a {SHA}")).unwrap().remove(0);
+        assert!(check_unpacked(&pin, &base).is_err(), "no version file");
+        std::fs::write(base.join("version"), "1789520217 GE-Proton11-7\n").unwrap();
+        assert!(check_unpacked(&pin, &base).is_err(), "no proton script");
+        std::fs::write(base.join("proton"), "").unwrap();
+        assert!(check_unpacked(&pin, &base).is_ok());
+        std::fs::write(base.join("version"), "1789520217 GE-Proton11-6\n").unwrap();
+        assert!(check_unpacked(&pin, &base).is_err(), "another release");
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn unpacked_wine_must_report_its_pin() {
+        use std::os::unix::fs::PermissionsExt;
+        let base = scratch("unpacked-wine");
+        let pin = parse_pins(&format!("wine wine-11.20 d https://e/a {SHA}")).unwrap().remove(0);
+        assert!(check_unpacked(&pin, &base).is_err(), "no bin/wine");
+        std::fs::create_dir(base.join("bin")).unwrap();
+        let wine = |version: &str| {
+            std::fs::write(base.join("bin/wine"), format!("#!/bin/sh\necho {version}\n")).unwrap();
+            std::fs::set_permissions(base.join("bin/wine"), std::fs::Permissions::from_mode(0o755)).unwrap();
+            // A concurrent test's fork can briefly hold the new file open
+            // for writing (ETXTBSY): wait until it executes.
+            for _ in 0..100 {
+                if Command::new(base.join("bin/wine")).output().is_ok() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+        wine("wine-11.20");
+        assert!(check_unpacked(&pin, &base).is_err(), "no wineserver");
+        std::fs::write(base.join("bin/wineserver"), "").unwrap();
+        assert!(check_unpacked(&pin, &base).is_ok());
+        wine("wine-11.19");
+        assert!(check_unpacked(&pin, &base).is_err(), "another release");
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    fn git(dir: &Path, args: &[&str]) -> String {
+        util::output(Command::new("git").current_dir(dir).args(args)).unwrap()
+    }
+
+    /// A scratch repository with one commit and a complete run of it.
+    fn repo_with_run(name: &str) -> (PathBuf, PathBuf, String) {
+        let root = scratch(name);
+        git(&root, &["init", "--quiet", "-b", "master"]);
+        git(&root, &["config", "user.email", "bench@example.org"]);
+        git(&root, &["config", "user.name", "bench test"]);
+        std::fs::write(root.join(".gitignore"), "target/\n").unwrap();
+        git(&root, &["add", "."]);
+        git(&root, &["commit", "--quiet", "-m", "base"]);
+        let sha = short_revision(&root).unwrap();
+        let run = root.join("target/bench").join(&sha).join(host_name().unwrap()).join("100-1");
+        std::fs::create_dir_all(run.join("launches/x")).unwrap();
+        let meta = "schema=2\nengine=minwine\nprogram=/m\nsha256=1\npinned=this build\n\
+                    engine=wine\nprogram=/w\nsha256=2\npinned=no\nengine=proton\nprogram=/p\nsha256=3\n\
+                    pinned=yes GE-Proton11-7 sha512=x url=y\n";
+        for (f, text) in [("metadata.txt", meta), ("samples.tsv", "s\n"), ("summary.tsv", "t\n"), ("report.md", "r\n")]
+        {
+            std::fs::write(run.join(f), text).unwrap();
+        }
+        std::fs::write(run.join("launches/x/stdout"), "log\n").unwrap();
+        (root, run, sha)
+    }
+
+    #[test]
+    fn run_identity_needs_a_clean_complete_run_under_target_bench() {
+        let (root, run, sha) = repo_with_run("identity");
+        let (s, _, id) = run_identity(&root, &run).unwrap();
+        assert_eq!((s.as_str(), id.as_str()), (sha.as_str(), "100-1"));
+        assert_eq!(newest_run(&root).unwrap(), run);
+        let dirty = root.join("target/bench").join(format!("{sha}-dirty/h/1"));
+        std::fs::create_dir_all(&dirty).unwrap();
+        for f in PUBLISHED {
+            std::fs::write(dirty.join(f), "x").unwrap();
+        }
+        assert!(run_identity(&root, &dirty).unwrap_err().contains("dirty"));
+        std::fs::remove_file(run.join("summary.tsv")).unwrap();
+        assert!(run_identity(&root, &run).unwrap_err().contains("summary.tsv"));
+        assert!(run_identity(&root, &root).is_err(), "not a run directory");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn publishing_commits_the_run_to_an_orphan_branch() {
+        let (root, run, sha) = repo_with_run("publish");
+        publish(&root, None).unwrap();
+        let wt = root.join(RESULTS_WORKTREE);
+        let files = git(&wt, &["ls-files"]);
+        let host = host_name().unwrap();
+        for f in PUBLISHED {
+            assert!(files.contains(&format!("results/{sha}/{host}/100-1/{f}")), "{files}");
+        }
+        assert!(!files.contains("launches"), "launch logs stay local");
+        assert!(files.contains("README.md") && files.contains("index.tsv"));
+        let index = std::fs::read_to_string(wt.join("index.tsv")).unwrap();
+        assert!(
+            index.ends_with(&format!("{sha} {host} 100-1 minwine:this-build,wine:no,proton:GE-Proton11-7\n")),
+            "{index}"
+        );
+        assert_eq!(git(&wt, &["rev-list", "--count", "HEAD"]).trim(), "1", "an orphan branch: no source history");
+        assert_eq!(git(&root, &["rev-parse", "--abbrev-ref", "HEAD"]).trim(), "master", "the checkout is untouched");
+        assert!(publish(&root, Some(run.clone())).unwrap_err().contains("already published"));
+        // A second run reuses the worktree and the branch.
+        let second = run.with_file_name("200-1");
+        std::fs::create_dir_all(&second).unwrap();
+        for f in PUBLISHED {
+            std::fs::copy(run.join(f), second.join(f)).unwrap();
+        }
+        publish(&root, Some(second)).unwrap();
+        assert_eq!(git(&wt, &["rev-list", "--count", "HEAD"]).trim(), "2");
+        git(&root, &["worktree", "remove", "--force", wt.to_str().unwrap()]);
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
