@@ -547,7 +547,7 @@ kernelbase.dll OutputDebugStringA                           tested   tests=confo
 kernelbase.dll OutputDebugStringW                           tested   tests=conformance:k32_more
 kernelbase.dll PeekConsoleInputA                            implemented   # no console (D57)
 kernelbase.dll PeekConsoleInputW                            implemented   # no console (D57)
-kernelbase.dll QueryPerformanceCounter                      tested   tests=conformance:k32_basics,rtl::time
+kernelbase.dll QueryPerformanceCounter                      tested   tests=conformance:k32_basics,conformance:k32_qpc,rtl::time
 kernelbase.dll QueryPerformanceFrequency                    tested   tests=conformance:k32_basics,rtl::time
 kernelbase.dll QueryUnbiasedInterruptTime                   tested   tests=conformance:k32_more,rtl::time
 kernelbase.dll ReadConsoleA                                 tested   tests=conformance:k32_more   # no console (D57)

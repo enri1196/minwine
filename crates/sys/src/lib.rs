@@ -21,6 +21,8 @@
 //!   sync engine (M6, D69).
 //! - [`futex`]: process-private futexes for thread parking (M6, D73).
 //! - [`park`]: parking guest threads at process exit (M6, D72).
+//! - [`tsc`]: the ordered `rdtsc` and the invariant-TSC checks behind
+//!   the user-mode performance counter (D109).
 //!
 //! No replacement sandbox is planned (D89).
 
@@ -38,3 +40,4 @@ pub mod park;
 pub mod signals;
 pub mod terminal;
 pub mod thread;
+pub mod tsc;

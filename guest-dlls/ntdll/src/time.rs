@@ -98,10 +98,49 @@ pub extern "system" fn RtlSecondsSince1980ToTime(secs: u32, t: u64) {
     write_u64(t, ((secs as i64 + time::SECONDS_1601_TO_1980) * time::TICKS_PER_SECOND) as u64);
 }
 
+/// The performance counter from the TSC, by the mapping the runtime
+/// publishes in `KUSER_SHARED_DATA` (D109), read as Hyper-V's reference TSC
+/// page is: `None` while there is none (sequence 0), and again if the
+/// sequence changed during the read.
+#[inline]
+fn tsc_counter() -> Option<u64> {
+    let at = KUSER_SHARED_DATA + kusd::MINWINE_QPC as u64;
+    loop {
+        let sequence = crate::ptr::read_u32_volatile(at + kusd::MINWINE_QPC_SEQUENCE as u64);
+        if sequence == 0 {
+            return None;
+        }
+        let scale = crate::ptr::read_u64_atomic(at + kusd::MINWINE_QPC_SCALE as u64);
+        let offset = crate::ptr::read_u64_atomic(at + kusd::MINWINE_QPC_OFFSET as u64) as i64;
+        let tsc = crate::ptr::rdtsc_ordered();
+        if crate::ptr::read_u32_volatile(at + kusd::MINWINE_QPC_SEQUENCE as u64) == sequence {
+            return Some(kusd::qpc_from_tsc(tsc, scale, offset));
+        }
+    }
+}
+
+/// The performance counter: from the TSC without a gate call when the
+/// runtime publishes the mapping, else `NtQueryPerformanceCounter`. Both
+/// give the same value (D109).
+pub(crate) fn performance_counter() -> u64 {
+    if let Some(c) = tsc_counter() {
+        return c;
+    }
+    let mut c = 0u64;
+    stubs::NtQueryPerformanceCounter(addr_of(&mut c), 0);
+    c
+}
+
 /// `BOOLEAN RtlQueryPerformanceCounter(PLARGE_INTEGER PerformanceCounter)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlQueryPerformanceCounter(counter: u64) -> u8 {
-    (stubs::NtQueryPerformanceCounter(counter, 0) == 0) as u8
+    // A null or misaligned pointer gets NtQueryPerformanceCounter's answer,
+    // as before D109.
+    if counter == 0 || !counter.is_multiple_of(4) {
+        return (stubs::NtQueryPerformanceCounter(counter, 0) == 0) as u8;
+    }
+    write_u64(counter, performance_counter());
+    1
 }
 
 /// `BOOLEAN RtlQueryPerformanceFrequency(PLARGE_INTEGER PerformanceFrequency)`
@@ -145,8 +184,7 @@ pub extern "system" fn RtlGetSystemTimePrecise() -> u64 {
 /// `ULONGLONG RtlGetInterruptTimePrecise(PULONGLONG PerformanceCounter)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlGetInterruptTimePrecise(counter: u64) -> u64 {
-    let mut c = 0u64;
-    stubs::NtQueryPerformanceCounter(addr_of(&mut c), 0);
+    let c = performance_counter();
     if counter != 0 {
         write_u64(counter, c);
     }

@@ -1,0 +1,9 @@
+# The performance counter read in user mode (D109): monotonic on and
+# across threads, at 10 MHz with Sleep, and written in user mode as
+# Windows 10 does, so a bad output page raises an access violation (the
+# pinned Wine returns TRUE instead). Checked by the program itself
+# (tests/guest-progs/k32_qpc.c). No goldens: it must exit 0 (D49).
+exe = k32_qpc.exe
+# QueryPerformanceCounter is an M4 function (D53).
+since = M4
+oracle = no

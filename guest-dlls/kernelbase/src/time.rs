@@ -100,7 +100,13 @@ pub extern "system" fn GetTickCount64() -> u64 {
 /// `BOOL QueryPerformanceCounter(LARGE_INTEGER *lpPerformanceCount)`
 #[unsafe(no_mangle)]
 pub extern "system" fn QueryPerformanceCounter(counter: u64) -> u32 {
-    crate::base::bool_of(imports::NtQueryPerformanceCounter(counter, 0))
+    // As on Windows, ntdll's user-mode counter (D109). A null or misaligned
+    // pointer keeps NtQueryPerformanceCounter's status as the last error.
+    if counter == 0 || !counter.is_multiple_of(4) {
+        return crate::base::bool_of(imports::NtQueryPerformanceCounter(counter, 0));
+    }
+    imports::RtlQueryPerformanceCounter(counter);
+    TRUE
 }
 
 /// `BOOL QueryPerformanceFrequency(LARGE_INTEGER *lpFrequency)`

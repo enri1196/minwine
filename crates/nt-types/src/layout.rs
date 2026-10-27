@@ -226,6 +226,23 @@ pub mod kuser_shared_data {
     pub const TIME_INCREMENT: u64 = 156_250;
     /// `QueryPerformanceFrequency`: 10 MHz, as Windows 10 reports.
     pub const QPC_FREQUENCY_VALUE: u64 = 10_000_000;
+    /// minwine's performance counter mapping (D109), past the end of
+    /// Windows' structure (0x720 bytes in 10.0.19041): `ULONG Sequence;
+    /// ULONG Reserved; ULONG64 Scale; LONG64 Offset;`, laid out and read
+    /// like Hyper-V's reference TSC page. Sequence 0 means no mapping (use
+    /// `NtQueryPerformanceCounter`); otherwise the counter is
+    /// [`qpc_from_tsc`]`(rdtsc, Scale, Offset)`, read again if Sequence
+    /// changed meanwhile.
+    pub const MINWINE_QPC: usize = 0xF00;
+    pub const MINWINE_QPC_SEQUENCE: usize = 0;
+    pub const MINWINE_QPC_SCALE: usize = 8;
+    pub const MINWINE_QPC_OFFSET: usize = 16;
+
+    /// The performance counter at TSC value `tsc`: `(tsc * scale >> 64) +
+    /// offset`, the one formula of the runtime and the guest (D109).
+    pub const fn qpc_from_tsc(tsc: u64, scale: u64, offset: i64) -> u64 {
+        (((tsc as u128 * scale as u128) >> 64) as u64).wrapping_add(offset as u64)
+    }
     pub const IMAGE_NUMBER_LOW: usize = 0x02C;
     pub const IMAGE_NUMBER_HIGH: usize = 0x02E;
     /// `WCHAR NtSystemRoot[260]`.

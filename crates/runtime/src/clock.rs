@@ -9,6 +9,13 @@
 //!   process start (`CLOCK_MONOTONIC`), not from host boot, so they say
 //!   nothing about the host's uptime. The performance counter runs at
 //!   10 MHz, as on Windows 10.
+//! - **On an invariant TSC** that is also the kernel's clocksource, the
+//!   time base calibrates the TSC against `CLOCK_MONOTONIC` over the
+//!   process's first [`CALIBRATION`], then counts from the TSC alone
+//!   (D109): `NtQueryPerformanceCounter`, the interrupt time and the tick
+//!   count are one fixed linear function of the TSC from then on, which
+//!   the page publishes so that the guest reads the counter without a gate
+//!   call.
 //! - **`KUSER_SHARED_DATA`** is a memfd page (`sys::mm::SharedPage`),
 //!   read-only in the guest. A host thread updates `InterruptTime`,
 //!   `SystemTime` and `TickCount` every clock tick (15.625 ms, the
@@ -16,8 +23,8 @@
 //!   `KSYSTEM_TIME` protocol: `High2Time`, then `LowPart`, then
 //!   `High1Time`.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -27,21 +34,107 @@ use sys::mm::SharedPage;
 /// 100 ns intervals between 1601-01-01 and 1970-01-01.
 pub const UNIX_EPOCH_AS_FILETIME: u64 = 116_444_736_000_000_000;
 
+/// How long the TSC is calibrated against `CLOCK_MONOTONIC` before the
+/// counter moves to it (D109). Each end of the interval is known to about
+/// 10 ns, so the rate is within about 10 ppm.
+pub const CALIBRATION: Duration = Duration::from_millis(2);
+
 /// The process's time base.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct TimeBase {
     start: Instant,
+    /// Absent when the host's TSC is not usable as a clock.
+    tsc: Option<Arc<TscClock>>,
+}
+
+/// The counter on the TSC (D109): `(tsc * scale >> 64) + offset`, fixed
+/// once calibrated, as Windows fixes its TSC frequency at boot.
+#[derive(Debug)]
+struct TscClock {
+    /// The TSC when `TimeBase::start` was taken: where calibration begins.
+    origin: u64,
+    /// `Some((scale, offset))` once calibrated; `None` if calibration
+    /// failed, and the counter stays on `CLOCK_MONOTONIC`.
+    map: OnceLock<Option<(u64, i64)>>,
+    /// Held across each `CLOCK_MONOTONIC` read until `map` is set, and
+    /// across setting it: no value read before is later than its first.
+    switch: Mutex<()>,
+}
+
+/// A TSC value and the `CLOCK_MONOTONIC` instant it corresponds to: the
+/// midpoint of the tightest of a few `rdtsc`, `clock_gettime`, `rdtsc`
+/// brackets.
+fn tsc_pair() -> (u64, Instant) {
+    let mut best = (u64::MAX, 0, Instant::now());
+    for _ in 0..4 {
+        let a = sys::tsc::read_ordered();
+        let now = Instant::now();
+        let b = sys::tsc::read_ordered();
+        if b.wrapping_sub(a) < best.0 {
+            best = (b.wrapping_sub(a), a / 2 + b / 2 + (a & b & 1), now);
+        }
+    }
+    (best.1, best.2)
 }
 
 impl Default for TimeBase {
     fn default() -> Self {
-        TimeBase { start: Instant::now() }
+        Self::with_tsc(sys::tsc::invariant() && sys::tsc::is_clocksource())
     }
 }
 
 impl TimeBase {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    fn with_tsc(usable: bool) -> Self {
+        if !usable {
+            return TimeBase { start: Instant::now(), tsc: None };
+        }
+        let (origin, start) = tsc_pair();
+        let tsc = TscClock { origin, map: OnceLock::new(), switch: Mutex::new(()) };
+        TimeBase { start, tsc: Some(Arc::new(tsc)) }
+    }
+
+    /// 100 ns intervals since `start` by `CLOCK_MONOTONIC`.
+    fn monotonic(&self, now: Instant) -> u64 {
+        (now.saturating_duration_since(self.start).as_nanos() / 100) as u64
+    }
+
+    /// How long until the TSC can be calibrated; `None` once it is, or if
+    /// it is not used.
+    pub fn calibration_due(&self) -> Option<Duration> {
+        match self.tsc.as_ref()?.map.get() {
+            Some(_) => None,
+            None => Some(CALIBRATION.saturating_sub(self.start.elapsed())),
+        }
+    }
+
+    /// Calibrate the TSC once [`CALIBRATION`] has passed, and return the
+    /// `(scale, offset)` to publish. The mapping's value at the second
+    /// point is the `CLOCK_MONOTONIC` count read there, under `switch`, so
+    /// the counter never goes back across the switch.
+    fn calibrate(&self) -> Option<(u64, i64)> {
+        let tsc = self.tsc.as_ref()?;
+        if tsc.map.get().is_some() || self.start.elapsed() < CALIBRATION {
+            return None;
+        }
+        let _switch = tsc.switch.lock().unwrap_or_else(|e| e.into_inner());
+        let (now_tsc, now) = tsc_pair();
+        let nanos = now.saturating_duration_since(self.start).as_nanos();
+        // 100 ns units per cycle, as a 0.64 fixed-point fraction: below 1
+        // for any TSC faster than 10 MHz.
+        let scale = match now_tsc.checked_sub(tsc.origin) {
+            Some(cycles) if cycles > 0 => u64::try_from((nanos << 64) / (cycles as u128 * 100)).ok(),
+            _ => None,
+        };
+        let map = scale.map(|scale| {
+            let at = ((now_tsc as u128 * scale as u128) >> 64) as u64;
+            (scale, (self.monotonic(now) as i64).wrapping_sub(at as i64))
+        });
+        let _ = tsc.map.set(map);
+        map
     }
 
     /// The current system time as a `FILETIME`.
@@ -53,8 +146,32 @@ impl TimeBase {
     /// 100 ns intervals since process start: interrupt time, and the
     /// performance counter at [`kusd::QPC_FREQUENCY_VALUE`].
     pub fn interrupt_time(&self) -> u64 {
-        (self.start.elapsed().as_nanos() / 100) as u64
+        let Some(tsc) = &self.tsc else {
+            return self.monotonic(Instant::now());
+        };
+        if let Some(&map) = tsc.map.get() {
+            return self.mapped(map);
+        }
+        let _switch = tsc.switch.lock().unwrap_or_else(|e| e.into_inner());
+        self.mapped(tsc.map.get().copied().flatten())
     }
+
+    /// The counter by the TSC mapping, or by `CLOCK_MONOTONIC` without one.
+    fn mapped(&self, map: Option<(u64, i64)>) -> u64 {
+        match map {
+            Some((scale, offset)) => kusd::qpc_from_tsc(sys::tsc::read_ordered(), scale, offset),
+            None => self.monotonic(Instant::now()),
+        }
+    }
+}
+
+/// Publish the TSC mapping to the guest: scale and offset, then a non-zero
+/// sequence (D109).
+fn publish_tsc_map(page: &SharedPage, (scale, offset): (u64, i64)) {
+    let at = kusd::MINWINE_QPC;
+    let _ = page.store_u64(at + kusd::MINWINE_QPC_SCALE, scale);
+    let _ = page.store_u64(at + kusd::MINWINE_QPC_OFFSET, offset as u64);
+    let _ = page.store_u32(at + kusd::MINWINE_QPC_SEQUENCE, 1);
 }
 
 /// Write a `KSYSTEM_TIME` at `off` in the writer's order.
@@ -67,6 +184,9 @@ fn store_ksystem_time(page: &SharedPage, off: usize, v: u64) {
 
 /// Update the clock fields once.
 pub fn tick(page: &SharedPage, time: &TimeBase) {
+    if let Some(map) = time.calibrate() {
+        publish_tsc_map(page, map);
+    }
     let interrupt = time.interrupt_time();
     store_ksystem_time(page, kusd::INTERRUPT_TIME, interrupt);
     store_ksystem_time(page, kusd::SYSTEM_TIME, time.system_time());
@@ -140,7 +260,8 @@ impl Clock {
         let s = stop.clone();
         let thread = std::thread::Builder::new().name("minwine-clock".into()).spawn(move || {
             while !s.load(Ordering::Acquire) {
-                std::thread::park_timeout(Self::TICK);
+                // The first ticks wait for calibration instead.
+                std::thread::park_timeout(time.calibration_due().map_or(Self::TICK, |d| d.min(Self::TICK)));
                 tick(&page, &time);
             }
         })?;
@@ -181,6 +302,90 @@ mod tests {
         let a = t.interrupt_time();
         std::thread::sleep(Duration::from_millis(2));
         assert!(t.interrupt_time() >= a + 20_000, "100 ns units");
+    }
+
+    #[test]
+    fn the_tsc_formula() {
+        // Scale 1/470 (a 4.7 GHz TSC to 10 MHz), offset back to zero.
+        let scale = ((1u128 << 64) / 470) as u64;
+        assert_eq!(kusd::qpc_from_tsc(4_700_000_000, scale, 0), 9_999_999);
+        assert_eq!(kusd::qpc_from_tsc(4_700_000_000, scale, -9_999_000), 999);
+        assert_eq!(kusd::qpc_from_tsc(0, scale, 5), 5);
+        assert_eq!(kusd::qpc_from_tsc(u64::MAX, u64::MAX, 0), u64::MAX - 1);
+    }
+
+    #[test]
+    fn without_the_tsc_the_counter_is_monotonic_time() {
+        let t = TimeBase::with_tsc(false);
+        assert_eq!(t.calibration_due(), None);
+        assert_eq!(t.calibrate(), None);
+        let a = t.interrupt_time();
+        std::thread::sleep(Duration::from_millis(3));
+        assert!(t.interrupt_time() >= a + 30_000);
+    }
+
+    #[test]
+    fn the_tsc_takes_over_without_going_back() {
+        let t = TimeBase::new();
+        if t.tsc.is_none() {
+            return; // The host's TSC is not usable: nothing to check.
+        }
+        assert_eq!(t.calibrate(), None, "too early");
+        let mut last = t.interrupt_time();
+        while t.calibration_due() != Some(Duration::ZERO) {
+            let now = t.interrupt_time();
+            assert!(now >= last);
+            last = now;
+        }
+        let (scale, _) = t.calibrate().expect("calibrated");
+        assert_eq!(t.calibration_due(), None);
+        assert_eq!(t.calibrate(), None, "only once");
+        // The counter goes on from the monotonic count, at its rate.
+        let first = t.interrupt_time();
+        assert!(first >= last);
+        let (from, ticks0) = (Instant::now(), first);
+        let mut prev = first;
+        while from.elapsed() < Duration::from_millis(50) {
+            let now = t.interrupt_time();
+            assert!(now >= prev);
+            prev = now;
+        }
+        let counted = t.interrupt_time() - ticks0;
+        let elapsed = (from.elapsed().as_nanos() / 100) as u64;
+        // Within 0.1% plus the reads around it: the check is the switch,
+        // not the calibration's ppm.
+        assert!(counted.abs_diff(elapsed) < elapsed / 1000 + 100, "{counted} vs {elapsed}");
+        assert!(scale > 0);
+    }
+
+    #[test]
+    fn the_page_publishes_the_mapping_the_runtime_uses() {
+        let page = Arc::new(SharedPage::new().unwrap());
+        let t = TimeBase::new();
+        let clock = Clock::start(page.clone(), t.clone()).unwrap();
+        let seq = || page.load_u32(kusd::MINWINE_QPC + kusd::MINWINE_QPC_SEQUENCE).unwrap();
+        assert_eq!(seq(), 0, "not before calibration");
+        std::thread::sleep(CALIBRATION + Clock::TICK);
+        if t.tsc.is_none() {
+            assert_eq!(seq(), 0, "never without a usable TSC");
+            return;
+        }
+        assert_eq!(seq(), 1);
+        let read_u64 = |off: usize| {
+            let at = kusd::MINWINE_QPC + off;
+            (page.load_u32(at + 4).unwrap() as u64) << 32 | page.load_u32(at).unwrap() as u64
+        };
+        let (scale, offset) = (read_u64(kusd::MINWINE_QPC_SCALE), read_u64(kusd::MINWINE_QPC_OFFSET) as i64);
+        for _ in 0..1000 {
+            let before = t.interrupt_time();
+            let guest = kusd::qpc_from_tsc(sys::tsc::read_ordered(), scale, offset);
+            let after = t.interrupt_time();
+            assert!(before <= guest && guest <= after, "{before} {guest} {after}");
+        }
+        // The page's interrupt time comes from the same counter.
+        let ticked = read_ksystem_time(&page, kusd::INTERRUPT_TIME);
+        assert!(ticked <= t.interrupt_time());
+        drop(clock);
     }
 
     #[test]

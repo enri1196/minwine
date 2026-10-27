@@ -191,6 +191,7 @@ pub fn compare_exchange_u64(addr: u64, old: u64, new: u64) -> u64 {
 
 /// Read a `u64` of `KUSER_SHARED_DATA` or another page another agent
 /// writes: one atomic load.
+#[inline]
 pub fn read_u64_atomic(addr: u64) -> u64 {
     // SAFETY: as for `atomic_add_i32`; `addr` is 8-byte aligned.
     let a = unsafe { AtomicU64::from_ptr(addr as *mut u64) };
@@ -198,10 +199,24 @@ pub fn read_u64_atomic(addr: u64) -> u64 {
 }
 
 /// Read a `u32` another agent writes: one atomic load.
+#[inline]
 pub fn read_u32_volatile(addr: u64) -> u32 {
     // SAFETY: guest-pointer contract above; the field is a naturally
     // aligned ULONG.
     unsafe { core::ptr::read_volatile(addr as *const u32) }
+}
+
+/// The time-stamp counter, read after every earlier instruction has
+/// completed (`lfence; rdtsc`), for the performance counter (D109).
+#[inline]
+pub fn rdtsc_ordered() -> u64 {
+    let (lo, hi): (u32, u32);
+    // SAFETY: `lfence` and `rdtsc` write only EAX and EDX, the declared
+    // outputs, and touch no memory or stack. Without `nomem` the compiler
+    // keeps memory accesses on either side of it, which the KUSER_SHARED_DATA
+    // sequence check relies on.
+    unsafe { core::arch::asm!("lfence", "rdtsc", out("eax") lo, out("edx") hi, options(nostack, preserves_flags)) };
+    (hi as u64) << 32 | lo as u64
 }
 
 /// `n` UTF-16 units at `addr` as a slice, for scratch buffers the caller

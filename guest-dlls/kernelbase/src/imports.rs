@@ -60,6 +60,7 @@ ntdll! {
     fn NtLockFile(file: u64, event: u64, apc: u64, ctx: u64, iosb: u64, offset: u64, length: u64, key: u32, fail: u8, exclusive: u8) -> u32;
     fn NtUnlockFile(file: u64, iosb: u64, offset: u64, length: u64, key: u32) -> u32;
     fn NtQueryPerformanceCounter(counter: u64, frequency: u64) -> u32;
+    fn RtlQueryPerformanceCounter(counter: u64) -> u8;
     fn NtFlushInstructionCache(process: u64, base: u64, length: u64) -> u32;
     fn NtGetTickCount() -> u32;
     fn LdrLoadDll(path: u64, chars: u64, name: u64, handle: u64) -> u32;

@@ -307,7 +307,7 @@ impl<H: Host> Runtime<H> {
 
     /// The process's time base.
     pub fn time(&self) -> TimeBase {
-        self.time
+        self.time.clone()
     }
 
     /// How guest code is called from now on.
