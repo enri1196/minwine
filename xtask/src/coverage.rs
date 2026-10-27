@@ -728,9 +728,13 @@ pub fn corpus(m: &Model, dir: &Path, top: usize) -> Result<String> {
                 .is_some_and(|e| e.eq_ignore_ascii_case("exe") || e.eq_ignore_ascii_case("dll"))
         })
         .collect();
-    // DLLs shipped with the corpus are the programs' own, not system APIs.
-    let own: BTreeSet<String> =
-        files.iter().filter_map(|p| p.file_name().and_then(|n| n.to_str()).map(defs::dll_name)).collect();
+    // DLLs shipped next to a program are its own, not system APIs. Only
+    // the importer's directory counts: a program in a subdirectory may ship
+    // a DLL (Python's vcruntime140.dll) that other programs get from us.
+    let own: BTreeSet<(PathBuf, String)> = files
+        .iter()
+        .filter_map(|p| Some((p.parent()?.to_path_buf(), defs::dll_name(p.file_name()?.to_str()?))))
+        .collect();
     let mut s = String::new();
     let mut blockers: BTreeMap<(String, String), usize> = BTreeMap::new();
     let _ = writeln!(s, "{:<40} {:>8} {:>8} {:>8}", "program", "imports", "usable", "%");
@@ -744,7 +748,8 @@ pub fn corpus(m: &Model, dir: &Path, top: usize) -> Result<String> {
                 continue;
             }
         };
-        let system: Vec<_> = imports.into_iter().filter(|(d, _)| !own.contains(d)).collect();
+        let dir_of = f.parent().map(Path::to_path_buf).unwrap_or_default();
+        let system: Vec<_> = imports.into_iter().filter(|(d, _)| !own.contains(&(dir_of.clone(), d.clone()))).collect();
         let usable = system.iter().filter(|(d, n)| m.status_of(d, n).usable()).count();
         for (d, n) in system.iter().filter(|(d, n)| !m.status_of(d, n).usable()) {
             *blockers.entry((d.clone(), n.clone())).or_default() += 1;
