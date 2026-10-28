@@ -1,0 +1,7 @@
+# M8b Task 07 (D119): msvcrt's per-thread data on threads the CRT did not
+# create (tests/guest-progs/msvcrt_threads.c): errno and doserrno per
+# thread, starting at 0, GetLastError kept by the first lookup, the
+# thread's block freed when it ends, and exit running atexit and _onexit
+# functions last in, first out, with exit code 7.
+exe = msvcrt_threads.exe
+since = M8

@@ -49,6 +49,12 @@ imports! { "minwine_ntdll", raw_ntdll;
 
 imports! { "minwine_kernelbase", raw_kernelbase;
     fn GetProcessHeap() -> u64;
+    fn GetLastError() -> u32;
+    fn SetLastError(code: u32) -> u32;
+    fn FlsAlloc(callback: u64) -> u32;
+    fn FlsFree(index: u32) -> u32;
+    fn FlsGetValue(index: u32) -> u64;
+    fn FlsSetValue(index: u32, value: u64) -> u32;
     fn GetStdHandle(which: u32) -> u64;
     fn WriteFile(h: u64, buffer: u64, n: u32, written: u64, ov: u64) -> u32;
     fn GetCommandLineA() -> u64;

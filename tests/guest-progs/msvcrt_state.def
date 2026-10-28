@@ -1,15 +1,32 @@
-; The msvcrt startup exports the msvcrt_state program imports (Task 07,
-; D118): `cargo xtask guest-progs` makes libmsvcrt_state.a of it (D82), so
-; the program links against these names only, not mingw's msvcrt import
-; library. `__initenv` and `_commode` are data exports.
+; The msvcrt exports the msvcrt_* programs import (Task 07, D118, D119):
+; `cargo xtask guest-progs` makes libmsvcrt_state.a of it (D82), so the
+; programs link against these names only, not mingw's msvcrt import
+; library. `__argv`, `__initenv`, `__mb_cur_max`, `_acmdln` and `_commode`
+; are data exports.
 LIBRARY msvcrt.dll
 EXPORTS
+__argv DATA
 __dllonexit
+__doserrno
 __getmainargs
 __initenv DATA
 __lconv_init
+__mb_cur_max DATA
 __set_app_type
+_acmdln DATA
 _amsg_exit
+_c_exit
+_cexit
 _commode DATA
+_errno
+_exit
+_initterm
 _lock
+_onexit
 _unlock
+atexit
+calloc
+exit
+free
+malloc
+realloc

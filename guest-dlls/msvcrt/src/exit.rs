@@ -1,12 +1,24 @@
-//! The exit-side startup functions (D118).
+//! The exit side (D118, D119).
 //!
 //! - `__dllonexit`: a DLL's CRT code registers its exit functions in its
 //!   own table, a process-heap block delimited by `*begin` and `*end`;
 //!   msvcrt appends, growing the block, and returns the function, or NULL
 //!   when the table is not usable or cannot grow (it is then unchanged).
+//! - `atexit`, `_onexit`: the same append, to msvcrt's own table, which
+//!   process attach allocates with room for 32 entries, as Windows' CRT
+//!   does.
+//! - `exit`: runs that table last in, first out, then `ExitProcess`;
+//!   `_cexit` runs it and returns; `_c_exit` returns without running it;
+//!   `_exit` ends the process without running it. Each entry runs once: a
+//!   function registered after `_cexit` runs at the next `exit`. The table
+//!   runs under `EXIT_LOCK1`, which is recursive, so an exit function may
+//!   register another, which then runs next. Flushing the streams is part
+//!   of `exit` and `_cexit` once msvcrt has streams (Task 08).
 //! - `_amsg_exit`: writes the runtime error's report to stderr and ends
 //!   the process with exit code 255, without the C termination, as
 //!   `_exit` does.
+
+use core::sync::atomic::{AtomicU64, Ordering};
 
 use guest_common::ptr;
 
@@ -17,11 +29,31 @@ use crate::lock::{self, EXIT_LOCK1};
 /// `STD_ERROR_HANDLE`.
 const STD_ERROR_HANDLE: u32 = -12i32 as u32;
 /// The exit code of a runtime error.
-const RUNTIME_ERROR_EXIT: u32 = 255;
+const RUNTIME_ERROR_EXIT: i32 = 255;
+/// The entries msvcrt's own table has room for at first.
+const INITIAL: u64 = 32;
 /// Entries a table grows by at least, and at most per step (doubling in
 /// between), so the many registrations of a big DLL stay amortized.
 const GROW_MIN: u64 = 32;
 const GROW_MAX: u64 = 512;
+
+/// msvcrt's own `atexit`/`_onexit` table, `begin..end`.
+static ONEXIT_BEGIN: AtomicU64 = AtomicU64::new(0);
+static ONEXIT_END: AtomicU64 = AtomicU64::new(0);
+
+/// Called from `DLL_PROCESS_ATTACH`: the empty table, or false.
+pub fn init() -> bool {
+    let table = heap::alloc(8 * INITIAL, false);
+    ONEXIT_BEGIN.store(table, Ordering::Relaxed);
+    ONEXIT_END.store(table, Ordering::Relaxed);
+    table != 0
+}
+
+/// Undo [`init`] when a later part of the attach fails.
+pub fn rollback() {
+    heap::release(ONEXIT_BEGIN.swap(0, Ordering::Relaxed));
+    ONEXIT_END.store(0, Ordering::Relaxed);
+}
 
 /// Append `func` to the table at `*begin..*end`.
 fn append(func: u64, pbegin: u64, pend: u64) -> u64 {
@@ -37,7 +69,7 @@ fn append(func: u64, pbegin: u64, pend: u64) -> u64 {
     }
     let (begin, end) = if capacity < used + 8 {
         let more = (used / 8).clamp(GROW_MIN, GROW_MAX);
-        let grown = heap::realloc(begin, used + 8 * more);
+        let grown = heap::resize(begin, used + 8 * more);
         if grown == 0 {
             return 0;
         }
@@ -63,6 +95,65 @@ pub extern "C" fn __dllonexit(func: u64, pbegin: u64, pend: u64) -> u64 {
     r
 }
 
+/// `_onexit_t _onexit(_onexit_t func)`: `func`, or NULL when the table
+/// cannot grow.
+#[unsafe(no_mangle)]
+pub extern "C" fn _onexit(func: u64) -> u64 {
+    __dllonexit(func, ONEXIT_BEGIN.as_ptr() as u64, ONEXIT_END.as_ptr() as u64)
+}
+
+/// `int atexit(void (*func)(void))`: 0, or -1 when the table cannot grow.
+#[unsafe(no_mangle)]
+pub extern "C" fn atexit(func: u64) -> i32 {
+    if _onexit(func) != 0 { 0 } else { -1 }
+}
+
+/// Run and empty msvcrt's table, last registered first.
+fn run_onexit_table() {
+    lock::_lock(EXIT_LOCK1);
+    loop {
+        let begin = ONEXIT_BEGIN.load(Ordering::Relaxed);
+        let end = ONEXIT_END.load(Ordering::Relaxed);
+        if end <= begin {
+            break;
+        }
+        let f = ptr::read_u64(end - 8);
+        ONEXIT_END.store(end - 8, Ordering::Relaxed);
+        if f != 0 {
+            ptr::call0(f);
+        }
+    }
+    lock::_unlock(EXIT_LOCK1);
+}
+
+fn end(code: i32) -> ! {
+    ExitProcess(code as u32);
+    guest_common::rt::fail_fast(nt_types::NtStatus::INTERNAL_ERROR)
+}
+
+/// `void exit(int status)`
+#[unsafe(no_mangle)]
+pub extern "C" fn exit(status: i32) -> ! {
+    run_onexit_table();
+    end(status)
+}
+
+/// `void _exit(int status)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _exit(status: i32) -> ! {
+    end(status)
+}
+
+/// `void _cexit(void)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _cexit() {
+    run_onexit_table();
+}
+
+/// `void _c_exit(void)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _c_exit() {}
+
 /// `void _amsg_exit(int rterrnum)`. The report goes to stderr whatever the
 /// app type: a GUI program's message box needs user32, which is M9.
 #[unsafe(no_mangle)]
@@ -74,6 +165,5 @@ pub extern "C" fn _amsg_exit(rterrnum: i32) -> ! {
             WriteFile(h, b.as_ptr() as u64, b.len() as u32, ptr::addr_of(&mut written), 0);
         });
     }
-    ExitProcess(RUNTIME_ERROR_EXIT);
-    guest_common::rt::fail_fast(nt_types::NtStatus::INTERNAL_ERROR)
+    end(RUNTIME_ERROR_EXIT)
 }

@@ -18,8 +18,55 @@ envp is the environment without = entries yes
 second call gives the same arguments and environment yes
 initenv export is the imported variable yes
 initenv holds envp after startup stores it yes
+argv export is the imported variable yes
+argv export holds the table getmainargs returned last yes
+acmdln export is the imported variable yes
+acmdln is the command line yes
+mb_cur_max export is the imported variable yes
+mb_cur_max 1
+initterm
+init 1
+init 2
+initterm empty
+initterm last before first
+initterm done
 end before begin returns NULL yes
 end before begin leaves the table yes
+malloc(0) returns a block yes
+two malloc(0) blocks differ yes
+calloc(0, 4) returns a block yes
+free(NULL) returns yes
+malloc(100) returns a block yes
+realloc grows the block yes
+realloc keeps the contents yes
+calloc zeroes the block yes
+realloc to a huge size fails yes
+realloc failure leaves the block yes
+realloc(block, 0) returns NULL yes
+realloc(NULL, 10) allocates yes
+malloc of a huge size fails yes
+malloc failure errno 12
+calloc with an overflowing product fails yes
+calloc overflow errno 12
+errno has one address per thread yes
+doserrno is apart from errno yes
+errno lookup keeps the last error yes
+another thread has its own errno yes
+other thread starts with errno 0 doserrno 0
+its errno does not change this thread's yes
+ucrtbase loaded beside msvcrt yes
+ucrtbase's errno is another variable yes
+errno msvcrt 7 ucrtbase 9
+after msvcrt's malloc fails: errno msvcrt 12 ucrtbase 0
+atexit returns 0 yes
+onexit returns the function yes
+atexit again returns 0 yes
+cexit
+atexit c
+onexit b
+atexit a
+cexit returned
+c_exit returned
 lock taken twice and released once yes
 another lock number is free while the first is held yes
 the held lock number blocks the other thread yes

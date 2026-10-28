@@ -1,0 +1,18 @@
+first errno lookup keeps the last error yes
+new thread starts with errno 0 doserrno 0
+its errno is in a heap block yes
+the thread keeps its errno yes
+the block is freed when the thread ends yes
+two live threads have different errno yes
+each keeps its own value yes
+both blocks are freed yes
+threads in turn each start at 0 yes
+threads in turn each free their block yes
+the main thread's errno is untouched yes
+atexit returns 0 yes
+onexit returns the function yes
+atexit again returns 0 yes
+exit 7
+atexit c
+onexit b
+atexit a

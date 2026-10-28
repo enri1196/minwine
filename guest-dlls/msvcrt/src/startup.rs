@@ -1,6 +1,7 @@
-//! What a program's startup code asks of msvcrt before `main` (D118):
-//! `__set_app_type`, `__getmainargs` and the data it reads and writes,
-//! `__initenv` and `_commode`.
+//! What a program's startup code asks of msvcrt before `main` (D118,
+//! D119): `__set_app_type`, `__getmainargs` and the data it reads and
+//! writes, `__initenv`, `__argv`, `_acmdln` and `_commode`, and
+//! `_initterm`, which runs the image's initializers.
 //!
 //! The narrow environment is msvcrt's own copy, built at process attach
 //! from the OS environment without its `=C:`-style entries, as ucrtbase's
@@ -29,6 +30,18 @@ pub static __initenv: AtomicU64 = AtomicU64::new(0);
 #[allow(non_upper_case_globals)]
 #[unsafe(no_mangle)]
 pub static _commode: AtomicI32 = AtomicI32::new(0);
+
+/// `__argv` (`char **`): the argv table, NULL until `__getmainargs`
+/// builds it, as on Windows, whose msvcrt builds argv there too.
+#[allow(non_upper_case_globals)]
+#[unsafe(no_mangle)]
+pub static __argv: AtomicU64 = AtomicU64::new(0);
+
+/// `_acmdln` (`char *`): the command line, `GetCommandLineA`'s string
+/// itself, stored at process attach as Windows' msvcrt does.
+#[allow(non_upper_case_globals)]
+#[unsafe(no_mangle)]
+pub static _acmdln: AtomicU64 = AtomicU64::new(0);
 
 /// `_UNKNOWN_APP` until the startup code says `_CONSOLE_APP` (1) or
 /// `_GUI_APP` (2).
@@ -137,6 +150,9 @@ fn argv_table() -> Option<u64> {
 #[unsafe(no_mangle)]
 pub extern "C" fn __getmainargs(pargc: u64, pargv: u64, penvp: u64, _do_wildcard: i32, startinfo: u64) -> i32 {
     let built = argv_table();
+    if let Some(table) = built {
+        __argv.store(table, Ordering::Release);
+    }
     ptr::write_u32(pargc, ARGC.load(Ordering::Acquire) as u32);
     ptr::write_u64(pargv, built.unwrap_or(0));
     ptr::write_u64(penvp, ENVIRON.load(Ordering::Acquire));
@@ -150,6 +166,22 @@ pub extern "C" fn __getmainargs(pargc: u64, pargv: u64, penvp: u64, _do_wildcard
         }
     }
     0
+}
+
+// ------------------------------------------------------------ initializers
+
+/// `void _initterm(_PVFV *first, _PVFV *last)`: each non-NULL entry of
+/// `first..last`, in order.
+#[unsafe(no_mangle)]
+pub extern "C" fn _initterm(first: u64, last: u64) {
+    let mut p = first;
+    while p < last {
+        let f = ptr::read_u64(p);
+        if f != 0 {
+            ptr::call0(f);
+        }
+        p += 8;
+    }
 }
 
 // ----------------------------------------------------------- environment
@@ -221,8 +253,10 @@ fn build_environment() -> Option<u64> {
     Some(table)
 }
 
-/// Called from `DLL_PROCESS_ATTACH`; false when the copy cannot be made.
+/// Called from `DLL_PROCESS_ATTACH`, last; false when the environment
+/// copy cannot be made.
 pub fn init() -> bool {
+    _acmdln.store(GetCommandLineA(), Ordering::Relaxed);
     match build_environment() {
         Some(t) => {
             ENVIRON.store(t, Ordering::Release);

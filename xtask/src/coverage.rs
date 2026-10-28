@@ -193,6 +193,15 @@ impl Model {
                     None => m.load_errors.push(format!("{SCOPE}:{n}: unknown target {target:?}")),
                 },
                 ["noref", dll] => m.noref.push(dll.to_string()),
+                // A real export the generated list lacks (D120): only new
+                // names of a DLL that has a list.
+                ["ref", dll, name] => match m.reference.get_mut(*dll).map(|names| names.insert(name.to_string())) {
+                    Some(true) => {}
+                    Some(false) => {
+                        m.load_errors.push(format!("{SCOPE}:{n}: {dll} {name} is already in the reference list"))
+                    }
+                    None => m.load_errors.push(format!("{SCOPE}:{n}: {dll} has no reference list (use `noref`)")),
+                },
                 _ => m.load_errors.push(format!("{SCOPE}:{n}: cannot parse {l:?}")),
             }
         }

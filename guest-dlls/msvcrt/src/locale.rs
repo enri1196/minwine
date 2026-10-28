@@ -9,13 +9,19 @@
 //! (`/J`) calls: it turns those fields to `UCHAR_MAX`, which is what
 //! `CHAR_MAX` is in such a program.
 
-use core::sync::atomic::{AtomicU64, Ordering};
+use core::sync::atomic::{AtomicI32, AtomicU64, Ordering};
 
 const STRINGS: usize = 10;
 /// The eight `char` fields, in the word after the strings.
 const CHARS: usize = STRINGS;
 const CHAR_MAX: u64 = 0x7F7F_7F7F_7F7F_7F7F;
 const UCHAR_MAX: u64 = u64::MAX;
+
+/// `__mb_cur_max` (`int`): the most bytes of a multibyte character in
+/// the current locale, 1 in the "C" locale (D107).
+#[allow(non_upper_case_globals)]
+#[unsafe(no_mangle)]
+pub static __mb_cur_max: AtomicI32 = AtomicI32::new(1);
 
 static DOT: [u8; 2] = *b".\0";
 static EMPTY: [u8; 1] = [0];
