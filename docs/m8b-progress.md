@@ -196,3 +196,6 @@ Moving any of these into M8b is a plan decision, so none is implemented here.
 
 - Draft: `docs/m8b-msvcrt-subset.md` (192 corpus-imported exports; FILE layout verified; probe in `target/m8b/probe/`).
 - Open: heap ownership. Windows-observed behaviour is the process heap (probe under the oracle Wine), which conflicts with D107 "its own heap". Waiting for the user to choose (option A recommended).
+
+- Heap decided: process heap, D115 corrects D107 (user chose option A).
+- Still open for Task 06: classify the export kinds (function or data) for `_commode`, `_iob`, `__initenv` and the rest of the 14 unclassified names; the export emission pattern for data and variadic thunks; the test matrix.

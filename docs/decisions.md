@@ -2217,3 +2217,22 @@ gap is closed by Task 19.
   by python) also move to M8b, implemented in Task 19. The user chose this on
   2026-10-28 over leaving them `wontfix`. Each is implemented to the Windows
   behaviour, and checked against the oracle where it is observable.
+
+## D115. msvcrt allocates from the process heap; D107 is corrected (M8b)
+
+Decided with the user on 2026-10-28. D107 says msvcrt has "its own state (heap,
+`errno`, ...)". The user chose the Windows-observed behaviour instead: msvcrt has
+its own state, and it allocates from the process heap.
+
+Observed under the pinned oracle Wine (probe `target/m8b/probe/heap.c`):
+`_get_heap_handle()` equals `GetProcessHeap()`, and `malloc` blocks validate in
+the process heap. Windows msvcrt returns the process heap from `_get_heap_handle`.
+
+Consequences:
+
+- msvcrt's `malloc`, `free`, `realloc` and `calloc` use the process heap through
+  ntdll, and `errno`, `_iob`, descriptors, argv and environment, exit tables and
+  locale state stay in msvcrt's own storage.
+- Freeing a block with another CRT's `free` is not a promised operation (D107 and
+  Task 07), but the heap is shared because it is the same process heap.
+- The msvcrt subset and its exports are in `docs/m8b-msvcrt-subset.md`.
