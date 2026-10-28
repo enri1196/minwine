@@ -277,7 +277,7 @@ Evidence directory: target/m8b/task03/validation/
 Remaining prerequisites/failures: none for Task 03. Eligibility gaps (19 executables with no corpus case) are expected until Task 05 and are enforced by Task 04's `--corpus`.
 Finished: 2026-10-28
 
-## Task 04 [TODO] — Implement bounded corpus execution and reliable comparison
+## Task 04 [DONE] — Implement bounded corpus execution and reliable comparison
 
 **Dependencies:** Task 03. **Primary files:** `xtask/src/conformance.rs`,
 `xtask/src/oracle.rs`, `xtask/src/oracle_launch.c`, `xtask/src/main.rs`.
@@ -318,6 +318,27 @@ unknown selection; existing D49 self-check semantics unchanged.
 **Done when:** controlled harness failures are reported correctly and the
 existing conformance suite still behaves as before. A working harness does
 not require the not-yet-implemented corpus APIs to pass.
+
+Execution record
+Agent/session: Claude Code (Haiku 5.5), session 943d8a8b
+Started: 2026-10-28
+Decision: D112 (approved contract), with the runner behavior below. No new decision entry: the approved contract already covers bounded execution and `--corpus`.
+Changed files: xtask/src/conformance.rs, xtask/src/oracle.rs, xtask/src/main.rs, docs/m8b-implementation-tasks.md, docs/m8b-progress.md
+Commands, exit codes, and decisive output:
+- `cargo clippy -p xtask --all-targets -- -D warnings`: exit 0.
+- `cargo fmt --all -- --check`: exit 0.
+- `cargo test -p xtask`: 62 passed, 0 failed (new: bounded children, self-check semantics, golden comparison, missing goldens, selection plan, unknown names).
+- `cargo xtask conformance does_not_exist`: exit 1, `unknown case does_not_exist`.
+- `cargo xtask conformance --corpus`: exit 1, lists the 19 eligibility gaps.
+- `cargo xtask oracle hello` (Wine 11.20): exit 0; the tracked golden is unchanged in git and no `expected.new` is left.
+- Validation contract (`target/m8b/task04/validation/`): guest-dlls 0, check-guest-binaries 0, guest-progs 0, conformance 0 (35 `ok`; crt cases skipped as before; gap summary printed), conformance crt_hello crt_selfcheck crt_strings 0, ci 0.
+Evidence directory: target/m8b/task04/validation/
+Remaining prerequisites/failures:
+- Leftover-process checks run for conformance cases only. The oracle does not check them, because Wine's server is shared across cases in the prefix.
+- Per-case environment additions are not in the approved schema, so none are supported.
+- A named non-corpus case still runs under `--corpus`, which is intended (named cases always run).
+- The real corpus runs and goldens belong to Task 05.
+Finished: 2026-10-28
 
 ## Task 05 [TODO] — Add approved corpus cases and oracle-generated goldens
 

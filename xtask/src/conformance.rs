@@ -1,10 +1,15 @@
-//! `cargo xtask conformance [--repeat N] [case...]`: run
+//! `cargo xtask conformance [--corpus] [--repeat N] [case...]`: run
 //! the conformance cases under `minwine run` and compare them
 //! with the oracle's golden files (plan §6, golden tests; D34).
 //!
 //! - Only cases whose `since` milestone is at most [`IMPLEMENTED`] run; the
 //!   others are listed as skipped, unless they are named on the command
-//!   line (work on the milestone in progress).
+//!   line (work on the milestone in progress). Naming an unknown case fails.
+//! - `--corpus` runs every eligible corpus case whatever its `since`
+//!   milestone (M8b, D112). Each needs a golden, every executable in the
+//!   corpus manifest must have a case or a finished-future exclusion
+//!   (`needs=`), and an absent asset fails the case. Named cases stay
+//!   selectable, and gap checks apply only to a run without names.
 //! - A case with `oracle = no` checks itself and must exit 0 (D49).
 //! - `exit`, `stdout` and `stderr` are compared as the case's `compare` key
 //!   says. Lines minwine itself writes to stderr (prefixed `minwine: `, or
@@ -14,7 +19,8 @@
 //!   working directory. If the golden has a `work/` tree, it must match
 //!   file for file; otherwise it must stay empty.
 //! - Each case runs through the default in-process path. A run that takes
-//!   longer than [`CASE_TIMEOUT`] is killed and fails.
+//!   longer than its `timeout-seconds` (default [`CASE_TIMEOUT`]) is killed
+//!   and fails.
 //! - No process may outlive a run: once minwine has exited, nothing may
 //!   still have the case's work directory as its working directory (the
 //!   runtime inherits it), or the run fails (M6: process exit with
@@ -24,12 +30,13 @@
 //!
 //! Needs `cargo xtask guest-progs` first; builds the CLI itself.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use crate::corpus;
+use crate::corpus::{self, Source};
 use crate::oracle::{self, Case};
 use crate::util::{self, Result};
 
@@ -37,8 +44,9 @@ use crate::util::{self, Result};
 /// pass.
 pub const IMPLEMENTED: u32 = 7;
 
-/// Longest a case may run, so a hang in the guest or the broker fails the
-/// case instead of the job (D66).
+/// Longest a case may run by default, so a hang in the guest or the broker
+/// fails the case instead of the job (D66). A case may ask for more with
+/// `timeout-seconds`.
 pub const CASE_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Drop the diagnostics minwine itself writes to stderr: the broker's
@@ -51,6 +59,46 @@ pub fn guest_stderr(stderr: &[u8]) -> Vec<u8> {
         }
     }
     out
+}
+
+/// How a bounded child ended.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Ended {
+    /// The exit code. Unix keeps its low eight bits.
+    Exit(i32),
+    /// The signal that killed it.
+    Signal(i32),
+    /// It was still running after this long, and has been killed.
+    TimedOut(Duration),
+}
+
+impl std::fmt::Display for Ended {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Exit(code) => write!(f, "{code}"),
+            Self::Signal(sig) => write!(f, "killed by signal {sig}"),
+            Self::TimedOut(limit) => write!(f, "timed out after {} s", limit.as_secs()),
+        }
+    }
+}
+
+/// Wait for `child` for at most `limit`, and kill it once that passes.
+pub fn run_bounded(child: &mut Child, limit: Duration) -> Result<Ended> {
+    let start = Instant::now();
+    loop {
+        if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
+            return Ok(match status.code() {
+                Some(code) => Ended::Exit(code),
+                None => Ended::Signal(status.signal().unwrap_or(0)),
+            });
+        }
+        if start.elapsed() > limit {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Ok(Ended::TimedOut(limit));
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 /// Every file under `dir`, by path relative to it.
@@ -146,18 +194,7 @@ fn execute(root: &Path, minwine: &Path, case: &Case) -> Result<Run> {
         .stderr(create(&err_path)?)
         .spawn()
         .map_err(|e| format!("{}: {e}", minwine.display()))?;
-    let start = Instant::now();
-    let status = loop {
-        if let Some(s) = child.try_wait().map_err(|e| e.to_string())? {
-            break Some(s);
-        }
-        if start.elapsed() > case.timeout {
-            let _ = child.kill();
-            let _ = child.wait();
-            break None;
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    };
+    let ended = run_bounded(&mut child, case.timeout)?;
     let work_dir = work.canonicalize().map_err(|e| format!("{}: {e}", work.display()))?;
     let left = leftovers(&work_dir);
     for pid in &left {
@@ -165,11 +202,13 @@ fn execute(root: &Path, minwine: &Path, case: &Case) -> Result<Run> {
         let _ = Command::new("kill").args(["-9", &pid.to_string()]).status();
     }
     let read = |p: &Path| std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()));
-    let exit = match status {
-        Some(s) => s.code().map_or_else(|| s.to_string(), |c| c.to_string()),
-        None => format!("timed out after {} s", case.timeout.as_secs()),
-    };
-    Ok(Run { exit, stdout: read(&out_path)?, stderr: guest_stderr(&read(&err_path)?), work: tree(&work)?, left })
+    Ok(Run {
+        exit: ended.to_string(),
+        stdout: read(&out_path)?,
+        stderr: guest_stderr(&read(&err_path)?),
+        work: tree(&work)?,
+        left,
+    })
 }
 
 /// Compare a run with the case's expectations; returns the differences.
@@ -218,52 +257,130 @@ fn check(case: &Case, out: &Run) -> Result<Vec<String>> {
     Ok(diffs)
 }
 
-pub fn run(root: &Path, repeat: u32, only: &[String]) -> Result<()> {
+/// The golden files a case is compared with that are not recorded yet.
+/// A self-checking case has none.
+fn missing_goldens(case: &Case) -> Vec<String> {
+    if !case.oracle {
+        return Vec::new();
+    }
+    let mut wanted: BTreeSet<&str> = case.compare.iter().map(String::as_str).collect();
+    wanted.insert("exit");
+    let expected = case.dir.join("expected");
+    wanted.into_iter().filter(|f| !expected.join(f).is_file()).map(String::from).collect()
+}
+
+/// One entry of a run's plan: a case to execute, or a skip with its reason.
+enum Pick<'a> {
+    Run(&'a Case),
+    Skip(String),
+}
+
+/// What a run executes, in case order. Named cases always run, even past
+/// [`IMPLEMENTED`]. A corpus run without names takes the corpus cases only.
+/// A corpus program whose `needs=` milestone is still ahead is skipped with
+/// its reason, so the exclusion is visible in the output.
+fn plan<'a>(all: &'a [Case], manifest: &[corpus::Entry], only: &[String], corpus_run: bool) -> Vec<Pick<'a>> {
+    let named = !only.is_empty();
+    let mut picks = Vec::new();
+    for case in all {
+        if (named && !only.contains(&case.name)) || (!named && corpus_run && case.source != Source::Corpus) {
+            continue;
+        }
+        let needs = match case.source {
+            Source::Corpus => manifest.iter().find(|e| e.name == case.exe).and_then(|e| e.needs),
+            Source::GuestProgs => None,
+        };
+        if let Some(m) = needs.filter(|&m| m > IMPLEMENTED) {
+            picks.push(Pick::Skip(format!("{}: excluded, needs M{m}", case.name)));
+        } else if !named && !corpus_run && case.since > IMPLEMENTED {
+            picks.push(Pick::Skip(format!(
+                "{}: skipped (since M{}, implemented up to M{IMPLEMENTED})",
+                case.name, case.since
+            )));
+        } else {
+            picks.push(Pick::Run(case));
+        }
+    }
+    picks
+}
+
+/// Run a case up to `repeat` times, stopping at the first failing run;
+/// returns the differences of that run (empty when all passed).
+fn run_case(root: &Path, minwine: &Path, case: &Case, repeat: u32) -> Result<Vec<String>> {
+    let mut diffs = Vec::new();
+    let mut passed = 0;
+    while passed < repeat.max(1) && diffs.is_empty() {
+        let r = execute(root, minwine, case)?;
+        diffs = check(case, &r)?;
+        if !diffs.is_empty() {
+            let raw = root.join("target/conformance").join(&case.name).join("stderr");
+            diffs.push(format!("minwine stderr: {}", show(&std::fs::read(raw).unwrap_or_default())));
+        }
+        if diffs.is_empty() {
+            passed += 1;
+        } else if repeat > 1 {
+            diffs.insert(0, format!("run {} of {repeat} failed, after {passed} passed", passed + 1));
+        }
+    }
+    Ok(diffs)
+}
+
+pub fn run(root: &Path, repeat: u32, only: &[String], corpus_run: bool) -> Result<()> {
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
     util::run(Command::new(&cargo).current_dir(root).args(["build", "-p", "cli"]))?;
     let minwine = root.join("target/debug/minwine");
-    let cases = oracle::load_cases(root, only)?;
-    if cases.is_empty() {
-        return Err("no conformance cases selected".into());
-    }
+    let all = oracle::load_cases(root, &[])?;
+    oracle::check_names(&all, only)?;
     let manifest = corpus::load_manifest(root)?;
-    corpus::check_cases(&manifest, &cases)?;
-    let gaps = corpus::gaps(&manifest, &oracle::load_cases(root, &[])?, IMPLEMENTED);
-    if !gaps.is_empty() {
-        println!("corpus: {} eligibility gap(s); `conformance --corpus` will require them closed", gaps.len());
+    corpus::check_cases(&manifest, &all)?;
+    let gaps = corpus::gaps(&manifest, &all, IMPLEMENTED);
+    if corpus_run && only.is_empty() && !gaps.is_empty() {
+        return Err(format!("corpus: {} eligibility gap(s):\n  {}", gaps.len(), gaps.join("\n  ")));
+    }
+    if !corpus_run && !gaps.is_empty() {
+        println!("corpus: {} eligibility gap(s); `conformance --corpus` requires them closed", gaps.len());
+    }
+    let picks = plan(&all, &manifest, only, corpus_run);
+    if !picks.iter().any(|p| matches!(p, Pick::Run(_))) {
+        return Err(if corpus_run { "no corpus cases selected" } else { "no conformance cases selected" }.into());
     }
     let mut failed = 0;
-    for case in &cases {
-        if case.since > IMPLEMENTED && !only.contains(&case.name) {
-            println!("{}: skipped (since M{}, implemented up to M{IMPLEMENTED})", case.name, case.since);
-            continue;
-        }
-        let mut diffs = Vec::new();
-        let mut passed = 0;
-        while passed < repeat.max(1) && diffs.is_empty() {
-            let r = execute(root, &minwine, case)?;
-            diffs = check(case, &r)?;
-            if !diffs.is_empty() {
-                let raw = root.join("target/conformance").join(&case.name).join("stderr");
-                diffs.push(format!("minwine stderr: {}", show(&std::fs::read(raw).unwrap_or_default())));
+    for pick in picks {
+        let case = match pick {
+            Pick::Skip(reason) => {
+                println!("{reason}");
+                continue;
             }
-            if diffs.is_empty() {
-                passed += 1;
-            } else if repeat > 1 {
-                diffs.insert(0, format!("run {} of {repeat} failed, after {passed} passed", passed + 1));
-            }
-        }
-        if diffs.is_empty() {
-            if repeat > 1 {
-                println!("{}: ok ({repeat} runs)", case.name);
-            } else {
-                println!("{}: ok", case.name);
-            }
-        } else {
+            Pick::Run(case) => case,
+        };
+        let missing = missing_goldens(case);
+        if !missing.is_empty() {
             failed += 1;
             println!("{}: FAILED", case.name);
-            for d in diffs {
-                println!("  {d}");
+            println!("  no golden for {}; record it with `cargo xtask oracle {}`", missing.join(", "), case.name);
+            continue;
+        }
+        match run_case(root, &minwine, case, repeat) {
+            Ok(diffs) if diffs.is_empty() => {
+                if repeat > 1 {
+                    println!("{}: ok ({repeat} runs)", case.name);
+                } else {
+                    println!("{}: ok", case.name);
+                }
+            }
+            Ok(diffs) => {
+                failed += 1;
+                println!("{}: FAILED", case.name);
+                for d in diffs {
+                    println!("  {d}");
+                }
+            }
+            // A harness error (absent asset, unreadable file) fails this case
+            // with its message; the other cases still run.
+            Err(e) => {
+                failed += 1;
+                println!("{}: FAILED", case.name);
+                println!("  {e}");
             }
         }
     }
@@ -274,6 +391,51 @@ pub fn run(root: &Path, repeat: u32, only: &[String]) -> Result<()> {
 mod tests {
     use super::*;
 
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("minwine-conf-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn case(name: &str, dir: PathBuf, source: Source, exe: &str, since: u32, oracle: bool) -> Case {
+        Case {
+            name: name.into(),
+            dir,
+            exe: exe.into(),
+            since,
+            args: Vec::new(),
+            stdin: None,
+            compare: ["exit", "stdout", "stderr"].map(String::from).to_vec(),
+            oracle,
+            files: Vec::new(),
+            source,
+            inputs: Vec::new(),
+            timeout: CASE_TIMEOUT,
+        }
+    }
+
+    fn run_of(exit: &str, stdout: &[u8], work: &[(&str, &str)]) -> Run {
+        Run {
+            exit: exit.into(),
+            stdout: stdout.to_vec(),
+            stderr: Vec::new(),
+            work: work.iter().map(|(k, v)| (PathBuf::from(k), v.as_bytes().to_vec())).collect(),
+            left: Vec::new(),
+        }
+    }
+
+    fn golden(dir: &Path, exit: &str, stdout: &[u8], work: &[(&str, &str)]) {
+        let e = dir.join("expected");
+        std::fs::create_dir_all(e.join("work")).unwrap();
+        std::fs::write(e.join("exit"), format!("{exit}\n")).unwrap();
+        std::fs::write(e.join("stdout"), stdout).unwrap();
+        std::fs::write(e.join("stderr"), b"").unwrap();
+        for (k, v) in work {
+            std::fs::write(e.join("work").join(k), v).unwrap();
+        }
+    }
+
     #[test]
     fn drops_only_minwine_lines() {
         let s = b"minwine: WARNING: x\nguest line\nminwine: fault\nminwine[guest]: dll\nminwine:no-space\nlast";
@@ -282,8 +444,7 @@ mod tests {
 
     #[test]
     fn finds_processes_left_in_a_directory() {
-        let dir = std::env::temp_dir().join(format!("minwine-leftover-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = scratch("leftover");
         let dir = dir.canonicalize().unwrap();
         assert!(processes_in(&dir).is_empty());
         let mut child = Command::new("sleep").arg("10").current_dir(&dir).spawn().unwrap();
@@ -292,5 +453,91 @@ mod tests {
         child.wait().unwrap();
         assert!(processes_in(&dir).is_empty());
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn bounded_children_report_exit_signal_and_timeout() {
+        let mut exit = Command::new("sh").args(["-c", "exit 3"]).spawn().unwrap();
+        assert_eq!(run_bounded(&mut exit, Duration::from_secs(10)).unwrap(), Ended::Exit(3));
+        let mut killed = Command::new("sh").args(["-c", "kill -9 $$"]).spawn().unwrap();
+        assert_eq!(run_bounded(&mut killed, Duration::from_secs(10)).unwrap(), Ended::Signal(9));
+        let mut slow = Command::new("sleep").arg("30").spawn().unwrap();
+        let limit = Duration::from_secs(1);
+        let started = Instant::now();
+        assert_eq!(run_bounded(&mut slow, limit).unwrap(), Ended::TimedOut(limit));
+        assert!(started.elapsed() < Duration::from_secs(20), "the child was not killed");
+        assert_eq!(Ended::TimedOut(limit).to_string(), "timed out after 1 s");
+    }
+
+    #[test]
+    fn self_checking_cases_must_exit_zero() {
+        let c = case("s", PathBuf::new(), Source::GuestProgs, "s.exe", 7, false);
+        assert!(check(&c, &run_of("0", b"", &[])).unwrap().is_empty());
+        assert_eq!(check(&c, &run_of("1", b"x", &[])).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn goldens_compare_exit_bytes_and_work_tree() {
+        let root = scratch("compare");
+        golden(&root, "0", &[0xff, 0x00, b'x'], &[("a.txt", "1")]);
+        let c = case("g", root.clone(), Source::GuestProgs, "g.exe", 7, true);
+        let same = run_of("0", &[0xff, 0x00, b'x'], &[("a.txt", "1")]);
+        assert!(check(&c, &same).unwrap().is_empty(), "binary stdout should match");
+        assert_eq!(check(&c, &run_of("0", &[0xff, 0x00, b'y'], &[("a.txt", "1")])).unwrap().len(), 1, "changed stdout");
+        assert_eq!(check(&c, &run_of("3", &[0xff, 0x00, b'x'], &[("a.txt", "1")])).unwrap().len(), 1, "changed exit");
+        assert_eq!(check(&c, &run_of("0", &[0xff, 0x00, b'x'], &[])).unwrap().len(), 1, "missing work file");
+        assert_eq!(
+            check(&c, &run_of("0", &[0xff, 0x00, b'x'], &[("a.txt", "1"), ("b.txt", "2")])).unwrap().len(),
+            1,
+            "extra work file"
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn missing_goldens_are_named() {
+        let root = scratch("missing");
+        let c = case("m", root.clone(), Source::GuestProgs, "m.exe", 7, true);
+        assert_eq!(missing_goldens(&c), vec!["exit", "stderr", "stdout"]);
+        golden(&root, "0", b"", &[]);
+        assert!(missing_goldens(&c).is_empty());
+        let selfcheck = case("s", root.clone(), Source::GuestProgs, "s.exe", 7, false);
+        assert!(missing_goldens(&selfcheck).is_empty());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn plan_skips_future_cases_unless_named_or_corpus() {
+        let manifest = corpus::parse_manifest(&format!(
+            "a.exe ucrt {h} x a.exe needs=M9\nb.exe ucrt {h} x b.exe\n",
+            h = "0".repeat(64)
+        ))
+        .unwrap();
+        let all = vec![
+            case("guest_m7", PathBuf::new(), Source::GuestProgs, "g.exe", 7, true),
+            case("guest_m8", PathBuf::new(), Source::GuestProgs, "g.exe", 8, true),
+            case("corpus_a", PathBuf::new(), Source::Corpus, "a.exe", 8, true),
+            case("corpus_b", PathBuf::new(), Source::Corpus, "b.exe", 8, true),
+        ];
+        let labels = |picks: Vec<Pick>| -> Vec<String> {
+            picks
+                .into_iter()
+                .map(|p| match p {
+                    Pick::Run(c) => format!("run {}", c.name),
+                    Pick::Skip(s) => s,
+                })
+                .collect()
+        };
+        assert_eq!(
+            labels(plan(&all, &manifest, &[], false)),
+            vec![
+                "run guest_m7",
+                "guest_m8: skipped (since M8, implemented up to M7)",
+                "corpus_a: excluded, needs M9",
+                "corpus_b: skipped (since M8, implemented up to M7)",
+            ]
+        );
+        assert_eq!(labels(plan(&all, &manifest, &[], true)), vec!["corpus_a: excluded, needs M9", "run corpus_b",]);
+        assert_eq!(labels(plan(&all, &manifest, &["guest_m8".into()], false)), vec!["run guest_m8"]);
     }
 }

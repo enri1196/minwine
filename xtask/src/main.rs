@@ -35,7 +35,7 @@ Builds
   guest-dlls [--release]                      build guest-dlls/ into target/guest/system32/
   guest-progs                                 build tests/guest-progs/*.c, *.cpp, *.def
   oracle [--wine <path>] [case...]            record golden outputs under Wine
-  conformance [--repeat N] [case...]
+  conformance [--corpus] [--repeat N] [case...]
                                               run the cases under minwine
                                               and compare with the goldens
   bench [--engines minwine,wine,proton] [--wine PATH] [--proton PATH]
@@ -181,12 +181,13 @@ fn main() -> ExitCode {
             oracle::run(&root, wine, &args)
         }
         "conformance" => {
+            let corpus = take_flag(&mut args, "--corpus");
             let repeat = take_value(&mut args, "--repeat")
                 .map_or(Ok(1), |n| n.parse::<u32>().map_err(|_| format!("--repeat takes a number, not {n:?}")));
             if args.iter().any(|a| a.starts_with("--")) {
                 Err(format!("unknown conformance option: {args:?}"))
             } else {
-                repeat.and_then(|r| conformance::run(&root, r, &args))
+                repeat.and_then(|r| conformance::run(&root, r, &args, corpus))
             }
         }
         "bench" => {

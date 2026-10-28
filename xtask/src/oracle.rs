@@ -36,13 +36,36 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use crate::conformance::CASE_TIMEOUT;
+use crate::conformance::{self, CASE_TIMEOUT, Ended};
 use crate::corpus::{self, Source};
 use crate::util::{self, Result, data_lines};
 
 /// The oracle's Wine, as printed by `wine --version` (D17). Changing it
 /// means re-recording every case under `tests/conformance/`.
 pub const WINE_VERSION: &str = "wine-11.20";
+
+/// Longest Wine's setup may take, and the longest its server may take to
+/// shut down; each is bounded on its own.
+const SETUP_LIMIT: Duration = Duration::from_secs(300);
+const SHUTDOWN_LIMIT: Duration = Duration::from_secs(60);
+
+/// Run a setup command with its output discarded. A non-zero exit, a signal
+/// or a timeout fails.
+fn bounded(cmd: &mut Command, limit: Duration) -> Result<()> {
+    let mut child = cmd.stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|e| format!("{cmd:?}: {e}"))?;
+    match conformance::run_bounded(&mut child, limit)? {
+        Ended::Exit(0) => Ok(()),
+        ended => Err(format!("{cmd:?}: {ended}")),
+    }
+}
+
+/// Naming a case that does not exist is an error, not a silent no-op.
+pub fn check_names(cases: &[Case], only: &[String]) -> Result<()> {
+    match only.iter().find(|name| !cases.iter().any(|c| &c.name == *name)) {
+        Some(name) => Err(format!("unknown case {name}")),
+        None => Ok(()),
+    }
+}
 
 pub struct Case {
     pub name: String,
@@ -189,6 +212,7 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
             timeout,
         });
     }
+    check_names(&cases, only)?;
     Ok(cases)
 }
 
@@ -285,10 +309,10 @@ pub fn run(root: &Path, wine: Option<String>, only: &[String]) -> Result<()> {
     };
     let mut c = Command::new(&wine);
     env(&mut c);
-    util::run(c.args(["wineboot", "-i"]).stdout(Stdio::null()).stderr(Stdio::null()))?;
+    bounded(c.args(["wineboot", "-i"]), SETUP_LIMIT)?;
     let mut c = Command::new(&wine);
     env(&mut c);
-    util::run(
+    bounded(
         c.args([
             "reg",
             "add",
@@ -300,12 +324,12 @@ pub fn run(root: &Path, wine: Option<String>, only: &[String]) -> Result<()> {
             "/d",
             "win10",
             "/f",
-        ])
-        .stdout(Stdio::null()),
+        ]),
+        SETUP_LIMIT,
     )?;
     let mut c = Command::new(&wineserver);
     env(&mut c);
-    util::run(c.arg("-w"))?;
+    bounded(c.arg("-w"), SETUP_LIMIT)?;
 
     let launcher = build_launcher(root)?;
     let launch_dir = prefix.join("drive_c/minwine-oracle");
@@ -327,38 +351,57 @@ pub fn run(root: &Path, wine: Option<String>, only: &[String]) -> Result<()> {
         corpus::stage(root, case, &app)?;
         corpus::copy_inputs(case, &work)?;
 
+        // The capture goes to a sibling directory and replaces the goldens
+        // only once it has completed, so a timeout or a launcher failure keeps
+        // the previous goldens (D112).
         let expected = case.dir.join("expected");
-        let _ = std::fs::remove_dir_all(&expected);
-        std::fs::create_dir_all(&expected).map_err(|e| e.to_string())?;
-        let stdout = std::fs::File::create(expected.join("stdout")).map_err(|e| e.to_string())?;
-        let stderr = std::fs::File::create(expected.join("stderr")).map_err(|e| e.to_string())?;
-        let stdin = match &case.stdin {
-            Some(p) => Stdio::from(std::fs::File::open(p).map_err(|e| format!("{}: {e}", p.display()))?),
-            None => Stdio::null(),
+        let staging = case.dir.join("expected.new");
+        let _ = std::fs::remove_dir_all(&staging);
+        std::fs::create_dir_all(&staging).map_err(|e| e.to_string())?;
+        let captured = (|| -> Result<i32> {
+            let stdout = std::fs::File::create(staging.join("stdout")).map_err(|e| e.to_string())?;
+            let stderr = std::fs::File::create(staging.join("stderr")).map_err(|e| e.to_string())?;
+            let stdin = match &case.stdin {
+                Some(p) => Stdio::from(std::fs::File::open(p).map_err(|e| format!("{}: {e}", p.display()))?),
+                None => Stdio::null(),
+            };
+            let mut c = Command::new(&wine);
+            env(&mut c);
+            let extra = if case.name == "prefix_namespace" { namespace_fixture(&prefix)? } else { Vec::new() };
+            let guest_env = launcher_env(&extra)?;
+            c.envs(guest_env.iter().map(|(k, v)| (k, v)));
+            let mut child = c
+                .arg(r"C:\minwine-oracle\launch.exe")
+                .arg(format!(r"C:\app\{}", case.exe.replace('/', "\\")))
+                .args(&case.args)
+                .current_dir(&work)
+                .stdin(stdin)
+                .stdout(stdout)
+                .stderr(stderr)
+                .spawn()
+                .map_err(|e| format!("{}: {e}", case.name))?;
+            let code = match conformance::run_bounded(&mut child, case.timeout)? {
+                Ended::Exit(code) => code,
+                ended => return Err(format!("{}: {ended}", case.name)),
+            };
+            util::write(&staging.join("exit"), &format!("{code}\n"))?;
+            copy_tree(&work, &staging.join("work"))?;
+            Ok(code)
+        })();
+        let code = match captured {
+            Ok(code) => code,
+            Err(e) => {
+                let _ = std::fs::remove_dir_all(&staging);
+                return Err(format!("{e} (the previous goldens are kept)"));
+            }
         };
-        let mut c = Command::new(&wine);
-        env(&mut c);
-        let extra = if case.name == "prefix_namespace" { namespace_fixture(&prefix)? } else { Vec::new() };
-        let guest_env = launcher_env(&extra)?;
-        c.envs(guest_env.iter().map(|(k, v)| (k, v)));
-        let st = c
-            .arg(r"C:\minwine-oracle\launch.exe")
-            .arg(format!(r"C:\app\{}", case.exe.replace('/', "\\")))
-            .args(&case.args)
-            .current_dir(&work)
-            .stdin(stdin)
-            .stdout(stdout)
-            .stderr(stderr)
-            .status()
-            .map_err(|e| e.to_string())?;
-        let code = st.code().ok_or(format!("{}: killed by a signal", case.name))?;
-        util::write(&expected.join("exit"), &format!("{code}\n"))?;
-        copy_tree(&work, &expected.join("work"))?;
+        let _ = std::fs::remove_dir_all(&expected);
+        std::fs::rename(&staging, &expected).map_err(|e| format!("{}: {e}", expected.display()))?;
         println!("{}: exit {code}", case.name);
     }
     let mut c = Command::new(&wineserver);
     env(&mut c);
-    let _ = c.arg("-k").status();
+    let _ = bounded(c.arg("-k"), SHUTDOWN_LIMIT);
     Ok(())
 }
 
@@ -404,6 +447,13 @@ mod tests {
         let cases = load("arg", "exe = a.exe\nsince = M7\narg = \"\"\narg = x y\n").unwrap();
         assert_eq!(cases[0].args, vec!["", "x y"]);
         assert!(load("mixed", "exe = a.exe\nsince = M7\nargs = a\narg = b\n").is_err());
+    }
+
+    #[test]
+    fn unknown_names_fail() {
+        let root = case_dir("unknown", "exe = a.exe\nsince = M7\n");
+        assert!(load_cases(&root, &["c".into()]).is_ok());
+        assert!(load_cases(&root, &["nope".into()]).is_err());
     }
 
     #[test]

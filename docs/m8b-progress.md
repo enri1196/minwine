@@ -117,3 +117,11 @@ The baseline has no M8 case that is not yet implemented, so no
 - Tests: `cargo test -p xtask` 56 passed (manifest, malformed records, traversal, symlink escape, bundle staging, wrong hash, argument quoting, schema keys, gaps).
 - Validation contract passed with exit 0 (`target/m8b/task03/validation/`); 35 existing conformance cases ok, unchanged.
 - Eligibility gaps (19 executables without a corpus case) are reported, not enforced, until Task 04 and Task 05.
+
+## Task 04 — Bounded execution and reliable comparison
+
+- `run_bounded` reports exit, signal and timeout for case runs, Wine setup and shutdown, each with its own bound.
+- Oracle captures go to `expected.new` and replace `expected` only after success.
+- Unknown case names fail; `conformance --corpus` requires eligible corpus cases, their goldens and no manifest gaps.
+- Validation contract passed (`target/m8b/task04/validation/`); 35 existing cases ok.
+- Open: oracle leftover-process checks (shared Wine server); per-case env additions are not in the schema.
