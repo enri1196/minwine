@@ -1,0 +1,7 @@
+# D123: full-bit results, Windows-specific state/selection rules and SEH (D49).
+# Rounded oracle integration lives in math_smoke; it cannot establish these
+# exactness, NaN/zero-selection, control and unmasked-exception properties.
+exe = math_exact.exe
+since = M8
+oracle = no
+timeout-seconds = 120

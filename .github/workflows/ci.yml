@@ -20,7 +20,13 @@ jobs:
       # fmt, clippy -D warnings, tests, check-lints, check-guest-unsafe,
       # check-nt-layer-deps, apiset-table --check (the loader's table is fresh),
       # api-status --strict (includes "api/STATUS.md is up to date").
-      - run: cargo xtask ci
+      - run: timeout 1800s cargo xtask ci
+      - name: Retain math reference identities and full-bit witnesses
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: math-reference-${{ runner.arch }}
+          path: target/m8b/math/
 
   guest:
     name: guest DLLs + test programs
@@ -48,6 +54,9 @@ jobs:
       # `minwine run` and compares them with the committed
       # goldens (D34) through the sole in-process execution path.
       - run: cargo xtask conformance
+      # M8 is not marked implemented yet; exercise the exact math ABI/state
+      # fixture explicitly, including every retained alias (D123).
+      - run: timeout 300s cargo xtask conformance math_exact math_smoke
       - name: Coverage of the test programs
         run: cargo xtask api-status --corpus target/guest-progs
 

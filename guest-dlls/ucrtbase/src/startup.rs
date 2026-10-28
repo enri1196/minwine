@@ -88,6 +88,10 @@ pub extern "C" fn __setusermatherr(f: u64) {
     USER_MATHERR.store(f, Ordering::Relaxed);
 }
 
+pub(crate) fn user_matherr() -> u64 {
+    USER_MATHERR.load(Ordering::Relaxed)
+}
+
 // ------------------------------------------------------------------ argv
 
 #[derive(Default)]

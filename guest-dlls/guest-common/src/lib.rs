@@ -12,6 +12,7 @@
 #![no_std]
 
 pub mod intrinsics;
+pub mod math;
 pub mod ptr;
 pub mod rt;
 

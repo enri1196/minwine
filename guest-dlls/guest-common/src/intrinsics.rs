@@ -171,3 +171,84 @@ _Unwind_Resume:
     ud2
 "#
 );
+
+// D123: the small safe SSE2 math instruction boundary.
+/// Read this thread's MXCSR without changing it.
+pub fn mxcsr() -> u32 {
+    let mut value = 0u32;
+    // SAFETY: STMXCSR writes exactly four bytes to a live aligned local.
+    unsafe { core::arch::asm!("stmxcsr [{}]", in(reg) &mut value, options(nostack, preserves_flags)) };
+    value
+}
+
+fn load_mxcsr(value: u32) {
+    // SAFETY: private callers use captured MXCSR values or the baseline
+    // control word with only architectural rounding/status fields changed.
+    unsafe { core::arch::asm!("ldmxcsr [{}]", in(reg) &value, options(nostack, preserves_flags)) };
+}
+
+/// SSE2 square root in the requested mode (0 nearest, 1 down, 2 up, 3 zero),
+/// with gradual underflow and masked exceptions. Restore the caller exactly.
+pub fn sqrt(bits: u64, single: bool, rounding: u32) -> (u64, u32) {
+    let old = mxcsr();
+    load_mxcsr(0x1f80 | ((rounding & 3) << 13));
+    let result = if single {
+        let mut value = f32::from_bits(bits as u32);
+        // SAFETY: SSE2 is the x86-64 baseline; the operand is a register.
+        // Deliberately not `pure`: MXCSR rounding/status are observable.
+        unsafe { core::arch::asm!("sqrtss {v}, {v}", v = inout(xmm_reg) value, options(nostack, preserves_flags)) };
+        u64::from(value.to_bits())
+    } else {
+        let mut value = f64::from_bits(bits);
+        // SAFETY: as above, binary64 precision without excess intermediates.
+        unsafe { core::arch::asm!("sqrtsd {v}, {v}", v = inout(xmm_reg) value, options(nostack, preserves_flags)) };
+        value.to_bits()
+    };
+    let flags = mxcsr() & 0x3f;
+    load_mxcsr(old);
+    (result, flags)
+}
+
+/// Publish only the requested architectural exception bits. Preserve every
+/// control bit and old sticky flag. Generate an actual SSE exception when
+/// the caller has unmasked one of the requested exceptions.
+pub fn publish(flags: u32) {
+    let flags = flags & 0x3f;
+    if flags == 0 {
+        return;
+    }
+    let old = mxcsr();
+    load_mxcsr(old | flags);
+    let pending = flags & !(old >> 7);
+    if pending == 0 {
+        return;
+    }
+    let (a, b, multiply) = if pending & 1 != 0 {
+        (0, 0, false)
+    } else if pending & 4 != 0 {
+        (0x3ff0_0000_0000_0000, 0, false)
+    } else if pending & 2 != 0 {
+        (1, 0x3ff0_0000_0000_0000, true)
+    } else if pending & 8 != 0 {
+        (0x7fef_ffff_ffff_ffff, 0x7fef_ffff_ffff_ffff, true)
+    } else if pending & 16 != 0 {
+        (0x0010_0000_0000_0000, 0x0010_0000_0000_0000, true)
+    } else {
+        (0x4000_0000_0000_0000, 0x4008_0000_0000_0000, false)
+    };
+    let mut left = f64::from_bits(a);
+    let right = f64::from_bits(b);
+    if multiply {
+        // SAFETY: register-only SSE2 operation; the caller explicitly
+        // unmasked the exception that this instruction must deliver.
+        unsafe {
+            core::arch::asm!("mulsd {a}, {b}", a = inout(xmm_reg) left, b = in(xmm_reg) right, options(nostack, preserves_flags))
+        };
+    } else {
+        // SAFETY: as above. No Rust division or optimizer-controlled flags.
+        unsafe {
+            core::arch::asm!("divsd {a}, {b}", a = inout(xmm_reg) left, b = in(xmm_reg) right, options(nostack, preserves_flags))
+        };
+    }
+    core::hint::black_box(left);
+}

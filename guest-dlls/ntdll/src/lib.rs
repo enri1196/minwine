@@ -37,6 +37,7 @@ pub mod fls;
 pub mod functable;
 pub mod heap;
 pub mod image;
+pub mod math;
 pub mod misc;
 pub mod path;
 pub mod pool;

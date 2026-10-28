@@ -137,8 +137,21 @@ fn ci() -> Result<()> {
         util::run(&mut cmd)
     };
     c(&["fmt", "--all", "--", "--check"])?;
-    c(&["clippy", "--workspace", "--all-targets", "--", "-D", "warnings"])?;
+    c(&["clippy", "--workspace", "--all-targets", "--features", "crt/math-reference", "--", "-D", "warnings"])?;
     c(&["test", "--workspace"])?;
+    c(&["test", "-p", "crt", "--features", "math-reference", "--test", "math_reference", "--", "--test-threads=1"])?;
+    c(&[
+        "test",
+        "-p",
+        "crt",
+        "--release",
+        "--features",
+        "math-reference",
+        "--test",
+        "math_reference",
+        "--",
+        "--test-threads=1",
+    ])?;
     report(checks::lints(&root), "check-lints")?;
     report(checks::guest_unsafe(&root), "check-guest-unsafe")?;
     report(checks::nt_layer_deps(&root), "check-nt-layer-deps")?;

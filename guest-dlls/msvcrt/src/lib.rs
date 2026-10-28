@@ -35,6 +35,7 @@ mod imports;
 pub mod locale;
 pub mod lock;
 pub mod lowio;
+pub mod math;
 pub mod printf;
 mod ptr;
 pub mod startup;

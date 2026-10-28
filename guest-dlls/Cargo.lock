@@ -14,6 +14,7 @@ version = "0.0.0"
 name = "guest-common"
 version = "0.0.0"
 dependencies = [
+ "crt",
  "nt-types",
 ]
 
@@ -54,6 +55,7 @@ version = "0.0.0"
 name = "ntdll"
 version = "0.0.0"
 dependencies = [
+ "crt",
  "guest-build",
  "guest-common",
  "nt-types",

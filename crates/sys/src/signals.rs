@@ -585,6 +585,23 @@ fn read64(p: *const u8, off: usize) -> u64 {
     unsafe { p.wrapping_add(off).cast::<u64>().read_unaligned() }
 }
 
+/// Linux has no distinct si_code for an SSE denormal-operand exception.
+/// Decode unmasked pending exceptions from the saved MXCSR, in architectural
+/// priority order. Masked sticky flags must not change the delivered status.
+fn simd_exception(mxcsr: u32) -> Option<NtStatus> {
+    let pending = mxcsr & !(mxcsr >> 7) & 0x3f;
+    [
+        (0, NtStatus::FLOAT_INVALID_OPERATION),
+        (2, NtStatus::FLOAT_DIVIDE_BY_ZERO),
+        (1, NtStatus::FLOAT_DENORMAL_OPERAND),
+        (3, NtStatus::FLOAT_OVERFLOW),
+        (4, NtStatus::FLOAT_UNDERFLOW),
+        (5, NtStatus::FLOAT_INEXACT_RESULT),
+    ]
+    .into_iter()
+    .find_map(|(bit, status)| (pending & (1 << bit) != 0).then_some(status))
+}
+
 extern "C" fn on_fault(sig: i32, info: *mut core::ffi::c_void, uc: *mut core::ffi::c_void) {
     let info = info.cast::<u8>().cast_const();
     let uc = uc.cast::<u8>();
@@ -638,9 +655,26 @@ extern "C" fn on_fault(sig: i32, info: *mut core::ffi::c_void, uc: *mut core::ff
         unsafe { (at as *const u8).read_volatile() }
     };
     let gs = if sig == SIGFPE && si_code == FPE_INTDIV { crate::thread::gs_base().ok() } else { None };
-    let Some(e) = classify(sig, si_code, addr, &g, gs, fetch) else {
+    let Some(mut e) = classify(sig, si_code, addr, &g, gs, fetch) else {
         fatal(sig, NtStatus::STACK_BUFFER_OVERRUN.to_raw(), rip, addr, b"fast fail");
     };
+    let fpstate = read64(uc, UC_FPSTATE) as *mut u8;
+    let fx = if fpstate.is_null() {
+        None
+    } else {
+        // SAFETY: a non-null fpstate is the kernel's 512-byte FXSAVE image
+        // in this live signal frame, as also used to build the guest CONTEXT.
+        Some(unsafe { &*fpstate.cast::<[u8; xsa::SIZE]>() })
+    };
+    if sig == SIGFPE
+        && g[reg::TRAPNO] == 19
+        && let Some(fx) = fx
+    {
+        let mxcsr = u32::from_le_bytes(fx[xsa::MX_CSR..xsa::MX_CSR + 4].try_into().expect("FXSAVE MXCSR field"));
+        if let Some(status) = simd_exception(mxcsr) {
+            e.code = status.to_raw();
+        }
+    }
     DELIVERING.with(|d| d.set(Some(First { sig, code: e.code, rip, addr })));
     let rsp = g[reg::RSP];
     let Some(at) = frame_address(rsp) else {
@@ -649,14 +683,6 @@ extern "C" fn on_fault(sig: i32, info: *mut core::ffi::c_void, uc: *mut core::ff
     if at < guard_hi && rsp > guard_lo {
         fatal(sig, overflow, rip, addr, b"stack overflow");
     }
-    let fpstate = read64(uc, UC_FPSTATE) as *mut u8;
-    let fx = if fpstate.is_null() {
-        None
-    } else {
-        // SAFETY: a non-null `fpstate` points at the kernel's FXSAVE image
-        // of 512 bytes in the signal frame.
-        Some(unsafe { &*fpstate.cast::<[u8; xsa::SIZE]>() })
-    };
     let frame = build_frame(&e, &g, fx);
     // SAFETY: `at..at + SIZE` lies in the guest range, below the guest RSP
     // and above the guard page; if it is not writable, the fault is a nested

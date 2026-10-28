@@ -30,10 +30,13 @@
 compile_error!("minwine runs on Linux x86-64 only (plan §1, host requirements)");
 
 pub mod entry;
+pub mod fp;
 pub mod fs;
 pub mod futex;
 pub mod gate;
 pub mod guest_copy;
+#[cfg(all(feature = "math-reference", target_env = "gnu"))]
+pub mod math_reference;
 pub mod mm;
 pub mod ntsync;
 pub mod park;

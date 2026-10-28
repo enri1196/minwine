@@ -228,3 +228,69 @@ wcstol
 wcstoll
 wcstoul
 wcstoull
+_copysign = copysign
+_copysignf = copysignf
+_nextafter = nextafter
+_nextafterf = nextafterf
+_o__nextafter = nextafter
+_o__nextafterf = nextafterf
+_o_ceil = ceil
+_o_ceilf = ceilf
+_o_fabs = fabs
+_o_floor = floor
+_o_floorf = floorf
+_o_fma = fma
+_o_fmaf = fmaf
+_o_fmod = fmod
+_o_fmodf = fmodf
+_o_frexp = frexp
+_o_ldexp = ldexp
+_o_modf = modf
+_o_modff = modff
+_o_nearbyint = nearbyint
+_o_nearbyintf = nearbyintf
+_o_nextafter = nextafter
+_o_nextafterf = nextafterf
+_o_remainder = remainder
+_o_remainderf = remainderf
+_o_rint = rint
+_o_rintf = rintf
+_o_round = round
+_o_roundf = roundf
+_o_sqrt = sqrt
+_o_sqrtf = sqrtf
+ceil
+ceilf
+copysign
+copysignf
+fabs
+fdim
+fdimf
+floor
+floorf
+fma
+fmaf
+fmax
+fmaxf
+fmin
+fminf
+fmod
+fmodf
+frexp
+ldexp
+modf
+modff
+nearbyint
+nearbyintf
+nextafter
+nextafterf
+remainder
+remainderf
+rint
+rintf
+round
+roundf
+sqrt
+sqrtf
+trunc
+truncf

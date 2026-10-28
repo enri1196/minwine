@@ -110,3 +110,6 @@ strrchr
 tmpfile
 ungetc
 vfprintf
+__setusermatherr
+frexp
+ldexp

@@ -29,6 +29,7 @@ mod imports;
 pub mod invalid;
 pub mod locale;
 pub mod lowio;
+pub mod math;
 pub mod printf;
 mod ptr;
 pub mod signal;

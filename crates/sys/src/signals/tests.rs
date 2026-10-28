@@ -1,5 +1,25 @@
 use super::*;
 
+#[test]
+fn simd_status_uses_unmasked_mxcsr_and_preserves_exception_priority() {
+    let statuses = [
+        NtStatus::FLOAT_INVALID_OPERATION,
+        NtStatus::FLOAT_DENORMAL_OPERAND,
+        NtStatus::FLOAT_DIVIDE_BY_ZERO,
+        NtStatus::FLOAT_OVERFLOW,
+        NtStatus::FLOAT_UNDERFLOW,
+        NtStatus::FLOAT_INEXACT_RESULT,
+    ];
+    assert_eq!(simd_exception(0x1f80 | 0x3f), None);
+    for (bit, status) in statuses.into_iter().enumerate() {
+        assert_eq!(simd_exception((0x1f80 & !(1 << (7 + bit))) | (1 << bit)), Some(status));
+        assert_eq!(simd_exception((0x1f80 & !(1 << (7 + bit))) | (0x3f & !(1 << bit))), None);
+    }
+    assert_eq!(simd_exception((0x1f80 & !0x180) | 3), Some(NtStatus::FLOAT_INVALID_OPERATION));
+    assert_eq!(simd_exception((0x1f80 & !0x300) | 6), Some(NtStatus::FLOAT_DIVIDE_BY_ZERO));
+    assert_eq!(simd_exception((0x1f80 & !0x1800) | 0x30), Some(NtStatus::FLOAT_UNDERFLOW));
+}
+
 /// Called only in the bounded copy-test child. Even an otherwise eligible
 /// copy fixup must not hide a fault during SEH delivery.
 pub(crate) fn nested_copy_fault(mem: crate::guest_copy::GuestAccess, addr: u64) {

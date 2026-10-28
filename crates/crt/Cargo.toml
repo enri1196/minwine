@@ -8,3 +8,14 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[features]
+default = []
+math-reference = ["sys/math-reference"]
+
+[target.'cfg(all(target_os = "linux", target_env = "gnu", target_arch = "x86_64"))'.dev-dependencies]
+sys = { path = "../sys" }
+
+[[test]]
+name = "math_reference"
+required-features = ["math-reference"]

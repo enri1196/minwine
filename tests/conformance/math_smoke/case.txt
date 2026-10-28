@@ -1,0 +1,4 @@
+# D107: rounded integration golden only; math_exact and host bit tests gate
+# exactness, flags and the Windows-specific state/exception rules.
+exe = math_smoke.exe
+since = M8

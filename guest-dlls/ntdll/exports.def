@@ -446,3 +446,7 @@ ZwWaitForMultipleObjects = NtWaitForMultipleObjects
 ZwWaitForSingleObject = NtWaitForSingleObject
 ZwWriteFile = NtWriteFile
 ZwYieldExecution = NtYieldExecution
+ceil
+fabs
+floor
+sqrt

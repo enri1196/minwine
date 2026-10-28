@@ -707,7 +707,7 @@ Remaining prerequisites/failures:
 - `clock`'s owner is not named in Task 18's text (it names `_time64`); the ledger says Task 18, else Task 19.
 Finished: 2026-10-28. Every Done-when item and the validation contract still pass.
 
-## Task 09 [TODO] — Freeze the math surface, exact-operation boundary, and test harness
+## Task 09 [DONE] — Freeze the math surface, exact-operation boundary, and test harness
 
 **Dependencies:** Task 08. **Primary files:** `docs/decisions.md`,
 `crates/crt/`, `crates/sys/`, guest pointer/intrinsics modules.
@@ -746,7 +746,50 @@ Treat NaNs and signed zeros explicitly instead of assigning them a ULP distance.
 reference linkage, seeds, sample counts, and acceptance rules are committed to
 the decision and test design. No dependency or unsafe exception is implicit.
 
-## Task 10 [TODO] — Implement and validate exact math functions
+Execution record
+Agent/session: Codex, Task 09 design session on `m8b-corpus-runner`, starting at `2b00751` (clean).
+Started: 2026-10-28.
+Decision: D122, recorded within D103/D107/D119; no M8 scope reduction or new dependency in this task.
+Changed files: `docs/decisions.md` (D122 and export/reconciliation tables),
+`docs/m8b-math.md` (new test design), `docs/m8b-implementation-tasks.md` (this record/status).
+Commands, exit codes, and decisive output:
+- `git status --short`, `git branch --show-current`, `git rev-parse --short HEAD`,
+  `git log -3 --oneline` — all 0; clean, `m8b-corpus-runner`, `2b00751`.
+- Codegraph context/search/node/explore inspected safe float/printf/strto logic and
+  `mxcsr` in the permitted guest `ptr.rs`; exact unmatched assembly/check details
+  were read directly. Current lint tables and the unsafe-file checker were inspected.
+- `cargo xtask check-lints` before editing — 0, `check-lints: ok`.
+- `rustc -Vv`, `cargo -V`, `ldd --version`, `cc --version` — all 0; Rust/Cargo
+  1.97.0, LLVM 22.1.6, glibc 2.44, GCC 16.2.1 (full versions in D122 and evidence).
+- Documentation inventory audit — 0; 403 UCRT names (258 base + 145 `_o_`),
+  14 ntdll, 10 msvcrt; **427 DLL/name pairs, 404 distinct spellings**. Includes
+  integer/support/data exposures. All recorded corpus math/fenv/float contract
+  imports appear; no UCRT/ntdll math target is excluded. The 69 already-later
+  msvcrt math names have individual names/reasons in D122 for Task 21.
+- `timeout 120s cargo fmt --all -- --check` — 0.
+- `timeout 1800s cargo test --workspace` — 0; 522 passed across the reported
+  suites, 0 failed, 0 ignored (including doc-test summaries).
+- `timeout 1800s cargo xtask ci` — 0; clippy/tests pass, `check-lints: ok`,
+  `check-guest-unsafe: ok`, `check-nt-layer-deps: ok`, `apiset-table --check: ok`,
+  `api-status --strict: ok`; benchmark manifest valid (11 workloads; printf Deferred).
+- `timeout 120s cargo xtask check-lints` after editing — 0, `check-lints: ok`.
+- `timeout 120s cargo xtask api-status --corpus tests/corpus/bin` — 0; refreshed
+  import-only report, not a corpus execution result.
+- `git diff --check` — 0; only the three documentation files above changed.
+Evidence directory: `target/m8b/task09/` (validation logs, `exit-codes.tsv`,
+`versions.log`, explicit `math-inventory.tsv`, `inventory-audit.txt`; untracked build evidence).
+Remaining prerequisites/failures: none for the design. No algorithm code, dependency,
+lint change, commit, push or PR. No open user choices: retain the full existing
+math scope and use recorded runner glibc versions rather than add a glibc pin.
+Tasks 10/11 still implement the operations/reference features and CI gate, verify
+compatibility primitive/alias ABIs against Windows (including the documented
+`_dexp` ambiguity), and produce actual accuracy maxima/reproducers. Their pending
+results are not inferred passes. Task 21 audits the retained matrix and applies
+the narrow msvcrt rules; no blanket scope move is authorized.
+Finished: 2026-10-28. Every Done-when design item is written in D122 and
+`docs/m8b-math.md`. "Committed to the decision" means documented here; no Git commit was made.
+
+## Task 10 [DONE] — Implement and validate exact math functions
 
 **Dependencies:** Task 09. **Primary files:** new `crates/crt/src/math/`,
 permitted instruction wrappers, DLL export adapters, host tests, guest cases.
@@ -777,6 +820,82 @@ rounded decimal golden to establish exactness.
 **Done when:** exact-function tests and the Task 09 reference suite pass;
 DLL checks show no external math imports; focused guest tests and the validation
 contract pass. Record the exactness reasoning for algorithmic operations.
+
+Execution record
+Agent/session: Codex, Task 10 on `m8b-corpus-runner`, HEAD `2b00751`; preserved Task 09's uncommitted documentation.
+Started: 2026-10-28.
+Decision: D123 implements D122's exact group plus fabs. No external package or unsafe exception; only the documented internal workspace/dev dependency edges.
+Changed files:
+- `crates/crt/src/math/{mod.rs,big.rs,tests.rs}`, `crates/crt/tests/math_reference.rs`,
+  crate module/feature manifests and `Cargo.lock` (safe exact algorithms, controlled
+  format conversion, reference harness).
+- `crates/sys/src/{fp.rs,math_reference.rs,signals.rs,signals/tests.rs,lib.rs}`
+  and its manifest (SSE2/environment boundary, verified libm references, precise SIMD SEH status).
+- `guest-dlls/guest-common` (safe math provider and permitted intrinsic wrappers),
+  UCRT/msvcrt/ntdll math modules, module lists, exports, UCRT's handler getter,
+  the ntdll manifest and guest lockfile. New exposures: UCRT 66, ntdll 4,
+  msvcrt 3 (72 numeric names plus msvcrt handler registration).
+- `tests/guest-progs/math_exact.c`, `math_smoke.c`; `tests/conformance/math_exact/`
+  and `math_smoke/` (the smoke's expected files were oracle-generated).
+- `api/{scope.txt,status.txt,STATUS.md}`, `xtask/src/main.rs`,
+  `.github/workflows/ci.yml`, `docs/{decisions.md,m8b-math.md,m8b-progress.md,m8b-task10-plan.md}` and this record.
+Commands, exit codes, and decisive output:
+- Exact unit tests — 0, 10 math tests pass; independent tie, cancellation/range,
+  NaN/zero, residual/decomposition, environment, thread and callback-conversion cases.
+- `timeout 120s cargo test -p sys simd_status -- --nocapture` — 0; mask and
+  exception-priority checks pass. The guest executes actual traps too.
+- `timeout 120s cargo fmt --all -- --check` — 0.
+- `timeout 1800s cargo test --workspace` — 0; **533 passed, 0 failed, 0 ignored**.
+- `timeout 600s cargo xtask guest-dlls` — 0; fresh five-DLL build.
+- `timeout 120s cargo xtask check-guest-binaries` — 0, `check-guest-binaries: ok`.
+- `timeout 600s cargo xtask guest-progs` — 0, including both new programs.
+- `timeout 1800s cargo xtask conformance` — 0; all 35 default cases pass.
+- `timeout 300s cargo xtask conformance crt_hello crt_selfcheck crt_strings` — 0; all three pass.
+- `timeout 300s cargo xtask conformance math_exact` — 0; all **72 numeric
+  exposures**, four modes, 100,000 tuples each, plus bit boundaries/flags,
+  100,000 seeded handler-state cases, pointer faults and five unmasked SEH types.
+- `timeout 600s cargo xtask guest-dlls --release`, then
+  `timeout 120s cargo xtask check-guest-binaries` and
+  `timeout 300s cargo xtask conformance math_exact` — all 0.
+- `timeout 300s cargo xtask oracle math_smoke` — initially 1 at Wine prefix
+  initialization inside the sandbox; the authorized retry outside it was 0,
+  `oracle: wine-11.20`, `math_smoke: exit 0`.
+- `timeout 300s cargo xtask conformance math_exact math_smoke` — 0; both pass.
+- `timeout 1800s cargo xtask ci` — 0 after the implementation and harness fixes;
+  fmt, reference-enabled clippy, workspace tests, debug **and release** reference
+  tests, lint/unsafe/dependency checks, benchmark manifest and generator checks
+  pass; `api-status --strict: ok`. The reference tests ran **65,581,352 calls
+  per profile**, 152 function/precision/mode rows, worst finite error **0 ULP
+  in every row**, with separate special/effect assertions. No other D122
+  families were silently skipped: those remain Task 11.
+- `timeout 120s cargo xtask check-lints` — 0, `check-lints: ok`.
+- `timeout 600s cargo clippy --manifest-path guest-dlls/Cargo.toml --workspace --target x86_64-pc-windows-gnu -- -D warnings` — 0.
+- `timeout 120s cargo xtask api-status --write`, then `--strict` — both 0 after
+  adding smoke evidence; only the generator wrote `api/STATUS.md`.
+- Exact-input replay (FMA maximum-finite cancellation) — 0; command in `m8b-math.md`.
+- `cargo tree -p crt --edges normal` — 0, only `crt` itself; guest ntdll normal
+  dependency audit has no `sys`/host-libm edge. Release DLL disassembly has no
+  AVX/FMA, SSE4 rounding, POPCNT, LZCNT or TZCNT instruction.
+- `git diff --check` — 0. No commit, push or PR.
+Initial diagnostics (fixed, not inferred passes): direct-FFI host comparisons
+returned 101 because Rust's compiler runtime intercepted math symbol names;
+explicit libm lookup and address verification fixed the reference provenance.
+glibc effect discrepancies at exact residual/normal-boundary results were
+reproduced by independent system-C probes and receive the separate D122 checks
+(D123); the numeric tolerance stayed zero. Guest compilation initially returned
+1 for a Windows `near` macro collision and an unused helper; corrected without
+weakening warnings. The expanded trap case returned 1 for denormal SEH status;
+saved-MXCSR classification fixed it, with unit and real-guest regression tests.
+Evidence directory: `target/m8b/task10/` (command/exit-code logs, summary,
+probes, export/dependency inventories and release disassembly);
+`target/m8b/math/<run-id>/results.tsv` (versions, library hashes/build IDs,
+resolved reference addresses, counts, maximum-error inputs and full outcomes).
+Latest completed copies are `target/m8b/math/exact-{debug,release}.tsv`.
+Remaining prerequisites/failures: none for Task 10. SSE2-only emulation was not
+available (`qemu-x86_64` absent); native execution plus the baseline-instruction
+audit were performed. Task 11 still owns the other retained D122 families,
+private compatibility research and optional acceleration; M8 is not advanced.
+Finished: 2026-10-28. All Task 10 completion criteria pass. Changes remain uncommitted.
 
 ## Task 11 [TODO] — Implement remaining math and reproducible coefficient tooling
 

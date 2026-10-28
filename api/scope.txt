@@ -387,6 +387,8 @@ plan msvcrt.dll _open|_creat|_read|_write|_close|_lseeki64|_telli64|_filelengthi
 plan msvcrt.dll _get_osfhandle|_open_osfhandle|_fstat64|_stat64|_utime64|_access|_chmod|_unlink|remove|rename   M8
 plan msvcrt.dll _mkdir|_rmdir|_chdir|_getcwd|_fullpath|sprintf|fprintf|vfprintf|_vsnprintf|_vscprintf|sscanf   M8
 plan msvcrt.dll memcpy|memmove|memset|strchr|strcmp|strlen|strncmp|strrchr   M8
+# Task 10 exact math and the retained callback registration (D122, D123).
+plan msvcrt.dll frexp|ldexp|__setusermatherr                                M8
 # mingw-w64's x64 msvcrt import library leaves _onexit out (mingw's own CRT
 # provides it), but Windows' msvcrt.dll exports it: 7za.exe, lua54.exe,
 # lua54.dll and lz4.exe in the corpus import it (D120).

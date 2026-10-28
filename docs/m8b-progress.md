@@ -1,5 +1,25 @@
 # M8b progress
 
+## Task 10 — Exact math (implemented, D123)
+
+- Safe `crt::math` implements the exact group plus fabs for binary64/binary32:
+  integer rounding, decomposition, residuals, stepping, scaling and a single-rounding
+  software FMA; square root uses the small SSE2 provider. No production sys/libm edge.
+- Added 73 DLL exposures (UCRT 66, ntdll 4, msvcrt 3), including 72 numeric
+  names/aliases and msvcrt's independent math-error registration. Scope/status
+  bookkeeping is updated; the rest of D122 remains Task 11.
+- Debug and release host comparisons: 65,581,352 calls each, all 152 rows at
+  0 finite ULP; independent special/effect checks pass. Reference addresses are
+  verified in glibc libm, with retained metadata and exact-bit replay.
+- Guest `math_exact` passes in debug/release, including all aliases, callback
+  state and five real SIMD exception types. The tests exposed and fixed the
+  runtime's denormal SIGFPE status mapping. Rounded `math_smoke` matches the
+  pinned Wine golden; it is integration evidence, not an accuracy proof.
+- Workspace tests (533), all 35 default conformance cases, CRT cases, full CI,
+  guest clippy, import/export and lint checks pass. Evidence:
+  `target/m8b/task10/`, `target/m8b/math/`; details and exactness arguments:
+  `docs/m8b-math.md`. No commit/push/PR; M8 remains unfinished.
+
 Running record for the M8b execution plan in `docs/m8b-implementation-tasks.md`.
 Raw outputs live under `target/m8b/`; this file keeps the decisive lines.
 
