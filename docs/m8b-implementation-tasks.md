@@ -804,6 +804,13 @@ conflict to the user. Do not implement M9 wholesale or add `needs=` simply
 because a case fails. Only apply approved exclusions, with their owning
 milestone and rationale. Do not weaken an approved run to avoid the failure.
 
+**Decided gaps (D114).** Implemented here: `ReadFileEx` and `WriteFileEx`
+(M4 gap; completion routines through the runtime's APC path), `AddDllDirectory`
+(M4 gap), `FindFirstStreamW` and `FindNextStreamW` (alternate data streams),
+and `CancelIoEx` (cancels pending asynchronous I/O on a handle; with nothing
+pending it fails as Windows does, checked against the oracle). `EnumSystemLocalesW`
+is implemented in Task 18.
+
 **Done when:** every untagged executable's approved functional runs pass with
 their reference outputs and file effects, all retained CRT obligations have
 tests, and every excluded dependency has explicit approval and metadata.

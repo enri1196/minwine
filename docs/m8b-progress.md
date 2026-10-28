@@ -185,3 +185,9 @@ Moving any of these into M8b is a plan decision, so none is implemented here.
 
 - Crashes (ninja, sqlite3) have no logged import before the fault. Task 19 must first reproduce them with a minimal trace.
 - The python failure is in the app-local vcruntime140 DLL, not in our runtime. Task 14 must check whether that bundle is loaded from our DLL or the app's.
+
+## Decisions on the import gaps (D114)
+
+- `ReadFileEx`, `WriteFileEx`, `AddDllDirectory`: M4 gaps, fixed in M8b Task 19.
+- `EnumSystemLocalesW`: moves to M8, as a documented partial subset (Task 18; scope change applied in Task 21).
+- `FindFirstStreamW`, `FindNextStreamW`, `CancelIoEx`: stay `wontfix`. A corpus case that calls one stays red and reopens D114.
