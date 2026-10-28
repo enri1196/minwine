@@ -1,8 +1,8 @@
 # M8b msvcrt subset (Task 06)
 
-Status: **in progress (Task 06).** The export subset, the data/function split
-and the heap decision (D115) are fixed here. The state contract, FILE contract,
-emission pattern and test matrix are not written yet, so Task 06 is not closed.
+Status: **final (Task 06).** Closed on 2026-10-28; D119 records the contract.
+The export subset, the data/function split, the heap decision (D115), the
+state and FILE contracts, the emission pattern and the test matrix are fixed here.
 
 ## Export subset
 
@@ -87,3 +87,106 @@ Four of these (`__CxxFrameHandler`, `_CxxThrowException`, `?terminate`,
 `??1type_info`) belong to the C++ exception ABI in Tasks 13 and 14, not to the
 C runtime startup in Task 07. Until then they are not exported by our msvcrt, so
 a call to them fails closed.
+
+## Owners of the data exports
+
+| Name | Owner | Initial value and rule |
+|---|---|---|
+| `__initenv` | Task 07 (built) | `char **`, NULL until a program's startup stores `envp` (D118) |
+| `_commode` | Task 07 (built) | `int`, 0 (D118) |
+| `__argv` | Task 07 | `char ***`: the argv table that `__getmainargs` builds, stored once |
+| `_acmdln` | Task 07 | `char *`: the command line from `GetCommandLineA`, stored at attach |
+| `__mb_cur_max` | Task 07 | `int`, 1: the C locale is single byte (D107) |
+| `_fmode` | Task 08 | `int`, 0 (`O_TEXT`); the only data a caller may write, through `_set_fmode` |
+| `_environ` | Task 08 | `char **`: the environment table, updated by `_putenv` |
+| `_iob` | Task 08 | `FILE[3]`, see the FILE contract |
+| `_timezone` | Task 18 | `long`, set by `_tzset` (time subset) |
+
+The rule for every data export: the exporting module owns the storage, a caller
+reads it, and a caller writes only the entries the table marks as writable.
+
+## State contract
+
+msvcrt's state is its own statics, never ucrtbase's, and never forwarded to
+ucrtbase (D107). Each item is independent of the other CRT's copy.
+
+| State | Storage | Set up | Notes |
+|---|---|---|---|
+| process heap | `heap.rs` `HEAP` = `GetProcessHeap()` | attach, first | D115: blocks are process-heap blocks |
+| argv and envp | process-heap tables, built once by `__getmainargs` | first call | returns -1 if argv cannot be built |
+| per-thread block | heap block, one FLS slot whose callback frees it | first use on a thread; the slot is made at attach | holds `errno`, `doserrno`, the `strtok` and `wcstok` positions; covers threads the CRT did not create; lookup preserves `GetLastError` (the ucrtbase pattern, D104) |
+| onexit tables | the caller's `begin`/`end` pointers (`__dllonexit`), and msvcrt's own `atexit` and `_onexit` table | under `EXIT_LOCK1` (8) | `exit` runs entries last in, first out |
+| lock table | 48 `RTL_CRITICAL_SECTION` statics in `lock.rs` | attach; deleted by rollback | `_lock` and `_unlock` for callers' numbers; out of range is R6017 |
+| standard descriptors | Task 08: fds 0 to 2 hold the `GetStdHandle` results | attach | the handle values are not checked on Windows; Task 08's `msvcrt_stdio` observes them |
+| other descriptors | Task 08: a process-heap array of handle and flag entries, grown on demand | first `_open` | no fixed limit; `EMFILE` only when the heap cannot grow |
+| locale | statics in `locale.rs`, the C locale only | attach | `__lconv_init` (D107); other locales are Task 18 |
+
+Errno isolation: msvcrt's `errno` is msvcrt's per-thread block, a different FLS
+slot from ucrtbase's, so the two CRTs' values never alias.
+
+## FILE contract
+
+- **Public layout.** `FILE` is 48 bytes with the offsets verified above, and its
+  stride in `_iob` is 48. Nothing else lives inside a `FILE`.
+- **`_iob` and `__iob_func`.** `_iob` is a `FILE[3]` data export in msvcrt's
+  `.data`: index 0 is stdin, 1 is stdout, 2 is stderr. `__iob_func()` returns
+  `&_iob[0]`, so both name the same storage, which never moves.
+- **Standard-stream initialization.** At attach `_ptr`, `_base`, `_cnt`, `_bufsiz`
+  and `_tmpfname` are zero, `_file` is fds 0 to 2, and `_flag` holds the read or
+  write flags. The flag values are checked against the oracle in Task 08 before
+  use; they are the Windows values, not a choice.
+- **Direct buffer fields.** The legacy headers' `getc` and `putc` are macros that
+  read `_cnt` and `_ptr` directly and call `_filbuf` or `_flsbuf` when `_cnt` is
+  zero. msvcrt keeps `_ptr` and `_cnt` consistent with its buffer at every call
+  that returns to the caller. `_base` and `_bufsiz` describe that buffer.
+- **Internal state outside `FILE`.** A stream's state (buffer ownership, its
+  critical section, text or binary mode, the one-character pushback, and the fd)
+  lives beside the `FILE`, never inside it:
+  - each of the three `_iob` streams keeps its state in a static array in msvcrt,
+    indexed by stream number; `state_of(f)` compares `f` with `_iob` first;
+  - a stream from `fopen` or `tmpfile` is a process-heap block `{ state, file: FILE }`
+    with `file` at a fixed offset; `state_of(f)` subtracts that offset. The
+    `FILE *` the caller holds is `&block.file`, so the public struct is unchanged.
+- **Locking.** A stream's lock is the critical section in its state, not an entry
+  of the 48-entry lock table. The table stays for callers' explicit `_lock`
+  numbers, and it does not bound the number of open streams.
+- **Ownership of results.** A `FILE` from `fopen` or `tmpfile` is released only by
+  `fclose`. A `malloc` block is released by `free` in the same CRT. Freeing a
+  block of another CRT, or a `FILE` with `free`, is not a promised operation
+  (D107, D115), and no test treats it as one.
+
+## Emission pattern
+
+- **Functions.** A `#[unsafe(no_mangle)] pub extern "C"` (or `"system"`) item in the
+  msvcrt sources, listed by name in `exports.def`. `guest_build::configure` builds
+  the import libraries from the `exports.def` files, and `check-guest-binaries`
+  compares the built exports with them.
+- **Data.** A `#[unsafe(no_mangle)] pub static` of an atomic type of the same size
+  as the C object (`AtomicU64` for pointers, `AtomicI32` for `int`), as
+  `__initenv` and `_commode` already are, declared `NAME DATA` in `exports.def`.
+  `_iob` and `_timezone` follow the same form when Tasks 08 and 18 add them.
+- **Forwarders and aliases.** msvcrt has none. The `.drectve` path in
+  `guest_build` (D12) exists and is unused here.
+- **Variadic functions.** The variadic exports in the subset are `fprintf`,
+  `sprintf` and `sscanf`. Each gets a `global_asm!` thunk in msvcrt's pointer
+  module that spills RCX, RDX, R8 and R9 to the home area and passes the address
+  of the first variadic slot (D103). Functions that take a `va_list`
+  (`vfprintf`, `_vsnprintf`, `_vscprintf`) and `_open` are ordinary functions.
+  Task 08 writes the thunks.
+- **Build helper.** No change is needed. msvcrt builds at `0x3FF8_0500_0000`,
+  importing ntdll and kernelbase only, as `guest-dlls/msvcrt/build.rs` declares.
+
+## Test matrix
+
+Each case is named here and owned by the task that adds its behaviour. Goldens
+come from `oracle`; a behaviour that differs from Wine and is Windows-only is a
+D49 case.
+
+| Case | Covers | Owner | Oracle |
+|---|---|---|---|
+| `msvcrt_state` | startup arguments and environment, `__set_app_type`, `_commode`, lock range, `__dllonexit` refusals, `_amsg_exit`; and the rest of Task 07: allocation, zero-size requests, `realloc` failure, errno isolation between threads and between CRTs, exit-table order, data-export identity | Task 07 | `oracle` |
+| `msvcrt_selfcheck` | `__dllonexit` registration into a process-heap table, which Wine refuses | Task 07 | `oracle = no` |
+| `msvcrt_threads` | a thread the CRT did not create gets its per-thread block, and the block is freed when the thread exits | Task 07 | `oracle`, else D49 |
+| `msvcrt_stdio` | `_iob` identity and `__iob_func`, the 48-byte stride, `fopen` and `fclose`, `fread` and `fwrite`, `fgets`, `fseek` and `ftell`, `feof` and `ferror`, `getc` through the direct fields, text and binary mode, `setvbuf`, flush at exit | Task 08 | `oracle` |
+| `msvcrt_varargs` | `fprintf`, `sprintf` and `sscanf` through the thunks: mixed integer and floating arguments, more arguments than register slots, and `_vsnprintf` through a `va_list` | Task 08 | `oracle` |
+| `msvcrt_legacy_float` | the legacy `printf` float options and rounding, through `crates/crt` | Task 08 | `oracle`, with a D49 case where Wine and Windows differ |

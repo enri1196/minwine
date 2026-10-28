@@ -382,7 +382,7 @@ and an actual minwine baseline result. Product failures are expected here and
 remain open in the ledger. Harness errors, unstable goldens, and missing eligible
 cases must be resolved before this task is done.
 
-## Task 06 [PROGRESS] — Specify msvcrt state, public ABI, and the exact export subset
+## Task 06 [DONE] — Specify msvcrt state, public ABI, and the exact export subset
 
 **Dependencies:** Task 05. **Primary files:** `docs/decisions.md`,
 `docs/abi.md`, `api/scope.txt`; inspect UCRT state modules and `guest-build`.
@@ -414,6 +414,19 @@ helper only where this subset demonstrably requires it.
 
 **Done when:** the decision contains the full export/state/layout contract and
 focused test matrix, with no unresolved state sharing or FILE ABI choices.
+
+Execution record
+Agent/session: Claude Code, main session (documentation only; no code changed).
+Started: 2026-10-28
+Decision: D119 (the contract); D115 (heap); D118 (startup subset).
+Changed files: `docs/m8b-msvcrt-subset.md` (status, data split, owners, state, FILE,
+emission pattern, test matrix); `docs/decisions.md` (D119); `docs/m8b-implementation-tasks.md`
+(this record); `docs/m8b-progress.md`.
+Evidence: data/function split from `llvm-readobj --coff-exports` on Wine's `msvcrt.dll`
+against its `.data` section (0x77000 to 0x7A560); nine data names. No command gates this
+task; the doc is the output.
+Finished: the contract, the FILE and state choices, and the test matrix are written and
+decided; Tasks 07 and 08 implement them.
 
 ## Task 07 [PROGRESS] — Build msvcrt and implement startup, allocation, and thread state
 
