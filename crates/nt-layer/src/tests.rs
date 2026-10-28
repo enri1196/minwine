@@ -133,11 +133,24 @@ impl T {
     /// `NtCreateFile` of `name` (relative to `root` when it is not NULL).
     /// Returns the status and the handle.
     fn create(&mut self, root: u64, name: &str, access: u32, disposition: u32, options: u32) -> (NtStatus, Handle) {
+        self.create_with(root, name, access, disposition, options, 0x80)
+    }
+
+    /// [`Self::create`] with these `FileAttributes`.
+    fn create_with(
+        &mut self,
+        root: u64,
+        name: &str,
+        access: u32,
+        disposition: u32,
+        options: u32,
+        attributes: u32,
+    ) -> (NtStatus, Handle) {
         self.set_name(root, name);
         self.m.write_u64(OUT, 0).unwrap();
         let s = self.call(RawCall::new(
             Sysno::NtCreateFile,
-            &[OUT, access as u64, OA, IOSB, 0, 0x80, 7, disposition as u64, options as u64, 0, 0],
+            &[OUT, access as u64, OA, IOSB, 0, attributes as u64, 7, disposition as u64, options as u64, 0, 0],
         ));
         (s, Handle(self.m.read_u64(OUT).unwrap()))
     }

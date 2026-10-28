@@ -1,0 +1,235 @@
+//! msvcrt's printf and scanf family over `crt::printf` and `crt::scanf`
+//! (D103, D106, D119).
+//!
+//! The legacy options: three-digit exponents (`1.000000e+000`),
+//! infinities and NaNs spelled `1.#INF`, `1.#QNAN`, `1.#IND` and `1.#SNAN`
+//! (rounded as digits, so `%.2f` of infinity is `1.#J`), exact ties
+//! rounded away from zero, `hh` read as `h`, and `%n` allowed. A `va_list` is a pointer to
+//! 8-byte slots (Win64). `fprintf`, `sprintf` and `sscanf` are variadic:
+//! their exports are the thunks in [`crate::ptr`], which call the `*_va`
+//! functions here with the address of the first variadic slot. A stream
+//! is locked for the whole call.
+//!
+//! Not as on Windows: digits past the 17th significant one are exact
+//! here (`%.20f` of 0.1 is `0.10000000000000000555`), as the pinned Wine
+//! prints them; Windows' msvcrt was not observed. A bad format
+//! specification makes the call return -1 with `EINVAL`.
+
+use crt::printf::{
+    self, Config, Env, Error, LEGACY_MSVCRT_COMPATIBILITY, LEGACY_THREE_DIGIT_EXPONENTS, LEGACY_WIDE_SPECIFIERS, Out,
+};
+use crt::scanf::{self, Scan};
+use guest_common::ptr;
+
+use crate::errno::{self, EILSEQ, EINVAL};
+use crate::stdio::{self, Stream};
+
+/// The options word of msvcrt's printf.
+const OPTIONS: u64 = LEGACY_MSVCRT_COMPATIBILITY | LEGACY_THREE_DIGIT_EXPONENTS | LEGACY_WIDE_SPECIFIERS;
+
+fn config() -> Config {
+    Config { options: OPTIONS, mxcsr: crate::ptr::mxcsr(), count_output: true, msvcrt_sizes: true }
+}
+
+struct GuestEnv {
+    va: u64,
+}
+
+impl Env for GuestEnv {
+    fn arg(&mut self) -> u64 {
+        let v = ptr::read_u64(self.va);
+        self.va += 8;
+        v
+    }
+    fn byte(&self, addr: u64) -> u8 {
+        ptr::read_u8(addr)
+    }
+    fn unit(&self, addr: u64) -> u16 {
+        ptr::read_u16(addr)
+    }
+    fn store(&mut self, addr: u64, value: u64, size: usize) {
+        match size {
+            1 => ptr::write_u8(addr, value as u8),
+            2 => ptr::write_u16(addr, value as u16),
+            4 => ptr::write_u32(addr, value as u32),
+            _ => ptr::write_u64(addr, value),
+        }
+    }
+    // The "C" locale (D107): bytes are the first 256 code points.
+    fn mb_to_wide(&self, bytes: &[u8]) -> Option<([u16; 2], usize, usize)> {
+        Some(([u16::from(bytes[0]), 0], 1, 1))
+    }
+    fn wide_to_mb(&self, c: u32) -> Option<([u8; 4], usize)> {
+        (c < 0x100).then_some(([c as u8, 0, 0, 0], 1))
+    }
+}
+
+/// Output to a locked stream.
+struct StreamOut {
+    s: Stream,
+}
+
+impl Out<u8> for StreamOut {
+    fn put(&mut self, s: &[u8]) {
+        self.s.write(s.as_ptr() as u64, s.len() as u64);
+    }
+}
+
+/// Output to a caller's buffer of `cap` bytes, counting everything.
+struct BufOut {
+    buf: u64,
+    cap: u64,
+    n: u64,
+}
+
+impl Out<u8> for BufOut {
+    fn put(&mut self, s: &[u8]) {
+        let k = (s.len() as u64).min(self.cap.saturating_sub(self.n));
+        if k > 0 {
+            ptr::copy(self.buf + self.n, s.as_ptr() as u64, k);
+        }
+        self.n += s.len() as u64;
+    }
+}
+
+fn to_result(r: Result<usize, Error>) -> i32 {
+    match r {
+        Ok(n) => n.min(i32::MAX as usize) as i32,
+        Err(Error::Invalid) => {
+            errno::set(EINVAL);
+            -1
+        }
+        Err(Error::Encoding) => {
+            errno::set(EILSEQ);
+            -1
+        }
+    }
+}
+
+/// `int vfprintf(FILE *stream, const char *format, va_list args)`
+#[unsafe(no_mangle)]
+pub extern "C" fn vfprintf(file: u64, format: u64, va: u64) -> i32 {
+    if format == 0 {
+        errno::set(EINVAL);
+        return -1;
+    }
+    stdio::with(file, -1, |s| {
+        let failed = s.failed();
+        let r = printf::format::<u8, _, _>(format, &mut GuestEnv { va }, &mut StreamOut { s }, &config());
+        let n = to_result(r);
+        if n >= 0 && s.failed() && !failed { -1 } else { n }
+    })
+}
+
+/// `fprintf`'s body: `int fprintf(FILE *stream, const char *format, ...)`.
+pub extern "C" fn fprintf_va(file: u64, format: u64, va: u64) -> i32 {
+    vfprintf(file, format, va)
+}
+
+/// Format into `count` bytes at `buf`: the length of the whole output, or
+/// the error's -1.
+fn format_into(buf: u64, count: u64, format: u64, va: u64) -> Result<u64, i32> {
+    let mut out = BufOut { buf, cap: count, n: 0 };
+    match printf::format::<u8, _, _>(format, &mut GuestEnv { va }, &mut out, &config()) {
+        Ok(n) => Ok(n as u64),
+        Err(e) => Err(to_result(Err(e))),
+    }
+}
+
+/// `int _vsnprintf(char *buffer, size_t count, const char *format, va_list
+/// args)`, as Microsoft documents it: the output is terminated only if
+/// there is room; the result is its length, or -1 if it did not fit. A
+/// NULL buffer with `count` 0 gives the length the output needs.
+#[unsafe(no_mangle)]
+pub extern "C" fn _vsnprintf(buf: u64, count: u64, format: u64, va: u64) -> i32 {
+    if format == 0 || (buf == 0 && count != 0) {
+        errno::set(EINVAL);
+        return -1;
+    }
+    let len = match format_into(buf, count, format, va) {
+        Ok(n) => n,
+        Err(e) => return e,
+    };
+    if buf == 0 || len == count {
+        len.min(i32::MAX as u64) as i32
+    } else if len < count {
+        ptr::write_u8(buf + len, 0);
+        len as i32
+    } else {
+        -1
+    }
+}
+
+/// `int _vscprintf(const char *format, va_list args)`: the length of the
+/// output, without the terminating NUL.
+#[unsafe(no_mangle)]
+pub extern "C" fn _vscprintf(format: u64, va: u64) -> i32 {
+    if format == 0 {
+        errno::set(EINVAL);
+        return -1;
+    }
+    match format_into(0, 0, format, va) {
+        Ok(n) => n.min(i32::MAX as u64) as i32,
+        Err(e) => e,
+    }
+}
+
+/// `sprintf`'s body: `int sprintf(char *buffer, const char *format, ...)`,
+/// with no bound on the buffer.
+pub extern "C" fn sprintf_va(buf: u64, format: u64, va: u64) -> i32 {
+    if buf == 0 || format == 0 {
+        errno::set(EINVAL);
+        return -1;
+    }
+    match format_into(buf, u64::MAX, format, va) {
+        Ok(n) => {
+            ptr::write_u8(buf + n, 0);
+            n.min(i32::MAX as u64) as i32
+        }
+        Err(e) => e,
+    }
+}
+
+/// The input string and format of `sscanf` in guest memory, read no
+/// further than their NULs, and its `va_list`.
+struct GuestScan {
+    input: u64,
+    input_len: usize,
+    format: u64,
+    format_len: usize,
+    va: u64,
+}
+
+impl Scan for GuestScan {
+    fn fmt(&self, i: usize) -> u8 {
+        if i < self.format_len { ptr::read_u8(self.format + i as u64) } else { 0 }
+    }
+    fn input(&self, i: usize) -> Option<u8> {
+        (i < self.input_len).then(|| ptr::read_u8(self.input + i as u64))
+    }
+    fn arg(&mut self) -> u64 {
+        let v = ptr::read_u64(self.va);
+        self.va += 8;
+        v
+    }
+    fn store(&mut self, addr: u64, value: u64, size: usize) {
+        match size {
+            1 => ptr::write_u8(addr, value as u8),
+            2 => ptr::write_u16(addr, value as u16),
+            4 => ptr::write_u32(addr, value as u32),
+            _ => ptr::write_u64(addr, value),
+        }
+    }
+}
+
+/// `sscanf`'s body: `int sscanf(const char *input, const char *format,
+/// ...)`: the number of fields assigned, or `EOF` if the input ended
+/// before the first conversion.
+pub extern "C" fn sscanf_va(input: u64, format: u64, va: u64) -> i32 {
+    if input == 0 || format == 0 {
+        errno::set(EINVAL);
+        return scanf::EOF;
+    }
+    let mut s = GuestScan { input, input_len: ptr::strlen(input), format, format_len: ptr::strlen(format), va };
+    scanf::scan(&mut s)
+}

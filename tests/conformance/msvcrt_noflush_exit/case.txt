@@ -1,0 +1,10 @@
+# M8b Task 08 (D121): _exit does not flush the streams, neither itself nor
+# at msvcrt's process detach ("exit, _Exit, _exit, quick_exit", Microsoft
+# Learn); the pinned Wine's detach writes them, so the program checks
+# itself through its watcher DLL (tests/guest-progs/msvcrt_exitflush.c,
+# crt_exitwatch.c). No goldens: it must exit 0 (D49).
+exe = msvcrt_exitflush.exe
+args = _exit
+files = crt_exitwatch.dll
+since = M8
+oracle = no

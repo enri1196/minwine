@@ -767,6 +767,18 @@ impl NtLayer {
                 ) {
                     opened.file.set_len(0).map_err(|_| NtStatus::ACCESS_DENIED)?;
                 }
+                // A file this call made gets its read-only attribute now;
+                // the handle keeps the access it was opened with, as on
+                // Windows.
+                if opened.information != nt_types::file::created::FILE_OPENED
+                    && !opened.is_dir
+                    && cf.file_attributes & nt_types::file::attribute::READONLY != 0
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    let mut p = opened.file.metadata().map_err(|_| NtStatus::ACCESS_DENIED)?.permissions();
+                    p.set_mode(p.mode() & !0o222);
+                    opened.file.set_permissions(p).map_err(|_| NtStatus::ACCESS_DENIED)?;
+                }
                 // The options FileModeInformation reports.
                 let kept = opt::FILE_WRITE_THROUGH
                     | opt::FILE_SEQUENTIAL_ONLY

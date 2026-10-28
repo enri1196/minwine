@@ -1,8 +1,7 @@
-; The msvcrt exports the msvcrt_* programs import (Task 07, D118, D119):
-; `cargo xtask guest-progs` makes libmsvcrt_state.a of it (D82), so the
-; programs link against these names only, not mingw's msvcrt import
-; library. `__argv`, `__initenv`, `__mb_cur_max`, `_acmdln` and `_commode`
-; are data exports.
+; The msvcrt exports the msvcrt_* programs import (Tasks 07 and 08, D118,
+; D119): `cargo xtask guest-progs` makes libmsvcrt_state.a of it (D82), so
+; the programs link against these names only, not mingw's msvcrt import
+; library. The `DATA` names are data exports.
 LIBRARY msvcrt.dll
 EXPORTS
 __argv DATA
@@ -10,23 +9,99 @@ __dllonexit
 __doserrno
 __getmainargs
 __initenv DATA
+__iob_func
 __lconv_init
 __mb_cur_max DATA
 __set_app_type
+_access
 _acmdln DATA
 _amsg_exit
 _c_exit
 _cexit
+_chdir
+_chmod
+_close
 _commode DATA
+_creat
+_dup
+_dup2
+_environ DATA
 _errno
 _exit
+_fdopen
+_filbuf
+_filelengthi64
+_fileno
+_fmode DATA
+_fstat64
+_fullpath
+_get_osfhandle
+_getcwd
 _initterm
+_iob DATA
+_isatty
 _lock
+_lseeki64
+_mkdir
 _onexit
+_open
+_open_osfhandle
+_putenv
+_read
+_rmdir
+_setmode
+_stat64
+_telli64
+_umask
+_unlink
 _unlock
+_utime64
+_vscprintf
+_vsnprintf
+_write
 atexit
 calloc
+clearerr
 exit
+fclose
+feof
+ferror
+fflush
+fgetc
+fgetpos
+fgets
+fopen
+fprintf
+fputc
+fputs
+fread
 free
+freopen
+fseek
+fsetpos
+ftell
+fwrite
+getc
+getchar
+getenv
 malloc
+memcpy
+memmove
+memset
+putc
+putchar
 realloc
+remove
+rename
+setbuf
+setvbuf
+sprintf
+sscanf
+strchr
+strcmp
+strlen
+strncmp
+strrchr
+tmpfile
+ungetc
+vfprintf

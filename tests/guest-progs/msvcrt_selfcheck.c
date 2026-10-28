@@ -11,6 +11,10 @@
 // - realloc's failure sets errno to ENOMEM ("realloc", Microsoft Learn:
 //   "realloc sets errno to ENOMEM if the memory allocation fails"), and
 //   leaves the block; the pinned Wine's msvcrt leaves errno alone.
+// - tmpfile makes its file in the root directory of the current drive
+//   ("tmpfile", Microsoft Learn), keeps it while the stream is open and
+//   deletes it when the stream is closed; the pinned Wine's msvcrt makes it
+//   in the temporary directory. The path is checked here, never printed.
 // It prints "FAIL <check>" for each check that does not hold and exits with
 // the number of failures.
 
@@ -20,6 +24,19 @@ typedef int(__cdecl *onexit_t)(void);
 __declspec(dllimport) onexit_t __cdecl __dllonexit(onexit_t, onexit_t **, onexit_t **);
 __declspec(dllimport) int *__cdecl _errno(void);
 // malloc, realloc and free come from <windows.h>'s <stdlib.h>.
+
+typedef struct {
+    char *_ptr;
+    int _cnt;
+    char *_base;
+    int _flag, _file, _charbuf, _bufsiz;
+    char *_tmpfname;
+} MFILE;
+__declspec(dllimport) MFILE *__cdecl tmpfile(void);
+__declspec(dllimport) int __cdecl fclose(MFILE *);
+__declspec(dllimport) int __cdecl fputs(const char *, MFILE *);
+__declspec(dllimport) int __cdecl _fileno(MFILE *);
+__declspec(dllimport) intptr_t __cdecl _get_osfhandle(int);
 
 #define ENOMEM 12
 
@@ -75,9 +92,36 @@ static void realloc_failure(void) {
     free(p);
 }
 
+static void tmpfile_location(void) {
+    char cwd[MAX_PATH], path[MAX_PATH + 8];
+    DWORD n = GetCurrentDirectoryA(sizeof cwd, cwd);
+    expect("the current directory has a drive letter", n > 2 && n < sizeof cwd && cwd[1] == ':');
+    MFILE *f = tmpfile();
+    expect("tmpfile returns a stream", f != 0);
+    if (!f)
+        return;
+    expect("tmpfile is writable", fputs("x", f) >= 0);
+    HANDLE h = (HANDLE)_get_osfhandle(_fileno(f));
+    DWORD m = GetFinalPathNameByHandleA(h, path, sizeof path, 0);
+    expect("tmpfile's path is known", m > 0 && m < sizeof path);
+    // \\?\X:\name: the current directory's drive, then one component.
+    const char *p = path;
+    if (p[0] == '\\' && p[1] == '\\' && p[2] == '?' && p[3] == '\\')
+        p += 4;
+    int in_root = (p[0] | 32) == (cwd[0] | 32) && p[1] == ':' && p[2] == '\\' && p[3] != 0;
+    for (const char *q = p + 3; *q; q++)
+        in_root &= *q != '\\';
+    expect("tmpfile is in the root directory of the current drive", in_root);
+    expect("tmpfile exists while its stream is open", GetFileAttributesA(p) != INVALID_FILE_ATTRIBUTES);
+    expect("tmpfile's fclose returns 0", fclose(f) == 0);
+    expect("tmpfile is deleted when its stream is closed",
+           GetFileAttributesA(p) == INVALID_FILE_ATTRIBUTES && GetLastError() == ERROR_FILE_NOT_FOUND);
+}
+
 void entry(void) {
     dllonexit();
     realloc_failure();
+    tmpfile_location();
     out(failures ? "failures\n" : "all checks passed\n");
     ExitProcess(failures);
 }

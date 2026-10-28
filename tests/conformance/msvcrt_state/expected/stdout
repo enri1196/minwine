@@ -73,4 +73,33 @@ the held lock number blocks the other thread yes
 the other thread finishes after the release yes
 the other thread took the released lock yes
 the second lock number is free again yes
+strlen empty 0
+strlen hello 5
+strcmp equal 0
+strcmp less -1
+strcmp greater 1
+strcmp prefix is less -1
+strcmp empty is less -1
+strcmp byte 0x80 is greater than 'a' 1
+strncmp equal in the first 3 0
+strncmp less in the first 4 -1
+strncmp stops at the terminator 0
+strncmp of 0 bytes 0
+strncmp byte 0x80 is greater than 'a' 1
+strchr offset 1
+strrchr offset 3
+strchr of the terminator offset 5
+strrchr of the terminator offset 5
+strchr takes c as a char, offset 2
+strchr of a missing byte is NULL yes
+strrchr of a missing byte is NULL yes
+memset returns its destination yes
+memset fill "abAAAfgh"
+memset of 0 bytes returns its destination yes
+memset of 0 bytes "abAAAfgh"
+memcpy returns its destination yes
+memcpy "xyzAAfgh"
+memmove returns its destination yes
+memmove forward over itself "01012347"
+memmove backward over itself "12347347"
 amsg_exit

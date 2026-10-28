@@ -374,16 +374,26 @@ plan ucrtbase.dll _exec*|_wexec*|_spawn*|_wspawn*|system|_wsystem|_popen|_wpopen
 plan ucrtbase.dll *                                                          M8
 plan vcruntime140.dll *                                                      M8
 
-# msvcrt (D107, D118, D119): the Task 07 names our msvcrt.dll exports so
-# far. The rest of the corpus-imported subset (docs/m8b-msvcrt-subset.md)
-# moves to M8 as Task 08 and later tasks implement it.
+# msvcrt (D107, D118, D119): the Task 07 and 08 names our msvcrt.dll
+# exports so far. The rest of the corpus-imported subset
+# (docs/m8b-msvcrt-subset.md) moves to M8 as later tasks implement it.
 plan msvcrt.dll __getmainargs|__initenv|_commode|__set_app_type|__dllonexit|__lconv_init|_amsg_exit|_lock|_unlock   M8
 plan msvcrt.dll __argv|_acmdln|__mb_cur_max|_initterm|atexit|_onexit|exit|_exit|_cexit|_c_exit   M8
 plan msvcrt.dll malloc|calloc|realloc|free|_errno|__doserrno   M8
+plan msvcrt.dll __iob_func|_iob|_fmode|_environ|getenv|_putenv|fopen|fclose|freopen|_fdopen|_fileno|tmpfile   M8
+plan msvcrt.dll fread|fwrite|fgets|fputs|fputc|putc|fgetc|getc|_filbuf|getchar|putchar|ungetc|fflush   M8
+plan msvcrt.dll feof|ferror|clearerr|fseek|ftell|fgetpos|fsetpos|setvbuf|setbuf   M8
+plan msvcrt.dll _open|_creat|_read|_write|_close|_lseeki64|_telli64|_filelengthi64|_dup|_dup2|_setmode|_isatty|_umask   M8
+plan msvcrt.dll _get_osfhandle|_open_osfhandle|_fstat64|_stat64|_utime64|_access|_chmod|_unlink|remove|rename   M8
+plan msvcrt.dll _mkdir|_rmdir|_chdir|_getcwd|_fullpath|sprintf|fprintf|vfprintf|_vsnprintf|_vscprintf|sscanf   M8
+plan msvcrt.dll memcpy|memmove|memset|strchr|strcmp|strlen|strncmp|strrchr   M8
 # mingw-w64's x64 msvcrt import library leaves _onexit out (mingw's own CRT
 # provides it), but Windows' msvcrt.dll exports it: 7za.exe, lua54.exe,
 # lua54.dll and lz4.exe in the corpus import it (D120).
 ref msvcrt.dll _onexit
+# Likewise tmpfile (mingw-w64 provides its own and leaves msvcrt's out of the
+# import library); Windows' msvcrt.dll exports it and lua54.dll imports it.
+ref msvcrt.dll tmpfile
 
 # --------------------------------------------- later tier: whole DLLs
 plan msvcrt.dll|advapi32.dll|bcrypt.dll|ws2_32.dll|shell32.dll|shlwapi.dll|ole32.dll|oleaut32.dll|user32.dll|gdi32.dll|version.dll *   later

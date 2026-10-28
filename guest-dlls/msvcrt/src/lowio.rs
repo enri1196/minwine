@@ -1,0 +1,771 @@
+//! Low-level I/O: msvcrt's descriptors over HANDLEs (D105, D119).
+//!
+//! The descriptor table is a process-heap array of 16-byte entries (the
+//! handle, the `_osfile` flags and a byte read ahead), grown on demand
+//! under its lock, so there is no fixed limit: `EMFILE` only when the
+//! heap cannot grow. Readers take a snapshot of an entry under the lock
+//! and do the I/O outside it. Descriptors 0 to 2 hold the standard
+//! handles from process attach. A new descriptor is the lowest free one.
+//!
+//! In text mode (the default, `_fmode`) writes turn LF into CR LF, and
+//! reads turn CR LF into LF and stop at Ctrl+Z, which ends a file (a
+//! device passes it on). A bad descriptor is `EBADF` with `_doserrno` 0.
+//! msvcrt reports bad arguments by `errno` and its return value; it does
+//! not end the process.
+
+use core::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
+
+use guest_common::ptr;
+
+use crate::errno::{self, EBADF, EINVAL, EMFILE, ENOSPC};
+use crate::heap;
+use crate::imports::{
+    CloseHandle, CreateFileW, DuplicateHandle, FlushFileBuffers, GetCurrentProcess, GetFileInformationByHandle,
+    GetFileType, GetLastError, GetStdHandle, ReadFile, RtlDeleteCriticalSection, RtlEnterCriticalSection,
+    RtlInitializeCriticalSection, RtlLeaveCriticalSection, SetFilePointerEx, WriteFile,
+};
+
+// Descriptor flags (the `_osfile` bits).
+pub const FOPEN: u32 = 0x01;
+pub const FEOFLAG: u32 = 0x02;
+pub const FPIPE: u32 = 0x08;
+pub const FAPPEND: u32 = 0x20;
+pub const FDEV: u32 = 0x40;
+pub const FTEXT: u32 = 0x80;
+
+// `_open` flags.
+pub const O_RDONLY: i32 = 0x0000;
+pub const O_WRONLY: i32 = 0x0001;
+pub const O_RDWR: i32 = 0x0002;
+pub const O_APPEND: i32 = 0x0008;
+pub const O_RANDOM: i32 = 0x0010;
+pub const O_SEQUENTIAL: i32 = 0x0020;
+pub const O_TEMPORARY: i32 = 0x0040;
+pub const O_CREAT: i32 = 0x0100;
+pub const O_TRUNC: i32 = 0x0200;
+pub const O_EXCL: i32 = 0x0400;
+pub const O_SHORT_LIVED: i32 = 0x1000;
+pub const O_TEXT: i32 = 0x4000;
+pub const O_BINARY: i32 = 0x8000;
+
+// Permission bits of `_open`'s third argument and `_chmod`.
+pub const S_IWRITE: i32 = 0x0080;
+
+pub const INVALID_HANDLE: u64 = u64::MAX;
+const FILE_TYPE_CHAR: u32 = 2;
+const FILE_TYPE_PIPE: u32 = 3;
+const CTRL_Z: u8 = 0x1a;
+const ERROR_BROKEN_PIPE: u32 = 109;
+const ERROR_ACCESS_DENIED: u32 = 5;
+
+/// `_fmode` (`int`): the default translation of new descriptors and
+/// streams, `_O_TEXT` as Microsoft documents (the pinned oracle agrees).
+/// A program may write it.
+#[allow(non_upper_case_globals)]
+#[unsafe(no_mangle)]
+pub static _fmode: AtomicI32 = AtomicI32::new(O_TEXT);
+
+/// `_umask`'s mask: permission bits `_open` and `_creat` clear.
+static UMASK: AtomicI32 = AtomicI32::new(0);
+
+const ENTRY: u64 = 16;
+const HANDLE: u64 = 0;
+const FLAGS: u64 = 8;
+/// A byte read ahead from a pipe or device after a CR, plus 0x100.
+const LOOKAHEAD: u64 = 12;
+const INITIAL: u32 = 32;
+
+static TABLE: AtomicU64 = AtomicU64::new(0);
+static CAPACITY: AtomicU32 = AtomicU32::new(0);
+/// `CRITICAL_SECTION` guarding the table.
+static LOCK: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
+
+const R: Ordering = Ordering::Relaxed;
+
+fn lock() {
+    RtlEnterCriticalSection(LOCK.as_ptr() as u64);
+}
+
+fn unlock() {
+    RtlLeaveCriticalSection(LOCK.as_ptr() as u64);
+}
+
+/// Run `f` on `fd`'s entry address, under the lock; `None` past the table.
+fn with_entry<T>(fd: i32, f: impl FnOnce(u64) -> T) -> Option<T> {
+    lock();
+    let r = (fd >= 0 && (fd as u32) < CAPACITY.load(R)).then(|| f(TABLE.load(R) + ENTRY * fd as u64));
+    unlock();
+    r
+}
+
+fn type_flags(h: u64) -> u32 {
+    match GetFileType(h) {
+        FILE_TYPE_CHAR => FDEV,
+        FILE_TYPE_PIPE => FPIPE,
+        _ => 0,
+    }
+}
+
+/// Called from `DLL_PROCESS_ATTACH`: the table with descriptors 0 to 2,
+/// or false.
+pub fn init() -> bool {
+    let table = heap::alloc(ENTRY * u64::from(INITIAL), true);
+    if table == 0 {
+        return false;
+    }
+    RtlInitializeCriticalSection(LOCK.as_ptr() as u64);
+    TABLE.store(table, R);
+    CAPACITY.store(INITIAL, R);
+    for (fd, which) in [(0u64, -10i32), (1, -11), (2, -12)] {
+        let h = GetStdHandle(which as u32);
+        if h != 0 && h != INVALID_HANDLE {
+            ptr::write_u64(table + ENTRY * fd + HANDLE, h);
+            ptr::write_u32(table + ENTRY * fd + FLAGS, FOPEN | FTEXT | type_flags(h));
+        }
+    }
+    true
+}
+
+/// Undo [`init`] when a later part of the attach fails.
+pub fn rollback() {
+    RtlDeleteCriticalSection(LOCK.as_ptr() as u64);
+    heap::release(TABLE.swap(0, R));
+    CAPACITY.store(0, R);
+}
+
+/// `fd`'s handle and flags if it is open.
+pub fn info(fd: i32) -> Option<(u64, u32)> {
+    with_entry(fd, |e| (ptr::read_u64(e + HANDLE), ptr::read_u32(e + FLAGS))).filter(|&(_, f)| f & FOPEN != 0)
+}
+
+/// [`info`], or `EBADF` with `_doserrno` 0.
+pub fn check(fd: i32) -> Option<(u64, u32)> {
+    let r = info(fd);
+    if r.is_none() {
+        errno::set(EBADF);
+        errno::set_doserrno(0);
+    }
+    r
+}
+
+/// The flags of `fd`, 0 if it is not open.
+pub fn flags(fd: i32) -> u32 {
+    info(fd).map_or(0, |(_, f)| f)
+}
+
+fn update_flags(fd: i32, set: u32, clear: u32) {
+    with_entry(fd, |e| ptr::write_u32(e + FLAGS, (ptr::read_u32(e + FLAGS) & !clear) | set));
+}
+
+/// Clear `fd`'s end-of-file flag (`clearerr`, a seek).
+pub fn clear_eof(fd: i32) {
+    update_flags(fd, 0, FEOFLAG);
+}
+
+/// Grow the table to at least `want` entries; false if the heap cannot.
+/// The caller holds the lock.
+fn grow(want: u32) -> bool {
+    let cap = CAPACITY.load(R);
+    if want <= cap {
+        return true;
+    }
+    let new_cap = want.max(cap.saturating_mul(2));
+    let old = TABLE.load(R);
+    let table = heap::alloc(ENTRY * u64::from(new_cap), true);
+    if table == 0 {
+        return false;
+    }
+    ptr::copy(table, old, ENTRY * u64::from(cap));
+    TABLE.store(table, R);
+    CAPACITY.store(new_cap, R);
+    heap::release(old);
+    true
+}
+
+fn fill(fd: i32, h: u64, f: u32) {
+    let e = TABLE.load(R) + ENTRY * fd as u64;
+    ptr::write_u64(e + HANDLE, h);
+    ptr::write_u32(e + LOOKAHEAD, 0);
+    ptr::write_u32(e + FLAGS, FOPEN | f);
+}
+
+/// The lowest free descriptor, now holding `h` with flags `f`; or -1
+/// with `EMFILE`.
+pub fn allocate(h: u64, f: u32) -> i32 {
+    lock();
+    let cap = CAPACITY.load(R);
+    let table = TABLE.load(R);
+    let free = (0..cap).find(|&i| ptr::read_u32(table + ENTRY * u64::from(i) + FLAGS) & FOPEN == 0);
+    let fd = match free {
+        Some(i) => Some(i),
+        None if grow(cap + 1) => Some(cap),
+        None => None,
+    };
+    if let Some(fd) = fd {
+        fill(fd as i32, h, f);
+    }
+    unlock();
+    match fd {
+        Some(fd) => fd as i32,
+        None => {
+            errno::set(EMFILE);
+            errno::set_doserrno(0);
+            -1
+        }
+    }
+}
+
+/// Mark `fd` free.
+fn release(fd: i32) {
+    with_entry(fd, |e| {
+        ptr::write_u64(e + HANDLE, 0);
+        ptr::write_u32(e + FLAGS, 0);
+        ptr::write_u32(e + LOOKAHEAD, 0);
+    });
+}
+
+/// The descriptor flags for a new descriptor over `h` with `_open` flags
+/// `oflag`: the device kind, append, and text unless binary.
+fn new_flags(h: u64, oflag: i32) -> u32 {
+    let mut f = type_flags(h);
+    if oflag & O_APPEND != 0 {
+        f |= FAPPEND;
+    }
+    if oflag & O_BINARY == 0 && (oflag & O_TEXT != 0 || _fmode.load(R) & O_BINARY == 0) {
+        f |= FTEXT;
+    }
+    f
+}
+
+/// `WriteFile` of all `n` bytes at `buf`. Returns the bytes written, or
+/// `None` after recording the OS error.
+fn write_all(h: u64, buf: u64, n: u64) -> Option<u64> {
+    let mut done = 0;
+    while done < n {
+        let chunk = (n - done).min(u64::from(u32::MAX >> 1)) as u32;
+        let mut written: u32 = 0;
+        if WriteFile(h, buf + done, chunk, ptr::addr_of(&mut written), 0) == 0 {
+            if done > 0 {
+                return Some(done);
+            }
+            errno::set_os_error(GetLastError());
+            return None;
+        }
+        if written == 0 {
+            break;
+        }
+        done += u64::from(written);
+    }
+    Some(done)
+}
+
+/// `_write` after the descriptor check. Returns the source bytes
+/// written, or -1.
+pub fn write_raw(fd: i32, buf: u64, n: u64) -> i64 {
+    if n == 0 {
+        return 0;
+    }
+    let Some((h, f)) = check(fd) else { return -1 };
+    if f & FAPPEND != 0 {
+        SetFilePointerEx(h, 0, 0, 2);
+    }
+    if f & FTEXT == 0 {
+        return match write_all(h, buf, n) {
+            Some(0) => {
+                // Nothing written and no error: a full disk, unless a
+                // device swallowed a Ctrl+Z.
+                if f & FDEV != 0 && ptr::read_u8(buf) == CTRL_Z {
+                    return 0;
+                }
+                errno::set(ENOSPC);
+                errno::set_doserrno(0);
+                -1
+            }
+            Some(k) => k as i64,
+            None => -1,
+        };
+    }
+    // Text mode: LF becomes CR LF, through a local buffer.
+    let mut out = [0u8; 1026];
+    let src = ptr::bytes(buf, n as usize);
+    let mut done = 0usize;
+    while done < src.len() {
+        let mut k = 0;
+        let start = done;
+        while done < src.len() && k < 1024 {
+            let c = src[done];
+            if c == b'\n' {
+                out[k] = b'\r';
+                k += 1;
+            }
+            out[k] = c;
+            k += 1;
+            done += 1;
+        }
+        match write_all(h, ptr::addr_of(&mut out), k as u64) {
+            Some(w) if w as usize == k => {}
+            // A short write: count the source bytes that went out before.
+            _ => return if start == 0 { -1 } else { start as i64 },
+        }
+    }
+    n as i64
+}
+
+/// `int _write(int fd, const void *buffer, unsigned count)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _write(fd: i32, buffer: u64, count: u32) -> i32 {
+    if check(fd).is_none() {
+        return -1;
+    }
+    if count > 0 && buffer == 0 {
+        errno::set(EINVAL);
+        return -1;
+    }
+    write_raw(fd, buffer, u64::from(count)) as i32
+}
+
+/// `ReadFile` into `buf`; `Some(0)` at the end (a broken pipe ends a pipe).
+fn read_some(h: u64, buf: u64, n: u32) -> Option<u32> {
+    let mut got: u32 = 0;
+    if ReadFile(h, buf, n, ptr::addr_of(&mut got), 0) == 0 {
+        let e = GetLastError();
+        if e == ERROR_BROKEN_PIPE {
+            return Some(0);
+        }
+        if e == ERROR_ACCESS_DENIED {
+            // A descriptor not opened for reading.
+            errno::set(EBADF);
+            errno::set_doserrno(e);
+            return None;
+        }
+        errno::set_os_error(e);
+        return None;
+    }
+    Some(got)
+}
+
+/// `_read` after the argument checks. Returns the bytes stored, 0 at the
+/// end, or -1.
+pub fn read_raw(fd: i32, buf: u64, n: u32) -> i32 {
+    let Some((h, f)) = check(fd) else { return -1 };
+    if n == 0 || f & FEOFLAG != 0 {
+        return 0;
+    }
+    let mut have = 0u32;
+    let la = with_entry(fd, |e| {
+        let v = ptr::read_u32(e + LOOKAHEAD);
+        ptr::write_u32(e + LOOKAHEAD, 0);
+        v
+    })
+    .unwrap_or(0);
+    if la != 0 {
+        ptr::write_u8(buf, la as u8);
+        have = 1;
+    }
+    if have < n {
+        match read_some(h, buf + u64::from(have), n - have) {
+            Some(k) => have += k,
+            None => return -1,
+        }
+    }
+    if f & FTEXT == 0 || have == 0 {
+        return have as i32;
+    }
+    // Text mode: CR LF becomes LF, Ctrl+Z ends the data.
+    let data = ptr::bytes_mut(buf, have as usize);
+    let mut w = 0usize;
+    let mut r = 0usize;
+    while r < data.len() {
+        let c = data[r];
+        if c == CTRL_Z {
+            if f & FDEV == 0 {
+                update_flags(fd, FEOFLAG, 0);
+            } else {
+                data[w] = c;
+                w += 1;
+            }
+            break;
+        }
+        if c != b'\r' {
+            data[w] = c;
+            w += 1;
+            r += 1;
+            continue;
+        }
+        if r + 1 < data.len() {
+            if data[r + 1] == b'\n' {
+                data[w] = b'\n';
+                r += 2;
+            } else {
+                data[w] = b'\r';
+                r += 1;
+            }
+            w += 1;
+            continue;
+        }
+        // A CR at the end of the data: look at the next byte.
+        r += 1;
+        let mut next: u8 = 0;
+        match read_some(h, ptr::addr_of(&mut next), 1) {
+            Some(1) if next == b'\n' => data[w] = b'\n',
+            Some(1) => {
+                data[w] = b'\r';
+                if f & (FDEV | FPIPE) != 0 {
+                    with_entry(fd, |e| ptr::write_u32(e + LOOKAHEAD, 0x100 | u32::from(next)));
+                } else {
+                    SetFilePointerEx(h, -1, 0, 1);
+                }
+            }
+            _ => data[w] = b'\r',
+        }
+        w += 1;
+    }
+    w as i32
+}
+
+/// `int _read(int fd, void *buffer, unsigned count)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _read(fd: i32, buffer: u64, count: u32) -> i32 {
+    if check(fd).is_none() {
+        return -1;
+    }
+    if count > i32::MAX as u32 || (count > 0 && buffer == 0) {
+        errno::set(EINVAL);
+        return -1;
+    }
+    read_raw(fd, buffer, count)
+}
+
+/// `__int64 _lseeki64(int fd, __int64 offset, int origin)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _lseeki64(fd: i32, offset: i64, origin: i32) -> i64 {
+    let Some((h, _)) = check(fd) else { return -1 };
+    if !(0..=2).contains(&origin) {
+        errno::set(EINVAL);
+        return -1;
+    }
+    let mut pos: i64 = 0;
+    if SetFilePointerEx(h, offset, ptr::addr_of(&mut pos), origin as u32) == 0 {
+        errno::set_os_error(GetLastError());
+        return -1;
+    }
+    with_entry(fd, |e| {
+        ptr::write_u32(e + FLAGS, ptr::read_u32(e + FLAGS) & !FEOFLAG);
+        ptr::write_u32(e + LOOKAHEAD, 0);
+    });
+    pos
+}
+
+/// `__int64 _telli64(int fd)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _telli64(fd: i32) -> i64 {
+    _lseeki64(fd, 0, 1)
+}
+
+/// `__int64 _filelengthi64(int fd)`: the end's offset; the position is
+/// kept.
+#[unsafe(no_mangle)]
+pub extern "C" fn _filelengthi64(fd: i32) -> i64 {
+    let here = _lseeki64(fd, 0, 1);
+    if here < 0 {
+        return -1;
+    }
+    let end = _lseeki64(fd, 0, 2);
+    _lseeki64(fd, here, 0);
+    end
+}
+
+/// `int _close(int fd)`: stdout and stderr sharing one handle leave it
+/// open for the other.
+#[unsafe(no_mangle)]
+pub extern "C" fn _close(fd: i32) -> i32 {
+    let Some((h, _)) = check(fd) else { return -1 };
+    let other = match fd {
+        1 => 2,
+        2 => 1,
+        _ => -1,
+    };
+    let shared = info(other).is_some_and(|(o, _)| o == h);
+    let ok = shared || CloseHandle(h) != 0;
+    let e = GetLastError();
+    release(fd);
+    if !ok {
+        errno::set_os_error(e);
+        return -1;
+    }
+    0
+}
+
+/// `intptr_t _get_osfhandle(int fd)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _get_osfhandle(fd: i32) -> u64 {
+    check(fd).map_or(INVALID_HANDLE, |(h, _)| h)
+}
+
+/// `int _open_osfhandle(intptr_t handle, int flags)`: `_O_APPEND`,
+/// `_O_TEXT` and `_O_BINARY` count; the handle now belongs to the
+/// descriptor.
+#[unsafe(no_mangle)]
+pub extern "C" fn _open_osfhandle(h: u64, oflag: i32) -> i32 {
+    allocate(h, new_flags(h, oflag))
+}
+
+/// `int _isatty(int fd)`: nonzero (the device bit) for a character device.
+#[unsafe(no_mangle)]
+pub extern "C" fn _isatty(fd: i32) -> i32 {
+    match check(fd) {
+        Some((_, f)) => (f & FDEV) as i32,
+        None => 0,
+    }
+}
+
+/// `int _setmode(int fd, int mode)`: `_O_TEXT` or `_O_BINARY`; returns the
+/// previous one.
+#[unsafe(no_mangle)]
+pub extern "C" fn _setmode(fd: i32, mode: i32) -> i32 {
+    let Some((_, f)) = check(fd) else { return -1 };
+    if mode != O_TEXT && mode != O_BINARY {
+        errno::set(EINVAL);
+        return -1;
+    }
+    if mode == O_TEXT {
+        update_flags(fd, FTEXT, 0)
+    } else {
+        update_flags(fd, 0, FTEXT)
+    }
+    if f & FTEXT != 0 { O_TEXT } else { O_BINARY }
+}
+
+/// `int _umask(int mode)`: the previous mask.
+#[unsafe(no_mangle)]
+pub extern "C" fn _umask(mode: i32) -> i32 {
+    UMASK.swap(mode & 0x180, R)
+}
+
+const DUPLICATE_SAME_ACCESS: u32 = 2;
+
+fn duplicate(h: u64) -> Option<u64> {
+    let me = GetCurrentProcess();
+    let mut new = 0u64;
+    if DuplicateHandle(me, h, me, ptr::addr_of(&mut new), 0, 1, DUPLICATE_SAME_ACCESS) == 0 {
+        errno::set_os_error(GetLastError());
+        return None;
+    }
+    Some(new)
+}
+
+/// `int _dup(int fd)`: a new descriptor for a duplicate of `fd`'s handle,
+/// with its flags.
+#[unsafe(no_mangle)]
+pub extern "C" fn _dup(fd: i32) -> i32 {
+    let Some((h, f)) = check(fd) else { return -1 };
+    let Some(new) = duplicate(h) else { return -1 };
+    let r = allocate(new, f & !(FOPEN | FEOFLAG));
+    if r < 0 {
+        CloseHandle(new);
+    }
+    r
+}
+
+/// `int _dup2(int fd1, int fd2)`: `fd2` becomes a duplicate of `fd1`,
+/// closed first if it was open; 0 or -1.
+#[unsafe(no_mangle)]
+pub extern "C" fn _dup2(fd1: i32, fd2: i32) -> i32 {
+    let Some((h, f)) = check(fd1) else { return -1 };
+    if fd2 < 0 {
+        errno::set(EBADF);
+        errno::set_doserrno(0);
+        return -1;
+    }
+    if fd1 == fd2 {
+        return 0;
+    }
+    let Some(new) = duplicate(h) else { return -1 };
+    if info(fd2).is_some() {
+        _close(fd2);
+    }
+    lock();
+    let ok = grow(fd2 as u32 + 1);
+    if ok {
+        fill(fd2, new, f & !(FOPEN | FEOFLAG));
+    }
+    unlock();
+    if !ok {
+        CloseHandle(new);
+        errno::set(EMFILE);
+        return -1;
+    }
+    0
+}
+
+const GENERIC_READ: u32 = 0x8000_0000;
+const GENERIC_WRITE: u32 = 0x4000_0000;
+const DELETE: u32 = 0x0001_0000;
+const SHARE_READ_WRITE: u32 = 0x3;
+const CREATE_NEW: u32 = 1;
+const CREATE_ALWAYS: u32 = 2;
+const OPEN_EXISTING: u32 = 3;
+const OPEN_ALWAYS: u32 = 4;
+const TRUNCATE_EXISTING: u32 = 5;
+const FILE_ATTRIBUTE_READONLY: u32 = 0x1;
+const FILE_ATTRIBUTE_NORMAL: u32 = 0x80;
+const FILE_ATTRIBUTE_TEMPORARY: u32 = 0x100;
+const FILE_FLAG_DELETE_ON_CLOSE: u32 = 0x0400_0000;
+const FILE_FLAG_SEQUENTIAL_SCAN: u32 = 0x0800_0000;
+const FILE_FLAG_RANDOM_ACCESS: u32 = 0x1000_0000;
+
+/// Open the wide path `path` with `_open` flags `oflag` and permission
+/// `pmode` (used with `_O_CREAT`). Returns the descriptor or -1.
+pub fn open_wide(path: u64, oflag: i32, pmode: i32) -> i32 {
+    let mut access = match oflag & 3 {
+        O_RDONLY => GENERIC_READ,
+        O_WRONLY => GENERIC_WRITE,
+        O_RDWR => GENERIC_READ | GENERIC_WRITE,
+        _ => {
+            errno::set(EINVAL);
+            return -1;
+        }
+    };
+    let disposition = match oflag & (O_CREAT | O_EXCL | O_TRUNC) {
+        x if (x & (O_CREAT | O_EXCL)) == (O_CREAT | O_EXCL) => CREATE_NEW,
+        x if x == (O_CREAT | O_TRUNC) => CREATE_ALWAYS,
+        O_CREAT => OPEN_ALWAYS,
+        x if x & O_TRUNC != 0 => TRUNCATE_EXISTING,
+        _ => OPEN_EXISTING,
+    };
+    let mut attributes = FILE_ATTRIBUTE_NORMAL;
+    if oflag & O_CREAT != 0 && pmode & !UMASK.load(R) & S_IWRITE == 0 {
+        attributes = FILE_ATTRIBUTE_READONLY;
+    }
+    if oflag & O_SHORT_LIVED != 0 {
+        attributes |= FILE_ATTRIBUTE_TEMPORARY;
+    }
+    if oflag & O_TEMPORARY != 0 {
+        attributes |= FILE_FLAG_DELETE_ON_CLOSE;
+        access |= DELETE;
+    }
+    if oflag & O_SEQUENTIAL != 0 {
+        attributes |= FILE_FLAG_SEQUENTIAL_SCAN;
+    } else if oflag & O_RANDOM != 0 {
+        attributes |= FILE_FLAG_RANDOM_ACCESS;
+    }
+    let h = CreateFileW(path, access, SHARE_READ_WRITE, 0, disposition, attributes, 0);
+    if h == INVALID_HANDLE {
+        errno::set_os_error(GetLastError());
+        return -1;
+    }
+    let fd = allocate(h, new_flags(h, oflag));
+    if fd < 0 {
+        CloseHandle(h);
+    }
+    fd
+}
+
+/// `int _open(const char *path, int oflag, ...)`: the optional `pmode` is
+/// in its register either way (D103).
+#[unsafe(no_mangle)]
+pub extern "C" fn _open(path: u64, oflag: i32, pmode: i32) -> i32 {
+    if path == 0 {
+        errno::set(EINVAL);
+        return -1;
+    }
+    let Some(w) = crate::files::widen(path) else { return -1 };
+    let fd = open_wide(w, oflag, pmode);
+    heap::release(w);
+    fd
+}
+
+/// `int _creat(const char *path, int pmode)`: create or truncate, for
+/// reading and writing.
+#[unsafe(no_mangle)]
+pub extern "C" fn _creat(path: u64, pmode: i32) -> i32 {
+    _open(path, O_CREAT | O_TRUNC | O_RDWR, pmode)
+}
+
+/// Flush `fd`'s data to the disk, for streams in commit mode (`_IOCOMMIT`);
+/// `_commit` itself is not in the subset.
+pub fn commit(fd: i32) -> bool {
+    let Some((h, _)) = check(fd) else { return false };
+    if FlushFileBuffers(h) == 0 {
+        errno::set_doserrno(GetLastError());
+        errno::set(EBADF);
+        return false;
+    }
+    true
+}
+
+// ------------------------------------------------------------------ stat
+
+/// `struct _stat64` on x64: `st_dev` (4), `st_ino`, `st_mode`, `st_nlink`,
+/// `st_uid`, `st_gid` (2 each), `st_rdev` (4, at 16), then the 8-byte
+/// `st_size`, `st_atime`, `st_mtime` and `st_ctime` from 24: 56 bytes.
+pub mod stat {
+    pub const DEV: u64 = 0;
+    pub const INO: u64 = 4;
+    pub const MODE: u64 = 6;
+    pub const NLINK: u64 = 8;
+    pub const RDEV: u64 = 16;
+    pub const SIZE: u64 = 24;
+    pub const ATIME: u64 = 32;
+    pub const MTIME: u64 = 40;
+    pub const CTIME: u64 = 48;
+    pub const LEN: u64 = 56;
+
+    pub const S_IFIFO: u16 = 0x1000;
+    pub const S_IFCHR: u16 = 0x2000;
+    pub const S_IFDIR: u16 = 0x4000;
+    pub const S_IFREG: u16 = 0x8000;
+    pub const S_IREAD: u16 = 0x0100;
+    pub const S_IWRITE: u16 = 0x0080;
+    pub const S_IEXEC: u16 = 0x0040;
+
+    /// The owner's permission bits copied to group and other.
+    pub fn spread(owner: u16) -> u16 {
+        owner | (owner >> 3) | (owner >> 6)
+    }
+}
+
+/// Seconds since 1970 of a `FILETIME` value (100 ns since 1601).
+pub fn unix_time(ft: u64) -> i64 {
+    (ft as i64 - 116_444_736_000_000_000).div_euclid(10_000_000)
+}
+
+/// `BY_HANDLE_FILE_INFORMATION`: attributes, three `FILETIME`s, the volume
+/// serial, the size (high, low), the link count and the index.
+const BHFI_LEN: usize = 52;
+
+/// `int _fstat64(int fd, struct _stat64 *buffer)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _fstat64(fd: i32, buffer: u64) -> i32 {
+    let Some((h, f)) = check(fd) else { return -1 };
+    if buffer == 0 {
+        errno::set(EINVAL);
+        return -1;
+    }
+    ptr::fill(buffer, stat::LEN, 0);
+    let rw = stat::spread(stat::S_IREAD | stat::S_IWRITE);
+    if f & (FDEV | FPIPE) != 0 {
+        let kind = if f & FDEV != 0 { stat::S_IFCHR } else { stat::S_IFIFO };
+        ptr::write_u16(buffer + stat::MODE, kind | rw);
+        ptr::write_u16(buffer + stat::NLINK, 1);
+        ptr::write_u32(buffer + stat::DEV, fd as u32);
+        ptr::write_u32(buffer + stat::RDEV, fd as u32);
+        return 0;
+    }
+    let mut info = [0u8; BHFI_LEN];
+    if GetFileInformationByHandle(h, ptr::addr_of(&mut info)) == 0 {
+        errno::set_os_error(GetLastError());
+        return -1;
+    }
+    let word = |o: usize| u32::from_le_bytes([info[o], info[o + 1], info[o + 2], info[o + 3]]);
+    let time = |o: usize| unix_time(u64::from(word(o)) | (u64::from(word(o + 4)) << 32));
+    let readonly = word(0) & FILE_ATTRIBUTE_READONLY != 0;
+    let perm = if readonly { stat::spread(stat::S_IREAD) } else { rw };
+    ptr::write_u16(buffer + stat::MODE, stat::S_IFREG | perm);
+    ptr::write_u16(buffer + stat::NLINK, word(40) as u16);
+    ptr::write_u64(buffer + stat::SIZE, u64::from(word(36)) | (u64::from(word(32)) << 32));
+    ptr::write_u64(buffer + stat::CTIME, time(4) as u64);
+    ptr::write_u64(buffer + stat::ATIME, time(12) as u64);
+    ptr::write_u64(buffer + stat::MTIME, time(20) as u64);
+    0
+}

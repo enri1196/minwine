@@ -248,6 +248,25 @@ fn setting_times_size_and_read_only() {
     assert_eq!(t.set_file(STD_OUTPUT, ic::FILE_BASIC_INFORMATION, &basic), NtStatus::INVALID_DEVICE_REQUEST);
 }
 
+#[test]
+fn a_new_file_can_be_created_read_only() {
+    let mut t = t("createro");
+    let (s, h) = t.create_with(0, r"\??\C:\work\ro.txt", RW, disp::FILE_CREATE, SYNC, attribute::READONLY);
+    assert_eq!(s, NtStatus::SUCCESS);
+    // The handle keeps its write access; the file is read-only from now on.
+    assert_eq!(t.write(h, b"ro", None), NtStatus::SUCCESS);
+    assert_eq!(t.query_file(h, ic::FILE_BASIC_INFORMATION, 40), NtStatus::SUCCESS);
+    assert_eq!(t.u32_at(32), attribute::ARCHIVE | attribute::READONLY);
+    let (s, _) = t.create(0, r"\??\C:\work\ro.txt", RW, disp::FILE_OPEN, SYNC);
+    assert_eq!(s, NtStatus::ACCESS_DENIED);
+    // Opening an existing file leaves its attributes alone.
+    t.put("work/rw.txt", b"rw");
+    let (s, h) = t.create_with(0, r"\??\C:\work\rw.txt", RW, disp::FILE_OPEN_IF, SYNC, attribute::READONLY);
+    assert_eq!(s, NtStatus::SUCCESS);
+    assert_eq!(t.query_file(h, ic::FILE_BASIC_INFORMATION, 40), NtStatus::SUCCESS);
+    assert_eq!(t.u32_at(32), attribute::ARCHIVE);
+}
+
 // ------------------------------------------------------------ delete and rename
 
 #[test]

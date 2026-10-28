@@ -1,0 +1,9 @@
+# M8b Task 08 (D119): msvcrt's FILE streams, descriptors and file system
+# functions through the public 48-byte FILE (tests/guest-progs/msvcrt_stdio.c):
+# _iob and __iob_func, the standard streams' initial fields, the buffer
+# fields after each step, the getc macro over _ptr/_cnt and _filbuf, text
+# and binary mode, update streams, positions, setvbuf, freopen, _fdopen,
+# tmpfile, the descriptor functions with errno and doserrno, the file
+# system by name, the environment, and the flush at exit.
+exe = msvcrt_stdio.exe
+since = M8

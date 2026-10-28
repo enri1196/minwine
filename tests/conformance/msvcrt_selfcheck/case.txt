@@ -1,8 +1,10 @@
 # M8b Task 07 (D118, D119): __dllonexit registering into a table from
 # malloc, from empty through growth, and realloc's failure setting
-# ENOMEM, which the pinned Wine's msvcrt does not reproduce. Checked by
-# the program itself (tests/guest-progs/msvcrt_selfcheck.c). No goldens:
-# it must exit 0 (D49).
+# ENOMEM, which the pinned Wine's msvcrt does not reproduce; Task 08
+# (D121): tmpfile's file in the root directory of the current drive,
+# deleted on close, where the pinned Wine uses the temporary directory.
+# Checked by the program itself (tests/guest-progs/msvcrt_selfcheck.c).
+# No goldens: it must exit 0 (D49).
 exe = msvcrt_selfcheck.exe
 since = M8
 oracle = no

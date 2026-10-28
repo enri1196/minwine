@@ -13,7 +13,6 @@ gdi32.dll
 imm32.dll
 iphlpapi.dll
 mpr.dll
-msvcrt.dll
 netapi32.dll
 ole32.dll
 oleaut32.dll

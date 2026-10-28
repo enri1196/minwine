@@ -1,0 +1,181 @@
+_iob is __iob_func() yes
+stride 48
+sizeof FILE 48
+std 0 file=0 flag=0x1 empty yes
+std 1 file=1 flag=0x2 empty yes
+std 2 file=2 flag=0x2 empty yes
+_fmode 16384
+stdin's fileno yes
+w open flag=0x2 no buffer
+fputs 0
+w after 12 flag=0xa cnt=4084 bufsiz=4096 pending=12
+fputc 120
+putc 10
+fwrite 4
+ftell 22
+fclose 0
+binary size 22
+binary has CR LF yes
+binary feof 16
+r open flag=0x1 no buffer
+fgetc 108
+r after fgetc flag=0x9 cnt=17 bufsiz=4096 pending=1
+ftell 1
+ungetc 76
+r after ungetc flag=0x9 cnt=18 bufsiz=4096 pending=0
+ftell 0
+fgets "Line1
+"
+macro getc "line2
+x
+end
+"
+feof 16
+ferror 0
+fgetc at end -1
+feof after clearerr 0
+fseek end 0
+ftell end 22
+fseek -4 cur 0
+ftell 18
+fgets "nd
+"
+_filbuf 108
+after _filbuf flag=0x9 cnt=17 bufsiz=4096 pending=1
+getc 105
+fputc on r -1
+ferror set yes
+w+ open flag=0x80 no buffer
+w+ written flag=0x8a cnt=4088 bufsiz=4096 pending=8
+ftell 10
+w+ rewound flag=0x88 cnt=0 bufsiz=4096 pending=0
+fgetc 97
+w+ reading flag=0x89 cnt=7 bufsiz=4096 pending=1
+ftell 1
+fgetpos 0
+pos 1
+fgetc 98
+fsetpos 0
+fgetc again 98
+w+ at end flag=0x88 cnt=0 bufsiz=4096 pending=0
+ftell 10
+fgets at end is NULL yes
+w+ eof flag=0x99 cnt=0 bufsiz=4096 pending=0
+fread all 12
+content "abc
+def
+ghi
+"
+a written flag=0xa cnt=4094 bufsiz=4096 pending=2
+ftell 18
+size after append 18
+setvbuf nbf 0
+nbf flag=0x5 cnt=0 bufsiz=2 pending=0
+nbf buffer is _charbuf yes
+fgetc 97
+nbf read flag=0x5 cnt=1 bufsiz=2 pending=1
+setvbuf fbf 101 0
+fbf flag=0x9 cnt=0 bufsiz=101 pending=0
+fgetc 97
+fbf read flag=0x9 cnt=13 bufsiz=101 pending=1
+setvbuf bad mode -1
+setvbuf bad size -1
+setbuf flag=0x102 cnt=0 bufsiz=512 pending=0
+setbuf uses the buffer yes
+bytes in my buffer yes
+fflush 0
+flushed flag=0x102 cnt=0 bufsiz=512 pending=0
+fwrite big 10000
+big written flag=0xa cnt=2287 bufsiz=4096 pending=1809
+ftell 10001
+fgetc 33
+fread 3000 3000
+fread rest 7000
+same bytes yes
+feof 16
+fread records 0
+freopen returns the stream yes
+one.txt "one"
+_fdopen keeps the fd yes
+two.txt "two"
+fd closed with its stream -1 errno=9 doserrno=0
+tmpfile yes
+tmpfile read back "temp
+"
+tmpfile fclose 0
+fopen missing 0 errno=2 doserrno=3
+fopen bad mode 0 errno=22 doserrno=0
+_open yes
+_write text 4
+_telli64 6
+_filelengthi64 6
+_lseeki64 set 0
+_read text 4
+old mode 16384
+old mode 32768
+bad mode -1 errno=22 doserrno=0
+_read binary 6
+_read at end 0
+_isatty file 0
+_fstat64 0
+fstat mode=0x81b6 size=6 nlink=1
+_get_osfhandle yes
+_dup is new yes
+_lseeki64 via dup 1
+shared position 1
+_dup2 0
+_telli64 30 1
+_close 30 0 errno=0 doserrno=0
+_close dup 0 errno=0 doserrno=0
+_close 0 errno=0 doserrno=0
+_close again -1 errno=9 doserrno=0
+_read bad -1 errno=9 doserrno=0
+_write bad -1 errno=9 doserrno=0
+_lseeki64 bad origin -1 errno=22 doserrno=0
+_get_osfhandle bad -1 errno=9 doserrno=0
+_open excl -1 errno=17 doserrno=80
+_open missing -1 errno=2 doserrno=2
+_open_osfhandle yes
+_read text 4
+_close 0 errno=0 doserrno=0
+_write 3
+_access exists 0 errno=0 doserrno=0
+_access write -1 errno=13 doserrno=5
+_access missing -1 errno=2 doserrno=2
+_chmod 0 errno=0 doserrno=0
+_access write 0 errno=0 doserrno=0
+_stat64 file 0 errno=0 doserrno=0
+stat mode=0x81b6 size=6 nlink=1
+_utime64 0 errno=0 doserrno=0
+mtime 1234567890
+_stat64 missing -1 errno=2 doserrno=0
+_stat64 wildcard -1 errno=2 doserrno=0
+_mkdir 0 errno=0 doserrno=0
+_mkdir again -1 errno=17 doserrno=183
+_stat64 dir 0 errno=0 doserrno=0
+dir mode=0x41ff
+_chdir 0 errno=0 doserrno=0
+cwd ends "\dir"
+_getcwd small 0 errno=34 doserrno=0
+_chdir up 0 errno=0 doserrno=0
+_rmdir 0 errno=0 doserrno=0
+_rmdir again -1 errno=2 doserrno=2
+_fullpath ends "\b.txt"
+_fullpath small 0 errno=34 doserrno=0
+rename 0 errno=0 doserrno=0
+rename missing -1 errno=2 doserrno=2
+_unlink 0 errno=0 doserrno=0
+_unlink again -1 errno=2 doserrno=2
+removed 7
+_putenv 0 errno=0 doserrno=0
+getenv "one"
+in _environ 1
+in the OS environment yes
+_putenv again 0 errno=0 doserrno=0
+getenv "two"
+_putenv remove 0 errno=0 doserrno=0
+getenv removed yes
+OS removed yes
+getenv missing yes
+buffered on stdout until exit
+atexit wrote this through stdout

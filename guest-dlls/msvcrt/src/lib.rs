@@ -1,17 +1,25 @@
 //! Our msvcrt.dll (plan M8b, D107, D115, D118, D119): the legacy C
 //! runtime that mingw's msvcrt flavour and older MSVC programs import
 //! directly. It has its own state, independent of ucrtbase's, and
-//! allocates from the process heap. Only the Task 07 subset exists so far:
+//! allocates from the process heap. The subset of `docs/m8b-msvcrt-subset.md`
+//! that Tasks 07 and 08 own:
 //!
 //! - [`startup`]: `__set_app_type`, `__getmainargs`, `_initterm`, the data
-//!   `__initenv`, `__argv`, `_acmdln` and `_commode`, and the environment
-//!   copy;
+//!   `__initenv`, `__argv`, `_acmdln`, `_commode` and `_environ`, and the
+//!   environment copy with `getenv` and `_putenv`;
 //! - [`exit`]: `atexit`, `_onexit`, `__dllonexit`, `exit`, `_exit`,
 //!   `_cexit`, `_c_exit` and `_amsg_exit`;
 //! - [`errno`]: the per-thread data, `_errno` and `__doserrno`;
 //! - [`heap`]: `malloc`, `calloc`, `realloc` and `free` on the process heap;
 //! - [`lock`]: `_lock` and `_unlock` over the lock table;
-//! - [`locale`]: `__lconv_init`, `__mb_cur_max` and the "C" locale's `lconv`.
+//! - [`locale`]: `__lconv_init`, `__mb_cur_max` and the "C" locale's `lconv`;
+//! - [`lowio`]: descriptors over HANDLEs, `_fmode`; [`files`]: the file
+//!   system by name; [`stdio`]: the public `FILE` streams and `_iob`;
+//! - [`printf`]: the printf and scanf family, with the variadic entry
+//!   thunks in [`ptr`];
+//! - [`string`]: the stateless string and memory functions; `memset` and
+//!   `strlen` are guest-common's assembly, exported by `exports.def`
+//!   aliases.
 //!
 //! Every OS call goes through kernelbase or ntdll ([`imports`]); stateless
 //! logic is in `crates/crt`.
@@ -21,11 +29,17 @@
 
 pub mod errno;
 pub mod exit;
+pub mod files;
 pub mod heap;
 mod imports;
 pub mod locale;
 pub mod lock;
+pub mod lowio;
+pub mod printf;
+mod ptr;
 pub mod startup;
+pub mod stdio;
+pub mod string;
 
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
@@ -37,9 +51,10 @@ const DLL_PROCESS_ATTACH: u32 = 1;
 
 /// msvcrt's entry point: its state is set up once at process attach, and
 /// a failure undoes what was done, in reverse order, and fails the load.
-/// `FreeLibrary` (a detach with `reserved` NULL) gives the FLS slot back,
-/// so its callback is not called after msvcrt is unloaded; at process exit
-/// nothing needs undoing.
+/// At detach the bytes a stream still holds are written, as a fallback,
+/// unless `_exit` or `_amsg_exit` ended the process (D121); `FreeLibrary`
+/// (a detach with `reserved` NULL) also gives the FLS slot back, so its
+/// callback is not called after msvcrt is unloaded.
 extern "system" fn dll_main(_instance: u64, reason: u32, reserved: u64) -> u32 {
     match reason {
         DLL_PROCESS_ATTACH => {
@@ -57,14 +72,30 @@ extern "system" fn dll_main(_instance: u64, reason: u32, reserved: u64) -> u32 {
                 lock::rollback();
                 return 0;
             }
+            if !lowio::init() {
+                exit::rollback();
+                errno::rollback();
+                lock::rollback();
+                return 0;
+            }
+            stdio::init();
             if !startup::init() {
+                stdio::rollback();
+                lowio::rollback();
                 exit::rollback();
                 errno::rollback();
                 lock::rollback();
                 return 0;
             }
         }
-        DLL_PROCESS_DETACH if reserved == 0 => errno::rollback(),
+        DLL_PROCESS_DETACH => {
+            if exit::flush_at_detach() {
+                stdio::flush_at_detach();
+            }
+            if reserved == 0 {
+                errno::rollback();
+            }
+        }
         _ => {}
     }
     1

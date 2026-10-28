@@ -72,6 +72,9 @@ pub struct Config {
     pub mxcsr: u32,
     /// `%n` is allowed (`_set_printf_count_output`).
     pub count_output: bool,
+    /// msvcrt.dll's size prefixes: `hh` is `h` (a `short`), as its
+    /// parser takes a repeated `h` as one.
+    pub msvcrt_sizes: bool,
 }
 
 impl Config {
@@ -356,7 +359,7 @@ fn run<C: Unit, E: Env, O: Out<C>>(fmt: u64, env: &mut E, w: &mut W<'_, C, O>, c
                     size = Size::Short;
                     c = next(env, &mut p);
                     if c == u32::from(b'h') {
-                        size = Size::Char;
+                        size = if cfg.msvcrt_sizes { Size::Short } else { Size::Char };
                         c = next(env, &mut p);
                     }
                 }
@@ -597,6 +600,27 @@ fn floating<C: Unit, O: Out<C>>(
         plen = 1;
     }
     let x = f64::from_bits(bits & !(1u64 << 63));
+    let style = Style {
+        hash: flags.hash,
+        upper,
+        three_digit_exponent: cfg.options & LEGACY_THREE_DIGIT_EXPONENTS != 0,
+        rounding: cfg.rounding(),
+    };
+    if !x.is_finite() && cfg.options & LEGACY_MSVCRT_COMPATIBILITY != 0 {
+        let lower = conv.to_ascii_lowercase();
+        if lower == b'a' {
+            prefix[plen] = b'0';
+            prefix[plen + 1] = if upper { b'X' } else { b'x' };
+            plen += 2;
+        }
+        let body = float::legacy_nonfinite(bits, lower, prec, style);
+        return padded(w, flags, width, &prefix[..plen], body.len(), |w| {
+            w.ascii(body.head());
+            w.repeat(b'0', body.zeros);
+            w.ascii(body.tail());
+            Ok(())
+        });
+    }
     if !x.is_finite() {
         let s = float::nonfinite(bits, upper);
         return padded(w, flags, width, &prefix[..plen], s.len(), |w| {
@@ -604,12 +628,6 @@ fn floating<C: Unit, O: Out<C>>(
             Ok(())
         });
     }
-    let style = Style {
-        hash: flags.hash,
-        upper,
-        three_digit_exponent: cfg.options & LEGACY_THREE_DIGIT_EXPONENTS != 0,
-        rounding: cfg.rounding(),
-    };
     let body: Body = match conv.to_ascii_lowercase() {
         b'f' => float::fixed(x, neg, prec.unwrap_or(6), style),
         b'e' => float::exp(x, neg, prec.unwrap_or(6), style),
@@ -696,7 +714,7 @@ mod tests {
         }
     }
 
-    const CFG: Config = Config { options: 0x24, mxcsr: 0x1f80, count_output: false };
+    const CFG: Config = Config { options: 0x24, mxcsr: 0x1f80, count_output: false, msvcrt_sizes: false };
 
     enum A<'a> {
         I(i64),
@@ -820,6 +838,27 @@ mod tests {
         assert_eq!(run8("%.1f %.1f", &[F(0.11), F(-0.11)], up).unwrap(), "0.2 -0.1");
         let three = Config { options: 0x24 | LEGACY_THREE_DIGIT_EXPONENTS, ..CFG };
         assert_eq!(run8("%e", &[F(1.0)], three).unwrap(), "1.000000e+000");
+    }
+
+    #[test]
+    fn msvcrt_spells_infinity_and_nan_as_numbers() {
+        use A::F;
+        let msvcrt = Config { options: LEGACY_MSVCRT_COMPATIBILITY | LEGACY_THREE_DIGIT_EXPONENTS, ..CFG };
+        let ind = f64::from_bits(0xfff8_0000_0000_0000);
+        let inf = f64::INFINITY;
+        let args = [F(inf), F(-inf), F(inf), F(ind), F(inf), F(inf), F(inf), F(inf), F(inf), F(f64::NAN)];
+        assert_eq!(
+            run8("%f|%f|%e|%g|%.2f|%10f|%-9f|%+f|%010f|%E", &args, msvcrt).unwrap(),
+            "1.#INF00|-1.#INF00|1.#INF00e+000|-1.#IND|1.#J|  1.#INF00|1.#INF00 |+1.#INF00|001.#INF00|1.#QNAN0E+000"
+        );
+        assert_eq!(run8("%a", &[F(inf)], msvcrt).unwrap(), "0x1.#INF000000000p+0");
+        // Finite values are unchanged, and the bit is ignored without it.
+        assert_eq!(run8("%f|%e", &[F(1.5), F(1.0)], msvcrt).unwrap(), "1.500000|1.000000e+000");
+        assert_eq!(p("%f", &[F(inf)]), "inf");
+        // msvcrt reads `hh` as `h`.
+        let sizes = Config { msvcrt_sizes: true, ..msvcrt };
+        assert_eq!(run8("%hhx|%hhd", &[A::I(0x1ff), A::I(70000)], sizes).unwrap(), "1ff|4464");
+        assert_eq!(p("%hhx", &[A::I(0x1ff)]), "ff");
     }
 
     #[test]

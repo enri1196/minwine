@@ -471,6 +471,58 @@ pub fn nonfinite(bits: u64, upper: bool) -> &'static str {
     if upper { s.1 } else { s.0 }
 }
 
+/// msvcrt's spelling of an infinity or NaN with bits `bits`, without the
+/// sign (`LEGACY_MSVCRT_COMPATIBILITY`). The value is written as if
+/// `1.#INF`, `1.#QNAN`, `1.#IND` (the default NaN) or `1.#SNAN` were a
+/// number: its characters after the `1` are the fraction, padded with
+/// zeros to the precision, and cut at the precision with msvcrt's digit
+/// rounding, which adds one to the last kept character when the next one
+/// is `5` or more (so `%.2f` of infinity is `1.#J`). `%e` and `%a` add a
+/// zero exponent; `%g` keeps `prec` characters in all and drops trailing
+/// zeros. `conv` is the lowercase conversion letter.
+pub fn legacy_nonfinite(bits: u64, conv: u8, prec: Option<usize>, style: Style) -> Body {
+    let mant = bits & ((1u64 << 52) - 1);
+    let rest: &[u8] = if mant == 0 {
+        b"#INF"
+    } else if mant & (1u64 << 51) == 0 {
+        b"#SNAN"
+    } else if bits == 0xfff8_0000_0000_0000 {
+        b"#IND"
+    } else {
+        b"#QNAN"
+    };
+    let at = |i: usize| rest.get(i).copied().unwrap_or(b'0');
+    // Characters kept after the leading `1`.
+    let keep = match conv {
+        b'g' => prec.unwrap_or(6).max(1) - 1,
+        b'a' => prec.unwrap_or(13),
+        _ => prec.unwrap_or(6),
+    };
+    let mut body = Body::new();
+    body.push(b'1');
+    if keep > 0 || style.hash {
+        body.push(b'.');
+    }
+    let stored = keep.min(rest.len() + 1);
+    for i in 0..stored {
+        body.push(at(i));
+    }
+    body.push_zeros(keep - stored);
+    // Only a letter rounds (the character after the `1` is `#`, and past
+    // the spelling come zeros), so the kept character before it is a
+    // stored one, and never a `9`.
+    if at(keep) >= b'5' {
+        body.head[body.head_len - 1] += 1;
+    }
+    match conv {
+        b'e' => body.set_exponent(style.marker(b'e'), 0, style.min_exp()),
+        b'a' => body.set_exponent(style.marker(b'p'), 0, 1),
+        b'g' if !style.hash => body.strip_fraction_zeros(),
+        _ => {}
+    }
+    body
+}
+
 #[cfg(test)]
 mod tests {
     extern crate std;
@@ -596,5 +648,35 @@ mod tests {
         assert_eq!(nonfinite(0xfff8_0000_0000_0000, false), "nan(ind)");
         assert_eq!(nonfinite(0x7ff8_0000_0000_0000, true), "NAN");
         assert_eq!(nonfinite(0x7ff0_0000_0000_0001, false), "nan(snan)");
+    }
+
+    #[test]
+    fn legacy_spellings_round_like_digits() {
+        let three = Style { three_digit_exponent: true, ..EVEN };
+        let l = |bits: u64, conv: u8, p: Option<usize>, s: Style| text(&legacy_nonfinite(bits, conv, p, s));
+        let inf = f64::INFINITY.to_bits();
+        let qnan = 0x7ff8_0000_0000_0000;
+        let ind = 0xfff8_0000_0000_0000;
+        let snan = 0x7ff0_0000_0000_0001;
+        assert_eq!(l(inf, b'f', None, EVEN), "1.#INF00");
+        assert_eq!(l(qnan, b'f', None, EVEN), "1.#QNAN0");
+        assert_eq!(l(ind, b'f', None, EVEN), "1.#IND00");
+        assert_eq!(l(snan, b'f', None, EVEN), "1.#SNAN0");
+        assert_eq!(l(inf, b'f', Some(0), EVEN), "1");
+        assert_eq!(l(inf, b'f', Some(0), Style { hash: true, ..EVEN }), "1.");
+        assert_eq!(l(inf, b'f', Some(1), EVEN), "1.$");
+        assert_eq!(l(inf, b'f', Some(2), EVEN), "1.#J");
+        assert_eq!(l(inf, b'f', Some(3), EVEN), "1.#IO");
+        assert_eq!(l(qnan, b'f', Some(2), EVEN), "1.#R");
+        assert_eq!(l(inf, b'f', Some(10), EVEN), "1.#INF000000");
+        assert_eq!(l(inf, b'e', None, three), "1.#INF00e+000");
+        assert_eq!(l(qnan, b'e', None, Style { upper: true, ..three }), "1.#QNAN0E+000");
+        assert_eq!(l(inf, b'e', None, EVEN), "1.#INF00e+00");
+        assert_eq!(l(inf, b'g', None, three), "1.#INF");
+        assert_eq!(l(qnan, b'g', None, three), "1.#QNAN");
+        assert_eq!(l(ind, b'g', None, three), "1.#IND");
+        assert_eq!(l(inf, b'g', Some(3), three), "1.#J");
+        assert_eq!(l(inf, b'g', Some(8), Style { hash: true, ..three }), "1.#INF000");
+        assert_eq!(l(inf, b'a', None, EVEN), "1.#INF000000000p+0");
     }
 }

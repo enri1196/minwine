@@ -1,0 +1,5 @@
+# M8b Task 08 (D106, D119): msvcrt's legacy float formatting
+# (tests/guest-progs/msvcrt_legacy_float.c): three-digit exponents, ties
+# away from zero, and 1.#INF, 1.#QNAN and 1.#IND cut at the precision.
+exe = msvcrt_legacy_float.exe
+since = M8

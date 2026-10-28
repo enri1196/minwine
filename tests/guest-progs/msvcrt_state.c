@@ -11,11 +11,16 @@
 // realloc and free (zero-size requests, failures, and ENOMEM from malloc
 // and calloc; realloc's is in msvcrt_selfcheck), errno and
 // doserrno per thread and apart from ucrtbase's, atexit and _onexit run
-// last in, first out by _cexit and not by _c_exit, and _lock/_unlock:
+// last in, first out by _cexit and not by _c_exit, _lock/_unlock:
 // recursion, two lock numbers that do not block each other, and one that
-// blocks another thread until it is released. It ends in _amsg_exit,
-// whose exit code is 255 and which runs no exit function. Only stdout and
-// the exit code are compared: the runtime error report goes to stderr.
+// blocks another thread until it is released, and the stateless strings
+// and memory: strlen, strcmp and strncmp (the sign: equal, less, greater,
+// bytes above 0x7F unsigned), strchr and strrchr (the terminator counts),
+// memset (the fill, its byte conversion, and its result), memcpy and
+// memmove (overlapping both ways). It ends in
+// _amsg_exit, whose exit code is 255 and which runs no exit function. Only
+// stdout and the exit code are compared: the runtime error report goes to
+// stderr.
 // Threads the CRT did not create, and exit, are in msvcrt_threads.
 
 #include "k32.h"
@@ -377,6 +382,76 @@ static void locks(void) {
     CloseHandle(other_taken);
 }
 
+static int sign(int v) { return v < 0 ? -1 : v > 0; }
+
+static void strings(void) {
+    // These come from <windows.h>'s <string.h>; with -fno-builtin they are
+    // calls, bound to libmsvcrt_state.a's thunks.
+    static const char empty[] = "", hello[] = "hello", path[] = "a/b/c";
+    out("strlen empty ");
+    dec((long long)strlen(empty));
+    out("\nstrlen hello ");
+    dec((long long)strlen(hello));
+    out("\nstrcmp equal ");
+    dec(sign(strcmp("abc", "abc")));
+    out("\nstrcmp less ");
+    dec(sign(strcmp("abc", "abd")));
+    out("\nstrcmp greater ");
+    dec(sign(strcmp("abd", "abc")));
+    out("\nstrcmp prefix is less ");
+    dec(sign(strcmp("ab", "abc")));
+    out("\nstrcmp empty is less ");
+    dec(sign(strcmp(empty, "a")));
+    out("\nstrcmp byte 0x80 is greater than 'a' ");
+    dec(sign(strcmp("\x80", "a")));
+    out("\nstrncmp equal in the first 3 ");
+    dec(sign(strncmp("abcx", "abcy", 3)));
+    out("\nstrncmp less in the first 4 ");
+    dec(sign(strncmp("abcx", "abcy", 4)));
+    out("\nstrncmp stops at the terminator ");
+    dec(sign(strncmp("ab", "ab", 10)));
+    volatile size_t none = 0;
+    out("\nstrncmp of 0 bytes ");
+    dec(sign(strncmp("a", "b", none)));
+    out("\nstrncmp byte 0x80 is greater than 'a' ");
+    dec(sign(strncmp("\x80", "a", 1)));
+    out("\nstrchr offset ");
+    dec(strchr(path, '/') - path);
+    out("\nstrrchr offset ");
+    dec(strrchr(path, '/') - path);
+    out("\nstrchr of the terminator offset ");
+    dec(strchr(path, 0) - path);
+    out("\nstrrchr of the terminator offset ");
+    dec(strrchr(path, 0) - path);
+    out("\nstrchr takes c as a char, offset ");
+    dec(strchr(path, 0x100 + 'b') - path);
+    out("\n");
+    check("strchr of a missing byte is NULL", strchr(path, 'z') == 0);
+    check("strrchr of a missing byte is NULL", strrchr(path, 'z') == 0);
+    char buf[9] = "abcdefgh";
+    check("memset returns its destination", memset(buf + 2, 0x141, 3) == buf + 2);
+    out("memset fill \"");
+    out(buf);
+    out("\"\n");
+    check("memset of 0 bytes returns its destination", memset(buf, 'z', none) == buf);
+    out("memset of 0 bytes \"");
+    out(buf);
+    out("\"\n");
+    check("memcpy returns its destination", memcpy(buf, "xyz", 3) == buf);
+    out("memcpy \"");
+    out(buf);
+    out("\"\n");
+    char m[9] = "01234567";
+    check("memmove returns its destination", memmove(m + 2, m, 5) == m + 2);
+    out("memmove forward over itself \"");
+    out(m);
+    out("\"\n");
+    memmove(m, m + 3, 5);
+    out("memmove backward over itself \"");
+    out(m);
+    out("\"\n");
+}
+
 void entry(void) {
     __set_app_type(1); // _CONSOLE_APP: _amsg_exit reports on the console
     HMODULE crt = GetModuleHandleA("msvcrt.dll");
@@ -393,6 +468,7 @@ void entry(void) {
     errors();
     exits();
     locks();
+    strings();
     out("amsg_exit\n");
     _amsg_exit(8);
     out("amsg_exit returned\n");

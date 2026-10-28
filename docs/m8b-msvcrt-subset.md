@@ -98,9 +98,9 @@ a call to them fails closed.
 | `__argv` | Task 07 | `char ***`: the argv table that `__getmainargs` builds, stored once |
 | `_acmdln` | Task 07 | `char *`: the command line from `GetCommandLineA`, stored at attach |
 | `__mb_cur_max` | Task 07 | `int`, 1: the C locale is single byte (D107) |
-| `_fmode` | Task 08 | `int`, 0 (`O_TEXT`); the only data a caller may write, through `_set_fmode` |
-| `_environ` | Task 08 | `char **`: the environment table, updated by `_putenv` |
-| `_iob` | Task 08 | `FILE[3]`, see the FILE contract |
+| `_fmode` | Task 08 (built) | `int`, `_O_TEXT` (0x4000), as Microsoft documents and the oracle shows (D121); a caller may write it |
+| `_environ` | Task 08 (built) | `char **`: the environment table, replaced by `_putenv` (the table `main` got stays valid) |
+| `_iob` | Task 08 (built) | `FILE[3]`, see the FILE contract |
 | `_timezone` | Task 18 | `long`, set by `_tzset` (time subset) |
 
 The rule for every data export: the exporting module owns the storage, a caller
@@ -134,8 +134,8 @@ slot from ucrtbase's, so the two CRTs' values never alias.
   `&_iob[0]`, so both name the same storage, which never moves.
 - **Standard-stream initialization.** At attach `_ptr`, `_base`, `_cnt`, `_bufsiz`
   and `_tmpfname` are zero, `_file` is fds 0 to 2, and `_flag` holds the read or
-  write flags. The flag values are checked against the oracle in Task 08 before
-  use; they are the Windows values, not a choice.
+  write flags: `_IOREAD` (1) for stdin, `_IOWRT` (2) for stdout and stderr, as
+  `msvcrt_stdio` shows under the oracle (Task 08).
 - **Direct buffer fields.** The legacy headers' `getc` and `putc` are macros that
   read `_cnt` and `_ptr` directly and call `_filbuf` or `_flsbuf` when `_cnt` is
   zero. msvcrt keeps `_ptr` and `_cnt` consistent with its buffer at every call
@@ -185,9 +185,11 @@ D49 case.
 
 | Case | Covers | Owner | Oracle |
 |---|---|---|---|
-| `msvcrt_state` | startup arguments and environment, `__set_app_type`, `_commode`, lock range, `__dllonexit` refusals, `_amsg_exit`; and the rest of Task 07: allocation, zero-size requests, `realloc` failure, errno isolation between threads and between CRTs, exit-table order, data-export identity | Task 07 | `oracle` |
-| `msvcrt_selfcheck` | `__dllonexit` registration into a process-heap table, which Wine refuses; `realloc`'s failure setting `ENOMEM`, which Wine does not | Task 07 | `oracle = no` |
+| `msvcrt_state` | startup arguments and environment, `__set_app_type`, `_commode`, lock range, `__dllonexit` refusals, `_amsg_exit`; and the rest of Task 07: allocation, zero-size requests, `realloc` failure, errno isolation between threads and between CRTs, exit-table order, data-export identity; the stateless strings and memory (D121) | Task 07 | `oracle` |
+| `msvcrt_selfcheck` | `__dllonexit` registration into a process-heap table, which Wine refuses; `realloc`'s failure setting `ENOMEM`, which Wine does not; `tmpfile` in the root directory of the current drive (D121), where Wine uses the temporary directory | Task 07, Task 08 | `oracle = no` |
 | `msvcrt_threads` | a thread the CRT did not create gets its per-thread block, and the block is freed when the thread exits; `exit` runs the exit functions last in, first out | Task 07 | `oracle` (the pinned Wine agrees) |
 | `msvcrt_stdio` | `_iob` identity and `__iob_func`, the 48-byte stride, `fopen` and `fclose`, `fread` and `fwrite`, `fgets`, `fseek` and `ftell`, `feof` and `ferror`, `getc` through the direct fields, text and binary mode, `setvbuf`, flush at exit | Task 08 | `oracle` |
 | `msvcrt_varargs` | `fprintf`, `sprintf` and `sscanf` through the thunks: mixed integer and floating arguments, more arguments than register slots, and `_vsnprintf` through a `va_list` | Task 08 | `oracle` |
+| `msvcrt_flush_detach` | the process detach writing a stream's buffered bytes after `ExitProcess` (D121) | Task 08 | `oracle` |
+| `msvcrt_noflush_exit`, `msvcrt_noflush_amsg` | `_exit` and `_amsg_exit` flushing nothing, also not at detach (D121), where Wine's detach flushes | Task 08 | `oracle = no` |
 | `msvcrt_legacy_float` | the legacy `printf` float options and rounding, through `crates/crt` | Task 08 | `oracle`, with a D49 case where Wine and Windows differ |

@@ -1,7 +1,8 @@
 //! What a program's startup code asks of msvcrt before `main` (D118,
 //! D119): `__set_app_type`, `__getmainargs` and the data it reads and
 //! writes, `__initenv`, `__argv`, `_acmdln` and `_commode`, and
-//! `_initterm`, which runs the image's initializers.
+//! `_initterm`, which runs the image's initializers; and the environment:
+//! `_environ`, `getenv` and `_putenv`.
 //!
 //! The narrow environment is msvcrt's own copy, built at process attach
 //! from the OS environment without its `=C:`-style entries, as ucrtbase's
@@ -13,8 +14,13 @@ use core::sync::atomic::{AtomicI32, AtomicU64, Ordering};
 use crt::argv::{self, ArgSink};
 use guest_common::ptr;
 
+use crate::errno::{self, EINVAL, ENOMEM};
 use crate::heap;
-use crate::imports::{FreeEnvironmentStringsW, GetCommandLineA, GetEnvironmentStringsW, WideCharToMultiByte};
+use crate::imports::{
+    FreeEnvironmentStringsW, GetCommandLineA, GetEnvironmentStringsW, MultiByteToWideChar, SetEnvironmentVariableW,
+    WideCharToMultiByte,
+};
+use crate::lock;
 
 const CP_ACP: u32 = 0;
 
@@ -51,7 +57,17 @@ static NEW_MODE: AtomicI32 = AtomicI32::new(0);
 
 static ARGC: AtomicI32 = AtomicI32::new(0);
 static ARGV: AtomicU64 = AtomicU64::new(0);
-static ENVIRON: AtomicU64 = AtomicU64::new(0);
+
+/// `_environ` (`char **`): the environment table, `NAME=value` strings,
+/// NULL-terminated. `_putenv` replaces the table; the one built at attach
+/// (which `__getmainargs` hands to `main`) and its strings stay valid.
+#[allow(non_upper_case_globals)]
+#[unsafe(no_mangle)]
+pub static _environ: AtomicU64 = AtomicU64::new(0);
+/// The table built at process attach.
+static INITIAL_ENVIRON: AtomicU64 = AtomicU64::new(0);
+/// `_ENV_LOCK`, the lock-table entry around the environment.
+const ENV_LOCK: i32 = 7;
 
 /// The app type `__set_app_type` stored.
 pub fn app_type() -> i32 {
@@ -155,7 +171,7 @@ pub extern "C" fn __getmainargs(pargc: u64, pargv: u64, penvp: u64, _do_wildcard
     }
     ptr::write_u32(pargc, ARGC.load(Ordering::Acquire) as u32);
     ptr::write_u64(pargv, built.unwrap_or(0));
-    ptr::write_u64(penvp, ENVIRON.load(Ordering::Acquire));
+    ptr::write_u64(penvp, INITIAL_ENVIRON.load(Ordering::Acquire));
     if built.is_none() {
         return -1;
     }
@@ -259,9 +275,131 @@ pub fn init() -> bool {
     _acmdln.store(GetCommandLineA(), Ordering::Relaxed);
     match build_environment() {
         Some(t) => {
-            ENVIRON.store(t, Ordering::Release);
+            INITIAL_ENVIRON.store(t, Ordering::Release);
+            _environ.store(t, Ordering::Release);
             true
         }
         None => false,
     }
+}
+
+/// The index in `table` of the entry for `name` (`len` bytes, no `=`),
+/// compared without ASCII case, or the number of entries if none.
+fn find(table: u64, name: u64, len: u64) -> (u64, bool) {
+    let mut k = 0;
+    loop {
+        let entry = ptr::read_u64(table + 8 * k);
+        if entry == 0 {
+            return (k, false);
+        }
+        let same = (0..len).all(|i| ptr::read_u8(entry + i).eq_ignore_ascii_case(&ptr::read_u8(name + i)));
+        if same && ptr::read_u8(entry + len) == b'=' {
+            return (k, true);
+        }
+        k += 1;
+    }
+}
+
+/// `char *getenv(const char *name)`: the value in msvcrt's copy, the
+/// name compared without ASCII case; NULL if there is none.
+#[unsafe(no_mangle)]
+pub extern "C" fn getenv(name: u64) -> u64 {
+    if name == 0 {
+        errno::set(EINVAL);
+        return 0;
+    }
+    let len = ptr::strlen(name) as u64;
+    lock::_lock(ENV_LOCK);
+    let table = _environ.load(Ordering::Acquire);
+    let r = match find(table, name, len) {
+        (k, true) if table != 0 => ptr::read_u64(table + 8 * k) + len + 1,
+        _ => 0,
+    };
+    lock::_unlock(ENV_LOCK);
+    r
+}
+
+/// Whether `s` is one of the strings of the table built at attach.
+fn initial_string(s: u64) -> bool {
+    let initial = INITIAL_ENVIRON.load(Ordering::Acquire);
+    (0..).map(|k| ptr::read_u64(initial + 8 * k)).take_while(|&e| e != 0).any(|e| e == s)
+}
+
+/// Set (or with an empty value, remove) the OS variable `NAME=value` at
+/// `entry`, whose name is `len` bytes.
+fn set_os_variable(entry: u64, len: u64) {
+    let n = MultiByteToWideChar(CP_ACP, 0, entry, -1, 0, 0);
+    if n <= 0 {
+        return;
+    }
+    let w = heap::alloc(2 * n as u64, false);
+    if w == 0 {
+        return;
+    }
+    MultiByteToWideChar(CP_ACP, 0, entry, -1, w, n);
+    ptr::write_u16(w + 2 * len, 0);
+    let value = w + 2 * (len + 1);
+    SetEnvironmentVariableW(w, if ptr::read_u16(value) == 0 { 0 } else { value });
+    heap::release(w);
+}
+
+/// `int _putenv(const char *envstring)`: `NAME=value` sets the variable
+/// in msvcrt's copy and the OS environment; `NAME=` removes it. 0, or -1
+/// for a string without a name or an `=`, or when memory runs out.
+#[unsafe(no_mangle)]
+pub extern "C" fn _putenv(text: u64) -> i32 {
+    if text == 0 {
+        errno::set(EINVAL);
+        return -1;
+    }
+    let n = ptr::strlen(text) as u64;
+    let Some(len) = (0..n).find(|&i| ptr::read_u8(text + i) == b'=').filter(|&i| i > 0) else { return -1 };
+    let remove = len + 1 == n;
+    let copy = if remove { 0 } else { heap::alloc(n + 1, false) };
+    if !remove {
+        if copy == 0 {
+            errno::set(ENOMEM);
+            return -1;
+        }
+        ptr::copy(copy, text, n + 1);
+    }
+    lock::_lock(ENV_LOCK);
+    let old = _environ.load(Ordering::Acquire);
+    let (k, found) = find(old, text, len);
+    let count = (k..).take_while(|&i| ptr::read_u64(old + 8 * i) != 0).count() as u64 + k;
+    // A new table each time, so the one at attach stays as main saw it.
+    let size = count + if found || remove { 1 } else { 2 };
+    let table = heap::alloc(8 * size, true);
+    if table == 0 {
+        lock::_unlock(ENV_LOCK);
+        heap::release(copy);
+        errno::set(ENOMEM);
+        return -1;
+    }
+    let mut j = 0;
+    for i in 0..count {
+        let e = ptr::read_u64(old + 8 * i);
+        if found && i == k {
+            if !initial_string(e) {
+                heap::release(e);
+            }
+            if remove {
+                continue;
+            }
+            ptr::write_u64(table + 8 * j, copy);
+        } else {
+            ptr::write_u64(table + 8 * j, e);
+        }
+        j += 1;
+    }
+    if !found && !remove {
+        ptr::write_u64(table + 8 * j, copy);
+    }
+    _environ.store(table, Ordering::Release);
+    if old != INITIAL_ENVIRON.load(Ordering::Acquire) {
+        heap::release(old);
+    }
+    lock::_unlock(ENV_LOCK);
+    set_os_variable(text, len);
+    0
 }

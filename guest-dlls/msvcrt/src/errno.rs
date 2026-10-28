@@ -14,7 +14,16 @@ use guest_common::ptr;
 use crate::heap;
 use crate::imports::{FlsAlloc, FlsFree, FlsGetValue, FlsSetValue, GetLastError, SetLastError};
 
+pub const ENOENT: i32 = 2;
+pub const EBADF: i32 = 9;
 pub const ENOMEM: i32 = 12;
+pub const EACCES: i32 = 13;
+pub const EEXIST: i32 = 17;
+pub const EINVAL: i32 = 22;
+pub const EMFILE: i32 = 24;
+pub const ENOSPC: i32 = 28;
+pub const ERANGE: i32 = 34;
+pub const EILSEQ: i32 = 42;
 
 /// Offsets in the per-thread block.
 pub mod field {
@@ -95,4 +104,39 @@ pub extern "C" fn _errno() -> u64 {
 #[unsafe(no_mangle)]
 pub extern "C" fn __doserrno() -> u64 {
     ptd() + field::DOSERRNO
+}
+
+pub fn get() -> i32 {
+    ptr::read_u32(ptd() + field::ERRNO) as i32
+}
+
+pub fn set_doserrno(e: u32) {
+    ptr::write_u32(ptd() + field::DOSERRNO, e);
+}
+
+/// Windows' `errno` for an OS error code, by the C runtime's table.
+pub fn errno_of(os: u32) -> i32 {
+    match os {
+        2 | 3 | 15 | 18 | 53 | 67 | 161 | 206 => ENOENT,
+        4 => EMFILE,
+        5 | 12 | 16 | 19..=36 | 65 | 82 | 83 | 108 | 132 | 158 | 167 => EACCES,
+        6 | 114 | 130 => EBADF,
+        7..=9 | 1816 => ENOMEM,
+        10 => 7,             // E2BIG
+        11 | 188..=202 => 8, // ENOEXEC
+        17 => 18,            // EXDEV
+        80 | 183 => EEXIST,
+        89 | 164 | 215 => 11, // EAGAIN
+        109 => 32,            // EPIPE
+        112 => ENOSPC,
+        128 | 129 => 10, // ECHILD
+        145 => 41,       // ENOTEMPTY
+        _ => EINVAL,
+    }
+}
+
+/// Record an OS error in `_doserrno` and `errno`.
+pub fn set_os_error(os: u32) {
+    set_doserrno(os);
+    set(errno_of(os));
 }

@@ -1221,19 +1221,102 @@ msvcrt.dll __lconv_init                               partial  tests=conformance
 msvcrt.dll __mb_cur_max                               tested   tests=conformance:msvcrt_state   # data; 1, the "C" locale (other locales are Task 18)
 msvcrt.dll __set_app_type                             implemented   # stored; no observable effect yet (a GUI app's _amsg_exit message box needs user32)
 msvcrt.dll _acmdln                                    tested   tests=conformance:msvcrt_state   # data; GetCommandLineA's string, stored at process attach
-msvcrt.dll _amsg_exit                                 partial  tests=conformance:msvcrt_state,crt::rterr::tests   # exit code 255; the report always goes to stderr, never to a message box, and its text is not compared with Windows
+msvcrt.dll _amsg_exit                                 partial  tests=conformance:msvcrt_state,conformance:msvcrt_noflush_amsg,crt::rterr::tests   # exit code 255, no stream flushed, also at detach; the report always goes to stderr, never to a message box, and its text is not compared with Windows
 msvcrt.dll _c_exit                                    tested   tests=conformance:msvcrt_state   # runs no exit function and returns
-msvcrt.dll _cexit                                     tested   tests=conformance:msvcrt_state   # runs the atexit/_onexit table last in, first out and returns; no streams to flush until Task 08
-msvcrt.dll _commode                                   tested   tests=conformance:msvcrt_state   # data; default 0; no stream reads it until Task 08
+msvcrt.dll _cexit                                     tested   tests=conformance:msvcrt_state,conformance:msvcrt_stdio   # runs the atexit/_onexit table last in, first out, flushes every stream and returns
+msvcrt.dll _commode                                   tested   tests=conformance:msvcrt_state   # data; default 0; fopen takes _IOCOMMIT from it
 msvcrt.dll _errno                                     tested   tests=conformance:msvcrt_state,conformance:msvcrt_threads   # per thread, in msvcrt's own FLS block (not ucrtbase's); freed when the thread ends
-msvcrt.dll _exit                                      implemented   # ExitProcess without the exit functions; no case ends with it yet
+msvcrt.dll _exit                                      tested   tests=conformance:msvcrt_noflush_exit   # ExitProcess without the exit functions or a stream flush, also at detach (Microsoft; the pinned Wine's detach flushes, so a D49 self-check)
 msvcrt.dll _initterm                                  tested   tests=conformance:msvcrt_state
 msvcrt.dll _lock                                      tested   tests=conformance:msvcrt_state   # 48 recursive locks; a number outside them is runtime error R6017
 msvcrt.dll _onexit                                    tested   tests=conformance:msvcrt_state,conformance:msvcrt_threads   # msvcrt's own table under _EXIT_LOCK1
 msvcrt.dll _unlock                                    tested   tests=conformance:msvcrt_state   # as _lock
 msvcrt.dll atexit                                     tested   tests=conformance:msvcrt_state,conformance:msvcrt_threads   # as _onexit
 msvcrt.dll calloc                                     tested   tests=conformance:msvcrt_state   # process-heap blocks (D115); an overflowing product is ENOMEM
-msvcrt.dll exit                                       tested   tests=conformance:msvcrt_threads   # the exit functions last in, first out, then ExitProcess; no streams to flush until Task 08
+msvcrt.dll exit                                       tested   tests=conformance:msvcrt_threads,conformance:msvcrt_stdio   # the exit functions last in, first out, every stream flushed, then ExitProcess
 msvcrt.dll free                                       tested   tests=conformance:msvcrt_state   # process-heap blocks (D115)
 msvcrt.dll malloc                                     tested   tests=conformance:msvcrt_state   # process-heap blocks (D115); size 0 gives a distinct block; failure is ENOMEM
 msvcrt.dll realloc                                    tested   tests=conformance:msvcrt_state,conformance:msvcrt_selfcheck   # process-heap blocks (D115); size 0 frees and returns NULL; failure is ENOMEM and leaves the block
+# M8b Task 08 (D103, D105, D106, D119): msvcrt's descriptors, file system,
+# streams over the public FILE, the printf and scanf family and the
+# environment. Corpus imports of these groups that are not here are listed
+# with their owner in the Task 08 execution record.
+msvcrt.dll __iob_func                             tested   tests=conformance:msvcrt_stdio   # returns &_iob[0]
+msvcrt.dll _iob                                   tested   tests=conformance:msvcrt_stdio   # data; FILE[3] in msvcrt's .data, 48-byte stride; stdin _IOREAD, stdout and stderr _IOWRT, no buffer until first use
+msvcrt.dll _fmode                                 tested   tests=conformance:msvcrt_stdio   # data; _O_TEXT (0x4000) as Microsoft documents; read by _open, fopen and _open_osfhandle
+msvcrt.dll _environ                               tested   tests=conformance:msvcrt_stdio   # data; msvcrt's narrow copy; _putenv replaces the table, the one main received stays valid
+msvcrt.dll getenv                                 tested   tests=conformance:msvcrt_stdio   # msvcrt's copy, name compared without ASCII case
+msvcrt.dll _putenv                                tested   tests=conformance:msvcrt_stdio   # NAME=value sets, NAME= removes, in msvcrt's copy and the OS environment; no name or no '=' is -1
+msvcrt.dll fopen                                  tested   tests=conformance:msvcrt_stdio   # modes r w a, + b t c n S R T D N; the first other or repeated character ends the mode, as in msvcrt; ccs= is not supported
+msvcrt.dll fclose                                 tested   tests=conformance:msvcrt_stdio   # flushes, frees msvcrt's buffer, closes the descriptor; a heap stream's block is freed
+msvcrt.dll freopen                                tested   tests=conformance:msvcrt_stdio   # the stream is closed (errors ignored) and reopened in place
+msvcrt.dll _fdopen                                tested   tests=conformance:msvcrt_stdio   # the descriptor's translation mode is kept
+msvcrt.dll _fileno                                tested   tests=conformance:msvcrt_stdio
+msvcrt.dll tmpfile                                partial  tests=conformance:msvcrt_stdio,conformance:msvcrt_selfcheck   # w+b, a unique name in the root directory of the current drive (Microsoft; the pinned Wine uses the temporary directory, so the place is a D49 self-check), deleted on close; NULL with errno when the root cannot be written; _tmpfname is not set
+msvcrt.dll fread                                  tested   tests=conformance:msvcrt_stdio   # buffered; whole buffers read straight into the caller's
+msvcrt.dll fwrite                                 tested   tests=conformance:msvcrt_stdio   # buffered; whole buffers written straight out
+msvcrt.dll fgets                                  tested   tests=conformance:msvcrt_stdio
+msvcrt.dll fputs                                  tested   tests=conformance:msvcrt_stdio   # 0 on success
+msvcrt.dll fputc                                  tested   tests=conformance:msvcrt_stdio
+msvcrt.dll putc                                   tested   tests=conformance:msvcrt_stdio   # the function; the legacy putc macro's _flsbuf is not in the subset
+msvcrt.dll fgetc                                  tested   tests=conformance:msvcrt_stdio
+msvcrt.dll getc                                   tested   tests=conformance:msvcrt_stdio   # the function, and the legacy macro over _ptr/_cnt
+msvcrt.dll _filbuf                                tested   tests=conformance:msvcrt_stdio   # what the getc macro calls when _cnt runs out
+msvcrt.dll getchar                                implemented   # fgetc of stdin; no case reads stdin
+msvcrt.dll putchar                                implemented   # fputc to stdout; no case compares it
+msvcrt.dll ungetc                                 tested   tests=conformance:msvcrt_stdio   # into the buffer in front of _ptr, so the getc macro sees it; one byte always, more while there is room
+msvcrt.dll fflush                                 tested   tests=conformance:msvcrt_stdio   # NULL flushes every stream; a reading stream's buffer is dropped, as Microsoft documents
+msvcrt.dll feof                                   tested   tests=conformance:msvcrt_stdio   # _flag & _IOEOF (16), as the macro
+msvcrt.dll ferror                                 tested   tests=conformance:msvcrt_stdio   # _flag & _IOERR (32), as the macro
+msvcrt.dll clearerr                               tested   tests=conformance:msvcrt_stdio   # also clears the descriptor's end of file
+msvcrt.dll fseek                                  tested   tests=conformance:msvcrt_stdio   # SEEK_CUR counts from the position the program sees
+msvcrt.dll ftell                                  partial  tests=conformance:msvcrt_stdio   # text-mode positions count each buffered LF as CR LF, so a lone LF in a file read in text mode gives a position one too high
+msvcrt.dll fgetpos                                tested   tests=conformance:msvcrt_stdio   # as ftell, 64-bit
+msvcrt.dll fsetpos                                tested   tests=conformance:msvcrt_stdio
+msvcrt.dll setvbuf                                tested   tests=conformance:msvcrt_stdio   # _IOLBF is full buffering (Microsoft); _IONBF uses the 2-byte _charbuf; _IOSETVBUF is set as in Microsoft's CRT (masked in the golden: the pinned Wine does not set it)
+msvcrt.dll setbuf                                 tested   tests=conformance:msvcrt_stdio   # 512 bytes (BUFSIZ) or unbuffered
+msvcrt.dll _open                                  tested   tests=conformance:msvcrt_stdio   # O_RDONLY/WRONLY/RDWR, APPEND, CREAT, TRUNC, EXCL, TEXT, BINARY, TEMPORARY, SHORT_LIVED, SEQUENTIAL, RANDOM; O_NOINHERIT has no effect; read-only without S_IWRITE (after _umask)
+msvcrt.dll _creat                                 tested   tests=conformance:msvcrt_stdio   # _open with O_CREAT|O_TRUNC|O_RDWR
+msvcrt.dll _read                                  tested   tests=conformance:msvcrt_stdio   # text mode: CR LF to LF, Ctrl+Z ends a file
+msvcrt.dll _write                                 tested   tests=conformance:msvcrt_stdio   # text mode: LF to CR LF
+msvcrt.dll _close                                 tested   tests=conformance:msvcrt_stdio   # stdout and stderr sharing one handle leave it open for the other
+msvcrt.dll _lseeki64                              tested   tests=conformance:msvcrt_stdio
+msvcrt.dll _telli64                               tested   tests=conformance:msvcrt_stdio
+msvcrt.dll _filelengthi64                         tested   tests=conformance:msvcrt_stdio
+msvcrt.dll _dup                                   tested   tests=conformance:msvcrt_stdio
+msvcrt.dll _dup2                                  tested   tests=conformance:msvcrt_stdio
+msvcrt.dll _setmode                               partial  tests=conformance:msvcrt_stdio   # _O_TEXT and _O_BINARY only; the Unicode modes are EINVAL
+msvcrt.dll _isatty                                tested   tests=conformance:msvcrt_stdio   # the device bit of the descriptor
+msvcrt.dll _umask                                 implemented   # the mask _open and _creat apply; no case changes it
+msvcrt.dll _get_osfhandle                         tested   tests=conformance:msvcrt_stdio
+msvcrt.dll _open_osfhandle                        tested   tests=conformance:msvcrt_stdio
+msvcrt.dll _fstat64                               partial  tests=conformance:msvcrt_stdio   # files, character devices and pipes; st_dev/st_rdev are the descriptor and times are UTC, not observed on Windows
+msvcrt.dll _stat64                                partial  tests=conformance:msvcrt_stdio   # mode, size, nlink and times; st_dev is the drive number; a failure sets errno only; times are UTC, not observed on Windows
+msvcrt.dll _utime64                               tested   tests=conformance:msvcrt_stdio   # access and modification times, or now
+msvcrt.dll _access                                tested   tests=conformance:msvcrt_stdio   # existence, and write access against the read-only attribute
+msvcrt.dll _chmod                                 tested   tests=conformance:msvcrt_stdio   # _S_IWRITE clears the read-only attribute, its absence sets it
+msvcrt.dll _unlink                                tested   tests=conformance:msvcrt_stdio
+msvcrt.dll remove                                 tested   tests=conformance:msvcrt_stdio
+msvcrt.dll rename                                 tested   tests=conformance:msvcrt_stdio
+msvcrt.dll _mkdir                                 tested   tests=conformance:msvcrt_stdio
+msvcrt.dll _rmdir                                 tested   tests=conformance:msvcrt_stdio
+msvcrt.dll _chdir                                 tested   tests=conformance:msvcrt_stdio
+msvcrt.dll _getcwd                                tested   tests=conformance:msvcrt_stdio   # a NULL buffer is a new block of at least maxlen bytes
+msvcrt.dll _fullpath                              tested   tests=conformance:msvcrt_stdio   # a NULL buffer is a new block of MAX_PATH bytes or more
+msvcrt.dll sprintf                                partial  tests=conformance:msvcrt_varargs,conformance:msvcrt_legacy_float,crt::printf::tests,crt::float::tests   # variadic thunk (D103); legacy options; digits past the 17th significant one are exact, as the pinned Wine prints them (Windows' msvcrt not observed); a bad specification is -1 with EINVAL
+msvcrt.dll fprintf                                partial  tests=conformance:msvcrt_varargs,conformance:msvcrt_legacy_float,crt::printf::tests,crt::float::tests   # as sprintf, to a locked stream
+msvcrt.dll vfprintf                               partial  tests=conformance:msvcrt_varargs,conformance:msvcrt_legacy_float,crt::printf::tests,crt::float::tests   # as sprintf, with a va_list
+msvcrt.dll _vsnprintf                             partial  tests=conformance:msvcrt_varargs,conformance:msvcrt_legacy_float,crt::printf::tests,crt::float::tests   # as sprintf; not terminated when the output fills the buffer exactly, -1 when it does not fit, the length for a NULL buffer of size 0
+msvcrt.dll _vscprintf                             partial  tests=conformance:msvcrt_varargs,conformance:msvcrt_legacy_float,crt::printf::tests,crt::float::tests   # as sprintf; the length without the NUL
+msvcrt.dll sscanf                                 partial  tests=conformance:msvcrt_varargs,crt::scanf::tests   # variadic thunk (D103); d i u o x X p n c s [ e f g a with * and widths; integers are taken modulo the target width; %lc/%ls widen each byte
+# M8b Task 07 "stateless strings/memory" (D119, D121), added after Task 08
+# as the corpus reached them: guest-common's assembly for the mem functions
+# and strlen (exports.def aliases, D103), thin wrappers for the rest.
+msvcrt.dll memcpy                                 tested   tests=conformance:msvcrt_state   # guest-common's rep movsb; returns the destination
+msvcrt.dll memmove                                tested   tests=conformance:msvcrt_state   # guest-common's; overlapping copies in both directions
+msvcrt.dll memset                                 tested   tests=conformance:msvcrt_state   # guest-common's rep stosb; the value converted to unsigned char; returns the destination
+msvcrt.dll strchr                                 tested   tests=conformance:msvcrt_state   # c converted to char; the terminator counts
+msvcrt.dll strcmp                                 tested   tests=conformance:msvcrt_state   # bytes compared as unsigned char; -1, 0 or 1
+msvcrt.dll strlen                                 tested   tests=conformance:msvcrt_state   # guest-common's
+msvcrt.dll strncmp                                tested   tests=conformance:msvcrt_state   # as strcmp, at most n bytes
+msvcrt.dll strrchr                                tested   tests=conformance:msvcrt_state   # as strchr, the last one

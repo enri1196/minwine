@@ -12,13 +12,14 @@
 //!   `_exit` ends the process without running it. Each entry runs once: a
 //!   function registered after `_cexit` runs at the next `exit`. The table
 //!   runs under `EXIT_LOCK1`, which is recursive, so an exit function may
-//!   register another, which then runs next. Flushing the streams is part
-//!   of `exit` and `_cexit` once msvcrt has streams (Task 08).
+//!   register another, which then runs next. `exit` and `_cexit` then
+//!   flush every stream; after `_exit` and `_amsg_exit` not even the
+//!   process detach does.
 //! - `_amsg_exit`: writes the runtime error's report to stderr and ends
 //!   the process with exit code 255, without the C termination, as
 //!   `_exit` does.
 
-use core::sync::atomic::{AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use guest_common::ptr;
 
@@ -36,6 +37,9 @@ const INITIAL: u64 = 32;
 /// between), so the many registrations of a big DLL stay amortized.
 const GROW_MIN: u64 = 32;
 const GROW_MAX: u64 = 512;
+
+/// Set by the exits that must not flush the streams.
+static NO_FLUSH: AtomicBool = AtomicBool::new(false);
 
 /// msvcrt's own `atexit`/`_onexit` table, `begin..end`.
 static ONEXIT_BEGIN: AtomicU64 = AtomicU64::new(0);
@@ -126,6 +130,18 @@ fn run_onexit_table() {
     lock::_unlock(EXIT_LOCK1);
 }
 
+/// Whether the process detach still flushes the streams.
+pub fn flush_at_detach() -> bool {
+    !NO_FLUSH.load(Ordering::Acquire)
+}
+
+/// The C termination of `exit` and `_cexit`: the exit functions, then
+/// every stream flushed.
+fn terminate() {
+    run_onexit_table();
+    crate::stdio::flush_all();
+}
+
 fn end(code: i32) -> ! {
     ExitProcess(code as u32);
     guest_common::rt::fail_fast(nt_types::NtStatus::INTERNAL_ERROR)
@@ -134,20 +150,21 @@ fn end(code: i32) -> ! {
 /// `void exit(int status)`
 #[unsafe(no_mangle)]
 pub extern "C" fn exit(status: i32) -> ! {
-    run_onexit_table();
+    terminate();
     end(status)
 }
 
 /// `void _exit(int status)`
 #[unsafe(no_mangle)]
 pub extern "C" fn _exit(status: i32) -> ! {
+    NO_FLUSH.store(true, Ordering::Release);
     end(status)
 }
 
 /// `void _cexit(void)`
 #[unsafe(no_mangle)]
 pub extern "C" fn _cexit() {
-    run_onexit_table();
+    terminate();
 }
 
 /// `void _c_exit(void)`
@@ -158,6 +175,7 @@ pub extern "C" fn _c_exit() {}
 /// app type: a GUI program's message box needs user32, which is M9.
 #[unsafe(no_mangle)]
 pub extern "C" fn _amsg_exit(rterrnum: i32) -> ! {
+    NO_FLUSH.store(true, Ordering::Release);
     let h = GetStdHandle(STD_ERROR_HANDLE);
     if h != 0 && h != u64::MAX {
         crt::rterr::report(rterrnum, |b| {

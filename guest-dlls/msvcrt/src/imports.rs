@@ -45,6 +45,7 @@ imports! { "minwine_ntdll", raw_ntdll;
     fn RtlDeleteCriticalSection(cs: u64) -> u32;
     fn RtlEnterCriticalSection(cs: u64) -> u32;
     fn RtlLeaveCriticalSection(cs: u64) -> u32;
+    fn RtlTryEnterCriticalSection(cs: u64) -> u8;
 }
 
 imports! { "minwine_kernelbase", raw_kernelbase;
@@ -62,4 +63,28 @@ imports! { "minwine_kernelbase", raw_kernelbase;
     fn FreeEnvironmentStringsW(block: u64) -> u32;
     fn WideCharToMultiByte(cp: u32, flags: u32, src: u64, n: i32, dst: u64, size: i32, default: u64, used: u64) -> i32;
     fn ExitProcess(code: u32) -> u32;
+    fn MultiByteToWideChar(cp: u32, flags: u32, src: u64, n: i32, dst: u64, size: i32) -> i32;
+    fn CreateFileW(name: u64, access: u32, share: u32, sa: u64, disposition: u32, flags: u32, template: u64) -> u64;
+    fn CloseHandle(h: u64) -> u32;
+    fn FlushFileBuffers(h: u64) -> u32;
+    fn ReadFile(h: u64, buffer: u64, n: u32, read: u64, ov: u64) -> u32;
+    fn SetFilePointerEx(h: u64, distance: i64, new_position: u64, method: u32) -> u32;
+    fn GetFileType(h: u64) -> u32;
+    fn GetFileInformationByHandle(h: u64, info: u64) -> u32;
+    fn DuplicateHandle(sp: u64, h: u64, tp: u64, target: u64, access: u32, inherit: u32, options: u32) -> u32;
+    fn GetCurrentProcess() -> u64;
+    fn DeleteFileW(name: u64) -> u32;
+    fn MoveFileExW(from: u64, to: u64, flags: u32) -> u32;
+    fn CreateDirectoryW(name: u64, sa: u64) -> u32;
+    fn RemoveDirectoryW(name: u64) -> u32;
+    fn SetCurrentDirectoryW(name: u64) -> u32;
+    fn GetCurrentDirectoryW(n: u32, buffer: u64) -> u32;
+    fn GetFullPathNameW(name: u64, n: u32, buffer: u64, file_part: u64) -> u32;
+    fn GetFileAttributesW(name: u64) -> u32;
+    fn GetFileAttributesExW(name: u64, level: u32, info: u64) -> u32;
+    fn SetFileAttributesW(name: u64, attributes: u32) -> u32;
+    fn SetFileTime(h: u64, creation: u64, access: u64, write: u64) -> u32;
+    fn GetSystemTimeAsFileTime(time: u64) -> ();
+    fn GetTempFileNameW(path: u64, prefix: u64, unique: u32, name: u64) -> u32;
+    fn SetEnvironmentVariableW(name: u64, value: u64) -> u32;
 }

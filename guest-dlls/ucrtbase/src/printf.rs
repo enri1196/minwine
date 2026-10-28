@@ -49,7 +49,12 @@ impl Env for GuestEnv {
 }
 
 fn config(options: u64) -> Config {
-    Config { options, mxcsr: crate::ptr::mxcsr(), count_output: COUNT_OUTPUT.load(Ordering::Relaxed) != 0 }
+    Config {
+        options,
+        mxcsr: crate::ptr::mxcsr(),
+        count_output: COUNT_OUTPUT.load(Ordering::Relaxed) != 0,
+        msvcrt_sizes: false,
+    }
 }
 
 /// Narrow output to a locked stream.

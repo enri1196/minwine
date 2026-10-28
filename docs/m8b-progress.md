@@ -151,27 +151,43 @@ has not put in M8b (see the conflicts below).
 
 | Case | Exit (expected 0) | First reached blocker | Class | Owner | Current result |
 |---|---|---|---|---|---|
-| corpus-7za | 2 | `msvcrt!__set_app_type` not implemented; user32, oleaut32, advapi32 unavailable | import, DLL | Task 07-08; scope | fail |
+| corpus-7za | 2 | `advapi32!OpenProcessToken` not implemented; user32, oleaut32, advapi32 unavailable (Task 05: `__set_app_type`; Task 08: `msvcrt!memset`) | DLL | scope | fail |
 | corpus-b3sum | 1 | `vcruntime140.dll` not found | DLL | Task 12 | fail |
 | corpus-bat | 1 | `combase.dll` not found; userenv, shell32 unavailable | DLL | scope | fail |
-| corpus-busybox | 2 | `msvcrt.dll` unavailable; advapi32, bcrypt, secur32, user32, ws2_32 unavailable | DLL | Task 07-08; scope | fail |
+| corpus-busybox | 2 | `advapi32!CryptAcquireContextA` not implemented; advapi32, bcrypt, secur32, user32, ws2_32 unavailable (Task 05: `msvcrt.dll` unavailable; Task 08: `msvcrt!strcmp`) | DLL | scope | fail |
 | corpus-curl | 1 | `normaliz.dll` not found; ws2_32, secur32 unavailable | DLL | scope | fail |
 | corpus-fd | 1 | `combase.dll` not found; advapi32, shell32 unavailable | DLL | scope | fail |
 | corpus-glslang | 1 | `msvcp140.dll` not found | DLL | Task 13-14 | fail |
 | corpus-gojq | 2 | `bcryptprimitives.dll` not found (Go runtime panics before its heap) | DLL | scope | fail |
 | corpus-hexyl | 1 | `vcruntime140.dll` not found | DLL | Task 12 | fail |
 | corpus-jq | 2 | `ucrtbase!rand_s` not implemented; shlwapi unavailable | import | Task 19 | fail |
-| corpus-lua54 | 2 | `msvcrt.dll` unavailable; `msvcrt!strlen` not implemented | import, DLL | Task 07-08 | fail |
-| corpus-lz4 | 2 | `msvcrt!_initterm` not implemented | import | Task 07 | fail |
+| corpus-lua54 | 2 | `msvcrt!_time64` not implemented (Task 05: `msvcrt.dll` unavailable; Task 08: `msvcrt!strlen`) | import | Task 18 (time) | fail |
+| corpus-lz4 | 2 | `msvcrt!clock` not implemented (Task 05: `_initterm`; Task 07: `__C_specific_handler`; Task 08: `msvcrt!strlen`) | import | Task 18 (time; `clock` is not named there, else Task 19) | fail |
 | corpus-nasm | 2 | `ucrtbase!_time64` not implemented | import | Task 18 | fail |
 | corpus-ninja | 9 | unhandled SIGSEGV, fault address 0, fast fail (`0xC0000409`) | crash | Task 19 (investigate) | fail |
 | corpus-python | 66 | app-local `vcruntime140.dll` DllMain failed during process init; version, ws2_32, bcrypt, advapi32 unavailable | behaviour, DLL | Task 14, scope | fail |
 | corpus-rg | 1 | `bcryptprimitives.dll` not found | DLL | scope | fail |
 | corpus-sqlite3 | 9 | unhandled SIGSEGV, fault address 0, fast fail (`0xC0000409`) | crash | Task 19 (investigate) | fail |
 | corpus-xz | 2 | `ucrtbase!setlocale` not implemented | import | Task 18 | fail |
-| corpus-zstd | 2 | `msvcrt!__set_app_type` not implemented | import | Task 07-08 | fail |
+| corpus-zstd | 2 | `msvcrt!_beginthreadex` not implemented (Task 05: `__set_app_type`; Task 07: `__C_specific_handler`; Task 08: `msvcrt!strlen`) | import | Task 19 | fail |
 
 Each failure's raw stderr is `target/conformance/<case>/stderr`.
+
+Rerun after Task 08 (2026-10-28, `cargo xtask conformance --corpus`, msvcrt
+shipped and installed by the prefix): 0 of 19 pass. The five msvcrt rows above
+are updated (the earlier blocker is in parentheses); the other 14 rows reached
+the same blocker as before. The msvcrt programs now get through startup and
+stop at the first string or memory function our msvcrt does not export yet.
+
+Rerun after the Task 08 follow-up (2026-10-28, `cargo xtask conformance
+--corpus`): 0 of 19 pass. msvcrt now exports the stateless string and memory
+functions the corpus reached: `strlen`, `strcmp`, `memset` (asked for), then
+`strncmp`, `memcpy`, `strchr`, `strrchr` and `memmove`, each the first blocker
+of a case in turn. The five msvcrt rows above are updated (the Task 08 blocker
+is in parentheses): 7za and busybox now stop in advapi32 (scope), lua54 at
+`_time64` and lz4 at `clock` (time), zstd at `_beginthreadex` (Task 19). No
+case stops at a stateless string or memory function. The other 14 rows reached
+the same blocker as before.
 
 ### Scope conflicts to take to the user (Task 19)
 
@@ -220,3 +236,18 @@ Moving any of these into M8b is a plan decision, so none is implemented here.
 - Cases: `msvcrt_state` extended and re-recorded with the oracle, new `msvcrt_threads` (oracle), `msvcrt_selfcheck` gains `realloc`'s ENOMEM (D49). All pass, 20 repeats each.
 - Open: D120 (proposed) adds `ref msvcrt.dll _onexit` to `api/scope.txt`, because mingw's x64 import library omits `_onexit`, which the corpus imports. The D115 probe measured ucrtbase, not msvcrt. The pinned Wine's msvcrt allocates from its own heap. See `docs/m8b-msvcrt-subset.md`, "Heap ownership".
 - Corpus by name (not a criterion): lz4 now passes `_initterm` and stops at `__C_specific_handler`, as zstd does; lua54 stops at `strlen`.
+
+## Task 08 — msvcrt FILE, descriptors, legacy formatting (implemented)
+
+- Added: descriptors over HANDLEs (heap table, no fixed limit), the file system by name, streams in the public 48-byte `FILE` with `_iob`/`__iob_func` and the legacy `getc` macro's fields, `sprintf`/`fprintf`/`sscanf` as assembly thunks (D103) with `vfprintf`/`_vsnprintf`/`_vscprintf`, `_environ`/`getenv`/`_putenv`, flush at `exit`/`_cexit`/detach. `crt::scanf` is new; `crt::printf` spells msvcrt's `1.#INF` family. D121 records the choices.
+- msvcrt.dll left `docs/known-dlls.txt`; the prefix installs it, so a plain `minwine run` loads it.
+- Cases: `msvcrt_stdio`, `msvcrt_varargs`, `msvcrt_legacy_float` (oracle), each `ok (20 runs)`.
+- Corpus: still 0 of 19; the msvcrt programs stop at `strlen`, `strcmp` or `memset` (ledger above).
+
+## Task 08 follow-up — strings, `tmpfile`'s place, exit flushing (user's decisions of 2026-10-28)
+
+- msvcrt exports `strlen`, `strcmp`, `memset`, and, as the corpus reached them, `strncmp`, `memcpy`, `strchr`, `strrchr`, `memmove` (Task 07's stateless strings/memory). `msvcrt_state` covers them (oracle).
+- `tmpfile` makes its file in the root directory of the current drive (Microsoft), deleted on close; `msvcrt_selfcheck` checks the place (D49: the pinned Wine uses the temporary directory).
+- `_exit` and `_amsg_exit` flush nothing, also not at detach; the detach writes only what a stream still holds. New cases: `msvcrt_flush_detach` (oracle), `msvcrt_noflush_exit` and `msvcrt_noflush_amsg` (D49: the pinned Wine's detach flushes after `_exit`).
+- D121 updated. Corpus: 0 of 19; the msvcrt programs now stop at advapi32 (7za, busybox), `_time64` (lua54), `clock` (lz4) and `_beginthreadex` (zstd).
+

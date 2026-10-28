@@ -1,0 +1,7 @@
+# M8b Task 08 (D103, D119): msvcrt's variadic thunks (sprintf, fprintf,
+# sscanf) with mixed integer and floating arguments, more arguments than
+# register slots and callee-saved registers kept, and the va_list entry
+# points vfprintf, _vsnprintf and _vscprintf
+# (tests/guest-progs/msvcrt_varargs.c).
+exe = msvcrt_varargs.exe
+since = M8

@@ -1,8 +1,12 @@
 ; Exports of our msvcrt.dll (D107, D115, D118, D119). Source of truth for the
 ; coverage report; every direct export needs an entry in api/status.txt.
-; Only the Task 07 names exist so far (startup, exit, allocation, errno and
-; the Task 07 data of docs/m8b-msvcrt-subset.md, D119); every other msvcrt
-; import of a program binds to the loader's fail-closed thunk.
+; The Task 07 and 08 names of docs/m8b-msvcrt-subset.md (D119): startup,
+; exit, allocation, errno, descriptors, files, streams, printf and scanf,
+; the environment and their data, and the stateless strings and memory.
+; Every other msvcrt import of a program binds to the loader's fail-closed
+; thunk. fprintf, sprintf and sscanf are the variadic entry thunks of
+; src/ptr.rs, exported by their .drectve; `name = name` exports one of
+; guest-common's assembly intrinsics (D103), as in ucrtbase.
 LIBRARY msvcrt.dll
 EXPORTS
 __argv DATA
@@ -10,23 +14,99 @@ __dllonexit
 __doserrno
 __getmainargs
 __initenv DATA
+__iob_func
 __lconv_init
 __mb_cur_max DATA
 __set_app_type
+_access
 _acmdln DATA
 _amsg_exit
 _c_exit
 _cexit
+_chdir
+_chmod
+_close
 _commode DATA
+_creat
+_dup
+_dup2
+_environ DATA
 _errno
 _exit
+_fdopen
+_filbuf
+_filelengthi64
+_fileno
+_fmode DATA
+_fstat64
+_fullpath
+_get_osfhandle
+_getcwd
 _initterm
+_iob DATA
+_isatty
 _lock
+_lseeki64
+_mkdir
 _onexit
+_open
+_open_osfhandle
+_putenv
+_read
+_rmdir
+_setmode
+_stat64
+_telli64
+_umask
+_unlink
 _unlock
+_utime64
+_vscprintf
+_vsnprintf
+_write
 atexit
 calloc
+clearerr
 exit
+fclose
+feof
+ferror
+fflush
+fgetc
+fgetpos
+fgets
+fopen
+fprintf
+fputc
+fputs
+fread
 free
+freopen
+fseek
+fsetpos
+ftell
+fwrite
+getc
+getchar
+getenv
 malloc
+memcpy = memcpy
+memmove = memmove
+memset = memset
+putc
+putchar
 realloc
+remove
+rename
+setbuf
+setvbuf
+sprintf
+sscanf
+strchr
+strcmp
+strlen = strlen
+strncmp
+strrchr
+tmpfile
+ungetc
+vfprintf

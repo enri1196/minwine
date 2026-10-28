@@ -549,7 +549,7 @@ Remaining prerequisites/failures:
 Finished: 2026-10-28. Every Done-when item and the validation contract pass (commits `a4ba03f`,
 `542d86b`, `d2fb92f`). D120 approved and D115 reworded, as above.
 
-## Task 08 [TODO] — Implement msvcrt FILE, descriptors, and legacy formatting
+## Task 08 [DONE] — Implement msvcrt FILE, descriptors, and legacy formatting
 
 **Dependencies:** Task 07. **Primary files:** `guest-dlls/msvcrt/`,
 `crates/crt/src/printf.rs`, `crates/crt/src/float.rs`,
@@ -577,6 +577,135 @@ Rerun affected corpus cases and update, rather than erase, the blocker ledger.
 **Done when:** layout/stdio/variadic cases and the validation contract pass;
 the import subset is accurately tracked. Remaining math or kernel blockers
 belong to later tasks and must not be hidden behind success stubs.
+
+Execution record
+Agent/session: Claude Code subagent (two sittings: the second resumed the kept worktree after a usage pause).
+Started: 2026-10-28
+Decision: D121 (Task 08's choices within D119; recorded, open to the user's review); D120's `ref` rule gains
+`ref msvcrt.dll tmpfile` (lua54.dll imports it; mingw's import library leaves it out).
+Changed files: `crates/crt/src/{lib.rs,float.rs,printf.rs}`, new `crates/crt/src/scanf.rs`;
+`crates/nt-layer/src/{lib.rs,tests.rs,tests/m4.rs}` (read-only attribute at creation); `crates/cli/src/prefix.rs`
+(installs msvcrt.dll); `docs/known-dlls.txt` (msvcrt.dll removed); `guest-dlls/msvcrt/{exports.def,src/lib.rs,
+src/errno.rs,src/exit.rs,src/imports.rs,src/startup.rs}`, new `guest-dlls/msvcrt/src/{ptr.rs,lowio.rs,files.rs,
+stdio.rs,printf.rs}`; `guest-dlls/ucrtbase/src/printf.rs` (new `Config` field, value false);
+`tests/guest-progs/msvcrt_state.def` (all msvcrt exports), new `tests/guest-progs/{msvcrt_stdio.c,msvcrt_varargs.c,
+msvcrt_legacy_float.c}` and `tests/conformance/{msvcrt_stdio,msvcrt_varargs,msvcrt_legacy_float}/` (case.txt,
+expected/ from the oracle); `api/{status.txt,scope.txt,STATUS.md}`; `docs/{decisions.md,m8b-msvcrt-subset.md,
+m8b-progress.md,m8b-implementation-tasks.md}`.
+What was built:
+- Descriptors (`lowio.rs`): a process-heap table grown on demand under its lock, lowest free fd, fds 0 to 2 from
+  `GetStdHandle`; text translation; `_open`, `_creat`, `_read`, `_write`, `_close`, `_lseeki64`, `_telli64`,
+  `_filelengthi64`, `_dup`, `_dup2`, `_setmode`, `_isatty`, `_umask`, `_get_osfhandle`, `_open_osfhandle`,
+  `_fstat64`; data `_fmode` (`_O_TEXT`).
+- File system (`files.rs`): `_stat64`, `_utime64`, `_access`, `_chmod`, `_unlink`, `remove`, `rename`, `_mkdir`,
+  `_rmdir`, `_chdir`, `_getcwd`, `_fullpath`.
+- Streams (`stdio.rs`): `_iob` (`FILE[3]`, 48-byte stride) and `__iob_func`; buffer state in `_ptr`/`_cnt`/`_base`/
+  `_bufsiz`/`_flag` so the legacy `getc` macro and `_filbuf` work; per-stream critical section beside the `FILE`
+  (static for `_iob`, a heap block `{state, FILE}` otherwise); a list of open heap streams with no fixed limit;
+  `fopen`, `fclose`, `freopen`, `_fdopen`, `_fileno`, `tmpfile`, `fread`, `fwrite`, `fgets`, `fputs`, `fputc`,
+  `putc`, `fgetc`, `getc`, `getchar`, `putchar`, `ungetc`, `fflush`, `feof`, `ferror`, `clearerr`, `fseek`, `ftell`,
+  `fgetpos`, `fsetpos`, `setvbuf`, `setbuf`; flush at `exit`, `_cexit` and process detach (not after `_exit` or
+  `_amsg_exit`; a held lock is skipped at detach).
+- Formatting (`printf.rs`, `ptr.rs`): `fprintf`, `sprintf`, `sscanf` as `global_asm!` thunks (spill RCX, RDX, R8,
+  R9 to the home area, `lea r8, [rsp + 64]` is the first variadic slot, 16-byte aligned call, no callee-saved
+  register touched, SEH unwind info, `.drectve` export); `vfprintf`, `_vsnprintf`, `_vscprintf`. Options: legacy
+  msvcrt spellings, three-digit exponents, ties away, `%n` on, `hh` as `h`.
+- Environment (`startup.rs`): data `_environ`, `getenv`, `_putenv` (msvcrt's copy and the OS environment).
+- `crt::scanf` (new, host-tested) and `crt::float::legacy_nonfinite` (`1.#INF00`, `1.#J`, `1.#QNAN0`, `-1.#IND00`).
+Commands, exit codes, and decisive output:
+- `cargo xtask oracle msvcrt_stdio msvcrt_varargs msvcrt_legacy_float` (wine-11.20): 0, all three `exit 0`; a second
+  run gave identical goldens. Earlier probes under the oracle settled the field values, flags and errno codes.
+- `cargo fmt --all -- --check`: 0. `cargo fmt --manifest-path guest-dlls/Cargo.toml --all -- --check`: 0.
+- `cargo clippy --workspace --all-targets -- -D warnings`: 0. Guest `cargo clippy -p msvcrt -p ucrtbase -- -D warnings`: 0.
+- `cargo test --workspace`: 0 (522 passed, 0 failed; new: `crt::scanf::tests` (4), `crt::float` legacy spellings,
+  `crt::printf` msvcrt spellings and sizes, `nt_layer` `a_new_file_can_be_created_read_only`).
+- `cargo xtask guest-dlls`: 0, `copied 5 DLLs`; msvcrt ImageBase 0x3FF805000000. `cargo xtask check-guest-binaries`: 0,
+  `ok`. `cargo xtask check-guest-unsafe`: 0, `ok`. `cargo xtask guest-progs`: 0.
+- `cargo xtask conformance`: 0, 35 `ok` (the M8 cases are skipped as before, now 30 with the three new ones).
+- `cargo xtask conformance msvcrt_state msvcrt_selfcheck msvcrt_threads msvcrt_stdio msvcrt_varargs
+  msvcrt_legacy_float crt_hello crt_selfcheck crt_strings m8b_k32 m8b_selfcheck`: 0, all `ok`.
+- `cargo xtask conformance --repeat 20 msvcrt_stdio msvcrt_varargs msvcrt_legacy_float msvcrt_state msvcrt_selfcheck
+  msvcrt_threads`: 0, each `ok (20 runs)`.
+- `cargo xtask api-status --write`: 0. `cargo xtask api-status --strict`: 0, `ok`. `cargo xtask ci`: 0.
+- Plain `minwine run --prefix <new dir> msvcrt_legacy_float.exe` (no `--system32`): exit 0, and the prefix's
+  System32 now holds msvcrt.dll.
+- Informational, not a criterion: `cargo xtask conformance --corpus`: 0 of 19. lz4, zstd and lua54 stop at
+  `msvcrt!strlen`, busybox at `msvcrt!strcmp`, 7za at `msvcrt!memset`; the other 14 reach the blocker the ledger
+  already had (`docs/m8b-progress.md`, updated).
+Evidence directory: none kept (probes and logs in the session scratchpad).
+Remaining prerequisites/failures:
+- Corpus-imported names of these groups not built, with their owner: `_pipe` (kernelbase has no `CreatePipe`),
+  `_popen`, `_pclose`, `_spawnve`, `system`, `_getch`, `_getche`, `tmpnam`, `_mktemp`, `perror` (needs `strerror`):
+  Task 19 (Task 18 for `strerror`'s text). The string and memory exports (`strlen`, `strcmp`, `memset` and the
+  rest) are the corpus's first blockers now; Task 07's text mentions "stateless strings/memory" but did not build
+  them, so their owner (Task 19 or a Task 07 follow-up) is for the user to confirm.
+- Not observed on Windows, so left as the oracle shows and kept out of goldens: digits past the 17th significant
+  one (exact here), `%-Nf` of an infinity (Wine drops the zeros), `_IOSETVBUF` (set here as Microsoft's CRT does;
+  masked in the golden), `tmpfile`'s directory (D121), `_fstat64`'s `st_dev`.
+- Partial in `api/status.txt`: the printf family and `sscanf` (above), `tmpfile`, `ftell` (a lone LF in a text-mode
+  file), `_setmode` (no Unicode modes), `_fstat64`/`_stat64` (unobserved fields).
+Finished: 2026-10-28. Every Done-when item and the validation contract pass; D121 awaits the user's review.
+
+Execution record
+Agent/session: Claude Code subagent, Task 08 follow-up (the user's decisions of 2026-10-28 on D121).
+Started: 2026-10-28
+Decision: D121 updated: the stateless string exports, `tmpfile` in the root directory of the current drive
+(Microsoft Learn, "tmpfile") and the exit-path flushing (Microsoft Learn, "exit, _Exit, _exit, quick_exit"), decided
+by the user on 2026-10-28; the Windows-unobserved behaviours listed and labelled.
+Changed files: `guest-dlls/msvcrt/{exports.def,src/lib.rs,src/stdio.rs,src/files.rs,src/imports.rs}`, new
+`guest-dlls/msvcrt/src/string.rs`; `tests/guest-progs/{msvcrt_state.c,msvcrt_state.def,msvcrt_selfcheck.c}`, new
+`tests/guest-progs/{msvcrt_exitflush.c,crt_exitwatch.c}`; `tests/conformance/msvcrt_state/expected/stdout` (oracle),
+`tests/conformance/msvcrt_selfcheck/case.txt`, new `tests/conformance/{msvcrt_flush_detach,msvcrt_noflush_exit,
+msvcrt_noflush_amsg}/` (the first with oracle goldens); `api/{status.txt,scope.txt,STATUS.md}`; `docs/{decisions.md,
+m8b-msvcrt-subset.md,m8b-progress.md,m8b-implementation-tasks.md}`.
+What changed:
+- Strings and memory: msvcrt exports `strlen`, `strcmp`, `memset` (asked for), then, each the first blocker a corpus
+  case reached in turn, `strncmp`, `memcpy`, `strchr` (round 2), `strrchr`, `memmove` (round 3). `memcpy`, `memmove`,
+  `memset`, `strlen` are guest-common's assembly through `exports.def` aliases (as ucrtbase); `strcmp`, `strncmp`,
+  `strchr`, `strrchr` are thin wrappers in `string.rs`. `msvcrt_state` gained their checks (signs of equal, less,
+  greater and bytes above 0x7F, `strncmp` bounds, the terminator for `strchr`/`strrchr`, `memset`'s byte conversion
+  and result, overlapping `memmove`), re-recorded with the oracle; all eight are `tested`.
+- `tmpfile`: a unique name (`GetTempFileNameW`) in the root of the current directory's drive (`X:\`, or
+  `\\server\share\`), opened `w+b` with delete-on-close; NULL with errno when that fails (the half-made file is
+  deleted). `msvcrt_stdio` does not show the path and was unaffected. `msvcrt_selfcheck` (D49) checks the place with
+  `GetFinalPathNameByHandleA`, that the file exists while open and is gone after `fclose`; under the pinned Wine that
+  check fails (Wine uses the temporary directory), as expected.
+- Flushing: `exit`/`_cexit` flush every stream (unchanged); `_exit`/`_amsg_exit` flush nothing, also not at detach
+  (unchanged); the detach now writes only streams that still hold bytes, so after `exit` it writes nothing. A probe
+  under the pinned Wine showed its detach writes buffered bytes after `_exit` and `_amsg_exit`, unlike Microsoft's
+  documentation, so those are self-checks: `msvcrt_noflush_exit`, `msvcrt_noflush_amsg` (`oracle = no`), with
+  `msvcrt_flush_detach` (oracle; `ExitProcess` gets the bytes) as the control that the watcher DLL `crt_exitwatch.dll`
+  is detached after msvcrt. Under Wine the two self-checks fail with "holds 8 bytes", as expected. `msvcrt_stdio` and
+  `msvcrt_threads` end with `exit` and still match their goldens.
+Commands, exit codes, and decisive output:
+- `cargo xtask oracle msvcrt_state msvcrt_threads msvcrt_stdio msvcrt_varargs msvcrt_legacy_float msvcrt_flush_detach`
+  (wine-11.20): 0; exits 255, 7, 0, 0, 0, 0. Only `msvcrt_state`'s stdout changed (the 29 new string lines).
+- `cargo fmt --all -- --check`: 0. `cargo fmt --manifest-path guest-dlls/Cargo.toml --all -- --check`: 0.
+- `cargo clippy --workspace --all-targets -- -D warnings`: 0. `cargo clippy --manifest-path guest-dlls/Cargo.toml -p
+  msvcrt -- -D warnings`: 0.
+- `cargo test --workspace`: 0 (522 passed, 0 failed).
+- `cargo xtask guest-dlls`: 0, `copied 5 DLLs`. `cargo xtask check-guest-binaries`: 0, `ok`. `cargo xtask
+  check-guest-unsafe`: 0, `ok`. `cargo xtask guest-progs`: 0 (66 built).
+- `cargo xtask conformance`: 0, 35 `ok` (M8 cases skipped as before).
+- `cargo xtask conformance msvcrt_state msvcrt_selfcheck msvcrt_threads msvcrt_stdio msvcrt_varargs msvcrt_legacy_float
+  msvcrt_flush_detach msvcrt_noflush_exit msvcrt_noflush_amsg crt_hello crt_selfcheck crt_strings m8b_k32
+  m8b_selfcheck`: 0, all `ok`.
+- `cargo xtask conformance --repeat 20` over the nine msvcrt cases: 0, each `ok (20 runs)`.
+- `cargo xtask api-status --write`: 0. `cargo xtask api-status --strict`: 0, `ok` (core tier 1345 tested, 505
+  implemented, 181 partial, 8 stub). `cargo xtask ci`: 0.
+- Informational, not a criterion: `cargo xtask conformance --corpus`: exit 1, 0 of 19 pass. 7za stops at
+  `advapi32!OpenProcessToken` and busybox at `advapi32!CryptAcquireContextA` (scope), lua54 at `msvcrt!_time64` and
+  lz4 at `msvcrt!clock` (Task 18, time), zstd at `msvcrt!_beginthreadex` (Task 19); the other 14 as before
+  (`docs/m8b-progress.md`, ledger updated in place).
+Evidence directory: none kept (logs and Wine probes in the session scratchpad).
+Remaining prerequisites/failures:
+- Not Wine-matched and not observed on Windows, so outside every golden (D121): `%-12f`/`%-12e` of an infinity keeps
+  its zeros (Wine drops them); `setvbuf` sets `_IOSETVBUF` (Wine does not; masked). Wine-matched but Windows
+  unobserved: digits past the 17th significant one; `_fstat64`'s `st_dev`.
+- Seen in a probe, not changed: `_fstat64` of a pipe gives `st_mode` 0x11b6 here (`_S_IFIFO` plus read/write bits);
+  the pinned Wine gives 0x1000. No golden prints it.
+- `clock`'s owner is not named in Task 18's text (it names `_time64`); the ledger says Task 18, else Task 19.
+Finished: 2026-10-28. Every Done-when item and the validation contract still pass.
 
 ## Task 09 [TODO] — Freeze the math surface, exact-operation boundary, and test harness
 

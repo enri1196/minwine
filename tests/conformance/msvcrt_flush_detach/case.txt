@@ -1,0 +1,10 @@
+# M8b Task 08 (D121): a process that ends with ExitProcess, without exit
+# or _cexit, still gets its buffered stream bytes: msvcrt's process detach
+# writes them as a fallback (tests/guest-progs/msvcrt_exitflush.c). The
+# watcher DLL, detached after msvcrt, checks the file and gives the exit
+# code; this case also shows that it is detached after msvcrt, which the
+# msvcrt_noflush_* self-checks rely on.
+exe = msvcrt_exitflush.exe
+args = ExitProcess
+files = crt_exitwatch.dll
+since = M8

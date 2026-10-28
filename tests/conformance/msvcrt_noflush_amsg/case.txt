@@ -1,0 +1,11 @@
+# M8b Task 08 (D118, D121): _amsg_exit ends the process as _exit does,
+# without flushing the streams; the pinned Wine's detach writes them, so
+# the program checks itself through its watcher DLL, which also replaces
+# the exit code 255 with the number of failures
+# (tests/guest-progs/msvcrt_exitflush.c, crt_exitwatch.c). No goldens: it
+# must exit 0 (D49).
+exe = msvcrt_exitflush.exe
+args = _amsg_exit
+files = crt_exitwatch.dll
+since = M8
+oracle = no
