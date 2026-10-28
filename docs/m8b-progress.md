@@ -191,3 +191,8 @@ Moving any of these into M8b is a plan decision, so none is implemented here.
 - `ReadFileEx`, `WriteFileEx`, `AddDllDirectory`: M4 gaps, fixed in M8b Task 19.
 - `EnumSystemLocalesW`: moves to M8, as a documented partial subset (Task 18; scope change applied in Task 21).
 - `FindFirstStreamW`, `FindNextStreamW`, `CancelIoEx`: stay `wontfix`. A corpus case that calls one stays red and reopens D114.
+
+## Task 06 — msvcrt state, ABI and export subset (in progress)
+
+- Draft: `docs/m8b-msvcrt-subset.md` (192 corpus-imported exports; FILE layout verified; probe in `target/m8b/probe/`).
+- Open: heap ownership. Windows-observed behaviour is the process heap (probe under the oracle Wine), which conflicts with D107 "its own heap". Waiting for the user to choose (option A recommended).

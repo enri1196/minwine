@@ -382,7 +382,7 @@ and an actual minwine baseline result. Product failures are expected here and
 remain open in the ledger. Harness errors, unstable goldens, and missing eligible
 cases must be resolved before this task is done.
 
-## Task 06 [TODO] — Specify msvcrt state, public ABI, and the exact export subset
+## Task 06 [PROGRESS] — Specify msvcrt state, public ABI, and the exact export subset
 
 **Dependencies:** Task 05. **Primary files:** `docs/decisions.md`,
 `docs/abi.md`, `api/scope.txt`; inspect UCRT state modules and `guest-build`.
