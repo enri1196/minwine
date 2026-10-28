@@ -63,3 +63,28 @@ between D107's "own heap" and this behaviour. Options:
   exit tables, locale) but allocates from the process heap, as Windows does.
 - **B:** a separate msvcrt heap. This is not Windows behaviour and would be a
   documented deviation, which the plan does not allow without a D49 case.
+
+## Classification of the 14 names the header check left unknown
+
+The header scan could not classify these. Each is classified here from its use
+in the corpus binaries (`target/m8b/imports/msvcrt-users.txt`) and from the
+export pattern in this repository (a data export is declared `NAME DATA` in
+`exports.def`, as `KiUserInvertedFunctionTable` is in ntdll).
+
+| Name | Kind | Imported by | Requirement | Owner |
+|---|---|---|---|---|
+| `__getmainargs` | function | 7za, busybox, lua54, lz4, zstd | Returns `argc`, `argv`, `envp` from the process arguments and environment; `doWildCard` is accepted, wildcard expansion is Task 19 | Task 07 |
+| `__initenv` | data (`char **`) | 7za, busybox, lua54, lz4, zstd | Startup stores the environment pointer here | Task 07 |
+| `_commode` | data (`int`) | 7za, busybox, zstd | Default commit mode, 0 | Task 07 |
+| `__set_app_type` | function | 7za, busybox, lua54, lz4, zstd | Stores the application type (console) | Task 07 |
+| `__dllonexit` | function | 7za, lua54 | Registers DLL exit handlers; returns the handler or NULL | Task 07 |
+| `__lconv_init` | function | lua54, lz4 | Initialises the `lconv` structure used by `localeconv` (D107 locales) | Task 18 (locale) with Task 07 |
+| `_amsg_exit` | function | busybox, lua54, lz4, zstd | Writes a runtime error and terminates with the given code | Task 07 |
+| `_lock`, `_unlock` | functions | lua54, lz4, zstd | Lock table indexed by lock number, one mutex per index | Task 07 |
+| `_iob` | data (`FILE[3]`) | 7za | Standard streams, 48-byte `FILE` stride | Task 08 (needs FILE) |
+| `__CxxFrameHandler`, `_CxxThrowException`, `?terminate@@YAXXZ`, `??1type_info@@UEAA@XZ` | functions | 7za | C++ exception support, the FH3 path of Task 13 and 14 | Task 14 |
+
+Four of these (`__CxxFrameHandler`, `_CxxThrowException`, `?terminate`,
+`??1type_info`) belong to the C++ exception ABI in Tasks 13 and 14, not to the
+C runtime startup in Task 07. Until then they are not exported by our msvcrt, so
+a call to them fails closed.
