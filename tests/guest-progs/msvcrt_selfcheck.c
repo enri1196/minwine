@@ -2,16 +2,15 @@
 // link: msvcrt_state
 // cflags: -ffreestanding -fno-builtin
 //
-// M8b Task 07 (D118): what the pinned Wine (11.20) does not do as Windows
+// M8b Task 07 (D118, D119): what the pinned Wine (11.20) does not do as Windows
 // does, checked by the program itself (D49).
-// - __dllonexit on a table in the process heap. Windows' msvcrt allocates
-//   from the process heap (D115), so a DLL's exit table is a process-heap
-//   block: each registration returns the function and appends it at *end,
-//   growing the block (which may move *begin) as needed, starting from
-//   the empty table (begin == end) a DLL's startup code makes. The pinned
-//   Wine's msvcrt refuses a process-heap block it did not allocate itself
-//   (NULL) and, once it grows its own block, that block is no longer one
-//   HeapSize finds in the process heap.
+// - __dllonexit on a table from msvcrt's malloc: each registration returns
+//   the function and appends it at *end, growing the block (which may move
+//   *begin) as needed, starting from the empty table (begin == end) a DLL's
+//   startup code makes. Where msvcrt's blocks live is not checked (D115).
+// - realloc's failure sets errno to ENOMEM ("realloc", Microsoft Learn:
+//   "realloc sets errno to ENOMEM if the memory allocation fails"), and
+//   leaves the block; the pinned Wine's msvcrt leaves errno alone.
 // It prints "FAIL <check>" for each check that does not hold and exits with
 // the number of failures.
 
@@ -19,6 +18,10 @@
 
 typedef int(__cdecl *onexit_t)(void);
 __declspec(dllimport) onexit_t __cdecl __dllonexit(onexit_t, onexit_t **, onexit_t **);
+__declspec(dllimport) int *__cdecl _errno(void);
+// malloc, realloc and free come from <windows.h>'s <stdlib.h>.
+
+#define ENOMEM 12
 
 static int failures;
 
@@ -39,8 +42,7 @@ static onexit_t const funcs[3] = {f0, f1, f2};
 #define COUNT 100
 
 static void dllonexit(void) {
-    HANDLE heap = GetProcessHeap();
-    onexit_t *table = HeapAlloc(heap, 0, 4 * sizeof(onexit_t));
+    onexit_t *table = malloc(4 * sizeof(onexit_t));
     expect("table allocated", table != 0);
     table[0] = 0;
     onexit_t *begin = table, *end = table;
@@ -55,18 +57,27 @@ static void dllonexit(void) {
     for (int i = 1; i < COUNT; i++)
         order &= begin[i] == funcs[i % 3];
     expect("entries in registration order", order);
-    SIZE_T size = HeapSize(heap, 0, begin);
-    expect("the grown table is a process-heap block that holds them",
-           size != (SIZE_T)-1 && size >= COUNT * sizeof(onexit_t));
 
     onexit_t *b = begin, *e = begin - 1;
     expect("end before begin returns NULL", __dllonexit(f2, &b, &e) == 0);
     expect("end before begin leaves the table", b == begin && e == begin - 1);
-    expect("table freed", HeapFree(heap, 0, begin));
+    free(begin);
+}
+
+static void realloc_failure(void) {
+    char *p = malloc(16);
+    expect("block allocated", p != 0);
+    p[0] = 'x';
+    *_errno() = 0;
+    expect("realloc to a huge size fails", realloc(p, 0x7fffffffffff0000ull) == 0);
+    expect("realloc failure sets ENOMEM", *_errno() == ENOMEM);
+    expect("realloc failure leaves the block", p[0] == 'x');
+    free(p);
 }
 
 void entry(void) {
     dllonexit();
+    realloc_failure();
     out(failures ? "failures\n" : "all checks passed\n");
     ExitProcess(failures);
 }

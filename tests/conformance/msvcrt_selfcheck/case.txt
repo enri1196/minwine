@@ -1,7 +1,8 @@
-# M8b Task 07 (D118): __dllonexit registering into a process-heap table,
-# from empty through growth, which is Windows behaviour (D115) that the
-# pinned Wine's msvcrt does not reproduce. Checked by the program itself
-# (tests/guest-progs/msvcrt_selfcheck.c). No goldens: it must exit 0 (D49).
+# M8b Task 07 (D118, D119): __dllonexit registering into a table from
+# malloc, from empty through growth, and realloc's failure setting
+# ENOMEM, which the pinned Wine's msvcrt does not reproduce. Checked by
+# the program itself (tests/guest-progs/msvcrt_selfcheck.c). No goldens:
+# it must exit 0 (D49).
 exe = msvcrt_selfcheck.exe
 since = M8
 oracle = no
