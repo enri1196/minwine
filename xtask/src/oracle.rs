@@ -34,7 +34,10 @@
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::Duration;
 
+use crate::conformance::CASE_TIMEOUT;
+use crate::corpus::{self, Source};
 use crate::util::{self, Result, data_lines};
 
 /// The oracle's Wine, as printed by `wine --version` (D17). Changing it
@@ -53,13 +56,49 @@ pub struct Case {
     pub compare: Vec<String>,
     /// False for a self-checking case with no goldens (D49).
     pub oracle: bool,
-    /// More files of `target/guest-progs` that go next to the exe in
-    /// `C:\app` (test DLLs).
+    /// More files of the source that go next to the exe in `C:\app` (test
+    /// DLLs, corpus companions), at their own relative paths.
     pub files: Vec<String>,
+    /// Where `exe` and `files` come from.
+    pub source: Source,
+    /// Fixtures copied into the work directory before the run, as (path
+    /// under the case directory, path under the work directory).
+    pub inputs: Vec<(String, String)>,
+    /// The longest the run may take (`timeout-seconds`).
+    pub timeout: Duration,
 }
 
 /// What `compare` may name.
 pub const OUTPUTS: [&str; 3] = ["exit", "stdout", "stderr"];
+
+/// The largest `timeout-seconds` a case may ask for.
+const MAX_TIMEOUT_SECS: u64 = 3600;
+
+/// The value of an `arg = ...` line, as one argument. Unquoted text is taken
+/// as written, with surrounding spaces removed; backslashes are literal. A
+/// value in double quotes is taken between its quotes, where `\"` is a quote
+/// and `\\` a backslash, so it may hold spaces or be empty (`""`).
+pub fn parse_argument(value: &str) -> Result<String> {
+    let v = value.trim();
+    let Some(rest) = v.strip_prefix('"') else { return Ok(v.to_string()) };
+    let mut out = String::new();
+    let mut chars = rest.chars();
+    loop {
+        match chars.next() {
+            None => return Err("unterminated quoted argument".into()),
+            Some('"') => break,
+            Some('\\') => match chars.as_str().chars().next() {
+                Some(c @ ('"' | '\\')) => {
+                    out.push(c);
+                    chars.next();
+                }
+                _ => out.push('\\'),
+            },
+            Some(c) => out.push(c),
+        }
+    }
+    if chars.as_str().is_empty() { Ok(out) } else { Err("text after the closing quote".into()) }
+}
 
 /// `M<n>` -> `n`.
 pub fn milestone(s: &str) -> Option<u32> {
@@ -82,36 +121,73 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
             continue;
         }
         let text = util::read(&dir.join("case.txt"))?;
-        let (mut exe, mut since, mut args, mut stdin, mut use_oracle) = (None, None, Vec::new(), None, true);
-        let mut files = Vec::new();
+        let (mut exe, mut since, mut stdin, mut use_oracle) = (None, None, None, true);
+        let (mut legacy_args, mut arg_lines, mut inputs) = (None, Vec::new(), Vec::new());
+        let (mut source, mut timeout, mut files) = (Source::GuestProgs, CASE_TIMEOUT, Vec::new());
         let mut compare: Vec<String> = OUTPUTS.iter().map(|s| s.to_string()).collect();
         for (n, l) in data_lines(&text) {
-            let (k, v) = l.split_once('=').ok_or(format!("{name}/case.txt:{n}: expected key = value"))?;
+            let at = |msg: String| format!("{name}/case.txt:{n}: {msg}");
+            let (k, v) = l.split_once('=').ok_or_else(|| at("expected key = value".into()))?;
             match k.trim() {
                 "exe" => exe = Some(v.trim().to_string()),
-                "since" => since = Some(milestone(v.trim()).ok_or(format!("{name}/case.txt:{n}: since must be M<n>"))?),
-                "args" => args = v.split_whitespace().map(String::from).collect(),
+                "since" => since = Some(milestone(v.trim()).ok_or_else(|| at("since must be M<n>".into()))?),
+                "args" => legacy_args = Some(v.split_whitespace().map(String::from).collect::<Vec<_>>()),
+                "arg" => arg_lines.push(parse_argument(v).map_err(at)?),
                 "files" => files = v.split_whitespace().map(String::from).collect(),
-                "stdin" => stdin = Some(dir.join(v.trim())),
+                "source" => source = Source::parse(v.trim()).map_err(at)?,
+                "input" => {
+                    let parts: Vec<&str> = v.split_whitespace().collect();
+                    let (from, to) = match parts.as_slice() {
+                        [from, to] => (*from, *to),
+                        _ => return Err(at("input takes a fixture path and a work path".into())),
+                    };
+                    corpus::safe_relative(from).and(corpus::safe_relative(to)).map_err(at)?;
+                    inputs.push((from.to_string(), to.to_string()));
+                }
+                "timeout-seconds" => {
+                    let secs: u64 = v.trim().parse().map_err(|_| at("timeout-seconds takes a whole number".into()))?;
+                    if !(1..=MAX_TIMEOUT_SECS).contains(&secs) {
+                        return Err(at(format!("timeout-seconds must be 1 to {MAX_TIMEOUT_SECS}")));
+                    }
+                    timeout = Duration::from_secs(secs);
+                }
+                "stdin" => stdin = Some(corpus::resolve(&dir, v.trim()).map_err(|e| at(format!("stdin: {e}")))?),
                 "oracle" => {
                     use_oracle = match v.trim() {
                         "yes" => true,
                         "no" => false,
-                        _ => return Err(format!("{name}/case.txt:{n}: oracle must be yes or no")),
+                        _ => return Err(at("oracle must be yes or no".into())),
                     }
                 }
                 "compare" => {
                     compare = v.split_whitespace().map(String::from).collect();
                     if compare.is_empty() || compare.iter().any(|c| !OUTPUTS.contains(&c.as_str())) {
-                        return Err(format!("{name}/case.txt:{n}: compare takes a subset of {OUTPUTS:?}"));
+                        return Err(at(format!("compare takes a subset of {OUTPUTS:?}")));
                     }
                 }
-                other => return Err(format!("{name}/case.txt:{n}: unknown key {other:?}")),
+                other => return Err(at(format!("unknown key {other:?}"))),
             }
         }
+        if legacy_args.is_some() && !arg_lines.is_empty() {
+            return Err(format!("{name}/case.txt: args and arg cannot both be given"));
+        }
+        let args = legacy_args.unwrap_or(arg_lines);
         let exe = exe.ok_or(format!("{name}/case.txt: missing exe"))?;
         let since = since.ok_or(format!("{name}/case.txt: missing since"))?;
-        cases.push(Case { name, dir, exe, since, args, stdin, compare, oracle: use_oracle, files });
+        cases.push(Case {
+            name,
+            dir,
+            exe,
+            since,
+            args,
+            stdin,
+            compare,
+            oracle: use_oracle,
+            files,
+            source,
+            inputs,
+            timeout,
+        });
     }
     Ok(cases)
 }
@@ -231,7 +307,6 @@ pub fn run(root: &Path, wine: Option<String>, only: &[String]) -> Result<()> {
     env(&mut c);
     util::run(c.arg("-w"))?;
 
-    let progs = root.join("target/guest-progs");
     let launcher = build_launcher(root)?;
     let launch_dir = prefix.join("drive_c/minwine-oracle");
     std::fs::create_dir_all(&launch_dir).map_err(|e| e.to_string())?;
@@ -249,11 +324,8 @@ pub fn run(root: &Path, wine: Option<String>, only: &[String]) -> Result<()> {
         std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
         std::fs::create_dir_all(&app).map_err(|e| e.to_string())?;
         std::fs::create_dir_all(drive_c.join("ProgramData")).map_err(|e| e.to_string())?;
-        for f in std::iter::once(&case.exe).chain(&case.files) {
-            let src = progs.join(f);
-            std::fs::copy(&src, app.join(f))
-                .map_err(|e| format!("{}: {e} (run `cargo xtask guest-progs` first)", src.display()))?;
-        }
+        corpus::stage(root, case, &app)?;
+        corpus::copy_inputs(case, &work)?;
 
         let expected = case.dir.join("expected");
         let _ = std::fs::remove_dir_all(&expected);
@@ -271,7 +343,7 @@ pub fn run(root: &Path, wine: Option<String>, only: &[String]) -> Result<()> {
         c.envs(guest_env.iter().map(|(k, v)| (k, v)));
         let st = c
             .arg(r"C:\minwine-oracle\launch.exe")
-            .arg(format!(r"C:\app\{}", case.exe))
+            .arg(format!(r"C:\app\{}", case.exe.replace('/', "\\")))
             .args(&case.args)
             .current_dir(&work)
             .stdin(stdin)
@@ -288,4 +360,69 @@ pub fn run(root: &Path, wine: Option<String>, only: &[String]) -> Result<()> {
     env(&mut c);
     let _ = c.arg("-k").status();
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn case_dir(name: &str, text: &str) -> PathBuf {
+        let root = std::env::temp_dir().join(format!("minwine-cases-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dir = root.join("tests/conformance/c");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("case.txt"), text).unwrap();
+        std::fs::write(dir.join("stdin.txt"), b"").unwrap();
+        root
+    }
+
+    fn load(name: &str, text: &str) -> Result<Vec<Case>> {
+        load_cases(&case_dir(name, text), &[])
+    }
+
+    #[test]
+    fn arguments_are_taken_as_one_each() {
+        assert_eq!(parse_argument("plain").unwrap(), "plain");
+        assert_eq!(parse_argument("  spaced out  ").unwrap(), "spaced out");
+        assert_eq!(parse_argument(r"C:\work\x").unwrap(), r"C:\work\x");
+        assert_eq!(parse_argument(r#""a b""#).unwrap(), "a b");
+        assert_eq!(parse_argument(r#""""#).unwrap(), "");
+        assert_eq!(parse_argument(r#""say \"hi\"""#).unwrap(), r#"say "hi""#);
+        assert_eq!(parse_argument(r#""dir\\sub""#).unwrap(), r"dir\sub");
+        assert_eq!(parse_argument(r#""keep\n""#).unwrap(), r"keep\n");
+        assert!(parse_argument(r#""open"#).is_err());
+        assert!(parse_argument(r#""a" b"#).is_err());
+    }
+
+    #[test]
+    fn legacy_args_and_arg_lines_stay_separate() {
+        let cases = load("legacy", "exe = a.exe\nsince = M7\nargs = one two\n").unwrap();
+        assert_eq!(cases[0].args, vec!["one", "two"]);
+        assert_eq!(cases[0].source, Source::GuestProgs);
+        assert_eq!(cases[0].timeout, CASE_TIMEOUT);
+
+        let cases = load("arg", "exe = a.exe\nsince = M7\narg = \"\"\narg = x y\n").unwrap();
+        assert_eq!(cases[0].args, vec!["", "x y"]);
+        assert!(load("mixed", "exe = a.exe\nsince = M7\nargs = a\narg = b\n").is_err());
+    }
+
+    #[test]
+    fn schema_keys_are_checked() {
+        let base = "exe = a.exe\nsince = M7\n";
+        assert!(load("src", &format!("{base}source = elsewhere\n")).is_err());
+        assert!(load("in1", &format!("{base}input = only-one\n")).is_err());
+        assert!(load("in2", &format!("{base}input = ../escape x\n")).is_err());
+        assert!(load("tmo0", &format!("{base}timeout-seconds = 0\n")).is_err());
+        assert!(load("tmo9", &format!("{base}timeout-seconds = 99999\n")).is_err());
+        assert!(load("unknown", &format!("{base}owner = me\n")).is_err());
+        let cases = load(
+            "ok",
+            &format!("{base}source = corpus\ninput = stdin.txt sub/in.txt\ntimeout-seconds = 120\nstdin = stdin.txt\n"),
+        )
+        .unwrap();
+        assert_eq!(cases[0].source, Source::Corpus);
+        assert_eq!(cases[0].inputs, vec![("stdin.txt".to_string(), "sub/in.txt".to_string())]);
+        assert_eq!(cases[0].timeout, Duration::from_secs(120));
+        assert!(cases[0].stdin.is_some());
+    }
 }

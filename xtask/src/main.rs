@@ -5,6 +5,7 @@ mod apisets;
 mod bench;
 mod checks;
 mod conformance;
+mod corpus;
 mod coverage;
 mod defs;
 mod guest;

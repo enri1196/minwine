@@ -29,6 +29,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+use crate::corpus;
 use crate::oracle::{self, Case};
 use crate::util::{self, Result};
 
@@ -106,23 +107,17 @@ fn leftovers(dir: &Path) -> Vec<u32> {
 
 /// Run one case through the default runtime.
 fn execute(root: &Path, minwine: &Path, case: &Case) -> Result<Run> {
-    let exe = root.join("target/guest-progs").join(&case.exe);
-    if !exe.is_file() {
-        return Err(format!("{}: {} missing (run `cargo xtask guest-progs` first)", case.name, exe.display()));
-    }
     let outs = root.join("target/conformance").join(&case.name);
     let prefix = outs.join("prefix");
     // This path is owned by the conformance runner, never supplied by a user.
     let _ = std::fs::remove_dir_all(&prefix);
     let app = prefix.join("drive_c/app");
     std::fs::create_dir_all(&app).map_err(|e| e.to_string())?;
-    for name in std::iter::once(&case.exe).chain(&case.files) {
-        std::fs::copy(root.join("target/guest-progs").join(name), app.join(name)).map_err(|e| e.to_string())?;
-    }
-    let exe = app.join(&case.exe);
+    let exe = corpus::stage(root, case, &app)?;
     let work = outs.join("work");
     let _ = std::fs::remove_dir_all(&work);
     std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
+    corpus::copy_inputs(case, &work)?;
     let stdin = match &case.stdin {
         Some(p) => Stdio::from(std::fs::File::open(p).map_err(|e| format!("{}: {e}", p.display()))?),
         None => Stdio::null(),
@@ -156,7 +151,7 @@ fn execute(root: &Path, minwine: &Path, case: &Case) -> Result<Run> {
         if let Some(s) = child.try_wait().map_err(|e| e.to_string())? {
             break Some(s);
         }
-        if start.elapsed() > CASE_TIMEOUT {
+        if start.elapsed() > case.timeout {
             let _ = child.kill();
             let _ = child.wait();
             break None;
@@ -172,7 +167,7 @@ fn execute(root: &Path, minwine: &Path, case: &Case) -> Result<Run> {
     let read = |p: &Path| std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()));
     let exit = match status {
         Some(s) => s.code().map_or_else(|| s.to_string(), |c| c.to_string()),
-        None => format!("timed out after {} s", CASE_TIMEOUT.as_secs()),
+        None => format!("timed out after {} s", case.timeout.as_secs()),
     };
     Ok(Run { exit, stdout: read(&out_path)?, stderr: guest_stderr(&read(&err_path)?), work: tree(&work)?, left })
 }
@@ -230,6 +225,12 @@ pub fn run(root: &Path, repeat: u32, only: &[String]) -> Result<()> {
     let cases = oracle::load_cases(root, only)?;
     if cases.is_empty() {
         return Err("no conformance cases selected".into());
+    }
+    let manifest = corpus::load_manifest(root)?;
+    corpus::check_cases(&manifest, &cases)?;
+    let gaps = corpus::gaps(&manifest, &oracle::load_cases(root, &[])?, IMPLEMENTED);
+    if !gaps.is_empty() {
+        println!("corpus: {} eligibility gap(s); `conformance --corpus` will require them closed", gaps.len());
     }
     let mut failed = 0;
     for case in &cases {
