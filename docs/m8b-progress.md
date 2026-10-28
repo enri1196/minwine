@@ -205,3 +205,10 @@ Moving any of these into M8b is a plan decision, so none is implemented here.
 - Implemented: `FindFirstStreamW`, `FindNextStreamW` (tested), `CancelIoEx` (partial), `AddDllDirectory` (partial). Details in D116.
 - Stub, per D117: `ReadFileEx`, `WriteFileEx`. APC delivery is M9.
 - Review: `cargo test --workspace` passes; default conformance 35 ok.
+
+## Task 07 — msvcrt startup and lock names (implemented, reviewed)
+
+- New `guest-dlls/msvcrt` at 0x3FF8_0500_0000 with `__getmainargs` (partial), `__initenv`, `_commode`, `__set_app_type`, `__dllonexit`, `_amsg_exit` (partial), `_lock`, `_unlock`, `__lconv_init` (partial). Details in the execution record of Task 07.
+- D118 (proposed): `_amsg_exit` exits 255 as the oracle shows. Needs user approval.
+- Review: `cargo test --workspace` passes; default conformance 35 ok; `msvcrt_state`, `msvcrt_selfcheck` and the other named cases ok; `api-status --strict` ok.
+- Not yet: plain `minwine run` without `--system32` does not load our msvcrt (Task 08, with known-dlls). Corpus cases stop at `__C_specific_handler` (zstd) and `strlen` (lua54) when run by name.

@@ -415,7 +415,7 @@ helper only where this subset demonstrably requires it.
 **Done when:** the decision contains the full export/state/layout contract and
 focused test matrix, with no unresolved state sharing or FILE ABI choices.
 
-## Task 07 [TODO] — Build msvcrt and implement startup, allocation, and thread state
+## Task 07 [PROGRESS] — Build msvcrt and implement startup, allocation, and thread state
 
 **Dependencies:** Task 06. **Primary files:** new `guest-dlls/msvcrt/`,
 `guest-dlls/Cargo.toml`, `api/status.txt`, `api/scope.txt`.
@@ -442,6 +442,38 @@ than inventing guarantees for undefined calls.
 **Done when:** the new DLL builds at its declared base, import/export checks
 pass, state cases pass, and API status accurately distinguishes the subset from
 unimplemented msvcrt functions. Run the validation contract.
+
+Execution record
+Agent/session: Claude Code subagent, first Task 07 checkpoint (the nine startup names only).
+Started: 2026-10-28
+Decision: D118 (proposed). Corrects the subset table's `_amsg_exit` row (exit code 255).
+Changed files: `crates/crt/src/{lib.rs,rterr.rs}`; new `guest-dlls/msvcrt/` (Cargo.toml, build.rs,
+exports.def, src/{lib,imports,heap,startup,exit,lock,locale}.rs); `guest-dlls/{Cargo.toml,Cargo.lock}`;
+new `tests/guest-progs/{msvcrt_state.c,msvcrt_state.def,msvcrt_selfcheck.c}`; new
+`tests/conformance/{msvcrt_state,msvcrt_selfcheck}/`; `api/{status.txt,scope.txt,STATUS.md}`;
+`docs/{decisions.md,m8b-msvcrt-subset.md,m8b-implementation-tasks.md}`.
+Commands, exit codes, and decisive output:
+- `cargo fmt --all -- --check`: 0. Guest workspace `cargo fmt --manifest-path guest-dlls/Cargo.toml --all -- --check`: 0.
+- `cargo clippy --workspace --all-targets -- -D warnings`: 0. Guest host check with clippy `-D warnings`: 0.
+- `cargo test --workspace`: 0 (515 passed, 0 failed; `crt::rterr::tests` 2 new).
+- `cargo xtask guest-dlls`: 0, `copied 5 DLLs`; `msvcrt.dll` preferred_base `0x3ff805000000`.
+- `cargo xtask check-guest-binaries`: 0, `check-guest-binaries: ok`. `cargo xtask guest-progs`: 0.
+- `cargo xtask oracle msvcrt_state` (wine-11.20): 0, `msvcrt_state: exit 255`.
+- `cargo xtask conformance`: 0, 35 `ok`, 26 M8 cases skipped as before.
+- `cargo xtask conformance msvcrt_state`: 0; `--repeat 20 msvcrt_state`: 0, `ok (20 runs)`;
+  `--repeat 20 msvcrt_selfcheck`: 0, `ok (20 runs)`.
+- `cargo xtask conformance crt_hello crt_selfcheck crt_strings m8b_k32 m8b_selfcheck`: 0, all `ok`.
+- `cargo xtask api-status --strict`: 0. `cargo xtask ci`: 0.
+Evidence directory: none kept (logs were in the session scratchpad).
+Remaining prerequisites/failures:
+- The rest of Task 07: allocation, errors, per-thread state (FLS), exit tables run by msvcrt, and the
+  other startup names of the subset are not implemented.
+- `msvcrt.dll` is still in `docs/known-dlls.txt` and not in the CLI's prefix install list; shipping is Task 08.
+  Conformance's `--system32 target/guest/system32` loads it, so corpus cases run by name now stop at the
+  first msvcrt import it lacks (corpus-zstd: `__C_specific_handler`, corpus-lua54: `strlen`).
+- `__dllonexit` registrations into a process-heap table are a D49 self-check: the pinned Wine refuses them.
+- The lock count (48) and the `_amsg_exit` report text are not observed on Windows.
+Finished: (in progress)
 
 ## Task 08 [TODO] — Implement msvcrt FILE, descriptors, and legacy formatting
 

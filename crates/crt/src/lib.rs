@@ -9,11 +9,13 @@
 //! - [`printf`]: the engine behind `__stdio_common_v*printf` (D106);
 //! - [`float`]: decimal digits and layouts for `%e`, `%f`, `%g`, `%a`;
 //! - [`argv`]: splitting a command line into `argv` (D104);
-//! - [`strto`]: `strtol`, `strtod` and friends (D106).
+//! - [`strto`]: `strtol`, `strtod` and friends (D106);
+//! - [`rterr`]: the text of msvcrt's runtime errors (`_amsg_exit`, D118).
 
 #![no_std]
 
 pub mod argv;
 pub mod float;
 pub mod printf;
+pub mod rterr;
 pub mod strto;

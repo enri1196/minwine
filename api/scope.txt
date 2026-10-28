@@ -372,6 +372,11 @@ plan ucrtbase.dll _exec*|_wexec*|_spawn*|_wspawn*|system|_wsystem|_popen|_wpopen
 plan ucrtbase.dll *                                                          M8
 plan vcruntime140.dll *                                                      M8
 
+# msvcrt (D107, D118): the startup names our msvcrt.dll exports so far.
+# The rest of the corpus-imported subset (docs/m8b-msvcrt-subset.md) moves
+# to M8 as Tasks 07 and 08 implement it.
+plan msvcrt.dll __getmainargs|__initenv|_commode|__set_app_type|__dllonexit|__lconv_init|_amsg_exit|_lock|_unlock   M8
+
 # --------------------------------------------- later tier: whole DLLs
 plan msvcrt.dll|advapi32.dll|bcrypt.dll|ws2_32.dll|shell32.dll|shlwapi.dll|ole32.dll|oleaut32.dll|user32.dll|gdi32.dll|version.dll *   later
 

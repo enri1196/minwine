@@ -1207,3 +1207,17 @@ ntdll.dll ZwCancelIoFileEx                             partial  tests=conformanc
 kernelbase.dll CancelIoEx                               partial  tests=conformance:m8b_k32,conformance:m8b_selfcheck   # as NtCancelIoFileEx: nothing is ever pending (ERROR_NOT_FOUND); a synchronous request another thread is blocked in is not cancelled
 kernelbase.dll FindFirstStreamW                         tested   tests=conformance:m8b_selfcheck,broker::tests::m4   # the virtual FS has no alternate data streams: a file has only ::$DATA, a directory none
 kernelbase.dll FindNextStreamW                          tested   tests=conformance:m8b_selfcheck,broker::tests::m4
+
+# M8b Task 07 (D107, D115, D118): our msvcrt.dll, the startup subset only;
+# every other msvcrt function is missing and binds to the loader's
+# fail-closed thunk. Process-heap behaviour the pinned Wine lacks is in the
+# self-checking case msvcrt_selfcheck (D49).
+msvcrt.dll __dllonexit                                tested   tests=conformance:msvcrt_state,conformance:msvcrt_selfcheck   # a NULL table pointer or *begin returns NULL
+msvcrt.dll __getmainargs                              partial  tests=conformance:msvcrt_state,crt::argv::tests   # doWildCard is accepted but arguments are never expanded (Task 19); argv is built once, with the UCRT parsing rules of crt::argv
+msvcrt.dll __initenv                                  tested   tests=conformance:msvcrt_state   # data; msvcrt leaves it NULL for the startup code to fill
+msvcrt.dll __lconv_init                               partial  tests=conformance:msvcrt_state   # returns 0 and sets the "C" lconv's char fields to UCHAR_MAX; nothing reads that lconv until localeconv (Task 18)
+msvcrt.dll __set_app_type                             implemented   # stored; no observable effect yet (a GUI app's _amsg_exit message box needs user32)
+msvcrt.dll _amsg_exit                                 partial  tests=conformance:msvcrt_state,crt::rterr::tests   # exit code 255; the report always goes to stderr, never to a message box, and its text is not compared with Windows
+msvcrt.dll _commode                                   tested   tests=conformance:msvcrt_state   # data; default 0; no stream reads it until Task 08
+msvcrt.dll _lock                                      tested   tests=conformance:msvcrt_state   # 48 recursive locks; a number outside them is runtime error R6017
+msvcrt.dll _unlock                                    tested   tests=conformance:msvcrt_state   # as _lock

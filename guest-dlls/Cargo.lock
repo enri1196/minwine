@@ -37,6 +37,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "msvcrt"
+version = "0.0.0"
+dependencies = [
+ "crt",
+ "guest-build",
+ "guest-common",
+ "nt-types",
+]
+
+[[package]]
 name = "nt-types"
 version = "0.0.0"
 

@@ -1,0 +1,16 @@
+; Exports of our msvcrt.dll (D107, D115, D118). Source of truth for the
+; coverage report; every direct export needs an entry in api/status.txt.
+; Only the startup names of Task 07 exist so far (the classified names of
+; docs/m8b-msvcrt-subset.md); every other msvcrt import of a program binds
+; to the loader's fail-closed thunk.
+LIBRARY msvcrt.dll
+EXPORTS
+__dllonexit
+__getmainargs
+__initenv DATA
+__lconv_init
+__set_app_type
+_amsg_exit
+_commode DATA
+_lock
+_unlock

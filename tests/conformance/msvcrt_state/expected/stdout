@@ -1,0 +1,29 @@
+msvcrt loaded yes
+commode 0
+commode export is the imported variable yes
+commode write visible through the export yes
+lconv_init 0
+getmainargs 0
+argc 5
+argv0 names the program yes
+argv[1] "one"
+argv[2] ""two"
+argv[3] "words""
+argv[4] "three"
+argv[argc] is NULL yes
+envp has entries yes
+envp entries starting with = 0
+envp USERNAME "USERNAME=minwine"
+envp is the environment without = entries yes
+second call gives the same arguments and environment yes
+initenv export is the imported variable yes
+initenv holds envp after startup stores it yes
+end before begin returns NULL yes
+end before begin leaves the table yes
+lock taken twice and released once yes
+another lock number is free while the first is held yes
+the held lock number blocks the other thread yes
+the other thread finishes after the release yes
+the other thread took the released lock yes
+the second lock number is free again yes
+amsg_exit

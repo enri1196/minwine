@@ -59,7 +59,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | api-ms-win-shell-* | 3 | 0 | 0 | 0 | 0 | 3 | 0 | 0.0% |
 | bcrypt.dll | 64 | 0 | 0 | 0 | 0 | 64 | 0 | 0.0% |
 | gdi32.dll | 971 | 0 | 0 | 0 | 0 | 971 | 0 | 0.0% |
-| msvcrt.dll | 1252 | 0 | 0 | 0 | 0 | 1252 | 0 | 0.0% |
+| msvcrt.dll | 1252 | 5 | 1 | 3 | 0 | 1243 | 0 | 0.4% |
 | ole32.dll | 530 | 0 | 0 | 0 | 0 | 530 | 0 | 0.0% |
 | oleaut32.dll | 412 | 0 | 0 | 0 | 0 | 412 | 0 | 0.0% |
 | shell32.dll | 386 | 0 | 0 | 0 | 0 | 386 | 0 | 0.0% |
@@ -67,13 +67,14 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | user32.dll | 981 | 0 | 0 | 0 | 0 | 981 | 0 | 0.0% |
 | version.dll | 19 | 0 | 0 | 0 | 0 | 19 | 0 | 0.0% |
 | ws2_32.dll | 197 | 0 | 0 | 0 | 0 | 197 | 0 | 0.0% |
-| **total** | 7391 | 0 | 0 | 0 | 0 | 7391 | 0 | 0.0% |
+| **total** | 7391 | 5 | 1 | 3 | 0 | 7382 | 0 | 0.1% |
 
 ### Later tier by target milestone
 
 | target | planned | tested | implemented | partial | stub | missing |
 |---|---:|---:|---:|---:|---:|---:|
-| later | 7391 | 0 | 0 | 0 | 0 | 7391 |
+| M8 | 9 | 5 | 1 | 3 | 0 | 0 |
+| later | 7382 | 0 | 0 | 0 | 0 | 7382 |
 
 ## Out of scope
 

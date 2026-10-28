@@ -79,7 +79,7 @@ export pattern in this repository (a data export is declared `NAME DATA` in
 | `__set_app_type` | function | 7za, busybox, lua54, lz4, zstd | Stores the application type (console) | Task 07 |
 | `__dllonexit` | function | 7za, lua54 | Registers DLL exit handlers; returns the handler or NULL | Task 07 |
 | `__lconv_init` | function | lua54, lz4 | Initialises the `lconv` structure used by `localeconv` (D107 locales) | Task 18 (locale) with Task 07 |
-| `_amsg_exit` | function | busybox, lua54, lz4, zstd | Writes a runtime error and terminates with the given code | Task 07 |
+| `_amsg_exit` | function | busybox, lua54, lz4, zstd | Writes a runtime error report and terminates with exit code 255 (the oracle agrees; D118 corrects "the given code") | Task 07 |
 | `_lock`, `_unlock` | functions | lua54, lz4, zstd | Lock table indexed by lock number, one mutex per index | Task 07 |
 | `_iob` | data (`FILE[3]`) | 7za | Standard streams, 48-byte `FILE` stride | Task 08 (needs FILE) |
 | `__CxxFrameHandler`, `_CxxThrowException`, `?terminate@@YAXXZ`, `??1type_info@@UEAA@XZ` | functions | 7za | C++ exception support, the FH3 path of Task 13 and 14 | Task 14 |

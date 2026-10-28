@@ -1,0 +1,10 @@
+# M8b Task 07 (D118): msvcrt's startup subset through our msvcrt.dll
+# (tests/guest-progs/msvcrt_state.c): __set_app_type, _commode and its data
+# export, __lconv_init, __getmainargs' argc, argv and envp, the __initenv
+# data export, __dllonexit's results on a process-heap table, _lock and
+# _unlock across two lock numbers and two threads, and _amsg_exit's exit
+# code 255. The runtime error report goes to stderr, which is not compared.
+exe = msvcrt_state.exe
+args = one "two words" three
+since = M8
+compare = exit stdout
