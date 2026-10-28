@@ -488,6 +488,71 @@ Remaining prerequisites/failures:
 - The lock count (48) and the `_amsg_exit` report text are not observed on Windows.
 Finished: (in progress)
 
+Execution record
+Agent/session: Claude Code subagent, second Task 07 checkpoint (allocation, errors, per-thread state,
+exit tables, the Task 07 data exports).
+Started: 2026-10-28
+Decision: D119 (implemented); D120 (proposed, awaiting approval: `ref` rule in `api/scope.txt`).
+Changed files: `guest-dlls/msvcrt/{exports.def,src/lib.rs,src/imports.rs,src/heap.rs,src/exit.rs,
+src/startup.rs,src/locale.rs}`, new `guest-dlls/msvcrt/src/errno.rs`; `tests/guest-progs/{msvcrt_state.c,
+msvcrt_state.def,msvcrt_selfcheck.c}`, new `tests/guest-progs/msvcrt_threads.c`;
+`tests/conformance/msvcrt_state/expected/*` (re-recorded), `tests/conformance/msvcrt_selfcheck/case.txt`,
+new `tests/conformance/msvcrt_threads/` (case.txt, expected/ from the oracle);
+`api/{status.txt,scope.txt,STATUS.md}`; `xtask/src/coverage.rs` (the `ref` rule); `docs/{decisions.md,
+api-coverage.md,m8b-msvcrt-subset.md,m8b-progress.md,m8b-implementation-tasks.md}`.
+What was built:
+- `malloc`, `calloc`, `realloc`, `free` on the process heap (D115). Size 0 gives a distinct block,
+  `calloc` overflow and failures set `ENOMEM`, `realloc(p, 0)` frees and returns NULL, and a failed
+  `realloc` leaves the block.
+- `_errno`, `__doserrno`: one zeroed heap block per thread through msvcrt's own FLS slot. Its
+  callback frees the block, and the lookup preserves `GetLastError` (the D104 pattern). The slot
+  is made at attach.
+- `dll_main` sets up the heap, locale, lock table, FLS slot, exit table (32 entries) and
+  environment. On failure it undoes the steps in reverse. `FreeLibrary` frees the slot.
+- `atexit`, `_onexit` (msvcrt's own table, appended under `EXIT_LOCK1`); `exit` (the table last in,
+  first out, then `ExitProcess`); `_cexit` (the table, then returns); `_c_exit` (returns);
+  `_exit` (`ExitProcess`); `_initterm` (each non-NULL entry in order; the oracle agrees for
+  NULL entries, an empty range and `last < first`).
+- Data `__argv` (set by `__getmainargs`), `_acmdln` (`GetCommandLineA`, at attach), `__mb_cur_max` (1).
+- Still partial, as `api/status.txt` says: `__getmainargs` (doWildCard accepted with no effect;
+  wildcard expansion is Task 19), `_amsg_exit` (report always to stderr, text not compared),
+  `__lconv_init` (char fields only; the full version is Task 18). `_exit` is `implemented`: no
+  case ends with it.
+D49 cases (msvcrt_selfcheck): `realloc`'s failure sets `ENOMEM` (Microsoft Learn, "realloc").
+The pinned Wine leaves errno unchanged.
+Not compared under the oracle: which heap a block is in. Wine's `__getmainargs` builds a new
+argv on each call, so the case checks that `__argv` equals the table the last call returned.
+Commands, exit codes, and decisive output:
+- `cargo xtask oracle msvcrt_state msvcrt_threads` (wine-11.20): 0, `msvcrt_state: exit 255`,
+  `msvcrt_threads: exit 7`. A second run gave identical goldens. No golden line reads `no`.
+- `cargo fmt --all -- --check`: 0. `cargo fmt --manifest-path guest-dlls/Cargo.toml --all -- --check`: 0.
+- `cargo clippy --workspace --all-targets -- -D warnings`: 0. Guest `cargo clippy -p msvcrt -- -D warnings`: 0.
+- `cargo test --workspace`: 0 (515 passed, 0 failed).
+- `cargo xtask guest-dlls`: 0, `copied 5 DLLs`. `cargo xtask check-guest-binaries`: 0, `ok`.
+  `cargo xtask check-guest-unsafe`: 0, `ok`. `cargo xtask guest-progs`: 0.
+- `cargo xtask conformance`: 0, 35 `ok`, 27 M8 cases skipped (the new `msvcrt_threads` included).
+- `cargo xtask conformance msvcrt_state msvcrt_selfcheck msvcrt_threads crt_hello crt_selfcheck
+  crt_strings m8b_k32 m8b_selfcheck`: 0, all `ok`.
+- `cargo xtask conformance --repeat 20 msvcrt_state msvcrt_selfcheck msvcrt_threads`: 0, each `ok (20 runs)`.
+- `cargo xtask api-status --write`: 0. `cargo xtask api-status --strict`: 0, `ok`. msvcrt now has
+  25 M8 names: 20 tested, 2 implemented, 3 partial.
+- `cargo xtask ci`: 0.
+- Informational, not a criterion: `cargo xtask conformance corpus-lz4 corpus-zstd corpus-lua54` exits 1.
+  lz4 and zstd stop at `msvcrt!__C_specific_handler`, and lua54 at `msvcrt!strlen`.
+Evidence directory: none kept (logs in the session scratchpad).
+Remaining prerequisites/failures:
+- D120 is proposed and needs the user's approval. Without the `ref msvcrt.dll _onexit` rule,
+  `api-status --check` rejects `_onexit`: mingw-w64's x64 import library omits it, but the corpus
+  imports it.
+- Heap question for the user, which reopens D115's premise. The D115 probe (`target/m8b/probe/heap.exe`)
+  imports ucrtbase (`api-ms-win-crt-*`), not msvcrt. Under the same oracle, msvcrt's `malloc` blocks
+  are not process-heap blocks (`HeapSize(GetProcessHeap())` is -1). Windows' msvcrt was not
+  observed. The implementation follows D115 as decided, and `msvcrt_selfcheck`'s `__dllonexit`
+  check rests on D115.
+- Task 08 items are unchanged: no streams, so `exit`/`_cexit` flush nothing; known-dlls and prefix install.
+Finished: (in progress; every Done-when item and the validation contract pass, and the task stays
+`[PROGRESS]` until D120 is approved and the heap question is answered)
+
 ## Task 08 [TODO] — Implement msvcrt FILE, descriptors, and legacy formatting
 
 **Dependencies:** Task 07. **Primary files:** `guest-dlls/msvcrt/`,

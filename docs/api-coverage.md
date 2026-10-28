@@ -56,7 +56,9 @@ cargo xtask api-status --corpus tests/corpus/bin --top 50
 - a direct export has no `api/status.txt` entry, or an entry refers to
   something we don't export;
 - an export name is not in the reference list for that DLL (usually a
-  typo). DLLs with no reference list must be declared with `noref`;
+  typo). DLLs with no reference list must be declared with `noref`; a real
+  export the generated list lacks is added with `ref <dll> <name>` in
+  `api/scope.txt`, citing the program that imports it (D120);
 - `tested` lists no tests;
 - a forwarder points to a DLL that isn't ours;
 - an `nt-types` syscall is not a real syscall of the target build;

@@ -48,20 +48,21 @@ into a probe and compiled with the pinned mingw toolchain, then run under the
 oracle Wine: size 48, `_ptr` 0, `_cnt` 8, `_base` 16, `_flag` 24, `_file` 28,
 `_charbuf` 32, `_bufsiz` 36, `_tmpfname` 40.
 
-## Heap ownership (decided: D115)
+## Heap ownership (decided: D115, reworded after review)
 
-D107 says msvcrt has "its own state (heap, `errno`, ...)". Task 06 requires
-recording the Windows-observed heap-handle semantics before choosing the
-initialization call, and surfacing any conflict.
+D115 decides that msvcrt keeps its own state and allocates from the process heap.
+Its basis is the UCRT probe (`target/m8b/probe/heap.c`, linked against
+`api-ms-win-crt-*`): under the pinned oracle Wine, UCRT's `_get_heap_handle()` is
+`GetProcessHeap()`. Microsoft documents `_get_heap_handle` as the CRT's heap, not
+`msvcrt.dll`'s specifically.
 
-Observed (probe `target/m8b/probe/heap.c`, run under the oracle Wine):
-`_get_heap_handle()` equals `GetProcessHeap()`; a `malloc` block validates in
-the process heap with `HeapSize` 16; `malloc(0)` returns a non-NULL pointer.
-Windows msvcrt returns the process heap from `_get_heap_handle` as well.
+Not established: the probe did not link `msvcrt.dll`. Under the same oracle,
+msvcrt's `malloc` and `realloc` blocks are not process-heap blocks (`HeapSize`
+returns -1), because Wine's msvcrt uses its own small-block heap. Windows' msvcrt
+was not observed, so Wine is not evidence for it.
 
-So msvcrt does not have a heap separate from the process heap. The user chose
-option A, which D115 records: msvcrt owns its state, and allocates from the
-process heap as Windows does. D107's "own heap" wording is corrected there.
+Consequences: no test relies on which heap a block is in, and the `__dllonexit`
+self-check (D49) does not assume process-heap placement.
 
 ## Classification of the 14 names the header check left unknown
 
@@ -185,8 +186,8 @@ D49 case.
 | Case | Covers | Owner | Oracle |
 |---|---|---|---|
 | `msvcrt_state` | startup arguments and environment, `__set_app_type`, `_commode`, lock range, `__dllonexit` refusals, `_amsg_exit`; and the rest of Task 07: allocation, zero-size requests, `realloc` failure, errno isolation between threads and between CRTs, exit-table order, data-export identity | Task 07 | `oracle` |
-| `msvcrt_selfcheck` | `__dllonexit` registration into a process-heap table, which Wine refuses | Task 07 | `oracle = no` |
-| `msvcrt_threads` | a thread the CRT did not create gets its per-thread block, and the block is freed when the thread exits | Task 07 | `oracle`, else D49 |
+| `msvcrt_selfcheck` | `__dllonexit` registration into a process-heap table, which Wine refuses; `realloc`'s failure setting `ENOMEM`, which Wine does not | Task 07 | `oracle = no` |
+| `msvcrt_threads` | a thread the CRT did not create gets its per-thread block, and the block is freed when the thread exits; `exit` runs the exit functions last in, first out | Task 07 | `oracle` (the pinned Wine agrees) |
 | `msvcrt_stdio` | `_iob` identity and `__iob_func`, the 48-byte stride, `fopen` and `fclose`, `fread` and `fwrite`, `fgets`, `fseek` and `ftell`, `feof` and `ferror`, `getc` through the direct fields, text and binary mode, `setvbuf`, flush at exit | Task 08 | `oracle` |
 | `msvcrt_varargs` | `fprintf`, `sprintf` and `sscanf` through the thunks: mixed integer and floating arguments, more arguments than register slots, and `_vsnprintf` through a `va_list` | Task 08 | `oracle` |
 | `msvcrt_legacy_float` | the legacy `printf` float options and rounding, through `crates/crt` | Task 08 | `oracle`, with a D49 case where Wine and Windows differ |

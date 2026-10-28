@@ -1208,16 +1208,32 @@ kernelbase.dll CancelIoEx                               partial  tests=conforman
 kernelbase.dll FindFirstStreamW                         tested   tests=conformance:m8b_selfcheck,broker::tests::m4   # the virtual FS has no alternate data streams: a file has only ::$DATA, a directory none
 kernelbase.dll FindNextStreamW                          tested   tests=conformance:m8b_selfcheck,broker::tests::m4
 
-# M8b Task 07 (D107, D115, D118): our msvcrt.dll, the startup subset only;
-# every other msvcrt function is missing and binds to the loader's
-# fail-closed thunk. Process-heap behaviour the pinned Wine lacks is in the
-# self-checking case msvcrt_selfcheck (D49).
+# M8b Task 07 (D107, D115, D118, D119): our msvcrt.dll, the Task 07 subset
+# (startup, exit, allocation, errno); every other msvcrt function is missing
+# and binds to the loader's fail-closed thunk. Behaviour the pinned Wine
+# lacks is in the self-checking case msvcrt_selfcheck (D49).
+msvcrt.dll __argv                                     tested   tests=conformance:msvcrt_state   # data; NULL until __getmainargs stores the argv table it returns
 msvcrt.dll __dllonexit                                tested   tests=conformance:msvcrt_state,conformance:msvcrt_selfcheck   # a NULL table pointer or *begin returns NULL
+msvcrt.dll __doserrno                                 tested   tests=conformance:msvcrt_state,conformance:msvcrt_threads   # per thread, in msvcrt's own FLS block; nothing in the subset maps OS errors to it yet
 msvcrt.dll __getmainargs                              partial  tests=conformance:msvcrt_state,crt::argv::tests   # doWildCard is accepted but arguments are never expanded (Task 19); argv is built once, with the UCRT parsing rules of crt::argv
 msvcrt.dll __initenv                                  tested   tests=conformance:msvcrt_state   # data; msvcrt leaves it NULL for the startup code to fill
 msvcrt.dll __lconv_init                               partial  tests=conformance:msvcrt_state   # returns 0 and sets the "C" lconv's char fields to UCHAR_MAX; nothing reads that lconv until localeconv (Task 18)
+msvcrt.dll __mb_cur_max                               tested   tests=conformance:msvcrt_state   # data; 1, the "C" locale (other locales are Task 18)
 msvcrt.dll __set_app_type                             implemented   # stored; no observable effect yet (a GUI app's _amsg_exit message box needs user32)
+msvcrt.dll _acmdln                                    tested   tests=conformance:msvcrt_state   # data; GetCommandLineA's string, stored at process attach
 msvcrt.dll _amsg_exit                                 partial  tests=conformance:msvcrt_state,crt::rterr::tests   # exit code 255; the report always goes to stderr, never to a message box, and its text is not compared with Windows
+msvcrt.dll _c_exit                                    tested   tests=conformance:msvcrt_state   # runs no exit function and returns
+msvcrt.dll _cexit                                     tested   tests=conformance:msvcrt_state   # runs the atexit/_onexit table last in, first out and returns; no streams to flush until Task 08
 msvcrt.dll _commode                                   tested   tests=conformance:msvcrt_state   # data; default 0; no stream reads it until Task 08
+msvcrt.dll _errno                                     tested   tests=conformance:msvcrt_state,conformance:msvcrt_threads   # per thread, in msvcrt's own FLS block (not ucrtbase's); freed when the thread ends
+msvcrt.dll _exit                                      implemented   # ExitProcess without the exit functions; no case ends with it yet
+msvcrt.dll _initterm                                  tested   tests=conformance:msvcrt_state
 msvcrt.dll _lock                                      tested   tests=conformance:msvcrt_state   # 48 recursive locks; a number outside them is runtime error R6017
+msvcrt.dll _onexit                                    tested   tests=conformance:msvcrt_state,conformance:msvcrt_threads   # msvcrt's own table under _EXIT_LOCK1
 msvcrt.dll _unlock                                    tested   tests=conformance:msvcrt_state   # as _lock
+msvcrt.dll atexit                                     tested   tests=conformance:msvcrt_state,conformance:msvcrt_threads   # as _onexit
+msvcrt.dll calloc                                     tested   tests=conformance:msvcrt_state   # process-heap blocks (D115); an overflowing product is ENOMEM
+msvcrt.dll exit                                       tested   tests=conformance:msvcrt_threads   # the exit functions last in, first out, then ExitProcess; no streams to flush until Task 08
+msvcrt.dll free                                       tested   tests=conformance:msvcrt_state   # process-heap blocks (D115)
+msvcrt.dll malloc                                     tested   tests=conformance:msvcrt_state   # process-heap blocks (D115); size 0 gives a distinct block; failure is ENOMEM
+msvcrt.dll realloc                                    tested   tests=conformance:msvcrt_state,conformance:msvcrt_selfcheck   # process-heap blocks (D115); size 0 frees and returns NULL; failure is ENOMEM and leaves the block

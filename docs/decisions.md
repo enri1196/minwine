@@ -2220,21 +2220,34 @@ gap is closed by Task 19.
 
 ## D115. msvcrt allocates from the process heap; D107 is corrected (M8b)
 
-Decided with the user on 2026-10-28. D107 says msvcrt has "its own state (heap,
-`errno`, ...)". The user chose the Windows-observed behaviour instead: msvcrt has
-its own state, and it allocates from the process heap.
+Decided with the user on 2026-10-28, and reworded on 2026-10-28 after the Task
+07 review. D107 says msvcrt has "its own state (heap, `errno`, ...)". The
+decision keeps that state separate, and makes msvcrt allocate from the process
+heap.
 
-Observed under the pinned oracle Wine (probe `target/m8b/probe/heap.c`):
-`_get_heap_handle()` equals `GetProcessHeap()`, and `malloc` blocks validate in
-the process heap. Windows msvcrt returns the process heap from `_get_heap_handle`.
+Basis, and what it does not establish:
+
+- `_get_heap_handle` is documented as returning "the handle to the Win32 heap
+  used by the C run-time system" (Microsoft Learn). That documents the CRT in
+  general. It does not prove which heap `msvcrt.dll`'s `malloc` uses.
+- The UCRT (`ucrtbase.dll`) was probed under the pinned oracle Wine (probe
+  `target/m8b/probe/heap.c`, linked against `api-ms-win-crt-*`). Its
+  `_get_heap_handle()` equals `GetProcessHeap()`, and its `malloc` blocks
+  validate in the process heap. That is the observation behind the choice.
+- The probe did not link `msvcrt.dll`. The Task 07 review found that msvcrt's
+  own blocks are not process-heap blocks under the same oracle (`HeapSize`
+  returns -1). Wine's msvcrt uses a separate small-block heap (its 2014 change),
+  so Wine is not evidence for Windows here, and Windows' msvcrt was not observed.
 
 Consequences:
 
 - msvcrt's `malloc`, `free`, `realloc` and `calloc` use the process heap through
-  ntdll, and `errno`, `_iob`, descriptors, argv and environment, exit tables and
+  ntdll. Its `errno`, `_iob`, descriptors, argv and environment, exit tables and
   locale state stay in msvcrt's own storage.
 - Freeing a block with another CRT's `free` is not a promised operation (D107 and
-  Task 07), but the heap is shared because it is the same process heap.
+  Task 07), and no test may rely on the heap a block came from.
+- The `__dllonexit` self-check (`msvcrt_selfcheck`, D49) must not depend on
+  heap placement. Its premise is not established by D115.
 - The msvcrt subset and its exports are in `docs/m8b-msvcrt-subset.md`.
 
 ## D116. How the D114 gaps are implemented, and what is still missing (M8b)
@@ -2376,3 +2389,24 @@ not already decided.
 - **Tests.** The matrix names `msvcrt_state` and `msvcrt_selfcheck` (Task 07),
   `msvcrt_threads` (Task 07), and `msvcrt_stdio`, `msvcrt_varargs` and
   `msvcrt_legacy_float` (Task 08).
+
+## D120. A real export the generated reference list lacks: `ref` in `api/scope.txt` (M8b)
+
+Proposed on 2026-10-28 by the Task 07 session; approved by the user on 2026-10-28.
+
+`api/reference/exports-x64.tsv` is the union of mingw-w64's x64 import
+libraries, so it lacks an export that mingw's own CRT provides and its import
+library therefore leaves out. `msvcrt.dll`'s `_onexit` is one: Windows'
+msvcrt.dll exports it, and the corpus programs 7za.exe, lua54.exe, lua54.dll
+and lz4.exe import it (`target/m8b/imports/msvcrt-users.txt`), so Task 07
+exports it, and `api-status --check` rejects it as "not in the reference list".
+
+- **Rule.** `ref <dll> <name>` in `api/scope.txt` adds one name to that DLL's
+  reference list. A comment above it names a program that imports the name, or
+  other evidence that the real DLL exports it. It is not for typos or for names
+  of our own invention.
+- **Limits.** `ref` only adds a name to a DLL that has a list (a DLL without one
+  stays `noref`), and a name already in the list is an error, so a later
+  regeneration that gains the name shows the rule is no longer needed. The
+  generated list is not edited by hand (`api/reference/SOURCES.md`).
+- **Now.** One rule: `ref msvcrt.dll _onexit`.

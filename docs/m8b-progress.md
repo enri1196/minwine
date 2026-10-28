@@ -212,3 +212,11 @@ Moving any of these into M8b is a plan decision, so none is implemented here.
 - D118 (approved by the user): `_amsg_exit` exits 255 as the oracle shows.
 - Review: `cargo test --workspace` passes; default conformance 35 ok; `msvcrt_state`, `msvcrt_selfcheck` and the other named cases ok; `api-status --strict` ok.
 - Not yet: plain `minwine run` without `--system32` does not load our msvcrt (Task 08, with known-dlls). Corpus cases stop at `__C_specific_handler` (zstd) and `strlen` (lua54) when run by name.
+
+## Task 07 — msvcrt allocation, errno, per-thread state and exit (implemented; two questions open)
+
+- Added: `malloc`, `calloc`, `realloc`, `free` (process heap, D115); `_errno`, `__doserrno` in msvcrt's own FLS block, freed by the slot's callback, also for threads the CRT did not create; `atexit`, `_onexit`, `exit`, `_cexit`, `_c_exit`, `_exit` (implemented, no case ends with it), `_initterm`; data `__argv`, `_acmdln`, `__mb_cur_max`. The attach rolls back the lock table, FLS slot and exit table in reverse on failure; `FreeLibrary` gives the FLS slot back.
+- Still partial, with exactly what is missing: `__getmainargs` (doWildCard has no effect; wildcard expansion is Task 19), `_amsg_exit` (the report always goes to stderr, never to a message box, and its text is not compared with Windows), `__lconv_init` (only the "C" `lconv`'s char fields; `localeconv` and the rest are Task 18).
+- Cases: `msvcrt_state` extended and re-recorded with the oracle, new `msvcrt_threads` (oracle), `msvcrt_selfcheck` gains `realloc`'s ENOMEM (D49). All pass, 20 repeats each.
+- Open: D120 (proposed) adds `ref msvcrt.dll _onexit` to `api/scope.txt`, because mingw's x64 import library omits `_onexit`, which the corpus imports. The D115 probe measured ucrtbase, not msvcrt. The pinned Wine's msvcrt allocates from its own heap. See `docs/m8b-msvcrt-subset.md`, "Heap ownership".
+- Corpus by name (not a criterion): lz4 now passes `_initterm` and stops at `__C_specific_handler`, as zstd does; lua54 stops at `strlen`.

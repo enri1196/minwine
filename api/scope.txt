@@ -6,6 +6,8 @@
 #                                    (first match wins; default unplanned; `host` = use the
 #                                    target of the contract's host DLL from api/apiset.txt)
 #   noref <dll>                      our DLL with no reference list (expected)
+#   ref   <dll> <name>               a real export the generated reference list lacks
+#                                    (D120: say which program imports it)
 #
 # Globs: case-insensitive, `*` `?`, and `|` alternation. Order matters: put
 # specific rules before broad ones. API set contracts with no rule of their
@@ -372,10 +374,16 @@ plan ucrtbase.dll _exec*|_wexec*|_spawn*|_wspawn*|system|_wsystem|_popen|_wpopen
 plan ucrtbase.dll *                                                          M8
 plan vcruntime140.dll *                                                      M8
 
-# msvcrt (D107, D118): the startup names our msvcrt.dll exports so far.
-# The rest of the corpus-imported subset (docs/m8b-msvcrt-subset.md) moves
-# to M8 as Tasks 07 and 08 implement it.
+# msvcrt (D107, D118, D119): the Task 07 names our msvcrt.dll exports so
+# far. The rest of the corpus-imported subset (docs/m8b-msvcrt-subset.md)
+# moves to M8 as Task 08 and later tasks implement it.
 plan msvcrt.dll __getmainargs|__initenv|_commode|__set_app_type|__dllonexit|__lconv_init|_amsg_exit|_lock|_unlock   M8
+plan msvcrt.dll __argv|_acmdln|__mb_cur_max|_initterm|atexit|_onexit|exit|_exit|_cexit|_c_exit   M8
+plan msvcrt.dll malloc|calloc|realloc|free|_errno|__doserrno   M8
+# mingw-w64's x64 msvcrt import library leaves _onexit out (mingw's own CRT
+# provides it), but Windows' msvcrt.dll exports it: 7za.exe, lua54.exe,
+# lua54.dll and lz4.exe in the corpus import it (D120).
+ref msvcrt.dll _onexit
 
 # --------------------------------------------- later tier: whole DLLs
 plan msvcrt.dll|advapi32.dll|bcrypt.dll|ws2_32.dll|shell32.dll|shlwapi.dll|ole32.dll|oleaut32.dll|user32.dll|gdi32.dll|version.dll *   later
