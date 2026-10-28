@@ -1,0 +1,8 @@
+exe = xz.exe
+source = corpus
+since = M8
+input = payload.txt.xz payload.txt.xz
+arg = -d
+arg = -k
+arg = -q
+arg = payload.txt.xz

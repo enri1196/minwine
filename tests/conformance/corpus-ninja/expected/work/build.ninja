@@ -1,0 +1,3 @@
+rule cp
+  command = cp $in $out
+build out.txt: cp in.txt

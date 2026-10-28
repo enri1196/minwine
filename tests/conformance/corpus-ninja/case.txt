@@ -1,0 +1,9 @@
+exe = ninja.exe
+source = corpus
+since = M8
+input = build.ninja build.ninja
+arg = -f
+arg = build.ninja
+arg = -t
+arg = targets
+arg = all

@@ -1,0 +1,10 @@
+exe = zstd.exe
+source = corpus
+since = M8
+input = payload.txt.zst payload.txt.zst
+arg = -d
+arg = -q
+arg = -f
+arg = payload.txt.zst
+arg = -o
+arg = out.txt

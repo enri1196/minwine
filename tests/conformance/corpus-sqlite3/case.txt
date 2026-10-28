@@ -1,0 +1,5 @@
+exe = sqlite3.exe
+source = corpus
+since = M8
+arg = :memory:
+stdin = script.sql

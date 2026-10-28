@@ -1,0 +1,8 @@
+exe = lz4.exe
+source = corpus
+since = M8
+input = payload.txt.lz4 payload.txt.lz4
+arg = -d
+arg = -q
+arg = payload.txt.lz4
+arg = out.txt

@@ -1,0 +1,9 @@
+exe = nasm.exe
+source = corpus
+since = M8
+input = src.asm src.asm
+arg = -f
+arg = bin
+arg = -o
+arg = out.bin
+arg = src.asm

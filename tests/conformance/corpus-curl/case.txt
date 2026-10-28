@@ -1,0 +1,9 @@
+exe = curl.exe
+source = corpus
+since = M8
+input = data.txt data.txt
+arg = -q
+arg = -s
+arg = -o
+arg = out.txt
+arg = file:///C:/work/data.txt

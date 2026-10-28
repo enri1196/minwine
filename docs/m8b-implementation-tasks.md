@@ -340,7 +340,7 @@ Remaining prerequisites/failures:
 - The real corpus runs and goldens belong to Task 05.
 Finished: 2026-10-28
 
-## Task 05 [TODO] — Add approved corpus cases and oracle-generated goldens
+## Task 05 [DONE] — Add approved corpus cases and oracle-generated goldens
 
 **Dependencies:** Task 04. **Primary files:** `tests/conformance/corpus-*/`,
 `tests/corpus/manifest.txt`, `docs/m8b-progress.md`.
@@ -366,6 +366,18 @@ incorrect output, unsupported optional feature, and harness error. Do not infer
 reached blockers from import coverage alone.
 
 **Done when:** every eligible executable has its approved recorded reference
+
+Execution record
+Agent/session: Claude Code (Haiku 5.5), session 943d8a8b
+Started: 2026-10-28
+Decision: D113 (approval of `docs/m8b-corpus-runs.md`, as proposed)
+Changed files: tests/conformance/corpus-*/ (19 cases, new), docs/decisions.md, docs/m8b-progress.md, docs/m8b-corpus-runs.md (new), docs/m8b-implementation-tasks.md
+Commands, exit codes, and decisive output:
+- `cargo xtask oracle <19 corpus cases>` (wine-11.20): exit 0, every case `exit 0`; repeated, the goldens are identical (`target/m8b/golden-run1`, `golden-run2`).
+- `cargo xtask conformance --corpus`: exit 1, 0 of 19 passed (`target/m8b/corpus-baseline/conformance-corpus.log`). Every failure is a product blocker recorded in the ledger in docs/m8b-progress.md; no harness error.
+Evidence directory: target/m8b/golden-run1, target/m8b/golden-run2, target/m8b/corpus-baseline
+Remaining prerequisites/failures: the 19 corpus cases fail under minwine until their owning tasks land (see ledger). Scope conflicts (msvcrt as later; DLLs with no milestone) are for the user; see the ledger.
+Finished: 2026-10-28
 and an actual minwine baseline result. Product failures are expected here and
 remain open in the ledger. Harness errors, unstable goldens, and missing eligible
 cases must be resolved before this task is done.

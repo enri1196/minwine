@@ -1,0 +1,11 @@
+exe = bat.exe
+source = corpus
+since = M8
+input = data.txt data.txt
+arg = --color
+arg = never
+arg = --paging
+arg = never
+arg = --plain
+arg = --no-config
+arg = data.txt

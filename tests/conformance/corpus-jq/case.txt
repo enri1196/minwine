@@ -1,0 +1,8 @@
+exe = jq-windows-amd64.exe
+source = corpus
+since = M8
+input = in.json in.json
+arg = -c
+arg = -S
+arg = .
+arg = in.json

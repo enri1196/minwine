@@ -1,0 +1,5 @@
+exe = b3sum.exe
+source = corpus
+since = M8
+input = data.bin data.bin
+arg = data.bin

@@ -1,0 +1,6 @@
+exe = lua54.exe
+source = corpus
+since = M8
+files = lua54.dll
+input = script.lua script.lua
+arg = script.lua

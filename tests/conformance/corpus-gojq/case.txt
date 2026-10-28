@@ -1,0 +1,6 @@
+exe = gojq.exe
+source = corpus
+since = M8
+arg = -n
+arg = -c
+arg = [range(5)] | map(. * 2)

@@ -1,0 +1,8 @@
+exe = glslang.exe
+source = corpus
+since = M8
+input = shader.vert shader.vert
+arg = -V
+arg = -o
+arg = out.spv
+arg = shader.vert

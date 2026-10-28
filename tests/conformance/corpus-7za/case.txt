@@ -1,0 +1,11 @@
+exe = 7za.exe
+source = corpus
+since = M8
+input = payload.7z payload.7z
+arg = x
+arg = -y
+arg = -bd
+arg = -bso0
+arg = -bsp0
+arg = payload.7z
+arg = -oout

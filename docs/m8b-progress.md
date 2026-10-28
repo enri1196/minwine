@@ -125,3 +125,63 @@ The baseline has no M8 case that is not yet implemented, so no
 - Unknown case names fail; `conformance --corpus` requires eligible corpus cases, their goldens and no manifest gaps.
 - Validation contract passed (`target/m8b/task04/validation/`); 35 existing cases ok.
 - Open: oracle leftover-process checks (shared Wine server); per-case env additions are not in the schema.
+
+## Task 05 — Approved corpus cases and oracle goldens (in progress)
+
+- Research done: every candidate vector ran twice under the pinned oracle Wine with identical output (`target/m8b/research/`, not committed).
+- Proposal written: `docs/m8b-corpus-runs.md` (19 cases, fixtures with full SHA-256). Status: proposed, awaiting user approval.
+- Blocked on approval: no fixture is committed and no golden is recorded until the vectors are approved in a decision.
+
+## Task 05 — Corpus goldens and minwine baseline
+
+- Approved as proposed: D113 and `docs/m8b-corpus-runs.md`.
+- Fixtures committed under `tests/conformance/corpus-*/` (19 cases, `since = M8`).
+- Goldens recorded with `cargo xtask oracle` (`wine-11.20`). Two independent captures are identical (`target/m8b/golden-run1` and `golden-run2`). All 19 exit 0.
+- Baseline: `cargo xtask conformance --corpus` passed 0 of 19 (`target/m8b/corpus-baseline/conformance-corpus.log`). Product failures, not harness errors.
+
+Reproduce one case: `cargo xtask conformance corpus-<name>`.
+
+### Blocker ledger
+
+Classes: **DLL** = a DLL is missing at load; **import** = a called import is not
+implemented; **behaviour** = the program runs but the output or state differs;
+**crash** = minwine ends with an exception and the first reached step is unknown.
+"Owner" is the M8b task that is planned to fix it; "scope" marks a DLL the plan
+has not put in M8b (see the conflicts below).
+
+| Case | Exit (expected 0) | First reached blocker | Class | Owner | Current result |
+|---|---|---|---|---|---|
+| corpus-7za | 2 | `msvcrt!__set_app_type` not implemented; user32, oleaut32, advapi32 unavailable | import, DLL | Task 07-08; scope | fail |
+| corpus-b3sum | 1 | `vcruntime140.dll` not found | DLL | Task 12 | fail |
+| corpus-bat | 1 | `combase.dll` not found; userenv, shell32 unavailable | DLL | scope | fail |
+| corpus-busybox | 2 | `msvcrt.dll` unavailable; advapi32, bcrypt, secur32, user32, ws2_32 unavailable | DLL | Task 07-08; scope | fail |
+| corpus-curl | 1 | `normaliz.dll` not found; ws2_32, secur32 unavailable | DLL | scope | fail |
+| corpus-fd | 1 | `combase.dll` not found; advapi32, shell32 unavailable | DLL | scope | fail |
+| corpus-glslang | 1 | `msvcp140.dll` not found | DLL | Task 13-14 | fail |
+| corpus-gojq | 2 | `bcryptprimitives.dll` not found (Go runtime panics before its heap) | DLL | scope | fail |
+| corpus-hexyl | 1 | `vcruntime140.dll` not found | DLL | Task 12 | fail |
+| corpus-jq | 2 | `ucrtbase!rand_s` not implemented; shlwapi unavailable | import | Task 19 | fail |
+| corpus-lua54 | 2 | `msvcrt.dll` unavailable; `msvcrt!strlen` not implemented | import, DLL | Task 07-08 | fail |
+| corpus-lz4 | 2 | `msvcrt!_initterm` not implemented | import | Task 07 | fail |
+| corpus-nasm | 2 | `ucrtbase!_time64` not implemented | import | Task 18 | fail |
+| corpus-ninja | 9 | unhandled SIGSEGV, fault address 0, fast fail (`0xC0000409`) | crash | Task 19 (investigate) | fail |
+| corpus-python | 66 | app-local `vcruntime140.dll` DllMain failed during process init; version, ws2_32, bcrypt, advapi32 unavailable | behaviour, DLL | Task 14, scope | fail |
+| corpus-rg | 1 | `bcryptprimitives.dll` not found | DLL | scope | fail |
+| corpus-sqlite3 | 9 | unhandled SIGSEGV, fault address 0, fast fail (`0xC0000409`) | crash | Task 19 (investigate) | fail |
+| corpus-xz | 2 | `ucrtbase!setlocale` not implemented | import | Task 18 | fail |
+| corpus-zstd | 2 | `msvcrt!__set_app_type` not implemented | import | Task 07-08 | fail |
+
+Each failure's raw stderr is `target/conformance/<case>/stderr`.
+
+### Scope conflicts to take to the user (Task 19)
+
+- **msvcrt.dll is later, but M8b builds a subset of it.** `api/scope.txt` (the whole-DLL rule near the end) assigns `msvcrt.dll` to `later`. D107 and Task 07 put a subset in M8b. Five manifest programs are msvcrt programs (7za, busybox, lua54, lz4, zstd). Task 06 or 07 must move the subset explicitly.
+- **Later-tier DLLs needed by corpus programs:** advapi32, user32, oleaut32, bcrypt, ws2_32, shell32, shlwapi, version (all `later`), combase (`later`).
+- **DLLs with no scope rule at all:** userenv, normaliz, bcryptprimitives, secur32. Corpus programs load them (rg, gojq, curl, bat, busybox). The plan does not place them in any milestone.
+
+Moving any of these into M8b is a plan decision, so none is implemented here.
+
+### Notes for later tasks
+
+- Crashes (ninja, sqlite3) have no logged import before the fault. Task 19 must first reproduce them with a minimal trace.
+- The python failure is in the app-local vcruntime140 DLL, not in our runtime. Task 14 must check whether that bundle is loaded from our DLL or the app's.

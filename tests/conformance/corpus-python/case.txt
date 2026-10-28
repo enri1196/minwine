@@ -1,0 +1,8 @@
+exe = python/python.exe
+source = corpus
+since = M8
+files = python/python313.dll python/vcruntime140.dll python/vcruntime140_1.dll python/python313.zip python/python313._pth
+input = script.py script.py
+arg = -I
+arg = -S
+arg = script.py

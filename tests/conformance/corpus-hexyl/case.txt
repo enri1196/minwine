@@ -1,0 +1,7 @@
+exe = hexyl.exe
+source = corpus
+since = M8
+input = data.bin data.bin
+arg = --color
+arg = never
+arg = data.bin

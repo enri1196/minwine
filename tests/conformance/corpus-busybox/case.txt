@@ -1,0 +1,7 @@
+exe = busybox64u.exe
+source = corpus
+since = M8
+input = data.bin data.bin
+arg = wc
+arg = -lwc
+arg = data.bin

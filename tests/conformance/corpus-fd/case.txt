@@ -1,0 +1,12 @@
+exe = fd.exe
+source = corpus
+since = M8
+input = a.txt a.txt
+input = b.txt b.txt
+arg = --threads
+arg = 1
+arg = --no-ignore
+arg = --color
+arg = never
+arg = --type
+arg = f

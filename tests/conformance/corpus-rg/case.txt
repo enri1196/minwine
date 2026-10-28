@@ -1,0 +1,15 @@
+exe = rg.exe
+source = corpus
+since = M8
+input = a.txt a.txt
+input = b.txt b.txt
+arg = --no-config
+arg = --color
+arg = never
+arg = --line-number
+arg = --sort
+arg = path
+arg = --fixed-strings
+arg = needle
+arg = a.txt
+arg = b.txt
