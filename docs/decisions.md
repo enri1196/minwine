@@ -2288,7 +2288,7 @@ and the plan puts APC delivery in M9. The user chose not to pull it into M8b.
 
 ## D118. msvcrt's startup subset: the first exports of our msvcrt.dll (M8b)
 
-Proposed with the Task 07 work on 2026-10-28; the user can overturn it. It
+Approved by the user on 2026-10-28. It
 covers the nine names `docs/m8b-msvcrt-subset.md` gives Task 07, and nothing
 else of msvcrt.
 
