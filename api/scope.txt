@@ -56,6 +56,8 @@ plan ntdll.dll NtDeleteFile|ZwDeleteFile|NtFlushBuffersFile|ZwFlushBuffersFile|N
 plan ntdll.dll RtlpWaitForCriticalSection|RtlpUnWaitCriticalSection|RtlpNotOwnerCriticalSection   M6
 plan ntdll.dll RtlCopyMappedMemory                                          M7
 plan ntdll.dll Rtl*Oem*|RtlUnicodeToOemN|RtlUpcaseUnicodeToOemN               M8
+# Moved from wontfix by D114: what CancelIoEx sits on.
+plan ntdll.dll NtCancelIoFileEx|ZwCancelIoFileEx                                M8
 plan ntdll.dll NtCancelIoFile|ZwCancelIoFile|NtCancelSynchronousIoFile|ZwCancelSynchronousIoFile|NtDeviceIoControlFile|ZwDeviceIoControlFile|NtFsControlFile|ZwFsControlFile|NtNotifyChangeDirectoryFile|ZwNotifyChangeDirectoryFile   later
 plan ntdll.dll NtQueryEaFile|ZwQueryEaFile|NtSetEaFile|ZwSetEaFile|NtCreateNamedPipeFile|ZwCreateNamedPipeFile|NtCreateMailslotFile|ZwCreateMailslotFile|Nt*Profile|Zw*Profile   later
 plan ntdll.dll NtReadVirtualMemory|ZwReadVirtualMemory|NtWriteVirtualMemory|ZwWriteVirtualMemory|NtFlushVirtualMemory|ZwFlushVirtualMemory|NtSetInformationVirtualMemory|ZwSetInformationVirtualMemory   later
@@ -177,7 +179,7 @@ plan ntdll.dll NtQueryDefaultLocale|ZwQueryDefaultLocale|NtQueryDefaultUILanguag
 # console program reaches (UMS, enclaves, boot, drivers, power, TxF, WNF,
 # telemetry, CET, ARM64EC).
 plan ntdll.dll KiUserApcDispatcher|NtTestAlert|ZwTestAlert|KiUserCallbackDispatcher|NtCallbackReturn|ZwCallbackReturn|Ntdll*WndProc*|NtDisplayString|ZwDisplayString|NtDrawText|ZwDrawText   wontfix
-plan ntdll.dll NtVdmControl|ZwVdmControl|NtSetLdtEntries|ZwSetLdtEntries|*WaitCompletionPacket*|*IoRing*|NtCancelIoFileEx|ZwCancelIoFileEx|Nt*FileScatter|Zw*FileScatter|Nt*FileGather|Zw*FileGather   wontfix
+plan ntdll.dll NtVdmControl|ZwVdmControl|NtSetLdtEntries|ZwSetLdtEntries|*WaitCompletionPacket*|*IoRing*|Nt*FileScatter|Zw*FileScatter|Nt*FileGather|Zw*FileGather   wontfix
 plan ntdll.dll Rtl*Ums*|Rtlp*Ums*|*Enclave*|*NonVolatile*|*Wnf*|WinSqm*|RtlReportSqmEscalation|Sb*Procedure|ShipAssert*|*FeatureConfiguration*|*FeatureUsage*|RtlNotifyFeatureUsage   wontfix
 plan ntdll.dll *Boot*|*DriverEntr*|NtLoadDriver|ZwLoadDriver|NtUnloadDriver|ZwUnloadDriver|*Power*|*Wakeup*|NtShutdownSystem|ZwShutdownSystem|*LastKnownGood|*SystemEnvironmentValue*|NtIsSystemResumeAutomatic|ZwIsSystemResumeAutomatic   wontfix
 plan ntdll.dll *Transaction*|*Enlistment*|*ResourceManager*|NtCommitComplete|ZwCommitComplete|Nt*PrepareComplete|Zw*PrepareComplete|NtRollbackComplete|ZwRollbackComplete|NtPropagation*|ZwPropagation*|NtSinglePhaseReject|ZwSinglePhaseReject|Rtl*RXact*   wontfix
@@ -318,13 +320,16 @@ plan kernel*.dll Get*Default*LCID|Get*Default*LangID|*UILanguage*|*LanguageGroup
 plan kernel*.dll IsDBCSLeadByte*|GetStringScripts|VerifyScripts|IsNormalizedString|NormalizeString|Idn*|FindStringOrdinal|GetDefaultSortkeySize|GetLinguistLangSize|SortGetHandle|SortCloseHandle|SetCPGlobal|GetAcceptLanguages*   M8
 plan kernel*.dll LoadString*|SHLoadIndirectString                                                        M8
 
+# Moved from wontfix by D114 (imported by 7za and python).
+plan kernel*.dll FindFirstStreamW|FindNextStreamW|CancelIoEx                   M8
+
 # Won't fix: plan §1 non-goals (APCs, overlapped I/O and completion ports,
 # GUI, 16/32-bit, setting system state) and OS internals no console program
 # reaches (packaged apps, appcompat, enclaves, UMS, tape, TxF, firmware,
 # power, AWE, terminal server, WER internals).
-plan kernel*.dll QueueUserAPC*|CancelIoEx|CancelSynchronousIo|BindIoCompletionCallback|*IoRing*   wontfix
+plan kernel*.dll QueueUserAPC*|CancelSynchronousIo|BindIoCompletionCallback|*IoRing*   wontfix
 plan kernel*.dll RegisterWaitForInputIdle|SetMessageWaitingIndicator|GetIntegratedDisplaySize|*VDM*|RegisterWow*|RaiseInvalid16BitExeError|BaseIsDosApplication|CmdBatNotification|UTRegister|UTUnRegister   wontfix
-plan kernel*.dll *Package*|*ApplicationUserModelId*|AppPolicy*|AppX*|GetStateFolder|GetSystemAppDataKey|OpenState*|CloseState|*Enclave*|*Ums*|*Tape*|*Transacted*|FindFirstStream*|FindNextStream*   wontfix
+plan kernel*.dll *Package*|*ApplicationUserModelId*|AppPolicy*|AppX*|GetStateFolder|GetSystemAppDataKey|OpenState*|CloseState|*Enclave*|*Ums*|*Tape*|*Transacted*   wontfix
 plan kernel*.dll Base*|Quirk*|Werp*|CeipIsOptedIn|*OOBE*|*Termsrv*|RegKrn*|NotifyMountMgr|InstallELAMCertificateInfo|IsNativeVhdBoot|CheckElevation*|CheckForReadOnlyResource*|LoadAppInitDlls|TokenBinding*   wontfix
 plan kernel*.dll *PhysicalPages*|*Firmware*|*Power*|*WakeupRequest*|RequestDeviceWakeup|RequestWakeupLatency|GetDevicePowerState|IsSystemResumeAutomatic|SetSystemTime*|ReplacePartitionUnit|RtlIsEcCode   wontfix
 

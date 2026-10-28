@@ -53,6 +53,7 @@ ntdll! {
     fn NtQueryFullAttributesFile(oa: u64, info: u64) -> u32;
     fn NtQueryDirectoryFile(file: u64, event: u64, apc: u64, ctx: u64, iosb: u64, info: u64, length: u32, class: u32, single: u8, name: u64, restart: u8) -> u32;
     fn NtFlushBuffersFile(file: u64, iosb: u64) -> u32;
+    fn NtCancelIoFileEx(file: u64, request: u64, iosb: u64) -> u32;
     fn NtQueryVolumeInformationFile(file: u64, iosb: u64, info: u64, length: u32, class: u32) -> u32;
     fn NtDuplicateObject(sp: u64, source: u64, tp: u64, target: u64, access: u32, attributes: u32, options: u32) -> u32;
     fn NtQueryObject(handle: u64, class: u32, info: u64, length: u32, ret: u64) -> u32;

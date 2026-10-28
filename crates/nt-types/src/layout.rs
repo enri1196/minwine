@@ -359,6 +359,19 @@ pub mod file_rename_information {
     pub const FILE_NAME: usize = 20;
 }
 
+/// `FILE_STREAM_INFORMATION`: one entry per stream, 8-byte aligned and
+/// chained by `NextEntryOffset`.
+pub mod file_stream_information {
+    /// `sizeof(FILE_STREAM_INFORMATION)` (with `StreamName[1]` and padding):
+    /// the smallest buffer the class takes.
+    pub const SIZE: usize = 32;
+    pub const NEXT_ENTRY_OFFSET: usize = 0;
+    pub const STREAM_NAME_LENGTH: usize = 4;
+    pub const STREAM_SIZE: usize = 8;
+    pub const STREAM_ALLOCATION_SIZE: usize = 16;
+    pub const STREAM_NAME: usize = 24;
+}
+
 /// The directory information classes of `NtQueryDirectoryFile`. Entries
 /// are 8-byte aligned and chained by `NextEntryOffset`.
 pub mod file_directory_information {

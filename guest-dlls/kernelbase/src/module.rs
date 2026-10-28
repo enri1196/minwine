@@ -293,11 +293,16 @@ pub extern "system" fn SetDefaultDllDirectories(flags: u32) -> u32 {
     TRUE
 }
 
-/// `DLL_DIRECTORY_COOKIE AddDllDirectory(PCWSTR NewDirectory)`: the loader
-/// searches no user directories; fails closed.
+/// `DLL_DIRECTORY_COOKIE AddDllDirectory(PCWSTR NewDirectory)`. A path
+/// that is not absolute is `ERROR_INVALID_PARAMETER`, as on Windows. The
+/// loader's search list is fixed (the application directory, then
+/// System32), with no user directories, so an absolute one fails closed
+/// with `ERROR_CALL_NOT_IMPLEMENTED` (D114).
 #[unsafe(no_mangle)]
-pub extern "system" fn AddDllDirectory(_dir: u64) -> u64 {
-    base::set_error(err::NOT_SUPPORTED);
+pub extern "system" fn AddDllDirectory(dir: u64) -> u64 {
+    // RtlPathTypeUncAbsolute, DriveAbsolute, Rooted, LocalDevice.
+    let absolute = dir != 0 && matches!(imports::RtlDetermineDosPathNameType_U(dir), 1 | 2 | 4 | 6);
+    base::set_error(if absolute { err::CALL_NOT_IMPLEMENTED } else { err::INVALID_PARAMETER });
     0
 }
 

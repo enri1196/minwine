@@ -340,6 +340,13 @@ pub extern "system" fn NtFlushBuffersFile(file: u64, io_status: u64) -> u32 {
     call(Sysno::NtFlushBuffersFile, &[file, io_status])
 }
 
+/// `NTSTATUS NtCancelIoFileEx(HANDLE FileHandle, PIO_STATUS_BLOCK IoRequestToCancel,
+/// PIO_STATUS_BLOCK IoStatusBlock)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtCancelIoFileEx(file: u64, request: u64, io_status: u64) -> u32 {
+    call(Sysno::NtCancelIoFileEx, &[file, request, io_status])
+}
+
 /// `NTSTATUS NtQueryVolumeInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoStatusBlock,
 /// PVOID FsInformation, ULONG Length, FS_INFORMATION_CLASS FsInformationClass)`
 #[unsafe(no_mangle)]

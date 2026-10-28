@@ -228,6 +228,16 @@ pub extern "system" fn WriteFileEx(_h: u64, _buffer: u64, _n: u32, _ov: u64, _ro
     fail(err::NOT_SUPPORTED)
 }
 
+/// `BOOL CancelIoEx(HANDLE hFile, LPOVERLAPPED lpOverlapped)`: through
+/// `NtCancelIoFileEx`, which finds nothing pending (every request completes
+/// in the call that issued it): FALSE with `ERROR_NOT_FOUND` for a file,
+/// `ERROR_INVALID_HANDLE` for anything else.
+#[unsafe(no_mangle)]
+pub extern "system" fn CancelIoEx(h: u64, ov: u64) -> u32 {
+    let mut iosb = IoStatus::default();
+    bool_of(imports::NtCancelIoFileEx(h, ov, addr_of(&mut iosb)))
+}
+
 /// Query an information class into a stack buffer.
 pub(crate) fn query<const N: usize>(h: u64, class: u32) -> Result<[u64; N], u32> {
     let mut buf = [0u64; N];

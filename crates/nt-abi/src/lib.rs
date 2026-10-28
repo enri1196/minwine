@@ -200,6 +200,13 @@ pub enum NtRequest {
         length: i64,
         key: u32,
     },
+    /// `NtCancelIoFileEx`. `request` is the `IoRequestToCancel` pointer,
+    /// only ever compared by address (0: every request on the handle).
+    CancelIoFileEx {
+        file: Handle,
+        request: u64,
+        io_status: GuestPtr<IoStatusBlock>,
+    },
     /// `MinwineLog(Message, Length)`: a diagnostic line from the guest
     /// runtime, at most [`MAX_LOG_LEN`] bytes (D66). Guest-controlled text.
     Log {
@@ -681,6 +688,10 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
             let io_status = io_status_ptr(a[1])?;
             let (offset, length) = lock_range(mem, a[2], a[3])?;
             Ok(NtRequest::UnlockFile { file: Handle(a[0]), io_status, offset, length, key: a[4] as u32 })
+        }
+        Sysno::NtCancelIoFileEx => {
+            // (FileHandle, IoRequestToCancel, IoStatusBlock)
+            Ok(NtRequest::CancelIoFileEx { file: Handle(a[0]), request: a[1], io_status: io_status_ptr(a[2])? })
         }
         Sysno::MinwineLog => {
             // (Message, Length: ULONG)

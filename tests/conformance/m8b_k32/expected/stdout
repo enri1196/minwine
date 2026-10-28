@@ -1,0 +1,18 @@
+file created yes
+written yes
+CancelIoEx file no err=1168
+CancelIoEx file, an OVERLAPPED never used no err=1168
+directory opened yes
+CancelIoEx directory no err=1168
+NUL opened yes
+CancelIoEx NUL no err=1168
+CancelIoEx stdout no err=1168
+CancelIoEx NULL no err=6
+NUL closed yes
+CancelIoEx closed handle no err=6
+directory closed yes
+file closed yes
+file deleted yes
+AddDllDirectory relative no err=87
+AddDllDirectory drive-relative no err=87
+AddDllDirectory empty no err=87

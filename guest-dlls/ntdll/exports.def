@@ -24,6 +24,7 @@ LdrUnloadDll
 LdrUnlockLoaderLock
 NtAlertThreadByThreadId
 NtAllocateVirtualMemory
+NtCancelIoFileEx
 NtClearEvent
 NtClose
 NtContinue
@@ -382,6 +383,7 @@ _setjmpex
 longjmp
 ZwAlertThreadByThreadId = NtAlertThreadByThreadId
 ZwAllocateVirtualMemory = NtAllocateVirtualMemory
+ZwCancelIoFileEx = NtCancelIoFileEx
 ZwClearEvent = NtClearEvent
 ZwClose = NtClose
 ZwContinue = NtContinue

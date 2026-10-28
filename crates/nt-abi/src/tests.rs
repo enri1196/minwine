@@ -327,6 +327,25 @@ fn information_calls_malicious_arguments() {
 }
 
 #[test]
+fn cancel_io_file_ex_decodes() {
+    let m = mem();
+    let c = |req, iosb| RawCall::new(Sysno::NtCancelIoFileEx, &[8, req, iosb]);
+    // The request pointer is only an address: it is never read.
+    assert_eq!(
+        d(c(0xDEAD_0000, IOSB), &m),
+        Ok(NtRequest::CancelIoFileEx { file: Handle(8), request: 0xDEAD_0000, io_status: GuestPtr::new(IOSB) })
+    );
+    assert_eq!(
+        d(c(0, IOSB), &m),
+        Ok(NtRequest::CancelIoFileEx { file: Handle(8), request: 0, io_status: GuestPtr::new(IOSB) })
+    );
+    // IO_STATUS_BLOCK null or misaligned; wrong argument count.
+    assert_eq!(d(c(0, 0), &m), Err(NtStatus::ACCESS_VIOLATION));
+    assert_eq!(d(c(0, IOSB + 4), &m), Err(NtStatus::DATATYPE_MISALIGNMENT));
+    assert_eq!(d(RawCall::new(Sysno::NtCancelIoFileEx, &[8, 0]), &m), Err(NtStatus::INVALID_PARAMETER));
+}
+
+#[test]
 fn call_shape_errors() {
     let m = mem();
     let l = Limits::default();

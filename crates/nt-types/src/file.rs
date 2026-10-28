@@ -244,6 +244,7 @@ pub mod info_class {
     pub const FILE_ALL_INFORMATION: u32 = 18;
     pub const FILE_ALLOCATION_INFORMATION: u32 = 19;
     pub const FILE_END_OF_FILE_INFORMATION: u32 = 20;
+    pub const FILE_STREAM_INFORMATION: u32 = 22;
     pub const FILE_NETWORK_OPEN_INFORMATION: u32 = 34;
     pub const FILE_ATTRIBUTE_TAG_INFORMATION: u32 = 35;
     pub const FILE_ID_BOTH_DIRECTORY_INFORMATION: u32 = 37;

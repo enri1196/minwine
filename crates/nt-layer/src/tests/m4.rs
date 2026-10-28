@@ -509,6 +509,78 @@ fn flush_buffers() {
 }
 
 #[test]
+fn stream_information() {
+    use nt_types::layout::file_stream_information as fst;
+    let mut t = t("streams");
+    t.put("work/s.txt", b"hello");
+    let f = t.open(r"\??\C:\work\s.txt", acc::GENERIC_READ);
+    // A file has its unnamed data stream, and nothing else.
+    t.m.write(BUF, &[0xAA; 64]).unwrap();
+    assert_eq!(t.query_file(f, ic::FILE_STREAM_INFORMATION, 64), NtStatus::SUCCESS);
+    assert_eq!(t.info(), 38, "24 bytes, then \"::$DATA\"");
+    assert_eq!(t.u32_at(fst::NEXT_ENTRY_OFFSET as u64), 0, "the last entry");
+    assert_eq!(t.u32_at(fst::STREAM_NAME_LENGTH as u64), 14);
+    assert_eq!(t.u64_at(fst::STREAM_SIZE as u64), 5);
+    assert_eq!(t.u64_at(fst::STREAM_ALLOCATION_SIZE as u64), 4096, "whole clusters");
+    let name = t.m.read_vec(BUF + fst::STREAM_NAME as u64, 14).unwrap();
+    assert_eq!(name, "::$DATA".encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<u8>>());
+    // An entry that does not fit is not written.
+    assert_eq!(t.query_file(f, ic::FILE_STREAM_INFORMATION, 37), NtStatus::BUFFER_OVERFLOW);
+    assert_eq!(t.info(), 0);
+    assert_eq!(t.query_file(f, ic::FILE_STREAM_INFORMATION, 38), NtStatus::SUCCESS);
+    assert_eq!(t.query_file(f, ic::FILE_STREAM_INFORMATION, 31), NtStatus::INFO_LENGTH_MISMATCH);
+    // An empty file still has the stream; a directory has none.
+    t.put("work/empty", b"");
+    let e = t.open(r"\??\C:\work\empty", acc::GENERIC_READ);
+    assert_eq!(t.query_file(e, ic::FILE_STREAM_INFORMATION, 64), NtStatus::SUCCESS);
+    assert_eq!((t.info(), t.u64_at(fst::STREAM_SIZE as u64)), (38, 0));
+    let d = t.dir(r"\??\C:\work", acc::FILE_LIST_DIRECTORY);
+    assert_eq!(t.query_file(d, ic::FILE_STREAM_INFORMATION, 64), NtStatus::SUCCESS);
+    assert_eq!(t.info(), 0, "no stream");
+    // Bad arguments.
+    let q = |h: Handle, buf| RawCall::new(Sysno::NtQueryInformationFile, &[h.0, IOSB, buf, 64, 22]);
+    assert_eq!(t.call(q(f, BUF + 4)), NtStatus::DATATYPE_MISALIGNMENT);
+    assert_eq!(t.call(q(f, BUF + 0x10000 - 8)), NtStatus::ACCESS_VIOLATION, "past the mapping");
+    assert_eq!(t.call(q(Handle::CURRENT_PROCESS, BUF)), NtStatus::OBJECT_TYPE_MISMATCH);
+    assert_eq!(t.call(q(Handle(0x888), BUF)), NtStatus::INVALID_HANDLE);
+    assert_eq!(t.call(q(STD_OUTPUT, BUF)), NtStatus::INVALID_DEVICE_REQUEST, "a pipe has no streams");
+}
+
+#[test]
+fn cancel_io_with_nothing_pending() {
+    let mut t = t("cancel");
+    let cancel = |t: &mut T, h: Handle, req, iosb| t.call(RawCall::new(Sysno::NtCancelIoFileEx, &[h.0, req, iosb]));
+    let f = t.open(r"\??\C:\app\Prog.exe", acc::GENERIC_READ);
+    t.m.write_u64(IOSB, 0x1234).unwrap();
+    assert_eq!(cancel(&mut t, f, 0, IOSB), NtStatus::NOT_FOUND, "nothing is pending");
+    assert_eq!(t.m.read_u64(IOSB).unwrap(), 0x1234, "a failure leaves the IO_STATUS_BLOCK alone");
+    assert_eq!(cancel(&mut t, f, BUF, IOSB), NtStatus::NOT_FOUND, "not that request either");
+    assert_eq!(cancel(&mut t, STD_INPUT, 0, IOSB), NtStatus::NOT_FOUND);
+    let d = t.dir(r"\??\C:\work", acc::FILE_LIST_DIRECTORY);
+    assert_eq!(cancel(&mut t, d, 0, IOSB), NtStatus::NOT_FOUND);
+    let (s, n) = t.create(0, r"\??\NUL", acc::GENERIC_WRITE | acc::SYNCHRONIZE, disp::FILE_OPEN, SYNC);
+    assert_eq!(s, NtStatus::SUCCESS);
+    assert_eq!(cancel(&mut t, n, 0, IOSB), NtStatus::NOT_FOUND);
+    // No access right is needed.
+    let z = t.open(r"\??\C:\app\Prog.exe", acc::SYNCHRONIZE);
+    assert_eq!(cancel(&mut t, z, 0, IOSB), NtStatus::NOT_FOUND);
+    // Not a file: other objects, pseudo-handles, bad and stale handles.
+    let c = RawCall::new(Sysno::NtCreateEvent, &[OUT, 0x1F_0003, 0, 0, 0]);
+    assert_eq!(t.call(c), NtStatus::SUCCESS);
+    let ev = Handle(t.m.read_u64(OUT).unwrap());
+    assert_eq!(cancel(&mut t, ev, 0, IOSB), NtStatus::OBJECT_TYPE_MISMATCH);
+    assert_eq!(cancel(&mut t, Handle::CURRENT_PROCESS, 0, IOSB), NtStatus::OBJECT_TYPE_MISMATCH);
+    assert_eq!(cancel(&mut t, Handle::CURRENT_THREAD, 0, IOSB), NtStatus::OBJECT_TYPE_MISMATCH);
+    assert_eq!(cancel(&mut t, Handle::NULL, 0, IOSB), NtStatus::INVALID_HANDLE);
+    assert_eq!(cancel(&mut t, Handle(0x10000), 0, IOSB), NtStatus::INVALID_HANDLE);
+    assert_eq!(t.close(f), NtStatus::SUCCESS);
+    assert_eq!(cancel(&mut t, f, 0, IOSB), NtStatus::INVALID_HANDLE, "stale");
+    // The IO_STATUS_BLOCK must be writable and aligned.
+    assert_eq!(cancel(&mut t, z, 0, 0), NtStatus::ACCESS_VIOLATION);
+    assert_eq!(cancel(&mut t, z, 0, IOSB + 4), NtStatus::DATATYPE_MISALIGNMENT);
+}
+
+#[test]
 fn volume_information() {
     let mut t = t("volume");
     let f = t.open(r"\??\C:\app\Prog.exe", acc::GENERIC_READ);

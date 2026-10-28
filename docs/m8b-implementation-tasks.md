@@ -805,7 +805,7 @@ because a case fails. Only apply approved exclusions, with their owning
 milestone and rationale. Do not weaken an approved run to avoid the failure.
 
 **Decided gaps (D114).** Implemented here: `ReadFileEx` and `WriteFileEx`
-(M4 gap; completion routines through the runtime's APC path), `AddDllDirectory`
+(M4 gap; stays stub under D117, because APC delivery is M9), `AddDllDirectory`
 (M4 gap), `FindFirstStreamW` and `FindNextStreamW` (alternate data streams),
 and `CancelIoEx` (cancels pending asynchronous I/O on a handle; with nothing
 pending it fails as Windows does, checked against the oracle). `EnumSystemLocalesW`

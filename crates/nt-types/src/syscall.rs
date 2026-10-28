@@ -181,6 +181,8 @@ syscalls! {
     72 LdrShutdownThread            Local   0;
     73 LdrLockLoaderLock            Local   3;
     74 LdrUnlockLoaderLock          Local   2;
+    // M8b: cancelling I/O on a handle (D114).
+    75 NtCancelIoFileEx             Broker  3;
 }
 
 impl Sysno {

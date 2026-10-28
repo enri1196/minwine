@@ -615,7 +615,7 @@ fn file_information_malicious_arguments() {
     assert_eq!(t.query_file(h, 5, 23), NtStatus::INFO_LENGTH_MISMATCH);
     assert_eq!(t.query_file(h, 14, 0), NtStatus::INFO_LENGTH_MISMATCH);
     assert_eq!(t.query_file(h, 4, 39), NtStatus::INFO_LENGTH_MISMATCH, "FileBasicInformation");
-    assert_eq!(t.query_file(h, 22, 400), NtStatus::NOT_IMPLEMENTED, "FileStreamInformation");
+    assert_eq!(t.query_file(h, 21, 400), NtStatus::NOT_IMPLEMENTED, "FileAlternateNameInformation");
     assert_eq!(t.query_file(h, 0, 40), NtStatus::INVALID_INFO_CLASS);
     assert_eq!(t.query_file(h, 76, 40), NtStatus::INVALID_INFO_CLASS);
     assert_eq!(t.query_file(h, u32::MAX, 40), NtStatus::INVALID_INFO_CLASS);

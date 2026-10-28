@@ -1,0 +1,6 @@
+# M8b (D114): CancelIoEx with nothing pending (FALSE, ERROR_NOT_FOUND) on a
+# file, a directory, NUL and stdout, ERROR_INVALID_HANDLE for a NULL or
+# closed handle, and AddDllDirectory's ERROR_INVALID_PARAMETER for a path
+# that is not absolute (tests/guest-progs/m8b_k32.c). Leaves C:\work empty.
+exe = m8b_k32.exe
+since = M8

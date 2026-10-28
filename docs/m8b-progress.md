@@ -199,3 +199,9 @@ Moving any of these into M8b is a plan decision, so none is implemented here.
 
 - Heap decided: process heap, D115 corrects D107 (user chose option A).
 - Still open for Task 06: classify the export kinds (function or data) for `_commode`, `_iob`, `__initenv` and the rest of the 14 unclassified names; the export emission pattern for data and variadic thunks; the test matrix.
+
+## Task 19 — D114 gaps (implemented by a subagent, reviewed)
+
+- Implemented: `FindFirstStreamW`, `FindNextStreamW` (tested), `CancelIoEx` (partial), `AddDllDirectory` (partial). Details in D116.
+- Stub, per D117: `ReadFileEx`, `WriteFileEx`. APC delivery is M9.
+- Review: `cargo test --workspace` passes; default conformance 35 ok.

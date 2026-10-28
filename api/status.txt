@@ -44,7 +44,7 @@ ntdll.dll NtQueryAttributesFile                        tested   tests=conformanc
 ntdll.dll NtQueryDirectoryFile                         tested   tests=conformance:ntdll_m4,broker::tests::m4
 ntdll.dll NtQueryDirectoryFileEx                       partial  tests=conformance:ntdll_selfcheck,broker::tests::m4,nt_abi::tests   # SL_INDEX_SPECIFIED NOT_SUPPORTED
 ntdll.dll NtQueryFullAttributesFile                    tested   tests=conformance:ntdll_m4,broker::tests::m4
-ntdll.dll NtQueryInformationFile                       partial  tests=conformance:ntdll_io,conformance:k32_basics,conformance:k32_more,broker::tests,broker::tests::m4   # the classes of files, directories, std streams and devices programs use (basic, standard, internal, EA, access, position, mode, alignment, all, network open, attribute tag, id, name, normalized name); others NOT_IMPLEMENTED
+ntdll.dll NtQueryInformationFile                       partial  tests=conformance:ntdll_io,conformance:k32_basics,conformance:k32_more,conformance:m8b_selfcheck,broker::tests,broker::tests::m4   # the classes of files, directories, std streams and devices programs use (basic, standard, internal, EA, access, position, mode, alignment, all, network open, attribute tag, id, name, normalized name, stream); others NOT_IMPLEMENTED
 ntdll.dll NtQueryInformationProcess                    partial  tests=conformance:ntdll_io,broker::tests,broker::tests::m4   # ProcessBasicInformation and ProcessCookie
 ntdll.dll NtQueryObject                                partial  tests=conformance:ntdll_m4,broker::tests::m4,nt_abi::tests   # ObjectBasicInformation, ObjectNameInformation, ObjectTypeInformation, ObjectHandleFlagInformation
 ntdll.dll NtQueryPerformanceCounter                    tested   tests=conformance:ntdll_m4,runtime::dispatch::tests
@@ -233,7 +233,7 @@ ntdll.dll ZwQueryAttributesFile                        tested   tests=conformanc
 ntdll.dll ZwQueryDirectoryFile                         tested   tests=conformance:ntdll_m4,broker::tests::m4   # (alias of NtQueryDirectoryFile)
 ntdll.dll ZwQueryDirectoryFileEx                       partial  tests=conformance:ntdll_selfcheck,broker::tests::m4,nt_abi::tests   # SL_INDEX_SPECIFIED NOT_SUPPORTED
 ntdll.dll ZwQueryFullAttributesFile                    tested   tests=conformance:ntdll_m4,broker::tests::m4   # (alias of NtQueryFullAttributesFile)
-ntdll.dll ZwQueryInformationFile                       partial  tests=conformance:ntdll_io,conformance:k32_basics,conformance:k32_more,broker::tests,broker::tests::m4   # the classes of files, directories, std streams and devices programs use (basic, standard, internal, EA, access, position, mode, alignment, all, network open, attribute tag, id, name, normalized name); others NOT_IMPLEMENTED
+ntdll.dll ZwQueryInformationFile                       partial  tests=conformance:ntdll_io,conformance:k32_basics,conformance:k32_more,conformance:m8b_selfcheck,broker::tests,broker::tests::m4   # the classes of files, directories, std streams and devices programs use (basic, standard, internal, EA, access, position, mode, alignment, all, network open, attribute tag, id, name, normalized name, stream); others NOT_IMPLEMENTED
 ntdll.dll ZwQueryInformationProcess                    partial  tests=conformance:ntdll_io,broker::tests,broker::tests::m4   # ProcessBasicInformation and ProcessCookie
 ntdll.dll ZwQueryObject                                partial  tests=conformance:ntdll_m4,broker::tests::m4,nt_abi::tests   # ObjectBasicInformation, ObjectNameInformation, ObjectTypeInformation, ObjectHandleFlagInformation
 ntdll.dll ZwQueryPerformanceCounter                    tested   tests=conformance:ntdll_m4,runtime::dispatch::tests   # (alias of NtQueryPerformanceCounter)
@@ -254,7 +254,7 @@ ntdll.dll ZwWriteFile                                  tested   tests=conformanc
 # the self-checking case k32_selfcheck (D49).
 kernelbase.dll AddConsoleAliasA                             implemented   # no console (D57)
 kernelbase.dll AddConsoleAliasW                             implemented   # no console (D57)
-kernelbase.dll AddDllDirectory                              stub       # no user directories are searched; fails closed
+kernelbase.dll AddDllDirectory                              partial  tests=conformance:m8b_k32   # a path that is not absolute is ERROR_INVALID_PARAMETER; the loader searches no user directories, so an absolute one fails closed with ERROR_CALL_NOT_IMPLEMENTED (D114)
 kernelbase.dll AllocConsole                                 implemented   # no console (D57)
 kernelbase.dll AllocConsoleWithOptions                      tested   tests=conformance:k32_selfcheck   # no console (D57)
 kernelbase.dll AreFileApisANSI                              tested   tests=conformance:k32_more,rtl::path
@@ -296,7 +296,7 @@ kernelbase.dll FileTimeToSystemTime                         tested   tests=confo
 kernelbase.dll FillConsoleOutputAttribute                   implemented   # no console (D57)
 kernelbase.dll FillConsoleOutputCharacterA                  tested   tests=conformance:k32_more   # no console (D57)
 kernelbase.dll FillConsoleOutputCharacterW                  implemented   # no console (D57)
-kernelbase.dll FindClose                                    tested   tests=conformance:k32_basics,conformance:k32_more,rtl::wildcard
+kernelbase.dll FindClose                                    tested   tests=conformance:k32_basics,conformance:k32_more,conformance:m8b_selfcheck,rtl::wildcard
 kernelbase.dll FindFirstFileA                               tested   tests=conformance:k32_basics,rtl::wildcard
 kernelbase.dll FindFirstFileExA                             implemented
 kernelbase.dll FindFirstFileExW                             tested   tests=conformance:k32_more,rtl::wildcard
@@ -1198,3 +1198,12 @@ ucrtbase.dll wcstol                                   tested   tests=conformance
 ucrtbase.dll wcstoll                                  implemented
 ucrtbase.dll wcstoul                                  implemented
 ucrtbase.dll wcstoull                                 implemented
+
+# M8b (D114): kernel32 gaps the corpus imports. Wine-divergent behaviour is
+# in the self-checking case m8b_selfcheck (D49). ReadFileEx and WriteFileEx
+# stay stubs: the runtime has no APC delivery yet.
+ntdll.dll NtCancelIoFileEx                             partial  tests=conformance:m8b_k32,conformance:m8b_selfcheck,broker::tests::m4,nt_abi::tests   # nothing is ever pending: a file, std stream or NUL answers STATUS_NOT_FOUND, other objects OBJECT_TYPE_MISMATCH; a synchronous request another thread is blocked in is not cancelled
+ntdll.dll ZwCancelIoFileEx                             partial  tests=conformance:m8b_k32,conformance:m8b_selfcheck,broker::tests::m4,nt_abi::tests   # (alias of NtCancelIoFileEx)
+kernelbase.dll CancelIoEx                               partial  tests=conformance:m8b_k32,conformance:m8b_selfcheck   # as NtCancelIoFileEx: nothing is ever pending (ERROR_NOT_FOUND); a synchronous request another thread is blocked in is not cancelled
+kernelbase.dll FindFirstStreamW                         tested   tests=conformance:m8b_selfcheck,broker::tests::m4   # the virtual FS has no alternate data streams: a file has only ::$DATA, a directory none
+kernelbase.dll FindNextStreamW                          tested   tests=conformance:m8b_selfcheck,broker::tests::m4

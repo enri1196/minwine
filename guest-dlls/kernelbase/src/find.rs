@@ -1,14 +1,16 @@
-//! `FindFirstFile` and friends over `NtQueryDirectoryFile`.
+//! `FindFirstFile` and friends over `NtQueryDirectoryFile`, and
+//! `FindFirstStreamW` and `FindNextStreamW` over `FileStreamInformation`.
 //!
 //! The expression is translated as Windows does: `*.*` is `*`; `?` is
 //! `DOS_QM`; `*` before a `.` is `DOS_STAR`; a `.` before `?`, `*` or the
 //! end is `DOS_DOT`. A find handle is a process-heap block holding the
-//! directory handle and a buffer of entries.
+//! directory handle and a buffer of entries. A stream find handle is a
+//! process-heap block holding every stream entry; `FindClose` closes both.
 
 use guest_common::ptr::{self, addr_of, read_u16, read_u32, read_u64, write_u16, write_u32, write_u64};
 use nt_types::NtStatus;
 use nt_types::file::{access as acc, info_class as ic, options as opt, share};
-use nt_types::layout::file_directory_information as fdi;
+use nt_types::layout::{file_directory_information as fdi, file_stream_information as fst};
 
 use crate::base::{self, Block, FALSE, INVALID_HANDLE_VALUE, IoStatus, NtPath, TRUE, UnicodeString, Wide, err, fail};
 use crate::imports;
@@ -215,14 +217,126 @@ pub extern "system" fn FindNextFileW(h: u64, data: u64) -> u32 {
     }
 }
 
-/// `BOOL FindClose(HANDLE hFindFile)`
+/// `BOOL FindClose(HANDLE hFindFile)`: a file or a stream find handle.
 #[unsafe(no_mangle)]
 pub extern "system" fn FindClose(h: u64) -> u32 {
-    if !valid(h) {
+    if valid(h) {
+        close_state(h);
+    } else if valid_stream(h) {
+        write_u64(h, 0);
+        base::free(h);
+    } else {
         return fail(err::INVALID_HANDLE);
     }
-    close_state(h);
     TRUE
+}
+
+// ------------------------------------------------------------ streams
+
+/// Marks a live stream find handle.
+const STREAM_MAGIC: u64 = 0x4846_4E49_4D57_0002;
+
+/// The stream find handle: `[magic, next offset, valid bytes]`, then the
+/// `FILE_STREAM_INFORMATION` entries.
+const STREAM_STATE: u64 = 3 * 8;
+
+/// The largest `FileStreamInformation` answer asked for.
+const STREAM_BUFFER_MAX: u64 = 1 << 20;
+
+/// `WIN32_FIND_STREAM_DATA`: `LARGE_INTEGER StreamSize; WCHAR
+/// cStreamName[MAX_PATH + 36]`.
+const STREAM_NAME_UNITS: usize = 260 + 36;
+
+fn valid_stream(h: u64) -> bool {
+    h != 0 && h != INVALID_HANDLE_VALUE && h.is_multiple_of(8) && read_u64(h) == STREAM_MAGIC
+}
+
+/// The next stream entry, filled into a `WIN32_FIND_STREAM_DATA`; false
+/// at the end.
+fn next_stream(state: u64, data: u64) -> bool {
+    let (at, end) = (read_u64(state + 8), read_u64(state + 16));
+    if at >= end {
+        return false;
+    }
+    let entry = state + STREAM_STATE + at;
+    write_u64(data, read_u64(entry + fst::STREAM_SIZE as u64));
+    let n = (read_u32(entry + fst::STREAM_NAME_LENGTH as u64) as usize / 2).min(STREAM_NAME_UNITS - 1);
+    ptr::copy(data + 8, entry + fst::STREAM_NAME as u64, 2 * n as u64);
+    write_u16(data + 8 + 2 * n as u64, 0);
+    let step = read_u32(entry + fst::NEXT_ENTRY_OFFSET as u64) as u64;
+    write_u64(state + 8, if step == 0 { end } else { at + step });
+    true
+}
+
+/// `FileStreamInformation` of an open file, grown until it fits: the
+/// buffer and the bytes it holds, or the NTSTATUS.
+fn query_streams(file: u64) -> Result<(Block, u64), u32> {
+    let mut size = 4096;
+    loop {
+        let b = Block::new(size).ok_or(NtStatus::NO_MEMORY.to_raw())?;
+        let mut iosb = IoStatus::default();
+        let s =
+            imports::NtQueryInformationFile(file, addr_of(&mut iosb), b.0, size as u32, ic::FILE_STREAM_INFORMATION);
+        match NtStatus(s) {
+            NtStatus::SUCCESS => return Ok((b, iosb.information)),
+            NtStatus::BUFFER_OVERFLOW if size < STREAM_BUFFER_MAX => size *= 2,
+            _ => return Err(s),
+        }
+    }
+}
+
+/// `HANDLE FindFirstStreamW(LPCWSTR lpFileName, STREAM_INFO_LEVELS InfoLevel,
+/// LPVOID lpFindStreamData, DWORD dwFlags)`. A file's streams, the unnamed
+/// `::$DATA` first; a file system with no alternate data streams (ours)
+/// has only that one. A directory has none: `ERROR_HANDLE_EOF`.
+#[unsafe(no_mangle)]
+pub extern "system" fn FindFirstStreamW(name: u64, level: u32, data: u64, flags: u32) -> u64 {
+    let invalid = |e: u32| {
+        base::set_error(e);
+        INVALID_HANDLE_VALUE
+    };
+    // FindStreamInfoStandard is the only level; the flags are reserved.
+    if level != 0 || flags != 0 {
+        return invalid(err::INVALID_PARAMETER);
+    }
+    let file = match base::open_dos(name, acc::FILE_READ_ATTRIBUTES, opt::FILE_OPEN_FOR_BACKUP_INTENT) {
+        Ok(h) => h,
+        Err(s) => {
+            base::nt_error(s);
+            return INVALID_HANDLE_VALUE;
+        }
+    };
+    let streams = query_streams(file);
+    base::close(file);
+    let (buf, n) = match streams {
+        Ok(r) => r,
+        Err(s) => {
+            base::nt_error(s);
+            return INVALID_HANDLE_VALUE;
+        }
+    };
+    if n == 0 {
+        return invalid(err::HANDLE_EOF);
+    }
+    let st = base::alloc(STREAM_STATE + n);
+    if st == 0 {
+        return invalid(err::NOT_ENOUGH_MEMORY);
+    }
+    write_u64(st, STREAM_MAGIC);
+    write_u64(st + 8, 0);
+    write_u64(st + 16, n);
+    ptr::copy(st + STREAM_STATE, buf.0, n);
+    next_stream(st, data);
+    st
+}
+
+/// `BOOL FindNextStreamW(HANDLE hFindStream, LPVOID lpFindStreamData)`
+#[unsafe(no_mangle)]
+pub extern "system" fn FindNextStreamW(h: u64, data: u64) -> u32 {
+    if !valid_stream(h) {
+        return fail(err::INVALID_HANDLE);
+    }
+    if next_stream(h, data) { TRUE } else { fail(err::HANDLE_EOF) }
 }
 
 /// Convert a `WIN32_FIND_DATAW` to a `WIN32_FIND_DATAA`.

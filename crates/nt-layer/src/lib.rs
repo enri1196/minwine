@@ -17,6 +17,8 @@
 //! `NtQueryVolumeInformationFile`, byte-range locks; `NtDuplicateObject`,
 //! `NtQueryObject` and `NtSetInformationObject` ([`objects`]).
 //!
+//! M8b (D114): `FileStreamInformation` and `NtCancelIoFileEx`.
+//!
 //! Runtime diagnostics use `MinwineLog` ([`diag`], D66); process and thread
 //! setup use typed host APIs (D93, D96).
 //!
@@ -539,6 +541,7 @@ impl NtLayer {
             NtRequest::UnlockFile { file, io_status, offset, length, key } => {
                 files::unlock(self, file, offset, length, key).map(|()| NtReply::io(NtStatus::SUCCESS, 0, io_status))
             }
+            NtRequest::CancelIoFileEx { file, .. } => files::cancel_io(self, file),
             NtRequest::QueryInformationProcess { process, class, buffer, length, return_length } => {
                 info::query_process(self, process, class, length, buffer.addr())
                     .map(|data| query_reply(buffer.addr(), data, return_length))

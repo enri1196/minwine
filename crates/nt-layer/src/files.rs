@@ -29,7 +29,7 @@ use nt_types::layout::{
     file_all_information as fai, file_basic_information as fbi, file_directory_information as fdi,
     file_fs_attribute_information as ffa, file_fs_device_information as ffd, file_fs_full_size_information as fff,
     file_fs_size_information as ffs, file_fs_volume_information as ffv, file_network_open_information as fno,
-    file_rename_information as fri, file_standard_information as fsi,
+    file_rename_information as fri, file_standard_information as fsi, file_stream_information as fst,
 };
 use nt_types::{Handle, NtStatus};
 
@@ -481,6 +481,7 @@ fn query_size(class: u32) -> Result<usize, NtStatus> {
         ic::FILE_NETWORK_OPEN_INFORMATION => fno::SIZE,
         ic::FILE_ATTRIBUTE_TAG_INFORMATION => 8,
         ic::FILE_ID_INFORMATION => 24,
+        ic::FILE_STREAM_INFORMATION => fst::SIZE,
         c if known_file_class(c) => return Err(NtStatus::NOT_IMPLEMENTED),
         _ => return Err(NtStatus::INVALID_INFO_CLASS),
     })
@@ -538,6 +539,7 @@ pub(crate) fn query_information(
         ic::FILE_NAME_INFORMATION | ic::FILE_NORMALIZED_NAME_INFORMATION => {
             return Ok(with_name(vec![0; 4], 0, 4, &name, length));
         }
+        ic::FILE_STREAM_INFORMATION => return Ok(streams(&m, length)),
         ic::FILE_ALL_INFORMATION => {
             let mut v = vec![0u8; fai::FIXED_SIZE];
             put(&mut v, fai::BASIC, &basic(&m));
@@ -551,6 +553,41 @@ pub(crate) fn query_information(
         _ => unreachable!("query_size admitted it"),
     };
     Ok((NtStatus::SUCCESS, fixed))
+}
+
+/// `FileStreamInformation`, as NTFS answers it. The virtual FS has no
+/// alternate data streams (a `:` in a name is invalid, [`vfs`]), so a file
+/// has exactly its unnamed data stream, `::$DATA`, and a directory has no
+/// stream at all (an empty answer). Entries are written whole: one that
+/// does not fit in `length` ends the answer with `STATUS_BUFFER_OVERFLOW`.
+fn streams(m: &std::fs::Metadata, length: u32) -> (NtStatus, Vec<u8>) {
+    if m.is_dir() {
+        return (NtStatus::SUCCESS, Vec::new());
+    }
+    let name = utf16_bytes("::$DATA");
+    let (eof, alloc) = sizes(m);
+    let mut v = vec![0u8; fst::STREAM_NAME];
+    put(&mut v, fst::NEXT_ENTRY_OFFSET, &0u32.to_le_bytes());
+    put(&mut v, fst::STREAM_NAME_LENGTH, &(name.len() as u32).to_le_bytes());
+    put(&mut v, fst::STREAM_SIZE, &eof.to_le_bytes());
+    put(&mut v, fst::STREAM_ALLOCATION_SIZE, &alloc.to_le_bytes());
+    v.extend_from_slice(&name);
+    if v.len() > length as usize { (NtStatus::BUFFER_OVERFLOW, Vec::new()) } else { (NtStatus::SUCCESS, v) }
+}
+
+/// `NtCancelIoFileEx`. Every NT-layer operation completes in the call that
+/// issued it (there is no overlapped I/O yet), so no request is ever
+/// pending to cancel: a handle to a file, a std stream or the null device
+/// answers `STATUS_NOT_FOUND`, as Windows does with nothing pending. Any
+/// other object is `STATUS_OBJECT_TYPE_MISMATCH` and a bad handle
+/// `STATUS_INVALID_HANDLE`. Known gap: Windows also cancels a synchronous
+/// request another thread has blocked in (a read of a pipe); that is not
+/// done.
+pub(crate) fn cancel_io(b: &mut NtLayer, h: Handle) -> Result<NtReply, NtStatus> {
+    match &entry(b, h)?.object {
+        Object::File(_) | Object::StdStream(_) | Object::NullDevice => Err(NtStatus::NOT_FOUND),
+        Object::Process | Object::Thread(_) | Object::Sync(_) => Err(NtStatus::OBJECT_TYPE_MISMATCH),
+    }
 }
 
 /// What the host says about a std stream's fd: its metadata, if the fd is

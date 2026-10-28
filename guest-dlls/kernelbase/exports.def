@@ -12,6 +12,7 @@ AllocConsoleWithOptions
 AreFileApisANSI
 AttachConsole
 CallbackMayRunLong
+CancelIoEx
 CloseConsoleHandle
 CloseHandle
 ClosePseudoConsole
@@ -78,8 +79,10 @@ FindFirstFileA
 FindFirstFileExA
 FindFirstFileExW
 FindFirstFileW
+FindFirstStreamW
 FindNextFileA
 FindNextFileW
+FindNextStreamW
 FlsAlloc
 FlsFree
 FlsGetValue

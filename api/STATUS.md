@@ -8,13 +8,13 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 
 | DLL | total | tested | implemented | partial | stub | missing | unplanned | % tested |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| api-ms-win-core-* | 1671 | 411 | 102 | 35 | 5 | 1118 | 0 | 24.6% |
+| api-ms-win-core-* | 1671 | 413 | 102 | 37 | 4 | 1115 | 0 | 24.7% |
 | api-ms-win-crt-* | 2383 | 64 | 129 | 30 | 0 | 2160 | 0 | 2.7% |
-| kernel32.dll | 1669 | 439 | 117 | 33 | 5 | 1075 | 0 | 26.3% |
-| ntdll.dll | 2522 | 363 | 28 | 47 | 0 | 2084 | 0 | 14.4% |
+| kernel32.dll | 1669 | 441 | 117 | 35 | 4 | 1072 | 0 | 26.4% |
+| ntdll.dll | 2522 | 363 | 28 | 49 | 0 | 2082 | 0 | 14.4% |
 | ucrtbase.dll | 2387 | 64 | 129 | 30 | 0 | 2164 | 0 | 2.7% |
 | vcruntime140.dll | 71 | 0 | 0 | 0 | 0 | 71 | 0 | 0.0% |
-| **total** | 10703 | 1341 | 505 | 175 | 10 | 8672 | 0 | 12.5% |
+| **total** | 10703 | 1345 | 505 | 181 | 8 | 8664 | 0 | 12.6% |
 
 ### Core tier by target milestone
 
@@ -24,16 +24,16 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | M1 | 0 | 0 | 0 | 0 | 0 | 0 |
 | M2 | 0 | 0 | 0 | 0 | 0 | 0 |
 | M3 | 130 | 116 | 0 | 14 | 0 | 0 |
-| M4 | 898 | 651 | 204 | 33 | 10 | 0 |
+| M4 | 898 | 651 | 204 | 35 | 8 | 0 |
 | M5 | 0 | 0 | 0 | 0 | 0 | 0 |
 | M6 | 396 | 376 | 0 | 20 | 0 | 0 |
 | M7 | 151 | 68 | 35 | 48 | 0 | 0 |
-| M8 | 5392 | 128 | 256 | 60 | 0 | 4948 |
+| M8 | 5400 | 132 | 256 | 64 | 0 | 4948 |
 | M9 | 0 | 0 | 0 | 0 | 0 | 0 |
 | M10 | 0 | 0 | 0 | 0 | 0 | 0 |
 | M11 | 0 | 0 | 0 | 0 | 0 | 0 |
 | later | 2774 | 0 | 2 | 0 | 0 | 2772 |
-| wontfix | 962 | 2 | 8 | 0 | 0 | 952 |
+| wontfix | 954 | 2 | 8 | 0 | 0 | 944 |
 
 ## Later tier
 
@@ -81,7 +81,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 
 ## NT syscalls (gateway table)
 
-59 of 473 NT syscalls of the target build (10.0.19045) have a number in `nt-types` (506 known across all x64 builds).
+60 of 473 NT syscalls of the target build (10.0.19045) have a number in `nt-types` (506 known across all x64 builds).
 
 | nr | syscall | class | argc |
 |---:|---|---|---:|
@@ -156,3 +156,4 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | 72 | LdrShutdownThread | Local | 0 |
 | 73 | LdrLockLoaderLock | Local | 3 |
 | 74 | LdrUnlockLoaderLock | Local | 2 |
+| 75 | NtCancelIoFileEx | Broker | 3 |

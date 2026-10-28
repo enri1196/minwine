@@ -127,6 +127,7 @@ D54, D65) is not exported by our ntdll; it may be `Local` or `Broker`.
 | 72 | LdrShutdownThread | Local | 0 |
 | 73 | LdrLockLoaderLock | Local | 3 |
 | 74 | LdrUnlockLoaderLock | Local | 2 |
+| 75 | NtCancelIoFileEx | Broker | 3 |
 
 `MinwineFailClosedThunk(id)` is what a fail-closed thunk calls: the runtime
 logs the function's name and terminates the process with
