@@ -428,7 +428,7 @@ task; the doc is the output.
 Finished: the contract, the FILE and state choices, and the test matrix are written and
 decided; Tasks 07 and 08 implement them.
 
-## Task 07 [PROGRESS] — Build msvcrt and implement startup, allocation, and thread state
+## Task 07 [DONE] — Build msvcrt and implement startup, allocation, and thread state
 
 **Dependencies:** Task 06. **Primary files:** new `guest-dlls/msvcrt/`,
 `guest-dlls/Cargo.toml`, `api/status.txt`, `api/scope.txt`.
@@ -541,17 +541,13 @@ Commands, exit codes, and decisive output:
   lz4 and zstd stop at `msvcrt!__C_specific_handler`, and lua54 at `msvcrt!strlen`.
 Evidence directory: none kept (logs in the session scratchpad).
 Remaining prerequisites/failures:
-- D120 is proposed and needs the user's approval. Without the `ref msvcrt.dll _onexit` rule,
-  `api-status --check` rejects `_onexit`: mingw-w64's x64 import library omits it, but the corpus
-  imports it.
-- Heap question for the user, which reopens D115's premise. The D115 probe (`target/m8b/probe/heap.exe`)
-  imports ucrtbase (`api-ms-win-crt-*`), not msvcrt. Under the same oracle, msvcrt's `malloc` blocks
-  are not process-heap blocks (`HeapSize(GetProcessHeap())` is -1). Windows' msvcrt was not
-  observed. The implementation follows D115 as decided, and `msvcrt_selfcheck`'s `__dllonexit`
-  check rests on D115.
+- D120 (the `ref msvcrt.dll _onexit` rule) was approved by the user on 2026-10-28.
+- The heap question is resolved by rewording D115 (2026-10-28): the process-heap choice stays, its
+  basis is stated as the UCRT probe, and msvcrt's block placement is recorded as unobserved. No test
+  depends on heap placement; `msvcrt_selfcheck` now uses msvcrt's `malloc`.
 - Task 08 items are unchanged: no streams, so `exit`/`_cexit` flush nothing; known-dlls and prefix install.
-Finished: (in progress; every Done-when item and the validation contract pass, and the task stays
-`[PROGRESS]` until D120 is approved and the heap question is answered)
+Finished: 2026-10-28. Every Done-when item and the validation contract pass (commits `a4ba03f`,
+`542d86b`, `d2fb92f`). D120 approved and D115 reworded, as above.
 
 ## Task 08 [TODO] — Implement msvcrt FILE, descriptors, and legacy formatting
 
