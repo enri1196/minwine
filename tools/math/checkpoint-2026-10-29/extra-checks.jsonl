@@ -1,0 +1,7 @@
+{"command": ["timeout", "120s", "cargo", "xtask", "api-status", "--strict"], "exit": 0, "elapsed_seconds": 3.483, "log": "api-status-strict.log"}
+{"command": ["timeout", "120s", "cargo", "tree", "-p", "crt", "-e", "normal"], "exit": 0, "elapsed_seconds": 0.015, "log": "crt-production-dependencies.log"}
+{"command": ["timeout", "120s", "cargo", "tree", "--manifest-path", "guest-dlls/Cargo.toml", "-p", "ntdll", "-e", "normal"], "exit": 0, "elapsed_seconds": 0.013, "log": "ntdll-production-dependencies.log"}
+{"command": ["timeout", "120s", "cargo", "fmt", "--manifest-path", "guest-dlls/Cargo.toml", "--all", "--", "--check"], "exit": 0, "elapsed_seconds": 0.325, "log": "guest-fmt.log"}
+{"command": ["timeout", "120s", "llvm-objdump", "-d", "--no-show-raw-insn", "guest-dlls/target/x86_64-pc-windows-gnu/release/ucrtbase.dll"], "exit": 0, "forbidden_instructions": []}
+{"command": ["timeout", "120s", "llvm-objdump", "-d", "--no-show-raw-insn", "guest-dlls/target/x86_64-pc-windows-gnu/release/ntdll.dll"], "exit": 0, "forbidden_instructions": []}
+{"command": ["timeout", "120s", "llvm-objdump", "-d", "--no-show-raw-insn", "guest-dlls/target/x86_64-pc-windows-gnu/release/msvcrt.dll"], "exit": 0, "forbidden_instructions": []}

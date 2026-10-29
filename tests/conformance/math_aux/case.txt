@@ -1,0 +1,5 @@
+# D125 exact auxiliaries, raw-bit ABI replay and Windows error semantics.
+exe = math_aux.exe
+since = M8
+oracle = no
+timeout-seconds = 120

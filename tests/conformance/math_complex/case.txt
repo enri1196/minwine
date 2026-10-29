@@ -1,0 +1,5 @@
+# D131 independent exact components plus Microsoft aggregate ABI.
+exe = math_complex.exe
+since = M8
+oracle = no
+timeout-seconds = 300

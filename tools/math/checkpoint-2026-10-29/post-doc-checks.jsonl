@@ -1,0 +1,3 @@
+{"command": ["timeout", "120s", "cargo", "xtask", "api-status", "--strict"], "exit": 0, "log": "post-doc-00.log", "elapsed_seconds": 3.461}
+{"command": ["timeout", "120s", "cargo", "xtask", "api-status", "--check"], "exit": 0, "log": "post-doc-01.log", "elapsed_seconds": 3.067}
+{"command": ["timeout", "120s", "git", "diff", "--check"], "exit": 0, "log": "post-doc-02.log", "elapsed_seconds": 0.005}

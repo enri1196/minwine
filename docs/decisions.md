@@ -2938,3 +2938,427 @@ mode and their required effects join the final delta. Guest tests verify a
 subnormal callback argument, halfway binary32 results in every mode and unchanged
 errno when the handler reports the error handled.
 
+## D124. Certified fixed-point circular reduction prerequisite (M8b Task 11)
+
+Recorded before implementation on 2026-10-28 at `bc5a052`. Implement a
+safe integer Payne–Hanek-style reciprocal multiplication prerequisite,
+not a floating division by a rounded pi. For finite binary64 `x`, multiply
+its exact significand by independently generated `floor(2^2304 * 2/pi)`.
+Bracket the product with the next integer reciprocal to certify the nearest
+quadrant and residual sign; return an explicit ambiguity error if the bracket
+straddles a half-integer or integer. Never guess. Return a signed 256-bit fixed-point
+fraction of a quarter turn, with absolute error less than `2^-255`.
+This absolute bound alone does not prove relative accuracy near trig zeros.
+Tiny-argument paths, conversion to radians, polynomial kernels and their
+complete function error budgets remain separate required work.
+
+The generator uses Python's existing standard-library integer arithmetic:
+no package, installation or production dependency is added. It encloses
+`atan(1/5)` and `atan(1/239)` by directed integer rounding of each alternating
+series term plus a bound for its tail. Machin's identity gives an interval
+for pi; interval reciprocation certifies every emitted reciprocal bit.
+Generate at 2560 working bits and cross-check at 2816 bits. Preserve the
+script, certificate, inputs and commands under `tools/math/`.
+
+Provenance: NIST DLMF [4.24.3](https://dlmf.nist.gov/4.24.E3) gives the
+arctangent series. Machin's identity is independently verified by the tangent
+addition formula with rational arguments and the first-quadrant range.
+Payne and Hanek, *Radian reduction for trigonometric functions*, ACM SIGNUM
+Newsletter 18(1), 19–24 (1983), is the algorithmic literature reference;
+no implementation or table from another runtime is used.
+See `tools/math/README.md` for the exact interval/error argument.
+
+Private compatibility primitives remain required. The user confirmed in this
+session that no actual Windows execution environment is available and asked
+that missing proper checks be registered. Thus `_dexp`/`_fdexp`/`_ldexp`
+and normalization mutation/ABI research are **unverified**, with no guessed
+implementation or tested status. This is an evidence limitation, not a scope
+change or permission to substitute Wine. Task 11 remains PROGRESS.
+
+## D125. Exact exponent, sign and classification auxiliaries (M8b Task 11)
+
+Recorded before implementation on 2026-10-28. Continue the independent shared
+primitive work with `scalbn[f]`, `scalbln[f]`, `_scalb[f]`, `logb[f]`,
+`_logb[f]`, `_chgsign[f]`, `_finite[f]` and `_isnan[f]`. Remaining `_o_`
+exposures still require their ABI evidence/replay; this entry does not remove
+them from D122. No new dependency, coefficient table or unsafe exemption.
+
+Scaling reuses D123's exact significand/exponent packer, rounding once in the
+requested mode with gradual underflow and after-rounding tininess. Windows
+`long` exponents in `_scalb` and `scalbln` are i32, including on Win64;
+host GNU `scalbln` receives an explicitly sign-extended host long, and `_scalb`
+is compared to `ldexp`, never GNU's incompatible `scalb` prototype.
+Provenance: Microsoft's [scaling contract](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/scalb?view=msvc-170)
+and [C++ math declarations](https://learn.microsoft.com/en-us/cpp/standard-library/cmath?view=msvc-170).
+Every finite result must be exactly rounded (0 ULP), including halfway
+subnormals, directed overflow endpoints and extreme i32 exponents.
+
+Exponent extraction counts the leading significand bit (normalizing subnormals
+as integers), then encodes that small signed integer exactly in the destination
+format. It is not a logarithm approximation. Zero returns negative infinity
+with divide-by-zero and a pole (`_SING`) error; either infinity returns positive
+infinity. Arithmetic NaNs follow D122 propagation. The owning UCRT adapter also
+reports the documented domain error for quiet NaN inputs. Add a semantic `Pole`
+error and map it to `_matherr` kind 2 and ERANGE at the existing guest boundary.
+Source: Microsoft [logb](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/logb-logbf-logbl-logb-logbf?view=msvc-170).
+The shared-interface impact query is unavailable; Codegraph node/trace results
+and exact enum-match compilation checks cover the existing adapters.
+
+Sign reversal changes only the sign bit, including signaling NaNs and zeros.
+Finite/NaN classification inspects exponent/fraction fields and adds no FP
+flags or error effects. These representation helpers ignore FTZ/DAZ, preserve
+payloads and all caller state, and use independent bit/category tests rather
+than fictitious same-named glibc symbols. Sources: Microsoft
+[_chgsign](https://learn.microsoft.com/ga-ie/cpp/c-runtime-library/reference/chgsign-chgsignf-chgsignl?view=msvc-160),
+[_finite](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/finite-finitef),
+[_isnan](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/isnan-isnan-isnanf).
+Numeric/reference tests extend the existing seeded harness, with real libm
+addresses, native precisions and four modes. Guest dynamic calls check i32
+exponent ABI, errors, per-DLL state, callback mutation and flag preservation.
+Unavailable Windows private-primitive checks remain explicitly unperformed.
+
+
+## D126. Integer logarithmic kernels with cancellation-preserving inputs (M8b Task 11)
+
+Recorded before implementation on 2026-10-29; branch `m8b-corpus-runner`,
+HEAD `bc5a052`. D126 was verified free. Extend the existing Function/evaluate/
+Outcome interface for log, log2, log10 and log1p, both precisions; expose
+UCRT's eight base names, ntdll log and msvcrt log10 through their own adapters.
+The retained `_o_` names still need header/ABI evidence and exposure replay.
+All 427 pairs remain Task 11; no new dependency, unsafe exception or framework.
+
+Algorithm and provenance: normalize exact integer inputs to m*2^k with
+3/4 <= m < 3/2. Evaluate log(m) = 2 sum(t^(2j+1)/(2j+1)),
+t=(m-1)/(m+1), using signed Q120 integer arithmetic and 40 terms.
+Here |t| <= 1/5 and the omitted tail is below 2^-190.
+This is NIST DLMF [4.6.4](https://dlmf.nist.gov/4.6.E4), independently
+implemented from the identity, without another runtime's source or tables.
+The bounded 128-by-128 product and binary quotient use integer arithmetic.
+Q120 kernel rounding is conservatively budgeted below 2^-110 absolute;
+normalization/reconstruction with k!=0 uses Q108 and below 2^-96 absolute.
+Keep k=0 at Q120 so inputs adjacent to one retain relative precision.
+For log2 exact powers of two bypass the approximation. Base conversion uses
+independently interval-derived ln(2), 1/ln(2), 1/ln(10), log10(2).
+`tools/math/logarithms.py` must preserve 384-/512-bit interval certificates,
+commands, exact rational coefficients, generated constants and boundary inputs.
+
+For log1p form 1+x by exact Big integer addition/subtraction before normalization;
+never round the sum to binary32/64. For non-subnormal |x| < 2^-54, the correction is negative
+and less than half a destination ULP (both precisions); choose x or its numeric
+predecessor according to mode/sign. Zero keeps its sign. Tiny inexact results
+raise underflow only after rounding, per D122. The smallest ordinary log input
+distance from one is 2^-53; the kernel budget leaves more than four guard bits
+beyond binary64 rounding even there. These are pre-implementation error budgets,
+not accuracy results: the <=1-ULP native-precision four-mode reference gate,
+full sampling, boundaries, effects and guest replay are still required.
+
+Windows contracts: Microsoft [log/log10](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/log-logf-log10-log10f),
+[log2](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/log2-log2f-log2l),
+and [log1p](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/log1p-log1pf-log1pl2).
+Zero/pole returns -infinity with DIVZERO and Pole; negative-domain arguments
+return the indefinite quiet NaN with INVALID and Domain. Positive infinity is
+unchanged. UCRT log/log10 quiet-NaN domain reports belong in the owning adapter;
+ntdll never touches CRT errno/handlers. Successful calls preserve errno, controls,
+x87 state and preexisting sticky flags. Inexact parity for nonexact finite
+logarithms is not required against glibc where standards leave it unspecified;
+assert domain/pole/range effects and exact log2 power effects independently.
+Microsoft explicitly specifies that log1p subnormal inputs return the input
+and raise UNDERFLOW without an errno report; implement that public contract
+before the tiny normal arithmetic path. This is a Windows-specific effect
+assertion, not adoption of a host libm algorithm.
+Actual Windows execution remains unavailable: private exp/normalization mutation
+and ABI checks could not be performed and remain open without a Wine substitute.
+
+D126 implementation/acceptance result (2026-10-29): all ten new exposures
+remain **partial**. Final debug/release measurements agree: log/log2 stay
+within 1 ULP with no special/effect failures; log10 has 39 bound violations,
+and log1p has five bound violations, eight special/classification and four
+effect failures. Worst measured distance is 2 ULP. The mandatory new reference
+gate fails (101 per profile), making CI fail (1). No bound/mode is waived;
+independent C and 180-/220-digit Decimal witnesses investigate the reference
+without replacing it. All four named guest math cases pass in both DLL
+profiles. Existing exact 176-row/72,501,336-tuple regressions stay at 0 ULP.
+The full matrix remains 427 pairs: 90 tested, ten partial, 327 missing, thus
+337 unfinished pairs. Detailed commands/exits and final reports are in
+`target/m8b/task11/logarithms/final/`; probes and earlier attempts are retained
+in its parent. Proper Windows private-exp/normalization checks remain unavailable.
+Task 11 stays PROGRESS, IMPLEMENTED=7, Task 12 untouched; nothing committed.
+
+## D127. Shared extended-range integer intermediates and exponentials (M8b Task 11)
+
+Recorded before implementation on 2026-10-29, verified next free after D126.
+Continue all remaining D122 entries, not a corpus-only subset. Preserve all
+uncommitted D124–D126 work and its failed acceptance evidence. No new package,
+production host-math path, unsafe exception or dependency. Extend the existing
+safe math core, Function/Outcome/evaluate and reference/exposure harnesses.
+
+Share D126's independently derived full-product Q120 multiplication and
+bounded binary quotient in a private fixed module. A private normalized
+integer intermediate stores a sign, 121-bit significand and explicit binary
+exponent. Addition aligns integers, multiplication uses the full 256-bit
+product, quotient uses binary long division, square root consumes exact
+radicand bit-pairs by the restoring integer method. These are internal math
+primitives, not another provider or ABI framework. Each operation contributes
+at most a few units at 120 fractional bits; cancellation and discarded tails
+must be included in each caller's error budget. No approximate primitive is
+used as an E-contract exact operation or promoted by sampling alone.
+
+For exp/exp2/expm1 reduce to x=k*ln(2)+r with |r|<=ln(2)/2 using explicit
+integer rounding and D126's interval-derived ln(2). Evaluate
+exp(r)=sum(r^j/j!), j=0..48, by exact rational recurrence in extended
+intermediates, then scale by 2^k before the existing destination packer.
+The analytic tail is below 2^-260; the conservative normalized kernel and
+reduction error allowance is 2^-104 relative over the finite result domain.
+For expm1, subtract one before final packing; for |x|<1/2 use its Taylor sum
+starting at x to preserve cancellation. Tiny corrections, exact exp2 integer
+powers, +/-zero/infinity/NaN and directed range endpoints are separate paths.
+Record independently generated range/reduction and cancellation boundaries,
+coefficient formula, interval precision and reproduction commands under tools.
+Provenance: NIST DLMF [4.2.19](https://dlmf.nist.gov/4.2.E19) and the
+exponential addition law, independently implemented without foreign tables.
+Required approximation bound stays <=1 ULP in every native precision/mode.
+
+Public Microsoft contracts: [exp](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/exp-expf),
+[exp2](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/exp2-exp2f-exp2l),
+and [expm1](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/expm1-expm1f-expm1l).
+Keep core numerical IEEE limits separate from owning DLL error adaptation.
+The exp page's infinity INVALID/_DOMAIN entry is a documented Windows
+adapter policy, with no assertion of actual Windows execution. Proper Windows
+private _dexp/_fdexp/_ldexp and normalization mutation/ABI checks remain
+unavailable, unimplemented and explicitly retained. All new exposures remain
+partial until numeric, special, effect and ABI gates actually pass.
+
+## D128. Scalar dependency families using extended integer intermediates (M8b Task 11)
+
+Recorded before implementation on 2026-10-29 after D127. No new dependency,
+unsafe exception, host-libm implementation or framework. All retained variants
+and aliases remain in D122. New public candidates remain partial until their
+whole contract, full seeded matrix and DLL replay actually pass.
+
+Per-family algorithms and pre-implementation budgets:
+- atan/atan2: reflect signs, invert |x|>1, and use the pi/4 addition transform
+  (x-1)/(x+1) when 1/2<x<=1. The final argument is <=1/2. Evaluate the
+  alternating odd series through degree 159 (80 terms), analytic tail <2^-165;
+  independently interval-generate pi, pi/2 and pi/4. atan2 selects quadrants
+  from representation signs/classes, including all signed-zero/infinity pairs.
+  Budget <=2^-108 relative away from exact zero, plus final rounding.
+- asin/acos: atan2 of x and sqrt((1-x)*(1+x)), with operand order exchanged
+  for acos. Form the product before the extended integer square root; this
+  preserves endpoint cancellation. Separate |x|>1 and exact endpoints/zeros.
+  Budget <=2^-104 relative over finite nonzero results; <=1 ULP still measured.
+- hypot: extended integer squares, sum and restoring sqrt with scaling in the
+  explicit exponent. Infinity dominates quiet NaN; signaling inputs follow arithmetic NaN propagation. Zero axes return exact abs. No
+  intermediate overflow/underflow. Budget <=2^-112 relative plus final rounding.
+- cbrt: split the exact binary exponent modulo three, placing the significand
+  in [1,8); 16 positive Newton steps y=(2*y+x/y^2)/3 from y=1. Above the root,
+  error contracts quadratically; independently retain rational iteration bounds
+  under tools. Reflect sign and restore the exponent. Budget <=2^-108 relative.
+- sinh/cosh/tanh: for |x|<=1 use 40 odd/even rational Taylor terms, avoiding
+  subtraction of nearly equal exponentials; otherwise combine exp(x), exp(-x)
+  before division by two or quotient. Saturated tanh uses signed 1 or its
+  interior neighbor by mode, never an overflowing intermediate. Budget <=2^-104
+  relative where nonzero, including tiny odd results and overflow thresholds.
+- asinh/acosh/atanh: use the logarithmic identities with extended products and
+  sqrt. For small asinh, evaluate atanh(x/sqrt(1+x*x)) by the positive odd
+  series; small atanh uses that series directly (80 terms, |t|<=1/2).
+  acosh forms (x-1)*(x+1) before sqrt, preserving the endpoint. atanh uses
+  half log((1+x)/(1-x)) outside the small interval. Sign/domain/poles and exact
+  endpoints precede the algorithm. Budget <=2^-100 relative plus final rounding.
+- powers: identify exponent integrality/parity exactly from the binary input;
+  handle zero/unit/infinity/NaN identities before NaN propagation. Integer
+  powers through |n|<=64 use exponentiation by squaring in extended precision;
+  general positive magnitude uses exp(y*log(x)). Compute log's odd series with
+  normalized 121-bit relative intermediates, rather than multiplying a rounded
+  binary64 log or cancellation-limited Q120 absolute result by a huge exponent.
+  Negative bases require integral exponents; signs follow exact parity. Budget
+  <=2^-100 relative on finite nonzero nonexceptional output, explicitly subject
+  to the same <=1 ULP gate, zero/subnormal transitions and effects.
+
+These are candidate error budgets, not passing results. Coefficients are the
+independent rational Taylor recurrences; pi and logarithmic constants come
+from the existing rational interval tooling. Preserve all boundary inputs,
+precision, generation commands and outputs under tools; native references
+still resolve only to verified libm addresses and fail on a missing symbol.
+
+Literature: NIST DLMF [inverse circular](https://dlmf.nist.gov/4.23),
+[arctangent series](https://dlmf.nist.gov/4.24.E3),
+[hyperbolic identities](https://dlmf.nist.gov/4.35),
+[inverse hyperbolic forms](https://dlmf.nist.gov/4.37),
+and [Newton iteration](https://dlmf.nist.gov/3.8.ii).
+No source/table from Wine, ReactOS, musl, glibc or fdlibm is used.
+Proper Windows private-exp/normalization contracts remain unverified and are
+not inferred from these public numerical algorithms. D126 failures remain open.
+
+## D129. Relative circular reduction certificate and sin/cos/tan kernels (M8b Task 11)
+
+Recorded before reducer/kernel implementation on 2026-10-29, after D128.
+Extend the D124 integer reducer rather than adding another reduction framework.
+Preserve its public signed 256-bit quarter-turn result and interval fixtures.
+Add a private normalized 121-significant-bit radian residual extracted from
+its full product; do not use the fixed 256-bit fraction as a radian input.
+
+`tools/math/circular.py` independently recomputes 3072-/3328-bit pi intervals
+and their agreed continued-fraction prefix through denominator >2^1026.
+Best approximation of the second kind bounds every nonzero |q*pi-p| for
+1<=q<=2^1026 below by the last convergent's certified positive error. The
+current interval certificate yields a quarter-turn separation >2^-1086
+from both integer and half-integer boundaries for every finite binary64
+|x|>=1/4. Derivation: x=m*2^e, m<2^53. For e>=0, the integer/half-integer
+boundary equations use q=n or 2n+1 <2^1026. For e<0, multiply by 2^-e;
+|x|>=1/4 implies e>=-54, and the resulting q is <2^56. Converting the linear
+form bound to quarter-turn distance loses less than 59 powers of two.
+The existing reciprocal interval width <2^-1280 is thus at least 194 bits
+smaller relatively, and cannot cross either boundary. For |x|<1/4, use the
+exact decoded input directly. The ambiguity result remains explicit for
+structural verification, never a guessed quadrant or silent zero fallback.
+Preserve the full continued-fraction/error certificate and exact commands.
+
+After complementing a negative residual, locate its highest nonzero bit
+below the denominator shift and extract 121 normalized bits. Its relative
+truncation error is <2^-120, plus the certified <2^-194 reciprocal error.
+Multiply by the independently generated Q120 pi/2 before kernel evaluation.
+Use the independent rational sin/cos Taylor recurrences, 32 terms each on
+[-pi/4,pi/4]; the omitted tail is below 2^-290. Signed quadrant selection
+produces sin/cos; their extended quotient produces tan without rounding the
+small denominator to binary32/64. Conservative total relative budget 2^-108
+for each nonzero finite sin/cos/tan result, plus final destination rounding.
+Zero, infinity, NaN and final range effects are separate. All approximate
+outputs retain the mandatory <=1-ULP native-reference gate without exemptions.
+
+Literature/provenance: NIST DLMF [continued fractions](https://dlmf.nist.gov/1.12)
+and [sin/cos power series](https://dlmf.nist.gov/4.19); best-approximation
+proof and exact interval inequalities are retained in tools/math/README.md.
+No foreign source or coefficient table. No package, unsafe exemption,
+production sys/libm path or CPU-specific optional instruction is introduced.
+The certificate addresses D124's global ambiguity and relative-cancellation
+prerequisites, but numeric/effect/ABI acceptance remains to be measured.
+
+D128 pre-acceptance corrections from development probes: signaling NaNs precede
+pow's quiet-NaN identities and hypot's infinity/quiet-NaN selection, matching
+the D122 arithmetic propagation rule. For unequal hypot operands separated by
+more than 64 binary exponents, the true result is strictly above the larger
+operand and less than half its ULP. Select that operand or its successor in
+upward mode (including an actual directed overflow), rather than lose the
+positive correction while aligning extended significands. These public
+numerical rules do not infer any private primitive behavior.
+
+## D130. Exact integer auxiliaries, quotient outputs and public representation APIs (M8b Task 11)
+
+Recorded before implementation on 2026-10-29 after D129. Extend the existing
+integer core, Function/Outcome descriptors, per-DLL adapters and reference/
+ABI harnesses. No new dependency or unsafe exemption. Exact numeric functions
+remain 0 ULP; integer/classification/token/data results have nonnumeric metrics.
+
+- remquo reuses D123's exact significand division and nearest-even residual.
+  Accumulate the quotient modulo eight at every division bit; nearest-quotient
+  adjustment increments that residue, and quotient sign is dividend xor divisor.
+  Preserve the existing fmod/remainder output contract. Write exactly four bytes
+  through the existing guarded guest pointer boundary. Compare native remquo's
+  remainder exactly and at least three signed quotient bits, never its optional
+  additional bits. Null output follows the project's existing required-output
+  invalid-parameter policy; bad pointers remain actual guest exceptions.
+- ilogb counts the exact leading significand bit and returns a signed i32.
+  Windows header constants are FP_ILOGB0=INT_MIN, FP_ILOGBNAN=INT_MAX;
+  the Microsoft table uses FP_ILOGBNAN for infinity as well as NaN. Special
+  inputs raise invalid and get their separate semantic error checks.
+- lrint/llrint use explicit ambient rounding; lround/llround use nearest-away.
+  First round the significand exactly, then check signed Windows i32/i64
+  representability without any Rust float cast or saturation. Valid results
+  must match native-precision integer references exactly. GNU long is adapted
+  from 64 to Windows 32 bits by an independent representability check.
+  Invalid lrint/llrint return zero with INVALID as explicitly documented by
+  Microsoft. This corrects D122's earlier blanket integer-indefinite wording;
+  do not infer the Windows invalid return from glibc or SSE conversion opcodes.
+  Invalid lround/llround use a provisional zero+INVALID project policy, with
+  their implementation-defined invalid return/handler evidence still open.
+- _fpclass[f] inspects sign/exponent/fraction and returns the exact Windows
+  ten-category bit code, preserving all NaN signaling/payload and FP state.
+- Integer abs/div variants use Windows widths, exact truncation-toward-zero
+  quotient/remainder, and the existing safe integer core. Minimum abs is
+  outside the C defined domain. Zero-divisor and signed-division-overflow
+  inputs raise a real guest integer divide fault in the permitted intrinsic
+  boundary rather than panic in Rust or fake a successful quotient.
+- nan[f] uses an independently specified payload policy: base-0 unsigned tag
+  parsing modulo the destination payload bits, positive quiet NaN, invalid
+  tags/default pointer produce canonical quiet NaN without flags or errno.
+  This is project construction policy, not a claim of Windows payload identity.
+- _fltused is a four-byte writable compiler marker, initialized to conventional
+  0x9875. Its export kind/size/access are ABI checks, never ULP samples; actual
+  Windows data-value verification remains unavailable and the export stays partial.
+
+Provenance: Microsoft [ilogb](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/ilogb-ilogbf-ilogbl2),
+[lrint/llrint](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/lrint-lrintf-lrintl-llrint-llrintf-llrintl),
+[lround/llround](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/lround-lroundf-lroundl-llround-llroundf-llroundl),
+[remquo](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/remquo-remquof-remquol),
+and [_fpclass](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/fpclass-fpclassf).
+Retain installed Windows-target header identities, declarations and static
+layout assertions under tools; no foreign math algorithm or coefficient is used.
+Actual Windows private-exp/normalization and unresolved invalid/marker ABI
+checks remain explicit gaps, not grounds to stop the other implementation.
+
+## D131. Exact complex construction, components and polynomial helpers (M8b Task 11)
+
+Recorded before implementation on 2026-10-29, after D130. Implement the twenty
+retained E exposures: norm[f/l], _Cbuild/_FCbuild/_LCbuild,
+_Cmulcc/_FCmulcc/_LCmulcc, _Cmulcr/_FCmulcr/_LCmulcr, creal[f], cimag[f],
+conj[f], cproj[f]. No new dependency, unsafe exemption or reference framework.
+Reuse the existing Outcome bits/extra as real/imaginary components and its
+flag/error fields; extend the safe integer core with bounded sums of two exact
+products. The existing 4,352-bit accumulator covers every alignment of two
+binary64 products. Round EACH final component once, never an intermediate
+product. Required error is exactly 0 ULP against independent rational models.
+
+Representation functions preserve component bits, including NaN payloads and
+signed zeros. Conjugation flips only the imaginary sign. Projection with any
+infinite component returns positive infinity plus imaginary signed zero;
+otherwise it preserves the input. These representation operations add no FP
+flags. Polynomial helpers follow explicit IEEE component arithmetic (quiet
+signaling NaNs, invalid infinity*zero/opposed infinities, directed cancellation
+zeros, after-rounding tininess); these are project candidate edge policies,
+not claims of actual Windows corner-case observation. Keep their Windows
+error/handler and edge-behavior evidence gaps open and statuses partial.
+
+Win64 uses Microsoft's aggregate structures, not GNU _Complex ABI. Use repr(C)
+arrays of two f64/f32 at the DLL boundary; float complex is an eight-byte
+aggregate and double complex a sixteen-byte aggregate. MSVC long double and
+_Lcomplex components are binary64, never MinGW's extended-precision typedef.
+Guest calls use explicit matching Microsoft-layout structures and check hidden
+aggregate return, field offsets, shadow/register classes and per-DLL state.
+The independent host model uses Python standard-library Fraction arithmetic
+and integer-directed packing, not a copied Horner/product routine or glibc
+norm symbol that does not exist. Preserve its exact seed/boundary protocol,
+raw/stratified counts, commands, outputs and witnesses under tools/target.
+
+Primary ABI/operation references: Microsoft [complex support](https://learn.microsoft.com/en-us/cpp/c-runtime-library/complex-math-support),
+[construction](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/cbuild-fcbuild-lcbuild),
+[norm](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/norm-normf-norml1),
+[complex product](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/cmulcc-fcmulcc-lcmulcc),
+and [complex-real product](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/cmulcr-fcmulcr-lcmulcr).
+No foreign implementation/table is used. The analytic complex families still
+require their separate branch-cut kernels and native-precision C reference
+shim; exact component models do not establish their completion.
+
+## D132. Directed tiny corrections and exact power identities (M8b Task 11)
+
+Recorded before implementation on 2026-10-29 after D131. D128/D129 sampling
+exposed a real limitation of any fixed-width working significand: a nonzero
+analytic correction can disappear before a directed final rounding. For
+|x| < 2^-ceil((fraction_bits+5)/2), bound the odd-function leading correction
+by |x|^3/(1-x^2). It is less than one eighth of the smaller adjacent destination
+ULP. Nearest therefore returns x; directed modes choose x or its immediate
+neighbor in the known correction direction. atan/asinh/tanh/sin decrease
+magnitude; asin/sinh/atanh/tan increase it. The cosine correction decreases
+one by x^2/2+O(x^4), below one eighth ULP at that threshold. Preserve sign,
+nonzero inexact and after-rounding underflow, including a rounded signed zero.
+This is independently derived from their power series, not a host workaround.
+
+For atan2 with positive second argument and ratio exponent below -64, the
+atan attenuation is smaller than 2^-128 relative. A ratio of two at-most-53-bit
+integers is either exactly binary, or at least 2^-106 relative from a binary
+rounding boundary. Detect the exact-binary case by removing the denominator's
+powers of two and testing integer divisibility; represent its negative analytic
+correction by one low working bit before final rounding. Preserve the ordinary
+extended quotient otherwise. Do not copy glibc's tiny directed classifications.
+Explicit pow(x,1)=x is exact, with no range error, even for subnormal x.
+These corrections do not resolve other reference disagreements or establish
+Windows private behavior. Retain the <=1 ULP gate and failing witnesses.

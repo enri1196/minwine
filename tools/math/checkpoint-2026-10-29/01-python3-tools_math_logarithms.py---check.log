@@ -1,0 +1,4 @@
+checked crates/crt/src/math/logarithm_constants.rs
+checked tools/math/logarithm-certificate.json
+checked tools/math/logarithm-boundaries.txt
+checked tests/guest-progs/math_log_boundaries.h

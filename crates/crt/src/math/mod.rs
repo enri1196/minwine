@@ -1,10 +1,26 @@
-//! Exact binary32/binary64 operations (D107, D122, D123).
+//! Exact binary32/binary64 operations and certified reduction (D107, D122–D124).
 //!
 //! All arithmetic except the provider's square-root instruction uses integers.
 //! A value is an encoding, not a host float: optimizer assumptions, host libm,
 //! excess precision and the caller's FTZ/DAZ cannot change these algorithms.
 
 mod big;
+mod circular;
+mod complex;
+pub use complex::{ComplexFunction, complex_evaluate};
+mod elementary;
+mod elementary_constants;
+mod exponential;
+mod fixed;
+mod integer;
+pub use integer::{fpclass, integer_as_double, integer_from_double, nan_payload, quotient32, quotient64};
+mod logarithm;
+mod logarithm_constants;
+mod reduction;
+mod reduction_constants;
+mod wide;
+
+pub use reduction::{Reduction, ReductionError, reduce_pi_2};
 
 use big::Big;
 use core::cmp::Ordering;
@@ -133,6 +149,7 @@ impl Environment {
 pub enum Error {
     None,
     Domain,
+    Pole,
     Overflow,
     Underflow,
 }
@@ -140,9 +157,9 @@ pub enum Error {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Outcome {
     pub bits: u64,
-    /// `modf`'s integral part, otherwise zero.
+    /// `modf`'s integral part, a complex imaginary component, otherwise zero.
     pub extra: u64,
-    /// `frexp`'s exponent, otherwise zero.
+    /// `frexp`'s exponent or `remquo`'s signed low quotient bits.
     pub integer: i32,
     /// MXCSR-compatible exception deltas; never control bits.
     pub flags: u32,
@@ -187,13 +204,97 @@ pub enum Function {
     Copysign,
     Nextafter,
     Fabs,
+    Scalbn,
+    Scalbln,
+    Logb,
+    Log,
+    Log2,
+    Log10,
+    Log1p,
+    Exp,
+    Exp2,
+    Expm1,
+    Atan,
+    Atan2,
+    Asin,
+    Acos,
+    Cbrt,
+    Hypot,
+    Sinh,
+    Cosh,
+    Tanh,
+    Asinh,
+    Acosh,
+    Atanh,
+    Pow,
+    Sin,
+    Cos,
+    Tan,
+    Remquo,
+    Ilogb,
+    Lrint,
+    Llrint,
+    Lround,
+    Llround,
 }
 
 impl Function {
+    pub const fn approximate(self) -> bool {
+        matches!(
+            self,
+            Self::Log
+                | Self::Log2
+                | Self::Log10
+                | Self::Log1p
+                | Self::Exp
+                | Self::Exp2
+                | Self::Expm1
+                | Self::Atan
+                | Self::Atan2
+                | Self::Asin
+                | Self::Acos
+                | Self::Cbrt
+                | Self::Hypot
+                | Self::Sinh
+                | Self::Cosh
+                | Self::Tanh
+                | Self::Asinh
+                | Self::Acosh
+                | Self::Atanh
+                | Self::Pow
+                | Self::Sin
+                | Self::Cos
+                | Self::Tan
+        )
+    }
+
+    /// Integer return encodings live in Outcome.bits, sign-extended to u64.
+    pub const fn integer_width(self) -> Option<u32> {
+        match self {
+            Self::Ilogb | Self::Lrint | Self::Lround => Some(32),
+            Self::Llrint | Self::Llround => Some(64),
+            _ => None,
+        }
+    }
+
+    pub const fn takes_exponent(self) -> bool {
+        matches!(self, Self::Ldexp | Self::Scalbn | Self::Scalbln)
+    }
+
     pub const fn arity(self) -> usize {
         match self {
             Self::Fma => 3,
-            Self::Fmod | Self::Remainder | Self::Fmin | Self::Fmax | Self::Fdim | Self::Copysign | Self::Nextafter => 2,
+            Self::Fmod
+            | Self::Remainder
+            | Self::Fmin
+            | Self::Fmax
+            | Self::Fdim
+            | Self::Copysign
+            | Self::Nextafter
+            | Self::Atan2
+            | Self::Hypot
+            | Self::Pow
+            | Self::Remquo => 2,
             _ => 1,
         }
     }
@@ -219,8 +320,52 @@ impl Function {
             Self::Copysign => "copysign",
             Self::Nextafter => "nextafter",
             Self::Fabs => "fabs",
+            Self::Scalbn => "scalbn",
+            Self::Scalbln => "scalbln",
+            Self::Logb => "logb",
+            Self::Log => "log",
+            Self::Log2 => "log2",
+            Self::Log10 => "log10",
+            Self::Log1p => "log1p",
+            Self::Exp => "exp",
+            Self::Exp2 => "exp2",
+            Self::Expm1 => "expm1",
+            Self::Atan => "atan",
+            Self::Atan2 => "atan2",
+            Self::Asin => "asin",
+            Self::Acos => "acos",
+            Self::Cbrt => "cbrt",
+            Self::Hypot => "hypot",
+            Self::Sinh => "sinh",
+            Self::Cosh => "cosh",
+            Self::Tanh => "tanh",
+            Self::Asinh => "asinh",
+            Self::Acosh => "acosh",
+            Self::Atanh => "atanh",
+            Self::Pow => "pow",
+            Self::Sin => "sin",
+            Self::Cos => "cos",
+            Self::Tan => "tan",
+            Self::Remquo => "remquo",
+            Self::Ilogb => "ilogb",
+            Self::Lrint => "lrint",
+            Self::Llrint => "llrint",
+            Self::Lround => "lround",
+            Self::Llround => "llround",
         }
     }
+}
+
+/// Representation-only sign reversal; preserves NaN payload/signaling bits.
+pub fn change_sign(format: Format, bits: u64) -> u64 {
+    let bits = if format == Format::Binary32 { bits & 0xffff_ffff } else { bits };
+    bits ^ format.sign()
+}
+
+/// Representation-only finite classification, independent of FTZ/DAZ.
+pub fn is_finite(format: Format, bits: u64) -> bool {
+    let bits = if format == Format::Binary32 { bits & 0xffff_ffff } else { bits };
+    format.magnitude(bits) < format.infinity()
 }
 
 fn invalid(f: Format) -> Outcome {
@@ -406,7 +551,7 @@ fn fused(f: Format, x: u64, y: u64, z: u64, mode: Rounding) -> Outcome {
     pack(f, &product, exponent, sign, mode)
 }
 
-fn residual(f: Format, x: u64, y: u64, nearest: bool) -> Outcome {
+fn residual(f: Format, x: u64, y: u64, nearest: bool, quotient: bool) -> Outcome {
     if f.magnitude(x) == f.infinity() || f.magnitude(y) == 0 {
         return invalid(f);
     }
@@ -416,10 +561,12 @@ fn residual(f: Format, x: u64, y: u64, nearest: bool) -> Outcome {
     let (mut r, ex) = f.normalized(x);
     let (d, ey) = f.normalized(y);
     let mut odd = false;
+    let mut low = 0i32;
     let mut e = ey;
     if ex >= ey {
         for k in (0..=(ex - ey)).rev() {
             odd = r >= d;
+            low = ((low << 1) | i32::from(odd)) & 7;
             if odd {
                 r -= d;
             }
@@ -433,10 +580,15 @@ fn residual(f: Format, x: u64, y: u64, nearest: bool) -> Outcome {
     let adjust = nearest && if ex >= ey { r * 2 > d || (r * 2 == d && odd) } else { ex == ey - 1 && r > d };
     let mut neg = f.negative(x);
     if adjust {
+        low = (low + 1) & 7;
         r = if ex >= ey { d - r } else { 2 * d - r };
         neg = !neg;
     }
-    small(f, u128::from(r), e, neg, Rounding::NearestEven)
+    let mut out = small(f, u128::from(r), e, neg, Rounding::NearestEven);
+    if quotient {
+        out.integer = if f.negative(x ^ y) { -low } else { low };
+    }
+    out
 }
 
 fn decomposition(f: Format, x: u64, fraction: bool) -> Outcome {
@@ -496,6 +648,9 @@ pub fn evaluate<O: Operations>(
         args = args.map(|v| v & 0xffff_ffff);
     }
     let [x, y, _] = args;
+    if function.integer_width().is_some() {
+        return integer::conversion(f, function, environment.input(f, x), environment.rounding);
+    }
     if function == Function::Fabs {
         return Outcome::exact(f.magnitude(x));
     }
@@ -513,6 +668,22 @@ pub fn evaluate<O: Operations>(
             return Outcome::exact(if function == Function::Fmin { x | y } else { x & y });
         }
         return Outcome::exact(if f.less(x, y) == (function == Function::Fmin) { x } else { y });
+    }
+    if function == Function::Pow {
+        // Arithmetic signaling NaNs are quieted before quiet-NaN identities.
+        if args[..2].iter().any(|&a| f.is_nan(a) && a & f.quiet() == 0) {
+            return nan(f, &args[..2]).expect("signaling operand");
+        }
+        let one = (f.bias() as u64) << f.fraction();
+        if f.magnitude(y) == 0 || x == one {
+            return Outcome::exact(one);
+        }
+    }
+    if function == Function::Hypot
+        && (f.magnitude(x) == f.infinity() || f.magnitude(y) == f.infinity())
+        && !args[..2].iter().any(|&a| f.is_nan(a) && a & f.quiet() == 0)
+    {
+        return Outcome::exact(f.infinity());
     }
     if function != Function::Fma
         && let Some(mut out) = nan(f, &args[..function.arity()])
@@ -551,12 +722,14 @@ pub fn evaluate<O: Operations>(
                 integral(f, x, mode, function == Function::Rint)
             }
         }
-        Function::Fmod | Function::Remainder => residual(f, x, y, function == Function::Remainder),
+        Function::Fmod | Function::Remainder | Function::Remquo => {
+            residual(f, x, y, function != Function::Fmod, function == Function::Remquo)
+        }
         Function::Frexp if infinite => Outcome::exact(x),
         Function::Modf if infinite => Outcome { extra: x, ..Outcome::exact(x & f.sign()) },
         Function::Frexp | Function::Modf => decomposition(f, x, function == Function::Modf),
-        Function::Ldexp if infinite || f.magnitude(x) == 0 => Outcome::exact(x),
-        Function::Ldexp => {
+        Function::Ldexp | Function::Scalbn | Function::Scalbln if infinite || f.magnitude(x) == 0 => Outcome::exact(x),
+        Function::Ldexp | Function::Scalbn | Function::Scalbln => {
             let (m, e) = f.decode(x);
             small(
                 f,
@@ -566,6 +739,33 @@ pub fn evaluate<O: Operations>(
                 environment.rounding,
             )
         }
+        Function::Log | Function::Log2 | Function::Log10 | Function::Log1p => {
+            logarithm::logarithm(f, function, x, environment.rounding)
+        }
+        Function::Exp | Function::Exp2 | Function::Expm1 => {
+            exponential::exponential(f, function, x, environment.rounding)
+        }
+        Function::Atan
+        | Function::Atan2
+        | Function::Asin
+        | Function::Acos
+        | Function::Cbrt
+        | Function::Hypot
+        | Function::Sinh
+        | Function::Cosh
+        | Function::Tanh
+        | Function::Asinh
+        | Function::Acosh
+        | Function::Atanh
+        | Function::Pow => elementary::elementary(f, function, x, y, environment.rounding),
+        Function::Sin | Function::Cos | Function::Tan => circular::circular(f, function, x, environment.rounding),
+        Function::Logb if infinite => Outcome::exact(f.infinity()),
+        Function::Logb if f.magnitude(x) == 0 => Outcome::flags(f.sign() | f.infinity(), DIVZERO, Error::Pole),
+        Function::Logb => {
+            let (m, e) = f.decode(x);
+            let exponent = e + 63 - m.leading_zeros() as i32;
+            small(f, u128::from(exponent.unsigned_abs()), 0, exponent < 0, environment.rounding)
+        }
         Function::Fdim => {
             if f.less(y, x) {
                 fused(f, x, (f.bias() as u64) << f.fraction(), y ^ f.sign(), environment.rounding)
@@ -573,7 +773,16 @@ pub fn evaluate<O: Operations>(
                 Outcome::exact(0)
             }
         }
-        Function::Fabs | Function::Copysign | Function::Fmin | Function::Fmax | Function::Nextafter => unreachable!(),
+        Function::Fabs
+        | Function::Copysign
+        | Function::Fmin
+        | Function::Fmax
+        | Function::Nextafter
+        | Function::Ilogb
+        | Function::Lrint
+        | Function::Llrint
+        | Function::Lround
+        | Function::Llround => unreachable!(),
     };
     if arithmetic && environment.ftz && f.is_subnormal(out.bits) {
         out.bits &= f.sign();

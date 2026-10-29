@@ -294,3 +294,113 @@ sqrt
 sqrtf
 trunc
 truncf
+scalbn
+scalbnf
+scalbln
+scalblnf
+_scalb
+_scalbf
+logb
+logbf
+_logb
+_logbf
+_chgsign
+_chgsignf
+_finite
+_finitef
+_isnan
+_isnanf
+    log
+    logf
+    log2
+    log2f
+    log10
+    log10f
+    log1p
+    log1pf
+    exp
+    expf
+    exp2
+    exp2f
+    expm1
+    expm1f
+    atan
+    atanf
+    asin
+    asinf
+    acos
+    acosf
+    cbrt
+    cbrtf
+    sinh
+    sinhf
+    cosh
+    coshf
+    tanh
+    tanhf
+    asinh
+    asinhf
+    acosh
+    acoshf
+    atanh
+    atanhf
+    sin
+    sinf
+    cos
+    cosf
+    tan
+    tanf
+    atan2
+    atan2f
+    pow
+    powf
+    hypot
+    _hypotf
+    _hypot
+    ilogb
+    ilogbf
+    lrint
+    lrintf
+    llrint
+    llrintf
+    lround
+    lroundf
+    llround
+    llroundf
+    _fpclass
+    _fpclassf
+    remquo
+    remquof
+    nan
+    nanf
+    abs
+    labs
+    llabs
+    imaxabs
+    _abs64
+    div
+    ldiv
+    lldiv
+    imaxdiv
+
+; D131 exact complex aggregate candidates
+    norm
+    normf
+    norml
+    _Cbuild
+    _FCbuild
+    _LCbuild
+    _Cmulcc
+    _FCmulcc
+    _LCmulcc
+    _Cmulcr
+    _FCmulcr
+    _LCmulcr
+    creal
+    crealf
+    cimag
+    cimagf
+    conj
+    conjf
+    cproj
+    cprojf

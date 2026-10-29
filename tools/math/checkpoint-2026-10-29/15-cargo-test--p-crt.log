@@ -1,0 +1,453 @@
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.00s
+     Running tests/math_reference.rs (target/release/deps/math_reference-213ad130b078bcfb)
+
+running 14 tests
+test circular_reduction_interval_vectors ... ok
+test circular_reduction_seeded_invariants ... ok
+test comparator_rejects_corrupted_results_and_special_mismatches ... ok
+test complex_exact_rational_model ... ok
+test exact_math_against_glibc ... ok
+test exponent_and_representation_independent_models ... ok
+test extended_exposure_fingerprints ... ok
+test extended_math_against_glibc ... FAILED
+test integer_returns_and_category_models ... ok
+test logarithm_exposure_fingerprints ... ok
+test logarithms_against_glibc ... FAILED
+test math_generation_outputs_are_fresh ... ok
+test remquo_against_glibc ... ok
+test replay_exact_math_case ... ok
+
+failures:
+
+---- extended_math_against_glibc stdout ----
+exp Binary64 NearestEven: 551601 calls, worst 1 ULP
+exp Binary64 Down: 551601 calls, worst 1 ULP
+exp Binary64 Up: 551601 calls, worst 1 ULP
+exp Binary64 TowardZero: 551601 calls, worst 1 ULP
+FAILED exception deltas: Binary64 Exp2 NearestEven args=[c08ff80000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2251799813685248, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 2251799813685248, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Exp2 NearestEven args=[c090000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 1125899906842624, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 1125899906842624, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Exp2 NearestEven args=[c090040000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 562949953421312, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 562949953421312, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Exp2 NearestEven args=[c090080000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 281474976710656, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 281474976710656, extra: 0, integer: 0, flags: 50, errno: 7103 }
+exp2 Binary64 NearestEven: 551601 calls, worst 1 ULP
+FAILED exception deltas: Binary64 Exp2 Down args=[c08ff80000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2251799813685248, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 2251799813685248, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Exp2 Down args=[c090000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 1125899906842624, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 1125899906842624, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Exp2 Down args=[c090040000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 562949953421312, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 562949953421312, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Exp2 Down args=[c090080000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 281474976710656, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 281474976710656, extra: 0, integer: 0, flags: 50, errno: 7103 }
+exp2 Binary64 Down: 551601 calls, worst 1 ULP
+FAILED exception deltas: Binary64 Exp2 Up args=[c08ff80000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2251799813685248, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 2251799813685248, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Exp2 Up args=[c090000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 1125899906842624, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 1125899906842624, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Exp2 Up args=[c090040000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 562949953421312, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 562949953421312, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Exp2 Up args=[c090080000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 281474976710656, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 281474976710656, extra: 0, integer: 0, flags: 50, errno: 7103 }
+exp2 Binary64 Up: 551601 calls, worst 1 ULP
+FAILED exception deltas: Binary64 Exp2 TowardZero args=[c08ff80000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2251799813685248, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 2251799813685248, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Exp2 TowardZero args=[c090000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 1125899906842624, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 1125899906842624, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Exp2 TowardZero args=[c090040000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 562949953421312, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 562949953421312, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Exp2 TowardZero args=[c090080000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 281474976710656, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 281474976710656, extra: 0, integer: 0, flags: 50, errno: 7103 }
+exp2 Binary64 TowardZero: 551601 calls, worst 1 ULP
+expm1 Binary64 NearestEven: 551601 calls, worst 1 ULP
+expm1 Binary64 Down: 551601 calls, worst 1 ULP
+FAILED exception deltas: Binary64 Expm1 Up args=[000fffffffffffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370496, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4503599627370495, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED zero classification/sign: Binary64 Expm1 Up args=[8000000000000001, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9223372036854775808, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 9223372036854775809, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Expm1 Up args=[8010000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9227875636482146303, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 9227875636482146304, extra: 0, integer: 0, flags: 32, errno: 7103 }
+FAILED exception deltas: Binary64 Expm1 Up args=[000fffffffffffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370496, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4503599627370495, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Expm1 Up args=[8010000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9227875636482146303, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 9227875636482146304, extra: 0, integer: 0, flags: 32, errno: 7103 }
+expm1 Binary64 Up: 551601 calls, worst 1 ULP
+FAILED zero classification/sign: Binary64 Expm1 TowardZero args=[8000000000000001, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9223372036854775808, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 9223372036854775809, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Expm1 TowardZero args=[8010000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9227875636482146303, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 9227875636482146304, extra: 0, integer: 0, flags: 32, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Expm1 TowardZero args=[404446493d10b8f0, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4870256649232661242, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4870256649232661240, extra: 0, integer: 0, flags: 32, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Expm1 TowardZero args=[4044f7bb55088ab9, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4879263848487401941, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4879263848487401939, extra: 0, integer: 0, flags: 32, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Expm1 TowardZero args=[4044f7bb55088abd, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4879263848487402122, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4879263848487402120, extra: 0, integer: 0, flags: 32, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Expm1 TowardZero args=[4045a92d6d005c8a, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4888271047742143002, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4888271047742143000, extra: 0, integer: 0, flags: 32, errno: 7103 }
+FAILED zero classification/sign: Binary64 Expm1 TowardZero args=[8000000000000001, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9223372036854775808, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 9223372036854775809, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Expm1 TowardZero args=[8010000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9227875636482146303, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 9227875636482146304, extra: 0, integer: 0, flags: 32, errno: 7103 }
+expm1 Binary64 TowardZero: 551601 calls, worst 2 ULP
+atan Binary64 NearestEven: 551601 calls, worst 1 ULP
+FAILED zero classification/sign: Binary64 Atan Down args=[0000000000000001, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 0, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 1, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Atan Down args=[0010000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370495, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 0, errno: 7103 }
+FAILED zero classification/sign: Binary64 Atan Down args=[0000000000000001, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 0, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 1, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Atan Down args=[0010000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370495, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 0, errno: 7103 }
+atan Binary64 Down: 551601 calls, worst 1 ULP
+FAILED zero classification/sign: Binary64 Atan Up args=[8000000000000001, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9223372036854775808, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 9223372036854775809, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Atan Up args=[8010000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9227875636482146303, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 9227875636482146304, extra: 0, integer: 0, flags: 0, errno: 7103 }
+FAILED zero classification/sign: Binary64 Atan Up args=[8000000000000001, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9223372036854775808, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 9223372036854775809, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Atan Up args=[8010000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9227875636482146303, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 9227875636482146304, extra: 0, integer: 0, flags: 0, errno: 7103 }
+atan Binary64 Up: 551601 calls, worst 1 ULP
+FAILED zero classification/sign: Binary64 Atan TowardZero args=[0000000000000001, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 0, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 1, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Atan TowardZero args=[0010000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370495, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 0, errno: 7103 }
+FAILED zero classification/sign: Binary64 Atan TowardZero args=[8000000000000001, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9223372036854775808, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 9223372036854775809, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Atan TowardZero args=[8010000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9227875636482146303, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 9227875636482146304, extra: 0, integer: 0, flags: 0, errno: 7103 }
+FAILED exception deltas: Binary64 Atan TowardZero args=[0010000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370495, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 0, errno: 7103 }
+FAILED exception deltas: Binary64 Atan TowardZero args=[8010000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9227875636482146303, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 9227875636482146304, extra: 0, integer: 0, flags: 0, errno: 7103 }
+atan Binary64 TowardZero: 551601 calls, worst 1 ULP
+atan2 Binary64 NearestEven: 1095507 calls, worst 1 ULP
+FAILED zero classification/sign: Binary64 Atan2 Down args=[0000000000000001, 3ff0000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 0, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 1, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED zero classification/sign: Binary64 Atan2 Down args=[0000000000000001, 3ff0000000000001, 0000000000000000] n=0 DUT=Outcome { bits: 0, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 1, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Atan2 Down args=[000ffffffffffff8, 3feffffffffffff0, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370495, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 2, errno: 7103 }
+FAILED exception deltas: Binary64 Atan2 Down args=[000ffffffffffff9, 3feffffffffffff2, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370495, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 2, errno: 7103 }
+FAILED exception deltas: Binary64 Atan2 Down args=[000ffffffffffffa, 3feffffffffffff4, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370495, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 2, errno: 7103 }
+FAILED exception deltas: Binary64 Atan2 Down args=[000ffffffffffffb, 3feffffffffffff6, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370495, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 2, errno: 7103 }
+atan2 Binary64 Down: 1095507 calls, worst 1 ULP
+FAILED zero classification/sign: Binary64 Atan2 Up args=[0000000000000001, 4000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 1, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 0, extra: 0, integer: 0, flags: 50, errno: 34 }
+FAILED zero classification/sign: Binary64 Atan2 Up args=[0000000000000001, 4000000000000001, 0000000000000000] n=0 DUT=Outcome { bits: 1, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 0, extra: 0, integer: 0, flags: 50, errno: 34 }
+FAILED exception deltas: Binary64 Atan2 Up args=[000ffffffffffff8, 3feffffffffffff1, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370496, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4503599627370495, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Atan2 Up args=[000ffffffffffff9, 3feffffffffffff3, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370496, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4503599627370495, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Atan2 Up args=[000ffffffffffffa, 3feffffffffffff5, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370496, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4503599627370495, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Atan2 Up args=[000ffffffffffffb, 3feffffffffffff7, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370496, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4503599627370495, extra: 0, integer: 0, flags: 50, errno: 7103 }
+atan2 Binary64 Up: 1095507 calls, worst 1 ULP
+FAILED zero classification/sign: Binary64 Atan2 TowardZero args=[0000000000000001, 3ff0000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 0, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 1, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED zero classification/sign: Binary64 Atan2 TowardZero args=[0000000000000001, 3ff0000000000001, 0000000000000000] n=0 DUT=Outcome { bits: 0, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 1, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Atan2 TowardZero args=[000ffffffffffff8, 3feffffffffffff0, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370495, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 2, errno: 7103 }
+FAILED exception deltas: Binary64 Atan2 TowardZero args=[000ffffffffffff9, 3feffffffffffff2, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370495, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 2, errno: 7103 }
+FAILED exception deltas: Binary64 Atan2 TowardZero args=[000ffffffffffffa, 3feffffffffffff4, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370495, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 2, errno: 7103 }
+FAILED exception deltas: Binary64 Atan2 TowardZero args=[000ffffffffffffb, 3feffffffffffff6, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370495, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 2, errno: 7103 }
+atan2 Binary64 TowardZero: 1095507 calls, worst 1 ULP
+asin Binary64 NearestEven: 551601 calls, worst 1 ULP
+FAILED exception deltas: Binary64 Asin Down args=[800fffffffffffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9227875636482146304, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 9227875636482146303, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Asin Down args=[800fffffffffffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9227875636482146304, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 9227875636482146303, extra: 0, integer: 0, flags: 50, errno: 7103 }
+asin Binary64 Down: 551601 calls, worst 1 ULP
+FAILED exception deltas: Binary64 Asin Up args=[000fffffffffffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370496, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4503599627370495, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Asin Up args=[000fffffffffffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370496, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4503599627370495, extra: 0, integer: 0, flags: 50, errno: 7103 }
+asin Binary64 Up: 551601 calls, worst 1 ULP
+asin Binary64 TowardZero: 551601 calls, worst 1 ULP
+acos Binary64 NearestEven: 551601 calls, worst 1 ULP
+acos Binary64 Down: 551601 calls, worst 0 ULP
+acos Binary64 Up: 551601 calls, worst 1 ULP
+acos Binary64 TowardZero: 551601 calls, worst 0 ULP
+FAILED 1-ULP bound: Binary64 Cbrt NearestEven args=[000000000000000d, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 3000188487213101103, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 3000188487213101101, extra: 0, integer: 0, flags: 34, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Cbrt NearestEven args=[000000000000000e, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 3000320910102804565, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 3000320910102804563, extra: 0, integer: 0, flags: 34, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Cbrt NearestEven args=[000000000000000f, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 3000447168090865502, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 3000447168090865500, extra: 0, integer: 0, flags: 34, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Cbrt NearestEven args=[000ffffffffffffb, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 3072625526210130569, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 3072625526210130567, extra: 0, integer: 0, flags: 34, errno: 7103 }
+cbrt Binary64 NearestEven: 551601 calls, worst 3 ULP
+FAILED 1-ULP bound: Binary64 Cbrt Down args=[0000000000000001, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2994893752201379840, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 2994893752201379837, extra: 0, integer: 0, flags: 34, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Cbrt Down args=[0000000000000008, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2999397351828750336, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 2999397351828750333, extra: 0, integer: 0, flags: 34, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Cbrt Down args=[0000000000000009, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2999577684566577816, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 2999577684566577814, extra: 0, integer: 0, flags: 34, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Cbrt Down args=[0000000000000011, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 3000683763608156362, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 3000683763608156360, extra: 0, integer: 0, flags: 34, errno: 7103 }
+cbrt Binary64 Down: 551601 calls, worst 4 ULP
+FAILED 1-ULP bound: Binary64 Cbrt Up args=[3ff0000000000000, 3ff0000000000000, 3ff0000000000000] n=1 DUT=Outcome { bits: 4607182418800017408, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4607182418800017410, extra: 0, integer: 0, flags: 32, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Cbrt Up args=[3ff0000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4607182418800017408, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4607182418800017410, extra: 0, integer: 0, flags: 32, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Cbrt Up args=[3ff0000000000009, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4607182418800017411, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4607182418800017413, extra: 0, integer: 0, flags: 32, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Cbrt Up args=[3ff000000000000f, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4607182418800017413, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4607182418800017415, extra: 0, integer: 0, flags: 32, errno: 7103 }
+cbrt Binary64 Up: 551601 calls, worst 5 ULP
+FAILED 1-ULP bound: Binary64 Cbrt TowardZero args=[0000000000000001, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2994893752201379840, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 2994893752201379837, extra: 0, integer: 0, flags: 34, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Cbrt TowardZero args=[0000000000000003, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2996885467201421046, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 2996885467201421044, extra: 0, integer: 0, flags: 34, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Cbrt TowardZero args=[0000000000000008, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2999397351828750336, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 2999397351828750333, extra: 0, integer: 0, flags: 34, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Cbrt TowardZero args=[0000000000000009, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2999577684566577816, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 2999577684566577814, extra: 0, integer: 0, flags: 34, errno: 7103 }
+cbrt Binary64 TowardZero: 551601 calls, worst 4 ULP
+hypot Binary64 NearestEven: 1095507 calls, worst 1 ULP
+hypot Binary64 Down: 1095507 calls, worst 1 ULP
+FAILED exception deltas: Binary64 Hypot Up args=[0000000000000001, 000fffffffffffff, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370496, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Hypot Up args=[0000000000000001, 800fffffffffffff, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370496, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Hypot Up args=[0000000000000002, 000fffffffffffff, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370496, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Hypot Up args=[0000000000000002, 800fffffffffffff, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370496, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 50, errno: 7103 }
+hypot Binary64 Up: 1095507 calls, worst 1 ULP
+hypot Binary64 TowardZero: 1095507 calls, worst 1 ULP
+sinh Binary64 NearestEven: 551601 calls, worst 0 ULP
+FAILED exception deltas: Binary64 Sinh Down args=[800fffffffffffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9227875636482146304, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 9227875636482146304, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Sinh Down args=[800fffffffffffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9227875636482146304, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 9227875636482146304, extra: 0, integer: 0, flags: 50, errno: 7103 }
+sinh Binary64 Down: 551601 calls, worst 0 ULP
+FAILED exception deltas: Binary64 Sinh Up args=[000fffffffffffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370496, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Sinh Up args=[000fffffffffffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370496, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 50, errno: 7103 }
+sinh Binary64 Up: 551601 calls, worst 0 ULP
+sinh Binary64 TowardZero: 551601 calls, worst 0 ULP
+cosh Binary64 NearestEven: 551601 calls, worst 0 ULP
+cosh Binary64 Down: 551601 calls, worst 0 ULP
+cosh Binary64 Up: 551601 calls, worst 1 ULP
+cosh Binary64 TowardZero: 551601 calls, worst 0 ULP
+tanh Binary64 NearestEven: 551601 calls, worst 0 ULP
+tanh Binary64 Down: 551601 calls, worst 1 ULP
+tanh Binary64 Up: 551601 calls, worst 1 ULP
+tanh Binary64 TowardZero: 551601 calls, worst 1 ULP
+asinh Binary64 NearestEven: 551601 calls, worst 0 ULP
+asinh Binary64 Down: 551601 calls, worst 0 ULP
+asinh Binary64 Up: 551601 calls, worst 0 ULP
+asinh Binary64 TowardZero: 551601 calls, worst 0 ULP
+acosh Binary64 NearestEven: 551601 calls, worst 0 ULP
+acosh Binary64 Down: 551601 calls, worst 0 ULP
+acosh Binary64 Up: 551601 calls, worst 0 ULP
+acosh Binary64 TowardZero: 551601 calls, worst 0 ULP
+atanh Binary64 NearestEven: 551601 calls, worst 0 ULP
+FAILED exception deltas: Binary64 Atanh Down args=[800fffffffffffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9227875636482146304, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 9227875636482146304, extra: 0, integer: 0, flags: 50, errno: 34 }
+FAILED exception deltas: Binary64 Atanh Down args=[800fffffffffffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9227875636482146304, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 9227875636482146304, extra: 0, integer: 0, flags: 50, errno: 34 }
+atanh Binary64 Down: 551601 calls, worst 0 ULP
+FAILED exception deltas: Binary64 Atanh Up args=[000fffffffffffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370496, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 50, errno: 34 }
+FAILED exception deltas: Binary64 Atanh Up args=[000fffffffffffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370496, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 50, errno: 34 }
+atanh Binary64 Up: 551601 calls, worst 0 ULP
+atanh Binary64 TowardZero: 551601 calls, worst 0 ULP
+FAILED exception deltas: Binary64 Pow NearestEven args=[0000000000000001, 3ff0000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 1, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 1, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Pow NearestEven args=[0000000000000002, 3ff0000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 2, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Pow NearestEven args=[0000000000000003, 3ff0000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 3, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 3, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Pow NearestEven args=[0000000000000004, 3ff0000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 4, extra: 0, integer: 0, flags: 50, errno: 7103 }
+pow Binary64 NearestEven: 1095507 calls, worst 1 ULP
+FAILED zero classification/sign: Binary64 Pow Down args=[0000000000000001, 3ff0000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 1, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 0, extra: 0, integer: 0, flags: 50, errno: 34 }
+FAILED exception deltas: Binary64 Pow Down args=[0000000000000001, 3ff0000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 1, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 0, extra: 0, integer: 0, flags: 50, errno: 34 }
+FAILED exception deltas: Binary64 Pow Down args=[0000000000000002, 3ff0000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 1, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Pow Down args=[0000000000000003, 3ff0000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 3, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 2, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Pow Down args=[0000000000000004, 3ff0000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 3, extra: 0, integer: 0, flags: 50, errno: 7103 }
+pow Binary64 Down: 1095507 calls, worst 1 ULP
+FAILED exception deltas: Binary64 Pow Up args=[0000000000000001, 3ff0000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 1, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 1, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Pow Up args=[0000000000000002, 3ff0000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 2, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Pow Up args=[0000000000000003, 3ff0000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 3, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 4, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Pow Up args=[0000000000000004, 3ff0000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 4, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED zero classification/sign: Binary64 Pow Up args=[8000000000000001, 3ff0000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9223372036854775809, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 9223372036854775808, extra: 0, integer: 0, flags: 50, errno: 34 }
+pow Binary64 Up: 1095507 calls, worst 1 ULP
+FAILED exception deltas: Binary64 Pow TowardZero args=[0000000000000001, 3ff0000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 1, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 1, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Pow TowardZero args=[0000000000000002, 3ff0000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 2, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Pow TowardZero args=[0000000000000003, 3ff0000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 3, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 2, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Pow TowardZero args=[0000000000000004, 3ff0000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 4, extra: 0, integer: 0, flags: 50, errno: 7103 }
+pow Binary64 TowardZero: 1095507 calls, worst 1 ULP
+sin Binary64 NearestEven: 551601 calls, worst 1 ULP
+FAILED zero classification/sign: Binary64 Sin Down args=[0000000000000001, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 0, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 1, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Sin Down args=[0010000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370495, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 0, errno: 7103 }
+FAILED zero classification/sign: Binary64 Sin Down args=[0000000000000001, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 0, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 1, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Sin Down args=[0010000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370495, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 0, errno: 7103 }
+sin Binary64 Down: 551601 calls, worst 1 ULP
+FAILED zero classification/sign: Binary64 Sin Up args=[8000000000000001, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9223372036854775808, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 9223372036854775809, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Sin Up args=[8010000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9227875636482146303, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 9227875636482146304, extra: 0, integer: 0, flags: 0, errno: 7103 }
+FAILED zero classification/sign: Binary64 Sin Up args=[8000000000000001, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9223372036854775808, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 9223372036854775809, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Sin Up args=[8010000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9227875636482146303, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 9227875636482146304, extra: 0, integer: 0, flags: 0, errno: 7103 }
+sin Binary64 Up: 551601 calls, worst 1 ULP
+FAILED zero classification/sign: Binary64 Sin TowardZero args=[0000000000000001, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 0, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 1, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Sin TowardZero args=[0010000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370495, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 0, errno: 7103 }
+FAILED zero classification/sign: Binary64 Sin TowardZero args=[8000000000000001, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9223372036854775808, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 9223372036854775809, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Sin TowardZero args=[8010000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9227875636482146303, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 9227875636482146304, extra: 0, integer: 0, flags: 0, errno: 7103 }
+FAILED exception deltas: Binary64 Sin TowardZero args=[0010000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370495, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 0, errno: 7103 }
+FAILED exception deltas: Binary64 Sin TowardZero args=[8010000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9227875636482146303, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 9227875636482146304, extra: 0, integer: 0, flags: 0, errno: 7103 }
+sin Binary64 TowardZero: 551601 calls, worst 1 ULP
+cos Binary64 NearestEven: 551601 calls, worst 1 ULP
+cos Binary64 Down: 551601 calls, worst 1 ULP
+cos Binary64 Up: 551601 calls, worst 1 ULP
+cos Binary64 TowardZero: 551601 calls, worst 1 ULP
+tan Binary64 NearestEven: 551601 calls, worst 1 ULP
+FAILED exception deltas: Binary64 Tan Down args=[800fffffffffffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9227875636482146304, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 9227875636482146303, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Tan Down args=[800fffffffffffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9227875636482146304, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 9227875636482146303, extra: 0, integer: 0, flags: 50, errno: 7103 }
+tan Binary64 Down: 551601 calls, worst 1 ULP
+FAILED exception deltas: Binary64 Tan Up args=[000fffffffffffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370496, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4503599627370495, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Tan Up args=[000fffffffffffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370496, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4503599627370495, extra: 0, integer: 0, flags: 50, errno: 7103 }
+tan Binary64 Up: 551601 calls, worst 1 ULP
+tan Binary64 TowardZero: 551601 calls, worst 1 ULP
+exp Binary32 NearestEven: 248463 calls, worst 1 ULP
+exp Binary32 Down: 248463 calls, worst 1 ULP
+exp Binary32 Up: 248463 calls, worst 1 ULP
+exp Binary32 TowardZero: 248463 calls, worst 1 ULP
+exp2 Binary32 NearestEven: 248463 calls, worst 1 ULP
+exp2 Binary32 Down: 248463 calls, worst 1 ULP
+exp2 Binary32 Up: 248463 calls, worst 1 ULP
+exp2 Binary32 TowardZero: 248463 calls, worst 1 ULP
+expm1 Binary32 NearestEven: 248463 calls, worst 0 ULP
+expm1 Binary32 Down: 248463 calls, worst 0 ULP
+FAILED exception deltas: Binary32 Expm1 Up args=[00000000007fffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 8388608, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 8388608, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Expm1 Up args=[00000000007fffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 8388608, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 8388608, extra: 0, integer: 0, flags: 50, errno: 7103 }
+expm1 Binary32 Up: 248463 calls, worst 1 ULP
+expm1 Binary32 TowardZero: 248463 calls, worst 1 ULP
+atan Binary32 NearestEven: 248463 calls, worst 0 ULP
+atan Binary32 Down: 248463 calls, worst 0 ULP
+atan Binary32 Up: 248463 calls, worst 0 ULP
+atan Binary32 TowardZero: 248463 calls, worst 0 ULP
+atan2 Binary32 NearestEven: 792369 calls, worst 0 ULP
+FAILED exception deltas: Binary32 Atan2 Down args=[00000000807ffff8, 000000003f7ffff1, 0000000000000000] n=0 DUT=Outcome { bits: 2155872256, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 2155872256, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Atan2 Down args=[00000000807ffff9, 000000003f7ffff3, 0000000000000000] n=0 DUT=Outcome { bits: 2155872256, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 2155872256, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Atan2 Down args=[00000000807ffffa, 000000003f7ffff5, 0000000000000000] n=0 DUT=Outcome { bits: 2155872256, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 2155872256, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Atan2 Down args=[00000000807ffffb, 000000003f7ffff7, 0000000000000000] n=0 DUT=Outcome { bits: 2155872256, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 2155872256, extra: 0, integer: 0, flags: 50, errno: 7103 }
+atan2 Binary32 Down: 792369 calls, worst 0 ULP
+FAILED exception deltas: Binary32 Atan2 Up args=[00000000007ffff8, 000000003f7ffff1, 0000000000000000] n=0 DUT=Outcome { bits: 8388608, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 8388608, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Atan2 Up args=[00000000007ffff9, 000000003f7ffff3, 0000000000000000] n=0 DUT=Outcome { bits: 8388608, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 8388608, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Atan2 Up args=[00000000007ffffa, 000000003f7ffff5, 0000000000000000] n=0 DUT=Outcome { bits: 8388608, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 8388608, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Atan2 Up args=[00000000007ffffb, 000000003f7ffff7, 0000000000000000] n=0 DUT=Outcome { bits: 8388608, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 8388608, extra: 0, integer: 0, flags: 50, errno: 7103 }
+atan2 Binary32 Up: 792369 calls, worst 0 ULP
+atan2 Binary32 TowardZero: 792369 calls, worst 0 ULP
+asin Binary32 NearestEven: 248463 calls, worst 0 ULP
+FAILED exception deltas: Binary32 Asin Down args=[00000000807fffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2155872256, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 2155872256, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Asin Down args=[00000000807fffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2155872256, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 2155872256, extra: 0, integer: 0, flags: 50, errno: 7103 }
+asin Binary32 Down: 248463 calls, worst 0 ULP
+FAILED exception deltas: Binary32 Asin Up args=[00000000007fffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 8388608, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 8388608, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Asin Up args=[00000000007fffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 8388608, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 8388608, extra: 0, integer: 0, flags: 50, errno: 7103 }
+asin Binary32 Up: 248463 calls, worst 0 ULP
+asin Binary32 TowardZero: 248463 calls, worst 0 ULP
+acos Binary32 NearestEven: 248463 calls, worst 0 ULP
+acos Binary32 Down: 248463 calls, worst 0 ULP
+acos Binary32 Up: 248463 calls, worst 0 ULP
+acos Binary32 TowardZero: 248463 calls, worst 0 ULP
+cbrt Binary32 NearestEven: 248463 calls, worst 0 ULP
+cbrt Binary32 Down: 248463 calls, worst 0 ULP
+cbrt Binary32 Up: 248463 calls, worst 0 ULP
+cbrt Binary32 TowardZero: 248463 calls, worst 0 ULP
+FAILED exception deltas: Binary32 Hypot NearestEven args=[0000000000000003, 0000000000000004, 0000000000000000] n=0 DUT=Outcome { bits: 5, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 5, extra: 0, integer: 0, flags: 2, errno: 7103 }
+FAILED exception deltas: Binary32 Hypot NearestEven args=[0000000000000003, 0000000080000004, 0000000000000000] n=0 DUT=Outcome { bits: 5, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 5, extra: 0, integer: 0, flags: 2, errno: 7103 }
+FAILED exception deltas: Binary32 Hypot NearestEven args=[0000000000000004, 0000000000000003, 0000000000000000] n=0 DUT=Outcome { bits: 5, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 5, extra: 0, integer: 0, flags: 2, errno: 7103 }
+FAILED exception deltas: Binary32 Hypot NearestEven args=[0000000000000004, 0000000080000003, 0000000000000000] n=0 DUT=Outcome { bits: 5, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 5, extra: 0, integer: 0, flags: 2, errno: 7103 }
+hypot Binary32 NearestEven: 792369 calls, worst 0 ULP
+FAILED exception deltas: Binary32 Hypot Down args=[0000000000000003, 0000000000000004, 0000000000000000] n=0 DUT=Outcome { bits: 5, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 5, extra: 0, integer: 0, flags: 2, errno: 7103 }
+FAILED exception deltas: Binary32 Hypot Down args=[0000000000000003, 0000000080000004, 0000000000000000] n=0 DUT=Outcome { bits: 5, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 5, extra: 0, integer: 0, flags: 2, errno: 7103 }
+FAILED exception deltas: Binary32 Hypot Down args=[0000000000000004, 0000000000000003, 0000000000000000] n=0 DUT=Outcome { bits: 5, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 5, extra: 0, integer: 0, flags: 2, errno: 7103 }
+FAILED exception deltas: Binary32 Hypot Down args=[0000000000000004, 0000000080000003, 0000000000000000] n=0 DUT=Outcome { bits: 5, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 5, extra: 0, integer: 0, flags: 2, errno: 7103 }
+hypot Binary32 Down: 792369 calls, worst 0 ULP
+FAILED exception deltas: Binary32 Hypot Up args=[0000000000000001, 00000000007fffff, 0000000000000000] n=0 DUT=Outcome { bits: 8388608, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 8388608, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Hypot Up args=[0000000000000001, 00000000807fffff, 0000000000000000] n=0 DUT=Outcome { bits: 8388608, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 8388608, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Hypot Up args=[0000000000000002, 00000000007fffff, 0000000000000000] n=0 DUT=Outcome { bits: 8388608, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 8388608, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Hypot Up args=[0000000000000002, 00000000807fffff, 0000000000000000] n=0 DUT=Outcome { bits: 8388608, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 8388608, extra: 0, integer: 0, flags: 50, errno: 7103 }
+hypot Binary32 Up: 792369 calls, worst 1 ULP
+FAILED exception deltas: Binary32 Hypot TowardZero args=[0000000000000003, 0000000000000004, 0000000000000000] n=0 DUT=Outcome { bits: 5, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 5, extra: 0, integer: 0, flags: 2, errno: 7103 }
+FAILED exception deltas: Binary32 Hypot TowardZero args=[0000000000000003, 0000000080000004, 0000000000000000] n=0 DUT=Outcome { bits: 5, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 5, extra: 0, integer: 0, flags: 2, errno: 7103 }
+FAILED exception deltas: Binary32 Hypot TowardZero args=[0000000000000004, 0000000000000003, 0000000000000000] n=0 DUT=Outcome { bits: 5, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 5, extra: 0, integer: 0, flags: 2, errno: 7103 }
+FAILED exception deltas: Binary32 Hypot TowardZero args=[0000000000000004, 0000000080000003, 0000000000000000] n=0 DUT=Outcome { bits: 5, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 5, extra: 0, integer: 0, flags: 2, errno: 7103 }
+hypot Binary32 TowardZero: 792369 calls, worst 0 ULP
+sinh Binary32 NearestEven: 248463 calls, worst 0 ULP
+FAILED exception deltas: Binary32 Sinh Down args=[00000000807fffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2155872256, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 2155872256, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Sinh Down args=[00000000807fffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2155872256, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 2155872256, extra: 0, integer: 0, flags: 50, errno: 7103 }
+sinh Binary32 Down: 248463 calls, worst 0 ULP
+FAILED exception deltas: Binary32 Sinh Up args=[00000000007fffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 8388608, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 8388608, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Sinh Up args=[00000000007fffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 8388608, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 8388608, extra: 0, integer: 0, flags: 50, errno: 7103 }
+sinh Binary32 Up: 248463 calls, worst 0 ULP
+sinh Binary32 TowardZero: 248463 calls, worst 0 ULP
+cosh Binary32 NearestEven: 248463 calls, worst 0 ULP
+cosh Binary32 Down: 248463 calls, worst 0 ULP
+cosh Binary32 Up: 248463 calls, worst 1 ULP
+cosh Binary32 TowardZero: 248463 calls, worst 0 ULP
+tanh Binary32 NearestEven: 248463 calls, worst 0 ULP
+tanh Binary32 Down: 248463 calls, worst 1 ULP
+tanh Binary32 Up: 248463 calls, worst 1 ULP
+tanh Binary32 TowardZero: 248463 calls, worst 1 ULP
+asinh Binary32 NearestEven: 248463 calls, worst 0 ULP
+asinh Binary32 Down: 248463 calls, worst 0 ULP
+asinh Binary32 Up: 248463 calls, worst 0 ULP
+asinh Binary32 TowardZero: 248463 calls, worst 0 ULP
+acosh Binary32 NearestEven: 348463 calls, worst 0 ULP
+acosh Binary32 Down: 348463 calls, worst 0 ULP
+acosh Binary32 Up: 348463 calls, worst 0 ULP
+acosh Binary32 TowardZero: 348463 calls, worst 0 ULP
+atanh Binary32 NearestEven: 248463 calls, worst 0 ULP
+FAILED exception deltas: Binary32 Atanh Down args=[00000000807fffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2155872256, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 2155872256, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Atanh Down args=[00000000807fffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2155872256, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 2155872256, extra: 0, integer: 0, flags: 50, errno: 7103 }
+atanh Binary32 Down: 248463 calls, worst 0 ULP
+FAILED exception deltas: Binary32 Atanh Up args=[00000000007fffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 8388608, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 8388608, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Atanh Up args=[00000000007fffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 8388608, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 8388608, extra: 0, integer: 0, flags: 50, errno: 7103 }
+atanh Binary32 Up: 248463 calls, worst 0 ULP
+atanh Binary32 TowardZero: 248463 calls, worst 0 ULP
+FAILED exception deltas: Binary32 Pow NearestEven args=[0000000000000003, 000000003f800000, 0000000000000000] n=0 DUT=Outcome { bits: 3, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 3, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Pow NearestEven args=[0000000000000005, 000000003f800000, 0000000000000000] n=0 DUT=Outcome { bits: 5, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 5, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Pow NearestEven args=[0000000000000006, 000000003f800000, 0000000000000000] n=0 DUT=Outcome { bits: 6, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 6, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Pow NearestEven args=[0000000000000007, 000000003f800000, 0000000000000000] n=0 DUT=Outcome { bits: 7, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 7, extra: 0, integer: 0, flags: 50, errno: 7103 }
+pow Binary32 NearestEven: 792369 calls, worst 1 ULP
+FAILED exception deltas: Binary32 Pow Down args=[0000000000000003, 000000003f800000, 0000000000000000] n=0 DUT=Outcome { bits: 3, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 2, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Pow Down args=[0000000000000005, 000000003f800000, 0000000000000000] n=0 DUT=Outcome { bits: 5, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 5, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Pow Down args=[0000000000000006, 000000003f800000, 0000000000000000] n=0 DUT=Outcome { bits: 6, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 5, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Pow Down args=[0000000000000007, 000000003f800000, 0000000000000000] n=0 DUT=Outcome { bits: 7, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 6, extra: 0, integer: 0, flags: 50, errno: 7103 }
+pow Binary32 Down: 792369 calls, worst 1 ULP
+FAILED exception deltas: Binary32 Pow Up args=[0000000000000003, 000000003f800000, 0000000000000000] n=0 DUT=Outcome { bits: 3, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 4, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Pow Up args=[0000000000000005, 000000003f800000, 0000000000000000] n=0 DUT=Outcome { bits: 5, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 5, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Pow Up args=[0000000000000006, 000000003f800000, 0000000000000000] n=0 DUT=Outcome { bits: 6, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 7, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Pow Up args=[0000000000000007, 000000003f800000, 0000000000000000] n=0 DUT=Outcome { bits: 7, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 8, extra: 0, integer: 0, flags: 50, errno: 7103 }
+pow Binary32 Up: 792369 calls, worst 1 ULP
+FAILED exception deltas: Binary32 Pow TowardZero args=[0000000000000003, 000000003f800000, 0000000000000000] n=0 DUT=Outcome { bits: 3, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 2, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Pow TowardZero args=[0000000000000005, 000000003f800000, 0000000000000000] n=0 DUT=Outcome { bits: 5, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 5, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Pow TowardZero args=[0000000000000006, 000000003f800000, 0000000000000000] n=0 DUT=Outcome { bits: 6, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 5, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Pow TowardZero args=[0000000000000007, 000000003f800000, 0000000000000000] n=0 DUT=Outcome { bits: 7, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 6, extra: 0, integer: 0, flags: 50, errno: 7103 }
+pow Binary32 TowardZero: 792369 calls, worst 1 ULP
+sin Binary32 NearestEven: 248463 calls, worst 1 ULP
+FAILED zero classification/sign: Binary32 Sin Down args=[0000000000000001, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 0, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 1, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Sin Down args=[0000000000800000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 8388607, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 8388608, extra: 0, integer: 0, flags: 0, errno: 7103 }
+FAILED zero classification/sign: Binary32 Sin Down args=[0000000000000001, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 0, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 1, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Sin Down args=[0000000000800000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 8388607, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 8388608, extra: 0, integer: 0, flags: 0, errno: 7103 }
+sin Binary32 Down: 248463 calls, worst 1 ULP
+FAILED zero classification/sign: Binary32 Sin Up args=[0000000080000001, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2147483648, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 2147483649, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Sin Up args=[0000000080800000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2155872255, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 2155872256, extra: 0, integer: 0, flags: 0, errno: 7103 }
+FAILED zero classification/sign: Binary32 Sin Up args=[0000000080000001, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2147483648, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 2147483649, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Sin Up args=[0000000080800000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2155872255, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 2155872256, extra: 0, integer: 0, flags: 0, errno: 7103 }
+sin Binary32 Up: 248463 calls, worst 1 ULP
+FAILED zero classification/sign: Binary32 Sin TowardZero args=[0000000000000001, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 0, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 1, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Sin TowardZero args=[0000000000800000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 8388607, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 8388608, extra: 0, integer: 0, flags: 0, errno: 7103 }
+FAILED zero classification/sign: Binary32 Sin TowardZero args=[0000000080000001, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2147483648, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 2147483649, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Sin TowardZero args=[0000000080800000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2155872255, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 2155872256, extra: 0, integer: 0, flags: 0, errno: 7103 }
+FAILED exception deltas: Binary32 Sin TowardZero args=[0000000000800000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 8388607, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 8388608, extra: 0, integer: 0, flags: 0, errno: 7103 }
+FAILED exception deltas: Binary32 Sin TowardZero args=[0000000080800000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2155872255, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 2155872256, extra: 0, integer: 0, flags: 0, errno: 7103 }
+sin Binary32 TowardZero: 248463 calls, worst 1 ULP
+cos Binary32 NearestEven: 248463 calls, worst 1 ULP
+cos Binary32 Down: 248463 calls, worst 1 ULP
+cos Binary32 Up: 248463 calls, worst 1 ULP
+cos Binary32 TowardZero: 248463 calls, worst 1 ULP
+tan Binary32 NearestEven: 248463 calls, worst 0 ULP
+FAILED exception deltas: Binary32 Tan Down args=[00000000807fffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2155872256, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 2155872256, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Tan Down args=[00000000807fffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2155872256, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 2155872256, extra: 0, integer: 0, flags: 50, errno: 7103 }
+tan Binary32 Down: 248463 calls, worst 0 ULP
+FAILED exception deltas: Binary32 Tan Up args=[00000000007fffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 8388608, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 8388608, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Tan Up args=[00000000007fffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 8388608, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 8388608, extra: 0, integer: 0, flags: 50, errno: 7103 }
+tan Binary32 Up: 248463 calls, worst 0 ULP
+tan Binary32 TowardZero: 248463 calls, worst 0 ULP
+
+thread 'extended_math_against_glibc' (5097) panicked at crates/crt/tests/math_reference.rs:804:5:
+assertion `left == right` failed: extended: failed required ULP/special gate; full witnesses in /home/enrico/Projects/minwine/crates/crt/../../target/m8b/math/1793284823247-5063-release-extended/results.tsv
+  left: (388026, 41243, 1698)
+ right: (0, 0, 0)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- logarithms_against_glibc stdout ----
+log Binary64 NearestEven: 474183 calls, worst 1 ULP
+log Binary64 Down: 474183 calls, worst 1 ULP
+log Binary64 Up: 474183 calls, worst 1 ULP
+log Binary64 TowardZero: 474183 calls, worst 1 ULP
+log2 Binary64 NearestEven: 474183 calls, worst 1 ULP
+log2 Binary64 Down: 474183 calls, worst 0 ULP
+log2 Binary64 Up: 474183 calls, worst 1 ULP
+log2 Binary64 TowardZero: 474183 calls, worst 1 ULP
+log10 Binary64 NearestEven: 474183 calls, worst 1 ULP
+FAILED 1-ULP bound: Binary64 Log10 Down args=[3feffffffffffff8, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 13599687229271631122, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 13599687229271631124, extra: 0, integer: 0, flags: 32, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Log10 Down args=[3feffffffffffffc, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 13595183629644260624, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 13595183629644260626, extra: 0, integer: 0, flags: 32, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Log10 Down args=[3ff0000000000009, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4381796736277660071, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4381796736277660069, extra: 0, integer: 0, flags: 32, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Log10 Down args=[3fe7fffffffffff6, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 13817039242280073266, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 13817039242280073268, extra: 0, integer: 0, flags: 32, errno: 7103 }
+log10 Binary64 Down: 474183 calls, worst 2 ULP
+FAILED 1-ULP bound: Binary64 Log10 Up args=[3fe7fffffffffff2, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 13817039242280073284, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 13817039242280073282, extra: 0, integer: 0, flags: 32, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Log10 Up args=[3fe7fffffffffff5, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 13817039242280073270, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 13817039242280073268, extra: 0, integer: 0, flags: 32, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Log10 Up args=[3fe7fffffffffff8, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 13817039242280073256, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 13817039242280073254, extra: 0, integer: 0, flags: 32, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Log10 Up args=[3fe7fffffffffffb, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 13817039242280073242, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 13817039242280073240, extra: 0, integer: 0, flags: 32, errno: 7103 }
+log10 Binary64 Up: 474183 calls, worst 2 ULP
+FAILED 1-ULP bound: Binary64 Log10 TowardZero args=[3ff0000000000009, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4381796736277660071, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4381796736277660069, extra: 0, integer: 0, flags: 32, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Log10 TowardZero args=[3fe7fffffffffff2, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 13817039242280073284, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 13817039242280073282, extra: 0, integer: 0, flags: 32, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Log10 TowardZero args=[3fe7fffffffffff5, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 13817039242280073270, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 13817039242280073268, extra: 0, integer: 0, flags: 32, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Log10 TowardZero args=[3fe7fffffffffff8, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 13817039242280073256, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 13817039242280073254, extra: 0, integer: 0, flags: 32, errno: 7103 }
+log10 Binary64 TowardZero: 474183 calls, worst 2 ULP
+log1p Binary64 NearestEven: 474183 calls, worst 1 ULP
+FAILED exception deltas: Binary64 Log1p Down args=[0010000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370495, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 32, errno: 7103 }
+FAILED exception deltas: Binary64 Log1p Down args=[0010000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370495, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 32, errno: 7103 }
+log1p Binary64 Down: 474183 calls, worst 1 ULP
+log1p Binary64 Up: 474183 calls, worst 1 ULP
+FAILED exception deltas: Binary64 Log1p TowardZero args=[0010000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370495, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 32, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Log1p TowardZero args=[3fdffffffffffff1, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4600975829957056577, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4600975829957056579, extra: 0, integer: 0, flags: 32, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Log1p TowardZero args=[3fe0000000000009, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4600975829957056599, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4600975829957056601, extra: 0, integer: 0, flags: 32, errno: 7103 }
+FAILED exception deltas: Binary64 Log1p TowardZero args=[0010000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370495, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 32, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Log1p TowardZero args=[3fdffffffffffff1, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4600975829957056577, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4600975829957056579, extra: 0, integer: 0, flags: 32, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Log1p TowardZero args=[3fe0000000000009, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4600975829957056599, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4600975829957056601, extra: 0, integer: 0, flags: 32, errno: 7103 }
+log1p Binary64 TowardZero: 474183 calls, worst 2 ULP
+log Binary32 NearestEven: 235725 calls, worst 1 ULP
+log Binary32 Down: 235725 calls, worst 1 ULP
+log Binary32 Up: 235725 calls, worst 1 ULP
+log Binary32 TowardZero: 235725 calls, worst 1 ULP
+log2 Binary32 NearestEven: 235725 calls, worst 1 ULP
+log2 Binary32 Down: 235725 calls, worst 1 ULP
+log2 Binary32 Up: 235725 calls, worst 1 ULP
+log2 Binary32 TowardZero: 235725 calls, worst 1 ULP
+log10 Binary32 NearestEven: 235725 calls, worst 0 ULP
+log10 Binary32 Down: 235725 calls, worst 1 ULP
+log10 Binary32 Up: 235725 calls, worst 0 ULP
+log10 Binary32 TowardZero: 235725 calls, worst 1 ULP
+log1p Binary32 NearestEven: 235725 calls, worst 0 ULP
+FAILED zero classification/sign: Binary32 Log1p Down args=[0000000000000001, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 1, extra: 0, integer: 0, flags: 48, error: None } reference=Observation { bits: 0, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED zero classification/sign: Binary32 Log1p Down args=[0000000000000001, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 1, extra: 0, integer: 0, flags: 48, error: None } reference=Observation { bits: 0, extra: 0, integer: 0, flags: 50, errno: 7103 }
+log1p Binary32 Down: 235725 calls, worst 1 ULP
+log1p Binary32 Up: 235725 calls, worst 0 ULP
+FAILED zero classification/sign: Binary32 Log1p TowardZero args=[0000000000000001, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 1, extra: 0, integer: 0, flags: 48, error: None } reference=Observation { bits: 0, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED zero classification/sign: Binary32 Log1p TowardZero args=[0000000000000001, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 1, extra: 0, integer: 0, flags: 48, error: None } reference=Observation { bits: 0, extra: 0, integer: 0, flags: 50, errno: 7103 }
+log1p Binary32 TowardZero: 235725 calls, worst 1 ULP
+
+thread 'logarithms_against_glibc' (5125) panicked at crates/crt/tests/math_reference.rs:804:5:
+assertion `left == right` failed: logarithms: failed required ULP/special gate; full witnesses in /home/enrico/Projects/minwine/crates/crt/../../target/m8b/math/1793284922425-5063-release-logarithms/results.tsv
+  left: (44, 8, 4)
+ right: (0, 0, 0)
+
+
+failures:
+    extended_math_against_glibc
+    logarithms_against_glibc
+
+test result: FAILED. 12 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 267.98s
+
+error: test failed, to rerun pass `-p crt --test math_reference`

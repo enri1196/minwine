@@ -7,7 +7,7 @@ use core::ffi::{c_char, c_int, c_void};
 use std::ffi::{CStr, CString};
 use std::sync::OnceLock;
 
-const NAMES: [&str; 19] = [
+const NAMES: [&str; 51] = [
     "sqrt",
     "floor",
     "ceil",
@@ -27,6 +27,38 @@ const NAMES: [&str; 19] = [
     "ldexp",
     "frexp",
     "modf",
+    "scalbn",
+    "scalbln",
+    "logb",
+    "log",
+    "log2",
+    "log10",
+    "log1p",
+    "exp",
+    "exp2",
+    "expm1",
+    "atan",
+    "atan2",
+    "asin",
+    "acos",
+    "cbrt",
+    "hypot",
+    "sinh",
+    "cosh",
+    "tanh",
+    "asinh",
+    "acosh",
+    "atanh",
+    "pow",
+    "sin",
+    "cos",
+    "tan",
+    "remquo",
+    "ilogb",
+    "lrint",
+    "llrint",
+    "lround",
+    "llround",
 ];
 
 #[derive(Clone, Copy, Debug)]
@@ -72,8 +104,8 @@ fn library_of(address: usize) -> String {
     unsafe { CStr::from_ptr(info.filename) }.to_str().expect("library filename UTF-8").to_owned()
 }
 
-fn symbols() -> &'static [usize; 38] {
-    static SYMBOLS: OnceLock<[usize; 38]> = OnceLock::new();
+fn symbols() -> &'static [usize; 2 * NAMES.len()] {
+    static SYMBOLS: OnceLock<[usize; 2 * NAMES.len()]> = OnceLock::new();
     SYMBOLS.get_or_init(|| {
         // SAFETY: constant NUL-terminated SONAME and RTLD_NOW. Intentionally
         // keep the handle open for the process lifetime of cached pointers.
@@ -116,7 +148,7 @@ pub fn reference_call(name: &str, single: bool, args: [u64; 3], n: i32) -> Obser
     // SAFETY: pointer is to this thread's live errno cell.
     let saved_errno = unsafe { errno.read() };
     // SAFETY: same live thread-local cell, no outstanding Rust borrow.
-    unsafe { errno.write(0) };
+    unsafe { errno.write(7103) };
     let mut extra = 0u64;
     let mut integer = 0i32;
     macro_rules! function {
@@ -126,43 +158,138 @@ pub fn reference_call(name: &str, single: bool, args: [u64; 3], n: i32) -> Obser
             unsafe { core::mem::transmute::<usize, $ty>(address) }
         }};
     }
-    let bits = if single {
-        let [x, y, z] = args.map(|b| f32::from_bits(b as u32));
-        let result = match name {
-            "fma" => function!(extern "C" fn(f32, f32, f32) -> f32)(x, y, z),
-            "ldexp" => function!(extern "C" fn(f32, i32) -> f32)(x, n),
-            "frexp" => function!(extern "C" fn(f32, &mut i32) -> f32)(x, &mut integer),
-            "modf" => {
-                let mut part = 0f32;
-                let result = function!(extern "C" fn(f32, &mut f32) -> f32)(x, &mut part);
-                extra = u64::from(part.to_bits());
-                result
+    let bits =
+        if name == "ilogb" {
+            if single {
+                function!(extern "C" fn(f32) -> i32)(f32::from_bits(args[0] as u32)) as i64 as u64
+            } else {
+                function!(extern "C" fn(f64) -> i32)(f64::from_bits(args[0])) as i64 as u64
             }
-            "fmod" | "remainder" | "fmin" | "fmax" | "fdim" | "copysign" | "nextafter" => {
-                function!(extern "C" fn(f32, f32) -> f32)(x, y)
+        } else if matches!(name, "lrint" | "llrint" | "lround" | "llround") {
+            if single {
+                let x = f32::from_bits(args[0] as u32);
+                if matches!(name, "lrint" | "lround") {
+                    function!(extern "C" fn(f32) -> core::ffi::c_long)(x) as i64 as u64
+                } else {
+                    function!(extern "C" fn(f32) -> core::ffi::c_longlong)(x) as u64
+                }
+            } else {
+                let x = f64::from_bits(args[0]);
+                if matches!(name, "lrint" | "lround") {
+                    function!(extern "C" fn(f64) -> core::ffi::c_long)(x) as i64 as u64
+                } else {
+                    function!(extern "C" fn(f64) -> core::ffi::c_longlong)(x) as u64
+                }
             }
-            _ => function!(extern "C" fn(f32) -> f32)(x),
+        } else if single {
+            let [x, y, z] = args.map(|b| f32::from_bits(b as u32));
+            let result = match name {
+                "fma" => function!(extern "C" fn(f32, f32, f32) -> f32)(x, y, z),
+                "remquo" => function!(extern "C" fn(f32, f32, &mut i32) -> f32)(x, y, &mut integer),
+                "ldexp" | "scalbn" => function!(extern "C" fn(f32, i32) -> f32)(x, n),
+                "scalbln" => function!(extern "C" fn(f32, core::ffi::c_long) -> f32)(x, n.into()),
+                "frexp" => function!(extern "C" fn(f32, &mut i32) -> f32)(x, &mut integer),
+                "modf" => {
+                    let mut part = 0f32;
+                    let result = function!(extern "C" fn(f32, &mut f32) -> f32)(x, &mut part);
+                    extra = u64::from(part.to_bits());
+                    result
+                }
+                "fmod" | "remainder" | "fmin" | "fmax" | "fdim" | "copysign" | "nextafter" | "atan2" | "hypot"
+                | "pow" => function!(extern "C" fn(f32, f32) -> f32)(x, y),
+                _ if matches!(
+                    name,
+                    "sqrt"
+                        | "floor"
+                        | "ceil"
+                        | "trunc"
+                        | "round"
+                        | "nearbyint"
+                        | "rint"
+                        | "fabs"
+                        | "logb"
+                        | "log"
+                        | "log2"
+                        | "log10"
+                        | "log1p"
+                        | "exp"
+                        | "exp2"
+                        | "expm1"
+                        | "atan"
+                        | "asin"
+                        | "acos"
+                        | "cbrt"
+                        | "sinh"
+                        | "cosh"
+                        | "tanh"
+                        | "asinh"
+                        | "acosh"
+                        | "atanh"
+                        | "sin"
+                        | "cos"
+                        | "tan"
+                ) =>
+                {
+                    function!(extern "C" fn(f32) -> f32)(x)
+                }
+                _ => panic!("missing typed native reference ABI: {name}"),
+            };
+            u64::from(result.to_bits())
+        } else {
+            let [x, y, z] = args.map(f64::from_bits);
+            let result = match name {
+                "fma" => function!(extern "C" fn(f64, f64, f64) -> f64)(x, y, z),
+                "remquo" => function!(extern "C" fn(f64, f64, &mut i32) -> f64)(x, y, &mut integer),
+                "ldexp" | "scalbn" => function!(extern "C" fn(f64, i32) -> f64)(x, n),
+                "scalbln" => function!(extern "C" fn(f64, core::ffi::c_long) -> f64)(x, n.into()),
+                "frexp" => function!(extern "C" fn(f64, &mut i32) -> f64)(x, &mut integer),
+                "modf" => {
+                    let mut part = 0f64;
+                    let result = function!(extern "C" fn(f64, &mut f64) -> f64)(x, &mut part);
+                    extra = part.to_bits();
+                    result
+                }
+                "fmod" | "remainder" | "fmin" | "fmax" | "fdim" | "copysign" | "nextafter" | "atan2" | "hypot"
+                | "pow" => function!(extern "C" fn(f64, f64) -> f64)(x, y),
+                _ if matches!(
+                    name,
+                    "sqrt"
+                        | "floor"
+                        | "ceil"
+                        | "trunc"
+                        | "round"
+                        | "nearbyint"
+                        | "rint"
+                        | "fabs"
+                        | "logb"
+                        | "log"
+                        | "log2"
+                        | "log10"
+                        | "log1p"
+                        | "exp"
+                        | "exp2"
+                        | "expm1"
+                        | "atan"
+                        | "asin"
+                        | "acos"
+                        | "cbrt"
+                        | "sinh"
+                        | "cosh"
+                        | "tanh"
+                        | "asinh"
+                        | "acosh"
+                        | "atanh"
+                        | "sin"
+                        | "cos"
+                        | "tan"
+                ) =>
+                {
+                    function!(extern "C" fn(f64) -> f64)(x)
+                }
+                _ => panic!("missing typed native reference ABI: {name}"),
+            };
+            result.to_bits()
         };
-        u64::from(result.to_bits())
-    } else {
-        let [x, y, z] = args.map(f64::from_bits);
-        let result = match name {
-            "fma" => function!(extern "C" fn(f64, f64, f64) -> f64)(x, y, z),
-            "ldexp" => function!(extern "C" fn(f64, i32) -> f64)(x, n),
-            "frexp" => function!(extern "C" fn(f64, &mut i32) -> f64)(x, &mut integer),
-            "modf" => {
-                let mut part = 0f64;
-                let result = function!(extern "C" fn(f64, &mut f64) -> f64)(x, &mut part);
-                extra = part.to_bits();
-                result
-            }
-            "fmod" | "remainder" | "fmin" | "fmax" | "fdim" | "copysign" | "nextafter" => {
-                function!(extern "C" fn(f64, f64) -> f64)(x, y)
-            }
-            _ => function!(extern "C" fn(f64) -> f64)(x),
-        };
-        result.to_bits()
-    };
     let flags = (fp::mxcsr() | u32::from(fp::x87_status())) & 0x3f;
     // SAFETY: same live thread-local errno cell.
     let error = unsafe { errno.read() };

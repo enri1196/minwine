@@ -1,0 +1,4 @@
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.00s
+crt_hello: ok
+crt_selfcheck: ok
+crt_strings: ok

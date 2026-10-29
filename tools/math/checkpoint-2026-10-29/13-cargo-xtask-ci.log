@@ -1,0 +1,1170 @@
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.01s
+   Compiling crt v0.0.0 (/home/enrico/Projects/minwine/crates/crt)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.18s
+     Running unittests src/main.rs (target/debug/deps/minwine-9a3543bd92a59138)
+
+running 9 tests
+test tests::directories ... ok
+test prefix::tests::home_contract ... ok
+test tests::double_dash_allows_exe_names_starting_with_dashes ... ok
+test tests::retired_transport_options_are_rejected_only_before_the_exe ... ok
+test tests::run_options_stop_at_the_exe ... ok
+test tests::errors ... ok
+test tests::status_fd_is_a_single_host_option_before_the_exe ... ok
+test prefix::tests::existing_case_variants_and_unrepresentable_paths ... ok
+test prefix::tests::concurrent_initialization_preserves_files_and_installs_complete_dlls ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/run.rs (target/debug/deps/run-b6ea4273fa028199)
+
+running 15 tests
+test ntdll_is_required ... ok
+test a_guest_reads_stdin_through_the_broker ... ok
+test writing_to_code_faults ... ok
+test client_ids_are_synthetic ... ok
+test entry_point_return_value_is_the_exit_code ... ok
+test missing_imports_bind_to_thunks_that_fail_closed ... ok
+test retired_transport_entry_points_are_usage_errors ... ok
+test null_dereference_exits_with_access_violation ... ok
+test teb_peb_and_stack_are_consistent ... ok
+test a_guest_calls_the_broker_through_the_gate ... ok
+test images_that_cannot_run_are_refused_clearly ... ok
+test illegal_instruction_and_divide_by_zero ... ok
+test explicit_work_directory_and_persistent_prefix_are_kept ... ok
+test default_prefix_persists_and_explicit_prefix_needs_no_home ... ok
+test the_guest_runs_in_this_process_and_host_signals_keep_their_identity ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/status_fd.rs (target/debug/deps/status_fd-b1d6360a7571520e)
+
+running 4 tests
+test invalid_or_unsupported_descriptors_are_usage_errors_without_guest_entry ... ok
+test closed_and_full_status_channels_preserve_unix_exit_behavior ... ok
+test startup_errors_are_reported_and_sigkill_has_no_terminal_record ... ok
+test reports_full_guest_status_and_fatal_faults_on_a_separate_channel ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running unittests src/lib.rs (target/debug/deps/crt-23651f45654c31be)
+
+running 43 tests
+test argv::tests::blanks_and_empty_arguments ... ok
+test argv::tests::microsoft_learn_examples ... ok
+test argv::tests::program_name_rules ... ok
+test float::tests::exponent_form ... ok
+test float::tests::directed_rounding_depends_on_the_sign ... ok
+test float::tests::hexadecimal_form ... ok
+test float::tests::general_form ... ok
+test float::tests::nonfinite_spellings ... ok
+test float::tests::fixed_rounds_ties_to_even_or_away ... ok
+test float::tests::legacy_spellings_round_like_digits ... ok
+test math::logarithm::tests::fixed_products_and_quotients_have_independent_integer_checks ... ok
+test math::tests::arithmetic_nan_policy_preserves_first_payload_and_quiets_signaling_inputs ... ok
+test math::tests::bit_operations_and_nan_selection_do_not_raise_flags ... ok
+test math::tests::binary32_and_explicit_flush_policy_do_not_depend_on_host_environment ... ok
+test math::tests::callback_format_conversion_is_explicit_and_has_no_hidden_cpu_effects ... ok
+test math::tests::exact_fma_survives_overflow_and_cancellation ... ok
+test math::tests::exponent_extraction_has_exact_subnormal_pole_and_infinity_contracts ... ok
+test math::tests::quotient_rules_decomposition_and_steps ... ok
+test math::tests::rounding_ties_and_signed_zero_are_distinct_contracts ... ok
+test math::tests::instruction_provider_preserves_controls_old_flags_and_x87_in_all_modes ... ok
+test float::tests::fixed_is_exact_at_any_precision ... ok
+test math::tests::subnormal_rounding_has_guard_sticky_and_tininess_after_rounding ... ok
+test printf::tests::count_output_and_invalid_specifications ... ok
+test printf::tests::counted_strings ... ok
+test printf::tests::integers ... ok
+test math::tests::tiny_analytic_corrections_cross_directed_boundaries ... ok
+test printf::tests::floats ... ok
+test math::tests::rounding_environments_are_thread_local_and_guards_restore_them ... ok
+test printf::tests::strings_and_characters ... ok
+test printf::tests::msvcrt_spells_infinity_and_nan_as_numbers ... ok
+test rterr::tests::documented_errors_have_their_description ... ok
+test printf::tests::wide_output_and_legacy_specifiers ... ok
+test scanf::tests::integers_strings_and_floats ... ok
+test scanf::tests::bases_sets_widths_and_suppression ... ok
+test rterr::tests::other_numbers_get_the_banner_only ... ok
+test printf::tests::rounding_follows_the_options ... ok
+test scanf::tests::literals_failures_and_eof ... ok
+test scanf::tests::wide_targets ... ok
+test strto::tests::integers ... ok
+test strto::tests::special_and_hex_floats ... ok
+test strto::tests::decimal_floats ... ok
+test math::tests::logarithm_exact_powers_poles_and_cancellation_contracts ... ok
+test math::tests::extended_integer_square_root_matches_exact_sse2_rounding ... ok
+
+test result: ok. 43 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running unittests src/lib.rs (target/debug/deps/gateway-545703d1ce4a00a8)
+
+running 7 tests
+test tests::decode_errors_reach_the_guest ... ok
+test tests::setup_reads_the_client_ids ... ok
+test tests::write_then_exit_end_to_end ... ok
+test tests::an_undeliverable_handle_is_closed ... ok
+test tests::io::blocked_streams_flushes_and_diagnostics_allow_dispatch_and_shutdown ... ok
+test tests::a_blocking_wait_runs_without_the_nt_layer_lock_and_parks_at_exit ... ok
+test tests::typed_start_gates_release_the_nt_lock_and_cancel_at_process_exit ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/direct.rs (target/debug/deps/direct-cf648395d18afce4)
+
+running 2 tests
+test direct_gateway_child ... ok
+test direct_gateway_faults_preserve_nt_semantics ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src/lib.rs (target/debug/deps/guest_mem-20ded380f7cd73aa)
+
+running 2 tests
+test tests::regions_do_not_merge ... ok
+test tests::vec_memory_reads_writes_and_faults ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/direct.rs (target/debug/deps/direct-c874f301e7288824)
+
+running 2 tests
+test direct_memory_child ... ok
+test direct_memory_contract ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src/lib.rs (target/debug/deps/loader-ce35200678ec539e)
+
+running 29 tests
+test apiset::tests::prefix_check ... ok
+test apiset::tests::importer_exceptions_and_hostless_contracts ... ok
+test apiset::tests::resolves_by_dropping_the_last_component ... ok
+test ldr::tests::lists_chain_through_the_head ... ok
+test ldr::tests::entry_names_point_into_the_slot ... ok
+test ldr::tests::long_names_are_cut_to_the_slot ... ok
+test process::tests::accepts_images_with_a_tls_directory ... ok
+test process::tests::command_line_round_trips_through_command_line_to_argv ... ok
+test process::tests::accepts_executables_with_and_without_imports ... ok
+test process::tests::kuser_shared_data_version_fields ... ok
+test process::tests::image_path_validates_the_file_name ... ok
+test process::tests::peb_fields ... ok
+test process::tests::process_parameters_refuses_a_long_current_directory ... ok
+test process::tests::process_parameters_layout ... ok
+test process::tests::teb_fields_and_null_tls_pointer ... ok
+test process::tests::environment_is_fixed_overridable_and_sorted ... ok
+test process::tests::refuses_the_wrong_kind_and_managed_images ... ok
+test tests::api_sets_use_the_schema_and_importer_exceptions ... ok
+test tests::init_order_puts_imports_first_and_breaks_cycles ... ok
+test tests::forwarder_cycles_fail ... ok
+test tests::follows_named_and_ordinal_forwarders ... ok
+test tests::resolves_by_name_and_ordinal ... ok
+test thunks::tests::thunks_jump_to_the_stub ... ok
+test thunks::tests::synthetic_header_is_a_pe_with_no_exports ... ok
+test tests::module_names_are_normalised ... ok
+test thunks::tests::known_dlls_come_from_the_doc ... ok
+test apiset::tests::table_is_sorted_unique_and_keyed_by_the_rule ... ok
+test process::tests::command_line_first_argument_and_limits ... ok
+test process::tests::environment_block_encoding_and_bound ... ok
+
+test result: ok. 29 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/m1_fixtures.rs (target/debug/deps/m1_fixtures-b6af8e69a97d8dec)
+
+running 7 tests
+test tls_directory_of_the_fixture ... ok
+test dll_exports_match_the_file ... ok
+test binding_is_all_or_nothing ... ok
+test a_missing_export_binds_to_the_fallback ... ok
+test every_iat_slot_holds_its_export_address ... ok
+test delay_load_iat_is_left_alone ... ok
+test relocations_at_non_preferred_bases ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/nt_abi-5bf66708dd18e05b)
+
+running 23 tests
+test tests::cancel_io_file_ex_decodes ... ok
+test tests::close_and_terminate ... ok
+test tests::call_shape_errors ... ok
+test tests::complete_reports_unwritable_outputs ... ok
+test tests::complete_writes_outputs_in_order ... ok
+test tests::complete_created_handle ... ok
+test tests::create_file_copies_object_attributes ... ok
+test tests::create_file_malicious_arguments ... ok
+test tests::information_calls_decode ... ok
+test tests::information_calls_malicious_arguments ... ok
+test tests::length_upper_bits_are_ignored ... ok
+test tests::local_calls::m4_local_calls ... ok
+test tests::local_calls::loader_calls ... ok
+test tests::local_calls::virtual_memory_calls_copy_in_the_in_out_values ... ok
+test tests::local_calls::virtual_memory_calls_malicious_arguments ... ok
+test tests::minwine_log_copies_a_bounded_message ... ok
+test tests::read_file_decodes_and_bounds_the_length ... ok
+test tests::read_file_malicious_arguments ... ok
+test tests::write_file_copies_data_in ... ok
+test tests::write_file_malicious_arguments ... ok
+test tests::write_file_reads_optional_byte_offset ... ok
+test tests::write_file_with_overlapping_buffer_and_io_status ... ok
+test tests::object_attributes_and_unicode_string_validation ... ok
+
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/nt_layer-0ea7275b3bd2a9bd)
+
+running 99 tests
+test files::tests::filetimes ... ok
+test diag::tests::sanitize_keeps_one_line ... ok
+test files::tests::names_are_cut_with_buffer_overflow ... ok
+test handles::tests::tag_bits_are_ignored ... ok
+test handles::tests::table_is_bounded ... ok
+test handles::tests::forged_and_stale_handles_are_invalid ... ok
+test handles::tests::values_are_multiples_of_four_from_four ... ok
+test diag::tests::messages_are_capped ... ok
+test sync::tests::differential_blocked_waiters_match_ntsync ... ok
+test sync::tests::events_manual_auto_and_pulse ... ok
+test sync::tests::mutexes_have_owners_recursion_and_abandonment ... ok
+test sync::tests::objects_go_away_with_their_last_clone ... ok
+test sync::tests::a_satisfied_waiter_leaves_the_queues_with_its_signaller ... ok
+test sync::tests::differential_single_thread_sequences_match_ntsync ... ok
+test sync::tests::semaphores_count_and_refuse_overflow ... ok
+test sync::tests::wait_any_takes_the_first_signaled_and_wait_all_is_atomic ... ok
+test tests::close_rules ... ok
+test tests::create_option_and_access_checks ... ok
+test tests::create_malicious_arguments ... ok
+test tests::handles_are_bounded ... ok
+test tests::file_information_malicious_arguments ... ok
+test tests::create_write_read_round_trip ... ok
+test tests::case_collisions_and_external_changes_refresh_directory_names ... ok
+test tests::dispositions ... ok
+test tests::drives_are_writable_but_handle_rights_are_enforced ... ok
+test tests::lookup_is_case_insensitive_and_creation_keeps_the_guest_spelling ... ok
+test tests::host_symlinks_and_z_aliases_follow_disposable_host_data ... ok
+test tests::m4::cancel_io_with_nothing_pending ... ok
+test tests::m4::a_new_file_can_be_created_read_only ... ok
+test tests::directories_and_relative_opens ... ok
+test tests::m4::duplicating_pseudo_handles_and_bad_arguments ... ok
+test tests::m4::duplicated_handles_share_the_file ... ok
+test tests::m4::every_nt_layer_call_checks_its_argument_count ... ok
+test tests::m4::deleting_files_and_directories ... ok
+test tests::m4::process_cookie_and_processor_information ... ok
+test tests::m4::flush_buffers ... ok
+test tests::m4::object_information_and_handle_flags ... ok
+test tests::m4::nt_delete_file ... ok
+test tests::m4::file_information_classes ... ok
+test tests::m4::reads_and_writes_respect_locks ... ok
+test tests::m4::path_attribute_queries ... ok
+test tests::m4::resolved_io_survives_handle_reuse_and_last_close_releases_locks ... ok
+test tests::m4::setting_times_size_and_read_only ... ok
+test tests::m4::directory_scans ... ok
+test tests::m4::volume_information ... ok
+test tests::m4::sharing_is_symmetric_survives_duplicates_and_precedes_truncation ... ok
+test tests::m4::renaming ... ok
+test tests::m4::stream_information ... ok
+test sync::tests::cancellation_ends_waits_of_the_cancelled_owners_only ... ok
+test tests::m4::std_streams_and_devices_answer_their_classes ... ok
+test tests::m6::create_thread_malicious_arguments ... ok
+test tests::m6::an_exiting_thread_abandons_its_mutexes ... ok
+test tests::m6::mutexes_count_recursion_and_check_the_owner ... ok
+test tests::m6::bad_object_names ... ok
+test tests::m6::events_set_reset_pulse_and_query ... ok
+test tests::m6::event_malicious_arguments ... ok
+test tests::m6::opening_threads_by_client_id ... ok
+test tests::m6::named_objects_live_in_two_flat_directories ... ok
+test tests::m6::semaphores_count_up_to_their_maximum ... ok
+test tests::m6::signal_and_wait ... ok
+test tests::m6::the_last_thread_to_exit_ends_the_process ... ok
+test tests::m6::thread_information_is_recorded_not_applied ... ok
+test tests::m6::typed_registration_validation_and_rollback_preserve_other_threads ... ok
+test tests::m6::typed_rollback_never_closes_a_reused_guest_handle ... ok
+test tests::minwine_log_prints_sanitized_lines ... ok
+test tests::m6::wait_malicious_arguments ... ok
+test tests::m4::concurrent_shared_position_and_independent_append_handles_preserve_every_write ... ok
+test tests::null_device ... ok
+test tests::process_information ... ok
+test tests::open_file_is_create_with_file_open ... ok
+test tests::read_stdin ... ok
+test tests::read_malicious_arguments ... ok
+test tests::std_handles_have_fixed_values_and_client_ids_are_synthetic ... ok
+test tests::system_information ... ok
+test tests::terminate_current_process ... ok
+test tests::terminate_other_targets ... ok
+test tests::typed_startup_reports_allocated_identity_and_handles ... ok
+test tests::unknown_and_local_calls_fail_closed ... ok
+test vfs::tests::folding ... ok
+test tests::write_to_stdout_and_stderr ... ok
+test tests::write_malicious_arguments ... ok
+test vfs::tests::namespace_roots ... ok
+test vfs::tests::relative_names ... ok
+test vfs::tests::traversal_and_bad_names_are_invalid ... ok
+test waits::tests::timeouts_convert ... ok
+test vfs::tests::unmapped_drives_and_devices_are_not_found ... ok
+test sync::tests::blocked_waiters_wake_in_queue_order ... ok
+test tests::m6::typed_threads_have_no_ring_ceiling_and_ids_are_not_slots ... ok
+test tests::m6::waits_on_many_objects ... ok
+test tests::m4::byte_range_locks ... ok
+test sync::tests::wait_all_blocks_until_every_object_is_signaled ... ok
+test tests::m6::a_thread_that_has_not_started_can_be_suspended_or_terminated ... ok
+test tests::m6::a_thread_terminated_before_it_ran_exits_at_its_gate ... ok
+test tests::m6::process_exit_cancels_the_other_threads_waits ... ok
+test tests::m6::threads_start_exit_and_are_waited_for ... ok
+test tests::m6::a_blocked_wait_all_wakes_when_the_last_object_signals ... ok
+test tests::m6::suspended_threads_wait_at_their_start_gate ... ok
+test sync::tests::timeouts_relative_and_absolute ... ok
+test sync::tests::ping_pong_loses_no_wake ... ok
+
+test result: ok. 99 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
+     Running unittests src/lib.rs (target/debug/deps/nt_types-5bc2983e92343d2a)
+
+running 4 tests
+test status::tests::success_classification ... ok
+test syscall::tests::lookup ... ok
+test syscall::tests::raw_call_roundtrip ... ok
+test syscall::tests::table_is_consistent ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/pe-8c8c8a7f5a8f4121)
+
+running 28 tests
+test exports::tests::forwarder_strings ... ok
+test exports::tests::lookups ... ok
+test tests::accepts_write_execute_sections ... ok
+test tests::golden_lld_fixture ... ok
+test tests::parses_and_maps_a_minimal_image ... ok
+test tests::parses_exports_by_name_ordinal_and_forwarder ... ok
+test tests::maps_sections_without_raw_data_regardless_of_their_pointer ... ok
+test tests::parses_imports_by_name_and_ordinal ... ok
+test tests::read_only_section_protection ... ok
+test tests::rejects_data_directories_outside_the_image ... ok
+test tests::parses_the_tls_directory ... ok
+test tests::rejects_entry_outside_code ... ok
+test tests::rejects_malformed_relocation_blocks ... ok
+test tests::rejects_raw_data_outside_the_file ... ok
+test tests::rejects_relocation_sites_outside_the_image ... ok
+test tests::rejects_overlapping_sections ... ok
+test tests::rejects_sections_outside_the_image ... ok
+test tests::rejects_section_alignment_below_a_page ... ok
+test tests::rejects_size_overflow ... ok
+test tests::rejects_unaligned_and_empty_sections ... ok
+test tests::rejects_unsupported_relocation_types_without_writing ... ok
+test tests::rejects_malformed_tls_directories ... ok
+test tests::relocates_dir64_and_skips_absolute ... ok
+test tests::rejects_wrong_machine_and_pe32 ... ok
+test tests::rejects_malformed_import_directories ... ok
+test tests::rejects_malformed_export_directories ... ok
+test tests::relocation_needs_an_aligned_base_and_relocations ... ok
+test tests::rejects_garbage_without_panicking ... ok
+
+test result: ok. 28 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src/lib.rs (target/debug/deps/rtl-de6a10e446c34c46)
+
+running 68 tests
+test case::tests::mappings ... ok
+test cp1252::tests::round_trips_every_byte ... ok
+test env::tests::expansion ... ok
+test env::tests::find_is_case_insensitive_and_handles_drive_variables ... ok
+test error::tests::table_is_sorted ... ok
+test error::tests::mappings ... ok
+test env::tests::set_replaces_inserts_sorted_and_removes ... ok
+test except::tests::a_consolidating_unwind_keeps_the_handlers_rip ... ok
+test except::tests::a_collided_unwind_resumes_the_earlier_unwind ... ok
+test except::tests::a_filter_can_continue_execution_and_handler_one_needs_no_filter ... ok
+test except::tests::a_frame_outside_the_stack_ends_dispatch_with_stack_invalid ... ok
+test except::tests::a_bad_disposition_or_stack_while_unwinding_is_an_error ... ok
+test except::tests::an_exit_unwind_or_a_missing_target_cannot_cross_host_code ... ok
+test except::tests::bad_unwind_data_ends_dispatch_unhandled ... ok
+test except::tests::a_stack_that_does_not_grow_ends_dispatch ... ok
+test except::tests::a_nested_exception_flags_frames_up_to_the_nested_frame ... ok
+test hash::tests::x65599 ... ok
+test except::tests::dispatch_ends_unhandled_at_host_code ... ok
+test except::tests::dispatch_calls_handlers_up_the_stack_until_one_continues ... ok
+test except::tests::dispatch_runs_filters_and_unwinds_to_the_first_that_accepts ... ok
+test heap::tests::bad_heaps_and_requests_fail ... ok
+test except::tests::unwind_calls_unwind_handlers_up_to_the_target ... ok
+test except::tests::continuing_a_noncontinuable_exception_or_a_bad_disposition_is_an_error ... ok
+test except::tests::unwinding_runs_the_finally_blocks_left ... ok
+test heap::tests::allocate_free_reuse_and_size ... ok
+test heap::tests::fixed_heaps_do_not_grow ... ok
+test number::tests::formatting ... ok
+test number::tests::parsing ... ok
+test except::tests::a_malformed_scope_table_continues_the_search ... ok
+test path::tests::dos_devices_anywhere_with_any_extension ... ok
+test path::tests::file_parts ... ok
+test path::tests::path_types ... ok
+test heap::tests::executable_heaps_commit_all_their_memory_executable ... ok
+test time::tests::known_dates ... ok
+test path::tests::nt_paths ... ok
+test time::tests::round_trips_and_rejects ... ok
+test tests::compare_is_the_first_difference_or_the_length_difference ... ok
+test path::tests::full_paths_as_the_oracle_gives_them ... ok
+test unwind::tests::a_chain_loop_ends_at_the_depth_limit ... ok
+test heap::tests::classes_cover_every_size ... ok
+test unwind::tests::a_machine_frame_supplies_rip_and_rsp ... ok
+test unwind::tests::an_indirect_entry_is_followed_once ... ok
+test unwind::tests::chained_info_is_followed_and_its_handler_comes_from_the_last ... ok
+test heap::tests::segments_grow_and_large_blocks_have_their_own_memory ... ok
+test unwind::tests::codes_that_overrun_their_count_are_errors ... ok
+test unwind::tests::bad_versions_and_opcodes_are_errors ... ok
+test heap::tests::foreign_pointers_are_refused_without_reading_them ... ok
+test unwind::tests::a_jump_inside_the_function_is_not_an_epilog ... ok
+test unwind::tests::a_frame_register_sets_the_establisher_and_rsp ... ok
+test unwind::tests::failed_reads_are_errors ... ok
+test unwind::tests::inside_the_prologue_only_executed_codes_apply ... ok
+test unwind::tests::the_context_accessors_follow_the_windows_layout ... ok
+test unwind::tests::large_allocations_far_saves_and_xmm ... ok
+test unwind::tests::an_epilog_is_emulated ... ok
+test unwind::tests::returns_the_handler_of_the_requested_type ... ok
+test unwind::tests::the_table_search_finds_covering_entries_only ... ok
+test utf8::tests::utf16_to_utf8 ... ok
+test unwind::tests::unwinds_pushes_and_an_allocation ... ok
+test unwind::tests::the_inverted_table_finds_images_and_skips_a_busy_epoch ... ok
+test utf8::tests::utf8_to_utf16 ... ok
+test version::tests::condition_masks ... ok
+test version::tests::verification ... ok
+test wildcard::tests::dos_wildcards ... ok
+test wildcard::tests::plain_wildcards ... ok
+test heap::tests::realloc_in_place_and_moving ... ok
+test path::tests::errors ... ok
+test except::tests::an_endless_chain_of_leaves_stops_at_the_frame_limit ... ok
+test wildcard::tests::bounded ... ok
+
+test result: ok. 68 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/runtime-dd39795dca9f331e)
+
+running 71 tests
+test clock::tests::the_tsc_formula ... ok
+test dispatch::tests::bad_records_fail_closed ... ok
+test dispatch::tests::routes_broker_calls_and_process_exit ... ok
+test dispatch::tests::routes_local_calls_to_the_va_manager ... ok
+test dispatch::tests::create_thread_checks_its_arguments ... ok
+minwine[guest]: unknown import thunk 99 is not implemented: terminating with STATUS_NOT_IMPLEMENTED
+test local::tests::commit_without_reserve ... ok
+test local::tests::execute_read_write_allocation_protection_and_query ... ok
+test local::tests::image_writecopy_is_allowed_and_image_views_cannot_be_freed ... ok
+test local::tests::loader_calls_are_not_handled_here ... ok
+test local::tests::malicious_arguments ... ok
+test local::tests::mem_reset_is_a_no_op_on_committed_pages ... ok
+test local::tests::partial_release_and_decommit_to_the_end ... ok
+test dispatch::tests::the_loader_lock_calls_hand_out_cookies ... ok
+test local::tests::query_outside_the_guest_range ... ok
+test local::tests::write_copy_and_unsupported_protections_are_refused_for_private_memory ... ok
+test local::tests::reserve_commit_protect_query_free ... ok
+test local::tests::zero_bits ... ok
+test dispatch::tests::thunks_terminate_and_time_calls_answer ... ok
+test modules::tests::ldr_requests_and_search_flags ... ok
+test clock::tests::system_time_is_a_filetime ... ok
+test client::tests::reads_files_in_chunks_and_opens_directories ... ok
+test clock::tests::without_the_tsc_the_counter_is_monotonic_time ... ok
+test modules::tests::loads_an_exe_without_imports_and_refuses_the_wrong_kinds ... ok
+test modules::tests::module_names_too_long_for_ldr_are_rejected_without_truncation ... ok
+test modules::tests::a_failed_load_leaves_nothing_behind ... ok
+test modules::tests::loads_by_path_and_with_search_flags ... ok
+test dispatch::tests::load_dll_runs_tls_callbacks_then_dllmain ... ok
+test dispatch::tests::shutdown_detaches_once ... ok
+test modules::tests::loads_a_dll_once_and_answers_ldr_queries ... ok
+test dispatch::tests::loader_bookkeeping_calls ... ok
+test modules::tests::a_missing_known_dll_is_synthesized_for_static_imports ... ok
+test modules::tests::the_app_directory_comes_first_and_api_sets_come_from_system32 ... ok
+test process::tests::client_ids_are_windows_style ... ok
+test process::tests::page_protections_cover_gaps_and_sections ... ok
+test dispatch::tests::a_failing_dllmain_unloads_and_an_exit_propagates ... ok
+test modules::tests::references_unload_dynamic_modules_and_their_dependencies ... ok
+test process::tests::relocs_stripped_image_cannot_move ... ok
+test process::tests::section_characteristics_map_to_image_protections ... ok
+test process::tests::stack_reserve_rounding_and_bound ... ok
+test process::tests::accepts_an_exe_with_a_tls_directory ... ok
+test threads::tests::a_startup_error_is_terminal_for_every_waiter ... ok
+test clock::tests::the_page_publishes_the_mapping_the_runtime_uses ... ok
+test dispatch::tests::loader_calls ... ok
+test threads::tests::the_first_end_wins ... ok
+test threads::tests::concurrent_waiters_observe_one_full_width_status ... ok
+test vm::tests::commit_protect_decommit_and_query ... ok
+test vm::tests::host_mappings_are_never_replaced ... ok
+test vm::tests::operations_must_stay_inside_one_reservation ... ok
+test vm::tests::partial_release_splits_the_reservation ... ok
+test vm::tests::protect_values_round_trip ... ok
+test vm::tests::query_free_memory_and_out_of_range ... ok
+test vm::tests::reserve_at_an_address_rounds_down_and_detects_conflicts ... ok
+test vm::tests::reserve_is_64k_granular_and_bottom_up ... ok
+test vm::tests::reserve_refuses_out_of_range_and_bad_sizes ... ok
+test vm::tests::write_and_read_check_commit_and_protection ... ok
+test vm::tests::write_execute_pages_are_ordinary_protections ... ok
+test process::tests::refuses_huge_stacks ... ok
+test spawn::tests::direct_startup_shares_memory_and_creation_failures_roll_back ... ok
+test dispatch::tests::delay_and_yield ... ok
+test process::tests::builds_a_freestanding_exe ... ok
+test modules::tests::missing_exports_bind_to_fail_closed_thunks ... ok
+test modules::tests::static_tls_gets_an_index_a_block_and_callbacks ... ok
+test process::tests::relocates_when_the_preferred_base_is_taken ... ok
+test modules::tests::the_ldr_lists_follow_load_and_initialization_order ... ok
+test modules::tests::the_inverted_function_table_follows_loads_and_unloads ... ok
+test dispatch::tests::alerts_wake_the_thread_they_name ... ok
+test threads::tests::alerts_are_consumed_once_and_wake_a_waiter ... ok
+test threads::tests::the_loader_lock_is_reentrant_and_exclusive ... ok
+test clock::tests::the_tsc_takes_over_without_going_back ... ok
+test clock::tests::the_clock_keeps_the_page_current ... ok
+test modules::tests::modules_are_bounded ... ok
+
+test result: ok. 71 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.97s
+
+     Running unittests src/lib.rs (target/debug/deps/sys-1a938c5829b3ef80)
+
+running 63 tests
+test entry::tests::refuses_addresses_outside_the_guest_range ... ok
+test fs::tests::opens_relative_and_follows_host_symlinks ... ok
+test fs::tests::creates_lists_and_makes_directories ... ok
+test fs::tests::stats_unlinks_and_renames_single_components ... ok
+test entry::tests::passes_three_arguments ... ok
+test guest_copy::tests::child ... ok
+test gate::tests::the_guard_removes_the_gate ... ok
+test entry::tests::passes_the_argument_in_rcx_and_returns_eax ... ok
+test entry::tests::stack_is_win64_aligned_with_shadow_space ... ok
+test entry::tests::guest_reads_gs ... ok
+test gate::tests::a_panic_terminates_with_internal_error ... ok
+test gate::tests::a_thread_without_a_gate_gets_internal_error ... ok
+test gate::tests::dispatches_on_the_host_stack_and_preserves_win64_registers ... ok
+test gate::tests::an_exit_restores_the_hosts_callee_saved_registers ... ok
+test gate::tests::nested_guest_calls_can_call_the_gate_and_exit ... ok
+test gate::tests::exit_leaves_through_the_entry_frame ... ok
+test mm::tests::claim_is_idempotent_and_exclusive ... ok
+test mm::tests::find_conflict_reports_intersections_only ... ok
+test mm::tests::host_stack_has_a_guard_page_and_lies_outside_the_guest_range ... ok
+test mm::tests::map_protect_decommit_unmap ... ok
+test mm::tests::maps_write_execute_and_refuses_out_of_range ... ok
+test mm::tests::ownership_ledger_covers_adjacent_mappings_and_splits_releases ... ok
+test mm::tests::shared_page_is_read_only_in_the_guest_and_live ... ok
+test ntsync::tests::objects_behave_when_the_device_exists ... ok
+test park::tests::code_outside_host_rust_parks_in_the_handler ... ok
+test guest_copy::tests::bounds_and_setup ... ok
+test guest_copy::tests::another_threads_active_copy_cannot_recover ... ok
+test guest_copy::tests::abi_and_direction_flag ... ok
+test signals::tests::division_faults_tell_overflow_from_a_zero_divisor ... ok
+test guest_copy::tests::copy_fault_does_not_park_under_lock ... ok
+test signals::tests::fast_fail_is_not_an_exception ... ok
+test signals::tests::arming_is_per_thread_and_undone_on_drop ... ok
+test guest_copy::tests::fixup_is_exact_and_thread_local ... ok
+test signals::tests::fault_line_format ... ok
+test signals::tests::frames_stay_aligned_inside_the_guest_range ... ok
+test signals::tests::general_protection_faults_decode_the_instruction ... ok
+test signals::tests::memory_divisors_decode_every_addressing_form ... ok
+test signals::tests::memory_divisors_outside_the_guest_range_are_not_read ... ok
+test signals::tests::other_signals_map_by_code ... ok
+test signals::tests::page_faults_report_the_access_and_the_address ... ok
+test signals::tests::prefixes_change_the_operand_size_only_by_the_rules ... ok
+test signals::tests::register_divisors_have_every_operand_size ... ok
+test guest_copy::tests::host_operand_fault_is_fatal ... ok
+test guest_copy::tests::host_fault_after_copy_is_fatal ... ok
+test signals::tests::segment_overrides_use_the_gs_base ... ok
+test signals::tests::simd_status_uses_unmasked_mxcsr_and_preserves_exception_priority ... ok
+test signals::tests::statuses ... ok
+test signals::tests::the_frame_has_windows_layout ... ok
+test guest_copy::tests::nested_seh_delivery_stays_fatal ... ok
+test terminal::tests::descriptor_validation_preserves_flags_and_rejects_other_fd_types ... ok
+test terminal::tests::terminal_child ... ok
+test thread::tests::gs_base_round_trips_per_thread ... ok
+test terminal::tests::full_and_closed_channels_do_not_block_or_change_the_winner ... ok
+test guest_copy::tests::permissions_and_partial_copies ... ok
+test guest_copy::tests::sigbus ... ok
+test guest_copy::tests::unguarded_copy_is_fatal ... ok
+test guest_copy::tests::concurrent_copies ... ok
+test terminal::tests::concurrent_terminal_selection_publishes_one_full_width_record ... ok
+test terminal::tests::fatal_faults_and_host_panics_use_the_same_terminal_winner ... ok
+test park::tests::host_code_parks_when_it_leaves ... ok
+test guest_copy::tests::host_mapping_in_guest_hole_is_not_guest_storage ... ok
+test futex::tests::waits_time_out_and_wake ... ok
+test guest_copy::tests::protection_and_unmap_races ... ok
+
+test result: ok. 63 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running unittests src/main.rs (target/debug/deps/xtask-e8bed1c552ec979b)
+
+running 62 tests
+test apiref::tests::parses_hosts_and_exceptions ... ok
+test apiref::tests::rejects_malformed_namespaces ... ok
+test bench::tests::engine_order_rotates ... ok
+test bench::tests::engine_commands ... ok
+test bench::tests::fixtures_are_deterministic ... ok
+test apisets::tests::renders_sorted_keys_hosts_and_exceptions ... ok
+test bench::tests::metrics_normalize_batches_and_need_an_entry_time ... ok
+test bench::tests::proton_servers_use_the_prefix_inside_the_data_path ... ok
+test bench::tests::refuses_private_imports_and_noncommon_dlls ... ok
+test bench::tests::host_timed_workloads_print_only_their_entry_marker ... ok
+test bench::tests::statistics ... ok
+test bench::tests::rejects_invalid_manifest_rows ... ok
+test bench::tests::parses_the_checked_in_pins_and_refuses_bad_ones ... ok
+test bench::tests::summaries_refuse_missing_samples_and_compute_ratios ... ok
+test bench::tests::validates_checked_in_manifest_and_deferred_work ... ok
+test conformance::tests::drops_only_minwine_lines ... ok
+test checks::tests::nt_layer_dependency_check_requires_its_root_manifest ... ok
+test bench::tests::validates_protocol_work_and_clock ... ok
+test conformance::tests::missing_goldens_are_named ... ok
+test conformance::tests::self_checking_cases_must_exit_zero ... ok
+test conformance::tests::plan_skips_future_cases_unless_named_or_corpus ... ok
+test bench::tests::unpacked_proton_must_name_its_pin ... ok
+test conformance::tests::goldens_compare_exit_bytes_and_work_tree ... ok
+test checks::tests::nt_layer_dependency_check_handles_cycles_and_external_leaves ... ok
+test checks::tests::nt_layer_dependency_check_ignores_nonproduction_dependencies ... ok
+test checks::tests::nt_layer_dependency_check_rejects_each_forbidden_crate ... ok
+test checks::tests::nt_layer_dependency_check_walks_transitive_dependencies ... ok
+test corpus::tests::accepts_needs_on_an_executable ... ok
+test corpus::tests::check_cases_rejects_unknown_companions ... ok
+test conformance::tests::finds_processes_left_in_a_directory ... ok
+test corpus::tests::gaps_report_missing_cases_and_finished_exclusions ... ok
+test corpus::tests::copies_inputs_and_refuses_traversal ... ok
+test corpus::tests::guest_programs_stage_flat_as_before ... ok
+test corpus::tests::safe_relative_rejects_escapes ... ok
+test corpus::tests::rejects_malformed_records ... ok
+test coverage::tests::apiset_lookup_ignores_last_component ... ok
+test corpus::tests::resolve_refuses_a_symlink_out_of_its_base ... ok
+test coverage::tests::grouping ... ok
+test coverage::tests::status_resolution ... ok
+test coverage::tests::targets_cover_the_whole_ladder ... ok
+test defs::tests::library_without_extension ... ok
+test defs::tests::exports_named_like_directives ... ok
+test coverage::tests::targets_and_contract_inheritance ... ok
+test guest::tests::reads_level_header ... ok
+test corpus::tests::committed_manifest_parses_with_nineteen_executables ... ok
+test oracle::tests::arguments_are_taken_as_one_each ... ok
+test defs::tests::parses_the_def_dialect ... ok
+test util::tests::data_lines_strip_comments ... ok
+test util::tests::glob_matching ... ok
+test oracle::tests::unknown_names_fail ... ok
+test coverage::tests::check_finds_inconsistencies ... ok
+test oracle::tests::legacy_args_and_arg_lines_stay_separate ... ok
+test coverage::tests::strict_refuses_missing_functions_of_finished_milestones ... ok
+test oracle::tests::schema_keys_are_checked ... ok
+test corpus::tests::a_wrong_hash_stops_staging ... ok
+test bench::tests::unpacked_wine_must_report_its_pin ... ok
+test corpus::tests::stages_a_corpus_bundle_at_its_relative_paths ... ok
+test bench::tests::run_identity_needs_a_clean_complete_run_under_target_bench ... ok
+test bench::tests::publishing_commits_the_run_to_an_orphan_branch ... ok
+test bench::tests::bounded_launch_retains_output_and_rejects_failure_and_timeout ... ok
+test conformance::tests::bounded_children_report_exit_signal_and_timeout ... ok
+test bench::tests::timed_launch_stamps_entry_and_exit ... ok
+
+test result: ok. 62 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.25s
+
+   Doc-tests crt
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests gateway
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests guest_mem
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests loader
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests nt_abi
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests nt_layer
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests nt_types
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests pe
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests rtl
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests runtime
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests sys
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s
+     Running tests/math_reference.rs (target/debug/deps/math_reference-b9525eb9e39e4440)
+
+running 14 tests
+test circular_reduction_interval_vectors ... ok
+test circular_reduction_seeded_invariants ... ok
+test comparator_rejects_corrupted_results_and_special_mismatches ... ok
+test complex_exact_rational_model ... ok
+test exact_math_against_glibc ... ok
+test exponent_and_representation_independent_models ... ok
+test extended_exposure_fingerprints ... ok
+test extended_math_against_glibc ... FAILED
+test integer_returns_and_category_models ... ok
+test logarithm_exposure_fingerprints ... ok
+test logarithms_against_glibc ... FAILED
+test math_generation_outputs_are_fresh ... ok
+test remquo_against_glibc ... ok
+test replay_exact_math_case ... ok
+
+failures:
+
+---- extended_math_against_glibc stdout ----
+exp Binary64 NearestEven: 551601 calls, worst 1 ULP
+exp Binary64 Down: 551601 calls, worst 1 ULP
+exp Binary64 Up: 551601 calls, worst 1 ULP
+exp Binary64 TowardZero: 551601 calls, worst 1 ULP
+FAILED exception deltas: Binary64 Exp2 NearestEven args=[c08ff80000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2251799813685248, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 2251799813685248, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Exp2 NearestEven args=[c090000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 1125899906842624, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 1125899906842624, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Exp2 NearestEven args=[c090040000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 562949953421312, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 562949953421312, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Exp2 NearestEven args=[c090080000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 281474976710656, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 281474976710656, extra: 0, integer: 0, flags: 50, errno: 7103 }
+exp2 Binary64 NearestEven: 551601 calls, worst 1 ULP
+FAILED exception deltas: Binary64 Exp2 Down args=[c08ff80000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2251799813685248, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 2251799813685248, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Exp2 Down args=[c090000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 1125899906842624, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 1125899906842624, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Exp2 Down args=[c090040000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 562949953421312, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 562949953421312, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Exp2 Down args=[c090080000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 281474976710656, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 281474976710656, extra: 0, integer: 0, flags: 50, errno: 7103 }
+exp2 Binary64 Down: 551601 calls, worst 1 ULP
+FAILED exception deltas: Binary64 Exp2 Up args=[c08ff80000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2251799813685248, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 2251799813685248, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Exp2 Up args=[c090000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 1125899906842624, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 1125899906842624, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Exp2 Up args=[c090040000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 562949953421312, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 562949953421312, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Exp2 Up args=[c090080000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 281474976710656, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 281474976710656, extra: 0, integer: 0, flags: 50, errno: 7103 }
+exp2 Binary64 Up: 551601 calls, worst 1 ULP
+FAILED exception deltas: Binary64 Exp2 TowardZero args=[c08ff80000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2251799813685248, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 2251799813685248, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Exp2 TowardZero args=[c090000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 1125899906842624, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 1125899906842624, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Exp2 TowardZero args=[c090040000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 562949953421312, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 562949953421312, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Exp2 TowardZero args=[c090080000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 281474976710656, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 281474976710656, extra: 0, integer: 0, flags: 50, errno: 7103 }
+exp2 Binary64 TowardZero: 551601 calls, worst 1 ULP
+expm1 Binary64 NearestEven: 551601 calls, worst 1 ULP
+expm1 Binary64 Down: 551601 calls, worst 1 ULP
+FAILED exception deltas: Binary64 Expm1 Up args=[000fffffffffffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370496, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4503599627370495, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED zero classification/sign: Binary64 Expm1 Up args=[8000000000000001, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9223372036854775808, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 9223372036854775809, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Expm1 Up args=[8010000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9227875636482146303, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 9227875636482146304, extra: 0, integer: 0, flags: 32, errno: 7103 }
+FAILED exception deltas: Binary64 Expm1 Up args=[000fffffffffffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370496, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4503599627370495, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Expm1 Up args=[8010000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9227875636482146303, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 9227875636482146304, extra: 0, integer: 0, flags: 32, errno: 7103 }
+expm1 Binary64 Up: 551601 calls, worst 1 ULP
+FAILED zero classification/sign: Binary64 Expm1 TowardZero args=[8000000000000001, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9223372036854775808, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 9223372036854775809, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Expm1 TowardZero args=[8010000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9227875636482146303, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 9227875636482146304, extra: 0, integer: 0, flags: 32, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Expm1 TowardZero args=[404446493d10b8f0, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4870256649232661242, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4870256649232661240, extra: 0, integer: 0, flags: 32, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Expm1 TowardZero args=[4044f7bb55088ab9, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4879263848487401941, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4879263848487401939, extra: 0, integer: 0, flags: 32, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Expm1 TowardZero args=[4044f7bb55088abd, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4879263848487402122, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4879263848487402120, extra: 0, integer: 0, flags: 32, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Expm1 TowardZero args=[4045a92d6d005c8a, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4888271047742143002, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4888271047742143000, extra: 0, integer: 0, flags: 32, errno: 7103 }
+FAILED zero classification/sign: Binary64 Expm1 TowardZero args=[8000000000000001, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9223372036854775808, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 9223372036854775809, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Expm1 TowardZero args=[8010000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9227875636482146303, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 9227875636482146304, extra: 0, integer: 0, flags: 32, errno: 7103 }
+expm1 Binary64 TowardZero: 551601 calls, worst 2 ULP
+atan Binary64 NearestEven: 551601 calls, worst 1 ULP
+FAILED zero classification/sign: Binary64 Atan Down args=[0000000000000001, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 0, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 1, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Atan Down args=[0010000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370495, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 0, errno: 7103 }
+FAILED zero classification/sign: Binary64 Atan Down args=[0000000000000001, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 0, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 1, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Atan Down args=[0010000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370495, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 0, errno: 7103 }
+atan Binary64 Down: 551601 calls, worst 1 ULP
+FAILED zero classification/sign: Binary64 Atan Up args=[8000000000000001, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9223372036854775808, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 9223372036854775809, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Atan Up args=[8010000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9227875636482146303, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 9227875636482146304, extra: 0, integer: 0, flags: 0, errno: 7103 }
+FAILED zero classification/sign: Binary64 Atan Up args=[8000000000000001, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9223372036854775808, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 9223372036854775809, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Atan Up args=[8010000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9227875636482146303, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 9227875636482146304, extra: 0, integer: 0, flags: 0, errno: 7103 }
+atan Binary64 Up: 551601 calls, worst 1 ULP
+FAILED zero classification/sign: Binary64 Atan TowardZero args=[0000000000000001, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 0, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 1, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Atan TowardZero args=[0010000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370495, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 0, errno: 7103 }
+FAILED zero classification/sign: Binary64 Atan TowardZero args=[8000000000000001, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9223372036854775808, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 9223372036854775809, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Atan TowardZero args=[8010000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9227875636482146303, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 9227875636482146304, extra: 0, integer: 0, flags: 0, errno: 7103 }
+FAILED exception deltas: Binary64 Atan TowardZero args=[0010000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370495, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 0, errno: 7103 }
+FAILED exception deltas: Binary64 Atan TowardZero args=[8010000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9227875636482146303, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 9227875636482146304, extra: 0, integer: 0, flags: 0, errno: 7103 }
+atan Binary64 TowardZero: 551601 calls, worst 1 ULP
+atan2 Binary64 NearestEven: 1095507 calls, worst 1 ULP
+FAILED zero classification/sign: Binary64 Atan2 Down args=[0000000000000001, 3ff0000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 0, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 1, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED zero classification/sign: Binary64 Atan2 Down args=[0000000000000001, 3ff0000000000001, 0000000000000000] n=0 DUT=Outcome { bits: 0, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 1, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Atan2 Down args=[000ffffffffffff8, 3feffffffffffff0, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370495, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 2, errno: 7103 }
+FAILED exception deltas: Binary64 Atan2 Down args=[000ffffffffffff9, 3feffffffffffff2, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370495, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 2, errno: 7103 }
+FAILED exception deltas: Binary64 Atan2 Down args=[000ffffffffffffa, 3feffffffffffff4, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370495, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 2, errno: 7103 }
+FAILED exception deltas: Binary64 Atan2 Down args=[000ffffffffffffb, 3feffffffffffff6, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370495, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 2, errno: 7103 }
+atan2 Binary64 Down: 1095507 calls, worst 1 ULP
+FAILED zero classification/sign: Binary64 Atan2 Up args=[0000000000000001, 4000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 1, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 0, extra: 0, integer: 0, flags: 50, errno: 34 }
+FAILED zero classification/sign: Binary64 Atan2 Up args=[0000000000000001, 4000000000000001, 0000000000000000] n=0 DUT=Outcome { bits: 1, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 0, extra: 0, integer: 0, flags: 50, errno: 34 }
+FAILED exception deltas: Binary64 Atan2 Up args=[000ffffffffffff8, 3feffffffffffff1, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370496, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4503599627370495, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Atan2 Up args=[000ffffffffffff9, 3feffffffffffff3, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370496, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4503599627370495, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Atan2 Up args=[000ffffffffffffa, 3feffffffffffff5, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370496, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4503599627370495, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Atan2 Up args=[000ffffffffffffb, 3feffffffffffff7, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370496, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4503599627370495, extra: 0, integer: 0, flags: 50, errno: 7103 }
+atan2 Binary64 Up: 1095507 calls, worst 1 ULP
+FAILED zero classification/sign: Binary64 Atan2 TowardZero args=[0000000000000001, 3ff0000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 0, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 1, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED zero classification/sign: Binary64 Atan2 TowardZero args=[0000000000000001, 3ff0000000000001, 0000000000000000] n=0 DUT=Outcome { bits: 0, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 1, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Atan2 TowardZero args=[000ffffffffffff8, 3feffffffffffff0, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370495, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 2, errno: 7103 }
+FAILED exception deltas: Binary64 Atan2 TowardZero args=[000ffffffffffff9, 3feffffffffffff2, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370495, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 2, errno: 7103 }
+FAILED exception deltas: Binary64 Atan2 TowardZero args=[000ffffffffffffa, 3feffffffffffff4, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370495, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 2, errno: 7103 }
+FAILED exception deltas: Binary64 Atan2 TowardZero args=[000ffffffffffffb, 3feffffffffffff6, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370495, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 2, errno: 7103 }
+atan2 Binary64 TowardZero: 1095507 calls, worst 1 ULP
+asin Binary64 NearestEven: 551601 calls, worst 1 ULP
+FAILED exception deltas: Binary64 Asin Down args=[800fffffffffffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9227875636482146304, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 9227875636482146303, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Asin Down args=[800fffffffffffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9227875636482146304, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 9227875636482146303, extra: 0, integer: 0, flags: 50, errno: 7103 }
+asin Binary64 Down: 551601 calls, worst 1 ULP
+FAILED exception deltas: Binary64 Asin Up args=[000fffffffffffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370496, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4503599627370495, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Asin Up args=[000fffffffffffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370496, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4503599627370495, extra: 0, integer: 0, flags: 50, errno: 7103 }
+asin Binary64 Up: 551601 calls, worst 1 ULP
+asin Binary64 TowardZero: 551601 calls, worst 1 ULP
+acos Binary64 NearestEven: 551601 calls, worst 1 ULP
+acos Binary64 Down: 551601 calls, worst 0 ULP
+acos Binary64 Up: 551601 calls, worst 1 ULP
+acos Binary64 TowardZero: 551601 calls, worst 0 ULP
+FAILED 1-ULP bound: Binary64 Cbrt NearestEven args=[000000000000000d, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 3000188487213101103, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 3000188487213101101, extra: 0, integer: 0, flags: 34, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Cbrt NearestEven args=[000000000000000e, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 3000320910102804565, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 3000320910102804563, extra: 0, integer: 0, flags: 34, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Cbrt NearestEven args=[000000000000000f, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 3000447168090865502, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 3000447168090865500, extra: 0, integer: 0, flags: 34, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Cbrt NearestEven args=[000ffffffffffffb, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 3072625526210130569, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 3072625526210130567, extra: 0, integer: 0, flags: 34, errno: 7103 }
+cbrt Binary64 NearestEven: 551601 calls, worst 3 ULP
+FAILED 1-ULP bound: Binary64 Cbrt Down args=[0000000000000001, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2994893752201379840, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 2994893752201379837, extra: 0, integer: 0, flags: 34, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Cbrt Down args=[0000000000000008, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2999397351828750336, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 2999397351828750333, extra: 0, integer: 0, flags: 34, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Cbrt Down args=[0000000000000009, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2999577684566577816, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 2999577684566577814, extra: 0, integer: 0, flags: 34, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Cbrt Down args=[0000000000000011, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 3000683763608156362, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 3000683763608156360, extra: 0, integer: 0, flags: 34, errno: 7103 }
+cbrt Binary64 Down: 551601 calls, worst 4 ULP
+FAILED 1-ULP bound: Binary64 Cbrt Up args=[3ff0000000000000, 3ff0000000000000, 3ff0000000000000] n=1 DUT=Outcome { bits: 4607182418800017408, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4607182418800017410, extra: 0, integer: 0, flags: 32, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Cbrt Up args=[3ff0000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4607182418800017408, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4607182418800017410, extra: 0, integer: 0, flags: 32, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Cbrt Up args=[3ff0000000000009, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4607182418800017411, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4607182418800017413, extra: 0, integer: 0, flags: 32, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Cbrt Up args=[3ff000000000000f, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4607182418800017413, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4607182418800017415, extra: 0, integer: 0, flags: 32, errno: 7103 }
+cbrt Binary64 Up: 551601 calls, worst 5 ULP
+FAILED 1-ULP bound: Binary64 Cbrt TowardZero args=[0000000000000001, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2994893752201379840, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 2994893752201379837, extra: 0, integer: 0, flags: 34, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Cbrt TowardZero args=[0000000000000003, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2996885467201421046, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 2996885467201421044, extra: 0, integer: 0, flags: 34, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Cbrt TowardZero args=[0000000000000008, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2999397351828750336, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 2999397351828750333, extra: 0, integer: 0, flags: 34, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Cbrt TowardZero args=[0000000000000009, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2999577684566577816, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 2999577684566577814, extra: 0, integer: 0, flags: 34, errno: 7103 }
+cbrt Binary64 TowardZero: 551601 calls, worst 4 ULP
+hypot Binary64 NearestEven: 1095507 calls, worst 1 ULP
+hypot Binary64 Down: 1095507 calls, worst 1 ULP
+FAILED exception deltas: Binary64 Hypot Up args=[0000000000000001, 000fffffffffffff, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370496, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Hypot Up args=[0000000000000001, 800fffffffffffff, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370496, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Hypot Up args=[0000000000000002, 000fffffffffffff, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370496, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Hypot Up args=[0000000000000002, 800fffffffffffff, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370496, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 50, errno: 7103 }
+hypot Binary64 Up: 1095507 calls, worst 1 ULP
+hypot Binary64 TowardZero: 1095507 calls, worst 1 ULP
+sinh Binary64 NearestEven: 551601 calls, worst 0 ULP
+FAILED exception deltas: Binary64 Sinh Down args=[800fffffffffffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9227875636482146304, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 9227875636482146304, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Sinh Down args=[800fffffffffffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9227875636482146304, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 9227875636482146304, extra: 0, integer: 0, flags: 50, errno: 7103 }
+sinh Binary64 Down: 551601 calls, worst 0 ULP
+FAILED exception deltas: Binary64 Sinh Up args=[000fffffffffffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370496, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Sinh Up args=[000fffffffffffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370496, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 50, errno: 7103 }
+sinh Binary64 Up: 551601 calls, worst 0 ULP
+sinh Binary64 TowardZero: 551601 calls, worst 0 ULP
+cosh Binary64 NearestEven: 551601 calls, worst 0 ULP
+cosh Binary64 Down: 551601 calls, worst 0 ULP
+cosh Binary64 Up: 551601 calls, worst 1 ULP
+cosh Binary64 TowardZero: 551601 calls, worst 0 ULP
+tanh Binary64 NearestEven: 551601 calls, worst 0 ULP
+tanh Binary64 Down: 551601 calls, worst 1 ULP
+tanh Binary64 Up: 551601 calls, worst 1 ULP
+tanh Binary64 TowardZero: 551601 calls, worst 1 ULP
+asinh Binary64 NearestEven: 551601 calls, worst 0 ULP
+asinh Binary64 Down: 551601 calls, worst 0 ULP
+asinh Binary64 Up: 551601 calls, worst 0 ULP
+asinh Binary64 TowardZero: 551601 calls, worst 0 ULP
+acosh Binary64 NearestEven: 551601 calls, worst 0 ULP
+acosh Binary64 Down: 551601 calls, worst 0 ULP
+acosh Binary64 Up: 551601 calls, worst 0 ULP
+acosh Binary64 TowardZero: 551601 calls, worst 0 ULP
+atanh Binary64 NearestEven: 551601 calls, worst 0 ULP
+FAILED exception deltas: Binary64 Atanh Down args=[800fffffffffffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9227875636482146304, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 9227875636482146304, extra: 0, integer: 0, flags: 50, errno: 34 }
+FAILED exception deltas: Binary64 Atanh Down args=[800fffffffffffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9227875636482146304, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 9227875636482146304, extra: 0, integer: 0, flags: 50, errno: 34 }
+atanh Binary64 Down: 551601 calls, worst 0 ULP
+FAILED exception deltas: Binary64 Atanh Up args=[000fffffffffffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370496, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 50, errno: 34 }
+FAILED exception deltas: Binary64 Atanh Up args=[000fffffffffffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370496, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 50, errno: 34 }
+atanh Binary64 Up: 551601 calls, worst 0 ULP
+atanh Binary64 TowardZero: 551601 calls, worst 0 ULP
+FAILED exception deltas: Binary64 Pow NearestEven args=[0000000000000001, 3ff0000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 1, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 1, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Pow NearestEven args=[0000000000000002, 3ff0000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 2, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Pow NearestEven args=[0000000000000003, 3ff0000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 3, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 3, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Pow NearestEven args=[0000000000000004, 3ff0000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 4, extra: 0, integer: 0, flags: 50, errno: 7103 }
+pow Binary64 NearestEven: 1095507 calls, worst 1 ULP
+FAILED zero classification/sign: Binary64 Pow Down args=[0000000000000001, 3ff0000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 1, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 0, extra: 0, integer: 0, flags: 50, errno: 34 }
+FAILED exception deltas: Binary64 Pow Down args=[0000000000000001, 3ff0000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 1, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 0, extra: 0, integer: 0, flags: 50, errno: 34 }
+FAILED exception deltas: Binary64 Pow Down args=[0000000000000002, 3ff0000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 1, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Pow Down args=[0000000000000003, 3ff0000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 3, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 2, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Pow Down args=[0000000000000004, 3ff0000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 3, extra: 0, integer: 0, flags: 50, errno: 7103 }
+pow Binary64 Down: 1095507 calls, worst 1 ULP
+FAILED exception deltas: Binary64 Pow Up args=[0000000000000001, 3ff0000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 1, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 1, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Pow Up args=[0000000000000002, 3ff0000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 2, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Pow Up args=[0000000000000003, 3ff0000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 3, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 4, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Pow Up args=[0000000000000004, 3ff0000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 4, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED zero classification/sign: Binary64 Pow Up args=[8000000000000001, 3ff0000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9223372036854775809, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 9223372036854775808, extra: 0, integer: 0, flags: 50, errno: 34 }
+pow Binary64 Up: 1095507 calls, worst 1 ULP
+FAILED exception deltas: Binary64 Pow TowardZero args=[0000000000000001, 3ff0000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 1, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 1, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Pow TowardZero args=[0000000000000002, 3ff0000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 2, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Pow TowardZero args=[0000000000000003, 3ff0000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 3, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 2, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Pow TowardZero args=[0000000000000004, 3ff0000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 4, extra: 0, integer: 0, flags: 50, errno: 7103 }
+pow Binary64 TowardZero: 1095507 calls, worst 1 ULP
+sin Binary64 NearestEven: 551601 calls, worst 1 ULP
+FAILED zero classification/sign: Binary64 Sin Down args=[0000000000000001, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 0, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 1, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Sin Down args=[0010000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370495, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 0, errno: 7103 }
+FAILED zero classification/sign: Binary64 Sin Down args=[0000000000000001, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 0, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 1, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Sin Down args=[0010000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370495, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 0, errno: 7103 }
+sin Binary64 Down: 551601 calls, worst 1 ULP
+FAILED zero classification/sign: Binary64 Sin Up args=[8000000000000001, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9223372036854775808, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 9223372036854775809, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Sin Up args=[8010000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9227875636482146303, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 9227875636482146304, extra: 0, integer: 0, flags: 0, errno: 7103 }
+FAILED zero classification/sign: Binary64 Sin Up args=[8000000000000001, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9223372036854775808, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 9223372036854775809, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Sin Up args=[8010000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9227875636482146303, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 9227875636482146304, extra: 0, integer: 0, flags: 0, errno: 7103 }
+sin Binary64 Up: 551601 calls, worst 1 ULP
+FAILED zero classification/sign: Binary64 Sin TowardZero args=[0000000000000001, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 0, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 1, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Sin TowardZero args=[0010000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370495, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 0, errno: 7103 }
+FAILED zero classification/sign: Binary64 Sin TowardZero args=[8000000000000001, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9223372036854775808, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 9223372036854775809, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Sin TowardZero args=[8010000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9227875636482146303, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 9227875636482146304, extra: 0, integer: 0, flags: 0, errno: 7103 }
+FAILED exception deltas: Binary64 Sin TowardZero args=[0010000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370495, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 0, errno: 7103 }
+FAILED exception deltas: Binary64 Sin TowardZero args=[8010000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9227875636482146303, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 9227875636482146304, extra: 0, integer: 0, flags: 0, errno: 7103 }
+sin Binary64 TowardZero: 551601 calls, worst 1 ULP
+cos Binary64 NearestEven: 551601 calls, worst 1 ULP
+cos Binary64 Down: 551601 calls, worst 1 ULP
+cos Binary64 Up: 551601 calls, worst 1 ULP
+cos Binary64 TowardZero: 551601 calls, worst 1 ULP
+tan Binary64 NearestEven: 551601 calls, worst 1 ULP
+FAILED exception deltas: Binary64 Tan Down args=[800fffffffffffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9227875636482146304, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 9227875636482146303, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Tan Down args=[800fffffffffffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 9227875636482146304, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 9227875636482146303, extra: 0, integer: 0, flags: 50, errno: 7103 }
+tan Binary64 Down: 551601 calls, worst 1 ULP
+FAILED exception deltas: Binary64 Tan Up args=[000fffffffffffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370496, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4503599627370495, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary64 Tan Up args=[000fffffffffffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370496, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4503599627370495, extra: 0, integer: 0, flags: 50, errno: 7103 }
+tan Binary64 Up: 551601 calls, worst 1 ULP
+tan Binary64 TowardZero: 551601 calls, worst 1 ULP
+exp Binary32 NearestEven: 248463 calls, worst 1 ULP
+exp Binary32 Down: 248463 calls, worst 1 ULP
+exp Binary32 Up: 248463 calls, worst 1 ULP
+exp Binary32 TowardZero: 248463 calls, worst 1 ULP
+exp2 Binary32 NearestEven: 248463 calls, worst 1 ULP
+exp2 Binary32 Down: 248463 calls, worst 1 ULP
+exp2 Binary32 Up: 248463 calls, worst 1 ULP
+exp2 Binary32 TowardZero: 248463 calls, worst 1 ULP
+expm1 Binary32 NearestEven: 248463 calls, worst 0 ULP
+expm1 Binary32 Down: 248463 calls, worst 0 ULP
+FAILED exception deltas: Binary32 Expm1 Up args=[00000000007fffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 8388608, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 8388608, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Expm1 Up args=[00000000007fffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 8388608, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 8388608, extra: 0, integer: 0, flags: 50, errno: 7103 }
+expm1 Binary32 Up: 248463 calls, worst 1 ULP
+expm1 Binary32 TowardZero: 248463 calls, worst 1 ULP
+atan Binary32 NearestEven: 248463 calls, worst 0 ULP
+atan Binary32 Down: 248463 calls, worst 0 ULP
+atan Binary32 Up: 248463 calls, worst 0 ULP
+atan Binary32 TowardZero: 248463 calls, worst 0 ULP
+atan2 Binary32 NearestEven: 792369 calls, worst 0 ULP
+FAILED exception deltas: Binary32 Atan2 Down args=[00000000807ffff8, 000000003f7ffff1, 0000000000000000] n=0 DUT=Outcome { bits: 2155872256, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 2155872256, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Atan2 Down args=[00000000807ffff9, 000000003f7ffff3, 0000000000000000] n=0 DUT=Outcome { bits: 2155872256, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 2155872256, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Atan2 Down args=[00000000807ffffa, 000000003f7ffff5, 0000000000000000] n=0 DUT=Outcome { bits: 2155872256, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 2155872256, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Atan2 Down args=[00000000807ffffb, 000000003f7ffff7, 0000000000000000] n=0 DUT=Outcome { bits: 2155872256, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 2155872256, extra: 0, integer: 0, flags: 50, errno: 7103 }
+atan2 Binary32 Down: 792369 calls, worst 0 ULP
+FAILED exception deltas: Binary32 Atan2 Up args=[00000000007ffff8, 000000003f7ffff1, 0000000000000000] n=0 DUT=Outcome { bits: 8388608, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 8388608, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Atan2 Up args=[00000000007ffff9, 000000003f7ffff3, 0000000000000000] n=0 DUT=Outcome { bits: 8388608, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 8388608, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Atan2 Up args=[00000000007ffffa, 000000003f7ffff5, 0000000000000000] n=0 DUT=Outcome { bits: 8388608, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 8388608, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Atan2 Up args=[00000000007ffffb, 000000003f7ffff7, 0000000000000000] n=0 DUT=Outcome { bits: 8388608, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 8388608, extra: 0, integer: 0, flags: 50, errno: 7103 }
+atan2 Binary32 Up: 792369 calls, worst 0 ULP
+atan2 Binary32 TowardZero: 792369 calls, worst 0 ULP
+asin Binary32 NearestEven: 248463 calls, worst 0 ULP
+FAILED exception deltas: Binary32 Asin Down args=[00000000807fffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2155872256, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 2155872256, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Asin Down args=[00000000807fffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2155872256, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 2155872256, extra: 0, integer: 0, flags: 50, errno: 7103 }
+asin Binary32 Down: 248463 calls, worst 0 ULP
+FAILED exception deltas: Binary32 Asin Up args=[00000000007fffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 8388608, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 8388608, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Asin Up args=[00000000007fffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 8388608, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 8388608, extra: 0, integer: 0, flags: 50, errno: 7103 }
+asin Binary32 Up: 248463 calls, worst 0 ULP
+asin Binary32 TowardZero: 248463 calls, worst 0 ULP
+acos Binary32 NearestEven: 248463 calls, worst 0 ULP
+acos Binary32 Down: 248463 calls, worst 0 ULP
+acos Binary32 Up: 248463 calls, worst 0 ULP
+acos Binary32 TowardZero: 248463 calls, worst 0 ULP
+cbrt Binary32 NearestEven: 248463 calls, worst 0 ULP
+cbrt Binary32 Down: 248463 calls, worst 0 ULP
+cbrt Binary32 Up: 248463 calls, worst 0 ULP
+cbrt Binary32 TowardZero: 248463 calls, worst 0 ULP
+FAILED exception deltas: Binary32 Hypot NearestEven args=[0000000000000003, 0000000000000004, 0000000000000000] n=0 DUT=Outcome { bits: 5, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 5, extra: 0, integer: 0, flags: 2, errno: 7103 }
+FAILED exception deltas: Binary32 Hypot NearestEven args=[0000000000000003, 0000000080000004, 0000000000000000] n=0 DUT=Outcome { bits: 5, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 5, extra: 0, integer: 0, flags: 2, errno: 7103 }
+FAILED exception deltas: Binary32 Hypot NearestEven args=[0000000000000004, 0000000000000003, 0000000000000000] n=0 DUT=Outcome { bits: 5, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 5, extra: 0, integer: 0, flags: 2, errno: 7103 }
+FAILED exception deltas: Binary32 Hypot NearestEven args=[0000000000000004, 0000000080000003, 0000000000000000] n=0 DUT=Outcome { bits: 5, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 5, extra: 0, integer: 0, flags: 2, errno: 7103 }
+hypot Binary32 NearestEven: 792369 calls, worst 0 ULP
+FAILED exception deltas: Binary32 Hypot Down args=[0000000000000003, 0000000000000004, 0000000000000000] n=0 DUT=Outcome { bits: 5, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 5, extra: 0, integer: 0, flags: 2, errno: 7103 }
+FAILED exception deltas: Binary32 Hypot Down args=[0000000000000003, 0000000080000004, 0000000000000000] n=0 DUT=Outcome { bits: 5, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 5, extra: 0, integer: 0, flags: 2, errno: 7103 }
+FAILED exception deltas: Binary32 Hypot Down args=[0000000000000004, 0000000000000003, 0000000000000000] n=0 DUT=Outcome { bits: 5, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 5, extra: 0, integer: 0, flags: 2, errno: 7103 }
+FAILED exception deltas: Binary32 Hypot Down args=[0000000000000004, 0000000080000003, 0000000000000000] n=0 DUT=Outcome { bits: 5, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 5, extra: 0, integer: 0, flags: 2, errno: 7103 }
+hypot Binary32 Down: 792369 calls, worst 0 ULP
+FAILED exception deltas: Binary32 Hypot Up args=[0000000000000001, 00000000007fffff, 0000000000000000] n=0 DUT=Outcome { bits: 8388608, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 8388608, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Hypot Up args=[0000000000000001, 00000000807fffff, 0000000000000000] n=0 DUT=Outcome { bits: 8388608, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 8388608, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Hypot Up args=[0000000000000002, 00000000007fffff, 0000000000000000] n=0 DUT=Outcome { bits: 8388608, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 8388608, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Hypot Up args=[0000000000000002, 00000000807fffff, 0000000000000000] n=0 DUT=Outcome { bits: 8388608, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 8388608, extra: 0, integer: 0, flags: 50, errno: 7103 }
+hypot Binary32 Up: 792369 calls, worst 1 ULP
+FAILED exception deltas: Binary32 Hypot TowardZero args=[0000000000000003, 0000000000000004, 0000000000000000] n=0 DUT=Outcome { bits: 5, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 5, extra: 0, integer: 0, flags: 2, errno: 7103 }
+FAILED exception deltas: Binary32 Hypot TowardZero args=[0000000000000003, 0000000080000004, 0000000000000000] n=0 DUT=Outcome { bits: 5, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 5, extra: 0, integer: 0, flags: 2, errno: 7103 }
+FAILED exception deltas: Binary32 Hypot TowardZero args=[0000000000000004, 0000000000000003, 0000000000000000] n=0 DUT=Outcome { bits: 5, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 5, extra: 0, integer: 0, flags: 2, errno: 7103 }
+FAILED exception deltas: Binary32 Hypot TowardZero args=[0000000000000004, 0000000080000003, 0000000000000000] n=0 DUT=Outcome { bits: 5, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 5, extra: 0, integer: 0, flags: 2, errno: 7103 }
+hypot Binary32 TowardZero: 792369 calls, worst 0 ULP
+sinh Binary32 NearestEven: 248463 calls, worst 0 ULP
+FAILED exception deltas: Binary32 Sinh Down args=[00000000807fffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2155872256, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 2155872256, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Sinh Down args=[00000000807fffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2155872256, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 2155872256, extra: 0, integer: 0, flags: 50, errno: 7103 }
+sinh Binary32 Down: 248463 calls, worst 0 ULP
+FAILED exception deltas: Binary32 Sinh Up args=[00000000007fffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 8388608, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 8388608, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Sinh Up args=[00000000007fffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 8388608, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 8388608, extra: 0, integer: 0, flags: 50, errno: 7103 }
+sinh Binary32 Up: 248463 calls, worst 0 ULP
+sinh Binary32 TowardZero: 248463 calls, worst 0 ULP
+cosh Binary32 NearestEven: 248463 calls, worst 0 ULP
+cosh Binary32 Down: 248463 calls, worst 0 ULP
+cosh Binary32 Up: 248463 calls, worst 1 ULP
+cosh Binary32 TowardZero: 248463 calls, worst 0 ULP
+tanh Binary32 NearestEven: 248463 calls, worst 0 ULP
+tanh Binary32 Down: 248463 calls, worst 1 ULP
+tanh Binary32 Up: 248463 calls, worst 1 ULP
+tanh Binary32 TowardZero: 248463 calls, worst 1 ULP
+asinh Binary32 NearestEven: 248463 calls, worst 0 ULP
+asinh Binary32 Down: 248463 calls, worst 0 ULP
+asinh Binary32 Up: 248463 calls, worst 0 ULP
+asinh Binary32 TowardZero: 248463 calls, worst 0 ULP
+acosh Binary32 NearestEven: 348463 calls, worst 0 ULP
+acosh Binary32 Down: 348463 calls, worst 0 ULP
+acosh Binary32 Up: 348463 calls, worst 0 ULP
+acosh Binary32 TowardZero: 348463 calls, worst 0 ULP
+atanh Binary32 NearestEven: 248463 calls, worst 0 ULP
+FAILED exception deltas: Binary32 Atanh Down args=[00000000807fffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2155872256, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 2155872256, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Atanh Down args=[00000000807fffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2155872256, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 2155872256, extra: 0, integer: 0, flags: 50, errno: 7103 }
+atanh Binary32 Down: 248463 calls, worst 0 ULP
+FAILED exception deltas: Binary32 Atanh Up args=[00000000007fffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 8388608, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 8388608, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Atanh Up args=[00000000007fffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 8388608, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 8388608, extra: 0, integer: 0, flags: 50, errno: 7103 }
+atanh Binary32 Up: 248463 calls, worst 0 ULP
+atanh Binary32 TowardZero: 248463 calls, worst 0 ULP
+FAILED exception deltas: Binary32 Pow NearestEven args=[0000000000000003, 000000003f800000, 0000000000000000] n=0 DUT=Outcome { bits: 3, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 3, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Pow NearestEven args=[0000000000000005, 000000003f800000, 0000000000000000] n=0 DUT=Outcome { bits: 5, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 5, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Pow NearestEven args=[0000000000000006, 000000003f800000, 0000000000000000] n=0 DUT=Outcome { bits: 6, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 6, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Pow NearestEven args=[0000000000000007, 000000003f800000, 0000000000000000] n=0 DUT=Outcome { bits: 7, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 7, extra: 0, integer: 0, flags: 50, errno: 7103 }
+pow Binary32 NearestEven: 792369 calls, worst 1 ULP
+FAILED exception deltas: Binary32 Pow Down args=[0000000000000003, 000000003f800000, 0000000000000000] n=0 DUT=Outcome { bits: 3, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 2, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Pow Down args=[0000000000000005, 000000003f800000, 0000000000000000] n=0 DUT=Outcome { bits: 5, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 5, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Pow Down args=[0000000000000006, 000000003f800000, 0000000000000000] n=0 DUT=Outcome { bits: 6, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 5, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Pow Down args=[0000000000000007, 000000003f800000, 0000000000000000] n=0 DUT=Outcome { bits: 7, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 6, extra: 0, integer: 0, flags: 50, errno: 7103 }
+pow Binary32 Down: 792369 calls, worst 1 ULP
+FAILED exception deltas: Binary32 Pow Up args=[0000000000000003, 000000003f800000, 0000000000000000] n=0 DUT=Outcome { bits: 3, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 4, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Pow Up args=[0000000000000005, 000000003f800000, 0000000000000000] n=0 DUT=Outcome { bits: 5, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 5, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Pow Up args=[0000000000000006, 000000003f800000, 0000000000000000] n=0 DUT=Outcome { bits: 6, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 7, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Pow Up args=[0000000000000007, 000000003f800000, 0000000000000000] n=0 DUT=Outcome { bits: 7, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 8, extra: 0, integer: 0, flags: 50, errno: 7103 }
+pow Binary32 Up: 792369 calls, worst 1 ULP
+FAILED exception deltas: Binary32 Pow TowardZero args=[0000000000000003, 000000003f800000, 0000000000000000] n=0 DUT=Outcome { bits: 3, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 2, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Pow TowardZero args=[0000000000000005, 000000003f800000, 0000000000000000] n=0 DUT=Outcome { bits: 5, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 5, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Pow TowardZero args=[0000000000000006, 000000003f800000, 0000000000000000] n=0 DUT=Outcome { bits: 6, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 5, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Pow TowardZero args=[0000000000000007, 000000003f800000, 0000000000000000] n=0 DUT=Outcome { bits: 7, extra: 0, integer: 0, flags: 0, error: None } reference=Observation { bits: 6, extra: 0, integer: 0, flags: 50, errno: 7103 }
+pow Binary32 TowardZero: 792369 calls, worst 1 ULP
+sin Binary32 NearestEven: 248463 calls, worst 1 ULP
+FAILED zero classification/sign: Binary32 Sin Down args=[0000000000000001, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 0, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 1, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Sin Down args=[0000000000800000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 8388607, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 8388608, extra: 0, integer: 0, flags: 0, errno: 7103 }
+FAILED zero classification/sign: Binary32 Sin Down args=[0000000000000001, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 0, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 1, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Sin Down args=[0000000000800000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 8388607, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 8388608, extra: 0, integer: 0, flags: 0, errno: 7103 }
+sin Binary32 Down: 248463 calls, worst 1 ULP
+FAILED zero classification/sign: Binary32 Sin Up args=[0000000080000001, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2147483648, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 2147483649, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Sin Up args=[0000000080800000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2155872255, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 2155872256, extra: 0, integer: 0, flags: 0, errno: 7103 }
+FAILED zero classification/sign: Binary32 Sin Up args=[0000000080000001, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2147483648, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 2147483649, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Sin Up args=[0000000080800000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2155872255, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 2155872256, extra: 0, integer: 0, flags: 0, errno: 7103 }
+sin Binary32 Up: 248463 calls, worst 1 ULP
+FAILED zero classification/sign: Binary32 Sin TowardZero args=[0000000000000001, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 0, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 1, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Sin TowardZero args=[0000000000800000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 8388607, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 8388608, extra: 0, integer: 0, flags: 0, errno: 7103 }
+FAILED zero classification/sign: Binary32 Sin TowardZero args=[0000000080000001, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2147483648, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 2147483649, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Sin TowardZero args=[0000000080800000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2155872255, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 2155872256, extra: 0, integer: 0, flags: 0, errno: 7103 }
+FAILED exception deltas: Binary32 Sin TowardZero args=[0000000000800000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 8388607, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 8388608, extra: 0, integer: 0, flags: 0, errno: 7103 }
+FAILED exception deltas: Binary32 Sin TowardZero args=[0000000080800000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2155872255, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 2155872256, extra: 0, integer: 0, flags: 0, errno: 7103 }
+sin Binary32 TowardZero: 248463 calls, worst 1 ULP
+cos Binary32 NearestEven: 248463 calls, worst 1 ULP
+cos Binary32 Down: 248463 calls, worst 1 ULP
+cos Binary32 Up: 248463 calls, worst 1 ULP
+cos Binary32 TowardZero: 248463 calls, worst 1 ULP
+tan Binary32 NearestEven: 248463 calls, worst 0 ULP
+FAILED exception deltas: Binary32 Tan Down args=[00000000807fffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2155872256, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 2155872256, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Tan Down args=[00000000807fffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 2155872256, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 2155872256, extra: 0, integer: 0, flags: 50, errno: 7103 }
+tan Binary32 Down: 248463 calls, worst 0 ULP
+FAILED exception deltas: Binary32 Tan Up args=[00000000007fffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 8388608, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 8388608, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED exception deltas: Binary32 Tan Up args=[00000000007fffff, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 8388608, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 8388608, extra: 0, integer: 0, flags: 50, errno: 7103 }
+tan Binary32 Up: 248463 calls, worst 0 ULP
+tan Binary32 TowardZero: 248463 calls, worst 0 ULP
+
+thread 'extended_math_against_glibc' (4831) panicked at crates/crt/tests/math_reference.rs:804:5:
+assertion `left == right` failed: extended: failed required ULP/special gate; full witnesses in /home/enrico/Projects/minwine/crates/crt/../../target/m8b/math/1793283560341-4797-debug-extended/results.tsv
+  left: (388026, 41243, 1698)
+ right: (0, 0, 0)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- logarithms_against_glibc stdout ----
+log Binary64 NearestEven: 474183 calls, worst 1 ULP
+log Binary64 Down: 474183 calls, worst 1 ULP
+log Binary64 Up: 474183 calls, worst 1 ULP
+log Binary64 TowardZero: 474183 calls, worst 1 ULP
+log2 Binary64 NearestEven: 474183 calls, worst 1 ULP
+log2 Binary64 Down: 474183 calls, worst 0 ULP
+log2 Binary64 Up: 474183 calls, worst 1 ULP
+log2 Binary64 TowardZero: 474183 calls, worst 1 ULP
+log10 Binary64 NearestEven: 474183 calls, worst 1 ULP
+FAILED 1-ULP bound: Binary64 Log10 Down args=[3feffffffffffff8, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 13599687229271631122, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 13599687229271631124, extra: 0, integer: 0, flags: 32, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Log10 Down args=[3feffffffffffffc, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 13595183629644260624, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 13595183629644260626, extra: 0, integer: 0, flags: 32, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Log10 Down args=[3ff0000000000009, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4381796736277660071, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4381796736277660069, extra: 0, integer: 0, flags: 32, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Log10 Down args=[3fe7fffffffffff6, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 13817039242280073266, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 13817039242280073268, extra: 0, integer: 0, flags: 32, errno: 7103 }
+log10 Binary64 Down: 474183 calls, worst 2 ULP
+FAILED 1-ULP bound: Binary64 Log10 Up args=[3fe7fffffffffff2, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 13817039242280073284, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 13817039242280073282, extra: 0, integer: 0, flags: 32, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Log10 Up args=[3fe7fffffffffff5, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 13817039242280073270, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 13817039242280073268, extra: 0, integer: 0, flags: 32, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Log10 Up args=[3fe7fffffffffff8, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 13817039242280073256, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 13817039242280073254, extra: 0, integer: 0, flags: 32, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Log10 Up args=[3fe7fffffffffffb, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 13817039242280073242, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 13817039242280073240, extra: 0, integer: 0, flags: 32, errno: 7103 }
+log10 Binary64 Up: 474183 calls, worst 2 ULP
+FAILED 1-ULP bound: Binary64 Log10 TowardZero args=[3ff0000000000009, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4381796736277660071, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4381796736277660069, extra: 0, integer: 0, flags: 32, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Log10 TowardZero args=[3fe7fffffffffff2, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 13817039242280073284, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 13817039242280073282, extra: 0, integer: 0, flags: 32, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Log10 TowardZero args=[3fe7fffffffffff5, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 13817039242280073270, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 13817039242280073268, extra: 0, integer: 0, flags: 32, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Log10 TowardZero args=[3fe7fffffffffff8, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 13817039242280073256, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 13817039242280073254, extra: 0, integer: 0, flags: 32, errno: 7103 }
+log10 Binary64 TowardZero: 474183 calls, worst 2 ULP
+log1p Binary64 NearestEven: 474183 calls, worst 1 ULP
+FAILED exception deltas: Binary64 Log1p Down args=[0010000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370495, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 32, errno: 7103 }
+FAILED exception deltas: Binary64 Log1p Down args=[0010000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370495, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 32, errno: 7103 }
+log1p Binary64 Down: 474183 calls, worst 1 ULP
+log1p Binary64 Up: 474183 calls, worst 1 ULP
+FAILED exception deltas: Binary64 Log1p TowardZero args=[0010000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370495, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 32, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Log1p TowardZero args=[3fdffffffffffff1, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4600975829957056577, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4600975829957056579, extra: 0, integer: 0, flags: 32, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Log1p TowardZero args=[3fe0000000000009, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4600975829957056599, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4600975829957056601, extra: 0, integer: 0, flags: 32, errno: 7103 }
+FAILED exception deltas: Binary64 Log1p TowardZero args=[0010000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370495, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 32, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Log1p TowardZero args=[3fdffffffffffff1, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4600975829957056577, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4600975829957056579, extra: 0, integer: 0, flags: 32, errno: 7103 }
+FAILED 1-ULP bound: Binary64 Log1p TowardZero args=[3fe0000000000009, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4600975829957056599, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4600975829957056601, extra: 0, integer: 0, flags: 32, errno: 7103 }
+log1p Binary64 TowardZero: 474183 calls, worst 2 ULP
+log Binary32 NearestEven: 235725 calls, worst 1 ULP
+log Binary32 Down: 235725 calls, worst 1 ULP
+log Binary32 Up: 235725 calls, worst 1 ULP
+log Binary32 TowardZero: 235725 calls, worst 1 ULP
+log2 Binary32 NearestEven: 235725 calls, worst 1 ULP
+log2 Binary32 Down: 235725 calls, worst 1 ULP
+log2 Binary32 Up: 235725 calls, worst 1 ULP
+log2 Binary32 TowardZero: 235725 calls, worst 1 ULP
+log10 Binary32 NearestEven: 235725 calls, worst 0 ULP
+log10 Binary32 Down: 235725 calls, worst 1 ULP
+log10 Binary32 Up: 235725 calls, worst 0 ULP
+log10 Binary32 TowardZero: 235725 calls, worst 1 ULP
+log1p Binary32 NearestEven: 235725 calls, worst 0 ULP
+FAILED zero classification/sign: Binary32 Log1p Down args=[0000000000000001, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 1, extra: 0, integer: 0, flags: 48, error: None } reference=Observation { bits: 0, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED zero classification/sign: Binary32 Log1p Down args=[0000000000000001, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 1, extra: 0, integer: 0, flags: 48, error: None } reference=Observation { bits: 0, extra: 0, integer: 0, flags: 50, errno: 7103 }
+log1p Binary32 Down: 235725 calls, worst 1 ULP
+log1p Binary32 Up: 235725 calls, worst 0 ULP
+FAILED zero classification/sign: Binary32 Log1p TowardZero args=[0000000000000001, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 1, extra: 0, integer: 0, flags: 48, error: None } reference=Observation { bits: 0, extra: 0, integer: 0, flags: 50, errno: 7103 }
+FAILED zero classification/sign: Binary32 Log1p TowardZero args=[0000000000000001, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 1, extra: 0, integer: 0, flags: 48, error: None } reference=Observation { bits: 0, extra: 0, integer: 0, flags: 50, errno: 7103 }
+log1p Binary32 TowardZero: 235725 calls, worst 1 ULP
+
+thread 'logarithms_against_glibc' (4859) panicked at crates/crt/tests/math_reference.rs:804:5:
+assertion `left == right` failed: logarithms: failed required ULP/special gate; full witnesses in /home/enrico/Projects/minwine/crates/crt/../../target/m8b/math/1793283926224-4797-debug-logarithms/results.tsv
+  left: (44, 8, 4)
+ right: (0, 0, 0)
+
+
+failures:
+    extended_math_against_glibc
+    logarithms_against_glibc
+
+test result: FAILED. 12 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 698.72s
+
+error: test failed, to rerun pass `-p crt --test math_reference`
+xtask: cd "/home/enrico/Projects/minwine" && "/home/enrico/.rustup/toolchains/1.97.0-x86_64-unknown-linux-gnu/bin/cargo" "test" "-p" "crt" "--features" "math-reference" "--test" "math_reference" "--" "--test-threads=1": exit status: 101

@@ -20,6 +20,35 @@ fn run(fun: Function, args: [u64; 3], n: i32, mode: Rounding) -> Outcome {
 }
 
 #[test]
+fn exponent_extraction_has_exact_subnormal_pole_and_infinity_contracts() {
+    for mode in [Rounding::NearestEven, Rounding::Down, Rounding::Up, Rounding::TowardZero] {
+        for (bits, exponent) in [
+            (1, -1074),
+            (0x000f_ffff_ffff_ffff, -1023),
+            (0x0010_0000_0000_0000, -1022),
+            (0x3ff0_0000_0000_0000, 0),
+            (0x7fef_ffff_ffff_ffff, 1023),
+        ] {
+            for sign in [0, 1 << 63] {
+                assert_eq!(
+                    run(Function::Logb, [bits | sign, 0, 0], 0, mode),
+                    Outcome::exact((exponent as f64).to_bits())
+                );
+            }
+        }
+        for bits in [0, 1 << 63] {
+            assert_eq!(
+                run(Function::Logb, [bits, 0, 0], 0, mode),
+                Outcome::flags(0xfff0_0000_0000_0000, DIVZERO, Error::Pole)
+            );
+        }
+        for bits in [0x7ff0_0000_0000_0000, 0xfff0_0000_0000_0000] {
+            assert_eq!(run(Function::Logb, [bits, 0, 0], 0, mode), Outcome::exact(0x7ff0_0000_0000_0000));
+        }
+    }
+}
+
+#[test]
 fn rounding_ties_and_signed_zero_are_distinct_contracts() {
     let r = |f, x: f64, m| run(f, [x.to_bits(), 0, 0], 0, m);
     assert_eq!(r(Function::Round, 0.5, Rounding::NearestEven).bits, 1.0f64.to_bits());
@@ -203,5 +232,137 @@ fn rounding_environments_are_thread_local_and_guards_restore_them() {
         .collect();
     for t in threads {
         t.join().unwrap();
+    }
+}
+
+#[test]
+fn logarithm_exact_powers_poles_and_cancellation_contracts() {
+    for f in [Format::Binary64, Format::Binary32] {
+        let one = (f.bias() as u64) << f.fraction();
+        for rounding in [Rounding::NearestEven, Rounding::Down, Rounding::Up, Rounding::TowardZero] {
+            let environment = Environment { rounding, ..Environment::NEAREST };
+            for exponent in 1 - f.bias() - f.fraction() as i32..=f.bias() {
+                let bits = if exponent < 1 - f.bias() {
+                    1 << (exponent - (1 - f.bias() - f.fraction() as i32))
+                } else {
+                    ((exponent + f.bias()) as u64) << f.fraction()
+                };
+                let out = evaluate(f, Function::Log2, [bits, 0, 0], 0, environment, &Sse2);
+                assert_eq!(out, small(f, u128::from(exponent.unsigned_abs()), 0, exponent < 0, rounding));
+            }
+            for fun in [Function::Log, Function::Log2, Function::Log10] {
+                assert_eq!(evaluate(f, fun, [one, 0, 0], 0, environment, &Sse2), Outcome::exact(0));
+                for zero in [0, f.sign()] {
+                    let pole = evaluate(f, fun, [zero, 0, 0], 0, environment, &Sse2);
+                    assert_eq!((pole.bits, pole.flags, pole.error), (f.sign() | f.infinity(), DIVZERO, Error::Pole));
+                }
+                assert_eq!(evaluate(f, fun, [one | f.sign(), 0, 0], 0, environment, &Sse2), invalid(f));
+            }
+            for zero in [0, f.sign()] {
+                assert_eq!(evaluate(f, Function::Log1p, [zero, 0, 0], 0, environment, &Sse2), Outcome::exact(zero));
+            }
+            for input in [1, f.sign() | 1, (1 << f.fraction()) - 1] {
+                let out = evaluate(f, Function::Log1p, [input, 0, 0], 0, environment, &Sse2);
+                assert_eq!(out, Outcome::flags(input, UNDERFLOW | INEXACT, Error::None));
+            }
+            // 1 + (-1 + one ULP) is formed exactly before normalization.
+            let near_pole = evaluate(f, Function::Log1p, [f.sign() | (one - 1), 0, 0], 0, environment, &Sse2);
+            assert!(!f.is_nan(near_pole.bits) && f.magnitude(near_pole.bits) < f.infinity());
+            assert!(f.negative(near_pole.bits));
+            assert_eq!(near_pole.error, Error::None);
+        }
+    }
+}
+
+#[test]
+fn extended_integer_square_root_matches_exact_sse2_rounding() {
+    use super::wide::Wide;
+    assert_eq!(Wide::integer(9).sqrt(), Wide::integer(3));
+    assert_eq!(Wide::integer(8).div_int(2), Wide::integer(4));
+    assert_eq!(Wide::integer(-15).div_int(-3), Wide::integer(5));
+    let mut state = 0x454e_565f_4142_4921u64;
+    for mode in [Rounding::NearestEven, Rounding::Down, Rounding::Up, Rounding::TowardZero] {
+        for _ in 0..5000 {
+            state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+            let mut bits = state;
+            bits = (bits ^ (bits >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            bits = (bits ^ (bits >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+            bits = (bits ^ (bits >> 31)) & 0x7fff_ffff_ffff_ffff;
+            if bits >= Format::Binary64.infinity() || bits == 0 {
+                continue;
+            }
+            let root = Wide::from_bits(Format::Binary64, bits).sqrt().pack(Format::Binary64, mode);
+            let expected = Sse2.sqrt(Format::Binary64, bits, mode);
+            assert_eq!(root.bits, expected.bits, "extended sqrt {bits:016x} {mode:?}");
+        }
+    }
+}
+
+#[test]
+fn tiny_analytic_corrections_cross_directed_boundaries() {
+    // These values have nonzero cubic corrections far below working precision.
+    // Bounds in D132 fix the exact side of the representable input.
+    for f in [Format::Binary64, Format::Binary32] {
+        let one = (f.bias() as u64) << f.fraction();
+        for mode in [Rounding::NearestEven, Rounding::Down, Rounding::Up, Rounding::TowardZero] {
+            for magnitude in [1, (1 << f.fraction()) - 1, 1 << f.fraction(), ((f.bias() - 100) as u64) << f.fraction()]
+            {
+                for sign in [0, f.sign()] {
+                    let x = magnitude | sign;
+                    for (fun, up) in [
+                        (Function::Sin, false),
+                        (Function::Atan, false),
+                        (Function::Tanh, false),
+                        (Function::Asinh, false),
+                        (Function::Tan, true),
+                        (Function::Asin, true),
+                        (Function::Sinh, true),
+                        (Function::Atanh, true),
+                    ] {
+                        let out = evaluate(
+                            f,
+                            fun,
+                            [x, 0, 0],
+                            0,
+                            Environment { rounding: mode, ..Environment::NEAREST },
+                            &Sse2,
+                        );
+                        let towards_positive = mode == Rounding::Up;
+                        let towards_negative = mode == Rounding::Down;
+                        let expected = match (up, sign == 0, mode) {
+                            (true, true, _) if towards_positive => x + 1,
+                            (true, false, _) if towards_negative => x + 1,
+                            (false, true, _) if towards_negative || mode == Rounding::TowardZero => x - 1,
+                            (false, false, _) if towards_positive || mode == Rounding::TowardZero => x - 1,
+                            _ => x,
+                        };
+                        assert_eq!(out.bits, expected, "{f:?} {fun:?} {mode:?} {x:x}");
+                        assert_eq!(
+                            out.flags,
+                            INEXACT | if f.magnitude(expected) < 1 << f.fraction() { UNDERFLOW } else { 0 }
+                        );
+                    }
+                    let out = evaluate(
+                        f,
+                        Function::Pow,
+                        [x, one, 0],
+                        0,
+                        Environment { rounding: mode, ..Environment::NEAREST },
+                        &Sse2,
+                    );
+                    assert_eq!(out, Outcome::exact(x));
+                }
+            }
+            // atan2(minsubnormal, 1) is strictly inside that exact quotient.
+            let out = evaluate(
+                f,
+                Function::Atan2,
+                [1, one, 0],
+                0,
+                Environment { rounding: mode, ..Environment::NEAREST },
+                &Sse2,
+            );
+            assert_eq!(out.bits, if matches!(mode, Rounding::Down | Rounding::TowardZero) { 0 } else { 1 });
+        }
     }
 }

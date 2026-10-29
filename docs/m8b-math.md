@@ -154,7 +154,7 @@ round once. Random agreement with glibc is not that argument.
 |---|---|
 | `sqrt`, `fma`, `fdim`, scaling (`ldexp`, `scalbn`, `scalbln`, `_scalb`) | Round the exact real operation once in the active mode. Check sqrt neighbors by exact integer squares, FMA by exact significand product/sum including cancellation and range recovery, fdim's positive exact difference or +0, and scaling by exact exponent/significand arithmetic. |
 | `floor`, `ceil`, `trunc`, `round` | Respect their own direction; `round` ties go away from zero. Signed zero survives negative-to-zero cases. Integer/halfway neighborhoods establish independence from ambient rounding. |
-| `rint`, `nearbyint`, `lrint`, `llrint`, `lround`, `llround` | First two and `*rint` follow active mode; `*round` ties go away. Integer conversions use Windows destination widths; out-of-range/NaN/infinite inputs are invalid, not saturation. Test the integer-indefinite result and invalid effect separately; `nearbyint` preserves an old inexact flag without adding one. |
+| `rint`, `nearbyint`, `lrint`, `llrint`, `lround`, `llround` | First two and `*rint` follow active mode; `*round` ties go away. Integer conversions use Windows destination widths; out-of-range/NaN/infinite inputs are invalid, not saturation. D130 corrects the invalid lrint/llrint result to Microsoft's documented zero with invalid; lround/llround invalid-return verification remains open. Test result and invalid effect separately; `nearbyint` preserves an old inexact flag without adding one. |
 | `fmod`, `remainder`, `remquo` | fmod uses quotient truncated toward zero; remainder/remquo use nearest integer quotient with ties even, independent of ambient mode. Exact significand division verifies the residual and zero sign. Check remquo's quotient sign and at least three low bits independently (not glibc's unspecified extra quotient bits). |
 | `frexp`, `modf` | Check both outputs, exact reconstruction and sign, subnormal normalization and finite fraction interval. Pointer copy-out is an ABI check. Integer frexp output for NaN/infinity is unspecified and is not asserted. |
 | `fmin`, `fmax`, `copysign`, `_chgsign`, `fabs`, `nextafter` | Selection/sign/step bits are exact. Project zero-tie rule: min(-0,+0) = -0, max(-0,+0) = +0 in either argument order. nextafter compares equality first (return target, including its zero sign), otherwise takes exactly one representable step toward target. |
@@ -493,3 +493,349 @@ types. `math_smoke` separately matches its pinned `wine-11.20` golden, with
 math printed as `%.15g` solely for ABI/format integration. The ten exact unit
 tests and SIMD mask/priority regression test also pass. Detailed command exits
 and initial resolved failures are in Task 10's execution record.
+
+## Task 11 prerequisite implementation (D124, incomplete)
+
+The first prerequisite is `crt::math::reduce_pi_2`, integer reciprocal
+multiplication across the finite binary64 exponent range. It returns a
+quadrant modulo four and a signed 256-bit fraction **of pi/2**, rather than
+a rounded radian remainder. The certified absolute error is less than
+`2^-255` in these units, conditional on a successful interval certification.
+Nonfinite inputs and an uncertified quadrant/residual sign return explicit
+errors. No ambient FP instructions, allocation, provider or unsafe code is
+used. This is not yet a full-domain sin/cos implementation: a caller still
+needs a radian conversion/kernel error budget, tiny paths, and a resolution
+of any ambiguity return before claiming the entire declared domain.
+
+`tools/math/README.md` supplies the derivation, literature, exact bound and
+reproduction commands. The generator preserves its 2560-/2816-bit directed
+integer certificates and independently derives the 2304-bit reciprocal table;
+its 3072-bit pi-division intervals produce 4,980 boundary fixtures. The existing
+`math_reference` integration target now checks those fixtures and runs 100,000
+raw plus 100,000 stratified reduction inputs in each of four rounding modes
+(800,000 total), checking range, sign symmetry and unchanged MXCSR/x87 status.
+These seeded **invariant checks do not compare random residuals with an
+independent accuracy oracle**, and are not per-export ULP or ABI acceptance.
+The rational fixtures check absolute residual error and quadrants independently
+of the production reciprocal table and limb multiplication.
+
+`python3 tools/math/inventory.py` emits the entire D122 matrix, checks all
+427 unique DLL/name pairs against the generated reference and actual export/
+status files, and preserves absent entries as `missing`. The pickup inventory
+has 74 existing `tested` entries and **353 missing**. No new DLL export is
+implemented in this prerequisite checkpoint, no API status is promoted, and
+no golden is changed. `IMPLEMENTED` stays 7.
+
+The user confirmed no Windows execution environment is currently available.
+Proper Windows mutation/classification/ABI checks for private primitives
+therefore could not be performed. `_dexp`/`_fdexp`/`_ldexp` and normalization
+behavior remain unverified; no guessed behavior or Wine substitute is accepted.
+All other remaining families, alias/type/data/error/control exposures, full
+reference sampling and new focused guest cases remain required by D122.
+Task 11 stays PROGRESS. Raw checkpoint logs and matrix:
+`target/m8b/task11/`; full exact-operation reports remain under
+`target/m8b/math/`.
+
+## Task 11 exact auxiliary extension (D125)
+
+The next independent group exposes sixteen UCRT names: `scalbn`, `scalbnf`,
+`scalbln`, `scalblnf`, `_scalb`, `_scalbf`, `logb`, `logbf`, `_logb`,
+`_logbf`, `_chgsign`, `_chgsignf`, `_finite`, `_finitef`, `_isnan`, `_isnanf`.
+No `_o_` ABI is inferred from a prefix: those matrix entries remain open.
+This extension does not implement the exponential/logarithmic A families.
+
+Scaling shares the exact integer packer described under D123; there is no
+new rounding stage or coefficient. All Windows exponent parameters are i32,
+including `scalbln`'s `long`. Reference `scalbln[f]` explicitly widens that
+i32 to GNU `long`; GNU `scalb` is not called. `_scalb[f]` goes through the
+existing ldexp algorithm with its own exported error name. A new
+`takes_exponent` descriptor keeps integer sampling, targeted exponents and
+handler argument conversion consistent for all three base functions.
+
+For finite nonzero `x=m*2^e`, logb is exactly
+`e + floor(log2(m))`. Counting the highest integer significand bit gives
+that exponent without an approximate logarithm; its magnitude is at most
+1074, so it is exactly representable in either destination format. Special
+values are separate branches. Pole errors now have an explicit semantic
+variant mapped to `_SING` (2) and UCRT ERANGE. NaNs quiet according to D122;
+the UCRT adapter additionally reports Microsoft's documented domain error,
+without inventing an invalid flag for a quiet NaN.
+
+Sign reversal flips only the representation's sign. Finite/NaN helpers use
+exponent/fraction categories, ignoring FTZ/DAZ and adding no flags, errno,
+doserrno or handler effects. The representation contract preserves all NaN
+payload and signaling bits where no arithmetic is specified.
+
+The existing reference target is extended to 22 numeric bases, 176
+function/precision/mode rows, including native `logb[f]`, `scalbn[f]` and
+`scalbln[f]` at verified libm addresses. Each row retains 100,000 raw plus
+100,000 stratified tuples, optional domain supplementation and explicit
+maximizing inputs. Scaling additionally tests every power exponent through
+both range endpoints, +/-16 encodings around one and both input signs.
+The exponent/sign/category model test adds an independent integer normalization
+model, the complete bit boundary set, and 200,000 inputs per precision/mode.
+Its non-ULP records are `target/m8b/math/auxiliary-{debug,release}.tsv`.
+The new `math_aux` guest case dynamically calls all sixteen names, 100,000
+raw tuples per name/mode plus signed +/-16 boundary neighborhoods. It checks
+return register classes, i32 exponent arguments, preserved controls/sticky
+flags, FTZ/DAZ for representation helpers, UCRT errno and unchanged msvcrt
+errno/doserrno; focused probes check pole/quiet-NaN reporting and handler
+replacement/arguments. Scaling exposure replay compares the common operation;
+independent numerical accuracy is established by the native host references.
+
+Raw validation and the updated full matrix live in
+`target/m8b/task11/auxiliary/`. Private primitive Windows evidence remains
+unavailable as confirmed by the user; the rest of Task 11 remains required.
+
+D125 validation results (2026-10-28): full debug **and release** numeric
+reference tests pass, **72,501,336 calls each, 176 rows each, all 0 ULP**,
+with required special/effect assertions. Both independent-model profiles pass;
+these are bit/category records, not invented glibc references. `math_aux`
+passes against debug/release DLLs, together with `math_exact` and `math_smoke`.
+All 21 sequential validation commands exit 0; debug DLLs are restored at the
+end. Sixteen status entries are promoted only after these checks, bringing
+the full D122 audit to 90 tested / 337 missing. Latest expanded numeric reports
+are `target/m8b/math/exact-{debug,release}.tsv`; snapshot copies, model rows,
+commands/exits and summary are retained in `target/m8b/task11/auxiliary/`.
+The historical Task 10 measurements above retain their original 152-row scope.
+
+## Task 11 logarithm candidates (D126, incomplete; 2026-10-29)
+
+Four base functions now share a safe allocation-free integer kernel:
+`log`, `log2`, `log10`, `log1p`, each in binary64 and native binary32.
+The Function/Outcome/Environment/Operations boundaries remain the existing
+framework; no new provider operation, dependency, unsafe exception or host
+math path is introduced. The owning DLLs adapt ten new **partial** exposures:
+eight UCRT names, ntdll `log`, msvcrt `log10`. No `_o_` signature is inferred.
+The complete D122 audit is **90 tested, 10 partial, 327 missing**: 337 pairs
+still lack full acceptance. No family or alias is moved out of Task 11.
+
+Algorithm, constants and precision arguments were recorded before coding in
+D126. `tools/math/README.md` gives the independent derivation from DLMF 4.6.4,
+Q120 term/product/quotient rounding bounds, cancellation-preserving Q120 path,
+Q108 large-exponent reconstruction, and exact log2-power paths.
+`tools/math/logarithms.py` retains rational 384-/512-bit interval certificates,
+Q120 constants, exact coefficient formula and every power/partition/input
+boundary. Both generator outputs and the independently regenerated guest
+boundary/header files are checked for freshness. Log1p forms 1+x exactly in
+the existing Big accumulator, without a rounded float addition. Microsoft's
+[public subnormal identity contract](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/log1p-log1pf-log1pl2)
+is asserted independently, including UNDERFLOW and no errno report.
+
+The native reference descriptor/table adds all eight glibc symbols, strictly
+resolved via D123's verified libm handle. The address-table length is now
+derived from the descriptor count. Missing symbols still fail. Every call
+seeds reference errno with 7103; every log tuple also runs from identical
+clear and preexisting-sticky snapshots, with complete incoming MXCSR/x87
+preservation assertions. Each base/precision/mode has 100,000 raw plus 100,000
+stratified tuples and all boundary neighbors. No domain supplementation is
+needed because the valid finite counts already exceed 100,000. Inexact parity
+for nonexact finite logarithms is not required; specified domain/pole/range,
+exact log2 powers, NaNs, zeros and subnormal transitions remain independent
+checks. Unexpected effects remain failures, not a new exception policy.
+
+The reference gate collects every function/mode row before failing, retaining
+maximum-distance inputs, full outcomes and first special/effect witnesses in
+TSV and raw logs. An individual replay fails on collected approximate errors
+as well as exact errors. Both debug and release have real failing log10/log1p
+results: the bound remains 1 ULP and no missing descriptor, unsupported mode,
+reference error or selected input is skipped. These candidates are not tested.
+The earlier exact reports continue to require 0 ULP for every exact base.
+
+`math_log` dynamically replays each new DLL/name in every mode with the same
+100,000 raw inputs and every targeted boundary. Its generated host-core
+fingerprints include result bits and exception flags; they establish the
+Win64 adaptation, not numerical accuracy. Separate checks verify both CRTs'
+errno/doserrno ownership, handled callback result mutation, original state
+before callbacks, ntdll's lack of a CRT owner, x87 and control preservation,
+FTZ/DAZ, and actual unmasked domain/pole SEH. All four named math cases pass
+against debug and release DLLs, while the independent numeric gate still fails.
+No rounded golden or host-core fingerprint is used as an accuracy reference.
+
+Independent investigation sources are `tools/math/logarithm-reference-probe.c`
+(explicit libm dlsym/dladdr, no Rust linkage) and
+`tools/math/logarithm-witnesses.py` (180-/220-digit Decimal arithmetic).
+For downward log10 input `3feffffffffffff8`, candidate `bcbbcb7b1526e512`
+and glibc `bcbbcb7b1526e514` differ by 2 encodings. The independent signed
+real-value residuals are about -0.328 ULP and -2.328 ULP. For toward-zero
+log1p input `3fdffffffffffff1`, candidate `3fd9f323ecbf9841` and reference
+`3fd9f323ecbf9843` differ by 2, with independent residuals about -0.948 and
++1.052 ULP. These diagnostics support further investigation; they do not
+satisfy, replace or exempt the mandated native-precision reference comparison.
+Log1p also retains minimum-normal/subnormal and documented Windows-subnormal
+classification/effect discrepancies for explicit resolution.
+
+Reproduce the failing numeric witness (must exit nonzero):
+
+```sh
+MINWINE_MATH_REPLAY='log10,64,1,3feffffffffffff8,0,0,0' \
+  timeout 120s cargo test -p crt --features math-reference --test math_reference \
+  replay_exact_math_case -- --exact
+```
+
+All raw runs, actual exits and profile-specific tables are under
+`target/m8b/task11/logarithms/`, with the final sequential contract under
+`final/`. Detailed counts and exits are in Task 11's execution record and
+`numeric-summary.json`. The two preceding checkpoints remain historical
+passing evidence for their smaller exact/reduction subsets. The current
+checkpoint fails numerical acceptance and CI. Task 11 remains PROGRESS;
+IMPLEMENTED is still 7, and Task 12 has not started. Actual Windows execution
+is unavailable: proper private-exp and normalization mutation/classification/
+ABI checks could not be performed, and no guessed implementation is supplied.
+
+D126 final measurements: per profile, 176 exact rows / **72,501,336** tuples
+at 0 ULP, plus 32 logarithm rows / **11,358,528** tuples (both sticky snapshots)
+at worst 2 ULP. Log/log2 have no bound/special/effect failures. Log10 has 39
+bound violations; log1p has five bound, eight special/classification and four
+effect failures. The new ABI replay uses **373,744** binary64 / **135,286**
+binary32 tuples per exposure/mode, including common +/-16 neighborhoods of
+5 and 7. Final 24-command validation has 21 zero exits, CI exit **1**, and
+whole debug/release reference exits **101** each. Raw final metadata:
+`target/m8b/task11/logarithms/final/{validation.jsonl,summary.json,numeric-summary.json}`.
+Debug DLLs restored, 212 tracked oracle goldens unchanged. This is a failed
+acceptance checkpoint; no new API is promoted to tested.
+
+## Task 11 scalar/integer/complex expansion (D127–D132, 2026-10-29; PROGRESS)
+
+This expansion adds 99 candidate exposures while retaining the earlier D124–
+D126 work. The full matrix now has **90 tested, 109 partial and 228 missing**;
+337 pairs still lack complete acceptance. All 427 remain Task 11 scope. The
+new candidates comprise 51 scalar DLL/name pairs, 28 integer/quotient/tag/
+classification/data pairs, and 20 complex construction/component/product
+pairs. Every retained ntdll/msvcrt name is present; UCRT has 175 of 403 names
+present. Export presence and ABI fingerprints are not numerical completion.
+
+Algorithms, before-coding error arguments and primary references are in D127–
+D132 and `tools/math/README.md`. No package, downloaded code or foreign libm
+algorithm/table is introduced. `fixed.rs` extracts the earlier integer
+multiply/divide unchanged; `wide.rs` adds a private normalized 121-bit
+significand and explicit exponent, signed sums, products, division and square
+root. Safe allocation-free no_std kernels use those integers throughout.
+Exponential Taylor reduction uses the independently certified ln2; exp2
+separates integral powers exactly; expm1 uses a direct series near zero.
+Atan reduces to a rapidly convergent odd series; inverse trig uses stable
+atan2/square-root identities; hypot uses extended exact-domain products and
+explicit very unequal operands; cbrt uses independently bounded Newton steps;
+hyperbolic/inverse functions and powers reuse these primitives. D132 records
+analytic signs/bounds for corrections below working precision, including exact
+pow(x,1) and directed subnormal atan2 limits. These are candidates with the
+same <=1 ULP obligation, not an assertion of proven correct final rounding.
+
+The circular implementation preserves D124's public signed 256-bit fraction
+OF pi/2. Its new internal path retains the full reciprocal product and
+normalizes the residual before multiplying by independently certified pi/2.
+It never treats the public fraction as radians. Tiny inputs bypass reduction.
+The 3072-/3328-bit continued-fraction interval certificate in
+`tools/math/circular-certificate.json` supplies two adjacent unimodular
+convergents beyond the finite-input denominator bound. The elementary proof
+in `tools/math/README.md` gives a positive quarter-distance bound greater than
+2^-1086 and reciprocal relative error below 2^-194; ambiguity cannot be
+silently guessed. Independent sin/cos Taylor kernels and extended tan quotient
+follow. The proof closes reducer prerequisites, not the final trig ULP or
+Windows-effect acceptance. Original interval-vector/invariant tests remain.
+
+D130 extends the existing Function/Outcome descriptors with typed integer
+returns and remquo quotient residues. Verified dlopen/dlsym references call
+actual native-precision integer-return functions. Windows long is i32, GNU
+long references are adapted through an independent signed-range check.
+Invalid lrint/llrint returns zero with INVALID per Microsoft's public contract;
+D130 corrects the earlier blanket integer-indefinite wording. Invalid
+lround/llround return policy remains provisional. Remquo compares exact
+residuals and signed low three quotient bits, with guarded four-byte copyout.
+_fpclass, NaN tags, integer abs/div and writable _fltused have nonnumeric
+metrics. The new actual integer-fault intrinsic remains in the permitted
+boundary, with no unsafe in crt. Integer overflow probes initially asserted
+divide-by-zero; the actual runtime reports integer overflow for MIN/-1.
+The corrected probes verify those real exceptions and retain the failed logs;
+this is not a report of Windows execution.
+
+D131 uses the existing bounded Big accumulator for sums of two full products,
+with a single final rounding per component. Norm, complex-complex and complex-
+real products have a 0 ULP target. Representation helpers preserve payloads,
+signaling bits and signed zeros. Microsoft complex is an aggregate, not GNU
+_Complex ABI: explicit 8-/16-byte structures check the float register class
+and double hidden aggregate return, including binary64 MSVC long-double
+variants. The independent Python Fraction stream supplies exact expected
+bits, flags and semantic errors for 100,000 raw + 100,000 stratified tuples
+per operation/precision/variant/mode, common boundaries and special Cartesian
+combinations. Every tuple also checks native-state preservation with clear
+and preexisting sticky flags. Development result: **7,362,372 tuples,
+14,724,744 core calls, all exact 0 ULP**, no effect/error mismatch.
+
+The reference harness now covers 51 scalar bases, native binary32 separately
+from binary64. Exp/inverse/circular/etc gates retain full raw/stratified/domain
+supplementation/boundary budgets in every rounding mode. Existing exact/log
+rows and byte-reproducible generation remain separate. Native reference
+addresses, library/toolchain identities, errno sentinel, flags and witnesses
+are retained; a missing descriptor fails rather than bypassing a comparison.
+No inexact parity is required for nonexact finite transcendental outputs;
+other class/effect mismatches remain failures. Full semantic descriptors for
+all new complex/Windows handler policies and FTZ/DAZ mode matrices are still
+acceptance work, not implied by a numeric pass.
+
+The scalar development run reaches **5 ULP** against glibc cbrt, plus real
+log10/log1p and expm1/class/effect failures. A standalone system-C probe with
+verified dlm addresses reproduces cbrt(1) upward as `3ff0000000000002` while
+the exact mathematical root is 1. The worst retained cbrt witness
+`c06a40c14bca2a8a` differs by five encodings; 180-/220-digit independent
+Decimal Newton diagnostics give candidate residual about +0.850 ULP and
+reference -4.150 ULP. These identify a reference discrepancy, do not change
+or waive the required <=1 ULP gate. Candidate behavior is not biased to a
+known incorrect host result. Raw diagnostics and source commands remain in
+`target/m8b/task11/expansion/` and `tools/math/elementary-{reference-probe.c,witnesses.py}`.
+
+`math_more`, `math_more_aux`, and `math_complex` dynamically check the actual
+DLL adapters with per-exposure raw replay and boundaries, control/x87/old
+flags, separate CRT state, quotient/aggregate returns, invalid output pointers,
+conversion callback mutation, exact representation and real integer SEH.
+Complex arithmetic replay derives its expected fingerprints from the
+independent rational stream; scalar fingerprints remain DUT ABI checks only.
+Targeted complex cases separately assert exact errno/effects and FTZ/DAZ.
+No integration golden was rounded, edited or generated by hand.
+
+Function-specific binary range-transition tuples, per-exposure unmasked-FP/
+handler replay and full FTZ/DAZ matrices remain incomplete beyond the existing
+common Cartesian/generated scalar boundaries and targeted probes. They remain
+acceptance gaps even where normal finite ULP comparisons pass.
+
+Proper Windows execution could not be performed: the user has no environment.
+Private _dexp/_fdexp/_ldexp and normalization mutation/classification/ABI remain
+unguessed and absent. Remaining _o_ signature/replay evidence, invalid integer
+return corners, tag payload identity, complex handler/edge behavior and data
+values remain explicit gaps. Independently implementable work also remains:
+erf/erfc, gamma/Bessel, analytic complex, public state/control/error APIs and
+optional acceleration controls. The lack of Windows does not defer those
+families. Keep Task 11 PROGRESS, IMPLEMENTED=7 and Task 12 untouched.
+
+Final sequential/profile evidence for this expansion is recorded in
+`target/m8b/task11/expansion/final/{validation.jsonl,summary.json}`; the final
+numeric aggregate is `numeric-summary.json`. The 27-command driver records
+24 zero exits, CI exit 1, and whole debug/release reference exits 101 each.
+All seven named math cases pass in both DLL profiles, with debug DLLs restored
+and all 212 tracked golden files unchanged. Workspace tests, guest clippy,
+format/lint/unsafe/binary checks pass. Extra API strict/dependency/instruction
+audits pass; no SSE2-only execution emulator was available.
+All previous D124–D126 logs and execution records remain historical evidence.
+
+Final numeric profile measurements (both debug and release, identical aggregate
+results; raw per-mode witnesses in `expansion/final/numeric-summary.json`):
+
+| Gate | Rows | Tuples per profile | Worst ULP | Bound / class / effect failures |
+| --- | ---: | ---: | ---: | --- |
+| Existing exact | 176 | 72,501,336 | 0 | 0 / 0 / 0 |
+| Logarithms | 32 | 11,358,528 | 2 | 44 / 8 / 4 |
+| Extended scalars | 152 | 74,258,608 | 5 | 388,026 / 41,243 / 1,698 |
+| Remquo | 8 | 5,957,160 | 0 | 0 / 0 / 0 |
+| Integer/category | 40 | 8,034,840 | nonnumeric | exact model passes |
+| Exact complex | 36 | 7,362,372 | 0 | exact bits/flags/error pass |
+
+Tuple totals include the one initial descriptor smoke input per scalar/integer
+row. Complex tuples run with both clear and preexisting native state, giving
+14,724,744 core calls per profile. Across these six gates each profile checks
+179,472,844 tuples; these counts do not establish untested environment/ABI/
+handler acceptance. Logarithms and extended scalar gates each fail; the other
+twelve tests pass in both whole reference suites, which exit 101. CI exits 1
+at the debug gate. Exp, acos, cosh, tanh, asinh, acosh and cos have no numeric
+bound/class/effect mismatch in this matrix, but their other acceptance gaps
+remain and their statuses stay partial. The 388,026 extended bound failures
+are 387,380 cbrt and 646 expm1 comparisons, without any 1-ULP waiver.

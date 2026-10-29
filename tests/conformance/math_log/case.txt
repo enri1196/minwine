@@ -1,0 +1,5 @@
+# D126 dynamic logarithm ABI, per-DLL effects/handlers. Host reference gate is separate.
+exe = math_log.exe
+since = M8
+oracle = no
+timeout-seconds = 180

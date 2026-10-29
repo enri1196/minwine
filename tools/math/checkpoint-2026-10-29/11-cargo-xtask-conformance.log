@@ -1,0 +1,76 @@
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.00s
+corpus-7za: skipped (since M8, implemented up to M7)
+corpus-b3sum: skipped (since M8, implemented up to M7)
+corpus-bat: skipped (since M8, implemented up to M7)
+corpus-busybox: skipped (since M8, implemented up to M7)
+corpus-curl: skipped (since M8, implemented up to M7)
+corpus-fd: skipped (since M8, implemented up to M7)
+corpus-glslang: skipped (since M8, implemented up to M7)
+corpus-gojq: skipped (since M8, implemented up to M7)
+corpus-hexyl: skipped (since M8, implemented up to M7)
+corpus-jq: skipped (since M8, implemented up to M7)
+corpus-lua54: skipped (since M8, implemented up to M7)
+corpus-lz4: skipped (since M8, implemented up to M7)
+corpus-nasm: skipped (since M8, implemented up to M7)
+corpus-ninja: skipped (since M8, implemented up to M7)
+corpus-python: skipped (since M8, implemented up to M7)
+corpus-rg: skipped (since M8, implemented up to M7)
+corpus-sqlite3: skipped (since M8, implemented up to M7)
+corpus-xz: skipped (since M8, implemented up to M7)
+corpus-zstd: skipped (since M8, implemented up to M7)
+crt_hello: skipped (since M8, implemented up to M7)
+crt_selfcheck: skipped (since M8, implemented up to M7)
+crt_strings: skipped (since M8, implemented up to M7)
+hello: ok
+k32_basics: ok
+k32_context: ok
+k32_cxx: ok
+k32_delay: ok
+k32_dllmain: ok
+k32_dyntable: ok
+k32_exitthreads: ok
+k32_failfast_fastfail: ok
+k32_failfast_raise: ok
+k32_failfast_record: ok
+k32_jmp: ok
+k32_locks: ok
+k32_more: ok
+k32_pool: ok
+k32_prodcons: ok
+k32_qpc: ok
+k32_rwx: ok
+k32_seh: ok
+k32_selfcheck: ok
+k32_threadfault: ok
+k32_threads: ok
+k32_tlsthreads: ok
+k32_user32: ok
+k32_veh: ok
+m6_selfcheck: ok
+m7_selfcheck: ok
+m8b_k32: skipped (since M8, implemented up to M7)
+m8b_selfcheck: skipped (since M8, implemented up to M7)
+math_aux: skipped (since M8, implemented up to M7)
+math_complex: skipped (since M8, implemented up to M7)
+math_exact: skipped (since M8, implemented up to M7)
+math_log: skipped (since M8, implemented up to M7)
+math_more: skipped (since M8, implemented up to M7)
+math_more_aux: skipped (since M8, implemented up to M7)
+math_smoke: skipped (since M8, implemented up to M7)
+msvcrt_flush_detach: skipped (since M8, implemented up to M7)
+msvcrt_legacy_float: skipped (since M8, implemented up to M7)
+msvcrt_noflush_amsg: skipped (since M8, implemented up to M7)
+msvcrt_noflush_exit: skipped (since M8, implemented up to M7)
+msvcrt_selfcheck: skipped (since M8, implemented up to M7)
+msvcrt_state: skipped (since M8, implemented up to M7)
+msvcrt_stdio: skipped (since M8, implemented up to M7)
+msvcrt_threads: skipped (since M8, implemented up to M7)
+msvcrt_varargs: skipped (since M8, implemented up to M7)
+ntdll_io: ok
+ntdll_m4: ok
+ntdll_rtl: ok
+ntdll_selfcheck: ok
+ntdll_sync: ok
+null_deref: ok
+prefix_namespace: ok
+teb_peb: ok

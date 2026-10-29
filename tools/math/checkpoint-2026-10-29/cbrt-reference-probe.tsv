@@ -1,0 +1,12 @@
+cbrt 0 3ff0000000000000 3ff0000000000000 20 /usr/lib/libm.so.6
+cbrt 1 3ff0000000000000 3fefffffffffffff 20 /usr/lib/libm.so.6
+cbrt 2 3ff0000000000000 3ff0000000000002 20 /usr/lib/libm.so.6
+cbrt 3 3ff0000000000000 3fefffffffffffff 20 /usr/lib/libm.so.6
+cbrt 0 400bb9d3beb8c86e 3ff83692de79078d 20 /usr/lib/libm.so.6
+cbrt 1 400bb9d3beb8c86e 3ff83692de79078a 20 /usr/lib/libm.so.6
+cbrt 2 400bb9d3beb8c86e 3ff83692de79078c 20 /usr/lib/libm.so.6
+cbrt 3 400bb9d3beb8c86e 3ff83692de790789 20 /usr/lib/libm.so.6
+cbrt 0 c06a40c14bca2a8a c017c6cdd538124d 20 /usr/lib/libm.so.6
+cbrt 1 c06a40c14bca2a8a c017c6cdd538124c 20 /usr/lib/libm.so.6
+cbrt 2 c06a40c14bca2a8a c017c6cdd5381251 20 /usr/lib/libm.so.6
+cbrt 3 c06a40c14bca2a8a c017c6cdd538124d 20 /usr/lib/libm.so.6

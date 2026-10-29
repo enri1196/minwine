@@ -1,0 +1,8 @@
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.00s
+math_aux: ok
+math_complex: ok
+math_exact: ok
+math_log: ok
+math_more: ok
+math_more_aux: ok
+math_smoke: ok

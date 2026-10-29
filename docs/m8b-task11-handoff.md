@@ -1,0 +1,270 @@
+# Prompt for the next agent: continue M8b Task 11
+
+Continue implementation in `/home/enrico/Projects/minwine` on branch
+`m8b-corpus-runner`. This is an incomplete implementation checkpoint, not a
+passing CI checkpoint. Work autonomously on the remaining independent work;
+do not stop to ask whether to continue.
+
+## Verify the checkpoint before editing
+
+The expected checkpoint is the commit that added this handoff. Resolve its
+full SHA with:
+
+```sh
+git log -1 --format=%H -- docs/m8b-task11-handoff.md
+```
+
+Compare it with `git rev-parse HEAD`, verify the branch and inspect tracked and
+untracked changes. The precheckpoint base was
+`bc5a052969c6a4cd4d4ba5659a6e08aa176a34b3`. Preserve any newer user changes;
+never reset the tree to this snapshot. The checkpoint commit includes the
+previously uncommitted D124–D132 work and its documentation, tools and tests.
+The user explicitly authorized that commit. Further commits, pushes and PRs
+are not authorized unless the user asks again.
+
+Tasks 01–10 are DONE. Task 11 is PROGRESS. Keep `IMPLEMENTED = 7` and do not
+start Task 12. No dependency installation or download is authorized.
+
+## Read first
+
+- `claude.md` and any applicable `AGENTS.md` (none were found at this checkpoint).
+- `docs/m8b-implementation-tasks.md`: execution rules, validation contract,
+  Task 10, Task 11 and ALL its execution records, including the final numeric
+  and 27-command validation tables.
+- `docs/decisions.md`: D103, D107, D119, D121–D132. D133 should be next; verify
+  the latest number before allocating any decision.
+- `docs/m8b-math.md` **in full**, and `docs/m8b-progress.md`.
+- Relevant M8 sections of `docs/plan.md`, `docs/abi.md`,
+  `docs/api-coverage.md`, `docs/m8b-corpus-runs.md`, `api/scope.txt`,
+  `api/status.txt`, `api/STATUS.md`, and `api/reference/exports-x64.tsv`.
+- `tools/math/README.md` and `tools/math/checkpoint-2026-10-29/README.md`.
+
+## Critical scope and current coverage
+
+Task 11 owns **all 427 D122 DLL/name pairs**: 403 UCRT, 14 ntdll, 10 msvcrt.
+Do not narrow implementation to corpus imports. Variants/aliases are exposures
+of shared algorithms, not hundreds of distinct algorithms.
+
+Current audited matrix: **90 tested + 109 partial + 228 missing = 427**.
+Thus **337 pairs remain unfinished**. The last expansion added 99 candidate
+exposures (51 scalar, 28 integer/representation/quotient/data, 20 exact complex),
+all partial. The earlier 10 logarithm candidates are also partial. No candidate
+was promoted just because its finite numeric subset or ABI fingerprints pass.
+All 14 retained ntdll and all 10 msvcrt names are present; UCRT has 175/403
+present. Presence is not complete acceptance. Reaudit with:
+
+```sh
+python3 tools/math/inventory.py
+```
+
+The 228 missing pairs at this snapshot partition into 14 native error/gamma/
+Bessel entries, 39 analytic/legacy complex entries, 66 private primitives
+(including variants/aliases), 87 other `_o_` exposures and 22 native state/
+control/error/optional-acceleration entries. Exact names are in the archived
+`remaining.tsv`; current source/status inventory is authoritative.
+
+The user has **no actual Windows testing environment**. Proper Windows checks
+could not be performed. Record that fact; it does not block independent
+implementation. Do not guess private behavior, substitute Wine behavior, or
+promote unverified implementations. Keep each specific evidence gap open.
+Task 11 is substantially incomplete, not merely awaiting Windows checks.
+
+## Existing implementation to extend
+
+Inspect the existing Function/Outcome/Environment/Operations interfaces and
+host/guest tests first. Continue these cores and adapters; do not create a
+parallel framework.
+
+- `crates/crt/src/math/mod.rs`: formats, safe exact arithmetic, Big accumulator,
+  explicit semantic errors/flags, descriptors, conversions and dispatch.
+- `fixed.rs`, `wide.rs`: shared integer multiply/divide and private normalized
+  121-bit significand with explicit exponent, signed sums/products/division/
+  square root. No production floating arithmetic or host-libm path.
+- D124 `reduction.rs`/`reduction_constants.rs`: original `reduce_pi_2` returns
+  a signed **256-bit fraction OF pi/2, not radians**. 4,980 independent interval
+  vectors and 800,000 seeded invariants/profile are prerequisite evidence.
+- D129 adds an internal full-product normalized residual and radian conversion,
+  plus independent circular kernels in `circular.rs`. Continued-fraction and
+  interval certificates address global cancellation/ambiguity prerequisites
+  (relative reciprocal error below 2^-194). The original public reducer output
+  is preserved. These proofs alone do not establish final trig accuracy.
+- D125 exact auxiliary exports: scalbn[f], scalbln[f], _scalb[f], logb[f],
+  _logb[f], _chgsign[f], _finite[f], _isnan[f]. Windows long exponent is i32;
+  explicit Pole maps to _SING/ERANGE. Remaining `_o_` ABI evidence stays open.
+- D126 `logarithm.rs`/generated constants: log/log2/log10/log1p with exact 1+x
+  formation and explicit Windows log1p subnormal identity policy.
+- D127–D129 `exponential.rs`, `elementary.rs`, `circular.rs`: exp/exp2/expm1,
+  inverse trig, atan2, cbrt/hypot, hyperbolic/inverse functions, pow, sin/cos/tan.
+  Constants/certificates/boundaries are independently generated under tools.
+- D130 `integer.rs`: typed i32/i64 return conversions, ilogb, lrint/llrint,
+  lround/llround, remquo signed quotient modulo eight, FPclass, NaN tag policy,
+  integer abs/div, compiler marker. Invalid lrint/llrint return zero+INVALID
+  per Microsoft docs, correcting D122's earlier blanket integer-indefinite
+  wording. Invalid lround/llround returns remain provisional. Real divide
+  faults live only in the permitted `guest-common/intrinsics.rs` boundary.
+- D131 `complex.rs`: exact construction/components/conjugation/projection,
+  norm and complex/complex-real products using exact two-product sums and one
+  final component rounding. DLL boundaries use Microsoft 8-/16-byte aggregates,
+  not GNU _Complex ABI. MSVC long double and _Lcomplex components are binary64.
+  Python Fraction supplies independent exact arithmetic references. This does
+  not implement analytic complex families or resolve Windows edge/handler ABI.
+- D132 explicitly handles directed tiny analytic corrections that disappear
+  in fixed working precision, exact pow(x,1), and tiny atan2 exact-binary ratios.
+  Do not regress these to match a known incorrect host result.
+- Existing reference harness: `crates/sys/src/math_reference.rs` and
+  `crates/crt/tests/math_reference.rs`, currently 51 scalar bases, separate
+  exact/logarithm/extended/remquo/integer/complex gates and exact-bit replay.
+- Existing DLL state/error/handler adapters:
+  `guest-dlls/{guest-common,ucrtbase,ntdll,msvcrt}/src/math.rs`.
+  Preserve independent CRT errno/doserrno/handlers and import-free ntdll.
+- Guest cases: `math_exact`, `math_smoke`, `math_aux`, `math_log`, `math_more`,
+  `math_more_aux`, `math_complex`. Headers distinguish DUT scalar ABI
+  fingerprints from independent Fraction-derived complex expected outputs.
+
+## Remaining implementation and evidence work
+
+Continue dependency order using shared primitives: finish exp/log acceptance;
+trig/inverse and powers; hyperbolic/cbrt/hypot acceptance; error/gamma/Bessel;
+analytic complex; remaining exact/private/state/control/error/data functions;
+all retained type variants and aliases. Missing independent families are still
+Task 11 work. Do not stop after only a convenient small subset.
+
+Record each family's algorithm, provenance, precision and error budget in a
+new decision **before coding**. Independently derive constants/coefficients;
+preserve formulas, inputs, precision, commands, outputs and primary citations
+under `tools/`. No copying Wine, ReactOS, musl, glibc or fdlibm algorithms/tables.
+No package without a decision; downloads/installations need authorization.
+
+Private `_dexp`/`_fdexp`/`_ldexp` and normalization mutation/classification/ABI
+research specifically require actual Windows evidence and remain absent.
+Do not confuse private `_ldexp` with public standard `ldexp`. Unverified `_o_`
+signatures cannot be inferred from their prefix. Additional explicit gaps:
+invalid lround/llround returns, NaN tag payload identity, _fltused value,
+complex corner/handler policies and private variants. Keep their statuses honest.
+
+Complete function-specific binary thresholds (notably hypot overflow and pow
+range transitions) beyond generic common Cartesian/generated scalar boundaries.
+Full FTZ/DAZ matrices, independent semantic-error descriptors and per-exposure
+handler/unmasked-FP replay remain incomplete for new candidates. Passing a
+normal finite ULP matrix or a targeted probe does not clear these criteria.
+
+## Accuracy and reference contract
+
+Follow `docs/m8b-math.md` completely. Exact functions require **0 ULP**;
+approximate functions **<=1 ULP**, with no Bessel exception. Per base/precision/
+relevant mode use **100,000 raw PLUS 100,000 stratified tuples**, domain-valid
+supplementation and all specified targeted boundaries. Each alias/exposure
+needs >=100,000 tuples per relevant mode plus boundaries.
+
+Fixed SplitMix64 seeds:
+
+- binary64: `4d38425f4d415448`
+- binary32: `4d38425f46333221`
+- boundaries: `424f554e44415259`
+- state/ABI: `454e565f41424921`
+
+Check signed zeros, NaNs, infinities, subnormals, secondary outputs, flags,
+errors, handlers and state separately; retain maximum and first-failure
+witnesses and replay. D123 references must use verified dlopen/dlsym libm
+addresses, fail on missing symbols and record library/toolchain identity.
+Use native precision, including typed integer returns. Future analytic complex
+references need a native-precision C shim; do not pass Microsoft aggregates
+to GNU complex function pointers or treat polynomial models as analytic refs.
+
+Do not loosen the gate, skip modes/inputs, add exemptions or deliberately bias
+a kernel to match a demonstrated reference error. Existing glibc disagreements
+are diagnostic evidence, not passing acceptance or grounds to promote status.
+
+## Last completed validation: known failures, not a passing checkpoint
+
+Fresh local evidence: `target/m8b/task11/expansion/final/`; a compact portable
+copy of raw logs, reports, metadata, drivers and checksums is committed under
+`tools/math/checkpoint-2026-10-29/`. Earlier local evidence remains under
+`target/m8b/task11/{auxiliary,logarithms}/` and the Task 11 root. Do not overwrite
+historical evidence. Use a NEW directory for every further run. Archived
+scripts are records: copy/adapt their output directory before running them.
+
+The 27-command sequential driver: **24 exit 0**; **CI exits 1**;
+whole debug and release reference suites **exit 101 each**. Both profiles have
+12 passing tests and two failing tests: `logarithms_against_glibc` and
+`extended_math_against_glibc`. Numeric aggregate results agree between profiles:
+
+| Gate | Rows | Tuples/profile | Worst ULP | Bound / class / effect failures |
+| --- | ---: | ---: | ---: | --- |
+| Existing exact | 176 | 72,501,336 | 0 | 0 / 0 / 0 |
+| Logarithms | 32 | 11,358,528 | 2 | 44 / 8 / 4 |
+| Extended scalar | 152 | 74,258,608 | 5 | 388,026 / 41,243 / 1,698 |
+| Remquo | 8 | 5,957,160 | 0 | 0 / 0 / 0 |
+| Integer/category | 40 | 8,034,840 | nonnumeric | exact model passes |
+| Exact complex | 36 | 7,362,372 | 0 | exact bits/flags/error pass |
+
+Total 179,472,844 tuples/profile. Complex runs both clear/sticky snapshots:
+14,724,744 core calls/profile. Extended bound failures are 387,380 cbrt and
+646 expm1 comparisons. Logs have 39 log10 and five log1p bound failures.
+Detailed mode-specific class/effect witnesses remain in the TSVs/raw logs.
+Exp, acos, cosh, tanh, asinh, acosh and cos have no numeric bound/class/effect
+failure in this matrix; other acceptance obligations still keep them partial.
+
+Independent standalone C and 180-/220-digit Decimal probes diagnose reference
+errors, e.g. glibc upward cbrt(1) returns 1+2 ULP. Worst retained cbrt input
+`c06a40c14bca2a8a`: candidate `c017c6cdd538124c`, reference `c017c6cdd5381251`;
+independent residuals about +0.850 vs -4.150 real ULP. D126 has independent
+log10/log1p witnesses too. These diagnostics do NOT waive the native gate.
+
+All seven named math guest cases passed with debug AND release DLLs. Workspace
+tests, host/guest clippy, fmt, generators, API strict/freshness, lint/unsafe/
+binary checks passed. Static release DLL audits found no AVX/FMA, SSE4-rounding,
+POPCNT/LZCNT/TZCNT; no SSE2-only execution emulator was available. Production
+crt has no normal dependencies; ntdll has no host math dependency. Debug DLLs
+were restored and verified against `target/guest/system32/`. All 212 existing
+tracked oracle golden files are byte-identical. No oracle capture was made.
+
+Development failures are retained too: wrong typed integer-return reference
+register, initial complex harness compile errors, and integer-overflow probes
+that initially expected divide-by-zero. Real IDIV MIN/-1 yields runtime status
+c0000095; zero divisor c0000094. Corrected probes pass. These are Minwine
+runtime results, not actual Windows observations.
+
+## Required validation after further implementation
+
+Run the full contract sequentially, bounded, recording actual exits/failures:
+
+```sh
+timeout 600s cargo xtask guest-dlls
+timeout 120s cargo xtask check-guest-binaries
+timeout 600s cargo xtask guest-progs
+timeout 1800s cargo xtask conformance
+timeout 300s cargo xtask conformance crt_hello crt_selfcheck crt_strings
+timeout 1800s cargo xtask ci
+```
+
+Also explicitly run every new M8 case while IMPLEMENTED=7, including all seven
+named math cases above; run whole debug/release references with
+`cargo test -p crt [--release] --features math-reference --test math_reference
+-- --test-threads=1` under bounded timeouts, appropriate guest profiles, fmt,
+workspace tests, guest clippy, check-lints and check-guest-unsafe. Preserve raw
+reports/witnesses and restore debug DLLs afterward. Generate any rounded
+integration goldens ONLY with `cargo xtask oracle`; preserve existing golden
+bytes. Update exports/status honestly, regenerate `api/STATUS.md` via xtask,
+and update Task 11's execution record, decisions, math design/results/progress.
+
+Keep crt safe, allocation-free and no_std. No production sys/host-libm/std-math
+path. Preserve unsafe restrictions, separate DLL state and import-free ntdll.
+MSVC long double is binary64. SSE2 baseline; optional acceleration requires
+CPU AND OS checks and a fallback.
+
+## Use Codegraph
+
+Discover `codegraph_*` tools with projectPath `/home/enrico/Projects/minwine`.
+Start with context and one focused explore; continue named searches, trace,
+relationships and impact before shared-interface changes. Last session exposed
+only context/explore/search/node/trace; dedicated impact/callers/callees/status
+were unavailable. Indexing worked, with some pending-sync banners and absent/
+incorrectly resolved qualified-call edges. Report unavailable tools/indexes;
+use narrow source fallbacks for missing/stale details. Shell is appropriate
+for documentation, Git and validation. No parallel agents are required.
+
+Finish by reporting current coverage, decisions, worst ULP, actual validation
+exits, precise remaining independent work and specific Windows evidence gaps.
+Keep Task 11 PROGRESS until ALL criteria pass; never call this a Windows-only
+blocker or advance to Task 12. Leave further changes uncommitted.

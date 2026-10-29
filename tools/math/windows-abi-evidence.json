@@ -1,0 +1,26 @@
+{
+  "compiler": "clang version 23.1.3 (https://github.com/llvm/llvm-project.git 0d261d1ca552c95a8f007e061c787ac7132fbcbc)\nTarget: x86_64-w64-windows-gnu\nThread model: posix\nInstalledDir: /home/enrico/.local/opt/llvm-mingw-20261006-ucrt-ubuntu-22.04-x86_64/bin\nConfiguration file: /home/enrico/.local/opt/llvm-mingw-20261006-ucrt-ubuntu-22.04-x86_64/bin/x86_64-w64-windows-gnu.cfg\n",
+  "files": {
+    "math.h": {
+      "path": "/home/enrico/.local/opt/llvm-mingw-20261006-ucrt-ubuntu-22.04-x86_64/generic-w64-mingw32/include/math.h",
+      "sha256": "79b7d1865c619e828553a64de72a5dd33ecd95d91b0c29d761b9ba2c6aceaf01"
+    },
+    "float.h": {
+      "path": "/home/enrico/.local/opt/llvm-mingw-20261006-ucrt-ubuntu-22.04-x86_64/generic-w64-mingw32/include/float.h",
+      "sha256": "f5f17e9222103b9ae0a3be563793ad9db573ee74c44801a78020a280d98de958"
+    },
+    "fenv.h": {
+      "path": "/home/enrico/.local/opt/llvm-mingw-20261006-ucrt-ubuntu-22.04-x86_64/generic-w64-mingw32/include/fenv.h",
+      "sha256": "0b3c88ce44c93c70104181b4ef706206065f4fa1677d63d787c421522effa76a"
+    },
+    "complex.h": {
+      "path": "/home/enrico/.local/opt/llvm-mingw-20261006-ucrt-ubuntu-22.04-x86_64/generic-w64-mingw32/include/complex.h",
+      "sha256": "fe3c482e54748755ff4da2ee9fcfe00f1a8c989716300ede1f748013a4e20e4f"
+    }
+  },
+  "limitations": [
+    "Installed MinGW public Windows-target declarations and layout constants, not actual Windows execution.",
+    "MSVC long double is binary64; MinGW long double typedef is not used for Microsoft aggregate wrappers.",
+    "No private normalization or _dexp ABI is inferred from these headers."
+  ]
+}

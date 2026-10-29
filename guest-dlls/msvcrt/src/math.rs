@@ -6,7 +6,7 @@ use guest_common::{intrinsics, ptr};
 fn run(format: Format, function: Function, args: [u64; 3], exponent: i32, name: &[u8]) -> u64 {
     let mut out = guest_common::math::evaluate(format, function, args, exponent);
     // Microsoft documents a domain report for sqrt of a quiet NaN too.
-    if function == Function::Sqrt && format.is_nan(args[0]) {
+    if matches!(function, Function::Sqrt | Function::Log10) && format.is_nan(args[0]) {
         out.error = Error::Domain;
     }
     if out.error != Error::None {
@@ -68,4 +68,39 @@ pub extern "C" fn frexp(x: f64, output: u64) -> f64 {
 #[unsafe(no_mangle)]
 pub extern "C" fn ldexp(x: f64, exponent: i32) -> f64 {
     f64::from_bits(run(Format::Binary64, Function::Ldexp, [x.to_bits(), 0, 0], exponent, b"ldexp\0"))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn log10(x: f64) -> f64 {
+    f64::from_bits(run(Format::Binary64, Function::Log10, [x.to_bits(), 0, 0], 0, b"log10\0"))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn asin(x: f64) -> f64 {
+    f64::from_bits(run(Format::Binary64, Function::Asin, [x.to_bits(), 0, 0], 0, b"asin\0"))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn acos(x: f64) -> f64 {
+    f64::from_bits(run(Format::Binary64, Function::Acos, [x.to_bits(), 0, 0], 0, b"acos\0"))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cosh(x: f64) -> f64 {
+    f64::from_bits(run(Format::Binary64, Function::Cosh, [x.to_bits(), 0, 0], 0, b"cosh\0"))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sinh(x: f64) -> f64 {
+    f64::from_bits(run(Format::Binary64, Function::Sinh, [x.to_bits(), 0, 0], 0, b"sinh\0"))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn tan(x: f64) -> f64 {
+    f64::from_bits(run(Format::Binary64, Function::Tan, [x.to_bits(), 0, 0], 0, b"tan\0"))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn tanh(x: f64) -> f64 {
+    f64::from_bits(run(Format::Binary64, Function::Tanh, [x.to_bits(), 0, 0], 0, b"tanh\0"))
 }

@@ -252,3 +252,21 @@ pub fn publish(flags: u32) {
     }
     core::hint::black_box(left);
 }
+
+/// C integer division's undefined zero/overflow domain raises the actual x86
+/// divide exception at the permitted instruction boundary (D130).
+pub fn integer_divide_fault(numerator: i64, denominator: i64, wide: bool) -> ! {
+    if wide {
+        // SAFETY: reached only for zero divisor or MIN/-1, both of which
+        // architecturally raise #DE. No memory operands. UD2 forbids return
+        // even if a guest exception handler repairs and resumes the division.
+        unsafe {
+            core::arch::asm!("cqo","idiv rcx","ud2",in("rax") numerator,in("rcx") denominator,options(noreturn,nostack))
+        };
+    } else {
+        // SAFETY: same conditions at the 32-bit Windows int/long width.
+        unsafe {
+            core::arch::asm!("cdq","idiv ecx","ud2",in("eax") numerator as i32,in("ecx") denominator as i32,options(noreturn,nostack))
+        };
+    }
+}

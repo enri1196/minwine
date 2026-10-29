@@ -1,0 +1,8 @@
+ntdll v0.0.0 (/home/enrico/Projects/minwine/guest-dlls/ntdll)
+├── crt v0.0.0 (/home/enrico/Projects/minwine/crates/crt)
+├── guest-common v0.0.0 (/home/enrico/Projects/minwine/guest-dlls/guest-common)
+│   ├── crt v0.0.0 (/home/enrico/Projects/minwine/crates/crt)
+│   └── nt-types v0.0.0 (/home/enrico/Projects/minwine/crates/nt-types)
+├── nt-types v0.0.0 (/home/enrico/Projects/minwine/crates/nt-types)
+└── rtl v0.0.0 (/home/enrico/Projects/minwine/crates/rtl)
+    └── nt-types v0.0.0 (/home/enrico/Projects/minwine/crates/nt-types)

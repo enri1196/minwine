@@ -1,0 +1,14 @@
+{
+  "ntdll": {
+    "debug_sha256": "d0c8acd9e7ce7e73c74ba70df4b1ef7fd476fdfed98eb49590a6e02ecdf4d340",
+    "installed_sha256": "d0c8acd9e7ce7e73c74ba70df4b1ef7fd476fdfed98eb49590a6e02ecdf4d340"
+  },
+  "ucrtbase": {
+    "debug_sha256": "3b6d9cd3da3cb5697253a70d58024c9edcc2647624585d1436bca82834e07c6c",
+    "installed_sha256": "3b6d9cd3da3cb5697253a70d58024c9edcc2647624585d1436bca82834e07c6c"
+  },
+  "msvcrt": {
+    "debug_sha256": "c45e146d6e0dfdbabb712527c2069af5e2311e59733e69e68b30524b39e35a59",
+    "installed_sha256": "c45e146d6e0dfdbabb712527c2069af5e2311e59733e69e68b30524b39e35a59"
+  }
+}

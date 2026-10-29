@@ -9,12 +9,12 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | DLL | total | tested | implemented | partial | stub | missing | unplanned | % tested |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | api-ms-win-core-* | 1671 | 413 | 102 | 37 | 4 | 1115 | 0 | 24.7% |
-| api-ms-win-crt-* | 2383 | 130 | 129 | 30 | 0 | 2094 | 0 | 5.5% |
+| api-ms-win-crt-* | 2383 | 146 | 129 | 122 | 0 | 1986 | 0 | 6.1% |
 | kernel32.dll | 1669 | 441 | 117 | 35 | 4 | 1072 | 0 | 26.4% |
-| ntdll.dll | 2522 | 367 | 28 | 49 | 0 | 2078 | 0 | 14.6% |
-| ucrtbase.dll | 2387 | 130 | 129 | 30 | 0 | 2098 | 0 | 5.4% |
+| ntdll.dll | 2522 | 367 | 28 | 59 | 0 | 2068 | 0 | 14.6% |
+| ucrtbase.dll | 2387 | 146 | 129 | 122 | 0 | 1990 | 0 | 6.1% |
 | vcruntime140.dll | 71 | 0 | 0 | 0 | 0 | 71 | 0 | 0.0% |
-| **total** | 10703 | 1481 | 505 | 181 | 8 | 8528 | 0 | 13.8% |
+| **total** | 10703 | 1513 | 505 | 375 | 8 | 8302 | 0 | 14.1% |
 
 ### Core tier by target milestone
 
@@ -28,7 +28,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | M5 | 0 | 0 | 0 | 0 | 0 | 0 |
 | M6 | 396 | 376 | 0 | 20 | 0 | 0 |
 | M7 | 151 | 68 | 35 | 48 | 0 | 0 |
-| M8 | 5400 | 268 | 256 | 64 | 0 | 4812 |
+| M8 | 5400 | 300 | 256 | 258 | 0 | 4586 |
 | M9 | 0 | 0 | 0 | 0 | 0 | 0 |
 | M10 | 0 | 0 | 0 | 0 | 0 | 0 |
 | M11 | 0 | 0 | 0 | 0 | 0 | 0 |
@@ -59,7 +59,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | api-ms-win-shell-* | 3 | 0 | 0 | 0 | 0 | 3 | 0 | 0.0% |
 | bcrypt.dll | 64 | 0 | 0 | 0 | 0 | 64 | 0 | 0.0% |
 | gdi32.dll | 971 | 0 | 0 | 0 | 0 | 971 | 0 | 0.0% |
-| msvcrt.dll | 1254 | 86 | 4 | 14 | 0 | 1150 | 0 | 6.9% |
+| msvcrt.dll | 1254 | 86 | 4 | 21 | 0 | 1143 | 0 | 6.9% |
 | ole32.dll | 530 | 0 | 0 | 0 | 0 | 530 | 0 | 0.0% |
 | oleaut32.dll | 412 | 0 | 0 | 0 | 0 | 412 | 0 | 0.0% |
 | shell32.dll | 386 | 0 | 0 | 0 | 0 | 386 | 0 | 0.0% |
@@ -67,14 +67,14 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | user32.dll | 981 | 0 | 0 | 0 | 0 | 981 | 0 | 0.0% |
 | version.dll | 19 | 0 | 0 | 0 | 0 | 19 | 0 | 0.0% |
 | ws2_32.dll | 197 | 0 | 0 | 0 | 0 | 197 | 0 | 0.0% |
-| **total** | 7393 | 86 | 4 | 14 | 0 | 7289 | 0 | 1.2% |
+| **total** | 7393 | 86 | 4 | 21 | 0 | 7282 | 0 | 1.2% |
 
 ### Later tier by target milestone
 
 | target | planned | tested | implemented | partial | stub | missing |
 |---|---:|---:|---:|---:|---:|---:|
 | M8 | 104 | 86 | 4 | 14 | 0 | 0 |
-| later | 7289 | 0 | 0 | 0 | 0 | 7289 |
+| later | 7289 | 0 | 0 | 7 | 0 | 7282 |
 
 ## Out of scope
 

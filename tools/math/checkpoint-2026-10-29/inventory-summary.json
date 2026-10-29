@@ -1,0 +1,13 @@
+{
+  "scope": 427,
+  "tested": 90,
+  "partial": 109,
+  "missing": 228,
+  "missing_groups": {
+    "other _o_ exposures": 87,
+    "error/gamma/Bessel": 14,
+    "private primitives": 66,
+    "analytic complex": 39,
+    "state/control/error/acceleration": 22
+  }
+}

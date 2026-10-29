@@ -1,0 +1,428 @@
+dll	name	family	contract	kind	status
+ucrtbase.dll	acos	acos	A	code	partial
+ucrtbase.dll	acosf	acos	A	code	partial
+ucrtbase.dll	_o_acos	acos	A	code	missing
+ucrtbase.dll	_o_acosf	acos	A	code	missing
+msvcrt.dll	acos	acos	A	code	partial
+ucrtbase.dll	acosh	acosh	A	code	partial
+ucrtbase.dll	acoshf	acosh	A	code	partial
+ucrtbase.dll	_o_acosh	acosh	A	code	missing
+ucrtbase.dll	_o_acoshf	acosh	A	code	missing
+ucrtbase.dll	asin	asin	A	code	partial
+ucrtbase.dll	asinf	asin	A	code	partial
+ucrtbase.dll	_o_asin	asin	A	code	missing
+ucrtbase.dll	_o_asinf	asin	A	code	missing
+msvcrt.dll	asin	asin	A	code	partial
+ucrtbase.dll	asinh	asinh	A	code	partial
+ucrtbase.dll	asinhf	asinh	A	code	partial
+ucrtbase.dll	_o_asinh	asinh	A	code	missing
+ucrtbase.dll	_o_asinhf	asinh	A	code	missing
+ucrtbase.dll	atan	atan	A	code	partial
+ucrtbase.dll	atanf	atan	A	code	partial
+ucrtbase.dll	_o_atan	atan	A	code	missing
+ucrtbase.dll	_o_atanf	atan	A	code	missing
+ntdll.dll	atan	atan	A	data	partial
+ucrtbase.dll	atan2	atan2	A	code	partial
+ucrtbase.dll	atan2f	atan2	A	code	partial
+ucrtbase.dll	_o_atan2	atan2	A	code	missing
+ucrtbase.dll	_o_atan2f	atan2	A	code	missing
+ntdll.dll	atan2	atan2	A	code	partial
+ucrtbase.dll	atanh	atanh	A	code	partial
+ucrtbase.dll	atanhf	atanh	A	code	partial
+ucrtbase.dll	_o_atanh	atanh	A	code	missing
+ucrtbase.dll	_o_atanhf	atanh	A	code	missing
+ucrtbase.dll	cbrt	cbrt	A	code	partial
+ucrtbase.dll	cbrtf	cbrt	A	code	partial
+ucrtbase.dll	_o_cbrt	cbrt	A	code	missing
+ucrtbase.dll	_o_cbrtf	cbrt	A	code	missing
+ucrtbase.dll	ceil	ceil	E	code	tested
+ucrtbase.dll	ceilf	ceil	E	code	tested
+ucrtbase.dll	_o_ceil	ceil	E	code	tested
+ucrtbase.dll	_o_ceilf	ceil	E	code	tested
+ntdll.dll	ceil	ceil	E	code	tested
+ucrtbase.dll	copysign	copysign	E	code	tested
+ucrtbase.dll	copysignf	copysign	E	code	tested
+ucrtbase.dll	cos	cos	A	code	partial
+ucrtbase.dll	cosf	cos	A	code	partial
+ucrtbase.dll	_o_cos	cos	A	code	missing
+ucrtbase.dll	_o_cosf	cos	A	code	missing
+ntdll.dll	cos	cos	A	data	partial
+ucrtbase.dll	cosh	cosh	A	code	partial
+ucrtbase.dll	coshf	cosh	A	code	partial
+ucrtbase.dll	_o_cosh	cosh	A	code	missing
+ucrtbase.dll	_o_coshf	cosh	A	code	missing
+msvcrt.dll	cosh	cosh	A	code	partial
+ucrtbase.dll	erf	erf	A	code	missing
+ucrtbase.dll	erff	erf	A	code	missing
+ucrtbase.dll	_o_erf	erf	A	code	missing
+ucrtbase.dll	_o_erff	erf	A	code	missing
+ucrtbase.dll	erfc	erfc	A	code	missing
+ucrtbase.dll	erfcf	erfc	A	code	missing
+ucrtbase.dll	_o_erfc	erfc	A	code	missing
+ucrtbase.dll	_o_erfcf	erfc	A	code	missing
+ucrtbase.dll	exp	exp	A	code	partial
+ucrtbase.dll	expf	exp	A	code	partial
+ucrtbase.dll	_o_exp	exp	A	code	missing
+ucrtbase.dll	_o_expf	exp	A	code	missing
+ucrtbase.dll	exp2	exp2	A	code	partial
+ucrtbase.dll	exp2f	exp2	A	code	partial
+ucrtbase.dll	_o_exp2	exp2	A	code	missing
+ucrtbase.dll	_o_exp2f	exp2	A	code	missing
+ucrtbase.dll	expm1	expm1	A	code	partial
+ucrtbase.dll	expm1f	expm1	A	code	partial
+ucrtbase.dll	fabs	fabs	E	code	tested
+ucrtbase.dll	_o_fabs	fabs	E	code	tested
+ntdll.dll	fabs	fabs	E	data	tested
+ucrtbase.dll	fdim	fdim	E	code	tested
+ucrtbase.dll	fdimf	fdim	E	code	tested
+ucrtbase.dll	floor	floor	E	code	tested
+ucrtbase.dll	floorf	floor	E	code	tested
+ucrtbase.dll	_o_floor	floor	E	code	tested
+ucrtbase.dll	_o_floorf	floor	E	code	tested
+ntdll.dll	floor	floor	E	data	tested
+ucrtbase.dll	fma	fma	E	code	tested
+ucrtbase.dll	fmaf	fma	E	code	tested
+ucrtbase.dll	_o_fma	fma	E	code	tested
+ucrtbase.dll	_o_fmaf	fma	E	code	tested
+ucrtbase.dll	fmax	fmax	E	code	tested
+ucrtbase.dll	fmaxf	fmax	E	code	tested
+ucrtbase.dll	fmin	fmin	E	code	tested
+ucrtbase.dll	fminf	fmin	E	code	tested
+ucrtbase.dll	fmod	fmod	E	code	tested
+ucrtbase.dll	fmodf	fmod	E	code	tested
+ucrtbase.dll	_o_fmod	fmod	E	code	tested
+ucrtbase.dll	_o_fmodf	fmod	E	code	tested
+ucrtbase.dll	frexp	frexp	E	code	tested
+ucrtbase.dll	_o_frexp	frexp	E	code	tested
+msvcrt.dll	frexp	frexp	E	data	tested
+ucrtbase.dll	hypot	hypot	A	code	partial
+ucrtbase.dll	_o_hypot	hypot	A	code	missing
+ucrtbase.dll	ilogb	ilogb	E	code	partial
+ucrtbase.dll	ilogbf	ilogb	E	code	partial
+ucrtbase.dll	ldexp	ldexp	E	code	tested
+ucrtbase.dll	_o_ldexp	ldexp	E	code	tested
+msvcrt.dll	ldexp	ldexp	E	data	tested
+ucrtbase.dll	lgamma	lgamma	A	data	missing
+ucrtbase.dll	lgammaf	lgamma	A	data	missing
+ucrtbase.dll	_o_lgamma	lgamma	A	code	missing
+ucrtbase.dll	_o_lgammaf	lgamma	A	code	missing
+ucrtbase.dll	llrint	llrint	E	code	partial
+ucrtbase.dll	llrintf	llrint	E	code	partial
+ucrtbase.dll	_o_llrint	llrint	E	code	missing
+ucrtbase.dll	_o_llrintf	llrint	E	code	missing
+ucrtbase.dll	llround	llround	E	code	partial
+ucrtbase.dll	llroundf	llround	E	code	partial
+ucrtbase.dll	_o_llround	llround	E	code	missing
+ucrtbase.dll	_o_llroundf	llround	E	code	missing
+ucrtbase.dll	log	log	A	code	partial
+ucrtbase.dll	logf	log	A	code	partial
+ucrtbase.dll	_o_log	log	A	code	missing
+ucrtbase.dll	_o_logf	log	A	code	missing
+ntdll.dll	log	log	A	code	partial
+ucrtbase.dll	log10	log10	A	code	partial
+ucrtbase.dll	log10f	log10	A	code	partial
+ucrtbase.dll	_o_log10	log10	A	code	missing
+ucrtbase.dll	_o_log10f	log10	A	code	missing
+msvcrt.dll	log10	log10	A	code	partial
+ucrtbase.dll	log1p	log1p	A	code	partial
+ucrtbase.dll	log1pf	log1p	A	code	partial
+ucrtbase.dll	_o_log1p	log1p	A	code	missing
+ucrtbase.dll	_o_log1pf	log1p	A	code	missing
+ucrtbase.dll	log2	log2	A	code	partial
+ucrtbase.dll	log2f	log2	A	code	partial
+ucrtbase.dll	_o_log2	log2	A	code	missing
+ucrtbase.dll	_o_log2f	log2	A	code	missing
+ucrtbase.dll	logb	logb	E	code	tested
+ucrtbase.dll	logbf	logb	E	code	tested
+ucrtbase.dll	_o_logb	logb	E	code	missing
+ucrtbase.dll	_o_logbf	logb	E	code	missing
+ucrtbase.dll	lrint	lrint	E	code	partial
+ucrtbase.dll	lrintf	lrint	E	code	partial
+ucrtbase.dll	_o_lrint	lrint	E	code	missing
+ucrtbase.dll	_o_lrintf	lrint	E	code	missing
+ucrtbase.dll	lround	lround	E	code	partial
+ucrtbase.dll	lroundf	lround	E	code	partial
+ucrtbase.dll	_o_lround	lround	E	code	missing
+ucrtbase.dll	_o_lroundf	lround	E	code	missing
+ucrtbase.dll	modf	modf	E	code	tested
+ucrtbase.dll	modff	modf	E	code	tested
+ucrtbase.dll	_o_modf	modf	E	code	tested
+ucrtbase.dll	_o_modff	modf	E	code	tested
+ucrtbase.dll	nan	nan	S	code	partial
+ucrtbase.dll	nanf	nan	S	code	partial
+ucrtbase.dll	_o_nan	nan	S	code	missing
+ucrtbase.dll	_o_nanf	nan	S	code	missing
+ucrtbase.dll	nearbyint	nearbyint	E	code	tested
+ucrtbase.dll	nearbyintf	nearbyint	E	code	tested
+ucrtbase.dll	_o_nearbyint	nearbyint	E	code	tested
+ucrtbase.dll	_o_nearbyintf	nearbyint	E	code	tested
+ucrtbase.dll	nextafter	nextafter	E	code	tested
+ucrtbase.dll	nextafterf	nextafter	E	code	tested
+ucrtbase.dll	_o_nextafter	nextafter	E	code	tested
+ucrtbase.dll	_o_nextafterf	nextafter	E	code	tested
+ucrtbase.dll	pow	pow	A	code	partial
+ucrtbase.dll	powf	pow	A	code	partial
+ucrtbase.dll	_o_pow	pow	A	code	missing
+ucrtbase.dll	_o_powf	pow	A	code	missing
+ntdll.dll	pow	pow	A	code	partial
+ucrtbase.dll	remainder	remainder	E	code	tested
+ucrtbase.dll	remainderf	remainder	E	code	tested
+ucrtbase.dll	_o_remainder	remainder	E	code	tested
+ucrtbase.dll	_o_remainderf	remainder	E	code	tested
+ucrtbase.dll	remquo	remquo	E	code	partial
+ucrtbase.dll	remquof	remquo	E	code	partial
+ucrtbase.dll	_o_remquo	remquo	E	code	missing
+ucrtbase.dll	_o_remquof	remquo	E	code	missing
+ucrtbase.dll	rint	rint	E	code	tested
+ucrtbase.dll	rintf	rint	E	code	tested
+ucrtbase.dll	_o_rint	rint	E	code	tested
+ucrtbase.dll	_o_rintf	rint	E	code	tested
+ucrtbase.dll	round	round	E	code	tested
+ucrtbase.dll	roundf	round	E	code	tested
+ucrtbase.dll	_o_round	round	E	code	tested
+ucrtbase.dll	_o_roundf	round	E	code	tested
+ucrtbase.dll	scalbln	scalbln	E	code	tested
+ucrtbase.dll	scalblnf	scalbln	E	code	tested
+ucrtbase.dll	_o_scalbln	scalbln	E	code	missing
+ucrtbase.dll	_o_scalblnf	scalbln	E	code	missing
+ucrtbase.dll	scalbn	scalbn	E	code	tested
+ucrtbase.dll	scalbnf	scalbn	E	code	tested
+ucrtbase.dll	_o_scalbn	scalbn	E	code	missing
+ucrtbase.dll	_o_scalbnf	scalbn	E	code	missing
+ucrtbase.dll	sin	sin	A	code	partial
+ucrtbase.dll	sinf	sin	A	code	partial
+ucrtbase.dll	_o_sin	sin	A	code	missing
+ucrtbase.dll	_o_sinf	sin	A	code	missing
+ntdll.dll	sin	sin	A	code	partial
+ucrtbase.dll	sinh	sinh	A	code	partial
+ucrtbase.dll	sinhf	sinh	A	code	partial
+ucrtbase.dll	_o_sinh	sinh	A	code	missing
+ucrtbase.dll	_o_sinhf	sinh	A	code	missing
+msvcrt.dll	sinh	sinh	A	code	partial
+ucrtbase.dll	sqrt	sqrt	E	code	tested
+ucrtbase.dll	sqrtf	sqrt	E	code	tested
+ucrtbase.dll	_o_sqrt	sqrt	E	code	tested
+ucrtbase.dll	_o_sqrtf	sqrt	E	code	tested
+ntdll.dll	sqrt	sqrt	E	code	tested
+ucrtbase.dll	tan	tan	A	code	partial
+ucrtbase.dll	tanf	tan	A	code	partial
+ucrtbase.dll	_o_tan	tan	A	code	missing
+ucrtbase.dll	_o_tanf	tan	A	code	missing
+ntdll.dll	tan	tan	A	code	partial
+msvcrt.dll	tan	tan	A	code	partial
+ucrtbase.dll	tanh	tanh	A	code	partial
+ucrtbase.dll	tanhf	tanh	A	code	partial
+ucrtbase.dll	_o_tanh	tanh	A	code	missing
+ucrtbase.dll	_o_tanhf	tanh	A	code	missing
+msvcrt.dll	tanh	tanh	A	code	partial
+ucrtbase.dll	tgamma	tgamma	A	code	missing
+ucrtbase.dll	tgammaf	tgamma	A	code	missing
+ucrtbase.dll	_o_tgamma	tgamma	A	code	missing
+ucrtbase.dll	_o_tgammaf	tgamma	A	code	missing
+ucrtbase.dll	trunc	trunc	E	code	tested
+ucrtbase.dll	truncf	trunc	E	code	tested
+ucrtbase.dll	_chgsign	_chgsign	E	code	tested
+ucrtbase.dll	_chgsignf	_chgsign	E	code	tested
+ucrtbase.dll	_copysign	_copysign	E	code	tested
+ucrtbase.dll	_copysignf	_copysign	E	code	tested
+ucrtbase.dll	_finite	_finite	S	code	tested
+ucrtbase.dll	_finitef	_finite	S	code	tested
+ucrtbase.dll	_fpclass	_fpclass	S	code	partial
+ucrtbase.dll	_fpclassf	_fpclass	S	code	partial
+ucrtbase.dll	_o__fpclass	_fpclass	S	code	missing
+ucrtbase.dll	_o__fpclassf	_fpclass	S	code	missing
+ucrtbase.dll	_hypot	_hypot	A	code	partial
+ucrtbase.dll	_hypotf	_hypot	A	code	partial
+ucrtbase.dll	_o__hypot	_hypot	A	code	missing
+ucrtbase.dll	_o__hypotf	_hypot	A	code	missing
+ucrtbase.dll	_isnan	_isnan	S	code	tested
+ucrtbase.dll	_isnanf	_isnan	S	code	tested
+ucrtbase.dll	_logb	_logb	E	code	tested
+ucrtbase.dll	_logbf	_logb	E	code	tested
+ucrtbase.dll	_o__logb	_logb	E	code	missing
+ucrtbase.dll	_o__logbf	_logb	E	code	missing
+ucrtbase.dll	_nextafter	_nextafter	E	code	tested
+ucrtbase.dll	_nextafterf	_nextafter	E	code	tested
+ucrtbase.dll	_o__nextafter	_nextafter	E	code	tested
+ucrtbase.dll	_o__nextafterf	_nextafter	E	code	tested
+ucrtbase.dll	_scalb	_scalb	E	code	tested
+ucrtbase.dll	_scalbf	_scalb	E	code	tested
+ucrtbase.dll	_o__scalb	_scalb	E	code	missing
+ucrtbase.dll	_o__scalbf	_scalb	E	code	missing
+ucrtbase.dll	_j0	_j0	A	code	missing
+ucrtbase.dll	_o__j0	_j0	A	code	missing
+ucrtbase.dll	_j1	_j1	A	code	missing
+ucrtbase.dll	_o__j1	_j1	A	code	missing
+ucrtbase.dll	_jn	_jn	A	code	missing
+ucrtbase.dll	_o__jn	_jn	A	code	missing
+ucrtbase.dll	_y0	_y0	A	code	missing
+ucrtbase.dll	_o__y0	_y0	A	code	missing
+ucrtbase.dll	_y1	_y1	A	code	missing
+ucrtbase.dll	_o__y1	_y1	A	code	missing
+ucrtbase.dll	_yn	_yn	A	code	missing
+ucrtbase.dll	_o__yn	_yn	A	code	missing
+ucrtbase.dll	_d_int	primitive _int	P	code	missing
+ucrtbase.dll	_fd_int	primitive _int	P	code	missing
+ucrtbase.dll	_ld_int	primitive _int	P	code	missing
+ucrtbase.dll	_o__d_int	primitive _int	P	code	missing
+ucrtbase.dll	_o__fd_int	primitive _int	P	code	missing
+ucrtbase.dll	_o__ld_int	primitive _int	P	code	missing
+ucrtbase.dll	_dclass	primitive class	P	code	missing
+ucrtbase.dll	_fdclass	primitive class	P	code	missing
+ucrtbase.dll	_ldclass	primitive class	P	code	missing
+ucrtbase.dll	_o__dclass	primitive class	P	code	missing
+ucrtbase.dll	_o__fdclass	primitive class	P	code	missing
+ucrtbase.dll	_o__ldclass	primitive class	P	code	missing
+ucrtbase.dll	_dexp	primitive exp	P	code	missing
+ucrtbase.dll	_fdexp	primitive exp	P	code	missing
+ucrtbase.dll	_ldexp	primitive exp	P	code	missing
+ucrtbase.dll	_o__fdexp	primitive exp	P	code	missing
+ucrtbase.dll	_o__ldexp	primitive exp	P	code	missing
+ucrtbase.dll	_dlog	primitive log	P	code	missing
+ucrtbase.dll	_fdlog	primitive log	P	code	missing
+ucrtbase.dll	_ldlog	primitive log	P	code	missing
+ucrtbase.dll	_o__dlog	primitive log	P	code	missing
+ucrtbase.dll	_o__fdlog	primitive log	P	code	missing
+ucrtbase.dll	_o__ldlog	primitive log	P	code	missing
+ucrtbase.dll	_dnorm	primitive norm	P	code	missing
+ucrtbase.dll	_fdnorm	primitive norm	P	code	missing
+ucrtbase.dll	_o__dnorm	primitive norm	P	code	missing
+ucrtbase.dll	_dpcomp	primitive pcomp	P	code	missing
+ucrtbase.dll	_fdpcomp	primitive pcomp	P	code	missing
+ucrtbase.dll	_ldpcomp	primitive pcomp	P	code	missing
+ucrtbase.dll	_o__dpcomp	primitive pcomp	P	code	missing
+ucrtbase.dll	_o__fdpcomp	primitive pcomp	P	code	missing
+ucrtbase.dll	_o__ldpcomp	primitive pcomp	P	code	missing
+ucrtbase.dll	_dpoly	primitive poly	P	code	missing
+ucrtbase.dll	_fdpoly	primitive poly	P	code	missing
+ucrtbase.dll	_ldpoly	primitive poly	P	code	missing
+ucrtbase.dll	_o__dpoly	primitive poly	P	code	missing
+ucrtbase.dll	_o__fdpoly	primitive poly	P	code	missing
+ucrtbase.dll	_o__ldpoly	primitive poly	P	code	missing
+ucrtbase.dll	_dscale	primitive scale	P	code	missing
+ucrtbase.dll	_fdscale	primitive scale	P	code	missing
+ucrtbase.dll	_ldscale	primitive scale	P	code	missing
+ucrtbase.dll	_o__dscale	primitive scale	P	code	missing
+ucrtbase.dll	_o__fdscale	primitive scale	P	code	missing
+ucrtbase.dll	_o__ldscale	primitive scale	P	code	missing
+ucrtbase.dll	_dsign	primitive sign	P	code	missing
+ucrtbase.dll	_fdsign	primitive sign	P	code	missing
+ucrtbase.dll	_ldsign	primitive sign	P	code	missing
+ucrtbase.dll	_o__dsign	primitive sign	P	code	missing
+ucrtbase.dll	_o__fdsign	primitive sign	P	code	missing
+ucrtbase.dll	_o__ldsign	primitive sign	P	code	missing
+ucrtbase.dll	_dsin	primitive sin	P	code	missing
+ucrtbase.dll	_fdsin	primitive sin	P	code	missing
+ucrtbase.dll	_ldsin	primitive sin	P	code	missing
+ucrtbase.dll	_o__dsin	primitive sin	P	code	missing
+ucrtbase.dll	_o__fdsin	primitive sin	P	code	missing
+ucrtbase.dll	_o__ldsin	primitive sin	P	code	missing
+ucrtbase.dll	_dtest	primitive test	P	code	missing
+ucrtbase.dll	_fdtest	primitive test	P	code	missing
+ucrtbase.dll	_ldtest	primitive test	P	code	missing
+ucrtbase.dll	_o__dtest	primitive test	P	code	missing
+ucrtbase.dll	_o__ldtest	primitive test	P	code	missing
+ucrtbase.dll	_dunscale	primitive unscale	P	code	missing
+ucrtbase.dll	_fdunscale	primitive unscale	P	code	missing
+ucrtbase.dll	_ldunscale	primitive unscale	P	code	missing
+ucrtbase.dll	_o__dunscale	primitive unscale	P	code	missing
+ucrtbase.dll	_o__ldunscale	primitive unscale	P	code	missing
+ucrtbase.dll	cabs	cabs	A	code	missing
+ucrtbase.dll	cabsf	cabs	A	code	missing
+ucrtbase.dll	cacos	cacos	A	code	missing
+ucrtbase.dll	cacosf	cacos	A	code	missing
+ucrtbase.dll	cacosh	cacosh	A	code	missing
+ucrtbase.dll	cacoshf	cacosh	A	code	missing
+ucrtbase.dll	carg	carg	A	code	missing
+ucrtbase.dll	cargf	carg	A	code	missing
+ucrtbase.dll	casin	casin	A	code	missing
+ucrtbase.dll	casinf	casin	A	code	missing
+ucrtbase.dll	casinh	casinh	A	code	missing
+ucrtbase.dll	casinhf	casinh	A	code	missing
+ucrtbase.dll	catan	catan	A	code	missing
+ucrtbase.dll	catanf	catan	A	code	missing
+ucrtbase.dll	catanh	catanh	A	code	missing
+ucrtbase.dll	catanhf	catanh	A	code	missing
+ucrtbase.dll	ccos	ccos	A	code	missing
+ucrtbase.dll	ccosf	ccos	A	code	missing
+ucrtbase.dll	ccosh	ccosh	A	code	missing
+ucrtbase.dll	ccoshf	ccosh	A	code	missing
+ucrtbase.dll	cexp	cexp	A	code	missing
+ucrtbase.dll	cexpf	cexp	A	code	missing
+ucrtbase.dll	cimag	cimag	E	code	partial
+ucrtbase.dll	cimagf	cimag	E	code	partial
+ucrtbase.dll	clog	clog	A	code	missing
+ucrtbase.dll	clogf	clog	A	code	missing
+ucrtbase.dll	clog10	clog10	A	code	missing
+ucrtbase.dll	clog10f	clog10	A	code	missing
+ucrtbase.dll	conj	conj	E	code	partial
+ucrtbase.dll	conjf	conj	E	code	partial
+ucrtbase.dll	cpow	cpow	A	code	missing
+ucrtbase.dll	cpowf	cpow	A	code	missing
+ucrtbase.dll	cproj	cproj	E	code	partial
+ucrtbase.dll	cprojf	cproj	E	code	partial
+ucrtbase.dll	creal	creal	E	code	partial
+ucrtbase.dll	crealf	creal	E	code	partial
+ucrtbase.dll	csin	csin	A	code	missing
+ucrtbase.dll	csinf	csin	A	code	missing
+ucrtbase.dll	csinh	csinh	A	code	missing
+ucrtbase.dll	csinhf	csinh	A	code	missing
+ucrtbase.dll	csqrt	csqrt	A	code	missing
+ucrtbase.dll	csqrtf	csqrt	A	code	missing
+ucrtbase.dll	ctan	ctan	A	code	missing
+ucrtbase.dll	ctanf	ctan	A	code	missing
+ucrtbase.dll	ctanh	ctanh	A	code	missing
+ucrtbase.dll	ctanhf	ctanh	A	code	missing
+ucrtbase.dll	norm	norm	E	code	partial
+ucrtbase.dll	normf	norm	E	code	partial
+ucrtbase.dll	norml	norm	E	code	partial
+ucrtbase.dll	_Cbuild	complex build	E	code	partial
+ucrtbase.dll	_FCbuild	complex build	E	code	partial
+ucrtbase.dll	_LCbuild	complex build	E	code	partial
+ucrtbase.dll	_Cmulcc	complex mulcc	E	code	partial
+ucrtbase.dll	_FCmulcc	complex mulcc	E	code	partial
+ucrtbase.dll	_LCmulcc	complex mulcc	E	code	partial
+ucrtbase.dll	_Cmulcr	complex mulcr	E	code	partial
+ucrtbase.dll	_FCmulcr	complex mulcr	E	code	partial
+ucrtbase.dll	_LCmulcr	complex mulcr	E	code	partial
+ucrtbase.dll	_cabs	legacy complex absolute	A	data	missing
+ucrtbase.dll	_o__cabs	legacy complex absolute	A	code	missing
+ucrtbase.dll	abs	integer arithmetic	S	code	partial
+ucrtbase.dll	labs	integer arithmetic	S	code	partial
+ucrtbase.dll	llabs	integer arithmetic	S	code	partial
+ucrtbase.dll	imaxabs	integer arithmetic	S	code	partial
+ucrtbase.dll	_abs64	integer arithmetic	S	code	partial
+ucrtbase.dll	div	integer arithmetic	S	code	partial
+ucrtbase.dll	ldiv	integer arithmetic	S	code	partial
+ucrtbase.dll	lldiv	integer arithmetic	S	code	partial
+ucrtbase.dll	imaxdiv	integer arithmetic	S	code	partial
+ntdll.dll	abs	integer arithmetic	S	code	partial
+ntdll.dll	labs	integer arithmetic	S	code	partial
+ucrtbase.dll	feclearexcept	environment	S	data	missing
+ucrtbase.dll	fegetenv	environment	S	data	missing
+ucrtbase.dll	fegetexceptflag	environment	S	data	missing
+ucrtbase.dll	fegetround	environment	S	data	missing
+ucrtbase.dll	feholdexcept	environment	S	data	missing
+ucrtbase.dll	fesetenv	environment	S	data	missing
+ucrtbase.dll	fesetexceptflag	environment	S	data	missing
+ucrtbase.dll	fesetround	environment	S	data	missing
+ucrtbase.dll	fetestexcept	environment	S	data	missing
+ucrtbase.dll	_clearfp	Windows control/status	S	code	missing
+ucrtbase.dll	_control87	Windows control/status	S	code	missing
+ucrtbase.dll	_controlfp	Windows control/status	S	code	missing
+ucrtbase.dll	_controlfp_s	Windows control/status	S	code	missing
+ucrtbase.dll	_fpreset	Windows control/status	S	data	missing
+ucrtbase.dll	_set_controlfp	Windows control/status	S	code	missing
+ucrtbase.dll	_statusfp	Windows control/status	S	code	missing
+ucrtbase.dll	__fpe_flt_rounds	Windows control/status	S	code	missing
+ucrtbase.dll	_o___fpe_flt_rounds	Windows control/status	S	code	missing
+ucrtbase.dll	_o__controlfp_s	Windows control/status	S	code	missing
+ucrtbase.dll	__fpecode	error/exception support	S	code	missing
+ucrtbase.dll	__setusermatherr	error/exception support	S	code	tested
+ucrtbase.dll	_fpieee_flt	error/exception support	S	code	missing
+ucrtbase.dll	_except1	error/exception support	S	code	missing
+ucrtbase.dll	_o__except1	error/exception support	S	code	missing
+msvcrt.dll	__setusermatherr	error/exception support	S	code	tested
+ucrtbase.dll	_get_FMA3_enable	optional acceleration control	S	code	missing
+ucrtbase.dll	_set_FMA3_enable	optional acceleration control	S	code	missing
+ntdll.dll	_fltused	compiler floating marker	S	data	partial

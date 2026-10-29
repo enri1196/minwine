@@ -113,3 +113,10 @@ vfprintf
 __setusermatherr
 frexp
 ldexp
+    log10
+    asin
+    acos
+    cosh
+    sinh
+    tan
+    tanh

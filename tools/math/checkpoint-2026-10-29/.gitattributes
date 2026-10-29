@@ -1,0 +1,4 @@
+# Preserve empty witness columns and verbatim command output in raw evidence.
+complex-debug.tsv whitespace=-blank-at-eol
+complex-release.tsv whitespace=-blank-at-eol
+21-cargo-test---workspace.log whitespace=-blank-at-eof

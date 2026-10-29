@@ -1,0 +1,3 @@
+   Compiling ucrtbase v0.0.0 (/home/enrico/Projects/minwine/guest-dlls/ucrtbase)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.09s
+copied 5 DLLs to /home/enrico/Projects/minwine/target/guest/system32

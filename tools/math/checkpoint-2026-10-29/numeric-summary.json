@@ -1,0 +1,882 @@
+{
+  "debug": {
+    "exact": {
+      "raw": 17600000,
+      "stratified": 17600000,
+      "boundary": 37001160,
+      "valid_extra": 300000,
+      "bound_failures": 0,
+      "special_failures": 0,
+      "effect_failures": 0,
+      "rows": 176,
+      "baseline": 176,
+      "tuples": 72501336,
+      "worst_ulp": 0,
+      "functions": {
+        "sqrt": {
+          "rows": 8,
+          "tuples": 1605912,
+          "worst_ulp": 0,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "floor": {
+          "rows": 8,
+          "tuples": 1605912,
+          "worst_ulp": 0,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "ceil": {
+          "rows": 8,
+          "tuples": 1605912,
+          "worst_ulp": 0,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "trunc": {
+          "rows": 8,
+          "tuples": 1605912,
+          "worst_ulp": 0,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "round": {
+          "rows": 8,
+          "tuples": 1605912,
+          "worst_ulp": 0,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "nearbyint": {
+          "rows": 8,
+          "tuples": 1605912,
+          "worst_ulp": 0,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "rint": {
+          "rows": 8,
+          "tuples": 1605912,
+          "worst_ulp": 0,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "fmod": {
+          "rows": 8,
+          "tuples": 5957160,
+          "worst_ulp": 0,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "remainder": {
+          "rows": 8,
+          "tuples": 5957160,
+          "worst_ulp": 0,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "frexp": {
+          "rows": 8,
+          "tuples": 1605912,
+          "worst_ulp": 0,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "ldexp": {
+          "rows": 8,
+          "tuples": 2393008,
+          "worst_ulp": 0,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "modf": {
+          "rows": 8,
+          "tuples": 1605912,
+          "worst_ulp": 0,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "fmin": {
+          "rows": 8,
+          "tuples": 5957160,
+          "worst_ulp": 0,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "fmax": {
+          "rows": 8,
+          "tuples": 5957160,
+          "worst_ulp": 0,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "fdim": {
+          "rows": 8,
+          "tuples": 5957160,
+          "worst_ulp": 0,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "copysign": {
+          "rows": 8,
+          "tuples": 5957160,
+          "worst_ulp": 0,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "nextafter": {
+          "rows": 8,
+          "tuples": 5957160,
+          "worst_ulp": 0,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "fabs": {
+          "rows": 8,
+          "tuples": 1605912,
+          "worst_ulp": 0,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "fma": {
+          "rows": 8,
+          "tuples": 5957160,
+          "worst_ulp": 0,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "scalbn": {
+          "rows": 8,
+          "tuples": 2393008,
+          "worst_ulp": 0,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "scalbln": {
+          "rows": 8,
+          "tuples": 2393008,
+          "worst_ulp": 0,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "logb": {
+          "rows": 8,
+          "tuples": 1605912,
+          "worst_ulp": 0,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        }
+      }
+    },
+    "logarithms": {
+      "raw": 3200000,
+      "stratified": 3200000,
+      "boundary": 4958496,
+      "valid_extra": 0,
+      "bound_failures": 44,
+      "special_failures": 8,
+      "effect_failures": 4,
+      "rows": 32,
+      "baseline": 32,
+      "tuples": 11358528,
+      "worst_ulp": 2,
+      "functions": {
+        "log": {
+          "rows": 8,
+          "tuples": 2839632,
+          "worst_ulp": 1,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "log2": {
+          "rows": 8,
+          "tuples": 2839632,
+          "worst_ulp": 1,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "log10": {
+          "rows": 8,
+          "tuples": 2839632,
+          "worst_ulp": 2,
+          "bound_failures": 39,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "log1p": {
+          "rows": 8,
+          "tuples": 2839632,
+          "worst_ulp": 2,
+          "bound_failures": 5,
+          "special_failures": 8,
+          "effect_failures": 4
+        }
+      }
+    },
+    "extended": {
+      "raw": 15200000,
+      "stratified": 15200000,
+      "boundary": 43458456,
+      "valid_extra": 400000,
+      "bound_failures": 388026,
+      "special_failures": 41243,
+      "effect_failures": 1698,
+      "rows": 152,
+      "baseline": 152,
+      "tuples": 74258608,
+      "worst_ulp": 5,
+      "functions": {
+        "exp": {
+          "rows": 8,
+          "tuples": 3200256,
+          "worst_ulp": 1,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "exp2": {
+          "rows": 8,
+          "tuples": 3200256,
+          "worst_ulp": 1,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 208
+        },
+        "expm1": {
+          "rows": 8,
+          "tuples": 3200256,
+          "worst_ulp": 2,
+          "bound_failures": 646,
+          "special_failures": 14,
+          "effect_failures": 8
+        },
+        "atan": {
+          "rows": 8,
+          "tuples": 3200256,
+          "worst_ulp": 1,
+          "bound_failures": 0,
+          "special_failures": 24,
+          "effect_failures": 8
+        },
+        "atan2": {
+          "rows": 8,
+          "tuples": 7551504,
+          "worst_ulp": 1,
+          "bound_failures": 0,
+          "special_failures": 41142,
+          "effect_failures": 456
+        },
+        "asin": {
+          "rows": 8,
+          "tuples": 3200256,
+          "worst_ulp": 1,
+          "bound_failures": 0,
+          "special_failures": 4,
+          "effect_failures": 8
+        },
+        "acos": {
+          "rows": 8,
+          "tuples": 3200256,
+          "worst_ulp": 1,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "cbrt": {
+          "rows": 8,
+          "tuples": 3200256,
+          "worst_ulp": 5,
+          "bound_failures": 387380,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "hypot": {
+          "rows": 8,
+          "tuples": 7551504,
+          "worst_ulp": 1,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 464
+        },
+        "sinh": {
+          "rows": 8,
+          "tuples": 3200256,
+          "worst_ulp": 0,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 8
+        },
+        "cosh": {
+          "rows": 8,
+          "tuples": 3200256,
+          "worst_ulp": 1,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "tanh": {
+          "rows": 8,
+          "tuples": 3200256,
+          "worst_ulp": 1,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "asinh": {
+          "rows": 8,
+          "tuples": 3200256,
+          "worst_ulp": 0,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "acosh": {
+          "rows": 8,
+          "tuples": 3600256,
+          "worst_ulp": 0,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "atanh": {
+          "rows": 8,
+          "tuples": 3200256,
+          "worst_ulp": 0,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 8
+        },
+        "pow": {
+          "rows": 8,
+          "tuples": 7551504,
+          "worst_ulp": 1,
+          "bound_failures": 0,
+          "special_failures": 7,
+          "effect_failures": 506
+        },
+        "sin": {
+          "rows": 8,
+          "tuples": 3200256,
+          "worst_ulp": 1,
+          "bound_failures": 0,
+          "special_failures": 48,
+          "effect_failures": 16
+        },
+        "cos": {
+          "rows": 8,
+          "tuples": 3200256,
+          "worst_ulp": 1,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "tan": {
+          "rows": 8,
+          "tuples": 3200256,
+          "worst_ulp": 1,
+          "bound_failures": 0,
+          "special_failures": 4,
+          "effect_failures": 8
+        }
+      }
+    },
+    "remquo": {
+      "raw": 800000,
+      "stratified": 800000,
+      "boundary": 4357152,
+      "valid_extra": 0,
+      "bound_failures": 0,
+      "special_failures": 0,
+      "effect_failures": 0,
+      "rows": 8,
+      "baseline": 8,
+      "tuples": 5957160,
+      "worst_ulp": 0,
+      "functions": {
+        "remquo": {
+          "rows": 8,
+          "tuples": 5957160,
+          "worst_ulp": 0,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        }
+      }
+    },
+    "complex": {
+      "rows": 36,
+      "tuples": 7362372,
+      "failures": 0,
+      "max_ulp": 0
+    },
+    "integers": {
+      "rows": 40,
+      "tuples": 8034840
+    }
+  },
+  "release": {
+    "exact": {
+      "raw": 17600000,
+      "stratified": 17600000,
+      "boundary": 37001160,
+      "valid_extra": 300000,
+      "bound_failures": 0,
+      "special_failures": 0,
+      "effect_failures": 0,
+      "rows": 176,
+      "baseline": 176,
+      "tuples": 72501336,
+      "worst_ulp": 0,
+      "functions": {
+        "sqrt": {
+          "rows": 8,
+          "tuples": 1605912,
+          "worst_ulp": 0,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "floor": {
+          "rows": 8,
+          "tuples": 1605912,
+          "worst_ulp": 0,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "ceil": {
+          "rows": 8,
+          "tuples": 1605912,
+          "worst_ulp": 0,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "trunc": {
+          "rows": 8,
+          "tuples": 1605912,
+          "worst_ulp": 0,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "round": {
+          "rows": 8,
+          "tuples": 1605912,
+          "worst_ulp": 0,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "nearbyint": {
+          "rows": 8,
+          "tuples": 1605912,
+          "worst_ulp": 0,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "rint": {
+          "rows": 8,
+          "tuples": 1605912,
+          "worst_ulp": 0,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "fmod": {
+          "rows": 8,
+          "tuples": 5957160,
+          "worst_ulp": 0,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "remainder": {
+          "rows": 8,
+          "tuples": 5957160,
+          "worst_ulp": 0,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "frexp": {
+          "rows": 8,
+          "tuples": 1605912,
+          "worst_ulp": 0,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "ldexp": {
+          "rows": 8,
+          "tuples": 2393008,
+          "worst_ulp": 0,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "modf": {
+          "rows": 8,
+          "tuples": 1605912,
+          "worst_ulp": 0,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "fmin": {
+          "rows": 8,
+          "tuples": 5957160,
+          "worst_ulp": 0,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "fmax": {
+          "rows": 8,
+          "tuples": 5957160,
+          "worst_ulp": 0,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "fdim": {
+          "rows": 8,
+          "tuples": 5957160,
+          "worst_ulp": 0,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "copysign": {
+          "rows": 8,
+          "tuples": 5957160,
+          "worst_ulp": 0,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "nextafter": {
+          "rows": 8,
+          "tuples": 5957160,
+          "worst_ulp": 0,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "fabs": {
+          "rows": 8,
+          "tuples": 1605912,
+          "worst_ulp": 0,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "fma": {
+          "rows": 8,
+          "tuples": 5957160,
+          "worst_ulp": 0,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "scalbn": {
+          "rows": 8,
+          "tuples": 2393008,
+          "worst_ulp": 0,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "scalbln": {
+          "rows": 8,
+          "tuples": 2393008,
+          "worst_ulp": 0,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "logb": {
+          "rows": 8,
+          "tuples": 1605912,
+          "worst_ulp": 0,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        }
+      }
+    },
+    "logarithms": {
+      "raw": 3200000,
+      "stratified": 3200000,
+      "boundary": 4958496,
+      "valid_extra": 0,
+      "bound_failures": 44,
+      "special_failures": 8,
+      "effect_failures": 4,
+      "rows": 32,
+      "baseline": 32,
+      "tuples": 11358528,
+      "worst_ulp": 2,
+      "functions": {
+        "log": {
+          "rows": 8,
+          "tuples": 2839632,
+          "worst_ulp": 1,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "log2": {
+          "rows": 8,
+          "tuples": 2839632,
+          "worst_ulp": 1,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "log10": {
+          "rows": 8,
+          "tuples": 2839632,
+          "worst_ulp": 2,
+          "bound_failures": 39,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "log1p": {
+          "rows": 8,
+          "tuples": 2839632,
+          "worst_ulp": 2,
+          "bound_failures": 5,
+          "special_failures": 8,
+          "effect_failures": 4
+        }
+      }
+    },
+    "extended": {
+      "raw": 15200000,
+      "stratified": 15200000,
+      "boundary": 43458456,
+      "valid_extra": 400000,
+      "bound_failures": 388026,
+      "special_failures": 41243,
+      "effect_failures": 1698,
+      "rows": 152,
+      "baseline": 152,
+      "tuples": 74258608,
+      "worst_ulp": 5,
+      "functions": {
+        "exp": {
+          "rows": 8,
+          "tuples": 3200256,
+          "worst_ulp": 1,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "exp2": {
+          "rows": 8,
+          "tuples": 3200256,
+          "worst_ulp": 1,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 208
+        },
+        "expm1": {
+          "rows": 8,
+          "tuples": 3200256,
+          "worst_ulp": 2,
+          "bound_failures": 646,
+          "special_failures": 14,
+          "effect_failures": 8
+        },
+        "atan": {
+          "rows": 8,
+          "tuples": 3200256,
+          "worst_ulp": 1,
+          "bound_failures": 0,
+          "special_failures": 24,
+          "effect_failures": 8
+        },
+        "atan2": {
+          "rows": 8,
+          "tuples": 7551504,
+          "worst_ulp": 1,
+          "bound_failures": 0,
+          "special_failures": 41142,
+          "effect_failures": 456
+        },
+        "asin": {
+          "rows": 8,
+          "tuples": 3200256,
+          "worst_ulp": 1,
+          "bound_failures": 0,
+          "special_failures": 4,
+          "effect_failures": 8
+        },
+        "acos": {
+          "rows": 8,
+          "tuples": 3200256,
+          "worst_ulp": 1,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "cbrt": {
+          "rows": 8,
+          "tuples": 3200256,
+          "worst_ulp": 5,
+          "bound_failures": 387380,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "hypot": {
+          "rows": 8,
+          "tuples": 7551504,
+          "worst_ulp": 1,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 464
+        },
+        "sinh": {
+          "rows": 8,
+          "tuples": 3200256,
+          "worst_ulp": 0,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 8
+        },
+        "cosh": {
+          "rows": 8,
+          "tuples": 3200256,
+          "worst_ulp": 1,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "tanh": {
+          "rows": 8,
+          "tuples": 3200256,
+          "worst_ulp": 1,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "asinh": {
+          "rows": 8,
+          "tuples": 3200256,
+          "worst_ulp": 0,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "acosh": {
+          "rows": 8,
+          "tuples": 3600256,
+          "worst_ulp": 0,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "atanh": {
+          "rows": 8,
+          "tuples": 3200256,
+          "worst_ulp": 0,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 8
+        },
+        "pow": {
+          "rows": 8,
+          "tuples": 7551504,
+          "worst_ulp": 1,
+          "bound_failures": 0,
+          "special_failures": 7,
+          "effect_failures": 506
+        },
+        "sin": {
+          "rows": 8,
+          "tuples": 3200256,
+          "worst_ulp": 1,
+          "bound_failures": 0,
+          "special_failures": 48,
+          "effect_failures": 16
+        },
+        "cos": {
+          "rows": 8,
+          "tuples": 3200256,
+          "worst_ulp": 1,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        },
+        "tan": {
+          "rows": 8,
+          "tuples": 3200256,
+          "worst_ulp": 1,
+          "bound_failures": 0,
+          "special_failures": 4,
+          "effect_failures": 8
+        }
+      }
+    },
+    "remquo": {
+      "raw": 800000,
+      "stratified": 800000,
+      "boundary": 4357152,
+      "valid_extra": 0,
+      "bound_failures": 0,
+      "special_failures": 0,
+      "effect_failures": 0,
+      "rows": 8,
+      "baseline": 8,
+      "tuples": 5957160,
+      "worst_ulp": 0,
+      "functions": {
+        "remquo": {
+          "rows": 8,
+          "tuples": 5957160,
+          "worst_ulp": 0,
+          "bound_failures": 0,
+          "special_failures": 0,
+          "effect_failures": 0
+        }
+      }
+    },
+    "complex": {
+      "rows": 36,
+      "tuples": 7362372,
+      "failures": 0,
+      "max_ulp": 0
+    },
+    "integers": {
+      "rows": 40,
+      "tuples": 8034840
+    }
+  }
+}

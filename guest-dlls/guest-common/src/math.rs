@@ -38,6 +38,7 @@ pub fn error_kind(error: math::Error) -> i32 {
     match error {
         math::Error::None => 0,
         math::Error::Domain => 1,
+        math::Error::Pole => 2,
         math::Error::Overflow => 3,
         math::Error::Underflow => 4,
     }

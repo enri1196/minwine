@@ -1,0 +1,5 @@
+{
+  "qemu-x86_64": null,
+  "qemu-x86_64-static": null,
+  "limitation": "Static baseline instruction audit is not an execution run on SSE2-only hardware/emulation."
+}

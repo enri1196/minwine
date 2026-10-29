@@ -1,0 +1,9 @@
+   Compiling crt v0.0.0 (/home/enrico/Projects/minwine/crates/crt)
+   Compiling guest-common v0.0.0 (/home/enrico/Projects/minwine/guest-dlls/guest-common)
+   Compiling ucrtbase v0.0.0 (/home/enrico/Projects/minwine/guest-dlls/ucrtbase)
+   Compiling kernel32 v0.0.0 (/home/enrico/Projects/minwine/guest-dlls/kernel32)
+   Compiling kernelbase v0.0.0 (/home/enrico/Projects/minwine/guest-dlls/kernelbase)
+   Compiling msvcrt v0.0.0 (/home/enrico/Projects/minwine/guest-dlls/msvcrt)
+   Compiling ntdll v0.0.0 (/home/enrico/Projects/minwine/guest-dlls/ntdll)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.15s
+copied 5 DLLs to /home/enrico/Projects/minwine/target/guest/system32

@@ -1,0 +1,620 @@
+# glibc 2.44
+# software FMA; SSE2 sqrt; FTZ=0 DAZ=0; exact threshold=0; approximate threshold=1
+# rustc ["-Vv"]
+rustc 1.97.0 (2d8144b78 2026-07-07)
+binary: rustc
+commit-hash: 2d8144b7880597b6e6d3dfd63a9a9efae3f533d3
+commit-date: 2026-07-07
+host: x86_64-unknown-linux-gnu
+release: 1.97.0
+LLVM version: 22.1.6
+
+# cargo ["-V"]
+cargo 1.97.0 (c980f4866 2026-06-30)
+
+# ldd ["--version"]
+ldd (GNU libc) 2.44
+Copyright (C) 2024 Free Software Foundation, Inc.
+This is free software; see the source for copying conditions.  There is NO
+warranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+Written by Roland McGrath and Ulrich Drepper.
+
+# cc ["--version"]
+cc (GCC) 16.2.1 20260810
+Copyright (C) 2026 Free Software Foundation, Inc.
+This is free software; see the source for copying conditions.  There is NO
+warranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+
+# reference sqrt /usr/lib/libm.so.6 7f096309b4f0
+# reference sqrtf /usr/lib/libm.so.6 7f096310a240
+# reference floor /usr/lib/libm.so.6 7f0963117e10
+# reference floorf /usr/lib/libm.so.6 7f0963117e20
+# reference ceil /usr/lib/libm.so.6 7f0963117df0
+# reference ceilf /usr/lib/libm.so.6 7f0963117e00
+# reference trunc /usr/lib/libm.so.6 7f0963117e90
+# reference truncf /usr/lib/libm.so.6 7f0963117ea0
+# reference round /usr/lib/libm.so.6 7f09630f8830
+# reference roundf /usr/lib/libm.so.6 7f096310cef0
+# reference nearbyint /usr/lib/libm.so.6 7f0963117e30
+# reference nearbyintf /usr/lib/libm.so.6 7f0963117e40
+# reference rint /usr/lib/libm.so.6 7f0963117e50
+# reference rintf /usr/lib/libm.so.6 7f0963117e60
+# reference fabs /usr/lib/libm.so.6 7f09630f73b0
+# reference fabsf /usr/lib/libm.so.6 7f096310c180
+# reference fmod /usr/lib/libm.so.6 7f09630e7d00
+# reference fmodf /usr/lib/libm.so.6 7f09631058a0
+# reference remainder /usr/lib/libm.so.6 7f09630f2a80
+# reference remainderf /usr/lib/libm.so.6 7f0963109ef0
+# reference fmin /usr/lib/libm.so.6 7f09630e2b40
+# reference fminf /usr/lib/libm.so.6 7f0963102d00
+# reference fmax /usr/lib/libm.so.6 7f09630e2840
+# reference fmaxf /usr/lib/libm.so.6 7f0963102a50
+# reference fdim /usr/lib/libm.so.6 7f09630e27e0
+# reference fdimf /usr/lib/libm.so.6 7f09631029f0
+# reference copysign /usr/lib/libm.so.6 7f09630dc2f0
+# reference copysignf /usr/lib/libm.so.6 7f09630fbb70
+# reference nextafter /usr/lib/libm.so.6 7f09630f80c0
+# reference nextafterf /usr/lib/libm.so.6 7f096310c9f0
+# reference fma /usr/lib/libm.so.6 7f09630f73c0
+# reference fmaf /usr/lib/libm.so.6 7f096310c190
+# reference ldexp /usr/lib/libm.so.6 7f09630dc270
+# reference ldexpf /usr/lib/libm.so.6 7f09630fbaf0
+# reference frexp /usr/lib/libm.so.6 7f09630dc320
+# reference frexpf /usr/lib/libm.so.6 7f09630fbba0
+# reference modf /usr/lib/libm.so.6 7f09630dc430
+# reference modff /usr/lib/libm.so.6 7f09630fbc60
+# reference scalbn /usr/lib/libm.so.6 7f09630dc270
+# reference scalbnf /usr/lib/libm.so.6 7f09630fbaf0
+# reference scalbln /usr/lib/libm.so.6 7f09630e3d20
+# reference scalblnf /usr/lib/libm.so.6 7f0963104310
+# reference logb /usr/lib/libm.so.6 7f09630f8040
+# reference logbf /usr/lib/libm.so.6 7f096310c8f0
+# reference log /usr/lib/libm.so.6 7f09630f21e0
+# reference logf /usr/lib/libm.so.6 7f0963109a00
+# reference log2 /usr/lib/libm.so.6 7f09630f1f70
+# reference log2f /usr/lib/libm.so.6 7f09631098f0
+# reference log10 /usr/lib/libm.so.6 7f096309af10
+# reference log10f /usr/lib/libm.so.6 7f0963109720
+# reference log1p /usr/lib/libm.so.6 7f09630e3cd0
+# reference log1pf /usr/lib/libm.so.6 7f096310c670
+# reference exp /usr/lib/libm.so.6 7f09630e7ac0
+# reference expf /usr/lib/libm.so.6 7f0963105790
+# reference exp2 /usr/lib/libm.so.6 7f09630dc640
+# reference exp2f /usr/lib/libm.so.6 7f09630fbe60
+# reference expm1 /usr/lib/libm.so.6 7f09630f6fd0
+# reference expm1f /usr/lib/libm.so.6 7f096310bf70
+# reference atan /usr/lib/libm.so.6 7f09630f4360
+# reference atanf /usr/lib/libm.so.6 7f096310a4b0
+# reference atan2 /usr/lib/libm.so.6 7f096309a4f0
+# reference atan2f /usr/lib/libm.so.6 7f0963104c70
+# reference asin /usr/lib/libm.so.6 7f096309a490
+# reference asinf /usr/lib/libm.so.6 7f0963104980
+# reference acos /usr/lib/libm.so.6 7f096309a3f0
+# reference acosf /usr/lib/libm.so.6 7f09631043f0
+# reference cbrt /usr/lib/libm.so.6 7f09630f4740
+# reference cbrtf /usr/lib/libm.so.6 7f096310a650
+# reference hypot /usr/lib/libm.so.6 7f09630eaa20
+# reference hypotf /usr/lib/libm.so.6 7f0963105f40
+# reference sinh /usr/lib/libm.so.6 7f09630f2f80
+# reference sinhf /usr/lib/libm.so.6 7f096310a000
+# reference cosh /usr/lib/libm.so.6 7f09630e73e0
+# reference coshf /usr/lib/libm.so.6 7f0963105450
+# reference tanh /usr/lib/libm.so.6 7f09630fb0e0
+# reference tanhf /usr/lib/libm.so.6 7f096310d9d0
+# reference asinh /usr/lib/libm.so.6 7f09630f3f00
+# reference asinhf /usr/lib/libm.so.6 7f096310a270
+# reference acosh /usr/lib/libm.so.6 7f096309a450
+# reference acoshf /usr/lib/libm.so.6 7f0963104740
+# reference atanh /usr/lib/libm.so.6 7f096309a5d0
+# reference atanhf /usr/lib/libm.so.6 7f09631051d0
+# reference pow /usr/lib/libm.so.6 7f09630f2440
+# reference powf /usr/lib/libm.so.6 7f0963109b10
+# reference sin /usr/lib/libm.so.6 7f09630f8b10
+# reference sinf /usr/lib/libm.so.6 7f096310d130
+# reference cos /usr/lib/libm.so.6 7f09630f9330
+# reference cosf /usr/lib/libm.so.6 7f096310b8f0
+# reference tan /usr/lib/libm.so.6 7f09630fa290
+# reference tanf /usr/lib/libm.so.6 7f096310d720
+# reference remquo /usr/lib/libm.so.6 7f09630f85d0
+# reference remquof /usr/lib/libm.so.6 7f096310ccc0
+# reference ilogb /usr/lib/libm.so.6 7f09630e3bd0
+# reference ilogbf /usr/lib/libm.so.6 7f09631041f0
+# reference lrint /usr/lib/libm.so.6 7f09630f7ca0
+# reference lrintf /usr/lib/libm.so.6 7f096310c580
+# reference llrint /usr/lib/libm.so.6 7f09630f7ca0
+# reference llrintf /usr/lib/libm.so.6 7f096310c580
+# reference lround /usr/lib/libm.so.6 7f09630f7cb0
+# reference lroundf /usr/lib/libm.so.6 7f096310c960
+# reference llround /usr/lib/libm.so.6 7f09630f7cb0
+# reference llroundf /usr/lib/libm.so.6 7f096310c590
+# sha256sum ["/usr/lib/libc.so.6"]
+911cf3db7875760dc893b464ae89bddd4f697a377c710ffc13b84f67cbe1237b  /usr/lib/libc.so.6
+
+# readelf ["-n", "/usr/lib/libc.so.6"]
+
+Displaying notes found in: .note.gnu.build-id
+  Owner                Data size 	Description
+  GNU                  0x00000014	NT_GNU_BUILD_ID (unique build ID bitstring)
+    Build ID: 141aba5f5a65e949c59aedb6fd3b267fcad54abf
+
+Displaying notes found in: .note.gnu.property
+  Owner                Data size 	Description
+  GNU                  0x00000040	NT_GNU_PROPERTY_TYPE_0
+      Properties: x86 feature: IBT, SHSTK
+	x86 ISA needed: x86-64-baseline, x86-64-v2, x86-64-v3, x86-64-v4
+	x86 feature used: x86, x87, XMM, YMM, ZMM, MASK
+	x86 ISA used: x86-64-baseline, x86-64-v2, x86-64-v3, x86-64-v4
+
+Displaying notes found in: .note.ABI-tag
+  Owner                Data size 	Description
+  GNU                  0x00000010	NT_GNU_ABI_TAG (ABI version tag)
+    OS: Linux, ABI: 6.1.0
+
+Displaying notes found in: .note.stapsdt
+  Owner                Data size 	Description
+  stapsdt              0x0000003a	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: setjmp
+    Location: 0x0000000000044827, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rdi -4@%esi 8@%rax
+  stapsdt              0x0000003b	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: longjmp
+    Location: 0x0000000000044a06, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rdi -4@%esi 8@%rdx
+  stapsdt              0x00000042	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: longjmp_target
+    Location: 0x0000000000044a22, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rdi -4@%eax 8@%rdx
+  stapsdt              0x0000003b	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: longjmp
+    Location: 0x0000000000044a7a, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rdi -4@%esi 8@%rdx
+  stapsdt              0x00000042	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: longjmp_target
+    Location: 0x0000000000044a96, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rdi -4@%eax 8@%rdx
+  stapsdt              0x0000003a	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: lll_lock_wait_private
+    Location: 0x00000000000a9684, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rdi
+  stapsdt              0x00000032	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: lll_lock_wait
+    Location: 0x00000000000a96e7, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rdi
+  stapsdt              0x00000033	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: cond_broadcast
+    Location: 0x00000000000ab7ac, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rdi
+  stapsdt              0x00000031	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: cond_destroy
+    Location: 0x00000000000aba84, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rdi
+  stapsdt              0x00000035	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: cond_init
+    Location: 0x00000000000abb36, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rdi 8@%rsi
+  stapsdt              0x00000030	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: cond_signal
+    Location: 0x00000000000abb44, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rdi
+  stapsdt              0x00000035	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: cond_wait
+    Location: 0x00000000000ac096, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rdi 8@%rsi
+  stapsdt              0x00000035	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: cond_wait
+    Location: 0x00000000000ac31c, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rdi 8@%rsi
+  stapsdt              0x00000035	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: cond_wait
+    Location: 0x00000000000ac62a, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rdi 8@%rsi
+  stapsdt              0x00000049	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: pthread_start
+    Location: 0x00000000000acd06, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%r9 8@1600(%r9) 8@1608(%r9)
+  stapsdt              0x0000004d	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: pthread_create
+    Location: 0x00000000000ad6c1, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rax 8@%r12 8@(%rsp) 8@8(%rsp)
+  stapsdt              0x00000031	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: pthread_join
+    Location: 0x00000000000aed34, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rbp
+  stapsdt              0x00000044	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: pthread_join_ret
+    Location: 0x00000000000aed69, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rbp -4@%eax 8@%rbx
+  stapsdt              0x00000033	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: mutex_acquired
+    Location: 0x00000000000af3a1, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rbx
+  stapsdt              0x00000030	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: mutex_entry
+    Location: 0x00000000000afbd7, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rdi
+  stapsdt              0x00000033	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: mutex_acquired
+    Location: 0x00000000000afc09, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rdi
+  stapsdt              0x00000032	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: mutex_destroy
+    Location: 0x00000000000affb4, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rdi
+  stapsdt              0x0000002e	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: mutex_init
+    Location: 0x00000000000b00ee, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%r8
+  stapsdt              0x00000033	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: mutex_acquired
+    Location: 0x00000000000b033f, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rbx
+  stapsdt              0x00000030	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: mutex_entry
+    Location: 0x00000000000b0b17, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rdi
+  stapsdt              0x00000033	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: mutex_acquired
+    Location: 0x00000000000b0b5f, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rdi
+  stapsdt              0x0000003d	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: mutex_timedlock_acquired
+    Location: 0x00000000000b10a7, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rbx
+  stapsdt              0x0000003d	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: mutex_timedlock_acquired
+    Location: 0x00000000000b15a6, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rbx
+  stapsdt              0x0000003d	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: mutex_timedlock_acquired
+    Location: 0x00000000000b18a4, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rbx
+  stapsdt              0x0000003d	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: mutex_timedlock_acquired
+    Location: 0x00000000000b198e, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rbx
+  stapsdt              0x00000049	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: mutex_clocklock_entry
+    Location: 0x00000000000b1b59, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rdi -4@%esi 8@%rdx
+  stapsdt              0x00000041	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: mutex_timedlock_entry
+    Location: 0x00000000000b1b77, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rdi 8@%rsi
+  stapsdt              0x00000031	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: mutex_release
+    Location: 0x00000000000b23f0, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%r8
+  stapsdt              0x00000031	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: mutex_release
+    Location: 0x00000000000b25ff, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%r8
+  stapsdt              0x00000032	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: mutex_release
+    Location: 0x00000000000b272d, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rdi
+  stapsdt              0x00000032	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: mutex_release
+    Location: 0x00000000000b2808, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rdi
+  stapsdt              0x00000033	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: rwlock_destroy
+    Location: 0x00000000000b34e4, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rdi
+  stapsdt              0x00000031	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: rdlock_entry
+    Location: 0x00000000000b353c, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rdi
+  stapsdt              0x00000038	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: rdlock_acquire_read
+    Location: 0x00000000000b3572, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rbx
+  stapsdt              0x00000032	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: rwlock_unlock
+    Location: 0x00000000000b3f7d, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rdi
+  stapsdt              0x00000031	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: wrlock_entry
+    Location: 0x00000000000b413b, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rdi
+  stapsdt              0x00000038	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: wrlock_acquire_write
+    Location: 0x00000000000b41a6, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%r9
+  stapsdt              0x0000004c	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: memory_mallopt_arena_max
+    Location: 0x00000000000ba747, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rax 8@32+mp_(%rip)
+  stapsdt              0x0000004d	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: memory_mallopt_arena_test
+    Location: 0x00000000000ba757, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rax 8@24+mp_(%rip)
+  stapsdt              0x00000054	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: memory_tunable_tcache_max_bytes
+    Location: 0x00000000000ba799, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rdx 8@120+mp_(%rip)
+  stapsdt              0x00000050	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: memory_tunable_tcache_count
+    Location: 0x00000000000ba7e0, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rax 8@128+mp_(%rip)
+  stapsdt              0x0000005d	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: memory_mallopt_mmap_max
+    Location: 0x00000000000ba7f7, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: -4@%eax -4@72+mp_(%rip) -4@80+mp_(%rip)
+  stapsdt              0x0000005e	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: memory_mallopt_trim_threshold
+    Location: 0x00000000000ba817, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rax 8@mp_(%rip) -4@80+mp_(%rip)
+  stapsdt              0x00000052	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: memory_mallopt_perturb
+    Location: 0x00000000000ba837, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: -4@%eax -4@perturb_byte(%rip)
+  stapsdt              0x00000059	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: memory_mallopt_top_pad
+    Location: 0x00000000000ba847, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rax 8@8+mp_(%rip) -4@80+mp_(%rip)
+  stapsdt              0x00000061	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: memory_mallopt_mmap_threshold
+    Location: 0x00000000000ba867, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rax 8@16+mp_(%rip) -4@80+mp_(%rip)
+  stapsdt              0x00000040	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: memory_heap_free
+    Location: 0x00000000000bb0f8, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rdi 8@16(%rdi)
+  stapsdt              0x0000003c	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: memory_heap_less
+    Location: 0x00000000000bb1be, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%r15 8@%rbp
+  stapsdt              0x0000003b	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: memory_heap_new
+    Location: 0x00000000000bb721, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rbx 8@%rbp
+  stapsdt              0x00000041	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: memory_arena_reuse_free_list
+    Location: 0x00000000000bb924, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rdx
+  stapsdt              0x0000003d	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: memory_arena_reuse
+    Location: 0x00000000000bba84, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rdx 8@%r9
+  stapsdt              0x00000049	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: memory_arena_reuse_wait
+    Location: 0x00000000000bbbb3, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rdx 8@%rdx 8@%r9
+  stapsdt              0x0000003c	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: memory_arena_new
+    Location: 0x00000000000bbf54, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rdx 8@%r10
+  stapsdt              0x0000003e	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: memory_arena_retry
+    Location: 0x00000000000bc287, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rsi 8@%rdi
+  stapsdt              0x0000003d	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: memory_sbrk_less
+    Location: 0x00000000000bc3f0, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rax -8@%rdx
+  stapsdt              0x0000004e	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: memory_mallopt_free_dyn_thresholds
+    Location: 0x00000000000bc787, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rax 8@%rcx
+  stapsdt              0x0000003c	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: memory_heap_more
+    Location: 0x00000000000bd4a1, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rbx 8@%rcx
+  stapsdt              0x0000003c	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: memory_sbrk_more
+    Location: 0x00000000000bdd47, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rcx 8@%rbx
+  stapsdt              0x00000038	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: memory_malloc_retry
+    Location: 0x00000000000be110, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rbp
+  stapsdt              0x00000038	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: memory_calloc_retry
+    Location: 0x00000000000be3eb, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rbx
+  stapsdt              0x00000061	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: memory_mallopt_mmap_threshold
+    Location: 0x00000000000bf1e3, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rax 8@16+mp_(%rip) -4@80+mp_(%rip)
+  stapsdt              0x0000004e	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: memory_mallopt_free_dyn_thresholds
+    Location: 0x00000000000bf41c, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rdx 8@%rax
+  stapsdt              0x00000041	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: memory_memalign_retry
+    Location: 0x00000000000bf950, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rbx 8@%r10
+  stapsdt              0x00000044	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: memory_tcache_double_free
+    Location: 0x00000000000bfc0e, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rdi 8@%r9
+  stapsdt              0x0000003e	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: memory_realloc_retry
+    Location: 0x00000000000c022a, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%r9 8@%r8
+  stapsdt              0x0000003c	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: memory_mallopt
+    Location: 0x00000000000c0f9f, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: -4@%edx -4@%esi
+  stapsdt              0x0000005e	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: memory_mallopt_trim_threshold
+    Location: 0x00000000000c0fc3, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rsi 8@mp_(%rip) -4@80+mp_(%rip)
+  stapsdt              0x0000004c	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: memory_mallopt_arena_max
+    Location: 0x00000000000c1006, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rsi 8@32+mp_(%rip)
+  stapsdt              0x0000004d	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: memory_mallopt_arena_test
+    Location: 0x00000000000c1016, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rsi 8@24+mp_(%rip)
+  stapsdt              0x00000052	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: memory_mallopt_perturb
+    Location: 0x00000000000c1020, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: -4@%esi -4@perturb_byte(%rip)
+  stapsdt              0x0000005d	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: memory_mallopt_mmap_max
+    Location: 0x00000000000c1030, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: -4@%esi -4@72+mp_(%rip) -4@80+mp_(%rip)
+  stapsdt              0x00000061	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: memory_mallopt_mmap_threshold
+    Location: 0x00000000000c1053, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rsi 8@16+mp_(%rip) -4@80+mp_(%rip)
+  stapsdt              0x00000059	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: memory_mallopt_top_pad
+    Location: 0x00000000000c1073, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rsi 8@8+mp_(%rip) -4@80+mp_(%rip)
+  stapsdt              0x0000003b	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: longjmp
+    Location: 0x0000000000159329, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rdi -4@%esi 8@%rdx
+  stapsdt              0x00000042	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libc
+    Name: longjmp_target
+    Location: 0x0000000000159345, Base: 0x00000000001e93b4, Semaphore: 0x0000000000000000
+    Arguments: 8@%rdi -4@%eax 8@%rdx
+
+# sha256sum ["/usr/lib/libm.so.6"]
+b42c5cc9e920e2df2038d06dce1124432e874fbe692c7275c866f9c19137b7a7  /usr/lib/libm.so.6
+
+# readelf ["-n", "/usr/lib/libm.so.6"]
+
+Displaying notes found in: .note.gnu.build-id
+  Owner                Data size 	Description
+  GNU                  0x00000014	NT_GNU_BUILD_ID (unique build ID bitstring)
+    Build ID: b9029bfb14f03ca9d62466ac4f680d31ec12487f
+
+Displaying notes found in: .note.gnu.property
+  Owner                Data size 	Description
+  GNU                  0x00000040	NT_GNU_PROPERTY_TYPE_0
+      Properties: x86 feature: IBT, SHSTK
+	x86 ISA needed: x86-64-baseline, x86-64-v2, x86-64-v3, x86-64-v4
+	x86 feature used: x86, x87, XMM, YMM, ZMM, MASK
+	x86 ISA used: x86-64-baseline, x86-64-v3, x86-64-v4
+
+Displaying notes found in: .note.ABI-tag
+  Owner                Data size 	Description
+  GNU                  0x00000010	NT_GNU_ABI_TAG (ABI version tag)
+    OS: Linux, ABI: 6.1.0
+
+Displaying notes found in: .note.stapsdt
+  Owner                Data size 	Description
+  stapsdt              0x00000034	NT_STAPSDT (SystemTap probe descriptors)
+    Provider: libgcc
+    Name: unwind
+    Location: 0x000000000009f604, Base: 0x00000000000eb27c, Semaphore: 0x0000000000000000
+    Arguments: 8@%rdi 8@%rsi
+
+function	precision	mode	seed	raw	stratified	boundary	valid_extra	finite	special	subnormal	separate_policy_cases	bound_failures	special_failures	effect_failures	worst_ulp	witness	first_failure
+log	Binary64	NearestEven	4d38425f4d415448	100000	100000	274182	0	237070	237113	0	61	0	0	0	1	Some(([3feffffffffffff4, 0, 0], 0, Outcome { bits: bcd8000000000004, extra: 0, integer: 0, flags: 20, error: None }, Observation { bits: bcd8000000000005, extra: 0, integer: 0, flags: 20, errno: 1bbf }))	None
+log	Binary64	Down	4d38425f4d415448	100000	100000	274182	0	237070	237113	0	61	0	0	0	1	Some(([3feffffffffffff0, 0, 0], 0, Outcome { bits: bce0000000000004, extra: 0, integer: 0, flags: 20, error: None }, Observation { bits: bce0000000000005, extra: 0, integer: 0, flags: 20, errno: 1bbf }))	None
+log	Binary64	Up	4d38425f4d415448	100000	100000	274182	0	237070	237113	0	61	0	0	0	1	Some(([3ff0000000000001, 0, 0], 0, Outcome { bits: 3cafffffffffffff, extra: 0, integer: 0, flags: 20, error: None }, Observation { bits: 3cb0000000000000, extra: 0, integer: 0, flags: 20, errno: 1bbf }))	None
+log	Binary64	TowardZero	4d38425f4d415448	100000	100000	274182	0	237070	237113	0	61	0	0	0	1	Some(([3ff1d66d21ff9c99, 0, 0], 0, Outcome { bits: 3fbbd513425fe9fa, extra: 0, integer: 0, flags: 20, error: None }, Observation { bits: 3fbbd513425fe9f9, extra: 0, integer: 0, flags: 20, errno: 1bbf }))	None
+log2	Binary64	NearestEven	4d38425f4d415448	100000	100000	274182	0	237070	237113	0	61	0	0	0	1	Some(([401c000000000004, 0, 0], 0, Outcome { bits: 400675767f54042e, extra: 0, integer: 0, flags: 20, error: None }, Observation { bits: 400675767f54042f, extra: 0, integer: 0, flags: 20, errno: 1bbf }))	None
+log2	Binary64	Down	4d38425f4d415448	100000	100000	274182	0	237070	237113	0	61	0	0	0	0	Some(([1, 0, 0], 0, Outcome { bits: c090c80000000000, extra: 0, integer: 0, flags: 0, error: None }, Observation { bits: c090c80000000000, extra: 0, integer: 0, flags: 22, errno: 1bbf }))	None
+log2	Binary64	Up	4d38425f4d415448	100000	100000	274182	0	237070	237113	0	61	0	0	0	1	Some(([1, 0, 0], 0, Outcome { bits: c090c80000000000, extra: 0, integer: 0, flags: 0, error: None }, Observation { bits: c090c7ffffffffff, extra: 0, integer: 0, flags: 22, errno: 1bbf }))	None
+log2	Binary64	TowardZero	4d38425f4d415448	100000	100000	274182	0	237070	237113	0	61	0	0	0	1	Some(([1, 0, 0], 0, Outcome { bits: c090c80000000000, extra: 0, integer: 0, flags: 0, error: None }, Observation { bits: c090c7ffffffffff, extra: 0, integer: 0, flags: 22, errno: 1bbf }))	None
+log10	Binary64	NearestEven	4d38425f4d415448	100000	100000	274182	0	237070	237113	0	61	0	0	0	1	Some(([3fe0000000000003, 0, 0], 0, Outcome { bits: bfd34413509f79fa, extra: 0, integer: 0, flags: 20, error: None }, Observation { bits: bfd34413509f79f9, extra: 0, integer: 0, flags: 20, errno: 1bbf }))	None
+log10	Binary64	Down	4d38425f4d415448	100000	100000	274182	0	237070	237113	0	61	12	0	0	2	Some(([3feffffffffffff8, 0, 0], 0, Outcome { bits: bcbbcb7b1526e512, extra: 0, integer: 0, flags: 20, error: None }, Observation { bits: bcbbcb7b1526e514, extra: 0, integer: 0, flags: 20, errno: 1bbf }))	Some("Binary64 Log10 Down args=[3feffffffffffff8, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 13599687229271631122, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 13599687229271631124, extra: 0, integer: 0, flags: 32, errno: 7103 }")
+log10	Binary64	Up	4d38425f4d415448	100000	100000	274182	0	237070	237113	0	61	12	0	0	2	Some(([3fe7fffffffffff2, 0, 0], 0, Outcome { bits: bfbffbfc2bbc7844, extra: 0, integer: 0, flags: 20, error: None }, Observation { bits: bfbffbfc2bbc7842, extra: 0, integer: 0, flags: 20, errno: 1bbf }))	Some("Binary64 Log10 Up args=[3fe7fffffffffff2, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 13817039242280073284, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 13817039242280073282, extra: 0, integer: 0, flags: 32, errno: 7103 }")
+log10	Binary64	TowardZero	4d38425f4d415448	100000	100000	274182	0	237070	237113	0	61	15	0	0	2	Some(([3ff0000000000009, 0, 0], 0, Outcome { bits: 3ccf44ea77cbc1a7, extra: 0, integer: 0, flags: 20, error: None }, Observation { bits: 3ccf44ea77cbc1a5, extra: 0, integer: 0, flags: 20, errno: 1bbf }))	Some("Binary64 Log10 TowardZero args=[3ff0000000000009, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4381796736277660071, extra: 0, integer: 0, flags: 32, error: None } reference=Observation { bits: 4381796736277660069, extra: 0, integer: 0, flags: 32, errno: 7103 }")
+log1p	Binary64	NearestEven	4d38425f4d415448	100000	100000	274182	0	356389	117794	3329	3390	0	0	0	1	Some(([3ffffffffffffff4, 0, 0], 0, Outcome { bits: 3ff193ea7aad0307, extra: 0, integer: 0, flags: 20, error: None }, Observation { bits: 3ff193ea7aad0306, extra: 0, integer: 0, flags: 20, errno: 1bbf }))	None
+log1p	Binary64	Down	4d38425f4d415448	100000	100000	274182	0	356389	117794	3331	3390	0	2	2	1	Some(([10000000000000, 0, 0], 0, Outcome { bits: fffffffffffff, extra: 0, integer: 0, flags: 30, error: Underflow }, Observation { bits: 10000000000000, extra: 0, integer: 0, flags: 20, errno: 1bbf }))	Some("subnormal transition: Binary64 Log1p Down args=[0010000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370495, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 32, errno: 7103 }")
+log1p	Binary64	Up	4d38425f4d415448	100000	100000	274182	0	356389	117794	3329	3390	0	0	0	1	Some(([3fdffffffffffff0, 0, 0], 0, Outcome { bits: 3fd9f323ecbf9842, extra: 0, integer: 0, flags: 20, error: None }, Observation { bits: 3fd9f323ecbf9841, extra: 0, integer: 0, flags: 20, errno: 1bbf }))	None
+log1p	Binary64	TowardZero	4d38425f4d415448	100000	100000	274182	0	356389	117794	3331	3390	5	2	2	2	Some(([3fdffffffffffff1, 0, 0], 0, Outcome { bits: 3fd9f323ecbf9841, extra: 0, integer: 0, flags: 20, error: None }, Observation { bits: 3fd9f323ecbf9843, extra: 0, integer: 0, flags: 20, errno: 1bbf }))	Some("subnormal transition: Binary64 Log1p TowardZero args=[0010000000000000, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 4503599627370495, extra: 0, integer: 0, flags: 48, error: Underflow } reference=Observation { bits: 4503599627370496, extra: 0, integer: 0, flags: 32, errno: 7103 }")
+log	Binary32	NearestEven	4d38425f46333221	100000	100000	35724	0	117675	118050	0	403	0	0	0	1	Some(([3f7ffff4, 0, 0], 0, Outcome { bits: b5400005, extra: 0, integer: 0, flags: 20, error: None }, Observation { bits: b5400004, extra: 0, integer: 0, flags: 20, errno: 1bbf }))	None
+log	Binary32	Down	4d38425f46333221	100000	100000	35724	0	117675	118050	0	403	0	0	0	1	Some(([3f7ffff8, 0, 0], 0, Outcome { bits: b5000003, extra: 0, integer: 0, flags: 20, error: None }, Observation { bits: b5000002, extra: 0, integer: 0, flags: 20, errno: 1bbf }))	None
+log	Binary32	Up	4d38425f46333221	100000	100000	35724	0	117675	118050	0	403	0	0	0	1	Some(([3f7ffff8, 0, 0], 0, Outcome { bits: b5000002, extra: 0, integer: 0, flags: 20, error: None }, Observation { bits: b5000001, extra: 0, integer: 0, flags: 20, errno: 1bbf }))	None
+log	Binary32	TowardZero	4d38425f46333221	100000	100000	35724	0	117675	118050	0	403	0	0	0	1	Some(([3f7ffff8, 0, 0], 0, Outcome { bits: b5000002, extra: 0, integer: 0, flags: 20, error: None }, Observation { bits: b5000001, extra: 0, integer: 0, flags: 20, errno: 1bbf }))	None
+log2	Binary32	NearestEven	4d38425f46333221	100000	100000	35724	0	117675	118050	0	403	0	0	0	1	Some(([3f7ffff1, 0, 0], 0, Outcome { bits: b5ad1f9d, extra: 0, integer: 0, flags: 20, error: None }, Observation { bits: b5ad1f9c, extra: 0, integer: 0, flags: 20, errno: 1bbf }))	None
+log2	Binary32	Down	4d38425f46333221	100000	100000	35724	0	117675	118050	0	403	0	0	0	1	Some(([3f7ffff7, 0, 0], 0, Outcome { bits: b54fbf87, extra: 0, integer: 0, flags: 20, error: None }, Observation { bits: b54fbf86, extra: 0, integer: 0, flags: 20, errno: 1bbf }))	None
+log2	Binary32	Up	4d38425f46333221	100000	100000	35724	0	117675	118050	0	403	0	0	0	1	Some(([3f7ffff7, 0, 0], 0, Outcome { bits: b54fbf86, extra: 0, integer: 0, flags: 20, error: None }, Observation { bits: b54fbf85, extra: 0, integer: 0, flags: 20, errno: 1bbf }))	None
+log2	Binary32	TowardZero	4d38425f46333221	100000	100000	35724	0	117675	118050	0	403	0	0	0	1	Some(([3f7ffff7, 0, 0], 0, Outcome { bits: b54fbf86, extra: 0, integer: 0, flags: 20, error: None }, Observation { bits: b54fbf85, extra: 0, integer: 0, flags: 20, errno: 1bbf }))	None
+log10	Binary32	NearestEven	4d38425f46333221	100000	100000	35724	0	117675	118050	0	403	0	0	0	0	Some(([1, 0, 0], 0, Outcome { bits: c23369f4, extra: 0, integer: 0, flags: 20, error: None }, Observation { bits: c23369f4, extra: 0, integer: 0, flags: 20, errno: 1bbf }))	None
+log10	Binary32	Down	4d38425f46333221	100000	100000	35724	0	117675	118050	0	403	0	0	0	1	Some(([41200000, 0, 0], 0, Outcome { bits: 3f7fffff, extra: 0, integer: 0, flags: 20, error: None }, Observation { bits: 3f800000, extra: 0, integer: 0, flags: 0, errno: 1bbf }))	None
+log10	Binary32	Up	4d38425f46333221	100000	100000	35724	0	117675	118050	0	403	0	0	0	0	Some(([1, 0, 0], 0, Outcome { bits: c23369f3, extra: 0, integer: 0, flags: 20, error: None }, Observation { bits: c23369f3, extra: 0, integer: 0, flags: 20, errno: 1bbf }))	None
+log10	Binary32	TowardZero	4d38425f46333221	100000	100000	35724	0	117675	118050	0	403	0	0	0	1	Some(([41200000, 0, 0], 0, Outcome { bits: 3f7fffff, extra: 0, integer: 0, flags: 20, error: None }, Observation { bits: 3f800000, extra: 0, integer: 0, flags: 0, errno: 1bbf }))	None
+log1p	Binary32	NearestEven	4d38425f46333221	100000	100000	35724	0	176360	59365	2115	2518	0	0	0	0	Some(([3f800000, 3f800000, 3f800000], 1, Outcome { bits: 3f317218, extra: 0, integer: 0, flags: 20, error: None }, Observation { bits: 3f317218, extra: 0, integer: 0, flags: 20, errno: 1bbf }))	None
+log1p	Binary32	Down	4d38425f46333221	100000	100000	35724	0	176358	59367	2117	2518	0	2	0	1	Some(([2, 0, 0], 0, Outcome { bits: 2, extra: 0, integer: 0, flags: 30, error: None }, Observation { bits: 1, extra: 0, integer: 0, flags: 32, errno: 1bbf }))	Some("zero classification/sign: Binary32 Log1p Down args=[0000000000000001, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 1, extra: 0, integer: 0, flags: 48, error: None } reference=Observation { bits: 0, extra: 0, integer: 0, flags: 50, errno: 7103 }")
+log1p	Binary32	Up	4d38425f46333221	100000	100000	35724	0	176360	59365	2115	2518	0	0	0	0	Some(([3f800000, 3f800000, 3f800000], 1, Outcome { bits: 3f317218, extra: 0, integer: 0, flags: 20, error: None }, Observation { bits: 3f317218, extra: 0, integer: 0, flags: 20, errno: 1bbf }))	None
+log1p	Binary32	TowardZero	4d38425f46333221	100000	100000	35724	0	176358	59367	2117	2518	0	2	0	1	Some(([2, 0, 0], 0, Outcome { bits: 2, extra: 0, integer: 0, flags: 30, error: None }, Observation { bits: 1, extra: 0, integer: 0, flags: 32, errno: 1bbf }))	Some("zero classification/sign: Binary32 Log1p TowardZero args=[0000000000000001, 0000000000000000, 0000000000000000] n=0 DUT=Outcome { bits: 1, extra: 0, integer: 0, flags: 48, error: None } reference=Observation { bits: 0, extra: 0, integer: 0, flags: 50, errno: 7103 }")

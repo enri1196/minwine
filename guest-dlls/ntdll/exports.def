@@ -450,3 +450,13 @@ ceil
 fabs
 floor
 sqrt
+    log
+    atan
+    atan2
+    pow
+    sin
+    cos
+    tan
+    abs
+    labs
+    _fltused DATA

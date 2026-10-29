@@ -1,5 +1,121 @@
 # M8b progress
 
+## Task 11 — Shared scalar and exact complex expansion (PROGRESS, D127–D132; 2026-10-29)
+
+- Verified `m8b-corpus-runner` at `bc5a052969c6a4cd4d4ba5659a6e08aa176a34b3`;
+  preserved all prior uncommitted work and evidence. No commit/push/PR.
+- Added **99 candidate DLL/name pairs**: 51 scalar, 28 integer/representation/
+  quotient/data auxiliaries, 20 exact complex aggregate helpers. Current full
+  audit: **90 tested + 109 partial + 228 missing = 427 pairs**. All 337
+  unfinished pairs remain Task 11. No candidate has been promoted to tested.
+- Every retained ntdll (14) and msvcrt (10) name is now present; UCRT has
+  175/403 names present. Presence does not establish numeric or ABI acceptance.
+- Independently derived extended integer intermediates now support exp/exp2/
+  expm1, inverse trig, cbrt/hypot, hyperbolic/inverse, powers and full-domain
+  circular candidates. D129's continued-fraction certificate resolves the
+  reducer cancellation/ambiguity prerequisite for the new normalized residual;
+  the original signed 256-bit fraction-of-pi/2 interface is preserved.
+- D130 adds native-precision typed integer returns, quotient output, exact
+  classification/tag/integer helpers and the compiler marker. D131 adds exact
+  rational component/product models and Microsoft aggregate DLL calls; MSVC
+  long double is binary64. D132 corrects directed tiny analytic limits.
+- Development complex references: **7,362,372 tuples / 14,724,744 clear/sticky
+  core evaluations**, every component exactly 0 ULP. Integer model and all
+  three new guest cases pass both final DLL profiles. Full numeric aggregates
+  match between debug/release: 179,472,844 tuples per profile; exact, remquo,
+  complex and integer/model gates pass. Logarithms fail at 2 ULP and extended
+  scalars at 5 ULP, with retained class/effect failures.
+- Final sequential validation: **27 commands, 24 exit 0**; CI exits **1**,
+  whole debug/release references **101** each (12 tests pass, two fail). All
+  seven named math cases pass in both DLL profiles. Workspace tests, guest
+  clippy, fmt, lint/unsafe/binary checks pass. Debug DLLs restored, all 212
+  existing oracle goldens unchanged. API strict and dependency audits pass.
+- Scalar acceptance remains failed: the final matrix reaches **5 ULP**
+  vs native libm in cbrt; log10/log1p and other class/effect failures remain.
+  Independent C/Decimal witnesses diagnose reference defects, including
+  glibc upward cbrt(1)=1+2 ULP; the required <=1 ULP comparison is unchanged.
+- Still missing: erf/erfc, gamma and Bessel, analytic complex, private
+  primitives, state/control/error support, optional acceleration controls and
+  remaining `_o_` exposures. Existing partial functions need full effect,
+  Windows ABI/edge/handler and reference acceptance; unresolved gaps are not
+  reclassified as Windows-only work.
+- The user has no Windows environment. Proper Windows checks could not be
+  performed. Private exp/normalization mutation/ABI, unverified `_o_`
+  signatures and other documented Windows gaps remain open; behavior is not
+  guessed and Wine does not substitute for that evidence.
+- Codegraph context/explore/search/node/trace used. Dedicated impact/callers/
+  callees/status tools are unavailable; some qualified-call edges are wrongly
+  resolved or absent, and specific pending-source details use narrow fallbacks.
+- Evidence: `target/m8b/task11/expansion/`; fresh final driver and raw exits:
+  `final/validation.jsonl`. **IMPLEMENTED = 7**, Task 11 PROGRESS, Task 12 untouched.
+
+## Task 11 — Historical logarithm checkpoint (D126; 2026-10-29)
+
+- Branch/HEAD verified unchanged at `m8b-corpus-runner` / `bc5a052`;
+  existing uncommitted work and historical evidence preserved.
+- Added independently derived safe integer `log`, `log2`, `log10`, `log1p`
+  kernels and native float variants; ten new DLL exports are **partial**.
+  Exact 1+x formation preserves cancellation; generated 384-/512-bit rational
+  certificates and full power/partition boundaries live under `tools/math/`.
+- Full D122 audit: **90 tested + 10 partial + 327 missing = 427 pairs**.
+  All **337 unfinished pairs** remain Task 11 work. This checkpoint has no
+  new tested promotion and does not narrow the matrix to corpus imports.
+- Debug/release numeric reports agree: existing exact 176 rows / 72,501,336
+  tuples each still 0 ULP; logarithm 32 rows / 11,358,528 tuples each worst
+  **2 ULP**, with 44 bound violations, eight special and four effect failures.
+  `log`/`log2` satisfy <=1 ULP with no special/effect failures; log10/log1p
+  remain unaccepted. Independently verified glibc discrepancies do not waive
+  the gate. Both clear/preexisting flag snapshots are tested for each log tuple.
+- Full sequential contract: guest-dlls, binary checks, guest-progs, default
+  conformance and named CRT cases exit 0; **CI exits 1** at the new log gate.
+  Explicit whole debug/release references exit **101** each. The other 21
+  commands in the 24-command driver exit 0, including workspace tests, guest
+  clippy/lints/unsafe and named `math_exact math_smoke math_aux math_log` in
+  both DLL profiles. Debug DLLs restored; 212 existing golden files unchanged.
+- `math_log` passes dynamic ABI replay for all ten new exposures, per mode:
+  373,744 binary64 / 135,286 binary32 inputs, plus owners/callback/FTZ/DAZ/
+  real unmasked domain/pole SEH checks. These fingerprints are host-core ABI
+  evidence, not numerical references. No false ULP pass is inferred.
+- Actual logs, failed witnesses, versions, independent C/Decimal probes and
+  full/remaining inventories: `target/m8b/task11/logarithms/`.
+- Next independent work still includes resolving log10/log1p acceptance,
+  exp/log completion, circular/inverse/power/hyperbolic/error/gamma/Bessel/
+  complex families, exact/private/state/control/error/data exports and aliases.
+  Proper Windows private-exp/normalization checks could not be performed;
+  behavior remains unguessed. This does not block other independent work.
+- `IMPLEMENTED = 7`; Task 11 stays PROGRESS; Task 12 untouched; no commit,
+  push or PR. Decisions and results are documented; changes remain uncommitted.
+
+## Task 11 — Historical reduction/auxiliary checkpoint (D124–D125)
+
+- Pickup verified branch `m8b-corpus-runner`, clean tree, HEAD
+  `bc5a052969c6a4cd4d4ba5659a6e08aa176a34b3`, and Tasks 01–10 DONE.
+- Added safe integer circular reduction with a certified 2304-bit reciprocal,
+  signed 256-bit fraction of pi/2, and explicit nonfinite/ambiguity errors.
+  Derivation, precision, certificates, boundary inputs and commands are in
+  `tools/math/`; no downloaded package or foreign implementation/table.
+- D125 adds sixteen tested UCRT exports: `scalbn[f]`, `scalbln[f]`, `_scalb[f]`,
+  `logb[f]`, `_logb[f]`, `_chgsign[f]`, `_finite[f]` and `_isnan[f]`.
+  Integer exponent/scaling logic is shared in safe `crt`; `Pole` maps to the
+  owning CRT's `_SING`/ERANGE, with documented quiet-NaN domain reporting.
+- Existing reference harness checks 4,980 rational interval vectors and
+  800,000 seeded invariants per profile. This does not establish trig ULP
+  accuracy; relative cancellation and ambiguity resolution remain open.
+- Full sequential contract, workspace tests, guest debug/release math cases
+  (including new `math_aux`), guest clippy/binary/unsafe checks and CI all
+  exit 0. Expanded numeric reference suite: **72,501,336 calls per profile,
+  176 rows, all 0 ULP**, plus independent exponent/sign/category models.
+  Raw commands/exits/logs: `target/m8b/task11/auxiliary/validation.jsonl`;
+  the earlier prerequisite-only evidence is `target/m8b/task11/validation.jsonl`.
+- The complete D122 audit preserves 427 pairs: **90 tested, 337 missing**.
+  API report regenerated; no golden altered, `IMPLEMENTED = 7`, no Task 12 work.
+- The user confirms no actual Windows environment is available. Proper
+  private primitive checks could not be performed. Their ABI/mutation behavior
+  remains unverified; no guessed implementation is accepted.
+- Remaining families, per-family decisions/error arguments, coefficient
+  tooling, full reference sampling and guest ABI replay remain required.
+  Task 11 is incomplete. Changes stay in the working tree; no commit/push/PR.
+
 ## Task 10 — Exact math (implemented, D123)
 
 - Safe `crt::math` implements the exact group plus fabs for binary64/binary32:

@@ -1,0 +1,5 @@
+# D127-D130 ABI replay/effects; independent numeric gates may still fail.
+exe = math_more.exe
+since = M8
+oracle = no
+timeout-seconds = 600

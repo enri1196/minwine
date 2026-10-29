@@ -1,0 +1,6 @@
+# Focused integer/state ABI probe, D130.
+exe = math_more.exe
+args = aux-only
+since = M8
+oracle = no
+timeout-seconds = 120
