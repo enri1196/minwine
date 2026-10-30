@@ -7,7 +7,7 @@ use core::ffi::{c_char, c_int, c_void};
 use std::ffi::{CStr, CString};
 use std::sync::OnceLock;
 
-const NAMES: [&str; 51] = [
+const NAMES: [&str; 61] = [
     "sqrt",
     "floor",
     "ceil",
@@ -59,6 +59,16 @@ const NAMES: [&str; 51] = [
     "llrint",
     "lround",
     "llround",
+    "erf",
+    "erfc",
+    "tgamma",
+    "lgamma",
+    "j0",
+    "j1",
+    "jn",
+    "y0",
+    "y1",
+    "yn",
 ];
 
 #[derive(Clone, Copy, Debug)]
@@ -185,6 +195,7 @@ pub fn reference_call(name: &str, single: bool, args: [u64; 3], n: i32) -> Obser
             let [x, y, z] = args.map(|b| f32::from_bits(b as u32));
             let result = match name {
                 "fma" => function!(extern "C" fn(f32, f32, f32) -> f32)(x, y, z),
+                "jn" | "yn" => function!(extern "C" fn(i32, f32) -> f32)(n, x),
                 "remquo" => function!(extern "C" fn(f32, f32, &mut i32) -> f32)(x, y, &mut integer),
                 "ldexp" | "scalbn" => function!(extern "C" fn(f32, i32) -> f32)(x, n),
                 "scalbln" => function!(extern "C" fn(f32, core::ffi::c_long) -> f32)(x, n.into()),
@@ -228,6 +239,14 @@ pub fn reference_call(name: &str, single: bool, args: [u64; 3], n: i32) -> Obser
                         | "sin"
                         | "cos"
                         | "tan"
+                        | "erf"
+                        | "erfc"
+                        | "tgamma"
+                        | "lgamma"
+                        | "j0"
+                        | "j1"
+                        | "y0"
+                        | "y1"
                 ) =>
                 {
                     function!(extern "C" fn(f32) -> f32)(x)
@@ -239,6 +258,7 @@ pub fn reference_call(name: &str, single: bool, args: [u64; 3], n: i32) -> Obser
             let [x, y, z] = args.map(f64::from_bits);
             let result = match name {
                 "fma" => function!(extern "C" fn(f64, f64, f64) -> f64)(x, y, z),
+                "jn" | "yn" => function!(extern "C" fn(i32, f64) -> f64)(n, x),
                 "remquo" => function!(extern "C" fn(f64, f64, &mut i32) -> f64)(x, y, &mut integer),
                 "ldexp" | "scalbn" => function!(extern "C" fn(f64, i32) -> f64)(x, n),
                 "scalbln" => function!(extern "C" fn(f64, core::ffi::c_long) -> f64)(x, n.into()),
@@ -282,6 +302,14 @@ pub fn reference_call(name: &str, single: bool, args: [u64; 3], n: i32) -> Obser
                         | "sin"
                         | "cos"
                         | "tan"
+                        | "erf"
+                        | "erfc"
+                        | "tgamma"
+                        | "lgamma"
+                        | "j0"
+                        | "j1"
+                        | "y0"
+                        | "y1"
                 ) =>
                 {
                     function!(extern "C" fn(f64) -> f64)(x)

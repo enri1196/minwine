@@ -1,0 +1,39 @@
+{
+  "decision": ["D149", "D151"],
+  "date": "2026-10-29",
+  "method": "Primary Microsoft declarations, constants and documented observable contracts only. No runtime algorithms or implementation tables copied. No Windows execution is available.",
+  "sources": {
+    "primitives": "https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/floating-point-primitives?view=msvc-170",
+    "math_header": "https://raw.githubusercontent.com/huangqinjin/ucrt/master/include/corecrt_math.h",
+    "float_header": "https://raw.githubusercontent.com/huangqinjin/ucrt/master/include/float.h",
+    "fenv_header": "https://raw.githubusercontent.com/huangqinjin/ucrt/master/include/fenv.h",
+    "signal_state": "https://raw.githubusercontent.com/huangqinjin/ucrt/master/misc/signal.cpp",
+    "ptd_allocation": "https://raw.githubusercontent.com/huangqinjin/ucrt/master/internal/per_thread_data.cpp",
+    "set_controlfp": "https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/set-controlfp?view=msvc-170",
+    "fpreset": "https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/fpreset?view=msvc-170",
+    "fma_control": "https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/get-fma3-enable-set-fma3-enable?view=msvc-170"
+  },
+  "established": [
+    {"names": ["_dclass", "_fdclass", "_ldclass"], "abi": "signed short(value)", "contract": "fpclassify result codes: zero 0, normal -1, subnormal -2, infinity 1, NaN 2", "status": "independent integer implementation; partial acceptance"},
+    {"names": ["_dtest", "_fdtest", "_ldtest"], "abi": "signed short(_In_ value*)", "contract": "C++ fpclassify overload directly returns classifier result; readonly input", "status": "independent integer implementation; partial acceptance"},
+    {"names": ["__fpe_flt_rounds"], "abi": "int(void)", "contract": "FLT_ROUNDS accessor: toward zero 0, nearest 1, upward 2, downward 3", "status": "implemented with current SSE mode; partial acceptance"},
+    {"names": ["__fpecode"], "abi": "int*(void)", "contract": "Writable current-thread CRT FP error code. Initial zero from zeroed PTD. Explicit raise(SIGFPE) sets 0x8c for returning handler and restores prior value afterward.", "status": "accessor and explicit producer implemented; hardware signal integration remains incomplete"}
+  ],
+  "remaining_contracts": [
+    {"family": "_dsign/_fdsign/_ldsign", "known": "int(value), zero for clear sign and nonzero for set sign", "gap": "Exact nonzero Windows encoding is not specified; do not infer 0x8000 from the header bit macro."},
+    {"family": "_dpcomp/_fdpcomp/_ldpcomp", "known": "int(x,y); OR of LT=1, EQ=2, GT=4; unordered is zero", "gap": "Exact signaling-NaN and DAZ/status effects require an explicit descriptor and Windows evidence."},
+    {"family": "_d_int/_fd_int/_ld_int", "known": "short(value*,short exponent); truncate bits below binary exponent; return classification of nonfinite input or finite output", "gap": "Pointer mutation and error/flag/sNaN behavior need dedicated implementation and evidence."},
+    {"family": "_dscale/_fdscale/_ldscale", "known": "short(value*,Windows long exponent); multiply by power of two; return classification", "gap": "Range, signaling-NaN, flags/errno and mutation behavior need dedicated implementation and evidence."},
+    {"family": "_dunscale/_fdunscale/_ldunscale", "known": "short(short* exponent,value*); finite nonzero output magnitude in [0.5,1), original equals output*2^exponent", "gap": "Secondary output for zero/nonfinite and signaling-NaN/flag/mutation behavior need dedicated evidence."},
+    {"family": "_dexp/_fdexp/_ldexp", "known": "short(value*,value y,Windows long exponent)", "gap": "Current primitive page description y*2^exponent is only a hypothesis. D122 explicitly requires actual Windows input-dependence, mutation and return-class evidence before implementation."},
+    {"family": "_dnorm/_fdnorm", "known": "short(unsigned short* words); binary64 has four words and binary32 two", "gap": "D122 explicitly requires actual Windows complete word mutation and return-code evidence before implementation."},
+    {"family": "_dpoly/_fdpoly/_ldpoly", "known": "value(value x,const value* coefficients,int order); coefficients in ascending degree; documented order-two example evaluates to31 at x=2", "gap": "Needs independent exact polynomial implementation, arbitrary order contract, rational reference and complete state evidence; Horner self-comparison is insufficient."},
+    {"family": "_dlog/_fdlog/_ldlog", "known": "value(value x,int base); zero base selects ln, nonzero base selects log10", "gap": "Existing scalar kernels can supply numeric work; per-exposure flags/error/handler policy remains to validate."},
+    {"family": "_dsin/_fdsin/_ldsin", "known": "value(value x,unsigned quadrant); quadrant modulo4 selects sin,cos,-sin,-cos", "gap": "Directed rounding must be applied before sign change. Existing kernels can supply work; NaN/error/handler policy remains to validate."},
+    {"family": "fenv object APIs", "known": "fenv_t is two Windows unsigned long words; fexcept_t one word; _Fenv1 default x64 object is {0x3f00003f,0}", "gap": "Current object encoding/decoding is not established by the public structure. Do not substitute Linux encoding or infer duplicate-bit mappings from default object alone."},
+    {"family": "_set_controlfp", "known": "Header declares void(unsigned,unsigned) without an architecture guard; reference says similar to _control87 but x86-only", "gap": "Documented x86-only scope conflicts with retained x64 import union; x64 behavior needs evidence."},
+    {"family": "_fpreset", "known": "void(void), resets floating-point package", "gap": "Primary reference does not establish precise x64 x87 versus MXCSR reset scope, registers, masks or flags."},
+    {"family": "FMA3 controls", "known": "int getter and int(int) setter reflect implementation actually in use after change; startup checks capability", "gap": "Integer-only kernels have no FMA3 implementation. A remembered bit or unconditional zero on capable CPUs would not establish documented selection semantics."},
+    {"family": "_o_ aliases", "known": "Names occur in import union", "gap": "Prefix and DATA/code import classification are not prototypes. Need established per-name ABI and state ownership; no actual UCRT DLL is present for inspection."}
+  ]
+}

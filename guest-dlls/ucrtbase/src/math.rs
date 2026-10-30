@@ -1,6 +1,7 @@
 //! Exact math export adapters (D123). Algorithms live in safe crt::math.
 
 use crt::math::{Error, Format, Function};
+use crate::errno::State;
 use guest_common::{intrinsics, ptr};
 
 #[unsafe(no_mangle)]
@@ -88,6 +89,10 @@ pub extern "C" fn _isnanf(x: f32) -> i32 {
 }
 
 fn run(format: Format, function: Function, args: [u64; 3], exponent: i32, name: &[u8]) -> u64 {
+    run_in(format, function, args, exponent, name, State::App)
+}
+
+fn run_in(format: Format, function: Function, args: [u64; 3], exponent: i32, name: &[u8], state: State) -> u64 {
     let mut out = guest_common::math::evaluate(format, function, args, exponent);
     // Microsoft documents a domain report for sqrt of a quiet NaN too.
     if matches!(function, Function::Sqrt | Function::Logb | Function::Log | Function::Log10 | Function::Exp)
@@ -99,8 +104,35 @@ fn run(format: Format, function: Function, args: [u64; 3], exponent: i32, name: 
         out.error = Error::Domain;
         out.flags |= crt::math::INVALID;
     }
+    // Microsoft specifies no errno error return for erf, including tiny results.
+    if function == Function::Erf {
+        out.error = Error::None;
+    }
+    finish_outcome_in(format, function, args, exponent, name, out, state)
+}
+
+fn finish_outcome_in(
+    format: Format, function: Function, args: [u64; 3], exponent: i32, name: &[u8], out: crt::math::Outcome, state: State,
+) -> u64 {
+    let arg2 = if function.takes_exponent() || function.takes_order() {
+        f64::from(exponent)
+    } else {
+        f64::from_bits(crt::math::convert(format, Format::Binary64, args[1], crt::math::Environment::NEAREST).bits)
+    };
+    finish_outcome_for(format, function, args, name, out, arg2, state)
+}
+
+fn finish_outcome_with_arg2(
+    format: Format, function: Function, args: [u64; 3], name: &[u8], out: crt::math::Outcome, arg2: f64,
+) -> u64 {
+    finish_outcome_for(format, function, args, name, out, arg2, State::App)
+}
+
+fn finish_outcome_for(
+    format: Format, function: Function, args: [u64; 3], name: &[u8], mut out: crt::math::Outcome, arg2: f64, state: State,
+) -> u64 {
     if out.error != Error::None {
-        let handler = crate::startup::user_matherr();
+        let handler = if state == State::App { crate::startup::user_matherr() } else { 0 };
         let mut handled = false;
         if handler != 0 && function != Function::Nextafter {
             let number = |bits| {
@@ -110,7 +142,7 @@ fn run(format: Format, function: Function, args: [u64; 3], exponent: i32, name: 
                 kind: guest_common::math::error_kind(out.error),
                 name: name.as_ptr() as u64,
                 arg1: number(args[0]),
-                arg2: if function.takes_exponent() { f64::from(exponent) } else { number(args[1]) },
+                arg2,
                 retval: if function.integer_width().is_some() {
                     f64::from_bits(crt::math::integer_as_double(out.bits))
                 } else {
@@ -142,7 +174,7 @@ fn run(format: Format, function: Function, args: [u64; 3], exponent: i32, name: 
             }
         }
         if !handled {
-            crate::errno::set(if out.error == Error::Domain { 33 } else { crate::errno::ERANGE });
+            crate::errno::set_in(state, if out.error == Error::Domain { 33 } else { crate::errno::ERANGE });
         }
     }
     intrinsics::publish(out.flags);
@@ -488,6 +520,10 @@ macro_rules! binary_export {
 scalar_export!(exp, expf, Exp);
 scalar_export!(exp2, exp2f, Exp2);
 scalar_export!(expm1, expm1f, Expm1);
+scalar_export!(erf, erff, Erf);
+scalar_export!(erfc, erfcf, Erfc);
+scalar_export!(tgamma, tgammaf, Tgamma);
+scalar_export!(lgamma, lgammaf, Lgamma);
 scalar_export!(atan, atanf, Atan);
 scalar_export!(asin, asinf, Asin);
 scalar_export!(acos, acosf, Acos);
@@ -726,6 +762,9 @@ macro_rules! complex_exports {
 }
 complex_exports!(Complex64, f64, Binary64, _Cbuild, creal, cimag, conj, cproj, norm, _Cmulcc, _Cmulcr);
 complex_exports!(Complex32, f32, Binary32, _FCbuild, crealf, cimagf, conjf, cprojf, normf, _FCmulcc, _FCmulcr);
+
+include!("math/analytic_exports.rs");
+include!("math/abi_exports.rs");
 #[unsafe(no_mangle)]
 pub extern "C" fn _LCbuild(real: f64, imag: f64) -> Complex64 {
     _Cbuild(real, imag)
@@ -742,3 +781,10 @@ pub extern "C" fn _LCmulcc(a: Complex64, b: Complex64) -> Complex64 {
 pub extern "C" fn _LCmulcr(a: Complex64, b: f64) -> Complex64 {
     _Cmulcr(a, b)
 }
+
+include!("math/bessel_exports.rs");
+include!("math/bessel_order_exports.rs");
+
+include!("math/os_exports.rs");
+
+include!("math/polynomial_exports.rs");

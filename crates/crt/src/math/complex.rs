@@ -14,6 +14,25 @@ pub enum ComplexFunction {
     Norm,
     Multiply,
     MultiplyReal,
+    Abs,
+    Argument,
+    Sqrt,
+    Exp,
+    Log,
+    Log10,
+    Sin,
+    Cos,
+    Tan,
+    Sinh,
+    Cosh,
+    Tanh,
+    Asin,
+    Acos,
+    Atan,
+    Asinh,
+    Acosh,
+    Atanh,
+    Pow,
 }
 
 fn product(f: Format, x: u64, y: u64, mode: Rounding) -> Outcome {
@@ -132,6 +151,25 @@ pub fn complex_evaluate(
     b = b.map(|v| environment.input(f, v));
     let rounding = environment.rounding;
     let (real, imag) = match fun {
+        ComplexFunction::Abs
+        | ComplexFunction::Argument
+        | ComplexFunction::Sqrt
+        | ComplexFunction::Exp
+        | ComplexFunction::Log
+        | ComplexFunction::Log10
+        | ComplexFunction::Sin
+        | ComplexFunction::Cos
+        | ComplexFunction::Tan
+        | ComplexFunction::Sinh
+        | ComplexFunction::Cosh
+        | ComplexFunction::Tanh
+        | ComplexFunction::Asin
+        | ComplexFunction::Acos
+        | ComplexFunction::Atan
+        | ComplexFunction::Asinh
+        | ComplexFunction::Acosh
+        | ComplexFunction::Atanh
+        | ComplexFunction::Pow => super::complex_analytic::evaluate(f, fun, a, b, rounding),
         ComplexFunction::Norm => (sum_products(f, a[0], a[0], a[1], a[1], false, rounding), Outcome::exact(0)),
         ComplexFunction::Multiply => (
             sum_products(f, a[0], b[0], a[1], b[1], true, rounding),

@@ -12,11 +12,24 @@
 #include "math_elementary_boundaries.h"
 #include "math_transcendental_replay.h"
 #include "math_integer_replay.h"
+#include "math_error_replay.h"
+#include "math_gamma_replay.h"
+#include "math_gamma_boundaries.h"
+#include "math_error_boundaries.h"
+#include "math_binary_boundaries.h"
 _Static_assert(sizeof(long)==4 && sizeof(long long)==8,"Windows integer widths");
 typedef union { uint64_t bits;double value; } D;
 typedef union { uint32_t bits;float value; } F;
 typedef struct { const char *dll,*name;int function,single,kind,arity,width; } Entry;
 static const Entry entries[]={
+    {"ucrtbase.dll","tgamma",0,0,4,1,0},
+    {"ucrtbase.dll","tgammaf",0,1,4,1,0},
+    {"ucrtbase.dll","lgamma",1,0,4,1,0},
+    {"ucrtbase.dll","lgammaf",1,1,4,1,0},
+    {"ucrtbase.dll","erf",0,0,3,1,0},
+    {"ucrtbase.dll","erff",0,1,3,1,0},
+    {"ucrtbase.dll","erfc",1,0,3,1,0},
+    {"ucrtbase.dll","erfcf",1,1,3,1,0},
     {"ucrtbase.dll","exp",0,0,0,1,0},
     {"ucrtbase.dll","expf",0,1,0,1,0},
     {"ucrtbase.dll","exp2",1,0,0,1,0},
@@ -133,6 +146,13 @@ static void replay_one(FARPROC proc,const Entry *e,uint64_t x,uint64_t y,unsigne
             (e->kind==0 && e->function==15 && !ax && (y&sign) && ay && ay<infinity))error=34;
         else if(after&0x18)error=34;
     }
+    if(e->kind==4 && !any_nan) {
+        int fraction=e->single ? 23:52,bias=e->single ? 127:1023;
+        int exponent=(int)(ax>>fraction)-bias;
+        int integral=exponent>=fraction || (exponent>=0 && !(ax&((UINT64_C(1)<<(fraction-exponent))-1)));
+        if(!ax || (e->function==1 && (x&sign) && ax<infinity && integral))error=34;
+    }
+    if(e->kind==3 && e->function==0)error=0; // documented erf errno policy
     int expected_u=71,expected_m=72;
     if(e->dll[0]=='u' && error)expected_u=error;
     if(e->dll[0]=='m' && error)expected_m=error;
@@ -179,9 +199,40 @@ static void replay(const Entry *e) {
                 replay_one(proc,e,value|(anchor&sign),0,mode,count++,&hash);
             }
         }
+        if(e->kind==3)for(unsigned i=0;i<sizeof(error_boundaries)/sizeof(error_boundaries[0]) && !failures;++i) {
+            if(error_boundaries[i].precision!=precision)continue;
+            uint64_t anchor=error_boundaries[i].bits,magnitude=anchor&(sign-1);
+            for(int delta=-error_boundaries[i].radius;delta<=error_boundaries[i].radius && !failures;++delta) {
+                if(delta<0 && magnitude<(uint64_t)-delta)continue;
+                uint64_t value=magnitude+delta;
+                if(value>=infinity)continue;
+                replay_one(proc,e,value|(anchor&sign),0,mode,count++,&hash);
+            }
+        }
+        if(e->kind==4)for(unsigned i=0;i<sizeof(gamma_boundaries)/sizeof(gamma_boundaries[0]) && !failures;++i) {
+            if(gamma_boundaries[i].precision!=precision)continue;
+            uint64_t anchor=gamma_boundaries[i].bits,magnitude=anchor&(sign-1);
+            for(int delta=-gamma_boundaries[i].radius;delta<=gamma_boundaries[i].radius && !failures;++delta) {
+                if(delta<0 && magnitude<(uint64_t)-delta)continue;
+                uint64_t value=magnitude+delta;
+                if(value>=infinity)continue;
+                replay_one(proc,e,value|(anchor&sign),0,mode,count++,&hash);
+            }
+        }
+        if(e->kind==0)for(unsigned i=0;i<sizeof(binary_boundaries)/sizeof(binary_boundaries[0]) && !failures;++i) {
+            if(binary_boundaries[i].precision!=precision || binary_boundaries[i].function!=e->function)continue;
+            uint64_t args[2]={binary_boundaries[i].x,binary_boundaries[i].y};
+            for(unsigned axis=0;axis<2;++axis)for(int delta=-binary_boundaries[i].radius;delta<=binary_boundaries[i].radius && !failures;++delta) {
+                uint64_t magnitude=args[axis]&(sign-1);
+                if(delta<0 && magnitude<(uint64_t)-delta)continue;
+                uint64_t value=magnitude+delta;if(value>=infinity)continue;
+                uint64_t tuple[2]={args[0],args[1]};tuple[axis]=value|(args[axis]&sign);
+                replay_one(proc,e,tuple[0],tuple[1],mode,count++,&hash);
+            }
+        }
         unsigned at=e->function*8+e->single*4+mode;
-        uint64_t expected=e->kind==0 ? transcendental_replay[at].hash:integer_replay[at].hash;
-        unsigned expected_count=e->kind==0 ? transcendental_replay[at].count:integer_replay[at].count;
+        uint64_t expected=e->kind==0 ? transcendental_replay[at].hash:(e->kind==3 ? error_replay[at].hash:(e->kind==4 ? gamma_replay[at].hash:integer_replay[at].hash));
+        unsigned expected_count=e->kind==0 ? transcendental_replay[at].count:(e->kind==3 ? error_replay[at].count:(e->kind==4 ? gamma_replay[at].count:integer_replay[at].count));
         if(hash!=expected || count!=expected_count) {
             printf("FAIL fingerprint %s!%s mode=%u got=%llx want=%llx count=%u want=%u\n",e->dll,e->name,mode,(unsigned long long)hash,(unsigned long long)expected,count,expected_count);++failures;
         }
@@ -286,6 +337,121 @@ static void callbacks_and_pointers(HMODULE u) {
     expect("remquo bad output pointer is guest AV",caught);
     _mm_setcsr(saved);
 }
+static const char *error_callback_name;
+static int error_callback_count;
+static int error_handler(Exception *e) {
+    ++error_callback_count;
+    expect("erfc handler name/kind/arguments",e->kind==4 && !strcmp(e->name,error_callback_name) && e->a==32 && e->b==0);
+    expect("erfc handler original state",_mm_getcsr()==0x1f84 && *error_u==71 && *error_m==72);
+    e->result=0.5;return 1;
+}
+static void error_function_effects(HMODULE u) {
+    unsigned saved=_mm_getcsr();
+    __attribute__((aligned(16))) unsigned char state[512];
+    __asm__ volatile("fxsave %0" : "=m"(state));
+    unsigned mask;memcpy(&mask,state+28,4);if(!mask)mask=0xffbf;
+    void(*set)(void*)=(void*)GetProcAddress(u,"__setusermatherr");
+    for(unsigned entry=0;entry<sizeof(entries)/sizeof(entries[0]) && !failures;++entry) {
+        const Entry *e=&entries[entry];if(e->kind!=3)continue;
+        FARPROC proc=GetProcAddress(u,e->name);
+        expect("erf/erfc effects symbol",proc!=NULL);if(!proc)continue;
+        uint64_t sign=UINT64_C(1)<<(e->single ? 31:63);
+        uint64_t one=e->single ? UINT64_C(0x3f800000):UINT64_C(0x3ff0000000000000);
+        for(unsigned mode=0;mode<4;++mode)for(unsigned daz=0;daz<2;++daz)for(unsigned ftz=0;ftz<2;++ftz) {
+            if(daz && !(mask&0x40))continue;
+            for(unsigned neg=0;neg<2;++neg) {
+                unsigned control=0x1f80|(mode<<13)|(daz ? 0x40:0)|(ftz ? 0x8000:0);
+                *error_u=71;*error_m=72;*dos_u=73;*dos_m=74;_mm_setcsr(control|4);
+                int quo=0;uint64_t got=invoke(proc,e,1|(neg ? sign:0),0,&quo),expected;
+                unsigned flags;
+                if(e->function==0) {
+                    unsigned away=(!neg && mode==2)||(neg && mode==1);
+                    expected=(neg ? sign:0)|((daz||ftz) ? 0:1+away);flags=daz ? 0:0x30;
+                } else {
+                    expected=daz ? one:(neg ? one+(mode==2):one-(mode==1||mode==3));flags=daz ? 0:0x20;
+                }
+                expect("erf/erfc FTZ/DAZ modes and owner state",got==expected && _mm_getcsr()==(control|4|flags) && *error_u==71 && *error_m==72 && *dos_u==73 && *dos_m==74);
+            }
+        }
+        uint64_t input=e->single ? UINT64_C(0x42000000):UINT64_C(0x4040000000000000);
+        if(e->function==1) {
+            error_callback_name=e->name;error_callback_count=0;set(error_handler);
+            _mm_setcsr(0x1f84);*error_u=71;*error_m=72;
+            int quo=0;uint64_t got=invoke(proc,e,input,0,&quo);
+            expect("erfc handled result and errno",got==(e->single ? UINT64_C(0x3f000000):UINT64_C(0x3fe0000000000000)) && error_callback_count==1 && *error_u==71 && *error_m==72 && _mm_getcsr()==0x1fb4);
+            set(NULL);
+        } else input=1;
+        volatile int caught=0;_mm_setcsr(0x1f80&~0x800);
+        __try { int quo=0;invoke(proc,e,input,0,&quo); }
+        __except(EXCEPTION_EXECUTE_HANDLER) {caught=GetExceptionCode()==EXCEPTION_FLT_UNDERFLOW;}
+        _mm_setcsr(saved);expect("erf/erfc actual unmasked underflow SEH",caught);
+    }
+    _mm_setcsr(saved);
+}
+static const Entry *gamma_callback_entry;
+static unsigned gamma_callback_count,gamma_exception_control,gamma_exception_code;
+static int gamma_handler(Exception *e) {
+    ++gamma_callback_count;
+    expect("gamma callback name/kind",!strcmp(e->name,gamma_callback_entry->name) && e->kind==(gamma_callback_entry->function==0 ? 1:2));
+    expect("gamma callback caller state",_mm_getcsr()==0x1f84 && *error_u==71 && *error_m==72);
+    e->result=0.5;return 1;
+}
+static int gamma_filter(EXCEPTION_POINTERS *p) {
+    unsigned flags=gamma_exception_code==EXCEPTION_FLT_INVALID_OPERATION ? 1:4;
+    int valid=p->ExceptionRecord->ExceptionCode==gamma_exception_code &&
+        p->ExceptionRecord->ExceptionAddress==(void *)(uintptr_t)p->ContextRecord->Rip &&
+        p->ExceptionRecord->NumberParameters==0 &&
+        p->ContextRecord->MxCsr==(gamma_exception_control|flags) &&
+        p->ContextRecord->FltSave.MxCsr==(gamma_exception_control|flags);
+    return valid ? EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH;
+}
+static void gamma_effects(HMODULE u) {
+    unsigned saved=_mm_getcsr();
+    __attribute__((aligned(16))) unsigned char state[512];__asm__ volatile("fxsave %0":"=m"(state));
+    unsigned mask;memcpy(&mask,state+28,4);if(!mask)mask=0xffbf;
+    void(*set)(void*)=(void*)GetProcAddress(u,"__setusermatherr");
+    for(unsigned i=0;i<sizeof(entries)/sizeof(entries[0]) && !failures;++i) {
+        const Entry *e=&entries[i];if(e->kind!=4)continue;
+        FARPROC proc=GetProcAddress(u,e->name);expect("gamma effects export",proc!=NULL);if(!proc)continue;
+        uint64_t sign=UINT64_C(1)<<(e->single ? 31:63);
+        uint64_t one=e->single ? UINT64_C(0x3f800000):UINT64_C(0x3ff0000000000000);
+        uint64_t infinity=e->single ? UINT64_C(0x7f800000):UINT64_C(0x7ff0000000000000);
+        for(unsigned mode=0;mode<4;++mode)for(unsigned daz=0;daz<2;++daz)for(unsigned ftz=0;ftz<2;++ftz) {
+            if(daz && !(mask&0x40))continue;
+            unsigned controls=0x1f80|(mode<<13)|(daz ? 0x40:0)|(ftz ? 0x8000:0);
+            for(unsigned neg=0;neg<2;++neg) {
+                *error_u=71;*error_m=72;*dos_u=73;*dos_m=74;_mm_setcsr(controls|4);
+                int q=0;uint64_t got=invoke(proc,e,1|(neg ? sign:0),0,&q);
+                if(daz)expect("gamma DAZ pole",got==((e->function==0&&neg ? sign:0)|infinity) && _mm_getcsr()==(controls|4) && *error_u==34);
+                else if(e->function==0) {
+                    unsigned outward=mode==0||(!neg&&mode==2)||(neg&&mode==1);
+                    uint64_t expected=(neg ? sign:0)|(infinity-!outward);
+                    expect("tiny gamma overflow",got==expected && _mm_getcsr()==(controls|0x2c) && *error_u==34);
+                } else expect("tiny lgamma finite",!(got&sign) && got<infinity && _mm_getcsr()==(controls|0x24) && *error_u==71);
+                expect("gamma owner state",*error_m==72 && *dos_u==73 && *dos_m==74);
+            }
+            if(e->function==0) {
+                *error_u=71;_mm_setcsr(controls|4);int q=0;
+                uint64_t input=e->single ? UINT64_C(0xc3488000):UINT64_C(0xc069100000000000); // -200.5
+                uint64_t got=invoke(proc,e,input,0,&q);
+                expect("negative gamma underflow/FTZ",got==(sign|((mode==1&&!ftz) ? 1:0)) && _mm_getcsr()==(controls|0x34) && *error_u==34);
+            }
+        }
+        gamma_callback_entry=e;gamma_callback_count=0;set(gamma_handler);
+        _mm_setcsr(0x1f84);*error_u=71;*error_m=72;int q=0;
+        uint64_t argument=e->function==0 ? sign|one:0;
+        uint64_t got=invoke(proc,e,argument,0,&q);
+        expect("gamma callback replacement",got==(e->single ? UINT64_C(0x3f000000):UINT64_C(0x3fe0000000000000)) && gamma_callback_count==1 && *error_u==71 && *error_m==72);
+        expect("gamma callback publication",_mm_getcsr()==(e->function==0 ? 0x1f85:0x1f84));set(NULL);
+        gamma_exception_control=0x1f80&~(e->function==0 ? 0x80u:0x200u);
+        gamma_exception_code=e->function==0 ? EXCEPTION_FLT_INVALID_OPERATION:EXCEPTION_FLT_DIVIDE_BY_ZERO;
+        volatile int caught=0;_mm_setcsr(gamma_exception_control);
+        __try { int quotient=0;invoke(proc,e,argument,0,&quotient); }
+        __except(gamma_filter(GetExceptionInformation())) {caught=1;}
+        _mm_setcsr(saved);expect("gamma unmasked saved-context SEH",caught);
+    }
+    _mm_setcsr(saved);
+}
 int main(int argc,char **argv) {
     HMODULE u=LoadLibraryA("ucrtbase.dll"),m=LoadLibraryA("msvcrt.dll");expect("load owners",u && m);if(!u || !m)return 1;
     error_u=((int*(*)(void))GetProcAddress(u,"_errno"))();error_m=((int*(*)(void))GetProcAddress(m,"_errno"))();
@@ -294,5 +460,7 @@ int main(int argc,char **argv) {
     if(!failures)classification_and_nan(u);
     if(!failures)integer_arithmetic(u);
     if(!failures)callbacks_and_pointers(u);
+    if(!failures)error_function_effects(u);
+    if(!failures)gamma_effects(u);
     return failures ? 1:0;
 }

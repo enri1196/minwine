@@ -8,17 +8,24 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use guest_common::ptr;
 
-use crate::errno::{self, field};
+use crate::errno::{self, State};
 
 /// `FAST_FAIL_INVALID_ARG`.
 pub const FAST_FAIL_INVALID_ARG: u32 = 5;
 
-static GLOBAL: AtomicU64 = AtomicU64::new(0);
+static GLOBAL: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
 
-fn report(expression: u64, function: u64, file: u64, line: u64) {
-    let mut h = ptr::read_u64(errno::ptd() + field::INVALID_HANDLER);
+extern "C" fn os_default(_expression: u64, _function: u64, _file: u64, _line: u32, _reserved: u64) {}
+
+/// Microsoft's OS CRT installs a returning default handler for compatibility.
+pub fn init() {
+    GLOBAL[1].store(os_default as *const () as u64, Ordering::Relaxed);
+}
+
+fn report(state: State, expression: u64, function: u64, file: u64, line: u64) {
+    let mut h = ptr::read_u64(errno::ptd() + state.invalid_field());
     if h == 0 {
-        h = GLOBAL.load(Ordering::Acquire);
+        h = GLOBAL[usize::from(state == State::Os)].load(Ordering::Acquire);
     }
     if h == 0 {
         crate::ptr::fastfail(FAST_FAIL_INVALID_ARG);
@@ -29,25 +36,25 @@ fn report(expression: u64, function: u64, file: u64, line: u64) {
 /// Report an invalid parameter without details. Returns if a handler
 /// returned.
 pub fn parameter() {
-    report(0, 0, 0, 0);
+    parameter_for(State::App);
 }
 
 /// `_invalid_parameter_handler _set_invalid_parameter_handler(h)`
 #[unsafe(no_mangle)]
 pub extern "C" fn _set_invalid_parameter_handler(h: u64) -> u64 {
-    GLOBAL.swap(h, Ordering::AcqRel)
+    GLOBAL[0].swap(h, Ordering::AcqRel)
 }
 
 /// `_invalid_parameter_handler _get_invalid_parameter_handler(void)`
 #[unsafe(no_mangle)]
 pub extern "C" fn _get_invalid_parameter_handler() -> u64 {
-    GLOBAL.load(Ordering::Acquire)
+    GLOBAL[0].load(Ordering::Acquire)
 }
 
 /// `_invalid_parameter_handler _set_thread_local_invalid_parameter_handler(h)`
 #[unsafe(no_mangle)]
 pub extern "C" fn _set_thread_local_invalid_parameter_handler(h: u64) -> u64 {
-    let slot = errno::ptd() + field::INVALID_HANDLER;
+    let slot = errno::ptd() + State::App.invalid_field();
     let old = ptr::read_u64(slot);
     ptr::write_u64(slot, h);
     old
@@ -56,7 +63,7 @@ pub extern "C" fn _set_thread_local_invalid_parameter_handler(h: u64) -> u64 {
 /// `_invalid_parameter_handler _get_thread_local_invalid_parameter_handler(void)`
 #[unsafe(no_mangle)]
 pub extern "C" fn _get_thread_local_invalid_parameter_handler() -> u64 {
-    ptr::read_u64(errno::ptd() + field::INVALID_HANDLER)
+    ptr::read_u64(errno::ptd() + State::App.invalid_field())
 }
 
 /// `void _invalid_parameter_noinfo(void)`
@@ -84,4 +91,32 @@ pub fn fail<T>(ret: T) -> T {
     parameter();
     errno::set(errno::EINVAL);
     ret
+}
+
+/// D154 explicit state selection cannot leak through callbacks or SEH unwind.
+pub fn parameter_for(state: State) {
+    report(state, 0, 0, 0, 0);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn _o__set_invalid_parameter_handler(handler: u64) -> u64 {
+    GLOBAL[1].swap(handler, Ordering::AcqRel)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn _o__get_invalid_parameter_handler() -> u64 {
+    GLOBAL[1].load(Ordering::Acquire)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn _o__set_thread_local_invalid_parameter_handler(handler: u64) -> u64 {
+    let slot = errno::ptd() + State::Os.invalid_field();
+    let old = ptr::read_u64(slot);
+    ptr::write_u64(slot, handler);
+    old
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn _o__get_thread_local_invalid_parameter_handler() -> u64 {
+    ptr::read_u64(errno::ptd() + State::Os.invalid_field())
 }

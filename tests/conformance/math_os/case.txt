@@ -1,0 +1,5 @@
+# D154 typed documented OS math twins and separate state; no Windows oracle available.
+exe = math_os.exe
+since = M8
+oracle = no
+timeout-seconds = 3600

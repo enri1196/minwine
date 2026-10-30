@@ -1,0 +1,5 @@
+# D152/D153 documented private numeric candidates; Windows semantics remain partial.
+exe = math_private.exe
+since = M8
+oracle = no
+timeout-seconds = 900

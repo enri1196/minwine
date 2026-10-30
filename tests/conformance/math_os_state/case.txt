@@ -1,0 +1,6 @@
+# D154 focused state/default-handler and real hardware exception probes.
+exe = math_os.exe
+args = state-only
+since = M8
+oracle = no
+timeout-seconds = 120

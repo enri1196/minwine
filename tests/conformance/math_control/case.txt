@@ -1,0 +1,5 @@
+# D135 exact documented x64 Windows control/status and actual hardware effects.
+exe = math_control.exe
+since = M8
+oracle = no
+timeout-seconds = 120

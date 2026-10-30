@@ -1,0 +1,5 @@
+# D147 Bessel actual-DLL ABI/state replay and independent host MPFR acceptance.
+exe = math_bessel.exe
+since = M8
+oracle = no
+timeout-seconds = 3600

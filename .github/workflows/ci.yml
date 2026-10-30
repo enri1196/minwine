@@ -17,6 +17,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install the pinned Rust toolchain (rust-toolchain.toml)
         run: rustup toolchain install
+      - name: Install host mathematical reference libraries (D142)
+        run: sudo apt-get update && sudo apt-get install -y libmpfr-dev libmpc-dev
       # fmt, clippy -D warnings, tests, check-lints, check-guest-unsafe,
       # check-nt-layer-deps, apiset-table --check (the loader's table is fresh),
       # api-status --strict (includes "api/STATUS.md is up to date").

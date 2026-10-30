@@ -1,0 +1,8 @@
+{
+  "precision_bits": 2688,
+  "output_significand_bits": 2560,
+  "method": "directed integer atanh series and Machin alternating atan series",
+  "all_normalized_endpoints_identical": true,
+  "constant_count": 131,
+  "maximum_interval_width_in_internal_units": 9980
+}

@@ -7,7 +7,7 @@ do not stop to ask whether to continue.
 
 ## Verify the checkpoint before editing
 
-The expected checkpoint is the commit that added this handoff. Resolve its
+The expected committed checkpoint is the commit that added this handoff. Resolve its
 full SHA with:
 
 ```sh
@@ -19,7 +19,11 @@ untracked changes. The precheckpoint base was
 `bc5a052969c6a4cd4d4ba5659a6e08aa176a34b3`. Preserve any newer user changes;
 never reset the tree to this snapshot. The checkpoint commit includes the
 previously uncommitted D124–D132 work and its documentation, tools and tests.
-The user explicitly authorized that commit. Further commits, pushes and PRs
+The user explicitly authorized that commit. The later D133–D134 continuation
+is intentionally uncommitted: preserve its tracked/untracked files. HEAD
+remains `d6694a783b848de9a85eefa080e6ca49182d445f`; inspect the diff rather than
+expecting a clean tree. Fresh evidence is under
+`target/m8b/task11/error-functions/`. Further commits, pushes and PRs
 are not authorized unless the user asks again.
 
 Tasks 01–10 are DONE. Task 11 is PROGRESS. Keep `IMPLEMENTED = 7` and do not
@@ -29,9 +33,9 @@ start Task 12. No dependency installation or download is authorized.
 
 - `claude.md` and any applicable `AGENTS.md` (none were found at this checkpoint).
 - `docs/m8b-implementation-tasks.md`: execution rules, validation contract,
-  Task 10, Task 11 and ALL its execution records, including the final numeric
-  and 27-command validation tables.
-- `docs/decisions.md`: D103, D107, D119, D121–D132. D133 should be next; verify
+  Task 10, Task 11 and ALL its execution records, including the latest numeric
+  and 29-command validation tables (26 zero exits, three failed commands).
+- `docs/decisions.md`: D103, D107, D119, D121–D145. D146 should be next; verify
   the latest number before allocating any decision.
 - `docs/m8b-math.md` **in full**, and `docs/m8b-progress.md`.
 - Relevant M8 sections of `docs/plan.md`, `docs/abi.md`,
@@ -45,23 +49,25 @@ Task 11 owns **all 427 D122 DLL/name pairs**: 403 UCRT, 14 ntdll, 10 msvcrt.
 Do not narrow implementation to corpus imports. Variants/aliases are exposures
 of shared algorithms, not hundreds of distinct algorithms.
 
-Current audited matrix: **90 tested + 109 partial + 228 missing = 427**.
-Thus **337 pairs remain unfinished**. The last expansion added 99 candidate
+Current audited matrix: **90 tested + 113 partial + 224 missing = 427**.
+Thus **337 pairs remain unfinished**. The original expansion added 99 candidate
 exposures (51 scalar, 28 integer/representation/quotient/data, 20 exact complex),
-all partial. The earlier 10 logarithm candidates are also partial. No candidate
+all partial; D133 adds four partial UCRT error-function names. The earlier ten
+logarithm candidates are also partial. No candidate
 was promoted just because its finite numeric subset or ABI fingerprints pass.
-All 14 retained ntdll and all 10 msvcrt names are present; UCRT has 175/403
+All 14 retained ntdll and all 10 msvcrt names are present; UCRT has 179/403
 present. Presence is not complete acceptance. Reaudit with:
 
 ```sh
 python3 tools/math/inventory.py
 ```
 
-The 228 missing pairs at this snapshot partition into 14 native error/gamma/
+The 224 missing pairs at this snapshot partition into ten native gamma/
 Bessel entries, 39 analytic/legacy complex entries, 66 private primitives
 (including variants/aliases), 87 other `_o_` exposures and 22 native state/
-control/error/optional-acceleration entries. Exact names are in the archived
-`remaining.tsv`; current source/status inventory is authoritative.
+control/error/optional-acceleration entries. Exact current names are in
+`target/m8b/task11/error-functions/final/remaining-missing.tsv`; the archived
+`remaining.tsv` is historical. Current source/status inventory is authoritative.
 
 The user has **no actual Windows testing environment**. Proper Windows checks
 could not be performed. Record that fact; it does not block independent
@@ -111,9 +117,18 @@ parallel framework.
 - D132 explicitly handles directed tiny analytic corrections that disappear
   in fixed working precision, exact pow(x,1), and tiny atan2 exact-binary ratios.
   Do not regress these to match a known incorrect host result.
+- D133 `error_functions.rs`/`error_constants.rs`: erf/erfc with original integer
+  series/continued fraction, exact tail certificates and independent positive-
+  series boundary generation. Four UCRT names stay partial. Targeted FTZ/DAZ,
+  separate CRT state, erfc handler replacement and real unmasked underflow pass;
+  full seeded environment/Windows handler policy remains open.
+- D134 `binary_boundaries.py`: 640 independent hypot/pow anchors at 240/300
+  digits, direct native-precision packing and +/-16 neighbors of each input
+  in the native and guest replay. `binary-witnesses.py`/standalone C probe use
+  exact sqrt intervals to diagnose retained native discrepancies, not exemptions.
 - Existing reference harness: `crates/sys/src/math_reference.rs` and
-  `crates/crt/tests/math_reference.rs`, currently 51 scalar bases, separate
-  exact/logarithm/extended/remquo/integer/complex gates and exact-bit replay.
+  `crates/crt/tests/math_reference.rs`, currently 53 scalar bases, separate
+  exact/logarithm/extended/error-function/remquo/integer/complex gates and exact-bit replay.
 - Existing DLL state/error/handler adapters:
   `guest-dlls/{guest-common,ucrtbase,ntdll,msvcrt}/src/math.rs`.
   Preserve independent CRT errno/doserrno/handlers and import-free ntdll.
@@ -124,7 +139,7 @@ parallel framework.
 ## Remaining implementation and evidence work
 
 Continue dependency order using shared primitives: finish exp/log acceptance;
-trig/inverse and powers; hyperbolic/cbrt/hypot acceptance; error/gamma/Bessel;
+trig/inverse and powers; hyperbolic/cbrt/hypot/error-function acceptance; gamma/Bessel;
 analytic complex; remaining exact/private/state/control/error/data functions;
 all retained type variants and aliases. Missing independent families are still
 Task 11 work. Do not stop after only a convenient small subset.
@@ -142,15 +157,30 @@ signatures cannot be inferred from their prefix. Additional explicit gaps:
 invalid lround/llround returns, NaN tag payload identity, _fltused value,
 complex corner/handler policies and private variants. Keep their statuses honest.
 
-Complete function-specific binary thresholds (notably hypot overflow and pow
-range transitions) beyond generic common Cartesian/generated scalar boundaries.
+D134 now samples function-specific hypot overflow and pow range transitions,
+adding retained failures. Investigate those witnesses and any remaining boundary
+gaps; do not mistake added sampling for passing acceptance.
 Full FTZ/DAZ matrices, independent semantic-error descriptors and per-exposure
 handler/unmasked-FP replay remain incomplete for new candidates. Passing a
 normal finite ULP matrix or a targeted probe does not clear these criteria.
 
+## Current authorization and implementation continuation
+
+The user subsequently requested completing Task 11's math library and explicitly
+authorized **"Use MPFR/MPC; preserve accuracy"**. D142 replaces approximate glibc
+acceptance with MPFR/MPC mathematical acceptance; all <=1 ULP/class/Windows
+semantic/effect/state requirements remain. Glibc raw comparisons stay diagnostic.
+No commit/push/PR or Task 12 work is authorized. All newer working-tree changes
+must be preserved. D135–D145 add control/status, scalar FE controls, gamma,
+analytic magnitude/argument/root and reference/correctness fixes. Fresh evidence
+is under `target/m8b/task11/{control,gamma,analytic,certified,mathematical-acceptance}/`.
+Read their latest source/decisions; the D133/D134 tables below are historical.
+Full final validation of this later continuation is still in progress.
+
 ## Accuracy and reference contract
 
-Follow `docs/m8b-math.md` completely. Exact functions require **0 ULP**;
+Follow `docs/m8b-math.md` completely, including the user-authorized D142 update.
+Exact functions require **0 ULP**;
 approximate functions **<=1 ULP**, with no Bessel exception. Per base/precision/
 relevant mode use **100,000 raw PLUS 100,000 stratified tuples**, domain-valid
 supplementation and all specified targeted boundaries. Each alias/exposure
@@ -171,59 +201,67 @@ Use native precision, including typed integer returns. Future analytic complex
 references need a native-precision C shim; do not pass Microsoft aggregates
 to GNU complex function pointers or treat polynomial models as analytic refs.
 
-Do not loosen the gate, skip modes/inputs, add exemptions or deliberately bias
-a kernel to match a demonstrated reference error. Existing glibc disagreements
-are diagnostic evidence, not passing acceptance or grounds to promote status.
+Do not loosen the accuracy/class/effect gate, skip modes/inputs or bias a kernel
+to match a demonstrated native error. Correctly rounded MPFR/MPC results now
+decide mathematical acceptance under D142. Preserve glibc disagreements as
+diagnostics; they alone neither establish nor block mathematical acceptance.
+No numerical pass alone clears the other requirements for tested status.
 
 ## Last completed validation: known failures, not a passing checkpoint
 
-Fresh local evidence: `target/m8b/task11/expansion/final/`; a compact portable
-copy of raw logs, reports, metadata, drivers and checksums is committed under
-`tools/math/checkpoint-2026-10-29/`. Earlier local evidence remains under
-`target/m8b/task11/{auxiliary,logarithms}/` and the Task 11 root. Do not overwrite
-historical evidence. Use a NEW directory for every further run. Archived
-scripts are records: copy/adapt their output directory before running them.
+Latest fresh evidence: `target/m8b/task11/error-functions/final/`, with
+`validation.jsonl`, `summary.json`, `numeric-summary.json`, `extra-checks.jsonl`
+and `invariant-audit.json`. All earlier local evidence is preserved. The
+committed `tools/math/checkpoint-2026-10-29/` is historical D124–D132 evidence.
+Never overwrite prior evidence: use a NEW directory for every subsequent run;
+copy/adapt archived drivers before executing them.
 
-The 27-command sequential driver: **24 exit 0**; **CI exits 1**;
-whole debug and release reference suites **exit 101 each**. Both profiles have
-12 passing tests and two failing tests: `logarithms_against_glibc` and
-`extended_math_against_glibc`. Numeric aggregate results agree between profiles:
+Latest sequential validation: **29 commands, 26 exit 0**, **CI exits 1**,
+whole debug/release references **exit 101 each**. Both profiles have **13
+passing tests and two failures**, `logarithms_against_glibc` and
+`extended_math_against_glibc`. Numeric aggregates agree:
 
 | Gate | Rows | Tuples/profile | Worst ULP | Bound / class / effect failures |
 | --- | ---: | ---: | ---: | --- |
 | Existing exact | 176 | 72,501,336 | 0 | 0 / 0 / 0 |
 | Logarithms | 32 | 11,358,528 | 2 | 44 / 8 / 4 |
-| Extended scalar | 152 | 74,258,608 | 5 | 388,026 / 41,243 / 1,698 |
+| Extended scalar | 152 | 74,422,880 | 5 | 388,026 / 41,855 / 3,094 |
+| Error functions | 16 | 3,226,608 | 0 | 0 / 0 / 0 |
 | Remquo | 8 | 5,957,160 | 0 | 0 / 0 / 0 |
 | Integer/category | 40 | 8,034,840 | nonnumeric | exact model passes |
 | Exact complex | 36 | 7,362,372 | 0 | exact bits/flags/error pass |
 
-Total 179,472,844 tuples/profile. Complex runs both clear/sticky snapshots:
-14,724,744 core calls/profile. Extended bound failures are 387,380 cbrt and
-646 expm1 comparisons. Logs have 39 log10 and five log1p bound failures.
-Detailed mode-specific class/effect witnesses remain in the TSVs/raw logs.
-Exp, acos, cosh, tanh, asinh, acosh and cos have no numeric bound/class/effect
-failure in this matrix; other acceptance obligations still keep them partial.
+Total **182,863,724 tuples/profile**. Complex runs clear/sticky snapshots,
+14,724,744 core calls/profile. Extended bound failures remain 387,380 cbrt
+and 646 expm1; log bounds 39 log10 and five log1p. D134 adds 164,272 binary
+boundary tuples/profile, 612 class failures and 1,396 effect failures.
+Hypot totals 600 class / 1,832 effect failures; pow 19 / 534, both <=1 ULP
+finite distance. Exact/error-function/remquo/integer/complex gates pass;
+those passes do not establish full exposure/environment acceptance.
 
-Independent standalone C and 180-/220-digit Decimal probes diagnose reference
-errors, e.g. glibc upward cbrt(1) returns 1+2 ULP. Worst retained cbrt input
-`c06a40c14bca2a8a`: candidate `c017c6cdd538124c`, reference `c017c6cdd5381251`;
-independent residuals about +0.850 vs -4.150 real ULP. D126 has independent
-log10/log1p witnesses too. These diagnostics do NOT waive the native gate.
+Retained independent C/Decimal diagnoses include upward cbrt(1) as 1+2 ULP,
+and worst cbrt `c06a40c14bca2a8a`, DUT `c017c6cdd538124c` vs native
+`c017c6cdd5381251`. Independent residuals are about +0.850 vs -4.150 ULP.
+D134 adds exact sqrt interval diagnoses at 2,304/2,432 fractional bits:
+28 calls, five glibc result mismatches. Nearest hypot of
+`(0000000003fffff0,000fffffffffffff)` correctly rounds to max-subnormal;
+glibc returns min-normal. Four other directed discrepancies are near overflow.
+The diagnostics do NOT waive the native gate or prove all failures resolved.
 
-All seven named math guest cases passed with debug AND release DLLs. Workspace
+All seven named math guest cases pass with debug AND release DLLs. Workspace
 tests, host/guest clippy, fmt, generators, API strict/freshness, lint/unsafe/
-binary checks passed. Static release DLL audits found no AVX/FMA, SSE4-rounding,
-POPCNT/LZCNT/TZCNT; no SSE2-only execution emulator was available. Production
-crt has no normal dependencies; ntdll has no host math dependency. Debug DLLs
-were restored and verified against `target/guest/system32/`. All 212 existing
-tracked oracle golden files are byte-identical. No oracle capture was made.
+binary checks pass. Static release DLL audits found no AVX/FMA, SSE4-rounding,
+POPCNT/LZCNT/TZCNT; no SSE2-only execution emulator is available. Production
+crt has no normal dependencies; ntdll has no host math dependency. Restored
+debug DLLs match `target/guest/system32/`. All 212 existing tracked oracle
+goldens are byte-identical; no oracle capture was made.
 
-Development failures are retained too: wrong typed integer-return reference
-register, initial complex harness compile errors, and integer-overflow probes
-that initially expected divide-by-zero. Real IDIV MIN/-1 yields runtime status
-c0000095; zero divisor c0000094. Corrected probes pass. These are Minwine
-runtime results, not actual Windows observations.
+Development attempts and corrected harness issues remain recorded: the initial
+unqualified exact unit filter selected zero tests; the fully qualified test
+was rerun and passes. A post-run audit initially parsed the inventory preamble
+as a TSV header, then was corrected to locate `dll\t`. Earlier D130/D131
+typed-return/aggregate/integer-fault probe corrections remain historical. None
+of these attempts is represented as a passing validation.
 
 ## Required validation after further implementation
 

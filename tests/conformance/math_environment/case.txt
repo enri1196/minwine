@@ -1,0 +1,5 @@
+# D160 explicitly candidate SSE object contract; raw Windows/x87 object scope unverified.
+exe = math_environment.exe
+since = M8
+oracle = no
+timeout-seconds = 120

@@ -4,14 +4,29 @@
 //! A value is an encoding, not a host float: optimizer assumptions, host libm,
 //! excess precision and the caller's FTZ/DAZ cannot change these algorithms.
 
+mod analytic_constants;
 mod big;
 mod circular;
 mod complex;
+mod complex_analytic;
+mod complex_precision;
+pub mod control;
+pub mod polynomial;
+pub mod private_class;
+pub mod private_environment;
+pub mod private_scale;
+pub mod private_transcendental;
 pub use complex::{ComplexFunction, complex_evaluate};
+mod bessel;
 mod elementary;
 mod elementary_constants;
+mod error_constants;
+mod error_functions;
 mod exponential;
 mod fixed;
+mod gamma;
+mod gamma_constants;
+mod high_precision;
 mod integer;
 pub use integer::{fpclass, integer_as_double, integer_from_double, nan_payload, quotient32, quotient64};
 mod logarithm;
@@ -236,6 +251,16 @@ pub enum Function {
     Llrint,
     Lround,
     Llround,
+    Erf,
+    Erfc,
+    Tgamma,
+    Lgamma,
+    J0,
+    J1,
+    Jn,
+    Y0,
+    Y1,
+    Yn,
 }
 
 impl Function {
@@ -265,6 +290,16 @@ impl Function {
                 | Self::Sin
                 | Self::Cos
                 | Self::Tan
+                | Self::Erf
+                | Self::Erfc
+                | Self::Tgamma
+                | Self::Lgamma
+                | Self::J0
+                | Self::J1
+                | Self::Jn
+                | Self::Y0
+                | Self::Y1
+                | Self::Yn
         )
     }
 
@@ -279,6 +314,10 @@ impl Function {
 
     pub const fn takes_exponent(self) -> bool {
         matches!(self, Self::Ldexp | Self::Scalbn | Self::Scalbln)
+    }
+
+    pub const fn takes_order(self) -> bool {
+        matches!(self, Self::Jn | Self::Yn)
     }
 
     pub const fn arity(self) -> usize {
@@ -352,6 +391,16 @@ impl Function {
             Self::Llrint => "llrint",
             Self::Lround => "lround",
             Self::Llround => "llround",
+            Self::Erf => "erf",
+            Self::Erfc => "erfc",
+            Self::Tgamma => "tgamma",
+            Self::Lgamma => "lgamma",
+            Self::J0 => "j0",
+            Self::J1 => "j1",
+            Self::Jn => "jn",
+            Self::Y0 => "y0",
+            Self::Y1 => "y1",
+            Self::Yn => "yn",
         }
     }
 }
@@ -741,6 +790,11 @@ pub fn evaluate<O: Operations>(
         }
         Function::Log | Function::Log2 | Function::Log10 | Function::Log1p => {
             logarithm::logarithm(f, function, x, environment.rounding)
+        }
+        Function::Erf | Function::Erfc => error_functions::error_function(f, function, x, environment.rounding),
+        Function::Tgamma | Function::Lgamma => gamma::gamma(f, function, x, environment.rounding),
+        Function::J0 | Function::J1 | Function::Jn | Function::Y0 | Function::Y1 | Function::Yn => {
+            bessel::bessel(f, function, x, integer, environment.rounding)
         }
         Function::Exp | Function::Exp2 | Function::Expm1 => {
             exponential::exponential(f, function, x, environment.rounding)

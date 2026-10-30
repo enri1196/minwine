@@ -916,10 +916,14 @@ ordinary division by an approximate pi constant is not sufficient. Powers and
 logs require explicit handling of integral exponents, negative bases, exact
 powers, infinities, NaNs, and cancellation-sensitive neighborhoods.
 
-Enforce at most 1 ulp against the host glibc reference over the full test design.
-An unmet bound remains a failure. Any exceptional bound, including Bessel
-behavior near zeros, needs its own decision and explicit tests; do not weaken
-the common threshold to accommodate a failing implementation.
+Enforce at most 1 ULP against the correctly rounded MPFR mathematical reference
+and MPC analytic-complex component reference over the full test design (D142,
+explicitly authorized by the user on 2026-10-29). Exact operations remain 0 ULP.
+Retain all glibc comparisons and witnesses as diagnostics. Mathematical classes,
+independent Windows effects/errors/handlers/state and all sample budgets remain
+mandatory. An unmet bound remains a failure, including Bessel behavior near
+zeros; do not weaken the common threshold to accommodate an implementation.
+Missing references or unresolved rounding certificates fail visibly.
 
 Use guest math goldens rounded as D107 specifies only as integration checks.
 Keep full-bit host error evidence and failing input reproductions separately.
@@ -1321,6 +1325,138 @@ These are partial implementation results, not Task 11 completion or a passing
 CI checkpoint. Independent implementation still remains as listed above;
 Windows evidence gaps do not account for all remaining work. No tested
 promotion, Task 12 work, commit, push or PR.
+
+Execution record — error functions and binary range surfaces (D133–D134)
+Agent/session: Codex continuation on `m8b-corpus-runner` at verified
+`d6694a783b848de9a85eefa080e6ca49182d445f`, clean tracked/untracked tree.
+Started: 2026-10-29. Read the complete handoff before editing. Preserved all
+historical evidence; no dependency installation, download, commit, push or PR.
+Decisions: D133 and D134, each recorded before its implementation.
+Changed files:
+- Safe `crt::math` error-function kernels/constants and existing descriptors;
+  four UCRT scalar adapters/exports and partial API entries. No new unsafe,
+  dependency, host-math path, shared interface framework or ntdll import.
+- `error_functions.py`, exact reciprocal-square-root/continued-fraction
+  certificates, 480-/560-digit independently derived tail transitions, and
+  native-precision input/C headers. Algorithms/proof/commands in tools README.
+- `binary_boundaries.py`, 240-/300-digit certificates and 640 hypot/pow
+  anchors for mode-specific range surfaces and integer/parity boundaries.
+  Both inputs get +/-16 encoding neighborhoods in native/actual guest replay;
+  all raw/stratified budgets remain intact. No DUT-located threshold.
+- Existing native-reference and exposure harnesses; `math_more` now dynamically
+  calls all four new names, tests FTZ/DAZ small inputs, CRT ownership, handled
+  erfc result replacement and real unmasked underflow per exposure. Host unit
+  checks explicit flush policy, old flags, x87, limits and NaNs in every mode.
+Development commands/exits:
+- `timeout 120s python3 tools/math/error_functions.py` — 0.
+- `timeout 120s python3 tools/math/binary_boundaries.py` — 0.
+- Native release `error_functions_against_glibc` — 0; 16 rows, 3,226,608
+  tuples, worst 0 ULP, zero bound/class/effect failures. This finite/special
+  matrix is not full acceptance or justification for tested status.
+- Exact unit `math::tests::error_functions_preserve_limits_and_explicit_flush_state`
+  — 0, one test passes. The initial unqualified --exact filter selected zero
+  tests; it is retained as a non-validation attempt and rerun with the exact
+  qualified name. No passing coverage is claimed from the empty selection.
+- Exposure-header generation before/after D134 — 0 each. Scalar fingerprints
+  check ABI, not numeric accuracy; only hypot/pow existing fingerprints change.
+- Focused generator freshness, host math-reference clippy, guest DLL build,
+  guest-progs and `conformance math_more` — all exit 0 (six bounded commands;
+  `development/focused-exits.json`). Focused `math_more` takes 244.584 seconds.
+- Standalone typed native hypot probe compiles with strict C warnings and the
+  independent square-root interval diagnostic exits 0: 28 calls, five result
+  mismatches with glibc; this diagnostic does not grant any gate exemption.
+
+Final sequential validation: **29 commands, 26 exit 0**. CI exits **1**;
+whole debug/release references each exit **101**, with **13 passing tests and
+2 failing tests** (`logarithms_against_glibc`, `extended_math_against_glibc`).
+There are no timeouts. Full bounded commands, durations and raw logs:
+`target/m8b/task11/error-functions/final/{validation.jsonl,summary.json}`.
+
+| Command | Exit | Seconds |
+| --- | ---: | ---: |
+| `python3 tools/math/generate.py --check` | 0 | 0.239 |
+| `python3 tools/math/logarithms.py --check` | 0 | 0.045 |
+| `python3 tools/math/elementary.py --check` | 0 | 0.061 |
+| `python3 tools/math/circular.py --check` | 0 | 0.051 |
+| `python3 tools/math/abi_headers.py --check` | 0 | 0.038 |
+| `python3 tools/math/error_functions.py --check` | 0 | 9.523 |
+| `python3 tools/math/binary_boundaries.py --check` | 0 | 0.208 |
+| `python3 tools/math/inventory.py` | 0 | 0.070 |
+| `cargo fmt --all -- --check` | 0 | 0.332 |
+| `cargo xtask api-status --write` | 0 | 1.892 |
+| `cargo xtask guest-dlls` | 0 | 0.362 |
+| `cargo xtask check-guest-binaries` | 0 | 0.033 |
+| `cargo xtask guest-progs` | 0 | 11.480 |
+| `cargo xtask conformance` | 0 | 1.428 |
+| `cargo xtask conformance crt_hello crt_selfcheck crt_strings` | 0 | 0.116 |
+| `cargo xtask ci` | 1 | 952.239 |
+| `cargo test -p crt --features math-reference --test math_reference -- --test-threads=1` | 101 | 943.160 |
+| `cargo test -p crt --release --features math-reference --test math_reference -- --test-threads=1` | 101 | 369.686 |
+| `cargo xtask conformance math_exact math_smoke math_aux math_log math_more math_more_aux math_complex` | 0 | 318.275 |
+| `cargo xtask guest-dlls --release` | 0 | 1.905 |
+| `cargo xtask check-guest-binaries` | 0 | 0.036 |
+| `cargo xtask conformance math_exact math_smoke math_aux math_log math_more math_more_aux math_complex` | 0 | 85.383 |
+| `cargo clippy --manifest-path guest-dlls/Cargo.toml --workspace --target x86_64-pc-windows-gnu -- -D warnings` | 0 | 0.440 |
+| `cargo test --workspace` | 0 | 7.324 |
+| `cargo xtask check-lints` | 0 | 0.023 |
+| `cargo xtask check-guest-unsafe` | 0 | 0.046 |
+| `cargo xtask guest-dlls` | 0 | 0.047 |
+| `cargo xtask check-guest-binaries` | 0 | 0.036 |
+| `git diff --check` | 0 | 0.007 |
+
+Both whole profiles have identical numeric aggregates:
+
+| Gate | Rows | Tuples/profile | Worst ULP | Bound / class / effect failures |
+| --- | ---: | ---: | ---: | --- |
+| Existing exact | 176 | 72,501,336 | 0 | 0 / 0 / 0 |
+| Logarithms | 32 | 11,358,528 | 2 | 44 / 8 / 4 |
+| Extended scalars | 152 | 74,422,880 | 5 | 388,026 / 41,855 / 3,094 |
+| Error functions | 16 | 3,226,608 | 0 | 0 / 0 / 0 |
+| Remquo | 8 | 5,957,160 | 0 | 0 / 0 / 0 |
+| Integer/category | 40 | 8,034,840 | nonnumeric | exact model passes |
+| Exact complex | 36 | 7,362,372 | 0 | exact bits/flags/error pass |
+
+Total **182,863,724 tuples/profile**. Complex checks clear/sticky snapshots,
+14,724,744 core evaluations/profile. All raw/stratified budgets and original
+seeds remain intact. D134 adds 164,272 range-boundary tuples/profile; there
+are 612 more class and 1,396 more effect failures in extended scalars than the
+previous checkpoint. Its finite bound failures remain 387,380 cbrt and 646
+expm1; logarithm bound failures remain 39 log10 and five log1p. Hypot/pow
+finite comparisons stay <=1 ULP, but hypot has 600 class / 1,832 effect
+failures and pow 19 / 534. They remain failed acceptance comparisons.
+
+Independent exact square-root intervals at 2,304/2,432 fractional bits agree
+for 28 native calls. They diagnose five glibc hypot result discrepancies,
+including nearest `(0000000003fffff0,000fffffffffffff)`: mathematical rounding
+is max-subnormal `000fffffffffffff`, glibc returns min-normal `0010000000000000`.
+Four other discrepancies are downward/toward-zero near overflow. Diagnostics
+are retained in `development/binary-witnesses.json`; these do not bias a DUT,
+waive any <=1 ULP/class/effect check, or claim all hypot/pow failures resolved.
+
+Additional API strict/freshness, guest fmt, production dependency and release
+instruction checks all exit 0 (`final/extra-checks.jsonl`). crt has no normal
+dependencies; ntdll has no host math edge. No AVX/FMA, SSE4 rounding or
+POPCNT/LZCNT/TZCNT found in the three math DLLs. SSE2-only emulation remains
+unavailable; the static audit is not such an execution run. Installed DLLs
+match the restored debug artifacts. All 212 old goldens are byte-identical;
+no rounded oracle was captured. The first post-run audit parser accidentally
+read the inventory's stderr preamble as its TSV header; the corrected parser
+locates `dll\t` and verifies all 427 rows (`final/invariant-audit.json`).
+
+Coverage: **90 tested + 113 partial + 224 missing = 427**; UCRT 179/403 present,
+all retained ntdll14/msvcrt10 present. The four error-function exposures remain
+partial; no tested promotion. All **337 unfinished pairs** stay in Task 11.
+Remaining independent work includes gamma/Bessel, analytic complex (requiring
+native C complex reference shims), public state/control/error APIs and optional
+acceleration controls, documented private primitives/aliases, full seeded
+FTZ/DAZ/handler/unmasked-record acceptance and existing reference failures.
+Windows private exp/normalization mutation/signatures, uncertain `_o_` ABIs,
+invalid integer results, NaN-tag payloads, `_fltused` value and complex/handler
+corners remain unverified; no Windows environment is available and Wine is
+not substituted. These are not the only remaining work.
+Task 11 remains PROGRESS, IMPLEMENTED=7, Task 12 byte-for-byte untouched.
+No dependency installation/download, commit, push or PR; changes uncommitted.
+
 
 ## Task 12 [TODO] — Add vcruntime140 memory and SEH exports
 

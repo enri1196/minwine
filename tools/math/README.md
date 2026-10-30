@@ -295,3 +295,231 @@ subnormals, minimum normals, both signs and every mode. This fixes actual
 candidate errors rather than matching glibc's contradictory tiny witnesses.
 The full reference gate remains <=1 ULP with exact class/effect comparisons;
 no Bessel or host-reference exemption is introduced.
+
+## D133 error functions and independent tail boundaries
+
+`python3 tools/math/error_functions.py [--check]` independently derives the
+Q120 floor of 1/sqrt(pi). Machin intervals at 384 and 512 bits enclose pi;
+integer square roots enclose sqrt(pi) at each working scale. Reciprocal
+interval endpoints must have the same Q120 floor, and both precisions must
+agree. `error-certificate.json` retains the complete bounds and term counts.
+No coefficient is imported: the small-argument series is
+[DLMF 7.6.1](https://dlmf.nist.gov/7.6.E1), with rational coefficient
+(-1)^n/(n!*(2n+1)), n=0..47. At |x|<1 the terms decrease, so the first
+omitted term bounds the remainder; relative truncation error is <2^-200.
+The 121-bit integer recurrence has a conservative <2^-110 relative allowance.
+Erfc uses subtraction on this interval only; erfc(1)>0.15 limits cancellation
+to fewer than three bits. No tiny erfc tail is formed as one minus erf.
+
+For x>=1 use the all-x-denominator equivalent of
+[DLMF 7.9.1](https://dlmf.nist.gov/7.9.E1):
+`erfc(x)=exp(-x*x)/sqrt(pi)/(x+(1/2)/(x+1/(x+(3/2)/(x+...))))`.
+Multiplying alternate levels by x and 1/x gives the displayed DLMF form.
+The numerator coefficients are exactly n/2. Adjacent positive convergents
+enclose the limit. Generate the two last convergents with exact Fraction
+recurrences for the kernel depths 1024, 320, 128, 64, 48 at x=1,2,4,8,16.
+Their relative gap bounds are respectively below 2^-125, 2^-136, 2^-158,
+2^-184, 2^-234. Full rational numerators/denominators remain in the certificate.
+
+For fixed depth the absolute adjacent gap is the product of positive
+numerator coefficients divided by consecutive denominator polynomials.
+Those polynomials have positive coefficients; their product's lowest degree
+is one. Hence x times the absolute gap decreases on x>0. The first two
+convergents bound the limit below by x/(x*x+1/2). For x>=a>=1,
+`(x+1/(2*x))*gap(x) <= (a+1/(2*a))*gap(a)`, proving the certified bound
+uniformly on each kernel interval, rather than sampling the worst x.
+In the backward evaluation, each denominator is positive. Its logarithmic
+sensitivity to the next denominator is `a/(x*T+a)<1`, so relative local
+rounding errors do not amplify; fewer than 1025 additions/divisions give
+a deliberately loose <2^-106 relative working-error bound. The input square
+has at most 106 significant bits, so it is exact in Wide. Combining the
+fraction, constant, exponential and final multiply/divide leaves a
+conservative pre-acceptance allowance 2^-100 relative before destination
+rounding. This argument supplements, never replaces, the native <=1 ULP gate.
+
+Positive erfc(x)<exp(-x*x)/(x*sqrt(pi)). Therefore x>=8 gives erfc(x)<2^-96,
+fixing the side of signed one for erf and two for negative-input erfc in
+directed modes. Positive finite x>=32 gives a tail <2^-1480: final zero or
+minimum subnormal is selected explicitly with underflow/inexact. For tiny
+erfc inputs, the sign of erf fixes which side of one to choose. Exact zeros,
+infinities and arithmetic NaNs have separate descriptors. The owning UCRT
+adapter implements Microsoft's documented lack of errno error reporting for
+erf; erfc range errors use the existing ERANGE/handler adapter. Actual Windows
+handler/corner observations are still unavailable and statuses remain partial.
+
+The generator independently locates erf saturation and erfc minimum-normal,
+minimum-subnormal and half-minsubnormal transitions. It uses the POSITIVE
+[DLMF 7.6.2](https://dlmf.nist.gov/7.6.E2) series with Decimal exp, rather
+than the DUT's tail fraction. Repeat at 480/560 decimal digits, use 90
+bisections per transition, require the two bracket endpoints to encode alike,
+and require agreement between precisions. The integer packer converts Decimal
+directly to native-precision anchors; binary32 does not pass through a rounded
+binary64 input. Both brackets, working precisions and encoded anchors are
+retained. +/-16 neighbors of every anchor and kernel partition are tested in
+both signs/modes. The separate exact Fraction certificates provide the rigorous
+fraction tail bound; Decimal bracketing is independent numerical boundary
+generation, not a claim of directed interval certification of Decimal exp.
+
+The existing reference target adds `error_functions_against_glibc`; the existing
+`math_more` case replays all four new DLL names using `math_error_replay.h`.
+As before, scalar host-core fingerprints establish ABI, not accuracy. Targeted
+checks cover all four FTZ/DAZ combinations supported by MXCSR_MASK, old flags,
+separate CRT state, handled erfc replacement and real unmasked underflow for
+each exposure. They do not establish the full seeded environment matrix or
+all unmasked SEH-record fields. Fresh validation lives under
+`target/m8b/task11/error-functions/`; earlier checkpoint evidence is preserved.
+
+## D134 binary range surfaces
+
+`python3 tools/math/binary_boundaries.py [--check]` emits 640 binary anchors
+and a C replay header, with 240-/300-digit derivations retained in
+`binary-certificate.json`. Its integer nearest-even packer acts directly on
+Fraction/Decimal values in each precision; it neither calls the DUT nor uses
+a binary64 cast to choose binary32 anchors.
+
+Hypot surfaces solve y=sqrt(T*T-x*x) for exact representable x, at maximum
+finite, the nearest overflow midpoint, the next power of two, minimum normal
+and its half-minsubnormal neighbors. Target squares/differences are exact
+rationals before Decimal sqrt. Include operand interchange, both signs,
+Pythagorean triples at widely separated scales, and gaps around the unequal-
+operand kernel partition. Pow surfaces solve y=ln(T)/ln(x) with exact bases
+above/below one, including both adjacent encodings. Targets additionally cover
+half/one/one-and-a-half minsubnormal; negative-base integer/odd/even endpoint
+tuples supplement the range surfaces. All encoded tuples must agree between
+the two independent working precisions.
+
+The host native gate and actual guest replay both expand +/-16 encodings in
+each input coordinate (two axis neighborhoods, with duplicates retained in
+the same order for ABI fingerprints). Existing raw and stratified budgets
+remain intact. Binary flags, signed zeros, subnormal transitions and infinities
+remain distinct checks; generated threshold coverage is not a passing result.
+
+
+`binary-reference-probe.c` is a separately linked C executable with native
+hypot/hypotf signatures, verified dlopen/dlsym/dladdr libm ownership and captured
+errno/MXCSR flags before printing. `binary-witnesses.py` compares it against
+exact rational square-root intervals, not a Minwine result. At 2,304 and 2,432
+fractional bits, both interval endpoints must encode to the same directed
+result and the repeated models must agree. All input squares are exact;
+isqrt bounds the scaled root using integers. Its direct packing handles
+subnormal ties and overflow in each precision without a binary64 detour.
+
+For a fresh evidence directory (never reuse a historical run):
+
+```sh
+cc -std=c11 -O0 -Wall -Wextra -Werror -fno-builtin -fno-fast-math \
+  -frounding-math tools/math/binary-reference-probe.c -ldl -lm \
+  -o target/m8b/task11/error-functions/development/binary-reference-probe
+timeout 120s python3 tools/math/binary-witnesses.py \
+  target/m8b/task11/error-functions/development/binary-reference-probe \
+  > target/m8b/task11/error-functions/development/binary-witnesses.json
+```
+
+The first run checks 28 mode/input tuples and diagnoses five glibc result
+mismatches: one nearest subnormal/normal classification and four downward/
+toward-zero near-overflow results. This is a diagnostic success (exit 0),
+not a native gate pass or a claim that every class/effect failure is a reference
+bug. Full reports still retain every failure. D134's final extended gate has
+600 hypot class / 1,832 effect failures and 19 pow class / 534 effect failures;
+finite maxima remain 1 ULP. The overall extended/logarithm gates still fail.
+
+
+## D135/D145 public x64 control and scalar FE state
+
+`crt::math::control` translates documented Windows control/status fields with
+integer arithmetic. Permitted SSE2 wrappers read MXCSR_MASK via aligned FXSAVE
+before setting optional DAZ; no arbitrary raw safe control write is exposed.
+The actual `math_control` guest checks five Windows controls/status APIs and
+four standard scalar FE APIs with 100,000 seeded state tuples per mode/API,
+all supported RC/FTZ/DAZ/old-status fields, preserved x87, CRT isolation,
+invalid handlers, optional/unaligned/bad outputs, real continuation and threads.
+The existing exception path deliberately initializes handler FP state; x64 has
+no MXCSR unwind descriptor. Test saved fault CONTEXT and continuation restoration
+separately; scopes restore controls explicitly after an unwind. The initial
+probe that assumed automatic unwind restoration is retained as a test correction.
+Two-word fenv object encoding and private Windows exception APIs remain open.
+
+## D137 original real gamma functions
+
+`python3 tools/math/gamma.py [--check]` derives Bernoulli rationals, normalized
+121-bit Stirling coefficients and log constants. Positive-real arguments shift
+to 16 using the recurrence product; log-gamma uses 24 Stirling terms. The exact
+first-omitted bound at 16 is <2^-124. Directed Machin/atanh integer intervals at
+384/512 bits certify ln(pi) and ln(2*pi)/2. Negative reflection extracts exact
+binary fractional distance/parity before multiplying by pi and uses the existing
+small-angle kernels. Positive integral gamma uses factorial products, preserving
+exact factorials; poles/zeros/infinities have separate Microsoft descriptors.
+
+The generator independently locates 36 negative log-gamma zeros at 160/220
+Decimal digits using a different shift (64) and 40 Stirling terms. Its exact
+first-omitted bound is <2^-290, below the 90-step bisection width. Both brackets
+must encode to the same native input and both working precisions must agree.
+These are numerical boundary derivations, not directed Decimal interval proofs.
+All constants, rational coefficients, bounds and brackets are retained in
+`gamma-certificate.json`; native/guest input anchors include +/-16 neighbors.
+`math_more` replays all four exports and separately checks FTZ/DAZ, owner state,
+callback replacement and real unmasked saved-context exceptions per exposure.
+
+## D136/D138/D141/D142 mathematical acceptance
+
+The user authorized MPFR/MPC acceptance with **no accuracy sacrifice**. The
+existing `math_reference` target now builds the standalone C tools automatically
+and sends the SAME full sample stream and DUT flags/errors. Approximate scalars
+must be <=1 ULP against MPFR, analytic complex components <=1 ULP against MPC;
+zero/infinity/NaN/subnormal classes, independent semantic errors and required
+flags also gate acceptance. Exact tests remain 0 ULP. Glibc comparisons/witnesses
+are preserved in every original TSV, as diagnostics. Raw historical failures
+are never rewritten. New `certified-<family>-<profile>.log` files record mandatory
+mathematical counts/maxima/failures; every child is reaped, input counts checked,
+and missing libraries, unresolved intervals or nonzero exits fail visibly.
+
+Host development/CI requires a C compiler and installed MPFR/MPC/GMP development
+libraries (`mpfr.h`, `mpc.h`). No production dependency is added. No package was
+installed/downloaded locally. CI's host setup lists its reference dependencies.
+Run the same complete target in both profiles:
+
+```sh
+timeout 1800s cargo test -p crt --features math-reference --test math_reference -- --test-threads=1
+timeout 1800s cargo test -p crt --release --features math-reference --test math_reference -- --test-threads=1
+```
+
+D136's diagnostic interval mode evaluates at 256..16384 bits with directed
+bounds and strict endpoint ternary information. D138's scalar acceptance mode
+uses MPFR 24-/53-bit native IEEE emulation with the documented exponent limits
+and ternary subnormalize, avoiding double rounding. These methods agree on
+all 249 retained witnesses; 72 exact sign/half-minsub/normal/overflow cases pass.
+The full gamma stream passes both methods. MPC acceptance independently compares
+256..16384-bit component intervals with native-format component rounding; the
+largest retained refinement currently uses 4096 bits. Flags are modeled from
+exactness and final tininess rather than blindly copying subnormalize's flags.
+Existing D126 Windows log1p identity and D122 sNaN rules are separately asserted
+and counted; their mathematical finite ULP distances remain recorded.
+
+Tool overrides `MINWINE_MATH_CERTIFIED_REFERENCE`,
+`MINWINE_MATH_COMPLEX_CERTIFIED_REFERENCE` and evidence-directory selection
+`MINWINE_MATH_CERTIFIED_DIR` retain mandatory `--accept` semantics; they cannot
+skip acceptance. Preserve every evidence directory. Standalone witness tools
+remain diagnostics and never replace a full sample stream.
+
+## D139/D140/D143/D144 correctness and analytic complex work
+
+Native C99 complex references compile with exact float/double complex calling
+conventions and verified dlopen/dlsym/dladdr libm ownership. Microsoft DLL calls
+use the existing 8-/16-byte aggregate ABI. `math_complex` adds cabs/carg/csqrt
+native-precision and legacy `_cabs` replay; DUT hash headers establish ABI only.
+The safe core uses cancellation-free normalized root formulas; the small
+component is obtained by division, avoiding subtractive cancellation.
+
+MPC isolated 44 boundary-class failures in the first 17,871,456-tuple stream.
+D143 fixes these using the exact dyadic polynomial
+`4*c^4-4*A*c^2-b^2`, with A=a or -a for each component. Fixed 112-limb signed
+sums cover all native values and exact halfway points. Exact comparisons select
+rounding near zero/minnormal; no sampling exemption is added. The refined full
+stream has 1 ULP maximum and zero numeric/class/effect/semantic failures.
+
+D140 fixes upward hypot overflow when the smaller square vanishes in working
+precision: the exact dominance inequality selects a strict next encoding once
+the contribution is below half a native ULP. D144 preserves exact tiny
+Pythagorean sums and detects exact dyadic integer/fractional powers with original
+integer factor/root arithmetic, avoiding spurious underflow. Dedicated unit
+regressions check both precisions/all modes/flush modes and old native state.

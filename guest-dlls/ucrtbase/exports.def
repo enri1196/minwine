@@ -232,33 +232,6 @@ _copysign = copysign
 _copysignf = copysignf
 _nextafter = nextafter
 _nextafterf = nextafterf
-_o__nextafter = nextafter
-_o__nextafterf = nextafterf
-_o_ceil = ceil
-_o_ceilf = ceilf
-_o_fabs = fabs
-_o_floor = floor
-_o_floorf = floorf
-_o_fma = fma
-_o_fmaf = fmaf
-_o_fmod = fmod
-_o_fmodf = fmodf
-_o_frexp = frexp
-_o_ldexp = ldexp
-_o_modf = modf
-_o_modff = modff
-_o_nearbyint = nearbyint
-_o_nearbyintf = nearbyintf
-_o_nextafter = nextafter
-_o_nextafterf = nextafterf
-_o_remainder = remainder
-_o_remainderf = remainderf
-_o_rint = rint
-_o_rintf = rintf
-_o_round = round
-_o_roundf = roundf
-_o_sqrt = sqrt
-_o_sqrtf = sqrtf
 ceil
 ceilf
 copysign
@@ -404,3 +377,276 @@ _isnanf
     conjf
     cproj
     cprojf
+
+erf
+erff
+erfc
+erfcf
+
+_control87
+_controlfp
+_controlfp_s
+_statusfp
+_clearfp
+
+tgamma
+tgammaf
+lgamma
+lgammaf
+
+cabs
+cabsf
+carg
+cargf
+csqrt
+csqrtf
+_cabs
+
+fegetround
+fesetround
+feclearexcept
+fetestexcept
+fegetenv
+fesetenv
+feholdexcept
+fegetexceptflag
+fesetexceptflag
+_fpreset
+_set_controlfp
+_get_FMA3_enable
+_set_FMA3_enable
+
+_dclass
+_fdclass
+_ldclass
+__fpe_flt_rounds
+__fpecode
+
+_dtest
+_fdtest
+_ldtest
+
+_j0
+_j1
+_y0
+_y1
+_jn
+_yn
+
+_dpcomp
+_fdpcomp
+_ldpcomp
+_dlog
+_fdlog
+_ldlog
+_dsin
+_fdsin
+_ldsin
+_o__nextafter
+_o__nextafterf
+_o_ceil
+_o_ceilf
+_o_fabs
+_o_floor
+_o_floorf
+_o_fma
+_o_fmaf
+_o_fmod
+_o_fmodf
+_o_frexp
+_o_ldexp
+_o_modf
+_o_modff
+_o_nearbyint
+_o_nearbyintf
+_o_nextafter
+_o_nextafterf
+_o_remainder
+_o_remainderf
+_o_rint
+_o_rintf
+_o_round
+_o_roundf
+_o_sqrt
+_o_sqrtf
+
+; D154 documented OS-mode twins and state accessors.
+_o_acos
+_o_acosf
+_o_acosh
+_o_acoshf
+_o_asin
+_o_asinf
+_o_asinh
+_o_asinhf
+_o_atan
+_o_atanf
+_o_atan2
+_o_atan2f
+_o_atanh
+_o_atanhf
+_o_cbrt
+_o_cbrtf
+_o_cos
+_o_cosf
+_o_cosh
+_o_coshf
+_o_erf
+_o_erff
+_o_erfc
+_o_erfcf
+_o_exp
+_o_expf
+_o_exp2
+_o_exp2f
+_o_hypot
+_o_lgamma
+_o_lgammaf
+_o_llrint
+_o_llrintf
+_o_llround
+_o_llroundf
+_o_log
+_o_logf
+_o_log10
+_o_log10f
+_o_log1p
+_o_log1pf
+_o_log2
+_o_log2f
+_o_logb
+_o_logbf
+_o_lrint
+_o_lrintf
+_o_lround
+_o_lroundf
+_o_nan
+_o_nanf
+_o_pow
+_o_powf
+_o_remquo
+_o_remquof
+_o_scalbln
+_o_scalblnf
+_o_scalbn
+_o_scalbnf
+_o_sin
+_o_sinf
+_o_sinh
+_o_sinhf
+_o_tan
+_o_tanf
+_o_tanh
+_o_tanhf
+_o_tgamma
+_o_tgammaf
+_o__fpclass = _fpclass
+_o__fpclassf = _fpclassf
+_o__hypot
+_o__hypotf
+_o__logb
+_o__logbf
+_o__scalb
+_o__scalbf
+_o__j0
+_o__j1
+_o__y0
+_o__y1
+_o__jn
+_o__yn
+_o__dclass = _dclass
+_o__fdclass = _fdclass
+_o__ldclass = _ldclass
+_o__dlog
+_o__fdlog
+_o__ldlog
+_o__dpcomp = _dpcomp
+_o__fdpcomp = _fdpcomp
+_o__ldpcomp = _ldpcomp
+_o__dsin
+_o__fdsin
+_o__ldsin
+_o__dtest = _dtest
+_o__ldtest = _ldtest
+_o__cabs
+_o___fpe_flt_rounds = __fpe_flt_rounds
+_o__errno
+_o__get_errno
+_o__set_errno
+_o__get_doserrno
+_o__set_doserrno
+_o__set_invalid_parameter_handler
+_o__get_invalid_parameter_handler
+_o__set_thread_local_invalid_parameter_handler
+_o__get_thread_local_invalid_parameter_handler
+
+_o__controlfp_s
+
+; D148 analytic complex exports, full acceptance in progress.
+cexp
+cexpf
+clog
+clogf
+clog10
+clog10f
+csin
+csinf
+ccos
+ccosf
+ctan
+ctanf
+csinh
+csinhf
+ccosh
+ccoshf
+ctanh
+ctanhf
+casin
+casinf
+cacos
+cacosf
+catan
+catanf
+casinh
+casinhf
+cacosh
+cacoshf
+catanh
+catanhf
+cpow
+cpowf
+
+; D156 exact documented scale/unscale numeric contracts.
+_dscale
+_fdscale
+_ldscale
+_dunscale
+_fdunscale
+_ldunscale
+_o__dscale
+_o__fdscale
+_o__ldscale
+_o__dunscale
+_o__ldunscale
+
+; D157 exact polynomial sum, full acceptance in progress.
+_dpoly
+_fdpoly
+_ldpoly
+_o__dpoly
+_o__fdpoly
+_o__ldpoly
+
+; D158 documented sign predicate and binary truncation candidates.
+_dsign
+_ldsign
+_fdsign
+_o__dsign
+_o__ldsign
+_o__fdsign
+_d_int
+_ld_int
+_fd_int
+_o__d_int
+_o__ld_int
+_o__fd_int

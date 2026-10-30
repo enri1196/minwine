@@ -64,14 +64,14 @@ static const struct { uint64_t hash; unsigned count; } transcendental_replay[] =
     {UINT64_C(0x7a80d2a98b05c4a5), 148762}, // cbrt Binary32 Down
     {UINT64_C(0x99bd164398644d0a), 148762}, // cbrt Binary32 Up
     {UINT64_C(0xda8a5307adb0a5f1), 148762}, // cbrt Binary32 TowardZero
-    {UINT64_C(0xcacd1aa11cd35d13), 995806}, // hypot Binary64 NearestEven
-    {UINT64_C(0x62fdafa2947afe7c), 995806}, // hypot Binary64 Down
-    {UINT64_C(0x6b3d905989c6dff3), 995806}, // hypot Binary64 Up
-    {UINT64_C(0x62fdafa2947afe7c), 995806}, // hypot Binary64 TowardZero
-    {UINT64_C(0x21182bffa4729a87), 692668}, // hypot Binary32 NearestEven
-    {UINT64_C(0x08808fbc245abe92), 692668}, // hypot Binary32 Down
-    {UINT64_C(0x84d89808abdc71e1), 692668}, // hypot Binary32 Up
-    {UINT64_C(0x08808fbc245abe92), 692668}, // hypot Binary32 TowardZero
+    {UINT64_C(0x221b75f64f68037f), 1007890}, // hypot Binary64 NearestEven
+    {UINT64_C(0x3e103e4914145549), 1007890}, // hypot Binary64 Down
+    {UINT64_C(0x2e21fff05bb0d1ed), 1007890}, // hypot Binary64 Up
+    {UINT64_C(0x3e103e4914145549), 1007890}, // hypot Binary64 TowardZero
+    {UINT64_C(0x949a49d17bedfc8b), 703696}, // hypot Binary32 NearestEven
+    {UINT64_C(0x05b88aef91cfd6ff), 703696}, // hypot Binary32 Down
+    {UINT64_C(0xa22cd1c52b853c20), 703696}, // hypot Binary32 Up
+    {UINT64_C(0x05b88aef91cfd6ff), 703696}, // hypot Binary32 TowardZero
     {UINT64_C(0x12657f6ab2fa33c7), 451900}, // sinh Binary64 NearestEven
     {UINT64_C(0xb6ee2a8b7ad485b6), 451900}, // sinh Binary64 Down
     {UINT64_C(0x791e32cc1b280415), 451900}, // sinh Binary64 Up
@@ -120,14 +120,14 @@ static const struct { uint64_t hash; unsigned count; } transcendental_replay[] =
     {UINT64_C(0x725d06c4d6365576), 148762}, // atanh Binary32 Down
     {UINT64_C(0xe3ec3d069066dbcd), 148762}, // atanh Binary32 Up
     {UINT64_C(0x0c32cea5ebe69ba9), 148762}, // atanh Binary32 TowardZero
-    {UINT64_C(0xb1df4ada489404f2), 995806}, // pow Binary64 NearestEven
-    {UINT64_C(0x6419acca25c2a279), 995806}, // pow Binary64 Down
-    {UINT64_C(0x80b4f6cffb82077a), 995806}, // pow Binary64 Up
-    {UINT64_C(0xb0503169419de014), 995806}, // pow Binary64 TowardZero
-    {UINT64_C(0xcb0132d0570b96e4), 692668}, // pow Binary32 NearestEven
-    {UINT64_C(0x05c532b9d471addf), 692668}, // pow Binary32 Down
-    {UINT64_C(0xcb5f8d075dec7675), 692668}, // pow Binary32 Up
-    {UINT64_C(0x2699c3a0dbc572cf), 692668}, // pow Binary32 TowardZero
+    {UINT64_C(0x3469e0b72c0d3078), 1004784}, // pow Binary64 NearestEven
+    {UINT64_C(0xde0a831c2cc39a1b), 1004784}, // pow Binary64 Down
+    {UINT64_C(0xda22ea7131c998b1), 1004784}, // pow Binary64 Up
+    {UINT64_C(0x773e4070e2243ed2), 1004784}, // pow Binary64 TowardZero
+    {UINT64_C(0x9031ae9ab1fe5443), 701646}, // pow Binary32 NearestEven
+    {UINT64_C(0x5054329807165b11), 701646}, // pow Binary32 Down
+    {UINT64_C(0x0eb858b63cbe1c87), 701646}, // pow Binary32 Up
+    {UINT64_C(0xf92252dde7c1cff5), 701646}, // pow Binary32 TowardZero
     {UINT64_C(0x14f2d989bde21fc0), 451900}, // sin Binary64 NearestEven
     {UINT64_C(0x7b23646a4892bae6), 451900}, // sin Binary64 Down
     {UINT64_C(0x0a81f92a514e38d7), 451900}, // sin Binary64 Up

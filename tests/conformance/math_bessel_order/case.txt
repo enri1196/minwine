@@ -1,0 +1,5 @@
+# D147 integer-order Bessel adapters: ABI, symmetry and known-value smoke (partial status).
+exe = math_bessel_order.exe
+since = M8
+oracle = no
+timeout-seconds = 120

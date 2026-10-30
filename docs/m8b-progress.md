@@ -1,6 +1,53 @@
 # M8b progress
 
-## Task 11 — Shared scalar and exact complex expansion (PROGRESS, D127–D132; 2026-10-29)
+## Task 11 — Error functions and binary range surfaces (PROGRESS, D133–D134; 2026-10-29)
+
+- Started from clean `m8b-corpus-runner` / `d6694a783b848de9a85eefa080e6ca49182d445f`;
+  read the full handoff and required context before editing. HEAD is unchanged.
+- Added original integer erf/erfc kernels, independently certified Q120 constants
+  and tail continued fractions, native binary32/binary64 references and four
+  UCRT exposures. Independent 480-/560-digit positive-series tail boundaries
+  avoid DUT threshold search. All four statuses remain partial.
+- D134 adds 640 independently derived hypot/pow range anchors, 240-/300-digit
+  derivations, direct native-precision encoding and +/-16 neighborhoods of
+  both inputs in the host gate and actual guest ABI replay. No numeric kernel
+  or acceptance tolerance changed for hypot/pow.
+- Current audit: **90 tested + 113 partial + 224 missing = 427 pairs**;
+  **337 unfinished**. UCRT 179/403 present, ntdll14/msvcrt10 present.
+- Debug/release each check **182,863,724 tuples** with identical aggregates.
+  New error family: **3,226,608 tuples, 0 ULP, zero bound/class/effect failures**.
+  Exact/remquo/integer/complex gates pass. Logarithms still fail at 2 ULP;
+  extended scalars at 5 ULP, 388,026 bound / 41,855 class / 3,094 effect failures.
+  New binary boundaries add 612 class and 1,396 effect failures; no waiver.
+- Independent exact sqrt intervals diagnose five native hypot result
+  discrepancies in 28 diagnostic calls, including a nearest subnormal/normal
+  misclassification. Native gates retain every failure and stay unaccepted.
+- `math_more` tests every new exposure, supported FTZ/DAZ combinations,
+  independent CRT state, handled erfc replacement and real unmasked underflow.
+  All seven math guest cases pass in both final DLL profiles. This does not
+  replace full seeded environment/handler/SEH-record acceptance or Windows data.
+- Final sequential **29 commands: 26 exit 0**, CI **1**, whole debug/release
+  references **101** each (13 tests pass, two fail). Workspace tests, guest
+  clippy, fmt, generators, lint/unsafe/binary checks pass. Extra API strict,
+  dependency and static release instruction audits pass; no SSE2-only emulator.
+  Debug DLLs restored and verified; all 212 existing oracle goldens unchanged.
+- Full commands/results and independent remaining scope are in Task 11's latest
+  execution record. Fresh raw evidence: `target/m8b/task11/error-functions/`;
+  final `validation.jsonl`, `numeric-summary.json`, `extra-checks.jsonl` and
+  `invariant-audit.json`. All earlier evidence is preserved.
+- Remaining independent families include gamma/Bessel, analytic complex,
+  state/control/error and optional acceleration APIs, known-contract private
+  helpers/aliases, full effect acceptance and failed scalar references.
+  Private exp/normalization mutation/signatures, uncertain `_o_` ABIs, invalid
+  integer returns, NaN tag/data/complex corners still lack proper Windows
+  evidence. No Windows environment exists; behavior stays unguessed.
+- Codegraph context/explore/search/node/trace used throughout; dedicated
+  impact/callers/callees/status tools unavailable. Some qualified edges are
+  absent or resolve incorrectly, so exact missing details use narrow fallbacks.
+- **IMPLEMENTED=7**, Task 11 PROGRESS, Task 12 bytes unchanged. No dependencies
+  installed/downloaded, no commit/push/PR. This is not a passing CI checkpoint.
+
+## Task 11 — Historical shared scalar and exact complex expansion (PROGRESS, D127–D132; 2026-10-29)
 
 - Verified `m8b-corpus-runner` at `bc5a052969c6a4cd4d4ba5659a6e08aa176a34b3`;
   preserved all prior uncommitted work and evidence. No commit/push/PR.

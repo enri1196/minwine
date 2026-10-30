@@ -366,3 +366,243 @@ fn tiny_analytic_corrections_cross_directed_boundaries() {
         }
     }
 }
+
+#[test]
+fn error_functions_preserve_limits_and_explicit_flush_state() {
+    for f in [Format::Binary64, Format::Binary32] {
+        let one = (f.bias() as u64) << f.fraction();
+        let two = one + (1 << f.fraction());
+        for (index, rounding) in
+            [Rounding::NearestEven, Rounding::Down, Rounding::Up, Rounding::TowardZero].into_iter().enumerate()
+        {
+            for daz in [false, true] {
+                if daz && !sys::fp::supports_daz() {
+                    continue;
+                }
+                for ftz in [false, true] {
+                    for sticky in [0, INVALID, DIVZERO, INEXACT, 0x3f] {
+                        let _guard = sys::fp::TestEnvironment::new(index as u32, daz, ftz, sticky);
+                        let before = sys::fp::mxcsr();
+                        let x87 = sys::fp::x87_status();
+                        let env = Environment { rounding, daz, ftz };
+                        for sign in [0, f.sign()] {
+                            let erf = |x| evaluate(f, Function::Erf, [x, 0, 0], 0, env, &Sse2);
+                            let erfc = |x| evaluate(f, Function::Erfc, [x, 0, 0], 0, env, &Sse2);
+                            assert_eq!(erf(sign), Outcome::exact(sign));
+                            assert_eq!(erfc(sign), Outcome::exact(one));
+                            assert_eq!(erf(sign | f.infinity()), Outcome::exact(sign | one));
+                            assert_eq!(erfc(sign | f.infinity()), Outcome::exact(if sign == 0 { 0 } else { two }));
+                            let tiny = erf(sign | 1);
+                            let away =
+                                (sign == 0 && rounding == Rounding::Up) || (sign != 0 && rounding == Rounding::Down);
+                            assert_eq!(tiny.bits, sign | if daz || ftz { 0 } else { 1 + u64::from(away) });
+                            assert_eq!(tiny.flags, if daz { 0 } else { UNDERFLOW | INEXACT });
+                            let tiny_complement = erfc(sign | 1);
+                            let expected = if daz {
+                                one
+                            } else if sign != 0 {
+                                one + u64::from(rounding == Rounding::Up)
+                            } else {
+                                one - u64::from(matches!(rounding, Rounding::Down | Rounding::TowardZero))
+                            };
+                            assert_eq!(tiny_complement.bits, expected);
+                            assert_eq!(tiny_complement.flags, if daz { 0 } else { INEXACT });
+                            let tail = erfc(((f.bias() + 5) as u64) << f.fraction());
+                            assert_eq!(tail.bits, u64::from(rounding == Rounding::Up && !ftz));
+                            assert_eq!(tail.flags, UNDERFLOW | INEXACT);
+                            for fun in [Function::Erf, Function::Erfc] {
+                                for signaling in [false, true] {
+                                    let nan = f.infinity() | 123 | if signaling { 0 } else { f.quiet() };
+                                    let out = evaluate(f, fun, [sign | nan, 0, 0], 0, env, &Sse2);
+                                    assert_eq!(out.bits, sign | nan | f.quiet());
+                                    assert_eq!(out.flags, if signaling { INVALID } else { 0 });
+                                }
+                            }
+                        }
+                        assert_eq!(sys::fp::mxcsr(), before);
+                        assert_eq!(sys::fp::x87_status(), x87);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn gamma_limits_exact_factorials_and_flush_modes_preserve_native_state() {
+    for f in [Format::Binary64, Format::Binary32] {
+        let one = (f.bias() as u64) << f.fraction();
+        let two = one + (1 << f.fraction());
+        let eleven = if f == Format::Binary64 { 11f64.to_bits() } else { u64::from(11f32.to_bits()) };
+        let factorial = if f == Format::Binary64 { 3_628_800f64.to_bits() } else { u64::from(3_628_800f32.to_bits()) };
+        for (index, rounding) in
+            [Rounding::NearestEven, Rounding::Down, Rounding::Up, Rounding::TowardZero].into_iter().enumerate()
+        {
+            for daz in [false, true] {
+                if daz && !sys::fp::supports_daz() {
+                    continue;
+                }
+                for ftz in [false, true] {
+                    for sticky in [0, INVALID, DIVZERO, INEXACT, 0x3f] {
+                        let _guard = sys::fp::TestEnvironment::new(index as u32, daz, ftz, sticky);
+                        let before = sys::fp::mxcsr();
+                        let x87 = sys::fp::x87_status();
+                        let env = Environment { rounding, daz, ftz };
+                        let gamma = |fun, bits| evaluate(f, fun, [bits, 0, 0], 0, env, &Sse2);
+                        assert_eq!(gamma(Function::Tgamma, eleven), Outcome::exact(factorial));
+                        for input in [one, two] {
+                            assert_eq!(gamma(Function::Tgamma, input), Outcome::exact(one));
+                            assert_eq!(gamma(Function::Lgamma, input), Outcome::exact(0));
+                        }
+                        for sign in [0, f.sign()] {
+                            let pole = gamma(Function::Tgamma, sign);
+                            assert_eq!(
+                                (pole.bits, pole.flags, pole.error),
+                                (sign | f.infinity(), DIVZERO, Error::Pole)
+                            );
+                            let log_pole = gamma(Function::Lgamma, sign);
+                            assert_eq!(
+                                (log_pole.bits, log_pole.flags, log_pole.error),
+                                (f.infinity(), DIVZERO, Error::Pole)
+                            );
+                            let tiny = gamma(Function::Tgamma, sign | 1);
+                            if daz {
+                                assert_eq!(tiny, pole);
+                            } else {
+                                let infinity = rounding == Rounding::NearestEven
+                                    || (sign == 0 && rounding == Rounding::Up)
+                                    || (sign != 0 && rounding == Rounding::Down);
+                                assert_eq!(tiny.bits, sign | (f.infinity() - u64::from(!infinity)));
+                                assert_eq!((tiny.flags, tiny.error), (OVERFLOW | INEXACT, Error::Overflow));
+                            }
+                            let infinite_log = gamma(Function::Lgamma, sign | f.infinity());
+                            assert_eq!(infinite_log, Outcome::exact(f.infinity()));
+                            for fun in [Function::Tgamma, Function::Lgamma] {
+                                for signaling in [false, true] {
+                                    let nan = f.infinity() | 123 | if signaling { 0 } else { f.quiet() };
+                                    let out = gamma(fun, sign | nan);
+                                    assert_eq!(out.bits, sign | nan | f.quiet());
+                                    assert_eq!(out.flags, if signaling { INVALID } else { 0 });
+                                }
+                            }
+                        }
+                        for input in [f.sign() | one, f.sign() | two, f.sign() | f.infinity()] {
+                            let domain = gamma(Function::Tgamma, input);
+                            assert!(f.is_nan(domain.bits));
+                            assert_eq!((domain.flags, domain.error), (INVALID, Error::Domain));
+                        }
+                        assert_eq!(sys::fp::mxcsr(), before);
+                        assert_eq!(sys::fp::x87_status(), x87);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn hypot_dominant_operand_keeps_strict_upward_overflow_and_final_tininess() {
+    for f in [Format::Binary64, Format::Binary32] {
+        for rounding in [Rounding::NearestEven, Rounding::Down, Rounding::Up, Rounding::TowardZero] {
+            let env = Environment { rounding, ..Environment::NEAREST };
+            for gap in ((f.fraction() + 3) / 2 + 1)..=128 {
+                let small = ((2 * f.bias() - gap as i32) as u64) << f.fraction();
+                for order in [false, true] {
+                    let args = if order { [small, f.infinity() - 1, 0] } else { [f.infinity() - 1, small, 0] };
+                    let out = evaluate(f, Function::Hypot, args, 0, env, &Sse2);
+                    let overflow = rounding == Rounding::Up;
+                    assert_eq!(out.bits, f.infinity() - u64::from(!overflow));
+                    assert_eq!(out.flags, INEXACT | if overflow { OVERFLOW } else { 0 });
+                    assert_eq!(out.error, if overflow { Error::Overflow } else { Error::None });
+                }
+            }
+            let larger = ((f.fraction() + 3) / 2 + 2) as u64;
+            // Exact subnormal encodings with a large enough exponent gap.
+            let x = 1u64 << larger;
+            if x < 1 << f.fraction() {
+                let out = evaluate(f, Function::Hypot, [x, 1, 0], 0, env, &Sse2);
+                assert_eq!(out.bits, x + u64::from(rounding == Rounding::Up));
+                assert_eq!((out.flags, out.error), (UNDERFLOW | INEXACT, Error::Underflow));
+            }
+        }
+    }
+}
+
+#[test]
+fn principal_complex_root_classifies_strict_subnormal_corrections_exactly() {
+    for f in [Format::Binary64, Format::Binary32] {
+        let one = (f.bias() as u64) << f.fraction();
+        let normal = 1 << f.fraction();
+        for rounding in [Rounding::NearestEven, Rounding::Down, Rounding::Up, Rounding::TowardZero] {
+            let env = Environment { rounding, ..Environment::NEAREST };
+            for real_negative in [false, true] {
+                for imaginary_negative in [false, true] {
+                    for b in [2, (normal << 1) - 1, normal << 1] {
+                        let args = [f.signed(one, real_negative), f.signed(b, imaginary_negative)];
+                        let out = complex_evaluate(f, ComplexFunction::Sqrt, args, [0; 2], env);
+                        let small = if real_negative { out.bits } else { out.extra };
+                        let small_negative = imaginary_negative && !real_negative;
+                        let magnitude_up =
+                            if small_negative { rounding == Rounding::Down } else { rounding == Rounding::Up };
+                        let expected = if b == 2 {
+                            u64::from(magnitude_up || rounding == Rounding::NearestEven)
+                        } else {
+                            let normal_result = magnitude_up || (b == normal << 1 && rounding == Rounding::NearestEven);
+                            normal - u64::from(!normal_result)
+                        };
+                        assert_eq!(small, f.signed(expected, small_negative), "{f:?} {rounding:?} args={args:x?}");
+                        assert_eq!(out.flags & UNDERFLOW != 0, expected < normal);
+                        assert_eq!(out.error, if expected < normal { Error::Underflow } else { Error::None });
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn exact_tiny_pythagorean_and_dyadic_powers_keep_exact_effects() {
+    for f in [Format::Binary64, Format::Binary32] {
+        let one = (f.bias() as u64) << f.fraction();
+        let two = one + (1 << f.fraction());
+        let three_halves = one | (1 << (f.fraction() - 1));
+        let square_base = (((f.bias() - if f == Format::Binary64 { 536 } else { 73 }) as u64) << f.fraction())
+            | (1 << (f.fraction() - 1));
+        let fractional_base = (((f.bias() - if f == Format::Binary64 { 713 } else { 95 }) as u64) << f.fraction())
+            | (1 << (f.fraction() - 3));
+        for (index, rounding) in
+            [Rounding::NearestEven, Rounding::Down, Rounding::Up, Rounding::TowardZero].into_iter().enumerate()
+        {
+            for ftz in [false, true] {
+                for daz in [false, true] {
+                    if daz && !sys::fp::supports_daz() {
+                        continue;
+                    }
+                    for sticky in [0, INVALID, DIVZERO, INEXACT, 0x3f] {
+                        let _guard = sys::fp::TestEnvironment::new(index as u32, daz, ftz, sticky);
+                        let before = sys::fp::mxcsr();
+                        let x87 = sys::fp::x87_status();
+                        let env = Environment { rounding, daz, ftz };
+                        for (fun, args, value) in [
+                            (Function::Hypot, [3, 4, 0], if daz { 0 } else { 5 }),
+                            (Function::Pow, [square_base, two, 0], if f == Format::Binary64 { 9 } else { 18 }),
+                            (
+                                Function::Pow,
+                                [fractional_base, three_halves, 0],
+                                if f == Format::Binary64 { 27 } else { 108 },
+                            ),
+                        ] {
+                            let out = evaluate(f, fun, args, 0, env, &Sse2);
+                            let flush = ftz && value != 0;
+                            assert_eq!(out.bits, if flush { 0 } else { value }, "{f:?} {fun:?} {rounding:?}");
+                            assert_eq!(out.flags, if flush { UNDERFLOW | INEXACT } else { 0 });
+                            assert_eq!(out.error, if flush { Error::Underflow } else { Error::None });
+                        }
+                        assert_eq!(sys::fp::mxcsr(), before);
+                        assert_eq!(sys::fp::x87_status(), x87);
+                    }
+                }
+            }
+        }
+    }
+}

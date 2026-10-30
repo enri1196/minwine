@@ -112,6 +112,59 @@ pub(super) fn integral_parity(f: Format, bits: u64) -> Option<bool> {
     if cut >= 64 || m & ((1u64 << cut) - 1) != 0 { None } else { Some((m >> cut) & 1 != 0) }
 }
 
+fn exact_dyadic_power(f: Format, x: u64, y: u64, mode: Rounding, negative: bool) -> Option<Outcome> {
+    if f.negative(y) {
+        return None;
+    }
+    let (xm, xe) = f.decode(x);
+    let (ym, ye) = f.decode(y);
+    if ym == 0 {
+        return Some(Wide::ONE.pack(f, mode));
+    }
+    let xzeros = xm.trailing_zeros();
+    let yzeros = ym.trailing_zeros();
+    let mut odd = xm >> xzeros;
+    let numerator = ym >> yzeros;
+    let shift = ye + yzeros as i32;
+    let exponent = xe + xzeros as i32;
+    let (power, result_exponent) = if shift < 0 {
+        if shift < -5 {
+            return None;
+        }
+        for _ in 0..-shift {
+            let root = odd.isqrt();
+            if root * root != odd {
+                return None;
+            }
+            odd = root;
+        }
+        let product = i128::from(exponent) * i128::from(numerator);
+        let denominator = 1i128 << -shift;
+        if product % denominator != 0 {
+            return None;
+        }
+        (numerator, product / denominator)
+    } else {
+        if shift > 5 {
+            return None;
+        }
+        let power = numerator.checked_shl(shift as u32)?;
+        (power, i128::from(exponent) * i128::from(power))
+    };
+    if power > u64::from(f.fraction() + 1) {
+        return None;
+    }
+    let limit = (1u64 << (f.fraction() + 1)) - 1;
+    let mut result = 1u64;
+    for _ in 0..power {
+        result = result.checked_mul(odd)?;
+        if result > limit {
+            return None;
+        }
+    }
+    Some(Wide::new(u128::from(result), result_exponent as i32 + 120, negative).pack(f, mode))
+}
+
 pub(super) fn power(f: Format, x: u64, y: u64, mode: Rounding) -> Outcome {
     if y == (f.bias() as u64) << f.fraction() {
         return Outcome::exact(x);
@@ -155,6 +208,9 @@ pub(super) fn power(f: Format, x: u64, y: u64, mode: Rounding) -> Outcome {
             return Wide::ONE.scale(n).pack_signed(f, mode, negative);
         }
     }
+    if let Some(out) = exact_dyadic_power(f, ax, y, mode, negative) {
+        return out;
+    }
     let mut result = if odd.is_some() && b.exponent <= 6 {
         let n = b.to_scaled(0) as i32;
         let mut remaining = n.unsigned_abs();
@@ -197,7 +253,9 @@ pub(super) fn elementary(f: Format, fun: Function, x: u64, y: u64, mode: Roundin
         }
         let a = Wide::from_bits(f, ax);
         let b = Wide::from_bits(f, ay);
-        if (a.exponent - b.exponent).unsigned_abs() > 64 {
+        // Both inputs are exact native values. Below half a native ULP the
+        // strict positive correction still matters to upward overflow (D140).
+        if (a.exponent - b.exponent).unsigned_abs() > (f.fraction() + 3) / 2 {
             let larger = ax.max(ay);
             let bits = larger + u64::from(mode == Rounding::Up);
             if bits == f.infinity() {
@@ -205,7 +263,17 @@ pub(super) fn elementary(f: Format, fun: Function, x: u64, y: u64, mode: Roundin
             }
             return finish(f, Outcome::exact(bits));
         }
-        return finish(f, a.mul(a).add(b.mul(b)).sqrt().pack(f, mode));
+        let out = a.mul(a).add(b.mul(b)).sqrt().pack(f, mode);
+        let normal = 1 << f.fraction();
+        if ax < normal && ay < normal && out.bits < normal {
+            let x = u128::from(ax);
+            let y = u128::from(ay);
+            let result = u128::from(out.bits);
+            if x * x + y * y == result * result {
+                return Outcome::exact(out.bits);
+            }
+        }
+        return finish(f, out);
     }
     if fun == Function::Atan2 {
         let sign = x & f.sign(); // first argument is y in atan2(y,x)

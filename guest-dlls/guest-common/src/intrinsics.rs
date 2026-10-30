@@ -187,6 +187,78 @@ fn load_mxcsr(value: u32) {
     unsafe { core::arch::asm!("ldmxcsr [{}]", in(reg) &value, options(nostack, preserves_flags)) };
 }
 
+/// Apply validated portable Windows x64 controls to the current thread.
+pub fn control_fp(value: u32, mask: u32, preserve_denormal_exception: bool) -> Option<u32> {
+    let old = mxcsr();
+    let desired = crt::math::control::update(old, value, mask, preserve_denormal_exception)?;
+    let supported = supported_mxcsr_mask();
+    if desired & !supported != 0 {
+        return None;
+    }
+    load_mxcsr(desired);
+    Some(crt::math::control::word(desired))
+}
+
+fn supported_mxcsr_mask() -> u32 {
+    #[repr(C, align(16))]
+    struct State([u8; 512]);
+    let mut state = State([0; 512]);
+    // SAFETY: baseline x64 FXSAVE observes the processor mask and writes
+    // exactly 512 bytes to this live aligned local without changing FP state.
+    unsafe { core::arch::asm!("fxsave [{}]", in(reg) &mut state, options(nostack, preserves_flags)) };
+    let raw = u32::from_le_bytes([state.0[28], state.0[29], state.0[30], state.0[31]]);
+    if raw == 0 { 0xffbf } else { raw }
+}
+
+/// D160 restore only documented portable SSE control/status fields. Reject
+/// unsupported values and CPU bits before touching hardware; retain x87 and
+/// every unrelated field. No arbitrary raw MXCSR word is accepted.
+pub fn restore_fp_environment(control: u32, status: u32) -> bool {
+    use crt::math::control::{self, EXCEPTIONS, ROUNDING, DENORMALS};
+    let fields = EXCEPTIONS | ROUNDING | DENORMALS;
+    if control & !fields != 0 || status & !EXCEPTIONS != 0 {
+        return false;
+    }
+    let old = mxcsr();
+    let Some(word) = control::update(old, control, fields, false) else { return false };
+    let desired = (word & !0x3f) | control::exception_bits(status);
+    if desired & !supported_mxcsr_mask() != 0 {
+        return false;
+    }
+    load_mxcsr(desired);
+    true
+}
+
+/// Set selected standard FE sticky flags without raising a new exception.
+/// Other flags, all controls and the x87 environment remain unchanged.
+pub fn set_exception_flags(flags: u32, mask: u32) {
+    let selected = mask & 0x1f;
+    let bits = crt::math::control::exception_bits(selected);
+    let desired = (mxcsr() & !bits) | crt::math::control::exception_bits(flags & selected);
+    load_mxcsr(desired);
+}
+
+/// Candidate `_fpreset`: return the x87 unit to its initial state and SSE to
+/// the documented x64 default (all exceptions masked, nearest, no flags).
+pub fn reset_fp() {
+    // SAFETY: FNINIT takes no operands and only reinitializes the x87 environment.
+    unsafe { core::arch::asm!("fninit", options(nostack)) };
+    load_mxcsr(0x1f80);
+}
+
+/// Clear only SSE exception flags; return the previous portable status.
+pub fn clear_fp() -> u32 {
+    let old = mxcsr();
+    load_mxcsr(old & !0x3f);
+    crt::math::control::status(old)
+}
+
+/// Clear only the requested standard Windows FE_* exception status flags.
+pub fn clear_exceptions(flags: u32) {
+    let mask = crt::math::control::exception_bits(flags & 0x1f);
+    load_mxcsr(mxcsr() & !mask);
+}
+
 /// SSE2 square root in the requested mode (0 nearest, 1 down, 2 up, 3 zero),
 /// with gradual underflow and masked exceptions. Restore the caller exactly.
 pub fn sqrt(bits: u64, single: bool, rounding: u32) -> (u64, u32) {

@@ -1,0 +1,574 @@
+use super::*;
+
+fn capture_analytic(index: usize, f: Format, mode: usize, a: [u64; 4], got: Outcome) {
+    CERTIFIED_CAPTURE.with_borrow_mut(|capture| {
+        let capture = capture.as_mut().unwrap();
+        let precision = if f == Format::Binary64 { 64 } else { 32 };
+        if index == 18 {
+            writeln!(
+                capture.input.as_mut().unwrap(),
+                "{index} {precision} {mode} {:x} {:x} {:x} {:x} {:x} {:x} {:x} {}",
+                a[0],
+                a[1],
+                a[2],
+                a[3],
+                got.bits,
+                got.extra,
+                got.flags,
+                got.error as u8
+            )
+            .unwrap();
+        } else {
+            writeln!(
+                capture.input.as_mut().unwrap(),
+                "{index} {precision} {mode} {:x} {:x} {:x} {:x} {:x} {}",
+                a[0],
+                a[1],
+                got.bits,
+                got.extra,
+                got.flags,
+                got.error as u8
+            )
+            .unwrap();
+        }
+        capture.tuples += 1;
+    });
+}
+
+#[test]
+fn analytic_boundary_development_probe() {
+    use math::ComplexFunction::*;
+    start_certified_capture("analytic", "boundarydevelopment");
+    for f in [Format::Binary64, Format::Binary32] {
+        let critical = analytic_critical(f);
+        let unit = (f.bias() as u64) << f.fraction();
+        for (index, fun) in [
+            Abs, Argument, Sqrt, Exp, Log, Log10, Sin, Cos, Tan, Sinh, Cosh, Tanh, Asin, Acos, Atan, Asinh, Acosh,
+            Atanh, Pow,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            for &x in &critical {
+                for &y in &critical {
+                    for coordinate in 0..if index == 18 { 4 } else { 1 } {
+                        let mut a = if index == 18 {
+                            [unit, 0, unit - (1 << f.fraction()), unit - (2 << f.fraction())]
+                        } else {
+                            [x, y, 0, 0]
+                        };
+                        if index == 18 {
+                            a[coordinate] = x;
+                            a[(coordinate + 1) % 4] = y;
+                        }
+                        for (mode, rounding) in MODES.into_iter().enumerate() {
+                            let got = math::complex_evaluate(
+                                f,
+                                fun,
+                                [a[0], a[1]],
+                                [a[2], a[3]],
+                                Environment { rounding, ..Environment::NEAREST },
+                            );
+                            capture_analytic(index, f, mode, a, got);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(finish_certified_capture());
+}
+
+#[test]
+fn analytic_raw_development_probe() {
+    use math::ComplexFunction::*;
+    start_certified_capture("analytic", "rawdevelopment");
+    for f in [Format::Binary64, Format::Binary32] {
+        let mut random = Random(0x54ce_4d9b_a7fe_2013);
+        for (index, fun) in [
+            Abs, Argument, Sqrt, Exp, Log, Log10, Sin, Cos, Tan, Sinh, Cosh, Tanh, Asin, Acos, Atan, Asinh, Acosh,
+            Atanh, Pow,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            for sample in 0..512 {
+                let mut values = [0; 4];
+                for (coordinate, value) in values.iter_mut().enumerate() {
+                    let bits = random.next();
+                    *value = if sample < 256 {
+                        if f == Format::Binary64 { bits } else { bits & 0xffff_ffff }
+                    } else {
+                        let exponents = if f == Format::Binary64 { 2047 } else { 255 };
+                        ((bits >> 63) * f.sign())
+                            | (((sample + coordinate * 683) % exponents) as u64) << f.fraction()
+                            | (bits & f.fraction_mask())
+                    };
+                }
+                for (mode, rounding) in MODES.into_iter().enumerate() {
+                    let got = math::complex_evaluate(
+                        f,
+                        fun,
+                        [values[0], values[1]],
+                        [values[2], values[3]],
+                        Environment { rounding, ..Environment::NEAREST },
+                    );
+                    CERTIFIED_CAPTURE.with_borrow_mut(|capture| {
+                        let capture = capture.as_mut().unwrap();
+                        let precision = if f == Format::Binary64 { 64 } else { 32 };
+                        if index == 18 {
+                            writeln!(
+                                capture.input.as_mut().unwrap(),
+                                "{index} {precision} {mode} {:x} {:x} {:x} {:x} {:x} {:x} {:x} {}",
+                                values[0],
+                                values[1],
+                                values[2],
+                                values[3],
+                                got.bits,
+                                got.extra,
+                                got.flags,
+                                got.error as u8
+                            )
+                            .unwrap();
+                        } else {
+                            writeln!(
+                                capture.input.as_mut().unwrap(),
+                                "{index} {precision} {mode} {:x} {:x} {:x} {:x} {:x} {}",
+                                values[0],
+                                values[1],
+                                got.bits,
+                                got.extra,
+                                got.flags,
+                                got.error as u8
+                            )
+                            .unwrap();
+                        }
+                        capture.tuples += 1;
+                    });
+                }
+            }
+        }
+    }
+    assert!(finish_certified_capture());
+}
+
+#[test]
+fn analytic_development_probe() {
+    use math::ComplexFunction::*;
+    start_certified_capture("analytic", "development");
+    for (index, fun) in [
+        Abs, Argument, Sqrt, Exp, Log, Log10, Sin, Cos, Tan, Sinh, Cosh, Tanh, Asin, Acos, Atan, Asinh, Acosh, Atanh,
+        Pow,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for (x, y) in [
+            (0.5, 0.25),
+            (2.0, 3.0),
+            (-2.0, 3.0),
+            (2.0, -3.0),
+            (-2.0, -3.0),
+            (1e100, 1e-100),
+            (1e-100, 1e-100),
+            (0., 0.),
+            (-0., -0.),
+            (1., 0.),
+            (-1., -0.),
+            (2., 0.),
+            (-2., -0.),
+            (0., 1.),
+            (-0., -1.),
+            (0., 2.),
+            (-0., -2.),
+            (f64::from_bits(1), f64::from_bits(1)),
+            (1., f64::from_bits(1)),
+            (f64::MAX, f64::from_bits(1)),
+            (f64::INFINITY, 2.),
+            (f64::NEG_INFINITY, 2.),
+            (2., f64::INFINITY),
+            (f64::INFINITY, f64::INFINITY),
+            (f64::INFINITY, 0.),
+            (f64::NEG_INFINITY, -0.),
+            (0., f64::INFINITY),
+            (f64::NAN, 0.),
+            (f64::NAN, 2.),
+            (f64::NAN, f64::INFINITY),
+            (0., f64::NAN),
+            (2., f64::NAN),
+            (f64::INFINITY, f64::NAN),
+            (f64::NEG_INFINITY, f64::NAN),
+        ] {
+            for (mode, rounding) in MODES.into_iter().enumerate() {
+                let a = [f64::to_bits(x), f64::to_bits(y)];
+                let b = [f64::to_bits(0.5), f64::to_bits(0.25)];
+                let got = math::complex_evaluate(
+                    Format::Binary64,
+                    fun,
+                    a,
+                    b,
+                    Environment { rounding, ..Environment::NEAREST },
+                );
+                CERTIFIED_CAPTURE.with_borrow_mut(|capture| {
+                    let capture = capture.as_mut().unwrap();
+                    if index == 18 {
+                        writeln!(
+                            capture.input.as_mut().unwrap(),
+                            "{index} 64 {mode} {:x} {:x} {:x} {:x} {:x} {:x} {:x} {}",
+                            a[0],
+                            a[1],
+                            b[0],
+                            b[1],
+                            got.bits,
+                            got.extra,
+                            got.flags,
+                            got.error as u8
+                        )
+                        .unwrap();
+                    } else {
+                        writeln!(
+                            capture.input.as_mut().unwrap(),
+                            "{index} 64 {mode} {:x} {:x} {:x} {:x} {:x} {}",
+                            a[0],
+                            a[1],
+                            got.bits,
+                            got.extra,
+                            got.flags,
+                            got.error as u8
+                        )
+                        .unwrap();
+                    }
+                    capture.tuples += 1;
+                });
+            }
+        }
+    }
+    assert!(finish_certified_capture());
+}
+
+// D139: GNU C99 complex references stay behind a native-precision C shim.
+fn analytic_critical(f: Format) -> Vec<u64> {
+    let sign = f.sign();
+    let unit = (f.bias() as u64) << f.fraction();
+    let normal = 1 << f.fraction();
+    let pi2 = if f == Format::Binary64 { 0x3ff9_21fb_5444_2d18 } else { 0x3fc9_0fdb };
+    vec![
+        0,
+        sign,
+        1,
+        sign | 1,
+        normal,
+        sign | normal,
+        unit - 1,
+        unit,
+        unit + 1,
+        sign | unit,
+        unit + (1 << f.fraction()),
+        sign | (unit + (1 << f.fraction())),
+        pi2 - 1,
+        pi2,
+        pi2 + 1,
+        f.infinity() - 1,
+        sign | (f.infinity() - 1),
+        f.infinity(),
+        sign | f.infinity(),
+        f.infinity() | f.quiet() | 123,
+        f.infinity() | 1,
+    ]
+}
+
+fn analytic_complex_samples(f: Format, function: usize) -> (Vec<[u64; 4]>, usize) {
+    let mut samples = Vec::new();
+    let mut raw_count = 0;
+    let mut raw = Random(if f == Format::Binary64 { SEED64 } else { SEED32 });
+    let mut stratified = Random(BOUNDARY_SEED);
+    for strat in [false, true] {
+        let mut i = 0;
+        let mut valid = 0;
+        while i < COUNT || (!strat && valid < COUNT) {
+            let mut tuple = [0; 4];
+            let arity = if function == 18 { 4 } else { 2 };
+            for (component, value) in tuple[..arity].iter_mut().enumerate() {
+                let bits = if strat { stratified.next() } else { raw.next() };
+                *value = if strat {
+                    let (exponents, stride) = if f == Format::Binary64 { (2047, 683) } else { (255, 85) };
+                    let exponent = (i + component * stride) % exponents;
+                    (if bits >> 63 != 0 { f.sign() } else { 0 })
+                        | ((exponent as u64) << f.fraction())
+                        | (bits & f.fraction_mask())
+                } else if f == Format::Binary32 {
+                    bits & 0xffff_ffff
+                } else {
+                    bits
+                };
+            }
+            samples.push(tuple);
+            if tuple[..arity].iter().all(|&bits| f.magnitude(bits) < f.infinity()) {
+                valid += 1;
+            }
+            i += 1;
+        }
+        if !strat {
+            raw_count = i;
+        }
+    }
+    let boundary = anchors(f);
+    if function < 3 {
+        for x in &boundary {
+            for y in &boundary {
+                samples.push([*x, *y, 0, 0]);
+            }
+        }
+    } else {
+        let critical = analytic_critical(f);
+        let unit = (f.bias() as u64) << f.fraction();
+        for &x in &boundary {
+            for &c in &critical {
+                if function == 18 {
+                    for coordinate in 0..4 {
+                        let mut tuple = [unit, 0, unit - (1 << f.fraction()), unit - (2 << f.fraction())];
+                        tuple[coordinate] = x;
+                        tuple[(coordinate + 1) % 4] = c;
+                        samples.push(tuple);
+                    }
+                } else {
+                    samples.push([x, c, 0, 0]);
+                    samples.push([c, x, 0, 0]);
+                }
+            }
+        }
+    }
+    (samples, raw_count)
+}
+
+#[test]
+fn analytic_complex_mathematical_acceptance() {
+    use math::ComplexFunction;
+    use std::io::{BufRead, BufReader};
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let profile = if cfg!(debug_assertions) { "debug" } else { "release" };
+    start_certified_capture("analytic", profile);
+    let folder = root.join("target/m8b/math").join(format!(
+        "{}-{}-{profile}-analytic",
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis(),
+        std::process::id()
+    ));
+    fs::create_dir_all(&folder).unwrap();
+    let mut report = File::create(folder.join("results.tsv")).unwrap();
+    command(&mut report, "cc", &["--version"]);
+    command(&mut report, "rustc", &["-Vv"]);
+    command(&mut report, "ldd", &["--version"]);
+    let executable = folder.join("native-complex-reference");
+    let compile = Command::new("cc")
+        .args(["-std=c11", "-O0", "-Wall", "-Wextra", "-Werror", "-fno-builtin", "-fno-fast-math", "-frounding-math"])
+        .arg(root.join("tools/math/complex-reference.c"))
+        .args(["-ldl", "-lm", "-o"])
+        .arg(&executable)
+        .output()
+        .unwrap();
+    assert!(compile.status.success(), "native complex shim: {}", String::from_utf8_lossy(&compile.stderr));
+    let mut child = ComplexModel(
+        Command::new(executable)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::from(File::create(folder.join("native-symbols.log")).unwrap()))
+            .spawn()
+            .unwrap(),
+    );
+    let mut input = BufWriter::new(child.0.stdin.take().unwrap());
+    let mut output = BufReader::new(child.0.stdout.take().unwrap());
+    let mut hashes = [0u64; 152];
+    let mut counts = [0usize; 152];
+    let mut all_failures = 0;
+    writeln!(report,"function\tprecision\tmode\traw\tstratified\tboundary\ttuples\tworst_ulp\tbound_failures\tspecial_failures\teffect_failures\twitness").unwrap();
+    for (precision_index, f) in [Format::Binary64, Format::Binary32].into_iter().enumerate() {
+        for (function_index, fun) in [
+            ComplexFunction::Abs,
+            ComplexFunction::Argument,
+            ComplexFunction::Sqrt,
+            ComplexFunction::Exp,
+            ComplexFunction::Log,
+            ComplexFunction::Log10,
+            ComplexFunction::Sin,
+            ComplexFunction::Cos,
+            ComplexFunction::Tan,
+            ComplexFunction::Sinh,
+            ComplexFunction::Cosh,
+            ComplexFunction::Tanh,
+            ComplexFunction::Asin,
+            ComplexFunction::Acos,
+            ComplexFunction::Atan,
+            ComplexFunction::Asinh,
+            ComplexFunction::Acosh,
+            ComplexFunction::Atanh,
+            ComplexFunction::Pow,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let (samples, raw_count) = analytic_complex_samples(f, function_index);
+            for (mode_index, rounding) in MODES.into_iter().enumerate() {
+                let mut hash = 0xcbf2_9ce4_8422_2325u64;
+                let mut worst = 0;
+                let mut bound_failures = 0;
+                let mut special_failures = 0;
+                let mut effect_failures = 0;
+                let mut witness = None;
+                let mut finite = 0;
+                for (index, &args) in samples.iter().enumerate() {
+                    if function_index == 18 {
+                        writeln!(
+                            input,
+                            "{function_index} {} {mode_index} {:x} {:x} {:x} {:x}",
+                            if f == Format::Binary64 { 64 } else { 32 },
+                            args[0],
+                            args[1],
+                            args[2],
+                            args[3]
+                        )
+                        .unwrap();
+                    } else {
+                        writeln!(
+                            input,
+                            "{function_index} {} {mode_index} {:x} {:x}",
+                            if f == Format::Binary64 { 64 } else { 32 },
+                            args[0],
+                            args[1]
+                        )
+                        .unwrap();
+                    }
+                    input.flush().unwrap();
+                    let mut line = String::new();
+                    assert_ne!(output.read_line(&mut line).unwrap(), 0, "native complex shim stopped");
+                    let fields: Vec<_> = line.split_whitespace().collect();
+                    assert_eq!(fields.len(), 4, "native complex record");
+                    let want =
+                        [u64::from_str_radix(fields[0], 16).unwrap(), u64::from_str_radix(fields[1], 16).unwrap()];
+                    let flags = u32::from_str_radix(fields[2], 16).unwrap();
+                    let errno: i32 = fields[3].parse().unwrap();
+                    let env = Environment { rounding, ..Environment::NEAREST };
+                    let mut got = Outcome::exact(0);
+                    for old in [0, 0x21] {
+                        let _guard = fp::TestEnvironment::new(mode_index as u32, false, false, old);
+                        let before = fp::mxcsr();
+                        let x87 = fp::x87_status();
+                        let out = math::complex_evaluate(f, fun, [args[0], args[1]], [args[2], args[3]], env);
+                        assert_eq!(fp::mxcsr(), before, "analytic core changed MXCSR");
+                        assert_eq!(fp::x87_status(), x87, "analytic core changed x87");
+                        if old == 0 {
+                            got = out;
+                        } else {
+                            assert_eq!(out, got, "old state changed analytic result");
+                        }
+                    }
+                    CERTIFIED_CAPTURE.with_borrow_mut(|capture| {
+                        if let Some(capture) = capture {
+                            if function_index == 18 {
+                                writeln!(
+                                    capture.input.as_mut().unwrap(),
+                                    "{function_index} {} {mode_index} {:x} {:x} {:x} {:x} {:x} {:x} {:x} {}",
+                                    if f == Format::Binary64 { 64 } else { 32 },
+                                    args[0],
+                                    args[1],
+                                    args[2],
+                                    args[3],
+                                    got.bits,
+                                    got.extra,
+                                    got.flags,
+                                    got.error as u8
+                                )
+                                .unwrap();
+                            } else {
+                                writeln!(
+                                    capture.input.as_mut().unwrap(),
+                                    "{function_index} {} {mode_index} {:x} {:x} {:x} {:x} {:x} {}",
+                                    if f == Format::Binary64 { 64 } else { 32 },
+                                    args[0],
+                                    args[1],
+                                    got.bits,
+                                    got.extra,
+                                    got.flags,
+                                    got.error as u8
+                                )
+                                .unwrap();
+                            }
+                            capture.tuples += 1;
+                        }
+                    });
+                    let mut failed = false;
+                    for (actual, expected) in [got.bits, got.extra].into_iter().zip(want) {
+                        match compare(f, actual, expected) {
+                            Ok(Some(distance)) => {
+                                worst = worst.max(distance);
+                                if distance > 1 {
+                                    bound_failures += 1;
+                                    failed = true;
+                                }
+                                if f.is_subnormal(actual) != f.is_subnormal(expected) {
+                                    special_failures += 1;
+                                    failed = true;
+                                }
+                            }
+                            Ok(None) => {}
+                            Err(_) => {
+                                special_failures += 1;
+                                failed = true;
+                            }
+                        }
+                    }
+                    if got.flags & 0x1d != flags & 0x1d {
+                        effect_failures += 1;
+                        failed = true;
+                    }
+                    if failed && witness.is_none() {
+                        witness = Some(format!(
+                            "args={args:x?} DUT={got:x?} reference={want:x?} flags={flags:x} errno={errno}"
+                        ));
+                    }
+                    if f.magnitude(got.bits) < f.infinity() {
+                        finite += 1;
+                    }
+                    let old = if index % 2 != 0 { 4 } else { 0 };
+                    for value in [got.bits, got.extra, u64::from(got.flags | old)] {
+                        hash = (hash ^ value).wrapping_mul(0x100_0000_01b3);
+                    }
+                }
+                if function_index < 3 {
+                    assert!(finite >= COUNT, "analytic finite budget");
+                }
+                let row = function_index * 8 + precision_index * 4 + mode_index;
+                hashes[row] = hash;
+                counts[row] = samples.len();
+                all_failures += bound_failures + special_failures + effect_failures;
+                writeln!(report,"{fun:?}\t{f:?}\t{rounding:?}\t{raw_count}\t{COUNT}\t{}\t{}\t{worst}\t{bound_failures}\t{special_failures}\t{effect_failures}\t{witness:?}",samples.len()-raw_count-COUNT,samples.len()).unwrap();
+                report.flush().unwrap();
+                eprintln!(
+                    "{fun:?} {f:?} {rounding:?}: {} tuples, worst {worst} ULP, failures {bound_failures}/{special_failures}/{effect_failures}",
+                    samples.len()
+                );
+            }
+        }
+    }
+    drop(input);
+    assert!(child.0.wait().unwrap().success(), "native complex reference child failed");
+    assert!(finish_certified_capture(), "mandatory complex mathematical acceptance missing");
+    let mut header = String::from(
+        "// D139 host-core ABI fingerprints, NOT numerical references.\nstatic const struct { uint64_t hash; unsigned count; } analytic_replay[] = {\n",
+    );
+    use std::fmt::Write as _;
+    for row in 0..152 {
+        writeln!(header, "    {{UINT64_C(0x{:016x}), {}}},", hashes[row], counts[row]).unwrap();
+    }
+    header.push_str("};\n");
+    let path = root.join("tests/guest-progs/math_analytic_replay.h");
+    if std::env::var_os("MINWINE_MATH_GENERATE_ANALYTIC_REPLAY").is_some() {
+        fs::write(path, header).unwrap();
+    } else {
+        assert_eq!(fs::read_to_string(path).unwrap(), header, "stale analytic ABI replay");
+    }
+    fs::copy(folder.join("results.tsv"), root.join(format!("target/m8b/math/analytic-{profile}.tsv"))).unwrap();
+    eprintln!(
+        "retained glibc analytic diagnostics: {all_failures} numeric/class/effect comparisons; {}",
+        folder.display()
+    );
+}

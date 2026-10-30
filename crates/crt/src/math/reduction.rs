@@ -110,3 +110,78 @@ pub(super) fn radians(bits: u64) -> Result<(u8, super::wide::Wide), ReductionErr
     let fraction = Wide::new(mantissa, bit as i32 - shift as i32, negative);
     Ok((quadrant, fraction.mul(Wide::fixed(super::elementary_constants::HALF_PI))))
 }
+
+/// Reduce x-pi/4 with the half-quadrant offset applied to the exact reciprocal
+/// product, preserving cancellation near shifted quadrants (D150).
+pub(super) fn radians_quarter(bits: u64) -> Result<(u8, super::wide::Wide), ReductionError> {
+    use super::wide::Wide;
+    if bits & 0x7fff_ffff_ffff_ffff == 0 {
+        return Ok((0, Wide::fixed(super::elementary_constants::QUARTER_PI).negate()));
+    }
+    let (mut product, shift, quadrant, negative) = reduced_product(bits)?;
+    let last = shift / 64;
+    if shift.is_multiple_of(64) {
+        product[last] = 0;
+    } else {
+        product[last] &= (1u64 << (shift % 64)) - 1;
+    }
+    let mut half = [0u64; 54];
+    half[(shift - 1) / 64] = 1 << ((shift - 1) % 64);
+    let mut borrow = false;
+    for i in 0..=last {
+        let (difference, first) = half[i].overflowing_sub(product[i]);
+        let (difference, second) = difference.overflowing_sub(u64::from(borrow));
+        half[i] = difference;
+        borrow = first || second;
+    }
+    if borrow {
+        return Err(ReductionError::Ambiguous);
+    }
+    let top = (0..=last).rev().find(|&i| half[i] != 0).ok_or(ReductionError::Ambiguous)?;
+    let bit = 64 * top + 63 - half[top].leading_zeros() as usize;
+    if bit < 120 {
+        return Err(ReductionError::Ambiguous);
+    }
+    let cut = bit - 120;
+    let mantissa =
+        ((u128::from(window(&half, cut + 64)) << 64) | u128::from(window(&half, cut))) & ((1u128 << 121) - 1);
+    let fraction = Wide::new(mantissa, bit as i32 - shift as i32, !negative);
+    let quadrant = quadrant.wrapping_sub(u8::from(negative)) & 3;
+    Ok((quadrant, fraction.mul(Wide::fixed(super::elementary_constants::HALF_PI))))
+}
+
+#[cfg(test)]
+mod quarter_tests {
+    use super::*;
+
+    #[test]
+    fn quarter_phase_matches_independent_rational_intervals() {
+        let mut count = 0;
+        for row in include_str!("../../../../tools/math/quarter-vectors.txt").lines().filter(|r| !r.starts_with('#')) {
+            let mut fields = row.split_whitespace();
+            let bits = u64::from_str_radix(fields.next().unwrap(), 16).unwrap();
+            let quadrant: u8 = fields.next().unwrap().parse().unwrap();
+            let negative = fields.next().unwrap() == "1";
+            let mantissa = u128::from_str_radix(fields.next().unwrap(), 16).unwrap();
+            let exponent: i32 = fields.next().unwrap().parse().unwrap();
+            let (got_quadrant, got) = radians_quarter(bits).unwrap();
+            assert_eq!(got_quadrant, quadrant, "quadrant {bits:016x}");
+            assert_eq!(got.negative, negative, "sign {bits:016x}");
+            // Independent endpoints agree on the 121-bit floor. Account for
+            // the reciprocal truncation, normalized product and Q120 pi/2.
+            let common = exponent.min(got.exponent);
+            assert!(exponent.abs_diff(got.exponent) <= 1, "exponent {bits:016x}");
+            let expected = mantissa << (exponent - common);
+            let actual = got.mantissa << (got.exponent - common);
+            assert!(
+                expected.abs_diff(actual) <= 16,
+                "residual {bits:016x}: {got:?} vs {mantissa:x}*2^({exponent}-120)"
+            );
+            count += 1;
+        }
+        assert!(count > 12_000);
+        for bits in [0x7ff0_0000_0000_0000, 0xfff0_0000_0000_0000, 0x7ff8_0000_0000_0001] {
+            assert_eq!(radians_quarter(bits), Err(ReductionError::NonFinite));
+        }
+    }
+}

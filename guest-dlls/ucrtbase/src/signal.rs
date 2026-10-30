@@ -65,7 +65,15 @@ pub extern "C" fn raise(sig: i32) -> i32 {
             crate::exit::_exit(3)
         }
         _ => {
-            deliver(sig, s, (sig == SIGFPE).then_some(FPE_EXPLICITGEN));
+            if sig == SIGFPE {
+                let code = crate::fp_control::__fpecode();
+                let saved = ptr::read_u32(code);
+                ptr::write_u32(code, FPE_EXPLICITGEN as u32);
+                deliver(sig, s, Some(FPE_EXPLICITGEN));
+                ptr::write_u32(code, saved);
+            } else {
+                deliver(sig, s, None);
+            }
             0
         }
     }

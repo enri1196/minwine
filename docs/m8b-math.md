@@ -7,6 +7,28 @@ contains the complete export matrix (427 DLL/name pairs). No UCRT/ntdll math
 target is dropped. The definitions below apply to every named variant and
 alias, including retained functions the corpus does not import.
 
+## Current mathematical reference contract (D142)
+
+On 2026-10-29 the user explicitly authorized **"Use MPFR/MPC; preserve accuracy"**.
+Approximate scalar acceptance now uses correctly rounded MPFR; analytic complex
+components use MPC directed intervals with exact native rounding. **The <=1 ULP
+limit, exact 0 ULP limit, 427-pair scope, original seeds/budgets and independent
+Windows state/error/handler/special-class requirements are unchanged.** All
+glibc bit/class/effect comparisons and first/worst witnesses are retained as
+diagnostics. Historical execution records below preserve the rules/results
+that applied when they ran; D142 supersedes their approximate glibc gate.
+
+Reference tools build automatically for the existing host reference test target.
+MPFR/MPC/GMP are unmodified host-only development/CI dependencies, never a
+production implementation. Missing tools/libraries, unsupported operations,
+unresolved intervals, dropped inputs, >1 ULP, class, semantic-error or required
+flag disagreements fail. Native-format MPFR preserves ternary information
+through subnormalize; underflow is derived from inexactness and final tininess,
+not copied blindly from MPFR's underflow flag. MPC intervals independently
+check its native-format component emulation. Details and commands are in
+`tools/math/README.md` and D136/D138/D141/D142. No user package installation or
+download was performed. IMPLEMENTED=7 and Task 12 remain unchanged.
+
 ## Inventory and implementation boundary
 
 Freeze inputs: D107, D119, first-match `api/scope.txt`, `api/status.txt`, the
@@ -839,3 +861,60 @@ at the debug gate. Exp, acos, cosh, tanh, asinh, acosh and cos have no numeric
 bound/class/effect mismatch in this matrix, but their other acceptance gaps
 remain and their statuses stay partial. The 388,026 extended bound failures
 are 387,380 cbrt and 646 expm1 comparisons, without any 1-ULP waiver.
+
+
+## D133–D134 continuation: error functions and binary range transitions
+
+D133 adds safe integer erf/erfc with a 48-term alternating series below one,
+positive continued fractions for the complementary tail and directed analytic
+limits. The independently generated Q120 reciprocal-sqrt-pi constant and exact
+rational convergent certificates bound truncation below 2^-120 and conservatively
+budget accumulated normalized error below 2^-100. Algorithm/proof/provenance and
+480-/560-digit positive-series boundary derivations are in `tools/math/README.md`.
+The four UCRT exports are partial. Microsoft documents no errno error return
+for erf; the adapter preserves numerical flags while clearing its semantic errno
+error. Erfc retains range errors and the existing handler path. Windows handler
+and corner observations are still unavailable.
+
+D134 independently derives 640 hypot/pow range anchors, including overflow,
+minimum normal/subnormal and negative-base parity endpoints; native packing
+avoids binary32 double rounding. Host and guest both expand +/-16 neighbors of
+each input coordinate. It adds 164,272 binary tuples/profile without reducing
+seeded budgets. Boundary presence alone does not establish acceptance.
+
+Final whole debug/release results agree:
+
+| Gate | Rows | Tuples/profile | Worst ULP | Bound / class / effect failures |
+| --- | ---: | ---: | ---: | --- |
+| Existing exact | 176 | 72,501,336 | 0 | 0 / 0 / 0 |
+| Logarithms | 32 | 11,358,528 | 2 | 44 / 8 / 4 |
+| Extended scalars | 152 | 74,422,880 | 5 | 388,026 / 41,855 / 3,094 |
+| Error functions | 16 | 3,226,608 | 0 | 0 / 0 / 0 |
+| Remquo | 8 | 5,957,160 | 0 | 0 / 0 / 0 |
+| Integer/category | 40 | 8,034,840 | nonnumeric | exact model passes |
+| Exact complex | 36 | 7,362,372 | 0 | exact bits/flags/error pass |
+
+Total **182,863,724 tuples/profile**; 13 tests pass, two fail in both suites
+(exit 101), and CI exits 1. Full 29-command validation has 26 zero exits;
+all seven named math guest cases pass with both profiles. Actual commands,
+exits and timings are in Task 11's D133–D134 execution record; fresh reports
+are `target/m8b/task11/error-functions/final/`. Existing golden bytes remain
+unchanged and debug DLLs were restored and verified.
+
+New binary surfaces retain 612 more class / 1,396 more effect failures;
+finite bound counts are unchanged. Hypot has 600 class / 1,832 effect failures
+and pow 19 / 534. Both finite maxima are 1 ULP, but those failures block their
+acceptance. Exact independent sqrt intervals at 2,304/2,432 bits diagnose five
+native hypot result discrepancies in 28 calls (including subnormal/normal
+nearest classification); `binary-witnesses.py` and its separately linked C
+reference probe preserve the evidence. They are diagnostic, not exemptions.
+Other reference defects and all remaining class/effect failures stay open.
+
+The full D122 matrix is **90 tested + 113 partial + 224 missing = 427**.
+All 337 unfinished pairs remain Task 11; IMPLEMENTED=7 and Task 12 unchanged.
+Gamma/Bessel, analytic complex, state/control/error APIs, optional acceleration
+controls, private/alias research, complete seeded FTZ/DAZ/handler/unmasked-record
+acceptance and failed scalar reference gates remain independent work. Proper
+Windows evidence remains unavailable for documented private exp/normalization
+ABIs and mutation, uncertain `_o_` signatures, invalid integer results, tag/data
+values and complex/handler corners. The task is not blocked only on Windows.

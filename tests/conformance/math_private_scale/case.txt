@@ -1,0 +1,5 @@
+# D156 exact private numeric candidates; unspecified Windows corners remain partial.
+exe = math_private_scale.exe
+since = M8
+oracle = no
+timeout-seconds = 300

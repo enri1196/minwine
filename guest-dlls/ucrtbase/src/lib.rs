@@ -24,6 +24,7 @@
 pub mod convert;
 pub mod errno;
 pub mod exit;
+pub mod fp_control;
 pub mod heap;
 mod imports;
 pub mod invalid;
@@ -55,6 +56,7 @@ extern "system" fn dll_main(_instance: u64, reason: u32, _reserved: u64) -> u32 
             if !errno::init() {
                 return 0;
             }
+            invalid::init();
             exit::init();
             lowio::init();
             stdio::init();

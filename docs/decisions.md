@@ -3362,3 +3362,965 @@ extended quotient otherwise. Do not copy glibc's tiny directed classifications.
 Explicit pow(x,1)=x is exact, with no range error, even for subnormal x.
 These corrections do not resolve other reference disagreements or establish
 Windows private behavior. Retain the <=1 ULP gate and failing witnesses.
+
+## D133. Independently derived error-function candidates (M8b Task 11)
+
+Recorded before implementation on 2026-10-29 at `d6694a7`, after verifying
+the branch, clean tree and next free decision number. Extend the existing
+safe integer intermediates, descriptors, verified native references and DLL
+adapters for erf/erff/erfc/erfcf. No package, download, unsafe exception or
+production host math path. These four exposures remain partial; the four
+retained `_o_` exposures still require their own ABI evidence and replay.
+
+For 0<=x<1, independently evaluate the alternating series
+`erf(x)=2/sqrt(pi) sum((-1)^n*x^(2n+1)/(n!*(2n+1)))` through n=47.
+The first omitted term bounds the error by `2*x^97/(48!*97*sqrt(pi))`;
+the relative bound is below 2^-200. Erfc uses one minus this value only
+on this interval, where erfc(x)>0.15 so cancellation loses fewer than
+three bits. For x>=1, compute erfc directly as
+`exp(-x*x)/sqrt(pi)/(x+(1/2)/(x+1/(x+(3/2)/(x+...))))`.
+This is the equivalent all-x-denominator form of DLMF 7.9.1, obtained by
+multiplying alternate levels by x and 1/x. Its positive adjacent convergents
+bracket the value. Use depths 1024/320/128/64/48 on intervals starting at
+1/2/4/8/16 respectively. Rational certificates must establish a relative
+gap below 2^-120 at each lower endpoint. Denominator polynomials have
+positive coefficients; their consecutive product has lowest degree one.
+Thus x times the absolute gap decreases for x>=the endpoint; the lower
+bound `x/(x*x+1/2)` gives the uniform relative bound from the endpoint.
+
+Use D127's 121-bit normalized integer arithmetic and exponential, with
+an initial conservative accumulated error allowance 2^-100 relative for
+nonzero results. Backward positive fractions do not cancel. The square of
+a binary32/64 input fits exactly in 106 bits. For x<32 the exponential
+argument/reduction remains within the existing bound. Independently generate
+Q120 1/sqrt(pi) using 384-/512-bit Machin intervals and integer square-root
+enclosures, retaining both complete certificates. All coefficients are the
+displayed rational recurrences; none comes from another runtime.
+
+Use analytic saturation rather than losing a correction in the working
+significand: x>=8 has erfc(x)<2^-96, so erf is signed one or its interior
+neighbor, and negative erfc is two or its predecessor, selected by mode.
+Finite positive x>=32 has 0<erfc(x)<2^-1480 and packs to zero or minimum
+subnormal with underflow/inexact. Tiny erfc inputs below 2^-60 round around
+one by the known sign of erf; zero and infinities have exact separate paths.
+Arithmetic NaNs use the existing propagation policy. Underflow is after
+rounding; erf's lack of errno reporting is an owning-adapter policy, distinct
+from its numeric flags. Public erfc range errors map to ERANGE. Exact Windows
+handler/corner evidence remains open; no guessed private ABI is added.
+
+Provenance: NIST DLMF [7.6.1](https://dlmf.nist.gov/7.6.E1),
+[7.9.1](https://dlmf.nist.gov/7.9.E1), and Microsoft
+[erf/erfc](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/erf-erff-erfl-erfc-erfcf-erfcl).
+Tooling must retain independent high-precision tail/transition inputs,
+coefficients, precisions, commands and outputs. Native binary32/64 comparisons
+keep all four modes, full raw/stratified budgets, boundary neighbors, state,
+effects and <=1 ULP without exemptions. Existing failed gates remain failures.
+
+## D134. Function-specific binary range-transition tuples (M8b Task 11)
+
+Recorded before implementation on 2026-10-29 after D133. Close the identified
+sampling gap for public hypot/pow candidates without changing their kernels
+or relaxing the mandatory native comparison. No new package or dependency.
+
+Generate tuples with Python standard-library exact Fraction and independently
+repeated 240-/300-digit Decimal arithmetic. For hypot, fix one operand at
+selected representable fractions of the maximum finite value, then compute
+the other as sqrt(T*T-x*x). Include T=maxfinite, the nearest overflow midpoint,
+and the next power of two, plus minimum-normal/tininess midpoints, exact
+Pythagorean triples, and very unequal exponents. Both precision-specific input
+anchors must agree between working precisions. This avoids the previous
+generic Cartesian set missing the curved overflow surface. Squares and sums
+for the threshold construction are exact integers/rationals before sqrt.
+
+For pow, choose exact binary bases above/below one (including each immediate
+neighbor), and independently solve y=ln(T)/ln(x). T includes maximum finite,
+the nearest overflow midpoint, the next power of two, minimum normal, its
+half-minsubnormal neighbors, and half/one/one-and-a-half minimum subnormal.
+Input anchors are obtained directly from high-precision values with an
+independent integer nearest-even packer, never by double rounding through
+binary64 for binary32. Include negative-base odd/even integer neighborhoods
+and reciprocal bases. Test +/-16 encoding neighbors in EACH input coordinate,
+operand interchange for hypot, and signs. Preserve generated exact tuples,
+target formulas, working precision and certificates under tools/math.
+
+Extend the existing native run_references and exposure fingerprint/replay
+paths; no parallel harness or DUT-located threshold. Finite results retain
+<=1 ULP; zero/infinity/sign/subnormal/effects are checked separately and every
+failure is retained. These added boundaries establish sampling coverage,
+not acceptance of still-failing scalar candidates or Windows handler policy.
+
+## D135. Public x64 floating-point control/status (M8b Task 11)
+
+Recorded before implementation, following D134. Implement the documented
+`_control87`, `_controlfp`, `_controlfp_s`, `_statusfp` and `_clearfp` contracts
+using the existing SSE2 boundary. x64 reads/changes MXCSR only; preserve x87,
+status bits during control changes, and unrelated/reserved hardware fields.
+Translate Windows exception masks/status (INVALID=0x10, DENORMAL=0x80000,
+ZERODIVIDE=8, OVERFLOW=4, UNDERFLOW=2, INEXACT=1) independently from their
+architectural bit positions. Rounding is Windows bits 8..9 versus MXCSR 13..14.
+Denormal control uses SAVE=0, FLUSH=1, operands-only=2, results-only=3 in bits
+24..25. `_controlfp` and its secure version preserve the denormal exception
+mask; `_control87` may alter it. The secure routine reports the resulting
+control, not the previous value. Precision control is unsupported on x64 and
+invokes the existing invalid-parameter policy with EINVAL if it returns.
+
+Put the pure bit translation in safe no_std crt. The permitted intrinsic
+boundary reads the hardware capability mask with FXSAVE before changing
+optional DAZ: unavailable bits must never be loaded. Expose constrained
+Windows control operations, not arbitrary safe raw control-register writes.
+Clear only the six architectural status flags for `_clearfp`, returning the
+previous translated flags. Pointer writes stay in guest-common's boundary.
+No dependencies, guessed private aliases, production host math or acceleration.
+
+These are exact nonnumeric state operations: no coefficient/error allowance.
+Test the independent Windows/architectural field truth table, all 64 status
+and mask combinations, all rounding/FTZ/DAZ states, preserved bits, seeded
+100,000 state tuples per exposure/mode, actual DLL calls, separate CRT errno,
+invalid handler behavior and bad output pointers. Keep statuses partial until
+all required integration/environment acceptance is established. Broader fenv
+objects and private error/exception APIs need independently established ABI.
+
+Primary contracts: Microsoft [_control87/_controlfp](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/control87-controlfp-control87-2),
+[_controlfp_s](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/controlfp-s),
+[_statusfp](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/status87-statusfp-statusfp2),
+[_clearfp](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/clear87-clearfp).
+No change to the existing native-libm acceptance rule is authorized or made.
+
+## D136. Installed MPFR as an additional diagnostic reference (M8b Task 11)
+
+Recorded before use. The host already has libmpfr.so.6, libgmp and mpfr.h;
+no installation/download is needed or authorized. Use the unmodified system
+MPFR library ONLY in standalone host diagnostic tooling, never in production
+crt or guest DLLs. Record version/library identity and build/link commands.
+This adds independent mathematical evidence alongside the mandatory glibc
+gate; it does not silently waive that gate or promote any API status.
+
+For finite scalar results, evaluate the mathematical operation with MPFR at
+256 bits once downward and once upward. Convert BOTH interval endpoints to
+the destination native precision under the requested mode. Accept a reference
+encoding only if both endpoints give the same bits; otherwise double working
+precision up to a recorded cap and fail visibly if unresolved. The original
+binary32/binary64 inputs are represented exactly. This interval construction
+avoids double rounding and does not treat agreement of two approximate point
+computations as a proof. Include subnormal/overflow conversion in the native
+packing operation. Keep NaN payload, signed-zero policies, errno, flags and
+Windows behavior as separately specified checks: MPFR's mathematical NaN is
+not a substitute for a Windows ABI descriptor. Preserve inputs/results and
+unresolved cases. The MPFR implementation and tables are not copied.
+
+MPFR documents correctly rounded transcendental results and directed rounding:
+[MPFR semantics](https://www.mpfr.org/mpfr-current/mpfr.html#Rounding).
+Use only guaranteed correctly rounded functions (not faithful rounding).
+This diagnostic dependency remains host-tool-only, dynamically linked to the
+installed library; no Cargo production dependency or unsafe-lint exception.
+
+## D137. Original real gamma/log-gamma kernels (M8b Task 11)
+
+Recorded before implementation. Extend the existing integer Wide/log/exp and
+small-angle sine/cosine kernels for tgamma[f] and lgamma[f]. Independently
+derive Bernoulli numbers by the rational recurrence
+`B_n=-sum(binomial(n+1,k)*B_k,k=0..n-1)/(n+1)`. No copied coefficients or
+production library dependency. Generate normalized 121-bit coefficient floors
+and rigorous Machin-pi/atanh-log intervals at 384/512 bits for ln(pi) and
+ln(2*pi)/2; preserve inputs, rational coefficients and certificates.
+
+For x>0 use recurrence to shift x to >=16 and DLMF 5.11.1 with 24 Stirling
+terms `B_(2k)/(2k*(2k-1)*x^(2k-1))`. DLMF's positive-real remainder is bounded
+by the first omitted term; at 16 the exact generated bound is <2^-124 and
+monotonically decreases. Keep a conservative accumulated absolute allowance
+2^-108 for small-argument log-gamma evaluation and relative allowance 2^-105
+away from cancellation, including log/exp primitives. These are working error
+budgets, not proof that a cancelled result meets 1 ULP. Explicitly sample
+lgamma zeros, negative reflection roots and pole neighbors, retaining any
+failed bound until fixed; do not promote from a generic finite pass.
+
+For negative nonintegers use
+`log|Gamma(-a)|=log(pi)-log(a)-log|sin(pi*a)|-log(Gamma(a))`.
+Extract the integer/parity and binary fraction of a EXACTLY before multiplying
+by pi; use symmetry to keep the sine/cosine argument within pi/4. This avoids
+losing distance from a negative integer. Sign is minus the sign of sin(pi*a).
+All sufficiently large binary inputs are integers and take the pole/domain
+path. Tiny magnitudes below 2^-64 may use -log(a) or signed reciprocal with
+an omitted absolute gamma correction <1 and a log correction <2^-63, each
+well below the destination ULP at those magnitudes; still check directed
+class/effect behavior. Positive integral tgamma uses factorial products,
+preserving exact representable factorials and their flags. Zeros, poles,
+infinities, NaNs and exact lgamma(1)=lgamma(2)=0 are separate paths.
+
+Microsoft specifies signed infinity at tgamma signed zero, domain NaN at
+negative integers/-infinity, and positive infinity at lgamma poles and either
+infinity. Use existing error/handler ownership. Four new exposures remain
+partial pending all native/full environment/ABI acceptance; aliases are not
+guessed. Preserve 100k raw PLUS 100k stratified per precision/mode and the
+unchanged <=1 ULP gate; MPFR interval diagnostics add independent evidence.
+
+Provenance: [DLMF Stirling/remainder](https://dlmf.nist.gov/5.11),
+[recurrence/reflection](https://dlmf.nist.gov/5.5), Microsoft
+[tgamma](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/tgamma-tgammaf-tgammal),
+[lgamma](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/lgamma-lgammaf-lgammal).
+
+## D138. Correctly rounded native-format MPFR diagnostics (M8b Task 11)
+
+Recorded before implementation, after D137. Add a second, independent host
+reference execution mode to the D136 tool for full sampled-stream diagnostics.
+MPFR guarantees correctly rounded operations at the requested precision. To
+emulate binary64, set precision 53, emin=-1073, emax=1024; for binary32 set
+precision 24, emin=-148, emax=128. Preserve the function's ternary rounding
+result and pass it to mpfr_subnormalize under the SAME requested rounding
+mode. This implements gradual subnormal rounding without double rounding;
+simply converting an already-rounded small MPFR number would not suffice.
+Exact native inputs fit these formats. Record mode, limits, precision, version
+and library identity. Compare this reference with D136 directed intervals on
+retained witnesses and explicit halfway/normal/subnormal/overflow limits before
+using it over the complete existing sample stream.
+
+This changes neither the 1 ULP accuracy requirement nor the mandatory glibc
+acceptance gate. It adds mathematical numeric/class measurements and fails
+visibly on disagreement. No installation, production dependency, new unsafe
+or copied implementation. Full-bit flags/errno/handler contracts remain
+independent; MPFR's flags do not define Windows behavior.
+
+Primary API contract and IEEE emulation procedure:
+[MPFR floating-point functions/subnormalize](https://www.mpfr.org/mpfr-current/mpfr.html#Floating_002dPoint-Functions),
+[MPFR IEEE-754 emulation](https://www.mpfr.org/mpfr-current/mpfr.html#MPFR-and-the-IEEE-754-Standard).
+
+## D139. Complex magnitude, argument and square root (M8b Task 11)
+
+Recorded before implementation. Extend existing ComplexFunction/Outcome and
+Microsoft aggregate adapters for cabs[f], carg[f], csqrt[f], plus documented
+legacy `_cabs(struct _complex)`. Do not add guessed `_o_` aliases. Reuse public
+hypot/atan2 semantics and the original normalized integer Wide sqrt/divide.
+For finite z=a+ib, compute r=sqrt(a*a+b*b) with extended exponents, then
+`t=sqrt((r+abs(a))/2)`. When a>=0, return `(t,b/(2*t))`; when a<0 return
+`(abs(b)/(2*t),copysign(t,b))`. This avoids cancellation of the small component
+and intermediate native overflow/underflow. Axis/zero inputs are separate,
+preserving signed branch-cut zeros and exact square roots. Explicit infinity
+and arithmetic NaN descriptors precede finite arithmetic; qNaN payload/sign
+handling is project D122, not an accidental C complex multiplication.
+
+Use the existing 121-bit intermediates and a conservative normalized error
+allowance 2^-108 in the finite cancellation-free path. Magnitude and argument
+inherit the existing hypot/atan2 budgets and exact limits. This is not a claim
+of passing acceptance: retain all >1 ULP, class and effect failures, especially
+near axes and subnormal output boundaries. Final underflow is after rounding;
+representation helpers and the D131 exact complex gate remain 0 ULP.
+
+Native analytic references MUST use a separately compiled C99 complex shim,
+native float/double complex types and verified dlopen/dlsym/dladdr symbols.
+Never call GNU complex functions through Microsoft aggregate pointers or use
+an exact polynomial model as a reference for analytic functions. Extend the
+existing host reference target and aggregate guest case with full raw PLUS
+stratified budgets, boundary Cartesian products, all modes, effects/state and
+per-exposure ABI replay. Keep candidate statuses partial until all criteria.
+No package installation, copied algorithms, production libm, unsafe exception
+or parallel production framework.
+
+Primary contracts: Microsoft [complex types/functions](https://learn.microsoft.com/en-us/cpp/c-runtime-library/complex-math-support),
+[csqrt branch cut](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/csqrt-csqrtf-csqrtl),
+[legacy _cabs](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/cabs).
+Full Windows analytic/legacy handler and corner observations remain open.
+
+## D140. Strict positive hypot correction before working-precision loss (M8b Task 11)
+
+Recorded before implementation after the full D138 native-format stream found
+real DUT overflow-class failures. For `(maxfinite,0x7be0000000000000)`, upward
+hypot must overflow: both finite operands are nonzero, so the mathematical
+result is strictly above maxfinite. At exponent gaps 61..64 the smaller square
+can vanish in the 121-bit working sum; the previous >64 shortcut was too late.
+
+Use the exact dominance limit for exponent gaps greater than
+`(fraction_bits+3)/2` (>=28 for binary64, >=14 for binary32). If a is the
+larger operand, `b/a < 2^(1-gap)` and
+`0 < hypot(a,b)-a < a*(b/a)^2/2`.
+The displayed gaps put this strictly below half a destination ULP, including
+subnormals. Nearest/down/zero therefore return a and upward returns its next
+encoding; maxfinite upward becomes infinity with overflow/inexact. Final
+tininess remains after rounding. Keep both zero cases exact. This is an
+analytic correction, not matching glibc or relaxing an accuracy bound.
+
+The MPFR additional diagnostic also records the PREEXISTING D122 special
+policy separately: MPFR cannot represent a signaling NaN. Hypot(infinity,
+sNaN) must therefore use the independent project NaN quieting descriptor,
+not MPFR's result after its input has already become a mathematical NaN.
+Record these policy tuples and assert their exact quieted payload in the
+D138 tool. Keep finite mathematical/class comparisons unchanged. Native glibc
+comparisons remain mandatory and unchanged.
+
+D140 diagnostic addendum, before the corresponding harness edit: D126 already
+requires Windows log1p(subnormal)=the input encoding, with underflow/inexact
+and no errno report. Preserve that explicit compatibility rule. The MPFR tool
+must assert that exact identity and count those cases separately, while still
+recording their mathematical finite ULP distance (<=1). Mathematical rounding
+can cross zero/minnormal in 12 retained rows; this does not authorize changing
+the existing Windows contract. No other class or numeric failure is waived.
+
+## D141. Installed MPC analytic-complex diagnostic reference (M8b Task 11)
+
+Recorded before use, after the D139 native C shim retained csqrt disagreements
+up to 5 ULP and range/class/effect witnesses. The host already has libmpc and
+mpc.h; no installation/download. Add ONLY standalone host mathematical
+reference tooling against the unmodified installed MPC/MPFR/GMP libraries.
+Record versions, verified symbol ownership and build commands. No production
+or guest dependency, copied algorithm or unsafe exception.
+
+For cabs/carg/csqrt evaluate exact native input components at 256 bits with
+both components rounded downward, then upward. MPC provides correctly rounded
+component results and ternary inexactness for each component. Convert each
+component interval to the requested native precision with D136's strict-
+endpoint handling. Require matching encodings or increase precision to a
+bounded cap. Keep MPFR's exponent range wide during the operation so native
+subnormal/overflow rounding happens only in the final conversion. Inputs,
+per-component certificates, unresolved intervals and class/ULP failures must
+be retained; special Windows NaN/branch/error policies are checked separately.
+These are additional mathematical diagnostics; mandatory glibc gates remain.
+
+Primary contract: [GNU MPC documentation](https://www.multiprecision.org/mpc/documentation.html).
+
+## D142. Correctness-preserving MPFR/MPC mathematical acceptance (M8b Task 11)
+
+The user explicitly authorized: "Use MPFR/MPC; preserve accuracy" after the
+full sampled diagnostics and exact native-reference counterexamples were
+presented. This supersedes D122/Task 11's mandatory approximate-function
+comparison against glibc; it does NOT change the <=1 ULP limit, exact-operation
+0 ULP requirement, sample budgets, special classes, Windows effects, retained
+427 pairs, Task 11 exit criteria or IMPLEMENTED=7. Task 12 stays untouched.
+No commit/push/PR or installation/download is authorized.
+
+Use unmodified installed MPFR for approximate scalar mathematical acceptance
+and MPC for analytic complex components, with D136/D138/D141 verified rounding
+and subnormal procedures. Missing libraries, unsupported operations, unresolved
+intervals, nonzero child exits or insufficient samples FAIL visibly. Record
+versions, library identities, exact counts, precision and worst witnesses.
+Build host-only reference tools automatically for reference tests/CI; preserve
+no_std safe allocation-free production cores and import-free guest DLLs.
+Document host development/CI dependencies; no production library edge.
+
+Retain every glibc numerical/class/effect comparison and its raw logs as
+comparative diagnostics. Do not deliberately bias a candidate to a demonstrated
+native error. Mathematical acceptance and independent Windows semantic/error/
+handler/state checks must both pass. MPFR/MPC flags alone do not define Windows
+behavior: in particular MPFR subnormalize can report underflow on exact tiny
+results, whereas the D122 project contract requires inexactness plus tininess
+after rounding. Derive these predicates explicitly from certified values and
+ternary exactness. Keep all preexisting documented compatibility policies and
+check their exact descriptors separately, including D126 log1p subnormals and
+D122 signaling NaNs. This authorization cannot waive any unrelated failure or
+serve as evidence for private Windows ABIs or handler behavior.
+
+## D143. Exact dyadic boundary classification for principal complex roots (M8b Task 11)
+
+Recorded before implementation. D141's 17,871,456-tuple MPC stream found 44
+real class failures, although every finite component is within 1 ULP. Tiny
+imaginary corrections can disappear from the 121-bit denominator and change
+which side of zero/minnormal the result rounds to. Fix the DUT, not the test.
+
+For either nonnegative root component c of z=a+ib (b!=0), write A=a for the
+real component and A=-a for the imaginary magnitude. The exact value satisfies
+`4*c^4-4*A*c^2-b^2=0`. For c>=0 this polynomial's sign is the sign of c minus
+the true component: its other root in c^2 is negative. Compare candidate native
+values and exact dyadic halfway points using integer products and signed sums.
+A 112-limb accumulator with low exponent -4352 covers all terms: halfway
+c>=2^-1075, c<=2^513, degree-four terms through exponent 2054; midpoint mantissas
+fit 55 bits and their fourth powers fit 256 bits. No coefficient approximation,
+FP arithmetic, allocation, dependency or unsafe. Keep positive/negative sums
+separate for exact cancellation and compare their full integers.
+
+Use this exact refinement near zero/subnormal/normal boundaries; the existing
+cancellation-free Wide approximation supplies all other <=1 ULP candidates.
+Bracket neighbors from the approximate candidate, with a bounded exact binary
+search fallback, then choose directed rounding or nearest with exact midpoint
+tie/parity. Negative imaginary rounding swaps upward/downward magnitude modes.
+Exact components have no spurious underflow; otherwise apply after-rounding
+inexact/tiny flags. Axis cases remain separate. Validate all reported witnesses
+against MPC, plus signed zero/halfway/minnormal regressions in both precisions
+and all four modes. No acceptance bound or class requirement is relaxed.
+
+## D144. Exact dyadic power and tiny Pythagorean effects (M8b Task 11)
+
+Recorded before implementation while building the D142 independent effect
+oracle. Approximate functions can have exact dyadic special results; do not
+report underflow for an exactly representable tiny result. In hypot's tiny
+range, native subnormal encodings are exact integer minsub units. Test
+`a_units^2+b_units^2=result_units^2` in u128 and return an exact outcome when
+it holds (e.g. hypot(3,4) minsub units =5). Other nonzero pairs keep the strict
+inexact/after-rounding-tininess behavior. FTZ still follows D122's explicit
+flush policy, including flags for flushing an exact subnormal.
+
+For powers, express |x|=m*2^e with m odd, and positive y=N*2^k with N odd.
+A dyadic result for k<0 requires m to be a perfect 2^-k power and e*N divisible
+by 2^-k. Independently test repeated exact integer square roots of m (at most
+five for a <=53-bit odd input; any larger root degree forces m=1, already the
+existing power-of-two case). Form the resulting odd mantissa by checked
+integer powers only while it fits the native precision, then use the existing
+exact packer with its exact exponent. Negative y with m>1 has an odd denominator
+and cannot be dyadic. Positive powers whose odd result exceeds native precision
+cannot be exact even when the overall value is subnormal. This covers exact
+integer and noninteger dyadic powers without routing them through log/exp.
+All remaining approximations keep the same 1 ULP/error budget and flags.
+
+Add both-precision/all-mode regressions for exact tiny integer and fractional
+powers and exact tiny Pythagorean triples, including explicit FTZ/DAZ/old state.
+No library, approximation coefficient, tolerance change or guessed Windows ABI.
+
+## D145. Scalar standard floating-environment controls (M8b Task 11)
+
+Recorded before implementation. Add fegetround/fesetround/feclearexcept/
+fetestexcept using the existing D135 safe Windows-field translation and
+constrained SSE2 boundary. Microsoft's public fenv.h defines FE rounding as
+_MCW_RC's bits 8..9 and FE exception masks as the five Windows status bits
+0..4, excluding the denormal-operand status. On x64 these APIs affect SSE
+state, preserving x87. Query operations change no state. Clearing affects
+only requested supported status flags, preserving denormal, controls and other
+sticky bits. Unsupported round values return nonzero without a state change;
+valid modes return zero. Do not expose arbitrary safe MXCSR writes.
+
+Extend math_control's independent 100,000-state-per-mode actual-DLL tests for
+all four APIs, all rounding/FTZ/DAZ/old status combinations supported by the
+processor, unsupported modes, thread isolation and separate CRT errno. ABI
+argument/return widths follow the Microsoft declarations. Reference export
+metadata's historical `data` label for these names is not a function prototype;
+the public header/doc contract and typed DLL calls are authoritative. Do not
+hand-edit generated reference metadata.
+
+The two-word fenv_t/fexcept_t object format includes implementation-specific
+encoding (_Fenv0/_Fenv1); do not infer it merely from the public structure or
+substitute the Linux layout. Those remaining object APIs require an established
+encoding contract and stay missing. No guessed private export or new package.
+Primary ABI: Microsoft's original [UCRT fenv.h](https://raw.githubusercontent.com/huangqinjin/ucrt/master/include/fenv.h)
+(header only; no inline implementation copied), Microsoft
+[fegetround/fesetround](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/fegetround-fesetround2),
+[feclearexcept](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/feclearexcept1),
+[fetestexcept](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/fetestexcept1).
+
+## D146. Preserve original signaling-NaN arithmetic descriptors in certified references (M8b Task 11)
+
+Recorded before the reference-model edit. The first D142 full release suite
+passes 16 tests; extended acceptance retains 64 pow class failures, with zero
+finite bound, effect or semantic failures. They are `pow(sNaN,0)` and
+`pow(1,sNaN)`: converting the signaling input to MPFR's mathematical NaN before
+applying pow loses D122's signaling-NaN quieting/invalid rule, so MPFR returns
+the quiet-NaN identity 1. The DUT correctly returns the first quieted original
+NaN with INVALID and no semantic errno error.
+
+Generalize the already required D122 original-input descriptor to ALL captured
+approximate scalar arithmetic: if any relevant original operand is signaling,
+assert the exact quieted FIRST NaN payload/sign and INVALID/Error::None before
+comparing mathematical outputs. Count these policy cases explicitly. Ignore
+unused operands for unary calls. Quiet NaN identity/Infinity cases continue
+through the documented function-specific rules. No finite comparison, sample,
+class requirement or error bound changes. This is reference input-fidelity,
+not a production kernel change or a newly invented Windows behavior.
+
+## D149. Header-established classification and public FP accessors (M8b Task 11)
+
+Recorded before implementation. Microsoft's original UCRT corecrt_math.h maps
+fpclassify directly to _dclass/_fdclass/_ldclass and defines its exact signed
+short codes: zero 0, normal -1, subnormal -2, infinity 1 and NaN 2. Implement
+these three established value classifiers independently with integer field
+inspection in a safe no_std private module. Preserve signaling NaN bits, old
+flags, errno, rounding, FTZ/DAZ and x87: classification performs no arithmetic.
+MSVC long double uses binary64. No constants, approximation or external math
+implementation is needed; the error budget is exactly zero. A prototype alone
+does not establish other private mutation contracts or exact sign encodings.
+Keep private exp, normalization, uncertain _o_ and pointer-mutation gaps open.
+
+The original float.h defines FLT_ROUNDS as __fpe_flt_rounds(). Implement its
+public int(void) accessor by translating the current SSE rounding mode to C's
+0=toward zero, 1=nearest, 2=upward and 3=downward codes. This query preserves all
+state. The original signal.cpp establishes __fpecode as a writable pointer to
+the current thread's initially zero FP error code. Reserve a separate four-byte
+slot in the existing per-DLL PTD, preserving its lifetime and last-error rule.
+Explicit raise(SIGFPE) temporarily supplies _FPE_EXPLICITGEN=0x8c through this
+slot and the existing second handler argument, restoring the previous slot
+value after a returning handler. Preserve existing non-FP signal behavior;
+do not claim unimplemented hardware-signal or process/thread handler semantics.
+
+Add seeded 100,000-tuples-per-mode typed actual-DLL checks for each classifier
+and accessor, all classes and NaN payloads, current/old FP state, separate CRT
+errno, last error, stable pointer/write persistence, actual thread isolation and
+explicit signal-code restoration. New exports remain partial until the whole
+D122 acceptance contract and relevant actual Windows evidence pass.
+
+Primary ABI and state contracts: Microsoft's original
+[corecrt_math.h](https://raw.githubusercontent.com/huangqinjin/ucrt/master/include/corecrt_math.h),
+[float.h](https://raw.githubusercontent.com/huangqinjin/ucrt/master/include/float.h),
+[signal.cpp](https://raw.githubusercontent.com/huangqinjin/ucrt/master/misc/signal.cpp)
+and [PTD allocation](https://raw.githubusercontent.com/huangqinjin/ucrt/master/internal/per_thread_data.cpp).
+Only declarations, constants and observable state contracts are used; no
+floating-point algorithm or implementation table is copied.
+
+## D147. Original Bessel kernels and full integer-order coverage (M8b Task 11)
+
+Recorded before implementation. Retain all six D122 double exports j0/j1/jn/
+y0/y1/yn and the entire signed i32 order domain. Derive base J0/J1 from their
+factorial power series and Y0/Y1 from differentiated harmonic-number series.
+Use normalized integer arithmetic with at least 256 significand bits for the
+alternating sums through |x|=64: large intermediate terms cancel and the
+existing 121-bit final arithmetic alone cannot meet the error budget. Generate
+Euler's constant from rational harmonic numbers and an Euler--Maclaurin
+remainder, and pi from the existing independent Machin interval generator.
+No implementation or coefficient table is copied from another libm.
+
+Above 64, independently generate Hankel coefficients by
+`a_k=a_(k-1)*(4*nu^2-(2*k-1)^2)/(8*k)` and bound both retained even and odd
+series by their first omitted terms under DLMF 10.17(iii). Reduce x-pi/4 in
+the certified reciprocal-product representation before conversion to radians;
+subtracting a rounded pi/4 or forming sin(x)-cos(x) loses significant phase
+bits near zeros. Root owns that shared reducer extension separately.
+
+The preimplementation budget is <2^-125 absolute for the base small-argument
+series, <2^-125 times the asymptotic amplitude above 64, and <2^-110 relative
+in the final normalized arithmetic away from mathematical zero. Derivation
+certificates must establish the truncation and accumulated arithmetic terms,
+and targeted native input neighbors of Bessel zeros must test the cancellation
+budget. Tiny J1 retains the strictly negative cubic correction so directed
+rounding and after-rounding tininess are classified correctly.
+
+General integer order requires bounded work, stable recurrence where certified,
+and independently derived uniform/turning-point treatment for large orders;
+never loop proportionally to an unchecked i32 order or replace difficult
+finite values by zero. No partial family is promoted as complete. Exact
+symmetries handle order/sign, including i32::MIN without signed overflow.
+Apply the existing D122 NaN, signed zero, pole/domain, flags, errno, FTZ/DAZ
+and state contract. MPFR is D142's mathematical acceptance reference with the
+unchanged <=1 ULP limit; retain all glibc diagnostics independently. Require
+100,000 raw plus 100,000 stratified inputs per base/precision/mode and targeted
+zeros/recurrence/order/range seams, plus actual-DLL ABI/state tests. Record any
+unproved region honestly; IMPLEMENTED stays 7 and Task 12 stays untouched.
+
+Primary mathematical identities and real remainder conditions:
+[DLMF 10.8](https://dlmf.nist.gov/10.8),
+[DLMF 10.17](https://dlmf.nist.gov/10.17),
+[DLMF 10.20](https://dlmf.nist.gov/10.20).
+
+## D148. Original analytic complex functions and precision refinement (M8b Task 11)
+
+Recorded before implementation. Retain all sixteen remaining analytic complex
+bases, both native precisions, principal branches and signed branch-side zeros.
+Construct exp/log, circular/hyperbolic pairs and inverse identities from their
+defining power series and principal logarithm/root identities. Derive constants
+with rational directed interval arithmetic; no foreign libm algorithm or table
+is incorporated. Preserve the independently validated cabs/carg/csqrt baseline.
+
+Use a private normalized fixed-size integer significand, with a const-generic
+limb count. Six limbs provide 384 working bits for ordinary complex arithmetic
+and the independently derived Bessel series. Forty limbs provide 2560 bits for
+large power phases and near-cancelling identities. Arbitrary native cpow inputs
+can multiply a logarithmic phase by a factor near 2^1024; a 121-bit product is
+insufficient. The wide tier reserves 1024 bits for phase growth, 1074 bits for
+native tiny results and over 400 guard bits. Products retain every partial
+integer product before truncation; normalized division and roots refine an
+independent 121-bit integer seed. Error accounting must include every discarded
+low part, propagation through cancellation, series tails and reduction errors.
+An unproved or untested region remains partial and is never silently replaced
+with a zero or claimed complete.
+
+Compute log modulus near the unit circle from the signed normalized delta
+`(a-1)*(a+1)+b*b`, choosing a as the larger component, and use log1p(delta)/2;
+rounding hypot to one first loses mathematical information. Preserve composite
+tiny corrections jointly: in exp(a)*sin(b)/b, the leading change is a-b*b/6,
+whose sign cannot be inferred from sin alone. Use cancellation-resistant
+principal inverse identities and retain both sides of each branch cut.
+
+D142 MPC is the mathematical acceptance oracle with the unchanged <=1 ULP
+limit. Retain native C99/glibc diagnostics and separately enforce zero/normal/
+subnormal/infinity/NaN classes, flags, CRT errors, handlers and state. Extend the
+full raw-plus-stratified/boundary stream and actual Microsoft aggregate ABI
+guest replay to every base and precision/mode, including binary powers. Record
+derived constants, truncation certificates and actual test outcomes separately
+from the algorithm plan. IMPLEMENTED remains 7; Task 12 remains untouched.
+
+Primary mathematical identities: [DLMF 4.2](https://dlmf.nist.gov/4.2),
+[DLMF 4.23](https://dlmf.nist.gov/4.23),
+[DLMF 4.37](https://dlmf.nist.gov/4.37).
+
+## D155. Complex nonfinite semantic descriptors remain separate from MPC accuracy
+
+D142 does not delegate NaN/Windows semantics to MPC. C23 draft N3220 Annex G
+specifies complex nonfinite result components, distinguishes required signs
+from unspecified sign choices, and permits some optional invalid exceptions.
+Use its original declarations and observable contracts, never foreign numerical
+algorithms. Finite components remain subject to strict MPC <=1 ULP acceptance;
+the exception below is confined to the explicitly named nonfinite case.
+
+MPC 1.4.1 returns NaN+iNaN for cacosh(+-0+iNaN). Annex G.6.3.1 instead
+requires NaN plus an imaginary half-pi with unspecified sign. The independent
+semantic descriptor chooses positive half-pi, obtained from strictly rounded
+MPFR pi intervals; preserves the original first NaN payload, quiets signaling
+NaNs and raises INVALID for signaling input. Retain raw MPC bits alongside
+each descriptor use. This is a required result-class correction, not a finite
+accuracy or class waiver. Actual Windows results, handler/errno and permitted
+sign choices remain separately unverified until captured on Windows.
+
+Other implemented nonfinite table choices select a permitted Annex G sign and
+are checked without masking class or sign: e.g. ccosh(NaN+i0) imaginary -0,
+casinh(NaN+iInfinity) real infinity with the original real-input sign, and the corresponding conjugate
+branches. Cpow's Annex G.6.5.1 explicitly permits spurious intermediate
+exceptions; the current policy retains MPC's division-by-zero for a zero base
+and nonzero exponent while requiring the certified result components. Do not
+infer the Microsoft errno/handler contract from this mathematical policy.
+
+Primary semantic source: [C23 draft N3220 Annex G](https://www.open-std.org/jtc1/sc22/wg14/www/docs/n3220.pdf),
+G.6.3.1--G.6.3.6 and G.6.5.1. IMPLEMENTED remains 7; Task 12 untouched.
+
+The finite ctan/ctanh acceptance path additionally certifies extreme decay
+that exceeds MPFR's global exponent range. For growth magnitude h>16384,
+`t=exp(-2h)<2^-32768`, and `D=1+2t*cos(2p)+t*t` lies strictly between 1/2
+and 2. The small component `2t*sin(2p)/D` is strictly below 2^-32766,
+so its exact native rounding follows from its certified sign and requested
+mode; any nonzero small component raises after-rounding underflow. The large
+component `(1-t*t)/D` differs from one with sign `-(cos(2p)+t)`.
+Strict directed MPFR sine/cosine enclosures, refined through 16384 bits,
+must prove the sine sign and `abs(cos(2p))>2^-16384`. Thus they prove which
+side of one contains the exact value and determine its correct native rounding.
+An unresolved sign/lower-bound certificate hard-fails. Preserve the raw MPC
+tuple in retained witnesses, count every finite-range certificate separately,
+and require the same <=1 ULP/class/effect limits; no sample is exempted.
+
+Extreme finite powers use an independent logarithmic enclosure when MPC's
+backend exponent saturation loses a component phase sign. Evaluate principal
+Log(z) with strict directed MPC component enclosures; these finite native-input
+logarithms fit MPFR's exponent range. Multiply each endpoint by the exact native
+power components with directed MPFR operations to enclose both real growth and
+phase. Refine until growth is proved outside +-32768 and the phase interval
+has width below 1/2. Directed MPFR sine/cosine endpoint enclosures must prove
+constant signs and nonzero magnitudes above 2^-16384; within that width no
+critical point can be crossed with both signs constant. Axis phases that are
+exact dyadic multiples of pi use correctly rounded MPFR sinpi/cospi and retain
+their exact zeros. Growth above32768 with those nonzero component bounds proves
+native overflow; growth below-32768 proves native underflow. Compute each
+correctly rounded native saturation, exact-zero class and aggregate effects
+from those strict bounds. Unresolved phase/growth certificates hard-fail;
+retain raw MPC tuples and separately count these finite-range certificates.
+
+## D151. Header-established read-only private classifiers (M8b Task 11)
+
+Recorded before implementation. Microsoft's original corecrt_math.h declares
+_dtest/_fdtest/_ldtest with _In_ pointers and signed-short returns, and its C++
+fpclassify overloads directly return their results. This establishes the same
+five exact classification codes as D149 and a read-only input contract, without
+inferring behavior from their names or from Wine. Expose these three pointer
+classifiers through guest ptr reads and the existing integer D149 core. MSVC
+long double remains binary64; no input is normalized, quieted or modified.
+Classification preserves all FP state and errno, with exactly zero ULP/error.
+
+Extend every raw/stratified/boundary actual-DLL classification check to the
+pointer forms, including unaligned inputs, mutation canaries, signaling NaNs,
+all rounding/FTZ/DAZ/old-status combinations and actual invalid-pointer faults.
+Keep each exposure partial pending complete D122 acceptance. This does not
+establish the mutating norm/int/scale/exp contracts, exact sign return encoding,
+comparison flags or any uncertain _o_ ABI; those gaps remain open.
+
+Primary ABI/contract: original Microsoft
+[corecrt_math.h](https://raw.githubusercontent.com/huangqinjin/ucrt/master/include/corecrt_math.h),
+declarations at lines182–184 and C++ fpclassify overloads at lines279–295.
+Only those declarations and API mappings establish behavior; no floating-point
+algorithm or implementation table is copied.
+
+## D150. Quarter-phase reciprocal reduction for Bessel asymptotics (M8b Task 11)
+
+Recorded before implementation; coordinate with D147/D148/D149 parallel work.
+Add private radians_quarter(x), reducing x-pi/4 to a nearest multiple of pi/2
+using the existing 2304-bit reciprocal product. Do not subtract rounded pi from
+large native x or subtract nearly equal rounded sine/cosine values.
+
+If ordinary reduction gives q and signed r=x*2/pi-q in [-1/2,1/2], the shifted
+quadrant is q-1 when r<0, otherwise q; the new residual has magnitude
+1/2-|r| and opposite sign. Perform that half-unit subtraction in the full
+54-limb reciprocal-product integer BEFORE normalization/radian conversion.
+Both integer and half-integer interval decisions are already certified by
+reduced_product's lower/upper comparisons. Handle signed zero explicitly as
+quadrant0 and negative pi/4. The existing reducer interface remains unchanged.
+
+D129's continued-fraction certificate also bounds shifted cancellation:
+`|x*2/pi-q-1/2|=|4*x-(2*q+1)*pi|/(2*pi)`. Clearing binary denominators down to
+2^-54 gives integer q'<=2^1026, the same proved denominator limit; dividing
+by at most2^54 and2*pi<8 is covered by the certificate's conservative2^-59
+factor. Thus the existing nonzero residual lower bound2^-1086 and reciprocal
+error<2^-1280 give relative error<2^-194 before the121-bit normalization.
+No new constant or dependency. Verify new independent rational pi-interval
+fixtures across the complete binary64 exponent range, zeros, quadrant sides
+and largest values; preserve all original reducer vectors/invariants.
+
+## D152. Header-established private comparison codes (M8b Task 11)
+
+Recorded before implementation. The Microsoft primitive reference specifies
+_dpcomp/_fdpcomp/_ldpcomp return the OR of LT/EQ/GT ordering constants, and the
+original header fixes their values to1/2/4 and unordered to0. Implement exact
+binary ordering by integer inspection, treating signed zeros as equal and any
+NaN as unordered. Reuse the established format ordering primitive. There is
+no approximation or coefficient; numeric error is exactly zero.
+
+The candidate explicitly performs no arithmetic: it preserves all existing
+flags, controls, errno and payloads, and compares subnormal encodings without
+DAZ flushing. This is a declared project policy, not a Windows observation.
+Actual Windows signaling-NaN/status/DAZ effects remain an explicit partial
+acceptance gap; do not promote these exports or claim those effects verified.
+Keep _dsign absent because the primary reference specifies only zero/nonzero,
+without establishing an exact nonzero Windows return encoding.
+
+Check100,000 raw plus100,000 stratified tuples per precision/mode/exposure,
+all class/sign combinations, equal values/zero signs, old flags and FTZ/DAZ,
+using an independent exact integer/rational ordering model in actual DLL calls.
+Primary contract: Microsoft's
+[floating-point primitives](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/floating-point-primitives?view=msvc-170)
+and original [math header](https://raw.githubusercontent.com/huangqinjin/ucrt/master/include/corecrt_math.h).
+
+## D153. Documented private log bases and circular quadrants (M8b Task 11)
+
+Recorded before implementation. The same Microsoft primitive reference fixes
+_dlog/_fdlog/_ldlog base_flag0 as ln and every nonzero base_flag as log10, and
+_dsin/_fdsin/_ldsin quadrant modulo4 as sin,cos,-sin,-cos. Implement these six
+known numeric contracts with existing original log/circular kernels, constants
+and their error budgets; no new approximation/table/dependency is introduced.
+MSVC long double remains binary64, argument widths follow original declarations.
+
+For negative quadrants, interchange Up/Down before evaluating, then flip the
+result sign before final FTZ treatment. This preserves directed rounding;
+negating an already rounded result in the original mode is incorrect. Process
+original signaling NaNs before mathematical transforms. Apply existing D122
+DAZ/FTZ and semantic outcome policies, report through the shared CRT handler
+adapter with original arguments and private export names. These are candidate
+policies: private Windows error/flag/handler corners remain explicitly partial.
+
+Verify finite results at native precision against correctly rounded MPFR with
+the unchanged <=1 ULP limit, all four modes,100,000 raw plus100,000 stratified
+tuples per base/precision and exposure and all existing circular/log boundaries.
+Reference negative quadrants by changing the MPFR rounding direction before
+negation, never by rounding x+quadrant*pi/2. Retain glibc diagnostics and separate
+nonfinite/state checks. Preserve private exp/norm and uncertain _o_ gaps.
+Primary contract: Microsoft's
+[floating-point primitives](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/floating-point-primitives?view=msvc-170).
+
+## D154. Documented OS-mode math twins with explicit CRT state (M8b Task 11)
+
+Recorded before implementation. Microsoft's global-state documentation explicitly
+establishes that OS-mode twins have the ordinary function's ABI and behavior,
+with the only change being which CRT state they access; the osmode import library
+substitutes them at link time. This is stronger evidence than an inferred name
+prefix. Combine that contract with each established ordinary prototype and the
+retained export inventory; never infer a private prototype that remains unknown.
+
+Use the existing integer math cores, packing, Windows public policies and
+handler boundary. Select app/OS error ownership explicitly at the adapter,
+without temporarily swapping thread-global modes or error values. Keep separate
+per-thread errno/doserrno slots and invalid-parameter handlers. This prevents
+nested calls or SEH unwinding from leaving an ambient state switch active.
+Normal application callbacks keep application state. The OS math-error handler
+is initially absent; no unestablished OS-mode setter is invented. Preserve the
+ordinary function name supplied to handlers because state ownership is the
+only documented difference. Hardware MXCSR/x87 are the calling thread's actual
+state and are not duplicated. Exact numeric cores remain zero ULP and
+approximate ones remain <=1 ULP against D142 MPFR/MPC.
+
+Correct existing error-capable _o_ aliases that currently share application
+errno/math handlers. Supply only reference-listed OS errno and invalid-handler
+accessors needed to exercise this ownership contract. Pure classifiers and
+representational functions may share their implementation because they neither
+read nor write CRT state. Leave unimplemented private primitives and uncertain
+exception-helper ABIs absent. Test every new mathematical exposure with the
+unchanged >=100,000 tuples/mode plus boundaries, independent app/OS/thread
+state isolation, errors, callbacks, bad pointers and unmasked hardware faults.
+Keep partial status until full acceptance and exact callback/exception corner
+behavior are established. No Task 12 or IMPLEMENTED change.
+
+Primary ABI/state contract: Microsoft's
+[Global state in the CRT](https://learn.microsoft.com/en-us/cpp/c-runtime-library/global-state?view=msvc-170),
+paired with the ordinary Microsoft math/header prototypes already recorded.
+No foreign implementation or algorithm is copied.
+
+D154 primary initialization detail, established during implementation: Microsoft's
+original invalid_parameter.cpp explicitly installs a returning default OS
+invalid-parameter handler for compatibility, while application mode starts
+with null and fails fast. Preserve the actual nonnull default function pointer
+through OS handler get/set, local precedence, explicit null replacement and
+callback restoration; do not equate the two initial states. Source:
+[Microsoft invalid_parameter.cpp](https://raw.githubusercontent.com/huangqinjin/ucrt/master/misc/invalid_parameter.cpp),
+original Microsoft copyright, initialization lines46–79. The mirror's separately
+rewritten state-isolation and matherr files are not primary evidence. Callback
+reentry state remains an explicitly unverified Windows corner.
+
+## D156. Documented private scale and unscale numeric contracts (M8b Task 11)
+
+Recorded before implementation. Microsoft documents _dscale/_fdscale/_ldscale
+as pointer multiplication by2^exp with a Windows signed-long exponent, returning
+the classification of a nonfinite input or finite output. It documents
+_dunscale/_fdunscale/_ldunscale as exact decomposition of finite nonzero input
+into a signed mantissa of magnitude[0.5,1) and a signed-short exponent, with
+the same classification rule. Implement those established numeric contracts
+using existing safe integer scaling/packing and decomposition primitives.
+MSVC long double is binary64. Finite result, exponent and return class require
+zero ULP and independent exact rational/bit-model agreement.
+
+The scale candidate adopts D122 arithmetic NaN, DAZ/FTZ, rounding, flags and
+semantic outcomes, reported through the existing explicit App/Os adapter.
+The unscale candidate performs raw exact decomposition without FP effects;
+for zero/NaN/infinity it preserves input and leaves the exponent cell unchanged.
+These unspecified secondary-output and private state/error policies are
+declared project candidates, not observed Windows behavior. Keep every exposure
+partial and retain those actual Windows mutation/effect/handler gaps explicitly.
+No guessed _dexp or norm implementation follows from this decision.
+
+Add typed actual-DLL tests for all six names and their five retained OS twins
+(the reference contains no _o__fdunscale; do not invent that export),
+100,000 raw plus100,000 stratified inputs per precision/mode/exposure, broad
+signed32-bit scale exponents and underflow/normal/overflow neighbors, exact
+mantissa/exponent/class references, mutation canaries and unaligned pointers,
+bad-pointer faults, FTZ/DAZ/old flags and separate app/OS/legacy CRT state.
+Independent references use rational powers-of-two/native rounding and exact
+fraction decomposition, not another call to the DUT's packer.
+Primary numeric/ABI contract: Microsoft's
+[floating-point primitives](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/floating-point-primitives?view=msvc-170)
+and original [corecrt_math.h](https://raw.githubusercontent.com/huangqinjin/ucrt/master/include/corecrt_math.h).
+
+## D157. Exact private polynomial evaluation with caller-owned integer storage (M8b Task 11)
+
+Recorded before implementation. The Microsoft primitive contract establishes
+ascending coefficients and an i32 degree. D122 requires correctly rounded
+exact-rational evaluation, including degrees0–32, rather than a second rounded
+Horner implementation. Derive each finite term exactly as
+`coefficient_mantissa * x_mantissa^i * 2^(coefficient_exponent+i*x_exponent)`.
+Accumulate positive and negative integer terms separately at a common binary
+exponent, subtract their complete magnitudes once, and round once. No internal
+floating operation, copied polynomial routine or coefficient table is used.
+
+Working storage is bounded from the native exponent/significand limits and the
+actual nonnegative degree, not from a guessed cancellation guard count. Provide
+safe indexed word access through a caller-owned storage trait. This follows the
+existing safe-provider boundary: crt stays allocation-free/unsafe-free, while
+the guest adapter owns one heap allocation and guest-pointer access. No package
+or dependency is added. Degrees0–32 need only kilobytes even for the complete
+binary64 range; larger valid degrees use the same exact algorithm and a checked
+storage-size calculation. Resource exhaustion fails visibly and does not
+fabricate a numerical result. Invalid negative degrees remain an explicit
+private argument policy, not a claim about undocumented Windows behavior.
+
+The core preserves all coefficient products/range and cancellation, extracts
+at least native precision plus guard/round/sticky bits, and uses the existing
+exact packer. Exact representable tiny results incur no underflow; inexact
+final tiny results do. Apply documented project DAZ/FTZ and signed-zero rules
+explicitly. Quiet original signaling NaNs with INVALID and retain payload
+policy; exact Windows private special/error/handler corners remain partial.
+OS twins use D154 explicit ownership, without swapping ambient state.
+
+Verify against an independently structured Python Fraction model that forms
+exact rational powers and sums then rounds directly, plus degree0/1/32,
+catastrophic cancellation, recovered intermediate range, both native formats,
+all rounding/denormal/sticky states and actual typed DLL pointer/ABI tests.
+Require0 ULP, correct classes/flags and unchanged state. Preserve the complete
+100,000 raw plus100,000 stratified per precision/mode numerical budget and
+>=100,000 tuples/mode per DLL exposure. Partial bookkeeping remains until all
+independent and Windows-specific evidence is established.
+
+Primary contract: Microsoft's
+[floating-point primitives](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/floating-point-primitives?view=msvc-170),
+_dpoly/_fdpoly/_ldpoly declarations and ascending-coefficient example.
+
+## D159. Independent interval contour reference for bounded-work Bessel orders (M8b Task 11)
+
+Recorded before implementation. Direct installed MPFR yn at n=x=4097 takes
+about seven seconds even with native binary64 exponent limits; very large
+turning-point orders cannot be validated by an unchecked order-length loop.
+Keep the full signed-i32 samples and <=1 ULP requirement. Add a HOST-ONLY
+reference using directed MPFR rectangular complex intervals for the original
+Schlaefli--Sommerfeld Hankel contour
+`H_n^(1)(x)=(pi*i)^-1 integral exp(x*sinh(t)-n*t) dt`, from negative infinity
+to positive infinity+pi*i. This is independent of the DUT's factorial,
+harmonic, Airy-polynomial and Debye-coefficient kernels. No reference output
+is accepted unless its complete interval (arithmetic, quadrature and contour
+tails) decides the requested native rounding, class and mandatory effects.
+
+Near x=n deform the right contour to `t=h*(1+i*sqrt(3))*u`,
+`h=(2/n)^(1/3)`, where the cubic real exponent decays; retain the left real
+Laplace integral. Above the turning region deform through `t=i*acos(n/x)`
+along the Gaussian direction `1+i`, scaled by `(x*x-n*n)^(-1/4)`. Below it,
+evaluate J independently on its shifted circular coefficient contour and Y's
+real saddle Laplace integral, with a bounded remaining contour correction.
+Every omitted tail needs an explicit inequality and numerical interval bound;
+undecided endpoints are failures requiring refinement, never a tolerance or
+sample exception. In particular, a bound on a discarded Y correction must be
+retained in its interval and refined if native rounding is undecided.
+
+Integrate finite contours using the entire integrand's locally generated
+Taylor coefficients `F_k=(1/k)*sum(j*E_j*F_(k-j))`; use directed rectangular
+interval operations throughout. A local Cauchy bound on a circle four times
+the segment radius supplies the omitted Taylor remainder. Independently test
+against direct MPFR jn/yn where feasible, both precisions, all rounding modes,
+small/large order and every contour partition. Preserve direct-MPFR and glibc
+diagnostics, original-input semantic descriptors and the existing native
+flags/error model. This decision authorizes reference implementation, not an
+accuracy waiver or a claim that the full general-order family has passed.
+Primary contour identity: [DLMF 10.9(ii)](https://dlmf.nist.gov/10.9.ii).
+
+## D158. Documented sign predicates and candidate binary-exponent truncation (M8b Task 11)
+
+Recorded before implementation. Microsoft specifies _dsign/_fdsign/_ldsign as
+zero when the sign is clear and nonzero otherwise. Choose1 for the documented
+true predicate using raw integer sign inspection, without claiming it is
+Windows' exact nonzero encoding. Include all six reference-listed base/OS
+exposures and preserve all existing FP state, NaN payload and errno.
+
+The primitive reference describes _d_int/_fd_int/_ld_int as removing fractional
+bits below a signed-short binary exponent, returning classification of the
+nonfinite input or finite output. Interpret that numeric description as
+truncation toward zero to a multiple of2^exp and implement with integer
+mantissa masking and the existing exact packer. Finite output and class require
+zero ULP against independent Fraction truncation. Both exponent signs and
+extreme i16 values need coverage; no hidden floating-point rounding is used.
+
+The candidate preserves raw zero/nonfinite inputs and performs no arithmetic
+effects, including with signaling NaNs and FTZ/DAZ. Those are explicit project
+policies. Exact Windows positive/negative exponent convention, pointer mutation,
+state effects and sign's nonzero return encoding remain dedicated evidence gaps;
+do not promote any exposure or present this interpretation as observed Windows.
+Include all six reference-listed base/OS integer-pointer exposures and add a
+standalone actual-Windows capture probe for concrete future comparison.
+
+Extend seeded actual-DLL sign checks through100,000 raw plus100,000 stratified
+inputs per precision/mode/exposure and all existing class/control boundaries.
+Test integer mutation/return class with independent Fraction/bit references,
+unaligned/canary/invalid-pointer cases and all old flags/FTZ/DAZ combinations.
+Primary contracts: Microsoft's
+[floating-point primitives](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/floating-point-primitives?view=msvc-170)
+and original [math header](https://raw.githubusercontent.com/huangqinjin/ucrt/master/include/corecrt_math.h).
+
+## D160. Candidate opaque floating-environment object semantics (M8b Task 11)
+
+Recorded before implementation. Supersede D145's missing-only restriction for
+candidate object APIs, without asserting an unestablished Windows encoding or
+relaxing acceptance. Microsoft's valid fesetenv input domain is a saved
+environment object or FE_DFL_ENV; the reserved two-word field representation
+is implementation-defined. The public x64 default object is exactly
+{0x3f00003f,0}. Implement independently documented save/restore, default,
+hold/restore and selective exception-flag round trips over current SSE state.
+Every export remains partial until actual Windows raw-object and x87-scope
+contracts are established; no candidate layout is a claim about Windows bytes.
+
+Use an explicit candidate control cookie0x3f000000 plus low10compact SSE bits:
+six exception masks, two rounding bits, DAZ and FTZ. The second word carries
+six raw sticky bits. This maps the known default object to MXCSR0x1f80 exactly.
+Reject unsupported candidate encodings without changing state; accept hardware
+controls only through the existing constrained validated boundary. Saving and
+querying are pure. Setting restores snapshot controls/status without raising
+exceptions; holding saves then masks/clears all six SSE exceptions while
+preserving rounding, FTZ/DAZ and x87. This SSE-only scope is explicit project
+policy, not verified Windows behavior.
+
+The candidate fexcept_t scalar stores supported Windows FE bits0..4; selective
+setting changes only requested sticky bits and never raises exceptions. Preserve
+denormal-operand status and unrelated controls for flag-only calls. No arbitrary
+raw MXCSR writer is public. Preserve CRT errno/doserrno/last-error, independent
+threads and actual saved/continued fault contexts. Implement only the five
+reference-listed native object names; no _o_ twins exist in the retained union.
+Test100,000 states per relevant mode/API, every old status, supported FTZ/DAZ and
+exception mask, unaligned/canary/bad pointers, default and hold/restore, invalid
+candidate encodings, x87 preservation and thread isolation. The standalone
+Windows capture probe records real bytes/scope when such an environment exists.
+
+Primary contracts: original Microsoft
+[fenv.h](https://raw.githubusercontent.com/huangqinjin/ucrt/master/include/fenv.h),
+[fegetenv](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/fegetenv1?view=msvc-170),
+[fesetenv](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/fesetenv1?view=msvc-170),
+[feholdexcept](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/feholdexcept2?view=msvc-170),
+[fegetexceptflag](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/fegetexceptflag2?view=msvc-170)
+and [fesetexceptflag](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/fesetexceptflag2?view=msvc-170).

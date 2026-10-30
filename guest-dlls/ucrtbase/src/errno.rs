@@ -34,6 +34,13 @@ pub mod field {
     pub const INVALID_HANDLER: u64 = 32;
     /// `_configthreadlocale`'s setting: 0 default, 1 per thread, 2 global.
     pub const LOCALE_MODE: u64 = 40;
+    /// Last floating-point signal code, independently writable per thread.
+    pub const FPECODE: u64 = 44;
+    pub const OS_ERRNO: u64 = 48;
+    pub const OS_DOSERRNO: u64 = 52;
+    pub const OS_INVALID_HANDLER: u64 = 56;
+    /// D157 checked large polynomial workspaces, including interrupted calls.
+    pub const POLYNOMIAL_ALLOCATIONS: u64 = 64;
     pub const SIZE: u64 = 256;
 }
 
@@ -48,6 +55,12 @@ static FALLBACK: [AtomicU64; (field::SIZE / 8) as usize] = [const { AtomicU64::n
 
 extern "system" fn free_block(block: u64) {
     if block != 0 && block != fallback() {
+        let mut allocation = ptr::read_u64(block + field::POLYNOMIAL_ALLOCATIONS);
+        while allocation != 0 {
+            let next = ptr::read_u64(allocation);
+            RtlFreeHeap(crate::heap::heap(), 0, allocation);
+            allocation = next;
+        }
         RtlFreeHeap(crate::heap::heap(), 0, block);
     }
 }
@@ -86,12 +99,41 @@ pub fn ptd() -> u64 {
     block
 }
 
+/// Explicit CRT state ownership; hardware floating state remains per thread.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum State {
+    App,
+    Os,
+}
+
+impl State {
+    pub fn errno_field(self) -> u64 {
+        if self == Self::App { field::ERRNO } else { field::OS_ERRNO }
+    }
+
+    pub fn doserrno_field(self) -> u64 {
+        if self == Self::App { field::DOSERRNO } else { field::OS_DOSERRNO }
+    }
+
+    pub fn invalid_field(self) -> u64 {
+        if self == Self::App { field::INVALID_HANDLER } else { field::OS_INVALID_HANDLER }
+    }
+}
+
+pub fn set_in(state: State, e: i32) {
+    ptr::write_u32(ptd() + state.errno_field(), e as u32);
+}
+
+pub fn get_in(state: State) -> i32 {
+    ptr::read_u32(ptd() + state.errno_field()) as i32
+}
+
 pub fn set(e: i32) {
-    ptr::write_u32(ptd() + field::ERRNO, e as u32);
+    set_in(State::App, e);
 }
 
 pub fn get() -> i32 {
-    ptr::read_u32(ptd() + field::ERRNO) as i32
+    get_in(State::App)
 }
 
 /// `int *_errno(void)`
@@ -139,5 +181,42 @@ pub extern "C" fn _get_doserrno(value: u64) -> i32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn _set_doserrno(value: u32) -> i32 {
     ptr::write_u32(ptd() + field::DOSERRNO, value);
+    0
+}
+
+// D154 ordinary Microsoft prototypes plus documented OS-mode substitution.
+#[unsafe(no_mangle)]
+pub extern "C" fn _o__errno() -> u64 {
+    ptd() + field::OS_ERRNO
+}
+
+fn os_get(value: u64, field: u64) -> i32 {
+    if value == 0 {
+        crate::invalid::parameter_for(State::Os);
+        return EINVAL;
+    }
+    ptr::write_u32(value, ptr::read_u32(ptd() + field));
+    0
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn _o__get_errno(value: u64) -> i32 {
+    os_get(value, field::OS_ERRNO)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn _o__set_errno(value: i32) -> i32 {
+    set_in(State::Os, value);
+    0
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn _o__get_doserrno(value: u64) -> i32 {
+    os_get(value, field::OS_DOSERRNO)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn _o__set_doserrno(value: u32) -> i32 {
+    ptr::write_u32(ptd() + field::OS_DOSERRNO, value);
     0
 }

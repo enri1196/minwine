@@ -3,12 +3,12 @@
 
 use crt::math::{self, Environment, Format, Function, Operations, Outcome, Rounding};
 use std::fs::{self, File};
-use std::io::Write;
+use std::io::{BufWriter, Write};
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::{Child, ChildStdin, Command, Stdio};
 use sys::{fp, math_reference as reference};
 
-const FUNCTIONS: [Function; 51] = [
+const FUNCTIONS: [Function; 61] = [
     Function::Sqrt,
     Function::Floor,
     Function::Ceil,
@@ -60,12 +60,159 @@ const FUNCTIONS: [Function; 51] = [
     Function::Llrint,
     Function::Lround,
     Function::Llround,
+    Function::Erf,
+    Function::Erfc,
+    Function::Tgamma,
+    Function::Lgamma,
+    Function::J0,
+    Function::J1,
+    Function::Jn,
+    Function::Y0,
+    Function::Y1,
+    Function::Yn,
 ];
 const MODES: [Rounding; 4] = [Rounding::NearestEven, Rounding::Down, Rounding::Up, Rounding::TowardZero];
 const SEED64: u64 = 0x4d38_425f_4d41_5448;
 const SEED32: u64 = 0x4d38_425f_4633_3221;
 const BOUNDARY_SEED: u64 = 0x424f_554e_4441_5259;
 const COUNT: usize = 100_000;
+
+// D142 mandatory mathematical acceptance uses the exact existing sample stream.
+// The native libm comparison is retained as a diagnostic. Every child is reaped.
+struct CertifiedCapture {
+    child: Child,
+    input: Option<BufWriter<ChildStdin>>,
+    log: PathBuf,
+    latest: PathBuf,
+    tuples: usize,
+}
+impl Drop for CertifiedCapture {
+    fn drop(&mut self) {
+        self.input.take();
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+std::thread_local! {
+    static CERTIFIED_CAPTURE: std::cell::RefCell<Option<CertifiedCapture>> = const { std::cell::RefCell::new(None) };
+}
+
+fn build_certified_tool(root: &std::path::Path, folder: &std::path::Path, family: &str) -> PathBuf {
+    let executable = folder.join(format!("{family}-reference"));
+    let mut command = Command::new("cc");
+    command.args(["-std=c11", "-O2", "-Wall", "-Wextra", "-Werror"]).arg(
+        root.join("tools/math").join(if family == "analytic" {
+            "certified-complex-reference.c"
+        } else {
+            "certified-reference.c"
+        }),
+    );
+    if family == "analytic" {
+        command.arg("-lmpc");
+    }
+    command.args(["-lmpfr", "-lgmp", "-ldl", "-o"]).arg(&executable);
+    let description = format!("{command:?}");
+    let output = command.output().unwrap();
+    fs::write(
+        folder.join(format!("{family}-compile.log")),
+        format!(
+            "{description}\n{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        ),
+    )
+    .unwrap();
+    assert!(output.status.success(), "required MPFR/MPC reference tool: {}", String::from_utf8_lossy(&output.stderr));
+    executable
+}
+
+fn start_certified_capture(family: &str, profile: &str) {
+    if matches!(family, "exact" | "remquo") {
+        return;
+    }
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let folder = std::env::var_os("MINWINE_MATH_CERTIFIED_DIR").map(PathBuf::from).unwrap_or_else(|| {
+        root.join("target/m8b/math").join(format!(
+            "{}-{}-{family}-{profile}-certified",
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis(),
+            std::process::id()
+        ))
+    });
+    fs::create_dir_all(&folder).unwrap();
+    let tool = std::env::var_os(if family == "analytic" {
+        "MINWINE_MATH_COMPLEX_CERTIFIED_REFERENCE"
+    } else {
+        "MINWINE_MATH_CERTIFIED_REFERENCE"
+    })
+    .map(PathBuf::from)
+    .unwrap_or_else(|| build_certified_tool(&root, &folder, family));
+    let mut identity = File::create(folder.join(format!("{family}-identity.log"))).unwrap();
+    command(&mut identity, "cc", &["--version"]);
+    command(&mut identity, "sha256sum", &[tool.to_str().unwrap()]);
+    command(&mut identity, "ldd", &[tool.to_str().unwrap()]);
+    let dependencies = Command::new("ldd").arg(&tool).output().unwrap();
+    assert!(dependencies.status.success(), "reference linkage unavailable");
+    for library in String::from_utf8_lossy(&dependencies.stdout)
+        .lines()
+        .filter_map(|line| line.split("=>").nth(1))
+        .filter_map(|line| line.split_whitespace().next())
+    {
+        if library.starts_with('/') && ["libmpfr", "libmpc", "libgmp"].iter().any(|name| library.contains(name)) {
+            command(&mut identity, "sha256sum", &[library]);
+        }
+    }
+    let log = folder.join(format!("{family}-{profile}.log"));
+    let output = File::options().write(true).create_new(true).open(&log).unwrap();
+    let mut child = Command::new(tool)
+        .arg("--accept")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::from(output.try_clone().unwrap()))
+        .stderr(Stdio::from(output))
+        .spawn()
+        .expect("required compiled mathematical reference tool");
+    let input = BufWriter::new(child.stdin.take().unwrap());
+    CERTIFIED_CAPTURE.with_borrow_mut(|capture| {
+        assert!(capture.is_none());
+        *capture = Some(CertifiedCapture {
+            child,
+            input: Some(input),
+            log,
+            latest: root.join(format!("target/m8b/math/certified-{family}-{profile}.log")),
+            tuples: 0,
+        });
+    });
+}
+
+fn finish_certified_capture() -> bool {
+    CERTIFIED_CAPTURE.with_borrow_mut(|capture| {
+        if let Some(mut capture) = capture.take() {
+            capture.input.take();
+            let status = capture.child.wait().unwrap();
+            fs::copy(&capture.log, &capture.latest).unwrap();
+            assert!(
+                status.success(),
+                "certified numeric/class/effect acceptance failed: {status}; see {}",
+                capture.log.display()
+            );
+            let text = fs::read_to_string(&capture.log).unwrap();
+            let count = text
+                .lines()
+                .rev()
+                .find_map(|line| {
+                    line.strip_prefix("SUMMARY count=")
+                        .and_then(|s| s.split_whitespace().next())
+                        .and_then(|s| s.parse::<usize>().ok())
+                })
+                .expect("certified count record required");
+            assert_ne!(count, 0, "empty mathematical reference stream");
+            assert_eq!(count, capture.tuples, "mathematical reference dropped inputs");
+            eprintln!("certified acceptance: {count} tuples; {}", capture.log.display());
+            true
+        } else {
+            false
+        }
+    })
+}
 
 #[test]
 fn circular_reduction_interval_vectors() {
@@ -313,6 +460,26 @@ fn check(f: Format, fun: Function, args: [u64; 3], n: i32, rounding: Rounding, r
         out
     };
     if fun.approximate() {
+        CERTIFIED_CAPTURE.with_borrow_mut(|capture| {
+            if let Some(capture) = capture {
+                writeln!(
+                    capture.input.as_mut().unwrap(),
+                    "{} {} {} {:x} {:x} {:x} {:x} {}",
+                    fun.name(),
+                    if f == Format::Binary64 { 64 } else { 32 },
+                    mode(rounding),
+                    args[0],
+                    if fun.takes_order() { u64::from(n as u32) } else { args[1] },
+                    got.bits,
+                    got.flags,
+                    got.error as u8
+                )
+                .unwrap();
+                capture.tuples += 1;
+            }
+        });
+    }
+    if fun.approximate() {
         let sticky_reference = {
             let _environment = fp::TestEnvironment::new(mode(rounding), false, false, 0x21);
             reference::reference_call(fun.name(), f == Format::Binary32, args, n)
@@ -499,6 +666,59 @@ fn check(f: Format, fun: Function, args: [u64; 3], n: i32, rounding: Rounding, r
             }
         }
     }
+    if matches!(fun, Function::Erf | Function::Erfc) {
+        // D133 semantic descriptor, independent of the native errno number.
+        // The adapter suppresses erf errno, while the core retains IEEE range.
+        let finite_nonzero = f.magnitude(args[0]) != 0 && f.magnitude(args[0]) < f.infinity();
+        let tiny = f.magnitude(got.bits) < 1 << f.fraction();
+        let underflow = finite_nonzero && tiny;
+        assert_eq!(
+            got.error,
+            if underflow { math::Error::Underflow } else { math::Error::None },
+            "erf/erfc semantic error: {}",
+            detail()
+        );
+        if !f.is_nan(args[0]) {
+            assert_eq!(
+                got.flags & (math::INVALID | math::DIVZERO | math::OVERFLOW),
+                0,
+                "erf/erfc forbidden effects: {}",
+                detail()
+            );
+            assert_eq!(got.flags & math::UNDERFLOW != 0, underflow, "erf/erfc after-rounding tininess: {}", detail());
+        }
+    }
+    if matches!(fun, Function::Tgamma | Function::Lgamma) {
+        let magnitude = f.magnitude(args[0]);
+        let exponent = (magnitude >> f.fraction()) as i32 - f.bias();
+        let integral = magnitude == 0
+            || exponent >= f.fraction() as i32
+            || (exponent >= 0 && magnitude & ((1u64 << (f.fraction() as i32 - exponent)) - 1) == 0);
+        let pole = magnitude == 0
+            || (fun == Function::Lgamma && (args[0] & f.sign() != 0) && integral && magnitude < f.infinity());
+        let domain = fun == Function::Tgamma
+            && (args[0] & f.sign() != 0)
+            && magnitude != 0
+            && (integral || magnitude == f.infinity());
+        let error = if f.is_nan(args[0]) {
+            math::Error::None
+        } else if pole {
+            math::Error::Pole
+        } else if domain {
+            math::Error::Domain
+        } else if got.flags & math::OVERFLOW != 0 {
+            math::Error::Overflow
+        } else if got.flags & math::UNDERFLOW != 0 {
+            math::Error::Underflow
+        } else {
+            math::Error::None
+        };
+        assert_eq!(got.error, error, "gamma semantic error: {}", detail());
+        if !f.is_nan(args[0]) {
+            assert_eq!(got.flags & math::INVALID != 0, domain, "gamma domain flags: {}", detail());
+            assert_eq!(got.flags & math::DIVZERO != 0, pole, "gamma pole flags: {}", detail());
+        }
+    }
     if fun.approximate() {
         mask &= !math::INEXACT;
     }
@@ -611,12 +831,12 @@ fn exact_math_against_glibc() {
 }
 
 #[test]
-fn logarithms_against_glibc() {
+fn logarithm_mathematical_acceptance() {
     run_references(&FUNCTIONS[22..26], "logarithms");
 }
 
 #[test]
-fn extended_math_against_glibc() {
+fn extended_mathematical_acceptance() {
     run_references(&FUNCTIONS[26..45], "extended");
 }
 
@@ -625,10 +845,48 @@ fn remquo_against_glibc() {
     run_references(&FUNCTIONS[45..46], "remquo");
 }
 
+#[test]
+fn error_function_mathematical_acceptance() {
+    run_references(&FUNCTIONS[51..53], "error-functions");
+}
+
+#[test]
+fn gamma_mathematical_acceptance() {
+    run_references(&FUNCTIONS[53..55], "gamma");
+}
+
+fn binary_transition_samples(f: Format, fun: Function) -> Vec<[u64; 3]> {
+    let mut inputs = Vec::new();
+    if !matches!(fun, Function::Hypot | Function::Pow) {
+        return inputs;
+    }
+    for line in include_str!("../../../tools/math/binary-boundaries.txt").lines().filter(|l| !l.starts_with('#')) {
+        let fields: Vec<_> = line.split_whitespace().collect();
+        if fields[0] != fun.name() || fields[1] != if f == Format::Binary64 { "64" } else { "32" } {
+            continue;
+        }
+        let args = [u64::from_str_radix(fields[2], 16).unwrap(), u64::from_str_radix(fields[3], 16).unwrap(), 0];
+        let radius: i64 = fields[4].parse().unwrap();
+        for axis in 0..2 {
+            for delta in -radius..=radius {
+                if let Some(value) = f.magnitude(args[axis]).checked_add_signed(delta)
+                    && value < f.infinity()
+                {
+                    let mut tuple = args;
+                    tuple[axis] = value | (args[axis] & f.sign());
+                    inputs.push(tuple);
+                }
+            }
+        }
+    }
+    inputs
+}
+
 fn run_references(functions: &[Function], family: &str) {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/m8b/math");
     fs::create_dir_all(&root).unwrap();
     let profile = if cfg!(debug_assertions) { "debug" } else { "release" };
+    start_certified_capture(family, profile);
     let run = format!(
         "{}-{}-{profile}-{family}",
         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis(),
@@ -675,7 +933,13 @@ fn run_references(functions: &[Function], family: &str) {
         let seed = if f == Format::Binary64 { SEED64 } else { SEED32 };
         let boundary = anchors(f);
         let mut log_boundary = Vec::new();
-        let family_boundaries = if family == "extended" {
+        let family_boundaries = if family.starts_with("bessel") {
+            include_str!("../../../tools/math/bessel-boundaries.txt")
+        } else if family == "gamma" {
+            include_str!("../../../tools/math/gamma-boundaries.txt")
+        } else if family == "error-functions" {
+            include_str!("../../../tools/math/error-boundaries.txt")
+        } else if family == "extended" {
             include_str!("../../../tools/math/elementary-boundaries.txt")
         } else {
             include_str!("../../../tools/math/logarithm-boundaries.txt")
@@ -706,7 +970,9 @@ fn run_references(functions: &[Function], family: &str) {
                 let before_boundary = record.calls;
                 for &x in &boundary {
                     if fun.arity() == 1 {
-                        for n in if fun.takes_exponent() {
+                        for n in if fun.takes_order() {
+                            &[-2147483648, -4097, -4096, -64, -3, -2, -1, 0, 1, 2, 3, 64, 4096, 4097, 2147483647][..]
+                        } else if fun.takes_exponent() {
                             &[-2147483648, -2099, -1075, -150, -1, 0, 1, 128, 1024, 2099, 2147483647][..]
                         } else {
                             &[0][..]
@@ -730,6 +996,9 @@ fn run_references(functions: &[Function], family: &str) {
                     for &x in &log_boundary {
                         check(f, fun, [x, 0, 0], 0, rounding, &mut record);
                     }
+                }
+                for args in binary_transition_samples(f, fun) {
+                    check(f, fun, args, 0, rounding, &mut record);
                 }
                 if fun.takes_exponent() {
                     // Every exact power of two and both range endpoints, with
@@ -762,7 +1031,7 @@ fn run_references(functions: &[Function], family: &str) {
                                 bits
                             };
                         }
-                        let n = if fun.takes_exponent() {
+                        let n = if fun.takes_exponent() || fun.takes_order() {
                             if stratified { strat.next() as i32 } else { raw.next() as i32 }
                         } else {
                             0
@@ -783,7 +1052,8 @@ fn run_references(functions: &[Function], family: &str) {
                             };
                             *v = ((field as u64) << f.fraction()) | (b & f.fraction_mask());
                         }
-                        let n = if fun.takes_exponent() { (raw.next() % 65) as i32 - 32 } else { 0 };
+                        let n =
+                            if fun.takes_exponent() || fun.takes_order() { (raw.next() % 65) as i32 - 32 } else { 0 };
                         check(f, fun, args, n, rounding, &mut record);
                         extra += 1;
                     }
@@ -801,12 +1071,21 @@ fn run_references(functions: &[Function], family: &str) {
     }
     report.flush().unwrap();
     fs::copy(&path, root.join(format!("{family}-{profile}.tsv"))).unwrap();
-    assert_eq!(
-        (bound_failures, special_failures, effect_failures),
-        (0, 0, 0),
-        "{family}: failed required ULP/special gate; full witnesses in {}",
-        path.display()
-    );
+    let certified = finish_certified_capture();
+    if functions.iter().any(|fun| fun.approximate()) {
+        assert!(certified, "mandatory mathematical acceptance missing");
+        eprintln!(
+            "retained glibc diagnostics {family}: bound/class/effects={bound_failures}/{special_failures}/{effect_failures}; {}",
+            path.display()
+        );
+    } else {
+        assert_eq!(
+            (bound_failures, special_failures, effect_failures),
+            (0, 0, 0),
+            "{family}: exact reference failure; {}",
+            path.display()
+        );
+    }
 }
 
 #[test]
@@ -1023,7 +1302,7 @@ fn integer_returns_and_category_models() {
     fs::create_dir_all(&root).unwrap();
     let mut report = File::create(root.join(format!("integers-{profile}.tsv"))).unwrap();
     writeln!(report, "dll\texport\tbase\tprecision\tmode\tseed\traw\tstratified\tboundary\tmetric\twitness").unwrap();
-    for fun in &FUNCTIONS[46..] {
+    for fun in &FUNCTIONS[46..51] {
         for f in [Format::Binary64, Format::Binary32] {
             let seed = if f == Format::Binary64 { SEED64 } else { SEED32 };
             for rounding in MODES {
@@ -1094,9 +1373,14 @@ fn extended_exposure_samples(f: Format, fun: Function) -> Vec<[u64; 3]> {
         }
     }
     if fun.approximate() {
-        for line in
-            include_str!("../../../tools/math/elementary-boundaries.txt").lines().filter(|l| !l.starts_with('#'))
-        {
+        let boundaries = if matches!(fun, Function::Tgamma | Function::Lgamma) {
+            include_str!("../../../tools/math/gamma-boundaries.txt")
+        } else if matches!(fun, Function::Erf | Function::Erfc) {
+            include_str!("../../../tools/math/error-boundaries.txt")
+        } else {
+            include_str!("../../../tools/math/elementary-boundaries.txt")
+        };
+        for line in boundaries.lines().filter(|l| !l.starts_with('#')) {
             let fields: Vec<_> = line.split_whitespace().collect();
             if fields[0] != if f == Format::Binary64 { "64" } else { "32" } {
                 continue;
@@ -1112,6 +1396,7 @@ fn extended_exposure_samples(f: Format, fun: Function) -> Vec<[u64; 3]> {
             }
         }
     }
+    inputs.extend(binary_transition_samples(f, fun));
     inputs
 }
 
@@ -1120,7 +1405,9 @@ fn extended_exposure_fingerprints() {
     let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/guest-progs");
     for (functions, identifier, file) in [
         (&FUNCTIONS[26..45], "transcendental_replay", "math_transcendental_replay.h"),
-        (&FUNCTIONS[45..], "integer_replay", "math_integer_replay.h"),
+        (&FUNCTIONS[45..51], "integer_replay", "math_integer_replay.h"),
+        (&FUNCTIONS[51..53], "error_replay", "math_error_replay.h"),
+        (&FUNCTIONS[53..55], "gamma_replay", "math_gamma_replay.h"),
     ] {
         let mut text =
             String::from("// Generated host-core ABI fingerprints, not numerical accuracy references. D127-D130.\n");
@@ -1169,7 +1456,22 @@ fn extended_exposure_fingerprints() {
 #[test]
 fn math_generation_outputs_are_fresh() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    for file in ["generate.py", "logarithms.py", "elementary.py", "circular.py", "abi_headers.py"] {
+    for file in [
+        "generate.py",
+        "logarithms.py",
+        "elementary.py",
+        "circular.py",
+        "abi_headers.py",
+        "error_functions.py",
+        "binary_boundaries.py",
+        "gamma.py",
+        "quarter.py",
+        "bessel.py",
+        "bessel_order.py",
+        "analytic_constants.py",
+        "os_replay.py",
+        "private-replay.py",
+    ] {
         let result = Command::new("python3").arg(root.join("tools/math").join(file)).arg("--check").output().unwrap();
         assert!(result.status.success(), "generator {file}: {}", String::from_utf8_lossy(&result.stderr));
     }
@@ -1300,3 +1602,82 @@ fn complex_exact_rational_model() {
         assert_eq!(fs::read_to_string(header).unwrap(), text, "stale complex ABI replay");
     }
 }
+
+#[path = "math_reference/analytic.rs"]
+mod analytic;
+
+#[test]
+fn mathematical_acceptance_rejects_corrupted_values_classes_and_effects() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let folder = root.join("target/m8b/math").join(format!(
+        "{}-{}-reference-selfcheck",
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis(),
+        std::process::id()
+    ));
+    fs::create_dir_all(&folder).unwrap();
+    let executable = build_certified_tool(&root, &folder, "scalar");
+    for (name, input, code) in [
+        ("valid_exact", "cbrt 64 2 3ff0000000000000 0 3ff0000000000000 0 0\n", 0),
+        ("valid_tiny_exact", "hypot 32 0 3 4 5 0 0\n", 0),
+        ("two_ulp_error", "cbrt 64 2 3ff0000000000000 0 3ff0000000000002 0 0\n", 7),
+        ("wrong_zero_class", "exp2 64 0 c090c80000000000 0 0 0 0\n", 7),
+        ("wrong_flag", "log 64 0 3ff0000000000000 0 0 1 0\n", 7),
+        ("wrong_error", "log 64 0 3ff0000000000000 0 0 0 1\n", 7),
+        ("lost_signaling_nan", "pow 64 0 7ff0000000000001 0 3ff0000000000000 1 0\n", 8),
+    ] {
+        let mut child = ComplexModel(
+            Command::new(&executable)
+                .arg("--accept")
+                .stdin(Stdio::piped())
+                .stdout(Stdio::from(File::create(folder.join(format!("{name}.log"))).unwrap()))
+                .stderr(Stdio::from(File::create(folder.join(format!("{name}-identity.log"))).unwrap()))
+                .spawn()
+                .unwrap(),
+        );
+        let mut writer = child.0.stdin.take().unwrap();
+        writer.write_all(input.as_bytes()).unwrap();
+        drop(writer);
+        assert_eq!(child.0.wait().unwrap().code(), Some(code), "reference gate did not enforce {name}");
+    }
+    let executable = build_certified_tool(&root, &folder, "analytic");
+    for (name, input, code) in [
+        ("valid_complex", "2 64 0 4008000000000000 4010000000000000 4000000000000000 3ff0000000000000 0 0\n", 0),
+        (
+            "corrupt_complex_component",
+            "2 64 0 4008000000000000 4010000000000000 4000000000000002 3ff0000000000000 0 0\n",
+            7,
+        ),
+        ("corrupt_complex_tiny_class", "2 64 1 3ff0000000000000 2 3ff0000000000000 1 30 4\n", 7),
+        (
+            "corrupt_complex_flags",
+            "2 64 0 4008000000000000 4010000000000000 4000000000000000 3ff0000000000000 10 4\n",
+            7,
+        ),
+    ] {
+        let mut child = ComplexModel(
+            Command::new(&executable)
+                .arg("--accept")
+                .stdin(Stdio::piped())
+                .stdout(Stdio::from(File::create(folder.join(format!("{name}.log"))).unwrap()))
+                .stderr(Stdio::from(File::create(folder.join(format!("{name}-identity.log"))).unwrap()))
+                .spawn()
+                .unwrap(),
+        );
+        let mut writer = child.0.stdin.take().unwrap();
+        writer.write_all(input.as_bytes()).unwrap();
+        drop(writer);
+        assert_eq!(child.0.wait().unwrap().code(), Some(code), "complex reference gate did not enforce {name}");
+    }
+}
+
+#[path = "math_reference/bessel.rs"]
+mod bessel;
+
+#[path = "math_reference/private_helpers.rs"]
+mod private_helpers;
+
+#[path = "math_reference/private_scale.rs"]
+mod private_scale_helpers;
+
+#[path = "math_reference/polynomial.rs"]
+mod polynomial_helpers;
