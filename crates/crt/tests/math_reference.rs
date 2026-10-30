@@ -80,18 +80,65 @@ const COUNT: usize = 100_000;
 // D142 mandatory mathematical acceptance uses the exact existing sample stream.
 // The native libm comparison is retained as a diagnostic. Every child is reaped.
 struct CertifiedCapture {
-    child: Child,
-    input: Option<BufWriter<ChildStdin>>,
+    children: Vec<Child>,
+    input: Option<Fanout>,
+    logs: Vec<PathBuf>,
     log: PathBuf,
     latest: PathBuf,
     tuples: usize,
 }
+/// Every tuple is independent, so the stream is dealt round-robin to several
+/// reference processes whose summaries are merged afterwards.
+struct Fanout {
+    writers: Vec<BufWriter<ChildStdin>>,
+    line: Vec<u8>,
+    next: usize,
+}
+impl Write for Fanout {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        for &byte in bytes {
+            self.line.push(byte);
+            if byte == b'\n' {
+                let shard = self.next % self.writers.len();
+                self.next += 1;
+                self.writers[shard].write_all(&self.line)?;
+                self.line.clear();
+            }
+        }
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.writers.iter_mut().try_for_each(Write::flush)
+    }
+}
 impl Drop for CertifiedCapture {
     fn drop(&mut self) {
         self.input.take();
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        for child in &mut self.children {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
     }
+}
+/// Sum every counter except the two maxima; a shard that saw no tuples reports zero.
+fn merged_summary(texts: &[String]) -> String {
+    let mut keys: Vec<(String, u64)> = Vec::new();
+    for text in texts {
+        let Some(line) = text.lines().rev().find(|l| l.starts_with("SUMMARY ")) else { continue };
+        for (index, pair) in line["SUMMARY ".len()..].split_whitespace().enumerate() {
+            let (key, value) = pair.split_once('=').unwrap();
+            let value: u64 = value.parse().unwrap();
+            if keys.len() <= index {
+                keys.push((key.to_string(), value));
+            } else if matches!(key, "worst_ulp" | "max_precision") {
+                keys[index].1 = keys[index].1.max(value);
+            } else {
+                keys[index].1 += value;
+            }
+        }
+    }
+    let body: Vec<String> = keys.iter().map(|(k, v)| format!("{k}={v}")).collect();
+    format!("SUMMARY {}", body.join(" "))
 }
 std::thread_local! {
     static CERTIFIED_CAPTURE: std::cell::RefCell<Option<CertifiedCapture>> = const { std::cell::RefCell::new(None) };
@@ -162,20 +209,33 @@ fn start_certified_capture(family: &str, profile: &str) {
         }
     }
     let log = folder.join(format!("{family}-{profile}.log"));
-    let output = File::options().write(true).create_new(true).open(&log).unwrap();
-    let mut child = Command::new(tool)
-        .arg("--accept")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::from(output.try_clone().unwrap()))
-        .stderr(Stdio::from(output))
-        .spawn()
-        .expect("required compiled mathematical reference tool");
-    let input = BufWriter::new(child.stdin.take().unwrap());
+    let shards = std::env::var("MINWINE_MATH_REFERENCE_SHARDS")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get().saturating_sub(2).max(1)));
+    let mut children = Vec::new();
+    let mut writers = Vec::new();
+    let mut logs = Vec::new();
+    for shard in 0..shards {
+        let shard_log = folder.join(format!("{family}-{profile}.shard{shard}.log"));
+        let output = File::options().write(true).create_new(true).open(&shard_log).unwrap();
+        let mut child = Command::new(&tool)
+            .arg("--accept")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::from(output.try_clone().unwrap()))
+            .stderr(Stdio::from(output))
+            .spawn()
+            .expect("required compiled mathematical reference tool");
+        writers.push(BufWriter::new(child.stdin.take().unwrap()));
+        children.push(child);
+        logs.push(shard_log);
+    }
     CERTIFIED_CAPTURE.with_borrow_mut(|capture| {
         assert!(capture.is_none());
         *capture = Some(CertifiedCapture {
-            child,
-            input: Some(input),
+            children,
+            input: Some(Fanout { writers, line: Vec::new(), next: 0 }),
+            logs,
             log,
             latest: root.join(format!("target/m8b/math/certified-{family}-{profile}.log")),
             tuples: 0,
@@ -186,23 +246,31 @@ fn start_certified_capture(family: &str, profile: &str) {
 fn finish_certified_capture() -> bool {
     CERTIFIED_CAPTURE.with_borrow_mut(|capture| {
         if let Some(mut capture) = capture.take() {
-            capture.input.take();
-            let status = capture.child.wait().unwrap();
+            if let Some(mut input) = capture.input.take() {
+                input.flush().unwrap();
+            }
+            let statuses: Vec<_> = capture.children.iter_mut().map(|child| child.wait().unwrap()).collect();
+            let texts: Vec<String> = capture.logs.iter().map(|l| fs::read_to_string(l).unwrap()).collect();
+            let mut merged = String::new();
+            for (index, text) in texts.iter().enumerate() {
+                merged.push_str(&format!("# shard {index} exit {}\n", statuses[index]));
+                merged.push_str(&text.lines().filter(|l| !l.starts_with("SUMMARY ")).collect::<Vec<_>>().join("\n"));
+                merged.push('\n');
+            }
+            let summary = merged_summary(&texts);
+            merged.push_str(&summary);
+            merged.push('\n');
+            fs::write(&capture.log, &merged).unwrap();
             fs::copy(&capture.log, &capture.latest).unwrap();
             assert!(
-                status.success(),
-                "certified numeric/class/effect acceptance failed: {status}; see {}",
+                statuses.iter().all(|s| s.success()),
+                "certified numeric/class/effect acceptance failed: {statuses:?}; see {}",
                 capture.log.display()
             );
-            let text = fs::read_to_string(&capture.log).unwrap();
-            let count = text
-                .lines()
-                .rev()
-                .find_map(|line| {
-                    line.strip_prefix("SUMMARY count=")
-                        .and_then(|s| s.split_whitespace().next())
-                        .and_then(|s| s.parse::<usize>().ok())
-                })
+            let count = summary
+                .strip_prefix("SUMMARY count=")
+                .and_then(|s| s.split_whitespace().next())
+                .and_then(|s| s.parse::<usize>().ok())
                 .expect("certified count record required");
             assert_ne!(count, 0, "empty mathematical reference stream");
             assert_eq!(count, capture.tuples, "mathematical reference dropped inputs");

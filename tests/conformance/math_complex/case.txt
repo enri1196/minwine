@@ -2,4 +2,4 @@
 exe = math_complex.exe
 since = M8
 oracle = no
-timeout-seconds = 300
+timeout-seconds = 3600

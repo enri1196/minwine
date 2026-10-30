@@ -4324,3 +4324,28 @@ Primary contracts: original Microsoft
 [feholdexcept](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/feholdexcept2?view=msvc-170),
 [fegetexceptflag](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/fegetexceptflag2?view=msvc-170)
 and [fesetexceptflag](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/fesetexceptflag2?view=msvc-170).
+
+## D161. Intentionally deferred private and unestablished math exports (M8b Task 11)
+
+Eleven D122 DLL/name pairs remain unimplemented by decision, not oversight:
+`_dexp`, `_fdexp`, `_ldexp`, `_o__fdexp`, `_o__ldexp`, `_dnorm`, `_fdnorm`,
+`_o__dnorm`, `_fpieee_flt`, `_except1` and `_o__except1` (ucrtbase). Each is a
+private or compiler-support helper whose x64 observable behaviour (output,
+input mutation, return code, exception-record/handler contract, `_o_`
+signature) is not established by Microsoft headers or documentation. D122
+already requires actual Windows evidence before the `_dexp`/`_dnorm` family is
+written. None appears in `api/scope.txt`, the M8b corpus or any conformance
+case; no retained corpus program depends on them.
+
+Wine behaviour is not evidence (it is neither Windows nor verified against
+it) and is not consulted or copied. No signature is inferred from a name or
+`_o_` prefix. The names stay absent from `exports.def` and `api/status.txt`, so
+inventory reports them `missing`; they are not promoted or stubbed.
+
+Closing condition for Task 11 is amended accordingly: every retained export
+other than these eleven has an implementation, and the remaining unsettled
+behaviour of the other exposures stays `partial` with its evidence gap named.
+The deferral is lifted by a Windows capture of the behaviour (the standalone
+capture-probe pattern from D160) or by a primary Microsoft contract. Revisit
+after Task 12 only if a corpus program starts importing one of them.
+IMPLEMENTED remains 7.

@@ -492,6 +492,20 @@ pub(super) fn evaluate(
     if fun != ComplexFunction::Sqrt {
         let operands = [a[0], a[1], b[0], b[1]];
         if let Some(out) = nan(f, if fun == ComplexFunction::Pow { &operands[..] } else { &a[..] }) {
+            // Certified policy (D155): a zero base with positive finite real exponent
+            // and NaN imaginary exponent keeps the zero limit of |0^u|.
+            if fun == ComplexFunction::Pow
+                && x == 0
+                && y == 0
+                && !f.negative(b[0])
+                && f.magnitude(b[0]) != 0
+                && f.magnitude(b[0]) < f.infinity()
+                && f.magnitude(b[1]) > f.infinity()
+                && a.iter().chain(&b[..1]).all(|&v| f.magnitude(v) <= f.infinity())
+            {
+                let flags = Outcome::flags(0, out.flags, super::Error::None);
+                return (flags, flags);
+            }
             return nan_components(f, fun, a, b, out, mode);
         }
         if fun == ComplexFunction::Pow {
@@ -507,6 +521,17 @@ pub(super) fn evaluate(
                         0
                     }),
                 );
+            }
+            if x == f.infinity()
+                && y == 0
+                && f.magnitude(b[1]) == f.infinity()
+                && !(f.negative(a[0]) && f.negative(b[1]))
+                && !f.negative(b[0])
+                && f.magnitude(b[0]) != 0
+                && f.magnitude(b[0]) < f.infinity()
+            {
+                let invalid = Outcome::flags(f.infinity() | f.quiet(), super::INVALID, super::Error::Domain);
+                return (invalid, invalid);
             }
             if x == f.infinity() || y == f.infinity() {
                 if f.negative(b[0]) && f.magnitude(b[0]) != 0 {
@@ -529,6 +554,15 @@ pub(super) fn evaluate(
             if f.magnitude(b[0]) == f.infinity() || f.magnitude(b[1]) == f.infinity() {
                 let invalid = Outcome::flags(f.infinity() | f.quiet(), super::INVALID, super::Error::Domain);
                 if x == 0 && y == 0 {
+                    // log(0) = -inf + 0i times an infinite imaginary exponent is NaN.
+                    if f.magnitude(b[1]) == f.infinity() && (!f.negative(a[0]) || f.negative(b[1])) {
+                        let nan = Outcome::flags(
+                            f.infinity() | f.quiet(),
+                            super::INVALID | super::DIVZERO,
+                            super::Error::Domain,
+                        );
+                        return (nan, nan);
+                    }
                     return if !f.negative(b[0]) && f.magnitude(b[0]) != 0 {
                         (
                             if f.magnitude(b[1]) == 0 {
@@ -724,10 +758,10 @@ fn nan_components(
         ComplexFunction::Tanh if x == f.infinity() && yn => (exact(f.signed(one, f.negative(a[0]))), exact(0)),
         ComplexFunction::Asin if x == 0 && yn => (exact(a[0]), out),
         ComplexFunction::Asin if xn && y == f.infinity() => (out, infinity(f.negative(a[1]))),
-        ComplexFunction::Asin if x == f.infinity() && yn => (out, infinity(false)),
+        ComplexFunction::Asin if x == f.infinity() && yn => (out, infinity(f.negative(a[1]))),
         ComplexFunction::Acos if x == 0 && yn => (halfpi(false), out),
         ComplexFunction::Acos if xn && y == f.infinity() => (out, infinity(!f.negative(a[1]))),
-        ComplexFunction::Acos if x == f.infinity() && yn => (out, infinity(true)),
+        ComplexFunction::Acos if x == f.infinity() && yn => (out, infinity(!f.negative(a[1]))),
         ComplexFunction::Atan if xn && (y == 0 || y == f.infinity()) => (out, exact(a[1] & f.sign())),
         ComplexFunction::Atan if x == f.infinity() && yn => (halfpi(f.negative(a[0])), exact(0)),
         ComplexFunction::Asinh if xn && y == 0 => (out, exact(a[1])),

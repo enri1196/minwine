@@ -150,7 +150,7 @@ def main():
             source+=f'const {name}{k}: &[(usize,High<6>)] = &[\n'
             source+=''.join(f'    ({degree},{emit(c)}),\n' for degree,c in sorted(poly.items(),reverse=True))
             source+='];\n'
-    source+=f'const TURNING: [(&[(usize,High<6>)],&[(usize,High<6>)]);{TERMS}] = [\n'+''.join(f'    (P{k},Q{k}),\n' for k in range(TERMS))+'];\n'
+    source+=f"type Series = &'static [(usize,High<6>)];\n"+f'const TURNING: [(Series,Series);{TERMS}] = [\n'+''.join(f'    (P{k},Q{k}),\n' for k in range(TERMS))+'];\n'
     for k,poly in enumerate(debye):
         source+=f'const U{k}: &[(usize,High<6>)] = &[\n'+''.join(f'    ({degree},{emit(c)}),\n' for degree,c in sorted(poly.items(),reverse=True))+'];\n'
     source+='const DEBYE: [&[(usize,High<6>)];40] = ['+','.join(f'U{k}' for k in range(40))+'];\n'

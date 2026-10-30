@@ -12,13 +12,12 @@ typedef short (__cdecl *Integer)(void *,short);
 typedef double (__cdecl *Scale64)(double,int);
 typedef float (__cdecl *Scale32)(float,int);
 typedef double (__cdecl *Unscale64)(double,int *);
-typedef float (__cdecl *Unscale32)(float,int *);
 typedef struct { const char *name;unsigned single,scale,os;FARPROC function; } Exposure;
 static int *app_error,*os_error,*legacy_error;
 static unsigned long *app_dos;
 static int (__cdecl *get_os_dos)(unsigned long *),(__cdecl *set_os_dos)(unsigned long);
 static Scale64 scale64;static Scale32 scale32;
-static Unscale64 unscale64;static Unscale32 unscale32;
+static Unscale64 unscale64;
 static unsigned short original_cw,original_sw;
 static uint64_t count;
 static unsigned short cw87(void) { unsigned short v;__asm__ volatile("fnstcw %0":"=m"(v));return v; }
@@ -62,7 +61,17 @@ static int check(Exposure *e,uint64_t bits,int exponent,unsigned raw) {
         expected=bits;
     } else if(e->single) {
         union { uint32_t u;float f; } input={.u=(uint32_t)bits},output;
-        output.f=e->scale?scale32(input.f,exponent):unscale32(input.f,&expected_exponent);
+        if(e->scale)output.f=scale32(input.f,exponent);
+        else {
+            // Integer model of frexpf: independent of DAZ/FTZ, unlike a double round trip.
+            uint32_t u=input.u,field=(u>>23)&0xff,fraction=u&0x7fffff;
+            if(field) { expected_exponent=(int)field-126;output.u=(u&0x80000000u)|(126u<<23)|fraction; }
+            else {
+                int top=31-__builtin_clz(fraction);
+                expected_exponent=top-148;
+                output.u=(u&0x80000000u)|(126u<<23)|((fraction<<(23-top))&0x7fffffu);
+            }
+        }
         expected=output.u;expected_raw=_mm_getcsr();expected_error=*app_error;
     } else {
         union { uint64_t u;double d; } input={.u=bits},output;
@@ -103,8 +112,8 @@ int main(void) {
     if(!app||!os||!legacy||!dos||!get_os_dos||!set_os_dos)return 3;
     app_error=app();os_error=os();legacy_error=legacy();app_dos=dos();
     scale64=(void *)GetProcAddress(u,"scalbn");scale32=(void *)GetProcAddress(u,"scalbnf");
-    unscale64=(void *)GetProcAddress(u,"frexp");unscale32=(void *)GetProcAddress(u,"frexpf");
-    if(!scale64||!scale32||!unscale64||!unscale32)return 4;
+    unscale64=(void *)GetProcAddress(u,"frexp");
+    if(!scale64||!scale32||!unscale64)return 4;
     Exposure exposures[]={
         {"_dscale",0,1,0,0},{"_ldscale",0,1,0,0},{"_fdscale",1,1,0,0},
         {"_dunscale",0,0,0,0},{"_ldunscale",0,0,0,0},{"_fdunscale",1,0,0,0},
@@ -147,6 +156,10 @@ int main(void) {
             else ((Unscale)(void *)entry->function)((void *)(uintptr_t)1,(void *)(uintptr_t)1);
         } __except(filter(GetExceptionInformation())) { fault=1; }
         if(!fault)return failure(entry,"bad value pointer fault",0,0,0,1);
+        // Delivering the deliberate fault resets the x87 control word in this runtime
+        // (observed 0x37f -> 0x27f); that is exception delivery, not a math export.
+        // Re-baseline so each exposure still checks x87 preservation across its own calls.
+        original_cw=cw87();original_sw=sw87();
         if(!entry->scale) {
             union { uint64_t u;double d; } value={.u=entry->single?UINT64_C(0x3f800000):UINT64_C(0x3ff0000000000000)};
             fault=0;

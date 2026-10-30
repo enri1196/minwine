@@ -367,190 +367,252 @@ fn analytic_complex_mathematical_acceptance() {
         .output()
         .unwrap();
     assert!(compile.status.success(), "native complex shim: {}", String::from_utf8_lossy(&compile.stderr));
-    let mut child = ComplexModel(
-        Command::new(executable)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::from(File::create(folder.join("native-symbols.log")).unwrap()))
-            .spawn()
-            .unwrap(),
-    );
-    let mut input = BufWriter::new(child.0.stdin.take().unwrap());
-    let mut output = BufReader::new(child.0.stdout.take().unwrap());
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Mutex, OnceLock};
     let mut hashes = [0u64; 152];
     let mut counts = [0usize; 152];
     let mut all_failures = 0;
     writeln!(report,"function\tprecision\tmode\traw\tstratified\tboundary\ttuples\tworst_ulp\tbound_failures\tspecial_failures\teffect_failures\twitness").unwrap();
-    for (precision_index, f) in [Format::Binary64, Format::Binary32].into_iter().enumerate() {
-        for (function_index, fun) in [
-            ComplexFunction::Abs,
-            ComplexFunction::Argument,
-            ComplexFunction::Sqrt,
-            ComplexFunction::Exp,
-            ComplexFunction::Log,
-            ComplexFunction::Log10,
-            ComplexFunction::Sin,
-            ComplexFunction::Cos,
-            ComplexFunction::Tan,
-            ComplexFunction::Sinh,
-            ComplexFunction::Cosh,
-            ComplexFunction::Tanh,
-            ComplexFunction::Asin,
-            ComplexFunction::Acos,
-            ComplexFunction::Atan,
-            ComplexFunction::Asinh,
-            ComplexFunction::Acosh,
-            ComplexFunction::Atanh,
-            ComplexFunction::Pow,
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let (samples, raw_count) = analytic_complex_samples(f, function_index);
-            for (mode_index, rounding) in MODES.into_iter().enumerate() {
-                let mut hash = 0xcbf2_9ce4_8422_2325u64;
-                let mut worst = 0;
-                let mut bound_failures = 0;
-                let mut special_failures = 0;
-                let mut effect_failures = 0;
-                let mut witness = None;
-                let mut finite = 0;
-                for (index, &args) in samples.iter().enumerate() {
-                    if function_index == 18 {
-                        writeln!(
-                            input,
-                            "{function_index} {} {mode_index} {:x} {:x} {:x} {:x}",
-                            if f == Format::Binary64 { 64 } else { 32 },
-                            args[0],
-                            args[1],
-                            args[2],
-                            args[3]
-                        )
-                        .unwrap();
-                    } else {
-                        writeln!(
-                            input,
-                            "{function_index} {} {mode_index} {:x} {:x}",
-                            if f == Format::Binary64 { 64 } else { 32 },
-                            args[0],
-                            args[1]
-                        )
-                        .unwrap();
-                    }
-                    input.flush().unwrap();
-                    let mut line = String::new();
-                    assert_ne!(output.read_line(&mut line).unwrap(), 0, "native complex shim stopped");
-                    let fields: Vec<_> = line.split_whitespace().collect();
-                    assert_eq!(fields.len(), 4, "native complex record");
-                    let want =
-                        [u64::from_str_radix(fields[0], 16).unwrap(), u64::from_str_radix(fields[1], 16).unwrap()];
-                    let flags = u32::from_str_radix(fields[2], 16).unwrap();
-                    let errno: i32 = fields[3].parse().unwrap();
-                    let env = Environment { rounding, ..Environment::NEAREST };
-                    let mut got = Outcome::exact(0);
-                    for old in [0, 0x21] {
-                        let _guard = fp::TestEnvironment::new(mode_index as u32, false, false, old);
-                        let before = fp::mxcsr();
-                        let x87 = fp::x87_status();
-                        let out = math::complex_evaluate(f, fun, [args[0], args[1]], [args[2], args[3]], env);
-                        assert_eq!(fp::mxcsr(), before, "analytic core changed MXCSR");
-                        assert_eq!(fp::x87_status(), x87, "analytic core changed x87");
-                        if old == 0 {
-                            got = out;
+    let functions = [
+        ComplexFunction::Abs,
+        ComplexFunction::Argument,
+        ComplexFunction::Sqrt,
+        ComplexFunction::Exp,
+        ComplexFunction::Log,
+        ComplexFunction::Log10,
+        ComplexFunction::Sin,
+        ComplexFunction::Cos,
+        ComplexFunction::Tan,
+        ComplexFunction::Sinh,
+        ComplexFunction::Cosh,
+        ComplexFunction::Tanh,
+        ComplexFunction::Asin,
+        ComplexFunction::Acos,
+        ComplexFunction::Atan,
+        ComplexFunction::Asinh,
+        ComplexFunction::Acosh,
+        ComplexFunction::Atanh,
+        ComplexFunction::Pow,
+    ];
+    struct UnitResult {
+        hash: u64,
+        worst: u64,
+        bound_failures: usize,
+        special_failures: usize,
+        effect_failures: usize,
+        witness: Option<String>,
+        samples: usize,
+        replay_count: usize,
+        raw_count: usize,
+    }
+    // Each (precision, function, mode) unit is independent: it owns its native
+    // diagnostic shim and floating-point environment, and the certified stream
+    // is order-insensitive. Results are reported in fixed unit order.
+    let formats = [Format::Binary64, Format::Binary32];
+    let units: Vec<(usize, usize, usize)> = (0..2)
+        .flat_map(|p| (0..functions.len()).flat_map(move |fi| (0..MODES.len()).map(move |m| (p, fi, m))))
+        .collect();
+    let sample_cache: Vec<OnceLock<(Vec<[u64; 4]>, usize)>> =
+        (0..2 * functions.len()).map(|_| OnceLock::new()).collect();
+    let results: Vec<Mutex<Option<UnitResult>>> = units.iter().map(|_| Mutex::new(None)).collect();
+    let fan = Mutex::new(CERTIFIED_CAPTURE.with_borrow_mut(|capture| capture.as_mut().and_then(|c| c.input.take())));
+    let captured = AtomicUsize::new(0);
+    let next_unit = AtomicUsize::new(0);
+    let workers = std::env::var("MINWINE_MATH_REFERENCE_THREADS")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get().saturating_sub(2).max(1)));
+    std::thread::scope(|scope| {
+        for worker in 0..workers {
+            let (executable, folder, units, sample_cache, results, fan, captured, next_unit, functions) =
+                (&executable, &folder, &units, &sample_cache, &results, &fan, &captured, &next_unit, &functions);
+            scope.spawn(move || {
+                let mut child = ComplexModel(
+                    Command::new(executable)
+                        .stdin(Stdio::piped())
+                        .stdout(Stdio::piped())
+                        .stderr(Stdio::from(File::create(folder.join(format!("native-symbols-{worker}.log"))).unwrap()))
+                        .spawn()
+                        .unwrap(),
+                );
+                let mut input = BufWriter::new(child.0.stdin.take().unwrap());
+                let mut output = BufReader::new(child.0.stdout.take().unwrap());
+                loop {
+                    let unit = next_unit.fetch_add(1, Ordering::Relaxed);
+                    let Some(&(precision_index, function_index, mode_index)) = units.get(unit) else { break };
+                    let f = formats[precision_index];
+                    let fun = functions[function_index];
+                    let rounding = MODES[mode_index];
+                    let (samples, raw_count) = sample_cache[precision_index * functions.len() + function_index]
+                        .get_or_init(|| analytic_complex_samples(f, function_index));
+                    let raw_count = *raw_count;
+                    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+                    let mut worst = 0;
+                    let mut bound_failures = 0;
+                    let mut special_failures = 0;
+                    let mut effect_failures = 0;
+                    let mut witness = None;
+                    let mut finite = 0;
+                    let mut replay_count = 0usize;
+                    let mut batch = String::new();
+                    let mut batch_lines = 0;
+                    let precision = if f == Format::Binary64 { 64 } else { 32 };
+                    for (index, &args) in samples.iter().enumerate() {
+                        if function_index == 18 {
+                            writeln!(
+                                input,
+                                "{function_index} {precision} {mode_index} {:x} {:x} {:x} {:x}",
+                                args[0], args[1], args[2], args[3]
+                            )
+                            .unwrap();
                         } else {
-                            assert_eq!(out, got, "old state changed analytic result");
-                        }
-                    }
-                    CERTIFIED_CAPTURE.with_borrow_mut(|capture| {
-                        if let Some(capture) = capture {
-                            if function_index == 18 {
-                                writeln!(
-                                    capture.input.as_mut().unwrap(),
-                                    "{function_index} {} {mode_index} {:x} {:x} {:x} {:x} {:x} {:x} {:x} {}",
-                                    if f == Format::Binary64 { 64 } else { 32 },
-                                    args[0],
-                                    args[1],
-                                    args[2],
-                                    args[3],
-                                    got.bits,
-                                    got.extra,
-                                    got.flags,
-                                    got.error as u8
-                                )
+                            writeln!(input, "{function_index} {precision} {mode_index} {:x} {:x}", args[0], args[1])
                                 .unwrap();
+                        }
+                        input.flush().unwrap();
+                        let mut line = String::new();
+                        assert_ne!(output.read_line(&mut line).unwrap(), 0, "native complex shim stopped");
+                        let fields: Vec<_> = line.split_whitespace().collect();
+                        assert_eq!(fields.len(), 4, "native complex record");
+                        let want =
+                            [u64::from_str_radix(fields[0], 16).unwrap(), u64::from_str_radix(fields[1], 16).unwrap()];
+                        let flags = u32::from_str_radix(fields[2], 16).unwrap();
+                        let errno: i32 = fields[3].parse().unwrap();
+                        let env = Environment { rounding, ..Environment::NEAREST };
+                        let mut got = Outcome::exact(0);
+                        for old in [0, 0x21] {
+                            let _guard = fp::TestEnvironment::new(mode_index as u32, false, false, old);
+                            let before = fp::mxcsr();
+                            let x87 = fp::x87_status();
+                            let out = math::complex_evaluate(f, fun, [args[0], args[1]], [args[2], args[3]], env);
+                            assert_eq!(fp::mxcsr(), before, "analytic core changed MXCSR");
+                            assert_eq!(fp::x87_status(), x87, "analytic core changed x87");
+                            if old == 0 {
+                                got = out;
                             } else {
-                                writeln!(
-                                    capture.input.as_mut().unwrap(),
-                                    "{function_index} {} {mode_index} {:x} {:x} {:x} {:x} {:x} {}",
-                                    if f == Format::Binary64 { 64 } else { 32 },
-                                    args[0],
-                                    args[1],
-                                    got.bits,
-                                    got.extra,
-                                    got.flags,
-                                    got.error as u8
-                                )
-                                .unwrap();
+                                assert_eq!(out, got, "old state changed analytic result");
                             }
-                            capture.tuples += 1;
                         }
-                    });
-                    let mut failed = false;
-                    for (actual, expected) in [got.bits, got.extra].into_iter().zip(want) {
-                        match compare(f, actual, expected) {
-                            Ok(Some(distance)) => {
-                                worst = worst.max(distance);
-                                if distance > 1 {
-                                    bound_failures += 1;
-                                    failed = true;
+                        if function_index == 18 {
+                            writeln!(
+                                batch,
+                                "{function_index} {precision} {mode_index} {:x} {:x} {:x} {:x} {:x} {:x} {:x} {}",
+                                args[0], args[1], args[2], args[3], got.bits, got.extra, got.flags, got.error as u8
+                            )
+                            .unwrap();
+                        } else {
+                            writeln!(
+                                batch,
+                                "{function_index} {precision} {mode_index} {:x} {:x} {:x} {:x} {:x} {}",
+                                args[0], args[1], got.bits, got.extra, got.flags, got.error as u8
+                            )
+                            .unwrap();
+                        }
+                        batch_lines += 1;
+                        if batch.len() >= 1 << 20 {
+                            if let Some(fan) = fan.lock().unwrap().as_mut() {
+                                fan.write_all(batch.as_bytes()).unwrap();
+                                captured.fetch_add(batch_lines, Ordering::Relaxed);
+                            }
+                            batch.clear();
+                            batch_lines = 0;
+                        }
+                        let mut failed = false;
+                        for (actual, expected) in [got.bits, got.extra].into_iter().zip(want) {
+                            match compare(f, actual, expected) {
+                                Ok(Some(distance)) => {
+                                    worst = worst.max(distance);
+                                    if distance > 1 {
+                                        bound_failures += 1;
+                                        failed = true;
+                                    }
+                                    if f.is_subnormal(actual) != f.is_subnormal(expected) {
+                                        special_failures += 1;
+                                        failed = true;
+                                    }
                                 }
-                                if f.is_subnormal(actual) != f.is_subnormal(expected) {
+                                Ok(None) => {}
+                                Err(_) => {
                                     special_failures += 1;
                                     failed = true;
                                 }
                             }
-                            Ok(None) => {}
-                            Err(_) => {
-                                special_failures += 1;
-                                failed = true;
+                        }
+                        if got.flags & 0x1d != flags & 0x1d {
+                            effect_failures += 1;
+                            failed = true;
+                        }
+                        if failed && witness.is_none() {
+                            witness = Some(format!(
+                                "args={args:x?} DUT={got:x?} reference={want:x?} flags={flags:x} errno={errno}"
+                            ));
+                        }
+                        if f.magnitude(got.bits) < f.infinity() {
+                            finite += 1;
+                        }
+                        // Guest ABI replay: every 64th tuple of each random stream and every 16th boundary tuple.
+                        let stream_index = if index < raw_count { index } else { index - raw_count };
+                        if if index >= raw_count + COUNT {
+                            (index - raw_count - COUNT) % 16 == 0
+                        } else {
+                            stream_index % 64 == 0
+                        } {
+                            let old = if replay_count % 2 != 0 { 4 } else { 0 };
+                            for value in [got.bits, got.extra, u64::from(got.flags | old)] {
+                                hash = (hash ^ value).wrapping_mul(0x100_0000_01b3);
                             }
+                            replay_count += 1;
                         }
                     }
-                    if got.flags & 0x1d != flags & 0x1d {
-                        effect_failures += 1;
-                        failed = true;
+                    if !batch.is_empty()
+                        && let Some(fan) = fan.lock().unwrap().as_mut()
+                    {
+                        fan.write_all(batch.as_bytes()).unwrap();
+                        captured.fetch_add(batch_lines, Ordering::Relaxed);
                     }
-                    if failed && witness.is_none() {
-                        witness = Some(format!(
-                            "args={args:x?} DUT={got:x?} reference={want:x?} flags={flags:x} errno={errno}"
-                        ));
+                    if function_index < 3 {
+                        assert!(finite >= COUNT, "analytic finite budget");
                     }
-                    if f.magnitude(got.bits) < f.infinity() {
-                        finite += 1;
-                    }
-                    let old = if index % 2 != 0 { 4 } else { 0 };
-                    for value in [got.bits, got.extra, u64::from(got.flags | old)] {
-                        hash = (hash ^ value).wrapping_mul(0x100_0000_01b3);
-                    }
+                    *results[unit].lock().unwrap() = Some(UnitResult {
+                        hash,
+                        worst,
+                        bound_failures,
+                        special_failures,
+                        effect_failures,
+                        witness,
+                        samples: samples.len(),
+                        replay_count,
+                        raw_count,
+                    });
                 }
-                if function_index < 3 {
-                    assert!(finite >= COUNT, "analytic finite budget");
-                }
-                let row = function_index * 8 + precision_index * 4 + mode_index;
-                hashes[row] = hash;
-                counts[row] = samples.len();
-                all_failures += bound_failures + special_failures + effect_failures;
-                writeln!(report,"{fun:?}\t{f:?}\t{rounding:?}\t{raw_count}\t{COUNT}\t{}\t{}\t{worst}\t{bound_failures}\t{special_failures}\t{effect_failures}\t{witness:?}",samples.len()-raw_count-COUNT,samples.len()).unwrap();
-                report.flush().unwrap();
-                eprintln!(
-                    "{fun:?} {f:?} {rounding:?}: {} tuples, worst {worst} ULP, failures {bound_failures}/{special_failures}/{effect_failures}",
-                    samples.len()
-                );
-            }
+                drop(input);
+                assert!(child.0.wait().unwrap().success(), "native complex reference child failed");
+            });
         }
+    });
+    let streamed_fan = fan.into_inner().unwrap();
+    CERTIFIED_CAPTURE.with_borrow_mut(|capture| {
+        if let Some(capture) = capture {
+            capture.input = streamed_fan;
+            capture.tuples += captured.load(Ordering::Relaxed);
+        }
+    });
+    for (unit, &(precision_index, function_index, mode_index)) in units.iter().enumerate() {
+        let r = results[unit].lock().unwrap().take().expect("analytic unit result");
+        let (f, fun, rounding) = (formats[precision_index], functions[function_index], MODES[mode_index]);
+        let row = function_index * 8 + precision_index * 4 + mode_index;
+        hashes[row] = r.hash;
+        counts[row] = r.replay_count;
+        all_failures += r.bound_failures + r.special_failures + r.effect_failures;
+        let (worst, bound_failures, special_failures, effect_failures) =
+            (r.worst, r.bound_failures, r.special_failures, r.effect_failures);
+        writeln!(report,"{fun:?}\t{f:?}\t{rounding:?}\t{}\t{COUNT}\t{}\t{}\t{worst}\t{bound_failures}\t{special_failures}\t{effect_failures}\t{:?}",r.raw_count,r.samples-r.raw_count-COUNT,r.samples,r.witness).unwrap();
+        eprintln!(
+            "{fun:?} {f:?} {rounding:?}: {} tuples, worst {worst} ULP, failures {bound_failures}/{special_failures}/{effect_failures}",
+            r.samples
+        );
     }
-    drop(input);
-    assert!(child.0.wait().unwrap().success(), "native complex reference child failed");
+    report.flush().unwrap();
     assert!(finish_certified_capture(), "mandatory complex mathematical acceptance missing");
     let mut header = String::from(
         "// D139 host-core ABI fingerprints, NOT numerical references.\nstatic const struct { uint64_t hash; unsigned count; } analytic_replay[] = {\n",

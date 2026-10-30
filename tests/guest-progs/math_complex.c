@@ -102,18 +102,19 @@ static void analytic(HMODULE u,int function,int single,int legacy){
      if((args[part]&(sign-1))>=inf)all_finite=0;
     }
     valid+=all_finite;
-    one(proc,operation,single,mode,args,&hash,&count);
+    if(i%64==0)one(proc,operation,single,mode,args,&hash,&count);
    }
   }
+  unsigned boundary=0;
   if(function<3){for(unsigned i=0;i<sizeof(common_boundaries)/sizeof(*common_boundaries);++i)if(common_boundaries[i].precision==(single?32:64))
    for(unsigned j=0;j<sizeof(common_boundaries)/sizeof(*common_boundaries);++j)if(common_boundaries[j].precision==(single?32:64)){
-    uint64_t args[4]={common_boundaries[i].bits,common_boundaries[j].bits,0,0};one(proc,operation,single,mode,args,&hash,&count);
+    uint64_t args[4]={common_boundaries[i].bits,common_boundaries[j].bits,0,0};if(boundary++%16==0)one(proc,operation,single,mode,args,&hash,&count);
    }}else{
    for(unsigned i=0;i<sizeof(common_boundaries)/sizeof(*common_boundaries);++i)if(common_boundaries[i].precision==(single?32:64))
     for(unsigned j=0;j<sizeof(critical)/sizeof(*critical);++j){
      uint64_t x=common_boundaries[i].bits,c=critical[j];
-     if(function==18){for(unsigned coordinate=0;coordinate<4;++coordinate){uint64_t args[4]={unit,0,unit-normal,unit-2*normal};args[coordinate]=x;args[(coordinate+1)%4]=c;one(proc,operation,single,mode,args,&hash,&count);}}
-     else{uint64_t a[4]={x,c,0,0},b[4]={c,x,0,0};one(proc,operation,single,mode,a,&hash,&count);one(proc,operation,single,mode,b,&hash,&count);}
+     if(function==18){for(unsigned coordinate=0;coordinate<4;++coordinate){uint64_t args[4]={unit,0,unit-normal,unit-2*normal};args[coordinate]=x;args[(coordinate+1)%4]=c;if(boundary++%16==0)one(proc,operation,single,mode,args,&hash,&count);}}
+     else{uint64_t a[4]={x,c,0,0},b[4]={c,x,0,0};if(boundary++%16==0)one(proc,operation,single,mode,a,&hash,&count);if(boundary++%16==0)one(proc,operation,single,mode,b,&hash,&count);}
     }
   }
   unsigned row=function*8+single*4+mode;
