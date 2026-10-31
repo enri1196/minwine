@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """D148 original directed rational-series constants; Python integers only."""
 from pathlib import Path
+import argparse
 import json
+import subprocess
+import sys
 
 BITS = 2688
 S = 1 << BITS
@@ -65,7 +68,18 @@ def normalized(name, interval):
     assert a == b, (name, b-a)
     return exponent, [(a >> (64*i)) & ((1<<64)-1) for i in range(40)]
 
+def rustfmt(root, source):
+    # The committed module is the rustfmt form of the generated text (repository rustfmt.toml).
+    result = subprocess.run(["rustfmt", "--config-path", str(root/"rustfmt.toml")], input=source,
+                            capture_output=True, text=True, cwd=root)
+    if result.returncode != 0:
+        sys.exit(f"rustfmt failed: {result.stderr}")
+    return result.stdout
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true")
+    args = parser.parse_args()
     ln2 = log_ratio(2, 1)
     ln10 = plus(log_ratio(5, 4), times(ln2, 3))
     a, b = atan_inverse(5), atan_inverse(239)
@@ -87,13 +101,26 @@ def main():
                    "pub(super) fn logarithm<const N: usize>(index: usize) -> High<N> {",
                    "    let (exponent, source) = [" + ",".join(f"LOG_{i}" for i in range(128)) + "][index];",
                    "    High { negative: false, exponent, limbs: core::array::from_fn(|i| source[40-N+i]) }", "}"])
-    (root/"crates/crt/src/math/analytic_constants.rs").write_text("\n".join(output)+"\n")
+    source = rustfmt(root, "\n".join(output)+"\n")
     certificate = {"precision_bits": BITS, "output_significand_bits": 2560,
                    "method": "directed integer atanh series and Machin alternating atan series",
                    "all_normalized_endpoints_identical": True,
                    "constant_count": len(constants),
                    "maximum_interval_width_in_internal_units": max(b-a for a,b in constants.values())}
-    (root/"tools/math/analytic-certificate.json").write_text(json.dumps(certificate, indent=2)+"\n")
+    outputs = {"crates/crt/src/math/analytic_constants.rs": source,
+               "tools/math/analytic-certificate.json": json.dumps(certificate, indent=2)+"\n"}
+    stale = []
+    for path, content in outputs.items():
+        target = root/path
+        if args.check:
+            if not target.exists() or target.read_text() != content:
+                stale.append(path)
+                continue
+        else:
+            target.write_text(content)
+        print(f"{'checked' if args.check else 'wrote'} {path}")
+    if stale:
+        sys.exit("stale: " + ", ".join(stale))
 
 if __name__ == "__main__":
     main()

@@ -1513,6 +1513,43 @@ D135–D160 tree (commit `6a5b985` holds the first part of this continuation).
   remains open. IMPLEMENTED stays 7; Task 12 untouched.
 
 
+### Task 11 session record (2026-10-31, branch `m8b-corpus-runner`, HEAD d407121 before this record)
+
+- Still `[PROGRESS]`. Task 12 has **not** been started: it depends on Task 11.
+- `exact_math_against_glibc` fails at HEAD and at the parent 6a5b985 (round-down
+  `remainderf` of subnormals: glibc returns -0, DUT +0). Glibc comparisons are
+  diagnostics under this task, so this is recorded here and is not a Task 11 gate.
+- No-probes `math_reference` run (release, `analytic_complex_mathematical_acceptance`
+  and the three `development_probe` tests skipped): 22 passed, 1 failed
+  (`exact_math_against_glibc`), 1 ignored (`independent_bessel_orders`, in progress
+  by design), 4 filtered; 3286 s.
+- Development probes (both fail at parent and HEAD, same 40 inputs in the development
+  probe): all failures are on complex `cpow`/`clog`/`catan`/`catanh` (function index 18 is
+  Pow). Two causes:
+  1. Reference side: the installed MPC is 1.3.1, which does not raise divide-by-zero
+     at the poles of `mpc_log`, `mpc_log10`, `mpc_atan`, `mpc_atanh` and `mpc_pow`
+     with a zero base. D155 assumes MPC 1.4.1. This accounts for the 464 effect and
+     408 semantic failures. Not fixed; needs an MPC 1.4.1 decision or a policy change.
+  2. DUT: sign of a zero imaginary part in `cpow` for a positive real base and real
+     exponent with `round-down` (36 class failures, all in the boundary probe). The
+     DUT already follows MPC's rule when the base magnitude is 1 (`complex_analytic.rs`
+     around line 315); extending it to every positive finite nonzero base is the
+     proposed fix. Not applied.
+- Full analytic acceptance and the `math_analytic_replay.h` regeneration were started
+  but had not finished at the time of this record. Expected to fail on cause 1 above.
+  The regeneration writes the header only after the certified gate passes, so the
+  stale-header question stays open.
+- `tools/math/analytic_constants.py`: `--check` now compares without writing and exits 1
+  on a mismatch; output is rustfmt-formatted, so a normal run leaves the tree clean.
+  Verified: `--check` exits 0 on the committed tree; a perturbed scratch copy exits 1;
+  `math_generation_outputs_are_fresh` passes.
+- llvm-mingw 20261006 is not installed: GitHub access to `mstorsjo/llvm-mingw` was
+  refused for this session. Guest DLL builds and `math_complex` conformance are not run.
+
+Remaining prerequisites: MPC 1.4.1 (or a decided policy change) for the pole
+checks; the `cpow` sign fix; llvm-mingw access; guest DLL and `math_complex`
+conformance; full `cargo xtask ci`; the acceptance result.
+
 ## Task 12 [TODO] — Add vcruntime140 memory and SEH exports
 
 **Dependencies:** Task 11. **Primary files:** new `guest-dlls/vcruntime140/`,
