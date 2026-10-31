@@ -1534,7 +1534,12 @@ D135–D160 tree (commit `6a5b985` holds the first part of this continuation).
      exponent with `round-down` (36 class failures, all in the boundary probe). The
      DUT already follows MPC's rule when the base magnitude is 1 (`complex_analytic.rs`
      around line 315); extending it to every positive finite nonzero base is the
-     proposed fix. Not applied.
+     fix, now applied (commit 2acb890): the rule covers any finite nonzero positive real
+     base with a zero imaginary part, and any base when the exponent's imaginary part is
+     zero. Boundary probe after the fix: class failures 36 to 0, worst ULP 1, bound
+     failures 0; effect (464) and semantic (408) counts unchanged, as they come from
+     cause 1. Whether Windows returns -0 here is not yet checked against primary
+     documentation; glibc returns +0.
 - Full analytic acceptance and the `math_analytic_replay.h` regeneration were started
   but had not finished at the time of this record. Expected to fail on cause 1 above.
   The regeneration writes the header only after the certified gate passes, so the
