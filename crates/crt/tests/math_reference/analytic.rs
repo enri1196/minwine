@@ -553,11 +553,11 @@ fn analytic_complex_mathematical_acceptance() {
                         // Guest ABI replay: every 64th tuple of each random stream and every 16th boundary tuple.
                         let stream_index = if index < raw_count { index } else { index - raw_count };
                         if if index >= raw_count + COUNT {
-                            (index - raw_count - COUNT) % 16 == 0
+                            (index - raw_count - COUNT).is_multiple_of(16)
                         } else {
                             stream_index % 64 == 0
                         } {
-                            let old = if replay_count % 2 != 0 { 4 } else { 0 };
+                            let old = if !replay_count.is_multiple_of(2) { 4 } else { 0 };
                             for value in [got.bits, got.extra, u64::from(got.flags | old)] {
                                 hash = (hash ^ value).wrapping_mul(0x100_0000_01b3);
                             }
