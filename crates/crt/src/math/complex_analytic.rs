@@ -312,7 +312,9 @@ fn finite<const N: usize>(
         }
     }
     if fun == ComplexFunction::Pow
-        && f.magnitude(a[0]) == ((f.bias() as u64) << f.fraction())
+        && f.magnitude(a[0]) != 0
+        && f.magnitude(a[0]) < f.infinity()
+        && (f.magnitude(a[0]) == ((f.bias() as u64) << f.fraction()) || f.magnitude(b[1]) == 0)
         && !f.negative(a[0])
         && f.magnitude(a[1]) == 0
         && result.1.is_zero()
