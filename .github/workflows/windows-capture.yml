@@ -2,15 +2,29 @@ name: windows-capture
 
 # Actual-Windows evidence capture (M8b Task 11, D160/D161). Manual only: it is
 # evidence collection, not a gate, and it never runs on push or pull request.
+#
+# Stage 1 (always): export presence (export_probe.c), machine code at each
+# export (code_dump.c), the installed SDK's own declarations and a dumpbin
+# disassembly of ucrtbase.dll. Stage 1 calls no ucrtbase export.
+# Stage 2 (only when dispatched with stage=2): behaviour capture through
+# public, documented functions whose declarations come from the installed SDK
+# (cpow_probe.c). Private D161 exports have no stage-2 harness yet: one is
+# written only after the stage-1 disassembly has been read and recorded.
 on:
   workflow_dispatch:
+    inputs:
+      stage:
+        description: "1 = no export calls; 2 = also run the documented-function behaviour probes"
+        type: choice
+        options: ["1", "2"]
+        default: "1"
 
 permissions:
   contents: read
 
 jobs:
   export-probe:
-    name: export presence on the runner's Windows
+    name: export presence and code capture on the runner's Windows
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -32,6 +46,8 @@ jobs:
           $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
           if (-not $vs) { throw 'MSVC not found' }
           $vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvars64.bat'
+          # Later steps reuse the environment script path, even if this build fails.
+          "VCVARS=$vcvars" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
           # Record the compiler identity, then build with warnings as errors.
           cmd /c "`"$vcvars`" >nul 2>&1 && cl 2>&1 | findstr /i Version > capture\cl-version.txt"
           cmd /c "`"$vcvars`" >nul 2>&1 && cl /nologo /W4 /WX /O2 tools\windows-capture\export_probe.c /link version.lib /OUT:capture\export_probe.exe"
@@ -47,10 +63,121 @@ jobs:
           if (Test-Path capture\deferred-exports.tsv) { Get-Content capture\deferred-exports.tsv }
           if ($probeExit -ne 0) { throw "probe failed: $probeExit" }
 
+      # Runs even if the export probe failed, so one failure does not hide the other capture.
+      - name: Build and run the code dump
+        if: ${{ !cancelled() && env.VCVARS != '' }}
+        shell: pwsh
+        run: |
+          cmd /c "`"$env:VCVARS`" >nul 2>&1 && cl /nologo /W4 /WX /O2 tools\windows-capture\code_dump.c /link version.lib /OUT:capture\code_dump.exe"
+          if ($LASTEXITCODE -ne 0) { throw "cl failed for code_dump: $LASTEXITCODE" }
+          # Machine code bytes at each export, read later to establish signatures. Nothing is called.
+          $failed = @()
+          foreach ($pair in @(@('deferred-exports.txt', 'code-dump.txt'), @('public-exports.txt', 'code-dump-public.txt'))) {
+            & capture\code_dump.exe (Join-Path tools\windows-capture $pair[0]) (Join-Path capture $pair[1])
+            $dumpExit = $LASTEXITCODE
+            $dumpOut = Join-Path capture $pair[1]
+            if (Test-Path $dumpOut) { Select-String -Path $dumpOut -Pattern '^#' | ForEach-Object { $_.Line } }
+            if ($dumpExit -ne 0) { $failed += "$($pair[0]) exit $dumpExit" }
+          }
+          if ($failed.Count -gt 0) { throw "code dump failed: $($failed -join ', ')" }
+
+      # Microsoft's own declarations from the SDK this runner compiles against, and the
+      # DLL's export table, headers and disassembly. Reads files only; nothing is called.
+      - name: Capture SDK declarations and dumpbin output
+        if: ${{ !cancelled() && env.VCVARS != '' }}
+        shell: pwsh
+        run: |
+          $vars = @{}
+          cmd /c "`"$env:VCVARS`" >nul 2>&1 && set" | ForEach-Object {
+            if ($_ -match '^([^=]+)=(.*)$') { $vars[$Matches[1]] = $Matches[2] }
+          }
+          $ucrtInclude = Join-Path $vars['UniversalCRTSdkDir'] ("Include\" + $vars['UCRTVersion'] + "\ucrt")
+          $vcInclude = Join-Path $vars['VCToolsInstallDir'] 'include'
+          $out = 'capture\sdk-declarations.txt'
+          "# UCRTVersion=$($vars['UCRTVersion'])" | Out-File -Encoding utf8 $out
+          "# ucrt include=$ucrtInclude" | Out-File -Append -Encoding utf8 $out
+          "# vc include=$vcInclude" | Out-File -Append -Encoding utf8 $out
+          if (-not (Test-Path $ucrtInclude)) { throw "UCRT include directory not found: $ucrtInclude" }
+          $names = foreach ($list in 'deferred-exports.txt', 'public-exports.txt') {
+            Get-Content (Join-Path tools\windows-capture $list) |
+              Where-Object { $_ -and -not $_.StartsWith('#') } |
+              ForEach-Object { ($_ -split "`t")[1] }
+          }
+          $names = $names | Sort-Object -Unique
+          $alternation = ($names | ForEach-Object { [regex]::Escape($_) }) -join '|'
+          # Declarations/uses of each listed name, plus the complex and fpieee types they take.
+          $pattern = "(?<![A-Za-z0-9_])($alternation)\s*\(|_C_double_complex|_C_float_complex|_FpieeFltHandlerType|_FPIEEE_RECORD\b"
+          $headers = @(Get-ChildItem $ucrtInclude -Filter *.h -File)
+          if (Test-Path $vcInclude) { $headers += Get-ChildItem $vcInclude -Filter *.h -File }
+          $found = @{}
+          $hits = $headers | Select-String -Pattern $pattern -Context 2, 6 -CaseSensitive
+          foreach ($hit in $hits) {
+            foreach ($m in [regex]::Matches($hit.Line, $pattern)) { if ($m.Groups[1].Success) { $found[$m.Groups[1].Value] = $true } }
+          }
+          foreach ($file in ($hits | ForEach-Object { $_.Path } | Sort-Object -Unique)) {
+            "#header`t$file`tsha256=$((Get-FileHash -Algorithm SHA256 $file).Hash)" | Out-File -Append -Encoding utf8 $out
+          }
+          foreach ($hit in $hits) {
+            "@@ $($hit.Path):$($hit.LineNumber)" | Out-File -Append -Encoding utf8 $out
+            $hit.Context.PreContext | ForEach-Object { "  $_" } | Out-File -Append -Encoding utf8 $out
+            "> $($hit.Line)" | Out-File -Append -Encoding utf8 $out
+            $hit.Context.PostContext | ForEach-Object { "  $_" } | Out-File -Append -Encoding utf8 $out
+          }
+          # A name with no line in any header has no Microsoft declaration on this SDK.
+          foreach ($name in $names) {
+            if (-not $found.ContainsKey($name)) { "#undeclared`t$name" | Out-File -Append -Encoding utf8 $out }
+          }
+          Select-String -Path $out -Pattern '^#' | ForEach-Object { $_.Line }
+
+          $ucrt = Join-Path $env:SystemRoot 'System32\ucrtbase.dll'
+          $failed = @()
+          foreach ($kind in @(@('exports', 'ucrtbase-exports.txt'), @('headers', 'ucrtbase-headers.txt'), @('disasm', 'ucrtbase-disasm.txt'))) {
+            cmd /c "`"$env:VCVARS`" >nul 2>&1 && dumpbin /nologo /$($kind[0]) /out:capture\$($kind[1]) `"$ucrt`""
+            if ($LASTEXITCODE -ne 0) { $failed += "dumpbin /$($kind[0]) exit $LASTEXITCODE" }
+          }
+          Get-ChildItem capture\ucrtbase-*.txt | Format-Table Name, Length
+          if ($failed.Count -gt 0) { throw ($failed -join ', ') }
+
       - name: Retain the capture
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: windows-capture-${{ github.run_id }}
           path: capture/
+          if-no-files-found: warn
+
+  documented-behaviour:
+    name: stage 2, documented-function behaviour (cpow)
+    if: ${{ inputs.stage == '2' }}
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the cpow probe with MSVC against the installed SDK
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path capture2 | Out-Null
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw 'MSVC not found' }
+          $vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvars64.bat'
+          cmd /c "`"$vcvars`" >nul 2>&1 && cl 2>&1 | findstr /i Version > capture2\cl-version.txt"
+          # /MD: cpow must be the ucrtbase.dll export, not a static copy.
+          cmd /c "`"$vcvars`" >nul 2>&1 && cl /nologo /W4 /WX /O2 /MD tools\windows-capture\cpow_probe.c /link version.lib /OUT:capture2\cpow_probe.exe"
+          if ($LASTEXITCODE -ne 0) { throw "cl failed for cpow_probe: $LASTEXITCODE" }
+
+      - name: Run the cpow probe
+        shell: pwsh
+        run: |
+          & capture2\cpow_probe.exe capture2\cpow-boundary.txt
+          $probeExit = $LASTEXITCODE
+          if (Test-Path capture2\cpow-boundary.txt) { Select-String -Path capture2\cpow-boundary.txt -Pattern '^#' | ForEach-Object { $_.Line } }
+          if ($probeExit -ne 0) { throw "cpow probe failed: $probeExit" }
+
+      - name: Retain the stage-2 capture
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-capture-stage2-${{ github.run_id }}
+          path: capture2/
           if-no-files-found: warn

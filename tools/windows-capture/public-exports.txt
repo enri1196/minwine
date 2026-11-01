@@ -1,0 +1,95 @@
+# Retained (D122) exports whose project record keeps an actual-Windows
+# evidence gap open, ucrtbase.dll. Format: dll<TAB>name, same as
+# deferred-exports.txt. Stage 1 records only code bytes and header
+# declarations for these; no listed function is called by code_dump.c.
+#
+# D155/D139/D148: analytic complex results, signed-zero choices, errno and
+# handler effects (cpow's zero-imaginary sign rule is Q3).
+ucrtbase.dll	cpow
+ucrtbase.dll	cpowf
+ucrtbase.dll	clog
+ucrtbase.dll	clogf
+ucrtbase.dll	clog10
+ucrtbase.dll	clog10f
+ucrtbase.dll	catan
+ucrtbase.dll	catanf
+ucrtbase.dll	catanh
+ucrtbase.dll	catanhf
+ucrtbase.dll	csqrt
+ucrtbase.dll	csqrtf
+ucrtbase.dll	_cabs
+ucrtbase.dll	_o__cabs
+# D131: aggregate construction used to build cpow inputs.
+ucrtbase.dll	_Cbuild
+ucrtbase.dll	_FCbuild
+ucrtbase.dll	creal
+ucrtbase.dll	cimag
+# D135/D145/D160: control/status, scalar fenv and fenv object encoding.
+ucrtbase.dll	fegetround
+ucrtbase.dll	fesetround
+ucrtbase.dll	feclearexcept
+ucrtbase.dll	fetestexcept
+ucrtbase.dll	fegetenv
+ucrtbase.dll	fesetenv
+ucrtbase.dll	feholdexcept
+ucrtbase.dll	fegetexceptflag
+ucrtbase.dll	fesetexceptflag
+ucrtbase.dll	_control87
+ucrtbase.dll	_controlfp
+ucrtbase.dll	_controlfp_s
+ucrtbase.dll	_o__controlfp_s
+ucrtbase.dll	_statusfp
+ucrtbase.dll	_clearfp
+ucrtbase.dll	_fpreset
+ucrtbase.dll	_set_controlfp
+ucrtbase.dll	__fpe_flt_rounds
+ucrtbase.dll	_o___fpe_flt_rounds
+ucrtbase.dll	_get_FMA3_enable
+ucrtbase.dll	_set_FMA3_enable
+# D149/D154: error code cell and math-error handler registration.
+ucrtbase.dll	__fpecode
+ucrtbase.dll	__setusermatherr
+# D149/D151/D152/D153/D156/D157/D158: documented primitives with open
+# Windows mutation, flag, sNaN/DAZ, handler or encoding gaps, and their
+# D154 OS-mode twins.
+ucrtbase.dll	_dclass
+ucrtbase.dll	_fdclass
+ucrtbase.dll	_ldclass
+ucrtbase.dll	_dtest
+ucrtbase.dll	_fdtest
+ucrtbase.dll	_ldtest
+ucrtbase.dll	_dsign
+ucrtbase.dll	_fdsign
+ucrtbase.dll	_ldsign
+ucrtbase.dll	_o__dsign
+ucrtbase.dll	_o__fdsign
+ucrtbase.dll	_o__ldsign
+ucrtbase.dll	_dpcomp
+ucrtbase.dll	_fdpcomp
+ucrtbase.dll	_ldpcomp
+ucrtbase.dll	_d_int
+ucrtbase.dll	_fd_int
+ucrtbase.dll	_ld_int
+ucrtbase.dll	_o__d_int
+ucrtbase.dll	_o__fd_int
+ucrtbase.dll	_o__ld_int
+ucrtbase.dll	_dscale
+ucrtbase.dll	_fdscale
+ucrtbase.dll	_ldscale
+ucrtbase.dll	_o__dscale
+ucrtbase.dll	_o__fdscale
+ucrtbase.dll	_o__ldscale
+ucrtbase.dll	_dunscale
+ucrtbase.dll	_fdunscale
+ucrtbase.dll	_ldunscale
+ucrtbase.dll	_o__dunscale
+ucrtbase.dll	_o__ldunscale
+ucrtbase.dll	_dpoly
+ucrtbase.dll	_fdpoly
+ucrtbase.dll	_ldpoly
+ucrtbase.dll	_dlog
+ucrtbase.dll	_fdlog
+ucrtbase.dll	_ldlog
+ucrtbase.dll	_dsin
+ucrtbase.dll	_fdsin
+ucrtbase.dll	_ldsin
