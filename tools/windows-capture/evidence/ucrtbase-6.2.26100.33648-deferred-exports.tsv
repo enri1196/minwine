@@ -1,0 +1,15 @@
+# export_probe: existence and RVA only; no exported function is called
+#os	major=10	minor=0	build=26100	platform=2
+#file	C:\Windows\system32\ucrtbase.dll	version=6.2.26100.33648
+ucrtbase.dll	_dexp	present	0xe7510	0
+ucrtbase.dll	_fdexp	present	0xe7980	0
+ucrtbase.dll	_ldexp	present	0xcb580	0
+ucrtbase.dll	_o__fdexp	present	0xba060	0
+ucrtbase.dll	_o__ldexp	present	0xbb3c0	0
+ucrtbase.dll	_dnorm	present	0x29a20	0
+ucrtbase.dll	_fdnorm	present	0x2aeb0	0
+ucrtbase.dll	_o__dnorm	present	0xb9d50	0
+ucrtbase.dll	_fpieee_flt	present	0xdf4d0	0
+ucrtbase.dll	_except1	present	0x25460	0
+ucrtbase.dll	_o__except1	present	0xb9ea0	0
+# summary: probed=11	failed loads or malformed lines=0
