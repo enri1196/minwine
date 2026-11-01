@@ -1,0 +1,56 @@
+name: windows-capture
+
+# Actual-Windows evidence capture (M8b Task 11, D160/D161). Manual only: it is
+# evidence collection, not a gate, and it never runs on push or pull request.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  export-probe:
+    name: export presence on the runner's Windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Record the environment
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path capture | Out-Null
+          $info = Get-ComputerInfo | Select-Object OsName, OsVersion, OsBuildNumber, WindowsProductName
+          $info | Format-List | Out-File capture/environment.txt
+          $ucrt = Join-Path $env:SystemRoot 'System32\ucrtbase.dll'
+          Get-FileHash -Algorithm SHA256 $ucrt | Out-File -Append capture/environment.txt
+          (Get-Item $ucrt).VersionInfo | Format-List FileName, FileVersion, ProductVersion | Out-File -Append capture/environment.txt
+
+      - name: Build the probe with MSVC
+        shell: pwsh
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw 'MSVC not found' }
+          $vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvars64.bat'
+          # Record the compiler identity, then build with warnings as errors.
+          cmd /c "`"$vcvars`" >nul 2>&1 && cl 2>&1 | findstr /i Version > capture\cl-version.txt"
+          cmd /c "`"$vcvars`" >nul 2>&1 && cl /nologo /W4 /WX /O2 tools\windows-capture\export_probe.c /link version.lib /OUT:capture\export_probe.exe"
+          if ($LASTEXITCODE -ne 0) { throw "cl failed: $LASTEXITCODE" }
+
+      - name: Run the export probe
+        shell: pwsh
+        run: |
+          # Existence and RVA only; the probe never calls an exported function.
+          & capture\export_probe.exe tools\windows-capture\deferred-exports.txt capture\deferred-exports.tsv
+          $probeExit = $LASTEXITCODE
+          # Show the TSV in the log even when the probe reports a failed load or malformed input.
+          if (Test-Path capture\deferred-exports.tsv) { Get-Content capture\deferred-exports.tsv }
+          if ($probeExit -ne 0) { throw "probe failed: $probeExit" }
+
+      - name: Retain the capture
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-capture-${{ github.run_id }}
+          path: capture/
+          if-no-files-found: warn

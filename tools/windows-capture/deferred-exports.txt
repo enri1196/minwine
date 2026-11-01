@@ -1,0 +1,13 @@
+# D161 deferred private and compiler-support exports (M8b Task 11), ucrtbase.dll.
+# Format: dll<TAB>name. Existence and RVA only; the probe never calls them.
+ucrtbase.dll	_dexp
+ucrtbase.dll	_fdexp
+ucrtbase.dll	_ldexp
+ucrtbase.dll	_o__fdexp
+ucrtbase.dll	_o__ldexp
+ucrtbase.dll	_dnorm
+ucrtbase.dll	_fdnorm
+ucrtbase.dll	_o__dnorm
+ucrtbase.dll	_fpieee_flt
+ucrtbase.dll	_except1
+ucrtbase.dll	_o__except1
