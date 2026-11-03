@@ -152,6 +152,163 @@ fn boundary_component(
     )
 }
 
+/// The fractional position of a finite nonzero value: an integer's parity, or
+/// the integer part of an exact half-integer. `None` for any other fraction.
+fn integral_class(f: Format, bits: u64) -> Option<(bool, bool)> {
+    let magnitude = f.magnitude(bits);
+    let exponent = (magnitude >> f.fraction()) as i32 - f.bias();
+    if magnitude >> f.fraction() == 0 || exponent < -1 {
+        return None;
+    }
+    let mantissa = (magnitude & f.fraction_mask()) | (1 << f.fraction());
+    let fractional = f.fraction() as i32 - exponent;
+    if fractional <= 0 {
+        return Some((false, fractional == 0 && mantissa & 1 != 0));
+    }
+    let fractional = fractional as u32;
+    let below = mantissa & ((1 << fractional) - 1);
+    let odd = fractional < 64 && (mantissa >> fractional) & 1 != 0;
+    if below == 0 {
+        Some((false, odd))
+    } else if below == 1 << (fractional - 1) {
+        Some((true, odd))
+    } else {
+        None
+    }
+}
+
+// Digits of the wide working precision trusted to hold an exact power.
+const POWER_DIGITS: i32 = 2500;
+
+/// Digits from the top of the larger component to the lowest set bit of either.
+fn bit_span(f: Format, a: [u64; 2]) -> i32 {
+    let position = |bits: u64| (f.magnitude(bits) >> f.fraction()).max(1) as i32 - f.bias();
+    let lowest = |bits: u64| {
+        let magnitude = f.magnitude(bits);
+        let explicit = if magnitude >> f.fraction() == 0 {
+            magnitude
+        } else {
+            (magnitude & f.fraction_mask()) | (1 << f.fraction())
+        };
+        position(bits) - f.fraction() as i32 + explicit.trailing_zeros() as i32
+    };
+    let nonzero = a.into_iter().filter(|&bits| f.magnitude(bits) != 0);
+    let top = nonzero.clone().map(position).max().unwrap_or(0);
+    let bottom = nonzero.map(lowest).min().unwrap_or(0);
+    top - bottom + 1
+}
+
+/// IEEE sum of two signed values: only two negative zeros sum to a negative zero.
+fn signed_sum<const N: usize>(p: High<N>, q: High<N>) -> High<N> {
+    let sum = p.add(q);
+    if sum.is_zero() { High::ZERO.with_sign(p.is_zero() && q.is_zero() && p.negative && q.negative) } else { sum }
+}
+
+fn signed_product<const N: usize>(a: Complex<N>, b: Complex<N>) -> Complex<N> {
+    Complex(signed_sum(a.0.mul(b.0), a.1.mul(b.1).negate()), signed_sum(a.0.mul(b.1), a.1.mul(b.0)))
+}
+
+/// A nonzero integer exponent evaluated by repeated multiplication: small
+/// enough to stay accurate, or any exponent whose exact power fits the digits.
+fn small_integer(f: Format, a: [u64; 2], bits: u64) -> Option<i32> {
+    let magnitude = f.magnitude(bits);
+    let exponent = (magnitude >> f.fraction()) as i32 - f.bias();
+    if magnitude >> f.fraction() == 0 || !(0..12).contains(&exponent) {
+        return None;
+    }
+    let mantissa = (magnitude & f.fraction_mask()) | (1 << f.fraction());
+    let fractional = f.fraction() as i32 - exponent;
+    if fractional < 0 || mantissa & ((1u64 << fractional) - 1) != 0 {
+        return None;
+    }
+    let count = (mantissa >> fractional) as i32;
+    (count <= 48 || bit_span(f, a).saturating_mul(count) <= POWER_DIGITS).then_some(if f.negative(bits) {
+        -count
+    } else {
+        count
+    })
+}
+
+fn perfect_square(f: Format, magnitude: u64) -> bool {
+    let biased = magnitude >> f.fraction();
+    let explicit = if biased == 0 { magnitude } else { (magnitude & f.fraction_mask()) | (1 << f.fraction()) };
+    let shift = explicit.trailing_zeros();
+    let odd = explicit >> shift;
+    let scale = biased.max(1) as i32 - f.bias() - f.fraction() as i32 + shift as i32;
+    let (mut root, mut next) = (odd, odd.div_ceil(2));
+    while next < root {
+        root = next;
+        next = (root + odd / root) / 2;
+    }
+    scale % 2 == 0 && root * root == odd
+}
+
+/// D162: a nonzero real base with a nonzero real exponent has a real or (for a
+/// negative base and half-integer exponent) imaginary result. The magnitude is
+/// the certified scalar power, keeping exact and tiny results exact. Any other
+/// fraction with a negative base returns `None` for the general phase path.
+fn real_power(f: Format, a: [u64; 2], b: [u64; 2], mode: Rounding) -> Option<(Outcome, Outcome)> {
+    let one = (f.bias() as u64) << f.fraction();
+    let magnitude = f.magnitude(a[0]);
+    let class = if f.negative(a[0]) { Some(integral_class(f, b[0])?) } else { None };
+    let result_negative = match class {
+        Some((false, odd)) => odd,
+        Some((true, odd)) => odd ^ f.negative(b[0]) ^ f.negative(a[1]),
+        None => false,
+    };
+    let rounding = match mode {
+        Rounding::Down if result_negative => Rounding::Up,
+        Rounding::Up if result_negative => Rounding::Down,
+        other => other,
+    };
+    let mut value = elementary::elementary(f, Function::Pow, magnitude, b[0], rounding);
+    if result_negative {
+        value.bits |= f.sign();
+    }
+    if let Some((true, odd)) = class {
+        return Some((Outcome::exact(if odd && perfect_square(f, magnitude) { f.sign() } else { 0 }), value));
+    }
+    // The phase is Re(Log x)*Im(y) + Im(Log x)*Re(y) with both terms signed zeros.
+    let below_one = magnitude < one;
+    let scaled = (magnitude != one).then(|| {
+        let logarithm = complex_precision::logarithm(High::<6>::from_wide(Wide::from_bits(f, magnitude)));
+        logarithm.mul(High::from_wide(Wide::from_bits(f, b[0]))).abs()
+    });
+    let extreme = scaled.is_some_and(|value| value.cmp_abs(High::integer(EXTREME_GROWTH)).is_gt());
+    let modulus_term = below_one ^ f.negative(b[1]);
+    let negative = if extreme {
+        false
+    } else {
+        match (class, magnitude == one) {
+            (Some(_), true) => true,
+            (Some((_, odd)), false) => modulus_term ^ odd,
+            (None, true) => (f.negative(b[0]) ^ f.negative(a[1])) || mode == Rounding::Down,
+            (None, false) => modulus_term && (f.negative(b[0]) ^ f.negative(a[1])),
+        }
+    };
+    Some((value, Outcome::exact(if negative { f.sign() } else { 0 })))
+}
+
+/// D162: the zero sign of z^(+-0 +- i0) for a finite base, from the comparison
+/// of the exact |z|^2 with one.
+fn zero_exponent_sign(f: Format, a: [u64; 2], b: [u64; 2], mode: Rounding) -> bool {
+    if f.magnitude(a[0]) == 0 && f.magnitude(a[1]) == 0 {
+        return false;
+    }
+    let h = |bits| High::<40>::from_wide(Wide::from_bits(f, bits));
+    let (x, y) = (h(f.magnitude(a[0])), h(f.magnitude(a[1])));
+    let order = x.mul(x).add(y.mul(y)).cmp_abs(High::one());
+    let selected = match order {
+        Ordering::Less => !f.negative(b[1]),
+        Ordering::Equal => f.negative(a[1]) != f.negative(b[0]),
+        Ordering::Greater => f.negative(b[1]),
+    };
+    selected || mode == Rounding::Down
+}
+
+// The certified reference's extreme-power certificate starts above this growth.
+const EXTREME_GROWTH: i32 = 32768;
+
 fn finite<const N: usize>(
     f: Format,
     fun: ComplexFunction,
@@ -187,6 +344,7 @@ fn finite<const N: usize>(
         let (s, c) = native_sincos::<N>(f, phase, false);
         (Complex(sh.mul(c), ch.mul(s)), Complex(ch.mul(c), sh.mul(s)))
     };
+    let mut exact_result = false;
     let mut result = match fun {
         ComplexFunction::Exp => {
             let scale = complex_precision::exponential(z.0);
@@ -256,25 +414,76 @@ fn finite<const N: usize>(
         }
         ComplexFunction::Atan => z.inverse_tangent(),
         ComplexFunction::Pow => {
-            let logarithm = z.log();
             let w = Complex(h(b[0]), h(b[1]));
-            let product = logarithm.mul(w);
-            let one = (f.bias() as u64) << f.fraction();
-            let unit_axis = (f.magnitude(a[0]) == one && f.magnitude(a[1]) == 0)
-                || (f.magnitude(a[1]) == one && f.magnitude(a[0]) == 0);
-            if unit_axis || f.magnitude(b[1]) == 0 && (f.magnitude(a[0]) == 0 || f.magnitude(a[1]) == 0) {
-                let units = if f.magnitude(a[0]) == 0 {
-                    w.0.scale(-1).with_sign(w.0.negative ^ f.negative(a[1]))
-                } else if f.negative(a[0]) {
-                    w.0.with_sign(w.0.negative ^ f.negative(a[1]))
+            let exact_power = if f.magnitude(b[1]) == 0 { small_integer(f, a, b[0]) } else { None };
+            let half = (((f.bias() - 1) as u64) << f.fraction()) == f.magnitude(b[0]) && f.magnitude(b[1]) == 0;
+            let diagonal = f.magnitude(a[0]) == f.magnitude(a[1]);
+            if let Some(count) = exact_power {
+                // Exact while the digits fit, so an exact zero or tiny component
+                // cannot pick up phase noise. Zeros follow signed-zero products.
+                let signed = Complex(z.0.with_sign(f.negative(a[0])), z.1.with_sign(f.negative(a[1])));
+                let mut power = signed;
+                let digits = 31 - count.unsigned_abs().leading_zeros();
+                for bit in (0..digits).rev() {
+                    power = signed_product(power, power);
+                    if count.unsigned_abs() >> bit & 1 != 0 {
+                        power = signed_product(power, signed);
+                    }
+                }
+                exact_result = bit_span(f, a).saturating_mul(count.abs()) <= POWER_DIGITS;
+                if count < 0 {
+                    let norm = power.0.mul(power.0).add(power.1.mul(power.1));
+                    let binary = norm.limbs[N - 1] == 1 << 63 && norm.limbs[..N - 1].iter().all(|&word| word == 0);
+                    exact_result &= binary;
+                    let inverse = Complex(High::one(), High::ZERO).div(power);
+                    Complex(
+                        if inverse.0.is_zero() { High::ZERO.with_sign(power.0.negative) } else { inverse.0 },
+                        if inverse.1.is_zero() {
+                            High::ZERO.with_sign((power.1.negative ^ binary) && (binary || !diagonal))
+                        } else {
+                            inverse.1
+                        },
+                    )
                 } else {
-                    High::ZERO
-                };
-                let (s, c) = complex_precision::sincos_pi(units);
-                let scale = complex_precision::exponential(product.0);
-                Complex(scale.mul(c), scale.mul(s))
+                    power
+                }
+            } else if half {
+                // The principal root has no phase cancellation near the negative axis.
+                let (x, y) = (z.0.abs(), z.1.abs());
+                let radius = x.mul(x).add(y.mul(y)).sqrt();
+                let large = radius.add(x).scale(-1).sqrt();
+                let small = y.div(large.scale(1));
+                let (real, imaginary) = if f.negative(a[0]) { (small, large) } else { (large, small) };
+                let imaginary = imaginary.with_sign(f.negative(a[1]));
+                if f.negative(b[0]) {
+                    Complex(real.div(radius), imaginary.negate().div(radius))
+                } else {
+                    Complex(real, imaginary)
+                }
             } else {
-                product.exp()
+                let logarithm = z.log();
+                let product = logarithm.mul(w);
+                let one = (f.bias() as u64) << f.fraction();
+                let unit_axis = (f.magnitude(a[0]) == one && f.magnitude(a[1]) == 0)
+                    || (f.magnitude(a[1]) == one && f.magnitude(a[0]) == 0);
+                if unit_axis || f.magnitude(b[1]) == 0 && (f.magnitude(a[0]) == 0 || f.magnitude(a[1]) == 0 || diagonal)
+                {
+                    let units = if diagonal {
+                        let quarters = if f.negative(a[0]) { w.0.mul(High::integer(3)) } else { w.0 };
+                        quarters.scale(-2).with_sign(w.0.negative ^ f.negative(a[1]))
+                    } else if f.magnitude(a[0]) == 0 {
+                        w.0.scale(-1).with_sign(w.0.negative ^ f.negative(a[1]))
+                    } else if f.negative(a[0]) {
+                        w.0.with_sign(w.0.negative ^ f.negative(a[1]))
+                    } else {
+                        High::ZERO
+                    };
+                    let (s, c) = complex_precision::sincos_pi(units);
+                    let scale = complex_precision::exponential(product.0);
+                    Complex(scale.mul(c), scale.mul(s))
+                } else {
+                    product.exp()
+                }
             }
         }
         _ => unreachable!("analytic finite dispatch"),
@@ -311,19 +520,41 @@ fn finite<const N: usize>(
             result.1.negative = !f.negative(a[1]);
         }
     }
+    // D162: MPC 1.4.1 selects this zero sign for the exact unit base with a
+    // nonreal exponent; real exponents are decided by `real_power`.
     if fun == ComplexFunction::Pow
-        && f.magnitude(a[0]) != 0
-        && f.magnitude(a[0]) < f.infinity()
-        && (f.magnitude(a[0]) == ((f.bias() as u64) << f.fraction()) || f.magnitude(b[1]) == 0)
+        && f.magnitude(a[0]) == ((f.bias() as u64) << f.fraction())
         && !f.negative(a[0])
         && f.magnitude(a[1]) == 0
         && result.1.is_zero()
     {
         result.1.negative = (f.negative(b[0]) ^ f.negative(a[1])) || mode == Rounding::Down;
     }
+    // D162: -1 and the imaginary unit with a nonreal exponent have the same rule,
+    // until the growth phase*|Im(y)| reaches the certified extreme-power range.
+    let unit = (f.bias() as u64) << f.fraction();
+    let negative_one = f.magnitude(a[0]) == unit && f.negative(a[0]) && f.magnitude(a[1]) == 0;
+    let imaginary_unit = f.magnitude(a[0]) == 0 && f.magnitude(a[1]) == unit;
+    if fun == ComplexFunction::Pow && (negative_one || imaginary_unit) {
+        if f.magnitude(b[1]) != 0 {
+            if result.0.is_zero() {
+                result.0.negative = false;
+            }
+            if result.1.is_zero() {
+                let phase = analytic_constants::constant::<N>(2).scale(if negative_one { 0 } else { -1 });
+                let extreme = h(b[1]).abs().mul(phase).cmp_abs(High::integer(EXTREME_GROWTH)).is_gt();
+                result.1.negative = !extreme && ((f.negative(b[0]) ^ f.negative(a[1])) || mode == Rounding::Down);
+            }
+        } else if imaginary_unit && !exact_result && result.1.is_zero() {
+            // An even exponent too large for an exact power.
+            result.1.negative = !(f.negative(a[0]) ^ f.negative(a[1]) ^ f.negative(b[0]));
+        }
+    }
     let pack = |value: High<N>| {
         if value.is_zero() {
             Outcome::exact(if value.negative { f.sign() } else { 0 })
+        } else if exact_result {
+            value.pack(f, mode)
         } else {
             finish(f, value.pack(f, mode))
         }
@@ -513,16 +744,12 @@ pub(super) fn evaluate(
         if fun == ComplexFunction::Pow {
             let one = (f.bias() as u64) << f.fraction();
             if f.magnitude(b[0]) == 0 && f.magnitude(b[1]) == 0 {
-                return (
-                    Outcome::exact(one),
-                    Outcome::exact(if x == 0 && y == 0 {
-                        0
-                    } else if mode == Rounding::Down || (f.negative(b[0]) ^ f.negative(a[1])) {
-                        f.sign()
-                    } else {
-                        0
-                    }),
-                );
+                let negative = if x < f.infinity() && y < f.infinity() {
+                    zero_exponent_sign(f, a, b, mode)
+                } else {
+                    mode == Rounding::Down || (f.negative(b[0]) ^ f.negative(a[1]))
+                };
+                return (Outcome::exact(one), Outcome::exact(if negative { f.sign() } else { 0 }));
             }
             if x == f.infinity()
                 && y == 0
@@ -626,12 +853,6 @@ pub(super) fn evaluate(
                 );
             }
             if fun == ComplexFunction::Pow {
-                if f.magnitude(b[0]) == 0 && f.magnitude(b[1]) == 0 {
-                    return (
-                        Outcome::exact(one),
-                        Outcome::exact(if x == 0 && y == 0 || mode != Rounding::Down { 0 } else { f.sign() }),
-                    );
-                }
                 if x == 0 && y == 0 {
                     if !f.negative(b[0]) && f.magnitude(b[0]) != 0 {
                         return (
@@ -645,11 +866,18 @@ pub(super) fn evaluate(
                     }
                     let invalid =
                         Outcome::flags(f.infinity() | f.quiet(), super::INVALID | super::DIVZERO, super::Error::Domain);
-                    return if f.magnitude(b[1]) == 0 && f.negative(b[0]) {
+                    return if f.magnitude(b[0]) != 0 && f.negative(b[0]) {
                         (Outcome::flags(f.infinity(), super::DIVZERO | super::INVALID, super::Error::Domain), invalid)
                     } else {
                         (invalid, invalid)
                     };
+                }
+                if y == 0
+                    && f.magnitude(b[1]) == 0
+                    && f.magnitude(b[0]) != 0
+                    && let Some(out) = real_power(f, a, b, mode)
+                {
+                    return out;
                 }
             }
             if x == 0 && y == 0 && matches!(fun, ComplexFunction::Log | ComplexFunction::Log10) {

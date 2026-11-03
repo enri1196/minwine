@@ -79,6 +79,115 @@ fn analytic_boundary_development_probe() {
     assert!(finish_certified_capture());
 }
 
+/// D162: exact and signed-zero cpow operands. The coordinate sweeps above fix
+/// two components, so they never reach a non-unit real base with an exponent
+/// other than 0.5. A real exponent crosses every finite base; a nonreal exponent
+/// crosses the axis bases, whose phase is an exact multiple of pi/2.
+fn analytic_pow_grid(f: Format) -> Vec<[u64; 4]> {
+    let sign = f.sign();
+    let one = f.bias() as u64;
+    let scale = |exponent: u64| exponent << f.fraction();
+    let half = 1 << (f.fraction() - 1);
+    let largest = f.infinity() - 1;
+    let four = scale(one + 2);
+    let magnitudes =
+        [0, scale(one), scale(one + 1), scale(one - 1), scale(one + 1) | half, scale(one) | half, four, 1, largest];
+    let values: Vec<u64> = magnitudes.into_iter().flat_map(|m| [m, sign | m]).collect();
+    let mut grid = Vec::new();
+    for &a in &values {
+        for &b in &values {
+            for &c in &values {
+                for &d in &values {
+                    // MPC 1.4.1 gives this exact zero different signs at native
+                    // and certified precision, so it has no certified sign (D162).
+                    let unstable = c == four
+                        && f.magnitude(d) == 0
+                        && f.magnitude(a) == largest
+                        && f.magnitude(b) == largest
+                        && (a ^ b) & sign != 0;
+                    if !unstable && (f.magnitude(d) == 0 || f.magnitude(a) == 0 || f.magnitude(b) == 0) {
+                        grid.push([a, b, c, d]);
+                    }
+                }
+            }
+        }
+    }
+    grid
+}
+
+/// D162: axis and binary diagonal bases with larger real exponents. A diagonal
+/// base with other digits is left out: past MPC's working precision the sign of
+/// its exact zero is rounding noise that differs between MPC's own precisions.
+fn analytic_pow_phase_set(f: Format) -> Vec<[u64; 4]> {
+    let sign = f.sign();
+    let one = f.bias() as u64;
+    let integer = |value: u64| {
+        let top = 63 - value.leading_zeros() as u64;
+        (one + top) << f.fraction() | ((value ^ (1 << top)) << f.fraction() >> top)
+    };
+    let half = (one + 60) << f.fraction() | (1 << (f.fraction() - 1));
+    let exponents = [5, 6, 7, 8, 12, 16, 20, 24, 48, 49, 50, 51, 52, 64, 65, 66, 67, 100, 1024]
+        .map(integer)
+        .into_iter()
+        .chain([integer(1 << 60), half])
+        .flat_map(|e| [e, sign | e]);
+    let mut set = Vec::new();
+    for exponent in exponents {
+        for (m, diagonal) in
+            [(integer(1), true), (integer(2), true), ((one - 1) << f.fraction(), true), (integer(3), false)]
+        {
+            let axes = [(0, m), (sign, m), (0, sign | m), (sign, sign | m)];
+            let corners = [(m, m), (sign | m, m), (m, sign | m), (sign | m, sign | m)];
+            for (a, b) in axes.into_iter().chain(corners.into_iter().filter(|_| diagonal)) {
+                set.push([a, b, exponent, 0]);
+                set.push([a, b, exponent, sign]);
+            }
+        }
+    }
+    set
+}
+
+#[test]
+fn analytic_pow_grid_probe() {
+    use math::ComplexFunction::Pow;
+    start_certified_capture("analytic", "powgrid");
+    for f in [Format::Binary64, Format::Binary32] {
+        let mut tuples = analytic_pow_grid(f);
+        tuples.extend(analytic_pow_phase_set(f));
+        let workers = std::thread::available_parallelism().map_or(1, |n| n.get());
+        let results: Vec<Vec<[Outcome; 4]>> = std::thread::scope(|scope| {
+            let handles: Vec<_> = tuples
+                .chunks(tuples.len().div_ceil(workers))
+                .map(|chunk| {
+                    scope.spawn(move || {
+                        chunk
+                            .iter()
+                            .map(|a| {
+                                MODES.map(|rounding| {
+                                    math::complex_evaluate(
+                                        f,
+                                        Pow,
+                                        [a[0], a[1]],
+                                        [a[2], a[3]],
+                                        Environment { rounding, ..Environment::NEAREST },
+                                    )
+                                })
+                            })
+                            .collect()
+                    })
+                })
+                .collect();
+            handles.into_iter().map(|handle| handle.join().unwrap()).collect()
+        });
+        for (a, outcomes) in tuples.iter().zip(results.into_iter().flatten()) {
+            for (mode, got) in outcomes.into_iter().enumerate() {
+                capture_analytic(18, f, mode, *a, got);
+            }
+        }
+    }
+    assert!(finish_certified_capture());
+}
+
 #[test]
 fn analytic_raw_development_probe() {
     use math::ComplexFunction::*;

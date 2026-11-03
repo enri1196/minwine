@@ -47,6 +47,7 @@
 #include <windows.h>
 #include <errno.h>
 #include <fenv.h>
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -165,12 +166,72 @@ static void critical(uint64_t out[21], int binary64)
     out[n++] = infinity | 1;
 }
 
+static int call_modes(FILE *out, int binary64, const uint64_t a[4])
+{
+    unsigned m;
+    int failures = 0;
+
+    for (m = 0; m < 4; m++) {
+        uint64_t re = 0, im = 0;
+        int fe, err;
+        unsigned mxcsr;
+
+        if (fesetround(modes[m]) != 0) {
+            fprintf(out, "#error\tfesetround\tmode=%u\n", m);
+            failures++;
+            continue;
+        }
+        if (binary64) {
+            _Dcomplex base, exponent, result;
+            memcpy(&base._Val[0], &a[0], 8);
+            memcpy(&base._Val[1], &a[1], 8);
+            memcpy(&exponent._Val[0], &a[2], 8);
+            memcpy(&exponent._Val[1], &a[3], 8);
+            feclearexcept(FE_ALL_EXCEPT);
+            errno = 0;
+            result = cpow(base, exponent);
+            err = errno;
+            fe = fetestexcept(FE_ALL_EXCEPT);
+            mxcsr = _mm_getcsr();
+            memcpy(&re, &result._Val[0], 8);
+            memcpy(&im, &result._Val[1], 8);
+        } else {
+            _Fcomplex base, exponent, result;
+            uint32_t bits[4], r0, r1;
+            unsigned k;
+            for (k = 0; k < 4; k++) {
+                bits[k] = (uint32_t)a[k];
+            }
+            memcpy(&base._Val[0], &bits[0], 4);
+            memcpy(&base._Val[1], &bits[1], 4);
+            memcpy(&exponent._Val[0], &bits[2], 4);
+            memcpy(&exponent._Val[1], &bits[3], 4);
+            feclearexcept(FE_ALL_EXCEPT);
+            errno = 0;
+            result = cpowf(base, exponent);
+            err = errno;
+            fe = fetestexcept(FE_ALL_EXCEPT);
+            mxcsr = _mm_getcsr();
+            memcpy(&r0, &result._Val[0], 4);
+            memcpy(&r1, &result._Val[1], 4);
+            re = r0;
+            im = r1;
+        }
+        fprintf(out, "pow %d %u %llx %llx %llx %llx %llx %llx %x %d %08x\n",
+                binary64 ? 64 : 32, m, (unsigned long long)a[0],
+                (unsigned long long)a[1], (unsigned long long)a[2],
+                (unsigned long long)a[3], (unsigned long long)re,
+                (unsigned long long)im, (unsigned)fe, err, mxcsr);
+    }
+    return failures;
+}
+
 static int run_format(FILE *out, int binary64)
 {
     uint64_t crit[21];
     const unsigned fraction = binary64 ? 52u : 23u;
     const uint64_t unit = (binary64 ? UINT64_C(1023) : UINT64_C(127)) << fraction;
-    unsigned x, y, c, m;
+    unsigned x, y, c;
     int failures = 0;
 
     critical(crit, binary64);
@@ -184,63 +245,89 @@ static int run_format(FILE *out, int binary64)
                 a[3] = unit - (UINT64_C(2) << fraction);
                 a[c] = crit[x];
                 a[(c + 1) % 4] = crit[y];
-                for (m = 0; m < 4; m++) {
-                    uint64_t re = 0, im = 0;
-                    int fe, err;
-                    unsigned mxcsr;
+                failures += call_modes(out, binary64, a);
+            }
+        }
+    }
+    fesetround(FE_TONEAREST);
+    return failures;
+}
 
-                    if (fesetround(modes[m]) != 0) {
-                        fprintf(out, "#error\tfesetround\tmode=%u\n", m);
-                        failures++;
-                        continue;
-                    }
-                    if (binary64) {
-                        _Dcomplex base, exponent, result;
-                        memcpy(&base._Val[0], &a[0], 8);
-                        memcpy(&base._Val[1], &a[1], 8);
-                        memcpy(&exponent._Val[0], &a[2], 8);
-                        memcpy(&exponent._Val[1], &a[3], 8);
-                        feclearexcept(FE_ALL_EXCEPT);
-                        errno = 0;
-                        result = cpow(base, exponent);
-                        err = errno;
-                        fe = fetestexcept(FE_ALL_EXCEPT);
-                        mxcsr = _mm_getcsr();
-                        memcpy(&re, &result._Val[0], 8);
-                        memcpy(&im, &result._Val[1], 8);
-                    } else {
-                        _Fcomplex base, exponent, result;
-                        uint32_t bits[4], r0, r1;
-                        unsigned k;
-                        for (k = 0; k < 4; k++) {
-                            bits[k] = (uint32_t)a[k];
-                        }
-                        memcpy(&base._Val[0], &bits[0], 4);
-                        memcpy(&base._Val[1], &bits[1], 4);
-                        memcpy(&exponent._Val[0], &bits[2], 4);
-                        memcpy(&exponent._Val[1], &bits[3], 4);
-                        feclearexcept(FE_ALL_EXCEPT);
-                        errno = 0;
-                        result = cpowf(base, exponent);
-                        err = errno;
-                        fe = fetestexcept(FE_ALL_EXCEPT);
-                        mxcsr = _mm_getcsr();
-                        memcpy(&r0, &result._Val[0], 4);
-                        memcpy(&r1, &result._Val[1], 4);
-                        re = r0;
-                        im = r1;
-                    }
-                    fprintf(out, "pow %d %u %llx %llx %llx %llx %llx %llx %x %d %08x\n",
-                            binary64 ? 64 : 32, m, (unsigned long long)a[0],
-                            (unsigned long long)a[1], (unsigned long long)a[2],
-                            (unsigned long long)a[3], (unsigned long long)re,
-                            (unsigned long long)im, (unsigned)fe, err, mxcsr);
+/* The D162 real-exponent grid (analytic_pow_grid in analytic.rs): every
+ * finite base crossed with signed zero, 1, 2, 0.5, 3, 1.5, 4, the least
+ * subnormal and the largest finite exponent, Im(y) = +-0. */
+static int run_grid(FILE *out, int binary64)
+{
+    const unsigned fraction = binary64 ? 52u : 23u;
+    const uint64_t sign = binary64 ? UINT64_C(0x8000000000000000) : UINT64_C(0x80000000);
+    const uint64_t one = binary64 ? UINT64_C(1023) : UINT64_C(127);
+    const uint64_t half = UINT64_C(1) << (fraction - 1u);
+    uint64_t values[18];
+    unsigned i, j, k, l;
+    int failures = 0;
+
+    values[0] = 0;
+    values[1] = one << fraction;
+    values[2] = (one + 1) << fraction;
+    values[3] = (one - 1) << fraction;
+    values[4] = ((one + 1) << fraction) | half;
+    values[5] = (one << fraction) | half;
+    values[6] = (one + 2) << fraction;
+    values[7] = 1;
+    values[8] = (binary64 ? UINT64_C(0x7ff0000000000000) : UINT64_C(0x7f800000)) - 1;
+    for (i = 0; i < 9; i++) {
+        values[9 + i] = sign | values[i];
+    }
+    for (i = 0; i < 18; i++) {
+        for (j = 0; j < 18; j++) {
+            for (k = 0; k < 18; k++) {
+                for (l = 0; l < 2; l++) {
+                    uint64_t a[4];
+                    a[0] = values[i];
+                    a[1] = values[j];
+                    a[2] = values[k];
+                    a[3] = l ? sign : 0;
+                    failures += call_modes(out, binary64, a);
                 }
             }
         }
     }
     fesetround(FE_TONEAREST);
     return failures;
+}
+
+/* D163: the public order functions at both infinities, where D142 keeps +0. */
+static void run_bessel_infinity(FILE *out)
+{
+    static const int orders[] = {-4097, -3, -2, -1, 1, 2, 3, 4097};
+    static const uint64_t infinities[] = {UINT64_C(0x7ff0000000000000), UINT64_C(0xfff0000000000000)};
+    unsigned i, j;
+
+    fprintf(out, "# bessel: function order x_bits result_bits errno fe\n");
+    for (i = 0; i < 2; i++) {
+        for (j = 0; j < sizeof(orders) / sizeof(orders[0]); j++) {
+            uint64_t x_bits = infinities[i], result_bits;
+            double x, result;
+            int observed;
+
+            memcpy(&x, &x_bits, sizeof(x));
+            feclearexcept(FE_ALL_EXCEPT);
+            errno = 0;
+            result = _jn(orders[j], x);
+            observed = errno;
+            memcpy(&result_bits, &result, sizeof(result_bits));
+            fprintf(out, "_jn\t%d\t%016llx\t%016llx\t%d\t%x\n", orders[j], (unsigned long long)x_bits,
+                    (unsigned long long)result_bits, observed, (unsigned)fetestexcept(FE_ALL_EXCEPT));
+            feclearexcept(FE_ALL_EXCEPT);
+            errno = 0;
+            result = _yn(orders[j], x);
+            observed = errno;
+            memcpy(&result_bits, &result, sizeof(result_bits));
+            fprintf(out, "_yn\t%d\t%016llx\t%016llx\t%d\t%x\n", orders[j], (unsigned long long)x_bits,
+                    (unsigned long long)result_bits, observed, (unsigned)fetestexcept(FE_ALL_EXCEPT));
+        }
+    }
+    feclearexcept(FE_ALL_EXCEPT);
 }
 
 int main(int argc, char **argv)
@@ -280,6 +367,9 @@ int main(int argc, char **argv)
     if (failures == 0) {
         failures += run_format(out, 1);
         failures += run_format(out, 0);
+        failures += run_grid(out, 1);
+        failures += run_grid(out, 0);
+        run_bessel_infinity(out);
     } else {
         fprintf(out, "#error\tcpow is not the ucrtbase.dll export; nothing called\n");
     }

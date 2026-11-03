@@ -1555,6 +1555,33 @@ Remaining prerequisites: MPC 1.4.1 (or a decided policy change) for the pole
 checks; the `cpow` sign fix; llvm-mingw access; guest DLL and `math_complex`
 conformance; full `cargo xtask ci`; the acceptance result.
 
+### Task 11 session record (2026-11-01, `master`, HEAD 123f0db before this record): cpow sign revert (D162)
+
+- Still `[PROGRESS]`. The host has MPC 1.4.1. With `2acb890`, the certified boundary probe
+  and the release acceptance (`target/m8b/task11/ci-release-20261101-213510/`) each fail
+  on the same 36 class tuples: `cpow` of a non-unit positive real base with exponent
+  0.5 plus or minus i0 in round-down. In those tuples the DUT returns -0 and MPC 1.4.1
+  returns +0. `2acb890` was tuned against MPC 1.3.1 in another session.
+- Actual Windows (`cpow_probe.c`, ucrtbase 6.2.26100.33648) returns +0 for all 496
+  captured positive-real-base, real-exponent tuples. For the non-unit bases (144 tuples),
+  MPC 1.4.1 agrees with no class differences. For the unit base, MPC 1.4.1 and the DUT
+  return -0 and Windows returns +0 on 144 of 288 tuples. This difference stays open
+  under D162.
+- Fix: the zero-sign rule in `complex_analytic.rs` is back to the exact unit base only
+  (behaviour before `2acb890`). `math_analytic_replay.h` was not regenerated: it was
+  generated from the tree before `2acb890`.
+- Boundary probe: release and debug both pass. Each covers 77,616 tuples with worst
+  1 ULP and 0 bound, class, effect or semantic failures. Release
+  `analytic_development_probe` (2,584 tuples) and `analytic_raw_development_probe`
+  (77,824 tuples) pass with the same zero counts. Release
+  `analytic_complex_mathematical_acceptance` passes: 47,757,008 tuples, worst 1 ULP,
+  0 bound, class, effect or semantic failures, 792 s. The unmodified replay header
+  matches, so the run's stale-header assertion passes. `cargo fmt --check` and the
+  crt clippy run are clean. Logs: `target/m8b/task11/cpow-sign-fix-20261101-221052/`.
+- Open (D162): the unit-base disagreement between MPC and Windows; the untested
+  non-unit sign-product tuples, where MPC 1.4.1 returns -0 and the DUT returns +0; and
+  Windows cpow errno and flags, which are not compared here.
+
 ## Task 12 [TODO] — Add vcruntime140 memory and SEH exports
 
 **Dependencies:** Task 11. **Primary files:** new `guest-dlls/vcruntime140/`,

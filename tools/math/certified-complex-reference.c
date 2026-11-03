@@ -116,7 +116,9 @@ static int extreme_power(unsigned function,mpc_srcptr z,mpc_srcptr w,unsigned pr
     unsigned working;int growth_sign=0,sine_sign=0,cosine_sign=0,done=0;
     int real_axis=mpfr_zero_p(mpc_imagref(z)),imag_axis=mpfr_zero_p(mpc_realref(z));
     int unit_axis=(real_axis&&mpfr_cmpabs_ui(mpc_realref(z),1)==0)||(imag_axis&&mpfr_cmpabs_ui(mpc_imagref(z),1)==0);
-    int pi_phase=(real_axis||imag_axis)&&(unit_axis||mpfr_zero_p(mpc_imagref(w)));
+    // A diagonal base with a real exponent has the exact phase w*(odd)*pi/4.
+    int diagonal=mpfr_cmpabs(mpc_realref(z),mpc_imagref(z))==0&&mpfr_zero_p(mpc_imagref(w));
+    int pi_phase=diagonal||((real_axis||imag_axis)&&(unit_axis||mpfr_zero_p(mpc_imagref(w))));
     for(working=256;working<=16384;working*=2) {
         mpc_set_prec(l,working);mpc_set_prec(u,working);
         mpfr_ptr arrays[]={gl,gu,pl,pu,al,au,bl,bu,sl,su,cl,cu,ss,cc,width,threshold,units};
@@ -131,7 +133,11 @@ static int extreme_power(unsigned function,mpc_srcptr z,mpc_srcptr w,unsigned pr
         else continue;
         if(pi_phase) {
             if(real_axis&&!mpfr_signbit(mpc_realref(z)))mpfr_set_zero(units,0);
-            else {
+            else if(diagonal) {
+                mpfr_mul_ui(units,mpc_realref(w),mpfr_signbit(mpc_realref(z))?3:1,MPFR_RNDN);
+                mpfr_div_2ui(units,units,2,MPFR_RNDN);
+                if(mpfr_signbit(mpc_imagref(z)))mpfr_neg(units,units,MPFR_RNDN);
+            } else {
                 mpfr_set(units,mpc_realref(w),MPFR_RNDN);
                 if(imag_axis)mpfr_div_2ui(units,units,1,MPFR_RNDN);
                 if(mpfr_signbit(mpc_imagref(z)))mpfr_neg(units,units,MPFR_RNDN);
