@@ -4647,3 +4647,718 @@ the math exports, which this task does not touch, and cost about 2 h 20 min
 instead (`target/m8b/task12/gate-nonmath-20261103-191749/`), all exit 0. The
 user confirmed on 2026-11-03 that this replaces the full gate for Task 12, and
 Task 12 is marked `[DONE]` on that basis.
+
+## D165. The Microsoft C++ exception ABI and its runtime contract (M8b Task 13)
+
+Recorded for the user's review on 2026-11-03. This is the separate exception
+entry that D103 asks for. It fixes what Task 14 builds in vcruntime140.dll
+(`_CxxThrowException`, `__CxxFrameHandler3`, the thread state) and in
+vcruntime140_1.dll (`__CxxFrameHandler4`). It implements nothing. D166 covers
+the DLL chain and D167 the fixtures.
+
+**Sources.** Microsoft Learn: "x64 exception handling" (`UNWIND_INFO`, the
+language-specific handler and its data, `DISPATCHER_CONTEXT`, `RtlUnwindEx`),
+"/EH (Exception handling model)", "Mixing C (structured) and C++ exceptions",
+"Unhandled C++ exceptions", "terminate", "noexcept (C++)", "Exception
+specifications (throw, noexcept)", "setjmp" (longjmp unwinds C++ frames under
+MSVC), "_purecall". FH4's design comes from the C++ Team Blog post "Making C++
+Exception Handling Smaller On x64" (2019), which places it in
+vcruntime140_1.dll. The authoritative table layouts are Microsoft's
+`ehdata.h`, `ehdata4_export.h` and `rttidata.h`. They ship with the MSVC
+toolset, which is not on this host. LLVM's emitter (`WinException.cpp`) is an
+independent implementation that Microsoft's runtime accepts, and it names each
+FH3 field in its assembly comments. No Wine code, and no other runtime's code,
+is a source. Every layout below was checked against real binaries with
+`tools/cxxeh/inspect.py` (D167). Parts that no binary on this host exercises
+are marked unverified.
+
+**Common rules.**
+- **Addresses.** Every `p…` and `disp…` table field is a 32-bit RVA. The
+  function's tables (FuncInfo, the maps, handler, action and continuation
+  addresses, and the TypeDescriptor a catch names) are relative to
+  `DISPATCHER_CONTEXT.ImageBase`. The ThrowInfo graph (CatchableTypeArray,
+  CatchableType, their TypeDescriptors, copy constructors and the
+  destructor) is relative to the throwing image's base (exception parameter
+  3). Zero means none. `TypeDescriptor.pVFTable` is an absolute VA and is
+  never read.
+- **Frame offsets.** FH3's `dispCatchObj`, `dispUnwindHelp` and `dispFrame`,
+  and FH4's `dispCatchObj`, `dispFrame` and the object offset of destructor
+  entries, are byte offsets from the frame's `EstablisherFrame`. A probe
+  confirms this: clang's prologue stores -2 at `dispUnwindHelp`, which is
+  `EstablisherFrame + 0x28`.
+- **Checked reads.** An RVA plus the size read must lie inside
+  `SizeOfImage`. A code address must lie in an executable section. A frame
+  offset must lie inside the thread's stack (TEB limits). Guest memory is
+  read only through the DLL's guarded access (D11). Decoding and matching are
+  safe `no_std` Rust in `crates/crt` over a fallible memory trait, unit-tested
+  on the host with mock memory, hostile tables included, as D77 does for
+  unwind data.
+- **Bad input.** Any of the following ends the process with
+  `__fastfail(FAST_FAIL_FATAL_APP_EXIT)`, exit status `0xC0000409` like every
+  fast fail:
+  - a malformed table, an unknown magic, or a state or index out of range;
+  - BBT flags or a reserved bit;
+  - the FH4 forms no authentic binary has shown (below): `isSeparated`, RVA
+    continuations, two continuations, and a catch funclet that returns
+    normally from a handler entry with no continuation;
+  - an FH4 continuation index past the count;
+  - a ThrowInfo marked WinRT (0x10) or /clr pure.
+
+  The handler never continues the search past bad input, because that would
+  silently skip destructors. This is minwine's choice: Windows' behaviour on
+  corrupt tables is undefined.
+
+**FH3** (`__CxxFrameHandler3`, vcruntime140). The handler data is the RVA of a
+FuncInfo:
+
+```text
+FuncInfo (40)        u32 magic (low 29 bits 0x19930520/21/22; top 3 bits BBT, must be 0)
+                     i32 maxState, u32 pUnwindMap, u32 nTryBlocks, u32 pTryBlockMap,
+                     u32 nIPMapEntries, u32 pIPtoStateMap, i32 dispUnwindHelp,
+                     u32 pESTypeList (magic >= ...21), i32 EHFlags (magic ...22, else 0)
+UnwindMapEntry (8)   i32 toState (-1 .. own state - 1), u32 action (0: none)
+TryBlockMapEntry (20) i32 tryLow, tryHigh, catchHigh, nCatches; u32 pHandlerArray
+HandlerType (20)     u32 adjectives, u32 pType (0: catch (...)), i32 dispCatchObj,
+                     u32 addressOfHandler, u32 dispFrame
+IPtoStateMapEntry (8) u32 ip (RVA, ascending), i32 state
+```
+
+- **Flags.** EHFlags: 1 means `/EHs`, 4 means the function is noexcept.
+  Adjectives: 1 const, 2 volatile, 4 unaligned, 8 reference, 0x40 catch
+  (...), 0x80 bad_alloc compatibility. 0x80000000 (/clr) is out of scope.
+- **Try block order.** `[tryLow, catchHigh]` ranges nest or are disjoint. A
+  try block inside another's try body comes earlier in the map. One inside
+  another's catch handler comes later and lies in that block's catch states
+  (`tryHigh + 1 .. catchHigh`).
+- **State.** A frame's state comes from the last IP-to-state entry with
+  `ip <= ControlPc`, and is -1 before the first entry. For a calling frame,
+  `ControlPc` is the return address. Compilers keep that address in the
+  call's state: clang puts a `nop` after a call that ends a state (probe).
+  For a frame whose catch is running, an active catch record replaces the
+  state (below).
+- **Funclets.** Catch handlers and cleanup actions are funclets, each with
+  its own `RUNTIME_FUNCTION` whose handler data names the same FuncInfo. A
+  funclet is called with RDX = the parent's `EstablisherFrame` and RCX = 0.
+  Every catch funclet of clang and of MSVC (glslang) saves RDX and none
+  reads RCX. A catch funclet returns the continuation address in RAX. A
+  frame whose function entry starts at some `addressOfHandler` is that catch
+  funclet. Its parent's `EstablisherFrame` is the u64 at the funclet's
+  `EstablisherFrame + dispFrame`.
+- **Not used.** The runtime neither reads nor writes `dispUnwindHelp`: the
+  catch record replaces it. A nonzero `pESTypeList` is accepted and not
+  enforced, as Learn documents for MSVC's `throw(type)`.
+
+**FH4** (`__CxxFrameHandler4`, vcruntime140_1). The handler data is the RVA of
+a FuncInfo4. A compressed unsigned integer's first byte gives its length in
+its low bits: `xxxxxxx0` is 1 byte, `xxxxxx01` 2, `xxxxx011` 3, `xxxx0111` 4,
+and the value is those bytes read little-endian, shifted right by the length.
+`00001111` is followed by a 4-byte value. RVAs are plain 4-byte fields.
+
+```text
+FuncInfo4      u8 header: 0x01 isCatch, 0x02 isSeparated, 0x04 BBT, 0x08 UnwindMap,
+               0x10 TryBlockMap, 0x20 EHs, 0x40 NoExcept, 0x80 reserved;
+               [BBT] compressed flags; [UnwindMap] u32 pUnwindMap4;
+               [TryBlockMap] u32 pTryBlockMap4; u32 pIPtoStateMap4 (or the separated table);
+               [isCatch] compressed dispFrame
+UnwindMap4     compressed count; per entry compressed (back << 2 | kind);
+               kind 1 DtorWithObj and 2 DtorWithPtrToObj: u32 action, compressed object offset;
+               kind 3 RVA: u32 action; kind 0: nothing
+TryBlockMap4   compressed count; per entry compressed tryLow, tryHigh, catchHigh, u32 pHandlerMap4
+HandlerMap4    compressed count; per entry u8 flags (0x01 adjectives, 0x02 type, 0x04 catch object,
+               0x08 continuations are RVAs, 0x30 continuation count 0 to 2, 0xC0 reserved),
+               [0x01] compressed adjectives, [0x02] u32 pType, [0x04] compressed dispCatchObj,
+               u32 handler, then each continuation (u32 RVA, or compressed offset from the function start)
+IPtoStateMap4  compressed count; per entry compressed IP delta (the first from the part's start),
+               compressed state + 1
+separated      compressed count; per part u32 start RVA, u32 RVA of its IPtoStateMap4
+```
+
+- **States are unwind-map indices.** An entry's `back` counts from its own
+  first byte back to the first byte of the entry it unwinds to. Landing on
+  the map's first byte (its count) means -1.
+- **Actions.** Kind 1 calls the destructor with RCX = `EstablisherFrame +
+  offset`. Kind 2 passes the u64 stored there. Kind 3 calls a cleanup funclet
+  as FH3 does.
+- **Function parts.** Every catch funclet starts its own non-chained
+  `RUNTIME_FUNCTION`. In FH3 (clang and MSVC) that function part names
+  `__CxxFrameHandler3` with the parent's FuncInfo. In FH4, MSVC gives a catch
+  funclet with no exception handling of its own **no language handler**: its
+  `UNWIND_INFO` has flags 0. Only a funclet that has its own try blocks or
+  cleanups names `__CxxFrameHandler4`, with a FuncInfo4 that has `isCatch`
+  and `dispFrame`. MSVC also folds identical catch bodies, so one funclet can
+  serve several handler entries (the same address appears in several entries).
+  An exception raised in a funclet with no handler passes through that frame
+  to the consolidation callback's frame and then to the parent (below).
+- **Continuations.** When a handler entry lists one continuation, its funclet
+  returns index 0 into the list, and the continuation is a byte offset from
+  the function's start. A handler entry with no continuation belongs to a
+  catch that never returns normally (it rethrows). Such a funclet returning
+  normally is a fast fail.
+- **Actions, checked statically in glslang.** A kind 3 action is a cleanup
+  funclet that reads the parent frame from RDX. It is either framed, with its
+  own `.pdata`, or a leaf tail call without it. For kind 2, the frame slot
+  holds a pointer: in a constructor, the slot is the home slot where the
+  prologue saved `this` (`mov [rsp+8], rcx`, frame + 0x30), and the action
+  receives the pointer stored there. Kind 1 passes the object at frame +
+  offset (the fixture's `Obj`, whose action is `??1Obj@@QEAA@XZ`).
+- **Verified**, by decoding with no failure and mutation tests, against:
+  - glslang (MSVC 19.44.35228, 925 function parts);
+  - `cxxeh_fh4.exe` (MSVC 19.51.36260 with `/d2FH4`, 6 FuncInfo4).
+
+  The FH4 image also ran on Windows against Microsoft's vcruntime140_1
+  14.51.36247 with every check `yes`. What is verified:
+  - header bits 0x01, 0x08, 0x10, 0x20 and 0x40;
+  - compressed integers;
+  - unwind kinds 0 to 3 and the back-distance rule;
+  - try maps, including a try block nested in another's try body;
+  - handler flags 0x01 (adjectives), 0x02 (type) and 0x04 (catch object);
+  - zero or one function-relative continuation;
+  - non-separated IP maps;
+  - catch funclets with and without a FuncInfo4 of their own;
+  - folded funclets.
+- **Unsupported.** No authentic binary shows `isSeparated` (0x02), BBT (0x04),
+  RVA continuations (0x08) or two continuations, so the runtime fast-fails on
+  them, and `tools/cxxeh/inspect.py` reports them as failures. If a program
+  ever needs one, it is added with a fixture that shows it. glslang uses none
+  of them.
+
+**The throw** (vcruntime140, both formats). The ThrowInfo graph:
+
+```text
+ThrowInfo (16)       u32 attributes (1 const, 2 volatile, 4 unaligned, 8 pure, 0x10 WinRT),
+                     u32 pmfnUnwind (destructor, RCX = object; 0 if trivial), u32 pForwardCompat,
+                     u32 pCatchableTypeArray
+CatchableTypeArray   i32 count, u32 pCatchableType[count] (the thrown type first, then its bases)
+CatchableType (28)   u32 properties (1 simple, 2 by reference only, 4 has a virtual base,
+                     8 WinRT, 0x10 std::bad_alloc), u32 pType, PMD {i32 mdisp, pdisp, vdisp},
+                     i32 size, u32 copyFunction
+TypeDescriptor       u64 pVFTable, u64 spare, char name[] (".H", ".?AUObj@@", ".PEAUBase@@")
+```
+
+- **The record.** `_CxxThrowException(object, info)` builds the exception
+  record and raises it with ntdll's `RtlRaiseException` (D103's import
+  direction):
+  - code `0xE06D7363`, flags `EXCEPTION_NONCONTINUABLE`;
+  - four parameters: `0x19930520`, the object, the ThrowInfo, and the base
+    of the image that holds it (`RtlPcToFileHeader`).
+
+  Windows raises it through kernelbase's `RaiseException`, so the
+  `ExceptionAddress` differs. It has not been observed on Windows (open).
+- **Rethrow.** `throw;` calls `_CxxThrowException(NULL, NULL)`. That raises
+  the same shape with a null object and ThrowInfo, and the frame handler
+  substitutes the thread's current exception. With no current exception it
+  calls terminate (Learn: "throw with no operand"). The record an SEH filter
+  sees on a rethrow on Windows is not yet captured (open).
+- **Names** are compared as strings. Rust's MSVC panic runtime deliberately
+  uses the undecorated name `rust_panic` (hexyl, b3sum, bat), so no C++
+  type matches a Rust panic.
+
+**Catch matching** (search phase). Frame F in state S searches its try blocks
+in map order, using each one whose `tryLow <= S <= tryHigh`. Within a try
+block it takes the handlers in order, and the first match wins.
+- **C++ exceptions.** An exception is a C++ exception when its code is
+  `0xE06D7363`, it has 4 parameters and parameter 0 is `0x19930520` to
+  `…22`. A handler matches it if it is a `catch (...)`, or if some
+  CatchableType, in array order, meets all of these:
+  - its TypeDescriptor equals the handler's, by pointer or by name;
+  - it is not by-reference-only, or the handler is a reference;
+  - a const, volatile or unaligned throw has a handler with the same
+    qualifier.
+
+  The first CatchableType that matches gives the adjustment. The full rule
+  for adjective 0x80 with property 0x10 (bad_alloc compatibility) is not
+  documented (open). Until a Windows observation exists it matches like an
+  ordinary handler of its type.
+- **Other exceptions** (any other code or magic) are matched only by
+  `catch (...)`, and only in a function without the EHs flag (FH3 EHFlags
+  bit 0, FH4 0x20). Under `/EHs`, `catch (...)` does not catch structured
+  exceptions (Learn "/EH"). Both clang and `/EHsc` set the flag.
+  `_set_se_translator` is out of scope: it is not exported, so it fails
+  closed.
+- **noexcept.** If a noexcept frame (FH3 EHFlags 4, FH4 0x40) has no match,
+  the handler calls terminate from the search phase, before anything is
+  unwound. The C++ standard leaves that order implementation-defined, and
+  Windows' order has not been observed (open). clang instead calls
+  `__std_terminate` from a cleanup.
+
+**Copying and destroying objects.**
+- **The catch object** is at the parent's `EstablisherFrame + dispCatchObj`.
+  The matched CatchableType adjusts the object's address `o` as the MS ABI's
+  PMD rule says: `p = o + mdisp`, then if `pdisp >= 0`, `p += pdisp +
+  *(i32 *)(*(u64 *)(o + pdisp) + vdisp)`. A thrown pointer is adjusted as a
+  value, and null stays null. How the object is stored:
+  - a reference stores `p`;
+  - a pointer stores the adjusted pointer;
+  - a simple type, or one without a copy function, copies `size` bytes;
+  - otherwise the runtime calls `copyFunction(dst, p)`, adding R8 = 1 when
+    the type has a virtual base (the constructor's most-derived flag).
+
+  The copy is made after the frames in between are unwound and before the
+  funclet runs, the order in which the C++ standard initializes a handler's
+  parameter. Whether Microsoft's runtime copies before unwinding has not
+  been observed (open), and an observation wins. The fixture does not assert
+  this order.
+- **Destroying the catch object** is the funclet's own code. The handler
+  entry carries no destructor for it: in clang's output, the by-value copy
+  is destroyed inside the funclet.
+- **The exception object** is destroyed exactly once, with `pmfnUnwind(RCX =
+  object)`. That happens when its catch completes, or when a different
+  exception leaves that catch. A `throw;` does not destroy it: it passes the
+  object on. The object lives in the thrower's stack frame. That memory
+  stays intact until continuation, because the catch funclet runs below the
+  frames being unwound (ntdll, below).
+- **Escapes.** An exception that leaves the copy constructor, or leaves a
+  destructor during unwinding, calls terminate.
+- **`std::exception` data.** `__std_exception_copy(from, to)` copies the
+  message with `malloc` when `_DoFree` is set; otherwise it shares the
+  pointer. `__std_exception_destroy` frees the message when `_DoFree` is set
+  and then sets `{NULL, false}` (the declarations of `vcruntime_exception.h`).
+  The result of an allocation failure is open.
+
+**Cleanup state.** Unwinding frame F from state S to target T follows
+`toState` from S and calls each state's action until it reaches T. T is -1
+for a frame unwound through. For the catching frame, T is the state its try
+block unwinds to, the `toState` of `tryLow`. The new state is recorded before
+each action is called, so a collided unwind resumes after that action and
+never runs it twice. A vcruntime frame calls the actions. Its own handler
+calls terminate when a C++ exception escapes an action, and lets other
+exceptions pass. Unwinds for other reasons get the same treatment: a
+`longjmp`, a caller's `__except`, the exit unwind. They run the frames'
+actions down to -1, as Learn's "setjmp" documents for MSVC.
+
+**Thread state, rethrow, nested exceptions.**
+- **Per-thread state.** vcruntime140 allocates an FLS slot with ntdll's
+  `RtlFlsAlloc` at attach. The block comes from the process heap on first
+  use, and the FLS callback frees it. It holds:
+  - the current exception record and context;
+  - the processing-throw count;
+  - the uncaught-exception count;
+  - the head of the thread's catch-record chain.
+
+  `__current_exception()` and `__current_exception_context()` return the
+  addresses (`void **`) of the first two; the CRT's unhandled-exception
+  filter writes them. vcruntime140_1 reaches this state only through
+  vcruntime140's public exports, as Microsoft's vcruntime140_1 does: it
+  imports `__current_exception` and `__processing_throw`.
+- **Catch records.** The consolidation callback (below) pushes a catch record
+  in its own stack frame before it calls a catch funclet. The record holds:
+  - the parent's `EstablisherFrame` and function;
+  - T, the parent's state while the catch runs;
+  - the exception record;
+  - the previous current exception and context.
+
+  While a record for F is active, F's state for search and unwind is T. So
+  an exception thrown in the catch body is not caught by the same try block
+  ([except.handle]), and F's objects that the first unwind destroyed are not
+  destroyed again. Records nest for a catch inside a catch. A record is
+  popped when its funclet returns or is left by an exception. While a catch
+  runs, the current exception is the one it handles, and the previous one is
+  restored afterwards. So after an exception thrown and caught inside a catch
+  block, a `throw;` rethrows the outer exception (fixture).
+- **Nested exceptions.** An exception raised inside a catch funclet is
+  dispatched normally (D86's `NESTED_CALL`). The walk goes from the funclet
+  to the callback frame, then ntdll's consolidation frame, then F and its
+  callers. An exception raised inside an unwind action calls terminate.
+  Threads are independent: only the terminate handler (ucrtbase) is
+  process-wide.
+
+**Termination.** `terminate()` is ucrtbase's (D104: today `abort`; the
+`set_terminate` handler comes later). It is called when:
+- a noexcept frame would be left by an exception;
+- an exception escapes an unwind action or a catch object's copy
+  constructor;
+- `throw;` runs with no current exception;
+- the compiler-emitted `__std_terminate` is called;
+- no handler exists at all, and the program's unhandled-exception filter is
+  the MSVC startup code's, which recognises `0xE06D7363` and calls terminate
+  (Learn "Unhandled C++ exceptions").
+
+A program without that startup code, such as the fixtures, ends through
+D84's path with exit code `0xE06D7363`. Bad metadata is a fast fail (above).
+
+**Interaction with ntdll** (D77, D78, D86).
+- **Search.** `RtlDispatchException` calls the handler with the record,
+  `EstablisherFrame`, the context and the `DISPATCHER_CONTEXT`. The handler
+  uses its `ControlPc`, `ImageBase`, `FunctionEntry`, `EstablisherFrame`,
+  `HandlerData`, `ContextRecord` and `HistoryTable`. It returns
+  `ExceptionContinueSearch` when the frame has no match, and never returns
+  any other disposition for a C++ exception. On a match it does not return.
+  It calls `RtlUnwindEx` with:
+  - TargetFrame = F's `EstablisherFrame`;
+  - a `STATUS_UNWIND_CONSOLIDATE` record, whose parameter 0 is
+    vcruntime's callback and whose other parameters are private;
+  - the context and the history table.
+- **Unwind.** `RtlUnwindEx` calls each handler with `EXCEPTION_UNWINDING`,
+  adding `EXCEPTION_TARGET_UNWIND` at F. Frames in between unwind to -1, and
+  F unwinds to T. `RtlRestoreContext` then calls the callback. The callback:
+  1. builds the catch object;
+  2. pushes the catch record and calls the funclet;
+  3. pops the record and destroys the exception object;
+  4. returns the continuation, where ntdll resumes with F's context.
+- **Required ntdll change (Task 14).** D86 calls the consolidation callback
+  directly from `RtlRestoreContext`. Windows calls it from a frame whose
+  unwind information restores the target context, so a walk from inside the
+  callback reaches F next. With the direct call, a walk from inside a catch
+  block passes through `RtlRestoreContext`'s and `RtlUnwindEx`'s frames and
+  the dead frames between the throw and F, and their handlers would run
+  again. Task 14 gives ntdll a consolidation frame: a machine frame and the
+  CONTEXT copy on the stack, described by unwind codes. It adds an rtl unit
+  test and a guest case. The callback still runs on the current, deeper
+  stack, so the thrower's frames that hold the exception object stay intact.
+- **No unwinder of its own.** Every walk is ntdll's
+  (`RtlLookupFunctionEntry`, `RtlVirtualUnwind`).
+- **Our Rust frames.** C++ exceptions unwind through guest DLL frames as
+  D81 says. The vcruntime frames that must clean up are assembly with a
+  `.seh_handler` that names a vcruntime-internal handler: the consolidation
+  callback and the caller of unwind actions. No Rust frame holds anything
+  across a call into a funclet, copy constructor or destructor.
+
+**Host panics never cross guest frames.**
+- Guest DLLs are `panic = "abort"`. guest-common's panic handler fast-fails
+  with `STATUS_INTERNAL_ERROR` and never unwinds.
+- Host code reaches guest code only under the gate rules (D39, D52). The
+  gate runs host work inside `catch_unwind`, so a host panic becomes an exit
+  with `STATUS_INTERNAL_ERROR`.
+- A C++ exception that reaches a host boundary ends the walk there and is
+  unhandled (D79).
+- vcruntime140, vcruntime140_1 and msvcp140 use no `C-unwind` ABI and no
+  Rust unwinding.
+
+**Out of scope** (these exports stay absent and fail closed):
+- `_set_se_translator`;
+- `std::exception_ptr` (msvcp140's `__ExceptionPtr*`);
+- WinRT and /clr exceptions;
+- `__CxxFrameHandler` and `__CxxFrameHandler2`: msvcrt's older handlers,
+  which 7za imports from msvcrt.dll (D107 scope);
+- the internal exports such as `__CxxDetectRethrow`, `__BuildCatchObject`,
+  `__TypeMatch` and `_CreateFrameInfo`;
+- x86.
+
+## D166. The glslang run's MSVC DLL chain (M8b Task 13)
+
+Recorded on 2026-11-03. **Approved by the user on 2026-11-03: option A**
+(the decision at the end).
+
+**Inventory.** These are the static imports of `glslang.exe` 16.6.0 (SHA-256
+`9643709c…`; MSVC 19.44.35228, link 14.44, from its Rich header). The
+evidence is `target/m8b/task13/inventory-20261103-192859/`. The exe has no
+delay imports. Its only module lookup is `GetModuleHandleW`, which the MSVC
+startup code uses to read its own headers. It imports neither
+`GetProcAddress` nor `LoadLibrary*`, so the exe looks up no runtime name
+dynamically. The DLLs below must not do so either.
+- **vcruntime140.dll, 14 names.**
+  - Built in Task 12: `memcmp`, `memcpy`, `memmove`, `memset` and
+    `__C_specific_handler`.
+  - Missing: `_CxxThrowException`, `__current_exception`,
+    `__current_exception_context`, `__std_terminate`, `_purecall`,
+    `__std_exception_copy`, `__std_exception_destroy`, `strchr`, `strstr`.
+- **vcruntime140_1.dll, 1 name:** `__CxxFrameHandler4`. Microsoft's DLL
+  exports three. The other two, `__NLG_Dispatch2` and `__NLG_Return2`, are
+  debugger notification hooks. The names were read from the export table of
+  Python's bundled copy, 14.51.36247; that DLL is inspected, not used.
+- **msvcp140.dll, 96 names**, listed in `docs/abi.md`.
+  - 90 functions: the `basic_streambuf`, `basic_ios`, `basic_ostream`,
+    `basic_istream` and `basic_iostream` members, `ios_base`, `locale`,
+    `codecvt<char, char, _Mbstatet>`, `_Lockit`, `_Fiopen`, the `_X*`
+    throwers, `_Throw_Cpp_error`, `_Syserror_map`, `_Winerror_map`,
+    `_Thrd_join`, `_Thrd_id`, `_Mtx_lock`, `_Mtx_unlock` and
+    `_Cnd_do_broadcast_at_thread_exit`.
+  - 6 data objects: `std::cout`, `std::cerr`, `std::cin`,
+    `codecvt<char, char, _Mbstatet>::id`, `locale::id::_Id_cnt` and
+    `std::_Raise_handler`.
+- **UCRT and kernel32.** These names are not in our DLLs today:
+  `GetLocaleInfoEx`, `_beginthreadex`, `fgetpos`, `fsetpos`,
+  `__stdio_common_vsprintf_s`, `_get_stream_buffer_pointers`, `_callnewh`,
+  `_itoa_s` and `___lc_codepage_func`. Some others are `partial`. They stay
+  in the D104 to D106 ledger (Task 19) and are not part of this decision.
+- **No other DLL.** Today the run fails at load with `msvcp140.dll` not
+  found (`m8b-progress.md`).
+
+**Ownership, imports, exports and bases** (all built in Task 14):
+- **vcruntime140.dll** (`guest-dlls/vcruntime140`, `0x3FF8_0400_0000`,
+  unchanged). It gains its imports from ntdll (raising, unwinding, FLS,
+  heap) and ucrtbase (`terminate`, `malloc` and `free`), as D103 allows. Its
+  exports grow by D165's throw, FH3 and state functions:
+  - `_CxxThrowException`, `__CxxFrameHandler3` (hexyl, b3sum, bat),
+    `__current_exception`, `__current_exception_context`, `__std_terminate`,
+    `_purecall`, `__std_exception_copy` and `__std_exception_destroy`;
+  - `strchr = ucrtbase.strchr` and `strstr = ucrtbase.strstr`, export
+    forwarders to the tested ucrtbase functions, in D164's form. On Windows
+    vcruntime140 has its own copies, so `GetProcAddress` sees ucrtbase's.
+
+  `_purecall` ends the process as Learn's `_purecall` describes. The exact
+  exit status is open until Windows is observed.
+- **vcruntime140_1.dll** (new crate `guest-dlls/vcruntime140_1`, preferred
+  base **`0x3FF8_0600_0000`**). It imports ntdll, and vcruntime140's public
+  exports only: `__current_exception`, `__current_exception_context`,
+  `__std_terminate` and the mem functions. It exports exactly
+  `__CxxFrameHandler4`. The NLG hooks are absent: no program imports them.
+- **msvcp140.dll** (new crate `guest-dlls/msvcp140`, preferred base
+  **`0x3FF8_0700_0000`**). It imports ntdll, ucrtbase and vcruntime140. Its
+  C++ exceptions go through vcruntime140's `_CxxThrowException`, with
+  ThrowInfo tables written in `global_asm!` (`.rva`), so glslang catches
+  them across the DLL boundary. Its FILE objects are ucrtbase's:
+  `_Fiopen`'s result is used by the `basic_filebuf` code inlined in glslang,
+  which calls ucrtbase's `fread`, `fwrite`, `fsetpos` and `fclose` on it.
+  It exports exactly the 96 names. A name the approved run does not reach
+  is still exported and either works or fails visibly, never silently.
+- **The shared engine.** Decoding, matching and adjustment are pure logic in
+  `crates/crt` (D103), compiled into both vcruntime DLLs. No private export
+  joins them.
+- **Search order and shipping** (D103, D164). The three DLLs follow the
+  normal search order, so Python's app-local Microsoft `vcruntime140*.dll`
+  still win for Python. Nothing borrows Python's DLLs for another program.
+  Like vcruntime140, the new DLLs reach a program only through `--system32`
+  until Task 14's app-local check allows installing them into a prefix.
+  None is a known DLL.
+
+**msvcp140's ABI.** glslang inlines most of the C++ library: `basic_filebuf`,
+`basic_ofstream`, strings and containers. The inlined code reads and writes
+the objects msvcp140 creates and exports:
+- the `ios_base` and `basic_ios` members;
+- the stream buffer pointers;
+- `locale::_Locimp` and its facets' reference counts;
+- the `locale::id` values;
+- the virtual function tables of `basic_streambuf` and of the streams, with
+  `basic_ios` as a virtual base.
+
+So msvcp140 must reproduce the object layouts of Microsoft's STL exactly, at
+the msvcp140 ABI, which has been stable since Visual Studio 2015. Behaviour
+follows the C++ standard ([iostreams], [locales], [thread]) plus the
+Microsoft-specific helpers named above. The STL's public headers describe
+those layouts: Microsoft's STL is the source of msvcp140, published as
+`microsoft/STL` under Apache-2.0 WITH LLVM-exception. They are not on this
+host. Using them as layout documentation copies no code (D103 holds: Rust, no
+C). minwine does not infer the layouts from glslang's machine code.
+
+**Scope disposition (options as put to the user):**
+- **A. Keep corpus-glslang in M8b.** Approve the STL headers as the ABI
+  reference, and fetching them at a pinned commit. Task 14 then implements
+  vcruntime140_1 and the 96 msvcp140 names. This is Task 14's largest item:
+  streams, locale, `filebuf` I/O through ucrtbase and the thread helpers.
+- **B. Move corpus-glslang to later scope.** It keeps failing honestly with
+  `msvcp140.dll` not found. Task 14 implements vcruntime140's C++ support
+  (FH3, needed by hexyl, b3sum and bat) and builds neither msvcp140 nor, as
+  long as no other program imports `__CxxFrameHandler4`, vcruntime140_1.
+- **Rejected.** Loading Microsoft's msvcp140.dll or vcruntime140_1.dll for
+  glslang, from Python's bundle or a redistributable. The task forbids it,
+  and the run would then test Microsoft's runtime, not minwine's. A stub
+  msvcp140 of fail-closed thunks is rejected too: a missing DLL is not an
+  unused function.
+
+**The user's decision (2026-11-03): option A.**
+- corpus-glslang stays in M8b, and Task 14 builds all of vcruntime140_1.dll
+  and msvcp140.dll as specified above.
+- Microsoft's public STL headers are approved as a **layout reference
+  only**. No code is copied: msvcp140 stays Rust (D103), and nothing from
+  the repository enters the runtime, the tests or the build.
+- **The pinned reference** is `microsoft/STL` at commit
+  `e1ed302683e5e822f663fbb0f44cee7e9ddc6af0` ("Various cleanups (#6503)",
+  committed 2026-10-29), the head of `main` on 2026-11-03.
+  - It was resolved read-only, with `git ls-remote` and the GitHub API. Its
+    licence file is `LICENSE.txt` (blob `487531ff77d343cd8a1cb64719c94dcc0ef8cbfb`,
+    SHA-256 of the text `1fc6b6db121d4555d8f661937d7f6013693cd8fd67495d5e5d98c1d18fb83eda`).
+    It begins "The Microsoft C++ Standard Library is under the Apache License
+    v2.0 with LLVM Exception". `NOTICE.txt` sits next to it (blob
+    `8c846a8667ad3519390b2f7331b416695ae24610`).
+  - The headers the layouts come from are in `stl/inc`, all present at that
+    commit: `xiosbase`, `ios`, `streambuf`, `istream`, `ostream`,
+    `__msvc_ostream.hpp`, `fstream`, `xlocale`, `xlocinfo`, `xthreads.h`,
+    `xcall_once.h` and `yvals.h`.
+- **Not fetched yet.** Task 14 fetches the pinned commit into a scratch
+  directory outside the repository and records the SHA-256 of each header it
+  reads. Every layout it takes from them is cited by header and commit in
+  `docs/abi.md` (as a field table, not as code).
+- **The ABI caveat.** The pinned STL is newer than the toolset glslang was
+  built with (MSVC 19.44.35228). msvcp140's exported ABI is meant to be
+  unchanged across those versions. Where a header shows a layout under an
+  ABI-break or version macro, Task 14 takes the msvcp140 (`_MSVC_STL_VERSION`
+  143, non-ABI-break) form. A layout that cannot be settled that way is
+  checked against glslang's own use and recorded.
+
+## D167. Microsoft-ABI fixtures and the toolchain they need (M8b Task 13)
+
+Recorded on 2026-11-03. **Approved by the user on 2026-11-03: option 1**
+(the decision at the end).
+
+**Toolchain on this host** (checked 2026-11-03,
+`target/m8b/task13/toolchain-20261103-193140/`):
+- llvm-mingw 20261006, with clang 23.1.3, lld-link 23.1.3, llvm-readobj and
+  its own `x86_64-w64-mingw32` import libraries. This is the pinned fixture
+  toolchain (D82, D87).
+- System LLVM 23.1.4: clang, clang-cl, lld-link, llvm-readobj, llvm-objdump,
+  llvm-lib, llvm-dlltool, llvm-undname, llvm-pdbutil.
+- rustc 1.97.0, with targets x86_64-pc-windows-gnu and x86_64-unknown-linux-gnu.
+- Python 3.14.8, `wine-11.21`, winedump, cabextract.
+- Absent: Microsoft's `cl.exe` and `link.exe` (`/usr/bin/link` is coreutils),
+  the MSVC headers and libraries, the Windows SDK, Rust's
+  x86_64-pc-windows-msvc target, zig, msitools and xwin. Nothing was
+  installed or downloaded.
+- No Microsoft C++ runtime is on the host except Python's bundled
+  `vcruntime140*.dll`. The `msvcp140*.dll` and `vcruntime140*.dll` under
+  `/usr/lib/wine`, `/opt/wine-cachyos` and Proton are Wine's and were not
+  used.
+
+**FH3 fixtures can be produced now.** `cargo xtask guest-progs` gains the
+header `// abi: msvc`. Such a source is compiled with the `clang` next to
+`$MINGW_CC`, overridable with `$MSVC_CC` and `$LLD_LINK`:
+
+```text
+clang --target=x86_64-pc-windows-msvc -fms-compatibility -fms-extensions -ffreestanding
+      -nostdlibinc [-fexceptions -fcxx-exceptions] -O1 -Wall -Werror -c <src> -o <name>.obj
+lld-link /nologo /nodefaultlib /brepro /subsystem:console /entry:entry
+      /out:<name>.exe /map:<name>.map <name>.obj <// link: libs> <llvm-mingw libkernel32.a>
+```
+
+- **No MSVC files.** The build uses no MSVC header, library or startup code.
+  `tests/guest-progs/msvc_abi.h` declares the kernel32 functions the
+  fixtures use. It supplies `type_info`'s vftable through
+  `/alternatename`, which applies only when nothing else defines it.
+  `tests/guest-progs/vcruntime140_cxx.def` gives the vcruntime140 import
+  library. `level: crt` is refused.
+- **The first fixture.** `tests/guest-progs/cxxeh.cpp` covers, in two
+  threads:
+  - catches by reference, by value, of a base, of a second base and of a
+    virtual base;
+  - pointer catches and the const rule;
+  - `catch (...)`, cleanup order and nested try blocks;
+  - rethrow, a new exception from a catch, and a nested handled exception.
+
+  Its image imports exactly `vcruntime140!_CxxThrowException`,
+  `__CxxFrameHandler3` and six kernel32 functions.
+- **Reproducible.** Two builds, before and after the source was renamed and
+  its comments edited, are byte-identical (SHA-256 `c63afcd3…`). No conformance
+  case runs it yet: it cannot pass before Task 14.
+- **clang cannot produce FH4.** clang 23 ignores `/d2FH4` ("argument
+  unused") and still names `__CxxFrameHandler3`. The string
+  `__CxxFrameHandler4` does not occur in `libLLVM.so` or
+  `libclang-cpp.so`.
+
+**Metadata inspection.** `tools/cxxeh/inspect.py` (standard library only,
+run with `python3 -I`) decodes D165's layouts from a PE image and checks
+every record. It finds handlers through import thunks and import slots, and
+ThrowInfo through the map file or the `lea rdx` before a call to
+`_CxxThrowException`. It executes nothing. Results:
+- **Fixture.** `cxxeh.exe` passes: 26 FH3 function parts and 3 FuncInfos,
+  one with 40 states and 20 try blocks. All 20 try entries equal clang's
+  annotated assembly. 8 ThrowInfos decode, including the second-base PMD
+  `(4, -1, 0)` and the virtual-base PMD `(0, 0, 4)`.
+- **Real FH3.** hexyl, b3sum and bat (rustc/LLVM) pass: 380, 565 and 1,361
+  function parts.
+- **Real FH4.** glslang passes: 925 parts, 2 ThrowInfos (`bad_alloc`,
+  `bad_array_new_length`). A mutation test changes four fields of its only
+  try function: a reserved header bit, an unwind back distance, a handler
+  RVA and an IP delta. Each is caught once.
+
+**FH4 fixtures need Microsoft's compiler (prerequisite).** glslang is
+authentic FH4 evidence, but it is not a fixture: it has one try block and
+none of the unverified features. The same `cxxeh.cpp` compiled by cl gives
+the FH4 form, and an MSVC-built FH3 form as well. These are the options:
+1. **The user's Windows machine with MSVC**, as used for
+   `tools/windows-capture`. In an x64 Developer Command Prompt, from
+   `tests/guest-progs`:
+
+   ```text
+   cl /nologo /c /EHsc /O1 /GS- /d2FH4 /Fo:cxxeh_fh4.obj cxxeh.cpp
+   link /nologo /nodefaultlib /entry:entry /subsystem:console /map:cxxeh_fh4.map
+        /out:cxxeh_fh4.exe cxxeh_fh4.obj vcruntime.lib kernel32.lib
+   ```
+
+   The same commands with `/d2FH4-` give `cxxeh_fh3msvc.exe`.
+   - **Running them there.** Run `cxxeh_fh4.exe` and `cxxeh_fh3msvc.exe`,
+     and the clang-built `cxxeh.exe` from `target/guest-progs/`, against
+     Microsoft's runtime. Each should print only `yes` lines and exit 0.
+     That would also validate the fixture's own expectations.
+   - **What comes back.** The images, the map files, `cl`'s version banner
+     and the output. The binaries would be committed under
+     `tests/guest-progs/msvc/` with their SHA-256, as the corpus binaries
+     are. That needs the user's approval.
+   - **Cost.** Minutes on that machine, and no download here. The commands
+     have not been tried, because there is no cl on this host.
+2. **MSVC Build Tools under Wine on this host.** This is a download from
+   Microsoft's installer manifests of roughly 1.5 to 3 GB, several GB on
+   disk, and acceptance of the Visual Studio Build Tools license. cl.exe would
+   then run under Wine as a build tool only, outside the runtime. It needs
+   the user's authorization, and the toolset version must be pinned.
+3. **No FH4 fixtures.** FH4 would rest on glslang's metadata alone. That
+   leaves D165's unverified FH4 features unverified, which does not satisfy
+   Task 13's "authentic fixtures can be produced". Not recommended.
+
+**The user's decision (2026-11-03): option 1.**
+- The user compiles `tests/guest-progs/cxxeh.cpp` on their Windows machine
+  with MSVC, using the commands above, for both `/d2FH4` and `/d2FH4-`.
+- The user returns the images, the map files, `cl`'s version banner, and the
+  output of `cxxeh_fh4.exe`, `cxxeh_fh3msvc.exe` and the clang-built
+  `cxxeh.exe`.
+- Committing those binaries needs the user's separate approval. Until it is
+  given, they are evidence under `target/m8b/task13/`.
+- Option 2 (MSVC under Wine) is not authorized, and nothing is downloaded on
+  this host.
+- Task 13 stays `[PROGRESS]` until the returned images pass D165's checks in
+  `tools/cxxeh/inspect.py`, and the unverified FH4 features are confirmed or
+  corrected.
+
+**The Windows results (2026-11-03).** The user ran the build in GitHub
+Actions (the `cxx-fixtures` workflow, run 41706842621). The artifacts are
+kept unmodified in `target/m8b/task13/windows-20261103-205414/`, and every
+file matches its `SHA256SUMS.local` entry (20 files).
+- **The toolchain.** cl 19.51.36260 for x64 and link 14.51.36260.0, on
+  Windows Server 2025 Datacenter 10.0.26100. System32's `vcruntime140.dll`
+  and `vcruntime140_1.dll` are both 14.51.36247.0, byte-identical to Python's
+  bundled copies.
+- **The build.** It used exactly the commands above, with `/d2FH4` and
+  `/d2FH4-`. cl warns once (C5051: `[[maybe_unused]]` needs `/std:c++17`
+  and is ignored). The attribute is redundant, and the source is left as
+  built.
+- **The images:**
+  - `cxxeh_fh4.exe` (SHA-256 `a8eb6c72…`) imports
+    `VCRUNTIME140_1!__CxxFrameHandler4`.
+  - `cxxeh_fh3msvc.exe` (`9c53e6d0…`) imports `VCRUNTIME140!__CxxFrameHandler3`.
+  - The clang image (`c63afcd3…`, the same bytes as this host's build)
+    imports `__CxxFrameHandler3` as well.
+  - All three import `_CxxThrowException`, and only kernel32 besides.
+- **The run.** All three programs exit 0 with identical output: 39 `yes`
+  lines, no `no`, and `failures 0`. This checks the fixture's expectations
+  against Microsoft's runtime, for clang FH3, MSVC FH3 and MSVC FH4.
+- **Inspection.** The first decoder run gave 22 failures on
+  `cxxeh_fh4.exe`, all "is no funclet start", across 4 of its 6
+  FuncInfo4s. The decoder had treated only function parts that name a C++
+  frame handler as funclets. MSVC's FH4 catch funclets without exception
+  handling of their own have `.pdata` with no language handler (for example
+  `?catch$1@?0??catch_matching@@YAXXZ@4HA` at 0x171c: it saves RDX, sets
+  RBP from it, and returns index 0). D165's FH4 text said the same wrong
+  thing and is corrected.
+- **The decoder now:**
+  - checks each handler against every non-chained `RUNTIME_FUNCTION`
+    start;
+  - for FH3, requires that part to name `__CxxFrameHandler3` with the
+    parent's own FuncInfo, a stricter check that every FH3 image passes;
+  - for FH4, requires no language handler, or `__CxxFrameHandler4` with
+    `isCatch`;
+  - reports D165's unsupported FH4 forms as failures.
+
+  No check was loosened.
+- **The reruns** (`target/m8b/task13/fh4-verify-20261103-205705/`) all give
+  `checks: ok (0 failures)`:
+  - `cxxeh_fh4.exe`: 6 FuncInfo4, 8 ThrowInfo;
+  - `cxxeh_fh3msvc.exe`: 28 parts, 5 FuncInfo;
+  - the clang image, from Windows and local: 26 parts, 3 FuncInfo;
+  - glslang: 925 parts;
+  - hexyl, b3sum and bat: 380, 565 and 1,361 parts.
+- **Mutations.** The four glslang mutations are each still caught once. A
+  fifth, a handler address of `cxxeh_fh4.exe` moved 4 bytes into its
+  handler-less funclet, is caught as well.
+- **Committing the binaries.** The returned binaries are not committed. That
+  awaits the user's approval, and they remain evidence.
+
+**Route change, pending the user's approval (2026-11-03).** The user asked
+whether the FH4 images can come from GitHub's Windows runner instead of the
+user's machine. `.github/workflows/cxx-fixtures.yml` (manual trigger only)
+does that: job `clang-image` (Ubuntu, pinned llvm-mingw) builds the clang
+`cxxeh.exe`, and job `msvc-images` (windows-latest) compiles `cxxeh.cpp` with
+`/d2FH4` and `/d2FH4-`, runs all three images, and uploads the outputs with
+SHA256SUMS as a workflow artifact. Nothing is committed to the repository.
+This replaces option 1 only once the user approves it. The runner's MSVC
+version is whatever `windows-latest` provides, and the workflow records it.
+Workflows run only after the commits are on GitHub: until then the workflow
+cannot run. Option 1 remains the fallback.

@@ -1721,7 +1721,7 @@ Remaining prerequisites/failures:
   is `[DONE]`. Every Done-when item passes; the math reference steps are excluded by that decision.
 - IMPLEMENTED stays 7; Task 11's counts and the D161 deferred names are unchanged.
 
-## Task 13 [TODO] — Freeze Microsoft C++ exception ABI and obtain valid fixtures
+## Task 13 [DONE] — Freeze Microsoft C++ exception ABI and obtain valid fixtures
 
 **Dependencies:** Task 12. **Primary files:** `docs/decisions.md`,
 `guest-dlls/vcruntime140/`, `tests/guest-progs/`, fixture build configuration.
@@ -1750,6 +1750,162 @@ DLL cannot be solved by pretending it is an unused function thunk.
 fixtures can be produced, and the full required MSVC DLL chain has an explicit
 implementation or user-approved scope disposition. Toolchain uncertainty is
 resolved before handler implementation.
+
+Execution record
+Agent/session: Claude Code subagent, `master` at 4d39569 (Task 12 closed; four commits not pushed).
+Started: 2026-11-03
+Decision: D165 (the exception contract, recorded for the user's review), D166 (the glslang DLL chain; option A
+approved by the user on 2026-11-03), D167 (fixtures and toolchain; option 1 approved by the user on 2026-11-03).
+Changed files: `docs/{decisions.md,abi.md,m8b-implementation-tasks.md,m8b-progress.md}`; `xtask/src/guest.rs` (the
+`// abi: msvc` build path: clang `--target=x86_64-pc-windows-msvc` and lld-link from the pinned llvm-mingw);
+new `tests/guest-progs/{cxxeh.cpp,msvc_abi.h,vcruntime140_cxx.def}`; new `tools/cxxeh/inspect.py`. No guest DLL,
+`api/` file or conformance case changed.
+What was done:
+- **The contract (D165).** It covers:
+  - FH3 and FH4 table layouts and how relative addresses and frame offsets are read;
+  - the ThrowInfo graph and the record `_CxxThrowException` raises;
+  - catch matching, the PMD adjustment, catch-object construction and exception-object destruction;
+  - cleanup state, rethrow, nested exceptions, per-thread state (FLS) and catch records;
+  - when terminate runs, and how bad input fails;
+  - the ntdll interaction, including a required ntdll change: the consolidation callback must run in a frame
+    that unwinds to the catching frame, where D86 calls it directly;
+  - the host-panic rule.
+
+  The features no available binary exercises are marked unverified. Windows-only observations are marked open.
+- **The inventory (D166, `docs/abi.md`).** glslang statically imports:
+  - 14 vcruntime140 names, 9 of them not built yet;
+  - `vcruntime140_1!__CxxFrameHandler4`;
+  - 96 msvcp140 names (90 functions, 6 data objects).
+
+  It does no dynamic lookup (no `GetProcAddress` or `LoadLibrary*` import). For each DLL, D166 specifies the
+  ownership, exports, imports and preferred base. The two reserved bases are `0x3FF8_0600_0000` for
+  vcruntime140_1 and `0x3FF8_0700_0000` for msvcp140. The UCRT and kernel32 names still missing stay in the ledger.
+- **Fixtures (D167).** FH3 fixtures can be produced now with the pinned toolchain. `cxxeh.cpp` builds
+  reproducibly, with the same SHA-256 across rebuilds. clang cannot emit FH4. `tools/cxxeh/inspect.py` decodes and
+  checks the metadata. It passes:
+  - on the fixture, where its try maps equal clang's annotated assembly;
+  - on hexyl, b3sum and bat (real FH3);
+  - on glslang (real MSVC 19.44 FH4), where a mutation test of four planted corruptions catches each.
+Commands, exit codes, and decisive output (logs in the evidence directories):
+- **Toolchain.** `command -v` of 30 tools, plus `--version` of each found: clang 23.1.4 (system), llvm-mingw clang
+  and lld-link 23.1.3, rustc 1.97.0 (targets windows-gnu and linux), Python 3.14.8, wine-11.21. Absent: `cl`, MSVC
+  `link`, MSVC headers and libraries, the Windows SDK, Rust's windows-msvc target. A `find` over `/` found no
+  Microsoft C++ runtime outside the Python bundle; the Wine and Proton copies are Wine's.
+- **clang and FH4.** `clang-cl /d2FH4` and `/d2FH4-` both give `argument unused` and reference `__CxxFrameHandler3`.
+  `grep -a __CxxFrameHandler4` finds nothing in `libLLVM.so` or `libclang-cpp.so`.
+- **The glslang inventory.** `llvm-readobj --coff-imports tests/corpus/bin/glslang.exe`: 0. `llvm-undname` gives
+  the demangled msvcp140 list. The exports of Python's `vcruntime140_1.dll` and `vcruntime140.dll` (14.51.36247,
+  inspected only): 3 and 71 names. `cargo xtask api-status --corpus tests/corpus/bin`: 0 (glslang 123 of 238
+  resolved; imports only, not a criterion).
+- **The decoder.** `python3 -I tools/cxxeh/inspect.py` results, each exit 0 with `checks: ok (0 failures)`:
+  - glslang: 925 FH4 parts, 2 ThrowInfos;
+  - hexyl, b3sum and bat: 380, 565 and 1,361 FH3 parts;
+  - the fixture: 26 parts, 3 FuncInfos, 8 ThrowInfos.
+
+  The four glslang mutations each give exactly one FAIL line.
+- **Builds.** `cargo xtask guest-progs`: 0 (three runs; the first failed at link because a function-local static
+  needed `_Init_thread_*` and `atexit`, so the fixture now uses a constant POD). `cargo fmt --all -- --check`: 0.
+  `cargo clippy -p xtask --all-targets -- -D warnings`: 0. `cargo test -p xtask`: 0 (63 passed, including
+  `checks::tests::guest_dll_bases_match_the_abi_document` after the `docs/abi.md` edits).
+- **Checks.** `cargo xtask check-guest-binaries`: 0, `ok`. `cargo xtask api-status --strict`: 0, `ok` (counts
+  unchanged: 1465 tested, 7844 missing).
+- **Smoke run.** `cargo xtask conformance crt_hello k32_cxx k32_seh vcruntime140_mem vcruntime140_image`: 0, all `ok`.
+  These existing cases were run because their fixtures were rebuilt by the changed build path. No case was added or
+  changed.
+- **Not run:** `cargo xtask ci`, both `math_reference` runs and `cargo test -p crt --features math-reference`. Task 13
+  changes no math code, and those suites take about 2.5 hours (the user's instruction). Guest DLLs were not rebuilt,
+  because none changed.
+Evidence directory: `target/m8b/task13/inventory-20261103-192859/` (glslang imports and their status, the demangled
+msvcp140 list, Python's vcruntime exports, the Rich header), `target/m8b/task13/toolchain-20261103-193140/` (probes,
+system and llvm-mingw objects, the linked probe and its map, the decoder runs on glslang, hexyl, b3sum and bat, the
+mutation test and its script), `target/m8b/task13/build-20261103-194235/` (fixture builds, inspection, the clang
+assembly cross-check, fmt, clippy, tests), `target/m8b/task13/checks-20261103-195447/` (the final checks; its
+`rerun-after-comment-edits/` repeats fmt, clippy, xtask tests, `guest-progs` and both inspections after the last
+comment edits, all exit 0, `cxxeh.exe` still `c63afcd3…`).
+Remaining prerequisites/failures (at the end of the first session):
+- **The user's decisions of 2026-11-03.** Both are recorded in D166 and D167:
+  - **D166, option A.** corpus-glslang stays in M8b. `microsoft/STL` is a layout reference only, pinned at
+    `e1ed302683e5e822f663fbb0f44cee7e9ddc6af0` (`LICENSE.txt` blob `487531ff…`, Apache-2.0 with LLVM Exception),
+    resolved read-only.
+  - **D167, option 1.** The user builds the MSVC fixtures on Windows.
+- The FH4 fixtures were then still missing. The session below closes that gap.
+
+Execution record — FH4 fixture verification (same agent, 2026-11-03)
+Agent/session: Claude Code subagent, continuing on `master` at debaa9c. The user committed the `// abi: msvc` build path,
+`cxxeh.cpp`, `msvc_abi.h`, `vcruntime140_cxx.def` and the manual `cxx-fixtures` workflow; the docs and `tools/cxxeh/`
+are still uncommitted.
+Started: 2026-11-03
+Decision: D165 corrected (the FH4 funclet rule; verified and unsupported FH4 forms); D167 records the Windows results.
+Changed files: `tools/cxxeh/inspect.py` (funclet check, unsupported FH4 forms); `docs/decisions.md` (D165, D167);
+`docs/m8b-implementation-tasks.md`; `docs/m8b-progress.md`. No fixture source, xtask, guest DLL or `api/` file changed.
+Input: the user's GitHub Actions run 41706842621 (`cxx-fixtures`), saved unmodified in
+`target/m8b/task13/windows-20261103-205414/`.
+- The toolchain: cl 19.51.36260, link 14.51.36260.0, Windows Server 2025 10.0.26100, vcruntime140 and vcruntime140_1
+  14.51.36247.0.
+- The build used exactly D167's commands. It gave `cxxeh_fh4.exe` (`a8eb6c72…`) and `cxxeh_fh3msvc.exe`
+  (`9c53e6d0…`). The clang image ran as `c63afcd3…`.
+Commands, exit codes, and decisive output (`target/m8b/task13/fh4-verify-20261103-205705/`):
+- **Hashes.** `sha256sum -c SHA256SUMS.local` in the run directory: 0, 20 files OK.
+- **Imports** (`llvm-readobj --coff-imports`):
+  - `cxxeh_fh4.exe` imports `VCRUNTIME140_1!__CxxFrameHandler4` and `VCRUNTIME140!_CxxThrowException`;
+  - `cxxeh_fh3msvc.exe` imports `VCRUNTIME140!__CxxFrameHandler3` and `_CxxThrowException`;
+  - both import only kernel32 besides.
+- **The Windows run** (from the artifacts). All three images exit 0 with identical stdout: 39 `yes`, 0 `no`,
+  `failures 0`. The fixture's expectations hold under Microsoft's runtime.
+- **The first inspection** (the user's run of `inspect.py`). `cxxeh_fh4.exe` gave `checks: FAILED (22 failures)`, all
+  "is no funclet start" across FuncInfo4s 0x249c, 0x25a4, 0x2634 and 0x26dc. The other two images were ok.
+- **Root cause.** The `.pdata` listing and the disassembly show it, with the map naming
+  `?catch$1@?0??catch_matching@@YAXXZ@4HA` at 0x171c. MSVC's FH4 catch funclets without exception handling of their
+  own start their own `RUNTIME_FUNCTION`, with UNWIND_INFO flags 0 and no language handler. The decoder knew only
+  function parts naming a C++ frame handler, and D165's sentence "each catch funclet has its own FuncInfo4" was wrong
+  in the same way. In MSVC FH3, every funclet keeps `__CxxFrameHandler3`. The handler addresses were right; the
+  decoder and D165 were wrong.
+- **The fix.** Handlers are checked against every non-chained `RUNTIME_FUNCTION` start:
+  - FH3 parts must name `__CxxFrameHandler3` with the parent's FuncInfo, which is stricter than before;
+  - FH4 parts must name no handler, or `__CxxFrameHandler4` with `isCatch`;
+  - `isSeparated`, BBT, RVA continuations and two continuations now fail (D165: unsupported, fast fail).
+- **Static checks of the FH4 actions:**
+  - kind 1's action is `??1Obj@@QEAA@XZ`;
+  - kind 2's frame slot is the home slot where a constructor saved `this` (glslang 0x21c370:
+    `mov [rsp+8], rcx`, frame + 0x30), so the action gets the stored pointer;
+  - kind 3 actions are cleanup funclets reading RDX;
+  - continuation +52 of 0x1118 lands at 0x114c, after the try.
+- **The reruns** of `python3 -I tools/cxxeh/inspect.py` all exit 0 with `checks: ok (0 failures)`:
+  - `cxxeh_fh4.exe`: 6 FuncInfo4, 8 ThrowInfo;
+  - `cxxeh_fh3msvc.exe`: 28 parts, 5 FuncInfo, 8 ThrowInfo;
+  - `cxxeh_clang.exe` from Windows and `target/guest-progs/cxxeh.exe`: 26 parts, 3 FuncInfo, 8 ThrowInfo each;
+  - glslang: 925 parts, 2 ThrowInfo;
+  - hexyl, b3sum and bat: 380, 565 and 1,361 parts.
+- **Mutations** (`mutations-final.txt`). The four glslang mutations from `toolchain-20261103-193140/mutation.py`, and
+  one new mutation of `cxxeh_fh4.exe` (a handler address moved into its handler-less funclet), each give exactly one
+  FAIL.
+- **Not run:** `cargo xtask ci`, `math_reference` and the math feature tests (no math change; the user's
+  instruction). No xtask, guest DLL or fixture source changed in this session, so no build check was needed.
+  `inspect.py` is checked by the reruns and mutations above.
+Evidence directory: `target/m8b/task13/windows-20261103-205414/` (the user's artifacts, unmodified),
+`target/m8b/task13/fh4-verify-20261103-205705/` (hash check, imports, inspections, the FH4 feature listing,
+mutations).
+Remaining prerequisites/failures (none block Done-when):
+- **Committing the binaries.** The returned Windows binaries are not committed; that awaits the user's approval. If
+  approved, they go under `tests/guest-progs/msvc/` with their SHA-256 and D167's commands.
+- **Unsupported FH4 forms.** `isSeparated`, BBT, RVA continuations, two continuations, and a funclet returning
+  normally where its entry lists no continuation. No authentic binary shows them, so D165 makes them a fast fail
+  rather than claiming them.
+- **Windows behaviour still open from D165.** The fixture asserts none of it, and Task 14 may add probes:
+  - the `ExceptionAddress` of a throw, and the record a rethrow raises;
+  - catch-object copy order against unwinding;
+  - noexcept terminate order;
+  - the bad_alloc compatibility rule;
+  - `_purecall`'s exit status;
+  - `__std_exception_copy` on allocation failure.
+- **D165 itself** is still recorded for the user's review; D166 and D167 are approved.
+- IMPLEMENTED stays 7. No `partial` status was promoted. Task 14 was not started.
+Finished: 2026-11-03. Task 13 is `[DONE]`. Every Done-when item holds:
+- the metadata and implementation contract (D165), with every FH4 form it supports verified;
+- authentic fixtures that can be produced: clang FH3 here, and MSVC FH3 and FH4 on Windows, all passing under
+  Microsoft's runtime and `inspect.py`;
+- the full MSVC chain with a user-approved disposition (D166, option A);
+- toolchain uncertainty resolved (D167).
 
 ## Task 14 [TODO] — Implement FH3, FH4, throwing, and required MSVC support
 

@@ -1,0 +1,26 @@
+
+OsName             : Microsoft Windows Server 2025 Datacenter
+OsVersion          : 10.0.26100
+OsBuildNumber      : 26100
+WindowsProductName : Windows Server 2025 Datacenter
+
+
+FileName       : C:\Windows\System32\vcruntime140.dll
+FileVersion    : 14.51.36247.0
+ProductVersion : 14.51.36247.0
+
+
+Algorithm       Hash                                                                   Path
+---------       ----                                                                   ----
+SHA256          D1F4225DF2CD877DBF130D5668A021DCE3F94118455FF5EC952061C30AFC9CE7       C:\Windows\System32\vcruntime140…
+
+
+FileName       : C:\Windows\System32\vcruntime140_1.dll
+FileVersion    : 14.51.36247.0
+ProductVersion : 14.51.36247.0
+
+
+Algorithm       Hash                                                                   Path
+---------       ----                                                                   ----
+SHA256          A7146C08F89FE5B04541AB507CDB59FF7B44534D4BA3C668A426C6450A03434E       C:\Windows\System32\vcruntime140…
+

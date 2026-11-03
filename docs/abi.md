@@ -315,6 +315,35 @@ user address (D42).
   RSI, RDI, R12 to R15, RIP (u64 each at 0x00 to 0x50), MXCSR (0x58), the
   x87 control word (0x5C), XMM6 to XMM15 (0x60).
 
+## C++ exceptions (M8b Task 13, D165)
+
+Specified, not implemented: Task 14 builds it. The table layouts, the
+matching rules and the ntdll interaction are D165's.
+
+- **The exception record.** `_CxxThrowException(object, info)` raises it
+  through ntdll's `RtlRaiseException`:
+  - code `0xE06D7363` and flags `EXCEPTION_NONCONTINUABLE`;
+  - `NumberParameters` 4: `0x19930520`, the object, the ThrowInfo, and the
+    base of the image that holds the ThrowInfo.
+
+  A rethrow (`throw;`) raises the same shape with a null object and
+  ThrowInfo.
+- **Frame handlers.** `__CxxFrameHandler3` (vcruntime140) reads an FH3
+  FuncInfo (magic `0x19930520` to `…22`), and `__CxxFrameHandler4`
+  (vcruntime140_1) a compressed FuncInfo4. The handler data in
+  `UNWIND_INFO` is the RVA of that FuncInfo. Funclets are called with RDX =
+  the parent's establisher frame. A catch funclet returns the continuation
+  address, or for FH4, when its handler entry lists continuations, an index
+  into them.
+- **Consolidation.** A catch is entered through `RtlUnwindEx` with a
+  `STATUS_UNWIND_CONSOLIDATE` record whose parameter 0 is vcruntime's
+  callback. ntdll calls that callback from a frame whose unwind information
+  leads to the catching frame. That is the Windows layout D165 requires.
+  ntdll today calls it directly (D86), and Task 14 changes this.
+- **Per-thread state** is an FLS block of vcruntime140's.
+  `__current_exception()` and `__current_exception_context()` return the
+  addresses of its record and context pointers.
+
 ## Gate calling convention
 
 `extern "win64" fn(call: *const RawCall) -> u32 /* NTSTATUS */`.
@@ -355,6 +384,12 @@ They sit just below the end of the guest range. Windows uses
 which of our DLLs it may import from (D103, D164), against a table in
 `xtask/src/checks.rs` that a unit test keeps equal to this one.
 
+- **Reserved, not built yet (D166).** Task 14 adds `vcruntime140_1.dll` at
+  `0x3FF8_0600_0000` and `msvcp140.dll` at `0x3FF8_0700_0000` (the user kept
+  corpus-glslang in scope on 2026-11-03). Each joins the table above and xtask's
+  `GUEST_DLLS` when it is built. vcruntime140_1 will import ntdll and
+  vcruntime140, and msvcp140 will import ntdll, ucrtbase and vcruntime140.
+
 ### vcruntime140.dll (M8b Task 12, D164)
 
 - Exports exactly `__C_specific_handler`, `memchr`, `memcmp`, `memcpy`,
@@ -370,9 +405,135 @@ which of our DLLs it may import from (D103, D164), against a table in
 - It imports nothing and has no process state; its entry point returns
   TRUE. D103 lets it import ntdll and ucrtbase when C++ exception support
   needs them (Tasks 13 and 14).
+- Planned for Task 14 (D165, D166):
+  - `_CxxThrowException`, `__CxxFrameHandler3`, `__current_exception`,
+    `__current_exception_context`, `__std_terminate`, `_purecall`,
+    `__std_exception_copy` and `__std_exception_destroy`;
+  - `strchr` and `strstr` as forwarders to ucrtbase's;
+  - imports from ntdll and ucrtbase, and an FLS block of per-thread
+    exception state.
 - It is not yet installed into a prefix's System32: only `--system32`
   (the conformance runs) supplies it. A program that imports it from a
   default prefix still fails with `STATUS_DLL_NOT_FOUND` (D164).
+
+### vcruntime140_1.dll and msvcp140.dll (planned, M8b Task 13, D166)
+
+Not built yet. Task 14 builds both (D166, option A, approved
+2026-11-03). msvcp140's layouts follow `microsoft/STL` at commit
+`e1ed302683e5e822f663fbb0f44cee7e9ddc6af0`, used as a layout reference
+only.
+
+- **vcruntime140_1.dll** will export exactly `__CxxFrameHandler4`, the
+  FH4 frame handler (D165). It will import ntdll and vcruntime140's public
+  `__current_exception`, `__current_exception_context`, `__std_terminate`
+  and mem functions.
+- **msvcp140.dll** will export exactly the 96 names glslang.exe 16.6.0
+  imports. The objects must have Microsoft STL's layouts at the msvcp140
+  ABI (D166). Its `FILE` objects are ucrtbase's, and its exceptions are
+  thrown through vcruntime140's `_CxxThrowException`. The six data exports
+  are marked `DATA`:
+
+  ```text
+  ??0?$basic_ios@DU?$char_traits@D@std@@@std@@IEAA@XZ
+  ??0?$basic_iostream@DU?$char_traits@D@std@@@std@@QEAA@PEAV?$basic_streambuf@DU?$char_traits@D@std@@@1@@Z
+  ??0?$basic_istream@DU?$char_traits@D@std@@@std@@QEAA@PEAV?$basic_streambuf@DU?$char_traits@D@std@@@1@_N@Z
+  ??0?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAA@PEAV?$basic_streambuf@DU?$char_traits@D@std@@@1@_N@Z
+  ??0?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAA@XZ
+  ??0_Lockit@std@@QEAA@H@Z
+  ??1?$basic_ios@DU?$char_traits@D@std@@@std@@UEAA@XZ
+  ??1?$basic_iostream@DU?$char_traits@D@std@@@std@@UEAA@XZ
+  ??1?$basic_istream@DU?$char_traits@D@std@@@std@@UEAA@XZ
+  ??1?$basic_ostream@DU?$char_traits@D@std@@@std@@UEAA@XZ
+  ??1?$basic_streambuf@DU?$char_traits@D@std@@@std@@UEAA@XZ
+  ??1_Lockit@std@@QEAA@XZ
+  ??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAN@Z
+  ??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@G@Z
+  ??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@H@Z
+  ??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@I@Z
+  ??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@_J@Z
+  ??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@_K@Z
+  ??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@M@Z
+  ??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@N@Z
+  ??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@_N@Z
+  ??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@P6AAEAV01@AEAV01@@Z@Z
+  ??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@P6AAEAVios_base@1@AEAV21@@Z@Z
+  ?always_noconv@codecvt_base@std@@QEBA_NXZ
+  ?cerr@std@@3V?$basic_ostream@DU?$char_traits@D@std@@@1@A  DATA
+  ?cin@std@@3V?$basic_istream@DU?$char_traits@D@std@@@1@A  DATA
+  ?classic@locale@std@@SAAEBV12@XZ
+  ?clear@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAAXH_N@Z
+  _Cnd_do_broadcast_at_thread_exit
+  ?cout@std@@3V?$basic_ostream@DU?$char_traits@D@std@@@1@A  DATA
+  ?eback@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ
+  ?egptr@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ
+  ?epptr@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ
+  ?fill@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAADD@Z
+  ?fill@?$basic_ios@DU?$char_traits@D@std@@@std@@QEBADXZ
+  ?_Fiopen@std@@YAPEAU_iobuf@@PEBDHH@Z
+  ?flags@ios_base@std@@QEAAHH@Z
+  ?flags@ios_base@std@@QEBAHXZ
+  ?flush@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@XZ
+  ?_Getcat@?$codecvt@DDU_Mbstatet@@@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z
+  ?_Getgloballocale@locale@std@@CAPEAV_Locimp@12@XZ
+  ?getloc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEBA?AVlocale@2@XZ
+  ?_Gninc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAPEADXZ
+  ?good@ios_base@std@@QEBA_NXZ
+  ?gptr@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ
+  ?id@?$codecvt@DDU_Mbstatet@@@std@@2V0locale@2@A  DATA
+  ?_Id_cnt@id@locale@std@@0HA  DATA
+  ?imbue@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAA?AVlocale@2@AEBV32@@Z
+  ?imbue@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAAXAEBVlocale@2@@Z
+  ?in@?$codecvt@DDU_Mbstatet@@@std@@QEBAHAEAU_Mbstatet@@PEBD1AEAPEBDPEAD3AEAPEAD@Z
+  ?_Init@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAXXZ
+  ?_Lock@?$basic_streambuf@DU?$char_traits@D@std@@@std@@UEAAXXZ
+  _Mtx_lock
+  _Mtx_unlock
+  ?_Osfx@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAXXZ
+  ?out@?$codecvt@DDU_Mbstatet@@@std@@QEBAHAEAU_Mbstatet@@PEBD1AEAPEBDPEAD3AEAPEAD@Z
+  ?pbase@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ
+  ?_Pninc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAPEADXZ
+  ?pptr@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ
+  ?precision@ios_base@std@@QEAA_J_J@Z
+  ?precision@ios_base@std@@QEBA_JXZ
+  ?put@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@D@Z
+  ?_Raise_handler@std@@3P6AXAEBVexception@stdext@@@ZEA  DATA
+  ?rdbuf@?$basic_ios@DU?$char_traits@D@std@@@std@@QEBAPEAV?$basic_streambuf@DU?$char_traits@D@std@@@2@XZ
+  ?read@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@PEAD_J@Z
+  ?sbumpc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAAHXZ
+  ?seekg@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@_JH@Z
+  ?setbuf@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAAPEAV12@PEAD_J@Z
+  ?setf@ios_base@std@@QEAAHHH@Z
+  ?setstate@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAAXH_N@Z
+  ?setw@std@@YA?AU?$_Smanip@_J@1@_J@Z
+  ?sgetc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAAHXZ
+  ?showmanyc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA_JXZ
+  ?sputc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAAHD@Z
+  ?sputn@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAA_JPEBD_J@Z
+  ?sync@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAAHXZ
+  ?_Syserror_map@std@@YAPEBDH@Z
+  ?tellg@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAA?AV?$fpos@U_Mbstatet@@@2@XZ
+  _Thrd_id
+  _Thrd_join
+  ?_Throw_Cpp_error@std@@YAXH@Z
+  ?tie@?$basic_ios@DU?$char_traits@D@std@@@std@@QEBAPEAV?$basic_ostream@DU?$char_traits@D@std@@@2@XZ
+  ?uflow@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAAHXZ
+  ?_Unlock@?$basic_streambuf@DU?$char_traits@D@std@@@std@@UEAAXXZ
+  ?unshift@?$codecvt@DDU_Mbstatet@@@std@@QEBAHAEAU_Mbstatet@@PEAD1AEAPEAD@Z
+  ?widen@?$basic_ios@DU?$char_traits@D@std@@@std@@QEBADD@Z
+  ?width@ios_base@std@@QEAA_J_J@Z
+  ?width@ios_base@std@@QEBA_JXZ
+  ?_Winerror_map@std@@YAHH@Z
+  ?write@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@PEBD_J@Z
+  ?_Xbad_alloc@std@@YAXXZ
+  ?_Xbad_function_call@std@@YAXXZ
+  ?_Xlength_error@std@@YAXPEBD@Z
+  ?_Xout_of_range@std@@YAXPEBD@Z
+  ?xsgetn@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA_JPEAD_J@Z
+  ?xsputn@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA_JPEBD_J@Z
+  ```
+
+  The demangled list is in Task 13's evidence
+  (`target/m8b/task13/inventory-20261103-192859/msvcp140-demangled.tsv`).
 
 ## Std handles
 
