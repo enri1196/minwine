@@ -283,7 +283,7 @@ refuses missing functions of finished milestones (D100). Wine is pinned to
 a vanilla 11.20 build and Proton to GE-Proton11-7, which runs headless
 through `runinprefix`, and runs are published to the `bench-results`
 branch (D101). The closeout audit has run, and the pinned three-engine
-comparison of record is published (`docs/m8a-progress.md`): minwine wins
+comparison of record is published (removed after M8a closed; see git history, commit 0633f02): minwine wins
 process start, the trivial NT call, file I/O and SRW contention, and
 loses contended critical sections, QPC, event ping-pong and, against
 vanilla Wine, heap and SEH.

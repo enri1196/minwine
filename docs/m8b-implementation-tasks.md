@@ -838,7 +838,7 @@ Changed files:
 - `tests/guest-progs/math_exact.c`, `math_smoke.c`; `tests/conformance/math_exact/`
   and `math_smoke/` (the smoke's expected files were oracle-generated).
 - `api/{scope.txt,status.txt,STATUS.md}`, `xtask/src/main.rs`,
-  `.github/workflows/ci.yml`, `docs/{decisions.md,m8b-math.md,m8b-progress.md,m8b-task10-plan.md}` and this record.
+  `.github/workflows/ci.yml`, `docs/{decisions.md,m8b-math.md,m8b-progress.md,m8b-task10-plan.md}` (the last since removed) and this record.
 Commands, exit codes, and decisive output:
 - Exact unit tests — 0, 10 math tests pass; independent tie, cancellation/range,
   NaN/zero, residual/decomposition, environment, thread and callback-conversion cases.

@@ -2859,8 +2859,8 @@ unsupported and startup/build must fail visibly; no new non-x64 port is implied.
 
 ## D123. Task 10 exact arithmetic implementation and scoped providers (M8b)
 
-Recorded on 2026-10-28 within D122. The implementation sequence is
-`docs/m8b-task10-plan.md`. Task 10 implements D107's exact group and `fabs`,
+Recorded on 2026-10-28 within D122. The implementation sequence was
+`docs/m8b-task10-plan.md`, removed after Task 10 (see git history). Task 10 implements D107's exact group and `fabs`,
 including the retained float and `_o_` aliases; the other D122 entries remain
 Task 11's obligation. ntdll links safe `crt` directly for its exact subset
 (`sqrt`, `floor`, `ceil`, `fabs`), preserving its import-free DLL. This is an

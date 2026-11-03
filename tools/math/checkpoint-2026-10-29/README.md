@@ -41,4 +41,4 @@ checks after new source changes. Existing reports do not certify future code.
 No actual Windows execution was available. Static instruction inspection is
 not execution on an SSE2-only processor/emulator.
 
-See `docs/m8b-task11-handoff.md` for the complete continuation prompt.
+The Task 11 continuation prompt (`docs/m8b-task11-handoff.md`) was removed after Task 11 closed; it is in git history.
