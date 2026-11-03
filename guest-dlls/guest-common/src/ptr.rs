@@ -270,6 +270,12 @@ pub fn store_u64(addr: u64, v: u64) {
     atomic_u64(addr).store(v, Ordering::SeqCst)
 }
 
+/// A release store, for a word only its lock's owner touches: a plain
+/// `mov` on x86, where a sequentially consistent store is an `xchg`.
+pub fn store_u64_release(addr: u64, v: u64) {
+    atomic_u64(addr).store(v, Ordering::Release)
+}
+
 /// Returns the previous value.
 pub fn swap_u64(addr: u64, v: u64) -> u64 {
     atomic_u64(addr).swap(v, Ordering::SeqCst)

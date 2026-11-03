@@ -16,7 +16,9 @@ use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use nt_types::NtStatus;
 use nt_types::layout::teb;
 
-use crate::ptr::{self, addr_of, cas_u32, cas_u64, fetch_add_u64, load_u32, load_u64, store_u32, store_u64};
+use crate::ptr::{
+    self, addr_of, cas_u32, cas_u64, fetch_add_u64, load_u32, load_u64, store_u32, store_u64, store_u64_release,
+};
 use crate::stubs;
 
 /// The calling thread's id (`TEB.ClientId.UniqueThread`).
@@ -220,11 +222,15 @@ fn wait_u32(word: u64, mut seen: u32) {
 
 /// A recursive lock in two words at `word`: the owner's thread id (bit 0
 /// set while threads wait) and the recursion count. The heap locks.
+///
+/// Only the owner reads or writes the count, so its stores need no full
+/// barrier: the acquiring CAS and the releasing swap of the owner word
+/// order them for the next owner.
 pub(crate) fn lock_recursive(word: u64) {
     let me = thread_id();
     let v = load_u64(word);
     if v & !3 == me {
-        store_u64(word + 8, load_u64(word + 8) + 1);
+        store_u64_release(word + 8, load_u64(word + 8) + 1);
         return;
     }
     if !cas_u64(word, 0, me) {
@@ -243,7 +249,7 @@ pub(crate) fn lock_recursive(word: u64) {
             wait_u64(word, v | 1);
         }
     }
-    store_u64(word + 8, 1);
+    store_u64_release(word + 8, 1);
 }
 
 /// Release one level of [`lock_recursive`]. False if the caller does not
@@ -255,10 +261,10 @@ pub(crate) fn unlock_recursive(word: u64) -> bool {
     }
     let count = load_u64(word + 8);
     if count > 1 {
-        store_u64(word + 8, count - 1);
+        store_u64_release(word + 8, count - 1);
         return true;
     }
-    store_u64(word + 8, 0);
+    store_u64_release(word + 8, 0);
     if ptr::swap_u64(word, 0) & 1 != 0 {
         RtlWakeAddressSingle(word);
     }
