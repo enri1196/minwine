@@ -6,3 +6,4 @@
 /tests/corpus/bin
 /.codegraph/daemon.pid
 /.codegraph/daemon.sock
+graphify-out
