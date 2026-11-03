@@ -79,3 +79,11 @@ dependencies = [
  "nt-types",
  "rtl",
 ]
+
+[[package]]
+name = "vcruntime140"
+version = "0.0.0"
+dependencies = [
+ "guest-build",
+ "guest-common",
+]

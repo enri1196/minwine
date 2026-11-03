@@ -1199,6 +1199,18 @@ ucrtbase.dll wcstoll                                  implemented
 ucrtbase.dll wcstoul                                  implemented
 ucrtbase.dll wcstoull                                 implemented
 
+# M8b Task 12 (D103, D164): our vcruntime140.dll, the memory functions and C
+# SEH only. memcpy, memmove, memset and memcmp are guest-common's assembly
+# (exports.def aliases, D103); memchr is a byte loop. __C_specific_handler
+# is a forwarder to ntdll's and takes its status. The C++ exception exports
+# (Tasks 13 and 14) and the string functions are missing and bind to the
+# loader's fail-closed thunk. Both cases are self-checks (D49).
+vcruntime140.dll memchr                               tested   tests=conformance:vcruntime140_mem,conformance:vcruntime140_image   # the value converted to unsigned char; bytes read in order up to the first match
+vcruntime140.dll memcmp                               tested   tests=conformance:vcruntime140_mem,conformance:vcruntime140_image   # sign of the first differing unsigned char; only the sign is checked
+vcruntime140.dll memcpy                               tested   tests=conformance:vcruntime140_mem,conformance:vcruntime140_image   # guest-common's rep movsb; returns the destination; overlap is undefined and not tested
+vcruntime140.dll memmove                              tested   tests=conformance:vcruntime140_mem,conformance:vcruntime140_image   # guest-common's; overlapping copies in both directions; DF clear on return
+vcruntime140.dll memset                               tested   tests=conformance:vcruntime140_mem,conformance:vcruntime140_image   # guest-common's rep stosb; the value converted to unsigned char; returns the destination
+
 # M8b (D114): kernel32 gaps the corpus imports. Wine-divergent behaviour is
 # in the self-checking case m8b_selfcheck (D49). ReadFileEx and WriteFileEx
 # stay stubs: the runtime has no APC delivery yet.

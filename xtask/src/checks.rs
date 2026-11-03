@@ -121,9 +121,22 @@ pub fn guest_unsafe(root: &Path) -> Vec<String> {
     errs
 }
 
-/// After `guest-dlls` is built: `ntdll.dll` imports nothing, every other
-/// DLL imports only our own DLLs, and each DLL's exports equal its
-/// `exports.def` exactly.
+/// Each guest DLL's preferred base (`docs/abi.md`) and the DLLs it may
+/// import from (the import direction of D103; vcruntime140 per D164). A
+/// new guest DLL must be added here.
+const GUEST_DLLS: [(&str, u64, &[&str]); 6] = [
+    ("ntdll.dll", 0x3ff8_0000_0000, &[]),
+    ("kernelbase.dll", 0x3ff8_0100_0000, &["ntdll.dll"]),
+    ("kernel32.dll", 0x3ff8_0200_0000, &["ntdll.dll", "kernelbase.dll"]),
+    ("ucrtbase.dll", 0x3ff8_0300_0000, &["ntdll.dll", "kernelbase.dll"]),
+    ("vcruntime140.dll", 0x3ff8_0400_0000, &["ntdll.dll", "ucrtbase.dll"]),
+    ("msvcrt.dll", 0x3ff8_0500_0000, &["ntdll.dll", "kernelbase.dll"]),
+];
+
+/// After `guest-dlls` is built: each DLL imports only from the DLLs
+/// [`GUEST_DLLS`] allows it (ntdll from none), has its preferred base,
+/// and its exports equal its `exports.def` exactly, with each forwarder
+/// of the `.def` a forwarder to the same target in the binary.
 pub fn guest_binaries(root: &Path) -> Result<Vec<String>> {
     let sys32 = root.join("target/guest/system32");
     let mut errs = Vec::new();
@@ -145,12 +158,33 @@ pub fn guest_binaries(root: &Path) -> Result<Vec<String>> {
         let bytes = std::fs::read(&path)
             .map_err(|e| format!("{}: {e} (run `cargo xtask guest-dlls` first)", path.display()))?;
         let pe = goblin::pe::PE::parse(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+        let Some(&(_, base, allowed)) = GUEST_DLLS.iter().find(|(name, _, _)| name == dll) else {
+            errs.push(format!("{dll} has no preferred base or import direction in xtask's GUEST_DLLS"));
+            continue;
+        };
+        if pe.image_base != base {
+            errs.push(format!("{dll} has image base {:#x}, not {base:#x} (docs/abi.md)", pe.image_base));
+        }
         for imp in &pe.imports {
             let idll = defs::dll_name(imp.dll);
             if dll == "ntdll.dll" {
                 errs.push(format!("ntdll.dll imports {}!{} (ntdll must import nothing)", idll, imp.name));
             } else if !ours.contains(&idll) {
                 errs.push(format!("{dll} imports {idll}!{} which is not one of our DLLs", imp.name));
+            } else if !allowed.contains(&idll.as_str()) {
+                errs.push(format!("{dll} imports {idll}!{}, outside its import direction {allowed:?}", imp.name));
+            }
+        }
+        for e in def.exports.iter().filter(|e| e.forward.is_some()) {
+            let want = e.forward.as_deref().unwrap_or("");
+            let got = pe.exports.iter().find(|x| x.name == Some(e.name.as_str())).and_then(|x| x.reexport.as_ref());
+            let got = match got {
+                Some(goblin::pe::export::Reexport::DLLName { export, lib }) => format!("{lib}.{export}"),
+                Some(goblin::pe::export::Reexport::DLLOrdinal { ordinal, lib }) => format!("{lib}.#{ordinal}"),
+                None => String::new(),
+            };
+            if !got.eq_ignore_ascii_case(want) {
+                errs.push(format!("{dll} exports {} forwarded to {got:?}, but its exports.def says {want}", e.name));
             }
         }
         let built: BTreeSet<String> = pe.exports.iter().filter_map(|e| e.name.map(String::from)).collect();
@@ -188,6 +222,22 @@ mod tests {
         fn drop(&mut self) {
             std::fs::remove_dir_all(&self.0).unwrap();
         }
+    }
+
+    /// `GUEST_DLLS` and the preferred-base table of `docs/abi.md` agree.
+    #[test]
+    fn guest_dll_bases_match_the_abi_document() {
+        let abi = util::read(&util::root().join("docs/abi.md")).unwrap();
+        let section = abi.split("## Guest DLL preferred bases").nth(1).unwrap().split("\n## ").next().unwrap();
+        let mut documented = Vec::new();
+        for line in section.lines().filter(|l| l.starts_with("| ") && l.contains(".dll")) {
+            let mut cells = line.split('|').map(str::trim).filter(|c| !c.is_empty());
+            let dll = cells.next().unwrap().split_whitespace().next().unwrap().to_string();
+            let base = cells.next().unwrap().trim_matches('`').trim_start_matches("0x").replace('_', "");
+            documented.push((dll, u64::from_str_radix(&base, 16).unwrap()));
+        }
+        let ours: Vec<(String, u64)> = GUEST_DLLS.iter().map(|(d, b, _)| ((*d).to_string(), *b)).collect();
+        assert_eq!(documented, ours);
     }
 
     #[test]

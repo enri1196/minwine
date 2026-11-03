@@ -1,0 +1,14 @@
+; The vcruntime140 exports the vcruntime140_mem program imports (M8b Task 12,
+; D164): `cargo xtask guest-progs` makes libvcruntime140_mem.a of it (D82),
+; so the program imports these names from vcruntime140.dll itself, not
+; through mingw's kernel32 or msvcrt import libraries. Its `// link:` line
+; puts this library before kernel32's, so the `__C_specific_handler` that
+; clang names in the program's unwind information is vcruntime140's.
+LIBRARY vcruntime140.dll
+EXPORTS
+__C_specific_handler
+memchr
+memcmp
+memcpy
+memmove
+memset

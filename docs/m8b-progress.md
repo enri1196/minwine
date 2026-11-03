@@ -449,3 +449,10 @@ Moving any of these into M8b is a plan decision, so none is implemented here.
 - `_exit` and `_amsg_exit` flush nothing, also not at detach; the detach writes only what a stream still holds. New cases: `msvcrt_flush_detach` (oracle), `msvcrt_noflush_exit` and `msvcrt_noflush_amsg` (D49: the pinned Wine's detach flushes after `_exit`).
 - D121 updated. Corpus: 0 of 19; the msvcrt programs now stop at advapi32 (7za, busybox), `_time64` (lua54), `clock` (lz4) and `_beginthreadex` (zstd).
 
+
+## Task 12 — vcruntime140 memory and C SEH exports (implemented; the full CI run was stopped by the user and is not run)
+
+- New `guest-dlls/vcruntime140` at 0x3FF8_0400_0000. It imports nothing and exports `memcpy`, `memmove`, `memset` and `memcmp` (guest-common's assembly), `memchr`, and `__C_specific_handler` as a forwarder to ntdll's. D164 records the choices.
+- `check-guest-binaries` now checks each guest DLL's preferred base and import direction, and each forwarder target.
+- New self-checking cases (D49): `vcruntime140_mem` (memory behaviour, calling convention, SEH through the DLL's handler export, the import table) and `vcruntime140_image` (base, exports, forwarder, relocation). Both are `ok (20 runs)`.
+- Open: not installed into a prefix yet (user's decision, D164); not run on Windows; no oracle goldens (Wine 11.21 is installed, not the pinned 11.20).

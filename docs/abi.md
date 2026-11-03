@@ -351,6 +351,28 @@ each DLL's `build.rs`.
 
 They sit just below the end of the guest range. Windows uses
 `0x7FF8_xxxx_xxxx`, but on Linux that is where host mappings live (D27).
+`cargo xtask check-guest-binaries` checks each built DLL's base, and
+which of our DLLs it may import from (D103, D164), against a table in
+`xtask/src/checks.rs` that a unit test keeps equal to this one.
+
+### vcruntime140.dll (M8b Task 12, D164)
+
+- Exports exactly `__C_specific_handler`, `memchr`, `memcmp`, `memcpy`,
+  `memmove` and `memset`. `__C_specific_handler` is an export forwarder
+  to `ntdll.__C_specific_handler`, so `GetProcAddress` and a program's
+  import slot get ntdll's handler (Microsoft's DLL has its own). `memcpy`,
+  `memmove`, `memset` and `memcmp` are guest-common's assembly, the same
+  code ucrtbase and msvcrt export; `memchr` is the DLL's own.
+- Win64 convention: RDI and RSI are saved with unwind information, so an
+  access violation inside a mem function unwinds to the caller's
+  `__except`; the direction flag is clear on return (`memmove` sets it
+  only for a backward copy).
+- It imports nothing and has no process state; its entry point returns
+  TRUE. D103 lets it import ntdll and ucrtbase when C++ exception support
+  needs them (Tasks 13 and 14).
+- It is not yet installed into a prefix's System32: only `--system32`
+  (the conformance runs) supplies it. A program that imports it from a
+  default prefix still fails with `STATUS_DLL_NOT_FOUND` (D164).
 
 ## Std handles
 

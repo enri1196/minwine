@@ -1,0 +1,10 @@
+# M8b Task 12 (D164): our vcruntime140.dll as an image, minwine's ABI
+# (docs/abi.md): its preferred base 0x3FF8_0400_0000, its exact export
+# directory, the __C_specific_handler forwarder resolving to ntdll's, no
+# leaked internal symbols, and ordinary relocation when the preferred base
+# is taken, with the relocated mem functions and their unwind information
+# working (tests/guest-progs/vcruntime140_image.c). Microsoft's DLL has
+# another base and handler, so this is a self-check (D49): it must exit 0.
+exe = vcruntime140_image.exe
+since = M8
+oracle = no

@@ -1,0 +1,12 @@
+# M8b Task 12 (D164): vcruntime140.dll's memcpy, memmove, memset, memcmp
+# and memchr imported directly (results, return values, overlaps, lengths 0
+# to 4096, buffers ending at an inaccessible page, the Win64 callee-saved
+# registers and direction flag), and C SEH through vcruntime140's
+# __C_specific_handler: faults inside its mem functions caught by __except,
+# __finally while unwinding, the search and continue verdicts, and the
+# program's import table (tests/guest-progs/vcruntime140_mem.c).
+# Checked by the program itself against the documented contract (D49); no
+# goldens: it must exit 0.
+exe = vcruntime140_mem.exe
+since = M8
+oracle = no

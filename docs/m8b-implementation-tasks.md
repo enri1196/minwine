@@ -1615,7 +1615,7 @@ conformance; full `cargo xtask ci`; the acceptance result.
   real exponents, Windows errno and flags for cpow, and the `_jn`/`_yn` results,
   errno and flags at infinity (D162, D163). Windows stage 2 is the next evidence.
 
-## Task 12 [TODO] — Add vcruntime140 memory and SEH exports
+## Task 12 [DONE] — Add vcruntime140 memory and SEH exports
 
 **Dependencies:** Task 11. **Primary files:** new `guest-dlls/vcruntime140/`,
 `guest-dlls/Cargo.toml`, `api/status.txt`, `docs/abi.md`.
@@ -1634,6 +1634,92 @@ ordinary relocation when that base is occupied.
 
 **Done when:** the DLL, direct-export cases, and validation contract pass with
 no unexpected imports/exports. This task does not claim C++ handler support.
+
+Execution record
+Agent/session: Claude Code subagent, `master` at 79a006f (Task 11 closed; three commits not pushed).
+Started: 2026-11-03
+Decision: D164 (the export, import, test and shipping choices; recorded for the user's review).
+Changed files: new `guest-dlls/vcruntime140/` (Cargo.toml, build.rs, exports.def, src/{lib.rs,memory.rs});
+`guest-dlls/{Cargo.toml,Cargo.lock}`; `xtask/src/checks.rs` (`GUEST_DLLS`: base and import direction per DLL,
+forwarder targets, a unit test against `docs/abi.md`); new `tests/guest-progs/{vcruntime140_mem.c,
+vcruntime140_mem.def,vcruntime140_image.c}`, new `tests/conformance/{vcruntime140_mem,vcruntime140_image}/case.txt`;
+`api/{status.txt,STATUS.md}`; `docs/{abi.md,decisions.md,m8b-implementation-tasks.md,m8b-progress.md}`.
+What was built:
+- `vcruntime140.dll` at 0x3FF8_0400_0000, imports nothing, exports exactly `__C_specific_handler`
+  (forwarder, `ntdll.__C_specific_handler`), `memchr` (byte loop, no `unsafe` in the DLL), and `memcmp`,
+  `memcpy`, `memmove`, `memset` as guest-common's assembly through `.drectve` aliases. No second Rust
+  `memcpy`. Release `memchr` disassembles to a leaf loop with no call (evidence below).
+- `vcruntime140_mem` (D49 self-check, direct imports through `libvcruntime140_mem.a`): results, return
+  values and guard bytes for 23 lengths from 0 to 4096 at several offsets; memmove at 11 displacements per
+  length, both overlap directions and adjacency; memset/memchr value conversion; memcmp unsigned sign;
+  buffers ending at a `PAGE_NOACCESS` page and zero lengths at that page; RBX, RBP, RDI, RSI, R12 to R15,
+  XMM6 to XMM15 and DF across each call (an assembly harness, also after memmove's backward copy); SEH:
+  the unwind information of each `__try` function names a `jmp [rip+disp]` thunk through vcruntime140's
+  `__C_specific_handler` import slot, access violations in memcpy (read), memset (write) and backward memmove
+  caught (code, kind, address, raised inside vcruntime140), filter then `__finally` then handler, DF clear
+  in the handler, RaiseException with `EXCEPTION_CONTINUE_SEARCH` and `EXCEPTION_CONTINUE_EXECUTION`,
+  `__finally` on the normal path; the exe's import table (the six names from vcruntime140.dll only, each
+  slot equal to `GetProcAddress`).
+- `vcruntime140_image` (D49 self-check, minwine ABI): LoadLibrary at the preferred base, headers
+  (ImageBase, DYNAMIC_BASE, relocations kept, no import directory), the exact export directory and forwarder
+  string, `GetProcAddress` of the forwarder equal to ntdll's, ten internal or not-yet-built names absent
+  (`ERROR_PROC_NOT_FOUND`), FreeLibrary unloads; with the base reserved: mapped elsewhere at 64 KiB, every
+  DIR64 site inside the new mapping, exports working there, forwarder still ntdll's, an access violation in
+  the relocated memset unwinding to the program's `__except`, unload.
+- Negative checks run by hand (scratch builds, not kept as cases): a harness target that clobbers RBX and
+  XMM7, sets DF and returns a wrong RAX gives exactly those four FAIL lines; linking kernel32's import library
+  before vcruntime140's makes the import-table checks fail (4 FAIL lines); a wrong forwarder target in
+  `exports.def` makes `check-guest-binaries` fail.
+Commands, exit codes, and decisive output (logs in the evidence directories):
+- `cargo fmt --all -- --check`: 0. `cargo fmt --manifest-path guest-dlls/Cargo.toml -p vcruntime140 -- --check`:
+  0. The whole guest workspace check exits 1 on unchanged files (`guest-common/src/intrinsics.rs`,
+  `ucrtbase/src/math.rs`); not touched by this task.
+- `cargo clippy --workspace --all-targets -- -D warnings`: 0. Guest `cargo clippy -p vcruntime140 -- -D warnings`,
+  host and `--target x86_64-pc-windows-gnu`: 0.
+- `cargo test --workspace`: 0 (550 passed, 0 failed), including `checks::tests::guest_dll_bases_match_the_abi_document`.
+- `cargo xtask guest-dlls`: 0, `copied 6 DLLs`; also `--release`: 0. `llvm-readobj`: ImageBase 0x3FF804000000,
+  ImportTableRVA 0x0, `__C_specific_handler` ForwardedTo `ntdll.__C_specific_handler`; 965 (debug) and 392
+  (release) DIR64 relocations.
+- `cargo xtask check-guest-binaries`: 0, `ok` (debug and release). `cargo xtask check-guest-unsafe`: 0, `ok`.
+  `cargo xtask guest-progs`: 0.
+- `cargo xtask conformance`: 0, 35 `ok`; the M8 cases are skipped as before, now with the two new ones.
+- `cargo xtask conformance crt_hello crt_selfcheck crt_strings`: 0, all `ok`.
+- `cargo xtask conformance vcruntime140_mem vcruntime140_image`: 0, both `ok`, with debug and with release DLLs.
+  `--repeat 20`: 0, each `ok (20 runs)`.
+- `cargo xtask conformance k32_seh k32_jmp k32_rwx k32_more k32_dllmain msvcrt_state msvcrt_selfcheck
+  msvcrt_stdio m8b_k32 m8b_selfcheck`: 0, all `ok`.
+- `cargo xtask api-status --write`: 0. `cargo xtask api-status --strict`: 0, `ok`; core tier 1465 tested
+  (+6: the five mem names and the forwarder, which takes ntdll's status), 7844 missing; vcruntime140 6 of 71.
+- `cargo xtask ci`: started at 18:59 and stopped by the user during debug `math_reference` (not needed at
+  this point of Task 12; its process tree was killed by exact PID). No result: the run directory holds
+  `STOPPED.txt` and no exit file. A second full run (`ci-full-20261103-191402`) was started by the agent at
+  the user's request, and stopped by the user after a few minutes, before any result, by exact PID.
+- Non-math gate (`target/m8b/task12/gate-nonmath-20261103-191749/`), run instead of the full CI on the user's
+  decision: all nine steps exit 0. `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets
+  --features crt/math-reference -- -D warnings`; `cargo test --workspace`; `cargo xtask check-lints`,
+  `check-guest-unsafe`, `check-nt-layer-deps`; `bench --check`; `apiset-table --check`; `api-status --strict`.
+  The two `math_reference` steps of `cargo xtask ci` (debug about 2 h 20 min, release about 35 min in the
+  Task 11 run) are excluded: they exercise the math exports, which Task 12 does not touch. Their closure
+  evidence stays with Task 11 (`ci-full-20261103-073915/`).
+- Final-tree rerun (after the last `docs/abi.md` edit), all exit 0: `guest-dlls`, `check-guest-binaries`,
+  `guest-progs`, `conformance vcruntime140_mem vcruntime140_image` (both `ok`), `--repeat 20` (each
+  `ok (20 runs)`), `api-status --strict` (`ok`), `cargo fmt --all -- --check`, guest fmt of `vcruntime140`,
+  `cargo clippy -p xtask --all-targets -- -D warnings`, guest clippy of `vcruntime140` (host and Windows
+  target), `cargo test -p xtask checks::` (6 passed).
+Evidence directory: `target/m8b/task12/build-20261103-184934/` (first builds, readobj, release disassembly,
+fmt, clippy, tests), `target/m8b/task12/contract-20261103-185835/` (the contract run, import tables of the
+test programs), `target/m8b/task12/ci-full-20261103-185919/` (the stopped CI run), `target/m8b/task12/targeted-20261103-191250/`
+(the final-tree rerun).
+Remaining prerequisites/failures:
+- No Windows host: neither case has run against Microsoft's vcruntime140.dll. `vcruntime140_mem` asserts only
+  documented behaviour and should pass there, and `vcruntime140_image` should fail there by design (D164).
+- No oracle: the pinned `wine-11.20` (D17) is not installed (`wine-11.21` is), so neither case has goldens.
+- vcruntime140.dll is not installed into a prefix (D164); a plain `minwine run` still reports
+  `STATUS_DLL_NOT_FOUND` for programs that import it. When to ship it is for the user to decide.
+- The full `cargo xtask ci` of the validation contract has not completed (stopped by the user, above).
+  On 2026-11-03 the user decided that the non-math gate above replaces it for this task, so the task
+  is `[DONE]`. Every Done-when item passes; the math reference steps are excluded by that decision.
+- IMPLEMENTED stays 7; Task 11's counts and the D161 deferred names are unchanged.
 
 ## Task 13 [TODO] — Freeze Microsoft C++ exception ABI and obtain valid fixtures
 
