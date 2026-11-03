@@ -1,0 +1,127 @@
+name: cxx-fixtures
+
+# Microsoft C++ exception fixtures (M8b Task 13, D165, D167). Manual only: this is
+# evidence collection, not a gate, and it never runs on push or pull request.
+#
+# Job "clang-image" builds the clang FH3 fixture with the pinned llvm-mingw.
+# Job "msvc-images" builds tests/guest-progs/cxxeh.cpp with the runner's MSVC
+# twice (/d2FH4 and /d2FH4-), runs all three images, and uploads the outputs
+# unmodified with SHA256SUMS. Nothing here is committed to the repository.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  LLVM_MINGW_VERSION: "20261006"
+
+jobs:
+  clang-image:
+    name: clang-built cxxeh.exe (pinned llvm-mingw)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the pinned Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+      - name: Install llvm-mingw
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$LLVM_MINGW_VERSION" -R mstorsjo/llvm-mingw \
+            -p "llvm-mingw-${LLVM_MINGW_VERSION}-ucrt-ubuntu-*-x86_64.tar.xz" -D "$RUNNER_TEMP"
+          tar -xJf "$RUNNER_TEMP"/llvm-mingw-*.tar.xz -C "$RUNNER_TEMP"
+          echo "$(ls -d "$RUNNER_TEMP"/llvm-mingw-*-x86_64)/bin" >> "$GITHUB_PATH"
+      - name: Build the guest programs (includes cxxeh.exe)
+        run: timeout 1200s cargo xtask guest-progs
+      - name: Record the clang image and its hash
+        run: |
+          mkdir -p clang-out
+          cp target/guest-progs/cxxeh.exe clang-out/cxxeh.exe
+          sha256sum clang-out/cxxeh.exe | tee clang-out/SHA256SUMS
+          x86_64-w64-mingw32-clang --version > clang-out/clang-version.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cxx-clang-image
+          path: clang-out/
+          if-no-files-found: error
+
+  msvc-images:
+    name: MSVC cxxeh images on the runner's Windows
+    needs: clang-image
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: cxx-clang-image
+          path: clang-in
+
+      - name: Record the environment
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path capture | Out-Null
+          Get-ComputerInfo | Select-Object OsName, OsVersion, OsBuildNumber, WindowsProductName |
+            Format-List | Out-File capture/environment.txt
+          foreach ($dll in 'vcruntime140.dll', 'vcruntime140_1.dll') {
+            $path = Join-Path $env:SystemRoot "System32\$dll"
+            if (Test-Path $path) {
+              (Get-Item $path).VersionInfo | Format-List FileName, FileVersion, ProductVersion |
+                Out-File -Append capture/environment.txt
+              Get-FileHash -Algorithm SHA256 $path | Out-File -Append capture/environment.txt
+            } else {
+              "$dll not present in System32" | Out-File -Append capture/environment.txt
+            }
+          }
+
+      - name: Compile cxxeh.cpp with MSVC, both FH settings
+        shell: pwsh
+        working-directory: tests/guest-progs
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw 'MSVC not found' }
+          $vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvars64.bat'
+          $out = Join-Path $env:GITHUB_WORKSPACE 'capture'
+          $log = Join-Path $out 'build-log.txt'
+          function Invoke-Vc([string]$line, [switch]$Record) {
+            "> $line" | Out-File -Append -Encoding utf8 $log
+            cmd /c "`"$vcvars`" >nul 2>&1 && $line 2>&1" | Out-File -Append -Encoding utf8 $log
+            if (-not $Record -and $LASTEXITCODE -ne 0) { throw "failed (exit $LASTEXITCODE): $line" }
+          }
+          # Banners only record the toolset; a non-zero exit there is not a failure.
+          Invoke-Vc 'cl' -Record
+          Invoke-Vc 'link' -Record
+          Invoke-Vc 'cl /nologo /c /EHsc /O1 /GS- /d2FH4 /Fo:cxxeh_fh4.obj cxxeh.cpp'
+          Invoke-Vc 'link /nologo /nodefaultlib /entry:entry /subsystem:console /map:cxxeh_fh4.map /out:cxxeh_fh4.exe cxxeh_fh4.obj vcruntime.lib kernel32.lib'
+          Invoke-Vc 'cl /nologo /c /EHsc /O1 /GS- /d2FH4- /Fo:cxxeh_fh3msvc.obj cxxeh.cpp'
+          Invoke-Vc 'link /nologo /nodefaultlib /entry:entry /subsystem:console /map:cxxeh_fh3msvc.map /out:cxxeh_fh3msvc.exe cxxeh_fh3msvc.obj vcruntime.lib kernel32.lib'
+          Copy-Item cxxeh_fh4.exe, cxxeh_fh4.map, cxxeh_fh3msvc.exe, cxxeh_fh3msvc.map $out
+          Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'clang-in\cxxeh.exe') (Join-Path $out 'cxxeh_clang.exe')
+
+      - name: Run the three images
+        shell: pwsh
+        working-directory: capture
+        run: |
+          foreach ($image in 'cxxeh_fh4.exe', 'cxxeh_fh3msvc.exe', 'cxxeh_clang.exe') {
+            $stdout = "$image.stdout.txt"
+            & ".\$image" > $stdout 2>&1
+            "exit=$LASTEXITCODE" | Out-File -Append -Encoding utf8 "$image.exit.txt"
+            Get-Content $stdout
+          }
+
+      - name: Hash the outputs
+        shell: pwsh
+        working-directory: capture
+        run: |
+          Get-ChildItem -File | Where-Object { $_.Name -ne 'SHA256SUMS' } | ForEach-Object {
+            "$((Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower())  $($_.Name)"
+          } | Out-File -Encoding ascii SHA256SUMS
+          Get-Content SHA256SUMS
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cxx-msvc-results-${{ github.run_id }}
+          path: capture/
+          if-no-files-found: error

@@ -72,6 +72,9 @@ pub fn level_of(src: &str) -> Result<Level> {
 /// e.g. a test DLL's, searched in `target/guest-progs/`) and `// cflags:`.
 /// Each `tests/guest-progs/<name>.def` becomes an import library
 /// `lib<name>.a` first, for exports mingw's own libraries lack (D82).
+///
+/// `// abi: msvc` builds the program for the Microsoft C++ ABI instead
+/// (D167): see [`build_msvc`].
 pub fn build_progs(root: &Path) -> Result<Vec<PathBuf>> {
     let cc = std::env::var("MINGW_CC").unwrap_or_else(|_| "x86_64-w64-mingw32-clang".into());
     let cxx = std::env::var("MINGW_CXX").unwrap_or_else(|_| "x86_64-w64-mingw32-clang++".into());
@@ -108,6 +111,16 @@ pub fn build_progs(root: &Path) -> Result<Vec<PathBuf>> {
     for (dll, src, text) in progs {
         let level = level_of(&text).map_err(|e| format!("{}: {e}", src.display()))?;
         let exe = out.join(src.with_extension(if dll { "dll" } else { "exe" }).file_name().unwrap());
+        match header_value(&text, "abi") {
+            None => {}
+            Some("msvc") => {
+                build_msvc(&cc, &out, &src, &text, &exe, dll, level).map_err(|e| format!("{}: {e}", src.display()))?;
+                println!("built {}", exe.display());
+                built.push(exe);
+                continue;
+            }
+            Some(o) => return Err(format!("{}: unknown abi {o:?}", src.display())),
+        }
         let mut cmd = Command::new(if src.extension().is_some_and(|e| e == "cpp") { &cxx } else { &cc });
         cmd.args(["-O1", "-Wall", "-Werror", "-o"]).arg(&exe).arg(&src);
         if dll {
@@ -140,6 +153,80 @@ pub fn build_progs(root: &Path) -> Result<Vec<PathBuf>> {
         built.push(exe);
     }
     Ok(built)
+}
+
+/// The directory of the pinned llvm-mingw toolchain: the one that holds
+/// `$MINGW_CC`, found on `PATH` when it is a bare name.
+fn toolchain_bin(cc: &str) -> Result<PathBuf> {
+    let p = Path::new(cc);
+    let found = if p.components().count() > 1 {
+        Some(p.to_path_buf())
+    } else {
+        std::env::var_os("PATH").and_then(|path| std::env::split_paths(&path).map(|d| d.join(cc)).find(|c| c.is_file()))
+    };
+    let found = found.ok_or_else(|| format!("{cc} not found on PATH"))?;
+    let found = std::fs::canonicalize(&found).unwrap_or(found);
+    found.parent().map(Path::to_path_buf).ok_or_else(|| format!("{cc} has no directory"))
+}
+
+/// Build one `// abi: msvc` program or DLL for the Microsoft C++ ABI (D167):
+/// clang with `--target=x86_64-pc-windows-msvc`, which emits FH3 metadata
+/// (`__CxxFrameHandler3`, `_CxxThrowException`), then lld-link. Both come
+/// from the pinned llvm-mingw toolchain next to `$MINGW_CC` (override with
+/// `$MSVC_CC` and `$LLD_LINK`). There are no MSVC headers, libraries or
+/// startup code: the source declares what it uses, `-nostdlibinc` keeps
+/// only clang's own freestanding headers, and `/nodefaultlib` links only
+/// the `// link:` import libraries and, for `kernel32-only` and
+/// `ntdll-only`, llvm-mingw's import library of that DLL. The level `crt`
+/// is refused. lld-link writes `<name>.map` next to the image (the
+/// ThrowInfo symbols `tools/cxxeh/inspect.py --map` reads) and `/brepro`
+/// makes the image reproducible. clang cannot emit FH4 metadata at all.
+fn build_msvc(cc: &str, out: &Path, src: &Path, text: &str, image: &Path, dll: bool, level: Level) -> Result<()> {
+    let bin = toolchain_bin(cc)?;
+    let clang = std::env::var_os("MSVC_CC").map(PathBuf::from).unwrap_or_else(|| bin.join("clang"));
+    let lld = std::env::var_os("LLD_LINK").map(PathBuf::from).unwrap_or_else(|| bin.join("lld-link"));
+    let stem = src.file_stem().unwrap().to_string_lossy().into_owned();
+    let obj = out.join(format!("{stem}.obj"));
+    let mut cmd = Command::new(&clang);
+    cmd.args([
+        "--target=x86_64-pc-windows-msvc",
+        "-fms-compatibility",
+        "-fms-extensions",
+        "-ffreestanding",
+        "-nostdlibinc",
+    ]);
+    if src.extension().is_some_and(|e| e == "cpp") {
+        cmd.args(["-fexceptions", "-fcxx-exceptions"]);
+    }
+    cmd.args(["-O1", "-Wall", "-Werror", "-c", "-o"]).arg(&obj).arg(src);
+    if let Some(extra) = header_value(text, "cflags") {
+        cmd.args(extra.split_whitespace());
+    }
+    util::run(&mut cmd)?;
+    let mut link = Command::new(&lld);
+    link.args(["/nologo", "/nodefaultlib", "/brepro", "/subsystem:console"]);
+    link.arg(format!("/out:{}", image.display())).arg(format!("/map:{}", image.with_extension("map").display()));
+    if dll {
+        link.args(["/dll", "/entry:DllMain"]).arg(format!("/implib:{}", out.join(format!("lib{stem}.a")).display()));
+    } else {
+        link.arg("/entry:entry");
+    }
+    link.arg(&obj);
+    if let Some(libs) = header_value(text, "link") {
+        link.args(libs.split_whitespace().map(|l| out.join(format!("lib{l}.a"))));
+    }
+    let sysroot_lib = bin.parent().map(|p| p.join("x86_64-w64-mingw32/lib")).ok_or("toolchain has no sysroot")?;
+    match level {
+        Level::Kernel32Only => {
+            link.arg(sysroot_lib.join("libkernel32.a"));
+        }
+        Level::NtdllOnly => {
+            link.arg(sysroot_lib.join("libntdll.a"));
+        }
+        Level::Freestanding => {}
+        Level::Crt => return Err("`level: crt` has no MSVC-ABI startup code (D167)".into()),
+    }
+    util::run(&mut link)
 }
 
 #[cfg(test)]

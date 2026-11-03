@@ -1,8 +1,9 @@
 name: ci
 
+# Manual only: CI no longer runs on each push or pull request (user decision,
+# 2026-11-03). Start it from the Actions tab or with `gh workflow run ci`.
 on:
-  push:
-  pull_request:
+  workflow_dispatch:
 
 env:
   CARGO_TERM_COLOR: always

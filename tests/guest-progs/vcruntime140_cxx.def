@@ -1,0 +1,13 @@
+; The vcruntime140 exports the `// abi: msvc` fixtures import (M8b Task 13,
+; D167): `cargo xtask guest-progs` makes libvcruntime140_cxx.a of it. clang's
+; x86_64-pc-windows-msvc target names `__CxxFrameHandler3` in each frame's
+; unwind information, `_CxxThrowException` for every throw, and
+; `__std_terminate` where an exception must not leave a cleanup. `memcpy`
+; and `memset` are what its lowering of object copies may call.
+LIBRARY vcruntime140.dll
+EXPORTS
+__CxxFrameHandler3
+__std_terminate
+_CxxThrowException
+memcpy
+memset
