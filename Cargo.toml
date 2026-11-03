@@ -39,3 +39,5 @@ panic = "unwind"
 
 [profile.release]
 debug = "line-tables-only"
+lto = "fat"
+codegen-units = 1
