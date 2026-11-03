@@ -1,5 +1,20 @@
 # M8b progress
 
+## Task 11 — Closed (DONE; D162–D163; session 2026-11-02, closing runs 2026-11-03)
+
+- Full `cargo xtask ci` passes (`target/m8b/task11/ci-full-20261103-073915/`,
+  exit 0), including debug and release `math_reference` (28 passed, 1 ignored each).
+- The 15 named math conformance cases pass in debug and release on the current
+  tree (`target/m8b/task11/conformance-closure-20261103-103557/`).
+- The closure definition holds: every retained math export is implemented except
+  the 11 D161 deferred names; the math-family exposures stay `partial` (no evidence
+  moved any status); `IMPLEMENTED = 7`.
+- Measured in `api/status.txt`: 361 math `partial`, 63 `tested`. The earlier
+  "353 partial" figure does not reconcile with this file and needs a decision.
+- Windows-only evidence gaps stay open (D162, D163). Next: Windows stage 2 for
+  the cpow real-exponent grid and `_jn`/`_yn` at infinity.
+- Task 12 is not started.
+
 ## Task 11 — Error functions and binary range surfaces (PROGRESS, D133–D134; 2026-10-29)
 
 - Started from clean `m8b-corpus-runner` / `d6694a783b848de9a85eefa080e6ca49182d445f`;

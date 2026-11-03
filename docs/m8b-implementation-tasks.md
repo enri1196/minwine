@@ -897,7 +897,7 @@ audit were performed. Task 11 still owns the other retained D122 families,
 private compatibility research and optional acceleration; M8 is not advanced.
 Finished: 2026-10-28. All Task 10 completion criteria pass. Changes remain uncommitted.
 
-## Task 11 [PROGRESS] — Implement remaining math and reproducible coefficient tooling
+## Task 11 [DONE] — Implement remaining math and reproducible coefficient tooling
 
 **Dependencies:** Task 10. **Primary files:** `crates/crt/src/math/`,
 new documented coefficient-generation tooling under `tools/`, math tests.
@@ -1581,6 +1581,39 @@ conformance; full `cargo xtask ci`; the acceptance result.
 - Open (D162): the unit-base disagreement between MPC and Windows; the untested
   non-unit sign-product tuples, where MPC 1.4.1 returns -0 and the DUT returns +0; and
   Windows cpow errno and flags, which are not compared here.
+
+### Task 11 session record (2026-11-02; the closing CI and conformance runs were executed 2026-11-03): closure
+
+- Task 11 is `[DONE]`. Task 12 is not started. `IMPLEMENTED` stays 7; no status in
+  `api/status.txt` was promoted or demoted by this closure.
+- Cpow fix and D162 addendum (exact and signed-zero cpow operands), and the D163
+  Bessel order routing, are both in the tree. The addendum's measurements and
+  logs are in the D162 section of `docs/decisions.md`.
+- Full `cargo xtask ci`: `target/m8b/task11/ci-full-20261103-073915/`, exit 0,
+  started 07:39 and finished 10:34 CET on 2026-11-03. It covers fmt, clippy with
+  `-D warnings`, workspace tests, `math_reference` debug (28 passed, 1 ignored,
+  8,359 s) and release (28 passed, 1 ignored, 2,110 s), `check-lints`,
+  `check-guest-unsafe`, `check-nt-layer-deps`, the benchmark manifest, apisets and
+  `api-status --strict`. The earlier run `ci-full-20261102-194335/` stopped during
+  release `math_reference` as planned and is kept as evidence.
+- `cargo xtask ci` does not run guest conformance. The named math conformance
+  sweep was therefore rerun on the current tree:
+  `target/m8b/task11/conformance-closure-20261103-103557/`. All 15 math cases
+  (`math_aux` through `math_smoke`) pass in debug (finished 11:17) and release
+  (finished 11:24), and the guest DLLs were rebuilt and checked each time.
+  The previous named run (`conformance-named-20261102-084752/`) predates the last
+  change to `complex_analytic.rs` at 09:44 on 2026-11-02, so it was not relied on.
+- Counts measured on 2026-11-03 from `api/status.txt`: the math family has 361
+  `partial` and 63 `tested` rows, with no math row `missing` or `stub`. The 11 D161
+  deferred names (`_dexp` through `_o__except1`) do not appear as rows. The 353
+  figure in the 2026-10-30 closing record came from an earlier count of
+  "missing" pairs (see line 987 above) and does not reconcile with the file. The
+  committed `HEAD` already had 361 `partial` rows, so this work did not change them.
+  The 353 figure is not used as a closure criterion here; the discrepancy is
+  recorded for the user's decision.
+- Remaining Windows gaps, unchanged by this closure: cpow and cpowf zero sign for
+  real exponents, Windows errno and flags for cpow, and the `_jn`/`_yn` results,
+  errno and flags at infinity (D162, D163). Windows stage 2 is the next evidence.
 
 ## Task 12 [TODO] — Add vcruntime140 memory and SEH exports
 
