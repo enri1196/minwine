@@ -8,6 +8,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#define MINWINE_BESSEL_REFERENCE_LIBRARY
+#include "bessel-reference.c"
 typedef union { double value; uint64_t bits; } D;
 typedef union { float value; uint32_t bits; } F;
 static int evaluate(const char *name,mpfr_ptr out,mpfr_srcptr x,mpfr_srcptr y,mpfr_rnd_t mode,int *direction,int32_t order) {
@@ -23,8 +25,18 @@ static int evaluate(const char *name,mpfr_ptr out,mpfr_srcptr x,mpfr_srcptr y,mp
     UNARY("tgamma",mpfr_gamma) UNARY("j0",mpfr_j0) UNARY("j1",mpfr_j1)
     UNARY("y0",mpfr_y0) UNARY("y1",mpfr_y1)
     BINARY("hypot",mpfr_hypot) BINARY("pow",mpfr_pow) BINARY("atan2",mpfr_atan2)
-    if(!strcmp(name,"jn")) { *direction=mpfr_jn(out,(long)order,x,mode);return 1; }
-    if(!strcmp(name,"yn")) { *direction=mpfr_yn(out,(long)order,x,mode);return 1; }
+    if(!strcmp(name,"jn")||!strcmp(name,"yn")) {
+        // D163: C_-n=(-1)^n*C_n (DLMF 10.4.1). MPFR stalls or requests an
+        // impossible allocation for some negative orders at large x. The
+        // identity is for function values: MPFR's limit at infinity is +0 for
+        // every order (D142), so it is not negated.
+        long absolute=order<0?-(long)order:(long)order;
+        int flip=order<0&&(absolute&1)&&!mpfr_inf_p(x);
+        mpfr_rnd_t directed=flip?(mode==MPFR_RNDD?MPFR_RNDU:mode==MPFR_RNDU?MPFR_RNDD:mode):mode;
+        *direction=!strcmp(name,"jn")?mpfr_jn(out,absolute,x,directed):mpfr_yn(out,absolute,x,directed);
+        if(flip) { mpfr_neg(out,out,MPFR_RNDN);*direction=-*direction; }
+        return 1;
+    }
     if(!strcmp(name,"lgamma")) { int sign;*direction=mpfr_lgamma(out,&sign,x,mode);return 1; }
     return 0;
 }
@@ -64,6 +76,58 @@ static uint64_t native(mpfr_srcptr value,unsigned precision,mpfr_rnd_t mode,int 
     }
     return bits;
 }
+// D159/D163: signed-i32 orders above MPFR's practical range. Below the turning
+// region both integer-order Bessel functions saturate native range for every
+// x<=n/2 and n>=4096: J_n(x)<=(e*x/(2n))^n<=(e/4)^n<2^-2200, and
+// |Y_n(x)|>=(2n/(e*x))^n/pi>=(4/e)^n/pi>2^2200. Up to x<8n^2 the D159 contour
+// enclosure decides the native rounding; an undecided interval hard-fails.
+#define BESSEL_CACHE 16384
+static struct {uint64_t bits;unsigned long n;int second,used;mpfr_t lo,hi;} bessel_cache[BESSEL_CACHE];
+static int large_order(const char *name,unsigned precision,mpfr_rnd_t mode,uint64_t bits,uint32_t raw_order,uint64_t *out,int *overflow,unsigned long *contours) {
+    int first=!strcmp(name,"jn"),second=!strcmp(name,"yn");
+    if(!first&&!second)return 0;
+    int32_t order=(int32_t)raw_order;
+    unsigned long n=order<0?(unsigned long)(-(int64_t)order):(unsigned long)order;
+    double value=input(bits,precision);
+    if(n<4096||value==0||value!=value||value-value!=0||(second&&value<0))return 0;
+    int negative=((order<0)^(first&&value<0))&&(n&1);
+    double magnitude=value<0?-value:value;
+    const uint64_t sign=UINT64_C(1)<<(precision-1),infinity=precision==64?UINT64_C(0x7ff0000000000000):UINT64_C(0x7f800000);
+    if(magnitude<=(double)n/2) {
+        if(first) {
+            int away=(mode==MPFR_RNDU&&!negative)||(mode==MPFR_RNDD&&negative);
+            *out=(negative?sign:0)|(uint64_t)away;
+        } else {
+            negative=!negative;
+            int to_infinity=mode==MPFR_RNDN||(mode==MPFR_RNDU&&!negative)||(mode==MPFR_RNDD&&negative);
+            *out=(negative?sign:0)|(infinity-(uint64_t)!to_infinity);
+            *overflow=1;
+        }
+        return 1;
+    }
+    // At x>=8n^2 MPFR's own asymptotic path is immediate and directly certified.
+    if(magnitude>=8.0*(double)n*(double)n)return 0;
+    D key={.value=magnitude};
+    size_t slot=(size_t)((key.bits*UINT64_C(0x9e3779b97f4a7c15)+n*UINT64_C(0xff51afd7ed558ccd)+(uint64_t)second)>>50)%BESSEL_CACHE;
+    if(!bessel_cache[slot].used){mpfr_init2(bessel_cache[slot].lo,768);mpfr_init2(bessel_cache[slot].hi,768);}
+    if(!bessel_cache[slot].used||bessel_cache[slot].bits!=key.bits||bessel_cache[slot].n!=n||bessel_cache[slot].second!=second) {
+        mpfr_t x;mpfr_init2(x,64);mpfr_set_d(x,magnitude,MPFR_RNDN);
+        if(!minwine_bessel_interval(bessel_cache[slot].lo,bessel_cache[slot].hi,n,x,second))return -1;
+        mpfr_clear(x);
+        bessel_cache[slot].used=1;bessel_cache[slot].bits=key.bits;bessel_cache[slot].n=n;bessel_cache[slot].second=second;
+        ++*contours;
+    }
+    mpfr_t lo,hi;mpfr_init2(lo,768);mpfr_init2(hi,768);
+    if(negative){mpfr_neg(lo,bessel_cache[slot].hi,MPFR_RNDN);mpfr_neg(hi,bessel_cache[slot].lo,MPFR_RNDN);}
+    else{mpfr_set(lo,bessel_cache[slot].lo,MPFR_RNDN);mpfr_set(hi,bessel_cache[slot].hi,MPFR_RNDN);}
+    uint64_t low=native_bits(lo,precision,mode),high=native_bits(hi,precision,mode);
+    mpfr_exp_t range=precision==64?1024:128;
+    *overflow=mpfr_regular_p(lo)&&mpfr_regular_p(hi)&&mpfr_get_exp(lo)>range&&mpfr_get_exp(hi)>range;
+    mpfr_clear(lo);mpfr_clear(hi);
+    if(low!=high)return -1;
+    *out=low;
+    return 1;
+}
 static int category(uint64_t bits,unsigned precision) {
     uint64_t magnitude=bits&((UINT64_C(1)<<(precision-1))-1);
     uint64_t infinity=precision==64?UINT64_C(0x7ff0000000000000):UINT64_C(0x7f800000);
@@ -84,6 +148,7 @@ int main(int argc,char **argv) {
     if(emulation)fprintf(stderr,"D138 native IEEE emulation: precision 24/53, emin -148/-1073, emax 128/1024, ternary mpfr_subnormalize\n");
     char line[256],name[32];unsigned precision,mode,dut_flags=0,dut_error=0;uint64_t a,b,dut=0;
     uint64_t count=0,bound_failures=0,class_failures=0,effect_failures=0,semantic_failures=0,worst=0,policy_cases=0;unsigned maximum_working=0;
+    uint64_t routed_orders=0;unsigned long contours=0;
     mpfr_rnd_t modes[]={MPFR_RNDN,MPFR_RNDD,MPFR_RNDU,MPFR_RNDZ};
     if(mpfr_get_emin()>-20000||mpfr_get_emax()<20000)return 6;
     mpfr_t x,y,lower,upper;mpfr_inits2(256,x,y,lower,upper,(mpfr_ptr)0);
@@ -92,7 +157,15 @@ int main(int argc,char **argv) {
         if(fields!=(acceptance?8:compare?6:5)||(precision!=32&&precision!=64)||mode>3)return 3;
         unsigned working;uint64_t lo=0,hi=0;
         int exact_native=0,reference_overflow=0,reference_pole=0,reference_nan=0;
-        if(emulation) {
+        int routed=0;
+        if(emulation||compare) {
+            if(mpfr_set_emin(mpfr_get_emin_min())||mpfr_set_emax(mpfr_get_emax_max()))return 6;
+            routed=large_order(name,precision,modes[mode],a,(uint32_t)b,&lo,&reference_overflow,&contours);
+            if(routed<0) { fprintf(stderr,"UNDECIDED order interval: %s",line);return 5; }
+        }
+        if(routed) {
+            hi=lo;working=768;++routed_orders;
+        } else if(emulation) {
             working=precision==64?53:24;
             if(mpfr_set_emin(precision==64?-1073:-148)||mpfr_set_emax(precision==64?1024:128))return 6;
             mpfr_set_prec(x,working);mpfr_set_prec(y,working);mpfr_set_prec(lower,working);
@@ -164,6 +237,6 @@ int main(int argc,char **argv) {
         } else printf("%s %u %u %016" PRIx64 " %016" PRIx64 " %016" PRIx64 " %u\n",name,precision,mode,a,b,lo,working);
     }
     mpfr_clears(x,y,lower,upper,(mpfr_ptr)0);
-    if(compare)printf("SUMMARY count=%" PRIu64 " worst_ulp=%" PRIu64 " bound_failures=%" PRIu64 " class_failures=%" PRIu64 " effect_failures=%" PRIu64 " semantic_failures=%" PRIu64 " policy_cases=%" PRIu64 " max_precision=%u\n",count,worst,bound_failures,class_failures,effect_failures,semantic_failures,policy_cases,maximum_working);
+    if(compare)printf("SUMMARY count=%" PRIu64 " worst_ulp=%" PRIu64 " bound_failures=%" PRIu64 " class_failures=%" PRIu64 " effect_failures=%" PRIu64 " semantic_failures=%" PRIu64 " policy_cases=%" PRIu64 " routed_orders=%" PRIu64 " contours=%lu max_precision=%u\n",count,worst,bound_failures,class_failures,effect_failures,semantic_failures,policy_cases,routed_orders,contours,maximum_working);
     return ferror(stdin)||ferror(stdout)?1:(bound_failures||class_failures||effect_failures||semantic_failures?7:0);
 }

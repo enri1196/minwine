@@ -6,7 +6,7 @@ fn independent_bessel_bases() {
 }
 
 #[test]
-#[ignore = "General integer-order implementation is in progress; no status promotion"]
+#[ignore = "D163 full certified order run takes hours; evidence recorded per run, not part of the routine gate"]
 fn independent_bessel_orders() {
     run_references(&[Function::Jn, Function::Yn], "bessel-order");
 }

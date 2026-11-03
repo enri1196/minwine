@@ -99,7 +99,17 @@ impl Write for Fanout {
         for &byte in bytes {
             self.line.push(byte);
             if byte == b'\n' {
-                let shard = self.next % self.writers.len();
+                // D163: an order tuple's four rounding modes share one contour
+                // enclosure, which only that shard's cache can reuse.
+                let shard = if self.line.starts_with(b"jn ") || self.line.starts_with(b"yn ") {
+                    let key = self.line.split(|&b| b == b' ').skip(3).take(2);
+                    let hash = key.flatten().fold(0xcbf2_9ce4_8422_2325u64, |hash, &byte| {
+                        (hash ^ u64::from(byte)).wrapping_mul(0x100_0000_01b3)
+                    });
+                    (hash % self.writers.len() as u64) as usize
+                } else {
+                    self.next % self.writers.len()
+                };
                 self.next += 1;
                 self.writers[shard].write_all(&self.line)?;
                 self.line.clear();
@@ -508,16 +518,22 @@ struct Record {
     witness: Option<([u64; 3], i32, Outcome, reference::Observation)>,
 }
 
+const NATIVE_ORDER_DIAGNOSTIC_LIMIT: u32 = 1 << 16;
+static NATIVE_ORDER_DIAGNOSTICS_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 fn check(f: Format, fun: Function, args: [u64; 3], n: i32, rounding: Rounding, record: &mut Record) {
     if fun.integer_width().is_some() {
         check_integer(f, fun, args[0], rounding);
         record.calls += 1;
         return;
     }
-    let want = {
+    // D163: glibc's jn/yn work is proportional to |n|, so the retained native
+    // diagnostic stops at this order. The certified reference still sees the tuple.
+    let native_diagnostic = !fun.takes_order() || n.unsigned_abs() <= NATIVE_ORDER_DIAGNOSTIC_LIMIT;
+    let want = native_diagnostic.then(|| {
         let _environment = fp::TestEnvironment::new(mode(rounding), false, false, 0);
         reference::reference_call(fun.name(), f == Format::Binary32, args, n)
-    };
+    });
     let got = {
         let _environment = fp::TestEnvironment::new(mode(rounding), false, false, 0);
         let before = fp::mxcsr();
@@ -547,6 +563,17 @@ fn check(f: Format, fun: Function, args: [u64; 3], n: i32, rounding: Rounding, r
             }
         });
     }
+    let Some(want) = want else {
+        NATIVE_ORDER_DIAGNOSTICS_SKIPPED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let _environment = fp::TestEnvironment::new(mode(rounding), false, false, 0x21);
+        let sticky_out = math::evaluate(f, fun, args, n, Environment { rounding, ..Environment::NEAREST }, &Sse2);
+        assert_eq!(sticky_out, got, "old flags changed DUT outcome: {fun:?}");
+        record.calls += 1;
+        record.finite += usize::from(f.magnitude(got.bits) < f.infinity());
+        record.special += usize::from(f.magnitude(got.bits) >= f.infinity());
+        record.subnormal += usize::from(f.is_subnormal(got.bits));
+        return;
+    };
     if fun.approximate() {
         let sticky_reference = {
             let _environment = fp::TestEnvironment::new(mode(rounding), false, false, 0x21);
@@ -1137,6 +1164,12 @@ fn run_references(functions: &[Function], family: &str) {
             }
         }
     }
+    writeln!(
+        report,
+        "# native diagnostics skipped above |n|={NATIVE_ORDER_DIAGNOSTIC_LIMIT}: {}",
+        NATIVE_ORDER_DIAGNOSTICS_SKIPPED.load(std::sync::atomic::Ordering::Relaxed)
+    )
+    .unwrap();
     report.flush().unwrap();
     fs::copy(&path, root.join(format!("{family}-{profile}.tsv"))).unwrap();
     let certified = finish_certified_capture();

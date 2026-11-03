@@ -125,11 +125,11 @@ static void integrate(BC *out,const BC *left,const BC *right,const BR *x,unsigne
     for(unsigned k=0;k<=degree;k++){cc(&e[k]);cc(&f[k]);}free(e);free(f);
 }
 
-/* Positive x and positive order >=4097 only. Bounds are mathematical output
+/* Positive x and positive order >=4096 only. Bounds are mathematical output
  * intervals; caller must decide native rounding/effects from the entire bounds.
  * Returns 1 for an enclosure, 0 for an explicitly unsupported region. */
 int minwine_bessel_interval(mpfr_ptr lower,mpfr_ptr upper,unsigned long n,mpfr_srcptr input,int second){
-    if(n<4097||n>UINT64_C(2147483648)||!mpfr_number_p(input)||mpfr_sgn(input)<=0)return 0;
+    if(n<4096||n>UINT64_C(2147483648)||!mpfr_number_p(input)||mpfr_sgn(input)<=0)return 0;
     /* The separately proved saturation region is handled by the caller. */
     if(mpfr_cmp_ui_2exp(input,n,-1)<=0)return 0;
     bprec=mpfr_get_prec(lower);if(bprec<512)bprec=512;
@@ -205,7 +205,7 @@ int main(void){
     mpfr_t x,previous_x,lo,hi;mpfr_inits2(768,x,previous_x,lo,hi,(mpfr_ptr)0);
     const mpfr_rnd_t modes[]={MPFR_RNDN,MPFR_RNDD,MPFR_RNDU,MPFR_RNDZ};
     while(scanf("%15s %u %u %"SCNx64" %ld",name,&precision,&mode,&bits,&n)==5){
-        if((precision!=64&&precision!=32)||mode>3||n<4097)return 2;
+        if((precision!=64&&precision!=32)||mode>3||n<4096)return 2;
         BD a={.bits=bits};BF f={.bits=(uint32_t)bits};mpfr_set_d(x,precision==64?a.value:f.value,MPFR_RNDN);
         int second=!strcmp(name,"yn");
         if(previous_n!=n||previous_second!=second||mpfr_cmp(x,previous_x)){

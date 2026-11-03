@@ -1666,10 +1666,10 @@ ucrtbase.dll _o__j0 partial tests=crt::math_reference,conformance:math_os # D154
 ucrtbase.dll _o__j1 partial tests=crt::math_reference,conformance:math_os # D154 documented OS twin ABI; full exposure/state acceptance pending
 ucrtbase.dll _o__y0 partial tests=crt::math_reference,conformance:math_os # D154 documented OS twin ABI; full exposure/state acceptance pending
 ucrtbase.dll _o__y1 partial tests=crt::math_reference,conformance:math_os # D154 documented OS twin ABI; full exposure/state acceptance pending
-ucrtbase.dll _jn partial tests=conformance:math_bessel_order # D147 integer-order exposure; direct series checks agree, MPFR/contour order reference still has open diagnostics (n=INT_MIN, near-0.5 J2)
-ucrtbase.dll _yn partial tests=conformance:math_bessel_order # D147 integer-order exposure; direct series checks agree, MPFR/contour order reference still has open diagnostics (n=INT_MIN, near-0.5 J2)
-ucrtbase.dll _o__jn partial tests=conformance:math_bessel_order # D154 OS twin of D147 integer-order exposure; acceptance open as jn
-ucrtbase.dll _o__yn partial tests=conformance:math_bessel_order # D154 OS twin of D147 integer-order exposure; acceptance open as yn
+ucrtbase.dll _jn partial tests=conformance:math_bessel_order # D147 integer-order exposure; D163 certified MPFR/contour order reference accepts every sample; Windows result, errno and flags unobserved
+ucrtbase.dll _yn partial tests=conformance:math_bessel_order # D147 integer-order exposure; D163 certified MPFR/contour order reference accepts every sample; Windows result, errno and flags unobserved
+ucrtbase.dll _o__jn partial tests=conformance:math_bessel_order # D154 OS twin of D147 integer-order exposure; D163 evidence and Windows gap as _jn
+ucrtbase.dll _o__yn partial tests=conformance:math_bessel_order # D154 OS twin of D147 integer-order exposure; D163 evidence and Windows gap as _yn
 ucrtbase.dll fegetenv partial tests=crt::math::private_environment,conformance:math_environment # D160 candidate SSE object semantics; raw Windows bytes/x87 scope unverified
 ucrtbase.dll fesetenv partial tests=crt::math::private_environment,conformance:math_environment # D160 candidate SSE object semantics; raw Windows bytes/x87 scope unverified
 ucrtbase.dll feholdexcept partial tests=crt::math::private_environment,conformance:math_environment # D160 candidate SSE object semantics; raw Windows bytes/x87 scope unverified

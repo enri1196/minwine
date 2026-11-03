@@ -1,10 +1,10 @@
 # D159 independent Bessel interval reference
 
 This is host reference tooling. It does not use the DUT's Airy, Debye,
-harmonic or factorial coefficients. It is not yet wired into mandatory
-acceptance: independent cross-checks, interval decisions and region coverage
-must pass first. An `UNDECIDED` interval is a failure to resolve, never a
-permitted accuracy exception.
+harmonic or factorial coefficients. `tools/math/certified-reference.c` routes
+the mandatory order samples through it under D163, which also records the
+cross-checks and the lowered order floor. An `UNDECIDED` interval is a failure to
+resolve, never a permitted accuracy exception.
 
 For positive integer n and positive x, use the Schlaefli--Sommerfeld identity
 
@@ -15,7 +15,7 @@ See [DLMF 10.9(ii)](https://dlmf.nist.gov/10.9.ii). Thus J is the imaginary
 part of the integral divided by pi; Y is minus its real part divided by pi.
 The integrand is entire, so finite deformations introduce no singularity.
 
-The implemented order range is 4097 through 2147483648. The reference reports
+The implemented order range is 4096 through 2147483648. The reference reports
 unsupported for x<=n/2; the independent saturation inequalities in D147 apply
 there. NaNs, signed inputs, zero, infinity and negative order are handled by
 the caller's original-input descriptor. All remaining regions are covered
@@ -48,7 +48,7 @@ left real contour's imaginary part is exactly zero and is retained as such.
 The reference returns complete intervals; it never selects a rounded answer
 from a midpoint or from agreement at two numerical precisions.
 
-Near the turning point, h=(2/n)^(1/3), v=(x-n)*h, and |v|<=24. Since n>=4097,
+Near the turning point, h=(2/n)^(1/3), v=(x-n)*h, and |v|<=24. Since n>=4096,
 9/10<x/n<11/10. Keep the real contour from -20h to zero, then the ray from
 zero to 14h*(1+i*sqrt(3)). For the omitted real tail, setting w=-h*u gives
 
@@ -63,7 +63,7 @@ the independently bounded sinh/cos power series gives
 
 For 1<=a<=pi/sqrt(3), cosine is negative and sine positive, so Re E<=-n*a
 and its derivative is negative. At the retained ray endpoint the exponent is
-at most -4097. The remaining ray has length below four, and the final
+at most -4096. The remaining ray has length below four, and the final
 horizontal contour has a decreasing real exponent. Their combined integral
 is below 2^-2000. Interval quadrature uses 80 and 56 segments respectively,
 degree 128, and adds the discarded tail bound explicitly.
