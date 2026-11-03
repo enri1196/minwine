@@ -1,28 +1,35 @@
 # minwine
 
-A fast, modern runtime for 64-bit Windows programs and games on Linux
-x86-64, with the Windows API layer written in Rust. It is not Wine and uses
-no Wine code. Programs run through our own loader and real PE DLLs, in a
-single process with in-process NT dispatch (from M8a), and graphics and
-audio reuse DXVK, vkd3d-proton, FAudio and SDL3.
+minwine runs 64-bit Windows programs and games on Linux x86-64. It is a
+runtime, not a Wine fork: it contains no Wine code. The Windows API layer
+(ntdll, kernelbase, kernel32 and the C runtime) is written in Rust, and real
+PE binaries load through our own loader against those DLLs.
 
-minwine is **not a sandbox**: a program runs with your user's privileges and
-can reach anything you can, as under Wine (D89). If you need isolation, run
-minwine inside a container or as a separate user.
+## How it differs from Wine
 
-"Faster" and "more complete" are measured: every performance claim comes from
-benchmarks against pinned Wine and Proton builds, and completeness is the pass
-count over a declared target set of programs and games (plan §5.2, §6).
+- **No wineserver.** Wine sends many calls to a separate server process:
+  handles, registry, process information, exception lookups. minwine runs the
+  NT layer inside the process, so those calls are ordinary function calls. In
+  our benchmarks this accounts for most of the gap on NT calls, file I/O and
+  SEH.
+- **In-process synchronization.** Events, semaphores, mutexes and critical
+  sections use a sync engine modelled on Linux ntsync, inside the process.
+- **Clock from the TSC.** `QueryPerformanceCounter` reads the time-stamp counter
+  from user mode, without a system call (D109).
+- **Own code, Wine as a reference only.** Wine is used to check behaviour and
+  as a benchmark baseline (D1). Windows behaviour is the target, and where
+  Wine differs from Windows, minwine follows Windows.
+- **Not a sandbox.** A program runs with your user's privileges and can reach
+  anything you can, as under Wine (D89). For isolation, run minwine inside a
+  container or as a separate user.
+- **Performance is measured.** Every "faster" claim comes from `cargo xtask
+  bench`, which runs the same guest programs under minwine, the installed Wine
+  and GE-Proton on one machine, and keeps the raw samples (D99, D101, D102).
+- **Completeness is measured.** Programs and games are counted against a
+  declared target set (plan §5.2). Graphics and audio are planned to reuse
+  DXVK, vkd3d-proton, FAudio and SDL3.
 
-> **Status: M0 to M8a done; M8b (the C runtime) next.** The runtime now runs in one
-> process with guarded direct memory, typed startup, full-status reporting and
-> no ring transport. Persistent C:/Z: prefixes, RWX memory and W+X images
-> (D98), the sampled minwine/Wine/Proton benchmark runner (D99) and API
-> targets up to M11 (D100) are implemented. Wine is pinned to 11.20 and
-> Proton to GE-Proton11-7, and results go to the `bench-results` branch
-> (D101). Programs and games for the
-> target set are chosen once minwine can run them (D99). CRT work belongs to
-> M8b.
+Current milestone and status: [`docs/status.md`](docs/status.md).
 
 - Plan: [`docs/plan.md`](docs/plan.md)
 - Decisions: [`docs/decisions.md`](docs/decisions.md)
@@ -37,7 +44,8 @@ count over a declared target set of programs and games (plan §5.2, §6).
 - To build the guest DLLs and test programs: [llvm-mingw](https://github.com/mstorsjo/llvm-mingw)
   (pinned version in `docs/decisions.md`) with its `bin/` on `PATH`.
 - To record golden outputs: Wine (oracle only; CI never needs it).
-- For benchmarks (from M8): pinned Wine and Proton builds.
+- For benchmarks (from M8): the installed Wine (the CachyOS znver4 build is the
+  reference, D102) and the pinned GE-Proton11-7 (`cargo xtask bench-engines`).
 - For graphics (from M10): a Vulkan 1.3 driver.
 
 ## Quick start
@@ -76,9 +84,8 @@ In-process sharing checks recognize C:/Z:/symlink aliases. Separate minwine
 processes do not yet coordinate sharing or byte-range locks (D97).
 
 `cargo xtask bench` samples the common Windows workloads (startup, NT call,
-file I/O, heap, locks, events, QPC, SEH) under minwine and the pinned Wine
-11.20 and GE-Proton builds (`cargo xtask bench-engines` fetches and verifies
-them), and writes raw samples, medians, spread and ratios under
+file I/O, heap, locks, events, QPC, SEH) under minwine, the installed Wine and
+GE-Proton (`cargo xtask bench-engines` fetches and verifies GE-Proton), and writes raw samples, medians, spread and ratios under
 `target/bench/` (D99, D101). `cargo xtask bench-publish` commits a clean run to the `bench-results`
 branch. `bench --smoke` is CI's protocol check under minwine; `bench --check`
 validates the manifest. See [`tests/bench/README.md`](tests/bench/README.md).
