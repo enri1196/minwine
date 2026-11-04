@@ -1,0 +1,75 @@
+--- windows-2022.txt
++++ windows-latest.txt
+@@ -2 +2 @@
+-INFO os source=RtlGetVersion status=0x00000000(SUCCESS) major=10 minor=0 build=20348 platform=2 sp=0.0 suite=0x190 product=3 csd=
++INFO os source=RtlGetVersion status=0x00000000(SUCCESS) major=10 minor=0 build=26100 platform=2 sp=0.0 suite=0x190 product=3 csd=
+@@ -433 +433 @@
+-CHECK 5.nt_flush_view: api=NtFlushVirtualMemory target=file:0x3000:READWRITE size_in=0x100000 addr_in=view+0x1800 -> status=0xC0000019(NOT_MAPPED_VIEW) base=P size=0x100000 io.status=0x0 io.info=0x0
++CHECK 5.nt_flush_view: api=NtFlushVirtualMemory target=file:0x3000:READWRITE size_in=0x100000 addr_in=view+0x1800 -> status=0xC0000019(NOT_MAPPED_VIEW) base=P size=0x100000 io.status=0xC0000019 io.info=0x0
+@@ -435 +435 @@
+-CHECK 5.nt_flush_view: api=NtFlushVirtualMemory target=file:0x3000:READWRITE size_in=0x0 addr_in=view+0x1800 -> status=0x00000000(SUCCESS) base=P size=0x2000 io.status=0x0 io.info=0x2000 base_minus_view=0x1000
++CHECK 5.nt_flush_view: api=NtFlushVirtualMemory target=file:0x3000:READWRITE size_in=0x0 addr_in=view+0x1800 -> status=0x00000000(SUCCESS) base=P size=0x0 io.status=0x0 io.info=0x0 base_minus_view=0x1000
+@@ -437 +437 @@
+-CHECK 5.nt_flush_view: api=NtFlushVirtualMemory target=file:0x3000:READWRITE size_in=0x10 addr_in=view+0x1800 -> status=0x00000000(SUCCESS) base=P size=0x1000 io.status=0x0 io.info=0x1000 base_minus_view=0x1000
++CHECK 5.nt_flush_view: api=NtFlushVirtualMemory target=file:0x3000:READWRITE size_in=0x10 addr_in=view+0x1800 -> status=0x00000000(SUCCESS) base=P size=0x10 io.status=0x0 io.info=0x0 base_minus_view=0x1000
+@@ -439 +439 @@
+-CHECK 5.nt_flush_view: api=NtFlushVirtualMemory target=file:0x3000:READWRITE size_in=0x0 addr_in=view+0x0 -> status=0x00000000(SUCCESS) base=P size=0x3000 io.status=0x0 io.info=0x3000 base_minus_view=0x0
++CHECK 5.nt_flush_view: api=NtFlushVirtualMemory target=file:0x3000:READWRITE size_in=0x0 addr_in=view+0x0 -> status=0x00000000(SUCCESS) base=P size=0x0 io.status=0x0 io.info=0x0 base_minus_view=0x0
+@@ -441 +441 @@
+-CHECK 5.nt_flush_view: api=NtFlushVirtualMemory target=file:0x3000:READWRITE size_in=0x2 addr_in=view+0x2FFF -> status=0xC0000019(NOT_MAPPED_VIEW) base=P size=0x2 io.status=0x0 io.info=0x0
++CHECK 5.nt_flush_view: api=NtFlushVirtualMemory target=file:0x3000:READWRITE size_in=0x2 addr_in=view+0x2FFF -> status=0xC0000019(NOT_MAPPED_VIEW) base=P size=0x2 io.status=0xC0000019 io.info=0x0
+@@ -443 +443 @@
+-CHECK 5.nt_flush_view: api=NtFlushVirtualMemory target=file:0x3000:READWRITE size_in=0x2000 addr_in=view+0x2000 -> status=0xC0000019(NOT_MAPPED_VIEW) base=P size=0x2000 io.status=0x0 io.info=0x0
++CHECK 5.nt_flush_view: api=NtFlushVirtualMemory target=file:0x3000:READWRITE size_in=0x2000 addr_in=view+0x2000 -> status=0xC0000019(NOT_MAPPED_VIEW) base=P size=0x2000 io.status=0xC0000019 io.info=0x0
+@@ -445,2 +445,2 @@
+-CHECK 5.after_view: addr=view+0x3000 q.base=P q.alloc=0x0 q.aprot=0x0(none) q.size=0x5D000 q.state=0x10000 q.prot=0x1(NOACCESS) q.type=0x0
+-CHECK 5.nt_flush_view: api=NtFlushVirtualMemory target=file:0x3000:READWRITE size_in=0x0 addr_in=view+0x3000 -> status=0xC0000019(NOT_MAPPED_VIEW) base=P size=0x0 io.status=0x0 io.info=0x0
++CHECK 5.after_view: addr=view+0x3000 q.base=P q.alloc=0x0 q.aprot=0x0(none) q.size=0xD000 q.state=0x10000 q.prot=0x1(NOACCESS) q.type=0x0
++CHECK 5.nt_flush_view: api=NtFlushVirtualMemory target=file:0x3000:READWRITE size_in=0x0 addr_in=view+0x3000 -> status=0xC0000019(NOT_MAPPED_VIEW) base=P size=0x0 io.status=0xC0000019 io.info=0x0
+@@ -449,2 +449,2 @@
+-CHECK 5.nt_flush_private: api=NtFlushVirtualMemory target=private:committed size_in=0x0 addr_in=P -> status=0xC0000019(NOT_MAPPED_VIEW) base=P size=0x0 io.status=0x0 io.info=0x0
+-CHECK 5.nt_flush_private: api=NtFlushVirtualMemory target=private:committed size_in=0x1000 addr_in=P -> status=0xC0000019(NOT_MAPPED_VIEW) base=P size=0x1000 io.status=0x0 io.info=0x0
++CHECK 5.nt_flush_private: api=NtFlushVirtualMemory target=private:committed size_in=0x0 addr_in=P -> status=0xC0000019(NOT_MAPPED_VIEW) base=P size=0x0 io.status=0xC0000019 io.info=0x0
++CHECK 5.nt_flush_private: api=NtFlushVirtualMemory target=private:committed size_in=0x1000 addr_in=P -> status=0xC0000019(NOT_MAPPED_VIEW) base=P size=0x1000 io.status=0xC0000019 io.info=0x0
+@@ -453 +453 @@
+-CHECK 5.nt_flush_private: api=NtFlushVirtualMemory target=private:reserved size_in=0x0 addr_in=P -> status=0xC0000019(NOT_MAPPED_VIEW) base=P size=0x0 io.status=0x0 io.info=0x0
++CHECK 5.nt_flush_private: api=NtFlushVirtualMemory target=private:reserved size_in=0x0 addr_in=P -> status=0xC0000019(NOT_MAPPED_VIEW) base=P size=0x0 io.status=0xC0000019 io.info=0x0
+@@ -455 +455 @@
+-CHECK 5.nt_flush_free: api=NtFlushVirtualMemory target=free size_in=0x0 addr_in=P -> status=0xC0000019(NOT_MAPPED_VIEW) base=P size=0x0 io.status=0x0 io.info=0x0
++CHECK 5.nt_flush_free: api=NtFlushVirtualMemory target=free size_in=0x0 addr_in=P -> status=0xC0000019(NOT_MAPPED_VIEW) base=P size=0x0 io.status=0xC0000019 io.info=0x0
+@@ -457 +457 @@
+-CHECK 5.nt_flush_image: api=NtFlushVirtualMemory target=image:probe.exe size_in=0x0 addr_in=P -> status=0xC0000088(NOT_MAPPED_DATA) base=P size=0x0 io.status=0x0 io.info=0x0
++CHECK 5.nt_flush_image: api=NtFlushVirtualMemory target=image:probe.exe size_in=0x0 addr_in=P -> status=0xC0000088(NOT_MAPPED_DATA) base=P size=0x0 io.status=0xC0000088 io.info=0x0
+@@ -459 +459 @@
+-CHECK 5.nt_flush_pagefile: api=NtFlushVirtualMemory target=pagefile:0x10000:READWRITE size_in=0x0 addr_in=view+0x0 -> status=0xC0000088(NOT_MAPPED_DATA) base=P size=0x0 io.status=0x0 io.info=0x0
++CHECK 5.nt_flush_pagefile: api=NtFlushVirtualMemory target=pagefile:0x10000:READWRITE size_in=0x0 addr_in=view+0x0 -> status=0xC0000088(NOT_MAPPED_DATA) base=P size=0x0 io.status=0xC0000088 io.info=0x0
+@@ -461 +461 @@
+-CHECK 5.nt_flush_cow: api=NtFlushVirtualMemory target=file:0x2000:WRITECOPY-written size_in=0x0 addr_in=view+0x0 -> status=0x00000000(SUCCESS) base=P size=0x2000 io.status=0x0 io.info=0x2000 base_minus_view=0x0
++CHECK 5.nt_flush_cow: api=NtFlushVirtualMemory target=file:0x2000:WRITECOPY-written size_in=0x0 addr_in=view+0x0 -> status=0x00000000(SUCCESS) base=P size=0x0 io.status=0x0 io.info=0x0 base_minus_view=0x0
+@@ -625,3 +625,3 @@
+-CHECK 7.type_info: api=NtQueryObject class=ObjectTypeInformation object=section -> status=0x00000000(SUCCESS) retlen=120 type=Section words=22 w0=0x9ED w1=0x3D1 w2=0x0 w3=0x0 w4=0x0 w5=0x0 w6=0xEB4 w7=0x3D9 w8=0x0 w9=0x0 w10=0x0 w11=0x0 w12=0x100 w13=0x20005 w14=0x20002 w15=0x20008 w16=0xF001F w17=0x1F001F w18=0x2C0000 w19=0x1 w20=0x98 w21=0x0
+-CHECK 7.type_info: api=NtQueryObject class=ObjectTypeInformation object=file -> status=0x00000000(SUCCESS) retlen=120 type=File words=22 w0=0x2686 w1=0xA14 w2=0x0 w3=0x0 w4=0x0 w5=0x0 w6=0x26CE w7=0xA5A w8=0x0 w9=0x0 w10=0x0 w11=0x0 w12=0x130 w13=0x120089 w14=0x120116 w15=0x1200A0 w16=0x1F01FF w17=0x1F01FF w18=0x270100 w19=0x200 w20=0x400 w21=0x180
+-CHECK 7.type_info: api=NtQueryObject class=ObjectTypeInformation object=event -> status=0x00000000(SUCCESS) retlen=120 type=Event words=22 w0=0x29AE w1=0x2BF8 w2=0x0 w3=0x0 w4=0x0 w5=0x0 w6=0x2AE8 w7=0x2DB7 w8=0x0 w9=0x0 w10=0x0 w11=0x0 w12=0x100 w13=0x20001 w14=0x20002 w15=0x120000 w16=0x1F0003 w17=0x1F0003 w18=0x120000 w19=0x200 w20=0x0 w21=0x70
++CHECK 7.type_info: api=NtQueryObject class=ObjectTypeInformation object=section -> status=0x00000000(SUCCESS) retlen=120 type=Section words=22 w0=0xAD5 w1=0x3E3 w2=0x0 w3=0x0 w4=0x0 w5=0x0 w6=0xE50 w7=0x3ED w8=0x0 w9=0x0 w10=0x0 w11=0x0 w12=0x100 w13=0x20005 w14=0x20002 w15=0x20008 w16=0xF001F w17=0x1F001F w18=0x310000 w19=0x1 w20=0x98 w21=0x0
++CHECK 7.type_info: api=NtQueryObject class=ObjectTypeInformation object=file -> status=0x00000000(SUCCESS) retlen=120 type=File words=22 w0=0x2F18 w1=0xA97 w2=0x0 w3=0x0 w4=0x0 w5=0x0 w6=0x2F62 w7=0xAE0 w8=0x0 w9=0x0 w10=0x0 w11=0x0 w12=0x130 w13=0x120089 w14=0x120116 w15=0x1200A0 w16=0x1F01FF w17=0x1F01FF w18=0x2A0100 w19=0x200 w20=0x400 w21=0x180
++CHECK 7.type_info: api=NtQueryObject class=ObjectTypeInformation object=event -> status=0x00000000(SUCCESS) retlen=120 type=Event words=22 w0=0x2BA4 w1=0x2DE9 w2=0x0 w3=0x0 w4=0x0 w5=0x0 w6=0x2EDD w7=0x316D w8=0x0 w9=0x0 w10=0x0 w11=0x0 w12=0x100 w13=0x20001 w14=0x20002 w15=0x120000 w16=0x1F0003 w17=0x1F0003 w18=0x150000 w19=0x200 w20=0x0 w21=0x70
+@@ -751 +751 @@
+-CHECK 9.nt_unmap: api=NtUnmapViewOfSection case=p2_free -> status=0x00000000(SUCCESS) q.base=P q.alloc=0x0 q.aprot=0x0(none) q.size=0x7D9F46330000 q.state=0x10000 q.prot=0x1(NOACCESS) q.type=0x0
++CHECK 9.nt_unmap: api=NtUnmapViewOfSection case=p2_free -> status=0x00000000(SUCCESS) q.base=P q.alloc=0x0 q.aprot=0x0(none) q.size=0x80000 q.state=0x10000 q.prot=0x1(NOACCESS) q.type=0x0
+@@ -753,2 +753,2 @@
+-CHECK 9.nt_unmap: api=NtUnmapViewOfSection case=p2_view_inner -> status=0x00000000(SUCCESS) q.base=P q.alloc=0x0 q.aprot=0x0(none) q.size=0x7D9F46330000 q.state=0x10000 q.prot=0x1(NOACCESS) q.type=0x0
+-CHECK 9.nt_unmap: api=NtUnmapViewOfSection case=p2_view -> status=0x00000000(SUCCESS) q.base=P q.alloc=0x0 q.aprot=0x0(none) q.size=0x7D9F46330000 q.state=0x10000 q.prot=0x1(NOACCESS) q.type=0x0
++CHECK 9.nt_unmap: api=NtUnmapViewOfSection case=p2_view_inner -> status=0x00000000(SUCCESS) q.base=P q.alloc=0x0 q.aprot=0x0(none) q.size=0x80000 q.state=0x10000 q.prot=0x1(NOACCESS) q.type=0x0
++CHECK 9.nt_unmap: api=NtUnmapViewOfSection case=p2_view -> status=0x00000000(SUCCESS) q.base=P q.alloc=0x0 q.aprot=0x0(none) q.size=0x80000 q.state=0x10000 q.prot=0x1(NOACCESS) q.type=0x0
+@@ -756 +756 @@
+-CHECK 9.nt_flush: api=NtFlushVirtualMemory case=p2_base_kernel -> status=0xC00000F0(INVALID_PARAMETER_2)
++CHECK 9.nt_flush: api=NtFlushVirtualMemory case=p2_base_kernel -> status=0xC000000D(INVALID_PARAMETER)
+@@ -758 +758 @@
+-CHECK 9.nt_flush: api=NtFlushVirtualMemory case=p3_size_huge_private -> status=0xC00000F1(INVALID_PARAMETER_3)
++CHECK 9.nt_flush: api=NtFlushVirtualMemory case=p3_size_huge_private -> status=0xC000000D(INVALID_PARAMETER)
+@@ -763 +763 @@
+-CHECK 9.nt_free: api=NtFreeVirtualMemory case=p2_base_kernel -> status=0xC00000F0(INVALID_PARAMETER_2)
++CHECK 9.nt_free: api=NtFreeVirtualMemory case=p2_base_kernel -> status=0xC000000D(INVALID_PARAMETER)
+@@ -826 +826 @@
+-CHECK X.unmap_inner: api=UnmapViewOfFile addr=view+0x1800 -> ret=1 err=0(SUCCESS) q.base=P q.alloc=0x0 q.aprot=0x0(none) q.size=0x7E0D43580000 q.state=0x10000 q.prot=0x1(NOACCESS) q.type=0x0
++CHECK X.unmap_inner: api=UnmapViewOfFile addr=view+0x1800 -> ret=1 err=0(SUCCESS) q.base=P q.alloc=0x0 q.aprot=0x0(none) q.size=0x40000 q.state=0x10000 q.prot=0x1(NOACCESS) q.type=0x0

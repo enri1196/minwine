@@ -1,0 +1,50 @@
+
+OsName                     : Microsoft Windows Server 2022 Datacenter
+OsVersion                  : 10.0.20348
+OsBuildNumber              : 20348
+OsHardwareAbstractionLayer : 10.0.20348.5499
+WindowsProductName         : Windows Server 2022 Datacenter
+WindowsVersion             : 2009
+WindowsBuildLabEx          : 20348.1.amd64fre.fe_release.210507-1500
+
+
+ProductName        : Windows Server 2022 Datacenter
+EditionID          : ServerDatacenter
+DisplayVersion     : 21H2
+CurrentBuild       : 20348
+CurrentBuildNumber : 20348
+UBR                : 5761
+BuildLabEx         : 20348.1.amd64fre.fe_release.210507-1500
+
+Environment.OSVersion: Microsoft Windows NT 10.0.20348.0
+runner: GitHub Actions 1000000124 win22 20261026.347.1
+
+FileName       : C:\Windows\System32\ntdll.dll
+FileVersion    : 10.0.20348.5622 (WinBuild.160101.0800)
+ProductVersion : 10.0.20348.5622
+
+
+Algorithm : SHA256
+Hash      : BCFE8A70A371A7D2FBCB429AB0A9E170AEEBE4D73AE08D03A2DA8FEDEC2EFC78
+Path      : C:\Windows\System32\ntdll.dll
+
+
+FileName       : C:\Windows\System32\kernelbase.dll
+FileVersion    : 10.0.20348.5622 (WinBuild.160101.0800)
+ProductVersion : 10.0.20348.5622
+
+
+Algorithm : SHA256
+Hash      : FC8B5960DAB02749B4FDCAA61710AC477518ED9B21391A5754A47316C88268D9
+Path      : C:\Windows\System32\kernelbase.dll
+
+
+FileName       : C:\Windows\System32\kernel32.dll
+FileVersion    : 10.0.20348.5622 (WinBuild.160101.0800)
+ProductVersion : 10.0.20348.5622
+
+
+Algorithm : SHA256
+Hash      : 7EA46088DBC167B5463049417FF9CA3DCBA2751F5F74ED7291A6C7992A3AA8F4
+Path      : C:\Windows\System32\kernel32.dll
+
