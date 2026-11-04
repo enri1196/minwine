@@ -1,0 +1,15 @@
+# M8b Task 14 (D166, D169): our msvcp140.dll through the Microsoft C++ ABI
+# (tests/guest-progs/msvcp140_abi.cpp, clang FH3 with its own declarations
+# of the STL classes at the layouts of docs/abi.md): the inserters and
+# num_put formatting over the program's stream buffer, a derived stream
+# built as an inlined ofstream is, extraction of a double, read, seekg and
+# tellg, basic_iostream, cin/cout/cerr, the classic locale and codecvt,
+# exceptions thrown by msvcp140 and caught by type (length_error,
+# out_of_range, bad_alloc, bad_function_call, system_error and
+# ios_base::failure with their categories), _Lockit, the mutex and thread
+# helpers, _Syserror_map, _Winerror_map and _Fiopen. Checked by the program
+# itself (D49); no goldens: it must exit 0. Wine's msvcp140 is not the
+# reference (D169's open items).
+exe = msvcp140_abi.exe
+since = M8
+oracle = no

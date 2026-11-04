@@ -1,0 +1,626 @@
+//! `basic_streambuf<char>` (`streambuf`) and the standard streams'
+//! `basic_filebuf<char>` (`__msvc_filebuf.hpp`'s layout; behaviour of
+//! [filebuf.virtuals] for an unconverted file with no buffer of its own,
+//! D169).
+//!
+//! The get and put areas are reached through the `_IG*`/`_IP*` pointers,
+//! which a derived class (a program's inlined `basic_filebuf` or
+//! `basic_stringbuf`) may point elsewhere; virtual functions are called
+//! through the object's own vftable.
+
+use guest_common::ptr::{
+    addr_of, call1, call2, call3, call5, copy, fill, read_u8, read_u64, write_u8, write_u32, write_u64,
+};
+
+use crate::layout::{filebuf, fpos, read_i32, streambuf as sb, vfn};
+use crate::{imports, locale, ptr};
+
+pub const EOF: i32 = -1;
+/// `SEEK_SET`, `SEEK_CUR`, `SEEK_END` and `ios_base::seekdir` agree.
+const SEEK_CUR: i32 = 1;
+/// `_IOFBF` and `_IONBF` (UCRT).
+const IOFBF: i32 = 0;
+const IONBF: i32 = 4;
+
+fn ig(this: u64, f: u64) -> u64 {
+    read_u64(this + f)
+}
+
+pub fn eback_of(this: u64) -> u64 {
+    read_u64(ig(this, sb::IGFIRST))
+}
+
+pub fn gptr_of(this: u64) -> u64 {
+    read_u64(ig(this, sb::IGNEXT))
+}
+
+pub fn egptr_of(this: u64) -> u64 {
+    gptr_of(this).wrapping_add(read_i32(ig(this, sb::IGCOUNT)) as i64 as u64)
+}
+
+pub fn pbase_of(this: u64) -> u64 {
+    read_u64(ig(this, sb::IPFIRST))
+}
+
+pub fn pptr_of(this: u64) -> u64 {
+    read_u64(ig(this, sb::IPNEXT))
+}
+
+pub fn epptr_of(this: u64) -> u64 {
+    pptr_of(this).wrapping_add(read_i32(ig(this, sb::IPCOUNT)) as i64 as u64)
+}
+
+fn gnavail(this: u64) -> i64 {
+    if gptr_of(this) != 0 { i64::from(read_i32(ig(this, sb::IGCOUNT))) } else { 0 }
+}
+
+fn pnavail(this: u64) -> i64 {
+    if pptr_of(this) != 0 { i64::from(read_i32(ig(this, sb::IPCOUNT))) } else { 0 }
+}
+
+fn gninc(this: u64) -> u64 {
+    let c = ig(this, sb::IGCOUNT);
+    write_u32(c, (read_i32(c) - 1) as u32);
+    let n = ig(this, sb::IGNEXT);
+    let old = read_u64(n);
+    write_u64(n, old + 1);
+    old
+}
+
+fn gnpreinc(this: u64) -> u64 {
+    gninc(this) + 1
+}
+
+fn pninc(this: u64) -> u64 {
+    let c = ig(this, sb::IPCOUNT);
+    write_u32(c, (read_i32(c) - 1) as u32);
+    let n = ig(this, sb::IPNEXT);
+    let old = read_u64(n);
+    write_u64(n, old + 1);
+    old
+}
+
+fn gbump(this: u64, n: i32) {
+    let c = ig(this, sb::IGCOUNT);
+    write_u32(c, (read_i32(c) - n) as u32);
+    let p = ig(this, sb::IGNEXT);
+    write_u64(p, read_u64(p).wrapping_add(n as i64 as u64));
+}
+
+fn pbump(this: u64, n: i32) {
+    let c = ig(this, sb::IPCOUNT);
+    write_u32(c, (read_i32(c) - n) as u32);
+    let p = ig(this, sb::IPNEXT);
+    write_u64(p, read_u64(p).wrapping_add(n as i64 as u64));
+}
+
+fn setg(this: u64, first: u64, next: u64, last: u64) {
+    write_u64(ig(this, sb::IGFIRST), first);
+    write_u64(ig(this, sb::IGNEXT), next);
+    write_u32(ig(this, sb::IGCOUNT), last.wrapping_sub(next) as u32);
+}
+
+fn setp(this: u64, first: u64, last: u64) {
+    write_u64(ig(this, sb::IPFIRST), first);
+    write_u64(ig(this, sb::IPNEXT), first);
+    write_u32(ig(this, sb::IPCOUNT), last.wrapping_sub(first) as u32);
+}
+
+fn init_areas(this: u64) {
+    write_u64(this + sb::IGFIRST, this + sb::GFIRST);
+    write_u64(this + sb::IPFIRST, this + sb::PFIRST);
+    write_u64(this + sb::IGNEXT, this + sb::GNEXT);
+    write_u64(this + sb::IPNEXT, this + sb::PNEXT);
+    write_u64(this + sb::IGCOUNT, this + sb::GCOUNT);
+    write_u64(this + sb::IPCOUNT, this + sb::PCOUNT);
+    setp(this, 0, 0);
+    setg(this, 0, 0, 0);
+}
+
+fn uchar(c: u64) -> i32 {
+    i32::from(read_u8(c))
+}
+
+// The virtual functions, called through the object's vftable.
+
+fn v_overflow(this: u64, c: i32) -> i32 {
+    call2(vfn(this, sb::OVERFLOW), this, c as u32 as u64) as i32
+}
+
+fn v_underflow(this: u64) -> i32 {
+    call1(vfn(this, sb::UNDERFLOW), this) as i32
+}
+
+fn v_uflow(this: u64) -> i32 {
+    call1(vfn(this, sb::UFLOW), this) as i32
+}
+
+fn v_pbackfail(this: u64, c: i32) -> i32 {
+    call2(vfn(this, sb::PBACKFAIL), this, c as u32 as u64) as i32
+}
+
+/// `_Lock()` through the vftable.
+pub fn lock(this: u64) {
+    call1(vfn(this, sb::LOCK), this);
+}
+
+/// `_Unlock()` through the vftable.
+pub fn unlock(this: u64) {
+    call1(vfn(this, sb::UNLOCK), this);
+}
+
+/// `pubsync()`: `sync()`.
+pub fn pubsync(this: u64) -> i32 {
+    call1(vfn(this, sb::SYNC), this) as i32
+}
+
+/// `sgetn()`: `xsgetn()`.
+pub fn sgetn(this: u64, p: u64, n: i64) -> i64 {
+    call3(vfn(this, sb::XSGETN), this, p, n as u64) as i64
+}
+
+/// `pubseekoff(off, way, which)`: `seekoff()`, the position as a
+/// `streamoff`.
+pub fn pubseekoff(this: u64, off: i64, way: i32, which: i32) -> i64 {
+    let mut pos = [0u64; fpos::SIZE / 8];
+    call5(vfn(this, sb::SEEKOFF), this, addr_of(&mut pos), off as u64, way as u32 as u64, which as u32 as u64);
+    (pos[0] as i64).wrapping_add(pos[1] as i64)
+}
+
+/// `seekoff` with the result written to `ret` (for `tellg`).
+pub fn seekoff_into(this: u64, ret: u64, off: i64, way: i32, which: i32) {
+    call5(vfn(this, sb::SEEKOFF), this, ret, off as u64, way as u32 as u64, which as u32 as u64);
+}
+
+/// `pubimbue(loc)`: `imbue(loc)`, then the buffer's locale.
+pub fn pubimbue(this: u64, loc: u64) {
+    call2(vfn(this, sb::IMBUE), this, loc);
+    locale::assign(read_u64(this + sb::PLOCALE), loc);
+}
+
+// ------------------------------------------------------------- exports
+
+/// `basic_streambuf::basic_streambuf()`: no buffers, `new locale`.
+#[unsafe(export_name = "??0?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAA@XZ")]
+pub extern "C" fn ctor(this: u64) -> u64 {
+    fill(this, sb::SIZE, 0);
+    write_u64(this, ptr::vt_streambuf());
+    write_u64(this + sb::PLOCALE, locale::new());
+    init_areas(this);
+    this
+}
+
+/// `basic_streambuf::~basic_streambuf()`: `delete _Plocale`.
+#[unsafe(export_name = "??1?$basic_streambuf@DU?$char_traits@D@std@@@std@@UEAA@XZ")]
+pub extern "C" fn dtor(this: u64) {
+    write_u64(this, ptr::vt_streambuf());
+    locale::delete(read_u64(this + sb::PLOCALE));
+}
+
+/// `basic_streambuf`'s scalar deleting destructor.
+pub extern "C" fn sb_del(this: u64, flags: u32) -> u64 {
+    dtor(this);
+    if flags & 1 != 0 {
+        imports::free(this);
+    }
+    this
+}
+
+/// `virtual void _Lock()` and `_Unlock()`: nothing (overridden by
+/// `basic_filebuf`).
+#[unsafe(export_name = "?_Lock@?$basic_streambuf@DU?$char_traits@D@std@@@std@@UEAAXXZ")]
+pub extern "C" fn _Lock(_this: u64) {}
+
+#[unsafe(export_name = "?_Unlock@?$basic_streambuf@DU?$char_traits@D@std@@@std@@UEAAXXZ")]
+pub extern "C" fn _Unlock(_this: u64) {}
+
+/// `overflow(int)` and `pbackfail(int)` of the base: always `eof`.
+pub extern "C" fn sb_eof1(_this: u64, _c: i32) -> i32 {
+    EOF
+}
+
+/// `underflow()` of the base: `eof`.
+pub extern "C" fn sb_eof0(_this: u64) -> i32 {
+    EOF
+}
+
+/// `virtual streamsize showmanyc()`: 0.
+#[unsafe(export_name = "?showmanyc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA_JXZ")]
+pub extern "C" fn showmanyc(_this: u64) -> i64 {
+    0
+}
+
+/// `virtual int uflow()`: `underflow()`, then the character it made
+/// available, consumed.
+#[unsafe(export_name = "?uflow@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAAHXZ")]
+pub extern "C" fn uflow(this: u64) -> i32 {
+    if v_underflow(this) == EOF { EOF } else { uchar(gninc(this)) }
+}
+
+/// `virtual streamsize xsgetn(char*, streamsize)`: from the get area, then
+/// `uflow()` until `eof`.
+#[unsafe(export_name = "?xsgetn@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA_JPEAD_J@Z")]
+pub extern "C" fn xsgetn(this: u64, mut p: u64, count: i64) -> i64 {
+    let mut left = count;
+    while left > 0 {
+        let avail = gnavail(this);
+        if avail > 0 {
+            let n = avail.min(left);
+            copy(p, gptr_of(this), n as u64);
+            p += n as u64;
+            left -= n;
+            gbump(this, n as i32);
+        } else {
+            let c = v_uflow(this);
+            if c == EOF {
+                break;
+            }
+            write_u8(p, c as u8);
+            p += 1;
+            left -= 1;
+        }
+    }
+    count - left.max(0)
+}
+
+/// `virtual streamsize xsputn(const char*, streamsize)`: into the put
+/// area, then `overflow()` until it fails.
+#[unsafe(export_name = "?xsputn@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA_JPEBD_J@Z")]
+pub extern "C" fn xsputn(this: u64, mut p: u64, count: i64) -> i64 {
+    let mut left = count;
+    while left > 0 {
+        let avail = pnavail(this);
+        if avail > 0 {
+            let n = avail.min(left);
+            copy(pptr_of(this), p, n as u64);
+            p += n as u64;
+            left -= n;
+            pbump(this, n as i32);
+        } else if v_overflow(this, uchar(p)) == EOF {
+            break;
+        } else {
+            p += 1;
+            left -= 1;
+        }
+    }
+    count - left.max(0)
+}
+
+fn bad_pos(ret: u64) -> u64 {
+    write_u64(ret + fpos::MYOFF, u64::MAX);
+    write_u64(ret + fpos::FPOS, 0);
+    write_u64(ret + fpos::STATE, 0);
+    ret
+}
+
+/// `seekoff()` of the base: `pos_type(off_type(-1))`.
+pub extern "C" fn sb_seekoff(_this: u64, ret: u64, _off: i64, _way: i32, _which: i32) -> u64 {
+    bad_pos(ret)
+}
+
+/// `seekpos()` of the base: `pos_type(off_type(-1))`.
+pub extern "C" fn sb_seekpos(_this: u64, ret: u64, _pos: u64, _which: i32) -> u64 {
+    bad_pos(ret)
+}
+
+/// `virtual basic_streambuf* setbuf(char*, streamsize)`: `this`.
+#[unsafe(export_name = "?setbuf@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAAPEAV12@PEAD_J@Z")]
+pub extern "C" fn setbuf(this: u64, _p: u64, _n: i64) -> u64 {
+    this
+}
+
+/// `virtual int sync()`: 0.
+#[unsafe(export_name = "?sync@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAAHXZ")]
+pub extern "C" fn sync(_this: u64) -> i32 {
+    0
+}
+
+/// `virtual void imbue(const locale&)`: nothing.
+#[unsafe(export_name = "?imbue@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAAXAEBVlocale@2@@Z")]
+pub extern "C" fn imbue(_this: u64, _loc: u64) {}
+
+/// `locale getloc() const`, through the hidden pointer.
+#[unsafe(export_name = "?getloc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEBA?AVlocale@2@XZ")]
+pub extern "C" fn getloc(this: u64, ret: u64) -> u64 {
+    locale::copy(ret, read_u64(this + sb::PLOCALE));
+    ret
+}
+
+/// `int sbumpc()`.
+#[unsafe(export_name = "?sbumpc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAAHXZ")]
+pub extern "C" fn sbumpc(this: u64) -> i32 {
+    if gnavail(this) > 0 { uchar(gninc(this)) } else { v_uflow(this) }
+}
+
+/// `int sgetc()`.
+#[unsafe(export_name = "?sgetc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAAHXZ")]
+pub extern "C" fn sgetc(this: u64) -> i32 {
+    if gnavail(this) > 0 { uchar(gptr_of(this)) } else { v_underflow(this) }
+}
+
+/// `snextc()` (inline in `streambuf`; used by our extractors).
+pub fn snextc(this: u64) -> i32 {
+    if gnavail(this) > 1 {
+        uchar(gnpreinc(this))
+    } else if sbumpc(this) == EOF {
+        EOF
+    } else {
+        sgetc(this)
+    }
+}
+
+/// `int sputc(char)`.
+#[unsafe(export_name = "?sputc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAAHD@Z")]
+pub extern "C" fn sputc(this: u64, c: u64) -> i32 {
+    let c = c as u8;
+    if pnavail(this) > 0 {
+        write_u8(pninc(this), c);
+        i32::from(c)
+    } else {
+        v_overflow(this, i32::from(c))
+    }
+}
+
+/// `streamsize sputn(const char*, streamsize)`: `xsputn()`.
+#[unsafe(export_name = "?sputn@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAA_JPEBD_J@Z")]
+pub extern "C" fn sputn(this: u64, p: u64, n: i64) -> i64 {
+    call3(vfn(this, sb::XSPUTN), this, p, n as u64) as i64
+}
+
+#[unsafe(export_name = "?eback@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ")]
+pub extern "C" fn eback(this: u64) -> u64 {
+    eback_of(this)
+}
+
+#[unsafe(export_name = "?gptr@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ")]
+pub extern "C" fn gptr(this: u64) -> u64 {
+    gptr_of(this)
+}
+
+#[unsafe(export_name = "?egptr@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ")]
+pub extern "C" fn egptr(this: u64) -> u64 {
+    egptr_of(this)
+}
+
+#[unsafe(export_name = "?pbase@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ")]
+pub extern "C" fn pbase(this: u64) -> u64 {
+    pbase_of(this)
+}
+
+#[unsafe(export_name = "?pptr@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ")]
+pub extern "C" fn pptr(this: u64) -> u64 {
+    pptr_of(this)
+}
+
+#[unsafe(export_name = "?epptr@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ")]
+pub extern "C" fn epptr(this: u64) -> u64 {
+    epptr_of(this)
+}
+
+/// `char* _Gninc()`: the current read position, then one past it.
+#[unsafe(export_name = "?_Gninc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAPEADXZ")]
+pub extern "C" fn _Gninc(this: u64) -> u64 {
+    gninc(this)
+}
+
+/// `char* _Pninc()`.
+#[unsafe(export_name = "?_Pninc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAPEADXZ")]
+pub extern "C" fn _Pninc(this: u64) -> u64 {
+    pninc(this)
+}
+
+/// `void _Init()`: the pointers at the object's own fields, no buffers.
+#[unsafe(export_name = "?_Init@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAXXZ")]
+pub extern "C" fn _Init(this: u64) {
+    init_areas(this);
+}
+
+// ------------------------------------------------- the standard filebufs
+
+fn file(this: u64) -> u64 {
+    read_u64(this + filebuf::MYFILE)
+}
+
+/// Make the object at `this` (static storage) a `basic_filebuf` over the
+/// ucrtbase stream `f`, with no buffer of its own.
+pub fn filebuf_init(this: u64, f: u64) {
+    fill(this, filebuf::SIZE, 0);
+    write_u64(this, ptr::vt_filebuf());
+    write_u64(this + sb::PLOCALE, locale::new());
+    init_areas(this);
+    write_u64(this + filebuf::MYFILE, f);
+}
+
+/// `_Reset_back()`: leave the one-character putback buffer.
+fn reset_back(this: u64) {
+    if eback_of(this) == this + filebuf::MYCHAR {
+        let e = read_u64(this + filebuf::SET_EBACK);
+        setg(this, e, e, read_u64(this + filebuf::SET_EGPTR));
+    }
+}
+
+/// `_Set_back()`: the get area becomes `_Mychar`.
+fn set_back(this: u64) {
+    if eback_of(this) != this + filebuf::MYCHAR {
+        write_u64(this + filebuf::SET_EBACK, eback_of(this));
+        write_u64(this + filebuf::SET_EGPTR, egptr_of(this));
+    }
+    let c = this + filebuf::MYCHAR;
+    setg(this, c, c, c + 1);
+}
+
+/// The standard filebufs are static: destroying one frees nothing.
+pub extern "C" fn fb_del(this: u64, _flags: u32) -> u64 {
+    this
+}
+
+/// `_Lock()`: `_lock_file` on the C stream.
+pub extern "C" fn fb_lock(this: u64) {
+    if file(this) != 0 {
+        imports::_lock_file(file(this));
+    }
+}
+
+/// `_Unlock()`: `_unlock_file`.
+pub extern "C" fn fb_unlock(this: u64) {
+    if file(this) != 0 {
+        imports::_unlock_file(file(this));
+    }
+}
+
+/// `overflow(c)`: `eof` asks for nothing and succeeds (`not_eof`); a
+/// character goes to `fputc`.
+pub extern "C" fn fb_overflow(this: u64, c: i32) -> i32 {
+    if c == EOF {
+        return 0;
+    }
+    if pnavail(this) > 0 {
+        write_u8(pninc(this), c as u8);
+        return c;
+    }
+    if file(this) == 0 {
+        return EOF;
+    }
+    if imports::fputc(c & 0xFF, file(this)) == EOF { EOF } else { c }
+}
+
+/// `pbackfail(c)`: back up in the get area if the character matches, else
+/// `ungetc` into the C stream, else the `_Mychar` buffer.
+pub extern "C" fn fb_pbackfail(this: u64, c: i32) -> i32 {
+    let g = gptr_of(this);
+    if g != 0 && eback_of(this) < g && (c == EOF || uchar(g - 1) == c & 0xFF) {
+        write_u64(ig(this, sb::IGNEXT), g - 1);
+        let cnt = ig(this, sb::IGCOUNT);
+        write_u32(cnt, (read_i32(cnt) + 1) as u32);
+        return if c == EOF { 0 } else { c };
+    }
+    if file(this) == 0 || c == EOF {
+        return EOF;
+    }
+    if imports::ungetc(c & 0xFF, file(this)) != EOF {
+        return c;
+    }
+    if g != this + filebuf::MYCHAR {
+        write_u8(this + filebuf::MYCHAR, c as u8);
+        set_back(this);
+        return c;
+    }
+    EOF
+}
+
+/// `underflow()`: the next character, left in the stream.
+pub extern "C" fn fb_underflow(this: u64) -> i32 {
+    let g = gptr_of(this);
+    if g != 0 && g < egptr_of(this) {
+        return uchar(g);
+    }
+    let c = v_uflow(this);
+    if c == EOF {
+        return EOF;
+    }
+    v_pbackfail(this, c);
+    c
+}
+
+/// `uflow()`: the next character, consumed (`fgetc`).
+pub extern "C" fn fb_uflow(this: u64) -> i32 {
+    let g = gptr_of(this);
+    if g != 0 && g < egptr_of(this) {
+        return uchar(gninc(this));
+    }
+    if file(this) == 0 {
+        return EOF;
+    }
+    reset_back(this);
+    let c = imports::fgetc(file(this));
+    if c == EOF { EOF } else { c & 0xFF }
+}
+
+/// `xsgetn(p, n)`: the get area first, then `fread`.
+pub extern "C" fn fb_xsgetn(this: u64, mut p: u64, count: i64) -> i64 {
+    if count <= 0 {
+        return 0;
+    }
+    let mut left = count;
+    let avail = gnavail(this);
+    if avail > 0 {
+        let n = avail.min(left);
+        copy(p, gptr_of(this), n as u64);
+        p += n as u64;
+        left -= n;
+        gbump(this, n as i32);
+    }
+    if left > 0 && file(this) != 0 {
+        reset_back(this);
+        left -= imports::fread(p, 1, left as u64, file(this)) as i64;
+    }
+    count - left
+}
+
+/// `xsputn(p, n)`: `fwrite`.
+pub extern "C" fn fb_xsputn(this: u64, p: u64, count: i64) -> i64 {
+    if count <= 0 || file(this) == 0 {
+        return 0;
+    }
+    imports::fwrite(p, 1, count as u64, file(this)) as i64
+}
+
+fn pos_at(this: u64, ret: u64, pos: i64) -> u64 {
+    write_u64(ret + fpos::MYOFF, pos as u64);
+    write_u64(ret + fpos::FPOS, 0);
+    copy(ret + fpos::STATE, this + filebuf::STATE, 8);
+    ret
+}
+
+/// `seekoff(off, way, which)`: `_fseeki64` and the new position; a
+/// putback character counts for a relative seek.
+pub extern "C" fn fb_seekoff(this: u64, ret: u64, mut off: i64, way: i32, _which: i32) -> u64 {
+    let f = file(this);
+    if gptr_of(this) == this + filebuf::MYCHAR && way == SEEK_CUR {
+        off -= 1;
+    }
+    if f == 0 || ((off != 0 || way != SEEK_CUR) && imports::_fseeki64(f, off, way) != 0) {
+        return bad_pos(ret);
+    }
+    let pos = imports::_ftelli64(f);
+    if pos < 0 {
+        return bad_pos(ret);
+    }
+    reset_back(this);
+    pos_at(this, ret, pos)
+}
+
+/// `seekpos(pos, which)`: to the absolute position, with its state.
+pub extern "C" fn fb_seekpos(this: u64, ret: u64, pos: u64, _which: i32) -> u64 {
+    let f = file(this);
+    let off = (read_u64(pos + fpos::MYOFF) as i64).wrapping_add(read_u64(pos + fpos::FPOS) as i64);
+    if f == 0 || imports::_fseeki64(f, off, 0) != 0 {
+        return bad_pos(ret);
+    }
+    copy(this + filebuf::STATE, pos + fpos::STATE, 8);
+    reset_back(this);
+    pos_at(this, ret, off)
+}
+
+/// `setbuf(p, n)`: `setvbuf` on the C stream (unbuffered for `(0, 0)`).
+pub extern "C" fn fb_setbuf(this: u64, p: u64, n: i64) -> u64 {
+    let mode = if p == 0 && n == 0 { IONBF } else { IOFBF };
+    if file(this) == 0 || imports::setvbuf(file(this), p, mode, n as u64) != 0 {
+        return 0;
+    }
+    init_areas(this);
+    this
+}
+
+/// `sync()`: `fflush` the C stream.
+pub extern "C" fn fb_sync(this: u64) -> i32 {
+    if file(this) == 0 || imports::fflush(file(this)) >= 0 { 0 } else { -1 }
+}
+
+/// `imbue(loc)`: only a non-converting `codecvt` is supported here; a
+/// converting one fails visibly (D169).
+pub extern "C" fn fb_imbue(_this: u64, loc: u64) {
+    if !locale::noconv(locale::codecvt_of(loc)) {
+        guest_common::rt::fail_fast(nt_types::NtStatus::NOT_IMPLEMENTED);
+    }
+}

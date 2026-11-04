@@ -1804,3 +1804,103 @@ ucrtbase.dll _o__d_int partial tests=crt::math_reference,conformance:math_contro
 ucrtbase.dll _o__ld_int partial tests=crt::math_reference,conformance:math_control # D158 documented numeric contract; exact Windows private effects/encoding pending
 ucrtbase.dll _o__fd_int partial tests=crt::math_reference,conformance:math_control # D158 documented numeric contract; exact Windows private effects/encoding pending
 ucrtbase.dll _set_controlfp partial tests=none # candidate _control87 forwarding; Microsoft documents x86-only scope, x64 behaviour unverified
+
+# M8b Task 14 (D166, D169): our msvcp140.dll, the 96 names glslang.exe
+# 16.6.0 imports, at the msvcp140 ABI of docs/abi.md. msvcp140_abi is an
+# `// abi: msvc` program that calls them through the Microsoft C++ ABI.
+msvcp140.dll ??0?$basic_ios@DU?$char_traits@D@std@@@std@@IEAA@XZ tested   tests=conformance:msvcp140_abi
+msvcp140.dll ??0?$basic_iostream@DU?$char_traits@D@std@@@std@@QEAA@PEAV?$basic_streambuf@DU?$char_traits@D@std@@@1@@Z tested   tests=conformance:msvcp140_abi   # the hidden most-derived flag builds the virtual base; vtordisp written
+msvcp140.dll ??0?$basic_istream@DU?$char_traits@D@std@@@std@@QEAA@PEAV?$basic_streambuf@DU?$char_traits@D@std@@@1@_N@Z tested   tests=conformance:msvcp140_abi   # the hidden most-derived flag builds the virtual base; vtordisp written
+msvcp140.dll ??0?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAA@PEAV?$basic_streambuf@DU?$char_traits@D@std@@@1@_N@Z tested   tests=conformance:msvcp140_abi   # the hidden most-derived flag builds the virtual base; vtordisp written
+msvcp140.dll ??0?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAA@XZ tested   tests=conformance:msvcp140_abi
+msvcp140.dll ??0_Lockit@std@@QEAA@H@Z                     partial  tests=conformance:msvcp140_abi   # eight recursive locks; a kind above 7 fails fast with STATUS_NOT_IMPLEMENTED (D169)
+msvcp140.dll ??1?$basic_ios@DU?$char_traits@D@std@@@std@@UEAA@XZ tested   tests=conformance:msvcp140_abi
+msvcp140.dll ??1?$basic_iostream@DU?$char_traits@D@std@@@std@@UEAA@XZ tested   tests=conformance:msvcp140_abi   # this is the virtual base as the class lays it out; finds the object through the vtordisp/vbptr
+msvcp140.dll ??1?$basic_istream@DU?$char_traits@D@std@@@std@@UEAA@XZ tested   tests=conformance:msvcp140_abi   # this is the virtual base as the class lays it out; finds the object through the vtordisp/vbptr
+msvcp140.dll ??1?$basic_ostream@DU?$char_traits@D@std@@@std@@UEAA@XZ tested   tests=conformance:msvcp140_abi   # this is the virtual base as the class lays it out; finds the object through the vtordisp/vbptr
+msvcp140.dll ??1?$basic_streambuf@DU?$char_traits@D@std@@@std@@UEAA@XZ tested   tests=conformance:msvcp140_abi
+msvcp140.dll ??1_Lockit@std@@QEAA@XZ                      partial  tests=conformance:msvcp140_abi   # eight recursive locks; a kind above 7 fails fast with STATUS_NOT_IMPLEMENTED (D169)
+msvcp140.dll ??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAN@Z partial  tests=conformance:msvcp140_abi,crt::iostream::tests   # classic num_get: a C floating constant (decimal or hex), zero and failbit when the field does not convert; out of range is strtod's value with failbit (open, D169); a C++ exception from a stream buffer is not caught here (badbit is not set; D169)
+msvcp140.dll ??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@_J@Z partial  tests=conformance:msvcp140_abi,crt::iostream::tests   # classic num_put ([facet.num.put.virtuals]); a C++ exception from a stream buffer is not caught here (badbit is not set; D169)
+msvcp140.dll ??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@_K@Z partial  tests=conformance:msvcp140_abi,crt::iostream::tests   # classic num_put ([facet.num.put.virtuals]); a C++ exception from a stream buffer is not caught here (badbit is not set; D169)
+msvcp140.dll ??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@_N@Z partial  tests=conformance:msvcp140_abi,crt::iostream::tests   # classic num_put ([facet.num.put.virtuals]); a C++ exception from a stream buffer is not caught here (badbit is not set; D169)
+msvcp140.dll ??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@G@Z partial  tests=conformance:msvcp140_abi,crt::iostream::tests   # classic num_put ([facet.num.put.virtuals]); a C++ exception from a stream buffer is not caught here (badbit is not set; D169)
+msvcp140.dll ??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@H@Z partial  tests=conformance:msvcp140_abi,crt::iostream::tests   # classic num_put ([facet.num.put.virtuals]); a C++ exception from a stream buffer is not caught here (badbit is not set; D169)
+msvcp140.dll ??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@I@Z partial  tests=conformance:msvcp140_abi,crt::iostream::tests   # classic num_put ([facet.num.put.virtuals]); a C++ exception from a stream buffer is not caught here (badbit is not set; D169)
+msvcp140.dll ??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@M@Z partial  tests=conformance:msvcp140_abi,crt::iostream::tests   # classic num_put %g/%f/%e/%a; rounding follows MXCSR (Windows options open, D169); a C++ exception from a stream buffer is not caught here (badbit is not set; D169)
+msvcp140.dll ??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@N@Z partial  tests=conformance:msvcp140_abi,crt::iostream::tests   # classic num_put %g/%f/%e/%a; rounding follows MXCSR (Windows options open, D169); a C++ exception from a stream buffer is not caught here (badbit is not set; D169)
+msvcp140.dll ??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@P6AAEAV01@AEAV01@@Z@Z tested   tests=conformance:msvcp140_abi   # calls the manipulator
+msvcp140.dll ??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@P6AAEAVios_base@1@AEAV21@@Z@Z tested   tests=conformance:msvcp140_abi   # calls the manipulator
+msvcp140.dll _Cnd_do_broadcast_at_thread_exit             tested   tests=conformance:msvcp140_abi   # nothing to do: registration is not exported (D169)
+msvcp140.dll ?_Fiopen@std@@YAPEAU_iobuf@@PEBDHH@Z         partial  tests=conformance:msvcp140_abi   # [filebuf.members] modes, ate, _Nocreate, _Noreplace through ucrtbase fopen; a prot other than _SH_DENYNO fails fast (no _fsopen, D169)
+msvcp140.dll ?_Getcat@?$codecvt@DDU_Mbstatet@@@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z tested   tests=conformance:msvcp140_abi
+msvcp140.dll ?_Getgloballocale@locale@std@@CAPEAV_Locimp@12@XZ tested   tests=conformance:msvcp140_abi
+msvcp140.dll ?_Gninc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAPEADXZ implemented   # the header's base behaviour; not called directly by a test
+msvcp140.dll ?_Id_cnt@id@locale@std@@0HA                  tested   tests=conformance:msvcp140_abi
+msvcp140.dll ?_Init@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAXXZ implemented   # the header's base behaviour; not called directly by a test
+msvcp140.dll ?_Lock@?$basic_streambuf@DU?$char_traits@D@std@@@std@@UEAAXXZ tested   tests=conformance:msvcp140_abi
+msvcp140.dll _Mtx_lock                                    tested   tests=conformance:msvcp140_abi
+msvcp140.dll _Mtx_unlock                                  tested   tests=conformance:msvcp140_abi
+msvcp140.dll ?_Osfx@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAXXZ tested   tests=conformance:msvcp140_abi
+msvcp140.dll ?_Pninc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAPEADXZ implemented   # the header's base behaviour; not called directly by a test
+msvcp140.dll ?_Raise_handler@std@@3P6AXAEBVexception@stdext@@@ZEA tested   tests=conformance:msvcp140_abi
+msvcp140.dll ?_Syserror_map@std@@YAPEBDH@Z                partial  tests=conformance:msvcp140_abi,crt::syserr::tests   # the errc enumerator's name with spaces, else "unknown error"; Microsoft's texts not observed (D169)
+msvcp140.dll _Thrd_id                                     tested   tests=conformance:msvcp140_abi
+msvcp140.dll _Thrd_join                                   tested   tests=conformance:msvcp140_abi
+msvcp140.dll ?_Throw_Cpp_error@std@@YAXH@Z                partial  tests=conformance:msvcp140_abi   # system_error with the generic condition of xthreads.h's code; what() is _Syserror_map's text (open); a code above 6 fails fast
+msvcp140.dll ?_Unlock@?$basic_streambuf@DU?$char_traits@D@std@@@std@@UEAAXXZ tested   tests=conformance:msvcp140_abi
+msvcp140.dll ?_Winerror_map@std@@YAHH@Z                   partial  tests=conformance:msvcp140_abi,crt::syserr::tests   # Win32 errors with one POSIX meaning, else 0; Microsoft's table not observed (D169)
+msvcp140.dll ?_Xbad_alloc@std@@YAXXZ                      tested   tests=conformance:msvcp140_abi
+msvcp140.dll ?_Xbad_function_call@std@@YAXXZ              tested   tests=conformance:msvcp140_abi
+msvcp140.dll ?_Xlength_error@std@@YAXPEBD@Z               tested   tests=conformance:msvcp140_abi
+msvcp140.dll ?_Xout_of_range@std@@YAXPEBD@Z               tested   tests=conformance:msvcp140_abi
+msvcp140.dll ?always_noconv@codecvt_base@std@@QEBA_NXZ    tested   tests=conformance:msvcp140_abi
+msvcp140.dll ?cerr@std@@3V?$basic_ostream@DU?$char_traits@D@std@@@1@A partial  tests=conformance:msvcp140_abi   # over ucrtbase stdout/stderr with no buffer of its own (synchronized with stdio, D169); cerr unitbuf and tied to cout
+msvcp140.dll ?cin@std@@3V?$basic_istream@DU?$char_traits@D@std@@@1@A partial  tests=conformance:msvcp140_abi   # over ucrtbase stdin with no buffer of its own; tied to cout; reading from cin itself is not tested
+msvcp140.dll ?classic@locale@std@@SAAEBV12@XZ             tested   tests=conformance:msvcp140_abi
+msvcp140.dll ?clear@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAAXH_N@Z tested   tests=conformance:msvcp140_abi   # ios_base::failure (system_error, iostream category) when exceptions() asks
+msvcp140.dll ?cout@std@@3V?$basic_ostream@DU?$char_traits@D@std@@@1@A partial  tests=conformance:msvcp140_abi   # over ucrtbase stdout/stderr with no buffer of its own (synchronized with stdio, D169); cerr unitbuf and tied to cout
+msvcp140.dll ?eback@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ implemented   # the header's base behaviour; not called directly by a test
+msvcp140.dll ?egptr@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ implemented   # the header's base behaviour; not called directly by a test
+msvcp140.dll ?epptr@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ implemented   # the header's base behaviour; not called directly by a test
+msvcp140.dll ?fill@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAADD@Z tested   tests=conformance:msvcp140_abi
+msvcp140.dll ?fill@?$basic_ios@DU?$char_traits@D@std@@@std@@QEBADXZ tested   tests=conformance:msvcp140_abi
+msvcp140.dll ?flags@ios_base@std@@QEAAHH@Z                tested   tests=conformance:msvcp140_abi
+msvcp140.dll ?flags@ios_base@std@@QEBAHXZ                 tested   tests=conformance:msvcp140_abi
+msvcp140.dll ?flush@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@XZ partial  tests=conformance:msvcp140_abi   # a C++ exception from a stream buffer is not caught here (badbit is not set; D169)
+msvcp140.dll ?getloc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEBA?AVlocale@2@XZ tested   tests=conformance:msvcp140_abi
+msvcp140.dll ?good@ios_base@std@@QEBA_NXZ                 tested   tests=conformance:msvcp140_abi
+msvcp140.dll ?gptr@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ implemented   # the header's base behaviour; not called directly by a test
+msvcp140.dll ?id@?$codecvt@DDU_Mbstatet@@@std@@2V0locale@2@A tested   tests=conformance:msvcp140_abi
+msvcp140.dll ?imbue@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAA?AVlocale@2@AEBV32@@Z tested   tests=conformance:msvcp140_abi   # ios_base::imbue, then the buffer's pubimbue
+msvcp140.dll ?imbue@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAAXAEBVlocale@2@@Z tested   tests=conformance:msvcp140_abi
+msvcp140.dll ?in@?$codecvt@DDU_Mbstatet@@@std@@QEBAHAEAU_Mbstatet@@PEBD1AEAPEBDPEAD3AEAPEAD@Z tested   tests=conformance:msvcp140_abi
+msvcp140.dll ?out@?$codecvt@DDU_Mbstatet@@@std@@QEBAHAEAU_Mbstatet@@PEBD1AEAPEBDPEAD3AEAPEAD@Z tested   tests=conformance:msvcp140_abi
+msvcp140.dll ?pbase@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ implemented   # the header's base behaviour; not called directly by a test
+msvcp140.dll ?pptr@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ implemented   # the header's base behaviour; not called directly by a test
+msvcp140.dll ?precision@ios_base@std@@QEAA_J_J@Z          tested   tests=conformance:msvcp140_abi
+msvcp140.dll ?precision@ios_base@std@@QEBA_JXZ            tested   tests=conformance:msvcp140_abi
+msvcp140.dll ?put@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@D@Z partial  tests=conformance:msvcp140_abi   # a C++ exception from a stream buffer is not caught here (badbit is not set; D169)
+msvcp140.dll ?rdbuf@?$basic_ios@DU?$char_traits@D@std@@@std@@QEBAPEAV?$basic_streambuf@DU?$char_traits@D@std@@@2@XZ tested   tests=conformance:msvcp140_abi
+msvcp140.dll ?read@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@PEAD_J@Z partial  tests=conformance:msvcp140_abi   # a C++ exception from a stream buffer is not caught here (badbit is not set; D169)
+msvcp140.dll ?sbumpc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAAHXZ implemented   # the header's base behaviour; not called directly by a test
+msvcp140.dll ?seekg@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@_JH@Z partial  tests=conformance:msvcp140_abi   # a C++ exception from a stream buffer is not caught here (badbit is not set; D169)
+msvcp140.dll ?setbuf@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAAPEAV12@PEAD_J@Z implemented   # the header's base behaviour; not called directly by a test
+msvcp140.dll ?setf@ios_base@std@@QEAAHHH@Z                tested   tests=conformance:msvcp140_abi
+msvcp140.dll ?setstate@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAAXH_N@Z tested   tests=conformance:msvcp140_abi   # ios_base::failure (system_error, iostream category) when exceptions() asks
+msvcp140.dll ?setw@std@@YA?AU?$_Smanip@_J@1@_J@Z          tested   tests=conformance:msvcp140_abi
+msvcp140.dll ?sgetc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAAHXZ tested   tests=conformance:msvcp140_abi
+msvcp140.dll ?showmanyc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA_JXZ implemented   # the header's base behaviour; not called directly by a test
+msvcp140.dll ?sputc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAAHD@Z tested   tests=conformance:msvcp140_abi
+msvcp140.dll ?sputn@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAA_JPEBD_J@Z tested   tests=conformance:msvcp140_abi
+msvcp140.dll ?sync@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAAHXZ tested   tests=conformance:msvcp140_abi
+msvcp140.dll ?tellg@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAA?AV?$fpos@U_Mbstatet@@@2@XZ partial  tests=conformance:msvcp140_abi   # a C++ exception from a stream buffer is not caught here (badbit is not set; D169)
+msvcp140.dll ?tie@?$basic_ios@DU?$char_traits@D@std@@@std@@QEBAPEAV?$basic_ostream@DU?$char_traits@D@std@@@2@XZ tested   tests=conformance:msvcp140_abi
+msvcp140.dll ?uflow@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAAHXZ tested   tests=conformance:msvcp140_abi
+msvcp140.dll ?unshift@?$codecvt@DDU_Mbstatet@@@std@@QEBAHAEAU_Mbstatet@@PEAD1AEAPEAD@Z tested   tests=conformance:msvcp140_abi
+msvcp140.dll ?widen@?$basic_ios@DU?$char_traits@D@std@@@std@@QEBADD@Z tested   tests=conformance:msvcp140_abi
+msvcp140.dll ?width@ios_base@std@@QEAA_J_J@Z              tested   tests=conformance:msvcp140_abi
+msvcp140.dll ?width@ios_base@std@@QEBA_JXZ                tested   tests=conformance:msvcp140_abi
+msvcp140.dll ?write@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@PEBD_J@Z partial  tests=conformance:msvcp140_abi   # a C++ exception from a stream buffer is not caught here (badbit is not set; D169)
+msvcp140.dll ?xsgetn@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA_JPEAD_J@Z tested   tests=conformance:msvcp140_abi
+msvcp140.dll ?xsputn@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA_JPEBD_J@Z tested   tests=conformance:msvcp140_abi

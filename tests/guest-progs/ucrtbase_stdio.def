@@ -1,0 +1,8 @@
+; ucrtbase's stdio functions for the `// abi: msvc` msvcp140 fixture
+; (msvcp140_abi.cpp, M8b Task 14, D169): `_Fiopen` returns ucrtbase's FILE,
+; which the program writes, reads and closes with ucrtbase.
+LIBRARY ucrtbase.dll
+EXPORTS
+fclose
+fread
+fwrite

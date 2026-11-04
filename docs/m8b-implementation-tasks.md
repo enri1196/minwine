@@ -2082,6 +2082,100 @@ Checkpoint decisions (2026-11-04, on the user's instruction to follow the review
 - The full `cargo xtask ci` still runs before `[DONE]`, and the msvcp140 subset and the glslang run must also pass.
 - Next: msvcp140. It needs the pinned STL headers, which require the user's download approval before they are fetched.
 
+Execution record (msvcp140 session)
+Agent/session: Claude Code subagent, branch `m8b-task14` at `1d70e00` (clean tree at start; nothing committed or pushed).
+Started: 2026-11-04
+Decision: D169 (the `_MSVC_STL_VERSION` form, virtual inheritance and vtordisps, the standard streams, locales, number
+conversion, exceptions, RTTI, `_Lockit`, threads, `_Fiopen`, what fails visibly, Wine's differences; recorded for the
+user's review). D166 is implemented as written.
+STL reference: the approved archive (`stl.tar.gz`, SHA-256 `13fedd47…`, commit `e1ed3026…`) in the session scratch
+directory, outside the repository. Only `stl/inc` was read, for layouts. SHA-256 of the headers read: `xiosbase`
+`c065a4de…`, `ios` `3d0a96d6…`, `streambuf` `b8bec573…`, `istream` `5cd13c43…`, `ostream` `b0bbc44d…`,
+`__msvc_ostream.hpp` `8994a336…`, `fstream` `bc2581a3…`, `__msvc_filebuf.hpp` `f20c4217…`, `xlocale` `d9a25c74…`,
+`xlocinfo` `dbe56d1a…`, `xthreads.h` `76a4a9ce…`, `__msvc_threads_core.hpp` `50430177…`, `yvals.h` `9a5c69cc…`,
+`yvals_core.h` `5291d0b6…`, `iosfwd` `5bb1f37c…`, `iomanip` `d3466fdf…`, `system_error` `02d19181…`, `xfacet`
+`71d7bd76…`, `xerrc.h` (enumerator values only), `mutex`, `functional`, `stdexcept` (class shapes only). Nothing else
+was downloaded.
+Changed files:
+- New crate `guest-dlls/msvcp140/` (`Cargo.toml`, `build.rs`, `exports.def` with the 96 names, `src/{lib,imports,ptr,
+  layout,lock,thread,locale,ios,streambuf,ostream,istream,stdstream,except,fiopen}.rs`); `guest-dlls/{Cargo.toml,
+  Cargo.lock}`; `xtask/src/checks.rs` (`GUEST_DLLS`: base `0x3FF8_0700_0000`, imports ntdll, ucrtbase, vcruntime140).
+- New pure logic: `crates/crt/src/{iostream,syserr}.rs` (8 host tests); `crates/crt/src/lib.rs`.
+- Fixture and case: new `tests/guest-progs/{msvcp140_abi.cpp,msvcp140_cxx.def,ucrtbase_stdio.def}`,
+  `tests/conformance/msvcp140_abi/case.txt`.
+- Bookkeeping: `api/{status.txt,scope.txt}` (96 `msvcp140.dll` lines; `tier`/`noref`/`plan` rules); `docs/{abi.md,
+  decisions.md,m8b-implementation-tasks.md,m8b-progress.md,status.md}`. `api/STATUS.md` is unchanged by
+  `api-status --write` (no-reference DLLs are not reported, as for vcruntime140_1).
+What was built (D169): the 96 exports, with the objects at the layouts of `docs/abi.md`; `cin`/`cout`/`cerr`
+constructed at process attach over `basic_filebuf` objects on ucrtbase's FILEs with no buffer of their own; the classic
+locale with the `codecvt<char, char, _Mbstatet>` facet at its `id`; the stream classes with virtual `basic_ios`, the
+hidden most-derived flag and vtordisps; `num_put`/`num_get` through `crt::iostream`; the exceptions through
+vcruntime140's `_CxxThrowException` with ThrowInfo graphs in `global_asm!`; the error categories and Microsoft-layout
+`std::string`; `_Lockit`, the mutex and thread helpers, `_Fiopen`. Layout checks: a clang
+`-fdump-record-layouts` dump of a hand-written mirror (scratch only) and glslang's machine code agree on every offset
+(`locale::_Ptr` at 8, `_Locimp` at 0x10/0x18/0x24, the filebuf members, ostream/istream vbases 0x10/0x18 with
+vtordisps, the stream buffer's 15 slots against glslang's `basic_filebuf` and `basic_stringbuf` vftables).
+Commands, exit codes, and decisive output:
+- **corpus-glslang before** (`target/m8b/task14/msvcp-baseline/`): `timeout 600s cargo xtask conformance
+  corpus-glslang`: 1, `msvcp140.dll not found`.
+- **corpus-glslang after** (`target/m8b/task14/msvcp-20261104/corpus-glslang-1.txt`, and the contract's corpus step):
+  1, `ucrtbase.dll!___lc_codepage_func is not implemented: terminating with STATUS_NOT_IMPLEMENTED`. msvcp140,
+  vcruntime140 and vcruntime140_1 load and initialize; glslang's static initializers run; the stop is in the
+  statically linked `__std_fs_code_page` helper (glslang 0x1403778d4), a UCRT name of D166's ledger (Task 19), outside
+  the MSVC DLL chain. `api-status --corpus`: glslang 229 of 238 imports resolved (was 133).
+- `timeout 600s cargo test -p crt --lib -- iostream syserr`: 0, 8 passed.
+- `msvcp140_abi` (`target/m8b/task14/msvcp-20261104/run2/`): exit 0, 68 `yes`, `failures 0`. The first run had two
+  fixture mistakes (an expected string, an `operator<<(char)` the fixture does not declare), corrected in the fixture.
+  Under Wine 11.21 with Wine's msvcp140 (`…/wine/`), informative only: the differences D169 lists, then a debugger
+  attach and a timeout (exit 124).
+- **The validation contract** (`target/m8b/task14/msvcp-contract-20261104/`, debug DLLs, `SUMMARY.txt`):
+  - `timeout 600s cargo xtask guest-dlls`: 0 (`copied 8 DLLs`); `timeout 120s cargo xtask check-guest-binaries`: 0
+    (`ok`); `timeout 600s cargo xtask guest-progs`: 0;
+  - `timeout 1800s cargo xtask conformance`: 0; `timeout 300s cargo xtask conformance crt_hello crt_selfcheck
+    crt_strings`: 0, all `ok`;
+  - every non-corpus `since = M8` case in one command (`timeout 1800s`): 124, timed out after 22 `ok` (through
+    `math_more_aux`), none failed; the remaining 18 were then run one by one (`20-m8-*.txt`, `20-m8-rest.txt`):
+    0 and `ok` each (`math_os` took 758 s and `math_private` 255 s, so the single command ran out of time while
+    doing useful work; nothing hung), `msvcp140_abi` included. All 40 non-corpus M8 cases pass;
+  - **release DLLs** (`21-release-*.txt`): `cargo xtask guest-dlls --release`: 0; `check-guest-binaries`: 0;
+    `msvcp140_abi`, `cxxeh`, `cxxeh_xdll`: `ok`; corpus-glslang: the same `___lc_codepage_func` stop. The debug DLLs
+    were rebuilt afterwards (`22-debug-dlls-restored.txt`: 0);
+  - every corpus case by name: 1. hexyl and b3sum pass; glslang as above; the other 16 fail with their recorded
+    blockers, unchanged (python the app-local `vcruntime140.dll` DllMain, exit 66; bat, fd, curl, 7za, busybox the
+    missing system DLLs; gojq and rg `bcryptprimitives.dll`; jq `rand_s`; lua54 `msvcrt!_time64`; lz4 `msvcrt!clock`;
+    nasm `ucrtbase!_time64`; xz `setlocale`; zstd `_beginthreadex`; ninja and sqlite3 the fast-fail SIGSEGV);
+  - `cargo fmt --all -- --check`: 1 at first (the `syserr` module out of order in `crates/crt/src/lib.rs`), fixed,
+    then 0; `cargo clippy --workspace --all-targets --features crt/math-reference -- -D warnings`: 0;
+    `cargo test --workspace`: 0, 576 passed, 0 failed; `check-lints`, `check-guest-unsafe`, `check-nt-layer-deps`,
+    `bench --check`, `apiset-table --check`: 0 each; `cargo xtask api-status --strict`: 0, `ok`;
+  - guest clippy of `msvcp140` and `vcruntime140` for `x86_64-pc-windows-gnu` and `x86_64-unknown-linux-gnu`
+    (`-D warnings`): 0 each;
+  - the math modules are unchanged (`19-math-diff.txt` empty: no diff or new file under `crates/crt/src/math`,
+    `guest-dlls/ucrtbase/src/math`, `crates/crt/tests`). The `math_reference` steps of `cargo xtask ci` were not run
+    (the checkpoint waiver above).
+Evidence directory: `target/m8b/task14/msvcp-baseline/`, `target/m8b/task14/msvcp-20261104/`,
+`target/m8b/task14/msvcp-contract-20261104/`.
+Remaining prerequisites/failures (Task 14 stays `[PROGRESS]`):
+- **corpus-glslang does not complete.** It stops at `ucrtbase.dll!___lc_codepage_func`, outside the MSVC DLL chain.
+  Its other D166-ledger names (`GetLocaleInfoEx`, `_beginthreadex`, `fgetpos`, `fsetpos`,
+  `__stdio_common_vsprintf_s`, `_get_stream_buffer_pointers`, `_callnewh`, `_itoa_s`) are Task 19's; the inlined
+  `basic_filebuf::open` will call `_get_stream_buffer_pointers` when glslang writes `out.spv`. Whether Task 14 may
+  close with this stop is the user's decision ("no unresolved MSVC DLL or exception-support blocker" holds for what
+  the run reaches).
+- **msvcp140 partial items (D169):** no `catch (...)` in our I/O functions (a C++ exception from a stream buffer
+  leaves without `badbit`); `_Lockit` kinds above 7 and `_Fiopen` `prot` other than `_SH_DENYNO` fail fast with
+  `STATUS_NOT_IMPLEMENTED`; a converting `codecvt` imbued into a standard stream fails fast; no RTTI locators;
+  `showmanyc`, `setbuf`, `eback`…`epptr`, `_Gninc`, `_Pninc`, `_Init`, `sbumpc` are `implemented` (not called by a test);
+  reading from `cin` itself is not tested.
+- **Windows-only, open (D169), with D165/D168's six items unchanged:** the float rounding options of msvcp140's
+  formatting; `_Syserror_map`'s texts and `_Winerror_map`'s table; the out-of-range rule of `operator>>(double&)`;
+  any observable buffering difference of the standard streams. A Windows run of `msvcp140_abi.exe` against
+  Microsoft's msvcp140 would settle the fixture's expectations.
+- **Shipping:** msvcp140.dll, like the vcruntime DLLs, reaches a program only through `--system32` (D164, D166).
+- **For the user's review:** D169.
+- IMPLEMENTED stays 7. No existing status was promoted.
+Finished: 2026-11-04 (this session; the task continues).
+
 ## Task 15 [TODO] — Specify file sections and their integration with the VA manager
 
 **Dependencies:** Task 14. **Primary files:** `docs/decisions.md`,

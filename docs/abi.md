@@ -396,6 +396,7 @@ each DLL's `build.rs`.
 | vcruntime140.dll (M8) | `0x3FF8_0400_0000` |
 | msvcrt.dll (M8, D107) | `0x3FF8_0500_0000` |
 | vcruntime140_1.dll (M8, D166) | `0x3FF8_0600_0000` |
+| msvcp140.dll (M8, D166, D169) | `0x3FF8_0700_0000` |
 
 They sit just below the end of the guest range. Windows uses
 `0x7FF8_xxxx_xxxx`, but on Linux that is where host mappings live (D27).
@@ -403,10 +404,6 @@ They sit just below the end of the guest range. Windows uses
 which of our DLLs it may import from (D103, D164), against a table in
 `xtask/src/checks.rs` that a unit test keeps equal to this one.
 
-- **Reserved, not built yet (D166).** `msvcp140.dll` at `0x3FF8_0700_0000`
-  (the user kept corpus-glslang in scope on 2026-11-03). It joins the table
-  above and xtask's `GUEST_DLLS` when it is built, and will import ntdll,
-  ucrtbase and vcruntime140.
 
 ### vcruntime140.dll (M8b Tasks 12 and 14, D164, D166, D168)
 
@@ -443,18 +440,82 @@ which of our DLLs it may import from (D103, D164), against a table in
   thread block is vcruntime140's.
 - Like vcruntime140, it reaches a program only through `--system32`.
 
-### msvcp140.dll (planned, M8b Task 13, D166)
+### msvcp140.dll (M8b Task 14, D166, D169)
 
-Not built yet. Task 14 builds it (D166, option A, approved
-2026-11-03). msvcp140's layouts follow `microsoft/STL` at commit
-`e1ed302683e5e822f663fbb0f44cee7e9ddc6af0`, used as a layout reference
-only.
+Built in Task 14 (D166, option A, approved 2026-11-03; D169). The layouts
+follow `microsoft/STL` at commit `e1ed302683e5e822f663fbb0f44cee7e9ddc6af0`,
+used as a layout reference only (no code; `stl/src` not read). The headers'
+SHA-256 are in Task 14's record. Offsets are x64, in hex. Each one that
+glslang.exe's inlined code also reads was checked against its machine code.
 
-- **msvcp140.dll** will export exactly the 96 names glslang.exe 16.6.0
-  imports. The objects must have Microsoft STL's layouts at the msvcp140
-  ABI (D166). Its `FILE` objects are ucrtbase's, and its exceptions are
-  thrown through vcruntime140's `_CxxThrowException`. The six data exports
-  are marked `DATA`:
+- **Imports:** ntdll (`RtlInitializeCriticalSection`,
+  `RtlEnter/LeaveCriticalSection`, `RtlAcquire/ReleaseSRWLockExclusive`,
+  `NtWaitForSingleObject`, `NtQueryInformationThread`, `NtClose`), ucrtbase
+  (`malloc`, `free`, `__acrt_iob_func`, `fopen`, `fclose`, `fflush`,
+  `fwrite`, `fread`, `fputc`, `fgetc`, `ungetc`, `_fseeki64`, `_ftelli64`,
+  `setvbuf`, `_lock_file`, `_unlock_file`) and vcruntime140
+  (`_CxxThrowException`, `__std_exception_copy`, `__std_exception_destroy`).
+- **Entry point:** at process attach, the `_Lockit` locks, the classic
+  locale, the error categories, then `cin`, `cout`, `cerr`.
+- **Like the vcruntime DLLs, it reaches a program only through
+  `--system32`** (D164, D166).
+
+| object (header) | size | fields |
+|---|---|---|
+| `ios_base` (`xiosbase`) | 48 | 0 vfptr; 8 `_Stdstr`; 10 `_Mystate`; 14 `_Except`; 18 `_Fmtfl`; 20 `_Prec`; 28 `_Wide`; 30 `_Arr`; 38 `_Calls`; 40 `_Ploc` |
+| `basic_ios<char>` (`ios`) | 60 | `ios_base`; 48 `_Mystrbuf`; 50 `_Tiestr`; 58 `_Fillch` |
+| `basic_streambuf<char>` (`streambuf`) | 68 | 0 vfptr; 8 `_Gfirst`; 10 `_Pfirst`; 18 `_IGfirst`; 20 `_IPfirst`; 28 `_Gnext`; 30 `_Pnext`; 38 `_IGnext`; 40 `_IPnext`; 48 `_Gcount` (int); 4C `_Pcount` (int); 50 `_IGcount`; 58 `_IPcount`; 60 `_Plocale` |
+| `basic_filebuf<char>` (`__msvc_filebuf.hpp`) | 98 | `basic_streambuf`; 68 `_Pcvt`; 70 `_Mychar`; 71 `_Wrotesome`; 74 `_State` (`_Mbstatet`); 7C `_Closef`; 80 `_Myfile`; 88 `_Set_eback`; 90 `_Set_egptr` |
+| `basic_ostream<char>` (`__msvc_ostream.hpp`, `vtordisp(2)`) | 70 | 0 vbptr; C vtordisp; 10 `basic_ios` (virtual) |
+| `basic_istream<char>` (`istream`, `vtordisp(2)`) | 78 | 0 vbptr; 8 `_Chcount`; 14 vtordisp; 18 `basic_ios` (virtual) |
+| `basic_iostream<char>` (`istream`) | 80 | 0 `basic_istream` part (vbptr, `_Chcount`); 10 `basic_ostream` part (vbptr); 1C vtordisp; 20 `basic_ios` (virtual) |
+| `fpos<_Mbstatet>` (`iosfwd`) | 18 | 0 `_Myoff`; 8 `_Fpos`; 10 `_Mystate` (`_Wchar` u32, `_Byte` u16, `_State` u16) |
+| `locale` (`xlocale`; two empty bases, "TRANSITION, ABI") | 10 | 8 `_Ptr` |
+| `locale::facet` (`xlocale`, `xfacet`) | 10 | 0 vfptr; 8 `_Myrefs` (u32) |
+| `locale::_Locimp` (`xlocale`) | 38 | `facet`; 10 `_Facetvec`; 18 `_Facetcount`; 20 `_Catmask`; 24 `_Xparent`; 28 `_Name` (`_Yarn<char>`: 28 `_Myptr`, 30 `_Nul`) |
+| `locale::id` (`xlocale`) | 8 | 0 `_Id` |
+| `_Lockit` (`yvals.h`) | 4 | 0 `_Locktype` |
+| `exception` (`vcruntime_exception.h`, D165) | 18 | 0 vfptr; 8 `_What`; 10 `_DoFree` |
+| `system_error`, `ios_base::failure` (`system_error`, `xiosbase`) | 28 | `exception`; 18 `_Mycode._Myval`; 20 `_Mycode._Mycat` |
+| `error_category` (`system_error`) | 10 | 0 vfptr; 8 `_Addr` (generic 3, iostream 5) |
+| `string` (`xstring`, `_String_val`) | 20 | 0 buffer (16) or pointer; 10 `_Mysize`; 18 `_Myres` (15 when inline) |
+| `_Smanip<streamsize>` (`iomanip`) | 10 | 0 `_Pfun`; 8 `_Manarg` |
+| `_Thrd_t` (`__msvc_threads_core.hpp`) | 10 | 0 `_Hnd`; 8 `_Id` |
+| `_Mtx_internal_imp_t` (`__msvc_threads_core.hpp`) | 50 | 0 `_Type`; 8 critical-section storage (64; 10 `_M_srw_lock`); 48 `_Thread_id` (-1 free); 4C `_Count` |
+
+- **Virtual function slots.** `basic_streambuf`: 0 deleting destructor, 1
+  `_Lock`, 2 `_Unlock`, 3 `overflow`, 4 `pbackfail`, 5 `showmanyc`, 6
+  `underflow`, 7 `uflow`, 8 `xsgetn`, 9 `xsputn`, 10 `seekoff`, 11
+  `seekpos`, 12 `setbuf`, 13 `sync`, 14 `imbue` (glslang's own
+  `basic_filebuf` and `basic_stringbuf` tables agree). A facet: 0
+  destructor, 1 `_Incref`, 2 `_Decref`; `codecvt` adds 3
+  `do_always_noconv`, 4 `do_max_length`, 5 `do_encoding`, 6 `do_in`, 7
+  `do_out`, 8 `do_unshift`, 9 `do_length`. `error_category`: 0 destructor, 1
+  `name`, 2 `message`, 3 `default_error_condition`, 4
+  `equivalent(const error_code&, int)`, 5 `equivalent(int, const
+  error_condition&)` (overloads in reverse order). An exception: 0
+  destructor, 1 `what`. The streams have one slot, the deleting
+  destructor, in the `ios_base` part. The quadword before each vftable is
+  0 (no RTTI locator, D169).
+- **Virtual base tables:** `{0, offset of basic_ios from the vbptr}`: 0x10
+  (ostream), 0x18 (istream), 0x20 and 0x10 (iostream's two vbptrs).
+- **Calling forms.** A constructor of a class with a virtual base takes the
+  "most derived" `int` after its declared parameters. Their destructors
+  (`??1`) and the vftable's deleting destructor take `this` at the virtual
+  base (as the class's own layout places it, and as the vtordisp corrects
+  it). Class results of member functions (`getloc`, `imbue`, `tellg`,
+  `seekoff`, `message`, `default_error_condition`) and the 16-byte
+  `_Smanip` of `setw` come back through the hidden pointer; `seekpos` and
+  `_Thrd_join` take their 24- and 16-byte arguments by reference.
+- **ThrowInfo graphs** (D165) for `bad_alloc`, `length_error`,
+  `out_of_range`, `bad_function_call`, `system_error` and
+  `ios_base::failure`, most derived first, each type with a copy
+  constructor, `bad_alloc`'s with property 0x10 (as MSVC emits it).
+
+- **Exports** exactly the 96 names glslang.exe 16.6.0 imports (D166). Its
+  `FILE` objects are ucrtbase's, and its exceptions are thrown through
+  vcruntime140's `_CxxThrowException`. The six data exports are marked
+  `DATA`:
 
   ```text
   ??0?$basic_ios@DU?$char_traits@D@std@@@std@@IEAA@XZ

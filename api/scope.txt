@@ -24,6 +24,7 @@ tier kernelbase.dll                core
 tier ucrtbase.dll                  core
 tier vcruntime140.dll              core
 tier vcruntime140_1.dll            core
+tier msvcp140.dll                  core
 tier api-ms-win-crt-*              core
 tier api-ms-win-core-*             core
 
@@ -41,10 +42,12 @@ tier version.dll                   later
 tier api-ms-win-*                  later
 
 # kernelbase has no mingw-w64 import library; kernel32's list covers it.
-# (msvcp140 has none either: add it with `noref` when the corpus needs it.)
 noref kernelbase.dll
 # Nor has vcruntime140_1 (M8b Task 14, D166): its one export is ours.
 noref vcruntime140_1.dll
+# Nor has msvcp140 (M8b Task 14, D166, D169): its 96 exports are glslang's
+# imports, and the corpus is the reference.
+noref msvcp140.dll
 
 # ------------------------------------------------------- API set contracts
 plan api-ms-win-crt-*|api-ms-win-core-*  *                                  host
@@ -377,6 +380,7 @@ plan ucrtbase.dll _exec*|_wexec*|_spawn*|_wspawn*|system|_wsystem|_popen|_wpopen
 plan ucrtbase.dll *                                                          M8
 plan vcruntime140.dll *                                                      M8
 plan vcruntime140_1.dll *                                                    M8
+plan msvcp140.dll *                                                          M8
 
 # msvcrt (D107, D118, D119): the Task 07 and 08 names our msvcrt.dll
 # exports so far. The rest of the corpus-imported subset

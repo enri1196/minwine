@@ -1,0 +1,10 @@
+fn main() {
+    // D166, D169: msvcp140 imports ntdll (critical sections, SRW locks, the
+    // thread wait and query), ucrtbase (the heap and stdio functions) and
+    // vcruntime140 (`_CxxThrowException` and the exception message
+    // helpers).
+    guest_build::configure(guest_build::Dll {
+        image_base: 0x3ff8_0700_0000,
+        imports: &["ntdll", "ucrtbase", "vcruntime140"],
+    });
+}

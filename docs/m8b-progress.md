@@ -1,5 +1,23 @@
 # M8b progress
 
+## Task 14 — msvcp140.dll built; glslang now stops in UCRT (PROGRESS, D169; 2026-11-04)
+
+- `docs/m8b-implementation-tasks.md` is authoritative; this entry is a summary.
+- Built: `guest-dlls/msvcp140` (base `0x3FF8_0700_0000`), exactly the 96 names
+  of D166, at the layouts of the pinned `microsoft/STL` headers (field tables in
+  `docs/abi.md`; layout reference only). Streams with virtual `basic_ios` and
+  vtordisps, `cin`/`cout`/`cerr` over ucrtbase's FILEs, the classic locale and
+  `codecvt`, exceptions through vcruntime140's `_CxxThrowException`, `_Lockit`,
+  the thread helpers and `_Fiopen`. New pure logic: `crt::iostream` (num_put,
+  num_get for `double`) and `crt::syserr`.
+- D169 settles the `_MSVC_STL_VERSION` question: the pinned headers say 145
+  and have no ABI-break switch; 143 and 145 both ship the msvcp140 ABI.
+- New case `msvcp140_abi`: an `// abi: msvc` program drives the exports
+  through the Microsoft ABI (68 self-checks, exit 0).
+- corpus-glslang now loads msvcp140 and runs its static initializers; it
+  stops at `ucrtbase.dll!___lc_codepage_func is not implemented`, a UCRT name of
+  D166's ledger (Task 19), outside the MSVC DLL chain.
+
 ## Task 14 — C++ exceptions built; msvcp140 not started (PROGRESS, D168; 2026-11-04)
 
 - `docs/m8b-implementation-tasks.md` is authoritative; this entry is a summary.
