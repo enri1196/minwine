@@ -158,6 +158,10 @@ impl Host for LinuxHost {
         backing
     }
 
+    fn source_is_anonymous(source: &Self::Source) -> bool {
+        source.is_anonymous()
+    }
+
     fn map_view(
         &mut self,
         addr: u64,

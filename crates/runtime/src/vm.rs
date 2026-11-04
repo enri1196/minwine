@@ -217,6 +217,9 @@ pub trait Host: Send + 'static {
     /// The source for a section's backing.
     fn source(backing: std::sync::Arc<sys::mm::Backing>) -> Self::Source;
 
+    /// Whether this source is pagefile-backed, without host I/O (D173).
+    fn source_is_anonymous(source: &Self::Source) -> bool;
+
     /// Reserve `len` bytes at exactly `addr`, inaccessible, without
     /// replacing anything (`MAP_FIXED_NOREPLACE`).
     fn reserve(&mut self, addr: u64, len: u64) -> Result<(), HostError>;

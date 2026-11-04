@@ -3,16 +3,15 @@
 //!
 //! - Only the current process exists, so both process arguments of a
 //!   duplicate must name it (`-1`, or a handle duplicated from it).
-//! - A duplicate never grants more than its source handle (D58): the
-//!   NT-layer open-time access checks would otherwise be
-//!   bypassed. `DUPLICATE_CLOSE_SOURCE` closes the source even when the
-//!   duplicate fails, as Windows documents.
+//! - D58's source-access bound applies except to sections: Windows permits
+//!   a section duplicate to widen access (D173). `DUPLICATE_CLOSE_SOURCE`
+//!   closes the source even when the duplicate fails, as Windows documents.
 //! - Duplicating `-1` or `-2` gives a real handle to the process or the
 //!   main thread.
 
 use guest_mem::GuestPtr;
 use nt_abi::NtReply;
-use nt_types::file::{OBJ_INHERIT, duplicate as dup, object_class as oc};
+use nt_types::file::{OBJ_INHERIT, access as acc, duplicate as dup, object_class as oc};
 use nt_types::layout::{object_basic_information as obi, object_handle_flag_information as ohf};
 use nt_types::{Handle, NtStatus};
 
@@ -68,11 +67,15 @@ pub(crate) fn duplicate(
                 Object::Thread(_) => nt_types::sync::thread::MAPPING.map(access),
                 Object::Sync(s) => crate::waits::mapping(s.kind).map(access),
                 // Sections have their own rights; the file fallback below
-                // would map the generic rights wrongly (D170).
-                Object::Section(_) => nt_types::section::MAPPING.map(access) & nt_types::section::VALID_ACCESS,
+                // would map the generic rights wrongly (D170/D173).
+                // Duplicate MAXIMUM_ALLOWED grants zero, unlike create/open.
+                Object::Section(_) => {
+                    nt_types::section::MAPPING.map(access & !acc::MAXIMUM_ALLOWED) & nt_types::section::VALID_ACCESS
+                }
                 _ => nt_types::file::access::map_generic(access),
             };
-            if want & !granted != 0 {
+            // D173: Windows permits a section duplicate to widen access.
+            if !matches!(object, Object::Section(_)) && want & !granted != 0 {
                 return Err(NtStatus::ACCESS_DENIED);
             }
             want

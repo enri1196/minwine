@@ -1,41 +1,42 @@
 # M8b progress
 
-## Task 17 — Win32 file mappings (PROGRESS, D174; 2026-11-04)
+## Task 17 — Win32 file mappings (DONE, D173/D176; 2026-11-04)
 
-- D174 approved by the user on 2026-11-04. Windows 10 run deferred while the user arranges
-  a solution. D173 remains unapproved.
-- D175, on the user's instruction: corrected/expanded probe is now format 2 with 33 groups;
-  p2_free verifies an actual free address outside its live view. New groups cover file rights,
-  extension, direct open/name lifetime, invalid handle types, NOACCESS rights, occupied bases,
-  adjacent flush ranges and cross-view/file effects. The same workflow now has one pinned
-  windows-2025 job and one artifact. Local build/import/YAML and Wine harness smoke checks
-  pass; actual format-2 Server 2025 results still require the user's next GitHub run.
-- Repeat Windows run 41898703427 at d8e845f: both jobs exit 0; same probe source hash,
-  runner images and ntdll versions. No behavior changes versus run 41885209361 after excluding
-  the invalid p2_free row and accounting for addresses/free-region sizes/object counters.
-  Both protection matrices and K1/K2/K3 differences reproduce. Evidence archived under
-  `tests/windows-probes/file_mapping/results/run-41898703427/`; no new coverage or Windows 10 run.
-- Eight kernelbase wrappers and kernel32 forwarders now call only ntdll. Approved D170 scope
-  moves applied; all eight new statuses remain `partial`; no existing status promoted.
-  `api/STATUS.md` regenerated. `IMPLEMENTED` remains 7.
-- Guest effects verified through another independently created section/view and the reopened
-  file: shared writes, read-only write faults, COW isolation, offsets/zero sizes, lifetime,
-  flush/close/readback and unchanged file position. Named/pagefile views and error paths checked.
-- `k32_file_mapping` is `oracle = no`. The narrow `k32_file_mapping_probe` golden is Wine
-  11.21 output, checked value by value against both recorded Windows probes before recording.
-  Wine's offset-past-end error 87 differs from both Windows kernels' 5; that behavior is
-  checked only in the self-check. No unobserved Windows behavior has a golden.
-- Server 2025 K1/K2/K3 selected by the user: preserve successful flush input size/Information=0,
-  publish errors to the IO block, generic flush parameter errors. Server 2022 differences
-  recorded; no Windows 10 evidence. D173 otherwise remains unapproved. Task 17 cannot close
-  until its conflicting wrapper/access/size/flush requirements are approved and implemented.
-- Final non-math contract: guest builds/binary check, default conformance (35 ok, 63 M8
-  skipped), CRT trio, all four mapping cases (5 repetitions each), fmt/clippy, workspace
-  tests (595 passed), layering/unsafe/lint/API set/benchmark/strict API checks all exit 0.
-  Kernelbase guest clippy on Windows and Linux and 9 native sys mapping tests also pass.
-  Debug/release `math_reference` steps NOT RUN; no full `cargo xtask ci` pass claimed.
-- Evidence and exact commands: `target/m8b/task17/`, authoritative Task 17 execution record.
-  Raw before/after outputs and work files are byte-identical for every corpus case.
+- The user approved updated D173, including format-2 items 24-28 and choices 2(b), 11 as
+  stated and 16(a). D176 records implementation choices; the task file has exact commands.
+- Eight kernelbase wrappers and kernel32 forwarders call only ntdll. Updated Windows
+  access/flag translation, NOACCESS compatibility, exact byte bounds, CommitSize, native
+  open/duplicate/wait rights, mapped free/protect outputs, same-size truncation and flush
+  categories/range/output rules now follow the approved subset. No syscall renumbering,
+  host unsafe expansion or math changes. Statuses remain partial; IMPLEMENTED stays 7.
+- Server 2025 format-2 run 41902627214 is archived under
+  `tests/windows-probes/file_mapping/results/run-41902627214/`: all 33 groups pass, 1061
+  stdout lines, empty stderr. It settles fixed p2_free, file rights/extension, native open,
+  handle/name lifetime, occupied base, adjacent flush ranges and cross-view/file effects.
+- Actual guest effects include independent-section sharing, live ReadFile coherence,
+  COW isolation, actual read-only write fault, extension zero-fill, live views after handle
+  closure and file readback/position. The RO fault remains a documented unobserved Windows
+  rule. Disk durability is not inferred from file readback.
+- New `k32_file_mapping_windows` and existing main/NT cases are oracle=no. Narrow
+  `k32_file_mapping_probe` remains Wine 11.21 output, with all 25 printed API/query values
+  rechecked against the new Windows capture and every golden file byte-identical. Wine's
+  offset-at/past-end 87 differs from Windows 5; checked only by self-check (D49).
+- Server 2025 K1/K2/K3 outputs and failed boundary flush base rounding are implemented;
+  Server 2022 differences retained. Windows 10 remains deferred by the user. Other gaps:
+  disk-full/unusual backing, native protect statuses, image unmap, restricted executable
+  view rights, native named-create ordering/existing-size readback and physical durability.
+- Known approved limits: modifier views/shared-to-COW conversion visibly unsupported;
+  moved SEC attributes unsupported, large pages require privilege; written COW Protect
+  remains WRITECOPY. No API status promotion or milestone completion claim.
+- Non-math contract passed: guest builds and binary check; default conformance 35 ok,
+  64 M8 skipped; CRT trio; five mapping cases each over five repetitions; fmt/clippy;
+  workspace 596 tests; lint/unsafe/layer/API-set/benchmark/strict API checks. Windows/Linux
+  kernelbase clippy and 9 native sys mapping tests pass. Math reference debug/release steps
+  NOT RUN as instructed; no full `cargo xtask ci` claim.
+- Current implementation evidence: `target/m8b/task17/d173/`; commands.jsonl lists exact
+  commands, exits and logs. All 19 corpus before/after outputs/work files byte-identical.
+  Earlier checkpoint evidence remains under `target/m8b/task17/`. Nothing committed/pushed
+  or branched during this implementation session; source base remains master at 953f2a8.
 
 Task 17 corpus ledger refresh (all 19 approved cases rerun; same before/after):
 

@@ -1,0 +1,6 @@
+commit: 953f2a89f42dc1d1d9baefb57f33481a937aaf9c
+
+Algorithm : SHA256
+Hash      : 6F6C6100B75424F8FF7C58F5418BA36ED422E18444F01A772D36DF76B30CA458
+Path      : D:\a\minwine\minwine\tests\windows-probes\file_mapping\probe.c
+

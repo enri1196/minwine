@@ -725,8 +725,8 @@ impl<H: Host> Runtime<H> {
                 let plan = local::flush_plan(&self.lock_vm(), process, base, size);
                 let f = match plan {
                     Ok(f) => f,
-                    // K2 (D174): Server 2025 publishes the failure in
-                    // the IO block, leaving base and size unchanged.
+                    // Invalid process/parameter failures retain their
+                    // existing handling; range outcomes below carry a base.
                     Err(s) => {
                         return reply(
                             NtReply::Out { status: s, outputs: vec![Output::io_status(io_status, s, 0)] },
@@ -736,23 +736,18 @@ impl<H: Host> Runtime<H> {
                 };
                 // The data work runs outside every lock, counted as parked
                 // so process exit can proceed (D72, D95, D170).
+                let mut result = f.status;
                 if let Some((source, offset, len)) = &f.sync
                     && blocked(|| H::sync_view(source, *offset, *len)).is_err()
                 {
-                    return reply(
-                        NtReply::Out {
-                            status: NtStatus::IN_PAGE_ERROR,
-                            outputs: vec![Output::io_status(io_status, NtStatus::IN_PAGE_ERROR, 0)],
-                        },
-                        mem,
-                    );
+                    result = NtStatus::IN_PAGE_ERROR;
                 }
                 let outputs = vec![
                     Output::u64(base_ptr, f.base),
                     Output::u64(size_ptr, f.size),
-                    Output::io_status(io_status, NtStatus::SUCCESS, 0),
+                    Output::io_status(io_status, result, 0),
                 ];
-                reply(NtReply::Out { status: NtStatus::SUCCESS, outputs }, mem)
+                reply(NtReply::Out { status: result, outputs }, mem)
             }
             // The VA manager is unlocked again before copy-out, which
             // consults it.
@@ -786,6 +781,9 @@ impl<H: Host> Runtime<H> {
             Ok(p) => p,
             Err(s) => return status(s),
         };
+        if v.commit_size > plan.size {
+            return status(NtStatus::INVALID_PARAMETER);
+        }
         // Probe the in/out values by writing back what was read: a fault
         // fails the call before anything is mapped, as Windows probes first.
         let outputs = |base: u64, size: u64, offset: u64| {

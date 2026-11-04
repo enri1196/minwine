@@ -6314,12 +6314,15 @@ oracle for conformance goldens, not the reference for Windows behaviour.
 - Cases marked `oracle = no` stay `oracle = no`. Their self-checks test
   the Windows rule, not Wine's output.
 
-## D173. Windows probe results and the D170 amendments (draft, for review)
+## D173. Windows probe results and the D170 amendments
 
-Recorded on 2026-11-04 as a draft for the user's review; **not approved**.
-D170 and D171 stand unchanged until the user decides each point below. No
-code, `api/` file or test changes with this entry, and Task 17 has not
-started.
+Recorded on 2026-11-04, initially as a draft. **Approved by the user on
+2026-11-04, including format-2 amendments 24-28 and the recommended choices
+2(b), 11 as stated, and 16(a).** These rules amend D170/D171 for Task 17.
+K1/K2/K3 follow Server 2025, as separately selected earlier. No code, api
+file or test changed during evidence review; implementation follows this
+approval. Inference/choice parts remain explicitly distinguished from
+observations, and the Windows 10 run remains deferred.
 
 ### The evidence
 
@@ -6616,15 +6619,16 @@ on both. For K1 the data work stays as D170 has it: size 0 flushes to the
 end of the view, which is never less than Windows writes. **The user
 decides** K1 to K3.
 
-### Proposed amendments
+### Approved amendments (original proposal text)
 
 Each is: D170's rule → what Windows does → the proposed rule. "Choice"
 marks a part the probe does not settle.
 
 1. **NOACCESS views** (map step 5). Refused → accepted on every section
    (`8.nt_view`, `3.map`, `9.nt_map p10_prot_noaccess`). Proposed: accept;
-   host `PROT_NONE`; the view's maximum is NOACCESS. The handle access it
-   needs is not observed; choice: as READONLY.
+   host `PROT_NONE`; the view's maximum is NOACCESS. Its handle access was
+   initially unobserved; format 2 now observes SECTION_MAP_READ, with
+   MAP_WRITE alone insufficient (addendum item 25 below).
 2. **Modifier views** (step 5). Refused as `INVALID_PAGE_PROTECTION` →
    accepted when the base protection is compatible (`8.nt_view`). The VA
    manager refuses modifiers everywhere today (`Protect::from_win32`).
@@ -6764,17 +6768,121 @@ marks a part the probe does not settle.
   errors, timestamps (documented; not probed).
 - Any client Windows (no hosted image), and the runner's privileges.
 
-### Questions for the user
+### Format-2 addendum: Server 2025 run 41902627214
 
-1. K1, K2, K3: which kernel minwine follows. Recommended: Server 2025.
-2. Amendments 2, 11 and 16 have options. Recommended: 2(b), 11 as stated,
-   16(a).
-3. The other amendments follow the probe directly. Recommended: approve,
-   with the "choice" parts as written.
-4. Whether to run the probe again with the cases under "Not observed"
-   before Task 17 records goldens. Recommended: yes, for the file-access,
-   `NtOpenSection` and NOACCESS-view cases, which change checks Task 17
-   writes.
+The "Not observed" list and rule counts above describe the original
+format-1 review. D175's expanded probe ran at `953f2a8` on Server 2025
+build 26100.33674, ntdll 10.0.26100.33648, with cl 19.51.36260. MSVC
+build and all 33 groups completed, stdout has 1061 lines, stderr is empty,
+and the final line is `END groups=33 nonzero=0`. Source SHA-256 is
+`6F6C6100B75424F8FF7C58F5418BA36ED422E18444F01A772D36DF76B30CA458`.
+All nine uploaded hashes were verified. Raw text, normalized output,
+derived matrices and line references are archived at
+`tests/windows-probes/file_mapping/results/run-41902627214/`.
+
+The old groups reproduce the previous Server 2025 run after accounting
+for addresses/counters/free-region sizes and excluding the intentionally
+corrected p2_free case. The eight new groups add 224 CHECK records. No
+Server 2022 or Windows 10 run of these new groups exists. The following
+numbers refer to raw and normalized stdout lines in this new capture.
+
+**Now observed, agreeing with D170's corresponding rules:**
+
+- **Free unmap (751).** Corrected target has MEM_FREE and outside_view=1;
+  NtUnmapViewOfSection gives NOT_MAPPED_VIEW; the original view remains
+  MEM_COMMIT/MEM_MAPPED. The invalid format-1 result stays excluded.
+- **File creation rights (828-932), except PAGE_EXECUTE below.** R/WC need
+  FILE_READ_DATA; RW needs READ+WRITE; XR/XWC need READ+EXECUTE; XRW needs
+  all three. Missing rights give ACCESS_DENIED. All seven file masks open
+  with the requested data rights plus SYNCHRONIZE/FILE_READ_ATTRIBUTES,
+  and those actual grants are recorded separately. Win32 still refuses
+  PAGE_EXECUTE with error 87, independently of the file rights.
+- **Extension (934-945).** RW/XRW extend 0x1000 to 0x3000, first/last
+  extended bytes read zero. R/WC refuse with SECTION_TOO_BIG / Win32 8;
+  file size stays 0x1000. File position stays 9 on success and failure.
+- **Direct open/name errors (947-962,967).** QUERY/READ/WRITE/EXECUTE and
+  generic masks open with D170's mapped grants; MAXIMUM_ALLOWED grants
+  0xF001F. Missing object gives OBJECT_NAME_NOT_FOUND; missing name with
+  valid attributes gives OBJECT_PATH_SYNTAX_BAD; NULL attributes give
+  INVALID_PARAMETER; event name gives OBJECT_TYPE_MISMATCH. The NULL
+  attributes result already matches nt-abi::read_object_attributes.
+- **Name lifetime (964-966).** After the last section handle closes,
+  opens fail with OBJECT_NAME_NOT_FOUND / error 2 while a live view still
+  contains 0x5A, and fail again after unmap.
+- **Section handle types (969-975).** NULL/bogus/stale give INVALID_HANDLE;
+  process/thread pseudo, file and event handles give OBJECT_TYPE_MISMATCH.
+- **Occupied base (1026-1027).** NT CONFLICTING_ADDRESSES, Win32 487;
+  private allocation and byte 0xA5 survive.
+- **Shared/COW effects (1044-1058).** Shared writes appear in an independent
+  section/view and ReadFile. COW byte 0x43 stays private; file/shared view
+  keep 0x41. Position remains 9 across mapping/flush. Views survive closing
+  all creating handles; late write 0x4C reaches the other view and file.
+  Reopening after all unmaps reads the shared and second/third-page markers.
+  This observes cache-visible file data, not physical durability/writeback.
+
+**Additions/refinements (24-28), approved with D173:**
+
+24. **PAGE_EXECUTE file access.** D170 and `file_access_for` require read
+    for every section, adding execute for executable ones. The native
+    section succeeds with FILE_EXECUTE alone (895) and fails with read
+    but no execute (850). Proposed: PAGE_EXECUTE needs FILE_EXECUTE only;
+    preserve the observed read/write requirements of the other six values.
+    This does not change Win32's separate PAGE_EXECUTE rejection.
+25. **Read/COW/NOACCESS view rights.** On both a file and pagefile RW
+    section, MAP_READ allows NOACCESS/R/WC; MAP_WRITE alone allows RW but
+    rejects NOACCESS/R/WC with ACCESS_DENIED (977-1024). QUERY, EXECUTE and
+    zero alone permit none of those four views. Proposed: require MAP_READ
+    for those three protections, not D170/handle_allows' READ-or-WRITE
+    fallback. This also replaces item 1's initial NOACCESS access choice
+    with an observation. Restricted handles with executable view protections
+    were not probed; applying the same read rule to their executable forms
+    remains an inference/choice, with the separate execute requirement kept.
+26. **Direct open access check.** On the default named section, NtOpenSection
+    with access 0, 0x20, SYNCHRONIZE or READ|SYNCHRONIZE is ACCESS_DENIED
+    (947,952-954). This confirms that item 20 belongs in the NT open path,
+    alongside item 19's valid-right mask; Win32 FILE_MAP_EXECUTE translation
+    remains in the wrapper (7.w32_open grants 0x8 for input 0x20, while raw
+    NtOpenSection 0x20 fails). Proposed: extend item 20 to zero effective
+    access, including the observed stripped 0x20 request. Other invalid
+    masks, custom security descriptors and mixed-error precedence remain
+    unobserved; the generalized rule is a minwine choice for the subset.
+27. **Existing Win32 name with bogus file handle.** The existing-name call
+    with file 0x1234 and requested size 0x20000 fails with ERROR_INVALID_HANDLE
+    (963), rather than opening the existing mapping as D170's broad ignored
+    file/size rule would imply. Proposed: enforce this Win32 bad-handle result
+    before returning the existing mapping. The probe does not establish
+    whether Windows rejects it in kernelbase or NtCreateSection; do not
+    infer NT named-create validation order from this wrapper observation.
+    The subsequent size-zero view branch was not reached, so the exact
+    existing-name size rule is still unobserved here.
+28. **Cross-view flush failure outputs.** A range from view+0xF800 of
+    size 0x1000 crossing a separate adjacent view returns NOT_MAPPED_VIEW /
+    Win32 487 for both same-file and different-file backing (1029-1042).
+    The failed native call writes base=view+0xF000 (rounded down), preserves
+    size 0x1000, and writes failure status/Information=0. Proposed: item 12's
+    rejection remains, with this rounded base copy-out on the observed
+    boundary failure. Do not assume every failure class modifies base in
+    the same way. Size-zero calls succeed with size 0 and Information 0;
+    which pages reach storage remains unobserved.
+
+**Remaining gaps:** Windows 10, disk-full and unusual backing types; direct
+NtProtectVirtualMemory statuses, image unmap, restricted executable-view
+handle masks, direct named NtCreateSection validation order and existing
+maximum-size readback. WriteFile-to-a-live-view coherence and an actual RO
+view write fault were not added; the new data covers mapped writes seen by
+ReadFile. Other odd parameter combinations and physical flush durability
+stay unobserved. No new Wine golden or API status promotion follows from
+this evidence review; unobserved rules retain D170-only self-check coverage.
+
+### Approval and remaining coverage
+
+The user selected Server 2025 for K1/K2/K3 (D174), then approved the
+updated D173 on 2026-11-04, including items 24-28 and choices 2(b), 11 as
+stated and 16(a). The implementation approval gate is resolved. D176
+records the implementation choices; Task 17 records validation. Inferred
+rules remain choices, separate from Windows observations. The expanded
+Server 2025 run is complete. Windows 10 remains deferred by the user;
+retain the listed gaps and collect a new run when it adds coverage.
 
 ## D174. Win32 mapping checkpoint and evidence boundaries (M8b Task 17)
 
@@ -6857,3 +6965,48 @@ this instruction authorizes evidence collection, not its runtime amendments.
   and single-runner configuration, and probe/harness execution under Wine
   as a smoke check only. Actual Server 2025 output must come from the
   user-triggered GitHub run after these changes are committed and pushed.
+
+## D176. Applying the approved Windows mapping amendments (M8b Task 17)
+
+Recorded on 2026-11-04 before implementation, after the user approved the
+updated D173, including items 24-28 and its recommended choices. This is
+an implementation record of that authorization, not a new approval gate.
+
+- Keep section creation's seven base protections separate from views,
+  which also accept NOACCESS. Put the base-protection compatibility table
+  in nt-types so NT map checks and runtime protect/commit bounds agree.
+  Validate modifier compatibility, then refuse supported-looking modifier
+  views with NOT_SUPPORTED (D173 2b); shared-to-COW conversion likewise
+  remains visibly unsupported (16a). Other modifiers stay invalid.
+- Carry CommitSize through the existing NtMapViewOfSection decode, without
+  adding/renumbering a syscall. Check it against the computed page-rounded
+  view size, as approved. Exact byte bounds precede rounding; large sizes,
+  zero bits and map flags follow D173. NtAllocateVirtualMemory's unrelated
+  zero-bits behavior is unchanged.
+- Add a read-only Host source-kind query, implemented from the backing's
+  existing anonymous flag and mirrored by the mock. Flush can distinguish
+  a file from a pagefile view without syscalls or changing VM ownership.
+  Flush plans carry their status as well as rounded base, unchanged size
+  and optional data work; observed boundary failures can therefore copy
+  back the rounded base and IO error without doing I/O. Invalid process/
+  parameter failures retain their earlier output handling; unobserved I/O
+  failures keep D170's status and are not claimed as Windows observations.
+- Preserve D170's native named-create ordering, unobserved on Windows.
+  The Win32 wrapper checks a non-pagefile file handle through ntdll object
+  basic information before returning an existing mapping (D173 27).
+  NtQueryObject validates existence, without a host call from the DLL.
+- The observed failed Win32 VirtualProtect old-protection value is 1.
+  For mapped-view protect failures, the NT dispatcher publishes that value
+  through its guarded copy-out. This is an internal choice for the raw NT
+  output (not probed), supporting the observed wrapper result while retaining
+  pointer-fault handling and D170's unobserved NT protection statuses.
+- Amend meaningful NT/runtime tests and replace superseded D170 guest
+  assertions. Add focused oracle=no Windows checks for D173, including
+  access, size, translation, lifetime and real shared/file effects. Keep
+  the existing narrow Wine golden and its Windows provenance; record no
+  new golden for a Wine disagreement or unobserved behavior. All statuses
+  remain honest about unsupported features and reporting differences.
+- Preserve existing evidence/doc changes, IMPLEMENTED=7, the single-process
+  architecture and the non-math validation contract. Do not commit or push
+  unless separately instructed. Windows 10 and the residual probe gaps
+  stay explicit; none is fabricated from Wine or from a successful API call.

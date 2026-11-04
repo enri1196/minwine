@@ -2,7 +2,7 @@
 //! `FILE_MAP_*` view access and the inherit dispositions. Values are the
 //! SDK's `winnt.h` and `wdm.h` interface constants (10.0.19045).
 
-use crate::file::access::{READ_CONTROL, STANDARD_RIGHTS_REQUIRED};
+use crate::file::access::{READ_CONTROL, STANDARD_RIGHTS_REQUIRED, SYNCHRONIZE};
 use crate::sync::Mapping;
 
 pub const QUERY: u32 = 0x0001;
@@ -11,10 +11,49 @@ pub const MAP_READ: u32 = 0x0004;
 pub const MAP_EXECUTE: u32 = 0x0008;
 pub const EXTEND_SIZE: u32 = 0x0010;
 pub const MAP_EXECUTE_EXPLICIT: u32 = 0x0020;
-/// `SECTION_ALL_ACCESS`: `SYNCHRONIZE` is not a section right.
+/// `SECTION_ALL_ACCESS` does not include `SYNCHRONIZE` (D173).
 pub const ALL_ACCESS: u32 = STANDARD_RIGHTS_REQUIRED | QUERY | MAP_WRITE | MAP_READ | MAP_EXECUTE | EXTEND_SIZE;
-/// Every right a section handle can hold.
-pub const VALID_ACCESS: u32 = ALL_ACCESS | MAP_EXECUTE_EXPLICIT;
+/// Server 2025's valid section rights (D173). Explicit execute is a
+/// Win32 flag, not a granted native section right.
+pub const VALID_ACCESS: u32 = ALL_ACCESS | SYNCHRONIZE;
+
+/// Base protections allowed by a section or a view's map-time maximum.
+/// Modifiers are validated separately; NOACCESS is valid only for views.
+pub fn view_compatible(section: u32, view: u32) -> bool {
+    use crate::memory::*;
+    if view == PAGE_NOACCESS {
+        return matches!(
+            section,
+            PAGE_NOACCESS
+                | PAGE_READONLY
+                | PAGE_READWRITE
+                | PAGE_WRITECOPY
+                | PAGE_EXECUTE
+                | PAGE_EXECUTE_READ
+                | PAGE_EXECUTE_READWRITE
+                | PAGE_EXECUTE_WRITECOPY
+        );
+    }
+    match section {
+        PAGE_READONLY | PAGE_WRITECOPY => matches!(view, PAGE_READONLY | PAGE_WRITECOPY),
+        PAGE_READWRITE => matches!(view, PAGE_READONLY | PAGE_WRITECOPY | PAGE_READWRITE),
+        PAGE_EXECUTE => view == PAGE_EXECUTE,
+        PAGE_EXECUTE_READ | PAGE_EXECUTE_WRITECOPY => {
+            matches!(view, PAGE_READONLY | PAGE_WRITECOPY | PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_WRITECOPY)
+        }
+        PAGE_EXECUTE_READWRITE => matches!(
+            view,
+            PAGE_READONLY
+                | PAGE_READWRITE
+                | PAGE_WRITECOPY
+                | PAGE_EXECUTE
+                | PAGE_EXECUTE_READ
+                | PAGE_EXECUTE_READWRITE
+                | PAGE_EXECUTE_WRITECOPY
+        ),
+        _ => false,
+    }
+}
 
 /// The section generic mapping (File Mapping Security and Access Rights).
 pub const MAPPING: Mapping = Mapping {

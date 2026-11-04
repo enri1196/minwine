@@ -653,6 +653,7 @@ fn section_calls_decode() {
             base_ptr: GuestPtr::new(base),
             base: 0x5_0000,
             zero_bits: 0,
+            commit_size: 77,
             offset_ptr: Some(GuestPtr::new(OFF)),
             offset: 0x1_0000,
             size_ptr: GuestPtr::new(size),

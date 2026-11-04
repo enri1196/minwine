@@ -1,0 +1,15 @@
+# D173/D176 focused self-check, not a Wine golden. Every printed value is
+# checked by the program; exit 0 is required. Server 2025 build 26100 only.
+# Source: file_mapping/results/run-41902627214/normalised/windows-2025.txt.
+# Groups 6/8: map access/protection translation and invalid Win32 creates;
+# 7/20/23/24: granted access, duplicate, wait, direct open and restricted
+# non-executable views; 9: generic invalid map parameters, COMMIT|1;
+# 2: exact 0x20800-byte bound; 4: VirtualFree and Win32 protection outputs;
+# 5/25: native flush status, rounded base, unchanged size, IO status/info,
+# including crossing adjacent views (1029-1042); 21: named create bad file
+# and last-handle name removal (963-966). Server 2022 K1/K2/K3 differences
+# remain recorded in D173; Windows 10 is deferred. No unobserved native
+# protect status or executable restricted-view inference is asserted here.
+exe = k32_file_mapping_windows.exe
+since = M8
+oracle = no

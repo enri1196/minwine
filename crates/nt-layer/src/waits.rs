@@ -387,12 +387,12 @@ fn waitable(b: &NtLayer, ctx: &CallCtx, h: Handle) -> Result<SyncObject, NtStatu
         _ => {}
     }
     let e = b.handles.get(h)?;
-    // A section is no dispatcher object (D170), whatever its access.
-    if matches!(e.object, Object::Section(_)) {
-        return Err(NtStatus::OBJECT_TYPE_MISMATCH);
-    }
     if e.access.0 & SYNCHRONIZE == 0 {
         return Err(NtStatus::ACCESS_DENIED);
+    }
+    // D173: check SYNCHRONIZE first; a section still is not waitable.
+    if matches!(e.object, Object::Section(_)) {
+        return Err(NtStatus::OBJECT_TYPE_MISMATCH);
     }
     Ok(match &e.object {
         Object::Sync(s) => s.obj.clone(),

@@ -1,6 +1,6 @@
 // level: kernel32-only
 // cflags: -ffreestanding -fno-builtin
-// D170/D174: every value is printed and checked (D49). The case notes
+// D170/D173: every value is printed and checked (D49). The case notes
 // distinguish recorded Windows observations from unobserved D170 rules.
 #include "k32.h"
 
@@ -59,7 +59,7 @@ static LONG WINAPI on_fault(EXCEPTION_POINTERS *e) {
 }
 
 static void file_views(void) {
-    out("-- D170 documented effects: sharing, COW, flush, file position (unobserved by probe)\n");
+    out("-- Windows effects (format 2 group 26); actual read-only write fault remains unobserved\n");
     HANDLE f = file("mapping.bin", CREATE_ALWAYS);
     for (unsigned i = 0; i < sizeof page; i++) page[i] = '.';
     DWORD n;
@@ -86,6 +86,11 @@ static void file_views(void) {
     c[0x40] = 'C';
     want("shared view excludes private write", a[0x40], '.');
     want("independent view excludes private write", b[0x40], '.');
+    SetFilePointer(f, 0, 0, FILE_BEGIN);
+    ok("ReadFile while views are live", ReadFile(f, page, 0x100, &n, 0));
+    want("live file sees shared byte", page[0x20], 'S');
+    want("live file excludes COW byte", page[0x40], '.');
+    SetFilePointer(f, 9, 0, FILE_BEGIN);
     query(a, a, PAGE_READWRITE, 0x21000);
     query(b, b, PAGE_READONLY, 0x21000);
     // Probe 3.cow_write confirms AllocationProtect but Windows changes
@@ -156,7 +161,7 @@ static void file_views(void) {
 }
 
 static void names(void) {
-    out("-- named/pagefile mappings (D170; sharing/name lifetime unobserved by probe)\n");
+    out("-- named/pagefile mappings (format 2 groups 7, 21 and 26)\n");
     SECURITY_ATTRIBUTES sa = {sizeof sa, 0, TRUE};
     HANDLE s = CreateFileMappingA(INVALID_HANDLE_VALUE, &sa, PAGE_READWRITE, 0, 0x20000, "Local\\mapping-\xe9");
     ok("named A mapping", s != 0);
@@ -190,13 +195,13 @@ static void names(void) {
     CloseHandle(s); CloseHandle(o); CloseHandle(copy); CloseHandle(again); CloseHandle(duplicate);
     a[0x124] = 0x33;
     want("pagefile survives last handle", b[0x124], 0x33);
-    // Name lifetime is D170's documented rule, not a Windows probe result.
+    // Name lifetime: format 2 group 21, last handle closed with a live view.
     error("name gone after last handle", !OpenFileMappingW(FILE_MAP_READ, FALSE, L"Local\\mapping-\x00e9"), ERROR_FILE_NOT_FOUND);
     UnmapViewOfFile(a); UnmapViewOfFile(b); UnmapViewOfFile(c);
 }
 
-static void unobserved(void) {
-    out("-- D170 self-checks UNOBSERVED on Windows: access, extension, occupied base, handles, free unmap\n");
+static void additional(void) {
+    out("-- Additional Windows observations: groups 18, 19, 22 and fixed p2_free\n");
     HANDLE f = file("unobserved.bin", CREATE_ALWAYS);
     DWORD n;
     WriteFile(f, ".", 1, &n, 0);
@@ -205,12 +210,20 @@ static void unobserved(void) {
     ok("extend writable file mapping", s != 0);
     want("extended size", GetFileSize(f, 0), 0x20000);
     want("extension keeps file position", SetFilePointer(f, 0, 0, FILE_CURRENT), 9);
+    unsigned char *extended = MapViewOfFile(s, FILE_MAP_READ, 0, 0, 0);
+    ok("extended file read view", extended != 0);
+    if (extended) {
+        want("extension retains original byte", extended[0], '.');
+        want("first extended byte zero", extended[1], 0);
+        want("last extended byte zero", extended[0x1FFFF], 0);
+        UnmapViewOfFile(extended);
+    }
     void *occupied = VirtualAlloc(0, 0x10000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
     ok("occupied range", occupied != 0);
     error("requested occupied base", !MapViewOfFileEx(s, FILE_MAP_WRITE, 0, 0, 0x1000, occupied), ERROR_INVALID_ADDRESS);
     error("private memory is not a view", !UnmapViewOfFile(occupied), ERROR_INVALID_ADDRESS);
     VirtualFree(occupied, 0, MEM_RELEASE);
-    error("unmap free memory (not probe 9.nt_unmap p2_free)", !UnmapViewOfFile(occupied), ERROR_INVALID_ADDRESS);
+    error("unmap free memory (fixed probe p2_free)", !UnmapViewOfFile(occupied), ERROR_INVALID_ADDRESS);
     error("wrong-type section handle", !MapViewOfFile(f, FILE_MAP_READ, 0, 0, 0), ERROR_INVALID_HANDLE);
     error("pseudo section handle", !MapViewOfFile(GetCurrentProcess(), FILE_MAP_READ, 0, 0, 0), ERROR_INVALID_HANDLE);
     CloseHandle(s); CloseHandle(f);
@@ -223,8 +236,8 @@ static void unobserved(void) {
 void entry(void) {
     file_views();
     names();
-    unobserved();
-    out("-- D173-dependent coverage remains pending approval; see case.txt\n");
+    additional();
+
     want("failures", failures, 0);
     ExitProcess(failures != 0);
 }

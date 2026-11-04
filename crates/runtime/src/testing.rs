@@ -70,6 +70,10 @@ impl Host for MockHost {
         MockSource { tag: std::sync::Arc::as_ptr(&backing) as u64, held: Some(backing) }
     }
 
+    fn source_is_anonymous(source: &MockSource) -> bool {
+        source.held.as_ref().is_some_and(|b| b.is_anonymous())
+    }
+
     /// Bookkeeping only: the pages start zeroed. A byte array cannot share
     /// pages, so sharing is proven natively, never here.
     fn map_view(

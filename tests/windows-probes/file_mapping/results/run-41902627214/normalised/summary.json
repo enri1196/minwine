@@ -1,0 +1,656 @@
+{
+  "run": 41902627214,
+  "commit": "953f2a89f42dc1d1d9baefb57f33481a937aaf9c",
+  "source_sha256": "6F6C6100B75424F8FF7C58F5418BA36ED422E18444F01A772D36DF76B30CA458",
+  "format": 2,
+  "groups": 33,
+  "stdout_lines": 1061,
+  "exit": 0,
+  "stderr_bytes": 0,
+  "file_access_matrix": {
+    "0x2": {
+      "0x0": {
+        "status": "0xC0000022",
+        "line": 829
+      },
+      "0x1": {
+        "status": "0x00000000",
+        "line": 844
+      },
+      "0x2": {
+        "status": "0xC0000022",
+        "line": 859
+      },
+      "0x3": {
+        "status": "0x00000000",
+        "line": 874
+      },
+      "0x20": {
+        "status": "0xC0000022",
+        "line": 889
+      },
+      "0x21": {
+        "status": "0x00000000",
+        "line": 904
+      },
+      "0x23": {
+        "status": "0x00000000",
+        "line": 919
+      }
+    },
+    "0x4": {
+      "0x0": {
+        "status": "0xC0000022",
+        "line": 831
+      },
+      "0x1": {
+        "status": "0xC0000022",
+        "line": 846
+      },
+      "0x2": {
+        "status": "0xC0000022",
+        "line": 861
+      },
+      "0x3": {
+        "status": "0x00000000",
+        "line": 876
+      },
+      "0x20": {
+        "status": "0xC0000022",
+        "line": 891
+      },
+      "0x21": {
+        "status": "0xC0000022",
+        "line": 906
+      },
+      "0x23": {
+        "status": "0x00000000",
+        "line": 921
+      }
+    },
+    "0x8": {
+      "0x0": {
+        "status": "0xC0000022",
+        "line": 833
+      },
+      "0x1": {
+        "status": "0x00000000",
+        "line": 848
+      },
+      "0x2": {
+        "status": "0xC0000022",
+        "line": 863
+      },
+      "0x3": {
+        "status": "0x00000000",
+        "line": 878
+      },
+      "0x20": {
+        "status": "0xC0000022",
+        "line": 893
+      },
+      "0x21": {
+        "status": "0x00000000",
+        "line": 908
+      },
+      "0x23": {
+        "status": "0x00000000",
+        "line": 923
+      }
+    },
+    "0x10": {
+      "0x0": {
+        "status": "0xC0000022",
+        "line": 835
+      },
+      "0x1": {
+        "status": "0xC0000022",
+        "line": 850
+      },
+      "0x2": {
+        "status": "0xC0000022",
+        "line": 865
+      },
+      "0x3": {
+        "status": "0xC0000022",
+        "line": 880
+      },
+      "0x20": {
+        "status": "0x00000000",
+        "line": 895
+      },
+      "0x21": {
+        "status": "0x00000000",
+        "line": 910
+      },
+      "0x23": {
+        "status": "0x00000000",
+        "line": 925
+      }
+    },
+    "0x20": {
+      "0x0": {
+        "status": "0xC0000022",
+        "line": 837
+      },
+      "0x1": {
+        "status": "0xC0000022",
+        "line": 852
+      },
+      "0x2": {
+        "status": "0xC0000022",
+        "line": 867
+      },
+      "0x3": {
+        "status": "0xC0000022",
+        "line": 882
+      },
+      "0x20": {
+        "status": "0xC0000022",
+        "line": 897
+      },
+      "0x21": {
+        "status": "0x00000000",
+        "line": 912
+      },
+      "0x23": {
+        "status": "0x00000000",
+        "line": 927
+      }
+    },
+    "0x40": {
+      "0x0": {
+        "status": "0xC0000022",
+        "line": 839
+      },
+      "0x1": {
+        "status": "0xC0000022",
+        "line": 854
+      },
+      "0x2": {
+        "status": "0xC0000022",
+        "line": 869
+      },
+      "0x3": {
+        "status": "0xC0000022",
+        "line": 884
+      },
+      "0x20": {
+        "status": "0xC0000022",
+        "line": 899
+      },
+      "0x21": {
+        "status": "0xC0000022",
+        "line": 914
+      },
+      "0x23": {
+        "status": "0x00000000",
+        "line": 929
+      }
+    },
+    "0x80": {
+      "0x0": {
+        "status": "0xC0000022",
+        "line": 841
+      },
+      "0x1": {
+        "status": "0xC0000022",
+        "line": 856
+      },
+      "0x2": {
+        "status": "0xC0000022",
+        "line": 871
+      },
+      "0x3": {
+        "status": "0xC0000022",
+        "line": 886
+      },
+      "0x20": {
+        "status": "0xC0000022",
+        "line": 901
+      },
+      "0x21": {
+        "status": "0x00000000",
+        "line": 916
+      },
+      "0x23": {
+        "status": "0x00000000",
+        "line": 931
+      }
+    }
+  },
+  "section_view_access_matrix": {
+    "pagefile": {
+      "0x1": {
+        "0x0": {
+          "status": "0xC0000022",
+          "line": 977
+        },
+        "0x1": {
+          "status": "0xC0000022",
+          "line": 981
+        },
+        "0x4": {
+          "status": "0x00000000",
+          "line": 985
+        },
+        "0x2": {
+          "status": "0xC0000022",
+          "line": 989
+        },
+        "0x8": {
+          "status": "0xC0000022",
+          "line": 993
+        },
+        "0xF001F": {
+          "status": "0x00000000",
+          "line": 997
+        }
+      },
+      "0x2": {
+        "0x0": {
+          "status": "0xC0000022",
+          "line": 978
+        },
+        "0x1": {
+          "status": "0xC0000022",
+          "line": 982
+        },
+        "0x4": {
+          "status": "0x00000000",
+          "line": 986
+        },
+        "0x2": {
+          "status": "0xC0000022",
+          "line": 990
+        },
+        "0x8": {
+          "status": "0xC0000022",
+          "line": 994
+        },
+        "0xF001F": {
+          "status": "0x00000000",
+          "line": 998
+        }
+      },
+      "0x8": {
+        "0x0": {
+          "status": "0xC0000022",
+          "line": 979
+        },
+        "0x1": {
+          "status": "0xC0000022",
+          "line": 983
+        },
+        "0x4": {
+          "status": "0x00000000",
+          "line": 987
+        },
+        "0x2": {
+          "status": "0xC0000022",
+          "line": 991
+        },
+        "0x8": {
+          "status": "0xC0000022",
+          "line": 995
+        },
+        "0xF001F": {
+          "status": "0x00000000",
+          "line": 999
+        }
+      },
+      "0x4": {
+        "0x0": {
+          "status": "0xC0000022",
+          "line": 980
+        },
+        "0x1": {
+          "status": "0xC0000022",
+          "line": 984
+        },
+        "0x4": {
+          "status": "0xC0000022",
+          "line": 988
+        },
+        "0x2": {
+          "status": "0x00000000",
+          "line": 992
+        },
+        "0x8": {
+          "status": "0xC0000022",
+          "line": 996
+        },
+        "0xF001F": {
+          "status": "0x00000000",
+          "line": 1000
+        }
+      }
+    },
+    "file": {
+      "0x1": {
+        "0x0": {
+          "status": "0xC0000022",
+          "line": 1001
+        },
+        "0x1": {
+          "status": "0xC0000022",
+          "line": 1005
+        },
+        "0x4": {
+          "status": "0x00000000",
+          "line": 1009
+        },
+        "0x2": {
+          "status": "0xC0000022",
+          "line": 1013
+        },
+        "0x8": {
+          "status": "0xC0000022",
+          "line": 1017
+        },
+        "0xF001F": {
+          "status": "0x00000000",
+          "line": 1021
+        }
+      },
+      "0x2": {
+        "0x0": {
+          "status": "0xC0000022",
+          "line": 1002
+        },
+        "0x1": {
+          "status": "0xC0000022",
+          "line": 1006
+        },
+        "0x4": {
+          "status": "0x00000000",
+          "line": 1010
+        },
+        "0x2": {
+          "status": "0xC0000022",
+          "line": 1014
+        },
+        "0x8": {
+          "status": "0xC0000022",
+          "line": 1018
+        },
+        "0xF001F": {
+          "status": "0x00000000",
+          "line": 1022
+        }
+      },
+      "0x8": {
+        "0x0": {
+          "status": "0xC0000022",
+          "line": 1003
+        },
+        "0x1": {
+          "status": "0xC0000022",
+          "line": 1007
+        },
+        "0x4": {
+          "status": "0x00000000",
+          "line": 1011
+        },
+        "0x2": {
+          "status": "0xC0000022",
+          "line": 1015
+        },
+        "0x8": {
+          "status": "0xC0000022",
+          "line": 1019
+        },
+        "0xF001F": {
+          "status": "0x00000000",
+          "line": 1023
+        }
+      },
+      "0x4": {
+        "0x0": {
+          "status": "0xC0000022",
+          "line": 1004
+        },
+        "0x1": {
+          "status": "0xC0000022",
+          "line": 1008
+        },
+        "0x4": {
+          "status": "0xC0000022",
+          "line": 1012
+        },
+        "0x2": {
+          "status": "0x00000000",
+          "line": 1016
+        },
+        "0x8": {
+          "status": "0xC0000022",
+          "line": 1020
+        },
+        "0xF001F": {
+          "status": "0x00000000",
+          "line": 1024
+        }
+      }
+    }
+  },
+  "direct_open": [
+    {
+      "case": "existing",
+      "access": "0x0",
+      "status": "0xC0000022",
+      "granted": null,
+      "line": 947
+    },
+    {
+      "case": "existing",
+      "access": "0x1",
+      "status": "0x00000000",
+      "granted": "0x1",
+      "line": 948
+    },
+    {
+      "case": "existing",
+      "access": "0x4",
+      "status": "0x00000000",
+      "granted": "0x4",
+      "line": 949
+    },
+    {
+      "case": "existing",
+      "access": "0x2",
+      "status": "0x00000000",
+      "granted": "0x2",
+      "line": 950
+    },
+    {
+      "case": "existing",
+      "access": "0x8",
+      "status": "0x00000000",
+      "granted": "0x8",
+      "line": 951
+    },
+    {
+      "case": "existing",
+      "access": "0x20",
+      "status": "0xC0000022",
+      "granted": null,
+      "line": 952
+    },
+    {
+      "case": "existing",
+      "access": "0x100000",
+      "status": "0xC0000022",
+      "granted": null,
+      "line": 953
+    },
+    {
+      "case": "existing",
+      "access": "0x100004",
+      "status": "0xC0000022",
+      "granted": null,
+      "line": 954
+    },
+    {
+      "case": "existing",
+      "access": "0x80000000",
+      "status": "0x00000000",
+      "granted": "0x20005",
+      "line": 955
+    },
+    {
+      "case": "existing",
+      "access": "0x40000000",
+      "status": "0x00000000",
+      "granted": "0x20002",
+      "line": 956
+    },
+    {
+      "case": "existing",
+      "access": "0x20000000",
+      "status": "0x00000000",
+      "granted": "0x20008",
+      "line": 957
+    },
+    {
+      "case": "existing",
+      "access": "0x10000000",
+      "status": "0x00000000",
+      "granted": "0xF001F",
+      "line": 958
+    },
+    {
+      "case": "existing",
+      "access": "0x2000000",
+      "status": "0x00000000",
+      "granted": "0xF001F",
+      "line": 959
+    },
+    {
+      "case": "not_found",
+      "access": "0x4",
+      "status": "0xC0000034",
+      "granted": null,
+      "line": 960
+    },
+    {
+      "case": "no_name",
+      "access": "0x4",
+      "status": "0xC000003B",
+      "granted": null,
+      "line": 961
+    },
+    {
+      "case": "null_attributes",
+      "access": "0x4",
+      "status": "0xC000000D",
+      "granted": null,
+      "line": 962
+    },
+    {
+      "case": "last_handle_closed_view_live",
+      "access": "0x4",
+      "status": "0xC0000034",
+      "granted": null,
+      "line": 964
+    },
+    {
+      "case": "after_last_unmap",
+      "access": "0x4",
+      "status": "0xC0000034",
+      "granted": null,
+      "line": 966
+    },
+    {
+      "case": "name_is_event",
+      "access": "0x4",
+      "status": "0xC0000024",
+      "granted": null,
+      "line": 967
+    }
+  ],
+  "adjacent_flush": [
+    {
+      "backing": "same_file",
+      "input_offset": "0xF800",
+      "input_size": "0x1000",
+      "output_base_offset": "0xf000",
+      "status": "0xC0000019",
+      "line": 1031
+    },
+    {
+      "backing": "different_files",
+      "input_offset": "0xF800",
+      "input_size": "0x1000",
+      "output_base_offset": "0xf000",
+      "status": "0xC0000019",
+      "line": 1038
+    }
+  ],
+  "file_bytes": [
+    {
+      "phase": "before_flush_shared",
+      "offset": "0x100",
+      "ret": "1",
+      "error": "0",
+      "count": "1",
+      "byte": "0x53",
+      "line": 1046
+    },
+    {
+      "phase": "before_flush_cow",
+      "offset": "0x200",
+      "ret": "1",
+      "error": "0",
+      "count": "1",
+      "byte": "0x41",
+      "line": 1047
+    },
+    {
+      "phase": "after_close_shared",
+      "offset": "0x100",
+      "ret": "1",
+      "error": "0",
+      "count": "1",
+      "byte": "0x53",
+      "line": 1054
+    },
+    {
+      "phase": "after_close_cow",
+      "offset": "0x200",
+      "ret": "1",
+      "error": "0",
+      "count": "1",
+      "byte": "0x41",
+      "line": 1055
+    },
+    {
+      "phase": "after_close_late_write",
+      "offset": "0x300",
+      "ret": "1",
+      "error": "0",
+      "count": "1",
+      "byte": "0x4C",
+      "line": 1056
+    },
+    {
+      "phase": "after_close_second_page",
+      "offset": "0x1100",
+      "ret": "1",
+      "error": "0",
+      "count": "1",
+      "byte": "0x62",
+      "line": 1057
+    },
+    {
+      "phase": "after_close_third_page",
+      "offset": "0x2100",
+      "ret": "1",
+      "error": "0",
+      "count": "1",
+      "byte": "0x63",
+      "line": 1058
+    }
+  ],
+  "legacy_comparison": "No behavioral differences excluding corrected p2_free; object counters/free-region sizes ignored; addresses/handles normalized",
+  "scope": "Server 2025 build 26100 only, not Windows 10; observations, not a conformance golden"
+}

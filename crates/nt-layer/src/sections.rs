@@ -27,7 +27,7 @@ use guest_mem::GuestPtr;
 use nt_abi::{NtReply, ObjectAttributes};
 use nt_types::file::{OBJ_CASE_INSENSITIVE, access as acc};
 use nt_types::memory::{
-    MEM_LARGE_PAGES, MEM_TOP_DOWN, PAGE_EXECUTE, PAGE_EXECUTE_READ, PAGE_EXECUTE_READWRITE, PAGE_EXECUTE_WRITECOPY,
+    MEM_TOP_DOWN, PAGE_EXECUTE, PAGE_EXECUTE_READ, PAGE_EXECUTE_READWRITE, PAGE_EXECUTE_WRITECOPY, PAGE_NOACCESS,
     PAGE_READONLY, PAGE_READWRITE, PAGE_WRITECOPY,
 };
 use nt_types::section::{self as s, sec};
@@ -113,6 +113,9 @@ pub fn write_copy(p: u32) -> bool {
 
 /// The file access a section protection needs (CreateFileMapping).
 fn file_access_for(protection: u32) -> u32 {
+    if protection == PAGE_EXECUTE {
+        return acc::FILE_EXECUTE;
+    }
     let mut need = acc::FILE_READ_DATA;
     if writes_through(protection) {
         need |= acc::FILE_WRITE_DATA;
@@ -126,28 +129,19 @@ fn file_access_for(protection: u32) -> u32 {
 /// Does a section handle's access allow a view with protection `p`?
 fn handle_allows(granted: u32, p: u32) -> bool {
     let data = match p {
-        PAGE_READONLY | PAGE_WRITECOPY | PAGE_EXECUTE_READ | PAGE_EXECUTE_WRITECOPY => {
-            granted & (s::MAP_READ | s::MAP_WRITE) != 0
+        PAGE_NOACCESS | PAGE_READONLY | PAGE_WRITECOPY | PAGE_EXECUTE_READ | PAGE_EXECUTE_WRITECOPY => {
+            granted & s::MAP_READ != 0
         }
         PAGE_READWRITE | PAGE_EXECUTE_READWRITE => granted & s::MAP_WRITE != 0,
         _ => true,
     };
-    let exec = !executable(p) || granted & (s::MAP_EXECUTE | s::MAP_EXECUTE_EXPLICIT) != 0;
+    let exec = !executable(p) || granted & s::MAP_EXECUTE != 0;
     data && exec
 }
 
 /// The views a section protection allows (D170).
 pub fn view_allowed(section: u32, view: u32) -> bool {
-    match section {
-        PAGE_READONLY | PAGE_WRITECOPY => matches!(view, PAGE_READONLY | PAGE_WRITECOPY),
-        PAGE_READWRITE => matches!(view, PAGE_READONLY | PAGE_WRITECOPY | PAGE_READWRITE),
-        PAGE_EXECUTE => view == PAGE_EXECUTE,
-        PAGE_EXECUTE_READ | PAGE_EXECUTE_WRITECOPY => {
-            matches!(view, PAGE_READONLY | PAGE_WRITECOPY | PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_WRITECOPY)
-        }
-        PAGE_EXECUTE_READWRITE => valid_protection(view),
-        _ => false,
-    }
+    s::view_compatible(section, view)
 }
 
 /// A host error of section creation as the status Windows gives.
@@ -218,9 +212,12 @@ pub(crate) fn create(b: &mut NtLayer, _ctx: &CallCtx, req: CreateSection<'_>) ->
         Some(o) => object_name(b, o)?,
         None => None,
     };
-    let a = req.attributes;
+    let a = req.attributes & !1; // SEC_COMMIT|1 was observed to succeed (D173).
     if a == 0 || a & !sec::KNOWN != 0 || a & (sec::COMMIT | sec::RESERVE) == sec::COMMIT | sec::RESERVE {
         return Err(NtStatus::INVALID_PARAMETER_6);
+    }
+    if a & sec::LARGE_PAGES != 0 {
+        return Err(NtStatus::PRIVILEGE_NOT_HELD);
     }
     if a & !sec::COMMIT != 0 {
         // Image, reserved, large-page, uncached and write-combined
@@ -370,6 +367,9 @@ pub(crate) fn open(
         b.names.find(&name, object.attributes & OBJ_CASE_INSENSITIVE != 0).ok_or(NtStatus::OBJECT_NAME_NOT_FOUND)?;
     let Named::Section(sec) = found else { return Err(NtStatus::OBJECT_TYPE_MISMATCH) };
     let granted = s::MAPPING.map(access) & s::VALID_ACCESS;
+    if granted == 0 || granted & acc::SYNCHRONIZE != 0 {
+        return Err(NtStatus::ACCESS_DENIED);
+    }
     open_existing(b, sec, granted, object.attributes, NtStatus::SUCCESS, handle_out)
 }
 
@@ -401,22 +401,24 @@ pub(crate) fn view_grant(
     let e: &Entry = b.handles.get(section)?;
     let Object::Section(sec) = &e.object else { return Err(NtStatus::OBJECT_TYPE_MISMATCH) };
     if inherit != s::VIEW_SHARE && inherit != s::VIEW_UNMAP {
-        return Err(NtStatus::INVALID_PARAMETER_8);
+        return Err(NtStatus::INVALID_PARAMETER);
     }
-    if allocation_type & (MEM_LARGE_PAGES | s::MEM_REPLACE_PLACEHOLDER) != 0 {
-        return Err(NtStatus::NOT_SUPPORTED);
+    if allocation_type & !(MEM_TOP_DOWN | 1) != 0 {
+        return Err(NtStatus::INVALID_PARAMETER);
     }
-    if allocation_type & !MEM_TOP_DOWN != 0 {
-        return Err(NtStatus::INVALID_PARAMETER_9);
-    }
-    if !valid_protection(protect) {
+    const MODIFIERS: u32 = 0x100 | 0x200 | 0x400; // GUARD, NOCACHE, WRITECOMBINE.
+    let base_protect = protect & !MODIFIERS;
+    if base_protect != PAGE_NOACCESS && !valid_protection(base_protect) {
         return Err(NtStatus::INVALID_PAGE_PROTECTION);
     }
-    if !handle_allows(e.access.0, protect) {
+    if !handle_allows(e.access.0, base_protect) {
         return Err(NtStatus::ACCESS_DENIED);
     }
-    if !view_allowed(sec.core.protection, protect) {
+    if !view_allowed(sec.core.protection, base_protect) {
         return Err(NtStatus::SECTION_PROTECTION);
+    }
+    if protect != base_protect {
+        return Err(NtStatus::NOT_SUPPORTED);
     }
     Ok(ViewGrant {
         backing: sec.core.backing.clone(),

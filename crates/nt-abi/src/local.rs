@@ -106,7 +106,7 @@ pub enum LocalRequest {
     /// ZeroBits, CommitSize, *SectionOffset, *ViewSize, InheritDisposition,
     /// AllocationType, Win32Protect)` (D170). `base`, `offset` and `size`
     /// are the values read from the in/out pointers (`offset` 0 when
-    /// `SectionOffset` is NULL). `CommitSize` is decoded and ignored.
+    /// `SectionOffset` is NULL). `CommitSize` is checked against the computed view.
     MapViewOfSection(MapView),
     /// `NtUnmapViewOfSection(ProcessHandle, BaseAddress)`.
     UnmapViewOfSection { process: Handle, base: u64 },
@@ -130,6 +130,7 @@ pub struct MapView {
     pub base_ptr: GuestPtr<u64>,
     pub base: u64,
     pub zero_bits: u64,
+    pub commit_size: u64,
     pub offset_ptr: Option<GuestPtr<u64>>,
     pub offset: u64,
     pub size_ptr: GuestPtr<u64>,
@@ -372,6 +373,7 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory) -> Result<LocalRequest, NtS
                 base_ptr,
                 base,
                 zero_bits: a[3],
+                commit_size: a[4],
                 offset_ptr,
                 offset,
                 size_ptr,

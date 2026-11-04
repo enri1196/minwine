@@ -1,7 +1,9 @@
-# M8b (D170): the section and view rules D170 chose where Windows'
+# M8b (D170 amended by approved D173): the section and view rules D170 chose where Windows'
 # documentation is silent, and statuses the pinned Wine does not give,
 # checked by the program itself (tests/guest-progs/ntdll_section_selfcheck.c).
-# No goldens: it must exit 0 (D49).
+# Server 2025 flush/free/map results; raw NT protect statuses and the
+# unsupported shared-to-COW conversion are explicit minwine subset choices,
+# not claimed Windows observations. No goldens: exit 0 required (D49).
 exe = ntdll_section_selfcheck.exe
 since = M8
 oracle = no

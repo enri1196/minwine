@@ -372,10 +372,10 @@ impl IoOp {
         }
         let m = f.file.metadata().map_err(|e| io_status(&e))?;
         let len = m.len();
-        // A file a section or view maps cannot shrink (or be set to its own
-        // size); it can grow. Checked under the file's I/O mutex, so it is
+        // A file a section or view maps cannot shrink; the same size and
+        // growth are allowed (D173). Checked under the file's I/O mutex, so it is
         // atomic with a section's extension (D170).
-        if value as u64 <= len && self.sections.is_mapped((m.dev(), m.ino())) {
+        if (value as u64) < len && self.sections.is_mapped((m.dev(), m.ino())) {
             return Err(NtStatus::USER_MAPPED_FILE);
         }
         if class == ic::FILE_END_OF_FILE_INFORMATION || (value as u64) < len {

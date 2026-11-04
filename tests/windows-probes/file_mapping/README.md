@@ -46,15 +46,16 @@ This means all groups completed, not that any Windows status agrees with
 minwine. Review the individual CHECK lines and the artifact's source hash.
 
 Historical format-1 runs under `results/` remain unchanged, including the
-Server 2022 data. Their `p2_free` observations remain invalid. Format 2's
-new Windows output has not been collected yet. Local Wine runs are only
-harness smoke checks and are not Windows evidence or golden recordings.
+Server 2022 data. Their `p2_free` observations remain invalid. The first
+format-2 Windows capture is [run 41902627214](results/run-41902627214/README.md):
+all 33 groups completed on Server 2025. Local Wine runs are only harness
+smoke checks and are not Windows evidence or golden recordings.
 
 File readback measures file-visible data, which can be served by the OS
 cache. It does not establish disk durability or exactly which pages a
 size-zero flush sends to storage. Disk-full, direct NtProtectVirtualMemory
 statuses and image unmap are still outside this expansion. Windows 10
-build 19045 evidence remains deferred; D173 remains unapproved.
+build 19045 evidence remains deferred; D173, including format-2 amendments 24-28, was approved on 2026-11-04.
 
 For a manual build in an x64 MSVC Developer Command Prompt:
 

@@ -281,12 +281,15 @@ fn every_map_status() {
     assert_eq!(t.map(Handle::CURRENT_THREAD, 0, 0, PAGE_READONLY), NtStatus::OBJECT_TYPE_MISMATCH);
     assert_eq!(t.map(Handle::STD_OUTPUT, 0, 0, PAGE_READONLY), NtStatus::OBJECT_TYPE_MISMATCH);
     // 3 to 7.
-    assert_eq!(m(0, 0, None, 0, 0, 0, PAGE_READONLY), NtStatus::INVALID_PARAMETER_8);
-    assert_eq!(m(0, 0, None, 0, 1, MEM_LARGE_PAGES, PAGE_READONLY), NtStatus::NOT_SUPPORTED);
-    assert_eq!(m(0, 0, None, 0, 1, MEM_RESERVE, PAGE_READONLY), NtStatus::INVALID_PARAMETER_9);
-    assert_eq!(m(0, 0, None, 0, 1, 0, PAGE_NOACCESS), NtStatus::INVALID_PAGE_PROTECTION);
+    assert_eq!(m(0, 0, None, 0, 0, 0, PAGE_READONLY), NtStatus::INVALID_PARAMETER);
+    assert_eq!(m(0, 0, None, 0, 1, MEM_LARGE_PAGES, PAGE_READONLY), NtStatus::INVALID_PARAMETER);
+    assert_eq!(m(0, 0, None, 0, 1, MEM_RESERVE, PAGE_READONLY), NtStatus::INVALID_PARAMETER);
+    assert_eq!(m(0, 0, None, 0, 1, 0, PAGE_NOACCESS), NtStatus::SUCCESS);
+    assert_eq!(t.unmap(t.read(BASE)), NtStatus::SUCCESS);
     // 8. Zero bits.
-    assert_eq!(m(0, 25, None, 0, 1, 0, PAGE_READONLY), NtStatus::INVALID_PARAMETER_4);
+    for zero_bits in [22, 25, 32] {
+        assert_eq!(m(0, zero_bits, None, 0, 1, 0, PAGE_READONLY), NtStatus::INVALID_PARAMETER);
+    }
     // 9. Alignment.
     assert_eq!(m(0, 0, Some(0x1000), 0, 1, 0, PAGE_READONLY), NtStatus::MAPPED_ALIGNMENT, "offset");
     assert_eq!(m(0x7000_1000, 0, None, 0, 1, 0, PAGE_READONLY), NtStatus::MAPPED_ALIGNMENT, "base");
@@ -306,7 +309,7 @@ fn every_map_status() {
     // 11. Sizes.
     assert_eq!(m(0, 0, Some(0x1_0000), 0, 1, 0, PAGE_READONLY), NtStatus::INVALID_VIEW_SIZE, "offset at the end");
     assert_eq!(m(0, 0, None, 0x3001, 1, 0, PAGE_READONLY), NtStatus::INVALID_VIEW_SIZE, "past the section");
-    assert_eq!(m(0, 0, None, u64::MAX, 1, 0, PAGE_READONLY), NtStatus::INVALID_VIEW_SIZE, "overflow");
+    assert_eq!(m(0, 0, None, u64::MAX, 1, 0, PAGE_READONLY), NtStatus::INVALID_PARAMETER, "huge size");
     // 12. Placement and the zero-bits limit, undone.
     assert_eq!(m(0x100_0000_0000, 1, None, 0, 1, 0, PAGE_READONLY), NtStatus::NO_MEMORY);
     assert_eq!(t.query(0x100_0000_0000).3, MEM_FREE, "the view placed above the limit is gone");
@@ -382,10 +385,9 @@ fn unmap_and_flush_statuses() {
     assert_eq!((t.read(IOSB) as u32, t.read(IOSB + 8)), (0, 0));
     assert_eq!(t.flush(v + 0x1234, 0), NtStatus::SUCCESS, "0: to the end of the view");
     assert_eq!((t.read(BASE), t.read(SIZE)), (v + 0x1000, 0));
-    assert_eq!(t.flush(v, 0x10_0000), NtStatus::SUCCESS, "past the view: to its end");
+    assert_eq!(t.flush(v, 0x10_0000), NtStatus::NOT_MAPPED_VIEW, "range must fit one view");
     assert_eq!((t.read(BASE), t.read(SIZE)), (v, 0x10_0000));
-    // D170's unobserved mapped overflow rule remains pending D173.
-    assert_eq!(t.flush(v, u64::MAX), NtStatus::SUCCESS);
+    assert_eq!(t.flush(v, u64::MAX), NtStatus::NOT_MAPPED_VIEW);
     assert_eq!(t.read(SIZE), u64::MAX);
     // K3: Server 2025's observed huge-size/private-memory error.
     assert_eq!(t.flush(t.page, u64::MAX), NtStatus::INVALID_PARAMETER);
@@ -394,11 +396,12 @@ fn unmap_and_flush_statuses() {
     let p = t.section(0x1000, PAGE_READWRITE, Handle::NULL);
     assert_eq!(t.map(p, 0, 0, PAGE_WRITECOPY), NtStatus::SUCCESS);
     let cow = t.read(BASE);
-    assert_eq!(t.flush(cow, 0), NtStatus::SUCCESS);
+    assert_eq!(t.flush(cow, 0), NtStatus::NOT_MAPPED_DATA, "pagefile view");
     // Private, free and out-of-range memory.
-    assert_eq!(t.flush(t.page, 0), NtStatus::NOT_MAPPED_DATA, "private");
-    assert_eq!(t.flush(0x3000_0000_0000, 0), NtStatus::NOT_MAPPED_DATA, "free");
-    for out in [0, 0x1000, GUEST_END, u64::MAX] {
+    assert_eq!(t.flush(t.page, 0), NtStatus::NOT_MAPPED_VIEW, "private");
+    assert_eq!(t.flush(0x3000_0000_0000, 0), NtStatus::NOT_MAPPED_VIEW, "free");
+    assert_eq!(t.flush(0, 0), NtStatus::NOT_MAPPED_VIEW, "NULL");
+    for out in [0x1000, GUEST_END, u64::MAX] {
         assert_eq!(t.flush(out, 0), NtStatus::INVALID_PARAMETER, "{out:#x}");
     }
     let c = RawCall::new(Sysno::NtFlushVirtualMemory, &[0, t.at(BASE), t.at(SIZE), t.at(IOSB)]);
@@ -406,7 +409,7 @@ fn unmap_and_flush_statuses() {
     // An image region flushes nothing, successfully, and cannot be unmapped.
     let image = t.rt.with_vm(|vm| vm.reserve(Some(0x6000_0000), 0x2000, MemType::Image, Protect::ReadOnly)).unwrap();
     t.rt.with_vm(|vm| vm.commit(image, 0x2000, Protect::ReadOnly)).unwrap();
-    assert_eq!(t.flush(image, 0), NtStatus::SUCCESS);
+    assert_eq!(t.flush(image, 0), NtStatus::NOT_MAPPED_DATA);
     assert_eq!(t.unmap(image), NtStatus::NOT_SUPPORTED);
     // Unmap errors.
     for not_view in [t.page, 0, 0x3000_0000_0000, GUEST_END, u64::MAX] {
@@ -419,6 +422,43 @@ fn unmap_and_flush_statuses() {
     assert_eq!(t.query(v).5, MEM_MAPPED, "still reserved");
     assert_eq!(t.unmap(v), NtStatus::SUCCESS);
     assert_eq!(t.unmap(cow), NtStatus::SUCCESS);
+}
+
+#[test]
+fn exact_bounds_commit_size_and_separate_flush_views() {
+    let t = S::new("exact-bounds");
+    let f = t.file("unaligned", &[0; 0x20800], acc::GENERIC_READ | acc::GENERIC_WRITE);
+    let h = t.section(0, PAGE_READWRITE, f);
+    assert_eq!(t.map(h, 0, 0x21000, PAGE_READWRITE), NtStatus::INVALID_VIEW_SIZE);
+    assert_eq!(t.map(h, 0, 0x20800, PAGE_READWRITE), NtStatus::SUCCESS);
+    assert_eq!(t.read(SIZE), 0x21000);
+    assert_eq!(t.unmap(t.read(BASE)), NtStatus::SUCCESS);
+    assert_eq!(t.map_raw(h, 0, 0, Some(0x20000), 0x1000, 1, 0, PAGE_READONLY), NtStatus::INVALID_VIEW_SIZE);
+    assert_eq!(t.map_raw(h, 0, 0, Some(0x20000), 0, 1, 0, PAGE_READONLY), NtStatus::SUCCESS);
+    assert_eq!(t.read(SIZE), 0x1000);
+    assert_eq!(t.unmap(t.read(BASE)), NtStatus::SUCCESS);
+    t.mem.write_u64(t.at(BASE), 0).unwrap();
+    t.mem.write_u64(t.at(SIZE), 0).unwrap();
+    let args = [h.0, u64::MAX, t.at(BASE), 0, 0x22000, 0, t.at(SIZE), 1, 0, PAGE_READWRITE as u64];
+    assert_eq!(t.status(RawCall::new(Sysno::NtMapViewOfSection, &args)), NtStatus::INVALID_PARAMETER);
+    assert_eq!(t.views(), 0, "oversized CommitSize must not install a view");
+    // Adjacent views of the same file are separate flush domains (format 2 group 25).
+    assert_eq!(t.map(h, 0x7000_0000, 0x10000, PAGE_READWRITE), NtStatus::SUCCESS);
+    assert_eq!(t.map_raw(h, 0x7001_0000, 0, Some(0x10000), 0x10000, 1, 0, PAGE_READWRITE), NtStatus::SUCCESS);
+    assert_eq!(t.flush(0x7000_F800, 0x1000), NtStatus::NOT_MAPPED_VIEW);
+    assert_eq!((t.read(BASE), t.read(SIZE)), (0x7000_F000, 0x1000));
+    assert_eq!((t.read(IOSB) as u32, t.read(IOSB + 8)), (NtStatus::NOT_MAPPED_VIEW.to_raw(), 0));
+    assert_eq!(t.flush(0x7000_F800, 0), NtStatus::SUCCESS);
+    assert_eq!(t.map(h, 0, 0x1000, PAGE_NOACCESS), NtStatus::SUCCESS);
+    let na = t.read(BASE);
+    assert_eq!(t.protect(na, 0x1000, PAGE_READONLY), NtStatus::SECTION_PROTECTION);
+    assert_eq!(t.read(OUT) as u32, PAGE_NOACCESS, "observed Win32 failure output; NT status is a subset choice");
+    // Failure output still goes through GuestMemory; a bad pointer is an
+    // access violation, never a direct write or a changed view.
+    let args = [u64::MAX, t.at(BASE), t.at(SIZE), PAGE_READONLY as u64, GUEST_END];
+    assert_eq!(t.status(RawCall::new(Sysno::NtProtectVirtualMemory, &args)), NtStatus::ACCESS_VIOLATION);
+    assert_eq!(t.query(na).4, PAGE_NOACCESS);
+    assert_eq!(t.protect(na, 0x1000, PAGE_NOACCESS), NtStatus::SUCCESS);
 }
 
 #[test]
@@ -453,8 +493,9 @@ fn memory_calls_on_views_respect_the_maximum() {
     assert_eq!(t.protect(ro, 0x1000, PAGE_EXECUTE), NtStatus::SECTION_PROTECTION);
     // Free and decommit refuse views; MEM_COMMIT within the maximum is a
     // protection change; MEM_RESERVE conflicts.
-    assert_eq!(t.free(rw, 0, MEM_RELEASE), NtStatus::INVALID_PARAMETER);
-    assert_eq!(t.free(rw, 0x1000, MEM_DECOMMIT), NtStatus::INVALID_PARAMETER);
+    assert_eq!(t.free(rw, 0, MEM_RELEASE), NtStatus::UNABLE_TO_DELETE_SECTION);
+    assert_eq!(t.free(rw + 0x1000, 0, MEM_RELEASE), NtStatus::FREE_VM_NOT_AT_BASE);
+    assert_eq!(t.free(rw, 0x1000, MEM_DECOMMIT), NtStatus::UNABLE_TO_DELETE_SECTION);
     assert_eq!(t.alloc(ro, 0x1000, MEM_COMMIT, PAGE_READONLY), NtStatus::SUCCESS);
     assert_eq!(t.alloc(ro, 0x1000, MEM_COMMIT, PAGE_READWRITE), NtStatus::SECTION_PROTECTION);
     assert_eq!(t.alloc(rw, 0x1000, MEM_RESERVE, PAGE_READWRITE), NtStatus::CONFLICTING_ADDRESSES);

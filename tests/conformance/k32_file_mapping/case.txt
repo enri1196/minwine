@@ -1,24 +1,21 @@
-# D170/D174 self-check, not a Wine or Windows golden. Prints observed
-# values and exits nonzero on any failed assertion. No goldens recorded:
-# this case includes documented rules not observed by the Windows probe.
-# Recorded probe: run-41885209361/normalised/windows-latest.txt (Server
-# 2025), compared with windows-2022.txt. No Windows 10 evidence.
-# Probe-agreed: groups 1/2 offsets/zero size; 3.cow_write allocation
-# protection and file isolation; 6.map_access READ/WRITE/COPY; 7.w32_named
-# existing name / 7.w32_open COPY; 5.w32_flush_view/cow/pagefile success;
-# X.unmap_inner and VirtualQuery MEM_MAPPED/COMMIT/allocation protection.
-# Server 2025 K1 checked against 5.nt_flush_view (435,437); 2022 differs.
-# D49 difference: 2.w32_past_end offset at/past section end is error 5
-# on both Windows kernels; Wine 11.21 gives 87. No golden for that check.
-# Unobserved D170 self-checks are labeled in stdout: shared writes seen
-# through another independent section and file readback, file position,
-# actual read-only write fault, extension/access-per-protection, name
-# lifetime, requested occupied base, pseudo/wrong-type/stale section
-# handles, free unmap. Never use the buggy 9.nt_unmap p2_free result.
-# Pending D173: NOACCESS/mixed-access/EXECUTE-only translation, exact
-# unrounded size bound, open zero/SYNCHRONIZE/EXECUTE checks, create
-# PAGE_EXECUTE validation, flush private/past-view errors. This checkpoint
-# does not claim their conformance. No assertions of Server 2022 K1/K2/K3.
+# D170 amended by approved D173; oracle=no self-check, no golden.
+# Prints checked values and requires exit 0. Windows provenance:
+# run-41902627214/normalised/windows-2025.txt groups 1/2: offsets/zero
+# size; 3: COW allocation protection/file isolation; 6: READ/WRITE/COPY;
+# 7: names, existing-name error, COPY open; 5: wrapper flush and Server
+# 2025 K1 outputs (435,437); X: interior unmap and VirtualQuery fields.
+# Format-2 groups 18/19 (828-945): file rights, extension and file position;
+# 21 (964-966): last-handle name lifetime; 22/24 (969-975,1026-1027):
+# handle types and occupied base; 26 (1044-1058): independent shared views,
+# ReadFile coherence, COW isolation, flush/readback after handle closure.
+# Fixed 9.nt_unmap p2_free at 751 establishes free-unmap status; the old
+# buggy p2_free row is never evidence. No Windows 10 evidence.
+# Actual read-only write fault is an unobserved D170 documented self-check.
+# Disk durability is not inferred from readback. Written COW Protect stays
+# a known difference and is deliberately not asserted as Windows behavior.
+# Wine 11.21 returns 87 for offset at/past end; Windows gives 5 (group 2).
+# No golden is recorded for this behavior or for an unobserved value.
+# Server 2022 K1/K2/K3 differences remain documented; no 2022 assertions.
 exe = k32_file_mapping.exe
 since = M8
 oracle = no

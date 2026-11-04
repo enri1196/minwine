@@ -268,7 +268,7 @@ fn malicious_arguments() {
     assert_eq!(t.free(0x1_0000, 0, 0), NtStatus::INVALID_PARAMETER);
     // Free and protect of memory that is not allocated.
     assert_eq!(t.free(0x5000_0000, 0, MEM_RELEASE), NtStatus::MEMORY_NOT_ALLOCATED);
-    assert_eq!(t.free(u64::MAX, 0x1000, MEM_DECOMMIT), NtStatus::MEMORY_NOT_ALLOCATED);
+    assert_eq!(t.free(u64::MAX, 0x1000, MEM_DECOMMIT), NtStatus::INVALID_PARAMETER);
     assert_eq!(t.protect(0x5000_0000, 0x1000, PAGE_READONLY), NtStatus::INVALID_PARAMETER);
     assert_eq!(t.protect(u64::MAX - 0x10, 0x1000, PAGE_READONLY), NtStatus::INVALID_PARAMETER);
     // Protect of reserved memory, and a size of 0 (one page).

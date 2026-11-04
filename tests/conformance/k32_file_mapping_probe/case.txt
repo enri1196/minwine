@@ -4,10 +4,11 @@
 # windows-2022.txt: 2.w32_pagefile_nosize (59-60); 8.w32_section
 # NOACCESS/0 (631,655); 1.w32_offset file 0x1000 (20);
 # 2.w32_past_end offset 0x20000/size 0x2000 and size-zero q.* (50-51);
-# X.name_type create/open (824-825); 10.dos (766-780) for all twelve
+# X.name_type create/open (824-825); 10.dos (768-782) for all twelve
 # status/error pairs. The kernels agree on every printed value here.
 # Wine 11.21 exited zero; every printed API value was checked against
 # both probes before recording (target/m8b/task17/golden-audit.txt).
+# Rechecked unchanged against run-41902627214 at the same line numbers.
 # expected/wine-version identifies the Wine version used (D172).
 # Excludes offset-past-end: Wine 11.21 returns 87, Windows 5. That
 # assertion is in k32_file_mapping with oracle = no (D49).

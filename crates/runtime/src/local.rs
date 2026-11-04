@@ -91,7 +91,16 @@ pub fn handle<H: Host>(vm: &mut Vm<H>, req: LocalRequest) -> NtReply {
             .and_then(|()| free(vm, base, size, free_type))
             .map(|(b, s)| base_and_size(base_ptr, b, size_ptr, s)),
         LocalRequest::ProtectVirtualMemory { process, base_ptr, base, size_ptr, size, new_protect, old_protect } => {
-            current(process).and_then(|()| protect_range(vm, base, size, new_protect)).map(|(b, s, old)| NtReply::Out {
+            let protected = current(process).and_then(|()| protect_range(vm, base, size, new_protect));
+            if let Err(status) = protected
+                && process == Handle::CURRENT_PROCESS
+                && vm.view_at(base).is_some()
+            {
+                // D176: guarded NT copy-out supports the observed Win32
+                // failure output without changing private-memory behavior.
+                return NtReply::Out { status, outputs: vec![Output::u32(old_protect, PAGE_NOACCESS)] };
+            }
+            protected.map(|(b, s, old)| NtReply::Out {
                 status: NtStatus::SUCCESS,
                 outputs: vec![Output::u64(base_ptr, b), Output::u64(size_ptr, s), Output::u32(old_protect, old)],
             })
@@ -193,6 +202,9 @@ fn allocate<H: Host>(
 }
 
 fn free<H: Host>(vm: &mut Vm<H>, base: u64, size: u64, free_type: u32) -> Result<(u64, u64), NtStatus> {
+    if base >= GUEST_END {
+        return Err(NtStatus::INVALID_PARAMETER); // Server 2025 K3.
+    }
     let release = match free_type {
         MEM_RELEASE => true,
         MEM_DECOMMIT => false,
@@ -200,9 +212,14 @@ fn free<H: Host>(vm: &mut Vm<H>, base: u64, size: u64, free_type: u32) -> Result
     };
     let page = base & !(PAGE_SIZE - 1);
     let (rb, rs, kind) = vm.region_at(page).ok_or(NtStatus::MEMORY_NOT_ALLOCATED)?;
-    // Image and view regions are unmapped as a whole by their owners
-    // (D170: as for image regions).
-    if kind != MemType::Private {
+    if kind == MemType::Mapped {
+        return Err(if release && base != rb {
+            NtStatus::FREE_VM_NOT_AT_BASE
+        } else {
+            NtStatus::UNABLE_TO_DELETE_SECTION
+        });
+    }
+    if kind == MemType::Image {
         return Err(NtStatus::INVALID_PARAMETER);
     }
     if size == 0 {
@@ -245,19 +262,14 @@ fn protect_range<H: Host>(vm: &mut Vm<H>, base: u64, size: u64, new: u32) -> Res
     Ok((start, end - start, old.to_win32()))
 }
 
-/// May a view whose map-time protection is `max` take `p` (D170)? A
-/// shared view cannot become copy-on-write (the host cannot make shared
-/// pages private: fail visibly), nor a copy-on-write view shared-writable;
-/// otherwise every read, write and execute right must be in `max`.
+/// The exact map-time compatibility bound (D173). Shared-to-COW
+/// conversion remains visibly unsupported under the approved subset.
 fn within_view(p: Protect, max: Protect, shared: bool) -> Result<(), NtStatus> {
+    if !nt_types::section::view_compatible(max.to_win32(), p.to_win32()) {
+        return Err(NtStatus::SECTION_PROTECTION);
+    }
     if shared && p.write_copy() {
         return Err(NtStatus::NOT_SUPPORTED);
-    }
-    if !shared && p.writable() && !p.write_copy() {
-        return Err(NtStatus::SECTION_PROTECTION);
-    }
-    if p.readable() && !max.readable() || p.writable() && !max.writable() || p.executable() && !max.executable() {
-        return Err(NtStatus::SECTION_PROTECTION);
     }
     Ok(())
 }
@@ -279,23 +291,24 @@ pub struct ViewPlan {
 /// section's exact `section_size`.
 pub fn plan_view(base: u64, zero_bits: u64, offset: u64, size: u64, section_size: u64) -> Result<ViewPlan, NtStatus> {
     use nt_types::layout::ALLOCATION_GRANULARITY;
-    let limit = zero_bits_limit(zero_bits).map_err(|_| NtStatus::INVALID_PARAMETER_4)?;
+    if (22..=32).contains(&zero_bits) || size > GUEST_END {
+        return Err(NtStatus::INVALID_PARAMETER);
+    }
+    let limit = zero_bits_limit(zero_bits).map_err(|_| NtStatus::INVALID_PARAMETER)?;
     if !offset.is_multiple_of(ALLOCATION_GRANULARITY) || !base.is_multiple_of(ALLOCATION_GRANULARITY) {
         return Err(NtStatus::MAPPED_ALIGNMENT);
     }
     if base != 0 && !(GUEST_START..GUEST_END).contains(&base) {
         return Err(NtStatus::INVALID_PARAMETER);
     }
-    let whole = section_size.checked_next_multiple_of(PAGE_SIZE).ok_or(NtStatus::INVALID_VIEW_SIZE)?;
-    if offset >= whole {
+    if offset >= section_size {
         return Err(NtStatus::INVALID_VIEW_SIZE);
     }
-    let size = match size {
-        0 => whole - offset,
-        n => {
-            n.checked_next_multiple_of(PAGE_SIZE).filter(|&n| n <= whole - offset).ok_or(NtStatus::INVALID_VIEW_SIZE)?
-        }
-    };
+    let bytes = if size == 0 { section_size - offset } else { size };
+    if bytes > section_size - offset {
+        return Err(NtStatus::INVALID_VIEW_SIZE);
+    }
+    let size = bytes.checked_next_multiple_of(PAGE_SIZE).ok_or(NtStatus::INVALID_VIEW_SIZE)?;
     if base != 0 && base.checked_add(size).is_none_or(|end| end > GUEST_END) {
         return Err(NtStatus::INVALID_PARAMETER);
     }
@@ -349,6 +362,7 @@ pub fn unmap_view<H: Host>(vm: &mut Vm<H>, process: Handle, base: u64) -> Result
 /// What `NtFlushVirtualMemory` reports and writes back.
 #[derive(Debug)]
 pub struct Flush<S> {
+    pub status: NtStatus,
     pub base: u64,
     pub size: u64,
     /// The file range to write, for a shared file view: the source, the
@@ -356,41 +370,42 @@ pub struct Flush<S> {
     pub sync: Option<(S, u64, u64)>,
 }
 
-/// `NtFlushVirtualMemory`'s range (D170): the base rounded down and the
-/// size up to a page; 0, or a range past the view, means to its end.
+/// D173: the base rounded down, size preserved; zero means the rest of
+/// one view. A boundary failure still publishes the rounded base.
 pub fn flush_plan<H: Host>(vm: &Vm<H>, process: Handle, base: u64, size: u64) -> Result<Flush<H::Source>, NtStatus> {
     current(process)?;
-    // D174: the user selected Server 2025's K3 status. Other flush
-    // category/range amendments in D173 remain pending approval.
-    if !(GUEST_START..GUEST_END).contains(&base) {
+    if base != 0 && !(GUEST_START..GUEST_END).contains(&base) {
         return Err(NtStatus::INVALID_PARAMETER);
     }
     let start = base & !(PAGE_SIZE - 1);
-    let (rb, rs, kind) = vm.region_at(start).ok_or(NtStatus::NOT_MAPPED_DATA)?;
+    let failure = |status| Flush { status, base: start, size, sync: None };
+    let Some((rb, rs, kind)) = vm.region_at(start) else {
+        return Ok(failure(NtStatus::NOT_MAPPED_VIEW));
+    };
+    if kind == MemType::Private {
+        return if size > GUEST_END {
+            Err(NtStatus::INVALID_PARAMETER)
+        } else {
+            Ok(failure(NtStatus::NOT_MAPPED_VIEW))
+        };
+    }
+    if kind == MemType::Image {
+        return Ok(failure(NtStatus::NOT_MAPPED_DATA));
+    }
     let region_end = rb + rs;
     let end = match size {
         0 => region_end,
-        n => base
-            .checked_add(n)
-            .and_then(|e| e.checked_next_multiple_of(PAGE_SIZE))
-            .map_or(region_end, |e| e.min(region_end)),
+        n => match base.checked_add(n).and_then(|e| e.checked_next_multiple_of(PAGE_SIZE)) {
+            Some(end) if end <= region_end => end,
+            _ => return Ok(failure(NtStatus::NOT_MAPPED_VIEW)),
+        },
     };
-    let sync = match kind {
-        MemType::Mapped => {
-            let (_, _, v) = vm.view_at(start).expect("a mapped region is a view");
-            v.shared.then(|| (v.source.clone(), v.offset + (start - rb), end - start))
-        }
-        // Images are copy-on-write: nothing to write.
-        MemType::Image => None,
-        MemType::Private => {
-            // K3 probes an overflowing size on private memory. Keep
-            // D170's mapped-range rule until D173 items 12-15 are approved.
-            return Err(if size > GUEST_END { NtStatus::INVALID_PARAMETER } else { NtStatus::NOT_MAPPED_DATA });
-        }
-    };
-    // K1: 2025 preserves the caller's size; the data range above still
-    // rounds to pages and handles zero as D170 specifies.
-    Ok(Flush { base: start, size, sync })
+    let (_, _, v) = vm.view_at(start).expect("a mapped region is a view");
+    if H::source_is_anonymous(&v.source) {
+        return Ok(failure(NtStatus::NOT_MAPPED_DATA));
+    }
+    let sync = v.shared.then(|| (v.source.clone(), v.offset + (start - rb), end - start));
+    Ok(Flush { status: NtStatus::SUCCESS, base: start, size, sync })
 }
 
 fn query<H: Host>(vm: &Vm<H>, address: u64, class: u32, buffer: u64, length: u64) -> Result<Vec<u8>, NtStatus> {

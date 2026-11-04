@@ -1,27 +1,11 @@
 // level: ntdll-only
 // cflags: -ffreestanding -fno-builtin
 //
-// Task 17 checkpoint (D174): this preserves the approved D170 contract
-// pending D173. The recorded Windows probes contradict several rules
-// below; passing this older case is not Windows conformance evidence for
-// those rules. Only K1/K2/K3 have been separately selected by the user.
-//
-// M8b (D170): the section and view rules D170 chose where Windows'
-// documentation is silent or contradicts itself, and the statuses the
-// pinned Wine does not give, checked by the program itself (D49): offsets
-// and bases that are not 64 KiB aligned (STATUS_MAPPED_ALIGNMENT), views
-// past the section (STATUS_INVALID_VIEW_SIZE), a pagefile section without a
-// size (STATUS_INVALID_PARAMETER_4), the parameter-numbered statuses, the
-// protection bound of a view (STATUS_SECTION_PROTECTION, and
-// STATUS_NOT_SUPPORTED for copy-on-write on a shared view), free and commit
-// on views, flush of private memory (STATUS_NOT_MAPPED_DATA) and past a
-// view, truncation of a mapped file (STATUS_USER_MAPPED_FILE), and the
-// granted access of a section handle; and where Wine 11.21 differs from
-// Windows: the IO_STATUS_BLOCK of a flush and a read-write view of a
-// read-only section (STATUS_SECTION_PROTECTION). These stay open Windows checks until
-// a Windows run (D170 question 2). It prints "FAIL <check>" for each check
-// that does not hold and exits with the number of failures. It leaves
-// nothing in C:\work.
+// D170 amended by approved D173. Server 2025 supplies flush outputs.
+// Oracle=no (D49): includes Windows-observed placement/flush/free rules
+// and explicit minwine subset choices: shared-to-COW NOT_SUPPORTED,
+// raw NtProtectVirtualMemory statuses (unobserved), and modifiers unsupported.
+// No assertion claims Windows 10 evidence or Wine authority.
 
 #include "ntdll.h"
 
@@ -89,10 +73,11 @@ static void placement(void) {
     sz = 0x2000;
     expect_status("view past the section's end", map_at(s, &v, &sz, 0x20000, 1, 0, RW), 0xC000001F);
     sz = 0;
-    expect_status("inherit 0", map_at(s, &v, &sz, 0, 0, 0, RW), 0xC00000F6);
-    expect_status("MEM_RESERVE", map_at(s, &v, &sz, 0, 1, 0x2000, RW), 0xC00000F7);
-    expect_status("NOACCESS view", map_at(s, &v, &sz, 0, 1, 0, NOACCESS), 0xC0000045);
-    expect_status("zero bits 25", NtMapViewOfSection(s, CURRENT_PROCESS, &v, 25, 0, 0, &sz, 1, 0, RW), 0xC00000F2);
+    expect_status("inherit 0", map_at(s, &v, &sz, 0, 0, 0, RW), 0xC000000D);
+    expect_status("MEM_RESERVE", map_at(s, &v, &sz, 0, 1, 0x2000, RW), 0xC000000D);
+    expect_status("NOACCESS view", map_at(s, &v, &sz, 0, 1, 0, NOACCESS), 0);
+    NtUnmapViewOfSection(CURRENT_PROCESS, v); v = 0; sz = 0;
+    expect_status("zero bits 25", NtMapViewOfSection(s, CURRENT_PROCESS, &v, 25, 0, 0, &sz, 1, 0, RW), 0xC000000D);
     NtClose(s);
     // Wine maps it; Windows refuses a view the section protection does not
     // allow, whatever the handle's access.
@@ -134,10 +119,10 @@ static void protections(void) {
 
     b = shared;
     len = 0;
-    expect_status("release a view", NtFreeVirtualMemory(CURRENT_PROCESS, &b, &len, 0x8000), 0xC000000D);
+    expect_status("release a view", NtFreeVirtualMemory(CURRENT_PROCESS, &b, &len, 0x8000), 0xC000001B);
     b = shared;
     len = 0x1000;
-    expect_status("decommit a view", NtFreeVirtualMemory(CURRENT_PROCESS, &b, &len, 0x4000), 0xC000000D);
+    expect_status("decommit a view", NtFreeVirtualMemory(CURRENT_PROCESS, &b, &len, 0x4000), 0xC000001B);
     b = ro;
     len = 0x1000;
     expect_status("commit in a read-only view", NtAllocateVirtualMemory(CURRENT_PROCESS, &b, 0, &len, 0x1000, RO), 0);
@@ -150,18 +135,17 @@ static void protections(void) {
     len = 0x100000;
     io.Status = -1;
     io.Information = 7;
-    expect_status("flush past the view", NtFlushVirtualMemory(CURRENT_PROCESS, &b, &len, &io), 0);
-    // D174 K1: the user selected Server 2025 outputs. The clamped data
-    // range itself remains D170's rule pending D173's approval.
+    expect_status("flush past the view", NtFlushVirtualMemory(CURRENT_PROCESS, &b, &len, &io), 0xC0000019);
+    // Server 2025: failed flush rounds base and preserves input size.
     expect("  rounded base and original size (Server 2025)", b == (char *)shared + 0x1000 && len == 0x100000);
     // Wine leaves the IO_STATUS_BLOCK alone; Windows fills it.
-    expect("  IO_STATUS_BLOCK filled", io.Status == 0 && io.Information == 0);
+    expect("  IO_STATUS_BLOCK filled", (u32)io.Status == 0xC0000019 && io.Information == 0);
     void *priv = 0;
     len = 0x1000;
     NtAllocateVirtualMemory(CURRENT_PROCESS, &priv, 0, &len, 0x3000, RW);
     b = priv;
     len = 0;
-    expect_status("flush private memory", NtFlushVirtualMemory(CURRENT_PROCESS, &b, &len, &io), 0xC0000088);
+    expect_status("flush private memory", NtFlushVirtualMemory(CURRENT_PROCESS, &b, &len, &io), 0xC0000019);
     len = 0;
     NtFreeVirtualMemory(CURRENT_PROCESS, &priv, &len, 0x8000);
 

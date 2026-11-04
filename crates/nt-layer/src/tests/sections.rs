@@ -146,17 +146,14 @@ fn create_attribute_protection_and_size_statuses() {
     let empty = t.mapped_file("e", b"", RW);
     let c = |t: &mut T, attrs, prot, size, file| t.section_with(s::ALL_ACCESS, 0, size, prot, attrs, file).0;
     // Attributes.
-    for bad in [0, 0x1, sec::COMMIT | 0x1, sec::COMMIT | sec::RESERVE] {
+    for bad in [0, 0x1, sec::COMMIT | sec::RESERVE] {
         assert_eq!(c(&mut t, bad, PAGE_READONLY, None, f), NtStatus::INVALID_PARAMETER_6, "{bad:#x}");
     }
-    for moved in [
-        sec::IMAGE,
-        sec::IMAGE_NO_EXECUTE,
-        sec::RESERVE,
-        sec::LARGE_PAGES | sec::COMMIT,
-        sec::NOCACHE | sec::COMMIT,
-        sec::WRITECOMBINE | sec::COMMIT,
-    ] {
+    assert_eq!(c(&mut t, sec::COMMIT | 1, PAGE_READONLY, None, f), NtStatus::SUCCESS);
+    assert_eq!(c(&mut t, sec::COMMIT | sec::LARGE_PAGES, PAGE_READONLY, None, f), NtStatus::PRIVILEGE_NOT_HELD);
+    for moved in
+        [sec::IMAGE, sec::IMAGE_NO_EXECUTE, sec::RESERVE, sec::NOCACHE | sec::COMMIT, sec::WRITECOMBINE | sec::COMMIT]
+    {
         assert_eq!(c(&mut t, moved, PAGE_READONLY, None, f), NtStatus::NOT_SUPPORTED, "{moved:#x}");
     }
     // Protection: exactly one of the seven.
@@ -219,6 +216,12 @@ fn create_attribute_protection_and_size_statuses() {
     assert_eq!(c(&mut t, sec::COMMIT, PAGE_EXECUTE_READWRITE, None, x), NtStatus::ACCESS_DENIED);
     let wo = t.mapped_file("wo", b"0123", acc::GENERIC_WRITE);
     assert_eq!(c(&mut t, sec::COMMIT, PAGE_READWRITE, None, wo), NtStatus::ACCESS_DENIED, "writes need read too");
+    let xo = t.mapped_file("xo", b"0123", acc::FILE_EXECUTE);
+    assert_eq!(
+        c(&mut t, sec::COMMIT, PAGE_EXECUTE, None, xo),
+        NtStatus::SUCCESS,
+        "execute-only file rights (Windows Y.file_access)"
+    );
     // Sizes.
     assert_eq!(c(&mut t, sec::COMMIT, PAGE_READWRITE, None, empty), NtStatus::MAPPED_FILE_SIZE_ZERO);
     assert_eq!(c(&mut t, sec::COMMIT, PAGE_READWRITE, Some(0), empty), NtStatus::MAPPED_FILE_SIZE_ZERO);
@@ -282,6 +285,9 @@ fn named_sections_share_the_namespace() {
     // Open by name, case-insensitively.
     let oa = t.sec_name(r"\BaseNamedObjects\MINWINE-SECTION", OBJ_CASE_INSENSITIVE);
     let b = ok(t.open_section(s::MAP_READ, oa));
+    for denied in [0, s::MAP_EXECUTE_EXPLICIT, acc::SYNCHRONIZE, s::MAP_READ | acc::SYNCHRONIZE] {
+        assert_eq!(t.open_section(denied, oa).0, NtStatus::ACCESS_DENIED, "direct NtOpenSection access {denied:#x}");
+    }
     assert!(Arc::ptr_eq(&t.core_of(a), &t.core_of(b)));
     assert_eq!(t.granted(b), s::MAP_READ);
     // Create again: a collision without OBJ_OPENIF, the existing object
@@ -383,8 +389,12 @@ fn section_handles_duplicate_query_and_close() {
     // GENERIC_READ maps with the section mapping, not the file one.
     let generic = ok(dup(&mut t, h, acc::GENERIC_READ, 0));
     assert_eq!(t.granted(generic), s::MAPPING.read);
-    assert_eq!(dup(&mut t, h, s::MAP_WRITE, 0).0, NtStatus::ACCESS_DENIED, "never more than the source");
-    assert_eq!(dup(&mut t, h, acc::GENERIC_WRITE, 0).0, NtStatus::ACCESS_DENIED);
+    let wider = ok(dup(&mut t, h, s::MAP_WRITE, 0));
+    assert_eq!(t.granted(wider), s::MAP_WRITE, "Windows permits widening section access");
+    let generic_write = ok(dup(&mut t, h, acc::GENERIC_WRITE, 0));
+    assert_eq!(t.granted(generic_write), s::MAPPING.write);
+    let maximum = ok(dup(&mut t, h, acc::MAXIMUM_ALLOWED, 0));
+    assert_eq!(t.granted(maximum), 0, "duplicate MAXIMUM_ALLOWED differs from create/open");
     assert!(Arc::ptr_eq(&t.core_of(same), &t.core_of(h)));
     // NtQueryObject: the type, the name, the basic information.
     let q = |t: &mut T, h: Handle, class: u32, len: u64| {
@@ -405,7 +415,14 @@ fn section_handles_duplicate_query_and_close() {
     assert_eq!(q(&mut t, unnamed, oc::NAME, 0x200), NtStatus::SUCCESS);
     assert_eq!(t.m.read_u32(QBUF).unwrap() & 0xFFFF, 0, "an empty name");
     // Waits, I/O and the file information calls refuse a section.
-    assert_eq!(t.call(RawCall::new(Sysno::NtWaitForSingleObject, &[h.0, 0, 0])), NtStatus::OBJECT_TYPE_MISMATCH);
+    assert_eq!(t.call(RawCall::new(Sysno::NtWaitForSingleObject, &[h.0, 0, 0])), NtStatus::ACCESS_DENIED);
+    let synchronized = ok(dup(&mut t, h, acc::SYNCHRONIZE, 0));
+    assert_eq!(t.granted(synchronized), acc::SYNCHRONIZE);
+    // D173 choice: a SYNCHRONIZE section is not waitable; not observed on Windows.
+    assert_eq!(
+        t.call(RawCall::new(Sysno::NtWaitForSingleObject, &[synchronized.0, 0, 0])),
+        NtStatus::OBJECT_TYPE_MISMATCH
+    );
     assert_eq!(t.write(h, b"x", None), NtStatus::OBJECT_TYPE_MISMATCH);
     assert_eq!(t.read(h, 1, None).0, NtStatus::OBJECT_TYPE_MISMATCH);
     assert_eq!(t.query_file(h, ic::FILE_STANDARD_INFORMATION, 24), NtStatus::OBJECT_TYPE_MISMATCH);
@@ -414,7 +431,7 @@ fn section_handles_duplicate_query_and_close() {
     assert_eq!(t.call(RawCall::new(Sysno::NtCancelIoFileEx, &[h.0, 0, IOSB])), NtStatus::OBJECT_TYPE_MISMATCH);
     // Close drops the handle only; a stale one is invalid.
     let core = t.core_of(h);
-    for x in [h, same, narrowed, generic, unnamed] {
+    for x in [h, same, narrowed, generic, unnamed, wider, generic_write, maximum, synchronized] {
         assert_eq!(t.close(x), NtStatus::SUCCESS);
     }
     assert_eq!(t.close(h), NtStatus::INVALID_HANDLE);
@@ -440,6 +457,7 @@ fn view_access_and_protection_matrices() {
     ];
     for (section, views) in allowed {
         let h = ok(t.section(0, None, section, f));
+        assert!(t.grant(h, PAGE_NOACCESS).is_ok(), "every section admits NOACCESS with READ access");
         for view in PROTECTIONS {
             let r = t.grant(h, view);
             if views.contains(&view) {
@@ -462,13 +480,13 @@ fn view_access_and_protection_matrices() {
     };
     let cases: [(u32, &[u32]); 5] = [
         (s::MAP_READ, &[PAGE_READONLY, PAGE_WRITECOPY]),
-        (s::MAP_WRITE, &[PAGE_READONLY, PAGE_WRITECOPY, PAGE_READWRITE]),
+        (s::MAP_WRITE, &[PAGE_READWRITE]),
         (s::MAP_EXECUTE, &[PAGE_EXECUTE]),
         (
             s::MAP_READ | s::MAP_EXECUTE,
             &[PAGE_READONLY, PAGE_WRITECOPY, PAGE_EXECUTE, PAGE_EXECUTE_READ, PAGE_EXECUTE_WRITECOPY],
         ),
-        (s::MAP_WRITE | s::MAP_EXECUTE_EXPLICIT, &PROTECTIONS),
+        (s::MAP_WRITE | s::MAP_EXECUTE_EXPLICIT, &[PAGE_READWRITE]),
     ];
     for (access, views) in cases {
         let h = narrow(&mut t, access);
@@ -489,16 +507,20 @@ fn view_access_and_protection_matrices() {
     assert_eq!(g(&t, Handle::CURRENT_THREAD, 1, 0, PAGE_READONLY), NtStatus::OBJECT_TYPE_MISMATCH);
     assert_eq!(g(&t, f, 1, 0, PAGE_READONLY), NtStatus::OBJECT_TYPE_MISMATCH, "a file handle");
     for bad in [0, 3, u32::MAX] {
-        assert_eq!(g(&t, rwx, bad, 0x1, 0), NtStatus::INVALID_PARAMETER_8);
+        assert_eq!(g(&t, rwx, bad, 0x1, 0), NtStatus::INVALID_PARAMETER);
     }
     assert!(t.b.view_grant(rwx, s::VIEW_UNMAP, MEM_TOP_DOWN, PAGE_READONLY).is_ok(), "top-down is a hint");
     for unsupported in [MEM_LARGE_PAGES, s::MEM_REPLACE_PLACEHOLDER] {
-        assert_eq!(g(&t, rwx, 1, unsupported, 0), NtStatus::NOT_SUPPORTED);
+        assert_eq!(g(&t, rwx, 1, unsupported, 0), NtStatus::INVALID_PARAMETER);
     }
-    for bad in [MEM_RESERVE, MEM_COMMIT, 0x1] {
-        assert_eq!(g(&t, rwx, 1, bad, 0), NtStatus::INVALID_PARAMETER_9);
+    for bad in [MEM_RESERVE, MEM_COMMIT] {
+        assert_eq!(g(&t, rwx, 1, bad, 0), NtStatus::INVALID_PARAMETER);
     }
-    for bad in [0, PAGE_NOACCESS, PAGE_READONLY | PAGE_GUARD, PAGE_READWRITE | PAGE_WRITECOMBINE] {
+    assert!(t.b.view_grant(rwx, 1, 1, PAGE_READONLY).is_ok(), "allocation bit 0 ignored");
+    for modifier in [PAGE_GUARD, PAGE_NOCACHE, PAGE_WRITECOMBINE] {
+        assert_eq!(g(&t, rwx, 1, 0, PAGE_READONLY | modifier), NtStatus::NOT_SUPPORTED);
+    }
+    for bad in [0, PAGE_READONLY | PAGE_READWRITE, 0x800] {
         assert_eq!(g(&t, rwx, 1, 0, bad), NtStatus::INVALID_PAGE_PROTECTION, "{bad:#x}");
     }
     let stale = narrow(&mut t, s::MAP_READ);
@@ -514,9 +536,10 @@ fn a_mapped_file_cannot_shrink() {
     let eof = ic::FILE_END_OF_FILE_INFORMATION;
     let alloc = ic::FILE_ALLOCATION_INFORMATION;
     // With a section handle.
-    for (class, size) in [(eof, 0), (eof, 0x1000), (eof, 0x2000), (alloc, 0), (alloc, 0x2000)] {
+    for (class, size) in [(eof, 0), (eof, 0x1000), (alloc, 0)] {
         assert_eq!(t.set_size(f, class, size), NtStatus::USER_MAPPED_FILE, "class {class} size {size:#x}");
     }
+    assert_eq!(t.set_size(f, eof, 0x2000), NtStatus::SUCCESS, "unchanged EOF while mapped is allowed");
     assert_eq!(t.file_len("a"), 0x2000);
     assert_eq!(t.set_size(f, eof, 0x3000), NtStatus::SUCCESS, "growing is allowed");
     assert_eq!(t.file_len("a"), 0x3000);

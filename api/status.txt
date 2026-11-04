@@ -1239,18 +1239,18 @@ kernelbase.dll FindFirstStreamW                         tested   tests=conforman
 kernelbase.dll FindNextStreamW                          tested   tests=conformance:m8b_selfcheck,broker::tests::m4
 
 # M8b Task 16 (D170): file sections and views. Wine-divergent behaviour and
-# D170's choices are in the self-checking case ntdll_section_selfcheck
-# (D49); ntdll_section checks its printed values itself until the pinned
-# oracle can record goldens. View sharing is proven natively (sys::mm::tests).
-ntdll.dll NtCreateSection                            partial  tests=conformance:ntdll_section,conformance:ntdll_section_selfcheck,broker::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests   # SEC_COMMIT file and pagefile sections, named in BaseNamedObjects; SEC_IMAGE, SEC_RESERVE, SEC_LARGE_PAGES, SEC_NOCACHE, SEC_WRITECOMBINE NOT_SUPPORTED; no file-lock conflicts
+# D170 amended by D173/D176. NT cases and k32_file_mapping_windows are
+# oracle=no self-checks (D49). Native/guest tests prove actual sharing.
+# Conversion/modifier/reporting differences remain explicit partial scope.
+ntdll.dll NtCreateSection                            partial  tests=conformance:k32_file_mapping_windows,conformance:ntdll_section,conformance:ntdll_section_selfcheck,broker::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests   # SEC_COMMIT file and pagefile sections, named in BaseNamedObjects; SEC_IMAGE, SEC_RESERVE, SEC_NOCACHE, SEC_WRITECOMBINE NOT_SUPPORTED; SEC_LARGE_PAGES PRIVILEGE_NOT_HELD; no file-lock conflicts
 ntdll.dll ZwCreateSection                            partial  tests=conformance:ntdll_section,conformance:ntdll_section_selfcheck,broker::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests   # (alias of NtCreateSection)
-ntdll.dll NtOpenSection                              partial  tests=conformance:ntdll_section,conformance:ntdll_section_selfcheck,broker::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests   # by name in BaseNamedObjects; no security descriptors
+ntdll.dll NtOpenSection                              partial  tests=conformance:k32_file_mapping_windows,conformance:ntdll_section,conformance:ntdll_section_selfcheck,broker::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests   # by name in BaseNamedObjects; zero-effective/SYNCHRONIZE access denied (D173); no security descriptors
 ntdll.dll ZwOpenSection                              partial  tests=conformance:ntdll_section,conformance:ntdll_section_selfcheck,broker::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests   # (alias of NtOpenSection)
-ntdll.dll NtMapViewOfSection                         partial  tests=conformance:ntdll_section,conformance:ntdll_section_selfcheck,broker::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests   # current process only; 64 KiB aligned offset and base (STATUS_MAPPED_ALIGNMENT); MEM_LARGE_PAGES and placeholders NOT_SUPPORTED; written copy-on-write pages keep reporting PAGE_WRITECOPY
+ntdll.dll NtMapViewOfSection                         partial  tests=conformance:k32_file_mapping_windows,conformance:ntdll_section,conformance:ntdll_section_selfcheck,broker::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests   # current process only; 64 KiB aligned offset and base (STATUS_MAPPED_ALIGNMENT); MEM_LARGE_PAGES and placeholders INVALID_PARAMETER; modifier views NOT_SUPPORTED; written COW pages keep reporting PAGE_WRITECOPY
 ntdll.dll ZwMapViewOfSection                         partial  tests=conformance:ntdll_section,conformance:ntdll_section_selfcheck,broker::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests   # (alias of NtMapViewOfSection)
 ntdll.dll NtUnmapViewOfSection                       partial  tests=conformance:ntdll_section,conformance:ntdll_section_selfcheck,broker::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests   # current process only; image regions NOT_SUPPORTED (the loader's)
 ntdll.dll ZwUnmapViewOfSection                       partial  tests=conformance:ntdll_section,conformance:ntdll_section_selfcheck,broker::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests   # (alias of NtUnmapViewOfSection)
-ntdll.dll NtFlushVirtualMemory                       partial  tests=conformance:ntdll_section,conformance:ntdll_section_selfcheck,broker::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests   # current process only; shared file views are written with sync_file_range; copy-on-write, pagefile and image ranges write nothing
+ntdll.dll NtFlushVirtualMemory                       partial  tests=conformance:k32_file_mapping_windows,conformance:ntdll_section,conformance:ntdll_section_selfcheck,broker::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests   # current process only; shared file views are written with sync_file_range; file COW succeeds without writeback; pagefile/image NOT_MAPPED_DATA; private/free/cross-view NOT_MAPPED_VIEW (D173)
 ntdll.dll ZwFlushVirtualMemory                       partial  tests=conformance:ntdll_section,conformance:ntdll_section_selfcheck,broker::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests   # (alias of NtFlushVirtualMemory)
 
 # M8b Task 07 (D107, D115, D118, D119): our msvcrt.dll, the Task 07 subset
@@ -1920,12 +1920,12 @@ msvcp140.dll ?write@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@PEBD
 msvcp140.dll ?xsgetn@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA_JPEAD_J@Z tested   tests=conformance:msvcp140_abi
 msvcp140.dll ?xsputn@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA_JPEBD_J@Z tested   tests=conformance:msvcp140_abi
 
-# D170/D174 Task 17 checkpoint; D173 amendments remain pending.
-kernelbase.dll CreateFileMappingA partial tests=conformance:k32_file_mapping # D170 subset; D173 conflicts pending approval
-kernelbase.dll CreateFileMappingW partial tests=conformance:k32_file_mapping,conformance:k32_file_mapping_probe # D170 subset; D173 conflicts pending approval
-kernelbase.dll OpenFileMappingA partial tests=conformance:k32_file_mapping # D170 subset; D173 conflicts pending approval
-kernelbase.dll OpenFileMappingW partial tests=conformance:k32_file_mapping,conformance:k32_file_mapping_probe # D170 subset; D173 conflicts pending approval
-kernelbase.dll MapViewOfFile partial tests=conformance:k32_file_mapping,conformance:k32_file_mapping_probe # D170 subset; D173 conflicts pending approval
-kernelbase.dll MapViewOfFileEx partial tests=conformance:k32_file_mapping # D170 subset; D173 conflicts pending approval
-kernelbase.dll UnmapViewOfFile partial tests=conformance:k32_file_mapping,conformance:k32_file_mapping_probe # D170 subset; D173 conflicts pending approval
-kernelbase.dll FlushViewOfFile partial tests=conformance:k32_file_mapping # D170 subset; D173 conflicts pending approval
+# D170/D173/D176 Task 17: observed subset; known conversion/modifier/reporting limits.
+kernelbase.dll CreateFileMappingA partial tests=conformance:k32_file_mapping # D173 observed subset; conversion/modifier/reporting differences recorded
+kernelbase.dll CreateFileMappingW partial tests=conformance:k32_file_mapping,conformance:k32_file_mapping_probe,conformance:k32_file_mapping_windows # D173 observed subset; conversion/modifier/reporting differences recorded
+kernelbase.dll OpenFileMappingA partial tests=conformance:k32_file_mapping # D173 observed subset; conversion/modifier/reporting differences recorded
+kernelbase.dll OpenFileMappingW partial tests=conformance:k32_file_mapping,conformance:k32_file_mapping_probe,conformance:k32_file_mapping_windows # D173 observed subset; conversion/modifier/reporting differences recorded
+kernelbase.dll MapViewOfFile partial tests=conformance:k32_file_mapping,conformance:k32_file_mapping_probe,conformance:k32_file_mapping_windows # D173 observed subset; conversion/modifier/reporting differences recorded
+kernelbase.dll MapViewOfFileEx partial tests=conformance:k32_file_mapping,conformance:k32_file_mapping_windows # D173 observed subset; conversion/modifier/reporting differences recorded
+kernelbase.dll UnmapViewOfFile partial tests=conformance:k32_file_mapping,conformance:k32_file_mapping_probe,conformance:k32_file_mapping_windows # D173 observed subset; conversion/modifier/reporting differences recorded
+kernelbase.dll FlushViewOfFile partial tests=conformance:k32_file_mapping,conformance:k32_file_mapping_windows # D173 observed subset; conversion/modifier/reporting differences recorded

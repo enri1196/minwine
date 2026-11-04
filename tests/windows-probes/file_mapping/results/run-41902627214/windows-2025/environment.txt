@@ -1,0 +1,50 @@
+
+OsName                     : Microsoft Windows Server 2025 Datacenter
+OsVersion                  : 10.0.26100
+OsBuildNumber              : 26100
+OsHardwareAbstractionLayer : 10.0.26100.32860
+WindowsProductName         : Windows Server 2025 Datacenter
+WindowsVersion             : 2009
+WindowsBuildLabEx          : 26100.1.amd64fre.ge_release.240331-1435
+
+
+ProductName        : Windows Server 2025 Datacenter
+EditionID          : ServerDatacenter
+DisplayVersion     : 24H2
+CurrentBuild       : 26100
+CurrentBuildNumber : 26100
+UBR                : 33674
+BuildLabEx         : 26100.1.amd64fre.ge_release.240331-1435
+
+Environment.OSVersion: Microsoft Windows NT 10.0.26100.0
+runner: GitHub Actions 1000000127 win25-vs2026 20261030.294.1
+
+FileName       : C:\Windows\System32\ntdll.dll
+FileVersion    : 10.0.26100.33648 (WinBuild.160101.0800)
+ProductVersion : 10.0.26100.33648
+
+
+Algorithm : SHA256
+Hash      : 160EF9B82E2895EF48FA031CB1CF683A8B123FEBF7CF7D5590CD3104864424B3
+Path      : C:\Windows\System32\ntdll.dll
+
+
+FileName       : C:\Windows\System32\kernelbase.dll
+FileVersion    : 10.0.26100.33438 (WinBuild.160101.0800)
+ProductVersion : 10.0.26100.33438
+
+
+Algorithm : SHA256
+Hash      : 96C0459F0D73D728E5C13A10D83D840F56913EF7281D17370A5E1EB197FAA450
+Path      : C:\Windows\System32\kernelbase.dll
+
+
+FileName       : C:\Windows\System32\kernel32.dll
+FileVersion    : 10.0.26100.33296 (WinBuild.160101.0800)
+ProductVersion : 10.0.26100.33296
+
+
+Algorithm : SHA256
+Hash      : 601AAACB3BDCBEA24AEC832D08A2F12EC7046183B6F40D18D61458D5E7008991
+Path      : C:\Windows\System32\kernel32.dll
+
