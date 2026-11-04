@@ -1,5 +1,55 @@
 # M8b progress
 
+## Task 17 — Win32 file mappings (PROGRESS, D174; 2026-11-04)
+
+- D174 approved by the user on 2026-11-04. Windows 10 run deferred while the user arranges
+  a solution. D173 remains unapproved; the corrected/expanded Windows probe is still pending.
+- Eight kernelbase wrappers and kernel32 forwarders now call only ntdll. Approved D170 scope
+  moves applied; all eight new statuses remain `partial`; no existing status promoted.
+  `api/STATUS.md` regenerated. `IMPLEMENTED` remains 7.
+- Guest effects verified through another independently created section/view and the reopened
+  file: shared writes, read-only write faults, COW isolation, offsets/zero sizes, lifetime,
+  flush/close/readback and unchanged file position. Named/pagefile views and error paths checked.
+- `k32_file_mapping` is `oracle = no`. The narrow `k32_file_mapping_probe` golden is Wine
+  11.21 output, checked value by value against both recorded Windows probes before recording.
+  Wine's offset-past-end error 87 differs from both Windows kernels' 5; that behavior is
+  checked only in the self-check. No unobserved Windows behavior has a golden.
+- Server 2025 K1/K2/K3 selected by the user: preserve successful flush input size/Information=0,
+  publish errors to the IO block, generic flush parameter errors. Server 2022 differences
+  recorded; no Windows 10 evidence. D173 otherwise remains unapproved. Task 17 cannot close
+  until its conflicting wrapper/access/size/flush requirements are approved and implemented.
+- Final non-math contract: guest builds/binary check, default conformance (35 ok, 63 M8
+  skipped), CRT trio, all four mapping cases (5 repetitions each), fmt/clippy, workspace
+  tests (595 passed), layering/unsafe/lint/API set/benchmark/strict API checks all exit 0.
+  Kernelbase guest clippy on Windows and Linux and 9 native sys mapping tests also pass.
+  Debug/release `math_reference` steps NOT RUN; no full `cargo xtask ci` pass claimed.
+- Evidence and exact commands: `target/m8b/task17/`, authoritative Task 17 execution record.
+  Raw before/after outputs and work files are byte-identical for every corpus case.
+
+Task 17 corpus ledger refresh (all 19 approved cases rerun; same before/after):
+
+| Cases | Result / first reached blocker | Mapping evidence |
+|---|---|---|
+| b3sum, hexyl | pass | approved runs unchanged; no new mapping effect established |
+| rg, gojq | `bcryptprimitives.dll` unavailable | stops before mapping |
+| bat, fd | `combase.dll` unavailable | stops before mapping |
+| curl | `normaliz.dll` unavailable | stops before mapping |
+| 7za | `advapi32!OpenProcessToken` | stops before mapping |
+| busybox | `advapi32!CryptAcquireContextA` | stops before mapping |
+| glslang | `ucrtbase!___lc_codepage_func` | stops before mapping |
+| jq | `ucrtbase!rand_s` | stops before mapping |
+| lua54 | `msvcrt!_time64` | stops before mapping |
+| lz4 | `msvcrt!clock` | stops before mapping |
+| nasm | `ucrtbase!_time64` | stops before mapping |
+| ninja, sqlite3 | fast-fail SIGSEGV (`0xC0000409`) | no mapping blocker reached |
+| python | app-local `vcruntime140.dll` DllMain fails, exit 66 | stops before mapping |
+| xz | `ucrtbase!setlocale` | stops before mapping |
+| zstd | `msvcrt!_beginthreadex` | stops before mapping |
+
+No eligible execution in this refresh exposes a remaining mapping blocker. This says nothing
+about mapping paths hidden behind the earlier blockers. Keep those runs and retry after the
+owning tasks repair them. No corpus case, fixture, argument vector or golden was changed.
+
 ## Task 15 — File sections specified (DONE, D170 for review; 2026-11-04)
 
 - `docs/m8b-implementation-tasks.md` is authoritative; this entry is a summary.

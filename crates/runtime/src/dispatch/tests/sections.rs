@@ -375,17 +375,21 @@ fn unmap_and_flush_statuses() {
     let h = t.section(0, PAGE_READWRITE, f);
     assert_eq!(t.map(h, 0, 0, PAGE_READWRITE), NtStatus::SUCCESS);
     let v = t.read(BASE);
-    // Flush: rounded, clamped to the view, the IO_STATUS_BLOCK filled.
+    // Server 2025 K1: base rounded, input size preserved, Information 0.
     t.mem.write(t.at(IOSB), &[0xFF; 16]).unwrap();
     assert_eq!(t.flush(v + 0x1234, 0x10), NtStatus::SUCCESS);
-    assert_eq!((t.read(BASE), t.read(SIZE)), (v + 0x1000, 0x1000));
+    assert_eq!((t.read(BASE), t.read(SIZE)), (v + 0x1000, 0x10));
     assert_eq!((t.read(IOSB) as u32, t.read(IOSB + 8)), (0, 0));
     assert_eq!(t.flush(v + 0x1234, 0), NtStatus::SUCCESS, "0: to the end of the view");
-    assert_eq!((t.read(BASE), t.read(SIZE)), (v + 0x1000, 0x4000));
+    assert_eq!((t.read(BASE), t.read(SIZE)), (v + 0x1000, 0));
     assert_eq!(t.flush(v, 0x10_0000), NtStatus::SUCCESS, "past the view: to its end");
-    assert_eq!((t.read(BASE), t.read(SIZE)), (v, 0x5000));
-    assert_eq!(t.flush(v, u64::MAX), NtStatus::SUCCESS, "an overflowing size: to its end");
-    assert_eq!(t.read(SIZE), 0x5000);
+    assert_eq!((t.read(BASE), t.read(SIZE)), (v, 0x10_0000));
+    // D170's unobserved mapped overflow rule remains pending D173.
+    assert_eq!(t.flush(v, u64::MAX), NtStatus::SUCCESS);
+    assert_eq!(t.read(SIZE), u64::MAX);
+    // K3: Server 2025's observed huge-size/private-memory error.
+    assert_eq!(t.flush(t.page, u64::MAX), NtStatus::INVALID_PARAMETER);
+    assert_eq!((t.read(IOSB) as u32, t.read(IOSB + 8)), (NtStatus::INVALID_PARAMETER.to_raw(), 0));
     // A copy-on-write view and a pagefile view have nothing to write.
     let p = t.section(0x1000, PAGE_READWRITE, Handle::NULL);
     assert_eq!(t.map(p, 0, 0, PAGE_WRITECOPY), NtStatus::SUCCESS);
@@ -395,7 +399,7 @@ fn unmap_and_flush_statuses() {
     assert_eq!(t.flush(t.page, 0), NtStatus::NOT_MAPPED_DATA, "private");
     assert_eq!(t.flush(0x3000_0000_0000, 0), NtStatus::NOT_MAPPED_DATA, "free");
     for out in [0, 0x1000, GUEST_END, u64::MAX] {
-        assert_eq!(t.flush(out, 0), NtStatus::INVALID_PARAMETER_2, "{out:#x}");
+        assert_eq!(t.flush(out, 0), NtStatus::INVALID_PARAMETER, "{out:#x}");
     }
     let c = RawCall::new(Sysno::NtFlushVirtualMemory, &[0, t.at(BASE), t.at(SIZE), t.at(IOSB)]);
     assert_eq!(t.status(c), NtStatus::INVALID_HANDLE);

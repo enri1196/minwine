@@ -50,6 +50,11 @@ ntdll! {
     fn NtFreeVirtualMemory(process: u64, base: u64, size: u64, kind: u32) -> u32;
     fn NtProtectVirtualMemory(process: u64, base: u64, size: u64, new: u32, old: u64) -> u32;
     fn NtQueryVirtualMemory(process: u64, address: u64, class: u32, info: u64, length: u64, ret: u64) -> u32;
+    fn NtCreateSection(handle: u64, access: u32, oa: u64, maximum: u64, protect: u32, attributes: u32, file: u64) -> u32;
+    fn NtOpenSection(handle: u64, access: u32, oa: u64) -> u32;
+    fn NtMapViewOfSection(section: u64, process: u64, base: u64, zero_bits: u64, commit: u64, offset: u64, size: u64, inherit: u32, allocation: u32, protect: u32) -> u32;
+    fn NtUnmapViewOfSection(process: u64, base: u64) -> u32;
+    fn NtFlushVirtualMemory(process: u64, base: u64, size: u64, iosb: u64) -> u32;
     fn NtQueryFullAttributesFile(oa: u64, info: u64) -> u32;
     fn NtQueryDirectoryFile(file: u64, event: u64, apc: u64, ctx: u64, iosb: u64, info: u64, length: u32, class: u32, single: u8, name: u64, restart: u8) -> u32;
     fn NtFlushBuffersFile(file: u64, iosb: u64) -> u32;

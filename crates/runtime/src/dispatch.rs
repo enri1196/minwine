@@ -725,14 +725,27 @@ impl<H: Host> Runtime<H> {
                 let plan = local::flush_plan(&self.lock_vm(), process, base, size);
                 let f = match plan {
                     Ok(f) => f,
-                    Err(s) => return status(s),
+                    // K2 (D174): Server 2025 publishes the failure in
+                    // the IO block, leaving base and size unchanged.
+                    Err(s) => {
+                        return reply(
+                            NtReply::Out { status: s, outputs: vec![Output::io_status(io_status, s, 0)] },
+                            mem,
+                        );
+                    }
                 };
                 // The data work runs outside every lock, counted as parked
                 // so process exit can proceed (D72, D95, D170).
                 if let Some((source, offset, len)) = &f.sync
                     && blocked(|| H::sync_view(source, *offset, *len)).is_err()
                 {
-                    return status(NtStatus::IN_PAGE_ERROR);
+                    return reply(
+                        NtReply::Out {
+                            status: NtStatus::IN_PAGE_ERROR,
+                            outputs: vec![Output::io_status(io_status, NtStatus::IN_PAGE_ERROR, 0)],
+                        },
+                        mem,
+                    );
                 }
                 let outputs = vec![
                     Output::u64(base_ptr, f.base),

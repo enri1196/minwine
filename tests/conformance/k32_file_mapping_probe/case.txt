@@ -1,0 +1,15 @@
+# Wine's output, not Windows output. D174: only the probe-observed subset
+# is eligible for a Wine golden; the executable also self-checks each value.
+# Checked against BOTH run-41885209361/normalised/windows-latest.txt and
+# windows-2022.txt: 2.w32_pagefile_nosize (59-60); 8.w32_section
+# NOACCESS/0 (631,655); 1.w32_offset file 0x1000 (20);
+# 2.w32_past_end offset 0x20000/size 0x2000 and size-zero q.* (50-51);
+# X.name_type create/open (824-825); 10.dos (766-780) for all twelve
+# status/error pairs. The kernels agree on every printed value here.
+# Wine 11.21 exited zero; every printed API value was checked against
+# both probes before recording (target/m8b/task17/golden-audit.txt).
+# expected/wine-version identifies the Wine version used (D172).
+# Excludes offset-past-end: Wine 11.21 returns 87, Windows 5. That
+# assertion is in k32_file_mapping with oracle = no (D49).
+exe = k32_file_mapping_probe.exe
+since = M8

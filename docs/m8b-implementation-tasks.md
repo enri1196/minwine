@@ -2358,7 +2358,7 @@ Remaining prerequisites/failures:
 Finished: 2026-11-04. Task 16 is [DONE], with the non-math gate accepted by the user.
 ```
 
-## Task 17 [TODO] — Implement Win32 file-mapping wrappers and guest conformance
+## Task 17 [PROGRESS] — Implement Win32 file-mapping wrappers and guest conformance
 
 **Dependencies:** Task 16. **Primary files:**
 `guest-dlls/kernelbase/src/memory.rs` or a focused mapping module,
@@ -2381,6 +2381,143 @@ successful API return or a changed in-process buffer.
 
 **Done when:** mapping conformance and the validation contract pass and the
 ledger has no remaining mapping blocker for an eligible run.
+
+```text
+Execution record
+Agent/session: Codex /root, Task 17 checkpoint (no delegated agents).
+Started: 2026-11-04, master at ee55437 ("Record the Windows file-mapping probe run and draft D173");
+  git status --short was empty. No branch, commit or push authorized or made.
+Decision: approved D170/D171; D172 oracle policy; D174 (new checkpoint/evidence boundaries).
+  D173 remains a draft. Only K1/K2/K3 have the user's separate Server 2025 selection.
+Changed files:
+- guest-dlls/kernelbase/src/mapping.rs (new eight wrappers), imports.rs (five ntdll imports),
+  lib.rs; sync.rs (four existing name/ANSI/inheritance helpers made pub(crate), no behavior change);
+  kernelbase/exports.def and kernel32/exports.def (eight exports and eight forwarders together).
+- crates/rtl/src/error.rs (11 missing mapping/I/O status translations, checked by the probe and the
+  focused Wine golden); crates/runtime/src/local.rs and dispatch.rs (K1 input size preserved,
+  K2 failure IO status, K3 generic parameter status); dispatch/tests/sections.rs (output checks).
+- tests/guest-progs/k32_file_mapping.c and k32_file_mapping_probe.c (new); their conformance cases;
+  k32_file_mapping_probe/expected/{stdout,stderr,exit,wine-version} (Wine-generated);
+  tests/guest-progs/ntdll_section_selfcheck.c (K1 expectation and provenance clarification).
+- api/scope.txt (D170 approved ordered rules), api/status.txt (eight new partial statuses and
+  meaningful case references; no existing status promoted), api/STATUS.md (api-status --write);
+  docs/decisions.md (D174), this record, docs/m8b-progress.md (checkpoint and corpus ledger).
+  No reference TSV, apiset input/table, syscall number or math module changed. IMPLEMENTED = 7.
+Exploration/tool limitation:
+- Used Codegraph context/search/explore/node/trace first; precise reads filled omitted details.
+  The actual deferred-tool catalog exposes only those five Codegraph tools. ToolSearch,
+  codegraph_impact, callers and callees are unavailable, so the requested impact call could not
+  be run. Available graph caller trails/trace and focused reads were used before shared edits.
+Implementation/evidence boundaries:
+- Wrappers call only ntdll, use existing event namespace and ANSI helpers, request D170's section
+  access, supply SEC_COMMIT by default, handle existing-name LastError, translate COPY for open,
+  retain D170's map translation, and implement unmap/flush. Host operations remain in sys.
+- Real guest effects: two separately created sections of the same file share writes; read-only
+  writes actually fault; COW stays out of other views and the reopened file; offset/size-zero
+  views alias the proper bytes; views survive file/section-handle closure; flush/close/readback
+  verifies shared and late writes; mapping/extension/flush preserve file position.
+- k32_file_mapping is oracle=no, prints every checked value and exits 0; includes K1 outputs
+  from Server 2025. K2/K3 have runtime unit checks. Server 2022's K1 size/Information and K2 IO
+  outputs and K3 numbered errors remain known differences; nothing asserts Windows 10 behavior.
+- Observed self-checks: probe groups 1/2, ordinary group 6 READ/WRITE/COPY translation, group 7
+  existing-name/COPY open, group 5 successful flush, X.unmap_inner, MEM_MAPPED/COMMIT/query fields,
+  COW AllocationProtect. The written COW page's Protect is deliberately not asserted as Windows':
+  Windows changes it to READWRITE; D170's known minwine WRITECOPY reporting difference remains.
+- D49 difference: Wine 11.21 gives error 87 for offset at/past the section end; both recorded
+  Windows kernels give 5 (2.w32_past_end). Only the oracle=no case checks that behavior.
+- The sole new golden is k32_file_mapping_probe, explicitly labeled Wine output in case.txt.
+  Before recording, wine-agreed-01.log exited 0 and golden-audit.txt checked every printed API
+  value against BOTH normalised Windows files: 2.w32_pagefile_nosize (59-60), 8.w32_section
+  NOACCESS/0 (631,655), file 1.w32_offset 0x1000 (20), 2.w32_past_end range/size-zero query
+  (50-51), X.name_type (824-825), and all 12 included 10.dos status/code pairs (766-780).
+  Recorded stdout matches the audited Wine run exactly; stderr and work tree empty; exit 0;
+  expected/wine-version is wine-11.21. No unobserved behavior has a golden.
+- UNOBSERVED Windows rules checked only as D170 self-checks: sharing/ReadFile coherence and
+  file readback, actual RO write fault, file position, extension, protection-specific file
+  access, name lifetime, occupied requested base, pseudo/wrong-type/stale section handles,
+  and free-memory unmap. No disk-full or direct NtOpenSection observation is claimed. No new
+  assertion uses the buggy 9.nt_unmap p2_free, image unmap, flush into an adjacent view,
+  NtProtectVirtualMemory statuses, or odd-parameter Windows behavior. Task 16's older D170
+  choice assertions remain contract checks, including rules the probe contradicts, not new
+  Windows conformance evidence.
+Commands, exit codes, and decisive output (target/m8b/task17/):
+- baseline-01.log: timeout 1800s cargo xtask conformance corpus-rg corpus-bat corpus-fd corpus-jq
+  corpus-gojq corpus-hexyl corpus-sqlite3 corpus-zstd corpus-xz corpus-lz4 corpus-curl corpus-7za
+  corpus-busybox corpus-lua54 corpus-b3sum corpus-nasm corpus-ninja corpus-glslang corpus-python:
+  exit 1, 2 ok (b3sum, hexyl), 17 failed. Captured before any runtime/DLL code changes.
+- The FINAL contract is contract-final-01.log through -16.log, in the following exact order:
+  timeout 600s cargo xtask guest-dlls: 0, "copied 8 DLLs".
+  timeout 120s cargo xtask check-guest-binaries: 0, "check-guest-binaries: ok".
+  timeout 600s cargo xtask guest-progs: 0, both new executables and all existing fixtures built.
+  timeout 1800s cargo xtask conformance: 0, 35 ok, 63 skipped (since M8); no failure.
+  timeout 300s cargo xtask conformance crt_hello crt_selfcheck crt_strings: 0, all three ok.
+  timeout 300s cargo xtask conformance --repeat 5 k32_file_mapping k32_file_mapping_probe
+    ntdll_section ntdll_section_selfcheck: 0, each "ok (5 runs)".
+  timeout 300s cargo fmt --all -- --check: 0.
+  timeout 1800s cargo clippy --workspace --all-targets --features crt/math-reference -- -D warnings: 0.
+  timeout 1800s cargo test --workspace: 0, 595 passed, 0 failed.
+  timeout 300s cargo xtask check-lints: 0, ok.
+  timeout 300s cargo xtask check-guest-unsafe: 0, ok.
+  timeout 300s cargo xtask check-nt-layer-deps: 0, ok.
+  timeout 300s cargo xtask apiset-table --check: 0, ok.
+  timeout 300s cargo xtask bench --check: 0, "benchmark manifest: ok (11 workloads ...)";
+    printf remains Deferred, no performance comparison claimed.
+  timeout 300s cargo xtask api-status --strict: 0, "api-status --strict: ok"; core tier
+    10703: 1470 tested, 506 implemented, 911 partial, 8 stub, 7808 missing.
+  The EXACT corpus command from baseline-01.log repeated as contract-final-16.log: 1,
+    the same 2 ok and 17 failed. No mapping blocker reached; no corpus mapping effect proved.
+- corpus-after-02/-03.log: timeout 300s cargo clippy --manifest-path guest-dlls/Cargo.toml
+  -p kernelbase --target x86_64-pc-windows-gnu -- -D warnings and the same command with
+  --target x86_64-unknown-linux-gnu: 0 each.
+- corpus-after-04.log: timeout 600s cargo test -p sys --lib mm:: -- --nocapture: 0, 9 passed;
+  file_views_share_one_page_cache and memfd_views_share_and_start_zeroed included.
+- focused-02.log: timeout 300s cargo test -p runtime --lib unmap_and_flush_statuses -- --nocapture:
+  0, 1 passed (also passed in the final workspace run after the last K3 refinement).
+- timeout 600s cargo xtask oracle k32_file_mapping_probe: 0, "oracle: wine-11.21",
+  "k32_file_mapping_probe: exit 0" (oracle.txt; outside sandbox for Wine's local socket).
+  First informal Wine run: 1 due only to offset-past-end 87 versus Windows 5; revised
+  probe-agreed subset: 0 (wine-research-01.log and wine-agreed-01.log, each exact command
+  recorded there). The original sandbox Wine attempt: 1, "wineserver: bind: Operation not
+  permitted"; reran with approved escalation, not a runtime/golden failure.
+- Initial focused-01.log: 1 (probe golden not yet recorded; older section fixture still
+  carried the pre-K1 assertion while guest-progs was running). After the sequential build,
+  focused-final-01.log: 0; final contract above verifies the rebuilt fixtures and recorded golden.
+- timeout 60s cargo xtask api-status --write: 0; generated STATUS.md only.
+- Scope audit: 62 retained/moved DLL/name combinations have D170's first-match targets
+  (scope-audit.txt), including all moved Nt/Zw variants already covered by later rules.
+- git diff --check: 0. Final math-path diff empty. No full cargo xtask ci pass is claimed:
+  the debug and release cargo test -p crt --features math-reference --test math_reference
+  -- --test-threads=1 steps were NOT RUN, as instructed for Task 17.
+Evidence directory: target/m8b/task17/; commands.jsonl records exact logged commands, exits,
+  durations and log paths. baseline-artifacts/ and after-artifacts/ retain raw corpus stdout,
+  stderr and work files; corpus-differences.txt reports all 19 byte-identical. Golden audit,
+  scope audit and oracle transcript are separate files there. No timeouts occurred.
+Remaining prerequisites/failures (Task 17 remains PROGRESS):
+- D173 is not approved. Completion needs decisions and implementation/tests for its NOACCESS
+  and map-access translation (1,23), exact section-size bound (3), flush categories/range
+  errors (12-15), open access rules (20), and the silent Win32 PAGE_EXECUTE create validation
+  and EXECUTE open translation. Current exports deliberately remain partial. Other affected
+  Task 16 amendments (access/wait/protect/free/modifiers) also need dispositions; passing the
+  old section self-check is not evidence that these Windows conflicts have been resolved.
+  Recommendation: approve the observed amendments; use D173's proposed visible unsupported
+  choices for modifiers/moved attributes/shared-to-COW rather than silently accepting them.
+- Fixed probe and Windows 10 build 19045 run pending. Recommendation: repair p2_free and
+  cover direct NtOpenSection, file access, extension/disk-full, NOACCESS rights and the other
+  unobserved cases before claiming Windows 10 compatibility. Do not substitute Wine goldens.
+- Corpus remains 2/19: the other 17 hit the same non-mapping blockers listed in the refreshed
+  progress ledger; none is eligible to demonstrate a mapping fix yet. Recommendation: keep
+  these blockers for their owning tasks, rerun them when they become eligible, and do not
+  weaken or exclude their approved runs. No reached mapping blocker remains in this run.
+- K2 flush error-category conformance still depends on D173; only its output-publication
+  mechanism is changed here. K3's private-size threshold is a minwine choice, not observed.
+Finished: 2026-11-04 (validated independent checkpoint; task continues pending the above).
+Follow-up, 2026-11-04: the user approved D174 and deferred the Windows 10 run while
+  arranging a solution. D173 remains unapproved. The corrected/expanded Windows probe has
+  not been implemented; the existing file-mapping-probe workflow still builds the original
+  tests/windows-probes/file_mapping/probe.c, including its recorded p2_free bug.
+Commit authorization, 2026-11-04: the user requested committing this validated checkpoint
+  so they can push it. This does not close Task 17 or approve D173; no push authorized.
+```
 
 ## Task 18 [TODO] — Complete the retained locale, classification, and time subset
 

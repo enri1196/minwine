@@ -1,6 +1,11 @@
 // level: ntdll-only
 // cflags: -ffreestanding -fno-builtin
 //
+// Task 17 checkpoint (D174): this preserves the approved D170 contract
+// pending D173. The recorded Windows probes contradict several rules
+// below; passing this older case is not Windows conformance evidence for
+// those rules. Only K1/K2/K3 have been separately selected by the user.
+//
 // M8b (D170): the section and view rules D170 chose where Windows'
 // documentation is silent or contradicts itself, and the statuses the
 // pinned Wine does not give, checked by the program itself (D49): offsets
@@ -146,7 +151,9 @@ static void protections(void) {
     io.Status = -1;
     io.Information = 7;
     expect_status("flush past the view", NtFlushVirtualMemory(CURRENT_PROCESS, &b, &len, &io), 0);
-    expect("  clamped to the view", b == (char *)shared + 0x1000 && len == 0x2000);
+    // D174 K1: the user selected Server 2025 outputs. The clamped data
+    // range itself remains D170's rule pending D173's approval.
+    expect("  rounded base and original size (Server 2025)", b == (char *)shared + 0x1000 && len == 0x100000);
     // Wine leaves the IO_STATUS_BLOCK alone; Windows fills it.
     expect("  IO_STATUS_BLOCK filled", io.Status == 0 && io.Information == 0);
     void *priv = 0;

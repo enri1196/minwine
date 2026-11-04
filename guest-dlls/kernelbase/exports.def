@@ -34,6 +34,8 @@ CreateEventExW
 CreateEventW
 CreateFile2
 CreateFileA
+CreateFileMappingA
+CreateFileMappingW
 CreateFileW
 CreateMutexA
 CreateMutexExA
@@ -91,6 +93,7 @@ FlsSetValue
 FlushConsoleInputBuffer
 FlushFileBuffers
 FlushInstructionCache
+FlushViewOfFile
 FormatMessageA
 FormatMessageW
 FreeConsole
@@ -315,6 +318,8 @@ LocalUnlock
 LocateXStateFeature
 LockFile
 LockFileEx
+MapViewOfFile
+MapViewOfFileEx
 MoveFileA
 MoveFileExA
 MoveFileExW
@@ -327,6 +332,8 @@ NeedCurrentDirectoryForExePathA
 NeedCurrentDirectoryForExePathW
 OpenEventA
 OpenEventW
+OpenFileMappingA
+OpenFileMappingW
 OpenMutexA
 OpenMutexW
 OpenSemaphoreA
@@ -454,6 +461,7 @@ TzSpecificLocalTimeToSystemTimeEx
 UnhandledExceptionFilter
 UnlockFile
 UnlockFileEx
+UnmapViewOfFile
 UnregisterWait
 UnregisterWaitEx
 VerifyConsoleIoHandle

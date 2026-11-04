@@ -33,6 +33,7 @@ pub mod file;
 pub mod fileops;
 pub mod find;
 mod imports;
+pub mod mapping;
 pub mod memory;
 pub mod module;
 pub mod pool;

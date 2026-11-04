@@ -68,6 +68,8 @@ plan ntdll.dll Rtl*Oem*|RtlUnicodeToOemN|RtlUpcaseUnicodeToOemN               M8
 plan ntdll.dll NtCancelIoFileEx|ZwCancelIoFileEx                                M8
 plan ntdll.dll NtCancelIoFile|ZwCancelIoFile|NtCancelSynchronousIoFile|ZwCancelSynchronousIoFile|NtDeviceIoControlFile|ZwDeviceIoControlFile|NtFsControlFile|ZwFsControlFile|NtNotifyChangeDirectoryFile|ZwNotifyChangeDirectoryFile   later
 plan ntdll.dll NtQueryEaFile|ZwQueryEaFile|NtSetEaFile|ZwSetEaFile|NtCreateNamedPipeFile|ZwCreateNamedPipeFile|NtCreateMailslotFile|ZwCreateMailslotFile|Nt*Profile|Zw*Profile   later
+# D170 approved scope: retained data section calls (Task 17).
+plan ntdll.dll NtCreateSection|ZwCreateSection|NtOpenSection|ZwOpenSection|NtMapViewOfSection|ZwMapViewOfSection|NtUnmapViewOfSection|ZwUnmapViewOfSection|NtFlushVirtualMemory|ZwFlushVirtualMemory   M8
 plan ntdll.dll NtReadVirtualMemory|ZwReadVirtualMemory|NtWriteVirtualMemory|ZwWriteVirtualMemory|NtFlushVirtualMemory|ZwFlushVirtualMemory|NtSetInformationVirtualMemory|ZwSetInformationVirtualMemory   later
 plan ntdll.dll RtlConvertSidToUnicodeString|RtlLengthSidAsUnicodeString|RtlCopyMemoryNonTemporal|RtlFillMemoryNonTemporal|RtlCopyMemoryStreamTo|RtlFindUnicodeSubstring|RtlMultiAppendUnicodeStringBuffer|Rtl*codeUnicodeString   later
 plan ntdll.dll RtlCompactHeap|RtlCreateTagHeap|RtlDetectHeapLeaks|RtlEnumProcessHeaps|RtlExtendHeap|RtlFlushHeaps|RtlGetUserInfoHeap|RtlHeapTrkInitialize|RtlMultipleAllocateHeap|RtlMultipleFreeHeap|RtlProtectHeap|RtlQueryProcessHeapInformation|RtlQueryTagHeap|RtlSetUser*Heap|RtlUsageHeap|RtlValidateProcessHeaps|RtlWalkHeap|RtlZeroHeap   later
@@ -250,6 +252,9 @@ plan kernel*.dll *Wow64*                                                    wont
 # mappings go to M8 (with sections and resources), the rest of these
 # families to later, and console-host internals, transactions, overlapped
 # scatter/gather, firmware and private copy helpers are won't-fix.
+# D170 approved subset and moves; first match wins.
+plan kernel*.dll CreateFileMappingA|CreateFileMappingW|OpenFileMappingA|OpenFileMappingW|MapViewOfFile|MapViewOfFileEx|UnmapViewOfFile|FlushViewOfFile   M8
+plan kernel*.dll CreateFileMappingNumaA|CreateFileMappingNumaW|CreateFileMappingFromApp|CreateFileMapping2|MapViewOfFileExNuma|MapViewOfFileFromApp|MapViewOfFile2|MapViewOfFile3|MapViewOfFileNuma2|UnmapViewOfFileEx|UnmapViewOfFile2|OpenFileMappingFromApp   later
 plan kernel*.dll CreateFileMapping*|OpenFileMapping*|MapViewOfFile*|UnmapViewOfFile*|FlushViewOfFile|GetFileMUIInfo|GetFileMUIPath|LocaleNameToLCID   M8
 plan kernel*.dll *Transacted*|ReadFileScatter|WriteFileGather|SetFileIoOverlappedRange|*Firmware*|IsUserCetAvailableInEnvironment|PrivCopyFileExW|PrivMoveFileIdentityW|AppPolicy*|Base*|*IoRing*|*Termsrv*|*VDM*   wontfix
 plan kernel*.dll ConsoleIMERoutine|ConsoleMenuControl|DuplicateConsoleHandle|GetConsoleCharType|*ConsoleCursorMode|*ConsoleFont*|GetNumberOfConsoleFonts|*ConsoleHardwareState|*ConsoleNlsMode|*ConsoleInputExeName*   wontfix

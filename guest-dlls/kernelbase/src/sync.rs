@@ -111,14 +111,14 @@ impl ObjectName {
 }
 
 /// `bInheritHandle` of a `SECURITY_ATTRIBUTES`, as object attributes.
-fn inherit(sa: u64) -> u32 {
+pub(crate) fn inherit(sa: u64) -> u32 {
     if sa != 0 && ptr::read_u32(sa + 16) != 0 { OBJ_INHERIT } else { 0 }
 }
 
 /// Create or open a named object (`create` gets the object attributes):
 /// the handle, with the last error `ERROR_ALREADY_EXISTS` if the name
 /// existed, or NULL with the error set.
-fn create_named(name: u64, attributes: u32, create: impl FnOnce(u64, u64) -> u32) -> u64 {
+pub(crate) fn create_named(name: u64, attributes: u32, create: impl FnOnce(u64, u64) -> u32) -> u64 {
     let mut n = match ObjectName::new(name) {
         Ok(n) => n,
         Err(e) => {
@@ -153,7 +153,7 @@ fn create_named(name: u64, attributes: u32, create: impl FnOnce(u64, u64) -> u32
 }
 
 /// Open a named object.
-fn open_named(name: u64, inherit_handle: u32, open: impl FnOnce(u64, u64) -> u32) -> u64 {
+pub(crate) fn open_named(name: u64, inherit_handle: u32, open: impl FnOnce(u64, u64) -> u32) -> u64 {
     if name == 0 {
         base::set_error(err::INVALID_PARAMETER);
         return 0;
@@ -182,7 +182,7 @@ fn open_named(name: u64, inherit_handle: u32, open: impl FnOnce(u64, u64) -> u32
 
 /// Run `f` on the UTF-16 copy of the ANSI name at `name` (NULL stays
 /// NULL).
-fn with_wide(name: u64, f: impl FnOnce(u64) -> u64) -> u64 {
+pub(crate) fn with_wide(name: u64, f: impl FnOnce(u64) -> u64) -> u64 {
     match Wide::from_ansi(name) {
         Some(w) => f(w.ptr()),
         None => {

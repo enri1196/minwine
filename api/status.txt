@@ -163,7 +163,7 @@ ntdll.dll RtlLockHeap                                  tested   tests=conformanc
 ntdll.dll RtlMoveMemory                                tested   tests=conformance:ntdll_rtl
 ntdll.dll RtlMultiByteToUnicodeN                       tested   tests=conformance:ntdll_rtl
 ntdll.dll RtlMultiByteToUnicodeSize                    tested   tests=conformance:ntdll_rtl
-ntdll.dll RtlNtStatusToDosError                        tested   tests=conformance:ntdll_rtl,rtl::error
+ntdll.dll RtlNtStatusToDosError                        tested   tests=conformance:ntdll_rtl,conformance:k32_file_mapping_probe,rtl::error
 ntdll.dll RtlNtStatusToDosErrorNoTeb                   tested   tests=conformance:ntdll_rtl,rtl::error
 ntdll.dll RtlPcToFileHeader                            tested   tests=conformance:ntdll_m4
 ntdll.dll RtlPrefixString                              tested   tests=conformance:ntdll_rtl
@@ -1919,3 +1919,13 @@ msvcp140.dll ?width@ios_base@std@@QEBA_JXZ                tested   tests=conform
 msvcp140.dll ?write@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@PEBD_J@Z partial  tests=conformance:msvcp140_abi   # a C++ exception from a stream buffer is not caught here (badbit is not set; D169)
 msvcp140.dll ?xsgetn@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA_JPEAD_J@Z tested   tests=conformance:msvcp140_abi
 msvcp140.dll ?xsputn@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA_JPEBD_J@Z tested   tests=conformance:msvcp140_abi
+
+# D170/D174 Task 17 checkpoint; D173 amendments remain pending.
+kernelbase.dll CreateFileMappingA partial tests=conformance:k32_file_mapping # D170 subset; D173 conflicts pending approval
+kernelbase.dll CreateFileMappingW partial tests=conformance:k32_file_mapping,conformance:k32_file_mapping_probe # D170 subset; D173 conflicts pending approval
+kernelbase.dll OpenFileMappingA partial tests=conformance:k32_file_mapping # D170 subset; D173 conflicts pending approval
+kernelbase.dll OpenFileMappingW partial tests=conformance:k32_file_mapping,conformance:k32_file_mapping_probe # D170 subset; D173 conflicts pending approval
+kernelbase.dll MapViewOfFile partial tests=conformance:k32_file_mapping,conformance:k32_file_mapping_probe # D170 subset; D173 conflicts pending approval
+kernelbase.dll MapViewOfFileEx partial tests=conformance:k32_file_mapping # D170 subset; D173 conflicts pending approval
+kernelbase.dll UnmapViewOfFile partial tests=conformance:k32_file_mapping,conformance:k32_file_mapping_probe # D170 subset; D173 conflicts pending approval
+kernelbase.dll FlushViewOfFile partial tests=conformance:k32_file_mapping # D170 subset; D173 conflicts pending approval

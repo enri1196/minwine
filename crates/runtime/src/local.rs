@@ -360,8 +360,10 @@ pub struct Flush<S> {
 /// size up to a page; 0, or a range past the view, means to its end.
 pub fn flush_plan<H: Host>(vm: &Vm<H>, process: Handle, base: u64, size: u64) -> Result<Flush<H::Source>, NtStatus> {
     current(process)?;
+    // D174: the user selected Server 2025's K3 status. Other flush
+    // category/range amendments in D173 remain pending approval.
     if !(GUEST_START..GUEST_END).contains(&base) {
-        return Err(NtStatus::INVALID_PARAMETER_2);
+        return Err(NtStatus::INVALID_PARAMETER);
     }
     let start = base & !(PAGE_SIZE - 1);
     let (rb, rs, kind) = vm.region_at(start).ok_or(NtStatus::NOT_MAPPED_DATA)?;
@@ -380,9 +382,15 @@ pub fn flush_plan<H: Host>(vm: &Vm<H>, process: Handle, base: u64, size: u64) ->
         }
         // Images are copy-on-write: nothing to write.
         MemType::Image => None,
-        MemType::Private => return Err(NtStatus::NOT_MAPPED_DATA),
+        MemType::Private => {
+            // K3 probes an overflowing size on private memory. Keep
+            // D170's mapped-range rule until D173 items 12-15 are approved.
+            return Err(if size > GUEST_END { NtStatus::INVALID_PARAMETER } else { NtStatus::NOT_MAPPED_DATA });
+        }
     };
-    Ok(Flush { base: start, size: end - start, sync })
+    // K1: 2025 preserves the caller's size; the data range above still
+    // rounds to pages and handles zero as D170 specifies.
+    Ok(Flush { base: start, size, sync })
 }
 
 fn query<H: Host>(vm: &Vm<H>, address: u64, class: u32, buffer: u64, length: u64) -> Result<Vec<u8>, NtStatus> {

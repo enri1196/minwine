@@ -2,7 +2,8 @@
 //!
 //! The mapping is Windows' for the statuses this project returns, plus
 //! the common ones programs test for; every entry is compared with the
-//! oracle by the `ntdll_rtl` conformance case. Customer statuses (bit 29)
+//! oracle by `ntdll_rtl` and `k32_file_mapping_probe` (the latter also
+//! checked against the recorded Windows probe, D174). Customer statuses (bit 29)
 //! come back unchanged, and statuses not in the table give
 //! `ERROR_MR_MID_NOT_FOUND`, as on Windows.
 
@@ -26,6 +27,7 @@ const TABLE: &[(u32, u32)] = &[
     (0xC000_0003, 87),          // INVALID_INFO_CLASS -> ERROR_INVALID_PARAMETER
     (0xC000_0004, 24),          // INFO_LENGTH_MISMATCH -> ERROR_BAD_LENGTH
     (0xC000_0005, 998),         // ACCESS_VIOLATION -> ERROR_NOACCESS
+    (0xC000_0006, 999),         // IN_PAGE_ERROR -> ERROR_SWAPERROR
     (0xC000_0008, 6),           // INVALID_HANDLE
     (0xC000_000B, 87),          // INVALID_CID
     (0xC000_000D, 87),          // INVALID_PARAMETER
@@ -39,6 +41,8 @@ const TABLE: &[(u32, u32)] = &[
     (0xC000_001A, 87),          // UNABLE_TO_FREE_VM
     (0xC000_001B, 87),          // UNABLE_TO_DELETE_SECTION
     (0xC000_001D, 0xC000_001D), // ILLEGAL_INSTRUCTION: unchanged
+    (0xC000_001F, 5),           // INVALID_VIEW_SIZE -> ERROR_ACCESS_DENIED
+    (0xC000_0020, 193),         // INVALID_FILE_FOR_SECTION -> ERROR_BAD_EXE_FORMAT
     (0xC000_0022, 5),           // ACCESS_DENIED
     (0xC000_0023, 122),         // BUFFER_TOO_SMALL -> ERROR_INSUFFICIENT_BUFFER
     (0xC000_0024, 6),           // OBJECT_TYPE_MISMATCH -> ERROR_INVALID_HANDLE
@@ -50,12 +54,14 @@ const TABLE: &[(u32, u32)] = &[
     (0xC000_0039, 161),         // OBJECT_PATH_INVALID -> ERROR_BAD_PATHNAME
     (0xC000_003A, 3),           // OBJECT_PATH_NOT_FOUND -> ERROR_PATH_NOT_FOUND
     (0xC000_003B, 161),         // OBJECT_PATH_SYNTAX_BAD -> ERROR_BAD_PATHNAME
+    (0xC000_0040, 8),           // SECTION_TOO_BIG -> ERROR_NOT_ENOUGH_MEMORY
     (0xC000_0043, 32),          // SHARING_VIOLATION
     (0xC000_0045, 87),          // INVALID_PAGE_PROTECTION -> ERROR_INVALID_PARAMETER
     (0xC000_0046, 288),         // MUTANT_NOT_OWNED -> ERROR_NOT_OWNER
     (0xC000_0047, 298),         // SEMAPHORE_LIMIT_EXCEEDED -> ERROR_TOO_MANY_POSTS
     (0xC000_004A, 156),         // SUSPEND_COUNT_EXCEEDED -> ERROR_SIGNAL_REFUSED
     (0xC000_004B, 5),           // THREAD_IS_TERMINATING -> ERROR_ACCESS_DENIED
+    (0xC000_004E, 87),          // SECTION_PROTECTION -> ERROR_INVALID_PARAMETER
     (0xC000_0054, 33),          // FILE_LOCK_CONFLICT -> ERROR_LOCK_VIOLATION
     (0xC000_0055, 33),          // LOCK_NOT_GRANTED -> ERROR_LOCK_VIOLATION
     (0xC000_0056, 5),           // DELETE_PENDING -> ERROR_ACCESS_DENIED
@@ -65,6 +71,7 @@ const TABLE: &[(u32, u32)] = &[
     (0xC000_007B, 193),         // INVALID_IMAGE_FORMAT -> ERROR_BAD_EXE_FORMAT
     (0xC000_007E, 158),         // RANGE_NOT_LOCKED -> ERROR_NOT_LOCKED
     (0xC000_007F, 112),         // DISK_FULL
+    (0xC000_0088, 487),         // NOT_MAPPED_DATA -> ERROR_INVALID_ADDRESS
     (0xC000_0094, 0xC000_0094), // INTEGER_DIVIDE_BY_ZERO: unchanged
     (0xC000_009A, 1450),        // INSUFFICIENT_RESOURCES -> ERROR_NO_SYSTEM_RESOURCES
     (0xC000_009F, 487),         // FREE_VM_NOT_AT_BASE -> ERROR_INVALID_ADDRESS
@@ -92,6 +99,8 @@ const TABLE: &[(u32, u32)] = &[
     (0xC000_0103, 267),  // NOT_A_DIRECTORY -> ERROR_DIRECTORY
     (0xC000_0106, 206),  // NAME_TOO_LONG -> ERROR_FILENAME_EXCED_RANGE
     (0xC000_010A, 5),    // PROCESS_IS_TERMINATING -> ERROR_ACCESS_DENIED
+    (0xC000_011E, 1006), // MAPPED_FILE_SIZE_ZERO -> ERROR_FILE_INVALID
+    (0xC000_011F, 4),    // TOO_MANY_OPENED_FILES
     (0xC000_0120, 995),  // CANCELLED -> ERROR_OPERATION_ABORTED
     (0xC000_0121, 5),    // CANNOT_DELETE -> ERROR_ACCESS_DENIED
     (0xC000_0123, 5),    // FILE_DELETED -> ERROR_ACCESS_DENIED
@@ -102,10 +111,13 @@ const TABLE: &[(u32, u32)] = &[
     (0xC000_0141, 59),   // INVALID_ADDRESS -> ERROR_UNEXP_NET_ERR
     (0xC000_0142, 1114), // DLL_INIT_FAILED
     (0xC000_014B, 109),  // PIPE_BROKEN -> ERROR_BROKEN_PIPE
+    (0xC000_0185, 1117), // IO_DEVICE_ERROR
     (0xC000_0191, 587),  // MUTANT_LIMIT_EXCEEDED -> ERROR_MUTANT_LIMIT_EXCEEDED
     (0xC000_01A1, 307),  // INVALID_LOCK_RANGE
+    (0xC000_0220, 1132), // MAPPED_ALIGNMENT
     (0xC000_0225, 1168), // NOT_FOUND
     (0xC000_0235, 6),    // HANDLE_NOT_CLOSABLE -> ERROR_INVALID_HANDLE
+    (0xC000_0243, 1224), // USER_MAPPED_FILE
     (0xC000_0264, 288),  // RESOURCE_NOT_OWNED -> ERROR_NOT_OWNER
 ];
 
