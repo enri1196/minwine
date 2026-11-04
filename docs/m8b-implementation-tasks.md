@@ -2261,7 +2261,7 @@ Finished: 2026-11-04. Task 15 is [DONE]: D170 records the ownership (sys Backing
   the test table, with no unresolved host-mapping or lifetime choice.
 ```
 
-## Task 16 [PROGRESS] — Implement NT sections and runtime view management
+## Task 16 [DONE] — Implement NT sections and runtime view management
 
 **Dependencies:** Task 15. **Primary files:** `crates/nt-types`,
 `crates/nt-abi`, `crates/nt-layer/src/handles.rs` and object handlers,
@@ -2347,14 +2347,15 @@ Commands, exit codes, and decisive output (evidence target/m8b/task16/contract-2
   pass is claimed. The 2026-11-04 math waiver covered only Task 14's checkpoint.
 Evidence directory: target/m8b/task16/contract-20261104-175110/ (one log per command, summary.txt).
 Remaining prerequisites/failures:
-- The validation contract's cargo xtask ci is complete except its math_reference steps, which are not run.
-  The user decides whether the non-math gate above stands for this task (as for Tasks 12 and 14) or the
-  math steps must run; until then Task 16 stays [PROGRESS]. Task 16 changes no math module.
-- No oracle goldens: the pinned wine-11.20 is not installed. ntdll_section checks its own printed values
-  (oracle = no) and can take goldens unchanged once the pinned Wine is available.
+- The math_reference steps of cargo xtask ci were not run. On the user's instruction of 2026-11-04 ("close
+  and commit"), the non-math gate stands for this task, as for Task 14. Task 16 changes no math module.
+- The oracle now follows the installed Wine (D172, committed after this record's validation). The full
+  conformance run after that change gave 35 ok, exit 0.
+- ntdll_section keeps `oracle = no` (its case note). Its goldens were recorded under wine-11.21 by
+  `cargo xtask oracle`, but the user has not decided whether to drop the flag. Its self-check stays `oracle = no`.
 - D170's Windows checks (question 2) stay open; nothing here was observed on Windows.
-- D171 awaits the user's review.
-Finished: 2026-11-04 (session end; task left [PROGRESS]).
+- D171 is approved by the user (2026-11-04).
+Finished: 2026-11-04. Task 16 is [DONE], with the non-math gate accepted by the user.
 ```
 
 ## Task 17 [TODO] — Implement Win32 file-mapping wrappers and guest conformance
