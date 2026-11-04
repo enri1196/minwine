@@ -15,6 +15,19 @@ unsafe extern "system" {
     fn minwine_execute_handler_for_exception(record: u64, frame: u64, context: u64, dc: u64, handler: u64) -> u32;
     fn minwine_execute_handler_for_unwind(record: u64, frame: u64, context: u64, dc: u64, handler: u64) -> u32;
     fn minwine_copy_mapped_done();
+    fn minwine_consolidate(target: *const Context, record: u64, callback: u64) -> u64;
+}
+
+/// Call a `STATUS_UNWIND_CONSOLIDATE` callback in a frame whose unwind
+/// information restores `target` (except.rs, D168); returns where to
+/// continue.
+pub fn consolidate(target: &Context, record: u64, callback: u64) -> u64 {
+    // SAFETY: `minwine_consolidate` copies the CONTEXT at a 16-byte
+    // aligned address and calls `callback(record)` with the Win64
+    // convention, restoring every register it changes. The callback is
+    // guest code named by the record, called under the guest-pointer
+    // contract, as Windows' RtlRestoreContext does.
+    unsafe { minwine_consolidate(target, record, callback) }
 }
 
 /// Where `RtlCopyMappedMemory` returns its status (except.rs).

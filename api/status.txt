@@ -1199,17 +1199,35 @@ ucrtbase.dll wcstoll                                  implemented
 ucrtbase.dll wcstoul                                  implemented
 ucrtbase.dll wcstoull                                 implemented
 
-# M8b Task 12 (D103, D164): our vcruntime140.dll, the memory functions and C
-# SEH only. memcpy, memmove, memset and memcmp are guest-common's assembly
-# (exports.def aliases, D103); memchr is a byte loop. __C_specific_handler
-# is a forwarder to ntdll's and takes its status. The C++ exception exports
-# (Tasks 13 and 14) and the string functions are missing and bind to the
-# loader's fail-closed thunk. Both cases are self-checks (D49).
+# M8b Tasks 12 and 14 (D103, D164, D165, D168): our vcruntime140.dll.
+# memcpy, memmove, memset and memcmp are guest-common's assembly
+# (exports.def aliases, D103); memchr is a byte loop. __C_specific_handler,
+# strchr and strstr are forwarders to ntdll's and ucrtbase's and take their
+# status. The C++ exception exports are over crates/crt's engine
+# (crt::cxxeh::tests); the cases are self-checks (D49) of clang-built FH3
+# programs. The MSVC-built FH3 and FH4 images from Windows also pass
+# (target/m8b/task14/, not committed: D167). Every other export of
+# Microsoft's DLL is missing and binds to the loader's fail-closed thunk.
+vcruntime140.dll _CxxThrowException                   partial  tests=conformance:cxxeh,conformance:cxxeh_xdll,conformance:cxxeh_term_unhandled,conformance:cxxeh_term_rethrow   # D165's record; ExceptionAddress is inside vcruntime140 (Windows' value not observed); WinRT and /clr ThrowInfo fast-fail
+vcruntime140.dll __CxxFrameHandler3                   partial  tests=conformance:cxxeh,conformance:cxxeh_xdll,conformance:cxxeh_term_unhandled,conformance:cxxeh_term_noexcept,conformance:cxxeh_term_dtor,conformance:cxxeh_term_copy,conformance:cxxeh_term_rethrow,crt::cxxeh::tests   # D165's subset: no /clr, WinRT or _set_se_translator; the catch object is copied after unwinding (Windows' order not observed); a collided unwind inside an unwind action is not recorded first (D168); bad tables fast-fail
+vcruntime140.dll __current_exception                  tested   tests=conformance:cxxeh_xdll   # the address of the thread's current exception record pointer (D168 block)
+vcruntime140.dll __current_exception_context          implemented   # the address of its context pointer; set from the dispatch context while a catch runs
+vcruntime140.dll __std_exception_copy                 partial  tests=conformance:cxxeh_xdll   # owned messages copied with ucrtbase malloc; an allocation failure leaves {NULL, false} (Windows' result not observed, D168)
+vcruntime140.dll __std_exception_destroy              tested   tests=conformance:cxxeh_xdll
+vcruntime140.dll __std_terminate                      tested   tests=conformance:cxxeh_term_noexcept   # ucrtbase's terminate(), which calls abort()
+vcruntime140.dll _purecall                            partial   # ends the process through ucrtbase's abort(); the exit status on Windows is not observed (D166, D168); no test
 vcruntime140.dll memchr                               tested   tests=conformance:vcruntime140_mem,conformance:vcruntime140_image   # the value converted to unsigned char; bytes read in order up to the first match
 vcruntime140.dll memcmp                               tested   tests=conformance:vcruntime140_mem,conformance:vcruntime140_image   # sign of the first differing unsigned char; only the sign is checked
 vcruntime140.dll memcpy                               tested   tests=conformance:vcruntime140_mem,conformance:vcruntime140_image   # guest-common's rep movsb; returns the destination; overlap is undefined and not tested
 vcruntime140.dll memmove                              tested   tests=conformance:vcruntime140_mem,conformance:vcruntime140_image   # guest-common's; overlapping copies in both directions; DF clear on return
 vcruntime140.dll memset                               tested   tests=conformance:vcruntime140_mem,conformance:vcruntime140_image   # guest-common's rep stosb; the value converted to unsigned char; returns the destination
+
+# M8b Task 14 (D165, D166, D168): our vcruntime140_1.dll, the FH4 frame
+# handler. No committed program uses FH4 yet: clang cannot emit it (D167),
+# and the MSVC-built image from Windows awaits the user's approval to be
+# committed. It passes under minwine (target/m8b/task14/), and the engine's
+# FH4 decoder has host tests.
+vcruntime140_1.dll __CxxFrameHandler4                 partial  tests=crt::cxxeh::tests   # D165's verified FH4 forms; isSeparated, BBT, RVA and two continuations fast-fail; no committed conformance case
 
 # M8b (D114): kernel32 gaps the corpus imports. Wine-divergent behaviour is
 # in the self-checking case m8b_selfcheck (D49). ReadFileEx and WriteFileEx

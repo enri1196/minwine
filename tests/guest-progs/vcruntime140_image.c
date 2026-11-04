@@ -1,7 +1,7 @@
 // level: kernel32-only
 // cflags: -ffreestanding -fno-builtin -fms-extensions -fasynchronous-unwind-tables
 //
-// M8b Task 12 (D164): our vcruntime140.dll as an image, minwine's ABI
+// M8b Tasks 12 and 14 (D164, D168): our vcruntime140.dll as an image, minwine's ABI
 // (docs/abi.md), checked by the program itself (D49). Microsoft's
 // vcruntime140.dll has another base and its own `__C_specific_handler`, so
 // this case is not meant to pass on Windows; vcruntime140_mem checks the
@@ -9,14 +9,15 @@
 // - Loaded with LoadLibrary while its preferred base 0x3FF8_0400_0000 is
 //   free, it is mapped there. Its headers: that ImageBase, a relocatable
 //   DLL (DYNAMIC_BASE, relocations not stripped, a base relocation
-//   directory), no import directory (D164: nothing to import yet).
-// - Its export directory names exactly __C_specific_handler, memchr,
-//   memcmp, memcpy, memmove and memset, in that order;
-//   __C_specific_handler is a forwarder to "ntdll.__C_specific_handler"
-//   and GetProcAddress returns ntdll's export; the others are code in an
+//   directory), imports from ntdll.dll and ucrtbase.dll only (D166).
+// - Its export directory names exactly the 16 names of `exports[]` below,
+//   in that order; __C_specific_handler is a forwarder to
+//   "ntdll.__C_specific_handler", strchr and strstr to ucrtbase's, and
+//   GetProcAddress returns those DLLs' exports; the others are code in an
 //   executable section. guest-common's other symbols (strlen, bcmp,
-//   ___chkstk_ms, rust_eh_personality, _Unwind_Resume) and the entry point
-//   are not exported.
+//   ___chkstk_ms, rust_eh_personality, _Unwind_Resume), the entry point,
+//   the internal assembly and the C++ names left out (D165) are not
+//   exported.
 // - FreeLibrary unloads it. With its preferred base reserved, LoadLibrary
 //   maps it elsewhere at a 64 KiB boundary: every DIR64 base relocation
 //   site holds an address inside the new mapping, the exports are inside
@@ -58,28 +59,49 @@ static IMAGE_SECTION_HEADER *section_of(u8 *base, DWORD rva) {
     return 0;
 }
 
-static const char *const names[6] = {"__C_specific_handler", "memchr", "memcmp", "memcpy", "memmove", "memset"};
+#define N_EXPORTS 16
+
+/// The exports in name order, with each forwarder's target.
+static const struct {
+    const char *name, *forward;
+} names[N_EXPORTS] = {
+    {"_CxxThrowException", 0},
+    {"__C_specific_handler", "ntdll.__C_specific_handler"},
+    {"__CxxFrameHandler3", 0},
+    {"__current_exception", 0},
+    {"__current_exception_context", 0},
+    {"__std_exception_copy", 0},
+    {"__std_exception_destroy", 0},
+    {"__std_terminate", 0},
+    {"_purecall", 0},
+    {"memchr", 0},
+    {"memcmp", 0},
+    {"memcpy", 0},
+    {"memmove", 0},
+    {"memset", 0},
+    {"strchr", "ucrtbase.strchr"},
+    {"strstr", "ucrtbase.strstr"},
+};
 
 static void exports(u8 *base) {
     IMAGE_NT_HEADERS64 *nt = headers(base);
     IMAGE_DATA_DIRECTORY *dir = &nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT];
     expect("an export directory", dir->VirtualAddress != 0 && dir->Size != 0);
     IMAGE_EXPORT_DIRECTORY *e = (IMAGE_EXPORT_DIRECTORY *)(base + dir->VirtualAddress);
-    expect("six named exports", e->NumberOfNames == 6 && e->NumberOfFunctions == 6);
+    expect("sixteen named exports", e->NumberOfNames == N_EXPORTS && e->NumberOfFunctions == N_EXPORTS);
     expect("the export directory names vcruntime140.dll", same((const char *)(base + e->Name), "vcruntime140.dll"));
-    if (e->NumberOfNames != 6)
+    if (e->NumberOfNames != N_EXPORTS)
         return;
     DWORD *name_rvas = (DWORD *)(base + e->AddressOfNames);
     WORD *ordinals = (WORD *)(base + e->AddressOfNameOrdinals);
     DWORD *functions = (DWORD *)(base + e->AddressOfFunctions);
-    for (int i = 0; i < 6; i++) {
+    for (int i = 0; i < N_EXPORTS; i++) {
         const char *n = (const char *)(base + name_rvas[i]);
-        expect(names[i], same(n, names[i]));
+        expect(names[i].name, same(n, names[i].name));
         DWORD rva = functions[ordinals[i]];
         int forwarder = rva >= dir->VirtualAddress && rva < dir->VirtualAddress + dir->Size;
-        if (i == 0) {
-            expect("__C_specific_handler is a forwarder", forwarder);
-            expect("  to ntdll.__C_specific_handler", forwarder && same((const char *)(base + rva), "ntdll.__C_specific_handler"));
+        if (names[i].forward) {
+            expect(n, forwarder && same((const char *)(base + rva), names[i].forward));
         } else {
             IMAGE_SECTION_HEADER *s = section_of(base, rva);
             expect(n, !forwarder && s && (s->Characteristics & IMAGE_SCN_MEM_EXECUTE));
@@ -89,8 +111,9 @@ static void exports(u8 *base) {
 
 static void not_exported(HMODULE h) {
     static const char *const internal[] = {"strlen", "bcmp", "___chkstk_ms", "rust_eh_personality", "_Unwind_Resume",
-                                           "DllMainCRTStartup", "memcpy_s", "strchr", "_CxxThrowException",
-                                           "__CxxFrameHandler3"};
+                                           "DllMainCRTStartup", "memcpy_s", "minwine_vcr_catch",
+                                           "minwine_vcr_guarded_call", "__CxxFrameHandler4", "__CxxFrameHandler",
+                                           "_set_se_translator", "__uncaught_exceptions", "wcschr"};
     for (int i = 0; i < (int)(sizeof internal / sizeof internal[0]); i++) {
         SetLastError(0);
         int absent = GetProcAddress(h, internal[i]) == 0 && GetLastError() == ERROR_PROC_NOT_FOUND;
@@ -135,6 +158,25 @@ static void forwarder_resolves(HMODULE h) {
     FARPROC ntdll = GetProcAddress(GetModuleHandleA("ntdll.dll"), "__C_specific_handler");
     expect("ntdll exports __C_specific_handler", ntdll != 0);
     expect("vcruntime140's __C_specific_handler is ntdll's", GetProcAddress(h, "__C_specific_handler") == ntdll);
+    HMODULE ucrt = GetModuleHandleA("ucrtbase.dll");
+    expect("ucrtbase loaded with it", ucrt != 0);
+    expect("vcruntime140's strchr is ucrtbase's", ucrt && GetProcAddress(h, "strchr") == GetProcAddress(ucrt, "strchr"));
+    expect("vcruntime140's strstr is ucrtbase's", ucrt && GetProcAddress(h, "strstr") == GetProcAddress(ucrt, "strstr"));
+}
+
+/// The import directory names exactly ntdll.dll and ucrtbase.dll (D166).
+static void imports_ok(u8 *base) {
+    IMAGE_DATA_DIRECTORY *d = &headers(base)->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+    expect("  an import directory", d->Size != 0);
+    if (!d->Size)
+        return;
+    IMAGE_IMPORT_DESCRIPTOR *i = (IMAGE_IMPORT_DESCRIPTOR *)(base + d->VirtualAddress);
+    int n = 0, known = 0;
+    for (; i->Name; i++, n++) {
+        const char *dll = (const char *)(base + i->Name);
+        known += same(dll, "ntdll.dll") || same(dll, "ucrtbase.dll");
+    }
+    expect("  imports from ntdll.dll and ucrtbase.dll only", n == 2 && known == 2);
 }
 
 static volatile DWORD seen_code;
@@ -227,7 +269,7 @@ void entry(void) {
     expect("  DYNAMIC_BASE", (nt->OptionalHeader.DllCharacteristics & IMAGE_DLLCHARACTERISTICS_DYNAMIC_BASE) != 0);
     expect("  a base relocation directory",
            nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_BASERELOC].Size != 0);
-    expect("  no import directory", nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].Size == 0);
+    imports_ok(base);
     exports(base);
     not_exported(h);
     forwarder_resolves(h);

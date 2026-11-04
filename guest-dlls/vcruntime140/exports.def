@@ -1,17 +1,27 @@
-; Exports of our vcruntime140.dll (D103, D164). Source of truth for the
-; coverage report; every direct export needs an entry in api/status.txt.
-; M8b Task 12: the memory functions and the C SEH handler only. The C++
-; exception surface (__CxxFrameHandler3/4, _CxxThrowException,
-; __current_exception*) is Tasks 13 and 14; every other vcruntime140 import
-; of a program binds to the loader's fail-closed thunk.
+; Exports of our vcruntime140.dll (D103, D164, D165, D166, D168). Source of
+; truth for the coverage report; every direct export needs an entry in
+; api/status.txt. Every other vcruntime140 import of a program binds to the
+; loader's fail-closed thunk.
 ; `memcpy = memcpy` lines export guest-common's assembly functions (D11),
 ; which rustc does not export itself; memchr is src/memory.rs.
 LIBRARY vcruntime140.dll
 EXPORTS
 ; C SEH lives in ntdll, as kernel32's and ucrtbase's forwarders say (M7).
 __C_specific_handler = ntdll.__C_specific_handler
+; C++ exceptions (M8b Task 14): src/eh.rs and src/std.rs.
+_CxxThrowException
+__CxxFrameHandler3
+__current_exception
+__current_exception_context
+__std_exception_copy
+__std_exception_destroy
+__std_terminate
+_purecall
 memchr
 memcmp = memcmp
 memcpy = memcpy
 memmove = memmove
 memset = memset
+; vcruntime140 has its own copies on Windows; ours are ucrtbase's (D166).
+strchr = ucrtbase.strchr
+strstr = ucrtbase.strstr

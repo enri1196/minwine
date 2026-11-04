@@ -1,5 +1,30 @@
 # M8b progress
 
+## Task 14 — C++ exceptions built; msvcp140 not started (PROGRESS, D168; 2026-11-04)
+
+- `docs/m8b-implementation-tasks.md` is authoritative; this entry is a summary.
+- Built: the engine in `crates/crt/src/cxxeh/` (FH3, FH4, ThrowInfo, matching,
+  the frame algorithm, the catch-record chain; 17 host tests, hostile tables
+  included); ntdll's consolidation frame (`minwine_consolidate`, an rtl unit
+  test of its unwind codes); vcruntime140's `_CxxThrowException`,
+  `__CxxFrameHandler3`, thread state and `__std_*`/`_purecall` helpers, plus
+  `strchr`/`strstr` forwarders; the new `vcruntime140_1.dll`
+  (`__CxxFrameHandler4`, base `0x3FF8_0600_0000`).
+- Passing: the clang FH3 fixture (39 `yes`, the same bytes as Microsoft's
+  runtime prints), the MSVC-built FH3 and FH4 images from Windows (uncommitted,
+  the same output as on Windows), new cases `cxxeh`, `cxxeh_xdll`, five
+  `cxxeh_term_*` and `vcrt_search`, debug and release DLLs; the M7 SEH cases.
+  corpus-hexyl and corpus-b3sum (Rust, FH3) now pass; the table below predates
+  that.
+- Validation contract: every step exits 0 except the corpus step (the ledger's
+  blockers, unchanged); the two `math_reference` runs of `cargo xtask ci` were
+  not run (`target/m8b/task14/contract-20261104-080112/`).
+- corpus-python is unchanged: its own `vcruntime140.dll` still fails in DllMain
+  (shown to be the app-local copy). Without that copy it loads ours and stops
+  at `ucrtbase!setlocale`.
+- Not started: msvcp140.dll (96 names, D166) and the STL header fetch; so
+  corpus-glslang still fails with `msvcp140.dll` not found.
+
 ## Task 11 — Closed (DONE; D162–D163; session 2026-11-02, closing runs 2026-11-03)
 
 - Full `cargo xtask ci` passes (`target/m8b/task11/ci-full-20261103-073915/`,

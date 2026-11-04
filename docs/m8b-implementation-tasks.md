@@ -1907,7 +1907,7 @@ Finished: 2026-11-03. Task 13 is `[DONE]`. Every Done-when item holds:
 - the full MSVC chain with a user-approved disposition (D166, option A);
 - toolchain uncertainty resolved (D167).
 
-## Task 14 [TODO] — Implement FH3, FH4, throwing, and required MSVC support
+## Task 14 [PROGRESS] — Implement FH3, FH4, throwing, and required MSVC support
 
 **Dependencies:** Task 13. **Primary files:** `guest-dlls/vcruntime140/`,
 required new support DLL crates, pure logic in `crates/crt` where appropriate.
@@ -1936,6 +1936,147 @@ load our appropriate DLLs. Preserve API-set UCRT System32 behavior from D103.
 **Done when:** authentic FH3/FH4 cases, loader-search regressions, and the
 validation contract pass; the approved glslang run has no unresolved MSVC DLL
 or exception-support blocker. Remaining kernel/UCRT blockers stay in the ledger.
+
+Execution record
+Agent/session: Claude Code subagent, `master` at 3bf7d17 (clean tree at start; nothing committed or pushed).
+Started: 2026-11-04
+Decision: D168 (the consolidation frame, catch records keyed by the target frame, catch-funclet frames, the
+consolidation record, guarded calls, continuations, the thread block, one glue source, how the tests observe the end
+of a process; recorded for the user's review). D165 is implemented as written, with D168's choices.
+Changed files:
+- Engine: new `crates/crt/src/cxxeh/` (`mod.rs`, `fh3.rs`, `fh4.rs`, `throw.rs`, `frame.rs`, `chain.rs`, `tests.rs`);
+  `crates/crt/src/lib.rs`.
+- ntdll: `guest-dlls/ntdll/src/{except.rs,ptr.rs}` (`minwine_consolidate`; `RtlRestoreContext` calls the callback
+  through it); `crates/rtl/src/unwind/tests.rs` (its unwind codes).
+- vcruntime140: `guest-dlls/vcruntime140/{Cargo.toml,build.rs,exports.def}`, `src/lib.rs`, new
+  `src/{eh.rs,imports.rs,ptr.rs,state.rs,std.rs,throw.rs}`.
+- vcruntime140_1: new `guest-dlls/vcruntime140_1/` (`Cargo.toml`, `build.rs`, `exports.def`, `src/{lib.rs,imports.rs}`);
+  `guest-dlls/{Cargo.toml,Cargo.lock}`; `xtask/src/checks.rs` (`GUEST_DLLS`).
+- Fixtures and cases: new `tests/guest-progs/{cxxeh_xdll.cpp,cxxeh_lib.cpp,cxxeh_term.cpp,ucrtbase_signal.def,
+  vcrt_search.c,vcrt_marker.c}`; `tests/guest-progs/{vcruntime140_cxx.def,vcruntime140_image.c}`; new
+  `tests/conformance/{cxxeh,cxxeh_xdll,cxxeh_term_unhandled,cxxeh_term_noexcept,cxxeh_term_dtor,cxxeh_term_copy,
+  cxxeh_term_rethrow,vcrt_search}/case.txt`.
+- Bookkeeping: `api/{status.txt,scope.txt,STATUS.md}` (STATUS.md by `api-status --write`);
+  `docs/{abi.md,decisions.md,m8b-implementation-tasks.md,m8b-progress.md}`.
+What was built:
+- **The engine** (`crt::cxxeh`, safe `no_std`, no allocation): FH3 FuncInfo and maps, FH4 FuncInfo4 with compressed
+  integers and back distances, the ThrowInfo graph, catch matching (by address or name, by-reference-only, the
+  qualifier rule), the PMD adjustment, the catch-object plan, the per-frame search and unwind phases (funclet frames,
+  catch records, noexcept), the continuation check and the catch-record chain. Every RVA and code address is
+  checked against `SizeOfImage` and the executable sections; every count is bounded. 17 host tests over a mock image,
+  hostile FH3, FH4 and ThrowInfo tables included; the unsupported FH4 forms of D165 are errors.
+- **ntdll.** `minwine_consolidate` copies the target CONTEXT into its frame and calls the consolidation callback; its
+  unwind codes (`llvm-readobj --unwind`: 10 `SAVE_XMM128`, 8 `SAVE_NONVOL`, `ALLOC_LARGE` 1272, `PUSH_MACHFRAME`)
+  lead to the target context. `rtl::unwind::tests::the_consolidation_frame_unwinds_to_the_target_context` interprets
+  the same codes.
+- **vcruntime140.dll** now exports `_CxxThrowException`, `__CxxFrameHandler3`, `__current_exception`,
+  `__current_exception_context`, `__std_exception_copy`, `__std_exception_destroy`, `__std_terminate`, `_purecall`, and
+  `strchr`/`strstr` as forwarders to ucrtbase (16 names); it imports ntdll and ucrtbase only.
+- **vcruntime140_1.dll** (new, `0x3FF8_0600_0000`) exports exactly `__CxxFrameHandler4`; it imports ntdll's
+  `RtlUnwindEx`/`RtlPcToFileHeader` and vcruntime140's `__current_exception`/`__std_terminate`.
+- **Fixtures** (self-checks, D49, clang FH3 through the `// abi: msvc` path): `cxxeh_xdll` + `cxxeh_lib.dll` (a DLL's
+  exception caught by base in the program and destroyed once; the program's exception through a DLL frame with a
+  destructor; the DLL catching the program's type by name; a rethrow; `__current_exception` inside and outside a
+  catch; `__std_exception_copy`/`_destroy`; two threads); `cxxeh_term` (unhandled: the filter sees D165's record
+  before any destructor runs; terminate for a noexcept function, a throwing destructor during unwinding, a throwing
+  catch-object copy constructor, and `throw;` with no current exception, observed through `SIGABRT`);
+  `vcrt_search` (the search order below). `vcruntime140_image` now checks the 16-name export table, the
+  forwarders and the import directory (ntdll and ucrtbase only).
+- **Two fixture bugs found and fixed while writing them** (not runtime bugs): an unnamed by-value catch has no catch
+  object, so nothing is copied (the copy case names it); a direct call of a noexcept function lets clang drop the
+  surrounding try (the noexcept case calls through a pointer of a throwing type). D168 records both.
+Commands, exit codes, and decisive output:
+- **Baseline** (before any change): `minwine run --system32 target/guest/system32 target/guest-progs/cxxeh.exe`: exit 2,
+  `vcruntime140.dll!_CxxThrowException is not implemented`.
+- **Host tests.** `cargo test -p crt --lib cxxeh`: 0, 17 passed. `cargo test -p rtl --lib consolidation`: 0, 1 passed.
+- **The fixtures against Windows' output** (`target/m8b/task14/focused-20261104-074832/`):
+  - `cxxeh.exe` (clang FH3, `c63afcd3…`, unchanged): exit 0, stdout byte-identical to Microsoft's run of the same image
+    (`cxxeh_clang.exe.stdout.txt`), 39 `yes`;
+  - `cxxeh_fh3msvc.exe` (`9c53e6d0…`) and `cxxeh_fh4.exe` (`a8eb6c72…`), the Windows-built images from
+    `target/m8b/task13/windows-20261103-205414/msvc/` run from a scratch copy: each exit 0, stdout identical to Windows
+    (39 `yes`, 0 `no`), with debug DLLs (`msvc-images-debug.txt`) and release DLLs (`msvc-images-release.txt`).
+- **inspect.py** on the new fixtures (`inspect-*.txt`): `cxxeh`, `cxxeh_xdll`, `cxxeh_term`, `cxxeh_lib.dll`: each exit
+  0, `checks: ok (0 failures)`. Hashes in `fixtures.sha256`.
+- **Focused cases** (`focused-20261104-074832/`): `cargo xtask conformance cxxeh cxxeh_xdll cxxeh_term_unhandled
+  cxxeh_term_noexcept cxxeh_term_dtor cxxeh_term_copy cxxeh_term_rethrow`: 0, all `ok`; `--repeat 20`: 0, each
+  `ok (20 runs)`. The M7 cases (`k32_seh k32_veh k32_jmp k32_cxx k32_threadfault k32_context k32_dyntable
+  k32_failfast_{fastfail,raise,record} m7_selfcheck`) and `vcruntime140_mem`: all `ok`. `vcruntime140_image` first
+  failed (6 FAIL lines: the Task 12 export set and "no import directory"), as intended by the new surface; it was
+  updated and passes.
+- **Release DLLs.** `cargo xtask guest-dlls --release`: 0; `check-guest-binaries`: `ok`; the seven C++ cases,
+  `vcrt_search`, `vcruntime140_mem`, `vcruntime140_image`, `k32_seh`, `k32_cxx`, `k32_jmp`, `m7_selfcheck`: 0, all `ok`
+  (`conformance-release.txt`).
+- **Lints.** `cargo clippy --workspace --all-targets -- -D warnings`: 0. Guest clippy of `vcruntime140`,
+  `vcruntime140_1`, `ntdll`, `--target x86_64-unknown-linux-gnu` and `x86_64-pc-windows-gnu`: 0 each (after fixing two
+  `identity_op` findings in the tests and the Windows-only dead code on the host).
+- **The search order** (`python-applocal.txt`): corpus-python with our System32 and with a copy of System32 without
+  our `vcruntime140*.dll`: both exit 66 with `vcruntime140.dll: DllMain failed during process initialization` (the
+  recorded baseline), so the DLL failing is Python's own. With Python's two app-local copies removed from a scratch
+  copy of its prefix: exit 2, `ucrtbase.dll!setlocale is not implemented`: ours loaded and initialized. The new
+  case `vcrt_search` checks the rule in a committed program.
+- **The validation contract** (`target/m8b/task14/contract-20261104-080112/`, run sequentially, debug DLLs), exit codes
+  in `SUMMARY.txt`:
+  - `timeout 600s cargo xtask guest-dlls`: 0 (`copied 7 DLLs`); `timeout 120s cargo xtask check-guest-binaries`: 0
+    (`ok`); `timeout 600s cargo xtask guest-progs`: 0;
+  - `timeout 1800s cargo xtask conformance`: 0, 35 `ok` (the M8 cases skipped as before);
+  - `timeout 300s cargo xtask conformance crt_hello crt_selfcheck crt_strings`: 0, all `ok`;
+  - every non-corpus `since = M8` case by name (39 cases, the 8 new ones and every math, msvcrt and m8b case): 0, all
+    `ok`;
+  - every corpus case by name: 1. `corpus-hexyl` and `corpus-b3sum` now pass (both failed in the baseline table). The
+    other 17 fail with their recorded blockers; none changed: glslang `msvcp140.dll not found`, python the app-local
+    DllMain, bat and fd `combase.dll`, curl `normaliz.dll`, gojq and rg `bcryptprimitives.dll`, jq `rand_s`, lua54
+    `msvcrt!_time64`, lz4 `msvcrt!clock`, nasm `ucrtbase!_time64`, xz `setlocale`, zstd `_beginthreadex`, 7za and
+    busybox advapi32, ninja and sqlite3 the fast-fail SIGSEGV;
+  - `cargo fmt --all -- --check`: 0; `cargo clippy --workspace --all-targets --features crt/math-reference -- -D
+    warnings`: 0; `cargo test --workspace`: 0, 568 passed, 0 failed; `cargo xtask check-lints`, `check-guest-unsafe`,
+    `check-nt-layer-deps`, `bench --check`, `apiset-table --check`: 0 each;
+  - `cargo xtask api-status --strict`: 0, `ok`; core tier 1470 tested (+5), 506 implemented, 885 partial, 8 stub, 7834
+    missing; vcruntime140 15.5% (11 tested, 1 implemented, 4 partial, 55 missing);
+  - `cargo xtask api-status --corpus tests/corpus/bin` (imports only, not a criterion): 0; glslang 133 of 238
+    resolved (was 123), hexyl 96/96, b3sum 99/102.
+- **Not run:** `cargo xtask ci` as one command. Its steps were run individually above except the two
+  `math_reference` test runs (debug about 2 h 20 min, release about 35 min), which exercise the math exports this task
+  does not touch; clippy did compile with `--features crt/math-reference`. Whether this replaces the full gate is the
+  user's decision, as for Task 12.
+Evidence directory: `target/m8b/task14/focused-20261104-074832/` (focused runs, clippy, release, the MSVC images,
+inspect.py, the Python search-order runs, `api-status`), `target/m8b/task14/contract-20261104-080112/` (the
+contract, one file per step and `SUMMARY.txt`).
+Remaining prerequisites/failures (Task 14 stays `[PROGRESS]`):
+- **msvcp140.dll is not started.** D166 option A requires the 96 names with Microsoft STL's layouts; the pinned
+  `microsoft/STL` headers have not been fetched yet (D166 allows fetching them into a scratch directory outside the
+  repository). corpus-glslang still fails with `msvcp140.dll not found`, so the Done-when item "the approved glslang
+  run has no unresolved MSVC DLL or exception-support blocker" does not hold. This is the next session's work.
+- **Authentic FH4 and MSVC FH3 cases.** The Windows-built `cxxeh_fh4.exe` and `cxxeh_fh3msvc.exe` pass under minwine
+  but are not committed: D167 needs the user's approval to put them under `tests/guest-progs/msvc/` with their SHA-256.
+  Until then `__CxxFrameHandler4` stays `partial` with host tests only, and no committed case runs FH4.
+- **Windows-only behaviour still open** (D165, D168; none is asserted): the `ExceptionAddress` of a throw and the
+  record a rethrow raises; the catch-object copy order against unwinding; noexcept terminate order; the bad_alloc
+  compatibility rule; `_purecall`'s exit status (here ucrtbase's `abort`, exit 3); `__std_exception_copy` on
+  allocation failure (here `{NULL, false}`). A Windows run of `cxxeh_term.exe` and `cxxeh_xdll.exe` (with
+  `cxxeh_lib.dll`) against Microsoft's runtime would also confirm those fixtures' expectations; that needs the user's
+  Windows machine or the `cxx-fixtures` workflow.
+- **Fast fails are not self-checkable.** Bad metadata and an invalid continuation end the process with
+  `__fastfail(7)`, which runs no handler and no detach. The continuation rule is a host test; a guest case would need an
+  exit-code golden, and Wine is no oracle for it (D168).
+- **Not implemented** (D168): a collided unwind inside an unwind action does not record the state first.
+- **Shipping.** vcruntime140.dll and vcruntime140_1.dll are still not installed into a prefix (D164): only
+  `--system32` supplies them. The search order now has evidence (Python keeps its own; `vcrt_search`); whether to
+  install them is the user's decision.
+- **For the user's review:** D165 (still recorded for review) and D168. Whether the non-math gate replaces the full
+  `cargo xtask ci` for this checkpoint.
+- IMPLEMENTED stays 7. No `partial` status was promoted without a test; the new exports are `partial` where D165/D168
+  leave behaviour open.
+Finished: 2026-11-04 (this session; the task continues).
+
+Checkpoint decisions (2026-11-04, on the user's instruction to follow the review recommendations):
+- The Windows-built FH4 and MSVC FH3 images were already committed in `89bc6ec` under `tests/guest-progs/msvc/`.
+  The "not committed" note above is out of date. `SHA256SUMS` matches the files, each contains a single PE image, and
+  they embed no Microsoft runtime DLL.
+- D165 is approved by the user. D168 is accepted for the checkpoint. The Windows-only items stay open.
+- The vcruntime DLLs stay `--system32`-only. Prefix installation is deferred until the glslang run passes.
+- The math modules are unchanged in this checkpoint. The `math_reference` runs were skipped by that rule and are
+  recorded as skipped. The full `cargo xtask ci` must run before this task is marked `[DONE]`.
+- Next: msvcp140. It needs the pinned STL headers, which require the user's download approval before they are fetched.
 
 ## Task 15 [TODO] — Specify file sections and their integration with the VA manager
 

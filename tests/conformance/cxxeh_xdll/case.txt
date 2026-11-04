@@ -1,0 +1,10 @@
+# M8b Task 14 (D165, D168): C++ exceptions across a DLL boundary
+# (tests/guest-progs/cxxeh_xdll.cpp and cxxeh_lib.cpp, both clang FH3): a
+# DLL's exception caught by base in the program and destroyed once, the
+# program's exception through a DLL frame with a destructor, the DLL
+# catching the program's type by name, a rethrow; in two threads. Checked
+# by the program itself (D49); no goldens: it must exit 0.
+exe = cxxeh_xdll.exe
+files = cxxeh_lib.dll
+since = M8
+oracle = no

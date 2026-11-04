@@ -256,6 +256,67 @@ minwine_copy_mapped_done:
     ret
     .seh_endproc
 
+    // minwine_consolidate(const CONTEXT *target, EXCEPTION_RECORD *record,
+    // callback): RtlRestoreContext's call of a STATUS_UNWIND_CONSOLIDATE
+    // callback (D168). The target CONTEXT is copied to [rsp + 0x20] and a
+    // machine frame (its RIP and RSP) is written at [rsp + 0x4F8]. The
+    // unwind codes restore the target's callee-saved registers from the
+    // copy and RIP and RSP from the machine frame, so a walk from inside
+    // the callback (a catch block) reaches the target frame next. They do
+    // not describe the real return path: RBX keeps the entry RSP, and the
+    // callback preserves it (Win64). Returns the callback's RAX.
+    .globl minwine_consolidate
+    .def minwine_consolidate; .scl 2; .type 32; .endef
+    .p2align 4
+minwine_consolidate:
+    .seh_proc minwine_consolidate
+    push rbx
+    push rsi
+    push rdi
+    mov rbx, rsp
+    and rsp, -16
+    sub rsp, 0x28
+    .seh_pushframe
+    sub rsp, 0x4F8
+    .seh_stackalloc 0x4F8
+    .seh_savereg rbx, 0x20 + 0x90
+    .seh_savereg rbp, 0x20 + 0xA0
+    .seh_savereg rsi, 0x20 + 0xA8
+    .seh_savereg rdi, 0x20 + 0xB0
+    .seh_savereg r12, 0x20 + 0xD8
+    .seh_savereg r13, 0x20 + 0xE0
+    .seh_savereg r14, 0x20 + 0xE8
+    .seh_savereg r15, 0x20 + 0xF0
+    .seh_savexmm xmm6, 0x20 + 0x200
+    .seh_savexmm xmm7, 0x20 + 0x210
+    .seh_savexmm xmm8, 0x20 + 0x220
+    .seh_savexmm xmm9, 0x20 + 0x230
+    .seh_savexmm xmm10, 0x20 + 0x240
+    .seh_savexmm xmm11, 0x20 + 0x250
+    .seh_savexmm xmm12, 0x20 + 0x260
+    .seh_savexmm xmm13, 0x20 + 0x270
+    .seh_savexmm xmm14, 0x20 + 0x280
+    .seh_savexmm xmm15, 0x20 + 0x290
+    .seh_endprologue
+    mov r10, rdx
+    mov r11, r8
+    mov rsi, rcx
+    lea rdi, [rsp + 0x20]
+    mov ecx, 0x4D0 / 8
+    rep movsq
+    mov rax, [rsp + 0x20 + 0xF8]
+    mov [rsp + 0x4F8], rax
+    mov rax, [rsp + 0x20 + 0x98]
+    mov [rsp + 0x4F8 + 0x18], rax
+    mov rcx, r10
+    call r11
+    mov rsp, rbx
+    pop rdi
+    pop rsi
+    pop rbx
+    ret
+    .seh_endproc
+
     // rustc exports only Rust items: export these as guest-build exports
     // forwarders (D12).
     .section .drectve,"yni"
@@ -627,7 +688,9 @@ fn apply_jump_buffer(c: &mut Context, buf: u64) {
 /// `VOID RtlRestoreContext(PCONTEXT ContextRecord, PEXCEPTION_RECORD ExceptionRecord)`:
 /// continue at the context. A `STATUS_LONGJUMP` record takes the
 /// registers from its jump buffer; a `STATUS_UNWIND_CONSOLIDATE` record's
-/// callback returns where to continue.
+/// callback returns where to continue. The callback runs in
+/// `minwine_consolidate`'s frame, whose unwind information leads to the
+/// target context (D168).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlRestoreContext(context: u64, record: u64) -> ! {
     let mut c = ptr::read_context(context);
@@ -637,7 +700,9 @@ pub extern "system" fn RtlRestoreContext(context: u64, record: u64) -> ! {
         if code == NtStatus::LONGJUMP.to_raw() {
             apply_jump_buffer(&mut c, info);
         } else if code == NtStatus::UNWIND_CONSOLIDATE.to_raw() {
-            c.set_rip(ptr::call1(info, record));
+            // In a frame that unwinds to the target (D168), not directly.
+            let rip = ptr::consolidate(&c, record, info);
+            c.set_rip(rip);
         }
     }
     restore(&mut c)

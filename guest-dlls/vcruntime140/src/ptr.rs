@@ -1,0 +1,115 @@
+//! vcruntime140's assembly (D165, D168) and the calls into it: the guarded
+//! caller of copy constructors, destructors and unwind actions, the
+//! consolidation callback that runs a catch block, and `__fastfail`.
+
+#[cfg(windows)]
+use crate::eh;
+
+#[cfg(windows)]
+core::arch::global_asm!(
+    r#"
+    .text
+
+    // u64 minwine_vcr_guarded_call(f, a, b, c): f(a, b, c). The frame's
+    // handler terminates on a C++ exception leaving f (D165).
+    .globl minwine_vcr_guarded_call
+    .def minwine_vcr_guarded_call; .scl 2; .type 32; .endef
+    .p2align 4
+minwine_vcr_guarded_call:
+    .seh_proc minwine_vcr_guarded_call
+    .seh_handler {guard}, @except
+    sub rsp, 0x28
+    .seh_stackalloc 0x28
+    .seh_endprologue
+    mov rax, rcx
+    mov rcx, rdx
+    mov rdx, r8
+    mov r8, r9
+    call rax
+    nop
+    add rsp, 0x28
+    ret
+    .seh_endproc
+
+    // u64 minwine_vcr_catch(EXCEPTION_RECORD *consolidation): the
+    // STATUS_UNWIND_CONSOLIDATE callback (D168). Its frame holds the catch
+    // record at [rsp + 0x20] (64 bytes); the frame's handler sees an
+    // exception leave the catch block.
+    .globl minwine_vcr_catch
+    .def minwine_vcr_catch; .scl 2; .type 32; .endef
+    .p2align 4
+minwine_vcr_catch:
+    .seh_proc minwine_vcr_catch
+    .seh_handler {unwound}, @unwind
+    push rbx
+    .seh_pushreg rbx
+    sub rsp, 0x60
+    .seh_stackalloc 0x60
+    .seh_endprologue
+    mov rbx, rcx
+    lea rdx, [rsp + 0x20]
+    call {enter}
+    mov rdx, [rbx + 0x20 + 8 * 4]
+    xor ecx, ecx
+    call rax
+    mov rcx, rax
+    lea rdx, [rsp + 0x20]
+    mov r8, rbx
+    call {leave}
+    add rsp, 0x60
+    pop rbx
+    ret
+    .seh_endproc
+"#,
+    guard = sym eh::guard_handler,
+    unwound = sym eh::catch_unwind_handler,
+    enter = sym eh::catch_enter,
+    leave = sym eh::catch_leave,
+);
+
+#[cfg(windows)]
+unsafe extern "system" {
+    fn minwine_vcr_guarded_call(f: u64, a: u64, b: u64, c: u64) -> u64;
+    fn minwine_vcr_catch(record: u64) -> u64;
+}
+
+/// Call guest code `f(a, b, c)` in a frame that terminates the process if
+/// a C++ exception leaves it (D165).
+pub fn guarded_call(f: u64, a: u64, b: u64, c: u64) -> u64 {
+    #[cfg(windows)]
+    {
+        // SAFETY: the stub calls `f` with the Win64 convention and three
+        // arguments; `f` is a copy constructor, destructor or unwind action
+        // the program's checked tables name, called under the guest-pointer
+        // contract.
+        unsafe { minwine_vcr_guarded_call(f, a, b, c) }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (f, a, b, c);
+        fast_fail(FAST_FAIL_FATAL_APP_EXIT)
+    }
+}
+
+/// The address of the consolidation callback.
+pub fn catch_callback() -> u64 {
+    #[cfg(windows)]
+    {
+        minwine_vcr_catch as unsafe extern "system" fn(u64) -> u64 as usize as u64
+    }
+    #[cfg(not(windows))]
+    {
+        0
+    }
+}
+
+/// `FAST_FAIL_FATAL_APP_EXIT`.
+pub const FAST_FAIL_FATAL_APP_EXIT: u32 = 7;
+
+/// `__fastfail(code)`: `int 0x29`, which ends the process with
+/// `STATUS_STACK_BUFFER_OVERRUN` past every handler.
+pub fn fast_fail(code: u32) -> ! {
+    // SAFETY: `int 0x29` with the code in ECX is the fast-fail request; it
+    // does not return.
+    unsafe { core::arch::asm!("int 0x29", in("ecx") code, options(noreturn, nomem, nostack)) }
+}

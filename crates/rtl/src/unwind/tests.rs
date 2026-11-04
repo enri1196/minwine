@@ -469,3 +469,60 @@ fn the_context_accessors_follow_the_windows_layout() {
     assert_eq!(c.u64_at(cx::XMM0 + 15 * 16), 0xABCD);
     assert_eq!(core::mem::align_of::<Context>(), 16);
 }
+
+/// ntdll's `minwine_consolidate` (D168): the codes `llvm-readobj --unwind`
+/// shows for it, each register's slot inside the CONTEXT copy at RSP +
+/// 0x20, then the allocation and the machine frame. Unwinding it gives the
+/// target context's callee-saved registers, RIP and RSP.
+#[test]
+fn the_consolidation_frame_unwinds_to_the_target_context() {
+    use nt_types::layout::context as cx;
+    let mut img = Img::new();
+    let at = 0x15;
+    let mut codes = Vec::new();
+    for x in (6..16u8).rev() {
+        codes.push(code(at, UWOP_SAVE_XMM128, x));
+        codes.push(((0x20 + cx::XMM0 + 16 * x as usize) / 16) as u16);
+    }
+    let regs: [(u8, usize); 8] = [
+        (15, cx::R15),
+        (14, cx::R15 - 8),
+        (13, cx::R15 - 16),
+        (12, cx::R15 - 24),
+        (7, cx::RBX + 0x20),
+        (6, cx::RBX + 0x18),
+        (5, cx::RBX + 0x10),
+        (3, cx::RBX),
+    ];
+    for (r, off) in regs {
+        codes.push(code(at, UWOP_SAVE_NONVOL, r));
+        codes.push(((0x20 + off) / 8) as u16);
+    }
+    codes.push(code(at, UWOP_ALLOC_LARGE, 0));
+    codes.push(0x4F8 / 8);
+    codes.push(code(0x0E, UWOP_PUSH_MACHFRAME, 0));
+    let f = func(0x1000, 0x1058, img.info(0, 0x15, 0, &codes, &[]));
+    let sp = STACK + 0x4000;
+    let copy = sp + 0x20;
+    for (r, off) in regs {
+        img.mem.put_u64(copy + off as u64, 0x1100 + r as u64);
+    }
+    for x in 6..16u64 {
+        img.mem.put_u64(copy + cx::XMM0 as u64 + 16 * x, 0x2200 + x);
+        img.mem.put_u64(copy + cx::XMM0 as u64 + 16 * x + 8, 0x3300 + x);
+    }
+    img.mem.put_u64(sp + 0x4F8, BASE + 0x2345);
+    img.mem.put_u64(sp + 0x4F8 + 0x18, STACK + 0x9000);
+    // The PC: the return address of the callback's call, past the prologue.
+    img.mem.put(BASE + 0x1040, &[0x48, 0x89, 0xDC]);
+    let mut c = ctx_at(BASE + 0x1040, sp);
+    let u = virtual_unwind(&img.mem, UNW_FLAG_UHANDLER, BASE, c.rip(), f, &mut c, None).unwrap();
+    assert!(u.machine_frame);
+    assert_eq!((c.rip(), c.rsp()), (BASE + 0x2345, STACK + 0x9000));
+    for (r, _) in regs {
+        assert_eq!(c.reg(r as usize), 0x1100 + r as u64, "register {r}");
+    }
+    for x in 6..16usize {
+        assert_eq!(c.xmm(x), (0x3300 + x as u128) << 64 | (0x2200 + x as u128), "xmm{x}");
+    }
+}

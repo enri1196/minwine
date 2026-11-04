@@ -3,7 +3,7 @@
 # Build with `cargo xtask guest-dlls` from the repository root.
 [workspace]
 resolver = "3"
-members = ["guest-build", "guest-common", "ntdll", "kernelbase", "kernel32", "ucrtbase", "vcruntime140", "msvcrt"]
+members = ["guest-build", "guest-common", "ntdll", "kernelbase", "kernel32", "ucrtbase", "vcruntime140", "vcruntime140_1", "msvcrt"]
 
 [workspace.package]
 version = "0.0.0"

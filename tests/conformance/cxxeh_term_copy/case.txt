@@ -1,0 +1,9 @@
+# M8b Task 14 (D165, D168): terminate() for the catch object's copy
+# constructor throwing (the guarded caller, D168)
+# (tests/guest-progs/cxxeh_term.cpp). terminate() calls abort(), whose
+# SIGABRT handler checks the point reached (D49); no goldens: it must exit
+# 0.
+exe = cxxeh_term.exe
+args = copy
+since = M8
+oracle = no

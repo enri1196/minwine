@@ -1,0 +1,12 @@
+# M8b Task 14 (D103, D164, D166): the search order of the MSVC runtime
+# DLLs (tests/guest-progs/vcrt_search.c): an api-ms-win-crt-* API set
+# resolves to System32's ucrtbase.dll even with an application copy;
+# vcruntime140.dll is taken from the application directory first (as
+# Python's bundled Microsoft runtime is), and otherwise from System32,
+# where ours is. Checked by the program itself (D49); no goldens: it must
+# exit 0. Windows would map Microsoft's DLLs from System32, so the
+# `_CxxThrowException` and `__CxxFrameHandler4` checks hold there too.
+exe = vcrt_search.exe
+files = vcrt_marker.dll
+since = M8
+oracle = no

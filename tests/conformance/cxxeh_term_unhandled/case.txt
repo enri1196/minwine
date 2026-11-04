@@ -1,0 +1,9 @@
+# M8b Task 14 (D165): a C++ exception nothing catches reaches the
+# unhandled-exception filter with D165's record (code 0xE06D7363,
+# noncontinuable, the magic, object, ThrowInfo and image base) before any
+# destructor runs (tests/guest-progs/cxxeh_term.cpp). Checked by the
+# program itself from its filter (D49); no goldens: it must exit 0.
+exe = cxxeh_term.exe
+args = unhandled
+since = M8
+oracle = no

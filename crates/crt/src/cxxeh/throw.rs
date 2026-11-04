@@ -1,0 +1,203 @@
+//! The ThrowInfo graph (D165), catch matching and the PMD adjustment. The
+//! graph's RVAs are relative to the throwing image (exception parameter 3).
+
+use super::{Error, Handler, Image, MAX_NAME, Mem, Result, adjective, read_i32, read_u8, read_u32, read_u64};
+
+/// `ThrowInfo.attributes`.
+pub mod attribute {
+    pub const CONST: u32 = 0x01;
+    pub const VOLATILE: u32 = 0x02;
+    pub const UNALIGNED: u32 = 0x04;
+    pub const PURE: u32 = 0x08;
+    pub const WINRT: u32 = 0x10;
+}
+
+/// `CatchableType.properties`.
+pub mod property {
+    pub const SIMPLE: u32 = 0x01;
+    pub const BY_REFERENCE_ONLY: u32 = 0x02;
+    pub const VIRTUAL_BASE: u32 = 0x04;
+    pub const WINRT: u32 = 0x08;
+    pub const BAD_ALLOC: u32 = 0x10;
+}
+
+/// Most catchable types a ThrowInfo may list.
+pub const MAX_TYPES: u32 = 4096;
+
+/// A thrown C++ object and its ThrowInfo, checked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Thrown {
+    pub object: u64,
+    pub info: u64,
+    pub image: Image,
+    pub attributes: u32,
+    /// `pmfnUnwind`: the destructor, 0 if trivial.
+    pub destructor: u64,
+    array: u64,
+    pub count: u32,
+}
+
+/// A `PMD`: `{mdisp, pdisp, vdisp}`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Pmd {
+    pub mdisp: i32,
+    pub pdisp: i32,
+    pub vdisp: i32,
+}
+
+/// One CatchableType.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CatchableType {
+    pub address: u64,
+    pub properties: u32,
+    pub type_descriptor: u64,
+    pub pmd: Pmd,
+    pub size: u32,
+    /// The copy constructor, 0 if none.
+    pub copy: u64,
+}
+
+impl Thrown {
+    /// The object and ThrowInfo of a C++ exception record, with the base
+    /// of the image holding the ThrowInfo.
+    pub fn read<M: Mem + ?Sized>(m: &M, object: u64, info: u64, image_base: u64) -> Result<Thrown> {
+        let image = Image::from_headers(m, image_base)?;
+        if info < image.base || info - image.base > u32::MAX as u64 {
+            return Err(Error::Table("ThrowInfo outside its image"));
+        }
+        let at = image.at((info - image.base) as u32, 16)?;
+        let attributes = read_u32(m, at)?;
+        if attributes & (attribute::PURE | attribute::WINRT) != 0 || attributes & !0x1F != 0 {
+            return Err(Error::Table("ThrowInfo attributes (pure, WinRT or unknown)"));
+        }
+        let destructor = match read_u32(m, at + 4)? {
+            0 => 0,
+            r => image.code(m, r)?,
+        };
+        let array = image.at(read_u32(m, at + 12)?, 4)?;
+        let count = read_i32(m, array)?;
+        if count < 1 || count as u32 > MAX_TYPES {
+            return Err(Error::Table("CatchableTypeArray count"));
+        }
+        image.at((array - image.base) as u32, 4 + 4 * count as u64)?;
+        Ok(Thrown { object, info, image, attributes, destructor, array, count: count as u32 })
+    }
+
+    pub fn catchable<M: Mem + ?Sized>(&self, m: &M, i: u32) -> Result<CatchableType> {
+        if i >= self.count {
+            return Err(Error::Table("catchable type index"));
+        }
+        let at = self.image.at(read_u32(m, self.array + 4 + 4 * i as u64)?, 28)?;
+        let properties = read_u32(m, at)?;
+        if properties & property::WINRT != 0 || properties & !0x1F != 0 {
+            return Err(Error::Table("CatchableType properties"));
+        }
+        let type_descriptor = self.image.at(read_u32(m, at + 4)?, 16)?;
+        let pmd = Pmd { mdisp: read_i32(m, at + 8)?, pdisp: read_i32(m, at + 12)?, vdisp: read_i32(m, at + 16)? };
+        let size = read_u32(m, at + 20)?;
+        let copy = match read_u32(m, at + 24)? {
+            0 => 0,
+            r => self.image.code(m, r)?,
+        };
+        Ok(CatchableType { address: at, properties, type_descriptor, pmd, size, copy })
+    }
+
+    /// The first catchable type `h` catches, in array order (D165), or
+    /// `None`. `h` must not be a `catch (...)`.
+    pub fn find<M: Mem + ?Sized>(&self, m: &M, h: &Handler) -> Result<Option<CatchableType>> {
+        for i in 0..self.count {
+            let ct = self.catchable(m, i)?;
+            if !same_type(m, ct.type_descriptor, h.type_descriptor)? {
+                continue;
+            }
+            if ct.properties & property::BY_REFERENCE_ONLY != 0 && h.adjectives & adjective::REFERENCE == 0 {
+                continue;
+            }
+            let quals = [
+                (attribute::CONST, adjective::CONST),
+                (attribute::VOLATILE, adjective::VOLATILE),
+                (attribute::UNALIGNED, adjective::UNALIGNED),
+            ];
+            if quals.iter().any(|&(a, q)| self.attributes & a != 0 && h.adjectives & q == 0) {
+                continue;
+            }
+            return Ok(Some(ct));
+        }
+        Ok(None)
+    }
+}
+
+/// Two TypeDescriptors are the same type if they are the same address or
+/// their decorated names (at +16) are equal.
+pub fn same_type<M: Mem + ?Sized>(m: &M, a: u64, b: u64) -> Result<bool> {
+    if a == b {
+        return Ok(true);
+    }
+    for i in 0..MAX_NAME {
+        let (x, y) = (read_u8(m, a + 16 + i)?, read_u8(m, b + 16 + i)?);
+        if x != y {
+            return Ok(false);
+        }
+        if x == 0 {
+            return Ok(true);
+        }
+    }
+    Err(Error::Table("TypeDescriptor name too long"))
+}
+
+/// The MS ABI's `this` adjustment of `object` by `pmd`: `p = o + mdisp`,
+/// and with `pdisp >= 0`, `p += pdisp + *(i32 *)(*(u64 *)(o + pdisp) + vdisp)`.
+pub fn adjust<M: Mem + ?Sized>(m: &M, object: u64, pmd: Pmd) -> Result<u64> {
+    let mut p = object.wrapping_add(pmd.mdisp as i64 as u64);
+    if pmd.pdisp >= 0 {
+        let vbtable = read_u64(m, object.wrapping_add(pmd.pdisp as u64))?;
+        let off = read_i32(m, vbtable.wrapping_add(pmd.vdisp as i64 as u64))?;
+        p = p.wrapping_add(pmd.pdisp as u64).wrapping_add(off as i64 as u64);
+    }
+    Ok(p)
+}
+
+/// How the catch object is built (D165), once the frames in between are
+/// unwound.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CatchObject {
+    /// No catch object (`catch (...)`, an unnamed handler, or a structured
+    /// exception).
+    None,
+    /// Store this u64 at the slot: a reference, or a thrown pointer adjusted
+    /// as a value.
+    Store(u64),
+    /// Copy `len` bytes from `src`.
+    Copy { src: u64, len: u64 },
+    /// Call `copy(slot, src)`, with R8 = 1 when the type has a virtual base.
+    Construct { copy: u64, src: u64, virtual_base: bool },
+}
+
+/// The catch object for handler adjectives `adjectives`, the matched
+/// catchable type `ct` and the thrown object at `object`. `pointee` reads
+/// the memory a thrown pointer points to (the program's own pointer).
+pub fn catch_object<M: Mem + ?Sized, P: Mem + ?Sized>(
+    m: &M,
+    pointee: &P,
+    adjectives: u32,
+    ct: &CatchableType,
+    object: u64,
+) -> Result<CatchObject> {
+    if adjectives & adjective::REFERENCE != 0 {
+        return Ok(CatchObject::Store(adjust(m, object, ct.pmd)?));
+    }
+    if ct.properties & property::SIMPLE != 0 {
+        if ct.size == 8 {
+            // A pointer (or another 8-byte scalar, whose PMD is the
+            // identity): the value is adjusted, and null stays null.
+            let v = read_u64(m, object)?;
+            return Ok(CatchObject::Store(if v == 0 { 0 } else { adjust(pointee, v, ct.pmd)? }));
+        }
+        return Ok(CatchObject::Copy { src: object, len: ct.size as u64 });
+    }
+    let src = adjust(m, object, ct.pmd)?;
+    if ct.copy == 0 {
+        return Ok(CatchObject::Copy { src, len: ct.size as u64 });
+    }
+    Ok(CatchObject::Construct { copy: ct.copy, src, virtual_base: ct.properties & property::VIRTUAL_BASE != 0 })
+}

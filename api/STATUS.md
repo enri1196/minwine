@@ -13,8 +13,8 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | kernel32.dll | 1669 | 441 | 117 | 35 | 4 | 1072 | 0 | 26.4% |
 | ntdll.dll | 2522 | 367 | 28 | 59 | 0 | 2068 | 0 | 14.6% |
 | ucrtbase.dll | 2387 | 119 | 129 | 375 | 0 | 1764 | 0 | 5.0% |
-| vcruntime140.dll | 71 | 6 | 0 | 0 | 0 | 65 | 0 | 8.5% |
-| **total** | 10703 | 1465 | 505 | 881 | 8 | 7844 | 0 | 13.7% |
+| vcruntime140.dll | 71 | 11 | 1 | 4 | 0 | 55 | 0 | 15.5% |
+| **total** | 10703 | 1470 | 506 | 885 | 8 | 7834 | 0 | 13.7% |
 
 ### Core tier by target milestone
 
@@ -28,7 +28,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | M5 | 0 | 0 | 0 | 0 | 0 | 0 |
 | M6 | 396 | 376 | 0 | 20 | 0 | 0 |
 | M7 | 151 | 68 | 35 | 48 | 0 | 0 |
-| M8 | 5400 | 252 | 256 | 764 | 0 | 4128 |
+| M8 | 5400 | 257 | 257 | 768 | 0 | 4118 |
 | M9 | 0 | 0 | 0 | 0 | 0 | 0 |
 | M10 | 0 | 0 | 0 | 0 | 0 | 0 |
 | M11 | 0 | 0 | 0 | 0 | 0 | 0 |

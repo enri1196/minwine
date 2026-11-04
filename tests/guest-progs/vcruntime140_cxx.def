@@ -4,9 +4,14 @@
 ; unwind information, `_CxxThrowException` for every throw, and
 ; `__std_terminate` where an exception must not leave a cleanup. `memcpy`
 ; and `memset` are what its lowering of object copies may call.
+; cxxeh_xdll.cpp calls `__current_exception` and the `__std_exception_*`
+; helpers directly (M8b Task 14).
 LIBRARY vcruntime140.dll
 EXPORTS
 __CxxFrameHandler3
+__current_exception
+__std_exception_copy
+__std_exception_destroy
 __std_terminate
 _CxxThrowException
 memcpy

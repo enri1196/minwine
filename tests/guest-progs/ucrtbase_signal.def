@@ -1,0 +1,8 @@
+; ucrtbase's `signal`, for the `// abi: msvc` termination fixture
+; (cxxeh_term.cpp, M8b Task 14): `cargo xtask guest-progs` makes
+; libucrtbase_signal.a of it. terminate() ends in abort(), which raises
+; SIGABRT ("terminate", "abort", Microsoft Learn), so a SIGABRT handler
+; observes it.
+LIBRARY ucrtbase.dll
+EXPORTS
+signal

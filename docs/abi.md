@@ -315,10 +315,11 @@ user address (D42).
   RSI, RDI, R12 to R15, RIP (u64 each at 0x00 to 0x50), MXCSR (0x58), the
   x87 control word (0x5C), XMM6 to XMM15 (0x60).
 
-## C++ exceptions (M8b Task 13, D165)
+## C++ exceptions (M8b Tasks 13 and 14, D165, D168)
 
-Specified, not implemented: Task 14 builds it. The table layouts, the
-matching rules and the ntdll interaction are D165's.
+Built in Task 14: vcruntime140's `_CxxThrowException` and
+`__CxxFrameHandler3`, vcruntime140_1's `__CxxFrameHandler4`. The table
+layouts and the matching rules are D165's; D168 fixes the rest.
 
 - **The exception record.** `_CxxThrowException(object, info)` raises it
   through ntdll's `RtlRaiseException`:
@@ -327,22 +328,39 @@ matching rules and the ntdll interaction are D165's.
     base of the image that holds the ThrowInfo.
 
   A rethrow (`throw;`) raises the same shape with a null object and
-  ThrowInfo.
+  ThrowInfo; the frame handler uses the thread's current exception.
 - **Frame handlers.** `__CxxFrameHandler3` (vcruntime140) reads an FH3
   FuncInfo (magic `0x19930520` to `…22`), and `__CxxFrameHandler4`
   (vcruntime140_1) a compressed FuncInfo4. The handler data in
-  `UNWIND_INFO` is the RVA of that FuncInfo. Funclets are called with RDX =
-  the parent's establisher frame. A catch funclet returns the continuation
-  address, or for FH4, when its handler entry lists continuations, an index
-  into them.
-- **Consolidation.** A catch is entered through `RtlUnwindEx` with a
-  `STATUS_UNWIND_CONSOLIDATE` record whose parameter 0 is vcruntime's
-  callback. ntdll calls that callback from a frame whose unwind information
-  leads to the catching frame. That is the Windows layout D165 requires.
-  ntdll today calls it directly (D86), and Task 14 changes this.
-- **Per-thread state** is an FLS block of vcruntime140's.
-  `__current_exception()` and `__current_exception_context()` return the
-  addresses of its record and context pointers.
+  `UNWIND_INFO` is the RVA of that FuncInfo. Funclets are called with RCX =
+  0 and RDX = the root establisher frame. A catch funclet returns the
+  continuation address, or for FH4 the index 0 of the one continuation its
+  handler entry lists. Bad metadata is `__fastfail(7)`.
+- **Consolidation (ntdll, D168).** A catch is entered through `RtlUnwindEx`
+  with a `STATUS_UNWIND_CONSOLIDATE` record whose parameter 0 is vcruntime's
+  callback. `RtlRestoreContext` calls the callback from
+  `minwine_consolidate`, whose frame holds a copy of the target `CONTEXT`
+  at RSP + 0x20 and a machine frame at RSP + 0x4F8. Its unwind codes
+  restore RBX, RBP, RSI, RDI, R12 to R15 and XMM6 to XMM15 from the copy,
+  and RIP and RSP from the machine frame, so a walk from inside the catch
+  block reaches the catching frame next.
+- **The consolidation record's parameters** (vcruntime-private, 14): the
+  callback, the tag `0x4D57_4548_0000_0003` (FH3) or `…04` (FH4), the
+  exception record caught, the target frame, the root frame, the funclet,
+  the catch object's address, the CatchableType, the adjectives, the state
+  while the catch runs, the FH4 continuation, the target's image base, the
+  exception's context, the format.
+- **Per-thread state.** vcruntime140 keeps a block of three u64s in an FLS
+  slot it allocates at process attach: the current exception record, its
+  context, and the head of the catch-record chain. `__current_exception()`
+  returns the block's address, `__current_exception_context()` the second
+  field's, and vcruntime140_1 finds the chain head at
+  `__current_exception() + 16` (a layout contract between the two DLLs,
+  D168).
+- **Catch records** (64 bytes, in the consolidation callback's frame): the
+  next record, the target establisher frame, the state while the catch
+  runs, the exception record, the previous current exception and context,
+  the status (1 active, 2 unwound), the thrown object.
 
 ## Gate calling convention
 
@@ -377,6 +395,7 @@ each DLL's `build.rs`.
 | ucrtbase.dll (M8) | `0x3FF8_0300_0000` |
 | vcruntime140.dll (M8) | `0x3FF8_0400_0000` |
 | msvcrt.dll (M8, D107) | `0x3FF8_0500_0000` |
+| vcruntime140_1.dll (M8, D166) | `0x3FF8_0600_0000` |
 
 They sit just below the end of the guest range. Windows uses
 `0x7FF8_xxxx_xxxx`, but on Linux that is where host mappings live (D27).
@@ -384,49 +403,53 @@ They sit just below the end of the guest range. Windows uses
 which of our DLLs it may import from (D103, D164), against a table in
 `xtask/src/checks.rs` that a unit test keeps equal to this one.
 
-- **Reserved, not built yet (D166).** Task 14 adds `vcruntime140_1.dll` at
-  `0x3FF8_0600_0000` and `msvcp140.dll` at `0x3FF8_0700_0000` (the user kept
-  corpus-glslang in scope on 2026-11-03). Each joins the table above and xtask's
-  `GUEST_DLLS` when it is built. vcruntime140_1 will import ntdll and
-  vcruntime140, and msvcp140 will import ntdll, ucrtbase and vcruntime140.
+- **Reserved, not built yet (D166).** `msvcp140.dll` at `0x3FF8_0700_0000`
+  (the user kept corpus-glslang in scope on 2026-11-03). It joins the table
+  above and xtask's `GUEST_DLLS` when it is built, and will import ntdll,
+  ucrtbase and vcruntime140.
 
-### vcruntime140.dll (M8b Task 12, D164)
+### vcruntime140.dll (M8b Tasks 12 and 14, D164, D166, D168)
 
-- Exports exactly `__C_specific_handler`, `memchr`, `memcmp`, `memcpy`,
-  `memmove` and `memset`. `__C_specific_handler` is an export forwarder
-  to `ntdll.__C_specific_handler`, so `GetProcAddress` and a program's
-  import slot get ntdll's handler (Microsoft's DLL has its own). `memcpy`,
-  `memmove`, `memset` and `memcmp` are guest-common's assembly, the same
-  code ucrtbase and msvcrt export; `memchr` is the DLL's own.
+- Exports exactly `_CxxThrowException`, `__C_specific_handler`,
+  `__CxxFrameHandler3`, `__current_exception`,
+  `__current_exception_context`, `__std_exception_copy`,
+  `__std_exception_destroy`, `__std_terminate`, `_purecall`, `memchr`,
+  `memcmp`, `memcpy`, `memmove`, `memset`, `strchr` and `strstr`.
+  `__C_specific_handler` is an export forwarder to
+  `ntdll.__C_specific_handler`, and `strchr` and `strstr` to ucrtbase's,
+  so `GetProcAddress` and a program's import slot get those DLLs' functions
+  (Microsoft's DLL has its own). `memcpy`, `memmove`, `memset` and `memcmp`
+  are guest-common's assembly, the same code ucrtbase and msvcrt export;
+  `memchr` is the DLL's own.
 - Win64 convention: RDI and RSI are saved with unwind information, so an
   access violation inside a mem function unwinds to the caller's
   `__except`; the direction flag is clear on return (`memmove` sets it
   only for a backward copy).
-- It imports nothing and has no process state; its entry point returns
-  TRUE. D103 lets it import ntdll and ucrtbase when C++ exception support
-  needs them (Tasks 13 and 14).
-- Planned for Task 14 (D165, D166):
-  - `_CxxThrowException`, `__CxxFrameHandler3`, `__current_exception`,
-    `__current_exception_context`, `__std_terminate`, `_purecall`,
-    `__std_exception_copy` and `__std_exception_destroy`;
-  - `strchr` and `strstr` as forwarders to ucrtbase's;
-  - imports from ntdll and ucrtbase, and an FLS block of per-thread
-    exception state.
+- It imports from ntdll (`RtlRaiseException`, `RtlUnwindEx`,
+  `RtlPcToFileHeader`, the FLS and heap functions) and ucrtbase
+  (`terminate`, `abort`, `malloc`, `free`). Its entry point allocates the
+  FLS slot of the per-thread exception block at process attach.
 - It is not yet installed into a prefix's System32: only `--system32`
   (the conformance runs) supplies it. A program that imports it from a
   default prefix still fails with `STATUS_DLL_NOT_FOUND` (D164).
 
-### vcruntime140_1.dll and msvcp140.dll (planned, M8b Task 13, D166)
+### vcruntime140_1.dll (M8b Task 14, D166, D168)
 
-Not built yet. Task 14 builds both (D166, option A, approved
+- Exports exactly `__CxxFrameHandler4`. The debugger hooks
+  `__NLG_Dispatch2` and `__NLG_Return2` of Microsoft's DLL are absent.
+- Imports ntdll's `RtlUnwindEx` and `RtlPcToFileHeader`, and
+  vcruntime140's `__current_exception` and `__std_terminate`. It shares
+  vcruntime140's glue source and its own copy of the assembly; the
+  thread block is vcruntime140's.
+- Like vcruntime140, it reaches a program only through `--system32`.
+
+### msvcp140.dll (planned, M8b Task 13, D166)
+
+Not built yet. Task 14 builds it (D166, option A, approved
 2026-11-03). msvcp140's layouts follow `microsoft/STL` at commit
 `e1ed302683e5e822f663fbb0f44cee7e9ddc6af0`, used as a layout reference
 only.
 
-- **vcruntime140_1.dll** will export exactly `__CxxFrameHandler4`, the
-  FH4 frame handler (D165). It will import ntdll and vcruntime140's public
-  `__current_exception`, `__current_exception_context`, `__std_terminate`
-  and mem functions.
 - **msvcp140.dll** will export exactly the 96 names glslang.exe 16.6.0
   imports. The objects must have Microsoft STL's layouts at the msvcp140
   ABI (D166). Its `FILE` objects are ucrtbase's, and its exceptions are

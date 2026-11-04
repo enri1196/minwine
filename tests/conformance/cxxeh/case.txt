@@ -1,0 +1,11 @@
+# M8b Task 14 (D165, D168): Microsoft-ABI C++ exceptions through our
+# vcruntime140.dll, FH3 metadata from clang (tests/guest-progs/cxxeh.cpp,
+# D167): typed, base, second-base, virtual-base and pointer catches, the
+# const rule, catch (...), cleanup order, nested try blocks, rethrow, a new
+# exception from a catch block, a nested handled exception, the copies and
+# destructions of the objects, in two threads. Microsoft's runtime prints
+# the same 39 `yes` lines (target/m8b/task13/windows-20261103-205414/).
+# Checked by the program itself (D49); no goldens: it must exit 0.
+exe = cxxeh.exe
+since = M8
+oracle = no

@@ -1,0 +1,7 @@
+; Exports of our vcruntime140_1.dll (D165, D166, D168): the FH4 frame
+; handler. Microsoft's DLL also exports the debugger hooks __NLG_Dispatch2
+; and __NLG_Return2, which no program imports; they stay absent and fail
+; closed. Every direct export needs an entry in api/status.txt.
+LIBRARY vcruntime140_1.dll
+EXPORTS
+__CxxFrameHandler4

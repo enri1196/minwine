@@ -84,6 +84,18 @@ dependencies = [
 name = "vcruntime140"
 version = "0.0.0"
 dependencies = [
+ "crt",
  "guest-build",
  "guest-common",
+ "nt-types",
+]
+
+[[package]]
+name = "vcruntime140_1"
+version = "0.0.0"
+dependencies = [
+ "crt",
+ "guest-build",
+ "guest-common",
+ "nt-types",
 ]
