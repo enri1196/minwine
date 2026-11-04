@@ -1,0 +1,120 @@
+name: file-mapping-probe
+
+# Real-Windows file-mapping behaviour (M8b, D170 question 2). Manual only: this is
+# evidence collection, not a gate, and it never runs on push or pull request.
+#
+# Builds tests/windows-probes/file_mapping/probe.c with the runner's MSVC (no CRT,
+# kernel32 only; ntdll is resolved at run time), runs it once, and uploads its
+# stdout, stderr and exit code unmodified with the environment and SHA256SUMS.
+# The probe holds no expected values; Task 17 reads the artifact. Nothing here
+# is committed to the repository.
+#
+# Two hosted runners give two kernels: windows-latest (Windows Server 2025) and
+# windows-2022 (Windows Server 2022). GitHub's hosted labels offer no Windows 10
+# client image, so no Windows 10 run is possible here.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: file-mapping probe on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Record the environment
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path capture | Out-Null
+          $env_file = 'capture/environment.txt'
+          Get-ComputerInfo | Select-Object OsName, OsVersion, OsBuildNumber, OsHardwareAbstractionLayer, WindowsProductName, WindowsVersion, WindowsBuildLabEx |
+            Format-List | Out-File -Encoding utf8 $env_file
+          Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' |
+            Select-Object ProductName, EditionID, DisplayVersion, CurrentBuild, CurrentBuildNumber, UBR, BuildLabEx |
+            Format-List | Out-File -Append -Encoding utf8 $env_file
+          "Environment.OSVersion: $([Environment]::OSVersion.VersionString)" | Out-File -Append -Encoding utf8 $env_file
+          "runner: $env:RUNNER_NAME $env:ImageOS $env:ImageVersion" | Out-File -Append -Encoding utf8 $env_file
+          foreach ($dll in 'ntdll.dll', 'kernelbase.dll', 'kernel32.dll') {
+            $path = Join-Path $env:SystemRoot "System32\$dll"
+            (Get-Item $path).VersionInfo | Format-List FileName, FileVersion, ProductVersion |
+              Out-File -Append -Encoding utf8 $env_file
+            Get-FileHash -Algorithm SHA256 $path | Format-List Algorithm, Hash, Path |
+              Out-File -Append -Encoding utf8 $env_file
+          }
+          "commit: $env:GITHUB_SHA" | Out-File -Encoding utf8 capture/source.txt
+          Get-FileHash -Algorithm SHA256 tests/windows-probes/file_mapping/probe.c | Format-List Algorithm, Hash, Path |
+            Out-File -Append -Encoding utf8 capture/source.txt
+          Get-Content $env_file
+
+      - name: Build the probe with MSVC
+        shell: pwsh
+        working-directory: tests/windows-probes/file_mapping
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw 'MSVC not found' }
+          $vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvars64.bat'
+          $out = Join-Path $env:GITHUB_WORKSPACE 'capture'
+          $log = Join-Path $out 'build-log.txt'
+          function Invoke-Vc([string]$line, [switch]$Record) {
+            "> $line" | Out-File -Append -Encoding utf8 $log
+            cmd /c "`"$vcvars`" >nul 2>&1 && $line 2>&1" | Out-File -Append -Encoding utf8 $log
+            if (-not $Record -and $LASTEXITCODE -ne 0) { throw "failed (exit $LASTEXITCODE): $line" }
+          }
+          # Banners only record the toolset; a non-zero exit there is not a failure.
+          Invoke-Vc 'cl' -Record
+          Invoke-Vc 'link' -Record
+          # No CRT: /GS- (no security cookie), /nodefaultlib, own entry point; kernel32.lib only.
+          # /W4 without /WX: warnings are recorded in build-log.txt, not fatal.
+          Invoke-Vc 'cl /nologo /c /W4 /O1 /GS- /Fo:probe.obj probe.c'
+          Invoke-Vc 'link /nologo /nodefaultlib /entry:probe_entry /subsystem:console /map:probe.map /out:probe.exe probe.obj kernel32.lib'
+          Invoke-Vc 'dumpbin /nologo /imports /out:probe-imports.txt probe.exe'
+          Copy-Item probe.exe, probe.map, probe-imports.txt $out
+          Get-Content $log
+
+      - name: Run the probe
+        shell: pwsh
+        working-directory: capture
+        run: |
+          # cmd redirection gives the probe a plain file handle, which its child processes inherit.
+          cmd /c "probe.exe > probe-stdout.txt 2> probe-stderr.txt"
+          $code = $LASTEXITCODE
+          "exit=$code" | Out-File -Encoding ascii probe-exit.txt
+          "PROBE_EXIT=$code" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          Get-Content probe-stdout.txt
+          Get-Content probe-exit.txt
+          # The last step reports the exit code; this one only records it.
+          $global:LASTEXITCODE = 0
+
+      - name: Hash the outputs
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        working-directory: capture
+        run: |
+          Get-ChildItem -File | Where-Object { $_.Name -ne 'SHA256SUMS' } | ForEach-Object {
+            "$((Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower())  $($_.Name)"
+          } | Out-File -Encoding ascii SHA256SUMS
+          Get-Content SHA256SUMS
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: file-mapping-probe-${{ matrix.os }}-${{ github.run_id }}
+          path: capture/
+          if-no-files-found: error
+
+      # After the upload, so the artifact is kept either way. A non-zero exit means a
+      # check group crashed or timed out (see the RUN lines), not a Windows verdict.
+      - name: Report the probe exit code
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          if ("$env:PROBE_EXIT" -ne '0') { throw "probe harness exit $env:PROBE_EXIT (a group crashed or timed out, or the probe did not run)" }
