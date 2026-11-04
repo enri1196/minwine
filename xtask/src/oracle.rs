@@ -16,12 +16,13 @@
 //!                                        files = a.dll b.dll   (optional: more programs copied next
 //!                                                               to the exe, e.g. test DLLs)
 //!                                        oracle = no           (optional: a self-checking program for
-//!                                                               functions the pinned Wine lacks; it has
+//!                                                               functions the installed Wine lacks; it has
 //!                                                               no goldens and must exit 0, D49)
-//! tests/conformance/<case>/expected/     stdout, stderr, exit, work/** (written by this command)
+//! tests/conformance/<case>/expected/     stdout, stderr, exit, wine-version, work/** (written by this command)
 //! ```
 //!
-//! Determinism: Wine version pinned to [`WINE_VERSION`] (D17), fresh prefix
+//! Determinism: the Wine that runs is the installed one, whose version is
+//! recorded with the goldens (D172), fresh prefix
 //! per invocation, the program started by a launcher with minwine's fixed
 //! environment (`loader::process::environment`, D41), `WINEDEBUG=-all`, `LANG=C.UTF-8`, `TZ=UTC`, Windows
 //! version `win10` (10.0.19045), Vulkan drivers disabled (Mesa prints
@@ -39,10 +40,6 @@ use std::time::Duration;
 use crate::conformance::{self, CASE_TIMEOUT, Ended};
 use crate::corpus::{self, Source};
 use crate::util::{self, Result, data_lines};
-
-/// The oracle's Wine, as printed by `wine --version` (D17). Changing it
-/// means re-recording every case under `tests/conformance/`.
-pub const WINE_VERSION: &str = "wine-11.20";
 
 /// Longest Wine's setup may take, and the longest its server may take to
 /// shut down; each is bounded on its own.
@@ -282,10 +279,7 @@ pub fn run(root: &Path, wine: Option<String>, only: &[String]) -> Result<()> {
     let wine = wine.or_else(|| std::env::var("WINE").ok()).unwrap_or_else(|| "wine".into());
     let wineserver = std::env::var("WINESERVER").unwrap_or_else(|_| "wineserver".into());
     let version = util::output(Command::new(&wine).arg("--version"))?;
-    let version = version.trim();
-    if version != WINE_VERSION {
-        return Err(format!("oracle needs {WINE_VERSION}, found {version} (see docs/decisions.md D17)"));
-    }
+    let version = version.trim().to_string();
     println!("oracle: {version}");
 
     let cases = load_cases(root, only)?;
@@ -385,6 +379,7 @@ pub fn run(root: &Path, wine: Option<String>, only: &[String]) -> Result<()> {
                 ended => return Err(format!("{}: {ended}", case.name)),
             };
             util::write(&staging.join("exit"), &format!("{code}\n"))?;
+            util::write(&staging.join("wine-version"), &format!("{version}\n"))?;
             copy_tree(&work, &staging.join("work"))?;
             Ok(code)
         })();
