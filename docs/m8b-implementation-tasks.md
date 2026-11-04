@@ -2074,8 +2074,12 @@ Checkpoint decisions (2026-11-04, on the user's instruction to follow the review
   they embed no Microsoft runtime DLL.
 - D165 is approved by the user. D168 is accepted for the checkpoint. The Windows-only items stay open.
 - The vcruntime DLLs stay `--system32`-only. Prefix installation is deferred until the glslang run passes.
-- The math modules are unchanged in this checkpoint. The `math_reference` runs were skipped by that rule and are
-  recorded as skipped. The full `cargo xtask ci` must run before this task is marked `[DONE]`.
+- The math modules are unchanged in this checkpoint (`git diff 3bf7d17 HEAD` names no math file; `crates/crt/src/lib.rs`
+  only adds the `cxxeh` module). On the user's instruction of 2026-11-04, the two `math_reference` steps of
+  `cargo xtask ci` are waived for this checkpoint. This is a one-off waiver, not a change to the validation contract.
+  The rest of `cargo xtask ci` was not rerun as a whole; the clippy step with `crt/math-reference` was run
+  (`cargo clippy --workspace --all-targets --features crt/math-reference -- -D warnings`, exit 0, cached build).
+- The full `cargo xtask ci` still runs before `[DONE]`, and the msvcp140 subset and the glslang run must also pass.
 - Next: msvcp140. It needs the pinned STL headers, which require the user's download approval before they are fetched.
 
 ## Task 15 [TODO] — Specify file sections and their integration with the VA manager
