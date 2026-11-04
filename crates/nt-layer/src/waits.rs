@@ -38,15 +38,46 @@ pub struct SyncHandle {
 /// Most named objects at once (plan §8, invariant 5).
 pub const MAX_NAMES: usize = 1 << 16;
 
+/// A named object: events, mutexes, semaphores and sections share one
+/// namespace (D170).
+#[derive(Clone, Debug)]
+pub(crate) enum Named {
+    Sync(Arc<SyncHandle>),
+    Section(Arc<crate::sections::SectionObject>),
+}
+
+/// A namespace entry, held weakly.
+#[derive(Debug)]
+enum WeakNamed {
+    Sync(Weak<SyncHandle>),
+    Section(Weak<crate::sections::SectionObject>),
+}
+
+impl WeakNamed {
+    fn upgrade(&self) -> Option<Named> {
+        match self {
+            WeakNamed::Sync(w) => w.upgrade().map(Named::Sync),
+            WeakNamed::Section(w) => w.upgrade().map(Named::Section),
+        }
+    }
+
+    fn alive(&self) -> bool {
+        match self {
+            WeakNamed::Sync(w) => w.strong_count() > 0,
+            WeakNamed::Section(w) => w.strong_count() > 0,
+        }
+    }
+}
+
 /// The named objects: weak, so an object goes away with its last handle.
 #[derive(Debug, Default)]
 pub struct Names {
-    map: HashMap<String, Weak<SyncHandle>>,
+    map: HashMap<String, WeakNamed>,
 }
 
 impl Names {
-    fn find(&self, name: &str, case_insensitive: bool) -> Option<Arc<SyncHandle>> {
-        if let Some(h) = self.map.get(name).and_then(Weak::upgrade) {
+    pub(crate) fn find(&self, name: &str, case_insensitive: bool) -> Option<Named> {
+        if let Some(h) = self.map.get(name).and_then(WeakNamed::upgrade) {
             return Some(h);
         }
         if !case_insensitive {
@@ -57,14 +88,18 @@ impl Names {
         self.map.iter().filter(|(k, _)| upcase(k) == up).find_map(|(_, w)| w.upgrade())
     }
 
-    fn insert(&mut self, name: &str, h: &Arc<SyncHandle>) -> Result<(), NtStatus> {
+    pub(crate) fn insert(&mut self, name: &str, h: Named) -> Result<(), NtStatus> {
         if self.map.len() >= MAX_NAMES {
-            self.map.retain(|_, w| w.strong_count() > 0);
+            self.map.retain(|_, w| w.alive());
             if self.map.len() >= MAX_NAMES {
                 return Err(NtStatus::INSUFFICIENT_RESOURCES);
             }
         }
-        self.map.insert(name.to_string(), Arc::downgrade(h));
+        let weak = match &h {
+            Named::Sync(s) => WeakNamed::Sync(Arc::downgrade(s)),
+            Named::Section(s) => WeakNamed::Section(Arc::downgrade(s)),
+        };
+        self.map.insert(name.to_string(), weak);
         Ok(())
     }
 }
@@ -80,7 +115,7 @@ pub(crate) fn mapping(kind: SyncKind) -> &'static Mapping {
 
 /// The NT name of a named object: `None` for an unnamed one (no name, or
 /// an empty one).
-fn object_name(b: &NtLayer, oa: &ObjectAttributes) -> Result<Option<String>, NtStatus> {
+pub(crate) fn object_name(b: &NtLayer, oa: &ObjectAttributes) -> Result<Option<String>, NtStatus> {
     if oa.attributes & !OBJ_VALID_ATTRIBUTES != 0 {
         return Err(NtStatus::INVALID_PARAMETER);
     }
@@ -116,7 +151,7 @@ fn object_name(b: &NtLayer, oa: &ObjectAttributes) -> Result<Option<String>, NtS
     Err(NtStatus::OBJECT_PATH_NOT_FOUND)
 }
 
-fn new_entry(object: Object, access: u32, attributes: u32) -> Entry {
+pub(crate) fn new_entry(object: Object, access: u32, attributes: u32) -> Entry {
     Entry { object, access: Access(access), inherit: attributes & OBJ_INHERIT != 0, protect: false }
 }
 
@@ -153,9 +188,10 @@ pub(crate) fn create(
         if attributes & sync::OBJ_OPENIF == 0 {
             return Err(NtStatus::OBJECT_NAME_COLLISION);
         }
-        if existing.kind != kind {
-            return Err(NtStatus::OBJECT_TYPE_MISMATCH);
-        }
+        let existing = match existing {
+            Named::Sync(s) if s.kind == kind => s,
+            _ => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
+        };
         let handle = b.handles.insert_entry(new_entry(Object::Sync(existing), granted, attributes))?;
         return Ok(NtReply::Handle { status: NtStatus::OBJECT_NAME_EXISTS, handle, handle_out, extra: Vec::new() });
     }
@@ -170,7 +206,7 @@ pub(crate) fn create(
     let h = Arc::new(SyncHandle { kind, obj, name: name.clone() });
     let handle = b.handles.insert_entry(new_entry(Object::Sync(h.clone()), granted, attributes))?;
     if let Some(n) = &name
-        && let Err(s) = b.names.insert(n, &h)
+        && let Err(s) = b.names.insert(n, Named::Sync(h))
     {
         let _ = b.handles.remove(handle);
         return Err(s);
@@ -187,11 +223,12 @@ pub(crate) fn open(
     object: &ObjectAttributes,
 ) -> Result<NtReply, NtStatus> {
     let name = object_name(b, object)?.ok_or(NtStatus::OBJECT_PATH_SYNTAX_BAD)?;
-    let h =
+    let found =
         b.names.find(&name, object.attributes & OBJ_CASE_INSENSITIVE != 0).ok_or(NtStatus::OBJECT_NAME_NOT_FOUND)?;
-    if h.kind != kind {
-        return Err(NtStatus::OBJECT_TYPE_MISMATCH);
-    }
+    let h = match found {
+        Named::Sync(h) if h.kind == kind => h,
+        _ => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
+    };
     let granted = mapping(kind).map(access);
     let handle = b.handles.insert_entry(new_entry(Object::Sync(h), granted, object.attributes))?;
     Ok(NtReply::Handle { status: NtStatus::SUCCESS, handle, handle_out, extra: Vec::new() })
@@ -350,6 +387,10 @@ fn waitable(b: &NtLayer, ctx: &CallCtx, h: Handle) -> Result<SyncObject, NtStatu
         _ => {}
     }
     let e = b.handles.get(h)?;
+    // A section is no dispatcher object (D170), whatever its access.
+    if matches!(e.object, Object::Section(_)) {
+        return Err(NtStatus::OBJECT_TYPE_MISMATCH);
+    }
     if e.access.0 & SYNCHRONIZE == 0 {
         return Err(NtStatus::ACCESS_DENIED);
     }
@@ -358,6 +399,7 @@ fn waitable(b: &NtLayer, ctx: &CallCtx, h: Handle) -> Result<SyncObject, NtStatu
         Object::Thread(t) => t.exited.clone(),
         Object::Process => b.process_event.clone(),
         Object::File(_) | Object::StdStream(_) | Object::NullDevice => b.always_signaled.clone(),
+        Object::Section(_) => unreachable!("refused above"),
     })
 }
 

@@ -8,8 +8,23 @@ use nt_types::layout::PAGE_SIZE;
 
 use crate::vm::{Host, HostError, Protect};
 
+/// The mock's view source: a tag, and the backing a production view would
+/// hold (so its lifetime can be observed).
+#[derive(Clone, Debug, Default)]
+pub struct MockSource {
+    pub tag: u64,
+    pub held: Option<std::sync::Arc<sys::mm::Backing>>,
+}
+
 #[derive(Debug, Default)]
 pub struct MockHost {
+    /// Every `map_view` call: address, length, protection, source tag,
+    /// offset, shared.
+    pub views: Vec<(u64, u64, Protect, u64, u64, bool)>,
+    /// Make the next `map_view` fail with this.
+    pub fail_map: Option<HostError>,
+    /// Make the next `release` fail.
+    pub fail_release: bool,
     /// Mapped pages: protection (`None` = reserved, `PROT_NONE`) and bytes.
     pub pages: BTreeMap<u64, (Option<Protect>, Vec<u8>)>,
     /// Ranges where the "host" already has mappings.
@@ -49,6 +64,38 @@ impl MockHost {
 }
 
 impl Host for MockHost {
+    type Source = MockSource;
+
+    fn source(backing: std::sync::Arc<sys::mm::Backing>) -> MockSource {
+        MockSource { tag: std::sync::Arc::as_ptr(&backing) as u64, held: Some(backing) }
+    }
+
+    /// Bookkeeping only: the pages start zeroed. A byte array cannot share
+    /// pages, so sharing is proven natively, never here.
+    fn map_view(
+        &mut self,
+        addr: u64,
+        len: u64,
+        prot: Protect,
+        source: &MockSource,
+        offset: u64,
+        shared: bool,
+    ) -> Result<(), HostError> {
+        if let Some(e) = self.fail_map.take() {
+            return Err(e);
+        }
+        self.reserve(addr, len)?;
+        for p in Self::each_page(addr, len) {
+            self.pages.get_mut(&p).unwrap().0 = Some(prot);
+        }
+        self.views.push((addr, len, prot, source.tag, offset, shared));
+        Ok(())
+    }
+
+    fn sync_view(_: &MockSource, _: u64, _: u64) -> Result<(), HostError> {
+        Ok(())
+    }
+
     fn reserve(&mut self, addr: u64, len: u64) -> Result<(), HostError> {
         let end = addr + len;
         if self.occupied.iter().any(|r| r.start < end && addr < r.end)
@@ -84,6 +131,9 @@ impl Host for MockHost {
     }
 
     fn release(&mut self, addr: u64, len: u64) -> Result<(), HostError> {
+        if std::mem::take(&mut self.fail_release) {
+            return Err(HostError::Other("munmap failed".into()));
+        }
         for p in Self::each_page(addr, len) {
             self.pages.remove(&p).ok_or(HostError::Other(format!("{p:#x} unmapped")))?;
         }

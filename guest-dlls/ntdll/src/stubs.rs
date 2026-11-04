@@ -680,3 +680,74 @@ pub extern "system" fn LdrLockLoaderLock(flags: u32, disposition: u64, cookie: u
 pub extern "system" fn LdrUnlockLoaderLock(flags: u32, cookie: u64) -> u32 {
     call(Sysno::LdrUnlockLoaderLock, &[flags as u64, cookie])
 }
+
+// M8b: file sections and views (D170).
+
+/// `NTSTATUS NtCreateSection(PHANDLE SectionHandle, ACCESS_MASK DesiredAccess,
+/// POBJECT_ATTRIBUTES ObjectAttributes, PLARGE_INTEGER MaximumSize,
+/// ULONG SectionPageProtection, ULONG AllocationAttributes, HANDLE FileHandle)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtCreateSection(
+    handle: u64,
+    access: u32,
+    attributes: u64,
+    max_size: u64,
+    protection: u32,
+    allocation: u32,
+    file: u64,
+) -> u32 {
+    let args = [handle, access as u64, attributes, max_size, protection as u64, allocation as u64, file];
+    call(Sysno::NtCreateSection, &args)
+}
+
+/// `NTSTATUS NtOpenSection(PHANDLE SectionHandle, ACCESS_MASK DesiredAccess,
+/// POBJECT_ATTRIBUTES ObjectAttributes)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtOpenSection(handle: u64, access: u32, attributes: u64) -> u32 {
+    call(Sysno::NtOpenSection, &[handle, access as u64, attributes])
+}
+
+/// `NTSTATUS NtMapViewOfSection(HANDLE SectionHandle, HANDLE ProcessHandle,
+/// PVOID *BaseAddress, ULONG_PTR ZeroBits, SIZE_T CommitSize,
+/// PLARGE_INTEGER SectionOffset, PSIZE_T ViewSize, SECTION_INHERIT InheritDisposition,
+/// ULONG AllocationType, ULONG Win32Protect)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtMapViewOfSection(
+    section: u64,
+    process: u64,
+    base: u64,
+    zero_bits: u64,
+    commit_size: u64,
+    offset: u64,
+    size: u64,
+    inherit: u32,
+    allocation_type: u32,
+    protect: u32,
+) -> u32 {
+    let args = [
+        section,
+        process,
+        base,
+        zero_bits,
+        commit_size,
+        offset,
+        size,
+        inherit as u64,
+        allocation_type as u64,
+        protect as u64,
+    ];
+    call(Sysno::NtMapViewOfSection, &args)
+}
+
+/// `NTSTATUS NtUnmapViewOfSection(HANDLE ProcessHandle, PVOID BaseAddress)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtUnmapViewOfSection(process: u64, base: u64) -> u32 {
+    call(Sysno::NtUnmapViewOfSection, &[process, base])
+}
+
+/// `NTSTATUS NtFlushVirtualMemory(HANDLE ProcessHandle, PVOID *BaseAddress,
+/// PSIZE_T RegionSize, PIO_STATUS_BLOCK IoStatusBlock)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtFlushVirtualMemory(process: u64, base: u64, size: u64, io_status: u64) -> u32 {
+    call(Sysno::NtFlushVirtualMemory, &[process, base, size, io_status])
+}

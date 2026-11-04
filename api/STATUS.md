@@ -11,10 +11,10 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | api-ms-win-core-* | 1671 | 413 | 102 | 37 | 4 | 1115 | 0 | 24.7% |
 | api-ms-win-crt-* | 2383 | 119 | 129 | 375 | 0 | 1760 | 0 | 5.0% |
 | kernel32.dll | 1669 | 441 | 117 | 35 | 4 | 1072 | 0 | 26.4% |
-| ntdll.dll | 2522 | 367 | 28 | 59 | 0 | 2068 | 0 | 14.6% |
+| ntdll.dll | 2522 | 367 | 28 | 69 | 0 | 2058 | 0 | 14.6% |
 | ucrtbase.dll | 2387 | 119 | 129 | 375 | 0 | 1764 | 0 | 5.0% |
 | vcruntime140.dll | 71 | 11 | 1 | 4 | 0 | 55 | 0 | 15.5% |
-| **total** | 10703 | 1470 | 506 | 885 | 8 | 7834 | 0 | 13.7% |
+| **total** | 10703 | 1470 | 506 | 895 | 8 | 7824 | 0 | 13.7% |
 
 ### Core tier by target milestone
 
@@ -32,7 +32,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | M9 | 0 | 0 | 0 | 0 | 0 | 0 |
 | M10 | 0 | 0 | 0 | 0 | 0 | 0 |
 | M11 | 0 | 0 | 0 | 0 | 0 | 0 |
-| later | 2774 | 0 | 2 | 0 | 0 | 2772 |
+| later | 2774 | 0 | 2 | 10 | 0 | 2762 |
 | wontfix | 954 | 2 | 8 | 0 | 0 | 944 |
 
 ## Later tier
@@ -82,7 +82,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 
 ## NT syscalls (gateway table)
 
-60 of 473 NT syscalls of the target build (10.0.19045) have a number in `nt-types` (506 known across all x64 builds).
+65 of 473 NT syscalls of the target build (10.0.19045) have a number in `nt-types` (506 known across all x64 builds).
 
 | nr | syscall | class | argc |
 |---:|---|---|---:|
@@ -158,3 +158,8 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | 73 | LdrLockLoaderLock | Local | 3 |
 | 74 | LdrUnlockLoaderLock | Local | 2 |
 | 75 | NtCancelIoFileEx | Broker | 3 |
+| 76 | NtCreateSection | Broker | 7 |
+| 77 | NtOpenSection | Broker | 3 |
+| 78 | NtMapViewOfSection | Local | 10 |
+| 79 | NtUnmapViewOfSection | Local | 2 |
+| 80 | NtFlushVirtualMemory | Local | 4 |

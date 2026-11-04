@@ -166,6 +166,8 @@ pub enum Object {
     Thread(Arc<crate::threads::ThreadObject>),
     /// An event, mutex or semaphore (M6).
     Sync(Arc<crate::waits::SyncHandle>),
+    /// A file or pagefile section (D170).
+    Section(Arc<crate::sections::SectionObject>),
 }
 
 /// `PROCESS_ALL_ACCESS` and `THREAD_ALL_ACCESS` (10.0.19045).

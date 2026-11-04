@@ -128,6 +128,11 @@ D54, D65) is not exported by our ntdll; it may be `Local` or `Broker`.
 | 73 | LdrLockLoaderLock | Local | 3 |
 | 74 | LdrUnlockLoaderLock | Local | 2 |
 | 75 | NtCancelIoFileEx | Broker | 3 |
+| 76 | NtCreateSection | Broker | 7 |
+| 77 | NtOpenSection | Broker | 3 |
+| 78 | NtMapViewOfSection | Local | 10 |
+| 79 | NtUnmapViewOfSection | Local | 2 |
+| 80 | NtFlushVirtualMemory | Local | 4 |
 
 `MinwineFailClosedThunk(id)` is what a fail-closed thunk calls: the runtime
 logs the function's name and terminates the process with
@@ -143,18 +148,12 @@ are typed host operations (D93, D96), unreachable through guest syscall data.
 The start gate still waits outside the NT-layer mutex while a thread is
 suspended and accepts a TEB once per thread.
 
-**Allocated, not yet implemented (D170, M8b Task 15).** File sections take
-the next numbers. They enter the table above when Task 16 implements them;
-until then raw calls to them return `STATUS_NOT_IMPLEMENTED`, like any
-unknown number:
-
-| nr | syscall | class | argc |
-|---:|---|---|---:|
-| 76 | NtCreateSection | Broker | 7 |
-| 77 | NtOpenSection | Broker | 3 |
-| 78 | NtMapViewOfSection | Local | 10 |
-| 79 | NtUnmapViewOfSection | Local | 2 |
-| 80 | NtFlushVirtualMemory | Local | 4 |
+**File sections (D170, implemented in M8b Task 16).** `NtCreateSection` and
+`NtOpenSection` are broker calls; `NtCreateSection`'s host work (`fstat`,
+extension, the descriptor duplicate or memfd) runs without the NT-layer
+lock and its handle is published under it again. The three view calls are
+`Local`: the NT-layer and VM locks are never held together, and flush data
+work runs outside every lock.
 
 Views are `MEM_MAPPED` regions of the VA manager backed by a host file or
 memfd mapping (`MAP_SHARED`, `MAP_PRIVATE` for copy-on-write), never a byte

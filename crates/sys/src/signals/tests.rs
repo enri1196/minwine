@@ -87,13 +87,16 @@ fn page_faults_report_the_access_and_the_address() {
     for (err, kind) in [(0x4, 0), (0x6, 1), (0x14, 8), (0x15, 8)] {
         g[reg::ERR] = err;
         let e = classify(SIGSEGV, 1, 0x1234, &g, None, no_code).unwrap();
-        assert_eq!((e.code, e.address, e.nparams, e.params), (0xC000_0005, RIP, 2, [kind, 0x1234]), "err {err:#x}");
+        assert_eq!((e.code, e.address, e.nparams, e.params), (0xC000_0005, RIP, 2, [kind, 0x1234, 0]), "err {err:#x}");
+        // D170: SIGBUS BUS_ADRERR (a view past its file's end) is an in-page error.
+        let e = classify(SIGBUS, 2, 0x1234, &g, None, no_code).unwrap();
+        assert_eq!((e.code, e.nparams, e.params), (0xC000_0006, 3, [kind, 0x1234, 0xC000_0185]), "err {err:#x}");
     }
     // Not a page fault: the error code means nothing.
     g[reg::TRAPNO] = 17;
     g[reg::ERR] = 0x6;
     let e = classify(SIGBUS, 1, 0x99, &g, None, no_code).unwrap();
-    assert_eq!(e.params, [0, 0x99]);
+    assert_eq!(e.params, [0, 0x99, 0]);
 }
 
 #[test]
@@ -121,7 +124,7 @@ fn general_protection_faults_decode_the_instruction() {
     // Anything else is an access violation at an unknown address.
     for bytes in [&[0x8B, 0x00][..], &[0x0F, 0x0B], &[0xCD, 0x2E], &[0x48, 0x0F, 0x05]] {
         let e = classify(SIGSEGV, SI_KERNEL, 0, &g, None, code(bytes)).unwrap();
-        assert_eq!((e.code, e.nparams, e.params), (0xC000_0005, 2, [0, u64::MAX]), "{bytes:02X?}");
+        assert_eq!((e.code, e.nparams, e.params), (0xC000_0005, 2, [0, u64::MAX, 0]), "{bytes:02X?}");
     }
     // More prefixes than an instruction can hold stop the decoder.
     let e = classify(SIGSEGV, SI_KERNEL, 0, &g, None, code(&[0x66; 15])).unwrap();
@@ -150,7 +153,7 @@ fn other_signals_map_by_code() {
         assert_eq!((e.code, e.address, e.nparams), (want, RIP, 0), "si_code {c}");
     }
     let e = classify(SIGTRAP, SI_KERNEL, 0, &g, None, no_code).unwrap();
-    assert_eq!((e.code, e.address, e.nparams, e.params, e.clear_tf), (0x8000_0003, RIP - 1, 1, [0, 0], false));
+    assert_eq!((e.code, e.address, e.nparams, e.params, e.clear_tf), (0x8000_0003, RIP - 1, 1, [0, 0, 0], false));
     let e = classify(SIGTRAP, TRAP_TRACE, 0, &g, None, no_code).unwrap();
     assert_eq!((e.code, e.address, e.nparams, e.clear_tf), (0x8000_0004, RIP, 0, true));
 }
@@ -346,7 +349,7 @@ fn get64(b: &[u8], at: usize) -> u64 {
 fn the_frame_has_windows_layout() {
     let mut g = regs();
     g[reg::EFL] = 0x246 | cx::EFLAGS_TF as u64;
-    let e = Exception { code: 0x8000_0004, address: RIP, params: [7, 9], nparams: 2, clear_tf: true };
+    let e = Exception { code: 0x8000_0004, address: RIP, params: [7, 9, 0], nparams: 2, clear_tf: true };
     let mut fx = [0u8; xsa::SIZE];
     for (i, b) in fx.iter_mut().enumerate() {
         *b = i as u8;

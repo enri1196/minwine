@@ -437,3 +437,5 @@ fn create_thread_checks_its_arguments() {
     t.mem.write_u64(list, 7).unwrap();
     assert_eq!(t.status(create(me, 0, 0, list)), NtStatus::INVALID_PARAMETER, "a bad list size");
 }
+
+mod sections;

@@ -746,6 +746,7 @@ fn unknown_and_local_calls_fail_closed() {
 
 mod m4;
 mod m6;
+mod sections;
 
 #[test]
 fn typed_startup_reports_allocated_identity_and_handles() {

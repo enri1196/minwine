@@ -140,7 +140,40 @@ fn os(e: std::io::Error) -> HostError {
     if e.raw_os_error() == Some(sys::mm::EEXIST) { HostError::Occupied } else { HostError::Other(e.to_string()) }
 }
 
+/// A view's `mmap` failure: `EACCES` and `EPERM` refuse the protection
+/// (D170 step 13).
+fn view_os(e: std::io::Error) -> HostError {
+    const EPERM: i32 = 1;
+    const EACCES: i32 = 13;
+    match e.raw_os_error() {
+        Some(EPERM | EACCES) => HostError::Denied,
+        _ => os(e),
+    }
+}
+
 impl Host for LinuxHost {
+    type Source = Arc<sys::mm::Backing>;
+
+    fn source(backing: Arc<sys::mm::Backing>) -> Self::Source {
+        backing
+    }
+
+    fn map_view(
+        &mut self,
+        addr: u64,
+        len: u64,
+        prot: Protect,
+        source: &Self::Source,
+        offset: u64,
+        shared: bool,
+    ) -> Result<(), HostError> {
+        source.map_into_guest(addr, len, host_prot(prot), offset, shared).map_err(view_os)
+    }
+
+    fn sync_view(source: &Self::Source, offset: u64, len: u64) -> Result<(), HostError> {
+        source.sync_range(offset, len).map_err(os)
+    }
+
     fn reserve(&mut self, addr: u64, len: u64) -> Result<(), HostError> {
         sys::mm::map_fixed_noreplace(addr, len, sys::mm::Prot::NONE).map_err(os)
     }

@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 
 use gateway::{CallCtx, Completion, InProcessGateway, NtGateway};
 use guest_mem::GuestMemory;
-use nt_abi::local::{LOCK_TRY_ONLY, LocalRequest};
+use nt_abi::local::{LOCK_TRY_ONLY, LocalRequest, MapView};
 use nt_abi::{NtReply, Output};
 use nt_types::file::access;
 use nt_types::layout::{PAGE_SIZE, peb};
@@ -89,7 +89,7 @@ pub enum InitError {
 }
 
 /// The guest process's runtime state: what the dispatcher needs.
-pub struct Runtime<H> {
+pub struct Runtime<H: Host> {
     vm: Arc<Mutex<Vm<H>>>,
     gw: Arc<dyn NtGateway>,
     /// Typed host setup; absent only for isolated dispatcher tests.
@@ -120,7 +120,7 @@ pub struct Runtime<H> {
     clock: Mutex<Option<Clock>>,
 }
 
-impl<H> std::fmt::Debug for Runtime<H> {
+impl<H: Host> std::fmt::Debug for Runtime<H> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Runtime").field("ctx", &self.ctx).finish_non_exhaustive()
     }
@@ -128,7 +128,7 @@ impl<H> std::fmt::Debug for Runtime<H> {
 
 /// [`ModuleEnv`] over the runtime: image bytes through the broker, the VA
 /// manager behind its lock.
-pub(crate) struct Env<'a, H> {
+pub(crate) struct Env<'a, H: Host> {
     rt: &'a Runtime<H>,
 }
 
@@ -703,6 +703,44 @@ impl<H: Host> Runtime<H> {
                 // (D98).
                 status(if process == Handle::CURRENT_PROCESS { NtStatus::SUCCESS } else { NtStatus::INVALID_HANDLE })
             }
+            LocalRequest::MapViewOfSection(v) => self.map_view(v),
+            LocalRequest::UnmapViewOfSection { process, base } => {
+                // The removed view, and maybe the last reference to its
+                // backing, drops after the VM lock is released.
+                let r = local::unmap_view(&mut self.lock_vm(), process, base);
+                match r {
+                    Ok(view) => {
+                        drop(view);
+                        status(NtStatus::SUCCESS)
+                    }
+                    Err(s) => {
+                        if s == NtStatus::NO_MEMORY {
+                            self.log(&format!("unmapping the view at {base:#x} failed; its range stays reserved"));
+                        }
+                        status(s)
+                    }
+                }
+            }
+            LocalRequest::FlushVirtualMemory { process, base_ptr, base, size_ptr, size, io_status } => {
+                let plan = local::flush_plan(&self.lock_vm(), process, base, size);
+                let f = match plan {
+                    Ok(f) => f,
+                    Err(s) => return status(s),
+                };
+                // The data work runs outside every lock, counted as parked
+                // so process exit can proceed (D72, D95, D170).
+                if let Some((source, offset, len)) = &f.sync
+                    && blocked(|| H::sync_view(source, *offset, *len)).is_err()
+                {
+                    return status(NtStatus::IN_PAGE_ERROR);
+                }
+                let outputs = vec![
+                    Output::u64(base_ptr, f.base),
+                    Output::u64(size_ptr, f.size),
+                    Output::io_status(io_status, NtStatus::SUCCESS, 0),
+                ];
+                reply(NtReply::Out { status: NtStatus::SUCCESS, outputs }, mem)
+            }
             // The VA manager is unlocked again before copy-out, which
             // consults it.
             other => {
@@ -710,6 +748,66 @@ impl<H: Host> Runtime<H> {
                 reply(r, mem)
             }
         }
+    }
+
+    /// `NtMapViewOfSection` (D170): the section checks under the NT-layer
+    /// lock, the output probe, the mapping under the VM lock, then the
+    /// copy-out; the two locks are never held together. A late copy-out
+    /// failure unmaps exactly this view again, so a view never survives
+    /// without the guest having its address.
+    fn map_view(&self, v: MapView) -> GateResult {
+        if v.process != Handle::CURRENT_PROCESS {
+            return status(NtStatus::INVALID_HANDLE);
+        }
+        let Some(gateway) = &self.in_process else { return status(NtStatus::NOT_SUPPORTED) };
+        let tid = self.tid();
+        let grant = gateway.with_nt_layer(|nt| {
+            nt.serves(tid).then(|| nt.view_grant(v.section, v.inherit, v.allocation_type, v.protect))
+        });
+        let grant = match grant {
+            None => return completion(Completion::Park),
+            Some(Err(s)) => return status(s),
+            Some(Ok(g)) => g,
+        };
+        let plan = match local::plan_view(v.base, v.zero_bits, v.offset, v.size, grant.size) {
+            Ok(p) => p,
+            Err(s) => return status(s),
+        };
+        // Probe the in/out values by writing back what was read: a fault
+        // fails the call before anything is mapped, as Windows probes first.
+        let outputs = |base: u64, size: u64, offset: u64| {
+            let mut o = vec![Output::u64(v.base_ptr, base), Output::u64(v.size_ptr, size)];
+            if let Some(p) = v.offset_ptr {
+                o.push(Output::u64(p, offset));
+            }
+            NtReply::Out { status: NtStatus::SUCCESS, outputs: o }
+        };
+        let mem = &*self.mem;
+        let probed = nt_abi::complete(&outputs(v.base, v.size, v.offset), mem).status;
+        if !probed.is_success() {
+            return status(probed);
+        }
+        // Held across the VM lock, so no last reference drops under it.
+        let keep = grant.backing.clone();
+        let mapped =
+            local::map_view(&mut self.lock_vm(), &plan, grant.protection, H::source(grant.backing), grant.shared);
+        let (base, id) = match mapped {
+            Ok(m) => m,
+            Err((s, removed)) => {
+                drop(removed);
+                return status(s);
+            }
+        };
+        let done = nt_abi::complete(&outputs(base, plan.size, plan.offset), mem).status;
+        if !done.is_success() {
+            // Another thread unmapped an output page meanwhile.
+            let removed = self.lock_vm().unmap_view(base, Some(id));
+            drop(removed);
+            drop(keep);
+            return status(NtStatus::ACCESS_VIOLATION);
+        }
+        drop(keep);
+        status(NtStatus::SUCCESS)
     }
 
     /// End the process with `code`, recorded by the broker as

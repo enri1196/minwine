@@ -139,7 +139,9 @@ fn file_of(b: &mut NtLayer, h: Handle) -> Result<(Arc<FileObject>, Access), NtSt
     let e = entry(b, h)?;
     match &e.object {
         Object::File(f) => Ok((f.clone(), e.access)),
-        Object::Process | Object::Thread(_) | Object::Sync(_) => Err(NtStatus::OBJECT_TYPE_MISMATCH),
+        Object::Process | Object::Thread(_) | Object::Sync(_) | Object::Section(_) => {
+            Err(NtStatus::OBJECT_TYPE_MISMATCH)
+        }
         _ => Err(NtStatus::INVALID_DEVICE_REQUEST),
     }
 }
@@ -164,6 +166,7 @@ pub struct IoOp {
     reader: Option<Arc<Mutex<Box<dyn Read + Send>>>>,
     writer: Option<Arc<Mutex<Box<dyn Write + Send>>>>,
     locks: Arc<Mutex<Vec<Lock>>>,
+    sections: crate::sections::Registry,
 }
 
 impl std::fmt::Debug for IoOp {
@@ -187,7 +190,7 @@ pub(crate) fn prepare_io(b: &mut NtLayer, request: NtRequest) -> Result<IoOp, Nt
         Object::StdStream(StdStream::Stderr) => Some(b.streams.stderr.clone()),
         _ => None,
     };
-    Ok(IoOp { object, access, request, reader, writer, locks: b.locks.clone() })
+    Ok(IoOp { object, access, request, reader, writer, locks: b.locks.clone(), sections: b.sections.clone() })
 }
 
 impl IoOp {
@@ -240,7 +243,9 @@ impl IoOp {
             }
             Object::StdStream(_) => Err(NtStatus::ACCESS_DENIED),
             Object::NullDevice => Ok(if length > 0 { ReadResult::EndOfFile } else { ReadResult::Data(Vec::new()) }),
-            Object::Process | Object::Thread(_) | Object::Sync(_) => Err(NtStatus::OBJECT_TYPE_MISMATCH),
+            Object::Process | Object::Thread(_) | Object::Sync(_) | Object::Section(_) => {
+                Err(NtStatus::OBJECT_TYPE_MISMATCH)
+            }
             Object::File(f) => {
                 if f.is_dir {
                     return Err(NtStatus::INVALID_DEVICE_REQUEST);
@@ -284,7 +289,9 @@ impl IoOp {
             Object::StdStream(StdStream::Stdout | StdStream::Stderr) => self.writer.as_ref().expect("output").clone(),
             Object::StdStream(StdStream::Stdin) => return Err(NtStatus::ACCESS_DENIED),
             Object::NullDevice => return Ok(data.len()),
-            Object::Process | Object::Thread(_) | Object::Sync(_) => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
+            Object::Process | Object::Thread(_) | Object::Sync(_) | Object::Section(_) => {
+                return Err(NtStatus::OBJECT_TYPE_MISMATCH);
+            }
             Object::File(f) => {
                 if f.is_dir {
                     return Err(NtStatus::INVALID_DEVICE_REQUEST);
@@ -329,7 +336,9 @@ impl IoOp {
                 .flush()
                 .map_err(|e| io_status(&e)),
             Object::StdStream(StdStream::Stdin) | Object::NullDevice => Ok(()),
-            Object::Process | Object::Thread(_) | Object::Sync(_) => Err(NtStatus::OBJECT_TYPE_MISMATCH),
+            Object::Process | Object::Thread(_) | Object::Sync(_) | Object::Section(_) => {
+                Err(NtStatus::OBJECT_TYPE_MISMATCH)
+            }
         }
     }
 
@@ -340,7 +349,9 @@ impl IoOp {
         let value = i64::from_le_bytes(data[..8].try_into().expect("8 bytes"));
         let f = match &self.object {
             Object::File(f) => f,
-            Object::Process | Object::Thread(_) | Object::Sync(_) => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
+            Object::Process | Object::Thread(_) | Object::Sync(_) | Object::Section(_) => {
+                return Err(NtStatus::OBJECT_TYPE_MISMATCH);
+            }
             _ if class == ic::FILE_POSITION_INFORMATION => {
                 return if value < 0 { Err(NtStatus::INVALID_PARAMETER) } else { Ok(()) };
             }
@@ -359,7 +370,14 @@ impl IoOp {
         if f.is_dir || value < 0 {
             return Err(NtStatus::INVALID_PARAMETER);
         }
-        let len = f.file.metadata().map_err(|e| io_status(&e))?.len();
+        let m = f.file.metadata().map_err(|e| io_status(&e))?;
+        let len = m.len();
+        // A file a section or view maps cannot shrink (or be set to its own
+        // size); it can grow. Checked under the file's I/O mutex, so it is
+        // atomic with a section's extension (D170).
+        if value as u64 <= len && self.sections.is_mapped((m.dev(), m.ino())) {
+            return Err(NtStatus::USER_MAPPED_FILE);
+        }
         if class == ic::FILE_END_OF_FILE_INFORMATION || (value as u64) < len {
             f.file.set_len(value as u64).map_err(|e| io_status(&e))?;
         }
@@ -509,7 +527,9 @@ pub(crate) fn query_information(
         Object::File(f) => f.clone(),
         Object::StdStream(s) => return std_query(b, *s, class, granted),
         Object::NullDevice => return device_query(class, granted),
-        Object::Process | Object::Thread(_) | Object::Sync(_) => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
+        Object::Process | Object::Thread(_) | Object::Sync(_) | Object::Section(_) => {
+            return Err(NtStatus::OBJECT_TYPE_MISMATCH);
+        }
     };
     let m = f.file.metadata().map_err(|e| io_status(&e))?;
     let pending = f.delete_on_close.load(Ordering::Relaxed);
@@ -586,7 +606,9 @@ fn streams(m: &std::fs::Metadata, length: u32) -> (NtStatus, Vec<u8>) {
 pub(crate) fn cancel_io(b: &mut NtLayer, h: Handle) -> Result<NtReply, NtStatus> {
     match &entry(b, h)?.object {
         Object::File(_) | Object::StdStream(_) | Object::NullDevice => Err(NtStatus::NOT_FOUND),
-        Object::Process | Object::Thread(_) | Object::Sync(_) => Err(NtStatus::OBJECT_TYPE_MISMATCH),
+        Object::Process | Object::Thread(_) | Object::Sync(_) | Object::Section(_) => {
+            Err(NtStatus::OBJECT_TYPE_MISMATCH)
+        }
     }
 }
 
@@ -687,7 +709,9 @@ pub(crate) fn set_information(
     let granted = e.access.0;
     let f = match &e.object {
         Object::File(f) => f.clone(),
-        Object::Process | Object::Thread(_) | Object::Sync(_) => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
+        Object::Process | Object::Thread(_) | Object::Sync(_) | Object::Section(_) => {
+            return Err(NtStatus::OBJECT_TYPE_MISMATCH);
+        }
         // Positions of streams and devices are not kept; nothing else
         // applies to them.
         _ if class == ic::FILE_POSITION_INFORMATION => {
@@ -858,7 +882,9 @@ pub(crate) fn query_volume(
         Object::File(_) => device::DISK,
         Object::StdStream(s) => std_device(b, *s),
         Object::NullDevice => device::NULL,
-        Object::Process | Object::Thread(_) | Object::Sync(_) => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
+        Object::Process | Object::Thread(_) | Object::Sync(_) | Object::Section(_) => {
+            return Err(NtStatus::OBJECT_TYPE_MISMATCH);
+        }
     };
     if class == fs_class::DEVICE {
         let mut v = vec![0u8; ffd::SIZE];

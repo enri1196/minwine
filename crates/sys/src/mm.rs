@@ -65,9 +65,13 @@ unsafe extern "C" {
     fn madvise(addr: *mut core::ffi::c_void, len: usize, advice: i32) -> i32;
     fn memfd_create(name: *const core::ffi::c_char, flags: u32) -> i32;
     fn ftruncate(fd: i32, len: i64) -> i32;
+    fn sync_file_range(fd: i32, offset: i64, nbytes: i64, flags: u32) -> i32;
 }
 
 const MFD_CLOEXEC: u32 = 1;
+const SYNC_FILE_RANGE_WAIT_BEFORE: u32 = 1;
+const SYNC_FILE_RANGE_WRITE: u32 = 2;
+const SYNC_FILE_RANGE_WAIT_AFTER: u32 = 4;
 
 /// Host page protection. Writable and executable at once is allowed (D98).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -411,6 +415,100 @@ impl Drop for SharedPage {
     }
 }
 
+/// The host object behind a file section and its views (D170): a private
+/// `F_DUPFD_CLOEXEC` duplicate of a file's descriptor, or a memfd for a
+/// pagefile section. The descriptor never leaves this type and never
+/// becomes a handle value; it closes when the last owner drops it. Views
+/// map it directly, so every view, `pread` and `pwrite` of the file share
+/// one page cache: no byte is ever copied to stand in for a mapping.
+#[derive(Debug)]
+pub struct Backing {
+    file: std::fs::File,
+    anonymous: bool,
+}
+
+impl Backing {
+    /// A backing over `file`'s inode. The duplicate shares the open file
+    /// description, whose offset nothing here reads or moves.
+    pub fn of_file(file: &std::fs::File) -> io::Result<Backing> {
+        Ok(Backing { file: file.try_clone()?, anonymous: false })
+    }
+
+    /// A zero-filled memfd of `size` bytes (a pagefile section).
+    pub fn anonymous(size: u64) -> io::Result<Backing> {
+        let len = i64::try_from(size).map_err(|_| err(EINVAL))?;
+        // SAFETY: the name is a NUL-terminated string literal; memfd_create
+        // returns a new descriptor or -1.
+        let fd = unsafe { memfd_create(c"minwine-section".as_ptr(), MFD_CLOEXEC) };
+        if fd < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: `fd` was just returned by the kernel and nothing else owns it.
+        let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+        // SAFETY: plain syscall on our own descriptor.
+        if unsafe { ftruncate(fd.as_raw_fd(), len) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(Backing { file: std::fs::File::from(fd), anonymous: true })
+    }
+
+    /// A pagefile section's memfd rather than a file.
+    pub fn is_anonymous(&self) -> bool {
+        self.anonymous
+    }
+
+    /// Map `len` bytes of the backing from `offset` at exactly the guest
+    /// address `addr`: `MAP_SHARED`, or `MAP_PRIVATE` (copy-on-write) when
+    /// `shared` is false, always with `MAP_FIXED_NOREPLACE`, so nothing is
+    /// ever replaced. The range enters the ownership ledger in the same
+    /// write lease, so guarded copies and the mapping never disagree.
+    /// Fails with `EEXIST` if anything is mapped there.
+    pub fn map_into_guest(&self, addr: u64, len: u64, prot: Prot, offset: u64, shared: bool) -> io::Result<()> {
+        check_guest(addr, len)?;
+        let off = i64::try_from(offset).ok().filter(|_| offset.is_multiple_of(PAGE)).ok_or(err(EINVAL))?;
+        let bits = prot.bits();
+        let mut regions = OWNED.write().map_err(|_| io::Error::other("guest mapping ownership lock poisoned"))?;
+        let flags = (if shared { MAP_SHARED } else { MAP_PRIVATE }) | MAP_FIXED_NOREPLACE;
+        // SAFETY: MAP_FIXED_NOREPLACE never replaces an existing mapping, and
+        // the range is inside the claimed guest range, where no Rust object
+        // lives; the descriptor is our own.
+        let p = unsafe { mmap(addr as *mut _, len as usize, bits, flags, self.file.as_raw_fd(), off) };
+        if p as usize == MAP_FAILED {
+            return Err(io::Error::last_os_error());
+        }
+        if p as u64 != addr {
+            // SAFETY: `p` is the mapping just created by this call; nothing
+            // else refers to it.
+            unsafe { munmap(p, len as usize) };
+            return Err(err(EEXIST));
+        }
+        regions.insert(addr, addr + len);
+        Ok(())
+    }
+
+    /// Write the dirty pages of `offset..offset + len` to the file and wait
+    /// for that (`FlushViewOfFile`: data only, no metadata). A memfd has
+    /// nothing to write.
+    pub fn sync_range(&self, offset: u64, len: u64) -> io::Result<()> {
+        if self.anonymous || len == 0 {
+            return Ok(());
+        }
+        let off = i64::try_from(offset).map_err(|_| err(EINVAL))?;
+        let n = i64::try_from(len).map_err(|_| err(EINVAL))?;
+        let flags = SYNC_FILE_RANGE_WAIT_BEFORE | SYNC_FILE_RANGE_WRITE | SYNC_FILE_RANGE_WAIT_AFTER;
+        // SAFETY: plain syscall on our own descriptor; it touches no memory.
+        let r = unsafe { sync_file_range(self.file.as_raw_fd(), off, n, flags) };
+        if r != 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
+    }
+
+    /// The backing's current size, its device and its inode.
+    pub fn stat(&self) -> io::Result<(u64, u64, u64)> {
+        use std::os::unix::fs::MetadataExt;
+        let m = self.file.metadata()?;
+        Ok((m.len(), m.dev(), m.ino()))
+    }
+}
+
 /// A host-owned stack outside the guest range: read-write, with an
 /// inaccessible guard page below it. Unmapped on drop. Used for the
 /// per-thread host gate stack (plan §4.2) and the signal stack.
@@ -609,6 +707,115 @@ pub(crate) mod tests {
         assert!(page.write(0xFFF, &[1, 2]).is_err());
         assert_eq!(page.map_into_guest(0x1000).unwrap_err().raw_os_error(), Some(EINVAL));
         unmap(a, PAGE).unwrap();
+    }
+
+    /// D170: views of one backing are host file mappings, not byte copies.
+    /// Two views, `pread` and `pwrite` all see one page cache; a private
+    /// view's writes stay private while its untouched pages follow the
+    /// file; the ledger covers exactly the views; the host offset never
+    /// moves.
+    #[test]
+    fn file_views_share_one_page_cache() {
+        use std::io::{Seek, SeekFrom};
+        use std::os::unix::fs::FileExt;
+        claim();
+        let _alt = crate::signals::install_fault_handlers().unwrap();
+        let mem = crate::guest_copy::GuestAccess::new().unwrap();
+        let path = std::env::temp_dir().join(format!("minwine-mm-views-{}", std::process::id()));
+        std::fs::write(&path, vec![b'.'; 0x3000]).unwrap();
+        let mut f = std::fs::OpenOptions::new().read(true).write(true).open(&path).unwrap();
+        f.seek(SeekFrom::Start(123)).unwrap();
+        let b = Backing::of_file(&f).unwrap();
+        assert!(!b.is_anonymous());
+        assert_eq!(b.stat().unwrap().0, 0x3000);
+        let (a1, a2, a3, ro) = (0x2000_0010_0000, 0x2000_0011_0000, 0x2000_0012_0000, 0x2000_0013_0000);
+        b.map_into_guest(a1, 0x2000, Prot::RW, 0, true).unwrap();
+        b.map_into_guest(a2, 0x1000, Prot::RW, 0x1000, true).unwrap();
+        assert_eq!(b.map_into_guest(a1 + 0x1000, 0x1000, Prot::R, 0, true).unwrap_err().raw_os_error(), Some(EEXIST));
+        assert_eq!(map_fixed_noreplace(a1, 0x1000, Prot::NONE).unwrap_err().raw_os_error(), Some(EEXIST));
+        assert_eq!(
+            b.map_into_guest(a1 + 0x5000, 0x1000, Prot::R, 0x800, true).unwrap_err().raw_os_error(),
+            Some(EINVAL)
+        );
+        // The ledger covers exactly the views.
+        assert!(owned(a1, 0x2000).is_ok());
+        assert!(owned(a1, 0x2001).is_err());
+        assert!(owned(a2, 0x1000).is_ok());
+        assert!(owned(a2 - 0x1000, 0x1000).is_err());
+
+        // Writes through one view appear in the other and in the file.
+        mem.write(a1 + 0x1005, b"xyz").unwrap();
+        let mut got = [0u8; 3];
+        mem.read(a2 + 5, &mut got).unwrap();
+        assert_eq!(&got, b"xyz", "the second view sees the first's write");
+        f.read_exact_at(&mut got, 0x1005).unwrap();
+        assert_eq!(&got, b"xyz", "pread sees a view write");
+        f.write_all_at(b"PW", 0x10).unwrap();
+        let mut two = [0u8; 2];
+        mem.read(a1 + 0x10, &mut two).unwrap();
+        assert_eq!(&two, b"PW", "a view sees pwrite");
+
+        // Copy-on-write: private writes, untouched pages follow the file.
+        b.map_into_guest(a3, 0x2000, Prot::RW, 0, false).unwrap();
+        mem.write(a3, b"private").unwrap();
+        let mut seven = [0u8; 7];
+        f.read_exact_at(&mut seven, 0).unwrap();
+        assert_eq!(&seven[..2], b"..", "the file does not see a private write");
+        mem.read(a1, &mut seven).unwrap();
+        assert_eq!(&seven[..2], b"..", "nor does a shared view");
+        f.write_all_at(b"late", 0x1800).unwrap();
+        let mut four = [0u8; 4];
+        mem.read(a3 + 0x1800, &mut four).unwrap();
+        assert_eq!(&four, b"late", "an unwritten private page follows the file");
+
+        // Read-only views refuse guarded writes.
+        b.map_into_guest(ro, 0x1000, Prot::R, 0, true).unwrap();
+        assert!(mem.write(ro, &[1]).is_err());
+        mem.read(ro + 0x10, &mut two).unwrap();
+        assert_eq!(&two, b"PW");
+
+        b.sync_range(0, 0x2000).unwrap();
+        assert_eq!(f.stream_position().unwrap(), 123, "mapping and flush leave the offset alone");
+        for (a, len) in [(a1, 0x2000), (a2, 0x1000), (a3, 0x2000), (ro, 0x1000)] {
+            unmap(a, len).unwrap();
+            assert!(mem.read(a, &mut two).is_err(), "unmapped");
+            assert!(owned(a, len).is_err(), "the ledger forgot it");
+        }
+        drop(b);
+        // The views reached the file without any copy by us.
+        let data = std::fs::read(&path).unwrap();
+        assert_eq!(&data[0x1005..0x1008], b"xyz");
+        assert_eq!(&data[0x10..0x12], b"PW");
+        assert_eq!(&data[..7], b".......", "the private write never reached the file");
+        std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn memfd_views_share_and_start_zeroed() {
+        claim();
+        let _alt = crate::signals::install_fault_handlers().unwrap();
+        let mem = crate::guest_copy::GuestAccess::new().unwrap();
+        let b = Backing::anonymous(0x1800).unwrap();
+        assert!(b.is_anonymous());
+        assert_eq!(b.stat().unwrap().0, 0x1800);
+        let (a1, a2) = (0x2000_0014_0000, 0x2000_0015_0000);
+        b.map_into_guest(a1, 0x2000, Prot::RW, 0, true).unwrap();
+        b.map_into_guest(a2, 0x2000, Prot::R, 0, true).unwrap();
+        let mut got = [9u8; 4];
+        mem.read(a2 + 0x1ffc, &mut got).unwrap();
+        assert_eq!(got, [0; 4], "zero-filled, the partial last page too");
+        mem.write(a1 + 0x100, b"shared").unwrap();
+        let mut six = [0u8; 6];
+        mem.read(a2 + 0x100, &mut six).unwrap();
+        assert_eq!(&six, b"shared");
+        b.sync_range(0, 0x2000).unwrap();
+        assert!(Backing::anonymous(u64::MAX).is_err());
+        unmap(a1, 0x2000).unwrap();
+        // The other view stays valid after one goes and the backing is dropped.
+        drop(b);
+        mem.read(a2 + 0x100, &mut six).unwrap();
+        assert_eq!(&six, b"shared");
+        unmap(a2, 0x2000).unwrap();
     }
 
     #[test]

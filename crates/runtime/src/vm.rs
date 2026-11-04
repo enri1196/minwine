@@ -12,6 +12,15 @@
 //! Every reservation is a `MAP_FIXED_NOREPLACE` mapping, and later
 //! operations only touch memory this manager reserved, so `MAP_FIXED` is
 //! never used over memory it does not own.
+//!
+//! M8b (D170): a view of a section is a [`MemType::Mapped`] region whose
+//! host mapping is the backing itself (`MAP_SHARED`, or `MAP_PRIVATE` for
+//! copy-on-write), placed with `MAP_FIXED_NOREPLACE` like a reservation. The
+//! region is inserted only after the host mapping succeeded and removed
+//! only after it is gone, so this manager and the guarded-copy ledger agree
+//! after every success and failure. Removed views are returned to the
+//! caller, which drops them (and possibly the last reference to the
+//! backing) after releasing this manager's lock.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -182,6 +191,9 @@ impl std::error::Error for VmError {}
 pub enum HostError {
     /// `MAP_FIXED_NOREPLACE` found a mapping there (`EEXIST`).
     Occupied,
+    /// The host refused the protection for this backing (`EACCES`,
+    /// `EPERM`: a `noexec` mount, a read-only descriptor).
+    Denied,
     Other(String),
 }
 
@@ -189,6 +201,7 @@ impl From<HostError> for VmError {
     fn from(e: HostError) -> Self {
         match e {
             HostError::Occupied => VmError::Host("address already mapped".into()),
+            HostError::Denied => VmError::Host("the host refused the mapping".into()),
             HostError::Other(s) => VmError::Host(s),
         }
     }
@@ -197,9 +210,33 @@ impl From<HostError> for VmError {
 /// The raw memory operations the VA manager needs. Addresses and lengths
 /// are page aligned and inside the guest range.
 pub trait Host: Send + 'static {
+    /// What a view maps: `Arc<sys::mm::Backing>` in production, a test
+    /// double in the mock (D170).
+    type Source: Clone + Send + fmt::Debug + 'static;
+
+    /// The source for a section's backing.
+    fn source(backing: std::sync::Arc<sys::mm::Backing>) -> Self::Source;
+
     /// Reserve `len` bytes at exactly `addr`, inaccessible, without
     /// replacing anything (`MAP_FIXED_NOREPLACE`).
     fn reserve(&mut self, addr: u64, len: u64) -> Result<(), HostError>;
+
+    /// Map `len` bytes of `source` from `offset` at exactly `addr` with
+    /// `prot`, shared or copy-on-write, without replacing anything
+    /// (`MAP_FIXED_NOREPLACE`). Released with [`Host::release`].
+    fn map_view(
+        &mut self,
+        addr: u64,
+        len: u64,
+        prot: Protect,
+        source: &Self::Source,
+        offset: u64,
+        shared: bool,
+    ) -> Result<(), HostError>;
+
+    /// Write `len` bytes of `source` from `offset` back to its file and wait
+    /// for that. Called without any lock (D170).
+    fn sync_view(source: &Self::Source, offset: u64, len: u64) -> Result<(), HostError>;
     fn protect(&mut self, addr: u64, len: u64, prot: Protect) -> Result<(), HostError>;
     /// Make the pages inaccessible and drop their contents.
     fn decommit(&mut self, addr: u64, len: u64) -> Result<(), HostError>;
@@ -217,9 +254,24 @@ fn align_up(v: u64, a: u64) -> Option<u64> {
     v.checked_next_multiple_of(a)
 }
 
+/// A view of a section (D170): what a [`MemType::Mapped`] region maps.
+#[derive(Clone, Debug)]
+pub struct View<S> {
+    /// Unique for the process, so a rollback removes exactly its own view.
+    pub id: u64,
+    pub source: S,
+    /// Where in the section the view starts.
+    pub offset: u64,
+    /// `MAP_SHARED`; false for a copy-on-write view.
+    pub shared: bool,
+    /// The map-time protection, the most `NtProtectVirtualMemory` may
+    /// grant.
+    pub max: Protect,
+}
+
 /// One reservation.
 #[derive(Clone, Debug)]
-struct Region {
+struct Region<S> {
     base: u64,
     /// Page multiple.
     size: u64,
@@ -227,9 +279,11 @@ struct Region {
     alloc_protect: u32,
     /// Per page: `None` reserved, `Some` committed.
     pages: Vec<Option<Protect>>,
+    /// The view a mapped region is.
+    view: Option<View<S>>,
 }
 
-impl Region {
+impl<S> Region<S> {
     fn end(&self) -> u64 {
         self.base + self.size
     }
@@ -247,11 +301,12 @@ impl Region {
 
 /// The VA manager.
 #[derive(Debug)]
-pub struct Vm<H> {
+pub struct Vm<H: Host> {
     host: H,
     start: u64,
     end: u64,
-    regions: BTreeMap<u64, Region>,
+    regions: BTreeMap<u64, Region<H::Source>>,
+    next_view: u64,
 }
 
 /// How many occupied candidates a placement search skips before giving up.
@@ -262,7 +317,7 @@ impl<H: Host> Vm<H> {
     pub fn new(host: H, start: u64, end: u64) -> Self {
         assert!(start.is_multiple_of(ALLOCATION_GRANULARITY) && end.is_multiple_of(ALLOCATION_GRANULARITY));
         assert!(start < end);
-        Vm { host, start, end, regions: BTreeMap::new() }
+        Vm { host, start, end, regions: BTreeMap::new(), next_view: 1 }
     }
 
     pub fn host(&self) -> &H {
@@ -386,11 +441,95 @@ impl<H: Host> Vm<H> {
 
     fn insert(&mut self, base: u64, size: u64, kind: MemType, alloc_protect: u32) {
         let pages = vec![None; (size / PAGE_SIZE) as usize];
-        self.regions.insert(base, Region { base, size, kind, alloc_protect, pages });
+        self.regions.insert(base, Region { base, size, kind, alloc_protect, pages, view: None });
+    }
+
+    /// Map a view of `size` bytes (a page multiple) of `source` from
+    /// `offset`, at `addr` (64 KiB aligned) or, with `None`, at the lowest
+    /// free granule. Every page is committed with `protect`, which is also
+    /// the allocation protection and the view's maximum. Returns the base
+    /// and the view's id. Nothing changes on failure.
+    pub fn map_view(
+        &mut self,
+        addr: Option<u64>,
+        size: u64,
+        protect: Protect,
+        source: H::Source,
+        offset: u64,
+        shared: bool,
+    ) -> Result<(u64, u64), VmError> {
+        if size == 0 || !size.is_multiple_of(PAGE_SIZE) {
+            return Err(VmError::InvalidParameter);
+        }
+        let map = |vm: &mut Self, base: u64| vm.host.map_view(base, size, protect, &source, offset, shared);
+        let base = match addr {
+            Some(addr) => {
+                let (start, end) = self.page_range(addr, size)?;
+                if start != addr || !addr.is_multiple_of(ALLOCATION_GRANULARITY) {
+                    return Err(VmError::InvalidParameter);
+                }
+                if !self.is_free(addr, end) {
+                    return Err(VmError::Conflict { addr });
+                }
+                match map(self, addr) {
+                    Ok(()) => addr,
+                    Err(HostError::Occupied) => return Err(VmError::Conflict { addr }),
+                    Err(HostError::Denied) => return Err(VmError::AccessDenied { addr }),
+                    Err(e) => return Err(e.into()),
+                }
+            }
+            None => {
+                let mut from = self.start;
+                let mut placed = None;
+                for _ in 0..MAX_PLACEMENT_RETRIES {
+                    let base = self.find_free(from, size).ok_or(VmError::NoMemory { size })?;
+                    match map(self, base) {
+                        Ok(()) => {
+                            placed = Some(base);
+                            break;
+                        }
+                        Err(HostError::Occupied) => from = base + ALLOCATION_GRANULARITY,
+                        Err(HostError::Denied) => return Err(VmError::AccessDenied { addr: base }),
+                        Err(e) => return Err(e.into()),
+                    }
+                }
+                placed.ok_or(VmError::NoMemory { size })?
+            }
+        };
+        let id = self.next_view;
+        self.next_view += 1;
+        let pages = vec![Some(protect); (size / PAGE_SIZE) as usize];
+        let view = View { id, source, offset, shared, max: protect };
+        let region =
+            Region { base, size, kind: MemType::Mapped, alloc_protect: protect.to_win32(), pages, view: Some(view) };
+        self.regions.insert(base, region);
+        Ok((base, id))
+    }
+
+    /// The view holding `addr`: its base, its size and the view.
+    pub fn view_at(&self, addr: u64) -> Option<(u64, u64, &View<H::Source>)> {
+        let r = self.regions.range(..=addr).next_back().map(|(_, r)| r).filter(|r| addr < r.end())?;
+        r.view.as_ref().map(|v| (r.base, r.size, v))
+    }
+
+    /// Unmap the whole view at `base`, if it is a view (and the view `id`,
+    /// when given). The host mapping goes first; if that fails, the region
+    /// stays, so its range is never reused, and the ledger has forgotten it,
+    /// so guarded copies refuse it (D92). Returns the removed view, for the
+    /// caller to drop after releasing the lock.
+    pub fn unmap_view(&mut self, base: u64, id: Option<u64>) -> Result<View<H::Source>, VmError> {
+        let r = self.regions.get(&base).ok_or(VmError::NotAtBase { addr: base })?;
+        match &r.view {
+            Some(v) if id.is_none_or(|id| id == v.id) => {}
+            _ => return Err(VmError::NotAtBase { addr: base }),
+        }
+        self.host.release(r.base, r.size)?;
+        let r = self.regions.remove(&base).expect("checked above");
+        Ok(r.view.expect("checked above"))
     }
 
     /// The region holding all of `[start, end)`.
-    fn region_of(&self, start: u64, end: u64) -> Result<&Region, VmError> {
+    fn region_of(&self, start: u64, end: u64) -> Result<&Region<H::Source>, VmError> {
         self.regions
             .range(..=start)
             .next_back()
@@ -399,7 +538,7 @@ impl<H: Host> Vm<H> {
             .ok_or(VmError::NotReserved { addr: start })
     }
 
-    fn region_mut(&mut self, start: u64) -> &mut Region {
+    fn region_mut(&mut self, start: u64) -> &mut Region<H::Source> {
         self.regions.range_mut(..=start).next_back().map(|(_, r)| r).expect("checked by region_of")
     }
 

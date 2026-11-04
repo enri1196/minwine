@@ -19,6 +19,10 @@
 //!
 //! M8b (D114): `FileStreamInformation` and `NtCancelIoFileEx`.
 //!
+//! M8b (D170): file and pagefile sections ([`sections`]): `NtCreateSection`
+//! and `NtOpenSection`, and the checks of `NtMapViewOfSection`, whose views
+//! the runtime's VA manager owns.
+//!
 //! Runtime diagnostics use `MinwineLog` ([`diag`], D66); process and thread
 //! setup use typed host APIs (D93, D96).
 //!
@@ -40,6 +44,7 @@ pub mod files;
 pub mod handles;
 mod info;
 mod objects;
+pub mod sections;
 pub mod sync;
 pub mod threads;
 pub mod vfs;
@@ -177,6 +182,8 @@ pub enum Blocking {
         wait: waits::WaitOp,
         retry: NtRequest,
     },
+    /// `NtCreateSection`'s host work (D170, phase 2).
+    Section(sections::SectionOp),
 }
 
 /// How a blocking call ended.
@@ -187,6 +194,15 @@ pub enum Unblocked {
     Retry(NtRequest),
     /// The thread's waits were cancelled (process exit, D72): no reply.
     Cancelled,
+    /// Finish under the NT-layer lock again ([`NtLayer::finish`]).
+    Finish(Finish),
+}
+
+/// Work a blocking call leaves for the NT-layer lock.
+#[derive(Debug)]
+pub enum Finish {
+    /// Publish a section made without the lock (D170, phase 3).
+    Section(sections::Prepared),
 }
 
 impl Blocking {
@@ -202,6 +218,12 @@ impl Blocking {
             Blocking::Start(s) => s.run(),
             Blocking::Lock { wait, retry } => {
                 return wait.run().map_or(Unblocked::Cancelled, |_| Unblocked::Retry(retry));
+            }
+            Blocking::Section(op) => {
+                return match op.run() {
+                    Ok(prepared) => Unblocked::Finish(Finish::Section(prepared)),
+                    Err(s) => Unblocked::Reply(NtReply::Status(s)),
+                };
             }
         };
         r.map_or(Unblocked::Cancelled, Unblocked::Reply)
@@ -228,6 +250,8 @@ pub struct NtLayer {
     ids: files::FileIds,
     io_locks: files::IoLocks,
     locks: Arc<Mutex<Vec<files::Lock>>>,
+    /// The mapped-file registry (D170).
+    pub(crate) sections: sections::Registry,
     client_ids: ClientIds,
     engine: sync::Engine,
     threads: threads::Threads,
@@ -284,6 +308,7 @@ impl NtLayer {
             ids: files::FileIds::default(),
             io_locks: files::IoLocks::default(),
             locks: Arc::new(Mutex::new(Vec::new())),
+            sections: sections::Registry::default(),
             client_ids,
             engine,
             threads,
@@ -403,8 +428,29 @@ impl NtLayer {
                 Unblocked::Reply(r) => r,
                 Unblocked::Retry(req) => self.handle(ctx, req),
                 Unblocked::Cancelled => NtReply::Status(NtStatus::THREAD_IS_TERMINATING),
+                Unblocked::Finish(f) => self.finish(ctx, f),
             },
         }
+    }
+
+    /// Finish a blocking call under the NT-layer lock (the gateway relocks
+    /// and checks [`NtLayer::serves`] first).
+    pub fn finish(&mut self, _ctx: &CallCtx, f: Finish) -> NtReply {
+        match f {
+            Finish::Section(prepared) => sections::finish(self, prepared),
+        }
+    }
+
+    /// `NtMapViewOfSection`'s section checks (D170 steps 2 to 7), for the
+    /// runtime, which maps the view without this lock.
+    pub fn view_grant(
+        &self,
+        section: Handle,
+        inherit: u32,
+        allocation_type: u32,
+        protect: u32,
+    ) -> Result<sections::ViewGrant, NtStatus> {
+        sections::view_grant(self, section, inherit, allocation_type, protect)
     }
 
     /// Run the handler for one request. A call that must block
@@ -593,6 +639,19 @@ impl NtLayer {
             NtRequest::SetInformationThread { thread, class, data, name } => {
                 threads::set(self, ctx, thread, class, &data, name.as_deref()).map(NtReply::Status)
             }
+            NtRequest::CreateSection { handle_out, access, object, max_size, protection, attributes, file } => {
+                let req = sections::CreateSection {
+                    handle_out,
+                    access,
+                    object: object.as_ref(),
+                    max_size,
+                    protection,
+                    attributes,
+                    file,
+                };
+                return sections::create(self, ctx, req).unwrap_or_else(|s| Handled::Reply(NtReply::Status(s)));
+            }
+            NtRequest::OpenSection { handle_out, access, object } => sections::open(self, handle_out, access, &object),
         };
         Handled::Reply(r.unwrap_or_else(NtReply::Status))
     }

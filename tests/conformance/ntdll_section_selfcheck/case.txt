@@ -1,0 +1,7 @@
+# M8b (D170): the section and view rules D170 chose where Windows'
+# documentation is silent, and statuses the pinned Wine does not give,
+# checked by the program itself (tests/guest-progs/ntdll_section_selfcheck.c).
+# No goldens: it must exit 0 (D49).
+exe = ntdll_section_selfcheck.exe
+since = M8
+oracle = no

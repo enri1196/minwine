@@ -128,6 +128,20 @@ impl NtStatus {
     pub const UNHANDLED_EXCEPTION: Self = Self(0xC000_0144);
     pub const STACK_BUFFER_OVERRUN: Self = Self(0xC000_0409);
     pub const ASSERTION_FAILURE: Self = Self(0xC000_0420);
+    // M8b: file sections and views (D170).
+    pub const INVALID_VIEW_SIZE: Self = Self(0xC000_001F);
+    pub const INVALID_FILE_FOR_SECTION: Self = Self(0xC000_0020);
+    pub const SECTION_TOO_BIG: Self = Self(0xC000_0040);
+    pub const SECTION_PROTECTION: Self = Self(0xC000_004E);
+    pub const NOT_MAPPED_DATA: Self = Self(0xC000_0088);
+    pub const MAPPED_FILE_SIZE_ZERO: Self = Self(0xC000_011E);
+    pub const TOO_MANY_OPENED_FILES: Self = Self(0xC000_011F);
+    pub const IO_DEVICE_ERROR: Self = Self(0xC000_0185);
+    pub const MAPPED_ALIGNMENT: Self = Self(0xC000_0220);
+    pub const USER_MAPPED_FILE: Self = Self(0xC000_0243);
+    pub const INVALID_PARAMETER_6: Self = Self(0xC000_00F4);
+    pub const INVALID_PARAMETER_8: Self = Self(0xC000_00F6);
+    pub const INVALID_PARAMETER_9: Self = Self(0xC000_00F7);
 
     /// `NT_SUCCESS(status)`: success and informational codes.
     pub const fn is_success(self) -> bool {
@@ -257,6 +271,19 @@ impl NtStatus {
             0xC000_0144 => "STATUS_UNHANDLED_EXCEPTION",
             0xC000_0409 => "STATUS_STACK_BUFFER_OVERRUN",
             0xC000_0420 => "STATUS_ASSERTION_FAILURE",
+            0xC000_001F => "STATUS_INVALID_VIEW_SIZE",
+            0xC000_0020 => "STATUS_INVALID_FILE_FOR_SECTION",
+            0xC000_0040 => "STATUS_SECTION_TOO_BIG",
+            0xC000_004E => "STATUS_SECTION_PROTECTION",
+            0xC000_0088 => "STATUS_NOT_MAPPED_DATA",
+            0xC000_011E => "STATUS_MAPPED_FILE_SIZE_ZERO",
+            0xC000_011F => "STATUS_TOO_MANY_OPENED_FILES",
+            0xC000_0185 => "STATUS_IO_DEVICE_ERROR",
+            0xC000_0220 => "STATUS_MAPPED_ALIGNMENT",
+            0xC000_0243 => "STATUS_USER_MAPPED_FILE",
+            0xC000_00F4 => "STATUS_INVALID_PARAMETER_6",
+            0xC000_00F6 => "STATUS_INVALID_PARAMETER_8",
+            0xC000_00F7 => "STATUS_INVALID_PARAMETER_9",
             _ => return None,
         })
     }

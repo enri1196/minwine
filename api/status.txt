@@ -1238,6 +1238,21 @@ kernelbase.dll CancelIoEx                               partial  tests=conforman
 kernelbase.dll FindFirstStreamW                         tested   tests=conformance:m8b_selfcheck,broker::tests::m4   # the virtual FS has no alternate data streams: a file has only ::$DATA, a directory none
 kernelbase.dll FindNextStreamW                          tested   tests=conformance:m8b_selfcheck,broker::tests::m4
 
+# M8b Task 16 (D170): file sections and views. Wine-divergent behaviour and
+# D170's choices are in the self-checking case ntdll_section_selfcheck
+# (D49); ntdll_section checks its printed values itself until the pinned
+# oracle can record goldens. View sharing is proven natively (sys::mm::tests).
+ntdll.dll NtCreateSection                            partial  tests=conformance:ntdll_section,conformance:ntdll_section_selfcheck,broker::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests   # SEC_COMMIT file and pagefile sections, named in BaseNamedObjects; SEC_IMAGE, SEC_RESERVE, SEC_LARGE_PAGES, SEC_NOCACHE, SEC_WRITECOMBINE NOT_SUPPORTED; no file-lock conflicts
+ntdll.dll ZwCreateSection                            partial  tests=conformance:ntdll_section,conformance:ntdll_section_selfcheck,broker::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests   # (alias of NtCreateSection)
+ntdll.dll NtOpenSection                              partial  tests=conformance:ntdll_section,conformance:ntdll_section_selfcheck,broker::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests   # by name in BaseNamedObjects; no security descriptors
+ntdll.dll ZwOpenSection                              partial  tests=conformance:ntdll_section,conformance:ntdll_section_selfcheck,broker::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests   # (alias of NtOpenSection)
+ntdll.dll NtMapViewOfSection                         partial  tests=conformance:ntdll_section,conformance:ntdll_section_selfcheck,broker::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests   # current process only; 64 KiB aligned offset and base (STATUS_MAPPED_ALIGNMENT); MEM_LARGE_PAGES and placeholders NOT_SUPPORTED; written copy-on-write pages keep reporting PAGE_WRITECOPY
+ntdll.dll ZwMapViewOfSection                         partial  tests=conformance:ntdll_section,conformance:ntdll_section_selfcheck,broker::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests   # (alias of NtMapViewOfSection)
+ntdll.dll NtUnmapViewOfSection                       partial  tests=conformance:ntdll_section,conformance:ntdll_section_selfcheck,broker::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests   # current process only; image regions NOT_SUPPORTED (the loader's)
+ntdll.dll ZwUnmapViewOfSection                       partial  tests=conformance:ntdll_section,conformance:ntdll_section_selfcheck,broker::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests   # (alias of NtUnmapViewOfSection)
+ntdll.dll NtFlushVirtualMemory                       partial  tests=conformance:ntdll_section,conformance:ntdll_section_selfcheck,broker::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests   # current process only; shared file views are written with sync_file_range; copy-on-write, pagefile and image ranges write nothing
+ntdll.dll ZwFlushVirtualMemory                       partial  tests=conformance:ntdll_section,conformance:ntdll_section_selfcheck,broker::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests   # (alias of NtFlushVirtualMemory)
+
 # M8b Task 07 (D107, D115, D118, D119): our msvcrt.dll, the Task 07 subset
 # (startup, exit, allocation, errno); every other msvcrt function is missing
 # and binds to the loader's fail-closed thunk. Behaviour the pinned Wine

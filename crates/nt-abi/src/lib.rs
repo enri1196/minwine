@@ -305,6 +305,26 @@ pub enum NtRequest {
         data: Vec<u8>,
         name: Option<Vec<u16>>,
     },
+    // M8b: file sections (D170).
+    /// `NtCreateSection`. `object` is `None` when `ObjectAttributes` is
+    /// NULL; `max_size` is `*MaximumSize` (`None` when NULL), a negative
+    /// value read as `u64::MAX` (too big); `attributes` are the `SEC_*`
+    /// allocation attributes.
+    CreateSection {
+        handle_out: GuestPtr<Handle>,
+        access: u32,
+        object: Option<ObjectAttributes>,
+        max_size: Option<u64>,
+        protection: u32,
+        attributes: u32,
+        file: Handle,
+    },
+    /// `NtOpenSection`.
+    OpenSection {
+        handle_out: GuestPtr<Handle>,
+        access: u32,
+        object: ObjectAttributes,
+    },
 }
 
 /// The three synchronization object types.
@@ -836,6 +856,34 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
                 None
             };
             Ok(NtRequest::SetInformationThread { thread: Handle(a[0]), class, data, name })
+        }
+        Sysno::NtCreateSection => {
+            // (SectionHandle, DesiredAccess, ObjectAttributes, MaximumSize,
+            // SectionPageProtection, AllocationAttributes, FileHandle)
+            let handle_out = out_ptr(a[0], 8)?;
+            let object = match a[2] {
+                0 => None,
+                p => Some(read_object_attributes(mem, p)?),
+            };
+            let max_size = match a[3] {
+                0 => None,
+                p if misaligned(p, 8) => return Err(NtStatus::DATATYPE_MISALIGNMENT),
+                p => Some(u64::try_from(mem.read_u64(p)? as i64).unwrap_or(u64::MAX)),
+            };
+            Ok(NtRequest::CreateSection {
+                handle_out,
+                access: a[1] as u32,
+                object,
+                max_size,
+                protection: a[4] as u32,
+                attributes: a[5] as u32,
+                file: Handle(a[6]),
+            })
+        }
+        Sysno::NtOpenSection => {
+            // (SectionHandle, DesiredAccess, ObjectAttributes)
+            let handle_out = out_ptr(a[0], 8)?;
+            Ok(NtRequest::OpenSection { handle_out, access: a[1] as u32, object: read_object_attributes(mem, a[2])? })
         }
         _ => Err(NtStatus::NOT_IMPLEMENTED),
     }

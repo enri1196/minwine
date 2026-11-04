@@ -87,6 +87,12 @@ impl InProcessGateway {
                     }
                     Unblocked::Retry(r) => req = r,
                     Unblocked::Cancelled => return None,
+                    Unblocked::Finish(f) => {
+                        // Relock: the work left for the NT-layer lock, unless
+                        // the process stopped serving the thread meanwhile.
+                        let mut b = self.lock();
+                        return b.serves(ctx.tid).then(|| b.finish(ctx, f));
+                    }
                 },
             }
         }

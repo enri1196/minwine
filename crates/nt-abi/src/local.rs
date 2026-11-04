@@ -102,6 +102,41 @@ pub enum LocalRequest {
     LockLoaderLock { flags: u32, disposition: Option<GuestPtr<u32>>, cookie: GuestPtr<u64> },
     /// `LdrUnlockLoaderLock(Flags, Cookie)`.
     UnlockLoaderLock { flags: u32, cookie: u64 },
+    /// `NtMapViewOfSection(SectionHandle, ProcessHandle, *BaseAddress,
+    /// ZeroBits, CommitSize, *SectionOffset, *ViewSize, InheritDisposition,
+    /// AllocationType, Win32Protect)` (D170). `base`, `offset` and `size`
+    /// are the values read from the in/out pointers (`offset` 0 when
+    /// `SectionOffset` is NULL). `CommitSize` is decoded and ignored.
+    MapViewOfSection(MapView),
+    /// `NtUnmapViewOfSection(ProcessHandle, BaseAddress)`.
+    UnmapViewOfSection { process: Handle, base: u64 },
+    /// `NtFlushVirtualMemory(ProcessHandle, *BaseAddress, *RegionSize,
+    /// IoStatusBlock)`.
+    FlushVirtualMemory {
+        process: Handle,
+        base_ptr: GuestPtr<u64>,
+        base: u64,
+        size_ptr: GuestPtr<u64>,
+        size: u64,
+        io_status: GuestPtr<crate::IoStatusBlock>,
+    },
+}
+
+/// `NtMapViewOfSection`, decoded.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MapView {
+    pub section: Handle,
+    pub process: Handle,
+    pub base_ptr: GuestPtr<u64>,
+    pub base: u64,
+    pub zero_bits: u64,
+    pub offset_ptr: Option<GuestPtr<u64>>,
+    pub offset: u64,
+    pub size_ptr: GuestPtr<u64>,
+    pub size: u64,
+    pub inherit: u32,
+    pub allocation_type: u32,
+    pub protect: u32,
 }
 
 /// `NtCreateThreadEx`, decoded.
@@ -318,6 +353,46 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory) -> Result<LocalRequest, NtS
                 return Err(NtStatus::INVALID_PARAMETER_1);
             }
             Ok(LocalRequest::UnlockLoaderLock { flags, cookie: a[1] })
+        }
+        Sysno::NtMapViewOfSection => {
+            let (base_ptr, base) = in_out(mem, a[2])?;
+            // A NULL SectionOffset means offset 0; a LARGE_INTEGER pointer is
+            // probed for 8-byte alignment (D170).
+            let (offset_ptr, offset) = match a[5] {
+                0 => (None, 0),
+                p => {
+                    let (p, v) = in_out(mem, p)?;
+                    (Some(p), v)
+                }
+            };
+            let (size_ptr, size) = in_out(mem, a[6])?;
+            Ok(LocalRequest::MapViewOfSection(MapView {
+                section: Handle(a[0]),
+                process: Handle(a[1]),
+                base_ptr,
+                base,
+                zero_bits: a[3],
+                offset_ptr,
+                offset,
+                size_ptr,
+                size,
+                inherit: a[7] as u32,
+                allocation_type: a[8] as u32,
+                protect: a[9] as u32,
+            }))
+        }
+        Sysno::NtUnmapViewOfSection => Ok(LocalRequest::UnmapViewOfSection { process: Handle(a[0]), base: a[1] }),
+        Sysno::NtFlushVirtualMemory => {
+            let (base_ptr, base) = in_out(mem, a[1])?;
+            let (size_ptr, size) = in_out(mem, a[2])?;
+            Ok(LocalRequest::FlushVirtualMemory {
+                process: Handle(a[0]),
+                base_ptr,
+                base,
+                size_ptr,
+                size,
+                io_status: out_ptr(a[3], 8)?,
+            })
         }
         _ => Err(NtStatus::NOT_IMPLEMENTED),
     }

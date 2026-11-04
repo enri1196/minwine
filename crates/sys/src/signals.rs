@@ -41,6 +41,8 @@ use crate::mm::HostStack;
 const SIGILL: i32 = 4;
 const SIGTRAP: i32 = 5;
 const SIGBUS: i32 = 7;
+/// `si_code` of a `SIGBUS` for a page with no backing data.
+const BUS_ADRERR: i32 = 2;
 const SIGFPE: i32 = 8;
 const SIGSEGV: i32 = 11;
 const SA_SIGINFO: i32 = 0x4;
@@ -286,7 +288,7 @@ struct Exception {
     code: u32,
     /// `ExceptionAddress`, and the `CONTEXT`'s RIP.
     address: u64,
-    params: [u64; 2],
+    params: [u64; 3],
     nparams: u32,
     /// Clear the trap flag in the `CONTEXT` (single step).
     clear_tf: bool,
@@ -446,7 +448,7 @@ fn classify(
     fetch: impl FnMut(u64) -> u8,
 ) -> Option<Exception> {
     let rip = g[reg::RIP];
-    let mut e = Exception { code: 0, address: rip, params: [0; 2], nparams: 0, clear_tf: false };
+    let mut e = Exception { code: 0, address: rip, params: [0; 3], nparams: 0, clear_tf: false };
     match sig {
         SIGSEGV | SIGBUS if si_code == SI_KERNEL => {
             let mut fetch = fetch;
@@ -457,7 +459,7 @@ fn classify(
                 e.code = NtStatus::PRIVILEGED_INSTRUCTION.to_raw();
             } else {
                 e.code = STATUS_ACCESS_VIOLATION;
-                e.params = [0, u64::MAX];
+                e.params = [0, u64::MAX, 0];
                 e.nparams = 2;
             }
         }
@@ -470,9 +472,18 @@ fn classify(
             } else {
                 0
             };
-            e.code = STATUS_ACCESS_VIOLATION;
-            e.params = [kind, addr];
-            e.nparams = 2;
+            if sig == SIGBUS && si_code == BUS_ADRERR {
+                // A mapped page the file no longer backs (truncated
+                // outside minwine) or a memfd out of space: an I/O error in
+                // a view (D170).
+                e.code = NtStatus::IN_PAGE_ERROR.to_raw();
+                e.params = [kind, addr, NtStatus::IO_DEVICE_ERROR.to_raw() as u64];
+                e.nparams = 3;
+            } else {
+                e.code = STATUS_ACCESS_VIOLATION;
+                e.params = [kind, addr, 0];
+                e.nparams = 2;
+            }
         }
         SIGILL => e.code = STATUS_ILLEGAL_INSTRUCTION,
         SIGFPE => {
@@ -561,6 +572,7 @@ fn build_frame(e: &Exception, g: &[u64; reg::COUNT], fx: Option<&[u8; xsa::SIZE]
     put32(r, er::NUMBER_PARAMETERS, e.nparams);
     put64(r, er::INFORMATION, e.params[0]);
     put64(r, er::INFORMATION + 8, e.params[1]);
+    put64(r, er::INFORMATION + 16, e.params[2]);
 
     let m = &mut f[ef::MACHINE_FRAME..ef::MACHINE_FRAME + mf::SIZE];
     put64(m, mf::RIP, e.address);

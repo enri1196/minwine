@@ -1,0 +1,12 @@
+# M8b (D170): file and pagefile sections through ntdll directly
+# (tests/guest-progs/ntdll_section.c): two views of one file, NtReadFile and
+# NtWriteFile against views, copy-on-write isolation, views outliving their
+# handles, offsets and size-0 views, VirtualQuery of views, flush,
+# extension, the unchanged file position, named sections and the shared
+# namespace, unmap errors and bad handles. Leaves C:\work empty.
+# The pinned oracle (wine-11.20, D17) is not installed, so the program
+# checks every printed value itself (D49) and must exit 0; record goldens
+# with `cargo xtask oracle ntdll_section` and drop `oracle = no` once it is.
+exe = ntdll_section.exe
+since = M8
+oracle = no

@@ -601,3 +601,99 @@ fn minwine_log_copies_a_bounded_message() {
     assert_eq!(log(u64::MAX - 2, 8), Err(NtStatus::ACCESS_VIOLATION), "wrapping");
     assert_eq!(d(RawCall::new(Sysno::MinwineLog, &[BUF]), &m), Err(NtStatus::INVALID_PARAMETER), "wrong argc");
 }
+
+#[test]
+fn section_calls_decode() {
+    use crate::local::{LocalRequest, MapView};
+    let m = mem();
+    m.write_u64(OFF, 0x2000).unwrap();
+    put_oa(&m, 0, r"\BaseNamedObjects\s");
+    let create = |out: u64, oa: u64, size: u64| {
+        RawCall::new(Sysno::NtCreateSection, &[out, 0xF001F, oa, size, 4, 0x800_0000, 0x44])
+    };
+    let Ok(NtRequest::CreateSection { handle_out, access, object, max_size, protection, attributes, file }) =
+        d(create(OUT, OA, OFF), &m)
+    else {
+        panic!("decodes")
+    };
+    assert_eq!(
+        (handle_out.addr(), access, max_size, protection, attributes, file),
+        (OUT, 0xF001F, Some(0x2000), 4, 0x800_0000, Handle(0x44))
+    );
+    assert_eq!(object.unwrap().name, Some(wide(r"\BaseNamedObjects\s")));
+    let Ok(NtRequest::CreateSection { object: None, max_size: None, .. }) = d(create(OUT, 0, 0), &m) else {
+        panic!("NULL attributes and size")
+    };
+    m.write_u64(OFF, (-5i64) as u64).unwrap();
+    let Ok(NtRequest::CreateSection { max_size: Some(u64::MAX), .. }) = d(create(OUT, 0, OFF), &m) else {
+        panic!("a negative size reads as too big")
+    };
+    assert_eq!(d(create(0, 0, 0), &m), Err(NtStatus::ACCESS_VIOLATION));
+    assert_eq!(d(create(OUT + 4, 0, 0), &m), Err(NtStatus::DATATYPE_MISALIGNMENT));
+    assert_eq!(d(create(OUT, 0, OFF + 4), &m), Err(NtStatus::DATATYPE_MISALIGNMENT));
+    assert_eq!(d(create(OUT, 0, 0x7000_0000), &m), Err(NtStatus::ACCESS_VIOLATION));
+    assert_eq!(d(create(OUT, 0x7000_0000, 0), &m), Err(NtStatus::ACCESS_VIOLATION));
+    let open = |out: u64, oa: u64| RawCall::new(Sysno::NtOpenSection, &[out, 4, oa]);
+    assert!(matches!(d(open(OUT, OA), &m), Ok(NtRequest::OpenSection { access: 4, .. })));
+    assert_eq!(d(open(OUT, 0), &m), Err(NtStatus::INVALID_PARAMETER));
+    assert_eq!(d(open(OUT + 2, OA), &m), Err(NtStatus::DATATYPE_MISALIGNMENT));
+
+    // The Local calls.
+    let l = |nr, args: &[u64]| crate::local::decode(&RawCall::new(nr, args), &m);
+    let (base, size) = (OUT, OUT + 8);
+    m.write_u64(base, 0x5_0000).unwrap();
+    m.write_u64(size, 0x3000).unwrap();
+    m.write_u64(OFF, 0x1_0000).unwrap();
+    let map = |off: u64| [0x48, u64::MAX, base, 0, 77, off, size, 1, 0x10_0000, 0xFFFF_FFFF_0000_0002];
+    assert_eq!(
+        l(Sysno::NtMapViewOfSection, &map(OFF)),
+        Ok(LocalRequest::MapViewOfSection(MapView {
+            section: Handle(0x48),
+            process: Handle::CURRENT_PROCESS,
+            base_ptr: GuestPtr::new(base),
+            base: 0x5_0000,
+            zero_bits: 0,
+            offset_ptr: Some(GuestPtr::new(OFF)),
+            offset: 0x1_0000,
+            size_ptr: GuestPtr::new(size),
+            size: 0x3000,
+            inherit: 1,
+            allocation_type: 0x10_0000,
+            protect: 2,
+        }))
+    );
+    let Ok(LocalRequest::MapViewOfSection(v)) = l(Sysno::NtMapViewOfSection, &map(0)) else { panic!() };
+    assert_eq!((v.offset_ptr, v.offset), (None, 0), "a NULL offset is 0");
+    let mut bad = map(OFF);
+    bad[2] = 0;
+    assert_eq!(l(Sysno::NtMapViewOfSection, &bad), Err(NtStatus::ACCESS_VIOLATION));
+    bad[2] = base + 4;
+    assert_eq!(l(Sysno::NtMapViewOfSection, &bad), Err(NtStatus::DATATYPE_MISALIGNMENT));
+    assert_eq!(l(Sysno::NtMapViewOfSection, &map(OFF + 4)), Err(NtStatus::DATATYPE_MISALIGNMENT));
+    assert_eq!(l(Sysno::NtMapViewOfSection, &map(0x7000_0000)), Err(NtStatus::ACCESS_VIOLATION));
+    let mut bad = map(OFF);
+    bad[6] = 0x7000_0000;
+    assert_eq!(l(Sysno::NtMapViewOfSection, &bad), Err(NtStatus::ACCESS_VIOLATION));
+    assert_eq!(l(Sysno::NtMapViewOfSection, &map(OFF)[..9]), Err(NtStatus::INVALID_PARAMETER), "argc");
+    assert_eq!(
+        l(Sysno::NtUnmapViewOfSection, &[u64::MAX, 0x5_0123]),
+        Ok(LocalRequest::UnmapViewOfSection { process: Handle::CURRENT_PROCESS, base: 0x5_0123 })
+    );
+    assert_eq!(
+        l(Sysno::NtFlushVirtualMemory, &[u64::MAX, base, size, IOSB]),
+        Ok(LocalRequest::FlushVirtualMemory {
+            process: Handle::CURRENT_PROCESS,
+            base_ptr: GuestPtr::new(base),
+            base: 0x5_0000,
+            size_ptr: GuestPtr::new(size),
+            size: 0x3000,
+            io_status: GuestPtr::new(IOSB),
+        })
+    );
+    assert_eq!(l(Sysno::NtFlushVirtualMemory, &[u64::MAX, base, size, 0]), Err(NtStatus::ACCESS_VIOLATION));
+    assert_eq!(l(Sysno::NtFlushVirtualMemory, &[u64::MAX, base, size, IOSB + 4]), Err(NtStatus::DATATYPE_MISALIGNMENT));
+    assert_eq!(l(Sysno::NtFlushVirtualMemory, &[u64::MAX, 0, size, IOSB]), Err(NtStatus::ACCESS_VIOLATION));
+    // Broker and Local numbers do not cross.
+    assert_eq!(d(RawCall::new(Sysno::NtMapViewOfSection, &[0; 10]), &m), Err(NtStatus::NOT_IMPLEMENTED));
+    assert_eq!(l(Sysno::NtCreateSection, &[0; 7]), Err(NtStatus::NOT_IMPLEMENTED));
+}

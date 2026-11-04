@@ -1,0 +1,564 @@
+//! D170 handler tests: `NtCreateSection`, `NtOpenSection`, the section
+//! checks of `NtMapViewOfSection`, section handles under duplicate, query,
+//! close and the other calls, and the mapped-file truncation rule. As in
+//! the other tests, calls go through the real decoder and copy-out over
+//! `VecMemory`. View aliasing itself is proven by the native tests of
+//! `sys::mm` and the runtime, not here: a byte array cannot share pages.
+
+use nt_types::file::{OBJ_CASE_INSENSITIVE, duplicate as dup, info_class as ic, object_class as oc};
+use nt_types::layout::object_basic_information as obi;
+use nt_types::memory::*;
+use nt_types::section::{self as s, sec};
+use nt_types::sync::OBJ_OPENIF;
+
+use super::*;
+
+const SIZE: u64 = BUF + 0xA000; // a LARGE_INTEGER MaximumSize
+const EOF: u64 = BUF + 0xA100; // a FILE_END_OF_FILE_INFORMATION
+const QBUF: u64 = BUF + 0xB000; // query output
+const NAME_1: &str = r"\BaseNamedObjects\minwine-section";
+
+impl T {
+    /// OBJECT_ATTRIBUTES at OA naming `name`, with `attributes`.
+    fn sec_name(&self, name: &str, attributes: u32) -> u64 {
+        self.set_name(0, name);
+        self.m.write_u32(OA + oa::ATTRIBUTES as u64, attributes).unwrap();
+        OA
+    }
+
+    fn section_raw(&mut self, access: u32, oa: u64, size: u64, prot: u32, attrs: u32, file: Handle) -> RawCall {
+        RawCall::new(Sysno::NtCreateSection, &[OUT, access as u64, oa, size, prot as u64, attrs as u64, file.0])
+    }
+
+    fn section(&mut self, oa: u64, size: Option<i64>, prot: u32, file: Handle) -> (NtStatus, Handle) {
+        self.section_with(s::ALL_ACCESS, oa, size, prot, sec::COMMIT, file)
+    }
+
+    fn section_with(
+        &mut self,
+        access: u32,
+        oa: u64,
+        size: Option<i64>,
+        prot: u32,
+        attrs: u32,
+        file: Handle,
+    ) -> (NtStatus, Handle) {
+        let sp = match size {
+            Some(v) => {
+                self.m.write_u64(SIZE, v as u64).unwrap();
+                SIZE
+            }
+            None => 0,
+        };
+        self.m.write_u64(OUT, 0).unwrap();
+        let c = self.section_raw(access, oa, sp, prot, attrs, file);
+        let st = self.call(c);
+        (st, Handle(self.m.read_u64(OUT).unwrap()))
+    }
+
+    fn open_section(&mut self, access: u32, oa: u64) -> (NtStatus, Handle) {
+        self.m.write_u64(OUT, 0).unwrap();
+        let st = self.call(RawCall::new(Sysno::NtOpenSection, &[OUT, access as u64, oa]));
+        (st, Handle(self.m.read_u64(OUT).unwrap()))
+    }
+
+    /// A file in C:\work with `data`, opened with `access`.
+    fn mapped_file(&mut self, name: &str, data: &[u8], access: u32) -> Handle {
+        std::fs::write(self._dirs.path(&format!("work/{name}")), data).unwrap();
+        self.open(&format!(r"\??\C:\work\{name}"), access)
+    }
+
+    fn file_len(&self, name: &str) -> u64 {
+        std::fs::metadata(self._dirs.path(&format!("work/{name}"))).unwrap().len()
+    }
+
+    fn set_size(&mut self, h: Handle, class: u32, size: u64) -> NtStatus {
+        self.m.write_u64(EOF, size).unwrap();
+        self.call(RawCall::new(Sysno::NtSetInformationFile, &[h.0, IOSB, EOF, 8, class as u64]))
+    }
+
+    fn grant(&self, h: Handle, protect: u32) -> Result<crate::sections::ViewGrant, NtStatus> {
+        self.b.view_grant(h, s::VIEW_SHARE, 0, protect)
+    }
+
+    fn core_of(&self, h: Handle) -> Arc<crate::sections::SectionCore> {
+        match &self.b.handles.get(h).unwrap().object {
+            Object::Section(s) => s.core.clone(),
+            other => panic!("not a section: {other:?}"),
+        }
+    }
+
+    fn granted(&self, h: Handle) -> u32 {
+        self.b.handles.get(h).unwrap().access.0
+    }
+}
+
+fn ok(r: (NtStatus, Handle)) -> Handle {
+    assert_eq!(r.0, NtStatus::SUCCESS);
+    r.1
+}
+
+const PROTECTIONS: [u32; 7] = [
+    PAGE_READONLY,
+    PAGE_READWRITE,
+    PAGE_WRITECOPY,
+    PAGE_EXECUTE,
+    PAGE_EXECUTE_READ,
+    PAGE_EXECUTE_READWRITE,
+    PAGE_EXECUTE_WRITECOPY,
+];
+
+#[test]
+fn file_and_pagefile_sections() {
+    let mut t = T::new("sec-create");
+    let f = t.mapped_file("a", &[7u8; 5000], RW);
+    let h = ok(t.section(0, None, PAGE_READONLY, f));
+    let core = t.core_of(h);
+    assert_eq!((core.size, core.protection, core.file), (5000, PAGE_READONLY, true), "absent size: the file's");
+    assert_eq!(t.granted(h), s::ALL_ACCESS);
+    let h0 = ok(t.section(0, Some(0), PAGE_READWRITE, f));
+    assert_eq!(t.core_of(h0).size, 5000, "size 0: the file's");
+    let small = ok(t.section(0, Some(100), PAGE_READONLY, f));
+    assert_eq!(t.core_of(small).size, 100, "a smaller section of a larger file");
+    // A pagefile section has its own size and zeros.
+    let p = ok(t.section(0, Some(0x1_2345), PAGE_READWRITE, Handle::NULL));
+    let core = t.core_of(p);
+    assert_eq!((core.size, core.file), (0x1_2345, false));
+    assert!(core.backing.is_anonymous());
+    assert_eq!(core.backing.stat().unwrap().0, 0x1_2345);
+    // The handle is a table integer, never a descriptor.
+    assert_eq!(p.0 % 4, 0);
+    assert!(t.b.handles.get(p).is_ok());
+    // Closing the file handle leaves the sections alive.
+    assert_eq!(t.close(f), NtStatus::SUCCESS);
+    assert_eq!(t.core_of(h).backing.stat().unwrap().0, 5000);
+    for x in [h, h0, small, p] {
+        assert_eq!(t.close(x), NtStatus::SUCCESS);
+    }
+    assert_eq!(t.b.handles().len(), 3, "only the std handles remain");
+}
+
+#[test]
+fn create_attribute_protection_and_size_statuses() {
+    let mut t = T::new("sec-statuses");
+    let f = t.mapped_file("a", b"0123456789", RW | acc::GENERIC_EXECUTE);
+    let ro = t.mapped_file("ro", b"0123456789", acc::GENERIC_READ);
+    let empty = t.mapped_file("e", b"", RW);
+    let c = |t: &mut T, attrs, prot, size, file| t.section_with(s::ALL_ACCESS, 0, size, prot, attrs, file).0;
+    // Attributes.
+    for bad in [0, 0x1, sec::COMMIT | 0x1, sec::COMMIT | sec::RESERVE] {
+        assert_eq!(c(&mut t, bad, PAGE_READONLY, None, f), NtStatus::INVALID_PARAMETER_6, "{bad:#x}");
+    }
+    for moved in [
+        sec::IMAGE,
+        sec::IMAGE_NO_EXECUTE,
+        sec::RESERVE,
+        sec::LARGE_PAGES | sec::COMMIT,
+        sec::NOCACHE | sec::COMMIT,
+        sec::WRITECOMBINE | sec::COMMIT,
+    ] {
+        assert_eq!(c(&mut t, moved, PAGE_READONLY, None, f), NtStatus::NOT_SUPPORTED, "{moved:#x}");
+    }
+    // Protection: exactly one of the seven.
+    for bad in [
+        0,
+        PAGE_NOACCESS,
+        PAGE_READONLY | PAGE_GUARD,
+        PAGE_READWRITE | PAGE_NOCACHE,
+        PAGE_READONLY | PAGE_READWRITE,
+        0x100_0000,
+    ] {
+        assert_eq!(c(&mut t, sec::COMMIT, bad, None, f), NtStatus::INVALID_PAGE_PROTECTION, "{bad:#x}");
+    }
+    for p in PROTECTIONS {
+        assert_eq!(c(&mut t, sec::COMMIT, p, None, f), NtStatus::SUCCESS, "{p:#x} on a read-write file");
+    }
+    // File handle: bad, stale, pseudo, wrong type, not a data file.
+    assert_eq!(c(&mut t, sec::COMMIT, PAGE_READONLY, None, Handle(0x4000)), NtStatus::INVALID_HANDLE);
+    assert_eq!(c(&mut t, sec::COMMIT, PAGE_READONLY, None, Handle(u64::MAX - 7)), NtStatus::INVALID_HANDLE);
+    for pseudo in [Handle::CURRENT_PROCESS, Handle::CURRENT_THREAD] {
+        assert_eq!(c(&mut t, sec::COMMIT, PAGE_READONLY, None, pseudo), NtStatus::OBJECT_TYPE_MISMATCH);
+    }
+    let pagefile = ok(t.section(0, Some(10), PAGE_READWRITE, Handle::NULL));
+    assert_eq!(c(&mut t, sec::COMMIT, PAGE_READONLY, None, pagefile), NtStatus::OBJECT_TYPE_MISMATCH, "a section");
+    let ev = {
+        t.m.write_u64(OUT, 0).unwrap();
+        assert_eq!(t.call(RawCall::new(Sysno::NtCreateEvent, &[OUT, 0x1F_0003, 0, 0, 0])), NtStatus::SUCCESS);
+        Handle(t.m.read_u64(OUT).unwrap())
+    };
+    assert_eq!(c(&mut t, sec::COMMIT, PAGE_READONLY, None, ev), NtStatus::OBJECT_TYPE_MISMATCH, "an event");
+    for not_data in [STD_INPUT, STD_OUTPUT] {
+        assert_eq!(c(&mut t, sec::COMMIT, PAGE_READONLY, None, not_data), NtStatus::INVALID_FILE_FOR_SECTION);
+    }
+    let dir = {
+        let (st, h) = t.create(
+            0,
+            r"\??\C:\work",
+            acc::GENERIC_READ | acc::SYNCHRONIZE,
+            disp::FILE_OPEN,
+            SYNC | opt::FILE_DIRECTORY_FILE,
+        );
+        assert_eq!(st, NtStatus::SUCCESS);
+        h
+    };
+    assert_eq!(c(&mut t, sec::COMMIT, PAGE_READONLY, None, dir), NtStatus::INVALID_FILE_FOR_SECTION, "a directory");
+    let null = t.open(r"\Device\Null", acc::GENERIC_READ);
+    assert_eq!(c(&mut t, sec::COMMIT, PAGE_READONLY, None, null), NtStatus::INVALID_FILE_FOR_SECTION, "NUL");
+    let stale = t.mapped_file("stale", b"x", RW);
+    assert_eq!(t.close(stale), NtStatus::SUCCESS);
+    assert_eq!(c(&mut t, sec::COMMIT, PAGE_READONLY, None, stale), NtStatus::INVALID_HANDLE, "stale");
+    // File access for the protection.
+    for p in [PAGE_READONLY, PAGE_WRITECOPY] {
+        assert_eq!(c(&mut t, sec::COMMIT, p, None, ro), NtStatus::SUCCESS, "{p:#x} needs read only");
+    }
+    for p in [PAGE_READWRITE, PAGE_EXECUTE, PAGE_EXECUTE_READ, PAGE_EXECUTE_READWRITE, PAGE_EXECUTE_WRITECOPY] {
+        assert_eq!(c(&mut t, sec::COMMIT, p, None, ro), NtStatus::ACCESS_DENIED, "{p:#x} on a read-only handle");
+    }
+    let x = t.mapped_file("x", b"0123", acc::GENERIC_READ | acc::GENERIC_EXECUTE);
+    assert_eq!(c(&mut t, sec::COMMIT, PAGE_EXECUTE_READ, None, x), NtStatus::SUCCESS);
+    assert_eq!(c(&mut t, sec::COMMIT, PAGE_EXECUTE_READWRITE, None, x), NtStatus::ACCESS_DENIED);
+    let wo = t.mapped_file("wo", b"0123", acc::GENERIC_WRITE);
+    assert_eq!(c(&mut t, sec::COMMIT, PAGE_READWRITE, None, wo), NtStatus::ACCESS_DENIED, "writes need read too");
+    // Sizes.
+    assert_eq!(c(&mut t, sec::COMMIT, PAGE_READWRITE, None, empty), NtStatus::MAPPED_FILE_SIZE_ZERO);
+    assert_eq!(c(&mut t, sec::COMMIT, PAGE_READWRITE, Some(0), empty), NtStatus::MAPPED_FILE_SIZE_ZERO);
+    assert_eq!(c(&mut t, sec::COMMIT, PAGE_READONLY, Some(11), f), NtStatus::SECTION_TOO_BIG, "not writable");
+    assert_eq!(c(&mut t, sec::COMMIT, PAGE_WRITECOPY, Some(11), f), NtStatus::SECTION_TOO_BIG, "copy-on-write");
+    assert_eq!(t.file_len("a"), 10);
+    assert_eq!(c(&mut t, sec::COMMIT, PAGE_READWRITE, Some(-1), f), NtStatus::SECTION_TOO_BIG, "negative");
+    assert_eq!(t.file_len("a"), 10, "a failed extension leaves the file");
+    assert_eq!(c(&mut t, sec::COMMIT, PAGE_READWRITE, Some(0x3000), f), NtStatus::SUCCESS);
+    assert_eq!(t.file_len("a"), 0x3000, "a writable section extends the file");
+    let data = std::fs::read(t._dirs.path("work/a")).unwrap();
+    assert!(data[..10] == *b"0123456789" && data[10..].iter().all(|&b| b == 0), "zero-filled");
+    assert_eq!(c(&mut t, sec::COMMIT, PAGE_EXECUTE_READWRITE, Some(0x3001), f), NtStatus::SUCCESS);
+    // Pagefile sizes.
+    assert_eq!(c(&mut t, sec::COMMIT, PAGE_READWRITE, None, Handle::NULL), NtStatus::INVALID_PARAMETER_4);
+    assert_eq!(c(&mut t, sec::COMMIT, PAGE_READWRITE, Some(0), Handle::NULL), NtStatus::INVALID_PARAMETER_4);
+    assert_eq!(c(&mut t, sec::COMMIT, PAGE_READWRITE, Some(-1), Handle::NULL), NtStatus::SECTION_TOO_BIG);
+    let too_big = s::MAX_PAGEFILE_SIZE as i64 + 1;
+    assert_eq!(c(&mut t, sec::COMMIT, PAGE_READWRITE, Some(too_big), Handle::NULL), NtStatus::SECTION_TOO_BIG);
+    assert_eq!(c(&mut t, sec::COMMIT, PAGE_READONLY, Some(1), Handle::NULL), NtStatus::SUCCESS);
+}
+
+#[test]
+fn create_and_open_pointers() {
+    let mut t = T::new("sec-pointers");
+    let f = t.mapped_file("a", b"abc", RW);
+    let call = |t: &mut T, out: u64, oa: u64, size: u64| {
+        t.call(RawCall::new(
+            Sysno::NtCreateSection,
+            &[out, s::ALL_ACCESS as u64, oa, size, PAGE_READONLY as u64, sec::COMMIT as u64, f.0],
+        ))
+    };
+    assert_eq!(call(&mut t, 0, 0, 0), NtStatus::ACCESS_VIOLATION, "NULL handle out");
+    assert_eq!(call(&mut t, OUT + 4, 0, 0), NtStatus::DATATYPE_MISALIGNMENT);
+    assert_eq!(call(&mut t, OUT, 0, SIZE + 4), NtStatus::DATATYPE_MISALIGNMENT, "LARGE_INTEGER alignment");
+    assert_eq!(call(&mut t, OUT, 0, RO), NtStatus::ACCESS_VIOLATION, "unreadable size");
+    assert_eq!(call(&mut t, OUT, RO, 0), NtStatus::ACCESS_VIOLATION, "unreadable attributes");
+    let mut wrong = RawCall::new(Sysno::NtCreateSection, &[OUT, 0, 0, 0, 2, sec::COMMIT as u64, f.0]);
+    wrong.argc = 6;
+    assert_eq!(t.call(wrong), NtStatus::INVALID_PARAMETER, "argc");
+    // The handle out lies in unwritable memory: the new handle is closed.
+    let before = t.b.handles().len();
+    assert_eq!(call(&mut t, RO, 0, 0), NtStatus::ACCESS_VIOLATION);
+    assert_eq!(t.b.handles().len(), before, "the orphaned handle was closed");
+    // A named create whose handle is lost leaves no name behind.
+    let oa = t.sec_name(NAME_1, 0);
+    assert_eq!(call(&mut t, RO, oa, 0), NtStatus::ACCESS_VIOLATION);
+    assert_eq!(t.open_section(s::MAP_READ, oa).0, NtStatus::OBJECT_NAME_NOT_FOUND, "dropped with its last handle");
+    // Open.
+    assert_eq!(t.call(RawCall::new(Sysno::NtOpenSection, &[0, 4, oa])), NtStatus::ACCESS_VIOLATION);
+    assert_eq!(t.call(RawCall::new(Sysno::NtOpenSection, &[OUT + 1, 4, oa])), NtStatus::DATATYPE_MISALIGNMENT);
+    assert_eq!(t.call(RawCall::new(Sysno::NtOpenSection, &[OUT, 4, 0])), NtStatus::INVALID_PARAMETER);
+    assert_eq!(t.call(RawCall::new(Sysno::NtOpenSection, &[OUT, 4, RO])), NtStatus::ACCESS_VIOLATION);
+}
+
+#[test]
+fn named_sections_share_the_namespace() {
+    let mut t = T::new("sec-names");
+    let oa = t.sec_name(NAME_1, OBJ_CASE_INSENSITIVE);
+    let a = ok(t.section(oa, Some(0x1000), PAGE_READWRITE, Handle::NULL));
+    // Open by name, case-insensitively.
+    let oa = t.sec_name(r"\BaseNamedObjects\MINWINE-SECTION", OBJ_CASE_INSENSITIVE);
+    let b = ok(t.open_section(s::MAP_READ, oa));
+    assert!(Arc::ptr_eq(&t.core_of(a), &t.core_of(b)));
+    assert_eq!(t.granted(b), s::MAP_READ);
+    // Create again: a collision without OBJ_OPENIF, the existing object
+    // with it, the file and size ignored.
+    let oa = t.sec_name(NAME_1, 0);
+    assert_eq!(t.section(oa, Some(1), PAGE_READONLY, Handle::NULL).0, NtStatus::OBJECT_NAME_COLLISION);
+    let oa = t.sec_name(NAME_1, OBJ_OPENIF);
+    let (st, c) = t.section_with(acc::GENERIC_READ, oa, Some(1), PAGE_READONLY, sec::COMMIT, Handle(0x7777_0000));
+    assert_eq!(st, NtStatus::OBJECT_NAME_EXISTS);
+    assert!(Arc::ptr_eq(&t.core_of(a), &t.core_of(c)));
+    assert_eq!(t.core_of(c).size, 0x1000, "the existing object at its own size");
+    assert_eq!(t.granted(c), s::MAPPING.read);
+    // Another type under the name.
+    let oa = t.sec_name(r"\BaseNamedObjects\minwine-event", 0);
+    t.m.write_u64(OUT, 0).unwrap();
+    assert_eq!(t.call(RawCall::new(Sysno::NtCreateEvent, &[OUT, 0x1F_0003, oa, 0, 0])), NtStatus::SUCCESS);
+    let ev = Handle(t.m.read_u64(OUT).unwrap());
+    let oa = t.sec_name(r"\BaseNamedObjects\minwine-event", OBJ_OPENIF);
+    assert_eq!(t.section(oa, Some(1), PAGE_READONLY, Handle::NULL).0, NtStatus::OBJECT_TYPE_MISMATCH);
+    let oa = t.sec_name(r"\BaseNamedObjects\minwine-event", 0);
+    assert_eq!(t.section(oa, Some(1), PAGE_READONLY, Handle::NULL).0, NtStatus::OBJECT_NAME_COLLISION);
+    assert_eq!(t.open_section(s::MAP_READ, oa).0, NtStatus::OBJECT_TYPE_MISMATCH);
+    let oa = t.sec_name(NAME_1, OBJ_OPENIF);
+    t.m.write_u64(OUT, 0).unwrap();
+    assert_eq!(t.call(RawCall::new(Sysno::NtCreateEvent, &[OUT, 0x1F_0003, oa, 0, 0])), NtStatus::OBJECT_TYPE_MISMATCH);
+    assert_eq!(t.call(RawCall::new(Sysno::NtOpenEvent, &[OUT, 0x1F_0003, oa])), NtStatus::OBJECT_TYPE_MISMATCH);
+    let oa = t.sec_name(NAME_1, 0);
+    t.m.write_u64(OUT, 0).unwrap();
+    assert_eq!(
+        t.call(RawCall::new(Sysno::NtCreateEvent, &[OUT, 0x1F_0003, oa, 0, 0])),
+        NtStatus::OBJECT_NAME_COLLISION
+    );
+    assert_eq!(t.close(ev), NtStatus::SUCCESS);
+    // Bad names, as for events.
+    for (name, st) in [
+        (r"BaseNamedObjects\x", NtStatus::OBJECT_PATH_SYNTAX_BAD),
+        (r"\BaseNamedObjects\", NtStatus::OBJECT_NAME_INVALID),
+        (r"\BaseNamedObjects\a\b", NtStatus::OBJECT_PATH_NOT_FOUND),
+        (r"\Elsewhere\x", NtStatus::OBJECT_PATH_NOT_FOUND),
+    ] {
+        let oa = t.sec_name(name, 0);
+        assert_eq!(t.section(oa, Some(1), PAGE_READONLY, Handle::NULL).0, st, "create {name}");
+        assert_eq!(t.open_section(s::MAP_READ, oa).0, st, "open {name}");
+    }
+    let oa = t.sec_name(r"\BaseNamedObjects\none", 0);
+    assert_eq!(t.open_section(s::MAP_READ, oa).0, NtStatus::OBJECT_NAME_NOT_FOUND);
+    t.m.write(OA, &[0; oa::SIZE]).unwrap();
+    t.m.write_u32(OA + oa::LENGTH as u64, oa::SIZE as u32).unwrap();
+    assert_eq!(t.open_section(s::MAP_READ, OA).0, NtStatus::OBJECT_PATH_SYNTAX_BAD, "open needs a name");
+    // The name goes with the last handle, though a core is still held.
+    let held = t.core_of(a);
+    for h in [a, b, c] {
+        assert_eq!(t.close(h), NtStatus::SUCCESS);
+    }
+    let oa = t.sec_name(NAME_1, 0);
+    assert_eq!(t.open_section(s::MAP_READ, oa).0, NtStatus::OBJECT_NAME_NOT_FOUND);
+    assert_eq!(held.size, 0x1000);
+    let fresh = ok(t.section(oa, Some(0x2000), PAGE_READWRITE, Handle::NULL));
+    assert!(!Arc::ptr_eq(&held, &t.core_of(fresh)), "a new object under the old name");
+}
+
+#[test]
+fn a_racing_creator_wins_the_name() {
+    let mut t = T::new("sec-race");
+    let oa = t.sec_name(NAME_1, OBJ_OPENIF);
+    t.m.write_u64(SIZE, 0x1000).unwrap();
+    let ours = nt_abi::decode(
+        &t.section_raw(s::ALL_ACCESS, oa, SIZE, PAGE_READWRITE, sec::COMMIT, Handle::NULL),
+        &t.m,
+        &Limits::default(),
+    )
+    .unwrap();
+    let Handled::Block(op) = t.b.dispatch(&CTX, ours) else { panic!("phase 2 runs without the lock") };
+    let Unblocked::Finish(f) = op.run() else { panic!("phase 3 follows") };
+    // Another thread creates the name meanwhile.
+    let theirs = ok(t.section(oa, Some(0x5000), PAGE_READWRITE, Handle::NULL));
+    let NtReply::Handle { status, handle, .. } = t.b.finish(&CTX, f) else { panic!("a handle") };
+    assert_eq!(status, NtStatus::OBJECT_NAME_EXISTS);
+    assert!(Arc::ptr_eq(&t.core_of(theirs), &t.core_of(handle)));
+    assert_eq!(t.core_of(handle).size, 0x5000, "ours was dropped");
+}
+
+#[test]
+fn section_handles_duplicate_query_and_close() {
+    let mut t = T::new("sec-objects");
+    let oa = t.sec_name(NAME_1, 0);
+    let h = ok(t.section_with(acc::GENERIC_READ, oa, Some(0x1000), PAGE_READWRITE, sec::COMMIT, Handle::NULL));
+    assert_eq!(t.granted(h), acc::READ_CONTROL | s::QUERY | s::MAP_READ, "the section generic mapping");
+    let dup = |t: &mut T, src: Handle, access: u32, options: u32| {
+        t.m.write_u64(OUT, 0).unwrap();
+        let c =
+            RawCall::new(Sysno::NtDuplicateObject, &[u64::MAX, src.0, u64::MAX, OUT, access as u64, 0, options as u64]);
+        (t.call(c), Handle(t.m.read_u64(OUT).unwrap()))
+    };
+    let same = ok(dup(&mut t, h, 0, dup::SAME_ACCESS));
+    assert_eq!(t.granted(same), t.granted(h));
+    let narrowed = ok(dup(&mut t, h, s::MAP_READ, 0));
+    assert_eq!(t.granted(narrowed), s::MAP_READ);
+    // GENERIC_READ maps with the section mapping, not the file one.
+    let generic = ok(dup(&mut t, h, acc::GENERIC_READ, 0));
+    assert_eq!(t.granted(generic), s::MAPPING.read);
+    assert_eq!(dup(&mut t, h, s::MAP_WRITE, 0).0, NtStatus::ACCESS_DENIED, "never more than the source");
+    assert_eq!(dup(&mut t, h, acc::GENERIC_WRITE, 0).0, NtStatus::ACCESS_DENIED);
+    assert!(Arc::ptr_eq(&t.core_of(same), &t.core_of(h)));
+    // NtQueryObject: the type, the name, the basic information.
+    let q = |t: &mut T, h: Handle, class: u32, len: u64| {
+        t.call(RawCall::new(Sysno::NtQueryObject, &[h.0, class as u64, QBUF, len, OUT]))
+    };
+    assert_eq!(q(&mut t, h, oc::TYPE, 0x200), NtStatus::SUCCESS);
+    let units: Vec<u16> =
+        t.m.read_vec(QBUF + 0x68, 14).unwrap().chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+    assert_eq!(String::from_utf16(&units).unwrap(), "Section");
+    assert_eq!(q(&mut t, h, oc::NAME, 0x200), NtStatus::SUCCESS);
+    let n = NAME_1.encode_utf16().count();
+    let units: Vec<u16> =
+        t.m.read_vec(QBUF + 16, n * 2).unwrap().chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+    assert_eq!(String::from_utf16(&units).unwrap(), NAME_1);
+    assert_eq!(q(&mut t, h, oc::BASIC, obi::SIZE as u64), NtStatus::SUCCESS);
+    assert_eq!(t.m.read_u32(QBUF + obi::GRANTED_ACCESS as u64).unwrap(), t.granted(h));
+    let unnamed = ok(t.section(0, Some(1), PAGE_READONLY, Handle::NULL));
+    assert_eq!(q(&mut t, unnamed, oc::NAME, 0x200), NtStatus::SUCCESS);
+    assert_eq!(t.m.read_u32(QBUF).unwrap() & 0xFFFF, 0, "an empty name");
+    // Waits, I/O and the file information calls refuse a section.
+    assert_eq!(t.call(RawCall::new(Sysno::NtWaitForSingleObject, &[h.0, 0, 0])), NtStatus::OBJECT_TYPE_MISMATCH);
+    assert_eq!(t.write(h, b"x", None), NtStatus::OBJECT_TYPE_MISMATCH);
+    assert_eq!(t.read(h, 1, None).0, NtStatus::OBJECT_TYPE_MISMATCH);
+    assert_eq!(t.query_file(h, ic::FILE_STANDARD_INFORMATION, 24), NtStatus::OBJECT_TYPE_MISMATCH);
+    assert_eq!(t.set_size(h, ic::FILE_END_OF_FILE_INFORMATION, 0), NtStatus::OBJECT_TYPE_MISMATCH);
+    assert_eq!(t.call(RawCall::new(Sysno::NtFlushBuffersFile, &[h.0, IOSB])), NtStatus::OBJECT_TYPE_MISMATCH);
+    assert_eq!(t.call(RawCall::new(Sysno::NtCancelIoFileEx, &[h.0, 0, IOSB])), NtStatus::OBJECT_TYPE_MISMATCH);
+    // Close drops the handle only; a stale one is invalid.
+    let core = t.core_of(h);
+    for x in [h, same, narrowed, generic, unnamed] {
+        assert_eq!(t.close(x), NtStatus::SUCCESS);
+    }
+    assert_eq!(t.close(h), NtStatus::INVALID_HANDLE);
+    assert_eq!(core.size, 0x1000, "the core outlives its handles while held");
+}
+
+#[test]
+fn view_access_and_protection_matrices() {
+    let mut t = T::new("sec-views");
+    let f = t.mapped_file("a", &[1u8; 0x3000], acc::GENERIC_READ | acc::GENERIC_WRITE | acc::GENERIC_EXECUTE);
+    // Section protection against view protection (D170's table).
+    let allowed: [(u32, &[u32]); 7] = [
+        (PAGE_READONLY, &[PAGE_READONLY, PAGE_WRITECOPY]),
+        (PAGE_WRITECOPY, &[PAGE_READONLY, PAGE_WRITECOPY]),
+        (PAGE_READWRITE, &[PAGE_READONLY, PAGE_WRITECOPY, PAGE_READWRITE]),
+        (PAGE_EXECUTE, &[PAGE_EXECUTE]),
+        (PAGE_EXECUTE_READ, &[PAGE_READONLY, PAGE_WRITECOPY, PAGE_EXECUTE, PAGE_EXECUTE_READ, PAGE_EXECUTE_WRITECOPY]),
+        (
+            PAGE_EXECUTE_WRITECOPY,
+            &[PAGE_READONLY, PAGE_WRITECOPY, PAGE_EXECUTE, PAGE_EXECUTE_READ, PAGE_EXECUTE_WRITECOPY],
+        ),
+        (PAGE_EXECUTE_READWRITE, &PROTECTIONS),
+    ];
+    for (section, views) in allowed {
+        let h = ok(t.section(0, None, section, f));
+        for view in PROTECTIONS {
+            let r = t.grant(h, view);
+            if views.contains(&view) {
+                let g = r.unwrap_or_else(|e| panic!("{section:#x} / {view:#x}: {e:?}"));
+                assert_eq!((g.size, g.protection, g.shared), (0x3000, view, !crate::sections::write_copy(view)));
+            } else {
+                assert_eq!(r.unwrap_err(), NtStatus::SECTION_PROTECTION, "{section:#x} / {view:#x}");
+            }
+        }
+        assert_eq!(t.close(h), NtStatus::SUCCESS);
+    }
+    // Handle access against view protection.
+    let all = s::ALL_ACCESS | s::MAP_EXECUTE_EXPLICIT;
+    let rwx = ok(t.section_with(all, 0, None, PAGE_EXECUTE_READWRITE, sec::COMMIT, f));
+    let narrow = |t: &mut T, access: u32| {
+        t.m.write_u64(OUT, 0).unwrap();
+        let c = RawCall::new(Sysno::NtDuplicateObject, &[u64::MAX, rwx.0, u64::MAX, OUT, access as u64, 0, 0]);
+        assert_eq!(t.call(c), NtStatus::SUCCESS);
+        Handle(t.m.read_u64(OUT).unwrap())
+    };
+    let cases: [(u32, &[u32]); 5] = [
+        (s::MAP_READ, &[PAGE_READONLY, PAGE_WRITECOPY]),
+        (s::MAP_WRITE, &[PAGE_READONLY, PAGE_WRITECOPY, PAGE_READWRITE]),
+        (s::MAP_EXECUTE, &[PAGE_EXECUTE]),
+        (
+            s::MAP_READ | s::MAP_EXECUTE,
+            &[PAGE_READONLY, PAGE_WRITECOPY, PAGE_EXECUTE, PAGE_EXECUTE_READ, PAGE_EXECUTE_WRITECOPY],
+        ),
+        (s::MAP_WRITE | s::MAP_EXECUTE_EXPLICIT, &PROTECTIONS),
+    ];
+    for (access, views) in cases {
+        let h = narrow(&mut t, access);
+        for view in PROTECTIONS {
+            let r = t.grant(h, view).map(|_| ());
+            let want = if views.contains(&view) { Ok(()) } else { Err(NtStatus::ACCESS_DENIED) };
+            assert_eq!(r, want, "access {access:#x} / {view:#x}");
+        }
+    }
+    let q = narrow(&mut t, s::QUERY);
+    assert_eq!(t.grant(q, PAGE_READONLY).unwrap_err(), NtStatus::ACCESS_DENIED);
+    // The checks before them, in order.
+    let g = |t: &T, h: Handle, inherit, alloc, prot| t.b.view_grant(h, inherit, alloc, prot).map(|_| ()).unwrap_err();
+    assert_eq!(g(&t, Handle(0x4000), 0, 0x1, 0), NtStatus::INVALID_HANDLE, "the handle comes first");
+    assert_eq!(g(&t, Handle::NULL, 1, 0, PAGE_READONLY), NtStatus::INVALID_HANDLE);
+    assert_eq!(g(&t, Handle(u64::MAX - 9), 1, 0, PAGE_READONLY), NtStatus::INVALID_HANDLE);
+    assert_eq!(g(&t, Handle::CURRENT_PROCESS, 1, 0, PAGE_READONLY), NtStatus::OBJECT_TYPE_MISMATCH);
+    assert_eq!(g(&t, Handle::CURRENT_THREAD, 1, 0, PAGE_READONLY), NtStatus::OBJECT_TYPE_MISMATCH);
+    assert_eq!(g(&t, f, 1, 0, PAGE_READONLY), NtStatus::OBJECT_TYPE_MISMATCH, "a file handle");
+    for bad in [0, 3, u32::MAX] {
+        assert_eq!(g(&t, rwx, bad, 0x1, 0), NtStatus::INVALID_PARAMETER_8);
+    }
+    assert!(t.b.view_grant(rwx, s::VIEW_UNMAP, MEM_TOP_DOWN, PAGE_READONLY).is_ok(), "top-down is a hint");
+    for unsupported in [MEM_LARGE_PAGES, s::MEM_REPLACE_PLACEHOLDER] {
+        assert_eq!(g(&t, rwx, 1, unsupported, 0), NtStatus::NOT_SUPPORTED);
+    }
+    for bad in [MEM_RESERVE, MEM_COMMIT, 0x1] {
+        assert_eq!(g(&t, rwx, 1, bad, 0), NtStatus::INVALID_PARAMETER_9);
+    }
+    for bad in [0, PAGE_NOACCESS, PAGE_READONLY | PAGE_GUARD, PAGE_READWRITE | PAGE_WRITECOMBINE] {
+        assert_eq!(g(&t, rwx, 1, 0, bad), NtStatus::INVALID_PAGE_PROTECTION, "{bad:#x}");
+    }
+    let stale = narrow(&mut t, s::MAP_READ);
+    assert_eq!(t.close(stale), NtStatus::SUCCESS);
+    assert_eq!(g(&t, stale, 1, 0, PAGE_READONLY), NtStatus::INVALID_HANDLE, "stale");
+}
+
+#[test]
+fn a_mapped_file_cannot_shrink() {
+    let mut t = T::new("sec-truncate");
+    let f = t.mapped_file("a", &[3u8; 0x2000], RW);
+    let h = ok(t.section(0, None, PAGE_READWRITE, f));
+    let eof = ic::FILE_END_OF_FILE_INFORMATION;
+    let alloc = ic::FILE_ALLOCATION_INFORMATION;
+    // With a section handle.
+    for (class, size) in [(eof, 0), (eof, 0x1000), (eof, 0x2000), (alloc, 0), (alloc, 0x2000)] {
+        assert_eq!(t.set_size(f, class, size), NtStatus::USER_MAPPED_FILE, "class {class} size {size:#x}");
+    }
+    assert_eq!(t.file_len("a"), 0x2000);
+    assert_eq!(t.set_size(f, eof, 0x3000), NtStatus::SUCCESS, "growing is allowed");
+    assert_eq!(t.file_len("a"), 0x3000);
+    // Another open of the same file is refused too (the inode is mapped).
+    let other = t.open(r"\??\C:\work\a", acc::GENERIC_WRITE);
+    assert_eq!(t.set_size(other, eof, 0), NtStatus::USER_MAPPED_FILE);
+    // With only a view (a held backing): the section handle is closed.
+    let view = t.grant(h, PAGE_READONLY).unwrap().backing;
+    assert_eq!(t.close(h), NtStatus::SUCCESS);
+    assert_eq!(t.set_size(f, eof, 0x1000), NtStatus::USER_MAPPED_FILE);
+    // After both go.
+    drop(view);
+    assert_eq!(t.set_size(f, eof, 0x1000), NtStatus::SUCCESS);
+    assert_eq!(t.file_len("a"), 0x1000);
+    // A pagefile section never marks a file.
+    let p = ok(t.section(0, Some(0x1000), PAGE_READWRITE, Handle::NULL));
+    assert_eq!(t.set_size(f, eof, 0), NtStatus::SUCCESS);
+    assert_eq!(t.close(p), NtStatus::SUCCESS);
+    // Delete is unchanged by a section.
+    let g = t.mapped_file("b", b"data", RW | acc::DELETE);
+    let s2 = ok(t.section(0, None, PAGE_READONLY, g));
+    assert_eq!(t.close(g), NtStatus::SUCCESS, "the creating file handle closes");
+    t.set_name(0, r"\??\C:\work\b");
+    assert_eq!(
+        t.call(RawCall::new(Sysno::NtDeleteFile, &[OA])),
+        NtStatus::SUCCESS,
+        "a data section does not block delete"
+    );
+    assert!(!t._dirs.path("work/b").exists());
+    assert_eq!(t.core_of(s2).backing.stat().unwrap().0, 4, "the backing keeps the inode");
+}
+
+#[test]
+fn file_position_is_untouched() {
+    let mut t = T::new("sec-position");
+    let f = t.mapped_file("a", &[5u8; 100], RW);
+    assert_eq!(t.set_position(f, 42), NtStatus::SUCCESS);
+    let h = ok(t.section(0, Some(0x2000), PAGE_READWRITE, f));
+    assert_eq!(t.file_len("a"), 0x2000, "extended");
+    assert_eq!(t.query_file(f, ic::FILE_POSITION_INFORMATION, 8), NtStatus::SUCCESS);
+    assert_eq!(t.m.read_u64(BUF).unwrap(), 42, "the position is unchanged by creation and extension");
+    t.core_of(h).backing.sync_range(0, 0x2000).unwrap();
+    assert_eq!(t.query_file(f, ic::FILE_POSITION_INFORMATION, 8), NtStatus::SUCCESS);
+    assert_eq!(t.m.read_u64(BUF).unwrap(), 42, "and by flush");
+}

@@ -32,6 +32,7 @@ NtContinueEx
 NtCreateEvent
 NtCreateFile
 NtCreateMutant
+NtCreateSection
 NtCreateSemaphore
 NtCreateThreadEx
 NtDelayExecution
@@ -39,13 +40,16 @@ NtDeleteFile
 NtDuplicateObject
 NtFlushBuffersFile
 NtFlushInstructionCache
+NtFlushVirtualMemory
 NtFreeVirtualMemory
 NtGetContextThread
 NtGetTickCount
 NtLockFile
+NtMapViewOfSection
 NtOpenEvent
 NtOpenFile
 NtOpenMutant
+NtOpenSection
 NtOpenSemaphore
 NtOpenThread
 NtProtectVirtualMemory
@@ -83,6 +87,7 @@ NtSuspendThread
 NtTerminateProcess
 NtTerminateThread
 NtUnlockFile
+NtUnmapViewOfSection
 NtWaitForAlertByThreadId
 NtWaitForMultipleObjects
 NtWaitForSingleObject
@@ -391,6 +396,7 @@ ZwContinueEx = NtContinueEx
 ZwCreateEvent = NtCreateEvent
 ZwCreateFile = NtCreateFile
 ZwCreateMutant = NtCreateMutant
+ZwCreateSection = NtCreateSection
 ZwCreateSemaphore = NtCreateSemaphore
 ZwCreateThreadEx = NtCreateThreadEx
 ZwDelayExecution = NtDelayExecution
@@ -398,12 +404,15 @@ ZwDeleteFile = NtDeleteFile
 ZwDuplicateObject = NtDuplicateObject
 ZwFlushBuffersFile = NtFlushBuffersFile
 ZwFlushInstructionCache = NtFlushInstructionCache
+ZwFlushVirtualMemory = NtFlushVirtualMemory
 ZwFreeVirtualMemory = NtFreeVirtualMemory
 ZwGetContextThread = NtGetContextThread
 ZwLockFile = NtLockFile
+ZwMapViewOfSection = NtMapViewOfSection
 ZwOpenEvent = NtOpenEvent
 ZwOpenFile = NtOpenFile
 ZwOpenMutant = NtOpenMutant
+ZwOpenSection = NtOpenSection
 ZwOpenSemaphore = NtOpenSemaphore
 ZwOpenThread = NtOpenThread
 ZwProtectVirtualMemory = NtProtectVirtualMemory
@@ -441,6 +450,7 @@ ZwSuspendThread = NtSuspendThread
 ZwTerminateProcess = NtTerminateProcess
 ZwTerminateThread = NtTerminateThread
 ZwUnlockFile = NtUnlockFile
+ZwUnmapViewOfSection = NtUnmapViewOfSection
 ZwWaitForAlertByThreadId = NtWaitForAlertByThreadId
 ZwWaitForMultipleObjects = NtWaitForMultipleObjects
 ZwWaitForSingleObject = NtWaitForSingleObject

@@ -183,6 +183,12 @@ syscalls! {
     74 LdrUnlockLoaderLock          Local   2;
     // M8b: cancelling I/O on a handle (D114).
     75 NtCancelIoFileEx             Broker  3;
+    // M8b: file sections and views (D170).
+    76 NtCreateSection              Broker  7;
+    77 NtOpenSection                Broker  3;
+    78 NtMapViewOfSection           Local   10;
+    79 NtUnmapViewOfSection         Local   2;
+    80 NtFlushVirtualMemory         Local   4;
 }
 
 impl Sysno {
@@ -240,6 +246,12 @@ mod tests {
         assert_eq!(Sysno::from_raw(u32::MAX), None);
         assert_eq!(Sysno::NtWriteFile.desc().argc, 9);
         assert_eq!(Sysno::NtAllocateVirtualMemory.desc().class, Class::Local);
+        // D170: appended after 75, the retired numbers untouched.
+        assert_eq!(Sysno::from_raw(76), Some(Sysno::NtCreateSection));
+        assert_eq!(Sysno::NtCreateSection.desc().class, Class::Broker);
+        assert_eq!(Sysno::NtMapViewOfSection.desc().argc, 10);
+        assert_eq!(Sysno::NtFlushVirtualMemory.desc().class, Class::Local);
+        assert_eq!(Sysno::from_raw(81), None);
     }
 
     #[test]

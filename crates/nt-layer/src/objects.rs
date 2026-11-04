@@ -67,6 +67,9 @@ pub(crate) fn duplicate(
                 Object::Process => access,
                 Object::Thread(_) => nt_types::sync::thread::MAPPING.map(access),
                 Object::Sync(s) => crate::waits::mapping(s.kind).map(access),
+                // Sections have their own rights; the file fallback below
+                // would map the generic rights wrongly (D170).
+                Object::Section(_) => nt_types::section::MAPPING.map(access) & nt_types::section::VALID_ACCESS,
                 _ => nt_types::file::access::map_generic(access),
             };
             if want & !granted != 0 {
@@ -112,6 +115,7 @@ fn type_name(o: &Object) -> &'static str {
             nt_abi::SyncKind::Mutant => "Mutant",
             nt_abi::SyncKind::Semaphore => "Semaphore",
         },
+        Object::Section(_) => "Section",
     }
 }
 
@@ -167,6 +171,7 @@ pub(crate) fn query(
                 Object::StdStream(StdStream::Stdin | StdStream::Stdout | StdStream::Stderr) => String::new(),
                 Object::Process | Object::Thread(_) => String::new(),
                 Object::Sync(s) => s.name.clone().unwrap_or_default(),
+                Object::Section(s) => s.name.clone().unwrap_or_default(),
             };
             unicode(&name, 16)
         }

@@ -1,5 +1,9 @@
 //! The virtual-memory `Local` calls on the VA manager (plan M3):
-//! `Nt{Allocate,Free,Protect,Query}VirtualMemory`.
+//! `Nt{Allocate,Free,Protect,Query}VirtualMemory`, and the VA side of the
+//! section views (D170): the placement of `NtMapViewOfSection`,
+//! `NtUnmapViewOfSection` and `NtFlushVirtualMemory`, which the dispatcher
+//! drives because they also need the NT layer, guest copies and host I/O
+//! outside the VA manager's lock.
 //!
 //! Arguments arrive decoded by `nt_abi::local`; results go back as an
 //! `NtReply` that the dispatcher copies out. Status values follow the
@@ -14,7 +18,7 @@ use nt_types::layout::{GUEST_END, GUEST_START, PAGE_SIZE, memory_basic_informati
 use nt_types::memory::*;
 use nt_types::{Handle, NtStatus};
 
-use crate::vm::{Host, MemType, Protect, State, Vm, VmError};
+use crate::vm::{Host, MemType, Protect, State, View, Vm, VmError};
 
 /// `STATUS_INVALID_PARAMETER_3`: a bad `ZeroBits`.
 const STATUS_INVALID_PARAMETER_3: NtStatus = NtStatus(0xC000_00F1);
@@ -178,6 +182,9 @@ fn allocate<H: Host>(
     match vm.region_at(start) {
         Some((rb, rs, kind)) if end <= rb + rs => {
             let prot = protection(protect, kind)?;
+            if let Some((_, _, v)) = vm.view_at(start) {
+                within_view(prot, v.max, v.shared)?;
+            }
             vm.commit(start, end - start, prot).map_err(protect_status)?;
             Ok((start, end - start))
         }
@@ -193,7 +200,9 @@ fn free<H: Host>(vm: &mut Vm<H>, base: u64, size: u64, free_type: u32) -> Result
     };
     let page = base & !(PAGE_SIZE - 1);
     let (rb, rs, kind) = vm.region_at(page).ok_or(NtStatus::MEMORY_NOT_ALLOCATED)?;
-    if kind == MemType::Image {
+    // Image and view regions are unmapped as a whole by their owners
+    // (D170: as for image regions).
+    if kind != MemType::Private {
         return Err(NtStatus::INVALID_PARAMETER);
     }
     if size == 0 {
@@ -229,8 +238,151 @@ fn protect_range<H: Host>(vm: &mut Vm<H>, base: u64, size: u64, new: u32) -> Res
         return Err(NtStatus::INVALID_PARAMETER);
     }
     let prot = protection(new, kind)?;
+    if let Some((_, _, v)) = vm.view_at(start) {
+        within_view(prot, v.max, v.shared)?;
+    }
     let old = vm.protect(start, end - start, prot).map_err(protect_status)?;
     Ok((start, end - start, old.to_win32()))
+}
+
+/// May a view whose map-time protection is `max` take `p` (D170)? A
+/// shared view cannot become copy-on-write (the host cannot make shared
+/// pages private: fail visibly), nor a copy-on-write view shared-writable;
+/// otherwise every read, write and execute right must be in `max`.
+fn within_view(p: Protect, max: Protect, shared: bool) -> Result<(), NtStatus> {
+    if shared && p.write_copy() {
+        return Err(NtStatus::NOT_SUPPORTED);
+    }
+    if !shared && p.writable() && !p.write_copy() {
+        return Err(NtStatus::SECTION_PROTECTION);
+    }
+    if p.readable() && !max.readable() || p.writable() && !max.writable() || p.executable() && !max.executable() {
+        return Err(NtStatus::SECTION_PROTECTION);
+    }
+    Ok(())
+}
+
+/// Where and how large a view is, from `NtMapViewOfSection`'s arguments
+/// (D170 steps 8 to 11).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ViewPlan {
+    /// The requested base; `None` lets the VA manager place it.
+    pub base: Option<u64>,
+    pub offset: u64,
+    /// A page multiple.
+    pub size: u64,
+    /// The zero-bits limit on the view's last byte.
+    pub limit: Option<u64>,
+}
+
+/// D170 steps 8 to 11: zero bits, alignment, range and size, against the
+/// section's exact `section_size`.
+pub fn plan_view(base: u64, zero_bits: u64, offset: u64, size: u64, section_size: u64) -> Result<ViewPlan, NtStatus> {
+    use nt_types::layout::ALLOCATION_GRANULARITY;
+    let limit = zero_bits_limit(zero_bits).map_err(|_| NtStatus::INVALID_PARAMETER_4)?;
+    if !offset.is_multiple_of(ALLOCATION_GRANULARITY) || !base.is_multiple_of(ALLOCATION_GRANULARITY) {
+        return Err(NtStatus::MAPPED_ALIGNMENT);
+    }
+    if base != 0 && !(GUEST_START..GUEST_END).contains(&base) {
+        return Err(NtStatus::INVALID_PARAMETER);
+    }
+    let whole = section_size.checked_next_multiple_of(PAGE_SIZE).ok_or(NtStatus::INVALID_VIEW_SIZE)?;
+    if offset >= whole {
+        return Err(NtStatus::INVALID_VIEW_SIZE);
+    }
+    let size = match size {
+        0 => whole - offset,
+        n => {
+            n.checked_next_multiple_of(PAGE_SIZE).filter(|&n| n <= whole - offset).ok_or(NtStatus::INVALID_VIEW_SIZE)?
+        }
+    };
+    if base != 0 && base.checked_add(size).is_none_or(|end| end > GUEST_END) {
+        return Err(NtStatus::INVALID_PARAMETER);
+    }
+    Ok(ViewPlan { base: (base != 0).then_some(base), offset, size, limit })
+}
+
+/// A failed map: the status, and a view that was placed and removed again
+/// (to be dropped outside the lock).
+pub type MapFailure<S> = (NtStatus, Option<View<S>>);
+
+/// D170 steps 12 and 13: place and map the view. Returns its base and id.
+/// On failure nothing is mapped. A view placed above the zero-bits limit is
+/// removed again and returned with the error, for the caller to drop after
+/// releasing the lock.
+pub fn map_view<H: Host>(
+    vm: &mut Vm<H>,
+    plan: &ViewPlan,
+    protect: u32,
+    source: H::Source,
+    shared: bool,
+) -> Result<(u64, u64), MapFailure<H::Source>> {
+    let prot = Protect::from_win32(protect).map_err(|e| (protect_status(e), None))?;
+    let (base, id) = vm.map_view(plan.base, plan.size, prot, source, plan.offset, shared).map_err(|e| {
+        let status = match e {
+            VmError::Conflict { .. } => NtStatus::CONFLICTING_ADDRESSES,
+            VmError::AccessDenied { .. } => NtStatus::ACCESS_DENIED,
+            VmError::InvalidParameter | VmError::OutOfRange { .. } => NtStatus::INVALID_PARAMETER,
+            _ => NtStatus::NO_MEMORY,
+        };
+        (status, None)
+    })?;
+    if plan.limit.is_some_and(|l| base + plan.size - 1 > l) {
+        let removed = vm.unmap_view(base, Some(id)).ok();
+        return Err((NtStatus::NO_MEMORY, removed));
+    }
+    Ok((base, id))
+}
+
+/// `NtUnmapViewOfSection`: any address inside a view unmaps all of it.
+/// Returns the removed view, for the caller to drop after releasing the
+/// lock. A failed host unmap keeps the region (`STATUS_NO_MEMORY`).
+pub fn unmap_view<H: Host>(vm: &mut Vm<H>, process: Handle, base: u64) -> Result<View<H::Source>, NtStatus> {
+    current(process)?;
+    match vm.region_at(base) {
+        Some((rb, _, MemType::Mapped)) => vm.unmap_view(rb, None).map_err(|_| NtStatus::NO_MEMORY),
+        Some((_, _, MemType::Image)) => Err(NtStatus::NOT_SUPPORTED),
+        _ => Err(NtStatus::NOT_MAPPED_VIEW),
+    }
+}
+
+/// What `NtFlushVirtualMemory` reports and writes back.
+#[derive(Debug)]
+pub struct Flush<S> {
+    pub base: u64,
+    pub size: u64,
+    /// The file range to write, for a shared file view: the source, the
+    /// offset and the length.
+    pub sync: Option<(S, u64, u64)>,
+}
+
+/// `NtFlushVirtualMemory`'s range (D170): the base rounded down and the
+/// size up to a page; 0, or a range past the view, means to its end.
+pub fn flush_plan<H: Host>(vm: &Vm<H>, process: Handle, base: u64, size: u64) -> Result<Flush<H::Source>, NtStatus> {
+    current(process)?;
+    if !(GUEST_START..GUEST_END).contains(&base) {
+        return Err(NtStatus::INVALID_PARAMETER_2);
+    }
+    let start = base & !(PAGE_SIZE - 1);
+    let (rb, rs, kind) = vm.region_at(start).ok_or(NtStatus::NOT_MAPPED_DATA)?;
+    let region_end = rb + rs;
+    let end = match size {
+        0 => region_end,
+        n => base
+            .checked_add(n)
+            .and_then(|e| e.checked_next_multiple_of(PAGE_SIZE))
+            .map_or(region_end, |e| e.min(region_end)),
+    };
+    let sync = match kind {
+        MemType::Mapped => {
+            let (_, _, v) = vm.view_at(start).expect("a mapped region is a view");
+            v.shared.then(|| (v.source.clone(), v.offset + (start - rb), end - start))
+        }
+        // Images are copy-on-write: nothing to write.
+        MemType::Image => None,
+        MemType::Private => return Err(NtStatus::NOT_MAPPED_DATA),
+    };
+    Ok(Flush { base: start, size: end - start, sync })
 }
 
 fn query<H: Host>(vm: &Vm<H>, address: u64, class: u32, buffer: u64, length: u64) -> Result<Vec<u8>, NtStatus> {
