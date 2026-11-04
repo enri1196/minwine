@@ -9,9 +9,9 @@ name: file-mapping-probe
 # The probe holds no expected values; Task 17 reads the artifact. Nothing here
 # is committed to the repository.
 #
-# Two hosted runners give two kernels: windows-latest (Windows Server 2025) and
-# windows-2022 (Windows Server 2022). GitHub's hosted labels offer no Windows 10
-# client image, so no Windows 10 run is possible here.
+# D175: one explicit Windows Server 2025 runner. Keep the OS label pinned
+# instead of following windows-latest; existing 2022 captures remain evidence.
+# A Windows 10 build 19045 run is deferred and is not supplied by this workflow.
 on:
   workflow_dispatch:
 
@@ -20,12 +20,8 @@ permissions:
 
 jobs:
   probe:
-    name: file-mapping probe on ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, windows-2022]
-    runs-on: ${{ matrix.os }}
+    name: file-mapping probe on Windows Server 2025
+    runs-on: windows-2025
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -107,7 +103,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: file-mapping-probe-${{ matrix.os }}-${{ github.run_id }}
+          name: file-mapping-probe-windows-2025-${{ github.run_id }}
           path: capture/
           if-no-files-found: error
 

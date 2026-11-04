@@ -10,8 +10,10 @@
  *   recorded in docs/decisions.md, D170's rules stand.
  *
  * What it is not
- *   It is not a gate and not a test. It contains no expected values and
- *   decides nothing: every line reports an observation. It is not part of any
+ *   It is not a conformance gate. It contains no expected Windows return
+ *   values and decides nothing: every line reports an observation. Fixture
+ *   preconditions are checked so a setup error cannot masquerade as evidence.
+ *   It is not part of any
  *   cargo or xtask build. It has no minwine dependencies. It is run only by
  *   .github/workflows/file-mapping-probe.yml (manual dispatch).
  *
@@ -43,8 +45,9 @@
  *   a child process of itself ("probe.exe --one N"), one at a time, with a
  *   60-second limit. A crash or hang in one group therefore cannot stop the
  *   others; the harness prints a RUN line with the child's exit code after
- *   each group. Temporary files are created delete-on-close in that directory,
- *   which the harness removes at the end.
+ *   each group. Most temporary files are delete-on-close; the file-effects
+ *   group explicitly deletes its persistent readback file. The harness removes
+ *   leftover files and its private directory at the end.
  *
  * Output grammar (one record per line, ASCII, fields separated by one space)
  *   INFO <key>=<value> ...                 environment and harness facts
@@ -112,6 +115,7 @@ typedef struct {
 
 /* OBJECT_INFORMATION_CLASS and MEMORY_INFORMATION_CLASS values used here. */
 #define K_ObjectBasicInformation 0
+#define K_ObjectNameInformation 1
 #define K_ObjectTypeInformation 2
 #define K_MemoryBasicInformation 0
 
@@ -1705,7 +1709,6 @@ static void c9_create_params(void) {
 
 static void c9_other_params(void) {
     void *priv = VirtualAlloc(NULL, 0x10000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
-    ULONG_PTR area = free_area(0x10000);
     HANDLE s;
     void *view = NULL;
     SIZE_T vsz = 0;
@@ -1724,21 +1727,44 @@ static void c9_other_params(void) {
         unsigned i;
         for (i = 0; i < sizeof cs / sizeof cs[0]; i++) {
             void *t = NULL;
+            MEMORY_BASIC_INFORMATION before;
+            SIZE_T before_len = 0;
             view = NULL;
             vsz = 0;
             st = pf_section(&s, 0x10000, PAGE_READWRITE);
             if (st >= 0) st = map(s, &view, &vsz, 0, PAGE_READWRITE);
+            if (st < 0) {
+                L("9.setup", "case=%s -> status=%t", cs[i].what, st);
+                hclose(s);
+                ExitProcess(0xFD);
+            }
             switch (cs[i].target) {
             case 0: t = view; break;
             case 2: t = priv; break;
-            case 3: t = (void *)area; break;
+            /* Allocate/release AFTER the view, so the view cannot reuse
+             * this address. Validate MEM_FREE immediately before the call. */
+            case 3: t = (void *)free_area(0x10000); break;
             case 4: t = (void *)0xFFFF800000000000ull; break;
             case 6: t = (BYTE *)view + 0x1000; break;
             default: break;
             }
+            memset(&before, 0, sizeof before);
+            if (cs[i].target == 3) {
+                st = pNtQueryVirtualMemory(CUR, t, K_MemoryBasicInformation, &before, sizeof before, &before_len);
+                if (!t || st < 0 || before.State != MEM_FREE ||
+                    ((ULONG_PTR)t >= (ULONG_PTR)view && (ULONG_PTR)t < (ULONG_PTR)view + vsz)) {
+                    L("9.setup", "case=p2_free -> query_status=%t state=%x valid_free_target=0", st, before.State);
+                    unmap(view);
+                    hclose(s);
+                    ExitProcess(0xFD);
+                }
+            }
             st = pNtUnmapViewOfSection((HANDLE)cs[i].proc, t);
             B("9.nt_unmap");
-            A("api=NtUnmapViewOfSection case=%s -> status=%t", cs[i].what, st);
+            A("api=NtUnmapViewOfSection case=%s", cs[i].what);
+            if (cs[i].target == 3)
+                A(" target=%X pre.state=%x outside_view=1", (u64)t, before.State);
+            A(" -> status=%t", st);
             if (view) q(view);
             E();
             unmap(view);
@@ -1990,6 +2016,441 @@ static void cx_extras(void) {
     }
 }
 
+/* --- Y. Previously unobserved D170 cases (format 2, D175).
+ * Checks below enforce fixture preconditions only. Windows return values
+ * and observed bytes are recorded without a pass/fail expectation. */
+
+static void require_setup(int condition, const char *operation) {
+    if (!condition) {
+        L("setup.failure", "operation=%s err=%e", operation, GetLastError());
+        ExitProcess(0xFD);
+    }
+}
+
+static u64 file_size(HANDLE f) {
+    LARGE_INTEGER n;
+    require_setup(GetFileSizeEx(f, &n), "GetFileSizeEx");
+    return (u64)n.QuadPart;
+}
+
+static u64 file_position(HANDLE f) {
+    LARGE_INTEGER zero, position;
+    zero.QuadPart = 0;
+    require_setup(SetFilePointerEx(f, zero, &position, FILE_CURRENT), "query_file_position");
+    return (u64)position.QuadPart;
+}
+
+static void set_position(HANDLE f, LONGLONG offset) {
+    LARGE_INTEGER n;
+    n.QuadPart = offset;
+    require_setup(SetFilePointerEx(f, n, NULL, FILE_BEGIN), "set_file_position");
+}
+
+static void cy_file_access(void) {
+    static const ACCESS_MASK access[] = {
+        0, FILE_READ_DATA, FILE_WRITE_DATA, FILE_READ_DATA | FILE_WRITE_DATA,
+        FILE_EXECUTE, FILE_READ_DATA | FILE_EXECUTE,
+        FILE_READ_DATA | FILE_WRITE_DATA | FILE_EXECUTE
+    };
+    HANDLE f = new_file(PG);
+    unsigned i, j;
+    require_setup(f != NULL, "access_file");
+    for (i = 0; i < sizeof access / sizeof access[0]; i++) {
+        HANDLE limited = CreateFileW(g_path, access[i], FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                     NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+        /* Opening the file is part of the observation: ACL failures are
+         * reported rather than described as a section protection result. */
+        if (limited == INVALID_HANDLE_VALUE) {
+            L("Y.file_access_open", "access=%x -> err=%e", access[i], GetLastError());
+            continue;
+        }
+        B("Y.file_access_open");
+        A("api=CreateFileW desired_access=%x -> ret=1", access[i]);
+        A_granted(limited);
+        E();
+        for (j = 1; j < sizeof k_prots / sizeof k_prots[0]; j++) {
+            HANDLE s = NULL;
+            nts st = file_section(&s, limited, k_prots[j]);
+            L("Y.file_access_nt", "api=NtCreateSection file_access=%x prot=%p -> status=%t handle_nonnull=%u",
+              access[i], k_prots[j], st, (ULONG)(s != NULL));
+            if (st >= 0) hclose(s);
+            SetLastError(0);
+            s = CreateFileMappingW(limited, NULL, k_prots[j], 0, 0, NULL);
+            {
+                DWORD e = GetLastError();
+                B("Y.file_access_w32");
+                A("api=CreateFileMappingW file_access=%x prot=%p -> ret=%X err=%e", access[i], k_prots[j], (u64)s, e);
+                A_granted(s);
+                E();
+            }
+            hclose(s);
+        }
+        hclose(limited);
+    }
+    hclose(f);
+}
+
+/* Read a file-backed address without terminating the rest of the group on
+ * an in-page fault (the file may not have been extended as expected). */
+static void append_byte(const char *field, const void *address) {
+    BYTE byte = 0;
+    SIZE_T copied = 0;
+    DWORD e;
+    BOOL success;
+    SetLastError(0);
+    success = ReadProcessMemory(CUR, address, &byte, 1, &copied);
+    e = GetLastError();
+    A(" %s.read=%u %s.err=%e %s.byte=%x", field, (ULONG)(success && copied == 1), field, e, field, (ULONG)byte);
+}
+
+static void cy_file_extension(void) {
+    static const ULONG protection[] = {PAGE_READONLY, PAGE_READWRITE, PAGE_WRITECOPY, PAGE_EXECUTE_READWRITE};
+    unsigned api, i;
+    for (api = 0; api < 2; api++) {
+        for (i = 0; i < sizeof protection / sizeof protection[0]; i++) {
+            HANDLE f = new_file(PG), s = NULL;
+            LARGE_INTEGER maximum;
+            nts st = 0;
+            DWORD e = 0;
+            BOOL success;
+            void *v = NULL;
+            SIZE_T size = 0;
+            require_setup(f != NULL, "extension_file");
+            set_position(f, 9);
+            maximum.QuadPart = 3 * PG;
+            if (api == 0) {
+                st = pNtCreateSection(&s, SECTION_ALL_ACCESS, NULL, &maximum, protection[i], SEC_COMMIT, f);
+                success = st >= 0;
+            } else {
+                SetLastError(0);
+                s = CreateFileMappingW(f, NULL, protection[i], 0, 3 * PG, NULL);
+                e = GetLastError();
+                success = s != NULL;
+            }
+            B("Y.file_extension");
+            A("api=%s initial_size=%x requested_size=%x prot=%p -> ", api ? "CreateFileMappingW" : "NtCreateSection",
+              (ULONG)PG, (ULONG)(3 * PG), protection[i]);
+            if (api) A("ret=%X err=%e", (u64)s, e);
+            else A("status=%t", st);
+            A(" file.size=%X file.position=%X", file_size(f), file_position(f));
+            E();
+            if (success) {
+                st = map(s, &v, &size, 0, PAGE_READONLY);
+                B("Y.extended_bytes");
+                A("api=NtMapViewOfSection -> status=%t size=%X", st, (u64)size);
+                if (st >= 0 && size >= 3 * PG) {
+                    append_byte("original", v);
+                    append_byte("extended_first", (BYTE *)v + PG);
+                    append_byte("extended_last", (BYTE *)v + 3 * PG - 1);
+                }
+                E();
+                unmap(v);
+                hclose(s);
+            }
+            hclose(f);
+        }
+    }
+}
+
+/* Obtain the real NT object name instead of guessing the session directory. */
+static void nt_object_name(HANDLE h, WCHAR *out, unsigned capacity) {
+    P_UNICODE_STRING *name = (P_UNICODE_STRING *)g_qbuf;
+    ULONG length = 0;
+    unsigned i, n;
+    nts st = pNtQueryObject(h, K_ObjectNameInformation, g_qbuf, sizeof g_qbuf, &length);
+    require_setup(st >= 0, "ObjectNameInformation");
+    n = name->Length / sizeof(WCHAR);
+    require_setup(name->Buffer != NULL && n > 0 && n + 1 < capacity, "object_name_length");
+    for (i = 0; i < n; i++) out[i] = name->Buffer[i];
+    out[n] = 0;
+}
+
+static void object_attributes(P_OBJECT_ATTRIBUTES *oa, P_UNICODE_STRING *us, WCHAR *name) {
+    unsigned n = 0;
+    while (name[n]) n++;
+    memset(oa, 0, sizeof *oa);
+    us->Length = (USHORT)(n * sizeof(WCHAR));
+    us->MaximumLength = us->Length + sizeof(WCHAR);
+    us->Buffer = name;
+    oa->Length = sizeof *oa;
+    oa->ObjectName = us;
+    oa->Attributes = 0x40; /* OBJ_CASE_INSENSITIVE */
+}
+
+static void observe_open(const char *what, ACCESS_MASK access, P_OBJECT_ATTRIBUTES *oa) {
+    HANDLE h = NULL;
+    nts st = pNtOpenSection(&h, access, oa);
+    B("Y.nt_open");
+    A("api=NtOpenSection case=%s access=%x -> status=%t handle_nonnull=%u", what, access, st, (ULONG)(h != NULL));
+    if (st >= 0) A_granted(h);
+    E();
+    if (st >= 0) hclose(h);
+}
+
+static void cy_nt_open(void) {
+    static const ACCESS_MASK access[] = {0, SECTION_QUERY, SECTION_MAP_READ, SECTION_MAP_WRITE,
+        SECTION_MAP_EXECUTE, SECTION_MAP_EXECUTE_EXPLICIT, SYNCHRONIZE, SECTION_MAP_READ | SYNCHRONIZE,
+        GENERIC_READ, GENERIC_WRITE, GENERIC_EXECUTE, GENERIC_ALL, MAXIMUM_ALLOWED};
+    static WCHAR local[96], ntname[512], missing[528];
+    P_UNICODE_STRING us;
+    P_OBJECT_ATTRIBUTES oa;
+    HANDLE s, h, event;
+    void *v = NULL;
+    SIZE_T size = 0;
+    unsigned i;
+    nts st;
+    wcopy(local, L"Local\\minwine-fmprobe-direct-");
+    wcat_dec(local, GetCurrentProcessId());
+    s = CreateFileMappingW(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, GRAN, local);
+    require_setup(s != NULL, "named_section");
+    nt_object_name(s, ntname, sizeof ntname / sizeof ntname[0]);
+    object_attributes(&oa, &us, ntname);
+    for (i = 0; i < sizeof access / sizeof access[0]; i++) observe_open("existing", access[i], &oa);
+    wcopy(missing, ntname);
+    wcat(missing, L"-missing");
+    object_attributes(&oa, &us, missing);
+    observe_open("not_found", SECTION_MAP_READ, &oa);
+    oa.ObjectName = NULL;
+    observe_open("no_name", SECTION_MAP_READ, &oa);
+    observe_open("null_attributes", SECTION_MAP_READ, NULL);
+
+    /* An existing name's size/file arguments: observe the view's size,
+     * not just the successful handle return. */
+    SetLastError(0);
+    h = CreateFileMappingW((HANDLE)(ULONG_PTR)0x1234, NULL, PAGE_READONLY, 0, 2 * GRAN, local);
+    {
+        DWORD e = GetLastError();
+        L("Y.existing_arguments", "api=CreateFileMappingW file=bogus requested_size=%x -> ret=%X err=%e",
+          (ULONG)(2 * GRAN), (u64)h, e);
+    }
+    if (h) {
+        st = map(h, &v, &size, 0, PAGE_READONLY);
+        B("Y.existing_size");
+        A("api=NtMapViewOfSection size_in=0 -> status=%t size=%X", st, (u64)size);
+        if (st >= 0) q(v);
+        E();
+        unmap(v); v = NULL;
+        hclose(h);
+    }
+    size = 0;
+    st = map(s, &v, &size, 0, PAGE_READWRITE);
+    require_setup(st >= 0, "named_lifetime_view");
+    ((volatile BYTE *)v)[0] = 0x5A;
+    hclose(s);
+    object_attributes(&oa, &us, ntname);
+    observe_open("last_handle_closed_view_live", SECTION_MAP_READ, &oa);
+    SetLastError(0);
+    h = OpenFileMappingW(FILE_MAP_READ, FALSE, local);
+    {
+        DWORD e = GetLastError();
+        L("Y.name_lifetime", "api=OpenFileMappingW last_handle=closed view=live -> ret=%X err=%e byte=%x",
+          (u64)h, e, (ULONG)((volatile BYTE *)v)[0]);
+    }
+    hclose(h);
+    unmap(v);
+    observe_open("after_last_unmap", SECTION_MAP_READ, &oa);
+
+    wcat(local, L"-event");
+    event = CreateEventW(NULL, FALSE, FALSE, local);
+    require_setup(event != NULL, "named_event");
+    nt_object_name(event, ntname, sizeof ntname / sizeof ntname[0]);
+    object_attributes(&oa, &us, ntname);
+    observe_open("name_is_event", SECTION_MAP_READ, &oa);
+    hclose(event);
+}
+
+static void cy_map_handles(void) {
+    HANDLE f = new_file(PG), event = CreateEventW(NULL, FALSE, FALSE, NULL), stale = NULL;
+    HANDLE handles[7];
+    static const char *names[] = {"NULL", "bogus", "process_pseudo", "thread_pseudo", "file", "event", "stale_section"};
+    unsigned i;
+    require_setup(f != NULL && event != NULL, "map_handle_fixtures");
+    require_setup(pf_section(&stale, GRAN, PAGE_READWRITE) >= 0, "stale_section");
+    hclose(stale); /* No handle-creating operation follows until the stale check. */
+    handles[0] = NULL; handles[1] = (HANDLE)(ULONG_PTR)0x1234;
+    handles[2] = CUR; handles[3] = (HANDLE)(LONG_PTR)-2;
+    handles[4] = f; handles[5] = event; handles[6] = stale;
+    for (i = 0; i < sizeof handles / sizeof handles[0]; i++) {
+        void *base = NULL;
+        SIZE_T size = PG;
+        nts st = map(handles[i], &base, &size, 0, PAGE_READONLY);
+        L("Y.map_handle", "api=NtMapViewOfSection handle=%s -> status=%t base=%X size=%X",
+          names[i], st, (u64)base, (u64)size);
+        if (st >= 0) unmap(base);
+    }
+    hclose(event); hclose(f);
+}
+
+static void cy_noaccess_rights(void) {
+    static const ACCESS_MASK rights[] = {0, SECTION_QUERY, SECTION_MAP_READ, SECTION_MAP_WRITE, SECTION_MAP_EXECUTE,
+                                         SECTION_ALL_ACCESS};
+    static const ULONG protections[] = {PAGE_NOACCESS, PAGE_READONLY, PAGE_WRITECOPY, PAGE_READWRITE};
+    HANDLE f = new_file(GRAN);
+    unsigned kind, i, j;
+    require_setup(f != NULL, "noaccess_file");
+    for (kind = 0; kind < 2; kind++) {
+        for (i = 0; i < sizeof rights / sizeof rights[0]; i++) {
+            HANDLE s = NULL;
+            LARGE_INTEGER maximum;
+            nts st;
+            maximum.QuadPart = GRAN;
+            st = pNtCreateSection(&s, rights[i], NULL, &maximum, PAGE_READWRITE, SEC_COMMIT, kind ? f : NULL);
+            require_setup(st >= 0, "noaccess_section");
+            for (j = 0; j < sizeof protections / sizeof protections[0]; j++) {
+                void *v = NULL;
+                SIZE_T size = PG;
+                st = map(s, &v, &size, 0, protections[j]);
+                B("Y.noaccess_rights");
+                A("api=NtMapViewOfSection backing=%s desired_access=%x prot=%p -> status=%t size=%X",
+                  kind ? "file" : "pagefile", rights[i], protections[j], st, (u64)size);
+                if (st >= 0) q(v);
+                E();
+                if (st >= 0) unmap(v);
+            }
+            hclose(s);
+        }
+    }
+    hclose(f);
+}
+
+static void cy_occupied_base(void) {
+    HANDLE s = NULL;
+    unsigned api;
+    require_setup(pf_section(&s, GRAN, PAGE_READWRITE) >= 0, "occupied_section");
+    for (api = 0; api < 2; api++) {
+        void *occupied = VirtualAlloc(NULL, GRAN, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE), *base;
+        SIZE_T size = PG;
+        require_setup(occupied != NULL, "occupied_allocation");
+        ((volatile BYTE *)occupied)[0] = 0xA5;
+        base = occupied;
+        if (api == 0) {
+            nts st = map(s, &base, &size, 0, PAGE_READWRITE);
+            B("Y.occupied_base");
+            A("api=NtMapViewOfSection requested=occupied_private -> status=%t base=%X size=%X", st, (u64)base, (u64)size);
+            q(occupied); first_byte(occupied); E();
+            if (st >= 0) unmap(base);
+        } else {
+            DWORD e;
+            SetLastError(0);
+            base = MapViewOfFileEx(s, FILE_MAP_WRITE, 0, 0, PG, occupied);
+            e = GetLastError();
+            B("Y.occupied_base");
+            A("api=MapViewOfFileEx requested=occupied_private -> ret=%X err=%e", (u64)base, e);
+            q(occupied); first_byte(occupied); E();
+            if (base) UnmapViewOfFile(base);
+        }
+        VirtualFree(occupied, 0, MEM_RELEASE);
+    }
+    hclose(s);
+}
+
+static void cy_flush_adjacent(void) {
+    unsigned kind;
+    for (kind = 0; kind < 2; kind++) {
+        HANDLE f = new_file(2 * GRAN), other = new_file(2 * GRAN), s = NULL, t = NULL;
+        void *a = NULL, *b = NULL;
+        SIZE_T asz = GRAN, bsz = GRAN;
+        unsigned attempt;
+        require_setup(f != NULL && other != NULL, "adjacent_files");
+        require_setup(file_section(&s, f, PAGE_READWRITE) >= 0, "adjacent_first_section");
+        require_setup(file_section(&t, kind ? other : f, PAGE_READWRITE) >= 0, "adjacent_second_section");
+        for (attempt = 0; attempt < 16; attempt++) {
+            ULONG_PTR area = free_area(2 * GRAN);
+            nts st;
+            require_setup(area != 0, "adjacent_address_range");
+            a = (void *)area; b = (void *)(area + GRAN);
+            asz = GRAN; bsz = GRAN;
+            st = map(s, &a, &asz, 0, PAGE_READWRITE);
+            if (st < 0) { a = NULL; b = NULL; continue; }
+            st = map(t, &b, &bsz, GRAN, PAGE_READWRITE);
+            if (st >= 0) break;
+            unmap(a); a = NULL; b = NULL;
+        }
+        require_setup(a && b && (BYTE *)b == (BYTE *)a + GRAN && asz == GRAN && bsz == GRAN, "adjacent_views");
+        ((volatile BYTE *)a)[GRAN - 1] = 0x31;
+        ((volatile BYTE *)b)[0] = 0x32;
+        B("Y.adjacent_setup");
+        A("backing=%s adjacent=1 first_size=%X second_size=%X", kind ? "different_files" : "same_file", (u64)asz, (u64)bsz);
+        q(a); E();
+        B("Y.adjacent_second"); q(b); E();
+        nt_flush_case("Y.nt_flush_adjacent", kind ? "different_files" : "same_file", (BYTE *)a + GRAN - 0x800, PG, a);
+        w32_flush_case("Y.w32_flush_adjacent", kind ? "different_files" : "same_file", (BYTE *)a + GRAN - 0x800, PG, a);
+        nt_flush_case("Y.nt_flush_adjacent_zero", kind ? "different_files" : "same_file", (BYTE *)a + GRAN - 0x800, 0, a);
+        w32_flush_case("Y.w32_flush_adjacent_zero", kind ? "different_files" : "same_file", (BYTE *)a + GRAN - 0x800, 0, a);
+        L("Y.adjacent_after", "first_byte=%x second_byte=%x", (ULONG)((volatile BYTE *)a)[GRAN - 1], (ULONG)((volatile BYTE *)b)[0]);
+        unmap(a); unmap(b); hclose(s); hclose(t); hclose(f); hclose(other);
+    }
+}
+
+static void observe_file_byte(const char *phase, HANDLE f, ULONG offset) {
+    BYTE value = 0;
+    DWORD got = 0, e;
+    BOOL success;
+    set_position(f, offset);
+    SetLastError(0);
+    success = ReadFile(f, &value, 1, &got, NULL);
+    e = GetLastError();
+    L("Y.file_byte", "api=ReadFile phase=%s offset=%x -> ret=%u err=%e bytes=%u byte=%x",
+      phase, offset, (ULONG)success, e, got, (ULONG)value);
+}
+
+static void cy_file_effects(void) {
+    static WCHAR path[MAX_PATH + 64];
+    HANDLE f, s = NULL, other = NULL, reader;
+    void *a = NULL, *b = NULL, *c = NULL;
+    SIZE_T asz = 0, bsz = 0, csz = 0;
+    DWORD written;
+    unsigned i;
+    /* Persist until explicit deletion so readback remains possible after
+     * every creating file/section handle and every view have been closed. */
+    wcopy(path, g_dir); wcat(path, L"\\effects-");
+    wcat_dec(path, GetCurrentProcessId()); wcat(path, L".bin");
+    f = CreateFileW(path, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                    NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_TEMPORARY, NULL);
+    require_setup(f != INVALID_HANDLE_VALUE, "effects_file");
+    memset(g_buf, 'A', sizeof g_buf);
+    for (i = 0; i < 3; i++)
+        require_setup(WriteFile(f, g_buf, sizeof g_buf, &written, NULL) && written == sizeof g_buf, "effects_initialize");
+    set_position(f, 9);
+    require_setup(file_section(&s, f, PAGE_READWRITE) >= 0, "effects_first_section");
+    require_setup(file_section(&other, f, PAGE_READONLY) >= 0, "effects_independent_section");
+    require_setup(map(s, &a, &asz, 0, PAGE_READWRITE) >= 0, "effects_write_view");
+    require_setup(map(other, &b, &bsz, 0, PAGE_READONLY) >= 0, "effects_independent_read_view");
+    require_setup(map(s, &c, &csz, 0, PAGE_WRITECOPY) >= 0, "effects_copy_view");
+    L("Y.file_position", "phase=after_mapping -> position=%X", file_position(f));
+    ((volatile BYTE *)a)[0x100] = 0x53;
+    ((volatile BYTE *)c)[0x200] = 0x43;
+    ((volatile BYTE *)a)[0x1100] = 0x62;
+    ((volatile BYTE *)a)[0x2100] = 0x63;
+    L("Y.view_effects", "shared_written=%x independent_view=%x cow_written=%x shared_at_cow=%x independent_at_cow=%x",
+      (ULONG)((volatile BYTE *)a)[0x100], (ULONG)((volatile BYTE *)b)[0x100], (ULONG)((volatile BYTE *)c)[0x200],
+      (ULONG)((volatile BYTE *)a)[0x200], (ULONG)((volatile BYTE *)b)[0x200]);
+    reader = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                         NULL, OPEN_EXISTING, 0, NULL);
+    require_setup(reader != INVALID_HANDLE_VALUE, "effects_read_handle");
+    observe_file_byte("before_flush_shared", reader, 0x100);
+    observe_file_byte("before_flush_cow", reader, 0x200);
+    nt_flush_case("Y.effects_nt_flush_zero", "shared_file", (BYTE *)a + 0x1800, 0, a);
+    w32_flush_case("Y.effects_w32_flush_zero", "shared_file", (BYTE *)a + 0x1800, 0, a);
+    nt_flush_case("Y.effects_nt_flush_cow", "private_file", c, 0, c);
+    L("Y.file_position", "phase=after_flush -> position=%X", file_position(f));
+    hclose(reader); hclose(f); hclose(s); hclose(other);
+    ((volatile BYTE *)a)[0x300] = 0x4C;
+    L("Y.live_view", "all_creating_handles=closed -> independent_byte=%x", (ULONG)((volatile BYTE *)b)[0x300]);
+    w32_flush_case("Y.effects_flush_after_close", "shared_file", a, 0, a);
+    unmap(c); unmap(b); unmap(a);
+    reader = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                         NULL, OPEN_EXISTING, 0, NULL);
+    require_setup(reader != INVALID_HANDLE_VALUE, "effects_reopen");
+    observe_file_byte("after_close_shared", reader, 0x100);
+    observe_file_byte("after_close_cow", reader, 0x200);
+    observe_file_byte("after_close_late_write", reader, 0x300);
+    observe_file_byte("after_close_second_page", reader, 0x1100);
+    observe_file_byte("after_close_third_page", reader, 0x2100);
+    hclose(reader);
+    require_setup(DeleteFileW(path), "effects_delete");
+}
+
 /* ============================================================ harness == */
 
 struct group {
@@ -2023,6 +2484,14 @@ static const struct group k_groups[] = {
     {"10.dos_codes", c10_dos_codes},
     {"10.w32_codes", c10_w32_codes},
     {"X.extras", cx_extras},
+    {"Y.file_access", cy_file_access},
+    {"Y.file_extension", cy_file_extension},
+    {"Y.nt_open", cy_nt_open},
+    {"Y.map_handles", cy_map_handles},
+    {"Y.noaccess_rights", cy_noaccess_rights},
+    {"Y.occupied_base", cy_occupied_base},
+    {"Y.flush_adjacent", cy_flush_adjacent},
+    {"Y.file_effects", cy_file_effects},
 };
 #define NGROUPS (sizeof k_groups / sizeof k_groups[0])
 
@@ -2095,7 +2564,7 @@ static void print_environment(void) {
     memset(&v, 0, sizeof v);
     v.dwOSVersionInfoSize = sizeof v;
     if (pRtlGetVersion) st = pRtlGetVersion((OSVERSIONINFOW *)&v);
-    INFO("probe=file_mapping format=1 groups=%u", (ULONG)NGROUPS);
+    INFO("probe=file_mapping format=2 groups=%u", (ULONG)NGROUPS);
     INFO("os source=RtlGetVersion status=%t major=%u minor=%u build=%u platform=%u sp=%u.%u suite=%x product=%u csd=%w",
          st, v.dwMajorVersion, v.dwMinorVersion, v.dwBuildNumber, v.dwPlatformId, (ULONG)v.wServicePackMajor,
          (ULONG)v.wServicePackMinor, (ULONG)v.wSuiteMask, (ULONG)v.wProductType, v.szCSDVersion);

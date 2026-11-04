@@ -2517,6 +2517,86 @@ Follow-up, 2026-11-04: the user approved D174 and deferred the Windows 10 run wh
   tests/windows-probes/file_mapping/probe.c, including its recorded p2_free bug.
 Commit authorization, 2026-11-04: the user requested committing this validated checkpoint
   so they can push it. This does not close Task 17 or approve D173; no push authorized.
+Evidence follow-up, 2026-11-04: user supplied artifacts from run 41898703427 at d8e845f.
+  timeout 30s gh run view 41898703427 --repo enri1196/minwine --json
+    databaseId,headSha,status,conclusion,createdAt,updatedAt,jobs,url: 0, both jobs successful.
+  timeout 120s gh run download 41898703427 --repo enri1196/minwine
+    -n file-mapping-probe-windows-latest-41898703427
+    -n file-mapping-probe-windows-2022-41898703427
+    -D target/m8b/task17/run-41898703427: 0.
+  Nine uploaded hashes per artifact verified, including the executable retained only under
+  target. Probe source SHA-256, runner images and ntdll versions match run 41885209361.
+  Both: exit 0, empty stderr, 829 lines, END groups=25 nonzero=0. Python comparison: 0;
+  eight normalized lines differ per kernel, solely object counters/free-region sizes.
+  Ignoring those and excluding the invalid p2_free row leaves zero repeat differences.
+  Both 256-row protection matrices and the cross-kernel K1/K2/K3 differences reproduce.
+  Text evidence/README/diffs: tests/windows-probes/file_mapping/results/run-41898703427/.
+  No new Windows coverage, no runtime/probe/test/API changes; no build or CI needed for this
+  evidence-only follow-up. Task remains PROGRESS, D173 unapproved, Windows 10 run deferred.
+Probe/workflow follow-up, 2026-11-04 (D175), on the user's instruction to fix the probe
+  and unify its workflow around 2025. Starting HEAD d8e845f; existing repeat-run evidence
+  and documentation changes preserved. No commit or push authorized for this follow-up.
+Changed files: tests/windows-probes/file_mapping/probe.c; its new README.md;
+  .github/workflows/file-mapping-probe.yml; docs/decisions.md (D175), this record and progress.
+- p2_free now chooses its target after the view exists, verifies MEM_FREE and an address
+  outside that view immediately before the syscall, and prints those preconditions with
+  the original view's subsequent query. A failed fixture exits 0xFD instead of recording
+  an accidental unmap of its own view. The original 25 group indices are retained.
+- Format 2 appends 8 groups (33 total): file access/protection with actual granted rights,
+  extension/zero-fill/position, direct NtOpenSection/name lifetime/existing name arguments,
+  wrong-type/pseudo/stale mapping handles, NOACCESS handle rights, occupied requested bases,
+  adjacent separate views of same/different files, and independent-section/COW/file readback
+  effects across flush and closing all file/section handles. Extended byte reads are guarded
+  with ReadProcessMemory so an in-page fault does not discard the rest of that group.
+- One manual-only windows-2025 job replaces the old matrix; workflow name stays
+  file-mapping-probe; artifact is file-mapping-probe-windows-2025-<run ID>. Historical 2022
+  captures remain unchanged. Runner label verified in GitHub's official runner-images list.
+- Used Codegraph context/search/explore/node before edits; impact/callers/callees tools are
+  still unavailable in the actual catalog. Existing helper caller trails and source details
+  were reviewed. No runtime API, status, scope, conformance golden or math module changed.
+Commands, exits and evidence:
+- timeout 60s x86_64-w64-mingw32-clang -std=c11 -O1 -Wall -Wextra -Werror -ffreestanding
+    -fno-builtin -fno-stack-protector -nostdlib -Wl,--entry,probe_entry -Wl,--subsystem,console
+    tests/windows-probes/file_mapping/probe.c -lkernel32
+    -o target/m8b/task17/probe-v2/probe.exe: 0, no warnings or link errors
+    (target/m8b/task17/probe-v2-final-01.log).
+- timeout 30s x86_64-w64-mingw32-objdump -p target/m8b/task17/probe-v2/probe.exe: 0
+    (probe-v2-final-02.log); final PE32+ x86-64 imports only KERNEL32.dll, no CRT/ntdll DLL.
+- Python PyYAML BaseLoader parse and configuration/import assertions: 0; manual dispatch
+    only, one windows-2025 job, no matrix references, one correctly named artifact.
+    The first import check expected GNU objdump's pei-x86-64 spelling but llvm-mingw's
+    objdump prints coff-x86-64; corrected the checker and verified both x64 and PE32+.
+- timeout 180s wine /home/enrico/Projects/minwine/target/m8b/task17/probe-v2/probe.exe,
+    with WINEDEBUG=-all, WINEPREFIX=/home/enrico/Projects/minwine/target/m8b/task17/wine-research,
+    VK_DRIVER_FILES=/dev/null: 0. INFO format=2 groups=33; 33 RUN exits 0;
+    END groups=33 nonzero=0; stderr empty; cleanup leftover_files=0 rmdir=1. Corrected
+    p2_free logs pre.state=0x10000 outside_view=1 and the original view q.state=0x1000.
+    These are Wine harness observations, NOT Windows results or oracle goldens.
+- Negative fixture smoke: same Wine environment, MINWINE_FMPROBE_DIR set to
+    Z:\__minwine_probe_v2_missing_fixture_directory__, timeout 30s wine <same exe> --one 25:
+    expected exit 253 (0xFD), CHECK setup.failure printed. Confirms failed setup cannot
+    silently pass the new group (wine-setup-failure.json/stdout/stderr).
+- Optional clang-cl attempts with the locally installed MinGW headers failed before source
+    validation: GNU target rejects /O1 and /imsvc as unused; MSVC target encounters intrinsic
+    vector type errors in the mixed headers. Both exit 1; no local Windows SDK or MSVC cl
+    is available, so no MSVC build pass is claimed. The workflow retains its actual cl build.
+- timeout 30s git diff --check: 0. Full cargo contract/math reference suites not rerun:
+    this follow-up changes only the standalone probe, its workflow and documentation.
+Evidence: target/m8b/task17/probe-v2/ (validation.json, local source LF/CRLF hashes,
+  workflow-import-check.txt, final smoke stdout/stderr and negative fixture evidence);
+  probe-v2-final-*.log and commands.jsonl list the final cross-build/import/diff commands.
+Remaining: commit/push these changes, then run file-mapping-probe on GitHub and review its
+  new format-2 Windows observations. D173 remains unapproved; Task 17 stays PROGRESS.
+  Windows 10 remains deferred; disk-full, direct NtProtectVirtualMemory statuses, image
+  unmap and physical-storage durability remain unobserved. No claim that the expanded
+  Windows probe has already run, and no substitution of Wine for that evidence.
+Publication authorization, 2026-11-04: the user requested committing and pushing the
+  corrected probe, Server 2025 workflow, documentation and repeat-run evidence to master
+  so they can dispatch the updated workflow. D173 approval and Task 17 status are unchanged.
+  Staged raw Windows captures retain their original CRLF/trailing bytes for hash fidelity;
+  git diff --cached --check reports those native text bytes. The check excluding only the
+  two raw windows-* directories passes, and all 16 staged evidence file hashes match the
+  artifact manifests. No raw capture was reformatted to silence a whitespace warning.
 ```
 
 ## Task 18 [TODO] — Complete the retained locale, classification, and time subset

@@ -1,0 +1,9 @@
+windows-latest: all 9 uploaded hashes verified including probe.exe; exit 0; stderr empty; 829 lines; 25 groups exit 0.
+windows-latest: 8 lines differ after original address/handle normalisation: 445, 625, 626, 627, 751, 753, 754, 826.
+windows-latest: zero repeat differences after ignoring w0/w1/w6/w7 object counters and free-region q.size, and excluding invalid p2_free.
+windows-2022: all 9 uploaded hashes verified including probe.exe; exit 0; stderr empty; 829 lines; 25 groups exit 0.
+windows-2022: 8 lines differ after original address/handle normalisation: 445, 625, 626, 627, 751, 753, 754, 826.
+windows-2022: zero repeat differences after ignoring w0/w1/w6/w7 object counters and free-region q.size, and excluding invalid p2_free.
+Probe source SHA-256 unchanged from prior run. The two 256-row protection matrices repeat exactly.
+K1/K2/K3 cross-kernel differences unchanged. No Windows 10 or previously unobserved behavior added.
+Raw texts retained byte-for-byte; probe.exe retained only under target, not copied into the repository.

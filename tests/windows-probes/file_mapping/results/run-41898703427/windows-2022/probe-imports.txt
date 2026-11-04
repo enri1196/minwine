@@ -1,0 +1,64 @@
+
+Dump of file probe.exe
+
+File Type: EXECUTABLE IMAGE
+
+  Section contains the following imports:
+
+    KERNEL32.dll
+             140006000 Import Address Table
+             14000B6A8 Import Name Table
+                     0 time date stamp
+                     0 Index of first forwarder reference
+
+                         303 GetStdHandle
+                         200 GetCommandLineW
+                         264 GetEnvironmentVariableW
+                         55A SetEnvironmentVariableW
+                          D4 CreateDirectoryW
+                          E6 CreateFileW
+                         136 DeleteFileW
+                         19D FindClose
+                         1A8 FindFirstFileW
+                         1B4 FindNextFileW
+                         4A9 ReadFile
+                         4F3 RemoveDirectoryW
+                         556 SetEndOfFile
+                         569 SetFilePointerEx
+                         660 WriteFile
+                         329 GetTempPathW
+                          9D CloseHandle
+                         14F DuplicateHandle
+                         573 SetHandleInformation
+                         28D GetLastError
+                         578 SetLastError
+                         55B SetErrorMode
+                         625 WaitForSingleObject
+                          D9 CreateEventW
+                         241 GetCurrentProcess
+                         242 GetCurrentProcessId
+                         186 ExitProcess
+                         5D8 TerminateProcess
+                         267 GetExitCodeProcess
+                         102 CreateProcessW
+                         314 GetSystemInfo
+                         614 VirtualAlloc
+                         61A VirtualProtect
+                         617 VirtualFree
+                          E3 CreateFileMappingW
+                         437 OpenFileMappingW
+                         412 MapViewOfFile
+                         413 MapViewOfFileEx
+                         1CB FlushViewOfFile
+                         5FE UnmapViewOfFile
+                         2A1 GetModuleFileNameW
+                         2A5 GetModuleHandleW
+                         2DD GetProcAddress
+
+  Summary
+
+        6000 .data
+        1000 .pdata
+        6000 .rdata
+        1000 .reloc
+        5000 .text

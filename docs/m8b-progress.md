@@ -3,7 +3,18 @@
 ## Task 17 — Win32 file mappings (PROGRESS, D174; 2026-11-04)
 
 - D174 approved by the user on 2026-11-04. Windows 10 run deferred while the user arranges
-  a solution. D173 remains unapproved; the corrected/expanded Windows probe is still pending.
+  a solution. D173 remains unapproved.
+- D175, on the user's instruction: corrected/expanded probe is now format 2 with 33 groups;
+  p2_free verifies an actual free address outside its live view. New groups cover file rights,
+  extension, direct open/name lifetime, invalid handle types, NOACCESS rights, occupied bases,
+  adjacent flush ranges and cross-view/file effects. The same workflow now has one pinned
+  windows-2025 job and one artifact. Local build/import/YAML and Wine harness smoke checks
+  pass; actual format-2 Server 2025 results still require the user's next GitHub run.
+- Repeat Windows run 41898703427 at d8e845f: both jobs exit 0; same probe source hash,
+  runner images and ntdll versions. No behavior changes versus run 41885209361 after excluding
+  the invalid p2_free row and accounting for addresses/free-region sizes/object counters.
+  Both protection matrices and K1/K2/K3 differences reproduce. Evidence archived under
+  `tests/windows-probes/file_mapping/results/run-41898703427/`; no new coverage or Windows 10 run.
 - Eight kernelbase wrappers and kernel32 forwarders now call only ntdll. Approved D170 scope
   moves applied; all eight new statuses remain `partial`; no existing status promoted.
   `api/STATUS.md` regenerated. `IMPLEMENTED` remains 7.
