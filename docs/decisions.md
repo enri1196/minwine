@@ -5656,9 +5656,9 @@ the build, and `stl/src` was not read.
 
 ## D170. File sections, views and the VA manager (M8b Task 15)
 
-Recorded on 2026-11-04, before any code. **Approved by the user on 2026-11-04.**
-The scope moves (question 1) and the Windows run (question 2) below remain
-open until the user decides them. It settles
+Recorded on 2026-11-04, before any code. **Approved by the user on 2026-11-04,
+including its scope moves (question 1).** The Windows run (question 2) remains
+open until the user decides it. It settles
 D60's deferred file mappings for Tasks 16 and 17. Windows behaviour is the
 reference: the Microsoft Learn pages listed at the end (all retrieved
 2026-11-04). Wine was not consulted and is not a reference; where the oracle
