@@ -1,5 +1,18 @@
 # M8b progress
 
+## Task 15 — File sections specified (DONE, D170 for review; 2026-11-04)
+
+- `docs/m8b-implementation-tasks.md` is authoritative; this entry is a summary.
+- D170 designs file mappings: a `sys::mm::Backing` (dup'd file descriptor or
+  memfd) shared by an NT section core and VA-manager views; names live only
+  while handles do; views outlive every handle. Views are `MAP_FIXED_NOREPLACE`
+  file mappings registered in the ownership ledger with the VM region, never a
+  byte copy.
+- Syscalls 76-80 allocated (`NtCreateSection`, `NtOpenSection` Broker;
+  `NtMapViewOfSection`, `NtUnmapViewOfSection`, `NtFlushVirtualMemory` Local).
+- Open for the user: approve D170 and its scope moves; a Windows probe run for
+  the listed status checks. No code changed.
+
 ## Task 14 — msvcp140.dll built; glslang now stops in UCRT (PROGRESS, D169; 2026-11-04)
 
 - `docs/m8b-implementation-tasks.md` is authoritative; this entry is a summary.

@@ -2176,7 +2176,7 @@ Remaining prerequisites/failures (Task 14 stays `[PROGRESS]`):
 - IMPLEMENTED stays 7. No existing status was promoted.
 Finished: 2026-11-04 (this session; the task continues).
 
-## Task 15 [TODO] — Specify file sections and their integration with the VA manager
+## Task 15 [DONE] — Specify file sections and their integration with the VA manager
 
 **Dependencies:** Task 14. **Primary files:** `docs/decisions.md`,
 `docs/abi.md`, `crates/nt-types`, `crates/nt-abi`, `crates/nt-layer`,
@@ -2214,6 +2214,52 @@ updates together, so the VA manager and GuestMemory never disagree about a view.
 **Done when:** the ownership/routing/locking design, ABI additions, supported
 subset, exact failure behavior, and test table are recorded without an unresolved
 host-mapping or lifetime choice.
+
+```text
+Execution record
+Agent/session: Claude Code subagent (Opus), M8b Task 15 design session.
+Started: 2026-11-04, at HEAD 7a4fb45 ("Add msvcp140 and approve D169"), worktree clean.
+Decision: D170 (new), for the user's review.
+Changed files: docs/decisions.md (D170), docs/abi.md (syscall numbers 76-80 listed as allocated, not
+  implemented), docs/m8b-implementation-tasks.md (this record and the status), docs/m8b-progress.md
+  (summary entry). No code, test, fixture, generated file, api/status.txt or api/scope.txt changed.
+Commands, exit codes, and decisive output:
+- git status; git log -1 --oneline: clean, 7a4fb45.
+- timeout 300s cargo xtask api-status --corpus tests/corpus/bin --top 100000: exit 0. MapViewOfFile and
+  UnmapViewOfFile 9 programs each, CreateFileMappingA/W 4 each, FlushViewOfFile 2, OpenFileMappingW 2 (all M8).
+- timeout 30s x86_64-w64-mingw32-objdump -p on each corpus image, filtered for the mapping imports: exit 0;
+  per-image table in D170 (rg, b3sum, sqlite3, python313.dll, bat, busybox64u, curl, zstd, 7za).
+- grep of api/reference/nt-syscalls-x64.tsv: NtCreateSection, NtOpenSection, NtMapViewOfSection,
+  NtUnmapViewOfSection and NtFlushVirtualMemory are real 10.0.19045 syscalls; the last syscall number in use is 75.
+- Code read (codegraph_context, then Read for details codegraph did not return): crates/runtime/src/vm.rs,
+  local.rs, dispatch.rs (Local routing, copy-out), lib.rs (LinuxHost); crates/sys/src/mm.rs (ownership ledger,
+  MAP_FIXED_NOREPLACE, SharedPage), signals.rs (SIGBUS translation); crates/nt-layer/src/lib.rs (Blocking/
+  Unblocked), handles.rs, objects.rs, waits.rs (named objects), files.rs, vfs.rs (host open modes);
+  crates/gateway/src/lib.rs (unlock/retry loop, orphan handles); crates/rtl/src/error.rs.
+- No build, test or conformance run: nothing executable changed.
+Sources retrieved 2026-11-04 (Microsoft Learn only; the URLs are listed at the end of D170): CreateFileMappingW,
+  MapViewOfFileEx, UnmapViewOfFile, FlushViewOfFile, OpenFileMappingW, File Mapping Security and Access Rights,
+  Reading and Writing From a File View, MEMORY_BASIC_INFORMATION, VirtualProtect, VirtualFree, SetEndOfFile,
+  ZwCreateSection, ZwMapViewOfSection, ZwUnmapViewOfSection, MmCanFileBeTruncated, MmFlushImageSection,
+  Life Cycle of an Object, Section Objects and Views. One web search (alignment status) returned only Wine and
+  ReactOS test pages; they were not opened or used. Nothing was downloaded.
+Evidence directory: none (design only); command output is summarized above and in D170.
+Remaining prerequisites/failures (none blocks Done-when):
+- User review of D170; Task 16 should start after it is approved or amended.
+- Scope moves in D170 (five Nt calls later -> M8; NUMA/FromApp/2/3/Ex Win32 variants M8 -> later) need the
+  user's approval; Task 17 applies them to api/scope.txt with its code.
+- Windows checks listed in D170 (alignment status, view-size status, the VirtualProtect bound, free/commit on
+  views, FlushViewOfFile on private memory, FILE_MAP_EXECUTE alone, granted access and generic mapping,
+  NOACCESS/EXECUTE sections, parameter-numbered statuses, two Win32 codes). The rules recorded stand until a
+  Windows run; none is a host-mapping or lifetime choice.
+- Which corpus runs actually reach mapping is decided only by execution (Task 17 reruns all 19 cases).
+- IMPLEMENTED stays 7. No status was promoted.
+Finished: 2026-11-04. Task 15 is [DONE]: D170 records the ownership (sys Backing, NT section core/object split,
+  VA-manager views), routing (Broker create/open, Local map/unmap/flush) and locking (NT and VM mutexes never
+  nested, extension and truncation under the inode I/O mutex, flush outside all locks), the ABI (76-80), the
+  supported subset and moves, the exact statuses per call, copy-out probing and rollback, ledger agreement, and
+  the test table, with no unresolved host-mapping or lifetime choice.
+```
 
 ## Task 16 [TODO] — Implement NT sections and runtime view management
 
