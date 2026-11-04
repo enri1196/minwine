@@ -2351,8 +2351,8 @@ Remaining prerequisites/failures:
   and commit"), the non-math gate stands for this task, as for Task 14. Task 16 changes no math module.
 - The oracle now follows the installed Wine (D172, committed after this record's validation). The full
   conformance run after that change gave 35 ok, exit 0.
-- ntdll_section keeps `oracle = no` (its case note). Its goldens were recorded under wine-11.21 by
-  `cargo xtask oracle`, but the user has not decided whether to drop the flag. Its self-check stays `oracle = no`.
+- ntdll_section keeps `oracle = no` (its case note), and it has no goldens: `cargo xtask oracle` skips it as
+  self-checking. The user has not decided whether it should get an oracle. Its self-check stays `oracle = no`.
 - D170's Windows checks (question 2) stay open; nothing here was observed on Windows.
 - D171 is approved by the user (2026-11-04).
 Finished: 2026-11-04. Task 16 is [DONE], with the non-math gate accepted by the user.
