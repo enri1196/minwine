@@ -71,8 +71,12 @@ jobs:
           Invoke-Vc 'link' -Record
           # C11 for _Static_assert; no CRT: /GS- (no security cookie), /nodefaultlib, own entry point;
           # kernel32.lib only. /W4 without /WX: warnings are recorded in build-log.txt, not fatal.
+          # The probe uses __try/__except, which makes MSVC reference __C_specific_handler. /nodefaultlib
+          # leaves it unresolved, so it comes from ntdll through the same import definition as the Task 21
+          # probes (D186); kernel32.lib and that import only.
+          Invoke-Vc 'lib /nologo /machine:x64 /def:../task21/seh-handler.def /out:seh-handler.lib'
           Invoke-Vc 'cl /nologo /c /W4 /O1 /GS- /std:c11 /Fo:probe.obj probe.c'
-          Invoke-Vc 'link /nologo /nodefaultlib /entry:probe_entry /subsystem:console /map:probe.map /out:probe.exe probe.obj kernel32.lib'
+          Invoke-Vc 'link /nologo /nodefaultlib /entry:probe_entry /subsystem:console /map:probe.map /out:probe.exe probe.obj kernel32.lib seh-handler.lib'
           Invoke-Vc 'dumpbin /nologo /imports /out:probe-imports.txt probe.exe'
           Copy-Item probe.exe, probe.map, probe-imports.txt $out
           Get-Content $log
