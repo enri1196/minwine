@@ -1,8 +1,8 @@
 //! `malloc` and friends on the process heap, which `_get_heap_handle`
 //! returns, as in UCRT (D104). A zero-byte request becomes one byte;
-//! failure sets `ENOMEM`, after calling the new handler when
-//! `_set_new_mode(1)` asked for that (the handler is C++'s and is not
-//! settable yet, so there is none to call).
+//! failure sets `ENOMEM`. The C++ new handler is `_set_new_handler`'s;
+//! `_callnewh` calls it for `operator new` (D178). `malloc` does not call it
+//! yet under `_set_new_mode(1)` (D104, still open).
 
 use core::sync::atomic::{AtomicI32, AtomicU64, Ordering};
 
@@ -15,6 +15,8 @@ const ZERO: u32 = 0x8;
 
 static HEAP: AtomicU64 = AtomicU64::new(0);
 static NEW_MODE: AtomicI32 = AtomicI32::new(0);
+/// `_set_new_handler`'s handler, `int (*)(size_t)`, or 0.
+static NEW_HANDLER: AtomicU64 = AtomicU64::new(0);
 
 /// Called from `DLL_PROCESS_ATTACH`.
 pub fn init() {
@@ -138,4 +140,24 @@ pub extern "C" fn _set_new_mode(mode: i32) -> i32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn _query_new_mode() -> i32 {
     NEW_MODE.load(Ordering::Relaxed)
+}
+
+/// `_PNH _set_new_handler(_PNH handler)`: returns the previous handler.
+#[unsafe(no_mangle)]
+pub extern "C" fn _set_new_handler(handler: u64) -> u64 {
+    NEW_HANDLER.swap(handler, Ordering::AcqRel)
+}
+
+/// `_PNH _query_new_handler(void)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _query_new_handler() -> u64 {
+    NEW_HANDLER.load(Ordering::Acquire)
+}
+
+/// `int _callnewh(size_t size)`: 0 when there is no new handler or it
+/// returned 0, else 1 (the caller retries the allocation).
+#[unsafe(no_mangle)]
+pub extern "C" fn _callnewh(size: u64) -> i32 {
+    let h = NEW_HANDLER.load(Ordering::Acquire);
+    if h == 0 || guest_common::ptr::call1(h, size) as u32 == 0 { 0 } else { 1 }
 }

@@ -1,0 +1,45 @@
+initial C yes
+C locale accessors yes
+C lconv yes
+C wide tail yes
+C byte identity yes
+set accepted yes
+locale accessors yes
+US lconv yes
+US wide tail yes
+1252 conversion yes
+1252 classification yes
+set accepted yes
+locale accessors yes
+US lconv yes
+US wide tail yes
+1252 conversion yes
+1252 classification yes
+set accepted yes
+locale accessors yes
+US lconv yes
+US wide tail yes
+UTF8 conversion yes
+UTF8 BMP roundtrip yes
+set accepted yes
+locale accessors yes
+US lconv yes
+US wide tail yes
+UTF8 conversion yes
+UTF8 BMP roundtrip yes
+set accepted yes
+locale accessors yes
+US lconv yes
+US wide tail yes
+UTF8 conversion yes
+UTF8 BMP roundtrip yes
+category isolation yes
+mixed query yes
+global and per-thread yes
+main private C yes
+rejoin global yes
+UTF8 filename yes
+ANSI filename yes
+time64 optional output yes
+time64 bounded live yes
+failures 0

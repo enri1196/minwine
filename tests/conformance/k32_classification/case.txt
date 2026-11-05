@@ -1,0 +1,4 @@
+# D177 common CT_CTYPE1 and non-DBCS page observations, Wine output.
+# No full Windows NLS/Unicode equivalence is inferred from this golden.
+exe = k32_classification.exe
+since = M8

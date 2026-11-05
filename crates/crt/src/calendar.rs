@@ -1,0 +1,714 @@
+//! Calendar time for `gmtime`, `localtime`, `mktime`, `_mkgmtime`,
+//! `_tzset` and `strftime` (D178), without guest memory.
+//!
+//! Days are counted with the proleptic Gregorian calendar (the civil-date
+//! algorithm from the literature: days since 1970-01-01 from a year, month
+//! and day and back). A [`Zone`] holds what `_tzset` derived, either from
+//! the `TZ` variable or from the operating system's time zone. `TZ`'s
+//! daylight saving time follows United States rules, as Microsoft
+//! documents ("_tzset"); the operating system's follows its own transition
+//! dates. Names come from the DLL; this module only formats.
+
+use crate::time::MAX_TIME64;
+
+/// `struct tm`: nine `int`s.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Tm {
+    pub sec: i32,
+    pub min: i32,
+    pub hour: i32,
+    pub mday: i32,
+    pub mon: i32,
+    pub year: i32,
+    pub wday: i32,
+    pub yday: i32,
+    pub isdst: i32,
+}
+
+impl Tm {
+    /// Every field -1, what the `_s` functions store on a range error.
+    pub const INVALID: Tm =
+        Tm { sec: -1, min: -1, hour: -1, mday: -1, mon: -1, year: -1, wday: -1, yday: -1, isdst: -1 };
+
+    pub fn to_array(&self) -> [i32; 9] {
+        [self.sec, self.min, self.hour, self.mday, self.mon, self.year, self.wday, self.yday, self.isdst]
+    }
+
+    pub fn from_array(a: [i32; 9]) -> Tm {
+        Tm { sec: a[0], min: a[1], hour: a[2], mday: a[3], mon: a[4], year: a[5], wday: a[6], yday: a[7], isdst: a[8] }
+    }
+}
+
+/// Days from 1970-01-01 to `y`-`m`-`d` (`m` 1 to 12).
+pub fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let mp = (m + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+/// The year, month (1 to 12) and day of a day number from
+/// [`days_from_civil`].
+pub fn civil_from_days(z: i64) -> (i64, i64, i64) {
+    let z = z + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    (yoe + era * 400 + i64::from(m <= 2), m, d)
+}
+
+pub fn is_leap(y: i64) -> bool {
+    y % 4 == 0 && (y % 100 != 0 || y % 400 == 0)
+}
+
+/// The broken-down form of `t` seconds since 1970 (any value), with
+/// `isdst` 0.
+pub fn breakdown(t: i64) -> Tm {
+    let days = t.div_euclid(86_400);
+    let secs = t.rem_euclid(86_400);
+    let (y, m, d) = civil_from_days(days);
+    Tm {
+        sec: (secs % 60) as i32,
+        min: (secs / 60 % 60) as i32,
+        hour: (secs / 3600) as i32,
+        mday: d as i32,
+        mon: (m - 1) as i32,
+        year: (y - 1900) as i32,
+        wday: (days + 4).rem_euclid(7) as i32,
+        yday: (days - days_from_civil(y, 1, 1)) as i32,
+        isdst: 0,
+    }
+}
+
+/// `_gmtime64`: `None` outside 1970 to the end of 3000.
+pub fn gmtime(t: i64) -> Option<Tm> {
+    (0..=MAX_TIME64).contains(&t).then(|| breakdown(t))
+}
+
+/// A daylight saving transition, as a `TIME_ZONE_INFORMATION` date gives
+/// it: month 1 to 12, week 1 to 5 (5 is the last), weekday (Sunday 0) and
+/// the local time of day in seconds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rule {
+    pub month: i64,
+    pub week: i64,
+    pub wday: i64,
+    pub time: i64,
+}
+
+impl Rule {
+    /// Seconds since 1970 (as local time) of this transition in year `y`.
+    fn at(&self, y: i64) -> i64 {
+        let first = days_from_civil(y, self.month, 1);
+        let wday_first = (first + 4).rem_euclid(7);
+        let mut day = first + (self.wday - wday_first).rem_euclid(7) + 7 * (self.week - 1);
+        let next = if self.month == 12 { days_from_civil(y + 1, 1, 1) } else { days_from_civil(y, self.month + 1, 1) };
+        while day >= next {
+            day -= 7;
+        }
+        day * 86_400 + self.time
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rules {
+    /// No daylight saving time.
+    None,
+    /// United States rules, for a `TZ` value with a daylight zone.
+    Us,
+    /// The operating system's: start (in standard time) and end (in
+    /// daylight time).
+    Os { start: Rule, end: Rule },
+}
+
+/// What `_tzset` derived.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Zone {
+    /// `_timezone`: UTC minus local standard time, in seconds.
+    pub timezone: i64,
+    /// `_dstbias`: added to `timezone` during daylight saving time.
+    pub dstbias: i64,
+    /// `_daylight`.
+    pub daylight: bool,
+    pub rules: Rules,
+}
+
+impl Zone {
+    pub const UTC: Zone = Zone { timezone: 0, dstbias: 0, daylight: false, rules: Rules::None };
+
+    /// The start and end of daylight saving time in year `y`, as local
+    /// standard time.
+    fn window(&self, y: i64) -> Option<(i64, i64)> {
+        let (start, end) = match self.rules {
+            Rules::None => return None,
+            Rules::Us if y >= 2007 => {
+                (Rule { month: 3, week: 2, wday: 0, time: 7200 }, Rule { month: 11, week: 1, wday: 0, time: 7200 })
+            }
+            Rules::Us => {
+                (Rule { month: 4, week: 1, wday: 0, time: 7200 }, Rule { month: 10, week: 5, wday: 0, time: 7200 })
+            }
+            Rules::Os { start, end } => (start, end),
+        };
+        Some((start.at(y), end.at(y) + self.dstbias))
+    }
+
+    /// Whether `local` (local standard time, seconds since 1970) is in
+    /// daylight saving time.
+    pub fn is_dst(&self, local: i64) -> bool {
+        if !self.daylight {
+            return false;
+        }
+        let y = civil_from_days(local.div_euclid(86_400)).0;
+        match self.window(y) {
+            None => false,
+            Some((s, e)) if s <= e => (s..e).contains(&local),
+            Some((s, e)) => local >= s || local < e,
+        }
+    }
+}
+
+/// The size of `TIME_ZONE_INFORMATION`: `Bias`, `StandardName[32]`,
+/// `StandardDate`, `StandardBias`, `DaylightName[32]`, `DaylightDate`,
+/// `DaylightBias`.
+pub const TZI_LEN: usize = 172;
+/// Where the two names start in a `TIME_ZONE_INFORMATION`.
+pub const TZI_NAMES: [usize; 2] = [4, 88];
+
+fn tzi_i32(b: &[u8; TZI_LEN], o: usize) -> i64 {
+    i64::from(i32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]))
+}
+
+fn tzi_u16(b: &[u8; TZI_LEN], o: usize) -> i64 {
+    i64::from(u16::from_le_bytes([b[o], b[o + 1]]))
+}
+
+/// A `SYSTEMTIME` transition (`wMonth`, `wDayOfWeek`, `wDay` as the week,
+/// `wHour`, `wMinute`, `wSecond`) as a rule.
+fn tzi_rule(b: &[u8; TZI_LEN], o: usize) -> Rule {
+    Rule {
+        month: tzi_u16(b, o + 2),
+        week: tzi_u16(b, o + 6),
+        wday: tzi_u16(b, o + 4),
+        time: tzi_u16(b, o + 8) * 3600 + tzi_u16(b, o + 10) * 60 + tzi_u16(b, o + 12),
+    }
+}
+
+/// The zone a `TIME_ZONE_INFORMATION` describes: `_timezone` is the bias
+/// plus the standard bias, in seconds; daylight time exists when the
+/// daylight date has a month, and its bias is relative to standard time.
+pub fn zone_from_tzi(b: &[u8; TZI_LEN]) -> Zone {
+    let (bias, std_bias, dst_bias) = (tzi_i32(b, 0), tzi_i32(b, 84), tzi_i32(b, 168));
+    let daylight = tzi_u16(b, 152 + 2) != 0;
+    Zone {
+        timezone: (bias + std_bias) * 60,
+        dstbias: if daylight { (dst_bias - std_bias) * 60 } else { 0 },
+        daylight,
+        rules: if daylight { Rules::Os { start: tzi_rule(b, 152), end: tzi_rule(b, 68) } } else { Rules::None },
+    }
+}
+
+/// `_localtime64`: `None` outside 1970 to the end of 3000 (UTC).
+pub fn localtime(t: i64, zone: &Zone) -> Option<Tm> {
+    if !(0..=MAX_TIME64).contains(&t) {
+        return None;
+    }
+    let local = t - zone.timezone;
+    if zone.is_dst(local) {
+        let mut tm = breakdown(local - zone.dstbias);
+        tm.isdst = 1;
+        Some(tm)
+    } else {
+        Some(breakdown(local))
+    }
+}
+
+/// The seconds since 1970 that the (possibly unnormalized) fields name,
+/// as wall-clock time.
+fn fields_seconds(tm: &Tm) -> i64 {
+    let mon = i64::from(tm.mon);
+    let y = i64::from(tm.year) + 1900 + mon.div_euclid(12);
+    let days = days_from_civil(y, mon.rem_euclid(12) + 1, 1) + i64::from(tm.mday) - 1;
+    days * 86_400 + i64::from(tm.hour) * 3600 + i64::from(tm.min) * 60 + i64::from(tm.sec)
+}
+
+/// `_mktime64`: the time the local fields name and the normalized fields,
+/// or `None` outside 1970 to the end of 3000. A positive `isdst` means the
+/// fields are daylight time, zero standard time, and a negative one asks
+/// the zone.
+pub fn mktime(tm: &Tm, zone: &Zone) -> Option<(i64, Tm)> {
+    let local = fields_seconds(tm);
+    let dst = match tm.isdst {
+        x if x > 0 => zone.daylight,
+        0 => false,
+        _ => zone.is_dst(local),
+    };
+    let t = local + zone.timezone + if dst { zone.dstbias } else { 0 };
+    Some((t, localtime(t, zone)?))
+}
+
+/// `_mkgmtime64`: as [`mktime`] for UTC fields.
+pub fn mkgmtime(tm: &Tm) -> Option<(i64, Tm)> {
+    let t = fields_seconds(tm);
+    Some((t, gmtime(t)?))
+}
+
+/// Parse a `TZ` value: `tzn[+|-]hh[:mm[:ss]][dzn]` ("_tzset", Microsoft
+/// Learn). Returns the zone and the lengths of the standard and daylight
+/// names at the start and end of `tz`. `None` when there is no value.
+pub fn parse_tz(tz: &[u8]) -> Option<(Zone, usize, core::ops::Range<usize>)> {
+    if tz.is_empty() {
+        return None;
+    }
+    let mut i = 0;
+    while i < tz.len() && i < 3 && !matches!(tz[i], b'+' | b'-' | b'0'..=b'9') {
+        i += 1;
+    }
+    let name = i;
+    let neg = match tz.get(i) {
+        Some(b'-') => {
+            i += 1;
+            true
+        }
+        Some(b'+') => {
+            i += 1;
+            false
+        }
+        _ => false,
+    };
+    let number = |i: &mut usize| {
+        let mut v = 0i64;
+        while let Some(c @ b'0'..=b'9') = tz.get(*i) {
+            v = v * 10 + i64::from(c - b'0');
+            *i += 1;
+        }
+        v
+    };
+    let mut secs = number(&mut i) * 3600;
+    if tz.get(i) == Some(&b':') {
+        i += 1;
+        secs += number(&mut i) * 60;
+        if tz.get(i) == Some(&b':') {
+            i += 1;
+            secs += number(&mut i);
+        }
+    }
+    let timezone = if neg { -secs } else { secs };
+    let dzn = i..tz.len().min(i + 3);
+    let daylight = !dzn.is_empty() && tz[dzn.start].is_ascii_alphabetic();
+    let zone = Zone {
+        timezone,
+        dstbias: if daylight { -3600 } else { 0 },
+        daylight,
+        rules: if daylight { Rules::Us } else { Rules::None },
+    };
+    Some((zone, name, if daylight { dzn } else { i..i }))
+}
+
+const DAYS: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const MONTHS: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+
+/// The `LC_TIME` conventions D107's locales use.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TimeLocale {
+    /// The "C" locale: `%c` is `%m/%d/%y %H:%M:%S`.
+    C,
+    /// English (United States): short dates `M/d/yyyy`, times `h:mm:ss tt`.
+    EnglishUs,
+}
+
+/// What `strftime` needs beyond the fields: the zone and its names.
+#[derive(Debug)]
+pub struct Context<'a> {
+    pub locale: TimeLocale,
+    pub zone: &'a Zone,
+    pub std_name: &'a [u8],
+    pub dst_name: &'a [u8],
+}
+
+/// Why `strftime` failed: a bad conversion or a field out of range is an
+/// invalid parameter; output that does not fit is not.
+#[derive(Debug, PartialEq, Eq)]
+pub enum FtimeError {
+    Invalid,
+    Full,
+}
+
+struct Writer<'a> {
+    out: &'a mut [u8],
+    n: usize,
+}
+
+impl Writer<'_> {
+    fn put(&mut self, s: &[u8]) -> Result<(), FtimeError> {
+        if self.n + s.len() > self.out.len() {
+            return Err(FtimeError::Full);
+        }
+        self.out[self.n..self.n + s.len()].copy_from_slice(s);
+        self.n += s.len();
+        Ok(())
+    }
+
+    /// `v` in at least `width` digits, padded with `pad` unless `alt`
+    /// (`#`) removes the padding.
+    fn num(&mut self, v: i64, width: usize, pad: u8, alt: bool) -> Result<(), FtimeError> {
+        let mut buf = [0u8; 24];
+        let mut i = buf.len();
+        let neg = v < 0;
+        let mut u = v.unsigned_abs();
+        loop {
+            i -= 1;
+            buf[i] = b'0' + (u % 10) as u8;
+            u /= 10;
+            if u == 0 {
+                break;
+            }
+        }
+        if !alt {
+            while buf.len() - i < width {
+                i -= 1;
+                buf[i] = pad;
+            }
+        }
+        if neg {
+            i -= 1;
+            buf[i] = b'-';
+        }
+        self.put(&buf[i..])
+    }
+}
+
+fn valid(tm: &Tm) -> bool {
+    (0..=59).contains(&tm.sec)
+        && (0..=59).contains(&tm.min)
+        && (0..=23).contains(&tm.hour)
+        && (1..=31).contains(&tm.mday)
+        && (0..=11).contains(&tm.mon)
+        && (0..=6).contains(&tm.wday)
+        && (0..=365).contains(&tm.yday)
+        && (-1900..=8099).contains(&tm.year)
+}
+
+/// The ISO 8601 week-based year and week of `tm`.
+fn iso_week(tm: &Tm) -> (i64, i64) {
+    let year = i64::from(tm.year) + 1900;
+    let yday = i64::from(tm.yday);
+    let wday = (i64::from(tm.wday) + 6) % 7; // Monday 0
+    let week = (yday - wday + 10) / 7;
+    if week < 1 {
+        let py = year - 1;
+        let pdays = if is_leap(py) { 366 } else { 365 };
+        let pw = (yday + pdays - wday + 10) / 7;
+        return (py, pw);
+    }
+    let days = if is_leap(year) { 366 } else { 365 };
+    if week == 53 && yday - wday + 3 >= days {
+        return (year + 1, 1);
+    }
+    (year, week)
+}
+
+/// Format `tm` with the bytes of `format` (without its terminator) into
+/// `out`. Returns the length, without a terminator.
+pub fn strftime(out: &mut [u8], format: &[u8], tm: &Tm, cx: &Context) -> Result<usize, FtimeError> {
+    let mut w = Writer { out, n: 0 };
+    let mut i = 0;
+    while i < format.len() {
+        let c = format[i];
+        i += 1;
+        if c != b'%' {
+            w.put(&[c])?;
+            continue;
+        }
+        let alt = format.get(i) == Some(&b'#');
+        if alt {
+            i += 1;
+        }
+        let Some(&spec) = format.get(i) else { return Err(FtimeError::Invalid) };
+        i += 1;
+        conversion(&mut w, spec, alt, tm, cx)?;
+    }
+    Ok(w.n)
+}
+
+fn conversion(w: &mut Writer, spec: u8, alt: bool, tm: &Tm, cx: &Context) -> Result<(), FtimeError> {
+    let needs_fields = !matches!(spec, b'%' | b'n' | b't' | b'z' | b'Z');
+    if needs_fields && !valid(tm) {
+        return Err(FtimeError::Invalid);
+    }
+    let year = i64::from(tm.year) + 1900;
+    let hour12 = match tm.hour % 12 {
+        0 => 12,
+        h => h,
+    };
+    let us = cx.locale == TimeLocale::EnglishUs;
+    match spec {
+        b'a' => w.put(&DAYS[tm.wday as usize].as_bytes()[..3]),
+        b'A' => w.put(DAYS[tm.wday as usize].as_bytes()),
+        b'b' | b'h' => w.put(&MONTHS[tm.mon as usize].as_bytes()[..3]),
+        b'B' => w.put(MONTHS[tm.mon as usize].as_bytes()),
+        b'c' if alt => {
+            conversion(w, b'x', true, tm, cx)?;
+            w.put(b" ")?;
+            conversion(w, b'X', false, tm, cx)
+        }
+        b'c' => {
+            conversion(w, b'x', false, tm, cx)?;
+            w.put(b" ")?;
+            conversion(w, b'X', false, tm, cx)
+        }
+        b'x' if alt => {
+            conversion(w, b'A', false, tm, cx)?;
+            w.put(b", ")?;
+            conversion(w, b'B', false, tm, cx)?;
+            w.put(b" ")?;
+            w.num(i64::from(tm.mday), 2, b'0', us)?;
+            w.put(b", ")?;
+            w.num(year, 4, b'0', false)
+        }
+        b'x' if us => {
+            w.num(i64::from(tm.mon) + 1, 1, b'0', false)?;
+            w.put(b"/")?;
+            w.num(i64::from(tm.mday), 1, b'0', false)?;
+            w.put(b"/")?;
+            w.num(year, 4, b'0', false)
+        }
+        b'x' | b'D' => {
+            w.num(i64::from(tm.mon) + 1, 2, b'0', alt)?;
+            w.put(b"/")?;
+            w.num(i64::from(tm.mday), 2, b'0', alt)?;
+            w.put(b"/")?;
+            w.num(year.rem_euclid(100), 2, b'0', alt)
+        }
+        b'X' if us => {
+            w.num(i64::from(hour12), 1, b'0', false)?;
+            w.put(b":")?;
+            w.num(i64::from(tm.min), 2, b'0', false)?;
+            w.put(b":")?;
+            w.num(i64::from(tm.sec), 2, b'0', false)?;
+            w.put(b" ")?;
+            conversion(w, b'p', false, tm, cx)
+        }
+        b'X' | b'T' => {
+            w.num(i64::from(tm.hour), 2, b'0', alt && spec == b'T')?;
+            w.put(b":")?;
+            w.num(i64::from(tm.min), 2, b'0', alt && spec == b'T')?;
+            w.put(b":")?;
+            w.num(i64::from(tm.sec), 2, b'0', alt && spec == b'T')
+        }
+        b'C' => w.num(year.div_euclid(100), 2, b'0', alt),
+        b'd' => w.num(i64::from(tm.mday), 2, b'0', alt),
+        b'e' => w.num(i64::from(tm.mday), 2, b' ', alt),
+        b'F' => {
+            w.num(year, 4, b'0', alt)?;
+            w.put(b"-")?;
+            w.num(i64::from(tm.mon) + 1, 2, b'0', alt)?;
+            w.put(b"-")?;
+            w.num(i64::from(tm.mday), 2, b'0', alt)
+        }
+        b'g' => w.num(iso_week(tm).0.rem_euclid(100), 2, b'0', false),
+        b'G' => w.num(iso_week(tm).0, 4, b'0', false),
+        b'H' => w.num(i64::from(tm.hour), 2, b'0', alt),
+        b'I' => w.num(i64::from(hour12), 2, b'0', alt),
+        b'j' => w.num(i64::from(tm.yday) + 1, 3, b'0', alt),
+        b'm' => w.num(i64::from(tm.mon) + 1, 2, b'0', alt),
+        b'M' => w.num(i64::from(tm.min), 2, b'0', alt),
+        b'n' => w.put(b"\n"),
+        b'p' => w.put(if tm.hour < 12 { b"AM" } else { b"PM" }),
+        b'r' => {
+            w.num(i64::from(hour12), 2, b'0', alt)?;
+            w.put(b":")?;
+            w.num(i64::from(tm.min), 2, b'0', alt)?;
+            w.put(b":")?;
+            w.num(i64::from(tm.sec), 2, b'0', alt)?;
+            w.put(b" ")?;
+            conversion(w, b'p', false, tm, cx)
+        }
+        b'R' => {
+            w.num(i64::from(tm.hour), 2, b'0', alt)?;
+            w.put(b":")?;
+            w.num(i64::from(tm.min), 2, b'0', alt)
+        }
+        b'S' => w.num(i64::from(tm.sec), 2, b'0', alt),
+        b't' => w.put(b"\t"),
+        b'u' => w.num(if tm.wday == 0 { 7 } else { i64::from(tm.wday) }, 1, b'0', false),
+        b'U' => w.num((i64::from(tm.yday) + 7 - i64::from(tm.wday)) / 7, 2, b'0', alt),
+        b'V' => w.num(iso_week(tm).1, 2, b'0', alt),
+        b'w' => w.num(i64::from(tm.wday), 1, b'0', false),
+        b'W' => w.num((i64::from(tm.yday) + 7 - (i64::from(tm.wday) + 6) % 7) / 7, 2, b'0', alt),
+        b'y' => w.num(year.rem_euclid(100), 2, b'0', alt),
+        b'Y' => w.num(year, 4, b'0', alt),
+        b'z' => {
+            let off = -(cx.zone.timezone + if tm.isdst > 0 { cx.zone.dstbias } else { 0 });
+            w.put(if off < 0 { b"-" } else { b"+" })?;
+            let off = off.abs() / 60;
+            w.num(off / 60, 2, b'0', false)?;
+            w.num(off % 60, 2, b'0', false)
+        }
+        b'Z' => w.put(if tm.isdst > 0 { cx.dst_name } else { cx.std_name }),
+        b'%' => w.put(b"%"),
+        _ => Err(FtimeError::Invalid),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tm(y: i32, mon: i32, d: i32, h: i32, mi: i32, s: i32) -> Tm {
+        Tm { sec: s, min: mi, hour: h, mday: d, mon, year: y - 1900, ..Tm::default() }
+    }
+
+    #[test]
+    fn civil_round_trips_and_fixed_anchors() {
+        assert_eq!(days_from_civil(1970, 1, 1), 0);
+        assert_eq!(days_from_civil(2000, 3, 1), 11_017);
+        assert_eq!(civil_from_days(11_016), (2000, 2, 29));
+        for z in [-1_000_000, -1, 0, 59, 365, 11_016, 24_855, 376_199] {
+            let (y, m, d) = civil_from_days(z);
+            assert_eq!(days_from_civil(y, m, d), z);
+        }
+    }
+
+    #[test]
+    fn gmtime_fields_and_range() {
+        let t = gmtime(951_782_400).unwrap(); // 2000-02-29 00:00:00, a Tuesday
+        assert_eq!((t.year, t.mon, t.mday, t.wday, t.yday, t.isdst), (100, 1, 29, 2, 59, 0));
+        let t = gmtime(2_147_483_648).unwrap(); // 2038-01-19 03:14:08
+        assert_eq!((t.year, t.mon, t.mday, t.hour, t.min, t.sec), (138, 0, 19, 3, 14, 8));
+        let t = gmtime(MAX_TIME64).unwrap();
+        assert_eq!((t.year, t.mon, t.mday, t.hour, t.min, t.sec, t.yday), (1100, 11, 31, 23, 59, 59, 364));
+        assert_eq!(gmtime(-1), None);
+        assert_eq!(gmtime(MAX_TIME64 + 1), None);
+        assert_eq!(gmtime(0).unwrap().wday, 4);
+    }
+
+    #[test]
+    fn tz_values_and_us_rules() {
+        let (z, n, d) = parse_tz(b"PST8PDT").unwrap();
+        assert_eq!((z.timezone, z.dstbias, z.daylight, n, d), (28_800, -3600, true, 3, 4..7));
+        let (z, _, d) = parse_tz(b"GST-1:30").unwrap();
+        assert_eq!((z.timezone, z.daylight, d), (-5400, false, 8..8));
+        assert_eq!(parse_tz(b""), None);
+        let (pst, _, _) = parse_tz(b"PST8PDT").unwrap();
+        // 2024-03-10 09:59:59 UTC is 01:59:59 PST; a second later 03:00 PDT.
+        let before = localtime(1_710_064_799, &pst).unwrap();
+        assert_eq!((before.hour, before.min, before.isdst), (1, 59, 0));
+        let after = localtime(1_710_064_800, &pst).unwrap();
+        assert_eq!((after.hour, after.min, after.isdst), (3, 0, 1));
+        // 2024-11-03 08:59:59 UTC is 01:59:59 PDT; then 01:00 PST.
+        assert_eq!(localtime(1_730_624_399, &pst).unwrap().isdst, 1);
+        let end = localtime(1_730_624_400, &pst).unwrap();
+        assert_eq!((end.hour, end.isdst), (1, 0));
+        // 2006 used the first Sunday of April.
+        assert_eq!(localtime(1_143_885_600, &pst).unwrap().isdst, 0); // 2006-04-01 10:00 UTC
+        assert_eq!(localtime(1_144_056_600, &pst).unwrap().isdst, 1); // 2006-04-03 09:30 UTC
+    }
+
+    #[test]
+    fn zone_from_time_zone_information() {
+        let mut b = [0u8; TZI_LEN];
+        assert_eq!(zone_from_tzi(&b), Zone::UTC);
+        // Central European: bias -60, DST from the last Sunday of March at
+        // 02:00 to the last Sunday of October at 03:00, bias -60.
+        b[0..4].copy_from_slice(&(-60i32).to_le_bytes());
+        for (o, month, hour) in [(68usize, 10u16, 3u16), (152, 3, 2)] {
+            b[o + 2..o + 4].copy_from_slice(&month.to_le_bytes());
+            b[o + 6..o + 8].copy_from_slice(&5u16.to_le_bytes());
+            b[o + 8..o + 10].copy_from_slice(&hour.to_le_bytes());
+        }
+        b[168..172].copy_from_slice(&(-60i32).to_le_bytes());
+        let z = zone_from_tzi(&b);
+        assert_eq!((z.timezone, z.dstbias, z.daylight), (-3600, -3600, true));
+        // 2024-03-31 01:00 UTC is 03:00 CEST; 00:59:59 UTC is 01:59:59 CET.
+        assert_eq!(localtime(1_711_846_800, &z).unwrap().hour, 3);
+        assert_eq!(localtime(1_711_846_799, &z).unwrap().isdst, 0);
+        // 2024-10-27 01:00 UTC is 02:00 CET again.
+        let back = localtime(1_729_990_800, &z).unwrap();
+        assert_eq!((back.hour, back.isdst), (2, 0));
+        assert_eq!(localtime(1_729_990_799, &z).unwrap().isdst, 1);
+    }
+
+    #[test]
+    fn mktime_normalizes_and_checks_range() {
+        let (t, n) = mktime(&tm(2000, 1, 30, 0, 0, 0), &Zone::UTC).unwrap();
+        assert_eq!(t, 951_868_800);
+        assert_eq!((n.mon, n.mday, n.wday, n.yday), (2, 1, 3, 60));
+        let (t, _) = mktime(&tm(1970, 0, 1, 0, 0, -1 + 61), &Zone::UTC).unwrap();
+        assert_eq!(t, 60);
+        assert_eq!(mktime(&tm(1969, 11, 31, 23, 59, 59), &Zone::UTC), None);
+        let (pst, _, _) = parse_tz(b"PST8PDT").unwrap();
+        let mut july = tm(2024, 6, 1, 12, 0, 0);
+        july.isdst = -1;
+        let (t, n) = mktime(&july, &pst).unwrap();
+        assert_eq!((t, n.isdst, n.hour), (1_719_860_400, 1, 12));
+        assert_eq!(mkgmtime(&tm(2038, 0, 19, 3, 14, 8)).unwrap().0, 2_147_483_648);
+    }
+
+    fn fmt(f: &[u8], tm: &Tm, locale: TimeLocale) -> Result<([u8; 128], usize), FtimeError> {
+        let mut out = [0u8; 128];
+        let cx = Context { locale, zone: &Zone::UTC, std_name: b"UTC", dst_name: b"" };
+        let n = strftime(&mut out, f, tm, &cx)?;
+        Ok((out, n))
+    }
+
+    #[test]
+    fn strftime_c_locale_conversions() {
+        let t = gmtime(795_184_889).unwrap(); // 1995-03-14 12:41:29, a Tuesday
+        let cases: [(&[u8], &[u8]); 16] = [
+            (b"%a %A %b %B %h", b"Tue Tuesday Mar March Mar"),
+            (b"%c", b"03/14/95 12:41:29"),
+            (b"%#c", b"Tuesday, March 14, 1995 12:41:29"),
+            (b"%x|%X|%#x", b"03/14/95|12:41:29|Tuesday, March 14, 1995"),
+            (b"%d %e %#d %j %#j", b"14 14 14 073 73"),
+            (b"%D %F %T %R %r", b"03/14/95 1995-03-14 12:41:29 12:41 12:41:29 PM"),
+            (b"%H %I %M %S %p", b"12 12 41 29 PM"),
+            (b"%m %y %Y %C", b"03 95 1995 19"),
+            (b"%u %w %U %W %V %g %G", b"2 2 11 11 11 95 1995"),
+            (b"%z %Z %%", b"+0000 UTC %"),
+            (b"%n%t", b"\n\t"),
+            (b"%#H:%#M", b"12:41"),
+            (b"plain", b"plain"),
+            (b"", b""),
+            (b"%e", b"14"),
+            (b"%#e", b"14"),
+        ];
+        for (f, want) in cases {
+            let (out, n) = fmt(f, &t, TimeLocale::C).unwrap();
+            assert_eq!(&out[..n], want, "{}", core::str::from_utf8(f).unwrap());
+        }
+        let (out, n) = fmt(b"%c|%x|%X", &t, TimeLocale::EnglishUs).unwrap();
+        assert_eq!(&out[..n], b"3/14/1995 12:41:29 PM|3/14/1995|12:41:29 PM");
+        let jan1 = gmtime(1_104_537_600).unwrap(); // 2005-01-01, a Saturday: ISO week 53 of 2004
+        let (out, n) = fmt(b"%V %G %e", &jan1, TimeLocale::C).unwrap();
+        assert_eq!(&out[..n], b"53 2004  1");
+        assert_eq!(fmt(b"%Q", &t, TimeLocale::C).err(), Some(FtimeError::Invalid));
+        assert_eq!(fmt(b"%", &t, TimeLocale::C).err(), Some(FtimeError::Invalid));
+        let mut bad = t;
+        bad.mon = 12;
+        assert_eq!(fmt(b"%m", &bad, TimeLocale::C).err(), Some(FtimeError::Invalid));
+        assert_eq!(fmt(b"%%", &bad, TimeLocale::C).unwrap().1, 1);
+        let mut small = [0u8; 4];
+        let cx = Context { locale: TimeLocale::C, zone: &Zone::UTC, std_name: b"", dst_name: b"" };
+        assert_eq!(strftime(&mut small, b"%Y-", &t, &cx), Err(FtimeError::Full));
+    }
+}

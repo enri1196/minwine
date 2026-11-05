@@ -1,50 +1,105 @@
-//! The "C" locale's `struct lconv` (D118); the rest of the locale work is
-//! Task 18 (D107).
-//!
-//! msvcrt's x64 `lconv` is ten `char *` fields (`decimal_point` to
-//! `negative_sign`) and eight `char` fields (`int_frac_digits` to
-//! `n_sign_posn`): 88 bytes. In the "C" locale `decimal_point` is `"."`,
-//! the other strings are empty and the `char` fields are `CHAR_MAX`.
-//! `__lconv_init` is what startup code compiled with unsigned `char`
-//! (`/J`) calls: it turns those fields to `UCHAR_MAX`, which is what
-//! `CHAR_MAX` is in such a program.
+//! msvcrt-owned global locales and per-thread public lconv buffers (D177).
+use crate::errno::{self, field};
+use core::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
+use crt::locale::{Locale, State};
+use guest_common::ptr;
 
-use core::sync::atomic::{AtomicI32, AtomicU64, Ordering};
-
-const STRINGS: usize = 10;
-/// The eight `char` fields, in the word after the strings.
-const CHARS: usize = STRINGS;
-const CHAR_MAX: u64 = 0x7F7F_7F7F_7F7F_7F7F;
-const UCHAR_MAX: u64 = u64::MAX;
-
-/// `__mb_cur_max` (`int`): the most bytes of a multibyte character in
-/// the current locale, 1 in the "C" locale (D107).
 #[allow(non_upper_case_globals)]
 #[unsafe(no_mangle)]
 pub static __mb_cur_max: AtomicI32 = AtomicI32::new(1);
-
-static DOT: [u8; 2] = *b".\0";
-static EMPTY: [u8; 1] = [0];
-
-static LCONV: [AtomicU64; STRINGS + 1] = [const { AtomicU64::new(0) }; STRINGS + 1];
-
-/// Called from `DLL_PROCESS_ATTACH`: fill in the "C" locale.
-pub fn init() {
-    LCONV[0].store(DOT.as_ptr() as u64, Ordering::Relaxed);
-    for field in &LCONV[1..STRINGS] {
-        field.store(EMPTY.as_ptr() as u64, Ordering::Relaxed);
+static GLOBAL: AtomicU32 = AtomicU32::new(0);
+static UNSIGNED: AtomicBool = AtomicBool::new(false);
+pub fn init() {}
+pub fn state() -> State {
+    State(GLOBAL.load(Ordering::Acquire))
+}
+pub fn file_codepage() -> u32 {
+    if state().get(2) == Locale::Utf8 { 65001 } else { 0 }
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn setlocale(category: i32, name: u64) -> u64 {
+    if !(0..=5).contains(&category) {
+        errno::set(errno::EINVAL);
+        return 0;
     }
-    LCONV[CHARS].store(CHAR_MAX, Ordering::Relaxed);
+    if name != 0 {
+        let bytes = ptr::bytes(name, ptr::strlen(name));
+        let Some(locale) = Locale::lookup(bytes) else {
+            return 0;
+        };
+        let _ = GLOBAL.fetch_update(Ordering::AcqRel, Ordering::Acquire, |s| Some(State(s).set(category, locale).0));
+        __mb_cur_max.store(state().get(2).mb_max(), Ordering::Release);
+    }
+    if name != 0 && matches!(category, 0 | 3 | 4) {
+        localeconv();
+    }
+    let s = state();
+    if category == 0 {
+        guest_common::locale::describe(errno::ptd() + field::LOCALE_QUERY, s)
+    } else {
+        s.get(category).name().as_ptr() as u64
+    }
 }
-
-/// The address of the "C" locale's `lconv`, for `localeconv`.
-pub fn lconv() -> u64 {
-    LCONV.as_ptr() as u64
+#[unsafe(no_mangle)]
+pub extern "C" fn localeconv() -> u64 {
+    guest_common::locale::lconv(errno::ptd() + field::LCONV, state(), UNSIGNED.load(Ordering::Acquire))
 }
-
-/// `int __lconv_init(void)`: always 0.
 #[unsafe(no_mangle)]
 pub extern "C" fn __lconv_init() -> i32 {
-    LCONV[CHARS].store(UCHAR_MAX, Ordering::Relaxed);
+    UNSIGNED.store(true, Ordering::Release);
+    localeconv();
     0
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn ___lc_codepage_func() -> u32 {
+    state().get(2).codepage()
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn ___mb_cur_max_func() -> i32 {
+    state().get(2).mb_max()
+}
+
+/// Stateless encoding adapters use this DLL's selected code page, never UCRT state.
+pub fn mb_to_wide(bytes: &[u8]) -> Option<([u16; 2], usize, usize)> {
+    let b = *bytes.first()?;
+    if state().get(2) == Locale::C {
+        return Some(([u16::from(b), 0], 1, 1));
+    }
+    let cp = file_codepage();
+    let n = if cp == 65001 {
+        match b {
+            0..=0x7f => 1,
+            0xc2..=0xdf => 2,
+            0xe0..=0xef => 3,
+            0xf0..=0xf4 => 4,
+            _ => return None,
+        }
+    } else {
+        1
+    };
+    let input = bytes.get(..n)?;
+    let mut out = [0u16; 2];
+    let count = crate::imports::MultiByteToWideChar(cp, 8, input.as_ptr() as u64, n as i32, out.as_mut_ptr() as u64, 2);
+    (count > 0).then_some((out, count as usize, n))
+}
+pub fn wide_to_mb(c: u32) -> Option<([u8; 4], usize)> {
+    if state().get(2) == Locale::C {
+        return (c < 256).then_some(([c as u8, 0, 0, 0], 1));
+    }
+    let mut units = [0; 2];
+    let n = char::from_u32(c)?.encode_utf16(&mut units).len();
+    let mut bytes = [0; 4];
+    let mut used = 0u32;
+    let cp = file_codepage();
+    let count = crate::imports::WideCharToMultiByte(
+        cp,
+        if cp == 65001 { 0x80 } else { 0 },
+        units.as_ptr() as u64,
+        n as i32,
+        bytes.as_mut_ptr() as u64,
+        4,
+        0,
+        if cp == 65001 { 0 } else { &mut used as *mut u32 as u64 },
+    );
+    (count > 0 && used == 0).then_some((bytes, count as usize))
 }

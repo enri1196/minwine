@@ -120,3 +120,60 @@ ldexp
     sinh
     tan
     tanh
+
+setlocale
+localeconv
+_time64
+___lc_codepage_func
+___mb_cur_max_func
+; M8b Task 19 (D178): reached corpus blockers. SEH and setjmp forward
+; to ntdll, as ucrtbase's do (D80).
+__C_specific_handler = ntdll.__C_specific_handler
+_setjmp = ntdll._setjmp
+longjmp = ntdll.longjmp
+memcmp = memcmp
+memchr
+strcpy
+strcat
+strncpy
+strstr
+strspn
+strcspn
+strpbrk
+strcoll
+_strdup
+wcslen
+wcscmp
+wcsncmp
+wcscpy
+wcsstr
+strerror
+perror
+isalpha
+isupper
+islower
+isdigit
+isxdigit
+isspace
+ispunct
+isalnum
+isprint
+isgraph
+iscntrl
+tolower
+toupper
+rand
+srand
+qsort
+bsearch
+clock
+signal
+abort
+_assert
+_beginthreadex
+_gmtime64
+_localtime64
+_mktime64
+strftime
+_tzset
+_timezone DATA

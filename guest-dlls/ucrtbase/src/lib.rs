@@ -12,7 +12,7 @@
 //! - [`signal`]: `signal`, `raise`, `_seh_filter_exe`;
 //! - [`string`]: strings, memory and character classes;
 //! - [`convert`]: `strtol`, `strtod`, `atoi`, `_itoa`;
-//! - [`locale`]: the "C" locale's conversions.
+//! - [`locale`]: D107 locales, per-thread state and conversions; [`time`]: UTC clock.
 //!
 //! Every OS call goes through kernelbase or ntdll ([`imports`]). The mem
 //! functions and `strlen` are guest-common's single assembly copy,
@@ -24,6 +24,7 @@
 pub mod convert;
 pub mod errno;
 pub mod exit;
+pub mod files;
 pub mod fp_control;
 pub mod heap;
 mod imports;
@@ -37,6 +38,8 @@ pub mod signal;
 pub mod startup;
 pub mod stdio;
 pub mod string;
+pub mod thread;
+pub mod utility;
 
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
@@ -68,3 +71,5 @@ extern "system" fn dll_main(_instance: u64, reason: u32, _reserved: u64) -> u32 
     }
     1
 }
+
+pub mod time;

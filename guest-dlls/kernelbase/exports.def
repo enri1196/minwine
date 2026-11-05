@@ -57,6 +57,7 @@ CreateThreadpoolWork
 DeleteFileA
 DeleteFileW
 DeleteSynchronizationBarrier
+DeviceIoControl
 DisableThreadLibraryCalls
 DosDateTimeToFileTime
 DuplicateHandle
@@ -103,6 +104,7 @@ FreeLibrary
 FreeLibraryAndExitThread
 GenerateConsoleCtrlEvent
 GetACP
+GetActiveProcessorCount
 GetCPInfo
 GetCPInfoExA
 GetCPInfoExW
@@ -341,6 +343,7 @@ OpenSemaphoreW
 OpenThread
 OutputDebugStringA
 OutputDebugStringW
+PathCchSkipRoot
 PeekConsoleInputA
 PeekConsoleInputW
 PulseEvent
@@ -540,8 +543,8 @@ HeapSize = ntdll.RtlSizeHeap
 InitOnceInitialize = ntdll.RtlRunOnceInitialize
 InitializeConditionVariable = ntdll.RtlInitializeConditionVariable
 InitializeCriticalSection = ntdll.RtlInitializeCriticalSection
-InitializeCriticalSectionAndSpinCount = ntdll.RtlInitializeCriticalSectionAndSpinCount
-InitializeCriticalSectionEx = ntdll.RtlInitializeCriticalSectionEx
+InitializeCriticalSectionAndSpinCount
+InitializeCriticalSectionEx
 InitializeSListHead = ntdll.RtlInitializeSListHead
 InitializeSRWLock = ntdll.RtlInitializeSRWLock
 InterlockedFlushSList = ntdll.RtlInterlockedFlushSList
@@ -584,3 +587,9 @@ lstrcmpi = lstrcmpiA
 lstrcpy = lstrcpyA
 lstrcpyn = lstrcpynA
 lstrlen = lstrlenA
+
+IsDBCSLeadByteEx
+GetStringTypeW
+EnumSystemLocalesW
+LCMapStringW
+LCMapStringEx

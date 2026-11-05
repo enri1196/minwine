@@ -1,0 +1,496 @@
+//! Opening descriptors by name and the file system by name (D105, D178):
+//! `_open`, `_sopen_s` and their wide forms, `_fstat64`, `_stat64`,
+//! `_futime64`, `_chsize_s`, `_unlink`, `remove`, `_access` and
+//! `_fullpath`, over kernelbase's wide functions and `crt::fileinfo`.
+//!
+//! Narrow names are converted with the ANSI code page, or UTF-8 in a UTF-8
+//! locale (D105, D177). An OS error is recorded in `_doserrno` and `errno`
+//! with Windows' table. A NULL name, a bad descriptor or bad flags is an
+//! invalid parameter, as UCRT's parameter validation describes.
+
+use core::sync::atomic::{AtomicI32, Ordering};
+
+use crt::fileinfo::{self, oflag, share, stat};
+use guest_common::ptr;
+
+use crate::errno::{self, EACCES, EINVAL, ENOENT, ERANGE};
+use crate::imports::{
+    CloseHandle, CreateFileW, DeleteFileW, GetCurrentDirectoryW, GetFileAttributesExW, GetFileAttributesW,
+    GetFileInformationByHandle, GetFullPathNameW, GetLastError, SetEndOfFile, SetFilePointerEx, SetFileTime,
+    WideCharToMultiByte,
+};
+use crate::lowio::{self, FAPPEND, FDEV, FPIPE, FTEXT};
+use crate::{heap, invalid, stdio};
+
+const INVALID_HANDLE: u64 = u64::MAX;
+const INVALID_ATTRIBUTES: u32 = u32::MAX;
+const FILE_ATTRIBUTE_READONLY: u32 = 0x1;
+const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
+/// `MAX_PATH`, the size `_fullpath` allocates when given no buffer.
+const MAX_PATH: u64 = 260;
+
+/// `_umask`'s mask; `_open` clears these `pmode` bits.
+static UMASK: AtomicI32 = AtomicI32::new(0);
+
+/// Run `f` on the wide form of the narrow name `path`.
+fn with_wide<T>(path: u64, fail: T, f: impl FnOnce(u64) -> T) -> T {
+    let w = stdio::widen(path);
+    if w == 0 {
+        return fail;
+    }
+    let r = f(w);
+    heap::release(w);
+    r
+}
+
+/// 0 if the call succeeded, else -1 with the OS error recorded.
+fn os(ok: u32) -> i32 {
+    if ok != 0 {
+        0
+    } else {
+        lowio::set_os_error(GetLastError());
+        -1
+    }
+}
+
+// ------------------------------------------------------------- opening
+
+/// `SECURITY_ATTRIBUTES` with `bInheritHandle`.
+#[repr(C)]
+struct Security {
+    length: u32,
+    descriptor: u64,
+    inherit: u32,
+}
+
+/// Open the wide name `path`: the new descriptor, or -1 with `errno`.
+fn open_wide(path: u64, oflags: i32, shflag: i32, pmode: i32) -> i32 {
+    if oflags & (oflag::WTEXT | oflag::U16TEXT | oflag::U8TEXT) != 0 {
+        // Unicode text modes come when a program needs them (D105).
+        errno::set(EINVAL);
+        return -1;
+    }
+    let Some(args) = fileinfo::create_args(oflags, shflag, pmode & !UMASK.load(Ordering::Relaxed)) else {
+        return invalid::fail(-1);
+    };
+    let mut sa = Security { length: 24, descriptor: 0, inherit: u32::from(args.inherit) };
+    let h = CreateFileW(path, args.access, args.share, ptr::addr_of(&mut sa), args.disposition, args.attributes, 0);
+    if h == INVALID_HANDLE {
+        lowio::set_os_error(GetLastError());
+        return -1;
+    }
+    let mut f = lowio::type_flags(h);
+    if oflags & oflag::APPEND != 0 {
+        f |= FAPPEND;
+    }
+    if oflags & oflag::BINARY == 0 && (oflags & oflag::TEXT != 0 || crate::startup::fmode() & oflag::BINARY == 0) {
+        f |= FTEXT;
+    }
+    let fd = lowio::allocate(h, f);
+    if fd < 0 {
+        CloseHandle(h);
+    }
+    fd
+}
+
+/// `int _open(const char *path, int oflag, ...)`: the optional `pmode` is
+/// in its register either way (D103). Shared for reading and writing.
+#[unsafe(no_mangle)]
+pub extern "C" fn _open(path: u64, oflags: i32, pmode: i32) -> i32 {
+    if path == 0 {
+        return invalid::fail(-1);
+    }
+    with_wide(path, -1, |w| open_wide(w, oflags, share::DENYNO, pmode))
+}
+
+/// `int _wopen(const wchar_t *path, int oflag, ...)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _wopen(path: u64, oflags: i32, pmode: i32) -> i32 {
+    if path == 0 {
+        return invalid::fail(-1);
+    }
+    open_wide(path, oflags, share::DENYNO, pmode)
+}
+
+fn sopen_s(fd: u64, path: u64, oflags: i32, shflag: i32, pmode: i32, wide: bool) -> i32 {
+    if fd == 0 {
+        return invalid::fail(EINVAL);
+    }
+    ptr::write_u32(fd, u32::MAX);
+    if path == 0 {
+        return invalid::fail(EINVAL);
+    }
+    let r = if wide {
+        open_wide(path, oflags, shflag, pmode)
+    } else {
+        with_wide(path, -1, |w| open_wide(w, oflags, shflag, pmode))
+    };
+    ptr::write_u32(fd, r as u32);
+    if r < 0 { errno::get() } else { 0 }
+}
+
+/// `errno_t _sopen_s(int *pfh, const char *path, int oflag, int shflag,
+/// int pmode)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _sopen_s(fd: u64, path: u64, oflags: i32, shflag: i32, pmode: i32) -> i32 {
+    sopen_s(fd, path, oflags, shflag, pmode, false)
+}
+
+/// `errno_t _wsopen_s(int *pfh, const wchar_t *path, int oflag, int shflag,
+/// int pmode)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _wsopen_s(fd: u64, path: u64, oflags: i32, shflag: i32, pmode: i32) -> i32 {
+    sopen_s(fd, path, oflags, shflag, pmode, true)
+}
+
+/// `int _umask(int pmode)`: the previous mask.
+#[unsafe(no_mangle)]
+pub extern "C" fn _umask(mode: i32) -> i32 {
+    UMASK.swap(mode & (fileinfo::S_IREAD | fileinfo::S_IWRITE), Ordering::Relaxed)
+}
+
+// ------------------------------------------------------------- stat
+
+/// `BY_HANDLE_FILE_INFORMATION`: attributes, three `FILETIME`s, the volume
+/// serial, the size (high, low), the link count and the index.
+const BHFI_LEN: usize = 52;
+/// `WIN32_FILE_ATTRIBUTE_DATA`: attributes, three `FILETIME`s, size (high,
+/// low).
+const FAD_LEN: usize = 36;
+
+fn word(b: &[u8], o: usize) -> u32 {
+    u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]])
+}
+
+fn time_at(b: &[u8], o: usize) -> i64 {
+    fileinfo::unix_time(u64::from(word(b, o)) | (u64::from(word(b, o + 4)) << 32))
+}
+
+/// `int _fstat64(int fd, struct _stat64 *buffer)`: a device or pipe has
+/// the descriptor as `st_dev` and `st_rdev`, a disk file 0.
+#[unsafe(no_mangle)]
+pub extern "C" fn _fstat64(fd: i32, buffer: u64) -> i32 {
+    let Some(f) = lowio::check(fd) else { return -1 };
+    if buffer == 0 {
+        return invalid::fail(-1);
+    }
+    ptr::fill(buffer, stat::LEN, 0);
+    let rw = stat::S_IREAD | stat::S_IWRITE;
+    let rw = rw | (rw >> 3) | (rw >> 6);
+    if f & (FDEV | FPIPE) != 0 {
+        let kind = if f & FDEV != 0 { stat::S_IFCHR } else { stat::S_IFIFO };
+        ptr::write_u16(buffer + stat::MODE, kind | rw);
+        ptr::write_u16(buffer + stat::NLINK, 1);
+        ptr::write_u32(buffer + stat::DEV, fd as u32);
+        ptr::write_u32(buffer + stat::RDEV, fd as u32);
+        return 0;
+    }
+    let mut info = [0u8; BHFI_LEN];
+    if GetFileInformationByHandle(lowio::handle(fd), ptr::addr_of(&mut info)) == 0 {
+        lowio::set_os_error(GetLastError());
+        return -1;
+    }
+    let a = word(&info, 0);
+    let mode = if a & FILE_ATTRIBUTE_DIRECTORY != 0 { fileinfo::mode(a, b"") } else { fileinfo::mode(a, b"txt") };
+    ptr::write_u16(buffer + stat::MODE, mode);
+    ptr::write_u16(buffer + stat::NLINK, word(&info, 40) as u16);
+    ptr::write_u64(buffer + stat::SIZE, u64::from(word(&info, 36)) | (u64::from(word(&info, 32)) << 32));
+    ptr::write_u64(buffer + stat::CTIME, time_at(&info, 4) as u64);
+    ptr::write_u64(buffer + stat::ATIME, time_at(&info, 12) as u64);
+    ptr::write_u64(buffer + stat::MTIME, time_at(&info, 20) as u64);
+    0
+}
+
+/// The drive number (A: is 0) a wide path names, or the current drive's.
+fn drive_of(w: u64) -> u32 {
+    let letter = |c: u16| {
+        let c = (c as u8).to_ascii_uppercase();
+        c.is_ascii_uppercase().then(|| u32::from(c - b'A'))
+    };
+    if ptr::read_u16(w + 2) == u16::from(b':')
+        && let Some(d) = letter(ptr::read_u16(w))
+    {
+        return d;
+    }
+    match wide_result(GetCurrentDirectoryW) {
+        Some(cwd) => {
+            let d = if ptr::read_u16(cwd + 2) == u16::from(b':') { letter(ptr::read_u16(cwd)) } else { None };
+            heap::release(cwd);
+            d.unwrap_or(0)
+        }
+        None => 0,
+    }
+}
+
+/// The lowercase extension of the wide name at `w`, up to three letters.
+fn extension(w: u64, out: &mut [u8; 3]) -> usize {
+    let n = ptr::wcslen(w) as u64;
+    for k in 1..=3u64.min(n.saturating_sub(1)) {
+        if ptr::read_u16(w + 2 * (n - k - 1)) == u16::from(b'.') {
+            for i in 0..k {
+                out[i as usize] = (ptr::read_u16(w + 2 * (n - k + i)) as u8).to_ascii_lowercase();
+            }
+            return k as usize;
+        }
+    }
+    0
+}
+
+/// `_wstat64` on the wide name `w`.
+fn stat_wide(w: u64, buffer: u64) -> i32 {
+    let n = ptr::wcslen(w) as u64;
+    if (0..n).any(|i| matches!(ptr::read_u16(w + 2 * i), 0x2a | 0x3f)) {
+        // A name with wildcards names no file.
+        errno::set(ENOENT);
+        return -1;
+    }
+    let mut data = [0u8; FAD_LEN];
+    if GetFileAttributesExW(w, 0, ptr::addr_of(&mut data)) == 0 {
+        lowio::set_os_error(GetLastError());
+        return -1;
+    }
+    let a = word(&data, 0);
+    let mut ext = [0u8; 3];
+    let k = extension(w, &mut ext);
+    let drive = drive_of(w);
+    ptr::fill(buffer, stat::LEN, 0);
+    ptr::write_u32(buffer + stat::DEV, drive);
+    ptr::write_u32(buffer + stat::RDEV, drive);
+    ptr::write_u16(buffer + stat::MODE, fileinfo::mode(a, &ext[..k]));
+    ptr::write_u16(buffer + stat::NLINK, 1);
+    if a & FILE_ATTRIBUTE_DIRECTORY == 0 {
+        ptr::write_u64(buffer + stat::SIZE, u64::from(word(&data, 32)) | (u64::from(word(&data, 28)) << 32));
+    }
+    ptr::write_u64(buffer + stat::CTIME, time_at(&data, 4) as u64);
+    ptr::write_u64(buffer + stat::ATIME, time_at(&data, 12) as u64);
+    ptr::write_u64(buffer + stat::MTIME, time_at(&data, 20) as u64);
+    0
+}
+
+/// `int _stat64(const char *path, struct _stat64 *buffer)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _stat64(path: u64, buffer: u64) -> i32 {
+    if path == 0 || buffer == 0 {
+        return invalid::fail(-1);
+    }
+    with_wide(path, -1, |w| stat_wide(w, buffer))
+}
+
+/// `int _wstat64(const wchar_t *path, struct _stat64 *buffer)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _wstat64(path: u64, buffer: u64) -> i32 {
+    if path == 0 || buffer == 0 {
+        return invalid::fail(-1);
+    }
+    stat_wide(path, buffer)
+}
+
+/// `int _futime64(int fd, struct __utimbuf64 *times)`: the access and
+/// modification times (`actime`, `modtime`), or now when `times` is NULL.
+/// A time before 1970 or past year 3000 is `EINVAL`.
+#[unsafe(no_mangle)]
+pub extern "C" fn _futime64(fd: i32, times: u64) -> i32 {
+    if lowio::check(fd).is_none() {
+        return -1;
+    }
+    let (mut access, mut write) = if times == 0 {
+        let mut now = 0u64;
+        crate::imports::GetSystemTimeAsFileTime(ptr::addr_of(&mut now));
+        (now, now)
+    } else {
+        let a = fileinfo::filetime(ptr::read_u64(times) as i64);
+        let m = fileinfo::filetime(ptr::read_u64(times + 8) as i64);
+        match (a, m) {
+            (Some(a), Some(m)) => (a, m),
+            _ => return invalid::fail(-1),
+        }
+    };
+    if SetFileTime(lowio::handle(fd), 0, ptr::addr_of(&mut access), ptr::addr_of(&mut write)) == 0 {
+        errno::set(EINVAL);
+        return -1;
+    }
+    0
+}
+
+/// `errno_t _chsize_s(int fd, __int64 size)`: the file grows (with zeros)
+/// or shrinks to `size`; the file position is unchanged.
+#[unsafe(no_mangle)]
+pub extern "C" fn _chsize_s(fd: i32, size: i64) -> i32 {
+    if lowio::check(fd).is_none() {
+        return errno::get();
+    }
+    if size < 0 {
+        return invalid::fail(EINVAL);
+    }
+    let h = lowio::handle(fd);
+    let mut here: i64 = 0;
+    if SetFilePointerEx(h, 0, ptr::addr_of(&mut here), 1) == 0 || SetFilePointerEx(h, size, 0, 0) == 0 {
+        lowio::set_os_error(GetLastError());
+        return errno::get();
+    }
+    let ok = SetEndOfFile(h);
+    let e = GetLastError();
+    SetFilePointerEx(h, here, 0, 0);
+    if ok == 0 {
+        lowio::set_os_error(e);
+        return errno::get();
+    }
+    0
+}
+
+// ------------------------------------------------------------- names
+
+/// `int _unlink(const char *path)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _unlink(path: u64) -> i32 {
+    if path == 0 {
+        return invalid::fail(-1);
+    }
+    with_wide(path, -1, |w| os(DeleteFileW(w)))
+}
+
+/// `int _wunlink(const wchar_t *path)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _wunlink(path: u64) -> i32 {
+    if path == 0 {
+        return invalid::fail(-1);
+    }
+    os(DeleteFileW(path))
+}
+
+/// `int remove(const char *path)`
+#[unsafe(no_mangle)]
+pub extern "C" fn remove(path: u64) -> i32 {
+    _unlink(path)
+}
+
+/// `int _wremove(const wchar_t *path)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _wremove(path: u64) -> i32 {
+    _wunlink(path)
+}
+
+fn access_wide(w: u64, mode: i32) -> i32 {
+    if mode & !6 != 0 {
+        return invalid::fail(-1);
+    }
+    let a = GetFileAttributesW(w);
+    if a == INVALID_ATTRIBUTES {
+        return os(0);
+    }
+    if mode & 2 != 0 && a & FILE_ATTRIBUTE_READONLY != 0 && a & FILE_ATTRIBUTE_DIRECTORY == 0 {
+        errno::set(EACCES);
+        ptr::write_u32(errno::ptd() + errno::field::DOSERRNO, 5);
+        return -1;
+    }
+    0
+}
+
+/// `int _access(const char *path, int mode)`: 0 (existence), 2 (write), 4
+/// (read) or 6; a read-only file is not writable, a directory always is.
+#[unsafe(no_mangle)]
+pub extern "C" fn _access(path: u64, mode: i32) -> i32 {
+    if path == 0 {
+        return invalid::fail(-1);
+    }
+    with_wide(path, -1, |w| access_wide(w, mode))
+}
+
+/// `int _waccess(const wchar_t *path, int mode)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _waccess(path: u64, mode: i32) -> i32 {
+    if path == 0 {
+        return invalid::fail(-1);
+    }
+    access_wide(path, mode)
+}
+
+/// A wide string from `get(n, buffer)`, a Win32 "fill this buffer or say
+/// how big it must be" call, in a heap block the caller frees.
+fn wide_result(get: impl Fn(u32, u64) -> u32) -> Option<u64> {
+    let mut size = MAX_PATH as u32;
+    loop {
+        let w = heap::alloc(2 * u64::from(size), false);
+        if w == 0 {
+            return None;
+        }
+        let n = get(size, w);
+        if n == 0 {
+            heap::release(w);
+            lowio::set_os_error(GetLastError());
+            return None;
+        }
+        if n < size {
+            return Some(w);
+        }
+        heap::release(w);
+        size = n + 1;
+    }
+}
+
+/// `char *_fullpath(char *absPath, const char *relPath, size_t maxLength)`:
+/// with a NULL buffer, a new block of at least `MAX_PATH` bytes the caller
+/// frees; an empty or NULL `relPath` is the current directory. NULL with
+/// `ERANGE` when the result does not fit.
+#[unsafe(no_mangle)]
+pub extern "C" fn _fullpath(abs: u64, rel: u64, max: u64) -> u64 {
+    let full = if rel == 0 || ptr::read_u8(rel) == 0 {
+        wide_result(GetCurrentDirectoryW)
+    } else {
+        with_wide(rel, None, |w| wide_result(|n, b| GetFullPathNameW(w, n, b, 0)))
+    };
+    let Some(w) = full else { return 0 };
+    let cp = crate::locale::file_codepage();
+    let need = WideCharToMultiByte(cp, 0, w, -1, 0, 0, 0, 0);
+    let out = if need <= 0 {
+        lowio::set_os_error(GetLastError());
+        0
+    } else if abs == 0 {
+        let b = heap::alloc((need as u64).max(MAX_PATH), false);
+        if b != 0 {
+            WideCharToMultiByte(cp, 0, w, -1, b, need, 0, 0);
+        }
+        b
+    } else if need as u64 > max {
+        errno::set(ERANGE);
+        0
+    } else {
+        WideCharToMultiByte(cp, 0, w, -1, abs, need, 0, 0);
+        abs
+    };
+    heap::release(w);
+    out
+}
+
+/// `wchar_t *_wfullpath(wchar_t *absPath, const wchar_t *relPath, size_t
+/// maxLength)`: `maxLength` counts wide characters.
+#[unsafe(no_mangle)]
+pub extern "C" fn _wfullpath(abs: u64, rel: u64, max: u64) -> u64 {
+    let full = if rel == 0 || ptr::read_u16(rel) == 0 {
+        wide_result(GetCurrentDirectoryW)
+    } else {
+        wide_result(|n, b| GetFullPathNameW(rel, n, b, 0))
+    };
+    let Some(w) = full else { return 0 };
+    let len = ptr::wcslen(w) as u64 + 1;
+    if abs == 0 {
+        if len >= MAX_PATH {
+            return w;
+        }
+        let b = heap::alloc(2 * MAX_PATH, false);
+        if b != 0 {
+            ptr::copy(b, w, 2 * len);
+        }
+        heap::release(w);
+        return b;
+    }
+    let out = if len > max {
+        errno::set(ERANGE);
+        0
+    } else {
+        ptr::copy(abs, w, 2 * len);
+        abs
+    };
+    heap::release(w);
+    out
+}

@@ -1,0 +1,6 @@
+# D177: explicit supported-subset choices, not Windows equivalence evidence.
+# Also D49: Learn GetStringTypeW specifies any negative count as NUL-terminated;
+# Wine 11.21 faults on -2 (target/m8b/task18/oracle-research/k32_classification).
+exe = k32_classification_subset.exe
+since = M8
+oracle = no

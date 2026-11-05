@@ -270,6 +270,7 @@ plan kernel*.dll DelayLoadFailureHook|ResolveDelayLoadedAPI|ResolveDelayLoadsFro
 # Kernelbase-hosted contract functions the M4 globs caught: version
 # resources join D60's resource work in M8, the rest go to later.
 plan kernel*.dll GetFileVersionInfo*|VerFindFile*                              M8
+plan kernel*.dll GetActiveProcessorCount|DeviceIoControl|PathCchSkipRoot                                  M8
 plan kernel*.dll VirtualAlloc2*|VirtualAllocFromApp|VirtualProtectFromApp|VirtualUnlockEx|PathCchRemoveFileSpec|GetSystemTimeAdjustmentPrecise   later
 plan kernel*.dll EnumDynamicTimeZoneInformation|GetDynamicTimeZoneInformationEffectiveYears|IsApiSetImplemented   later
 
@@ -333,6 +334,9 @@ plan kernel*.dll Get*Default*LCID|Get*Default*LangID|*UILanguage*|*LanguageGroup
 plan kernel*.dll IsDBCSLeadByte*|GetStringScripts|VerifyScripts|IsNormalizedString|NormalizeString|Idn*|FindStringOrdinal|GetDefaultSortkeySize|GetLinguistLangSize|SortGetHandle|SortCloseHandle|SetCPGlobal|GetAcceptLanguages*   M8
 plan kernel*.dll LoadString*|SHLoadIndirectString                                                        M8
 
+# D114/D177 retained enumeration subset (before broader wontfix rules).
+plan kernel*.dll EnumSystemLocalesW M8
+
 # Moved from wontfix by D114 (imported by 7za and python).
 plan kernel*.dll FindFirstStreamW|FindNextStreamW|CancelIoEx                   M8
 
@@ -390,6 +394,7 @@ plan msvcp140.dll *                                                          M8
 # msvcrt (D107, D118, D119): the Task 07 and 08 names our msvcrt.dll
 # exports so far. The rest of the corpus-imported subset
 # (docs/m8b-msvcrt-subset.md) moves to M8 as later tasks implement it.
+plan msvcrt.dll setlocale|localeconv|___lc_codepage_func|___mb_cur_max_func|_time64 M8
 plan msvcrt.dll __getmainargs|__initenv|_commode|__set_app_type|__dllonexit|__lconv_init|_amsg_exit|_lock|_unlock   M8
 plan msvcrt.dll __argv|_acmdln|__mb_cur_max|_initterm|atexit|_onexit|exit|_exit|_cexit|_c_exit   M8
 plan msvcrt.dll malloc|calloc|realloc|free|_errno|__doserrno   M8
@@ -402,6 +407,11 @@ plan msvcrt.dll _mkdir|_rmdir|_chdir|_getcwd|_fullpath|sprintf|fprintf|vfprintf|
 plan msvcrt.dll memcpy|memmove|memset|strchr|strcmp|strlen|strncmp|strrchr   M8
 # Task 10 exact math and the retained callback registration (D122, D123).
 plan msvcrt.dll frexp|ldexp|__setusermatherr                                M8
+# D178 (Task 19): the frozen subset names lua54, lz4 and zstd reached.
+plan msvcrt.dll _setjmp|longjmp|__C_specific_handler|memchr|memcmp|strcpy|strcat|strncpy|strstr|strspn|strcspn|strpbrk|strcoll|_strdup   M8
+plan msvcrt.dll wcslen|wcscmp|wcsncmp|wcscpy|wcsstr|strerror|perror|isalpha|isupper|islower|isdigit|isxdigit|isspace|ispunct|isalnum   M8
+plan msvcrt.dll isprint|isgraph|iscntrl|tolower|toupper|rand|srand|qsort|bsearch|clock|signal|abort|_assert|_beginthreadex   M8
+plan msvcrt.dll _gmtime64|_localtime64|_mktime64|strftime|_tzset|_timezone   M8
 # mingw-w64's x64 msvcrt import library leaves _onexit out (mingw's own CRT
 # provides it), but Windows' msvcrt.dll exports it: 7za.exe, lua54.exe,
 # lua54.dll and lz4.exe in the corpus import it (D120).
@@ -409,6 +419,9 @@ ref msvcrt.dll _onexit
 # Likewise tmpfile (mingw-w64 provides its own and leaves msvcrt's out of the
 # import library); Windows' msvcrt.dll exports it and lua54.dll imports it.
 ref msvcrt.dll tmpfile
+# Likewise isprint (D120, D178): busybox64u.exe imports it from msvcrt.dll,
+# one of D119's frozen names; mingw-w64's import library leaves it out.
+ref msvcrt.dll isprint
 
 # --------------------------------------------- later tier: whole DLLs
 plan msvcrt.dll|advapi32.dll|bcrypt.dll|ws2_32.dll|shell32.dll|shlwapi.dll|ole32.dll|oleaut32.dll|user32.dll|gdi32.dll|version.dll *   later

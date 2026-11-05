@@ -1,5 +1,49 @@
 # M8b progress
 
+## Task 19 — Reached corpus blockers (PROGRESS, D178; 2026-11-05)
+
+- Corpus: 9 of 19 approved cases pass (was 2): b3sum, glslang, hexyl, jq, lua54, nasm,
+  sqlite3, xz, zstd. No case, fixture, argument vector, golden or `needs=` was changed.
+- Fixed at the owning layer: kernelbase `InitializeCriticalSectionEx`/`AndSpinCount`
+  returned ntdll's NTSTATUS as a BOOL (0 = FALSE), which fast-failed MSVC static-CRT
+  startup (ninja, sqlite3) and failed python's app-local vcruntime140 `DllMain`;
+  `LCMapStringW/Ex` case mapping over D177's table; ucrtbase streams, `_s` forms, new
+  handler, threads, rand/rand_s, sorting, descriptors by name, calendar time and
+  `strftime`; msvcrt's subset strings, classes, rand, sorting, clock, signal, abort,
+  `_assert`, `_beginthreadex`, time, and `_setjmp`/`longjmp` forwarders. D178 has details.
+- The remaining 10 stop at scope conflicts awaiting the user (D178): advapi32 (7za
+  `OpenProcessToken`, busybox `CryptAcquireContextA`), combase (bat, fd), normaliz (curl),
+  bcryptprimitives (rg, gojq), `DeviceIoControl` (lz4, FSCTL_SET_SPARSE),
+  `GetActiveProcessorCount` (ninja), `PathCchSkipRoot` (python).
+- New cases: `crt_corpus19`, `msvcrt_corpus19`, `k32_corpus19` (oracle, two identical
+  captures each) and `crt_corpus19_windows`, `msvcrt_corpus19_windows` (D49),
+  `k32_corpus19_subset` (subset contract). Host tests: `crt::sort`, `crt::fileinfo`,
+  `crt::calendar`, `crt::errtext`, `crt::classification` case mapping.
+- Open: `AddDllDirectory` (D114; needs loader user directories, a guest-ABI change), and
+  the D104–D106 audit items without tests (execution record). Evidence: `target/m8b/task19/`.
+
+## Task 18 — Locale, classification and UTC time (PROGRESS, D177; 2026-11-05)
+
+- Implemented retained kernel classification/enumeration, separate UCRT/msvcrt locale
+  categories and 152-byte lconv objects, UCRT per-thread snapshots, code-page accessors,
+  multibyte/file-name paths and both _time64 exports. Fixed UTF8 sizing queries writing
+  to NULL in the pre-existing kernelbase converters. Source/table provenance: D177.
+- All five new named cases pass five repetitions; CRT trio and all ten msvcrt cases pass.
+  Host CRT unit tests: 84 pass. Default conformance: 35 pass, 69 M8 cases skipped;
+  IMPLEMENTED stays 7. Guest build/binary/clippy and strict API checks pass.
+- CI exit 124; timed out in the unchanged analytic::analytic_complex_mathematical_acceptance test; release math and later CI checks were not reached. Workspace unit tests before the reference phase: 601 pass.
+- Two common goldens were captured twice under Wine 11.21 and byte-compared; D49
+  checks retain documented differences. No existing golden/corpus workload was changed.
+- Corpus stays 2/19. Reached blockers advance: glslang to _get_stream_buffer_pointers,
+  lua54 to _setjmp, nasm to _localtime64, xz to _open. All are Task 19; lz4 clock stays
+  Task 19. Others retain their earlier load/CRT/crash blockers. Exact 19-case ledger and
+  raw before/after outputs: target/m8b/task18/. No import-only coverage is called execution.
+- Native Windows lconv/NLS verification remains open. The standalone no-CRT probe
+  cross-builds and imports only Kernel32, but has no native Windows observations. API
+  statuses remain partial. No Task 19 implementation, syscall change, math source change,
+  dependency download, commit, push, branch, stash or PR. The Unicode data source was
+  downloaded explicitly; no new runtime external dependency was added.
+
 ## Task 17 — Win32 file mappings (DONE, D173/D176; 2026-11-04)
 
 - The user approved updated D173, including format-2 items 24-28 and choices 2(b), 11 as

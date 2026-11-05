@@ -219,3 +219,57 @@ pub extern "C" fn _i64toa(value: i64, buf: u64, radix: i32) -> u64 {
 pub extern "C" fn _ui64toa(value: u64, buf: u64, radix: i32) -> u64 {
     to_text(value, false, buf, radix)
 }
+
+/// The `_s` forms of `_itoa` and friends: `errno_t` with a buffer size.
+/// A NULL buffer, a zero size or a radix outside 2 to 36 is `EINVAL`, a
+/// buffer too small for the digits and terminator `ERANGE`; both report an
+/// invalid parameter and leave an empty string when there is a buffer
+/// ("_itoa_s, _itow_s functions", Microsoft Learn).
+fn to_text_s(v: u64, neg: bool, buf: u64, size: u64, radix: i32) -> i32 {
+    if buf == 0 || size == 0 {
+        return invalid::fail(EINVAL);
+    }
+    ptr::write_u8(buf, 0);
+    if !(2..=36).contains(&radix) {
+        return invalid::fail(EINVAL);
+    }
+    let mut digits = 1u64;
+    let mut x = v / radix as u64;
+    while x > 0 {
+        digits += 1;
+        x /= radix as u64;
+    }
+    if digits + u64::from(neg) + 1 > size {
+        invalid::parameter();
+        errno::set(ERANGE);
+        return ERANGE;
+    }
+    to_text(v, neg, buf, radix);
+    0
+}
+
+/// `errno_t _itoa_s(int value, char *buffer, size_t size, int radix)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _itoa_s(value: i32, buf: u64, size: u64, radix: i32) -> i32 {
+    if radix == 10 && value < 0 {
+        to_text_s(u64::from(value.unsigned_abs()), true, buf, size, radix)
+    } else {
+        to_text_s(u64::from(value as u32), false, buf, size, radix)
+    }
+}
+
+/// `errno_t _i64toa_s(__int64 value, char *buffer, size_t size, int radix)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _i64toa_s(value: i64, buf: u64, size: u64, radix: i32) -> i32 {
+    if radix == 10 && value < 0 {
+        to_text_s(value.unsigned_abs(), true, buf, size, radix)
+    } else {
+        to_text_s(value as u64, false, buf, size, radix)
+    }
+}
+
+/// `errno_t _ui64toa_s(unsigned __int64 value, char *buffer, size_t size, int radix)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _ui64toa_s(value: u64, buf: u64, size: u64, radix: i32) -> i32 {
+    to_text_s(value, false, buf, size, radix)
+}

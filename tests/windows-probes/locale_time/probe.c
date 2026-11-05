@@ -1,0 +1,82 @@
+// D177 native-Windows observation probe. No CRT linked into the probe.
+// Build instructions and evidence limits are in README.md.
+#include <windows.h>
+#include <locale.h>
+#include <stddef.h>
+_Static_assert(sizeof(struct lconv)==152,"x64 Windows lconv");
+_Static_assert(offsetof(struct lconv,int_frac_digits)==80,"char fields");
+_Static_assert(offsetof(struct lconv,_W_decimal_point)==88,"wide tail");
+_Static_assert(offsetof(struct lconv,_W_negative_sign)==144,"last wide field");
+static void text(const char *s) { DWORD n=0,w;while(s[n])++n;WriteFile(GetStdHandle(STD_OUTPUT_HANDLE),s,n,&w,NULL); }
+static void number(unsigned long long v) { char b[24];int n=24;do { b[--n]='0'+v%10;v/=10; } while(v);DWORD w;WriteFile(GetStdHandle(STD_OUTPUT_HANDLE),b+n,24-n,&w,NULL); }
+static void value(const char *key,unsigned long long v) { text(" ");text(key);text("=");number(v); }
+static void string(const char *key,const char *s) { text(" ");text(key);text("=[");text(s?s:"NULL");text("]"); }
+static void wide(const char *key,const WCHAR *s) { text(" ");text(key);text("=[");if (!s) text("NULL");else for(unsigned i=0;i<20 && s[i];++i) { if(i)text(",");number(s[i]); }text("]"); }
+static DWORD exception;
+static int capture(EXCEPTION_POINTERS *ep) { exception=ep->ExceptionRecord->ExceptionCode;return EXCEPTION_EXECUTE_HANDLER; }
+#if defined(_MSC_VER)
+#define PROBE_NOINLINE __declspec(noinline)
+#else
+#define PROBE_NOINLINE __attribute__((noinline))
+#endif
+PROBE_NOINLINE static BOOL classify(DWORD kind,const WCHAR *s,int count,WORD *out) { return GetStringTypeW(kind,s,count,out); }
+static void query(const char *label,DWORD kind,const WCHAR *s,int count,WORD *out) {
+    BOOL result=0;exception=0;SetLastError(0x1234);
+    __try { result=classify(kind,s,count,out); } __except(capture(GetExceptionInformation())) {}
+    DWORD error=GetLastError();text("TYPE ");text(label);value("ok",result);value("error",error);value("exception",exception);text("\n");
+}
+static void classification(void) {
+    static const WCHAR samples[]={0,9,10,32,33,36,48,65,97,0x7f,0x80,0x81,0x9f,0xa0,0xc9,0xe9,0x152,0x301,0x3a9,0x416,0x20ac,0x4e2d,0xd83d,0xde00,0xd800,0xdc00};
+    WORD output[32];BOOL ok=GetStringTypeW(1,samples,sizeof samples/sizeof samples[0],output);
+    text("CLASS");value("ok",ok);text("\n");
+    if(ok)for(unsigned i=0;i<sizeof samples/sizeof samples[0];i++){text("UNIT");value("u",samples[i]);value("mask",output[i]);text("\n");}
+    query("negative2",1,L"A",-2,output);
+    query("zero",1,L"A",0,output);
+    query("null_source",1,NULL,1,output);
+    query("null_output",1,L"A",1,NULL);
+    WCHAR same[2]={'A',0};query("same",1,same,1,(WORD *)same);
+    query("bad_info",0,L"A",1,output);
+    query("ctype2",2,L"A",1,output);query("ctype3",4,L"A",1,output);
+    static const UINT pages[]={0,1,2,3,1252,65001,20127,437,932,936,949,950,1361,1200,0xffffffff};
+    static const BYTE bytes[]={0,0x7f,0x80,0x81,0x9f,0xa0,0xdf,0xe0,0xfc,0xfd,0xfe,0xff};
+    for(unsigned p=0;p<sizeof pages/sizeof pages[0];p++)for(unsigned b=0;b<sizeof bytes;b++) {
+        SetLastError(0x1234);BOOL lead=IsDBCSLeadByteEx(pages[p],bytes[b]);DWORD error=GetLastError();
+        text("LEAD");value("cp",pages[p]);value("byte",bytes[b]);value("lead",lead);value("error",error);text("\n");
+    }
+}
+typedef char *(__cdecl *set_fn)(int,const char *);
+typedef struct lconv *(__cdecl *conv_fn)(void);
+typedef unsigned (__cdecl *cp_fn)(void);
+typedef LONGLONG (__cdecl *time_fn)(LONGLONG *);
+typedef int *(__cdecl *errno_fn)(void);
+typedef void (__cdecl *handler_fn)(const WCHAR *,const WCHAR *,const WCHAR *,unsigned,ULONG_PTR);
+typedef handler_fn (__cdecl *install_fn)(handler_fn);
+static unsigned calls;
+static void __cdecl handler(const WCHAR *a,const WCHAR *b,const WCHAR *c,unsigned d,ULONG_PTR e) { (void)a;(void)b;(void)c;(void)d;(void)e;++calls; }
+static void crt(const WCHAR *dll,const char *label) {
+    HMODULE m=LoadLibraryW(dll);text("CRT ");text(label);value("loaded",m!=NULL);text("\n");if(!m)return;
+    set_fn set=(set_fn)(void *)GetProcAddress(m,"setlocale");conv_fn conv=(conv_fn)(void *)GetProcAddress(m,"localeconv");
+    cp_fn cp=(cp_fn)(void *)GetProcAddress(m,"___lc_codepage_func");time_fn time=(time_fn)(void *)GetProcAddress(m,"_time64");
+    errno_fn err=(errno_fn)(void *)GetProcAddress(m,"_errno");
+    value("setlocale",set!=NULL);value("localeconv",conv!=NULL);value("time64",time!=NULL);text("\n");
+    if(!set || !conv)return;
+    static const char *names[]={"C","",".1252",".UTF-8",".UTF8",".utf8","English_United States.1252","English_United States.utf8","en-US",".65001"};
+    for(unsigned i=0;i<sizeof names/sizeof names[0];i++) {
+        char *name=set(0,names[i]);text("LOCALE ");text(label);string("input",names[i]);string("result",name);if(cp)value("cp",cp());text("\n");
+        if(!name)continue;
+        struct lconv *lc=conv();text("LCONV");string("decimal",lc->decimal_point);string("thousands",lc->thousands_sep);string("international",lc->int_curr_symbol);string("currency",lc->currency_symbol);string("mon_decimal",lc->mon_decimal_point);string("mon_thousands",lc->mon_thousands_sep);string("positive",lc->positive_sign);string("negative",lc->negative_sign);
+        value("group0",(BYTE)lc->grouping[0]);value("mongroup0",(BYTE)lc->mon_grouping[0]);
+        const unsigned char *fields=(const unsigned char *)&lc->int_frac_digits;
+        text(" chars=[");for(unsigned k=0;k<8;k++){if(k)text(",");number(fields[k]);}text("]");
+        wide("Wdecimal",lc->_W_decimal_point);wide("Winternational",lc->_W_int_curr_symbol);wide("Wcurrency",lc->_W_currency_symbol);text("\n");
+    }
+    set(0,"C");struct lconv *lc=conv();lc->frac_digits=5;value("caller_mutation_after_next_call",(BYTE)conv()->frac_digits);text("\n");
+    install_fn install=(install_fn)(void *)GetProcAddress(m,"_set_invalid_parameter_handler");
+    if(install && err) { handler_fn old=install(handler);calls=0;*err()=0;char *bad=set(99,"C");text("INVALID_CATEGORY");value("null",bad==NULL);value("calls",calls);value("errno",*err());text("\n");install(old); }
+    if(time) { LONGLONG out=-2,first=time(&out),next=time(NULL);text("TIME");value("output_equal",first==out);value("plausible",first>=1577836800LL && first<4102444800LL);value("bounded",next>=first && next-first<=10);text("\n"); }
+    // Leave modules loaded: native CRT teardown need not define probe observations.
+}
+void probe_entry(void) {
+    text("INFO format=1 native Windows locale/classification/time probe\n");value("ACP",GetACP());text("\n");
+    classification();crt(L"ucrtbase.dll","ucrtbase");crt(L"msvcrt.dll","msvcrt");text("END\n");ExitProcess(0);
+}

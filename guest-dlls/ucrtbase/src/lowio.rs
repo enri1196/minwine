@@ -52,7 +52,8 @@ static FDS: [Fd; MAX_FDS] =
 /// Descriptors in use are below this.
 static TOP: AtomicI32 = AtomicI32::new(3);
 
-fn type_flags(h: u64) -> u32 {
+/// The `FDEV` or `FPIPE` bit for the kind of handle `h` is.
+pub fn type_flags(h: u64) -> u32 {
     match GetFileType(h) {
         FILE_TYPE_CHAR => FDEV,
         FILE_TYPE_PIPE => FPIPE,

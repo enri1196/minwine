@@ -48,6 +48,7 @@ imports! { "minwine_ntdll", raw_ntdll;
 }
 
 imports! { "minwine_kernelbase", raw_kernelbase;
+    fn GetSystemTimeAsFileTime(time: u64) -> ();
     fn GetProcessHeap() -> u64;
     fn GetLastError() -> u32;
     fn SetLastError(code: u32) -> u32;
@@ -72,4 +73,16 @@ imports! { "minwine_kernelbase", raw_kernelbase;
     fn FlsAlloc(callback: u64) -> u32;
     fn FlsGetValue(index: u32) -> u64;
     fn FlsSetValue(index: u32, value: u64) -> u32;
+    fn CreateThread(sa: u64, stack: u64, start: u64, parameter: u64, flags: u32, tid: u64) -> u64;
+    fn ExitThread(code: u32) -> !;
+    fn ResumeThread(h: u64) -> u32;
+    fn DeleteFileW(name: u64) -> u32;
+    fn GetCurrentDirectoryW(n: u32, buffer: u64) -> u32;
+    fn GetFullPathNameW(name: u64, n: u32, buffer: u64, file_part: u64) -> u32;
+    fn GetFileAttributesW(name: u64) -> u32;
+    fn GetFileAttributesExW(name: u64, level: u32, info: u64) -> u32;
+    fn GetFileInformationByHandle(h: u64, info: u64) -> u32;
+    fn SetFileTime(h: u64, creation: u64, access: u64, write: u64) -> u32;
+    fn SetEndOfFile(h: u64) -> u32;
+    fn GetTimeZoneInformation(tzi: u64) -> u32;
 }

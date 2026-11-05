@@ -592,21 +592,10 @@ pub extern "C" fn _initterm_e(first: u64, last: u64) -> i32 {
     0
 }
 
-/// `int _configthreadlocale(int type)`: `_ENABLE_PER_THREAD_LOCALE` (1),
-/// `_DISABLE_PER_THREAD_LOCALE` (2), 0 to ask, -1 for the global default.
-/// Returns the previous setting. Per-thread locales take effect with the
-/// locale work (D107); the setting is kept per thread now.
+/// Per-thread enable/disable/query, backed by D177 locale snapshots.
 #[unsafe(no_mangle)]
 pub extern "C" fn _configthreadlocale(kind: i32) -> i32 {
-    let slot = errno::ptd() + errno::field::LOCALE_MODE;
-    let old = if ptr::read_u32(slot) == 1 { 1 } else { 2 };
-    match kind {
-        0 => {}
-        1 | 2 => ptr::write_u32(slot, kind as u32),
-        -1 => ptr::write_u32(slot, 0),
-        _ => return invalid::fail(-1),
-    }
-    old
+    crate::locale::configure(kind)
 }
 
 // --------------------------------------------------------- onexit tables

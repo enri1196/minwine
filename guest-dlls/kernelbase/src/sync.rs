@@ -474,6 +474,27 @@ pub extern "system" fn SwitchToThread() -> u32 {
     (imports::NtYieldExecution() != NtStatus::NO_YIELD_PERFORMED.to_raw()) as u32
 }
 
+// ------------------------------------------------------------ critical sections
+
+// `InitializeCriticalSection`, `EnterCriticalSection` and the other void or
+// BOOLEAN forms are forwarders to ntdll (`exports.def`). These two return a
+// BOOL, where the Rtl functions return an NTSTATUS, so they wrap them (D178).
+
+/// `BOOL InitializeCriticalSectionAndSpinCount(LPCRITICAL_SECTION, DWORD)`:
+/// "always succeeds and returns a nonzero value" from Windows Vista on
+/// (Microsoft Learn).
+#[unsafe(no_mangle)]
+pub extern "system" fn InitializeCriticalSectionAndSpinCount(cs: u64, spin: u32) -> u32 {
+    base::bool_of(imports::RtlInitializeCriticalSectionAndSpinCount(cs, spin))
+}
+
+/// `BOOL InitializeCriticalSectionEx(LPCRITICAL_SECTION, DWORD SpinCount,
+/// DWORD Flags)`: nonzero on success, zero with the last error on failure.
+#[unsafe(no_mangle)]
+pub extern "system" fn InitializeCriticalSectionEx(cs: u64, spin: u32, flags: u32) -> u32 {
+    base::bool_of(imports::RtlInitializeCriticalSectionEx(cs, spin, flags))
+}
+
 // ------------------------------------------------------------ condition variables
 
 /// A sleep's status as a BOOL: `ERROR_TIMEOUT` on time-out.

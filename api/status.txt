@@ -254,7 +254,7 @@ ntdll.dll ZwWriteFile                                  tested   tests=conformanc
 # the self-checking case k32_selfcheck (D49).
 kernelbase.dll AddConsoleAliasA                             implemented   # no console (D57)
 kernelbase.dll AddConsoleAliasW                             implemented   # no console (D57)
-kernelbase.dll AddDllDirectory                              partial  tests=conformance:m8b_k32   # a path that is not absolute is ERROR_INVALID_PARAMETER; the loader searches no user directories, so an absolute one fails closed with ERROR_CALL_NOT_IMPLEMENTED (D114)
+kernelbase.dll AddDllDirectory                         partial    # D179: absolute paths only (non-absolute ERROR_INVALID_PARAMETER); eight slots, full table ERROR_NOT_ENOUGH_MEMORY (unverified); bare names try user directories first (order unverified)
 kernelbase.dll AllocConsole                                 implemented   # no console (D57)
 kernelbase.dll AllocConsoleWithOptions                      tested   tests=conformance:k32_selfcheck   # no console (D57)
 kernelbase.dll AreFileApisANSI                              tested   tests=conformance:k32_more,rtl::path
@@ -279,6 +279,7 @@ kernelbase.dll CreateFileW                                  tested   tests=confo
 kernelbase.dll CreatePseudoConsole                          implemented   # no console (D57)
 kernelbase.dll DeleteFileA                                  tested   tests=conformance:k32_basics,rtl::path
 kernelbase.dll DeleteFileW                                  tested   tests=conformance:k32_more,rtl::path
+kernelbase.dll DeviceIoControl                         partial    # D179: every control code, FSCTL_SET_SPARSE included, fails ERROR_NOT_SUPPORTED
 kernelbase.dll DisableThreadLibraryCalls                    tested   tests=conformance:k32_delay,conformance:k32_dllmain,conformance:k32_more
 kernelbase.dll DosDateTimeToFileTime                        tested   tests=conformance:k32_more,rtl::time
 kernelbase.dll DuplicateHandle                              tested   tests=conformance:k32_basics
@@ -320,6 +321,7 @@ kernelbase.dll FreeLibrary                                  tested   tests=confo
 kernelbase.dll FreeLibraryAndExitThread                     tested   tests=conformance:k32_more
 kernelbase.dll GenerateConsoleCtrlEvent                     implemented   # no console (D57)
 kernelbase.dll GetACP                                       tested   tests=conformance:k32_basics
+kernelbase.dll GetActiveProcessorCount                 partial    # D179: one processor group; group 0 and ALL_PROCESSOR_GROUPS only; other groups ERROR_INVALID_PARAMETER (unverified)
 kernelbase.dll GetCommandLineA                              tested   tests=conformance:k32_basics,conformance:k32_user32,rtl::env
 kernelbase.dll GetCommandLineW                              tested   tests=conformance:k32_more,rtl::env
 kernelbase.dll GetCompressedFileSizeA                       implemented
@@ -515,6 +517,7 @@ kernelbase.dll LocalSystemTimeToLocalFileTime               tested   tests=confo
 kernelbase.dll LocalUnlock                                  tested   tests=conformance:k32_more
 kernelbase.dll LockFile                                     tested   tests=conformance:k32_basics,conformance:k32_selfcheck
 kernelbase.dll LockFileEx                                   tested   tests=conformance:k32_more,broker::tests::m4
+kernelbase.dll PathCchSkipRoot                         partial    # D179: drive, UNC and rooted roots; device prefixes unmodelled; NULL is E_INVALIDARG (unverified)
 kernelbase.dll lstrcat                                      tested   tests=conformance:k32_more   # (alias of lstrcatA)
 kernelbase.dll lstrcatA                                     tested   tests=conformance:k32_more
 kernelbase.dll lstrcatW                                     tested   tests=conformance:k32_more
@@ -540,7 +543,7 @@ kernelbase.dll MoveFileW                                    tested   tests=confo
 kernelbase.dll MoveFileWithProgressA                        implemented
 kernelbase.dll MoveFileWithProgressW                        tested   tests=conformance:k32_more,rtl::path
 kernelbase.dll MulDiv                                       tested   tests=conformance:k32_more
-kernelbase.dll MultiByteToWideChar                          tested   tests=conformance:k32_basics
+kernelbase.dll MultiByteToWideChar                          tested   tests=conformance:k32_basics,conformance:k32_classification_subset
 kernelbase.dll NeedCurrentDirectoryForExePathA              implemented
 kernelbase.dll NeedCurrentDirectoryForExePathW              tested   tests=conformance:k32_more,rtl::path
 kernelbase.dll OutputDebugStringA                           tested   tests=conformance:k32_more
@@ -565,7 +568,7 @@ kernelbase.dll ReadFile                                     tested   tests=confo
 kernelbase.dll ReadFileEx                                   stub       # completion routines are APCs, a non-goal (plan §1)
 kernelbase.dll RemoveDirectoryA                             tested   tests=conformance:k32_basics,rtl::path
 kernelbase.dll RemoveDirectoryW                             tested   tests=conformance:k32_more,rtl::path
-kernelbase.dll RemoveDllDirectory                           implemented
+kernelbase.dll RemoveDllDirectory                      partial    # D179: a live slot cookie removes the directory; any other cookie is ERROR_INVALID_PARAMETER (unverified)
 kernelbase.dll ResizePseudoConsole                          implemented   # no console (D57)
 kernelbase.dll RestoreLastError                             tested   tests=conformance:k32_more
 kernelbase.dll ScrollConsoleScreenBufferA                   implemented   # no console (D57)
@@ -654,7 +657,7 @@ kernelbase.dll VirtualProtectEx                             tested   tests=confo
 kernelbase.dll VirtualQuery                                 tested   tests=conformance:k32_basics,rtl::heap,conformance:k32_rwx
 kernelbase.dll VirtualQueryEx                               tested   tests=conformance:k32_more,rtl::heap
 kernelbase.dll VirtualUnlock                                stub       # pages cannot be pinned; fails closed
-kernelbase.dll WideCharToMultiByte                          tested   tests=conformance:k32_basics,conformance:k32_more
+kernelbase.dll WideCharToMultiByte                          tested   tests=conformance:k32_basics,conformance:k32_more,conformance:k32_classification_subset
 kernelbase.dll WriteConsoleA                                tested   tests=conformance:k32_more   # no console (D57)
 kernelbase.dll WriteConsoleInputA                           implemented   # no console (D57)
 kernelbase.dll WriteConsoleInputW                           implemented   # no console (D57)
@@ -999,7 +1002,7 @@ ucrtbase.dll _calloc_base                             implemented
 ucrtbase.dll _cexit                                   implemented
 ucrtbase.dll _close                                   implemented
 ucrtbase.dll _commit                                  implemented
-ucrtbase.dll _configthreadlocale                      partial  tests=conformance:crt_hello,conformance:crt_selfcheck,conformance:crt_strings   # the setting is kept per thread; only the C locale exists (D107)
+ucrtbase.dll _configthreadlocale                      partial  tests=conformance:crt_hello,conformance:crt_locale_time,conformance:crt_locale_time_windows   # D177: enable/disable/query and private snapshots; undocumented global/new modes unsupported
 ucrtbase.dll _configure_narrow_argv                   partial  tests=conformance:crt_hello,conformance:crt_selfcheck,conformance:crt_strings,crt::argv::tests   # wildcard expansion (D104) has no test yet
 ucrtbase.dll _configure_wide_argv                     partial   # wildcard expansion (D104) has no test yet
 ucrtbase.dll _crt_at_quick_exit                       implemented
@@ -1097,7 +1100,7 @@ ucrtbase.dll ferror                                   implemented
 ucrtbase.dll fflush                                   tested   tests=conformance:crt_hello,conformance:crt_selfcheck,conformance:crt_strings
 ucrtbase.dll fgetc                                    implemented
 ucrtbase.dll fgets                                    implemented
-ucrtbase.dll fopen                                    partial   # no ccs= encodings (D105)
+ucrtbase.dll fopen                                    partial  tests=conformance:crt_locale_time   # no ccs= encodings (D105); D177 verifies ACP/UTF8 filenames
 ucrtbase.dll fopen_s                                  partial   # as fopen
 ucrtbase.dll fputc                                    implemented
 ucrtbase.dll fputs                                    implemented
@@ -1262,7 +1265,7 @@ msvcrt.dll __dllonexit                                tested   tests=conformance
 msvcrt.dll __doserrno                                 tested   tests=conformance:msvcrt_state,conformance:msvcrt_threads   # per thread, in msvcrt's own FLS block; nothing in the subset maps OS errors to it yet
 msvcrt.dll __getmainargs                              partial  tests=conformance:msvcrt_state,crt::argv::tests   # doWildCard is accepted but arguments are never expanded (Task 19); argv is built once, with the UCRT parsing rules of crt::argv
 msvcrt.dll __initenv                                  tested   tests=conformance:msvcrt_state   # data; msvcrt leaves it NULL for the startup code to fill
-msvcrt.dll __lconv_init                               partial  tests=conformance:msvcrt_state   # returns 0 and sets the "C" lconv's char fields to UCHAR_MAX; nothing reads that lconv until localeconv (Task 18)
+msvcrt.dll __lconv_init                               partial  tests=conformance:msvcrt_state,conformance:msvcrt_locale_time   # D177: unsigned-char C locale fields; Windows evidence remains limited
 msvcrt.dll __mb_cur_max                               tested   tests=conformance:msvcrt_state   # data; 1, the "C" locale (other locales are Task 18)
 msvcrt.dll __set_app_type                             implemented   # stored; no observable effect yet (a GUI app's _amsg_exit message box needs user32)
 msvcrt.dll _acmdln                                    tested   tests=conformance:msvcrt_state   # data; GetCommandLineA's string, stored at process attach
@@ -1292,7 +1295,7 @@ msvcrt.dll _fmode                                 tested   tests=conformance:msv
 msvcrt.dll _environ                               tested   tests=conformance:msvcrt_stdio   # data; msvcrt's narrow copy; _putenv replaces the table, the one main received stays valid
 msvcrt.dll getenv                                 tested   tests=conformance:msvcrt_stdio   # msvcrt's copy, name compared without ASCII case
 msvcrt.dll _putenv                                tested   tests=conformance:msvcrt_stdio   # NAME=value sets, NAME= removes, in msvcrt's copy and the OS environment; no name or no '=' is -1
-msvcrt.dll fopen                                  tested   tests=conformance:msvcrt_stdio   # modes r w a, + b t c n S R T D N; the first other or repeated character ends the mode, as in msvcrt; ccs= is not supported
+msvcrt.dll fopen                                  tested   tests=conformance:msvcrt_stdio,conformance:msvcrt_locale_time   # modes r w a, + b t c n S R T D N; the first other or repeated character ends the mode, as in msvcrt; ccs= is not supported
 msvcrt.dll fclose                                 tested   tests=conformance:msvcrt_stdio   # flushes, frees msvcrt's buffer, closes the descriptor; a heap stream's block is freed
 msvcrt.dll freopen                                tested   tests=conformance:msvcrt_stdio   # the stream is closed (errors ignored) and reopened in place
 msvcrt.dll _fdopen                                tested   tests=conformance:msvcrt_stdio   # the descriptor's translation mode is kept
@@ -1929,3 +1932,129 @@ kernelbase.dll MapViewOfFile partial tests=conformance:k32_file_mapping,conforma
 kernelbase.dll MapViewOfFileEx partial tests=conformance:k32_file_mapping,conformance:k32_file_mapping_windows # D173 observed subset; conversion/modifier/reporting differences recorded
 kernelbase.dll UnmapViewOfFile partial tests=conformance:k32_file_mapping,conformance:k32_file_mapping_probe,conformance:k32_file_mapping_windows # D173 observed subset; conversion/modifier/reporting differences recorded
 kernelbase.dll FlushViewOfFile partial tests=conformance:k32_file_mapping,conformance:k32_file_mapping_windows # D173 observed subset; conversion/modifier/reporting differences recorded
+
+# M8b Task 18 retained subsets (D177); partial is deliberate.
+kernelbase.dll IsDBCSLeadByteEx partial tests=conformance:k32_classification,conformance:k32_classification_subset # D177: only ACP/thread ACP, 1252, UTF8 and ASCII; no DBCS pages
+kernelbase.dll GetStringTypeW partial tests=conformance:k32_classification,conformance:k32_classification_subset,crt::classification # D177: bounded Unicode16 CT_CTYPE1; no CTYPE2/3; Windows table equivalence unverified
+kernelbase.dll EnumSystemLocalesW partial tests=conformance:k32_classification_subset # D177: D114: only 00000409; no alternate sorts
+ucrtbase.dll setlocale partial tests=conformance:crt_locale_time,crt::locale # D177: D107 names/categories; fixed US conventions; other locale-dependent APIs remain partial
+ucrtbase.dll localeconv partial tests=conformance:crt_locale_time,crt::locale # D177: 152-byte Windows layout; fixed C/US table; some Windows fields unverified
+ucrtbase.dll ___lc_codepage_func partial tests=conformance:crt_locale_time,crt::locale # D177: retained LC_CTYPE code page only
+ucrtbase.dll ___mb_cur_max_func partial tests=conformance:crt_locale_time,crt::locale # D177: retained LC_CTYPE max length only
+ucrtbase.dll _time64 partial tests=conformance:crt_locale_time,crt::time # D177: UTC epoch/end-year-3000 conversion; no forced live range-failure evidence
+msvcrt.dll setlocale partial tests=conformance:msvcrt_locale_time,crt::locale # D177: D107 names/categories; fixed US conventions; other locale-dependent APIs remain partial
+msvcrt.dll localeconv partial tests=conformance:msvcrt_locale_time,crt::locale # D177: 152-byte Windows layout; fixed C/US table; some Windows fields unverified
+msvcrt.dll ___lc_codepage_func partial tests=conformance:msvcrt_locale_time,crt::locale # D177: retained LC_CTYPE code page only
+msvcrt.dll ___mb_cur_max_func partial tests=conformance:msvcrt_locale_time,crt::locale # D177: retained LC_CTYPE max length only
+msvcrt.dll _time64 partial tests=conformance:msvcrt_locale_time,crt::time # D177: UTC epoch/end-year-3000 conversion; no forced live range-failure evidence
+ucrtbase.dll mbtowc partial tests=conformance:crt_locale_time,conformance:crt_locale_time_windows # D177: C/1252/UTF8; no _l variants; wctomb NULL and single-wchar supplementary behavior unverified
+ucrtbase.dll wctomb partial tests=conformance:crt_locale_time,conformance:crt_locale_time_windows # D177: C/1252/UTF8; no _l variants; wctomb NULL and single-wchar supplementary behavior unverified
+ucrtbase.dll mbstowcs partial tests=conformance:crt_locale_time,conformance:crt_locale_time_windows # D177: C/1252/UTF8; no _l variants; wctomb NULL and single-wchar supplementary behavior unverified
+ucrtbase.dll wcstombs partial tests=conformance:crt_locale_time,conformance:crt_locale_time_windows # D177: C/1252/UTF8; no _l variants; wctomb NULL and single-wchar supplementary behavior unverified
+
+# M8b Task 19 reached corpus blockers (D178).
+kernelbase.dll InitializeCriticalSectionAndSpinCount tested tests=conformance:k32_corpus19 # D178: BOOL TRUE over RtlInitializeCriticalSectionAndSpinCount (always succeeds, Vista on)
+kernelbase.dll InitializeCriticalSectionEx tested tests=conformance:k32_corpus19 # D178: BOOL over RtlInitializeCriticalSectionEx; failure sets the last error
+kernelbase.dll LCMapStringW partial tests=conformance:k32_corpus19,conformance:k32_corpus19_subset,crt::classification # D178: LOWERCASE/UPPERCASE (+LINGUISTIC_CASING) over the D177 table, Unicode simple mappings; other mappings ERROR_CALL_NOT_IMPLEMENTED; D107 locales only
+kernelbase.dll LCMapStringEx partial tests=conformance:k32_corpus19,conformance:k32_corpus19_subset,crt::classification # D178: LOWERCASE/UPPERCASE (+LINGUISTIC_CASING) over the D177 table, Unicode simple mappings; other mappings ERROR_CALL_NOT_IMPLEMENTED; D107 locales only
+ucrtbase.dll fgetpos tested tests=conformance:crt_corpus19
+ucrtbase.dll fsetpos tested tests=conformance:crt_corpus19
+ucrtbase.dll _get_stream_buffer_pointers partial tests=conformance:crt_corpus19 # D178: per-stream storage describing an empty buffer; the STL falls back to the stream functions
+ucrtbase.dll __stdio_common_vsprintf_s partial tests=conformance:crt_corpus19,conformance:crt_corpus19_windows # D178: the _s buffer rules over the printf engine; no positional parameters
+ucrtbase.dll __stdio_common_vswprintf_s partial # D178: as __stdio_common_vsprintf_s, wide; no test of its own
+ucrtbase.dll _itoa_s tested tests=conformance:crt_corpus19
+ucrtbase.dll _i64toa_s implemented # D178: as _itoa_s, 64-bit
+ucrtbase.dll _ui64toa_s implemented # D178: as _itoa_s, unsigned 64-bit
+ucrtbase.dll _set_new_handler tested tests=conformance:crt_corpus19_windows
+ucrtbase.dll _query_new_handler implemented
+ucrtbase.dll _callnewh tested tests=conformance:crt_corpus19,conformance:crt_corpus19_windows
+ucrtbase.dll _beginthreadex partial tests=conformance:crt_corpus19 # D178: no module reference on the start routine
+ucrtbase.dll _endthreadex implemented
+ucrtbase.dll _beginthread partial tests=conformance:crt_corpus19 # D178: no module reference on the start routine
+ucrtbase.dll _endthread implemented # D178: closes a _beginthread thread handle
+ucrtbase.dll rand tested tests=conformance:crt_corpus19,crt::sort
+ucrtbase.dll srand tested tests=conformance:crt_corpus19,crt::sort
+ucrtbase.dll rand_s partial tests=conformance:crt_corpus19,conformance:crt_corpus19_windows # D178: processor DRBG (rdrand); without it 0 and ENOMEM
+ucrtbase.dll qsort tested tests=conformance:crt_corpus19,crt::sort
+ucrtbase.dll bsearch tested tests=conformance:crt_corpus19,crt::sort
+ucrtbase.dll _open partial tests=conformance:crt_corpus19,crt::fileinfo # D178: no Unicode text modes (D105)
+ucrtbase.dll _wopen partial tests=crt::fileinfo # D178: as _open, wide; no conformance test
+ucrtbase.dll _sopen_s partial tests=conformance:crt_corpus19,crt::fileinfo # D178: no Unicode text modes (D105)
+ucrtbase.dll _wsopen_s partial tests=crt::fileinfo # D178: as _sopen_s, wide; no conformance test
+ucrtbase.dll _umask implemented
+ucrtbase.dll _fstat64 tested tests=conformance:crt_corpus19,crt::fileinfo
+ucrtbase.dll _stat64 tested tests=conformance:crt_corpus19,crt::fileinfo
+ucrtbase.dll _wstat64 implemented # D178: as _stat64, wide
+ucrtbase.dll _futime64 tested tests=conformance:crt_corpus19
+ucrtbase.dll _chsize_s tested tests=conformance:crt_corpus19
+ucrtbase.dll _unlink tested tests=conformance:crt_corpus19
+ucrtbase.dll _wunlink implemented
+ucrtbase.dll remove tested tests=conformance:crt_corpus19
+ucrtbase.dll _wremove implemented
+ucrtbase.dll _access tested tests=conformance:crt_corpus19
+ucrtbase.dll _waccess implemented
+ucrtbase.dll _fullpath tested tests=conformance:crt_corpus19
+ucrtbase.dll _wfullpath implemented
+ucrtbase.dll _tzset partial tests=conformance:crt_corpus19,crt::calendar # D178: TZ (US rules) or the OS zone; the OS zone is always UTC here
+ucrtbase.dll __timezone implemented # D178: _tzset state
+ucrtbase.dll __daylight implemented # D178: _tzset state
+ucrtbase.dll __dstbias implemented # D178: _tzset state
+ucrtbase.dll __tzname implemented # D178: _tzset state
+ucrtbase.dll _get_dstbias implemented # D178: _tzset state
+ucrtbase.dll _get_tzname implemented # D178: _tzset state
+ucrtbase.dll _get_timezone tested tests=conformance:crt_corpus19
+ucrtbase.dll _get_daylight tested tests=conformance:crt_corpus19
+ucrtbase.dll _gmtime64 tested tests=conformance:crt_corpus19,conformance:crt_corpus19_windows,crt::calendar
+ucrtbase.dll _gmtime64_s tested tests=conformance:crt_corpus19,crt::calendar
+ucrtbase.dll _localtime64 tested tests=conformance:crt_corpus19,crt::calendar
+ucrtbase.dll _localtime64_s tested tests=conformance:crt_corpus19,crt::calendar
+ucrtbase.dll _mktime64 tested tests=conformance:crt_corpus19,crt::calendar
+ucrtbase.dll _mkgmtime64 tested tests=conformance:crt_corpus19,crt::calendar
+ucrtbase.dll _difftime64 implemented
+ucrtbase.dll strftime partial tests=conformance:crt_corpus19,conformance:crt_corpus19_windows,crt::calendar # D178: C and English-US LC_TIME; C %c and US %x/%X choices unverified on Windows
+msvcrt.dll memchr tested tests=conformance:msvcrt_corpus19
+msvcrt.dll strcpy tested tests=conformance:msvcrt_corpus19
+msvcrt.dll strcat tested tests=conformance:msvcrt_corpus19
+msvcrt.dll strncpy tested tests=conformance:msvcrt_corpus19
+msvcrt.dll strstr tested tests=conformance:msvcrt_corpus19
+msvcrt.dll strspn tested tests=conformance:msvcrt_corpus19
+msvcrt.dll strcspn tested tests=conformance:msvcrt_corpus19
+msvcrt.dll strpbrk tested tests=conformance:msvcrt_corpus19
+msvcrt.dll _strdup tested tests=conformance:msvcrt_corpus19
+msvcrt.dll wcslen tested tests=conformance:msvcrt_corpus19
+msvcrt.dll wcscmp tested tests=conformance:msvcrt_corpus19
+msvcrt.dll wcsncmp tested tests=conformance:msvcrt_corpus19
+msvcrt.dll wcscpy tested tests=conformance:msvcrt_corpus19
+msvcrt.dll wcsstr tested tests=conformance:msvcrt_corpus19
+msvcrt.dll memcmp tested tests=conformance:msvcrt_corpus19 # guest-common's assembly, as ucrtbase's
+msvcrt.dll strcoll partial tests=conformance:msvcrt_corpus19 # D178: byte order in every D107 locale; no linguistic collation
+msvcrt.dll strerror tested tests=conformance:msvcrt_corpus19,conformance:msvcrt_corpus19_windows
+msvcrt.dll perror implemented # D178: prefix: text on stderr
+msvcrt.dll isalpha partial tests=conformance:msvcrt_corpus19 # D178: ASCII; above 0x7F only in a 1252 LC_CTYPE through the D177 table
+msvcrt.dll isupper partial tests=conformance:msvcrt_corpus19 # D178: ASCII; above 0x7F only in a 1252 LC_CTYPE through the D177 table
+msvcrt.dll islower partial tests=conformance:msvcrt_corpus19 # D178: ASCII; above 0x7F only in a 1252 LC_CTYPE through the D177 table
+msvcrt.dll isdigit partial tests=conformance:msvcrt_corpus19 # D178: ASCII; above 0x7F only in a 1252 LC_CTYPE through the D177 table
+msvcrt.dll isxdigit partial tests=conformance:msvcrt_corpus19 # D178: ASCII; above 0x7F only in a 1252 LC_CTYPE through the D177 table
+msvcrt.dll isspace partial tests=conformance:msvcrt_corpus19 # D178: ASCII; above 0x7F only in a 1252 LC_CTYPE through the D177 table
+msvcrt.dll ispunct partial tests=conformance:msvcrt_corpus19 # D178: ASCII; above 0x7F only in a 1252 LC_CTYPE through the D177 table
+msvcrt.dll isalnum partial tests=conformance:msvcrt_corpus19 # D178: ASCII; above 0x7F only in a 1252 LC_CTYPE through the D177 table
+msvcrt.dll isprint partial tests=conformance:msvcrt_corpus19 # D178: ASCII; above 0x7F only in a 1252 LC_CTYPE through the D177 table
+msvcrt.dll isgraph partial tests=conformance:msvcrt_corpus19 # D178: ASCII; above 0x7F only in a 1252 LC_CTYPE through the D177 table
+msvcrt.dll iscntrl partial tests=conformance:msvcrt_corpus19 # D178: ASCII; above 0x7F only in a 1252 LC_CTYPE through the D177 table
+msvcrt.dll tolower partial tests=conformance:msvcrt_corpus19 # D178: ASCII only; Windows maps 1252 letters in a 1252 locale
+msvcrt.dll toupper partial tests=conformance:msvcrt_corpus19 # D178: ASCII only; Windows maps 1252 letters in a 1252 locale
+msvcrt.dll rand tested tests=conformance:msvcrt_corpus19,crt::sort
+msvcrt.dll srand tested tests=conformance:msvcrt_corpus19,crt::sort
+msvcrt.dll qsort tested tests=conformance:msvcrt_corpus19,crt::sort
+msvcrt.dll bsearch tested tests=conformance:msvcrt_corpus19,crt::sort
+msvcrt.dll clock tested tests=conformance:msvcrt_corpus19
+msvcrt.dll signal partial tests=conformance:msvcrt_corpus19,conformance:msvcrt_corpus19_windows # D178: handlers recorded; SIGINT/SIGBREAK not wired to console events; no fault filter
+msvcrt.dll abort implemented # D178: SIGABRT handler, then exit code 3; no test ends with it
+msvcrt.dll _assert implemented # D178: message on stderr, then abort; no test ends with it
+msvcrt.dll _beginthreadex partial tests=conformance:msvcrt_corpus19 # D178: no module reference on the start routine; no _endthreadex in the subset
+msvcrt.dll _gmtime64 tested tests=conformance:msvcrt_corpus19,crt::calendar
+msvcrt.dll _localtime64 tested tests=conformance:msvcrt_corpus19,crt::calendar
+msvcrt.dll _mktime64 tested tests=conformance:msvcrt_corpus19,crt::calendar
+msvcrt.dll strftime partial tests=conformance:msvcrt_corpus19,crt::calendar # D178: as ucrtbase strftime
+msvcrt.dll _tzset partial tests=conformance:msvcrt_corpus19,crt::calendar # D178: TZ (US rules) or the OS zone
+msvcrt.dll _timezone tested tests=conformance:msvcrt_corpus19

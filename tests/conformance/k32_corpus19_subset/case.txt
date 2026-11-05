@@ -1,0 +1,5 @@
+# D178: LCMapString's retained-subset choices, not Windows equivalence
+# evidence (tests/guest-progs/k32_corpus19_subset.c).
+exe = k32_corpus19_subset.exe
+since = M8
+oracle = no

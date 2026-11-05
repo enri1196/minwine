@@ -1,0 +1,117 @@
+name: locale-time-probe
+
+# Native-Windows observation probe for M8b Task 18 (D177). Manual only: this is
+# evidence collection, not a gate, and it never runs on push or pull request.
+#
+# Builds tests/windows-probes/locale_time/probe.c with the runner's MSVC (no CRT,
+# kernel32 only; ucrtbase and msvcrt are loaded by name at run time), runs it once,
+# and uploads its stdout, stderr, exit code, map file and the environment with
+# SHA256SUMS. The probe holds no expected values; Task 18 reads the artifact.
+# Nothing here is committed to the repository.
+#
+# The runner is pinned to Windows Server 2025 (the same image as the file-mapping
+# probe) so that results are comparable across runs of this workflow.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: locale and time probe on Windows Server 2025
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Record the environment
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path capture | Out-Null
+          $env_file = 'capture/environment.txt'
+          Get-ComputerInfo | Select-Object OsName, OsVersion, OsBuildNumber, OsHardwareAbstractionLayer, WindowsProductName, WindowsVersion, WindowsBuildLabEx |
+            Format-List | Out-File -Encoding utf8 $env_file
+          Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' |
+            Select-Object ProductName, EditionID, DisplayVersion, CurrentBuild, CurrentBuildNumber, UBR, BuildLabEx |
+            Format-List | Out-File -Append -Encoding utf8 $env_file
+          "Environment.OSVersion: $([Environment]::OSVersion.VersionString)" | Out-File -Append -Encoding utf8 $env_file
+          "runner: $env:RUNNER_NAME $env:ImageOS $env:ImageVersion" | Out-File -Append -Encoding utf8 $env_file
+          # The probe qualifies its own English-US inputs; these show the machine's own defaults.
+          "Get-Culture: $((Get-Culture).Name) ; Get-WinSystemLocale: $((Get-WinSystemLocale).Name)" | Out-File -Append -Encoding utf8 $env_file
+          foreach ($dll in 'ntdll.dll', 'kernelbase.dll', 'kernel32.dll', 'ucrtbase.dll', 'msvcrt.dll') {
+            $path = Join-Path $env:SystemRoot "System32\$dll"
+            (Get-Item $path).VersionInfo | Format-List FileName, FileVersion, ProductVersion |
+              Out-File -Append -Encoding utf8 $env_file
+            Get-FileHash -Algorithm SHA256 $path | Format-List Algorithm, Hash, Path |
+              Out-File -Append -Encoding utf8 $env_file
+          }
+          "commit: $env:GITHUB_SHA" | Out-File -Encoding utf8 capture/source.txt
+          Get-FileHash -Algorithm SHA256 tests/windows-probes/locale_time/probe.c | Format-List Algorithm, Hash, Path |
+            Out-File -Append -Encoding utf8 capture/source.txt
+          Get-Content $env_file
+
+      - name: Build the probe with MSVC
+        shell: pwsh
+        working-directory: tests/windows-probes/locale_time
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw 'MSVC not found' }
+          $vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvars64.bat'
+          $out = Join-Path $env:GITHUB_WORKSPACE 'capture'
+          $log = Join-Path $out 'build-log.txt'
+          function Invoke-Vc([string]$line, [switch]$Record) {
+            "> $line" | Out-File -Append -Encoding utf8 $log
+            cmd /c "`"$vcvars`" >nul 2>&1 && $line 2>&1" | Out-File -Append -Encoding utf8 $log
+            if (-not $Record -and $LASTEXITCODE -ne 0) { throw "failed (exit $LASTEXITCODE): $line" }
+          }
+          # Banners only record the toolset; a non-zero exit there is not a failure.
+          Invoke-Vc 'cl' -Record
+          Invoke-Vc 'link' -Record
+          # C11 for _Static_assert; no CRT: /GS- (no security cookie), /nodefaultlib, own entry point;
+          # kernel32.lib only. /W4 without /WX: warnings are recorded in build-log.txt, not fatal.
+          Invoke-Vc 'cl /nologo /c /W4 /O1 /GS- /std:c11 /Fo:probe.obj probe.c'
+          Invoke-Vc 'link /nologo /nodefaultlib /entry:probe_entry /subsystem:console /map:probe.map /out:probe.exe probe.obj kernel32.lib'
+          Invoke-Vc 'dumpbin /nologo /imports /out:probe-imports.txt probe.exe'
+          Copy-Item probe.exe, probe.map, probe-imports.txt $out
+          Get-Content $log
+
+      - name: Run the probe
+        shell: pwsh
+        working-directory: capture
+        run: |
+          # cmd redirection gives the probe a plain file handle, which its child processes inherit.
+          cmd /c "probe.exe > probe-stdout.txt 2> probe-stderr.txt"
+          $code = $LASTEXITCODE
+          "exit=$code" | Out-File -Encoding ascii probe-exit.txt
+          "PROBE_EXIT=$code" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          Get-Content probe-stdout.txt
+          Get-Content probe-exit.txt
+          # The last step reports the exit code; this one only records it.
+          $global:LASTEXITCODE = 0
+
+      - name: Hash the outputs
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        working-directory: capture
+        run: |
+          Get-ChildItem -File | Where-Object { $_.Name -ne 'SHA256SUMS' } | ForEach-Object {
+            "$((Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower())  $($_.Name)"
+          } | Out-File -Encoding ascii SHA256SUMS
+          Get-Content SHA256SUMS
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: locale-time-probe-windows-2025-${{ github.run_id }}
+          path: capture/
+          if-no-files-found: error
+
+      # After the upload, so the artifact is kept either way. A non-zero exit means the probe
+      # crashed or did not reach END (see probe-stdout.txt), not a Windows verdict.
+      - name: Report the probe exit code
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          if ("$env:PROBE_EXIT" -ne '0') { throw "probe exit $env:PROBE_EXIT (the probe did not reach END; see probe-stdout.txt in the artifact)" }

@@ -41,6 +41,7 @@ mod ptr;
 pub mod startup;
 pub mod stdio;
 pub mod string;
+pub mod utility;
 
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
@@ -80,6 +81,7 @@ extern "system" fn dll_main(_instance: u64, reason: u32, reserved: u64) -> u32 {
                 return 0;
             }
             stdio::init();
+            utility::init();
             if !startup::init() {
                 stdio::rollback();
                 lowio::rollback();
@@ -101,3 +103,5 @@ extern "system" fn dll_main(_instance: u64, reason: u32, reserved: u64) -> u32 {
     }
     1
 }
+
+pub mod time;

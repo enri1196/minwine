@@ -303,3 +303,24 @@ fn path_drive(name: u64) -> Result<u16, u32> {
         Err(nt_types::NtStatus::OBJECT_PATH_NOT_FOUND.to_raw())
     }
 }
+
+/// `BOOL DeviceIoControl(HANDLE hDevice, DWORD dwIoControlCode, LPVOID
+/// lpInBuffer, DWORD nInBufferSize, LPVOID lpOutBuffer, DWORD nOutBufferSize,
+/// LPDWORD lpBytesReturned, LPOVERLAPPED lpOverlapped)`. The runtime does not
+/// implement control codes, so every one fails with `ERROR_NOT_SUPPORTED`,
+/// including `FSCTL_SET_SPARSE` (0x900C4). That fails visibly: a host file
+/// cannot take the sparse attribute here, and the documentation names no
+/// error for a filesystem without sparse support (D179).
+#[unsafe(no_mangle)]
+pub extern "system" fn DeviceIoControl(
+    _device: u64,
+    _code: u32,
+    _in: u64,
+    _in_len: u32,
+    _out: u64,
+    _out_len: u32,
+    _returned: u64,
+    _overlapped: u64,
+) -> u32 {
+    fail(err::NOT_SUPPORTED)
+}

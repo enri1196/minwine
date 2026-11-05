@@ -1,0 +1,6 @@
+# M8b Task 19 (D178): documented ucrtbase behaviour the oracle Wine does not
+# share (D49), and the unverified "C" locale %c choice
+# (tests/guest-progs/crt_corpus19_windows.c).
+exe = crt_corpus19_windows.exe
+since = M8
+oracle = no

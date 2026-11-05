@@ -135,6 +135,8 @@ ntdll! {
     fn RtlReleaseSRWLockExclusive(lock: u64) -> ();
     fn RtlSleepConditionVariableCS(cv: u64, cs: u64, timeout: u64) -> u32;
     fn RtlSleepConditionVariableSRW(cv: u64, lock: u64, timeout: u64, flags: u32) -> u32;
+    fn RtlInitializeCriticalSectionAndSpinCount(cs: u64, spin: u32) -> u32;
+    fn RtlInitializeCriticalSectionEx(cs: u64, spin: u32, flags: u32) -> u32;
     fn RtlRunOnceBeginInitialize(once: u64, flags: u32, context: u64) -> u32;
     fn RtlRunOnceComplete(once: u64, flags: u32, context: u64) -> u32;
     fn RtlRunOnceExecuteOnce(once: u64, init: u64, param: u64, context: u64) -> u32;

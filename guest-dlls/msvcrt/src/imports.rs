@@ -86,5 +86,10 @@ imports! { "minwine_kernelbase", raw_kernelbase;
     fn SetFileTime(h: u64, creation: u64, access: u64, write: u64) -> u32;
     fn GetSystemTimeAsFileTime(time: u64) -> ();
     fn GetTempFileNameW(path: u64, prefix: u64, unique: u32, name: u64) -> u32;
+    fn QueryPerformanceCounter(counter: u64) -> u32;
+    fn QueryPerformanceFrequency(frequency: u64) -> u32;
+    fn CreateThread(sa: u64, stack: u64, start: u64, parameter: u64, flags: u32, tid: u64) -> u64;
+    fn ExitThread(code: u32) -> !;
+    fn GetTimeZoneInformation(tzi: u64) -> u32;
     fn SetEnvironmentVariableW(name: u64, value: u64) -> u32;
 }

@@ -718,3 +718,25 @@ api-ms-win-core-io-l1-1-1       kernel32.dll kernel32.dll=kernelbase.dll
 The loader doesn't read `api/apiset.txt` at runtime. `cargo xtask
 apiset-table` compiles it into `crates/loader/src/apiset_table.rs`, and CI
 checks that the table is up to date (D21).
+
+## CRT locale structures (M8b Task 18, D177)
+
+Both UCRT and Windows 7+ msvcrt expose the Windows `struct lconv` with
+size 152 and alignment 8 on x64. Each DLL owns its objects/state; no CRT
+export or state is forwarded into the other CRT. Returned strings have
+static lifetime. `localeconv` fills a per-thread object; changing its
+fields does not change locale settings, and later calls can overwrite it.
+
+| Offset | Type | Fields in order |
+|---:|---|---|
+| 0..72 | ten `char *` (8 bytes each) | decimal_point, thousands_sep, grouping, int_curr_symbol, currency_symbol, mon_decimal_point, mon_thousands_sep, mon_grouping, positive_sign, negative_sign |
+| 80..87 | eight `char` (1 byte each) | int_frac_digits, frac_digits, p_cs_precedes, p_sep_by_space, n_cs_precedes, n_sep_by_space, p_sign_posn, n_sign_posn |
+| 88..144 | eight `wchar_t *` (8 bytes each; 16-bit pointees) | _W_decimal_point, _W_thousands_sep, _W_int_curr_symbol, _W_currency_symbol, _W_mon_decimal_point, _W_mon_thousands_sep, _W_positive_sign, _W_negative_sign |
+
+Checked against Microsoft SDK locale.h field definitions and the installed
+Windows-target locale.h; guest static assertions check size and offsets.
+This corrects D118's legacy-only 88-byte internal storage description.
+D177 records the source and the bounded C/English-US conventions, including
+unverified exact Windows fields. `_time64` takes an optional pointer to a
+signed 64-bit seconds value; it does not expose an NT tick value or local time.
+No syscall number or gate layout changes.

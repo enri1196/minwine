@@ -1,0 +1,5 @@
+# M8b Task 19 (D178): documented msvcrt behaviour the oracle Wine does not
+# share (D49) (tests/guest-progs/msvcrt_corpus19_windows.c).
+exe = msvcrt_corpus19_windows.exe
+since = M8
+oracle = no

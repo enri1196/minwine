@@ -1,0 +1,7 @@
+# M8b Task 19 (D178): the ucrtbase functions the approved corpus reached as
+# first blockers (glslang, jq, xz, nasm): stream positions and buffer
+# pointers, the _s formatting forms, the new handler, threads, rand and
+# rand_s, sorting, descriptors and names, and calendar time with strftime
+# (tests/guest-progs/crt_corpus19.c).
+exe = crt_corpus19.exe
+since = M8

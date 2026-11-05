@@ -9,7 +9,7 @@ use guest_common::ptr::{self, addr_of, read_u32, read_u64, write_u16, write_u32,
 use nt_types::layout::system_basic_information as sbi;
 use rtl::version::Version;
 
-use crate::base::{FALSE, TRUE, err, fail};
+use crate::base::{FALSE, TRUE, err, fail, set_error};
 use crate::imports;
 
 /// What a program without a manifest is told: Windows 8, 6.2.9200.
@@ -236,4 +236,21 @@ pub extern "system" fn GetComputerNameExA(format: u32, out: u64, size: u64) -> u
         Some(n) => name_a(n, out, size),
         None => fail(err::INVALID_PARAMETER),
     }
+}
+
+/// `DWORD GetActiveProcessorCount(WORD GroupNumber)`. Minwine has one
+/// processor group, so `ALL_PROCESSOR_GROUPS` (0xffff) and group 0 report the
+/// host's active processors. Another group fails with `ERROR_INVALID_PARAMETER`;
+/// the documentation does not say which error a bad group gives (D179).
+#[unsafe(no_mangle)]
+pub extern "system" fn GetActiveProcessorCount(group: u32) -> u32 {
+    const ALL_PROCESSOR_GROUPS: u32 = 0xffff;
+    let group = group & 0xffff;
+    if group != ALL_PROCESSOR_GROUPS && group != 0 {
+        set_error(err::INVALID_PARAMETER);
+        return 0;
+    }
+    let mut b = [0u64; 8];
+    imports::NtQuerySystemInformation(0, addr_of(&mut b), sbi::SIZE as u32, 0);
+    ptr::read_u8(addr_of(&mut b) + sbi::NUMBER_OF_PROCESSORS as u64) as u32
 }

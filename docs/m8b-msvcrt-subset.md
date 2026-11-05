@@ -97,11 +97,11 @@ a call to them fails closed.
 | `_commode` | Task 07 (built) | `int`, 0 (D118) |
 | `__argv` | Task 07 | `char ***`: the argv table that `__getmainargs` builds, stored once |
 | `_acmdln` | Task 07 | `char *`: the command line from `GetCommandLineA`, stored at attach |
-| `__mb_cur_max` | Task 07 | `int`, 1: the C locale is single byte (D107) |
+| `__mb_cur_max` | Task 07 | `int`, initially 1; C/1252 use 1 and UTF8 uses 4 (D177) |
 | `_fmode` | Task 08 (built) | `int`, `_O_TEXT` (0x4000), as Microsoft documents and the oracle shows (D121); a caller may write it |
 | `_environ` | Task 08 (built) | `char **`: the environment table, replaced by `_putenv` (the table `main` got stays valid) |
 | `_iob` | Task 08 (built) | `FILE[3]`, see the FILE contract |
-| `_timezone` | Task 18 | `long`, set by `_tzset` (time subset) |
+| `_timezone` | Task 19 (built) | `long`, PST8PDT's 28800 until `_tzset` sets it from `TZ` or the OS zone (D178) |
 
 The rule for every data export: the exporting module owns the storage, a caller
 reads it, and a caller writes only the entries the table marks as writable.
@@ -120,7 +120,7 @@ ucrtbase (D107). Each item is independent of the other CRT's copy.
 | lock table | 48 `RTL_CRITICAL_SECTION` statics in `lock.rs` | attach; deleted by rollback | `_lock` and `_unlock` for callers' numbers; out of range is R6017 |
 | standard descriptors | Task 08: fds 0 to 2 hold the `GetStdHandle` results | attach | the handle values are not checked on Windows; Task 08's `msvcrt_stdio` observes them |
 | other descriptors | Task 08: a process-heap array of handle and flag entries, grown on demand | first `_open` | no fixed limit; `EMFILE` only when the heap cannot grow |
-| locale | statics in `locale.rs`, the C locale only | attach | `__lconv_init` (D107); other locales are Task 18 |
+| locale | statics in `locale.rs`, D107 C/1252/UTF8 subset | attach | D177: separate global categories; per-thread public lconv/query buffers |
 
 Errno isolation: msvcrt's `errno` is msvcrt's per-thread block, a different FLS
 slot from ucrtbase's, so the two CRTs' values never alias.
@@ -193,3 +193,25 @@ D49 case.
 | `msvcrt_flush_detach` | the process detach writing a stream's buffered bytes after `ExitProcess` (D121) | Task 08 | `oracle` |
 | `msvcrt_noflush_exit`, `msvcrt_noflush_amsg` | `_exit` and `_amsg_exit` flushing nothing, also not at detach (D121), where Wine's detach flushes | Task 08 | `oracle = no` |
 | `msvcrt_legacy_float` | the legacy `printf` float options and rounding, through `crates/crt` | Task 08 | `oracle`, with a D49 case where Wine and Windows differ |
+
+Task 18 checkpoint (D177, 2026-11-05): `setlocale`, `localeconv`,
+`___lc_codepage_func`, `___mb_cur_max_func` and `_time64` are owned by
+msvcrt and reuse only pure logic/adapters with UCRT. Windows 7+ public
+lconv includes the wide tail: 152 bytes, offsets in docs/abi.md.
+`msvcrt_locale_time` checks both DLLs' state/object independence, accepted
+names, C/US convention values, unsigned-char initialization, live UTC and
+actual ANSI/UTF8 filenames. It is a subset self-check; no native legacy
+UTF8 support is claimed. `_timezone`, `_tzset`, calendar/local-time/DST
+and `clock` are still missing; reached requirements are reported for
+Task 19, with no new export or successful stub for them.
+
+Task 19 checkpoint (D178, 2026-11-05): the frozen names lua54, lz4 and zstd
+reached are built: `_setjmp`, `longjmp` and `__C_specific_handler` forward
+to ntdll; the stateless strings, `strerror`/`perror`, the eleven `is*`
+classes and `tolower`/`toupper` (ASCII; partial), `rand`/`srand` (per
+thread, in the per-thread block), `qsort`/`bsearch`, `clock`, `signal`,
+`abort`, `_assert`, `_beginthreadex`, `_gmtime64`, `_localtime64`,
+`_mktime64`, `strftime`, `_tzset` and `_timezone`. The per-thread block
+gains the `rand` state and the shared `tm`. Cases: `msvcrt_corpus19`
+(oracle) and `msvcrt_corpus19_windows` (D49). `isprint` gets a `ref` rule
+(D120): busybox imports it and mingw's import library omits it.

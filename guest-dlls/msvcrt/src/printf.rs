@@ -55,12 +55,12 @@ impl Env for GuestEnv {
             _ => ptr::write_u64(addr, value),
         }
     }
-    // The "C" locale (D107): bytes are the first 256 code points.
+    // D177: use msvcrt-owned C/1252/UTF8 state.
     fn mb_to_wide(&self, bytes: &[u8]) -> Option<([u16; 2], usize, usize)> {
-        Some(([u16::from(bytes[0]), 0], 1, 1))
+        crate::locale::mb_to_wide(bytes)
     }
     fn wide_to_mb(&self, c: u32) -> Option<([u8; 4], usize)> {
-        (c < 0x100).then_some(([c as u8, 0, 0, 0], 1))
+        crate::locale::wide_to_mb(c)
     }
 }
 

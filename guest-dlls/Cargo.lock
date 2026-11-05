@@ -31,6 +31,7 @@ dependencies = [
 name = "kernelbase"
 version = "0.0.0"
 dependencies = [
+ "crt",
  "guest-build",
  "guest-common",
  "nt-types",

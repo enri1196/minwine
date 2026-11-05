@@ -1,0 +1,49 @@
+; The msvcrt exports M8b Task 19 added for the corpus (D178), imported by
+; msvcrt_corpus19: `cargo xtask guest-progs` makes libmsvcrt_corpus19.a of it.
+LIBRARY msvcrt.dll
+EXPORTS
+_setjmp
+longjmp
+memchr
+memcmp
+strcpy
+strcat
+strncpy
+strstr
+strspn
+strcspn
+strpbrk
+strcoll
+_strdup
+wcslen
+wcscmp
+wcsncmp
+wcscpy
+wcsstr
+strerror
+isalpha
+isupper
+islower
+isdigit
+isxdigit
+isspace
+ispunct
+isalnum
+isprint
+isgraph
+iscntrl
+tolower
+toupper
+rand
+srand
+qsort
+bsearch
+clock
+signal
+_beginthreadex
+_gmtime64
+_localtime64
+_mktime64
+strftime
+_tzset
+_timezone DATA

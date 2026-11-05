@@ -16,7 +16,6 @@ use crate::imports::{
 };
 use crate::lowio::{self, S_IWRITE, stat};
 
-const CP_ACP: u32 = 0;
 const INVALID_ATTRIBUTES: u32 = u32::MAX;
 const FILE_ATTRIBUTE_READONLY: u32 = 0x1;
 const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
@@ -26,7 +25,7 @@ const MAX_PATH: u64 = 260;
 /// The narrow string at `path` in UTF-16, in a heap block the caller
 /// frees; `None` after recording the error.
 pub fn widen(path: u64) -> Option<u64> {
-    let n = MultiByteToWideChar(CP_ACP, 0, path, -1, 0, 0);
+    let n = MultiByteToWideChar(crate::locale::file_codepage(), 0, path, -1, 0, 0);
     if n <= 0 {
         errno::set_os_error(GetLastError());
         return None;
@@ -36,7 +35,7 @@ pub fn widen(path: u64) -> Option<u64> {
         errno::set(errno::ENOMEM);
         return None;
     }
-    MultiByteToWideChar(CP_ACP, 0, path, -1, w, n);
+    MultiByteToWideChar(crate::locale::file_codepage(), 0, path, -1, w, n);
     Some(w)
 }
 
@@ -139,7 +138,7 @@ pub extern "C" fn _chmod(path: u64, mode: i32) -> i32 {
 /// page, or to a new block of at least `size` bytes when `buf` is NULL.
 /// NULL with `ERANGE` when it does not fit.
 fn narrow_out(w: u64, buf: u64, size: u64) -> u64 {
-    let need = WideCharToMultiByte(CP_ACP, 0, w, -1, 0, 0, 0, 0);
+    let need = WideCharToMultiByte(crate::locale::file_codepage(), 0, w, -1, 0, 0, 0, 0);
     if need <= 0 {
         errno::set_os_error(GetLastError());
         return 0;
@@ -158,7 +157,7 @@ fn narrow_out(w: u64, buf: u64, size: u64) -> u64 {
     } else {
         buf
     };
-    WideCharToMultiByte(CP_ACP, 0, w, -1, out, need as i32, 0, 0);
+    WideCharToMultiByte(crate::locale::file_codepage(), 0, w, -1, out, need as i32, 0, 0);
     out
 }
 

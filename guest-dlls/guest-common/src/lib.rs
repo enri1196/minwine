@@ -50,3 +50,5 @@ macro_rules! dll_entry {
         const _: extern "system" fn(u64, u32, u64) -> u32 = $f;
     };
 }
+
+pub mod locale;

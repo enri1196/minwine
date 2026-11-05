@@ -1,0 +1,4 @@
+# M8b Task 19 (D178): the msvcrt exports lua54, lz4 and zstd reached as
+# first blockers (tests/guest-progs/msvcrt_corpus19.c).
+exe = msvcrt_corpus19.exe
+since = M8

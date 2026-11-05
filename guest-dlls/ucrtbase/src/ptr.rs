@@ -45,3 +45,40 @@ pub fn strlen(addr: u64) -> usize {
 pub fn cstr<'a>(addr: u64) -> &'a [u8] {
     guest_common::ptr::bytes(addr, strlen(addr))
 }
+
+/// 32 random bits from the processor's DRBG (`rdrand`), for `rand_s`
+/// (D178). `None` when the processor has no `rdrand`
+/// (`CPUID.01H:ECX[30]`) or it gave nothing in ten tries, as Intel advises
+/// for a transient underflow.
+pub fn rdrand32() -> Option<u32> {
+    let ecx: u32;
+    // SAFETY: `cpuid` leaf 1 writes only EAX, EBX, ECX and EDX; RBX is
+    // saved and restored around it because LLVM reserves it.
+    unsafe {
+        core::arch::asm!(
+            "mov {save}, rbx",
+            "cpuid",
+            "mov rbx, {save}",
+            save = out(reg) _,
+            inout("eax") 1u32 => _,
+            out("ecx") ecx,
+            out("edx") _,
+            options(nostack, preserves_flags),
+        )
+    };
+    if ecx & (1 << 30) == 0 {
+        return None;
+    }
+    for _ in 0..10 {
+        let v: u32;
+        let ok: u8;
+        // SAFETY: `rdrand` writes its destination and the flags only.
+        unsafe {
+            core::arch::asm!("rdrand {v:e}", "setc {ok}", v = out(reg) v, ok = out(reg_byte) ok, options(nostack))
+        };
+        if ok != 0 {
+            return Some(v);
+        }
+    }
+    None
+}

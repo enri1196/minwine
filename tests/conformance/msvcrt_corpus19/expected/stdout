@@ -1,0 +1,41 @@
+setjmp returns 5 after 2
+memchr yes
+memcmp yes
+strcpy strcat "abcd"
+strncpy pads yes
+strstr yes
+strspn 0x4
+strcspn 0x2
+strpbrk yes
+strcoll yes
+_strdup yes
+wcslen 0x4
+wcscmp yes
+wcscpy wcsstr yes
+strerror 2 "No such file or directory"
+class 0x41 0x393
+class 0x7a 0x385
+class 0x35 0x398
+class 0x20 0x120
+class 0x9 0x420
+class 0x21 0x340
+class 0x7f 0x400
+class 0xe9 0x0
+tolower 0x7135
+toupper 0x5123
+rand 41 18467 6334
+qsort -8 -3 0 2 5 7 9
+bsearch yes
+clock advances yes
+signal yes
+signal bad yes
+_beginthreadex yes
+thread exit 0x2a
+gmtime 1995-3-14 12:41:29 wday 2 yday 72 dst 0
+gmtime negative NULL
+timezone 0x0
+localtime 1995-3-14 12:41:29 wday 2 yday 72 dst 0
+mktime 951958800
+normalized 2000-3-2 1:0:0 wday 4 yday 61 dst 0
+strftime 33 [Tue Mar 14 12:41:29 1995 073 PM %]
+strftime small 0x0

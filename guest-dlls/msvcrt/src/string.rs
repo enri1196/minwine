@@ -54,3 +54,239 @@ pub extern "C" fn strrchr(s: u64, c: i32) -> u64 {
     }
     t.iter().rposition(|&b| b == c).map_or(0, |i| s + i as u64)
 }
+
+// ---------------------------------------------------- reached by the corpus (D178)
+
+/// `void *memchr(const void *s, int c, size_t n)`
+#[unsafe(no_mangle)]
+pub extern "C" fn memchr(s: u64, c: i32, n: u64) -> u64 {
+    if n == 0 {
+        return 0;
+    }
+    ptr::bytes(s, n as usize).iter().position(|&b| b == c as u8).map_or(0, |i| s + i as u64)
+}
+
+/// `char *strcpy(char *dst, const char *src)`
+#[unsafe(no_mangle)]
+pub extern "C" fn strcpy(dst: u64, src: u64) -> u64 {
+    ptr::copy(dst, src, ptr::strlen(src) as u64 + 1);
+    dst
+}
+
+/// `char *strcat(char *dst, const char *src)`
+#[unsafe(no_mangle)]
+pub extern "C" fn strcat(dst: u64, src: u64) -> u64 {
+    strcpy(dst + ptr::strlen(dst) as u64, src);
+    dst
+}
+
+/// `char *strncpy(char *dst, const char *src, size_t n)`: pads with NULs.
+#[unsafe(no_mangle)]
+pub extern "C" fn strncpy(dst: u64, src: u64, n: u64) -> u64 {
+    let k = bounded(src, n).len() as u64;
+    ptr::copy(dst, src, k);
+    ptr::fill(dst + k, n - k, 0);
+    dst
+}
+
+/// `char *strstr(const char *s, const char *sub)`
+#[unsafe(no_mangle)]
+pub extern "C" fn strstr(s: u64, sub: u64) -> u64 {
+    let (h, n) = (cstr(s), cstr(sub));
+    if n.is_empty() {
+        return s;
+    }
+    h.windows(n.len()).position(|w| w == n).map_or(0, |i| s + i as u64)
+}
+
+fn set_of(chars: u64) -> [bool; 256] {
+    let mut set = [false; 256];
+    for &b in cstr(chars) {
+        set[usize::from(b)] = true;
+    }
+    set
+}
+
+/// `size_t strspn(const char *s, const char *accept)`
+#[unsafe(no_mangle)]
+pub extern "C" fn strspn(s: u64, accept: u64) -> u64 {
+    let set = set_of(accept);
+    cstr(s).iter().take_while(|&&b| set[usize::from(b)]).count() as u64
+}
+
+/// `size_t strcspn(const char *s, const char *reject)`
+#[unsafe(no_mangle)]
+pub extern "C" fn strcspn(s: u64, reject: u64) -> u64 {
+    let set = set_of(reject);
+    cstr(s).iter().take_while(|&&b| !set[usize::from(b)]).count() as u64
+}
+
+/// `char *strpbrk(const char *s, const char *accept)`
+#[unsafe(no_mangle)]
+pub extern "C" fn strpbrk(s: u64, accept: u64) -> u64 {
+    let set = set_of(accept);
+    cstr(s).iter().position(|&b| set[usize::from(b)]).map_or(0, |i| s + i as u64)
+}
+
+/// `int strcoll(const char *a, const char *b)`: byte order, as in the "C"
+/// collation; D107's other locales get no linguistic collation (D177).
+#[unsafe(no_mangle)]
+pub extern "C" fn strcoll(a: u64, b: u64) -> i32 {
+    strcmp(a, b)
+}
+
+/// `char *_strdup(const char *s)`: NULL gives NULL.
+#[unsafe(no_mangle)]
+pub extern "C" fn _strdup(s: u64) -> u64 {
+    if s == 0 {
+        return 0;
+    }
+    let n = ptr::strlen(s) as u64 + 1;
+    let p = crate::heap::alloc(n, false);
+    if p != 0 {
+        ptr::copy(p, s, n);
+    } else {
+        crate::errno::set(crate::errno::ENOMEM);
+    }
+    p
+}
+
+/// `size_t wcslen(const wchar_t *s)`
+#[unsafe(no_mangle)]
+pub extern "C" fn wcslen(s: u64) -> u64 {
+    ptr::wcslen(s) as u64
+}
+
+fn wide_at(s: u64, i: u64) -> u16 {
+    ptr::read_u16(s + 2 * i)
+}
+
+/// `int wcscmp(const wchar_t *a, const wchar_t *b)`: -1, 0 or 1.
+#[unsafe(no_mangle)]
+pub extern "C" fn wcscmp(a: u64, b: u64) -> i32 {
+    wcsncmp(a, b, u64::MAX)
+}
+
+/// `int wcsncmp(const wchar_t *a, const wchar_t *b, size_t n)`
+#[unsafe(no_mangle)]
+pub extern "C" fn wcsncmp(a: u64, b: u64, n: u64) -> i32 {
+    let mut i = 0;
+    while i < n {
+        let (x, y) = (wide_at(a, i), wide_at(b, i));
+        if x != y || x == 0 {
+            return x.cmp(&y) as i32;
+        }
+        i += 1;
+    }
+    0
+}
+
+/// `wchar_t *wcscpy(wchar_t *dst, const wchar_t *src)`
+#[unsafe(no_mangle)]
+pub extern "C" fn wcscpy(dst: u64, src: u64) -> u64 {
+    ptr::copy(dst, src, 2 * (ptr::wcslen(src) as u64 + 1));
+    dst
+}
+
+/// `wchar_t *wcsstr(const wchar_t *s, const wchar_t *sub)`
+#[unsafe(no_mangle)]
+pub extern "C" fn wcsstr(s: u64, sub: u64) -> u64 {
+    let (h, n) = (ptr::wcslen(s) as u64, ptr::wcslen(sub) as u64);
+    if n == 0 {
+        return s;
+    }
+    (0..=h.saturating_sub(n))
+        .take_while(|_| h >= n)
+        .find(|&i| (0..n).all(|j| wide_at(s, i + j) == wide_at(sub, j)))
+        .map_or(0, |i| s + 2 * i)
+}
+
+/// `char *strerror(int errnum)`: msvcrt's texts (`crt::errtext`).
+#[unsafe(no_mangle)]
+pub extern "C" fn strerror(errnum: i32) -> u64 {
+    crt::errtext::message(errnum).as_ptr() as u64
+}
+
+/// `void perror(const char *prefix)`: "prefix: message\n" on stderr.
+#[unsafe(no_mangle)]
+pub extern "C" fn perror(prefix: u64) {
+    let m = crt::errtext::message(crate::errno::get());
+    let err = crate::stdio::__iob_func() + 2 * 48;
+    crate::stdio::with(err, (), |s| {
+        if prefix != 0 && ptr::read_u8(prefix) != 0 {
+            s.write(prefix, ptr::strlen(prefix) as u64);
+            s.write(b": ".as_ptr() as u64, 2);
+        }
+        s.write(m.as_ptr() as u64, m.len() as u64 - 1);
+        s.write_byte(b'\n');
+        s.flush();
+    });
+}
+
+// ------------------------------------------------------------ character classes
+
+/// The `_ctype` bits of byte `c` (`_UPPER` 0x1, `_LOWER` 0x2, `_DIGIT` 0x4,
+/// `_SPACE` 0x8, `_PUNCT` 0x10, `_CONTROL` 0x20, `_BLANK` 0x40, `_HEX` 0x80,
+/// alphabetic 0x100): ASCII in every locale; bytes above 0x7F only in a
+/// code-page 1252 `LC_CTYPE`, through Unicode's retained CTYPE1 table
+/// (D177, D178).
+fn class(c: i32) -> u32 {
+    match c {
+        0x09..=0x0d => 0x28,
+        0x00..=0x1f | 0x7f => 0x20,
+        0x20 => 0x48,
+        0x30..=0x39 => 0x84,
+        0x41..=0x46 => 0x181,
+        0x47..=0x5a => 0x101,
+        0x61..=0x66 => 0x182,
+        0x67..=0x7a => 0x102,
+        0x21..=0x7e => 0x10,
+        0x80..=0xff if crate::locale::___lc_codepage_func() == 1252 => {
+            let mut wide = 0u16;
+            let mut b = c as u8;
+            if crate::imports::MultiByteToWideChar(1252, 0, ptr::addr_of(&mut b), 1, ptr::addr_of(&mut wide), 1) != 1 {
+                return 0;
+            }
+            u32::from(crt::classification::ctype1(wide).unwrap_or(0) & 0x1ff)
+        }
+        _ => 0,
+    }
+}
+
+macro_rules! ctype {
+    ($($name:ident = $mask:expr;)*) => {$(
+        #[doc = concat!("`int ", stringify!($name), "(int c)`")]
+        #[unsafe(no_mangle)]
+        pub extern "C" fn $name(c: i32) -> i32 {
+            (class(c) & $mask) as i32
+        }
+    )*};
+}
+
+ctype! {
+    isalpha = 0x103;
+    isupper = 0x1;
+    islower = 0x2;
+    isdigit = 0x4;
+    isxdigit = 0x80;
+    isspace = 0x8;
+    ispunct = 0x10;
+    isalnum = 0x107;
+    isprint = 0x157;
+    isgraph = 0x117;
+    iscntrl = 0x20;
+}
+
+/// `int tolower(int c)`: ASCII letters only. A byte above 0x7F comes back
+/// unchanged, also in a code-page 1252 `LC_CTYPE`, where Windows maps it
+/// (partial, D178).
+#[unsafe(no_mangle)]
+pub extern "C" fn tolower(c: i32) -> i32 {
+    if (0x41..=0x5a).contains(&c) { c + 0x20 } else { c }
+}
+
+/// `int toupper(int c)`
+#[unsafe(no_mangle)]
+pub extern "C" fn toupper(c: i32) -> i32 {
+    if (0x61..=0x7a).contains(&c) { c - 0x20 } else { c }
+}

@@ -1,0 +1,6 @@
+# M8b Task 19 (D178): the BOOL results of InitializeCriticalSectionEx and
+# InitializeCriticalSectionAndSpinCount, and LCMapStringW/Ex case mapping
+# (tests/guest-progs/k32_corpus19.c). Wine output; no full NLS equivalence
+# is inferred from this golden.
+exe = k32_corpus19.exe
+since = M8

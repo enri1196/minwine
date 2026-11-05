@@ -2774,7 +2774,7 @@ Publication authorization, 2026-11-04: after reviewing the completed Task 17 rep
   to master. The earlier no-publication statement describes the implementation checkpoint.
   Raw Windows text keeps its native bytes for manifest hash fidelity.
 
-## Task 18 [TODO] — Complete the retained locale, classification, and time subset
+## Task 18 [PROGRESS] — Complete the retained locale, classification, and time subset
 
 **Dependencies:** Task 17. **Primary files:** UCRT/msvcrt locale/time modules,
 `guest-dlls/kernelbase`, `crates/crt`, ntdll helpers as required.
@@ -2806,7 +2806,168 @@ documented Windows differences. Add API status tests only for what they cover.
 **Done when:** all declared locale/time/classification cases and the validation
 contract pass, and affected corpus cases no longer fail on these functions.
 
-## Task 19 [TODO] — Resolve remaining reached corpus blockers and D104–D106 gaps
+```text
+Execution record
+Agent/session: Codex gpt-6.1-sol (high), non-interactive exec
+Started: 2026-11-05T06:42:21 UTC; master 5136a10074c8690d6d73e82763db0a25e3124b53, initially clean.
+Decision: D177 — Retained locale, classification and UTC clock subset (M8b Task 18).
+Changed files:
+- api/STATUS.md — Generated API summary via api-status --write.
+- api/scope.txt — Narrow D114/D177 M8 rules before broader fallbacks.
+- api/status.txt — Partial statuses and meaningful test references; no unsupported promotion.
+- crates/crt/src/classification.rs — Bounded Unicode lookup, code-page contract and unit tests.
+- crates/crt/src/classification_data.rs — Generated Unicode16 retained CTYPE1 ranges.
+- crates/crt/src/lib.rs — Expose safe classification, locale and time modules.
+- crates/crt/src/locale.rs — Pure locale/category/convention tables and public layout tests.
+- crates/crt/src/time.rs — Checked FILETIME-to-time64 logic and epoch/range tests.
+- docs/abi.md — Verified Windows x64 lconv layout and ownership.
+- docs/decisions.md — D177 behavior, source, choices and evidence boundaries.
+- docs/m8b-implementation-tasks.md — Task 18 PROGRESS and required execution record.
+- docs/m8b-msvcrt-subset.md — Separate locale state, current data rules and excluded time ownership.
+- docs/m8b-progress.md — Factual checkpoint and reached corpus blockers.
+- guest-dlls/Cargo.lock — Record existing local crt dependency of kernelbase.
+- guest-dlls/guest-common/src/lib.rs — Register stateless locale memory adapters.
+- guest-dlls/guest-common/src/locale.rs — Fill CRT-owned public objects/query buffers through existing pointer helpers.
+- guest-dlls/kernel32/exports.def — Declare owning DLL exports/forwarders.
+- guest-dlls/kernelbase/Cargo.toml — Reuse existing safe crt crate.
+- guest-dlls/kernelbase/exports.def — Declare owning DLL exports/forwarders.
+- guest-dlls/kernelbase/src/lib.rs — Register retained NLS exports.
+- guest-dlls/kernelbase/src/nls.rs — Classification/page/enumeration subset wrappers.
+- guest-dlls/kernelbase/src/string.rs — Fix NULL-destination UTF8 sizing-query writes.
+- guest-dlls/msvcrt/exports.def — Declare owning DLL exports/forwarders.
+- guest-dlls/msvcrt/src/errno.rs — Independent per-thread object/query storage.
+- guest-dlls/msvcrt/src/files.rs — Select this CRT's code page for filenames and returned paths.
+- guest-dlls/msvcrt/src/lib.rs — Register locale/time module and describe ownership.
+- guest-dlls/msvcrt/src/locale.rs — Independent global locales, lconv, accessors and formatter hooks.
+- guest-dlls/msvcrt/src/printf.rs — Use this CRT's locale-dependent conversion hooks.
+- guest-dlls/msvcrt/src/time.rs — Owning CRT _time64 adapter through kernelbase.
+- guest-dlls/ucrtbase/exports.def — Declare owning DLL exports/forwarders.
+- guest-dlls/ucrtbase/src/errno.rs — Per-thread locale snapshot/object/query storage.
+- guest-dlls/ucrtbase/src/imports.rs — Import existing Windows time API.
+- guest-dlls/ucrtbase/src/lib.rs — Register locale/time module and describe ownership.
+- guest-dlls/ucrtbase/src/locale.rs — D107 categories, thread/global state, lconv, accessors and conversions.
+- guest-dlls/ucrtbase/src/startup.rs — Connect existing _configthreadlocale export to actual state.
+- guest-dlls/ucrtbase/src/stdio.rs — Select ACP or UTF8 for narrow filenames.
+- guest-dlls/ucrtbase/src/string.rs — Honor retained CP1252 narrow classification/case mapping.
+- guest-dlls/ucrtbase/src/time.rs — Owning CRT _time64 adapter through kernelbase.
+- tests/conformance/crt_locale_time/case.txt — Focused common or explicit D49/subset case metadata.
+- tests/conformance/crt_locale_time/expected/exit — Oracle-generated common output/version.
+- tests/conformance/crt_locale_time/expected/stderr — Oracle-generated common output/version.
+- tests/conformance/crt_locale_time/expected/stdout — Oracle-generated common output/version.
+- tests/conformance/crt_locale_time/expected/wine-version — Oracle-generated common output/version.
+- tests/conformance/crt_locale_time_windows/case.txt — Focused common or explicit D49/subset case metadata.
+- tests/conformance/k32_classification/case.txt — Focused common or explicit D49/subset case metadata.
+- tests/conformance/k32_classification/expected/exit — Oracle-generated common output/version.
+- tests/conformance/k32_classification/expected/stderr — Oracle-generated common output/version.
+- tests/conformance/k32_classification/expected/stdout — Oracle-generated common output/version.
+- tests/conformance/k32_classification/expected/wine-version — Oracle-generated common output/version.
+- tests/conformance/k32_classification_subset/case.txt — Focused common or explicit D49/subset case metadata.
+- tests/conformance/msvcrt_locale_time/case.txt — Focused common or explicit D49/subset case metadata.
+- tests/guest-progs/crt_locale_time.c — Focused guest assertions/observations for Task 18.
+- tests/guest-progs/crt_locale_time_windows.c — Focused guest assertions/observations for Task 18.
+- tests/guest-progs/k32_classification.c — Focused guest assertions/observations for Task 18.
+- tests/guest-progs/k32_classification_subset.c — Focused guest assertions/observations for Task 18.
+- tests/guest-progs/msvcrt_locale_time.c — Focused guest assertions/observations for Task 18.
+- tests/windows-probes/locale_time/README.md — Native Windows observation probe/build and evidence instructions.
+- tests/windows-probes/locale_time/probe.c — Native Windows observation probe/build and evidence instructions.
+- tools/nls/LICENSE-UNICODE.txt — Unicode data permission notice.
+- tools/nls/README.md — Data provenance, hash, regeneration and limits.
+- tools/nls/generate.py — Pinned, offline UnicodeData-to-ranges generator.
+Commands, exit codes, and decisive output:
+- `timeout 1800s cargo xtask conformance corpus-rg corpus-bat corpus-fd corpus-jq corpus-gojq corpus-hexyl corpus-sqlite3 corpus-zstd corpus-xz corpus-lz4 corpus-curl corpus-7za corpus-busybox corpus-lua54 corpus-b3sum corpus-nasm corpus-ninja corpus-glslang corpus-python` — exit 1; corpus-7za: FAILED; corpus-bat: FAILED; corpus-busybox: FAILED; corpus-curl: FAILED; corpus-fd: FAILED; corpus-glslang: FAILED; corpus-gojq: FAILED; corpus-jq: FAILED; corpus-lua54: FAILED; corpus-lz4: FAILED; corpus-nasm: FAILED; corpus-ninja: FAILED; corpus-python: FAILED; corpus-rg: FAILED; corpus-sqlite3: FAILED; corpus-xz: FAILED; corpus-zstd: FAILED; xtask: conformance: 17 case(s) failed (`corpus-before.log`).
+- `timeout 300s cargo test -p crt --lib` — exit 0; test result: ok. 84 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s (`host-focused.log`).
+- `timeout 600s cargo xtask guest-dlls` — exit 0; copied 8 DLLs to /home/enrico/Projects/minwine/target/guest/system32 (`build-initial.log`).
+- `timeout 600s cargo xtask guest-progs` — exit 0; 100 fixtures built. (`progs-initial.log`).
+- `timeout 600s cargo xtask oracle k32_classification` — exit 0; oracle: wine-11.21; k32_classification: exit 5 (`oracle-classification-1.log`).
+- `timeout 600s cargo xtask oracle crt_locale_time` — exit 0; oracle: wine-11.21; crt_locale_time: exit 1 (`oracle-crt-1.log`).
+- `timeout 600s cargo xtask guest-progs` — exit 0; 100 fixtures built. (`progs-research.log`).
+- `timeout 600s cargo xtask oracle crt_locale_time` — exit 0; oracle: wine-11.21; crt_locale_time: exit 1 (`oracle-crt-research.log`).
+- `timeout 600s cargo xtask oracle k32_classification` — exit 0; oracle: wine-11.21; k32_classification: exit 0 (`oracle-classification-2.log`).
+- `timeout 600s cargo xtask guest-dlls` — exit 0; copied 8 DLLs to /home/enrico/Projects/minwine/target/guest/system32 (`build-corrected.log`).
+- `timeout 120s cargo xtask api-status --write` — exit 0; wrote api/STATUS.md (`generator-status.log`).
+- `timeout 600s cargo xtask guest-progs` — exit 0; 103 fixtures built. (`progs-focused.log`).
+- `timeout 600s cargo xtask oracle crt_locale_time` — exit 0; oracle: wine-11.21; crt_locale_time: exit 0 (`oracle-final-1-crt_locale_time.log`).
+- `timeout 600s cargo xtask oracle k32_classification` — exit 0; oracle: wine-11.21; k32_classification: exit 0 (`oracle-final-1-k32_classification.log`).
+- `timeout 600s cargo xtask oracle crt_locale_time` — exit 0; oracle: wine-11.21; crt_locale_time: exit 0 (`oracle-final-2-crt_locale_time.log`).
+- `timeout 600s cargo xtask oracle k32_classification` — exit 0; oracle: wine-11.21; k32_classification: exit 0 (`oracle-final-2-k32_classification.log`).
+- `timeout 600s cargo xtask guest-dlls` — exit 0; copied 8 DLLs to /home/enrico/Projects/minwine/target/guest/system32 (`focused-build-final.log`).
+- `timeout 300s cargo xtask conformance crt_locale_time k32_classification crt_locale_time_windows k32_classification_subset msvcrt_locale_time` — exit 1; crt_locale_time: FAILED; msvcrt_locale_time: FAILED; xtask: conformance: 2 case(s) failed (`focused-guests.log`).
+- `timeout 600s cargo xtask guest-progs` — exit 0; 103 fixtures built. (`progs-diagnose.log`).
+- `timeout 300s cargo xtask conformance crt_locale_time msvcrt_locale_time` — exit 1; crt_locale_time: FAILED; msvcrt_locale_time: FAILED; xtask: conformance: 2 case(s) failed (`focused-diagnose.log`).
+- `timeout 30s gdb -batch -x target/m8b/task18/panic.gdb --args target/debug/minwine run --prefix target/m8b/task18/debug-prefix --system32 target/guest/system32 --work-dir target/conformance/crt_locale_time/work target/guest-progs/crt_locale_time.exe` — exit 1;  (`panic-diagnose.log`).
+- `timeout 30s gdb -batch -x target/m8b/task18/panic.gdb --args target/debug/minwine run --prefix target/m8b/task18/debug-prefix --system32 target/guest/system32 --work-dir target/conformance/crt_locale_time/work target/guest-progs/crt_locale_time.exe` — exit 0; 0 fixtures built. (`panic-diagnose-2.log`).
+- `timeout 600s cargo xtask guest-dlls` — exit 0; copied 8 DLLs to /home/enrico/Projects/minwine/target/guest/system32 (`build-sizing-fix.log`).
+- `timeout 600s cargo xtask guest-progs` — exit 0; 103 fixtures built. (`progs-sizing-fix.log`).
+- `timeout 120s cargo fmt --all` — exit 0; No diagnostics. (`fmt-host.log`).
+- `timeout 120s cargo fmt --manifest-path guest-dlls/Cargo.toml --all` — exit 0; No diagnostics. (`fmt-guest.log`).
+- `timeout 300s cargo xtask conformance crt_locale_time k32_classification crt_locale_time_windows k32_classification_subset msvcrt_locale_time` — exit 0; crt_locale_time: ok; crt_locale_time_windows: ok; k32_classification: ok; k32_classification_subset: ok; msvcrt_locale_time: ok (`focused-guests-sizing.log`).
+- `timeout 300s cargo test -p crt --lib` — exit 0; test result: ok. 84 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s (`host-final.log`).
+- `timeout 300s cargo clippy --manifest-path guest-dlls/Cargo.toml --target x86_64-pc-windows-gnu -- -D warnings` — exit 0;     Checking guest-common v0.0.0 (/home/enrico/Projects/minwine/guest-dlls/guest-common);     Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.55s (`clippy-guest.log`).
+- `timeout 120s cargo xtask api-status --write` — exit 0; wrote api/STATUS.md (`generator-final.log`).
+- `timeout 600s cargo xtask guest-dlls` — exit 0; copied 8 DLLs to /home/enrico/Projects/minwine/target/guest/system32 (`contract-01.log`).
+- `timeout 120s cargo xtask check-guest-binaries` — exit 0; check-guest-binaries: ok (`contract-02.log`).
+- `timeout 600s cargo xtask guest-progs` — exit 0; 103 fixtures built. (`contract-03.log`).
+- `timeout 1800s cargo xtask conformance` — exit 0; 35 cases ok; 69 skipped. (`contract-04.log`).
+- `timeout 300s cargo xtask conformance crt_hello crt_selfcheck crt_strings` — exit 0; crt_hello: ok; crt_selfcheck: ok; crt_strings: ok (`contract-05.log`).
+- `timeout 120s python3 target/m8b/task18/inventory.py` — exit 0; zstd.exe: msvcrt.dll!clock; zstd.exe: msvcrt.dll!localeconv (`import-inventory.log`).
+- `timeout 60s x86_64-w64-mingw32-clang -std=c11 -O1 -Wall -Wextra -Werror -ffreestanding -fno-builtin -fno-stack-protector -fms-extensions -fasynchronous-unwind-tables -nostdlib -Wl,--entry,probe_entry -Wl,--subsystem,console tests/windows-probes/locale_time/probe.c -lkernel32 -o target/m8b/task18/windows-locale-time-probe.exe` — exit 0; No diagnostics. (`windows-probe-build.log`).
+- `timeout 600s cargo xtask guest-progs` — exit 1; /home/enrico/Projects/minwine/tests/guest-progs/crt_locale_time.c:17:22: error: '___lc_codepage_func' redeclared without 'dllimport' attribute: previous 'dllimport' ignored [-Werror,-Winconsistent-dllimport]; /home/enrico/Projects/minwine/tests/guest-progs/crt_locale_time.c:18:13: error: '___mb_cur_max_func' redeclared without 'dllimport' attribute: previous 'dllimport' ignored [-Werror,-Winconsistent-dllimport]; xtask: "x86_64-w64-mingw32-clang" "-O1" "-Wall" "-Werror" "-o" "/home/enrico/Projects/minwine/target/guest-progs/crt_locale_time.exe" "/home/enrico/Projects/minwine/tests/guest-progs/crt_locale_time.c" "-fno-builtin": exit status: 1 (`progs-final-cases.log`).
+- `timeout 300s cargo xtask conformance crt_locale_time_windows k32_classification_subset msvcrt_locale_time` — exit 0; 3 older fixture cases ok; NOT final-source evidence after failed guest-progs; superseded by fresh rebuilt runs. (`focused-final-cases.log`).
+- `timeout 1800s cargo xtask conformance corpus-rg corpus-bat corpus-fd corpus-jq corpus-gojq corpus-hexyl corpus-sqlite3 corpus-zstd corpus-xz corpus-lz4 corpus-curl corpus-7za corpus-busybox corpus-lua54 corpus-b3sum corpus-nasm corpus-ninja corpus-glslang corpus-python` — exit 1; corpus-7za: FAILED; corpus-bat: FAILED; corpus-busybox: FAILED; corpus-curl: FAILED; corpus-fd: FAILED; corpus-glslang: FAILED; corpus-gojq: FAILED; corpus-jq: FAILED; corpus-lua54: FAILED; corpus-lz4: FAILED; corpus-nasm: FAILED; corpus-ninja: FAILED; corpus-python: FAILED; corpus-rg: FAILED; corpus-sqlite3: FAILED; corpus-xz: FAILED; corpus-zstd: FAILED; xtask: conformance: 17 case(s) failed (`corpus-after.log`).
+- `timeout 600s cargo xtask guest-progs` — exit 0; 103 fixtures built. (`progs-final-corrected.log`).
+- `timeout 600s cargo xtask oracle crt_locale_time` — exit 0; oracle: wine-11.21; crt_locale_time: exit 0 (`oracle-accessors-1.log`).
+- `timeout 600s cargo xtask oracle crt_locale_time` — exit 0; oracle: wine-11.21; crt_locale_time: exit 0 (`oracle-accessors-2.log`).
+- `timeout 300s cargo xtask conformance --repeat 5 crt_locale_time k32_classification crt_locale_time_windows k32_classification_subset msvcrt_locale_time` — exit 0; crt_locale_time: ok (5 runs); crt_locale_time_windows: ok (5 runs); k32_classification: ok (5 runs); k32_classification_subset: ok (5 runs); msvcrt_locale_time: ok (5 runs) (`focused-final-corrected.log`).
+- `timeout 120s cargo xtask api-status --strict` — exit 0; api-status --strict: ok; core tier: 10703 exports: 1470 tested, 506 implemented, 935 partial, 8 stub, 7784 missing (`api-strict.log`).
+- `timeout 120s cargo xtask api-status --corpus tests/corpus/bin` — exit 0; Import coverage only; full output in log. (`api-corpus.log`).
+- `timeout 120s cargo xtask api-status --list kernel32.dll --target M6 --status missing` — exit 0; No matching missing M6 entries. (`api-list.log`).
+- `timeout 300s cargo xtask conformance msvcrt_flush_detach msvcrt_legacy_float msvcrt_locale_time msvcrt_noflush_amsg msvcrt_noflush_exit msvcrt_selfcheck msvcrt_state msvcrt_stdio msvcrt_threads msvcrt_varargs` — exit 0; msvcrt_flush_detach: ok; msvcrt_legacy_float: ok; msvcrt_locale_time: ok; msvcrt_noflush_amsg: ok; msvcrt_noflush_exit: ok; msvcrt_selfcheck: ok; msvcrt_state: ok; msvcrt_stdio: ok; msvcrt_threads: ok; msvcrt_varargs: ok (`msvcrt-regression.log`).
+- `timeout 120s rustfmt --edition 2024 guest-dlls/ucrtbase/src/locale.rs guest-dlls/msvcrt/src/locale.rs` — exit 0; No diagnostics. (`fmt-locale-final.log`).
+- `timeout 600s cargo xtask guest-dlls` — exit 0; copied 8 DLLs to /home/enrico/Projects/minwine/target/guest/system32 (`guest-final-update.log`).
+- `timeout 600s cargo xtask guest-progs` — exit 0; 103 fixtures built. (`progs-final-update.log`).
+- `timeout 300s cargo xtask conformance --repeat 5 crt_locale_time k32_classification crt_locale_time_windows k32_classification_subset msvcrt_locale_time` — exit 0; crt_locale_time: ok (5 runs); crt_locale_time_windows: ok (5 runs); k32_classification: ok (5 runs); k32_classification_subset: ok (5 runs); msvcrt_locale_time: ok (5 runs) (`focused-lifetime-final.log`).
+- `timeout 120s cargo xtask check-guest-binaries` — exit 0; check-guest-binaries: ok (`binary-final.log`).
+- `timeout 300s cargo clippy --manifest-path guest-dlls/Cargo.toml --target x86_64-pc-windows-gnu -- -D warnings` — exit 0;     Checking vcruntime140 v0.0.0 (/home/enrico/Projects/minwine/guest-dlls/vcruntime140);     Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.46s (`guest-clippy-final.log`).
+- `timeout 30s x86_64-w64-mingw32-objdump -p target/m8b/task18/windows-locale-time-probe.exe` — exit 0; DLL Name: KERNEL32.dll (`windows-probe-imports.log`).
+- `timeout 120s python3 target/m8b/task18/audit.py` — exit 0; corpus-zstd: all stdout/stderr/work bytes unchanged; IMPLEMENTED = 7 (`evidence-audit.log`).
+- `timeout 1800s cargo xtask conformance` — exit 0; 35 cases ok; 69 skipped. (`closure-conformance.log`).
+- `timeout 300s cargo xtask conformance crt_hello crt_selfcheck crt_strings msvcrt_flush_detach msvcrt_legacy_float msvcrt_locale_time msvcrt_noflush_amsg msvcrt_noflush_exit msvcrt_selfcheck msvcrt_state msvcrt_stdio msvcrt_threads msvcrt_varargs` — exit 0; crt_hello: ok; crt_selfcheck: ok; crt_strings: ok; msvcrt_flush_detach: ok; msvcrt_legacy_float: ok; msvcrt_locale_time: ok; msvcrt_noflush_amsg: ok; msvcrt_noflush_exit: ok; msvcrt_selfcheck: ok; msvcrt_state: ok; msvcrt_stdio: ok; msvcrt_threads: ok; msvcrt_varargs: ok (`closure-crt-regression.log`).
+- `timeout 1800s cargo xtask conformance corpus-rg corpus-bat corpus-fd corpus-jq corpus-gojq corpus-hexyl corpus-sqlite3 corpus-zstd corpus-xz corpus-lz4 corpus-curl corpus-7za corpus-busybox corpus-lua54 corpus-b3sum corpus-nasm corpus-ninja corpus-glslang corpus-python` — exit 1; corpus-7za: FAILED; corpus-bat: FAILED; corpus-busybox: FAILED; corpus-curl: FAILED; corpus-fd: FAILED; corpus-glslang: FAILED; corpus-gojq: FAILED; corpus-jq: FAILED; corpus-lua54: FAILED; corpus-lz4: FAILED; corpus-nasm: FAILED; corpus-ninja: FAILED; corpus-python: FAILED; corpus-rg: FAILED; corpus-sqlite3: FAILED; corpus-xz: FAILED; corpus-zstd: FAILED; xtask: conformance: 17 case(s) failed (`corpus-final.log`).
+- `timeout 120s cargo xtask api-status --write` — exit 0; wrote api/STATUS.md (`generator-closure.log`).
+- `timeout 120s cargo xtask api-status --strict` — exit 0; api-status --strict: ok; core tier: 10703 exports: 1470 tested, 506 implemented, 935 partial, 8 stub, 7784 missing (`api-strict-closure.log`).
+- `timeout 30s git diff --check` — exit 0; No diagnostics. (`diff-check.log`).
+- `timeout 1800s cargo xtask ci` — exit 124; CI exit 124; timed out in the unchanged analytic::analytic_complex_mathematical_acceptance test; release math and later CI checks were not reached. Workspace 601 passed before math-reference. (`contract-06.log`).
+- `timeout 60s x86_64-w64-mingw32-clang -std=c11 -O1 -Wall -Wextra -Werror -ffreestanding -fno-builtin -fno-stack-protector -fms-extensions -fasynchronous-unwind-tables -nostdlib -Wl,--entry,probe_entry -Wl,--subsystem,console tests/windows-probes/locale_time/probe.c -lkernel32 -o target/m8b/task18/windows-locale-time-probe.exe` — exit 0; No diagnostics. (`windows-probe-final.log`).
+- `timeout 120s python3 target/m8b/task18/audit.py` — exit 0; corpus-zstd: all stdout/stderr/work bytes unchanged; IMPLEMENTED = 7 (`audit-final.log`).
+- `timeout 300s cargo xtask check-lints` — exit 0; check-lints: ok (`closure-lints.log`).
+- `timeout 300s cargo xtask check-guest-unsafe` — exit 0; check-guest-unsafe: ok (`closure-unsafe.log`).
+- `timeout 300s cargo xtask check-nt-layer-deps` — exit 0; check-nt-layer-deps: ok (`closure-layering.log`).
+- `timeout 300s cargo xtask apiset-table --check` — exit 0; apiset-table --check: ok (`closure-apiset.log`).
+- `timeout 300s cargo xtask bench --check` — exit 0; printf: Deferred; benchmark manifest: ok (11 workloads; pending/deferred entries are not results) (`closure-bench-manifest.log`).
+- `timeout 30s git diff --check` — exit 0; No diagnostics. (`documentation-check.log`).
+Evidence directory: target/m8b/task18/ (commands.jsonl, complete logs, raw before/after corpus stdout/stderr/work,
+  repeated oracle captures, source/artifact hashes, corpus-imports.tsv, corpus-ledger.md,
+  native probe executable and CI process/evidence snapshots). Goldens generated only through xtask oracle.
+Remaining prerequisites/failures:
+- Task 18: native Windows evidence is unavailable for D177's unverified NLS error/count choices, exact English-US lconv fields (including the disputed fourth currency separator/positive sign position), full retained UCD-to-Windows agreement, and ambiguous wctomb NULL/single-wchar supplementary behavior. The ready probe was cross-built only, not run on Windows. New APIs stay partial; Task 18 stays PROGRESS.
+- Validation / existing Task 11 math-reference harness: CI exit 124; timed out in the unchanged analytic::analytic_complex_mathematical_acceptance test; release math and later CI checks were not reached. No timeout increase, numerical waiver, math source change, or Task 11 status change. No pre-change CI run establishes whether the timeout predates this assignment. Full CI acceptance remains outstanding.
+- Task 19: all 17 remaining approved corpus failures below. In particular nasm now reaches _localtime64; this is explicitly excluded from Task 18 rather than silently implementing local time/DST. lz4 still reaches clock. No needs= exclusion or weaker workload was introduced.
+- Early failed oracle captures (guest exits 5/1, command exits 0) were research outputs, not accepted goldens.
+  D49 split follows primary docs; common final captures exit 0 and are byte-identical in two recordings.
+- Initial focused guest failures exit 229 were fixed in the UTF8 sizing callbacks, not exempted.
+  Redundant fixture dllimport redeclarations caused one guest-progs exit 1 and were removed.
+  The following focused-final-cases pass used older artifacts and is not final-source evidence;
+  progs-final-corrected/focused-final-corrected and the later lifetime closure rebuilt and passed.
+- The six contract commands ran in order. A later guest-only lconv lifetime correction got fresh guest
+  builds/binary/clippy, five-repeat named cases, default/CRT/msvcrt/corpus execution while CI's unchanged
+  host/math sources continued. No full post-correction CI pass is inferred.
+- A few incidental whole-guest rustfmt changes to untouched math.rs/intrinsics.rs were restored to the
+  initially clean HEAD bytes. No math implementation or generated math fixture was changed.
+- No commit, push, branch, PR, stash, needs= addition, unrelated task-status change, or syscall change.
+Finished: 2026-11-05T07:37:58.997003+00:00 (implementation checkpoint; Task 18 remains PROGRESS).
+```
+
+## Task 19 [PROGRESS] — Resolve remaining reached corpus blockers and D104–D106 gaps
 
 **Dependencies:** Task 18. **Primary files:** blocker ledger, affected DLLs,
 `crates/crt`, guest tests, API bookkeeping.
@@ -2844,6 +3005,110 @@ is implemented in Task 18.
 **Done when:** every untagged executable's approved functional runs pass with
 their reference outputs and file effects, all retained CRT obligations have
 tests, and every excluded dependency has explicit approval and metadata.
+
+```text
+Execution record
+Agent/session: Claude Code subagent (Opus), general-purpose
+Started: 2026-11-05T08:20Z; master 5136a10 with Task 18's uncommitted work preserved as the base.
+Decision: D178 — Task 19's reached corpus blockers: what is implemented and what is a scope
+  conflict. Written during the implementation, after the first fixes, not before them (deviation).
+Changed files (Task 19 only; Task 18's uncommitted files are kept as they were except where listed):
+- api/STATUS.md — regenerated with api-status --write.
+- api/scope.txt — D178 msvcrt plan rules (frozen-subset names reached); `ref msvcrt.dll isprint` (D120).
+- api/status.txt — D178 entries for every new direct export; partial/implemented where untested.
+- crates/crt/src/calendar.rs (new) — civil dates, zones (TZ, TIME_ZONE_INFORMATION), gmtime/localtime/mktime, strftime; tests.
+- crates/crt/src/casing_data.rs (new, generated) — Unicode 16.0.0 simple case mappings of D177's units.
+- crates/crt/src/classification.rs — map_case over the generated table; tests.
+- crates/crt/src/errtext.rs (new) — the CRT errno texts (ucrtbase's table) for msvcrt; tests.
+- crates/crt/src/fileinfo.rs (new) — _open flag translation and _stat64 layout/modes; tests.
+- crates/crt/src/lib.rs — register the new modules.
+- crates/crt/src/sort.rs (new) — heapsort, bsearch, rand's generator; tests.
+- tools/nls/generate.py — also emits casing_data.rs; classification_data.rs regenerated byte-identical.
+- guest-dlls/kernelbase/src/sync.rs, imports.rs, exports.def; guest-dlls/kernel32/exports.def —
+  InitializeCriticalSectionEx/AndSpinCount as BOOL wrappers; LCMapStringW/Ex forwarders.
+- guest-dlls/kernelbase/src/nls.rs — LCMapStringW/LCMapStringEx case-mapping subset.
+- guest-dlls/ucrtbase/src/{stdio,printf,convert,heap,errno,imports,lowio,ptr,lib,time}.rs,
+  new {thread,utility,files}.rs, exports.def — the ucrtbase functions of D178.
+- guest-dlls/msvcrt/src/{string,errno,imports,lib,time}.rs, new utility.rs, exports.def — msvcrt's.
+- tests/guest-progs/{crt_corpus19,crt_corpus19_windows,msvcrt_corpus19,msvcrt_corpus19_windows,
+  k32_corpus19,k32_corpus19_subset}.c, msvcrt_corpus19.def; tests/conformance/ the six cases
+  (goldens of the three common ones only through cargo xtask oracle).
+- docs/decisions.md (D178), docs/m8b-progress.md, docs/m8b-msvcrt-subset.md, this record.
+Commands, exit codes, and decisive output (logs under target/m8b/task19/):
+- `timeout 600s cargo xtask guest-dlls` — exit 0; copied 8 DLLs (before/guest-dlls.log).
+- `timeout 1800s cargo xtask conformance corpus-rg ... corpus-python` (baseline) — exit 1; 2 ok
+  (b3sum, hexyl), 17 FAILED, every ledger row confirmed (before/corpus.log).
+- gdb (scratchpad ff.gdb, ninja1-3.gdb) on corpus-ninja — fast fail code 7 at __scrt_common_main_seh;
+  __vcrt_initialize failed; InitializeCriticalSectionEx resolved to ntdll's and returned 0.
+- `timeout 1800s cargo xtask conformance <19 corpus cases>` (mid) — exit 1; 9 ok, 10 FAILED (mid/corpus.log).
+- `timeout 300s cargo test -p crt --lib` — exit 0; 97 passed (contract/11-crt-tests.log).
+- `timeout 600s cargo xtask oracle crt_corpus19` x2, `... msvcrt_corpus19` x2, `... k32_corpus19` x2 —
+  each exit 0, oracle wine-11.21; the two final captures of each are identical (diff -r).
+- `timeout 120s cargo xtask api-status --check` — exit 1 first (isprint not in the reference list),
+  then exit 0 after the D120 ref rule; `--write` wrote api/STATUS.md.
+- `timeout 600s cargo clippy --manifest-path guest-dlls/Cargo.toml --target x86_64-pc-windows-gnu
+  -- -D warnings` — exit 101 first (3 redundant closures), then exit 0 (clippy-guest.log).
+- Validation contract, sequential (contract/):
+  `timeout 600s cargo xtask guest-dlls` — exit 0; copied 8 DLLs.
+  `timeout 120s cargo xtask check-guest-binaries` — exit 0; check-guest-binaries: ok.
+  `timeout 600s cargo xtask guest-progs` — exit 0; 110 fixtures built.
+  `timeout 1800s cargo xtask conformance` — exit 0; 35 ok, 75 skipped (IMPLEMENTED = 7).
+  `timeout 300s cargo xtask conformance crt_hello crt_selfcheck crt_strings` — exit 0; all ok.
+  `timeout 1800s cargo xtask conformance <41 non-math M8 cases by name>` — exit 0; 41 ok,
+    including the six new cases and every msvcrt_*, crt_locale_time*, k32_*, cxxeh*, m8b_* case.
+  `timeout 1800s cargo xtask conformance <19 corpus cases>` — exit 1; 9 ok (b3sum glslang hexyl jq
+    lua54 nasm sqlite3 xz zstd), 10 FAILED at the scope conflicts below (07-corpus.log, after/).
+  `timeout 1800s cargo xtask ci --without-math-reference` — exit 0; 614 tests passed, 0 failed;
+    check-lints ok; apiset-table --check ok; api-status --strict ok; benchmark manifest ok.
+  `timeout 120s cargo xtask api-status --strict` — exit 0; core tier: 10703 exports: 1520 tested,
+    542 implemented, 963 partial, 8 stub, 7670 missing.
+  `timeout 30s git diff --check` — exit 0; no output.
+  The math_* cases and the math-reference CI steps were not run (user's instruction).
+Ledger (first actual failure -> fix -> after):
+- glslang: ucrtbase!_get_stream_buffer_pointers -> streams/_s/new handler/threads -> ok.
+- jq: ucrtbase!rand_s, then _fullpath -> rand_s, files.rs -> ok.
+- lua54: msvcrt!_setjmp -> forwarders and the msvcrt batch -> ok.
+- nasm: ucrtbase!_localtime64 -> calendar time and strftime -> ok.
+- sqlite3, ninja: fast fail 7 (InitializeCriticalSectionEx returned NTSTATUS 0) -> BOOL wrappers,
+  then kernel32!LCMapStringW -> case-mapping subset -> sqlite3 ok; ninja stops at GetActiveProcessorCount.
+- xz: ucrtbase!_open -> files.rs -> ok.  zstd: msvcrt!_beginthreadex -> msvcrt batch -> ok.
+- lz4: msvcrt!clock -> clock -> stops at DeviceIoControl.
+- python: vcruntime140 DllMain (same InitializeCriticalSectionEx defect) -> stops at PathCchSkipRoot.
+- 7za, busybox, bat, fd, curl, rg, gojq: unchanged scope conflicts.
+D104–D106 audit (ucrtbase; retained obligations without a test remain open):
+- threads: _beginthreadex/_beginthread tested (crt_corpus19); no module reference; ucrtbase FLS
+  cleanup of CRT threads has no dedicated case.
+- exit: exit and _crt_atexit tested; _cexit, _c_exit, _exit, _Exit, quick_exit,
+  _crt_at_quick_exit, the onexit-table trio, abort, _set_abort_behavior implemented, untested.
+- invalid parameters: _set_invalid_parameter_handler tested; the thread-local handler and
+  _invalid_parameter_noinfo implemented, untested.
+- heap: _aligned_* missing; the new handler under _set_new_mode(1) not called by malloc.
+- environment: _putenv missing in ucrtbase; _initialize_wide_environment implemented, untested.
+- streams/buffering/text: setvbuf full buffering, fprintf, fflush and fread readback (Task 20's
+  path) and text-mode reads tested in crt_corpus19; _getmaxstdio/_setmaxstdio missing; Unicode
+  text modes EINVAL (D105); _read/_write/_lseeki64/_close/_commit/_isatty implemented, untested.
+- wildcard argv (_crt_argv_expanded_arguments, msvcrt doWildCard): no test, partial.
+- scanf (__stdio_common_vfscanf/vsscanf) missing; _vsnprintf_s and positional _p forms missing;
+  __stdio_common_vsprintf_s added (partial).
+- floating-point formatting: no dedicated UCRT oracle golden (only checks in crt_strings,
+  crt_selfcheck); msvcrt has msvcrt_legacy_float.
+Evidence directory: target/m8b/task19/ (before/, mid/, after/ corpus outputs and stderr, manual/
+  gdb logs, contract/ logs and exits.txt, oracle captures, missing-imports.txt, api-corpus.log).
+Remaining prerequisites/failures:
+- Scope conflicts needing the user (no needs= added, nothing implemented): 7za advapi32
+  OpenProcessToken; busybox advapi32 CryptAcquireContextA; bat and fd static combase.dll; curl
+  static normaliz.dll; rg and gojq bcryptprimitives.dll (ProcessPrng); lz4 kernel32 DeviceIoControl
+  (FSCTL_SET_SPARSE on out.txt, result ignored); ninja GetActiveProcessorCount; python
+  PathCchSkipRoot (and later-tier bcrypt/advapi32/ws2_32/version imports). D178 has the paths.
+- D114: AddDllDirectory still fails closed; closing it needs loader user directories (guest ABI).
+- D104–D106: every open audit item above.
+- Unverified choices awaiting Windows evidence: "C" %c and English-US %x/%X; LCMapString casing
+  outside the exercised characters; LCMapStringEx's error for lpReserved/sortHandle; rand_s's
+  ENOMEM without rdrand.
+- Task 18 stays PROGRESS (D177 unverified items untouched); math-reference CI steps not run.
+- No commit, push, branch, stash, PR, needs= addition or syscall change.
+Finished: 2026-11-05 (checkpoint; Task 19 remains PROGRESS).
+```
 
 ## Task 20 [TODO] — Define and implement the printf benchmark workload
 

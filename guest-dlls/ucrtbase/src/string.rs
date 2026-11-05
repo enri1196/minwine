@@ -73,7 +73,14 @@ fn wide_class(c: u32) -> u32 {
 }
 
 fn narrow(c: i32, mask: u32) -> i32 {
-    if (0..0x80).contains(&c) { (class(c as u32) & mask) as i32 } else { 0 }
+    if (0..0x80).contains(&c) {
+        return (class(c as u32) & mask) as i32;
+    }
+    if (0x80..=0xff).contains(&c) && crate::locale::___lc_codepage_func() == 1252 {
+        let u = rtl::cp1252::to_unicode(c as u8);
+        return (wide_class(u32::from(u)) & mask) as i32;
+    }
+    0
 }
 
 macro_rules! ctype {
@@ -115,13 +122,22 @@ pub extern "C" fn _isctype(c: i32, mask: i32) -> i32 {
 /// `int tolower(int c)`
 #[unsafe(no_mangle)]
 pub extern "C" fn tolower(c: i32) -> i32 {
-    if (0x41..=0x5a).contains(&c) { c + 0x20 } else { c }
+    if (0x41..=0x5a).contains(&c) { c + 0x20 } else { case_byte(c, false) }
 }
 
 /// `int toupper(int c)`
 #[unsafe(no_mangle)]
 pub extern "C" fn toupper(c: i32) -> i32 {
-    if (0x61..=0x7a).contains(&c) { c - 0x20 } else { c }
+    if (0x61..=0x7a).contains(&c) { c - 0x20 } else { case_byte(c, true) }
+}
+
+fn case_byte(c: i32, upper: bool) -> i32 {
+    if !(128..=255).contains(&c) || crate::locale::___lc_codepage_func() != 1252 {
+        return c;
+    }
+    let u = rtl::cp1252::to_unicode(c as u8);
+    let mapped = if upper { towupper(u) } else { towlower(u) };
+    rtl::cp1252::from_unicode(mapped).map(i32::from).unwrap_or(c)
 }
 
 /// `int _tolower(int c)`: no range check.

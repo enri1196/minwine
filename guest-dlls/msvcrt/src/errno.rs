@@ -32,7 +32,13 @@ pub mod field {
     /// `strtok`'s and `wcstok`'s saved positions.
     pub const STRTOK: u64 = 8;
     pub const WCSTOK: u64 = 16;
-    pub const SIZE: u64 = 32;
+    pub const LCONV: u64 = 24;
+    pub const LOCALE_QUERY: u64 = 176;
+    /// `rand`'s state and whether it was seeded (D178).
+    pub const RAND: u64 = 432;
+    /// The `tm` the time conversions share (D178).
+    pub const TM: u64 = 440;
+    pub const SIZE: u64 = 480;
 }
 
 /// `FLS_OUT_OF_INDEXES`.

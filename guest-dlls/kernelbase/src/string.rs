@@ -75,7 +75,11 @@ pub extern "system" fn MultiByteToWideChar(cp: u32, flags: u32, src: u64, len: i
     let capacity = (cap > 0).then_some(cap as usize);
     let units = match cp {
         CP_UTF8 => {
-            let r = utf8::to_utf16(bytes, capacity, |i, u| write_u16(dst + 2 * i as u64, u));
+            let r = utf8::to_utf16(bytes, capacity, |i, u| {
+                if capacity.is_some() {
+                    write_u16(dst + 2 * i as u64, u);
+                }
+            });
             if flags & MB_ERR_INVALID_CHARS != 0 && r.status == nt_types::NtStatus::SOME_NOT_MAPPED {
                 base::set_error(err::NO_UNICODE_TRANSLATION);
                 return 0;
@@ -137,7 +141,11 @@ pub extern "system" fn WideCharToMultiByte(
             base::set_error(err::INVALID_FLAGS);
             return 0;
         }
-        let r = utf8::to_utf8(units, capacity, |i, b| write_u8(dst + i as u64, b));
+        let r = utf8::to_utf8(units, capacity, |i, b| {
+            if capacity.is_some() {
+                write_u8(dst + i as u64, b);
+            }
+        });
         if flags & WC_ERR_INVALID_CHARS != 0 && r.status == nt_types::NtStatus::SOME_NOT_MAPPED {
             base::set_error(err::NO_UNICODE_TRANSLATION);
             return 0;

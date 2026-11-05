@@ -12,7 +12,7 @@ use core::sync::atomic::Ordering;
 use crt::printf::{self, Config, Env, Error, Out, STANDARD_SNPRINTF_BEHAVIOR, Unit};
 use guest_common::ptr;
 
-use crate::errno::{self, EILSEQ};
+use crate::errno::{self, EILSEQ, ERANGE};
 use crate::stdio::{self, COUNT_OUTPUT, Stream};
 use crate::{invalid, locale};
 
@@ -222,4 +222,67 @@ pub extern "C" fn __stdio_common_vswprintf(
     va: u64,
 ) -> i32 {
     common_vsprintf::<u16>(options, buf, count, format, va)
+}
+
+/// The `_s` buffer functions: the buffer and format must be given and the
+/// count non-zero; output that does not fit with its terminator leaves an
+/// empty string, reports an invalid parameter and gives -1 with `ERANGE`
+/// ("sprintf_s", Microsoft Learn).
+fn common_vsprintf_s<C: Unit>(options: u64, buf: u64, count: u64, format: u64, va: u64) -> i32 {
+    if format == 0 || buf == 0 || count == 0 {
+        if buf != 0 && count != 0 {
+            ptr::write_u8(buf, 0);
+        }
+        return invalid::fail(-1);
+    }
+    let unit = if C::WIDE { 2 } else { 1 };
+    let terminate = |at: u64| {
+        if C::WIDE { ptr::write_u16(buf + 2 * at, 0) } else { ptr::write_u8(buf + at, 0) }
+    };
+    let mut out = BufOut { buf, cap: count, n: 0, unit };
+    let r = printf::format::<C, _, _>(format, &mut GuestEnv { va }, &mut out, &config(options));
+    match r {
+        Ok(n) if (n as u64) < count => {
+            terminate(n as u64);
+            n as i32
+        }
+        Ok(_) => {
+            terminate(0);
+            invalid::parameter();
+            errno::set(ERANGE);
+            -1
+        }
+        Err(e) => {
+            terminate(0);
+            to_result(Err(e))
+        }
+    }
+}
+
+/// `int __stdio_common_vsprintf_s(unsigned __int64 options, char *buffer,
+/// size_t count, const char *format, _locale_t locale, va_list args)`
+#[unsafe(no_mangle)]
+pub extern "C" fn __stdio_common_vsprintf_s(
+    options: u64,
+    buf: u64,
+    count: u64,
+    format: u64,
+    _locale: u64,
+    va: u64,
+) -> i32 {
+    common_vsprintf_s::<u8>(options, buf, count, format, va)
+}
+
+/// `int __stdio_common_vswprintf_s(unsigned __int64 options, wchar_t *buffer,
+/// size_t count, const wchar_t *format, _locale_t locale, va_list args)`
+#[unsafe(no_mangle)]
+pub extern "C" fn __stdio_common_vswprintf_s(
+    options: u64,
+    buf: u64,
+    count: u64,
+    format: u64,
+    _locale: u64,
+    va: u64,
+) -> i32 {
+    common_vsprintf_s::<u16>(options, buf, count, format, va)
 }

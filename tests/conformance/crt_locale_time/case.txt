@@ -1,0 +1,3 @@
+# D177 common UCRT locale/lconv/multibyte/file and bounded UTC checks.
+exe = crt_locale_time.exe
+since = M8

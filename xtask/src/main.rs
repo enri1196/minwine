@@ -53,8 +53,9 @@ Checks
   check-guest-unsafe                          unsafe confinement in guest DLL sources
   check-guest-binaries                        imports/exports of built guest DLLs
   check-nt-layer-deps                         NT semantics do not depend on the loader or PE parser (D90)
-  ci                                          fmt, clippy, tests, check-lints, check-guest-unsafe,
-                                              check-nt-layer-deps, apiset-table --check, api-status --strict
+  ci [--without-math-reference]               fmt, clippy, tests, check-lints, check-guest-unsafe,
+                                              check-nt-layer-deps, apiset-table --check, api-status --strict;
+                                              the flag skips the math-reference clippy lint and tests
 ";
 
 fn report(errs: Vec<String>, what: &str) -> Result<()> {
@@ -128,7 +129,7 @@ fn api_status(mut args: Vec<String>) -> Result<()> {
     Ok(())
 }
 
-fn ci() -> Result<()> {
+fn ci(without_math_reference: bool) -> Result<()> {
     let root = util::root();
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
     let c = |args: &[&str]| {
@@ -137,21 +138,37 @@ fn ci() -> Result<()> {
         util::run(&mut cmd)
     };
     c(&["fmt", "--all", "--", "--check"])?;
-    c(&["clippy", "--workspace", "--all-targets", "--features", "crt/math-reference", "--", "-D", "warnings"])?;
-    c(&["test", "--workspace"])?;
-    c(&["test", "-p", "crt", "--features", "math-reference", "--test", "math_reference", "--", "--test-threads=1"])?;
-    c(&[
-        "test",
-        "-p",
-        "crt",
-        "--release",
-        "--features",
-        "math-reference",
-        "--test",
-        "math_reference",
-        "--",
-        "--test-threads=1",
-    ])?;
+    if without_math_reference {
+        // Skips the math-reference feature: its clippy lint and its two math_reference test runs.
+        c(&["clippy", "--workspace", "--all-targets", "--", "-D", "warnings"])?;
+        c(&["test", "--workspace"])?;
+    } else {
+        c(&["clippy", "--workspace", "--all-targets", "--features", "crt/math-reference", "--", "-D", "warnings"])?;
+        c(&["test", "--workspace"])?;
+        c(&[
+            "test",
+            "-p",
+            "crt",
+            "--features",
+            "math-reference",
+            "--test",
+            "math_reference",
+            "--",
+            "--test-threads=1",
+        ])?;
+        c(&[
+            "test",
+            "-p",
+            "crt",
+            "--release",
+            "--features",
+            "math-reference",
+            "--test",
+            "math_reference",
+            "--",
+            "--test-threads=1",
+        ])?;
+    }
     report(checks::lints(&root), "check-lints")?;
     report(checks::guest_unsafe(&root), "check-guest-unsafe")?;
     report(checks::nt_layer_deps(&root), "check-nt-layer-deps")?;
@@ -251,7 +268,10 @@ fn main() -> ExitCode {
         "check-guest-binaries" => {
             no_more(&args).and_then(|()| checks::guest_binaries(&root)).and_then(|e| report(e, "check-guest-binaries"))
         }
-        "ci" => no_more(&args).and_then(|()| ci()),
+        "ci" => {
+            let without_math_reference = take_flag(&mut args, "--without-math-reference");
+            no_more(&args).and_then(|()| ci(without_math_reference))
+        }
         other => Err(format!("unknown command {other:?}; see `cargo xtask help`")),
     };
     match r {

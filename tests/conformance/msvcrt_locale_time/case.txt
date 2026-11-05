@@ -1,0 +1,5 @@
+# D107/D177 retained subset including legacy UTF-8 extension; separate CRT state.
+# This is an implementation-contract check, not an observed Windows/Wine difference.
+exe = msvcrt_locale_time.exe
+since = M8
+oracle = no

@@ -53,6 +53,10 @@ pub struct Stream {
     pushback: AtomicU32,
     /// The lock is initialized (it outlives the slot's uses).
     ready: AtomicU32,
+    /// What `_get_stream_buffer_pointers` hands out: a base, a next
+    /// pointer and a count that describe an empty buffer (D178).
+    public: [AtomicU64; 2],
+    public_cnt: AtomicU32,
 }
 
 static STREAMS: [Stream; MAX_STREAMS] = [const {
@@ -66,6 +70,8 @@ static STREAMS: [Stream; MAX_STREAMS] = [const {
         fd: AtomicI32::new(-1),
         pushback: AtomicU32::new(0),
         ready: AtomicU32::new(0),
+        public: [const { AtomicU64::new(0) }; 2],
+        public_cnt: AtomicU32::new(0),
     }
 }; MAX_STREAMS];
 /// Guards allocating and freeing slots.
@@ -415,6 +421,9 @@ fn allocate(fd: i32, flags: u32) -> Option<&'static Stream> {
             s.base.store(0, R);
             s.cnt.store(0, R);
             s.pushback.store(0, R);
+            s.public[0].store(0, R);
+            s.public[1].store(0, R);
+            s.public_cnt.store(0, R);
             s.flags.store(IN_USE | flags, Ordering::Release);
             found = Some(s);
             break;
@@ -774,6 +783,51 @@ pub extern "C" fn ftell(file: u64) -> i32 {
     p as i32
 }
 
+/// `int fgetpos(FILE *stream, fpos_t *pos)`: `fpos_t` is a 64-bit file
+/// position, as `_ftelli64` gives it.
+#[unsafe(no_mangle)]
+pub extern "C" fn fgetpos(file: u64, pos: u64) -> i32 {
+    if file == 0 || pos == 0 {
+        return invalid::fail(-1);
+    }
+    let p = _ftelli64(file);
+    if p < 0 {
+        return -1;
+    }
+    ptr::write_u64(pos, p as u64);
+    0
+}
+
+/// `int fsetpos(FILE *stream, const fpos_t *pos)`
+#[unsafe(no_mangle)]
+pub extern "C" fn fsetpos(file: u64, pos: u64) -> i32 {
+    if file == 0 || pos == 0 {
+        return invalid::fail(-1);
+    }
+    _fseeki64(file, ptr::read_u64(pos) as i64, 0)
+}
+
+/// `errno_t _get_stream_buffer_pointers(FILE *stream, char ***base,
+/// char ***ptr, int **count)`: the C++ library's `basic_filebuf` reads and
+/// writes through these. They name per-stream storage that always
+/// describes an empty buffer, so the library falls back to the stream
+/// functions, which hold the real buffer (D178). Any of the three outputs
+/// may be NULL.
+#[unsafe(no_mangle)]
+pub extern "C" fn _get_stream_buffer_pointers(file: u64, base: u64, next: u64, count: u64) -> i32 {
+    let Some(s) = checked(file) else { return EINVAL };
+    if base != 0 {
+        ptr::write_u64(base, s.public[0].as_ptr() as u64);
+    }
+    if next != 0 {
+        ptr::write_u64(next, s.public[1].as_ptr() as u64);
+    }
+    if count != 0 {
+        ptr::write_u64(count, s.public_cnt.as_ptr() as u64);
+    }
+    0
+}
+
 /// `void rewind(FILE *stream)`
 #[unsafe(no_mangle)]
 pub extern "C" fn rewind(file: u64) {
@@ -872,17 +926,17 @@ fn open(path: u64, mode: Mode) -> u64 {
     }
 }
 
-/// A narrow path converted to UTF-16 with the ANSI code page, in a heap
+/// A narrow path converted to UTF-16 with ACP or the selected UTF-8 locale, in a heap
 /// block the caller frees.
 pub fn widen(path: u64) -> u64 {
-    let n = MultiByteToWideChar(0, 0, path, -1, 0, 0);
+    let n = MultiByteToWideChar(crate::locale::file_codepage(), 0, path, -1, 0, 0);
     if n <= 0 {
         lowio::set_os_error(GetLastError());
         return 0;
     }
     let w = heap::alloc(2 * n as u64, false);
     if w != 0 {
-        MultiByteToWideChar(0, 0, path, -1, w, n);
+        MultiByteToWideChar(crate::locale::file_codepage(), 0, path, -1, w, n);
     }
     w
 }

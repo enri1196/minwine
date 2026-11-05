@@ -41,7 +41,14 @@ pub mod field {
     pub const OS_INVALID_HANDLER: u64 = 56;
     /// D157 checked large polynomial workspaces, including interrupted calls.
     pub const POLYNOMIAL_ALLOCATIONS: u64 = 64;
-    pub const SIZE: u64 = 256;
+    pub const LOCALE_STATE: u64 = 72;
+    pub const LCONV: u64 = 80;
+    pub const LOCALE_QUERY: u64 = 232;
+    /// The handle `_endthread` closes for a `_beginthread` thread (D178).
+    pub const THREAD_HANDLE: u64 = 488;
+    /// The `tm` that `gmtime`, `localtime` and `mktime` share (D178).
+    pub const TM: u64 = 496;
+    pub const SIZE: u64 = 536;
 }
 
 /// `FLS_OUT_OF_INDEXES`.

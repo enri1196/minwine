@@ -36,6 +36,7 @@ mod imports;
 pub mod mapping;
 pub mod memory;
 pub mod module;
+pub mod pathcch;
 pub mod pool;
 pub mod process;
 pub mod string;
@@ -74,3 +75,5 @@ extern "system" fn dll_main(_instance: u64, reason: u32, _reserved: u64) -> u32 
     }
     1
 }
+
+pub mod nls;
