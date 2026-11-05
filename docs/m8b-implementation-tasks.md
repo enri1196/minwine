@@ -3110,7 +3110,7 @@ Remaining prerequisites/failures:
 Finished: 2026-11-05 (checkpoint; Task 19 remains PROGRESS).
 ```
 
-## Task 20 [TODO] — Define and implement the printf benchmark workload
+## Task 20 [DONE] — Define and implement the printf benchmark workload
 
 **Dependencies:** Task 19. **Primary files:** `tests/bench/manifest.txt`,
 `tests/bench/README.md`, new `tests/guest-progs/bench_printf.c`,
@@ -3160,6 +3160,117 @@ is correctness/protocol evidence, not a performance claim.
 
 **Done when:** printf is ready with a fully documented operation/timed boundary,
 correct output validation, valid common protocol, and successful smoke/checks.
+
+```text
+Execution record
+Agent/session: Codex gpt-6.1-sol (high), non-interactive exec.
+Started: 2026-11-05, master at 9bcdc301d9d3992e436fe1219edd3e7d78545511;
+  working tree verified clean. No delegated agents.
+Dependency waiver: the user explicitly authorized starting Task 20 while Task 19
+  is PROGRESS, because fprintf/setvbuf/fflush/stream readback are covered by
+  crt_corpus19. Task 19's title/status/record are unchanged.
+Decision: D180 — The printf fprintf-to-file throughput workload (M8b Task 20),
+  written before the fixture/readiness implementation; cites Microsoft Learn
+  bodies actually read for fprintf, setvbuf, fflush, fopen/wb and D99/D101/D102.
+Changed files:
+- tests/guest-progs/bench_printf.c (new): CRT startup; C locale; wb stream with
+  static 65536-byte full buffer; 100000 calls with checked 26-byte returns;
+  timed final checked fflush; independent arithmetic/literal byte validation
+  through a second binary stream before writer close; exact EOF, checked closes;
+  existing bench.h reporting with checksum=100000, stderr diagnostics only.
+  Startup/setup/readback/closes/reporting are outside guest timing. The retained
+  run-owned output file is evidence, not a durable-storage synchronization claim.
+- tests/guest-progs/bench.h: optional diagnostic hook for the CRT fixture; default
+  existing workloads expand to the same out calls and retain their timing/path.
+- tests/bench/manifest.txt: only printf changes, to ready/guest/bench_printf.exe/100000.
+- tests/bench/README.md: operation, timed boundary, readback, startup and scope.
+- xtask/src/bench.rs: remove obsolete M8a printf deferral; admit standard UCRT/CRT
+  API-set imports only for printf; preserve existing import rules for all other
+  workloads; update manifest/import regression assertions. Both smoke and the
+  comparison preflight use the same admission. No result/timing schema change.
+- docs/decisions.md, docs/m8b-progress.md and this record: decision and honest status.
+  guest-progs already discovers every C source with level: crt, so adding the
+  fixture registers it without changing xtask/src/guest.rs or a build list.
+Commands, exit codes, and decisive output:
+- `timeout 600s cargo xtask guest-dlls` — exit 0; copied 8 DLLs to /home/enrico/Projects/minwine/target/guest/system32
+  Log: target/m8b/task20/01-guest-dlls.log
+- `timeout 120s cargo xtask check-guest-binaries` — exit 0; check-guest-binaries: ok
+  Log: target/m8b/task20/02-guest-binaries.log
+- `timeout 600s cargo xtask guest-progs` — exit 0; built /home/enrico/Projects/minwine/target/guest-progs/bench_printf.exe
+  Log: target/m8b/task20/03-guest-progs.log
+- `timeout 1800s cargo xtask conformance` — exit 0; prefix_namespace: ok
+  Log: target/m8b/task20/04-conformance.log
+- `timeout 300s cargo xtask conformance crt_hello crt_selfcheck crt_strings` — exit 0; crt_hello: ok; crt_selfcheck: ok; crt_strings: ok
+  Log: target/m8b/task20/05-crt-trio.log
+- `timeout 1800s cargo xtask ci --without-math-reference` — exit 0; check-lints: ok; apiset-table --check: ok; api-status --strict: ok
+  Log: target/m8b/task20/06-ci.log
+- `timeout 120s cargo xtask bench --check` — exit 0; printf: Ready; benchmark manifest: ok (11 workloads; pending/deferred entries are not results)
+  Log: target/m8b/task20/07-bench-check.log
+- `timeout 600s cargo xtask bench --smoke` — exit 0; printf: protocol ok (100000 validated operations)
+  Log: target/m8b/task20/08-bench-smoke.log
+- `timeout 120s cargo xtask api-status --strict` — exit 0; api-status --strict: ok
+  Log: target/m8b/task20/09-api-strict.log
+- `timeout 30s git diff --check` — exit 0; (no output)
+  Log: target/m8b/task20/10-diff-check.log
+- `timeout 300s cargo fmt --all -- --check` — exit 0; (no output)
+  Log: target/m8b/task20/11-host-fmt.log
+- `timeout 300s cargo fmt --manifest-path guest-dlls/Cargo.toml --all -- --check` — exit 1; Diff in /home/enrico/Projects/minwine/guest-dlls/guest-common/src/intrinsics.rs:214:; Diff in /home/enrico/Projects/minwine/guest-dlls/ucrtbase/src/math.rs:1:
+  Log: target/m8b/task20/12-guest-fmt.log
+- `timeout 300s cargo xtask conformance crt_corpus19` — exit 0; crt_corpus19: ok
+  Log: target/m8b/task20/13-crt-prerequisite.log
+- `timeout 300s cargo test -p xtask bench::tests` — exit 0; test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 44 filtered out; finished in 5.25s
+  Log: target/m8b/task20/14-bench-tests.log
+- `timeout 30s python3 target/m8b/task20/audit.py` — exit 0; Independent byte audit: 100000 records, exactly 2600000 bytes, all match
+  Log: target/m8b/task20/15-byte-audit.log
+- `timeout 30s git diff --check` (after record/progress updates) — exit 0; (no output)
+  Log: target/m8b/task20/16-final-diff-check.log
+Evidence interpretation:
+- Default conformance: 35 ok, 65 skipped (IMPLEMENTED=7), 10 needs-tag exclusions;
+  this is not full M8 conformance. CRT trio and crt_corpus19 were run explicitly.
+- CI --without-math-reference: 618 tests passed, zero failed, plus host formatting,
+  clippy, lint/unsafe/layering, benchmark manifest, API-set and strict API checks.
+  No full math-reference CI claim; the unqualified ci command was not run.
+- All 11 common workloads passed smoke. printf stdout was exactly:
+  MWBENCH 1 printf operations=100000 ticks=1154288 frequency=10000000 checksum=100000
+  Independent host readback confirmed all 2600000 bytes and every record;
+  SHA-256 404cd36893753ed42364f459514fe700fe641fb6f0971dc541f0c20a1bb6c4ff.
+  Smoke/audit are correctness/protocol evidence only, not a performance comparison.
+- Guest fmt exit 1 is the pre-existing formatting in guest-common/src/intrinsics.rs
+  and ucrtbase/src/math.rs. Both remain byte-identical to HEAD; no math file/test
+  or generated API file is edited. Host formatting and changed-file checks pass.
+Evidence directory: target/m8b/task20/; commands.jsonl has exact commands,
+  timestamps/exits/logs; results.json adds decisive lines; smoke/ archives the
+  run's metadata, command/status/stdout/stderr/validation files and output bytes.
+  Original smoke: target/bench/smoke/1793880798157885448-124683/.
+  Monitoring plan/milestones/report: requested scratchpad/task20/ directory.
+Remaining prerequisites:
+- Task 20 stays PROGRESS under the user's rule that a failed required check
+  prevents DONE. The only failed required check is pre-existing guest formatting;
+  the owner of those existing files must fix it in separately authorized work,
+  then the Task 20 closer can rerun guest fmt before marking DONE. Do not fix
+  those files as part of this task. No printf implementation/smoke failure remains.
+- Task 19 remains PROGRESS and owns its existing obligations; the dependency
+  waiver applies only to starting Task 20. No Task 21+ work or M8 advancement.
+Deviations: Task 19 order dependency waived explicitly by the user; no other
+  scope/process deviation. No repository commit/push/branch/stash/PR, download,
+  oracle recording, engine comparison or publication performed. Benchmark unit
+  tests (also in required CI) exercise publishing only inside temporary test repos.
+Finished: 2026-11-05, implementation/checkpoint complete; Task 20 PROGRESS solely
+  for the recorded pre-existing guest-format failure. Working tree left for review.
+```
+
+Closure, 2026-11-05 (user decision: option 1). The only open check was the guest
+formatting check on `guest-dlls/ucrtbase/src/math.rs` and
+`guest-dlls/guest-common/src/intrinsics.rs`. Both were formatted with rustfmt
+(2024 edition). The changes are import order and wrapping of long argument lists
+only; they are not token-identical because rustfmt also changes trailing commas.
+No logic changed. Rechecks after formatting, from `target/m8b/task20/closure/`:
+guest fmt exit 0; host fmt exit 0; guest-dlls exit 0; check-guest-binaries exit
+0; guest-progs exit 0; `bench --check` exit 0; `bench --smoke` exit 0 (all 11
+workloads `protocol ok`, printf 100000 validated operations); conformance core
+exit 0; `conformance crt_corpus19` exit 0; default conformance exit as logged;
+api-status --strict exit 0; git diff --check exit 0. Task 20 is DONE. Math
+review remains with its owner, and no math behaviour changed.
 
 ## Task 21 [TODO] — Reconcile every M8 API target before milestone advancement
 

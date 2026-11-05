@@ -1,7 +1,7 @@
 //! Exact math export adapters (D123). Algorithms live in safe crt::math.
 
-use crt::math::{Error, Format, Function};
 use crate::errno::State;
+use crt::math::{Error, Format, Function};
 use guest_common::{intrinsics, ptr};
 
 #[unsafe(no_mangle)]
@@ -112,7 +112,13 @@ fn run_in(format: Format, function: Function, args: [u64; 3], exponent: i32, nam
 }
 
 fn finish_outcome_in(
-    format: Format, function: Function, args: [u64; 3], exponent: i32, name: &[u8], out: crt::math::Outcome, state: State,
+    format: Format,
+    function: Function,
+    args: [u64; 3],
+    exponent: i32,
+    name: &[u8],
+    out: crt::math::Outcome,
+    state: State,
 ) -> u64 {
     let arg2 = if function.takes_exponent() || function.takes_order() {
         f64::from(exponent)
@@ -123,13 +129,24 @@ fn finish_outcome_in(
 }
 
 fn finish_outcome_with_arg2(
-    format: Format, function: Function, args: [u64; 3], name: &[u8], out: crt::math::Outcome, arg2: f64,
+    format: Format,
+    function: Function,
+    args: [u64; 3],
+    name: &[u8],
+    out: crt::math::Outcome,
+    arg2: f64,
 ) -> u64 {
     finish_outcome_for(format, function, args, name, out, arg2, State::App)
 }
 
 fn finish_outcome_for(
-    format: Format, function: Function, args: [u64; 3], name: &[u8], mut out: crt::math::Outcome, arg2: f64, state: State,
+    format: Format,
+    function: Function,
+    args: [u64; 3],
+    name: &[u8],
+    mut out: crt::math::Outcome,
+    arg2: f64,
+    state: State,
 ) -> u64 {
     if out.error != Error::None {
         let handler = if state == State::App { crate::startup::user_matherr() } else { 0 };

@@ -214,7 +214,7 @@ fn supported_mxcsr_mask() -> u32 {
 /// unsupported values and CPU bits before touching hardware; retain x87 and
 /// every unrelated field. No arbitrary raw MXCSR word is accepted.
 pub fn restore_fp_environment(control: u32, status: u32) -> bool {
-    use crt::math::control::{self, EXCEPTIONS, ROUNDING, DENORMALS};
+    use crt::math::control::{self, DENORMALS, EXCEPTIONS, ROUNDING};
     let fields = EXCEPTIONS | ROUNDING | DENORMALS;
     if control & !fields != 0 || status & !EXCEPTIONS != 0 {
         return false;

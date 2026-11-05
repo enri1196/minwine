@@ -1,15 +1,21 @@
-// Common benchmark protocol 1 (D91, D99) for the kernel32-only workloads:
+// Common benchmark protocol 1 (D91, D99, D180):
 // time a fixed, validated batch with QueryPerformanceCounter and print one
 // `MWBENCH 1 <id> operations=N ticks=T frequency=F checksum=C` line. The
 // checksum counts operations whose result was checked; the runner requires
-// it to equal N. Only standard kernel32 exports are imported.
+// it to equal N. Reporting uses only standard kernel32 exports.
 
 #include "k32.h"
 
+// CRT workloads can direct diagnostics to stderr without using CRT reporting.
+// Preserve the established failure path for the existing kernel32 workloads.
+#ifndef BENCH_DIAGNOSTIC
+#define BENCH_DIAGNOSTIC(s) out(s)
+#endif
+
 __attribute__((noreturn)) static void bench_fail(const char *why) {
-    out("benchmark failed: ");
-    out(why);
-    out("\n");
+    BENCH_DIAGNOSTIC("benchmark failed: ");
+    BENCH_DIAGNOSTIC(why);
+    BENCH_DIAGNOSTIC("\n");
     ExitProcess(1);
 }
 

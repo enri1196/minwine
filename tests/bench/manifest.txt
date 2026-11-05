@@ -10,4 +10,4 @@ srw-contention                ready     guest   bench_srw.exe             100000
 event-ping-pong               ready     guest   bench_event.exe           20000
 qpc                           ready     guest   bench_qpc.exe             1000000
 seh-throw-catch               ready     guest   bench_seh.exe             20000
-printf                        deferred  -       -                         0
+printf                        ready     guest   bench_printf.exe          100000

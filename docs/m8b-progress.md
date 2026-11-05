@@ -633,3 +633,22 @@ Moving any of these into M8b is a plan decision, so none is implemented here.
 - D170 is implemented: `NtCreateSection`, `NtOpenSection`, `NtMapViewOfSection`, `NtUnmapViewOfSection` and `NtFlushVirtualMemory` (76 to 80, with `Zw*` aliases). Sections are NT-layer objects in the shared namespace; views are `MEM_MAPPED` VA-manager regions mapping the backing (`sys::mm::Backing`) directly, never a byte copy; views outlive their file and section handles; a mapped file cannot shrink (`STATUS_USER_MAPPED_FILE`). D171 records the refinements.
 - New cases (both `oracle = no`, the pinned Wine 11.20 being absent): `ntdll_section` (prints and checks the shared, copy-on-write, lifetime, query, flush, name and error behaviour) and `ntdll_section_selfcheck` (D170's choices). Both ok (5 runs); the unpinned Wine 11.21 passes the first and differs on the self-check's lines.
 - Contract: everything passes except the not-run math_reference steps of `cargo xtask ci` (user's decision). Evidence: `target/m8b/task16/contract-20261104-175110/`.
+
+
+## Task 20 — printf fprintf-to-file throughput (implemented; PROGRESS)
+
+- D180 defines the first ready printf workload: 100000 checked fprintf records,
+  C locale, wb, static 65536-byte full buffer, guest timing through final fflush.
+  UCRT startup/setup and independent arithmetic/literal readback are outside timing.
+  All 2600000 bytes are checked through a separate stream before writer close;
+  stdout uses the unchanged MWBENCH 1 protocol and checksum=100000.
+- The user waived the Task 19 order dependency; Task 19 stays PROGRESS.
+- Fresh builds, binary checks, default conformance (35 ok, 65 skipped, 10 excluded),
+  CRT trio, crt_corpus19, CI --without-math-reference (618 tests), manifest/strict
+  API checks and all 11 benchmark smoke workloads pass. Independent host audit
+  confirms every output byte. Evidence: target/m8b/task20/ and the Task 20 record.
+- Task 20 stays PROGRESS because required guest fmt exits 1 on pre-existing
+  guest-common/src/intrinsics.rs and ucrtbase/src/math.rs formatting. Those files
+  and all math sources/tests are untouched. Host fmt passes. Existing-file owners
+  must resolve formatting outside Task 20; rerun guest fmt before DONE.
+- No comparison/speed claim, benchmark publication or milestone advancement.

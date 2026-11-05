@@ -97,9 +97,6 @@ fn manifest(text: &str) -> Result<Vec<Workload>> {
         } else if timing.is_some() || *exe != "-" || operations != 0 {
             return Err(invalid());
         }
-        if *id == "printf" && state != State::Deferred {
-            return Err(format!("{MANIFEST}:{line}: printf is deferred until M8b"));
-        }
         workloads.push(Workload { id: id.to_string(), state, timing, exe: exe.to_string(), operations });
     }
     if workloads.is_empty() {
@@ -182,17 +179,23 @@ fn build_cli(root: &Path) -> Result<PathBuf> {
     Ok(root.join("target/release/minwine"))
 }
 
-fn common_import(dll: &str, name: &str) -> bool {
-    ["ntdll.dll", "kernel32.dll", "kernelbase.dll"].iter().any(|d| dll.eq_ignore_ascii_case(d))
+fn common_import(dll: &str, name: &str, crt: bool) -> bool {
+    let dll = dll.to_ascii_lowercase();
+    (["ntdll.dll", "kernel32.dll", "kernelbase.dll"].contains(&dll.as_str())
+        || (crt && (dll == "ucrtbase.dll" || (dll.starts_with("api-ms-win-crt-") && dll.ends_with(".dll")))))
         && !name.is_empty()
         && !name.to_ascii_lowercase().starts_with("minwine")
 }
 
-fn common_binary(path: &Path) -> Result<()> {
+fn common_binary(path: &Path, workload: &Workload) -> Result<()> {
     let bytes =
         std::fs::read(path).map_err(|e| format!("{}: {e} (run `cargo xtask guest-progs` first)", path.display()))?;
     let pe = goblin::pe::PE::parse(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
-    if pe.is_lib || !pe.is_64 || pe.imports.is_empty() || pe.imports.iter().any(|i| !common_import(i.dll, &i.name)) {
+    if pe.is_lib
+        || !pe.is_64
+        || pe.imports.is_empty()
+        || pe.imports.iter().any(|i| !common_import(i.dll, &i.name, workload.id == "printf"))
+    {
         return Err(format!(
             "{}: expected an x64 exe importing only common Windows APIs, not private calls",
             path.display()
@@ -390,7 +393,7 @@ pub fn smoke(root: &Path) -> Result<()> {
     let engine = Engine::minwine(root, &minwine, &base);
     for w in &ready {
         let exe = root.join("target/guest-progs").join(&w.exe);
-        common_binary(&exe)?;
+        common_binary(&exe, w)?;
         util::write(&base.join(format!("{}.sha256", w.id)), &hash(&exe)?)?;
         let dir = base.join(&w.id);
         let work = dir.join("work");
@@ -1231,7 +1234,7 @@ pub fn compare(root: &Path, opts: Options) -> Result<()> {
     ));
     for w in &workloads {
         let exe = root.join("target/guest-progs").join(&w.exe);
-        common_binary(&exe)?;
+        common_binary(&exe, w)?;
         meta.push_str(&format!("workload {} {:?} sha256={}", w.id, w.timing.expect("ready"), hash(&exe)?));
         for (name, bytes) in fixtures(&w.id) {
             let path = run.join("fixtures").join(&w.id).join(name);
@@ -1321,10 +1324,14 @@ mod tests {
     }
 
     #[test]
-    fn validates_checked_in_manifest_and_deferred_work() {
+    fn validates_checked_in_manifest_and_unready_work() {
         let workloads = load(&util::root()).unwrap();
-        assert_eq!(workloads.iter().filter(|w| w.state == State::Ready).count(), 10);
-        assert!(workloads.iter().any(|w| w.id == "printf" && w.state == State::Deferred));
+        assert_eq!(workloads.iter().filter(|w| w.state == State::Ready).count(), 11);
+        assert!(workloads.iter().any(|w| w.id == "printf"
+            && w.state == State::Ready
+            && w.timing == Some(Timing::Guest)
+            && w.exe == "bench_printf.exe"
+            && w.operations == 100000));
         assert!(workloads.iter().any(|w| w.id == "startup-entry" && w.timing == Some(Timing::Host)));
         assert!(
             manifest("# comment\nnt-query ready guest bench_nt_query.exe 100000 # work\nprintf deferred - - 0").is_ok()
@@ -1351,7 +1358,6 @@ mod tests {
             "X ready guest x.exe 1",
             "x--y ready guest x.exe 1",
             "x pending - - 0\nx pending - - 0",
-            "printf ready guest x.exe 1",
             "x ready guest x.exe 1 extra",
             "x ready x.exe 1",
         ] {
@@ -1677,11 +1683,20 @@ mod tests {
 
     #[test]
     fn refuses_private_imports_and_noncommon_dlls() {
-        assert!(common_import("NTDLL.DLL", "NtQueryInformationProcess"));
-        assert!(!common_import("ntdll.dll", "MinwineLog"));
-        assert!(!common_import("kernel32.dll", "minwinePrivate"));
-        assert!(!common_import("private.dll", "Query"));
-        assert!(!common_import("ntdll.dll", ""));
+        for crt in [false, true] {
+            assert!(common_import("NTDLL.DLL", "NtQueryInformationProcess", crt));
+            assert!(!common_import("ntdll.dll", "MinwineLog", crt));
+            assert!(!common_import("kernel32.dll", "minwinePrivate", crt));
+            assert!(!common_import("private.dll", "Query", crt));
+            assert!(!common_import("ntdll.dll", "", crt));
+            assert!(!common_import("msvcrt.dll", "fprintf", crt));
+        }
+        for dll in ["UCRTBASE.DLL", "api-ms-win-crt-stdio-l1-1-0.dll"] {
+            assert!(common_import(dll, "fprintf", true));
+            assert!(!common_import(dll, "fprintf", false));
+            assert!(!common_import(dll, "MinwinePrivate", true));
+            assert!(!common_import(dll, "", true));
+        }
     }
 
     #[test]
