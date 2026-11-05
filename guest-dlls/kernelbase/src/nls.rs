@@ -15,7 +15,10 @@ pub extern "system" fn GetStringTypeW(kind: u32, src: u64, count: i32, out: u64)
     match kind {
         1 => {}
         2 | 4 => return fail(err::CALL_NOT_IMPLEMENTED),
-        _ => return fail(err::INVALID_PARAMETER),
+        _ => return fail(err::INVALID_FLAGS),
+    }
+    if count == 0 {
+        return fail(err::INVALID_PARAMETER);
     }
     let n = if count < 0 { ptr::wcslen(src) + 1 } else { count as usize };
     // Validate the declared table coverage before mutating the output.

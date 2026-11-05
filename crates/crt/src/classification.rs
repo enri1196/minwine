@@ -6,7 +6,7 @@ mod data;
 
 /// Single-byte/UTF-8 pages retained by kernelbase. Other pages are unsupported.
 pub fn single_byte_page(cp: u32) -> bool {
-    matches!(cp, 0 | 3 | 1252 | 65001 | 20127)
+    matches!(cp, 0 | 1 | 2 | 3 | 437 | 1252 | 65001 | 20127)
 }
 
 /// None means outside the declared table, not an unclassified character.
@@ -93,10 +93,11 @@ mod tests {
 
     #[test]
     fn supported_pages() {
-        for cp in [0, 3, 1252, 65001, 20127] {
+        // 0, 1, 2, 3, 437: Windows reports FALSE with no error (probe, D190).
+        for cp in [0, 1, 2, 3, 437, 1252, 65001, 20127] {
             assert!(single_byte_page(cp));
         }
-        for cp in [1, 2, 437, 932, 936, 949, 950, 1361, 1200, u32::MAX] {
+        for cp in [932, 936, 949, 950, 1361, 1200, u32::MAX] {
             assert!(!single_byte_page(cp));
         }
     }

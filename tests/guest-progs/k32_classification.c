@@ -24,9 +24,8 @@ void entry(void) {
     classify("surrogates",surrogates,5);
     static const WCHAR embedded[]={0x41,0,0x62};
     classify("explicit NUL",embedded,3);
-    WORD output=0xeeee;
-    SetLastError(0);show("zero count",GetStringTypeW(1,L"A",0,&output));show("error",GetLastError());show("output",output);
-    SetLastError(0);show("bad info",GetStringTypeW(0,L"A",1,&output));show("error",GetLastError());
+    // Zero count and the invalid information type differ between Windows and Wine (D190): they are
+    // checked by the self-checking k32_classification_subset instead.
     SetLastError(0);show("bad page",IsDBCSLeadByteEx(0xffffffff,0x81));show("error",GetLastError());
     ExitProcess(0);
 }

@@ -89,8 +89,8 @@ pub struct Lconv {
 pub const C_STRINGS: [usize; 10] = [1, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 pub const US_STRINGS: [usize; 10] = [1, 2, 3, 4, 5, 1, 2, 3, 0, 6];
 pub const WIDE_FIELDS: [usize; 8] = [0, 1, 3, 4, 5, 6, 8, 9];
-pub const NARROW: [&[u8]; 7] = [b"\0", b".\0", b",\0", b"\x03\0", b"USD \0", b"$\0", b"-\0"];
-pub const WIDE: [&[u16]; 7] = [&[0], &[46, 0], &[44, 0], &[3, 0], &[85, 83, 68, 32, 0], &[36, 0], &[45, 0]];
+pub const NARROW: [&[u8]; 7] = [b"\0", b".\0", b",\0", b"\x03\0", b"USD\0", b"$\0", b"-\0"];
+pub const WIDE: [&[u16]; 7] = [&[0], &[46, 0], &[44, 0], &[3, 0], &[85, 83, 68, 0], &[36, 0], &[45, 0]];
 pub fn conventions(state: State, unsigned_char: bool) -> ([usize; 10], [u8; 8]) {
     let mut strings = if state.get(3) == Locale::C { C_STRINGS } else { US_STRINGS };
     let numeric = if state.get(4) == Locale::C { C_STRINGS } else { US_STRINGS };

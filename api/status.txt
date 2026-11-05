@@ -266,7 +266,7 @@ kernelbase.dll CompareFileTime                              tested   tests=confo
 kernelbase.dll CopyFile2                                    implemented
 kernelbase.dll CopyFileA                                    tested   tests=conformance:k32_basics,rtl::path
 kernelbase.dll CopyFileExA                                  implemented
-kernelbase.dll CopyFileExW                                  tested   tests=conformance:k32_more,rtl::path
+kernelbase.dll CopyFileExW                                  partial  tests=conformance:k32_more,rtl::path  # the progress routine is never called (D190; unverified on Windows)
 kernelbase.dll CopyFileW                                    tested   tests=conformance:k32_more,rtl::path
 kernelbase.dll CreateConsoleScreenBuffer                    tested   tests=conformance:k32_more   # no console (D57)
 kernelbase.dll CreateDirectoryA                             tested   tests=conformance:k32_basics,rtl::path

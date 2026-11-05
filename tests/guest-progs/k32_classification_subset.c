@@ -23,11 +23,15 @@ void entry(void) {
     expect("no output on error",same_buffer[0]=='A');
     // Microsoft documents ANY negative count; Wine 11.21 faults at -2.
     expect("negative -2",GetStringTypeW(1,L"A",-2,types) && types[0]==0x381 && types[1]==0x220 && types[2]==0xeeee);
-    const UINT pages[]={932,936,949,950,1361,437,1200,0xffffffff};
+    const UINT pages[]={932,936,949,950,1361,1200,0xffffffff};
     const BYTE bytes[]={0,0x7f,0x80,0x81,0x9f,0xa0,0xff};
     for (unsigned p=0;p<sizeof pages/sizeof pages[0];p++) for (unsigned b=0;b<sizeof bytes;b++) {
         SetLastError(0); expect("unsupported page",!IsDBCSLeadByteEx(pages[p],bytes[b]) && GetLastError()==87);
     }
+    SetLastError(0x1234); expect("page 437 is single-byte and keeps LastError (Windows probe, D190)",!IsDBCSLeadByteEx(437,0x81) && GetLastError()==0x1234);
+    SetLastError(0); expect("zero count",!GetStringTypeW(1,L"A",0,types) && GetLastError()==ERROR_INVALID_PARAMETER);
+    SetLastError(0); expect("invalid information type",!GetStringTypeW(0,L"A",1,types) && GetLastError()==1004);
+    // Windows succeeds for CTYPE2/3 (probe, D190); no data exists yet, so this stays the documented gap.
     const DWORD infos[]={CT_CTYPE2,CT_CTYPE3};
     for (unsigned i=0;i<2;i++) { SetLastError(0); expect("unsupported info",!GetStringTypeW(infos[i],L"A",1,types) && GetLastError()==120); }
     static const WCHAR outside[]={0x500,0}; types[0]=0xeeee;

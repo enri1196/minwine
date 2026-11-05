@@ -37,7 +37,7 @@ int main(void) {
     setlocale(LC_NUMERIC,".1252");expect("setlocale refreshes public numeric object",!strcmp(lc->thousands_sep,",") && !*lc->currency_symbol);
     setlocale(LC_MONETARY,".1252");expect("setlocale refreshes public monetary object",!strcmp(lc->currency_symbol,"$") && lc->frac_digits==2);
     setlocale(LC_ALL,".1252");lc=localeconv();
-    expect("documented fourth currency separator",!strcmp(lc->int_curr_symbol,"USD ") && lc->_W_int_curr_symbol[3]==' ' && lc->_W_int_curr_symbol[4]==0);
+    expect("observed int_curr_symbol is USD without a separator (Windows probe, D190)",!strcmp(lc->int_curr_symbol,"USD") && lc->_W_int_curr_symbol[3]==0);
     _set_invalid_parameter_handler(NULL);
     printf("failures %d\n",failures);return failures!=0;
 }

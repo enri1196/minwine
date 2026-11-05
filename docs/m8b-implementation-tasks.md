@@ -3100,7 +3100,7 @@ Remaining prerequisites/failures:
   static normaliz.dll; rg and gojq bcryptprimitives.dll (ProcessPrng); lz4 kernel32 DeviceIoControl
   (FSCTL_SET_SPARSE on out.txt, result ignored); ninja GetActiveProcessorCount; python
   PathCchSkipRoot (and later-tier bcrypt/advapi32/ws2_32/version imports). D178 has the paths.
-- D114: AddDllDirectory still fails closed; closing it needs loader user directories (guest ABI).
+- D114: AddDllDirectory fails closed is superseded by D179 (user-directory slots are implemented; partial). See D190.
 - D104–D106: every open audit item above.
 - Unverified choices awaiting Windows evidence: "C" %c and English-US %x/%X; LCMapString casing
   outside the exercised characters; LCMapStringEx's error for lpReserved/sortHandle; rand_s's
@@ -4307,9 +4307,9 @@ Remaining prerequisites/failures:
   _seh_filter_dll (2, undocumented filter), RtlFormatMessage(Ex),
   RtlLoadString (undocumented NT ABI). 1024 partial and 300 implemented
   rows remain unresolved under the strict standard.
-- D117 correction (ReadFileEx/WriteFileEx to M9) still awaits user approval;
-  untouched. The seventh class (missing-retained) is still pending; no
-  status keyword added.
+- D117 correction (ReadFileEx/WriteFileEx to M9): approved by the user and
+  recorded as D189; the scope rules were already applied in D181. The seventh
+  class (missing-retained) is still pending; no status keyword added.
 - Math stale references (crt::math::private_class, conformance:math_polynomial,
   _set_controlfp tests=none) left for the math review; 105 non-M8 stale
   references unchanged.
