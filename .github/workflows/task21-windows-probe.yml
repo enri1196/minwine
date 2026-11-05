@@ -7,7 +7,7 @@ name: task21-windows-probe
 # collection, not a gate, and it never runs on push or pull request.
 #
 # Builds tests/windows-probes/task21/probe_*.c with the runner's MSVC (no CRT,
-# kernel32 only; ucrtbase and ntdll entry points are resolved at run time), runs
+# kernel32 plus ntdll's SEH helper; probed entry points are resolved at run time), runs
 # each probe once, and uploads its stdout, stderr, exit code, map file, import
 # list and the environment with SHA256SUMS. The probes hold no expected values
 # and make no verdicts; a successful run is not a verdict either. Nothing here is
@@ -70,7 +70,7 @@ jobs:
             }
           }
           "commit: $env:GITHUB_SHA" | Out-File -Encoding utf8 capture/source.txt
-          Get-ChildItem tests/windows-probes/task21/probe_*.c | ForEach-Object {
+          Get-ChildItem tests/windows-probes/task21/probe_*.c, tests/windows-probes/task21/seh-handler.def | ForEach-Object {
             Get-FileHash -Algorithm SHA256 $_.FullName | Format-List Algorithm, Hash, Path |
               Out-File -Append -Encoding utf8 capture/source.txt
           }
@@ -94,14 +94,18 @@ jobs:
           # Banners only record the toolset; a non-zero exit there is not a failure.
           Invoke-Vc 'cl' -Record
           Invoke-Vc 'link' -Record
+          # MSVC emits __C_specific_handler for x64 __try/__except. Import the
+          # OS helper explicitly because /nodefaultlib disables CRT support.
+          Invoke-Vc 'lib /nologo /machine:x64 /def:seh-handler.def /out:seh-handler.lib'
           # C11; no CRT: /GS- (no security cookie), /nodefaultlib, own entry point;
-          # kernel32.lib only. /W4 without /WX: warnings are recorded in build-log.txt, not fatal.
+          # kernel32.lib and the ntdll SEH import only. /W4 without /WX:
+          # warnings are recorded in build-log.txt, not fatal.
           # Each probe is built on its own, so one failure does not stop the others from running.
           $failed = @()
           foreach ($p in 'probe_seh_filter', 'probe_rtlmessage', 'probe_nls', 'probe_math') {
             try {
               Invoke-Vc "cl /nologo /c /W4 /O1 /GS- /std:c11 /Fo:$p.obj $p.c"
-              Invoke-Vc "link /nologo /nodefaultlib /entry:probe_entry /subsystem:console /map:$p.map /out:$p.exe $p.obj kernel32.lib"
+              Invoke-Vc "link /nologo /nodefaultlib /entry:probe_entry /subsystem:console /map:$p.map /out:$p.exe $p.obj kernel32.lib seh-handler.lib"
               Invoke-Vc "dumpbin /nologo /imports /out:$p-imports.txt $p.exe"
               Copy-Item "$p.exe", "$p.map", "$p-imports.txt" $out
             } catch {
@@ -250,4 +254,4 @@ jobs:
             "$p exit=$(if ($v) { $v } else { 'none' })"
             if ("$v" -ne '0') { $bad += "$p exit=$(if ($v) { $v } else { 'none (timed out or not run)' })" }
           }
-          if ($bad.Count) { throw "probe problems: $($bad -join '; ') (see the *-stdout.txt files in the artifact)" }
+          if ($bad.Count) { throw "probe problems: $($bad -join '; ') (see build-log.txt for build failures and *-stdout.txt for probe output in the artifact)" }

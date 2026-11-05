@@ -19,9 +19,10 @@ exception.)
 
 Each probe is one C file with no CRT. Output goes to stdout through
 `WriteFile`, one line per call, and every probe ends with an `END` line.
-The probes link only Kernel32 and resolve the ucrtbase and ntdll entry
-points at run time with `GetProcAddress`. Each call to a probed API runs
-under SEH (`__try`/`__except`). If an exception is caught, its code shows in
+The probes link Kernel32 and ntdll's `__C_specific_handler` SEH helper;
+they resolve the probed ucrtbase and ntdll entry points at run time with
+`GetProcAddress`. Each call to a probed API runs under SEH
+(`__try`/`__except`). If an exception is caught, its code shows in
 the `exception=` field and the result field keeps the sentinel it started
 with: `ret=2147483647` (`_seh_filter_*`), `status=7fffffff` (`Rtl*`),
 `ret=32767` (`_dnorm` family), `ret=5a5a5a5a5a5a5a5a` (`_except1` family) or
@@ -224,10 +225,19 @@ the following:
 - builds each probe with the runner's MSVC:
 
   ```bat
+  lib /nologo /machine:x64 /def:seh-handler.def /out:seh-handler.lib
   cl /nologo /c /W4 /O1 /GS- /std:c11 /Fo:<probe>.obj <probe>.c
-  link /nologo /nodefaultlib /entry:probe_entry /subsystem:console /map:<probe>.map /out:<probe>.exe <probe>.obj kernel32.lib
+  link /nologo /nodefaultlib /entry:probe_entry /subsystem:console /map:<probe>.map /out:<probe>.exe <probe>.obj kernel32.lib seh-handler.lib
   dumpbin /nologo /imports /out:<probe>-imports.txt <probe>.exe
   ```
+
+  `seh-handler.def` imports just `__C_specific_handler` from the OS's
+  ntdll.dll, satisfying MSVC's x64 `__try`/`__except` support without
+  linking a CRT. [Run 42084647629](https://github.com/enri1196/minwine/actions/runs/42084647629)
+  compiled all four probes but failed to
+  link each with LNK2001 for this helper; `/nodefaultlib` had excluded
+  the compiler's default support libraries. Build failures are recorded
+  in the artifact's `build-log.txt`.
 
 - runs each probe once in its own step, with a 5-minute timeout (10 minutes
   for `probe_math`, whose five children may each take up to 70 s), capturing
@@ -257,6 +267,10 @@ timeout 60s x86_64-w64-mingw32-clang -std=c11 -O1 -Wall -Wextra -Werror \
   -lkernel32 -o target/m8b/task21/probe_nls.exe
 x86_64-w64-mingw32-objdump -p target/m8b/task21/probe_nls.exe   # KERNEL32.dll only
 ```
+
+llvm-mingw's Kernel32 import library also supplies `__C_specific_handler`;
+this cross-build therefore does not detect the missing SEH helper in an
+MSVC link. The MSVC workflow imports the helper explicitly from ntdll.
 
 ## Evidence limits
 
