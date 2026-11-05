@@ -2,7 +2,8 @@ name: task21-windows-probe
 
 # Native-Windows observation probes for the M8b Task 21 items recorded as
 # unverified on Windows in D183 (_seh_filter_dll, RtlFormatMessage and
-# RtlFormatMessageEx, the kernel32 locale basics). Manual only: this is evidence
+# RtlFormatMessageEx, the kernel32 locale basics) and D184 (_dnorm/_fdnorm and
+# the undocumented _except1/_o__except1). Manual only: this is evidence
 # collection, not a gate, and it never runs on push or pull request.
 #
 # Builds tests/windows-probes/task21/probe_*.c with the runner's MSVC (no CRT,
@@ -25,7 +26,7 @@ jobs:
   probe:
     name: Task 21 probes on Windows Server 2025
     runs-on: windows-2025
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
 
@@ -97,7 +98,7 @@ jobs:
           # kernel32.lib only. /W4 without /WX: warnings are recorded in build-log.txt, not fatal.
           # Each probe is built on its own, so one failure does not stop the others from running.
           $failed = @()
-          foreach ($p in 'probe_seh_filter', 'probe_rtlmessage', 'probe_nls') {
+          foreach ($p in 'probe_seh_filter', 'probe_rtlmessage', 'probe_nls', 'probe_math') {
             try {
               Invoke-Vc "cl /nologo /c /W4 /O1 /GS- /std:c11 /Fo:$p.obj $p.c"
               Invoke-Vc "link /nologo /nodefaultlib /entry:probe_entry /subsystem:console /map:$p.map /out:$p.exe $p.obj kernel32.lib"
@@ -191,6 +192,32 @@ jobs:
           Get-Content "$p-exit.txt"
           $global:LASTEXITCODE = 0
 
+      # probe_math runs each probed export in its own child process (up to 70 s
+      # each before the parent gives up on it), so its step gets 10 minutes.
+      - name: Run probe_math
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        shell: pwsh
+        working-directory: capture
+        env:
+          PROBE: probe_math
+        run: |
+          $p = $env:PROBE
+          if (-not (Test-Path "$p.exe")) {
+            "exit=not-built" | Out-File -Encoding ascii "$p-exit.txt"
+            "EXIT_$p=not-built" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+            exit 0
+          }
+          cmd /c "$p.exe > $p-stdout.txt 2> $p-stderr.txt"
+          $code = $LASTEXITCODE
+          "exit=$code" | Out-File -Encoding ascii "$p-exit.txt"
+          "EXIT_$p=$code" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          Get-Content "$p-stdout.txt" -TotalCount 40
+          '...'
+          Get-Content "$p-stdout.txt" -Tail 10
+          Get-Content "$p-exit.txt"
+          $global:LASTEXITCODE = 0
+
       - name: Hash the outputs
         if: ${{ !cancelled() }}
         shell: pwsh
@@ -218,7 +245,7 @@ jobs:
         run: |
           $bad = @()
           if ($env:BUILD_FAILED) { $bad += "not built: $env:BUILD_FAILED" }
-          foreach ($p in 'probe_seh_filter', 'probe_rtlmessage', 'probe_nls') {
+          foreach ($p in 'probe_seh_filter', 'probe_rtlmessage', 'probe_nls', 'probe_math') {
             $v = [Environment]::GetEnvironmentVariable("EXIT_$p")
             "$p exit=$(if ($v) { $v } else { 'none' })"
             if ("$v" -ne '0') { $bad += "$p exit=$(if ($v) { $v } else { 'none (timed out or not run)' })" }

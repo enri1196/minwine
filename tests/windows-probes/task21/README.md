@@ -1,17 +1,19 @@
-# Task 21 native Windows observation probes (D183)
+# Task 21 native Windows observation probes (D183, D184)
 
 These probes record how Windows behaves for the M8b Task 21 items that
-D183 records as unverified on Windows. They **record observations only**:
+D183 and D184 record as unverified on Windows. They **record observations only**:
 they hold no expected values, make no verdicts and are not conformance
 goldens. A successful build or a successful workflow run is not a verdict
 either. A zero exit code means only that the probe reached its `END` line.
-Someone still has to read the output against D183 before any
+Someone still has to read the output against D183 or D184 before any
 `api/status.txt` row can move to `tested`, and that is a separate step.
 
 No Windows results were available when the probes were written. They were
 cross-built with llvm-mingw and their imports checked. They were also run
-once under Wine 11.21, as a smoke test of the probe logic only. That Wine
-run is not Windows evidence.
+under Wine 11.21, as a smoke test of the probe logic only. That Wine run is
+not Windows evidence. (Wine's `_dnorm`, `_fdnorm` and `_o__dnorm` are
+unimplemented stubs, so under Wine every `NORM` line shows only Wine's stub
+exception.)
 
 ## Probes
 
@@ -21,7 +23,8 @@ The probes link only Kernel32 and resolve the ucrtbase and ntdll entry
 points at run time with `GetProcAddress`. Each call to a probed API runs
 under SEH (`__try`/`__except`). If an exception is caught, its code shows in
 the `exception=` field and the result field keeps the sentinel it started
-with: `ret=2147483647` (`_seh_filter_*`), `status=7fffffff` (`Rtl*`) or
+with: `ret=2147483647` (`_seh_filter_*`), `status=7fffffff` (`Rtl*`),
+`ret=32767` (`_dnorm` family), `ret=5a5a5a5a5a5a5a5a` (`_except1` family) or
 `ret=0`.
 
 | File | Family | Inputs taken from |
@@ -29,6 +32,7 @@ with: `ret=2147483647` (`_seh_filter_*`), `status=7fffffff` (`Rtl*`) or
 | `probe_seh_filter.c` | `_seh_filter_dll` (ucrtbase) | `tests/guest-progs/crt_seh_filter_dll.c`, D183 continuation |
 | `probe_rtlmessage.c` | `RtlFormatMessage`, `RtlFormatMessageEx` (ntdll) | `tests/guest-progs/ntdll_rtlmessage21.c`, `ntdll_rtlmessage21_windows.c` |
 | `probe_nls.c` | `GetLocaleInfoA/W/Ex`, `CompareStringW`, `GetDateFormatW`, `GetTimeFormatW` (kernel32) | `tests/guest-progs/k32_nls_basics21.c`, `k32_nls_basics21_windows.c`, `crates/crt/src/nls.rs` tests |
+| `probe_math.c` | `_dnorm`, `_o__dnorm`, `_fdnorm`, `_except1`, `_o__except1` (ucrtbase) | `tests/guest-progs/math_dexp_dnorm.c`, `math_except1.c`, `math_except1_windows.c`, D184 |
 
 ### `probe_seh_filter.c`
 
@@ -129,6 +133,83 @@ with: `ret=2147483647` (`_seh_filter_*`), `status=7fffffff` (`Rtl*`) or
   digit runs with leading zeros. An `ORDER` line gives the stable
   insertion-sort order for each flag set.
 
+### `probe_math.c`
+
+- Each probed export runs in its own child process (`--part N`: `_dnorm`,
+  `_o__dnorm`, `_fdnorm`, `_except1`, `_o__except1`). The parent's `CHILD`
+  line records each child's exit code and whether it timed out (60 s), so a
+  crash that SEH does not catch shows up there. The parent itself calls no
+  probed export.
+- `STATE` lines (one per child): whether ucrtbase exports `_errno`,
+  `_o__errno`, `_clearfp` and `_statusfp`, whether `_errno` and `_o__errno`
+  return the same location, and the MXCSR at the start.
+- Before every probed call the child calls ucrtbase's `_clearfp`, sets the
+  case's MXCSR with `_mm_setcsr`, and writes the errno sentinels 71 (through
+  `_errno`) and 74 (through `_o__errno`; skipped when both return the same
+  location, and the line then says `o_errno=same`). After the call it records
+  MXCSR (`_mm_getcsr`), then ucrtbase's `_statusfp` (which also covers the
+  x87 status), then both errno values, and then sets MXCSR back to 0x1f80.
+  `_mm_getcsr`/`_mm_setcsr` from `<xmmintrin.h>` are MSVC intrinsics; no
+  inline assembly is used.
+- `NORM` lines (`_dnorm`, `_o__dnorm`, `_fdnorm`):
+  - Signatures from Microsoft's `corecrt_math.h`, as mirrored at
+    <https://raw.githubusercontent.com/huangqinjin/ucrt/master/include/corecrt_math.h>
+    (fetched 2026-11-05, SHA-256
+    `7e913a3340ee933359a79ecfc5a873c836fb9b859d5525f77d48d89ed2a2fb63`):
+    `short __cdecl _dnorm(unsigned short *)` over 4 words and
+    `short __cdecl _fdnorm(unsigned short *)` over 2 words, little-endian
+    (`_D0_C = 3`: the high word last). `_o__dnorm` is called with the
+    `_dnorm` signature; Microsoft's header does not declare the `_o_` name.
+  - The value sits between 0xa5a5 guard words (`cells=` lists all six
+    words), so a write outside the 4 or 2 words shows up.
+  - Values: the specials of `math_dexp_dnorm.c` (zeros, the smallest normal,
+    1.0, the largest normal, both infinities, a quiet and a signalling NaN),
+    plus more normals, the smallest and largest subnormal of each sign,
+    interior subnormals, and NaNs with sign and payload. Each runs under three
+    MXCSR starts: 0x1f80, 0x1fbf (all sticky flags set) and 0x9fc0 (DAZ and
+    FTZ). Then every single-bit subnormal and every 2^(k+1)-1 subnormal, of
+    both signs, under 0x1f80. Subnormals are the values a dnorm-style
+    adjustment would move.
+  - Each line records the input, the return value, the words after the call,
+    the guard words, MXCSR after, `_statusfp`, both errno values and any
+    exception.
+- `ADDR`/`CODE` lines (in the parent, for `_except1` and `_o__except1`):
+  - the export address, ucrtbase's base, the RVA, the module that contains
+    the address (`GetModuleHandleExW`) and the offset into it, the ucrtbase
+    section that holds the RVA (read from the loaded PE headers), how many of
+    the 256 bytes lie inside that section, and the page protection;
+  - the first 256 bytes at the export, read directly from the process's own
+    memory (checked with `VirtualQuery`, read under SEH, no
+    `ReadProcessMemory`), as hex, 32 bytes per `CODE` line.
+- `EXC1` lines (`_except1`, `_o__except1`):
+  - Signature: D184's, `double __cdecl _except1(unsigned long flags, int op,
+    double arg, double result, unsigned long cw, void *unknown)`. It was
+    taken from Wine's export description and is **unverified on Windows**.
+    Microsoft does not document either name.
+  - Inputs: exactly the calls of `math_except1.c` (masked flags, one unmasked
+    exception per call, two masked pairs, the sticky-flag rows, and the rows
+    continued by a vectored handler), with its `__setusermatherr` handler
+    installed, and then the calls of `math_except1_windows.c` (rows, raises,
+    the record case) with the handler removed. `arg` is 2.5 and `unknown` is
+    NULL throughout, as in those programs. `SETMATHERR` lines record the
+    install and the removal.
+  - Each line records `flags`, `op`, `arg`, `result` and `cw` as passed, the
+    MXCSR before and after, the return value bits, `_statusfp`, both errno
+    values, any exception, the vectored handler's hit count, and how many
+    times the matherr handler ran.
+  - `EXC1_RAISE` (caught by `__except`) and `EXC1_VEH` (seen by the vectored
+    handler) lines record the code, flags, parameter count, the first four
+    parameters, the exception address with its owning module and offset, and
+    the context's MXCSR. When the first parameter points at readable memory,
+    an `_PARAM0` line dumps 112 bytes from it (the size of the record that
+    D184 assumes). Whether those bytes are a record is not established.
+  - The vectored handler continues only STATUS_FLOAT_* codes, as
+    `math_except1.c` does. It stops continuing after three hits in one call,
+    so an exception that is raised again cannot loop.
+  - `EXC1_MATHERR` lines record what the matherr handler received: the type,
+    the name pointer and up to 32 characters of the name, arg1, arg2 and
+    retval.
+
 ## Build and run
 
 The real run is the `task21-windows-probe` GitHub Actions workflow
@@ -148,7 +229,8 @@ the following:
   dumpbin /nologo /imports /out:<probe>-imports.txt <probe>.exe
   ```
 
-- runs each probe once in its own step, with a 5-minute timeout, capturing
+- runs each probe once in its own step, with a 5-minute timeout (10 minutes
+  for `probe_math`, whose five children may each take up to 70 s), capturing
   `<probe>-stdout.txt`, `<probe>-stderr.txt` and `<probe>-exit.txt`;
 - hashes everything in the capture directory into `SHA256SUMS`;
 - uploads the artifact `task21-windows-probe-windows-2025-<run_id>`;
@@ -192,7 +274,24 @@ x86_64-w64-mingw32-objdump -p target/m8b/task21/probe_nls.exe   # KERNEL32.dll o
 - **Undocumented signatures.** `RtlFormatMessage(Ex)` are called with
   D183's signature. If Windows uses a different one, the results only show
   what that call did; they do not show what the function is meant to do.
-  `_seh_filter_dll` is undocumented too.
+  `_seh_filter_dll` is undocumented too. So are `_except1` and
+  `_o__except1`: their signature is D184's, taken from Wine's export
+  description, and is unverified on Windows. With a different ABI the
+  `EXC1` lines show only what that call did. Neither the return value, nor
+  MXCSR, nor the exception parameter can then be read as the function's
+  contract.
+- **The code dump is not a specification.** The `CODE` bytes show what was
+  in the ucrtbase.dll installed on that runner, at that load. They are
+  evidence of that binary only. They say nothing about other builds, they
+  are not a contract, and nothing in this repository disassembles or
+  interprets them. Compare the ucrtbase version and hash in
+  `environment.txt` before you compare dumps from two runs.
+- **`_dnorm` family.** Only the listed values are probed; the seeded random
+  patterns of `math_dexp_dnorm.c` are not. `_o__dnorm` is called with the
+  `_dnorm` prototype, which Microsoft's header gives only for `_dnorm`.
+  The FP status comes from MXCSR and `_statusfp` after `_clearfp`, so a
+  call that clears flags it did not raise is seen only under the 0x1fbf
+  start.
 - **Synthetic calls.** The filters are called directly with synthetic
   `EXCEPTION_POINTERS`, not during a real exception dispatch. A
   dispatch-time difference is not observed.
@@ -204,5 +303,7 @@ x86_64-w64-mingw32-objdump -p target/m8b/task21/probe_nls.exe   # KERNEL32.dll o
     behaviour.
   - They do not cover locales other than en-US, or `CompareStringW` beyond
     the fixed list.
+  - They do not cover D184's other names: `_dexp`, `_ldexp`, `_fdexp`, their
+    `_o_` forms and `_fpieee_flt`.
 - **No comparison.** The probes compare nothing with minwine. Reading the
-  results against D183 and the conformance goldens is a separate step.
+  results against D183, D184 and the conformance goldens is a separate step.
