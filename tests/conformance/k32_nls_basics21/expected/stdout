@@ -164,7 +164,6 @@ date NULL buffer with a size: 0 error 87
 date negative size: 0 error 87
 date of today: 5 plausible yes
 time default: 11 [1:05:09 PM] error 0
-time pictures: 32 [1 01 01 13 13 5 05 9 09 P PM PM] error 0
 time midnight: 12 [12:00:00 AM] error 0
 time noon: 12 [12:00:00 PM] error 0
 time last second: 12 [11:59:59 PM] error 0
@@ -173,7 +172,6 @@ time TIME_NOMINUTESORSECONDS: 5 [1 PM] error 0
 time TIME_NOTIMEMARKER: 8 [1:05:09] error 0
 time TIME_FORCE24HOURFORMAT: 12 [13:05:09 PM] error 0
 time 24 hours without marker: 9 [13:05:09] error 0
-time no seconds in a picture: 9 [01h05 PM] error 0
 time Learn's example: 12 [11:59:59 PM] error 0
 time quoted: 13 [at 1 o'clock] error 0
 time date members ignored: 11 [1:05:09 PM] error 0

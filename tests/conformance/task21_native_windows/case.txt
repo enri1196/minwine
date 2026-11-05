@@ -1,0 +1,4 @@
+# D187: self-check exact native Windows observations; Wine differs/lacks exports (D49).
+exe = task21_native_windows.exe
+since = M8
+oracle = no

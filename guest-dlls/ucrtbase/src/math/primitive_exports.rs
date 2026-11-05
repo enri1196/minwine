@@ -88,15 +88,34 @@ fn load_mxcsr_image(target: u32) {
 }
 
 /// `double _except1(unsigned long flags, int op, double arg, double result,
-/// unsigned long cw, void *unknown)`: the D184 candidate. errno and the
-/// math-error handler are not touched; `unknown` is not used.
+/// unsigned long cw, void *unknown)`: D187 pins native errno and op-20
+/// callback behaviour; combined-flag dispatch/records remain candidates.
 #[unsafe(no_mangle)]
 pub extern "C" fn _except1(flags: u32, op: i32, arg: f64, result: f64, cw: u32, _unknown: u64) -> f64 {
+    except1_in(flags, op, arg, result, cw, State::App)
+}
+
+fn except1_report(flags: u32, op: i32, arg: f64, result: f64, state: State) -> f64 {
+    let Some((kind, error)) = crt::math::except_support::error_report(flags) else { return result };
+    let handler = if state == State::App && op == 20 { crate::startup::user_matherr() } else { 0 };
+    if handler != 0 {
+        let mut exception = guest_common::math::Exception { kind, name: c"exp".as_ptr() as u64, arg1: arg, arg2: 0.0, retval: result };
+        if ptr::call1(handler, &mut exception as *mut _ as u64) as i32 != 0 {
+            return exception.retval;
+        }
+    }
+    if let Some(error) = error {
+        crate::errno::set_in(state, error);
+    }
+    result
+}
+
+fn except1_in(flags: u32, op: i32, arg: f64, result: f64, cw: u32, state: State) -> f64 {
     use crt::math::except_support::{Action, except1};
     match except1(flags, result.to_bits(), cw, intrinsics::mxcsr()) {
         Action::Return { bits, mxcsr } => {
             load_mxcsr_image(mxcsr);
-            f64::from_bits(bits)
+            except1_report(flags, op, arg, f64::from_bits(bits), state)
         }
         Action::Raise { code, bit, flagged } => {
             let record = Record(crt::math::fpieee::except_record(
@@ -107,18 +126,24 @@ pub extern "C" fn _except1(flags: u32, op: i32, arg: f64, result: f64, cw: u32, 
                 arg.to_bits(),
                 result.to_bits(),
             ));
-            let parameters = [&record as *const Record as u64];
-            crate::imports::RaiseException(code, 0, 1, parameters.as_ptr() as u64);
+            // A native software-origin record has flag0x80 (artifact857).
+            // The public RaiseException adapter masks caller flags; build the
+            // bounded EXCEPTION_RECORD and use ntdll to preserve this flag.
+            let mut exception = [0u64; 20];
+            exception[0] = u64::from(code) | (0x80 << 32);
+            exception[3] = 1;
+            exception[4] = &record as *const Record as u64;
+            crate::imports::RtlRaiseException(exception.as_mut_ptr() as u64);
             // Continued: return the result under cw's controls (the oracle's behaviour).
             load_mxcsr_image((cw & 0xffc0) | (intrinsics::mxcsr() & 0x3f));
-            result
+            except1_report(flags, op, arg, result, state)
         }
     }
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn _o__except1(flags: u32, op: i32, arg: f64, result: f64, cw: u32, unknown: u64) -> f64 {
-    _except1(flags, op, arg, result, cw, unknown)
+pub extern "C" fn _o__except1(flags: u32, op: i32, arg: f64, result: f64, cw: u32, _unknown: u64) -> f64 {
+    except1_in(flags, op, arg, result, cw, State::Os)
 }
 
 /// An `_FPIEEE_RECORD`, aligned as fpieee.h's `_CRT_ALIGN(16)` members require.

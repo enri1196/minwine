@@ -14,12 +14,15 @@
 //!
 //! Width 0 keeps the message's line breaks, written CR LF (a lone CR or
 //! LF too, as the oracle does); 0xFF turns them into spaces and adds none;
-//! any other width also turns them into spaces and breaks lines of more
-//! than `width` characters at a space, never inside a word (Learn).
+//! other widths break at the last space when the line reaches `width`,
+//! splitting a word when necessary (Windows 26100.33674, D187).
 
 /// Where the formatted units go.
 pub trait Out {
     fn unit(&mut self, u: u16);
+    /// Delimit an insert for adapters with insert-local truncation rules.
+    fn begin_insert(&mut self) {}
+    fn end_insert(&mut self) {}
 }
 
 /// Why formatting failed.
@@ -61,8 +64,7 @@ const SPACE: u16 = 0x20;
 const PERCENT: u16 = b'%' as u16;
 const BANG: u16 = b'!' as u16;
 
-/// The line-width stage: lines of at most `width` units, broken at the
-/// last space, a longer word left whole on its own line.
+/// The native width boundary includes the unit just appended (D187).
 struct Wrap<'a, O: Out> {
     out: &'a mut O,
     width: usize,
@@ -96,31 +98,28 @@ impl<O: Out> Wrap<'_, O> {
 
     fn unit(&mut self, u: u16) {
         if u == SPACE {
-            if self.len >= self.width {
-                // The line is full: the space becomes the break.
-                self.flush();
-                self.newline();
-                return;
-            }
             self.space = Some(self.len);
-        } else if self.len >= self.width
-            && let Some(p) = self.space
-        {
-            // Break at the last space; the rest starts the next line.
-            for k in 0..p {
-                self.out.unit(self.line[k]);
-            }
-            self.newline();
-            self.line.copy_within(p + 1..self.len, 0);
-            self.len -= p + 1;
-            self.space = self.line[..self.len].iter().rposition(|&c| c == SPACE);
         }
         if self.len == LINE {
-            // A word longer than the buffer: it cannot be broken anyway.
             self.flush();
         }
         self.line[self.len] = u;
         self.len += 1;
+        if self.len >= self.width {
+            let p = self.space.unwrap_or(self.len);
+            let mut end = p;
+            while end > 0 && self.line[end - 1] == SPACE {
+                end -= 1;
+            }
+            for k in 0..end {
+                self.out.unit(self.line[k]);
+            }
+            self.newline();
+            let consumed = (p + 1).min(self.len);
+            self.line.copy_within(consumed..self.len, 0);
+            self.len -= consumed;
+            self.space = self.line[..self.len].iter().rposition(|&c| c == SPACE);
+        }
     }
 }
 
@@ -248,9 +247,15 @@ pub fn format<O: Out>(
                 let stars = spec[..len].iter().filter(|&&u| u == u16::from(b'*')).count();
                 let slot = number - 1 + if opts.array { 0 } else { shift };
                 if !opts.array {
-                    shift += stars.saturating_sub(1);
+                    shift += usize::from(stars != 0);
+                }
+                if opts.width == 0 {
+                    lines.wrap.out.begin_insert();
                 }
                 insert(&Insert { slot, spec, len }, &mut |u| lines.unit(u))?;
+                if opts.width == 0 {
+                    lines.wrap.out.end_insert();
+                }
             }
             _ => lines.unit(d),
         }
@@ -317,9 +322,18 @@ mod tests {
 
     #[test]
     fn width() {
-        assert_eq!(run("aaa bbb ccc", 7, false, true).unwrap(), "aaa bbb\r\nccc");
-        assert_eq!(run("aaa bbb ccc ddddddd e", 5, false, true).unwrap(), "aaa\r\nbbb\r\nccc\r\nddddddd\r\ne");
-        assert_eq!(run("ab\r\ncd ef%ngh", 5, false, true).unwrap(), "ab cd\r\nef\r\ngh");
+        assert_eq!(run("aaa bbb ccc", 7, false, true).unwrap(), "aaa\r\nbbb\r\nccc");
+        assert_eq!(run("aaa bbb ccc ddddddd e", 5, false, true).unwrap(), "aaa\r\nbbb\r\nccc\r\nddddd\r\ndd e");
+        assert_eq!(run("ab\r\ncd ef%ngh", 5, false, true).unwrap(), "ab\r\ncd\r\nef\r\ngh");
         assert_eq!(run("one two", 20, false, true).unwrap(), "one two");
+    }
+
+    #[test]
+    fn native_boundary_and_single_star() {
+        assert_eq!(run("one two", 3, false, true).unwrap(), "one\r\n\r\ntwo\r\n");
+        assert_eq!(run("x\ty z", 3, false, true).unwrap(), "x\ty\r\n z");
+        assert_eq!(run("%1!*s! %2", 0, false, false).unwrap(), "<0:*s> <2:s>");
+        assert_eq!(run("%1!*.*s! %2", 0, false, false).unwrap(), "<0:*.*s> <2:s>");
+        assert_eq!(run("%1!*s! %2", 0, false, true).unwrap(), "<0:*s> <1:s>");
     }
 }

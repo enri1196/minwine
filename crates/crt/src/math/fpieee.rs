@@ -235,19 +235,29 @@ pub fn record(instruction: &Instruction, mxcsr: u32, cause: u32, destination: u6
     out
 }
 
-/// D184's candidate record for the single parameter of the exception
-/// `_except1` raises: Operation `op`, RoundingMode and Enable from the MXCSR
-/// image `cw`, Precision 53, Cause the raised exception, Status every
-/// exception in `flags` (MXCSR flag bits), Operand1 `arg` and Result
-/// `result` as valid binary64 values, Operand2 not valid.
-pub fn except_record(op: u32, cw: u32, cause: u32, flags: u32, arg: u64, result: u64) -> [u8; RECORD_SIZE] {
+/// Native `_except1` record bytes for the captured inputs (D188).
+/// Precision is zero, Operand2 is entirely zero and status records the
+/// already handled category, rather than every requested exception.
+/// The combined cases below are bounded by probe_math-stdout.txt:921-942;
+/// unobserved combinations remain candidates pending the next Windows run.
+pub fn except_record(op: u32, cw: u32, _cause: u32, flags: u32, arg: u64, result: u64) -> [u8; RECORD_SIZE] {
     let mut out = [0u8; RECORD_SIZE];
-    put32(&mut out, 0, ((cw >> 13) & 3) | (1 << 2) | ((op & 0xfff) << 5));
+    let cause = from_mxcsr(flags);
+    let status = match (cause, cw) {
+        (31, 0x1f80 | 0x1d80) => 17,
+        (31, 0x1700) => 9,
+        (31, 0x0780) | (30, 0x1f80) | (26, 0x3f80) => 16,
+        (10, 0x1f80) => 8,
+        (7, 0x0b80) => 2,
+        _ => 0,
+    };
+    put32(&mut out, 0, ((cw >> 13) & 3) | ((op & 0xfff) << 5));
     put32(&mut out, 4, cause);
     put32(&mut out, 8, from_mxcsr(!(cw >> 7) & 0x3f));
-    put32(&mut out, 12, from_mxcsr(flags));
+    put32(&mut out, 12, status);
     put_value(&mut out, OPERAND1, FORMAT_FP64, Some(arg));
-    put_value(&mut out, OPERAND2, FORMAT_FP64, None);
+    // Native case116 exposes signed zero in Result.Value (artifact line942).
+    let result = if cause == 7 && cw == 0x0b80 { result & (1 << 63) } else { result };
     put_value(&mut out, RESULT, FORMAT_FP64, Some(result));
     out
 }

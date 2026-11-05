@@ -112,8 +112,12 @@ static format_fn F;
 static format_ex_fn FX;
 
 static DWORD g_exception;
+static ULONG_PTR g_fault_pc,g_fault_access,g_fault_target;
 static int capture(EXCEPTION_POINTERS *ep) {
     g_exception = ep->ExceptionRecord->ExceptionCode;
+    g_fault_pc=(ULONG_PTR)ep->ExceptionRecord->ExceptionAddress;
+    g_fault_access=ep->ExceptionRecord->NumberParameters>=2?ep->ExceptionRecord->ExceptionInformation[0]:0;
+    g_fault_target=ep->ExceptionRecord->NumberParameters>=2?ep->ExceptionRecord->ExceptionInformation[1]:0;
     return EXCEPTION_EXECUTE_HANDLER;
 }
 
@@ -315,7 +319,9 @@ static void star_cases(void) {
     arr("* array then %2", L"%1!*s! %2", 0, 0, 0, a1, 512);
     arr("* array then %3", L"%1!*s! %3", 0, 0, 0, a1, 512);
     va("* va_list then %2", L"%1!*s! %2", 4, L"ab", L"cd");
-    va("* va_list then %3", L"%1!*s! %3", 4, L"ab", L"cd");
+    // Native star-slot shifting makes %3 read slot 4 (D187).
+    // Keep that slot valid so the probe measures indexing, not missing args.
+    va("* va_list then %3", L"%1!*s! %3", 4, L"ab", L"cd", L"ef");
     ULONG_PTR a2[] = {6, (ULONG_PTR)L"ab"};
     arr("left-justified *", L"<%1!-*s!>", 0, 0, 0, a2, 512);
     ULONG_PTR a3[] = {1, (ULONG_PTR)L"abc"};
@@ -415,6 +421,180 @@ static void spawn_null_cases(void) {
     }
 }
 
+
+// D188 candidate Ex context ABI: final machine word is a pointer, not a
+// verified ULONG flags field. Compare NULL with readable, writable contexts;
+// report bytes rather than treating any successful candidate as established.
+typedef LONG(NTAPI *format_context_fn)(const WCHAR *,ULONG,BOOLEAN,BOOLEAN,BOOLEAN,va_list *,WCHAR *,ULONG,ULONG *,ULONG_PTR);
+static void next_ex_fault(const ULONG_PTR *context) {
+    HMODULE owner=NULL;
+    if(g_fault_pc)GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+        (PCWSTR)g_fault_pc,&owner);
+    label("NEXT_EX_FAULT","candidate ABI");kv_hex("exception",g_exception,8);
+    kv_hex("pc_rva",owner?g_fault_pc-(ULONG_PTR)owner:g_fault_pc,16);
+    kv_hex("access",g_fault_access,16);kv_hex("target",g_fault_target,16);
+    ULONG_PTR base=(ULONG_PTR)context;
+    kv_dec("target_in_context",g_fault_target>=base&&g_fault_target-base<128*sizeof(ULONG_PTR));
+    base=(ULONG_PTR)g_buf;
+    kv_dec("target_in_output",g_fault_target>=base&&g_fault_target-base<sizeof g_buf);endl();
+    if(owner)module_path("NEXT_EX_fault_owner",owner);
+}
+static void next_ex_contexts(void) {
+    static ULONG_PTR context[128];
+    ULONG_PTR args[]={(ULONG_PTR)L"one",42};
+    for(unsigned init=0;init<3;init++)
+        for(unsigned array=0;array<2;array++) {
+            memset(context,0,sizeof context);g_fault_pc=g_fault_access=g_fault_target=0;
+            if(init==2)context[0]=sizeof context;
+            ULONG_PTR *slots=args;ULONG ret=12345;LONG status=0x7fffffff;fill();g_exception=0;
+            __try {status=((format_context_fn)(void *)FX)(L"x%1y %2!d!",0,0,0,(BOOLEAN)array,
+                array?(va_list *)args:(va_list *)&slots,g_buf,BUF_UNITS*2,&ret,init?(ULONG_PTR)context:0);}
+            __except(capture(GetExceptionInformation())) {}
+            label("NEXT_EX_CONTEXT","D188 insert"),kv_dec("init",init),kv_dec("array",array);
+            result(status,ret,BUF_UNITS*2);next_ex_fault(context);
+            label("NEXT_EX_CONTEXT_BYTES","after"),kv_dec("init",init),kv_dec("array",array),str(" words=[");
+            for(unsigned j=0;j<16;j++){if(j)ch(',');hex(context[j],16);}ch(']');endl();
+        }
+    // Isolate ignore-inserts/plain text from actual insert access.
+    for(unsigned mode=0;mode<2;mode++) {
+        memset(context,0,sizeof context);g_fault_pc=g_fault_access=g_fault_target=0;ULONG ret=12345;LONG status=0x7fffffff;fill();g_exception=0;
+        __try {status=((format_context_fn)(void *)FX)(mode?L"plain":L"x%1y",7,(BOOLEAN)!mode,0,1,
+            (va_list *)args,g_buf,BUF_UNITS*2,&ret,(ULONG_PTR)context);}
+        __except(capture(GetExceptionInformation())) {}
+        label("NEXT_EX_CONTEXT","plain/ignore"),kv_dec("mode",mode);result(status,ret,BUF_UNITS*2);next_ex_fault(context);
+    }
+    // Recheck truncation with a longer insert and with explicit precision.
+    ULONG_PTR longer[]={(ULONG_PTR)L"abcdef"};
+    sizes(L"x%1y",longer,22);sizes(L"x%1!.2s!y",longer,14);
+}
+
+static unsigned char sf_file[4096];
+static unsigned sf_next;
+static void sf16(unsigned p, unsigned v) {sf_file[p]=(unsigned char)v;sf_file[p+1]=(unsigned char)(v>>8);}
+static void sf32(unsigned p, unsigned v) {sf16(p,v);sf16(p+2,v>>16);}
+static unsigned sf_alloc(unsigned n) {unsigned p=sf_next;sf_next=(p+n+3)&~3u;return p;}
+static unsigned sf_dir(unsigned ids) {unsigned p=sf_alloc(16+8*ids);sf16(p+14,ids);return p;}
+static void sf_edge(unsigned d,unsigned i,unsigned id,unsigned child,int directory) {
+    sf32(d+16+8*i,id);sf32(d+20+8*i,(child-0x200)|(directory?0x80000000u:0));
+}
+/* A block of sixteen strings; NULL entries are empty. */
+static unsigned sf_block(const WCHAR *const s[16]) {
+    unsigned n=0;
+    for(unsigned k=0;k<16;k++){unsigned l=0;if(s[k])while(s[k][l])l++;n+=2+2*l;}
+    unsigned e=sf_alloc(16),p=sf_alloc(n),at=p;
+    for(unsigned k=0;k<16;k++){
+        unsigned l=0;if(s[k])while(s[k][l])l++;
+        sf16(at,l);for(unsigned j=0;j<l;j++)sf16(at+2+2*j,s[k][j]);at+=2+2*l;
+    }
+    sf32(e,0x1000+p-0x200);sf32(e+4,n);sf32(e+8,1200);
+    unsigned lang=sf_dir(1);sf_edge(lang,0,0x409,e,0);return lang;
+}
+static void sf_make(void) {
+    for(unsigned i=0;i<sizeof sf_file;i++)sf_file[i]=0;
+    sf16(0,0x5a4d);sf32(0x3c,0x80);sf32(0x80,0x4550);
+    sf16(0x84,0x8664);sf16(0x86,1);sf16(0x94,240);sf16(0x96,0x2023);
+    unsigned o=0x98;
+    sf16(o,0x20b);sf32(o+8,0xe00);
+    sf32(o+24,0);sf32(o+28,0x00000005); /* ImageBase 0x500000000 */
+    sf32(o+32,4096);sf32(o+36,512);sf16(o+40,6);sf16(o+48,6);
+    sf32(o+56,8192);sf32(o+60,512);sf16(o+68,3);
+    sf32(o+72,0x100000);sf32(o+80,0x1000);sf32(o+88,0x100000);sf32(o+96,0x1000);sf32(o+108,16);
+    unsigned sec=o+240;sf_file[sec]='.';sf_file[sec+1]='r';sf_file[sec+2]='s';sf_file[sec+3]='r';sf_file[sec+4]='c';
+    sf32(sec+8,0xe00);sf32(sec+12,0x1000);sf32(sec+16,0xe00);sf32(sec+20,0x200);sf32(sec+36,0x40000040);
+    sf_next=0x200;
+    unsigned root=sf_dir(2),names=sf_dir(2);
+    sf_edge(root,0,6,names,1);
+    static const WCHAR *const first[16]={0,L"Hello",0,L"World!"};
+    static const WCHAR *const second[16]={0,L"seventeen"};
+    sf_edge(names,0,1,sf_block(first),1);sf_edge(names,1,2,sf_block(second),1);
+
+    // RT_MESSAGETABLE11/name1/lang0409. Two IDs: Unicode42, ANSI43.
+    unsigned mt_names=sf_dir(1),mt_lang=sf_dir(1),entry=sf_alloc(16),data=sf_alloc(64);
+    sf_edge(root,1,11,mt_names,1);sf_edge(mt_names,0,1,mt_lang,1);sf_edge(mt_lang,0,0x409,entry,0);
+    sf32(data,1);sf32(data+4,42);sf32(data+8,43);sf32(data+12,16);
+    static const WCHAR message[]=L"probe message";
+    unsigned unicode_len=(unsigned)sizeof message+4;
+    sf16(data+16,unicode_len);sf16(data+18,1);
+    for(unsigned j=0;j<sizeof message/sizeof message[0];j++)sf16(data+20+2*j,message[j]);
+    unsigned ansi=data+16+unicode_len;sf16(ansi,12);sf16(ansi+2,0);
+    static const char a[]="ansi";for(unsigned j=0;j<sizeof a;j++)sf_file[ansi+4+j]=(unsigned char)a[j];
+    sf32(entry,0x1000+data-0x200);sf32(entry+4,unicode_len+28);sf32(entry+8,1200);
+    sf32(o+112+16,0x1000);sf32(o+112+20,sf_next-0x200);
+}
+static int sf_write(const WCHAR *path) {
+    sf_make();DWORD n=0;HANDLE f=CreateFileW(path,GENERIC_WRITE,0,0,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,0);
+    if(f==INVALID_HANDLE_VALUE)return 0;
+    int ok=WriteFile(f,sf_file,sizeof sf_file,&n,0)&&n==sizeof sf_file;CloseHandle(f);return ok;
+}
+
+
+typedef LONG(NTAPI *find_message_fn)(PVOID,ULONG,ULONG,ULONG,PVOID *);
+typedef LONG(NTAPI *load_string_fn)(PVOID,ULONG,PCWSTR,ULONG,PCWSTR *,PUSHORT,PWSTR,PULONG);
+static int next_readable(const void *p,SIZE_T n) {
+    MEMORY_BASIC_INFORMATION m;
+    if(!p || !VirtualQuery(p,&m,sizeof m) || m.State!=MEM_COMMIT || (m.Protect&(PAGE_NOACCESS|PAGE_GUARD)))return 0;
+    ULONG_PTR start=(ULONG_PTR)p,end=(ULONG_PTR)m.BaseAddress+m.RegionSize;
+    return start<=end && n<=end-start;
+}
+static void next_resources(HMODULE ntdll) {
+    static const WCHAR path[]=L"task21-observation-fixture.dll";
+    int wrote=sf_write(path);HMODULE m=wrote?LoadLibraryW(path):NULL;
+    label("NEXT_FIXTURE","strings/messages"),kv_dec("wrote",wrote),kv_dec("loaded",m!=NULL);
+    kv_dec("error",m?0:GetLastError()),endl();
+    if(!m)return;
+    find_message_fn find=(find_message_fn)(void *)GetProcAddress(ntdll,"RtlFindMessage");
+    load_string_fn load=(load_string_fn)(void *)GetProcAddress(ntdll,"RtlLoadString");
+    label("NEXT_RESOURCE_EXPORTS","candidate signatures"),kv_dec("find",find!=NULL),kv_dec("load",load!=NULL),endl();
+    static const ULONG ids[]={42,43,44};static const ULONG languages[]={0x409,0,0x407};
+    if(find)for(unsigned lang=0;lang<3;lang++)for(unsigned id=0;id<3;id++) {
+        PVOID entry=NULL;LONG status=0x7fffffff;g_exception=0;
+        __try {status=find(m,11,languages[lang],ids[id],&entry);}
+        __except(capture(GetExceptionInformation())) {}
+        label("NEXT_FIND_MESSAGE","fixture"),kv_dec("id",ids[id]),kv_hex("language",languages[lang],4);
+        kv_hex("status",(ULONG)status,8),kv_hex("exception",g_exception,8),kv_dec("pointer",entry!=NULL);
+        if(status==0 && next_readable(entry,4)) {
+            __try {
+                const unsigned char *e=(const unsigned char *)entry;unsigned len=e[0]|((unsigned)e[1]<<8);
+                kv_dec("entry_length",len),kv_dec("entry_flags",e[2]|((unsigned)e[3]<<8));
+                if(len<=64&&next_readable(entry,len)){str(" bytes=");for(unsigned j=0;j<len;j++)hex(e[j],2);}
+            } __except(capture(GetExceptionInformation())) {kv_hex("read_exception",g_exception,8);}
+        }
+        endl();
+    }
+    if(find) {
+        LONG st=0x7fffffff;g_exception=0;
+        __try {st=find(m,11,0x409,42,NULL);}__except(capture(GetExceptionInformation())) {}
+        label("NEXT_FIND_MESSAGE","NULL out"),kv_hex("status",(ULONG)st,8),kv_hex("exception",g_exception,8),endl();
+        PVOID entry=NULL;g_exception=0;st=0x7fffffff;
+        __try {st=find(m,99,0x409,42,&entry);}__except(capture(GetExceptionInformation())) {}
+        label("NEXT_FIND_MESSAGE","missing type"),kv_hex("status",(ULONG)st,8),kv_hex("exception",g_exception,8),endl();
+    }
+    static const ULONG strings[]={1,3,17,2,40};
+    if(load)for(unsigned i=0;i<sizeof strings/sizeof strings[0];i++)for(unsigned variant=0;variant<5;variant++) {
+        // The length/output-width ABI is a candidate too. Give each output
+        // a separate aligned static cell with guards, not a two-byte local
+        // that a possible ULONG write could overwrite on the stack.
+        static ULONG_PTR pointer_cell[64],length_cell[4];
+        memset(pointer_cell,0,sizeof pointer_cell);memset(length_cell,0x55,sizeof length_cell);
+        PCWSTR text=NULL;USHORT len=0x5555;ULONG langlen=16;WCHAR lang[16];
+        for(unsigned j=0;j<16;j++)lang[j]=FILL;
+        LONG st=0x7fffffff;g_exception=0;
+        __try {st=load(m,strings[i],variant==2?L"en-US":NULL,variant==3?1:0,(PCWSTR *)pointer_cell,
+            variant==1?NULL:(PUSHORT)length_cell,variant==4?lang:NULL,variant==4?&langlen:NULL);}
+        __except(capture(GetExceptionInformation())) {}
+        memcpy(&text,pointer_cell,sizeof text);memcpy(&len,length_cell,sizeof len);
+        label("NEXT_LOAD_STRING","fixture candidate"),kv_dec("id",strings[i]),kv_dec("variant",variant);
+        kv_hex("status",(ULONG)st,8),kv_hex("exception",g_exception,8),kv_dec("length",len),kv_dec("pointer",text!=NULL);
+        if(st==0 && len<=64 && next_readable(text,2*(SIZE_T)len)) {
+            __try {wraw("raw",text,len);}__except(capture(GetExceptionInformation())) {kv_hex("read_exception",g_exception,8);}
+        }
+        kv_dec("language_length",langlen),wraw("language_raw",lang,16);
+        str(" length_cell=[");for(unsigned j=0;j<4;j++){if(j)ch(',');hex(length_cell[j],16);}ch(']');
+        str(" pointer_cell=[");for(unsigned j=0;j<4;j++){if(j)ch(',');hex(pointer_cell[j],16);}ch(']');endl();
+    }
+    FreeLibrary(m);DeleteFileW(path);
+}
+
 void probe_entry(void) {
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
     int child = child_case();
@@ -428,7 +608,8 @@ void probe_entry(void) {
     }
     str("INFO format=1 probe=task21_rtlmessage"), endl();
     module_path("ntdll", n);
-    // RtlLoadString's presence only; it is not called (out of this probe's scope).
+    // Original export-presence observation; D188 adds candidate fixture calls
+    // after all original groups, without treating export presence as behavior.
     str("EXPORTS"), kv_dec("RtlFormatMessage", F != NULL), kv_dec("RtlFormatMessageEx", FX != NULL),
         kv_dec("RtlLoadString", GetProcAddress(n, "RtlLoadString") != NULL), endl();
     if (!F || !FX) {
@@ -443,6 +624,8 @@ void probe_entry(void) {
     sizes(L"x%1y", a, 14);
     wrap_sweep();
     spawn_null_cases();
+    next_ex_contexts();
+    next_resources(n);
     str("END"), endl();
     ExitProcess(0);
 }

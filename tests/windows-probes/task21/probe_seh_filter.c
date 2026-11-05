@@ -11,6 +11,7 @@
 // process so that anything it does cannot hide the _seh_filter_dll lines.
 #include <windows.h>
 #include <stddef.h>
+#include <intrin.h>
 
 void *__cdecl memset(void *d, int c, size_t n);
 void *__cdecl memcpy(void *d, const void *s, size_t n);
@@ -233,6 +234,39 @@ static void spawn_control(void) {
     str("CHILD exe_control spawned=1"), kv_hex("exit", code, 8), kv_dec("timed_out", timed_out), endl();
 }
 
+
+static filter_fn g_control;
+static int g_dispatch_result;
+static int next_dispatch_filter(EXCEPTION_POINTERS *ep) {
+    g_exception=ep->ExceptionRecord->ExceptionCode;
+    g_dispatch_result=g_control(g_exception,ep);
+    // Always unwind the faulting instruction: continuing at __readcr0 would
+    // repeat it. Record the CRT's decision without applying that decision.
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+static void next_seh(filter_fn f) {
+    EXCEPTION_RECORD r;CONTEXT c;EXCEPTION_POINTERS ep;
+    memset(&r,0,sizeof r);memset(&c,0,sizeof c);r.ExceptionCode=0xc0000096;
+    ep.ExceptionRecord=&r;ep.ContextRecord=&c;g_control=f;
+    for(int dispatch=0;dispatch<2;dispatch++) {
+        install(1);g_calls=0;
+        for(int repeat=0;repeat<2;repeat++) {
+            g_exception=0;g_dispatch_result=0x7fffffff;
+            __try {
+                if(dispatch) {volatile unsigned __int64 v=__readcr0();(void)v;}
+                else g_dispatch_result=f(0xc0000096,&ep);
+            } __except(next_dispatch_filter(GetExceptionInformation())) {}
+            str("NEXT_PRIVILEGED"),kv_dec("real_instruction",dispatch),kv_dec("repeat",repeat);
+            kv_dec("ret",g_dispatch_result),kv_hex("exception",g_exception,8),kv_dec("handler_calls",g_calls);
+            // Query then restore exactly the returned handler; no reset between
+            // repeat0 and repeat1, unlike the original independent call matrix.
+            sig_handler old=g_signal(P_SIGILL,P_SIG_DFL);g_signal(P_SIGILL,old);
+            str(" after_ill="),str(handler_name(old)),endl();
+        }
+    }
+    install(0);
+}
+
 void probe_entry(void) {
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
     int control = child_flag();
@@ -254,6 +288,7 @@ void probe_entry(void) {
     }
     if (control) {
         run("exe", exe);
+        next_seh(exe);
         str("END part=exe_control"), endl();
         ExitProcess(0);
     }

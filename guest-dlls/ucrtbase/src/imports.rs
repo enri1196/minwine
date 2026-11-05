@@ -38,6 +38,7 @@ macro_rules! imports {
 }
 
 imports! { "minwine_ntdll", raw_ntdll;
+    fn RtlRaiseException(record: u64) -> ();
     fn RtlAllocateHeap(heap: u64, flags: u32, size: u64) -> u64;
     fn RtlFreeHeap(heap: u64, flags: u32, ptr: u64) -> u8;
     fn RtlReAllocateHeap(heap: u64, flags: u32, ptr: u64, size: u64) -> u64;

@@ -95,8 +95,8 @@ const EXCEPTION_CONTINUE_EXECUTION: i32 = -1;
 /// `int _seh_filter_dll(unsigned long code, struct _EXCEPTION_POINTERS *info)`:
 /// the filter a DLL's startup code puts around its entry point.
 /// Undocumented; the oracle continues the search for every code, with or
-/// without a signal handler, and calls no handler (D183, unverified on
-/// Windows).
+/// without a signal handler, and calls no handler. D187 confirms this for
+/// the 66 native DLL calls, including NULL/mismatched records, on 26100.33674.
 #[unsafe(no_mangle)]
 pub extern "C" fn _seh_filter_dll(_code: u32, _info: u64) -> i32 {
     EXCEPTION_CONTINUE_SEARCH
@@ -120,7 +120,14 @@ pub extern "C" fn _seh_filter_exe(code: u32, _info: u64) -> i32 {
         SIG_DFL => EXCEPTION_CONTINUE_SEARCH,
         SIG_IGN => EXCEPTION_CONTINUE_EXECUTION,
         _ => {
-            deliver(sig, s, (sig == SIGFPE).then_some(u64::from(code)));
+            if code == 0xc000_0096 {
+                // Native direct-call control keeps SIGILL installed for this
+                // code: probe_seh_filter-stdout.txt:115 (D188). Other dispatch
+                // mechanisms are a separate, still unverified probe item.
+                ptr::call1(s.load(Ordering::Acquire), sig as u64);
+            } else {
+                deliver(sig, s, (sig == SIGFPE).then_some(u64::from(code)));
+            }
             EXCEPTION_CONTINUE_EXECUTION
         }
     }

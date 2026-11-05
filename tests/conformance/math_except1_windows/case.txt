@@ -1,5 +1,7 @@
-# M8b Task 21 math review (D184): the _except1 candidate where it differs
-# from Wine 11.21 or Wine shows nothing; self-checking (D49), unverified on Windows.
+# D188:236 exact native calls from run42085711142, Windows26100.33674,
+# probe_math-stdout.txt:760-1114. D49 self-checks pin results, MXCSR,
+# App/OS errno/callbacks and40 full exception records. Other inputs/builds
+# remain unverified. Retired Wine assertions are documented in math_except1.
 exe = math_except1_windows.exe
 since = M8
 oracle = no

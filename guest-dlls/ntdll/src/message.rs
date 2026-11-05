@@ -1,15 +1,11 @@
 //! `RtlFormatMessage` and `RtlFormatMessageEx` (D183): `rtl::message`'s
 //! text rules, with each insert's argument formatted by `crt::printf`.
 //!
-//! Undocumented NT interface. The signature and the choices below come
-//! from FormatMessage's Learn contract and the Wine oracle, and are
-//! unverified on Windows: the buffer size and the returned length are
-//! bytes, the length including the terminator; a buffer too small gives
-//! STATUS_BUFFER_OVERFLOW with the units that fit written and the length
-//! untouched; `ansi_args` makes `%s` inserts ANSI (CP1252, D48) and `%S`
-//! wide; floating-point conversions (not supported, Learn) and `%n` are
-//! STATUS_INVALID_PARAMETER; `RtlFormatMessageEx`'s flags are ignored; a
-//! NULL returned-length pointer is allowed.
+//! Undocumented NT interface. D187 records Windows 26100.33674 byte
+//! lengths including NUL, overflow preserving the length, NULL length,
+//! literal unsupported conversion letters, and native line wrapping.
+//! Ex's insert ABI is unresolved: the probe's candidate calls faulted;
+//! plain Ex text succeeded. The final argument remains a candidate.
 
 use crt::printf::{self, Config, Env, LEGACY_WIDE_SPECIFIERS, Out};
 use rtl::message::{self, Error, Insert, Options};
@@ -60,6 +56,7 @@ struct Buffer {
     addr: u64,
     cap: u64,
     n: u64,
+    insert_start: u64,
 }
 
 impl message::Out for Buffer {
@@ -68,6 +65,17 @@ impl message::Out for Buffer {
             write_u16(self.addr + 2 * self.n, u);
         }
         self.n += 1;
+    }
+    fn begin_insert(&mut self) {
+        self.insert_start = self.n;
+    }
+    fn end_insert(&mut self) {
+        // Native SIZE x%1y bytes4..9: probe_rtlmessage-stdout.txt:81-86.
+        // An insert that fills the available room terminates inside that room;
+        // ordinary literal overflow never reserves a terminator.
+        if self.insert_start < self.cap && self.n >= self.cap {
+            write_u16(self.addr + 2 * (self.cap - 1), 0);
+        }
     }
 }
 
@@ -96,7 +104,7 @@ fn format_message(
         msvcrt_sizes: false,
         positional: false,
     };
-    let mut out = Buffer { addr: buffer, cap: u64::from(size / 2), n: 0 };
+    let mut out = Buffer { addr: buffer, cap: u64::from(size / 2), n: 0, insert_start: 0 };
     let insert = |ins: &Insert, put: &mut dyn FnMut(u16)| -> Result<(), Error> {
         let spec = &ins.spec[..ins.len];
         if spec.is_empty() {
@@ -104,7 +112,10 @@ fn format_message(
         }
         let conv = spec[spec.len() - 1];
         if matches!(u8::try_from(conv).unwrap_or(0), b'e' | b'E' | b'f' | b'F' | b'g' | b'G' | b'a' | b'A' | b'n') {
-            return Err(Error::Invalid);
+            // Native Windows emits the unsupported conversion letter;
+            // in particular %n does not write through the argument (D187).
+            put(conv);
+            return Ok(());
         }
         // "%" + the spec + NUL, on our stack (guest memory).
         let mut f = [0u16; message::MAX_SPEC + 2];

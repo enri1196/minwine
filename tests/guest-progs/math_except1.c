@@ -8,7 +8,7 @@
 // unmasked in cw is raised, a masked one sets its sticky flag (overflow
 // returns infinity, underflow zero). Only rows where the candidate and the
 // oracle agree are here; math_except1_windows checks the rest. Unverified
-// on Windows.
+// on Windows; D188 splits disproved error/exception fields into the D49 case.
 #include <errno.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -39,29 +39,6 @@ static uint64_t bits(double d) {
     return u;
 }
 
-static DWORD seen_code, seen_flags, seen_params;
-static int filter(EXCEPTION_POINTERS *p) {
-    seen_code = p->ExceptionRecord->ExceptionCode;
-    seen_flags = p->ExceptionRecord->ExceptionFlags;
-    seen_params = p->ExceptionRecord->NumberParameters;
-    return EXCEPTION_EXECUTE_HANDLER;
-}
-
-static int veh_hits;
-static DWORD veh_code, veh_flags, veh_params, veh_mxcsr;
-static ULONG_PTR veh_param0;
-static LONG CALLBACK continue_float(EXCEPTION_POINTERS *p) {
-    DWORD code = p->ExceptionRecord->ExceptionCode;
-    if (code < 0xC000008D || code > 0xC0000093) return EXCEPTION_CONTINUE_SEARCH;
-    veh_hits++;
-    veh_code = code;
-    veh_flags = p->ExceptionRecord->ExceptionFlags;
-    veh_params = p->ExceptionRecord->NumberParameters;
-    veh_param0 = veh_params ? p->ExceptionRecord->ExceptionInformation[0] : 0;
-    veh_mxcsr = p->ContextRecord->MxCsr;
-    return EXCEPTION_CONTINUE_EXECUTION;
-}
-
 int main(void) {
     HMODULE u = LoadLibraryA("ucrtbase.dll");
     HMODULE r = LoadLibraryA("api-ms-win-crt-math-l1-1-0.dll");
@@ -83,6 +60,12 @@ int main(void) {
         for (unsigned i = 0; i < sizeof flags / sizeof *flags; i++)
             for (unsigned j = 0; j < sizeof results / sizeof *results; j++)
                 for (int op = 0; op <= 40; op += 20) {
+                    // D188: Wine disagrees with App errno/callback categories.
+                    // Native lines760-823; full observations checked by
+                    // math_except1_windows. These are the surviving oracle rows.
+                    if (n == 0 && (flags[i] == 1 || flags[i] == 4 || flags[i] == 8 ||
+                                   ((flags[i] == 2 || flags[i] == 0x20) && op == 20))) continue;
+                    if (n == 1 && flags[i] == 1 && results[j] == 0.0) continue;
                     errno = 0;
                     calls = 0;
                     set_mxcsr(0x1f80);
@@ -92,23 +75,6 @@ int main(void) {
                     printf("%s(%#lx, op %d, %g) masked -> %016llx mxcsr %04x errno %d matherr %d\n", names[n], flags[i], op,
                            results[j], (unsigned long long)bits(v), m, errno, calls);
                 }
-        // Unmasked: one exception per row.
-        const unsigned long one[] = {0x1, 0x2, 0x4, 0x8, 0x10};
-        const unsigned masks[] = {0x400, 0x800, 0x200, 0x080, 0x1000};
-        for (unsigned i = 0; i < 5; i++) {
-            seen_code = seen_flags = seen_params = 0;
-            errno = 0;
-            calls = 0;
-            set_mxcsr(0x1f80);
-            double v = 1.0;
-            __try {
-                v = f(one[i], 20, 2.5, 7.0, 0x1f80 & ~masks[i], NULL);
-            } __except (filter(GetExceptionInformation())) {
-            }
-            set_mxcsr(0x1f80);
-            printf("%s(%#lx) unmasked -> code %08lx flags %lu params %lu value %016llx errno %d matherr %d\n", names[n],
-                   one[i], seen_code, seen_flags, seen_params, (unsigned long long)bits(v), errno, calls);
-        }
         // Overflow or underflow with inexact, masked.
         const unsigned long pairs[] = {0x11, 0x12};
         for (unsigned i = 0; i < 2; i++) {
@@ -130,23 +96,6 @@ int main(void) {
                 printf("%s cw %04x mxcsr before %04x -> %016llx mxcsr %04x\n", names[n], cws[i], before[j],
                        (unsigned long long)bits(v), m);
             }
-        // A vectored handler continues the raised exception.
-        PVOID veh = AddVectoredExceptionHandler(1, continue_float);
-        if (!veh) return 5;
-        for (unsigned i = 0; i < 5; i++) {
-            veh_hits = 0;
-            veh_code = veh_flags = veh_params = 0;
-            veh_mxcsr = 0;
-            set_mxcsr(0x1f80);
-            double v = f(one[i], 20, 2.5, 7.0, 0x1f80 & ~masks[i], NULL);
-            unsigned m = mxcsr();
-            set_mxcsr(0x1f80);
-            printf("%s(%#lx) continued -> hits %d code %08lx flags %lu params %lu param0 %s context mxcsr %04lx value "
-                   "%016llx mxcsr %04x\n",
-                   names[n], one[i], veh_hits, veh_code, veh_flags, veh_params, veh_param0 ? "nonnull" : "null",
-                   veh_mxcsr, (unsigned long long)bits(v), m);
-        }
-        RemoveVectoredExceptionHandler(veh);
     }
     set(NULL);
     return 0;

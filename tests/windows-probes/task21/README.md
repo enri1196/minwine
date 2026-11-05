@@ -63,7 +63,8 @@ with: `ret=2147483647` (`_seh_filter_*`), `status=7fffffff` (`Rtl*`),
 - Signature: D183's, which is the one the Wine oracle uses. Microsoft does
   not document either function. The probe prints whether ntdll exports
   `RtlFormatMessage`, `RtlFormatMessageEx` and `RtlLoadString`.
-  `RtlLoadString` is only looked up, never called.
+  In the original run, `RtlLoadString` was only looked up, never called.
+  D188 adds candidate fixture calls below; they remain unverified.
 - Oracle and `_windows` cases: every call from `ntdll_rtlmessage21.c`, with
   the same format strings, widths, flags, argument arrays, `va_list`s and
   buffer sizes. Also the `RtlFormatMessage` calls from
@@ -308,16 +309,90 @@ MSVC link. The MSVC workflow imports the helper explicitly from ntdll.
   start.
 - **Synthetic calls.** The filters are called directly with synthetic
   `EXCEPTION_POINTERS`, not during a real exception dispatch. A
-  dispatch-time difference is not observed.
+  dispatch-time difference was not observed in run42085711142. D188 adds
+  actual-instruction observations that always unwind after recording the
+  CRT decision (see NEXT_PRIVILEGED below).
 - **Scope.**
   - These probes do not cover the D179 and D182 unverified items. That
     includes the `PathCchSkipRoot`, sparse-file, `AddDllDirectory` and
     `rand_s` choices, and the CRT export choices.
-  - They do not cover scanf (D183's other family) or `RtlLoadString`
-    behaviour.
+  - The original capture does not cover scanf or `RtlLoadString` behavior.
+    D188 adds candidate `RtlLoadString` calls, still awaiting Windows.
   - They do not cover locales other than en-US, or `CompareStringW` beyond
     the fixed list.
   - They do not cover D184's other names: `_dexp`, `_ldexp`, `_fdexp`, their
     `_o_` forms and `_fpieee_flt`.
 - **No comparison.** The probes compare nothing with minwine. Reading the
   results against D183, D184 and the conformance goldens is a separate step.
+
+## Run 42085711142 follow-up (D187)
+
+The verified Windows Server 2025 26100.33674 capture is retained locally in
+`target/m8b/task21/windows-run/`, with a per-line findings table and report in
+`target/m8b/task21/windows-findings/`. These paths are ignored evidence.
+The starting source hashes agree after Windows CRLF checkout conversion.
+The follow-up fixes the signed-char sentinel warning without changing its
+byte and supplies the missing fourth slot in `* va_list then %3`.
+Neither change has been rerun on native Windows.
+
+Keep `_o__dnorm`: its separately captured results agree with `_dnorm`,
+including state preservation, but Microsoft's header does not declare it.
+The four Thai/Hangul/kana D185 choices were absent from this run and remain
+unverified. All four Ex insert calls faulted even with flags 0; Ex's plain
+NULL-length success does not establish its final-argument or insert ABI.
+
+## Next run after D188 (prepared locally; unverified on Windows)
+
+The preceding run remains immutable evidence. Original observations retain
+inputs/labels; the additions below use `NEXT_*` groups or explicit D185 labels.
+No new file or workflow step is needed and job/child timeouts are unchanged.
+The local builds also pass `-Wall -Wextra -Werror`; MSVC `/W4` and native
+execution still need the user's next workflow run. Imports remain KERNEL32
+plus the existing ntdll `__C_specific_handler`, not a CRT.
+
+- Math: all32 low flag combinations crossed with all64 mask combinations for
+  both exports (`NEXT_flag_mask`), op-1..64 mapping, callback retval42 with
+  handler return0/1, continued callback changes, parameter-record Result.Value
+  mutation and Cause clearing, both zero signs under all rounding modes, and
+  the old host cw0xffc0 tuple. Existing record dumps preserve pre-mutation
+  bytes; `NEXT_RECORD_WRITE` reports write exceptions and the EXC1 return
+  reports whether mutation affected continuation. Only the captured masks
+  were corrected locally; other masks, mutations and builds remain unverified.
+  The uncaptured normalization inputs0x000c000000000000,
+  0x7ff8000000000001,0x00600000,0x80000005 are appended after the old sweeps.
+- SEH: `NEXT_PRIVILEGED` repeats direct calls without reinstalling SIGILL,
+  then faults on actual user-mode `__readcr0` twice. The observing SEH filter
+  calls the CRT filter and records its decision, then ALWAYS unwinds the
+  faulting instruction rather than retrying it. Only this new control runs
+  in the existing EXE child; the original DLL matrix is unchanged.
+- Messages: `NEXT_EX_CONTEXT` compares NULL and writable zero/size-initialized
+  contexts for array and va_list inserts, then isolates plain/ignore paths.
+  NEXT_EX_FAULT also records the faulting module/RVA, access/target and
+  whether the target lies in the writable context/output.
+  The final argument is explicitly a candidate machine-word pointer; success
+  does not establish the full ABI. Context bytes are dumped after each call.
+  Longer/precision inserts extend overflow sweeps. A generated PE DLL fixture
+  has RT_STRING blocks1/2 and RT_MESSAGETABLE11/name1/lang0409 with Unicode
+  ID42 and ANSI ID43. `NEXT_FIND_MESSAGE` checks IDs42/43/44, languages0409/0/0407,
+  missing type and NULL out. `NEXT_LOAD_STRING` calls the old candidate
+  eight-argument signature for strings1/3/17/2/40, optional length, language,
+  flags and language outputs. Results, exceptions, lengths and readable raw
+  bytes are observations, not assertions. Fixture creation/loading failures
+  are explicit; the file is deleted after use. No helper DLL binary is stored
+  in the repository and no additional link input is needed.
+- NLS: D185 Thai prevowel order, Hangul/jamo, hiragana/katakana,
+  halfwidth/fullwidth kana and fullwidth B versus b, in both directions and
+  relevant ignore/string-sort combinations. `NEXT_TIME_HEX` sweeps hour0/1/
+  11/12/13/23, marker runs1..4, quoted separator variants and nine flag sets,
+  dumping NUL and guards to distinguish text from truncation. The captured
+  odd PM `ttt` and quoted-seconds behavior is pinned only for the observed
+  inputs; AM/other hours and analogous pictures remain unverified.
+  Additional-locale, reading-layout and binary font-signature rows retain
+  their explicit partial scope; new queries dump their raw inputs/results.
+  NULL-time/date calls are bracketed by `NEXT_CLOCK` local-time snapshots,
+  which permit a bounded live-clock comparison rather than freezing today.
+
+Original `END`, `CHILD`, and workflow exit records are retained. These sources
+have **not** been run on Windows from this workspace. Cross-build success is
+neither MSVC evidence nor a Windows behavior observation. Cross-build imports
+were checked with `x86_64-w64-mingw32-objdump -p` for every executable.

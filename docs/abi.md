@@ -781,3 +781,43 @@ they never execute the file. The bounded parser is shared from
 VS_VERSION_INFO block, with bounded truncation. MUI merging, full loader search
 and ANSI query conversion remain incomplete. VerFindFile supports private
 application-directory placement, not shared-system/in-use/search breadth.
+
+## Task 21 native primitive/message observations (D187)
+
+Run 42085711142 observes Windows Server 2025 26100.33674 only. No syscall
+number, gate, DLL export signature or pointer-access mechanism changes.
+
+- `short _dnorm(unsigned short *)` and `_o__dnorm` mutate four little-endian
+  words; `_fdnorm` mutates two. The fraction alone is normalized, the sign
+  retained and exponent cleared, even for normal/infinite/NaN bit patterns.
+  Return is the adjusted characteristic `1 - shift` (1 for zero fraction),
+  correcting D184's classification hypothesis. Guards, MXCSR and errno were
+  unchanged in the capture. Broader build coverage remains open.
+- `_except1`/`_o__except1` retain the candidate Win64 signature
+  `(ULONG flags, int op, double arg, double result, ULONG cw, void *unknown)`.
+  Captured calls establish successful result/MXCSR paths, single-flag raised
+  codes, and an App/OS errno split. For the pinned categories App op20 invokes
+  the `exp` matherr callback; OS calls bypass it. Positive overflow with
+  `cw=0x7f80` returns max finite. Combined-flag dispatch and the exception
+  record still differ from the candidate; this is not a complete private ABI.
+- `RtlFormatMessage`'s buffer size and success length are bytes, the latter
+  including NUL. NULL returned length is allowed; on success NUL is written
+  and following buffer units stay untouched. Wrapping/stars/unsupported insert
+  letters follow D187's native regressions. Insert-local overflow writes still
+  need work. The no-insert `RtlFormatMessageEx` call agrees, but all four probe
+  insert calls fault; its candidate final argument is not a verified flags ABI.
+
+D187 and the per-line findings retain the native evidence and limitations.
+
+
+D188 correction to the Task21 observation notes:236 native `_except1` calls
+now have passing D49 replays, including statusfp and App/OS error/callback
+state, the captured combined masks and40 full exception records. Flag0x80
+is preserved by constructing the bounded EXCEPTION_RECORD and calling the
+existing ntdll RtlRaiseException export from ucrtbase (new import only, no
+export/syscall signature change). The captured record has Precision0, zero
+Operand2, and the exact captured Cause/Enable/Status/Result bytes. Other masks,
+operation names and record/callback mutation remain unverified; no broader
+private ABI is claimed. Ex's pointer-context ABI and RtlFindMessage/RtlLoadString
+remain unverified and have new observation calls. NT insert-local truncation
+and the126 public FormatMessageW width controls now have passing regressions.

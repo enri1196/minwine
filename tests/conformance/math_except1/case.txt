@@ -1,4 +1,6 @@
-# M8b Task 21 math review (D184): undocumented _except1; the oracle's
-# behaviour where D184 agrees with it, unverified on Windows.
+# D188: preserve byte-identical Wine-agreeing rows only. App errno/matherr
+# rows and raised/continued flag0 disagree with native run42085711142:
+# probe_math-stdout.txt:760-948,956-1114. Those assertions move to
+# math_except1_windows (oracle=no, D49). No Wine recapture or invented golden.
 exe = math_except1.exe
 since = M8

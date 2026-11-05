@@ -311,8 +311,8 @@ fn locale_info(which: Which, lctype: u32, buf: u64, cch: i32, unit: u64) -> i32 
             return 0;
         }
     };
-    let month = matches!(base, 0x38..=0x43 | 0x100e);
-    if flags & LOCALE_RETURN_GENITIVE_NAMES != 0 && !month {
+    let name = matches!(base, 0x2a..=0x4f | 0x100e | 0x100f);
+    if flags & LOCALE_RETURN_GENITIVE_NAMES != 0 && !name {
         fail(err::INVALID_FLAGS);
         return 0;
     }
@@ -462,6 +462,8 @@ pub extern "system" fn GetDateFormatW(lcid: u32, flags: u32, st: u64, fmt: u64, 
     // Learn: the format flags only without a picture, one at a time, and
     // one reading layout.
     if flags & !known != 0
+        // DATE_MONTHDAY belongs to the Ex API; native W rejects it (D187).
+        || kind == DATE_MONTHDAY
         || kind.count_ones() > 1
         || reading.count_ones() > 1
         || (fmt != 0 && flags & !(LOCALE_USE_CP_ACP | DATE_USE_ALT_CALENDAR) != 0)
@@ -471,7 +473,7 @@ pub extern "system" fn GetDateFormatW(lcid: u32, flags: u32, st: u64, fmt: u64, 
     }
     // No reading marks and no month/day pattern are retained; en-US has
     // no alternate calendar, so DATE_USE_ALT_CALENDAR formats normally.
-    if reading != 0 || kind == DATE_MONTHDAY {
+    if reading != 0 {
         fail(err::CALL_NOT_IMPLEMENTED);
         return 0;
     }

@@ -14,8 +14,9 @@
 // D184's, taken from Wine's export description and unverified on Windows:
 // double __cdecl _except1(unsigned long flags, int op, double arg,
 // double result, unsigned long cw, void *unknown). The probe first dumps the
-// export address, its RVA and the first 256 code bytes, then calls it only with
-// the inputs of tests/guest-progs/math_except1.c and math_except1_windows.c.
+// export address, its RVA and the first256 code bytes. Original groups retain
+// the ad8876b inputs of math_except1.c and math_except1_windows.c; D188 NEXT
+// groups append unverified flag/mask, operation and mutation observations.
 //
 // Every probed export runs in its own child process (--part N), so a crash that
 // SEH cannot catch ends only that child and the parent still reaches END; the
@@ -340,6 +341,9 @@ struct observed {
 };
 static struct observed g_raise, g_veh;
 static volatile LONG g_veh_hits;
+static int g_record_mutation;
+static DWORD g_mutation_exception;
+static int g_matherr_mode;
 static void record(struct observed *o, EXCEPTION_POINTERS *ep) {
     EXCEPTION_RECORD *r = ep->ExceptionRecord;
     o->code = r->ExceptionCode;
@@ -362,6 +366,14 @@ static LONG CALLBACK continue_float(EXCEPTION_POINTERS *ep) {
     if (code < 0xC000008D || code > 0xC0000093) return EXCEPTION_CONTINUE_SEARCH;
     if (++g_veh_hits > 3) return EXCEPTION_CONTINUE_SEARCH;
     record(&g_veh, ep);
+    if(g_record_mutation && ep->ExceptionRecord->NumberParameters==1) {
+        __try {
+            unsigned char *r=(unsigned char *)ep->ExceptionRecord->ExceptionInformation[0];
+            unsigned long long replacement=0x4045000000000000ull; //42.0
+            memcpy(r+80,&replacement,8);
+            if(g_record_mutation==2) {unsigned zero=0;memcpy(r+4,&zero,4);}
+        } __except(g_mutation_exception=GetExceptionCode(),EXCEPTION_EXECUTE_HANDLER) {}
+    }
     return EXCEPTION_CONTINUE_EXECUTION;
 }
 
@@ -377,6 +389,10 @@ static int __cdecl on_matherr(struct p_exception *e) {
     }
     for (unsigned i = 0; i < 32 && g_matherr_seen.name; i++)
         if (!copy_guarded(g_matherr_name + i, g_matherr_seen.name + i, 1) || !g_matherr_name[i]) break;
+    if(g_matherr_mode) {
+        e->retval=42.0;
+        return g_matherr_mode==2;
+    }
     return 0;
 }
 
@@ -497,6 +513,56 @@ static void run_except1(const char *name, except1_fn f, setmatherr_fn set) {
     except1_call(name, f, "windows_record", 0x21, 27, B_2_5, B_7, 0x5b80, 0x1f80, 0);
 }
 
+
+static void next_except1(const char *name,except1_fn f,setmatherr_fn set) {
+    set_matherr(set,NULL);
+    // Every low-five-bit flag combination and all six MXCSR exception masks,
+    // including denormal-mask control (64 combinations).
+    // Before is fully masked so only the API's cw argument requests a raise.
+    static const unsigned masks[]={0x400,0x800,0x200,0x80,0x1000,0x100};
+    for(unsigned flags=0;flags<32;flags++)
+        for(unsigned mask=0;mask<64;mask++) {
+            unsigned cw=0x1f80;
+            for(unsigned i=0;i<6;i++)if(mask&(1u<<i))cw&=~masks[i];
+            except1_call(name,f,"NEXT_flag_mask",flags,20,B_2_5,B_7,cw,0x1f80,0);
+        }
+    // Operation/name mappings, including values outside the earlier0/20/40.
+    set_matherr(set,on_matherr);
+    for(int op=-1;op<=64;op++) {
+        except1_call(name,f,"NEXT_op_overflow",1,op,B_2_5,B_7,0x1f80,0x1f80,0);
+        except1_call(name,f,"NEXT_op_invalid",8,op,B_2_5,B_7,0x1f80,0x1f80,0);
+    }
+    for(int mode=1;mode<=2;mode++) {
+        g_matherr_mode=mode;
+        str("NEXT_MATHERR_MODE"),kv_dec("mode",mode),endl();
+        except1_call(name,f,"NEXT_callback_mutation",1,20,B_2_5,B_7,0x1f80,0x1f80,0);
+        except1_call(name,f,"NEXT_callback_continued",1,20,B_2_5,B_7,0x1b80,0x1f80,1);
+    }
+    g_matherr_mode=0;set_matherr(set,NULL);
+    for(int mode=1;mode<=2;mode++) {
+        g_record_mutation=mode;g_mutation_exception=0;
+        str("NEXT_RECORD_MODE"),kv_dec("mode",mode),endl();
+        except1_call(name,f,"NEXT_record_mutation",1,20,B_2_5,B_7,0x1b80,0x1f80,1);
+        str("NEXT_RECORD_WRITE"),kv_hex("exception",g_mutation_exception,8),endl();
+    }
+    g_record_mutation=0;
+    static const unsigned long long zeroes[]={0,0x8000000000000000ull};
+    for(unsigned rounding=0;rounding<4;rounding++)
+        for(unsigned z=0;z<2;z++)except1_call(name,f,"NEXT_zero_overflow",1,20,B_2_5,zeroes[z],0x1f80|(rounding<<13),0x1f80,0);
+    // The old host test's combined directed-rounding tuple was never captured.
+    except1_call(name,f,"NEXT_old_host_cw",0x11,20,B_2_5,B_7,0xffc0,0x1f82,0);
+}
+static void next_norm(const char *name,norm_fn f,unsigned words) {
+    // Exact inputs absent from the first capture and still unverified.
+    if(words==4) {
+        norm_call(name,f,words,0x000c000000000000ull,0x1f80);
+        norm_call(name,f,words,0x7ff8000000000001ull,0x1f80);
+    } else {
+        norm_call(name,f,words,0x00600000u,0x1f80);
+        norm_call(name,f,words,0x80000005u,0x1f80);
+    }
+}
+
 // ---- child processes: one per probed export, so a fault that SEH does not
 // catch ends only that child; the parent records its exit code.
 static const char *const k_part_names[] = {"_dnorm", "_o__dnorm", "_fdnorm", "_except1", "_o__except1"};
@@ -612,8 +678,13 @@ void probe_entry(void) {
             str("END part=none reason=export_missing"), endl();
             ExitProcess(3);
         }
-        if (index < 3) run_norm(name, (norm_fn)(void *)f, index == 2 ? 2 : 4);
-        else run_except1(name, (except1_fn)(void *)f, set);
+        if (index < 3) {
+            run_norm(name, (norm_fn)(void *)f, index == 2 ? 2 : 4);
+            next_norm(name, (norm_fn)(void *)f, index == 2 ? 2 : 4);
+        } else {
+            run_except1(name, (except1_fn)(void *)f, set);
+            next_except1(name, (except1_fn)(void *)f, set);
+        }
         _mm_setcsr(0x1f80);
         // Leave ucrtbase loaded: its teardown need not define probe observations.
         str("END part="), str(name), endl();

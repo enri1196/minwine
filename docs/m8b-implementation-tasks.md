@@ -3831,6 +3831,292 @@ Remaining: a Windows capture of D184's unverified list, above all _dnorm's
 Finished: 2026-11-05; PROGRESS implementation checkpoint, not Task 21 completion.
 ```
 
+Execution record — Task 21 native Windows probe findings (2026-11-05)
+
+```text
+Execution record
+Agent/session: Codex gpt-6.1-sol (high), non-interactive exec
+Started: 2026-11-05T18:41:20Z; master ad8876b8adecf4f5c7030e374317c7aebd7c041f,
+  git status --short empty and git log -1 verified before writes.
+Decision: D187 (next free after D186), design recorded before source fixes.
+Changed files:
+- api/status.txt
+- crates/crt/src/collation.rs
+- crates/crt/src/math/except_support.rs
+- crates/crt/src/math/private_construct.rs
+- crates/crt/src/nls.rs
+- crates/crt/tests/task21_windows.rs
+- crates/rtl/src/message.rs
+- crates/rtl/tests/task21_windows.rs
+- docs/abi.md
+- docs/decisions.md
+- docs/m8b-implementation-tasks.md
+- guest-dlls/kernelbase/src/nls.rs
+- guest-dlls/ntdll/src/message.rs
+- guest-dlls/ucrtbase/src/math/primitive_exports.rs
+- guest-dlls/ucrtbase/src/signal.rs
+- tests/conformance/task21_native_windows/case.txt
+- tests/fixtures/task21/windows/README.md
+- tests/fixtures/task21/windows/collation.tsv
+- tests/fixtures/task21/windows/orders.tsv
+- tests/fixtures/task21/windows/wrapping.tsv
+- tests/guest-progs/k32_collation21_windows.c
+- tests/guest-progs/k32_nls_basics21_windows.c
+- tests/guest-progs/ntdll_rtlmessage21_windows.c
+- tests/guest-progs/task21_native_windows.c
+- tests/windows-probes/task21/README.md
+- tests/windows-probes/task21/probe_nls.c
+- tests/windows-probes/task21/probe_rtlmessage.c
+Commands, exit codes, and decisive output:
+- timeout 60s sha256sum -c SHA256SUMS in windows-run: exit 0, all 27 OK
+  (initial and final checks; manifest hash e17564c907ff36106d36324bcdcea8ab830c896bae85fe510594806de3943b66).
+- Native capture: Windows Server 2025 Datacenter 24H2 26100.33674;
+  all four exit0/reach END, nine CHILD spawned1/exit0/timed_out0.
+  Exactly one warning C4310 in probe_nls.c:135; no other C/LNK warning.
+- All five starting source hashes agree after Windows CRLF conversion.
+- Host replay checks all 4756 successful CMPs, six native stable insertion
+  orders, 126 NT wrapping outputs (plus126 public controls),715 norm tuples.
+  Before/after outputs and differences retained; independent host tests
+  crt::task21_windows 4 passed, rtl::task21_windows 1 passed.
+- timeout 120s cargo test -p crt --test task21_windows: exit 0 (focused-crt, logs/focused-crt.txt).
+- timeout 120s cargo test -p rtl --test task21_windows: exit 0 (focused-rtl, logs/focused-rtl.txt).
+- timeout 120s cargo xtask check-lints: exit 0 (check-lints, logs/check-lints.txt).
+- timeout 120s cargo xtask check-guest-unsafe: exit 0 (check-guest-unsafe, logs/check-guest-unsafe.txt).
+- timeout 120s cargo xtask check-nt-layer-deps: exit 0 (check-nt-layer-deps, logs/check-nt-layer-deps.txt).
+- timeout 120s cargo xtask bench --check: exit 0 (bench-check, logs/bench-check.txt).
+- timeout 120s cargo xtask apiset-table --check: exit 0 (apiset-table-check, logs/apiset-table-check.txt).
+- timeout 900s cargo test --workspace --no-fail-fast: exit 101 (workspace-no-fail-fast, logs/workspace-no-fail-fast.txt).
+- timeout 300s cargo fmt --all: exit 0 (final-format, logs/final-format.txt).
+- timeout 300s cargo fmt --manifest-path guest-dlls/Cargo.toml --all: exit 0 (final-guest-format, logs/final-guest-format.txt).
+- timeout 300s cargo fmt --all -- --check: exit 0 (final-fmt-check, logs/final-fmt-check.txt).
+- timeout 300s cargo fmt --manifest-path guest-dlls/Cargo.toml --all -- --check: exit 0 (final-guest-fmt-check, logs/final-guest-fmt-check.txt).
+- timeout 600s cargo clippy --workspace --all-targets -- -D warnings: exit 0 (final-clippy, logs/final-clippy.txt).
+- timeout 900s cargo test --workspace: exit 101 (final-workspace-test, logs/final-workspace-test.txt).
+- timeout 600s cargo xtask guest-dlls: exit 0 (final-guest-dlls, logs/final-guest-dlls.txt).
+- timeout 120s cargo xtask check-guest-binaries: exit 0 (final-check-guest-binaries, logs/final-check-guest-binaries.txt).
+- timeout 600s cargo xtask guest-progs: exit 0 (final-guest-progs, logs/final-guest-progs.txt).
+- timeout 1800s cargo xtask conformance crt_hello crt_selfcheck crt_strings: exit 0 (final-smoke, logs/final-smoke.txt).
+- timeout 1800s cargo xtask conformance task21_native_windows ntdll_rtlmessage21_windows k32_collation21_windows k32_nls_basics21_windows: exit 0 (final-focused-conformance, logs/final-focused-conformance.txt).
+- timeout 1800s cargo xtask ci --without-math-reference: exit 1 (final-ci, logs/final-ci.txt).
+- timeout 120s cargo xtask api-status --write: exit 0 (final-api-write, logs/final-api-write.txt).
+- timeout 60s x86_64-w64-mingw32-clang -std=c11 -O1 -ffreestanding -fno-builtin -fno-stack-protector -fms-extensions -fasynchronous-unwind-tables -nostdlib -Wl,--entry,probe_entry -Wl,--subsystem,console tests/windows-probes/task21/probe_nls.c target/m8b/task21/windows-findings/probe-build/seh-handler.lib -lkernel32 -o target/m8b/task21/windows-findings/probe-build/probe_nls.exe: exit 0 (final-cross-probe_nls, logs/final-cross-probe_nls.txt).
+- timeout 120s cargo xtask api-status --strict: exit 0 (final-api-strict, logs/final-api-strict.txt).
+- timeout 30s git diff --check: exit 0 (final-diff-check, logs/final-diff-check.txt).
+- timeout 900s cargo test -p crt --features math-reference --test math_reference -- --test-threads=1: exit 124 (math-reference, logs/math-reference.txt).
+- Final focused conformance: task21_native_windows, ntdll_rtlmessage21_windows,
+  k32_collation21_windows, k32_nls_basics21_windows: all ok.
+  Initial broader run also passes crt_seh_filter_dll, ntdll_rtlmessage21,
+  k32_nls_basics21 and k32_collation21; old math cases fail as below.
+- Workspace test/CI failures: preserved D184 unit expectations in
+  normalize_shifts_subnormal_fractions and masked_flags_adjust_the_result_and_status
+  contradict native characteristic/directed-overflow observations (133 pass,2 fail).
+  No-fail-fast verifies all remaining host targets: only crt::lib fails.
+- Initial old math conformance: math_dexp_dnorm (class), math_except1_windows
+  (directed overflow) and math_except1 Wine golden (errno/callback) fail.
+  User forbids math-expectation edits; none weakened or rewritten.
+- New probes cross-built (not run), each with KERNEL32 plus D186 ntdll SEH
+  helper imports only. Native MSVC/rerun unavailable.
+- API write/strict pass, no status-count/generated STATUS.md delta.
+Findings (per stdout line, not APIs): 7697 total; agree=6530, new-behaviour=42, disagree=1111, inconclusive=12, probe-bug=2.
+Evidence directory: target/m8b/task21/windows-run/ and
+  target/m8b/task21/windows-findings/ (findings.tsv, report.md, progress.md,
+  commands.jsonl, full logs, read-only replay harness/before-after evidence).
+Remaining prerequisites/failures:
+- Existing D184 math test/golden correction needs user clarification under
+  the explicit no-expectation-edit constraint; CI not green and not waived.
+- Native math-reference result is recorded verbatim in commands.jsonl/report;
+  no timeout or failed acceptance is converted into a numeric pass.
+- Ex insert ABI/final argument, insertion-overflow terminator, public
+  FormatMessageW width integration, time quote/ttt interactions, combined
+  except1 flags/raised-record ABI, EXE privileged-handler reset, additional
+  NLS subsets and other Windows builds need explicit further evidence/work.
+- Four D185 Thai/Hangul/kana questions were absent; only string-sort
+  apostrophe-vs-hyphen was answered. Keep _o__dnorm in future probes.
+- RtlFindMessage never called; RtlLoadString only looked up. _dexp/_fpieee_flt,
+  scanf, D177 classification and D179 choices are not validated by this run.
+- Tasks18/19/21 remain PROGRESS; IMPLEMENTED=7; no scope/needs/status
+  promotion or Task22+ edit. No commit/push/branch/stash/PR.
+Deviations: initial target-only cwd/path helper errors corrected; native
+  string-sort comparison cycle requires the exact probe insertion sort.
+  Existing ntdll SEH import retained despite the brief's KERNEL32-only phrase.
+  Complex remaining mismatches have observe-more reasons in findings.tsv.
+Finished: 2026-11-05T19:08:34Z; findings checkpoint, not Task21 or M8 completion.
+```
+
+Execution record — Task 21 authorized Windows corrections (D188, 2026-11-05)
+
+```text
+Execution record
+Agent/session: Codex gpt-6.1-sol (high), non-interactive exec
+Started: 2026-11-05T19:21:02Z; master ad8876b8adecf4f5c7030e374317c7aebd7c041f,
+  predecessor working-tree changes present and preserved; no clean-tree claim.
+Decision: D188. User approval: "Let's have codex fix everything".
+Changed files (includes preserved/extended predecessor Task21 work):
+- api/status.txt
+- crates/crt/src/collation.rs
+- crates/crt/src/math/except_support.rs
+- crates/crt/src/math/fpieee.rs
+- crates/crt/src/math/private_construct.rs
+- crates/crt/src/nls.rs
+- crates/crt/tests/task21_windows.rs
+- crates/rtl/src/message.rs
+- crates/rtl/tests/task21_windows.rs
+- docs/abi.md
+- docs/decisions.md
+- docs/m8b-implementation-tasks.md
+- guest-dlls/kernelbase/src/error.rs
+- guest-dlls/kernelbase/src/nls.rs
+- guest-dlls/ntdll/src/message.rs
+- guest-dlls/ucrtbase/src/imports.rs
+- guest-dlls/ucrtbase/src/math/primitive_exports.rs
+- guest-dlls/ucrtbase/src/signal.rs
+- tests/conformance/k32_nls_basics21/case.txt
+- tests/conformance/k32_nls_basics21/expected/stdout
+- tests/conformance/math_dexp_dnorm/case.txt
+- tests/conformance/math_except1/case.txt
+- tests/conformance/math_except1/expected/stdout
+- tests/conformance/math_except1_windows/case.txt
+- tests/conformance/task21_native_windows/case.txt
+- tests/fixtures/task21/windows/README.md
+- tests/fixtures/task21/windows/collation.tsv
+- tests/fixtures/task21/windows/except-calls.h
+- tests/fixtures/task21/windows/except-records.tsv
+- tests/fixtures/task21/windows/normalization.tsv
+- tests/fixtures/task21/windows/orders.tsv
+- tests/fixtures/task21/windows/public-wrapping.h
+- tests/fixtures/task21/windows/times.h
+- tests/fixtures/task21/windows/times.tsv
+- tests/fixtures/task21/windows/wrapping.tsv
+- tests/guest-progs/k32_collation21_windows.c
+- tests/guest-progs/k32_nls_basics21.c
+- tests/guest-progs/k32_nls_basics21_windows.c
+- tests/guest-progs/math_dexp_dnorm.c
+- tests/guest-progs/math_except1.c
+- tests/guest-progs/math_except1_windows.c
+- tests/guest-progs/ntdll_rtlmessage21_windows.c
+- tests/guest-progs/task21_native_windows.c
+- tests/windows-probes/task21/README.md
+- tests/windows-probes/task21/probe_math.c
+- tests/windows-probes/task21/probe_nls.c
+- tests/windows-probes/task21/probe_rtlmessage.c
+- tests/windows-probes/task21/probe_seh_filter.c
+Commands, exit codes, and decisive output:
+- timeout 900s cargo test --workspace: exit 101, 0.076s (reproduce-workspace, logs/reproduce-workspace.txt).
+  test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s / test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+- timeout 1800s cargo xtask conformance math_dexp_dnorm math_except1 math_except1_windows: exit 1, 1.234s (reproduce-math-conformance, logs/reproduce-math-conformance.txt).
+  math_dexp_dnorm: FAILED / math_except1: FAILED
+- timeout 60s git worktree add --detach target/m8b/task21/baseline-worktree ad8876b: exit 128, 0.001s (baseline-add, logs/baseline-add.txt).
+  fatal: could not create directory of '.git/worktrees/baseline-worktree': Read-only file system
+- timeout 900s cargo test --workspace --no-fail-fast: exit 0, 16.384s (workspace-no-fail-fast, logs/workspace-no-fail-fast.txt).
+  test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s / test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+- timeout 900s cargo test --workspace: exit 0, 18.236s (workspace-test, logs/workspace-test.txt).
+  test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s / test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+- timeout 1800s cargo xtask ci --without-math-reference: exit 0, 142.431s (ci, logs/ci.txt).
+  apiset-table --check: ok / api-status --strict: ok
+- timeout 300s cargo fmt --all -- --check: exit 0, 1.619s (final-fmt-check, logs/final-fmt-check.txt).
+  (no output)
+- timeout 300s cargo fmt --manifest-path guest-dlls/Cargo.toml --all -- --check: exit 0, 1.579s (final-guest-fmt-check, logs/final-guest-fmt-check.txt).
+  (no output)
+- timeout 600s cargo clippy --workspace --all-targets -- -D warnings: exit 0, 4.549s (clippy, logs/clippy.txt).
+      Finished `dev` profile [unoptimized + debuginfo] target(s) in 4.46s
+- timeout 600s cargo xtask guest-dlls: exit 0, 1.966s (guest-dlls, logs/guest-dlls.txt).
+  copied 8 DLLs to /home/enrico/Projects/minwine/target/guest/system32
+- timeout 120s cargo xtask check-guest-binaries: exit 0, 0.151s (final-guest-binaries, logs/final-guest-binaries.txt).
+  check-guest-binaries: ok
+- timeout 600s cargo xtask guest-progs: exit 0, 49.649s (guest-progs-nls-split, logs/guest-progs-nls-split.txt).
+  built /home/enrico/Projects/minwine/target/guest-progs/vcruntime140_mem.exe
+- timeout 1800s cargo xtask conformance crt_hello crt_selfcheck crt_strings: exit 0, 0.281s (smoke, logs/smoke.txt).
+  crt_selfcheck: ok / crt_strings: ok
+- timeout 1800s cargo xtask conformance task21_native_windows ntdll_rtlmessage21_windows k32_collation21_windows k32_nls_basics21_windows math_dexp_dnorm math_except1 math_except1_windows crt_seh_filter_dll ntdll_rtlmessage21 k32_nls_basics21 k32_collation21: exit 0, 6.258s (focused-conformance-final, logs/focused-conformance-final.txt).
+  ntdll_rtlmessage21_windows: ok / task21_native_windows: ok
+- timeout 1800s cargo xtask conformance math_except1_windows: exit 0, 0.16s (native-record-status, logs/native-record-status.txt).
+  math_except1_windows: ok
+- timeout 1800s cargo xtask conformance k32_more: exit 0, 0.149s (public-format-regression, logs/public-format-regression.txt).
+  k32_more: ok
+- timeout 180s cargo xtask api-status --write: exit 0, 47.273s (final-api-write, logs/final-api-write.txt).
+  wrote api/STATUS.md
+- timeout 180s cargo xtask api-status --strict: exit 0, 113.649s (final-api-strict, logs/final-api-strict.txt).
+  api-status --strict: ok
+- timeout 120s cargo xtask check-lints: exit 0, 0.056s (check-lints, logs/check-lints.txt).
+  check-lints: ok
+- timeout 120s cargo xtask check-guest-unsafe: exit 0, 0.19s (check-guest-unsafe, logs/check-guest-unsafe.txt).
+  check-guest-unsafe: ok
+- timeout 120s cargo xtask check-nt-layer-deps: exit 0, 0.077s (check-nt-layer-deps, logs/check-nt-layer-deps.txt).
+  check-nt-layer-deps: ok
+- timeout 120s cargo xtask bench --check: exit 0, 0.062s (bench-check, logs/bench-check.txt).
+  benchmark manifest: ok (11 workloads; pending/deferred entries are not results)
+- timeout 120s cargo xtask apiset-table --check: exit 0, 0.057s (apiset-table-check, logs/apiset-table-check.txt).
+  apiset-table --check: ok
+- timeout 30s python3 -c from pathlib import Path; import subprocess; old=subprocess.check_output(["git","show","HEAD:tests/conformance/math_except1/expected/stdout"]); kept=Path("tests/conformance/math_except1/expected/stdout").read_bytes().splitlines(keepends=True); remaining=iter(old.splitlines(keepends=True)); assert all(any(x==line for x in remaining) for line in kept); assert len(kept)==150; print("150 original golden lines retained byte for byte in order; no recapture"): exit 0, 0.066s (record-split-check, logs/record-split-check.txt).
+  150 original golden lines retained byte for byte in order; no recapture
+- math-reference-long (debug): stopped by the user; no result. Termination code101 is not a test failure.
+- math-reference-baseline (debug): stopped by the user; no result. Termination code101 is not a test failure.
+- math-throughput-diagnostic: historical debug diagnostic; no acceptance result or performance evidence (logs/math-throughput-diagnostic.txt).
+  DIAGNOSTIC Atanh tuples=100000 elapsed=5.779s checksum=2eab9f4df8e28ef6
+- math-pow-diagnostic: historical debug diagnostic; no acceptance result or performance evidence (logs/math-pow-diagnostic.txt).
+  POW_DONE i=99 elapsed=0.029550s result=8000000000000000
+- math-profile-diagnostic: historical debug diagnostic; no acceptance result or performance evidence (logs/math-profile-diagnostic.txt).
+  PROFILE unit=5 completed=590000 elapsed=41.514s
+- timeout 60s python3 target/m8b/task21/fix-all/cleanup_worktree.py math-diagnostic-worktree: exit 0, 0.293s (cleanup-math-diagnostic, logs/cleanup-math-diagnostic.txt).
+  Removed exact detached math-diagnostic-worktree at ad8876b8adecf4f5c7030e374317c7aebd7c041f; saved 5 evidence files in /home/enrico/Projects/minwine/target/m8b/task21/fix-all/math-evidence/math-diagnostic-worktree
+- timeout 60s bash -c cd target/m8b/task21/windows-run && sha256sum -c SHA256SUMS: exit 0, 0.005s (final-sha256, logs/final-sha256.txt).
+  source.txt: OK
+- timeout 60s x86_64-w64-mingw32-clang -std=c11 -O1 -ffreestanding -fno-builtin -fno-stack-protector -fms-extensions -fasynchronous-unwind-tables -nostdlib -Wl,--entry,probe_entry -Wl,--subsystem,console tests/windows-probes/task21/probe_math.c target/m8b/task21/windows-findings/probe-build/seh-handler.lib -lkernel32 -o target/m8b/task21/windows-findings/probe-build/probe_math.exe: exit 0, 0.537s (cross-probe_math, logs/cross-probe_math.txt).
+  (no output)
+- timeout 60s x86_64-w64-mingw32-clang -Wall -Wextra -Werror -std=c11 -O1 -ffreestanding -fno-builtin -fno-stack-protector -fms-extensions -fasynchronous-unwind-tables -nostdlib -Wl,--entry,probe_entry -Wl,--subsystem,console tests/windows-probes/task21/probe_math.c target/m8b/task21/windows-findings/probe-build/seh-handler.lib -lkernel32 -o target/m8b/task21/windows-findings/probe-build/probe_math.exe: exit 0, 0.464s (warnings-probe_math, logs/warnings-probe_math.txt).
+  (no output)
+- timeout 30s x86_64-w64-mingw32-objdump -p target/m8b/task21/windows-findings/probe-build/probe_math.exe: exit 0, 0.016s (imports-probe_math, logs/imports-probe_math.txt).
+
+- timeout 60s x86_64-w64-mingw32-clang -std=c11 -O1 -ffreestanding -fno-builtin -fno-stack-protector -fms-extensions -fasynchronous-unwind-tables -nostdlib -Wl,--entry,probe_entry -Wl,--subsystem,console tests/windows-probes/task21/probe_seh_filter.c target/m8b/task21/windows-findings/probe-build/seh-handler.lib -lkernel32 -o target/m8b/task21/windows-findings/probe-build/probe_seh_filter.exe: exit 0, 0.524s (cross-probe_seh_filter, logs/cross-probe_seh_filter.txt).
+  (no output)
+- timeout 60s x86_64-w64-mingw32-clang -Wall -Wextra -Werror -std=c11 -O1 -ffreestanding -fno-builtin -fno-stack-protector -fms-extensions -fasynchronous-unwind-tables -nostdlib -Wl,--entry,probe_entry -Wl,--subsystem,console tests/windows-probes/task21/probe_seh_filter.c target/m8b/task21/windows-findings/probe-build/seh-handler.lib -lkernel32 -o target/m8b/task21/windows-findings/probe-build/probe_seh_filter.exe: exit 0, 0.563s (warnings-probe_seh_filter, logs/warnings-probe_seh_filter.txt).
+  (no output)
+- timeout 30s x86_64-w64-mingw32-objdump -p target/m8b/task21/windows-findings/probe-build/probe_seh_filter.exe: exit 0, 0.018s (imports-probe_seh_filter, logs/imports-probe_seh_filter.txt).
+
+- timeout 60s x86_64-w64-mingw32-clang -std=c11 -O1 -ffreestanding -fno-builtin -fno-stack-protector -fms-extensions -fasynchronous-unwind-tables -nostdlib -Wl,--entry,probe_entry -Wl,--subsystem,console tests/windows-probes/task21/probe_rtlmessage.c target/m8b/task21/windows-findings/probe-build/seh-handler.lib -lkernel32 -o target/m8b/task21/windows-findings/probe-build/probe_rtlmessage.exe: exit 0, 0.7s (cross-probe_rtlmessage, logs/cross-probe_rtlmessage.txt).
+  (no output)
+- timeout 60s x86_64-w64-mingw32-clang -Wall -Wextra -Werror -std=c11 -O1 -ffreestanding -fno-builtin -fno-stack-protector -fms-extensions -fasynchronous-unwind-tables -nostdlib -Wl,--entry,probe_entry -Wl,--subsystem,console tests/windows-probes/task21/probe_rtlmessage.c target/m8b/task21/windows-findings/probe-build/seh-handler.lib -lkernel32 -o target/m8b/task21/windows-findings/probe-build/probe_rtlmessage.exe: exit 0, 0.517s (warnings-probe_rtlmessage, logs/warnings-probe_rtlmessage.txt).
+  (no output)
+- timeout 30s x86_64-w64-mingw32-objdump -p target/m8b/task21/windows-findings/probe-build/probe_rtlmessage.exe: exit 0, 0.019s (imports-probe_rtlmessage, logs/imports-probe_rtlmessage.txt).
+
+- timeout 60s x86_64-w64-mingw32-clang -std=c11 -O1 -ffreestanding -fno-builtin -fno-stack-protector -fms-extensions -fasynchronous-unwind-tables -nostdlib -Wl,--entry,probe_entry -Wl,--subsystem,console tests/windows-probes/task21/probe_nls.c target/m8b/task21/windows-findings/probe-build/seh-handler.lib -lkernel32 -o target/m8b/task21/windows-findings/probe-build/probe_nls.exe: exit 0, 0.814s (cross-probe_nls, logs/cross-probe_nls.txt).
+  (no output)
+- timeout 60s x86_64-w64-mingw32-clang -Wall -Wextra -Werror -std=c11 -O1 -ffreestanding -fno-builtin -fno-stack-protector -fms-extensions -fasynchronous-unwind-tables -nostdlib -Wl,--entry,probe_entry -Wl,--subsystem,console tests/windows-probes/task21/probe_nls.c target/m8b/task21/windows-findings/probe-build/seh-handler.lib -lkernel32 -o target/m8b/task21/windows-findings/probe-build/probe_nls.exe: exit 0, 0.779s (warnings-probe_nls, logs/warnings-probe_nls.txt).
+  (no output)
+- timeout 30s x86_64-w64-mingw32-objdump -p target/m8b/task21/windows-findings/probe-build/probe_nls.exe: exit 0, 0.017s (imports-probe_nls, logs/imports-probe_nls.txt).
+
+- Original worktree-add failed128 because primary .git is read-only. Exact detached
+  baseline was created successfully through local shared bare metadata (exit0);
+  see logs/baseline-metadata-worktree.txt. No primary ref/index modification.
+- No API status token changed; generated API/STATUS.md has no content delta.
+- All11 named focused cases pass, as do k32_more and the three smoke cases.
+- Exact native fixtures:715 normalization tuples,236 math calls including
+  statusfp/errno/callbacks,40 full records,126 NT plus126 public wrapping
+  controls,232 fixed-time outputs, six insert-overflow guard rows; existing
+ 4756 collation comparisons and six stable orders also pass.
+- Golden split:150 original math Wine lines retained byte-identically,56 retired
+  to native D49; two NLS time lines likewise moved to task21_native_windows.
+  No Wine recapture, deleted case, invented native expectation or threshold change.
+- Five uncaptured legacy input assertions are preserved verbatim as unverified
+  comments/report rows, with captured executable replacements and next-probe inputs.
+Evidence directory: target/m8b/task21/windows-run/ (all27 hashes reverified),
+  target/m8b/task21/windows-findings/findings-closed.tsv and
+  target/m8b/task21/fix-all/ (report, progress, exact argv/results, full logs,
+  per-ID disposition, additional-unverified ledger and analytic source hashes).
+Findings:1110 actionable rows closed, including176 of211 former observe-more;
+  35 original rows still unverified, each with an additive observation item.
+  Sixteen additional unverified contracts are separately named and probed.
+Remaining prerequisites/failures:
+- The next Windows run must settle Ex context ABI, original missing D185 inputs,
+  reading-layout/other-locale/font/clock rows, resource calls, math masks/ops/
+  mutation and uncaptured legacy assertions. Cross-build is not native evidence.
+- Sequential release-only math-reference runs use the same7200s bound;37 analytic/reference
+  files are identical to ad8876b. Final results must come from their full logs.
+- Tasks18/19/21 retain one PROGRESS each; IMPLEMENTED=7; no scope/needs/status
+  promotion, Task22+ change or commit/push/branch/stash/PR.
+Finished: pending the two bounded math-reference runs; no completion claim.
+```
+
 ## Task 22 [TODO] — Validate the M8 release candidate without advancing the milestone
 
 **Dependencies:** Task 21. **Primary files:** `xtask/src/conformance.rs`,

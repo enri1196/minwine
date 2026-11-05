@@ -45,6 +45,38 @@ impl Out {
     }
 }
 
+impl rtl::message::Out for Out {
+    fn unit(&mut self, u: u16) {
+        self.push(u);
+    }
+}
+
+/// D188: use the native-tested NT text engine for public wide messages.
+/// The existing insert formatter remains this adapter's bounded subset.
+fn format_wide(src: u64, flags: u32, slots: u64, out: &mut Out) -> bool {
+    let opts = rtl::message::Options {
+        width: flags & MAX_WIDTH_MASK,
+        ignore_inserts: flags & IGNORE_INSERTS != 0,
+        array: flags & ARGUMENT_ARRAY != 0,
+        has_args: slots != 0,
+    };
+    rtl::message::format(
+        |i| read_u16(src + 2 * i as u64),
+        opts,
+        out,
+        |ins, put| {
+            let Some(buf) = Block::new(2 * MAX_MESSAGE as u64) else { return Err(rtl::message::Error::Invalid) };
+            let mut text = Out { buf, len: 0 };
+            insert(&mut text, &ins.spec[..ins.len], read_u64(slots + 8 * ins.slot as u64), true);
+            for i in 0..text.len {
+                put(read_u16(text.buf.0 + 2 * i as u64));
+            }
+            Ok(())
+        },
+    )
+    .is_ok()
+}
+
 /// How one insert is laid out: printf flags, width and precision.
 #[derive(Clone, Copy, Default)]
 struct Layout {
@@ -323,7 +355,9 @@ fn format_message(flags: u32, source: u64, _id: u32, _lang: u32, buffer: u64, si
     } else {
         read_u64(args)
     };
-    if !format(source, wide, flags, slots, &mut out) {
+    let ok =
+        if wide { format_wide(source, flags, slots, &mut out) } else { format(source, false, flags, slots, &mut out) };
+    if !ok {
         base::set_error(err::INVALID_PARAMETER);
         return 0;
     }

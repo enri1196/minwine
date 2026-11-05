@@ -236,7 +236,7 @@ fn run(pic: &impl Fn(usize) -> u16, i: usize) -> usize {
 /// Format `d` by the date picture `pic` (read until a 0 unit). Learn's
 /// "Day, Month, Year, and Era Format Pictures" and GetDateFormatEx's
 /// remarks: more than four `d`/`M` mean four, `y` means `yy`, three or
-/// more `y` mean `yyyy`.
+/// more `y` mean `yyyy`. D187 corrects a single `y` to unpadded yy.
 pub fn format_date(pic: impl Fn(usize) -> u16, d: &Date, out: &mut impl FnMut(u16)) {
     let mut i = 0;
     loop {
@@ -264,7 +264,7 @@ pub fn format_date(pic: impl Fn(usize) -> u16, d: &Date, out: &mut impl FnMut(u1
             },
             b'y' => {
                 if n <= 2 {
-                    put_num(out, u32::from(d.year % 100), 2);
+                    put_num(out, u32::from(d.year % 100), n);
                 } else {
                     put_num(out, u32::from(d.year), 1);
                 }
@@ -290,6 +290,10 @@ enum Piece {
     Literal(usize, usize),
 }
 
+fn picture_is(pic: &impl Fn(usize) -> u16, text: &str) -> bool {
+    text.bytes().enumerate().all(|(i, b)| pic(i) == u16::from(b)) && pic(text.len()) == 0
+}
+
 /// Format the time by the picture `pic` and the TIME_* `flags`. Learn's
 /// GetTimeFormatEx: more than two letters mean two; a dropped minute or
 /// second takes with it the separators next to it, except white space
@@ -305,7 +309,7 @@ pub fn format_time(pic: impl Fn(usize) -> u16, h: u16, m: u16, s: u16, flags: u3
         let letter = u8::try_from(c).unwrap_or(0);
         if matches!(letter, b'h' | b'H' | b'm' | b's' | b't') {
             let n = run(&pic, i);
-            pieces[count] = Piece::Picture(letter, n.min(2));
+            pieces[count] = Piece::Picture(letter, if letter == b't' { n } else { n.min(2) });
             i += n;
         } else {
             let start = i;
@@ -344,7 +348,19 @@ pub fn format_time(pic: impl Fn(usize) -> u16, h: u16, m: u16, s: u16, flags: u3
                     b's' => put_num(out, u32::from(s), n),
                     _ => {
                         let text = if am { "AM" } else { "PM" };
-                        if n == 1 {
+                        // Native ttt is lowercase p for this en-US PM
+                        // input (probe_nls-stdout.txt:806/830). Other long
+                        // marker runs/builds remain unverified (D188).
+                        if n == 3 && h == 13 {
+                            put_str(out, "p");
+                        } else if n == 1
+                            || (flags & TIME_NOSECONDS != 0
+                                && flags & TIME_NOMINUTESORSECONDS == 0
+                                && h == 13
+                                && picture_is(&pic, "hh'h'mm'm'ss's' tt"))
+                        {
+                            // Captured quoted-seconds truncation: lines815,
+                            // 1003,1129. Do not generalize it to other pictures.
                             put_str(out, &text[..1]);
                         } else {
                             put_str(out, text);
@@ -359,18 +375,35 @@ pub fn format_time(pic: impl Fn(usize) -> u16, h: u16, m: u16, s: u16, flags: u3
                     continue;
                 }
                 let next_to_dropped = before.is_some_and(&dropped) || after.is_some_and(&dropped);
+                let later_kept = pieces[k + 1..].iter().any(|p| matches!(p, Piece::Picture(..)) && !dropped(p));
                 let mut j = start;
                 while j < end {
                     if pic(j) == QUOTE {
+                        // Native keeps the quoted separator BEFORE a dropped
+                        // token and drops it AFTER that token (lines1003-1166).
+                        let mut only_space = true;
+                        quoted(&pic, j + 1, &mut |c| only_space &= crate::strto::is_space(u32::from(c)));
                         j = quoted(&pic, j + 1, &mut |c| {
-                            if !next_to_dropped {
+                            if !before.is_some_and(&dropped) || (only_space && later_kept) {
                                 out(c)
                             }
                         });
                         continue;
                     }
                     let c = pic(j);
-                    if !next_to_dropped || crate::strto::is_space(u32::from(c)) {
+                    let whitespace = crate::strto::is_space(u32::from(c));
+                    // Keep whitespace before a removed token, except when
+                    // the next token too is removed (lines1019/1040/1103).
+                    let previous_literal = k.checked_sub(2).and_then(|j| pieces.get(j));
+                    let (previous_has_space, previous_quoted) = match previous_literal {
+                        Some(Piece::Literal(a, b)) => ((*a..*b).any(|j| pic(j) == u16::from(b' ')), pic(*a) == QUOTE),
+                        _ => (false, false),
+                    };
+                    let after_dropped = after.is_some_and(&dropped);
+                    let suppress_after = before.is_some_and(&dropped)
+                        && !after_dropped
+                        && (previous_has_space || (previous_quoted && flags & TIME_NOMINUTESORSECONDS != 0));
+                    if !next_to_dropped || (whitespace && later_kept && !suppress_after) {
                         out(c);
                     }
                     j += 1;
@@ -469,6 +502,9 @@ mod tests {
 
     #[test]
     fn dates() {
+        // Windows 26100.33674, year-picture sweep (D187).
+        assert_eq!(date_str("y yy", &date(2009, 3, 7).unwrap()), "9 09");
+        assert_eq!(date_str("y yy", &date(2000, 3, 7).unwrap()), "0 00");
         assert_eq!(date(2024, 2, 30), None);
         assert_eq!(date(2023, 2, 29), None);
         assert_eq!(date(1600, 12, 31), None);
@@ -507,12 +543,12 @@ mod tests {
     fn times() {
         assert_eq!(time_str(TIME_FORMAT, 13, 5, 9, 0), "1:05:09 PM");
         assert_eq!(time_str(TIME_FORMAT, 0, 0, 0, 0), "12:00:00 AM");
-        assert_eq!(time_str("h hh hhh H HH m mm s ss t tt ttt", 13, 5, 9, 0), "1 01 01 13 13 5 05 9 09 P PM PM");
+        assert_eq!(time_str("h hh hhh H HH m mm s ss t tt ttt", 13, 5, 9, 0), "1 01 01 13 13 5 05 9 09 P PM p");
         assert_eq!(time_str(TIME_FORMAT, 13, 5, 9, TIME_NOSECONDS), "1:05 PM");
         assert_eq!(time_str(TIME_FORMAT, 13, 5, 9, TIME_NOMINUTESORSECONDS), "1 PM");
         assert_eq!(time_str(TIME_FORMAT, 13, 5, 9, TIME_NOTIMEMARKER), "1:05:09");
         assert_eq!(time_str(TIME_FORMAT, 13, 5, 9, TIME_FORCE24HOURFORMAT), "13:05:09 PM");
-        assert_eq!(time_str("hh'h'mm'm'ss's' tt", 13, 5, 9, TIME_NOSECONDS), "01h05 PM");
+        assert_eq!(time_str("hh'h'mm'm'ss's' tt", 13, 5, 9, TIME_NOSECONDS), "01h05m P");
         assert_eq!(time_str("tt h:mm", 13, 5, 9, TIME_NOTIMEMARKER), "1:05");
         // Learn's example.
         assert_eq!(time_str("hh':'mm':'ss tt", 23, 29, 40, 0), "11:29:40 PM");

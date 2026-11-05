@@ -2,13 +2,9 @@
 //
 // M8b Task 21 phase 4 (D183, D49): the NT message functions where the
 // oracle cannot speak. Self-checking; exits 1 on a failure.
-// - FormatMessage's documented line width (Learn: at most `width`
-//   characters a line, broken at white space, a word never split, %n kept)
-//   in RtlFormatMessage; Wine splits long words and breaks earlier.
-// - RtlLoadString, which Wine does not export: D183's subset over a
-//   generated string-table DLL (tests/fixtures/task21/string_fixture.h).
-// - D183 choices, not Windows observations: a NULL returned-length
-//   pointer is allowed; floating-point inserts are STATUS_INVALID_PARAMETER.
+// - D187 native wrapping (boundary equality, long-word splitting), literal
+//   unsupported conversion letters and optional returned length.
+// - RtlLoadString remains the D183 candidate subset, unverified by this run.
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -40,17 +36,17 @@ int main(void) {
     check("RtlFormatMessage and RtlLoadString exported", F && L);
     if (!F || !L) return 1;
 
-    check("width 7: lines broken at a space", formats(L"aaa bbb ccc", 7, L"aaa bbb\r\nccc"));
-    check("width 5: a longer word is not split", formats(L"aaa bbb ccc ddddddd e", 5, L"aaa\r\nbbb\r\nccc\r\nddddddd\r\ne"));
-    check("width 5: source line breaks are spaces, %n is kept", formats(L"ab\r\ncd ef%ngh", 5, L"ab cd\r\nef\r\ngh"));
+    check("width 7: lines broken at a space", formats(L"aaa bbb ccc", 7, L"aaa\r\nbbb\r\nccc"));
+    check("Windows width 5: a longer word splits", formats(L"aaa bbb ccc ddddddd e", 5, L"aaa\r\nbbb\r\nccc\r\nddddd\r\ndd e"));
+    check("width 5: source line breaks are spaces, %n is kept", formats(L"ab\r\ncd ef%ngh", 5, L"ab\r\ncd\r\nef\r\ngh"));
     check("width 20: a short message is unchanged", formats(L"one two", 20, L"one two"));
 
     WCHAR buf[32];
     check("NULL returned length is allowed", F(L"abc", 0, 0, 0, 1, NULL, buf, sizeof buf, NULL) == 0 && lstrcmpW(buf, L"abc") == 0);
     ULONG_PTR one[] = {1};
     ULONG ret = 0;
-    check("floating-point insert: STATUS_INVALID_PARAMETER",
-          F(L"%1!f!", 0, 0, 0, 1, (va_list *)one, buf, sizeof buf, &ret) == (LONG)0xC000000D);
+    check("Windows floating-point insert emits the letter",
+          F(L"%1!f!", 0, 0, 0, 1, (va_list *)one, buf, sizeof buf, &ret) == 0 && lstrcmpW(buf, L"f") == 0 && ret == 4);
 
     check("generate the string-table DLL", sf_write(L"C:\\work\\string-fixture.dll"));
     HMODULE m = LoadLibraryW(L"C:\\work\\string-fixture.dll");

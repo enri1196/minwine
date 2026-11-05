@@ -55,10 +55,10 @@ int main(void) {
     check("subset: other locale names", fails_with(GetLocaleInfoEx(L"de-DE", LOCALE_SNAME, b, 64), ERROR_INVALID_PARAMETER));
     check("subset: unretained LCTYPE (LOCALE_FONTSIGNATURE)",
           fails_with(GetLocaleInfoW(0x409, LOCALE_FONTSIGNATURE, b, 64), ERROR_CALL_NOT_IMPLEMENTED));
-    check("subset: genitive names only for months",
-          fails_with(GetLocaleInfoW(0x409, LOCALE_SDAYNAME1 | LOCALE_RETURN_GENITIVE_NAMES, b, 64), ERROR_INVALID_FLAGS));
+    check("Windows: genitive flag accepted on day name",
+          GetLocaleInfoW(0x409, LOCALE_SDAYNAME1 | LOCALE_RETURN_GENITIVE_NAMES, b, 64) == 7 && lstrcmpW(b, L"Monday") == 0);
     check("subset: DATE_LTRREADING marks", fails_with(GetDateFormatW(0x409, DATE_LTRREADING, &st, NULL, b, 64), ERROR_CALL_NOT_IMPLEMENTED));
-    check("subset: DATE_MONTHDAY", fails_with(GetDateFormatW(0x409, DATE_MONTHDAY, &st, NULL, b, 64), ERROR_CALL_NOT_IMPLEMENTED));
+    check("Windows: DATE_MONTHDAY invalid for W", fails_with(GetDateFormatW(0x409, DATE_MONTHDAY, &st, NULL, b, 64), ERROR_INVALID_FLAGS));
     check("subset: invariant dates", fails_with(GetDateFormatW(LOCALE_INVARIANT, 0, &st, NULL, b, 64), ERROR_CALL_NOT_IMPLEMENTED));
     check("subset: invariant times", fails_with(GetTimeFormatW(LOCALE_INVARIANT, 0, &st, NULL, b, 64), ERROR_CALL_NOT_IMPLEMENTED));
     check("subset: other locales' dates", fails_with(GetDateFormatW(0x407, 0, &st, NULL, b, 64), ERROR_INVALID_PARAMETER));

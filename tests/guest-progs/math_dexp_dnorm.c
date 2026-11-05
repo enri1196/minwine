@@ -10,8 +10,10 @@
 // - _dexp against ucrtbase's scalbn/scalbnf in the same state (value,
 //   MXCSR, errno: D184 gives _dexp D156's _dscale arithmetic), against
 //   exact hand vectors, the class rule, canaries and the App/OS errno split;
-// - _dnorm against an independent integer model of D184's literal reading.
-// Errno, flags and the _dnorm return are unverified on Windows.
+// - _dnorm against an integer characteristic model corrected by D188.
+// Native source: target/m8b/task21/windows-run/probe_math-stdout.txt:26-305,
+// 312-591,598-752 (715 tuples; min subnormal returns -51/-22 at38/609).
+// Seeded uncaptured tuples remain model checks, not Windows observations.
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -108,12 +110,12 @@ static int check_dexp(const char *name, FARPROC f, int single, int os, uint64_t 
     return 0;
 }
 
-// Independent model of D184's _dnorm reading.
+// Independent model of the observed characteristic rule (D188).
 static uint64_t norm_model(uint64_t bits, int single) {
     unsigned fraction = single ? 23 : 52;
     uint64_t sign = UINT64_C(1) << (single ? 31 : 63), mask = (UINT64_C(1) << fraction) - 1;
-    uint64_t field = (bits & (sign - 1)) >> fraction, frac = bits & mask;
-    if (field != 0 || frac == 0) return bits;
+    uint64_t frac = bits & mask;
+    if (frac == 0) return bits & sign;
     while (!(frac & (UINT64_C(1) << fraction))) frac <<= 1;
     return (bits & sign) | (frac & mask);
 }
@@ -132,7 +134,13 @@ static int check_norm(const char *name, Norm f, int single, uint64_t bits) {
     for (unsigned k = 0; k < words; k++) got |= (uint64_t)cell[1 + k] << (16 * k);
     uint64_t want = norm_model(bits, single);
     if (got != want) return fail(name, "words", bits, 0, got, want);
-    if (r != classify(want, single)) return fail(name, "class", bits, 0, (uint64_t)(int64_t)r, classify(want, single));
+    uint64_t fraction = bits & ((UINT64_C(1) << (single ? 23 : 52)) - 1);
+    short characteristic = 1;
+    while (fraction && !(fraction & (UINT64_C(1) << (single ? 23 : 52)))) {
+        fraction <<= 1;
+        characteristic--;
+    }
+    if (r != characteristic) return fail(name, "characteristic", bits, 0, (uint64_t)(int64_t)r, (uint64_t)(int64_t)characteristic);
     if (cell[0] != 0xa5a5 || cell[1 + words] != 0xa5a5) return fail(name, "canary", bits, 0, 0, 1);
     if (m != raw || *app_errno != 71) return fail(name, "state", bits, 0, m, raw);
     count++;

@@ -1,3 +1,7 @@
+# D188 correction: two original time-picture Wine rows contradict the
+# native capture (probe_nls-stdout.txt:806/815). Retire only those lines;
+# task21_native_windows (oracle=no,D49) replays them and the full232-row
+# native time matrix. Every remaining golden byte is unchanged. No recapture.
 # M8b Task 21 phase 4 (D183): GetLocaleInfoA/W/Ex, GetDateFormatW,
 # GetTimeFormatW and CompareStringW for English (United States)
 # (tests/guest-progs/k32_nls_basics21.c). The oracle prefix's user locale

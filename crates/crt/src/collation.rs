@@ -35,6 +35,7 @@ struct Opts {
     numbers: bool,
     width: bool,
     kana: bool,
+    string: bool,
 }
 
 fn primary(e: u32) -> u32 {
@@ -244,6 +245,12 @@ impl<'s, S: Fn(usize) -> u16> Elements<'s, S> {
         if self.o.ignore_symbols && entry & SYMBOL != 0 {
             return;
         }
+        if self.o.string && cp == APOSTROPHE {
+            // Native Windows orders ASCII apostrophe before hyphen, unlike
+            // DUCET. Keep the generated Unicode table intact (D187).
+            self.set_extra([(0x020C << 16) | (0x20 << 5) | 2, 0], 1);
+            return;
+        }
         self.pending = slice(entry);
     }
 }
@@ -294,6 +301,68 @@ fn level<S: Fn(usize) -> u16, T: Fn(usize) -> u16>(
     }
 }
 
+fn string_punctuation(e: u32) -> bool {
+    matches!(primary(e), 0x020C | 0x020D)
+}
+
+/// A trailing apostrophe/hyphen is deferred until after case, but one
+/// between letters still precedes alphanumerics (native ASCII matrix).
+fn string_primary<S: Fn(usize) -> u16, T: Fn(usize) -> u16>(a: Elements<'_, S>, b: Elements<'_, T>) -> Ordering {
+    let mut x = a.filter(|&e| primary(e) != 0);
+    let mut y = b.filter(|&e| primary(e) != 0);
+    loop {
+        match (x.next(), y.next()) {
+            (None, None) => return Ordering::Equal,
+            (Some(p), None) => {
+                return if string_punctuation(p) && x.all(string_punctuation) {
+                    Ordering::Equal
+                } else {
+                    Ordering::Greater
+                };
+            }
+            (None, Some(q)) => {
+                return if string_punctuation(q) && y.all(string_punctuation) {
+                    Ordering::Equal
+                } else {
+                    Ordering::Less
+                };
+            }
+            (Some(p), Some(q)) if primary(p) != primary(q) => return primary(p).cmp(&primary(q)),
+            _ => {}
+        }
+    }
+}
+
+/// Equal numeric values retain a leading-zero tie: 02 < 2 (D187).
+fn numeric_ties(a: &impl Fn(usize) -> u16, la: usize, b: &impl Fn(usize) -> u16, lb: usize) -> Ordering {
+    let zeros = |s: &dyn Fn(usize) -> u16, n: usize, i: &mut usize| -> Option<usize> {
+        while *i < n {
+            let (cp, len) = decode(&s, n, *i);
+            *i += len;
+            if let Some(d) = digit(cp) {
+                let mut leading = d == 0;
+                let mut count = usize::from(leading);
+                while *i < n {
+                    let (cp, len) = decode(&s, n, *i);
+                    let Some(d) = digit(cp) else { break };
+                    *i += len;
+                    leading &= d == 0;
+                    count += usize::from(leading);
+                }
+                return Some(count);
+            }
+        }
+        None
+    };
+    let (mut i, mut j) = (0, 0);
+    while let (Some(x), Some(y)) = (zeros(a, la, &mut i), zeros(b, lb, &mut j)) {
+        if x != y {
+            return y.cmp(&x);
+        }
+    }
+    Ordering::Equal
+}
+
 /// Word sort's special level: each hyphen or apostrophe as (code points
 /// before it that are neither, kind: apostrophe 0, hyphen 1). None sorts
 /// first, then the one whose next special character comes later, then the
@@ -334,6 +403,7 @@ pub fn compare(a: impl Fn(usize) -> u16, la: usize, b: impl Fn(usize) -> u16, lb
         numbers: flags & SORT_DIGITSASNUMBERS != 0,
         width: flags & NORM_IGNOREWIDTH != 0,
         kana: flags & NORM_IGNOREKANATYPE != 0,
+        string: flags & SORT_STRINGSORT != 0 && !ignore_symbols,
     };
     let ea = || Elements::new(&a, la, o);
     let eb = || Elements::new(&b, lb, o);
@@ -342,12 +412,12 @@ pub fn compare(a: impl Fn(usize) -> u16, la: usize, b: impl Fn(usize) -> u16, lb
     // zero, secondary non-zero) at every level (Learn's CompareStringEx).
     let marks = flags & (NORM_IGNORENONSPACE | LINGUISTIC_IGNOREDIACRITIC) != 0;
     let mark = move |e: u32| marks && primary(e) == 0 && secondary(e) != 0;
-    let r = level(ea(), eb(), primary);
+    let r = if o.string { string_primary(ea(), eb()) } else { level(ea(), eb(), primary) };
     if r != Ordering::Equal {
         return r;
     }
     if flags & NORM_IGNORENONSPACE == 0 {
-        let r = level(ea(), eb(), |e| if mark(e) { 0 } else { secondary(e) });
+        let r = level(ea(), eb(), |e| if mark(e) || o.string && string_punctuation(e) { 0 } else { secondary(e) });
         if r != Ordering::Equal {
             return r;
         }
@@ -357,13 +427,22 @@ pub fn compare(a: impl Fn(usize) -> u16, la: usize, b: impl Fn(usize) -> u16, lb
         // 0x08..0x0C) as their lower-case forms (0x02..0x06).
         let linguistic = flags & LINGUISTIC_IGNORECASE != 0;
         let r = level(ea(), eb(), |e| match tertiary(e) {
-            _ if mark(e) => 0,
+            _ if mark(e) || o.string && string_punctuation(e) => 0,
             t @ 0x08..=0x0C if linguistic => t - 6,
             t => t,
         });
         if r != Ordering::Equal {
             return r;
         }
+    }
+    if o.numbers {
+        let r = numeric_ties(&a, la, &b, lb);
+        if r != Ordering::Equal {
+            return r;
+        }
+    }
+    if o.string {
+        return level(ea(), eb(), primary);
     }
     if o.word {
         return special(&a, la, &b, lb);
@@ -493,8 +572,9 @@ mod tests {
         assert_eq!(cmp("a-bc", "ab-c", 0), Greater);
         assert_eq!(cmp("a-b", "a--b", 0), Less);
         assert_eq!(cmp("a'", "a-", 0), Less);
-        // DUCET orders HYPHEN-MINUS (020D) before APOSTROPHE (0337).
-        assert_eq!(cmp("a-", "a'", SORT_STRINGSORT), Less);
+        // Native Windows overrides DUCET's ASCII punctuation order (D187).
+        assert_eq!(cmp("a-", "a'", SORT_STRINGSORT), Greater);
+        assert_eq!(cmp("a-", "A", SORT_STRINGSORT), Less);
         assert_eq!(cmp("", "-", 0), Less);
         // NORM_IGNORESYMBOLS: Learn's EQUALS SIGN, space, currency symbols.
         assert_eq!(cmp("a = b", "ab", NORM_IGNORESYMBOLS), Equal);
@@ -507,8 +587,8 @@ mod tests {
     fn digits_as_numbers() {
         sorted(&["1", "2", "10", "11", "100"], SORT_DIGITSASNUMBERS);
         sorted(&["a2", "a10", "b1"], SORT_DIGITSASNUMBERS);
-        assert_eq!(cmp("02", "2", SORT_DIGITSASNUMBERS), Equal);
-        assert_eq!(cmp("0", "00", SORT_DIGITSASNUMBERS), Equal);
+        assert_eq!(cmp("02", "2", SORT_DIGITSASNUMBERS), Less);
+        assert_eq!(cmp("0", "00", SORT_DIGITSASNUMBERS), Greater);
         assert_eq!(cmp("0", "1", SORT_DIGITSASNUMBERS), Less);
         assert_eq!(cmp("9", "a", SORT_DIGITSASNUMBERS), Less);
         // Other scripts' decimal digits have the same values.

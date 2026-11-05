@@ -1,6 +1,8 @@
 # M8b Task 21 math review (D184): the documented _dexp and _dnorm
 # primitive families; Wine 11.21 lacks them, so self-checking (D49).
-# Errno, flags and the _dnorm return are unverified on Windows.
+# D188: normalization return/words are pinned by715 native tuples in
+# windows-run/probe_math-stdout.txt:26-752. _dexp effects and uncaptured
+# generated tuples remain model tests, unverified on Windows.
 exe = math_dexp_dnorm.exe
 since = M8
 oracle = no

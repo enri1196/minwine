@@ -132,7 +132,8 @@ static WCHAR g_w[UNITS + 8];
 static char g_a[UNITS * 2 + 8];
 static void fill(void) {
     for (unsigned i = 0; i < UNITS + 8; i++) g_w[i] = 0xaaaa;
-    for (unsigned i = 0; i < UNITS * 2 + 8; i++) g_a[i] = (char)0xaa;
+    // MSVC's signed char range includes -86; its stored byte is still 0xaa.
+    for (unsigned i = 0; i < UNITS * 2 + 8; i++) g_a[i] = (char)(0xaa - 0x100);
 }
 
 // The result of a function that returns a count: ret, error (GetLastError after
@@ -590,6 +591,67 @@ static void environment(void) {
     // The probe's explicit en-US LCID for the LCID functions is 0x409.
 }
 
+
+// D188 next-run observations. Original observations above retain their inputs.
+static void next_time_hex(const WCHAR *picture, DWORD flags, WORD hour) {
+    SYSTEMTIME st=make(2024,2,0,29,hour,5,9,7);
+    int ret=0; fill(); g_exception=0; SetLastError(0);
+    __try {ret=GetTimeFormatW(0x409,flags,&st,picture,g_w,UNITS);}
+    __except(capture(GetExceptionInformation())) {}
+    DWORD error=GetLastError();
+    label("NEXT_TIME_HEX","D188 quotes/ttt"),wtext("picture",picture,-1);
+    kv_dec("hour",hour),kv_hex("flags",flags,8),kv_dec("ret",ret),kv_dec("error",ret?0:error);
+    kv_hex("exception",g_exception,8),str(" raw=[");
+    unsigned n=ret>0 && ret<UNITS? (unsigned)ret+2:24;
+    for(unsigned i=0;i<n;i++){if(i)ch(',');hex(g_w[i],4);}ch(']');endl();
+}
+static void next_nls(void) {
+    static const struct {const char *name;const WCHAR *a,*b;} pairs[]={
+        {"D185 Thai prevowel",L"\x0e40\x0e01",L"\x0e01\x0e40"},
+        {"D185 Hangul jamo",L"\xac00",L"\x1100\x1161"},
+        {"D185 hiragana katakana",L"\x3042",L"\x30a2"},
+        {"D185 halfwidth fullwidth kana",L"\xff71",L"\x30a2"},
+        {"D185 fullwidth B versus b",L"\xff22",L"b"},
+    };
+    static const DWORD compare_flags[]={0,NORM_IGNORECASE,NORM_IGNOREKANATYPE,NORM_IGNOREWIDTH,
+        NORM_IGNORECASE|NORM_IGNOREWIDTH,NORM_IGNOREKANATYPE|NORM_IGNOREWIDTH,SORT_STRINGSORT};
+    for(unsigned i=0;i<sizeof pairs/sizeof pairs[0];i++)
+        for(unsigned f=0;f<sizeof compare_flags/sizeof compare_flags[0];f++) {
+            gc(pairs[i].name,0x409,compare_flags[f],pairs[i].a,-1,pairs[i].b,-1);
+            gc(pairs[i].name,0x409,compare_flags[f],pairs[i].b,-1,pairs[i].a,-1);
+        }
+    static const WCHAR *const pictures[]={L"t",L"tt",L"ttt",L"tttt",L"t tt ttt tttt",
+        L"h hh hhh H HH m mm s ss t tt ttt",L"hh'h'mm'm'ss's' tt",L"h:mm:ss' 'tt",
+        L"h' h 'mm' m 'ss' s'",L"h mm ss tt",L"hh'h'mm'm'ss'X' tt",L"hh'h'mm'm'ss's' ttt",
+        L"h:mm:ss 'x' tt",L"h:mm:ss  tt",L"'tt' tt",L"tt 'tt'",L"h:mm:ss tt"};
+    static const DWORD timeflags[]={0,1,2,4,6,5,8,10,9};
+    static const WORD hours[]={0,1,11,12,13,23};
+    for(unsigned h=0;h<sizeof hours/sizeof hours[0];h++)
+        for(unsigned f=0;f<sizeof timeflags/sizeof timeflags[0];f++)
+            for(unsigned i=0;i<sizeof pictures/sizeof pictures[0];i++)next_time_hex(pictures[i],timeflags[f],hours[h]);
+    SYSTEMTIME st=make(2024,2,0,29,13,5,9,7);
+    static const WCHAR *const datepics[]={NULL,L"d",L"yyyy-MM-dd",L"d 'abc' MMMM yyyy",L"d '\x0627' MMMM yyyy"};
+    static const DWORD layout[]={DATE_LTRREADING,DATE_RTLREADING,DATE_AUTOLAYOUT,
+        DATE_LTRREADING|DATE_RTLREADING,DATE_LONGDATE|DATE_LTRREADING,DATE_YEARMONTH|DATE_RTLREADING};
+    for(unsigned f=0;f<sizeof layout/sizeof layout[0];f++)
+        for(unsigned i=0;i<sizeof datepics/sizeof datepics[0];i++)gd("NEXT reading-layout partial",0x409,layout[f],&st,datepics[i],UNITS,0);
+    // Binary FONTSIGNATURE has no text terminator: dump all16 returned units
+    // plus guards. Retained locale/font-data scope remains partial.
+    fill();int r=GetLocaleInfoW(0x409,LOCALE_FONTSIGNATURE,g_w,UNITS);
+    label("NEXT_FONT_HEX","en-US partial"),kv_dec("ret",r),str(" raw=[");
+    for(unsigned i=0;i<20;i++){if(i)ch(',');hex(g_w[i],4);}ch(']');endl();
+    static const WCHAR *const names[]={L"",L"de-DE",L"xx-YY",L"en"};
+    for(unsigned i=0;i<sizeof names/sizeof names[0];i++) {
+        gex("NEXT additional-locale partial",names[i],LOCALE_SNAME,UNITS,0);
+        gex("NEXT additional-locale partial",names[i],LOCALE_SENGLISHLANGUAGENAME,UNITS,0);
+        gex("NEXT additional-locale size",names[i],LOCALE_SNAME,0,1);
+    }
+    SYSTEMTIME before,after;GetLocalTime(&before);
+    gd("NEXT live-date bounded",0x409,0,NULL,L"yyyy-MM-dd",UNITS,0);
+    gt("NEXT live-time bounded",0x409,0,NULL,L"HH:mm:ss",UNITS,0);GetLocalTime(&after);
+    str("NEXT_CLOCK before"),systemtime(&before),endl();str("NEXT_CLOCK after"),systemtime(&after),endl();
+}
+
 void probe_entry(void) {
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
     environment();
@@ -608,6 +670,7 @@ void probe_entry(void) {
     compare_cases(0x409);
     compare_cases(LOCALE_USER_DEFAULT);
     compare_matrix();
+    next_nls();
     str("END"), endl();
     ExitProcess(0);
 }

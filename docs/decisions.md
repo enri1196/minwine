@@ -7911,6 +7911,15 @@ TIME_NOTIMEMARKER drops the marker and the separators before and after it
 hours and keeps the marker (Learn). NULL date/time uses `GetLocalTime`. English genitive month names
 equal the nominative ones.
 
+D188 correction (native run42085711142): the old statements "`y` as `yy`"
+and "drop those pictures and the non-white-space separators next to them"
+were incomplete. D187 corrected the year; D188 pins quoted separators and
+PM `ttt` against probe_nls-stdout.txt:806,815,1003-1166. Quoted literals
+before removed fields survive; subsequent literal deletion and whitespace
+follow the captured matrix. The odd single-P truncation is bounded to the
+captured picture/hour, with broader behavior explicitly unverified. Reading
+layout, other locales and font data remain named partial subsets.
+
 `CompareStringW` implements the documented word sort for the strings it
 can order without a weight table: ASCII letters, digits, hyphen and
 apostrophe. Alphanumerics compare case-insensitively first (digits before
@@ -7973,10 +7982,25 @@ STATUS_NOT_IMPLEMENTED; a missing block gives the resource lookup's status,
 an empty entry STATUS_RESOURCE_NAME_NOT_FOUND. All unverified; partial,
 self-checking case (oracle = no, D49: Wine lacks the function).
 
+D188 correction: the old "`RtlFormatMessageEx`'s flags are ignored" is
+still an unverified ABI candidate: four native insert calls faulted. New
+pointer-context probes must establish it. The old "too small gives
+STATUS_BUFFER_OVERFLOW with the units that fit written" omitted insert-local
+termination (probe_rtlmessage-stdout.txt:81-86). D188 fixes that bounded path
+and public FormatMessageW width integration, with126 native control replays.
+RtlFindMessage and RtlLoadString remain unverified; new fixture calls observe
+them rather than treating export presence as a behavior test.
+
 **`_seh_filter_dll`.** Undocumented. The oracle returns
 EXCEPTION_CONTINUE_SEARCH (0) for every code, with or without a signal
 handler installed, without calling the handler (unlike `_seh_filter_exe`).
 minwine implements that decision; unverified on Windows.
+
+D188 correction: D187 verified the66 captured DLL calls on this build. The
+EXE control's privileged-instruction handler remains installed, unlike the
+shared one-shot delivery assumption (probe_seh_filter-stdout.txt:115). D188
+pins this synthetic call and adds repeated direct/real-instruction probes;
+real dispatch and other builds remain unverified.
 
 **Oracle cases.** `crt_scanf21`, `k32_nls_basics21`, `ntdll_rtlmessage21`
 and `crt_seh_filter_dll` get goldens from `cargo xtask oracle` only (run
@@ -8110,6 +8134,15 @@ touched. **Open question:** Learn's return sentence repeats the
 characteristic plausibly returns that characteristic instead. Without a
 Windows capture the literal text is followed and the row stays `partial`.
 
+D188 correction: the old "the return is then `fpclassify` of those output
+words" and "Zero, normal, infinite and NaN inputs are left unchanged" were
+disproved by the715 captured tuples. D187 corrected runtime behavior; D188
+corrects tests to exact observed characteristics/words (min64 input1 ->
+(0,-51) at probe_math-stdout.txt:38; min32 ->(0,-22) at609). Uncaptured
+legacy assertions are preserved as historical unverified claims and their
+inputs are appended to the next probe, never assigned guessed native values.
+
+
 **`_fpieee_flt` (documented, x64 subset).**
 `int _fpieee_flt(unsigned long code, EXCEPTION_POINTERS *info,
 int (*handler)(_FPIEEE_RECORD *))`. For the IEEE codes
@@ -8167,6 +8200,20 @@ FTZ bits, sets no sticky flag when `cw` is not the default control word,
 and raises an overflow for most combinations of two or more flags even when
 all are masked; D184 applies the order above. Everything about
 `_except1` is unverified on Windows; the row stays `partial`.
+
+D188 correction: the old "errno and the math-error handler are not touched"
+is disproved by probe_math-stdout.txt:760-823 and956-1018. D187 implemented
+the App/OS split; D188 moves56 contradictory Wine assertions to236 native
+D49 replays. The old "a masked overflow returns infinity" misses max finite
+for cw7f80 (915/1081) and negative infinity for result+zero with cw1f80
+(768/769/771,962-964). The old "continuable (flags 0)" is flag0x80 in
+all40 captured records; "Precision 53" and "Status every flagged exception"
+are replaced by native record bytes (858-948,1039-1114). The old "first one
+unmasked" rule fails for the captured combined inputs, including fully
+masked raises (919-942 and1085-1108); D188 corrects just those combinations.
+Other masks, handler/record mutation, operation mapping beyond captured ops
+and cross-build stability remain unverified and have additive probe groups.
+
 
 **Tests.** Host unit tests in `crt` for the pure parts (normalization,
 `_except1` dispatch, instruction decoding and record layout); the cheap math
@@ -8311,3 +8358,271 @@ file's hash in the source record and point build failures to `build-log.txt`.
 Local LLVM cross-build/link checks pass for all four probes with imports
 limited to Kernel32 and this ntdll helper; native MSVC execution remains to
 be rerun. No runtime behaviour, API status or milestone gate changes.
+
+## D187. Native Windows Task 21 observations and corrections (M8b)
+
+Recorded 2026-11-05 before implementation. Authority: GitHub Actions run
+42085711142, artifact `task21-windows-probe-windows-2025-42085711142`,
+verified under `target/m8b/task21/windows-run/` (all 27 manifest entries).
+SHA-256 of `SHA256SUMS` itself:
+`e17564c907ff36106d36324bcdcea8ab830c896bae85fe510594806de3943b66`.
+Environment: Microsoft Windows Server 2025 Datacenter, 24H2, build
+26100, UBR 33674 (26100.33674), en-US. DLL versions: ntdll/ucrtbase
+10.0.26100.33648, kernelbase 10.0.26100.33438, kernel32 10.0.26100.33296.
+The source record is commit ad8876b; all five hashes match the starting
+sources after LF-to-CRLF conversion (Windows checkout), with no source
+content drift. No artifact executable is run here. Evidence and per-line
+findings live in `target/m8b/task21/windows-findings/`; this is one Windows
+build's observation, not a cross-version contract or a test promotion.
+
+**Corrections and implementation plan.**
+- D183 says `_seh_filter_dll` returns 0 "for every code" and
+  "unverified on Windows". All 66 DLL filter calls return 0, including
+  mismatched record codes and NULL info; no handler call or reset occurs.
+  Narrow the statement to the probed codes/modes on this build. The
+  implementation agrees; the EXE control demonstrably calls handlers.
+  Earlier Wine mismatched-record behaviour does not override Windows.
+- D183 says wrapping is "never inside a word". Native RtlFormatMessage
+  and its FormatMessageW control both break at the width boundary, using
+  the last space when present; equality with the width already breaks.
+  Fix `rtl::message`, pin exact native wrapping and star-slot observations
+  with host and D49 guest regressions. D183's unsupported floating/%n
+  inserts were chosen as STATUS_INVALID_PARAMETER; Windows emits their
+  conversion letter, and `%n` does not store. Fix the guest adapter.
+  Preserve success length in bytes including NUL, overflow length sentinel
+  and NULL returned-length support, which native Windows confirms.
+- D183's Ex "final ULONG flags" signature and ignored-flags claim are
+  unverified: all four insert calls fault with C0000005 before any output,
+  including flags 0. The no-insert NULL-length Ex call succeeds with
+  `abc`, a NUL, and untouched 2a2a guards. Do not infer the Ex insert ABI
+  from that success or manufacture an access violation in minwine.
+- D185's SORT_STRINGSORT DUCET punctuation choice is disproved: apostrophe
+  precedes hyphen. A case difference also precedes a trailing punctuation
+  difference (`a- < A`). Defer a trailing ASCII punctuation difference until after case while
+  retaining punctuation's position among letters. Numeric digit runs use leading-zero count to
+  break equal-value ties (`02 < 2`, `007 < 7`). Pin the entire ASCII
+  comparison matrix/order in host tests plus a D49 guest case. 0x1000 is
+  SORT_STRINGSORT, 0x0008 SORT_DIGITSASNUMBERS; 0x1008 combines them.
+  Four other D185 choices (Thai, Hangul, two kana orders) are NOT probed:
+  retain their unverified status and recommend adding observations later.
+- D183's `y` as `yy` is disproved for years ending 00..09: one `y`
+  prints the unpadded final two digits. Fix and test this separately.
+  Era `g`/`gg` gives A.D. on this build, agreeing with the retained choice.
+- D184's `_dnorm` literal fpclassify reading is disproved. Normalize the
+  fraction bits regardless of exponent (normal/NaN/infinity included),
+  retain sign, clear exponent, return `1 - shift`; a zero fraction returns
+  1. `_o__dnorm` agrees with `_dnorm` for all captured tuples. No MXCSR,
+  guard word or errno changes are observed, including three MXCSR states.
+  Add exact native-vector tests. Existing math expectations are protected
+  by the assignment pending clarification; do not weaken accuracy gates.
+- D184's `_except1` signature is operational for these captured calls,
+  including the fourth-position double result, fifth-position MXCSR
+  image, SEH/VEH and `_o_` state split. Its semantic claims are not all
+  correct: directed overflow can saturate to max finite, errno changes,
+  App matherr runs for op 20 (exp), OS matherr does not, combined flags
+  can raise despite all masks, and raised records differ. Treat uncovered
+  combinations, callback-modified returns, other operations and version
+  stability as unverified. Record exact discrepancies individually;
+  implement only independently pinned changes, not guessed ABI breadth.
+
+Probe warning: replace `(char)0xaa` with `(char)(0xaa - 0x100)` in
+`probe_nls.c`, preserving the byte 0xaa while avoiding MSVC C4310. The
+whole build log contains no other compiler/linker warning. Imports already
+include ntdll's single `__C_specific_handler` per D186 as well as KERNEL32;
+keep that existing exception and add no imports. No native rerun is possible.
+
+Microsoft Learn sources (read 2026-11-05):
+- https://learn.microsoft.com/en-us/windows/win32/api/stringapiset/nf-stringapiset-comparestringex
+- https://learn.microsoft.com/en-us/windows/win32/api/winnls/nf-winnls-lcmapstringex
+- https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-formatmessagew
+- https://learn.microsoft.com/en-us/windows/win32/intl/day--month--year--and-era-format-pictures
+- https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/floating-point-primitives?view=msvc-170
+
+These pages document flag meanings and the public formatting/primitives,
+not RtlFormatMessageEx's insert ABI, `_seh_filter_dll`, `_except1`, or
+Windows' exact collation weights. Such details are build-specific probe
+observations or explicitly unverified. No Wine code/table is used. No
+scope/needs/status vocabulary/milestone change or promotion is authorized.
+The completion record below will give final files, tests and verdict counts.
+
+D187 implementation/evidence continuation (same session):
+
+- `crt::collation` corrects string-sort ASCII punctuation/trailing case and
+  numeric leading-zero ties, leaving generated collation data unchanged.
+  `crt/tests/task21_windows.rs` consumes all 4,756 successful native CMP
+  rows and all six exact native ORDER lists under the probe's stable
+  insertion sort. The native matrix itself has a cycle under string sort:
+  `a- < A < a'b < a-`. This explains why a Rust total-order sort initially
+  produced another list despite matching the pair matrix; no total-order
+  guarantee is asserted. The probe's `failed_compares` is zero for every
+  ORDER and counts API failures, not transitivity failures.
+- `rtl::message` implements native boundary wrapping (including adjacent
+  spaces) and one-star va_list shifting. `rtl/tests/task21_windows.rs`
+  checks 126 native wrapping cases; the 126 FormatMessageW controls agree
+  with those NT results. The separate public kernelbase FormatMessageW
+  adapter still lacks width handling: that control-derived discrepancy is
+  recorded observe-more rather than claimed fixed by the NT helper.
+- `guest-dlls/ntdll/src/message.rs` emits unsupported insert letters; the
+  corrected D49 `ntdll_rtlmessage21_windows` and new `task21_native_windows`
+  check the native results, including NULL-length terminator/guard bytes
+  and `%n` not storing. Insert-local truncation/NUL placement still differs
+  in the SIZE sweep and needs a bounded insert stage/error propagation;
+  exact remaining lines and rationale are in findings.tsv.
+- `crt::nls` corrects `y` zero-padding; kernelbase accepts the genitive flag
+  on day names and rejects DATE_MONTHDAY with ERROR_INVALID_FLAGS for W
+  (the native capture rejects it; it is an Ex flag, correcting D183's
+  ERROR_CALL_NOT_IMPLEMENTED choice). Host tests and D49 guest cases pin
+  these. Native A.D. era agrees. Quoted time-separator deletion and the
+  unexpected `ttt` result remain disagreements requiring isolated native
+  token/hex-buffer observations, rather than guessed arbitrary-picture
+  behaviour. Reading marks/font data/additional locales remain named gaps.
+- `crt::math::private_construct::normalize` now matches every one of the
+  715 captured normalization tuples in host replay. New exact-vector host
+  tests and the D49 guest case pin characteristics, words and guards,
+  including three MXCSR starts and the OS twin. Keep `_o__dnorm` in future
+  probes: it separately observes an undocumented twin and state effects.
+- `crt::math::except_support` and the guest primitive adapters correct
+  directed overflow and the pinned error-report categories, App errno vs
+  OS errno, and App-only op20 `exp` callback. The guest test covers all
+  observed single masked categories (1,2,4,8,10h,20h) on both twins;
+  the host test pins the pure decisions. D184's quotes "errno and the
+  math-error handler are not touched" and "`_o__except1` is the same
+  function" are superseded for those observed calls. General operation
+  names, callback-modified results, combined-flag dispatch, raised flags
+  0x80/record layout and cross-version ABI stability remain open. No
+  `_dexp`/`_fpieee_flt` Windows observation is inferred from this run.
+- Probe fixes: the in-range signed-char sentinel avoids C4310 while
+  storing the identical byte; the `* va_list then %3` call now supplies
+  slot4 (`L"ef"`), whose absence caused the fifth message-probe AV.
+  The other four AVs are Ex insert calls and are not explained away as
+  the same bug. All probes cross-build after the fixes; imports remain
+  KERNEL32 plus D186's single ntdll SEH helper. Native MSVC/rerun remains
+  unavailable; no artifact binary or newly built probe was executed.
+
+The assignment prohibits changing existing math-test expectations. Those
+expectations/goldens are left intact, including D184's now-disproved class
+and overflow assumptions. Consequently full workspace tests/CI and the old
+math conformance cases report real failures; the new independent native
+regressions pass. This is not a waived gate or a claim that the failing
+expectations agree with Windows. The user clarification remains pending.
+All affected API statuses stay partial; only comments/test references change.
+Tasks 18/19/21 remain PROGRESS, IMPLEMENTED=7. Final command exits, findings
+counts and remaining prerequisites are recorded in the Task 21 execution
+record and `target/m8b/task21/windows-findings/report.md`.
+
+D187 final observation counts: 7697 rows; agree=6530, new-behaviour=42, disagree=1111, inconclusive=12, probe-bug=2. See the Task 21 execution record for exact validation exits; protected math expectations remain real failures.
+
+## D188. Task 21 authorized Windows corrections and remaining observations (M8b)
+
+Recorded 2026-11-05 before this continuation's source edits. User approval:
+"Let's have codex fix everything". Preserve all predecessor work. Correct
+only artifact-backed expectations, retire contradictory Wine assertions under
+D49, implement settled observations with regressions, and prepare additive
+probes for unresolved inputs. Run 42085711142, Windows Server 2025 build
+26100.33674 is the sole native evidence. No API promotion, scope/needs change,
+Task22 work or commit is authorized. Tasks18/19/21 remain PROGRESS.
+
+The final evidence/results addendum below will record exact tuples, closed
+finding IDs and math-reference timings; an in-progress run is not a pass.
+
+
+D188 expectation/evidence addendum (same session):
+
+- normalize64 input1: old `(0,0)`, native `(0,-51)`
+  (`target/m8b/task21/windows-run/probe_math-stdout.txt:38`); negative1:
+  old `(0x8000000000000000,0)`, native same words/characteristic-51 (39).
+- normalize64 maximum subnormal: old characteristic-2, native0 (45).
+  Negative fraction3: old-2, native-50, same normalized words (105).
+  Input1.0 and+infinity: old unchanged words, native `(0,1)` (29/31).
+  Signaling NaN0x7ff0000000000001: old return2, native `(0,-51)` (34).
+  normalize32 input1: old `(0,0)`, native `(0,-22)` (609);1.0f:
+  old `(0x3f800000,-1)`, native `(0,1)` (599).
+- Guest normalization model changes fpclassify/exponent-preservation to the
+  characteristic/fraction rule across715 exact captured tuples (26-305,
+  312-591,598-752). Uncaptured seeded tuples remain model checks only.
+- Directed-overflow guest expectation: old+infinity, native max finite
+  0x7fefffffffffffff/MXCSR7f88 for flags1/result7/cw7f80 (915/1081).
+  That exact tuple is now the host regression too. The original host assertion
+  instead used flags0x11/cw0xffc0/before0x1f82, for which no exact artifact
+  line exists; its old expected infinity/MXCSRffea is preserved verbatim as
+  an unverified comment and NEXT_old_host_cw observes it. No native value is
+  invented for this absent tuple.
+- Four other absent host normalization assertions are likewise retained
+  verbatim as unverified comments, with captured-neighbor coverage and exact
+  next_norm inputs:64-bit0x000c000000000000 and0x7ff8000000000001;
+  32-bit0x00600000 and0x80000005. Their old expected values are not corrected
+  by inference; the additional-unverified ledger preserves each claim.
+- The236-call replay exposed six further Windows-disproved result+zero
+  overflow rows: old+infinity, native negative infinity with default cw1f80
+  (768/769/771 and962-964). Correct only these inputs; other zero/rounding
+  combinations remain unverified and have NEXT_zero_overflow observations.
+- Combined raises/code/state and every112-byte record are pinned by the
+  exact236-call/40-record fixtures. Native flag0x80 is preserved via a bounded
+  EXCEPTION_RECORD passed to the existing ntdll RtlRaiseException export;
+  no new export/syscall or broader RaiseException contract is introduced.
+  Precision0, zero Operand2, observed Cause/Enable/Status and case116's zero
+  Result.Value replace the candidate expectations (857-948,1038-1114).
+  Dispatch overrides are restricted to captured combined flag/mask tuples;
+  all other mask combinations keep the prior candidate and remain unverified.
+
+D188 oracle disposition: math_except1 retains150 original Wine-agreeing lines,
+byte-identical and in order.56 contradicting lines are retired: App errno/
+callback rows, raised/continued flag0 rows, and three OS+zero-overflow rows.
+No recapture or hand-written replacement golden. math_except1_windows stays
+oracle=no (D49) and asserts236 literal native calls including statusfp,
+both errno cells, callback fields, flag0x80 and40 full records. The existing
+case is preserved. The actionable NLS fixes also retire exactly two old Wine
+lines (time pictures/no-seconds picture, native probe_nls806/815); every other
+k32_nls_basics21 golden byte remains. The existing task21_native_windows D49
+case replays all232 fixed-time observations, plus126 public wrapping controls
+and six insert-overflow guard/terminator checks. Case files record the reason.
+
+D188 findings disposition:1110 actionable rows closed, including176 of211
+former observe-more rows;35 original rows remain unverified. Exact closed IDs,
+changed files, passing tests and source lines are in
+`target/m8b/task21/windows-findings/findings-closed.tsv`; every original open
+ID has exactly one disposition between that file and
+`target/m8b/task21/fix-all/findings-still-open.tsv`. The original7697-row
+findings.tsv and211-row open snapshot remain unchanged. Closed IDs grouped:
+MATH916; MSG111; NLS81; SEH1; PROBE-1 warning1 (counts are rows, never APIs). The remaining35
+are four Ex-context ABI rows, four absent D185 pairs, twelve reading-layout,
+nine additional-locale, two binary font-data and four live-clock rows.
+Sixteen additional unverified input/contracts (including fullwidth B/b,
+uncaptured legacy assertions, masks/ops/mutations/builds and the never-called
+resource APIs) have explicit observations in additional-unverified.tsv.
+
+D188 probe preparation: all four sources retain their original observations
+and append named NEXT groups. Ex receives writable candidate contexts and
+resource calls use a generated PE DLL with strings/messages and guarded
+output cells. Math adds32x64 flag/mask combinations for both exports, ops,
+callback and record mutation, zero rounding and absent normalization/cw inputs.
+SEH adds repeated direct and actual privileged faults, always unwinding the
+faulting instruction after observing the filter's return. NLS adds five D185
+pairs, raw quoted/marker sweeps, partial reading-layout/locales/font queries
+and clock brackets. All four cross-build with the prescribed freestanding
+command and additionally Wall/Wextra/Werror; objdump shows KERNEL32 plus the
+pre-existing ntdll SEH helper only. No new file/workflow step or timeout change.
+MSVC and Windows rerun remain unavailable; no new Windows behavior is claimed.
+
+D188 validation: workspace and no-fail-fast tests exit0; CI without
+math-reference exits0; all11 named focused cases and k32_more exit0. All
+required formatting/clippy/guest/structural/coverage checks have full logs in
+fix-all. API status tokens match HEAD exactly; no promotion. Math-reference's
+final result/timing/baseline comparison is recorded in the completion addendum
+below, never inferred from a still-running log. Analytic/reference source
+hashes match ad8876b for37 files. The read-only primary .git required a local
+shared bare metadata copy for the exact detached baseline; it changes no
+primary branch/ref/index. Thresholds and analytic implementation are unchanged.
+
+
+D188 release-only correction (user instruction, 2026-11-05): the earlier
+throughput and profiling diagnostics used debug builds; their timing numbers
+are excluded from performance evidence. The two earlier debug math-reference
+runs were stopped by the user at about 20:17 UTC with no result. Their
+termination code101 is not a test failure. No further debug math-reference
+run is authorized. The working-tree and exact ad8876b baseline acceptance
+runs use --release and identical7200s bounds, sequentially without other
+heavy builds. Their start/end UTC, exit codes and durations are recorded in
+the completion addendum. The test covers152 units of at least200000 tuples
+plus boundary grids, twice evaluating the DUT and streaming certified
+references; a quiet log alone does not establish a hang.
