@@ -48,7 +48,9 @@ pub mod field {
     pub const THREAD_HANDLE: u64 = 488;
     /// The `tm` that `gmtime`, `localtime` and `mktime` share (D178).
     pub const TM: u64 = 496;
-    pub const SIZE: u64 = 536;
+    pub const ASCTIME: u64 = 536;
+    pub const WASCTIME: u64 = 568;
+    pub const SIZE: u64 = 624;
 }
 
 /// `FLS_OUT_OF_INDEXES`.

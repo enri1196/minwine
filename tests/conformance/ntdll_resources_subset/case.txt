@@ -1,0 +1,5 @@
+# D181: undocumented Ldr ABI/errors and malformed resource choices are
+# unverified on Windows. Explicit bounded subset; no invented Wine difference.
+exe = ntdll_resources_subset.exe
+since = M8
+oracle = no

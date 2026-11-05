@@ -1,0 +1,6 @@
+# D181 self-check of documented/explicit UCRT subset; Wine setup unavailable.
+# Includes independent allocation data, both CRT environment views, enforced
+# stream limit and per-thread calendar buffers. No native observation claimed.
+exe = crt_task21.exe
+since = M8
+oracle = no

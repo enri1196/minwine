@@ -716,3 +716,18 @@ _mktime64
 _mkgmtime64
 _difftime64
 strftime
+    _aligned_malloc
+    _aligned_free
+    _aligned_msize
+    _aligned_realloc
+    _aligned_recalloc
+    _aligned_offset_malloc
+    _aligned_offset_realloc
+    _aligned_offset_recalloc
+    _putenv
+    _getmaxstdio
+    _setmaxstdio
+    asctime
+    asctime_s
+    _wasctime
+    _wasctime_s

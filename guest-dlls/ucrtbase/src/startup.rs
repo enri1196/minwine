@@ -698,3 +698,100 @@ pub extern "C" fn _crt_at_quick_exit(f: u64) -> i32 {
 pub extern "C" fn _register_thread_local_exe_atexit_callback(cb: u64) {
     TLS_EXIT_CALLBACK.store(cb, Ordering::Release);
 }
+
+/// Build an updated pointer table without publishing until both encodings are
+/// ready. Unchanged strings retain their allocation; replaced strings are freed
+/// only after publication. getenv/putenv require caller synchronization (Learn).
+fn update_environment(old: u64, text: u64, name_len: usize, wide: bool) -> Option<(u64, u64)> {
+    let unit = if wide { 2 } else { 1 };
+    let len = if wide { ptr::wcslen(text) } else { ptr::strlen(text) };
+    let found = find(old, text, name_len, unit);
+    let replaced = if found == 0 { 0 } else { found - unit * (name_len as u64 + 1) };
+    let remove = len == name_len + 1;
+    let mut count = 0;
+    while old != 0 && ptr::read_u64(old + 8 * count) != 0 {
+        count += 1;
+    }
+    let table = heap::alloc(8 * (count + 2), true);
+    if table == 0 {
+        return None;
+    }
+    let copy = if remove {
+        0
+    } else {
+        let p = heap::alloc(unit * (len as u64 + 1), false);
+        if p == 0 {
+            heap::release(table);
+            return None;
+        }
+        ptr::copy(p, text, unit * (len as u64 + 1));
+        p
+    };
+    let mut at = 0;
+    for i in 0..count {
+        let s = ptr::read_u64(old + 8 * i);
+        if s == replaced {
+            continue;
+        }
+        ptr::write_u64(table + 8 * at, s);
+        at += 1;
+    }
+    if copy != 0 {
+        ptr::write_u64(table + 8 * at, copy);
+    }
+    Some((table, copy))
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn _putenv(text: u64) -> i32 {
+    if text == 0 {
+        return invalid::fail(-1);
+    }
+    let len = ptr::strlen(text);
+    let Some(name_len) = (0..len).find(|i| ptr::read_u8(text + *i as u64) == b'=') else {
+        return invalid::fail(-1);
+    };
+    if name_len == 0 {
+        return invalid::fail(-1);
+    }
+    if initialize_environment(false) != 0 {
+        return -1;
+    }
+    let old = ENVIRON.load(Ordering::Acquire);
+    let wide_old = WENVIRON.load(Ordering::Acquire);
+    let Some((table, copy)) = update_environment(old, text, name_len, false) else {
+        return -1;
+    };
+    let mut wide_new = None;
+    if wide_old != 0 {
+        let need = crate::imports::MultiByteToWideChar(0, 0, text, -1, 0, 0);
+        let w = if need > 0 { heap::alloc(2 * need as u64, false) } else { 0 };
+        if w == 0 {
+            heap::release(copy);
+            heap::release(table);
+            return -1;
+        }
+        crate::imports::MultiByteToWideChar(0, 0, text, -1, w, need);
+        let wlen = ptr::wcslen(w);
+        let sep = (0..wlen).find(|i| ptr::read_u16(w + 2 * *i as u64) == 61).unwrap_or(wlen);
+        wide_new = update_environment(wide_old, w, sep, true);
+        let replaced = find(wide_old, w, sep, 2);
+        let replaced = if replaced == 0 { 0 } else { replaced - 2 * (sep as u64 + 1) };
+        heap::release(w);
+        if let Some((t, _)) = wide_new {
+            WENVIRON.store(t, Ordering::Release);
+            heap::release(replaced);
+            heap::release(wide_old);
+        } else {
+            heap::release(copy);
+            heap::release(table);
+            return -1;
+        }
+    }
+    let replaced = find(old, text, name_len, 1);
+    let replaced = if replaced == 0 { 0 } else { replaced - (name_len as u64 + 1) };
+    ENVIRON.store(table, Ordering::Release);
+    heap::release(replaced);
+    heap::release(old);
+    let _ = wide_new;
+    0
+}

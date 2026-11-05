@@ -393,3 +393,46 @@ fn ftime(buf: u64, size: u64, format: u64, tm: u64) -> u64 {
 pub extern "C" fn strftime(buf: u64, size: u64, format: u64, tm: u64) -> u64 {
     ftime(buf, size, format, tm)
 }
+
+fn asctime_buffer(out: u64, cap: u64, src: u64, wide: bool) -> i32 {
+    let unit = if wide { 2 } else { 1 };
+    if out != 0 && cap != 0 {
+        if wide {
+            ptr::write_u16(out, 0);
+        } else {
+            ptr::write_u8(out, 0);
+        }
+    }
+    if out == 0 || cap < 26 || src == 0 {
+        return invalid::fail(EINVAL);
+    }
+    let Some(text) = calendar::asctime(&read_tm(src)) else {
+        return invalid::fail(EINVAL);
+    };
+    for (i, &c) in text.iter().enumerate() {
+        if wide {
+            ptr::write_u16(out + unit * i as u64, c as u16);
+        } else {
+            ptr::write_u8(out + i as u64, c);
+        }
+    }
+    0
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn asctime_s(out: u64, cap: u64, src: u64) -> i32 {
+    asctime_buffer(out, cap, src, false)
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn _wasctime_s(out: u64, cap: u64, src: u64) -> i32 {
+    asctime_buffer(out, cap, src, true)
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn asctime(src: u64) -> u64 {
+    let out = errno::ptd() + field::ASCTIME;
+    if asctime_buffer(out, 26, src, false) != 0 { 0 } else { out }
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn _wasctime(src: u64) -> u64 {
+    let out = errno::ptd() + field::WASCTIME;
+    if asctime_buffer(out, 26, src, true) != 0 { 0 } else { out }
+}

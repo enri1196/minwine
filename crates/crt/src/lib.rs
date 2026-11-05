@@ -21,6 +21,7 @@
 
 #![no_std]
 
+pub mod aligned;
 pub mod argv;
 pub mod calendar;
 pub mod cxxeh;

@@ -470,3 +470,9 @@ sqrt
     abs
     labs
     _fltused DATA
+    LdrAccessResource
+    LdrEnumResources
+    LdrFindResourceDirectory_U
+    LdrFindResourceEx_U
+    LdrFindResource_U
+    RtlFindMessage

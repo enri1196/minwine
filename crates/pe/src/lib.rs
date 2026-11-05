@@ -25,6 +25,7 @@ use goblin::pe::section_table::{IMAGE_SCN_MEM_EXECUTE, IMAGE_SCN_MEM_READ, IMAGE
 mod exports;
 mod imports;
 mod reloc;
+pub mod resource_file;
 mod tls;
 
 pub use exports::{ExportTarget, Exports, Forwarder, exports};

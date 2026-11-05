@@ -43,6 +43,7 @@ pub mod path;
 pub mod pool;
 pub mod process;
 mod ptr;
+pub mod resource;
 pub mod slist;
 pub mod strings;
 pub mod stubs;

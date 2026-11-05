@@ -1,0 +1,5 @@
+# D181 MESSAGE_RESOURCE_ENTRY layout with explicit, native-unverified
+# RtlFindMessage signature/lookup/error choices. No Wine difference claimed.
+exe = ntdll_message_subset.exe
+since = M8
+oracle = no

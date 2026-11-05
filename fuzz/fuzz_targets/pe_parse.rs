@@ -10,6 +10,7 @@ use libfuzzer_sys::fuzz_target;
 const MAX_FUZZ_IMAGE: u32 = 16 << 20;
 
 fuzz_target!(|data: &[u8]| {
+    let _ = pe::resource_file::version(data);
     let Ok(image) = pe::parse(data) else { return };
     let _ = pe::describe(&image);
     if image.size_of_image > MAX_FUZZ_IMAGE {

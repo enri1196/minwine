@@ -37,6 +37,10 @@ macro_rules! ntdll {
 }
 
 ntdll! {
+    fn LdrAccessResource(base: u64, entry: u64, data: u64, size: u64) -> u32;
+    fn LdrFindResource_U(base: u64, info: u64, level: u32, out: u64) -> u32;
+    fn LdrEnumResources(base: u64, info: u64, level: u32, count: u64, out: u64) -> u32;
+
     fn NtTerminateProcess(process: u64, status: u32) -> u32;
     fn NtClose(handle: u64) -> u32;
     fn NtCreateFile(handle: u64, access: u32, oa: u64, iosb: u64, alloc: u64, attrs: u32, share: u32, disposition: u32, options: u32, ea: u64, ea_len: u32) -> u32;

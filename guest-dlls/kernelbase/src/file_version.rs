@@ -1,0 +1,198 @@
+//! Version-file APIs (D181): raw PE reads, never load/execute the target.
+use crate::base::{self, Block, Wide, err};
+use crate::{file, process};
+use guest_common::ptr::{self, addr_of, read_u16, read_u32, write_u16, write_u32};
+#[path = "../../../crates/pe/src/resource_file.rs"]
+mod resource_file;
+
+fn bytes(name: u64, flags: u32) -> Option<(Block, u32)> {
+    if name == 0 || read_u16(name) == 0 || flags & !7 != 0 {
+        base::set_error(err::INVALID_PARAMETER);
+        return None;
+    }
+    let h = file::CreateFileW(name, 0x80000000, 7, 0, 3, 0, 0);
+    if h == u64::MAX {
+        return None;
+    }
+    let result = (|| {
+        let mut len = 0u64;
+        if file::GetFileSizeEx(h, addr_of(&mut len)) == 0 {
+            return None;
+        }
+        // An explicit implementation limit, not a Windows file-size limit.
+        if len > 256 * 1024 * 1024 {
+            base::set_error(err::NOT_ENOUGH_MEMORY);
+            return None;
+        }
+        let Some(b) = Block::new(len) else {
+            base::set_error(err::NOT_ENOUGH_MEMORY);
+            return None;
+        };
+        let mut read = 0u32;
+        if file::ReadFile(h, b.0, len as u32, addr_of(&mut read), 0) == 0 {
+            return None;
+        }
+        if read as u64 != len {
+            base::set_error(38);
+            return None;
+        }
+        Some((b, read))
+    })();
+    let e = ptr::last_error();
+    process::CloseHandle(h);
+    base::set_error(e);
+    result
+}
+fn version(name: u64, flags: u32) -> Option<(Block, u32)> {
+    let (file, len) = bytes(name, flags)?;
+    let v = match resource_file::version(ptr::bytes(file.0, len as usize)) {
+        Ok(v) => v,
+        Err(e) => {
+            base::set_error(match e {
+                resource_file::PeError::MissingResource => 1812,
+                resource_file::PeError::MissingVersion => 1814,
+                _ => 13,
+            });
+            return None;
+        }
+    };
+    let Some(out) = Block::new(v.len() as u64) else {
+        base::set_error(err::NOT_ENOUGH_MEMORY);
+        return None;
+    };
+    ptr::copy(out.0, v.as_ptr() as u64, v.len() as u64);
+    Some((out, v.len() as u32))
+}
+#[unsafe(no_mangle)]
+pub extern "system" fn GetFileVersionInfoSizeExW(flags: u32, name: u64, handle: u64) -> u32 {
+    if handle != 0 {
+        write_u32(handle, 0);
+    }
+    version(name, flags).map_or(0, |(_, len)| len)
+}
+#[unsafe(no_mangle)]
+pub extern "system" fn GetFileVersionInfoSizeW(name: u64, handle: u64) -> u32 {
+    GetFileVersionInfoSizeExW(2, name, handle)
+}
+#[unsafe(no_mangle)]
+pub extern "system" fn GetFileVersionInfoExW(flags: u32, name: u64, _handle: u32, len: u32, out: u64) -> u32 {
+    if out == 0 || len == 0 {
+        return base::fail(err::INVALID_PARAMETER);
+    }
+    let Some((data, n)) = version(name, flags) else {
+        return 0;
+    };
+    ptr::copy(out, data.0, len.min(n) as u64);
+    1
+}
+#[unsafe(no_mangle)]
+pub extern "system" fn GetFileVersionInfoW(name: u64, handle: u32, len: u32, out: u64) -> u32 {
+    GetFileVersionInfoExW(2, name, handle, len, out)
+}
+#[unsafe(no_mangle)]
+pub extern "system" fn GetFileVersionInfoSizeExA(flags: u32, name: u64, handle: u64) -> u32 {
+    if name == 0 {
+        return GetFileVersionInfoSizeExW(flags, 0, handle);
+    }
+    let Some(w) = Wide::from_ansi(name) else {
+        return base::fail(err::NOT_ENOUGH_MEMORY);
+    };
+    GetFileVersionInfoSizeExW(flags, w.ptr(), handle)
+}
+#[unsafe(no_mangle)]
+pub extern "system" fn GetFileVersionInfoSizeA(name: u64, handle: u64) -> u32 {
+    GetFileVersionInfoSizeExA(2, name, handle)
+}
+#[unsafe(no_mangle)]
+pub extern "system" fn GetFileVersionInfoExA(flags: u32, name: u64, handle: u32, len: u32, out: u64) -> u32 {
+    if name == 0 {
+        return GetFileVersionInfoExW(flags, 0, handle, len, out);
+    }
+    let Some(w) = Wide::from_ansi(name) else {
+        return base::fail(err::NOT_ENOUGH_MEMORY);
+    };
+    GetFileVersionInfoExW(flags, w.ptr(), handle, len, out)
+}
+#[unsafe(no_mangle)]
+pub extern "system" fn GetFileVersionInfoA(name: u64, handle: u32, len: u32, out: u64) -> u32 {
+    GetFileVersionInfoExA(2, name, handle, len, out)
+}
+
+// Private app-file placement only. Shared-system policy and in-use detection
+// are still unsupported; the public status is partial, never a success stub.
+fn copy_path(source: u64, out: u64, cap: u32, ansi: bool) -> u32 {
+    let n = ptr::wcslen(source) as u32;
+    if cap > 0 && out != 0 {
+        if ansi {
+            base::to_ansi(source, n.min(cap - 1) as usize, out, cap as usize);
+        } else {
+            for i in 0..n.min(cap - 1) {
+                write_u16(out + 2 * i as u64, read_u16(source + 2 * i as u64));
+            }
+            write_u16(out + 2 * n.min(cap - 1) as u64, 0);
+        }
+    }
+    n + 1
+}
+#[allow(clippy::too_many_arguments)]
+fn find_file(flags: u32, name: u64, app: u64, cur: u64, cur_len: u64, dest: u64, dest_len: u64, ansi: bool) -> u32 {
+    if flags != 0 || name == 0 || app == 0 || cur_len == 0 || dest_len == 0 {
+        base::set_error(if flags != 0 { err::CALL_NOT_IMPLEMENTED } else { err::INVALID_PARAMETER });
+        return 4;
+    }
+    let n = ptr::wcslen(app);
+    let m = ptr::wcslen(name);
+    let Some(path) = Block::new(2 * (n + m + 2) as u64) else {
+        base::set_error(err::NOT_ENOUGH_MEMORY);
+        return 4;
+    };
+    ptr::copy(path.0, app, 2 * n as u64);
+    write_u16(path.0 + 2 * n as u64, 92);
+    ptr::copy(path.0 + 2 * (n + 1) as u64, name, 2 * (m + 1) as u64);
+    let exists = crate::fileops::GetFileAttributesW(path.0) != u32::MAX;
+    let empty = [0u16];
+    let cp = if exists { app } else { empty.as_ptr() as u64 };
+    let cc = read_u32(cur_len);
+    let dc = read_u32(dest_len);
+    let cn = copy_path(cp, cur, cc, ansi);
+    let dn = copy_path(app, dest, dc, ansi);
+    write_u32(cur_len, cn);
+    write_u32(dest_len, dn);
+    if cc < cn || dc < dn { 4 } else { 0 }
+}
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn VerFindFileW(
+    flags: u32,
+    name: u64,
+    _win: u64,
+    app: u64,
+    cur: u64,
+    cur_len: u64,
+    dest: u64,
+    dest_len: u64,
+) -> u32 {
+    find_file(flags, name, app, cur, cur_len, dest, dest_len, false)
+}
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn VerFindFileA(
+    flags: u32,
+    name: u64,
+    _win: u64,
+    app: u64,
+    cur: u64,
+    cur_len: u64,
+    dest: u64,
+    dest_len: u64,
+) -> u32 {
+    if name == 0 || app == 0 {
+        base::set_error(err::INVALID_PARAMETER);
+        return 4;
+    }
+    let (Some(n), Some(a)) = (Wide::from_ansi(name), Wide::from_ansi(app)) else {
+        base::set_error(err::NOT_ENOUGH_MEMORY);
+        return 4;
+    };
+    find_file(flags, n.ptr(), a.ptr(), cur, cur_len, dest, dest_len, true)
+}

@@ -2058,3 +2058,60 @@ msvcrt.dll _mktime64 tested tests=conformance:msvcrt_corpus19,crt::calendar
 msvcrt.dll strftime partial tests=conformance:msvcrt_corpus19,crt::calendar # D178: as ucrtbase strftime
 msvcrt.dll _tzset partial tests=conformance:msvcrt_corpus19,crt::calendar # D178: TZ (US rules) or the OS zone
 msvcrt.dll _timezone tested tests=conformance:msvcrt_corpus19
+
+# D181 resource checkpoint: loaded PE32+ only; Windows Ldr details unverified.
+ntdll.dll LdrAccessResource partial tests=conformance:ntdll_resources_subset # D181: loaded images; no data-file/MUI; undocumented Ldr ABI/errors/full language fallback unverified
+ntdll.dll LdrEnumResources partial tests=conformance:ntdll_resources_subset # D181: loaded images; no data-file/MUI; undocumented Ldr ABI/errors/full language fallback unverified
+ntdll.dll LdrFindResourceDirectory_U partial tests=conformance:ntdll_resources_subset # D181: loaded images; no data-file/MUI; undocumented Ldr ABI/errors/full language fallback unverified
+ntdll.dll LdrFindResourceEx_U partial tests=conformance:ntdll_resources_subset # D181: loaded images; no data-file/MUI; undocumented Ldr ABI/errors/full language fallback unverified
+ntdll.dll LdrFindResource_U partial tests=conformance:ntdll_resources_subset # D181: loaded images; no data-file/MUI; undocumented Ldr ABI/errors/full language fallback unverified
+kernelbase.dll FindResourceA partial tests=conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181: common assertions passed directly; k32_resources golden blocked by Wine socket permission; no data-file/MUI/full language fallback
+kernelbase.dll FindResourceW partial tests=conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181: common assertions passed directly; k32_resources golden blocked by Wine socket permission; no data-file/MUI/full language fallback
+kernelbase.dll FindResourceExA partial tests=conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181: common assertions passed directly; k32_resources golden blocked by Wine socket permission; no data-file/MUI/full language fallback
+kernelbase.dll FindResourceExW partial tests=conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181: common assertions passed directly; k32_resources golden blocked by Wine socket permission; no data-file/MUI/full language fallback
+kernelbase.dll LoadResource partial tests=conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181: common assertions passed directly; k32_resources golden blocked by Wine socket permission; no data-file/MUI/full language fallback
+kernelbase.dll LockResource tested tests=conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181: documented image-data pointer / obsolete FALSE no-op contract; no Windows execution claimed
+kernelbase.dll SizeofResource partial tests=conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181: common assertions passed directly; k32_resources golden blocked by Wine socket permission; no data-file/MUI/full language fallback
+kernelbase.dll FreeResource tested tests=conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181: documented image-data pointer / obsolete FALSE no-op contract; no Windows execution claimed
+kernelbase.dll EnumResourceTypesA partial tests=conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181: common assertions passed directly; k32_resources golden blocked by Wine socket permission; no data-file/MUI/full language fallback
+kernelbase.dll EnumResourceTypesW partial tests=conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181: common assertions passed directly; k32_resources golden blocked by Wine socket permission; no data-file/MUI/full language fallback
+kernelbase.dll EnumResourceTypesExA partial tests=conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181: common assertions passed directly; k32_resources golden blocked by Wine socket permission; no data-file/MUI/full language fallback
+kernelbase.dll EnumResourceTypesExW partial tests=conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181: common assertions passed directly; k32_resources golden blocked by Wine socket permission; no data-file/MUI/full language fallback
+kernelbase.dll EnumResourceNamesA partial tests=conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181: common assertions passed directly; k32_resources golden blocked by Wine socket permission; no data-file/MUI/full language fallback
+kernelbase.dll EnumResourceNamesW partial tests=conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181: common assertions passed directly; k32_resources golden blocked by Wine socket permission; no data-file/MUI/full language fallback
+kernelbase.dll EnumResourceNamesExA partial tests=conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181: common assertions passed directly; k32_resources golden blocked by Wine socket permission; no data-file/MUI/full language fallback
+kernelbase.dll EnumResourceNamesExW partial tests=conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181: common assertions passed directly; k32_resources golden blocked by Wine socket permission; no data-file/MUI/full language fallback
+kernelbase.dll EnumResourceLanguagesA partial tests=conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181: common assertions passed directly; k32_resources golden blocked by Wine socket permission; no data-file/MUI/full language fallback
+kernelbase.dll EnumResourceLanguagesW partial tests=conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181: common assertions passed directly; k32_resources golden blocked by Wine socket permission; no data-file/MUI/full language fallback
+kernelbase.dll EnumResourceLanguagesExA partial tests=conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181: common assertions passed directly; k32_resources golden blocked by Wine socket permission; no data-file/MUI/full language fallback
+kernelbase.dll EnumResourceLanguagesExW partial tests=conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181: common assertions passed directly; k32_resources golden blocked by Wine socket permission; no data-file/MUI/full language fallback
+
+# D181 version-file checkpoint, real fixture subset tests; no native Windows run.
+kernelbase.dll GetFileVersionInfoA partial tests=conformance:k32_file_version_subset,pe::resource_file::tests # D181: PE32+ RT_VERSION ID1; no MUI merge/loader search/ANSI query conversion; 256MiB file limit; failure details unverified
+kernelbase.dll GetFileVersionInfoW partial tests=conformance:k32_file_version_subset,pe::resource_file::tests # D181: PE32+ RT_VERSION ID1; no MUI merge/loader search/ANSI query conversion; 256MiB file limit; failure details unverified
+kernelbase.dll GetFileVersionInfoExA partial tests=conformance:k32_file_version_subset,pe::resource_file::tests # D181: PE32+ RT_VERSION ID1; no MUI merge/loader search/ANSI query conversion; 256MiB file limit; failure details unverified
+kernelbase.dll GetFileVersionInfoExW partial tests=conformance:k32_file_version_subset,pe::resource_file::tests # D181: PE32+ RT_VERSION ID1; no MUI merge/loader search/ANSI query conversion; 256MiB file limit; failure details unverified
+kernelbase.dll GetFileVersionInfoSizeA partial tests=conformance:k32_file_version_subset,pe::resource_file::tests # D181: PE32+ RT_VERSION ID1; no MUI merge/loader search/ANSI query conversion; 256MiB file limit; failure details unverified
+kernelbase.dll GetFileVersionInfoSizeW partial tests=conformance:k32_file_version_subset,pe::resource_file::tests # D181: PE32+ RT_VERSION ID1; no MUI merge/loader search/ANSI query conversion; 256MiB file limit; failure details unverified
+kernelbase.dll GetFileVersionInfoSizeExA partial tests=conformance:k32_file_version_subset,pe::resource_file::tests # D181: PE32+ RT_VERSION ID1; no MUI merge/loader search/ANSI query conversion; 256MiB file limit; failure details unverified
+kernelbase.dll GetFileVersionInfoSizeExW partial tests=conformance:k32_file_version_subset,pe::resource_file::tests # D181: PE32+ RT_VERSION ID1; no MUI merge/loader search/ANSI query conversion; 256MiB file limit; failure details unverified
+kernelbase.dll VerFindFileA partial tests=conformance:k32_file_version_subset # D181: private app-directory placement only; no shared-system/search/in-use detection; invalid-argument codes unverified
+kernelbase.dll VerFindFileW partial tests=conformance:k32_file_version_subset # D181: private app-directory placement only; no shared-system/search/in-use detection; invalid-argument codes unverified
+
+# D181 UCRT checkpoint: own state and original allocation metadata.
+ucrtbase.dll _aligned_malloc partial tests=conformance:crt_task21,crt::aligned::tests # D181: requested-size metadata; zero-size offset and mismatched-metadata/new-mode behavior not fully validated against Windows
+ucrtbase.dll _aligned_msize partial tests=conformance:crt_task21,crt::aligned::tests # D181: requested-size metadata; zero-size offset and mismatched-metadata/new-mode behavior not fully validated against Windows
+ucrtbase.dll _aligned_realloc partial tests=conformance:crt_task21,crt::aligned::tests # D181: requested-size metadata; zero-size offset and mismatched-metadata/new-mode behavior not fully validated against Windows
+ucrtbase.dll _aligned_recalloc partial tests=conformance:crt_task21,crt::aligned::tests # D181: requested-size metadata; zero-size offset and mismatched-metadata/new-mode behavior not fully validated against Windows
+ucrtbase.dll _aligned_offset_malloc partial tests=conformance:crt_task21,crt::aligned::tests # D181: requested-size metadata; zero-size offset and mismatched-metadata/new-mode behavior not fully validated against Windows
+ucrtbase.dll _aligned_offset_realloc partial tests=conformance:crt_task21,crt::aligned::tests # D181: requested-size metadata; zero-size offset and mismatched-metadata/new-mode behavior not fully validated against Windows
+ucrtbase.dll _aligned_offset_recalloc partial tests=conformance:crt_task21,crt::aligned::tests # D181: requested-size metadata; zero-size offset and mismatched-metadata/new-mode behavior not fully validated against Windows
+ucrtbase.dll _aligned_free tested tests=conformance:crt_task21 # D181 valid aligned blocks and NULL no-op preserve errno; misuse outside documented input contract
+ucrtbase.dll _putenv partial tests=conformance:crt_task21 # D181 UCRT narrow/wide table updates; initial-environment snapshots and OS synchronization remain incomplete
+ucrtbase.dll _getmaxstdio tested tests=conformance:crt_task21 # D181 observes the real current stream-table limit
+ucrtbase.dll _setmaxstdio partial tests=conformance:crt_task21 # D181 enforces 20..512 slots; documented extension to 8192 still unavailable
+ucrtbase.dll asctime partial tests=conformance:crt_task21,crt::calendar::asctime_tests # D181 per-thread fixed English format; ctime shared-buffer lifecycle and exact Windows boundary validation remain incomplete
+ucrtbase.dll asctime_s partial tests=conformance:crt_task21,crt::calendar::asctime_tests # D181 per-thread fixed English format; ctime shared-buffer lifecycle and exact Windows boundary validation remain incomplete
+ucrtbase.dll _wasctime partial tests=conformance:crt_task21,crt::calendar::asctime_tests # D181 per-thread fixed English format; ctime shared-buffer lifecycle and exact Windows boundary validation remain incomplete
+ucrtbase.dll _wasctime_s partial tests=conformance:crt_task21,crt::calendar::asctime_tests # D181 per-thread fixed English format; ctime shared-buffer lifecycle and exact Windows boundary validation remain incomplete
+ntdll.dll RtlFindMessage partial tests=conformance:ntdll_message_subset # D181: loaded-image name-1 table lookup; NT signature/missing-ID status/full language fallback unverified on Windows

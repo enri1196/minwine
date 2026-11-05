@@ -712,3 +712,58 @@ mod tests {
         assert_eq!(strftime(&mut small, b"%Y-", &t, &cx), Err(FtimeError::Full));
     }
 }
+
+/// Fixed English asctime representation, including LF and NUL. yday/isdst do
+/// not affect this representation. Reject invalid fields before indexing.
+pub fn asctime(tm: &Tm) -> Option<[u8; 26]> {
+    if !(0..=59).contains(&tm.sec)
+        || !(0..=59).contains(&tm.min)
+        || !(0..=23).contains(&tm.hour)
+        || !(1..=31).contains(&tm.mday)
+        || !(0..=11).contains(&tm.mon)
+        || !(0..=6).contains(&tm.wday)
+        || !(0..=8099).contains(&tm.year)
+    {
+        return None;
+    }
+    let mut b = *b"Sun Jan  1 00:00:00 1900\n\0";
+    b[..3].copy_from_slice(&b"SunMonTueWedThuFriSat"[3 * tm.wday as usize..3 * tm.wday as usize + 3]);
+    b[4..7].copy_from_slice(&b"JanFebMarAprMayJunJulAugSepOctNovDec"[3 * tm.mon as usize..3 * tm.mon as usize + 3]);
+    for (at, value) in [(8, tm.mday), (11, tm.hour), (14, tm.min), (17, tm.sec)] {
+        b[at] = b'0' + (value / 10) as u8;
+        b[at + 1] = b'0' + (value % 10) as u8;
+    }
+    if tm.mday < 10 {
+        b[8] = b' ';
+    }
+    let mut y = tm.year + 1900;
+    for at in (20..24).rev() {
+        b[at] = b'0' + (y % 10) as u8;
+        y /= 10;
+    }
+    Some(b)
+}
+#[cfg(test)]
+mod asctime_tests {
+    use super::*;
+    #[test]
+    fn fixed_representation_and_ignored_fields() {
+        let t = Tm::from_array([55, 3, 2, 2, 0, 80, 3, -1, -1]);
+        assert_eq!(asctime(&t), Some(*b"Wed Jan  2 02:03:55 1980\n\0"));
+        let mut t = t;
+        t.year = 8099;
+        t.mon = 11;
+        t.mday = 31;
+        t.wday = 6;
+        assert_eq!(asctime(&t), Some(*b"Sat Dec 31 02:03:55 9999\n\0"));
+    }
+    #[test]
+    fn invalid_fields_never_index_or_truncate() {
+        for (field, value) in [(0, -1), (0, 60), (1, 60), (2, 24), (3, 0), (3, 32), (4, 12), (5, -1), (5, 8100), (6, 7)]
+        {
+            let mut a = [0, 0, 0, 1, 0, 0, 0, 0, 0];
+            a[field] = value;
+            assert_eq!(asctime(&Tm::from_array(a)), None);
+        }
+    }
+}

@@ -21,6 +21,7 @@ use crate::lowio::{self, FDEV, O_BINARY};
 use crate::{heap, invalid};
 
 pub const MAX_STREAMS: usize = 512;
+static MAX_OPEN: AtomicU32 = AtomicU32::new(MAX_STREAMS as u32);
 const BUFSIZ: u32 = 4096;
 pub const EOF: i32 = -1;
 
@@ -411,7 +412,7 @@ pub fn flush_all() -> bool {
 fn allocate(fd: i32, flags: u32) -> Option<&'static Stream> {
     RtlEnterCriticalSection(TABLE_LOCK.as_ptr() as u64);
     let mut found = None;
-    for s in STREAMS.iter().skip(3) {
+    for s in STREAMS.iter().take(MAX_OPEN.load(R) as usize).skip(3) {
         let f = s.flags.load(Ordering::Acquire);
         if f & IN_USE == 0 {
             if s.ready.swap(1, R) == 0 {
@@ -1001,4 +1002,25 @@ pub extern "C" fn _set_printf_count_output(enable: i32) -> i32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn _get_printf_count_output() -> i32 {
     COUNT_OUTPUT.load(R)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn _getmaxstdio() -> i32 {
+    MAX_OPEN.load(R) as i32
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn _setmaxstdio(n: i32) -> i32 {
+    if !(20..=8192).contains(&n) {
+        invalid::parameter();
+        errno::set(EINVAL);
+        return -1;
+    }
+    if n > MAX_STREAMS as i32 {
+        errno::set(errno::ENOMEM);
+        return -1;
+    }
+    RtlEnterCriticalSection(TABLE_LOCK.as_ptr() as u64);
+    MAX_OPEN.store(n as u32, R);
+    RtlLeaveCriticalSection(TABLE_LOCK.as_ptr() as u64);
+    n
 }

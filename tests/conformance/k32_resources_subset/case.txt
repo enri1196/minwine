@@ -1,0 +1,6 @@
+# D181 explicit loaded-image subset self-check: assertions from Microsoft
+# resource docs and original fixture bytes. No Windows/Wine difference is
+# claimed. The independent oracle case k32_resources remains pending capture.
+exe = k32_resources.exe
+since = M8
+oracle = no

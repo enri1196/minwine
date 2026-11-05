@@ -102,3 +102,14 @@ cargo xtask api-status --corpus tests/corpus/bin --top 50
 - Add export dumps of `kernelbase.dll` and `msvcp140.dll` (see SOURCES.md).
 - Optionally diff the reference against a real 10.0.19045 export dump, to
   mark functions that don't exist in the target build.
+
+Task 21 phase 2 (D181) applies individually approved exact-name P1-P11 scope
+exceptions and restores the seven D122 msvcrt targets. The extra report class
+for genuinely retained missing APIs is still awaiting the user's choice;
+`api/status.txt` retains its existing vocabulary. Phase-1 classification notes
+remain frozen. A passing bounded subset case supports `partial`, not automatic
+promotion to `tested`; the new resource/version/UCRT comments name remaining
+behavior. Self-checking cases assert explicit documented/subset contracts; the
+independent k32_resources oracle case still lacks goldens because this session's
+Wine setup could not bind its server socket. That is an unavailable comparison,
+not a Windows observation or a waived milestone gate. IMPLEMENTED remains 7.

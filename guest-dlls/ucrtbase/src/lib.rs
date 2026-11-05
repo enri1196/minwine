@@ -21,6 +21,7 @@
 #![no_std]
 #![allow(non_snake_case)]
 
+pub mod aligned;
 pub mod convert;
 pub mod errno;
 pub mod exit;

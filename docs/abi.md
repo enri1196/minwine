@@ -740,3 +740,44 @@ D177 records the source and the bounded C/English-US conventions, including
 unverified exact Windows fields. `_time64` takes an optional pointer to a
 signed 64-bit seconds value; it does not expose an NT tick value or local time.
 No syscall number or gate layout changes.
+
+## Loaded-image resources and version files (M8b Task 21, D181)
+
+No syscall or gate layout changes. New ntdll exports are guest-local readers
+using the existing guest-pointer contract. The following undocumented NT
+signatures/layouts are implementation choices still requiring native Windows
+verification; the corresponding API statuses remain partial:
+
+- `LdrFindResource_U(base, info, level, out)` and
+  `LdrFindResourceDirectory_U(base, info, level, out)` return 32-bit NTSTATUS.
+  `info` is three x64 ULONG_PTR fields (type, name, language), using IDs or
+  terminated UTF-16 type/name pointers. Level is a 32-bit ULONG.
+- `LdrFindResourceEx_U(flags, base, info, level, out)` accepts flags zero in
+  this subset. Nonzero flags fail visibly with STATUS_NOT_SUPPORTED.
+- `LdrAccessResource(base, entry, data_out, size_out)` returns the image-backed
+  payload pointer and DWORD size through optional outputs.
+- `LdrEnumResources(base, info, level, count_inout, entries)` uses DWORD count
+  and 40-byte x64 records: ULONG_PTR type/name/language at 0/8/16, payload
+  pointer at 24, DWORD size/reserved at 32/36. Named record keys point to
+  counted PE UTF-16 strings; Win32 callbacks receive temporary terminated
+  strings instead. Insufficient capacity returns total required record count
+  and STATUS_INFO_LENGTH_MISMATCH, writing only the supplied capacity.
+- `RtlFindMessage(base, type, language, id, entry_out)` takes DWORD type,
+  language and message ID, and returns a pointer to MESSAGE_RESOURCE_ENTRY,
+  including WORD length/flags. The name-1 lookup and precise NT statuses
+  remain unverified Windows choices.
+
+The Win32 wrappers resolve NULL HMODULE to the main image; HRSRC identifies a
+resource data-entry record. LoadResource returns image data, LockResource
+returns that pointer and FreeResource is the documented obsolete FALSE no-op.
+Loaded PE32+ images are supported; data-file handles, MUI satellites and full
+Windows language fallback remain incomplete. Enumeration callback arguments
+use the standard Win64 convention with the caller's original type/name and
+LONG_PTR context. ANSI names use the existing ACP conversion.
+
+Kernelbase's version APIs read file bytes through normal NT-backed file I/O;
+they never execute the file. The bounded parser is shared from
+`crates/pe/src/resource_file.rs`. Returned buffers contain the root
+VS_VERSION_INFO block, with bounded truncation. MUI merging, full loader search
+and ANSI query conversion remain incomplete. VerFindFile supports private
+application-directory placement, not shared-system/in-use/search breadth.

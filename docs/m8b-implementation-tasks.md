@@ -3272,7 +3272,7 @@ exit 0; `conformance crt_corpus19` exit 0; default conformance exit as logged;
 api-status --strict exit 0; git diff --check exit 0. Task 20 is DONE. Math
 review remains with its owner, and no math behaviour changed.
 
-## Task 21 [TODO] — Reconcile every M8 API target before milestone advancement
+## Task 21 [PROGRESS] — Reconcile every M8 API target before milestone advancement
 
 **Dependencies:** Task 20. **Primary files:** `api/scope.txt`,
 `api/status.txt`, `docs/decisions.md`, `docs/api-coverage.md`.
@@ -3303,6 +3303,304 @@ compiled table directly.
 **Done when:** the disposition table has no unresolved M8 target; all retained
 APIs are honestly tested; moved scope has recorded approval; coverage checks
 pass while `IMPLEMENTED` still remains 7.
+
+Execution record — Task 21 phase 1 audit/proposal (2026-11-05)
+
+```text
+Execution record
+Agent/session: Codex gpt-6.1-sol (high), non-interactive exec
+Started: 2026-11-05; master c8a4f7265ea909d04dc85f163c729cf024d71200, clean worktree verified.
+Decision: phase 1 only; no new decision and no moves applied. D60/D99/D100,
+  D107/D114/D117/D123/D170/D177-D180 checked; D104-D106/D122 also checked
+  to preserve retained obligations. P1-P11 await individual user agreement.
+Waiver note: the user states Tasks 18 and 19 both had a waiver. Both stay
+  PROGRESS; this record does not waive their remaining work or advance M8.
+Changed files:
+- docs/m8b-implementation-tasks.md: only Task 21 title TODO -> PROGRESS and
+  this appended phase-1 execution record.
+- target/m8b/task21/: disposition.tsv, complete generator lists, test-reference
+  checks, exact proposed rules/simulation, report, scripts/harness, logs/hash inventory.
+- Required external monitoring only: scratchpad/task21/progress.md and report.md
+  at /tmp/claude-1000/-home-enrico-Projects-minwine/
+  19b5b30a-8d04-50f7-a0a6-9aa54a54b580/scratchpad/task21/.
+No API, guest/crate/test/math source, generated file, or IMPLEMENTED edit.
+Commands, exit codes, and decisive output:
+- `pwd && git status --short && git branch --show-current && git rev-parse HEAD`
+  exit 0: clean, master, c8a4f7265ea909d04dc85f163c729cf024d71200.
+- `timeout 120s cargo xtask api-status --list '*' --target M8` exit 0:
+  5557 reference rows, exact stdout saved (m8-list.stdout).
+- `timeout 120s cargo xtask api-status --strict` exit 0: api-status --strict: ok;
+  core tier 10703: 1520 tested, 540 implemented, 970 partial, 8 stub, 7665 missing.
+- `timeout 120s cargo xtask api-status --check` exit 0: api-status --check: ok;
+  STATUS.md is fresh. No --write.
+- `timeout 120s cargo xtask api-status --corpus tests/corpus/bin --top 200`
+  exit 0; import coverage only, not runtime conformance.
+- `timeout 120s cargo run --offline --manifest-path target/m8b/task21/harness/Cargo.toml`
+  exit 0 in generator-audit/generator-host-complete/generator-final logs. Final
+  5792 rows: reference 5557 + guest-host 115 + known contract-host missing 120.
+  Calls original generator target/status/parser methods; no guessed reimplementation.
+- `timeout 120s python3 tools/math/inventory.py` exit 0, read only:
+  D122 427 pairs: 63 tested, 353 partial, 11 missing. Seven msvcrt pairs
+  still target later and are listed in incoming-d122.tsv; none is dropped.
+- `timeout 120s python3 target/m8b/task21/check_evidence.py` exit 0:
+  79 test references; 74 existing, five invalid/stale/missing as detailed below.
+- `timeout 120s cargo test -p crt --lib argv::tests` exit 0: 3 passed.
+- `timeout 120s cargo xtask conformance crt_strings msvcrt_state msvcrt_stdio vcruntime140_mem`
+  exit 0: all four ok. No math test or full CI run.
+- `timeout 120s python3 target/m8b/task21/classify.py`: initial exit 1 (unhandled
+  P primitive contract), corrected reruns exit 0; later evidence-column edit
+  exit 1 (tuple lookup), corrected final rerun exit 0. Full exact attempt/exit
+  ledger in commands.jsonl; all errors are target-only helper failures.
+- `timeout 120s cargo run --offline --manifest-path target/m8b/task21/harness/Cargo.toml -- --simulate`
+  exit 0: 3809 target changes; original Model::target/util::glob; no scope write.
+- `timeout 120s python3 target/m8b/task21/validate.py` exit 0: 5792 unique rows,
+  generator agreement, 3809 intended/0 unintended simulated changes, all 1042
+  protected input files unchanged, IMPLEMENTED = 7, branch/HEAD unchanged.
+  After-record run also confirms exactly the Task 21 title/record changed.
+- `timeout 30s git diff --check` exit 0, no output (diff-check.stdout).
+  Full exact final validation commands/exits are also in commands.jsonl.
+Phase-1 counts (DLL/name exposure rows):
+  tested-now 483; partial-retained 927; implemented-retained 312;
+  stub-retained 153 [schema exception: actual status missing, zero exported stubs];
+  proposed-move 3809; corpus-required 108; total 5792.
+  All 4070 missing rows are explicitly accounted for; no status is promoted.
+  The requested classes have no literal missing-retained class. Every one of
+  the 153 provisional unfinished-retained rows has current_status=missing and
+  an explicit classification_note; user clarification remains open.
+Evidence issues: broker::tests::m4 and broker::tests::sections are obsolete
+  namespaces; conformance:math_polynomial is absent; crt::math::private_class
+  has no test body; tests=none is invalid evidence. Six tested stream-enumeration
+  exposures have stale broker refs but also the real m8b_selfcheck case.
+Proposed moves waiting for the user (exact names in disposition.tsv and scope-proposals.txt):
+  P1: Interactive console CRT extensions -> M9: 128 rows.
+  P2: CRT child-process and pipe launch entry points -> M9: 64 rows.
+  P3: Additional UCRT exports beyond the retained subset -> later: 2974 rows.
+  P4: Additional vcruntime ABI and diagnostic helpers -> later: 54 rows.
+  P5: Additional ntdll CRT/OEM/NLS exports -> later: 202 rows.
+  P6: Advanced resources, UI languages and shell paths -> M9: 119 rows.
+  P7: Additional kernel locale, calendar and collation breadth -> later: 238 rows.
+  P8: IDN and Unicode normalization extensions -> M11: 20 rows.
+  P9: NUMA/topology and affinity-update APIs caught by substrings -> M11: 8 rows.
+  P10: Packaged-app origin caught by Geo substring -> later: 1 rows.
+  P11: IA-64 misaligned-access helper -> wontfix: 1 rows.
+  Each has plan wording/rationale and affected corpus cases in report.md;
+  corpus static imports are explicitly distinguished from recorded calls.
+  All 22 broad M8 wildcard rules audited; exact earlier exceptions simulated.
+Evidence directory: target/m8b/task21/; required scratchpad report.md/progress.md.
+Remaining prerequisites:
+- Task 18 native Windows run: unverified NLS counts/errors/UCD agreement,
+  exact English-US lconv fields and ambiguous conversion behavior remain open;
+  the user cannot perform the Windows run yet. No Windows pass is claimed.
+- Task 19 open D104-D106 work: aligned heap/new-handler path, environment,
+  stream-table/scanf/secure-positional formatting, wildcard argv, exit and
+  invalid-parameter direct coverage, thread module lifetime/FLS evidence;
+  D179 APIs/choices still partial and need direct guest/native evidence.
+  D179 already approved 10 corpus needs= exclusions; old D178 failures and
+  its obsolete AddDllDirectory checkpoint are not asserted as current failures.
+- Phase-2 user agreement to each P1-P11 move, report-schema clarification,
+  recorded decision/any needed plan amendment, real retained API tests and
+  evidence-reference repairs. Apply existing D117 and D122 commitments in
+  phase 2, preserve math acceptance gates and IMPLEMENTED = 7.
+- Task 21 remains PROGRESS; this audit is not M8 completion.
+Deviations: target-only generator adapter needed for hosts without references;
+  missing-retained schema gap explicitly flagged; two target-only helper errors
+  corrected and retained in the ledger. No commit/push/branch/stash/PR.
+Finished: 2026-11-05T12:49:40.196539+00:00; phase-1 audit/proposal checkpoint only.
+```
+
+Execution record — Task 21 phase 2 scope application and implementation checkpoint (2026-11-05)
+
+```text
+Agent/session: Codex /root; assigned task21-phase2 scratchpad session
+  19b5b30a-8d04-50f7-a0a6-9aa54a54b580.
+Started: 2026-11-05T13:06:14.951916+00:00; master c8a4f7265ea909d04dc85f163c729cf024d71200.
+  Only the existing Task 21 phase-1 title/record was modified at start.
+Decision: D181, allocated after checking D180 was the last entry.
+Changed files:
+- api/STATUS.md
+- api/scope.txt
+- api/status.txt
+- crates/crt/src/aligned.rs
+- crates/crt/src/calendar.rs
+- crates/crt/src/lib.rs
+- crates/pe/src/lib.rs
+- crates/pe/src/resource_file.rs
+- crates/rtl/src/error.rs
+- docs/abi.md
+- docs/api-coverage.md
+- docs/decisions.md
+- docs/m8b-implementation-tasks.md
+- docs/plan.md
+- fuzz/fuzz_targets/pe_parse.rs
+- guest-dlls/kernel32/exports.def
+- guest-dlls/kernelbase/exports.def
+- guest-dlls/kernelbase/src/file_version.rs
+- guest-dlls/kernelbase/src/imports.rs
+- guest-dlls/kernelbase/src/lib.rs
+- guest-dlls/kernelbase/src/resource.rs
+- guest-dlls/ntdll/exports.def
+- guest-dlls/ntdll/src/lib.rs
+- guest-dlls/ntdll/src/resource.rs
+- guest-dlls/ucrtbase/exports.def
+- guest-dlls/ucrtbase/src/aligned.rs
+- guest-dlls/ucrtbase/src/errno.rs
+- guest-dlls/ucrtbase/src/lib.rs
+- guest-dlls/ucrtbase/src/startup.rs
+- guest-dlls/ucrtbase/src/stdio.rs
+- guest-dlls/ucrtbase/src/time.rs
+- tests/conformance/crt_task21/case.txt
+- tests/conformance/k32_file_version_subset/case.txt
+- tests/conformance/k32_resources/case.txt
+- tests/conformance/k32_resources_subset/case.txt
+- tests/conformance/ntdll_message_subset/case.txt
+- tests/conformance/ntdll_resources_subset/case.txt
+- tests/fixtures/task21/README.md
+- tests/fixtures/task21/resource_fixture.h
+- tests/guest-progs/crt_task21.c
+- tests/guest-progs/k32_file_version_subset.c
+- tests/guest-progs/k32_resources.c
+- tests/guest-progs/ntdll_message_subset.c
+- tests/guest-progs/ntdll_resources_subset.c
+Commands, exit codes, and decisive output:
+  Full command ledger/raw output: target/m8b/task21/phase2/commands.jsonl and
+  <label>.stdout/.stderr. All runner commands also append UTC START/FINISH to
+  the assigned scratchpad progress.md. PE fuzz commands execute from fuzz/; other commands from the repository root.
+  Representative required/focused checks:
+- timeout 120s cargo run --offline --manifest-path target/m8b/task21/phase2/harness/Cargo.toml
+  exit 0 (scope-verification).
+- timeout 180s cargo xtask oracle k32_resources
+  exit 1 (resources-oracle).
+- timeout 30s env -u DISPLAY -u WAYLAND_DISPLAY WINEPREFIX=/home/enrico/Projects/minwine/target/oracle/prefix WINEDEBUG=-all wine wineboot -i
+  exit 1 (wine-setup-diagnostic).
+- timeout 180s cargo xtask conformance k32_resources
+  exit 1 (resources-common-case).
+- timeout 60s target/debug/minwine run --prefix /home/enrico/Projects/minwine/target/m8b/task21/phase2/common-prefix --system32 /home/enrico/Projects/minwine/target/guest/system32 --work-dir /home/enrico/Projects/minwine/target/m8b/task21/phase2/common-work /home/enrico/Projects/minwine/target/guest-progs/k32_resources.exe
+  exit 0 (resources-common-direct).
+- timeout 120s cargo test -p pe resource_file::tests
+  exit 0 (version-parser-tests).
+- timeout 120s cargo test -p crt aligned::tests
+  exit 0 (crt-aligned-tests).
+- timeout 120s cargo test -p crt calendar::asctime_tests
+  exit 0 (crt-asctime-tests).
+- timeout 300s cargo xtask conformance k32_resources_subset ntdll_resources_subset k32_file_version_subset crt_task21 ntdll_message_subset
+  exit 0 (validate-new-cases).
+- timeout 600s cargo xtask guest-dlls
+  exit 0 (validate-guest-dlls).
+- timeout 120s cargo xtask check-guest-binaries
+  exit 0 (validate-guest-binaries).
+- timeout 600s cargo xtask guest-progs
+  exit 0 (validate-guest-progs).
+- timeout 1800s cargo xtask conformance
+  exit 0 (validate-conformance).
+- timeout 300s cargo xtask conformance crt_hello crt_selfcheck crt_strings
+  exit 0 (validate-crt-regression).
+- timeout 1800s cargo xtask ci --without-math-reference
+  exit 0 (validate-ci).
+- timeout 120s cargo fmt --all -- --check
+  exit 0 (validation-host-fmt).
+- timeout 120s cargo fmt --manifest-path guest-dlls/Cargo.toml --all -- --check
+  exit 0 (validation-guest-fmt).
+- timeout 180s cargo clippy --manifest-path guest-dlls/Cargo.toml --target x86_64-unknown-linux-gnu -- -D warnings
+  exit 0 (validate-guest-clippy).
+- timeout 120s cargo run --offline --manifest-path target/m8b/task21/phase2/harness/Cargo.toml
+  exit 0 (retained-final-generator).
+- timeout 120s cargo xtask api-status --write
+  exit 0 (validate-api-write).
+- timeout 120s cargo xtask api-status --strict
+  exit 0 (validate-api-strict).
+- timeout 30s git diff --check
+  exit 0 (validate-diff).
+- timeout 120s python3 target/m8b/task21/phase2/check_phase2.py
+  exit 0 (validate-phase2-evidence).
+- timeout 660s cargo fuzz run --debug-assertions pe_parse -- -max_total_time=600
+  exit 1 (version-fuzz).
+- timeout 60s env ASAN_OPTIONS=detect_leaks=0 cargo fuzz run --debug-assertions pe_parse artifacts/pe_parse/crash-da39a3ee5e6b4b0d3255bfef95601890afd80709 -- -runs=1
+  exit 0 (version-fuzz-empty-replay).
+- timeout 660s env ASAN_OPTIONS=detect_leaks=0 cargo fuzz run --debug-assertions pe_parse -- -max_total_time=600
+  exit 0 (version-fuzz-no-leaks).
+- timeout 600s cargo xtask guest-dlls
+  exit 0 (final-stream-build).
+- timeout 600s cargo xtask guest-progs
+  exit 0 (final-stream-fixtures).
+- timeout 300s cargo xtask conformance crt_task21 crt_hello crt_selfcheck crt_strings
+  exit 0 (final-stream-regression).
+- timeout 1800s cargo xtask ci --without-math-reference
+  exit 0 (final-ci).
+- timeout 120s cargo fmt --manifest-path guest-dlls/Cargo.toml --all -- --check
+  exit 0 (final-guest-format).
+- timeout 120s cargo xtask check-guest-binaries
+  exit 0 (final-guest-binaries).
+- timeout 1800s cargo xtask conformance
+  exit 0 (final-conformance).
+- Generator: 3,809 approved P1-P11 exposure changes, seven D122 restorations,
+  six D117 corrections, zero unrelated target changes. P counts/destinations
+  are in D181; no other move was applied. Seven new kernelbase exposures make
+  the complete post-change M8 universe 1,997 rows.
+- guest-dlls copied 8 DLLs; check-guest-binaries: ok; guest-progs exit 0.
+- crt_task21, k32_file_version_subset, k32_resources_subset,
+  ntdll_message_subset, ntdll_resources_subset: ok, run explicitly at M8.
+- Default conformance exit 0 covers applicable M2-M7 cases; M8 skips are not
+  passes. crt_hello/crt_selfcheck/crt_strings each ok.
+- ci --without-math-reference exit 0; check-lints/check-guest-unsafe/
+  check-nt-layer-deps/apiset-table/strict all ok. No math-reference run claimed.
+- api-status --strict: ok; core tier 10703 exports: 1528 tested,
+  540 implemented, 1043 partial, 8 stub, 7584 missing.
+- Phase-1 reference resolvers: all eight new distinct tests= references exist
+  with real test bodies/cases. All 457 protected math-path files byte-identical;
+  IMPLEMENTED remains 7. Phase-1 classification_note is unchanged.
+- Initial C fixture errors (ANSI RT_RCDATA in W calls), the bare-path fixture
+  load failure, the wrong module for GetFileAttributesW and fmt module order
+  were corrected with passing reruns; failures remain in the full ledger.
+  Final review also corrected _fcloseall high-slot iteration after shrinking
+  MAX_OPEN; a 22-stream regression and affected checks passed afterward.
+- Wine oracle/setup exit 1: wineserver bind: Operation not permitted. The
+  k32_resources named oracle case exit 1: no goldens. Its assertions pass
+  directly and in the separate explicit subset case; no golden was invented.
+- First PE fuzz run: 18,650,449 inputs/601 seconds, then exit 1 at
+  LeakSanitizer shutdown (ptrace unavailable), not a parser assertion failure.
+  Empty artifact replay passes with ASAN_OPTIONS=detect_leaks=0; second full
+  run uses that explicit environment-only workaround. No leak coverage or
+  machine-wide ptrace change claimed; final count/exit in raw output/ledger.
+Evidence directory: target/m8b/task21/phase2/; report.md,
+  retained-disposition.tsv (153 original rows), actual-target-changes.tsv,
+  generator-audit.tsv, m8-exit-audit.tsv, new-test-references.tsv,
+  math-before.json. Assigned /tmp/.../task21-phase2/{progress,report}.md.
+Remaining prerequisites/failures:
+- Task 21 remains PROGRESS. 51 direct exports added with passing subset tests:
+  resources 25, version 10, UCRT 15, RtlFindMessage 1. Four direct entries are
+  tested (LockResource, FreeResource, _aligned_free, _getmaxstdio), 47 partial.
+  The original 153 retained missing exposure rows now have 94 partial,
+  10 tested, 49 still missing. Do not confuse direct exports with exposures.
+- Still missing: 15 non-math host/name pairs (27 exposures): 12 UCRT common
+  positional/secure/scan helpers, plus RtlFormatMessage, RtlFormatMessageEx,
+  RtlLoadString. They need actual positional/secure/wide-stream adapters and
+  independent NT ABI/parse-context evidence, not ordinary printf forwarding
+  or guessed signatures. Names/reasons are individually listed in report.md
+  and retained-disposition.tsv; they remain M8 and missing.
+- Math excluded: _dexp, _dnorm, _except1, _fdexp, _fdnorm, _ldexp,
+  _fpieee_flt, _o__dnorm, _o__except1, _o__fdexp, _o__ldexp
+  (11 UCRT pairs, 22 exposures): math, deferred to math review.
+- Partial resource/version behavior: data-file/MUI support, full language and
+  loader search/merge/ANSI-query breadth, shared-system/in-use placement;
+  undocumented Ldr/message ABI/error details remain unverified on Windows.
+  Partial CRT behavior includes allocation metadata/new-mode validation,
+  environment initial snapshots/OS synchronization, stream extension above
+  512 and ctime shared-buffer lifecycle. Full reasons are in api/status.txt.
+- Seventh report class remains pending: missing-retained versus accepting
+  provisional stub-retained/current_status=missing. No new status keyword.
+- Complete M8 exit audit still has 312 implemented, 157 missing, 1035 partial,
+  493 historical tested exposures; all non-tested are unresolved. Existing
+  phase-1 partial/corpus/evidence obligations are not closed by this session.
+- Tasks 18/19 remain PROGRESS under existing waivers. Native Windows evidence
+  remains unavailable; Wine goldens require an environment allowing sockets.
+Deviations: incomplete implementation explicitly retained as missing/partial;
+  bounded self-checks with a separate pending oracle case; fuzz sanitizer
+  workaround recorded above. No math edits, Task 22 work, milestone advance,
+  commit, push, branch, stash or PR. Other tasks/phase-1 record preserved.
+- Fuzz rerun exit 0: 18,972,369 inputs in 601 seconds with leak detection
+  explicitly disabled; the default LeakSanitizer shutdown failure is retained.
+Finished: 2026-11-05T13:40:42.231908+00:00; PROGRESS implementation checkpoint, not Task 21 completion.
+```
 
 ## Task 22 [TODO] — Validate the M8 release candidate without advancing the milestone
 

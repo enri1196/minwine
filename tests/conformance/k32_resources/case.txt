@@ -1,0 +1,3 @@
+# D181 common resource behavior; generated PE fixture, no committed binary.
+exe = k32_resources.exe
+since = M8

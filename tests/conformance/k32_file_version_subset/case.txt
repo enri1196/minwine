@@ -1,0 +1,5 @@
+# D181: explicit PE32+ RT_VERSION/private-file subset. MUI merge, system
+# placement/search and precise undocumented failure codes remain unverified.
+exe = k32_file_version_subset.exe
+since = M8
+oracle = no

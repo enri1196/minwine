@@ -593,3 +593,33 @@ GetStringTypeW
 EnumSystemLocalesW
 LCMapStringW
 LCMapStringEx
+    FindResourceA
+    FindResourceW
+    FindResourceExA
+    FindResourceExW
+    LoadResource
+    LockResource
+    SizeofResource
+    FreeResource
+    EnumResourceTypesExA
+    EnumResourceTypesA
+    EnumResourceTypesExW
+    EnumResourceTypesW
+    EnumResourceNamesExA
+    EnumResourceNamesA
+    EnumResourceNamesExW
+    EnumResourceNamesW
+    EnumResourceLanguagesExA
+    EnumResourceLanguagesA
+    EnumResourceLanguagesExW
+    EnumResourceLanguagesW
+    GetFileVersionInfoA
+    GetFileVersionInfoW
+    GetFileVersionInfoExA
+    GetFileVersionInfoExW
+    GetFileVersionInfoSizeA
+    GetFileVersionInfoSizeW
+    GetFileVersionInfoSizeExA
+    GetFileVersionInfoSizeExW
+    VerFindFileA
+    VerFindFileW
