@@ -7,3 +7,4 @@
 /.codegraph/daemon.pid
 /.codegraph/daemon.sock
 graphify-out
+__pycache__/
