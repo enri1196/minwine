@@ -123,6 +123,20 @@ fn set_flags(fd: i32, f: u32) {
     FDS[fd as usize].flags.store(f, Ordering::Release);
 }
 
+/// Put `h` with flags `f` in the closed descriptor `fd` (`_dup2`, D182).
+/// False if another thread took it first.
+pub fn install(fd: i32, h: u64, f: u32) -> bool {
+    let slot = &FDS[fd as usize];
+    if slot.flags.compare_exchange(0, FOPEN, Ordering::AcqRel, Ordering::Relaxed).is_err() {
+        return false;
+    }
+    slot.handle.store(h, Ordering::Release);
+    slot.lookahead.store(0, Ordering::Relaxed);
+    slot.flags.store(FOPEN | f, Ordering::Release);
+    TOP.fetch_max(fd + 1, Ordering::AcqRel);
+    true
+}
+
 /// A new descriptor for `h`, or -1 with `EMFILE`.
 pub fn allocate(h: u64, f: u32) -> i32 {
     for (i, slot) in FDS.iter().enumerate() {

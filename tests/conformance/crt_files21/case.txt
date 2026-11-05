@@ -1,0 +1,5 @@
+# M8b Task 21 phase 3 (D182): the corpus-required ucrtbase directory,
+# search, descriptor and stream-opening exports
+# (tests/guest-progs/crt_files21.c).
+exe = crt_files21.exe
+since = M8

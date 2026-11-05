@@ -1,0 +1,4 @@
+# M8b Task 21 phase 3 (D182): _wassert's stderr message and abort's exit
+# code 3 (tests/guest-progs/crt_wassert.c).
+exe = crt_wassert.exe
+since = M8

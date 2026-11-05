@@ -1,0 +1,5 @@
+# M8b Task 21 phase 4 (D183): ntdll's undocumented RtlFormatMessage and
+# RtlFormatMessageEx; the oracle's NT interface, unverified on Windows
+# (tests/guest-progs/ntdll_rtlmessage21.c).
+exe = ntdll_rtlmessage21.exe
+since = M8

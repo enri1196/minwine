@@ -1,0 +1,284 @@
+//! Decisions of the bounded `_s` string functions, restartable UTF-8 and
+//! `clock`'s arithmetic (D182).
+//!
+//! The DLLs measure the guest strings (never past the destination size)
+//! and copy the units; this module only decides what to copy and what to
+//! report, following Microsoft Learn's error tables for `strcpy_s`,
+//! `strcat_s` and `strncpy_s` (and their wide forms).
+
+pub const EINVAL: i32 = 22;
+pub const ERANGE: i32 = 34;
+pub const EILSEQ: i32 = 42;
+pub const STRUNCATE: i32 = 80;
+/// `_TRUNCATE`: `(size_t)-1`.
+pub const TRUNCATE: u64 = u64::MAX;
+
+/// What a bounded copy does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    /// Copy `n` source units to the destination at unit `at`, terminate
+    /// them, and return `ret` (0 or `STRUNCATE`).
+    Write { at: u64, n: u64, ret: i32 },
+    /// Report an invalid parameter, then return and set `errno`; `clear`
+    /// sets the destination's first unit to 0.
+    Fail { errno: i32, clear: bool },
+}
+
+use Outcome::{Fail, Write};
+
+const fn fail(errno: i32, clear: bool) -> Outcome {
+    Fail { errno, clear }
+}
+
+/// `strcpy_s`: `src_len` is the source length measured up to `size`
+/// units (`None` for a NULL source).
+pub fn copy(dst: bool, size: u64, src_len: Option<u64>) -> Outcome {
+    if !dst || size == 0 {
+        return fail(EINVAL, false);
+    }
+    match src_len {
+        None => fail(EINVAL, true),
+        Some(n) if n >= size => fail(ERANGE, true),
+        Some(n) => Write { at: 0, n, ret: 0 },
+    }
+}
+
+/// How many source units `strncpy_s` must measure: up to the size, or
+/// the count when that is smaller.
+pub fn ncopy_limit(size: u64, count: u64) -> u64 {
+    if count == TRUNCATE { size } else { count.min(size) }
+}
+
+/// `strncpy_s`: `avail` is the source length measured up to
+/// [`ncopy_limit`].
+pub fn ncopy(dst: bool, size: u64, src_avail: Option<u64>, count: u64) -> Outcome {
+    if !dst || size == 0 {
+        return fail(EINVAL, false);
+    }
+    let Some(avail) = src_avail else { return fail(EINVAL, true) };
+    if count == TRUNCATE {
+        return if avail >= size {
+            Write { at: 0, n: size - 1, ret: STRUNCATE }
+        } else {
+            Write { at: 0, n: avail, ret: 0 }
+        };
+    }
+    if avail >= size { fail(ERANGE, true) } else { Write { at: 0, n: avail, ret: 0 } }
+}
+
+/// `strcat_s`: `dst_len` is the destination length measured up to `size`
+/// (equal to `size` when it is not terminated within it), `src_len` the
+/// source length measured up to the room left.
+pub fn concat(dst: bool, size: u64, dst_len: u64, src_len: Option<u64>) -> Outcome {
+    if !dst || size == 0 {
+        return fail(EINVAL, false);
+    }
+    let Some(n) = src_len else { return fail(EINVAL, true) };
+    if dst_len >= size {
+        return fail(EINVAL, false);
+    }
+    if n >= size - dst_len { fail(ERANGE, true) } else { Write { at: dst_len, n, ret: 0 } }
+}
+
+/// The room left after `dst_len` units of a `size`-unit buffer.
+pub fn room(size: u64, dst_len: u64) -> u64 {
+    size.saturating_sub(dst_len)
+}
+
+/// One step of restartable UTF-8 decoding.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    /// A complete scalar value, `used` bytes of this call's input.
+    Done { ch: u32, used: usize },
+    /// All the input was a valid but incomplete prefix; the state holds it.
+    Incomplete,
+    /// An encoding error; the state is reset.
+    Invalid,
+}
+
+/// The pending bytes of a restartable UTF-8 conversion: up to three bytes
+/// and their count, packed in the low 32 bits and the next 16 of a
+/// `mbstate_t` by the DLLs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Pending {
+    pub bytes: [u8; 3],
+    pub len: u8,
+}
+
+impl Pending {
+    pub fn pack(self) -> (u32, u16) {
+        (u32::from_le_bytes([self.bytes[0], self.bytes[1], self.bytes[2], 0]), u16::from(self.len))
+    }
+    /// The state from its packed form; an impossible one reads as initial.
+    pub fn unpack(word: u32, len: u16) -> Pending {
+        let b = word.to_le_bytes();
+        if len > 3 { Pending::default() } else { Pending { bytes: [b[0], b[1], b[2]], len: len as u8 } }
+    }
+}
+
+fn needed(lead: u8) -> Option<usize> {
+    match lead {
+        0..=0x7f => Some(1),
+        0xc2..=0xdf => Some(2),
+        0xe0..=0xef => Some(3),
+        0xf0..=0xf4 => Some(4),
+        _ => None,
+    }
+}
+
+/// Whether `bytes` (a prefix of one sequence) can still become a valid
+/// scalar value: the second byte's range depends on the lead (no overlong
+/// forms, surrogates or values above U+10FFFF).
+fn valid_prefix(bytes: &[u8]) -> bool {
+    let Some(&lead) = bytes.first() else { return true };
+    if needed(lead).is_none() {
+        return false;
+    }
+    if let Some(&second) = bytes.get(1) {
+        let ok = match lead {
+            0xe0 => (0xa0..=0xbf).contains(&second),
+            0xed => (0x80..=0x9f).contains(&second),
+            0xf0 => (0x90..=0xbf).contains(&second),
+            0xf4 => (0x80..=0x8f).contains(&second),
+            _ => (0x80..=0xbf).contains(&second),
+        };
+        if !ok {
+            return false;
+        }
+    }
+    bytes.iter().skip(2).all(|b| (0x80..=0xbf).contains(b))
+}
+
+/// Feed `input` to the pending state, reading at most one character.
+pub fn utf8_step(state: &mut Pending, input: &[u8]) -> Step {
+    let mut seq = [0u8; 4];
+    let have = usize::from(state.len);
+    seq[..have].copy_from_slice(&state.bytes[..have]);
+    let mut k = have;
+    let mut used = 0;
+    loop {
+        if k > 0 {
+            if !valid_prefix(&seq[..k]) {
+                *state = Pending::default();
+                return Step::Invalid;
+            }
+            let need = needed(seq[0]).unwrap_or(1);
+            if k == need {
+                *state = Pending::default();
+                let ch = match core::str::from_utf8(&seq[..k]) {
+                    Ok(s) => s.chars().next().map_or(0, u32::from),
+                    Err(_) => return Step::Invalid,
+                };
+                return Step::Done { ch, used };
+            }
+        }
+        let Some(&b) = input.get(used) else { break };
+        seq[k] = b;
+        k += 1;
+        used += 1;
+    }
+    state.bytes = [seq[0], seq[1], seq[2]];
+    state.len = k as u8;
+    Step::Incomplete
+}
+
+/// `clock`'s result: elapsed counter ticks in 1000ths of a second, or -1
+/// when the frequency is unusable or the result does not fit a `clock_t`.
+pub fn clock_value(now: i64, start: i64, frequency: i64) -> i32 {
+    if frequency <= 0 {
+        return -1;
+    }
+    let ms = (i128::from(now) - i128::from(start)) * 1000 / i128::from(frequency);
+    if (0..=i128::from(i32::MAX)).contains(&ms) { ms as i32 } else { -1 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn copy_follows_the_error_table() {
+        assert_eq!(copy(false, 8, Some(1)), Fail { errno: EINVAL, clear: false });
+        assert_eq!(copy(true, 0, Some(1)), Fail { errno: EINVAL, clear: false });
+        assert_eq!(copy(true, 8, None), Fail { errno: EINVAL, clear: true });
+        assert_eq!(copy(true, 4, Some(4)), Fail { errno: ERANGE, clear: true });
+        assert_eq!(copy(true, 4, Some(3)), Write { at: 0, n: 3, ret: 0 });
+        assert_eq!(copy(true, 1, Some(0)), Write { at: 0, n: 0, ret: 0 });
+    }
+
+    #[test]
+    fn ncopy_counts_and_truncates() {
+        // "howdy" into 10 units: counts 4, 5, 6 (Learn's example).
+        for (count, want) in [(4, 4), (5, 5), (6, 5)] {
+            let avail = 5u64.min(ncopy_limit(10, count));
+            assert_eq!(ncopy(true, 10, Some(avail), count), Write { at: 0, n: want, ret: 0 });
+        }
+        // "Hi there!!" (10) with count 10 into 10: too small.
+        assert_eq!(ncopy(true, 10, Some(10u64.min(ncopy_limit(10, 10))), 10), Fail { errno: ERANGE, clear: true });
+        // _TRUNCATE: cut, or not.
+        assert_eq!(ncopy(true, 10, Some(10), TRUNCATE), Write { at: 0, n: 9, ret: STRUNCATE });
+        assert_eq!(ncopy(true, 10, Some(6), TRUNCATE), Write { at: 0, n: 6, ret: 0 });
+        assert_eq!(ncopy(true, 5, Some(0), 0), Write { at: 0, n: 0, ret: 0 });
+        assert_eq!(ncopy(false, 5, Some(1), 1), Fail { errno: EINVAL, clear: false });
+        assert_eq!(ncopy(true, 0, Some(1), 1), Fail { errno: EINVAL, clear: false });
+        assert_eq!(ncopy(true, 5, None, 1), Fail { errno: EINVAL, clear: true });
+        assert_eq!(ncopy_limit(10, TRUNCATE), 10);
+        assert_eq!(ncopy_limit(10, 3), 3);
+    }
+
+    #[test]
+    fn concat_checks_the_destination_first() {
+        assert_eq!(concat(true, 16, 5, Some(4)), Write { at: 5, n: 4, ret: 0 });
+        assert_eq!(concat(true, 16, 5, Some(11)), Fail { errno: ERANGE, clear: true });
+        assert_eq!(concat(true, 16, 5, Some(10)), Write { at: 5, n: 10, ret: 0 });
+        assert_eq!(concat(true, 4, 4, Some(0)), Fail { errno: EINVAL, clear: false });
+        assert_eq!(concat(true, 4, 0, None), Fail { errno: EINVAL, clear: true });
+        assert_eq!(concat(false, 4, 0, Some(0)), Fail { errno: EINVAL, clear: false });
+        assert_eq!(concat(true, 0, 0, Some(0)), Fail { errno: EINVAL, clear: false });
+        assert_eq!(room(16, 5), 11);
+        assert_eq!(room(4, 9), 0);
+    }
+
+    fn feed(state: &mut Pending, bytes: &[u8]) -> Step {
+        utf8_step(state, bytes)
+    }
+
+    #[test]
+    fn utf8_restarts_byte_by_byte() {
+        let mut s = Pending::default();
+        assert_eq!(feed(&mut s, b"A"), Step::Done { ch: 0x41, used: 1 });
+        assert_eq!(feed(&mut s, &[0]), Step::Done { ch: 0, used: 1 });
+        // U+20AC (E2 82 AC), one byte at a time.
+        assert_eq!(feed(&mut s, &[0xe2]), Step::Incomplete);
+        assert_eq!(feed(&mut s, &[0x82]), Step::Incomplete);
+        let (w, n) = s.pack();
+        let mut s = Pending::unpack(w, n);
+        assert_eq!(feed(&mut s, &[0xac, b'x']), Step::Done { ch: 0x20ac, used: 1 });
+        assert_eq!(s, Pending::default());
+        // Whole at once, and a four-byte character.
+        assert_eq!(feed(&mut s, &[0xc3, 0xa9, 0]), Step::Done { ch: 0xe9, used: 2 });
+        assert_eq!(feed(&mut s, &[0xf0, 0x9f, 0x98, 0x80]), Step::Done { ch: 0x1f600, used: 4 });
+        // Empty input with an initial state is incomplete.
+        assert_eq!(feed(&mut s, &[]), Step::Incomplete);
+    }
+
+    #[test]
+    fn utf8_rejects_invalid_sequences() {
+        for bad in [&[0x80][..], &[0xc0, 0x80], &[0xe0, 0x80], &[0xed, 0xa0], &[0xf4, 0x90], &[0xf5], &[0xc3, 0x41]] {
+            let mut s = Pending::default();
+            assert_eq!(feed(&mut s, bad), Step::Invalid, "{bad:x?}");
+            assert_eq!(s, Pending::default());
+        }
+        assert_eq!(Pending::unpack(0x1234, 9), Pending::default());
+    }
+
+    #[test]
+    fn clock_scales_and_reports_overflow() {
+        assert_eq!(clock_value(1500, 500, 1000), 1000);
+        assert_eq!(clock_value(10_000_000, 0, 10_000_000), 1000);
+        assert_eq!(clock_value(0, 0, 0), -1);
+        assert_eq!(clock_value(i64::MAX, 0, 1000), -1);
+        assert_eq!(clock_value(0, 10, 1000), -1);
+        assert_eq!(clock_value(i64::from(i32::MAX), 0, 1000), i32::MAX);
+    }
+}

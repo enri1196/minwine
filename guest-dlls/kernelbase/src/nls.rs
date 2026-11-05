@@ -173,3 +173,378 @@ pub extern "system" fn LCMapStringEx(
     }
     map_string(flags, src, count, dst, cap)
 }
+
+// ------------------------------------------------------------ D182: corpus-required NLS
+
+const CSTR_LESS_THAN: i32 = 1;
+const CSTR_EQUAL: i32 = 2;
+const CSTR_GREATER_THAN: i32 = 3;
+
+/// `int CompareStringOrdinal(LPCWCH s1, int n1, LPCWCH s2, int n2, BOOL ignore_case)`:
+/// code-unit order; a negative count stops at the terminator (as the
+/// oracle; Learn names -1). With `ignore_case`
+/// both sides are upper-cased first with D178's table; a unit outside it
+/// fails with `ERROR_CALL_NOT_IMPLEMENTED` (the table is a subset).
+#[unsafe(no_mangle)]
+pub extern "system" fn CompareStringOrdinal(s1: u64, n1: i32, s2: u64, n2: i32, ignore_case: u32) -> i32 {
+    if s1 == 0 || s2 == 0 {
+        fail(err::INVALID_PARAMETER);
+        return 0;
+    }
+    let len = |s: u64, n: i32| if n < 0 { ptr::wcslen(s) } else { n as usize };
+    let (l1, l2) = (len(s1, n1), len(s2, n2));
+    let unit = |s: u64, i: usize| -> Option<u16> {
+        let u = ptr::read_u16(s + 2 * i as u64);
+        if ignore_case != 0 { crt::classification::map_case(u, true) } else { Some(u) }
+    };
+    for i in 0..l1.min(l2) {
+        let (Some(a), Some(b)) = (unit(s1, i), unit(s2, i)) else {
+            fail(err::CALL_NOT_IMPLEMENTED);
+            return 0;
+        };
+        if a != b {
+            return if a < b { CSTR_LESS_THAN } else { CSTR_GREATER_THAN };
+        }
+    }
+    match l1.cmp(&l2) {
+        core::cmp::Ordering::Less => CSTR_LESS_THAN,
+        core::cmp::Ordering::Equal => CSTR_EQUAL,
+        core::cmp::Ordering::Greater => CSTR_GREATER_THAN,
+    }
+}
+
+/// `LCID GetUserDefaultLCID(void)`: D107/D177's only locale, English
+/// (United States).
+#[unsafe(no_mangle)]
+pub extern "system" fn GetUserDefaultLCID() -> u32 {
+    0x409
+}
+
+/// `BOOL IsValidLocale(LCID locale, DWORD flags)`: `LCID_INSTALLED` (1) or
+/// `LCID_SUPPORTED` (2); only English (United States) is installed and
+/// supported here. Other flags fail with `ERROR_INVALID_FLAGS`
+/// (unverified choice).
+#[unsafe(no_mangle)]
+pub extern "system" fn IsValidLocale(lcid: u32, flags: u32) -> u32 {
+    if !matches!(flags, 1 | 2) {
+        return fail(err::INVALID_FLAGS);
+    }
+    if lcid == 0x409 { TRUE } else { FALSE }
+}
+
+// ------------------------------------------------------------ D183: locale basics
+
+use crt::nls::{self, Info};
+
+const LOCALE_NOUSEROVERRIDE: u32 = 0x8000_0000;
+const LOCALE_USE_CP_ACP: u32 = 0x4000_0000;
+const LOCALE_RETURN_NUMBER: u32 = 0x2000_0000;
+const LOCALE_RETURN_GENITIVE_NAMES: u32 = 0x1000_0000;
+const LOCALE_INVARIANT: u32 = 0x7f;
+
+/// How a locale argument resolves (D183): English (United States), the
+/// invariant locale (whose different data is not retained), or neither.
+enum Which {
+    EnUs,
+    Invariant,
+    Other,
+}
+
+fn which_lcid(lcid: u32) -> Which {
+    match lcid {
+        0 | 0x400 | 0x800 | 0x409 => Which::EnUs,
+        LOCALE_INVARIANT => Which::Invariant,
+        _ => Which::Other,
+    }
+}
+
+/// NULL (user default), `LOCALE_NAME_SYSTEM_DEFAULT`, "en-US" (ASCII
+/// case-insensitive) or "" (invariant).
+fn which_name(name: u64) -> Which {
+    if name == 0 {
+        return Which::EnUs;
+    }
+    let n = ptr::wcslen(name);
+    let eq = |s: &str| {
+        n == s.len()
+            && s.bytes().enumerate().all(|(i, b)| {
+                let u = ptr::read_u16(name + 2 * i as u64);
+                u < 128 && (u as u8).eq_ignore_ascii_case(&b)
+            })
+    };
+    if n == 0 {
+        Which::Invariant
+    } else if eq("en-US") || eq("!x-sys-default-locale") {
+        Which::EnUs
+    } else {
+        Which::Other
+    }
+}
+
+/// The shared body of `GetLocaleInfo*`: `unit` is 2 for W/Ex, 1 for A.
+fn locale_info(which: Which, lctype: u32, buf: u64, cch: i32, unit: u64) -> i32 {
+    if cch < 0 || (buf == 0 && cch > 0) {
+        fail(err::INVALID_PARAMETER);
+        return 0;
+    }
+    match which {
+        Which::EnUs => {}
+        Which::Invariant => {
+            fail(err::CALL_NOT_IMPLEMENTED);
+            return 0;
+        }
+        Which::Other => {
+            fail(err::INVALID_PARAMETER);
+            return 0;
+        }
+    }
+    let flags = lctype & 0xf800_0000;
+    let base = lctype & !0xf800_0000;
+    let (text, number) = match nls::info(base) {
+        Info::Value(t, n) => (t, n),
+        Info::Unretained => {
+            fail(err::CALL_NOT_IMPLEMENTED);
+            return 0;
+        }
+        Info::Invalid => {
+            fail(err::INVALID_FLAGS);
+            return 0;
+        }
+    };
+    let month = matches!(base, 0x38..=0x43 | 0x100e);
+    if flags & LOCALE_RETURN_GENITIVE_NAMES != 0 && !month {
+        fail(err::INVALID_FLAGS);
+        return 0;
+    }
+    // LOCALE_NOUSEROVERRIDE, LOCALE_USE_CP_ACP and LOCALE_ALLOW_NEUTRAL_NAMES
+    // change nothing here: no user overrides, ASCII data, one locale.
+    if flags & LOCALE_RETURN_NUMBER != 0 {
+        let Some(v) = number else {
+            fail(err::INVALID_FLAGS);
+            return 0;
+        };
+        // A DWORD: 2 wide characters or 4 bytes (Learn).
+        let need = (4 / unit) as i32;
+        if cch == 0 {
+            return need;
+        }
+        if cch < need {
+            fail(err::INSUFFICIENT_BUFFER);
+            return 0;
+        }
+        ptr::write_u32(buf, v);
+        return need;
+    }
+    let need = text.len() as i32 + 1;
+    if cch == 0 {
+        return need;
+    }
+    if cch < need {
+        fail(err::INSUFFICIENT_BUFFER);
+        return 0;
+    }
+    // The retained data is ASCII: the same in every code page.
+    for (i, b) in text.bytes().chain(core::iter::once(0)).enumerate() {
+        if unit == 2 {
+            ptr::write_u16(buf + 2 * i as u64, u16::from(b));
+        } else {
+            ptr::write_u8(buf + i as u64, b);
+        }
+    }
+    need
+}
+
+/// `int GetLocaleInfoW(LCID Locale, LCTYPE LCType, LPWSTR lpLCData, int cchData)`
+#[unsafe(no_mangle)]
+pub extern "system" fn GetLocaleInfoW(lcid: u32, lctype: u32, buf: u64, cch: i32) -> i32 {
+    locale_info(which_lcid(lcid), lctype, buf, cch, 2)
+}
+
+/// `int GetLocaleInfoA(LCID Locale, LCTYPE LCType, LPSTR lpLCData, int cchData)`
+#[unsafe(no_mangle)]
+pub extern "system" fn GetLocaleInfoA(lcid: u32, lctype: u32, buf: u64, cch: i32) -> i32 {
+    locale_info(which_lcid(lcid), lctype, buf, cch, 1)
+}
+
+/// `int GetLocaleInfoEx(LPCWSTR lpLocaleName, LCTYPE LCType, LPWSTR lpLCData, int cchData)`
+#[unsafe(no_mangle)]
+pub extern "system" fn GetLocaleInfoEx(name: u64, lctype: u32, buf: u64, cch: i32) -> i32 {
+    locale_info(which_name(name), lctype, buf, cch, 2)
+}
+
+/// Measure, then write, the units `emit` produces, with the buffer rules
+/// of GetDateFormat/GetTimeFormat (Learn): size 0 returns the length with
+/// the terminator, too small is `ERROR_INSUFFICIENT_BUFFER`.
+fn emit_into(buf: u64, cch: i32, emit: impl Fn(&mut dyn FnMut(u16))) -> i32 {
+    let mut n = 0usize;
+    emit(&mut |_| n += 1);
+    let need = n as i32 + 1;
+    if cch == 0 {
+        return need;
+    }
+    if cch < need {
+        fail(err::INSUFFICIENT_BUFFER);
+        return 0;
+    }
+    let mut k = 0u64;
+    emit(&mut |c| {
+        ptr::write_u16(buf + 2 * k, c);
+        k += 1;
+    });
+    ptr::write_u16(buf + 2 * k, 0);
+    need
+}
+
+/// A SYSTEMTIME: the caller's, or the current local time.
+fn system_time(st: u64) -> [u16; 8] {
+    let mut t = [0u16; 8];
+    if st == 0 {
+        crate::time::GetLocalTime(t.as_mut_ptr() as u64);
+    } else {
+        for (i, v) in t.iter_mut().enumerate() {
+            *v = ptr::read_u16(st + 2 * i as u64);
+        }
+    }
+    t
+}
+
+/// A picture: the caller's wide string or one of ours.
+fn picture(fmt: u64, default: &'static str) -> impl Fn(usize) -> u16 {
+    move |i| {
+        if fmt != 0 {
+            ptr::read_u16(fmt + 2 * i as u64)
+        } else {
+            default.as_bytes().get(i).map_or(0, |&b| u16::from(b))
+        }
+    }
+}
+
+const DATE_SHORTDATE: u32 = 0x1;
+const DATE_LONGDATE: u32 = 0x2;
+const DATE_USE_ALT_CALENDAR: u32 = 0x4;
+const DATE_YEARMONTH: u32 = 0x8;
+const DATE_LTRREADING: u32 = 0x10;
+const DATE_RTLREADING: u32 = 0x20;
+const DATE_AUTOLAYOUT: u32 = 0x40;
+const DATE_MONTHDAY: u32 = 0x80;
+
+/// `int GetDateFormatW(LCID Locale, DWORD dwFlags, const SYSTEMTIME *lpDate,
+/// LPCWSTR lpFormat, LPWSTR lpDateStr, int cchDate)`
+#[unsafe(no_mangle)]
+pub extern "system" fn GetDateFormatW(lcid: u32, flags: u32, st: u64, fmt: u64, buf: u64, cch: i32) -> i32 {
+    if cch < 0 || (buf == 0 && cch > 0) {
+        fail(err::INVALID_PARAMETER);
+        return 0;
+    }
+    match which_lcid(lcid) {
+        Which::EnUs => {}
+        Which::Invariant => {
+            fail(err::CALL_NOT_IMPLEMENTED);
+            return 0;
+        }
+        Which::Other => {
+            fail(err::INVALID_PARAMETER);
+            return 0;
+        }
+    }
+    let known = DATE_SHORTDATE
+        | DATE_LONGDATE
+        | DATE_USE_ALT_CALENDAR
+        | DATE_YEARMONTH
+        | DATE_LTRREADING
+        | DATE_RTLREADING
+        | DATE_AUTOLAYOUT
+        | DATE_MONTHDAY
+        | LOCALE_NOUSEROVERRIDE
+        | LOCALE_USE_CP_ACP;
+    let kind = flags & (DATE_SHORTDATE | DATE_LONGDATE | DATE_YEARMONTH | DATE_MONTHDAY);
+    let reading = flags & (DATE_LTRREADING | DATE_RTLREADING | DATE_AUTOLAYOUT);
+    // Learn: the format flags only without a picture, one at a time, and
+    // one reading layout.
+    if flags & !known != 0
+        || kind.count_ones() > 1
+        || reading.count_ones() > 1
+        || (fmt != 0 && flags & !(LOCALE_USE_CP_ACP | DATE_USE_ALT_CALENDAR) != 0)
+    {
+        fail(err::INVALID_FLAGS);
+        return 0;
+    }
+    // No reading marks and no month/day pattern are retained; en-US has
+    // no alternate calendar, so DATE_USE_ALT_CALENDAR formats normally.
+    if reading != 0 || kind == DATE_MONTHDAY {
+        fail(err::CALL_NOT_IMPLEMENTED);
+        return 0;
+    }
+    let t = system_time(st);
+    let Some(d) = nls::date(t[0], t[1], t[3]) else {
+        fail(err::INVALID_PARAMETER);
+        return 0;
+    };
+    let default = match kind {
+        DATE_LONGDATE => nls::LONG_DATE,
+        DATE_YEARMONTH => nls::YEAR_MONTH,
+        _ => nls::SHORT_DATE,
+    };
+    let pic = picture(fmt, default);
+    emit_into(buf, cch, |out| nls::format_date(&pic, &d, &mut |c| out(c)))
+}
+
+/// `int GetTimeFormatW(LCID Locale, DWORD dwFlags, const SYSTEMTIME *lpTime,
+/// LPCWSTR lpFormat, LPWSTR lpTimeStr, int cchTime)`
+#[unsafe(no_mangle)]
+pub extern "system" fn GetTimeFormatW(lcid: u32, flags: u32, st: u64, fmt: u64, buf: u64, cch: i32) -> i32 {
+    if cch < 0 || (buf == 0 && cch > 0) {
+        fail(err::INVALID_PARAMETER);
+        return 0;
+    }
+    match which_lcid(lcid) {
+        Which::EnUs => {}
+        Which::Invariant => {
+            fail(err::CALL_NOT_IMPLEMENTED);
+            return 0;
+        }
+        Which::Other => {
+            fail(err::INVALID_PARAMETER);
+            return 0;
+        }
+    }
+    let known = nls::TIME_NOMINUTESORSECONDS
+        | nls::TIME_NOSECONDS
+        | nls::TIME_NOTIMEMARKER
+        | nls::TIME_FORCE24HOURFORMAT
+        | LOCALE_NOUSEROVERRIDE
+        | LOCALE_USE_CP_ACP;
+    if flags & !known != 0 || (fmt != 0 && flags & LOCALE_NOUSEROVERRIDE != 0) {
+        fail(err::INVALID_FLAGS);
+        return 0;
+    }
+    let t = system_time(st);
+    if !nls::valid_time(t[4], t[5], t[6], t[7]) {
+        fail(err::INVALID_PARAMETER);
+        return 0;
+    }
+    let pic = picture(fmt, nls::TIME_FORMAT);
+    emit_into(buf, cch, |out| nls::format_time(&pic, t[4], t[5], t[6], flags, &mut |c| out(c)))
+}
+
+/// `int CompareStringW(LCID Locale, DWORD dwCmpFlags, PCNZWCH lpString1, int
+/// cchCount1, PCNZWCH lpString2, int cchCount2)`: the root DUCET collation
+/// with Learn's word sort, string sort and flags (`crt::collation`, D185).
+#[unsafe(no_mangle)]
+pub extern "system" fn CompareStringW(lcid: u32, flags: u32, s1: u64, n1: i32, s2: u64, n2: i32) -> i32 {
+    if matches!(which_lcid(lcid), Which::Other) {
+        fail(err::INVALID_PARAMETER);
+        return 0;
+    }
+    if flags & !nls::COMPARE_FLAGS != 0 {
+        fail(err::INVALID_FLAGS);
+        return 0;
+    }
+    if s1 == 0 || s2 == 0 {
+        fail(err::INVALID_PARAMETER);
+        return 0;
+    }
+    let len = |s: u64, n: i32| if n < 0 { ptr::wcslen(s) } else { n as usize };
+    let at = |s: u64| move |i: usize| ptr::read_u16(s + 2 * i as u64);
+    nls::cstr(nls::compare(at(s1), len(s1, n1), at(s2), len(s2, n2), flags))
+}

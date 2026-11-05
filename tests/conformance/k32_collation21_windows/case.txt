@@ -1,0 +1,6 @@
+# M8b Task 21 (D185, D49): CompareStringW comparisons the oracle does not
+# share: one documented Windows rule and the root DUCET choices that are
+# unverified on Windows (tests/guest-progs/k32_collation21_windows.c).
+exe = k32_collation21_windows.exe
+since = M8
+oracle = no

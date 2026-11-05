@@ -8,3 +8,8 @@ a zero-sized resource, and an RT_VERSION VS_VERSION_INFO block (1.2.3.4).
 `ntdll_resources_subset` case checks the undocumented Ldr ABI and malformed input
 choices of D181; these remain partial/unverified on native Windows. Neither
 fixture supplies evidence for MUI, data-file loading or full language fallback.
+
+`string_fixture.h` (D183) generates a second such DLL whose only resource is
+an RT_STRING table (blocks 1 and 2, US English). `ntdll_rtlmessage21_windows`
+loads it to check the RtlLoadString subset, which the oracle Wine does not
+export; it is not Windows evidence.

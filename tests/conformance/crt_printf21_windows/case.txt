@@ -1,0 +1,6 @@
+# M8b Task 21 phase 3 (D182, D49): Learn's argument and format checks for
+# UCRT's positional and secure printf entry points
+# (tests/guest-progs/crt_printf21_windows.c).
+exe = crt_printf21_windows.exe
+since = M8
+oracle = no

@@ -282,3 +282,65 @@ pub extern "system" fn RtlFindMessage(base: u64, kind: u32, language: u32, id: u
         Err(s) => s,
     }
 }
+
+/// `NTSTATUS RtlLoadString(PVOID module, ULONG id, PCWSTR language, ULONG
+/// flags, PCWSTR *string, PUSHORT length, PWSTR language_name, PULONG
+/// language_length)` (D183): string `id` of the loaded image's RT_STRING
+/// table (block `id / 16 + 1`, sixteen counted strings, Learn's PE
+/// format), as a pointer to the counted, unterminated string in the image
+/// and its length in characters. Undocumented NT interface; Wine lacks it.
+/// Only a NULL language with flags 0 and no language-name outputs is
+/// retained (STATUS_NOT_IMPLEMENTED otherwise); a missing block gives the
+/// resource lookup's status, an empty entry STATUS_RESOURCE_NAME_NOT_FOUND.
+/// All unverified on Windows.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn RtlLoadString(
+    base: u64,
+    id: u32,
+    language: u64,
+    flags: u32,
+    string: u64,
+    length: u64,
+    language_name: u64,
+    language_length: u64,
+) -> u32 {
+    if string == 0 {
+        return INVALID;
+    }
+    if language != 0 || flags != 0 || language_name != 0 || language_length != 0 {
+        return 0xC000_0002;
+    }
+    let result = (|| -> Result<(u64, u16), u32> {
+        let t = Tree::new(base)?;
+        let mut info = [6u64, u64::from(id / 16 + 1), 0];
+        let e = t.lookup(addr_of(&mut info), 3, false)?;
+        let (p, len) = t.data(e)?;
+        let end = p + u64::from(len);
+        let mut at = p;
+        for k in 0..=id % 16 {
+            if end - at < 2 {
+                return Err(BAD);
+            }
+            let n = read_u16(at);
+            if (end - at - 2) / 2 < u64::from(n) {
+                return Err(BAD);
+            }
+            if k == id % 16 {
+                return if n == 0 { Err(NAME) } else { Ok((at + 2, n)) };
+            }
+            at += 2 + 2 * u64::from(n);
+        }
+        Err(NAME)
+    })();
+    match result {
+        Ok((p, n)) => {
+            write_u64(string, p);
+            if length != 0 {
+                crate::ptr::write_u16(length, n);
+            }
+            0
+        }
+        Err(s) => s,
+    }
+}

@@ -7,7 +7,7 @@
 //! conversion reach it through traits the DLLs implement.
 //!
 //! - [`printf`]: the engine behind `__stdio_common_v*printf` (D106);
-//! - [`scanf`]: the engine behind msvcrt's `sscanf` (D106);
+//! - [`scanf`]: the engine behind msvcrt's `sscanf` and UCRT's `__stdio_common_v*scanf` (D106, D183);
 //! - [`float`]: decimal digits and layouts for `%e`, `%f`, `%g`, `%a`;
 //! - [`argv`]: splitting a command line into `argv` (D104);
 //! - [`strto`]: `strtol`, `strtod` and friends (D106);
@@ -17,7 +17,12 @@
 //! - [`iostream`]: msvcp140's `num_put` and `num_get` conversions (D169);
 //! - [`syserr`]: msvcp140's error texts and Win32 error mapping (D169);
 //! - [`sort`]: `qsort`, `bsearch` and `rand`; [`fileinfo`]: open flags and
-//!   `_stat64`; [`calendar`]: `gmtime`, `localtime`, `mktime`, `strftime` (D178).
+//!   `_stat64`; [`calendar`]: `gmtime`, `localtime`, `mktime`, `strftime` (D178);
+//! - [`secure`]: the bounded `_s` string copies, restartable UTF-8 and
+//!   `clock` (D182);
+//! - [`nls`]: kernelbase's English (United States) locale information,
+//!   date and time pictures and word sort (D183); [`collation`]: the root
+//!   DUCET collation behind CompareStringW (D185).
 
 #![no_std]
 
@@ -33,11 +38,14 @@ pub mod pathroot;
 pub mod printf;
 pub mod rterr;
 pub mod scanf;
+pub mod secure;
 pub mod strto;
 pub mod syserr;
 
 pub mod classification;
+pub mod collation;
 pub mod fileinfo;
 pub mod locale;
+pub mod nls;
 pub mod sort;
 pub mod time;

@@ -1,0 +1,6 @@
+# M8b Task 21 phase 4 (D183): GetLocaleInfoA/W/Ex, GetDateFormatW,
+# GetTimeFormatW and CompareStringW for English (United States)
+# (tests/guest-progs/k32_nls_basics21.c). The oracle prefix's user locale
+# is English (United States), D107's only locale; the oracle runs with TZ=UTC.
+exe = k32_nls_basics21.exe
+since = M8

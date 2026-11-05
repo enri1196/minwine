@@ -161,3 +161,10 @@ pub extern "C" fn _callnewh(size: u64) -> i32 {
     let h = NEW_HANDLER.load(Ordering::Acquire);
     if h == 0 || guest_common::ptr::call1(h, size) as u32 == 0 { 0 } else { 1 }
 }
+
+/// `int _heapmin(void)`: a success stub (D182). Nothing is returned to the
+/// operating system; corpus-python imports it.
+#[unsafe(no_mangle)]
+pub extern "C" fn _heapmin() -> i32 {
+    0
+}

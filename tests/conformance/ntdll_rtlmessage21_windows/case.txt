@@ -1,0 +1,6 @@
+# M8b Task 21 phase 4 (D183, D49): RtlFormatMessage's documented line width,
+# RtlLoadString (Wine lacks it) and D183's choices
+# (tests/guest-progs/ntdll_rtlmessage21_windows.c).
+exe = ntdll_rtlmessage21_windows.exe
+since = M8
+oracle = no

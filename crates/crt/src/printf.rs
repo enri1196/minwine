@@ -57,6 +57,10 @@ pub trait Env {
     fn mb_to_wide(&self, bytes: &[u8]) -> Option<([u16; 2], usize, usize)>;
     /// Code point `c` in the locale's code page, or `None`.
     fn wide_to_mb(&self, c: u32) -> Option<([u8; 4], usize)>;
+    /// Make slot `slot` (from 0) of the `va_list` the next [`Env::arg`]
+    /// (the positional `_p` functions, D182). Every Win64 variadic argument
+    /// takes one 8-byte slot, so a position is a slot.
+    fn seek(&mut self, _slot: usize) {}
 }
 
 /// Where the units go.
@@ -75,6 +79,8 @@ pub struct Config {
     /// msvcrt.dll's size prefixes: `hh` is `h` (a `short`), as its
     /// parser takes a repeated `h` as one.
     pub msvcrt_sizes: bool,
+    /// `%n$` and `*n$` are accepted (`__stdio_common_v*printf_p`, D182).
+    pub positional: bool,
 }
 
 impl Config {
@@ -274,13 +280,126 @@ fn digits_of(mut v: u64, base: u64, upper: bool, buf: &mut [u8; 24]) -> usize {
 
 /// Format into `out`. Returns the number of units written.
 pub fn format<C: Unit, E: Env, O: Out<C>>(fmt: u64, env: &mut E, out: &mut O, cfg: &Config) -> Result<usize, Error> {
+    let positional = cfg.positional && plan::<C, E>(fmt, env)?;
     let mut w = W { out, buf: [C::default(); 128], n: 0, count: 0 };
-    let r = run(fmt, env, &mut w, cfg);
+    let r = run(fmt, env, &mut w, cfg, positional);
     w.flush();
     r.map(|()| w.count)
 }
 
-fn run<C: Unit, E: Env, O: Out<C>>(fmt: u64, env: &mut E, w: &mut W<'_, C, O>, cfg: &Config) -> Result<(), Error> {
+/// `_ARGMAX`, the most positional parameters a format may use.
+pub const ARGMAX: usize = 100;
+
+/// Read `n$` at `*p` if it is there: the position (from 1), with `*p`
+/// moved past it.
+fn position<C: Unit, E: Env>(env: &E, p: &mut u64) -> Option<usize> {
+    let step = if C::WIDE { 2 } else { 1 };
+    let at = |a: u64| if C::WIDE { u32::from(env.unit(a)) } else { u32::from(env.byte(a)) };
+    let mut q = *p;
+    let mut n = 0usize;
+    let mut digits = false;
+    while (u32::from(b'0')..=u32::from(b'9')).contains(&at(q)) {
+        n = n.saturating_mul(10).saturating_add((at(q) - u32::from(b'0')) as usize);
+        q += step;
+        digits = true;
+    }
+    if digits && at(q) == u32::from(b'$') {
+        *p = q + step;
+        Some(n)
+    } else {
+        None
+    }
+}
+
+/// Check a `_p` format before anything is written ("printf_p Positional
+/// Parameters", Learn): true if it uses positions. Positional and ordinary
+/// specifications may not be mixed, every parameter from 1 to the highest
+/// used must be used, and positions run from 1 to [`ARGMAX`].
+fn plan<C: Unit, E: Env>(fmt: u64, env: &E) -> Result<bool, Error> {
+    let step = if C::WIDE { 2 } else { 1 };
+    let at = |a: u64| if C::WIDE { u32::from(env.unit(a)) } else { u32::from(env.byte(a)) };
+    let mut used = [false; ARGMAX];
+    let (mut positional, mut ordinary, mut highest) = (false, false, 0usize);
+    let mut mark = |n: usize, used: &mut [bool; ARGMAX]| -> Result<(), Error> {
+        if n == 0 || n > ARGMAX {
+            return Err(Error::Invalid);
+        }
+        used[n - 1] = true;
+        highest = highest.max(n);
+        Ok(())
+    };
+    let mut p = fmt;
+    loop {
+        let c = at(p);
+        p += step;
+        if c == 0 {
+            break;
+        }
+        if c != u32::from(b'%') {
+            continue;
+        }
+        if at(p) == u32::from(b'%') {
+            p += step;
+            continue;
+        }
+        let index = position::<C, E>(env, &mut p);
+        while matches!(at(p), 0x2d | 0x2b | 0x20 | 0x23 | 0x30) {
+            p += step;
+        }
+        for part in 0..2 {
+            if part == 1 {
+                if at(p) != u32::from(b'.') {
+                    break;
+                }
+                p += step;
+            }
+            if at(p) == u32::from(b'*') {
+                p += step;
+                match position::<C, E>(env, &mut p) {
+                    Some(k) => {
+                        positional = true;
+                        mark(k, &mut used)?;
+                    }
+                    None => ordinary = true,
+                }
+            } else {
+                while (u32::from(b'0')..=u32::from(b'9')).contains(&at(p)) {
+                    p += step;
+                }
+            }
+        }
+        while matches!(at(p), 0x68 | 0x6c | 0x4c | 0x77 | 0x6a | 0x7a | 0x74 | 0x49 | 0x33 | 0x32 | 0x36 | 0x34) {
+            p += step;
+        }
+        let conv = at(p);
+        if conv == 0 {
+            return Err(Error::Invalid);
+        }
+        p += step;
+        if conv == u32::from(b'%') {
+            continue;
+        }
+        match index {
+            Some(n) => {
+                positional = true;
+                mark(n, &mut used)?;
+            }
+            None => ordinary = true,
+        }
+    }
+    if positional && (ordinary || used[..highest].iter().any(|u| !u)) {
+        return Err(Error::Invalid);
+    }
+    Ok(positional)
+}
+
+fn run<C: Unit, E: Env, O: Out<C>>(
+    fmt: u64,
+    env: &mut E,
+    w: &mut W<'_, C, O>,
+    cfg: &Config,
+    positional: bool,
+) -> Result<(), Error> {
     let step = if C::WIDE { 2 } else { 1 };
     let mut p = fmt;
     let next = |env: &E, p: &mut u64| -> u32 {
@@ -297,6 +416,8 @@ fn run<C: Unit, E: Env, O: Out<C>>(fmt: u64, env: &mut E, w: &mut W<'_, C, O>, c
             w.unit(C::from_u32(c));
             continue;
         }
+        // The position of a `_p` specification.
+        let index = if positional { position::<C, E>(env, &mut p) } else { None };
         // Flags.
         let mut flags = Flags::default();
         let mut c = next(env, &mut p);
@@ -314,6 +435,9 @@ fn run<C: Unit, E: Env, O: Out<C>>(fmt: u64, env: &mut E, w: &mut W<'_, C, O>, c
         // Width.
         let mut width = 0usize;
         if c == u32::from(b'*') {
+            if positional && let Some(k) = position::<C, E>(env, &mut p) {
+                env.seek(k - 1);
+            }
             let v = env.arg() as i32;
             if v < 0 {
                 flags.left = true;
@@ -335,6 +459,9 @@ fn run<C: Unit, E: Env, O: Out<C>>(fmt: u64, env: &mut E, w: &mut W<'_, C, O>, c
         if c == u32::from(b'.') {
             c = next(env, &mut p);
             if c == u32::from(b'*') {
+                if positional && let Some(k) = position::<C, E>(env, &mut p) {
+                    env.seek(k - 1);
+                }
                 let v = env.arg() as i32;
                 prec = if v < 0 { None } else { Some(v as usize) };
                 c = next(env, &mut p);
@@ -403,6 +530,9 @@ fn run<C: Unit, E: Env, O: Out<C>>(fmt: u64, env: &mut E, w: &mut W<'_, C, O>, c
             return Err(Error::Invalid);
         }
         let conv = c as u8;
+        if let Some(n) = index {
+            env.seek(n - 1);
+        }
         match conv {
             b'%' => w.unit(C::from_u32(u32::from(b'%'))),
             b'd' | b'i' | b'u' | b'o' | b'x' | b'X' | b'p' => integer(w, env, conv, flags, width, prec, size)?,
@@ -706,6 +836,9 @@ mod tests {
         fn wide_to_mb(&self, c: u32) -> Option<([u8; 4], usize)> {
             if c < 0x100 { Some(([c as u8, 0, 0, 0], 1)) } else { None }
         }
+        fn seek(&mut self, slot: usize) {
+            self.next = slot;
+        }
     }
 
     impl<C: Unit> Out<C> for Vec<C> {
@@ -714,7 +847,8 @@ mod tests {
         }
     }
 
-    const CFG: Config = Config { options: 0x24, mxcsr: 0x1f80, count_output: false, msvcrt_sizes: false };
+    const CFG: Config =
+        Config { options: 0x24, mxcsr: 0x1f80, count_output: false, msvcrt_sizes: false, positional: false };
 
     enum A<'a> {
         I(i64),
@@ -875,6 +1009,34 @@ mod tests {
         let mut out: Vec<u8> = Vec::new();
         format(f, &mut m, &mut out, &Config { count_output: true, ..CFG }).unwrap();
         assert_eq!(m.mem[..4], 3u32.to_le_bytes());
+    }
+
+    #[test]
+    fn positional_parameters_follow_learn() {
+        use A::{F, I, S};
+        let pos = Config { positional: true, ..CFG };
+        let r = |fmt: &str, args: &[A<'_>]| run8(fmt, args, pos);
+        // Learn's "printf_p Positional Parameters" examples.
+        assert_eq!(r("%1$s %2$s", &[S("November"), S("10")]).unwrap(), "November 10");
+        assert_eq!(r("%2$s %1$s", &[S("November"), S("10")]).unwrap(), "10 November");
+        assert_eq!(r("%1$d times %1$d is %2$d", &[I(10), I(100)]).unwrap(), "10 times 10 is 100");
+        assert_eq!(r("%1$*2$s|", &[S("Hello"), I(10)]).unwrap(), "     Hello|");
+        assert_eq!(r("%2$*1$s|", &[I(10), S("Hello")]).unwrap(), "     Hello|");
+        let xs = [F(0.1), F(2.22), F(333.3333), I(2), I(3)];
+        assert_eq!(r("%3$*5$f %2$.*4$f %1$*4$.*5$f", &xs).unwrap(), "333.333300 2.22 0.100");
+        assert_eq!(r("%d %d %d", &[I(1), I(2), I(3)]).unwrap(), "1 2 3");
+        assert_eq!(r("%3$d %1$d %2$d 100%%", &[I(1), I(2), I(3)]).unwrap(), "3 1 2 100%");
+        assert_eq!(r("%1$-4d|%1$04x", &[I(26)]).unwrap(), "26  |001a");
+        // Mixing, a gap, position 0 and a position past _ARGMAX are invalid.
+        assert_eq!(r("%1$d %d", &[I(1), I(2)]), Err(Error::Invalid));
+        assert_eq!(r("%1$*d", &[I(1), I(2)]), Err(Error::Invalid));
+        assert_eq!(r("%2$d", &[I(1), I(2)]), Err(Error::Invalid));
+        assert_eq!(r("%1$d %3$d", &[I(1), I(2), I(3)]), Err(Error::Invalid));
+        assert_eq!(r("%0$d", &[I(1)]), Err(Error::Invalid));
+        assert_eq!(r("%101$d", &[I(1)]), Err(Error::Invalid));
+        assert_eq!(r("%1$", &[I(1)]), Err(Error::Invalid));
+        // Without the option, a position is invalid as before.
+        assert_eq!(run8("%1$d", &[I(1)], CFG), Err(Error::Invalid));
     }
 
     #[test]

@@ -3602,6 +3602,235 @@ Deviations: incomplete implementation explicitly retained as missing/partial;
 Finished: 2026-11-05T13:40:42.231908+00:00; PROGRESS implementation checkpoint, not Task 21 completion.
 ```
 
+Execution record — Task 21 phase 4 remaining non-math missing M8 APIs (2026-11-05)
+
+```text
+Agent/session: Claude Code subagent (Opus), general-purpose; scratchpad
+  task21-phase4 of session 19b5b30a-8d04-50f7-a0a6-9aa54a54b580. (The
+  phase-3 record is at the end of this file.)
+Started: 2026-11-05T16:39Z; master 23f475a plus the uncommitted phase-3 work
+  (kept and built on).
+Decision: D183 (design written before implementation; amended in place
+  where implementation settled a choice; continuation records the oracle
+  observations and evidence).
+Scope: the 25 non-math M8 exposure rows still missing (14 direct exports):
+  ucrtbase __stdio_common_vsscanf/_vswscanf/_vfscanf/_vfwscanf and
+  _seh_filter_dll; kernelbase GetLocaleInfoA/W/Ex, CompareStringW,
+  GetDateFormatW, GetTimeFormatW (kernel32 forwarders); ntdll
+  RtlFormatMessage, RtlFormatMessageEx, RtlLoadString. Math excluded (_dexp,
+  _dnorm, _except1, _fdexp, _fdnorm, _fpieee_flt, _ldexp, _o__dnorm,
+  _o__except1, _o__fdexp, _o__ldexp; 22 rows), untouched.
+Changed files (this phase): api/status.txt, api/STATUS.md (generated),
+  crates/crt/src/{lib,scanf,nls(new)}.rs, crates/rtl/src/{lib,message(new)}.rs,
+  docs/decisions.md, docs/m8b-implementation-tasks.md,
+  guest-dlls/{kernel32,kernelbase,ntdll,ucrtbase}/exports.def,
+  guest-dlls/kernelbase/src/nls.rs, guest-dlls/msvcrt/src/printf.rs (Scan
+  trait units), guest-dlls/ntdll/src/{lib,resource,message(new)}.rs,
+  guest-dlls/ucrtbase/src/{lib,signal,stdio,scanf(new)}.rs,
+  tests/fixtures/task21/{README.md,string_fixture.h(new)},
+  tests/guest-progs/{crt_scanf21,crt_scanf21_windows,crt_seh_filter_dll,
+  k32_nls_basics21,k32_nls_basics21_windows,ntdll_rtlmessage21,
+  ntdll_rtlmessage21_windows}.c and the same seven tests/conformance cases
+  (four with oracle goldens). No scope rule, generated API-set file, math
+  source or math test changed; no new status keyword.
+Commands, exit codes, and decisive output:
+- Wine probes (scratchpad probe/, run with the oracle's environment):
+  _seh_filter_dll, RtlFormatMessage(Ex), scanf and NLS edge cases; Wine
+  11.21 lacks RtlLoadString.
+- cargo test -p crt --lib scanf::tests: 6 passed; nls::tests: 4 passed;
+  cargo test -p rtl --lib message::tests: 4 passed.
+- scratchpad oracle2.sh (cargo xtask oracle twice, compared), exit 0 and
+  identical captures: crt_scanf21, crt_seh_filter_dll, k32_nls_basics21,
+  ntdll_rtlmessage21. No golden written by hand.
+- Intermediate failures, corrected: -Werror in two new C programs
+  (unused handler counter, missing DATE_MONTHDAY), the string fixture
+  loaded by a bare path (now C:\work\...), first CI run exit 1 on three
+  clippy lints (redundant closures, is_multiple_of) in crt::nls and
+  rtl::message tests; full chain rerun after the fix.
+- Final chain (scratchpad logs/, exits.txt; run 1 in logs/run1/):
+  timeout 600s cargo xtask guest-dlls: 0 (copied 8 DLLs)
+  timeout 120s cargo xtask check-guest-binaries: 0 (check-guest-binaries: ok)
+  timeout 600s cargo xtask guest-progs: 0
+  timeout 600s cargo xtask conformance <7 new cases>: 0 (all ok)
+  timeout 900s cargo xtask conformance <22 earlier M8 cases>: 0 (22 ok)
+  timeout 1800s cargo xtask conformance: 0 (35 ok; M8 cases skipped, not passes)
+  timeout 300s cargo xtask conformance crt_hello crt_selfcheck crt_strings: 0
+  timeout 1800s cargo xtask ci --without-math-reference: 0 (check-lints,
+    check-guest-unsafe, check-nt-layer-deps, apiset-table --check,
+    api-status --strict ok)
+  timeout 120s cargo xtask api-status --write: 0; --strict: 0 (core tier
+    10703: 1569 tested, 540 implemented, 1126 partial, 10 stub, 7458 missing)
+  timeout 30s git diff --check: 0; cargo fmt host/guest --check: 0, 0
+  timeout 900s cargo clippy --manifest-path guest-dlls/Cargo.toml
+    --target x86_64-pc-windows-gnu -- -D warnings: 0
+- M8 reference list (1843 rows) before -> after: tested 470 -> 470,
+  implemented 300 -> 300, partial 1024 -> 1049, stub 2 -> 2, missing 47 -> 22
+  (the 22 are the deferred math rows). IMPLEMENTED = 7.
+Tested: none of the 14 new exports is marked tested. Partial, with the gap
+  in each status comment: scanf (unverified secure-overflow errno and
+  conversion choices; 2048-character stream field window; no Unicode
+  stream modes), _seh_filter_dll (oracle decision only), GetLocaleInfo*
+  (en-US table only, invariant not retained), GetDateFormatW (no reading
+  marks or DATE_MONTHDAY, era untested), GetTimeFormatW (separator rule from
+  the oracle), CompareStringW (ASCII letters, digits, hyphen, apostrophe
+  only), RtlFormatMessage(Ex) and RtlLoadString (undocumented NT interface).
+Unverified on Windows: every D183 "unverified" item (NT message ABI and
+  statuses, RtlLoadString's subset, _seh_filter_dll, en-US LCTYPE texts,
+  sort tie orders, time separators, scanf choices). No Windows run was made.
+D49 cases: crt_scanf21_windows, k32_nls_basics21_windows,
+  ntdll_rtlmessage21_windows (documented behaviour Wine differs on,
+  RtlLoadString, and D183's subset limits, labelled as such).
+Remaining prerequisites/failures:
+- Task 21 stays PROGRESS: 22 math rows missing (math review), 1049 partial
+  and 300 implemented M8 rows unresolved under the tested-only standard.
+- D117 correction still awaits approval (untouched); seventh status class
+  still unchosen (no keyword added); Tasks 18/19 stay PROGRESS; no native
+  Windows evidence.
+Deviations: kernelbase FormatMessage was not moved onto RtlFormatMessage
+  (scope); the D183 draft's ERROR_CALL_NOT_IMPLEMENTED for
+  DATE_USE_ALT_CALENDAR/SORT_DIGITSASNUMBERS and STATUS_NOT_IMPLEMENTED for
+  `*` inserts were replaced by implementations (recorded in D183). No
+  commit, push, branch, stash or PR.
+Finished: 2026-11-05; PROGRESS implementation checkpoint, not Task 21 completion.
+```
+
+Execution record — Task 21 CompareStringW collation table (2026-11-05)
+
+```text
+Agent/session: Claude Code subagent (Opus), general-purpose; scratchpad
+  task21-collation of session 19b5b30a-8d04-50f7-a0a6-9aa54a54b580.
+Started: 2026-11-05T17:35Z on master 23f475a plus the uncommitted Task 21
+  work (kept and built on).
+Decision: D185 (D184 was taken concurrently by the math review). The user
+  approved DUCET as the data source.
+Scope: CompareStringW only; no other locale function, math source, message
+  function or scanf file touched.
+Changed files: tools/nls/{collation.py(new),README.md},
+  crates/crt/src/{collation.rs(new),collation_data.rs(generated, new),
+  nls.rs,lib.rs}, guest-dlls/kernelbase/src/nls.rs (CompareStringW adapter),
+  api/status.txt (CompareStringW row), api/STATUS.md (generated),
+  docs/decisions.md (D185), tests/guest-progs/{k32_collation21,
+  k32_collation21_windows}.c (new), tests/guest-progs/{k32_nls_basics21,
+  k32_nls_basics21_windows}.c, tests/conformance/{k32_collation21,
+  k32_collation21_windows}/ (new), tests/conformance/k32_nls_basics21/expected
+  (re-recorded).
+Data: allkeys.txt 16.0.0 (https://www.unicode.org/Public/UCA/16.0.0/allkeys.txt,
+  SHA-256 7b47769f...017f0) with UnicodeData, PropList and Blocks 16.0.0,
+  hashes in D185 and tools/nls/README.md; Unicode License v3. Inputs kept in
+  target/m8b/task21-collation/. Generator run twice, identical output
+  (603604c5...d91f): 38443 code points, 964 contractions, 41418 elements,
+  19 implicit ranges.
+Commands, exit codes, and decisive output (logs in
+  target/m8b/task21-collation/final/):
+- cargo test -p crt --lib: 126 passed (crt::collation::tests 8,
+  crt::nls::tests::compare_results new).
+- cargo xtask oracle k32_collation21 / k32_nls_basics21, twice each: exit 0,
+  identical captures (Wine 11.21). No golden written by hand.
+  timeout 600s cargo xtask guest-dlls: 0 (copied 8 DLLs)
+  timeout 120s cargo xtask check-guest-binaries: 0 (check-guest-binaries: ok)
+  timeout 600s cargo xtask guest-progs: 0
+  timeout 900s cargo xtask conformance k32_collation21 k32_collation21_windows
+    k32_nls_basics21 k32_nls_basics21_windows: 0 (4 ok)
+  timeout 1800s cargo xtask conformance: 0 (35 ok; M8 cases skipped, not passes)
+  timeout 300s cargo xtask conformance crt_hello crt_selfcheck crt_strings: 0
+  timeout 1800s cargo xtask ci --without-math-reference: 1, at its first step
+    (cargo fmt --check) on crates/crt/src/math/{except_support,fpieee}.rs and
+    private_construct.rs, the concurrent math review's files, not touched here.
+    The remaining CI steps run one by one: cargo clippy --workspace
+    --all-targets -D warnings 0; cargo test --workspace 0; check-lints 0;
+    check-guest-unsafe 0; check-nt-layer-deps 0; bench --check 0;
+    apiset-table --check 0.
+  timeout 120s cargo xtask api-status --write: 0; --strict: 0 (core tier
+    10703: 1569 tested, 540 implemented, 1126 partial, 10 stub, 7458 missing)
+  timeout 30s git diff --check: 0
+  cargo fmt --all -- --check: 1 and cargo fmt --manifest-path
+    guest-dlls/Cargo.toml --all -- --check: 1, both only on the math files
+    above; rustfmt --check on every file changed here: 0.
+  cargo clippy --manifest-path guest-dlls/Cargo.toml --target
+    x86_64-pc-windows-gnu -- -D warnings: 0
+Tested: nothing promoted; CompareStringW stays partial (D185's unverified
+  items and gaps in the status comment). IMPLEMENTED = 7.
+Changed golden: k32_nls_basics21 lost "apostrophe hyphen, string sort"
+  (DUCET sorts the hyphen first, Wine the apostrophe); the check moved to
+  k32_collation21_windows.
+D49 case: k32_collation21_windows (one Learn rule Wine does not follow, five
+  DUCET choices Wine differs on, labelled as unverified).
+Remaining: Windows probe of D185's unverified list; per-locale tailorings;
+  normalization and discontiguous contractions. Tasks 18, 19 and 21 stay
+  PROGRESS. No commit, push, branch, stash or PR.
+Finished: 2026-11-05; PROGRESS implementation checkpoint, not Task 21 completion.
+```
+
+Execution record — Task 21 math review: the 22 deferred math rows (2026-11-05)
+
+```text
+Agent/session: Claude Code subagent (Opus), general-purpose; scratchpad
+  task21-math of session 19b5b30a-8d04-50f7-a0a6-9aa54a54b580.
+Started: 2026-11-05 on master 23f475a plus the uncommitted Task 21 work
+  (kept and built on; the message, scanf, NLS and collation work untouched).
+Decision: D184 (lifts D161's deferral for the eleven names; the user approved
+  implementing them). Rows re-derived with `cargo xtask api-status --list '*'
+  --target M8 --status missing`: 22 (11 ucrtbase, 6 api-ms-win-crt-math,
+  4 -private, 1 -runtime).
+Sources: Learn floating-point primitives, _fpieee_flt, Internal CRT globals
+  and functions; Microsoft corecrt_math.h and fpieee.h (huangqinjin/ucrt
+  mirror). No Microsoft source describes _except1: signature from Wine's
+  export description (web search result), behaviour from oracle probes; no
+  Wine code or data used.
+Changed files: docs/decisions.md (D184), crates/crt/src/math/{mod.rs,
+  private_construct.rs(new), except_support.rs(new), fpieee.rs(new)},
+  guest-dlls/ucrtbase/src/{math.rs (one include line), imports.rs
+  (RaiseException), math/primitive_exports.rs(new)},
+  guest-dlls/ucrtbase/exports.def (11 names), api/status.txt (11 rows),
+  api/STATUS.md (generated), tests/guest-progs/{math_dexp_dnorm,
+  math_except1, math_except1_windows, math_fpieee, math_fpieee_codes}.c (new),
+  tests/conformance/<same five>/ (new; expected/ for math_except1 and
+  math_fpieee_codes).
+Oracle (Wine 11.21): _dexp/_fdexp/_ldexp/_dnorm/_fdnorm and _o_ forms are
+  unimplemented stubs (abort on call); _fpieee_flt returns 0 and never calls
+  the handler; _except1 works (flag bits, MXCSR cw, raise with flags 0 and
+  one parameter, continuation), with quirks D184 does not copy.
+Commands, exit codes, decisive output (logs in scratchpad task21-math/logs):
+- timeout 600 cargo test -p crt --lib: 0 (135 passed; new modules
+  math::private_construct 2, math::except_support 2, math::fpieee 5). The
+  math_reference tests and analytic acceptance were not run (known timeouts).
+- cargo xtask oracle math_except1 / math_fpieee_codes, twice each: exit 0,
+  identical captures (diff -r). No golden written by hand.
+  timeout 600s cargo xtask guest-dlls: 0 (copied 8 DLLs)
+  timeout 120s cargo xtask check-guest-binaries: 0 (check-guest-binaries: ok)
+  timeout 600s cargo xtask guest-progs: 0
+  timeout 900s cargo xtask conformance math_dexp_dnorm math_except1
+    math_except1_windows math_fpieee math_fpieee_codes: 0 (5 ok;
+    math_dexp_dnorm: ok (10789049 calls))
+  timeout 1800s cargo xtask conformance math_smoke math_private_scale
+    math_exact math_control math_environment: 0 (5 ok, regression check)
+  timeout 1800s cargo xtask conformance: 0 (35 ok; M8 cases skipped, not passes)
+  timeout 300s cargo xtask conformance crt_hello crt_selfcheck crt_strings: 0
+  timeout 1800s cargo xtask ci --without-math-reference: 0 (29 test suites,
+    658 passed, 0 failed; check-lints, check-guest-unsafe,
+    check-nt-layer-deps, apiset-table --check, api-status --strict ok)
+  timeout 120s cargo xtask api-status --write: 0; --strict: 0 (core tier
+    10703: 1569 tested, 540 implemented, 1148 partial, 10 stub, 7436 missing)
+  timeout 30s git diff --check: 0; cargo fmt host/guest --check: 0, 0
+  cargo clippy --manifest-path guest-dlls/Cargo.toml --target
+    x86_64-pc-windows-gnu -- -D warnings: 0
+- M8 reference list (1843 rows) before -> after: tested 470 -> 470,
+  implemented 300 -> 300, partial 1049 -> 1071, stub 2 -> 2, missing 22 -> 0.
+  IMPLEMENTED = 7.
+Tested: none of the 11 new exports is marked tested. All 22 rows are
+  partial, the gap in each status comment: _dexp family (errno, flags,
+  handler, NaN payload unverified), _dnorm family (literal Learn reading;
+  the return value is an open question), _fpieee_flt (SSE scalar subset;
+  Precision, Status, MXCSR clearing unverified), _except1 (no Microsoft
+  contract at all).
+D49 cases: math_dexp_dnorm (Wine lacks the functions), math_fpieee (Wine never
+  calls the handler), math_except1_windows (where D184 differs from Wine).
+Remaining: a Windows capture of D184's unverified list, above all _dnorm's
+  return and _except1's ABI; packed and other _fpieee_flt instruction forms.
+  Tasks 18, 19 and 21 stay PROGRESS. No commit, push, branch, stash or PR.
+Finished: 2026-11-05; PROGRESS implementation checkpoint, not Task 21 completion.
+```
+
 ## Task 22 [TODO] — Validate the M8 release candidate without advancing the milestone
 
 **Dependencies:** Task 21. **Primary files:** `xtask/src/conformance.rs`,
@@ -3712,3 +3941,96 @@ task. Do not start M9 as part of closeout.
 **Done when:** the closeout evidence establishes all M8 exit criteria, project
 documentation agrees, and the user receives a precise completion report. If
 anything remains unmet, keep this task `[PROGRESS]` and name the unmet criterion.
+
+Execution record — Task 21 phase 3 corpus-required and retained-missing implementation (2026-11-05)
+
+```text
+Agent/session: Claude Code subagent (Opus), general-purpose; scratchpad
+  task21-phase3 of session 19b5b30a-8d04-50f7-a0a6-9aa54a54b580.
+Started: 2026-11-05; master 23f475a, clean worktree verified.
+Decision: D182 (design before implementation; continuation records the
+  later batches, the oracle observations and the evidence repair).
+Batches:
+- A-crt1: 24 ucrtbase exports (strcpy_s/strcat_s/strncpy_s and wide forms,
+  wcstok_s, wcscoll, wcsxfrm, __sys_errlist, __sys_nerr, mbrtowc, mbrlen,
+  wcrtomb, mbstowcs_s, wcstombs_s, clock, _getpid, _byteswap_ushort/ulong,
+  _wassert, _heapmin (stub), _wputenv, _wputenv_s) and vcruntime140 strrchr.
+- A-crt2: 15 ucrtbase exports (_getdrive, _mkdir, _wmkdir, _wrmdir,
+  _wchmod, _wgetcwd, _wstat64i32, _findfirst64i32, _findnext64i32,
+  _findclose, _dup, _dup2, _locking, _fsopen, freopen_s).
+- A-stdio: 8 ucrtbase printf exports (__stdio_common_vf(w)printf_p,
+  vs(w)printf_p, vf(w)printf_s, vsn(w)printf_s); positional support in
+  crt::printf.
+- A-nls: kernelbase CompareStringOrdinal, GetUserDefaultLCID, IsValidLocale
+  with kernel32 forwarders.
+- D: 14 M8 tests= references repaired (broker::tests::m4/sections ->
+  nt_layer::tests::m4/sections).
+- B: the 18 partial kernelbase resource rows now cite the recorded
+  k32_resources oracle golden; none promoted (data-file/MUI/fallback open).
+Changed files: api/STATUS.md, api/status.txt, crates/crt/src/{lib,printf,
+  secure(new)}.rs, docs/decisions.md, docs/m8b-implementation-tasks.md,
+  guest-dlls/{kernel32,kernelbase,ucrtbase,vcruntime140}/exports.def,
+  guest-dlls/kernelbase/src/nls.rs, guest-dlls/msvcrt/src/printf.rs,
+  guest-dlls/ucrtbase/src/{files,fsops(new),heap,imports,lib,locale,lowio,
+  printf,secure(new),startup,stdio,string,utility}.rs,
+  tests/guest-progs/{crt_corpus21,crt_corpus21_windows,crt_files21,
+  crt_files21_windows,crt_printf21,crt_printf21_windows,crt_wassert,
+  k32_nls21}.c, tests/conformance/ (the same eight cases, new) and
+  tests/conformance/k32_resources/expected/ (oracle golden, new).
+Commands, exit codes, and decisive output:
+- wine cmd /c echo hi: exit 0 (Wine 11.21 works here; phase 2's socket
+  failure no longer applies).
+- cargo xtask oracle, twice per case with identical captures, exit 0:
+  k32_resources, crt_corpus21, crt_wassert (exit 3), crt_files21,
+  crt_printf21, k32_nls21. No golden written by hand.
+- cargo test -p crt --lib secure::tests: 6 passed; printf::tests: 9 passed.
+- cargo test -p nt-layer --lib tests::m4: 23 passed; tests::sections: 9 passed.
+- The six oracle cases and four oracle=no cases (crt_corpus21_windows,
+  crt_files21_windows, crt_printf21_windows, plus existing) ok by name.
+  Direct Wine runs of the _windows cases: crt_corpus21_windows failed every
+  check but the size-0 choice under Wine (run before its two wcscat_s NULL
+  checks were added), crt_printf21_windows faulted (expected D49).
+- Intermediate failures, corrected: oracle-vs-minwine diffs moved to D49
+  cases; two wrong test formats in crt_printf21 (guest access violations);
+  _wassert abort fast-fail (case clears _CALL_REPORTFAULT); missing
+  includes; one clippy lint (manual NUL string).
+- Final chain (scratchpad logs/, exits.txt):
+  timeout 600s cargo xtask guest-dlls: 0 (copied 8 DLLs)
+  timeout 120s cargo xtask check-guest-binaries: 0 (check-guest-binaries: ok)
+  timeout 600s cargo xtask guest-progs: 0
+  timeout 600s cargo xtask conformance <22 named M8 cases>: 0 (all ok)
+  timeout 1800s cargo xtask conformance: 0 (35 ok, 79 M8 skipped: not passes)
+  timeout 300s cargo xtask conformance crt_hello crt_selfcheck crt_strings: 0
+  timeout 1800s cargo xtask ci --without-math-reference: 0 (check-lints,
+    check-guest-unsafe, check-nt-layer-deps, apiset-table, strict ok)
+  timeout 120s cargo xtask api-status --write: 0; --strict: 0
+    (core tier 10703: 1569 tested, 540 implemented, 1101 partial, 10 stub,
+    7483 missing)
+  timeout 30s git diff --check: 0; cargo fmt host/guest --check: 0, 0.
+  cargo clippy guest -D warnings: clean after the lint fix.
+- M8 reference list (1843 rows) before -> after: tested 429 -> 470,
+  implemented 300 -> 300, partial 966 -> 1024, stub 0 -> 2, missing 148 -> 47.
+  101 rows left missing: 41 tested, 58 partial, 2 stub (_heapmin).
+Evidence directory: scratchpad task21-phase3/ (progress.md, report.md,
+  logs/, m8-before.txt, m8-after.txt, stale-before/after.tsv).
+Remaining prerequisites/failures:
+- Task 21 stays PROGRESS: the exit gate is not met. 47 M8 rows still
+  missing: 22 math (deferred), 8 UCRT scanf (__stdio_common_vf(w)scanf,
+  vs(w)scanf), 12 NLS (CompareStringW, GetLocaleInfoA/W/Ex, GetDateFormatW,
+  GetTimeFormatW on kernel32 and the API set; the kernelbase rows too),
+  _seh_filter_dll (2, undocumented filter), RtlFormatMessage(Ex),
+  RtlLoadString (undocumented NT ABI). 1024 partial and 300 implemented
+  rows remain unresolved under the strict standard.
+- D117 correction (ReadFileEx/WriteFileEx to M9) still awaits user approval;
+  untouched. The seventh class (missing-retained) is still pending; no
+  status keyword added.
+- Math stale references (crt::math::private_class, conformance:math_polynomial,
+  _set_controlfp tests=none) left for the math review; 105 non-M8 stale
+  references unchanged.
+- Tasks 18/19 stay PROGRESS; no Windows observation claimed.
+Deviations: the brief's counts (27 missing rows) were re-derived: 99 more
+  corpus-required missing rows existed and were taken first. Several Learn
+  pages were cited by title only; those functions stay partial.
+  IMPLEMENTED = 7. No commit, push, branch, stash or PR.
+Finished: 2026-11-05; PROGRESS implementation checkpoint, not Task 21 completion.
+```

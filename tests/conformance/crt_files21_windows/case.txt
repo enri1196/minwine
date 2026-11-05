@@ -1,0 +1,6 @@
+# M8b Task 21 phase 3 (D182, D49): argument checks of the D182 file and
+# descriptor exports the oracle Wine does not share, and labelled choices
+# (tests/guest-progs/crt_files21_windows.c).
+exe = crt_files21_windows.exe
+since = M8
+oracle = no

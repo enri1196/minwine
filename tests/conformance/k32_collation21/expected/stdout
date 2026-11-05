@@ -1,0 +1,55 @@
+compare space bang: 1 error 0
+compare bang digit: 1 error 0
+compare plus digit: 1 error 0
+compare dollar digit: 1 error 0
+compare a b, ab: 1 error 0
+compare a.b, ab: 1 error 0
+compare digit letter: 1 error 0
+compare ab aB: 1 error 0
+compare aB Ab: 1 error 0
+compare Ab ac: 1 error 0
+compare e e-acute: 1 error 0
+compare e-acute e-grave: 1 error 0
+compare e-acute f: 1 error 0
+compare precomposed decomposed: 2 error 0
+compare u-diaeresis decomposed: 2 error 0
+compare a-ring decomposed: 2 error 0
+compare cab Cab: 1 error 0
+compare Cab cab-acute: 1 error 0
+compare cab-acute dab: 1 error 0
+compare Ea e-acute-a: 1 error 0
+compare NORM_IGNORENONSPACE: 2 error 0
+compare LINGUISTIC_IGNOREDIACRITIC: 2 error 0
+compare NORM_IGNORENONSPACE E-acute e: 3 error 0
+compare NORM_IGNORENONSPACE|NORM_IGNORECASE: 2 error 0
+compare z alpha: 1 error 0
+compare alpha beta: 1 error 0
+compare Alpha alpha: 3 error 0
+compare Alpha alpha, NORM_IGNORECASE: 2 error 0
+compare alpha cyrillic a: 1 error 0
+compare cyrillic a be: 1 error 0
+compare cyrillic A a: 3 error 0
+compare cyrillic hebrew: 1 error 0
+compare hebrew arabic: 1 error 0
+compare arabic thai: 1 error 0
+compare thai prevowel order: 1 error 0
+compare hangul syllables: 1 error 0
+compare hangul cjk: 1 error 0
+compare cjk: 1 error 0
+compare cjk extension A: 1 error 0
+compare cjk supplementary: 1 error 0
+compare hiragana katakana, NORM_IGNOREKANATYPE: 2 error 0
+compare half-width katakana, NORM_IGNOREWIDTH: 2 error 0
+compare full-width B: 3 error 0
+compare full-width B, NORM_IGNOREWIDTH: 2 error 0
+compare embedded NUL: 2 error 0
+compare ZWNJ: 2 error 0
+compare ZWJ: 2 error 0
+compare kashida: 2 error 0
+compare NORM_IGNORESYMBOLS equals: 2 error 0
+compare NORM_IGNORESYMBOLS space: 2 error 0
+compare SORT_DIGITSASNUMBERS a2 a10: 1 error 0
+compare SORT_DIGITSASNUMBERS 10 11: 1 error 0
+compare SORT_DIGITSASNUMBERS 9 a: 1 error 0
+compare word sort a-b ab: 3 error 0
+compare string sort a-b ab: 1 error 0

@@ -1,0 +1,4 @@
+# M8b Task 21 phase 3 (D182): UCRT's positional and secure printf entry
+# points (tests/guest-progs/crt_printf21.c).
+exe = crt_printf21.exe
+since = M8

@@ -1,0 +1,208 @@
+# Task 21 native Windows observation probes (D183)
+
+These probes record how Windows behaves for the M8b Task 21 items that
+D183 records as unverified on Windows. They **record observations only**:
+they hold no expected values, make no verdicts and are not conformance
+goldens. A successful build or a successful workflow run is not a verdict
+either. A zero exit code means only that the probe reached its `END` line.
+Someone still has to read the output against D183 before any
+`api/status.txt` row can move to `tested`, and that is a separate step.
+
+No Windows results were available when the probes were written. They were
+cross-built with llvm-mingw and their imports checked. They were also run
+once under Wine 11.21, as a smoke test of the probe logic only. That Wine
+run is not Windows evidence.
+
+## Probes
+
+Each probe is one C file with no CRT. Output goes to stdout through
+`WriteFile`, one line per call, and every probe ends with an `END` line.
+The probes link only Kernel32 and resolve the ucrtbase and ntdll entry
+points at run time with `GetProcAddress`. Each call to a probed API runs
+under SEH (`__try`/`__except`). If an exception is caught, its code shows in
+the `exception=` field and the result field keeps the sentinel it started
+with: `ret=2147483647` (`_seh_filter_*`), `status=7fffffff` (`Rtl*`) or
+`ret=0`.
+
+| File | Family | Inputs taken from |
+|---|---|---|
+| `probe_seh_filter.c` | `_seh_filter_dll` (ucrtbase) | `tests/guest-progs/crt_seh_filter_dll.c`, D183 continuation |
+| `probe_rtlmessage.c` | `RtlFormatMessage`, `RtlFormatMessageEx` (ntdll) | `tests/guest-progs/ntdll_rtlmessage21.c`, `ntdll_rtlmessage21_windows.c` |
+| `probe_nls.c` | `GetLocaleInfoA/W/Ex`, `CompareStringW`, `GetDateFormatW`, `GetTimeFormatW` (kernel32) | `tests/guest-progs/k32_nls_basics21.c`, `k32_nls_basics21_windows.c`, `crates/crt/src/nls.rs` tests |
+
+### `probe_seh_filter.c`
+
+- Loads `ucrtbase.dll` by name and prints the path it loaded from.
+- `FILTER dll` lines call `_seh_filter_dll` in three modes. In each mode,
+  SIGSEGV, SIGFPE and SIGILL are set through ucrtbase's own `signal` to
+  `SIG_DFL`, to a probe handler, or to `SIG_IGN`.
+- Codes used: the nine D183 oracle codes (C0000005, E06D7363, C0000094,
+  C000008E, C000001D, C0000096, 80000003, C00000FD, 40010005). Also the
+  other STATUS_FLOAT_* codes, STATUS_INTEGER_OVERFLOW, 0 and E0000001.
+- Extra calls: the oracle's NULL `EXCEPTION_POINTERS` call, and two calls
+  whose code argument differs from the record's `ExceptionCode`.
+- Each line records:
+  - the return value;
+  - any exception caught;
+  - how many times the handler ran, and the last signal it received;
+  - each signal's handler after the call (`dfl`/`ign`/`probe`/`other`), to
+    show whether the filter reset it.
+- `FILTER exe` lines run `_seh_filter_exe` on the same inputs as a control.
+  `_seh_filter_exe` is the filter that does call handlers, so these lines
+  show that the probe can detect a handler call. They run in a child
+  process (`--exe-control`), and the parent prints the child's exit code in
+  a `CHILD` line.
+
+### `probe_rtlmessage.c`
+
+- Signature: D183's, which is the one the Wine oracle uses. Microsoft does
+  not document either function. The probe prints whether ntdll exports
+  `RtlFormatMessage`, `RtlFormatMessageEx` and `RtlLoadString`.
+  `RtlLoadString` is only looked up, never called.
+- Oracle and `_windows` cases: every call from `ntdll_rtlmessage21.c`, with
+  the same format strings, widths, flags, argument arrays, `va_list`s and
+  buffer sizes. Also the `RtlFormatMessage` calls from
+  `ntdll_rtlmessage21_windows.c`: wrapping at widths 7, 5 and 20, and
+  floating-point inserts.
+- Each line records:
+  - the status;
+  - the returned length (set to 12345 before the call);
+  - the text, when the status is success;
+  - otherwise the first buffer units, from a buffer pre-filled with 0x2a2a.
+- Overflow (`SIZE` lines): buffer sizes 0..16 bytes for `abcdef` and 0..14
+  bytes for `x%1y`. Each line dumps the whole buffer and the returned length
+  (set to 77 before the call). This shows the partial write and whether a
+  terminator is written.
+- `*` widths: Learn's two examples, plus further shapes. With an argument
+  array and with a `va_list`, they show whether the following inserts keep
+  their numbers or shift.
+- `%n` inside an insert: the probe passes a valid pointer and prints it
+  afterwards.
+- Line wrapping: nine source strings at widths 0, 1..8, 10, 12, 20, 0xFE and
+  0xFF. The `FMW` lines run `FormatMessageW` (documented) on the same
+  strings and widths as a control.
+- NULL returned-length pointer: this runs last. Each case runs in its own
+  child process (`--null-length N`): success, overflow, and the Ex form. A
+  `NULLLEN` line records the status and any SEH exception. The parent's
+  `CHILD` line records the child's exit code, so a crash that SEH does not
+  catch still shows up as that exit code.
+
+### `probe_nls.c`
+
+- `ENV` lines: user and system LCIDs and locale names, UI languages, ACP,
+  OEMCP, and `LocaleNameToLCID("en-US")`.
+- Locales used: explicit English (United States), with LCID 0x409 for the
+  LCID functions and `"en-US"` for `GetLocaleInfoEx`. Also the user
+  default, with `LOCALE_USER_DEFAULT` (0x400) for the LCID functions and
+  `LOCALE_NAME_USER_DEFAULT` (NULL) for `GetLocaleInfoEx`. The LCID
+  functions take no locale names.
+- `GLIW`/`GLIEX`/`GLIA` lines: every LCTYPE in D183's retained table, in six
+  forms:
+  - W with 0x409;
+  - W with 0x409 and `LOCALE_NOUSEROVERRIDE`;
+  - W with the user default;
+  - Ex with "en-US";
+  - Ex with the user default;
+  - A with 0x409.
+  Each line gives the return value, the error, the text without its
+  terminator, and whether a terminator was written. The oracle's argument
+  cases follow (`LOCALE_RETURN_NUMBER` with raw bytes, sizes, NULL or
+  negative buffers, bad LCTYPEs), then the LCID and name identity cases,
+  including `LOCALE_INVARIANT`, `""`, 0x407 and `de-DE`.
+- `DATE`/`TIME` lines:
+  - every `GetDateFormatW`/`GetTimeFormatW` call from both oracle programs,
+    for both locales;
+  - `y`/`yy`/`yyy`/`yyyyy` pictures for years whose last digit and last two
+    digits differ visibly (2009, 2010, 2000, ...);
+  - `g`/`gg` era pictures for 2024, 1601 and 30827, with
+    `GetCalendarInfoW` `CAL_SERASTRING`/`CAL_SABBREVERASTRING` as context
+    for D183's "A.D.";
+  - 21 time pictures under 9 `TIME_*` flag sets, for the separators next to
+    dropped seconds, minutes and markers;
+  - each single flag bit 0..31, with and without a picture.
+- `CMP` lines: every `CompareStringW` call from both oracle programs, for
+  both locales. Then every ordered pair (i < j) of a fixed list of 40
+  strings, under 0, `SORT_STRINGSORT`, `NORM_IGNORECASE`,
+  `NORM_IGNORESYMBOLS`, `SORT_DIGITSASNUMBERS` and
+  `SORT_STRINGSORT | SORT_DIGITSASNUMBERS`. The list is the
+  k32_nls_basics21 strings, the `crt::nls` word/string sort strings, and
+  digit runs with leading zeros. An `ORDER` line gives the stable
+  insertion-sort order for each flag set.
+
+## Build and run
+
+The real run is the `task21-windows-probe` GitHub Actions workflow
+(`.github/workflows/task21-windows-probe.yml`). It is manual only
+(`workflow_dispatch`) and runs on the pinned `windows-2025` runner. It does
+the following:
+
+- records the environment: Windows build, culture, system locale, user
+  languages, time zone, the `HKCU\Control Panel\International` user
+  overrides, and the versions and SHA256 hashes of ntdll, kernelbase,
+  kernel32, ucrtbase and the NLS data files;
+- builds each probe with the runner's MSVC:
+
+  ```bat
+  cl /nologo /c /W4 /O1 /GS- /std:c11 /Fo:<probe>.obj <probe>.c
+  link /nologo /nodefaultlib /entry:probe_entry /subsystem:console /map:<probe>.map /out:<probe>.exe <probe>.obj kernel32.lib
+  dumpbin /nologo /imports /out:<probe>-imports.txt <probe>.exe
+  ```
+
+- runs each probe once in its own step, with a 5-minute timeout, capturing
+  `<probe>-stdout.txt`, `<probe>-stderr.txt` and `<probe>-exit.txt`;
+- hashes everything in the capture directory into `SHA256SUMS`;
+- uploads the artifact `task21-windows-probe-windows-2025-<run_id>`;
+- fails its last step if any probe was not built, timed out, or exited
+  non-zero.
+
+Nothing is committed by that run. The user starts it from the Actions tab:
+**task21-windows-probe**, then **Run workflow**.
+
+A non-zero exit, or a missing exit file, means the probe did not reach
+`END`. It is not a Windows verdict, and the stdout up to that point is
+still evidence. Crashes that the probes isolate in child processes show
+only in the `CHILD` lines and do not make the probe's own exit code
+non-zero.
+
+The local cross-check (not Windows evidence) builds each probe with
+llvm-mingw:
+
+```sh
+timeout 60s x86_64-w64-mingw32-clang -std=c11 -O1 -Wall -Wextra -Werror \
+  -ffreestanding -fno-builtin -fno-stack-protector -fms-extensions \
+  -fasynchronous-unwind-tables -nostdlib -Wl,--entry,probe_entry \
+  -Wl,--subsystem,console tests/windows-probes/task21/probe_nls.c \
+  -lkernel32 -o target/m8b/task21/probe_nls.exe
+x86_64-w64-mingw32-objdump -p target/m8b/task21/probe_nls.exe   # KERNEL32.dll only
+```
+
+## Evidence limits
+
+- **One machine.** Each run is one Windows Server 2025 runner image. Client
+  Windows (10/11) builds, other server builds, and later updates to ucrtbase
+  or ntdll are not covered. Compare `environment.txt` before you combine
+  runs.
+- **Locale.** The locale data are those of the runner's installed NLS
+  files. User-default results depend on the runner's user locale and on any
+  user overrides; both are recorded in `environment.txt` and `ENV`. Results
+  for an explicit 0x409 also reflect user overrides when en-US is the user
+  locale. The `LOCALE_NOUSEROVERRIDE` rows separate the two.
+- **Live time.** The "today" and "now" lines use the live clock and differ
+  from run to run.
+- **Undocumented signatures.** `RtlFormatMessage(Ex)` are called with
+  D183's signature. If Windows uses a different one, the results only show
+  what that call did; they do not show what the function is meant to do.
+  `_seh_filter_dll` is undocumented too.
+- **Synthetic calls.** The filters are called directly with synthetic
+  `EXCEPTION_POINTERS`, not during a real exception dispatch. A
+  dispatch-time difference is not observed.
+- **Scope.**
+  - These probes do not cover the D179 and D182 unverified items. That
+    includes the `PathCchSkipRoot`, sparse-file, `AddDllDirectory` and
+    `rand_s` choices, and the CRT export choices.
+  - They do not cover scanf (D183's other family) or `RtlLoadString`
+    behaviour.
+  - They do not cover locales other than en-US, or `CompareStringW` beyond
+    the fixed list.
+- **No comparison.** The probes compare nothing with minwine. Reading the
+  results against D183 and the conformance goldens is a separate step.

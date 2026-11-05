@@ -1,0 +1,5 @@
+# M8b Task 21 (D185): CompareStringW's DUCET order beyond ASCII for
+# English (United States) (tests/guest-progs/k32_collation21.c). The oracle
+# prefix's user locale is English (United States), D107's only locale.
+exe = k32_collation21.exe
+since = M8

@@ -1,0 +1,7 @@
+# M8b Task 21 math review (D184): the documented _dexp and _dnorm
+# primitive families; Wine 11.21 lacks them, so self-checking (D49).
+# Errno, flags and the _dnorm return are unverified on Windows.
+exe = math_dexp_dnorm.exe
+since = M8
+oracle = no
+timeout-seconds = 600

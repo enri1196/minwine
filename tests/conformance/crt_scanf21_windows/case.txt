@@ -1,0 +1,5 @@
+# M8b Task 21 phase 4 (D183, D49): documented scanf behaviour the oracle
+# does not share (tests/guest-progs/crt_scanf21_windows.c).
+exe = crt_scanf21_windows.exe
+since = M8
+oracle = no

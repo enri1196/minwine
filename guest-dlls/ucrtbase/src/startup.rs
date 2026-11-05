@@ -741,57 +741,110 @@ fn update_environment(old: u64, text: u64, name_len: usize, wide: bool) -> Optio
     }
     Some((table, copy))
 }
-#[unsafe(no_mangle)]
-pub extern "C" fn _putenv(text: u64) -> i32 {
+/// The table update shared by `_putenv` and `_wputenv` (D181, D182):
+/// `text` ("name=value") goes into the table of its own width first; the
+/// other width's table, if it was created, gets the ACP conversion.
+fn putenv_impl(text: u64, wide: bool) -> i32 {
     if text == 0 {
         return invalid::fail(-1);
     }
-    let len = ptr::strlen(text);
-    let Some(name_len) = (0..len).find(|i| ptr::read_u8(text + *i as u64) == b'=') else {
+    let (unit, len) = if wide { (2u64, ptr::wcslen(text)) } else { (1u64, ptr::strlen(text)) };
+    let at = |i: usize| -> u32 {
+        if wide { u32::from(ptr::read_u16(text + 2 * i as u64)) } else { u32::from(ptr::read_u8(text + i as u64)) }
+    };
+    let Some(name_len) = (0..len).find(|i| at(*i) == u32::from(b'=')) else {
         return invalid::fail(-1);
     };
     if name_len == 0 {
         return invalid::fail(-1);
     }
-    if initialize_environment(false) != 0 {
+    if initialize_environment(wide) != 0 {
         return -1;
     }
-    let old = ENVIRON.load(Ordering::Acquire);
-    let wide_old = WENVIRON.load(Ordering::Acquire);
-    let Some((table, copy)) = update_environment(old, text, name_len, false) else {
+    let (own, other) = if wide { (&WENVIRON, &ENVIRON) } else { (&ENVIRON, &WENVIRON) };
+    let old = own.load(Ordering::Acquire);
+    let other_old = other.load(Ordering::Acquire);
+    let Some((table, copy)) = update_environment(old, text, name_len, wide) else {
         return -1;
     };
-    let mut wide_new = None;
-    if wide_old != 0 {
-        let need = crate::imports::MultiByteToWideChar(0, 0, text, -1, 0, 0);
-        let w = if need > 0 { heap::alloc(2 * need as u64, false) } else { 0 };
-        if w == 0 {
-            heap::release(copy);
-            heap::release(table);
-            return -1;
-        }
-        crate::imports::MultiByteToWideChar(0, 0, text, -1, w, need);
-        let wlen = ptr::wcslen(w);
-        let sep = (0..wlen).find(|i| ptr::read_u16(w + 2 * *i as u64) == 61).unwrap_or(wlen);
-        wide_new = update_environment(wide_old, w, sep, true);
-        let replaced = find(wide_old, w, sep, 2);
-        let replaced = if replaced == 0 { 0 } else { replaced - 2 * (sep as u64 + 1) };
-        heap::release(w);
-        if let Some((t, _)) = wide_new {
-            WENVIRON.store(t, Ordering::Release);
-            heap::release(replaced);
-            heap::release(wide_old);
+    if other_old != 0 {
+        // The other width: convert, then update its table the same way.
+        let (need, ounit) = if wide {
+            (crate::imports::WideCharToMultiByte(0, 0, text, -1, 0, 0, 0, 0), 1u64)
         } else {
+            (crate::imports::MultiByteToWideChar(0, 0, text, -1, 0, 0), 2u64)
+        };
+        let t = if need > 0 { heap::alloc(ounit * need as u64, false) } else { 0 };
+        if t == 0 {
             heap::release(copy);
             heap::release(table);
             return -1;
         }
+        if wide {
+            crate::imports::WideCharToMultiByte(0, 0, text, -1, t, need, 0, 0);
+        } else {
+            crate::imports::MultiByteToWideChar(0, 0, text, -1, t, need);
+        }
+        let olen = if wide { ptr::strlen(t) } else { ptr::wcslen(t) };
+        let oat = |i: usize| -> u32 {
+            if wide { u32::from(ptr::read_u8(t + i as u64)) } else { u32::from(ptr::read_u16(t + 2 * i as u64)) }
+        };
+        let sep = (0..olen).find(|i| oat(*i) == u32::from(b'=')).unwrap_or(olen);
+        let updated = update_environment(other_old, t, sep, !wide);
+        let replaced = find(other_old, t, sep, ounit);
+        let replaced = if replaced == 0 { 0 } else { replaced - ounit * (sep as u64 + 1) };
+        heap::release(t);
+        let Some((ot, _)) = updated else {
+            heap::release(copy);
+            heap::release(table);
+            return -1;
+        };
+        other.store(ot, Ordering::Release);
+        heap::release(replaced);
+        heap::release(other_old);
     }
-    let replaced = find(old, text, name_len, 1);
-    let replaced = if replaced == 0 { 0 } else { replaced - (name_len as u64 + 1) };
-    ENVIRON.store(table, Ordering::Release);
+    let replaced = find(old, text, name_len, unit);
+    let replaced = if replaced == 0 { 0 } else { replaced - unit * (name_len as u64 + 1) };
+    own.store(table, Ordering::Release);
     heap::release(replaced);
     heap::release(old);
-    let _ = wide_new;
     0
+}
+
+/// `int _putenv(const char *envstring)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _putenv(text: u64) -> i32 {
+    putenv_impl(text, false)
+}
+
+/// `int _wputenv(const wchar_t *envstring)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _wputenv(text: u64) -> i32 {
+    putenv_impl(text, true)
+}
+
+/// `errno_t _wputenv_s(const wchar_t *name, const wchar_t *value)`: NULL
+/// arguments are invalid parameters (`EINVAL`); an empty value removes the
+/// variable, as `_wputenv("name=")` does.
+#[unsafe(no_mangle)]
+pub extern "C" fn _wputenv_s(name: u64, value: u64) -> i32 {
+    if name == 0 || value == 0 {
+        return invalid::fail(EINVAL);
+    }
+    let (n, v) = (ptr::wcslen(name) as u64, ptr::wcslen(value) as u64);
+    if n == 0 || (0..n).any(|i| ptr::read_u16(name + 2 * i) == u16::from(b'=')) {
+        return invalid::fail(EINVAL);
+    }
+    let text = heap::alloc(2 * (n + v + 2), false);
+    if text == 0 {
+        errno::set(ENOMEM);
+        return ENOMEM;
+    }
+    ptr::copy(text, name, 2 * n);
+    ptr::write_u16(text + 2 * n, u16::from(b'='));
+    ptr::copy(text + 2 * (n + 1), value, 2 * v);
+    ptr::write_u16(text + 2 * (n + 1 + v), 0);
+    let r = putenv_impl(text, true);
+    heap::release(text);
+    if r == 0 { 0 } else { errno::get() }
 }

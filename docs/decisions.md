@@ -7667,3 +7667,628 @@ undocumented argument/parse-context semantics. Sources read 2026-11-05:
 - https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-message_resource_data
 - https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-message_resource_entry
 - https://learn.microsoft.com/en-us/windows/win32/debug/pe-format
+
+## D182. Task 21 phase 3: corpus-required CRT exports and the oracle (M8b)
+
+Recorded 2026-11-05 before phase-3 implementation, by the Claude Code
+phase-3 session. It changes no scope, milestone or status vocabulary; it
+records the design of the retained exports implemented in this phase.
+
+**Re-derived state.** At the start of the phase `cargo xtask api-status --list
+'*' --target M8` gives 1843 reference rows: 429 tested, 300 implemented, 966
+partial, 148 missing. The 148 missing rows are 22 deferred math exposures, 27
+exposures of the 15 phase-2 retained pairs (D181), and 99 exposures of
+corpus-required pairs that phase 2 did not take up (phase 1's
+`corpus-required` class: 108 rows, 59 host/name pairs, all still missing).
+Phase 3 starts with the corpus-required CRT pairs, because approved corpus
+programs import them.
+
+**Oracle availability.** `cargo xtask oracle` works in this session's
+environment (Wine 11.21; wineserver binds its socket). Normal behaviour gets
+oracle goldens through that command only; documented Windows behaviour that
+Wine does not share goes in `oracle = no` cases under D49. No golden is
+written by hand. The D181 `k32_resources` golden was recorded the same way.
+
+**Bounded string copies (`strcpy_s`, `strcat_s`, `strncpy_s` and the wide
+forms; `wcstok_s`).** The decisions are pure arithmetic in a new safe
+`crt::secure` module with host tests; ucrtbase copies the guest units.
+Microsoft Learn's error tables apply: NULL destination is `EINVAL` with the
+destination unchanged; NULL source is `EINVAL` with the first unit cleared;
+a destination too small is `ERANGE` with the first unit cleared; `strcat_s`
+on an unterminated destination is `EINVAL`, unchanged; `strncpy_s` copies the
+lesser of `count` and the source length, `_TRUNCATE` copies what fits and
+returns `STRUNCATE` (80) if anything was cut. Every error invokes the
+invalid-parameter handler and sets `errno`. A size of 0 cannot have its first
+unit cleared: Learn's `strcpy_s`/`strcat_s` tables say `ERANGE` while its
+`strncpy_s` table says `EINVAL`, unchanged; all three use `EINVAL`,
+unchanged (the parameter "must be greater than zero"). That is an unverified
+choice. `wcstok_s` follows the `strtok_s` table.
+
+**Restartable and bounded conversions (`mbrtowc`, `mbrlen`, `wcrtomb`,
+`mbstowcs_s`, `wcstombs_s`).** Over D177's locales. `mbstate_t` is UCRT's
+8-byte object; its content is ours: pending UTF-8 lead and continuation
+bytes for the multibyte direction, a pending high surrogate for `wcrtomb`.
+NULL state uses one internal object per function. The restartable UTF-8
+decoder is pure `crt` logic with host tests. Results follow Learn: 0 for the
+null character, 1..count bytes, `(size_t)-2` for an incomplete but valid
+prefix, `(size_t)-1` with `EILSEQ`. A character outside the BMP cannot be one
+`wchar_t`; `mbrtowc` reports it as `EILSEQ` (unverified choice, as D177's
+`mbtowc`). The `_s` forms follow Learn's tables: the return count includes
+the terminator, NULL destination with size 0 sizes the result, the
+destination is always terminated, `_TRUNCATE` gives `STRUNCATE` when it cut,
+too small is `ERANGE` with an empty destination, an unconvertible character
+gives `EILSEQ`, a zero count and an empty destination, without the handler.
+
+**Small exports.** `_byteswap_ushort`/`_byteswap_ulong`; `_getpid` is
+`GetCurrentProcessId`; `clock` follows D178's msvcrt contract (elapsed time
+since the CRT attached, in 1000 units, -1 when it does not fit), with the
+overflow arithmetic in `crt`; `__sys_errlist`/`__sys_nerr` expose the
+existing `strerror` table (43 entries); `_wassert` writes Learn's message
+"Assertion failed: <expr>, file <file>, line <n>" on stderr and calls
+`abort`; `_wputenv`/`_wputenv_s` share `_putenv`'s table update (D181) with
+the wide table first; `wcscoll`/`wcsxfrm` are ordinal in D107's locales,
+which is the "C" locale's documented behaviour and only a subset of the
+English (United States) locale's linguistic order (partial); vcruntime140's
+`strrchr` forwards to ucrtbase as its `strchr` and `strstr` do. `_heapmin`
+releases nothing and returns 0: a success stub, which claude.md allows only
+because a target program (corpus-python) imports it; recorded as `stub`.
+`_seh_filter_dll` has no Microsoft documentation of its filter decision and
+stays missing.
+
+Statuses are `tested` only where a passing case covers the whole documented
+contract; every unverified choice above keeps its function `partial`.
+
+Sources read 2026-11-05 (Microsoft Learn):
+- https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/strcpy-s-wcscpy-s-mbscpy-s?view=msvc-170
+- https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/strncpy-s-strncpy-s-l-wcsncpy-s-wcsncpy-s-l-mbsncpy-s-mbsncpy-s-l?view=msvc-170
+- https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/strcat-s-wcscat-s-mbscat-s?view=msvc-170
+- https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/strtok-s-strtok-s-l-wcstok-s-wcstok-s-l-mbstok-s-mbstok-s-l?view=msvc-170
+- https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/mbrtowc?view=msvc-170
+- https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/mbrlen?view=msvc-170
+- https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/wcrtomb?view=msvc-170
+- https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/mbstowcs-s-mbstowcs-s-l?view=msvc-170
+- https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/wcstombs-s-wcstombs-s-l?view=msvc-170
+
+Cited by Learn title only, not re-fetched in this session (unverified here):
+"_byteswap_uint64, _byteswap_ulong, _byteswap_ushort", "_getpid", "clock",
+"errno, _doserrno, _sys_errlist, and _sys_nerr", "assert macro, _assert,
+_wassert", "_putenv_s, _wputenv_s", "_heapmin", "strcoll functions",
+"strxfrm, wcsxfrm".
+
+D182 continuation (2026-11-05, same session, after the first checkpoint):
+
+- **Positional and secure printf.** `crt::printf` gains a `positional`
+  configuration and an `Env::seek`. Every Win64 variadic argument takes one
+  8-byte slot, so position n is slot n-1. Before writing, a `_p` format is
+  checked against Learn's "printf_p Positional Parameters": no mixing of
+  positional and ordinary specifications, every parameter from 1 to the
+  highest used is used, positions 1.._ARGMAX (100); otherwise the handler
+  runs and the call is -1 with `EINVAL`. Learn's examples are host tests.
+  The `_p` buffer functions keep `__stdio_common_vsprintf`'s option rules.
+  `__stdio_common_vf(w)printf_s` are the stream functions without positions:
+  Learn's printf_s difference (format validation) is what every UCRT printf
+  here already does. `__stdio_common_vsn(w)printf_s` follow Learn's
+  `_vsnprintf_s` behaviour summary; where it has two rows for count 0 with a
+  buffer, the specific row (terminate, -1) is used; a `%c` encoding error
+  fails the call rather than skipping the character (partial).
+  Learn page read: https://learn.microsoft.com/en-us/cpp/c-runtime-library/printf-p-positional-parameters?view=msvc-170 ,
+  https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/printf-s-printf-s-l-wprintf-s-wprintf-s-l?view=msvc-170 ,
+  https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/vsnprintf-s-vsnprintf-s-vsnprintf-s-l-vsnwprintf-s-vsnwprintf-s-l?view=msvc-170 .
+- **Files and descriptors** (`_getdrive`, `_mkdir`, `_wmkdir`, `_wrmdir`,
+  `_wchmod`, `_wgetcwd`, `_wstat64i32`, `_findfirst64i32`,
+  `_findnext64i32`, `_findclose`, `_dup`, `_dup2`, `_locking`, `_fsopen`,
+  `freopen_s`) over kernelbase, in a new `ucrtbase::fsops` module and
+  `stdio`. `_wrmdir` reports `ENOTEMPTY` for ERROR_DIR_NOT_EMPTY and
+  ERROR_DIRECTORY (the oracle agrees). `_dup2` does not change the standard
+  handles for 0..2. `_locking` uses exclusive locks and ten one-second
+  retries. Their Learn pages were cited by title only; argument-check
+  details stay partial until read.
+- **NLS.** `CompareStringOrdinal` (code-unit order; ignore-case over D178's
+  casing table only; a negative count is NUL-terminated, as the oracle, where
+  Learn names -1), `GetUserDefaultLCID` (0x409), `IsValidLocale` (0x409
+  only).
+- **`_wassert`** ends its message with a blank line: Learn gives no line
+  ending, the oracle prints "\r\n\r\n". The `crt_wassert` case clears
+  `_CALL_REPORTFAULT` first, because UCRT's abort otherwise fast-fails
+  (minwine does; Wine does not), and Learn's exit code 3 is what the case
+  checks.
+- **Oracle observations used as D49 differences** (Wine 11.21 through
+  `cargo xtask oracle` and a direct run of each `_windows` case): Wine's
+  `strcat_s` on an unterminated destination gives ERANGE; its `strncpy_s`,
+  `wcsncpy_s` and `wcscat_s` skip the handler; its UTF-8 `mbrtowc`/`mbrlen`
+  do not restart (2 and U+FFFD for a split U+20AC; 0x80 accepted); its
+  `mbstowcs_s` returns 0 with `*ret` (size_t)-1 on an invalid character; its
+  `_sys_errlist[ERANGE]` is the host's text; it skips the handler for the
+  D182 file argument checks and leaves `errno` 0 on `_locking` conflicts; its
+  `_vsnprintf_s(NULL, 0, 0, ...)` returns 1 (Learn: 0) and it faults writing
+  to NULL for `_vsnprintf_s(NULL, 4, 0, ...)`. Wine agrees with D182's
+  size-0 `EINVAL` choice. Wine rejects a `_p` parameter used with two types
+  (`%1$ls` and `%1$d`); Learn does not say, and minwine does not check
+  types. None of these is a Windows observation.
+- **Evidence references.** For M8 rows, the obsolete `broker::tests::m4` and
+  `broker::tests::sections` references now name `nt_layer::tests::m4` and
+  `nt_layer::tests::sections` (D90 renamed the crate); both modules pass.
+  The remaining stale M8 references are math rows (`crt::math::private_class`,
+  `conformance:math_polynomial`, `_set_controlfp`'s `tests=none`), left for
+  the deferred math review. Stale references of non-M8 rows (105, mostly
+  `broker::tests::m4`/`m6`) are outside this task and unchanged.
+
+## D183. Task 21 phase 4: scanf, locale basics, NT message functions and `_seh_filter_dll` (M8b)
+
+Recorded 2026-11-05 before phase-4 implementation, by the Claude Code
+phase-4 session. It changes no scope, milestone or status vocabulary. It
+designs the 25 non-math M8 exposure rows still missing after D182
+(`cargo xtask api-status --list '*' --target M8 --status missing`, minus the
+22 math rows deferred to the math review). The math names (`_dexp`,
+`_dnorm`, `_except1`, `_fdexp`, `_fdnorm`, `_fpieee_flt`, `_ldexp`,
+`_o__dnorm`, `_o__except1`, `_o__fdexp`, `_o__ldexp`) are not touched.
+
+| Family | Direct exports (host) | Exposure rows |
+|---|---|---:|
+| UCRT scanf | `__stdio_common_vsscanf`, `_vswscanf`, `_vfscanf`, `_vfwscanf` (ucrtbase) | 8 |
+| Locale basics | `GetLocaleInfoA`, `GetLocaleInfoW`, `GetLocaleInfoEx`, `CompareStringW`, `GetDateFormatW`, `GetTimeFormatW` (kernelbase, kernel32 forwarders) | 12 |
+| NT messages | `RtlFormatMessage`, `RtlFormatMessageEx`, `RtlLoadString` (ntdll) | 3 |
+| SEH helper | `_seh_filter_dll` (ucrtbase) | 2 |
+
+Pure logic goes in safe `no_std` host-tested crates (`crt::scanf`,
+`crt::nls`, `rtl::message`); guest memory access stays in the DLLs.
+
+**scanf.** `crt::scanf` (D106) becomes generic over the unit (narrow
+bytes, UTF-16 units) and takes UCRT's options word: `SECURECRT` (1),
+`LEGACY_WIDE_SPECIFIERS` (2), `LEGACY_MSVCRT_COMPATIBILITY` (4, accepted,
+no effect here). Learn's tables decide the conversions: `c`, `s`, `[` take
+the function's width, `C`, `S` the other, `h` narrow, `l`/`w` wide; in the
+wide functions the natural width is wide under `LEGACY_WIDE_SPECIFIERS`
+(mingw's default) and narrow without it, as D106 already records for both
+families. Narrow input stored wide goes through the locale's multibyte
+conversion (D177), wide input stored narrow through the code page; an
+unconvertible character is a matching failure (unverified choice). The
+secure forms read an `unsigned` size slot after each `c`/`C`/`s`/`S`/`[`
+destination that is assigned; a field that does not fit with its
+terminator (or, for `%Nc`, N units) writes nothing, ends the scan and is
+not counted, as the scanf_s page states ("nothing is written to the
+buffer"); errno is left unchanged (unverified choice). `a`/`A` read
+hexadecimal floats (Learn). An unknown conversion character is matched as
+an ordinary character (Learn: "treated as an ordinary sequence of
+characters"). The result is the assignment count, or EOF when the input
+ends before the first conversion, including input that is only white
+space (Learn, C). The string functions read `count` units, or to the NUL
+when the count is `(size_t)-1`; a NUL inside the count ends the input
+(oracle agrees). NULL input or format, NULL stream, and a zero count
+(Learn's `_snscanf`) invoke the handler and give EOF with `EINVAL`. The
+stream functions lock the stream, read through its buffer, and return
+every character read but not consumed (the character that stopped a field)
+to it. `fwscanf` on an ANSI-mode stream converts the locale's multibyte
+characters (Learn: "behave identically if the stream is opened in ANSI
+mode"); Unicode stream modes stay a named gap (partial). Positional
+parameters do not exist for scanf; `crt::printf`'s positional work is
+unchanged.
+
+**Locale basics (D107's English (United States) only).** `GetLocaleInfoW/A`
+accept the LCIDs D178 knows except the invariant locale (0, 0x400, 0x800,
+0x409), `GetLocaleInfoEx` NULL, `LOCALE_NAME_SYSTEM_DEFAULT` and "en-US"
+(ASCII case-insensitive). The invariant locale's different data is not
+retained: LOCALE_INVARIANT and "" fail with `ERROR_CALL_NOT_IMPLEMENTED`;
+other LCIDs and names fail with `ERROR_INVALID_PARAMETER`, as D178. A
+declared table of LCTYPE values holds strings fixed by documented facts
+(LCID 0409, ISO 639/3166 codes, English names, code pages 1252/437,
+D177's lconv separators, the en-US day and month names Learn's format
+picture page uses, the en-US date/time pictures). Their exact Windows text
+for every field is unverified on Windows and checked against the oracle;
+a field where they differ goes to a D49 case. An LCTYPE outside the table
+fails with `ERROR_CALL_NOT_IMPLEMENTED` (never a guessed value).
+`LOCALE_NOUSEROVERRIDE` and `LOCALE_USE_CP_ACP` are accepted (no user
+overrides exist); `LOCALE_RETURN_NUMBER` returns the number for the `I`
+fields (2 units for W/Ex, 4 bytes for A, Learn) and `ERROR_INVALID_FLAGS`
+on a string field (unverified choice). `cchData` 0 returns the size with
+the terminator; too small gives `ERROR_INSUFFICIENT_BUFFER` (Learn); a
+negative size or a NULL buffer with a size gives `ERROR_INVALID_PARAMETER`
+(unverified choice). The A form converts with the ACP (all retained data
+is ASCII).
+
+`GetDateFormatW`/`GetTimeFormatW` implement Learn's format pictures and
+flags: `d dd ddd dddd M MM MMM MMMM y yy yyyy yyyyy g gg` and `h hh H HH m
+mm s ss t tt`, quoted text with `''` as a quote, more than four (date) or
+two (time) letters clamped, `y` as `yy` and `yyy` as `yyyy` (GetDateFormatEx's
+remarks; the picture page's "last digit" for `y` conflicts, the oracle
+follows the remarks). DATE_SHORTDATE (default), DATE_LONGDATE,
+DATE_YEARMONTH with no format; a flag with a format (LOCALE_NOUSEROVERRIDE
+included, oracle agrees), or two format flags together, is
+`ERROR_INVALID_FLAGS` (Learn's "cannot be used with" rows), and so are
+undocumented bits; DATE_USE_ALT_CALENDAR formats normally ("if one
+exists": en-US has none, unverified); DATE_MONTHDAY, DATE_LTRREADING,
+DATE_RTLREADING and DATE_AUTOLAYOUT fail with `ERROR_CALL_NOT_IMPLEMENTED`
+(no reading marks or month/day pattern retained). The day of week is computed,
+the time members of a date ignored and vice versa, years 1601..30827
+(Learn: earliest date January 1, 1601); out-of-range members give
+`ERROR_INVALID_PARAMETER`. The era string for `g` is "A.D." (unverified).
+TIME_NOMINUTESORSECONDS / TIME_NOSECONDS drop those pictures and the
+non-white-space separators next to them (the oracle's reading of Learn's
+"removes the separators following the minutes and/or seconds", which
+literally applied would also remove the space before "PM"; unverified),
+TIME_NOTIMEMARKER drops the marker and the separators before and after it
+(Learn; Wine keeps the one after, D49), TIME_FORCE24HOURFORMAT uses 24-hour
+hours and keeps the marker (Learn). NULL date/time uses `GetLocalTime`. English genitive month names
+equal the nominative ones.
+
+`CompareStringW` implements the documented word sort for the strings it
+can order without a weight table: ASCII letters, digits, hyphen and
+apostrophe. Alphanumerics compare case-insensitively first (digits before
+letters, letters alphabetical), then lowercase before uppercase at the first
+case difference (oracle agrees; unverified on Windows); in word sort the
+hyphen and apostrophe are ignored until everything else is equal, then the
+string without them sorts first (Learn's coop/co-op table); SORT_STRINGSORT
+makes them symbols that sort before alphanumerics, apostrophe before
+hyphen (unverified). NORM_IGNORECASE, LINGUISTIC_IGNORECASE drop the case
+level; NORM_IGNORESYMBOLS drops hyphen and apostrophe; NORM_IGNORENONSPACE,
+LINGUISTIC_IGNOREDIACRITIC, NORM_IGNOREKANATYPE, NORM_IGNOREWIDTH,
+NORM_LINGUISTIC_CASING and LOCALE_USE_CP_ACP have no effect on these
+characters; SORT_DIGITSASNUMBERS compares digit runs by value (Learn's "2
+before 10"; leading zeros do not count, unverified). In word sort the
+string without a hyphen or apostrophe sorts first, then the one whose
+first such character comes later, then the apostrophe before the hyphen
+(oracle; unverified). Any other unit (including a NUL inside a counted
+string) fails with `ERROR_CALL_NOT_IMPLEMENTED`; unknown flags with
+`ERROR_INVALID_FLAGS`;
+NULL strings with `ERROR_INVALID_PARAMETER`. Negative counts are
+NUL-terminated (Learn). Partial: no Unicode collation table.
+
+**NT message functions (undocumented NT interface).** No Microsoft
+documentation of `RtlFormatMessage`, `RtlFormatMessageEx` or
+`RtlLoadString` exists. The signatures used are the ones the Windows SDK's
+user-mode callers would need to share with FormatMessage, observed through
+the Wine oracle for the two it exports:
+`NTSTATUS RtlFormatMessage(PCWSTR format, ULONG width, BOOLEAN
+ignore_inserts, BOOLEAN ansi_args, BOOLEAN args_are_array, va_list *args,
+PWSTR buffer, ULONG bytes, ULONG *returned)` and `RtlFormatMessageEx` with
+a final `ULONG flags`. The text rules are FormatMessage's (Learn): `%1`..
+`%99` with optional `!printf!`, `%0`, `%n`, `%t`, `%r`, `%%` and other
+escaped characters, ignore-inserts copies inserts as written and keeps
+`%n`. Choices observed with the oracle (Wine 11.21) and unverified on
+Windows: sizes and the returned length are bytes including the
+terminator; too small gives STATUS_BUFFER_OVERFLOW with the units that
+fit written and the length untouched; a missing argument list, a trailing
+`%` or an unterminated `!` gives STATUS_INVALID_PARAMETER; width 0 writes
+a lone CR or LF as CR LF; width 0xFF turns source line breaks into spaces;
+`ansi_args` makes `%s` inserts ANSI and `%S` wide; a NULL string insert is
+"(null)"; `RtlFormatMessageEx`'s flags are ignored. A NULL returned-length
+pointer is allowed (unverified; Wine faults). Other widths follow Learn's
+FormatMessage rule: lines of at most `width` characters broken at white
+space, source line breaks as spaces, a word never split; Wine splits long
+words and breaks earlier, so wrapping is a D49 case. `*` widths and
+precisions follow Learn's FormatMessage examples: they come from the
+insert's own slots; with an argument array the next inserts keep their
+numbers, with a `va_list` each extra slot shifts the following ones.
+Floating-point conversions (Learn: not supported) and `%n` in an insert
+are STATUS_INVALID_PARAMETER (unverified choice; Wine prints the letter).
+Wine does not export `RtlLoadString`;
+its subset is built over D181's resource reader and the documented
+RT_STRING layout (16 counted strings per block, block `id / 16 + 1`):
+`NTSTATUS RtlLoadString(PVOID module, ULONG id, PCWSTR language, ULONG
+flags, PCWSTR *string, PUSHORT length, PWSTR language_name, PULONG
+language_length)` returns a pointer to the counted, unterminated string in
+the image and its length in characters. A NULL language and flags 0 only;
+a language, language-name output or nonzero flags give
+STATUS_NOT_IMPLEMENTED; a missing block gives the resource lookup's status,
+an empty entry STATUS_RESOURCE_NAME_NOT_FOUND. All unverified; partial,
+self-checking case (oracle = no, D49: Wine lacks the function).
+
+**`_seh_filter_dll`.** Undocumented. The oracle returns
+EXCEPTION_CONTINUE_SEARCH (0) for every code, with or without a signal
+handler installed, without calling the handler (unlike `_seh_filter_exe`).
+minwine implements that decision; unverified on Windows.
+
+**Oracle cases.** `crt_scanf21`, `k32_nls_basics21`, `ntdll_rtlmessage21`
+and `crt_seh_filter_dll` get goldens from `cargo xtask oracle` only (run
+twice, compared). Documented behaviour Wine does not share goes in
+`crt_scanf21_windows`, `k32_nls_basics21_windows` and
+`ntdll_rtlmessage21_windows` (oracle = no, D49); RtlLoadString is in the
+latter. Statuses are `tested` only where a passing case covers the whole
+declared contract; every unverified choice or named gap keeps `partial`.
+
+Sources read 2026-11-05 (Microsoft Learn):
+- https://learn.microsoft.com/en-us/cpp/c-runtime-library/format-specification-fields-scanf-and-wscanf-functions?view=msvc-170
+- https://learn.microsoft.com/en-us/cpp/c-runtime-library/scanf-type-field-characters?view=msvc-170
+- https://learn.microsoft.com/en-us/cpp/c-runtime-library/scanf-width-specification?view=msvc-170
+- https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/sscanf-sscanf-l-swscanf-swscanf-l?view=msvc-170
+- https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/sscanf-s-sscanf-s-l-swscanf-s-swscanf-s-l?view=msvc-170
+- https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/scanf-s-scanf-s-l-wscanf-s-wscanf-s-l?view=msvc-170
+- https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/snscanf-snscanf-l-snwscanf-snwscanf-l?view=msvc-170
+- https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/fscanf-fscanf-l-fwscanf-fwscanf-l?view=msvc-170
+- https://learn.microsoft.com/en-us/windows/win32/api/winnls/nf-winnls-getlocaleinfow
+- https://learn.microsoft.com/en-us/windows/win32/api/winnls/nf-winnls-getlocaleinfoex
+- https://learn.microsoft.com/en-us/windows/win32/intl/locale-information-constants
+- https://learn.microsoft.com/en-us/windows/win32/api/datetimeapi/nf-datetimeapi-getdateformatw
+- https://learn.microsoft.com/en-us/windows/win32/api/datetimeapi/nf-datetimeapi-getdateformatex
+- https://learn.microsoft.com/en-us/windows/win32/api/datetimeapi/nf-datetimeapi-gettimeformatw
+- https://learn.microsoft.com/en-us/windows/win32/api/datetimeapi/nf-datetimeapi-gettimeformatex
+- https://learn.microsoft.com/en-us/windows/win32/intl/day--month--year--and-era-format-pictures
+- https://learn.microsoft.com/en-us/windows/win32/intl/hour--minute--and-second-format-pictures
+- https://learn.microsoft.com/en-us/windows/win32/api/stringapiset/nf-stringapiset-comparestringw
+- https://learn.microsoft.com/en-us/windows/win32/api/stringapiset/nf-stringapiset-comparestringex
+- https://learn.microsoft.com/en-us/windows/win32/intl/handling-sorting-in-your-applications
+
+D183 continuation (2026-11-05, same session, after implementation). The
+paragraphs above were amended in place where the implementation settled a
+choice (`y`, DATE_USE_ALT_CALENDAR, flags with a picture, time separators,
+SORT_DIGITSASNUMBERS, `*` inserts); the initial draft said
+`ERROR_CALL_NOT_IMPLEMENTED` for DATE_USE_ALT_CALENDAR and
+SORT_DIGITSASNUMBERS and STATUS_NOT_IMPLEMENTED for `*`.
+
+- **Oracle observations** (Wine 11.21, probes and the four oracle cases):
+  `_seh_filter_dll` returns 0 for codes C0000005, E06D7363, C0000094,
+  C000008E, C000001D, C0000096, 80000003, C00000FD and 40010005 in every
+  signal mode, calling no handler. RtlFormatMessage: lengths in bytes with
+  the terminator, STATUS_BUFFER_OVERFLOW leaves the length and writes the
+  units that fit, STATUS_INVALID_PARAMETER for a trailing `%`, an
+  unterminated `!` and inserts without arguments, Learn's two `*` examples
+  give "  Bi Bob   Bill", RtlFormatMessageEx ignores its flags; a NULL
+  length pointer faults (minwine allows it). Wine's width wrapping: lines
+  end before the width is reached when they contain a space, and words
+  longer than the width are split; Learn says neither. Wine's locale data
+  agree with every retained LCTYPE text; Wine's GetDateFormatW accepts
+  February 29, 2023 (March 1), ignores undocumented flags and DATE_LTRREADING,
+  and prints the era as "AD" (`gg` as "ADAD"), so the era is not tested.
+  Wine's scanf returns 0, not EOF, when the input ends after white space or
+  a literal, fails `%la`, clears the first element of a secure buffer that
+  is too small, ignores the scanf options word in the wide functions,
+  skips the handler for a zero `_snscanf` length and faults on a NULL
+  input. None of these is a Windows observation.
+- **Evidence.** Host tests: `crt::scanf::tests` 6, `crt::nls::tests` 4,
+  `rtl::message::tests` 4. Oracle cases (two identical captures each):
+  `crt_scanf21`, `crt_seh_filter_dll`, `k32_nls_basics21`,
+  `ntdll_rtlmessage21`. Self-checking cases (oracle = no, D49):
+  `crt_scanf21_windows`, `k32_nls_basics21_windows`,
+  `ntdll_rtlmessage21_windows` (RtlLoadString over the generated
+  `tests/fixtures/task21/string_fixture.h` DLL). All 14 direct exports are
+  `partial`: each declared contract contains unverified choices or named
+  gaps (status comments in api/status.txt).
+
+## D184. Task 21 math review: the eleven D161 names (M8b)
+
+Recorded 2026-11-05 before implementation, by the Claude Code math-review
+subagent, after the user approved implementing the 22 M8 exposure rows that
+D161 and D181–D183 left `missing` (`cargo xtask api-status --list '*'
+--target M8 --status missing`): `_dexp`, `_fdexp`, `_ldexp`, `_o__fdexp`,
+`_o__ldexp`, `_dnorm`, `_fdnorm`, `_o__dnorm`, `_except1`, `_o__except1`,
+`_fpieee_flt` in ucrtbase (11 direct exports) and their 11 API set rows
+(api-ms-win-crt-math/-private/-runtime, which take the ucrtbase status). This
+lifts D161's deferral for these names. It changes no scope, milestone,
+D122 commitment, existing algorithm or status keyword; every new export is
+`partial`. IMPLEMENTED stays 7; Tasks 18, 19 and 21 stay PROGRESS.
+
+**Sources read.** Microsoft Learn
+[floating-point primitives](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/floating-point-primitives?view=msvc-170)
+(syntax and remarks of `_dexp`/`_ldexp`/`_fdexp` and `_dnorm`/`_fdnorm`, and
+the `_o_` names in its api_name list),
+[_fpieee_flt](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/fpieee-flt?view=msvc-170),
+[Internal CRT globals and functions](https://learn.microsoft.com/en-us/cpp/c-runtime-library/internal-crt-globals-and-functions?view=msvc-170)
+(lists `_except1` and `_o__except1` as undocumented implementation details),
+and Microsoft's original UCRT headers as mirrored at
+[corecrt_math.h](https://raw.githubusercontent.com/huangqinjin/ucrt/master/include/corecrt_math.h)
+(exact prototypes, `_Inout_updates_(4)`/`(2)`, the little-endian
+`_double_val`/`_float_val` word order `_D0_C = 3`) and
+[fpieee.h](https://raw.githubusercontent.com/huangqinjin/ucrt/master/include/fpieee.h)
+(`_FPIEEE_RECORD`, `_FPIEEE_VALUE`, the operation, format, rounding and
+precision enumerations). No Microsoft page, header or source in the mirror
+declares or describes `_except1`. The D161 addendum's Windows capture
+establishes only that all eleven names exist in ucrtbase 10.0.26100.
+
+**The oracle.** Wine 11.21 (`cargo xtask oracle`): `_dexp`, `_fdexp`,
+`_ldexp`, `_dnorm`, `_fdnorm` and their `_o_` forms are unimplemented stubs
+(the first call aborts: "Call from ... to unimplemented function
+ucrtbase.dll._dexp"). Its `_fpieee_flt` returns 0 and never calls the
+handler, for IEEE and other codes alike; Learn requires the handler call, so
+Wine is not followed there. Its `_except1` works and is the only behavioural
+evidence for that name.
+
+**`_dexp`, `_ldexp`, `_fdexp`, `_o__fdexp`, `_o__ldexp` (documented).**
+`short _dexp(double *px, double y, long exp)` (binary64 for `_ldexp`,
+binary32 for `_fdexp`; Windows `long` is 32 bits). Store `y * 2^exp` in
+`*px`, rounded once in the current MXCSR mode, and return `fpclassify` of
+`y` when it is a NaN or infinity and of the stored value otherwise. The
+arithmetic is D156's `_dscale` candidate applied to `y` (same rounding,
+DAZ/FTZ, flags, quieted signaling NaN, errno and math-error handler policy
+through the D154 App/OS state); `_o_` forms use the OS state. Unverified on
+Windows: errno, the handler, status flags and the stored NaN payload, which
+Learn does not mention.
+
+**`_dnorm`, `_fdnorm`, `_o__dnorm` (documented, literal reading).**
+`short _dnorm(unsigned short *ps)` over four (two for `_fdnorm`)
+little-endian words, the high word last. Learn: normalize the fraction of an
+underflowed value, adjust the characteristic to match, and return
+`fpclassify` of the input when it is a NaN or infinity and of the output
+otherwise. Chosen: a subnormal input's fraction is shifted left until its
+leading one reaches the implicit-bit position, that bit is dropped, the sign
+is kept and the characteristic field stays 0 (the adjusted characteristic,
+`1 - shift`, is not representable in the field); the return is then
+`fpclassify` of those output words (FP_SUBNORMAL, or FP_ZERO when the input
+was a power of two). Zero, normal, infinite and NaN inputs are left
+unchanged and their class is returned. No floating-point state or errno is
+touched. **Open question:** Learn's return sentence repeats the
+`_dscale` wording; a primitive whose stated job is adjusting the
+characteristic plausibly returns that characteristic instead. Without a
+Windows capture the literal text is followed and the row stays `partial`.
+
+**`_fpieee_flt` (documented, x64 subset).**
+`int _fpieee_flt(unsigned long code, EXCEPTION_POINTERS *info,
+int (*handler)(_FPIEEE_RECORD *))`. For the IEEE codes
+STATUS_FLOAT_DENORMAL_OPERAND, _DIVIDE_BY_ZERO, _INEXACT_RESULT,
+_INVALID_OPERATION, _OVERFLOW, _UNDERFLOW, _MULTIPLE_FAULTS and
+_MULTIPLE_TRAPS it decodes the faulting instruction at the context's Rip.
+The decoded subset is the SSE/SSE2 scalar forms `addss/sd`, `subss/sd`,
+`mulss/sd`, `divss/sd`, `sqrtss/sd`, `minss/sd`, `maxss/sd`, `cvtss2sd`
+and `cvtsd2ss` (`F3`/`F2` prefix, optional REX, register or ModRM memory
+source including SIB and RIP-relative). It fills a 112-byte x64
+`_FPIEEE_RECORD` (fpieee.h layout: the four bit-field words, then three
+16-byte-aligned 32-byte `_FPIEEE_VALUE`s at 16, 48 and 80) with RoundingMode
+from MXCSR.RC, Precision `_FpPrecision24`/`_FpPrecision53` from the
+destination format, Operation the `_XMMI*`/`_XMMI2*` code, Cause the
+code's exception (from the unmasked pending MXCSR flags for the two
+MULTIPLE codes), Enable the unmasked exceptions, Status the MXCSR sticky
+flags, the operand values and formats with OperandValid set, and Result's
+format with OperandValid clear (a fault leaves no result). It calls the
+handler once and returns its value. When that value is
+EXCEPTION_CONTINUE_EXECUTION (-1) it writes Result.Value into the
+destination register's low lane, clears the Cause flags from the context's
+MXCSR (both copies) and advances Rip past the instruction. Any other code,
+an instruction outside the subset, or a null pointer returns
+EXCEPTION_CONTINUE_SEARCH (0) without calling the handler (Learn is
+silent; for non-IEEE codes this matches the oracle). Unverified on Windows:
+everything Learn leaves out, namely Precision, Status, packed and other
+instruction forms, the MXCSR clearing and the null-pointer result.
+
+**`_except1`, `_o__except1` (no Microsoft contract).** The signature
+`double _except1(unsigned long flags, int op, double arg, double result,
+unsigned long cw, void *unknown)` is taken from Wine's export description
+(cdecl `long long double double long ptr`, seen in a web search result;
+no Wine code or data is used) and its behaviour from black-box oracle
+probes. Chosen: `flags` bits 0x01 overflow, 0x02 underflow, 0x04 divide by
+zero, 0x08 invalid, 0x10 inexact (other bits ignored); `cw` is an MXCSR
+image; the exceptions are taken in the order invalid, divide by zero,
+overflow, underflow, inexact, and the first one unmasked in `cw` raises its
+STATUS_FLOAT_* code through RaiseException, continuable (flags 0) with one
+parameter, as the oracle shows, before MXCSR is changed. The parameter's
+content is not observable through the oracle (it is not `unknown`); D184
+passes the address of a candidate `_FPIEEE_RECORD` (Operation `op`,
+RoundingMode and Enable from `cw`, Precision 53, Cause the raised
+exception, Status every flagged exception, Operand1 `arg`, Result
+`result`). If the exception is continued, `result` is returned unchanged
+and MXCSR takes `cw`'s control bits, keeping its sticky flags (the oracle's
+behaviour). Otherwise a masked overflow returns infinity and a masked
+underflow zero (with `result`'s sign), the other results are returned
+unchanged, MXCSR's control bits become `cw`'s (`cw`'s own flag bits are not
+added), the caller's sticky flags stay and the raised exceptions' flags are
+added. `op` and `arg` serve only the record and `unknown` is not used; errno
+and the math-error handler are not touched (none in the oracle), so
+`_o__except1` is the same function. Deliberate differences from Wine 11.21
+(self-checked under D49, kept out of the golden): Wine drops `cw`'s DAZ and
+FTZ bits, sets no sticky flag when `cw` is not the default control word,
+and raises an overflow for most combinations of two or more flags even when
+all are masked; D184 applies the order above. Everything about
+`_except1` is unverified on Windows; the row stays `partial`.
+
+**Tests.** Host unit tests in `crt` for the pure parts (normalization,
+`_except1` dispatch, instruction decoding and record layout); the cheap math
+unit tests only (the `math_reference` tests and
+`analytic::analytic_complex_mathematical_acceptance` time out and are not
+run). Guest cases: `math_dexp_dnorm` (oracle = no; Wine lacks the
+functions), `math_except1` (oracle golden, captured twice), `math_except1_windows`
+and `math_fpieee` (oracle = no) and `math_fpieee_codes` (oracle golden for
+the non-IEEE codes and the instructions outside the subset).
+
+## D185. CompareStringW over the root DUCET collation table (M8b Task 21)
+
+Recorded 2026-11-05 by a Claude Code subagent, after the user approved the
+Unicode Consortium's Default Unicode Collation Element Table (DUCET) as the
+data source. It replaces D183's ASCII-only CompareStringW order; the other
+D183 locale functions are unchanged. No milestone, scope rule or status
+keyword changes; CompareStringW stays `partial`.
+
+**Data (D177's pattern).** Pinned public inputs, checked by SHA-256 in the
+offline generator `tools/nls/collation.py`, which writes
+`crates/crt/src/collation_data.rs` (deterministic: two runs, identical
+SHA-256 `603604c5f775f568e41f3b99587bdf124f08e7a3792486ad85cc29e1e3c8d91f`):
+
+| Input | URL | SHA-256 |
+|---|---|---|
+| DUCET 16.0.0 | https://www.unicode.org/Public/UCA/16.0.0/allkeys.txt | `7b47769f4a95615ada83b6812dea1d2a76d74580b1e4d7af48d383eb902017f0` |
+| UnicodeData 16.0.0 (D177's) | https://www.unicode.org/Public/16.0.0/ucd/UnicodeData.txt | `ff58e5823bd095166564a006e47d111130813dcf8bf234ef79fa51a870edb48f` |
+| PropList 16.0.0 | https://www.unicode.org/Public/16.0.0/ucd/PropList.txt | `53d614508e2a0b2305a8aa21cd60d993de9326cdf65993660dfcce4503548583` |
+| Blocks 16.0.0 | https://www.unicode.org/Public/16.0.0/ucd/Blocks.txt | `f3907b395d410f1b97342292ca6bc83dd12eb4b205f2a0c48efdef99e517d7b0` |
+
+`allkeys.txt` is published under `Public/UCA/16.0.0/`, not `ucd/` (that path
+is 404). Unicode 16.0.0 matches D177's classification data. Licence: the
+Unicode License v3 (https://www.unicode.org/license.txt, fetched
+2026-11-05, identical to `tools/nls/LICENSE-UNICODE.txt`, which now also
+covers the collation data). No Windows, Wine or other implementation's
+table is used. The table: 38443 single code points and 964 contiguous
+contractions (at most three code points) pointing into 41418 packed
+elements (primary << 16 | secondary << 5 | tertiary), each code point with
+a "symbol" bit (UCD general category P* or S*, or a DUCET variable
+element); the implicit-weight classes of UTS #10 section 10.1.3 for the
+assigned code points DUCET does not list (Unified_Ideograph in the CJK
+Unified/Compatibility Ideographs blocks: FB40; other Unified_Ideograph:
+FB80; `@implicitweights` Tangut/Nushu/Khitan; other assigned, i.e. private
+use: FBC0), 19 ranges; the `<wide>`/`<narrow>` decompositions for
+NORM_IGNOREWIDTH; the digit-zero primary. Binary search at run time; no
+allocation.
+
+**Algorithm (`crt::collation`, host-tested; kernelbase stays the adapter).**
+UTS #10 section 7: UTF-16 decoded to code points, collation elements by
+longest contiguous match, non-zero weights compared level by level:
+primary, secondary, tertiary (Learn's sort key: alphanumeric, diacritic,
+case weights), then Learn's word-sort special level. Variable elements are
+non-ignorable (Learn: punctuation and symbols "come before any
+alphanumeric character"). Choices:
+- Hangul syllables are canonically decomposed to jamo (DUCET has no
+  syllable entries); no other normalization: DUCET's precomposed entries
+  make precomposed and decomposed Latin equal (Learn's ü example), but
+  marks in non-canonical order and discontiguous contractions (UTS #10
+  S2.1.1-S2.1.3) are not handled.
+- Learn ("Handling Sorting"): unassigned code points such as U+FFFF and
+  U+058B "do not receive any weight"; so do noncharacters and unpaired
+  surrogates (choice; UTS #10 allows U+FFFD or implicit weights instead).
+  DUCET's completely ignorable characters (NUL, ZWNJ, ZWJ, the kashida
+  U+0640, which CompareStringEx's remarks say is ignored) weigh nothing, so
+  an embedded NUL in a counted string is ignored (D183 failed it).
+- Word sort (default): U+002D and U+0027 weigh only at the special level,
+  with D183's oracle-agreed rules kept (none first, then a later special
+  character first, then the apostrophe). Other hyphen and apostrophe-like
+  characters (U+2010, U+2019, U+FF0D...) are ordinary symbols (unverified).
+- SORT_STRINGSORT: they get their DUCET weights, so HYPHEN-MINUS (020D)
+  sorts before APOSTROPHE (0337). This changes D183's golden line
+  "apostrophe hyphen, string sort" (Wine 11.21: apostrophe first, 1; DUCET:
+  3). The line left `k32_nls_basics21` (golden re-recorded twice through
+  `cargo xtask oracle`, otherwise unchanged) for `k32_collation21_windows`.
+- NORM_IGNORESYMBOLS: characters with the symbol bit weigh nothing (Learn:
+  "symbols and punctuation"; the EQUALS SIGN example; space included).
+- NORM_IGNORECASE drops the tertiary level (Learn: "ignores any tertiary
+  distinction", width included); LINGUISTIC_IGNORECASE maps the upper-case
+  tertiaries 0x08..0x0C (UTS #10 section 10.2) to 0x02..0x06 (choice:
+  "actual linguistic casing").
+- NORM_IGNORENONSPACE drops the secondary level and the nonspacing
+  elements (primary 0, secondary non-zero) at the tertiary level;
+  LINGUISTIC_IGNOREDIACRITIC drops only those elements (Learn: "only actual
+  diacritics, instead of ignoring the second sorting weight").
+- NORM_IGNOREWIDTH maps a `<wide>`/`<narrow>` character to its counterpart;
+  NORM_IGNOREKANATYPE maps katakana U+30A1..30F6, 30FD..30FE to hiragana
+  (Learn's three-row example table holds).
+- SORT_DIGITSASNUMBERS: a run of characters whose single element has a
+  digit primary (all scripts' decimal digits share them) becomes the
+  digit-zero primary, the count of significant digits, then those digits;
+  leading zeros weigh nothing (D183).
+- NORM_LINGUISTIC_CASING and LOCALE_USE_CP_ACP have no effect for en-US;
+  undocumented flags stay ERROR_INVALID_FLAGS, NULL strings
+  ERROR_INVALID_PARAMETER, other LCIDs ERROR_INVALID_PARAMETER (D183);
+  negative counts are NUL-terminated (Learn); results CSTR_LESS_THAN (1),
+  CSTR_EQUAL (2), CSTR_GREATER_THAN (3) (`crt::nls::cstr`). No input fails
+  with ERROR_CALL_NOT_IMPLEMENTED any more.
+
+**Oracle (Wine 11.21).** 55 comparisons of `k32_collation21` agree with
+the oracle (golden recorded twice, identical). Six differ and are in
+`k32_collation21_windows` (oracle = no, D49): one documented Windows rule
+Wine does not follow (NORM_IGNORECASE makes FULLWIDTH B equal "b"; Wine:
+greater) and five DUCET choices unverified on Windows: string-sort hyphen
+before apostrophe; Thai SARA E + KO KAI equal to KO KAI + SARA E (Wine:
+less); a Hangul syllable equal to its jamo (Wine: greater); hiragana
+before katakana and half-width katakana after full-width (Wine: the
+reverse in both).
+
+**Unverified on Windows (for the Windows probe).** Windows' own sort
+weights are not DUCET; every character-level order is unverified, in
+particular the five above, punctuation order, digits vs. other scripts'
+letters, the ignorable set, implicit weights for CJK/private use, the
+special-level tie rules, LINGUISTIC_* approximations and
+SORT_DIGITSASNUMBERS on non-ASCII digits. Named gaps (partial): locale
+tailorings beyond the root order (Windows applies them per locale; D107
+retains en-US only), normalization beyond Hangul and DUCET's precomposed
+entries, discontiguous contractions, French secondary order, and the
+CompareStringEx sort-version (NLSVERSIONINFO) contract.
+
+Sources read 2026-11-05:
+- https://learn.microsoft.com/en-us/windows/win32/api/stringapiset/nf-stringapiset-comparestringex
+- https://learn.microsoft.com/en-us/windows/win32/api/stringapiset/nf-stringapiset-comparestringw
+- https://learn.microsoft.com/en-us/windows/win32/api/winnls/nf-winnls-lcmapstringex
+- https://learn.microsoft.com/en-us/windows/win32/intl/handling-sorting-in-your-applications
+- https://www.unicode.org/reports/tr10/tr10-51.html (UTS #10, UCA 16.0.0)

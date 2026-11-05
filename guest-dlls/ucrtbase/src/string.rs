@@ -672,3 +672,51 @@ pub extern "C" fn _wcsdup(s: u64) -> u64 {
     }
     p
 }
+
+// ------------------------------------------------ collation and error table (D182)
+
+/// `int wcscoll(const wchar_t *a, const wchar_t *b)`: ordinal in D107's
+/// locales ("C" order; the English locale's linguistic order is not
+/// implemented). NULL is an invalid parameter (`_NLSCMPERROR`).
+#[unsafe(no_mangle)]
+pub extern "C" fn wcscoll(a: u64, b: u64) -> i32 {
+    if a == 0 || b == 0 {
+        return invalid::fail(NLSCMPERROR);
+    }
+    wcmp(a, b, u64::MAX, false)
+}
+
+/// `size_t wcsxfrm(wchar_t *dst, const wchar_t *src, size_t count)`: the
+/// ordinal transform is the string itself. The length is returned; the
+/// string and its terminator are stored only when they fit in `count`.
+#[unsafe(no_mangle)]
+pub extern "C" fn wcsxfrm(dst: u64, src: u64, count: u64) -> u64 {
+    if src == 0 || (dst == 0 && count != 0) {
+        return invalid::fail(i32::MAX as u64);
+    }
+    let n = wlen(src);
+    if n < count {
+        ptr::copy(dst, src, 2 * (n + 1));
+    }
+    n
+}
+
+/// `_sys_errlist`'s storage: pointers to [`MESSAGES`], filled on first use.
+static ERRLIST: [core::sync::atomic::AtomicU64; MESSAGES.len()] =
+    [const { core::sync::atomic::AtomicU64::new(0) }; MESSAGES.len()];
+static NERR: core::sync::atomic::AtomicI32 = core::sync::atomic::AtomicI32::new(MESSAGES.len() as i32);
+
+/// `char **__sys_errlist(void)`: the `strerror` messages, indexed by `errno`.
+#[unsafe(no_mangle)]
+pub extern "C" fn __sys_errlist() -> u64 {
+    for (slot, m) in ERRLIST.iter().zip(MESSAGES) {
+        slot.store(m.as_ptr() as u64, core::sync::atomic::Ordering::Relaxed);
+    }
+    ERRLIST.as_ptr() as u64
+}
+
+/// `int *__sys_nerr(void)`: the number of entries of `_sys_errlist`.
+#[unsafe(no_mangle)]
+pub extern "C" fn __sys_nerr() -> u64 {
+    NERR.as_ptr() as u64
+}

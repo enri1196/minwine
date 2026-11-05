@@ -1,0 +1,24 @@
+1 2 3
+3 1 2
+1 2 1
+abc def ghi
+ghi abc def
+333.333300 2.22 0.100
+     Hello|
+     Hello|
+wide 7 wide
+_sprintf_p: ret 5 [b-a-b] handler 0 errno 0
+_sprintf_p ordinary: ret 3 [n+5] handler 0 errno 0
+_swprintf_p: ret 5 [20 10] handler 0
+fprintf_s ok  2.50
+fprintf_s returned 19
+fwprintf_s 42
+fwprintf_s returned 14
+Learn example 1: ret 8 [Hi there] handler 0 errno 0
+Learn example 2: ret 9 [Hi there!] handler 0 errno 0
+Learn example 3: ret -1 [Hi there!] handler 0 errno 0
+count < size, fits: ret 3 [abc] handler 0 errno 0
+count < size, longer: ret -1 [abcde] handler 0 errno 0
+count >= size, fits: ret 3 [abc] handler 0 errno 0
+_snwprintf_s truncate: ret -1 [abcde] handler 0
+_snwprintf_s count: ret -1 [123] handler 0

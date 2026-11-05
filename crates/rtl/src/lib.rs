@@ -21,7 +21,8 @@
 //! - [`unwind`], x64 unwind data, function tables and `RtlVirtualUnwind`
 //!   (M7);
 //! - [`except`], exception dispatch, `RtlUnwindEx` and
-//!   `__C_specific_handler` (M7).
+//!   `__C_specific_handler` (M7);
+//! - [`message`], the text rules of `RtlFormatMessage` (D183).
 
 #![no_std]
 
@@ -32,6 +33,7 @@ pub mod error;
 pub mod except;
 pub mod hash;
 pub mod heap;
+pub mod message;
 pub mod number;
 pub mod path;
 pub mod time;

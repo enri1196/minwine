@@ -1,0 +1,4 @@
+# M8b Task 21 phase 3 (D182): the corpus-required ucrtbase exports that
+# were still missing (tests/guest-progs/crt_corpus21.c).
+exe = crt_corpus21.exe
+since = M8

@@ -1,0 +1,5 @@
+# M8b Task 21 phase 4 (D183, D49): locale-basics behaviour the oracle does
+# not share, and D183's subset limits (tests/guest-progs/k32_nls_basics21_windows.c).
+exe = k32_nls_basics21_windows.exe
+since = M8
+oracle = no

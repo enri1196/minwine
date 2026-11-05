@@ -1,0 +1,4 @@
+# M8b Task 21 math review (D184): _fpieee_flt for codes and instructions
+# it does not handle; the oracle agrees. Unverified on Windows.
+exe = math_fpieee_codes.exe
+since = M8

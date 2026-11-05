@@ -1,0 +1,62 @@
+_getdrive matches the current directory: yes
+_mkdir new: ok handler 0
+_mkdir existing: ret -1 handler 0 errno 17
+_mkdir missing parent: ret -1 handler 0 errno 2
+_wrmdir not empty: ret -1 handler 0 errno 41
+_wrmdir empty: ok handler 0
+_wrmdir missing: ret -1 handler 0 errno 2
+_wmkdir: ok handler 0
+_wstat64i32 directory: ok handler 0
+  directory bit yes
+_wrmdir wide: ok handler 0
+_mkdir NULL: ret -1
+_wgetcwd buffer matches: yes
+_wgetcwd allocated matches: yes
+_wgetcwd too small: NULL errno 34
+_wgetcwd maxlen 0: NULL
+_wstat64i32 file: ok handler 0
+  size 5 regular yes write yes mtime set yes
+_wstat64i32 missing: ret -1 handler 0 errno 2
+_wchmod read-only: ok handler 0
+  writable no
+  stat write bit no
+_wchmod writable: ok handler 0
+  writable yes
+_wchmod missing: ret -1 handler 0 errno 2
+_findfirst64i32 handle valid
+_findnext64i32 end errno 2
+  found a.txt size 1 dir no
+  found b.txt size 2 dir no
+  found sub.txt size 0 dir yes
+_findclose: ok handler 0
+_findfirst64i32 no match: -1 errno 2
+_findfirst64i32 NULL: -1
+_dup new descriptor yes
+_dup2 over an open descriptor: ok handler 0
+_dup2 to a closed descriptor: ok handler 0
+_dup2 same descriptor: ok handler 0
+  t21dup.txt [abcdefgh]
+  t21other.txt []
+_dup bad descriptor: ret -1
+_dup2 bad target: ret -1
+_locking LK_NBLCK: ok handler 0
+_locking LK_NBLCK conflict: ret -1
+_locking LK_NBRLCK after the region: ok handler 0
+_locking LK_UNLCK: ok handler 0
+_locking LK_UNLCK first: ok handler 0
+_locking LK_LOCK after unlock: ok handler 0
+_locking LK_UNLCK second: ok handler 0
+_locking LK_UNLCK not locked: ret -1
+_locking bad mode: ret -1
+_fsopen deny-write: opened
+  second writer: NULL errno 13
+  reader: opened
+_fsopen deny-none, second writer: opened
+_fsopen bad share flag: NULL
+freopen_s: ok handler 0
+  same FILE yes
+  t21first.txt [one]
+  t21second.txt [two]
+freopen_s missing file: ret 2 handler 0 errno 2
+  result NULL yes
+freopen_s NULL mode: ret 22 handler 1 errno 22

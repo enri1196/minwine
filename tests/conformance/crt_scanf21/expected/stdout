@@ -1,0 +1,50 @@
+ints: 6 [42 -7 26 10 ffffffff]
+sizes: 4 [-1 4464 8000000000 1234]
+widths: 3 [12 345 6]
+octal hex: 3 [63 16 0]
+I64 I32: 2 [99999 -2147483648]
+floats: 4 [3.25 inf]
+hexadecimal through %lf: 1 [-3]
+exponent: 1 [150]
+float stop: 2 [2.5 xyz]
+strings: 2 [hello|world]
+chars keep white space: 1 [  a#]
+sets: 3 [abc|123|def]
+negated set with ]: 2 [xyz|q]
+reversed range: 1 [zyx]
+suppressed: 2 [1 3]
+count: 1 [12 6]
+empty input: -1
+no digits: 0
+literal match: 2
+literal mismatch: 1
+input ends after first: 1
+percent: 1
+format white space matches none: 1
+_snscanf: 2 [15 12]
+_snscanf digits: 1 [123]
+sscanf_s string: 1 [15]
+sscanf_s char: 1 [x]
+sscanf_s %4c and set: 2 [abcd|efgh]
+sscanf_s width fits: 1 [abc]
+sscanf_s suppressed takes no size: 2 [1 2]
+swscanf: 3 [wide 42 narrow]
+swscanf Latin-1: 2 [\u00e9t\u00e9 x]
+swscanf set: 2 [ab 12]
+swscanf %S narrow, %ls wide: 2 [one two]
+swscanf_s: 2 [abc def]
+swscanf numbers: 2 [1.5 16]
+sscanf %ls %lc: 2 [abc d]
+sscanf %S: 1 [xy]
+vswscanf length: 1 [12]
+vsscanf length: 1 [77]
+vsscanf secure option: 1 [secure]
+fscanf string: 1 [a-string]
+fscanf long: 1 [65000]
+fscanf float: 1 [3.141590]
+fscanf char: 1 [x]
+fscanf int: 1 [12] next 'a'
+fscanf hex: 1 [31] next 'z'
+fscanf_s: 1 [word]
+fwscanf: 2 [a-string 65000] next ' '
+handler calls: 0

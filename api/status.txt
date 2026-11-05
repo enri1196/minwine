@@ -1235,26 +1235,26 @@ vcruntime140_1.dll __CxxFrameHandler4                 partial  tests=crt::cxxeh:
 # M8b (D114): kernel32 gaps the corpus imports. Wine-divergent behaviour is
 # in the self-checking case m8b_selfcheck (D49). ReadFileEx and WriteFileEx
 # stay stubs: the runtime has no APC delivery yet.
-ntdll.dll NtCancelIoFileEx                             partial  tests=conformance:m8b_k32,conformance:m8b_selfcheck,broker::tests::m4,nt_abi::tests   # nothing is ever pending: a file, std stream or NUL answers STATUS_NOT_FOUND, other objects OBJECT_TYPE_MISMATCH; a synchronous request another thread is blocked in is not cancelled
-ntdll.dll ZwCancelIoFileEx                             partial  tests=conformance:m8b_k32,conformance:m8b_selfcheck,broker::tests::m4,nt_abi::tests   # (alias of NtCancelIoFileEx)
+ntdll.dll NtCancelIoFileEx                             partial  tests=conformance:m8b_k32,conformance:m8b_selfcheck,nt_layer::tests::m4,nt_abi::tests   # nothing is ever pending: a file, std stream or NUL answers STATUS_NOT_FOUND, other objects OBJECT_TYPE_MISMATCH; a synchronous request another thread is blocked in is not cancelled
+ntdll.dll ZwCancelIoFileEx                             partial  tests=conformance:m8b_k32,conformance:m8b_selfcheck,nt_layer::tests::m4,nt_abi::tests   # (alias of NtCancelIoFileEx)
 kernelbase.dll CancelIoEx                               partial  tests=conformance:m8b_k32,conformance:m8b_selfcheck   # as NtCancelIoFileEx: nothing is ever pending (ERROR_NOT_FOUND); a synchronous request another thread is blocked in is not cancelled
-kernelbase.dll FindFirstStreamW                         tested   tests=conformance:m8b_selfcheck,broker::tests::m4   # the virtual FS has no alternate data streams: a file has only ::$DATA, a directory none
-kernelbase.dll FindNextStreamW                          tested   tests=conformance:m8b_selfcheck,broker::tests::m4
+kernelbase.dll FindFirstStreamW                         tested   tests=conformance:m8b_selfcheck,nt_layer::tests::m4   # the virtual FS has no alternate data streams: a file has only ::$DATA, a directory none
+kernelbase.dll FindNextStreamW                          tested   tests=conformance:m8b_selfcheck,nt_layer::tests::m4
 
 # M8b Task 16 (D170): file sections and views. Wine-divergent behaviour and
 # D170 amended by D173/D176. NT cases and k32_file_mapping_windows are
 # oracle=no self-checks (D49). Native/guest tests prove actual sharing.
 # Conversion/modifier/reporting differences remain explicit partial scope.
-ntdll.dll NtCreateSection                            partial  tests=conformance:k32_file_mapping_windows,conformance:ntdll_section,conformance:ntdll_section_selfcheck,broker::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests   # SEC_COMMIT file and pagefile sections, named in BaseNamedObjects; SEC_IMAGE, SEC_RESERVE, SEC_NOCACHE, SEC_WRITECOMBINE NOT_SUPPORTED; SEC_LARGE_PAGES PRIVILEGE_NOT_HELD; no file-lock conflicts
-ntdll.dll ZwCreateSection                            partial  tests=conformance:ntdll_section,conformance:ntdll_section_selfcheck,broker::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests   # (alias of NtCreateSection)
-ntdll.dll NtOpenSection                              partial  tests=conformance:k32_file_mapping_windows,conformance:ntdll_section,conformance:ntdll_section_selfcheck,broker::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests   # by name in BaseNamedObjects; zero-effective/SYNCHRONIZE access denied (D173); no security descriptors
-ntdll.dll ZwOpenSection                              partial  tests=conformance:ntdll_section,conformance:ntdll_section_selfcheck,broker::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests   # (alias of NtOpenSection)
-ntdll.dll NtMapViewOfSection                         partial  tests=conformance:k32_file_mapping_windows,conformance:ntdll_section,conformance:ntdll_section_selfcheck,broker::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests   # current process only; 64 KiB aligned offset and base (STATUS_MAPPED_ALIGNMENT); MEM_LARGE_PAGES and placeholders INVALID_PARAMETER; modifier views NOT_SUPPORTED; written COW pages keep reporting PAGE_WRITECOPY
-ntdll.dll ZwMapViewOfSection                         partial  tests=conformance:ntdll_section,conformance:ntdll_section_selfcheck,broker::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests   # (alias of NtMapViewOfSection)
-ntdll.dll NtUnmapViewOfSection                       partial  tests=conformance:ntdll_section,conformance:ntdll_section_selfcheck,broker::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests   # current process only; image regions NOT_SUPPORTED (the loader's)
-ntdll.dll ZwUnmapViewOfSection                       partial  tests=conformance:ntdll_section,conformance:ntdll_section_selfcheck,broker::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests   # (alias of NtUnmapViewOfSection)
-ntdll.dll NtFlushVirtualMemory                       partial  tests=conformance:k32_file_mapping_windows,conformance:ntdll_section,conformance:ntdll_section_selfcheck,broker::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests   # current process only; shared file views are written with sync_file_range; file COW succeeds without writeback; pagefile/image NOT_MAPPED_DATA; private/free/cross-view NOT_MAPPED_VIEW (D173)
-ntdll.dll ZwFlushVirtualMemory                       partial  tests=conformance:ntdll_section,conformance:ntdll_section_selfcheck,broker::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests   # (alias of NtFlushVirtualMemory)
+ntdll.dll NtCreateSection                            partial  tests=conformance:k32_file_mapping_windows,conformance:ntdll_section,conformance:ntdll_section_selfcheck,nt_layer::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests   # SEC_COMMIT file and pagefile sections, named in BaseNamedObjects; SEC_IMAGE, SEC_RESERVE, SEC_NOCACHE, SEC_WRITECOMBINE NOT_SUPPORTED; SEC_LARGE_PAGES PRIVILEGE_NOT_HELD; no file-lock conflicts
+ntdll.dll ZwCreateSection                            partial  tests=conformance:ntdll_section,conformance:ntdll_section_selfcheck,nt_layer::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests   # (alias of NtCreateSection)
+ntdll.dll NtOpenSection                              partial  tests=conformance:k32_file_mapping_windows,conformance:ntdll_section,conformance:ntdll_section_selfcheck,nt_layer::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests   # by name in BaseNamedObjects; zero-effective/SYNCHRONIZE access denied (D173); no security descriptors
+ntdll.dll ZwOpenSection                              partial  tests=conformance:ntdll_section,conformance:ntdll_section_selfcheck,nt_layer::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests   # (alias of NtOpenSection)
+ntdll.dll NtMapViewOfSection                         partial  tests=conformance:k32_file_mapping_windows,conformance:ntdll_section,conformance:ntdll_section_selfcheck,nt_layer::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests   # current process only; 64 KiB aligned offset and base (STATUS_MAPPED_ALIGNMENT); MEM_LARGE_PAGES and placeholders INVALID_PARAMETER; modifier views NOT_SUPPORTED; written COW pages keep reporting PAGE_WRITECOPY
+ntdll.dll ZwMapViewOfSection                         partial  tests=conformance:ntdll_section,conformance:ntdll_section_selfcheck,nt_layer::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests   # (alias of NtMapViewOfSection)
+ntdll.dll NtUnmapViewOfSection                       partial  tests=conformance:ntdll_section,conformance:ntdll_section_selfcheck,nt_layer::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests   # current process only; image regions NOT_SUPPORTED (the loader's)
+ntdll.dll ZwUnmapViewOfSection                       partial  tests=conformance:ntdll_section,conformance:ntdll_section_selfcheck,nt_layer::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests   # (alias of NtUnmapViewOfSection)
+ntdll.dll NtFlushVirtualMemory                       partial  tests=conformance:k32_file_mapping_windows,conformance:ntdll_section,conformance:ntdll_section_selfcheck,nt_layer::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests   # current process only; shared file views are written with sync_file_range; file COW succeeds without writeback; pagefile/image NOT_MAPPED_DATA; private/free/cross-view NOT_MAPPED_VIEW (D173)
+ntdll.dll ZwFlushVirtualMemory                       partial  tests=conformance:ntdll_section,conformance:ntdll_section_selfcheck,nt_layer::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests   # (alias of NtFlushVirtualMemory)
 
 # M8b Task 07 (D107, D115, D118, D119): our msvcrt.dll, the Task 07 subset
 # (startup, exit, allocation, errno); every other msvcrt function is missing
@@ -1800,6 +1800,21 @@ ucrtbase.dll _o__ldscale partial tests=crt::math_reference,conformance:math_priv
 ucrtbase.dll _o__dunscale partial tests=crt::math_reference,conformance:math_private # D156 exact finite scaling/decomposition; Windows private effects/mutation pending
 ucrtbase.dll _o__ldunscale partial tests=crt::math_reference,conformance:math_private # D156 exact finite scaling/decomposition; Windows private effects/mutation pending
 
+# D184 (M8b Task 21 math review): the eleven D161 names. Wine 11.21 lacks the
+# _dexp/_dnorm families and never calls the _fpieee_flt handler, so those are
+# self-checking (oracle = no, D49); _except1 has an oracle golden.
+ucrtbase.dll _dexp partial tests=crt::math::private_construct::tests,conformance:math_dexp_dnorm # D184 Learn: *px = y*2^exp, class of y if NaN/inf else of *px; D156 _dscale arithmetic; errno/flags/handler/NaN payload unverified on Windows
+ucrtbase.dll _fdexp partial tests=crt::math::private_construct::tests,conformance:math_dexp_dnorm # D184 Learn: *px = y*2^exp, class of y if NaN/inf else of *px; D156 _dscale arithmetic; errno/flags/handler/NaN payload unverified on Windows
+ucrtbase.dll _ldexp partial tests=crt::math::private_construct::tests,conformance:math_dexp_dnorm # D184 Learn: *px = y*2^exp (binary64 long double), class rule; D156 _dscale arithmetic; errno/flags/handler/NaN payload unverified on Windows
+ucrtbase.dll _o__fdexp partial tests=crt::math::private_construct::tests,conformance:math_dexp_dnorm # D184 as _fdexp with OS errno state (D154); unverified on Windows
+ucrtbase.dll _o__ldexp partial tests=crt::math::private_construct::tests,conformance:math_dexp_dnorm # D184 as _ldexp with OS errno state (D154); unverified on Windows
+ucrtbase.dll _dnorm partial tests=crt::math::private_construct::tests,conformance:math_dexp_dnorm # D184 literal Learn reading: subnormal fraction shifted to the implicit bit, characteristic field 0, returns fpclassify of the output; the return (class or adjusted characteristic) is an open question, unverified on Windows
+ucrtbase.dll _fdnorm partial tests=crt::math::private_construct::tests,conformance:math_dexp_dnorm # D184 literal Learn reading as _dnorm over two words; unverified on Windows
+ucrtbase.dll _o__dnorm partial tests=crt::math::private_construct::tests,conformance:math_dexp_dnorm # D184 as _dnorm (no CRT state); unverified on Windows
+ucrtbase.dll _fpieee_flt partial tests=crt::math::fpieee::tests,conformance:math_fpieee,conformance:math_fpieee_codes # D184 x64 subset: SSE scalar add/sub/mul/div/sqrt/min/max/cvt ss/sd; packed and other forms return EXCEPTION_CONTINUE_SEARCH; Precision/Status/MXCSR clearing unverified on Windows
+ucrtbase.dll _except1 partial tests=crt::math::except_support::tests,conformance:math_except1,conformance:math_except1_windows # D184 undocumented: signature from Wine's export description, behaviour from the oracle; errno/matherr untouched; unverified on Windows
+ucrtbase.dll _o__except1 partial tests=crt::math::except_support::tests,conformance:math_except1,conformance:math_except1_windows # D184 as _except1 (no CRT state); unverified on Windows
+
 # D157 exact rational polynomial numeric contract.
 ucrtbase.dll _dpoly partial tests=crt::math_reference,conformance:math_polynomial # D157 exact integer sum and single rounding; full independent acceptance pending
 ucrtbase.dll _fdpoly partial tests=crt::math_reference,conformance:math_polynomial # D157 exact integer sum and single rounding; full independent acceptance pending
@@ -2065,26 +2080,26 @@ ntdll.dll LdrEnumResources partial tests=conformance:ntdll_resources_subset # D1
 ntdll.dll LdrFindResourceDirectory_U partial tests=conformance:ntdll_resources_subset # D181: loaded images; no data-file/MUI; undocumented Ldr ABI/errors/full language fallback unverified
 ntdll.dll LdrFindResourceEx_U partial tests=conformance:ntdll_resources_subset # D181: loaded images; no data-file/MUI; undocumented Ldr ABI/errors/full language fallback unverified
 ntdll.dll LdrFindResource_U partial tests=conformance:ntdll_resources_subset # D181: loaded images; no data-file/MUI; undocumented Ldr ABI/errors/full language fallback unverified
-kernelbase.dll FindResourceA partial tests=conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181: common assertions passed directly; k32_resources golden blocked by Wine socket permission; no data-file/MUI/full language fallback
-kernelbase.dll FindResourceW partial tests=conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181: common assertions passed directly; k32_resources golden blocked by Wine socket permission; no data-file/MUI/full language fallback
-kernelbase.dll FindResourceExA partial tests=conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181: common assertions passed directly; k32_resources golden blocked by Wine socket permission; no data-file/MUI/full language fallback
-kernelbase.dll FindResourceExW partial tests=conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181: common assertions passed directly; k32_resources golden blocked by Wine socket permission; no data-file/MUI/full language fallback
-kernelbase.dll LoadResource partial tests=conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181: common assertions passed directly; k32_resources golden blocked by Wine socket permission; no data-file/MUI/full language fallback
+kernelbase.dll FindResourceA partial tests=conformance:k32_resources,conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181/D182: k32_resources oracle golden recorded (two identical captures, D182); no data-file/MUI/full language fallback
+kernelbase.dll FindResourceW partial tests=conformance:k32_resources,conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181/D182: k32_resources oracle golden recorded (two identical captures, D182); no data-file/MUI/full language fallback
+kernelbase.dll FindResourceExA partial tests=conformance:k32_resources,conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181/D182: k32_resources oracle golden recorded (two identical captures, D182); no data-file/MUI/full language fallback
+kernelbase.dll FindResourceExW partial tests=conformance:k32_resources,conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181/D182: k32_resources oracle golden recorded (two identical captures, D182); no data-file/MUI/full language fallback
+kernelbase.dll LoadResource partial tests=conformance:k32_resources,conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181/D182: k32_resources oracle golden recorded (two identical captures, D182); no data-file/MUI/full language fallback
 kernelbase.dll LockResource tested tests=conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181: documented image-data pointer / obsolete FALSE no-op contract; no Windows execution claimed
-kernelbase.dll SizeofResource partial tests=conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181: common assertions passed directly; k32_resources golden blocked by Wine socket permission; no data-file/MUI/full language fallback
+kernelbase.dll SizeofResource partial tests=conformance:k32_resources,conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181/D182: k32_resources oracle golden recorded (two identical captures, D182); no data-file/MUI/full language fallback
 kernelbase.dll FreeResource tested tests=conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181: documented image-data pointer / obsolete FALSE no-op contract; no Windows execution claimed
-kernelbase.dll EnumResourceTypesA partial tests=conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181: common assertions passed directly; k32_resources golden blocked by Wine socket permission; no data-file/MUI/full language fallback
-kernelbase.dll EnumResourceTypesW partial tests=conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181: common assertions passed directly; k32_resources golden blocked by Wine socket permission; no data-file/MUI/full language fallback
-kernelbase.dll EnumResourceTypesExA partial tests=conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181: common assertions passed directly; k32_resources golden blocked by Wine socket permission; no data-file/MUI/full language fallback
-kernelbase.dll EnumResourceTypesExW partial tests=conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181: common assertions passed directly; k32_resources golden blocked by Wine socket permission; no data-file/MUI/full language fallback
-kernelbase.dll EnumResourceNamesA partial tests=conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181: common assertions passed directly; k32_resources golden blocked by Wine socket permission; no data-file/MUI/full language fallback
-kernelbase.dll EnumResourceNamesW partial tests=conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181: common assertions passed directly; k32_resources golden blocked by Wine socket permission; no data-file/MUI/full language fallback
-kernelbase.dll EnumResourceNamesExA partial tests=conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181: common assertions passed directly; k32_resources golden blocked by Wine socket permission; no data-file/MUI/full language fallback
-kernelbase.dll EnumResourceNamesExW partial tests=conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181: common assertions passed directly; k32_resources golden blocked by Wine socket permission; no data-file/MUI/full language fallback
-kernelbase.dll EnumResourceLanguagesA partial tests=conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181: common assertions passed directly; k32_resources golden blocked by Wine socket permission; no data-file/MUI/full language fallback
-kernelbase.dll EnumResourceLanguagesW partial tests=conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181: common assertions passed directly; k32_resources golden blocked by Wine socket permission; no data-file/MUI/full language fallback
-kernelbase.dll EnumResourceLanguagesExA partial tests=conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181: common assertions passed directly; k32_resources golden blocked by Wine socket permission; no data-file/MUI/full language fallback
-kernelbase.dll EnumResourceLanguagesExW partial tests=conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181: common assertions passed directly; k32_resources golden blocked by Wine socket permission; no data-file/MUI/full language fallback
+kernelbase.dll EnumResourceTypesA partial tests=conformance:k32_resources,conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181/D182: k32_resources oracle golden recorded (two identical captures, D182); no data-file/MUI/full language fallback
+kernelbase.dll EnumResourceTypesW partial tests=conformance:k32_resources,conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181/D182: k32_resources oracle golden recorded (two identical captures, D182); no data-file/MUI/full language fallback
+kernelbase.dll EnumResourceTypesExA partial tests=conformance:k32_resources,conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181/D182: k32_resources oracle golden recorded (two identical captures, D182); no data-file/MUI/full language fallback
+kernelbase.dll EnumResourceTypesExW partial tests=conformance:k32_resources,conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181/D182: k32_resources oracle golden recorded (two identical captures, D182); no data-file/MUI/full language fallback
+kernelbase.dll EnumResourceNamesA partial tests=conformance:k32_resources,conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181/D182: k32_resources oracle golden recorded (two identical captures, D182); no data-file/MUI/full language fallback
+kernelbase.dll EnumResourceNamesW partial tests=conformance:k32_resources,conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181/D182: k32_resources oracle golden recorded (two identical captures, D182); no data-file/MUI/full language fallback
+kernelbase.dll EnumResourceNamesExA partial tests=conformance:k32_resources,conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181/D182: k32_resources oracle golden recorded (two identical captures, D182); no data-file/MUI/full language fallback
+kernelbase.dll EnumResourceNamesExW partial tests=conformance:k32_resources,conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181/D182: k32_resources oracle golden recorded (two identical captures, D182); no data-file/MUI/full language fallback
+kernelbase.dll EnumResourceLanguagesA partial tests=conformance:k32_resources,conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181/D182: k32_resources oracle golden recorded (two identical captures, D182); no data-file/MUI/full language fallback
+kernelbase.dll EnumResourceLanguagesW partial tests=conformance:k32_resources,conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181/D182: k32_resources oracle golden recorded (two identical captures, D182); no data-file/MUI/full language fallback
+kernelbase.dll EnumResourceLanguagesExA partial tests=conformance:k32_resources,conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181/D182: k32_resources oracle golden recorded (two identical captures, D182); no data-file/MUI/full language fallback
+kernelbase.dll EnumResourceLanguagesExW partial tests=conformance:k32_resources,conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181/D182: k32_resources oracle golden recorded (two identical captures, D182); no data-file/MUI/full language fallback
 
 # D181 version-file checkpoint, real fixture subset tests; no native Windows run.
 kernelbase.dll GetFileVersionInfoA partial tests=conformance:k32_file_version_subset,pe::resource_file::tests # D181: PE32+ RT_VERSION ID1; no MUI merge/loader search/ANSI query conversion; 256MiB file limit; failure details unverified
@@ -2115,3 +2130,82 @@ ucrtbase.dll asctime_s partial tests=conformance:crt_task21,crt::calendar::ascti
 ucrtbase.dll _wasctime partial tests=conformance:crt_task21,crt::calendar::asctime_tests # D181 per-thread fixed English format; ctime shared-buffer lifecycle and exact Windows boundary validation remain incomplete
 ucrtbase.dll _wasctime_s partial tests=conformance:crt_task21,crt::calendar::asctime_tests # D181 per-thread fixed English format; ctime shared-buffer lifecycle and exact Windows boundary validation remain incomplete
 ntdll.dll RtlFindMessage partial tests=conformance:ntdll_message_subset # D181: loaded-image name-1 table lookup; NT signature/missing-ID status/full language fallback unverified on Windows
+# D182 (Task 21 phase 3): corpus-required ucrtbase exports. crt_corpus21 has
+# oracle goldens (two identical captures); crt_corpus21_windows checks Learn's
+# behaviour Wine lacks and D182's labelled choices (D49).
+ucrtbase.dll strcpy_s tested tests=conformance:crt_corpus21,conformance:crt_corpus21_windows,crt::secure::tests # Learn's error table; size 0 is EINVAL, unchanged (D182 choice for a self-contradictory table; the oracle agrees)
+ucrtbase.dll wcscpy_s tested tests=conformance:crt_corpus21,conformance:crt_corpus21_windows,crt::secure::tests # as strcpy_s
+ucrtbase.dll strcat_s tested tests=conformance:crt_corpus21,conformance:crt_corpus21_windows,crt::secure::tests # Learn's table: unterminated destination EINVAL unchanged (D49: Wine ERANGE); size 0 as strcpy_s
+ucrtbase.dll wcscat_s tested tests=conformance:crt_corpus21,conformance:crt_corpus21_windows,crt::secure::tests # as strcat_s; the handler for too small and NULL is D49 (Wine skips it)
+ucrtbase.dll strncpy_s tested tests=conformance:crt_corpus21,conformance:crt_corpus21_windows,crt::secure::tests # Learn's table and examples, _TRUNCATE/STRUNCATE; handler when too small is D49
+ucrtbase.dll wcsncpy_s tested tests=conformance:crt_corpus21,conformance:crt_corpus21_windows,crt::secure::tests # as strncpy_s
+ucrtbase.dll wcstok_s tested tests=conformance:crt_corpus21 # strtok_s's error table over UTF-16; the context points at the end after the last token
+ucrtbase.dll wcscoll partial tests=conformance:crt_corpus21 # D182: ordinal in D107's locales; the English (United States) linguistic order is not implemented
+ucrtbase.dll wcsxfrm partial tests=conformance:crt_corpus21 # D182: identity transform (ordinal); linguistic sort keys not implemented; error results unverified
+ucrtbase.dll __sys_errlist tested tests=conformance:crt_corpus21,conformance:crt_corpus21_windows # the strerror table (Windows texts; D49 for Wine's host texts)
+ucrtbase.dll __sys_nerr tested tests=conformance:crt_corpus21 # 43 entries, as the oracle
+ucrtbase.dll mbrtowc partial tests=conformance:crt_corpus21,conformance:crt_corpus21_windows,crt::secure::tests # D182: C/1252/UTF-8 with restart; a non-BMP character is EILSEQ (unverified choice); no _l variant
+ucrtbase.dll mbrlen partial tests=conformance:crt_corpus21,conformance:crt_corpus21_windows,crt::secure::tests # D182: mbrtowc(NULL, ...) with its own internal state; mbrtowc's choices
+ucrtbase.dll wcrtomb partial tests=conformance:crt_corpus21,conformance:crt_corpus21_windows # D182: a UTF-8 high surrogate waits in the state (unverified choice)
+ucrtbase.dll mbstowcs_s partial tests=conformance:crt_corpus21,conformance:crt_corpus21_windows # D182: Learn's table; *ret 0 on every failure and STRUNCATE for _TRUNCATE are unverified choices
+ucrtbase.dll wcstombs_s partial tests=conformance:crt_corpus21,conformance:crt_corpus21_windows # D182: Learn's table; _TRUNCATE keeps whole characters and *ret 0 on failure are unverified choices
+ucrtbase.dll clock tested tests=conformance:crt_corpus21,crt::secure::tests # elapsed since ucrtbase attached, 1000 units, -1 when it does not fit
+ucrtbase.dll _getpid tested tests=conformance:crt_corpus21 # GetCurrentProcessId
+ucrtbase.dll _byteswap_ushort tested tests=conformance:crt_corpus21
+ucrtbase.dll _byteswap_ulong tested tests=conformance:crt_corpus21
+ucrtbase.dll _wassert partial tests=conformance:crt_wassert # D182: stderr message (blank line after it, as the oracle) then abort; no message box for Windows-subsystem programs
+ucrtbase.dll _heapmin stub # D182: success stub for corpus-python's import; releases nothing; no test
+ucrtbase.dll _wputenv partial tests=conformance:crt_corpus21 # D181/D182 shared table update, wide first; initial-environment snapshots and OS synchronization remain incomplete
+ucrtbase.dll _wputenv_s partial tests=conformance:crt_corpus21 # _wputenv's subset; NULL arguments EINVAL
+# D182 file batch: crt_files21 has oracle goldens (two identical captures);
+# crt_files21_windows checks the argument handling Wine skips. Learn pages for
+# these were cited by title only in this session, so argument-check details stay
+# partial until read (D182).
+ucrtbase.dll _getdrive tested tests=conformance:crt_files21 # the current directory's drive, A: = 1; 0 for UNC
+ucrtbase.dll _mkdir partial tests=conformance:crt_files21,conformance:crt_files21_windows # D182: EEXIST/ENOENT as the oracle; NULL is an invalid parameter (unverified choice)
+ucrtbase.dll _wmkdir partial tests=conformance:crt_files21 # D182: as _mkdir
+ucrtbase.dll _wrmdir partial tests=conformance:crt_files21 # D182: ENOTEMPTY for a non-empty directory or a non-directory (Learn's errno list, page not re-read)
+ucrtbase.dll _wchmod partial tests=conformance:crt_files21 # D182: _S_IWRITE toggles the read-only attribute; other pmode bits ignored; invalid-pmode handling unverified
+ucrtbase.dll _wgetcwd partial tests=conformance:crt_files21,conformance:crt_files21_windows # D182: buffer, allocation and ERANGE as the oracle; maxlen <= 0 handler from Learn's title (unverified here)
+ucrtbase.dll _wstat64i32 partial tests=conformance:crt_files21 # D182: _wstat64's fields with a 32-bit size; a larger size is EOVERFLOW (unverified choice)
+ucrtbase.dll _findfirst64i32 partial tests=conformance:crt_files21,conformance:crt_files21_windows # D182: names in the file code page, -1 for absent times, 32-bit size truncation unverified
+ucrtbase.dll _findnext64i32 partial tests=conformance:crt_files21,conformance:crt_files21_windows # D182: ENOENT at the end; as _findfirst64i32
+ucrtbase.dll _findclose tested tests=conformance:crt_files21 # FindClose; ENOENT when it fails
+ucrtbase.dll _dup partial tests=conformance:crt_files21,conformance:crt_files21_windows # D182: duplicated handle, mode bits kept; bad-descriptor handler from Learn's title (unverified here)
+ucrtbase.dll _dup2 partial tests=conformance:crt_files21,conformance:crt_files21_windows # D182: closes the target first; standard handles (SetStdHandle) not updated for 0..2
+ucrtbase.dll _locking partial tests=conformance:crt_files21,conformance:crt_files21_windows # D182: exclusive locks, 10 one-second retries then EDEADLOCK (the retry path is untested)
+ucrtbase.dll _fsopen partial tests=conformance:crt_files21,conformance:crt_files21_windows # D182: fopen with the four _SH_ share modes; _SH_SECURE and an unknown flag (invalid parameter, choice) unverified
+ucrtbase.dll freopen_s partial tests=conformance:crt_files21 # D182: closes then reopens into the same FILE; a NULL path (mode change) is an invalid parameter (unverified choice)
+# D182 printf batch: crt_printf21 (oracle goldens, two identical captures) and
+# crt_printf21_windows (Learn's argument rules; Wine faults on one, D49).
+ucrtbase.dll __stdio_common_vfprintf_p tested tests=conformance:crt_printf21,conformance:crt_printf21_windows,crt::printf::tests # Learn's positional rules: %n$, *n$, reuse, no mixing, every parameter used, _ARGMAX 100
+ucrtbase.dll __stdio_common_vfwprintf_p tested tests=conformance:crt_printf21,crt::printf::tests # as __stdio_common_vfprintf_p, wide format to a narrow stream
+ucrtbase.dll __stdio_common_vsprintf_p partial tests=conformance:crt_printf21,conformance:crt_printf21_windows,crt::printf::tests # D182: positions as vfprintf_p; a full buffer follows __stdio_common_vsprintf's options (Learn's _sprintf_p too-small case not tested)
+ucrtbase.dll __stdio_common_vswprintf_p partial tests=conformance:crt_printf21,crt::printf::tests # as __stdio_common_vsprintf_p
+ucrtbase.dll __stdio_common_vfprintf_s tested tests=conformance:crt_printf21,conformance:crt_printf21_windows # Learn's printf_s: format checked, handler, -1 and EINVAL
+ucrtbase.dll __stdio_common_vfwprintf_s tested tests=conformance:crt_printf21 # as __stdio_common_vfprintf_s
+ucrtbase.dll __stdio_common_vsnprintf_s partial tests=conformance:crt_printf21,conformance:crt_printf21_windows # D182: Learn's behaviour summary; a %c encoding error fails the call instead of skipping the character; count 0 with a buffer is -1 (Learn's table has two rows for it)
+ucrtbase.dll __stdio_common_vsnwprintf_s partial tests=conformance:crt_printf21 # as __stdio_common_vsnprintf_s
+# D182 NLS batch: k32_nls21 (oracle goldens, two identical captures).
+kernelbase.dll CompareStringOrdinal partial tests=conformance:k32_nls21 # D182: code-unit order, negative counts NUL-terminated; ignore-case only over D178's casing table (other units ERROR_CALL_NOT_IMPLEMENTED)
+kernelbase.dll GetUserDefaultLCID tested tests=conformance:k32_nls21 # D107/D177's English (United States), 0x409
+kernelbase.dll IsValidLocale partial tests=conformance:k32_nls21 # D182: only 0x409 installed and supported; other flags ERROR_INVALID_FLAGS (unverified choice)
+# D183 (Task 21 phase 4): the remaining non-math M8 exports. Oracle goldens
+# (two identical captures each) in crt_scanf21, crt_seh_filter_dll,
+# k32_nls_basics21 and ntdll_rtlmessage21; documented behaviour Wine does not
+# share, Wine-less functions and D183's subset limits in the oracle = no cases
+# crt_scanf21_windows, k32_nls_basics21_windows and ntdll_rtlmessage21_windows (D49).
+ucrtbase.dll __stdio_common_vsscanf partial tests=conformance:crt_scanf21,conformance:crt_scanf21_windows,crt::scanf::tests # D183: Learn's fields, widths, sizes, sets, secure sizes (a field that does not fit writes nothing, errno unchanged: unverified), EOF rules, count/NUL bounds; LEGACY_MSVCRT_COMPATIBILITY has no effect; unconvertible characters stop the field (unverified)
+ucrtbase.dll __stdio_common_vswscanf partial tests=conformance:crt_scanf21,conformance:crt_scanf21_windows,crt::scanf::tests # as __stdio_common_vsscanf; %s wide only under LEGACY_WIDE_SPECIFIERS (D106); narrow stores through the locale's code page
+ucrtbase.dll __stdio_common_vfscanf partial tests=conformance:crt_scanf21,conformance:crt_scanf21_windows,crt::scanf::tests # as __stdio_common_vsscanf over a locked stream; unconsumed lookahead returned to the stream; a field longer than 2048 characters is cut (named gap)
+ucrtbase.dll __stdio_common_vfwscanf partial tests=conformance:crt_scanf21,crt::scanf::tests # as __stdio_common_vfscanf, ANSI-mode streams in the locale's code page; Unicode stream modes not supported (named gap)
+ucrtbase.dll _seh_filter_dll partial tests=conformance:crt_seh_filter_dll # D183: undocumented; the oracle's decision (EXCEPTION_CONTINUE_SEARCH for every code, no signal handler called), unverified on Windows
+kernelbase.dll GetLocaleInfoW partial tests=conformance:k32_nls_basics21,conformance:k32_nls_basics21_windows,crt::nls::tests # D183: English (United States) only; declared LCTYPE table (others ERROR_CALL_NOT_IMPLEMENTED), invariant data not retained; texts unverified on Windows (oracle agrees)
+kernelbase.dll GetLocaleInfoA partial tests=conformance:k32_nls_basics21,crt::nls::tests # as GetLocaleInfoW, byte counts; LOCALE_RETURN_NUMBER gives 4 bytes
+kernelbase.dll GetLocaleInfoEx partial tests=conformance:k32_nls_basics21,conformance:k32_nls_basics21_windows,crt::nls::tests # as GetLocaleInfoW: NULL, LOCALE_NAME_SYSTEM_DEFAULT and en-US (ASCII case-insensitive); "" (invariant) ERROR_CALL_NOT_IMPLEMENTED
+kernelbase.dll GetDateFormatW partial tests=conformance:k32_nls_basics21,conformance:k32_nls_basics21_windows,crt::nls::tests # D183: Learn's pictures and flags for en-US; reading-layout marks, DATE_MONTHDAY and the invariant locale ERROR_CALL_NOT_IMPLEMENTED; era text "A.D." unverified and untested
+kernelbase.dll GetTimeFormatW partial tests=conformance:k32_nls_basics21,conformance:k32_nls_basics21_windows,crt::nls::tests # D183: Learn's pictures and flags for en-US; separator removal for dropped minutes/seconds is the oracle's (unverified on Windows)
+kernelbase.dll CompareStringW partial tests=conformance:k32_nls_basics21,conformance:k32_nls_basics21_windows,conformance:k32_collation21,conformance:k32_collation21_windows,crt::nls::tests,crt::collation::tests # D185: root DUCET 16.0.0 order with Learn's word/string sort and flags; character orders unverified on Windows (Wine differs on string-sort hyphen/apostrophe, Thai prevowels, Hangul jamo, kana tertiaries); gaps: per-locale tailorings beyond the root order, normalization beyond Hangul/precomposed entries, discontiguous contractions, LINGUISTIC_* flags approximated
+ntdll.dll RtlFormatMessage partial tests=conformance:ntdll_rtlmessage21,conformance:ntdll_rtlmessage21_windows,rtl::message::tests # D183: undocumented NT interface; FormatMessage's text rules with the oracle's byte sizes and statuses (unverified on Windows); width wrapping per Learn's FormatMessage (Wine differs)
+ntdll.dll RtlFormatMessageEx partial tests=conformance:ntdll_rtlmessage21,rtl::message::tests # as RtlFormatMessage; the final flags are ignored, as the oracle
+ntdll.dll RtlLoadString partial tests=conformance:ntdll_rtlmessage21_windows # D183: undocumented, Wine lacks it; loaded-image RT_STRING lookup only (language, flags and language-name outputs STATUS_NOT_IMPLEMENTED); statuses unverified on Windows

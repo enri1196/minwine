@@ -1,0 +1,4 @@
+# M8b Task 21 math review (D184): undocumented _except1; the oracle's
+# behaviour where D184 agrees with it, unverified on Windows.
+exe = math_except1.exe
+since = M8

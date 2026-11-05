@@ -1,32 +1,83 @@
-//! The scanf engine behind msvcrt's `sscanf` (D106).
+//! The scanf engine behind msvcrt's `sscanf` and UCRT's
+//! `__stdio_common_v*scanf` (D106, D183).
 //!
 //! [`scan`] reads the format and the input through a [`Scan`] (guest
-//! memory in the DLLs, vectors in the tests) and stores each converted
-//! value through it. Numbers are parsed by [`crate::strto`]. Format
-//! specifications are Windows': `*` to suppress the assignment, a width,
-//! the sizes `h`, `hh`, `l`, `ll`, `L`, `w`, `I`, `I32`, `I64`, `j`, `z`
-//! and `t` (`l` is 32 bits for integers, as `long` is on Windows, and
-//! selects `double` for floats; `L` is `double` too), and the conversions
-//! `d i u o x X p n c s [ e E f F g G a A %`. A `%c`, `%s` or `%[` with `l`
-//! or `w` stores 16-bit characters.
+//! memory or a stream in the DLLs, vectors in the tests) and stores each
+//! converted value through it. Format and input are read as units: bytes
+//! for the narrow functions, UTF-16 units for the wide ones ([`Config::wide`]).
+//! Numbers are parsed by [`crate::strto`]. Format specifications are
+//! Windows': `*` to suppress the assignment, a width, the sizes `h`, `hh`,
+//! `l`, `ll`, `L`, `w`, `I`, `I32`, `I64`, `j`, `z` and `t` (`l` is 32
+//! bits for integers, as `long` is on Windows, and selects `double` for
+//! floats; `L` is `double` too), and the conversions `d i u o x X p n c C
+//! s S [ e E f F g G a A %`.
+//!
+//! Character widths follow Learn's "scanf Type Field Characters": `c`,
+//! `s` and `[` take the function's width, `C` and `S` the other one, `h`
+//! is narrow and `l`/`w` wide. In the wide functions the natural width is
+//! wide only under `LEGACY_WIDE_SPECIFIERS`, as for printf (D106). A
+//! narrow input character stored wide, or a wide one stored narrow, goes
+//! through [`Scan::mb_to_wide`] / [`Scan::wide_to_mb`].
+//!
+//! The secure functions ([`Config::secure`]) take an `unsigned` size slot
+//! after each assigned `c`, `C`, `s`, `S` and `[` destination, in
+//! elements. A field that does not fit (with its terminator, except for
+//! `c`) writes nothing and ends the scan (Learn's `scanf_s`).
 //!
 //! The result is the number of assignments, or `EOF` (-1) when the input
-//! ends before the first conversion completes, as C says.
+//! ends before the first conversion completes, as C and Learn say.
 
 use crate::strto;
 
 pub const EOF: i32 = -1;
 
+/// `_CRT_INTERNAL_SCANF_SECURECRT`.
+pub const SECURECRT: u64 = 0x1;
+/// `_CRT_INTERNAL_SCANF_LEGACY_WIDE_SPECIFIERS`.
+pub const LEGACY_WIDE_SPECIFIERS: u64 = 0x2;
+/// `_CRT_INTERNAL_SCANF_LEGACY_MSVCRT_COMPATIBILITY` (accepted, no effect).
+pub const LEGACY_MSVCRT_COMPATIBILITY: u64 = 0x4;
+
 /// What the engine needs from its caller.
 pub trait Scan {
-    /// The format byte at index `i`; 0 ends the format.
-    fn fmt(&self, i: usize) -> u8;
-    /// The input byte at index `i`, or `None` at the end of the input.
-    fn input(&self, i: usize) -> Option<u8>;
+    /// The format unit at index `i`; 0 ends the format.
+    fn fmt(&self, i: usize) -> u32;
+    /// The input unit at index `i`, or `None` at the end of the input.
+    fn input(&self, i: usize) -> Option<u32>;
     /// The next 8-byte slot of the `va_list`: a pointer to store through.
     fn arg(&mut self) -> u64;
     /// Store the low `size` bytes of `value` at `addr`.
     fn store(&mut self, addr: u64, value: u64, size: usize);
+    /// Units before `i` are consumed for good (a stream may drop them).
+    fn commit(&mut self, _i: usize) {}
+    /// The multibyte character at the start of `bytes` as one UTF-16
+    /// unit, and how many bytes it took; `None` if invalid. The default
+    /// widens one byte, as msvcrt's subset does.
+    fn mb_to_wide(&self, bytes: &[u8]) -> Option<(u16, usize)> {
+        bytes.first().map(|&b| (u16::from(b), 1))
+    }
+    /// UTF-16 unit `c` in the code page, or `None`.
+    fn wide_to_mb(&self, c: u16) -> Option<([u8; 4], usize)> {
+        Some(([c as u8, 0, 0, 0], 1))
+    }
+}
+
+/// How the format is read.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Config {
+    /// Format and input are UTF-16 units (the `w` functions).
+    pub wide: bool,
+    /// The `_s` functions: buffer sizes follow string destinations.
+    pub secure: bool,
+    /// `LEGACY_WIDE_SPECIFIERS`: `%s` and `%c` are wide in the wide functions.
+    pub legacy_wide: bool,
+}
+
+impl Config {
+    /// The configuration of a UCRT entry point.
+    pub fn ucrt(options: u64, wide: bool) -> Config {
+        Config { wide, secure: options & SECURECRT != 0, legacy_wide: options & LEGACY_WIDE_SPECIFIERS != 0 }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -44,23 +95,33 @@ enum Size {
     Wide,
 }
 
-fn space(b: u8) -> bool {
-    strto::is_space(u32::from(b))
+fn space(c: u32) -> bool {
+    strto::is_space(c)
 }
 
 /// Why a directive stopped the scan.
 enum Stop {
     /// The input ended.
     Input,
-    /// The input did not match, or the format is bad.
+    /// The input did not match, the format is bad, or a secure buffer
+    /// was too small.
     Matching,
+}
+
+/// The set of a `%[`: format indexes of its members, read again for each
+/// test so wide sets need no table.
+struct Set {
+    start: usize,
+    end: usize,
+    negate: bool,
 }
 
 struct State<'a, S: Scan> {
     s: &'a mut S,
-    /// Next format byte.
+    cfg: Config,
+    /// Next format unit.
     f: usize,
-    /// Next input byte.
+    /// Next input unit.
     i: usize,
     assigned: i32,
     /// A conversion has completed (assigned or suppressed).
@@ -72,11 +133,12 @@ impl<S: Scan> State<'_, S> {
         while self.s.input(self.i).is_some_and(space) {
             self.i += 1;
         }
+        self.s.commit(self.i);
     }
 
-    /// The input byte `k` places on, within `width`, as `strto` reads it.
+    /// The input unit `k` places on, within `width`, as `strto` reads it.
     fn at(&self, width: usize, k: usize) -> u32 {
-        if k >= width { 0 } else { self.s.input(self.i + k).map_or(0, u32::from) }
+        if k >= width { 0 } else { self.s.input(self.i + k).unwrap_or(0) }
     }
 
     fn directive(&mut self) -> Result<(), Stop> {
@@ -88,26 +150,19 @@ impl<S: Scan> State<'_, S> {
             self.skip_space();
             return Ok(());
         }
-        if c != b'%' {
+        if c != u32::from(b'%') {
             self.f += 1;
-            return match self.s.input(self.i) {
-                None => Err(Stop::Input),
-                Some(b) if b == c => {
-                    self.i += 1;
-                    Ok(())
-                }
-                Some(_) => Err(Stop::Matching),
-            };
+            return self.literal(c);
         }
         self.f += 1;
-        let suppress = self.s.fmt(self.f) == b'*';
+        let suppress = self.s.fmt(self.f) == u32::from(b'*');
         if suppress {
             self.f += 1;
         }
         let mut width = 0usize;
         let mut has_width = false;
-        while self.s.fmt(self.f).is_ascii_digit() {
-            width = width.saturating_mul(10).saturating_add(usize::from(self.s.fmt(self.f) - b'0'));
+        while let Some(d) = char::from_u32(self.s.fmt(self.f)).and_then(|c| c.to_digit(10)) {
+            width = width.saturating_mul(10).saturating_add(d as usize);
             has_width = true;
             self.f += 1;
         }
@@ -121,17 +176,15 @@ impl<S: Scan> State<'_, S> {
         }
         self.f += 1;
         let width = if has_width { width } else { usize::MAX };
+        let Ok(conv) = u8::try_from(conv) else {
+            // Learn: a character with no meaning after `%` is matched as
+            // an ordinary character.
+            return self.literal(conv);
+        };
         match conv {
             b'%' => {
                 self.skip_space();
-                match self.s.input(self.i) {
-                    None => Err(Stop::Input),
-                    Some(b'%') => {
-                        self.i += 1;
-                        Ok(())
-                    }
-                    Some(_) => Err(Stop::Matching),
-                }
+                self.literal(u32::from(b'%'))
             }
             b'n' => {
                 if !suppress {
@@ -140,40 +193,70 @@ impl<S: Scan> State<'_, S> {
                 }
                 Ok(())
             }
-            b'c' | b's' | b'[' => self.text(
-                conv,
-                suppress,
-                if has_width {
+            b'c' | b'C' | b's' | b'S' | b'[' => {
+                let wide = self.is_wide(conv, size);
+                let width = if has_width {
                     width
-                } else if conv == b'c' {
+                } else if conv == b'c' || conv == b'C' {
                     1
                 } else {
                     width
-                },
-                size,
-            ),
+                };
+                self.text(conv.to_ascii_lowercase(), suppress, width, wide)
+            }
             b'd' | b'i' | b'u' | b'o' | b'x' | b'X' | b'p' => self.integer(conv, suppress, width, size),
             b'e' | b'E' | b'f' | b'F' | b'g' | b'G' | b'a' | b'A' => self.floating(suppress, width, size),
-            _ => Err(Stop::Matching),
+            // Same rule; the sizes and width before it are dropped.
+            _ => self.literal(u32::from(conv)),
+        }
+    }
+
+    /// An ordinary format character: the next input unit must equal it.
+    fn literal(&mut self, c: u32) -> Result<(), Stop> {
+        match self.s.input(self.i) {
+            None => Err(Stop::Input),
+            Some(b) if b == c => {
+                self.i += 1;
+                self.s.commit(self.i);
+                Ok(())
+            }
+            Some(_) => Err(Stop::Matching),
+        }
+    }
+
+    /// Whether a `c`/`C`/`s`/`S`/`[` destination holds wide characters.
+    fn is_wide(&self, conv: u8, size: Size) -> bool {
+        match size {
+            Size::Short | Size::Char => false,
+            Size::Long | Size::Wide | Size::LongLong => true,
+            _ => {
+                let natural = self.cfg.wide && self.cfg.legacy_wide;
+                let upper = conv == b'C' || conv == b'S';
+                natural != upper
+            }
         }
     }
 
     fn size(&mut self) -> Size {
-        let c = self.s.fmt(self.f);
-        let (size, n) = match c {
-            b'h' if self.s.fmt(self.f + 1) == b'h' => (Size::Char, 2),
+        let c = |k: usize| self.s.fmt(self.f + k);
+        let (size, n) = match u8::try_from(c(0)).unwrap_or(0) {
+            b'h' if c(1) == u32::from(b'h') => (Size::Char, 2),
             b'h' => (Size::Short, 1),
-            b'l' if self.s.fmt(self.f + 1) == b'l' => (Size::LongLong, 2),
+            b'l' if c(1) == u32::from(b'l') => (Size::LongLong, 2),
             b'l' => (Size::Long, 1),
             b'L' => (Size::LongDouble, 1),
             b'w' => (Size::Wide, 1),
             b'j' | b'z' | b't' => (Size::Ptr, 1),
             // The format is read no further than its NUL.
-            b'I' => match self.s.fmt(self.f + 1) {
-                b'6' if self.s.fmt(self.f + 2) == b'4' => (Size::LongLong, 3),
-                b'3' if self.s.fmt(self.f + 2) == b'2' => (Size::Long, 3),
-                _ => (Size::Ptr, 1),
-            },
+            b'I' => {
+                if c(1) == u32::from(b'6') && c(2) == u32::from(b'4') {
+                    (Size::LongLong, 3)
+                } else if c(1) == u32::from(b'3') && c(2) == u32::from(b'2') {
+                    (Size::Long, 3)
+                } else {
+                    (Size::Ptr, 1)
+                }
+            }
             _ => (Size::Default, 0),
         };
         self.f += n;
@@ -185,6 +268,7 @@ impl<S: Scan> State<'_, S> {
         if !suppress {
             self.assigned += 1;
         }
+        self.s.commit(self.i);
     }
 
     fn integer(&mut self, conv: u8, suppress: bool, width: usize, size: Size) -> Result<(), Stop> {
@@ -236,8 +320,48 @@ impl<S: Scan> State<'_, S> {
         Ok(())
     }
 
-    /// `%c`, `%s` and `%[`: copy matching bytes, up to `width`.
-    fn text(&mut self, conv: u8, suppress: bool, width: usize, size: Size) -> Result<(), Stop> {
+    /// The character at input index `at`: its stored units (`wide`
+    /// destination: one UTF-16 unit; narrow: up to four bytes) and how
+    /// many input units it takes. `None` if it cannot be converted.
+    fn char_at(&self, at: usize, wide: bool) -> Option<([u16; 4], usize, usize)> {
+        let u = self.s.input(at)?;
+        if self.cfg.wide {
+            if wide {
+                return Some(([u as u16, 0, 0, 0], 1, 1));
+            }
+            let (b, n) = self.s.wide_to_mb(u as u16)?;
+            let mut out = [0u16; 4];
+            for k in 0..n {
+                out[k] = u16::from(b[k]);
+            }
+            return Some((out, n, 1));
+        }
+        if !wide {
+            return Some(([u as u16, 0, 0, 0], 1, 1));
+        }
+        let mut bytes = [0u8; 4];
+        let mut n = 0;
+        while n < 4 {
+            match self.s.input(at + n) {
+                Some(b) => bytes[n] = b as u8,
+                None => break,
+            }
+            n += 1;
+        }
+        let (w, used) = self.s.mb_to_wide(&bytes[..n])?;
+        Some(([w, 0, 0, 0], 1, used.max(1)))
+    }
+
+    fn takes(&self, conv: u8, set: &Option<Set>, u: u32) -> bool {
+        match conv {
+            b'c' => true,
+            b's' => !space(u),
+            _ => set.as_ref().is_some_and(|s| self.contains(s, u)),
+        }
+    }
+
+    /// `%c`, `%s` and `%[`: copy matching characters, up to `width`.
+    fn text(&mut self, conv: u8, suppress: bool, width: usize, wide: bool) -> Result<(), Stop> {
         let set = if conv == b'[' { Some(self.scanset()?) } else { None };
         if conv == b's' {
             self.skip_space();
@@ -245,83 +369,106 @@ impl<S: Scan> State<'_, S> {
         if self.s.input(self.i).is_none() {
             return Err(Stop::Input);
         }
-        let wide = matches!(size, Size::Long | Size::Wide);
-        let unit = if wide { 2 } else { 1 };
-        let dst = if suppress { 0 } else { self.s.arg() };
-        let mut n = 0usize;
-        while n < width {
-            let Some(b) = self.s.input(self.i) else { break };
-            let take = match conv {
-                b'c' => true,
-                b's' => !space(b),
-                _ => set.as_ref().is_some_and(|s| s.contains(b)),
-            };
-            if !take {
+        let unit = if wide { 2u64 } else { 1 };
+        let terminated = conv != b'c';
+        // The secure functions check the size before anything is written:
+        // measure the field first.
+        let (dst, cap) = if suppress {
+            (0, usize::MAX)
+        } else {
+            let dst = self.s.arg();
+            let cap = if self.cfg.secure { self.s.arg() as u32 as usize } else { usize::MAX };
+            (dst, cap)
+        };
+        if self.cfg.secure && !suppress {
+            let (mut at, mut chars, mut stored) = (self.i, 0usize, 0usize);
+            while chars < width {
+                let Some(u) = self.s.input(at) else { break };
+                if !self.takes(conv, &set, u) {
+                    break;
+                }
+                let (_, n, used) = self.char_at(at, wide).ok_or(Stop::Matching)?;
+                stored += n;
+                at += used;
+                chars += 1;
+            }
+            if chars == 0 {
+                return Err(Stop::Matching);
+            }
+            if stored + usize::from(terminated) > cap {
+                return Err(Stop::Matching);
+            }
+        }
+        let mut chars = 0usize;
+        let mut stored = 0u64;
+        while chars < width {
+            let Some(u) = self.s.input(self.i) else { break };
+            if !self.takes(conv, &set, u) {
                 break;
             }
+            let (units, n, used) = self.char_at(self.i, wide).ok_or(Stop::Matching)?;
             if !suppress {
-                self.s.store(dst + (unit * n) as u64, u64::from(b), unit);
+                for &x in &units[..n] {
+                    self.s.store(dst + unit * stored, u64::from(x), unit as usize);
+                    stored += 1;
+                }
             }
-            self.i += 1;
-            n += 1;
+            self.i += used;
+            chars += 1;
+            self.s.commit(self.i);
         }
-        if n == 0 {
+        if chars == 0 {
             return Err(Stop::Matching);
         }
-        if !suppress && conv != b'c' {
-            self.s.store(dst + (unit * n) as u64, 0, unit);
+        if !suppress && terminated {
+            self.s.store(dst + unit * stored, 0, unit as usize);
         }
         self.done(suppress);
         Ok(())
     }
 
     /// The set of a `%[` after its `[`: `^` negates, a leading `]` is a
-    /// member, and `a-z` is a range, as Microsoft documents.
+    /// member, and `a-z` (or `z-a`) is a range, as Microsoft documents.
     fn scanset(&mut self) -> Result<Set, Stop> {
-        let mut set = Set { bits: [0; 4] };
-        let negate = self.s.fmt(self.f) == b'^';
+        let negate = self.s.fmt(self.f) == u32::from(b'^');
         if negate {
             self.f += 1;
         }
+        let start = self.f;
         let mut first = true;
         loop {
             let c = self.s.fmt(self.f);
             if c == 0 {
                 return Err(Stop::Matching);
             }
-            if c == b']' && !first {
-                self.f += 1;
+            if c == u32::from(b']') && !first {
                 break;
             }
             first = false;
-            let next = self.s.fmt(self.f + 1);
-            let after = if next == 0 { 0 } else { self.s.fmt(self.f + 2) };
-            if next == b'-' && after != b']' && after != 0 {
+            self.f += 1;
+        }
+        let end = self.f;
+        self.f += 1;
+        Ok(Set { start, end, negate })
+    }
+
+    fn contains(&self, set: &Set, u: u32) -> bool {
+        let mut k = set.start;
+        let mut found = false;
+        while k < set.end {
+            let c = self.s.fmt(k);
+            let next = if k + 1 < set.end { self.s.fmt(k + 1) } else { 0 };
+            if next == u32::from(b'-') && k + 2 < set.end {
+                let after = self.s.fmt(k + 2);
                 let (lo, hi) = if c <= after { (c, after) } else { (after, c) };
-                (lo..=hi).for_each(|b| set.add(b));
-                self.f += 3;
+                found |= (lo..=hi).contains(&u);
+                k += 3;
             } else {
-                set.add(c);
-                self.f += 1;
+                found |= c == u;
+                k += 1;
             }
         }
-        if negate {
-            set.bits.iter_mut().for_each(|w| *w = !*w);
-        }
-        Ok(set)
-    }
-}
-
-struct Set {
-    bits: [u64; 4],
-}
-
-impl Set {
-    fn add(&mut self, b: u8) {
-        self.bits[usize::from(b >> 6)] |= 1 << (b & 63);
-    }
-    fn contains(&self, b: u8) -> bool {
-        self.bits[usize::from(b >> 6)] & (1 << (b & 63)) != 0
+        found != set.negate
     }
 }
 
@@ -334,17 +481,32 @@ fn int_size(size: Size) -> usize {
     }
 }
 
-/// Scan the input. Returns the number of assignments, or [`EOF`].
-pub fn scan<S: Scan>(s: &mut S) -> i32 {
-    let mut st = State { s, f: 0, i: 0, assigned: 0, converted: false };
+/// The result of [`scan_with`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Scanned {
+    /// The number of assignments, or [`EOF`].
+    pub result: i32,
+    /// Input units consumed: a stream gets back what follows.
+    pub consumed: usize,
+}
+
+/// Scan the input under `cfg`.
+pub fn scan_with<S: Scan>(s: &mut S, cfg: Config) -> Scanned {
+    let mut st = State { s, cfg, f: 0, i: 0, assigned: 0, converted: false };
     while st.s.fmt(st.f) != 0 {
         match st.directive() {
             Ok(()) => {}
-            Err(Stop::Input) if !st.converted => return EOF,
+            Err(Stop::Input) if !st.converted => return Scanned { result: EOF, consumed: st.i },
             Err(_) => break,
         }
     }
-    st.assigned
+    Scanned { result: st.assigned, consumed: st.i }
+}
+
+/// Scan narrow input with narrow, non-secure rules (msvcrt's `sscanf`).
+/// Returns the number of assignments, or [`EOF`].
+pub fn scan<S: Scan>(s: &mut S) -> i32 {
+    scan_with(s, Config::default()).result
 }
 
 #[cfg(test)]
@@ -353,23 +515,30 @@ mod tests {
     use super::*;
     use std::vec::Vec;
 
-    /// The input and format as byte strings; results stored into `mem`
-    /// at the addresses `0x1000 + 16 * k` of argument `k`.
+    /// The input and format as units. `args` are the `va_list` slots;
+    /// when it is empty, argument `k` is the address `0x1000 + 16 * k`.
+    /// Stores go to `mem`, which starts at 0x1000.
     struct T {
-        fmt: Vec<u8>,
-        input: Vec<u8>,
+        fmt: Vec<u32>,
+        input: Vec<u32>,
         mem: Vec<u8>,
         next: u64,
+        args: Vec<u64>,
+        committed: usize,
     }
 
     impl Scan for T {
-        fn fmt(&self, i: usize) -> u8 {
+        fn fmt(&self, i: usize) -> u32 {
             self.fmt.get(i).copied().unwrap_or(0)
         }
-        fn input(&self, i: usize) -> Option<u8> {
+        fn input(&self, i: usize) -> Option<u32> {
+            assert!(i >= self.committed, "read before a commit");
             self.input.get(i).copied()
         }
         fn arg(&mut self) -> u64 {
+            if !self.args.is_empty() {
+                return self.args.remove(0);
+            }
             self.next += 1;
             0x1000 + 16 * (self.next - 1)
         }
@@ -377,13 +546,32 @@ mod tests {
             let off = (addr - 0x1000) as usize;
             self.mem[off..off + size].copy_from_slice(&value.to_le_bytes()[..size]);
         }
+        fn commit(&mut self, i: usize) {
+            assert!(i >= self.committed, "commit went back");
+            self.committed = i;
+        }
+    }
+
+    fn units(s: &str) -> Vec<u32> {
+        s.encode_utf16().map(u32::from).collect()
+    }
+
+    fn run_cfg(input: &str, fmt: &str, cfg: Config, args: &[u64]) -> (Scanned, T) {
+        let mut t = T {
+            fmt: units(fmt),
+            input: if cfg.wide { units(input) } else { input.bytes().map(u32::from).collect() },
+            mem: [0xee; 512].to_vec(),
+            next: 0,
+            args: args.to_vec(),
+            committed: 0,
+        };
+        let r = scan_with(&mut t, cfg);
+        (r, t)
     }
 
     fn run(input: &str, fmt: &str) -> (i32, T) {
-        let mut t =
-            T { fmt: fmt.as_bytes().to_vec(), input: input.as_bytes().to_vec(), mem: [0xee; 256].to_vec(), next: 0 };
-        let r = scan(&mut t);
-        (r, t)
+        let (r, t) = run_cfg(input, fmt, Config::default(), &[]);
+        (r.result, t)
     }
 
     impl T {
@@ -397,6 +585,11 @@ mod tests {
         fn str(&self, k: usize) -> &[u8] {
             let s = &self.mem[16 * k..];
             &s[..s.iter().position(|&b| b == 0).unwrap()]
+        }
+        fn wstr(&self, k: usize) -> std::string::String {
+            let s = &self.mem[16 * k..];
+            let u: Vec<u16> = s.chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&u| u != 0).collect();
+            std::string::String::from_utf16(&u).unwrap()
         }
         fn f64(&self, k: usize) -> f64 {
             f64::from_bits(self.int(k, 8) as u64)
@@ -416,6 +609,8 @@ mod tests {
         assert_eq!(t.int(5, 4), 0xff);
         assert_eq!(t.int(6, 1), i64::from(b'Z'));
         assert_eq!(t.int(7, 4), 29);
+        let (r, t) = run("-0x1.8p1 0x1p3", "%la %lA");
+        assert_eq!((r, t.f64(0), t.f64(1)), (2, -3.0, 8.0));
     }
 
     #[test]
@@ -429,6 +624,8 @@ mod tests {
         assert_eq!((r, t.int(0, 4), t.int(1, 4), t.int(2, 4)), (3, 12, 345, 6));
         let (r, t) = run("abc-def", "%[a-c]%*[-]%[d-z]");
         assert_eq!((r, t.str(0), t.str(1)), (2, &b"abc"[..], &b"def"[..]));
+        let (r, t) = run("zyx", "%[z-x]");
+        assert_eq!((r, t.str(0)), (1, &b"zyx"[..]));
         let (r, t) = run("-1 9 8000000000", "%hhd %hd %lld");
         assert_eq!((r, t.int(0, 1), t.int(1, 2), t.int(2, 8)), (3, -1, 9, 8_000_000_000));
         let (r, t) = run("1234 x", "%I64d %p");
@@ -445,6 +642,9 @@ mod tests {
         assert_eq!(run("5", "%d,%d").0, 1);
         assert_eq!(run("x", "x%d").0, EOF);
         assert_eq!(run("100%", "%d%%").0, 1);
+        assert_eq!(run("a", "%*c%d").0, 0);
+        // Learn: an unknown conversion character is an ordinary one.
+        assert_eq!(run("1q2", "%d%q%d").0, 2);
         let (r, t) = run("ab", "%c%c%c");
         assert_eq!((r, t.int(0, 1), t.int(1, 1)), (2, i64::from(b'a'), i64::from(b'b')));
         let (r, t) = run("abcdef", "%3c");
@@ -452,8 +652,49 @@ mod tests {
     }
 
     #[test]
-    fn wide_targets() {
-        let (r, t) = run("hi", "%ls");
-        assert_eq!((r, &t.mem[..6]), (1, &b"h\0i\0\0\0"[..]));
+    fn character_widths() {
+        // Narrow functions: %ls, %lc, %S and %C store wide characters.
+        let (r, t) = run("hi x yz", "%ls %lc %S");
+        assert_eq!((r, t.wstr(0).as_str(), t.int(1, 2), t.wstr(2).as_str()), (3, "hi", 0x78, "yz"));
+        // Wide functions under LEGACY_WIDE_SPECIFIERS: %s wide, %hs and %S narrow.
+        let cfg = Config::ucrt(LEGACY_WIDE_SPECIFIERS, true);
+        let (r, t) = run_cfg("w\u{e9} n s", "%s %hs %S", cfg, &[]);
+        assert_eq!(r.result, 3);
+        assert_eq!((t.wstr(0).as_str(), t.str(1), t.str(2)), ("w\u{e9}", &b"n"[..], &b"s"[..]));
+        // Without it (ISO): %s is narrow and %ls wide.
+        let (r, t) = run_cfg("a b", "%s %ls", Config::ucrt(0, true), &[]);
+        assert_eq!((r.result, t.str(0), t.wstr(1).as_str()), (2, &b"a"[..], "b"));
+        // A wide set.
+        let (r, t) = run_cfg("\u{e9}\u{e8}z", "%[\u{e8}-\u{e9}]", cfg, &[]);
+        assert_eq!((r.result, t.wstr(0).as_str()), (1, "\u{e9}\u{e8}"));
+    }
+
+    #[test]
+    fn secure_sizes() {
+        let sec = Config::ucrt(SECURECRT, false);
+        let (r, t) = run_cfg("abc de", "%s %s", sec, &[0x1000, 4, 0x1010, 3]);
+        assert_eq!((r.result, t.str(0), t.str(1)), (2, &b"abc"[..], &b"de"[..]));
+        // Too small: nothing written, the scan ends, not counted.
+        let (r, t) = run_cfg("abcd 5", "%s %d", sec, &[0x1000, 4, 0x1010]);
+        assert_eq!((r.result, t.mem[0]), (0, 0xee));
+        // A width that keeps the field small enough fits.
+        let (r, t) = run_cfg("abcdef", "%3s", sec, &[0x1000, 4]);
+        assert_eq!((r.result, t.str(0)), (1, &b"abc"[..]));
+        // %Nc needs N elements, no terminator.
+        let (r, t) = run_cfg("abcd", "%4c", sec, &[0x1000, 4]);
+        assert_eq!((r.result, &t.mem[..5]), (1, &b"abcd\xee"[..]));
+        let (r, t) = run_cfg("abcd", "%3c", sec, &[0x1000, 2]);
+        assert_eq!((r.result, t.mem[0]), (0, 0xee));
+        // Suppressed fields take no size.
+        let (r, t) = run_cfg("1 abc 2", "%d %*s %d", sec, &[0x1000, 0x1010]);
+        assert_eq!((r.result, t.int(0, 4), t.int(1, 4)), (2, 1, 2));
+    }
+
+    #[test]
+    fn consumed_input() {
+        let (r, _) = run_cfg("12abc", "%d", Config::default(), &[]);
+        assert_eq!(r, Scanned { result: 1, consumed: 2 });
+        let (r, _) = run_cfg("  word rest", "%s", Config::default(), &[]);
+        assert_eq!(r, Scanned { result: 1, consumed: 6 });
     }
 }

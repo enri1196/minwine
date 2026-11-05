@@ -18,9 +18,20 @@ use crate::{invalid, locale};
 
 struct GuestEnv {
     va: u64,
+    /// The `va_list`'s first slot, for positional parameters (D182).
+    base: u64,
+}
+
+impl GuestEnv {
+    fn new(va: u64) -> GuestEnv {
+        GuestEnv { va, base: va }
+    }
 }
 
 impl Env for GuestEnv {
+    fn seek(&mut self, slot: usize) {
+        self.va = self.base + 8 * slot as u64;
+    }
     fn arg(&mut self) -> u64 {
         let v = ptr::read_u64(self.va);
         self.va += 8;
@@ -54,7 +65,13 @@ fn config(options: u64) -> Config {
         mxcsr: crate::ptr::mxcsr(),
         count_output: COUNT_OUTPUT.load(Ordering::Relaxed) != 0,
         msvcrt_sizes: false,
+        positional: false,
     }
+}
+
+/// The `_p` functions' configuration: positions allowed (D182).
+fn config_p(options: u64) -> Config {
+    Config { positional: true, ..config(options) }
 }
 
 /// Narrow output to a locked stream.
@@ -130,12 +147,16 @@ fn to_result(r: Result<usize, Error>) -> i32 {
 /// const char *format, _locale_t locale, va_list args)`
 #[unsafe(no_mangle)]
 pub extern "C" fn __stdio_common_vfprintf(options: u64, file: u64, format: u64, _locale: u64, va: u64) -> i32 {
+    vfprintf_with(file, format, va, &config(options))
+}
+
+fn vfprintf_with(file: u64, format: u64, va: u64, cfg: &Config) -> i32 {
     if file == 0 || format == 0 {
         return invalid::fail(-1);
     }
     stdio::with(file, -1, |s| {
         let failed = s.failed();
-        let r = printf::format::<u8, _, _>(format, &mut GuestEnv { va }, &mut StreamOut { s }, &config(options));
+        let r = printf::format::<u8, _, _>(format, &mut GuestEnv::new(va), &mut StreamOut { s }, cfg);
         let n = to_result(r);
         if n >= 0 && s.failed() && !failed { -1 } else { n }
     })
@@ -145,13 +166,17 @@ pub extern "C" fn __stdio_common_vfprintf(options: u64, file: u64, format: u64, 
 /// const wchar_t *format, _locale_t locale, va_list args)`
 #[unsafe(no_mangle)]
 pub extern "C" fn __stdio_common_vfwprintf(options: u64, file: u64, format: u64, _locale: u64, va: u64) -> i32 {
+    vfwprintf_with(file, format, va, &config(options))
+}
+
+fn vfwprintf_with(file: u64, format: u64, va: u64, cfg: &Config) -> i32 {
     if file == 0 || format == 0 {
         return invalid::fail(-1);
     }
     stdio::with(file, -1, |s| {
         let failed = s.failed();
         let mut out = WideStreamOut { s, unmappable: false };
-        let r = printf::format::<u16, _, _>(format, &mut GuestEnv { va }, &mut out, &config(options));
+        let r = printf::format::<u16, _, _>(format, &mut GuestEnv::new(va), &mut out, cfg);
         if out.unmappable {
             errno::set(EILSEQ);
             return -1;
@@ -162,6 +187,11 @@ pub extern "C" fn __stdio_common_vfwprintf(options: u64, file: u64, format: u64,
 }
 
 fn common_vsprintf<C: Unit>(options: u64, buf: u64, count: u64, format: u64, va: u64) -> i32 {
+    common_vsprintf_with::<C>(&config(options), buf, count, format, va)
+}
+
+fn common_vsprintf_with<C: Unit>(cfg: &Config, buf: u64, count: u64, format: u64, va: u64) -> i32 {
+    let options = cfg.options;
     if format == 0 || (buf == 0 && count != 0) {
         return invalid::fail(-1);
     }
@@ -170,7 +200,7 @@ fn common_vsprintf<C: Unit>(options: u64, buf: u64, count: u64, format: u64, va:
         if C::WIDE { ptr::write_u16(buf + 2 * at, 0) } else { ptr::write_u8(buf + at, 0) }
     };
     let mut out = BufOut { buf, cap: count, n: 0, unit };
-    let r = printf::format::<C, _, _>(format, &mut GuestEnv { va }, &mut out, &config(options));
+    let r = printf::format::<C, _, _>(format, &mut GuestEnv::new(va), &mut out, cfg);
     let len = match r {
         Ok(n) => n as u64,
         Err(e) => {
@@ -240,7 +270,7 @@ fn common_vsprintf_s<C: Unit>(options: u64, buf: u64, count: u64, format: u64, v
         if C::WIDE { ptr::write_u16(buf + 2 * at, 0) } else { ptr::write_u8(buf + at, 0) }
     };
     let mut out = BufOut { buf, cap: count, n: 0, unit };
-    let r = printf::format::<C, _, _>(format, &mut GuestEnv { va }, &mut out, &config(options));
+    let r = printf::format::<C, _, _>(format, &mut GuestEnv::new(va), &mut out, &config(options));
     match r {
         Ok(n) if (n as u64) < count => {
             terminate(n as u64);
@@ -285,4 +315,142 @@ pub extern "C" fn __stdio_common_vswprintf_s(
     va: u64,
 ) -> i32 {
     common_vsprintf_s::<u16>(options, buf, count, format, va)
+}
+
+// ------------------------------------------------ positional and secure forms (D182)
+
+/// `int __stdio_common_vfprintf_p(options, FILE *stream, const char *format,
+/// _locale_t locale, va_list args)`: `%n$` and `*n$` positions.
+#[unsafe(no_mangle)]
+pub extern "C" fn __stdio_common_vfprintf_p(options: u64, file: u64, format: u64, _locale: u64, va: u64) -> i32 {
+    vfprintf_with(file, format, va, &config_p(options))
+}
+
+/// `int __stdio_common_vfwprintf_p(options, FILE *stream, const wchar_t *format,
+/// _locale_t locale, va_list args)`
+#[unsafe(no_mangle)]
+pub extern "C" fn __stdio_common_vfwprintf_p(options: u64, file: u64, format: u64, _locale: u64, va: u64) -> i32 {
+    vfwprintf_with(file, format, va, &config_p(options))
+}
+
+/// `int __stdio_common_vsprintf_p(options, char *buffer, size_t count,
+/// const char *format, _locale_t locale, va_list args)`: the buffer rules
+/// of `__stdio_common_vsprintf`, with positions.
+#[unsafe(no_mangle)]
+pub extern "C" fn __stdio_common_vsprintf_p(
+    options: u64,
+    buf: u64,
+    count: u64,
+    format: u64,
+    _locale: u64,
+    va: u64,
+) -> i32 {
+    common_vsprintf_with::<u8>(&config_p(options), buf, count, format, va)
+}
+
+/// `int __stdio_common_vswprintf_p(options, wchar_t *buffer, size_t count,
+/// const wchar_t *format, _locale_t locale, va_list args)`
+#[unsafe(no_mangle)]
+pub extern "C" fn __stdio_common_vswprintf_p(
+    options: u64,
+    buf: u64,
+    count: u64,
+    format: u64,
+    _locale: u64,
+    va: u64,
+) -> i32 {
+    common_vsprintf_with::<u16>(&config_p(options), buf, count, format, va)
+}
+
+/// `int __stdio_common_vfprintf_s(options, FILE *stream, const char *format,
+/// _locale_t locale, va_list args)`: Learn's `fprintf_s` checks the format
+/// for valid specifications (handler, -1, `EINVAL`), which the engine
+/// already does for every UCRT printf; positions are not accepted.
+#[unsafe(no_mangle)]
+pub extern "C" fn __stdio_common_vfprintf_s(options: u64, file: u64, format: u64, _locale: u64, va: u64) -> i32 {
+    vfprintf_with(file, format, va, &config(options))
+}
+
+/// `int __stdio_common_vfwprintf_s(options, FILE *stream, const wchar_t *format,
+/// _locale_t locale, va_list args)`
+#[unsafe(no_mangle)]
+pub extern "C" fn __stdio_common_vfwprintf_s(options: u64, file: u64, format: u64, _locale: u64, va: u64) -> i32 {
+    vfwprintf_with(file, format, va, &config(options))
+}
+
+/// Learn's `_vsnprintf_s` behaviour summary: `count` limits the
+/// characters written, `_TRUNCATE` writes what fits; output that does not
+/// fit the buffer without `_TRUNCATE` empties it, runs the handler and is
+/// -1 with `ERANGE`.
+fn common_vsnprintf_s<C: Unit>(options: u64, buf: u64, size: u64, count: u64, format: u64, va: u64) -> i32 {
+    if format == 0 {
+        return invalid::fail(-1);
+    }
+    if buf == 0 {
+        return if size == 0 && count == 0 { 0 } else { invalid::fail(-1) };
+    }
+    if size == 0 {
+        return invalid::fail(-1);
+    }
+    let unit = if C::WIDE { 2 } else { 1 };
+    let terminate = |at: u64| {
+        if C::WIDE { ptr::write_u16(buf + 2 * at, 0) } else { ptr::write_u8(buf + at, 0) }
+    };
+    if count == 0 {
+        terminate(0);
+        return -1;
+    }
+    let truncate = count == crt::secure::TRUNCATE;
+    // What may be stored before the terminator.
+    let cap = if truncate || count >= size { size - 1 } else { count };
+    let mut out = BufOut { buf, cap, n: 0, unit };
+    let len = match printf::format::<C, _, _>(format, &mut GuestEnv::new(va), &mut out, &config(options)) {
+        Ok(n) => n as u64,
+        Err(e) => {
+            terminate(out.n.min(cap));
+            return to_result(Err(e));
+        }
+    };
+    if len <= cap {
+        terminate(len);
+        return len.min(i32::MAX as u64) as i32;
+    }
+    if truncate || count < size {
+        terminate(cap);
+        return -1;
+    }
+    terminate(0);
+    invalid::parameter();
+    errno::set(ERANGE);
+    -1
+}
+
+/// `int __stdio_common_vsnprintf_s(options, char *buffer, size_t size,
+/// size_t count, const char *format, _locale_t locale, va_list args)`
+#[unsafe(no_mangle)]
+pub extern "C" fn __stdio_common_vsnprintf_s(
+    options: u64,
+    buf: u64,
+    size: u64,
+    count: u64,
+    format: u64,
+    _locale: u64,
+    va: u64,
+) -> i32 {
+    common_vsnprintf_s::<u8>(options, buf, size, count, format, va)
+}
+
+/// `int __stdio_common_vsnwprintf_s(options, wchar_t *buffer, size_t size,
+/// size_t count, const wchar_t *format, _locale_t locale, va_list args)`
+#[unsafe(no_mangle)]
+pub extern "C" fn __stdio_common_vsnwprintf_s(
+    options: u64,
+    buf: u64,
+    size: u64,
+    count: u64,
+    format: u64,
+    _locale: u64,
+    va: u64,
+) -> i32 {
+    common_vsnprintf_s::<u16>(options, buf, size, count, format, va)
 }

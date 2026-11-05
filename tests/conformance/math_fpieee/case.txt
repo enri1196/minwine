@@ -1,0 +1,5 @@
+# M8b Task 21 math review (D184): _fpieee_flt's x64 subset; Wine 11.21
+# never calls the handler, so self-checking (D49). Unverified on Windows.
+exe = math_fpieee.exe
+since = M8
+oracle = no

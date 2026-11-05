@@ -28,7 +28,7 @@ use crate::stdio::{self, Stream};
 const OPTIONS: u64 = LEGACY_MSVCRT_COMPATIBILITY | LEGACY_THREE_DIGIT_EXPONENTS | LEGACY_WIDE_SPECIFIERS;
 
 fn config() -> Config {
-    Config { options: OPTIONS, mxcsr: crate::ptr::mxcsr(), count_output: true, msvcrt_sizes: true }
+    Config { options: OPTIONS, mxcsr: crate::ptr::mxcsr(), count_output: true, msvcrt_sizes: true, positional: false }
 }
 
 struct GuestEnv {
@@ -201,11 +201,11 @@ struct GuestScan {
 }
 
 impl Scan for GuestScan {
-    fn fmt(&self, i: usize) -> u8 {
-        if i < self.format_len { ptr::read_u8(self.format + i as u64) } else { 0 }
+    fn fmt(&self, i: usize) -> u32 {
+        if i < self.format_len { u32::from(ptr::read_u8(self.format + i as u64)) } else { 0 }
     }
-    fn input(&self, i: usize) -> Option<u8> {
-        (i < self.input_len).then(|| ptr::read_u8(self.input + i as u64))
+    fn input(&self, i: usize) -> Option<u32> {
+        (i < self.input_len).then(|| u32::from(ptr::read_u8(self.input + i as u64)))
     }
     fn arg(&mut self) -> u64 {
         let v = ptr::read_u64(self.va);

@@ -92,6 +92,16 @@ pub fn raise_abort() {
 const EXCEPTION_CONTINUE_SEARCH: i32 = 0;
 const EXCEPTION_CONTINUE_EXECUTION: i32 = -1;
 
+/// `int _seh_filter_dll(unsigned long code, struct _EXCEPTION_POINTERS *info)`:
+/// the filter a DLL's startup code puts around its entry point.
+/// Undocumented; the oracle continues the search for every code, with or
+/// without a signal handler, and calls no handler (D183, unverified on
+/// Windows).
+#[unsafe(no_mangle)]
+pub extern "C" fn _seh_filter_dll(_code: u32, _info: u64) -> i32 {
+    EXCEPTION_CONTINUE_SEARCH
+}
+
 /// `int _seh_filter_exe(unsigned long code, struct _EXCEPTION_POINTERS *info)`:
 /// the startup code's filter around `main`. An exception with a signal
 /// (access violation: `SIGSEGV`; illegal or privileged instruction:

@@ -8,8 +8,8 @@
 //! - [`errno`]: per-thread data and `errno`;
 //! - [`invalid`]: the invalid-parameter handlers;
 //! - [`lowio`]: descriptors over HANDLEs; [`stdio`]: streams;
-//! - [`printf`]: `__stdio_common_v*printf` over `crt::printf`;
-//! - [`signal`]: `signal`, `raise`, `_seh_filter_exe`;
+//! - [`printf`]: `__stdio_common_v*printf` over `crt::printf`; [`scanf`]: `__stdio_common_v*scanf` over `crt::scanf`;
+//! - [`signal`]: `signal`, `raise`, `_seh_filter_exe`, `_seh_filter_dll`;
 //! - [`string`]: strings, memory and character classes;
 //! - [`convert`]: `strtol`, `strtod`, `atoi`, `_itoa`;
 //! - [`locale`]: D107 locales, per-thread state and conversions; [`time`]: UTC clock.
@@ -27,6 +27,7 @@ pub mod errno;
 pub mod exit;
 pub mod files;
 pub mod fp_control;
+pub mod fsops;
 pub mod heap;
 mod imports;
 pub mod invalid;
@@ -35,6 +36,8 @@ pub mod lowio;
 pub mod math;
 pub mod printf;
 mod ptr;
+pub mod scanf;
+pub mod secure;
 pub mod signal;
 pub mod startup;
 pub mod stdio;
@@ -64,6 +67,7 @@ extern "system" fn dll_main(_instance: u64, reason: u32, _reserved: u64) -> u32 
             exit::init();
             lowio::init();
             stdio::init();
+            utility::init();
         }
         DLL_PROCESS_DETACH if exit::flush_at_detach() => {
             stdio::flush_all();

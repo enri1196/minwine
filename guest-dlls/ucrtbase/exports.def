@@ -629,6 +629,20 @@ _o__ldscale
 _o__dunscale
 _o__ldunscale
 
+; D184 documented construction/normalization primitives, the x64
+; _fpieee_flt subset and the undocumented _except1 candidate.
+_dexp
+_fdexp
+_ldexp
+_o__fdexp
+_o__ldexp
+_dnorm
+_fdnorm
+_o__dnorm
+_fpieee_flt
+_except1
+_o__except1
+
 ; D157 exact polynomial sum, full acceptance in progress.
 _dpoly
 _fdpoly
@@ -731,3 +745,57 @@ strftime
     asctime_s
     _wasctime
     _wasctime_s
+; M8b Task 21 phase 3 (D182): corpus-required CRT exports.
+strcpy_s
+strcat_s
+strncpy_s
+wcscpy_s
+wcscat_s
+wcsncpy_s
+wcstok_s
+wcscoll
+wcsxfrm
+__sys_errlist
+__sys_nerr
+mbrtowc
+mbrlen
+wcrtomb
+mbstowcs_s
+wcstombs_s
+clock
+_getpid
+_byteswap_ushort
+_byteswap_ulong
+_wassert
+_heapmin
+_wputenv
+_wputenv_s
+_fsopen
+freopen_s
+_getdrive
+_mkdir
+_wmkdir
+_wrmdir
+_wchmod
+_wgetcwd
+_wstat64i32
+_findfirst64i32
+_findnext64i32
+_findclose
+_dup
+_dup2
+_locking
+__stdio_common_vfprintf_p
+__stdio_common_vfwprintf_p
+__stdio_common_vsprintf_p
+__stdio_common_vswprintf_p
+__stdio_common_vfprintf_s
+__stdio_common_vfwprintf_s
+__stdio_common_vsnprintf_s
+__stdio_common_vsnwprintf_s
+; D183: scanf, the DLL SEH filter
+__stdio_common_vsscanf
+__stdio_common_vswscanf
+__stdio_common_vfscanf
+__stdio_common_vfwscanf
+_seh_filter_dll

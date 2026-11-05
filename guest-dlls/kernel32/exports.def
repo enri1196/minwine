@@ -614,6 +614,16 @@ uaw_wcsrchr = kernelbase.uaw_wcsrchr
 IsDBCSLeadByteEx = kernelbase.IsDBCSLeadByteEx
 GetStringTypeW = kernelbase.GetStringTypeW
 EnumSystemLocalesW = kernelbase.EnumSystemLocalesW
+CompareStringOrdinal = kernelbase.CompareStringOrdinal
+GetUserDefaultLCID = kernelbase.GetUserDefaultLCID
+IsValidLocale = kernelbase.IsValidLocale
+; D183: locale basics
+GetLocaleInfoA = kernelbase.GetLocaleInfoA
+GetLocaleInfoW = kernelbase.GetLocaleInfoW
+GetLocaleInfoEx = kernelbase.GetLocaleInfoEx
+CompareStringW = kernelbase.CompareStringW
+GetDateFormatW = kernelbase.GetDateFormatW
+GetTimeFormatW = kernelbase.GetTimeFormatW
 LCMapStringW = kernelbase.LCMapStringW
 LCMapStringEx = kernelbase.LCMapStringEx
     FindResourceA = kernelbase.FindResourceA

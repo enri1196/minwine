@@ -1,0 +1,323 @@
+//! `__stdio_common_v*scanf`: `crt::scanf` over guest strings and streams
+//! (D106, D183).
+//!
+//! The `va_list` is a pointer to 8-byte slots (Win64). The string
+//! functions read `count` units, or up to the NUL when the count is
+//! `(size_t)-1`; a NUL inside the count ends the input too. The stream
+//! functions hold the stream's lock for the call, read through its
+//! buffer, and give back the characters they read but did not consume
+//! (the one that stopped a field). The wide stream function reads an
+//! ANSI-mode stream's multibyte characters in the locale's code page
+//! (Learn's fwscanf: "behave identically if the stream is opened in ANSI
+//! mode"); Unicode stream modes are not supported (D183, partial).
+
+use core::cell::Cell;
+
+use crt::scanf::{self, Config, EOF, Scan};
+use guest_common::ptr;
+
+use crate::stdio::{self, Stream};
+use crate::{invalid, locale};
+
+/// The `va_list` and the stores, shared by every input.
+struct Args {
+    va: u64,
+}
+
+impl Args {
+    fn arg(&mut self) -> u64 {
+        let v = ptr::read_u64(self.va);
+        self.va += 8;
+        v
+    }
+}
+
+fn store(addr: u64, value: u64, size: usize) {
+    match size {
+        1 => ptr::write_u8(addr, value as u8),
+        2 => ptr::write_u16(addr, value as u16),
+        4 => ptr::write_u32(addr, value as u32),
+        _ => ptr::write_u64(addr, value),
+    }
+}
+
+fn mb_to_wide(bytes: &[u8]) -> Option<(u16, usize)> {
+    // A character outside the BMP is not one `wchar_t`.
+    match locale::mb_to_wide(bytes)? {
+        (u, 1, used) => Some((u[0], used)),
+        _ => None,
+    }
+}
+
+fn wide_to_mb(c: u16) -> Option<([u8; 4], usize)> {
+    locale::wide_to_mb(u32::from(c))
+}
+
+/// A format string in guest memory: `wide` units or bytes, read no
+/// further than the NUL.
+struct Format {
+    addr: u64,
+    wide: bool,
+}
+
+impl Format {
+    fn at(&self, i: usize) -> u32 {
+        if self.wide {
+            u32::from(ptr::read_u16(self.addr + 2 * i as u64))
+        } else {
+            u32::from(ptr::read_u8(self.addr + i as u64))
+        }
+    }
+}
+
+/// A string input of `len` units (or NUL-terminated).
+struct StrScan {
+    fmt: Format,
+    fmt_end: Cell<usize>,
+    input: u64,
+    len: usize,
+    args: Args,
+}
+
+impl StrScan {
+    fn unit(&self, i: usize) -> u32 {
+        if self.fmt.wide {
+            u32::from(ptr::read_u16(self.input + 2 * i as u64))
+        } else {
+            u32::from(ptr::read_u8(self.input + i as u64))
+        }
+    }
+}
+
+/// The format unit at `i`, remembering where the NUL is so nothing past
+/// it is read.
+fn fmt_at(fmt: &Format, end: &Cell<usize>, i: usize) -> u32 {
+    if i >= end.get() {
+        return 0;
+    }
+    let c = fmt.at(i);
+    if c == 0 {
+        end.set(i);
+    }
+    c
+}
+
+impl Scan for StrScan {
+    fn fmt(&self, i: usize) -> u32 {
+        fmt_at(&self.fmt, &self.fmt_end, i)
+    }
+    fn input(&self, i: usize) -> Option<u32> {
+        if i >= self.len {
+            return None;
+        }
+        match self.unit(i) {
+            0 => None,
+            u => Some(u),
+        }
+    }
+    fn arg(&mut self) -> u64 {
+        self.args.arg()
+    }
+    fn store(&mut self, addr: u64, value: u64, size: usize) {
+        store(addr, value, size)
+    }
+    fn mb_to_wide(&self, bytes: &[u8]) -> Option<(u16, usize)> {
+        mb_to_wide(bytes)
+    }
+    fn wide_to_mb(&self, c: u16) -> Option<([u8; 4], usize)> {
+        wide_to_mb(c)
+    }
+}
+
+/// Characters a stream scan may look ahead of what it consumed.
+const WINDOW: usize = 2048;
+
+/// A stream input. `window` holds the characters read from the stream
+/// and not yet committed, from absolute index `start`; each one keeps
+/// the bytes it was read from, to give them back.
+struct StreamScan<'a> {
+    fmt: Format,
+    fmt_end: Cell<usize>,
+    stream: &'a Stream,
+    args: Args,
+    window: [Cell<(u32, [u8; 4], u8)>; WINDOW],
+    start: Cell<usize>,
+    len: Cell<usize>,
+    ended: Cell<bool>,
+}
+
+impl StreamScan<'_> {
+    /// Read the next character from the stream into the window.
+    fn fill(&self) -> bool {
+        if self.ended.get() || self.len.get() == WINDOW {
+            return false;
+        }
+        let Some(first) = self.stream.read_byte() else {
+            self.ended.set(true);
+            return false;
+        };
+        let mut bytes = [first, 0, 0, 0];
+        let mut n = 1usize;
+        let unit = if self.fmt.wide {
+            // Read the rest of a multibyte character, one byte at a time.
+            loop {
+                if let Some((u, 1, used)) = locale::mb_to_wide(&bytes[..n])
+                    && used == n
+                {
+                    break u32::from(u[0]);
+                }
+                let next = if n < 4 { self.stream.read_byte() } else { None };
+                match next {
+                    Some(b) => {
+                        bytes[n] = b;
+                        n += 1;
+                    }
+                    None => {
+                        // Not one convertible character: the input ends
+                        // here and the bytes go back to the stream.
+                        for &b in bytes[..n].iter().rev() {
+                            let _ = self.stream.unread_byte(b);
+                        }
+                        self.ended.set(true);
+                        return false;
+                    }
+                }
+            }
+        } else {
+            u32::from(first)
+        };
+        self.window[self.len.get()].set((unit, bytes, n as u8));
+        self.len.set(self.len.get() + 1);
+        true
+    }
+
+    /// Give every character after `consumed` back to the stream, last
+    /// first.
+    fn give_back(&self, consumed: usize) {
+        let keep = consumed.saturating_sub(self.start.get()).min(self.len.get());
+        for k in (keep..self.len.get()).rev() {
+            let (_, bytes, n) = self.window[k].get();
+            for &b in bytes[..usize::from(n)].iter().rev() {
+                // Only one byte is guaranteed (C); our buffer usually
+                // takes more.
+                let _ = self.stream.unread_byte(b);
+            }
+        }
+    }
+}
+
+impl Scan for StreamScan<'_> {
+    fn fmt(&self, i: usize) -> u32 {
+        fmt_at(&self.fmt, &self.fmt_end, i)
+    }
+    fn input(&self, i: usize) -> Option<u32> {
+        let k = i.checked_sub(self.start.get())?;
+        while k >= self.len.get() {
+            if !self.fill() {
+                return None;
+            }
+        }
+        Some(self.window[k].get().0)
+    }
+    fn arg(&mut self) -> u64 {
+        self.args.arg()
+    }
+    fn store(&mut self, addr: u64, value: u64, size: usize) {
+        store(addr, value, size)
+    }
+    fn commit(&mut self, i: usize) {
+        let drop = i.saturating_sub(self.start.get()).min(self.len.get());
+        if drop == 0 {
+            return;
+        }
+        let len = self.len.get();
+        for k in drop..len {
+            self.window[k - drop].set(self.window[k].get());
+        }
+        self.len.set(len - drop);
+        self.start.set(self.start.get() + drop);
+    }
+    fn mb_to_wide(&self, bytes: &[u8]) -> Option<(u16, usize)> {
+        mb_to_wide(bytes)
+    }
+    fn wide_to_mb(&self, c: u16) -> Option<([u8; 4], usize)> {
+        wide_to_mb(c)
+    }
+}
+
+fn common_vsscanf(options: u64, input: u64, count: u64, format: u64, va: u64, wide: bool) -> i32 {
+    if input == 0 || format == 0 || count == 0 {
+        return invalid::fail(EOF);
+    }
+    let mut s = StrScan {
+        fmt: Format { addr: format, wide },
+        fmt_end: Cell::new(usize::MAX),
+        input,
+        len: usize::try_from(count).unwrap_or(usize::MAX),
+        args: Args { va },
+    };
+    scanf::scan_with(&mut s, Config::ucrt(options, wide)).result
+}
+
+fn common_vfscanf(options: u64, file: u64, format: u64, va: u64, wide: bool) -> i32 {
+    if file == 0 || format == 0 {
+        return invalid::fail(EOF);
+    }
+    stdio::with(file, EOF, |stream| {
+        let mut s = StreamScan {
+            fmt: Format { addr: format, wide },
+            fmt_end: Cell::new(usize::MAX),
+            stream,
+            args: Args { va },
+            window: [const { Cell::new((0, [0; 4], 0)) }; WINDOW],
+            start: Cell::new(0),
+            len: Cell::new(0),
+            ended: Cell::new(false),
+        };
+        let r = scanf::scan_with(&mut s, Config::ucrt(options, wide));
+        s.give_back(r.consumed);
+        r.result
+    })
+}
+
+/// `int __stdio_common_vsscanf(unsigned __int64 options, const char *input,
+/// size_t count, const char *format, _locale_t locale, va_list args)`
+#[unsafe(no_mangle)]
+pub extern "C" fn __stdio_common_vsscanf(
+    options: u64,
+    input: u64,
+    count: u64,
+    format: u64,
+    _locale: u64,
+    va: u64,
+) -> i32 {
+    common_vsscanf(options, input, count, format, va, false)
+}
+
+/// `int __stdio_common_vswscanf(unsigned __int64 options, const wchar_t
+/// *input, size_t count, const wchar_t *format, _locale_t locale, va_list args)`
+#[unsafe(no_mangle)]
+pub extern "C" fn __stdio_common_vswscanf(
+    options: u64,
+    input: u64,
+    count: u64,
+    format: u64,
+    _locale: u64,
+    va: u64,
+) -> i32 {
+    common_vsscanf(options, input, count, format, va, true)
+}
+
+/// `int __stdio_common_vfscanf(unsigned __int64 options, FILE *stream,
+/// const char *format, _locale_t locale, va_list args)`
+#[unsafe(no_mangle)]
+pub extern "C" fn __stdio_common_vfscanf(options: u64, file: u64, format: u64, _locale: u64, va: u64) -> i32 {
+    common_vfscanf(options, file, format, va, false)
+}
+
+/// `int __stdio_common_vfwscanf(unsigned __int64 options, FILE *stream,
+/// const wchar_t *format, _locale_t locale, va_list args)`
+#[unsafe(no_mangle)]
+pub extern "C" fn __stdio_common_vfwscanf(options: u64, file: u64, format: u64, _locale: u64, va: u64) -> i32 {
+    common_vfscanf(options, file, format, va, true)
+}

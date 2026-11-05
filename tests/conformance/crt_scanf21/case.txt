@@ -1,0 +1,5 @@
+# M8b Task 21 phase 4 (D183): UCRT's scanf entry points over strings and
+# streams, narrow and wide, ordinary and secure
+# (tests/guest-progs/crt_scanf21.c).
+exe = crt_scanf21.exe
+since = M8

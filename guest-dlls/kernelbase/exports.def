@@ -591,6 +591,16 @@ lstrlen = lstrlenA
 IsDBCSLeadByteEx
 GetStringTypeW
 EnumSystemLocalesW
+CompareStringOrdinal
+GetUserDefaultLCID
+IsValidLocale
+; D183: locale basics
+GetLocaleInfoA
+GetLocaleInfoW
+GetLocaleInfoEx
+CompareStringW
+GetDateFormatW
+GetTimeFormatW
 LCMapStringW
 LCMapStringEx
     FindResourceA

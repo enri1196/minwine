@@ -33,7 +33,7 @@ const MAX_PATH: u64 = 260;
 static UMASK: AtomicI32 = AtomicI32::new(0);
 
 /// Run `f` on the wide form of the narrow name `path`.
-fn with_wide<T>(path: u64, fail: T, f: impl FnOnce(u64) -> T) -> T {
+pub(crate) fn with_wide<T>(path: u64, fail: T, f: impl FnOnce(u64) -> T) -> T {
     let w = stdio::widen(path);
     if w == 0 {
         return fail;
@@ -202,7 +202,7 @@ pub extern "C" fn _fstat64(fd: i32, buffer: u64) -> i32 {
 }
 
 /// The drive number (A: is 0) a wide path names, or the current drive's.
-fn drive_of(w: u64) -> u32 {
+pub(crate) fn drive_of(w: u64) -> u32 {
     let letter = |c: u16| {
         let c = (c as u8).to_ascii_uppercase();
         c.is_ascii_uppercase().then(|| u32::from(c - b'A'))
@@ -237,7 +237,7 @@ fn extension(w: u64, out: &mut [u8; 3]) -> usize {
 }
 
 /// `_wstat64` on the wide name `w`.
-fn stat_wide(w: u64, buffer: u64) -> i32 {
+pub(crate) fn stat_wide(w: u64, buffer: u64) -> i32 {
     let n = ptr::wcslen(w) as u64;
     if (0..n).any(|i| matches!(ptr::read_u16(w + 2 * i), 0x2a | 0x3f)) {
         // A name with wildcards names no file.
@@ -407,7 +407,7 @@ pub extern "C" fn _waccess(path: u64, mode: i32) -> i32 {
 
 /// A wide string from `get(n, buffer)`, a Win32 "fill this buffer or say
 /// how big it must be" call, in a heap block the caller frees.
-fn wide_result(get: impl Fn(u32, u64) -> u32) -> Option<u64> {
+pub(crate) fn wide_result(get: impl Fn(u32, u64) -> u32) -> Option<u64> {
     let mut size = MAX_PATH as u32;
     loop {
         let w = heap::alloc(2 * u64::from(size), false);

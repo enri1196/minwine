@@ -85,4 +85,16 @@ imports! { "minwine_kernelbase", raw_kernelbase;
     fn SetFileTime(h: u64, creation: u64, access: u64, write: u64) -> u32;
     fn SetEndOfFile(h: u64) -> u32;
     fn GetTimeZoneInformation(tzi: u64) -> u32;
+    fn GetCurrentProcessId() -> u32;
+    fn GetCurrentProcess() -> u64;
+    fn DuplicateHandle(sp: u64, h: u64, tp: u64, out: u64, access: u32, inherit: u32, options: u32) -> u32;
+    fn CreateDirectoryW(name: u64, sa: u64) -> u32;
+    fn RemoveDirectoryW(name: u64) -> u32;
+    fn SetFileAttributesW(name: u64, attributes: u32) -> u32;
+    fn LockFile(h: u64, low: u32, high: u32, nlow: u32, nhigh: u32) -> u32;
+    fn UnlockFile(h: u64, low: u32, high: u32, nlow: u32, nhigh: u32) -> u32;
+    fn Sleep(ms: u32) -> ();
+    fn QueryPerformanceCounter(counter: u64) -> u32;
+    fn QueryPerformanceFrequency(frequency: u64) -> u32;
+    fn RaiseException(code: u32, flags: u32, count: u32, args: u64) -> ();
 }

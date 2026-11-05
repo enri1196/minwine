@@ -38,6 +38,7 @@ pub mod functable;
 pub mod heap;
 pub mod image;
 pub mod math;
+pub mod message;
 pub mod misc;
 pub mod path;
 pub mod pool;

@@ -99,3 +99,99 @@ pub extern "C" fn bsearch(key: u64, base: u64, number: u64, width: u64, cmp: u64
     let at = |i: usize| base + i as u64 * width;
     sort::bsearch(number as usize, |i| compare(cmp, key, at(i))).map_or(0, at)
 }
+
+// ------------------------------------------------ small runtime exports (D182)
+
+/// The performance counter when ucrtbase attached, for `clock`.
+static CLOCK_START: core::sync::atomic::AtomicI64 = core::sync::atomic::AtomicI64::new(0);
+
+/// Called from `DLL_PROCESS_ATTACH`.
+pub fn init() {
+    let mut now = 0i64;
+    crate::imports::QueryPerformanceCounter(ptr::addr_of(&mut now));
+    CLOCK_START.store(now, core::sync::atomic::Ordering::Relaxed);
+}
+
+/// `clock_t clock(void)`: wall time since the CRT attached, in
+/// `CLOCKS_PER_SEC` (1000) units; -1 when it is unavailable or does not fit.
+#[unsafe(no_mangle)]
+pub extern "C" fn clock() -> i32 {
+    let (mut now, mut freq) = (0i64, 0i64);
+    if crate::imports::QueryPerformanceCounter(ptr::addr_of(&mut now)) == 0
+        || crate::imports::QueryPerformanceFrequency(ptr::addr_of(&mut freq)) == 0
+    {
+        return -1;
+    }
+    crt::secure::clock_value(now, CLOCK_START.load(core::sync::atomic::Ordering::Relaxed), freq)
+}
+
+/// `int _getpid(void)`: the process identifier.
+#[unsafe(no_mangle)]
+pub extern "C" fn _getpid() -> i32 {
+    crate::imports::GetCurrentProcessId() as i32
+}
+
+/// `unsigned short _byteswap_ushort(unsigned short)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _byteswap_ushort(v: u16) -> u16 {
+    v.swap_bytes()
+}
+
+/// `unsigned long _byteswap_ulong(unsigned long)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _byteswap_ulong(v: u32) -> u32 {
+    v.swap_bytes()
+}
+
+/// `void _wassert(const wchar_t *message, const wchar_t *file, unsigned line)`:
+/// "Assertion failed: message, file file, line line" on stderr in the
+/// locale's code page ('?' for a unit it lacks), then `abort`. The message
+/// box of a Windows-subsystem program is not implemented.
+#[unsafe(no_mangle)]
+pub extern "C" fn _wassert(message: u64, file: u64, line: u32) -> ! {
+    let err = crate::stdio::__acrt_iob_func(2);
+    crate::stdio::with(err, (), |s| {
+        let put = |t: &[u8]| {
+            s.write(t.as_ptr() as u64, t.len() as u64);
+        };
+        let wide = |w: u64| {
+            if w == 0 {
+                return;
+            }
+            let mut p = w;
+            loop {
+                let u = ptr::read_u16(p);
+                if u == 0 {
+                    break;
+                }
+                match crate::locale::wide_to_mb(u32::from(u)) {
+                    Some((b, n)) => put(&b[..n]),
+                    None => put(b"?"),
+                }
+                p += 2;
+            }
+        };
+        put(b"Assertion failed: ");
+        wide(message);
+        put(b", file ");
+        wide(file);
+        put(b", line ");
+        let mut digits = [0u8; 10];
+        let mut i = digits.len();
+        let mut v = line;
+        loop {
+            i -= 1;
+            digits[i] = b'0' + (v % 10) as u8;
+            v /= 10;
+            if v == 0 {
+                break;
+            }
+        }
+        put(&digits[i..]);
+        // A blank line follows: Learn does not give the line ending; this
+        // is the oracle's output (unverified on Windows).
+        put(b"\n\n");
+        s.flush();
+    });
+    crate::exit::abort()
+}

@@ -476,3 +476,7 @@ sqrt
     LdrFindResourceEx_U
     LdrFindResource_U
     RtlFindMessage
+    ; D183: NT message functions
+    RtlFormatMessage
+    RtlFormatMessageEx
+    RtlLoadString

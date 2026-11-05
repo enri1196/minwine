@@ -1,0 +1,65 @@
+generate fixture yes
+load fixture yes
+explicit languages yes
+resource sizes yes
+resource bytes yes
+repeat loading same data yes
+FreeResource obsolete yes
+name and type W yes
+name and type A yes
+CP1252 name yes
+decimal identifiers yes
+zero size yes
+missing type yes
+missing name yes
+type W callback yes
+type W callback yes
+type W callback yes
+enum types W yes
+type A callback yes
+type A callback yes
+type A callback yes
+enum types A yes
+type W callback yes
+type W callback yes
+type W callback yes
+enum types Ex W yes
+type A callback yes
+type A callback yes
+type A callback yes
+enum types Ex A yes
+type count yes
+name W callback yes
+name W callback yes
+name W callback yes
+enum names W yes
+name A callback yes
+name A callback yes
+name A callback yes
+enum names A yes
+name W callback yes
+name W callback yes
+name W callback yes
+enum names Ex W yes
+name A callback yes
+name A callback yes
+name A callback yes
+enum names Ex A yes
+name count yes
+named ANSI callback input yes
+enum named ANSI type yes
+language W callback yes
+language W callback yes
+enum languages W yes
+language A callback yes
+language A callback yes
+enum languages A yes
+language W callback yes
+language W callback yes
+enum languages Ex W yes
+language A callback yes
+language A callback yes
+enum languages Ex A yes
+language count yes
+callback stops enumeration yes
+unload fixture yes

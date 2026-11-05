@@ -1,0 +1,65 @@
+api set _fpieee_flt: same
+divsd xmm0,xmm1 c0000005 -> 0 calls 0 rip kept mxcsr 1d84
+divsd xmm0,xmm1 c0000094 -> 0 calls 0 rip kept mxcsr 1d84
+divsd xmm0,xmm1 c0000095 -> 0 calls 0 rip kept mxcsr 1d84
+divsd xmm0,xmm1 c0000096 -> 0 calls 0 rip kept mxcsr 1d84
+divsd xmm0,xmm1 c000001d -> 0 calls 0 rip kept mxcsr 1d84
+divsd xmm0,xmm1 80000003 -> 0 calls 0 rip kept mxcsr 1d84
+divsd xmm0,xmm1 80000004 -> 0 calls 0 rip kept mxcsr 1d84
+divsd xmm0,xmm1 c00000fd -> 0 calls 0 rip kept mxcsr 1d84
+divsd xmm0,xmm1 e06d7363 -> 0 calls 0 rip kept mxcsr 1d84
+divsd xmm0,xmm1 40010005 -> 0 calls 0 rip kept mxcsr 1d84
+divpd xmm0,xmm1 c0000005 -> 0 calls 0 rip kept mxcsr 1d84
+divpd xmm0,xmm1 c0000094 -> 0 calls 0 rip kept mxcsr 1d84
+divpd xmm0,xmm1 c0000095 -> 0 calls 0 rip kept mxcsr 1d84
+divpd xmm0,xmm1 c0000096 -> 0 calls 0 rip kept mxcsr 1d84
+divpd xmm0,xmm1 c000001d -> 0 calls 0 rip kept mxcsr 1d84
+divpd xmm0,xmm1 80000003 -> 0 calls 0 rip kept mxcsr 1d84
+divpd xmm0,xmm1 80000004 -> 0 calls 0 rip kept mxcsr 1d84
+divpd xmm0,xmm1 c00000fd -> 0 calls 0 rip kept mxcsr 1d84
+divpd xmm0,xmm1 e06d7363 -> 0 calls 0 rip kept mxcsr 1d84
+divpd xmm0,xmm1 40010005 -> 0 calls 0 rip kept mxcsr 1d84
+divpd xmm0,xmm1 c000008d -> 0 calls 0 rip kept mxcsr 1d84
+divpd xmm0,xmm1 c000008e -> 0 calls 0 rip kept mxcsr 1d84
+divpd xmm0,xmm1 c000008f -> 0 calls 0 rip kept mxcsr 1d84
+divpd xmm0,xmm1 c0000090 -> 0 calls 0 rip kept mxcsr 1d84
+divpd xmm0,xmm1 c0000091 -> 0 calls 0 rip kept mxcsr 1d84
+divpd xmm0,xmm1 c0000093 -> 0 calls 0 rip kept mxcsr 1d84
+divpd xmm0,xmm1 c00002b4 -> 0 calls 0 rip kept mxcsr 1d84
+divpd xmm0,xmm1 c00002b5 -> 0 calls 0 rip kept mxcsr 1d84
+divps xmm0,xmm1 c0000005 -> 0 calls 0 rip kept mxcsr 1d84
+divps xmm0,xmm1 c0000094 -> 0 calls 0 rip kept mxcsr 1d84
+divps xmm0,xmm1 c0000095 -> 0 calls 0 rip kept mxcsr 1d84
+divps xmm0,xmm1 c0000096 -> 0 calls 0 rip kept mxcsr 1d84
+divps xmm0,xmm1 c000001d -> 0 calls 0 rip kept mxcsr 1d84
+divps xmm0,xmm1 80000003 -> 0 calls 0 rip kept mxcsr 1d84
+divps xmm0,xmm1 80000004 -> 0 calls 0 rip kept mxcsr 1d84
+divps xmm0,xmm1 c00000fd -> 0 calls 0 rip kept mxcsr 1d84
+divps xmm0,xmm1 e06d7363 -> 0 calls 0 rip kept mxcsr 1d84
+divps xmm0,xmm1 40010005 -> 0 calls 0 rip kept mxcsr 1d84
+divps xmm0,xmm1 c000008d -> 0 calls 0 rip kept mxcsr 1d84
+divps xmm0,xmm1 c000008e -> 0 calls 0 rip kept mxcsr 1d84
+divps xmm0,xmm1 c000008f -> 0 calls 0 rip kept mxcsr 1d84
+divps xmm0,xmm1 c0000090 -> 0 calls 0 rip kept mxcsr 1d84
+divps xmm0,xmm1 c0000091 -> 0 calls 0 rip kept mxcsr 1d84
+divps xmm0,xmm1 c0000093 -> 0 calls 0 rip kept mxcsr 1d84
+divps xmm0,xmm1 c00002b4 -> 0 calls 0 rip kept mxcsr 1d84
+divps xmm0,xmm1 c00002b5 -> 0 calls 0 rip kept mxcsr 1d84
+nop c0000005 -> 0 calls 0 rip kept mxcsr 1d84
+nop c0000094 -> 0 calls 0 rip kept mxcsr 1d84
+nop c0000095 -> 0 calls 0 rip kept mxcsr 1d84
+nop c0000096 -> 0 calls 0 rip kept mxcsr 1d84
+nop c000001d -> 0 calls 0 rip kept mxcsr 1d84
+nop 80000003 -> 0 calls 0 rip kept mxcsr 1d84
+nop 80000004 -> 0 calls 0 rip kept mxcsr 1d84
+nop c00000fd -> 0 calls 0 rip kept mxcsr 1d84
+nop e06d7363 -> 0 calls 0 rip kept mxcsr 1d84
+nop 40010005 -> 0 calls 0 rip kept mxcsr 1d84
+nop c000008d -> 0 calls 0 rip kept mxcsr 1d84
+nop c000008e -> 0 calls 0 rip kept mxcsr 1d84
+nop c000008f -> 0 calls 0 rip kept mxcsr 1d84
+nop c0000090 -> 0 calls 0 rip kept mxcsr 1d84
+nop c0000091 -> 0 calls 0 rip kept mxcsr 1d84
+nop c0000093 -> 0 calls 0 rip kept mxcsr 1d84
+nop c00002b4 -> 0 calls 0 rip kept mxcsr 1d84
+nop c00002b5 -> 0 calls 0 rip kept mxcsr 1d84

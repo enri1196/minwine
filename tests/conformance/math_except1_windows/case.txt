@@ -1,0 +1,5 @@
+# M8b Task 21 math review (D184): the _except1 candidate where it differs
+# from Wine 11.21 or Wine shows nothing; self-checking (D49), unverified on Windows.
+exe = math_except1_windows.exe
+since = M8
+oracle = no

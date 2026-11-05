@@ -1,0 +1,4 @@
+# M8b Task 21 phase 4 (D183): ucrtbase's undocumented _seh_filter_dll; the
+# oracle's decision, unverified on Windows (tests/guest-progs/crt_seh_filter_dll.c).
+exe = crt_seh_filter_dll.exe
+since = M8

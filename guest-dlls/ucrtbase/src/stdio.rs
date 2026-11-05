@@ -283,6 +283,29 @@ impl Stream {
         }
     }
 
+    /// Give back byte `b`, the last one [`Stream::read_byte`] returned
+    /// (scanf's unconsumed lookahead, D183): the buffer position moves
+    /// back over it when it is still there, otherwise it takes the
+    /// one-byte pushback slot. False if neither is possible.
+    pub fn unread_byte(&self, b: u8) -> bool {
+        if self.pushback.load(R) == 0 && self.flags() & UNBUFFERED == 0 {
+            let p = self.pos.load(R);
+            let base = self.base.load(R);
+            if base != 0 && p > base && ptr::read_u8(p - 1) == b {
+                self.pos.store(p - 1, R);
+                self.cnt.fetch_add(1, R);
+                self.clear(AT_EOF);
+                return true;
+            }
+        }
+        if self.pushback.load(R) != 0 {
+            return false;
+        }
+        self.pushback.store(0x100 | u32::from(b), R);
+        self.clear(AT_EOF);
+        true
+    }
+
     /// Read up to `len` bytes into `dst`. Returns how many were read.
     pub fn read(&self, dst: u64, len: u64) -> u64 {
         if len == 0 || !self.start_reading() {
@@ -899,12 +922,13 @@ fn parse_mode(get: impl Fn(usize) -> u32) -> Option<Mode> {
     Some(m)
 }
 
-/// Open the wide path `path` with `mode`; the stream or 0.
-fn open(path: u64, mode: Mode) -> u64 {
-    let h = CreateFileW(path, mode.access, SHARE_READ_WRITE, 0, mode.disposition, FILE_ATTRIBUTE_NORMAL, 0);
+/// Open the wide path `path` with `mode` and the sharing `share`: a new
+/// descriptor, or -1 with the OS error recorded.
+fn open_fd(path: u64, mode: &Mode, share: u32) -> i32 {
+    let h = CreateFileW(path, mode.access, share, 0, mode.disposition, FILE_ATTRIBUTE_NORMAL, 0);
     if h == u64::MAX {
         lowio::set_os_error(GetLastError());
-        return 0;
+        return -1;
     }
     let mut f = 0;
     if mode.append {
@@ -916,6 +940,18 @@ fn open(path: u64, mode: Mode) -> u64 {
     let fd = lowio::allocate(h, f);
     if fd < 0 {
         crate::imports::CloseHandle(h);
+    }
+    fd
+}
+
+/// Open the wide path `path` with `mode`; the stream or 0.
+fn open(path: u64, mode: Mode) -> u64 {
+    open_shared(path, mode, SHARE_READ_WRITE)
+}
+
+fn open_shared(path: u64, mode: Mode, share: u32) -> u64 {
+    let fd = open_fd(path, &mode, share);
+    if fd < 0 {
         return 0;
     }
     match allocate(fd, mode.flags) {
@@ -977,6 +1013,80 @@ pub extern "C" fn fopen_s(result: u64, path: u64, mode: u64) -> i32 {
     let f = fopen(path, mode);
     ptr::write_u64(result, f);
     if f == 0 { errno::get() } else { 0 }
+}
+
+/// The `CreateFileW` sharing for a `_fsopen` share flag (`_SH_DENYRW`,
+/// `_SH_DENYWR`, `_SH_DENYRD`, `_SH_DENYNO`), or `None`.
+fn share_of(shflag: i32) -> Option<u32> {
+    match shflag {
+        0x10 => Some(0),
+        0x20 => Some(1),
+        0x30 => Some(2),
+        0x40 => Some(SHARE_READ_WRITE),
+        _ => None,
+    }
+}
+
+/// `FILE *_fsopen(const char *path, const char *mode, int shflag)`: `fopen`
+/// with the sharing `shflag` asks for (D182).
+#[unsafe(no_mangle)]
+pub extern "C" fn _fsopen(path: u64, mode: u64, shflag: i32) -> u64 {
+    if path == 0 || mode == 0 || ptr::read_u8(mode) == 0 {
+        return invalid::fail(0);
+    }
+    let Some(m) = parse_mode(|i| u32::from(ptr::read_u8(mode + i as u64))) else { return invalid::fail(0) };
+    let Some(share) = share_of(shflag) else { return invalid::fail(0) };
+    let w = widen(path);
+    if w == 0 {
+        return 0;
+    }
+    let r = open_shared(w, m, share);
+    heap::release(w);
+    r
+}
+
+/// `errno_t freopen_s(FILE **result, const char *path, const char *mode,
+/// FILE *stream)`: closes `stream` (its errors are ignored), then opens
+/// `path` into the same `FILE` (D182). On failure `*result` is NULL and the
+/// stream stays closed. A NULL path (C's mode change) is not supported and
+/// is an invalid parameter (unverified choice).
+#[unsafe(no_mangle)]
+pub extern "C" fn freopen_s(result: u64, path: u64, mode: u64, file: u64) -> i32 {
+    if result == 0 {
+        return invalid::fail(EINVAL);
+    }
+    ptr::write_u64(result, 0);
+    if path == 0 || mode == 0 || file == 0 {
+        return invalid::fail(EINVAL);
+    }
+    let Some(m) = parse_mode(|i| u32::from(ptr::read_u8(mode + i as u64))) else { return invalid::fail(EINVAL) };
+    let Some(s) = checked(file) else { return EINVAL };
+    let w = widen(path);
+    if w == 0 {
+        return errno::get();
+    }
+    RtlEnterCriticalSection(TABLE_LOCK.as_ptr() as u64);
+    s.lock();
+    s.close();
+    let fd = open_fd(w, &m, SHARE_READ_WRITE);
+    if fd >= 0 {
+        s.fd.store(fd, R);
+        s.base.store(0, R);
+        s.cnt.store(0, R);
+        s.pushback.store(0, R);
+        s.public[0].store(0, R);
+        s.public[1].store(0, R);
+        s.public_cnt.store(0, R);
+        s.flags.store(IN_USE | m.flags, Ordering::Release);
+    }
+    s.unlock();
+    RtlLeaveCriticalSection(TABLE_LOCK.as_ptr() as u64);
+    heap::release(w);
+    if fd < 0 {
+        return errno::get();
+    }
+    ptr::write_u64(result, file);
+    0
 }
 
 /// `FILE *_fdopen(int fd, const char *mode)`

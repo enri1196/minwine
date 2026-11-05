@@ -24,4 +24,5 @@ memmove = memmove
 memset = memset
 ; vcruntime140 has its own copies on Windows; ours are ucrtbase's (D166).
 strchr = ucrtbase.strchr
+strrchr = ucrtbase.strrchr
 strstr = ucrtbase.strstr

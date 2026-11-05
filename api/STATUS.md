@@ -8,13 +8,13 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 
 | DLL | total | tested | implemented | partial | stub | missing | unplanned | % tested |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| api-ms-win-core-* | 1671 | 415 | 101 | 77 | 4 | 1074 | 0 | 24.8% |
-| api-ms-win-crt-* | 2383 | 146 | 147 | 409 | 0 | 1681 | 0 | 6.1% |
-| kernel32.dll | 1669 | 443 | 116 | 69 | 4 | 1037 | 0 | 26.5% |
-| ntdll.dll | 2522 | 367 | 28 | 75 | 0 | 2052 | 0 | 14.6% |
-| ucrtbase.dll | 2387 | 146 | 147 | 409 | 0 | 1685 | 0 | 6.1% |
-| vcruntime140.dll | 71 | 11 | 1 | 4 | 0 | 55 | 0 | 15.5% |
-| **total** | 10703 | 1528 | 540 | 1043 | 8 | 7584 | 0 | 14.3% |
+| api-ms-win-core-* | 1671 | 416 | 101 | 85 | 4 | 1065 | 0 | 24.9% |
+| api-ms-win-crt-* | 2383 | 165 | 147 | 452 | 1 | 1618 | 0 | 6.9% |
+| kernel32.dll | 1669 | 444 | 116 | 77 | 4 | 1028 | 0 | 26.6% |
+| ntdll.dll | 2522 | 367 | 28 | 78 | 0 | 2049 | 0 | 14.6% |
+| ucrtbase.dll | 2387 | 165 | 147 | 452 | 1 | 1622 | 0 | 6.9% |
+| vcruntime140.dll | 71 | 12 | 1 | 4 | 0 | 54 | 0 | 16.9% |
+| **total** | 10703 | 1569 | 540 | 1148 | 10 | 7436 | 0 | 14.7% |
 
 ### Core tier by target milestone
 
@@ -28,7 +28,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | M5 | 0 | 0 | 0 | 0 | 0 | 0 |
 | M6 | 396 | 376 | 0 | 20 | 0 | 0 |
 | M7 | 151 | 68 | 35 | 48 | 0 | 0 |
-| M8 | 1678 | 315 | 293 | 922 | 0 | 148 |
+| M8 | 1678 | 356 | 293 | 1027 | 2 | 0 |
 | M9 | 290 | 0 | 0 | 0 | 4 | 286 |
 | M10 | 0 | 0 | 0 | 0 | 0 | 0 |
 | M11 | 22 | 0 | 0 | 0 | 0 | 22 |

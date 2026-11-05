@@ -1,0 +1,224 @@
+info 0001: 5 [0409] error 0
+info 0002: 24 [English (United States)] error 0
+info 0003: 4 [ENU] error 0
+info 0004: 8 [English] error 0
+info 0005: 2 [1] error 0
+info 0006: 14 [United States] error 0
+info 0007: 4 [USA] error 0
+info 0008: 14 [United States] error 0
+info 0009: 5 [0409] error 0
+info 000a: 2 [1] error 0
+info 000b: 4 [437] error 0
+info 000c: 2 [,] error 0
+info 000d: 2 [1] error 0
+info 000e: 2 [.] error 0
+info 000f: 2 [,] error 0
+info 0010: 4 [3;0] error 0
+info 0011: 2 [2] error 0
+info 0012: 2 [1] error 0
+info 0013: 11 [0123456789] error 0
+info 0014: 2 [$] error 0
+info 0015: 4 [USD] error 0
+info 0016: 2 [.] error 0
+info 0017: 2 [,] error 0
+info 0018: 4 [3;0] error 0
+info 0019: 2 [2] error 0
+info 001a: 2 [2] error 0
+info 001b: 2 [0] error 0
+info 001c: 2 [0] error 0
+info 001d: 2 [/] error 0
+info 001e: 2 [:] error 0
+info 001f: 9 [M/d/yyyy] error 0
+info 0020: 19 [dddd, MMMM d, yyyy] error 0
+info 0021: 2 [0] error 0
+info 0022: 2 [0] error 0
+info 0023: 2 [0] error 0
+info 0024: 2 [1] error 0
+info 0025: 2 [0] error 0
+info 0026: 2 [0] error 0
+info 0027: 2 [0] error 0
+info 0028: 3 [AM] error 0
+info 0029: 3 [PM] error 0
+info 002a: 7 [Monday] error 0
+info 002b: 8 [Tuesday] error 0
+info 002c: 10 [Wednesday] error 0
+info 002d: 9 [Thursday] error 0
+info 002e: 7 [Friday] error 0
+info 002f: 9 [Saturday] error 0
+info 0030: 7 [Sunday] error 0
+info 0031: 4 [Mon] error 0
+info 0032: 4 [Tue] error 0
+info 0033: 4 [Wed] error 0
+info 0034: 4 [Thu] error 0
+info 0035: 4 [Fri] error 0
+info 0036: 4 [Sat] error 0
+info 0037: 4 [Sun] error 0
+info 0038: 8 [January] error 0
+info 0039: 9 [February] error 0
+info 003a: 6 [March] error 0
+info 003b: 6 [April] error 0
+info 003c: 4 [May] error 0
+info 003d: 5 [June] error 0
+info 003e: 5 [July] error 0
+info 003f: 7 [August] error 0
+info 0040: 10 [September] error 0
+info 0041: 8 [October] error 0
+info 0042: 9 [November] error 0
+info 0043: 9 [December] error 0
+info 0044: 4 [Jan] error 0
+info 0045: 4 [Feb] error 0
+info 0046: 4 [Mar] error 0
+info 0047: 4 [Apr] error 0
+info 0048: 4 [May] error 0
+info 0049: 4 [Jun] error 0
+info 004a: 4 [Jul] error 0
+info 004b: 4 [Aug] error 0
+info 004c: 4 [Sep] error 0
+info 004d: 4 [Oct] error 0
+info 004e: 4 [Nov] error 0
+info 004f: 4 [Dec] error 0
+info 0050: 1 [] error 0
+info 0051: 2 [-] error 0
+info 0052: 2 [3] error 0
+info 0053: 2 [0] error 0
+info 0054: 2 [1] error 0
+info 0055: 2 [0] error 0
+info 0056: 2 [1] error 0
+info 0057: 2 [0] error 0
+info 0059: 3 [en] error 0
+info 005a: 3 [US] error 0
+info 005c: 6 [en-US] error 0
+info 0067: 4 [eng] error 0
+info 0068: 4 [USA] error 0
+info 006d: 3 [en] error 0
+info 0079: 8 [h:mm tt] error 0
+info 1001: 8 [English] error 0
+info 1002: 14 [United States] error 0
+info 1003: 11 [h:mm:ss tt] error 0
+info 1004: 5 [1252] error 0
+info 1005: 2 [0] error 0
+info 1006: 10 [MMMM yyyy] error 0
+info 1007: 10 [US Dollar] error 0
+info 1008: 10 [US Dollar] error 0
+info 1009: 2 [1] error 0
+info 100a: 2 [1] error 0
+info 100c: 2 [6] error 0
+info 100d: 2 [0] error 0
+info 100e: 1 [] error 0
+info 100f: 1 [] error 0
+info 1010: 2 [1] error 0
+info 1011: 6 [10000] error 0
+info 8000005c: 6 [en-US] error 0
+info 10000039: 9 [February] error 0
+number ACP: 2 1252
+number language: 2 409
+number first day: 2 6
+number size: 2
+number of a string field: 0 error 1004
+number buffer too small: 0 error 122
+size of SNAME: 6
+buffer too small: 0 error 122
+NULL buffer with a size: 0 error 87
+negative size: 0 error 87
+not an LCTYPE: 0 error 1004
+LCTYPE 0: 0 error 1004
+bogus LCID: 0 error 87
+LCID 0000: 6 [en-US]
+LCID 0400: 6 [en-US]
+LCID 0800: 6 [en-US]
+A ISO 639: 3 [en]
+A ISO 3166: 3 [US]
+A long date: 19 [dddd, MMMM d, yyyy]
+A size: 6
+A number: 4 1252
+A too small: 0 error 122
+Ex name 0: 8 [English]
+Ex name 1: 8 [English]
+Ex name 2: 8 [English]
+Ex name 3: 8 [English]
+Ex name 4: 8 [English]
+Ex number: 2 1252
+Ex unknown name: 0 error 87
+date short: 10 [2/29/2024] error 0
+date DATE_SHORTDATE: 10 [2/29/2024] error 0
+date long: 28 [Thursday, February 29, 2024] error 0
+date year and month: 14 [February 2024] error 0
+date no user override: 10 [2/29/2024] error 0
+date alternate calendar (none in en-US): 10 [2/29/2024] error 0
+date pictures: 76 [29 29 Thu Thursday Thursday 2 02 Feb February February 24 24 2024 2024 2024] error 0
+date Learn's example: 15 [Thu, Feb 29 24] error 0
+date quotes: 30 [day 29 it's  x24 February '24] error 0
+date other letters: 12 [h:m:s t abc] error 0
+date wrong day of week is corrected: 9 [Thursday] error 0
+date time members ignored: 10 [2/29/2024] error 0
+date earliest date: 12 [Monday 1601] error 0
+date month 13: 0 [] error 87
+date day 0: 0 [] error 87
+date year 1600: 0 [] error 87
+date a flag with a picture: 0 [] error 1004
+date two format flags: 0 [] error 1004
+date LOCALE_NOUSEROVERRIDE with a picture: 0 [] error 1004
+date size: 10
+date buffer too small: 0 error 122
+date NULL buffer with a size: 0 error 87
+date negative size: 0 error 87
+date of today: 5 plausible yes
+time default: 11 [1:05:09 PM] error 0
+time pictures: 32 [1 01 01 13 13 5 05 9 09 P PM PM] error 0
+time midnight: 12 [12:00:00 AM] error 0
+time noon: 12 [12:00:00 PM] error 0
+time last second: 12 [11:59:59 PM] error 0
+time TIME_NOSECONDS: 8 [1:05 PM] error 0
+time TIME_NOMINUTESORSECONDS: 5 [1 PM] error 0
+time TIME_NOTIMEMARKER: 8 [1:05:09] error 0
+time TIME_FORCE24HOURFORMAT: 12 [13:05:09 PM] error 0
+time 24 hours without marker: 9 [13:05:09] error 0
+time no seconds in a picture: 9 [01h05 PM] error 0
+time Learn's example: 12 [11:59:59 PM] error 0
+time quoted: 13 [at 1 o'clock] error 0
+time date members ignored: 11 [1:05:09 PM] error 0
+time hour 24: 0 [] error 87
+time minute 60: 0 [] error 87
+time milliseconds 1000: 0 [] error 87
+time LOCALE_NOUSEROVERRIDE with a picture: 0 [] error 1004
+time size: 11
+time buffer too small: 0 error 122
+time now: 3 plausible yes
+compare equal: 2 error 0
+compare less: 1 error 0
+compare prefix: 1 error 0
+compare a A: 1 error 0
+compare A b: 1 error 0
+compare Ab ab: 3 error 0
+compare aB Ab: 1 error 0
+compare Ab ac: 1 error 0
+compare NORM_IGNORECASE: 2 error 0
+compare LINGUISTIC_IGNORECASE: 2 error 0
+compare digits before letters: 1 error 0
+compare 10 9: 1 error 0
+compare SORT_DIGITSASNUMBERS 2 10: 1 error 0
+compare word sort 1: 1 error 0
+compare word sort 2: 1 error 0
+compare string sort 1: 1 error 0
+compare string sort 2: 1 error 0
+compare word sort 1: 1 error 0
+compare word sort 2: 1 error 0
+compare string sort 1: 1 error 0
+compare string sort 2: 1 error 0
+compare word sort 1: 1 error 0
+compare word sort 2: 1 error 0
+compare string sort 1: 1 error 0
+compare string sort 2: 1 error 0
+compare NORM_IGNORESYMBOLS: 2 error 0
+compare hyphen positions: 3 error 0
+compare hyphen count: 1 error 0
+compare apostrophe hyphen: 1 error 0
+compare empty: 2 error 0
+compare empty hyphen: 1 error 0
+compare counted: 2 error 0
+compare ignorable flags: 3 error 0
+compare LOCALE_USE_CP_ACP: 2 error 0
+compare LCID 0: 1 error 0
+compare invariant: 1 error 0
+compare NULL: 0 error 87
+compare unknown flag: 0 error 1004
