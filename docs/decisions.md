@@ -7418,6 +7418,11 @@ weakened. The tags are the only manifest change.
 Status rows are `partial` with the choices in comments. No `tested` claim is
 made: no guest case exercises these new functions yet.
 
+**Decided 2026-11-05 (user approval): `rand_s` keeps `rdrand` for M8b.** The
+host-random NT entry is deferred to M9, where `advapi32`'s `RtlGenRandom`
+(`SystemFunction036`) needs the same host source. Until then `rdrand` stays, with
+its unverified `ENOMEM` behaviour.
+
 **Not done: `rand_s` source.** The follow-up proposed host `getrandom`. The
 ucrtbase guest reaches the host only through ntdll system calls, and no
 existing call returns host random bytes. Adding one would change the NT system
