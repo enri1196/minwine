@@ -14,6 +14,17 @@ pub extern "system" fn GetStringTypeW(kind: u32, src: u64, count: i32, out: u64)
     }
     match kind {
         1 => {}
+        2 | 4 if count != 0 => {
+            let n = if count < 0 { ptr::wcslen(src) + 1 } else { count as usize };
+            for i in 0..n {
+                let unit = ptr::read_u16(src + 2 * i as u64);
+                let mask =
+                    if kind == 2 { crt::classification::ctype2(unit) } else { crt::classification::ctype3(unit) };
+                ptr::write_u16(out + 2 * i as u64, mask);
+            }
+            return TRUE;
+        }
+        // Preserve the pre-D206 zero-count error for these kinds.
         2 | 4 => return fail(err::CALL_NOT_IMPLEMENTED),
         _ => return fail(err::INVALID_FLAGS),
     }

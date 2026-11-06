@@ -1,8 +1,26 @@
-//! The explicitly retained Unicode CTYPE1/code-page contract (D177).
+//! Retained CTYPE1/code pages (D177) and Windows-observed BMP CTYPE2/3 (D206).
 #[path = "casing_data.rs"]
 mod casing;
+#[path = "ctype_data.rs"]
+mod ctype_data;
 #[path = "classification_data.rs"]
 mod data;
+
+fn observed_mask(runs: &[(u16, u16, u16)], unit: u16) -> u16 {
+    let i = runs.partition_point(|&(_, last, _)| last < unit);
+    // Generated tables cover every u16 exactly once; no fallback mask.
+    runs[i].2
+}
+
+/// CTYPE2 mask of one UTF-16 unit, observed in Windows run 42221195630.
+pub fn ctype2(unit: u16) -> u16 {
+    observed_mask(ctype_data::CTYPE2, unit)
+}
+
+/// CTYPE3 mask of one UTF-16 unit, observed in Windows run 42221195630.
+pub fn ctype3(unit: u16) -> u16 {
+    observed_mask(ctype_data::CTYPE3, unit)
+}
 
 /// Single-byte/UTF-8 pages retained by kernelbase. Other pages are unsupported.
 pub fn single_byte_page(cp: u32) -> bool {
@@ -35,6 +53,49 @@ pub fn map_case(unit: u16, upper: bool) -> Option<u16> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn observed_run_boundaries_and_samples() {
+        for (runs, lookup) in
+            [(ctype_data::CTYPE2, ctype2 as fn(u16) -> u16), (ctype_data::CTYPE3, ctype3 as fn(u16) -> u16)]
+        {
+            let mut next = 0u32;
+            for &(first, last, mask) in runs {
+                assert_eq!(u32::from(first), next);
+                assert!(first <= last);
+                assert_eq!(lookup(first), mask, "first U+{first:04X}");
+                assert_eq!(lookup(last), mask, "last U+{last:04X}");
+                next = u32::from(last) + 1;
+            }
+            assert_eq!(next, 65536);
+        }
+        assert_eq!((ctype2(0x41), ctype3(0x41)), (1, 32832));
+        assert_eq!((ctype2(0x20), ctype3(0x20)), (10, 72));
+    }
+
+    #[test]
+    fn every_unit_matches_windows_observation() {
+        let src = include_str!("../../../tests/windows-observations/ctype/bmp-run-42221195630.txt");
+        for (prefix, lookup) in [("CTYPE2 RUN ", ctype2 as fn(u16) -> u16), ("CTYPE3 RUN ", ctype3 as fn(u16) -> u16)] {
+            let mut next = 0u32;
+            for line in src.lines().filter_map(|s| s.strip_prefix(prefix)) {
+                let mut fields = line.split_whitespace();
+                let first: u32 = fields.next().unwrap().strip_prefix("from=").unwrap().parse().unwrap();
+                let last: u32 = fields.next().unwrap().strip_prefix("to=").unwrap().parse().unwrap();
+                assert_eq!(fields.next(), Some("ok=1"));
+                assert_eq!(fields.next(), Some("exception=0"));
+                let mask: u16 = fields.next().unwrap().strip_prefix("mask=").unwrap().parse().unwrap();
+                assert_eq!(fields.next(), None);
+                assert_eq!(first, next);
+                assert!(first <= last && last <= 65535);
+                for unit in first..=last {
+                    assert_eq!(lookup(unit as u16), mask, "{prefix}U+{unit:04X}");
+                }
+                next = last + 1;
+            }
+            assert_eq!(next, 65536);
+        }
+    }
     #[test]
     fn unicode_and_boundaries() {
         for (u, mask) in [

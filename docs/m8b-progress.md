@@ -713,3 +713,13 @@ Moving any of these into M8b is a plan decision, so none is implemented here.
 - No expected values or Windows results; explicit locales, SEH and raw bytes retain uncertainties.
 - Sparse-only 3 GiB setup may skip; truly absent file timestamps cannot be forced by zero requests.
 - Local checks/logs: target/m8b/task18/crt-probe/; native dispatch/artifact review and status decisions pending.
+
+## Task 18 CTYPE2/CTYPE3 — 2026-11-06 (D206)
+- Verified native run 42221195630: complete BMP, no gaps/overlaps/failures; all sampled masks agree.
+- Byte-exact observation input and std-only xtask generator produce 1150/1477 u16 runs.
+- GetStringTypeW kinds 2/4 write native per-unit masks; multi-unit/negative-count output remains unverified.
+- Added exhaustive host checks and oracle=no k32_classification_ctype_windows (74 units/kind).
+- Removed subset's contradicted 120 assertions; CTYPE1/validation/DBCS/wcsxfrm/goldens unchanged.
+- CRT 140 tests, guest builds/binary/unsafe, five conformance cases x3, API checks/fmt and non-math CI pass.
+- API remains partial; generated STATUS unchanged. Existing Windows guest clippy RaiseException failure: 101.
+- Full math CI not rerun (historical analytic-complex timeout); logs: target/m8b/task18/ctype/.

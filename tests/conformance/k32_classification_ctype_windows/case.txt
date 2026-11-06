@@ -1,0 +1,7 @@
+# D206/D49: native Windows Server 2025 build 26100, source b6454f8, run 42221195630.
+# tests/windows-observations/ctype/bmp-run-42221195630.txt
+# SHA-256 b78ca11265cab3f249084b0fbd95b51a95a8d90f3ef4ac83a09ef208053b2779
+# Count=1 observations; multi-unit output/validation are local compatibility checks.
+exe = k32_classification_ctype_windows.exe
+since = M8
+oracle = no

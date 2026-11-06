@@ -7,6 +7,7 @@ mod checks;
 mod conformance;
 mod corpus;
 mod coverage;
+mod ctype;
 mod defs;
 mod guest;
 mod oracle;
@@ -30,6 +31,7 @@ API coverage
                                               regenerate api/reference/nt-syscalls-x64.tsv
   api-ref import-apiset <apisetschema.dll>    regenerate api/apiset.txt (and the loader's table)
   apiset-table [--check]                      compile api/apiset.txt into crates/loader/src/apiset_table.rs
+  ctype-table [--check]                       compile Windows BMP observations into crates/crt/src/ctype_data.rs
 
 Builds
   guest-dlls [--release]                      build guest-dlls/ into target/guest/system32/
@@ -174,6 +176,7 @@ fn ci(without_math_reference: bool) -> Result<()> {
     report(checks::nt_layer_deps(&root), "check-nt-layer-deps")?;
     bench::check(&root)?;
     apisets::check(&root)?;
+    ctype::check(&root)?;
     api_status(vec!["--strict".into()])
 }
 
@@ -259,6 +262,10 @@ fn main() -> ExitCode {
         "apiset-table" => {
             let check = take_flag(&mut args, "--check");
             no_more(&args).and_then(|()| if check { apisets::check(&root) } else { apisets::write(&root) })
+        }
+        "ctype-table" => {
+            let check = take_flag(&mut args, "--check");
+            no_more(&args).and_then(|()| if check { ctype::check(&root) } else { ctype::write(&root) })
         }
         "check-nt-layer-deps" => {
             no_more(&args).and_then(|()| report(checks::nt_layer_deps(&root), "check-nt-layer-deps"))

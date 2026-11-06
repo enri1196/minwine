@@ -31,9 +31,7 @@ void entry(void) {
     SetLastError(0x1234); expect("page 437 is single-byte and keeps LastError (Windows probe, D190)",!IsDBCSLeadByteEx(437,0x81) && GetLastError()==0x1234);
     SetLastError(0); expect("zero count",!GetStringTypeW(1,L"A",0,types) && GetLastError()==ERROR_INVALID_PARAMETER);
     SetLastError(0); expect("invalid information type",!GetStringTypeW(0,L"A",1,types) && GetLastError()==1004);
-    // Windows succeeds for CTYPE2/3 (probe, D190); no data exists yet, so this stays the documented gap.
-    const DWORD infos[]={CT_CTYPE2,CT_CTYPE3};
-    for (unsigned i=0;i<2;i++) { SetLastError(0); expect("unsupported info",!GetStringTypeW(infos[i],L"A",1,types) && GetLastError()==120); }
+    // D206 moves CTYPE2/3 assertions to k32_classification_ctype_windows (native masks).
     static const WCHAR outside[]={0x500,0}; types[0]=0xeeee;
     SetLastError(0); expect("outside table",!GetStringTypeW(1,outside,1,types) && GetLastError()==120 && types[0]==0xeeee);
     const DWORD flags[]={0,LCID_INSTALLED,LCID_SUPPORTED,LCID_INSTALLED|LCID_ALTERNATE_SORTS,LCID_SUPPORTED|LCID_ALTERNATE_SORTS};

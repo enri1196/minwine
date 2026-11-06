@@ -1950,7 +1950,7 @@ kernelbase.dll FlushViewOfFile partial tests=conformance:k32_file_mapping,confor
 
 # M8b Task 18 retained subsets (D177); partial is deliberate.
 kernelbase.dll IsDBCSLeadByteEx partial tests=conformance:k32_classification,conformance:k32_classification_subset # D177: only ACP/thread ACP, 1252, UTF8 and ASCII; no DBCS pages
-kernelbase.dll GetStringTypeW partial tests=conformance:k32_classification,conformance:k32_classification_subset,crt::classification # D177: bounded Unicode16 CT_CTYPE1; no CTYPE2/3; Windows table equivalence unverified
+kernelbase.dll GetStringTypeW partial tests=conformance:k32_classification,conformance:k32_classification_subset,conformance:k32_classification_ctype_windows,crt::classification # D206: Windows BMP CTYPE2/3 run 42221195630; CTYPE1 remains bounded/unverified; multi-unit CTYPE2/3 unverified
 kernelbase.dll EnumSystemLocalesW partial tests=conformance:k32_classification_subset # D177: D114: only 00000409; no alternate sorts
 ucrtbase.dll setlocale partial tests=conformance:crt_locale_time,crt::locale # D177: D107 names/categories; fixed US conventions; other locale-dependent APIs remain partial
 ucrtbase.dll localeconv partial tests=conformance:crt_locale_time,crt::locale # D177: 152-byte Windows layout; fixed C/US table; some Windows fields unverified
