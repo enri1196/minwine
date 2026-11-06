@@ -1,0 +1,5 @@
+# D214 / D49: Windows runs 42263530257 (CMP/BMP) and 42259262682 (40 keys).
+# Sizing edges are the D212 default, not observed Windows exact/short behavior.
+exe = k32_collation_windows.exe
+since = M8
+oracle = no

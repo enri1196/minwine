@@ -687,18 +687,23 @@ pub extern "C" fn wcscoll(a: u64, b: u64) -> i32 {
 }
 
 /// `size_t wcsxfrm(wchar_t *dst, const wchar_t *src, size_t count)`: the
-/// ordinal transform is the string itself. The length is returned; the
-/// string and its terminator are stored only when they fit in `count`.
+/// English-US key transform (D214); other locales retain identity. Returns
+/// required units, with bounded copy and NUL only when count > required.
 #[unsafe(no_mangle)]
 pub extern "C" fn wcsxfrm(dst: u64, src: u64, count: u64) -> u64 {
     if src == 0 || (dst == 0 && count != 0) {
         return invalid::fail(i32::MAX as u64);
     }
-    let n = wlen(src);
-    if n < count {
-        ptr::copy(dst, src, 2 * (n + 1));
-    }
-    n
+    let n = wlen(src) as usize;
+    // Both ANSI and UTF-8 are English-US; inspect LC_COLLATE, not LC_CTYPE.
+    let english = crate::locale::state().get(1) != crt::locale::Locale::C;
+    crt::windows_collation::transform(
+        |i| ptr::read_u16(src + 2 * i as u64),
+        n,
+        english,
+        count as usize,
+        |i, w| ptr::write_u16(dst + 2 * i as u64, w),
+    ) as u64
 }
 
 /// `_sys_errlist`'s storage: pointers to [`MESSAGES`], filled on first use.

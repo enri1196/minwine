@@ -1,0 +1,6 @@
+commit: dc8a15c8e90fc682c58045325ca28bd5d43b81a4
+
+Algorithm : SHA256
+Hash      : 23BE2A61B1ED8E9239FA892DDB87F8FEE64D1A59D7B14C9A3177BF2BAE844510
+Path      : D:\a\minwine\minwine\tests\windows-probes\locale_time\probe.c
+

@@ -547,8 +547,8 @@ pub extern "system" fn GetTimeFormatW(lcid: u32, flags: u32, st: u64, fmt: u64, 
 }
 
 /// `int CompareStringW(LCID Locale, DWORD dwCmpFlags, PCNZWCH lpString1, int
-/// cchCount1, PCNZWCH lpString2, int cchCount2)`: the root DUCET collation
-/// with Learn's word sort, string sort and flags (`crt::collation`, D185).
+/// cchCount1, PCNZWCH lpString2, int cchCount2)`: English-US flags 0 uses
+/// Windows BMP keys (D214); invariant/nonzero flags retain D185/D187.
 #[unsafe(no_mangle)]
 pub extern "system" fn CompareStringW(lcid: u32, flags: u32, s1: u64, n1: i32, s2: u64, n2: i32) -> i32 {
     if matches!(which_lcid(lcid), Which::Other) {
@@ -565,5 +565,10 @@ pub extern "system" fn CompareStringW(lcid: u32, flags: u32, s1: u64, n1: i32, s
     }
     let len = |s: u64, n: i32| if n < 0 { ptr::wcslen(s) } else { n as usize };
     let at = |s: u64| move |i: usize| ptr::read_u16(s + 2 * i as u64);
-    nls::cstr(nls::compare(at(s1), len(s1, n1), at(s2), len(s2, n2), flags))
+    let order = if flags == 0 && matches!(which_lcid(lcid), Which::EnUs) {
+        crt::windows_collation::compare(&at(s1), len(s1, n1), &at(s2), len(s2, n2))
+    } else {
+        nls::compare(at(s1), len(s1, n1), at(s2), len(s2, n2), flags)
+    };
+    nls::cstr(order)
 }

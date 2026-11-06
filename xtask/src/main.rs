@@ -4,6 +4,7 @@ mod apiref;
 mod apisets;
 mod bench;
 mod checks;
+mod collation;
 mod conformance;
 mod corpus;
 mod coverage;
@@ -33,6 +34,7 @@ API coverage
   api-ref import-apiset <apisetschema.dll>    regenerate api/apiset.txt (and the loader's table)
   apiset-table [--check]                      compile api/apiset.txt into crates/loader/src/apiset_table.rs
   ctype-table [--check]                       compile Windows BMP observations into crates/crt/src/ctype_data.rs
+  collation-table [--check]                   compile Windows BMP collation keys (D214)
   xfrm-table [probe-stdout.txt] [--check]      preserve observed wcsxfrm keys (data only)
 
 Builds
@@ -179,6 +181,7 @@ fn ci(without_math_reference: bool) -> Result<()> {
     bench::check(&root)?;
     apisets::check(&root)?;
     ctype::check(&root)?;
+    collation::run(&root, true)?;
     xfrm::run(&root, xfrm::INPUT, true)?;
     api_status(vec!["--strict".into()])
 }
@@ -265,6 +268,10 @@ fn main() -> ExitCode {
         "apiset-table" => {
             let check = take_flag(&mut args, "--check");
             no_more(&args).and_then(|()| if check { apisets::check(&root) } else { apisets::write(&root) })
+        }
+        "collation-table" => {
+            let check = take_flag(&mut args, "--check");
+            no_more(&args).and_then(|()| collation::run(&root, check))
         }
         "ctype-table" => {
             let check = take_flag(&mut args, "--check");

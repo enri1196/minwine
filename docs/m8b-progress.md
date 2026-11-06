@@ -762,3 +762,14 @@ Moving any of these into M8b is a plan decision, so none is implemented here.
 - Runtime stays identity; no CRT key/sizing test or new guest case; Task 18 stays PROGRESS.
 - CRT 147/xtask 70 tests, 18 cases x3, guest checks, API/fmt and non-math CI pass; STATUS unchanged.
 - Goldens/probes/workflows/math/scope/corpus tags preserved; logs and command exits in target/m8b/wcsxfrm/.
+
+## 2026-11-06 — D214 English-US collation
+
+- Verified run 42263530257 SHA-256, 14 CMP and 65536 WSX rows; prior 40 keys agree.
+- CompareStringW flags 0: Windows BMP weights, 14/14 CMP; 0/165535 sampled mismatches.
+- wcsxfrm: one compositional rule matches 40/40 native keys and required/ret.
+- English-US only; nonzero flags/invariant and C identity retain prior behavior.
+- D212 sizing defaults selected; exact/short native behavior and contextual/supplementary keys remain partial.
+- Host and oracle=no guest coverage added; both APIs remain partial; common goldens unchanged.
+- Task 18 DONE under D209; DBCS conversion, _wgetcwd/_TRUNCATE/lconv gaps stay documented.
+- Validation commands/exits/logs: D214 and target/m8b/collation/commands.jsonl; no commit or push.

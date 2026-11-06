@@ -2797,7 +2797,7 @@ Publication authorization, 2026-11-04: after reviewing the completed Task 17 rep
   to master. The earlier no-publication statement describes the implementation checkpoint.
   Raw Windows text keeps its native bytes for manifest hash fidelity.
 
-## Task 18 [PROGRESS] — Complete the retained locale, classification, and time subset
+## Task 18 [DONE] (D214; documented partials per D209) — Complete the retained locale, classification, and time subset
 
 **Dependencies:** Task 17. **Primary files:** UCRT/msvcrt locale/time modules,
 `guest-dlls/kernelbase`, `crates/crt`, ntdll helpers as required.
@@ -2975,9 +2975,11 @@ Remaining prerequisites/failures:
 - [DONE D210, 2026-11-06] DBCS lead-byte query for 932/936/949/950/1361;
   both native LEADALL sweeps verified, host boundaries/all bytes and Windows self-check pass.
   DBCS conversion stays partial. Page 1200 follows the explicitly requested no-error query contract.
-- [OPEN D212 STOP, 2026-11-06] All 40 native keys verified; DUCET has three order
-  reversals and two equality differences. A native-weight/tailoring rule is not
-  derivable from existing tables; no input-specific implementation. Task 18 stays [PROGRESS].
+- [DONE D214, 2026-11-06] English-US wcsxfrm key composition reproduces all
+  40 native strings/required/ret; CompareStringW flags 0 fixes all 14 CMP pairs.
+  Windows-generated BMP weights replace incompatible DUCET weights on that path.
+  All 65536 single keys and 165535 sampled order pairs pass; sizing/contextual
+  and supplementary gaps remain explicit partials, not claims of equivalence.
 - Task 18: native Windows evidence is unavailable for D177's unverified NLS error/count choices, exact English-US lconv fields (including the disputed fourth currency separator/positive sign position), full retained UCD-to-Windows agreement, and ambiguous wctomb NULL/single-wchar supplementary behavior. The ready probe was cross-built only, not run on Windows. New APIs stay partial; Task 18 stays PROGRESS.
 - Validation / existing Task 11 math-reference harness: CI exit 124; timed out in the unchanged analytic::analytic_complex_mathematical_acceptance test; release math and later CI checks were not reached. No timeout increase, numerical waiver, math source change, or Task 11 status change. No pre-change CI run establishes whether the timeout predates this assignment. Full CI acceptance remains outstanding.
 - Task 19: all 17 remaining approved corpus failures below. In particular nasm now reaches _localtime64; this is explicitly excluded from Task 18 rather than silently implementing local time/DST. lz4 still reaches clock. No needs= exclusion or weaker workload was introduced.
@@ -3005,6 +3007,23 @@ The generator defaults to the full capture, with integrity/subset host tests.
 DBCS is DONE (D210); D209 closes _wgetcwd/_TRUNCATE/lconv as documented partials.
 The wcsxfrm key criterion is still unmet, so Task 18 remains [PROGRESS].
 Validation commands/exits: D212 and target/m8b/wcsxfrm/commands.tsv.
+
+D214 execution record (2026-11-06; master dc8a15c, supplied capture preserved):
+- wcsxfrm and the English-US flags=0 comparator fix are DONE. No D214 STOP
+  condition applies: integrity passes, one composition rule matches all 40,
+  all 14 CMP results match, and the consistency sample has zero mismatches.
+- Task 18 is DONE under D209's documented-partial policy; no closure criterion
+  remains unmet. D210 covers DBCS lead bytes; conversion stays partial.
+  _wgetcwd exact-size, _TRUNCATE edges and native lconv fields remain the
+  accepted D209 partials. D214 additionally names sizing/contextual and
+  supplementary uncertainties; neither affected API is promoted from partial.
+- New no_std logic/generated table/generator, host tests and oracle=no guest
+  case cite runs 42263530257 and 42259262682. Existing common goldens agree
+  and are unchanged. Old oracle=no DUCET kana assumptions are corrected;
+  unobserved Thai/Hangul equivalences only test the unchanged nonzero path.
+- Full validation commands, exits, initial fixture correction and log paths
+  are in D214 and target/m8b/collation/commands.jsonl. All work remains in
+  the working tree; no commit/push/branch/PR/stash or protected-file change.
 
 ## Task 19 [DONE] (closed per D209; documented gaps in D211) — Resolve remaining reached corpus blockers and D104–D106 gaps
 

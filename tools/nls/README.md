@@ -56,3 +56,20 @@ files are covered by the Unicode License v3 in `LICENSE-UNICODE.txt`
 (https://www.unicode.org/license.txt). DUCET is the root order: Windows'
 own weights and per-locale tailorings may differ, and CompareStringW stays
 partial until a Windows probe confirms them.
+
+## Windows English-US keys (D214)
+
+`cargo xtask collation-table` compiles the supplied, unmodified Windows Server
+2025 build 26100 BMP sweep (run 42263530257, source dc8a15c) into
+`crates/crt/src/windows_collation_data.rs`. It verifies the pinned SHA-256,
+14 CMP results, all 65536 sequential WSX units, required/ret/key lengths and
+three Latin anchors. `--check` checks freshness; non-math CI includes it.
+No download or external data is needed. Never edit the generated table.
+
+English-US CompareStringW flags 0 and UCRT English-US LC_COLLATE wcsxfrm use
+these keys. D185's original DUCET generator above and collation_data.rs remain
+unchanged for invariant locale and nonzero flags. The DUCET generator is a
+Python script, not an existing xtask command; the new command generates only
+the Windows observation table. D214 records the composition rule, exact
+40-string validation, sizing defaults and remaining contextual/supplementary
+limits. This is Windows observation data, never Wine-derived data.

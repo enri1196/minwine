@@ -50,3 +50,4 @@ pub mod locale;
 pub mod nls;
 pub mod sort;
 pub mod time;
+pub mod windows_collation;
