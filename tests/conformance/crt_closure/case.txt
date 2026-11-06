@@ -1,0 +1,5 @@
+# D104-D106/D210: documented contracts and labelled local PTD/Unicode-mode checks.
+# No native Windows PTD layout or unobserved environment snapshot claim.
+exe = crt_closure.exe
+since = M8
+oracle = no

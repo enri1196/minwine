@@ -16,7 +16,7 @@ use crt::cxxeh::chain::{self, Words};
 use crt::cxxeh::frame::{self, Catch, Env, Exception, Frame, Search, Target};
 use crt::cxxeh::throw::{CatchObject, Thrown, catch_object};
 use crt::cxxeh::{self, Action, Image, Mem, Tables};
-use guest_common::ptr::{addr_of, copy, read_u32, read_u64, write_u64};
+use guest_common::ptr::{addr_of, copy, read_u32, read_u64, write_u32, write_u64};
 use nt_types::NtStatus;
 use nt_types::layout::{dispatcher_context as dcx, disposition as disp, exception_record as er, teb};
 
@@ -164,11 +164,15 @@ fn head() -> u64 {
 // ------------------------------------------------------------ the frame handler
 
 /// The engine's environment for one frame.
-struct FrameEnv(Guest);
+struct FrameEnv {
+    mem: Guest,
+    dc: u64,
+    collided: bool,
+}
 
 impl Mem for FrameEnv {
     fn read(&self, addr: u64, buf: &mut [u8]) -> bool {
-        self.0.read(addr, buf)
+        self.mem.read(addr, buf)
     }
 }
 
@@ -179,6 +183,21 @@ impl Env for FrameEnv {
 
     fn consume_records(&mut self, frame: u64) {
         chain::consume(&mut Records, head(), frame).unwrap_or_else(bad)
+    }
+
+    fn collided_state(&self) -> Option<i32> {
+        if !self.collided {
+            return None;
+        }
+        // ScopeIndex is language-handler scratch, copied by ntdll on a
+        // collision (D208). Zero means no action has started; encode -1
+        // as 1 so the final action is also skipped when it collides.
+        let index = read_u32(self.dc + dcx::SCOPE_INDEX as u64);
+        frame::decode_unwind_state(index).unwrap_or_else(bad)
+    }
+
+    fn save_unwind_state(&mut self, state: i32) {
+        write_u32(self.dc + dcx::SCOPE_INDEX as u64, frame::encode_unwind_state(state).unwrap_or_else(bad));
     }
 
     fn call_action(&mut self, action: Action, root: u64) {
@@ -229,14 +248,14 @@ pub(crate) fn handle<T: Tables>(
     dc: u64,
     format: u64,
 ) -> u32 {
-    let mut env = FrameEnv(Guest::new(record, context));
+    let flags = read_u32(record + er::FLAGS as u64);
+    let mut env = FrameEnv { mem: Guest::new(record, context), dc, collided: flags & er::COLLIDED_UNWIND != 0 };
     let entry = read_u64(dc + dcx::FUNCTION_ENTRY as u64);
     let f = Frame {
         pc: read_u64(dc + dcx::CONTROL_PC as u64),
         establisher: frame,
         function_start: image.base + read_u32(entry) as u64,
     };
-    let flags = read_u32(record + er::FLAGS as u64);
     if flags & er::UNWIND != 0 {
         let target = if flags & er::TARGET_UNWIND == 0 {
             Target::PassThrough
@@ -248,7 +267,7 @@ pub(crate) fn handle<T: Tables>(
         frame::unwind(&mut env, t, &f, target).unwrap_or_else(bad);
         return disp::CONTINUE_SEARCH;
     }
-    let (exc_record, exc) = exception_of(&env.0, record);
+    let (exc_record, exc) = exception_of(&env.mem, record);
     match frame::search(&env, t, &f, &exc).unwrap_or_else(bad) {
         Search::ContinueSearch => disp::CONTINUE_SEARCH,
         Search::Terminate => terminate(),

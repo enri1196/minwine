@@ -1907,7 +1907,7 @@ Finished: 2026-11-03. Task 13 is `[DONE]`. Every Done-when item holds:
 - the full MSVC chain with a user-approved disposition (D166, option A);
 - toolchain uncertainty resolved (D167).
 
-## Task 14 [PROGRESS] — Implement FH3, FH4, throwing, and required MSVC support
+## Task 14 [DONE] (closed per D209, accepted gaps listed there) — Implement FH3, FH4, throwing, and required MSVC support
 
 **Dependencies:** Task 13. **Primary files:** `guest-dlls/vcruntime140/`,
 required new support DLL crates, pure logic in `crates/crt` where appropriate.
@@ -2173,7 +2173,30 @@ Remaining prerequisites/failures (Task 14 stays `[PROGRESS]`):
   Microsoft's msvcp140 would settle the fixture's expectations.
 - **Shipping:** msvcp140.dll, like the vcruntime DLLs, reaches a program only through `--system32` (D164, D166).
 - **For the user's review:** D169.
-- IMPLEMENTED stays 7. No existing status was promoted.
+- 2026-11-06 **Closed (D208): Collided unwind action progress** — saved in existing dispatcher ScopeIndex; three new host tests, no ABI or frame-layout change.
+- 2026-11-06 **Closed (D208): showmanyc** — direct base-call self-check, [streambuf.virt.get].
+- 2026-11-06 **Closed (D208): setbuf** — buffer/count and null/zero no-effect self-check, [streambuf.virt.buffer].
+- 2026-11-06 **Closed (D208): eback** — get-area start self-check, [streambuf.get.area].
+- 2026-11-06 **Closed (D208): gptr** — current get position self-check, [streambuf.get.area].
+- 2026-11-06 **Closed (D208): egptr** — get-area end self-check, [streambuf.get.area].
+- 2026-11-06 **Closed (D208): pbase** — put-area start self-check, [streambuf.put.area].
+- 2026-11-06 **Closed (D208): pptr** — current put position self-check, [streambuf.put.area].
+- 2026-11-06 **Closed (D208): epptr** — put-area end self-check, [streambuf.put.area].
+- 2026-11-06 **Closed (D208): _Gninc** — D169 extension old-pointer/advance self-check; gbump effects, [streambuf.get.area].
+- 2026-11-06 **Closed (D208): _Pninc** — D169 extension old-pointer/write/advance self-check; pbump effects, [streambuf.put.area].
+- 2026-11-06 **Closed (D208): _Init** — D169 extension reset/reuse self-check; [streambuf.cons] area postconditions.
+- 2026-11-06 **Closed (D208): sbumpc** — buffered/unsigned-char/refill/EOF self-check, [streambuf.pub.get].
+- 2026-11-06 **Closed (D208): cin input coverage** — real stdin through existing double extractor, delimiter left unread; integer overload remains open.
+- 2026-11-06 **Closed (D208): corpus-glslang** — revalidated passing; supersedes the historical ___lc_codepage_func blocker above.
+- 2026-11-06 **Still open (D208): cin >> int** — no implemented/exported integer extractor in the D166 subset; Task 14 implementer owns a separately scoped extension.
+- 2026-11-06 **Still open (D208): I/O catch (...)** — user owns C++ catch-frame design decision, then Task 14 implementer.
+- 2026-11-06 **Still open (D208): _Lockit kinds above 7** — user owns pinned-header download approval, then Task 14 implementer (D166).
+- 2026-11-06 **Still open (D208): converting codecvt on a standard stream** — user owns pinned-header download approval, then Task 14 implementer (D166).
+- 2026-11-06 **Still open (D208): RTTI locators** — user owns pinned-header download approval, then Task 14 implementer (D166).
+- 2026-11-06 **Still open (D208): _Fiopen non-_SH_DENYNO prot** — standard basic_filebuf::open always passes _SH_DENYNO; Task 14 implementer owns any future extension caller.
+- 2026-11-06 **Still open (D208): D165/D168 Windows-only observations** — Windows runner/operator owns native evidence, then Task 14 implementer; no native run here.
+- 2026-11-06 **Still open (D208): D169 Windows-only observations** — Windows runner/operator owns native evidence, then Task 14 implementer; standard self-checks are not native observations.
+- IMPLEMENTED stays 7. D208 promotes only the twelve directly covered streambuf exports; partial statuses stay partial.
 Finished: 2026-11-04 (this session; the task continues).
 
 ## Task 15 [DONE] — Specify file sections and their integration with the VA manager
@@ -2949,6 +2972,10 @@ Evidence directory: target/m8b/task18/ (commands.jsonl, complete logs, raw befor
   repeated oracle captures, source/artifact hashes, corpus-imports.tsv, corpus-ledger.md,
   native probe executable and CI process/evidence snapshots). Goldens generated only through xtask oracle.
 Remaining prerequisites/failures:
+- [DONE D210, 2026-11-06] DBCS lead-byte query for 932/936/949/950/1361;
+  both native LEADALL sweeps verified, host boundaries/all bytes and Windows self-check pass.
+  DBCS conversion stays partial. Page 1200 follows the explicitly requested no-error query contract.
+- [OPEN D209/D207] wcsxfrm collation keys remain open; Task 18 stays [PROGRESS].
 - Task 18: native Windows evidence is unavailable for D177's unverified NLS error/count choices, exact English-US lconv fields (including the disputed fourth currency separator/positive sign position), full retained UCD-to-Windows agreement, and ambiguous wctomb NULL/single-wchar supplementary behavior. The ready probe was cross-built only, not run on Windows. New APIs stay partial; Task 18 stays PROGRESS.
 - Validation / existing Task 11 math-reference harness: CI exit 124; timed out in the unchanged analytic::analytic_complex_mathematical_acceptance test; release math and later CI checks were not reached. No timeout increase, numerical waiver, math source change, or Task 11 status change. No pre-change CI run establishes whether the timeout predates this assignment. Full CI acceptance remains outstanding.
 - Task 19: all 17 remaining approved corpus failures below. In particular nasm now reaches _localtime64; this is explicitly excluded from Task 18 rather than silently implementing local time/DST. lz4 still reaches clock. No needs= exclusion or weaker workload was introduced.
@@ -3075,23 +3102,44 @@ Ledger (first actual failure -> fix -> after):
 - lz4: msvcrt!clock -> clock -> stops at DeviceIoControl.
 - python: vcruntime140 DllMain (same InitializeCriticalSectionEx defect) -> stops at PathCchSkipRoot.
 - 7za, busybox, bat, fd, curl, rg, gojq: unchanged scope conflicts.
-D104–D106 audit (ucrtbase; retained obligations without a test remain open):
-- threads: _beginthreadex/_beginthread tested (crt_corpus19); no module reference; ucrtbase FLS
-  cleanup of CRT threads has no dedicated case.
-- exit: exit and _crt_atexit tested; _cexit, _c_exit, _exit, _Exit, quick_exit,
-  _crt_at_quick_exit, the onexit-table trio, abort, _set_abort_behavior implemented, untested.
-- invalid parameters: _set_invalid_parameter_handler tested; the thread-local handler and
-  _invalid_parameter_noinfo implemented, untested.
-- heap: _aligned_* missing; the new handler under _set_new_mode(1) not called by malloc.
-- environment: _putenv missing in ucrtbase; _initialize_wide_environment implemented, untested.
-- streams/buffering/text: setvbuf full buffering, fprintf, fflush and fread readback (Task 20's
-  path) and text-mode reads tested in crt_corpus19; _getmaxstdio/_setmaxstdio missing; Unicode
-  text modes EINVAL (D105); _read/_write/_lseeki64/_close/_commit/_isatty implemented, untested.
-- wildcard argv (_crt_argv_expanded_arguments, msvcrt doWildCard): no test, partial.
-- scanf (__stdio_common_vfscanf/vsscanf) missing; _vsnprintf_s and positional _p forms missing;
-  __stdio_common_vsprintf_s added (partial).
-- floating-point formatting: no dedicated UCRT oracle golden (only checks in crt_strings,
-  crt_selfcheck); msvcrt has msvcrt_legacy_float.
+D104–D106 audit (ucrtbase; historical D178 inventory reconciled by D210, 2026-11-06):
+- [DONE coverage D210] FLS cleanup: crt_closure checks CRT (_beginthreadex/_beginthread)
+  and non-CRT threads, isolated errno/handlers and live-to-freed PTD via independent HeapSize.
+- [STOP/OPEN D210] Thread module reference: absent (D178); fix needs loader lifetime work.
+- [DONE coverage D210] _cexit/_c_exit/_exit/_Exit, quick_exit/_crt_at_quick_exit and exit:
+  direct DLL calls, returning variants, LIFO normal/quick separation, independent physical
+  flush/no-flush observation after UCRT detach; _cexit also checked before detach.
+- [DONE coverage D210] Onexit-table trio: empty/populated init, LIFO, callback registration
+  during execution, repeated execution and reuse (crt_closure_tables).
+- [DONE coverage D210] abort/_set_abort_behavior: masked flags, SIGABRT, cleared-reportfault
+  effects; existing crt_wassert checks exit 3. [OPEN] native default-reportfault evidence;
+  watcher normalizes status and does not replace the separate exit-code test.
+- [DONE coverage D210] Thread-local invalid handler and _invalid_parameter_noinfo:
+  precedence, fallback, previous-handler/getter, zero details and thread isolation.
+- [DONE existing D181, revalidated D210] _aligned_*: crt_task21 and crt::aligned::tests.
+  [OPEN] native zero-size offset/mismatched-metadata/new-mode edges stay partial.
+- [STOP bug/OPEN D210] malloc under _set_new_mode(1): opt-in --new-handler-contract
+  returns 1 (allocation fails ENOMEM, handler not called); no behavior fix.
+- [DONE existing D181 + D210] _putenv CRT-table updates (crt_task21); direct wide-env
+  initialization/getter/idempotence/OS fixture now in crt_closure.
+  [STOP bug/OPEN D210] --putenv-os-contract returns 1: OS synchronization absent.
+  [OPEN D181] post-mutation initial-environment snapshots unobserved/incomplete.
+- [DONE existing D181, revalidated D210] _getmaxstdio/_setmaxstdio limit tests in crt_task21;
+  [OPEN] table extension above 512 remains partial.
+- [DONE coverage D210] Unicode text modes' declared EINVAL partial result, unchanged;
+  [OPEN] Unicode text conversion, no Windows equivalence claim for the partial result.
+- [DONE coverage D210] _read/_write/_lseeki64/_close/_commit/_isatty: text/binary,
+  independent physical bytes, EOF/reset, seeks and descriptor errors (crt_closure).
+  [OPEN] positive character-device/pipe tty branches unexercised; CreatePipe absent.
+- [DONE coverage D210] UCRT narrow/wide wildcard expansion, directory prefixes, sorted
+  matches, star/question/no-match, literals (crt_closure_argv).
+  [STOP bug/OPEN D210] msvcrt doWildCard expansion absent; opt-in --msvcrt-contract returns 1.
+  Its D178 no-expansion subset is tested separately; no behavior fix.
+- [DONE existing D182/D183, revalidated D210] scanf, positional/secure printf and partial
+  secure sprintf: crt_scanf21*, crt_printf21*, crt_corpus19_windows; partial edges unchanged.
+- [DONE coverage D210] direct UCRT floating f/e/g and standard/legacy rounding integration
+  in crt_closure. [OPEN] dedicated new floating-format oracle golden: all goldens preserved;
+  legacy rounding remains a D106/D49 self-check, no new native observation claimed.
 Evidence directory: target/m8b/task19/ (before/, mid/, after/ corpus outputs and stderr, manual/
   gdb logs, contract/ logs and exits.txt, oracle captures, missing-imports.txt, api-corpus.log).
 Remaining prerequisites/failures:
@@ -3101,7 +3149,11 @@ Remaining prerequisites/failures:
   (FSCTL_SET_SPARSE on out.txt, result ignored); ninja GetActiveProcessorCount; python
   PathCchSkipRoot (and later-tier bcrypt/advapi32/ws2_32/version imports). D178 has the paths.
 - D114: AddDllDirectory fails closed is superseded by D179 (user-directory slots are implemented; partial). See D190.
-- D104–D106: every open audit item above.
+- D104–D106 (D210): coverage closures are itemized above. Still open: loader module lifetime
+  (STOP); reproduced malloc/new-handler, _putenv OS-sync and msvcrt wildcard bugs (STOP,
+  no fixes); initial-environment snapshots/native heap/abort edges; stream extension,
+  Unicode conversion, positive-device/pipe tty coverage and dedicated floating oracle golden.
+  Task 19 remains [PROGRESS]; no unrelated task status or corpus needs= change.
 - Unverified choices awaiting Windows evidence: "C" %c and English-US %x/%X; LCMapString casing
   outside the exercised characters; LCMapStringEx's error for lpReserved/sortHandle; rand_s's
   ENOMEM without rdrand.
@@ -3272,7 +3324,7 @@ exit 0; `conformance crt_corpus19` exit 0; default conformance exit as logged;
 api-status --strict exit 0; git diff --check exit 0. Task 20 is DONE. Math
 review remains with its owner, and no math behaviour changed.
 
-## Task 21 [PROGRESS] — Reconcile every M8 API target before milestone advancement
+## Task 21 [DONE] (closed per D209; partial contracts accepted) — Reconcile every M8 API target before milestone advancement
 
 **Dependencies:** Task 20. **Primary files:** `api/scope.txt`,
 `api/status.txt`, `docs/decisions.md`, `docs/api-coverage.md`.

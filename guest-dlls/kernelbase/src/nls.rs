@@ -3,8 +3,11 @@ use crate::base::{FALSE, TRUE, err, fail};
 use guest_common::ptr;
 
 #[unsafe(no_mangle)]
-pub extern "system" fn IsDBCSLeadByteEx(cp: u32, _byte: u8) -> u32 {
-    if crt::classification::single_byte_page(cp) { FALSE } else { fail(err::INVALID_PARAMETER) }
+pub extern "system" fn IsDBCSLeadByteEx(cp: u32, byte: u8) -> u32 {
+    match crt::classification::dbcs_lead_byte(cp, byte) {
+        Some(lead) => u32::from(lead),
+        None => fail(err::INVALID_PARAMETER),
+    }
 }
 
 #[unsafe(no_mangle)]

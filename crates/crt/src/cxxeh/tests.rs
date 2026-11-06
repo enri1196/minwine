@@ -96,6 +96,10 @@ impl Env for Mock {
         self.consumed.push(frame);
         self.records.borrow_mut().retain(|r| r.0 != frame);
     }
+    fn collided_state(&self) -> Option<i32> {
+        None
+    }
+    fn save_unwind_state(&mut self, _state: i32) {}
     fn call_action(&mut self, action: Action, root: u64) {
         self.actions.push((action, root));
     }
@@ -664,4 +668,93 @@ fn continuations_are_checked() {
     assert_eq!(frame::continuation(&m, true, &img, 0, Some(BASE + 0x1050)), Ok(BASE + 0x1050));
     assert!(frame::continuation(&m, true, &img, 1, Some(BASE + 0x1050)).is_err(), "FH4 index past the list");
     assert!(frame::continuation(&m, true, &img, 0, None).is_err(), "FH4 entry without a continuation");
+}
+
+// D208: model the dispatcher context retained by ntdll across a collision.
+// The first action leaves nonlocally; a fresh handler invocation must read
+// its saved next state rather than repeat the IP/catch-record state.
+struct Collision {
+    mem: Mock,
+    scope_index: u32,
+    collided: bool,
+    interrupt: bool,
+    seen: Vec<(Action, i32)>,
+}
+
+impl Mem for Collision {
+    fn read(&self, addr: u64, buf: &mut [u8]) -> bool {
+        self.mem.read(addr, buf)
+    }
+}
+
+impl Env for Collision {
+    fn record_state(&self, frame: u64) -> Option<i32> {
+        self.mem.record_state(frame)
+    }
+    fn consume_records(&mut self, frame: u64) {
+        self.mem.consume_records(frame);
+    }
+    fn collided_state(&self) -> Option<i32> {
+        if self.collided { frame::decode_unwind_state(self.scope_index).unwrap() } else { None }
+    }
+    fn save_unwind_state(&mut self, state: i32) {
+        self.scope_index = frame::encode_unwind_state(state).unwrap();
+    }
+    fn call_action(&mut self, action: Action, _root: u64) {
+        assert_ne!(self.scope_index, 0, "state must be recorded before the action");
+        self.seen.push((action, frame::decode_unwind_state(self.scope_index).unwrap().unwrap()));
+        if self.interrupt {
+            self.interrupt = false;
+            std::panic::panic_any("simulated nonlocal SEH unwind");
+        }
+    }
+}
+
+fn collide_and_resume<T: Tables>(mut e: Collision, t: &T, f: &Frame, expected: &[(Action, i32)]) {
+    let left = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        frame::unwind(&mut e, t, f, Target::PassThrough).unwrap();
+    }));
+    assert!(left.is_err());
+    assert_eq!(e.seen, expected[..1]);
+    assert!(e.mem.consumed.is_empty(), "the first unwind did not finish");
+    e.collided = true;
+    frame::unwind(&mut e, t, f, Target::PassThrough).unwrap();
+    assert_eq!(e.seen, expected, "only actions after the colliding action run");
+    assert_eq!(e.mem.consumed, [f.establisher]);
+}
+
+#[test]
+fn collided_fh3_action_records_state_before_resuming() {
+    let mut m = Mock::new();
+    fh3(&mut m);
+    // Two real actions: 2 -> 1 (no action) -> 0 -> -1.
+    m.put32(0x4100 + 2 * 8 + 4, 0x1820);
+    let fi = FuncInfo::read(&m, m.img(), 0x4000).unwrap();
+    // Also prove that collision progress takes precedence over a catch record.
+    m.records.borrow_mut().push((EF, 2));
+    let f = Frame { pc: BASE + 0x1025, establisher: EF, function_start: BASE + 0x1000 };
+    let e = Collision { mem: m, scope_index: 0, collided: false, interrupt: true, seen: Vec::new() };
+    collide_and_resume(e, &fi, &f, &[(Action::Funclet(BASE + 0x1820), 1), (Action::Funclet(BASE + 0x1800), -1)]);
+}
+
+#[test]
+fn collided_fh4_final_action_records_minus_one_before_resuming() {
+    let mut m = Mock::new();
+    let fi = fh4(&mut m, 0x18 | 0x20, 0x02).unwrap();
+    let f = Frame { pc: BASE + 0x1015, establisher: EF, function_start: BASE + 0x1000 };
+    let e = Collision { mem: m, scope_index: 0, collided: false, interrupt: true, seen: Vec::new() };
+    collide_and_resume(e, &fi, &f, &[(Action::DtorObject(BASE + 0x1800, 0x20), -1)]);
+}
+
+#[test]
+fn collided_unwind_state_encoding_bounds() {
+    assert_eq!(frame::decode_unwind_state(0), Ok(None));
+    assert_eq!(frame::encode_unwind_state(-1), Ok(1));
+    for state in [-1, 0, 1, MAX_ENTRIES as i32 - 1] {
+        assert_eq!(frame::decode_unwind_state(frame::encode_unwind_state(state).unwrap()), Ok(Some(state)));
+    }
+    assert!(frame::encode_unwind_state(-2).is_err());
+    assert!(frame::encode_unwind_state(MAX_ENTRIES as i32).is_err());
+    assert!(frame::decode_unwind_state(MAX_ENTRIES + 2).is_err());
+    assert!(frame::decode_unwind_state(u32::MAX).is_err());
 }

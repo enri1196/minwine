@@ -82,8 +82,29 @@ pub trait Env: Mem {
     fn record_state(&self, frame: u64) -> Option<i32>;
     /// Drop the unwound catch records whose target is `frame`.
     fn consume_records(&mut self, frame: u64);
+    /// State saved by the interrupted handler, only on a collided unwind.
+    fn collided_state(&self) -> Option<i32>;
+    /// Save the next state before calling an action that may not return.
+    fn save_unwind_state(&mut self, state: i32);
     /// Call an unwind action (through the guarded caller, D168).
     fn call_action(&mut self, action: Action, root_frame: u64);
+}
+
+/// Encode a next state in DISPATCHER_CONTEXT.ScopeIndex (D208).
+/// Zero is reserved for a handler that has not started an action.
+pub fn encode_unwind_state(state: i32) -> Result<u32> {
+    if !(-1..super::MAX_ENTRIES as i32).contains(&state) {
+        return Err(super::Error::Table("collided unwind state"));
+    }
+    Ok((state + 2) as u32)
+}
+
+/// Decode the interrupted handler's ScopeIndex, including terminal -1.
+pub fn decode_unwind_state(index: u32) -> Result<Option<i32>> {
+    if index > super::MAX_ENTRIES + 1 {
+        return Err(super::Error::Table("collided unwind state"));
+    }
+    Ok(if index == 0 { None } else { Some(index as i32 - 2) })
 }
 
 /// The frame's kind and root frame; `None` for a cleanup funclet.
@@ -162,7 +183,10 @@ pub fn search<T: Tables, E: Env + ?Sized>(env: &E, t: &T, f: &Frame, e: &Excepti
 /// down to the target, then drop the frame's unwound catch records.
 pub fn unwind<T: Tables, E: Env + ?Sized>(env: &mut E, t: &T, f: &Frame, target: Target) -> Result<()> {
     let Some((kind, root_frame)) = root(env, t, f)? else { return Ok(()) };
-    let mut s = state(env, t, f)?;
+    let mut s = match env.collided_state() {
+        Some(s) => s,
+        None => state(env, t, f)?,
+    };
     let stop = match target {
         Target::State(s) => s,
         Target::Ip(pc) => t.state_from_ip(env, pc)?,
@@ -177,6 +201,7 @@ pub fn unwind<T: Tables, E: Env + ?Sized>(env: &mut E, t: &T, f: &Frame, target:
         let (to, action) = t.unwind_entry(env, s)?;
         s = to;
         if action != Action::None {
+            env.save_unwind_state(s);
             env.call_action(action, root_frame);
         }
     }

@@ -1,0 +1,10 @@
+# D208 / D169: base streambuf guarantees [streambuf.cons],
+# [streambuf.get.area], [streambuf.put.area], [streambuf.virt.get],
+# [streambuf.virt.buffer], [streambuf.pub.get]; real cin input
+# [narrow.stream.objects], [istream.formatted.arithmetic].
+# _Gninc/_Pninc/_Init are D169 ABI extensions, not standard members.
+# Self-check only; no Windows observation or Wine golden is claimed.
+exe = msvcp140_untested.exe
+since = M8
+oracle = no
+stdin = stdin.txt

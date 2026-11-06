@@ -1,0 +1,7 @@
+# D104/D210/D49: independent detach observer checks bytes and callback sequence.
+# Abort mode checks SIGABRT and cleared-reportfault effects; not native default-abort evidence.
+exe = crt_closure_exit.exe
+args = quick_exit
+files = crt_closure_watch.dll
+since = M8
+oracle = no

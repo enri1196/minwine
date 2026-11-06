@@ -1,0 +1,5 @@
+# D210/D49: native LEADALL runs 42215027991 (108fac4), 42221195630 (b6454f8).
+# Windows Server 2025 build 26100; lead query only, no conversion claims.
+exe = k32_classification_dbcs_windows.exe
+since = M8
+oracle = no

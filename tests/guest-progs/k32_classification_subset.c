@@ -23,7 +23,8 @@ void entry(void) {
     expect("no output on error",same_buffer[0]=='A');
     // Microsoft documents ANY negative count; Wine 11.21 faults at -2.
     expect("negative -2",GetStringTypeW(1,L"A",-2,types) && types[0]==0x381 && types[1]==0x220 && types[2]==0xeeee);
-    const UINT pages[]={932,936,949,950,1361,1200,0xffffffff};
+    // D210: installed DBCS pages and 1200 are checked in the Windows case.
+    const UINT pages[]={0xffffffff};
     const BYTE bytes[]={0,0x7f,0x80,0x81,0x9f,0xa0,0xff};
     for (unsigned p=0;p<sizeof pages/sizeof pages[0];p++) for (unsigned b=0;b<sizeof bytes;b++) {
         SetLastError(0); expect("unsupported page",!IsDBCSLeadByteEx(pages[p],bytes[b]) && GetLastError()==87);

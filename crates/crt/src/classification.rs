@@ -27,6 +27,19 @@ pub fn single_byte_page(cp: u32) -> bool {
     matches!(cp, 0 | 1 | 2 | 3 | 437 | 1252 | 65001 | 20127)
 }
 
+/// Lead-byte query only (D210), from Windows runs 42215027991/42221195630.
+/// `None` preserves the wrapper's invalid-page error. This does not extend
+/// the independently selected multibyte conversion code pages.
+pub fn dbcs_lead_byte(cp: u32, byte: u8) -> Option<bool> {
+    Some(match cp {
+        932 => matches!(byte, 0x81..=0x9f | 0xe0..=0xfc),
+        936 | 949 | 950 => matches!(byte, 0x81..=0xfe),
+        1361 => matches!(byte, 0x84..=0xd3 | 0xd8..=0xde | 0xe0..=0xf9),
+        _ if single_byte_page(cp) => false,
+        _ => return None,
+    })
+}
+
 /// None means outside the declared table, not an unclassified character.
 pub fn ctype1(unit: u16) -> Option<u16> {
     let i = data::CTYPE1.partition_point(|&(_, last, _)| last < unit);
@@ -53,6 +66,50 @@ pub fn map_case(unit: u16, upper: bool) -> Option<u16> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn observed_dbcs_boundaries() {
+        // Each range's endpoints and their immediate outside neighbors.
+        // Windows Server 2025 build 26100, LEADALL, run 42215027991 (D210).
+        for (cp, ranges, count) in [
+            (932, &[(0x81u8, 0x9fu8), (0xe0, 0xfc)][..], 60),
+            (936, &[(0x81, 0xfe)][..], 126),
+            (949, &[(0x81, 0xfe)][..], 126),
+            (950, &[(0x81, 0xfe)][..], 126),
+            (1361, &[(0x84, 0xd3), (0xd8, 0xde), (0xe0, 0xf9)][..], 113),
+        ] {
+            for &(first, last) in ranges {
+                for (byte, want) in [(first - 1, false), (first, true), (last, true), (last + 1, false)] {
+                    assert_eq!(dbcs_lead_byte(cp, byte), Some(want), "cp={cp} byte={byte:02x}");
+                }
+            }
+            let mut leads = 0;
+            for byte in 0..=u8::MAX {
+                let want = ranges.iter().any(|&(first, last)| (first..=last).contains(&byte));
+                assert_eq!(dbcs_lead_byte(cp, byte), Some(want), "cp={cp} byte={byte:02x}");
+                leads += usize::from(want);
+            }
+            assert_eq!(leads, count);
+        }
+    }
+
+    #[test]
+    fn lead_query_other_pages() {
+        for cp in [0, 1, 2, 3, 437, 1252, 20127, 65001] {
+            for byte in 0..=u8::MAX {
+                assert_eq!(dbcs_lead_byte(cp, byte), Some(false));
+            }
+        }
+        // D210: 1200 is not a lead-byte page; Windows reports error 87 (run 42215027991).
+        for byte in 0..=u8::MAX {
+            assert_eq!(dbcs_lead_byte(1200, byte), None);
+        }
+        for cp in [4, 99999, u32::MAX] {
+            for byte in 0..=u8::MAX {
+                assert_eq!(dbcs_lead_byte(cp, byte), None);
+            }
+        }
+    }
 
     #[test]
     fn observed_run_boundaries_and_samples() {

@@ -9,12 +9,12 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | DLL | total | tested | implemented | partial | stub | missing | unplanned | % tested |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | api-ms-win-core-* | 1671 | 415 | 101 | 86 | 4 | 1065 | 0 | 24.8% |
-| api-ms-win-crt-* | 2383 | 165 | 147 | 452 | 1 | 1618 | 0 | 6.9% |
+| api-ms-win-crt-* | 2383 | 186 | 126 | 452 | 1 | 1618 | 0 | 7.8% |
 | kernel32.dll | 1669 | 443 | 116 | 78 | 4 | 1028 | 0 | 26.5% |
 | ntdll.dll | 2522 | 367 | 28 | 78 | 0 | 2049 | 0 | 14.6% |
-| ucrtbase.dll | 2387 | 165 | 147 | 452 | 1 | 1622 | 0 | 6.9% |
+| ucrtbase.dll | 2387 | 186 | 126 | 452 | 1 | 1622 | 0 | 7.8% |
 | vcruntime140.dll | 71 | 12 | 1 | 4 | 0 | 54 | 0 | 16.9% |
-| **total** | 10703 | 1567 | 540 | 1150 | 10 | 7436 | 0 | 14.6% |
+| **total** | 10703 | 1609 | 498 | 1150 | 10 | 7436 | 0 | 15.0% |
 
 ### Core tier by target milestone
 
@@ -28,11 +28,11 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | M5 | 0 | 0 | 0 | 0 | 0 | 0 |
 | M6 | 396 | 376 | 0 | 20 | 0 | 0 |
 | M7 | 151 | 68 | 35 | 48 | 0 | 0 |
-| M8 | 1678 | 356 | 293 | 1027 | 2 | 0 |
+| M8 | 1678 | 396 | 253 | 1027 | 2 | 0 |
 | M9 | 290 | 0 | 0 | 0 | 4 | 286 |
 | M10 | 0 | 0 | 0 | 0 | 0 | 0 |
 | M11 | 22 | 0 | 0 | 0 | 0 | 22 |
-| later | 6187 | 0 | 2 | 0 | 0 | 6185 |
+| later | 6187 | 2 | 0 | 0 | 0 | 6185 |
 | wontfix | 955 | 2 | 8 | 2 | 0 | 943 |
 
 ## Later tier

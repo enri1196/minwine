@@ -723,3 +723,22 @@ Moving any of these into M8b is a plan decision, so none is implemented here.
 - CRT 140 tests, guest builds/binary/unsafe, five conformance cases x3, API checks/fmt and non-math CI pass.
 - API remains partial; generated STATUS unchanged. Existing Windows guest clippy RaiseException failure: 101.
 - Full math CI not rerun (historical analytic-complex timeout); logs: target/m8b/task18/ctype/.
+
+## Task 14 closeout — 2026-11-06 (D208, PROGRESS)
+
+- Collided unwind actions save the next state in existing dispatcher ScopeIndex; three host tests, no ABI/frame-layout change.
+- New msvcp140_untested self-check directly covers all twelve previously uncalled streambuf exports.
+- Standard guarantees and the three D169 Microsoft extension checks are labelled separately; no Windows observations claimed.
+- Real cin input is tested with the existing double extractor; exact cin >> int remains open because its overload is absent.
+- I/O catches await the user's design; Lockit/codecvt/RTTI await pinned-header download approval; nonstandard Fiopen prot stays deferred.
+- Windows-only D165/D168/D169 observations remain open. Task 14 stays PROGRESS; IMPLEMENTED stays 7.
+
+## Tasks 18/19 closure coverage — 2026-11-06 (D210)
+- Verified both native LEADALL sweeps: 932=60, 936/949/950=126 each, 1361=113; no outside-range leads.
+- Implemented only those lead queries; page 1200 uses the explicit no-error default; conversions stay partial.
+- Added host boundary/all-byte checks and native-source oracle=no DBCS case; common goldens unchanged.
+- Added CRT cleanup/FLS/invalid-handler/wide-env/descriptors/wildcards/floating integration tests.
+- Revalidated D181-D183 aligned/env/stream-limit/scanf/secure-positional tests; 21 covered exports promoted.
+- STOP: thread-module loader lifetime and reproduced malloc new-handler/_putenv OS-sync/msvcrt wildcard gaps.
+- Native/partial extensions and dedicated floating oracle golden remain open in D210; both tasks stay PROGRESS.
+- CRT 145, 25 cases x3 and non-math CI pass; STATUS regenerated/changed; logs target/m8b/closure/; all uncommitted.

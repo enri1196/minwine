@@ -986,31 +986,31 @@ ucrtbase.dll __acrt_iob_func                          tested   tests=conformance
 ucrtbase.dll __doserrno                               implemented
 ucrtbase.dll __p___argc                               tested   tests=conformance:crt_hello,conformance:crt_selfcheck,conformance:crt_strings
 ucrtbase.dll __p___argv                               tested   tests=conformance:crt_hello,conformance:crt_selfcheck,conformance:crt_strings
-ucrtbase.dll __p___wargv                              implemented
+ucrtbase.dll __p___wargv                              tested tests=conformance:crt_closure_argv # D210: direct contract coverage
 ucrtbase.dll __p__commode                             tested   tests=conformance:crt_hello,conformance:crt_selfcheck,conformance:crt_strings
 ucrtbase.dll __p__environ                             tested   tests=conformance:crt_hello,conformance:crt_selfcheck,conformance:crt_strings
 ucrtbase.dll __p__fmode                               tested   tests=conformance:crt_hello,conformance:crt_selfcheck,conformance:crt_strings
-ucrtbase.dll __p__wenviron                            implemented
+ucrtbase.dll __p__wenviron                            tested tests=conformance:crt_closure # D210: direct contract coverage
 ucrtbase.dll __setusermatherr                         tested   tests=conformance:crt_hello,conformance:crt_selfcheck,conformance:crt_strings,conformance:math_exact
 ucrtbase.dll __stdio_common_vfprintf                  partial  tests=conformance:crt_hello,conformance:crt_selfcheck,conformance:crt_strings,crt::printf::tests,crt::float::tests   # no positional parameters (the _p variants); width of converted %ls/%hs strings counts output units
 ucrtbase.dll __stdio_common_vfwprintf                 partial   # as __stdio_common_vfprintf; output converted in the C locale only
-ucrtbase.dll __stdio_common_vsprintf                  partial  tests=conformance:crt_hello,conformance:crt_selfcheck,crt::printf::tests,crt::float::tests   # no positional parameters; LEGACY_VSPRINTF_NULL_TERMINATION follows the documented _vsnprintf rules
+ucrtbase.dll __stdio_common_vsprintf                  partial  tests=conformance:crt_closure,conformance:crt_hello,conformance:crt_selfcheck,crt::printf::tests,crt::float::tests   # no positional parameters; LEGACY_VSPRINTF_NULL_TERMINATION follows the documented _vsnprintf rules
 ucrtbase.dll __stdio_common_vswprintf                 partial   # as __stdio_common_vsprintf
 ucrtbase.dll _atoi64                                  implemented
-ucrtbase.dll _c_exit                                  implemented
+ucrtbase.dll _c_exit                                  tested tests=conformance:crt_closure_c_exit # D210: direct contract coverage
 ucrtbase.dll _calloc_base                             implemented
-ucrtbase.dll _cexit                                   implemented
-ucrtbase.dll _close                                   implemented
-ucrtbase.dll _commit                                  implemented
+ucrtbase.dll _cexit                                   tested tests=conformance:crt_closure_cexit # D210: direct contract coverage
+ucrtbase.dll _close                                   tested tests=conformance:crt_closure # D210: direct contract coverage
+ucrtbase.dll _commit                                  tested tests=conformance:crt_closure # D210: direct contract coverage
 ucrtbase.dll _configthreadlocale                      partial  tests=conformance:crt_hello,conformance:crt_locale_time,conformance:crt_locale_time_windows   # D177: enable/disable/query and private snapshots; undocumented global/new modes unsupported
-ucrtbase.dll _configure_narrow_argv                   partial  tests=conformance:crt_hello,conformance:crt_selfcheck,conformance:crt_strings,crt::argv::tests   # wildcard expansion (D104) has no test yet
-ucrtbase.dll _configure_wide_argv                     partial   # wildcard expansion (D104) has no test yet
-ucrtbase.dll _crt_at_quick_exit                       implemented
+ucrtbase.dll _configure_narrow_argv                   partial  tests=conformance:crt_hello,conformance:crt_selfcheck,conformance:crt_strings,conformance:crt_closure_argv,crt::argv::tests   # D210: narrow wildcard expansion tested; broader subset remains partial
+ucrtbase.dll _configure_wide_argv                     partial tests=conformance:crt_closure_argv # D210: wide wildcard expansion tested; broader subset remains partial
+ucrtbase.dll _crt_at_quick_exit                       tested tests=conformance:crt_closure_quick_exit # D210: direct contract coverage
 ucrtbase.dll _crt_atexit                              tested   tests=conformance:crt_hello,conformance:crt_selfcheck,conformance:crt_strings
 ucrtbase.dll _errno                                   tested   tests=conformance:crt_strings
-ucrtbase.dll _execute_onexit_table                    implemented
-ucrtbase.dll _Exit                                    implemented
-ucrtbase.dll _exit                                    implemented
+ucrtbase.dll _execute_onexit_table                    tested tests=conformance:crt_closure_tables # D210: direct contract coverage
+ucrtbase.dll _Exit                                    tested tests=conformance:crt_closure__Exit # D210: direct contract coverage
+ucrtbase.dll _exit                                    tested tests=conformance:crt_closure__exit # D210: direct contract coverage
 ucrtbase.dll _fcloseall                               implemented
 ucrtbase.dll _fdopen                                  partial   # as fopen
 ucrtbase.dll _fgetc_nolock                            implemented
@@ -1025,38 +1025,38 @@ ucrtbase.dll _get_errno                               implemented
 ucrtbase.dll _get_fmode                               implemented
 ucrtbase.dll _get_heap_handle                         implemented
 ucrtbase.dll _get_initial_narrow_environment          implemented
-ucrtbase.dll _get_initial_wide_environment            implemented
+ucrtbase.dll _get_initial_wide_environment            implemented tests=conformance:crt_closure # D210: initial getter only; D181 post-mutation snapshot gap remains
 ucrtbase.dll _get_invalid_parameter_handler           implemented
 ucrtbase.dll _get_osfhandle                           implemented
 ucrtbase.dll _get_printf_count_output                 implemented
-ucrtbase.dll _get_thread_local_invalid_parameter_handler implemented
+ucrtbase.dll _get_thread_local_invalid_parameter_handler tested tests=conformance:crt_closure # D210: direct contract coverage
 ucrtbase.dll _i64toa                                  implemented
 ucrtbase.dll _initialize_narrow_environment           tested   tests=conformance:crt_hello,conformance:crt_selfcheck,conformance:crt_strings
-ucrtbase.dll _initialize_onexit_table                 implemented
-ucrtbase.dll _initialize_wide_environment             implemented
+ucrtbase.dll _initialize_onexit_table                 tested tests=conformance:crt_closure_tables # D210: direct contract coverage
+ucrtbase.dll _initialize_wide_environment             tested tests=conformance:crt_closure # D210: direct contract coverage
 ucrtbase.dll _initterm                                tested   tests=conformance:crt_hello,conformance:crt_selfcheck,conformance:crt_strings
 ucrtbase.dll _initterm_e                              tested   tests=conformance:crt_hello,conformance:crt_selfcheck,conformance:crt_strings
-ucrtbase.dll _invalid_parameter_noinfo                implemented
+ucrtbase.dll _invalid_parameter_noinfo                tested tests=conformance:crt_closure # D210: direct contract coverage
 ucrtbase.dll _invalid_parameter_noinfo_noreturn       implemented
 ucrtbase.dll _invoke_watson                           implemented
-ucrtbase.dll _isatty                                  implemented
+ucrtbase.dll _isatty                                  implemented tests=conformance:crt_closure # D210: regular-file/standard-handle/bad-fd checks; positive character-device branch not exercised
 ucrtbase.dll _isctype                                 implemented
 ucrtbase.dll _itoa                                    tested   tests=conformance:crt_strings
 ucrtbase.dll _lock_file                               implemented
 ucrtbase.dll _lseek                                   implemented
-ucrtbase.dll _lseeki64                                implemented
+ucrtbase.dll _lseeki64                                tested tests=conformance:crt_closure # D210: direct contract coverage
 ucrtbase.dll _ltoa                                    implemented
 ucrtbase.dll _malloc_base                             implemented
 ucrtbase.dll _msize                                   implemented
 ucrtbase.dll _open_osfhandle                          implemented
 ucrtbase.dll _query_app_type                          implemented
 ucrtbase.dll _query_new_mode                          implemented
-ucrtbase.dll _read                                    implemented
+ucrtbase.dll _read                                    tested tests=conformance:crt_closure # D210: direct contract coverage
 ucrtbase.dll _realloc_base                            implemented
-ucrtbase.dll _register_onexit_function                implemented
+ucrtbase.dll _register_onexit_function                tested tests=conformance:crt_closure_tables # D210: direct contract coverage
 ucrtbase.dll _register_thread_local_exe_atexit_callback implemented
 ucrtbase.dll _seh_filter_exe                          implemented
-ucrtbase.dll _set_abort_behavior                      implemented
+ucrtbase.dll _set_abort_behavior                      tested tests=conformance:crt_closure_abort # D210: direct contract coverage
 ucrtbase.dll _set_app_type                            tested   tests=conformance:crt_hello,conformance:crt_selfcheck,conformance:crt_strings
 ucrtbase.dll _set_doserrno                            implemented
 ucrtbase.dll _set_errno                               implemented
@@ -1064,7 +1064,7 @@ ucrtbase.dll _set_fmode                               implemented
 ucrtbase.dll _set_invalid_parameter_handler           tested   tests=conformance:crt_hello,conformance:crt_selfcheck,conformance:crt_strings
 ucrtbase.dll _set_new_mode                            tested   tests=conformance:crt_hello,conformance:crt_selfcheck,conformance:crt_strings
 ucrtbase.dll _set_printf_count_output                 implemented
-ucrtbase.dll _set_thread_local_invalid_parameter_handler implemented
+ucrtbase.dll _set_thread_local_invalid_parameter_handler tested tests=conformance:crt_closure # D210: direct contract coverage
 ucrtbase.dll _setmode                                 partial   # no _O_U8TEXT/_O_U16TEXT/_O_WTEXT (EINVAL, D105)
 ucrtbase.dll _strdup                                  tested   tests=conformance:crt_strings
 ucrtbase.dll _stricmp                                 tested   tests=conformance:crt_strings
@@ -1083,10 +1083,10 @@ ucrtbase.dll _wcstoi64                                implemented
 ucrtbase.dll _wcstoui64                               implemented
 ucrtbase.dll _wfopen                                  partial   # no ccs= encodings (D105)
 ucrtbase.dll _wgetenv                                 implemented
-ucrtbase.dll _write                                   implemented
+ucrtbase.dll _write                                   tested tests=conformance:crt_closure # D210: direct contract coverage
 ucrtbase.dll _wtof                                    implemented
 ucrtbase.dll _wtoi                                    implemented
-ucrtbase.dll abort                                    implemented
+ucrtbase.dll abort                                    implemented tests=conformance:crt_closure_abort,conformance:crt_wassert # D210: SIGABRT and cleared-reportfault effects; native default-reportfault observation open
 ucrtbase.dll atof                                     tested   tests=conformance:crt_strings,crt::strto::tests
 ucrtbase.dll atoi                                     tested   tests=conformance:crt_strings,crt::strto::tests
 ucrtbase.dll atol                                     implemented
@@ -1147,7 +1147,7 @@ ucrtbase.dll perror                                   implemented
 ucrtbase.dll putc                                     implemented
 ucrtbase.dll putchar                                  tested   tests=conformance:crt_strings
 ucrtbase.dll puts                                     tested   tests=conformance:crt_hello
-ucrtbase.dll quick_exit                               implemented
+ucrtbase.dll quick_exit                               tested tests=conformance:crt_closure_quick_exit # D210: direct contract coverage
 ucrtbase.dll raise                                    implemented
 ucrtbase.dll realloc                                  implemented
 ucrtbase.dll rewind                                   implemented
@@ -1853,7 +1853,7 @@ msvcp140.dll ??1?$basic_istream@DU?$char_traits@D@std@@@std@@UEAA@XZ tested   te
 msvcp140.dll ??1?$basic_ostream@DU?$char_traits@D@std@@@std@@UEAA@XZ tested   tests=conformance:msvcp140_abi   # this is the virtual base as the class lays it out; finds the object through the vtordisp/vbptr
 msvcp140.dll ??1?$basic_streambuf@DU?$char_traits@D@std@@@std@@UEAA@XZ tested   tests=conformance:msvcp140_abi
 msvcp140.dll ??1_Lockit@std@@QEAA@XZ                      partial  tests=conformance:msvcp140_abi   # eight recursive locks; a kind above 7 fails fast with STATUS_NOT_IMPLEMENTED (D169)
-msvcp140.dll ??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAN@Z partial  tests=conformance:msvcp140_abi,crt::iostream::tests   # classic num_get: a C floating constant (decimal or hex), zero and failbit when the field does not convert; out of range is strtod's value with failbit (open, D169); a C++ exception from a stream buffer is not caught here (badbit is not set; D169)
+msvcp140.dll ??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAN@Z partial  tests=conformance:msvcp140_abi,conformance:msvcp140_untested,crt::iostream::tests   # classic num_get: a C floating constant (decimal or hex), zero and failbit when the field does not convert; out of range is strtod's value with failbit (open, D169); a C++ exception from a stream buffer is not caught here (badbit is not set; D169)
 msvcp140.dll ??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@_J@Z partial  tests=conformance:msvcp140_abi,crt::iostream::tests   # classic num_put ([facet.num.put.virtuals]); a C++ exception from a stream buffer is not caught here (badbit is not set; D169)
 msvcp140.dll ??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@_K@Z partial  tests=conformance:msvcp140_abi,crt::iostream::tests   # classic num_put ([facet.num.put.virtuals]); a C++ exception from a stream buffer is not caught here (badbit is not set; D169)
 msvcp140.dll ??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@_N@Z partial  tests=conformance:msvcp140_abi,crt::iostream::tests   # classic num_put ([facet.num.put.virtuals]); a C++ exception from a stream buffer is not caught here (badbit is not set; D169)
@@ -1868,14 +1868,14 @@ msvcp140.dll _Cnd_do_broadcast_at_thread_exit             tested   tests=conform
 msvcp140.dll ?_Fiopen@std@@YAPEAU_iobuf@@PEBDHH@Z         partial  tests=conformance:msvcp140_abi   # [filebuf.members] modes, ate, _Nocreate, _Noreplace through ucrtbase fopen; a prot other than _SH_DENYNO fails fast (no _fsopen, D169)
 msvcp140.dll ?_Getcat@?$codecvt@DDU_Mbstatet@@@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z tested   tests=conformance:msvcp140_abi
 msvcp140.dll ?_Getgloballocale@locale@std@@CAPEAV_Locimp@12@XZ tested   tests=conformance:msvcp140_abi
-msvcp140.dll ?_Gninc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAPEADXZ implemented   # the header's base behaviour; not called directly by a test
+msvcp140.dll ?_Gninc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAPEADXZ tested   tests=conformance:msvcp140_untested   # D208: standard base guarantees; internal helpers checked as D169 ABI extensions
 msvcp140.dll ?_Id_cnt@id@locale@std@@0HA                  tested   tests=conformance:msvcp140_abi
-msvcp140.dll ?_Init@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAXXZ implemented   # the header's base behaviour; not called directly by a test
+msvcp140.dll ?_Init@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAXXZ tested   tests=conformance:msvcp140_untested   # D208: standard base guarantees; internal helpers checked as D169 ABI extensions
 msvcp140.dll ?_Lock@?$basic_streambuf@DU?$char_traits@D@std@@@std@@UEAAXXZ tested   tests=conformance:msvcp140_abi
 msvcp140.dll _Mtx_lock                                    tested   tests=conformance:msvcp140_abi
 msvcp140.dll _Mtx_unlock                                  tested   tests=conformance:msvcp140_abi
 msvcp140.dll ?_Osfx@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAXXZ tested   tests=conformance:msvcp140_abi
-msvcp140.dll ?_Pninc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAPEADXZ implemented   # the header's base behaviour; not called directly by a test
+msvcp140.dll ?_Pninc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAPEADXZ tested   tests=conformance:msvcp140_untested   # D208: standard base guarantees; internal helpers checked as D169 ABI extensions
 msvcp140.dll ?_Raise_handler@std@@3P6AXAEBVexception@stdext@@@ZEA tested   tests=conformance:msvcp140_abi
 msvcp140.dll ?_Syserror_map@std@@YAPEBDH@Z                partial  tests=conformance:msvcp140_abi,crt::syserr::tests   # the errc enumerator's name with spaces, else "unknown error"; Microsoft's texts not observed (D169)
 msvcp140.dll _Thrd_id                                     tested   tests=conformance:msvcp140_abi
@@ -1889,13 +1889,13 @@ msvcp140.dll ?_Xlength_error@std@@YAXPEBD@Z               tested   tests=conform
 msvcp140.dll ?_Xout_of_range@std@@YAXPEBD@Z               tested   tests=conformance:msvcp140_abi
 msvcp140.dll ?always_noconv@codecvt_base@std@@QEBA_NXZ    tested   tests=conformance:msvcp140_abi
 msvcp140.dll ?cerr@std@@3V?$basic_ostream@DU?$char_traits@D@std@@@1@A partial  tests=conformance:msvcp140_abi   # over ucrtbase stdout/stderr with no buffer of its own (synchronized with stdio, D169); cerr unitbuf and tied to cout
-msvcp140.dll ?cin@std@@3V?$basic_istream@DU?$char_traits@D@std@@@1@A partial  tests=conformance:msvcp140_abi   # over ucrtbase stdin with no buffer of its own; tied to cout; reading from cin itself is not tested
+msvcp140.dll ?cin@std@@3V?$basic_istream@DU?$char_traits@D@std@@@1@A partial  tests=conformance:msvcp140_abi,conformance:msvcp140_untested   # over ucrtbase stdin with no buffer of its own; tied to cout; reading from cin itself is not tested
 msvcp140.dll ?classic@locale@std@@SAAEBV12@XZ             tested   tests=conformance:msvcp140_abi
 msvcp140.dll ?clear@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAAXH_N@Z tested   tests=conformance:msvcp140_abi   # ios_base::failure (system_error, iostream category) when exceptions() asks
 msvcp140.dll ?cout@std@@3V?$basic_ostream@DU?$char_traits@D@std@@@1@A partial  tests=conformance:msvcp140_abi   # over ucrtbase stdout/stderr with no buffer of its own (synchronized with stdio, D169); cerr unitbuf and tied to cout
-msvcp140.dll ?eback@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ implemented   # the header's base behaviour; not called directly by a test
-msvcp140.dll ?egptr@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ implemented   # the header's base behaviour; not called directly by a test
-msvcp140.dll ?epptr@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ implemented   # the header's base behaviour; not called directly by a test
+msvcp140.dll ?eback@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ tested   tests=conformance:msvcp140_untested   # D208: standard base guarantees; internal helpers checked as D169 ABI extensions
+msvcp140.dll ?egptr@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ tested   tests=conformance:msvcp140_untested   # D208: standard base guarantees; internal helpers checked as D169 ABI extensions
+msvcp140.dll ?epptr@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ tested   tests=conformance:msvcp140_untested   # D208: standard base guarantees; internal helpers checked as D169 ABI extensions
 msvcp140.dll ?fill@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAADD@Z tested   tests=conformance:msvcp140_abi
 msvcp140.dll ?fill@?$basic_ios@DU?$char_traits@D@std@@@std@@QEBADXZ tested   tests=conformance:msvcp140_abi
 msvcp140.dll ?flags@ios_base@std@@QEAAHH@Z                tested   tests=conformance:msvcp140_abi
@@ -1903,27 +1903,27 @@ msvcp140.dll ?flags@ios_base@std@@QEBAHXZ                 tested   tests=conform
 msvcp140.dll ?flush@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@XZ partial  tests=conformance:msvcp140_abi   # a C++ exception from a stream buffer is not caught here (badbit is not set; D169)
 msvcp140.dll ?getloc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEBA?AVlocale@2@XZ tested   tests=conformance:msvcp140_abi
 msvcp140.dll ?good@ios_base@std@@QEBA_NXZ                 tested   tests=conformance:msvcp140_abi
-msvcp140.dll ?gptr@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ implemented   # the header's base behaviour; not called directly by a test
+msvcp140.dll ?gptr@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ tested   tests=conformance:msvcp140_untested   # D208: standard base guarantees; internal helpers checked as D169 ABI extensions
 msvcp140.dll ?id@?$codecvt@DDU_Mbstatet@@@std@@2V0locale@2@A tested   tests=conformance:msvcp140_abi
 msvcp140.dll ?imbue@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAA?AVlocale@2@AEBV32@@Z tested   tests=conformance:msvcp140_abi   # ios_base::imbue, then the buffer's pubimbue
 msvcp140.dll ?imbue@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAAXAEBVlocale@2@@Z tested   tests=conformance:msvcp140_abi
 msvcp140.dll ?in@?$codecvt@DDU_Mbstatet@@@std@@QEBAHAEAU_Mbstatet@@PEBD1AEAPEBDPEAD3AEAPEAD@Z tested   tests=conformance:msvcp140_abi
 msvcp140.dll ?out@?$codecvt@DDU_Mbstatet@@@std@@QEBAHAEAU_Mbstatet@@PEBD1AEAPEBDPEAD3AEAPEAD@Z tested   tests=conformance:msvcp140_abi
-msvcp140.dll ?pbase@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ implemented   # the header's base behaviour; not called directly by a test
-msvcp140.dll ?pptr@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ implemented   # the header's base behaviour; not called directly by a test
+msvcp140.dll ?pbase@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ tested   tests=conformance:msvcp140_untested   # D208: standard base guarantees; internal helpers checked as D169 ABI extensions
+msvcp140.dll ?pptr@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ tested   tests=conformance:msvcp140_untested   # D208: standard base guarantees; internal helpers checked as D169 ABI extensions
 msvcp140.dll ?precision@ios_base@std@@QEAA_J_J@Z          tested   tests=conformance:msvcp140_abi
 msvcp140.dll ?precision@ios_base@std@@QEBA_JXZ            tested   tests=conformance:msvcp140_abi
 msvcp140.dll ?put@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@D@Z partial  tests=conformance:msvcp140_abi   # a C++ exception from a stream buffer is not caught here (badbit is not set; D169)
 msvcp140.dll ?rdbuf@?$basic_ios@DU?$char_traits@D@std@@@std@@QEBAPEAV?$basic_streambuf@DU?$char_traits@D@std@@@2@XZ tested   tests=conformance:msvcp140_abi
 msvcp140.dll ?read@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@PEAD_J@Z partial  tests=conformance:msvcp140_abi   # a C++ exception from a stream buffer is not caught here (badbit is not set; D169)
-msvcp140.dll ?sbumpc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAAHXZ implemented   # the header's base behaviour; not called directly by a test
+msvcp140.dll ?sbumpc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAAHXZ tested   tests=conformance:msvcp140_untested   # D208: standard base guarantees; internal helpers checked as D169 ABI extensions
 msvcp140.dll ?seekg@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@_JH@Z partial  tests=conformance:msvcp140_abi   # a C++ exception from a stream buffer is not caught here (badbit is not set; D169)
-msvcp140.dll ?setbuf@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAAPEAV12@PEAD_J@Z implemented   # the header's base behaviour; not called directly by a test
+msvcp140.dll ?setbuf@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAAPEAV12@PEAD_J@Z tested   tests=conformance:msvcp140_untested   # D208: standard base guarantees; internal helpers checked as D169 ABI extensions
 msvcp140.dll ?setf@ios_base@std@@QEAAHHH@Z                tested   tests=conformance:msvcp140_abi
 msvcp140.dll ?setstate@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAAXH_N@Z tested   tests=conformance:msvcp140_abi   # ios_base::failure (system_error, iostream category) when exceptions() asks
 msvcp140.dll ?setw@std@@YA?AU?$_Smanip@_J@1@_J@Z          tested   tests=conformance:msvcp140_abi
 msvcp140.dll ?sgetc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAAHXZ tested   tests=conformance:msvcp140_abi
-msvcp140.dll ?showmanyc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA_JXZ implemented   # the header's base behaviour; not called directly by a test
+msvcp140.dll ?showmanyc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA_JXZ tested   tests=conformance:msvcp140_untested   # D208: standard base guarantees; internal helpers checked as D169 ABI extensions
 msvcp140.dll ?sputc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAAHD@Z tested   tests=conformance:msvcp140_abi
 msvcp140.dll ?sputn@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAA_JPEBD_J@Z tested   tests=conformance:msvcp140_abi
 msvcp140.dll ?sync@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAAHXZ tested   tests=conformance:msvcp140_abi
@@ -1949,7 +1949,7 @@ kernelbase.dll UnmapViewOfFile partial tests=conformance:k32_file_mapping,confor
 kernelbase.dll FlushViewOfFile partial tests=conformance:k32_file_mapping,conformance:k32_file_mapping_windows # D173 observed subset; conversion/modifier/reporting differences recorded
 
 # M8b Task 18 retained subsets (D177); partial is deliberate.
-kernelbase.dll IsDBCSLeadByteEx partial tests=conformance:k32_classification,conformance:k32_classification_subset # D177: only ACP/thread ACP, 1252, UTF8 and ASCII; no DBCS pages
+kernelbase.dll IsDBCSLeadByteEx partial tests=conformance:k32_classification,conformance:k32_classification_subset,conformance:k32_classification_dbcs_windows,crt::classification::tests # D210: observed lead bytes 932/936/949/950/1361; other installed pages unsupported; no DBCS conversion
 kernelbase.dll GetStringTypeW partial tests=conformance:k32_classification,conformance:k32_classification_subset,conformance:k32_classification_ctype_windows,crt::classification # D206: Windows BMP CTYPE2/3 run 42221195630; CTYPE1 remains bounded/unverified; multi-unit CTYPE2/3 unverified
 kernelbase.dll EnumSystemLocalesW partial tests=conformance:k32_classification_subset # D177: D114: only 00000409; no alternate sorts
 ucrtbase.dll setlocale partial tests=conformance:crt_locale_time,crt::locale # D177: D107 names/categories; fixed US conventions; other locale-dependent APIs remain partial
