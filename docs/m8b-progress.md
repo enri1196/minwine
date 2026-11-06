@@ -752,3 +752,13 @@ Moving any of these into M8b is a plan decision, so none is implemented here.
 - STOP: thread-module loader lifetime and reproduced malloc new-handler/_putenv OS-sync/msvcrt wildcard gaps.
 - Native/partial extensions and dedicated floating oracle golden remain open in D210; both tasks stay PROGRESS.
 - CRT 145, 25 cases x3 and non-math CI pass; STATUS regenerated/changed; logs target/m8b/closure/; all uncommitted.
+
+
+## Task 18 XFRM analysis — 2026-11-06 (D212, STOP)
+- Verified run 42259262682 SHA-256 and all 40 inputs/keys/required/ret against keys.tsv.
+- Actual DUCET iterator/comparator: three encodings each match 1/40; three order reversals and two equality differences.
+- STOP: native weights/tailorings cannot be derived from existing tables; no observed-input special cases.
+- Full capture is now xfrm-table's default; parser integrity/subset test added; sample superseded for keys.
+- Runtime stays identity; no CRT key/sizing test or new guest case; Task 18 stays PROGRESS.
+- CRT 147/xtask 70 tests, 18 cases x3, guest checks, API/fmt and non-math CI pass; STATUS unchanged.
+- Goldens/probes/workflows/math/scope/corpus tags preserved; logs and command exits in target/m8b/wcsxfrm/.
