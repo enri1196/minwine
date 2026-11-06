@@ -26,6 +26,22 @@ static BOOL query(const char *label,DWORD kind,const WCHAR *s,int count,WORD *ou
     DWORD error=GetLastError();text("TYPE ");text(label);value("ok",result);value("error",error);value("exception",exception);text("\n");
     return result;
 }
+/* D205: sweep every BMP code unit through one CTYPE kind, one call per unit.
+   Consecutive units with the same (ok, exception, mask) print as one RUN line. */
+static void bmp_sweep(DWORD kind,const char *label) {
+    unsigned start=0;BOOL run_ok=0;DWORD run_exc=0;WORD run_mask=0;
+    for(unsigned u=0;u<=0xffff;u++) {
+        WCHAR c=(WCHAR)u;WORD m=0;BOOL r=0;exception=0;
+        __try { r=classify(kind,&c,1,&m); } __except(capture(GetExceptionInformation())) {}
+        BOOL ok=exception?0:r;WORD mask=ok?m:0;DWORD exc=exception;
+        if(u==0) { run_ok=ok;run_exc=exc;run_mask=mask; }
+        else if(ok!=run_ok||exc!=run_exc||mask!=run_mask) {
+            text(label);text(" RUN");value("from",start);value("to",u-1);value("ok",run_ok);value("exception",run_exc);value("mask",run_mask);text("\n");
+            start=u;run_ok=ok;run_exc=exc;run_mask=mask;
+        }
+    }
+    text(label);text(" RUN");value("from",start);value("to",0xffff);value("ok",run_ok);value("exception",run_exc);value("mask",run_mask);text("\n");
+}
 static void classification(void) {
     static const WCHAR samples[]={0,9,10,32,33,36,48,65,97,0x7f,0x80,0x81,0x9f,0xa0,0xc9,0xe9,0x152,0x301,0x3a9,0x416,0x20ac,0x4e2d,0xd83d,0xde00,0xd800,0xdc00};
     WORD output[32];BOOL ok=GetStringTypeW(1,samples,sizeof samples/sizeof samples[0],output);
@@ -45,6 +61,7 @@ static void classification(void) {
                 text(label);value("u",samples[i]);value("mask",output[i]);text("\n");
             }
     }
+    bmp_sweep(2,"CTYPE2");bmp_sweep(4,"CTYPE3");
     static const UINT pages[]={0,1,2,3,1252,65001,20127,437,932,936,949,950,1361,1200,0xffffffff};
     static const BYTE bytes[]={0,0x7f,0x80,0x81,0x9f,0xa0,0xdf,0xe0,0xfc,0xfd,0xfe,0xff};
     for(unsigned p=0;p<sizeof pages/sizeof pages[0];p++)for(unsigned b=0;b<sizeof bytes;b++) {

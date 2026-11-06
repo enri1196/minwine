@@ -29,7 +29,9 @@ The UCRT-only acceptance amendment is D193; the other observation inputs
 do not expand D107's accepted runtime names.
 
 Coverage: CTYPE1 representative Unicode/surrogate masks, SEH-wrapped CTYPE2
-and CTYPE3 masks for every unit in the same sample array, any-negative/zero
+and CTYPE3 masks for every unit in the same sample array, plus a full BMP sweep
+(D205: every unit 0x0000 to 0xFFFF, printed as `CTYPE2 RUN` and `CTYPE3 RUN`
+ranges of equal ok, exception and mask), any-negative/zero
 counts, NULL/identical pointers, info types, supported/DBCS/invalid page
 boundaries; all 256 bytes on each of 932, 936, 949, 950 and 1361 (`LEADALL`,
 in addition to the unchanged sampled `LEAD` lines); both DLLs' accepted-name results, exact narrow/wide `lconv`
