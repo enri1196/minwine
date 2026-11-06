@@ -108,8 +108,7 @@ static void environment(HMODULE ucrt) {
     expect("wide init idempotent",init()==0&&*table()==p);
     expect("wide lookup case insensitive",_wgetenv(L"mw_closure_wide")&&wcscmp(_wgetenv(L"mw_closure_wide"),L"wide-value")==0);
     SetEnvironmentVariableW(L"MW_CLOSURE_WIDE",NULL);
-    // Mutation of initial snapshots and OS synchronization are D181 gaps;
-    // deliberately do not assert an invented Windows result for them.
+    // Post-mutation initial snapshots remain open (D181/D210/D211).
 }
 static void descriptors(void) {
     _invalid_parameter_handler old=_set_invalid_parameter_handler(global_handler);
@@ -174,35 +173,70 @@ static void floating_format(void) {
     r=fp_format(0x2,b,sizeof b,"%.0f|%.0f",0.5,2.5);
     expect("D106 UCRT legacy tie integration",r==3&&!strcmp(b,"1|3"));
 }
-// Opt-in failing contract reproductions (D210): intentionally not conformance
-// cases. The default case tests only existing behavior. Run these separately
-// with --new-handler-contract or --putenv-os-contract; keep the bugs open.
-static int new_calls;
-static int __cdecl rejecting_new_handler(size_t n) {(void)n;++new_calls;return 0;}
+// D104/D211 documented contracts, registered separately with oracle=no (D49).
+static int new_calls,new_retry,new_bad;
+static size_t new_size;
+static int __cdecl new_handler(size_t n) {
+    if(n!=new_size||errno!=73)new_bad=1;
+    ++new_calls;return new_calls<=new_retry;
+}
 static int new_handler_contract(HMODULE ucrt) {
     int (__cdecl *mode)(int)=(void *)GetProcAddress(ucrt,"_set_new_mode");
     void *(__cdecl *handler)(void *)=(void *)GetProcAddress(ucrt,"_set_new_handler");
     void *(__cdecl *allocate)(size_t)=(void *)GetProcAddress(ucrt,"malloc");
     expect("new-handler exports",mode&&handler&&allocate);if(!mode||!handler||!allocate)return 1;
-    void *old=handler((void *)rejecting_new_handler);int previous=mode(1);
-    volatile size_t impossible=(size_t)-1;errno=0;
-    void *p=allocate(impossible);int saved=errno;
-    mode(previous);handler(old);
-    printf("allocation_is_null=%d errno=%d handler_calls=%d\n",p==NULL,saved,new_calls);
-    expect("D104 allocation failure ENOMEM",p==NULL&&saved==ENOMEM);
-    expect("D104 failed malloc calls new handler",new_calls==1);
-    free(p);return failures!=0;
+    void *old=handler((void *)new_handler);int previous=mode(0);
+    volatile size_t impossible=(size_t)-1;new_size=impossible;
+    errno=73;void *p=allocate(impossible);
+    expect("mode zero skips handler",p==NULL&&errno==ENOMEM&&new_calls==0);free(p);
+    mode(1);errno=73;p=allocate(impossible);
+    expect("D104 rejecting handler before ENOMEM",p==NULL&&errno==ENOMEM&&new_calls==1&&!new_bad);free(p);
+    new_calls=0;new_retry=1;errno=73;p=allocate(impossible);
+    expect("D104 nonzero handler retries",p==NULL&&errno==ENOMEM&&new_calls==2&&!new_bad);free(p);
+    new_calls=0;errno=73;p=allocate(16);
+    expect("successful malloc skips handler",p!=NULL&&new_calls==0&&errno==73);free(p);
+    handler(NULL);errno=73;p=allocate(impossible);
+    expect("mode one without handler fails",p==NULL&&errno==ENOMEM&&new_calls==0);free(p);
+    mode(previous);handler(old);return failures!=0;
+}
+static void os_environment(const wchar_t *wanted) {
+    wchar_t value[64];SetLastError(0);
+    DWORD n=GetEnvironmentVariableW(L"MW_CLOSURE_PUTENV",value,64);
+    expect("OS GetEnvironmentVariableW agrees",wanted?(n==wcslen(wanted)&&!wcscmp(value,wanted)):(n==0&&GetLastError()==ERROR_ENVVAR_NOT_FOUND));
+    wchar_t *block=GetEnvironmentStringsW();int found=0,match=0;
+    expect("OS environment block available",block!=NULL);
+    if(block) {
+        for(wchar_t *p=block;*p;p+=wcslen(p)+1)if(!wcsncmp(p,L"MW_CLOSURE_PUTENV=",18)) {
+            ++found;if(wanted&&!wcscmp(p+18,wanted))match=1;
+        }
+        expect("OS environment block agrees",wanted?(found==1&&match):found==0);
+        FreeEnvironmentStringsW(block);
+    }
+    char *a=getenv("mw_closure_putenv");
+    expect("narrow CRT presence agrees",wanted?a!=NULL:a==NULL);
+}
+static int putenv_os_contract(HMODULE ucrt) {
+    int (__cdecl *init)(void)=(void *)GetProcAddress(ucrt,"_initialize_wide_environment");
+    expect("wide init export",init!=NULL);if(!init)return 1;
+    SetEnvironmentVariableW(L"MW_CLOSURE_PUTENV",NULL);
+    // Narrow first, before explicitly creating the wide CRT table.
+    char setting[]="MW_CLOSURE_PUTENV=value";
+    expect("D104 putenv adds",_putenv(setting)==0&&!strcmp(getenv("MW_CLOSURE_PUTENV"),"value"));
+    expect("putenv input unchanged",!strcmp(setting,"MW_CLOSURE_PUTENV=value"));os_environment(L"value");
+    expect("wide table initializes",init()==0);
+    expect("D104 putenv replaces",_putenv("MW_CLOSURE_PUTENV=replaced")==0);
+    expect("both CRT tables updated",!strcmp(getenv("mw_closure_putenv"),"replaced")&&!wcscmp(_wgetenv(L"mw_closure_putenv"),L"replaced"));os_environment(L"replaced");
+    expect("D104 putenv deletes",_putenv("MW_CLOSURE_PUTENV=")==0&&_wgetenv(L"MW_CLOSURE_PUTENV")==NULL);os_environment(NULL);
+    expect("wide setter adds ACP value",_wputenv(L"MW_CLOSURE_PUTENV=caf\x00e9")==0);
+    expect("wide and narrow ACP tables",!wcscmp(_wgetenv(L"MW_CLOSURE_PUTENV"),L"caf\x00e9")&&!strcmp(getenv("MW_CLOSURE_PUTENV"),"caf\xe9"));os_environment(L"caf\x00e9");
+    expect("secure wide setter replaces",_wputenv_s(L"MW_CLOSURE_PUTENV",L"secure")==0);os_environment(L"secure");
+    expect("wide setter deletes",_wputenv(L"MW_CLOSURE_PUTENV=")==0&&_wgetenv(L"MW_CLOSURE_PUTENV")==NULL);os_environment(NULL);
+    return failures!=0;
 }
 int main(int argc,char **argv) {
     HMODULE ucrt=GetModuleHandleW(L"ucrtbase.dll");
     if(argc==2&&!strcmp(argv[1],"--new-handler-contract"))return new_handler_contract(ucrt);
-    if(argc==2&&!strcmp(argv[1],"--putenv-os-contract")) {
-        char value[32];SetEnvironmentVariableA("MW_CLOSURE_PUTENV",NULL);
-        expect("D104 putenv updates CRT",_putenv("MW_CLOSURE_PUTENV=value")==0);
-        DWORD n=GetEnvironmentVariableA("MW_CLOSURE_PUTENV",value,sizeof value);
-        expect("D104 putenv synchronizes OS",n==5&&!strcmp(value,"value"));
-        return failures!=0;
-    }
+    if(argc==2&&!strcmp(argv[1],"--putenv-os-contract"))return putenv_os_contract(ucrt);
     // Test this before a worker or wide CRT call can initialize the wide table.
     environment(ucrt);threads_and_handlers(ucrt);descriptors();floating_format();
     printf("closure failures=%d\n",failures);return failures!=0;

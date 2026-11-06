@@ -12,6 +12,7 @@ mod defs;
 mod guest;
 mod oracle;
 mod util;
+mod xfrm;
 
 use std::path::PathBuf;
 use std::process::{Command, ExitCode};
@@ -32,6 +33,7 @@ API coverage
   api-ref import-apiset <apisetschema.dll>    regenerate api/apiset.txt (and the loader's table)
   apiset-table [--check]                      compile api/apiset.txt into crates/loader/src/apiset_table.rs
   ctype-table [--check]                       compile Windows BMP observations into crates/crt/src/ctype_data.rs
+  xfrm-table [probe-stdout.txt] [--check]      preserve observed wcsxfrm keys (data only)
 
 Builds
   guest-dlls [--release]                      build guest-dlls/ into target/guest/system32/
@@ -177,6 +179,7 @@ fn ci(without_math_reference: bool) -> Result<()> {
     bench::check(&root)?;
     apisets::check(&root)?;
     ctype::check(&root)?;
+    xfrm::run(&root, xfrm::INPUT, true)?;
     api_status(vec!["--strict".into()])
 }
 
@@ -266,6 +269,14 @@ fn main() -> ExitCode {
         "ctype-table" => {
             let check = take_flag(&mut args, "--check");
             no_more(&args).and_then(|()| if check { ctype::check(&root) } else { ctype::write(&root) })
+        }
+        "xfrm-table" => {
+            let check = take_flag(&mut args, "--check");
+            match args.as_slice() {
+                [] => xfrm::run(&root, xfrm::INPUT, check),
+                [input] if !input.starts_with('-') => xfrm::run(&root, input, check),
+                _ => Err(format!("usage: xfrm-table [probe-stdout.txt] [--check], not {args:?}")),
+            }
         }
         "check-nt-layer-deps" => {
             no_more(&args).and_then(|()| report(checks::nt_layer_deps(&root), "check-nt-layer-deps"))

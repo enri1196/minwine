@@ -2994,7 +2994,7 @@ Remaining prerequisites/failures:
 Finished: 2026-11-05T07:37:58.997003+00:00 (implementation checkpoint; Task 18 remains PROGRESS).
 ```
 
-## Task 19 [PROGRESS] — Resolve remaining reached corpus blockers and D104–D106 gaps
+## Task 19 [DONE] (closed per D209; documented gaps in D211) — Resolve remaining reached corpus blockers and D104–D106 gaps
 
 **Dependencies:** Task 18. **Primary files:** blocker ledger, affected DLLs,
 `crates/crt`, guest tests, API bookkeeping.
@@ -3105,7 +3105,8 @@ Ledger (first actual failure -> fix -> after):
 D104–D106 audit (ucrtbase; historical D178 inventory reconciled by D210, 2026-11-06):
 - [DONE coverage D210] FLS cleanup: crt_closure checks CRT (_beginthreadex/_beginthread)
   and non-CRT threads, isolated errno/handlers and live-to-freed PTD via independent HeapSize.
-- [STOP/OPEN D210] Thread module reference: absent (D178); fix needs loader lifetime work.
+- [ACCEPTED GAP D211] Thread module reference: absent (D178); loader/module-lifetime owner,
+  post-M8b loader work. Explicitly accepted; no loader change.
 - [DONE coverage D210] _cexit/_c_exit/_exit/_Exit, quick_exit/_crt_at_quick_exit and exit:
   direct DLL calls, returning variants, LIFO normal/quick separation, independent physical
   flush/no-flush observation after UCRT detach; _cexit also checked before detach.
@@ -3118,11 +3119,12 @@ D104–D106 audit (ucrtbase; historical D178 inventory reconciled by D210, 2026-
   precedence, fallback, previous-handler/getter, zero details and thread isolation.
 - [DONE existing D181, revalidated D210] _aligned_*: crt_task21 and crt::aligned::tests.
   [OPEN] native zero-size offset/mismatched-metadata/new-mode edges stay partial.
-- [STOP bug/OPEN D210] malloc under _set_new_mode(1): opt-in --new-handler-contract
-  returns 1 (allocation fails ENOMEM, handler not called); no behavior fix.
+- [FIXED D211] malloc under _set_new_mode(1): handler-before-ENOMEM and retry on nonzero;
+  --new-handler-contract is registered as crt_closure_new_handler (oracle=no, D49).
 - [DONE existing D181 + D210] _putenv CRT-table updates (crt_task21); direct wide-env
   initialization/getter/idempotence/OS fixture now in crt_closure.
-  [STOP bug/OPEN D210] --putenv-os-contract returns 1: OS synchronization absent.
+  [FIXED D211] OS synchronization through existing kernelbase/ntdll setters;
+  --putenv-os-contract is registered as crt_closure_putenv_os (oracle=no, D49).
   [OPEN D181] post-mutation initial-environment snapshots unobserved/incomplete.
 - [DONE existing D181, revalidated D210] _getmaxstdio/_setmaxstdio limit tests in crt_task21;
   [OPEN] table extension above 512 remains partial.
@@ -3133,8 +3135,8 @@ D104–D106 audit (ucrtbase; historical D178 inventory reconciled by D210, 2026-
   [OPEN] positive character-device/pipe tty branches unexercised; CreatePipe absent.
 - [DONE coverage D210] UCRT narrow/wide wildcard expansion, directory prefixes, sorted
   matches, star/question/no-match, literals (crt_closure_argv).
-  [STOP bug/OPEN D210] msvcrt doWildCard expansion absent; opt-in --msvcrt-contract returns 1.
-  Its D178 no-expansion subset is tested separately; no behavior fix.
+  [ACCEPTED GAP D211] msvcrt doWildCard expansion absent; D178 no-expansion subset accepted.
+  CRT argv owner, post-M8b expansion work; --msvcrt-contract remains an opt-in reproduction.
 - [DONE existing D182/D183, revalidated D210] scanf, positional/secure printf and partial
   secure sprintf: crt_scanf21*, crt_printf21*, crt_corpus19_windows; partial edges unchanged.
 - [DONE coverage D210] direct UCRT floating f/e/g and standard/legacy rounding integration
@@ -3149,11 +3151,11 @@ Remaining prerequisites/failures:
   (FSCTL_SET_SPARSE on out.txt, result ignored); ninja GetActiveProcessorCount; python
   PathCchSkipRoot (and later-tier bcrypt/advapi32/ws2_32/version imports). D178 has the paths.
 - D114: AddDllDirectory fails closed is superseded by D179 (user-directory slots are implemented; partial). See D190.
-- D104–D106 (D210): coverage closures are itemized above. Still open: loader module lifetime
-  (STOP); reproduced malloc/new-handler, _putenv OS-sync and msvcrt wildcard bugs (STOP,
-  no fixes); initial-environment snapshots/native heap/abort edges; stream extension,
-  Unicode conversion, positive-device/pipe tty coverage and dedicated floating oracle golden.
-  Task 19 remains [PROGRESS]; no unrelated task status or corpus needs= change.
+- D104–D106 reconciliation (D211): malloc/new-handler and _putenv OS-sync FIXED with normal
+  oracle=no cases; msvcrt wildcard and loader module lifetime are explicitly ACCEPTED gaps.
+  Initial-environment snapshots/native heap/abort edges, stream extension, Unicode conversion,
+  positive-device/pipe tty coverage and dedicated floating oracle capture remain named partials
+  under D209; see D211 for owners and limits. Task 19 closes as documented partial.
 - Unverified choices awaiting Windows evidence: "C" %c and English-US %x/%X; LCMapString casing
   outside the exercised characters; LCMapStringEx's error for lpReserved/sortHandle; rand_s's
   ENOMEM without rdrand.
@@ -3161,6 +3163,23 @@ Remaining prerequisites/failures:
 - No commit, push, branch, stash, PR, needs= addition or syscall change.
 Finished: 2026-11-05 (checkpoint; Task 19 remains PROGRESS).
 ```
+
+D211 closure execution record (2026-11-06, supersedes historical open/STOP dispositions):
+
+- Started clean on master 326310c; no commit, push, branch, PR or stash.
+- Item A FIXED: crt::allocation retry logic and UCRT handler integration;
+  crt_closure_new_handler asserts D104 and documented Microsoft contracts (D49).
+- Item B FIXED: UCRT CRT tables and existing OS environment setters synchronized;
+  crt_closure_putenv_os independently checks OS variables/block; snapshots stay open.
+- Accepted: msvcrt no-expansion subset (CRT argv owner) and thread module lifetime
+  (loader owner), both post-M8b with the reasons and explicit approval in D211.
+- All 27 selected cases pass x3; nine untagged corpus cases pass x3 with reference
+  outputs/file effects; ten approved M9/M11 exclusions and needs tags unchanged.
+- Remaining native/partial edges are named in D211 under D209's closure policy.
+  Task 19 is now [DONE]; no unmet closure criterion under that policy.
+- Task 18 stays [PROGRESS]; XFRM parser/generator/sample only, identity runtime retained.
+- Full validation commands/exit codes: D211 and target/m8b/closure2/commands.tsv.
+  api/STATUS.md unchanged after regeneration; API statuses not promoted.
 
 ## Task 20 [DONE] — Define and implement the printf benchmark workload
 

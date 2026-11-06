@@ -68,6 +68,8 @@ imports! { "minwine_kernelbase", raw_kernelbase;
     fn GetCommandLineW() -> u64;
     fn GetEnvironmentStringsW() -> u64;
     fn FreeEnvironmentStringsW(block: u64) -> u32;
+    fn SetEnvironmentVariableA(name: u64, value: u64) -> u32;
+    fn SetEnvironmentVariableW(name: u64, value: u64) -> u32;
     fn WideCharToMultiByte(cp: u32, flags: u32, src: u64, n: i32, dst: u64, size: i32, default: u64, used: u64) -> i32;
     fn MultiByteToWideChar(cp: u32, flags: u32, src: u64, n: i32, dst: u64, size: i32) -> i32;
     fn ExitProcess(code: u32) -> u32;

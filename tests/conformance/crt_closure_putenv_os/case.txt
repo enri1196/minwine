@@ -1,0 +1,7 @@
+# D104/D105/D181/D211: CRT table mutations agree with OS variables and environment block.
+# https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/putenv-wputenv?view=msvc-170
+# D49: documented Windows contract; no Wine golden. Initial snapshots remain open.
+exe = crt_closure.exe
+args = --putenv-os-contract
+since = M8
+oracle = no

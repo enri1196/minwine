@@ -741,6 +741,29 @@ fn update_environment(old: u64, text: u64, name_len: usize, wide: bool) -> Optio
     }
     Some((table, copy))
 }
+/// Set through existing kernelbase/ntdll environment calls, including deletion.
+/// Copy the name so the caller's name=value string is never modified.
+fn set_os_environment(text: u64, name_len: usize, len: usize, wide: bool) -> bool {
+    let unit = if wide { 2 } else { 1 };
+    let name_bytes = unit * name_len as u64;
+    let name = heap::alloc(name_bytes + unit, true);
+    if name == 0 {
+        return false;
+    }
+    ptr::copy(name, text, name_bytes);
+    let value = if len == name_len + 1 { 0 } else { text + name_bytes + unit };
+    let ok = if wide {
+        crate::imports::SetEnvironmentVariableW(name, value)
+    } else {
+        crate::imports::SetEnvironmentVariableA(name, value)
+    };
+    if ok == 0 {
+        crate::lowio::set_os_error(crate::imports::GetLastError());
+    }
+    heap::release(name);
+    ok != 0
+}
+
 /// The table update shared by `_putenv` and `_wputenv` (D181, D182):
 /// `text` ("name=value") goes into the table of its own width first; the
 /// other width's table, if it was created, gets the ACP conversion.
@@ -767,6 +790,7 @@ fn putenv_impl(text: u64, wide: bool) -> i32 {
     let Some((table, copy)) = update_environment(old, text, name_len, wide) else {
         return -1;
     };
+    let mut other_update = None;
     if other_old != 0 {
         // The other width: convert, then update its table the same way.
         let (need, ounit) = if wide {
@@ -794,11 +818,25 @@ fn putenv_impl(text: u64, wide: bool) -> i32 {
         let replaced = find(other_old, t, sep, ounit);
         let replaced = if replaced == 0 { 0 } else { replaced - ounit * (sep as u64 + 1) };
         heap::release(t);
-        let Some((ot, _)) = updated else {
+        let Some((ot, ocopy)) = updated else {
             heap::release(copy);
             heap::release(table);
             return -1;
         };
+        other_update = Some((ot, ocopy, replaced));
+    }
+    // D104/D211: prepare both CRT tables, then update the OS before publishing.
+    // A failed OS update must leave both published tables intact.
+    if !set_os_environment(text, name_len, len, wide) {
+        if let Some((ot, ocopy, _)) = other_update {
+            heap::release(ocopy);
+            heap::release(ot);
+        }
+        heap::release(copy);
+        heap::release(table);
+        return -1;
+    }
+    if let Some((ot, _, replaced)) = other_update {
         other.store(ot, Ordering::Release);
         heap::release(replaced);
         heap::release(other_old);

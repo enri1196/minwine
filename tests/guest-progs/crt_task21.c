@@ -39,9 +39,12 @@ int main(void){
  before=handlers;verify("null msize",_aligned_msize(0,16,0)==SIZE_MAX&&handlers==before+1);
  before=handlers;errno=0;verify("null putenv",_putenv(0)==-1&&errno==EINVAL&&handlers==before+1);
  verify("initialize wide environment",_wgetenv(L"PATH")!=0);
+ // D211: initialize the independent legacy table before the OS mutation.
+ HMODULE legacy=LoadLibraryA("msvcrt.dll");char *(__cdecl *legacy_getenv)(const char*)=(void*)GetProcAddress(legacy,"getenv");
+ verify("initial legacy environment",legacy_getenv&&legacy_getenv("MW_TASK21_ENV")==0);
  verify("putenv create",_putenv("MW_TASK21_ENV=one")==0&&strcmp(getenv("mw_task21_env"),"one")==0&&wcscmp(_wgetenv(L"MW_TASK21_ENV"),L"one")==0);
  verify("putenv replace",_putenv("MW_TASK21_ENV=two=three")==0&&strcmp(getenv("MW_TASK21_ENV"),"two=three")==0);
- HMODULE legacy=LoadLibraryA("msvcrt.dll");char *(__cdecl *legacy_getenv)(const char*)=(void*)GetProcAddress(legacy,"getenv");verify("CRT ownership",legacy_getenv&&legacy_getenv("MW_TASK21_ENV")==0);
+ verify("CRT ownership",legacy_getenv&&legacy_getenv("MW_TASK21_ENV")==0);
  verify("putenv remove",_putenv("MW_TASK21_ENV=")==0&&getenv("MW_TASK21_ENV")==0&&_wgetenv(L"MW_TASK21_ENV")==0);
  verify("putenv rejects malformed",_putenv("MW_TASK21_NO_EQUALS")==-1&&_putenv("=value")==-1);
  verify("default maxstdio",_getmaxstdio()==512);verify("setmaxstdio",_setmaxstdio(20)==20&&_getmaxstdio()==20);

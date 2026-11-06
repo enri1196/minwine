@@ -1,0 +1,13 @@
+# THREE-STRING SAMPLE ONLY: run 42213276670, D204/D211.
+# Normalized into the later XFRM format; these are not raw XFRM probe lines.
+# required=ret is a format placeholder derived from the observed successful ret,
+# not a separately observed sizing call. Header count=3 and indices are sample metadata.
+# Raw source lines below preserve the actual evidence; only key units before NUL are emitted.
+# source SHA256: 6524ad2194bfc4f4cef6d78acca689a9769d9549bc23339a6e70cff86ad26fec
+# B wcsxfrm ret=14 ret_bits=0x000000000000000e errno=0 last_error=0 exception=0x00000000 invalid_calls=0 input=[0061 0070 0070 006c 0065] output=[000e 0002 000e 007e 000e 007e 000e 0048 000e 0021 0001 0001 0001 0001 0000 a5a5 a5a5] output_bytes=[0e 00 02 00 0e 00 7e 00 0e 00 7e 00 0e 00 48 00 0e 00 21 00 01 00 01 00 01 00 01 00 00 00 a5 a5 a5 a5]
+# B wcsxfrm ret=17 ret_bits=0x0000000000000011 errno=0 last_error=4660 exception=0x00000000 invalid_calls=0 input=[0042 0061 006e 0061 006e 0061] output=[000e 0009 000e 0002 000e 0070 000e 0002 000e 0070 000e 0002 0001 0001 0012 0001 0001 0000 a5a5 a5a5] output_bytes=[0e 00 09 00 0e 00 02 00 0e 00 70 00 0e 00 02 00 0e 00 70 00 0e 00 02 00 01 00 01 00 12 00 01 00 01 00 00 00 a5 a5 a5 a5]
+# B wcsxfrm ret=16 ret_bits=0x0000000000000010 errno=0 last_error=4660 exception=0x00000000 invalid_calls=0 input=[0063 0061 0066 00e9] output=[000e 000a 000e 0002 000e 0023 000e 0021 0001 0002 0002 0002 000e 0001 0001 0001 0000 a5a5 a5a5] output_bytes=[0e 00 0a 00 0e 00 02 00 0e 00 23 00 0e 00 21 00 01 00 02 00 02 00 02 00 0e 00 01 00 01 00 01 00 00 00 a5 a5 a5 a5]
+XFRM collate_set=1 count=3
+XFRM i=0 input=[0061,0070,0070,006c,0065] required=14 ret=14 key=[000e,0002,000e,007e,000e,007e,000e,0048,000e,0021,0001,0001,0001,0001]
+XFRM i=1 input=[0042,0061,006e,0061,006e,0061] required=17 ret=17 key=[000e,0009,000e,0002,000e,0070,000e,0002,000e,0070,000e,0002,0001,0001,0012,0001,0001]
+XFRM i=2 input=[0063,0061,0066,00e9] required=16 ret=16 key=[000e,000a,000e,0002,000e,0023,000e,0021,0001,0002,0002,0002,000e,0001,0001,0001]

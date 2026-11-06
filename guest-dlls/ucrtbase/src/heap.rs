@@ -1,8 +1,8 @@
 //! `malloc` and friends on the process heap, which `_get_heap_handle`
 //! returns, as in UCRT (D104). A zero-byte request becomes one byte;
 //! failure sets `ENOMEM`. The C++ new handler is `_set_new_handler`'s;
-//! `_callnewh` calls it for `operator new` (D178). `malloc` does not call it
-//! yet under `_set_new_mode(1)` (D104, still open).
+//! `_callnewh` calls it for `operator new` (D178) and failed allocations
+//! under `_set_new_mode(1)` retry while it returns nonzero (D104, D211).
 
 use core::sync::atomic::{AtomicI32, AtomicU64, Ordering};
 
@@ -29,7 +29,10 @@ pub fn heap() -> u64 {
 
 /// Internal allocation: `size` bytes (at least one), or 0 with `ENOMEM`.
 pub fn alloc(size: u64, zero: bool) -> u64 {
-    let p = RtlAllocateHeap(heap(), if zero { ZERO } else { 0 }, size.max(1));
+    let p = crt::allocation::retry(
+        || RtlAllocateHeap(heap(), if zero { ZERO } else { 0 }, size.max(1)),
+        || _query_new_mode() != 0 && _callnewh(size) != 0,
+    );
     if p == 0 {
         errno::set(ENOMEM);
     }
@@ -95,7 +98,10 @@ pub extern "C" fn realloc(block: u64, size: u64) -> u64 {
         release(block);
         return 0;
     }
-    let p = RtlReAllocateHeap(heap(), 0, block, size);
+    let p = crt::allocation::retry(
+        || RtlReAllocateHeap(heap(), 0, block, size),
+        || _query_new_mode() != 0 && _callnewh(size) != 0,
+    );
     if p == 0 {
         errno::set(ENOMEM);
     }

@@ -1062,7 +1062,7 @@ ucrtbase.dll _set_doserrno                            implemented
 ucrtbase.dll _set_errno                               implemented
 ucrtbase.dll _set_fmode                               implemented
 ucrtbase.dll _set_invalid_parameter_handler           tested   tests=conformance:crt_hello,conformance:crt_selfcheck,conformance:crt_strings
-ucrtbase.dll _set_new_mode                            tested   tests=conformance:crt_hello,conformance:crt_selfcheck,conformance:crt_strings
+ucrtbase.dll _set_new_mode                            tested   tests=conformance:crt_hello,conformance:crt_selfcheck,conformance:crt_strings,conformance:crt_closure_new_handler
 ucrtbase.dll _set_printf_count_output                 implemented
 ucrtbase.dll _set_thread_local_invalid_parameter_handler tested tests=conformance:crt_closure # D210: direct contract coverage
 ucrtbase.dll _setmode                                 partial   # no _O_U8TEXT/_O_U16TEXT/_O_WTEXT (EINVAL, D105)
@@ -1137,7 +1137,7 @@ ucrtbase.dll iswspace                                 partial   # above U+007F c
 ucrtbase.dll iswupper                                 partial   # above U+007F classified by Unicode, not Windows' NLS tables
 ucrtbase.dll iswxdigit                                partial   # above U+007F classified by Unicode, not Windows' NLS tables
 ucrtbase.dll isxdigit                                 tested   tests=conformance:crt_strings
-ucrtbase.dll malloc                                   tested   tests=conformance:crt_hello,conformance:crt_selfcheck,conformance:crt_strings
+ucrtbase.dll malloc                                   tested   tests=conformance:crt_hello,conformance:crt_selfcheck,conformance:crt_strings,conformance:crt_closure_new_handler
 ucrtbase.dll memchr                                   tested   tests=conformance:crt_strings
 ucrtbase.dll memcmp                                   implemented
 ucrtbase.dll memcpy                                   tested   tests=conformance:crt_hello,conformance:crt_selfcheck,conformance:crt_strings
@@ -1980,9 +1980,9 @@ ucrtbase.dll __stdio_common_vswprintf_s partial # D178: as __stdio_common_vsprin
 ucrtbase.dll _itoa_s tested tests=conformance:crt_corpus19
 ucrtbase.dll _i64toa_s implemented # D178: as _itoa_s, 64-bit
 ucrtbase.dll _ui64toa_s implemented # D178: as _itoa_s, unsigned 64-bit
-ucrtbase.dll _set_new_handler tested tests=conformance:crt_corpus19_windows
+ucrtbase.dll _set_new_handler tested tests=conformance:crt_corpus19_windows,conformance:crt_closure_new_handler
 ucrtbase.dll _query_new_handler implemented
-ucrtbase.dll _callnewh tested tests=conformance:crt_corpus19,conformance:crt_corpus19_windows
+ucrtbase.dll _callnewh tested tests=conformance:crt_corpus19,conformance:crt_corpus19_windows,conformance:crt_closure_new_handler
 ucrtbase.dll _beginthreadex partial tests=conformance:crt_corpus19 # D178: no module reference on the start routine
 ucrtbase.dll _endthreadex implemented
 ucrtbase.dll _beginthread partial tests=conformance:crt_corpus19 # D178: no module reference on the start routine
@@ -2122,7 +2122,7 @@ ucrtbase.dll _aligned_offset_malloc partial tests=conformance:crt_task21,crt::al
 ucrtbase.dll _aligned_offset_realloc partial tests=conformance:crt_task21,crt::aligned::tests # D181: requested-size metadata; zero-size offset and mismatched-metadata/new-mode behavior not fully validated against Windows
 ucrtbase.dll _aligned_offset_recalloc partial tests=conformance:crt_task21,crt::aligned::tests # D181: requested-size metadata; zero-size offset and mismatched-metadata/new-mode behavior not fully validated against Windows
 ucrtbase.dll _aligned_free tested tests=conformance:crt_task21 # D181 valid aligned blocks and NULL no-op preserve errno; misuse outside documented input contract
-ucrtbase.dll _putenv partial tests=conformance:crt_task21 # D181 UCRT narrow/wide table updates; initial-environment snapshots and OS synchronization remain incomplete
+ucrtbase.dll _putenv partial tests=conformance:crt_task21,conformance:crt_closure_putenv_os # D211 CRT/OS synchronization covered; post-mutation initial-environment snapshots remain open
 ucrtbase.dll _getmaxstdio tested tests=conformance:crt_task21 # D181 observes the real current stream-table limit
 ucrtbase.dll _setmaxstdio partial tests=conformance:crt_task21 # D181 enforces 20..512 slots; documented extension to 8192 still unavailable
 ucrtbase.dll asctime partial tests=conformance:crt_task21,crt::calendar::asctime_tests # D181 per-thread fixed English format; ctime shared-buffer lifecycle and exact Windows boundary validation remain incomplete
@@ -2155,7 +2155,7 @@ ucrtbase.dll _byteswap_ushort tested tests=conformance:crt_corpus21
 ucrtbase.dll _byteswap_ulong tested tests=conformance:crt_corpus21
 ucrtbase.dll _wassert partial tests=conformance:crt_wassert # D182: stderr message (blank line after it, as the oracle) then abort; no message box for Windows-subsystem programs
 ucrtbase.dll _heapmin stub # D182: success stub for corpus-python's import; releases nothing; no test
-ucrtbase.dll _wputenv partial tests=conformance:crt_corpus21 # D181/D182 shared table update, wide first; initial-environment snapshots and OS synchronization remain incomplete
+ucrtbase.dll _wputenv partial tests=conformance:crt_corpus21,conformance:crt_closure_putenv_os # D211 CRT/OS synchronization covered; post-mutation initial-environment snapshots remain open
 ucrtbase.dll _wputenv_s partial tests=conformance:crt_corpus21 # _wputenv's subset; NULL arguments EINVAL
 # D182 file batch: crt_files21 has oracle goldens (two identical captures);
 # crt_files21_windows checks the argument handling Wine skips. Learn pages for

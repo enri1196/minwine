@@ -1,0 +1,7 @@
+# D104/D211: malloc calls the new handler in new mode, retries on nonzero, then ENOMEM.
+# https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/set-new-mode?view=msvc-170
+# D49: documented Windows contract; no Wine golden. Initial snapshots remain open.
+exe = crt_closure.exe
+args = --new-handler-contract
+since = M8
+oracle = no

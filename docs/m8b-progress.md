@@ -1,5 +1,15 @@
 # M8b progress
 
+## 2026-11-06 — Task 19 closure and XFRM data path (D211)
+
+- FIXED malloc new-handler order/retry and UCRT _putenv OS synchronization.
+- Two normal oracle=no contracts pass x3; 27 selected cases and nine corpus cases pass x3.
+- msvcrt wildcard expansion and thread module lifetime accepted with CRT/loader owners.
+- Task 19 DONE as a documented partial under D209; native/subset limits remain in D211.
+- xfrm-table parser/generator, --check and exact three-key D204 sample; full 40 keys pending.
+- wcsxfrm stays identity; Task 18 stays PROGRESS; no API status promotion/STATUS.md delta.
+- Validation/logs: D211 and target/m8b/closure2/commands.tsv; no commit or push.
+
 ## 2026-11-06 — Task 18 native corrections (D203/D204, PROGRESS)
 
 - Runs 42117821746/42215027991 fix per-DLL locale acceptance, results and cp.
