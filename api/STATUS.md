@@ -74,7 +74,8 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | target | planned | tested | implemented | partial | stub | missing |
 |---|---:|---:|---:|---:|---:|---:|
 | M8 | 165 | 114 | 7 | 44 | 0 | 0 |
-| later | 7229 | 0 | 0 | 4 | 0 | 7225 |
+| M9 | 64 | 0 | 0 | 0 | 0 | 64 |
+| later | 7165 | 0 | 0 | 4 | 0 | 7161 |
 
 ## Out of scope
 

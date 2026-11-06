@@ -8838,3 +8838,307 @@ it does not assert their unverified returned strings/codepages. Reviewed
 crt_locale_time, msvcrt_locale_time and k32_nls* assertions: no common-oracle
 accepted-name expectation needs changing; NLS locale names are separate APIs.
 Validation commands/results are recorded in D192.
+
+## D194. The python corpus case stays needs=M9 (M8b Task 19)
+
+Recorded 2026-11-06 on the user's decision. The python case
+(`python/python.exe`, `tests/corpus/manifest.txt`) stays excluded with
+`needs=M9`. Its first missing function is `bcrypt!BCryptGenRandom` (D179).
+D179 left the M9-or-M11 question open for review; this closes it as M9.
+
+This departs from `docs/plan.md` §5, which places bcrypt hashing in M11. The
+manifest already carries `needs=M9`, so the manifest is unchanged. Not done
+here: `api/scope.txt`, `docs/plan.md`, and any `BCryptGenRandom`
+implementation. Whether only `BCryptGenRandom` moves to M9, rather than bcrypt
+as a whole, is still open and needs a scope entry before implementation.
+
+## D195. bcrypt.dll moves to M9 as a whole (M8b Task 19 follow-up to D194)
+
+Recorded 2026-11-06 on the user's decision. The whole of `bcrypt.dll` is M9
+scope, not only `BCryptGenRandom`. `api/scope.txt` gets `plan bcrypt.dll *
+M9`, placed before the later-tier whole-DLL rule so first match wins. The
+`bcrypt.dll` tier stays `later`. Regenerated with `cargo xtask api-status
+--write`: 64 exports now target M9, all still `missing`. `--check` and
+`--strict` pass.
+
+`docs/plan.md` changes to match: M9's "what games need" list gains
+`bcrypt.dll`, and M11's typical areas list drops `bcrypt` and keeps `crypt32`.
+
+Not changed here: `bcryptprimitives.dll`, the DLL behind the rg and gojq
+blockers (D179, `needs=M11` in `tests/corpus/manifest.txt`). It is a separate
+DLL with no scope rule, so this decision does not move it. Decided on the
+user's instruction: `bcryptprimitives.dll` stays in M11, its rg and gojq
+`needs=M11` tags stand, and `ProcessPrng` is not moved. No status was promoted,
+and no implementation was made.
+
+
+## D196. Retained resources/messages: reconcile the historical list and revalidate (M8b Task 21)
+
+Recorded 2026-11-06. Start: master
+`93a1441155d9afcaddc3e23aad0b26f0cb75e8ec`, with existing modifications to
+api/STATUS.md, api/scope.txt, docs/decisions.md and docs/plan.md preserved.
+The supplied retained-rows.tsv is historical: its 153 missing exposure rows
+(77 names, 19 DLLs) now resolve to 135 partial and 18 tested exposures.
+All 19 requested per-DLL missing queries and the wildcard M8 query exit 0
+with no rows. No new implementation/export/forwarder/status/scope change
+is needed for that current missing list. Preserve the frozen disposition
+class and classification_note, including the pending label choice.
+
+`api-status --list` iterates reference DLLs only: noref kernelbase produces
+no rows even without a status filter. Independently resolve every frozen
+exposure through the existing API-set host, exports.def forwarders and
+api/status.txt; `target/m8b/task21/retained/current-retained-rows.tsv` records
+all 153 results and per-function remaining gaps. Do not add a reference list.
+The full reference M8 list has 1843 rows: 470 tested, 300 implemented,
+1071 partial, 2 stub, 0 missing. Core M8 has 1678 rows: 356 tested,
+293 implemented, 1027 partial, 2 stub, 0 missing. These are coverage counts,
+not runtime-completion evidence. IMPLEMENTED remains 7; Task 21 is PROGRESS.
+
+Phase 1 already has all 29 functions (57 exposures: 6 tested, 51 partial):
+20 kernelbase resource APIs with kernel32 forwarders, five Ldr resource
+exports and four Rtl message/string exports. Existing loaded-image lookup
+is reused; no parser entry point changes and no new PE fuzz run is required.
+No NT-layer handler, syscall, dependency or guest ABI is added.
+
+**Explicit unverified defaults retained, not new Windows observations:**
+- Loaded PE32+ resources only; neutral, US English, then first language is
+  the bounded fallback. Data-file/MUI/full UI-language fallback and language
+  filtering breadth remain partial. LdrFindResourceEx_U rejects nonzero flags
+  with STATUS_NOT_SUPPORTED; undocumented argument/error ordering is not
+  established. Keep the named fallback choice in its code comment.
+- LdrEnumResources uses the existing 40-byte x64 entries/counting contract
+  and STATUS_INFO_LENGTH_MISMATCH for insufficient output. Invalid handles,
+  malformed-tree error details and callback-stop error 15106 are choices
+  requiring native evidence, not inferred Windows facts.
+- RtlFindMessage uses resource name 1 and returns 0xC0000109 for absent IDs;
+  its NT signature/status/fallback breadth remain unverified. RtlLoadString
+  retains only NULL language, flags 0 and absent language-name outputs;
+  other paths visibly return STATUS_NOT_IMPLEMENTED. Empty-string status
+  and the undocumented interface remain unverified.
+- RtlFormatMessage retains D187/D188's existing captured controls and named
+  gaps. Ex's unused final argument is a candidate ABI, not proven ignored
+  flags: native candidate insert calls previously faulted. Correct that
+  misleading code comment without changing behavior or claiming new evidence.
+
+No tests/goldens are added or weakened. Existing k32_resources and
+ntdll_rtlmessage21 use recorded Wine 11.21 goldens. Existing
+k32_resources_subset, ntdll_resources_subset and ntdll_message_subset are
+oracle=no bounded/unverified contracts; ntdll_rtlmessage21_windows is
+oracle=no for D49 wrapping/RtlLoadString and existing native replay choices.
+Correct only the stale pending-capture comments in the resource subset case
+and api-coverage.md: D182 already captured k32_resources.
+
+Validation commands/exits are recorded below after the phase checks finish;
+all logs are under target/m8b/task21/retained/, with exact argv/exit/duration
+in commands.jsonl. No new native Windows execution or evidence is claimed.
+
+D196 validation (all exit 0; log prefix `target/m8b/task21/retained/`):
+
+- `timeout 600s cargo test -p pe -p rtl --lib` — exit 0; `phase1-host-tests.log`.
+- `timeout 900s cargo xtask guest-dlls` — exit 0; `phase1-guest-dlls.log`.
+- `timeout 300s cargo xtask check-guest-binaries` — exit 0; `phase1-check-guest-binaries.log`.
+- `timeout 300s cargo xtask check-guest-unsafe` — exit 0; `phase1-check-guest-unsafe.log`.
+- `timeout 900s cargo xtask guest-progs` — exit 0; `phase1-guest-progs.log`.
+- `timeout 1200s cargo xtask conformance k32_resources k32_resources_subset ntdll_resources_subset ntdll_message_subset ntdll_rtlmessage21 ntdll_rtlmessage21_windows` — exit 0; `phase1-conformance.log`.
+- `timeout 1200s cargo xtask conformance --repeat 3 k32_resources k32_resources_subset ntdll_resources_subset ntdll_message_subset ntdll_rtlmessage21 ntdll_rtlmessage21_windows` — exit 0; `phase1-conformance-repeat.log`.
+- `timeout 300s cargo xtask api-status --write` — exit 0; `phase1-api-write.log`.
+- `timeout 300s cargo xtask api-status --check` — exit 0; `phase1-api-check.log`.
+- `timeout 300s cargo xtask api-status --strict` — exit 0; `phase1-api-strict.log`.
+- `timeout 300s cargo fmt --all -- --check` — exit 0; `phase1-host-fmt.log`.
+- `timeout 300s cargo fmt --manifest-path guest-dlls/Cargo.toml --all -- --check` — exit 0; `phase1-guest-fmt.log`.
+- `timeout 30s git diff --check` — exit 0; `phase1-diff-check.log`.
+- `timeout 300s cargo xtask api-status --list * --target M8` — exit 0; `phase1-m8-all.log`.
+- `timeout 300s cargo xtask api-status` — exit 0; `phase1-api-summary.log`.
+
+
+## D197. Retained version functions: existing implementation and unverified defaults (M8b Task 21)
+
+Recorded 2026-11-06 after the passing D196 checkpoint, before Phase 2
+validation. All ten retained names already exist in kernelbase; the twenty
+frozen DLL/API-set exposures resolve to partial, with zero missing.
+Reuse crates/pe/resource_file.rs and the existing guest file-I/O wrappers;
+no new parsing entry point, syscall, loader change, dependency or export.
+No API status changes. No new native Windows observations.
+
+**Explicit unverified defaults retained from D181:**
+- PE32+ RT_VERSION/name 1, neutral/US-English/first language; no MUI merge,
+  loader file-search breadth or ANSI query conversion. Resource root/fixed
+  value validation remains the existing bounded no_std-compatible parser.
+- File reads have a 256 MiB implementation limit (error 8), not a Windows
+  limit. Missing resource directory maps to 1812, missing version to 1814,
+  malformed input to 13, short read to 38, invalid flags/buffer to 87;
+  precise native failure ordering and codes remain unverified.
+- Copy at most the requested buffer length and return success on bounded
+  truncation. The precise sizing/error/truncation behavior and ANSI buffer
+  preparation remain partial, not an observed native contract.
+- VerFindFileA/W support private app-directory placement only; shared-system
+  placement, full search and in-use detection remain unimplemented. The
+  existing unsupported shared flag fails visibly with return 4/error 120;
+  invalid argument return 4/error 87 and partial-buffer details are choices
+  requiring native evidence.
+
+The existing k32_file_version_subset case performs independent real file
+writes/reads and checks all ten names, malformed PE/version input and buffer
+limits. It remains oracle=no because these are the explicit D181 subset and
+unverified failure choices; there is no claimed Wine disagreement. No new
+case or golden, and no oracle=no exemption introduced here.
+Validation commands/exits follow after the checkpoint; logs/ledger are under
+`target/m8b/task21/retained/`. All-reference/core M8 missing before: 0/0.
+
+D197 validation (all exit 0; log prefix `target/m8b/task21/retained/`):
+
+- `timeout 600s cargo test -p pe --lib` — exit 0; `phase2-host-tests.log`.
+- `timeout 900s cargo xtask guest-dlls` — exit 0; `phase2-guest-dlls.log`.
+- `timeout 300s cargo xtask check-guest-binaries` — exit 0; `phase2-check-guest-binaries.log`.
+- `timeout 300s cargo xtask check-guest-unsafe` — exit 0; `phase2-check-guest-unsafe.log`.
+- `timeout 900s cargo xtask guest-progs` — exit 0; `phase2-guest-progs.log`.
+- `timeout 1200s cargo xtask conformance k32_file_version_subset` — exit 0; `phase2-conformance.log`.
+- `timeout 1200s cargo xtask conformance --repeat 3 k32_file_version_subset` — exit 0; `phase2-conformance-repeat.log`.
+- `timeout 300s cargo xtask api-status --write` — exit 0; `phase2-api-write.log`.
+- `timeout 300s cargo xtask api-status --check` — exit 0; `phase2-api-check.log`.
+- `timeout 300s cargo xtask api-status --strict` — exit 0; `phase2-api-strict.log`.
+- `timeout 300s cargo fmt --all -- --check` — exit 0; `phase2-host-fmt.log`.
+- `timeout 300s cargo fmt --manifest-path guest-dlls/Cargo.toml --all -- --check` — exit 0; `phase2-guest-fmt.log`.
+- `timeout 30s git diff --check` — exit 0; `phase2-diff-check.log`.
+- `timeout 300s cargo xtask api-status --list * --target M8` — exit 0; `phase2-m8-all.log`.
+- `timeout 300s cargo xtask api-status` — exit 0; `phase2-api-summary.log`.
+
+All-reference/core M8 missing after Phase 2: 0/0; all status tokens unchanged.
+
+
+## D198. Retained CRT functions: existing implementation and unverified defaults (M8b Task 21)
+
+Recorded 2026-11-06 after the passing D197 checkpoint, before Phase 3
+validation. All 38 retained UCRT names already exist; their 76 direct/API-set
+exposures comprise 12 tested and 64 partial rows, none missing. Reuse existing
+crt::aligned, calendar, printf and scanf and UCRT's adapters; no dependency,
+export, syscall, guest ABI or status change. Math sources/tests stay unchanged.
+
+**Explicit unverified defaults retained, not new Windows observations:**
+- Aligned heap uses requested-size metadata and preserves the original on
+  reallocation failure. Zero-size/offset edge validation, metadata mismatch
+  handling and new-mode integration remain unverified/incomplete (D181).
+- _putenv updates the independent UCRT narrow/wide tables; OS synchronization
+  and initial-snapshot breadth remain incomplete. No cross-CRT state sharing.
+- _getmaxstdio reports the real stream limit; _setmaxstdio supports 20..512
+  and fails visibly above 512 rather than advertising unavailable slots.
+  The documented extension to 8192 remains unimplemented (D181).
+- asctime/_wasctime and secure forms retain English formatting and per-thread
+  buffers; ctime shared-buffer lifetime and exact native boundary checks
+  remain unverified (D181). Existing checked calendar host tests are reused.
+- Positional/secure printf retains D182's options/argument validation. The
+  incompatible positional-type combination is not checked; %c encoding
+  failures terminate rather than skip the character; count 0 with a buffer
+  returns -1. Buffer exhaustion and conversion breadth remain partial.
+- Scanf retains D183's unverified secure-field/errno and unconvertible-input
+  choices; LEGACY_MSVCRT_COMPATIBILITY is ineffective; stream fields have a
+  2048-character window; Unicode stream modes remain unsupported.
+- Math helpers retain D184/D187/D188's current partial contracts and existing
+  native-capture replays. Uncaptured _dexp family errno/flags/handler/NaN
+  payloads and OS twins, normalization inputs/state/builds, _except1 masks/
+  operations/callback mutations/builds, and _fpieee_flt Precision/Status/
+  MXCSR clearing/other instruction forms remain unverified. Existing native
+  artifacts are not new Windows execution; do not revise protected math
+  sources/tests or claim that model-only generated tuples are observations.
+
+Existing cases are reused, with no new tests or goldens: crt_task21 is the
+explicit D181 subset (oracle=no); crt_printf21, crt_scanf21, math_except1
+and math_fpieee_codes have recorded Wine 11.21 goldens. Their _windows cases
+retain documented/native disagreements under D49. math_dexp_dnorm is oracle=no
+because Wine lacks its primitives (only captured normalization tuples are
+native observations); math_fpieee is oracle=no because Wine does not invoke
+its handler. task21_native_windows replays the existing D188 artifact controls
+and remains oracle=no. No assertion/golden/needs tag is changed.
+
+Validation commands/exits follow after the checkpoint; logs/ledger are under
+`target/m8b/task21/retained/`. All-reference/core M8 missing before: 0/0.
+Phase 4 has no remaining names in this retained set, so no D199 work is opened.
+
+D198 validation (all exit 0; log prefix `target/m8b/task21/retained/`):
+
+- `timeout 600s cargo test -p crt --lib` — exit 0; `phase3-host-tests.log`.
+- `timeout 900s cargo xtask guest-dlls` — exit 0; `phase3-guest-dlls.log`.
+- `timeout 300s cargo xtask check-guest-binaries` — exit 0; `phase3-check-guest-binaries.log`.
+- `timeout 300s cargo xtask check-guest-unsafe` — exit 0; `phase3-check-guest-unsafe.log`.
+- `timeout 900s cargo xtask guest-progs` — exit 0; `phase3-guest-progs.log`.
+- `timeout 1200s cargo xtask conformance crt_task21 crt_printf21 crt_printf21_windows crt_scanf21 crt_scanf21_windows math_dexp_dnorm math_except1 math_except1_windows math_fpieee math_fpieee_codes task21_native_windows` — exit 0; `phase3-conformance.log`.
+- `timeout 1200s cargo xtask conformance --repeat 3 crt_task21 crt_printf21 crt_printf21_windows crt_scanf21 crt_scanf21_windows math_dexp_dnorm math_except1 math_except1_windows math_fpieee math_fpieee_codes task21_native_windows` — exit 0; `phase3-conformance-repeat.log`.
+- `timeout 300s cargo xtask api-status --write` — exit 0; `phase3-api-write.log`.
+- `timeout 300s cargo xtask api-status --check` — exit 0; `phase3-api-check.log`.
+- `timeout 300s cargo xtask api-status --strict` — exit 0; `phase3-api-strict.log`.
+- `timeout 300s cargo fmt --all -- --check` — exit 0; `phase3-host-fmt.log`.
+- `timeout 300s cargo fmt --manifest-path guest-dlls/Cargo.toml --all -- --check` — exit 0; `phase3-guest-fmt.log`.
+- `timeout 30s git diff --check` — exit 0; `phase3-diff-check.log`.
+- `timeout 300s cargo xtask api-status --list * --target M8` — exit 0; `phase3-m8-all.log`.
+- `timeout 300s cargo xtask api-status` — exit 0; `phase3-api-summary.log`.
+
+All-reference/core M8 missing after Phase 3: 0/0; all status tokens unchanged.
+
+D198 final validation and preservation (2026-11-06):
+
+- `timeout 1800s cargo xtask ci --without-math-reference` — exit 0; `target/m8b/task21/retained/final-ci.log`.
+- `timeout 600s cargo clippy --manifest-path guest-dlls/Cargo.toml --workspace --target x86_64-pc-windows-gnu -- -D warnings` — exit 101; `target/m8b/task21/retained/final-guest-clippy-windows.log`.
+- `timeout 30s python3 target/m8b/task21/retained/scope_audit.py` — exit 0; `target/m8b/task21/retained/final-scope-audit.log`.
+- `timeout 30s git diff --check` — exit 0; `target/m8b/task21/retained/final-diff-check.log`.
+
+All 45 Phase 1–3 checkpoint commands exited 0, including affected host tests
+(pe 30, rtl 74, crt 137), all 18 named conformance cases and their three
+repetitions, guest builds/binary/unsafe checks, API write/check/strict,
+host/guest formatting and diff checks. The extra Windows-target guest-clippy
+command reproduces the existing unused ucrtbase imports.rs RaiseException
+failure (101); it is not repaired outside scope. The guest-fmt warning in the
+brief is not reproduced: all three current guest-format checks exit 0, and
+intrinsics.rs/math.rs are byte-identical to the starting tree.
+
+Full `cargo xtask ci` with math-reference is not run: D191/D192 record the
+analytic_complex_mathematical_acceptance timeout, and the assignment selects
+`ci --without-math-reference` as the final gate (exit 0). Do not imply full
+mathematical acceptance. No PE/parser entry point changed; no new fuzz run.
+
+Preservation audit: all original D192–D195 decision bytes are an unchanged
+prefix; incoming scope/plan/generated STATUS changes are byte-identical to
+the start. All api/status.txt tokens/tests, API reference/schema tables,
+loader, ABI, nt-types, math sources/tests, workflow files, Windows probes,
+goldens and corpus needs tags are unchanged. Of the starting tracked files,
+only six documentation/comment files changed this run. Nothing committed,
+pushed, branched, stashed, staged or submitted as a PR. No new family needs
+a syscall/guest ABI/loader change; the existing retained-label decision is
+still open. No native Windows execution is claimed. The exact commands,
+exits and log paths are in target/m8b/task21/retained/commands.jsonl and
+validation.tsv; report.txt and functions-and-gaps.tsv retain the handoff.
+
+## D199. Correction: the retained-row snapshot is stale (M8b Task 21)
+
+Recorded 2026-11-06. The 153 rows of target/m8b/task21/disposition.tsv with
+class `stub-retained` (status `missing`) are Task 21's phase-1 snapshot. They
+no longer describe the checkout, and the Task 21 record's "153 missing" wording
+must be read that way. The earlier explanation that these functions were
+unbuilt was wrong.
+
+Current status from `cargo xtask api-status --list <dll> --target M8`, joined to
+the same 153 rows: 114 partial, 16 tested, and 23 `kernelbase.dll` exposures the
+generator does not list directly. Those 23 inherit their target's status, as
+`docs/api-coverage.md` describes for forwarders and API sets. None is missing.
+The table is target/m8b/task21/retained/current-status-retained.tsv.
+
+The frozen disposition.tsv stays unchanged as the phase-1 baseline. No status,
+scope, code or manifest changed. The seventh report class (`missing-retained`
+versus `stub-retained`, D181) has no retained row to label, so it stays formally
+open until the user closes it.
+
+## D200. The seventh report class is closed without a label (M8b Task 21)
+
+Recorded 2026-11-06 on the user's decision. No retained row is `missing` or
+`stub`-classed in the current status (D199), so neither `missing-retained` nor
+`stub-retained` is needed. The question is closed without adopting either label.
+The frozen disposition.tsv keeps its historical labels as the phase-1 baseline.
+No status, scope or code changed.
+
+## D201. rand_s keeps RDRAND with no fallback (M8b)
+
+Recorded 2026-11-06 on the user's decision. `rand_s` keeps `rdrand` (D178, D179)
+and gets no fallback source. RDRAND is a CPU feature: it is absent on older x86-64
+processors and can be hidden by a hypervisor, so `rand_s` can fail on such a
+machine. That failure is accepted for M8b. The `ENOMEM` behaviour on a CPU without
+RDRAND stays an unverified choice, as D179 records it. The host-random NT entry
+(D179) is not added.

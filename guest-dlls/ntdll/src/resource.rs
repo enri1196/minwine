@@ -96,7 +96,7 @@ impl Tree {
             let isdir = depth < 2 || directory;
             let missing = [TYPE, NAME, LANG][depth as usize];
             at = match self.find(at, want, isdir, missing) {
-                // Bounded neutral fallback: neutral, US English, then first.
+                // Unverified choice (D181/D196): neutral, US English, then first.
                 // Full Windows UI-language/MUI fallback is not claimed.
                 Err(LANG) if want == 0 && self.count(at)? > 0 => {
                     self.find(at, 0x409, isdir, LANG).or_else(|_| self.child(at + 16, isdir))?

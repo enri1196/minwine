@@ -305,7 +305,7 @@ vanilla Wine, heap and SEH.
 - **Windows and messages:** `user32` and the `gdi32` basics over SDL3: window classes, `CreateWindowEx`, the message queue per thread, `PeekMessage`/`GetMessage`/`DispatchMessage`, window procedures, focus, cursor, clipboard text, DPI awareness, display modes and fullscreen, and `MsgWaitForMultipleObjects`. Enough GDI for a window to clear and blit (no full GDI renderer).
 - **Input:** keyboard and mouse messages, raw input, XInput (`xinput1_4`) and DirectInput 8 basics over SDL's gamepad API.
 - **Audio:** `mmdevapi`/WASAPI shared mode over SDL3 audio, XAudio2 through FAudio, `winmm` `waveOut` basics.
-- **What games need around them:** overlapped I/O, I/O completion ports and APCs (`NtQueueApcThread`, alertable waits); the registry (`advapi32`, prefix-backed hives); `CreateProcess` for application child processes (a second minwine process in the same prefix, with handle inheritance and wait); the console object (§4.4); manifests and activation contexts; `shell32`/`shlwapi` known-folder paths; COM basics (`CoInitializeEx`, `CoCreateInstance` for in-process servers, the class factories the audio and input stack needs).
+- **What games need around them:** overlapped I/O, I/O completion ports and APCs (`NtQueueApcThread`, alertable waits); the registry (`advapi32`, prefix-backed hives); `CreateProcess` for application child processes (a second minwine process in the same prefix, with handle inheritance and wait); the console object (§4.4); manifests and activation contexts; `shell32`/`shlwapi` known-folder paths; COM basics (`CoInitializeEx`, `CoCreateInstance` for in-process servers, the class factories the audio and input stack needs); `bcrypt.dll` as a whole (D195; python's `BCryptGenRandom` is the first need).
 - **Exit:** a set of SDL-free Win32 test programs (window plus message loop, raw input, XInput, WASAPI tone, XAudio2 through FAudio, overlapped file read with an IOCP, child process with an inherited pipe) match Windows-documented behaviour; at least two target-set programs that need no 3D graphics run to their scripted end state.
 
 ### M10: Graphics (8 to 12 weeks)
@@ -317,7 +317,7 @@ vanilla Wine, heap and SEH.
 
 ### M11: Game compatibility (open-ended, measured)
 - Work through the target set (§5.2) in rank order. For each title: a scripted run (start, menu, a fixed in-game scene or benchmark mode), a pass/fail state and frame-time statistics against Proton.
-- Typical areas: `NtQuerySystemInformation` breadth, CPU topology, `winhttp`/`ws2_32` networking, `dbghelp`, `bcrypt`/`crypt32` hashing, `setupapi`, `hid`, `dinput`, shader caches, launchers' child processes, raw `syscall` instructions through Syscall User Dispatch.
+- Typical areas: `NtQuerySystemInformation` breadth, CPU topology, `winhttp`/`ws2_32` networking, `dbghelp`, `crypt32` hashing (`bcrypt.dll` moved to M9, D195), `setupapi`, `hid`, `dinput`, shader caches, launchers' child processes, raw `syscall` instructions through Syscall User Dispatch.
 - **Exit per release:** the target-set pass count and the Proton comparison are published in `docs/targets.md`; a regression in either blocks the release.
 
 ### 5.1 API coverage (all milestones)

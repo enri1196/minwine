@@ -2558,6 +2558,10 @@ ref msvcrt.dll tmpfile
 # one of D119's frozen names; mingw-w64's import library leaves it out.
 ref msvcrt.dll isprint
 
+# D195: bcrypt.dll moves to M9 as a whole (python's BCryptGenRandom and the
+# rest of the DLL). Placed before the later-tier list so first match wins.
+plan bcrypt.dll *   M9
+
 # --------------------------------------------- later tier: whole DLLs
 plan msvcrt.dll|advapi32.dll|bcrypt.dll|ws2_32.dll|shell32.dll|shlwapi.dll|ole32.dll|oleaut32.dll|user32.dll|gdi32.dll|version.dll *   later
 

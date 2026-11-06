@@ -110,6 +110,7 @@ for genuinely retained missing APIs is still awaiting the user's choice;
 remain frozen. A passing bounded subset case supports `partial`, not automatic
 promotion to `tested`; the new resource/version/UCRT comments name remaining
 behavior. Self-checking cases assert explicit documented/subset contracts; the
-independent k32_resources oracle case still lacks goldens because this session's
-Wine setup could not bind its server socket. That is an unavailable comparison,
-not a Windows observation or a waived milestone gate. IMPLEMENTED remains 7.
+independent k32_resources oracle case subsequently received Wine 11.21 goldens
+in D182, superseding D181's unavailable socket-bound capture. D196 revalidates
+both cases without altering those goldens or treating the subset as complete.
+IMPLEMENTED remains 7.

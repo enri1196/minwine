@@ -160,8 +160,10 @@ pub extern "system" fn RtlFormatMessage(
     format_message(format, width, ignore_inserts, ansi, array, args, buffer, size, returned)
 }
 
-/// `NTSTATUS RtlFormatMessageEx(..., PULONG returned, ULONG flags)`: the
-/// same, the flags ignored (as the oracle).
+/// Candidate `RtlFormatMessageEx` adapter: the final argument is unused.
+/// Its type and insert-context semantics remain unverified (D187/D188/D196);
+/// the existing plain-text check does not establish the insert ABI. Keep
+/// partial until independent Windows evidence resolves that argument.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn RtlFormatMessageEx(

@@ -666,3 +666,32 @@ Moving any of these into M8b is a plan decision, so none is implemented here.
 - Full CI timed out (124) in unchanged complex-math acceptance; extra guest
   clippy fails on unchanged unused RaiseException. Logs: target/m8b/task18/followup/.
 - Goldens/status unchanged; all edits uncommitted on master.
+
+## Task 21 retained Phase 1 — 2026-11-06 (D196)
+
+- Re-derived all 153 historical exposures: 135 partial, 18 tested, 0 missing.
+- Resources/messages: 29 existing functions, 57 rows; no new export or promotion.
+- Six existing cases pass individually and three repetitions; pe/rtl host tests pass.
+- Guest builds, binary/unsafe, API write/check/strict, host/guest fmt and diff checks pass.
+- M8 missing before/after: 0/0 (core and all reference tiers).
+- Corrected stale oracle/Ex ABI comments; retained unverified choices in D196.
+- Logs: target/m8b/task21/retained/phase1-*.log; IMPLEMENTED=7, Task 21 PROGRESS.
+
+## Task 21 retained Phase 2 — 2026-11-06 (D197)
+
+- Ten version functions already exist; all 20 frozen exposures remain partial.
+- Existing k32_file_version_subset passes individually and three repetitions.
+- PE host tests, guest builds, binary/unsafe and API write/check/strict pass.
+- Host/guest fmt and diff checks pass; no parser entry point changed.
+- M8 missing before/after: 0/0; native failure/search/MUI choices remain unverified.
+- Logs: target/m8b/task21/retained/phase2-*.log; IMPLEMENTED=7, Task 21 PROGRESS.
+
+## Task 21 retained Phase 3 — 2026-11-06 (D198)
+
+- 38 existing CRT functions, 76 exposures: 12 tested, 64 partial, 0 missing.
+- All eleven named existing CRT/native-replay cases pass, including three repetitions.
+- CRT host suite: 137 passed; no math source/test, status or golden changed.
+- Guest builds, binary/unsafe, API write/check/strict, host/guest fmt and diff pass.
+- M8 missing before/after: 0/0; existing unverified defaults retained in D198.
+- Logs: target/m8b/task21/retained/; final CI without math-reference passes; guest clippy 101 (known import).
+- No Phase 4 names remain; IMPLEMENTED=7, Task 21 PROGRESS.
