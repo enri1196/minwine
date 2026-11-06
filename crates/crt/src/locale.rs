@@ -1,4 +1,25 @@
-//! D107's locale names, categories and formatting values (D177).
+//! D107/D193 locale names, categories and formatting values (D177).
+use core::sync::atomic::{AtomicU32, Ordering};
+
+/// Each DLL owns a generation; zero in a thread's block means never built.
+#[derive(Debug)]
+pub struct LconvGeneration(AtomicU32);
+impl LconvGeneration {
+    pub const fn initial() -> Self {
+        Self(AtomicU32::new(1))
+    }
+    pub fn current(&self) -> u32 {
+        self.0.load(Ordering::Acquire)
+    }
+    pub fn bump(&self) {
+        let _ = self.0.fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| Some(n.wrapping_add(1).max(1)));
+    }
+    pub fn refresh_generation(&self, recorded: u32) -> Option<u32> {
+        let current = self.current();
+        (recorded != current).then_some(current)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
 pub enum Locale {
@@ -13,6 +34,14 @@ impl Locale {
             b"" | b".1252" => Some(Self::Ansi),
             b".UTF-8" | b".UTF8" | b".utf8" => Some(Self::Utf8),
             _ => None,
+        }
+    }
+    /// D193: acceptance observed in D191; returned names/codepages unverified.
+    pub fn lookup_ucrt(name: &[u8]) -> Option<Self> {
+        match name {
+            b"en-US" => Some(Self::Ansi),
+            b"English_United States.utf8" | b".65001" => Some(Self::Utf8),
+            _ => Self::lookup(name),
         }
     }
     pub const fn name(self) -> &'static [u8] {
@@ -102,6 +131,41 @@ pub fn conventions(state: State, unsigned_char: bool) -> ([usize; 10], [u8; 8]) 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn lconv_generations_preserve_and_invalidate_thread_objects() {
+        let global = LconvGeneration::initial();
+        let other_dll = LconvGeneration::initial();
+        let built = global.refresh_generation(0).unwrap();
+        assert_eq!(global.refresh_generation(built), None);
+        global.bump();
+        assert!(global.refresh_generation(built).is_some());
+        assert_eq!(other_dll.refresh_generation(built), None);
+        let rebuilt = global.current();
+        assert_eq!(global.refresh_generation(rebuilt), None);
+        // Zero stays reserved even on wraparound.
+        let wrapping = LconvGeneration(AtomicU32::new(u32::MAX));
+        wrapping.bump();
+        assert_eq!(wrapping.refresh_generation(0), Some(1));
+    }
+    #[test]
+    fn ucrt_accepted_names_only() {
+        for (name, expected) in [
+            (b"C".as_slice(), Locale::C),
+            (b"", Locale::Ansi),
+            (b".1252", Locale::Ansi),
+            (b".UTF-8", Locale::Utf8),
+            (b".UTF8", Locale::Utf8),
+            (b".utf8", Locale::Utf8),
+            (b"en-US", Locale::Ansi),
+            (b"English_United States.utf8", Locale::Utf8),
+            (b".65001", Locale::Utf8),
+        ] {
+            assert_eq!(Locale::lookup_ucrt(name), Some(expected));
+        }
+        for name in [b"English_United States.1252".as_slice(), b"POSIX", b".utf-8", b"French", b"c"] {
+            assert_eq!(Locale::lookup_ucrt(name), None);
+        }
+    }
     #[test]
     fn accepted_names_only() {
         for (name, expected) in [

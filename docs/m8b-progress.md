@@ -652,3 +652,17 @@ Moving any of these into M8b is a plan decision, so none is implemented here.
   and all math sources/tests are untouched. Host fmt passes. Existing-file owners
   must resolve formatting outside Task 20; rerun guest fmt before DONE.
 - No comparison/speed claim, benchmark publication or milestone advancement.
+
+## Task 18 follow-up — 2026-11-06 (D192/D193)
+
+- Localeconv preserves mutations and refreshes retained pointers on relevant
+  setters, with independent DLL generations. Cross-thread behavior is unverified.
+- UCRT adds en-US, English_United States.utf8 and .65001; result strings/codepages
+  remain unverified. msvcrt names and its known UTF8 divergence stay unchanged.
+- Probe-only CTYPE2/3 masks and the five-page DBCS full sweep await Windows;
+  runtime classification/DBCS behavior and the manual workflow are unchanged.
+- CRT tests, guest build/binary/unsafe checks, probe build, both format checks,
+  five-repeat focused conformance and CI --without-math-reference pass.
+- Full CI timed out (124) in unchanged complex-math acceptance; extra guest
+  clippy fails on unchanged unused RaiseException. Logs: target/m8b/task18/followup/.
+- Goldens/status unchanged; all edits uncommitted on master.

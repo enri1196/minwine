@@ -1,11 +1,12 @@
 //! D107 locale subset; independent categories and per-thread snapshots (D177).
 use crate::errno::{self, field};
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-use crt::locale::{Locale, State};
+use crt::locale::{LconvGeneration, Locale, State};
 use crt::secure::{EILSEQ, EINVAL, ERANGE, Pending, STRUNCATE, Step, TRUNCATE, utf8_step};
 use guest_common::ptr;
 
 static GLOBAL: AtomicU32 = AtomicU32::new(0);
+static GENERATION: LconvGeneration = LconvGeneration::initial();
 
 pub fn state() -> State {
     let ptd = errno::ptd();
@@ -31,6 +32,9 @@ pub fn configure(kind: i32) -> i32 {
         2 | -1 => ptr::write_u32(slot, 2),
         _ => return crate::invalid::fail(-1),
     }
+    if kind != 0 && (if kind == 1 { 1 } else { 2 }) != old {
+        refresh_lconv(GENERATION.current());
+    }
     old
 }
 
@@ -40,18 +44,21 @@ pub extern "C" fn setlocale(category: i32, name: u64) -> u64 {
         return crate::invalid::fail(0);
     }
     if name != 0 {
-        let Some(locale) = Locale::lookup(crate::ptr::cstr(name)) else { return 0 };
+        let Some(locale) = Locale::lookup_ucrt(crate::ptr::cstr(name)) else { return 0 };
         let ptd = errno::ptd();
         if ptr::read_u32(ptd + field::LOCALE_MODE) == 1 {
             let slot = ptd + field::LOCALE_STATE;
             ptr::write_u32(slot, State(ptr::read_u32(slot)).set(category, locale).0);
-        } else {
-            let _ =
-                GLOBAL.fetch_update(Ordering::AcqRel, Ordering::Acquire, |s| Some(State(s).set(category, locale).0));
+        } else if let Ok(previous) =
+            GLOBAL.fetch_update(Ordering::AcqRel, Ordering::Acquire, |s| Some(State(s).set(category, locale).0))
+            && matches!(category, 0 | 3 | 4)
+            && previous != State(previous).set(category, locale).0
+        {
+            GENERATION.bump();
         }
     }
     if name != 0 && matches!(category, 0 | 3 | 4) {
-        localeconv();
+        refresh_lconv(GENERATION.current());
     }
     let s = state();
     if category == 0 {
@@ -63,7 +70,16 @@ pub extern "C" fn setlocale(category: i32, name: u64) -> u64 {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn localeconv() -> u64 {
-    guest_common::locale::lconv(errno::ptd() + field::LCONV, state(), false)
+    let ptd = errno::ptd();
+    if let Some(generation) = GENERATION.refresh_generation(ptr::read_u32(ptd + field::LCONV_GENERATION)) {
+        refresh_lconv(generation);
+    }
+    ptd + field::LCONV
+}
+fn refresh_lconv(generation: u32) {
+    let ptd = errno::ptd();
+    guest_common::locale::lconv(ptd + field::LCONV, state(), false);
+    ptr::write_u32(ptd + field::LCONV_GENERATION, generation);
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn ___lc_codepage_func() -> u32 {

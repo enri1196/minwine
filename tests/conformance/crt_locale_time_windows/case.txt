@@ -1,7 +1,7 @@
-# D177/D49: Microsoft localeconv copied values/fourth separator, setlocale
-# invalid-category handler, valid UTF-8 supplementary conversion and overlong
-# rejection; Wine 11.21 differs (target/m8b/task18/oracle-research/).
-# Also explicitly labeled D107 accepted-name restrictions and conversion limits.
+# D49/D191/D192: Windows-observed localeconv caller mutation and USD spelling;
+# D177 relevant setlocale refresh, invalid-category handler and UTF-8 contracts.
+# D193 amends D107 UCRT acceptance only; alias result strings/codepages unverified.
+# Includes explicit subset name restrictions and conversion limits.
 exe = crt_locale_time_windows.exe
 since = M8
 oracle = no

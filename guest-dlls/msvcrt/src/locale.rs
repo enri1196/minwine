@@ -1,13 +1,14 @@
 //! msvcrt-owned global locales and per-thread public lconv buffers (D177).
 use crate::errno::{self, field};
 use core::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
-use crt::locale::{Locale, State};
+use crt::locale::{LconvGeneration, Locale, State};
 use guest_common::ptr;
 
 #[allow(non_upper_case_globals)]
 #[unsafe(no_mangle)]
 pub static __mb_cur_max: AtomicI32 = AtomicI32::new(1);
 static GLOBAL: AtomicU32 = AtomicU32::new(0);
+static GENERATION: LconvGeneration = LconvGeneration::initial();
 static UNSIGNED: AtomicBool = AtomicBool::new(false);
 pub fn init() {}
 pub fn state() -> State {
@@ -27,11 +28,17 @@ pub extern "C" fn setlocale(category: i32, name: u64) -> u64 {
         let Some(locale) = Locale::lookup(bytes) else {
             return 0;
         };
-        let _ = GLOBAL.fetch_update(Ordering::AcqRel, Ordering::Acquire, |s| Some(State(s).set(category, locale).0));
+        if let Ok(previous) =
+            GLOBAL.fetch_update(Ordering::AcqRel, Ordering::Acquire, |s| Some(State(s).set(category, locale).0))
+            && matches!(category, 0 | 3 | 4)
+            && previous != State(previous).set(category, locale).0
+        {
+            GENERATION.bump();
+        }
         __mb_cur_max.store(state().get(2).mb_max(), Ordering::Release);
     }
     if name != 0 && matches!(category, 0 | 3 | 4) {
-        localeconv();
+        refresh_lconv(GENERATION.current());
     }
     let s = state();
     if category == 0 {
@@ -42,12 +49,22 @@ pub extern "C" fn setlocale(category: i32, name: u64) -> u64 {
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn localeconv() -> u64 {
-    guest_common::locale::lconv(errno::ptd() + field::LCONV, state(), UNSIGNED.load(Ordering::Acquire))
+    let ptd = errno::ptd();
+    if let Some(generation) = GENERATION.refresh_generation(ptr::read_u32(ptd + field::LCONV_GENERATION)) {
+        refresh_lconv(generation);
+    }
+    ptd + field::LCONV
+}
+fn refresh_lconv(generation: u32) {
+    let ptd = errno::ptd();
+    guest_common::locale::lconv(ptd + field::LCONV, state(), UNSIGNED.load(Ordering::Acquire));
+    ptr::write_u32(ptd + field::LCONV_GENERATION, generation);
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn __lconv_init() -> i32 {
     UNSIGNED.store(true, Ordering::Release);
-    localeconv();
+    GENERATION.bump();
+    refresh_lconv(GENERATION.current());
     0
 }
 #[unsafe(no_mangle)]

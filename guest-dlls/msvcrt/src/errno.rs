@@ -38,7 +38,9 @@ pub mod field {
     pub const RAND: u64 = 432;
     /// The `tm` the time conversions share (D178).
     pub const TM: u64 = 440;
-    pub const SIZE: u64 = 480;
+    /// D192: generation of the public lconv object; zero means never built.
+    pub const LCONV_GENERATION: u64 = 480;
+    pub const SIZE: u64 = 488;
 }
 
 /// `FLS_OUT_OF_INDEXES`.

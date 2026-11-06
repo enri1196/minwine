@@ -1,6 +1,9 @@
 // level: crt
 // cflags: -fno-builtin
-// D177/D49 documented Windows contracts differing from Wine 11.21.
+// D49 self-checks: D191/D192 observe caller mutation surviving localeconv,
+// superseding D177's reading of Learn's copied-values contract. D177 requires
+// relevant setlocale calls to refresh retained pointers. D193 amends UCRT names;
+// returned names/codepages for those aliases remain unverified on Windows.
 #include <locale.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -13,14 +16,21 @@ static void __cdecl handler(const wchar_t *a,const wchar_t *b,const wchar_t *c,u
     (void)a;(void)b;(void)c;(void)d;(void)e;++handler_calls;
 }
 int main(void) {
-    setlocale(LC_ALL,"C");
-    struct lconv *lc=localeconv();lc->frac_digits=5;
-    expect("caller mutation does not change locale",localeconv()->frac_digits==127);
+    expect("set C",setlocale(LC_ALL,"C")!=NULL);
+    struct lconv *lc=localeconv();char fresh=lc->frac_digits;lc->frac_digits=5;
+    expect("D191 caller mutation survives localeconv",localeconv()==lc && lc->frac_digits==5);
+    expect("query keeps caller mutation",setlocale(LC_ALL,NULL)!=NULL && localeconv()->frac_digits==5);
+    const int unrelated[]={LC_COLLATE,LC_CTYPE,LC_TIME};
+    for (unsigned i=0;i<sizeof unrelated/sizeof unrelated[0];i++)
+        expect("unrelated category keeps caller mutation",setlocale(unrelated[i],".1252")!=NULL && localeconv()->frac_digits==5);
+    expect("same locale refreshes caller object",setlocale(LC_ALL,"C")!=NULL && lc->frac_digits==fresh && localeconv()==lc);
     _set_invalid_parameter_handler(handler);errno=0;
     expect("invalid category handler",setlocale(99,"C")==NULL && handler_calls==1 && errno==EINVAL);
     expect("negative category",setlocale(-2,"C")==NULL && handler_calls==2);
     expect("invalid thread mode",_configthreadlocale(99)==-1 && handler_calls==3 && errno==EINVAL);
-    const char *reject[]={"en-US","English_United States.1252","POSIX",".65001",".utf-8","c"};
+    const char *accept[]={"en-US","English_United States.utf8",".65001"};
+    for (unsigned i=0;i<sizeof accept/sizeof accept[0];i++) expect("D193 UCRT accepted name",setlocale(LC_ALL,accept[i])!=NULL);
+    const char *reject[]={"English_United States.1252","POSIX",".utf-8","c"};
     errno=123;
     for (unsigned i=0;i<sizeof reject/sizeof reject[0];i++) expect("D107 name restriction",setlocale(LC_ALL,reject[i])==NULL && errno==123 && handler_calls==3);
     setlocale(LC_ALL,".UTF8");
@@ -34,10 +44,11 @@ int main(void) {
     expect("count overflow wide",wcstombs(b,L"A",(size_t)INT32_MAX+1)==(size_t)-1 && handler_calls==5 && errno==EINVAL);
     expect("NULL source",mbstowcs(w,NULL,8)==(size_t)-1 && handler_calls==6 && errno==EINVAL);
     setlocale(LC_ALL,"C");lc=localeconv();
-    setlocale(LC_NUMERIC,".1252");expect("setlocale refreshes public numeric object",!strcmp(lc->thousands_sep,",") && !*lc->currency_symbol);
+    expect("numeric locale accepted",setlocale(LC_NUMERIC,".1252")!=NULL);
+    expect("D192 setlocale refreshes retained numeric object",!strcmp(lc->thousands_sep,",") && !*lc->currency_symbol);
     setlocale(LC_MONETARY,".1252");expect("setlocale refreshes public monetary object",!strcmp(lc->currency_symbol,"$") && lc->frac_digits==2);
     setlocale(LC_ALL,".1252");lc=localeconv();
-    expect("observed int_curr_symbol is USD without a separator (Windows probe, D190)",!strcmp(lc->int_curr_symbol,"USD") && lc->_W_int_curr_symbol[3]==0);
+    expect("observed int_curr_symbol is USD without a separator (Windows probe, D191)",!strcmp(lc->int_curr_symbol,"USD") && lc->_W_int_curr_symbol[3]==0);
     _set_invalid_parameter_handler(NULL);
     printf("failures %d\n",failures);return failures!=0;
 }

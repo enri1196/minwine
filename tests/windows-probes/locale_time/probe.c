@@ -20,10 +20,11 @@ static int capture(EXCEPTION_POINTERS *ep) { exception=ep->ExceptionRecord->Exce
 #define PROBE_NOINLINE __attribute__((noinline))
 #endif
 PROBE_NOINLINE static BOOL classify(DWORD kind,const WCHAR *s,int count,WORD *out) { return GetStringTypeW(kind,s,count,out); }
-static void query(const char *label,DWORD kind,const WCHAR *s,int count,WORD *out) {
+static BOOL query(const char *label,DWORD kind,const WCHAR *s,int count,WORD *out) {
     BOOL result=0;exception=0;SetLastError(0x1234);
     __try { result=classify(kind,s,count,out); } __except(capture(GetExceptionInformation())) {}
     DWORD error=GetLastError();text("TYPE ");text(label);value("ok",result);value("error",error);value("exception",exception);text("\n");
+    return result;
 }
 static void classification(void) {
     static const WCHAR samples[]={0,9,10,32,33,36,48,65,97,0x7f,0x80,0x81,0x9f,0xa0,0xc9,0xe9,0x152,0x301,0x3a9,0x416,0x20ac,0x4e2d,0xd83d,0xde00,0xd800,0xdc00};
@@ -37,11 +38,23 @@ static void classification(void) {
     WCHAR same[2]={'A',0};query("same",1,same,1,(WORD *)same);
     query("bad_info",0,L"A",1,output);
     query("ctype2",2,L"A",1,output);query("ctype3",4,L"A",1,output);
+    for(unsigned kind=2;kind<=4;kind+=2) {
+        const char *label=kind==2?"CTYPE2":"CTYPE3";
+        if(query(label,kind,samples,sizeof samples/sizeof samples[0],output))
+            for(unsigned i=0;i<sizeof samples/sizeof samples[0];i++) {
+                text(label);value("u",samples[i]);value("mask",output[i]);text("\n");
+            }
+    }
     static const UINT pages[]={0,1,2,3,1252,65001,20127,437,932,936,949,950,1361,1200,0xffffffff};
     static const BYTE bytes[]={0,0x7f,0x80,0x81,0x9f,0xa0,0xdf,0xe0,0xfc,0xfd,0xfe,0xff};
     for(unsigned p=0;p<sizeof pages/sizeof pages[0];p++)for(unsigned b=0;b<sizeof bytes;b++) {
         SetLastError(0x1234);BOOL lead=IsDBCSLeadByteEx(pages[p],bytes[b]);DWORD error=GetLastError();
         text("LEAD");value("cp",pages[p]);value("byte",bytes[b]);value("lead",lead);value("error",error);text("\n");
+    }
+    static const UINT dbcs_pages[]={932,936,949,950,1361};
+    for(unsigned p=0;p<sizeof dbcs_pages/sizeof dbcs_pages[0];p++)for(unsigned b=0;b<256;b++) {
+        SetLastError(0x1234);BOOL lead=IsDBCSLeadByteEx(dbcs_pages[p],(BYTE)b);DWORD error=GetLastError();
+        text("LEADALL");value("cp",dbcs_pages[p]);value("byte",b);value("lead",lead);value("error",error);text("\n");
     }
 }
 typedef char *(__cdecl *set_fn)(int,const char *);

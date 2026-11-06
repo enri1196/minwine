@@ -42,6 +42,8 @@ pub mod field {
     /// D157 checked large polynomial workspaces, including interrupted calls.
     pub const POLYNOMIAL_ALLOCATIONS: u64 = 64;
     pub const LOCALE_STATE: u64 = 72;
+    /// D192: generation of the public lconv object; zero means never built.
+    pub const LCONV_GENERATION: u64 = 76;
     pub const LCONV: u64 = 80;
     pub const LOCALE_QUERY: u64 = 232;
     /// The handle `_endthread` closes for a `_beginthread` thread (D178).
