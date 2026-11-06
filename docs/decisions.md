@@ -9495,7 +9495,7 @@ decisions.md (exit 2); removed it before the final clean check.
 Recorded 2026-11-06. The earlier native run (D204, run 42213276670) recorded
 wcsxfrm keys for three English-US strings only, which cannot establish the
 collation keys. The locale probe now calls ucrtbase's wcsxfrm under the explicit
-English_United States.1252 collation locale for 42 strings: the empty string,
+English_United States.1252 collation locale for 40 strings: the empty string,
 ASCII letters and digits, case pairs, accented and German sharp-s and AE forms,
 Greek, Cyrillic, CJK, fullwidth and circled forms, punctuation and currency.
 Each line prints the input code units, the required length (NULL destination),
