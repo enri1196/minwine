@@ -695,3 +695,10 @@ Moving any of these into M8b is a plan decision, so none is implemented here.
 - M8 missing before/after: 0/0; existing unverified defaults retained in D198.
 - Logs: target/m8b/task21/retained/; final CI without math-reference passes; guest clippy 101 (known import).
 - No Phase 4 names remain; IMPLEMENTED=7, Task 21 PROGRESS.
+
+## Task 18 CRT observation probe — 2026-11-06 (D202)
+- Added crt_unverified/probe.c and README for D177/D182 files/conversions and D178 strftime.
+- Added manual crt-unverified-probe workflow using the locale-time runner/capture/SEH pattern.
+- No expected values or Windows results; explicit locales, SEH and raw bytes retain uncertainties.
+- Sparse-only 3 GiB setup may skip; truly absent file timestamps cannot be forced by zero requests.
+- Local checks/logs: target/m8b/task18/crt-probe/; native dispatch/artifact review and status decisions pending.
