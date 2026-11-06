@@ -41,6 +41,8 @@ UTF8 extension may deliberately differ from native DLLs. Native observations
 are needed before promoting the unverified fields/errors in D177. This
 probe does not establish whole-UCD equivalence, locale-dependent collation,
 local-time/DST behavior, or clock-range failure by changing the machine clock.
+D207 adds a wcsxfrm sample under English-US collation (`XFRM i=` lines: input code units,
+required length, returned length and key code units for 42 strings). Observation only.
 The CTYPE2/3 masks and full DBCS sweep added by D192 await a new native run;
 neither runtime behavior is expanded by the probe additions. D191 remains
 the record of the earlier native observations.

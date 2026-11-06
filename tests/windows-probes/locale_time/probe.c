@@ -106,7 +106,29 @@ static void crt(const WCHAR *dll,const char *label) {
     if(time) { LONGLONG out=-2,first=time(&out),next=time(NULL);text("TIME");value("output_equal",first==out);value("plausible",first>=1577836800LL && first<4102444800LL);value("bounded",next>=first && next-first<=10);text("\n"); }
     // Leave modules loaded: native CRT teardown need not define probe observations.
 }
+/* D207: wcsxfrm collation keys under the explicit English-US collation locale. */
+typedef size_t (__cdecl *xfrm_fn)(WCHAR *,const WCHAR *,size_t);
+static void hex16(unsigned v) { char b[5];static const char d[]="0123456789abcdef";for(int k=3;k>=0;k--){b[k]=d[v&15];v>>=4;}b[4]=0;text(b); }
+static void transform_sweep(void) {
+    static const WCHAR *const inputs[]={L"",L"a",L"A",L"b",L"B",L"apple",L"Apple",L"apples",L"banana",L"Banana",L"cafe",L"caf\x00e9",L"cafe\x0301",L"\x00e9t\x00e9",L"zebra",L"1",L"10",L"2",L"-",L"_",L" ",L"a b",L"ab",L"\x00df",L"ss",L"\x00c6",L"AE",L"\x0391",L"\x03b1",L"\x0416",L"\x0436",L"\x4e2d",L"\x6587",L"\x3042",L"\x30a2",L"\xff21",L"\x2460",L"!",L"\x20ac",L"$"};
+    HMODULE m=LoadLibraryW(L"ucrtbase.dll");
+    if(!m) { text("XFRM loaded=0\n"); return; }
+    set_fn set=(set_fn)(void *)GetProcAddress(m,"setlocale");
+    xfrm_fn xfrm=(xfrm_fn)(void *)GetProcAddress(m,"wcsxfrm");
+    if(!set||!xfrm) { text("XFRM available=0\n"); return; }
+    text("XFRM"); value("collate_set",set(1,"English_United States.1252")!=NULL); value("count",sizeof inputs/sizeof inputs[0]); text("\n");
+    for(unsigned i=0;i<sizeof inputs/sizeof inputs[0];i++) {
+        WCHAR key[64];size_t required=xfrm(NULL,inputs[i],0);
+        for(unsigned k=0;k<64;k++) key[k]=0xa5a5;
+        size_t ret=xfrm(key,inputs[i],64);
+        text("XFRM i=");number(i);text(" input=[");
+        for(unsigned k=0;inputs[i][k];k++) { if(k)text(","); hex16(inputs[i][k]); }
+        text("]");value("required",required);value("ret",ret);text(" key=[");
+        for(unsigned k=0;k<ret&&k<64;k++) { if(k)text(","); hex16(key[k]); }
+        text("]\n");
+    }
+}
 void probe_entry(void) {
     text("INFO format=1 native Windows locale/classification/time probe\n");value("ACP",GetACP());text("\n");
-    classification();crt(L"ucrtbase.dll","ucrtbase");crt(L"msvcrt.dll","msvcrt");text("END\n");ExitProcess(0);
+    classification();crt(L"ucrtbase.dll","ucrtbase");crt(L"msvcrt.dll","msvcrt");transform_sweep();text("END\n");ExitProcess(0);
 }
