@@ -105,7 +105,7 @@ int main(void) {
     setup=setup && GetFileSizeEx(large,&actual) && actual.QuadPart==size.QuadPart;
     if(large!=INVALID_HANDLE_VALUE)CloseHandle(large);
     check("3 GiB independent file size",setup);
-    struct _stat64i32 st;
+    struct _stat64i32 st={0};
     r=_wstat64i32(L"t21w_large.bin",&st);
     check("run 42213276670: wstat64i32 overflow zero size",setup && r==-1 && errno==132 && st.st_size==0 && handled==0);
     DeleteFileW(L"t21w_large.bin");

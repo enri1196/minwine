@@ -773,3 +773,16 @@ Moving any of these into M8b is a plan decision, so none is implemented here.
 - Host and oracle=no guest coverage added; both APIs remain partial; common goldens unchanged.
 - Task 18 DONE under D209; DBCS conversion, _wgetcwd/_TRUNCATE/lconv gaps stay documented.
 - Validation commands/exits/logs: D214 and target/m8b/collation/commands.jsonl; no commit or push.
+
+## 2026-11-06 — Task 22 release-candidate validation
+
+- Scope: release guest DLLs (user decision: release pass suffices); IMPLEMENTED stays 7.
+- Guest: `guest-dlls --release`, check-guest-binaries, check-guest-unsafe, guest-progs: all exit 0.
+- `ci --without-math-reference` exit 0; default conformance exit 0; thread stress k32_prodcons and k32_tlsthreads 1000 runs each.
+- Named M8 run (101 non-corpus since-M8 cases): 99 ok; the 2 failures were test-source bugs, fixed below and rerun ok (only those 2 rerun).
+- Corpus: 9 eligible cases ok, 10 excluded with explicit needs=M9/M11; repeat 2 ok for all 9.
+- 23 state/thread/SEH cases: 100 runs each, all ok.
+- PE parse and NT decode fuzz: 600 s each, no crashes.
+- Release math reference: 28 passed, 1 ignored (bessel::independent_bessel_orders, D163); 2111 s.
+- Two fixes in test sources: crt_files21_windows initialises its stat buffer; vcruntime140_image expects strrchr (17 exports). Both oracle = no; no goldens changed.
+- Logs: target/m8b/task22/.

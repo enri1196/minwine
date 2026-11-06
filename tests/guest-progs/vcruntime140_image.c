@@ -59,7 +59,7 @@ static IMAGE_SECTION_HEADER *section_of(u8 *base, DWORD rva) {
     return 0;
 }
 
-#define N_EXPORTS 16
+#define N_EXPORTS 17
 
 /// The exports in name order, with each forwarder's target.
 static const struct {
@@ -80,6 +80,7 @@ static const struct {
     {"memmove", 0},
     {"memset", 0},
     {"strchr", "ucrtbase.strchr"},
+    {"strrchr", "ucrtbase.strrchr"},
     {"strstr", "ucrtbase.strstr"},
 };
 

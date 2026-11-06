@@ -4219,7 +4219,7 @@ Remaining prerequisites/failures:
 Finished: pending the two bounded math-reference runs; no completion claim.
 ```
 
-## Task 22 [TODO] — Validate the M8 release candidate without advancing the milestone
+## Task 22 [DONE] — Validate the M8 release candidate without advancing the milestone
 
 **Dependencies:** Task 21. **Primary files:** `xtask/src/conformance.rs`,
 corpus selection checks, CI workflow, `docs/m8b-progress.md`.
