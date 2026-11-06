@@ -51,16 +51,21 @@ void entry(void) {
     expect("initial accessor values",cp()==0 && maximum()==1 && *maxdata==1);
     expect("initial C",same(ms(0,NULL),"C") && same(us(0,NULL),"C"));
     expect("separate objects",mc()!=uc());
-    const char *names[]={"C","", ".1252", ".UTF-8", ".UTF8", ".utf8"};
+    // D203: runs 42117821746 and 42215027991. No legacy UTF-8 names.
+    const char *names[]={"C","", ".1252", "English_United States.1252"};
     for (unsigned i=0;i<sizeof names/sizeof names[0];i++) {
-        expect("accepted",ms(0,names[i])!=NULL);
-        expect("accessor values",cp()==(i==0?0u:i<3?1252u:65001u) && maximum()==(i<3?1:4) && *maxdata==(i<3?1:4));
+        expect("observed accepted/result",same(ms(0,names[i]),i==0?"C":"English_United States.1252"));
+        expect("accessor values",cp()==(i==0?0u:1252u) && maximum()==1 && *maxdata==1);
         struct lconv *lc=mc(); expect("decimal",same(lc->decimal_point,".") && lc->_W_decimal_point[0]=='.');
         expect("UCRT stays C",same(us(0,NULL),"C"));
         if (i==0) expect("C chars",lc->frac_digits==127 && !*lc->currency_symbol);
         else expect("US convention",same(lc->currency_symbol,"$") && lc->frac_digits==2);
     }
-    expect("other names rejected",ms(0,"en-US")==NULL && ms(0,".65001")==NULL);
+    const char *rejected[]={".UTF-8",".UTF8",".utf8","English_United States.utf8","en-US",".65001"};
+    for(unsigned i=0;i<sizeof rejected/sizeof rejected[0];i++)
+        expect("observed rejected, codepage unchanged",ms(0,rejected[i])==NULL && cp()==1252);
+    expect("UCRT en-US result",same(us(0,"en-US"),"en-US"));
+    us(0,"C");
     ms(0,"C");struct lconv *retained=mc();
     expect("lconv init",init()==0 && (unsigned char)retained->frac_digits==255 && (unsigned char)mc()->frac_digits==255);
     ms(0,".1252");expect("legacy refreshes public object",same(retained->currency_symbol,"$") && retained->frac_digits==2);
@@ -99,9 +104,7 @@ void entry(void) {
     format_fn format=(format_fn)(void *)GetProcAddress(m,"sprintf");
     expect("formatter export",format!=NULL);if(!format)ExitProcess(1);
     char formatted[32];
-    ms(0,".UTF8");expect("legacy UTF8 multibyte hook",format(formatted,"%ls",L"\xe9\x20ac")==5 && same(formatted,"\xc3\xa9\xe2\x82\xac"));
-    void *f=open("\xc3\xa9-\xe2\x82\xac.txt","wb");
-    expect("legacy UTF8 file",f && close(f)==0 && GetFileAttributesW(L"\xe9-\x20ac.txt")!=INVALID_FILE_ATTRIBUTES);DeleteFileW(L"\xe9-\x20ac.txt");
+    void *f;
     ms(0,".1252");expect("legacy ANSI multibyte hook",format(formatted,"%ls",L"\xe9\x20ac")==2 && same(formatted,"\xe9\x80"));
     f=open("\xe9-\x80.txt","wb");
     expect("legacy ANSI file",f && close(f)==0 && GetFileAttributesW(L"\xe9-\x20ac.txt")!=INVALID_FILE_ATTRIBUTES);DeleteFileW(L"\xe9-\x20ac.txt");

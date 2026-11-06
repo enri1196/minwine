@@ -9,7 +9,9 @@
 // "_getcwd, _wgetcwd" (maxlen <= 0 runs the handler, EINVAL),
 // "_findfirst functions" (NULL arguments: handler, EINVAL),
 // "_locking" (a locking violation is EACCES; an invalid argument EINVAL).
-// Labelled choices, not Windows observations: _mkdir(NULL) and a negative
+// D204 / run-42213276670-crt-unverified corrects _mkdir(NULL), freopen_s;
+// confirms _dup, _wgetcwd, _wchmod, large stat, and _fsopen unknown mode.
+// Labelled choices, not Windows observations: a negative
 // _locking count are invalid parameters; an unknown _fsopen share flag is
 // an invalid parameter.
 #include <direct.h>
@@ -21,6 +23,7 @@
 #include <stdlib.h>
 #include <sys/locking.h>
 #include <sys/stat.h>
+#include <windows.h>
 
 static int handled, failed;
 static void __cdecl handler(const wchar_t *e, const wchar_t *f, const wchar_t *file, unsigned line, uintptr_t r) {
@@ -52,7 +55,9 @@ int main(void) {
     r = _findnext64i32(-1, &fd);
     check("_findnext64i32 handle -1: handler, EINVAL", r == -1 && handled == 1 && errno == EINVAL);
     r = _mkdir(NULL);
-    check("choice: _mkdir(NULL): handler, EINVAL", r == -1 && handled == 1 && errno == EINVAL);
+    check("run 42213276670: _mkdir(NULL): ENOENT, error 3, no handler", r == -1 && handled == 0 && errno == ENOENT && GetLastError()==3);
+    r=_mkdir(".");
+    check("run 42213276670: _mkdir existing EEXIST",r==-1 && errno==EEXIST && handled==0);
 
     FILE *f = fopen("t21w_lock.txt", "wb");
     fputs("0123456789", f);
@@ -74,5 +79,35 @@ int main(void) {
 
     f = _fsopen("t21w_share.txt", "w", 0x99);
     check("choice: _fsopen unknown share flag: NULL, handler, EINVAL", f == NULL && handled == 1 && errno == EINVAL);
+    f=_fsopen("t21w_observed.bin","wb",_SH_DENYNO);
+    if(f)fclose(f);
+    check("native fixture created",f!=NULL);
+    f=_fsopen("t21w_observed.bin","rb?",_SH_DENYNO);
+    check("run 42213276670: unknown flag string",f==NULL && errno==EINVAL && handled==1);
+    f=_fsopen("t21w_observed.bin","r+b",_SH_DENYNO);
+    FILE *reopened=(FILE *)(uintptr_t)0x1234;
+    r=f?freopen_s(&reopened,NULL,"rb",f):-1;
+    check("run 42213276670: freopen_s NULL path EBADF",r==EBADF && errno==EBADF && reopened==NULL && handled==0);
+    // Probe leaves the original alone after this failure; lifetime stays open.
+    const int modes[]={_S_IWRITE,0444,-1};
+    for(unsigned i=0;i<3;i++) {
+        SetFileAttributesW(L"t21w_observed.bin",FILE_ATTRIBUTE_READONLY);
+        r=_wchmod(L"t21w_observed.bin",modes[i]);
+        DWORD attrs=GetFileAttributesW(L"t21w_observed.bin");
+        check("run 42213276670: wchmod independent attribute",r==0 && attrs!=INVALID_FILE_ATTRIBUTES &&
+              !!(attrs&FILE_ATTRIBUTE_READONLY)==(i==1));
+    }
+    // Independent sparse file handle establishes the actual 3 GiB size.
+    HANDLE large=CreateFileW(L"t21w_large.bin",GENERIC_READ|GENERIC_WRITE,FILE_SHARE_READ|FILE_SHARE_WRITE,NULL,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,NULL);
+    LARGE_INTEGER size;size.QuadPart=3221225472LL;
+    int setup=large!=INVALID_HANDLE_VALUE && SetFilePointerEx(large,size,NULL,FILE_BEGIN) && SetEndOfFile(large);
+    LARGE_INTEGER actual;actual.QuadPart=0;
+    setup=setup && GetFileSizeEx(large,&actual) && actual.QuadPart==size.QuadPart;
+    if(large!=INVALID_HANDLE_VALUE)CloseHandle(large);
+    check("3 GiB independent file size",setup);
+    struct _stat64i32 st;
+    r=_wstat64i32(L"t21w_large.bin",&st);
+    check("run 42213276670: wstat64i32 overflow zero size",setup && r==-1 && errno==132 && st.st_size==0 && handled==0);
+    DeleteFileW(L"t21w_large.bin");
     return failed;
 }

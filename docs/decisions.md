@@ -7290,10 +7290,11 @@ no`, subset contract).
   parameter for the plain forms; the `_s` forms fill -1 and return `EINVAL`
   without the handler for a time out of range. The system zone is always
   UTC (kernelbase's `GetTimeZoneInformation`, M4), so the operating-system
-  rule path is covered by host tests only. Unverified choices: the "C"
-  locale's `%c` is `%x %X` ("03/14/95 12:41:29"; the oracle prints C99's
-  form), and English (United States) `%x`/`%X` are `M/d/yyyy` and
-  `h:mm:ss tt`.
+  rule path is covered by host tests only. D204 / run 42213276670 corrects
+  the former C `%c` choice to "Tue Mar 14 12:41:29 1995" and confirms C
+  `%x`/`%X` as "03/14/95" / "12:41:29"; English (United States) `%c`,
+  `%x`, `%X` are "3/14/1995 12:41:29 PM", "3/14/1995", "12:41:29 PM".
+  These six fixed-input strings are now observed Windows behavior.
 - Cases `crt_corpus19` (oracle, two identical captures) and
   `crt_corpus19_windows` (`oracle = no`, D49: Wine keeps sprintf_s's
   truncated text and calls no handler, calls no handler for `rand_s(NULL)`
@@ -7672,6 +7673,8 @@ undocumented argument/parse-context semantics. Sources read 2026-11-05:
 
 ## D182. Task 21 phase 3: corpus-required CRT exports and the oracle (M8b)
 
+Superseded in part by D204 (run 42213276670).
+
 Recorded 2026-11-05 before phase-3 implementation, by the Claude Code
 phase-3 session. It changes no scope, milestone or status vocabulary; it
 records the design of the retained exports implemented in this phase.
@@ -7705,6 +7708,8 @@ unit cleared: Learn's `strcpy_s`/`strcat_s` tables say `ERANGE` while its
 `strncpy_s` table says `EINVAL`, unchanged; all three use `EINVAL`,
 unchanged (the parameter "must be greater than zero"). That is an unverified
 choice. `wcstok_s` follows the `strtok_s` table.
+
+Superseded in part by D204 (run 42213276670).
 
 **Restartable and bounded conversions (`mbrtowc`, `mbrlen`, `wcrtomb`,
 `mbstowcs_s`, `wcstombs_s`).** Over D177's locales. `mbstate_t` is UCRT's
@@ -7776,6 +7781,8 @@ D182 continuation (2026-11-05, same session, after the first checkpoint):
   Learn page read: https://learn.microsoft.com/en-us/cpp/c-runtime-library/printf-p-positional-parameters?view=msvc-170 ,
   https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/printf-s-printf-s-l-wprintf-s-wprintf-s-l?view=msvc-170 ,
   https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/vsnprintf-s-vsnprintf-s-vsnprintf-s-l-vsnwprintf-s-vsnwprintf-s-l?view=msvc-170 .
+Superseded in part by D204 (run 42213276670).
+
 - **Files and descriptors** (`_getdrive`, `_mkdir`, `_wmkdir`, `_wrmdir`,
   `_wchmod`, `_wgetcwd`, `_wstat64i32`, `_findfirst64i32`,
   `_findnext64i32`, `_findclose`, `_dup`, `_dup2`, `_locking`, `_fsopen`,
@@ -8811,6 +8818,8 @@ and probe executable hashes. Nothing committed, pushed, branched or published.
 
 ## D193. Locale names: ucrtbase amendment to D107 (M8b Task 18)
 
+Superseded in part by D203 (runs 42117821746 and 42215027991).
+
 Recorded 2026-11-06. D191 observes UCRT acceptance of en-US,
 English_United States.utf8 and .65001 in run 42117821746. Add exactly those
 three names through Locale::lookup_ucrt; all UCRT name parsing uses it.
@@ -9192,3 +9201,153 @@ workflow revision and the artifact is read, including `probe-stdout.txt`,
 exit/exception/skip lines and its hashes/environment. No `api/status.txt`
 row changes until those results are read and a new decision records the
 outcome. No runtime, scope, guest, golden or conformance file changes here.
+
+
+## D203. Windows locale names per DLL, correcting D193 (M8b Task 18)
+
+Recorded 2026-11-06. Authority: Windows Server 2025 build 26100.33674,
+`target/m8b/task18/windows-observations/run-42117821746-locale-time/`
+(source df4363f) and `run-42215027991-locale-time/` (source 108fac4).
+Read probe-stdout.txt, environment.txt and source.txt in both runs; their
+LOCALE lines are identical. Every result/codepage in this table cites BOTH
+runs 42117821746 and 42215027991, rather than an inference from Wine.
+
+| Input | UCRT result / cp | msvcrt result / cp |
+|---|---|---|
+| C | C / 0 | C / 0 |
+| empty | English_United States.1252 / 1252 | same / 1252 |
+| .1252 | English_United States.1252 / 1252 | same / 1252 |
+| .UTF-8 | English_United States.utf8 / 65001 | NULL / unchanged 1252 |
+| .UTF8 | English_United States.utf8 / 65001 | NULL / unchanged 1252 |
+| .utf8 | English_United States.utf8 / 65001 | NULL / unchanged 1252 |
+| English_United States.1252 | English_United States.1252 / 1252 | same / 1252 |
+| English_United States.utf8 | English_United States.utf8 / 65001 | NULL / unchanged 1252 |
+| en-US | en-US / 1252 | NULL / unchanged 1252 |
+| .65001 | English_United States.utf8 / 65001 | NULL / unchanged 1252 |
+
+D193's rejection of English_United States.1252 in both DLLs and its UCRT
+en-US result English_United States.1252 are superseded. Add the explicit ANSI
+name in both lookups, return en-US for the UCRT LC_ALL setter, and remove all
+three legacy UTF-8 extensions. msvcrt accepts exactly the four observed names;
+no unobserved UTF-8 spelling is added. Other previous results/codepages stay.
+
+Documented default: preserve stored locale names and LC_ALL query formatting;
+neither probe queries the string after a setter. In particular, an en-US
+setter returns en-US while the stored ANSI name remains the prior canonical
+name. Queries and non-LC_ALL setter result spelling remain unverified on
+Windows. No new locale storage category, alias state or dependency.
+
+Tests: crt::locale covers both exact lookup sets, setter names and codepages;
+crt_locale_time_windows asserts every UCRT result/cp above; msvcrt_locale_time
+asserts the legacy set, rejections, unchanged cp on rejection and DLL isolation.
+Remove legacy UTF-8 filename/format tests because the enabling names are now
+rejected; retain ANSI filename/format and all independent state/lifetime tests.
+crt_locale_time and msvcrt_locale_time were checked: no common golden asserts
+a Windows-contradicted value. msvcrt_locale_time already uses oracle=no.
+
+## D204. Native CRT corrections and bounded open items (M8b Tasks 18/19/21)
+
+Recorded 2026-11-06. Authority for EVERY value below is
+`target/m8b/task18/windows-observations/run-42213276670-crt-unverified/`:
+probe-stdout.txt, environment.txt and source.txt, source 108fac4, Windows
+Server 2025 build 26100.33674. This run supersedes the following D182/D178
+choices; Wine 11.21 remains only an oracle (D1/D49).
+
+- (a) _mkdir(NULL): -1, errno ENOENT (2), LastError 3, no handler. Replace
+  EINVAL/handler with that observed tuple, only for the probed narrow entry.
+  The unprobed _wmkdir(NULL) policy is unchanged/unverified.
+- (b) freopen_s(&out,NULL,"rb",stream): EBADF (9), errno 9, out NULL,
+  no handler. Replace EINVAL. The probe does not establish the original
+  stream's lifetime; preserve it as the default, do not infer closure.
+  Other invalid-argument precedence and mode variants remain unverified.
+- (c) U+1F600 UTF-8 split 2+2: mbrtowc returns -2 holding the partial
+  sequence, then 2 with U+FFFD, initial state after completion. mbtowc of
+  the full sequence returns 4 with U+FFFD, including with NULL output.
+  Replace the former non-BMP EILSEQ. Internal nonzero state bytes retain
+  minwine's representation; exact native mbstate_t byte ABI remains unverified.
+- (d) wcrtomb(0xD83D) returns (size_t)-1, errno EILSEQ (42), no handler,
+  zero state; stop buffering a high surrogate for a subsequent low half.
+- (e) wcstombs_s(_TRUNCATE), A U+00E9 U+1F600 B: capacity 3 gives
+  bytes 41 C3 00, count 3, return STRUNCATE (80). Capacity 6 gives
+  41 C3 A9 00, count 4; capacity 12 gives 41 C3 A9 F0 9F 98 80 42 00,
+  count 9. Derived byte rule: convert complete sequences into the FULL
+  capacity first, stop before a sequence that does not fit, then append NUL
+  or overwrite the last byte when capacity was exhausted. Thus the accent
+  fits in capacity 3 before its last byte is overwritten; the 4-byte emoji
+  cannot fit the remaining 3 bytes at capacity 6. This is not arbitrary
+  copying of as many bytes of each character as possible. Non-TRUNCATE
+  capacity/error handling is preserved. mbstowcs_s preserves whole pairs:
+  capacities 3,2,8 give A E9 NUL / A NUL / A E9 D83D DE00 B NUL and counts
+  3,2,6. Return policy at the pair boundary remains OPEN below, by instruction.
+- (f) mbstowcs_s/wcstombs_s: NULL destination/nonzero size and non-NULL
+  destination/zero size return EINVAL (22), call the handler, preserve
+  *ret (probe sentinel -777) and write no destination. ERANGE (34) for
+  capacity 1 and EILSEQ (42) for the probed invalid sequences set *ret=0
+  and empty the destination. ERANGE calls the handler, EILSEQ does not.
+  Change the shared failure helper to preserve the count for EINVAL;
+  unprobed NULL-source count behavior uses that same default, unverified.
+
+Confirmed by run 42213276670, retained with guest regressions:
+_wchmod uses S_IWRITE (128) to clear read-only, 0444 sets read-only, -1
+clears it (independent GetFileAttributesW view); existing-directory _mkdir
+is EEXIST (17); _wstat64i32 on a 3 GiB file is EOVERFLOW (132), st_size=0
+(independent Win32 handle establishes size); _fsopen unknown mode "rb?" is
+NULL/EINVAL with handler; _dup(-1) is EBADF with handler; _wgetcwd(buffer,0)
+is EINVAL with handler. These are confirmations of existing behavior.
+
+D178 strftime fixed input 1995-03-14 12:41:29, run 42213276670:
+C %c="Tue Mar 14 12:41:29 1995", %x="03/14/95", %X="12:41:29";
+English_United States.1252 %c="3/14/1995 12:41:29 PM", %x="3/14/1995",
+%X="12:41:29 PM". Correct C %c, keep the other five; these choices are
+observed, no longer unverified. Other locale/time inputs are not proved here.
+
+Open, unchanged by instruction:
+- wcsxfrm: this run emits real weight keys (apple length 14, Banana 17,
+  cafe-with-accent 16); retain the identity transform AND its comments.
+- CTYPE2/3: retain failure 120; DBCS lead bytes: retain partial behavior.
+- _wgetcwd exact-size: run 42213276670 reports required 66 including NUL,
+  but maxlen 66 returns NULL/ERANGE, no handler, prefix starts 0000 003A
+  005C and ends 005C. Source directories() passes cwd_buffer itself and
+  counts[2]=(int)exact, not buffer+1 or length-1; buffer has 32768 units.
+  No probe pointer/length bug found. The first code unit was cleared and
+  trailing slash appears in the dump; cause remains an open edge case.
+  Do not change _wgetcwd's exact-fit rule based on this run.
+- _TRUNCATE return values: source secure_conversions() uses the SAME
+  A+accent+emoji+B input and _TRUNCATE for both boundary labels. Pair:
+  wide capacity 3 / byte capacity 6 truncate emoji+B, return 0 in BOTH
+  directions, counts 3/4. Accent: capacities 2/3 truncate accent+emoji+B
+  (byte direction retains the accent lead), return 80, counts 2/3.
+  Full capacity 8/12 fits all and returns 0, counts 6/9. Neither label
+  uses a shortened input or finite count. Return 0 despite discarded
+  source is real in the artifact and remains open. Preserve existing
+  STRUNCATE at pair boundary; tests assert observed bytes/counts/guards,
+  deliberately not that open return. No claim of full tuple conformance.
+
+Defaults with no new evidence preserve previous behavior, including LC_ALL
+query strings (D203), internal state packing, stream lifetime, unrelated
+invalid arguments, string-copy size-zero choices and all other D182 defaults.
+No new API status promotion or completion claim; Tasks 18/19/21 stay PROGRESS.
+
+Tests: crt::secure replacement/boundaries and crt::calendar time strings;
+crt_corpus21_windows for (c)-(f), full-capacity and both boundary outputs,
+error counts/handler; crt_files21_windows for (a)/(b) and file confirmations;
+crt_corpus19_windows for all six time strings. Existing common cases
+crt_locale_time, crt_files21, crt_corpus21, crt_corpus19 pass unchanged;
+none asserts a contradicted value at its current output granularity.
+All assertions requiring these native tuples stay oracle=no. No golden was
+edited or recaptured, and no false oracle-compatible output was manufactured.
+
+Validation and limitations: see the dated progress entry and
+`target/m8b/task18/corrections/validation.tsv` for command, exit and log paths.
+
+D203/D204 validation results (2026-11-06, logs under corrections/ above):
+CRT library 138 tests, guest DLLs/programs, binary/unsafe checks, all nine
+conformance cases x3, API write/check/strict, host/guest fmt, diff check and
+CI --without-math-reference all exit 0. api/STATUS.md remains byte-identical.
+Windows-target guest clippy exits 101 only on the unchanged RaiseException
+import (guest-clippy-windows.log). Reported guest fmt failures in
+intrinsics.rs/math.rs do NOT reproduce: guest-fmt.log exit 0, protected
+files unchanged. Full math CI was not rerun; historical-full-ci.log is an
+unchanged copy of task18/followup/ci.log (exit 124 in
+analytic::analytic_complex_mathematical_acceptance), historical evidence
+only. scope-audit.log verifies protected paths and master at 108fac4.

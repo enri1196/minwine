@@ -14,14 +14,14 @@
 //   EINVAL ("gmtime"). Wine returns 1969-12-31.
 // - _set_new_handler, which ucrtbase exports; _callnewh calls its handler
 //   ("_set_new_handler", "_callnewh"). Wine's ucrtbase lacks the export.
-// - Unverified choice, not a documented difference: %c in the "C" locale
-//   is "%x %X" (03/14/95 12:41:29); Wine prints C99's "%a %b %e %T %Y".
-//   Recorded in D178 as awaiting a Windows observation.
+// - D204 / run-42213276670-crt-unverified confirms C and English-US
+//   %c/%x/%X; the former D178 C %c choice is corrected here.
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <locale.h>
 #include <windows.h>
 
 static int failures, handled;
@@ -80,7 +80,16 @@ int main(void) {
 
     __time64_t when = 795184889;
     char s[64];
-    size_t n = strftime(s, sizeof s, "%c", _gmtime64(&when));
-    expect("C locale %c", n == 17 && strcmp(s, "03/14/95 12:41:29") == 0);
+    const char *names[]={"C","English_United States.1252"};
+    const char *formats[]={"%c","%x","%X"};
+    const char *expected[2][3]={{"Tue Mar 14 12:41:29 1995","03/14/95","12:41:29"},
+                              {"3/14/1995 12:41:29 PM","3/14/1995","12:41:29 PM"}};
+    for(unsigned i=0;i<2;i++) {
+        expect("observed LC_TIME locale",setlocale(LC_ALL,names[i])!=NULL);
+        for(unsigned j=0;j<3;j++) {
+            size_t n=strftime(s,sizeof s,formats[j],_gmtime64(&when));
+            expect("run 42213276670 strftime",n==strlen(expected[i][j]) && !strcmp(s,expected[i][j]));
+        }
+    }
     return failures;
 }

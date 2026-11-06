@@ -1,7 +1,5 @@
-# D49/D191/D192: Windows-observed localeconv caller mutation and USD spelling;
-# D177 relevant setlocale refresh, invalid-category handler and UTF-8 contracts.
-# D193 amends D107 UCRT acceptance only; alias result strings/codepages unverified.
-# Includes explicit subset name restrictions and conversion limits.
+# D203: LOCALE inputs, result strings and codepages observed in runs 42117821746
+# and 42215027991. LC_ALL query representation remains unverified/unchanged.
 exe = crt_locale_time_windows.exe
 since = M8
 oracle = no

@@ -3,7 +3,7 @@
 // D49 self-checks: D191/D192 observe caller mutation surviving localeconv,
 // superseding D177's reading of Learn's copied-values contract. D177 requires
 // relevant setlocale calls to refresh retained pointers. D193 amends UCRT names;
-// returned names/codepages for those aliases remain unverified on Windows.
+// D203 results/codepages: runs 42117821746 and 42215027991 (Server 2025).
 #include <locale.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -28,9 +28,16 @@ int main(void) {
     expect("invalid category handler",setlocale(99,"C")==NULL && handler_calls==1 && errno==EINVAL);
     expect("negative category",setlocale(-2,"C")==NULL && handler_calls==2);
     expect("invalid thread mode",_configthreadlocale(99)==-1 && handler_calls==3 && errno==EINVAL);
-    const char *accept[]={"en-US","English_United States.utf8",".65001"};
-    for (unsigned i=0;i<sizeof accept/sizeof accept[0];i++) expect("D193 UCRT accepted name",setlocale(LC_ALL,accept[i])!=NULL);
-    const char *reject[]={"English_United States.1252","POSIX",".utf-8","c"};
+    // Every LOCALE input/result/cp in both native runs; queries remain unverified.
+    const char *accept[]={"C","",".1252",".UTF-8",".UTF8",".utf8","English_United States.1252","English_United States.utf8","en-US",".65001"};
+    const char *results[]={"C","English_United States.1252","English_United States.1252","English_United States.utf8","English_United States.utf8","English_United States.utf8","English_United States.1252","English_United States.utf8","en-US","English_United States.utf8"};
+    const unsigned cps[]={0,1252,1252,65001,65001,65001,1252,65001,1252,65001};
+    for (unsigned i=0;i<sizeof accept/sizeof accept[0];i++) {
+        const char *result=setlocale(LC_ALL,accept[i]);
+        expect("D203 UCRT observed result",result && !strcmp(result,results[i]));
+        expect("D203 UCRT observed codepage",___lc_codepage_func()==cps[i]);
+    }
+    const char *reject[]={"POSIX",".utf-8","c"};
     errno=123;
     for (unsigned i=0;i<sizeof reject/sizeof reject[0];i++) expect("D107 name restriction",setlocale(LC_ALL,reject[i])==NULL && errno==123 && handler_calls==3);
     setlocale(LC_ALL,".UTF8");

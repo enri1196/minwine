@@ -1,5 +1,16 @@
 # M8b progress
 
+## 2026-11-06 — Task 18 native corrections (D203/D204, PROGRESS)
+
+- Runs 42117821746/42215027991 fix per-DLL locale acceptance, results and cp.
+- Run 42213276670 corrects mkdir NULL, freopen NULL path, single-wchar UTF-8,
+  lone-surrogate wcrtomb, byte truncation and secure error counts; confirms files/time.
+- Existing oracle=no regressions; all nine selected cases pass x3.
+- Preserve query strings, wcsxfrm, CTYPE2/3, DBCS; exact cwd / pair returns stay open.
+- Host/build/conformance/fmt/nonmath CI pass; API unchanged; guest clippy retains RaiseException failure.
+- Logs and historical full-math timeout: target/m8b/task18/corrections/validation.tsv.
+- No commits/push/branches/stash or golden/probe/workflow/math/scope/needs changes.
+
 ## Task 19 — Reached corpus blockers (PROGRESS, D178; 2026-11-05)
 
 - Corpus: 9 of 19 approved cases pass (was 2): b3sum, glslang, hexyl, jq, lua54, nasm,

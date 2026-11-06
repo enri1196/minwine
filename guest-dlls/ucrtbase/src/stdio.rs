@@ -1048,16 +1048,20 @@ pub extern "C" fn _fsopen(path: u64, mode: u64, shflag: i32) -> u64 {
 /// `errno_t freopen_s(FILE **result, const char *path, const char *mode,
 /// FILE *stream)`: closes `stream` (its errors are ignored), then opens
 /// `path` into the same `FILE` (D182). On failure `*result` is NULL and the
-/// stream stays closed. A NULL path (C's mode change) is not supported and
-/// is an invalid parameter (unverified choice).
+/// stream stays closed. D204 / run 42213276670: NULL path returns EBADF
+/// without the invalid-parameter handler (stream lifetime remains unverified).
 #[unsafe(no_mangle)]
 pub extern "C" fn freopen_s(result: u64, path: u64, mode: u64, file: u64) -> i32 {
     if result == 0 {
         return invalid::fail(EINVAL);
     }
     ptr::write_u64(result, 0);
-    if path == 0 || mode == 0 || file == 0 {
+    if mode == 0 || file == 0 {
         return invalid::fail(EINVAL);
+    }
+    if path == 0 {
+        errno::set(crate::errno::EBADF);
+        return crate::errno::EBADF;
     }
     let Some(m) = parse_mode(|i| u32::from(ptr::read_u8(mode + i as u64))) else { return invalid::fail(EINVAL) };
     let Some(s) = checked(file) else { return EINVAL };

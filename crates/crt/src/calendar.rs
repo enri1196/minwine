@@ -330,7 +330,7 @@ const MONTHS: [&str; 12] = [
 /// The `LC_TIME` conventions D107's locales use.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TimeLocale {
-    /// The "C" locale: `%c` is `%m/%d/%y %H:%M:%S`.
+    /// The "C" locale: `%c` is `%a %b %e %T %Y` (Windows run 42213276670).
     C,
     /// English (United States): short dates `M/d/yyyy`, times `h:mm:ss tt`.
     EnglishUs,
@@ -470,6 +470,17 @@ fn conversion(w: &mut Writer, spec: u8, alt: bool, tm: &Tm, cx: &Context) -> Res
             conversion(w, b'x', true, tm, cx)?;
             w.put(b" ")?;
             conversion(w, b'X', false, tm, cx)
+        }
+        b'c' if !us => {
+            for &part in b"ab" {
+                conversion(w, part, false, tm, cx)?;
+                w.put(b" ")?;
+            }
+            conversion(w, b'e', false, tm, cx)?;
+            w.put(b" ")?;
+            conversion(w, b'T', false, tm, cx)?;
+            w.put(b" ")?;
+            conversion(w, b'Y', false, tm, cx)
         }
         b'c' => {
             conversion(w, b'x', false, tm, cx)?;
@@ -676,7 +687,7 @@ mod tests {
         let t = gmtime(795_184_889).unwrap(); // 1995-03-14 12:41:29, a Tuesday
         let cases: [(&[u8], &[u8]); 16] = [
             (b"%a %A %b %B %h", b"Tue Tuesday Mar March Mar"),
-            (b"%c", b"03/14/95 12:41:29"),
+            (b"%c", b"Tue Mar 14 12:41:29 1995"),
             (b"%#c", b"Tuesday, March 14, 1995 12:41:29"),
             (b"%x|%X|%#x", b"03/14/95|12:41:29|Tuesday, March 14, 1995"),
             (b"%d %e %#d %j %#j", b"14 14 14 073 73"),

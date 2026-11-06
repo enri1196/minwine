@@ -1,6 +1,6 @@
-# M8b Task 21 phase 3 (D182, D49): documented ucrtbase behaviour the oracle
-# Wine does not share, and D182's labelled unverified choices
-# (tests/guest-progs/crt_corpus21_windows.c).
+# D204 / run-42213276670-crt-unverified: replacement wchar, surrogate error,
+# secure error counts and truncation bytes. Pair-boundary return values remain
+# OPEN and are deliberately not asserted; observed output/counts are asserted.
 exe = crt_corpus21_windows.exe
 since = M8
 oracle = no

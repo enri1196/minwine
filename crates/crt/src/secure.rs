@@ -85,6 +85,18 @@ pub fn room(size: u64, dst_len: u64) -> u64 {
     size.saturating_sub(dst_len)
 }
 
+/// D204 / Windows run 42213276670: single-wchar APIs replace non-BMP scalars.
+pub fn single_wchar(ch: u32) -> u16 {
+    if ch > 0xffff { 0xfffd } else { ch as u16 }
+}
+
+/// wcstombs_s converts complete sequences into the full byte capacity before
+/// appending (or overwriting the final byte with) NUL. This can leave a partial
+/// sequence after termination; it does not split a sequence that cannot fit.
+pub fn conversion_fits(capacity: u64, stored: u64, bytes: u64) -> bool {
+    bytes <= capacity.saturating_sub(stored)
+}
+
 /// One step of restartable UTF-8 decoding.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
@@ -237,6 +249,17 @@ mod tests {
         assert_eq!(concat(true, 0, 0, Some(0)), Fail { errno: EINVAL, clear: false });
         assert_eq!(room(16, 5), 11);
         assert_eq!(room(4, 9), 0);
+    }
+
+    #[test]
+    fn windows_single_wchar_and_secure_byte_boundaries() {
+        // run-42213276670: mbtowc/mbrtowc U+1F600, and A + e-acute + emoji + B.
+        assert_eq!(single_wchar(0x1f600), 0xfffd);
+        assert_eq!(single_wchar(0x20ac), 0x20ac);
+        assert!(conversion_fits(3, 1, 2)); // fills capacity; final A9 overwritten by NUL
+        assert!(!conversion_fits(6, 3, 4)); // pair cannot fit: A C3 A9 NUL
+        assert!(conversion_fits(12, 3, 4));
+        assert!(conversion_fits(12, 7, 1));
     }
 
     fn feed(state: &mut Pending, bytes: &[u8]) -> Step {

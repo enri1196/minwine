@@ -12,8 +12,8 @@ use crate::errno::{self, EACCES, EBADF, EINVAL, ENOENT, ENOMEM, ERANGE};
 use crate::files::{stat_wide, wide_result, with_wide};
 use crate::imports::{
     CreateDirectoryW, DuplicateHandle, FindClose, FindFirstFileW, FindNextFileW, GetCurrentDirectoryW,
-    GetCurrentProcess, GetFileAttributesW, GetLastError, LockFile, RemoveDirectoryW, SetFileAttributesW, Sleep,
-    UnlockFile, WideCharToMultiByte,
+    GetCurrentProcess, GetFileAttributesW, GetLastError, LockFile, RemoveDirectoryW, SetFileAttributesW, SetLastError,
+    Sleep, UnlockFile, WideCharToMultiByte,
 };
 use crate::{heap, invalid, lowio};
 
@@ -65,7 +65,10 @@ pub extern "C" fn _wmkdir(path: u64) -> i32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn _mkdir(path: u64) -> i32 {
     if path == 0 {
-        return invalid::fail(-1);
+        // D204 / run 42213276670: no invalid-parameter callback.
+        SetLastError(3);
+        lowio::set_os_error(3);
+        return -1;
     }
     with_wide(path, -1, |w| os(CreateDirectoryW(w, 0)))
 }

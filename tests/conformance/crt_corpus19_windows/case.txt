@@ -1,6 +1,5 @@
-# M8b Task 19 (D178): documented ucrtbase behaviour the oracle Wine does not
-# share (D49), and the unverified "C" locale %c choice
-# (tests/guest-progs/crt_corpus19_windows.c).
+# D204 / run-42213276670-crt-unverified confirms C and English-US
+# strftime %c/%x/%X. Supersedes the unverified D178 C %c choice.
 exe = crt_corpus19_windows.exe
 since = M8
 oracle = no

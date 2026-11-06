@@ -31,18 +31,21 @@ impl Locale {
     pub fn lookup(name: &[u8]) -> Option<Self> {
         match name {
             b"C" => Some(Self::C),
-            b"" | b".1252" => Some(Self::Ansi),
-            b".UTF-8" | b".UTF8" | b".utf8" => Some(Self::Utf8),
+            b"" | b".1252" | b"English_United States.1252" => Some(Self::Ansi),
             _ => None,
         }
     }
-    /// D193: acceptance observed in D191; returned names/codepages unverified.
+    /// D203: Windows runs 42117821746 and 42215027991, UCRT names.
     pub fn lookup_ucrt(name: &[u8]) -> Option<Self> {
         match name {
             b"en-US" => Some(Self::Ansi),
-            b"English_United States.utf8" | b".65001" => Some(Self::Utf8),
+            b".UTF-8" | b".UTF8" | b".utf8" | b"English_United States.utf8" | b".65001" => Some(Self::Utf8),
             _ => Self::lookup(name),
         }
+    }
+    /// Setter result only; stored category/query names retain their prior form.
+    pub fn ucrt_set_name(self, input: &[u8]) -> &'static [u8] {
+        if input == b"en-US" { b"en-US\0" } else { self.name() }
     }
     pub const fn name(self) -> &'static [u8] {
         match self {
@@ -153,6 +156,7 @@ mod tests {
             (b"C".as_slice(), Locale::C),
             (b"", Locale::Ansi),
             (b".1252", Locale::Ansi),
+            (b"English_United States.1252", Locale::Ansi),
             (b".UTF-8", Locale::Utf8),
             (b".UTF8", Locale::Utf8),
             (b".utf8", Locale::Utf8),
@@ -161,8 +165,17 @@ mod tests {
             (b".65001", Locale::Utf8),
         ] {
             assert_eq!(Locale::lookup_ucrt(name), Some(expected));
+            assert_eq!(expected.ucrt_set_name(name), if name == b"en-US" { b"en-US\0" } else { expected.name() });
+            assert_eq!(
+                expected.codepage(),
+                match expected {
+                    Locale::C => 0,
+                    Locale::Ansi => 1252,
+                    Locale::Utf8 => 65001,
+                }
+            );
         }
-        for name in [b"English_United States.1252".as_slice(), b"POSIX", b".utf-8", b"French", b"c"] {
+        for name in [b"POSIX".as_slice(), b".utf-8", b"French", b"c"] {
             assert_eq!(Locale::lookup_ucrt(name), None);
         }
     }
@@ -172,13 +185,22 @@ mod tests {
             (b"C".as_slice(), Locale::C),
             (b"", Locale::Ansi),
             (b".1252", Locale::Ansi),
-            (b".UTF-8", Locale::Utf8),
-            (b".UTF8", Locale::Utf8),
-            (b".utf8", Locale::Utf8),
+            (b"English_United States.1252", Locale::Ansi),
         ] {
             assert_eq!(Locale::lookup(name), Some(expected));
         }
-        for name in [b"en-US".as_slice(), b"POSIX", b".utf-8", b".65001", b"French", b"c"] {
+        for name in [
+            b".UTF-8".as_slice(),
+            b".UTF8",
+            b".utf8",
+            b"English_United States.utf8",
+            b"en-US",
+            b"POSIX",
+            b".utf-8",
+            b".65001",
+            b"French",
+            b"c",
+        ] {
             assert_eq!(Locale::lookup(name), None);
         }
     }

@@ -61,7 +61,10 @@ pub extern "C" fn setlocale(category: i32, name: u64) -> u64 {
         refresh_lconv(GENERATION.current());
     }
     let s = state();
-    if category == 0 {
+    if name != 0 && category == 0 {
+        // D203 setter result; the unobserved LC_ALL query representation is unchanged.
+        s.get(1).ucrt_set_name(crate::ptr::cstr(name)).as_ptr() as u64
+    } else if category == 0 {
         guest_common::locale::describe(errno::ptd() + field::LOCALE_QUERY, s)
     } else {
         s.get(category).name().as_ptr() as u64
@@ -162,12 +165,8 @@ pub extern "C" fn mbtowc(out: u64, src: u64, max: usize) -> i32 {
         errno::set(errno::EILSEQ);
         return -1;
     };
-    if count != 1 {
-        errno::set(errno::EILSEQ);
-        return -1;
-    }
     if out != 0 {
-        ptr::write_u16(out, units[0]);
+        ptr::write_u16(out, if count == 1 { units[0] } else { 0xfffd });
     }
     if units[0] == 0 { 0 } else { bytes as i32 }
 }
@@ -310,12 +309,9 @@ fn mbrtowc_at(out: u64, src: u64, n: u64, ps: u64) -> u64 {
         u32::from(units[0])
     };
     store_pending(ps, Pending::default());
-    if ch > 0xffff {
-        errno::set(EILSEQ);
-        return u64::MAX;
-    }
+    let ch = crt::secure::single_wchar(ch);
     if out != 0 {
-        ptr::write_u16(out, ch as u16);
+        ptr::write_u16(out, ch);
     }
     if ch == 0 { 0 } else { used }
 }
@@ -333,26 +329,14 @@ pub extern "C" fn mbrlen(src: u64, n: u64, ps: u64) -> u64 {
     mbrtowc_at(0, src, n, state_at(ps, &MBRLEN_STATE))
 }
 
-/// `size_t wcrtomb(char *mbchar, wchar_t wchar, mbstate_t *mbstate)`. In
-/// UTF-8 a high surrogate waits in the state (0 bytes) for its low half.
+/// `size_t wcrtomb(char *mbchar, wchar_t wchar, mbstate_t *mbstate)`.
+/// D204 / run 42213276670: a lone surrogate is EILSEQ, without pending state.
 #[unsafe(no_mangle)]
 pub extern "C" fn wcrtomb(out: u64, wc: u16, ps: u64) -> u64 {
     let ps = state_at(ps, &WCRTOMB_STATE);
     let (out, wc) = if out == 0 { (0, 0) } else { (out, wc) };
-    let pending = ptr::read_u32(ps);
     store_pending(ps, Pending::default());
-    let utf8 = state().get(2) == Locale::Utf8;
-    let c = match (pending, wc) {
-        (0, 0xd800..=0xdbff) if utf8 => {
-            ptr::write_u32(ps, u32::from(wc));
-            return 0;
-        }
-        (0, 0xdc00..=0xdfff) if utf8 => None,
-        (0, _) => Some(u32::from(wc)),
-        (hi @ 0xd800..=0xdbff, 0xdc00..=0xdfff) => Some(0x10000 + ((hi - 0xd800) << 10) + (u32::from(wc) - 0xdc00)),
-        _ => None,
-    };
-    let Some((b, k)) = c.and_then(wide_to_mb) else {
+    let Some((b, k)) = wide_to_mb(u32::from(wc)) else {
         errno::set(EILSEQ);
         return u64::MAX;
     };
@@ -366,7 +350,7 @@ pub extern "C" fn wcrtomb(out: u64, wc: u16, ps: u64) -> u64 {
 }
 
 fn fail_s(ret: u64, dst: u64, size: u64, e: i32, unit: u64) -> i32 {
-    if ret != 0 {
+    if ret != 0 && e != EINVAL {
         ptr::write_u64(ret, 0);
     }
     if dst != 0 && size != 0 {
@@ -468,7 +452,8 @@ pub extern "C" fn wcstombs_s(ret: u64, dst: u64, size: u64, src: u64, count: u64
             if count != TRUNCATE && stored + n > count {
                 break;
             }
-            if stored + n > size - 1 {
+            let capacity = if count == TRUNCATE { size } else { size - 1 };
+            if !crt::secure::conversion_fits(capacity, stored, n) {
                 if count == TRUNCATE {
                     truncated = true;
                     break;
@@ -483,6 +468,10 @@ pub extern "C" fn wcstombs_s(ret: u64, dst: u64, size: u64, src: u64, count: u64
         units += used;
     }
     if dst != 0 {
+        if stored == size {
+            stored -= 1;
+            truncated = true;
+        }
         ptr::write_u8(dst + stored, 0);
     }
     if ret != 0 {

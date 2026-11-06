@@ -17,10 +17,9 @@
 // - mbstowcs_s with an invalid character: EILSEQ, *ret 0, empty output
 //   (Wine: returns 0 with *ret (size_t)-1);
 // - _sys_errlist[ERANGE] is Windows' "Result too large" (Wine: the host's).
-// Choices (not Windows observations): strcpy_s/strcat_s/strncpy_s with size
-// 0 are EINVAL and write nothing; wcstombs_s with _TRUNCATE stores only
-// whole characters; a failing mbstowcs_s/wcstombs_s stores 0 in *ret;
-// wcrtomb in UTF-8 holds a high surrogate for its low half.
+// D204 / run-42213276670-crt-unverified supplies the single-wchar replacement,
+// lone-surrogate, secure count/error, and truncation byte observations below.
+// Size-0 string-copy choices above remain unverified (not conversion APIs).
 #include <errno.h>
 #include <locale.h>
 #include <stdio.h>
@@ -103,24 +102,61 @@ int main(void) {
           r == EILSEQ && errno == EILSEQ && ret == 0 && w[0] == 0 && handled == 0);
     ret = 99;
     r = mbstowcs_s(&ret, w, 6, "hello world", 11);
-    check("choice: mbstowcs_s too small stores 0 in *ret", r == ERANGE && ret == 0);
+    check("run 42213276670: mbstowcs_s too small stores 0 in *ret", r == ERANGE && ret == 0);
 
     char u[4];
     r = wcstombs_s(&ret, u, 4, L"a\x20ac", _TRUNCATE);
-    check("choice: wcstombs_s _TRUNCATE keeps whole characters", r == STRUNCATE && ret == 2 && strcmp(u, "a") == 0);
+    check("D204 wcstombs_s terminates within a full byte capacity", r == STRUNCATE && ret == 4 && memcmp(u, "a\xe2\x82\0", 4) == 0);
     ret = 99;
     r = wcstombs_s(&ret, u, 4, L"\xd800x", _TRUNCATE);
     check("UTF-8 wcstombs_s lone surrogate: EILSEQ, *ret 0, empty", r == EILSEQ && ret == 0 && u[0] == 0);
 
     char out[8] = {0};
     memset(&st, 0, sizeof st);
-    size_t hi = wcrtomb(out, 0xd83d, &st), lo = wcrtomb(out, 0xde00, &st);
-    check("choice: UTF-8 wcrtomb pair: 0 then 4 bytes F0 9F 98 80",
-          hi == 0 && lo == 4 && memcmp(out, "\xf0\x9f\x98\x80", 4) == 0);
+    size_t hi = wcrtomb(out, 0xd83d, &st);
+    mbstate_t initial; memset(&initial,0,sizeof initial);
+    check("run 42213276670: lone high surrogate EILSEQ, initial state",
+          hi == (size_t)-1 && errno == EILSEQ && !memcmp(&st,&initial,sizeof st));
     size_t bad = wcrtomb(out, 0xde00, &st);
     check("UTF-8 wcrtomb lone low surrogate: -1 EILSEQ", bad == (size_t)-1 && errno == EILSEQ);
-    size_t big = mbrtowc(&wc, "\xf0\x9f\x98\x80", 4, &st);
-    check("choice: UTF-8 mbrtowc of a non-BMP character: -1 EILSEQ", big == (size_t)-1 && errno == EILSEQ);
+    wc=0;
+    size_t big = mbrtowc(&wc, "\xf0\x9f", 2, &st);
+    check("run 42213276670: split non-BMP prefix",big==(size_t)-2 && memcmp(&st,&initial,sizeof st)!=0);
+    big=mbrtowc(&wc,"\x98\x80",2,&st);
+    check("run 42213276670: split non-BMP replacement",big==2 && wc==0xfffd && !memcmp(&st,&initial,sizeof st));
+    check("run 42213276670: mbtowc non-BMP replacement",mbtowc(&wc,"\xf0\x9f\x98\x80",4)==4 && wc==0xfffd);
+    check("run 42213276670: mbtowc NULL output",mbtowc(NULL,"\xf0\x9f\x98\x80",4)==4);
+
+    const char *input="A\xc3\xa9\xf0\x9f\x98\x80" "B";
+    const wchar_t wide[]={'A',0xe9,0xd83d,0xde00,'B',0};
+    wchar_t wide_out[10];char byte_out[14];
+    const size_t wcaps[]={3,2,8},bcaps[]={6,3,12};
+    const size_t wcounts[]={3,2,6},bcounts[]={4,3,9};
+    const wchar_t *wexpected[]={L"A\xe9",L"A",wide};
+    const char *bexpected[]={"A\xc3\xa9","A\xc3",input};
+    for(unsigned i=0;i<3;i++) {
+        memset(wide_out,0xa5,sizeof wide_out);memset(byte_out,0xa5,sizeof byte_out);
+        r=mbstowcs_s(&ret,wide_out,wcaps[i],input,_TRUNCATE);
+        // Pair-boundary return 0 is OPEN: preserve existing return policy;
+        // assert observed output/count/guards without endorsing that policy.
+        check("run 42213276670: mbstowcs_s boundary output/count",ret==wcounts[i] &&
+              !memcmp(wide_out,wexpected[i],ret*sizeof(wchar_t)) && wide_out[wcaps[i]]==0xa5a5 &&
+              (i==0 || r==(i==1?STRUNCATE:0)));
+        r=wcstombs_s(&ret,byte_out,bcaps[i],wide,_TRUNCATE);
+        check("run 42213276670: wcstombs_s boundary output/count",ret==bcounts[i] &&
+              !memcmp(byte_out,bexpected[i],ret) && (unsigned char)byte_out[bcaps[i]]==0xa5 &&
+              (i==0 || r==(i==1?STRUNCATE:0)));
+    }
+    for(unsigned i=0;i<4;i++) {
+        ret=(size_t)-777;handled=0;errno=0;
+        r=mbstowcs_s(&ret,i==0?NULL:wide_out,i==0?1:i==1?0:i==2?1:8,i==3?"\xff":input,32);
+        check("run 42213276670: mbstowcs_s failure count/handler",r==(i<2?EINVAL:i==2?ERANGE:EILSEQ) &&
+              errno==r && handled==(i==3?0:1) && ret==(i<2?(size_t)-777:0));
+        ret=(size_t)-777;
+        r=wcstombs_s(&ret,i==0?NULL:byte_out,i==0?1:i==1?0:i==2?1:12,i==3?L"\xd800":wide,32);
+        check("run 42213276670: wcstombs_s failure count/handler",r==(i<2?EINVAL:i==2?ERANGE:EILSEQ) &&
+              errno==r && handled==(i==3?0:1) && ret==(i<2?(size_t)-777:0));
+    }
     setlocale(LC_ALL, "C");
     return failed;
 }
