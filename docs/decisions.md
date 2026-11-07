@@ -10586,7 +10586,7 @@ CMake, and an SDL build that accepts an X11 driver.
 Recorded 2026-11-07 (M9 Task 02, D216–D218).
 
 - `crates/sys` gains audited probes (`uring`, `process`, `timer`, `notify`,
-  `fd`, `kernel`, and `sdl` behind the `sdl` feature). They use the bindings of
+  `fd`, `kernel`, and `sdl`; `sdl` is always built, see D228). They use the bindings of
   D227 (`io-uring`, `rustix`, `libc`, `sdl3-sys`), so layouts are the crates'
   own types, and descriptors are owned (`OwnedFd`) and close-on-exec. Each probe
   creates its object, reads what it needs, and drops it. The io_uring probe maps
@@ -10622,7 +10622,7 @@ for all the others if available").
 
 | Facility | Binding | Pin | Licence | Used by |
 |---|---|---|---|---|
-| SDL3 | `sdl3-sys` (pre-generated bindings, no bindgen or libclang at build time) | `=0.7.3` (SDL 3.4.20), features `use-pkg-config`, `link-static`, default features off | Zlib | `sys` feature `sdl`: version, hints, video and audio driver probes |
+| SDL3 | `sdl3-sys` (pre-generated bindings, no bindgen or libclang at build time) | `=0.7.3` (SDL 3.4.20), features `use-pkg-config`, `link-static`, default features off | Zlib | `sys::sdl` (always linked, D228): version, hints, video and audio driver probes |
 | io_uring | `io-uring` | `=0.7.15` | MIT OR Apache-2.0 | `sys::uring`: ring setup and `IORING_REGISTER_PROBE` |
 | pidfd, timerfd, eventfd, inotify, memfd, socketpair | `rustix` (linux_raw backend) | `=1.1.6`, features `std`, `event`, `fs`, `net`, `process`, `time` | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | `sys::{process,timer,notify,fd}`; errors converted to `io::Error` |
 | clone3, futex_waitv | `libc` (raw syscall; no `rustix` wrapper) | `=0.2.191` | MIT OR Apache-2.0 | `sys::process::clone3_present`, `sys::kernel::futex_waitv_present` |
@@ -10632,10 +10632,10 @@ for all the others if available").
 | Hashing and downloads in `xtask` | `sha256sum`, `curl`, `tar` (system tools) | — | — | `cargo xtask fetch-tools` |
 
 Notes:
-- The workspace resolves the pins in `[workspace.dependencies]`. `sdl3-sys` is
-  optional in `sys`, enabled by the `sdl` feature (forwarded by `platform` and
-  `cli`), so the default build does not need the SDL build. Enabling the
-  feature without the pinned SDL fails at link time (`-lSDL3`, static), which is
+- The workspace resolves the pins in `[workspace.dependencies]`. `sdl3-sys` is a
+  required dependency of `sys` (D228); the SDL build is not a cargo feature.
+  Building the workspace therefore needs the pinned SDL installed by
+  `cargo xtask sdl-build`. Without it the link fails at `-lSDL3`, which is
   intended: the system SDL3 (`/usr/lib64/libSDL3.so`, 3.4.18) has no static
   library, so it cannot be picked up silently.
 - `.cargo/config.toml` sets `PKG_CONFIG_LIBDIR` to `target/deps/sdl3-3.4.20/lib/pkgconfig`.
@@ -10647,3 +10647,65 @@ Notes:
   and the SDL calls in `sys::sdl`.
 - `xtask` keeps `sha256sum`, `curl` and `tar` (D10: no new crates in `xtask`).
   Replacing `sha256sum` with `sha2` would need an amendment to D10.
+
+## D228. SDL3 is always built and linked, not a cargo feature (M9 Task 02)
+
+Recorded 2026-11-07 on the user's direction ("now sdl builds but it should not
+be a feature").
+
+- `sdl3-sys` (D227, pinned SDL 3.4.20 through `PKG_CONFIG_LIBDIR`, D225) is a
+  plain dependency of `sys`. `sys::sdl` is always compiled. The `sdl` cargo
+  features of `sys`, `platform` and `cli` are removed, and `cargo xtask
+  m9-host-check` no longer takes `--sdl`.
+- Reason: Wayland through SDL3 is the production video path and PipeWire through
+  SDL3 the production audio path (plan §1, §4; D217). A build without SDL is not
+  a supported runtime, so a feature that switches SDL off would only hide a
+  missing dependency. The development host and CI need the pinned SDL installed
+  (`cargo xtask sdl-build`, `docs/dependencies.md` §5) before any build.
+- `platform` reports the linked SDL version and pin unconditionally. The
+  `SdlFacts::NotBuilt` state and the report's `sdl.built` and `sdl.reason`
+  fields are removed. The driver probes still run only when requested
+  (`--probe-display`, `--probe-audio`), so a console profile never initialises
+  video or audio.
+- Headless SDL drivers remain explicit test configuration (plan §4, D217). They
+  are never a silent fallback.
+- CI: the `host` and `guest` jobs of `.github/workflows/ci.yml` install the SDL
+  build packages and run `cargo xtask sdl-build` before any cargo command that
+  links `sys`. The `cxx-fixtures` workflow builds only guest programs and is
+  unchanged. The SDL build is not cached yet; a cache keyed on the pin is a later
+  optimisation.
+
+Rules out: an optional `sdl` feature, a default build that compiles without SDL
+(which would make the GUI profile untestable on a build that cannot open a
+window), and the `NotBuilt` report state.
+
+## D229. Task 02 probe coverage and the R11 disposition (M9 Task 02)
+
+Recorded 2026-11-08, with the user's direction to finish Task 02.
+
+- Every R1–R11 row of `docs/m9-validation-matrix.md` §3.2 now has a probe, a
+  report check and a test (matrix §3.2a). Probes that only created an object now
+  also use it: eventfd signals and reads back, memfd gets a seal, inotify reports
+  a `MOVED_TO` event in a private temporary directory, and timerfd arms a 1 ms
+  timer and reads the expiration. The `clone3` probe starts a child with
+  `CLONE_PIDFD` and waits for it through `waitid(P_PIDFD)`; the child calls
+  `_exit` straight after the system call, so no Rust code runs in the copy.
+  `SCM_RIGHTS` is probed by passing a memfd and comparing device and inode.
+- `openat2` is not required and is not probed. No code uses it: the namespace is
+  ordinary `openat` on cached directory fds (D96, D97, plan §4.4). If a later task
+  needs it, that task adds the probe and a check.
+- `MAP_FIXED_NOREPLACE` is probed, because the VA manager depends on it
+  (`crates/runtime/src/vm.rs`, `crates/sys/src/mm.rs`). A kernel that ignores
+  unknown flags would silently replace mappings, so the probe requires `EEXIST`.
+- R10 is a test (`crates/sys/tests/cloexec_probes.rs`), not a runtime check.
+- The probes are unchanged for every other host profile: none of the new probes
+  initialises SDL or needs a display, and each closes what it opens.
+- New check ids in `minwine doctor`: `pidfd.clone3_child`, `socketpair.scm_rights`,
+  `mmap.fixed_noreplace`. `timerfd.create` now covers arm and read, and
+  `eventfd.create`, `inotify.create` and `memfd.seal` now cover the operations
+  above. All of them are required in `linux-core`.
+- FAudio 26.11 is built by `cargo xtask faudio-build` after `sdl-build`, static
+  against the pinned SDL3 (D225, `docs/dependencies.md` §5).
+
+Rules out: a probe that only creates an object and then claims the operation
+works, and treating an absent `openat2` as a Task 02 failure.

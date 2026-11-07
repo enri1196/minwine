@@ -24,7 +24,7 @@
 //! - [`uring`], [`process`], [`timer`], [`notify`], [`fd`], [`kernel`]: host
 //!   capability probes for M9 (D226), on the `io-uring`, `rustix` and `libc`
 //!   crates (D227). Each creates its object and drops it.
-//! - [`sdl`] (feature `sdl`): SDL3 version and driver probes on `sdl3-sys`.
+//! - [`sdl`]: SDL3 version and driver probes on `sdl3-sys` (D228).
 //! - [`tsc`]: the ordered `rdtsc` and the invariant-TSC checks behind
 //!   the user-mode performance counter (D109).
 //!
@@ -48,7 +48,6 @@ pub mod notify;
 pub mod ntsync;
 pub mod park;
 pub mod process;
-#[cfg(feature = "sdl")]
 pub mod sdl;
 pub mod signals;
 pub mod terminal;

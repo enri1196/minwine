@@ -130,6 +130,62 @@ pub fn sdl_build(root: &Path) -> Result<()> {
     Ok(())
 }
 
+/// The FAudio install prefix that `faudio-build` produces (D221, D225).
+pub const FAUDIO_PREFIX: &str = "target/deps/faudio-26.11";
+
+/// The CMake options of the pinned FAudio build (docs/dependencies.md §5): a
+/// static library linked against the pinned static SDL3, and no tests or tools.
+pub const FAUDIO_CMAKE_OPTIONS: [&str; 6] = [
+    "-DBUILD_SHARED_LIBS=OFF",
+    "-DBUILD_SDL3=ON",
+    "-DBUILD_TESTS=OFF",
+    "-DBUILD_UTILS=OFF",
+    "-DFAUDIO_INSTALL=ON",
+    "-DCMAKE_BUILD_TYPE=Release",
+];
+
+/// `cargo xtask faudio-build`: build and install the pinned FAudio 26.11 against
+/// the pinned SDL3 prefix. It needs `sdl-build` first, so the SDL3 config that
+/// FAudio's `find_package(SDL3)` reads is the pinned one.
+pub fn faudio_build(root: &Path) -> Result<()> {
+    let sdl_config = root.join(SDL_PREFIX).join("lib/cmake/SDL3/SDL3Config.cmake");
+    if !sdl_config.is_file() {
+        return Err(format!("{} is missing: run `cargo xtask sdl-build` first", sdl_config.display()));
+    }
+    let cmakelists = fetch(root, &CMAKE).and_then(|_| fetch(root, &FAUDIO))?;
+    let source = cmakelists.parent().ok_or("FAudio CMakeLists.txt has no parent directory")?.to_path_buf();
+    let cmake = root.join(CMAKE.unpack_dir).join("cmake-4.4.5-linux-x86_64/bin/cmake");
+    let build = root.join("target/deps/faudio-build");
+    let prefix = root.join(FAUDIO_PREFIX);
+    let prefix_arg = format!("-DCMAKE_INSTALL_PREFIX={}", prefix.display());
+    let sdl_arg = format!("-DCMAKE_PREFIX_PATH={}", root.join(SDL_PREFIX).display());
+    // As in `sdl_build`, `.cargo/config.toml`'s PKG_CONFIG_LIBDIR is removed: FAudio
+    // finds SDL3 through its CMake package, not pkg-config.
+    util::run(
+        Command::new(&cmake)
+            .env_remove("PKG_CONFIG_LIBDIR")
+            .arg("-S")
+            .arg(&source)
+            .arg("-B")
+            .arg(&build)
+            .args(["-G", "Ninja"])
+            .arg(&prefix_arg)
+            .arg(&sdl_arg)
+            .args(FAUDIO_CMAKE_OPTIONS),
+    )?;
+    util::run(Command::new(&cmake).env_remove("PKG_CONFIG_LIBDIR").arg("--build").arg(&build))?;
+    util::run(Command::new(&cmake).env_remove("PKG_CONFIG_LIBDIR").arg("--install").arg(&build))?;
+    let lib = prefix.join("lib");
+    let installed = std::fs::read_dir(&lib)
+        .map(|d| d.filter_map(|e| e.ok()).any(|e| e.file_name().to_string_lossy().starts_with("libFAudio.a")))
+        .unwrap_or(false);
+    if !installed {
+        return Err(format!("no libFAudio.a under {}", lib.display()));
+    }
+    println!("FAudio 26.11 installed to {}", prefix.display());
+    Ok(())
+}
+
 /// Where the host report of `m9-host-check` is written.
 pub const HOST_CHECK_JSON: &str = "target/m9/task-02/host-check.json";
 
@@ -178,22 +234,20 @@ pub fn fetch_tools(root: &Path) -> Result<()> {
     Ok(())
 }
 
-/// `cargo xtask m9-host-check [--sdl] [--probe-display] [--probe-audio]`: build
-/// the `minwine` binary (with the `sdl` feature when `--sdl` is given), run
+/// `cargo xtask m9-host-check [--probe-display] [--probe-audio]`: build
+/// the `minwine` binary (SDL is always linked, D228), run
 /// `minwine doctor`, write the JSON report to [`HOST_CHECK_JSON`] and print the
 /// text report. Fails when the linux-core profile is not supported.
 pub fn host_check(root: &Path, args: &[String]) -> Result<()> {
     let mut flags = Vec::new();
-    let mut features = Vec::new();
     for a in args {
         match a.as_str() {
             "--probe-display" | "--probe-audio" => flags.push(a.as_str()),
-            "--sdl" => features = vec!["--features", "sdl"],
             other => return Err(format!("m9-host-check: unknown option {other}")),
         }
     }
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
-    util::run(Command::new(&cargo).current_dir(root).args(["build", "-q", "-p", "cli"]).args(&features))?;
+    util::run(Command::new(&cargo).current_dir(root).args(["build", "-q", "-p", "cli"]))?;
     let bin = root.join("target/debug/minwine");
 
     let json = Command::new(&bin)

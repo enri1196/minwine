@@ -56,11 +56,9 @@ pub fn to_json(r: &Report, requested: crate::capability::ProbeRequest) -> String
     );
     let _ = writeln!(
         out,
-        "  \"sdl\": {{\"built\": {}, \"version\": {}, \"pinned\": {}, \"reason\": {}}},",
-        r.sdl.built,
-        json_opt(r.sdl.version.as_deref()),
+        "  \"sdl\": {{\"version\": {}, \"pinned\": {}}},",
+        json_string(&r.sdl.version),
         json_string(r.sdl.pinned),
-        json_opt(r.sdl.reason.as_deref()),
     );
     let _ = writeln!(out, "  \"requested\": {{\"display\": {}, \"audio\": {}}},", requested.display, requested.audio);
     out.push_str("  \"checks\": [\n");
@@ -100,16 +98,7 @@ pub fn to_text(r: &Report) -> String {
     let mut out = String::new();
     let kernel = r.kernel_release.as_deref().unwrap_or("unknown");
     let _ = writeln!(out, "kernel {kernel} (minimum {MINIMUM_KERNEL}, reference {REFERENCE_KERNEL})");
-    let _ = writeln!(
-        out,
-        "sdl    {} (pin {})",
-        if r.sdl.built {
-            format!("built, {}", r.sdl.version.as_deref().unwrap_or("?"))
-        } else {
-            "not built".to_owned()
-        },
-        r.sdl.pinned
-    );
+    let _ = writeln!(out, "sdl    {} (pin {})", r.sdl.version, r.sdl.pinned);
     out.push_str("checks\n");
     for c in &r.checks {
         let _ = writeln!(

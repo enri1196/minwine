@@ -87,7 +87,7 @@ fn wayland_socket() -> Outcome {
 /// asked for; SDL display and audio are not started by this function.
 pub fn gather(requested: ProbeRequest) -> HostFacts {
     let (io_uring_setup, io_uring_opcodes) = io_uring();
-    let timerfd = timer::probe_clocks();
+    let timerfd = timer::probe_clocks().and_then(|()| timer::arm_probe());
     HostFacts {
         kernel_release: kernel::release().ok(),
         io_uring_setup,
@@ -95,11 +95,14 @@ pub fn gather(requested: ProbeRequest) -> HostFacts {
         io_uring_disabled_sysctl: uring::disabled_sysctl(),
         pidfd_open: probe("pidfd_open", process::pidfd_open(std::process::id() as i32)),
         clone3: probe("clone3", process::clone3_present()),
-        timerfd: probe("timerfd_create", timerfd),
-        eventfd: probe("eventfd2", notify::eventfd()),
+        pidfd_child: probe("clone3(CLONE_PIDFD) and waitid(P_PIDFD)", process::clone3_pidfd_child()),
+        timerfd: probe("timerfd arm and read", timerfd),
+        eventfd: probe("eventfd signal and read", notify::eventfd_probe()),
         inotify: probe("inotify", notify::inotify_probe()),
         memfd_seal: probe("memfd_create", fd::memfd_sealable()),
         socketpair: probe("socketpair", fd::socketpair()),
+        scm_rights: probe("SCM_RIGHTS", fd::scm_rights_probe()),
+        mmap_fixed_noreplace: probe("MAP_FIXED_NOREPLACE", kernel::mmap_fixed_noreplace_probe()),
         futex_waitv: probe("futex_waitv", kernel::futex_waitv_present()),
         ntsync_device: probe("/dev/ntsync", kernel::ntsync_device()),
         wayland_socket: wayland_socket(),
@@ -108,9 +111,8 @@ pub fn gather(requested: ProbeRequest) -> HostFacts {
     }
 }
 
-/// SDL3 as this build sees it. Built with the `sdl` feature: the linked version
-/// and, only when asked, the Wayland and PipeWire driver probes.
-#[cfg(feature = "sdl")]
+/// SDL3 as this build sees it: the linked version and, only when asked, the
+/// Wayland and PipeWire driver probes (D228).
 fn sdl_facts(requested: ProbeRequest) -> SdlFacts {
     let not_asked = |what: &str| Outcome::NotRun(format!("{what} probe not requested"));
     let video_wayland = if requested.display {
@@ -129,13 +131,5 @@ fn sdl_facts(requested: ProbeRequest) -> SdlFacts {
     } else {
         not_asked("audio")
     };
-    SdlFacts::Built { version: sys::sdl::version(), video_wayland, audio_pipewire }
-}
-
-/// SDL3 is not compiled into this build: the `sdl` feature is off.
-#[cfg(not(feature = "sdl"))]
-fn sdl_facts(_requested: ProbeRequest) -> SdlFacts {
-    SdlFacts::NotBuilt {
-        reason: "built without the sdl feature; the pinned SDL is built with `cargo xtask sdl-build` (docs/dependencies.md §5)".into(),
-    }
+    SdlFacts { version: sys::sdl::version(), video_wayland, audio_pipewire }
 }

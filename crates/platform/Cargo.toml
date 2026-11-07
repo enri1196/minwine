@@ -11,7 +11,3 @@ sys.workspace = true
 
 [lints]
 workspace = true
-
-[features]
-# Forwards to sys: SDL3 probes through the pinned bindings.
-sdl = ["sys/sdl"]

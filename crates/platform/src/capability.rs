@@ -133,12 +133,14 @@ pub struct Check {
     pub outcome: Outcome,
 }
 
-/// SDL3 as seen by this build. `NotBuilt` is honest: until the pinned SDL is
-/// compiled and linked, SDL checks are `NotRun`, never passed.
+/// SDL3 as seen by this build. SDL is always linked (D228), so its version is
+/// always known. The driver outcomes are used only when the caller asked for
+/// those probes; otherwise the report says `NotRun`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SdlFacts {
-    NotBuilt { reason: String },
-    Built { version: String, video_wayland: Outcome, audio_pipewire: Outcome },
+pub struct SdlFacts {
+    pub version: String,
+    pub video_wayland: Outcome,
+    pub audio_pipewire: Outcome,
 }
 
 /// Which optional probes the caller asked for. Display and audio are
@@ -160,11 +162,17 @@ pub struct HostFacts {
     pub io_uring_disabled_sysctl: Option<u32>,
     pub pidfd_open: Outcome,
     pub clone3: Outcome,
+    /// `clone3` with `CLONE_PIDFD` and `waitid(P_PIDFD)` on a child (R4).
+    pub pidfd_child: Outcome,
     pub timerfd: Outcome,
     pub eventfd: Outcome,
     pub inotify: Outcome,
     pub memfd_seal: Outcome,
     pub socketpair: Outcome,
+    /// A memfd passed over a socketpair with `SCM_RIGHTS` (R9).
+    pub scm_rights: Outcome,
+    /// `MAP_FIXED_NOREPLACE` refuses to replace a live mapping (R11).
+    pub mmap_fixed_noreplace: Outcome,
     pub futex_waitv: Outcome,
     pub ntsync_device: Outcome,
     pub wayland_socket: Outcome,
@@ -178,11 +186,15 @@ pub mod id {
     pub const IO_URING_SETUP: &str = "io_uring.setup";
     pub const PIDFD_OPEN: &str = "pidfd.open";
     pub const CLONE3: &str = "clone3.abi";
+    pub const PIDFD_CHILD: &str = "pidfd.clone3_child";
+    /// timerfd create, then arm, wait and read back (R5).
     pub const TIMERFD: &str = "timerfd.create";
     pub const EVENTFD: &str = "eventfd.create";
     pub const INOTIFY: &str = "inotify.create";
     pub const MEMFD_SEAL: &str = "memfd.seal";
     pub const SOCKETPAIR: &str = "socketpair.seqpacket";
+    pub const SCM_RIGHTS: &str = "socketpair.scm_rights";
+    pub const MMAP_FIXED_NOREPLACE: &str = "mmap.fixed_noreplace";
     pub const FUTEX_WAITV: &str = "futex_waitv";
     pub const NTSYNC_DEVICE: &str = "ntsync.device";
     pub const WAYLAND_SOCKET: &str = "wayland.socket";
@@ -211,11 +223,14 @@ pub const LINUX_CORE: &[&str] = &[
     "io_uring.op.async_cancel",
     id::PIDFD_OPEN,
     id::CLONE3,
+    id::PIDFD_CHILD,
     id::TIMERFD,
     id::EVENTFD,
     id::INOTIFY,
     id::MEMFD_SEAL,
     id::SOCKETPAIR,
+    id::SCM_RIGHTS,
+    id::MMAP_FIXED_NOREPLACE,
 ];
 
 /// A named set of checks that a host must pass for a use case.
@@ -236,11 +251,14 @@ const GUI_CHECKS: &[&str] = &[
     "io_uring.op.async_cancel",
     id::PIDFD_OPEN,
     id::CLONE3,
+    id::PIDFD_CHILD,
     id::TIMERFD,
     id::EVENTFD,
     id::INOTIFY,
     id::MEMFD_SEAL,
     id::SOCKETPAIR,
+    id::SCM_RIGHTS,
+    id::MMAP_FIXED_NOREPLACE,
     id::WAYLAND_SOCKET,
     id::SDL_VERSION,
     id::SDL_VIDEO_WAYLAND,
@@ -256,11 +274,14 @@ const AUDIO_CHECKS: &[&str] = &[
     "io_uring.op.async_cancel",
     id::PIDFD_OPEN,
     id::CLONE3,
+    id::PIDFD_CHILD,
     id::TIMERFD,
     id::EVENTFD,
     id::INOTIFY,
     id::MEMFD_SEAL,
     id::SOCKETPAIR,
+    id::SCM_RIGHTS,
+    id::MMAP_FIXED_NOREPLACE,
     id::SDL_VERSION,
     id::SDL_AUDIO_PIPEWIRE,
 ];
@@ -296,10 +317,8 @@ pub struct Report {
 /// The SDL summary of a report.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SdlReport {
-    pub built: bool,
-    pub version: Option<String>,
+    pub version: String,
     pub pinned: &'static str,
-    pub reason: Option<String>,
 }
 
 impl Report {
@@ -371,41 +390,32 @@ pub fn evaluate(facts: &HostFacts) -> Report {
 
     checks.push(from_probe(id::PIDFD_OPEN, Layer::KernelAbi, &facts.pidfd_open));
     checks.push(from_probe(id::CLONE3, Layer::KernelAbi, &facts.clone3));
+    checks.push(from_probe(id::PIDFD_CHILD, Layer::KernelAbi, &facts.pidfd_child));
     checks.push(from_probe(id::TIMERFD, Layer::KernelAbi, &facts.timerfd));
     checks.push(from_probe(id::EVENTFD, Layer::KernelAbi, &facts.eventfd));
     checks.push(from_probe(id::INOTIFY, Layer::KernelAbi, &facts.inotify));
     checks.push(from_probe(id::MEMFD_SEAL, Layer::KernelAbi, &facts.memfd_seal));
     checks.push(from_probe(id::SOCKETPAIR, Layer::KernelAbi, &facts.socketpair));
+    checks.push(from_probe(id::SCM_RIGHTS, Layer::KernelAbi, &facts.scm_rights));
+    checks.push(from_probe(id::MMAP_FIXED_NOREPLACE, Layer::KernelAbi, &facts.mmap_fixed_noreplace));
     checks.push(check(id::FUTEX_WAITV, Layer::KernelAbi, Requirement::Optional, facts.futex_waitv.clone()));
     checks.push(check(id::NTSYNC_DEVICE, Layer::DeviceAccess, Requirement::Optional, facts.ntsync_device.clone()));
     checks.push(check(id::WAYLAND_SOCKET, Layer::Compositor, Requirement::Required, facts.wayland_socket.clone()));
 
-    let (sdl_version, sdl_reason, sdl_built) = match &facts.sdl {
-        SdlFacts::NotBuilt { reason } => (None, Some(reason.clone()), false),
-        SdlFacts::Built { version, .. } => (Some(version.clone()), None, true),
+    let version_outcome = if facts.sdl.version == PINNED_SDL {
+        Outcome::Available
+    } else {
+        Outcome::Failed(format!("SDL {} is built; the pin is {PINNED_SDL}", facts.sdl.version))
     };
-    let not_run =
-        |what: &str| Outcome::NotRun(sdl_reason.clone().unwrap_or_else(|| format!("{what} was not requested")));
-    let (version_outcome, video_outcome, audio_outcome) = match &facts.sdl {
-        SdlFacts::NotBuilt { reason } => (Outcome::NotRun(reason.clone()), not_run("video"), not_run("audio")),
-        SdlFacts::Built { version, video_wayland, audio_pipewire } => {
-            let version_outcome = if version == PINNED_SDL {
-                Outcome::Available
-            } else {
-                Outcome::Failed(format!("SDL {version} is built; the pin is {PINNED_SDL}"))
-            };
-            let video = if facts.requested.display {
-                video_wayland.clone()
-            } else {
-                Outcome::NotRun("display probe not requested (--probe-display)".into())
-            };
-            let audio = if facts.requested.audio {
-                audio_pipewire.clone()
-            } else {
-                Outcome::NotRun("audio probe not requested (--probe-audio)".into())
-            };
-            (version_outcome, video, audio)
-        }
+    let video_outcome = if facts.requested.display {
+        facts.sdl.video_wayland.clone()
+    } else {
+        Outcome::NotRun("display probe not requested (--probe-display)".into())
+    };
+    let audio_outcome = if facts.requested.audio {
+        facts.sdl.audio_pipewire.clone()
+    } else {
+        Outcome::NotRun("audio probe not requested (--probe-audio)".into())
     };
     checks.push(check(id::SDL_VERSION, Layer::LibraryVersion, Requirement::Required, version_outcome));
     checks.push(check(id::SDL_VIDEO_WAYLAND, Layer::Backend, Requirement::Required, video_outcome));
@@ -431,12 +441,13 @@ pub fn evaluate(facts: &HostFacts) -> Report {
         kernel_version,
         checks,
         profiles,
-        sdl: SdlReport { built: sdl_built, version: sdl_version, pinned: PINNED_SDL, reason: sdl_reason },
+        sdl: SdlReport { version: facts.sdl.version.clone(), pinned: PINNED_SDL },
     }
 }
 
-/// Facts for a host where everything the M9 core needs is present and SDL is
-/// not built. Used by the tests and as a reference point.
+/// Facts for a host where everything the M9 core needs is present, with the
+/// pinned SDL and both backends available. Used by the tests and as a reference
+/// point.
 #[cfg(test)]
 pub(crate) fn healthy_facts() -> HostFacts {
     HostFacts {
@@ -451,10 +462,17 @@ pub(crate) fn healthy_facts() -> HostFacts {
         inotify: Outcome::Available,
         memfd_seal: Outcome::Available,
         socketpair: Outcome::Available,
+        pidfd_child: Outcome::Available,
+        scm_rights: Outcome::Available,
+        mmap_fixed_noreplace: Outcome::Available,
         futex_waitv: Outcome::Available,
         ntsync_device: Outcome::Available,
         wayland_socket: Outcome::Available,
-        sdl: SdlFacts::NotBuilt { reason: "SDL3 is not built in this configuration".into() },
+        sdl: SdlFacts {
+            version: PINNED_SDL.into(),
+            video_wayland: Outcome::Available,
+            audio_pipewire: Outcome::Available,
+        },
         requested: ProbeRequest { display: true, audio: true },
     }
 }
@@ -477,14 +495,25 @@ mod tests {
     }
 
     #[test]
-    fn a_healthy_host_supports_core_console_and_nothing_sdl_dependent_is_claimed() {
+    fn a_healthy_host_supports_core_console_and_gui_and_audio() {
         let r = evaluate(&healthy_facts());
         assert!(r.linux_core_supported());
         assert!(profile(&r, "console").supported, "console needs no display (D220)");
+        assert!(profile(&r, "gui-wayland").supported);
+        assert!(profile(&r, "audio-pipewire").supported);
+        assert_eq!(r.sdl.version, PINNED_SDL);
+    }
+
+    #[test]
+    fn a_host_that_did_not_probe_display_or_audio_claims_neither_profile() {
+        let mut f = healthy_facts();
+        f.requested = ProbeRequest::default();
+        let r = evaluate(&f);
+        assert!(r.linux_core_supported());
         let gui = profile(&r, "gui-wayland");
-        assert!(!gui.supported, "SDL is not built, so no GUI claim");
+        assert!(!gui.supported, "no display probe, so no GUI claim");
         assert!(gui.missing.iter().any(|m| m.starts_with("sdl.video.wayland: not_run")));
-        assert!(!r.sdl.built);
+        assert!(profile(&r, "audio-pipewire").missing.iter().any(|m| m.starts_with("sdl.audio.pipewire: not_run")));
     }
 
     #[test]
@@ -539,7 +568,7 @@ mod tests {
     fn absent_display_leaves_console_supported_and_gui_unsupported() {
         let mut f = healthy_facts();
         f.wayland_socket = Outcome::Missing("WAYLAND_DISPLAY is not set".into());
-        f.sdl = SdlFacts::Built {
+        f.sdl = SdlFacts {
             version: PINNED_SDL.into(),
             video_wayland: Outcome::Missing("no Wayland compositor reachable".into()),
             audio_pipewire: Outcome::Available,
@@ -556,7 +585,7 @@ mod tests {
     #[test]
     fn absent_audio_leaves_core_supported_and_audio_unsupported() {
         let mut f = healthy_facts();
-        f.sdl = SdlFacts::Built {
+        f.sdl = SdlFacts {
             version: PINNED_SDL.into(),
             video_wayland: Outcome::Available,
             audio_pipewire: Outcome::Missing("PipeWire is not loadable".into()),
@@ -571,7 +600,7 @@ mod tests {
     #[test]
     fn a_pinned_sdl_with_both_backends_supports_the_gui_and_audio_profiles() {
         let mut f = healthy_facts();
-        f.sdl = SdlFacts::Built {
+        f.sdl = SdlFacts {
             version: PINNED_SDL.into(),
             video_wayland: Outcome::Available,
             audio_pipewire: Outcome::Available,
@@ -584,7 +613,7 @@ mod tests {
     #[test]
     fn a_different_sdl_build_fails_the_pin() {
         let mut f = healthy_facts();
-        f.sdl = SdlFacts::Built {
+        f.sdl = SdlFacts {
             version: "3.4.18".into(),
             video_wayland: Outcome::Available,
             audio_pipewire: Outcome::Available,
@@ -592,6 +621,29 @@ mod tests {
         let r = evaluate(&f);
         assert_eq!(r.check(id::SDL_VERSION).unwrap().outcome.label(), "failed");
         assert!(!profile(&r, "gui-wayland").supported);
+    }
+
+    #[test]
+    fn each_new_kernel_probe_is_required_by_linux_core() {
+        type Breaker = fn(&mut HostFacts);
+        let cases: [(&str, Breaker); 4] = [
+            (id::PIDFD_CHILD, |f| f.pidfd_child = Outcome::Failed("waitid(P_PIDFD) reported 1".into())),
+            (id::TIMERFD, |f| f.timerfd = Outcome::Missing("timerfd arm: ENOSYS".into())),
+            (id::SCM_RIGHTS, |f| f.scm_rights = Outcome::Failed("received a different file".into())),
+            (id::MMAP_FIXED_NOREPLACE, |f| {
+                f.mmap_fixed_noreplace = Outcome::Failed("kernel accepted MAP_FIXED_NOREPLACE".into())
+            }),
+        ];
+        for (check_id, break_it) in cases {
+            let mut f = healthy_facts();
+            break_it(&mut f);
+            let r = evaluate(&f);
+            assert!(!r.linux_core_supported(), "{check_id} must fail linux-core");
+            assert!(
+                profile(&r, "linux-core").missing.iter().any(|m| m.starts_with(check_id)),
+                "{check_id} is named in the missing list"
+            );
+        }
     }
 
     #[test]
@@ -608,7 +660,7 @@ mod tests {
     fn a_not_requested_display_probe_is_not_run_rather_than_passed() {
         let mut f = healthy_facts();
         f.requested = ProbeRequest::default();
-        f.sdl = SdlFacts::Built {
+        f.sdl = SdlFacts {
             version: PINNED_SDL.into(),
             video_wayland: Outcome::Available,
             audio_pipewire: Outcome::Available,

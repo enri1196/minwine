@@ -13,9 +13,9 @@ yanked) release at that time, selected by version number, not by upload order.
 
 | Input | Pinned version | Source and identity | Licence | Consumer | Status |
 |---|---|---|---|---|---|
-| SDL3 | 3.4.20 (`release-3.4.20`) | GitHub archive; commit `f00dc919ca35b9756316e86c4777392de442f9b2`; archive SHA-256 `5cb56d4223a41283f3c2baf6f1263fba171692409ae405a50417a7c8e7e28deb` | Zlib | built by `cargo xtask sdl-build`; bindings `sdl3-sys` 0.7.3 (§1a) | fetched and verified; build not run (§5) |
+| SDL3 | 3.4.20 (`release-3.4.20`) | GitHub archive; commit `f00dc919ca35b9756316e86c4777392de442f9b2`; archive SHA-256 `5cb56d4223a41283f3c2baf6f1263fba171692409ae405a50417a7c8e7e28deb` | Zlib | built by `cargo xtask sdl-build`; bindings `sdl3-sys` 0.7.3 (§1a); always linked (D228) | fetched, verified and built: `sdl3.pc` 3.4.20, Wayland and PipeWire on, X11 off, static (§5) |
 | SDL3 source, crates.io | `sdl3-src` 3.4.20 | crate SHA-256 `dc5181b85760f18170dbc15b27b00d5aaaa003058bb14333ec7dd280665ef3a4`; same tree as the SDL archive (checked file for file, only `examples/` and `test/` omitted) | Zlib | equivalent source; not a Cargo dependency yet | verified equal to the upstream tag |
-| FAudio | 26.11 | GitHub archive; commit `0c423758079863fc3044ba26dd00fc89c41f469e`; archive SHA-256 `8fcd197678ad1ab5c95f0901c3770d8d76c1d8b1da819f6873db599807ad7d03` | Zlib | XAudio2 facade (Task 34, D221) | fetched and verified; not built |
+| FAudio | 26.11 | GitHub archive; commit `0c423758079863fc3044ba26dd00fc89c41f469e`; archive SHA-256 `8fcd197678ad1ab5c95f0901c3770d8d76c1d8b1da819f6873db599807ad7d03` | Zlib | XAudio2 facade (Task 34, D221) | fetched, verified and built by `cargo xtask faudio-build` (static, against the pinned SDL3; §5) |
 | CMake | 4.4.5 | `cmake-4.4.5-linux-x86_64.tar.gz`, SHA-256 `ed85135c5a5135b45e50423cb406dea04ca3338da0b8ef3c9ede963559680be0` (equal to the upstream `cmake-4.4.5-SHA-256.txt`) | BSD-3-Clause | builds SDL and FAudio | fetched, verified, runs (`cmake version 4.4.5`) |
 | Linux kernel (reference) | 7.3.3 (stable, 2026-11-06) | kernel.org `releases.json` | GPL-2.0 | host baseline (D216, D222) | pinned as reference; host runs 7.3.1-1-cachyos |
 | Rust toolchain | 1.97.0 (repo pin) | `rust-toolchain.toml` | MIT / Apache-2.0 | everything | unchanged; stable channel is 1.99.1 (see §4) |
@@ -99,25 +99,50 @@ test vectors that check them.
   The guest DLLs and their base and import checks must be revalidated after a
   bump, so it is a separate task.
 
-## 5. The SDL build (blocked here)
+## 5. The SDL build
 
 `cargo xtask sdl-build` does the whole step: it fetches and verifies CMake and
 SDL (as `fetch-tools` does), configures with the pinned CMake, builds with Ninja,
 installs into `target/deps/sdl3-3.4.20`, and checks that the installed
-`sdl3.pc` names 3.4.20. Configure was run by hand with these options in this
-session and reported `Video drivers: dummy offscreen wayland(dynamic)`,
-`Audio drivers: disk dummy pipewire(dynamic)`, and no X11. The compile
-step was refused by the automated permission classifier, so no SDL build
-output exists yet, and the `sdl` feature has not been linked.
+`sdl3.pc` names 3.4.20. SDL is always linked (D228), so this step must run
+before any build of the workspace, on the development host and in CI.
 
-Until the build exists, `cargo build --features sdl` fails at link time with
-`-lSDL3`: `.cargo/config.toml` points `PKG_CONFIG_LIBDIR` at the pinned prefix,
-and the system SDL3 has no static library to link. This is intended.
+Evidence on the development host (2026-11-07): `target/deps/sdl3-build/CMakeCache.txt`
+has `SDL_STATIC=ON`, `SDL_SHARED=OFF`, `SDL_WAYLAND=ON`, `SDL_PIPEWIRE=ON`,
+`SDL_X11=OFF`, `SDL_VULKAN=OFF`, `SDL_OPENGL=OFF`, `SDL_PULSEAUDIO=OFF`,
+`SDL_ALSA=OFF`. The installed `sdl3.pc` reports 3.4.20 and `libSDL3.a` is present.
+`cargo xtask m9-host-check --probe-display --probe-audio` reports the version
+match and the Wayland and PipeWire drivers as available, and `cargo xtask ci
+--without-math-reference` exits 0.
 
-The user must allow the compile step (for example, a Bash permission for
-`cmake --build` in this repository) or run `cargo xtask sdl-build` and report
-the result. Then `cargo xtask m9-host-check --sdl` checks the version and the
-Wayland and PipeWire drivers on the development host.
+CI builds it in the `host` and `guest` jobs of `.github/workflows/ci.yml`, after
+installing `ninja-build build-essential pkg-config libwayland-dev wayland-protocols
+libxkbcommon-dev libegl-dev libdecor-0-dev libpipewire-0.3-dev`. That package set
+was checked in a clean `ubuntu:24.04` container: the build completes and every
+pkg-config module the configure reads is found.
+
+`.cargo/config.toml` points `PKG_CONFIG_LIBDIR` at the pinned prefix, so the
+system SDL3 is never used. If the prefix is missing, the build fails at link
+time with `-lSDL3`.
+
+### FAudio
+
+`cargo xtask faudio-build` builds FAudio 26.11 after `sdl-build`. It configures
+with the pinned CMake and Ninja, with `CMAKE_PREFIX_PATH` set to the pinned SDL3
+prefix, so FAudio's `find_package(SDL3)` takes the pinned static SDL3. Options:
+`BUILD_SHARED_LIBS=OFF`, `BUILD_SDL3=ON`, `BUILD_TESTS=OFF`, `BUILD_UTILS=OFF`,
+`FAUDIO_INSTALL=ON`, `CMAKE_BUILD_TYPE=Release`. The install goes to
+`target/deps/faudio-26.11`. FAudio's own `FAudio.pc` reports `0.26.11`, its
+package numbering for the 26.11 tag.
+
+Evidence (2026-11-08): the configure log says `using TARGET SDL3::SDL3`;
+`libFAudio.a` is installed; a C program using `FAudioCreate` and `FAudio_Release`
+links against `libFAudio.a` and the pinned `libSDL3.a` and returns `hr=0` headless
+(`target/m9/faudio_smoke.c`). Log: `target/m9/task-02-faudio-build.log`. The
+build is not in CI yet: no host crate links FAudio until Task 34.
+
+Still open for Task 02: a clean rebuild of SDL and FAudio from the pinned
+archives, which has not been run.
 
 ## 6. Host system libraries (informational)
 

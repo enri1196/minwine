@@ -8,6 +8,44 @@ use std::fs;
 use std::io;
 
 const ENOSYS: i32 = 38;
+const EEXIST: i32 = 17;
+/// `MAP_FIXED_NOREPLACE` from `<sys/mman.h>` (Linux 4.17+). Kernels that predate
+/// it ignore unknown flags, so a success here proves nothing.
+const MAP_FIXED_NOREPLACE: i32 = 0x10_0000;
+
+/// Check that the kernel honours `MAP_FIXED_NOREPLACE` (R11): a second mapping
+/// over a live page must fail with `EEXIST`. Both mappings are removed again.
+/// The guest range is not involved: this probe maps only its own pages.
+pub fn mmap_fixed_noreplace_probe() -> io::Result<()> {
+    const LEN: usize = 4096;
+    // SAFETY: an anonymous private mapping with no address hint; the kernel picks
+    // the address and nothing existing is replaced.
+    let first = unsafe {
+        libc::mmap(std::ptr::null_mut(), LEN, libc::PROT_READ, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS, -1, 0)
+    };
+    if first == libc::MAP_FAILED {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: the same range as `first`, with MAP_FIXED_NOREPLACE. A conforming
+    // kernel refuses it, so nothing mapped by `first` is replaced.
+    let second = unsafe {
+        libc::mmap(first, LEN, libc::PROT_READ, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0)
+    };
+    let outcome = if second == libc::MAP_FAILED {
+        match io::Error::last_os_error().raw_os_error() {
+            Some(EEXIST) => Ok(()),
+            _ => Err(io::Error::last_os_error()),
+        }
+    } else {
+        // SAFETY: `second` is a new mapping this probe created; unmapping it
+        // leaves `first` alone.
+        unsafe { libc::munmap(second, LEN) };
+        Err(io::Error::other("kernel accepted MAP_FIXED_NOREPLACE over a live mapping"))
+    };
+    // SAFETY: `first` is the page this probe mapped above and has not been unmapped.
+    unsafe { libc::munmap(first, LEN) };
+    outcome
+}
 
 /// The running kernel's release string, for example `7.3.1-1-cachyos`.
 pub fn release() -> io::Result<String> {
@@ -51,5 +89,15 @@ mod tests {
         if let Err(e) = futex_waitv_present() {
             assert_eq!(e.raw_os_error(), Some(ENOSYS));
         }
+    }
+}
+
+#[cfg(test)]
+mod mmap_tests {
+    use super::*;
+
+    #[test]
+    fn map_fixed_noreplace_refuses_to_replace_a_live_mapping() {
+        mmap_fixed_noreplace_probe().expect("MAP_FIXED_NOREPLACE returns EEXIST on Linux 4.17+");
     }
 }

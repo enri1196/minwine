@@ -1,7 +1,7 @@
 //! SDL3 probes through the pinned `sdl3-sys` bindings (M9 Task 02, D225, D227).
 //!
-//! Compiled only with the `sdl` feature, against the pinned SDL 3.4.20 build
-//! (`docs/dependencies.md` §5). The version call is always safe. A driver probe
+//! Always compiled, against the pinned SDL 3.4.20 build (`docs/dependencies.md`
+//! §5, D228). The version call is always safe. A driver probe
 //! sets the video or audio hint to the driver under test, so a missing backend
 //! fails instead of falling back, then initialises that subsystem, reads the
 //! driver name and quits. The probes open a window or a device only through

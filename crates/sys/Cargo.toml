@@ -11,14 +11,11 @@ nt-types.workspace = true
 io-uring.workspace = true
 libc.workspace = true
 rustix.workspace = true
-sdl3-sys = { workspace = true, optional = true }
+sdl3-sys.workspace = true
 
 [features]
 default = []
 math-reference = []
-# SDL3 probes through the pinned sdl3-sys bindings. Needs the pinned SDL build
-# (`cargo xtask sdl-build`, docs/dependencies.md §5); off by default.
-sdl = ["dep:sdl3-sys"]
 
 # Deliberately NOT `workspace = true`: this crate may use unsafe code, but
 # every unsafe block needs a `// SAFETY:` comment and unsafe fns must not

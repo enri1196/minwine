@@ -100,6 +100,24 @@ Profile-specific required capabilities:
 | `audio-loopback` | PipeWire (SDL3 audio backend), a monitorable sink for capture | Task 31 pins the SDL3 audio build |
 | `controller` | evdev/udev gamepad visible to SDL | virtual uinput devices are test doubles, labelled as such |
 
+### 3.2a Task 02 disposition of R1–R11 (2026-11-08)
+
+Each R row now has a probe, a check id in `minwine doctor` (`crates/platform/src/capability.rs`), and tests.
+
+| ID | Probe (`sys`) | Report check id | Evidence |
+|---|---|---|---|
+| R1 | `kernel::release`, `MINIMUM_KERNEL` | `kernel.version` | host 7.3.1 on this machine; reference 7.3.3 (D216, D222) |
+| R2 | `uring::setup`, `uring::opcodes` | `io_uring.setup`, `io_uring.op.*` | `IORING_REGISTER_PROBE` for all five opcodes |
+| R3 | `uring::disabled_sysctl` plus setup result | `io_uring.setup` detail | sysctl readback; a seccomp denial surfaces as `denied`, not `available` |
+| R4 | `process::pidfd_open`, `process::clone3_present`, `process::clone3_pidfd_child` | `pidfd.open`, `clone3.abi`, `pidfd.clone3_child` | a child started by `clone3(CLONE_PIDFD)` exits 0 and `waitid(P_PIDFD)` reports it |
+| R5 | `timer::probe_clocks`, `timer::arm_probe` | `timerfd.create` | 1 ms one-shot armed on both clocks, expiration read back; no wake alarm |
+| R6 | `notify::eventfd_probe` | `eventfd.create` | write 1, read 1 |
+| R7 | `notify::inotify_probe` | `inotify.create` | `MOVED_TO` event for a rename in a private temporary directory, then removed |
+| R8 | `fd::memfd_sealable` | `memfd.seal` | `F_ADD_SEALS(SHRINK)` then `F_GET_SEALS` |
+| R9 | `fd::scm_rights_probe` | `socketpair.scm_rights` | memfd sent with `SCM_RIGHTS`, received file has the same device and inode |
+| R10 | `tests/cloexec_probes.rs` | none (test) | `FD_CLOEXEC` on every descriptor a probe returns |
+| R11 | `kernel::mmap_fixed_noreplace_probe` | `mmap.fixed_noreplace` | a second `MAP_FIXED_NOREPLACE` over a live page returns `EEXIST`; `openat2` is not required (D229) |
+
 ### 3.3 Optional capabilities (feature-gated; absence is reported, not a failure of the base profile)
 
 | Capability | Gate | Owner |
@@ -214,7 +232,7 @@ must add, by profile.
 
 | Task | Case family (`tests/conformance` or `tests/guest-progs`) | Profile |
 |---:|---|---|
-| 02 | `m9_host_probe_*`: probe success, failure and FD cleanup | unit-mock, no-display |
+| 02 | Task 02 probes: `sys` unit and integration tests (`crates/sys/src/{process,timer,notify,fd,kernel}.rs`, `crates/sys/tests/{descriptor_probes,cloexec_probes}.rs`), classification tests in `crates/platform/src/capability.rs`; success, failure and FD cleanup | unit-mock, no-display |
 | 03 | `m9_callback_abi_*`: four-plus arguments, 64-bit returns, FP/register state, nested callbacks | unit-mock, no-display |
 | 04 | `m9_window`: class, WndProc, queue, quit, failed creation, visible window | nested-wayland, native-windows |
 | 05 | `m9_harness_*`: case metadata, skip/fail/timeout separation, leak cleanup | unit-mock |

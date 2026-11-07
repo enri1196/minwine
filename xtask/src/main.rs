@@ -63,7 +63,8 @@ Checks
   check-platform-deps                         platform reaches no runtime, NT or guest crate (plan §4)
   fetch-tools                                 download and verify the pinned CMake and FAudio archives (docs/dependencies.md)
   sdl-build                                   build and install the pinned SDL3 into target/deps/sdl3-3.4.20
-  m9-host-check [--sdl] [--probe-display] [--probe-audio]
+  faudio-build                                build and install the pinned FAudio 26.11 into target/deps/faudio-26.11 (after sdl-build)
+  m9-host-check [--probe-display] [--probe-audio]
                                               minwine doctor as JSON in target/m9/task-02/host-check.json
   ci [--without-math-reference]               fmt, clippy, tests, check-lints, check-guest-unsafe,
                                               check-nt-layer-deps, apiset-table --check, api-status --strict;
@@ -295,6 +296,7 @@ fn main() -> ExitCode {
         "fetch-tools" => no_more(&args).and_then(|()| m9::fetch_tools(&root)),
         "m9-host-check" => m9::host_check(&root, &args),
         "sdl-build" => no_more(&args).and_then(|()| m9::sdl_build(&root)),
+        "faudio-build" => no_more(&args).and_then(|()| m9::faudio_build(&root)),
         "check-platform-deps" => {
             no_more(&args).and_then(|()| report(checks::platform_deps(&root), "check-platform-deps"))
         }
