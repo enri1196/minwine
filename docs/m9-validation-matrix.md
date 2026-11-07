@@ -1,0 +1,322 @@
+# M9 validation matrix
+
+Planning record from M9 Task 01 (`docs/m9-implementation-tasks.md`), 2026-11-07.
+It defines host profiles, the exact required and optional capability list, the
+evidence owner for each task, the mandatory exit tests and the estimate. It
+describes no implemented M9 behaviour. `IMPLEMENTED` stays 8, and no API status
+is promoted by this record.
+
+## 1. Sources and regeneration
+
+| Artifact | Role |
+|---|---|
+| `docs/m9-api-scope.tsv` | Ownership ledger, one row per tracked obligation (19,357 rows) |
+| `docs/m9-scope-rules.tsv` | Ordered first-match ownership rules (task owner, family) |
+| `docs/m9-ledger.awk` | Plain-text generator and checks; exits 1 on an unowned or conflicting row |
+| `api/scope.txt`, `api/status.txt` | Coverage targets and statuses; the ledger reads them and does not change them |
+| `docs/decisions.md` D216–D224 | Host baseline, backend, architecture and ledger decisions |
+
+Regenerate the ledger from the repository root (command also in `docs/api-coverage.md`):
+
+```sh
+cargo xtask api-status --list '*' > target/m9/task-01/post-change-reference-rows.tsv
+{ printf 'dll\tname\ttier\ttarget\tstatus\towner\tdisposition\tfamily\trule\n';
+  awk -v rules=docs/m9-scope-rules.tsv -v scope=api/scope.txt -v status=api/status.txt \
+      -f docs/m9-ledger.awk target/m9/task-01/post-change-reference-rows.tsv | LC_ALL=C sort; } \
+  > docs/m9-api-scope.tsv
+```
+
+## 2. Reconciliation evidence (Task 01)
+
+Baseline before the change: `cargo xtask api-status --check --strict` exit 0
+(`target/m9/task-01/baseline-api-status-check.log`); `cargo xtask ci
+--without-math-reference` exit 0 (`target/m9/task-01/baseline-ci.log`). After the
+change, `--check --strict` again exits 0.
+
+| Quantity | Value | How it reconciles |
+|---|---:|---|
+| Reference export rows (all DLLs, `api-status --list '*'`) | 98,886 | Coverage model input; 80,789 are out of tier |
+| Core-tier reference rows | 10,703 | Equals the core total in `api/STATUS.md` |
+| Later-tier reference rows | 7,891 | 7,394 before the change, plus 497 in seven new `tier later` DLLs |
+| `noref` implementation rows | 751 | kernelbase 654, msvcp140 96, vcruntime140_1 1; from `api/status.txt` and literal `plan` rules |
+| Private bridge rows | 12 | New M9 internal obligations with no Windows export |
+| **Ledger rows** | **19,357** | 10,703 + 7,891 + 751 + 12 |
+| M9-target rows | 372 | 290 core reference + 64 bcrypt (D195) + 18 kernelbase |
+| M9-owned-earlier | 276 | Owner task extends a row whose target is M0–M8 |
+| M9-reopen-wontfix | 12 | Needs the user's confirmation (§5) |
+| M9-bounded | 1,081 | Proposed M9 scope; later or unplanned target until Task 47 |
+| M9-private-new | 12 | Private bridges |
+| post-M9 | 17,604 | Explicit exclusion (§6) |
+| Unowned or duplicate rows | 0 | Generator exit 0; no duplicate (DLL, name) key |
+
+Check for the 290 and 64 rows: the M9 reference rows are `ucrtbase` 96,
+`api-ms-win-crt-private` 59, `api-ms-win-crt-conio` 30, `ntdll` 41, `kernel32` 30,
+the other localization/process/stdio/url/library-loader/file contracts (34),
+and bcrypt 64.
+
+Dependency graph check: the task register has 50 tasks, all depending on
+lower-numbered tasks. The longest hard chain has 21 tasks (depth 20), ending at
+Task 50 (§9).
+
+## 3. Host profiles and the exact capability list
+
+### 3.1 Profiles (Task 05 metadata; each case declares its profile)
+
+| Profile | Host needs | Used by | What passing proves | Non-pass result |
+|---|---|---|---|---|
+| `unit-mock` | none beyond the build | Host unit tests, `VecMemory` and mock services | Logic and error mapping | none; always runs in CI |
+| `no-display` | no `WAYLAND_DISPLAY`, no audio device | console-only runs, startup/exit/status (Tasks 03, 40, 42) | Console and CRT behaviour without SDL | none |
+| `nested-wayland` | disposable nested Wayland compositor the test owns | window, paint, DPI, focus and input (Tasks 04, 24–28) | native Wayland window, mapped and closed | `skip-feature-absent`, reported separately |
+| `physical-desktop` | a real session the user controls | release evidence only (Task 48) | behaviour on real hardware and compositor | `not-run`, never a pass in CI |
+| `controller` | an SDL-visible gamepad (physical or uinput-virtual) | XInput and DirectInput tests (Tasks 29, 30) | SDL gamepad mapped to XInput/DirectInput | `skip-feature-absent` |
+| `audio-loopback` | PipeWire with a monitorable sink | WASAPI, winmm, XAudio2 (Tasks 31–34) | audio reaches the sink and its timing | `skip-feature-absent` |
+| `native-windows` | a Windows host the user controls | Windows-observed fixtures (Tasks 01–50, §7) | documented Windows behaviour, with build recorded | not available here; no pass claimed |
+
+Feature absence is always a distinct result, never a CI pass for a required
+release profile. Native Windows observations are not produced by this environment,
+and no task may claim one.
+
+### 3.2 Required Linux capabilities for M9 (all must work, or the host is unsupported)
+
+| ID | Capability | Probe | Owner |
+|---|---|---|---|
+| R1 | Linux 7.3 or newer, x86-64, pinned reference (D216, D222) | `uname -r`, pinned version in Task 02 | Task 02 |
+| R2 | io_uring: setup, `IORING_OP_READ`, `WRITE`, `POLL_ADD`, `TIMEOUT`, `ASYNC_CANCEL` | setup plus `IORING_REGISTER_PROBE` | Task 02, 10 |
+| R3 | `kernel.io_uring_disabled` is 0 for the user, and no seccomp rule blocks the calls | probe result and sysctl readback | Task 02 |
+| R4 | pidfd: `pidfd_open`, `clone3` with `CLONE_PIDFD`, `waitid(P_PIDFD)` | probe a child | Task 02, 14 |
+| R5 | timerfd: `CLOCK_MONOTONIC` and `CLOCK_REALTIME`; no privileged wake alarm | create, arm, read | Task 02, 08 |
+| R6 | eventfd (`EFD_CLOEXEC`) | create, signal, read | Task 02 |
+| R7 | inotify: init and watch | watch a temporary directory | Task 02, 16 |
+| R8 | memfd with `MFD_ALLOW_SEALING` and `F_ADD_SEALS` (bootstrap metadata) | create and seal | Task 02, 13 |
+| R9 | Unix socketpair with `SCM_RIGHTS` | pass a descriptor | Task 02, 13 |
+| R10 | CLOEXEC on every descriptor the runtime creates | flag audit in tests | Task 02 |
+| R11 | `openat2`, `MAP_FIXED_NOREPLACE` (D2) when current code needs them | verified in Task 02, not assumed | Task 02 |
+
+Profile-specific required capabilities:
+
+| Profile | Required | Notes |
+|---|---|---|
+| `nested-wayland` | Wayland compositor advertising `xdg-shell`; SDL3 built with Wayland, X11 off (D217) | XWayland windows are a failing result |
+| `audio-loopback` | PipeWire (SDL3 audio backend), a monitorable sink for capture | Task 31 pins the SDL3 audio build |
+| `controller` | evdev/udev gamepad visible to SDL | virtual uinput devices are test doubles, labelled as such |
+
+### 3.3 Optional capabilities (feature-gated; absence is reported, not a failure of the base profile)
+
+| Capability | Gate | Owner |
+|---|---|---|
+| `futex_waitv` | only for a demonstrated internal notification need (D218) | Task 44 |
+| `/dev/ntsync` | differential-test reference only; never a runtime requirement (D219) | Task 06 |
+| `copy_file_range`, `FICLONE`, `SEEK_DATA`/`SEEK_HOLE` | sparse and copy semantics; the test filesystem must support them | Task 17 |
+| `membarrier`, `rseq` | evaluation candidates for per-CPU structures | Task 44 |
+| `mseal`, `MFD_NOEXEC_SEAL` | evaluation for sealing runtime mappings | Task 44 |
+| SQPOLL, IOPOLL, registered buffers, provided-buffer rings | never default; evaluated only | Tasks 10, 44 |
+| Native Wayland protocols beyond `xdg-shell` | per-feature; reported as unsupported when absent | Task 43 |
+
+## 4. Ownership summary by task
+
+Counts from `docs/m9-api-scope.tsv`. "Private" is the number of private bridge rows
+the task defines. Tasks with no row own no Windows export and are verified by
+their own execution record.
+
+| Task | Owned rows | Dispositions | Family (example names) |
+|---:|---:|---|---|
+| 01 | 0 | — | this matrix and the ledger |
+| 02 | 0 | — | dependency pins, capability probes |
+| 03 | 2 private | private | `platform-request-family`, `guest-callback-frame` |
+| 04 | 30 | 29 M9-bounded, 1 private | window class, queue, `CreateWindowExW` |
+| 05 | 0 | — | evidence profiles |
+| 06 | 10 | 10 owned-earlier | `WaitForSingleObject` and `WaitForMultipleObjects` (non-Ex) |
+| 07 | 24 | 16 owned-earlier, 8 reopen-wontfix | APCs, `SleepEx`, `WaitFor*Ex` |
+| 08 | 67 | 49 bounded, 17 owned-earlier, 1 private | `CreateWaitableTimer`, `Nt*Timer`, threadpool timers |
+| 09 | 5 | 4 owned-earlier, 1 private | `NtReadFile`, `NtWriteFile` |
+| 10 | 0 | 1 private | io_uring reactor bridge |
+| 11 | 27 | 11 owned-earlier, 8 bounded, 6 M9, 2 reopen | `ReadFileEx`, `GetOverlappedResult`, `CancelIoEx` |
+| 12 | 35 | 34 bounded, 1 private | IOCP, `GetQueuedCompletionStatus`, threadpool I/O |
+| 13 | 22 | 13 owned-earlier, 8 bounded, 1 private | `DuplicateHandle`, `OpenProcess`, child bootstrap |
+| 14 | 30 | 19 owned-earlier, 11 bounded | `CreateProcessW`, `GetExitCodeProcess`, `GetStdHandle` |
+| 15 | 31 | 31 bounded | `CreateNamedPipeW`, `CreatePipe`, `NtCreateNamedPipeFile` |
+| 16 | 15 | 15 bounded | `ReadDirectoryChangesW`, change notifications |
+| 17 | 21 | 17 owned-earlier, 4 bounded | `CopyFileExW`, `MoveFileWithProgressW`, `DeviceIoControl` |
+| 18 | 0 | — | registry storage (exports owned by Task 19) |
+| 19 | 245 | 245 bounded | `Reg*` (advapi32), `NtOpenKey` family |
+| 20 | 22 | 22 bounded | `CreateActCtxW`, `ActivateActCtx`, `Rtl*ActivationContext` |
+| 21 | 137 | 136 bounded, 1 private | `CoInitializeEx`, `CoCreateInstance`, `SysAllocString` |
+| 22 | 114 | 113 bounded, 1 owned-earlier | `SHGetKnownFolderPath`, `Path*` (shlwapi) |
+| 23 | 13 | 12 bounded, 1 private | `SendMessageW`, `MsgWaitForMultipleObjects(Ex)` |
+| 24 | 27 | 27 bounded | `BeginPaint`, `BitBlt`, `CreateDIBSection` |
+| 25 | 37 | 37 bounded | `SetProcessDpiAwarenessContext`, `GetDpiForMonitor`, `MonitorFromWindow` |
+| 26 | 35 | 35 bounded | `SetFocus`, `OpenClipboard`, `LoadCursorW`, `TrackPopupMenu` |
+| 27 | 68 | 68 bounded | `GetKeyState`, `ToUnicode`, `Imm*` (imm32) |
+| 28 | 17 | 16 bounded, 1 private | `RegisterRawInputDevices`, `GetRawInputData`, `ClipCursor` |
+| 29 | 7 | 7 bounded | `XInputGetState`, `XInputSetState` (xinput1_4) |
+| 30 | 3 | 3 bounded | `DirectInput8Create` (dinput8) |
+| 31 | 0 | 1 private | SDL audio service bridge |
+| 32 | 8 | 8 bounded | `ActivateAudioInterfaceAsync` (mmdevapi) |
+| 33 | 36 | 36 bounded | `waveOutOpen` family, `timeBeginPeriod`, `timeSetEvent` |
+| 34 | 10 | 10 bounded | `XAudio2Create`, `CreateAudioReverb` (xaudio2_9) |
+| 35 | 13 | 13 M9 | `BCryptOpenAlgorithmProvider`, `BCryptGenRandom` |
+| 36 | 12 | 12 M9 | `BCryptCreateHash`, `BCryptDeriveKeyPBKDF2` |
+| 37 | 6 | 6 M9 | `BCryptGenerateSymmetricKey`, `BCryptEncrypt` |
+| 38 | 10 | 10 M9 | `BCryptGenerateKeyPair`, `BCryptSignHash` |
+| 39 | 23 | 23 M9 | `BCryptRegisterProvider`, `BCryptCreateContext` |
+| 40 | 299 | 129 M9, 168 owned-earlier, 2 reopen | console terminal core, `_getch`, `_kbhit`, `__conio_common_*` |
+| 41 | 150 | 109 M9, 41 bounded | `GetUILanguageInfo`, `UpdateResource`, `LdrRes*` |
+| 42 | 140 | 64 M9, 76 bounded | `_spawnv`, `_popen`, `_cwait`, `_o_system` and their aliases |
+| 43 | 0 | — | Wayland integration and the M10 surface handoff |
+| 44 | 0 | — | optimization evaluations |
+| 45 | 0 | — | target runner and end-state scripts |
+| 46 | 0 | — | M9 corpus and real-program blocker closure |
+| 47 | 0 | — | scope and status reconciliation (promotes the bounded rows that are confirmed) |
+| 48 | 0 | — | full validation and the hardware/compositor matrix |
+| 49 | 0 | — | clean performance comparisons |
+| 50 | 0 | — | M9 activation and M10 handoff |
+
+Task 40 is the largest owner (299 rows), mostly the console family and the
+D181 console and CRT moves; Task 19 is next (245 rows, registry).
+
+## 5. Reopened `wontfix` rows (need the user's confirmation)
+
+These twelve rows currently target `wontfix`. The M9 plan requires them, so the
+ledger marks them `M9-reopen-wontfix`. Their targets stay `wontfix` until the
+user confirms each reopening and Task 47 records it.
+
+| Rows | Owner | Reason |
+|---|---|---|
+| `QueueUserAPC` (kernel32, api-ms-win-core-processthreads) | Task 07 | APCs, plan M9 "what games need" |
+| `NtQueueApcThread`, `NtQueueApcThreadEx`, `ZwQueueApcThread` (ntdll) | Task 07 | Same |
+| `NtAlertThread`, `NtAlertResumeThread`, `NtTestAlert` (ntdll) | Task 07 | Alertable waits |
+| `CancelSynchronousIo` (kernel32, api-ms-win-core-io) | Task 11 | Cancellation of synchronous I/O |
+| `OpenConsoleW`, `GetConsoleInputWaitHandle` (kernel32) | Task 40 | Console extensions D181 assigns to M9 |
+
+## 6. Explicit post-M9 boundary
+
+17,604 ledger rows are `post-M9`. They include, by example:
+
+- msvcrt breadth beyond the M8 targets, and `ws2_32`, `version.dll` and the
+  later-tier shell string helpers (`StrCpy*`, `StrCmp*`);
+- the VDM, WOW and 16-bit families, and winmm MCI, MIDI, mixer, AUX and joystick;
+- the NLS language-group enumeration (`EnumSystemLanguageGroups*`, a D181 extra);
+- `dinput8` registration exports (`DllRegisterServer`, `DllUnregisterServer`) and
+  the `ucrtbase` names not listed in §4;
+- the remaining `wontfix`, `M11` and `later` rows of tracked DLLs.
+
+Untracked DLLs are not M9 obligations until a later decision adds a tier line.
+They include `comctl32`, `comdlg32`, `uxtheme`, `dwmapi`, `gdiplus`, `opengl32`,
+`xinput1_3`, `xinput9_1_0`, `xaudio2_8`, `x3daudio1_7` and the Direct3D families.
+
+## 7. Evidence owners per task
+
+Every task is the named evidence owner for its own ledger rows and its own
+completion items. The per-task evidence directory is `target/m9/task-NN/`. Durable
+evidence is the checked-in ledger, decisions and compact manifests, and any raw
+capture is hashed in its execution record. The table lists the case family each task
+must add, by profile.
+
+| Task | Case family (`tests/conformance` or `tests/guest-progs`) | Profile |
+|---:|---|---|
+| 02 | `m9_host_probe_*`: probe success, failure and FD cleanup | unit-mock, no-display |
+| 03 | `m9_callback_abi_*`: four-plus arguments, 64-bit returns, FP/register state, nested callbacks | unit-mock, no-display |
+| 04 | `m9_window`: class, WndProc, queue, quit, failed creation, visible window | nested-wayland, native-windows |
+| 05 | `m9_harness_*`: case metadata, skip/fail/timeout separation, leak cleanup | unit-mock |
+| 06 | `m9_wait_*`: mixed readiness, wait-all atomicity, owner death, 1,000-repeat races | unit-mock, native-windows |
+| 07 | `m9_apc`: target-thread delivery, alertable outcomes, 1,000-repeat exit race | unit-mock, native-windows |
+| 08 | `m9_timer`: relative/absolute, periodic, clock jump, suspend | unit-mock, native-windows |
+| 09 | `m9_io_model`: all state transitions, short I/O, EOF, stale IDs | unit-mock |
+| 10 | `m9_uring_*`: real regular-file and pipe traffic, 10,000-request stress | no-display |
+| 11 | `m9_overlapped`: pending pipe, byte effects checked independently | unit-mock, native-windows |
+| 12 | `m9_iocp`: real pending reads, concurrency, close and shutdown races | no-display, native-windows |
+| 13 | `m9_bootstrap`: round-trip metadata, three-generation tree | unit-mock, no-display |
+| 14 | `m9_createprocess`: quoting, environment, suspended start, status >255, 1,000 iterations | no-display, native-windows |
+| 15 | `m9_pipes`: EOF propagation, message framing, broken pipe | no-display |
+| 16 | `m9_dirnotify`: create, rename and delete notifications | no-display |
+| 17 | `m9_copy`: progress, cancellation, sparse files | no-display |
+| 18 | `m9_registry_storage`: persistence across processes in a prefix | unit-mock |
+| 19 | `m9_registry`: Win32 and NT key APIs, notifications | no-display, native-windows |
+| 20 | `m9_manifest`: activation contexts and manifest startup | no-display |
+| 21 | `m9_com`: apartments, class factories, marshaling | no-display |
+| 22 | `m9_known_folders`: known-folder paths and path helpers | no-display |
+| 23 | `m9_messages`: sent messages, modal loop, MsgWait | nested-wayland |
+| 24 | `m9_gdi`: clear and blit presentation, paint lifecycle | nested-wayland |
+| 25 | `m9_dpi`: DPI awareness, monitors, resize, fullscreen | nested-wayland, physical-desktop |
+| 26 | `m9_focus`: focus, clipboard, cursor, popups | nested-wayland |
+| 27 | `m9_keyboard`: key messages, Unicode text, IME | nested-wayland |
+| 28 | `m9_mouse_raw`: mouse messages, raw input, relative capture | nested-wayland |
+| 29 | `m9_xinput`: state, rumble, capabilities | controller |
+| 30 | `m9_dinput8`: device enumeration and state | controller |
+| 31 | `m9_audio_service`: format, timing, underrun | audio-loopback |
+| 32 | `m9_wasapi`: shared-mode tone | audio-loopback |
+| 33 | `m9_winmm`: waveOut tone and timer callbacks | audio-loopback |
+| 34 | `m9_xaudio2`: XAudio2 tone through FAudio | audio-loopback |
+| 35 | `m9_bcrypt_object`: providers, properties, `BCryptGenRandom` | unit-mock |
+| 36 | `m9_bcrypt_hash`: hashes, HMAC, KDFs (vectors from standards) | unit-mock |
+| 37 | `m9_bcrypt_sym`: symmetric key and modes (standard vectors) | unit-mock |
+| 38 | `m9_bcrypt_asym`: key pairs, signatures, agreement (standard vectors) | unit-mock |
+| 39 | `m9_bcrypt_config`: provider registration, context functions | unit-mock |
+| 40 | `m9_console`: terminal modes, screen buffer, `_getch`, `_kbhit` | no-display |
+| 41 | `m9_resources`: UI languages, MUI, `UpdateResource` | no-display |
+| 42 | `m9_crt_process`: spawn, exec, pipe and wait wrappers | no-display |
+| 43 | `m9_wayland_caps`: capability reports and the M10 surface handoff | nested-wayland |
+| 44 | evaluation records only; no case unless a feature is adopted | — |
+| 45 | target runner and end-state scripts | nested-wayland |
+| 46 | corpus and real-program closure | no-display, nested-wayland |
+| 47 | `api-status --strict` plus ledger reconciliation | unit-mock |
+| 48 | full release validation and hardware/compositor matrix | physical-desktop, native-windows |
+| 49 | clean comparisons with `cargo xtask bench` | no-display (performance) |
+| 50 | activation check and M10 handoff | unit-mock |
+
+Feature absence in any profile is reported as `skip-feature-absent`, separately from
+failure. Task 01 adds no case, so the conformance `IMPLEMENTED` value stays 8.
+
+## 8. Mandatory exit tests
+
+From the plan's M9 exit list. Each program is SDL-free unless noted, and each is
+verified against Windows-documented behaviour, with Wine only as an oracle.
+
+| Exit test | Owners |
+|---|---|
+| window plus message loop | Tasks 04, 23 |
+| raw input | Task 28 |
+| XInput | Task 29 |
+| WASAPI tone | Tasks 32, 31 |
+| XAudio2 through FAudio | Tasks 34, 21 |
+| overlapped file read with an IOCP | Tasks 11, 12 |
+| child process with an inherited pipe | Tasks 14, 15, 13 |
+| at least two real non-3D target programs run to their scripted end state | Tasks 05 (selection), 45, 46 |
+
+The two real target programs are mandatory. Task 05 proposes candidates for the
+user to select. Nothing is selected or downloaded here.
+
+## 9. Estimate (replaces the 8–12 week figure)
+
+The old estimate is withdrawn. This section gives the structure of the schedule
+from the task graph. It does not give a week range, because the inputs that would
+produce one are not yet known.
+
+- Tasks: 50 in the register; 49 carry work. Task 01 alone is documentation.
+- Longest hard chain: 21 tasks, depth 20, ending at Task 50:
+  01→02→03→04→05→06→19→20→21→23→24→25→26→27→40→42→46→47→48→49→50. It runs
+  through the wait engine (06), registry (19), manifests (20), COM (21), the GUI
+  chain (23–27), CRT process wrappers (40, 42) and the M9 closure (46–50).
+- Parallel tracks that can run after Task 05 are independent of each other:
+  registry (18–19), bcrypt (35–39), COM (21–22), I/O (09–12, 16–17), audio (31–34),
+  input (28–30), and UI languages and resources (41).
+
+What a number would need, and what is not yet stated:
+
+1. Staffing: how many agents or engineers run in parallel, and how much review
+   capacity exists. The plan does not state this.
+2. External evidence: availability of native Windows captures, physical desktop
+   sessions, controllers and an audio sink. Each one gates a profile in §3.1.
+3. Measured stage duration: the first real calibration is Task 04, the first
+   window slice, after Tasks 02 and 03. Its measured duration per stage multiplied
+   by the 21-task chain gives the first defensible range.
+
+## 10. Decisions the user must make
+
+1. Confirm or narrow the 1,081 `M9-bounded` rows (the proposed families, §4).
+2. Confirm the twelve reopened `wontfix` rows (§5).
+3. Confirm the post-M9 boundary and the untracked-DLL list (§6), including
+   `xinput1_3`, `xaudio2_8` and `comctl32`.
+4. Provide the staffing and external-evidence assumptions for §9.
+5. Confirm the kernelbase implementation rows (654 `noref` rows, D224). They are
+   included so that every M9 plan rule has an owner.

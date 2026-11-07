@@ -114,3 +114,24 @@ independent k32_resources oracle case subsequently received Wine 11.21 goldens
 in D182, superseding D181's unavailable socket-bound capture. D196 revalidates
 both cases without altering those goldens or treating the subset as complete.
 IMPLEMENTED remains 7.
+
+## M9 ownership ledger (M9 Task 01, D224)
+
+`docs/m9-api-scope.tsv` assigns each tracked export of the core and later tiers,
+the `noref` implementation DLLs and the M9 private bridges to an owner task, a
+disposition and a family. It is generated, not hand-edited: the rules are
+`docs/m9-scope-rules.tsv` (first match wins) and the generator is
+`docs/m9-ledger.awk`:
+
+```sh
+cargo xtask api-status --list '*' > target/m9/task-01/post-change-reference-rows.tsv
+{ printf 'dll\tname\ttier\ttarget\tstatus\towner\tdisposition\tfamily\trule\n';
+  awk -v rules=docs/m9-scope-rules.tsv -v scope=api/scope.txt -v status=api/status.txt \
+      -f docs/m9-ledger.awk target/m9/task-01/post-change-reference-rows.tsv | LC_ALL=C sort; } \
+  > docs/m9-api-scope.tsv
+```
+
+The generator exits 1 on an unowned row, on an M9-target row that only a post-M9
+rule matches, or on an owner that conflicts with the coverage target. The ledger
+does not change any target or status: `api/scope.txt` targets change only through
+the decisions and task reconciliation recorded in `docs/m9-implementation-tasks.md`.

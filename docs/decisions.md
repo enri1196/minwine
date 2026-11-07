@@ -15,6 +15,8 @@ Newest last. Each entry: what was decided, why, and what it rules out.
 
 Linux x86-64, kernel 5.11 or newer: `openat2`, `MAP_FIXED_NOREPLACE` and Syscall User Dispatch are all required. Yama `ptrace_scope` must be 0 or 1 for the split gateway.
 
+*Superseded for the host minimum from M9 by D216 (2026-11-07). This text is kept as history.*
+
 ## D3. What crosses the gateway (rev. 2)
 
 Only a fixed-size `#[repr(C)] RawCall { nr, argc, args: [u64; 16] }` crosses. Decoding into `NtRequest` (the copy-in) happens on the broker side. Rust enum layout isn't stable across compilations, and decoding must happen on the trusted side.
@@ -10372,3 +10374,171 @@ window and message-loop foundation over SDL3, beginning with the window-class,
 `CreateWindowEx`, per-thread queue, `PeekMessage`/`GetMessage`/`DispatchMessage`
 and window-procedure path, plus a focused SDL-free Win32 conformance fixture.
 This decision does not start M9 implementation.
+
+## D216. M9 host baseline: Linux 7.3 or newer on x86-64 (M9 Task 01)
+
+Recorded 2026-11-07 from the user's M9 plan (`docs/m9-implementation-tasks.md`
+§1). It replaces the host minimum of D2 (kernel 5.11) for M9 and later. D2
+stays as history. The user's instruction removes any requirement to preserve
+older host platforms, so there is no older-kernel fallback.
+
+- Required: Linux 7.3 or newer, x86-64, with the facilities that the
+  capability list in `docs/m9-validation-matrix.md` §3 marks as required, enabled
+  and permitted. An administrator-disabled required facility is an unsupported
+  host profile, reported with a precise diagnostic.
+- The exact reference kernel is pinned in M9 Task 02 from a stable upstream
+  release, never a release candidate. The plan's inspected release page lists
+  7.3.3 (2026-11-06); Task 02 rechecks it. The host observed by this task runs
+  7.3.1-1-cachyos.
+- The minimum is not raised silently when upstream publishes a newer version.
+
+Rules out: keeping 5.11-era compatibility paths for M9 features, and treating
+an older kernel as a degraded but supported profile.
+
+## D217. Wayland is the only M9 video backend (SDL3)
+
+Recorded 2026-11-07 from the user's M9 plan (§1, §4).
+
+- SDL3 is built with Wayland and without X11. Production windows are native
+  Wayland surfaces. The pinned SDL3 version and its full revision are fixed in
+  Task 02.
+- No X11, XWayland, SDL2 or old-kernel fallback is built or accepted.
+- Mock and dummy video drivers are test doubles, selected only by explicit test
+  configuration, never as automatic fallback.
+- A missing mandatory facility gets a capability diagnostic, not emulation.
+
+Rules out: an XWayland window as evidence of a passing GUI profile (Task 04
+states this explicitly).
+
+## D218. io_uring and Linux descriptors are required M9 building blocks
+
+Recorded 2026-11-07 from the user's M9 plan (§1, §4).
+
+- Production asynchronous I/O uses one bounded io_uring reactor per application
+  process, on a dedicated host thread. io_uring is required. If it is absent or
+  disabled, the host profile is unsupported; there is no epoll fallback. This
+  supersedes the "retain an epoll fallback" sentence of plan M9.
+- The required building blocks are pidfd (with clone3 `CLONE_PIDFD`), timerfd,
+  eventfd and inotify. Optional features get separate flags: `futex_waitv` only
+  for a demonstrated internal notification need (Task 44), `/dev/ntsync` only as
+  a differential-test reference (D219), and SQPOLL, IOPOLL, registered buffers
+  and provided-buffer rings are never enabled by default (Tasks 10 and 44).
+- Probes check working operations and the sysctl or permission state, not just
+  the kernel version (Task 02).
+
+Rules out: a second dispatcher on SDL's Wayland event queue, one host thread per
+outstanding file read, and exposing SQE/CQE addresses to guests.
+
+## D219. The userspace synchronization engine stays the production backend
+
+Recorded 2026-11-07. Reaffirms D69 for M9 on the user's direction: the
+user confirmed the earlier ntsync evaluation found the userspace engine faster,
+and the M9 plan does not reopen that comparison.
+
+- `crates/nt-layer/src/sync.rs` `Engine` remains production. Its atomic
+  wait-any/wait-all semantics, fast paths and existing tests are kept (Task 06).
+- `/dev/ntsync` is an optional differential-test reference. Production works
+  without it, and an absent device is reported accurately.
+- Cross-process sharing for inherited objects extends this engine with shared
+  state (Task 13). It does not switch backends or proxy NT waits through
+  another process.
+
+Rules out: replacing the engine with ntsync, and per-process engine copies
+standing in for shared objects.
+
+## D220. Main-thread architecture for SDL and guest threads
+
+Recorded 2026-11-07 from the user's M9 plan (§4).
+
+- The original host main thread owns SDL video initialization and event pumping.
+- The initial guest Windows thread runs on a registered runtime host worker. Its
+  TEB/GS, loader, exit and status behaviour stays as before (Task 03).
+- Guest requests reach SDL through `SDL_RunOnMainThread` or a reviewed command
+  queue. The main thread never blocks on a guest that is itself waiting for SDL.
+- A console-only run needs neither a Wayland connection nor an audio device, and
+  SDL is initialized on demand when a program first creates a window or audio
+  object.
+
+Rules out: running guest code on an SDL callback's native stack, and calling
+guest pointers through a host SysV function-pointer cast.
+
+## D221. FAudio is a native library behind an original XAudio2 PE facade
+
+Recorded 2026-11-07 from the user's M9 plan (§4). This amends the earlier
+roadmap wording (`docs/plan.md` §3.1, "loaded as the PE DLLs they already are
+where possible") for FAudio only.
+
+- FAudio is used unmodified as a host-native C library, pinned with its exact
+  revision and licence (zlib). Its C API is not an interchangeable Windows
+  XAudio2 PE DLL.
+- The guest-facing `xaudio2_9.dll` is an original PE facade written for this
+  project. It provides the COM vtables and callback adaptation (Task 34).
+- FAudio's upstream README requires SDL 3.2.0 or newer. The compatible SDL
+  revision is locked in Task 02.
+
+Rules out: loading FAudio as a drop-in PE XAudio2 implementation.
+
+## D222. Kernel candidate policy
+
+Recorded 2026-11-07 from the user's M9 plan (§1).
+
+- Candidate kernels are stable upstream releases. Release candidates are not
+  tracked as a host baseline.
+- The reference kernel is pinned in Task 02 with its release page and date.
+- A change of the minimum, the required facilities or the reference kernel needs
+  a new D entry.
+
+## D223. Namespace boundary: parent and descendant processes
+
+Recorded 2026-11-07 from the user's M9 plan (§4).
+
+- Each Windows application process has its own NT dispatch. There is no broker,
+  wineserver or retired runtime child split; `CreateProcess` starts another
+  application runtime in the same prefix.
+- Objects are shared between a process and its descendants (inherited handles
+  and named lookup within that tree) only once Task 13 implements the shared
+  state. Until then that sharing is not claimed.
+- Independent root launches remain separate live NT object namespaces. Parent or
+  child tests do not show cross-root named-object interoperability.
+- Persistent registry and file-sharing metadata coordinate across all processes
+  in a prefix.
+
+Rules out: claiming named-object interoperability between independent roots
+without a separately reviewed decision that widens the namespace.
+
+## D224. M9 ownership ledger, bounded scope and tier additions
+
+Recorded 2026-11-07 (M9 Task 01).
+
+- The ownership ledger is `docs/m9-api-scope.tsv`. It is generated from
+  `docs/m9-scope-rules.tsv` (ordered first-match ownership rules) by
+  `docs/m9-ledger.awk`, a plain-text generator. It is not an xtask command and
+  adds no dependency. It covers 19,357 rows: the coverage model's core and later
+  reference rows, the `noref` implementation DLLs (kernelbase, msvcp140,
+  vcruntime140_1) and 12 private bridges. It has no unowned rows.
+- `api/scope.txt` gains seven `tier later` lines (winmm, mmdevapi, xaudio2_9,
+  xinput1_4, dinput8, imm32, shcore) and their whole-DLL `later` entries. No
+  existing target changes. `api/STATUS.md` is regenerated with 497 new later
+  rows, all `missing`. Targets for M9 bounded scope stay as recorded until Task 47.
+- The M9-target rows are 372: 290 core reference rows, 64 bcrypt rows (D195), and
+  18 kernelbase rows. These are the rows the coverage model assigns M9, plus the
+  kernelbase implementation rows of the same plan rules.
+- M9-bounded rows (1,081) are the proposed M9 scope for the listed task families.
+  They are proposals: a later target still means unscheduled, so they are not M9
+  completion until the user confirms them and Task 47 reconciles scope and status.
+- Reopened `wontfix` rows (12) that M9 needs: `QueueUserAPC`, `NtQueueApcThread`,
+  `NtQueueApcThreadEx`, `ZwQueueApcThread`, `NtAlertThread`, `NtAlertResumeThread`,
+  `NtTestAlert` (Task 07, alertable waits and APCs, from plan M9 "what games
+  need"); `CancelSynchronousIo` (two rows, Task 11); and `OpenConsoleW` and
+  `GetConsoleInputWaitHandle` (Task 40, console extensions D181 assigns to M9).
+  Each reopened row needs the user's confirmation before its target changes.
+- Explicitly post-M9 (17,604 rows): every other tracked row, including the msvcrt
+  breadth, most of ws2_32, version.dll, the later-tier VDM, WOW and MCI/MIDI/mixer
+  families, shell string helpers, and the NLS language-group enumeration. Other
+  DLLs with no tier line (comctl32, comdlg32, uxtheme, dwmapi, gdiplus, opengl32
+  and similar) are untracked and not M9 obligations until a later decision adds
+  a tier line.
+- D181 and D195 are preserved. D181's M9 groups P1, P2 and P6 are owned by
+  Tasks 40, 41 and 42 in the ledger; D195's 64 bcrypt rows are owned by Tasks 35
+  to 39.
+- `IMPLEMENTED` stays 8. No row is promoted by this decision.

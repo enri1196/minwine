@@ -1,0 +1,33 @@
+# M9 Task 01 baseline and closeout manifest (compact, checked in).
+# Raw logs live under target/m9/task-01/ and are transient; this file keeps their hashes.
+# Columns: key <TAB> value
+key	value
+planning_commit	0ca4a1f31314d4d3f35c42cf7b4908062cc0b925
+claim_head	309dacec84ae6dda4426604e3eeb57208a7bd0cb
+branch	master
+worktree_before_claim	clean
+host_kernel	7.3.1-1-cachyos (x86_64)
+rustc	1.97.0 (2d8144b78 2026-07-07)
+cargo	1.97.0 (c980f4866 2026-06-30)
+llvm_mingw_clang	clang version 23.1.3
+baseline_api_status_check_strict	exit 0; core tier 10703 exports: 1609 tested, 498 implemented, 1150 partial, 10 stub, 7436 missing
+baseline_ci_without_math_reference	exit 0; 31 test result lines ok, 0 failed
+baseline_ci_log_sha256	3cafc4fa43dcb95d696a7752f921fd50f37f958120ee80c2e1be00736093a99e
+baseline_api_status_log_sha256	cd7c7dfeef07c9aa504494e59320638a49b728dc65c845a1edba178341a09827
+reference_rows_pre_change	98886 rows (api-status --list '*'); sha256 42bd1b393189131398aadf2a1d03c343c5825d12eee8e99996609320e2f7cb4e
+reference_rows_post_change	98886 rows; sha256 f3ac9faaa36e5c68ba7a8e5fa0832c370f7523d95fa67ea2c079f092dcb70cbc
+m0_m8_failures	none in the baseline ci run; M0–M8 limitations are the partial and stub rows in api/STATUS.md, unchanged
+m9_target_rows_before	354 (290 core reference, 64 bcrypt)
+m9_target_rows_after	372 (adds 18 kernelbase implementation rows; reference M9 count unchanged at 354)
+implemented_constant	8 (xtask/src/conformance.rs:45, unchanged)
+ledger	docs/m9-api-scope.tsv: 19357 rows; sha256 9bb046677660756d25e4d12e4e6535d0e583edfe4cc475c4c114e8ead6c54108
+ledger_unowned_rows	0
+ledger_duplicate_keys	0
+ledger_dispositions	M9 372; M9-owned-earlier 276; M9-reopen-wontfix 12; M9-bounded 1081; M9-private-new 12; post-M9 17604
+scope_rules_sha256	1c61b68fb49b76690057394a0bdcec6b014dec3db99c17a3562481930c8d4f5e
+generator_sha256	a65e1cfa95a2c7cd27f7b6f5e934279ea2d54053488489f867ecbd865b10f300
+api_scope_sha256	c88465435a46d706a226031d8f3b61ee73f026615ad3afcd70f57a1cc746f5ce
+api_status_md_sha256	e749f8277e909e21aae762cdc0e012b13c6a08e90a275eb90d3241f6d4340c17
+post_change_ci_command	cargo xtask ci --without-math-reference
+post_change_ci_result	exit 0; 31 test result lines ok, 0 failed; apiset-table, ctype-table, collation-table, xfrm-table, api-status --strict all ok
+post_change_ci_log_sha256	7380313e95914603af9c9fa3447000fbf99fd300d930116015235dab6474b77b

@@ -19,9 +19,9 @@ Working name: `minwine` (rename freely).
 
 **Kept from the earlier plan.** The loader and real PE DLLs (§2, §3.1), our own CRT (M8), SEH and C++ exceptions (M7), threads and the sync engine (M6), API accounting (§5.1), `unsafe` confined to named, documented places (§8), and the no-Wine-code rule.
 
-**Reused, not reimplemented.** Graphics and audio translation layers come from permissively licensed projects, loaded as the PE DLLs they already are where possible: DXVK (D3D8/9/10/11 and DXGI over Vulkan, zlib), vkd3d-proton (D3D12 over Vulkan, LGPL-2.1, used unmodified as separate DLLs), FAudio (XAudio2, zlib) and SDL3 (windows, input, audio, zlib). Each one is pinned and gets its own D entry when it is brought in. None of them is Wine code; anything that is (Wine DLLs, `winevulkan`, `.spec` files) stays excluded.
+**Reused, not reimplemented.** Graphics and audio translation layers come from permissively licensed projects, loaded as the PE DLLs they already are where possible: DXVK (D3D8/9/10/11 and DXGI over Vulkan, zlib), vkd3d-proton (D3D12 over Vulkan, LGPL-2.1, used unmodified as separate DLLs), FAudio (XAudio2, zlib; from M9 a native library behind an original XAudio2 PE facade, D221) and SDL3 (windows, input, audio, zlib). Each one is pinned and gets its own D entry when it is brought in. None of them is Wine code; anything that is (Wine DLLs, `winevulkan`, `.spec` files) stays excluded.
 
-**Host requirements.** Linux x86-64, kernel 5.11 or newer. A Vulkan 1.3 driver from M10. No Yama `ptrace_scope` requirement: nothing uses `process_vm_*` any more.
+**Host requirements.** Linux x86-64, kernel 7.3 or newer (D216; the 5.11 minimum of D2 is history). A Vulkan 1.3 driver from M10. No Yama `ptrace_scope` requirement: nothing uses `process_vm_*` any more.
 
 **Non-goals (for now)**
 - Reusing Wine code, DLLs or Wine-derived data. Wine is a test oracle and a benchmark baseline only.
@@ -305,13 +305,13 @@ vanilla Wine, heap and SEH.
 - D181 applies the individually approved P1–P11 exact API scope exceptions. Core resource reads, enumeration, message tables and version APIs remain M8; advanced MUI/UI-language/update resources move to M9. Additional CRT/NLS extras are explicitly unscheduled, console/process extensions are M9, IDN/normalization and topology are M11, and the IA-64 helper is wontfix. Membership is recorded by D181 and exact rules in `api/scope.txt`; D122 math commitments remain M8.
 - **Exit:** every M2 to M7 case passes in the single-process runtime and no ring code is left; every console corpus program without a `needs=` tag matches its reference output; the Task 23 comparison covers every ready benchmark with minwine and the installed Wine reference (D111), and the trivial NT call and process start are faster than Wine's.
 
-### M9: Windowing, input, audio and the Win32 breadth around them (8 to 12 weeks)
+### M9: Windowing, input, audio and the Win32 breadth around them (estimate withdrawn: see `m9-validation-matrix.md` §9)
 - **Windows and messages:** `user32` and the `gdi32` basics over SDL3: window classes, `CreateWindowEx`, the message queue per thread, `PeekMessage`/`GetMessage`/`DispatchMessage`, window procedures, focus, cursor, clipboard text, DPI awareness, display modes and fullscreen, and `MsgWaitForMultipleObjects`. Enough GDI for a window to clear and blit (no full GDI renderer).
 - **Input:** keyboard and mouse messages, raw input, XInput (`xinput1_4`) and DirectInput 8 basics over SDL's gamepad API.
 - **Audio:** `mmdevapi`/WASAPI shared mode over SDL3 audio, XAudio2 through FAudio, `winmm` `waveOut` basics.
-- **What games need around them:** overlapped I/O, I/O completion ports and APCs (`NtQueueApcThread`, alertable waits); the registry (`advapi32`, prefix-backed hives); `CreateProcess` for application child processes (a second minwine process in the same prefix, with handle inheritance and wait); the console object (§4.4); manifests and activation contexts; `shell32`/`shlwapi` known-folder paths; COM basics (`CoInitializeEx`, `CoCreateInstance` for in-process servers, the class factories the audio and input stack needs); `bcrypt.dll` as a whole (D195; python's `BCryptGenRandom` is the first need).
+- **What games need around them:** overlapped I/O, I/O completion ports and APCs (`NtQueueApcThread`, alertable waits; D224 reopens their `wontfix` rows for M9); the registry (`advapi32`, prefix-backed hives); `CreateProcess` for application child processes (a second minwine process in the same prefix, with handle inheritance and wait); the console object (§4.4); manifests and activation contexts; `shell32`/`shlwapi` known-folder paths; COM basics (`CoInitializeEx`, `CoCreateInstance` for in-process servers, the class factories the audio and input stack needs); `bcrypt.dll` as a whole (D195; python's `BCryptGenRandom` is the first need).
 - **Linux kernel facilities to evaluate as backends:**
-  - `io_uring` (5.1+, with most useful operations from about 5.6) for overlapped I/O and IOCP: one ring can serve reads, writes, accepts and timeouts. Hosts may disable it with `kernel.io_uring_disabled`, so retain an epoll fallback.
+  - `io_uring` (5.1+, with most useful operations from about 5.6) for overlapped I/O and IOCP: one ring can serve reads, writes, accepts and timeouts. Hosts may disable it with `kernel.io_uring_disabled`; from M9 such a host is unsupported, with no epoll fallback (D218).
   - `pidfd` (5.3+, with `pidfd_getfd` in 5.6) for process handles, allowing `WaitForSingleObject` on a process handle to poll its pidfd; relevant to M9 `CreateProcess`.
   - `timerfd` (2.6.25; alarm variants later) as a backend candidate for waitable timers (`NtCreateTimer`).
   - `inotify` (2.6.13) or `fanotify` (2.6.37) for `ReadDirectoryChangesW`.

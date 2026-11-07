@@ -58,16 +58,23 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | api-ms-win-shcore-* | 71 | 0 | 0 | 0 | 0 | 71 | 0 | 0.0% |
 | api-ms-win-shell-* | 3 | 0 | 0 | 0 | 0 | 3 | 0 | 0.0% |
 | bcrypt.dll | 64 | 0 | 0 | 0 | 0 | 64 | 0 | 0.0% |
+| dinput8.dll | 6 | 0 | 0 | 0 | 0 | 6 | 0 | 0.0% |
 | gdi32.dll | 971 | 0 | 0 | 0 | 0 | 971 | 0 | 0.0% |
+| imm32.dll | 137 | 0 | 0 | 0 | 0 | 137 | 0 | 0.0% |
+| mmdevapi.dll | 31 | 0 | 0 | 0 | 0 | 31 | 0 | 0.0% |
 | msvcrt.dll | 1255 | 114 | 7 | 44 | 0 | 1090 | 0 | 9.1% |
 | ole32.dll | 530 | 0 | 0 | 0 | 0 | 530 | 0 | 0.0% |
 | oleaut32.dll | 412 | 0 | 0 | 0 | 0 | 412 | 0 | 0.0% |
+| shcore.dll | 97 | 0 | 0 | 0 | 0 | 97 | 0 | 0.0% |
 | shell32.dll | 386 | 0 | 0 | 0 | 0 | 386 | 0 | 0.0% |
 | shlwapi.dll | 457 | 0 | 0 | 0 | 0 | 457 | 0 | 0.0% |
 | user32.dll | 981 | 0 | 0 | 0 | 0 | 981 | 0 | 0.0% |
 | version.dll | 19 | 0 | 0 | 0 | 0 | 19 | 0 | 0.0% |
+| winmm.dll | 209 | 0 | 0 | 0 | 0 | 209 | 0 | 0.0% |
 | ws2_32.dll | 197 | 0 | 0 | 0 | 0 | 197 | 0 | 0.0% |
-| **total** | 7394 | 114 | 7 | 48 | 0 | 7225 | 0 | 1.5% |
+| xaudio2_9.dll | 10 | 0 | 0 | 0 | 0 | 10 | 0 | 0.0% |
+| xinput1_4.dll | 7 | 0 | 0 | 0 | 0 | 7 | 0 | 0.0% |
+| **total** | 7891 | 114 | 7 | 48 | 0 | 7722 | 0 | 1.4% |
 
 ### Later tier by target milestone
 
@@ -75,11 +82,11 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 |---|---:|---:|---:|---:|---:|---:|
 | M8 | 165 | 114 | 7 | 44 | 0 | 0 |
 | M9 | 64 | 0 | 0 | 0 | 0 | 64 |
-| later | 7165 | 0 | 0 | 4 | 0 | 7161 |
+| later | 7662 | 0 | 0 | 4 | 0 | 7658 |
 
 ## Out of scope
 
-853 DLLs / API set families with 80789 exports are tracked in the reference but out of scope; 0 of them are implemented by us.
+846 DLLs / API set families with 80292 exports are tracked in the reference but out of scope; 0 of them are implemented by us.
 
 ## NT syscalls (gateway table)
 

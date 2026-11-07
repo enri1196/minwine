@@ -349,7 +349,7 @@ to spawn agents or implement the tasks.
 
 ## 6. Detailed execution tasks
 
-### Task 01 [TODO] — Freeze the baseline, enumerate all M9 obligations and record the new host contract
+### Task 01 [DONE] — Freeze the baseline, enumerate all M9 obligations and record the new host contract
 
 **Dependencies:** none. **Primary files:** this file; `docs/{plan,decisions,abi,api-coverage}.md`;
 `README.md`, `claude.md`, `api/{scope,status}.txt`, `api/STATUS.md`;
@@ -388,9 +388,22 @@ change. Documentation-only planning records must not promote API status.
 
 **Completion items**
 
-- [ ] Every current/proposed M9 export has exactly one owner and evidence path.
-- [ ] New baseline/architecture choices and precise unsupported boundaries are recorded consistently.
-- [ ] `IMPLEMENTED` stays 8 and no M9 implementation is represented as complete.
+- [x] Every current/proposed M9 export has exactly one owner and evidence path (`docs/m9-api-scope.tsv`: 19,357 rows, 0 unowned, 0 duplicate keys; family evidence in `docs/m9-validation-matrix.md` §7).
+- [x] New baseline/architecture choices and precise unsupported boundaries are recorded consistently (D216–D224; `docs/plan.md`, `README.md`, `claude.md`, `docs/api-coverage.md` reconciled; `docs/m9-validation-matrix.md` §3 and §6).
+- [x] `IMPLEMENTED` stays 8 and no M9 implementation is represented as complete (`xtask/src/conformance.rs:45`; no API status promoted).
+
+Execution record
+Owner / agent / session: Claude Code, session 69d6bec5-aa70-5798-a2e6-d170cdc3db5e
+Claimed UTC: 2026-11-07T19:03Z
+Starting branch, HEAD and worktree changes: master, 309dacec84ae6dda4426604e3eeb57208a7bd0cb, clean before claim
+Dependency evidence checked: none (Task 01 has no dependencies)
+Decision entries and scope-ledger rows: D216–D224 added to `docs/decisions.md` (D2 annotated as superseded for the host minimum, not deleted); 19,357 ledger rows in `docs/m9-api-scope.tsv`, generated from `docs/m9-scope-rules.tsv` by `docs/m9-ledger.awk`
+Changed files / exported APIs: new `docs/m9-validation-matrix.md`, `docs/m9-api-scope.tsv`, `docs/m9-scope-rules.tsv`, `docs/m9-ledger.awk`, `docs/m9-task-01-baseline.tsv`; edited `docs/m9-implementation-tasks.md`, `docs/decisions.md`, `docs/plan.md`, `docs/api-coverage.md`, `README.md`, `claude.md`, `api/scope.txt` (7 `tier later` lines and 6 names in the later whole-DLL rule; no target changed), `api/STATUS.md` (regenerated; no status promoted). No exported API, guest DLL or runtime code changed.
+Commands, exit codes and log paths: baseline `cargo xtask api-status --check --strict` exit 0 and `cargo xtask ci --without-math-reference` exit 0 (31 test results ok), logs in `target/m9/task-01/baseline-*.log`; after the change `cargo xtask api-status --write` exit 0, `--check --strict` exit 0, `cargo xtask ci --without-math-reference` exit 0 (31 ok, 0 failed), log `target/m9/task-01/post-change-ci.log`; ledger generator exit 0 with 0 errors and reproduces the committed file byte-for-byte. Hashes are in `docs/m9-task-01-baseline.tsv`.
+Windows / compositor / hardware evidence and exact versions: not applicable (documentation task); host kernel 7.3.1-1-cachyos, rustc 1.97.0
+Benchmark baseline and result, if applicable: not applicable
+Remaining limitations / external blockers / follow-up owners: (1) the 1,081 `M9-bounded` rows and the 12 reopened `wontfix` rows (matrix §5, §10; D224) need the user's confirmation; their targets stay unchanged until Task 47 reconciles scope and status. (2) The old 8–12 week estimate is withdrawn; no week range is given until staffing and external-evidence assumptions are stated (matrix §9). (3) Task 02 pins the kernel and SDL/FAudio revisions and runs the capability probes R1–R11; none are run here. (4) D216–D223 record the choices already written in this plan rather than re-deciding them. (5) Native Windows, compositor and hardware evidence are not available here and none is claimed. (6) Nothing is committed or pushed; all changes are uncommitted on `master`.
+Finished UTC and final revision or working-tree diff hash: 2026-11-07T19:22Z. Tracked diff sha256 before this record was written: 1b34990e824c1e666217861b927c40968c6e3ede2a2057b3c09b813adfbc733e; the six new untracked files are hashed in `docs/m9-task-01-baseline.tsv`.
 
 ### Task 02 [TODO] — Pin dependencies and expose modern-host capability probes through sys
 

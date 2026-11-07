@@ -39,6 +39,15 @@ tier oleaut32.dll                  later
 tier user32.dll                    later
 tier gdi32.dll                     later
 tier version.dll                   later
+# M9 Task 01: DLLs the M9 plan names but no tier covered. Tracked as later so
+# docs/m9-api-scope.tsv owns their exports; targets stay later until Task 47.
+tier winmm.dll                     later
+tier mmdevapi.dll                  later
+tier xaudio2_9.dll                 later
+tier xinput1_4.dll                 later
+tier dinput8.dll                   later
+tier imm32.dll                     later
+tier shcore.dll                    later
 tier api-ms-win-*                  later
 
 # kernelbase has no mingw-w64 import library; kernel32's list covers it.
@@ -2563,7 +2572,7 @@ ref msvcrt.dll isprint
 plan bcrypt.dll *   M9
 
 # --------------------------------------------- later tier: whole DLLs
-plan msvcrt.dll|advapi32.dll|bcrypt.dll|ws2_32.dll|shell32.dll|shlwapi.dll|ole32.dll|oleaut32.dll|user32.dll|gdi32.dll|version.dll *   later
+plan msvcrt.dll|advapi32.dll|bcrypt.dll|ws2_32.dll|shell32.dll|shlwapi.dll|ole32.dll|oleaut32.dll|user32.dll|gdi32.dll|version.dll|winmm.dll|mmdevapi.dll|xaudio2_9.dll|xinput1_4.dll|dinput8.dll|imm32.dll *   later
 
 # Hosts of core-tier API set contracts that are not core-tier DLLs
 # themselves (COM, structured storage, app-model and storage brokers): the

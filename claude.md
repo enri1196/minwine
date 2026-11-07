@@ -13,6 +13,8 @@ Read these before a non-trivial task:
 | file | read it for |
 |---|---|
 | `docs/plan.md` | milestones M0 to M11, the target set (§5.2), benchmarks (§6), invariants (§8) |
+| `docs/m9-implementation-tasks.md` | the M9 execution plan: task register, claims and status, while M9 is open |
+| `docs/m9-api-scope.tsv` | M9 ownership ledger: every tracked export's owner task (regenerate with `docs/m9-ledger.awk`) |
 | `docs/decisions.md` | why things are the way they are (D1 onwards) |
 | `docs/abi.md` | syscall numbers, gate ABI, fixed addresses, DLL bases |
 | `docs/api-coverage.md` | how API work is planned and tracked |
