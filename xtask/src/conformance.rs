@@ -42,7 +42,7 @@ use crate::util::{self, Result};
 
 /// The last finished milestone: cases with `since` up to this one must
 /// pass.
-pub const IMPLEMENTED: u32 = 7;
+pub const IMPLEMENTED: u32 = 8;
 
 /// Longest a case may run by default, so a hang in the guest or the broker
 /// fails the case instead of the job (D66). A case may ask for more with
@@ -507,7 +507,7 @@ mod tests {
     }
 
     #[test]
-    fn plan_skips_future_cases_unless_named_or_corpus() {
+    fn plan_runs_cases_through_implemented_milestone() {
         let manifest = corpus::parse_manifest(&format!(
             "a.exe ucrt {h} x a.exe needs=M9\nb.exe ucrt {h} x b.exe\n",
             h = "0".repeat(64)
@@ -530,12 +530,7 @@ mod tests {
         };
         assert_eq!(
             labels(plan(&all, &manifest, &[], false)),
-            vec![
-                "run guest_m7",
-                "guest_m8: skipped (since M8, implemented up to M7)",
-                "corpus_a: excluded, needs M9",
-                "corpus_b: skipped (since M8, implemented up to M7)",
-            ]
+            vec!["run guest_m7", "run guest_m8", "corpus_a: excluded, needs M9", "run corpus_b",]
         );
         assert_eq!(labels(plan(&all, &manifest, &[], true)), vec!["corpus_a: excluded, needs M9", "run corpus_b",]);
         assert_eq!(labels(plan(&all, &manifest, &["guest_m8".into()], false)), vec!["run guest_m8"]);

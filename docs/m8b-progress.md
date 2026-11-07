@@ -1,5 +1,12 @@
 # M8b progress
 
+## Current closeout status — 2026-11-07
+
+- Tasks 18, 19, and 21 are DONE under D209's documented-partial policy; see their latest closure records D211/D214 and the implementation-task headings. Earlier PROGRESS entries below are historical checkpoints.
+- Task 22 and Task 23 are DONE. Task 23 measured clean commit `82b2e65942f2b94d2fff46d2bdfe5574e817b24b`; startup and NT-query criteria passed against installed Wine 11.21.
+- Task 24 DONE under D215; M8 is complete and M9 is next.
+- Corpus exclusions remain explicit: 7 require M9, 3 require M11; the nine eligible corpus programs pass.
+
 ## 2026-11-06 — Task 19 closure and XFRM data path (D211)
 
 - FIXED malloc new-handler order/retry and UCRT _putenv OS synchronization.
@@ -786,3 +793,20 @@ Moving any of these into M8b is a plan decision, so none is implemented here.
 - Release math reference: 28 passed, 1 ignored (bessel::independent_bessel_orders, D163); 2111 s.
 - Two fixes in test sources: crt_files21_windows initialises its stat buffer; vcruntime140_image expects strrchr (17 exports). Both oracle = no; no goldens changed.
 - Logs: target/m8b/task22/.
+
+## 2026-11-07 — Task 23 clean benchmark checkpoint
+
+- Clean source checkpoint: `82b2e65942f2b94d2fff46d2bdfe5574e817b24b`.
+- `timeout 3600s cargo xtask bench --engines minwine,wine --warmups 5 --samples 30` completed all 35 rounds for every ready workload; protocol failures: none.
+- Report and raw evidence: `target/bench/82b2e65942f2/cachyos-pc/1794056579662177172-125333/` (`report.md`, `samples.tsv`, `summary.tsv`, `metadata.txt`). Wine is installed CachyOS znver4 Wine 11.21-1.1, x86_64_v4, not pinned; hashes and host details are recorded.
+- M8 benchmark criteria pass against this current reference: `startup-entry` 1.852 ms vs 3.719 ms Wine; `nt-query` 134.754 ns/op vs 2635.347 ns/op Wine. No controlled-host noise baseline is claimed.
+- Initial sandbox attempt failed before sampling because wineserver could not bind; same command completed after approved outside-sandbox execution. No source changes, commit, publication or push.
+- Task 23 DONE. Task 24 closeout remains separate.
+
+## 2026-11-07 — Task 24 M8 closeout (D215)
+
+- `IMPLEMENTED=8`; default conformance exit 0 with all selected cases passing, including M8.
+- Explicit corpus mode exit 0: 9 eligible programs pass; 7 exclusions need M9 and 3 need M11.
+- `cargo xtask ci --without-math-reference` exit 0, including workspace/xtask tests, lint, unsafe, dependency, API strict, and generated-table checks. Task 22's release math-reference run: 28 passed, 1 ignored (D163).
+- Redundant default `cargo xtask ci` stalled at `analytic_complex_mathematical_acceptance` and was stopped (exit 130); no pass is claimed. Runtime/math/guest code did not change after benchmark commit `82b2e65942f2b94d2fff46d2bdfe5574e817b24b`.
+- `docs/plan.md` marks M8 DONE; D215 records the closeout. M9's first task is the SDL3-backed user32 window and message-loop foundation.

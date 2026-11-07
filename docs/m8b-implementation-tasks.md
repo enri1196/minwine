@@ -4253,7 +4253,7 @@ fuzz requirement for untouched parsers just to inflate evidence.
 required stress/fuzz checks, strict coverage, and CI all pass with raw logs.
 This is a release candidate; final measured comparison and closeout remain.
 
-## Task 23 [TODO] — Obtain a clean benchmark checkpoint and record comparisons
+## Task 23 [DONE] — Obtain a clean benchmark checkpoint and record comparisons
 
 **Dependencies:** Task 22. **Primary files:** benchmark artifacts,
 `docs/m8b-progress.md`; no source changes during measurement.
@@ -4291,7 +4291,34 @@ for every ready workload, with protocol failures absent and exit criteria
 explicitly evaluated. `bench-publish` creates a commit and remains separately
 unauthorized until the user asks; no publication or push is required by this task.
 
-## Task 24 [TODO] — Record M8b completion and the next-session handoff
+```text
+Execution record
+Agent/session: Codex gpt-6.1-sol (high), non-interactive exec.
+Started/finished: 2026-11-07; master at 82b2e65942f2b94d2fff46d2bdfe5574e817b24b,
+  initially clean (tracked and untracked status).
+Command: timeout 3600s cargo xtask bench --engines minwine,wine --warmups 5 --samples 30
+Result: exit 0; all ready workloads, 5 warmups and 30 samples per engine;
+  no protocol failures. Run: target/bench/82b2e65942f2/cachyos-pc/1794056579662177172-125333/.
+  Raw samples, summary, report, metadata, engine hashes and workload hashes are
+  retained there. Wine was installed CachyOS znver4 Wine 11.21-1.1, x86_64_v4,
+  not pinned (package and executable hashes are in metadata.txt). Host metadata
+  and conditions are in metadata.txt and final-conditions.txt.
+Checkpoint criteria: startup-entry median 1.852 ms vs Wine 3.719 ms; trivial
+  NT-query median 134.754 ns/op vs Wine 2635.347 ns/op. Both are faster than
+  this current Wine reference. No controlled-host noise baseline exists, so
+  no stable regression threshold is claimed. All ready-workload comparisons
+  are in report.md; no older Wine baseline was substituted.
+Initial sandbox attempt: exit 1 before samples because wineserver could not bind
+  its socket (Operation not permitted). Repeated the same command with approved
+  outside-sandbox execution; the successful run above is the measured report.
+Changed files: docs/m8b-implementation-tasks.md and docs/m8b-progress.md only;
+  measurement ran with a clean tracked source tree. No source changes,
+  publication, commit or push.
+Remaining: Task 24 closeout is separate. Wine pinning remains a metadata
+  limitation; the required Task 23 current installed reference comparison passed.
+```
+
+## Task 24 [DONE] — Record M8b completion and the next-session handoff
 
 **Dependencies:** Task 23 and all prior tasks. **Primary files:**
 `docs/plan.md`, `docs/decisions.md`, `docs/m8b-progress.md`, this task file.
@@ -4329,6 +4356,37 @@ task. Do not start M9 as part of closeout.
 **Done when:** the closeout evidence establishes all M8 exit criteria, project
 documentation agrees, and the user receives a precise completion report. If
 anything remains unmet, keep this task `[PROGRESS]` and name the unmet criterion.
+
+Closeout audit — 2026-11-07 (D215): Tasks 18, 19, and 21 are DONE under
+D209's documented-partial policy; the latest closures are recorded in D211 and
+D214. Phase-era PROGRESS entries and Task 21 phase 3 counts below are historical
+and superseded. The complete clean Task 23 comparison passes the startup and
+trivial-NT-query gates against the current installed Wine reference.
+
+Activation and validation after the measured checkpoint:
+- `xtask/src/conformance.rs`: `IMPLEMENTED = 8`; selector unit test now verifies
+  M8 cases run through the configured implemented milestone.
+- `timeout 1800s cargo xtask conformance`: exit 0; all selected default cases
+  passed, including M8 math and retained APIs; corpus exclusions were explicit.
+- `timeout 1800s cargo xtask conformance --corpus`: exit 0; 9 eligible programs
+  passed, 7 excluded with `needs=M9`, 3 with `needs=M11`.
+- `timeout 1800s cargo xtask ci --without-math-reference`: exit 0; workspace
+  tests, 71 xtask tests, lint/unsafe/dependency checks, API strict and generated
+  table freshness checks passed. Full release math-reference evidence remains
+  from Task 22: 28 passed, 1 ignored (D163).
+- A redundant `timeout 3600s cargo xtask ci` reached
+  `analytic_complex_mathematical_acceptance` without completing and was stopped
+  (exit 130); this is not reported as a passing run. No math, runtime, or guest
+  implementation changed after the benchmark checkpoint.
+- `docs/plan.md` now records M8 DONE and D111's installed-Wine-only M8 comparison.
+  D215 records the closeout and handoff. The next milestone's first task is the
+  SDL3-backed user32 window and message-loop foundation specified under M9.
+- Benchmark commit: `82b2e65942f2b94d2fff46d2bdfe5574e817b24b`. Benchmark Wine
+  identity and hashes are recorded in
+  `target/bench/82b2e65942f2/cachyos-pc/1794056579662177172-125333/metadata.txt`;
+  Wine is installed CachyOS znver4 11.21-1.1, not pinned.
+- No benchmark publication, commit, or push. Only selection/test and
+  documentation changed after measurement; docs remain uncommitted.
 
 Execution record — Task 21 phase 3 corpus-required and retained-missing implementation (2026-11-05)
 

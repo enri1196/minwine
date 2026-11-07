@@ -266,6 +266,10 @@ Designed before starting: D76 to D83.
 ### M8: Single-process runtime, C runtime and benchmarks (5 to 7 weeks)
 Designed before starting: D89 sets the direction; the detailed M8 decisions get their own D entries first.
 
+**Status: DONE (2026-11-07, D215).** The M8 runtime and documented API
+subsets are complete under D209's partial-contract policy. M8 is the last
+finished milestone; M9 is the next milestone.
+
 **M8a: the pivot (first, before any CRT work).**
 **Status: done (2026-10-27).** The NT layer is renamed (`NtLayer`, D90), guarded
 direct memory copies and signal fixups are implemented (D92), and startup and
@@ -299,7 +303,7 @@ vanilla Wine, heap and SEH.
 - Grow the console corpus (`tests/corpus/manifest.txt`) to about 20 programs. Child processes and networking are no longer excluded from the corpus; those that need them are tagged with the milestone that brings them.
 - Let the logging thunks and `api-status --corpus` drive the work list.
 - D181 applies the individually approved P1–P11 exact API scope exceptions. Core resource reads, enumeration, message tables and version APIs remain M8; advanced MUI/UI-language/update resources move to M9. Additional CRT/NLS extras are explicitly unscheduled, console/process extensions are M9, IDN/normalization and topology are M11, and the IA-64 helper is wontfix. Membership is recorded by D181 and exact rules in `api/scope.txt`; D122 math commitments remain M8.
-- **Exit:** every M2 to M7 case passes in the single-process runtime and no ring code is left; every console corpus program without a `needs=` tag matches its reference output; the benchmark report compares every benchmark with Wine and Proton, and the trivial NT call and process start are faster than Wine's.
+- **Exit:** every M2 to M7 case passes in the single-process runtime and no ring code is left; every console corpus program without a `needs=` tag matches its reference output; the Task 23 comparison covers every ready benchmark with minwine and the installed Wine reference (D111), and the trivial NT call and process start are faster than Wine's.
 
 ### M9: Windowing, input, audio and the Win32 breadth around them (8 to 12 weeks)
 - **Windows and messages:** `user32` and the `gdi32` basics over SDL3: window classes, `CreateWindowEx`, the message queue per thread, `PeekMessage`/`GetMessage`/`DispatchMessage`, window procedures, focus, cursor, clipboard text, DPI awareness, display modes and fullscreen, and `MsgWaitForMultipleObjects`. Enough GDI for a window to clear and blit (no full GDI renderer).
