@@ -11,6 +11,7 @@ mod coverage;
 mod ctype;
 mod defs;
 mod guest;
+mod m9;
 mod oracle;
 mod util;
 mod xfrm;
@@ -59,6 +60,11 @@ Checks
   check-guest-unsafe                          unsafe confinement in guest DLL sources
   check-guest-binaries                        imports/exports of built guest DLLs
   check-nt-layer-deps                         NT semantics do not depend on the loader or PE parser (D90)
+  check-platform-deps                         platform reaches no runtime, NT or guest crate (plan §4)
+  fetch-tools                                 download and verify the pinned CMake and FAudio archives (docs/dependencies.md)
+  sdl-build                                   build and install the pinned SDL3 into target/deps/sdl3-3.4.20
+  m9-host-check [--sdl] [--probe-display] [--probe-audio]
+                                              minwine doctor as JSON in target/m9/task-02/host-check.json
   ci [--without-math-reference]               fmt, clippy, tests, check-lints, check-guest-unsafe,
                                               check-nt-layer-deps, apiset-table --check, api-status --strict;
                                               the flag skips the math-reference clippy lint and tests
@@ -178,6 +184,7 @@ fn ci(without_math_reference: bool) -> Result<()> {
     report(checks::lints(&root), "check-lints")?;
     report(checks::guest_unsafe(&root), "check-guest-unsafe")?;
     report(checks::nt_layer_deps(&root), "check-nt-layer-deps")?;
+    report(checks::platform_deps(&root), "check-platform-deps")?;
     bench::check(&root)?;
     apisets::check(&root)?;
     ctype::check(&root)?;
@@ -284,6 +291,12 @@ fn main() -> ExitCode {
                 [input] if !input.starts_with('-') => xfrm::run(&root, input, check),
                 _ => Err(format!("usage: xfrm-table [probe-stdout.txt] [--check], not {args:?}")),
             }
+        }
+        "fetch-tools" => no_more(&args).and_then(|()| m9::fetch_tools(&root)),
+        "m9-host-check" => m9::host_check(&root, &args),
+        "sdl-build" => no_more(&args).and_then(|()| m9::sdl_build(&root)),
+        "check-platform-deps" => {
+            no_more(&args).and_then(|()| report(checks::platform_deps(&root), "check-platform-deps"))
         }
         "check-nt-layer-deps" => {
             no_more(&args).and_then(|()| report(checks::nt_layer_deps(&root), "check-nt-layer-deps"))

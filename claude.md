@@ -54,6 +54,7 @@ Read these before a non-trivial task:
 | loader logic | `crates/loader` | Gets image bytes through NT file requests. Reads no files itself; the API set schema is compiled in (D21). |
 | fuzz targets | `fuzz/` | Separate workspace on a pinned nightly (D23). Run from inside `fuzz/`. |
 | raw syscalls, mmap, asm, signals | `crates/sys` | Host `unsafe` lives here; `guest-mem::DirectMemory` delegates safely (D92). |
+| host capability classification, doctor report | `crates/platform` | Safe Rust only; calls `sys` probes, no runtime, NT or guest crates (`cargo xtask check-platform-deps`). Probes never change the host (D226). |
 | automation or checks | `xtask/` | Plain line-based data formats, no new deps (D10). |
 
 ## Invariants: never break these
@@ -146,6 +147,10 @@ cargo xtask bench-publish [RUN_DIR]    # commit a clean run to the bench-results
 cargo run -p cli -- run <exe>           # sole in-process path; persistent prefix, DLLs from app directory then prefix System32
 cd fuzz && cargo fuzz run --debug-assertions nt_decode -- -max_total_time=600   # the RawCall decoders
 cargo run -p cli -- inspect <image>
+cargo run -p cli -- doctor [--json] [--probe-display] [--probe-audio]   # host capability report (D226)
+cargo xtask fetch-tools                # download and hash-verify the pinned CMake, SDL3 and FAudio (docs/dependencies.md)
+cargo xtask m9-host-check [--probe-display] [--probe-audio]   # doctor JSON into target/m9/task-02/
+cargo xtask check-platform-deps        # platform reaches no runtime, NT or guest crate
 ```
 
 ## Known pitfalls

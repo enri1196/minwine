@@ -10,6 +10,7 @@ usage:
   minwine run [--env K=V]... [--keep]
               [--prefix DIR] [--work-dir DIR] [--system32 DIR] [--status-fd N] <app.exe> [args...]
   minwine inspect <image>
+  minwine doctor [--json] [--probe-display] [--probe-audio]
   minwine --version
 
 --status-fd N reports one binary MWST v1
@@ -21,6 +22,11 @@ Missing built DLLs are installed into C:\\Windows\\System32; existing names
 are retained. --system32 DIR overrides that directory for development.
 --work-dir DIR maps C:\\work to DIR and selects it as cwd. --keep is a
 deprecated no-op; prefixes and given directories are always kept.
+
+doctor reports host capabilities (kernel facilities, io_uring, SDL) against
+the M9 profiles. --json prints the schema minwine-doctor/1. Display and audio
+are initialised only with --probe-display and --probe-audio. Exit status 0
+when the linux-core profile is supported, 1 otherwise.
 
 run exits with the guest's exit code (its low 8 bits); otherwise
 exit codes: 0 ok, 1 error, 2 usage, 3 not implemented yet";
@@ -41,6 +47,7 @@ struct RunOpts {
 enum Command {
     Run(RunOpts),
     Inspect(PathBuf),
+    Doctor { json: bool, requested: platform::capability::ProbeRequest },
     Version,
     Help,
 }
@@ -50,6 +57,19 @@ fn parse_args(argv: &[String]) -> Result<Command, String> {
     match it.next().map(String::as_str) {
         None | Some("-h" | "--help" | "help") => Ok(Command::Help),
         Some("--version" | "-V") => Ok(Command::Version),
+        Some("doctor") => {
+            let mut json = false;
+            let mut requested = platform::capability::ProbeRequest::default();
+            for a in it {
+                match a.as_str() {
+                    "--json" => json = true,
+                    "--probe-display" => requested.display = true,
+                    "--probe-audio" => requested.audio = true,
+                    other => return Err(format!("doctor: unknown option {other}")),
+                }
+            }
+            Ok(Command::Doctor { json, requested })
+        }
         Some("inspect") => match (it.next(), it.next()) {
             (Some(p), None) => Ok(Command::Inspect(PathBuf::from(p))),
             _ => Err("inspect takes exactly one path".into()),
@@ -216,6 +236,16 @@ fn loader_environment(user: &str) -> Vec<(String, String)> {
     ]
 }
 
+fn doctor(json: bool, requested: platform::capability::ProbeRequest) -> ExitCode {
+    let report = platform::capability::evaluate(&platform::host::gather(requested));
+    if json {
+        print!("{}", platform::report::to_json(&report, requested));
+    } else {
+        print!("{}", platform::report::to_text(&report));
+    }
+    if report.linux_core_supported() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
+
 fn main() -> ExitCode {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     match parse_args(&argv) {
@@ -237,6 +267,7 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+        Ok(Command::Doctor { json, requested }) => doctor(json, requested),
         Ok(Command::Run(o)) => run(o),
         Err(e) => {
             eprintln!("minwine: {e}\n\n{USAGE}");
@@ -251,6 +282,18 @@ mod tests {
 
     fn p(a: &[&str]) -> Result<Command, String> {
         parse_args(&a.iter().map(|s| s.to_string()).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn doctor_takes_its_flags_and_nothing_else() {
+        let Command::Doctor { json, requested } = p(&["doctor", "--json", "--probe-display"]).unwrap() else {
+            panic!()
+        };
+        assert!(json);
+        assert!(requested.display && !requested.audio);
+        let Command::Doctor { json, requested } = p(&["doctor"]).unwrap() else { panic!() };
+        assert!(!json && requested == platform::capability::ProbeRequest::default());
+        assert!(p(&["doctor", "--fix"]).unwrap_err().contains("unknown option"));
     }
 
     #[test]

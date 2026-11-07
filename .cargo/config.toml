@@ -1,2 +1,8 @@
 [alias]
 xtask = "run --quiet --package xtask --"
+
+# SDL3 for `sdl3-sys` (feature `sdl`): the pinned build installed by
+# `cargo xtask sdl-build` (docs/dependencies.md §5). PKG_CONFIG_LIBDIR replaces the
+# default search path, so the system SDL3 package (3.4.18 here) is never used.
+[env]
+PKG_CONFIG_LIBDIR = { value = "target/deps/sdl3-3.4.20/lib/pkgconfig", relative = true, force = true }

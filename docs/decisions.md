@@ -10542,3 +10542,108 @@ Recorded 2026-11-07 (M9 Task 01).
   Tasks 40, 41 and 42 in the ledger; D195's 64 bcrypt rows are owned by Tasks 35
   to 39.
 - `IMPLEMENTED` stays 8. No row is promoted by this decision.
+
+## D225. Pinned native dependencies and the SDL build path (M9 Task 02)
+
+Recorded 2026-11-07 from the M9 plan (§2, Task 02). The pins, hashes, licences
+and the rejected paths are in `docs/dependencies.md`; this entry records the
+choices.
+
+- SDL3 is pinned to 3.4.20, the newest stable release. It is built from the
+  upstream archive (`release-3.4.20`, hash-checked by `cargo xtask fetch-tools`)
+  with CMake 4.4.5 and explicit options: static library, X11 off, Wayland on,
+  PipeWire on and loaded at runtime, and no other audio or video driver. The
+  `sdl3-src` crate is the same tree (verified file for file) and is recorded as
+  the equivalent source.
+- SDL is used through the `sdl3-sys` 0.7.3 bindings (D227), linked to this pinned
+  build through `pkg-config` (`use-pkg-config`, `link-static`). The build itself
+  is not done by `sdl3-sys`: its build-from-source feature has no switch for
+  X11, so D217 is enforced by the explicit CMake options in
+  `cargo xtask sdl-build`. The first draft of this entry rejected the bindings
+  as well; that was wrong, and the user directed the change.
+- FAudio 26.11 (D221) is fetched and verified now and is built against the
+  pinned SDL in the XAudio2 step (Task 34). Its build options follow its own
+  defaults except `BUILD_SHARED_LIBS=OFF` and `BUILD_TESTS=OFF`.
+- CMake 4.4.5 is a pinned tool, downloaded and checked against the upstream
+  SHA-256 manifest. The build never uses an unpinned `cmake` from `PATH`.
+- Cryptography for Tasks 36–38 is the RustCrypto family (MIT or Apache-2.0,
+  BSD-3-Clause for the curve crates), pinned at the highest stable version of
+  each crate. The entries join `Cargo.lock` with their first consumer.
+- The toolchain pin (1.97.0) and llvm-mingw (20261006) are not changed here.
+  Newer releases exist (1.99.1 and 20261104). Each bump needs its own task,
+  because a toolchain change touches the whole workspace and a llvm-mingw change
+  revalidates the guest DLLs.
+- The external crates are the ones listed in D227. Native libraries have
+  bindings only where a maintained crate exists: SDL3 (`sdl3-sys`) yes, FAudio no
+  (none on crates.io; Task 34 declares its small API or generates it from the
+  pinned header).
+
+Rules out: a build that fetches anything without a pinned hash, an unpinned
+CMake, and an SDL build that accepts an X11 driver.
+
+## D226. Host capability probes and the doctor report (M9 Task 02)
+
+Recorded 2026-11-07 (M9 Task 02, D216–D218).
+
+- `crates/sys` gains audited probes (`uring`, `process`, `timer`, `notify`,
+  `fd`, `kernel`, and `sdl` behind the `sdl` feature). They use the bindings of
+  D227 (`io-uring`, `rustix`, `libc`, `sdl3-sys`), so layouts are the crates'
+  own types, and descriptors are owned (`OwnedFd`) and close-on-exec. Each probe
+  creates its object, reads what it needs, and drops it. The io_uring probe maps
+  its ring and releases it at once, and submits no request.
+- The descriptor-hygiene checks are one sequential integration test
+  (`crates/sys/tests/descriptor_probes.rs`). The open-descriptor count is
+  process-wide, so those checks cannot share a binary with parallel tests.
+- `crates/platform` (new, safe, no unsafe code) holds the classification.
+  Every check names its layer (kernel ABI, device access, compositor, backend,
+  library version), so a report never presents a feature as passed when it was
+  not run. A profile is supported only when all its checks are available.
+  Profiles: `linux-core` (D216, D218), `console` (no display, D220),
+  `gui-wayland` (D217), `audio-pipewire` (D217).
+- `minwine doctor [--json] [--probe-display] [--probe-audio]` prints the report
+  (schema `minwine-doctor/1`). Display and audio are initialised only when
+  requested. Exit status 0 means the linux-core profile is supported.
+- `cargo xtask m9-host-check` builds `minwine`, writes the JSON to
+  `target/m9/task-02/host-check.json`, prints the text report, and fails when
+  linux-core is not supported.
+- The probe calls never change the host: no module is loaded and no sysctl is
+  written. A sysctl value is reported as evidence (`kernel.io_uring_disabled`).
+- `cargo xtask check-platform-deps`: the platform crate must not reach the
+  runtime, NT, loader, PE, guest or CLI crates. `sys` is a leaf for this check.
+- The JSON is written by hand (no serialisation dependency, D10).
+
+Rules out: a report that treats an unrun SDL check as available, and a probe
+that changes host configuration or initialises a display without a request.
+
+## D227. Library bindings: use the maintained crates where they exist (M9 Task 02)
+
+Recorded 2026-11-07 on the user's direction ("use sdl3-sys, and similar bindings
+for all the others if available").
+
+| Facility | Binding | Pin | Licence | Used by |
+|---|---|---|---|---|
+| SDL3 | `sdl3-sys` (pre-generated bindings, no bindgen or libclang at build time) | `=0.7.3` (SDL 3.4.20), features `use-pkg-config`, `link-static`, default features off | Zlib | `sys` feature `sdl`: version, hints, video and audio driver probes |
+| io_uring | `io-uring` | `=0.7.15` | MIT OR Apache-2.0 | `sys::uring`: ring setup and `IORING_REGISTER_PROBE` |
+| pidfd, timerfd, eventfd, inotify, memfd, socketpair | `rustix` (linux_raw backend) | `=1.1.6`, features `std`, `event`, `fs`, `net`, `process`, `time` | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | `sys::{process,timer,notify,fd}`; errors converted to `io::Error` |
+| clone3, futex_waitv | `libc` (raw syscall; no `rustix` wrapper) | `=0.2.191` | MIT OR Apache-2.0 | `sys::process::clone3_present`, `sys::kernel::futex_waitv_present` |
+| FAudio | none on crates.io | — | — | Task 34 |
+| Cryptography | RustCrypto (D225, `docs/dependencies.md` §2) | pinned in §2 | MIT or Apache-2.0 | Tasks 36–38 |
+| Build tool | CMake 4.4.5 from the pinned archive (D225), driven by `xtask` | — | BSD-3-Clause | `cargo xtask sdl-build` |
+| Hashing and downloads in `xtask` | `sha256sum`, `curl`, `tar` (system tools) | — | — | `cargo xtask fetch-tools` |
+
+Notes:
+- The workspace resolves the pins in `[workspace.dependencies]`. `sdl3-sys` is
+  optional in `sys`, enabled by the `sdl` feature (forwarded by `platform` and
+  `cli`), so the default build does not need the SDL build. Enabling the
+  feature without the pinned SDL fails at link time (`-lSDL3`, static), which is
+  intended: the system SDL3 (`/usr/lib64/libSDL3.so`, 3.4.18) has no static
+  library, so it cannot be picked up silently.
+- `.cargo/config.toml` sets `PKG_CONFIG_LIBDIR` to `target/deps/sdl3-3.4.20/lib/pkgconfig`.
+  `PKG_CONFIG_LIBDIR` replaces the default search path; `PKG_CONFIG_PATH` would
+  still reach the system package.
+- Using the bindings lowers the unsafe surface of `sys`: the ring, the
+  descriptors and the pidfd are `io-uring`/`rustix` types with owned descriptors.
+  What remains unsafe in `sys`: the two raw syscalls (`clone3`, `futex_waitv`),
+  and the SDL calls in `sys::sdl`.
+- `xtask` keeps `sha256sum`, `curl` and `tar` (D10: no new crates in `xtask`).
+  Replacing `sha256sum` with `sha2` would need an amendment to D10.

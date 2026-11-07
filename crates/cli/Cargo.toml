@@ -19,6 +19,11 @@ guest-mem.workspace = true
 nt-abi.workspace = true
 nt-types.workspace = true
 sys.workspace = true
+platform.workspace = true
 
 [lints]
 workspace = true
+
+[features]
+# Forwards to platform: `minwine doctor` reports the SDL3 build and probes.
+sdl = ["platform/sdl"]

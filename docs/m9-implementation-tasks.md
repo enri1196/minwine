@@ -405,7 +405,7 @@ Benchmark baseline and result, if applicable: not applicable
 Remaining limitations / external blockers / follow-up owners: (1) the 1,081 `M9-bounded` rows and the 12 reopened `wontfix` rows (matrix §5, §10; D224) need the user's confirmation; their targets stay unchanged until Task 47 reconciles scope and status. (2) The old 8–12 week estimate is withdrawn; no week range is given until staffing and external-evidence assumptions are stated (matrix §9). (3) Task 02 pins the kernel and SDL/FAudio revisions and runs the capability probes R1–R11; none are run here. (4) D216–D223 record the choices already written in this plan rather than re-deciding them. (5) Native Windows, compositor and hardware evidence are not available here and none is claimed. (6) Nothing is committed or pushed; all changes are uncommitted on `master`.
 Finished UTC and final revision or working-tree diff hash: 2026-11-07T19:22Z. Tracked diff sha256 before this record was written: 1b34990e824c1e666217861b927c40968c6e3ede2a2057b3c09b813adfbc733e; the six new untracked files are hashed in `docs/m9-task-01-baseline.tsv`.
 
-### Task 02 [TODO] — Pin dependencies and expose modern-host capability probes through sys
+### Task 02 [PROGRESS] — Pin dependencies and expose modern-host capability probes through sys
 
 **Dependencies:** 01. **Primary files:** Cargo manifests/lockfiles; `crates/sys`;
 `crates/cli`; `xtask/src/{main,checks,guest}.rs`; new dependency lock/notice data.
@@ -440,9 +440,22 @@ build from lock inputs; unsafe/layering checks.
 
 **Completion items**
 
-- [ ] Dependencies, licenses, hashes and build options are reproducible.
-- [ ] Capability reports distinguish support, access, selected backend and actual evidence.
-- [ ] Missing required facilities fail clearly; no older-host or X11 fallback is introduced.
+- [ ] Dependencies, licenses, hashes and build options are reproducible. Pins, hashes and licences are recorded, and `fetch-tools` verifies them; the SDL and FAudio builds have not run (`docs/dependencies.md` §5).
+- [ ] Capability reports distinguish support, access, selected backend and actual evidence. Layers are implemented and tested; the SDL backend layers report `not_run` until SDL is built.
+- [x] Missing required facilities fail clearly; no older-host or X11 fallback is introduced (`platform` unit tests for each missing facility; `minwine doctor` on the development host; SDL configured with X11 off, `docs/dependencies.md` §5).
+
+Execution record
+Owner / agent / session: Claude Code, session 69d6bec5-aa70-5798-a2e6-d170cdc3db5e
+Claimed UTC: 2026-11-07T20:16Z
+Starting branch, HEAD and worktree changes: m9-task-02-host, created from m9-task-01-ledger at f827722; worktree clean
+Dependency evidence checked: Task 01 done (f827722); latest upstream releases checked on GitHub and kernel.org (SDL 3.4.20, FAudio 26.11, CMake 4.4.5, kernel 7.3.3); RustCrypto set resolved with Rust 1.97.0 (scratch crate)
+Decision entries and scope-ledger rows: D225 (pinned native dependencies and SDL build path, revised for sdl3-sys), D226 (host probes and doctor report), D227 (library bindings: sdl3-sys, io-uring, rustix, libc). No scope-ledger row changed; `api/` untouched
+Changed files / exported APIs: new `crates/platform` (capability, host, report); new `crates/sys` modules `uring`, `process`, `timer`, `notify`, `fd`, `kernel` (probe functions only; no guest-visible API); `crates/cli` gains `minwine doctor`; `xtask` gains `fetch-tools`, `m9-host-check`, `check-platform-deps`; `Cargo.toml` and `Cargo.lock` gain the `platform` package only; new `docs/dependencies.md`; `claude.md` placement and commands
+Commands, exit codes and log paths: `cargo fmt --all -- --check` exit 0; `cargo clippy -p sys -p platform -p cli --all-targets -- -D warnings` exit 0; `cargo test -p sys --lib` 17 probe tests pass on the host; `cargo test -p platform` 15 pass; `cargo test -p cli` doctor parser test passes; `cargo xtask check-platform-deps` ok, and a forbidden `runtime` dependency fails it (verified, then reverted); `cargo xtask fetch-tools` exit 0 (CMake, SDL, FAudio verified); `cargo xtask m9-host-check` exit 0, report `target/m9/task-02/host-check.json`; full `cargo xtask ci --without-math-reference` exit 0 after the bindings change (34 test results ok, 0 failed; check-platform-deps, check-lints, api-status --strict ok), log `target/m9/task-02-ci.log` (sha256 19d1473ef43da00d24ee545759ea27e599f1c985dfc7b022c3a721543054df2d)
+Windows / compositor / hardware evidence and exact versions: host kernel 7.3.1-1-cachyos; io_uring setup and all five required opcodes available; pidfd, clone3, timerfd, eventfd, inotify, memfd, socketpair, futex_waitv and /dev/ntsync available; `io_uring_disabled` 0; WAYLAND_DISPLAY socket present. No SDL display or audio evidence: SDL is not compiled. No native Windows evidence (not applicable to this task)
+Benchmark baseline and result, if applicable: not applicable
+Remaining limitations / external blockers / follow-up owners: (1) BLOCKER: the SDL compile step (`cargo xtask sdl-build`, which runs `cmake --build` and install) was refused by the automated permission classifier in this session; the `sdl` feature links the pinned SDL only after that step, so the SDL version probe and the Wayland and PipeWire probes have not run (owner: user; then Task 02 resumes with `cargo xtask m9-host-check --sdl`). FAudio has no Rust binding on crates.io, so Task 34 declares or generates its API. (2) FAudio build follows the SDL build (Task 34 uses it). (3) RustCrypto entries join `Cargo.lock` with Tasks 36–38. (4) Toolchain 1.97.0 (stable 1.99.1) and llvm-mingw 20261006 (latest 20261104) are unchanged; separate tasks. (5) The clone3 probe checks presence only, not a working clone3 launch (Task 14 owns that). (6) Nothing committed or pushed
+Finished UTC and final revision or working-tree diff hash: not finished (Task 02 stays `[PROGRESS]` until the SDL step runs). Working-tree diff sha256 at 2026-11-07T20:30Z, tracked and new files together: 2e4de74bf53d8d0e31e8315e2243df11be8f7f551da17f34e98b5e09be412e12
 
 ### Task 03 [TODO] — Implement the SDL main-thread loop and a complete Win64 callback bridge
 

@@ -1,0 +1,218 @@
+//! M9 Task 02 commands: pinned tool and source fetch, and the host check.
+//!
+//! The pins are documented in `docs/dependencies.md`; the constants here are
+//! the same values. Nothing is downloaded by a build or at application start:
+//! only `cargo xtask fetch-tools` downloads, and each archive is verified
+//! against its SHA-256 before it is extracted.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use crate::util::{self, Result};
+
+/// A pinned archive: where it comes from, its hash, and where it is unpacked.
+pub struct Pin {
+    pub name: &'static str,
+    pub url: &'static str,
+    pub sha256: &'static str,
+    pub file: &'static str,
+    pub unpack_dir: &'static str,
+    /// Path inside `unpack_dir` that must exist after extraction.
+    pub check_path: &'static str,
+}
+
+/// CMake 4.4.5, the pinned build tool for SDL3 and FAudio (D225). Hash from the upstream `cmake-4.4.5-SHA-256.txt`.
+pub const CMAKE: Pin = Pin {
+    name: "CMake 4.4.5",
+    url: "https://github.com/Kitware/CMake/releases/download/v4.4.5/cmake-4.4.5-linux-x86_64.tar.gz",
+    sha256: "ed85135c5a5135b45e50423cb406dea04ca3338da0b8ef3c9ede963559680be0",
+    file: "cmake-4.4.5-linux-x86_64.tar.gz",
+    unpack_dir: "target/tools",
+    check_path: "cmake-4.4.5-linux-x86_64/bin/cmake",
+};
+
+/// FAudio 26.11, the native XAudio2 implementation behind the PE facade
+/// (D221). Source archive of the upstream tag, hashed locally.
+pub const FAUDIO: Pin = Pin {
+    name: "FAudio 26.11",
+    url: "https://github.com/FNA-XNA/FAudio/archive/refs/tags/26.11.tar.gz",
+    sha256: "8fcd197678ad1ab5c95f0901c3770d8d76c1d8b1da819f6873db599807ad7d03",
+    file: "faudio-26.11.tar.gz",
+    unpack_dir: "target/deps",
+    check_path: "FAudio-26.11/CMakeLists.txt",
+};
+
+/// SDL 3.4.20, the pinned SDL3 release (D225). The archive of the upstream
+/// tag; the `sdl3-src` crate carries the same tree (checked file for file).
+pub const SDL: Pin = Pin {
+    name: "SDL 3.4.20",
+    url: "https://github.com/libsdl-org/SDL/archive/refs/tags/release-3.4.20.tar.gz",
+    sha256: "5cb56d4223a41283f3c2baf6f1263fba171692409ae405a50417a7c8e7e28deb",
+    file: "sdl-3.4.20.tar.gz",
+    unpack_dir: "target/deps",
+    check_path: "SDL-release-3.4.20/CMakeLists.txt",
+};
+
+/// The pins fetched by `cargo xtask fetch-tools`.
+pub const PINS: [&Pin; 3] = [&CMAKE, &SDL, &FAUDIO];
+
+/// The SDL3 install prefix that `sdl-build` produces and `sdl3-sys` reads
+/// through `PKG_CONFIG_PATH` (`.cargo/config.toml`).
+pub const SDL_PREFIX: &str = "target/deps/sdl3-3.4.20";
+
+/// The CMake options of the pinned SDL3 build (docs/dependencies.md §5): static
+/// library, X11 off, Wayland on, PipeWire loaded at runtime, no other audio or
+/// video backend.
+pub const SDL_CMAKE_OPTIONS: [&str; 25] = [
+    "-DCMAKE_BUILD_TYPE=Release",
+    "-DCMAKE_INSTALL_LIBDIR=lib",
+    "-DBUILD_SHARED_LIBS=OFF",
+    "-DSDL_STATIC=ON",
+    "-DSDL_SHARED=OFF",
+    "-DSDL_TEST_LIBRARY=OFF",
+    "-DSDL_TESTS=OFF",
+    "-DSDL_EXAMPLES=OFF",
+    "-DSDL_INSTALL=ON",
+    "-DSDL_X11=OFF",
+    "-DSDL_WAYLAND=ON",
+    "-DSDL_WAYLAND_LIBDECOR=ON",
+    "-DSDL_WAYLAND_LIBDECOR_SHARED=ON",
+    "-DSDL_PIPEWIRE=ON",
+    "-DSDL_PIPEWIRE_SHARED=ON",
+    "-DSDL_PULSEAUDIO=OFF",
+    "-DSDL_ALSA=OFF",
+    "-DSDL_JACK=OFF",
+    "-DSDL_VULKAN=OFF",
+    "-DSDL_OPENGL=OFF",
+    "-DSDL_OPENGLES=OFF",
+    "-DSDL_KMSDRM=OFF",
+    "-DSDL_SNDIO=OFF",
+    "-DSDL_OSS=OFF",
+    "-DSDL_RPATH=OFF",
+];
+
+/// `cargo xtask sdl-build`: fetch the pinned SDL3 source, configure, build and
+/// install it into [`SDL_PREFIX`] with the pinned CMake, then check that the
+/// installed `SDL3.pc` names the pinned version. Downloads only what
+/// `fetch-tools` also downloads.
+pub fn sdl_build(root: &Path) -> Result<()> {
+    let cmakelists = fetch(root, &CMAKE).and_then(|_| fetch(root, &SDL))?;
+    let source = cmakelists.parent().ok_or("SDL CMakeLists.txt has no parent directory")?.to_path_buf();
+    let cmake = root.join(CMAKE.unpack_dir).join("cmake-4.4.5-linux-x86_64/bin/cmake");
+    let build = root.join("target/deps/sdl3-build");
+    let prefix = root.join(SDL_PREFIX);
+    let prefix_arg = format!("-DCMAKE_INSTALL_PREFIX={}", prefix.display());
+    // `.cargo/config.toml` sets PKG_CONFIG_LIBDIR for every process cargo starts,
+    // including this one. That path is the prefix this build has not made yet, so
+    // SDL's configure would see no Wayland, PipeWire or X11 modules. The SDL build
+    // must use the host's pkg-config for its dependencies; `sdl3-sys` reads the
+    // pinned prefix later, through the same variable, in its own build.
+    util::run(
+        Command::new(&cmake)
+            .env_remove("PKG_CONFIG_LIBDIR")
+            .arg("-S")
+            .arg(&source)
+            .arg("-B")
+            .arg(&build)
+            .args(["-G", "Ninja"])
+            .arg(&prefix_arg)
+            .args(SDL_CMAKE_OPTIONS),
+    )?;
+    util::run(Command::new(&cmake).env_remove("PKG_CONFIG_LIBDIR").arg("--build").arg(&build))?;
+    util::run(Command::new(&cmake).env_remove("PKG_CONFIG_LIBDIR").arg("--install").arg(&build))?;
+    let pc = prefix.join("lib/pkgconfig/sdl3.pc");
+    let text = util::read(&pc)?;
+    let version = text.lines().find_map(|l| l.strip_prefix("Version:")).map(str::trim).unwrap_or("");
+    if version != "3.4.20" {
+        return Err(format!("{} names version {version:?}, not the pinned 3.4.20", pc.display()));
+    }
+    println!("SDL 3.4.20 installed to {}", prefix.display());
+    Ok(())
+}
+
+/// Where the host report of `m9-host-check` is written.
+pub const HOST_CHECK_JSON: &str = "target/m9/task-02/host-check.json";
+
+/// The SHA-256 of a file, computed by the system `sha256sum`.
+fn sha256_of(path: &Path) -> Result<String> {
+    let out = util::output(Command::new("sha256sum").arg(path))?;
+    out.split_whitespace()
+        .next()
+        .map(str::to_owned)
+        .ok_or_else(|| format!("sha256sum printed nothing for {}", path.display()))
+}
+
+/// Download (if needed), verify and unpack one pin. A file already present
+/// with the right hash is reused without a download.
+pub fn fetch(root: &Path, pin: &Pin) -> Result<PathBuf> {
+    let downloads = root.join("target/downloads");
+    std::fs::create_dir_all(&downloads).map_err(|e| format!("{}: {e}", downloads.display()))?;
+    let archive = downloads.join(pin.file);
+    let have_good_copy = archive.exists() && sha256_of(&archive)? == pin.sha256;
+    if !have_good_copy {
+        util::run(Command::new("curl").args(["-fsSL", "-o"]).arg(&archive).arg(pin.url))?;
+        let got = sha256_of(&archive)?;
+        if got != pin.sha256 {
+            let _ = std::fs::remove_file(&archive);
+            return Err(format!("{}: sha256 {got} does not match the pin {}", pin.name, pin.sha256));
+        }
+    }
+    let dest = root.join(pin.unpack_dir);
+    std::fs::create_dir_all(&dest).map_err(|e| format!("{}: {e}", dest.display()))?;
+    if !dest.join(pin.check_path).exists() {
+        util::run(Command::new("tar").arg("-xzf").arg(&archive).arg("-C").arg(&dest))?;
+    }
+    let unpacked = dest.join(pin.check_path);
+    if !unpacked.exists() {
+        return Err(format!("{}: {} is missing after unpacking", pin.name, unpacked.display()));
+    }
+    println!("{}: verified {} and unpacked to {}", pin.name, pin.sha256, dest.display());
+    Ok(unpacked)
+}
+
+/// `cargo xtask fetch-tools`: fetch and verify every pinned archive.
+pub fn fetch_tools(root: &Path) -> Result<()> {
+    for pin in PINS {
+        fetch(root, pin)?;
+    }
+    Ok(())
+}
+
+/// `cargo xtask m9-host-check [--sdl] [--probe-display] [--probe-audio]`: build
+/// the `minwine` binary (with the `sdl` feature when `--sdl` is given), run
+/// `minwine doctor`, write the JSON report to [`HOST_CHECK_JSON`] and print the
+/// text report. Fails when the linux-core profile is not supported.
+pub fn host_check(root: &Path, args: &[String]) -> Result<()> {
+    let mut flags = Vec::new();
+    let mut features = Vec::new();
+    for a in args {
+        match a.as_str() {
+            "--probe-display" | "--probe-audio" => flags.push(a.as_str()),
+            "--sdl" => features = vec!["--features", "sdl"],
+            other => return Err(format!("m9-host-check: unknown option {other}")),
+        }
+    }
+    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+    util::run(Command::new(&cargo).current_dir(root).args(["build", "-q", "-p", "cli"]).args(&features))?;
+    let bin = root.join("target/debug/minwine");
+
+    let json = Command::new(&bin)
+        .args(["doctor", "--json"])
+        .args(&flags)
+        .output()
+        .map_err(|e| format!("{}: {e}", bin.display()))?;
+    let text = String::from_utf8_lossy(&json.stdout).into_owned();
+    if !text.contains("\"schema\": \"minwine-doctor/1\"") {
+        return Err(format!("doctor --json printed no report: {}", String::from_utf8_lossy(&json.stderr)));
+    }
+    util::write(&root.join(HOST_CHECK_JSON), &text)?;
+
+    let status =
+        Command::new(&bin).arg("doctor").args(&flags).status().map_err(|e| format!("{}: {e}", bin.display()))?;
+    println!("report written to {HOST_CHECK_JSON}");
+    if status.success() {
+        Ok(())
+    } else {
+        Err("linux-core profile is not supported on this host (see the report above)".into())
+    }
+}

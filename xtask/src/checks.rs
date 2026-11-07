@@ -91,6 +91,46 @@ pub fn nt_layer_deps(root: &Path) -> Vec<String> {
     errs
 }
 
+/// Crates the platform layer may not reach (plan §4: `cli -> runtime ->
+/// platform -> sys`). `sys` is a leaf for this check: its own dependency on
+/// the NT data crate is governed by `sys`'s rules, not by platform's.
+const PLATFORM_FORBIDDEN: [&str; 11] =
+    ["runtime", "nt-layer", "nt-abi", "nt-types", "gateway", "loader", "pe", "guest-mem", "rtl", "crt", "cli"];
+const PLATFORM_LEAVES: [&str; 1] = ["sys"];
+
+/// `check-platform-deps`: walk the platform crate's dependency closure.
+pub fn platform_deps(root: &Path) -> Vec<String> {
+    let mut errs = Vec::new();
+    let mut seen = BTreeSet::new();
+    let mut stack = vec![("platform".to_string(), "platform".to_string())];
+    while let Some((krate, via)) = stack.pop() {
+        if !seen.insert(krate.clone()) {
+            continue;
+        }
+        if PLATFORM_FORBIDDEN.contains(&krate.as_str()) {
+            errs.push(format!("platform depends on {krate} (via {via})"));
+            continue;
+        }
+        if krate != "platform" && PLATFORM_LEAVES.contains(&krate.as_str()) {
+            continue;
+        }
+        let manifest = root.join("crates").join(&krate).join("Cargo.toml");
+        let text = match util::read(&manifest) {
+            Ok(text) => text,
+            Err(e) => {
+                if krate == "platform" || manifest.exists() {
+                    errs.push(e);
+                }
+                continue;
+            }
+        };
+        for d in dependencies(&text) {
+            stack.push((d.clone(), format!("{via} -> {d}")));
+        }
+    }
+    errs
+}
+
 /// Guest DLL `unsafe` confinement (plan §2, principle 4, as refined in
 /// docs/decisions.md): unsafe blocks, unsafe fns, unsafe impls and extern
 /// blocks are allowed only in `ptr.rs` and `imports.rs` of each DLL, and in

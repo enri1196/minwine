@@ -21,6 +21,10 @@
 //!   sync engine (M6, D69).
 //! - [`futex`]: process-private futexes for thread parking (M6, D73).
 //! - [`park`]: parking guest threads at process exit (M6, D72).
+//! - [`uring`], [`process`], [`timer`], [`notify`], [`fd`], [`kernel`]: host
+//!   capability probes for M9 (D226), on the `io-uring`, `rustix` and `libc`
+//!   crates (D227). Each creates its object and drops it.
+//! - [`sdl`] (feature `sdl`): SDL3 version and driver probes on `sdl3-sys`.
 //! - [`tsc`]: the ordered `rdtsc` and the invariant-TSC checks behind
 //!   the user-mode performance counter (D109).
 //!
@@ -30,17 +34,25 @@
 compile_error!("minwine runs on Linux x86-64 only (plan §1, host requirements)");
 
 pub mod entry;
+pub mod fd;
 pub mod fp;
 pub mod fs;
 pub mod futex;
 pub mod gate;
 pub mod guest_copy;
+pub mod kernel;
 #[cfg(all(feature = "math-reference", target_env = "gnu"))]
 pub mod math_reference;
 pub mod mm;
+pub mod notify;
 pub mod ntsync;
 pub mod park;
+pub mod process;
+#[cfg(feature = "sdl")]
+pub mod sdl;
 pub mod signals;
 pub mod terminal;
 pub mod thread;
+pub mod timer;
 pub mod tsc;
+pub mod uring;

@@ -1,0 +1,17 @@
+[package]
+name = "platform"
+description = "Host platform capabilities (M9): safe classification of kernel and SDL facts, and the doctor report."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+sys.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# Forwards to sys: SDL3 probes through the pinned bindings.
+sdl = ["sys/sdl"]
