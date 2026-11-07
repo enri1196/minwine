@@ -8,8 +8,8 @@
 // precision as if they were digits (%.2f of infinity is 1.#J), with
 // widths, flags and every conversion. Digits beyond the 17th significant
 // one are not printed: Windows' msvcrt was not observed there, and the
-// pinned Wine prints the exact expansion (docs/m8b-implementation-tasks.md,
-// Task 08).
+// pinned Wine prints the exact expansion; this behavior is intentionally
+// outside the documented compatibility subset (D106, D119).
 
 #include "k32.h"
 

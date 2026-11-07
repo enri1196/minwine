@@ -6,12 +6,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 
 ## Milestones
 
-- **M0 to M8a: done.** The runtime runs in one process with guarded direct
+- **M0 to M8: done.** The runtime runs in one process with guarded direct
   guest memory, typed startup and full-status reporting, with no ring
   transport.
-- **M8b (C runtime): in progress.** The math library, the msvcrt subset and
-  the vcruntime and msvcp140 exports are landing. Progress is in
-  [`m8b-progress.md`](m8b-progress.md).
 - **M9 to M11: not started.** Windowing, input and audio (M9), graphics (M10),
   and game compatibility (M11).
 

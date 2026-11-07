@@ -2103,7 +2103,7 @@ loses no wake.
 
 ## D111. Proton is outside M8b; the installed Wine is the only reference (M8b)
 
-Decided with the user on 2026-10-28. The M8b plan (`docs/m8b-implementation-tasks.md`)
+Decided with the user on 2026-10-28. The M8b benchmark task plan
 named two reference engines for its benchmark: the installed znver4 Wine
 (D102) and the pinned GE-Proton11-7 (D101). GE-Proton11-7 is not installed on
 this host, and the user has said Proton is not needed at this stage.
@@ -2119,7 +2119,7 @@ this host, and the user has said Proton is not needed at this stage.
 
 ## D112. The M8b corpus runner contract and oracle workflow are approved (M8b)
 
-Approved by the user on 2026-10-28 as written in `docs/m8b-implementation-tasks.md`
+Approved by the user on 2026-10-28 as written in the M8b task plan
 Task 02. Nothing in this entry changes an executable, a golden or a result.
 
 **Functional matrix.** The starting matrix in Task 02 is approved: one or more
@@ -2185,8 +2185,8 @@ has `source = corpus` and `since = M8`. The goldens were recorded with
 identical. All 19 recorded exit 0.
 
 The first minwine baseline under `cargo xtask conformance --corpus` passed 0 of
-19 cases. The blocker ledger is in `docs/m8b-progress.md`. The baseline results
-are not a pass criterion: they are the open product work for later tasks.
+19 cases. The later M8b closure and approved corpus exclusions are recorded in
+D209 and D211. The baseline results are not a pass criterion.
 
 Scope conflict, not resolved here: `api/scope.txt` assigns `msvcrt.dll` to the
 later tier as a whole, while D107 and Task 07 build an msvcrt subset in M8b.
@@ -2520,8 +2520,8 @@ particular jq requires Bessel/gamma/error functions; glslang requires `_dclass`,
 `_fdclass`, `_dsign`, `_fdsign`; python313 requires `_dclass` and
 `__fpe_flt_rounds`; bat requires float math. Lua and busybox drive the msvcrt
 math subset. These are static import requirements, not claims about which calls
-the approved corpus vectors reach. Existing corpus failures remain as recorded
-in `m8b-progress.md`; their goldens alone cannot test the math surface.
+the approved corpus vectors reach. The initial corpus baseline is historical;
+its goldens alone cannot test the math surface.
 
 The matrix names **403 UCRT exports, 14 ntdll exports and 10 msvcrt exports:
 427 DLL/name pairs, 404 distinct spellings**. Of UCRT's 403, 258 are base names
@@ -5076,7 +5076,7 @@ dynamically. The DLLs below must not do so either.
   `_itoa_s` and `___lc_codepage_func`. Some others are `partial`. They stay
   in the D104 to D106 ledger (Task 19) and are not part of this decision.
 - **No other DLL.** Today the run fails at load with `msvcp140.dll` not
-  found (`m8b-progress.md`).
+  found during the M8b corpus work (D211).
 
 **Ownership, imports, exports and bases** (all built in Task 14):
 - **vcruntime140.dll** (`guest-dlls/vcruntime140`, `0x3FF8_0400_0000`,
