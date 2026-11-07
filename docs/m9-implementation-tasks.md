@@ -1,0 +1,2373 @@
+# M9 implementation tasks: native Wayland through SDL3 and modern Linux
+
+Planning snapshot: **2026-11-07**, branch `master`, starting commit
+`0ca4a1f31314d4d3f35c42cf7b4908062cc0b925`, clean worktree before this file.
+This is an execution plan, not evidence of implemented M9 behavior. Every task
+starts `[TODO]`. Writing this file changes no runtime, API status or milestone.
+
+## 1. Objective and governing decisions
+
+Complete **M9: windowing, input, audio and the Win32 breadth around them** in
+[plan.md](plan.md), including its existing deferred API obligations. Produce a
+native Wayland desktop runtime using SDL3, asynchronous Linux I/O, correct
+application child processes, and externally verified desktop/audio behavior.
+The first implementation slice is the window/class/message-loop foundation
+required by [D215](decisions.md#d215-m8b-closeout-and-m9-handoff).
+
+The user's instruction removes any requirement to preserve old host platforms
+or earlier internal designs. This plan therefore selects a fresh host baseline:
+
+- Linux **7.3 or newer**, x86-64, with the required facilities below enabled.
+  The inspected upstream release page lists stable **7.3.3**, dated 2026-11-06;
+  recheck and pin the exact reference kernel in Task 02. Do not track release
+  candidates or silently raise the minimum whenever upstream releases a version.
+- SDL3 **3.4.20** is the inspected stable release candidate for the dependency
+  pin. Resolve its full commit and archive hash in Task 02; a moving `latest`
+  URL is not a build input. Newer SDL APIs require evidence that the pinned
+  headers/library contain them. [Kernel releases](https://www.kernel.org/),
+  [SDL release](https://github.com/libsdl-org/SDL/releases/tag/release-3.4.20).
+- Wayland is the production video backend. Do not build an X11/XWayland, SDL2,
+  or old-kernel fallback. Mock/dummy drivers are test doubles only. A missing
+  mandatory facility gets a precise capability diagnostic, not silent emulation.
+- `io_uring`, pidfds, `eventfd`, `timerfd` and `inotify` are selected production
+  building blocks. Keep the existing userspace synchronization engine as the
+  production backend under D69 and the user's confirmed prior evaluation.
+  `/dev/ntsync` remains an optional differential-test reference, not a runtime
+  requirement. `futex_waitv` is an optional internal optimization only if Task 44
+  demonstrates a new need and benefit. Kernel configuration,
+  permissions and working operations matter in addition to the version number.
+  An administrator-disabled required facility is an unsupported host profile.
+- Preserve observable Windows API behavior, guest memory fault handling, original
+  code provenance, and measurable regression tests. Removing host compatibility
+  obligations does not remove the runtime's purpose of running Windows software.
+  Existing public guest syscall numbers remain append-only under `claude.md`;
+  there is no need to renumber them to adopt a new backend. New internal bridge
+  and prefix-state formats need no legacy migration layer.
+
+Task 01 records these choices as new D entries and reconciles the old kernel
+5.11 requirement and the old epoll-fallback suggestion. Those repository files
+remain unchanged by this planning deliverable. The plan does not restore a
+sandbox, a wineserver, a broker process, or the retired runtime child split.
+Each Windows application process contains its own NT dispatch; `CreateProcess`
+starts another application runtime in the same prefix.
+
+M10 still owns Vulkan guest translation, DXVK/vkd3d-proton and 3D game rendering.
+M9 prepares surface lifetime/scale interfaces and records modern presentation
+capabilities, but does not claim HDR, VRR, explicit GPU synchronization, direct
+scanout or low input latency merely because a protocol exists.
+
+## 2. Verified starting map and implications
+
+Read [../claude.md](../claude.md), [plan.md](plan.md),
+[../README.md](../README.md), [status.md](status.md), [decisions.md](decisions.md),
+[abi.md](abi.md), [api-coverage.md](api-coverage.md),
+[../api/STATUS.md](../api/STATUS.md) and [../api/scope.txt](../api/scope.txt).
+Use D89, D92, D95, D97, D100, D181, D195 and D215 as the relevant starting
+decisions, plus task-specific newer entries. Historical notes are not live
+implementation evidence.
+
+Codegraph MCP was used for context, file discovery, source exploration, symbol
+details, callers and impact analysis. Its inspected index contained 569 files,
+14,478 nodes and 43,643 edges. Cross-file name resolution is best effort;
+similarly named `Process` and `Completion` types are not interchangeable.
+Source analysis used Codegraph; shell reads were limited to documentation and
+text data, with Git used to establish the baseline.
+
+| Verified location / symbol | Current behavior and M9 consequence |
+|---|---|
+| `crates/runtime/src/dispatch.rs`: `GuestCaller`, `Runtime::call_guest` | Guest callbacks currently accept three `u64` arguments. A WndProc needs four and pointer-sized return values; COM and audio add further ABI requirements. Task 03 must extend the bridge before relying on callbacks. |
+| `crates/sys/src/gate.rs`, `entry.rs`: `call_nested`, `enter_guest` | Nested guest entry, stack switching and Win64 register preservation exist. Extend these paths; do not invoke guest pointers as ordinary host C callbacks. |
+| `crates/runtime/src/spawn.rs`: `create_thread_with`, `thread_main` | This is guest **thread** startup, not an implementation of application `CreateProcess`. Process spawning needs separate lifecycle and bootstrap work. |
+| `crates/nt-abi/src/lib.rs`: `decode_read_file` | Nonzero event or APC routine is rejected with `NOT_SUPPORTED`; read size is bounded. Task 09 must change decoding and ownership, not just add io_uring beneath it. |
+| `guest-dlls/kernelbase/src/file.rs`: `ReadFile`, `WriteFile` | An OVERLAPPED supplies an offset but the wrapper uses a stack IOSB and completes synchronously. Those stack pointers cannot be retained for asynchronous work. |
+| `crates/nt-layer/src/files.rs`: `prepare_io`, `IoOp` | Data I/O retains owned objects and executes outside the main NT mutex (D95). Preserve this invariant for pending operations, cancellation and close. |
+| `crates/nt-layer/src/sync.rs`: `SyncBackend`, `Engine`; `crates/sys/src/ntsync.rs` | D69 selected the userspace engine; the user confirms the prior evaluation favored its performance. Preserve that production backend and retain ntsync differential tests. The inspected impact query found 62 affected symbols for changes to the abstraction. |
+| `crates/nt-layer/src/handles.rs`, `objects.rs`, `waits.rs` | Integer handles, access masks, duplication and wait resolution exist. Process objects and file-signaled assumptions need explicit asynchronous/child-process changes. |
+| `crates/runtime/src/modules.rs`, `process.rs`, `crates/loader` | Reuse PE loading, prefix paths, PEB/TEB setup, DLL/TLS lifecycle and module lookup for manifests and children. |
+| `guest-dlls/` | No user32, gdi32, audio, input, COM or bcrypt implementation crate was present in the inspected file map. New DLLs need workspace/build/import/base checks, not only source files. |
+| `xtask/src/conformance.rs`: `IMPLEMENTED` | Verified value is **8**, matching D215. Leave it at 8 until Task 50. Use explicit M9 cases while work is incomplete. |
+| `xtask/src/{guest,checks,conformance,corpus,oracle,bench,coverage}.rs` | Existing build/evidence runners are extension points. New commands named below are **proposed interfaces**, not commands that already work. |
+
+The current generated report assigns **290 core-tier export rows** to M9
+(286 missing, four stubs) and **64 later-tier bcrypt export rows** (all missing).
+These totals include API-set/forwarding accounting; they are not unique handler
+counts. Most GUI/audio/input APIs still target `later` or are outside tracked
+tiers. Thus finishing only the already-M9 rows cannot complete the milestone.
+
+D195 assigns **all 64 bcrypt.dll exports** to M9. It explicitly leaves
+`bcryptprimitives.dll`/`ProcessPrng`, and the `rg`/`gojq` exclusions, in M11.
+The seven current `needs=M9` corpus entries are `fd`, `7za`, `busybox64u`, `bat`,
+`lz4`, `ninja` and `python/python.exe`. Their existing manifests and fixtures
+are inputs; do not substitute the older proposed corpus-run document for the
+current approved executable cases.
+
+## 3. Task ownership and completion protocol
+
+1. A task heading has exactly one state: `[TODO]`, `[PROGRESS]`, or `[DONE]`.
+   Claim it by changing its heading to `[PROGRESS]` and filling its execution
+   record **before editing its implementation**. Do not claim a dependency that
+   another agent owns. All hard dependencies must be `[DONE]` first.
+2. Keep a blocked task `[PROGRESS]`, record the concrete blocker and independent
+   work still possible. A skipped test, missing Windows capture or unavailable
+   hardware is not a pass. Do not invent a fourth task state.
+3. Check completion boxes only with evidence. Change to `[DONE]` only when every
+   completion item and the common definition of done pass. An evaluation task
+   may finish with a justified rejection of an optional optimization; that does
+   not mark the rejected feature implemented.
+4. Reopen a task to `[PROGRESS]` if later integration invalidates its contract or
+   tests. Record why and which dependent tasks need revalidation. Do not rewrite
+   original evidence as if it tested a later revision.
+5. One task owns each export in the scope ledger. Shared infrastructure changes
+   belong to their owning task. Coordinate ABI edits before dependent branches
+   diverge; ownership does not authorize overwriting another agent's work.
+6. Use Codegraph MCP first and throughout code navigation. Use shell for Markdown,
+   text manifests, Git and validation; do not replace source analysis with shell
+   searches/reads. If Codegraph lacks a needed detail, record the gap and use an
+   available non-shell source inspection interface or request access to it.
+7. Record new dependencies/design choices in D entries before implementation.
+   This plan authorizes no commits, pushes, PRs, benchmark publication or changes
+   to unrelated milestones. Future implementation follows the then-current user
+   authorization. Downloads should be specific, pinned and documented, never a
+   side effect of normal application startup.
+
+Append this record under **each claimed task**, using actual values rather than
+leaving template tokens in a completed task:
+
+```text
+Execution record
+Owner / agent / session:
+Claimed UTC:
+Starting branch, HEAD and worktree changes:
+Dependency evidence checked:
+Decision entries and scope-ledger rows:
+Changed files / exported APIs:
+Commands, exit codes and log paths:
+Windows / compositor / hardware evidence and exact versions:
+Benchmark baseline and result, if applicable:
+Remaining limitations / external blockers / follow-up owners:
+Finished UTC and final revision or working-tree diff hash:
+```
+
+Every task has an evidence directory `target/m9/task-NN/`. Evidence needed after
+cleaning `target/` must also have a durable location named in the execution
+record: compact checked-in manifests/results where permitted, or an archived
+artifact URL plus SHA-256. Raw captures must retain producing revision, command,
+environment, exit status and integrity hashes. Do not commit downloaded binaries
+or large transient captures by default.
+
+### Common definition of done
+
+- New NT handlers have `VecMemory` argument/error tests; guest-visible behavior
+  has SDL-free Win32/NT fixtures and conformance cases. Pointer, length, stale
+  handle, wrong type/access, rollback, close and shutdown paths are covered.
+- Follow Windows documentation/native observations. Use Wine only as oracle or
+  comparison; no Wine code, DLLs, tables or private ABI assumptions enter runtime
+  logic. Record Wine disagreements with `oracle = no` and a self-checking case.
+  Generate goldens through `cargo xtask oracle`; never manufacture expected data.
+- Host unsafe/FFI stays in `crates/sys`; new safe crates retain `forbid(unsafe)`.
+  Guest unsafe stays in the approved boundary modules. Real foreign libraries
+  are pinned and licensed; no unsafe lint exemption is added to a platform crate.
+- Update `exports.def`, imports/build checks, ABI documentation, `api/status.txt`
+  and exact first-match scope rules as needed. Generate reports/tables with their
+  commands. A bounded partial remains `partial`; `tested` needs full declared
+  scope and named tests. A green `api-status --strict` alone is not M9 completion.
+- Use bounded commands and preserve exit codes. Run focused tests per change;
+  final full validation belongs to Task 48. Use `--system32 target/guest/system32`
+  or a fresh disposable prefix so old installed DLLs cannot mask new builds.
+- Leave M0–M8 behavior green unless a documented Windows-correctness change
+  updates the reference evidence. Performance changes require before/after
+  measurements. Never claim device effects from a mock, successful build or
+  successful API return alone.
+
+## 4. Architecture contracts for implementation
+
+### Main thread, callbacks and ownership
+
+The original host main thread owns SDL video initialization and event pumping.
+The initial guest Windows thread runs on a registered runtime host worker; all
+its ordinary Windows thread identity, GS/TEB, loader and exit behavior stays
+observable as before. A console-only run does not require a Wayland connection
+or audio device. It still has a control loop capable of initializing SDL on
+demand if the application later creates a window.
+
+The guest requests platform work through an append-only private NT-style
+request family, copied/validated once. The safe runtime uses typed command and
+result structures; only `sys` calls SDL/FAudio/native functions. SDL object
+pointers and Wayland pointers never become HWNDs, guest handles or guest-visible
+native pointers. Queued commands/events carry owned payloads and generation IDs.
+Use `SDL_RunOnMainThread` or an equivalent reviewed main-loop command queue;
+never block that thread waiting for a guest which is waiting for SDL.
+[SDL event-pump threading](https://wiki.libsdl.org/SDL3/SDL_PumpEvents),
+[main-thread dispatch](https://wiki.libsdl.org/SDL3/SDL_RunOnMainThread).
+
+Host code owns HWND identity, windows, queues and waitable state; user32 guest
+code invokes WndProcs on their Windows owner threads. Model synchronous sent
+messages separately from posted messages. No NT/window/loader lock may remain
+held during guest callbacks, native device I/O or a blocking command round trip.
+Call gates preserve full Win64 argument/return widths and callee-saved state.
+
+### Waits and asynchronous I/O
+
+Production NT event/semaphore/mutex acquisition retains the current userspace
+`Engine` and its atomic wait-any/wait-all semantics. The user confirmed that
+ntsync was already evaluated and the current implementation is faster; this
+plan does not reopen that comparison or demote the engine to a test model.
+Task 06 extends readiness/APC integration. Task 13 must add real shared-object
+state and lifetime support for inheritance; an Arc or per-process engine copy
+cannot provide cross-process synchronization. That extension must preserve the
+existing in-process path and have explicit atomic mixed-wait and crash semantics.
+It must not silently replace the backend with ntsync.
+Independent root launches currently remain separate live NT object
+namespaces unless a later explicit decision expands them. Persistent registry
+and file-sharing metadata still coordinate across all processes in a prefix.
+Do not claim cross-root named-object interoperability from parent/child tests.
+This boundary is recorded explicitly in Tasks 01/13, not concealed in an API
+status promotion. If selected target behavior requires a wider namespace,
+introduce a separately reviewed prerequisite before closing that target.
+
+Runtime-owned readiness relays turn IOCP, queue, timer and process state into
+events usable by the existing engine. Wait-all must acquire NT objects
+atomically; neither epoll readiness nor `futex_waitv` performs that operation.
+Any future `futex_waitv` use is limited to a justified internal notification
+path and does not replace object acquisition. Internal readiness does not make every
+Windows handle a legal `WaitFor*` operand: retain Windows object-type validation,
+and keep completion-port dequeue waits distinct from ordinary object waits.
+[ntsync ABI](https://docs.kernel.org/userspace-api/ntsync.html),
+[futex2 ABI](https://docs.kernel.org/userspace-api/futex2.html).
+
+Use a bounded io_uring reactor owned by a dedicated host thread per application
+process; do not run a second dispatcher on SDL's Wayland event queue. Baseline
+buffers are host-owned staging allocations retained to terminal completion,
+followed by guarded guest copy-out. Requests retain object references and a
+generation-stamped request ID, not reusable numeric handles or guest-stack
+IOSBs. Registered buffers/files and other fast paths come only after lifetime
+and measurements prove them sound. No ring SQE/CQE address is exposed to guests.
+
+### SDL, Wayland and audio boundaries
+
+SDL owns its display connection, surface roles, configure acknowledgements,
+input dispatch and scaling. Prefer SDL APIs. Any missing protocol extension
+must have explicit ownership and use the same display/surface without a second
+event consumer or duplicate role; Task 43 owns that decision. Do not issue direct
+DRM/KMS changes from an ordinary Wayland client.
+
+Host-native unmodified FAudio plus an original PE XAudio2 facade is the selected
+integration. FAudio provides a C API, not an interchangeable Windows XAudio2 PE
+DLL. Task 01 amends the roadmap's simplifying PE-reuse wording; Task 34 provides
+COM/vtable/callback adaptation. The inspected upstream README requires SDL
+3.2.0+; exact selected FAudio revision and SDL compatibility must be locked in
+Task 02. [FAudio](https://github.com/FNA-XNA/FAudio),
+[FAudio public interface](https://github.com/FNA-XNA/FAudio/blob/master/include/FAudio.h).
+
+### Proposed source allocation and dependency direction
+
+These are new paths to create in their owning tasks, not paths found in the
+starting checkout. Use these names so later agents do not invent competing
+platform layers; any necessary change is recorded before dependent work.
+
+| New location | Owner and responsibility |
+|---|---|
+| `crates/platform/src/{lib,service,capabilities}.rs` | Tasks 02–03: safe host service commands, lifecycle, capability reports; no guest pointer dereference or NT semantic decisions |
+| `crates/platform/src/{video,input,audio}.rs` | Tasks 04/25–31: owned SDL-facing state and typed host operations |
+| `crates/sys/src/{sdl,faudio}.rs` | Tasks 02/31/34: all native library FFI, callback boundary and owned native resources |
+| `crates/sys/src/{uring,process,timer,notify}.rs` | Tasks 02/08/10/13/16: audited Linux descriptor/UAPI wrappers |
+| `crates/runtime/src/{platform,callbacks,io,children}.rs` | Tasks 03/09–14: translate validated NT/private requests, registered guest execution, request/reactor and child lifecycle |
+| `crates/nt-layer/src/{windows,messages,iocp,registry}.rs` | Tasks 04/12/19/23: Windows-visible identity, queue/port and registry object semantics, with mockable service results |
+| `guest-dlls/<dll>/src/{lib,imports,ptr}.rs` plus safe modules | Owning DLL task: original PE exports/vtables; approved pointer/foreign-call boundaries stay explicit |
+
+`platform` is a safe crate with workspace unsafe lint enforced. Dependency
+direction is `cli -> runtime -> platform -> sys`, with runtime also using the
+existing NT/loader crates. Platform must not depend on runtime/NT/guest crates;
+NT semantics consume typed results through runtime adapters. Existing layering
+checks against loader/PE dependencies in nt-layer remain enforced. Pure logic
+belongs in safe modules with host tests, never in a new unsafe exception crate.
+
+## 5. Ordered task register and dependencies
+
+Task numbers identify stable units of work, not mandatory global serialization.
+The detailed heading is the authoritative status. Dependencies below are hard
+completion edges; all references go to lower task numbers so the graph is acyclic.
+
+| Task | Work package | Depends on |
+|---|---|---|
+| 01 | Baseline, exact M9 scope and architecture records | — |
+| 02 | Dependency pins, modern-host capability probes and safe wrappers | 01 |
+| 03 | Main-thread service loop and complete guest callback bridge | 02 |
+| 04 | First real window, class and message-loop vertical slice | 03 |
+| 05 | M9 test harness, Windows evidence and target selection | 04 |
+| 06 | Extend the existing userspace engine and unified object-wait contract | 05 |
+| 07 | APC queues and alertable execution | 06 |
+| 08 | Waitable timers and timer scheduling | 07 |
+| 09 | Pending-I/O request model and NT decode/copy-out | 05 |
+| 10 | io_uring reactor and cancellation | 02, 09 |
+| 11 | True OVERLAPPED Win32 operations | 07, 10 |
+| 12 | IOCP and thread-pool I/O | 06, 11 |
+| 13 | Child bootstrap, object transfer and process identity | 06, 10 |
+| 14 | CreateProcess lifecycle and pidfd waits | 08, 13 |
+| 15 | Anonymous/named pipes and cross-process file semantics | 11, 14 |
+| 16 | Directory notifications | 12 |
+| 17 | Copy progress, cancellation and sparse files | 11 |
+| 18 | Persistent registry storage | 05 |
+| 19 | NT registry and advapi32 APIs | 06, 18 |
+| 20 | Manifests, activation contexts and manifest-aware startup | 05, 19 |
+| 21 | COM apartments, class factories and marshaling boundary | 07, 19, 20 |
+| 22 | Known folders and shell/path helpers | 19, 21 |
+| 23 | Sent messages, modal loops and MsgWait | 07, 08, 20, 21 |
+| 24 | GDI clear/blit presentation and paint lifecycle | 23 |
+| 25 | DPI, monitors, resize and fullscreen | 20, 24 |
+| 26 | Focus, clipboard, cursor, popups and desktop integration | 23, 25 |
+| 27 | Keyboard, Unicode text and IME | 20, 26 |
+| 28 | Mouse, raw input and relative-pointer capture | 25, 26 |
+| 29 | SDL gamepads and XInput | 05, 26 |
+| 30 | DirectInput 8 | 21, 27, 28, 29 |
+| 31 | SDL audio service and timing | 05, 08 |
+| 32 | mmdevapi / WASAPI shared mode | 21, 31 |
+| 33 | winmm waveOut and timers | 08, 23, 31 |
+| 34 | XAudio2 through native FAudio | 21, 31, 32 |
+| 35 | bcrypt providers, object model and random | 05, 19 |
+| 36 | bcrypt hashes, HMAC and KDFs | 35 |
+| 37 | bcrypt symmetric cryptography | 35 |
+| 38 | bcrypt asymmetric cryptography and agreement | 36, 37 |
+| 39 | bcrypt configuration, provider interfaces and all-64 closure | 36, 37, 38 |
+| 40 | Terminal console and CRT conio | 07, 15, 27 |
+| 41 | Deferred MUI, resources and loader APIs | 20, 22, 27 |
+| 42 | CRT process/pipe wrappers and deferred aliases | 15, 20, 40 |
+| 43 | Modern Wayland capability integration and M10 surface handoff | 25, 26, 27, 28, 34 |
+| 44 | New-kernel optimization evaluations | 08, 12, 14, 16, 17, 43 |
+| 45 | Reproducible GUI target runner and end-state scripts | 05, 24, 30, 34, 43 |
+| 46 | M9 corpus and real-program blocker closure | 17, 22, 30, 33, 34, 39, 40, 41, 42, 45 |
+| 47 | Exact API scope/status reconciliation | 44, 46 |
+| 48 | Full release validation and hardware/compositor matrix | 47 |
+| 49 | Clean performance comparisons | 48 |
+| 50 | M9 activation and M10 handoff | 49 |
+
+After Task 05, waits, pending I/O, registry, controllers and audio infrastructure
+can advance independently when their listed prerequisites are complete.
+Tasks 36 and 37 can proceed independently after 35. Shared ABI or build-table
+changes still need one owner. This register does not instruct the planning agent
+to spawn agents or implement the tasks.
+
+## 6. Detailed execution tasks
+
+### Task 01 [TODO] — Freeze the baseline, enumerate all M9 obligations and record the new host contract
+
+**Dependencies:** none. **Primary files:** this file; `docs/{plan,decisions,abi,api-coverage}.md`;
+`README.md`, `claude.md`, `api/{scope,status}.txt`, `api/STATUS.md`;
+new `docs/m9-api-scope.tsv` and `docs/m9-validation-matrix.md`.
+
+**Implementation instructions**
+
+1. Recheck branch/HEAD/worktree, D215, `IMPLEMENTED = 8` through Codegraph, and
+   current scope/report. Save a baseline manifest, toolchain versions and the
+   current M0–M8 failures/limitations without changing their disposition.
+2. Create one ledger row per resolved DLL/export/contract obligation: name,
+   effective target, inherited/direct relationship, current status, owner task,
+   required supported behavior, evidence case and any explicit exclusion.
+   Resolve first-match scope rules; do not simply grep names containing `M9`.
+   Include the 290/64 starting rows, every new M9 DLL, API sets, private bridges,
+   and D181's moved resource/UI-language/UCRT groups. Detect unowned rows.
+3. Write new decision entries for the fresh host baseline, Wayland-only SDL3,
+   required io_uring, preservation of D69's userspace engine, main-thread
+   architecture, FAudio facade, kernel
+   candidate policy and parent/descendant NT namespace boundary. Reconcile the
+   kernel 5.11/epoll text and current dependency rules in the governing docs.
+   Do not delete historical decisions or claim any feature implemented.
+4. State exact bounded GDI/input/COM/audio/console scopes and unsupported
+   operations. For APIs whose broader behavior remains outside M9, identify
+   exact exports/operations and disposition in the ledger. D195's 64 exports
+   remain mandatory; do not narrow them to `BCryptGenRandom`. Substantial new
+   scope changes must follow a recorded decision and the user's directions.
+5. Define required host profiles, fixture output contracts and named validation
+   owners. Keep the M9 exit tests and at least two non-3D real target programs
+   mandatory. Replace the old 8–12 week estimate with an estimate based on this
+   task graph, explicit staffing assumptions and external-evidence availability.
+
+**Validation:** compare ledger membership with the resolved coverage model;
+run existing `cargo xtask api-status --check` and `--strict` after any scope
+change. Documentation-only planning records must not promote API status.
+
+**Completion items**
+
+- [ ] Every current/proposed M9 export has exactly one owner and evidence path.
+- [ ] New baseline/architecture choices and precise unsupported boundaries are recorded consistently.
+- [ ] `IMPLEMENTED` stays 8 and no M9 implementation is represented as complete.
+
+### Task 02 [TODO] — Pin dependencies and expose modern-host capability probes through sys
+
+**Dependencies:** 01. **Primary files:** Cargo manifests/lockfiles; `crates/sys`;
+`crates/cli`; `xtask/src/{main,checks,guest}.rs`; new dependency lock/notice data.
+
+**Implementation instructions**
+
+1. Pin SDL3, FAudio, Rust bindings or generated header inputs, and the selected
+   cryptography implementation with full revisions, hashes, upstream URLs,
+   licenses and reproducible build options. Choose mature permissive crypto
+   primitives that cover Tasks 36–38; do not implement cryptographic primitives
+   from scratch or choose kernel crypto solely because it is a kernel API.
+   Build SDL with Wayland and the selected PipeWire audio backend; X11 is off.
+   Headless test drivers are explicit test configuration, never auto fallback.
+2. Add audited `sys` ownership wrappers for required kernel descriptors and
+   capability operations. Probe working io_uring setup plus mandatory opcodes,
+   pidfds/clone3, timerfd, eventfd and inotify. Probe optional futex_waitv support
+   separately; test ntsync availability only for its differential-test profile.
+   Use compile-time UAPI layout checks and owned descriptors with CLOEXEC.
+   Optional features get separate flags, never inferred from `uname` alone.
+3. Add proposed `minwine doctor --json` and `cargo xtask m9-host-check` interfaces.
+   Distinguish compile/runtime library version, kernel ABI support, device
+   access, compositor advertisement, backend selection and actually tested
+   behavior. Sanitized errors identify missing config/permission/sysctl without
+   changing the user's system. Do not auto-load modules or rewrite sysctls.
+4. Initialize display/audio only when requested. A no-display console profile
+   must run without `WAYLAND_DISPLAY`; GUI profile must report native Wayland.
+   Freeze an exact required/optional capability list in the Task 01 matrix.
+
+**Validation:** wrapper success/failure/FD cleanup tests; unavailable-module,
+io_uring-disabled, absent-display and absent-audio profiles; clean dependency
+build from lock inputs; unsafe/layering checks.
+
+**Completion items**
+
+- [ ] Dependencies, licenses, hashes and build options are reproducible.
+- [ ] Capability reports distinguish support, access, selected backend and actual evidence.
+- [ ] Missing required facilities fail clearly; no older-host or X11 fallback is introduced.
+
+### Task 03 [TODO] — Implement the SDL main-thread loop and a complete Win64 callback bridge
+
+**Dependencies:** 02. **Primary files:** `crates/cli/src/main.rs`;
+`crates/runtime/src/{lib,dispatch,threads,spawn}.rs`; `crates/sys/src/{entry,gate}.rs`;
+new `crates/platform` safe service crate and `sys` SDL boundary;
+`crates/nt-{types,abi}`, `guest-dlls/{guest-common,ntdll}`, `docs/abi.md`.
+
+**Implementation instructions**
+
+1. Keep original host main as the SDL owner. Move initial guest entry to a
+   registered runtime worker with existing main guest TID, TEB/GS, DLL/TLS and
+   exit semantics. Keep full terminal NTSTATUS and `--status-fd` behavior.
+   The main loop must sleep efficiently before SDL video is needed and wake for
+   platform initialization, work and shutdown.
+2. Define versioned private request envelopes, bounded owned payloads, command
+   IDs/generations and completion/error messages. Add append-only private call
+   numbers and strict size/overflow tests. A canceled waiter must not leave an
+   SDL callback holding a borrowed stack address.
+3. Replace the three-argument callback assumption with an explicit Win64 call
+   frame supporting four register arguments, declared stack arguments, a full
+   64-bit integer/pointer return and typed narrow return conversion. Preserve
+   RSI/RDI/XMM6–15, stack/shadow-space alignment, GS, nested-entry limits,
+   unwind/SEH behavior and exception propagation. COM methods need the same
+   argument-width discipline. Do not truncate `LRESULT` or `LONG_PTR` to u32.
+4. Provide registered guest callback contexts for windows, APCs and later audio
+   workers. Never run guest code on an SDL callback's native stack or through a
+   host SysV function-pointer cast. Define attach/detach and module lifetime.
+5. Specify lock order and a shutdown state machine: stop accepting commands,
+   wake pending callers, detach guest workers, destroy SDL objects on the owner
+   thread, then release services. Test simultaneous quit and pending command.
+
+**Validation:** ABI sentinel fixtures with four-plus arguments, 64-bit returns,
+register/FP state and nested callbacks; old startup/SEH/thread/status-fd cases;
+late SDL initialization from a second guest thread; timeout and shutdown races.
+
+**Completion items**
+
+- [ ] SDL pump ownership and callback thread identity are instrumented and tested.
+- [ ] All relevant Win64 widths, registers and stack cases pass independent guest fixtures.
+- [ ] Console-only startup, exit and full-status reporting remain correct.
+
+### Task 04 [TODO] — Deliver the first real window, window class and message-loop slice
+
+**Dependencies:** 03. **Primary files:** new `guest-dlls/user32`;
+new window/queue state in `crates/nt-layer` and platform service;
+guest build/base/import tables; `tests/guest-progs/m9_window.c` and its case.
+
+**Implementation instructions**
+
+1. Add a real no_std PE user32 DLL using original code, its fixed preferred base,
+   export/import rules and private bridge. Allocate generation-checked HWND/class
+   IDs, independent of SDL pointers. Validate owning process/thread and class
+   registration/unregistration lifetime.
+2. Implement the first Unicode path: `RegisterClassExW`, `CreateWindowExW`,
+   `DefWindowProcW`, `DestroyWindow`, `ShowWindow`, `PostMessageW`,
+   `PostQuitMessage`, `PeekMessageW`, `GetMessageW`, `TranslateMessage`,
+   `DispatchMessageW`, and required class/window long-pointer queries.
+   This task supports application-defined WndProcs; fuller ANSI/controls/modal
+   breadth belongs to Tasks 23/26/27 and the frozen API ledger.
+3. Create one queue per Windows thread, including thread messages without an
+   HWND. Preserve `GetMessage`'s positive/zero/-1 outcomes, WM_QUIT's code,
+   PM_NOREMOVE vs PM_REMOVE and filter behavior. Create/destroy notifications
+   run synchronously on the owner; failure rolls back the native window and
+   handles. Avoid holding state locks across `WM_NCCREATE`/`WM_CREATE` callbacks.
+4. Present a real initial clear buffer so a Wayland compositor can map the
+   window, even before Task 24 provides guest GDI. Process configure events and
+   close requests; `WM_CLOSE` is not unconditional process termination.
+5. Build an SDL-free Windows fixture with a custom class/WndProc, known message
+   assertions, visible window, close handling and clean shutdown. Verify the
+   native SDL driver is `wayland`; an XWayland window is a failing profile.
+
+**Validation:** direct focused fixture run under native Wayland plus Windows
+behavior capture; mock tests for class/HWND reuse, bad pointers, failed create,
+two queues and quit. Record actual mapped-window evidence, not just construction.
+
+**Completion items**
+
+- [ ] An SDL-free guest creates and closes a visible native Wayland window.
+- [ ] Class, callback, queue, quit and failed-creation semantics have conformance evidence.
+- [ ] New DLL is included in build, import/export/base checks and API bookkeeping.
+
+### Task 05 [TODO] — Build M9 evidence profiles and choose the first real target set
+
+**Dependencies:** 04. **Primary files:** `xtask/src/{conformance,oracle,corpus,guest}.rs`;
+`tests/conformance`, `tests/windows-probes`, new `tests/targets/manifest.txt`;
+`docs/m9-validation-matrix.md`, proposed `docs/m9-target-runs.md`.
+
+**Implementation instructions**
+
+1. Extend case metadata with explicit host profiles/capabilities: unit/mock,
+   no-display, nested native-Wayland, physical desktop, controller, audio
+   loopback and native Windows. Retain lossless argv/fixture staging, hashes,
+   stdout/stderr/status/file effects, bounded timeouts and process-tree cleanup.
+   Feature absence is reported separately from failure and is not a CI pass for
+   a required release profile. Keep M9 cases explicit while `IMPLEMENTED = 8`.
+2. Add proposed `cargo xtask m9-check --profile <name>` and `targets` interfaces,
+   versioned result schemas and environment manifests. Run disposable nested
+   compositors/sinks only inside owned test directories. Never send test input
+   to the user's ordinary desktop or capture unrelated applications.
+3. Capture Windows message/order/error observations with source revision and
+   OS build. Deterministic outputs should assert relations, not print HWNDs,
+   timestamps or synthetic global screen coordinates. Specify which tests can
+   use Wine goldens and which require native/self-checking evidence.
+4. Following plan §5.2, present concrete freely obtainable x64 non-3D program
+   candidates to the user, including versions, hashes, licenses, imports, expected
+   UI interactions and Proton result. Record the user's selected two or more
+   programs and their exact scripts in a D entry. Do independent harness/native
+   fixture work while that selection is pending. Do not silently download,
+   replace or select paid/local-only targets.
+
+**Validation:** case-parser/report tests for skip/fail/timeout distinction,
+process-leak cleanup and deterministic replay; run Task 04 through the harness.
+
+**Completion items**
+
+- [ ] M9 profiles and evidence artifacts are reproducible and machine readable.
+- [ ] Missing real-display/device/Windows evidence cannot be mislabeled as passing.
+- [ ] At least two real GUI target programs and their intended end states are user-selected.
+
+### Task 06 [TODO] — Extend the existing userspace engine and define unified NT waits
+
+**Dependencies:** 05. **Primary files:** `crates/nt-layer/src/{sync,waits,handles,threads}.rs`;
+`crates/sys/src/{ntsync,futex}.rs`; `crates/gateway`, runtime wait integration.
+
+**Implementation instructions**
+
+1. Retain `Engine` as the production implementation under D69. Reuse the
+   completed ntsync evaluation and its available benchmark evidence; do not
+   require another backend selection exercise. Extend the current object/waiter
+   model only where M9 needs it. Preserve event types, semaphore overflow,
+   recursive mutexes, owner death/abandonment, timeout/status mapping,
+   duplicate-handle validation, cancellation and atomic wait-all. Existing
+   WaitOnAddress/SRW/critical-section fast paths also remain in place.
+2. Define a wait-set adapter for runtime notifications: message queues,
+   completion-port packets, process/thread exit and timers provide engine event
+   state with generation/sequence tracking. Readiness observation must not
+   prematurely consume a semaphore or auto-reset event.
+3. Add an alert/cancel channel separate from ordinary object readiness. Ensure
+   an APC wake, process shutdown and signal-and-wait cannot lose a wake or
+   expose a half-acquired wait-all. Preserve lowest-index selection required by
+   the Windows wait contract; document fairness only to the extent established.
+4. Keep the existing thread-parking primitives. A new futex_waitv path belongs
+   to Task 44 only for a demonstrated M9 notification need; it is not a required
+   engine rewrite. Never replace NT acquisition with independently polling each
+   fd/word. Keep the main NT mutex released while blocking. Extend Codegraph
+   impact coverage to the existing 62-symbol surface and newly added users.
+
+**Validation:** preserve the recorded performance baseline and run focused
+before/after checks for changed paths, rather than reopening the prior backend
+evaluation. Run existing engine/ntsync differential suites where the device is
+available; production must also run without it. Add randomized
+operation histories; 1,000-repeat event/mutex/wait-all/abandonment races; forced
+close, cancellation and shutdown. Compare supported cases on native Windows.
+
+**Completion items**
+
+- [ ] The existing userspace engine and fast paths remain production, with no M6 semantic or measured performance regression.
+- [ ] Mixed readiness, cancellation, wait-all and owner death have stress evidence.
+- [ ] Production works without /dev/ntsync; optional differential-test absence is reported accurately.
+
+### Task 07 [TODO] — Implement user APC queues and alertable waits
+
+**Dependencies:** 06. **Primary files:** runtime thread/dispatch state;
+`crates/nt-{types,abi,layer}`; `guest-dlls/ntdll`;
+`guest-dlls/kernelbase/src/{sync,thread}.rs`.
+
+**Implementation instructions**
+
+1. Implement `NtQueueApcThread`, its guest dispatcher, `QueueUserAPC`, and
+   alertable `SleepEx`, `WaitFor*Ex`, `SignalObjectAndWait` paths in the ledger.
+   Keep ordinary user APCs distinct from internal alert-by-thread-id machinery.
+2. Store APC entries in the target Windows thread with retained routine/module
+   lifetime as required; wake alertable waits atomically. Deliver on that target
+   thread's guest stack using Task 03. An arbitrary reactor or SDL worker must
+   never execute the callback instead.
+3. Specify ordering, reentrancy, nested alertable calls, pending APCs before a
+   wait, wait completion vs APC race, thread-start delivery if supported, and
+   callback exceptions. Return the correct `STATUS_USER_APC`/`WAIT_IO_COMPLETION`.
+4. Teardown must stop delivery after thread exit and release queued state.
+   Support pending completion/timer APC producers through a typed internal API;
+   no guest function pointer is stored as an unchecked host callable.
+
+**Validation:** native Windows fixture verifies TID, arguments and alertability;
+non-alertable wait never runs queued APC; 1,000-repeat enqueue/wait/exit race;
+exception/register-preservation callback test.
+
+**Completion items**
+
+- [ ] APCs execute only on the intended Windows thread at valid delivery points.
+- [ ] Alertable outcomes, nested delivery, exception and exit behavior are tested.
+- [ ] I/O and timer tasks can queue callbacks without depending on their implementations.
+
+### Task 08 [TODO] — Add timerfd-backed waitable timers and a shared timer scheduler
+
+**Dependencies:** 07. **Primary files:** new `sys` timer wrappers;
+NT timer object/handlers; runtime reactor interface;
+ntdll and kernelbase timer exports; `guest-dlls/ntdll/src/pool.rs`.
+
+**Implementation instructions**
+
+1. Implement NT timer create/open/set/cancel/query and Win32 waitable-timer APIs
+   in the ledger. Separate manual-reset notification timers from auto-reset
+   synchronization timers, retain object ownership and support named lifetime
+   within the declared live namespace.
+2. Use timerfd deadlines with correct NT 100ns conversion: negative relative
+   intervals use monotonic time; positive absolute times follow realtime
+   semantics. Handle integer overflow, already-expired deadlines, clock changes,
+   cancellation and period changes. Record suspend/resume behavior; do not
+   request privileged wake-alarm clocks for ordinary timers.
+3. Feed expirations into Task 06 event state and Task 07 APCs. Repeated
+   expirations must not multiply callbacks beyond the documented Windows timer
+   semantics. Tie queued callbacks to set-generation to prevent stale delivery.
+4. Provide one scheduler for later window timers, winmm callbacks and threadpool
+   timers; replace per-timer sleeping threads where measured appropriate.
+   `timeBeginPeriod` must not claim to change the whole host's clock resolution.
+
+**Validation:** relative/absolute, periodic/one-shot, set/cancel/race, clock-jump
+and suspend profiles; native behavior comparisons; idle-CPU and timer-count
+resource measurements. [timerfd ABI](https://man7.org/linux/man-pages/man2/timerfd_create.2.html).
+
+**Completion items**
+
+- [ ] Timer signal state, APC generation and clock semantics are covered.
+- [ ] Cancel/close/rearm cannot deliver stale callbacks or leak timer descriptors.
+- [ ] Scalable scheduler interfaces are ready for user32/winmm/threadpool users.
+
+### Task 09 [TODO] — Define pending-I/O ownership, terminal completion and NT decoding
+
+**Dependencies:** 05. **Primary files:** `crates/nt-abi/src/lib.rs`;
+`crates/nt-layer/src/{files,handles}.rs`; runtime I/O state; `docs/abi.md`.
+
+**Implementation instructions**
+
+1. Define request states `Prepared -> Submitted -> Terminal -> Published ->
+   Retired`, with cancellation as a competing request, not immediate retirement.
+   Assign generation-stamped IDs, initiating process/TID, owned file object,
+   offset/length, owned data, guest IOSB/buffer addresses, event reference,
+   completion-port association and optional APC descriptor.
+2. Extend NT read/write decoding to accept and validate event/APC arguments,
+   synchronous vs asynchronous file options, offsets, flags and alignment.
+   Retain the existing synchronous semantics and D95's outside-mutex execution.
+   Define exactly which successful immediate operations still generate signals,
+   APCs or IOCP packets, using documented/native evidence.
+3. Baseline reads/writes use bounded host staging memory, not borrowed guest
+   buffers or IOSBs on a wrapper's stack. Completion probes guest destinations
+   through guarded copies and records copy-out failure. Specify the order:
+   data/IOSB visibility before event/port/APC publication; exactly one terminal
+   publication; no guest writes after process shutdown commits.
+4. Closing/reusing a numeric handle does not retarget a request. Cancel/close,
+   VM unmap/protect, allocation failure, invalid completion addresses and process
+   exit each get an explicit outcome and cleanup rule. A cancel CQE cannot free
+   memory still referenced by the original operation.
+
+**Validation:** deterministic injected executor tests all state transitions,
+out-of-order completions, short I/O, EOF, stale IDs and output faults. Document
+Windows contracts in per-operation tables before the ring task consumes them.
+
+**Completion items**
+
+- [ ] State/ownership/publication contracts have executable race tests.
+- [ ] Decoder no longer rejects legitimate event/APC requests categorically.
+- [ ] No pending operation relies on a guest-wrapper stack object remaining alive.
+
+### Task 10 [TODO] — Implement the io_uring reactor and race-safe cancellation
+
+**Dependencies:** 02, 09. **Primary files:** new `crates/sys` ring boundary;
+safe runtime reactor/request registry; syscall/error mappings; shutdown logic.
+
+**Implementation instructions**
+
+1. Create a bounded ring per application process with a single owning reactor
+   thread and owned command queues. Probe required read/write/poll/timeout/
+   cancellation operations. Batch SQ submission/CQ draining while preserving
+   Task 09 publication order. Use explicit backpressure, never unbounded
+   allocations or one host thread per outstanding file read.
+2. SQE user_data identifies request ID plus operation kind/generation. Handle
+   CQ overflow/backpressure, short I/O, `EINTR`, `EAGAIN`, filesystem errors,
+   ring failure and partial submission. Retain staging allocations until the
+   final originating completion; the cancel operation has its own identity.
+3. Translate cancellation outcomes without promising success when the operation
+   already won. Notify terminal state exactly once. Drain/cancel during orderly
+   shutdown, stop guest copy-out, and avoid waiting forever on a failed reactor.
+4. Feed timerfd/eventfd/inotify/pidfd readiness through poll operations where
+   appropriate; never consume SDL's Wayland fd. Do not enable SQPOLL, IOPOLL,
+   registered buffers/files, provided-buffer rings or zero-copy by default.
+   Evaluate them with Task 44 and keep mandatory-feature failures explicit.
+
+**Validation:** injected SQ/CQ errors plus real regular-file/pipe traffic,
+10,000-request bounded-resource stress and cancel-vs-complete permutations;
+disabled-ring diagnostic profile. [io_uring setup](https://man7.org/linux/man-pages/man2/io_uring_setup.2.html).
+
+**Completion items**
+
+- [ ] Real asynchronous traffic and cancellation pass the state model tests.
+- [ ] Resource use is bounded; original buffers survive all cancel/completion races.
+- [ ] Ring shutdown and failure cannot leave guest waiters stranded.
+
+### Task 11 [TODO] — Replace pseudo-overlapped wrappers with real Win32 asynchronous I/O
+
+**Dependencies:** 07, 10. **Primary files:** `guest-dlls/kernelbase/src/{file,fileops}.rs`;
+ntdll stubs, NT file flags/status mappings and pending request integration.
+
+**Implementation instructions**
+
+1. Implement `FILE_FLAG_OVERLAPPED` behavior for read/write and ledger-owned
+   cancellation/completion APIs: `GetOverlappedResult(Ex)`, `CancelIo`,
+   `CancelIoEx`, `ReadFileEx`, `WriteFileEx`, plus required NT cancellation calls.
+   OVERLAPPED.Internal/InternalHigh live in guest-owned persistent memory.
+   Never retain the current stack-local IOSB for an operation returning pending.
+2. Set `ERROR_IO_PENDING` only when appropriate; immediate completion remains
+   valid. Cover EOF, partial counts, zero length, explicit offsets, synchronous
+   handle behavior, event low-bit IOCP suppression, file-handle signaling and
+   reused OVERLAPPED rejection/undefined-use diagnostics as evidenced by Windows.
+3. `CancelIo` scopes to the calling thread; `CancelIoEx` scopes by file/request
+   and may lose the race. `ReadFileEx`/`WriteFileEx` completion routines execute
+   on the initiating thread during an alertable wait. A successful cancellation
+   request is not permission for the application to reuse the buffer immediately.
+4. Add self-checking guest fixtures with deterministic file patterns and an
+   independent file/view check; API success alone does not prove the bytes or
+   completion timing. Keep synchronous file sharing, position and mapping tests.
+
+**Validation:** native/Wine comparison by API contract; forced pending pipe or
+injected executor cases, not timing luck on cached files; close/unmap/cancel
+stress. [Windows I/O cancellation](https://learn.microsoft.com/en-us/windows/win32/fileio/canceling-pending-i-o-operations).
+
+**Completion items**
+
+- [ ] Pending operations complete after the issuing wrapper has returned safely.
+- [ ] Event/APC/cancel/result behavior and independent byte effects are verified.
+- [ ] Existing synchronous I/O and mapping conformance remain green.
+
+### Task 12 [TODO] — Implement I/O completion ports and thread-pool I/O
+
+**Dependencies:** 06, 11. **Primary files:** new NT completion-port objects;
+NT decode/stubs; kernelbase I/O and pool APIs; ntdll pool worker integration.
+
+**Implementation instructions**
+
+1. Implement NT completion-port create/open/set/remove/query APIs in the ledger
+   and Win32 `CreateIoCompletionPort`, `GetQueuedCompletionStatus(Ex)` and
+   `PostQueuedCompletionStatus`. Associate a file object, not merely a handle
+   slot, with its key/port; enforce association rules and access/type errors.
+2. Store exactly one completion packet per eligible terminal operation, with
+   full-width key, OVERLAPPED pointer, byte count and error status. Implement
+   concurrency-limit/active-worker semantics, FIFO packet order and documented
+   LIFO waiting-worker release behavior. A queue plus semaphore is insufficient
+   without this contract; scheduling tests assert documented guarantees rather
+   than an incidental total order between racing workers.
+3. Handle port-close with blocked workers, thread exit, APC interruption,
+   timeout, failed I/O packets, user-posted packets and notification modes that
+   suppress some completions. Integrate readiness with Task 06 without consuming
+   a packet during an unrelated readiness probe.
+4. Implement `CreateThreadpoolIo`, start/cancel accounting, wait/callback cleanup
+   and matching `Tp*` exports. Callbacks use registered guest workers and Task 03;
+   canceling callback accounting does not cancel kernel I/O automatically.
+
+**Validation:** Windows-backed IOCP fixture with deterministic multiple
+outstanding reads; key/pointer width, batching, concurrency=1, close/wait races
+and threadpool cancellation. [Windows IOCP model](https://learn.microsoft.com/en-us/windows/win32/fileio/i-o-completion-ports).
+
+**Completion items**
+
+- [ ] M9's overlapped-file-read-with-IOCP exit fixture passes with real pending work.
+- [ ] Completion accounting, concurrency and close/shutdown behavior are tested.
+- [ ] Thread-pool I/O callbacks and teardown have independent conformance cases.
+
+### Task 13 [TODO] — Define child bootstrap, transferable objects and stable process identity
+
+**Dependencies:** 06, 10. **Primary files:** `crates/runtime/src/{process,spawn,threads}.rs`;
+new process-launch module; `crates/cli`; `crates/sys` process/fd boundaries;
+`crates/nt-layer/src/{handles,objects,sections}.rs`; `docs/abi.md`.
+
+**Implementation instructions**
+
+1. Design a new, private application-child bootstrap protocol over a Unix-domain
+   socketpair and a versioned sealed metadata memfd. It carries lossless UTF-16
+   command line/environment, prefix/current directory, creation flags, initial
+   thread state and an explicit list of inherited NT handles. Transfer owned
+   descriptors with `SCM_RIGHTS`; no host fd number is itself a Windows handle.
+   This is application process startup, not the retired ring/bootstrap transport.
+2. Preserve inherited handle **values** where Windows requires them, with access,
+   inherit/protect flags, shared file position and object identity. Classify every
+   object type as transferable or an explicit creation error: files/pipes,
+   sync objects, section backing, console and required process/thread objects.
+   Never silently drop an inheritable object because its implementation uses Arc.
+3. Extend the existing userspace synchronization architecture for inherited
+   objects using shared authoritative state and process-shared synchronization;
+   no process-local Arc, copied event flag or independent engine instance can
+   represent the same inherited object. Record the concrete state/locking/wakeup
+   protocol before implementation, including atomic wait-all across local/shared
+   objects, publication, owner death and recovery after parent exit. Preserve
+   the measured in-process path; do not default to ntsync or proxy NT calls.
+   Allocate guest process/thread IDs from one shared family allocator with
+   nonreuse while referenced, backed by pidfd lifetime. Keep handle tables
+   process-local and preserve pseudo-handle interpretation.
+4. Define live named-object lookup within the parent/descendant namespace,
+   generation-safe metadata locking and descriptor custody after parent exit.
+   No process should proxy ordinary NT calls or waits through another process.
+   If implementing shared catalogs, specify owner-death recovery and reference
+   lifetime; persisted stale fd integers are never recoverable object references.
+5. For separate root launches, retain the explicitly documented boundary from
+   §4 until deliberately expanded; registry/file-sharing state is wider. Add a
+   focused independent-root negative/limitation test and do not label full named
+   object interoperability as tested. Target requirements may force another task.
+
+**Validation:** round-trip metadata/descriptor tests; malformed/truncated
+bootstrap rollback; three-generation child tree with parent exiting first;
+same inherited file position and sync/section effects observed independently.
+
+**Completion items**
+
+- [ ] Handle/identity transfer has an exact ABI and per-object ownership rules.
+- [ ] Independent parent/child operations and mixed wait-all prove shared state, owner-death recovery and survival after parent exit without replacing the local engine.
+- [ ] Namespace reach and independent-root limits are explicit in docs and API status.
+
+### Task 14 [TODO] — Implement CreateProcess and pidfd-backed process lifecycle
+
+**Dependencies:** 08, 13. **Primary files:** runtime child launcher;
+`crates/sys` clone/exec/pidfd/wait boundaries; NT process/thread objects;
+`guest-dlls/kernelbase/src/process.rs`; `crates/cli` child entry.
+
+**Implementation instructions**
+
+1. Implement the ledger's `CreateProcessW/A`, process-information/exit/terminate
+   APIs and required NT creation primitives. Define application-name vs command
+   line resolution, quoting, UTF-16 environment blocks, current directory,
+   `STARTUPINFO` standard handles and attribute-list handle filtering. Reject
+   unsupported flags/attributes with correct errors instead of ignoring them.
+2. Start a fresh executable runtime through an audited clone3/exec path with
+   `CLONE_PIDFD` and Task 13 bootstrap. In a multithreaded parent, post-clone child
+   code may only perform the tiny reviewed async-signal-safe syscall/exec stub;
+   no Rust allocation, SDL, NT locks or logging before exec. Do not fork and run
+   the child's Windows loader in the parent's copied Rust state.
+3. Use a startup acknowledgement for successful runtime/bootstrap creation and
+   return pre-creation validation/exec failures to the parent. Distinguish later
+   guest loader/import/DllMain failures, which can terminate an already-created
+   child; capture Windows behavior for the failure cases rather than treating
+   every loader error as CreateProcess failure. Gate the initial Windows thread
+   so `CREATE_SUSPENDED` prevents its loader callbacks and application entry until
+   ResumeThread. Do not equate SIGSTOP of the whole runtime with thread suspension.
+4. Preserve full 32-bit Windows exit codes via the child status channel, including
+   values greater than 255. Use pidfds for stable lifetime/signaling and waitid
+   for child reaping; pidfd readiness alone does not contain a Windows exit code.
+   Signal/exec/panic deaths have explicit mappings. Closing a process handle
+   does not kill its process; a parent exiting does not kill children by default.
+5. Integrate process/thread exit events with NT waits; no zombie or leaked
+   bootstrap fd on failure. Keep user arguments from being interpreted as
+   private launcher options. Document any private child entry as such.
+
+**Validation:** Windows fixtures for quoting/env/directory/inheritance/suspended
+startup; deterministic inherited-pipe handshake, full-status preservation;
+1,000 create/fail/wait/close iterations and parent-dies-first cases.
+[clone3 ABI](https://man7.org/linux/man-pages/man2/clone3.2.html),
+[pidfd ABI](https://man7.org/linux/man-pages/man2/pidfd_open.2.html).
+
+**Completion items**
+
+- [ ] Application children launch in the same prefix and match declared creation semantics.
+- [ ] pidfd waits, full Windows status, suspended startup and rollback are verified.
+- [ ] No central NT dispatcher, forked Rust runtime, zombies or unintended parent-death behavior exists.
+
+### Task 15 [TODO] — Complete pipes and cross-process sharing/locking semantics
+
+**Dependencies:** 11, 14. **Primary files:** NT file/pipe objects and VFS;
+sys pipe/socket/OFD-lock boundaries; kernelbase pipe APIs; shared prefix metadata.
+
+**Implementation instructions**
+
+1. Implement anonymous pipes, inherited standard-handle redirection and the
+   ledger-owned named-pipe subset. Define byte/message modes, duplex/access,
+   blocking/nonblocking operation, connect/disconnect, EOF, broken pipe, buffer
+   sizes, peek and overlapped completion. Use a transport with explicit framing
+   for message mode; Unix socket stream behavior alone is not message mode.
+2. Parent and child must independently close unused ends so EOF arrives. Duplicate
+   handles share the right open-description state. A pending read retains the
+   object through cancellation; close does not produce duplicate completions.
+3. Extend D97's in-process file-sharing/byte-range-lock state across application
+   processes in the same prefix. Key by actual file identity across C:/Z:/symlink
+   aliases; keep Windows sharing/delete and owner semantics in explicit metadata.
+   Use OFD/advisory locks for coordination where applicable, not as a substitute
+   for Windows share masks. Include independent root launches for this contract.
+4. Specify crash cleanup, last-handle delete, duplicate/inherited lock behavior,
+   and unlinked/replaced inode cases. Keep all lock acquisition and blocking
+   pipe I/O outside the global NT mutex. Update D97's open limitation only for
+   behavior demonstrated across processes.
+
+**Validation:** inherited-pipe exit fixture with parent and child assertions;
+two independent runtimes contest share masks/byte ranges; alias opens; forced
+crash releases metadata without orphan locks; async named-pipe cancel/connect races.
+
+**Completion items**
+
+- [ ] Child pipe traffic, EOF and full-status exit match the M9 exit requirement.
+- [ ] Supported named-pipe modes have independent data and completion checks.
+- [ ] Cross-process sharing/locking and crash cleanup are demonstrated, not inferred from host locks.
+
+### Task 16 [TODO] — Implement directory notifications through inotify and pending I/O
+
+**Dependencies:** 12. **Primary files:** sys inotify boundary; runtime reactor;
+NT directory change handlers; kernelbase notification APIs.
+
+**Implementation instructions**
+
+1. Implement `ReadDirectoryChangesW`, required NT notify-directory calls, and
+   ledger-owned change-notification handles through Task 09 requests. Map filter
+   masks to Windows action records and UTF-16 relative names with proper
+   `NextEntryOffset`, byte counts and alignment.
+2. Track rename cookies without assuming every Linux rename has both sides in
+   one watched subtree. Define subtree watch installation, additions/removals,
+   symlinks, directory deletion and watch-descriptor reuse. Do not claim recursive
+   watching from one nonrecursive inotify descriptor.
+3. Handle overflow, too-small buffers, notification coalescing and races with
+   rearming. An overflow must trigger the Windows rescan outcome, not invent
+   missing filenames. Cancellation, IOCP/event/APC and close use the same
+   exactly-once terminal publication as file I/O.
+4. Evaluate fanotify only if the needed unprivileged semantics cannot be met;
+   document privilege/filesystem limits rather than requiring root. Keep it out
+   of the default backend without demonstrated benefit.
+
+**Validation:** another process creates/renames/deletes files; compare permitted
+Windows event relations rather than one incidental Linux order; subtree-creation
+race, deliberate overflow and close/cancel stress.
+[inotify ABI](https://man7.org/linux/man-pages/man7/inotify.7.html).
+
+**Completion items**
+
+- [ ] Real external changes produce valid Windows records with tested error/overflow behavior.
+- [ ] Recursive coverage and cancellation do not lose resource/lifetime accounting.
+- [ ] Backend choice and any unobservable ordering limits are documented.
+
+### Task 17 [TODO] — Add CopyFileEx progress/cancellation and sparse-file operations
+
+**Dependencies:** 11. **Primary files:** kernelbase fileops; NT file metadata and
+FSCTL handlers; `crates/sys/src/fs.rs`; guest progress callback bridge.
+
+**Implementation instructions**
+
+1. Implement the exact retained CopyFile/CopyFileEx and sparse APIs from the
+   ledger. Preserve overwrite/fail-if-exists, attributes/times, sharing errors,
+   cancellation/progress callback actions and failure cleanup. Invoke progress
+   callbacks on the required guest thread through Task 03, outside file/NT locks.
+2. Choose `FICLONE` or `copy_file_range` for eligible copies, with bounded chunk
+   copy for unsupported filesystems/cross-device cases. This semantic alternative
+   is necessary on modern filesystems; it is not an old-kernel compatibility path.
+   Do not use instantaneous reflink when it would skip observable callback or
+   cancellation behavior required by the requested API.
+3. Map sparse queries and zero/punch-hole operations deliberately; use
+   `SEEK_DATA`/`SEEK_HOLE` only with filesystem-aware expectations. Report
+   allocated ranges and unsupported operations accurately. Sparse files still
+   return zeroes from holes; a successful ioctl is not a readback check.
+4. Retain source/destination identity across aliases and detect self-copy. Avoid
+   partially replaced destinations where Windows requires failure preservation.
+
+**Validation:** independent byte/hash readback; cross-device and no-reflink
+filesystems; cancel at multiple progress points; sparse hole reads and allocated
+range checks. Record before/after throughput for retained fast paths.
+
+**Completion items**
+
+- [ ] Copy effects, callbacks, cancel and failure cleanup have guest/native evidence.
+- [ ] Sparse behavior is verified by reads and allocation observations.
+- [ ] Fast paths retain semantics and have measured benefit.
+
+### Task 18 [TODO] — Build prefix-backed registry storage with durable concurrency
+
+**Dependencies:** 05. **Primary files:** new safe registry storage/state modules;
+sys filesystem durability/locking wrappers; prefix initialization; registry format docs.
+
+**Implementation instructions**
+
+1. Define a new versioned hive format for HKCU, HKLM and the HKCR merged view,
+   case-insensitive key/value lookup with preserved spelling, unnamed values,
+   types and raw bytes. There is no legacy format migration requirement. Distinguish
+   volatile keys from persistent data and define root/user identity within a prefix.
+2. Use a locked journal plus atomic checkpoint/rename/fsync contract, or an
+   equivalently specified durable design recorded before coding. Document exact
+   crash-recovery steps, maximum lengths/sizes and corruption behavior. Never
+   silently replace an unreadable hive with an empty one.
+3. Coordinate simultaneous writers in separate runtimes, including independent
+   roots. Cache validity uses a generation/change sequence; file notifications
+   alone are insufficient for transaction ordering. No permanent registry-server
+   process and no unrelated NT requests routed over IPC.
+4. Seed only original, documented defaults needed by manifests/COM/audio/paths;
+   list their provenance. Keep runtime registry updates and fixtures separate.
+   Define key deletion while handles remain open, flush and notification hooks.
+
+**Validation:** round-trip all value types/Unicode names; truncated/corrupt
+journal recovery, crash injection before/after rename/fsync, two-writer tests,
+reopen in another process and independent on-disk inspection.
+
+**Completion items**
+
+- [ ] Registry format, crash recovery and prefix lifetime are specified and tested.
+- [ ] Independent processes observe committed writes without lost updates.
+- [ ] No registry success depends solely on a local mutable cache.
+
+### Task 19 [TODO] — Implement NT registry APIs and the advapi32 facade
+
+**Dependencies:** 06, 18. **Primary files:** new NT registry objects/handlers;
+nt-types/nt-abi/ntdll; new `guest-dlls/advapi32`; API-set/import/base tables.
+
+**Implementation instructions**
+
+1. Implement the exact `Nt*Key`/`Zw*Key` and `Reg*` rows assigned by Task 01:
+   create/open/close/delete/enumerate/query/set values, query metadata, flush,
+   notification and required tree/helper APIs. Do not pull all of advapi32's
+   services/security/event-log API into this task accidentally.
+2. Preserve access masks, reserved parameters, REG_* type payloads, byte-vs-char
+   sizes, enumeration indices, buffer-too-small copy behavior and Win32 status
+   returns. ANSI conversion uses the selected guest ACP; WCHAR data may contain
+   embedded NULs and REG_MULTI_SZ requires exact terminator handling.
+3. Implement predefined pseudo-key handling and HKCR precedence. Define the
+   64-bit view; unsupported WOW64 view requests must follow an explicit Windows
+   contract rather than alias an arbitrary host directory.
+4. Hook change notification to waitable state, with one-shot/rearm semantics and
+   handle-close cancellation. Use sys guarded memory, owned key references and
+   existing integer handle rules. Register only supported API-set contracts.
+
+**Validation:** native self-checking registry fixture and a second runtime
+observing persistence/notifications; bad rights/types/lengths; delete-open-key,
+default values and ANSI/Unicode enumeration.
+
+**Completion items**
+
+- [ ] Application registry operations are backed by durable prefix data.
+- [ ] Return/copy-size/access and notification behavior have Windows evidence.
+- [ ] advapi32 build/ABI/coverage entries distinguish registry from unimplemented families.
+
+### Task 20 [TODO] — Parse manifests and implement activation-context startup behavior
+
+**Dependencies:** 05, 19. **Primary files:** `crates/pe`, `crates/loader`;
+runtime module/process startup; kernelbase version/resource APIs;
+new activation-context state and guest exports; manifest fixtures.
+
+**Implementation instructions**
+
+1. Parse supported embedded/external application and DLL manifests with bounded,
+   namespace-aware XML handling. Record any parser dependency. Implement resource
+   selection and documented precedence; reject malformed, recursive or oversized
+   inputs with explicit errors. Do not fetch external XML entities or assemblies.
+2. Extract supportedOS, activeCodePage, DPI-awareness and needed assembly/COM
+   redirection data. Apply settings before guest DLL initialization where
+   observable. The emulated base OS remains the documented Windows version;
+   manifested GetVersion/VerifyVersionInfo follow D59 and native evidence.
+3. Implement activation-context create/activate/deactivate/query/addref/release
+   APIs in the ledger, per-thread stacks/cookies, inherited defaults and loader
+   lookup integration. Guest callbacks must observe the correct active context;
+   out-of-order deactivation and stale handles have defined errors.
+4. Implement only specified side-by-side resolution, in-process COM registration
+   and resource redirection. Unsupported assembly identities fail visibly and
+   remain partial. Avoid pretending a manifest's presence means full SxS support.
+
+**Validation:** Windows fixture matrix for no manifest vs supportedOS, ACP,
+DPI and activation cookies; malformed XML/PE resources; thread/callback context
+isolation; existing loader/TLS/resource cases; required PE fuzz run after parser changes.
+
+**Completion items**
+
+- [ ] Manifest-sensitive version/encoding/DPI state is applied at the correct time.
+- [ ] Activation stack, lifetime and supported resolution paths have conformance tests.
+- [ ] Unsupported SxS behavior and parser limits remain explicit.
+
+### Task 21 [TODO] — Implement COM apartments, in-process factories and audio/input prerequisites
+
+**Dependencies:** 07, 19, 20. **Primary files:** new `guest-dlls/{ole32,combase}` as
+needed; original COM helper logic; runtime apartment state; loader/registry factories.
+
+**Implementation instructions**
+
+1. Implement `CoInitializeEx`/`CoUninitialize`, apartment identity, repeated-init
+   counts and `RPC_E_CHANGED_MODE`. Cover CoTaskMem allocation/free/reallocation,
+   GUID/IID operations and COM error conventions needed by later components.
+2. Implement `CoGetClassObject`/`CoCreateInstance` for supported in-process DLL
+   servers, `DllGetClassObject`/IClassFactory, aggregation rules, reference counts,
+   class registration and loader lifetime. Honor activation-context redirection
+   before registry lookup. No Wine COM binaries or fabricated interface vtables.
+3. Define exactly which interfaces are agile and which require apartment-bound
+   invocation. Implement the inter-thread marshaling required by the selected
+   audio/input APIs; otherwise reject unsupported interface marshaling explicitly.
+   Do not declare all COM objects free-threaded to avoid the problem.
+4. Route apartment-affine callbacks through the appropriate guest thread/queue.
+   Reserve the sent-message/STA pump integration consumed by Task 23 without
+   creating a circular dependency: test the primitive with an injected pump now,
+   and require real UI-pump integration in Task 23.
+5. Add only the oleaut32/BSTR/VARIANT subset reached by approved programs and
+   ledger rows; list additions individually. Out-of-process COM/DCOM remains
+   outside this in-process milestone unless explicitly added by decision.
+
+**Validation:** custom original in-process server with QueryInterface/refcount,
+factory/unload/aggregation checks; STA/MTA cross-thread behavior; initialization
+error codes; malformed GUIDs and callback exceptions.
+
+**Completion items**
+
+- [ ] In-process COM activation and apartment semantics are testable independently.
+- [ ] Required audio/input interfaces have a documented marshaling/lifetime contract.
+- [ ] No unsupported apartment or server mode succeeds by returning an inert object.
+
+### Task 22 [TODO] — Implement known folders and the retained shell/path helper subset
+
+**Dependencies:** 19, 21. **Primary files:** new `guest-dlls/{shell32,shlwapi}`;
+prefix folder registry/defaults; kernelbase path helpers; API set forwarding.
+
+**Implementation instructions**
+
+1. Implement Task 01's `SHGetKnownFolderPath`, `SHGetFolderPath`, related folder
+   create/query APIs and reached shlwapi helpers using original mappings between
+   Windows folder IDs and prefix directories. Honor documented create/don't-verify
+   flags, token/current-user limits and required allocator ownership.
+2. Keep guest paths in Windows syntax and host resolution inside VFS/runtime.
+   Do not embed the developer's home directory in guest defaults. Respect the
+   actual guest user profile, ProgramData, temp and per-user config paths.
+3. Complete assigned PathGetDriveNumber, indirect string/path and shell string
+   helpers with ANSI/Unicode size/ownership semantics. Task 41 owns language-aware
+   indirect resource resolution; expose a clean interface rather than duplicate it.
+4. Account for shell APIs imported but not reached by the approved targets.
+   Missing logging thunks remain visible; do not add success stubs that pretend
+   file associations, shell execution or a desktop shell exist.
+
+**Validation:** fixtures for known folders, creation effects, exact-size outputs,
+CoTaskMemFree ownership, path aliases and fresh-prefix vs existing-prefix runs.
+
+**Completion items**
+
+- [ ] Known folder results and on-disk effects match declared Windows behavior.
+- [ ] Path/string helpers have independent tests and exact coverage ownership.
+- [ ] Imported-only shell breadth is distinguished from actual supported functionality.
+
+### Task 23 [TODO] — Complete sent messages, modal reentrancy and MsgWait integration
+
+**Dependencies:** 07, 08, 20, 21. **Primary files:** user32 and host window/queue state;
+NT wait adapters; COM apartment pump hooks; window timer APIs.
+
+**Implementation instructions**
+
+1. Extend Task 04 queues with sent-message envelopes distinct from posted/input/
+   paint/timer messages. Implement SendMessage/SendMessageTimeout, ReplyMessage,
+   InSendMessage-style queries and the exact A/W APIs in the ledger. Preserve
+   pointer-width WPARAM/LPARAM/LRESULT and callback thread identity.
+2. Handle cross-thread synchronous send, reciprocal sends, nested callbacks,
+   window destruction while sent work is pending, and callback exceptions.
+   A sender waiting for another thread must service allowed incoming sent work;
+   a lock-held synchronous roundtrip is not an acceptable implementation.
+3. Implement `MsgWaitForMultipleObjects(Ex)`, QS_* masks, queue-status state,
+   `MWMO_INPUTAVAILABLE`, alertable returns, wait-any/all, timeouts and WM_QUIT
+   through Task 06. Test already-observed vs newly available queue input and
+   avoid busy polling. Max-handle limits include the queue slot correctly.
+4. Implement window timers and baseline modal/STA pumping. Timer and paint
+   generation follow Windows priority/coalescing rules rather than flood one
+   posted-message FIFO. Complete COM's real UI-pump integration from Task 21.
+5. Add A/W window-class/procedure thunking as assigned, keeping guest ACP and
+   UTF-16 distinctions explicit. Define cross-process message scope separately;
+   do not pass raw pointers across application address spaces.
+
+**Validation:** native two-thread send/reply/deadlock fixtures; nested modal loop
+and destruction; queue-mask/old-input/wait-all/APC combinations; STA callback
+while waiting. [Windows messages](https://learn.microsoft.com/en-us/windows/win32/winmsg/about-messages-and-message-queues).
+
+**Completion items**
+
+- [ ] Sent/posted/input/paint/timer semantics are separated and verified.
+- [ ] MsgWait handles, queues, APCs and shutdown without lost wakes or busy loops.
+- [ ] Reciprocal sends and STA/modal pumping complete without violating thread affinity.
+
+### Task 24 [TODO] — Implement the GDI clear/blit subset and real paint presentation
+
+**Dependencies:** 23. **Primary files:** new `guest-dlls/gdi32`;
+safe bitmap/DC logic and HWND backing surfaces; user32 painting APIs;
+SDL surface/texture presentation boundary; image fixtures.
+
+**Implementation instructions**
+
+1. Implement the frozen minimal GDI set: DC acquire/release, compatible memory
+   DC/bitmap, DIB sections, object select/delete, solid brushes, FillRect/PatBlt,
+   required BitBlt/StretchDIBits modes and BeginPaint/EndPaint/invalidate/validate.
+   State exact supported formats, clipping, orientation, ROPs and alpha rules.
+   Text/fonts/paths/full GDI are outside this subset unless a target adds them.
+2. Separate guest DIB memory from owned presentation memory. Validate strides,
+   negative heights, multiplication overflow, rectangles, selected-object
+   lifetimes and concurrent writes. Use guarded copies when presenting guest
+   backing; an invalid bitmap pointer is a guest error, never a host SDL crash.
+3. Track update regions and WM_PAINT generation/validation, including exposure,
+   resize, hidden/minimized state and child clipping. Present real buffers on
+   the main thread after configure; do not mark a window painted just because
+   BeginPaint returned an HDC.
+4. Use SDL's software window surface or a pinned supported renderer for 2D blit,
+   explicitly recording the actual backend. This does not require a guest Vulkan
+   translation layer. Preserve a future single-render-owner surface contract for
+   M10; no simultaneous GDI/WSI writers to one surface.
+
+**Validation:** canonical checkerboard/color/stride fixtures with independent
+pixel comparison; mapped Wayland capture; invalid DIB and selected-object tests;
+resize/repaint loops and full resource reclamation.
+
+**Completion items**
+
+- [ ] SDL-free guests visibly clear and blit correct pixels through GDI.
+- [ ] Paint lifecycle, bitmap/DC ownership and failure paths have tests.
+- [ ] Pixel proof and declared format/ROP limitations are recorded separately from build success.
+
+### Task 25 [TODO] — Implement DPI, monitor topology, resizing and fullscreen
+
+**Dependencies:** 20, 24. **Primary files:** user32 display/DPI APIs;
+manifest startup state; safe coordinate model; SDL display/window boundary.
+
+**Implementation instructions**
+
+1. Model Windows client/window/virtual-desktop coordinates separately from SDL
+   logical coordinates and buffer pixels. Define checked conversion and rounding
+   in one module; do not apply fractional scaling twice. Stable monitor identity
+   must survive an SDL display-list reorder.
+2. Implement the ledger's DPI awareness contexts, GetDpiForWindow/Monitor paths,
+   coordinate conversion, adjusted rectangles and DPI-change notifications.
+   Support unaware/system/per-monitor modes as explicitly declared, with thread
+   overrides and manifests. Do not infer physical millimeter accuracy from scale.
+3. Handle configure/resize as asynchronous acknowledgements: actual drawable
+   dimensions drive GDI buffers and WM_SIZE/WM_DPICHANGED ordering. Test moving
+   between unequal/fractionally scaled outputs, odd sizes, disconnect/reconnect
+   and rendering while the previous-size buffer is still owned by presentation.
+4. Implement monitor enumeration, display mode queries and fullscreen transitions
+   through SDL/Wayland. Distinguish compositor fullscreen from physical display
+   mode changes. If the compositor cannot grant exclusive mode/refresh changes,
+   report the documented supported behavior and status/partial boundary; never
+   claim a hardware mode changed from a resized buffer.
+5. Keep synthetic Windows virtual-desktop geometry self-consistent where Wayland
+   does not expose global positions. Record unavailable global placement/mouse
+   queries accurately rather than presenting fabricated compositor coordinates.
+
+**Validation:** native Windows semantic fixtures plus physical Wayland tests at
+100%, 125%, 150%, 175%, 200%, mixed outputs and output hotplug; pixel dimensions,
+coordinate round trips and fullscreen restore. [SDL DPI model](https://wiki.libsdl.org/SDL3/README-highdpi).
+
+**Completion items**
+
+- [ ] Manifest/thread DPI state, size conversions and notifications agree.
+- [ ] Real fractional/mixed-output fullscreen and resize behavior is captured.
+- [ ] Compositor-managed geometry/mode limits remain explicit and do not imply device changes.
+
+### Task 26 [TODO] — Add focus, clipboard, cursor, popup and desktop integration
+
+**Dependencies:** 23, 25. **Primary files:** user32 window/input/clipboard APIs;
+SDL platform service; prefix application metadata and UI conformance fixtures.
+
+**Implementation instructions**
+
+1. Implement activation/focus/enable state, foreground requests, owner/child
+   relationships, basic popup/menu/modal behavior and required built-in controls
+   from the approved target ledger. Use SDL popup ownership or a specified
+   client-rendered child model; a native toplevel is not a Win32 child window.
+2. Honor Wayland activation tokens and input serial requirements through SDL
+   where exposed. A request to raise/position a window is not proof that the
+   compositor granted it. Define logical Windows state vs observed native state,
+   refusal handling and supported placement flags without stealing focus.
+3. Implement text clipboard open/close/empty/set/get/enumerate/availability,
+   CF_UNICODETEXT/declared ANSI conversion, ownership and GlobalAlloc transfer.
+   Handle delayed rendering, asynchronous native offers, lost ownership and
+   process/window destruction. Avoid deadlocking the SDL owner while requesting
+   clipboard data from a guest owner. Primary selection is a separate optional
+   capability, not a substitute for the Windows clipboard.
+4. Implement cursor shapes/custom cursor lifetime, visibility counts and focus
+   transitions. Pointer capture/confinement belongs to Task 28. Generate app-id,
+   title, icon and desktop-entry metadata from declared prefix/app identity, with
+   no automatic global installation. Supported window-state events follow the
+   real compositor; do not manufacture minimized events SDL cannot observe.
+5. Document Wayland restrictions: toplevel absolute placement, global cursor
+   knowledge, forced foreground and some mode changes. The matrix must distinguish
+   protocol/API absence from denial by compositor policy and Windows-local logic.
+
+**Validation:** two original test windows plus an independent native Wayland
+clipboard peer; delayed rendering/owner exit, keyboard focus traversal, transient
+popup close and activation denial; cursor lifetime during window destruction.
+[SDL Wayland behavior](https://wiki.libsdl.org/SDL3/README-wayland).
+
+**Completion items**
+
+- [ ] Focus, popup/control and cursor behavior required by selected targets works visibly.
+- [ ] Clipboard data/ownership is checked through another client, including failure cases.
+- [ ] Activation/placement limitations and actual app identity are observable in diagnostics.
+
+### Task 27 [TODO] — Translate keyboard input, Unicode text and IME composition
+
+**Dependencies:** 20, 26. **Primary files:** user32 keyboard/translation APIs;
+SDL event translation; shared key/layout logic; manifest ACP state;
+original IMM facade only for the frozen target subset.
+
+**Implementation instructions**
+
+1. Translate physical scancodes, Windows virtual keys, extended bits, repeat
+   counts, key-up/context state and timestamps into WM_KEY*/WM_SYSKEY* and
+   keyboard state APIs. Keep physical key events distinct from composed text;
+   layout changes, AltGr, dead keys and key repeat must not duplicate characters.
+2. Implement TranslateMessage and required character/layout queries using a
+   documented Windows-facing layout model tied to SDL text events. Deliver UTF-16
+   WM_CHAR sequences, including supplementary pairs, and ANSI messages through
+   the guest ACP. Do not assume one SDL UTF-8 codepoint equals one Windows WCHAR.
+3. Support SDL text-input start/stop and IME candidate-area placement with the
+   correct logical/pixel conversion. Implement the exact composition/result
+   APIs/messages required by the ledger; identify TSF/full IMM as unsupported
+   where applicable. Preedit editing positions and UTF-8 byte offsets require
+   deliberate conversion before becoming UTF-16 offsets.
+4. Handle focus loss, grabbed shortcuts, layout changes while keys are down and
+   compositor seat removal. Windows key-state queries must not pretend Wayland
+   provides global desktop key surveillance. Synthetic SendInput/global hooks
+   need separate explicit scope, not an accidental implementation via uinput.
+
+**Validation:** native input fixtures and deterministic injected SDL events;
+US plus one AltGr/dead-key layout and a real CJK IME; supplementary text,
+repeat/focus changes and DPI-correct candidate placement. Synthetic event tests
+prove translation only; actual compositor/IME tests prove delivery.
+
+**Completion items**
+
+- [ ] Key state/messages and text composition are distinct and correctly encoded.
+- [ ] Real layout/IME tests and focus transitions have preserved evidence.
+- [ ] Unsupported global input and advanced text services are explicitly bounded.
+
+### Task 28 [TODO] — Implement mouse messages, raw input and relative-pointer capture
+
+**Dependencies:** 25, 26. **Primary files:** user32 mouse/raw-input APIs;
+SDL relative-pointer/constraint boundary; queue routing and coordinate helpers.
+
+**Implementation instructions**
+
+1. Translate pointer buttons, motion, high-resolution wheels, double-click
+   tracking and required capture messages. Apply Windows coordinate/sign/packing
+   rules, horizontal-wheel direction and DPI conversions exactly once. Track
+   client/nonclient routing for the supported decoration/child-window model.
+2. Implement RegisterRawInputDevices, GetRawInputData/Buffer and required device
+   queries with generation-safe HRAWINPUT records and Windows structure layouts.
+   Retain raw payloads until their documented lifetime ends; PM_NOREMOVE and
+   multiple readers must not invalidate a record prematurely.
+3. Use SDL relative mouse mode and supported Wayland relative-pointer/constraints
+   for game capture. Release on focus loss/window destruction and restore cursor
+   policy on reentry. Raw motion is not reconstructed from accelerated absolute
+   positions. Quantify any SDL/device limitation in the declared raw-input scope.
+4. Treat ClipCursor/SetCursorPos/global coordinates according to the capability
+   contract. Do not promise warp outside the focused client, unprivileged global
+   input capture or RIDEV_INPUTSINK background behavior which Wayland cannot
+   supply. Unsupported registration flags fail clearly or stay documented partial.
+5. Keep timestamp conversion and message order testable. Telemetry may measure
+   internal event-to-dispatch delay; it must not claim physical input-to-photon
+   latency without an external measurement method.
+
+**Validation:** SDL-free raw-input exit fixture; real relative movement near
+window edges, wheel precision, fractional scaling, capture/focus transitions
+and stale raw handles; Windows structure/flag/error checks.
+[SDL relative mouse contract](https://wiki.libsdl.org/SDL3/SDL_SetWindowRelativeMouseMode).
+
+**Completion items**
+
+- [ ] Mouse/raw messages contain correct independent payloads and lifetimes.
+- [ ] Relative movement and capture work on a real Wayland compositor.
+- [ ] Global/background/warp limitations cannot be mistaken for supported raw input.
+
+### Task 29 [TODO] — Implement SDL gamepad mapping and XInput
+
+**Dependencies:** 05, 26. **Primary files:** new `guest-dlls/xinput1_4`;
+safe controller registry; SDL gamepad/haptic boundary; API tracking/build tables.
+
+**Implementation instructions**
+
+1. Pin controller mapping data with provenance/license and a reproducible update
+   procedure. Enumerate/connect/disconnect through SDL; allocate stable XInput
+   user slots 0–3 and do not confuse an SDL instance ID with a persistent slot.
+2. Implement XInputGetState, SetState, GetCapabilities, Enable and ledger-owned
+   battery/keystroke/audio-device queries with accurate unsupported outcomes.
+   Preserve signed stick endpoints, trigger ranges, packet-number changes,
+   button bits, disconnect errors and reserved-field initialization.
+3. Implement rumble through SDL with explicit clamp/duration/stop semantics;
+   zero vibration and device/window/process shutdown must stop effects. Expose
+   vendor-specific/haptic capabilities only when supported and tested. Add older
+   XInput DLL aliases only when selected targets actually import them.
+4. Test two simultaneous controllers, remapping and hotplug without reusing a
+   stale handle as a different device. Keep background-input policy explicit;
+   Wayland focus semantics for keyboard do not automatically describe SDL HID.
+
+**Validation:** virtual/injected devices for deterministic state/packet tests
+and a physical controller for mapping, hotplug and observable vibration. The
+M9 XInput guest uses Windows APIs only and prints stable assertions.
+
+**Completion items**
+
+- [ ] State/capability/disconnect behavior passes the SDL-free XInput fixture.
+- [ ] Physical rumble and hotplug are verified separately from virtual tests.
+- [ ] Mapping provenance and supported DLL variants are pinned and accounted for.
+
+### Task 30 [TODO] — Implement DirectInput 8's declared device/object subset
+
+**Dependencies:** 21, 27, 28, 29. **Primary files:** new `guest-dlls/dinput8`;
+original COM device facades; common input state and SDL boundary.
+
+**Implementation instructions**
+
+1. Implement DirectInput8Create and required IDirectInput8/device vtables from
+   public Windows headers/documentation. Support keyboard/mouse and gamepad/
+   joystick objects required by selected programs; enumerate objects with stable
+   GUIDs and exact structure/size/version validation.
+2. Implement acquisition/unacquisition, cooperative levels, data formats,
+   axis ranges/properties, immediate and buffered state, event notification and
+   overflow outcomes. Build buffered state from the same underlying input stream
+   without duplicating raw events into multiple incompatible interpretations.
+3. Enforce focus/exclusive mode rules within Wayland capabilities. A declared
+   unsupported global-exclusive mode must not silently become supported.
+   Expose force-feedback objects only for implemented/tested SDL effects; do not
+   claim all legacy joystick effects from a simple two-motor rumble adapter.
+4. Preserve COM apartment/refcount and device lifetime through hotplug, active
+   callbacks and Release. Distinguish DirectInput enumeration from XInput slot
+   enumeration; avoid presenting duplicate devices contrary to the chosen model.
+
+**Validation:** native device/data-format/overflow fixtures; SDL event replay;
+physical acquire/focus/hotplug tests; custom format and stale-object/error cases.
+
+**Completion items**
+
+- [ ] Declared keyboard/mouse/controller paths have Windows-facing COM conformance.
+- [ ] Buffered events, acquisition and hotplug behave under real input.
+- [ ] Force-feedback/exclusive-mode limitations are documented and accurately reported.
+
+### Task 31 [TODO] — Build the SDL audio service with explicit buffer and clock semantics
+
+**Dependencies:** 05, 08. **Primary files:** safe host audio service;
+`crates/sys` SDL audio boundary; runtime notification/worker integration;
+audio capture/analysis fixtures.
+
+**Implementation instructions**
+
+1. Enumerate/open playback and capture devices through pinned SDL3, selecting
+   native PipeWire for the reference Linux audio profile. Separate SDL logical
+   device IDs, physical endpoints and stable guest endpoint IDs. Hotplug/default
+   changes are events with generations; do not persist transient SDL IDs.
+2. Define stream format/rate/channel negotiation and bounded ring/staging buffers.
+   Keep guest memory probing, allocations, global NT locks and arbitrary guest
+   execution out of real-time SDL callbacks. Backpressure, underflow, overflow
+   and device loss have explicit events and observable counters.
+3. Maintain a monotonic sample/clock model and distinguish queued bytes from
+   hardware-played frames. SDL conversion/buffering alone cannot establish exact
+   device latency; capabilities and exposed clocks must match available evidence.
+   Define suspend/resume, stop/reset and default-device migration policy.
+4. Provide typed event/callback delivery to WASAPI, waveOut and FAudio users.
+   Where guest callbacks must execute on a dedicated audio thread, register its
+   guest context through Task 03 and obey each API's ordering; never call a guest
+   address through SDL's native callback pointer.
+
+**Validation:** deterministic mixer/buffer tests, virtual PipeWire loopback with
+captured PCM, hotplug/default-change/device-loss tests and bounded allocation/
+underflow measurements. Physical output/capture is a separate required profile.
+[SDL audio stream API](https://wiki.libsdl.org/SDL3/SDL_OpenAudioDeviceStream).
+
+**Completion items**
+
+- [ ] Actual loopback PCM validates format, channel, sample and lifecycle behavior.
+- [ ] Audio clocks/buffers describe measured quantities without fabricated latency.
+- [ ] Callback and real-time paths have bounded memory and documented thread ownership.
+
+### Task 32 [TODO] — Implement mmdevapi and WASAPI shared-mode COM interfaces
+
+**Dependencies:** 21, 31. **Primary files:** new `guest-dlls/mmdevapi`;
+required property-store/COM helpers; original audio client interfaces;
+SDL audio service and guest Windows fixtures.
+
+**Implementation instructions**
+
+1. Implement MMDeviceEnumerator, IMMDeviceCollection/IMMDevice, stable endpoint
+   IDs, default roles/state and notification clients. Provide the minimal actual
+   endpoint properties needed by programs, including type/size/allocator rules;
+   unknown properties return their documented outcome.
+2. Implement supported IAudioClient versions and IAudioRenderClient shared-mode
+   PCM paths: IsFormatSupported/GetMixFormat, Initialize, Start/Stop/Reset,
+   buffer-size/current-padding, GetBuffer/ReleaseBuffer and event-driven mode.
+   Implement capture/clock/session/volume interfaces assigned in the ledger,
+   with accurate packet flags, frame units and reference lifetimes.
+3. Enforce buffer checkout/release sequencing, silence flags, partial release,
+   initialization/started state, invalid formats and endpoint invalidation.
+   Event handles wake at valid buffer availability; a timer tick alone is not
+   evidence that audio has been consumed. Exclusive mode stays explicitly
+   unsupported unless separately added and verified.
+4. Deliver notification callbacks with valid COM threading and prevent callbacks
+   after deregistration/destruction. Return fresh format/property allocations
+   with documented CoTaskMem ownership and correctly sized Windows structures.
+
+**Validation:** SDL-free WASAPI tone exit fixture, 48kHz stereo and supported
+rate conversion, event-driven refill, independent loopback frequency/amplitude/
+channel checks; real device-loss/notification and physical tone evidence.
+
+**Completion items**
+
+- [ ] WASAPI shared-mode output produces independently captured correct samples.
+- [ ] COM state, allocation, buffer, event and endpoint-loss semantics are tested.
+- [ ] Required capture/clock/session scope is implemented or explicitly bounded without false promotion.
+
+### Task 33 [TODO] — Implement waveOut basics and winmm timer integration
+
+**Dependencies:** 08, 23, 31. **Primary files:** new `guest-dlls/winmm`;
+wave buffer state, callback adapters and timer exports; SDL audio service.
+
+**Implementation instructions**
+
+1. Implement ledger-owned waveOut enumeration/capabilities/open/close,
+   prepare/unprepare/write/reset/pause/restart/position/volume operations. Track
+   WAVEHDR state and ownership exactly; queued guest buffers cannot be freed
+   internally until playback/reset completion and correct header updates.
+2. Implement CALLBACK_NULL/FUNCTION/EVENT/WINDOW/THREAD modes required by the
+   declared subset. Route function callbacks through guest ABI contexts and
+   message modes through user32 queues; callback order must match open/data/done/
+   close state. No host function-pointer cast of dwCallback.
+3. Respect format negotiation, invalid header sizes/flags, double preparation,
+   close-with-outstanding-buffers, reset returning all queued buffers and device
+   loss. Define position formats and wrapping rather than exposing SDL counters.
+4. Implement `timeGetTime`, period queries/begin/end and retained multimedia
+   timers over Task 08, with per-process lifetime and no claim of changing global
+   kernel timer resolution. Keep audio timing and user32 timers distinguishable.
+
+**Validation:** Windows waveOut lifecycle/error fixture; loopback PCM and header
+mutation checks; callback variants/order, reset/close race and 32-bit timer-wrap
+logic; real output evidence.
+
+**Completion items**
+
+- [ ] waveOut tone, buffer flags and done callbacks are independently verified.
+- [ ] Reset/close and callback targets cannot outlive owned guest objects.
+- [ ] winmm timing behavior and limits have tests and accurate API status.
+
+### Task 34 [TODO] — Implement XAudio2 PE facades over pinned native FAudio
+
+**Dependencies:** 21, 31, 32. **Primary files:** original `guest-dlls/xaudio2_*`
+facades for selected versions; safe FAudio service; `sys` FAudio FFI;
+guest vtables/callback modules and build/license manifests.
+
+**Implementation instructions**
+
+1. Select exact XAudio2 versions needed by exit fixtures/targets and map every
+   supported export/vtable slot to the pinned FAudio public API. Include
+   XAudio2Create and required mastering/source/submix voices, engine lifecycle,
+   buffer submission, matrices/volume/rate and query operations. Add version
+   differences explicitly; do not alias vtables of incompatible XAudio2 versions.
+2. Load/build unmodified host-native FAudio with the same pinned SDL3 dependency.
+   Original PE wrappers translate COM calling conventions, structures, flags,
+   pointer widths and ownership. Keep upstream FAudio code/data distinct from
+   our facade and verify no Wine XAudio wrapper is linked or shipped.
+3. Copy or otherwise safely retain guest audio payloads until buffer-end; keep
+   guest context pointers distinct from native handles. Register FAudio callback
+   threads with guest stack/TEB/gate contexts through Task 03. Preserve processing
+   pass, voice, stream-end and buffer callback ordering on the required thread;
+   arbitrary asynchronous forwarding is not equivalent when order is observable.
+4. Implement voice graph/operation-set commits and supported effect behavior
+   without reimplementing the mixer. Reject unsupported effects/interfaces
+   accurately. Callback Release/DestroyVoice, engine shutdown and device loss
+   must not deadlock or call a released guest object.
+
+**Validation:** SDL-free XAudio2 tone/voice fixture plus selected upstream FAudio
+tests with original provenance; compare callback order and captured samples on
+Windows/reference; physical playback; repeated voice create/destroy under load.
+
+**Completion items**
+
+- [ ] XAudio2 exit fixture renders through actual FAudio and produces verified audio.
+- [ ] PE ABI/vtable/version and callback-thread behavior have independent tests.
+- [ ] Dependency provenance, lifecycle and supported effect/version limits are recorded.
+
+### Task 35 [TODO] — Establish bcrypt's provider/object model and real random generation
+
+**Dependencies:** 05, 19. **Primary files:** new `guest-dlls/bcrypt`;
+safe crypto/provider state; `sys` getrandom boundary; guest private bridge;
+scope ledger and crypto test vectors.
+
+**Implementation instructions**
+
+1. Freeze the complete 64-export list from `api/reference/exports-x64.tsv`,
+   assigning each name to Tasks 35–39 using Appendix B. Define supported built-in
+   algorithm/provider/property matrices from the emulated Windows build and
+   selected audited primitives. No row disappears because python needs only RNG.
+2. Implement Open/CloseAlgorithmProvider, Get/SetProperty, EnumAlgorithms,
+   EnumProviders, FreeBuffer, GetFipsAlgorithmMode and GenRandom with Windows
+   object types, handle validation, pseudo-handles/flags where supported and
+   correct buffer-size/allocator contracts. Crypto handles are typed opaque
+   Windows values, never native pointers or exposed host descriptors.
+3. Use Linux getrandom for actual entropy, handling partial reads/EINTR and
+   system-preferred RNG vs provider handles. Never seed cryptographic output
+   from QPC, timestamps, PID or deterministic test RNG. Test entropy failures
+   through injected providers without claiming a randomness statistical test
+   proves cryptographic quality.
+4. Define zeroization/retention and caller-provided object-buffer rules. Do not
+   report FIPS compliance from a kernel flag or an algorithm name; report actual
+   validated-mode state under the documented Windows API contract and selected
+   provider configuration. Unknown algorithms/providers have explicit errors.
+
+**Validation:** native argument/property/enumeration observations; known provider
+and failure cases; zero-length/null/large RNG buffers; independently validate
+python's actual startup reaches real RNG rather than a logging thunk.
+[getrandom ABI](https://man7.org/linux/man-pages/man2/getrandom.2.html),
+[Microsoft CNG](https://learn.microsoft.com/en-us/windows/win32/seccng/cng-portal).
+
+**Completion items**
+
+- [ ] All 64 export owners and supported provider/property contracts are frozen.
+- [ ] Real getrandom-backed RNG and object/property errors have guest tests.
+- [ ] Algorithm/FIPS/entropy claims match the actual provider configuration.
+
+### Task 36 [TODO] — Implement bcrypt hashes, HMAC, multihash and key derivation
+
+**Dependencies:** 35. **Primary files:** bcrypt facade/hash/KDF state;
+approved primitive adapter; CNG property/buffer translation; vector fixtures.
+
+**Implementation instructions**
+
+1. Implement CreateHash, HashData, FinishHash, DuplicateHash, DestroyHash and
+   one-shot Hash using approved primitives, including HMAC and reusable-hash
+   properties in the supported matrix. Preserve caller-owned object-buffer vs
+   provider-owned allocations and state transitions after finish/duplicate.
+2. Implement CreateMultiHash/ProcessMultiOperations with checked operation arrays,
+   per-element state/errors and bounded allocation. A multihash API is not
+   complete merely because one one-shot SHA-256 call works.
+3. Implement DeriveKeyPBKDF2, DeriveKeyCapi, KeyDerivation and the KDF dispatch
+   needed by secret agreement. Parse BCryptBufferDesc length/type/version and
+   concatenation order exactly. Task 38 supplies asymmetric secret objects;
+   exercise KDF logic now with a controlled original secret test provider.
+4. Freeze required algorithms and parameter limits from Windows evidence;
+   include SHA-1/SHA-2/legacy hashes only as declared by the supported provider
+   matrix. Keep different Windows error precedence and output-sizing rules
+   visible; do not expose the host crypto library's error strings as NTSTATUS.
+
+**Validation:** published independent known-answer vectors for every advertised
+hash/HMAC/KDF, split/empty inputs, native property/sizing/error comparisons,
+duplicate/reuse/multihash lifetimes and overlap/bad-pointer cases.
+
+**Completion items**
+
+- [ ] Every Task 36 export and advertised algorithm has positive and negative vectors.
+- [ ] Streaming/duplicate/reusable/multihash object state matches its declared contract.
+- [ ] KDF descriptor translation and output sizing are independent of host-library defaults.
+
+### Task 37 [TODO] — Implement bcrypt symmetric key and authenticated cipher semantics
+
+**Dependencies:** 35. **Primary files:** bcrypt key/cipher state and facade;
+approved primitive adapters; Windows key-blob translation; crypto fixtures.
+
+**Implementation instructions**
+
+1. Implement GenerateSymmetricKey, ImportKey, DuplicateKey, DestroyKey and the
+   symmetric dispatch of ExportKey/Encrypt/Decrypt. Task 38 extends shared
+   dispatch for asymmetric keys; define the interface here with one owner for
+   common validation. Support each cipher/mode advertised by Task 35, with
+   exact Windows key-data blob formats and property-driven mode selection.
+2. Implement CBC/ECB and authenticated GCM/CCM where in the provider matrix,
+   including IV mutation, block padding, size-only queries, in-place operations,
+   AAD/tag lengths and authenticated chained-call flags. Legacy Windows
+   ciphers in the matrix need audited primitives too; do not silently remove
+   advertised modes to fit the selected library.
+3. Authentication failure must return the right status without claiming valid
+   plaintext. Validate aliasing, short output, invalid blobs, unsupported mode,
+   IV/tag/key sizes and caller object memory. Track key lifetime across in-flight
+   calls and zeroize owned sensitive data at the defined terminal point.
+4. Do not infer Windows buffering/error precedence from an OpenSSL/RustCrypto
+   API. Translation is explicit and independently tested. Native hardware
+   acceleration is an internal primitive choice, not a new guest algorithm.
+
+**Validation:** independent published cipher/AEAD vectors, tampered tags,
+padding failures, Windows import/export/IV/chained-call observations, key
+duplication and size-query guard-buffer checks.
+
+**Completion items**
+
+- [ ] All advertised symmetric algorithms/modes pass independent vectors.
+- [ ] Blob/property/IV/tag and authenticated failure semantics have Windows evidence.
+- [ ] Shared key dispatch is ready for Task 38 without ambiguous ownership.
+
+### Task 38 [TODO] — Implement bcrypt asymmetric keys, signatures and secret agreement
+
+**Dependencies:** 36, 37. **Primary files:** bcrypt asymmetric facade/state;
+approved RSA/DSA/ECC/DH adapters as required by the provider matrix;
+key-blob/KDF formats and vector fixtures.
+
+**Implementation instructions**
+
+1. Implement GenerateKeyPair/FinalizeKeyPair/ImportKeyPair and extend ExportKey,
+   Encrypt/Decrypt/DestroyKey dispatch for the supported asymmetric algorithms.
+   Translate Windows public/private key blobs with checked lengths, integer
+   byte order and curve/key-size identifiers; never expose native library blobs.
+2. Implement SignHash/VerifySignature with required RSA PKCS#1/PSS and ECC/DSA
+   semantics as advertised. Windows raw ECDSA signature encoding is not assumed
+   identical to a library's DER encoding. Define padding-info pointer validation,
+   salt-length rules, size queries and invalid-signature statuses.
+3. Implement SecretAgreement, DeriveKey and DestroySecret through Task 36 KDFs.
+   Key compatibility, private/public pairing and invalid peer points/parameters
+   need validation from audited primitives plus Windows error mapping. Retain
+   secret ownership independently of source key handles as Windows requires.
+4. Complete the Task 35 advertised algorithm matrix, including legacy algorithms
+   if mandated by that matrix. Missing primitive support is an explicit blocker,
+   not a reason to mark the export tested after one RSA vector. Entropy comes
+   from Task 35's real provider; deterministic keys belong to tests only.
+
+**Validation:** independent known-answer/interoperability vectors; native
+Windows imports/exports/signatures/agreement in both directions; malformed keys,
+wrong curves/padding and bad signatures. Record algorithm and Windows build per result.
+
+**Completion items**
+
+- [ ] Advertised asymmetric operations interoperate with native Windows fixtures.
+- [ ] Blob/signature/KDF encodings and negative paths are independently verified.
+- [ ] Keys/secrets obey ownership and sensitive-data cleanup contracts.
+
+### Task 39 [TODO] — Implement bcrypt configuration/provider interfaces and close all 64 exports
+
+**Dependencies:** 36, 37, 38. **Primary files:** bcrypt provider configuration;
+prefix-backed CNG registration state; original provider vtables;
+`docs/m9-api-scope.tsv`, API/export/reference reports.
+
+**Implementation instructions**
+
+1. Implement context create/delete/configure, function/provider add/remove,
+   enumeration/query/resolution/property APIs, provider register/unregister and
+   configuration notifications listed in Appendix B. Persist guest configuration
+   in the prefix and do not modify the Linux host's global crypto configuration.
+   Preserve two-pass allocation layouts and BCryptFreeBuffer ownership.
+2. Implement the six Get*Interface exports with ABI-accurate Windows provider
+   function tables for supported versions/providers, and SetAuditingInterface
+   according to evidence. These less-common/private surfaces need actual public
+   header/spec or native observation authority; do not invent table offsets or
+   copy Wine. Unsupported interface versions get verified Windows errors.
+3. Test registration lifetimes, callback/event notification removal, concurrent
+   enumeration/update and provider precedence. Do not report registration success
+   without affecting subsequent queries/resolution. A controlled unsupported
+   provider outcome must be distinguishable from an inert success stub.
+4. Reconcile all 64 exports against Appendix B and the live generated universe,
+   with one owner, implementation status, positive or applicable negative
+   contract test, native evidence and explicit algorithm/provider limits each.
+   D195 is whole-DLL scope: unimplemented rows leave this task `[PROGRESS]`.
+   Do not move bcryptprimitives/ProcessPrng from M11 as a side effect.
+
+**Validation:** native config/provider ABI probes and independent second-process
+queries; configuration persistence/notification tests; full bcrypt guest matrix;
+`api-status --check/--strict` and binary export equality. Unavailable Windows ABI
+evidence remains a named blocker, with unrelated work allowed to continue.
+
+**Completion items**
+
+- [ ] All 64 exports are accounted for with real behavior and appropriate tests.
+- [ ] Provider configuration/interfaces have authoritative ABI and observable effects.
+- [ ] No RNG-only closure, fabricated private ABI or false `tested` promotion remains.
+
+### Task 40 [TODO] — Implement a real terminal console object and CRT conio
+
+**Dependencies:** 07, 15, 27. **Primary files:** `crates/sys/src/terminal.rs`;
+NT console/file objects and prefix device resolution;
+`guest-dlls/kernelbase/src/console.rs`; UCRT/msvcrt conio and ctrl handlers.
+
+**Implementation instructions**
+
+1. Distinguish terminal-backed console handles from redirected file/pipe std
+   handles. Implement CON/CONIN$/CONOUT$ resolution and ledger-owned console
+   mode, read/write, code-page, size/title and control APIs. Preserve existing
+   redirected-handle behavior; a non-TTY stdout must not become a console merely
+   because stdin has a TTY.
+2. Implement Unicode input/output with guest console code pages and terminal
+   UTF-8/escape conversion; define canonical/processed/echo/VT modes, short I/O,
+   Ctrl-C delivery and alertable waiting. Restore termios state after orderly
+   exit and owned test failure. Avoid changing the user's interactive terminal
+   during automated tests; use an owned PTY.
+3. Define AllocConsole/AttachConsole/FreeConsole and child console inheritance
+   for the selected terminal model. If a new console needs an external terminal
+   launcher, make it explicit and user configured; do not invent an invisible
+   console window or automatically spawn the user's terminal application.
+4. Implement all Task 01-assigned UCRT conio names, including `_getch/_getwch`,
+   echo/nonlocking variants, pushback, `_kbhit`, `_cgets/_cputs`, formatting/scanning
+   common entry points and `_o_` wrappers. Use shared CRT formatting code where
+   correct; conio input is not interchangeable with stdio buffering.
+5. Update D57's historical limitation with a new decision only for proven modes.
+   Unsupported screen-buffer/font/palette operations stay accurately classified;
+   terminal escape support is not proof of full Win32 console emulation.
+
+**Validation:** native console-mode fixtures and PTY-backed Unicode/echo/ctrl/
+size tests; redirected regression cases; child console/pipe inheritance;
+conio pushback and nonblocking checks; terminal state restored after cancellation.
+
+**Completion items**
+
+- [ ] Terminal console and redirected handles follow distinct tested semantics.
+- [ ] Retained CRT conio exports have real input/output and mode evidence.
+- [ ] Console inheritance, control events and terminal cleanup are verified.
+
+### Task 41 [TODO] — Complete M9-deferred MUI, resource-update and loader support
+
+**Dependencies:** 20, 22, 27. **Primary files:** loader resource/module logic;
+kernelbase resource/version/NLS helpers; ntdll language/resource exports;
+resource-update PE writer; `api/scope.txt` exact D181 rules.
+
+**Implementation instructions**
+
+1. Work from every M9 resource/language row in the Task 01 resolved ledger,
+   including kernel32/kernelbase UI-language queries/preferences/enumeration,
+   `GetFileMUIInfo/Path`, indirect/LoadString variants, ntdll `Ldr*AlternateResource*`,
+   `LdrRes*`, `Rtl*PreferredUILanguages` and the explicitly deferred private helpers.
+   Do not assume the already-tested M8 resource reader satisfies these rows.
+2. Define process/thread/user/system language preference and fallback once, then
+   share it among manifests, resources and string loaders. Preserve MULTI_SZ
+   counts, locale IDs, UTF-16 byte lengths, flags and thread-local restoration.
+   Resource data and locale defaults have original/documented provenance.
+3. Implement BeginUpdateResource/UpdateResource/EndUpdateResource with transactional
+   cancellation and atomic replacement, exact type/name/language handling and
+   valid PE section/resource offsets. Specify signature invalidation/checksum
+   behavior; editing a signed file cannot be presented as preserving trust.
+4. Complete ledger-owned delay-load resolution/helper paths with import/module
+   lifecycle and error evidence. For undocumented/private resource helpers,
+   obtain authoritative ABI/Windows observations; do not infer them from similarly
+   named Wine code. Missing authority or unimplemented retained behavior blocks
+   that ledger row and this task's closure.
+5. Avoid broadening locale/text promises beyond the frozen M9 scope. D214's
+   documented M8 collation partials remain historical facts unless separately
+   assigned; this task does not claim to finish all Windows internationalization.
+
+**Validation:** native language/fallback/sizing probes; independent PE parse and
+resource lookup after committed/canceled updates; malformed update data; delayed
+DLL success/failure; existing M8 resource/NLS tests; PE fuzz run if parser changes.
+
+**Completion items**
+
+- [ ] Every retained D181 M9 resource/language/loader row has explicit evidence.
+- [ ] Resource updates have atomic file effects and independently valid PE structure.
+- [ ] Private ABI gaps and prior locale partials cannot disappear into a generic completion claim.
+
+### Task 42 [TODO] — Complete deferred CRT process/pipe wrappers and aliases
+
+**Dependencies:** 15, 20, 40. **Primary files:** UCRT/msvcrt process/low-I/O/modules;
+kernelbase process/pipe helpers; guest exports and the exact M9 scope ledger.
+
+**Implementation instructions**
+
+1. Implement the M9-assigned spawn/exec families and wide variants, `_cwait`,
+   `_popen/_wpopen/_pclose`, `_pipe`, system/_wsystem and retained load/unload/
+   get-procedure helpers. Enumerate the live resolved names, including `_o_`
+   wrappers and deferred on-exit helper aliases; names are not optional because
+   no target happens to import them today.
+2. Define PATH/PATHEXT search, lossless Windows quoting, environment inheritance,
+   descriptor inheritance and CRT return/errno mapping. Preserve synchronous vs
+   asynchronous spawn modes and wait semantics. An exec-style request must
+   match its documented replacement/exit behavior, not merely launch a detached
+   child and return success.
+3. A Windows command-shell request needs a deliberate supported command
+   interpreter policy. Do not pass Windows commands into `/bin/sh`. If the
+   selected scope requires a guest command interpreter, obtain/implement it as
+   an explicit prerequisite with provenance; until then keep affected rows
+   partial/blocked and test documented missing-COMSPEC behavior honestly.
+4. CRT file descriptors remain distinct from NT handles. Handle `_pipe` flags,
+   binary/text modes, error rollback, closing duplicated descriptors and pclose
+   full child status. Reuse the runtime child transport and pending-I/O semantics.
+
+**Validation:** child argv/env/exit fixture with spaces/quotes/Unicode; descriptor
+and pipe EOF checks; PATH search failures; async wait and command-interpreter
+policy tests; native CRT comparisons and old CRT suite.
+
+**Completion items**
+
+- [ ] Every assigned process/pipe/module/alias export has a traced implementation and test.
+- [ ] CRT/NT descriptor, argument, wait and errno contracts are independently verified.
+- [ ] Shell-command support is real and explicit; no Linux-shell substitution hides a gap.
+
+### Task 43 [TODO] — Integrate modern Wayland capabilities and publish the M10 surface contract
+
+**Dependencies:** 25, 26, 27, 28, 34. **Primary files:** platform capabilities and
+SDL service; `docs/m9-validation-matrix.md`; proposed `docs/m10-surface-contract.md`;
+diagnostic/report schemas; only necessary original protocol extension boundary.
+
+**Implementation instructions**
+
+1. Populate Appendix A per reference compositor from the pinned SDL version and
+   actual negotiated protocols. Track five distinct facts: compositor advertises,
+   SDL uses/exposes, minwine maps, an operation was attempted, and the expected
+   observable effect passed. A registry list proves only the first fact.
+2. Fully exercise supported SDL paths for fractional scale, viewporter,
+   decorations, activation, relative pointer/constraints, clipboard/text input,
+   cursor shape, icons/app-id and idle inhibition. Handle removal/change and
+   policy denial. Optional protocol absence gets a supported semantic alternative
+   or an explicit capability boundary, not an X11 switch.
+3. For an M9-required behavior absent from SDL public APIs, document the exact
+   gap and choose an original additive extension only after proving SDL ownership
+   safety against the pinned source/headers. Reuse its wl_display/wl_surface,
+   queues and surface role correctly. Do not add another xdg role, dispatch SDL's
+   queue from another thread, or attach buffers outside the current render owner.
+4. Publish M10's opaque surface-generation token, acquire/release lifetime,
+   destroy/resize notifications, drawable-pixel-size and output-scale queries,
+   threading rules and future Vulkan surface creation boundary. Pointer access
+   remains host-only inside audited FFI; a stale token fails before WSI work.
+5. Inventory color management/HDR, presentation feedback, tearing/FIFO/commit
+   timing, linux-dmabuf and DRM syncobj explicit-sync capabilities for M10.
+   Do not implement a second renderer or promise VRR/HDR/direct scanout in M9.
+   Protocol support, driver support, content format and actual monitor effect
+   must be separate future acceptance items.
+
+**Validation:** protocol/backend manifests and operation evidence on at least
+COSMIC, one wlroots compositor, KDE/KWin and GNOME/Mutter where available;
+unavailable profiles remain required pending release evidence unless Task 01
+explicitly selected a smaller release matrix. Surface token destroy/resize
+stress uses a mock M10 consumer and real M9 GDI presentation.
+
+**Completion items**
+
+- [ ] Every Appendix A capability has a truthful supported/limited/M10 disposition with evidence.
+- [ ] M9 uses SDL-owned Wayland objects without competing dispatch/render ownership.
+- [ ] M10 receives an exact tested lifetime/scale/thread contract, not a claimed graphics implementation.
+
+### Task 44 [TODO] — Evaluate newer Linux fast paths with correctness and performance evidence
+
+**Dependencies:** 08, 12, 14, 16, 17, 43. **Primary files:** `crates/sys` wrappers;
+runtime reactor/wait/copy internals; `xtask/src/bench.rs`;
+new `docs/m9-kernel-evaluation.md` and benchmark fixtures.
+
+**Implementation instructions**
+
+1. Build an evaluation table for each facility: exact UAPI/kernel availability,
+   runtime probe, required vs optional, candidate call site, semantic constraint,
+   before/after workload, result, retain/reject/defer and follow-up owner.
+   Include newly available stable APIs discovered from current official kernel
+   docs in addition to the initial list below; no speculative ABI from proposals.
+   The completed ntsync/backend decision is not reopened by this task; retain
+   the current engine and use existing differential tests as correctness evidence.
+2. Measure io_uring batching, fixed files, registered buffers, provided buffers,
+   multishot poll/timeouts, task-run/deferred-taskrun and SQPOLL/IOPOLL only where
+   applicable. Account for memory pinning, RLIMITs, DMA/I/O restrictions, idle CPU,
+   cancellation, CQ pressure and shutdown. No busy polling or arbitrary privileged
+   scheduler changes become defaults from one favorable throughput result.
+3. Evaluate pidfd_getfd against SCM_RIGHTS; prefer explicit descriptor transfer
+   when ptrace/access policy makes pidfd_getfd unsuitable. Evaluate timerfd,
+   inotify vs fanotify, reflink/copy_file_range/sparse paths and futex_waitv against
+   actual workloads. Filesystem alternatives remain valid on modern kernels.
+4. Evaluate `membarrier`/`rseq` only for a measured publication/per-CPU bottleneck
+   with a written memory model, migration/preemption/abort proof and before/after
+   result. Do not rewrite working locks or QPC merely to use a newer API.
+5. Evaluate `mseal` and `MFD_NOEXEC_SEAL` against actual mapping lifetimes. D89
+   excludes guest containment as a purpose; reject sandbox-motivated sealing.
+   Never seal guest JIT/RWX/image mappings or backing that requires executable
+   views. mseal cannot be undone and prevents teardown/remapping; if there is no
+   justified immutable process-lifetime runtime object, record rejection.
+6. Drop unsuccessful experiments cleanly and retain the evidence. An evaluated
+   rejection completes this task's item, not implementation of that facility.
+   Update required capabilities only for a justified, documented retained path.
+
+**Validation:** semantic suites for each retained path, cancellation/teardown
+stress and paired performance/idle-resource measurements; raw samples and exact
+kernel/libc/config metadata. [mseal constraints](https://docs.kernel.org/userspace-api/mseal.html).
+
+**Completion items**
+
+- [ ] Every kernel candidate has a sourced, measured retain/reject/defer decision.
+- [ ] Retained optimizations preserve behavior, resource bounds and shutdown safety.
+- [ ] No legacy-host fallback, containment machinery or unmeasured feature-count optimization appears.
+
+### Task 45 [TODO] — Implement reproducible GUI target execution and end-state verification
+
+**Dependencies:** 05, 24, 30, 34, 43. **Primary files:** proposed `xtask/src/targets.rs`;
+`tests/targets/manifest.txt` and per-target scripts/fixtures;
+`docs/m9-target-runs.md`, `docs/targets.md` if introduced for reporting.
+
+**Implementation instructions**
+
+1. Implement Task 05's selected target manifest with program/source/version/hash,
+   licenses, companions, non-3D tier, run arguments, prefix state, input script,
+   required capabilities, timeout, expected end state and reference Proton result.
+   Verify hashes before staging; no mutable auto-update/download during a run.
+2. Use an owned nested Wayland session or deliberately selected physical test
+   session. Native input injection/capture must be scoped to that session, with
+   explicit process/window identification and permission. Do not use XTest/
+   XWayland as the proof that the native Wayland path works.
+3. Define non-flaky end states using application artifacts, a fixture protocol,
+   accessible UI facts or bounded image regions and tolerances. A process staying
+   alive, displaying any window, or printing a success log is insufficient.
+   Account for compositor decorations, fonts, scale and nondeterministic pixels.
+4. Capture application status/stdout/stderr/file effects, selected backend,
+   dependency/driver/compositor versions, screenshots or audio only where relevant,
+   and process cleanup. A manual-only run is labeled manual with a precise script;
+   it cannot be reported as an automated CI check.
+5. Run the same selected workload under the recorded Proton environment, keeping
+   its separate reference profile explicit. Preserve application inputs and
+   version; do not compare two differently configured programs.
+
+**Validation:** replay each target twice from fresh staged fixtures; verify a
+deliberate wrong end state fails; timeout/child/window leak tests; validate
+reproducibility metadata and license/companion hashes.
+
+**Completion items**
+
+- [ ] At least two user-selected real non-3D programs have reproducible end-state scripts.
+- [ ] The runner proves native Wayland execution and rejects false-positive end states.
+- [ ] Proton reference and minwine results use the same application workload.
+
+### Task 46 [TODO] — Close actual M9 corpus and selected-program blockers
+
+**Dependencies:** 17, 22, 30, 33, 34, 39, 40, 41, 42, 45.
+**Primary files:** current corpus/target manifests, conformance cases;
+API implementations identified by actual runs; scope/status blocker ledger.
+
+**Implementation instructions**
+
+1. Run each of the seven `needs=M9` corpus entries using its current approved
+   arguments and companion files: fd, 7za, busybox64u, bat, lz4, ninja and python.
+   Capture missing static imports, dynamic lookup failures, exceptions and reached
+   APIs. A corpus import-coverage report is supporting analysis, not a run result.
+2. Implement reached blockers within M9 under their owning task contracts,
+   reopening the owner as needed. Keep no-network fixture paths reproducible;
+   an unused networking import alone does not move all ws2_32 into M9. Conversely,
+   do not hide an actually reached missing API with a success stub.
+3. Run selected GUI programs to their full Task 45 end states, including optional
+   input/audio interactions declared in their scripts. Track startup/menu/end-state
+   separately so a partial launch cannot count as success. Add a regression
+   fixture for every repaired blocker when it represents an independent contract.
+4. Remove an M9 needs tag only after that program's approved run passes from a
+   fresh prefix with verified companions. Do not remove other needs tags or
+   reclassify blockers to improve the denominator. bcryptprimitives/rg/gojq and
+   other explicit M11 entries remain correctly excluded unless separately changed.
+5. If a selected target reveals an unsupported fundamental capability, document
+   the exact new prerequisite and decision; do not silently swap the program.
+   Preserve prior approved corpus goldens unless a sourced Windows correction
+   requires a new oracle/native evidence path.
+
+**Validation:** explicit corpus mode and selected target runs with raw results;
+at least three repetitions for deterministic scripts, fresh-prefix and retained-
+prefix tests; compare exit/output/file/image/audio effects as declared.
+
+**Completion items**
+
+- [ ] All seven M9-tagged corpus programs pass their approved runs without hidden omissions.
+- [ ] At least two real non-3D targets reach their complete scripted end states.
+- [ ] Blocker fixes, needs-tag changes and untouched M11 exclusions have exact evidence.
+
+### Task 47 [TODO] — Reconcile API scope, status and whole-milestone obligations
+
+**Dependencies:** 44, 46. **Primary files:** `api/{scope,status}.txt`;
+generated `api/STATUS.md`; all new guest exports; `docs/m9-api-scope.tsv`;
+coverage/finished-milestone checks and documentation.
+
+**Implementation instructions**
+
+1. Recompute the resolved API ledger against all new DLLs/API sets and the live
+   reference universe. Verify first-match precedence, aliases, forwarders and
+   direct-vs-inherited status. No new M9 DLL remains `out` merely because a tier
+   rule was forgotten; user32/GDI/audio/input/COM/crypto scopes are explicit.
+2. For every retained M9 export, require scope-complete evidence and valid tests
+   before `tested`. Partial supported operations remain honestly partial. Any
+   whole-milestone exception/move needs an exact-name/operation decision and
+   user authorization where required; M8's D209 partial-closeout policy does not
+   silently grant a new M9 blanket waiver. Do not weaken strict checks to close M9.
+3. Audit all 64 bcrypt rows, D181 resource/UI-language/UCRT rows, new NT numbers,
+   Zw aliases, private bridges and target-required dynamic APIs. Default export
+   checks must find no hidden success stubs or undeclared imports/native pointers.
+4. Regenerate API status/API-set tables with their commands. Keep generated
+   references unchanged unless deliberately regenerated from pinned authoritative
+   inputs. Reconcile `README`, plan, ABI and coverage command descriptions with
+   actual newly implemented command/profile behavior.
+5. Record retained limitations and ownership in a release exception manifest.
+   An export with missing mandatory functionality stays a blocker rather than
+   being renamed or moved out of the report. Keep `IMPLEMENTED = 8` until Task 50.
+
+**Validation:** `cargo xtask api-status --write`, `--check`, `--strict`;
+`cargo xtask apiset-table --check`; complete guest export/import/base checks;
+machine check ledger coverage, duplicate owners and nonexistent test references.
+
+**Completion items**
+
+- [ ] Every M9 obligation has evidence or an explicit authorized disposition.
+- [ ] Status words, reported limits, generated tables and actual tests agree.
+- [ ] No broad partial waiver, forgotten DLL tier or coverage-only milestone closure remains.
+
+### Task 48 [TODO] — Run the full release validation, stress and physical-device matrix
+
+**Dependencies:** 47. **Primary files:** validation runners/workflows;
+`docs/m9-validation-matrix.md`; durable M9 release evidence manifest.
+
+**Implementation instructions**
+
+1. Build the release candidate from a recorded revision or diff hash with locked
+   dependencies. Run full `cargo xtask ci`, guest builds/binary/unsafe checks,
+   existing M0–M8 conformance/corpus, explicit M9 conformance, target end states
+   and the required generated-table checks. Preserve math-reference results;
+   `ci --without-math-reference` is useful focused evidence but not full CI.
+2. Run unit/mock and no-display profiles in general CI; run real native-Wayland
+   nested-compositor profiles on a capable host. Reference release matrix:
+   COSMIC, wlroots, KWin and Mutter; physical fractional/mixed-DPI/hotplug,
+   real keyboard/IME/raw mouse, physical gamepad/rumble, physical audio and
+   independent loopback capture. Record explicit unsupported protocol cases.
+3. Run at least 1,000 iterations each of queue/send/APC/wait, async cancel/close,
+   IOCP/threadpool shutdown, child bootstrap/exit and device/window hotplug
+   races where applicable. Use deterministic barriers/fault injection rather
+   than hoping scheduler timing exposes a bug. Track fd/thread/mapping growth.
+4. Run required PE/NT decoder fuzz campaigns after relevant changes. Inject
+   missing facilities, compositor disconnect, audio device loss, ring failure,
+   prefix corruption and low-resource conditions. Check guest errors/rollback,
+   runtime diagnostics and no host crashes from invalid guest pointers.
+5. Publish a machine-readable matrix separating pass/fail/skipped/not-run/manual
+   and required/optional. Unavailable required hardware or Windows evidence
+   keeps this task in progress. Do independent validation while awaiting it;
+   never transform unavailable tests into passes or reuse old revision evidence.
+
+**Validation:** the commands and profiles are the validation; save exact invocation,
+exit code, logs, binaries/dependency hashes, host metadata and durable artifact
+references. Repeat broad suites only after fixes or changes justify rerunning.
+
+**Completion items**
+
+- [ ] Full required CI/conformance/fuzz/stress and device/compositor profiles pass.
+- [ ] Native Windows semantic evidence and physical effects are traceable to the candidate.
+- [ ] All skipped/manual/unsupported outcomes are explicit and no required check is unrun.
+
+### Task 49 [TODO] — Measure clean performance against Wine and Proton
+
+**Dependencies:** 48. **Primary files:** `xtask/src/bench.rs`;
+`tests/bench/manifest.txt` and new original workloads; target scripts;
+M9 benchmark metadata/report artifacts.
+
+**Implementation instructions**
+
+1. Retain existing common M8 workload definitions. Add original Windows-only
+   microbenchmarks for posted/sent messages, mixed waits/APCs, async file+IOCP,
+   child startup/inherited pipes, GDI blits and audio/control overhead where
+   meaningful. Independently validate operation counts and data effects before
+   interpreting timings; a no-op API must not win a benchmark.
+2. Use the same guest binaries, dependency/app versions, input files and workload
+   definitions for minwine, the installed Wine reference and recorded Proton
+   build. Record package/full binary hashes and host kernel, compositor, SDL,
+   PipeWire, CPU/power and graphics-driver versions. Do not label the installed
+   Wine build pinned when only its measured hash is recorded.
+3. Warm up, randomize/interleave engines, collect at least 30 valid timed samples
+   per ready microbenchmark after five warmups, and report medians/spread and
+   p95/p99 where sample count supports them. Freeze a noise/regression threshold
+   before comparing results, using repeated baseline runs on the same host.
+4. Measure idle CPU, wakeups, memory/fds/threads, event-to-guest latency, async I/O
+   throughput/cancel latency and child startup. Distinguish internal latency from
+   physical input-to-photon, queued audio from device latency and M9 2D presentation
+   from M10 game frame times. Include energy/idle cost of optional busy paths.
+5. Compare against the pre-M9 baseline for regressions and report Wine/Proton
+   wins/losses honestly. Investigate statistically meaningful regressions or
+   obtain a documented decision; do not change sample filters after seeing results.
+   Store the report locally/durably. Publishing commits/branches is separately
+   authorized, never automatic through this task.
+
+**Validation:** benchmark protocol and malformed-result checks; full ready-workload
+comparison after correctness gates; rerun only noisy/changed workloads with
+preserved initial samples and an explanation.
+
+**Completion items**
+
+- [ ] Comparable clean runs include raw samples, uncertainty and exact environments.
+- [ ] Correctness, baseline regressions and idle/resource costs are assessed.
+- [ ] Every performance claim is bounded by what was measured; no publishing is implied.
+
+### Task 50 [TODO] — Activate M9, close the execution ledger and hand off M10
+
+**Dependencies:** 49. **Primary files:** `xtask/src/conformance.rs` and selector
+tests; `docs/{status,plan,decisions,abi}.md`; this file;
+M9 scope/evidence manifests; `docs/m10-surface-contract.md`.
+
+**Implementation instructions**
+
+1. Audit Tasks 01–49 and every mandatory completion item. Recheck all M9 exit
+   fixtures: SDL-free window/message loop, raw input, XInput, WASAPI tone,
+   XAudio2 through actual FAudio, real overlapped read/IOCP and child process with
+   an inherited pipe. Require two selected non-3D targets at their end states,
+   seven M9 corpus closures, whole-bcrypt accounting and exact scope dispositions.
+2. Only after the audit, raise `IMPLEMENTED` from 8 to 9 and update selector/
+   finished-milestone tests. Run default conformance, explicit corpus/targets and
+   strict generated status checks with M9 active. A passing explicitly selected
+   subset before activation is not proof the default selection works.
+3. Record new closeout D entry with exact implementation/evidence/benchmark
+   revisions, full vs focused CI commands, remaining authorized partials and
+   host/compositor/device requirements. Update status/README/plan consistently;
+   do not imply M10 rendering, global Wayland privileges or all Windows APIs.
+4. Hand M10 the actual opaque surface contract, protocol capability matrix,
+   known compositor limits, required Vulkan/DXVK import work and resource/thread
+   lifetimes. Keep bcryptprimitives/other M11 items separately owned.
+5. Fill each task's execution record and set `[DONE]` only after its evidence
+   audit passes. Leave the work reviewable and uncommitted unless the user has
+   explicitly authorized a commit; commit authority never implies push authority.
+
+**Validation:** newly activated default test selection plus full release evidence
+manifest integrity and documentation consistency. No implementation changes
+after the measured revision may be hidden as documentation-only closeout.
+
+**Completion items**
+
+- [ ] All mandatory M9 behavior, targets, corpus and API dispositions pass audit.
+- [ ] Default M9 activation is tested and only then reported complete.
+- [ ] M10 handoff and durable evidence accurately describe the shipped behavior and remaining limits.
+
+## Appendix A. Wayland capability and acceptance worksheet
+
+Task 43 fills this table per pinned SDL/compositor version, using source/API
+verification and actual runtime evidence. Names below are candidate protocol
+families; Task 02 must verify exact advertised interface/version names. Do not
+confuse experimental/staging status with presence in the pinned SDL release.
+
+| Capability / protocol family | M9 use and acceptance | Missing/limited behavior |
+|---|---|---|
+| wl_compositor / xdg-shell / seat / data-device | Required window/configure/input/text clipboard; visible mapped window, independent input/clipboard peer | Missing required globals fails the GUI capability profile |
+| xdg-decoration / libdecor | Window decoration ownership, resize and nonclient geometry tested | Use pinned SDL's supported decoration path; record exact fallback within Wayland |
+| fractional-scale-v1 + viewporter | Logical/pixel scale, mixed outputs and correct GDI buffer sizing | SDL-supported integer/compositor scaling is explicit; no false fractional-support claim |
+| relative-pointer + pointer-constraints | Raw relative mouse/capture and focus-loss release | Disable/reject unsupported raw/capture modes accurately; never switch to X11 |
+| text-input / input-method integration | Actual Unicode composition and candidate placement via SDL | Record supported IME path and unimplemented IMM/TSF behavior |
+| xdg-activation | Token-mediated activation and focus-request handling | Compositor may deny activation; no forced-focus success claim |
+| cursor-shape / custom cursor | Real cursor effect, size/scale/lifetime checks | Use supported SDL cursor path, report unsupported shapes |
+| idle-inhibit / shortcuts-inhibit | Only explicit API/target request; release on loss/destruction | Policy/absence distinguished from local logical state; no blanket desktop grab |
+| xdg-toplevel-icon / app-id / desktop entry | Correct app identity/icon where available | No automatic global desktop-entry install; launcher icon may differ |
+| primary selection / session management / dialog extensions | Optional extra desktop integration only if present in the pinned stack and needed | Clipboard remains data-device-based; do not promise session restore from current wiki alone |
+| presentation-time / commit-timing / FIFO / tearing-control | Inventory clocks, frame scheduling and permission for M10 | No M9 physical latency/VRR/tearing guarantee |
+| linux-dmabuf / linux-drm-syncobj-v1 | Inventory GPU buffer/import/fence capability for M10 | No M9 hand-written GPU synchronization or direct scanout claim |
+| color-management / color-representation | Inventory formats/output capabilities for M10 | No HDR/ICC/monitor-gamma change from a GDI preview or metadata-only request |
+
+For every row store: compositor build, negotiated interface/version, SDL API and
+pin, minwine operation, host result/error, independent observation, profile,
+evidence path and limitation. The canonical protocol authority is upstream
+wayland-protocols XML, pinned to the revision inspected by the implementing
+agent. The upstream GitLab web tree was access-denied during this planning run;
+no protocol XML audit or minwine runtime support is claimed here. Use the
+[official wayland-protocols repository](https://gitlab.freedesktop.org/wayland/wayland-protocols)
+and [pinned SDL release source](https://github.com/libsdl-org/SDL/tree/release-3.4.20)
+for implementation-time verification.
+
+## Appendix B. Exhaustive current bcrypt.dll export ownership
+
+Source: checked-in `api/reference/exports-x64.tsv`, 64 names at the planning
+snapshot. Shared exports have one owning task and clearly named extensions.
+Task 35 validates this list against the live universe before implementation.
+
+| Owner task | Exact exports |
+|---|---|
+| 35 | BCryptCloseAlgorithmProvider, BCryptEnumAlgorithms, BCryptEnumProviders, BCryptFreeBuffer, BCryptGenRandom, BCryptGetFipsAlgorithmMode, BCryptGetProperty, BCryptOpenAlgorithmProvider, BCryptSetProperty |
+| 36 | BCryptCreateHash, BCryptCreateMultiHash, BCryptDeriveKeyCapi, BCryptDeriveKeyPBKDF2, BCryptDestroyHash, BCryptDuplicateHash, BCryptFinishHash, BCryptHash, BCryptHashData, BCryptKeyDerivation, BCryptProcessMultiOperations |
+| 37 | BCryptDecrypt, BCryptDestroyKey, BCryptDuplicateKey, BCryptEncrypt, BCryptExportKey, BCryptGenerateSymmetricKey, BCryptImportKey |
+| 38 | BCryptDeriveKey, BCryptDestroySecret, BCryptFinalizeKeyPair, BCryptGenerateKeyPair, BCryptImportKeyPair, BCryptSecretAgreement, BCryptSignHash, BCryptVerifySignature |
+| 39 | BCryptAddContextFunction, BCryptAddContextFunctionProvider, BCryptConfigureContext, BCryptConfigureContextFunction, BCryptCreateContext, BCryptDeleteContext, BCryptEnumContextFunctionProviders, BCryptEnumContextFunctions, BCryptEnumContexts, BCryptEnumRegisteredProviders, BCryptQueryContextConfiguration, BCryptQueryContextFunctionConfiguration, BCryptQueryContextFunctionProperty, BCryptQueryProviderRegistration, BCryptRegisterConfigChangeNotify, BCryptRegisterProvider, BCryptRemoveContextFunction, BCryptRemoveContextFunctionProvider, BCryptResolveProviders, BCryptSetAuditingInterface, BCryptSetContextFunctionProperty, BCryptUnregisterConfigChangeNotify, BCryptUnregisterProvider, GetAsymmetricEncryptionInterface, GetCipherInterface, GetHashInterface, GetRngInterface, GetSecretAgreementInterface, GetSignatureInterface |
+
+Task 38 extends Task 37's common Encrypt/Decrypt/ExportKey/DestroyKey dispatch;
+Task 39 audits the combined behavior. Unsupported algorithm/property variants
+are explicit contracts, not permission for success stubs. Any scope exception
+requires an exact recorded decision; this appendix does not grant one.
+
+## Appendix C. Validation command contract and proposed interfaces
+
+Existing commands to reuse, with bounded execution and preserved logs:
+
+```sh
+cargo xtask ci
+cargo xtask guest-dlls
+cargo xtask check-guest-binaries
+cargo xtask check-guest-unsafe
+cargo xtask guest-progs
+cargo xtask conformance --repeat 3 <explicit-case-names>
+cargo xtask api-status --corpus tests/corpus/bin
+cargo xtask api-status --write
+cargo xtask api-status --check
+cargo xtask api-status --strict
+cargo xtask apiset-table --check
+cargo xtask bench --check
+cargo xtask bench --smoke
+cargo xtask bench --engines minwine,wine,proton --samples 30
+```
+
+Before using optional existing switches (especially corpus selection), inspect
+the current command parser through Codegraph; do not assume an older handoff's
+syntax. Focused host tests use `cargo test -p <owning-crate>`. Changes to `pe`
+require the documented 600-second pe_parse campaign; decoder changes need the
+corresponding nt_decode campaign. Full CI includes math-reference acceptance;
+a timeout or `--without-math-reference` run must be labeled accurately.
+
+The following interfaces are **to be implemented**, not current capabilities:
+
+```text
+minwine doctor --json                         Task 02
+cargo xtask m9-host-check                    Task 02
+cargo xtask m9-check --profile <name>        Task 05
+cargo xtask targets [selection/profile]     Tasks 05 and 45, freeze exact grammar before coding
+```
+
+Recommended evidence layout (subpaths are conventions, not preexisting files):
+
+```text
+target/m9/task-NN/
+  commands.jsonl           command, cwd, timing, exit code, log path
+  environment.json         revision/diff hash, kernel, toolchain, libraries, devices
+  results.json             assertions and pass/fail/skipped/manual/not-run distinctions
+  logs/                    bounded command output
+  captures/                scoped pixels/PCM/native observations, with hashes
+  benchmark/               baseline/result raw samples where applicable
+docs/m9-evidence/          compact durable manifests or externally archived artifact references
+```
+
+## Appendix D. Source authority and research limits
+
+Local current documentation, exact text coverage data and Codegraph source
+observations support the starting map. Memory of the prior M8b task-plan format
+was used only to preserve the task/status/execution-record convention; current
+M8 closure and `IMPLEMENTED = 8` were checked live.
+
+External implementation authorities are linked near their use. Research checked
+the kernel release page, SDL release and public threading/Wayland/DPI/audio docs,
+kernel ntsync/futex/mseal docs, Linux syscall manuals, Microsoft message/IOCP/
+cancellation/APC/CNG documentation and FAudio's public project/interface. In
+particular, ordinary user APCs run in the target thread's alertable context:
+[Microsoft APC contract](https://learn.microsoft.com/en-us/windows/win32/sync/asynchronous-procedure-calls).
+
+Moving wiki/main-branch docs may describe features newer than the chosen pin.
+Task 02 and Task 43 must verify pins/headers and runtime negotiation before using
+them. No dependency was downloaded, no host/device capability was exercised,
+no native Windows observation was captured and no runtime test was run to write
+this plan. A cited API/protocol's existence is not evidence of minwine support.
+
+## Appendix E. Required focused guest acceptance fixtures
+
+These names are the proposed stable test identifiers to create in the owning
+tasks. Sources live in `tests/guest-progs/` and cases in
+`tests/conformance/<identifier>/`. They import Windows APIs, never host SDL or
+FAudio directly. Additional error/race cases remain required by each task.
+
+| Identifier | Owner | Minimum observable acceptance |
+|---|---|---|
+| `m9_callback_abi` | 03 | Four register arguments plus stack arguments, full-width return, Win64 register/stack/GS state and nested callback exception behavior |
+| `m9_window` | 04 | Custom class, create/destroy callback order, visible native Wayland mapping, per-thread queue and WM_QUIT exit code |
+| `m9_wait_apc` | 06–07 | Atomic wait-all/abandonment and user APC delivery only on the target thread at alertable points |
+| `m9_timer` | 08 | Manual/auto reset, relative/absolute/rearmed/canceled timers and generation-safe APC completion |
+| `m9_overlapped` | 11 | Forced pending read/write, persistent OVERLAPPED, correct data/IOSB/event ordering, cancellation and independent byte readback |
+| `m9_iocp` | 12 | Real pending file operations, full-width keys/pointers, correct byte/error packets and port/threadpool cleanup |
+| `m9_childpipe` | 14–15 | Child receives exact argv/env/inherited handle, exchanges bytes/EOF through pipe, reports full 32-bit status and is reaped |
+| `m9_registry` | 19 | Another runtime reads persisted data and receives correct supported change notification; invalid rights/sizes are tested |
+| `m9_manifest_com` | 20–21 | Manifest-sensitive startup, activation stack, in-process class factory and apartment/refcount behavior |
+| `m9_messages` | 23 | Reciprocal cross-thread sends, modal/STA pump, queue masks/old input and mixed-handle MsgWait behavior |
+| `m9_gdi_dpi` | 24–25 | Independent checkerboard/pixel capture, paint validation and consistent logical/pixel coordinates under scale changes |
+| `m9_text_input` | 27 | Physical keys and composed UTF-16 text stay separate; real layout/dead-key/IME path works |
+| `m9_rawinput` | 28 | Valid raw packet layout/lifetime, real relative movement and focus-loss capture release |
+| `m9_xinput` | 29 | Correct state/packet/ranges/hotplug plus physically observed vibration |
+| `m9_dinput` | 30 | Original COM device, custom format, buffered events, acquisition/focus and hotplug behavior |
+| `m9_wasapi` | 32 | SDL-free shared-mode tone has independent loopback frequency/channel/amplitude evidence and event-buffer lifecycle checks |
+| `m9_waveout` | 33 | PCM/header state, done callback variants and reset/close return all owned buffers |
+| `m9_xaudio2` | 34 | Actual FAudio voice path, correct callback thread/order, independently captured tone and teardown |
+| `m9_bcrypt_*` | 35–39 | Split provider/hash/cipher/asymmetric/configuration cases, covering all 64 exports and each advertised algorithm/property contract |
+| `m9_console` | 40 | Owned PTY console modes/Unicode/conio/control events plus unchanged redirected-handle semantics |
+| `m9_mui_resources` | 41 | Language/fallback/size contracts and independently valid committed/canceled PE resource updates |
+| `m9_crt_process` | 42 | Spawn/exec/pipe/module aliases preserve Windows arguments, descriptor ownership, wait and errno behavior |
+
+Each fixture's `case.txt` declares oracle/native authority, required profile,
+timeout, expected outputs/effects and since=M9 metadata using the runner's
+implemented grammar. Prefer `oracle = no` for native-observed contracts Wine
+does not match. The actual two or more GUI targets remain separate real programs,
+not these minwine-authored conformance fixtures.
