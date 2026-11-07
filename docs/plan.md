@@ -310,6 +310,14 @@ vanilla Wine, heap and SEH.
 - **Input:** keyboard and mouse messages, raw input, XInput (`xinput1_4`) and DirectInput 8 basics over SDL's gamepad API.
 - **Audio:** `mmdevapi`/WASAPI shared mode over SDL3 audio, XAudio2 through FAudio, `winmm` `waveOut` basics.
 - **What games need around them:** overlapped I/O, I/O completion ports and APCs (`NtQueueApcThread`, alertable waits); the registry (`advapi32`, prefix-backed hives); `CreateProcess` for application child processes (a second minwine process in the same prefix, with handle inheritance and wait); the console object (§4.4); manifests and activation contexts; `shell32`/`shlwapi` known-folder paths; COM basics (`CoInitializeEx`, `CoCreateInstance` for in-process servers, the class factories the audio and input stack needs); `bcrypt.dll` as a whole (D195; python's `BCryptGenRandom` is the first need).
+- **Linux kernel facilities to evaluate as backends:**
+  - `io_uring` (5.1+, with most useful operations from about 5.6) for overlapped I/O and IOCP: one ring can serve reads, writes, accepts and timeouts. Hosts may disable it with `kernel.io_uring_disabled`, so retain an epoll fallback.
+  - `pidfd` (5.3+, with `pidfd_getfd` in 5.6) for process handles, allowing `WaitForSingleObject` on a process handle to poll its pidfd; relevant to M9 `CreateProcess`.
+  - `timerfd` (2.6.25; alarm variants later) as a backend candidate for waitable timers (`NtCreateTimer`).
+  - `inotify` (2.6.13) or `fanotify` (2.6.37) for `ReadDirectoryChangesW`.
+  - `copy_file_range` (4.5), reflink ioctls (`FICLONE`, 4.5), and `SEEK_DATA`/`SEEK_HOLE` for `CopyFileEx` and sparse-file support.
+  - `membarrier` (4.3) and `rseq` (4.18) as candidates for per-CPU runtime structures and, if needed, fast reader paths in the sync engine.
+  - `mseal` (6.10) and `MFD_NOEXEC_SEAL` (6.3) to explore sealing runtime mappings and the shared guest page against guest unmap or reprotection.
 - **Exit:** a set of SDL-free Win32 test programs (window plus message loop, raw input, XInput, WASAPI tone, XAudio2 through FAudio, overlapped file read with an IOCP, child process with an inherited pipe) match Windows-documented behaviour; at least two target-set programs that need no 3D graphics run to their scripted end state.
 
 ### M10: Graphics (8 to 12 weeks)
