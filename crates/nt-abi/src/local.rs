@@ -7,11 +7,14 @@
 use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr};
 use nt_types::{Class, Handle, NtStatus, RawCall, Sysno};
 
+use crate::platform::{Callback, Request};
 use crate::{out_ptr, read_ansi_string, read_unicode_string};
 
 /// A decoded local request.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LocalRequest {
+    Platform(Request),
+    Callback(Callback),
     /// `NtAllocateVirtualMemory(ProcessHandle, *BaseAddress, ZeroBits,
     /// *RegionSize, AllocationType, Protect)`. `base` and `size` are the
     /// values read from the in/out pointers.
@@ -60,28 +63,57 @@ pub enum LocalRequest {
     /// `search_flags` are the `LOAD_LIBRARY_SEARCH_*` flags when `DllPath`
     /// carries them (its low bit set); a search path string is ignored.
     /// `characteristics` is `*DllCharacteristics`, 0 when NULL.
-    LoadDll { search_flags: Option<u32>, characteristics: u32, name: Vec<u16>, handle_out: GuestPtr<u64> },
+    LoadDll {
+        search_flags: Option<u32>,
+        characteristics: u32,
+        name: Vec<u16>,
+        handle_out: GuestPtr<u64>,
+    },
     /// `LdrUnloadDll(DllHandle)`.
-    UnloadDll { base: u64 },
+    UnloadDll {
+        base: u64,
+    },
     /// `LdrShutdownProcess()`.
     ShutdownProcess,
     /// `LdrAddRefDll(Flags, DllHandle)`.
-    AddRefDll { flags: u32, base: u64 },
+    AddRefDll {
+        flags: u32,
+        base: u64,
+    },
     /// `LdrDisableThreadCalloutsForDll(DllHandle)`.
-    DisableThreadCallouts { base: u64 },
+    DisableThreadCallouts {
+        base: u64,
+    },
     /// The runtime's private call from a fail-closed import thunk (D54).
-    FailClosedThunk { id: u32 },
+    FailClosedThunk {
+        id: u32,
+    },
     /// `NtQuerySystemTime(*SystemTime)`.
-    QuerySystemTime { time_out: GuestPtr<u64> },
+    QuerySystemTime {
+        time_out: GuestPtr<u64>,
+    },
     /// `NtQueryPerformanceCounter(*Counter, *Frequency)`.
-    QueryPerformanceCounter { counter_out: GuestPtr<u64>, frequency_out: Option<GuestPtr<u64>> },
+    QueryPerformanceCounter {
+        counter_out: GuestPtr<u64>,
+        frequency_out: Option<GuestPtr<u64>>,
+    },
     /// `NtFlushInstructionCache(ProcessHandle, BaseAddress, Length)`.
-    FlushInstructionCache { process: Handle },
+    FlushInstructionCache {
+        process: Handle,
+    },
     /// `LdrGetDllHandle(DllPath, DllCharacteristics, DllName, *DllHandle)`.
-    GetDllHandle { name: Vec<u16>, handle_out: GuestPtr<u64> },
+    GetDllHandle {
+        name: Vec<u16>,
+        handle_out: GuestPtr<u64>,
+    },
     /// `LdrGetProcedureAddress(DllHandle, ProcedureName, ProcedureNumber,
     /// *ProcedureAddress)`. `name` is `None` for a lookup by ordinal.
-    GetProcedureAddress { module: u64, name: Option<Vec<u8>>, ordinal: u32, address_out: GuestPtr<u64> },
+    GetProcedureAddress {
+        module: u64,
+        name: Option<Vec<u8>>,
+        ordinal: u32,
+        address_out: GuestPtr<u64>,
+    },
     /// `NtCreateThreadEx(ThreadHandle, DesiredAccess, ObjectAttributes,
     /// ProcessHandle, StartRoutine, Argument, CreateFlags, ZeroBits,
     /// StackSize, MaximumStackSize, AttributeList)` (D71). `attributes` are
@@ -89,19 +121,33 @@ pub enum LocalRequest {
     /// TEB outputs are the only attributes taken.
     CreateThread(CreateThread),
     /// `NtDelayExecution(Alertable, DelayInterval)`: the `LARGE_INTEGER`.
-    Delay { interval: i64 },
+    Delay {
+        interval: i64,
+    },
     /// `NtYieldExecution()`.
     Yield,
     /// `NtWaitForAlertByThreadId(Address, Timeout)`.
-    WaitForAlert { address: u64, timeout: Option<i64> },
+    WaitForAlert {
+        address: u64,
+        timeout: Option<i64>,
+    },
     /// `NtAlertThreadByThreadId(ThreadId)`.
-    AlertThread { thread_id: u64 },
+    AlertThread {
+        thread_id: u64,
+    },
     /// `LdrShutdownThread()`.
     ShutdownThread,
     /// `LdrLockLoaderLock(Flags, Disposition, Cookie)`.
-    LockLoaderLock { flags: u32, disposition: Option<GuestPtr<u32>>, cookie: GuestPtr<u64> },
+    LockLoaderLock {
+        flags: u32,
+        disposition: Option<GuestPtr<u32>>,
+        cookie: GuestPtr<u64>,
+    },
     /// `LdrUnlockLoaderLock(Flags, Cookie)`.
-    UnlockLoaderLock { flags: u32, cookie: u64 },
+    UnlockLoaderLock {
+        flags: u32,
+        cookie: u64,
+    },
     /// `NtMapViewOfSection(SectionHandle, ProcessHandle, *BaseAddress,
     /// ZeroBits, CommitSize, *SectionOffset, *ViewSize, InheritDisposition,
     /// AllocationType, Win32Protect)` (D170). `base`, `offset` and `size`
@@ -109,7 +155,10 @@ pub enum LocalRequest {
     /// `SectionOffset` is NULL). `CommitSize` is checked against the computed view.
     MapViewOfSection(MapView),
     /// `NtUnmapViewOfSection(ProcessHandle, BaseAddress)`.
-    UnmapViewOfSection { process: Handle, base: u64 },
+    UnmapViewOfSection {
+        process: Handle,
+        base: u64,
+    },
     /// `NtFlushVirtualMemory(ProcessHandle, *BaseAddress, *RegionSize,
     /// IoStatusBlock)`.
     FlushVirtualMemory {
@@ -206,6 +255,8 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory) -> Result<LocalRequest, NtS
     let nr = crate::shape(call, Class::Local)?;
     let a = &call.args;
     match nr {
+        Sysno::MinwinePlatformRequest => crate::platform::decode(mem, a).map(LocalRequest::Platform),
+        Sysno::MinwineCallback => crate::platform::decode_callback(mem, a).map(LocalRequest::Callback),
         Sysno::NtAllocateVirtualMemory => {
             let (base_ptr, base) = in_out(mem, a[1])?;
             let (size_ptr, size) = in_out(mem, a[3])?;

@@ -93,3 +93,79 @@ mod tests {
         assert!(parts.iter().all(|p| p.parse::<u32>().is_ok()), "{v}");
     }
 }
+
+static OWNER_TAKEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Process-main-thread SDL ownership. Never Send/Sync: native objects and
+/// event pumping remain on the thread that created this token.
+#[derive(Debug)]
+pub struct Owner {
+    tid: u32,
+    video: bool,
+    _thread: std::marker::PhantomData<std::rc::Rc<()>>,
+}
+
+impl Owner {
+    /// Establish ownership without initializing SDL or contacting a display.
+    pub fn new() -> Result<Self, String> {
+        let tid = crate::thread::gettid();
+        if tid != std::process::id() {
+            return Err("SDL owner must be the original process main thread".into());
+        }
+        if OWNER_TAKEN
+            .compare_exchange(false, true, std::sync::atomic::Ordering::AcqRel, std::sync::atomic::Ordering::Acquire)
+            .is_err()
+        {
+            return Err("SDL main-thread owner already exists".into());
+        }
+        Ok(Self { tid, video: false, _thread: std::marker::PhantomData })
+    }
+
+    pub fn initialize_video(&mut self) -> Result<String, String> {
+        if self.video {
+            // SAFETY: this token initialized video on the current thread.
+            return Ok(c_string(unsafe { SDL_GetCurrentVideoDriver() }));
+        }
+        // SAFETY: only the process-main owner initializes SDL for this run.
+        unsafe { sdl3_sys::main::SDL_SetMainReady() };
+        // SAFETY: static valid C strings, consumed synchronously by SDL.
+        if !unsafe { SDL_SetHint(SDL_HINT_VIDEO_DRIVER, c"wayland".as_ptr()) } {
+            return Err(last_error());
+        }
+        // SAFETY: process-main thread, no pointer arguments; video is on demand.
+        if !unsafe { SDL_InitSubSystem(SDL_INIT_VIDEO) } {
+            return Err(last_error());
+        }
+        self.video = true;
+        // SAFETY: video was initialized and this is its owner thread.
+        let driver = c_string(unsafe { SDL_GetCurrentVideoDriver() });
+        if driver != "wayland" {
+            self.shutdown();
+            return Err(format!("required Wayland SDL driver, got {driver}"));
+        }
+        Ok(driver)
+    }
+
+    pub fn pump(&mut self) {
+        debug_assert_eq!(self.tid, crate::thread::gettid());
+        if self.video {
+            // SAFETY: this non-Send token owns initialized video on main.
+            unsafe { sdl3_sys::events::SDL_PumpEvents() };
+        }
+    }
+
+    pub fn shutdown(&mut self) {
+        if self.video {
+            // SAFETY: quit exactly the subsystem this owner initialized.
+            unsafe { SDL_QuitSubSystem(SDL_INIT_VIDEO) };
+            self.video = false;
+        }
+    }
+}
+
+impl Drop for Owner {
+    fn drop(&mut self) {
+        self.shutdown();
+        OWNER_TAKEN.store(false, std::sync::atomic::Ordering::Release);
+    }
+}

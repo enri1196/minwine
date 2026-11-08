@@ -30,7 +30,7 @@ use nt_types::file::access;
 use nt_types::layout::{PAGE_SIZE, peb};
 use nt_types::{Class, Handle, NtStatus, RawCall, Sysno};
 use pe::{Image, Symbol};
-use sys::entry::GuestReturn;
+use sys::entry::{GuestReturn, IntegerReturn, Win64CallFrame};
 use sys::gate::GateResult;
 
 use crate::client::{Client, SCRATCH_SIZE};
@@ -40,9 +40,9 @@ use crate::threads::{self, LoaderLock, ProcessEnd, ThreadTable};
 use crate::vm::{Host, MemType, Protect, Vm};
 use crate::{RunError, local};
 
-/// How the runtime calls guest code: `extern "win64" fn(a1, a2, a3) -> u32`.
+/// Explicit Win64 scalar call frame; full integer/pointer return.
 pub trait GuestCaller: Send + Sync {
-    fn call(&self, entry: u64, args: [u64; 3]) -> Result<GuestReturn, RunError>;
+    fn call(&self, entry: u64, frame: &Win64CallFrame) -> Result<GuestReturn, RunError>;
 }
 
 /// The caller before the process can run guest code: refuses.
@@ -50,7 +50,7 @@ pub trait GuestCaller: Send + Sync {
 struct NoGuest;
 
 impl GuestCaller for NoGuest {
-    fn call(&self, entry: u64, _: [u64; 3]) -> Result<GuestReturn, RunError> {
+    fn call(&self, entry: u64, _: &Win64CallFrame) -> Result<GuestReturn, RunError> {
         Err(RunError::Host { what: "calling guest code", err: format!("no guest thread to call {entry:#x} on") })
     }
 }
@@ -65,12 +65,12 @@ pub struct SysCaller {
 }
 
 impl GuestCaller for SysCaller {
-    fn call(&self, entry: u64, args: [u64; 3]) -> Result<GuestReturn, RunError> {
+    fn call(&self, entry: u64, frame: &Win64CallFrame) -> Result<GuestReturn, RunError> {
         if sys::gate::in_gate_call() {
-            sys::gate::call_nested(entry, args)
+            sys::gate::call_nested_frame(entry, frame)
                 .map_err(|e| RunError::Host { what: "calling guest code from a gate call", err: e.to_string() })
         } else {
-            sys::entry::enter_guest(entry, self.stack_top, args)
+            sys::entry::enter_frame(entry, self.stack_top, frame)
                 .map_err(|e| RunError::Host { what: "entering the guest", err: e.to_string() })
         }
     }
@@ -118,6 +118,7 @@ pub struct Runtime<H: Host> {
     pub(crate) default_stack: AtomicU64,
     /// The `KUSER_SHARED_DATA` clock, kept as long as the process runs.
     clock: Mutex<Option<Clock>>,
+    pub(crate) platform: OnceLock<platform::service::Client>,
 }
 
 impl<H: Host> std::fmt::Debug for Runtime<H> {
@@ -201,6 +202,7 @@ impl<H: Host> Runtime<H> {
             exception_dispatcher: AtomicU64::new(0),
             default_stack: AtomicU64::new(0),
             clock: Mutex::new(None),
+            platform: OnceLock::new(),
         }
     }
 
@@ -232,6 +234,7 @@ impl<H: Host> Runtime<H> {
         if std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).is_err() {
             let code = sys::terminal::select(sys::terminal::Kind::Panic, NtStatus::INTERNAL_ERROR.to_raw());
             self.end.set(Ok(code));
+            self.stop_platform();
         }
     }
 
@@ -283,11 +286,19 @@ impl<H: Host> Runtime<H> {
     pub(crate) fn process_exit(&self, code: u32) {
         let c = self.finish(code);
         self.end.set(Ok(c));
+        self.stop_platform();
     }
 
     /// The process could not be run.
     pub(crate) fn process_failed(&self, e: RunError) {
         self.end.set(Err(e));
+        self.stop_platform();
+    }
+
+    fn stop_platform(&self) {
+        if let Some(client) = self.platform.get() {
+            client.stop();
+        }
     }
 
     fn lock_vm(&self) -> MutexGuard<'_, Vm<H>> {
@@ -315,12 +326,12 @@ impl<H: Host> Runtime<H> {
         *lock(&self.caller) = caller;
     }
 
-    fn call_guest(&self, entry: u64, args: [u64; 3]) -> Result<GuestReturn, RunError> {
+    pub(crate) fn call_guest(&self, entry: u64, frame: &Win64CallFrame) -> Result<GuestReturn, RunError> {
         let caller = match threads::current() {
             Some(c) => c.caller.clone(),
             None => lock(&self.caller).clone(),
         };
-        caller.call(entry, args)
+        caller.call(entry, frame)
     }
 
     /// Run `f` with a broker client whose scratch region is a fresh
@@ -516,8 +527,8 @@ impl<H: Host> Runtime<H> {
     }
 
     pub(crate) fn call_step(&self, entry: u64, args: [u64; 3]) -> Result<u32, InitError> {
-        match self.call_guest(entry, args).map_err(InitError::Host)? {
-            GuestReturn::Returned(v) => Ok(v),
+        match self.call_guest(entry, &args.into()).map_err(InitError::Host)? {
+            GuestReturn::Returned(v) => Ok(IntegerReturn(v).u32()),
             GuestReturn::Exited(code) => Err(InitError::Exit(code)),
             GuestReturn::ThreadExited(code) => Err(InitError::ThreadExit(code)),
         }
@@ -590,6 +601,8 @@ impl<H: Host> Runtime<H> {
         };
         let mem = &*self.mem;
         match req {
+            LocalRequest::Platform(request) => self.platform_request(request),
+            LocalRequest::Callback(request) => self.callback_request(request),
             LocalRequest::LoadDll { search_flags, characteristics, name, handle_out } => {
                 self.load_dll(search_flags, characteristics, &name, handle_out)
             }
@@ -933,7 +946,7 @@ impl<H: Host> Runtime<H> {
 /// Run `f`, a wait that holds no runtime lock, with the calling thread
 /// counted as parked: if the process exits meanwhile, the thread parks as
 /// it leaves the gate (D75).
-fn blocked<R>(f: impl FnOnce() -> R) -> R {
+pub(crate) fn blocked<R>(f: impl FnOnce() -> R) -> R {
     let cur = threads::current();
     if let Some(c) = &cur {
         c.info.park.set_in_broker(true);

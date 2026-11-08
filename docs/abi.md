@@ -133,6 +133,8 @@ D54, D65) is not exported by our ntdll; it may be `Local` or `Broker`.
 | 78 | NtMapViewOfSection | Local | 10 |
 | 79 | NtUnmapViewOfSection | Local | 2 |
 | 80 | NtFlushVirtualMemory | Local | 4 |
+| 81 | MinwinePlatformRequest | Local | 4 |
+| 82 | MinwineCallback | Local | 5 |
 
 `MinwineFailClosedThunk(id)` is what a fail-closed thunk calls: the runtime
 logs the function's name and terminates the process with
@@ -821,3 +823,59 @@ operation names and record/callback mutation remain unverified; no broader
 private ABI is claimed. Ex's pointer-context ABI and RtlFindMessage/RtlLoadString
 remain unverified and have new observation calls. NT insert-local truncation
 and the126 public FormatMessageW width controls now have passing regressions.
+
+## M9 original-main service and callback bridge (D230–D232)
+
+Private Local calls appended after 80 (never ntdll exports):
+
+| nr | private call | argc |
+|---:|---|---:|
+| 81 | MinwinePlatformRequest(envelope, byte_length, completion, capacity) | 4 |
+| 82 | MinwineCallback(entry, module_base, frame, byte_length, result_u64_out) | 5 |
+
+All wire integers are little-endian. Platform envelopes are exactly 32 bytes
+plus 0–4096 owned payload bytes: u32 version=1, operation (1 identity, 2
+initialize Wayland video), payload byte count, timeout milliseconds (1–30000),
+u64 service generation, u64 caller correlation ID. Generation zero discovers
+the current generation for identity only. Operation 2 requires empty payload.
+Unknown versions/operations fail visibly. No address in a request is retained.
+
+Completion capacity is 64–4160 bytes and must fit the result payload (identity
+echoes its owned payload; video returns ASCII `wayland`). Completion header:
+u32 version=1/status=0/payload length/reserved=0 at offsets 0/4/8/12; u64
+service generation/monotonic command sequence/correlation ID at 16/24/32;
+u32 SDL-owner Linux TID and calling Windows TID at 40/44; u64 pump count at
+48; u32 calling Linux worker TID at 56 and reserved=0 at 60. Payload starts at
+64. Errors return NTSTATUS and no completion is valid. Native SDL errors are
+logged and return NOT_SUPPORTED; shutdown returns PROCESS_IS_TERMINATING,
+queue saturation INSUFFICIENT_RESOURCES, stale generation INVALID_PARAMETER,
+and an expired waiter TIMEOUT. Timeout/drop revokes the waiter, not a running
+owned native operation. There are at most 64 pending commands per service.
+
+Callback frame bytes: u32 version=1/count (0–16)/FP slot bitmask/reserved=0,
+then exactly count u64 argument slots. Mask bits outside count are invalid.
+First four integer slots go to RCX/RDX/R8/R9; FP-marked positions also go to
+positional XMM0–3 (f32/f64 raw bits, duplicated for varargs). Slots 4–15 go
+above the 32-byte shadow space. Pre-call RSP is 16-byte aligned; callee sees
+RSP+8 aligned. Aggregates, hidden result pointers and COM `this` are explicitly
+marshaled guest pointers. RAX is copied to result_u64_out without truncation;
+only declared BOOL/DWORD/NTSTATUS consumers narrow. FP/vector/aggregate return
+adapters are outside this integer/pointer bridge. Normal RAX and exit-kind
+metadata occupy separate host words; gate NTSTATUS/exit encoding is unchanged.
+
+A registration binds a loaded PE entry/module to the attached Windows thread's
+current context and a unique registration ID. It pins that PE for process
+lifetime (D232 refinement); detach revokes delivery, and thread/process teardown
+revokes every context. Invoke on any other host thread fails. All invocations
+use the thread's existing guest stack and nested-entry limits, never a native
+SDL stack or a SysV guest pointer cast. SDL native callbacks may enqueue owned
+work only. Task 07 adds APC alertable delivery; Tasks 04/21/34 own window/COM/
+audio semantics. Task 03 adds no public Windows exports or API status changes.
+
+The original-main loop sleeps without SDL before a video request; it owns video
+initialization, pumps and native teardown. Guest initial TID/TEB/TLS and MWST v1
+terminal framing stay unchanged. Shutdown stops admission and wakes waiters,
+revokes callback contexts and parks workers (D95, no join of blocked native I/O),
+destroys native objects on original main, then releases services. Queue locks
+never overlap native work, guest calls, waits or detach. No NT/VM/module-table
+lock is held across a round trip. Existing D73 loader serialization remains.

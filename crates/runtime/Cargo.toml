@@ -15,6 +15,7 @@ nt-abi.workspace = true
 nt-types.workspace = true
 pe.workspace = true
 sys.workspace = true
+platform.workspace = true
 
 [lints]
 workspace = true

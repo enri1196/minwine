@@ -41,11 +41,13 @@ use nt_types::layout::{GUEST_END, GUEST_START};
 use sys::entry::GuestReturn;
 use threads::{Current, ThreadInfo};
 
+pub mod callbacks;
 pub mod client;
 pub mod clock;
 pub mod dispatch;
 pub mod local;
 pub mod modules;
+mod platform;
 pub mod process;
 mod spawn;
 pub mod threads;
@@ -317,6 +319,10 @@ const MAIN_HOST_STACK: usize = 8 << 20;
 /// (D76), and an unhandled one ends the process with its code (D79).
 fn run_prepared(rt: Arc<Runtime<LinuxHost>>, startup: Startup) -> Result<u32, RunError> {
     sys::park::install_handler().map_err(host_err("the park signal"))?;
+    let backend =
+        ::platform::service::SdlBackend::new().map_err(|err| RunError::Host { what: "SDL main-thread owner", err })?;
+    let (mut owner, client) = ::platform::service::Owner::new(backend);
+    let _ = rt.platform.set(client);
     let r = rt.clone();
     std::thread::Builder::new()
         .name("guest-main".into())
@@ -331,6 +337,10 @@ fn run_prepared(rt: Arc<Runtime<LinuxHost>>, startup: Startup) -> Result<u32, Ru
             })
         })
         .map_err(host_err("starting the guest main thread"))?;
+    owner.run(|| {
+        rt.threads.detach_callbacks();
+        rt.threads.park_others(0);
+    });
     rt.wait_for_end()
 }
 
@@ -434,7 +444,7 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
     match thread_start {
         // The Windows rule (D75): the main thread starts like any other.
         Some(start) => match enter(start, [p.entry, p.peb, 0])? {
-            GuestReturn::Returned(code) => Ok(match rt.exit_thread_from_host(code) {
+            GuestReturn::Returned(code) => Ok(match rt.exit_thread_from_host(sys::entry::IntegerReturn(code).u32()) {
                 Some(code) => Ended::Process(code),
                 None => Ended::Thread,
             }),
@@ -444,7 +454,9 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
         // point ends the process as ExitProcess does, the DLLs detached
         // first (NtTerminateProcess skips that).
         None => match enter(p.entry, [p.peb, 0, 0])? {
-            GuestReturn::Returned(code) => Ok(Ended::Process(rt.end_process()?.unwrap_or(code))),
+            GuestReturn::Returned(code) => {
+                Ok(Ended::Process(rt.end_process()?.unwrap_or(sys::entry::IntegerReturn(code).u32())))
+            }
             r => Ok(Ended::of(r).expect("not Returned")),
         },
     }

@@ -200,6 +200,7 @@ dependencies = [
  "nt-layer",
  "nt-types",
  "pe",
+ "platform",
  "sys",
 ]
 

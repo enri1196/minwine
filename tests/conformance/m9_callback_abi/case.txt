@@ -1,0 +1,6 @@
+# D230-D232: private ABI self-check, no Wine or Windows counterpart for gate calls.
+# Profile: no-display. Microsoft x64 ABI defines the compiler-generated callbacks.
+exe = m9_callback_abi.exe
+since = M9
+oracle = no
+timeout-seconds = 15

@@ -12,7 +12,7 @@
 //!   `run_guest` waits for it.
 
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -31,6 +31,7 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 pub struct ThreadInfo {
     pub tid: u32,
     pub teb: u64,
+    pub(crate) callbacks_attached: AtomicBool,
     /// The host thread id, once the thread runs (0 before).
     host_tid: AtomicU32,
     pub park: Arc<ParkState>,
@@ -43,6 +44,7 @@ impl ThreadInfo {
         Arc::new(ThreadInfo {
             tid,
             teb,
+            callbacks_attached: AtomicBool::new(true),
             host_tid: AtomicU32::new(0),
             park: Arc::new(ParkState::default()),
             alert: AtomicU32::new(0),
@@ -95,7 +97,20 @@ impl ThreadTable {
     }
 
     pub fn remove(&self, tid: u32) {
-        lock(&self.threads).retain(|t| t.tid != tid);
+        lock(&self.threads).retain(|t| {
+            if t.tid == tid {
+                t.callbacks_attached.store(false, Ordering::Release);
+                false
+            } else {
+                true
+            }
+        });
+    }
+
+    pub fn detach_callbacks(&self) {
+        for t in lock(&self.threads).iter() {
+            t.callbacks_attached.store(false, Ordering::Release);
+        }
     }
 
     pub fn get(&self, tid: u32) -> Option<Arc<ThreadInfo>> {
@@ -156,7 +171,11 @@ pub struct CurrentGuard(std::marker::PhantomData<*const ()>);
 
 impl Drop for CurrentGuard {
     fn drop(&mut self) {
-        CURRENT.with(|c| *c.borrow_mut() = None);
+        CURRENT.with(|c| {
+            if let Some(current) = c.borrow_mut().take() {
+                current.info.callbacks_attached.store(false, Ordering::Release);
+            }
+        });
     }
 }
 

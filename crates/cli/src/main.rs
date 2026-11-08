@@ -157,6 +157,8 @@ fn run(o: RunOpts) -> ExitCode {
     if o.keep {
         eprintln!("minwine: --keep is deprecated; prefixes always persist");
     }
+    // This original host main thread owns the platform pump; runtime runs
+    // every guest entry (including initial DLL/TLS calls) on registered workers.
     let r = runtime::run(cfg);
     match r {
         // The entry point returned or the guest exited: that is the exit

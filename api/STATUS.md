@@ -171,3 +171,5 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | 78 | NtMapViewOfSection | Local | 10 |
 | 79 | NtUnmapViewOfSection | Local | 2 |
 | 80 | NtFlushVirtualMemory | Local | 4 |
+| 81 | MinwinePlatformRequest | Local | 4 |
+| 82 | MinwineCallback | Local | 5 |

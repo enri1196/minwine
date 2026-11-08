@@ -13,3 +13,5 @@
 pub mod capability;
 pub mod host;
 pub mod report;
+
+pub mod service;

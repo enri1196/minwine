@@ -210,7 +210,7 @@ impl<H: Host> Runtime<H> {
             GuestReturn::Exited(code) => Ended::Process(code),
             // RtlUserThreadStart never returns; if it did, end the thread
             // as RtlExitUserThread would.
-            GuestReturn::Returned(code) => match self.exit_thread(code) {
+            GuestReturn::Returned(code) => match self.exit_thread(sys::entry::IntegerReturn(code).u32()) {
                 GateResult::Exit(code) => Ended::Process(code),
                 _ => Ended::Thread,
             },

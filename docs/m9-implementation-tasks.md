@@ -464,7 +464,7 @@ Execution record update (2026-11-07, user direction: SDL must not be a feature)
 - CI: `.github/workflows/ci.yml` `host` and `guest` jobs now install the SDL packages and run `cargo xtask sdl-build` (D228). Validated in a clean `ubuntu:24.04` container (podman): the SDL build passes, and the host job's `cargo xtask ci` runs as a non-root user; the result is recorded below.
 - Remaining for Task 02: FAudio build (Task 34 consumes it) and a clean rebuild from the pinned archives. Task 02 stays `[PROGRESS]`.
 
-### Task 03 [TODO] — Implement the SDL main-thread loop and a complete Win64 callback bridge
+### Task 03 [DONE] — Implement the SDL main-thread loop and a complete Win64 callback bridge
 
 **Dependencies:** 02. **Primary files:** `crates/cli/src/main.rs`;
 `crates/runtime/src/{lib,dispatch,threads,spawn}.rs`; `crates/sys/src/{entry,gate}.rs`;
@@ -501,9 +501,41 @@ late SDL initialization from a second guest thread; timeout and shutdown races.
 
 **Completion items**
 
-- [ ] SDL pump ownership and callback thread identity are instrumented and tested.
-- [ ] All relevant Win64 widths, registers and stack cases pass independent guest fixtures.
-- [ ] Console-only startup, exit and full-status reporting remain correct.
+- [x] SDL pump ownership and callback thread identity are instrumented and tested.
+- [x] All relevant Win64 widths, registers and stack cases pass independent guest fixtures.
+- [x] Console-only startup, exit and full-status reporting remain correct.
+
+Execution record
+Owner / agent / session: Codex gpt-6.1-sol / Task 03, 2026-11-08.
+Claimed UTC: 2026-11-08 08:06:00 UTC.
+Starting branch, HEAD and worktree changes: master, bc929c84fdd78e3e451c1734ae6ea8587619a33a; clean before claim. Branch and HEAD unchanged; all changes uncommitted.
+Dependency evidence checked: Task 02 [DONE], D225–D229; pinned SDL 3.4.20 installed in target/deps/sdl3-3.4.20.
+Decision entries and scope-ledger rows: D230–D232 and their implementation refinements; existing private platform-request-family and guest-callback-frame rows (owner 03), no new Windows exports or status promotions.
+Changed files / exported APIs: crates/cli/src/main.rs; runtime Cargo.toml and lib/dispatch/threads/spawn plus new callbacks/platform modules; sys entry/gate/sdl; platform lib plus new service; nt-types lib/syscall plus private wire constants; nt-abi lib/local plus private decoder/tests; guest-common lib/platform helper; host/guest fixtures, docs/abi.md, decisions, this record, docs/m9-evidence/task03.json; workspace and fuzz lockfiles. The initial guest already ran on a worker at the starting revision: its TID/TEB/GS/DLL/TLS startup is preserved, while original main now owns the sleeping service/pump loop. ntdll exports are unchanged. api/STATUS.md was regenerated only because instruction 2 appended calls 81–82 and the common definition of done requires generated freshness: exactly two gateway rows changed; no api/status.txt, api/scope.txt or reference edits.
+Commands, exit codes and log paths:
+- `timeout 120s cargo fmt --all -- --check`: exit 0; `target/m9/task-03/logs/fmt-final.log`.
+- `timeout 600s cargo clippy --workspace --all-targets -- -D warnings`: exit 0; `target/m9/task-03/logs/clippy-final.log`.
+- `timeout 1200s cargo test --workspace`: exit 0; `target/m9/task-03/logs/workspace-tests-final3.log`.
+- `timeout 600s cargo xtask guest-dlls --release`: exit 0; `target/m9/task-03/logs/guest-dlls.log`.
+- `timeout 600s cargo xtask guest-progs`: exit 0; `target/m9/task-03/logs/guest-progs-final.log`.
+- `timeout 1200s cargo xtask conformance`: exit 0; `target/m9/task-03/logs/conformance.log`.
+- `timeout 120s cargo xtask check-lints`: exit 0; `target/m9/task-03/logs/check-lints.log`.
+- `timeout 120s cargo xtask check-guest-unsafe`: exit 0; `target/m9/task-03/logs/check-guest-unsafe.log`.
+- `timeout 120s cargo xtask check-platform-deps`: exit 0; `target/m9/task-03/logs/check-platform-deps.log`.
+- `timeout 1200s cargo xtask ci --without-math-reference`: exit 0; `target/m9/task-03/logs/ci-nonmath-final2.log`.
+- `timeout 120s cargo xtask check-guest-binaries`: exit 0; `target/m9/task-03/logs/check-guest-binaries.log`.
+- `timeout 300s cargo xtask conformance --repeat 100 m9_callback_abi`: exit 0; `target/m9/task-03/logs/callback-conformance-sentinel.log`.
+- `timeout 120s python3 tests/m9/task03_bridge.py --video`: exit 0; `target/m9/task-03/logs/bridge-status-sentinel.log`.
+- `timeout 120s cargo xtask conformance m9_platform_video`: exit 0; `target/m9/task-03/logs/platform-video-sentinel.log`.
+- `timeout 660s bash -c cd fuzz && cargo fuzz run --debug-assertions nt_decode -- -max_total_time=600`: exit 0; `target/m9/task-03/logs/decoder-fuzz.log`.
+- `timeout 120s cargo xtask api-status --write`: exit 0; `target/m9/task-03/logs/api-status-write.log`.
+- Initial workspace run exited 101 on the old "81 is unknown" lookup assertion; extended the boundary with explicit new-call checks, retaining every retired-number assertion. Initial non-math CI exited 1 on generated STATUS.md freshness; regeneration above resolved it. Original logs and corrected runs remain in target/m9/task-03/commands.jsonl and the durable manifest.
+- Default M0–M8 guest conformance: 145 passed, two M9 cases skipped by unchanged IMPLEMENTED=8. Explicit M9 ABI: 100 repeats passed after the final sentinel strengthening. SDL init/pump/owner and caller Linux TIDs, calling Windows TID, generation/sequence and pump counts are instrumented by completions; PE fixtures check owner/worker separation, GS/TEB, four GPR/twelve stack slots, full RAX (including former tag bits), narrow widths, positional FP slots, full XMM6–15/RSI/RDI/MXCSR control and nested SEH. The status harness checks full MWST process/thread/unhandled-exception outcomes 0xC1234500/0xC1234501/0xE0420042 without a display and real late Wayland initialization on a second guest worker.
+- Service tests cover queue/payload bounds, stale generation, dropped and timed-out waiters, timeout/stop during native work, and 100 simultaneous quit/pending-command races with detach before native destruction. Registration tests cover wrong thread, detach, process-lifetime module retention and registration racing unload. Decoder fuzz: 88,219,853 runs in 601 reported seconds, no failure. Math-reference feature suite deliberately not run.
+Windows / compositor / hardware evidence and exact versions: no native Windows capture available or claimed; private calls have no Windows counterpart. Authority is Microsoft x64 ABI (D230) and independent compiler-generated PE fixtures. Actual Wayland init/pump passed in the existing COSMIC Wayland session; installed cosmic-comp package 1:1.11.0-1.1 (running binary revision not independently queried), Linux 7.3.1-1-cachyos x86-64, rustc/cargo 1.97.0, linked SDL 3.4.20. No visible-window, input, audio or physical-device claim (later tasks).
+Benchmark baseline and result, if applicable: no performance optimization or claim; no benchmark run. Console loop uses a condvar and initializes no SDL subsystem until requested.
+Remaining limitations / external blockers / follow-up owners: no Task 03 blocker. Explicit 0–16 scalar argument slots with integer/pointer return; FP/vector/aggregate return adapters require their consumer. Registrations pin PE code until process exit; detach revokes invocation, and future unloadable registrations need tested retirement. D79 prevents unwinding Rust/host frames. Task 04 owns window/class/message behavior; 07 APC alertability; 21/34 COM/audio adaptation. Original-main teardown logically detaches/parks blocked workers under D95 and never joins indefinitely blocked native I/O. User explicitly permits rg/direct reads here, superseding section 3.6. No branch/commit/push/credential or workflow action.
+Finished UTC and final revision or working-tree diff hash: 2026-11-08 08:33:08 UTC; still master at bc929c84fdd78e3e451c1734ae6ea8587619a33a. Implementation state SHA-256 `0b4ecf803d9e218833aeeff7e2dfdff2e62bddc2cb2d66728059ada8df375063` (sorted non-doc changed paths plus contents, exact algorithm/path list in durable manifest). Full final tracked diff and changed-file hashes are in target/m9/task-03/final-state.json; no commit was made. Durable compact evidence, command exit codes, environments and raw-log SHA-256 values: docs/m9-evidence/task03.json; raw logs/environment/commands remain under target/m9/task-03/.
 
 ### Task 04 [TODO] — Deliver the first real window, window class and message-loop slice
 

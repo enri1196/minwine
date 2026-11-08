@@ -189,6 +189,9 @@ syscalls! {
     78 NtMapViewOfSection           Local   10;
     79 NtUnmapViewOfSection         Local   2;
     80 NtFlushVirtualMemory         Local   4;
+    // M9 private owned service and registered callback bridges (D230–D232).
+    81 MinwinePlatformRequest       Local   4;
+    82 MinwineCallback              Local   5;
 }
 
 impl Sysno {
@@ -251,7 +254,12 @@ mod tests {
         assert_eq!(Sysno::NtCreateSection.desc().class, Class::Broker);
         assert_eq!(Sysno::NtMapViewOfSection.desc().argc, 10);
         assert_eq!(Sysno::NtFlushVirtualMemory.desc().class, Class::Local);
-        assert_eq!(Sysno::from_raw(81), None);
+        // D231: append-only private bridge entries, not retired slots.
+        assert_eq!(Sysno::from_raw(81), Some(Sysno::MinwinePlatformRequest));
+        assert_eq!(Sysno::from_raw(82), Some(Sysno::MinwineCallback));
+        assert_eq!(Sysno::MinwinePlatformRequest.desc().argc, 4);
+        assert_eq!(Sysno::MinwineCallback.desc().argc, 5);
+        assert_eq!(Sysno::from_raw(83), None);
     }
 
     #[test]

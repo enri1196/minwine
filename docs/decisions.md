@@ -10709,3 +10709,116 @@ Recorded 2026-11-08, with the user's direction to finish Task 02.
 
 Rules out: a probe that only creates an object and then claims the operation
 works, and treating an absent `openat2` as a Task 02 failure.
+
+## D230. Explicit Win64 callback frames and untagged RAX (M9 Task 03)
+
+Recorded 2026-11-08 before implementation. The bridge accepts an owned,
+explicit frame of 0–16 eight-byte argument slots (four register slots, up to
+12 declared stack slots). Scalar FP arguments in positions 0–3 also populate
+XMM0–3; vararg duplication uses the same bits in general registers. Larger
+aggregates use caller-owned guest storage and an explicit pointer, including
+hidden result/this arguments for COM. Vectorcall and FP/aggregate return
+adaptation belong to the consumer that needs them; this bridge returns integer
+or pointer RAX. Invalid argument counts fail rather than truncating.
+
+Normal RAX is an untagged u64. A separate SysV return word carries Returned,
+process-exit or thread-exit kind. Only explicitly narrow consumers (DLL BOOL,
+thread DWORD, NTSTATUS) truncate to u32. The existing gate status encoding
+remains 32-bit plus private exit tags; tags never share a callback value.
+Nested calls retain the existing guest-stack switch, host-stack reserve,
+MAX_NESTING, gate preservation of RSI/RDI/XMM6–15, GS and guest SEH path.
+Exceptions cannot unwind Rust frames; nested terminal outcomes propagate.
+
+Authority: [Microsoft x64 ABI](https://learn.microsoft.com/en-us/cpp/build/x64-calling-convention)
+and the pinned SDL 3.4.20 headers. No Wine implementation is used.
+
+## D231. Original-main platform owner and bounded private commands (M9 Task 03)
+
+Recorded 2026-11-08 before implementation. Live inspection corrects the task's
+starting assumption: run_prepared already creates a registered guest-main
+worker. Preserve that setup, main guest TID, TEB/GS, DLL/TLS and full terminal
+status. Replace the original host main's ProcessEnd wait with a platform owner
+loop. Console startup sleeps on a condvar with no SDL initialization. Requests,
+terminal completion and shutdown wake it. Once video is active, bounded waits
+pump SDL on that same original thread. No guest code runs there.
+
+A safe platform service owns a bounded command queue. Requests and completions
+carry monotonic IDs plus a service generation, bounded owned bytes and explicit
+errors. A dropped/timed-out waiter owns no memory retained by SDL. Only sys
+calls SDL and owns its non-Send owner token. Video explicitly selects Wayland;
+no dummy/X11 fallback. Test backends are injected and labeled mocks.
+
+Append private Local call numbers after the existing table, never export a new
+Windows API. The version-1 envelope has exact lengths, checked arithmetic and
+bounded payload. Task 03 supplies initialization/identity operations, not window,
+message, input or audio semantics. Guest common provides the private gate helper;
+ntdll does not export private names. ABI details live in docs/abi.md.
+
+## D232. Callback registration, lock order and shutdown (M9 Task 03)
+
+Recorded 2026-11-08 before implementation. Callback contexts bind an entry,
+module lease, Windows thread identity and registration generation. Invoke only
+on the attached registered guest thread through its GuestCaller. Detach rejects
+future calls; active invocations retain their module. A native SDL/audio callback
+may enqueue owned work only. APC scheduling/alertability is Task 07; window
+owner queues Task 04; audio worker creation and COM adapters Tasks 21/34.
+
+Queue/registration mutexes protect only state transitions: release them before
+SDL, guest calls or waiting. Never hold NT, VM, module-table or service locks
+across a platform round trip. Existing reentrant loader serialization for DLL
+notifications is preserved (D73); consumers register callbacks outside it.
+Shutdown: Running -> Stopping (reject new work, cancel queued completions and
+wake all waiters) -> WorkersDetached (invalidate callback admission, park guest
+workers using existing D72/D95 semantics) -> ObjectsDestroyed (SDL owner quits
+its subsystems) -> Stopped (release service). Blocked native I/O workers remain
+parked/logically detached until one-run process exit as in D95; never join an
+indefinitely blocked guest. Native quit events are input for later window policy,
+not implicit ExitProcess. Test canceled waiters, stale generations, saturation,
+timeout and simultaneous pending work/process termination.
+
+### D232 implementation refinement: registration module lifetime
+
+Before callback registration implementation: Task 03 registrations pin their
+containing loaded PE module for the process lifetime using the existing loader
+pin operation. Context detach immediately revokes invocation; it does not unpin
+code that may still be referenced by queued callbacks. This is an explicit
+conservative lifetime contract for the private bridge, not a change to public
+FreeLibrary or an implementation of COM unload accounting. Tasks 04/07/34 must
+retain that contract or introduce separately tested reference retirement before
+allowing unloadable registrations. Register only an entry within the named
+loaded image; unmapped/JIT callbacks need a later explicit owned-code lease.
+
+### D230 validation refinements
+
+The pre-existing lookup test's first unknown number moves from 81 to 83,
+with positive assertions for both appended calls and unchanged retired-slot
+checks. This follows append-only numbering, not a Windows behavior change.
+The existing D79 host exception boundary remains: handled nested SEH resumes
+inside the callback; an unhandled callback exception ends the process with its
+full code. Neither Rust unwinding nor guest longjmp crosses a host frame.
+
+### D231 generated report update required by the appended private calls
+
+The first non-math CI run passed tests and strict API validation, then failed
+STATUS.md freshness because its generated gateway table ends at 80. Task 03
+instruction 2 appends 81–82; the common definition of done requires regenerated
+reports as needed. Therefore regenerate api/STATUS.md with api-status --write.
+Only its two private gateway rows may change: no API implementation status,
+scope, reference data or export is promoted or hand-edited.
+
+### D232 registration versus unload
+
+Registration must serialize its loaded-range check and pin with the existing
+reentrant loader lock, then take the module-table lock (loader -> modules).
+Release both before invocation or platform waits. Otherwise a registration
+could pin between release()'s unload plan and finish_unload()'s unmap. This is
+part of the code-lifetime contract, not permission to hold the loader lock
+across ordinary callbacks.
+
+### D231 decoder-validation lockfile
+
+The decoder fuzz workspace has its own lockfile. Running its required campaign
+materializes the already selected D227 sys dependencies there (SDL3, rustix,
+io-uring and their transitive dependencies); it introduces no new provider or
+version choice. Retain the generated fuzz/Cargo.lock so the tested decoder
+build is reproducible with --locked as well.

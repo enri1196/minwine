@@ -4,31 +4,10 @@ use std::fmt;
 
 use crate::mm;
 
-// `minwine_call_entry(entry, stack_top, a1, a2, a3, rearm) -> u64`, SysV ABI.
-//
-// Saves the host stack pointer in R12 (callee-saved under both ABIs) and in
-// the thread's entry-frame slot, switches to the guest stack, leaves 32
-// bytes of shadow space with RSP 16-byte aligned before the `call` (Win64),
-// passes a1, a2 and a3 in RCX, RDX and R8 and calls `entry`. The guest's
-// EAX comes back zero-extended. Every SysV callee-saved register (RBX,
-// RBP, R12 to R15) is saved here: a guest that returns preserves them
-// (Win64's set includes SysV's), but one that leaves through the exit
-// path below abandons its frames without restoring anything.
-//
-// `minwine_exit_to_entry(result)` (SysV, from the gate on the host gate
-// stack) abandons the guest frames: it restores RSP from the entry-frame
-// slot and returns from `minwine_call_entry` with `result | 1 << 32` (the
-// gate sets bit 33 for a thread exit). No Rust frame lies between the
-// two, so nothing is skipped but guest code.
-//
-// The slot holds the previous value while a call is in progress, so calls
-// nest (M4 calls DllMain from inside a gate call).
-//
-// The gate's host-stack slot (`minwine_gate_stack`, `crate::gate`) is saved
-// in the frame too and restored on both ways out. With `rearm` set (R9),
-// the slot is pointed just below this frame for the duration of the call,
-// so the guest code may call the gate again: the nested gate call runs on
-// the rest of the host gate stack (D52).
+// SysV bridge returns two independent words: full RAX and an exit kind in
+// RDX. The entry-frame slot and gate stack nest as before (D230).
+// Frame layout is asserted below. All stack arguments are copied below the
+// live guest frame; shadow space and the pre-call RSP remain 16-byte aligned.
 core::arch::global_asm!(
     ".section .tbss,\"awT\",@nobits",
     ".p2align 3",
@@ -66,28 +45,52 @@ core::arch::global_asm!(
     "push qword ptr fs:[r10]",
     "mov qword ptr fs:[rax], rsp",
     "mov r12, rsp",
-    "test r9, r9",
+    "test rcx, rcx",
     "jz 3f",
     "lea r11, [rsp - 64]",
     "and r11, -16",
     "mov qword ptr fs:[r10], r11",
     "3:",
     "mov rax, rdi",
-    "xchg rcx, rdx",
+    "mov r10, rdx",
     "mov rsp, rsi",
-    "sub rsp, 32",
+    "mov r11, [r10 + 160]",
+    "cmp r11, 4",
+    "ja 4f",
+    "mov r11, 4",
+    "4:",
+    "shl r11, 3",
+    "sub rsp, r11",
+    "and rsp, -16",
+    "mov rcx, 4",
+    "5:",
+    "cmp rcx, [r10 + 160]",
+    "jae 6f",
+    "mov rdx, [r10 + rcx*8]",
+    "mov [rsp + rcx*8], rdx",
+    "inc rcx",
+    "jmp 5b",
+    "6:",
+    "movq xmm0, [r10 + 128]",
+    "movq xmm1, [r10 + 136]",
+    "movq xmm2, [r10 + 144]",
+    "movq xmm3, [r10 + 152]",
+    "mov rcx, [r10]",
+    "mov rdx, [r10 + 8]",
+    "mov r8, [r10 + 16]",
+    "mov r9, [r10 + 24]",
     "call rax",
-    "mov eax, eax",
+    "xor edx, edx",
     "mov rsp, r12",
     ".globl minwine_entry_epilogue",
     ".hidden minwine_entry_epilogue",
     "minwine_entry_epilogue:",
     "mov rcx, qword ptr [rip + minwine_gate_stack@GOTTPOFF]",
-    "pop rdx",
-    "mov qword ptr fs:[rcx], rdx",
+    "pop r10",
+    "mov qword ptr fs:[rcx], r10",
     "mov rcx, qword ptr [rip + minwine_entry_frame@GOTTPOFF]",
-    "pop rdx",
-    "mov qword ptr fs:[rcx], rdx",
+    "pop r10",
+    "mov qword ptr fs:[rcx], r10",
     "pop r15",
     "pop r14",
     "pop r13",
@@ -108,8 +111,10 @@ core::arch::global_asm!(
     "test rax, rax",
     "jz 2f",
     "mov rsp, rax",
-    "mov rax, rdi",
-    "bts rax, 32",
+    "mov rdx, rdi",
+    "shr rdx, 32",
+    "and edx, 3",
+    "mov eax, edi",
     "cld",
     "jmp minwine_entry_epilogue",
     "2:",
@@ -118,14 +123,91 @@ core::arch::global_asm!(
 );
 
 unsafe extern "sysv64" {
-    fn minwine_call_entry(entry: u64, stack_top: u64, a1: u64, a2: u64, a3: u64, rearm: u64) -> u64;
+    fn minwine_call_entry(entry: u64, stack_top: u64, frame: &Win64CallFrame, rearm: u64) -> RawReturn;
+}
+
+/// Bounded scalar Win64 arguments. Aggregate/hidden result arguments are
+/// explicit guest pointers; COM `this` occupies an ordinary argument slot.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub struct Win64CallFrame {
+    slots: [u64; 16],
+    fp: [u64; 4],
+    count: u64,
+}
+
+impl Win64CallFrame {
+    pub fn new(args: &[u64]) -> Result<Self, EntryError> {
+        if args.len() > 16 {
+            return Err(EntryError::TooManyArguments(args.len()));
+        }
+        let mut frame = Self { slots: [0; 16], fp: [0; 4], count: args.len() as u64 };
+        frame.slots[..args.len()].copy_from_slice(args);
+        Ok(frame)
+    }
+
+    /// FP bits use the positional XMM lane and duplicated GPR/stack slot,
+    /// which also supports Win64 varargs. The consumer declares f32/f64 bits.
+    pub fn with_float(mut self, position: usize, bits: u64) -> Result<Self, EntryError> {
+        if position >= self.count as usize {
+            return Err(EntryError::BadArgument(position));
+        }
+        self.slots[position] = bits;
+        if position < 4 {
+            self.fp[position] = bits;
+        }
+        Ok(self)
+    }
+
+    pub fn arguments(&self) -> &[u64] {
+        &self.slots[..self.count as usize]
+    }
+
+    fn stack_bytes(&self) -> u64 {
+        (self.count.max(4) * 8 + 15) & !15
+    }
+}
+
+impl From<[u64; 3]> for Win64CallFrame {
+    fn from(args: [u64; 3]) -> Self {
+        let mut slots = [0; 16];
+        slots[..3].copy_from_slice(&args);
+        Self { slots, fp: [0; 4], count: 3 }
+    }
+}
+
+const _: () = {
+    assert!(core::mem::offset_of!(Win64CallFrame, fp) == 128);
+    assert!(core::mem::offset_of!(Win64CallFrame, count) == 160);
+};
+
+#[derive(Clone, Copy)]
+#[repr(C)]
+struct RawReturn {
+    value: u64,
+    kind: u64,
+}
+
+/// Typed integer result conversions, only at a declared narrow ABI boundary.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct IntegerReturn(pub u64);
+impl IntegerReturn {
+    pub fn u32(self) -> u32 {
+        self.0 as u32
+    }
+    pub fn i32(self) -> i32 {
+        self.0 as i32
+    }
+    pub fn pointer(self) -> u64 {
+        self.0
+    }
 }
 
 /// How a call into guest code ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GuestReturn {
-    /// The guest function returned this value (EAX).
-    Returned(u32),
+    /// The guest function returned this full-width RAX value.
+    Returned(u64),
     /// The process exits with this code: `NtTerminateProcess`, or a panic
     /// in the gate (plan §4.2). The guest frames were abandoned.
     Exited(u32),
@@ -135,11 +217,11 @@ pub enum GuestReturn {
 }
 
 impl GuestReturn {
-    fn from_raw(v: u64) -> GuestReturn {
-        match v >> 32 & 3 {
-            0 => GuestReturn::Returned(v as u32),
-            1 => GuestReturn::Exited(v as u32),
-            _ => GuestReturn::ThreadExited(v as u32),
+    fn from_raw(v: RawReturn) -> GuestReturn {
+        match v.kind {
+            0 => GuestReturn::Returned(v.value),
+            1 => GuestReturn::Exited(v.value as u32),
+            _ => GuestReturn::ThreadExited(v.value as u32),
         }
     }
 }
@@ -154,7 +236,7 @@ fn in_guest<R>(f: impl FnOnce() -> R) -> R {
     r
 }
 
-/// Call guest code at `entry` as `extern "win64" fn(a1, a2, a3) -> u32`,
+/// Call guest code at `entry` with the declared Win64 scalar frame,
 /// on the stack whose top is `stack_top`.
 ///
 /// # Safety
@@ -173,13 +255,11 @@ fn in_guest<R>(f: impl FnOnce() -> R) -> R {
 ///
 /// Clauses 1 and 2 can be checked, and [`enter_guest`] checks the address
 /// ranges. Clause 3 cannot be: a guest that breaks it can corrupt this
-/// process. Plan §2 (principle 1) accepts that. Everything in the guest
-/// process is compatibility code, and the security boundary is the kernel
-/// and the broker.
-pub unsafe fn call_entry(entry: u64, stack_top: u64, args: [u64; 3]) -> GuestReturn {
+/// process. Plan §2 (principle 1) accepts that. This runtime is not a sandbox (D89).
+pub unsafe fn call_entry(entry: u64, stack_top: u64, frame: &Win64CallFrame) -> GuestReturn {
     // SAFETY: the caller upholds the contract above, which is exactly what
     // `minwine_call_entry` needs.
-    let v = in_guest(|| unsafe { minwine_call_entry(entry, stack_top, args[0], args[1], args[2], 0) });
+    let v = in_guest(|| unsafe { minwine_call_entry(entry, stack_top, frame, 0) });
     GuestReturn::from_raw(v)
 }
 
@@ -191,9 +271,9 @@ pub unsafe fn call_entry(entry: u64, stack_top: u64, args: [u64; 3]) -> GuestRet
 ///
 /// As for [`call_entry`], and the caller runs on the host gate stack with
 /// enough of it left below the current frame for the nested gate calls.
-pub(crate) unsafe fn call_entry_rearmed(entry: u64, stack_top: u64, args: [u64; 3]) -> GuestReturn {
+pub(crate) unsafe fn call_entry_rearmed(entry: u64, stack_top: u64, frame: &Win64CallFrame) -> GuestReturn {
     // SAFETY: the caller upholds the contract above.
-    let v = in_guest(|| unsafe { minwine_call_entry(entry, stack_top, args[0], args[1], args[2], 1) });
+    let v = in_guest(|| unsafe { minwine_call_entry(entry, stack_top, frame, 1) });
     GuestReturn::from_raw(v)
 }
 
@@ -206,11 +286,15 @@ pub enum EntryError {
     EntryOutsideGuest(u64),
     /// `stack_top` is unaligned or not inside the guest range.
     BadStack(u64),
+    TooManyArguments(usize),
+    BadArgument(usize),
 }
 
 impl fmt::Display for EntryError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            EntryError::TooManyArguments(n) => write!(f, "Win64 frame has {n} arguments; maximum is 16"),
+            EntryError::BadArgument(n) => write!(f, "Win64 argument {n} is not declared"),
             EntryError::NoGuestRange => f.write_str("no guest address range has been claimed"),
             EntryError::EntryOutsideGuest(a) => write!(f, "entry point {a:#x} is outside the guest range"),
             EntryError::BadStack(a) => write!(f, "guest stack top {a:#x} is unaligned or outside the guest range"),
@@ -234,6 +318,15 @@ pub(crate) fn check_entry(entry: u64, stack_top: u64) -> Result<(), EntryError> 
     Ok(())
 }
 
+pub(crate) fn check_frame(entry: u64, stack_top: u64, frame: &Win64CallFrame) -> Result<(), EntryError> {
+    check_entry(entry, stack_top)?;
+    let (start, _) = mm::guest_range().ok_or(EntryError::NoGuestRange)?;
+    if stack_top < start + frame.stack_bytes() + 8 {
+        return Err(EntryError::BadStack(stack_top));
+    }
+    Ok(())
+}
+
 /// Check the address clauses of [`call_entry`]'s contract, then call it.
 ///
 /// A guest page that is unmapped or has the wrong protection faults inside
@@ -242,12 +335,17 @@ pub(crate) fn check_entry(entry: u64, stack_top: u64) -> Result<(), EntryError> 
 /// guest execution away from host memory. The ABI clause remains a trust
 /// assumption (see [`call_entry`]).
 pub fn enter_guest(entry: u64, stack_top: u64, args: [u64; 3]) -> Result<GuestReturn, EntryError> {
-    check_entry(entry, stack_top)?;
+    enter_frame(entry, stack_top, &args.into())
+}
+
+/// Enter guest code with an explicit scalar Win64 call frame.
+pub fn enter_frame(entry: u64, stack_top: u64, frame: &Win64CallFrame) -> Result<GuestReturn, EntryError> {
+    check_frame(entry, stack_top, frame)?;
     // SAFETY: `entry` and `stack_top` lie in the claimed guest range, where
     // no Rust object lives, and the stack is 16-byte aligned (clauses 1 and
     // 2, as far as they can be checked; a bad mapping faults in the guest).
     // Clause 3 is the documented trust assumption of plan §2.
-    Ok(unsafe { call_entry(entry, stack_top, args) })
+    Ok(unsafe { call_entry(entry, stack_top, frame) })
 }
 
 #[cfg(test)]
@@ -260,7 +358,8 @@ pub(crate) mod tests {
     pub(crate) extern "sysv64" fn call_entry_raw(entry: u64, stack_top: u64) -> u64 {
         // SAFETY: the calling test maps `entry` and the stack in the guest
         // range and installs a gate for the guest's call.
-        unsafe { minwine_call_entry(entry, stack_top, 0, 0, 0, 0) }
+        let r = unsafe { minwine_call_entry(entry, stack_top, &[0; 3].into(), 0) };
+        r.value | r.kind << 32
     }
 
     /// Map `code` executable at `at` and a 64 KiB stack after it, run it on
@@ -268,7 +367,7 @@ pub(crate) mod tests {
     /// result.
     fn run(at: u64, code: &[u8], gs: u64, arg: u64) -> u32 {
         match run_with(at, code, gs, arg) {
-            GuestReturn::Returned(v) => v,
+            GuestReturn::Returned(v) => v as u32,
             other => panic!("{other:?}"),
         }
     }
@@ -290,6 +389,46 @@ pub(crate) mod tests {
         unmap(at, 0x1000).unwrap();
         unmap(stack, 0x1_0000).unwrap();
         r
+    }
+
+    #[test]
+    fn explicit_frame_four_and_stack_slots_keep_full_width() {
+        crate::mm::tests::claim();
+        let _alt = crate::signals::install_fault_handlers().unwrap();
+        let (at, stack) = (0x2100_0090_0000, 0x2100_0091_0000);
+        map_fixed_noreplace(at, 0x1000, Prot::RW).unwrap();
+        // Return argument 4, 5 and 16; also FP lanes 0 and 3 (MOVQ).
+        let fixtures: &[(&[u8], usize)] = &[
+            (&[0x4c, 0x89, 0xc8, 0xc3], 3),
+            (&[0x48, 0x8b, 0x44, 0x24, 0x28, 0xc3], 4),
+            (&[0x48, 0x8b, 0x84, 0x24, 0x80, 0, 0, 0, 0xc3], 15),
+            (&[0x66, 0x48, 0x0f, 0x7e, 0xc0, 0xc3], 0),
+            (&[0x66, 0x48, 0x0f, 0x7e, 0xd8, 0xc3], 3),
+        ];
+        for (i, (code, _)) in fixtures.iter().enumerate() {
+            crate::guest_copy::GuestAccess::new().unwrap().write(at + i as u64 * 32, code).unwrap();
+        }
+        protect(at, 0x1000, Prot::RX).unwrap();
+        map_fixed_noreplace(stack, 0x1_0000, Prot::RW).unwrap();
+        std::thread::spawn(move || {
+            for bits in [u64::MAX, 0x8000_0003_0000_0000, 0x1234_5678_9abc_def0] {
+                for (i, (_, position)) in fixtures.iter().enumerate() {
+                    let mut args = [0; 16];
+                    args[*position] = bits;
+                    let frame = Win64CallFrame::new(&args).unwrap().with_float(*position, bits).unwrap();
+                    assert_eq!(
+                        enter_frame(at + i as u64 * 32, stack + 0x1_0000, &frame),
+                        Ok(GuestReturn::Returned(bits))
+                    );
+                }
+            }
+        })
+        .join()
+        .unwrap();
+        unmap(at, 0x1000).unwrap();
+        unmap(stack, 0x1_0000).unwrap();
+        assert!(matches!(Win64CallFrame::new(&[0; 17]), Err(EntryError::TooManyArguments(17))));
+        assert!(matches!(Win64CallFrame::new(&[]).unwrap().with_float(0, 0), Err(EntryError::BadArgument(0))));
     }
 
     #[test]

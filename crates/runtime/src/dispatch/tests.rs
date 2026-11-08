@@ -196,12 +196,13 @@ struct Calls {
 struct Mock(Arc<Calls>);
 
 impl GuestCaller for Mock {
-    fn call(&self, entry: u64, args: [u64; 3]) -> Result<GuestReturn, RunError> {
+    fn call(&self, entry: u64, frame: &Win64CallFrame) -> Result<GuestReturn, RunError> {
+        let args: [u64; 3] = frame.arguments().try_into().unwrap();
         self.0.log.lock().unwrap().push((entry, args));
         if *self.0.exit_on.lock().unwrap() == Some(args[1]) {
             return Ok(GuestReturn::Exited(0x42));
         }
-        Ok(GuestReturn::Returned(*self.0.answer.lock().unwrap()))
+        Ok(GuestReturn::Returned(*self.0.answer.lock().unwrap() as u64))
     }
 }
 
@@ -439,3 +440,79 @@ fn create_thread_checks_its_arguments() {
 }
 
 mod sections;
+
+#[test]
+fn registered_callbacks_enforce_thread_detach_and_module_lifetime() {
+    let t = T::new("callback-context");
+    let calls = t.mock();
+    let out = t.page + 0x400;
+    assert_eq!(t.status(RawCall::new(Sysno::LdrLoadDll, &[0, 0, t.unicode("fixdll.dll"), out])), NtStatus::SUCCESS);
+    let base = t.mem.read_u64(out).unwrap();
+    let entry = lock(&t.rt.modules).get("fixdll.dll").unwrap().entry.unwrap();
+    assert!(t.rt.register_callback(base, entry).is_err(), "unattached host thread");
+    let info = ThreadInfo::new(1, 0);
+    t.rt.threads.add(info.clone());
+    let current = threads::enter(Current {
+        gw: t.rt.main_gateway(),
+        ctx: t.rt.main_ctx(),
+        caller: Arc::new(Mock(calls.clone())),
+        info,
+    });
+    assert!(t.rt.register_callback(base + 1, entry).is_err());
+    assert!(t.rt.register_callback(base, base - 1).is_err());
+    let callback = Arc::new(t.rt.register_callback(base, entry).unwrap());
+    let args: Win64CallFrame = [0, 1, 0].into();
+    assert_eq!(callback.invoke(&args).unwrap(), GuestReturn::Returned(1));
+    let other = callback.clone();
+    assert!(std::thread::spawn(move || other.invoke(&[0, 1, 0].into())).join().unwrap().is_err(), "wrong host thread");
+    let before = calls.log.lock().unwrap().len();
+    assert_eq!(t.status(RawCall::new(Sysno::LdrUnloadDll, &[base])), NtStatus::SUCCESS);
+    assert_eq!(calls.log.lock().unwrap().len(), before, "process-lifetime callback pin keeps code mapped");
+    callback.detach();
+    assert!(callback.invoke(&args).is_err());
+    let next = t.rt.register_callback(base, entry).unwrap();
+    assert_ne!(callback.id(), next.id());
+    t.rt.threads.detach_callbacks();
+    assert!(next.invoke(&args).is_err());
+    assert!(t.rt.register_callback(base, entry).is_err());
+    drop(current);
+    assert!(next.invoke(&args).is_err());
+}
+
+#[test]
+fn callback_registration_waits_for_an_unload_to_finish() {
+    let t = T::new("callback-unload-race");
+    let calls = t.mock();
+    let out = t.page + 0x400;
+    assert_eq!(t.status(RawCall::new(Sysno::LdrLoadDll, &[0, 0, t.unicode("fixdll.dll"), out])), NtStatus::SUCCESS);
+    let base = t.mem.read_u64(out).unwrap();
+    let entry = lock(&t.rt.modules).get("fixdll.dll").unwrap().entry.unwrap();
+    let _current = threads::enter(Current {
+        gw: t.rt.main_gateway(),
+        ctx: t.rt.main_ctx(),
+        caller: Arc::new(Mock(calls.clone())),
+        info: ThreadInfo::new(1, 0),
+    });
+    let loader = t.rt.loader.guard(1);
+    std::thread::scope(|scope| {
+        let (started_tx, started_rx) = std::sync::mpsc::channel();
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        let rt = &t.rt;
+        scope.spawn(move || {
+            let _attached = threads::enter(Current {
+                gw: rt.main_gateway(),
+                ctx: CallCtx { pid: 1, tid: 2 },
+                caller: Arc::new(Mock(calls)),
+                info: ThreadInfo::new(2, 0),
+            });
+            started_tx.send(()).unwrap();
+            let result = rt.register_callback(base, entry).map(|_| ());
+            done_tx.send(result).unwrap();
+        });
+        started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert!(done_rx.try_recv().is_err(), "registration must wait for the loader");
+        assert_eq!(t.status(RawCall::new(Sysno::LdrUnloadDll, &[base])), NtStatus::SUCCESS);
+        drop(loader);
+        assert_eq!(done_rx.recv_timeout(Duration::from_secs(2)).unwrap(), Err(NtStatus::INVALID_PARAMETER));
+    });
+}

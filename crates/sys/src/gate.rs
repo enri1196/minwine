@@ -28,7 +28,7 @@ use std::marker::PhantomData;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 
-use crate::entry::{EntryError, GuestReturn};
+use crate::entry::{EntryError, GuestReturn, Win64CallFrame};
 use crate::mm::HostStack;
 
 /// `STATUS_INTERNAL_ERROR`: a gate call on a thread without a gate, or a
@@ -206,6 +206,11 @@ pub fn in_gate_call() -> bool {
 /// the process, this returns [`GuestReturn::Exited`] and the dispatcher must
 /// pass the exit on.
 pub fn call_nested(entry: u64, args: [u64; 3]) -> Result<GuestReturn, NestError> {
+    call_nested_frame(entry, &args.into())
+}
+
+/// Call an explicit Win64 frame on this registered thread's guest stack.
+pub fn call_nested_frame(entry: u64, frame: &Win64CallFrame) -> Result<GuestReturn, NestError> {
     let guest_rsp = GUEST_RSP.with(Cell::get);
     if guest_rsp == 0 {
         return Err(NestError::NotInGateCall);
@@ -220,14 +225,14 @@ pub fn call_nested(entry: u64, args: [u64; 3]) -> Result<GuestReturn, NestError>
     // Everything at or above the guest RSP is live (the stub's frame and
     // its RawCall); Win64 has no red zone, so the space below is free.
     let stack_top = guest_rsp & !15;
-    crate::entry::check_entry(entry, stack_top).map_err(NestError::Entry)?;
+    crate::entry::check_frame(entry, stack_top, frame).map_err(NestError::Entry)?;
     DEPTH.with(|d| d.set(depth + 1));
     // SAFETY: `entry` and `stack_top` lie in the claimed guest range, the
     // stack is 16-byte aligned and below every live guest frame (clauses 1
     // and 2 of `call_entry`, as far as they can be checked; clause 3 is the
     // documented trust assumption). We run on the host gate stack inside a
     // gate call, with `NESTED_STACK_RESERVE` bytes left below this frame.
-    let r = unsafe { crate::entry::call_entry_rearmed(entry, stack_top, args) };
+    let r = unsafe { crate::entry::call_entry_rearmed(entry, stack_top, frame) };
     DEPTH.with(|d| d.set(depth));
     Ok(r)
 }
@@ -393,7 +398,7 @@ mod tests {
 
     #[test]
     fn a_thread_without_a_gate_gets_internal_error() {
-        assert_eq!(run(0x2200_0030_0000, 0, None), GuestReturn::Returned(STATUS_INTERNAL_ERROR));
+        assert_eq!(run(0x2200_0030_0000, 0, None), GuestReturn::Returned(STATUS_INTERNAL_ERROR as u64));
     }
 
     const NEST_OUTER: u64 = 0x2200_0040_0000;
@@ -405,7 +410,7 @@ mod tests {
     fn nesting(call: u64) -> GateResult {
         match call {
             1 | 3 => match call_nested(NEST_INNER, [call + 1, 0, 0]).unwrap() {
-                GuestReturn::Returned(v) => GateResult::Return(v + 100),
+                GuestReturn::Returned(v) => GateResult::Return(crate::entry::IntegerReturn(v + 100).u32()),
                 GuestReturn::Exited(code) => GateResult::Exit(code),
                 GuestReturn::ThreadExited(code) => GateResult::ExitThread(code),
             },
