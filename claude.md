@@ -69,7 +69,7 @@ Read these before a non-trivial task:
    - host side: only in `crates/sys` (D92 needs no lint exception), every
      block with `// SAFETY:` and one unsafe op per block;
    - guest DLLs: only in `ptr.rs` / `imports.rs` (and `rt.rs` /
-     `intrinsics.rs` in guest-common). `#[unsafe(no_mangle)]` is allowed
+     `intrinsics.rs` in `guest-dlls/guest-common`). `#[unsafe(no_mangle)]` is allowed
      anywhere.
 5. **Fail visibly.** An unknown syscall returns `STATUS_NOT_IMPLEMENTED`. A
    missing static import gets a logging thunk. `GetProcAddress` returns
@@ -224,6 +224,10 @@ cargo run -p cli -- doctor [--json] [--probe-display] [--probe-audio]   # host c
 cargo xtask fetch-tools                # download and hash-verify the pinned CMake, SDL3 and FAudio (docs/dependencies.md)
 cargo xtask m9-host-check [--probe-display] [--probe-audio]   # doctor JSON into target/m9/task-02/
 cargo xtask check-platform-deps        # platform reaches no runtime, NT or guest crate
+cargo xtask check-lints                # only sys may omit the forbid(unsafe_code) lint
+cargo xtask check-nt-layer-deps        # nt-layer's dependency closure must not reach loader, pe or goblin
+cargo xtask sdl-build                  # build the pinned SDL3 3.4.20 (docs/dependencies.md §5)
+cargo xtask faudio-build               # build the pinned FAudio against that SDL3
 cargo xtask decisions [--check|--index] # validate docs/decisions/ and regenerate its index ("Decisions")
 ```
 
@@ -231,7 +235,7 @@ cargo xtask decisions [--check|--index] # validate docs/decisions/ and regenerat
 
 - **rustc exports every `#[no_mangle]` item of every crate in a cdylib.**
   Runtime symbols that must not be exported (`memcpy`, personality, entry
-  point) live in `global_asm!` in `guest-common/src/intrinsics.rs` (D11).
+  point) live in `global_asm!` in `guest-dlls/guest-common/src/intrinsics.rs` (D11).
   `check-guest-binaries` fails if a DLL's exports differ from its
   `exports.def`.
 - **Forwarders** are `Name = dll.Func` lines in `exports.def`. guest-build

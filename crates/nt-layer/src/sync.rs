@@ -25,10 +25,10 @@
 //!   once with [`SyncError::Cancelled`], and so do its later ones.
 //! - **Timeouts** are relative (monotonic clock) or absolute system time.
 //!
-//! [`SyncBackend`] is the object model as a trait. The engine implements
-//! it, and the differential test drives the engine and `/dev/ntsync`
-//! through it with the same random operations; an ntsync backend for real
-//! use could be added behind it later (D69).
+//! [`SyncBackend`] is the object model as a trait. The engine is its one
+//! implementation. The operations and error values follow ntsync's
+//! interface (`<linux/ntsync.h>`); no kernel device is opened, at run time
+//! or in tests (D69, D239).
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -92,7 +92,7 @@ pub struct MutexState {
     pub abandoned: bool,
 }
 
-/// The ntsync object model.
+/// The sync object model, following ntsync's interface (`<linux/ntsync.h>`).
 pub trait SyncBackend {
     type Obj;
     /// A semaphore; `count` above `max` is `Invalid`.

@@ -221,12 +221,11 @@ fn fixtures(id: &str) -> Vec<(&'static str, Vec<u8>)> {
 fn host_conditions() -> String {
     let read = |p: &str| std::fs::read_to_string(p).map(|s| s.trim().to_string()).unwrap_or_else(|_| "unknown".into());
     format!(
-        "governor={}\nepp={}\nboost={}\nloadavg={}\nntsync-device={}\n",
+        "governor={}\nepp={}\nboost={}\nloadavg={}\n",
         read("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor"),
         read("/sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference"),
         read("/sys/devices/system/cpu/cpufreq/boost"),
         read("/proc/loadavg"),
-        Path::new("/dev/ntsync").exists(),
     )
 }
 

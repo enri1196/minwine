@@ -32,8 +32,7 @@ or earlier internal designs. This plan therefore selects a fresh host baseline:
 - `io_uring`, pidfds, `eventfd`, `timerfd` and `inotify` are selected production
   building blocks. Keep the existing userspace synchronization engine as the
   production backend under D69 and the user's confirmed prior evaluation.
-  `/dev/ntsync` remains an optional differential-test reference, not a runtime
-  requirement. `futex_waitv` is an optional internal optimization only if Task 44
+  The engine follows ntsync's interface; no `/dev/ntsync` device is used (D239). `futex_waitv` is an optional internal optimization only if Task 44
   demonstrates a new need and benefit. Kernel configuration,
   permissions and working operations matter in addition to the version number.
   An administrator-disabled required facility is an unsupported host profile.
@@ -81,7 +80,7 @@ text data, with Git used to establish the baseline.
 | `crates/nt-abi/src/lib.rs`: `decode_read_file` | Nonzero event or APC routine is rejected with `NOT_SUPPORTED`; read size is bounded. Task 09 must change decoding and ownership, not just add io_uring beneath it. |
 | `guest-dlls/kernelbase/src/file.rs`: `ReadFile`, `WriteFile` | An OVERLAPPED supplies an offset but the wrapper uses a stack IOSB and completes synchronously. Those stack pointers cannot be retained for asynchronous work. |
 | `crates/nt-layer/src/files.rs`: `prepare_io`, `IoOp` | Data I/O retains owned objects and executes outside the main NT mutex (D95). Preserve this invariant for pending operations, cancellation and close. |
-| `crates/nt-layer/src/sync.rs`: `SyncBackend`, `Engine`; `crates/sys/src/ntsync.rs` | D69 selected the userspace engine; the user confirms the prior evaluation favored its performance. Preserve that production backend and retain ntsync differential tests. The inspected impact query found 62 affected symbols for changes to the abstraction. |
+| `crates/nt-layer/src/sync.rs`: `SyncBackend`, `Engine` | D69 selected the userspace engine; the user confirms the prior evaluation favored its performance. Preserve that production backend. The `/dev/ntsync` device and its differential tests were removed (D239). The inspected impact query found 62 affected symbols for changes to the abstraction. |
 | `crates/nt-layer/src/handles.rs`, `objects.rs`, `waits.rs` | Integer handles, access masks, duplication and wait resolution exist. Process objects and file-signaled assumptions need explicit asynchronous/child-process changes. |
 | `crates/runtime/src/modules.rs`, `process.rs`, `crates/loader` | Reuse PE loading, prefix paths, PEB/TEB setup, DLL/TLS lifecycle and module lookup for manifests and children. |
 | `guest-dlls/` | No user32, gdi32, audio, input, COM or bcrypt implementation crate was present in the inspected file map. New DLLs need workspace/build/import/base checks, not only source files. |
@@ -402,7 +401,7 @@ Changed files / exported APIs: new `docs/m9-validation-matrix.md`, `docs/m9-api-
 Commands, exit codes and log paths: baseline `cargo xtask api-status --check --strict` exit 0 and `cargo xtask ci --without-math-reference` exit 0 (31 test results ok), logs in `target/m9/task-01/baseline-*.log`; after the change `cargo xtask api-status --write` exit 0, `--check --strict` exit 0, `cargo xtask ci --without-math-reference` exit 0 (31 ok, 0 failed), log `target/m9/task-01/post-change-ci.log`; ledger generator exit 0 with 0 errors and reproduces the committed file byte-for-byte. Hashes are in `docs/m9-task-01-baseline.tsv`.
 Windows / compositor / hardware evidence and exact versions: not applicable (documentation task); host kernel 7.3.1-1-cachyos, rustc 1.97.0
 Benchmark baseline and result, if applicable: not applicable
-Remaining limitations / external blockers / follow-up owners: (1) the 1,081 `M9-bounded` rows and the 12 reopened `wontfix` rows (matrix §5, §10; D224) need the user's confirmation; their targets stay unchanged until Task 47 reconciles scope and status. (2) The old 8–12 week estimate is withdrawn; no week range is given until staffing and external-evidence assumptions are stated (matrix §9). (3) Task 02 pins the kernel and SDL/FAudio revisions and runs the capability probes R1–R11; none are run here. (4) D216–D223 record the choices already written in this plan rather than re-deciding them. (5) Native Windows, compositor and hardware evidence are not available here and none is claimed. (6) Nothing is committed or pushed; all changes are uncommitted on `master`.
+Remaining limitations / external blockers / follow-up owners: (1) the 1,081 `M9-bounded` rows and the 12 reopened `wontfix` rows (matrix §5, §10; D224) need the user's confirmation; their targets stay unchanged until Task 47 reconciles scope and status. (2) The old 8–12 week estimate is withdrawn; no week range is given until staffing and external-evidence assumptions are stated (matrix §9). (3) Task 02 pins the kernel and SDL/FAudio revisions and runs the capability probes R1–R11; none are run here. (4) D216–D223 record the choices already written in this plan rather than re-deciding them. (5) Native Windows, compositor and hardware evidence are not available here and none is claimed. (6) Committed later as `79ba71a`, `8db91e0` and `bc929c8` on `master`; all are on `origin/master`.
 Finished UTC and final revision or working-tree diff hash: 2026-11-07T19:22Z. Tracked diff sha256 before this record was written: 1b34990e824c1e666217861b927c40968c6e3ede2a2057b3c09b813adfbc733e; the six new untracked files are hashed in `docs/m9-task-01-baseline.tsv`.
 
 ### Task 02 [DONE] — Pin dependencies and expose modern-host capability probes through sys
@@ -422,7 +421,7 @@ Finished UTC and final revision or working-tree diff hash: 2026-11-07T19:22Z. Tr
 2. Add audited `sys` ownership wrappers for required kernel descriptors and
    capability operations. Probe working io_uring setup plus mandatory opcodes,
    pidfds/clone3, timerfd, eventfd and inotify. Probe optional futex_waitv support
-   separately; test ntsync availability only for its differential-test profile.
+   separately. The `/dev/ntsync` device is not probed or used (D239).
    Use compile-time UAPI layout checks and owned descriptors with CLOEXEC.
    Optional features get separate flags, never inferred from `uname` alone.
 3. Add proposed `minwine doctor --json` and `cargo xtask m9-host-check` interfaces.
@@ -508,7 +507,7 @@ late SDL initialization from a second guest thread; timeout and shutdown races.
 Execution record
 Owner / agent / session: Codex gpt-6.1-sol / Task 03, 2026-11-08.
 Claimed UTC: 2026-11-08 08:06:00 UTC.
-Starting branch, HEAD and worktree changes: master, bc929c84fdd78e3e451c1734ae6ea8587619a33a; clean before claim. Branch and HEAD unchanged; all changes uncommitted.
+Starting branch, HEAD and worktree changes: master, bc929c84fdd78e3e451c1734ae6ea8587619a33a; clean before claim. Branch and HEAD unchanged; all changes uncommitted at the time (committed later as `3f893b2`, on `origin/master`).
 Dependency evidence checked: Task 02 [DONE], D225–D229; pinned SDL 3.4.20 installed in target/deps/sdl3-3.4.20.
 Decision entries and scope-ledger rows: D230–D232 and their implementation refinements; existing private platform-request-family and guest-callback-frame rows (owner 03), no new Windows exports or status promotions.
 Changed files / exported APIs: crates/cli/src/main.rs; runtime Cargo.toml and lib/dispatch/threads/spawn plus new callbacks/platform modules; sys entry/gate/sdl; platform lib plus new service; nt-types lib/syscall plus private wire constants; nt-abi lib/local plus private decoder/tests; guest-common lib/platform helper; host/guest fixtures, docs/abi.md, decisions, this record, docs/m9-evidence/task03.json; workspace and fuzz lockfiles. The initial guest already ran on a worker at the starting revision: its TID/TEB/GS/DLL/TLS startup is preserved, while original main now owns the sleeping service/pump loop. ntdll exports are unchanged. api/STATUS.md was regenerated only because instruction 2 appended calls 81–82 and the common definition of done requires generated freshness: exactly two gateway rows changed; no api/status.txt, api/scope.txt or reference edits.
@@ -588,7 +587,7 @@ Commands, exit codes and log paths: target/m9/task-04/commands.jsonl retains the
 Windows / compositor / hardware evidence and exact versions: physical COSMIC Wayland desktop (cosmic-comp and xdg-desktop-portal-cosmic 1:1.11.0-1.1), Linux 7.3.1-1-cachyos x86-64, linked SDL 3.4.20 confirmed by doctor JSON and pinned pkg-config (the system pkg-config separately reports 3.4.18 and was not linked). WAYLAND_DISPLAY=wayland-1, XDG_RUNTIME_DIR=/run/user/1000. Native run: env WAYLAND_DEBUG=1 timeout 30s target/debug/minwine run --prefix target/m9/task-04/prefix --system32 target/guest/system32 target/guest-progs/m9_window.exe --capture, exit 0, target/m9/task-04/window-final.log. It reports SDL video driver: wayland, xdg_surface configure/ack, non-null wl_buffer attachment and commit, wl_surface enter(wl_output), frame callback, and m9 window: pass. COSMIC backend Screenshot call returned response 0; screenshot target/m9/task-04/window-final.png visibly shows the clear window. grim absent; cosmic-screenshot frontend timed out (124), so capture used org.freedesktop.impl.portal.desktop.cosmic Screenshot noninteractively; exact call/result in screenshot-final.log. No X11 fallback or minwine raw Wayland calls. Raw logs/images remain local under target; compact metadata/excerpts/hashes are in task04.json. Native Windows execution/capture is unavailable here and is NOT claimed; the same SDL-free fixture is portable to Windows for that capture.
 Benchmark baseline and result, if applicable: none; no performance claim. No math-reference suite was run.
 Remaining limitations / external blockers / follow-up owners: the unchecked semantics item awaits a native Windows run/capture of m9_window.exe (class/callback/queue/quit/create-failure behavior and exact Windows build). Linux self-checks and deterministic mocks pass but do not substitute for that evidence. Task remains [PROGRESS]. Tasks 23–27 retain sent/modal messages, controls/ANSI, GDI/paint, monitor/focus/clipboard and keyboard breadth; these are not exported as success stubs. Callback modules retain D232's process-lifetime pin. Known fuzz CI SDL setup and non-root container configure problems were not addressed. Initial SDL construction/semantic-only exit 0 did not prove mapping: window-initial.log had no buffer and a framebuffer error; D237 enabled SDL's GLES path, then cargo clean -p sdl3-sys refreshed its cached native archive before relinking. A first workspace test run failed only on base-table order; order was corrected and the full workspace tests and CI rerun successfully. The initial fixture build's unused counter warning was corrected with an assertion; no failing run is reported as a pass.
-Finished UTC and final revision or working-tree diff hash: session finished 2026-11-08 11:08:38 UTC; task remains [PROGRESS], uncommitted master at 3f893b2. Implementation working-tree SHA-256 (sorted non-doc changed paths + NUL + bytes + NUL, including new files): 4479e73fc75937a411b9dfead835bf444d059e5fb596213b15cd28a48d2e7ff7. Paths and per-command/capture integrity hashes are in docs/m9-evidence/task04.json.
+Finished UTC and final revision or working-tree diff hash: session finished 2026-11-08 11:08:38 UTC; task remains [PROGRESS]; the working tree was later committed as `038b291` on `master` (on `origin/master`). Implementation working-tree SHA-256 (sorted non-doc changed paths + NUL + bytes + NUL, including new files): 4479e73fc75937a411b9dfead835bf444d059e5fb596213b15cd28a48d2e7ff7. Paths and per-command/capture integrity hashes are in docs/m9-evidence/task04.json.
 
 Final validation (all commands run from /home/enrico/Projects/minwine):
 
@@ -656,7 +655,7 @@ process-leak cleanup and deterministic replay; run Task 04 through the harness.
 ### Task 06 [TODO] — Extend the existing userspace engine and define unified NT waits
 
 **Dependencies:** 05. **Primary files:** `crates/nt-layer/src/{sync,waits,handles,threads}.rs`;
-`crates/sys/src/{ntsync,futex}.rs`; `crates/gateway`, runtime wait integration.
+`crates/sys/src/futex.rs`; `crates/gateway`, runtime wait integration.
 
 **Implementation instructions**
 
@@ -683,8 +682,7 @@ process-leak cleanup and deterministic replay; run Task 04 through the harness.
 
 **Validation:** preserve the recorded performance baseline and run focused
 before/after checks for changed paths, rather than reopening the prior backend
-evaluation. Run existing engine/ntsync differential suites where the device is
-available; production must also run without it. Add randomized
+evaluation. Run the engine's own suites (the ntsync device is no longer used, D239). Add randomized
 operation histories; 1,000-repeat event/mutex/wait-all/abandonment races; forced
 close, cancellation and shutdown. Compare supported cases on native Windows.
 
@@ -692,7 +690,7 @@ close, cancellation and shutdown. Compare supported cases on native Windows.
 
 - [ ] The existing userspace engine and fast paths remain production, with no M6 semantic or measured performance regression.
 - [ ] Mixed readiness, cancellation, wait-all and owner death have stress evidence.
-- [ ] Production works without /dev/ntsync; optional differential-test absence is reported accurately.
+- [ ] Production needs no kernel sync device; the engine's own suites and Windows conformance cases carry the evidence (D239).
 
 ### Task 07 [TODO] — Implement user APC queues and alertable waits
 

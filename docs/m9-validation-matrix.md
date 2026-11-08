@@ -115,7 +115,7 @@ Each R row now has a probe, a check id in `minwine doctor` (`crates/platform/src
 | R7 | `notify::inotify_probe` | `inotify.create` | `MOVED_TO` event for a rename in a private temporary directory, then removed |
 | R8 | `fd::memfd_sealable` | `memfd.seal` | `F_ADD_SEALS(SHRINK)` then `F_GET_SEALS` |
 | R9 | `fd::scm_rights_probe` | `socketpair.scm_rights` | memfd sent with `SCM_RIGHTS`, received file has the same device and inode |
-| R10 | `tests/cloexec_probes.rs` | none (test) | `FD_CLOEXEC` on every descriptor a probe returns |
+| R10 | `crates/sys/tests/cloexec_probes.rs` | none (test) | `FD_CLOEXEC` on every descriptor a probe returns |
 | R11 | `kernel::mmap_fixed_noreplace_probe` | `mmap.fixed_noreplace` | a second `MAP_FIXED_NOREPLACE` over a live page returns `EEXIST`; `openat2` is not required (D229) |
 
 ### 3.3 Optional capabilities (feature-gated; absence is reported, not a failure of the base profile)
@@ -123,7 +123,7 @@ Each R row now has a probe, a check id in `minwine doctor` (`crates/platform/src
 | Capability | Gate | Owner |
 |---|---|---|
 | `futex_waitv` | only for a demonstrated internal notification need (D218) | Task 44 |
-| `/dev/ntsync` | differential-test reference only; never a runtime requirement (D219) | Task 06 |
+| `/dev/ntsync` | not used; the engine follows ntsync's interface (D239) | Task 06 |
 | `copy_file_range`, `FICLONE`, `SEEK_DATA`/`SEEK_HOLE` | sparse and copy semantics; the test filesystem must support them | Task 17 |
 | `membarrier`, `rseq` | evaluation candidates for per-CPU structures | Task 44 |
 | `mseal`, `MFD_NOEXEC_SEAL` | evaluation for sealing runtime mappings | Task 44 |

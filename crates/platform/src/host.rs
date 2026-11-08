@@ -104,7 +104,6 @@ pub fn gather(requested: ProbeRequest) -> HostFacts {
         scm_rights: probe("SCM_RIGHTS", fd::scm_rights_probe()),
         mmap_fixed_noreplace: probe("MAP_FIXED_NOREPLACE", kernel::mmap_fixed_noreplace_probe()),
         futex_waitv: probe("futex_waitv", kernel::futex_waitv_present()),
-        ntsync_device: probe("/dev/ntsync", kernel::ntsync_device()),
         wayland_socket: wayland_socket(),
         sdl: sdl_facts(requested),
         requested,

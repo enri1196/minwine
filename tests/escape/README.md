@@ -22,4 +22,4 @@ Planned cases (plan M9):
 - opening host files directly.
 
 Until M9, malicious-argument tests live next to each broker handler (see
-`crates/nt-abi/src/tests.rs` and `crates/broker/src/tests.rs`).
+`crates/nt-abi/src/tests.rs` and `crates/nt-layer/src/tests/`).

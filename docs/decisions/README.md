@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-238 entries: 227 active, 11 superseded.
+239 entries: 228 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -74,7 +74,7 @@ is in `claude.md`, section "Decisions".
 | D47 | `Ldr*` and `NtOpenFile` in the syscall table (M3) | active | M3 | — | — | [D47-ldr-and-ntopenfile-in-the-syscall-table-m3.md](D47-ldr-and-ntopenfile-in-the-syscall-table-m3.md) |
 | D48 | ntdll v0 (M3) | active | M3 | — | — | [D48-ntdll-v0-m3.md](D48-ntdll-v0-m3.md) |
 | D49 | Self-checking cases for what the oracle lacks (M3) | active | M3 | — | — | [D49-self-checking-cases-for-what-the-oracle-lacks-m3.md](D49-self-checking-cases-for-what-the-oracle-lacks-m3.md) |
-| D50 | The `minwine run` work directory (M3) | active | M3 | — | — | [D50-the-minwine-run-work-directory-m3.md](D50-the-minwine-run-work-directory-m3.md) |
+| D50 | The `minwine run` work directory (M3) | active | M3 | D76 | — | [D50-the-minwine-run-work-directory-m3.md](D50-the-minwine-run-work-directory-m3.md) |
 | D51 | The decoder fuzz target (M3) | active | M3 | — | — | [D51-the-decoder-fuzz-target-m3.md](D51-the-decoder-fuzz-target-m3.md) |
 | D52 | Guest calls from inside a gate call (M4) | active | M4 | — | — | [D52-guest-calls-from-inside-a-gate-call-m4.md](D52-guest-calls-from-inside-a-gate-call-m4.md) |
 | D53 | The live `KUSER_SHARED_DATA` page and time (M4) | active | M4 | — | — | [D53-the-live-kuser_shared_data-page-and-time-m4.md](D53-the-live-kuser_shared_data-page-and-time-m4.md) |
@@ -93,7 +93,7 @@ is in `claude.md`, section "Decisions".
 | D66 | Exit, crashes, diagnostics and the gateway choice (decided before M5) | superseded | — | — | D89 | [D66-exit-crashes-diagnostics-and-the-gateway-choice-decided-before-m5.md](archive/D66-exit-crashes-diagnostics-and-the-gateway-choice-decided-before-m5.md) |
 | D67 | The split gateway as built (M5) | superseded | M5 | — | D89 | [D67-the-split-gateway-as-built-m5.md](archive/D67-the-split-gateway-as-built-m5.md) |
 | D68 | The M5 gateway benchmark (M5) | superseded | M5 | — | D89 | [D68-the-m5-gateway-benchmark-m5.md](archive/D68-the-m5-gateway-benchmark-m5.md) |
-| D69 | Synchronization objects: a userspace engine in the broker, modelled on ntsync (decided before M6) | active | — | — | — | [D69-synchronization-objects-a-userspace-engine-in-the-broker-modelled-on-ntsync-decided-before-m6.md](D69-synchronization-objects-a-userspace-engine-in-the-broker-modelled-on-ntsync-decided-before-m6.md) |
+| D69 | Synchronization objects: a userspace engine in the broker, modelled on ntsync (decided before M6) | active | — | D239 | — | [D69-synchronization-objects-a-userspace-engine-in-the-broker-modelled-on-ntsync-decided-before-m6.md](D69-synchronization-objects-a-userspace-engine-in-the-broker-modelled-on-ntsync-decided-before-m6.md) |
 | D70 | Spinning on the ring (decided before M6) | superseded | — | — | D89 | [D70-spinning-on-the-ring-decided-before-m6.md](archive/D70-spinning-on-the-ring-decided-before-m6.md) |
 | D71 | Threads: creation, slots, ids and exit (decided before M6) | active | — | — | — | [D71-threads-creation-slots-ids-and-exit-decided-before-m6.md](D71-threads-creation-slots-ids-and-exit-decided-before-m6.md) |
 | D72 | Process exit with threads running (decided before M6) | active | — | — | — | [D72-process-exit-with-threads-running-decided-before-m6.md](D72-process-exit-with-threads-running-decided-before-m6.md) |
@@ -138,7 +138,7 @@ is in `claude.md`, section "Decisions".
 | D111 | Proton is outside M8b; the installed Wine is the only reference (M8b) | active | M8b | — | — | [D111-proton-is-outside-m8b-the-installed-wine-is-the-only-reference-m8b.md](D111-proton-is-outside-m8b-the-installed-wine-is-the-only-reference-m8b.md) |
 | D112 | The M8b corpus runner contract and oracle workflow are approved (M8b) | active | M8b | — | — | [D112-the-m8b-corpus-runner-contract-and-oracle-workflow-are-approved-m8b.md](D112-the-m8b-corpus-runner-contract-and-oracle-workflow-are-approved-m8b.md) |
 | D113 | The M8b corpus run descriptions and goldens are approved (M8b) | active | M8b | — | — | [D113-the-m8b-corpus-run-descriptions-and-goldens-are-approved-m8b.md](D113-the-m8b-corpus-run-descriptions-and-goldens-are-approved-m8b.md) |
-| D114 | Seven kernel32 gaps move into M8b (M8b) | active | M8b | — | — | [D114-seven-kernel32-gaps-move-into-m8b-m8b.md](D114-seven-kernel32-gaps-move-into-m8b-m8b.md) |
+| D114 | Seven kernel32 gaps move into M8b (M8b) | active | M8b | D179 | — | [D114-seven-kernel32-gaps-move-into-m8b-m8b.md](D114-seven-kernel32-gaps-move-into-m8b-m8b.md) |
 | D115 | msvcrt allocates from the process heap; D107 is corrected (M8b) | active | M8b | — | — | [D115-msvcrt-allocates-from-the-process-heap-d107-is-corrected-m8b.md](D115-msvcrt-allocates-from-the-process-heap-d107-is-corrected-m8b.md) |
 | D116 | How the D114 gaps are implemented, and what is still missing (M8b) | active | M8b | — | — | [D116-how-the-d114-gaps-are-implemented-and-what-is-still-missing-m8b.md](D116-how-the-d114-gaps-are-implemented-and-what-is-still-missing-m8b.md) |
 | D117 | APC delivery stays in M9; ReadFileEx and WriteFileEx stay stub (M8b) | active | M8b | — | — | [D117-apc-delivery-stays-in-m9-readfileex-and-writefileex-stay-stub-m8b.md](D117-apc-delivery-stays-in-m9-readfileex-and-writefileex-stay-stub-m8b.md) |
@@ -243,7 +243,7 @@ is in `claude.md`, section "Decisions".
 | D216 | M9 host baseline: Linux 7.3 or newer on x86-64 (M9 Task 01) | active | M9 | — | — | [D216-m9-host-baseline-linux-73-or-newer-on-x86-64-m9-task-01.md](D216-m9-host-baseline-linux-73-or-newer-on-x86-64-m9-task-01.md) |
 | D217 | Wayland is the only M9 video backend (SDL3) | active | — | — | — | [D217-wayland-is-the-only-m9-video-backend-sdl3.md](D217-wayland-is-the-only-m9-video-backend-sdl3.md) |
 | D218 | io_uring and Linux descriptors are required M9 building blocks | active | — | — | — | [D218-io_uring-and-linux-descriptors-are-required-m9-building-blocks.md](D218-io_uring-and-linux-descriptors-are-required-m9-building-blocks.md) |
-| D219 | The userspace synchronization engine stays the production backend | active | — | — | — | [D219-the-userspace-synchronization-engine-stays-the-production-backend.md](D219-the-userspace-synchronization-engine-stays-the-production-backend.md) |
+| D219 | The userspace synchronization engine stays the production backend | active | — | D239 | — | [D219-the-userspace-synchronization-engine-stays-the-production-backend.md](D219-the-userspace-synchronization-engine-stays-the-production-backend.md) |
 | D220 | Main-thread architecture for SDL and guest threads | active | — | — | — | [D220-main-thread-architecture-for-sdl-and-guest-threads.md](D220-main-thread-architecture-for-sdl-and-guest-threads.md) |
 | D221 | FAudio is a native library behind an original XAudio2 PE facade | active | — | — | — | [D221-faudio-is-a-native-library-behind-an-original-xaudio2-pe-facade.md](D221-faudio-is-a-native-library-behind-an-original-xaudio2-pe-facade.md) |
 | D222 | Kernel candidate policy | active | — | — | — | [D222-kernel-candidate-policy.md](D222-kernel-candidate-policy.md) |
@@ -263,5 +263,6 @@ is in `claude.md`, section "Decisions".
 | D236 | SDL-only initial presentation on the original main thread | active | — | — | — | [D236-sdl-only-initial-presentation-on-the-original-main-thread.md](D236-sdl-only-initial-presentation-on-the-original-main-thread.md) |
 | D237 | Enable SDL's GLES presentation dependency for its Wayland surface API | active | — | — | — | [D237-enable-sdls-gles-presentation-dependency-for-its-wayland-surface-api.md](D237-enable-sdls-gles-presentation-dependency-for-its-wayland-surface-api.md) |
 | D238 | Test compositor and bcrypt library choices (user decisions, M9 planning) | active | — | — | — | [D238-test-compositor-and-bcrypt-library-choices-user-decisions-m9-planning.md](D238-test-compositor-and-bcrypt-library-choices-user-decisions-m9-planning.md) |
+| D239 | Remove the `/dev/ntsync` device; the sync engine keeps ntsync's interface (M9) | active | M9 | — | — | [D239-remove-the-devntsync-device-the-sync-engine-keeps-ntsyncs-interface-m9.md](D239-remove-the-devntsync-device-the-sync-engine-keeps-ntsyncs-interface-m9.md) |
 
 <!-- index:end -->

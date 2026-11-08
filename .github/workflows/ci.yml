@@ -74,8 +74,8 @@ jobs:
       # `minwine run` and compares them with the committed
       # goldens (D34) through the sole in-process execution path.
       - run: cargo xtask conformance
-      # M8 is not marked implemented yet; exercise the exact math ABI/state
-      # fixture explicitly, including every retained alias (D123).
+      # Run the exact math ABI/state fixture by name, including every
+      # retained alias (D123), so its result is visible in the CI log.
       - run: timeout 300s cargo xtask conformance math_exact math_smoke
       - name: Coverage of the test programs
         run: cargo xtask api-status --corpus target/guest-progs

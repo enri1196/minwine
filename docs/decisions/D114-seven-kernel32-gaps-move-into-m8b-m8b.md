@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** —
 - **Milestone:** M8b
-- **Amended by:** —
+- **Amended by:** D179
 - **Superseded by:** —
 
 Decided on 2026-10-28 at the user's request, from the corpus import table (see

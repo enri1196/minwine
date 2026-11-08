@@ -9,8 +9,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - **M0 to M8: done.** The runtime runs in one process with guarded direct
   guest memory, typed startup and full-status reporting, with no ring
   transport.
-- **M9 to M11: not started.** Windowing, input and audio (M9), graphics (M10),
-  and game compatibility (M11).
+- **M9 in progress.** Tasks 02 and 03 are done; Task 04 (first real window) is
+  in progress, waiting on a native Windows run. Windowing, input and audio
+  (rest of M9), graphics (M10), and game compatibility (M11) are not started.
 
 ## Implemented
 

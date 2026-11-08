@@ -17,8 +17,6 @@
 //! - [`fs`]: ordinary `openat`, directory listing and `mkdirat`, for
 //!   the NT layer's C:/Z: namespace (D97).
 //!
-//! - [`ntsync`]: `/dev/ntsync`, the differential oracle for the broker's
-//!   sync engine (M6, D69).
 //! - [`futex`]: process-private futexes for thread parking (M6, D73).
 //! - [`park`]: parking guest threads at process exit (M6, D72).
 //! - [`uring`], [`process`], [`timer`], [`notify`], [`fd`], [`kernel`]: host
@@ -45,7 +43,6 @@ pub mod kernel;
 pub mod math_reference;
 pub mod mm;
 pub mod notify;
-pub mod ntsync;
 pub mod park;
 pub mod process;
 pub mod sdl;

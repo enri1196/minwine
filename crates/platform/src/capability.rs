@@ -174,7 +174,6 @@ pub struct HostFacts {
     /// `MAP_FIXED_NOREPLACE` refuses to replace a live mapping (R11).
     pub mmap_fixed_noreplace: Outcome,
     pub futex_waitv: Outcome,
-    pub ntsync_device: Outcome,
     pub wayland_socket: Outcome,
     pub sdl: SdlFacts,
     pub requested: ProbeRequest,
@@ -196,7 +195,6 @@ pub mod id {
     pub const SCM_RIGHTS: &str = "socketpair.scm_rights";
     pub const MMAP_FIXED_NOREPLACE: &str = "mmap.fixed_noreplace";
     pub const FUTEX_WAITV: &str = "futex_waitv";
-    pub const NTSYNC_DEVICE: &str = "ntsync.device";
     pub const WAYLAND_SOCKET: &str = "wayland.socket";
     pub const SDL_VERSION: &str = "sdl.version";
     pub const SDL_VIDEO_WAYLAND: &str = "sdl.video.wayland";
@@ -399,7 +397,6 @@ pub fn evaluate(facts: &HostFacts) -> Report {
     checks.push(from_probe(id::SCM_RIGHTS, Layer::KernelAbi, &facts.scm_rights));
     checks.push(from_probe(id::MMAP_FIXED_NOREPLACE, Layer::KernelAbi, &facts.mmap_fixed_noreplace));
     checks.push(check(id::FUTEX_WAITV, Layer::KernelAbi, Requirement::Optional, facts.futex_waitv.clone()));
-    checks.push(check(id::NTSYNC_DEVICE, Layer::DeviceAccess, Requirement::Optional, facts.ntsync_device.clone()));
     checks.push(check(id::WAYLAND_SOCKET, Layer::Compositor, Requirement::Required, facts.wayland_socket.clone()));
 
     let version_outcome = if facts.sdl.version == PINNED_SDL {
@@ -466,7 +463,6 @@ pub(crate) fn healthy_facts() -> HostFacts {
         scm_rights: Outcome::Available,
         mmap_fixed_noreplace: Outcome::Available,
         futex_waitv: Outcome::Available,
-        ntsync_device: Outcome::Available,
         wayland_socket: Outcome::Available,
         sdl: SdlFacts {
             version: PINNED_SDL.into(),
@@ -650,7 +646,6 @@ mod tests {
     fn optional_features_never_fail_the_core_profile() {
         let mut f = healthy_facts();
         f.futex_waitv = Outcome::Missing("futex_waitv: ENOSYS".into());
-        f.ntsync_device = Outcome::Missing("no /dev/ntsync".into());
         let r = evaluate(&f);
         assert!(r.linux_core_supported());
         assert_eq!(r.check(id::FUTEX_WAITV).unwrap().requirement, Requirement::Optional);

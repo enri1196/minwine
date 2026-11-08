@@ -66,12 +66,6 @@ pub fn futex_waitv_present() -> io::Result<()> {
     Ok(())
 }
 
-/// Open `/dev/ntsync` read-write (close-on-exec) and close it again. This is
-/// the optional differential-test reference of D219, never a runtime need.
-pub fn ntsync_device() -> io::Result<()> {
-    fs::OpenOptions::new().read(true).write(true).open("/dev/ntsync").map(drop)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

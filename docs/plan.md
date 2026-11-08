@@ -246,7 +246,7 @@ Designed before starting: D69 to D74.
   - `NtWaitForSingleObject` and `NtWaitForMultipleObjects` (any, atomic all, timeouts, at most 64 handles);
   - named objects in a per-sandbox namespace.
 
-  A wait blocks the calling thread's broker worker. No object state is shared with the guest and there is no `futex_waitv` (D62, D69). A differential test checks the engine against `/dev/ntsync` where the device is available. `NtDelayExecution` and `NtYieldExecution` are `Local` (D74).
+  A wait blocks the calling thread's broker worker. No object state is shared with the guest and there is no `futex_waitv` (D62, D69). The engine follows ntsync's interface; no kernel device is used (D239). `NtDelayExecution` and `NtYieldExecution` are `Local` (D74).
 - `NtWaitForAlertByThreadId`/`NtAlertThreadByThreadId` are `Local` calls on a futex in runtime memory. In ntdll, `RtlWaitOnAddress` is built on them, and on it SRW locks, condition variables, `InitOnce` and critical-section contention. Heaps get a lock each (D73).
 - The ring spins for about 2 µs before sleeping, on both sides, if `cargo xtask bench` shows it pays (D70).
 - `NtTerminateThread` works on the current thread only; for any other thread it returns `STATUS_NOT_IMPLEMENTED`. Process exit while threads are running parks the other threads at a safe point, cancels their broker waits, detaches the DLLs on the exiting thread, then uses `exit_group` (D72).
@@ -394,7 +394,7 @@ Verify all offsets against the `phnt` headers before relying on them.
 | User32/GDI semantics are vast | Scope by target set and `api-status --corpus`; SDL3 for the platform layer, no full GDI renderer. |
 | DXVK/vkd3d-proton expect Wine-like behaviour in places (DXGI, `setupapi`, window and swapchain interaction) | Read their source for what they call (they are permissive, and reading is allowed); test their own test apps first. |
 | LGPL obligations for vkd3d-proton | Ship unmodified upstream DLLs separately, with license text and source pointer; record in its D entry. |
-| Being faster than Wine is not a given (Wine is mature, Proton has fsync/ntsync) | Benchmarks from M8a so we learn early; use `/dev/ntsync` where available (the sync engine is already modelled on it, D69). |
+| Being faster than Wine is not a given (Wine is mature, Proton has fsync/ntsync) | Benchmarks from M8a so we learn early; the sync engine follows ntsync's interface (D69, D239). |
 | Spec drift from real NT behaviour, and Wine differing from Windows | Golden tests plus self-checking cases that follow Windows. |
 | Licensing | All our code is original. Wine and ReactOS are references for behaviour only. |
 
