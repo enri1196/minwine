@@ -192,6 +192,7 @@ syscalls! {
     // M9 private owned service and registered callback bridges (D230–D232).
     81 MinwinePlatformRequest       Local   4;
     82 MinwineCallback              Local   5;
+    83 MinwineWindow                Local   3;
 }
 
 impl Sysno {
@@ -259,7 +260,8 @@ mod tests {
         assert_eq!(Sysno::from_raw(82), Some(Sysno::MinwineCallback));
         assert_eq!(Sysno::MinwinePlatformRequest.desc().argc, 4);
         assert_eq!(Sysno::MinwineCallback.desc().argc, 5);
-        assert_eq!(Sysno::from_raw(83), None);
+        assert_eq!(Sysno::from_raw(83), Some(Sysno::MinwineWindow));
+        assert_eq!(Sysno::from_raw(84), None);
     }
 
     #[test]

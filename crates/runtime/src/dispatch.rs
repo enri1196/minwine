@@ -119,6 +119,7 @@ pub struct Runtime<H: Host> {
     /// The `KUSER_SHARED_DATA` clock, kept as long as the process runs.
     clock: Mutex<Option<Clock>>,
     pub(crate) platform: OnceLock<platform::service::Client>,
+    pub(crate) windows: Arc<Mutex<nt_layer::windows::Desktop>>,
 }
 
 impl<H: Host> std::fmt::Debug for Runtime<H> {
@@ -203,6 +204,7 @@ impl<H: Host> Runtime<H> {
             default_stack: AtomicU64::new(0),
             clock: Mutex::new(None),
             platform: OnceLock::new(),
+            windows: Arc::new(Mutex::new(nt_layer::windows::Desktop::default())),
         }
     }
 
@@ -601,6 +603,7 @@ impl<H: Host> Runtime<H> {
         };
         let mem = &*self.mem;
         match req {
+            LocalRequest::Window(request) => self.window_request(request),
             LocalRequest::Platform(request) => self.platform_request(request),
             LocalRequest::Callback(request) => self.callback_request(request),
             LocalRequest::LoadDll { search_flags, characteristics, name, handle_out } => {

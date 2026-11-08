@@ -2572,6 +2572,9 @@ ref msvcrt.dll isprint
 plan bcrypt.dll *   M9
 
 # --------------------------------------------- later tier: whole DLLs
+# D233: Task 04 Unicode window/class/queue slice; all other user32 rows remain later.
+plan user32.dll CreateWindowExW|DefWindowProcW|DestroyWindow|DispatchMessageW|GetClassLongPtrW|GetClassLongW|GetMessageW|GetWindowLongPtrW|GetWindowLongW|PeekMessageW|PostMessageW|PostQuitMessage|RegisterClassExW|SetWindowLongPtrW|SetWindowLongW|ShowWindow|TranslateMessage|UnregisterClassW M9
+
 plan msvcrt.dll|advapi32.dll|bcrypt.dll|ws2_32.dll|shell32.dll|shlwapi.dll|ole32.dll|oleaut32.dll|user32.dll|gdi32.dll|version.dll|winmm.dll|mmdevapi.dll|xaudio2_9.dll|xinput1_4.dll|dinput8.dll|imm32.dll *   later
 
 # Hosts of core-tier API set contracts that are not core-tier DLLs

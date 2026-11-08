@@ -10822,3 +10822,103 @@ materializes the already selected D227 sys dependencies there (SDL3, rustix,
 io-uring and their transitive dependencies); it introduces no new provider or
 version choice. Retain the generated fuzz/Cargo.lock so the tested decoder
 build is reproducible with --locked as well.
+
+## D233. Original PE user32 and Task 04 export boundary
+
+Recorded 2026-11-08 before implementation. user32.dll is a no_std guest DLL
+at preferred base `0x3FF8_0800_0000`, relocatable under the existing build
+contract. It uses guest-common's private gate and imports no SDL/native DLL.
+Append private Local call 83, MinwineWindow, for validated window operations;
+keep 81/82 unchanged. Only Task 04-owned Unicode class/window/message exports
+needed for this slice are added. API status stays partial with named tests;
+all other user32 targets and missing rows remain unchanged. ANSI, controls,
+sent/modal messages, GDI, focus/clipboard and keyboard/text remain Tasks 23–27.
+
+## D234. Process-owned generation identities and callback lifetime
+
+Recorded 2026-11-08 before implementation. A process-owned nt-layer Windows
+state allocates HWNDs from generation-stamped slots, in a namespace distinct
+from NT handles. Classes use 16-bit atoms with slot/generation fields; exhausted
+generations retire rather than wrap. Names plus hInstance identify classes;
+live/creating windows prevent unregister. Windows bind the current Windows
+thread/process; mutating owner operations reject foreign threads. Class WndProc
+addresses are validated/pinned through D232. Invocation uses the registered
+current-thread callback adapter and D230 full-width RAX. No state/loader/service
+lock spans callbacks or native round trips. CREATESTRUCTW is caller-owned guest
+storage live for the synchronous create; all reads use GuestMemory.
+
+## D235. Thread queues and synchronous lifetime transactions
+
+Recorded 2026-11-08 before implementation. nt-layer owns one lazy queue per
+Windows TID within the process, including HWND-less posts and a coalesced quit
+code. Peek supports remove/no-remove, HWND/thread-only and inclusive message
+filters; quit bypasses filters after ordinary matching messages. Get returns
+positive/zero/-1 and blocks with bounded platform polling while waiting for
+native close/expose/configure events. Unified NT queue waits/sent envelopes
+remain Tasks 06/23. Create reserves class/window state, creates an SDL object,
+then calls WM_NCCREATE and WM_CREATE synchronously on the Windows owner.
+Rejection or a reentrant destroy rolls back; successful destroy sends WM_DESTROY
+then WM_NCDESTROY before releasing native/state resources. WM_CLOSE's default
+handler destroys only that window and never exits the process or posts quit.
+The application chooses PostQuitMessage. Reentrant callbacks see coherent
+creating/destroying state and no mutex is held across them.
+
+Authority: Microsoft [WM_CREATE](https://learn.microsoft.com/en-us/windows/win32/winmsg/wm-create),
+[WM_NCCREATE](https://learn.microsoft.com/en-us/windows/win32/winmsg/wm-nccreate),
+[GetMessageW](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getmessagew),
+and [PostQuitMessage](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-postquitmessage).
+Native Windows capture is required separately; documentation is not capture.
+
+## D236. SDL-only initial presentation on the original main thread
+
+Recorded 2026-11-08 before implementation. Extend the Task 03 owner with typed
+create/show/destroy/poll operations. sys alone owns SDL_Window pointers, keyed
+by opaque nt-layer IDs; those pointers never cross the bridge. Force/verify
+SDL's wayland driver. Create hidden SDL windows; showing obtains the SDL window
+surface, fills a real clear buffer and calls SDL_UpdateWindowSurface. Reacquire
+and present on SDL expose/pixel-size events. SDL_PollEvent is the only event
+consumer; route close requests and size changes as owned IDs and scalar data.
+No minwine wl_* or xdg_* calls, bindings or second display connection. The
+pinned SDL includes its software surface path; if it fails, return failure and
+record the missing visible-window evidence, with no alternate backend.
+
+Authority: pinned SDL 3.4.20 headers, [SDL_UpdateWindowSurface](https://wiki.libsdl.org/SDL3/SDL_UpdateWindowSurface),
+and [SDL Wayland notes](https://wiki.libsdl.org/SDL3/README-wayland).
+
+## D237. Enable SDL's GLES presentation dependency for its Wayland surface API
+
+Recorded 2026-11-08 before changing the build. The first actual Task 04 run
+(`target/m9/task-04/window-initial.log`, exit 0 for semantic assertions only)
+created an xdg role and received configure, but SDL_GetWindowSurface failed
+with "Window framebuffer support not available" and no buffer attached. The
+Task 02 build disabled every renderer usable by SDL's Wayland surface path.
+The pinned SDL_video.c implements that API through an internal texture renderer
+when the video driver has no direct framebuffer. Enable SDL_OPENGLES=ON
+(desktop OpenGL/Vulkan/X11 stay OFF), and select its `opengles2` framebuffer
+renderer. minwine continues calling only SDL_GetWindowSurface/Fill/Update;
+SDL owns EGL, buffers, surface roles and Wayland dispatch. This is SDL's native
+Wayland presentation path, with no new display backend, raw protocol code,
+guest GL API or M10 graphics claim. CI needs EGL/GLES development headers;
+runtime needs the working host EGL/GLES driver. The first successful show must
+present or fail visibly; construction/guest assertion success never proves mapping.
+
+Source: pinned SDL 3.4.20 `src/video/SDL_video.c`,
+https://raw.githubusercontent.com/libsdl-org/SDL/release-3.4.20/src/video/SDL_video.c
+(SDL_CreateWindowFramebuffer/SDL_CreateWindowTexture). D236's assumption that
+the original pinned configuration could present a software surface was disproved.
+
+## D238. Test compositor and bcrypt library choices (user decisions, M9 planning)
+
+Recorded 2026-11-08 on the user's direction.
+
+- The nested Wayland compositor for the M9 test profiles (`nested-wayland`, Tasks
+  05, 45 and 48) is cosmic-comp, the compositor the development host already
+  runs. Its nested (windowed) operation is not yet verified here: `cosmic-comp
+  --help` lists no nested option, and the binary includes smithay's winit backend.
+  The first run that uses it must be on a spare VT or session, never on the
+  user's ordinary desktop (plan Task 05, item 2).
+- The bcrypt primitives (Tasks 36–38) use the RustCrypto family, as selected in
+  `docs/dependencies.md` §2. Its crates join `Cargo.lock` in Tasks 36–38, as §2
+  already says.
+- Tasks 11 and 12 keep their text: io_uring is reached through Task 10 and needs
+  no separate naming.

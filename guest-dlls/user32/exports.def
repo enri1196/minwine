@@ -1,0 +1,20 @@
+LIBRARY user32.dll
+EXPORTS
+CreateWindowExW
+DefWindowProcW
+DestroyWindow
+DispatchMessageW
+GetClassLongPtrW
+GetClassLongW
+GetMessageW
+GetWindowLongPtrW
+GetWindowLongW
+PeekMessageW
+PostMessageW
+PostQuitMessage
+RegisterClassExW
+SetWindowLongPtrW
+SetWindowLongW
+ShowWindow
+TranslateMessage
+UnregisterClassW

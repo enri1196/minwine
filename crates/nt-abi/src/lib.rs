@@ -1126,3 +1126,5 @@ pub fn complete(reply: &NtReply, mem: &dyn GuestMemory) -> Completion {
 mod tests;
 
 pub mod platform;
+
+pub mod window;

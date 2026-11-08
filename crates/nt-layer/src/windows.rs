@@ -1,0 +1,370 @@
+//! Windows-visible identities and class/lifetime state (D234–D235).
+//! Independent of SDL and NT handles. Callers release state locks before effects.
+use crate::CallCtx;
+use guest_mem::{GuestMemory, GuestMemoryExt};
+pub type Result<T> = std::result::Result<T, u32>;
+pub const INVALID_WINDOW: u32 = 1400;
+pub const INVALID_INDEX: u32 = 1413;
+pub const ACCESS: u32 = 5;
+pub const BAD_POINTER: u32 = 998;
+
+pub fn bytes(mem: &dyn GuestMemory, p: u64, n: usize) -> Result<Vec<u8>> {
+    p.checked_add(n as u64).ok_or(BAD_POINTER)?;
+    mem.read_vec(p, n).map_err(|_| BAD_POINTER)
+}
+pub fn wide(mem: &dyn GuestMemory, p: u64) -> Result<String> {
+    if p == 0 {
+        return Err(BAD_POINTER);
+    }
+    let mut words = Vec::new();
+    for i in 0..4096u64 {
+        let a = p.checked_add(i * 2).ok_or(BAD_POINTER)?;
+        let w = mem.read_u16(a).map_err(|_| BAD_POINTER)?;
+        if w == 0 {
+            return Ok(String::from_utf16_lossy(&words));
+        }
+        words.push(w);
+    }
+    Err(87)
+}
+pub fn quad(b: &[u8], i: usize) -> u64 {
+    u64::from_le_bytes(b[i..i + 8].try_into().expect("validated structure"))
+}
+pub fn word(b: &[u8], i: usize) -> u32 {
+    u32::from_le_bytes(b[i..i + 4].try_into().expect("validated structure"))
+}
+#[derive(Clone, Debug)]
+pub struct Class {
+    pub pid: u32,
+    pub instance: u64,
+    pub name: String,
+    pub proc: u64,
+    pub style: u32,
+    pub class_extra: Vec<u8>,
+    pub window_extra: usize,
+    pub icon: u64,
+    pub cursor: u64,
+    pub brush: u64,
+    pub menu: u64,
+    pub small_icon: u64,
+    pub live: usize,
+}
+impl Class {
+    pub fn read(mem: &dyn GuestMemory, address: u64, pid: u32) -> Result<Self> {
+        let b = bytes(mem, address, 80)?;
+        if word(&b, 0) != 80 || word(&b, 16) > 4096 || word(&b, 20) > 4096 || quad(&b, 8) == 0 {
+            return Err(87);
+        }
+        let name = wide(mem, quad(&b, 64))?;
+        if name.is_empty() || name.encode_utf16().count() > 255 {
+            return Err(87);
+        }
+        Ok(Self {
+            pid,
+            instance: quad(&b, 24),
+            name,
+            proc: quad(&b, 8),
+            style: word(&b, 4),
+            class_extra: vec![0; word(&b, 16) as usize],
+            window_extra: word(&b, 20) as usize,
+            icon: quad(&b, 32),
+            cursor: quad(&b, 40),
+            brush: quad(&b, 48),
+            menu: quad(&b, 56),
+            small_icon: quad(&b, 72),
+            live: 0,
+        })
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+    Creating,
+    Live,
+    Destroying,
+}
+#[derive(Clone, Debug)]
+pub struct Window {
+    pub owner: CallCtx,
+    pub class: u16,
+    pub proc: u64,
+    pub instance: u64,
+    pub style: u32,
+    pub ex_style: u32,
+    pub user_data: u64,
+    pub menu: u64,
+    pub extra: Vec<u8>,
+    pub phase: Phase,
+    pub visible: bool,
+}
+#[derive(Debug)]
+struct Slot<T> {
+    generation: u32,
+    value: Option<T>,
+}
+#[derive(Debug, Default)]
+pub struct Windows {
+    classes: Vec<Slot<Class>>,
+    windows: Vec<Slot<Window>>,
+}
+impl Windows {
+    pub fn register(&mut self, c: Class) -> Result<u16> {
+        if self
+            .classes
+            .iter()
+            .filter_map(|s| s.value.as_ref())
+            .any(|x| x.pid == c.pid && x.instance == c.instance && x.name.to_lowercase() == c.name.to_lowercase())
+        {
+            return Err(1410);
+        }
+        let i = self.classes.iter().position(|s| s.value.is_none() && s.generation < 256).unwrap_or(self.classes.len());
+        if i == self.classes.len() {
+            if i >= 64 {
+                return Err(8);
+            }
+            self.classes.push(Slot { generation: 0, value: None });
+        }
+        let s = &mut self.classes[i];
+        s.value = Some(c);
+        Ok(0xc000 | ((s.generation as u16) << 6) | i as u16)
+    }
+    pub fn class(&self, atom: u16) -> Result<&Class> {
+        if atom & 0xc000 != 0xc000 {
+            return Err(1411);
+        }
+        let s = self.classes.get((atom & 63) as usize).ok_or(1411u32)?;
+        if s.generation != u32::from((atom & 0x3fff) >> 6) {
+            return Err(1411);
+        }
+        s.value.as_ref().ok_or(1411)
+    }
+    pub fn find(&self, mem: &dyn GuestMemory, selector: u64, instance: u64, pid: u32) -> Result<u16> {
+        if selector <= 0xffff {
+            let c = self.class(selector as u16)?;
+            return if c.pid == pid && (instance == 0 || c.instance == instance) {
+                Ok(selector as u16)
+            } else {
+                Err(1411)
+            };
+        }
+        let name = wide(mem, selector)?.to_lowercase();
+        self.classes
+            .iter()
+            .enumerate()
+            .find_map(|(i, s)| {
+                let c = s.value.as_ref()?;
+                (c.pid == pid && c.name.to_lowercase() == name && (c.instance == instance || instance == 0))
+                    .then_some(0xc000 | ((s.generation as u16) << 6) | i as u16)
+            })
+            .ok_or(1411)
+    }
+    pub fn unregister(&mut self, atom: u16, pid: u32) -> Result<()> {
+        let c = self.class(atom)?;
+        if c.pid != pid {
+            return Err(ACCESS);
+        }
+        if c.live != 0 {
+            return Err(1412);
+        }
+        let s = &mut self.classes[(atom & 63) as usize];
+        s.value = None;
+        s.generation += 1;
+        Ok(())
+    }
+    pub fn reserve(&mut self, atom: u16, ctx: CallCtx, style: u32, ex_style: u32, menu: u64) -> Result<u64> {
+        let c = self.class(atom)?;
+        if c.pid != ctx.pid {
+            return Err(ACCESS);
+        }
+        let w = Window {
+            owner: ctx,
+            class: atom,
+            proc: c.proc,
+            instance: c.instance,
+            style,
+            ex_style,
+            user_data: 0,
+            menu,
+            extra: vec![0; c.window_extra],
+            phase: Phase::Creating,
+            visible: false,
+        };
+        let i = self
+            .windows
+            .iter()
+            .position(|s| s.value.is_none() && s.generation < u32::MAX)
+            .unwrap_or(self.windows.len());
+        if i == self.windows.len() {
+            if i >= 65535 {
+                return Err(8);
+            }
+            self.windows.push(Slot { generation: 1, value: None });
+        }
+        self.classes[(atom & 63) as usize].value.as_mut().expect("class").live += 1;
+        let s = &mut self.windows[i];
+        s.value = Some(w);
+        Ok(0x4d57_0000_0000_0000 | (u64::from(s.generation) << 16) | (i + 1) as u64)
+    }
+    fn index(&self, hwnd: u64) -> Result<usize> {
+        if hwnd >> 48 != 0x4d57 || hwnd & 0xffff == 0 {
+            return Err(INVALID_WINDOW);
+        }
+        let i = ((hwnd & 0xffff) - 1) as usize;
+        let s = self.windows.get(i).ok_or(INVALID_WINDOW)?;
+        if u64::from(s.generation) != (hwnd >> 16) & 0xffff_ffff || s.value.is_none() {
+            return Err(INVALID_WINDOW);
+        }
+        Ok(i)
+    }
+    pub fn owned_windows(&self, ctx: CallCtx) -> Vec<u64> {
+        self.windows
+            .iter()
+            .enumerate()
+            .filter_map(|(i, s)| {
+                let w = s.value.as_ref()?;
+                (w.owner == ctx && w.phase != Phase::Destroying)
+                    .then_some(0x4d57_0000_0000_0000 | (u64::from(s.generation) << 16) | (i + 1) as u64)
+            })
+            .collect()
+    }
+    pub fn get(&self, hwnd: u64) -> Result<&Window> {
+        Ok(self.windows[self.index(hwnd)?].value.as_ref().expect("live"))
+    }
+    pub fn owned(&mut self, hwnd: u64, ctx: CallCtx) -> Result<&mut Window> {
+        let i = self.index(hwnd)?;
+        let w = self.windows[i].value.as_mut().expect("live");
+        if w.owner != ctx {
+            return Err(ACCESS);
+        }
+        Ok(w)
+    }
+    pub fn release(&mut self, hwnd: u64) -> Result<()> {
+        let i = self.index(hwnd)?;
+        let w = self.windows[i].value.take().expect("live");
+        self.classes[(w.class & 63) as usize].value.as_mut().expect("retained class").live -= 1;
+        self.windows[i].generation = self.windows[i].generation.saturating_add(1);
+        Ok(())
+    }
+    pub fn long(&self, hwnd: u64, index: i32, width: usize) -> Result<u64> {
+        let w = self.get(hwnd)?;
+        match index {
+            -4 => Ok(w.proc),
+            -6 => Ok(w.instance),
+            -8 => Ok(0),
+            -12 => Ok(w.menu),
+            -16 => Ok(u64::from(w.style)),
+            -20 => Ok(u64::from(w.ex_style)),
+            -21 => Ok(w.user_data),
+            n if n >= 0 => extra(&w.extra, n as usize, width),
+            _ => Err(INVALID_INDEX),
+        }
+    }
+    pub fn class_long(&self, hwnd: u64, index: i32, width: usize) -> Result<u64> {
+        let w = self.get(hwnd)?;
+        let c = self.class(w.class)?;
+        match index {
+            -8 => Ok(c.menu),
+            -10 => Ok(c.brush),
+            -12 => Ok(c.cursor),
+            -14 => Ok(c.icon),
+            -16 => Ok(c.instance),
+            -18 => Ok(c.window_extra as u64),
+            -20 => Ok(c.class_extra.len() as u64),
+            -24 => Ok(c.proc),
+            -26 => Ok(u64::from(c.style)),
+            -32 => Ok(u64::from(w.class)),
+            -34 => Ok(c.small_icon),
+            n if n >= 0 => extra(&c.class_extra, n as usize, width),
+            _ => Err(INVALID_INDEX),
+        }
+    }
+    pub fn set_long(&mut self, hwnd: u64, ctx: CallCtx, index: i32, value: u64, width: usize) -> Result<u64> {
+        let old = self.long(hwnd, index, width)?;
+        let w = self.owned(hwnd, ctx)?;
+        match index {
+            -4 => w.proc = value,
+            -6 => w.instance = value,
+            -12 => w.menu = value,
+            -16 => w.style = value as u32,
+            -20 => w.ex_style = value as u32,
+            -21 => w.user_data = value,
+            n if n >= 0 => put_extra(&mut w.extra, n as usize, value, width)?,
+            _ => return Err(INVALID_INDEX),
+        }
+        Ok(old)
+    }
+}
+fn extra(b: &[u8], n: usize, width: usize) -> Result<u64> {
+    let s = b.get(n..n.checked_add(width).ok_or(INVALID_INDEX)?).ok_or(INVALID_INDEX)?;
+    let mut out = [0; 8];
+    out[..width].copy_from_slice(s);
+    Ok(u64::from_le_bytes(out))
+}
+fn put_extra(b: &mut [u8], n: usize, value: u64, width: usize) -> Result<()> {
+    let s = b.get_mut(n..n.checked_add(width).ok_or(INVALID_INDEX)?).ok_or(INVALID_INDEX)?;
+    s.copy_from_slice(&value.to_le_bytes()[..width]);
+    Ok(())
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use guest_mem::VecMemory;
+    fn class() -> Class {
+        Class {
+            pid: 1,
+            instance: 1,
+            name: "test".into(),
+            proc: 0x1000,
+            style: 0,
+            class_extra: vec![0; 8],
+            window_extra: 8,
+            icon: 0,
+            cursor: 0,
+            brush: 0,
+            menu: 0,
+            small_icon: 0,
+            live: 0,
+        }
+    }
+    const CTX: CallCtx = CallCtx { pid: 1, tid: 2 };
+    #[test]
+    fn class_hwnd_reuse_lifetime_wrong_type_and_owner() {
+        let mut s = Windows::default();
+        let a = s.register(class()).unwrap();
+        assert_eq!(s.register(class()), Err(1410));
+        let h = s.reserve(a, CTX, 0, 0, 0).unwrap();
+        assert_eq!(s.unregister(a, 1), Err(1412));
+        assert!(matches!(s.owned(h, CallCtx { pid: 1, tid: 3 }), Err(ACCESS)));
+        assert!(s.get(4).is_err());
+        s.set_long(h, CTX, -21, u64::MAX, 8).unwrap();
+        assert_eq!(s.long(h, -21, 8), Ok(u64::MAX));
+        s.release(h).unwrap();
+        assert!(s.get(h).is_err());
+        let h2 = s.reserve(a, CTX, 0, 0, 0).unwrap();
+        assert_ne!(h, h2);
+        s.release(h2).unwrap();
+        s.unregister(a, 1).unwrap();
+        let a2 = s.register(class()).unwrap();
+        assert_ne!(a, a2);
+        assert!(s.class(a).is_err());
+    }
+    #[test]
+    fn bad_pointers_and_failed_create_rollback() {
+        let m = VecMemory::new();
+        m.map(0x1000, 0x1000);
+        assert!(Class::read(&m, 0, 1).is_err());
+        assert!(Class::read(&m, 0x1ff0, 1).is_err());
+        assert!(wide(&m, u64::MAX).is_err());
+        let mut s = Windows::default();
+        let a = s.register(class()).unwrap();
+        let h = s.reserve(a, CTX, 0, 0, 0).unwrap();
+        s.release(h).unwrap();
+        assert!(s.get(h).is_err());
+        assert_eq!(s.unregister(a, 1), Ok(()));
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct Desktop {
+    pub windows: Windows,
+    pub queues: crate::messages::Queues,
+}

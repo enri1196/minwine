@@ -1,0 +1,497 @@
+{
+  "schema": "minwine-m9-task04/1",
+  "status": "PROGRESS",
+  "session_finished_utc": "2026-11-08 11:08:38 UTC",
+  "owner": "Codex gpt-6.1-sol",
+  "base_revision": "3f893b2c42775282bb567640fde87ec7b28edb7e",
+  "branch": "master",
+  "committed": false,
+  "decisions": [
+    "D233",
+    "D234",
+    "D235",
+    "D236",
+    "D237"
+  ],
+  "implementation_state": {
+    "sha256": "4479e73fc75937a411b9dfead835bf444d059e5fb596213b15cd28a48d2e7ff7",
+    "algorithm": "SHA256 of sorted non-doc changed paths, NUL, file bytes, NUL; includes untracked implementation files; docs excluded to avoid self reference",
+    "paths": [
+      ".github/workflows/ci.yml",
+      "api/STATUS.md",
+      "api/scope.txt",
+      "api/status.txt",
+      "crates/nt-abi/src/lib.rs",
+      "crates/nt-abi/src/local.rs",
+      "crates/nt-abi/src/window.rs",
+      "crates/nt-layer/src/lib.rs",
+      "crates/nt-layer/src/messages.rs",
+      "crates/nt-layer/src/windows.rs",
+      "crates/nt-types/src/lib.rs",
+      "crates/nt-types/src/syscall.rs",
+      "crates/nt-types/src/window.rs",
+      "crates/platform/src/lib.rs",
+      "crates/platform/src/service.rs",
+      "crates/platform/src/video.rs",
+      "crates/runtime/src/dispatch.rs",
+      "crates/runtime/src/dispatch/tests.rs",
+      "crates/runtime/src/dispatch/tests/windows.rs",
+      "crates/runtime/src/lib.rs",
+      "crates/runtime/src/spawn.rs",
+      "crates/runtime/src/windows.rs",
+      "crates/sys/src/sdl.rs",
+      "guest-dlls/Cargo.lock",
+      "guest-dlls/Cargo.toml",
+      "guest-dlls/user32/Cargo.toml",
+      "guest-dlls/user32/build.rs",
+      "guest-dlls/user32/exports.def",
+      "guest-dlls/user32/src/lib.rs",
+      "tests/conformance/m9_window/case.txt",
+      "tests/guest-progs/m9_window.c",
+      "tests/guest-progs/minwine_user32.def",
+      "xtask/src/checks.rs",
+      "xtask/src/m9.rs"
+    ]
+  },
+  "completion": {
+    "visible_native_wayland_window": true,
+    "semantics_with_native_windows_capture": false,
+    "dll_build_import_export_base_api_checks": true
+  },
+  "exports": [
+    "CreateWindowExW",
+    "DefWindowProcW",
+    "DestroyWindow",
+    "DispatchMessageW",
+    "GetClassLongPtrW",
+    "GetClassLongW",
+    "GetMessageW",
+    "GetWindowLongPtrW",
+    "GetWindowLongW",
+    "PeekMessageW",
+    "PostMessageW",
+    "PostQuitMessage",
+    "RegisterClassExW",
+    "SetWindowLongPtrW",
+    "SetWindowLongW",
+    "ShowWindow",
+    "TranslateMessage",
+    "UnregisterClassW"
+  ],
+  "api_bookkeeping": {
+    "status": "partial",
+    "tests": "m9_window",
+    "target": "M9 for these 18 exact names only",
+    "other_user32_rows": "unchanged",
+    "generated_report": "api-status --write changed only user32 counts/targets and private row 83"
+  },
+  "environment": {
+    "kernel": {
+      "command": [
+        "uname",
+        "-srmo"
+      ],
+      "exit": 0,
+      "output": "Linux 7.3.1-1-cachyos x86_64 GNU/Linux"
+    },
+    "cosmic_compositor": {
+      "command": [
+        "pacman",
+        "-Q",
+        "cosmic-comp"
+      ],
+      "exit": 0,
+      "output": "cosmic-comp 1:1.11.0-1.1"
+    },
+    "cosmic_portal": {
+      "command": [
+        "pacman",
+        "-Q",
+        "xdg-desktop-portal-cosmic"
+      ],
+      "exit": 0,
+      "output": "xdg-desktop-portal-cosmic 1:1.11.0-1.1"
+    },
+    "compiler": {
+      "command": [
+        "rustc",
+        "--version"
+      ],
+      "exit": 0,
+      "output": "rustc 1.97.0 (2d8144b78 2026-07-07)"
+    },
+    "mingw": {
+      "command": [
+        "x86_64-w64-mingw32-clang",
+        "--version"
+      ],
+      "exit": 0,
+      "output": "clang version 23.1.3 (https://github.com/llvm/llvm-project.git 0d261d1ca552c95a8f007e061c787ac7132fbcbc)\nTarget: x86_64-w64-windows-gnu\nThread model: posix\nInstalledDir: /home/enrico/.local/opt/llvm-mingw-20261006-ucrt-ubuntu-22.04-x86_64/bin\nConfiguration file: /home/enrico/.local/opt/llvm-mingw-20261006-ucrt-ubuntu-22.04-x86_64/bin/x86_64-w64-windows-gnu.cfg"
+    },
+    "environment": {
+      "WAYLAND_DISPLAY": "wayland-1",
+      "XDG_RUNTIME_DIR": "/run/user/1000",
+      "XDG_SESSION_TYPE": "wayland",
+      "XDG_CURRENT_DESKTOP": "COSMIC"
+    },
+    "system_sdl_pkgconfig": {
+      "command": [
+        "pkg-config",
+        "--modversion",
+        "sdl3"
+      ],
+      "exit": 0,
+      "output": "3.4.18"
+    }
+  },
+  "linked_host_report": {
+    "log": "target/m9/task-04/linked-host.log",
+    "sha256": "76b62aa430b96902d3cddd8487a649b3b123da136baab1885322609fc28d53bf",
+    "sdl_linked_version": "3.4.20",
+    "pinned_pkg_config": "3.4.20",
+    "profile": "physical COSMIC Wayland desktop"
+  },
+  "validation": {
+    "fmt-final": {
+      "command": "cargo fmt --all -- --check",
+      "exit_code": 0,
+      "started_utc": "2026-11-08T11:07:09.554018+00:00",
+      "seconds": 0.551,
+      "log": "target/m9/task-04/fmt-final.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "clippy-final": {
+      "command": "cargo clippy --workspace --all-targets -- -D warnings",
+      "exit_code": 0,
+      "started_utc": "2026-11-08T11:07:10.127406+00:00",
+      "seconds": 0.039,
+      "log": "target/m9/task-04/clippy-final.log",
+      "sha256": "a13905646e2aed93ec6ea9ed6ac91490a4e01f91af0215c3965279a910612149"
+    },
+    "workspace-tests-complete": {
+      "command": "timeout 1200s cargo test --workspace",
+      "exit_code": 0,
+      "started_utc": "2026-11-08T11:00:29.243106+00:00",
+      "seconds": 15.96,
+      "log": "target/m9/task-04/workspace-tests-complete.log",
+      "sha256": "b7adbeaf4b795f84fc77845df50257c65fc3f99545601ab9ea498f250da5dc0b"
+    },
+    "guest-dlls-final": {
+      "command": "cargo xtask guest-dlls --release",
+      "exit_code": 0,
+      "started_utc": "2026-11-08T10:57:21.389872+00:00",
+      "seconds": 0.281,
+      "log": "target/m9/task-04/guest-dlls-final.log",
+      "sha256": "bb81de895bb569ddb1523d4ff46f79b906df18cb99affab755dc054b69916e69"
+    },
+    "guest-binaries": {
+      "command": "cargo xtask check-guest-binaries",
+      "exit_code": 0,
+      "started_utc": "2026-11-08T10:57:32.953816+00:00",
+      "seconds": 0.047,
+      "log": "target/m9/task-04/guest-binaries.log",
+      "sha256": "2dd87acfd9ac7b6bc65d24061e6a9762fb57b10d3c87f2d63aade39199aa54d6"
+    },
+    "guest-progs-verified": {
+      "command": "cargo xtask guest-progs",
+      "exit_code": 0,
+      "started_utc": "2026-11-08T11:03:02.484004+00:00",
+      "seconds": 16.427,
+      "log": "target/m9/task-04/guest-progs-verified.log",
+      "sha256": "9f59a592efba39ba5ab3fd5859afa6d68ac9554958f311edc93a52635f3c8cf0"
+    },
+    "conformance": {
+      "command": "timeout 900s cargo xtask conformance",
+      "exit_code": 0,
+      "started_utc": "2026-11-08T10:59:37.830080+00:00",
+      "seconds": 428.909,
+      "log": "target/m9/task-04/conformance.log",
+      "sha256": "56d282223c192033426cc3051aa5adf4f091cc031d026a5c5efba10b7844627a"
+    },
+    "check-lints": {
+      "command": "cargo xtask check-lints",
+      "exit_code": 0,
+      "started_utc": "2026-11-08T10:57:33.725315+00:00",
+      "seconds": 0.018,
+      "log": "target/m9/task-04/check-lints.log",
+      "sha256": "4a8af41dba566186b83de522e9cbfd19b370ff469d9688a6d654b5d31a85e147"
+    },
+    "guest-unsafe": {
+      "command": "cargo xtask check-guest-unsafe",
+      "exit_code": 0,
+      "started_utc": "2026-11-08T10:57:33.043557+00:00",
+      "seconds": 0.05,
+      "log": "target/m9/task-04/guest-unsafe.log",
+      "sha256": "407a28a6cb6b2b052c2a49778819c3b596d99d1edcf70a09a2c8ea8b5af2186c"
+    },
+    "platform-deps": {
+      "command": "cargo xtask check-platform-deps",
+      "exit_code": 0,
+      "started_utc": "2026-11-08T10:57:47.693815+00:00",
+      "seconds": 0.018,
+      "log": "target/m9/task-04/platform-deps.log",
+      "sha256": "1803259bffbb01da192fc2e99ce425202d3b9d1f98fcb61481a4ac350d02853f"
+    },
+    "nt-layer-deps": {
+      "command": "cargo xtask check-nt-layer-deps",
+      "exit_code": 0,
+      "started_utc": "2026-11-08T10:57:47.754040+00:00",
+      "seconds": 0.018,
+      "log": "target/m9/task-04/nt-layer-deps.log",
+      "sha256": "e6f7463a44b3fa8e01c11584e7622092e96c4d72ba7caa13027ba39d3918ff6d"
+    },
+    "api-check": {
+      "command": "cargo xtask api-status --check",
+      "exit_code": 0,
+      "started_utc": "2026-11-08T10:57:47.813295+00:00",
+      "seconds": 27.313,
+      "log": "target/m9/task-04/api-check.log",
+      "sha256": "cec93d83b484e31052ad0aaf5482a48b6f1bc6ca4589749a4838fab867fc7a08"
+    },
+    "api-strict": {
+      "command": "cargo xtask api-status --strict",
+      "exit_code": 0,
+      "started_utc": "2026-11-08T10:57:48.969499+00:00",
+      "seconds": 32.427,
+      "log": "target/m9/task-04/api-strict.log",
+      "sha256": "dd36a08ec25e4df024796d2d7fb9ec55fb1cfa97483873a277186b61448723a5"
+    },
+    "ci": {
+      "command": "timeout 1800s cargo xtask ci --without-math-reference",
+      "exit_code": 0,
+      "started_utc": "2026-11-08T11:00:28.087513+00:00",
+      "seconds": 49.447,
+      "log": "target/m9/task-04/ci.log",
+      "sha256": "353e34865827b6321de66281a1eb5ae04ea137a14fd518c445c53e588ea85388"
+    },
+    "focused-conformance-final": {
+      "command": "timeout 60s cargo xtask conformance m9_window m9_callback_abi m9_platform_video",
+      "exit_code": 0,
+      "started_utc": "2026-11-08T11:02:28.240223+00:00",
+      "seconds": 2.506,
+      "log": "target/m9/task-04/focused-conformance-final.log",
+      "sha256": "f1e4d593ed5e612f595ab0f00ffe59d1ff1a78ba05bcc5e56b79941146c23b64"
+    },
+    "window-final": {
+      "command": "env WAYLAND_DEBUG=1 timeout 30s target/debug/minwine run --prefix target/m9/task-04/prefix --system32 target/guest/system32 target/guest-progs/m9_window.exe --capture",
+      "exit_code": 0,
+      "started_utc": "2026-11-08T11:03:03.640806+00:00",
+      "seconds": 8.438,
+      "log": "target/m9/task-04/window-final.log",
+      "sha256": "6693368fc1f8e0414afa0576eeefd689daaec986745e00ce30b1e827306a0683"
+    }
+  },
+  "conformance": {
+    "M0_M8_passed": 145,
+    "M9_skipped_by_default": [
+      "m9_callback_abi: skipped (since M9, implemented up to M8)",
+      "m9_platform_video: skipped (since M9, implemented up to M8)",
+      "m9_window: skipped (since M9, implemented up to M8)"
+    ],
+    "M9_explicit_passed": [
+      "m9_window",
+      "m9_callback_abi",
+      "m9_platform_video"
+    ],
+    "note": "IMPLEMENTED remains 8; M9 cases are tested explicitly, not silently promoted."
+  },
+  "mock_coverage": {
+    "tests": [
+      "windows::tests::class_hwnd_reuse_lifetime_wrong_type_and_owner",
+      "windows::tests::bad_pointers_and_failed_create_rollback",
+      "messages::tests::two_queues_thread_messages_filters_no_remove_and_quit",
+      "window::tests::bad_pointers_shapes_and_owned_arguments",
+      "dispatch::tests::windows::native_failure_and_callback_rejections_rollback_without_locks",
+      "dispatch::tests::windows::output_faults_precede_side_effects_and_quit_is_not_a_dispatch"
+    ],
+    "native_events": "injected close/resize routed to the owner queue; ignored close leaves HWND alive; default close destroys without quitting; callback test uses try_lock to verify no state lock spans guest entry"
+  },
+  "wayland_capture": {
+    "command": {
+      "command": "env WAYLAND_DEBUG=1 timeout 30s target/debug/minwine run --prefix target/m9/task-04/prefix --system32 target/guest/system32 target/guest-progs/m9_window.exe --capture",
+      "exit_code": 0,
+      "started_utc": "2026-11-08T11:03:03.640806+00:00",
+      "seconds": 8.438,
+      "log": "target/m9/task-04/window-final.log",
+      "sha256": "6693368fc1f8e0414afa0576eeefd689daaec986745e00ce30b1e827306a0683"
+    },
+    "environment": {
+      "WAYLAND_DEBUG": "1",
+      "WAYLAND_DISPLAY": "wayland-1",
+      "XDG_RUNTIME_DIR": "/run/user/1000"
+    },
+    "excerpts": [
+      {
+        "line": 188,
+        "text": "minwine[guest]: SDL video driver: wayland"
+      },
+      {
+        "line": 253,
+        "text": "[11:03:03.950764] {Default Queue} xdg_surface#44.configure(8369)"
+      },
+      {
+        "line": 256,
+        "text": "[11:03:03.950768] {Default Queue}  -> xdg_surface#44.ack_configure(8369)"
+      },
+      {
+        "line": 371,
+        "text": "[11:03:03.968218] {mesa egl surface queue}  -> wl_surface#3.attach(wl_buffer#56, 0, 0)"
+      },
+      {
+        "line": 373,
+        "text": "[11:03:03.968224] {mesa egl surface queue}  -> wl_surface#3.commit()"
+      },
+      {
+        "line": 396,
+        "text": "[11:03:03.977305] {Default Queue} wl_surface#3.enter(wl_output#29)"
+      },
+      {
+        "line": 405,
+        "text": "[11:03:03.977326] {Default Queue} wl_callback#49.done(11183858)"
+      },
+      {
+        "line": 490,
+        "text": "m9 window: pass"
+      }
+    ],
+    "result": "real non-null buffer attachment/commit, compositor output entry and frame callback; guest passes and closes cleanly; SDL reports wayland"
+  },
+  "screenshot": {
+    "command": {
+      "command": "timeout 10s gdbus call --session --dest org.freedesktop.impl.portal.desktop.cosmic --object-path /org/freedesktop/portal/desktop --method org.freedesktop.impl.portal.Screenshot.Screenshot /org/freedesktop/portal/desktop/request/minwine_task04/final '' '' '{'\"'\"'interactive'\"'\"': <false>, '\"'\"'modal'\"'\"': <false>}'",
+      "exit_code": 0,
+      "started_utc": "2026-11-08T11:03:04.796741+00:00",
+      "seconds": 0.49,
+      "log": "target/m9/task-04/screenshot-final.log",
+      "sha256": "f6f0faaeb18295d67442ed81403173ba79699ce8365731128d05865a5ab76e13"
+    },
+    "response": "0, URI returned by COSMIC portal backend",
+    "path": "target/m9/task-04/window-final.png",
+    "sha256": "f8c04bfc7b7a8aea4309309c764d22f87a9a74987581df1df9190576832f3a34",
+    "inspection": "visually inspected; titled clear gray Task 04 window on the COSMIC desktop",
+    "tools": "grim absent; cosmic-screenshot frontend timed out (124), COSMIC backend noninteractive screenshot succeeded (0)",
+    "storage": "local ignored target only; raw desktop image is not added to repository"
+  },
+  "artifact_hashes_at_finalize": {
+    "target/debug/minwine": "046b7f007bb0562c556614321621bb027d29df0a2f13d536cb2e8604872a1c9b",
+    "target/guest-progs/m9_window.exe": "45bebed978c4a2a5fb550d3d6ae6bde2adbcfd90d98079de3eaa8e1086284cf5",
+    "target/guest/system32/user32.dll": "9dcfacdd5f06557d66890ee869068c8b553dd69b94fed9e4d69f84cc22709d9b",
+    "target/deps/sdl3-3.4.20/lib/libSDL3.a": "02fdd7d5dbc9231d09e072b4d310c3821aec06c5f447dfdda9aaf99ad49a20e8"
+  },
+  "navigation": "Codegraph first and throughout. Context/explore omitted or misselected requested bodies; node gave outlines or could not resolve file paths; macro-generated Sysno/dll_entry absent. Focused rg -n fallback read only those omitted declarations, test harness and build integration details; recorded in execution record.",
+  "corrections": [
+    {
+      "command": {
+        "command": "cargo xtask guest-progs",
+        "exit_code": 1,
+        "started_utc": "2026-11-08T10:51:19.832349+00:00",
+        "seconds": 10.783,
+        "log": "target/m9/task-04/guest-progs.log",
+        "sha256": "13b1235a1f42f38589f1231c81f36dd4753922241b476e78e051cf83160c9e13"
+      },
+      "resolution": "unused creates counter is now asserted; final guest-progs passes"
+    },
+    {
+      "command": {
+        "command": "timeout 1200s cargo test --workspace",
+        "exit_code": 101,
+        "started_utc": "2026-11-08T10:57:21.389878+00:00",
+        "seconds": 17.052,
+        "log": "target/m9/task-04/workspace-tests.log",
+        "sha256": "a67839bc0cf4a827181fdce21d5c4563adb751712e4e9b200ca90995fdef56ee"
+      },
+      "resolution": "preferred-base list order corrected to match ABI table; full tests rerun and pass"
+    },
+    {
+      "command": {
+        "command": "env WAYLAND_DEBUG=1 timeout 30s target/debug/minwine run --prefix target/m9/task-04/prefix --system32 target/guest/system32 target/guest-progs/m9_window.exe",
+        "exit_code": 0,
+        "started_utc": "2026-11-08T10:51:52.283805+00:00",
+        "seconds": 1.613,
+        "log": "target/m9/task-04/window-initial.log",
+        "sha256": "d0bcd1ec5039e07a3109ce32b9efa6194a9e58cf8e7a36990541a81fda0e3dd7"
+      },
+      "resolution": "exit 0 was semantic assertions only; framebuffer unavailable, no mapping claimed; fixture now asserts initial presentation"
+    },
+    {
+      "command": {
+        "command": "env WAYLAND_DEBUG=1 timeout 30s target/debug/minwine run --prefix target/m9/task-04/prefix --system32 target/guest/system32 target/guest-progs/m9_window.exe --capture",
+        "exit_code": 1,
+        "started_utc": "2026-11-08T10:55:33.645183+00:00",
+        "seconds": 8.413,
+        "log": "target/m9/task-04/window-gles.log",
+        "sha256": "ffeaec349d0f96bd774ce9dd42b028cfd30b17241337676b6c514f0ac50ed941"
+      },
+      "resolution": "cached sdl3-sys rlib retained old native library; targeted cargo clean -p sdl3-sys then rebuild linked the D237 GLES-capable archive"
+    }
+  ],
+  "additional_commands": {
+    "sdl-build": {
+      "command": "timeout 600s cargo xtask sdl-build",
+      "exit_code": 0,
+      "started_utc": "2026-11-08T10:53:14.377361+00:00",
+      "seconds": 6.933,
+      "log": "target/m9/task-04/sdl-build.log",
+      "sha256": "e047a558be9c454fd714a5fa5701d6df730259e97ec034238059669062788e99"
+    },
+    "refresh-sdl-link": {
+      "command": "cargo clean -p sdl3-sys",
+      "exit_code": 0,
+      "started_utc": "2026-11-08T10:55:46.726864+00:00",
+      "seconds": 0.018,
+      "log": "target/m9/task-04/refresh-sdl-link.log",
+      "sha256": "5e727c230e7b9dfb47caf9a693d61b8ddd4d3d35829f01211fa148d49bad40cc"
+    },
+    "fixture-imports": {
+      "command": "llvm-readobj --coff-imports target/guest-progs/m9_window.exe",
+      "exit_code": 0,
+      "started_utc": "2026-11-08T11:00:16.439287+00:00",
+      "seconds": 0.006,
+      "log": "target/m9/task-04/fixture-imports.log",
+      "sha256": "0f7c86abd9ac69f017aaee5735dbc5c18448fec15e0f654a8f0f615cbeb707a3"
+    },
+    "api-write": {
+      "command": "cargo xtask api-status --write",
+      "exit_code": 0,
+      "started_utc": "2026-11-08T10:56:24.877732+00:00",
+      "seconds": 16.11,
+      "log": "target/m9/task-04/api-write.log",
+      "sha256": "38ac3b113a1884fcef738d09369dedcaf973f380c15d62eec5cecf0daa10971e"
+    },
+    "focused-runtime-events": {
+      "command": "cargo test -p runtime dispatch::tests::windows",
+      "exit_code": 0,
+      "started_utc": "2026-11-08T11:00:16.024218+00:00",
+      "seconds": 0.392,
+      "log": "target/m9/task-04/focused-runtime-events.log",
+      "sha256": "9c15194efabd918bc6b50823f061365f706679353c2565382afca281b4fae06d"
+    },
+    "pinned-sdl-version": {
+      "command": "env PKG_CONFIG_LIBDIR=/home/enrico/Projects/minwine/target/deps/sdl3-3.4.20/lib/pkgconfig pkg-config --modversion sdl3",
+      "exit_code": 0,
+      "started_utc": "2026-11-08T11:03:02.443240+00:00",
+      "seconds": 0.001,
+      "log": "target/m9/task-04/pinned-sdl-version.log",
+      "sha256": "7685885bc64c665d5209e7b67afb9888a228f5524c74dfae5fc8786edafff7e8"
+    },
+    "screenshot-final": {
+      "command": "timeout 10s gdbus call --session --dest org.freedesktop.impl.portal.desktop.cosmic --object-path /org/freedesktop/portal/desktop --method org.freedesktop.impl.portal.Screenshot.Screenshot /org/freedesktop/portal/desktop/request/minwine_task04/final '' '' '{'\"'\"'interactive'\"'\"': <false>, '\"'\"'modal'\"'\"': <false>}'",
+      "exit_code": 0,
+      "started_utc": "2026-11-08T11:03:04.796741+00:00",
+      "seconds": 0.49,
+      "log": "target/m9/task-04/screenshot-final.log",
+      "sha256": "f6f0faaeb18295d67442ed81403173ba79699ce8365731128d05865a5ab76e13"
+    }
+  },
+  "open_items": [
+    "Native Windows run/capture of the SDL-free m9_window.exe, recording exact Windows build, stdout, exit and semantics. No Windows execution claimed."
+  ],
+  "scope_limits": [
+    "Custom Unicode classes and top-level windows only; API status remains partial.",
+    "Tasks 23-27 retain sent/modal/ANSI/controls, guest GDI, focus/clipboard and keyboard breadth.",
+    "Callback PE modules retain D232 process-lifetime pins.",
+    "No performance claim, math-reference suite, commit, branch switch, remote or credential changes.",
+    "Known fuzz SDL setup and non-root SDL configure issues remain outside this change."
+  ],
+  "raw_storage": "target/m9/task-04; producing base revision, implementation hash, commands, exits, hashes and compact capture excerpts retained here. Raw logs/images are local transient artifacts, not checked in."
+}

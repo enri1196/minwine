@@ -416,6 +416,7 @@ each DLL's `build.rs`.
 | msvcrt.dll (M8, D107) | `0x3FF8_0500_0000` |
 | vcruntime140_1.dll (M8, D166) | `0x3FF8_0600_0000` |
 | msvcp140.dll (M8, D166, D169) | `0x3FF8_0700_0000` |
+| user32.dll (M9 Task 04, D233) | `0x3FF8_0800_0000` |
 
 They sit just below the end of the guest range. Windows uses
 `0x7FF8_xxxx_xxxx`, but on Linux that is where host mappings live (D27).
@@ -879,3 +880,48 @@ revokes callback contexts and parks workers (D95, no join of blocked native I/O)
 destroys native objects on original main, then releases services. Queue locks
 never overlap native work, guest calls, waits or detach. No NT/VM/module-table
 lock is held across a round trip. Existing D73 loader serialization remains.
+
+## M9 user32 window bridge (D233–D237)
+
+Append Local call **83 MinwineWindow(operation, arguments, result)**, argc=3.
+`arguments` is exactly 12 little-endian u64 slots (96 bytes), copied once;
+`result` is 16 writable bytes: u64 Windows return, u32 Win32 error (zero means
+leave last error unchanged), u32 reserved=0. NTSTATUS reports envelope/memory
+failure; normal operations return SUCCESS with Windows result/error. GetMessage
+returns -1 on failure, zero for WM_QUIT, positive for other messages. No Windows
+export is added to ntdll. user32 uses guest-common's gate helper; it imports no
+DLL and no native library. Every guest memory access on the host is guarded.
+
+| op | operation | argument slots |
+|---:|---|---|
+| 1 | RegisterClassExW | WNDCLASSEXW pointer (80 bytes) |
+| 2 | UnregisterClassW | class name/atom, hInstance |
+| 3 | CreateWindowExW | CREATESTRUCTW pointer (80 bytes) |
+| 4 | DestroyWindow | HWND |
+| 5 | ShowWindow | HWND, command |
+| 6 | PostMessageW | HWND, message, wParam, lParam |
+| 7 | PostQuitMessage | DWORD exit code |
+| 8 | PeekMessageW | MSG out, HWND filter, min, max, flags |
+| 9 | GetMessageW | MSG out, HWND filter, min, max, 1 |
+| 10 | DispatchMessageW | MSG pointer (48 bytes) |
+| 11 | DefWindowProcW | HWND, message, wParam, lParam |
+| 12 | window long | HWND, signed index, write flag, value, width 4/8 |
+| 13 | class long query | HWND, signed index, 0, 0, width 4/8 |
+| 14 | TranslateMessage | MSG pointer |
+
+CREATESTRUCTW is user32 stack storage retained until the synchronous create
+returns, including nested WM_NCCREATE/WM_CREATE callbacks. Only guest addresses
+from the caller appear in it. Callback dispatch uses D230/D232 on the owning
+Windows thread; no state lock spans guest entry or native work. HWNDs use
+`0x4d57` in bits 48–63, a 32-bit slot generation in bits 16–47, and slot+1
+in bits 0–15. Class atoms use `0xc000 | generation<<6 | slot` (64 slots,
+256 generations, then retirement). Neither is an SDL pointer or an NT handle.
+State is per application runtime and checked against the calling Windows identity.
+
+The current slice supports application classes and top-level Unicode windows.
+Class/window extra bytes, WndProc, instance, style, ex-style, ID and userdata
+queries are bounded and original guest values. Sent messages, subclass chains,
+child controls, class setters and keyboard translation await their owner tasks.
+SDL exposes/size events re-present the initial clear surface; close events post
+WM_CLOSE. Task 24 owns guest painting. SDL uses its GLES2-backed surface API
+(D237), with no direct EGL/Wayland calls from minwine.

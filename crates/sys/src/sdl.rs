@@ -102,6 +102,8 @@ static OWNER_TAKEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBoo
 pub struct Owner {
     tid: u32,
     video: bool,
+    windows: std::collections::BTreeMap<u64, *mut sdl3_sys::video::SDL_Window>,
+    events: Vec<WindowEvent>,
     _thread: std::marker::PhantomData<std::rc::Rc<()>>,
 }
 
@@ -118,7 +120,13 @@ impl Owner {
         {
             return Err("SDL main-thread owner already exists".into());
         }
-        Ok(Self { tid, video: false, _thread: std::marker::PhantomData })
+        Ok(Self {
+            tid,
+            video: false,
+            windows: Default::default(),
+            events: Vec::new(),
+            _thread: std::marker::PhantomData,
+        })
     }
 
     pub fn initialize_video(&mut self) -> Result<String, String> {
@@ -130,6 +138,10 @@ impl Owner {
         unsafe { sdl3_sys::main::SDL_SetMainReady() };
         // SAFETY: static valid C strings, consumed synchronously by SDL.
         if !unsafe { SDL_SetHint(SDL_HINT_VIDEO_DRIVER, c"wayland".as_ptr()) } {
+            return Err(last_error());
+        }
+        // SAFETY: static valid strings, copied by SDL; fixes its surface renderer (D237).
+        if !unsafe { SDL_SetHint(sdl3_sys::hints::SDL_HINT_FRAMEBUFFER_ACCELERATION, c"opengles2".as_ptr()) } {
             return Err(last_error());
         }
         // SAFETY: process-main thread, no pointer arguments; video is on demand.
@@ -146,15 +158,121 @@ impl Owner {
         Ok(driver)
     }
 
+    /// Hidden SDL window. Only opaque owned IDs leave sys.
+    pub fn create_window(&mut self, id: u64, title: &str, width: i32, height: i32) -> Result<(), String> {
+        self.initialize_video()?;
+        if self.windows.contains_key(&id) || width <= 0 || height <= 0 {
+            return Err("invalid window request".into());
+        }
+        let title = std::ffi::CString::new(title).map_err(|_| "NUL in title")?;
+        // SAFETY: owner thread, valid title copied synchronously; no guest pointer.
+        let p = unsafe {
+            sdl3_sys::video::SDL_CreateWindow(
+                title.as_ptr(),
+                width,
+                height,
+                sdl3_sys::video::SDL_WINDOW_HIDDEN | sdl3_sys::video::SDL_WINDOW_RESIZABLE,
+            )
+        };
+        if p.is_null() {
+            return Err(last_error());
+        }
+        self.windows.insert(id, p);
+        Ok(())
+    }
+    pub fn show_window(&mut self, id: u64, show: bool) -> Result<(), String> {
+        let p = *self.windows.get(&id).ok_or("unknown native window")?;
+        if show {
+            // SAFETY: live SDL window, current original-main owner.
+            if !unsafe { sdl3_sys::video::SDL_ShowWindow(p) } {
+                return Err(last_error());
+            }
+            self.clear_window(id)
+        } else {
+            // SAFETY: live SDL window, current original-main owner.
+            if unsafe { sdl3_sys::video::SDL_HideWindow(p) } { Ok(()) } else { Err(last_error()) }
+        }
+    }
+    fn clear_window(&mut self, id: u64) -> Result<(), String> {
+        let p = *self.windows.get(&id).ok_or("unknown native window")?;
+        // SAFETY: live SDL window; surface remains SDL-owned and is not retained.
+        let surface = unsafe { sdl3_sys::video::SDL_GetWindowSurface(p) };
+        if surface.is_null() {
+            return Err(last_error());
+        }
+        // SAFETY: valid SDL surface, null rectangle means whole surface.
+        if !unsafe { sdl3_sys::surface::SDL_FillSurfaceRect(surface, std::ptr::null(), 0xff303030) } {
+            return Err(last_error());
+        }
+        // SAFETY: valid live window and freshly filled SDL surface on owner thread.
+        if !unsafe { sdl3_sys::video::SDL_UpdateWindowSurface(p) } {
+            return Err(last_error());
+        }
+        Ok(())
+    }
+    pub fn destroy_window(&mut self, id: u64) {
+        if let Some(p) = self.windows.remove(&id) {
+            // SAFETY: uniquely owned live window removed before destruction.
+            unsafe { sdl3_sys::video::SDL_DestroyWindow(p) };
+        }
+    }
+    pub fn drain_window_events(&mut self) -> Vec<WindowEvent> {
+        std::mem::take(&mut self.events)
+    }
+
     pub fn pump(&mut self) {
         debug_assert_eq!(self.tid, crate::thread::gettid());
         if self.video {
-            // SAFETY: this non-Send token owns initialized video on main.
-            unsafe { sdl3_sys::events::SDL_PumpEvents() };
+            loop {
+                let mut event = std::mem::MaybeUninit::<sdl3_sys::events::SDL_Event>::uninit();
+                // SAFETY: valid writable event storage; only this owner consumes SDL events.
+                if !unsafe { sdl3_sys::events::SDL_PollEvent(event.as_mut_ptr()) } {
+                    break;
+                }
+                // SAFETY: SDL_PollEvent returned true and initialized this event.
+                let event = unsafe { event.assume_init() };
+                // SAFETY: the event type is the common initial field of every union variant.
+                let kind = unsafe { event.r#type };
+                use sdl3_sys::events::*;
+                if kind == SDL_EVENT_WINDOW_CLOSE_REQUESTED.0
+                    || kind == SDL_EVENT_WINDOW_EXPOSED.0
+                    || kind == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED.0
+                    || kind == SDL_EVENT_WINDOW_RESIZED.0
+                {
+                    // SAFETY: the type above identifies an SDL_WindowEvent variant.
+                    let w = unsafe { event.window };
+                    let id = self.windows.iter().find_map(|(id, p)| {
+                        // SAFETY: live SDL window owned by this token.
+                        (unsafe { sdl3_sys::video::SDL_GetWindowID(*p) } == w.windowID).then_some(*id)
+                    });
+                    if let Some(id) = id {
+                        if kind == SDL_EVENT_WINDOW_CLOSE_REQUESTED.0 {
+                            self.events.push(WindowEvent::Close(id));
+                        } else {
+                            let p = self.windows[&id];
+                            // SAFETY: live SDL window on the owner; hidden windows have no presentable role.
+                            let flags = unsafe { sdl3_sys::video::SDL_GetWindowFlags(p) };
+                            if flags.0 & sdl3_sys::video::SDL_WINDOW_HIDDEN.0 == 0
+                                && let Err(e) = self.clear_window(id)
+                            {
+                                self.events.push(WindowEvent::Error(id, e));
+                            }
+                            if kind == SDL_EVENT_WINDOW_RESIZED.0 {
+                                self.events.push(WindowEvent::Size(id, w.data1, w.data2));
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
     pub fn shutdown(&mut self) {
+        let ids: Vec<_> = self.windows.keys().copied().collect();
+        for id in ids {
+            self.destroy_window(id);
+        }
+        self.events.clear();
         if self.video {
             // SAFETY: quit exactly the subsystem this owner initialized.
             unsafe { SDL_QuitSubSystem(SDL_INIT_VIDEO) };
@@ -168,4 +286,12 @@ impl Drop for Owner {
         self.shutdown();
         OWNER_TAKEN.store(false, std::sync::atomic::Ordering::Release);
     }
+}
+
+/// Owned platform input; never contains an SDL or Wayland address.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WindowEvent {
+    Close(u64),
+    Size(u64, i32, i32),
+    Error(u64, String),
 }

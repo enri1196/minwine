@@ -23,6 +23,7 @@ pub struct CommandId {
 pub enum Command {
     Identity(Vec<u8>),
     InitializeVideo,
+    Window(crate::video::Command),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -65,6 +66,7 @@ struct State {
     next: u64,
     queue: VecDeque<Job>,
     pending: BTreeMap<CommandId, mpsc::Sender<Answer>>,
+    events: VecDeque<crate::video::WindowEvent>,
 }
 #[derive(Debug)]
 struct Shared {
@@ -110,6 +112,9 @@ impl Drop for Pending {
 }
 
 impl Client {
+    pub fn drain_window_events(&self) -> Vec<crate::video::WindowEvent> {
+        lock(&self.shared.state).events.drain(..).collect()
+    }
     pub fn generation(&self) -> u64 {
         self.shared.generation
     }
@@ -122,6 +127,9 @@ impl Client {
             return Err(Error::StaleGeneration);
         }
         if matches!(&command, Command::Identity(p) if p.len() > MAX_PAYLOAD) {
+            return Err(Error::PayloadTooLarge);
+        }
+        if matches!(&command,Command::Window(crate::video::Command::Create{title,..}) if title.len()>MAX_PAYLOAD) {
             return Err(Error::PayloadTooLarge);
         }
         let (tx, rx) = mpsc::channel();
@@ -164,6 +172,12 @@ pub trait Backend {
     fn initialize_video(&mut self) -> Result<String, String>;
     fn pump(&mut self);
     fn shutdown(&mut self);
+    fn window(&mut self, _command: crate::video::Command) -> Result<Vec<u8>, String> {
+        Err("window backend unavailable".into())
+    }
+    fn window_events(&mut self) -> Vec<crate::video::WindowEvent> {
+        Vec::new()
+    }
 }
 
 #[derive(Debug)]
@@ -176,6 +190,12 @@ impl SdlBackend {
     }
 }
 impl Backend for SdlBackend {
+    fn window(&mut self, command: crate::video::Command) -> Result<Vec<u8>, String> {
+        command.run(&mut self.owner)
+    }
+    fn window_events(&mut self) -> Vec<crate::video::WindowEvent> {
+        self.owner.drain_window_events()
+    }
     fn tid(&self) -> u32 {
         sys::thread::gettid()
     }
@@ -209,6 +229,7 @@ impl<B: Backend> Owner<B> {
                 next: 1,
                 queue: VecDeque::new(),
                 pending: BTreeMap::new(),
+                events: VecDeque::new(),
             }),
             wake: Condvar::new(),
         });
@@ -243,6 +264,14 @@ impl<B: Backend> Owner<B> {
             if let Some(Job { id, command }) = job {
                 let payload = match command {
                     Command::Identity(p) => Ok(p),
+                    Command::Window(command) => self
+                        .backend
+                        .initialize_video()
+                        .and_then(|_| {
+                            self.video = true;
+                            self.backend.window(command)
+                        })
+                        .map_err(Error::Native),
                     Command::InitializeVideo => self
                         .backend
                         .initialize_video()
@@ -256,6 +285,14 @@ impl<B: Backend> Owner<B> {
                 // owner identity/pump evidence and no init-to-pump wait cycle.
                 if self.video {
                     self.backend.pump();
+                    let events = self.backend.window_events();
+                    let mut state = lock(&self.client.shared.state);
+                    for e in events {
+                        if state.events.len() < 4096 {
+                            state.events.push_back(e);
+                        }
+                    }
+                    drop(state);
                     self.pumps += 1;
                 }
                 let answer =
@@ -266,6 +303,14 @@ impl<B: Backend> Owner<B> {
                 }
             } else if self.video {
                 self.backend.pump();
+                let events = self.backend.window_events();
+                let mut state = lock(&self.client.shared.state);
+                for e in events {
+                    if state.events.len() < 4096 {
+                        state.events.push_back(e);
+                    }
+                }
+                drop(state);
                 self.pumps += 1;
             }
         }

@@ -2209,3 +2209,23 @@ kernelbase.dll CompareStringW partial tests=conformance:k32_nls_basics21,conform
 ntdll.dll RtlFormatMessage partial tests=conformance:ntdll_rtlmessage21,conformance:ntdll_rtlmessage21_windows,rtl::message::tests # D187: native byte lengths, NULL length, wrapping/stars and literal unsupported insert letters; D188 insert-overflow terminator now pinned at bytes4..9; broader insert/width interactions remain partial; undocumented, one build only
 ntdll.dll RtlFormatMessageEx partial tests=conformance:ntdll_rtlmessage21,rtl::message::tests # D187: plain NULL-length call agrees on Windows 26100.33674; all four candidate insert calls AV incl flags0, so final-argument/insert ABI remains unverified (not proven ignored flags)
 ntdll.dll RtlLoadString partial tests=conformance:ntdll_rtlmessage21_windows # D183: undocumented, Wine lacks it; loaded-image RT_STRING lookup only (language, flags and language-name outputs STATUS_NOT_IMPLEMENTED); statuses unverified on Windows
+
+# D233: bounded Unicode custom-class/top-level window slice; native Windows capture pending.
+user32.dll CreateWindowExW partial tests=m9_window
+user32.dll DefWindowProcW partial tests=m9_window
+user32.dll DestroyWindow partial tests=m9_window
+user32.dll DispatchMessageW partial tests=m9_window
+user32.dll GetClassLongPtrW partial tests=m9_window
+user32.dll GetClassLongW partial tests=m9_window
+user32.dll GetMessageW partial tests=m9_window
+user32.dll GetWindowLongPtrW partial tests=m9_window
+user32.dll GetWindowLongW partial tests=m9_window
+user32.dll PeekMessageW partial tests=m9_window
+user32.dll PostMessageW partial tests=m9_window
+user32.dll PostQuitMessage partial tests=m9_window
+user32.dll RegisterClassExW partial tests=m9_window
+user32.dll SetWindowLongPtrW partial tests=m9_window
+user32.dll SetWindowLongW partial tests=m9_window
+user32.dll ShowWindow partial tests=m9_window
+user32.dll TranslateMessage partial tests=m9_window
+user32.dll UnregisterClassW partial tests=m9_window

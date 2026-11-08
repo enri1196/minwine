@@ -242,6 +242,9 @@ impl<H: Host> Runtime<H> {
     /// initialization order, under the loader lock; then the thread's TLS
     /// blocks go.
     pub(crate) fn shutdown_thread(&self) -> GateResult {
+        if let Err(g) = self.shutdown_windows() {
+            return g;
+        }
         let Some(cur) = threads::current() else { return status(NtStatus::SUCCESS) };
         let _loader = self.loader.guard(cur.ctx.tid);
         let steps = lock(&self.modules).thread_steps(false);

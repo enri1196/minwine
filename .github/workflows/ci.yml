@@ -24,7 +24,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ninja-build build-essential pkg-config \
-            libwayland-dev wayland-protocols libxkbcommon-dev libegl-dev libdecor-0-dev libpipewire-0.3-dev
+            libwayland-dev wayland-protocols libxkbcommon-dev libegl-dev libgles-dev libdecor-0-dev libpipewire-0.3-dev
       - name: Build the pinned SDL3 3.4.20 (docs/dependencies.md §5)
         run: timeout 1200s cargo xtask sdl-build
       - name: Install host mathematical reference libraries (D142)
@@ -52,7 +52,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ninja-build build-essential pkg-config \
-            libwayland-dev wayland-protocols libxkbcommon-dev libegl-dev libdecor-0-dev libpipewire-0.3-dev
+            libwayland-dev wayland-protocols libxkbcommon-dev libegl-dev libgles-dev libdecor-0-dev libpipewire-0.3-dev
       - name: Build the pinned SDL3 3.4.20 (docs/dependencies.md §5)
         run: timeout 1200s cargo xtask sdl-build
       - name: Install llvm-mingw

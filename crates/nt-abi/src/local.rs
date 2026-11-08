@@ -13,6 +13,7 @@ use crate::{out_ptr, read_ansi_string, read_unicode_string};
 /// A decoded local request.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LocalRequest {
+    Window(crate::window::Request),
     Platform(Request),
     Callback(Callback),
     /// `NtAllocateVirtualMemory(ProcessHandle, *BaseAddress, ZeroBits,
@@ -256,6 +257,7 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory) -> Result<LocalRequest, NtS
     let a = &call.args;
     match nr {
         Sysno::MinwinePlatformRequest => crate::platform::decode(mem, a).map(LocalRequest::Platform),
+        Sysno::MinwineWindow => crate::window::decode(mem, a).map(LocalRequest::Window),
         Sysno::MinwineCallback => crate::platform::decode_callback(mem, a).map(LocalRequest::Callback),
         Sysno::NtAllocateVirtualMemory => {
             let (base_ptr, base) = in_out(mem, a[1])?;

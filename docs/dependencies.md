@@ -117,7 +117,7 @@ match and the Wayland and PipeWire drivers as available, and `cargo xtask ci
 
 CI builds it in the `host` and `guest` jobs of `.github/workflows/ci.yml`, after
 installing `ninja-build build-essential pkg-config libwayland-dev wayland-protocols
-libxkbcommon-dev libegl-dev libdecor-0-dev libpipewire-0.3-dev`. That package set
+libxkbcommon-dev libegl-dev libgles-dev libdecor-0-dev libpipewire-0.3-dev`. That package set
 was checked in a clean `ubuntu:24.04` container: the build completes and every
 pkg-config module the configure reads is found.
 
@@ -150,3 +150,14 @@ Observed on the development host; not pinned, and not used for the pinned
 build: SDL3 3.4.18 (`pkg-config`), PipeWire 1.6.10, Wayland client 1.26.0,
 wayland-protocols 1.50, libdecor 0.2.5, xkbcommon 1.13.2. The host kernel is
 7.3.1-1-cachyos.
+
+Task 04 refinement (D237): `SDL_OPENGLES=ON` supplies the internal GLES2
+texture renderer needed by SDL_GetWindowSurface on Wayland. Desktop OpenGL,
+Vulkan and X11 remain OFF. minwine uses SDL surface APIs only; SDL owns EGL
+and Wayland presentation. The original Task 02 all-renderers-disabled build
+could create windows but could not attach a framebuffer.
+
+After rebuilding SDL in an existing host target directory, invalidate its cached
+native bundle once with `cargo clean -p sdl3-sys` before relinking the runtime.
+A fresh build needs no refresh. Task 04 observed the old archive inside the
+cached sdl3-sys rlib even after installing the new SDL archive.

@@ -516,3 +516,5 @@ fn callback_registration_waits_for_an_unload_to_finish() {
         assert_eq!(done_rx.recv_timeout(Duration::from_secs(2)).unwrap(), Err(NtStatus::INVALID_PARAMETER));
     });
 }
+
+mod windows;

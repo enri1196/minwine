@@ -537,7 +537,7 @@ Benchmark baseline and result, if applicable: no performance optimization or cla
 Remaining limitations / external blockers / follow-up owners: no Task 03 blocker. Explicit 0–16 scalar argument slots with integer/pointer return; FP/vector/aggregate return adapters require their consumer. Registrations pin PE code until process exit; detach revokes invocation, and future unloadable registrations need tested retirement. D79 prevents unwinding Rust/host frames. Task 04 owns window/class/message behavior; 07 APC alertability; 21/34 COM/audio adaptation. Original-main teardown logically detaches/parks blocked workers under D95 and never joins indefinitely blocked native I/O. User explicitly permits rg/direct reads here, superseding section 3.6. No branch/commit/push/credential or workflow action.
 Finished UTC and final revision or working-tree diff hash: 2026-11-08 08:33:08 UTC; still master at bc929c84fdd78e3e451c1734ae6ea8587619a33a. Implementation state SHA-256 `0b4ecf803d9e218833aeeff7e2dfdff2e62bddc2cb2d66728059ada8df375063` (sorted non-doc changed paths plus contents, exact algorithm/path list in durable manifest). Full final tracked diff and changed-file hashes are in target/m9/task-03/final-state.json; no commit was made. Durable compact evidence, command exit codes, environments and raw-log SHA-256 values: docs/m9-evidence/task03.json; raw logs/environment/commands remain under target/m9/task-03/.
 
-### Task 04 [TODO] — Deliver the first real window, window class and message-loop slice
+### Task 04 [PROGRESS] — Deliver the first real window, window class and message-loop slice
 
 **Dependencies:** 03. **Primary files:** new `guest-dlls/user32`;
 new window/queue state in `crates/nt-layer` and platform service;
@@ -573,11 +573,49 @@ two queues and quit. Record actual mapped-window evidence, not just construction
 
 **Completion items**
 
-- [ ] An SDL-free guest creates and closes a visible native Wayland window.
+- [x] An SDL-free guest creates and closes a visible native Wayland window.
 - [ ] Class, callback, queue, quit and failed-creation semantics have conformance evidence.
-- [ ] New DLL is included in build, import/export/base checks and API bookkeeping.
+- [x] New DLL is included in build, import/export/base checks and API bookkeeping.
+
+Execution record
+Owner / agent / session: Codex gpt-6.1-sol; Task 04 working-tree implementation session, continued 2026-11-08.
+Claimed UTC: 2026-11-08 10:40:55 UTC (existing claim retained; no second claim).
+Starting branch, HEAD and worktree changes: master at 3f893b2c42775282bb567640fde87ec7b28edb7e. Earlier claim started clean; this continuation verified only this document was modified. No branch/commit/stash/reset/push/remote/credential operations performed.
+Dependency evidence checked: Task 03 [DONE], D230–D232 and docs/m9-evidence/task03.json; the current owner, registered callbacks, explicit Win64 frame, private decoders and guest build contracts were inspected through Codegraph. Task 03's callback/video conformance cases were rerun successfully.
+Decision entries and scope-ledger rows: D233 (user32 base/export/private call 83), D234 (generation IDs), D235 (queues and synchronous lifetime), D236 (SDL surface presentation), D237 (SDL's GLES2 surface dependency, discovered by actual failure). All 18 new exports belong to T04 in the frozen docs/m9-api-scope.tsv; exact scope rules move only these 18 to M9. Other user32 rows stay later/missing. API status is partial, never tested/full completion; api/STATUS.md was regenerated with api-status --write for those rows, aggregate counts and private gateway row 83 only.
+Changed files / exported APIs: new guest-dlls/user32/{Cargo.toml,build.rs,exports.def,src/lib.rs}; nt-types/window.rs, nt-abi/window.rs and Local call 83 integration; nt-layer/{windows,messages}.rs; runtime/windows.rs, dispatch state/tests and thread shutdown; platform/video.rs and service; sys/sdl.rs; guest workspace/lock and xtask binary-base table; SDL build option and the two existing CI SDL package lists; docs/abi.md, decisions.md, dependencies.md, this record and docs/m9-evidence/task04.json; tests/guest-progs/{m9_window.c,minwine_user32.def} and tests/conformance/m9_window/case.txt. Exports: RegisterClassExW, UnregisterClassW, CreateWindowExW, DefWindowProcW, DestroyWindow, ShowWindow, PostMessageW, PostQuitMessage, PeekMessageW, GetMessageW, TranslateMessage, DispatchMessageW, GetWindowLongPtrW, GetWindowLongW, SetWindowLongPtrW, SetWindowLongW, GetClassLongPtrW, GetClassLongW.
+Commands, exit codes and log paths: target/m9/task-04/commands.jsonl retains the exact commands, UTC times, exits and SHA-256 of each log. Final command results and capture hashes are retained durably in docs/m9-evidence/task04.json. Every required command passed (exit 0); default conformance passed 145 cases and the three M9 cases passed explicitly. The command table below gives each final log. Codegraph context/search/node/explore were used first and throughout navigation. Its explore omitted requested service/sys/wire/build bodies or returned unrelated files; node cannot resolve qualified file paths and gives only struct/constant outlines; macro-generated Sysno and dll_entry were absent. Focused rg -n reads filled only those omitted declarations/integration details under the user's explicit fallback. No broad source search replaced Codegraph.
+Windows / compositor / hardware evidence and exact versions: physical COSMIC Wayland desktop (cosmic-comp and xdg-desktop-portal-cosmic 1:1.11.0-1.1), Linux 7.3.1-1-cachyos x86-64, linked SDL 3.4.20 confirmed by doctor JSON and pinned pkg-config (the system pkg-config separately reports 3.4.18 and was not linked). WAYLAND_DISPLAY=wayland-1, XDG_RUNTIME_DIR=/run/user/1000. Native run: env WAYLAND_DEBUG=1 timeout 30s target/debug/minwine run --prefix target/m9/task-04/prefix --system32 target/guest/system32 target/guest-progs/m9_window.exe --capture, exit 0, target/m9/task-04/window-final.log. It reports SDL video driver: wayland, xdg_surface configure/ack, non-null wl_buffer attachment and commit, wl_surface enter(wl_output), frame callback, and m9 window: pass. COSMIC backend Screenshot call returned response 0; screenshot target/m9/task-04/window-final.png visibly shows the clear window. grim absent; cosmic-screenshot frontend timed out (124), so capture used org.freedesktop.impl.portal.desktop.cosmic Screenshot noninteractively; exact call/result in screenshot-final.log. No X11 fallback or minwine raw Wayland calls. Raw logs/images remain local under target; compact metadata/excerpts/hashes are in task04.json. Native Windows execution/capture is unavailable here and is NOT claimed; the same SDL-free fixture is portable to Windows for that capture.
+Benchmark baseline and result, if applicable: none; no performance claim. No math-reference suite was run.
+Remaining limitations / external blockers / follow-up owners: the unchecked semantics item awaits a native Windows run/capture of m9_window.exe (class/callback/queue/quit/create-failure behavior and exact Windows build). Linux self-checks and deterministic mocks pass but do not substitute for that evidence. Task remains [PROGRESS]. Tasks 23–27 retain sent/modal messages, controls/ANSI, GDI/paint, monitor/focus/clipboard and keyboard breadth; these are not exported as success stubs. Callback modules retain D232's process-lifetime pin. Known fuzz CI SDL setup and non-root container configure problems were not addressed. Initial SDL construction/semantic-only exit 0 did not prove mapping: window-initial.log had no buffer and a framebuffer error; D237 enabled SDL's GLES path, then cargo clean -p sdl3-sys refreshed its cached native archive before relinking. A first workspace test run failed only on base-table order; order was corrected and the full workspace tests and CI rerun successfully. The initial fixture build's unused counter warning was corrected with an assertion; no failing run is reported as a pass.
+Finished UTC and final revision or working-tree diff hash: session finished 2026-11-08 11:08:38 UTC; task remains [PROGRESS], uncommitted master at 3f893b2. Implementation working-tree SHA-256 (sorted non-doc changed paths + NUL + bytes + NUL, including new files): 4479e73fc75937a411b9dfead835bf444d059e5fb596213b15cd28a48d2e7ff7. Paths and per-command/capture integrity hashes are in docs/m9-evidence/task04.json.
+
+Final validation (all commands run from /home/enrico/Projects/minwine):
+
+| Command | Exit | Log |
+|---|---:|---|
+| `cargo fmt --all -- --check` | 0 | `target/m9/task-04/fmt-final.log` |
+| `cargo clippy --workspace --all-targets -- -D warnings` | 0 | `target/m9/task-04/clippy-final.log` |
+| `timeout 1200s cargo test --workspace` | 0 | `target/m9/task-04/workspace-tests-complete.log` |
+| `cargo xtask guest-dlls --release` | 0 | `target/m9/task-04/guest-dlls-final.log` |
+| `cargo xtask check-guest-binaries` | 0 | `target/m9/task-04/guest-binaries.log` |
+| `cargo xtask guest-progs` | 0 | `target/m9/task-04/guest-progs-verified.log` |
+| `timeout 900s cargo xtask conformance` | 0 | `target/m9/task-04/conformance.log` |
+| `cargo xtask check-lints` | 0 | `target/m9/task-04/check-lints.log` |
+| `cargo xtask check-guest-unsafe` | 0 | `target/m9/task-04/guest-unsafe.log` |
+| `cargo xtask check-platform-deps` | 0 | `target/m9/task-04/platform-deps.log` |
+| `cargo xtask check-nt-layer-deps` | 0 | `target/m9/task-04/nt-layer-deps.log` |
+| `cargo xtask api-status --check` | 0 | `target/m9/task-04/api-check.log` |
+| `cargo xtask api-status --strict` | 0 | `target/m9/task-04/api-strict.log` |
+| `timeout 1800s cargo xtask ci --without-math-reference` | 0 | `target/m9/task-04/ci.log` |
+| `timeout 60s cargo xtask conformance m9_window m9_callback_abi m9_platform_video` | 0 | `target/m9/task-04/focused-conformance-final.log` |
+| `env WAYLAND_DEBUG=1 timeout 30s target/debug/minwine run --prefix target/m9/task-04/prefix --system32 target/guest/system32 target/guest-progs/m9_window.exe --capture` | 0 | `target/m9/task-04/window-final.log` |
+
+Mapped-window evidence: `window-final.log` SHA-256 `6693368fc1f8e0414afa0576eeefd689daaec986745e00ce30b1e827306a0683`; COSMIC screenshot `window-final.png` SHA-256 `f8c04bfc7b7a8aea4309309c764d22f87a9a74987581df1df9190576832f3a34`. `task04.json` retains exact producing environment, command, exits and numbered protocol excerpts.
 
 ### Task 05 [TODO] — Build M9 evidence profiles and choose the first real target set
+
+**Decision (D238):** the nested compositor for test profiles is cosmic-comp, to be verified on a spare VT or session before first use.
 
 **Dependencies:** 04. **Primary files:** `xtask/src/{conformance,oracle,corpus,guest}.rs`;
 `tests/conformance`, `tests/windows-probes`, new `tests/targets/manifest.txt`;
@@ -1695,6 +1733,8 @@ python's actual startup reaches real RNG rather than a logging thunk.
 - [ ] Algorithm/FIPS/entropy claims match the actual provider configuration.
 
 ### Task 36 [TODO] — Implement bcrypt hashes, HMAC, multihash and key derivation
+
+**Decision (D238):** the crypto library is the RustCrypto family (`docs/dependencies.md` §2).
 
 **Dependencies:** 35. **Primary files:** bcrypt facade/hash/KDF state;
 approved primitive adapter; CNG property/buffer translation; vector fixtures.
