@@ -132,7 +132,7 @@ pub fn platform_deps(root: &Path) -> Vec<String> {
 }
 
 /// Guest DLL `unsafe` confinement (plan §2, principle 4, as refined in
-/// docs/decisions.md): unsafe blocks, unsafe fns, unsafe impls and extern
+/// docs/decisions/README.md): unsafe blocks, unsafe fns, unsafe impls and extern
 /// blocks are allowed only in `ptr.rs` and `imports.rs` of each DLL, and in
 /// `rt.rs` / `intrinsics.rs` of guest-common. Export attributes
 /// (`#[unsafe(no_mangle)]`, `#[unsafe(export_name = ..)]`) are allowed anywhere.

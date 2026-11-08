@@ -19,7 +19,7 @@ against the raw capture, then every adjacent pair and 100000 fixed-seed pairs.
 The new oracle=no guest case k32_collation_windows checks all 14 comparisons,
 all 40 earlier keys and locale/flag isolation. No Wine data or goldens are used.
 
-D214 in docs/decisions.md records the rule and its limits: per-character
+D214 in docs/decisions/ records the rule and its limits: per-character
 weights alone do not establish contextual contractions, kana sequences or
 supplementary characters. Exact-size and short-buffer behavior and NUL/guard
 writes were not recorded by these probes. Runtime sizing uses the user's D212

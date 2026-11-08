@@ -4,7 +4,7 @@ Working name: `minwine` (rename freely).
 
 **Changes in rev. 4 (D89):** minwine is no longer a sandbox. The goal is a fast, modern 64-bit Windows runtime for real programs and games, and compatibility, performance and breadth come first. Programs run with the user's privileges, as under Wine. The broker process, the ring gateway, the runtime child-process split and the security-boundary machinery go; the default and only path is a single process with in-process NT dispatch and direct guest memory. M9 (sandbox hardening) and the escape suite are dropped. W^X, GPU and device access, child processes, overlapped I/O and APCs are no longer non-goals, and "fail closed" gives way to "fail visibly". The milestone ladder after M7 is now M8 CRT and the pivot, M9 windowing, input and audio, M10 graphics, M11 game compatibility. Wine/Proton benchmarks start in M8, and "more complete" is measured against a target set (§5.2).
 
-**Changes in rev. 3:** API coverage tracking against the full known API surface (§5.1, M0). Own `global_asm!` mem intrinsics instead of compiler_builtins' `mem` feature. Forwarders via `.drectve` directives. `NtGateway::call` returns a `Completion`. `ProcessVmMemory` goes through `sys`, not rustix. The guest `unsafe` rule now names the allowed files. See `docs/decisions.md`.
+**Changes in rev. 3:** API coverage tracking against the full known API surface (§5.1, M0). Own `global_asm!` mem intrinsics instead of compiler_builtins' `mem` feature. Forwarders via `.drectve` directives. `NtGateway::call` returns a `Completion`. `ProcessVmMemory` goes through `sys`, not rustix. The guest `unsafe` rule now names the allowed files. See `docs/decisions/README.md`.
 
 **Changes from rev. 1:** a raw, fixed-size call record crosses the gateway, and decoding happens in the broker. Address-space and thread operations are "local" calls that run in the guest process. The loader runs in the guest process. SEH moves before the CRT. The guest DLL and test-program build contracts, the virtual FS and process environment, and the Win64 gate ABI are specified. (The process split and hardening that rev. 2 scheduled are withdrawn by rev. 4.)
 
@@ -100,7 +100,7 @@ minwine/
 │  ├─ conformance/   golden-output tests
 │  ├─ corpus/        manifest of real console programs (from M0; name, source, hash, CRT flavor)
 │  └─ targets/       target set manifest and scripted runs (§5.2, D99)
-└─ docs/             abi.md (syscall numbers, DLL bases, API set table), decisions.md,
+└─ docs/             abi.md (syscall numbers, DLL bases, API set table), decisions/,
                      targets.md (target-set results, from M11)
 ```
 
@@ -119,7 +119,7 @@ Rule: on the host side, only `sys` (and from M8a the direct guest-memory module,
 
 ### 3.2 Guest test program build contract
 
-- The C toolchain is pinned to llvm-mingw (clang, `x86_64-w64-mingw32`, version recorded in `docs/decisions.md`). GCC mingw lowers `__thread` to emutls, which never touches the PE TLS directory. TLS tests therefore use clang, so the loader's static TLS path actually runs.
+- The C toolchain is pinned to llvm-mingw (clang, `x86_64-w64-mingw32`, version recorded in `docs/decisions/README.md`). GCC mingw lowers `__thread` to emutls, which never touches the PE TLS directory. TLS tests therefore use clang, so the loader's static TLS path actually runs.
 - Programs are built at four levels:
   - `freestanding`: `-nostdlib -e entry`, no libraries and no imports; the program reports through its exit code (M2, D30)
   - `ntdll-only`: `-nostdlib -e entry -lntdll` (M3), with `// cflags: -ffreestanding -fno-builtin` so the compiler emits no `memset`/`memcpy` calls; shared prototypes and output helpers are in `tests/guest-progs/ntdll.h`
@@ -411,7 +411,7 @@ Done in the initial scaffold (verified: 56 host tests + 1 guest-build test pass,
 - [x] `pe`: header and section validation, layout, golden test against an lld-built fixture.
 - [x] Broker handle table (M3 rules), std streams, policy hook, `InProcessGateway` end-to-end test.
 - [x] API coverage: reference lists, scope, status, report, `--check`, corpus scan.
-- [x] `docs/decisions.md`.
+- [x] `docs/decisions/README.md`.
 
 Finished on the development machine (llvm-mingw 20261006, Wine 11.20):
 

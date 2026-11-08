@@ -2,7 +2,7 @@
 
 This is the test specification for Tasks 10/11, written on 2026-10-28 at
 `2b00751`. It adds no algorithms, features, dependencies, tests or accuracy
-results. [D122](decisions.md#d122-m8-math-exports-exact-operations-and-reference-tests-m8b-task-09)
+results. [D122](decisions/D122-m8-math-exports-exact-operations-and-reference-tests-m8b-task-09.md)
 contains the complete export matrix (427 DLL/name pairs). No UCRT/ntdll math
 target is dropped. The definitions below apply to every named variant and
 alias, including retained functions the corpus does not import.

@@ -7,7 +7,7 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
-  # Pinned toolchain for guest DLLs and test programs (docs/decisions.md, D15).
+  # Pinned toolchain for guest DLLs and test programs (docs/decisions/README.md, D15).
   LLVM_MINGW_VERSION: "20261006"
 
 jobs:

@@ -7,7 +7,7 @@
  *   under "Windows checks (question 2)": the cases where the Microsoft
  *   documentation is silent or contradicts itself. Task 17 reads its output to
  *   decide goldens and self-checks. Until a run's output has been reviewed and
- *   recorded in docs/decisions.md, D170's rules stand.
+ *   recorded in docs/decisions/README.md, D170's rules stand.
  *
  * What it is not
  *   It is not a conformance gate. It contains no expected Windows return

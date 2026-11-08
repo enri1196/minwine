@@ -9,6 +9,7 @@ mod conformance;
 mod corpus;
 mod coverage;
 mod ctype;
+mod decisions;
 mod defs;
 mod guest;
 mod m9;
@@ -57,6 +58,7 @@ Builds
 
 Checks
   check-lints                                 unsafe-code lint levels of every crate
+  decisions [--check|--index]                 validate docs/decisions/ and regenerate its index (claude.md, Decisions)
   check-guest-unsafe                          unsafe confinement in guest DLL sources
   check-guest-binaries                        imports/exports of built guest DLLs
   check-nt-layer-deps                         NT semantics do not depend on the loader or PE parser (D90)
@@ -183,6 +185,7 @@ fn ci(without_math_reference: bool) -> Result<()> {
         ])?;
     }
     report(checks::lints(&root), "check-lints")?;
+    decisions::run(&root, &[])?;
     report(checks::guest_unsafe(&root), "check-guest-unsafe")?;
     report(checks::nt_layer_deps(&root), "check-nt-layer-deps")?;
     report(checks::platform_deps(&root), "check-platform-deps")?;
@@ -208,6 +211,7 @@ fn main() -> ExitCode {
             Ok(())
         }
         "api-status" => api_status(args),
+        "decisions" => decisions::run(&root, &args),
         "api-ref" => match args.as_slice() {
             [sub, path] if sub == "import-mingw" => apiref::import_mingw(&PathBuf::from(path)),
             [sub, path] if sub == "import-syscalls" => apiref::import_syscalls(&PathBuf::from(path)),

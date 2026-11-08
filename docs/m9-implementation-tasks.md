@@ -12,7 +12,7 @@ Complete **M9: windowing, input, audio and the Win32 breadth around them** in
 native Wayland desktop runtime using SDL3, asynchronous Linux I/O, correct
 application child processes, and externally verified desktop/audio behavior.
 The first implementation slice is the window/class/message-loop foundation
-required by [D215](decisions.md#d215-m8b-closeout-and-m9-handoff).
+required by [D215](decisions/D215-m8b-closeout-and-m9-handoff.md).
 
 The user's instruction removes any requirement to preserve old host platforms
 or earlier internal designs. This plan therefore selects a fresh host baseline:
@@ -59,7 +59,7 @@ scanout or low input latency merely because a protocol exists.
 ## 2. Verified starting map and implications
 
 Read [../claude.md](../claude.md), [plan.md](plan.md),
-[../README.md](../README.md), [status.md](status.md), [decisions.md](decisions.md),
+[../README.md](../README.md), [status.md](status.md), [decisions/](decisions/README.md),
 [abi.md](abi.md), [api-coverage.md](api-coverage.md),
 [../api/STATUS.md](../api/STATUS.md) and [../api/scope.txt](../api/scope.txt).
 Use D89, D92, D95, D97, D100, D181, D195 and D215 as the relevant starting
@@ -397,8 +397,8 @@ Owner / agent / session: Claude Code, session 69d6bec5-aa70-5798-a2e6-d170cdc3db
 Claimed UTC: 2026-11-07T19:03Z
 Starting branch, HEAD and worktree changes: master, 309dacec84ae6dda4426604e3eeb57208a7bd0cb, clean before claim
 Dependency evidence checked: none (Task 01 has no dependencies)
-Decision entries and scope-ledger rows: D216–D224 added to `docs/decisions.md` (D2 annotated as superseded for the host minimum, not deleted); 19,357 ledger rows in `docs/m9-api-scope.tsv`, generated from `docs/m9-scope-rules.tsv` by `docs/m9-ledger.awk`
-Changed files / exported APIs: new `docs/m9-validation-matrix.md`, `docs/m9-api-scope.tsv`, `docs/m9-scope-rules.tsv`, `docs/m9-ledger.awk`, `docs/m9-task-01-baseline.tsv`; edited `docs/m9-implementation-tasks.md`, `docs/decisions.md`, `docs/plan.md`, `docs/api-coverage.md`, `README.md`, `claude.md`, `api/scope.txt` (7 `tier later` lines and 6 names in the later whole-DLL rule; no target changed), `api/STATUS.md` (regenerated; no status promoted). No exported API, guest DLL or runtime code changed.
+Decision entries and scope-ledger rows: D216–D224 added to `docs/decisions/README.md` (D2 annotated as superseded for the host minimum, not deleted); 19,357 ledger rows in `docs/m9-api-scope.tsv`, generated from `docs/m9-scope-rules.tsv` by `docs/m9-ledger.awk`
+Changed files / exported APIs: new `docs/m9-validation-matrix.md`, `docs/m9-api-scope.tsv`, `docs/m9-scope-rules.tsv`, `docs/m9-ledger.awk`, `docs/m9-task-01-baseline.tsv`; edited `docs/m9-implementation-tasks.md`, `docs/decisions/README.md`, `docs/plan.md`, `docs/api-coverage.md`, `README.md`, `claude.md`, `api/scope.txt` (7 `tier later` lines and 6 names in the later whole-DLL rule; no target changed), `api/STATUS.md` (regenerated; no status promoted). No exported API, guest DLL or runtime code changed.
 Commands, exit codes and log paths: baseline `cargo xtask api-status --check --strict` exit 0 and `cargo xtask ci --without-math-reference` exit 0 (31 test results ok), logs in `target/m9/task-01/baseline-*.log`; after the change `cargo xtask api-status --write` exit 0, `--check --strict` exit 0, `cargo xtask ci --without-math-reference` exit 0 (31 ok, 0 failed), log `target/m9/task-01/post-change-ci.log`; ledger generator exit 0 with 0 errors and reproduces the committed file byte-for-byte. Hashes are in `docs/m9-task-01-baseline.tsv`.
 Windows / compositor / hardware evidence and exact versions: not applicable (documentation task); host kernel 7.3.1-1-cachyos, rustc 1.97.0
 Benchmark baseline and result, if applicable: not applicable
@@ -2483,6 +2483,6 @@ Execution record update (2026-11-08, finish)
 - FAudio: `cargo xtask faudio-build` (new). Log `target/m9/task-02-faudio-build.log`; smoke test `target/m9/faudio_smoke.c` links against `libFAudio.a` and the pinned `libSDL3.a` and returns `hr=0` from `FAudioCreate`.
 - Commands and exit codes (host): `cargo fmt --all -- --check` 0; `cargo clippy -p sys -p platform -p cli -p xtask --all-targets -- -D warnings` 0; `cargo test -p platform -p sys` 17 + 85 + 1 + 1 passed; `cargo xtask m9-host-check --probe-display --probe-audio` 0 (`target/m9/task-02/host-check.json`, all required checks available, four profiles supported); `cargo xtask ci --without-math-reference` 0 (log `target/m9/task-02-ci-probes.log`); `check-platform-deps` 0; `check-lints` 0.
 - Clean rebuild (Ubuntu 24.04 podman container, copy of the working tree without `target/`, no cached downloads): `fetch-tools` verified CMake, SDL and FAudio hashes; `sdl-build` installed SDL 3.4.20; `faudio-build` installed `libFAudio.a`; `cargo build -p cli`, `cargo test -p platform -p sys` passed. Log `target/m9/task-02-clean-build.log` (copied from scratchpad). With the container's default seccomp profile, `io_uring_setup` returns ENOSYS and `linux-core` is not supported; that is the container, not the host. With `--security-opt seccomp=unconfined`, the same clean tree reports `linux-core` and `console` supported (log `target/m9/task-02-clean-hostcheck-unconfined.log`).
-- Math-reference suite: not part of Task 02. The CI host job's `cargo xtask ci` includes it and it exceeded the 1800 s job timeout in the container replica (`analytic_complex_mathematical_acceptance`, 47.7 M tuples); this predates the SDL change and is noted in `docs/decisions.md` (earlier M8b evidence).
+- Math-reference suite: not part of Task 02. The CI host job's `cargo xtask ci` includes it and it exceeded the 1800 s job timeout in the container replica (`analytic_complex_mathematical_acceptance`, 47.7 M tuples); this predates the SDL change and is noted in `docs/decisions/README.md` (earlier M8b evidence).
 - Remaining for later tasks, not Task 02: FAudio is not linked by any host crate until Task 34; the SDL build is not cached in CI; R3 seccomp is covered by the probe outcome, not a separate seccomp probe.
 - Finished: 2026-11-07T23:19Z (system clock). Working-tree diff hash (`git diff HEAD`, sha256): fbfc8bec35d5cd95e4278b3a939dbcf323f5a9b6ab0a992a853e75d93f3ec4ac; new untracked file `crates/sys/tests/cloexec_probes.rs`. Nothing committed.

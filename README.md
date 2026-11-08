@@ -32,7 +32,7 @@ PE binaries load through our own loader against those DLLs.
 Current milestone and status: [`docs/status.md`](docs/status.md).
 
 - Plan: [`docs/plan.md`](docs/plan.md)
-- Decisions: [`docs/decisions.md`](docs/decisions.md)
+- Decisions: [`docs/decisions/README.md`](docs/decisions/README.md)
 - Guest ABI: [`docs/abi.md`](docs/abi.md)
 - API coverage: [`docs/api-coverage.md`](docs/api-coverage.md) and [`api/STATUS.md`](api/STATUS.md)
 
@@ -42,7 +42,7 @@ Current milestone and status: [`docs/status.md`](docs/status.md).
 - Rust via rustup. `rust-toolchain.toml` pins 1.97.0 and the
   `x86_64-pc-windows-gnu` target.
 - To build the guest DLLs and test programs: [llvm-mingw](https://github.com/mstorsjo/llvm-mingw)
-  (pinned version in `docs/decisions.md`) with its `bin/` on `PATH`.
+  (pinned version in `docs/decisions/README.md`) with its `bin/` on `PATH`.
 - To record golden outputs: Wine (oracle only; CI never needs it).
 - For benchmarks (from M8): the installed Wine (the CachyOS znver4 build is the
   reference, D102) and the pinned GE-Proton11-7 (`cargo xtask bench-engines`).

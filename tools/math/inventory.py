@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def main():
-    decisions = (ROOT / 'docs/decisions.md').read_text()
+    decisions = (ROOT / 'docs/decisions/README.md').read_text()
     matrix = decisions.split('| Family | UCRT binary64 / other |', 1)[1].split(
         "Microsoft's [math support]", 1)[0]
     status = {}

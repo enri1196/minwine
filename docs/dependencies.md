@@ -19,7 +19,7 @@ yanked) release at that time, selected by version number, not by upload order.
 | CMake | 4.4.5 | `cmake-4.4.5-linux-x86_64.tar.gz`, SHA-256 `ed85135c5a5135b45e50423cb406dea04ca3338da0b8ef3c9ede963559680be0` (equal to the upstream `cmake-4.4.5-SHA-256.txt`) | BSD-3-Clause | builds SDL and FAudio | fetched, verified, runs (`cmake version 4.4.5`) |
 | Linux kernel (reference) | 7.3.3 (stable, 2026-11-06) | kernel.org `releases.json` | GPL-2.0 | host baseline (D216, D222) | pinned as reference; host runs 7.3.1-1-cachyos |
 | Rust toolchain | 1.97.0 (repo pin) | `rust-toolchain.toml` | MIT / Apache-2.0 | everything | unchanged; stable channel is 1.99.1 (see §4) |
-| llvm-mingw | 20261006 (repo pin) | `docs/decisions.md` | per project | guest DLLs and test programs | unchanged; latest is 20261104 (see §4) |
+| llvm-mingw | 20261006 (repo pin) | `docs/decisions/README.md` | per project | guest DLLs and test programs | unchanged; latest is 20261104 (see §4) |
 
 The archive hashes are of the files as downloaded from the GitHub tag
 archives. GitHub regenerates tag archives on request, so a later mismatch means

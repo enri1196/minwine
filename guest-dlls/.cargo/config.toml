@@ -2,6 +2,6 @@
 target = "x86_64-pc-windows-gnu"
 
 [target.x86_64-pc-windows-gnu]
-# llvm-mingw (pinned in docs/decisions.md). Its lld handles the .drectve
+# llvm-mingw (pinned in docs/decisions/README.md). Its lld handles the .drectve
 # forwarders and the --entry/--image-base flags set in guest-build.
 linker = "x86_64-w64-mingw32-clang"

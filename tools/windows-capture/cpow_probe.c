@@ -9,7 +9,7 @@
  *                ("In a C program, cpow always takes and returns a _Dcomplex value.")
  *   fesetround   int fesetround(int round_mode);
  *                https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/fegetround-fesetround2
- *   feclearexcept, fetestexcept (cited in docs/decisions.md D145).
+ *   feclearexcept, fetestexcept (cited in docs/decisions/README.md D145).
  * No prototype is written by hand: the program is compiled by MSVC against the
  * runner's installed Windows SDK <complex.h>/<fenv.h>, so the declarations and
  * the x64 aggregate calling convention are the compiler's and the SDK's own

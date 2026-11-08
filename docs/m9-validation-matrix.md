@@ -14,7 +14,7 @@ is promoted by this record.
 | `docs/m9-scope-rules.tsv` | Ordered first-match ownership rules (task owner, family) |
 | `docs/m9-ledger.awk` | Plain-text generator and checks; exits 1 on an unowned or conflicting row |
 | `api/scope.txt`, `api/status.txt` | Coverage targets and statuses; the ledger reads them and does not change them |
-| `docs/decisions.md` D216–D224 | Host baseline, backend, architecture and ledger decisions |
+| `docs/decisions/README.md` D216–D224 | Host baseline, backend, architecture and ledger decisions |
 
 Regenerate the ledger from the repository root (command also in `docs/api-coverage.md`):
 

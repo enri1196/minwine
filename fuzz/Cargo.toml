@@ -1,6 +1,6 @@
 # Fuzz targets (plan §6.3). A separate workspace on a pinned nightly
 # (rust-toolchain.toml here), because cargo-fuzz needs -Zsanitizer; the host
-# workspace stays on stable 1.97.0. See docs/decisions.md D23, D24 and D50.
+# workspace stays on stable 1.97.0. See docs/decisions/README.md D23, D24 and D50.
 #
 #   cd fuzz && cargo fuzz run --debug-assertions pe_parse -- -max_total_time=600
 #   cd fuzz && cargo fuzz run --debug-assertions nt_decode -- -max_total_time=600

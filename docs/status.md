@@ -2,7 +2,7 @@
 
 This page tracks where the project stands. The milestone definitions and
 exit criteria are in [`plan.md`](plan.md), and each decision is in
-[`decisions.md`](decisions.md).
+[`decisions/`](decisions/README.md).
 
 ## Milestones
 

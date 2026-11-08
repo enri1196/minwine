@@ -15,7 +15,7 @@ Read these before a non-trivial task:
 | `docs/plan.md` | milestones M0 to M11, the target set (§5.2), benchmarks (§6), invariants (§8) |
 | `docs/m9-implementation-tasks.md` | the M9 execution plan: task register, claims and status, while M9 is open |
 | `docs/m9-api-scope.tsv` | M9 ownership ledger: every tracked export's owner task (regenerate with `docs/m9-ledger.awk`) |
-| `docs/decisions.md` | why things are the way they are (D1 onwards) |
+| `docs/decisions/README.md` | the decision index: why things are the way they are, and which decisions still apply ("Decisions" below) |
 | `docs/abi.md` | syscall numbers, gate ABI, fixed addresses, DLL bases |
 | `docs/api-coverage.md` | how API work is planned and tracked |
 | `api/STATUS.md` | what exists right now |
@@ -39,8 +39,8 @@ Read these before a non-trivial task:
    Wine/Proton comparison (§6).
 5. **When the plan doesn't answer something, stop and ask.** If the plan is
    ambiguous or wrong for the task, ask the user before inventing an
-   architecture. Record each decision taken as a new `Dn` entry in
-   `docs/decisions.md`, and update `docs/plan.md` if it changes.
+   architecture. Record each decision taken as a new entry in
+   `docs/decisions/` (see "Decisions"), and update `docs/plan.md` if it changes.
 
 ## Where code goes
 
@@ -86,7 +86,7 @@ Read these before a non-trivial task:
   never copied.
 - **Don't renumber or reuse syscall numbers** in `nt-types`. Append new
   ones. Changes to the guest ABI go in `docs/abi.md`.
-- **Don't add dependencies** without a `docs/decisions.md` entry. Reused
+- **Don't add dependencies** without a `docs/decisions/` entry. Reused
   components (DXVK, vkd3d-proton, FAudio, SDL3) are pinned, permissively
   licensed or LGPL used unmodified, and get one entry each (D89).
 - **Never hand-edit generated files:** `api/reference/*.tsv` and
@@ -124,7 +124,80 @@ Read these before a non-trivial task:
   run --debug-assertions pe_parse -- -max_total_time=600`.
 - Guest DLL changes also pass: `cargo xtask guest-dlls && cargo xtask
   check-guest-binaries`. These require llvm-mingw.
-- New decisions are logged in `docs/decisions.md`.
+- New decisions are logged in `docs/decisions/` and `cargo xtask decisions --check` passes ("Decisions").
+
+## Decisions
+
+Decisions live in `docs/decisions/`, one file per decision. The index in
+`docs/decisions/README.md` is generated: never edit it by hand. Run
+`cargo xtask decisions --index` to regenerate it and `cargo xtask decisions
+--check` to validate every header and the index.
+
+### When to record one
+
+Record a choice that changes how code is built or behaves, a dependency, a
+scope or milestone boundary, a host requirement, or a difference between Windows
+and Wine. Record it before implementing when you can. Do not record routine fixes,
+test additions, formatting, or facts that the code already shows.
+
+### Adding a decision
+
+1. Take the next number: the highest `D` in the index, plus one. Never reuse or
+   renumber a number.
+2. Create `docs/decisions/D<n>-<short-title>.md`: lowercase words joined with
+   hyphens, no punctuation. The file name starts with `D<n>-`.
+3. The first line is `# D<n>. <Title>`. Then these header fields, in this order,
+   with these exact names:
+
+   ```
+   - **Status:** active
+   - **Recorded:** 2026-11-08
+   - **Milestone:** M9
+   - **Amended by:** —
+   - **Superseded by:** —
+   ```
+
+   Use `—` (an em dash) for an empty value. `Milestone` is `M0` to `M11`, with
+   the letter if there is one (`M8b`), or `—`.
+4. The body states the decision in its first paragraph. Then give the context,
+   the consequences, and what the decision rules out, in whatever order reads
+   best. If the user made the call, say so with the date. Put raw evidence
+   (commands, exit codes, log paths, hashes) in the matching
+   `docs/<area>-evidence/` folder or the task record, and link to it from the
+   entry rather than pasting output.
+5. Run `cargo xtask decisions --index`, then `cargo xtask decisions --check`.
+
+### Changing or overriding a decision
+
+- **Never edit the body** of an existing entry, even to correct it. The file
+  must read as it was decided, and a change of mind is a new entry.
+- Write the new entry, with its own number, and say which decision it replaces
+  and why.
+- Then change only the header of each older entry it touches:
+  - **Partly replaced:** add the new number to `Amended by`, separated by
+    commas. The entry stays `active`, and its body still describes what was
+    decided at the time.
+  - **Fully replaced:** set `Status:` to `superseded`, set `Superseded by:` to
+    the new number, and move the file to `docs/decisions/archive/` with
+    `git mv`.
+- Every number named in `Amended by` or `Superseded by` must exist. `--check`
+  enforces it.
+- A fact in a task record is not a decision. It does not change any status:
+  cite the decision number instead.
+
+### Reporting decisions
+
+- In a task record or in a final message, cite each decision as `D<n>` with its
+  file path once: "recorded as D233 (`docs/decisions/D233-….md`)".
+- List every decision you recorded in the report, with its number.
+- A decision you only proposed is not recorded. Say "proposed, not recorded"
+  until it is in the folder. Say "decided" only for entries that exist.
+
+### Relying on a decision
+
+Read the index first, then the entry. Check `Status` and `Amended by` before
+you rely on an entry. If it is amended, read the amending entries too. A
+superseded entry is history: use it to understand why, not as the current rule.
 
 ## Commands
 
@@ -151,6 +224,7 @@ cargo run -p cli -- doctor [--json] [--probe-display] [--probe-audio]   # host c
 cargo xtask fetch-tools                # download and hash-verify the pinned CMake, SDL3 and FAudio (docs/dependencies.md)
 cargo xtask m9-host-check [--probe-display] [--probe-audio]   # doctor JSON into target/m9/task-02/
 cargo xtask check-platform-deps        # platform reaches no runtime, NT or guest crate
+cargo xtask decisions [--check|--index] # validate docs/decisions/ and regenerate its index ("Decisions")
 ```
 
 ## Known pitfalls
@@ -181,7 +255,7 @@ cargo xtask check-platform-deps        # platform reaches no runtime, NT or gues
   rather than linking a real libgcc.
 - **Wine is not Windows.** When the oracle and documented Windows
   behaviour disagree, follow Windows and record the difference in
-  `docs/decisions.md`. Keep such cases out of goldens; functions Wine
+  `docs/decisions/`. Keep such cases out of goldens; functions Wine
   lacks go in an `oracle = no` self-checking case (D49).
 - **Use the runtime diagnostic path.** Report through `Runtime::log`
   (`MinwineLog`); never `eprintln!` in `runtime` (D66, D95).

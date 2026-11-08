@@ -1,7 +1,7 @@
 # Guest ABI
 
 Everything the guest can observe and depend on. Changing any of it is an
-ABI break: update this file and `docs/decisions.md` in the same change.
+ABI break: update this file and `docs/decisions/README.md` in the same change.
 `crates/nt-types` is the source of truth for the values; this file explains
 them.
 
