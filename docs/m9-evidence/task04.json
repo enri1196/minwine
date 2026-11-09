@@ -1,6 +1,6 @@
 {
   "schema": "minwine-m9-task04/1",
-  "status": "PROGRESS",
+  "status": "DONE",
   "session_finished_utc": "2026-11-08 11:08:38 UTC",
   "owner": "Codex gpt-6.1-sol",
   "base_revision": "3f893b2c42775282bb567640fde87ec7b28edb7e",
@@ -11,7 +11,8 @@
     "D234",
     "D235",
     "D236",
-    "D237"
+    "D237",
+    "D240"
   ],
   "implementation_state": {
     "sha256": "4479e73fc75937a411b9dfead835bf444d059e5fb596213b15cd28a48d2e7ff7",
@@ -55,7 +56,7 @@
   },
   "completion": {
     "visible_native_wayland_window": true,
-    "semantics_with_native_windows_capture": false,
+    "semantics_with_native_windows_capture": true,
     "dll_build_import_export_base_api_checks": true
   },
   "exports": [
@@ -483,9 +484,7 @@
       "sha256": "f6f0faaeb18295d67442ed81403173ba79699ce8365731128d05865a5ab76e13"
     }
   },
-  "open_items": [
-    "Native Windows run/capture of the SDL-free m9_window.exe, recording exact Windows build, stdout, exit and semantics. No Windows execution claimed."
-  ],
+  "open_items": [],
   "scope_limits": [
     "Custom Unicode classes and top-level windows only; API status remains partial.",
     "Tasks 23-27 retain sent/modal/ANSI/controls, guest GDI, focus/clipboard and keyboard breadth.",
@@ -493,5 +492,22 @@
     "No performance claim, math-reference suite, commit, branch switch, remote or credential changes.",
     "Known fuzz SDL setup and non-root SDL configure issues remain outside this change."
   ],
-  "raw_storage": "target/m9/task-04; producing base revision, implementation hash, commands, exits, hashes and compact capture excerpts retained here. Raw logs/images are local transient artifacts, not checked in."
+  "raw_storage": "target/m9/task-04; producing base revision, implementation hash, commands, exits, hashes and compact capture excerpts retained here. Raw logs/images are local transient artifacts, not checked in.",
+  "windows_semantics_run": {
+    "date": "2026-11-09",
+    "environment": "WinBoat Windows VM (Podman, dockur/windows), RDP session from the Linux home folder",
+    "windows_build": "10.0.26300.9457 (ver); registry CurrentBuild 26300, UBR 0x24f1, DisplayVersion 26H2, ProductName \"Windows 10 Enterprise Evaluation\"",
+    "fixture": "tests/guest-progs/m9_window.c with the drain before the quit check",
+    "fixture_sha256": "30a85f2cb344b7318f0a01f28935f8d37439f580d7ed5933862a4de6724125a0",
+    "stdout": "m9 window: pass",
+    "exit": 0,
+    "stderr": "",
+    "evidence_folder": "docs/m9-evidence/task04-windows/"
+  },
+  "validation_rerun_2026_11_09": {
+    "ci_without_math_reference": 0,
+    "conformance": "145 ok",
+    "focused": "m9_window, m9_callback_abi, m9_platform_video ok",
+    "minwine_window_run": "m9 window: pass, exit 0 (Wayland session)"
+  }
 }
