@@ -93,10 +93,12 @@ jobs:
           "runner: $env:RUNNER_NAME $env:ImageOS $env:ImageVersion" | Out-File -Append -Encoding utf8 $env_file
           "commit: $env:GITHUB_SHA" | Out-File -Append -Encoding utf8 $env_file
           "Sessions on this machine (a screenshot needs an interactive one):" | Out-File -Append -Encoding utf8 $env_file
-          (query session 2>&1) | Out-File -Append -Encoding utf8 $env_file
+          # `query session` exits 1 on some images; cmd /c with `exit /b 0` keeps the step green.
+          cmd /c "query session 2>&1 & exit /b 0" | Out-File -Append -Encoding utf8 $env_file
           Get-Content $env_file
 
       - name: Check the binary is the one that was built
+        if: ${{ !cancelled() }}
         shell: pwsh
         run: |
           $expected = ((Get-Content binary/SHA256SUMS -TotalCount 1) -split '\s+')[0].ToLower()
@@ -105,16 +107,32 @@ jobs:
           "actual   $actual"
           if ($actual -ne $expected) { throw 'm9_window.exe hash differs from the build job' }
 
-      # Plain run, as in the conformance case (no arguments). The fixture's own
-      # output and exit code are recorded; nothing here turns them into a verdict.
+      # Plain run, as in the conformance case (no arguments). The fixture should finish in
+      # about 2 s. If it does not, the step records its main thread's wait state at 10 s,
+      # kills it at 60 s and records "timeout" instead of failing the job. Nothing here
+      # turns the output into a verdict.
       - name: Run m9_window.exe (no arguments)
         if: ${{ !cancelled() }}
         timeout-minutes: 3
         shell: pwsh
         working-directory: evidence
         run: |
-          cmd /c "..\binary\m9_window.exe > run1-stdout.txt 2> run1-stderr.txt"
-          "exit=$LASTEXITCODE" | Out-File -Encoding ascii run1-exit.txt
+          $exe = (Resolve-Path ..\binary\m9_window.exe).Path
+          $proc = Start-Process -FilePath $exe -PassThru -NoNewWindow `
+            -RedirectStandardOutput run1-stdout.txt -RedirectStandardError run1-stderr.txt
+          if (-not $proc.WaitForExit(10000)) {
+            "still running at 10 s; threads (WaitReason UserRequest = blocked in a message wait):" |
+              Out-File -Encoding ascii run1-threads.txt
+            Get-Process -Id $proc.Id | ForEach-Object { $_.Threads } |
+              Select-Object Id, ThreadState, WaitReason | Format-Table -AutoSize | Out-String -Width 200 |
+              Out-File -Append -Encoding utf8 run1-threads.txt
+          }
+          if ($proc.WaitForExit(50000)) {
+            "exit=$($proc.ExitCode)" | Out-File -Encoding ascii run1-exit.txt
+          } else {
+            $proc.Kill()
+            "exit=timeout (killed after 60 s)" | Out-File -Encoding ascii run1-exit.txt
+          }
           "--- stdout"
           Get-Content run1-stdout.txt
           "--- stderr"
@@ -148,6 +166,11 @@ jobs:
             "screenshot: $($bounds.Width)x$($bounds.Height)" | Out-File -Encoding ascii run2-screenshot.txt
           } catch {
             "screenshot failed: $_" | Out-File -Encoding ascii run2-screenshot.txt
+          }
+          if (-not $proc.HasExited) {
+            Get-Process -Id $proc.Id | ForEach-Object { $_.Threads } |
+              Select-Object Id, ThreadState, WaitReason | Format-Table -AutoSize | Out-String -Width 200 |
+              Out-File -Encoding utf8 run2-threads.txt
           }
           if ($proc.WaitForExit(60000)) {
             "exit=$($proc.ExitCode)" | Out-File -Encoding ascii run2-exit.txt
