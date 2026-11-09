@@ -1,0 +1,181 @@
+name: m9-window-windows
+
+# M9 Task 04 native-Windows evidence for the SDL-free m9_window.exe fixture: the
+# unchecked semantics item in docs/m9-implementation-tasks.md. Manual only:
+# evidence collection, not a gate, and it never runs on push or pull request.
+#
+# Job `build` (Linux, pinned llvm-mingw) builds tests/guest-progs/m9_window.c the
+# same way `cargo xtask guest-progs` does, then uploads the binary with its SHA256
+# and import list. Job `run` (windows-2025) downloads that binary, checks the hash,
+# runs it twice (plain, then with --capture plus a desktop screenshot) and uploads
+# stdout, stderr, exit codes, the screenshot and the environment.
+#
+# The job records what Windows did and makes no verdict. The fixture prints its
+# own "m9 window: pass" or "m9 window: FAIL" line; read that against the Task 04
+# semantics checklist before ticking it.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # Pinned toolchain for guest DLLs and test programs (same pin as ci.yml, D15).
+  LLVM_MINGW_VERSION: "20261006"
+
+jobs:
+  build:
+    name: build m9_window.exe with the pinned llvm-mingw
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the pinned Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+
+      - name: Install llvm-mingw
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$LLVM_MINGW_VERSION" -R mstorsjo/llvm-mingw \
+            -p "llvm-mingw-${LLVM_MINGW_VERSION}-ucrt-ubuntu-*-x86_64.tar.xz" -D "$RUNNER_TEMP"
+          tar -xJf "$RUNNER_TEMP"/llvm-mingw-*.tar.xz -C "$RUNNER_TEMP"
+          echo "$(ls -d "$RUNNER_TEMP"/llvm-mingw-*-x86_64)/bin" >> "$GITHUB_PATH"
+
+      - run: x86_64-w64-mingw32-clang --version
+
+      - name: Build the guest DLLs and test programs
+        run: |
+          cargo xtask guest-dlls --release
+          cargo xtask guest-progs
+
+      - name: Record the binary, its hash and its imports
+        run: |
+          mkdir -p build-output
+          cp target/guest-progs/m9_window.exe build-output/
+          (cd build-output && sha256sum m9_window.exe > SHA256SUMS)
+          x86_64-w64-mingw32-objdump -p build-output/m9_window.exe > build-output/imports.txt
+          cat build-output/SHA256SUMS
+          grep "DLL Name" build-output/imports.txt
+
+      - name: Retain the built binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: m9-window-exe-${{ github.run_id }}
+          path: build-output/
+          if-no-files-found: error
+
+  run:
+    name: run m9_window.exe on Windows Server 2025
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - name: Download the built binary
+        uses: actions/download-artifact@v4
+        with:
+          name: m9-window-exe-${{ github.run_id }}
+          path: binary
+
+      - name: Record the environment
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path evidence | Out-Null
+          $env_file = 'evidence/environment.txt'
+          Get-ComputerInfo | Select-Object OsName, OsVersion, OsBuildNumber, WindowsProductName |
+            Format-List | Out-File -Encoding utf8 $env_file
+          Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' |
+            Select-Object ProductName, DisplayVersion, CurrentBuild, CurrentBuildNumber, UBR |
+            Format-List | Out-File -Append -Encoding utf8 $env_file
+          "Environment.OSVersion: $([Environment]::OSVersion.VersionString)" | Out-File -Append -Encoding utf8 $env_file
+          "runner: $env:RUNNER_NAME $env:ImageOS $env:ImageVersion" | Out-File -Append -Encoding utf8 $env_file
+          "commit: $env:GITHUB_SHA" | Out-File -Append -Encoding utf8 $env_file
+          "Sessions on this machine (a screenshot needs an interactive one):" | Out-File -Append -Encoding utf8 $env_file
+          (query session 2>&1) | Out-File -Append -Encoding utf8 $env_file
+          Get-Content $env_file
+
+      - name: Check the binary is the one that was built
+        shell: pwsh
+        run: |
+          $expected = ((Get-Content binary/SHA256SUMS -TotalCount 1) -split '\s+')[0].ToLower()
+          $actual = (Get-FileHash -Algorithm SHA256 binary/m9_window.exe).Hash.ToLower()
+          "expected $expected"
+          "actual   $actual"
+          if ($actual -ne $expected) { throw 'm9_window.exe hash differs from the build job' }
+
+      # Plain run, as in the conformance case (no arguments). The fixture's own
+      # output and exit code are recorded; nothing here turns them into a verdict.
+      - name: Run m9_window.exe (no arguments)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        shell: pwsh
+        working-directory: evidence
+        run: |
+          cmd /c "..\binary\m9_window.exe > run1-stdout.txt 2> run1-stderr.txt"
+          "exit=$LASTEXITCODE" | Out-File -Encoding ascii run1-exit.txt
+          "--- stdout"
+          Get-Content run1-stdout.txt
+          "--- stderr"
+          Get-Content run1-stderr.txt
+          "--- exit"
+          Get-Content run1-exit.txt
+
+      # With --capture the fixture sleeps 8 s before its message tests, which leaves
+      # time to screenshot the window it has shown. The screenshot is best effort: a
+      # session without a desktop fails it, and that is recorded, not fatal.
+      - name: Run m9_window.exe --capture and screenshot the desktop
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        shell: pwsh
+        working-directory: evidence
+        run: |
+          $exe = (Resolve-Path ..\binary\m9_window.exe).Path
+          $proc = Start-Process -FilePath $exe -ArgumentList '--capture' -PassThru -NoNewWindow `
+            -RedirectStandardOutput run2-stdout.txt -RedirectStandardError run2-stderr.txt
+          Start-Sleep -Seconds 4
+          try {
+            Add-Type -AssemblyName System.Windows.Forms
+            Add-Type -AssemblyName System.Drawing
+            $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bitmap = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+            $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+            $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+            $bitmap.Save((Join-Path (Get-Location) 'run2-screenshot.png'), [System.Drawing.Imaging.ImageFormat]::Png)
+            $graphics.Dispose()
+            $bitmap.Dispose()
+            "screenshot: $($bounds.Width)x$($bounds.Height)" | Out-File -Encoding ascii run2-screenshot.txt
+          } catch {
+            "screenshot failed: $_" | Out-File -Encoding ascii run2-screenshot.txt
+          }
+          if ($proc.WaitForExit(60000)) {
+            "exit=$($proc.ExitCode)" | Out-File -Encoding ascii run2-exit.txt
+          } else {
+            $proc.Kill()
+            "exit=timeout (killed after 60 s)" | Out-File -Encoding ascii run2-exit.txt
+          }
+          "--- stdout"
+          Get-Content run2-stdout.txt
+          "--- stderr"
+          Get-Content run2-stderr.txt
+          "--- exit"
+          Get-Content run2-exit.txt
+
+      - name: Hash the outputs
+        if: always()
+        shell: pwsh
+        working-directory: evidence
+        run: |
+          Get-ChildItem -File | Where-Object { $_.Name -ne 'SHA256SUMS' } | ForEach-Object {
+            "$((Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower())  $($_.Name)"
+          } | Out-File -Encoding ascii SHA256SUMS
+          Get-Content SHA256SUMS
+
+      - name: Retain the evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m9-window-windows-${{ github.run_id }}
+          path: evidence/
+          if-no-files-found: warn
