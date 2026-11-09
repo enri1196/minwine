@@ -70,6 +70,11 @@ impl Queues {
         if let Some(p) = pos {
             return if remove { q.posted.remove(p) } else { q.posted.get(p).cloned() };
         }
+        // WM_QUIT waits behind every other pending message on the thread, then comes
+        // out whatever the filter is. Observed on Windows (M9 Task 04 queue probes).
+        if !q.posted.is_empty() {
+            return None;
+        }
         let code = q.quit?;
         if remove {
             q.quit = None;
@@ -103,5 +108,28 @@ mod tests {
         assert_eq!(q.peek(a, 42, 100, 200, false).unwrap().message, 0x12);
         assert_eq!(q.peek(a, u64::MAX, 100, 200, true).unwrap().wparam, 9);
         assert!(q.peek(a, 0, 0, 0, true).is_none());
+    }
+
+    #[test]
+    fn quit_waits_for_pending_messages() {
+        let a = CallCtx { pid: 1, tid: 1 };
+        let mut q = Queues::default();
+        // A pending message that the filter does not match holds back the quit.
+        q.post(a, Message { message: 0x60, wparam: 5, lparam: 4, ..Message::default() }).unwrap();
+        q.quit(a, 37);
+        assert!(q.peek(a, 0, 0x8063, 0x8063, true).is_none());
+        assert!(q.peek(a, 0, 0x8063, 0x8063, false).is_none());
+        assert_eq!(q.peek(a, 0, 0, 0, false).unwrap().message, 0x60);
+        assert_eq!(q.peek(a, 0, 0, 0, true).unwrap().message, 0x60);
+        // With nothing else pending the quit comes out, whatever the filter.
+        assert_eq!(q.peek(a, 0, 0x8063, 0x8063, true).unwrap().wparam, 37);
+        assert!(q.peek(a, 0, 0, 0, true).is_none());
+
+        // A matching message is returned first, then the quit.
+        let b = CallCtx { pid: 1, tid: 2 };
+        q.post(b, Message { message: 0x8063, ..Message::default() }).unwrap();
+        q.quit(b, 38);
+        assert_eq!(q.peek(b, 0, 0x8063, 0x8063, true).unwrap().message, 0x8063);
+        assert_eq!(q.peek(b, 0, 0x8063, 0x8063, true).unwrap().wparam, 38);
     }
 }
