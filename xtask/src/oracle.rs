@@ -466,7 +466,10 @@ mod tests {
     use super::*;
 
     fn case_dir(name: &str, text: &str) -> PathBuf {
-        let root = std::env::temp_dir().join(format!("minwine-cases-{name}-{}", std::process::id()));
+        // Tests run in parallel and may reuse a name, so each call gets its own directory.
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let unique = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let root = std::env::temp_dir().join(format!("minwine-cases-{name}-{}-{unique}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let dir = root.join("tests/conformance/c");
         std::fs::create_dir_all(&dir).unwrap();
