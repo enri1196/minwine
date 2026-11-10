@@ -669,7 +669,7 @@ Benchmark baseline and result, if applicable: none.
 Remaining limitations / external blockers / follow-up owners: completion item 3 is blocked on the user's selection of two or more programs from `docs/m9-target-runs.md`; the selection and scripts then go into a D entry and the chosen manifest entries become `selected`. The first `--start-compositor` run must happen from a spare VT or session (D238). audio-loopback has no owned sink until Task 31. Target execution (`targets run`) is Task 45's.
 Selection: D242 (user, 2026-11-10) selects Notepad++, SumatraPDF, Chocolate Doom and OpenTTD; their manifest entries are `selected`. Remaining work for these targets belongs to Task 45 (runner) and the Proton comparison (plan §5.2). Finished UTC and final revision: the commit that adds this record on master.
 
-### Task 06 [TODO] — Extend the existing userspace engine and define unified NT waits
+### Task 06 [PROGRESS] — Extend the existing userspace engine and define unified NT waits
 
 **Dependencies:** 05. **Primary files:** `crates/nt-layer/src/{sync,waits,handles,threads}.rs`;
 `crates/sys/src/futex.rs`; `crates/gateway`, runtime wait integration.
@@ -708,6 +708,20 @@ close, cancellation and shutdown. Compare supported cases on native Windows.
 - [ ] The existing userspace engine and fast paths remain production, with no M6 semantic or measured performance regression.
 - [ ] Mixed readiness, cancellation, wait-all and owner death have stress evidence.
 - [ ] Production needs no kernel sync device; the engine's own suites and Windows conformance cases carry the evidence (D239).
+
+Execution record
+Owner / agent / session: Claude Code agent session, 2026-11-10.
+Claimed UTC: 2026-11-10T08:14Z (Task 05 [DONE] with D241/D242).
+Starting branch, HEAD and worktree changes: master at 8ffd95d, clean worktree.
+Dependency evidence checked: Task 05 [DONE]; D69 (amended by D239), D219 (amended by D239), D239, D110, D72/D75 (cancellation and parking), D234, D235, D241.
+Current model (before any change): `crates/nt-layer/src/sync.rs` `Engine` keeps every object and waiter behind one engine mutex, separate from the NT-layer mutex; `waits.rs` resolves handles to `SyncObject` clones under the NT-layer lock and returns `Blocking::Wait(WaitOp)`, which `InProcessGateway::run` runs after dropping that lock. Waiters queue FIFO per object (wait-all queue tried before wait-any on each change); the signaller dequeues a satisfied waiter, applies the state change under the engine lock and publishes `index|abandoned` in the waiter's outcome word; a waiter polls that word for 2 µs on a multiprocessor before sleeping on its own condvar (D110). Wait-all acquires every object in one step under the lock. Mutex owner is the Windows TID; `abandon(tid)` (thread exit, `end_others`) kills its mutexes. Cancellation is a sticky per-owner flag (`cancel`, `cancel_all` at `NtTerminateProcess(NULL)`, D72); the cancelled waiter dequeues itself when it next runs. Timeouts: relative on the monotonic clock, absolute on system time re-checked every 250 ms; `waits::timeout` maps `LARGE_INTEGER`, `WaitOp::run` maps `Woken`/`Timeout`/`Cancelled` to `STATUS_WAIT_0+i`, `STATUS_ABANDONED_WAIT_0+i`, `STATUS_TIMEOUT`, park. Duplicates in a wait-all are `STATUS_INVALID_PARAMETER_MIX` (NT layer) / `Invalid` (engine). `NtSignalAndWaitForSingleObject` signals under the NT lock, then waits later as a separate engine operation. Fast paths outside the engine: `NtAlertThreadByThreadId`/`NtWaitForAlertByThreadId` on a per-thread futex word (`runtime/src/threads.rs`, `sys::futex`), which WaitOnAddress, SRW locks and critical sections use in ntdll.
+Decision entries and scope-ledger rows: ledger rows owned by T06 (10, all `tested` since M6): WaitForSingleObject/WaitForMultipleObjects in kernel32, kernelbase and api-ms-win-core-synch-l1-*; Nt/ZwWaitForSingleObject and Nt/ZwWaitForMultipleObjects in ntdll.
+Changed files / exported APIs: in progress.
+Commands, exit codes and log paths: in progress.
+Windows / compositor / hardware evidence and exact versions: in progress.
+Benchmark baseline and result, if applicable: in progress.
+Remaining limitations / external blockers / follow-up owners: in progress.
+Finished UTC and final revision or working-tree diff hash: in progress.
 
 ### Task 07 [TODO] — Implement user APC queues and alertable waits
 
