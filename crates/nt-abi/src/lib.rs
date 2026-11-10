@@ -256,15 +256,18 @@ pub enum NtRequest {
     },
     /// `NtWaitForSingleObject` (one handle) and `NtWaitForMultipleObjects`.
     /// `timeout` is the `LARGE_INTEGER`, `None` when the pointer is NULL
-    /// (wait forever). Alertable waits are accepted and never alerted (D74).
+    /// (wait forever). `alertable` is the `BOOLEAN` (its low byte): a user
+    /// APC can end the wait (D245).
     Wait {
         handles: Vec<Handle>,
         all: bool,
+        alertable: bool,
         timeout: Option<i64>,
     },
     SignalAndWait {
         signal: Handle,
         wait: Handle,
+        alertable: bool,
         timeout: Option<i64>,
     },
     /// Typed host setup: the calling thread is about to run guest
@@ -786,7 +789,12 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
         }
         Sysno::NtWaitForSingleObject => {
             // (Handle, Alertable, Timeout)
-            Ok(NtRequest::Wait { handles: vec![Handle(a[0])], all: false, timeout: read_timeout(mem, a[2])? })
+            Ok(NtRequest::Wait {
+                handles: vec![Handle(a[0])],
+                all: false,
+                alertable: boolean(a[1]),
+                timeout: read_timeout(mem, a[2])?,
+            })
         }
         Sysno::NtWaitForMultipleObjects => {
             // (Count, Handles, WaitType, Alertable, Timeout)
@@ -806,11 +814,16 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
             let raw = mem.read_vec(a[1], count * 8)?;
             let handles =
                 raw.chunks_exact(8).map(|c| Handle(u64::from_le_bytes(c.try_into().unwrap_or([0; 8])))).collect();
-            Ok(NtRequest::Wait { handles, all, timeout: read_timeout(mem, a[4])? })
+            Ok(NtRequest::Wait { handles, all, alertable: boolean(a[3]), timeout: read_timeout(mem, a[4])? })
         }
         Sysno::NtSignalAndWaitForSingleObject => {
             // (SignalHandle, WaitHandle, Alertable, Timeout)
-            Ok(NtRequest::SignalAndWait { signal: Handle(a[0]), wait: Handle(a[1]), timeout: read_timeout(mem, a[3])? })
+            Ok(NtRequest::SignalAndWait {
+                signal: Handle(a[0]),
+                wait: Handle(a[1]),
+                alertable: boolean(a[2]),
+                timeout: read_timeout(mem, a[3])?,
+            })
         }
         Sysno::NtTerminateThread => Ok(NtRequest::TerminateThread { thread: Handle(a[0]), exit_status: a[1] as u32 }),
         Sysno::NtResumeThread | Sysno::NtSuspendThread => Ok(NtRequest::SuspendResume {
@@ -903,6 +916,11 @@ fn decode_create_sync(
         p => Some(read_object_attributes(mem, p)?),
     };
     Ok(NtRequest::CreateSync { kind, handle_out, access: a[1] as u32, object, params })
+}
+
+/// A `BOOLEAN` argument: only its low byte is defined (Win64 ABI).
+pub(crate) fn boolean(v: u64) -> bool {
+    v as u8 != 0
 }
 
 /// A wait's `PLARGE_INTEGER Timeout`: NULL waits forever. Windows probes

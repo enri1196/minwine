@@ -431,7 +431,8 @@ pub struct WaitOp {
     pub(crate) owner: u32,
     pub(crate) timeout: Timeout,
     /// An alert ends the wait (`STATUS_ALERTED`), unless an object
-    /// satisfies it first. Task 07 decodes the guest's flag.
+    /// satisfies it first: the guest's `Alertable` (D245). The runtime turns
+    /// it into user APC delivery and `STATUS_USER_APC`.
     pub(crate) alertable: bool,
     /// `NtSignalAndWaitForSingleObject`'s object, signalled in the same
     /// engine step that starts the wait.
@@ -497,13 +498,24 @@ pub(crate) fn wait(
     ctx: &CallCtx,
     handles: &[Handle],
     all: bool,
+    alertable: bool,
     t: Option<i64>,
 ) -> Result<WaitOp, NtStatus> {
     let objs = handles.iter().map(|&h| waitable(b, ctx, h)).collect::<Result<Vec<_>, _>>()?;
     if all && objs.iter().enumerate().any(|(i, o)| objs[..i].contains(o)) {
         return Err(NtStatus::INVALID_PARAMETER_MIX);
     }
-    Ok(WaitOp::new(b.engine.clone(), objs, all, ctx.tid, timeout(t)))
+    let mut op = WaitOp::new(b.engine.clone(), objs, all, ctx.tid, timeout(t));
+    op.alertable = alertable;
+    Ok(op)
+}
+
+/// An alertable `NtDelayExecution` (D245): a wait for no object, which
+/// only an alert (a user APC) or the timeout ends.
+pub(crate) fn delay(b: &NtLayer, ctx: &CallCtx, interval: i64) -> WaitOp {
+    let mut op = WaitOp::new(b.engine.clone(), Vec::new(), false, ctx.tid, timeout(Some(interval)));
+    op.alertable = true;
+    op
 }
 
 /// `NtSignalAndWaitForSingleObject`: signal one object (an event is set, a
@@ -516,9 +528,10 @@ pub(crate) fn signal_and_wait(
     ctx: &CallCtx,
     signal: Handle,
     wait_on: Handle,
+    alertable: bool,
     t: Option<i64>,
 ) -> Result<WaitOp, NtStatus> {
-    let mut op = wait(b, ctx, &[wait_on], false, t)?;
+    let mut op = wait(b, ctx, &[wait_on], false, alertable, t)?;
     if signal.is_pseudo() {
         return Err(NtStatus::OBJECT_TYPE_MISMATCH);
     }

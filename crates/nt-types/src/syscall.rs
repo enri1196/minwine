@@ -193,6 +193,8 @@ syscalls! {
     81 MinwinePlatformRequest       Local   4;
     82 MinwineCallback              Local   5;
     83 MinwineWindow                Local   3;
+    // M9 Task 07: user APCs (D245).
+    84 NtQueueApcThread             Local   5;
 }
 
 impl Sysno {
@@ -261,7 +263,11 @@ mod tests {
         assert_eq!(Sysno::MinwinePlatformRequest.desc().argc, 4);
         assert_eq!(Sysno::MinwineCallback.desc().argc, 5);
         assert_eq!(Sysno::from_raw(83), Some(Sysno::MinwineWindow));
-        assert_eq!(Sysno::from_raw(84), None);
+        // D245: appended after the private bridges.
+        assert_eq!(Sysno::from_raw(84), Some(Sysno::NtQueueApcThread));
+        assert_eq!(Sysno::NtQueueApcThread.desc().class, Class::Local);
+        assert_eq!(Sysno::NtQueueApcThread.desc().argc, 5);
+        assert_eq!(Sysno::from_raw(85), None);
     }
 
     #[test]

@@ -590,6 +590,18 @@ impl<H: Host> Runtime<H> {
                     // The broker ended the other threads: park them (D72).
                     self.threads.park_others(self.tid());
                 }
+                // Only an alertable wait is alerted: run its user APCs here,
+                // on this thread, before it returns (D245).
+                if c == Completion::Return(NtStatus::ALERTED)
+                    && matches!(
+                        nr,
+                        Sysno::NtWaitForSingleObject
+                            | Sysno::NtWaitForMultipleObjects
+                            | Sysno::NtSignalAndWaitForSingleObject
+                    )
+                {
+                    return self.alerted();
+                }
                 completion(c)
             }
             Class::Local => self.local(&call),
@@ -619,7 +631,11 @@ impl<H: Host> Runtime<H> {
             LocalRequest::UnloadDll { base } => self.unload_dll(base),
             LocalRequest::CreateThread(ct) => self.create_thread(ct),
             LocalRequest::ShutdownThread => self.shutdown_thread(),
-            LocalRequest::Delay { interval } => {
+            LocalRequest::Delay { alertable: true, interval } if self.in_process.is_some() => {
+                self.alertable_delay(interval)
+            }
+            LocalRequest::QueueApc { thread, routine, arguments } => self.queue_apc(thread, routine, arguments),
+            LocalRequest::Delay { alertable: _, interval } => {
                 if interval == 0 {
                     std::thread::yield_now();
                 } else {
@@ -770,6 +786,27 @@ impl<H: Host> Runtime<H> {
             other => {
                 let r = local::handle(&mut self.lock_vm(), other);
                 reply(r, mem)
+            }
+        }
+    }
+
+    /// An alertable `NtDelayExecution` (D245): an engine wait for nothing,
+    /// which a user APC ends early (`STATUS_USER_APC`, after the APCs ran).
+    fn alertable_delay(&self, interval: i64) -> GateResult {
+        let Some(gateway) = &self.in_process else { return status(NtStatus::NOT_SUPPORTED) };
+        let (_, ctx) = self.gateway();
+        let Some(op) = gateway.with_nt_layer(|nt| nt.serves(ctx.tid).then(|| nt.alertable_delay(&ctx, interval)))
+        else {
+            return completion(Completion::Park);
+        };
+        match blocked(|| op.run()) {
+            None => completion(Completion::Park),
+            Some(NtReply::Status(NtStatus::ALERTED)) => self.alerted(),
+            Some(_) => {
+                if interval == 0 {
+                    std::thread::yield_now();
+                }
+                status(NtStatus::SUCCESS)
             }
         }
     }

@@ -203,6 +203,13 @@ impl<H: Host> Runtime<H> {
             Err(InitError::Host(e)) => return Err(e),
             Err(InitError::Failed(_)) => {}
         }
+        // APCs queued before the thread ran: it begins by calling them
+        // (QueueUserAPC's documentation, D245).
+        match self.deliver_user_apcs() {
+            Ok(_) => {}
+            Err(GateResult::Exit(code)) => return Ok(Ended::Process(code)),
+            Err(_) => return Ok(Ended::Thread),
+        }
         let r = sys::entry::enter_guest(job.start_at, job.mem.stack_base, [job.start, job.argument, 0])
             .map_err(|e| RunError::Host { what: "entering a thread", err: e.to_string() })?;
         Ok(match r {

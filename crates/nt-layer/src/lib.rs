@@ -325,6 +325,31 @@ impl NtLayer {
         &self.engine
     }
 
+    /// `NtQueueApcThread` (D245): queue `apc` on the thread behind
+    /// `thread`, which needs `THREAD_SET_CONTEXT`, and wake its alertable
+    /// wait. The runtime has checked the routine.
+    pub fn queue_user_apc(&mut self, ctx: &CallCtx, thread: Handle, apc: threads::UserApc) -> Result<(), NtStatus> {
+        threads::queue_apc(self, ctx, thread, apc)
+    }
+
+    /// The typed producer API (D245): queue `apc` on thread `tid`, for a
+    /// timer or a completion routine. The producer never runs it; thread
+    /// `tid` does, at its next delivery point.
+    pub fn queue_user_apc_to(&mut self, tid: u32, apc: threads::UserApc) -> Result<(), NtStatus> {
+        threads::queue_apc_to(self, tid, apc)
+    }
+
+    /// The calling thread's next user APC, taken off its queue (D245).
+    pub fn next_user_apc(&mut self, ctx: &CallCtx) -> Option<threads::UserApc> {
+        threads::next_apc(self, ctx)
+    }
+
+    /// An alertable `NtDelayExecution` (D245): an engine wait for nothing
+    /// that a user APC or the timeout ends.
+    pub fn alertable_delay(&self, ctx: &CallCtx, interval: i64) -> waits::WaitOp {
+        waits::delay(self, ctx, interval)
+    }
+
     /// The process thread objects.
     pub fn threads_mut(&mut self) -> &mut threads::Threads {
         &mut self.threads
@@ -460,11 +485,11 @@ impl NtLayer {
             return Handled::Reply(self.create_file(ctx, cf).unwrap_or_else(NtReply::Status));
         }
         let blocking = match &req {
-            NtRequest::Wait { handles, all, timeout } => {
-                Some(waits::wait(self, ctx, handles, *all, *timeout).map(Blocking::Wait))
+            NtRequest::Wait { handles, all, alertable, timeout } => {
+                Some(waits::wait(self, ctx, handles, *all, *alertable, *timeout).map(Blocking::Wait))
             }
-            NtRequest::SignalAndWait { signal, wait, timeout } => {
-                Some(waits::signal_and_wait(self, ctx, *signal, *wait, *timeout).map(Blocking::Wait))
+            NtRequest::SignalAndWait { signal, wait, alertable, timeout } => {
+                Some(waits::signal_and_wait(self, ctx, *signal, *wait, *alertable, *timeout).map(Blocking::Wait))
             }
             NtRequest::ThreadStart { teb } => Some(threads::start(self, ctx, *teb).map(Blocking::Start)),
             NtRequest::LockFile { file, offset, length, key, fail_immediately, exclusive, .. } => {

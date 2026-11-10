@@ -121,9 +121,19 @@ pub enum LocalRequest {
     /// the `OBJECT_ATTRIBUTES` flags; the attribute list's client-id and
     /// TEB outputs are the only attributes taken.
     CreateThread(CreateThread),
-    /// `NtDelayExecution(Alertable, DelayInterval)`: the `LARGE_INTEGER`.
+    /// `NtDelayExecution(Alertable, DelayInterval)`: the `BOOLEAN` and the
+    /// `LARGE_INTEGER`. An alertable delay runs user APCs (D245).
     Delay {
+        alertable: bool,
         interval: i64,
+    },
+    /// `NtQueueApcThread(ThreadHandle, ApcRoutine, ApcArgument1,
+    /// ApcArgument2, ApcArgument3)` (D245): guest values only; the routine
+    /// is checked against the loaded images by the runtime.
+    QueueApc {
+        thread: Handle,
+        routine: u64,
+        arguments: [u64; 3],
     },
     /// `NtYieldExecution()`.
     Yield,
@@ -380,7 +390,7 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory) -> Result<LocalRequest, NtS
             }))
         }
         Sysno::NtDelayExecution => match crate::read_timeout(mem, a[1])? {
-            Some(interval) => Ok(LocalRequest::Delay { interval }),
+            Some(interval) => Ok(LocalRequest::Delay { alertable: crate::boolean(a[0]), interval }),
             None => Err(NtStatus::ACCESS_VIOLATION),
         },
         Sysno::NtYieldExecution => Ok(LocalRequest::Yield),
@@ -388,6 +398,9 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory) -> Result<LocalRequest, NtS
             Ok(LocalRequest::WaitForAlert { address: a[0], timeout: crate::read_timeout(mem, a[1])? })
         }
         Sysno::NtAlertThreadByThreadId => Ok(LocalRequest::AlertThread { thread_id: a[0] }),
+        Sysno::NtQueueApcThread => {
+            Ok(LocalRequest::QueueApc { thread: Handle(a[0]), routine: a[1], arguments: [a[2], a[3], a[4]] })
+        }
         Sysno::LdrShutdownThread => Ok(LocalRequest::ShutdownThread),
         Sysno::LdrLockLoaderLock => {
             let flags = a[0] as u32;

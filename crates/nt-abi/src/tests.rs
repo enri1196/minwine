@@ -584,6 +584,58 @@ mod local_calls {
         assert_eq!(d(Sysno::NtQueryPerformanceCounter, &[0, BASE]), Err(NtStatus::ACCESS_VIOLATION));
         assert_eq!(d(Sysno::NtQueryPerformanceCounter, &[BASE, BASE + 1]), Err(NtStatus::DATATYPE_MISALIGNMENT));
     }
+
+    #[test]
+    fn apc_local_calls_carry_alertable_and_guest_values() {
+        let m = lmem();
+        let d = |nr, args: &[u64]| local::decode(&RawCall::new(nr, args), &m);
+        // BOOLEAN: only the low byte counts (D245).
+        assert_eq!(
+            d(Sysno::NtDelayExecution, &[1, BASE]),
+            Ok(LocalRequest::Delay { alertable: true, interval: 0x1234_0000 })
+        );
+        assert_eq!(
+            d(Sysno::NtDelayExecution, &[0xFFFF_FF00, BASE]),
+            Ok(LocalRequest::Delay { alertable: false, interval: 0x1234_0000 }),
+            "undefined upper bits"
+        );
+        assert_eq!(d(Sysno::NtDelayExecution, &[1, 0]), Err(NtStatus::ACCESS_VIOLATION));
+        assert_eq!(d(Sysno::NtDelayExecution, &[1, BASE + 2]), Err(NtStatus::DATATYPE_MISALIGNMENT));
+        // NtQueueApcThread copies values only; nothing is read or checked here.
+        assert_eq!(
+            d(Sysno::NtQueueApcThread, &[u64::MAX - 1, 0xdead_0000, 1, 2, u64::MAX]),
+            Ok(LocalRequest::QueueApc {
+                thread: Handle::CURRENT_THREAD,
+                routine: 0xdead_0000,
+                arguments: [1, 2, u64::MAX]
+            })
+        );
+    }
+}
+
+#[test]
+fn waits_carry_the_alertable_boolean() {
+    let m = mem();
+    m.write_u64(OUT, 7).unwrap();
+    m.write_u64(OUT + 8, (-10i64) as u64).unwrap();
+    let one = |alertable| d(RawCall::new(Sysno::NtWaitForSingleObject, &[4, alertable, OUT + 8]), &m);
+    assert_eq!(
+        one(1),
+        Ok(NtRequest::Wait { handles: vec![Handle(4)], all: false, alertable: true, timeout: Some(-10) })
+    );
+    assert!(matches!(one(0x100), Ok(NtRequest::Wait { alertable: false, .. })), "only the low byte");
+    let many = |alertable| d(RawCall::new(Sysno::NtWaitForMultipleObjects, &[1, OUT, 1, alertable, 0]), &m);
+    assert_eq!(
+        many(0xFF),
+        Ok(NtRequest::Wait { handles: vec![Handle(7)], all: false, alertable: true, timeout: None })
+    );
+    assert!(matches!(many(0), Ok(NtRequest::Wait { alertable: false, .. })));
+    let saw = |alertable| d(RawCall::new(Sysno::NtSignalAndWaitForSingleObject, &[4, 8, alertable, 0]), &m);
+    assert_eq!(
+        saw(1),
+        Ok(NtRequest::SignalAndWait { signal: Handle(4), wait: Handle(8), alertable: true, timeout: None })
+    );
+    assert!(matches!(saw(0xAB00), Ok(NtRequest::SignalAndWait { alertable: false, .. })));
 }
 
 #[test]

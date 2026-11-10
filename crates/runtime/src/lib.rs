@@ -41,6 +41,7 @@ use nt_types::layout::{GUEST_END, GUEST_START};
 use sys::entry::GuestReturn;
 use threads::{Current, ThreadInfo};
 
+mod apc;
 pub mod callbacks;
 pub mod client;
 pub mod clock;

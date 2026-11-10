@@ -16,8 +16,13 @@
 //! - Priority, affinity, ideal processor, priority boost and the
 //!   description are recorded and reported back, never applied to the host
 //!   (D75).
+//! - User APCs (D245) queue FIFO on their thread. Queueing, taking and
+//!   dropping them hold the thread's state lock and set or take the
+//!   engine's alert for that thread in the same step, so the alert is
+//!   pending exactly while APCs wait to be delivered. Only the thread itself
+//!   takes them (the runtime runs them); its exit drops them.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 use nt_abi::{NtReply, ObjectAttributes, Output};
@@ -31,6 +36,18 @@ use crate::{Access, CallCtx, NtLayer, Object, ThreadRegistration};
 
 /// `MAXIMUM_SUSPEND_COUNT`.
 const MAX_SUSPEND: u32 = 0x7F;
+
+/// A queued user APC (D245): `routine(context, argument1, argument2)`
+/// runs on the target thread at a delivery point. Guest values only: the
+/// routine is never a host callable, and the runtime checks it when it
+/// runs it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UserApc {
+    pub routine: u64,
+    pub context: u64,
+    pub argument1: u64,
+    pub argument2: u64,
+}
 
 /// What the broker knows about a thread.
 #[derive(Debug)]
@@ -64,6 +81,8 @@ struct ThreadState {
     start_address: u64,
     /// The handle host thread registration returned, until the thread starts.
     create_handle: Option<Handle>,
+    /// User APCs not delivered yet, oldest first (D245).
+    apcs: VecDeque<UserApc>,
 }
 
 impl ThreadState {
@@ -248,9 +267,62 @@ pub(crate) fn start(b: &mut NtLayer, ctx: &CallCtx, teb: u64) -> Result<StartOp,
     Ok(StartOp { engine: b.engine.clone(), thread: t })
 }
 
+/// Queue `apc` on `t` and wake its alertable wait, or leave the alert
+/// pending for its next one. A thread that has exited (or is exiting) takes
+/// none: `STATUS_UNSUCCESSFUL`, as Windows' `QueueUserAPC` documents.
+fn push_apc(e: &Engine, t: &ThreadObject, apc: UserApc) -> Result<(), NtStatus> {
+    let mut st = t.state();
+    if st.exit_code.is_some() {
+        return Err(NtStatus::UNSUCCESSFUL);
+    }
+    st.apcs.push_back(apc);
+    // Under the state lock, so the alert and the queue agree.
+    e.alert(t.tid);
+    Ok(())
+}
+
+/// `NtQueueApcThread`: the thread needs `THREAD_SET_CONTEXT`.
+pub(crate) fn queue_apc(b: &mut NtLayer, ctx: &CallCtx, h: Handle, apc: UserApc) -> Result<(), NtStatus> {
+    let t = thread_of(b, ctx, h, th::SET_CONTEXT)?;
+    push_apc(&b.engine, &t, apc)
+}
+
+/// Queue on thread `tid` by id (the typed producer API, D245).
+pub(crate) fn queue_apc_to(b: &mut NtLayer, tid: u32, apc: UserApc) -> Result<(), NtStatus> {
+    let t = b.threads.all.get(&tid).and_then(Weak::upgrade).ok_or(NtStatus::INVALID_CID)?;
+    push_apc(&b.engine, &t, apc)
+}
+
+/// The calling thread's oldest APC. The alert stays pending while more
+/// wait, so an alertable wait inside this APC delivers them (nested), and
+/// is taken with the last one, so no stale alert ends a later wait.
+pub(crate) fn next_apc(b: &mut NtLayer, ctx: &CallCtx) -> Option<UserApc> {
+    let t = b.threads.current(ctx).ok()?;
+    let mut st = t.state();
+    let apc = st.apcs.pop_front();
+    if st.apcs.is_empty() {
+        b.engine.take_alert(t.tid);
+    } else {
+        // The wait that ended took the alert; the thread itself runs now,
+        // so this only marks it pending again.
+        b.engine.alert(t.tid);
+    }
+    apc
+}
+
+/// `t` has exited: its APCs are never called (D245).
+fn drop_apcs(e: &Engine, t: &ThreadObject, st: &mut ThreadState) {
+    st.apcs.clear();
+    e.take_alert(t.tid);
+}
+
 /// The calling thread ends with `code` (D71).
 fn exit_current(b: &mut NtLayer, t: &Arc<ThreadObject>, code: u32) -> NtReply {
-    t.state().exit_code = Some(code);
+    {
+        let mut st = t.state();
+        st.exit_code = Some(code);
+        drop_apcs(&b.engine, t, &mut st);
+    }
     let _ = b.engine.set_event(&t.exited);
     b.engine.abandon(t.tid);
     b.threads.retire(t);
@@ -269,7 +341,11 @@ fn exit_current(b: &mut NtLayer, t: &Arc<ThreadObject>, code: u32) -> NtReply {
 pub(crate) fn end_others(b: &mut NtLayer, ctx: &CallCtx, code: u32) {
     let others: Vec<Arc<ThreadObject>> = b.threads.live.values().filter(|t| t.tid != ctx.tid).cloned().collect();
     for t in others {
-        t.state().exit_code = Some(code);
+        {
+            let mut st = t.state();
+            st.exit_code = Some(code);
+            drop_apcs(&b.engine, &t, &mut st);
+        }
         let _ = b.engine.set_event(&t.exited);
         b.engine.abandon(t.tid);
         b.threads.retire(&t);
@@ -310,6 +386,7 @@ fn kill_unstarted(b: &mut NtLayer, t: &ThreadObject, code: u32) {
         let mut st = t.state();
         st.killed = true;
         st.exit_code = Some(code);
+        drop_apcs(&b.engine, t, &mut st);
     }
     let _ = b.engine.set_event(&t.exited);
     let _ = b.engine.set_event(&t.gate);

@@ -80,6 +80,30 @@ impl<H: Host> Runtime<H> {
         Ok(CallbackContext { id, entry, module, owner, attached: AtomicBool::new(true) })
     }
 
+    /// A context for `entry` on the calling thread when its image is
+    /// already pinned, as a queued user APC's is (D245): a pinned image
+    /// never unloads, so no loader lock is taken. Otherwise the D232
+    /// registration, which pins it.
+    pub(crate) fn pinned_callback(&self, entry: u64) -> Result<CallbackContext, NtStatus> {
+        let owner = threads::current().ok_or(NtStatus::INVALID_PARAMETER)?;
+        if !owner.info.callbacks_attached.load(Ordering::Acquire) {
+            return Err(NtStatus::PROCESS_IS_TERMINATING);
+        }
+        let (module, pinned) = lock(&self.modules)
+            .loaded()
+            .iter()
+            .find(|m| !m.synthetic && entry >= m.base && entry - m.base < m.size)
+            .map(|m| (m.base, m.pinned))
+            .ok_or(NtStatus::INVALID_PARAMETER)?;
+        if !pinned {
+            return self.register_callback(module, entry);
+        }
+        let id = NEXT
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
+            .map_err(|_| NtStatus::INSUFFICIENT_RESOURCES)?;
+        Ok(CallbackContext { id, entry, module, owner, attached: AtomicBool::new(true) })
+    }
+
     pub(crate) fn callback_request(&self, request: nt_abi::platform::Callback) -> sys::gate::GateResult {
         use sys::gate::GateResult;
         if let Err(s) = self.mem.write(request.output.addr(), &[0; 8]) {
