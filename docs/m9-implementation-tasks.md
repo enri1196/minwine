@@ -726,6 +726,8 @@ Finished UTC and final revision or working-tree diff hash: 2026-11-10T08:41Z; th
 
 Native Windows evidence (2026-11-10, WinBoat VM, 10.0.26300.9457): `m9_wait_races` passed with exit 0 and its six relations held. This closes the native run that D244 deferred; no Wine run is used as evidence. Folder: `docs/m9-evidence/task06-windows/`.
 
+Contract change after the Task 07 native run: the D243 order "objects first, then a pending alert" no longer holds for user APCs. Queued user APCs now end an alertable wait before any object is tried, and the wait takes nothing (D247, `docs/decisions/D247-m9-task-07-a-pending-apc-wins-over-a-signalled-object-in-an-alertable-wait-amends-d243.md`); an object still wins over a pending `NtAlertThread` alert. `m9_wait_races` uses no alertable wait and is unchanged.
+
 ### Task 07 [PROGRESS] — Implement user APC queues and alertable waits
 
 **Dependencies:** 06. **Primary files:** runtime thread/dispatch state;

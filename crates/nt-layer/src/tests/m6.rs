@@ -977,26 +977,60 @@ fn user_apcs_queue_fifo_and_end_only_alertable_waits() {
     assert_eq!(t.b.queue_user_apc_to(tid, apc(5)), Ok(()), "the typed producer API");
     assert!(matches!(waiter.join().unwrap(), Unblocked::Reply(NtReply::Status(NtStatus::ALERTED))));
     assert_eq!(t.next_apc(&other), Some(5));
-    // An object that satisfies the wait wins over a pending APC, which
-    // stays for the next alertable wait (D243).
+    // Queued APCs win over a signalled object, which the wait leaves as it
+    // is (D247, observed on Windows): an auto-reset event stays set, a
+    // semaphore keeps its count, a mutex stays free; a later wait takes it.
+    let auto = ok(t.event(0, false, true));
+    let sem = ok(t.semaphore(0, 1, 1));
+    let mutex = ok(t.mutant(0, false));
+    for (n, o) in [(10, auto), (20, sem), (30, mutex)] {
+        assert_eq!(t.b.queue_user_apc(&CTX, h, apc(n)), Ok(()));
+        assert_eq!(t.alertable_wait_as(&other, o, None), NtStatus::ALERTED, "single {n}");
+        assert_eq!(t.next_apc(&other), Some(n));
+        for (k, all) in [(1, false), (2, true)] {
+            assert_eq!(t.b.queue_user_apc(&CTX, h, apc(n + k)), Ok(()));
+            let hs: &[Handle] = if all { &[o] } else { &[o, e] };
+            let mut many = t.wait_many_raw(hs, all, None);
+            many.args[3] = 1;
+            assert_eq!(t.call_as(&other, many), NtStatus::ALERTED, "all={all} {n}");
+            assert_eq!(t.next_apc(&other), Some(n + k));
+        }
+        // Nothing was taken: a non-alertable wait takes it now, once.
+        assert_eq!(t.wait_as(&other, o, Some(0)), NtStatus(0), "not consumed {n}");
+        if o != mutex {
+            assert_eq!(t.wait_as(&other, o, Some(0)), NtStatus::TIMEOUT, "taken once {n}");
+        }
+    }
+    let r = t.release_mutant_as(&other, mutex).0;
+    assert_eq!(r, NtStatus::SUCCESS);
+    // A non-alertable wait still takes the object and leaves the APC queued;
+    // with no APC queued an alertable wait takes the object too.
     assert_eq!(t.event_op(Sysno::NtSetEvent, e).0, NtStatus::SUCCESS);
     assert_eq!(t.b.queue_user_apc(&CTX, h, apc(6)), Ok(()));
-    assert_eq!(t.alertable_wait_as(&other, e, None), NtStatus(0));
-    let many = t.wait_many_raw(&[e], false, None);
-    let mut args = many.args;
-    args[3] = 1;
-    let many = RawCall { args, ..many };
-    assert_eq!(t.call_as(&other, many), NtStatus(0), "wait-any too");
-    assert_eq!(t.event_op(Sysno::NtResetEvent, e).0, NtStatus::SUCCESS);
-    assert_eq!(t.call_as(&other, many), NtStatus::ALERTED);
+    assert_eq!(t.wait_as(&other, e, None), NtStatus(0));
+    assert_eq!(t.alertable_wait_as(&other, e, None), NtStatus::ALERTED);
     assert_eq!(t.next_apc(&other), Some(6));
-    // Signal-and-wait: the signal happens, then the APC ends the wait.
+    assert_eq!(t.alertable_wait_as(&other, e, None), NtStatus(0), "no APC left: the object");
+    assert_eq!(t.event_op(Sysno::NtResetEvent, e).0, NtStatus::SUCCESS);
+    // Signal-and-wait: the signal happens and stays done, then the APC ends
+    // the wait before the (signalled) object is tried.
     let s = ok(t.event(0, true, false));
+    let target = ok(t.event(0, false, true));
     assert_eq!(t.b.queue_user_apc(&CTX, h, apc(7)), Ok(()));
-    let saw = RawCall::new(Sysno::NtSignalAndWaitForSingleObject, &[s.0, e.0, 1, 0]);
+    let saw = RawCall::new(Sysno::NtSignalAndWaitForSingleObject, &[s.0, target.0, 1, 0]);
     assert_eq!(t.call_as(&other, saw), NtStatus::ALERTED);
     assert_eq!(t.poll(s), NtStatus(0), "signalled");
     assert_eq!(t.next_apc(&other), Some(7));
+    assert_eq!(t.poll(target), NtStatus(0), "the waited object was not taken");
+    // Releasing a mutex as the signal: it stays released.
+    assert_eq!(t.wait_as(&other, mutex, Some(0)), NtStatus(0));
+    assert_eq!(t.b.queue_user_apc(&CTX, h, apc(8)), Ok(()));
+    let saw = RawCall::new(Sysno::NtSignalAndWaitForSingleObject, &[mutex.0, target.0, 1, 0]);
+    assert_eq!(t.call_as(&other, saw), NtStatus::ALERTED);
+    assert_eq!(t.next_apc(&other), Some(8));
+    assert_eq!(t.poll(mutex), NtStatus(0), "released by the signal");
+    assert_eq!(t.release_mutant_as(&CTX, mutex).0, NtStatus::SUCCESS);
+    assert_eq!(t.alertable_wait_as(&other, e, Some(0)), NtStatus::TIMEOUT, "no stale alert");
     // CURRENT_THREAD queues on the caller.
     assert_eq!(t.b.queue_user_apc(&CTX, Handle::CURRENT_THREAD, apc(8)), Ok(()));
     assert_eq!(t.alertable_wait_as(&CTX, e, Some(0)), NtStatus::ALERTED);
@@ -1071,6 +1105,7 @@ fn a_thread_exit_drops_its_apcs_and_refuses_new_ones() {
     assert_eq!(t.exit_thread(tid, 0), NtReply::ExitThread { exit_status: 0 });
     assert_eq!(t.next_apc(&ctx(tid)), None, "never delivered");
     assert!(!t.b.engine().take_alert(tid), "no pending alert left");
+    assert!(!t.b.engine().has_user_apcs(tid), "no APC mark left (D247)");
     assert_eq!(t.b.queue_user_apc(&CTX, h, apc(3)), Err(NtStatus::UNSUCCESSFUL), "ERROR_GEN_FAILURE");
     assert_eq!(t.b.queue_user_apc_to(tid, apc(3)), Err(NtStatus::UNSUCCESSFUL));
     // A suspended thread takes APCs before it runs, and gets them at start;
@@ -1093,6 +1128,7 @@ fn a_thread_exit_drops_its_apcs_and_refuses_new_ones() {
     assert_eq!(r, NtReply::Status(NtStatus::SUCCESS));
     assert_eq!(t.next_apc(&ctx(tid3)), None);
     assert!(!t.b.engine().take_alert(tid3));
+    assert!(!t.b.engine().has_user_apcs(tid3));
     assert_eq!(t.b.queue_user_apc(&CTX, h3, apc(8)), Err(NtStatus::UNSUCCESSFUL));
 }
 
@@ -1207,6 +1243,23 @@ fn the_thread_alert_and_user_apcs_keep_each_other() {
     assert_eq!(t.alertable_wait_as(&other, e, Some(0)), NtStatus::ALERTED, "the APC");
     assert_eq!(t.next_apc(&other), Some(5));
     assert_eq!(t.alertable_wait_as(&other, e, Some(0)), NtStatus::TIMEOUT);
+    // Both pending and the object signalled: the APC ends the wait before
+    // the object is tried (D247), then the alert is taken first (D246),
+    // and the object is still there (a choice where Windows is unobserved).
+    let auto = ok(t.event(0, false, true));
+    assert_eq!(t.b.queue_user_apc(&CTX, h, apc(6)), Ok(()));
+    assert_eq!(t.alert_thread_as(&CTX, h), NtStatus::SUCCESS);
+    assert_eq!(t.alertable_wait_as(&other, auto, None), NtStatus::ALERTED);
+    assert!(t.b.take_thread_alert(&other));
+    assert_eq!(t.alertable_wait_as(&other, auto, None), NtStatus::ALERTED, "the APC, again before the object");
+    assert_eq!(t.next_apc(&other), Some(6));
+    assert_eq!(t.alertable_wait_as(&other, auto, None), NtStatus(0), "then the object");
+    // The alert alone still loses to the object (D243).
+    assert_eq!(t.event_op(Sysno::NtSetEvent, auto).0, NtStatus::SUCCESS);
+    assert_eq!(t.alert_thread_as(&CTX, h), NtStatus::SUCCESS);
+    assert_eq!(t.alertable_wait_as(&other, auto, None), NtStatus(0));
+    assert!(t.b.take_thread_alert(&other));
+    assert!(!t.b.engine().has_user_apcs(tid), "no stale APC mark");
 }
 
 #[test]

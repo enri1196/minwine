@@ -949,6 +949,13 @@ userspace sync engine after releasing it (D69). The engine's contract is in
 - The `Alertable` arguments are decoded (their low byte) and passed to the
   engine since Task 07 (D245); an alertable wait that a user APC ends runs
   the APCs and returns `STATUS_USER_APC` (below).
+- The order when a wait starts, under the engine lock: a cancelled thread
+  ends; the signal of `NtSignalAndWaitForSingleObject` is applied; for an
+  alertable wait, user APCs queued for the thread end it before any object
+  is tried, and nothing is taken (D247, observed on native Windows); the
+  objects are tried; for an alertable wait, a pending `NtAlertThread` alert
+  ends it (an object that satisfies the wait wins over that alert, D243); a
+  past timeout ends it; otherwise it queues.
 - Runtime readiness sources (queues, ports, exits, timers) are engine objects
   with a generation and sequence. No handle resolves to one: `WaitFor*` keeps
   Windows' object-type checks, and an owning task appends a source after the
@@ -977,9 +984,12 @@ it). No other number or layout changes.
   `Alertable` set; `NtDelayExecution` with `Alertable` set; the thread's
   start, after `DLL_THREAD_ATTACH`, before its start routine. Pending APCs
   run one at a time, oldest first, including those queued meanwhile; then the
-  call returns `STATUS_USER_APC` (`0xC0`). An object that satisfies the wait
-  when it starts wins over a pending APC (D243). A non-alertable call never
-  runs one.
+  call returns `STATUS_USER_APC` (`0xC0`). A pending APC wins over an object
+  that is signalled when an alertable wait starts (D247, amending D243): the
+  APCs run, the call returns `STATUS_USER_APC`, and the object is not
+  consumed (an auto-reset event stays set, a semaphore keeps its count, a
+  mutex is not taken). `NtSignalAndWaitForSingleObject` keeps its signal
+  then. A non-alertable call never runs one.
 - `QueueUserAPC(pfnAPC, hThread, dwData)` queues kernelbase's private
   dispatcher with `pfnAPC`, `dwData` and a zero activation context (Task 20);
   the dispatcher calls `pfnAPC(dwData)`. `SleepEx` returns
@@ -1010,4 +1020,6 @@ their `Zw` forms (post-M9 rows). No other number or layout changes.
 - An alertable wait or delay ended by the engine alert applies the same
   order: the thread's alert first (`STATUS_ALERTED`, APCs still queued), then
   the APCs (`STATUS_USER_APC`). An object that satisfies the wait when it
-  starts still wins over both (D243).
+  starts wins over the alert alone (D243), but not over queued APCs (D247):
+  with both pending, the wait returns `STATUS_ALERTED`, the APCs stay
+  queued and the object is not taken.

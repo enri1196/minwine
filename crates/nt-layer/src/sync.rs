@@ -149,7 +149,8 @@ pub struct WaitSpec<'a> {
     pub owner: u32,
     pub timeout: Timeout,
     /// An alert ends the wait with [`SyncError::Alerted`], unless an object
-    /// satisfies it first.
+    /// satisfies it first; queued user APCs end it before any object is
+    /// tried (D247).
     pub alertable: bool,
     /// Signalled under the engine lock in the same step that starts the
     /// wait. Its error ends the call before any wait.
@@ -311,6 +312,9 @@ struct State {
     cancel_all: Option<Option<u32>>,
     /// Owners with an alert no alertable wait has taken yet.
     alerts: HashSet<u32>,
+    /// Owners with user APCs queued (D247): their alertable waits end
+    /// before any object is tried.
+    user_apcs: HashSet<u32>,
     /// The last [`ReadySource`] generation handed out; never reused.
     generation: u64,
 }
@@ -471,6 +475,21 @@ impl State {
         self.objs.get_mut(&id).map(|o| &mut o.kind).ok_or(SyncError::Invalid)
     }
 
+    /// End `owner`'s queued alertable waits with an alert, or leave the
+    /// alert pending if it has none. True if a wait ended.
+    fn alert(&mut self, owner: u32) -> bool {
+        let ended: Vec<u64> =
+            self.waiters.iter().filter(|(_, w)| w.owner == owner && w.alertable).map(|(&wid, _)| wid).collect();
+        if ended.is_empty() {
+            self.alerts.insert(owner);
+            return false;
+        }
+        for wid in ended {
+            self.finish(wid, Err(SyncError::Alerted));
+        }
+        true
+    }
+
     /// End every queued wait of a cancelled owner: dequeued here, under the
     /// lock, no signaller can satisfy it any more.
     fn end_cancelled(&mut self) {
@@ -562,22 +581,32 @@ impl Engine {
     /// for its next alertable wait. A non-alertable wait never sees it.
     /// True if a wait ended.
     pub fn alert(&self, owner: u32) -> bool {
-        let mut st = lock(&self.shared);
-        let ended: Vec<u64> =
-            st.waiters.iter().filter(|(_, w)| w.owner == owner && w.alertable).map(|(&wid, _)| wid).collect();
-        if ended.is_empty() {
-            st.alerts.insert(owner);
-            return false;
-        }
-        for wid in ended {
-            st.finish(wid, Err(SyncError::Alerted));
-        }
-        true
+        lock(&self.shared).alert(owner)
     }
 
     /// Take `owner`'s pending alert, if any (`NtTestAlert`'s counterpart).
     pub fn take_alert(&self, owner: u32) -> bool {
         lock(&self.shared).alerts.remove(&owner)
+    }
+
+    /// Mark whether `owner` has user APCs queued (D247). While it has, an
+    /// alertable wait it starts ends with [`SyncError::Alerted`] before any
+    /// object is tried, taking nothing. Marking also alerts `owner` in the
+    /// same step, as [`alert`](Self::alert) does; true if that ended a
+    /// queued wait. Clearing leaves the pending alert as it is.
+    pub fn set_user_apcs(&self, owner: u32, queued: bool) -> bool {
+        let mut st = lock(&self.shared);
+        if !queued {
+            st.user_apcs.remove(&owner);
+            return false;
+        }
+        st.user_apcs.insert(owner);
+        st.alert(owner)
+    }
+
+    /// Does `owner` have user APCs queued, as the NT layer last marked it?
+    pub fn has_user_apcs(&self, owner: u32) -> bool {
+        lock(&self.shared).user_apcs.contains(&owner)
     }
 
     /// The lowest index of `objs` a wait-any by `owner` would take now,
@@ -631,10 +660,18 @@ impl Engine {
             }?;
             st.wake(id);
         }
+        // Queued user APCs win over a signalled object, which stays as it
+        // is: Windows' order, observed natively (D247). The signal above
+        // stays done.
+        if alertable && st.user_apcs.contains(&owner) {
+            st.alerts.remove(&owner);
+            return Err(SyncError::Alerted);
+        }
         if let Some(r) = st.try_acquire(&ids, all, owner) {
             return Ok(r);
         }
-        // An object that satisfies the wait now wins over a pending alert.
+        // An object that satisfies the wait now wins over a pending alert
+        // that is not a user APC (D243).
         if alertable && st.alerts.remove(&owner) {
             return Err(SyncError::Alerted);
         }

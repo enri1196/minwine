@@ -248,6 +248,80 @@ fn alerts_end_alertable_waits_and_otherwise_stay_pending() {
     assert!(e.take_alert(12));
 }
 
+/// Queued user APCs end an alertable wait before any object is tried, and
+/// the wait takes nothing (D247, Windows' order); the plain alert still loses
+/// to a signalled object (D243).
+#[test]
+fn queued_user_apcs_win_over_signalled_objects_and_take_nothing() {
+    let e = Engine::new();
+    let ev = e.create_event(false, true).unwrap();
+    let sem = e.create_semaphore(1, 2).unwrap();
+    let m = e.create_mutex(0, 0).unwrap();
+    assert!(!e.set_user_apcs(8, true), "no wait to end: pending");
+    assert!(e.has_user_apcs(8) && !e.has_user_apcs(12));
+    for objs in [[&ev], [&sem], [&m]] {
+        for all in [false, true] {
+            let w = WaitSpec { alertable: true, ..spec(&objs, all, 8, Timeout::Infinite) };
+            assert_eq!(e.wait_with(w), Err(SyncError::Alerted), "all={all}");
+            // The alert went with the wait; the mark stays while APCs do.
+            assert!(!e.take_alert(8) && e.has_user_apcs(8));
+        }
+    }
+    let objs = [&ev, &sem, &m];
+    let any = WaitSpec { alertable: true, ..spec(&objs, false, 8, POLL) };
+    assert_eq!(e.wait_with(any), Err(SyncError::Alerted), "even with a zero timeout");
+    assert_eq!(e.read_event(&ev), Ok((false, true)), "the auto-reset event is still set");
+    assert_eq!(e.read_semaphore(&sem), Ok((1, 2)), "the semaphore keeps its count");
+    assert_eq!(e.read_mutex(&m), Ok(MutexState { owner: 0, count: 0, abandoned: false }), "the mutex is free");
+    // A non-alertable wait, and another owner, take objects as usual.
+    assert_eq!(e.wait(&[&ev], false, 8, POLL), woken(0));
+    assert_eq!(e.wait_with(WaitSpec { alertable: true, ..spec(&[&sem], false, 12, POLL) }), woken(0));
+    // Signal-and-wait: the signal is applied and stays, then the APCs end
+    // the wait before the object is tried.
+    let target = e.create_event(false, true).unwrap();
+    let saw = [&target];
+    let w = WaitSpec { alertable: true, signal: Some((&ev, Signal::SetEvent)), ..spec(&saw, false, 8, POLL) };
+    assert_eq!(e.wait_with(w), Err(SyncError::Alerted));
+    assert_eq!(e.read_event(&ev), Ok((false, true)), "signalled");
+    assert_eq!(e.read_event(&target), Ok((false, true)), "not taken");
+    // No object at all (an alertable delay).
+    assert_eq!(
+        e.wait_with(WaitSpec { alertable: true, ..spec(&[], false, 8, Timeout::Infinite) }),
+        Err(SyncError::Alerted)
+    );
+    // Cleared: the object is taken again, and a plain alert loses to it.
+    assert!(!e.set_user_apcs(8, false));
+    assert!(!e.has_user_apcs(8));
+    let one = [&target];
+    let w = WaitSpec { alertable: true, ..spec(&one, false, 8, POLL) };
+    assert_eq!(e.wait_with(w), woken(0));
+    e.release_semaphore(&sem, 1).unwrap();
+    assert!(!e.alert(8));
+    assert_eq!(e.wait_with(WaitSpec { alertable: true, ..spec(&[&sem], false, 8, POLL) }), woken(0), "D243");
+    assert!(e.take_alert(8), "the alert stays pending");
+    // A cancelled owner ends before the APCs are looked at.
+    assert!(!e.set_user_apcs(8, true));
+    e.cancel(8);
+    assert_eq!(e.wait_with(WaitSpec { alertable: true, ..spec(&[&sem], false, 8, POLL) }), Err(SyncError::Cancelled));
+}
+
+/// Marking APCs ends a blocked alertable wait, as an alert does, and only
+/// that owner's.
+#[test]
+fn marking_user_apcs_ends_a_blocked_alertable_wait() {
+    let e = Engine::new();
+    let ev = e.create_event(false, false).unwrap();
+    let (e2, ev2) = (e.clone(), ev.clone());
+    let t =
+        thread::spawn(move || e2.wait_with(WaitSpec { alertable: true, ..spec(&[&ev2], false, 8, Timeout::Infinite) }));
+    queued(&e, 1);
+    assert!(!e.set_user_apcs(12, true), "another owner's");
+    assert!(e.set_user_apcs(8, true));
+    assert_eq!(t.join().unwrap(), Err(SyncError::Alerted));
+    assert!(!e.take_alert(8), "the alert was used by the wait it ended");
+    assert!(e.has_user_apcs(8));
+}
+
 #[test]
 fn an_alert_ends_a_blocked_wait_all_without_taking_anything() {
     let e = Engine::new();

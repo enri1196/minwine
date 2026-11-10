@@ -207,14 +207,80 @@ fn apcs_run_oldest_first_and_only_at_alertable_waits() {
     let saw = RawCall::new(Sysno::NtSignalAndWaitForSingleObject, &[s, e, 1, 0]);
     assert_eq!(a.status(saw), NtStatus::USER_APC);
     assert_eq!(a.contexts(), vec![1, 2, 3, 4, 5]);
-    // A signaled object wins over a pending APC (D243), which waits.
-    let set = RawCall::new(Sysno::NtSetEvent, &[s, 0]);
-    assert_eq!(a.status(set), NtStatus::SUCCESS);
-    assert_eq!(a.queue(SELF, a.routine, 6), NtStatus::SUCCESS);
-    assert_eq!(a.status(RawCall::new(Sysno::NtWaitForSingleObject, &[s, 1, 0])), NtStatus(0));
-    assert_eq!(a.contexts().len(), 5);
-    assert_eq!(a.status(RawCall::new(Sysno::NtDelayExecution, &[1, a.time(0)])), NtStatus::USER_APC);
-    assert_eq!(a.contexts().len(), 6);
+}
+
+impl A {
+    fn create(&self, nr: Sysno, args: &[u64]) -> u64 {
+        let out = self.page + 0x500;
+        let mut all = vec![out];
+        all.extend_from_slice(args);
+        assert_eq!(self.status(RawCall::new(nr, &all)), NtStatus::SUCCESS);
+        self.rt.mem.read_u64(out).unwrap()
+    }
+
+    /// A non-alertable zero-timeout wait.
+    fn poll(&self, h: u64) -> NtStatus {
+        let zero = self.time(0);
+        self.status(RawCall::new(Sysno::NtWaitForSingleObject, &[h, 0, zero]))
+    }
+}
+
+/// A pending APC wins over a signalled object (D247, Windows' order, which
+/// the native `m9_apc` run showed): every alertable wait runs the APC and
+/// returns `STATUS_USER_APC`, and the object is not consumed.
+#[test]
+fn a_pending_apc_runs_before_a_signalled_object_is_taken() {
+    let a = A::new("apc-first");
+    // The native observation: a set event, one APC queued.
+    let s = a.event();
+    assert_eq!(a.status(RawCall::new(Sysno::NtSetEvent, &[s, 0])), NtStatus::SUCCESS);
+    assert_eq!(a.queue(SELF, a.routine, 1), NtStatus::SUCCESS);
+    assert_eq!(a.status(RawCall::new(Sysno::NtWaitForSingleObject, &[s, 1, 0])), NtStatus::USER_APC);
+    assert_eq!(a.contexts(), vec![1]);
+    assert_eq!(a.poll(s), NtStatus(0), "the event is still set");
+    // An auto-reset event, a semaphore and a mutex, through each wait.
+    let auto = a.create(Sysno::NtCreateEvent, &[EVENT_ALL, 0, 1, 1]);
+    let sem = a.create(Sysno::NtCreateSemaphore, &[EVENT_ALL, 0, 1, 1]);
+    let mutex = a.create(Sysno::NtCreateMutant, &[0x1F_0001, 0, 0]);
+    let list = a.page + 0x700;
+    let mut n = 1;
+    for o in [auto, sem, mutex] {
+        a.rt.mem.write_u64(list, o).unwrap();
+        let waits = [
+            RawCall::new(Sysno::NtWaitForSingleObject, &[o, 1, 0]),
+            RawCall::new(Sysno::NtWaitForMultipleObjects, &[1, list, 1, 1, 0]),
+            RawCall::new(Sysno::NtWaitForMultipleObjects, &[1, list, 0, 1, 0]),
+        ];
+        for w in waits {
+            n += 1;
+            assert_eq!(a.queue(SELF, a.routine, n), NtStatus::SUCCESS);
+            assert_eq!(a.status(w), NtStatus::USER_APC, "{o:#x}: {:?}", w.nr);
+            assert_eq!(a.contexts().last(), Some(&n));
+        }
+        assert_eq!(a.poll(o), NtStatus(0), "{o:#x} not consumed");
+        if o != mutex {
+            assert_eq!(a.poll(o), NtStatus::TIMEOUT, "{o:#x} taken once");
+        }
+    }
+    // Signal-and-wait: the signal is kept (a released mutex stays
+    // released), the waited object is not taken.
+    let target = a.create(Sysno::NtCreateEvent, &[EVENT_ALL, 0, 1, 1]);
+    n += 1;
+    assert_eq!(a.queue(SELF, a.routine, n), NtStatus::SUCCESS);
+    let saw = RawCall::new(Sysno::NtSignalAndWaitForSingleObject, &[mutex, target, 1, 0]);
+    assert_eq!(a.status(saw), NtStatus::USER_APC);
+    assert_eq!(a.contexts().last(), Some(&n));
+    let m = a.gw.with_nt_layer(|nt| nt.engine().has_user_apcs(a.rt.ctx.tid));
+    assert!(!m, "no APC mark left");
+    assert_eq!(a.poll(target), NtStatus(0), "not taken");
+    // An alertable delay runs it too (it waits for no object).
+    n += 1;
+    assert_eq!(a.queue(SELF, a.routine, n), NtStatus::SUCCESS);
+    assert_eq!(a.status(RawCall::new(Sysno::NtDelayExecution, &[1, a.time(i64::MIN)])), NtStatus::USER_APC);
+    // With none queued, an alertable wait takes the object.
+    assert_eq!(a.status(RawCall::new(Sysno::NtSetEvent, &[auto, 0])), NtStatus::SUCCESS);
+    assert_eq!(a.status(RawCall::new(Sysno::NtWaitForSingleObject, &[auto, 1, 0])), NtStatus(0));
+    assert_eq!(a.contexts().len() as u64, n);
 }
 
 #[test]
@@ -385,6 +451,17 @@ fn an_alertable_wait_reports_the_alert_before_the_apcs() {
     assert_eq!(a.alert(SELF), NtStatus::SUCCESS);
     assert_eq!(a.status(RawCall::new(Sysno::NtWaitForSingleObject, &[s, 1, 0])), NtStatus(0));
     assert_eq!(a.test_alert(), NtStatus::ALERTED);
+    // An alert and an APC with the object signalled: the APC ends the wait
+    // before the object is tried (D247), then the alert is reported first
+    // (D246); the object stays set and the APC runs at the next wait.
+    assert_eq!(a.status(RawCall::new(Sysno::NtSetEvent, &[s, 0])), NtStatus::SUCCESS);
+    assert_eq!(a.queue(SELF, a.routine, 2), NtStatus::SUCCESS);
+    assert_eq!(a.alert(SELF), NtStatus::SUCCESS);
+    assert_eq!(a.status(RawCall::new(Sysno::NtWaitForSingleObject, &[s, 1, 0])), NtStatus::ALERTED);
+    assert_eq!(a.contexts(), vec![1]);
+    assert_eq!(a.status(RawCall::new(Sysno::NtWaitForSingleObject, &[s, 1, 0])), NtStatus::USER_APC);
+    assert_eq!(a.contexts(), vec![1, 2]);
+    assert_eq!(a.status(RawCall::new(Sysno::NtWaitForSingleObject, &[s, 1, 0])), NtStatus(0), "then the object");
     // Bad handles, as the NT layer checks them.
     assert_eq!(a.alert(0x7770), NtStatus::INVALID_HANDLE);
     assert_eq!(a.alert(e), NtStatus::OBJECT_TYPE_MISMATCH);

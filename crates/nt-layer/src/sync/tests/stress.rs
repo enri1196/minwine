@@ -64,6 +64,8 @@ enum M {
 struct Model {
     objs: Vec<M>,
     alerts: HashSet<u32>,
+    /// Owners marked as having user APCs queued (D247).
+    apcs: HashSet<u32>,
     cancelled: HashSet<u32>,
 }
 
@@ -98,6 +100,11 @@ impl Model {
         }
         if self.cancelled.contains(&owner) {
             return Err(SyncError::Cancelled);
+        }
+        // Queued APCs before any object (D247).
+        if alertable && self.apcs.contains(&owner) {
+            self.alerts.remove(&owner);
+            return Err(SyncError::Alerted);
         }
         if all {
             if idx.iter().all(|&i| self.takeable(i, owner)) {
@@ -288,10 +295,20 @@ fn history(seed: u64) {
                         model.cancelled.insert(owner);
                         e.cancel(owner);
                     }
-                    1..10 => {
+                    1..8 => {
                         // No wait is queued in a single-threaded history.
                         model.alerts.insert(owner);
                         assert!(!e.alert(owner), "{}", at("alert"));
+                    }
+                    8..10 => {
+                        let queued = rng.chance(50);
+                        if queued {
+                            model.apcs.insert(owner);
+                            model.alerts.insert(owner);
+                        } else {
+                            model.apcs.remove(&owner);
+                        }
+                        assert!(!e.set_user_apcs(owner, queued), "{}", at("set_user_apcs"));
                     }
                     _ => assert_eq!(e.take_alert(owner), model.alerts.remove(&owner), "{}", at("take_alert")),
                 }
@@ -408,7 +425,15 @@ fn worker(w: &World, seed: u64, owner: u32, ops: usize) {
                 w.notified.fetch_add(1, Ordering::Relaxed);
             }
             _ => {
-                w.e.alert(OWNERS[rng.below(OWNERS.len() as u64) as usize]);
+                let target = OWNERS[rng.below(OWNERS.len() as u64) as usize];
+                match rng.below(4) {
+                    0 => {
+                        w.e.set_user_apcs(target, rng.chance(50));
+                    }
+                    _ => {
+                        w.e.alert(target);
+                    }
+                }
             }
         }
     }
@@ -602,6 +627,44 @@ fn race_alert_against_signal_loses_neither() {
             Err(SyncError::Alerted) => assert!(set && !pending, "repeat {i}: alert taken, event still set"),
             other => panic!("repeat {i}: {other:?}"),
         }
+    });
+}
+
+/// Queued APCs and a signal race for one alertable wait (D247): exactly one
+/// of them ends it. If the APCs end it, the event is still set; if the
+/// event does, it was taken and the alert is still pending. A wait that
+/// starts after the mark never takes the event.
+#[test]
+fn race_user_apcs_against_signal_loses_neither() {
+    repeat(|i| {
+        let e = Engine::new();
+        let ev = e.create_event(false, false).unwrap();
+        let start = Barrier::new(3);
+        let r = thread::scope(|s| {
+            let w = s.spawn(|| {
+                start.wait();
+                e.wait_with(WaitSpec { alertable: true, ..spec(&[&ev], false, 8, LIMIT) })
+            });
+            s.spawn(|| {
+                start.wait();
+                e.set_user_apcs(8, true);
+            });
+            start.wait();
+            e.set_event(&ev).unwrap();
+            w.join().unwrap()
+        });
+        let (set, pending) = (e.read_event(&ev).unwrap().1, e.take_alert(8));
+        match r {
+            Ok(_) => assert!(!set && pending, "repeat {i}: event taken, APC alert still pending"),
+            Err(SyncError::Alerted) => assert!(set && !pending, "repeat {i}: APCs first, event still set"),
+            other => panic!("repeat {i}: {other:?}"),
+        }
+        assert!(e.has_user_apcs(8));
+        // Both now there: the next alertable wait leaves the event alone.
+        e.set_event(&ev).unwrap();
+        let again = e.wait_with(WaitSpec { alertable: true, ..spec(&[&ev], false, 8, POLL) });
+        assert_eq!(again, Err(SyncError::Alerted), "repeat {i}");
+        assert_eq!(e.read_event(&ev), Ok((false, true)), "repeat {i}");
     });
 }
 

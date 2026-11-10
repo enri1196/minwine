@@ -101,3 +101,70 @@ fn enqueue_wait_and_exit_race() {
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// Queued APCs win over a signalled object when an alertable wait starts
+/// (D247, Windows' order): each alertable NT wait ends with
+/// `STATUS_ALERTED` (the runtime then delivers and returns
+/// `STATUS_USER_APC`) and takes nothing; a later wait takes the object.
+/// Signal-and-wait keeps its signal.
+#[test]
+fn queued_apcs_win_over_signalled_objects_through_the_gateway() {
+    let (gw, mem, _, dir) = setup("apc-first");
+    let (out, list, zero) = (OA + 0x100, OA + 0x140, OA + 0x180);
+    mem.write_u64(zero, 0).unwrap();
+    let create = |nr: Sysno, args: &[u64]| {
+        let mut a = vec![out];
+        a.extend_from_slice(args);
+        assert_eq!(gw.call(CTX, &RawCall::new(nr, &a)), Completion::Return(NtStatus::SUCCESS));
+        mem.read_u64(out).unwrap()
+    };
+    let auto = create(Sysno::NtCreateEvent, &[0x1F_0003, 0, 1, 1]);
+    let sem = create(Sysno::NtCreateSemaphore, &[0x1F_0003, 0, 1, 1]);
+    let mutex = create(Sysno::NtCreateMutant, &[0x1F_0001, 0, 0]);
+    let r = gw.with_nt_layer(|nt| nt.register_thread(0x1F_FFFF, 0, 0, 0)).unwrap();
+    let b = CallCtx { pid: 8, tid: r.tid };
+    assert_eq!(gw.start_thread(b, 0x7000), Completion::Return(NtStatus::SUCCESS));
+    let mut n = 0;
+    let mut queue = || {
+        n += 1;
+        let apc = UserApc { routine: 0x1000, context: n, argument1: 0, argument2: 0 };
+        assert_eq!(gw.with_nt_layer(|nt| nt.queue_user_apc(&CTX, r.handle, apc)), Ok(()));
+        n
+    };
+    let taken = |n: u64| {
+        assert_eq!(gw.with_nt_layer(|nt| nt.next_user_apc(&b)).map(|a| a.context), Some(n));
+    };
+    let alerted = Completion::Return(NtStatus::ALERTED);
+    for o in [auto, sem, mutex] {
+        let k = queue();
+        assert_eq!(gw.call(b, &RawCall::new(Sysno::NtWaitForSingleObject, &[o, 1, 0])), alerted, "single {o:#x}");
+        taken(k);
+        mem.write_u64(list, o).unwrap();
+        for wait_type in [0, 1] {
+            let k = queue();
+            let many = RawCall::new(Sysno::NtWaitForMultipleObjects, &[1, list, wait_type, 1, 0]);
+            assert_eq!(gw.call(b, &many), alerted, "wait type {wait_type} {o:#x}");
+            taken(k);
+        }
+        // Nothing was taken: a non-alertable wait takes it now.
+        let poll = RawCall::new(Sysno::NtWaitForSingleObject, &[o, 0, zero]);
+        assert_eq!(gw.call(b, &poll), Completion::Return(NtStatus(0)), "not consumed {o:#x}");
+    }
+    // Signal-and-wait: the signal stays done, the waited object stays set.
+    let s = create(Sysno::NtCreateEvent, &[0x1F_0003, 0, 0, 0]);
+    let target = create(Sysno::NtCreateEvent, &[0x1F_0003, 0, 1, 1]);
+    let k = queue();
+    let saw = RawCall::new(Sysno::NtSignalAndWaitForSingleObject, &[s, target, 1, 0]);
+    assert_eq!(gw.call(b, &saw), alerted);
+    taken(k);
+    for o in [s, target] {
+        let poll = RawCall::new(Sysno::NtWaitForSingleObject, &[o, 0, zero]);
+        assert_eq!(gw.call(CTX, &poll), Completion::Return(NtStatus(0)), "{o:#x} set");
+    }
+    // No APC left: an alertable wait takes the object.
+    let set = RawCall::new(Sysno::NtSetEvent, &[auto, 0]);
+    assert_eq!(gw.call(CTX, &set), Completion::Return(NtStatus::SUCCESS));
+    assert_eq!(gw.call(b, &RawCall::new(Sysno::NtWaitForSingleObject, &[auto, 1, 0])), Completion::Return(NtStatus(0)));
+    assert!(!gw.with_nt_layer(|nt| nt.engine().take_alert(b.tid)), "no stale alert");
+    std::fs::remove_dir_all(dir).unwrap();
+}

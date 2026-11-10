@@ -431,8 +431,9 @@ pub struct WaitOp {
     pub(crate) owner: u32,
     pub(crate) timeout: Timeout,
     /// An alert ends the wait (`STATUS_ALERTED`), unless an object
-    /// satisfies it first: the guest's `Alertable` (D245). The runtime turns
-    /// it into user APC delivery and `STATUS_USER_APC`.
+    /// satisfies it first; queued user APCs end it before any object is
+    /// tried (D247): the guest's `Alertable` (D245). The runtime turns it
+    /// into user APC delivery and `STATUS_USER_APC`.
     pub(crate) alertable: bool,
     /// `NtSignalAndWaitForSingleObject`'s object, signalled in the same
     /// engine step that starts the wait.

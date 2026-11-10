@@ -282,8 +282,10 @@ fn push_apc(e: &Engine, t: &ThreadObject, apc: UserApc) -> Result<(), NtStatus> 
         return Err(NtStatus::UNSUCCESSFUL);
     }
     st.apcs.push_back(apc);
-    // Under the state lock, so the alert and the queue agree.
-    e.alert(t.tid);
+    // Under the state lock, so the engine's mark, the alert and the queue
+    // agree: the thread's next alertable wait delivers before it takes any
+    // object (D247).
+    e.set_user_apcs(t.tid, true);
     Ok(())
 }
 
@@ -307,6 +309,9 @@ pub(crate) fn next_apc(b: &mut NtLayer, ctx: &CallCtx) -> Option<UserApc> {
     let t = b.threads.current(ctx).ok()?;
     let mut st = t.state();
     let apc = st.apcs.pop_front();
+    if st.apcs.is_empty() {
+        b.engine.set_user_apcs(t.tid, false);
+    }
     if st.apcs.is_empty() && !st.alerted {
         b.engine.take_alert(t.tid);
     } else {
@@ -355,6 +360,7 @@ pub(crate) fn take_alert(b: &mut NtLayer, ctx: &CallCtx) -> bool {
 fn drop_apcs(e: &Engine, t: &ThreadObject, st: &mut ThreadState) {
     st.apcs.clear();
     st.alerted = false;
+    e.set_user_apcs(t.tid, false);
     e.take_alert(t.tid);
 }
 
