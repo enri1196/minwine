@@ -279,6 +279,10 @@ pub enum NtRequest {
         thread: Handle,
         exit_status: u32,
     },
+    /// `NtAlertThread(ThreadHandle)` (D246).
+    AlertThread {
+        thread: Handle,
+    },
     /// `NtResumeThread` (`resume`) and `NtSuspendThread`.
     SuspendResume {
         thread: Handle,
@@ -826,6 +830,7 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
             })
         }
         Sysno::NtTerminateThread => Ok(NtRequest::TerminateThread { thread: Handle(a[0]), exit_status: a[1] as u32 }),
+        Sysno::NtAlertThread => Ok(NtRequest::AlertThread { thread: Handle(a[0]) }),
         Sysno::NtResumeThread | Sysno::NtSuspendThread => Ok(NtRequest::SuspendResume {
             thread: Handle(a[0]),
             resume: nr == Sysno::NtResumeThread,

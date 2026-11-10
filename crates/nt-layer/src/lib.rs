@@ -643,6 +643,7 @@ impl NtLayer {
                     .map(|data| query_reply(buffer.addr(), data, return_length))
             }
             NtRequest::TerminateThread { thread, exit_status } => threads::terminate(self, ctx, thread, exit_status),
+            NtRequest::AlertThread { .. } => Err(NtStatus::NOT_IMPLEMENTED),
             NtRequest::SuspendResume { thread, resume, previous } => {
                 threads::suspend_resume(self, ctx, thread, resume, previous)
             }

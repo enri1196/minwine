@@ -610,6 +610,17 @@ mod local_calls {
                 arguments: [1, 2, u64::MAX]
             })
         );
+        // NtTestAlert takes no argument; extra register values are ignored (D246).
+        assert_eq!(d(Sysno::NtTestAlert, &[]), Ok(LocalRequest::TestAlert));
+    }
+}
+
+#[test]
+fn alert_thread_carries_the_handle() {
+    let m = mem();
+    // Any handle value decodes; the NT layer checks it (D246).
+    for h in [Handle::CURRENT_THREAD, Handle::CURRENT_PROCESS, Handle::NULL, Handle(0x7770)] {
+        assert_eq!(d(RawCall::new(Sysno::NtAlertThread, &[h.0]), &m), Ok(NtRequest::AlertThread { thread: h }));
     }
 }
 

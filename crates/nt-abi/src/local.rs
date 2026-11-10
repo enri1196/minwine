@@ -137,6 +137,9 @@ pub enum LocalRequest {
     },
     /// `NtYieldExecution()`.
     Yield,
+    /// `NtTestAlert()` (D246): take the calling thread's alert, or run its
+    /// user APCs.
+    TestAlert,
     /// `NtWaitForAlertByThreadId(Address, Timeout)`.
     WaitForAlert {
         address: u64,
@@ -394,6 +397,7 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory) -> Result<LocalRequest, NtS
             None => Err(NtStatus::ACCESS_VIOLATION),
         },
         Sysno::NtYieldExecution => Ok(LocalRequest::Yield),
+        Sysno::NtTestAlert => Ok(LocalRequest::TestAlert),
         Sysno::NtWaitForAlertByThreadId => {
             Ok(LocalRequest::WaitForAlert { address: a[0], timeout: crate::read_timeout(mem, a[1])? })
         }
