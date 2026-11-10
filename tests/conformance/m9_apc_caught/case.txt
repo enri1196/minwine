@@ -1,11 +1,14 @@
-# M9 Task 07 (D245, D249): an exception an APC does not handle reaches the
+# M9 Task 07 (D245, D249, D251): an exception an APC does not handle reaches the
 # __except around the alertable wait on the main thread, as on Windows: an
 # access violation during SleepEx(INFINITE, TRUE) and a software exception
 # during WaitForSingleObjectEx(INFINITE, TRUE); the wait does not return,
 # the outer filter runs before the APC's __finally, the APC queued after the
-# raising one stays queued for the next alertable call, and the thread goes
-# on (tests/guest-progs/m9_apc.c --caught). Self-checking: no goldens. No
-# native Windows run exists yet; nothing is claimed from one.
+# raising one runs once while the exception unwinds, after that __finally
+# and before the outer handler (D251, the order of the native run r5), and
+# the thread goes on (tests/guest-progs/m9_apc.c --caught). Self-checking:
+# no goldens. The linked evidence is the r5 run, made with the D249
+# expectations, so it stays a recorded fail until a run with these
+# expectations replaces it.
 exe = m9_apc.exe
 args = --caught
 since = M9

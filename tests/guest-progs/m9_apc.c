@@ -54,18 +54,28 @@
 // - caught: an access violation in an APC, during SleepEx(INFINITE, TRUE)
 //   under __try/__except: the filter sees the APC's exception record, the
 //   handler runs, SleepEx does not return and the APC does not go on.
-// - caught finally: the order is the outer filter, then the APC's own
-//   __finally (the unwind), then the outer handler.
-// - caught remaining: an APC queued after the one that raised did not run
-//   in that wait; the next alertable SleepEx(0) runs it and returns
-//   WAIT_IO_COMPLETION. A failure prints the steps (remaining, filter,
-//   __finally, handler) at which the remaining APC ran, as single digits.
+// - caught finally: the order is the outer filter (step 1), then the APC's
+//   own __finally (step 2, the unwind), then the outer handler (step 4).
+// - caught remaining (D251): an APC queued after the one that raised runs
+//   once, at step 3, while the exception unwinds: after the raising APC's
+//   __finally and before the outer handler, as the native Windows run r5
+//   showed (docs/m9-evidence/task07-r5-caught-windows/). SleepEx did not
+//   return; the next alertable SleepEx(0) finds nothing and returns 0. A
+//   failure prints the steps (remaining, filter, __finally, handler), as
+//   single digits.
 // - caught software: RaiseException with one parameter in an APC, during
 //   WaitForSingleObjectEx(INFINITE, TRUE), reaches the __except around it.
 // - caught after: the thread goes on; alertable SleepEx(0) and
 //   WaitForSingleObjectEx(0) with nothing queued return 0 and WAIT_TIMEOUT.
 // The program prints "m9 apc caught: pass" and exits with the number of
 // failures.
+//
+// With `--unhandled-remaining` (a diagnostic, D251), an APC raises
+// 0xE0424200 and does not handle it, and a second APC is queued after it;
+// no frame has an __except. The second APC's first action is to print
+// "remaining ran", so the output shows whether it ran before the process
+// ended; nothing is asserted about it. The process ends with 0xE0424200, as
+// with `--unhandled`.
 
 #include "k32.h"
 
@@ -694,15 +704,17 @@ static void caught_family(void) {
     if (cg_code != EXCEPTION_ACCESS_VIOLATION || cg_params != 2 || cg_info0 != 0 || cg_info1 != 0)
         bad++, fail("caught record", (long long)cg_code);
     report("caught", bad);
+    // The steps, as the native Windows run r5 numbered them (D251): the
+    // filter 1, the APC's __finally 2, the remaining APC 3, the handler 4.
     bad = 0;
-    if (cg_filter_at != 1 || cg_finally_at != 2 || cg_handler_at != 3)
+    if (cg_filter_at != 1 || cg_finally_at != 2 || cg_handler_at != 4)
         bad++, fail("caught finally", cg_filter_at * 100 + cg_finally_at * 10 + cg_handler_at);
     report("caught finally", bad);
     bad = 0;
-    if (cg_remaining != 0)
+    if (cg_remaining != 1 || cg_remaining_at != 3)
         // Diagnostic: one digit per step (remaining APC, filter, __finally, handler).
         bad++, fail("caught remaining ran in the wait", cg_remaining_at * 1000 + cg_filter_at * 100 + cg_finally_at * 10 + cg_handler_at);
-    if ((r = SleepEx(0, TRUE)) != WAIT_IO_COMPLETION || cg_remaining != 1)
+    if ((r = SleepEx(0, TRUE)) != 0 || cg_remaining != 1)
         bad++, fail("caught remaining", (long long)r * 10 + cg_remaining);
     report("caught remaining", bad);
     // A software exception with one parameter.
@@ -736,8 +748,23 @@ static void CALLBACK unhandled(ULONG_PTR p) {
     RaiseException(0xE0424200, 0, 0, 0);
 }
 
+static void CALLBACK remaining_ran(ULONG_PTR p) {
+    (void)p;
+    out("remaining ran\n");
+}
+
 void entry(void) {
     never = CreateEventA(0, TRUE, FALSE, 0);
+    // Before "--unhandled", which it contains.
+    if (contains(GetCommandLineA(), "--unhandled-remaining")) {
+        SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+        QueueUserAPC(unhandled, GetCurrentThread(), 0);
+        QueueUserAPC(remaining_ran, GetCurrentThread(), 0);
+        out("m9 apc unhandled-remaining: raising\n");
+        SleepEx(0, TRUE);
+        out("FAIL unhandled-remaining: the wait returned\n");
+        ExitProcess(1);
+    }
     if (contains(GetCommandLineA(), "--unhandled")) {
         SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
         QueueUserAPC(unhandled, GetCurrentThread(), 0);
