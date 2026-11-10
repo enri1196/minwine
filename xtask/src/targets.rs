@@ -111,11 +111,7 @@ fn check(t: &Target, decision_exists: &dyn Fn(u32) -> bool) -> Result<()> {
         return Err(format!("missing {k}"));
     }
     let one_of = |key: &str, allowed: &[&str]| {
-        if allowed.contains(&t.get(key)) {
-            Ok(())
-        } else {
-            Err(format!("{key} must be one of {allowed:?}"))
-        }
+        if allowed.contains(&t.get(key)) { Ok(()) } else { Err(format!("{key} must be one of {allowed:?}")) }
     };
     one_of("tier", &TIERS)?;
     one_of("status", &STATUSES)?;
