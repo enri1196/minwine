@@ -11,4 +11,4 @@ oracle = no
 timeout-seconds = 120
 profiles = no-display native-windows
 release-profiles = no-display native-windows
-windows-evidence = docs/m9-evidence/task06-r4-windows
+windows-evidence = docs/m9-evidence/task06-r5-windows
