@@ -652,6 +652,18 @@ pub extern "system" fn NtDelayExecution(alertable: u8, interval: u64) -> u32 {
     call(Sysno::NtDelayExecution, &[alertable as u64, interval])
 }
 
+/// `NTSTATUS NtTestAlert(VOID)` (D246)
+#[unsafe(no_mangle)]
+pub extern "system" fn NtTestAlert() -> u32 {
+    call(Sysno::NtTestAlert, &[])
+}
+
+/// `NTSTATUS NtAlertThread(HANDLE ThreadHandle)` (D246)
+#[unsafe(no_mangle)]
+pub extern "system" fn NtAlertThread(thread: u64) -> u32 {
+    call(Sysno::NtAlertThread, &[thread])
+}
+
 /// `NTSTATUS NtYieldExecution(VOID)`
 #[unsafe(no_mangle)]
 pub extern "system" fn NtYieldExecution() -> u32 {

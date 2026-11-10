@@ -22,6 +22,7 @@ LdrShutdownProcess
 LdrShutdownThread
 LdrUnloadDll
 LdrUnlockLoaderLock
+NtAlertThread
 NtAlertThreadByThreadId
 NtAllocateVirtualMemory
 NtCancelIoFileEx
@@ -87,6 +88,7 @@ NtSignalAndWaitForSingleObject
 NtSuspendThread
 NtTerminateProcess
 NtTerminateThread
+NtTestAlert
 NtUnlockFile
 NtUnmapViewOfSection
 NtWaitForAlertByThreadId
