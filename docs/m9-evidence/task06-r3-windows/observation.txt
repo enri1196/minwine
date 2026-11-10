@@ -1,0 +1,23 @@
+# Native Windows observation manifest (M9 Task 07, third run r3). Written after the run from
+# the files in this folder; it is not listed in SHA256SUMS, which predates it.
+# `cargo xtask m9-check --profile native-windows m9_wait_races` replays it.
+schema = minwine-m9-observation/1
+case = m9_wait_races
+host = WinBoat Windows VM (dockur/windows image, Podman)
+recorded = 2026-11-10
+product = Windows 10 Enterprise Evaluation
+display-version = 26H2
+os-version = 10.0.26300.9457
+os-build = 26300
+os-ubr = 9457
+build-capture = winver.txt
+source = tests/guest-progs/m9_wait_races.c
+source-revision = ddceb79
+source-revision-basis = built from the clean tree at ddceb79 with cargo xtask guest-progs; PE builds are not bit-reproducible, so the exe hash is recorded and not matched to a rebuild
+exe = m9_wait_races.exe
+exe-sha256 = 180101f7ba733b11cbb9c76a6b47a459e80bbe6ffee1ecba1acce755152f0736
+not-retained = m9_wait_races.exe
+runner = run.cmd
+stdout = m9_wait_races-stdout.txt
+stderr = m9_wait_races-stderr.txt
+exit = m9_wait_races-exit.txt

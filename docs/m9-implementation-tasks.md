@@ -756,7 +756,7 @@ exception/register-preservation callback test.
 
 **Completion items**
 
-- [ ] APCs execute only on the intended Windows thread at valid delivery points. Implemented and covered under minwine (`runtime::dispatch::tests::apc::apcs_run_only_on_their_own_thread`, the non-alertable checks, `m9_apc` target/non-alertable/thread-start/exit-race); not ticked: the native Windows fixture run that verifies TID, arguments and alertability, and the D243 object-before-APC order, is deferred by D244 (open follow-up, not evidence).
+- [x] APCs execute only on the intended Windows thread at valid delivery points. Native Windows run r3 (2026-11-10, Windows 10 26300.9457): `m9_apc` passes, covering the target thread, non-alertable waits, order, outcomes (APC before a signalled object, D247), thread start, errors, exception, registers, alert (D248) and the exit race; `docs/m9-evidence/task07-r3-windows/`. Earlier runs are kept: r1 failed (`task07-windows`), r2 failed only the `NtTestAlert` status (`task07-r2-windows`).
 - [x] Alertable outcomes, nested delivery, exception and exit behavior are tested (`nt_layer::tests::m6` APC tests, `runtime::dispatch::tests::apc`, `gateway::tests::apc` 1,000-repeat race, `m9_apc`, `m9_apc_unhandled`; under minwine).
 - [x] I/O and timer tasks can queue callbacks without depending on their implementations (`NtLayer::queue_user_apc_to(tid, UserApc)`, tested in `nt_layer::tests::m6`; delivery is the runtime's, D245).
 
@@ -827,6 +827,8 @@ Commands and exit codes: `timeout 900 cargo test -p nt-types -p nt-abi -p nt-lay
 Windows evidence: none new. The third native batch is prepared in the user's share (`m9-task07-r3`), built from the clean tree at ddceb79 with `cargo xtask guest-progs`: `m9_apc.exe` sha256 68288910f27a5659f28827d36aa176cbaf98ea1a73bb78b4ce4f8d1cc1195758, `m9_wait_races.exe` 180101f7ba733b11cbb9c76a6b47a459e80bbe6ffee1ecba1acce755152f0736 (PE builds are not bit-reproducible: these hashes are the batch's); `run.cmd` is r2's, unchanged. Its results go to `docs/m9-evidence/` when they come back.
 Remaining limitations: completion item 1 waits for an `m9_apc` native pass with the new expectations (r3). D247's choices that the fixture does not check stay unverified natively.
 Finished UTC: 2026-11-10; the commit that adds this record on master. Task 07 stays [PROGRESS] for the r3 native run.
+
+Native Windows run r3 (2026-11-10): `m9_apc` pass and `m9_apc_unhandled` pass (exit -532528640 = 0xE0424200, as `cmd` records it), `m9_wait_races` pass. Evidence: `docs/m9-evidence/task07-r3-windows/`, `task07-r3-unhandled-windows/`, `task06-r3-windows/`. The cases now point at these folders. Still open for [DONE]: the unhandled exception from an APC ends the process instead of reaching an `__except` around the wait (D245, a deviation that needs the user's decision); D245's image restriction on `NtQueueApcThread` (also needs a decision). Out of M9 scope: `ZwAlertThread`, `ZwTestAlert`, `NtAlertResumeThread`, `NtQueueApcThreadEx`.
 
 ### Task 08 [TODO] — Add timerfd-backed waitable timers and a shared timer scheduler
 

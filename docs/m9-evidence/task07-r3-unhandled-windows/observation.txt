@@ -1,0 +1,23 @@
+# Native Windows observation manifest (M9 Task 07, third run r3). Written after the run from
+# the files in this folder; it is not listed in SHA256SUMS, which predates it.
+# `cargo xtask m9-check --profile native-windows m9_apc_unhandled` replays it.
+schema = minwine-m9-observation/1
+case = m9_apc_unhandled
+host = WinBoat Windows VM (dockur/windows image, Podman)
+recorded = 2026-11-10
+product = Windows 10 Enterprise Evaluation
+display-version = 26H2
+os-version = 10.0.26300.9457
+os-build = 26300
+os-ubr = 9457
+build-capture = winver.txt
+source = tests/guest-progs/m9_apc.c
+source-revision = ddceb79
+source-revision-basis = built from the clean tree at ddceb79 with cargo xtask guest-progs; PE builds are not bit-reproducible, so the exe hash is recorded and not matched to a rebuild
+exe = m9_apc.exe
+exe-sha256 = 68288910f27a5659f28827d36aa176cbaf98ea1a73bb78b4ce4f8d1cc1195758
+not-retained = m9_apc.exe
+runner = run.cmd
+stdout = m9_apc_unhandled-stdout.txt
+stderr = m9_apc_unhandled-stderr.txt
+exit = m9_apc_unhandled-exit.txt
