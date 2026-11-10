@@ -1,0 +1,13 @@
+# M9 Task 06 (D243): 1,000-repeat event, mutex, wait-all, abandonment and
+# signal-and-wait races, and process exit with threads still waiting,
+# checked by the program itself (tests/guest-progs/m9_wait_races.c).
+# Self-checking against the documented WaitForMultipleObjects and
+# SignalObjectAndWait contract: no goldens. Run explicitly while M9 is in
+# progress. The native Windows run is still to be captured; it is not
+# claimed.
+exe = m9_wait_races.exe
+since = M9
+oracle = no
+timeout-seconds = 120
+profiles = no-display native-windows
+release-profiles = no-display native-windows

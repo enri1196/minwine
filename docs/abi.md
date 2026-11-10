@@ -925,3 +925,30 @@ child controls, class setters and keyboard translation await their owner tasks.
 SDL exposes/size events re-present the initial clear surface; close events post
 WM_CLOSE. Task 24 owns guest painting. SDL uses its GLES2-backed surface API
 (D237), with no direct EGL/Wayland calls from minwine.
+
+## M9 unified NT waits (D243)
+
+No call number or argument layout changes. `NtWaitForSingleObject` (56),
+`NtWaitForMultipleObjects` (57) and `NtSignalAndWaitForSingleObject` (58) stay
+`Broker` calls that resolve handles under the NT-layer mutex and block in the
+userspace sync engine after releasing it (D69). The engine's contract is in
+`crates/nt-layer/src/sync.rs` and D243:
+
+- Wait-any returns the lowest takeable index; wait-all takes everything in one
+  step under the engine lock and returns 0; an abandoned mutex adds
+  `STATUS_ABANDONED_WAIT_0`. A wait ends satisfied, alerted, cancelled or timed
+  out, whichever reaches the engine lock first; an alert or a cancellation
+  never leaves part of a wait-all taken.
+- `NtSignalAndWaitForSingleObject` signals its first object and queues the
+  wait in one engine step: a wake the signal causes cannot be lost. Its signal
+  errors (`STATUS_MUTANT_NOT_OWNED`, `STATUS_SEMAPHORE_LIMIT_EXCEEDED`) return
+  before any wait.
+- The `Alertable` arguments are still decoded away (D74). The engine's alert
+  channel (`STATUS_ALERTED` for an alerted wait) has no guest producer until
+  Task 07 adds APCs.
+- Runtime readiness sources (queues, ports, exits, timers) are engine objects
+  with a generation and sequence. No handle resolves to one: `WaitFor*` keeps
+  Windows' object-type checks, and an owning task appends a source after the
+  resolved objects within the 64-object limit.
+- At `NtTerminateProcess(NULL)` every other thread's waits are dequeued at
+  once (D72), so the exiting thread's later releases go to nobody that parks.
