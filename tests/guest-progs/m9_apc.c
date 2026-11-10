@@ -58,7 +58,8 @@
 //   __finally (the unwind), then the outer handler.
 // - caught remaining: an APC queued after the one that raised did not run
 //   in that wait; the next alertable SleepEx(0) runs it and returns
-//   WAIT_IO_COMPLETION.
+//   WAIT_IO_COMPLETION. A failure prints the steps (remaining, filter,
+//   __finally, handler) at which the remaining APC ran, as single digits.
 // - caught software: RaiseException with one parameter in an APC, during
 //   WaitForSingleObjectEx(INFINITE, TRUE), reaches the __except around it.
 // - caught after: the thread goes on; alertable SleepEx(0) and
@@ -629,6 +630,7 @@ static void alert(void) {
 
 static volatile LONG cg_step, cg_filter_at, cg_finally_at, cg_handler_at;
 static volatile LONG cg_returned, cg_went_on, cg_remaining;
+static volatile LONG cg_remaining_at;  // step at which the first remaining APC ran (diagnostic)
 static volatile DWORD cg_code, cg_params;
 static volatile ULONG_PTR cg_info0, cg_info1;
 
@@ -650,6 +652,8 @@ static void CALLBACK cg_raise_software(ULONG_PTR p) {
 
 static void CALLBACK cg_count(ULONG_PTR p) {
     (void)p;
+    if (cg_remaining == 0)
+        cg_remaining_at = ++cg_step;
     cg_remaining++;
 }
 
@@ -675,6 +679,7 @@ static void caught_family(void) {
     // An access violation (a read of address 0) with an APC queued after it.
     cg_reset();
     cg_remaining = 0;
+    cg_remaining_at = 0;
     QueueUserAPC(cg_raise_av, GetCurrentThread(), 0);
     QueueUserAPC(cg_count, GetCurrentThread(), 0);
     __try {
@@ -695,7 +700,8 @@ static void caught_family(void) {
     report("caught finally", bad);
     bad = 0;
     if (cg_remaining != 0)
-        bad++, fail("caught remaining ran in the wait", cg_remaining);
+        // Diagnostic: one digit per step (remaining APC, filter, __finally, handler).
+        bad++, fail("caught remaining ran in the wait", cg_remaining_at * 1000 + cg_filter_at * 100 + cg_finally_at * 10 + cg_handler_at);
     if ((r = SleepEx(0, TRUE)) != WAIT_IO_COMPLETION || cg_remaining != 1)
         bad++, fail("caught remaining", (long long)r * 10 + cg_remaining);
     report("caught remaining", bad);
