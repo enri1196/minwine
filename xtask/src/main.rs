@@ -13,7 +13,9 @@ mod decisions;
 mod defs;
 mod guest;
 mod m9;
+mod m9check;
 mod oracle;
+mod targets;
 mod util;
 mod xfrm;
 
@@ -68,6 +70,13 @@ Checks
   faudio-build                                build and install the pinned FAudio 26.11 into target/deps/faudio-26.11 (after sdl-build)
   m9-host-check [--probe-display] [--probe-audio]
                                               minwine doctor as JSON in target/m9/task-02/host-check.json
+  m9-check --profile <name> [--start-compositor] [--allow-physical-desktop]
+           [--evidence <dir>] [case...]
+                                              run the M9 cases of one host profile (unit-mock, no-display,
+                                              nested-wayland, physical-desktop, controller, audio-loopback,
+                                              native-windows); results.json and environment.json in
+                                              target/m9/task-05/check/<profile>/; absent is never a pass
+  targets [--check] [--tier T] [--status S]   validate and list tests/targets/manifest.txt (plan §5.2)
   ci [--without-math-reference]               fmt, clippy, tests, check-lints, check-guest-unsafe,
                                               check-nt-layer-deps, apiset-table --check, api-status --strict;
                                               the flag skips the math-reference clippy lint and tests
@@ -190,6 +199,7 @@ fn ci(without_math_reference: bool) -> Result<()> {
     report(checks::nt_layer_deps(&root), "check-nt-layer-deps")?;
     report(checks::platform_deps(&root), "check-platform-deps")?;
     bench::check(&root)?;
+    targets::run(&root, &["--check".to_string()])?;
     apisets::check(&root)?;
     ctype::check(&root)?;
     collation::run(&root, true)?;
@@ -299,6 +309,8 @@ fn main() -> ExitCode {
         }
         "fetch-tools" => no_more(&args).and_then(|()| m9::fetch_tools(&root)),
         "m9-host-check" => m9::host_check(&root, &args),
+        "m9-check" => m9check::run(&root, &args),
+        "targets" => targets::run(&root, &args),
         "sdl-build" => no_more(&args).and_then(|()| m9::sdl_build(&root)),
         "faudio-build" => no_more(&args).and_then(|()| m9::faudio_build(&root)),
         "check-platform-deps" => {

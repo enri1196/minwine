@@ -616,7 +616,7 @@ Final validation (all commands run from /home/enrico/Projects/minwine):
 
 Mapped-window evidence: `window-final.log` SHA-256 `6693368fc1f8e0414afa0576eeefd689daaec986745e00ce30b1e827306a0683`; COSMIC screenshot `window-final.png` SHA-256 `f8c04bfc7b7a8aea4309309c764d22f87a9a74987581df1df9190576832f3a34`. `task04.json` retains exact producing environment, command, exits and numbered protocol excerpts.
 
-### Task 05 [TODO] — Build M9 evidence profiles and choose the first real target set
+### Task 05 [PROGRESS] — Build M9 evidence profiles and choose the first real target set
 
 **Decision (D238):** the nested compositor for test profiles is cosmic-comp, to be verified on a spare VT or session before first use.
 
@@ -652,9 +652,22 @@ process-leak cleanup and deterministic replay; run Task 04 through the harness.
 
 **Completion items**
 
-- [ ] M9 profiles and evidence artifacts are reproducible and machine readable.
-- [ ] Missing real-display/device/Windows evidence cannot be mislabeled as passing.
+- [x] M9 profiles and evidence artifacts are reproducible and machine readable.
+- [x] Missing real-display/device/Windows evidence cannot be mislabeled as passing.
 - [ ] At least two real GUI target programs and their intended end states are user-selected.
+
+Execution record
+Owner / agent / session: Claude Code agent session, 2026-11-10.
+Claimed UTC: 2026-11-10 (claimed at the start of implementation; Task 04 [DONE]).
+Starting branch, HEAD and worktree changes: master at 092e4f6, clean worktree.
+Dependency evidence checked: Task 04 [DONE] with D240 and `docs/m9-evidence/task04-windows/`; D238 (cosmic-comp, nested operation unverified).
+Decision entries and scope-ledger rows: D241 (`docs/decisions/D241-m9-host-profiles-result-schema-and-native-evidence-replay-m9-task-05.md`). No scope-ledger row (Task 05 owns none). No target is selected and no D entry records a selection.
+Changed files / exported APIs: no export. New `xtask/src/m9check.rs` (`m9-check`, profiles, `minwine-m9-results/1`, `minwine-m9-environment/1`, `minwine-m9-observation/1`, owned compositor start, native evidence replay) and `xtask/src/targets.rs` (`targets`, manifest checks, run by `ci`); `xtask/src/oracle.rs` (`profiles`, `release-profiles`, `windows-evidence` case keys); `xtask/src/conformance.rs` (own process group per run, leftovers found by group and working directory, killed by exact PID; runner reusable with an output directory and host environment); `xtask/src/bench.rs` (a test that left a `sleep` behind now kills it, found by the new group check); `xtask/src/main.rs`; the three M9 `case.txt` files; `docs/m9-evidence/task04-windows/observation.txt`; `docs/m9-evidence/task05/native-windows-m9_window-results.json`; `tests/targets/manifest.txt` (8 candidates); `docs/m9-target-runs.md`; `docs/m9-validation-matrix.md` §3.1a, §3.1b, §8. `IMPLEMENTED` stays 8.
+Commands, exit codes and log paths: `timeout 900 cargo test -p xtask` 0 (89 tests, incl. parser, skip/fail/timeout verdicts, group-leak cleanup, owned-compositor cleanup with stand-in scripts, native replay pass/fail/hash/build mismatch and byte-identical re-render); `cargo clippy -p xtask --all-targets -- -D warnings` 0; `cargo xtask m9-check --profile native-windows m9_window` 0, verdict pass, execution recorded, re-run byte-identical (`cmp`); `m9-check --profile no-display` 0 (m9_callback_abi pass, local); `m9-check --profile unit-mock` 0 (xtask, nt-layer, platform); `m9-check --profile nested-wayland` 1, verdict incomplete, both cases skip-feature-absent (compositor not started without --start-compositor); `m9-check --profile physical-desktop` 1, incomplete, not-run; `m9-check --profile audio-loopback` 1 (no case declares it); `cargo xtask targets --check` 0 (8 entries, 0 selected); `timeout 900 cargo xtask conformance` 0 (145 ok, M9 cases skipped as before); `cargo xtask conformance m9_window m9_callback_abi m9_platform_video` 0; `cargo xtask m9-host-check` 0; `cargo xtask decisions --check` 0; `timeout 1800 cargo xtask ci --without-math-reference` 0. Outputs under `target/m9/task-05/check/<profile>/`; command logs were kept in the session scratchpad.
+Windows / compositor / hardware evidence and exact versions: no new native run. The Task 04 WinBoat run (10.0.26300.9457) is replayed through the new schema; its source revision 092e4f6 is inferred (stated in `observation.txt`). cosmic-comp was not started: its nested mode is unverified (D238). Host Linux 7.3.1-1-cachyos, COSMIC Wayland session.
+Benchmark baseline and result, if applicable: none.
+Remaining limitations / external blockers / follow-up owners: completion item 3 is blocked on the user's selection of two or more programs from `docs/m9-target-runs.md`; the selection and scripts then go into a D entry and the chosen manifest entries become `selected`. The first `--start-compositor` run must happen from a spare VT or session (D238). audio-loopback has no owned sink until Task 31. Target execution (`targets run`) is Task 45's.
+Finished UTC and final revision or working-tree diff hash: session paused 2026-11-10 at the stop point; task stays [PROGRESS]. Revision: the commit that adds this record on master.
 
 ### Task 06 [TODO] — Extend the existing userspace engine and define unified NT waits
 

@@ -1,7 +1,11 @@
 # D233-D236: SDL-free Unicode custom WndProc/class/queue self-check.
-# Profile: gui-wayland; run explicitly while M9 is in progress.
-# Native Windows capture remains required, so no manufactured golden.
+# Run explicitly while M9 is in progress. A release needs a nested Wayland
+# run and a native Windows run (docs/m9-validation-matrix.md §7); the native
+# run is replayed from its recording (D240), never manufactured as a golden.
 exe = m9_window.exe
 since = M9
 oracle = no
 timeout-seconds = 30
+profiles = nested-wayland physical-desktop native-windows
+release-profiles = nested-wayland native-windows
+windows-evidence = docs/m9-evidence/task04-windows

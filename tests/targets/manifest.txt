@@ -1,0 +1,148 @@
+# minwine target set (plan §5.2, D99). Format and checks: xtask/src/targets.rs;
+# `cargo xtask targets --check`. Research notes: docs/m9-target-runs.md.
+#
+# M9 Task 05, 2026-11-10: win32-tier CANDIDATES only. Nothing here is selected.
+# The user selects two or more; the selection and its exact scripts are then
+# recorded in a D entry and the chosen entries become `status = selected`.
+#
+# Hashes are of the files as downloaded on 2026-11-10 from the official source
+# named in `source` (into a scratch directory, never into this repository).
+# No downloaded program was run. `imports` lists the DLLs of the main
+# executable, read from its PE import table. `script` and `end-state` are
+# proposals for the user to accept or change.
+
+[puzzles]
+name = Simon Tatham's Portable Puzzle Collection (Net, netgame.exe)
+version = 20260923.616da16
+tier = win32
+status = candidate
+availability = free
+licence = MIT
+source = https://www.chiark.greenend.org.uk/~sgtatham/puzzles/netgame.exe
+artifact = netgame.exe
+sha256 = 9ec8d4af3c854194e604cec8bb9516c86f440751522da2499e4d9de15d3b376d
+imports = kernel32 user32 gdi32 comdlg32 comctl32 vcruntime140 api-ms-win-crt-{convert,environment,heap,locale,math,runtime,stdio,string,utility}
+script = start with a fixed game ID on the command line (deterministic board); wait for the window; send arrow/click moves from a recorded solution; open Game > Solve; close the window
+end-state = the window shows the solved state (completion flash), WM_CLOSE exits with status 0
+milestone = M9
+proton = not found (not a Steam title)
+notes = pure Win32 + GDI menus/dialogs, no 3D; the whole collection (puzzles.zip, sha256 a5b00f6301510b7ab19eea92af91f71db71b59391f8d24d4801efde648db9707) is served at an unversioned URL, so the hash pins this download only
+
+[putty]
+name = PuTTY
+version = 0.85
+tier = win32
+status = candidate
+availability = free
+licence = MIT
+source = https://the.earth.li/~sgtatham/putty/latest/w64/putty.exe, which was 0.85 on 2026-11-10; the hash matches that release's official sha256sums
+artifact = putty.exe
+sha256 = d01fdb5aae8f112526040a39b0bfb9e27d813003178645e65f8d1cfdb2a26c87
+imports = advapi32 comdlg32 gdi32 imm32 kernel32 ole32 shell32 user32
+script = start without arguments; the configuration dialog appears; walk the category tree (Session, Terminal, Window, Connection); type a host name; press Cancel
+end-state = dialog controls created and navigated, Cancel exits with status 0; no network connection is made
+milestone = M9
+proton = not found (not a Steam title)
+notes = standard dialog/tree-view/edit controls (needs comctl32, untracked in M9 per docs/m9-validation-matrix.md §6); the registry for saved sessions (Task 19)
+
+[notepad-plus-plus]
+name = Notepad++ (portable)
+version = 8.9.9
+tier = win32
+status = candidate
+availability = free
+licence = GPL-3.0-or-later
+source = https://github.com/notepad-plus-plus/notepad-plus-plus/releases/download/v8.9.9/npp.8.9.9.portable.x64.zip
+artifact = npp.8.9.9.portable.x64.zip
+sha256 = 96a8216930f5316ed5961663b2cc92a62ec7d303b6c3077b92a7cfc38a8761b7
+imports = advapi32 bcrypt comctl32 comdlg32 crypt32 dbghelp dwmapi gdi32 imm32 kernel32 msimg32 ole32 oleaut32 sensapi shell32 shlwapi user32 uxtheme version wininet wintrust (notepad++.exe sha256 b1bb271b558f6e33f357276fa530363c18494a4e9d3be973e3ccd8cb626b867d)
+script = start with a fixture text file and auto-update disabled; type a fixed string; Ctrl+S; Ctrl+F search; close with Alt+F4
+end-state = the saved fixture file has the expected bytes; exit status 0
+milestone = M9
+proton = not found (not a Steam title)
+notes = Scintilla editor component; wide import set (wininet, wintrust, dwmapi, uxtheme) beyond the M9 ledger; heavier than the others
+
+[sumatrapdf]
+name = SumatraPDF (portable)
+version = 3.6.1
+tier = win32
+status = candidate
+availability = free
+licence = GPL-3.0 (third-party parts under their own licences, per upstream)
+source = https://www.sumatrapdfreader.org/dl/rel/3.6.1/SumatraPDF-3.6.1-64.zip
+artifact = SumatraPDF-3.6.1-64.zip
+sha256 = 98b33a518d42986856d225064b0cd2d3643ecf78cbf84ab873d26cc51877a544
+imports = advapi32 comctl32 comdlg32 crypt32 dwmapi gdi32 kernel32 ole32 oleaut32 shell32 user32 uxtheme winspool.drv (SumatraPDF-3.6.1-64.exe sha256 719f689b34f47be8ca105ce8484948474dafde0e106bab599e4a89326070c3d0)
+script = `-for-testing -bench <fixture.pdf>` (built-in rendering benchmark), then a GUI run: open the fixture at `-page 2`, PgDn, Ctrl+Q
+end-state = benchmark prints per-page timings; GUI run shows page 3 and exits with status 0
+milestone = M9
+proton = not found (not a Steam title)
+notes = built-in benchmark (-bench) and test mode (-for-testing) per https://www.sumatrapdfreader.org/docs/Command-line-arguments
+
+[powder-toy]
+name = The Powder Toy
+version = 100.1.400
+tier = win32
+status = candidate
+availability = free
+licence = GPL-3.0
+source = https://github.com/The-Powder-Toy/The-Powder-Toy/releases/download/v100.1.400/powder-v100.1.400-x86_64-windows-mingw.exe
+artifact = powder-v100.1.400-x86_64-windows-mingw.exe
+sha256 = df32b616b31dabae10b82028731ebdfd6867c872198b81f29d418cbafbf460c3
+imports = advapi32 bcrypt crypt32 dbghelp gdi32 imm32 kernel32 ole32 oleaut32 shell32 user32 version winmm ws2_32 wsock32 api-ms-win-crt-* (SDL2 linked statically)
+script = start with `disable-network open <fixture save>`; run the simulation for a fixed number of frames; pause; close the window
+end-state = the window shows the simulation; exit status 0; no network access
+milestone = M9
+proton = not found as a Proton tier: ProtonDB lists Steam app 1148350 as a native Linux title
+notes = SDL2 2D game; SDL's Windows renderer defaults to Direct3D, so a non-3D run needs SDL_RENDER_DRIVER=software (to confirm); no built-in benchmark in the GUI (source v100.1.400 checked)
+
+[chocolate-doom]
+name = Chocolate Doom with the Freedoom IWAD
+version = 3.1.1 (Freedoom 0.13.0)
+tier = win32
+status = candidate
+availability = free
+licence = GPL-2.0-or-later (Chocolate Doom); BSD-3-Clause (Freedoom)
+source = https://github.com/chocolate-doom/chocolate-doom/releases/download/chocolate-doom-3.1.1/chocolate-doom-3.1.1-win64.zip and https://github.com/freedoom/freedoom/releases/download/v0.13.0/freedoom-0.13.0.zip (sha256 3f9b264f3e3ce503b4fb7f6bdcb1f419d93c7b546f4df3e874dd878db9688f59, matches the release's CHECKSUM file)
+artifact = chocolate-doom-3.1.1-win64.zip
+sha256 = 58c34c61ae954493fce5ff01fd553898240a0de25658aa97b43ac9510c49581f
+imports = advapi32 gdi32 kernel32 shell32 shlwapi user32 winmm sdl2 sdl2_mixer sdl2_net libpng16-16 libsamplerate-0 libfluidsynth-3 api-ms-win-crt-* (chocolate-doom.exe sha256 15e81c194df270fbd71450222e71846247926fabfb889e72e7d855903454d752; SDL2 and companions are bundled DLLs)
+script = `chocolate-doom.exe -iwad freedoom1.wad -timedemo demo1 -nosound -nomusic` (built-in deterministic benchmark)
+end-state = the demo plays to its end and the timedemo result (gametics/realtics) is printed; exit status 0
+milestone = M9
+proton = not found (not a Steam title)
+notes = deterministic demo playback is the plan's preferred kind; whether Freedoom 0.13's built-in demos stay in sync under Chocolate Doom is not verified; bundled SDL2 renderer needs SDL_RENDER_DRIVER=software for a non-3D run (to confirm)
+
+[openttd]
+name = OpenTTD
+version = 15.3
+tier = win32
+status = candidate
+availability = free
+licence = GPL-2.0-only
+source = https://cdn.openttd.org/openttd-releases/15.3/openttd-15.3-windows-win64.zip
+artifact = openttd-15.3-windows-win64.zip
+sha256 = 61c0a6a43d81008c7ff4330fb56351bbf66a980cdad041f1d0e08b51f2eeb34c
+imports = advapi32 bcrypt gdi32 imm32 kernel32 ole32 oleaut32 opengl32 shell32 user32 usp10 winhttp winmm ws2_32 (openttd.exe sha256 360f615cb74cafcedf0486398a396577e8f1470e0f8158f66b7e29557fdb711d)
+script = start with `-v win32` (GDI video driver, not OpenGL) and a fixture save; let the title game run a fixed time; quit from the menu
+end-state = the window shows the game; exit status 0
+milestone = M9
+proton = ProtonDB page for Steam app 1536610 exists with mixed user reports; no tier confirmed (native Linux title)
+notes = the zip has no free graphics base set: OpenGFX (GPL-2.0) is a separate download, and OpenTTD fetches content over the network unless provided; imports opengl32
+
+[winmerge]
+name = WinMerge (portable)
+version = 2.16.60
+tier = win32
+status = candidate
+availability = free
+licence = GPL-2.0-or-later
+source = https://github.com/WinMerge/winmerge/releases/download/v2.16.60/winmerge-2.16.60-x64-exe.zip
+artifact = winmerge-2.16.60-x64-exe.zip
+sha256 = be3f850ed2e450c474928ccb67d2998e812da90dea1240a46352714553342522
+imports = advapi32 comctl32 gdi32 gdiplus imm32 kernel32 ole32 oleacc oleaut32 shell32 shlwapi user32 uxtheme (WinMergeU.exe sha256 42d1d38f252c285c6ccfe5d535f91f0a3791f8957ebb6eb57b88feee0f104842)
+script = a command-line compare of two fixture files that writes a report (exact switches to confirm from the WinMerge manual), then a GUI compare of the same two fixtures closed with Alt+F4
+end-state = the HTML report matches its expected content; exit status 0
+milestone = M9
+proton = not found (not a Steam title)
+notes = MFC application; gdiplus (untracked in M9)

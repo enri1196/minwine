@@ -1753,8 +1753,11 @@ mod tests {
         assert!(run("failure", "echo x; exit 3", TIMEOUT).is_err());
         assert!(run("timeout", "sleep 60", Duration::from_millis(50)).unwrap_err().contains("timed out"));
         // A descendant keeps stdout open after the child exits.
-        let held = run("held", "sleep 8 & echo started", TIMEOUT).unwrap_err();
+        let held = run("held", "sleep 8 & echo $! >&2; echo started", TIMEOUT).unwrap_err();
         assert!(held.contains("stdout stayed open"), "{held}");
+        // Kill the descendant by its PID (on stderr), so the test leaves nothing behind.
+        let pid = std::fs::read_to_string(base.join("held/stderr")).unwrap();
+        let _ = Command::new("kill").args(["-9", pid.trim()]).status();
         std::fs::remove_dir_all(base).unwrap();
     }
 }

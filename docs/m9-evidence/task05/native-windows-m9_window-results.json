@@ -1,0 +1,63 @@
+{
+  "schema": "minwine-m9-results/1",
+  "profile": "native-windows",
+  "capabilities": [
+    "windows-host-or-recorded-run"
+  ],
+  "availability": "available",
+  "availability_detail": "this host is Linux: native Windows results come only from recorded runs",
+  "verdict": "pass",
+  "counts": {
+    "pass": 1,
+    "fail": 0,
+    "timeout": 0,
+    "error": 0,
+    "skip-feature-absent": 0,
+    "not-run": 0
+  },
+  "results": [
+    {
+      "case": "m9_window",
+      "status": "pass",
+      "execution": "recorded",
+      "release_required": true,
+      "details": [],
+      "exit": "0",
+      "stdout_sha256": "7232981fc8b1a9c960108ed08dbdaf93420fb87b35c8b96cc44c330ff36bac29",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "evidence": {
+        "dir": "docs/m9-evidence/task04-windows",
+        "host": "WinBoat Windows VM (dockur/windows image, Podman), started over RDP",
+        "recorded": "2026-11-09",
+        "product": "Windows 10 Enterprise Evaluation",
+        "display_version": "26H2",
+        "os_version": "10.0.26300.9457",
+        "os_build": "26300",
+        "os_ubr": "9457",
+        "source": "tests/guest-progs/m9_window.c",
+        "source_revision": "092e4f6",
+        "source_revision_basis": "inferred: the fixture with the drain and without the debug prints of 73d9108, which the recorded stdout lacks; PE builds are not bit-reproducible, so the exe hash cannot be matched to a rebuild",
+        "exe_sha256": "30a85f2cb344b7318f0a01f28935f8d37439f580d7ed5933862a4de6724125a0",
+        "runner": "run.cmd",
+        "files_verified": 5,
+        "not_retained": [
+          "m9_window.exe"
+        ],
+        "asserts": [
+          "RegisterClassExW of a registered class fails with ERROR_CLASS_ALREADY_EXISTS",
+          "FALSE from WM_NCCREATE or -1 from WM_CREATE fails CreateWindowExW",
+          "WM_NCCREATE and WM_CREATE run on the owner thread before CreateWindowExW returns",
+          "UnregisterClassW of a class with live windows fails with ERROR_CLASS_HAS_WINDOWS",
+          "PeekMessageW PM_NOREMOVE leaves the message; PM_REMOVE takes it once",
+          "DispatchMessageW returns the WndProc's full 64-bit result",
+          "HWND -1 filters thread messages only",
+          "each thread has its own queue and its own WM_QUIT code",
+          "an ignored WM_CLOSE keeps the window; DestroyWindow sends WM_DESTROY and WM_NCDESTROY once each",
+          "WM_QUIT comes out only after the thread's other posted messages, whatever the filter (D240)",
+          "GetMessageW on a destroyed HWND returns -1; PostMessageW to it fails",
+          "DefWindowProcW WM_CLOSE destroys the window and posts no quit"
+        ]
+      }
+    }
+  ]
+}

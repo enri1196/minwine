@@ -268,6 +268,7 @@ mod tests {
             source,
             inputs: Vec::new(),
             timeout: crate::conformance::CASE_TIMEOUT,
+            host: crate::oracle::HostMeta::default(),
         }
     }
 

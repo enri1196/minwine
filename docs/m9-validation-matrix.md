@@ -76,6 +76,54 @@ Feature absence is always a distinct result, never a CI pass for a required
 release profile. Native Windows observations are not produced by this environment,
 and no task may claim one.
 
+### 3.1a Task 05 implementation (2026-11-10)
+
+`cargo xtask m9-check --profile <name> [case...]` (`xtask/src/m9check.rs`)
+runs one profile and writes `target/m9/task-05/check/<profile>/`:
+`results.json` (schema `minwine-m9-results/1`, deterministic: no times, PIDs
+or absolute paths), `environment.json` (`minwine-m9-environment/1`: revision,
+diff hash, kernel, session, compositor, GPUs, gamepads, audio), `commands.jsonl`,
+`logs/` and `cases/<case>/`. A case declares `profiles`, `release-profiles` and
+`windows-evidence` in its `case.txt` (grammar in `xtask/src/oracle.rs`).
+
+| Profile | How `m9-check` runs it here |
+|---|---|
+| `unit-mock` | `cargo test -p xtask`, `-p nt-layer`, `-p platform`, each bounded |
+| `no-display` | M9 cases with `WAYLAND_DISPLAY`, `WAYLAND_SOCKET`, `DISPLAY` and `DBUS_SESSION_BUS_ADDRESS` removed |
+| `nested-wayland` | cosmic-comp (D238) started in an owned runtime directory, only with `--start-compositor`; absent otherwise, and absent if it does not create its socket in 15 s |
+| `physical-desktop` | the starting session, only with `--allow-physical-desktop`; no input injected; `not-run` otherwise |
+| `controller` | gamepads read from `/proc/bus/input/devices`; absent when none |
+| `audio-loopback` | absent: no sink is added to the user's PipeWire session; an owned instance is Task 31's |
+| `native-windows` | replay of a recorded native run (`windows-evidence`): hashes, OS build and outputs checked; never executed here |
+
+Results are `pass`, `fail`, `timeout`, `error`, `skip-feature-absent` or
+`not-run`. The verdict is `fail` on any failure, `incomplete` when a result
+that a release needs did not pass or nothing passed, and `pass` otherwise. The
+command exits non-zero unless the verdict is `pass`.
+
+### 3.1b Which tests may use Wine goldens (Task 05)
+
+| Kind of test | Authority | Case form |
+|---|---|---|
+| Console/CRT/NT behaviour that the installed Wine matches (M0–M8 style) | Wine golden through `cargo xtask oracle` (D41, D172) | `oracle = yes`, goldens in `expected/` |
+| Behaviour where Wine is known to differ from Windows, or lacks the function | native Windows observation, then a self-checking case (D49) | `oracle = no`; native run in `windows-evidence` |
+| Window, class, message order and queue rules (Tasks 04, 23–28) | native Windows only: Wine's user32 is not an oracle for these (D240 found Windows behaviour that the documentation does not state) | `oracle = no`, `native-windows` in `release-profiles` |
+| Private bridges and the gate ABI (Tasks 03, 31 bridge, 43) | self-check; no Windows counterpart | `oracle = no`, `no-display` or `nested-wayland` |
+| Device effects: pixels, audio, gamepads (Tasks 24–34) | independent capture on the owned compositor or sink, plus native observation of the API contract | `oracle = no`; a mock or an API return alone is never evidence |
+| bcrypt vectors (Tasks 35–39) | published standard test vectors; native observation for error codes and properties | `oracle = no` or Wine goldens only where Wine matches |
+
+Deterministic outputs assert relations ("matches: yes", "after WM_CREATE") and
+never print HWNDs, handles, addresses, timestamps or global screen
+coordinates. `m9-check` fails an M9 case whose stdout prints a `0x` value of
+eight or more hex digits.
+
+A native observation is a folder under `docs/m9-evidence/` with the runner, the
+OS build capture (`ver` and the registry `CurrentBuild`/`UBR`), stdout, stderr,
+the exit code, `SHA256SUMS`, and an `observation.txt` (schema
+`minwine-m9-observation/1`) that names the case, the source and its revision
+(and how that revision was established), the program hash and the relations the
+program asserts. `docs/m9-evidence/task04-windows/` is the first one.
+
 ### 3.2 Required Linux capabilities for M9 (all must work, or the host is unsupported)
 
 | ID | Capability | Probe | Owner |
@@ -302,7 +350,9 @@ verified against Windows-documented behaviour, with Wine only as an oracle.
 | at least two real non-3D target programs run to their scripted end state | Tasks 05 (selection), 45, 46 |
 
 The two real target programs are mandatory. Task 05 proposes candidates for the
-user to select. Nothing is selected or downloaded here.
+user to select. Nothing is selected or downloaded here. The candidates are in
+`docs/m9-target-runs.md` and `tests/targets/manifest.txt` (Task 05,
+2026-11-10); none is selected yet.
 
 ## 9. Estimate (replaces the 8–12 week figure)
 

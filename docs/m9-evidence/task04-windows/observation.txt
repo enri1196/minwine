@@ -1,0 +1,36 @@
+# Native Windows observation manifest (M9 Task 05). Written after the run from
+# the files in this folder; it is not listed in SHA256SUMS, which predates it.
+# `cargo xtask m9-check --profile native-windows m9_window` replays it.
+schema = minwine-m9-observation/1
+case = m9_window
+host = WinBoat Windows VM (dockur/windows image, Podman), started over RDP
+recorded = 2026-11-09
+product = Windows 10 Enterprise Evaluation
+display-version = 26H2
+os-version = 10.0.26300.9457
+os-build = 26300
+os-ubr = 9457
+build-capture = winver.txt
+source = tests/guest-progs/m9_window.c
+source-revision = 092e4f6
+source-revision-basis = inferred: the fixture with the drain and without the debug prints of 73d9108, which the recorded stdout lacks; PE builds are not bit-reproducible, so the exe hash cannot be matched to a rebuild
+exe = m9_window.exe
+exe-sha256 = 30a85f2cb344b7318f0a01f28935f8d37439f580d7ed5933862a4de6724125a0
+not-retained = m9_window.exe
+runner = run.cmd
+stdout = m9-stdout.txt
+stderr = m9-stderr.txt
+exit = m9-exit.txt
+# Relations the fixture asserts; `m9 window: pass` with exit 0 means each held.
+assert = RegisterClassExW of a registered class fails with ERROR_CLASS_ALREADY_EXISTS
+assert = FALSE from WM_NCCREATE or -1 from WM_CREATE fails CreateWindowExW
+assert = WM_NCCREATE and WM_CREATE run on the owner thread before CreateWindowExW returns
+assert = UnregisterClassW of a class with live windows fails with ERROR_CLASS_HAS_WINDOWS
+assert = PeekMessageW PM_NOREMOVE leaves the message; PM_REMOVE takes it once
+assert = DispatchMessageW returns the WndProc's full 64-bit result
+assert = HWND -1 filters thread messages only
+assert = each thread has its own queue and its own WM_QUIT code
+assert = an ignored WM_CLOSE keeps the window; DestroyWindow sends WM_DESTROY and WM_NCDESTROY once each
+assert = WM_QUIT comes out only after the thread's other posted messages, whatever the filter (D240)
+assert = GetMessageW on a destroyed HWND returns -1; PostMessageW to it fails
+assert = DefWindowProcW WM_CLOSE destroys the window and posts no quit

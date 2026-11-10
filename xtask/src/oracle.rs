@@ -18,8 +18,21 @@
 //!                                        oracle = no           (optional: a self-checking program for
 //!                                                               functions the installed Wine lacks; it has
 //!                                                               no goldens and must exit 0, D49)
+//!                                        profiles = nested-wayland native-windows
+//!                                                              (optional, default `no-display`: the M9 host
+//!                                                               profiles the case is valid under, see
+//!                                                               `m9check::Profile`; `cargo xtask m9-check`)
+//!                                        release-profiles = native-windows
+//!                                                              (optional: the profiles whose result a release
+//!                                                               needs; a subset of `profiles`)
+//!                                        windows-evidence = docs/m9-evidence/<dir>
+//!                                                              (optional: recorded native Windows run, with
+//!                                                               its `observation.txt`; needs `native-windows`)
 //! tests/conformance/<case>/expected/     stdout, stderr, exit, wine-version, work/** (written by this command)
 //! ```
+//!
+//! The profile keys do not change what `conformance` runs; `m9-check` reads
+//! them.
 //!
 //! Determinism: the Wine that runs is the installed one, whose version is
 //! recorded with the goldens (D172), fresh prefix
@@ -39,6 +52,7 @@ use std::time::Duration;
 
 use crate::conformance::{self, CASE_TIMEOUT, Ended};
 use crate::corpus::{self, Source};
+use crate::m9check::Profile;
 use crate::util::{self, Result, data_lines};
 
 /// Longest Wine's setup may take, and the longest its server may take to
@@ -86,6 +100,38 @@ pub struct Case {
     pub inputs: Vec<(String, String)>,
     /// The longest the run may take (`timeout-seconds`).
     pub timeout: Duration,
+    /// The M9 host metadata (`profiles`, `release-profiles`, `windows-evidence`).
+    pub host: HostMeta,
+}
+
+/// Where a case may run and what evidence a release needs from it (M9 Task 05).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HostMeta {
+    /// The profiles the case is valid under, in declaration order, no duplicates.
+    pub profiles: Vec<Profile>,
+    /// The profiles whose result a release needs; each one is in `profiles`.
+    pub release: Vec<Profile>,
+    /// A recorded native Windows run, relative to the repository root.
+    pub windows_evidence: Option<String>,
+}
+
+impl Default for HostMeta {
+    fn default() -> Self {
+        Self { profiles: vec![Profile::NoDisplay], release: Vec::new(), windows_evidence: None }
+    }
+}
+
+/// A list of profile names: at least one, each known, none twice.
+fn parse_profiles(v: &str) -> Result<Vec<Profile>> {
+    let mut out = Vec::new();
+    for name in v.split_whitespace() {
+        let p = Profile::parse(name)?;
+        if out.contains(&p) {
+            return Err(format!("profile {name} is listed twice"));
+        }
+        out.push(p);
+    }
+    if out.is_empty() { Err("expected at least one profile".into()) } else { Ok(out) }
 }
 
 /// What `compare` may name.
@@ -145,6 +191,7 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
         let (mut legacy_args, mut arg_lines, mut inputs) = (None, Vec::new(), Vec::new());
         let (mut source, mut timeout, mut files) = (Source::GuestProgs, CASE_TIMEOUT, Vec::new());
         let mut compare: Vec<String> = OUTPUTS.iter().map(|s| s.to_string()).collect();
+        let mut host = HostMeta::default();
         for (n, l) in data_lines(&text) {
             let at = |msg: String| format!("{name}/case.txt:{n}: {msg}");
             let (k, v) = l.split_once('=').ok_or_else(|| at("expected key = value".into()))?;
@@ -185,8 +232,21 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
                         return Err(at(format!("compare takes a subset of {OUTPUTS:?}")));
                     }
                 }
+                "profiles" => host.profiles = parse_profiles(v).map_err(at)?,
+                "release-profiles" => host.release = parse_profiles(v).map_err(at)?,
+                "windows-evidence" => {
+                    let rel = v.trim();
+                    corpus::safe_relative(rel).map_err(at)?;
+                    host.windows_evidence = Some(rel.to_string());
+                }
                 other => return Err(at(format!("unknown key {other:?}"))),
             }
+        }
+        if let Some(p) = host.release.iter().find(|p| !host.profiles.contains(p)) {
+            return Err(format!("{name}/case.txt: release profile {} is not in profiles", p.name()));
+        }
+        if host.windows_evidence.is_some() && !host.profiles.contains(&Profile::NativeWindows) {
+            return Err(format!("{name}/case.txt: windows-evidence needs the native-windows profile"));
         }
         if legacy_args.is_some() && !arg_lines.is_empty() {
             return Err(format!("{name}/case.txt: args and arg cannot both be given"));
@@ -207,6 +267,7 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
             source,
             inputs,
             timeout,
+            host,
         });
     }
     check_names(&cases, only)?;
@@ -469,5 +530,57 @@ mod tests {
         assert_eq!(cases[0].inputs, vec![("stdin.txt".to_string(), "sub/in.txt".to_string())]);
         assert_eq!(cases[0].timeout, Duration::from_secs(120));
         assert!(cases[0].stdin.is_some());
+    }
+
+    #[test]
+    fn host_profiles_are_parsed_and_checked() {
+        let base = "exe = a.exe\nsince = M9\n";
+        let plain = load("hp-default", base).unwrap();
+        assert_eq!(plain[0].host, HostMeta::default());
+        assert_eq!(plain[0].host.profiles, vec![Profile::NoDisplay]);
+
+        let full = load(
+            "hp-full",
+            &format!(
+                "{base}profiles = nested-wayland physical-desktop native-windows\n\
+                 release-profiles = nested-wayland native-windows\n\
+                 windows-evidence = docs/m9-evidence/x\n"
+            ),
+        )
+        .unwrap();
+        let h = &full[0].host;
+        assert_eq!(h.profiles, vec![Profile::NestedWayland, Profile::PhysicalDesktop, Profile::NativeWindows]);
+        assert_eq!(h.release, vec![Profile::NestedWayland, Profile::NativeWindows]);
+        assert_eq!(h.windows_evidence.as_deref(), Some("docs/m9-evidence/x"));
+
+        assert!(load("hp-unknown", &format!("{base}profiles = gui-wayland\n")).is_err(), "unknown profile");
+        assert!(load("hp-empty", &format!("{base}profiles =\n")).is_err(), "empty list");
+        assert!(load("hp-twice", &format!("{base}profiles = no-display no-display\n")).is_err(), "duplicate");
+        assert!(
+            load("hp-release", &format!("{base}profiles = no-display\nrelease-profiles = native-windows\n")).is_err(),
+            "release profile outside profiles"
+        );
+        assert!(
+            load("hp-evidence", &format!("{base}windows-evidence = docs/m9-evidence/x\n")).is_err(),
+            "evidence without native-windows"
+        );
+        assert!(
+            load("hp-escape", &format!("{base}profiles = native-windows\nwindows-evidence = ../outside\n")).is_err(),
+            "evidence path escapes the repository"
+        );
+    }
+
+    #[test]
+    fn m9_cases_in_the_repository_declare_their_profiles() {
+        let root = util::root();
+        let names: Vec<String> = ["m9_window", "m9_callback_abi", "m9_platform_video"].map(String::from).to_vec();
+        let cases = load_cases(&root, &names).unwrap();
+        for c in &cases {
+            assert_eq!(c.since, 9, "{}", c.name);
+            assert!(!c.oracle, "{} is self-checking", c.name);
+        }
+        let window = cases.iter().find(|c| c.name == "m9_window").unwrap();
+        assert_eq!(window.host.release, vec![Profile::NestedWayland, Profile::NativeWindows]);
+        assert_eq!(window.host.windows_evidence.as_deref(), Some("docs/m9-evidence/task04-windows"));
     }
 }

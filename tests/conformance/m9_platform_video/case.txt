@@ -1,6 +1,8 @@
-# D231: explicit gui-wayland profile; requires an available Wayland display.
-# Private bridge, self-check. Mock service tests do not satisfy this case.
+# D231: needs a Wayland display. Private bridge, self-check; mock service
+# tests do not satisfy this case. No Windows counterpart (private bridge).
 exe = m9_platform_video.exe
 since = M9
 oracle = no
 timeout-seconds = 15
+profiles = nested-wayland physical-desktop
+release-profiles = nested-wayland

@@ -4,3 +4,5 @@ exe = m9_callback_abi.exe
 since = M9
 oracle = no
 timeout-seconds = 15
+profiles = no-display
+release-profiles = no-display

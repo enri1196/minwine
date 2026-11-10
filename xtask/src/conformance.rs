@@ -24,14 +24,17 @@
 //! - No process may outlive a run: once minwine has exited, nothing may
 //!   still have the case's work directory as its working directory (the
 //!   runtime inherits it), or the run fails (M6: process exit with
-//!   threads running leaves nothing behind, D72).
+//!   threads running leaves nothing behind, D72). minwine starts in a
+//!   process group of its own, and a process left in that group fails the
+//!   run too, wherever its working directory is. Each leftover is killed
+//!   by its exact PID.
 //! - `--repeat N` runs each case N times in a row and stops it at the
 //!   first failing run (the M6 exit criterion: 1000 runs, D75).
 //!
 //! Needs `cargo xtask guest-progs` first; builds the CLI itself.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::os::unix::process::ExitStatusExt;
+use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -120,15 +123,41 @@ fn show(b: &[u8]) -> String {
 
 /// What one run of a case produced.
 #[derive(Debug, PartialEq, Eq)]
-struct Run {
+pub(crate) struct Run {
     /// The exit code, or how the process ended otherwise.
-    exit: String,
-    stdout: Vec<u8>,
+    pub(crate) exit: String,
+    /// True when the run was killed at its time limit.
+    pub(crate) timed_out: bool,
+    pub(crate) stdout: Vec<u8>,
     /// With minwine's own lines dropped.
-    stderr: Vec<u8>,
-    work: BTreeMap<PathBuf, Vec<u8>>,
-    /// Processes still in the work directory after minwine exited.
-    left: Vec<u32>,
+    pub(crate) stderr: Vec<u8>,
+    pub(crate) work: BTreeMap<PathBuf, Vec<u8>>,
+    /// Processes still in the work directory or minwine's process group
+    /// after minwine exited. They have been killed.
+    pub(crate) left: Vec<u32>,
+    /// The staged program that ran.
+    pub(crate) exe: PathBuf,
+}
+
+/// How [`execute`] runs a case: where its files go and what host
+/// environment minwine gets. The guest environment is the fixture one in
+/// every case.
+pub(crate) struct Exec {
+    /// The case's output directory (prefix, work, stdout, stderr). The
+    /// runner owns it and replaces it on each run.
+    pub(crate) outs: PathBuf,
+    /// Host variables removed from minwine's environment.
+    pub(crate) env_remove: Vec<String>,
+    /// Host variables set in minwine's environment.
+    pub(crate) env_set: Vec<(String, String)>,
+}
+
+impl Exec {
+    /// The plain conformance run: `target/conformance/<case>`, inherited host
+    /// environment.
+    fn conformance(root: &Path, case: &Case) -> Self {
+        Self { outs: root.join("target/conformance").join(&case.name), env_remove: Vec::new(), env_set: Vec::new() }
+    }
 }
 
 /// The processes whose working directory is `dir`.
@@ -141,11 +170,34 @@ fn processes_in(dir: &Path) -> Vec<u32> {
         .collect()
 }
 
-/// The processes left in `dir`, after a moment's grace for ones exiting.
-fn leftovers(dir: &Path) -> Vec<u32> {
+/// The live (not zombie) processes in process group `pgid`.
+pub(crate) fn group_members(pgid: u32) -> Vec<u32> {
+    let Ok(entries) = std::fs::read_dir("/proc") else { return Vec::new() };
+    entries
+        .flatten()
+        .filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok())
+        .filter(|pid| {
+            let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else { return false };
+            // `pid (comm) state ppid pgrp ...`; comm may hold spaces and parentheses.
+            let Some((_, rest)) = stat.rsplit_once(')') else { return false };
+            let f: Vec<&str> = rest.split_whitespace().collect();
+            f.len() > 2 && f[0] != "Z" && f[2].parse::<u32>().ok() == Some(pgid)
+        })
+        .collect()
+}
+
+/// The processes left in `dir` or in group `pgid`, after a moment's grace
+/// for ones exiting.
+pub(crate) fn leftovers(dir: &Path, pgid: Option<u32>) -> Vec<u32> {
     let deadline = Instant::now() + Duration::from_millis(500);
     loop {
-        let left = processes_in(dir);
+        let mut left = processes_in(dir);
+        if let Some(g) = pgid {
+            left.extend(group_members(g));
+        }
+        left.sort_unstable();
+        left.dedup();
+        left.retain(|&p| p != std::process::id());
         if left.is_empty() || Instant::now() > deadline {
             return left;
         }
@@ -153,9 +205,16 @@ fn leftovers(dir: &Path) -> Vec<u32> {
     }
 }
 
+/// Kill exactly these processes, each by its PID.
+pub(crate) fn kill_exact(pids: &[u32]) {
+    for pid in pids {
+        let _ = Command::new("kill").args(["-9", &pid.to_string()]).stderr(Stdio::null()).status();
+    }
+}
+
 /// Run one case through the default runtime.
-fn execute(root: &Path, minwine: &Path, case: &Case) -> Result<Run> {
-    let outs = root.join("target/conformance").join(&case.name);
+pub(crate) fn execute(root: &Path, minwine: &Path, case: &Case, exec: &Exec) -> Result<Run> {
+    let outs = &exec.outs;
     let prefix = outs.join("prefix");
     // This path is owned by the conformance runner, never supplied by a user.
     let _ = std::fs::remove_dir_all(&prefix);
@@ -183,6 +242,10 @@ fn execute(root: &Path, minwine: &Path, case: &Case) -> Result<Run> {
     for (k, v) in env {
         command.arg("--env").arg(format!("{k}={v}"));
     }
+    for k in &exec.env_remove {
+        command.env_remove(k);
+    }
+    command.envs(exec.env_set.iter().map(|(k, v)| (k, v)));
     let mut child = command
         .arg("--work-dir")
         .arg(&work)
@@ -192,27 +255,31 @@ fn execute(root: &Path, minwine: &Path, case: &Case) -> Result<Run> {
         .stdin(stdin)
         .stdout(create(&out_path)?)
         .stderr(create(&err_path)?)
+        // A group of its own, so a process minwine leaves behind is found
+        // even outside the work directory.
+        .process_group(0)
         .spawn()
         .map_err(|e| format!("{}: {e}", minwine.display()))?;
+    let pgid = child.id();
     let ended = run_bounded(&mut child, case.timeout)?;
     let work_dir = work.canonicalize().map_err(|e| format!("{}: {e}", work.display()))?;
-    let left = leftovers(&work_dir);
-    for pid in &left {
-        // Exactly the processes found, so the next run starts clean.
-        let _ = Command::new("kill").args(["-9", &pid.to_string()]).status();
-    }
+    let left = leftovers(&work_dir, Some(pgid));
+    // Exactly the processes found, so the next run starts clean.
+    kill_exact(&left);
     let read = |p: &Path| std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()));
     Ok(Run {
         exit: ended.to_string(),
+        timed_out: matches!(ended, Ended::TimedOut(_)),
         stdout: read(&out_path)?,
         stderr: guest_stderr(&read(&err_path)?),
         work: tree(&work)?,
         left,
+        exe,
     })
 }
 
 /// Compare a run with the case's expectations; returns the differences.
-fn check(case: &Case, out: &Run) -> Result<Vec<String>> {
+pub(crate) fn check(case: &Case, out: &Run) -> Result<Vec<String>> {
     if !out.left.is_empty() {
         return Ok(vec![format!("processes left behind: {:?}", out.left)]);
     }
@@ -259,7 +326,7 @@ fn check(case: &Case, out: &Run) -> Result<Vec<String>> {
 
 /// The golden files a case is compared with that are not recorded yet.
 /// A self-checking case has none.
-fn missing_goldens(case: &Case) -> Vec<String> {
+pub(crate) fn missing_goldens(case: &Case) -> Vec<String> {
     if !case.oracle {
         return Vec::new();
     }
@@ -310,7 +377,7 @@ fn run_case(root: &Path, minwine: &Path, case: &Case, repeat: u32) -> Result<Vec
     let mut diffs = Vec::new();
     let mut passed = 0;
     while passed < repeat.max(1) && diffs.is_empty() {
-        let r = execute(root, minwine, case)?;
+        let r = execute(root, minwine, case, &Exec::conformance(root, case))?;
         diffs = check(case, &r)?;
         if !diffs.is_empty() {
             let raw = root.join("target/conformance").join(&case.name).join("stderr");
@@ -412,16 +479,19 @@ mod tests {
             source,
             inputs: Vec::new(),
             timeout: CASE_TIMEOUT,
+            host: crate::oracle::HostMeta::default(),
         }
     }
 
     fn run_of(exit: &str, stdout: &[u8], work: &[(&str, &str)]) -> Run {
         Run {
             exit: exit.into(),
+            timed_out: false,
             stdout: stdout.to_vec(),
             stderr: Vec::new(),
             work: work.iter().map(|(k, v)| (PathBuf::from(k), v.as_bytes().to_vec())).collect(),
             left: Vec::new(),
+            exe: PathBuf::new(),
         }
     }
 
@@ -452,6 +522,31 @@ mod tests {
         child.kill().unwrap();
         child.wait().unwrap();
         assert!(processes_in(&dir).is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn leaked_group_members_are_found_and_killed_by_pid() {
+        let dir = scratch("group-leak").canonicalize().unwrap();
+        // The parent exits at once and leaves a sleeper behind in its group,
+        // with a working directory outside `dir`, as a leaked guest helper would.
+        let mut parent = Command::new("sh")
+            .args(["-c", "(cd / && exec sleep 30) & exit 0"])
+            .current_dir(&dir)
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let pgid = parent.id();
+        assert_eq!(run_bounded(&mut parent, Duration::from_secs(10)).unwrap(), Ended::Exit(0));
+        assert!(processes_in(&dir).is_empty(), "the sleeper is not in the work directory");
+        let left = leftovers(&dir, Some(pgid));
+        assert_eq!(left.len(), 1, "one group member left: {left:?}");
+        kill_exact(&left);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !group_members(pgid).is_empty() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(group_members(pgid).is_empty(), "the leftover was killed");
         std::fs::remove_dir_all(dir).unwrap();
     }
 

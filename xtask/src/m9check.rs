@@ -1,0 +1,1438 @@
+//! `cargo xtask m9-check --profile <name> [options] [case...]`: run the M9
+//! cases under one host profile and write versioned, machine-readable
+//! evidence (M9 Task 05; `docs/m9-validation-matrix.md` §3.1).
+//!
+//! - A case declares its profiles in `case.txt` (`profiles`,
+//!   `release-profiles`, `windows-evidence`; see `oracle`). Without names,
+//!   the M9 cases (`since = M9`) that declare the profile are taken; a named
+//!   case must declare it. `unit-mock` runs the host unit tests of
+//!   [`UNIT_PACKAGES`] instead of guest programs.
+//! - Each result is `pass`, `fail`, `timeout`, `error`, `skip-feature-absent`
+//!   or `not-run`. Feature absence is never a failure and never a pass: a
+//!   result that a release needs (`release-profiles`) and that did not pass
+//!   makes the verdict `incomplete`, and the command fails.
+//! - `nested-wayland` runs cases only under a nested compositor this command
+//!   starts in a directory it owns (cosmic-comp, D238). Its nested operation
+//!   is not verified on the development host, so it starts only with
+//!   `--start-compositor`; otherwise the profile is absent. No input is sent
+//!   and nothing is captured from any display.
+//! - `physical-desktop` runs only with `--allow-physical-desktop`, in the
+//!   session the command was started from; it never injects input.
+//! - `audio-loopback` is absent: the harness adds no sink to the user's
+//!   PipeWire session, and an owned PipeWire instance is Task 31's.
+//! - `native-windows` never executes here. It replays a recorded native run
+//!   (`windows-evidence`, or `--evidence <dir>` for one case): the files are
+//!   checked against `SHA256SUMS`, the OS build in `observation.txt` against
+//!   the build capture, and the outputs against the case's expectations.
+//! - The case runs go through `conformance`'s runner: lossless argv, staged
+//!   and hash-checked programs, fixtures, file-effect comparison, bounded
+//!   time and process-group cleanup by exact PID.
+//!
+//! Output, replaced on each run: `target/m9/task-05/check/<profile>/`
+//! with `results.json` (deterministic: no times, PIDs or absolute paths),
+//! `environment.json`, `commands.jsonl`, `logs/` and `cases/<case>/`.
+
+use std::collections::BTreeMap;
+use std::os::unix::fs::PermissionsExt;
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+use crate::conformance::{self, Ended, Exec};
+use crate::corpus;
+use crate::oracle::{self, Case};
+use crate::util::{self, Result};
+
+/// Schema of `results.json`.
+pub const RESULT_SCHEMA: &str = "minwine-m9-results/1";
+/// Schema of `environment.json`.
+pub const ENVIRONMENT_SCHEMA: &str = "minwine-m9-environment/1";
+/// Schema line of a native Windows `observation.txt`.
+pub const OBSERVATION_SCHEMA: &str = "minwine-m9-observation/1";
+/// Where `m9-check` writes, one directory per profile.
+pub const OUT_DIR: &str = "target/m9/task-05/check";
+/// The host test packages the `unit-mock` profile runs.
+pub const UNIT_PACKAGES: [&str; 3] = ["xtask", "nt-layer", "platform"];
+/// The bound on one `unit-mock` package run.
+const UNIT_TIMEOUT: Duration = Duration::from_secs(1800);
+/// How long a nested compositor may take to create its socket.
+const COMPOSITOR_START: Duration = Duration::from_secs(15);
+/// Host variables that would reach the user's display or session bus.
+const DISPLAY_VARS: [&str; 4] = ["WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DISPLAY", "DBUS_SESSION_BUS_ADDRESS"];
+
+/// An M9 host profile (`docs/m9-validation-matrix.md` §3.1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Profile {
+    UnitMock,
+    NoDisplay,
+    NestedWayland,
+    PhysicalDesktop,
+    Controller,
+    AudioLoopback,
+    NativeWindows,
+}
+
+impl Profile {
+    pub const ALL: [Profile; 7] = [
+        Self::UnitMock,
+        Self::NoDisplay,
+        Self::NestedWayland,
+        Self::PhysicalDesktop,
+        Self::Controller,
+        Self::AudioLoopback,
+        Self::NativeWindows,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::UnitMock => "unit-mock",
+            Self::NoDisplay => "no-display",
+            Self::NestedWayland => "nested-wayland",
+            Self::PhysicalDesktop => "physical-desktop",
+            Self::Controller => "controller",
+            Self::AudioLoopback => "audio-loopback",
+            Self::NativeWindows => "native-windows",
+        }
+    }
+
+    pub fn parse(s: &str) -> Result<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|p| p.name() == s)
+            .ok_or_else(|| format!("unknown profile {s:?}; one of {}", Self::ALL.map(Self::name).join(", ")))
+    }
+
+    /// The host capabilities the profile needs, by name.
+    pub fn capabilities(self) -> &'static [&'static str] {
+        match self {
+            Self::UnitMock => &["host-build"],
+            Self::NoDisplay => &["host-build", "display-variables-removed"],
+            Self::NestedWayland => &["owned-nested-compositor", "wayland-xdg-shell"],
+            Self::PhysicalDesktop => &["user-session", "wayland-xdg-shell", "user-consent"],
+            Self::Controller => &["sdl-visible-gamepad"],
+            Self::AudioLoopback => &["owned-audio-sink", "pipewire"],
+            Self::NativeWindows => &["windows-host-or-recorded-run"],
+        }
+    }
+
+    /// The result for a case when the profile cannot run here: absence of a
+    /// device or service, or a profile that is never run unattended.
+    fn absent_status(self) -> Status {
+        match self {
+            Self::PhysicalDesktop | Self::NativeWindows => Status::NotRun,
+            _ => Status::SkipFeatureAbsent,
+        }
+    }
+}
+
+/// One result.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Status {
+    Pass,
+    Fail,
+    Timeout,
+    /// The harness could not evaluate the case (unreadable or inconsistent
+    /// evidence, a missing program).
+    Error,
+    SkipFeatureAbsent,
+    NotRun,
+}
+
+impl Status {
+    pub const ALL: [Status; 6] =
+        [Self::Pass, Self::Fail, Self::Timeout, Self::Error, Self::SkipFeatureAbsent, Self::NotRun];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Pass => "pass",
+            Self::Fail => "fail",
+            Self::Timeout => "timeout",
+            Self::Error => "error",
+            Self::SkipFeatureAbsent => "skip-feature-absent",
+            Self::NotRun => "not-run",
+        }
+    }
+
+    fn is_failure(self) -> bool {
+        matches!(self, Self::Fail | Self::Timeout | Self::Error)
+    }
+}
+
+/// How a result was obtained.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Execution {
+    /// Run on this host by this command.
+    Local,
+    /// Read from a recorded native run.
+    Recorded,
+    /// Not executed.
+    None,
+}
+
+impl Execution {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Local => "local",
+            Self::Recorded => "recorded",
+            Self::None => "none",
+        }
+    }
+}
+
+/// The outcome of one case under one profile.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Outcome {
+    pub case: String,
+    pub status: Status,
+    pub execution: Execution,
+    pub release_required: bool,
+    /// Differences or reasons, in a stable order.
+    pub details: Vec<String>,
+    /// Further fields in the order they are written (exit, hashes, evidence).
+    pub fields: Vec<(String, Json)>,
+}
+
+impl Outcome {
+    fn new(case: &str, status: Status, execution: Execution, release_required: bool) -> Self {
+        Self { case: case.into(), status, execution, release_required, details: Vec::new(), fields: Vec::new() }
+    }
+}
+
+/// The verdict over a profile's results.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Verdict {
+    Pass,
+    Fail,
+    /// Nothing failed, but something a release needs did not pass, or
+    /// nothing ran at all. Never a pass.
+    Incomplete,
+}
+
+impl Verdict {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Pass => "pass",
+            Self::Fail => "fail",
+            Self::Incomplete => "incomplete",
+        }
+    }
+}
+
+pub fn verdict(outcomes: &[Outcome]) -> Verdict {
+    if outcomes.iter().any(|o| o.status.is_failure()) {
+        Verdict::Fail
+    } else if outcomes.iter().any(|o| o.release_required && o.status != Status::Pass)
+        || !outcomes.iter().any(|o| o.status == Status::Pass)
+    {
+        Verdict::Incomplete
+    } else {
+        Verdict::Pass
+    }
+}
+
+/// A JSON value. Objects keep their insertion order, so a rendering is
+/// deterministic.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Json {
+    Null,
+    Bool(bool),
+    Num(i64),
+    Str(String),
+    Arr(Vec<Json>),
+    Obj(Vec<(String, Json)>),
+}
+
+impl Json {
+    pub fn str(s: impl Into<String>) -> Self {
+        Self::Str(s.into())
+    }
+
+    fn obj(fields: &[(&str, Json)]) -> Self {
+        Self::Obj(fields.iter().map(|(k, v)| (k.to_string(), v.clone())).collect())
+    }
+
+    fn strs<S: AsRef<str>>(items: &[S]) -> Self {
+        Self::Arr(items.iter().map(|s| Self::str(s.as_ref())).collect())
+    }
+
+    /// Pretty-printed with two-space indentation and a final newline.
+    pub fn render(&self) -> String {
+        let mut out = String::new();
+        self.write(&mut out, 0);
+        out.push('\n');
+        out
+    }
+
+    /// On one line, for JSON Lines files.
+    pub fn render_line(&self) -> String {
+        let mut out = String::new();
+        self.write(&mut out, usize::MAX);
+        out.push('\n');
+        out
+    }
+
+    fn write(&self, out: &mut String, indent: usize) {
+        let pretty = indent != usize::MAX;
+        let pad = |out: &mut String, n: usize| {
+            if pretty {
+                out.push('\n');
+                out.push_str(&"  ".repeat(n));
+            }
+        };
+        let inner = if pretty { indent + 1 } else { indent };
+        match self {
+            Self::Null => out.push_str("null"),
+            Self::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
+            Self::Num(n) => out.push_str(&n.to_string()),
+            Self::Str(s) => quote(out, s),
+            Self::Arr(items) if items.is_empty() => out.push_str("[]"),
+            Self::Obj(fields) if fields.is_empty() => out.push_str("{}"),
+            Self::Arr(items) => {
+                out.push('[');
+                for (i, v) in items.iter().enumerate() {
+                    if i > 0 {
+                        out.push(',');
+                        if !pretty {
+                            out.push(' ');
+                        }
+                    }
+                    pad(out, inner);
+                    v.write(out, inner);
+                }
+                pad(out, indent);
+                out.push(']');
+            }
+            Self::Obj(fields) => {
+                out.push('{');
+                for (i, (k, v)) in fields.iter().enumerate() {
+                    if i > 0 {
+                        out.push(',');
+                        if !pretty {
+                            out.push(' ');
+                        }
+                    }
+                    pad(out, inner);
+                    quote(out, k);
+                    out.push_str(": ");
+                    v.write(out, inner);
+                }
+                pad(out, indent);
+                out.push('}');
+            }
+        }
+    }
+}
+
+fn quote(out: &mut String, s: &str) {
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+}
+
+/// Whether a profile can run here, and why.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Availability {
+    Available(String),
+    Absent(String),
+}
+
+/// Command-line options of `m9-check`.
+#[derive(Debug, Default)]
+pub struct Options {
+    pub profile: Option<Profile>,
+    pub start_compositor: bool,
+    pub allow_physical_desktop: bool,
+    pub evidence: Option<String>,
+    pub only: Vec<String>,
+}
+
+pub fn parse_options(args: &[String]) -> Result<Options> {
+    let mut o = Options::default();
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--profile" => {
+                let v = it.next().ok_or("--profile needs a name")?;
+                o.profile = Some(Profile::parse(v)?);
+            }
+            "--start-compositor" => o.start_compositor = true,
+            "--allow-physical-desktop" => o.allow_physical_desktop = true,
+            "--evidence" => o.evidence = Some(it.next().ok_or("--evidence needs a directory")?.clone()),
+            s if s.starts_with('-') => return Err(format!("m9-check: unknown option {s}")),
+            name => o.only.push(name.to_string()),
+        }
+    }
+    if o.profile.is_none() {
+        return Err(format!("m9-check: --profile is required; one of {}", Profile::ALL.map(Profile::name).join(", ")));
+    }
+    if o.evidence.is_some() && (o.profile != Some(Profile::NativeWindows) || o.only.len() != 1) {
+        return Err("m9-check: --evidence applies to --profile native-windows with exactly one case".into());
+    }
+    Ok(o)
+}
+
+/// The executable `name` on `PATH`.
+fn on_path(name: &str) -> Option<PathBuf> {
+    std::env::var_os("PATH").and_then(|p| std::env::split_paths(&p).map(|d| d.join(name)).find(|c| c.is_file()))
+}
+
+/// Gamepads the kernel exposes through a joystick handler (read only).
+fn joysticks() -> Vec<String> {
+    let Ok(text) = std::fs::read_to_string("/proc/bus/input/devices") else { return Vec::new() };
+    let mut out = Vec::new();
+    for block in text.split("\n\n") {
+        let name = block.lines().find_map(|l| l.strip_prefix("N: Name=")).map(|n| n.trim_matches('"').to_string());
+        let js = block
+            .lines()
+            .filter_map(|l| l.strip_prefix("H: Handlers="))
+            .any(|h| h.split_whitespace().any(|w| w.starts_with("js")));
+        if let (true, Some(n)) = (js, name) {
+            out.push(n);
+        }
+    }
+    out.sort();
+    out
+}
+
+/// Whether `profile` can run on this host. Reads the host only; starts
+/// nothing.
+pub fn probe(profile: Profile, opts: &Options) -> Availability {
+    use Availability::*;
+    match profile {
+        Profile::UnitMock => Available("host unit tests need only the build".into()),
+        Profile::NoDisplay => Available(format!("{} are removed from minwine's environment", DISPLAY_VARS.join(", "))),
+        Profile::NestedWayland => {
+            if on_path("cosmic-comp").is_none() {
+                Absent("cosmic-comp (D238) is not on PATH".into())
+            } else if !opts.start_compositor {
+                Absent(
+                    "cosmic-comp's nested operation is not verified on this host (D238); the harness starts it \
+                     only with --start-compositor, from a spare VT or session"
+                        .into(),
+                )
+            } else {
+                Available("cosmic-comp, started in an owned runtime directory".into())
+            }
+        }
+        Profile::PhysicalDesktop => {
+            if std::env::var_os("WAYLAND_DISPLAY").is_none() {
+                Absent("no Wayland session in this environment".into())
+            } else if !opts.allow_physical_desktop {
+                Absent("runs only with --allow-physical-desktop, in a session the user controls".into())
+            } else {
+                Available("the session this command was started from; no input is injected".into())
+            }
+        }
+        Profile::Controller => match joysticks().as_slice() {
+            [] => Absent("no joystick handler in /proc/bus/input/devices".into()),
+            names => Available(format!("gamepads: {}", names.join(", "))),
+        },
+        Profile::AudioLoopback => Absent(
+            "no owned audio sink: the harness adds no sink to the user's PipeWire session, and an owned PipeWire \
+             instance belongs to Task 31"
+                .into(),
+        ),
+        Profile::NativeWindows => {
+            Available("this host is Linux: native Windows results come only from recorded runs".into())
+        }
+    }
+}
+
+/// A nested compositor this command started. Dropping it kills its
+/// process group, member by member.
+pub struct Compositor {
+    child: Child,
+    pgid: u32,
+    /// The owned `XDG_RUNTIME_DIR` holding its socket.
+    pub runtime: PathBuf,
+    /// Its `WAYLAND_DISPLAY` name inside `runtime`.
+    pub display: String,
+}
+
+impl Drop for Compositor {
+    fn drop(&mut self) {
+        let mut pids = conformance::group_members(self.pgid);
+        pids.push(self.child.id());
+        pids.sort_unstable();
+        pids.dedup();
+        conformance::kill_exact(&pids);
+        let _ = self.child.wait();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !conformance::group_members(self.pgid).is_empty() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+}
+
+/// A Wayland socket in `dir`: `wayland-*` without the `.lock` suffix.
+fn wayland_socket(dir: &Path) -> Option<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| n.starts_with("wayland-") && !n.ends_with(".lock"))
+        .collect();
+    names.sort();
+    names.into_iter().next()
+}
+
+/// Start `program` as a nested compositor in `dir`, which the caller owns.
+/// It gets a fresh `XDG_RUNTIME_DIR` (mode 0700) inside `dir`; when the
+/// parent session has a display, `WAYLAND_DISPLAY` names that socket by
+/// absolute path, so the compositor appears as one window there and its own
+/// socket is created only inside `dir`. X11 and the session bus are removed.
+/// An `Err` is the reason the profile is absent.
+pub fn start_compositor(program: &Path, dir: &Path, limit: Duration) -> std::result::Result<Compositor, String> {
+    let runtime = dir.join("runtime");
+    let _ = std::fs::remove_dir_all(&runtime);
+    std::fs::create_dir_all(&runtime).map_err(|e| format!("{}: {e}", runtime.display()))?;
+    std::fs::set_permissions(&runtime, std::fs::Permissions::from_mode(0o700))
+        .map_err(|e| format!("{}: {e}", runtime.display()))?;
+    let log = dir.join("compositor.log");
+    let file = std::fs::File::create(&log).map_err(|e| format!("{}: {e}", log.display()))?;
+    let mut cmd = Command::new(program);
+    for k in DISPLAY_VARS {
+        cmd.env_remove(k);
+    }
+    if let (Some(rt), Some(wd)) = (std::env::var_os("XDG_RUNTIME_DIR"), std::env::var_os("WAYLAND_DISPLAY")) {
+        let parent = PathBuf::from(&wd);
+        let parent = if parent.is_absolute() { parent } else { PathBuf::from(rt).join(parent) };
+        cmd.env("WAYLAND_DISPLAY", parent);
+    }
+    cmd.env("XDG_RUNTIME_DIR", &runtime)
+        .current_dir(dir)
+        .stdin(Stdio::null())
+        .stdout(file.try_clone().map_err(|e| e.to_string())?)
+        .stderr(file)
+        .process_group(0);
+    let child = cmd.spawn().map_err(|e| format!("{}: {e}", program.display()))?;
+    let pgid = child.id();
+    let mut comp = Compositor { child, pgid, runtime: runtime.clone(), display: String::new() };
+    let start = Instant::now();
+    loop {
+        if let Some(status) = comp.child.try_wait().map_err(|e| e.to_string())? {
+            return Err(format!(
+                "{} exited before creating a socket ({status}); log {}",
+                program.display(),
+                log.display()
+            ));
+        }
+        if let Some(name) = wayland_socket(&runtime) {
+            comp.display = name;
+            return Ok(comp);
+        }
+        if start.elapsed() > limit {
+            // `comp` is dropped here, which kills the group.
+            return Err(format!(
+                "{} created no Wayland socket in {} within {} s; log {}",
+                program.display(),
+                runtime.display(),
+                limit.as_secs(),
+                log.display()
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Values in `stdout` that look absolute (`0x` and eight or more hex
+/// digits: a handle, an address or a raw time). Deterministic M9 outputs
+/// print relations instead.
+pub fn absolute_values(stdout: &[u8]) -> Vec<String> {
+    let text = String::from_utf8_lossy(stdout);
+    let mut out = Vec::new();
+    for word in text.split(|c: char| !c.is_ascii_alphanumeric()) {
+        if let Some(hex) = word.strip_prefix("0x").or_else(|| word.strip_prefix("0X"))
+            && hex.len() >= 8
+            && hex.chars().all(|c| c.is_ascii_hexdigit())
+        {
+            out.push(word.to_string());
+        }
+    }
+    out
+}
+
+/// A parsed `observation.txt`: single-valued keys plus repeated `assert`
+/// and `not-retained` lines.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Observation {
+    pub fields: BTreeMap<String, String>,
+    pub asserts: Vec<String>,
+    pub not_retained: Vec<String>,
+}
+
+/// Keys every observation needs.
+const OBSERVATION_KEYS: [&str; 18] = [
+    "schema",
+    "case",
+    "host",
+    "recorded",
+    "os-version",
+    "os-build",
+    "os-ubr",
+    "product",
+    "build-capture",
+    "source",
+    "source-revision",
+    "source-revision-basis",
+    "exe",
+    "exe-sha256",
+    "runner",
+    "stdout",
+    "stderr",
+    "exit",
+];
+
+pub fn parse_observation(text: &str) -> Result<Observation> {
+    let mut o = Observation::default();
+    for (n, line) in util::data_lines(text) {
+        let (k, v) = line.split_once('=').ok_or_else(|| format!("observation.txt:{n}: expected key = value"))?;
+        let (k, v) = (k.trim(), v.trim().to_string());
+        match k {
+            "assert" => o.asserts.push(v),
+            "not-retained" => o.not_retained.push(v),
+            k if OBSERVATION_KEYS.contains(&k) || k == "display-version" => {
+                if o.fields.insert(k.to_string(), v).is_some() {
+                    return Err(format!("observation.txt:{n}: {k} given twice"));
+                }
+            }
+            other => return Err(format!("observation.txt:{n}: unknown key {other:?}")),
+        }
+    }
+    if let Some(k) = OBSERVATION_KEYS.iter().find(|k| !o.fields.contains_key(**k)) {
+        return Err(format!("observation.txt: missing {k}"));
+    }
+    if o.fields["schema"] != OBSERVATION_SCHEMA {
+        return Err(format!("observation.txt: schema {:?}, expected {OBSERVATION_SCHEMA}", o.fields["schema"]));
+    }
+    Ok(o)
+}
+
+/// The Windows build a `ver` + `reg query` capture reports: (version,
+/// CurrentBuild, UBR in decimal).
+pub fn parse_build_capture(text: &str) -> Result<(String, String, String)> {
+    let version = text
+        .lines()
+        .find_map(|l| l.split_once("[Version ")?.1.split_once(']').map(|(v, _)| v.trim().to_string()))
+        .ok_or("build capture: no `[Version ...]` line")?;
+    let value = |key: &str| {
+        text.lines().find_map(|l| {
+            let f: Vec<&str> = l.split_whitespace().collect();
+            (f.len() == 3 && f[0] == key).then(|| f[2].to_string())
+        })
+    };
+    let build = value("CurrentBuild").ok_or("build capture: no CurrentBuild")?;
+    let ubr = value("UBR").ok_or("build capture: no UBR")?;
+    let ubr = match ubr.strip_prefix("0x") {
+        Some(hex) => u64::from_str_radix(hex, 16).map_err(|_| format!("build capture: bad UBR {ubr}"))?.to_string(),
+        None => ubr,
+    };
+    Ok((version, build, ubr))
+}
+
+/// `SHA256SUMS`: file name to hash.
+fn parse_sums(text: &str) -> Result<BTreeMap<String, String>> {
+    let mut out = BTreeMap::new();
+    for (n, line) in util::data_lines(text) {
+        let (hash, name) = line.split_once(char::is_whitespace).ok_or(format!("SHA256SUMS:{n}: expected hash name"))?;
+        let name = name.trim().trim_start_matches('*');
+        if hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(format!("SHA256SUMS:{n}: bad hash"));
+        }
+        corpus::safe_relative(name).map_err(|e| format!("SHA256SUMS:{n}: {e}"))?;
+        out.insert(name.to_string(), hash.to_ascii_lowercase());
+    }
+    Ok(out)
+}
+
+/// Replay one recorded native Windows run of `case` from `dir` (relative
+/// to `root`). Inconsistent evidence is an `Error`, never a pass.
+pub fn replay_native(root: &Path, case: &Case, dir: &str, release_required: bool) -> Outcome {
+    let mut o = Outcome::new(&case.name, Status::Error, Execution::Recorded, release_required);
+    match replay_inner(root, case, dir) {
+        Ok((status, details, fields)) => {
+            o.status = status;
+            o.details = details;
+            o.fields = fields;
+        }
+        Err(e) => {
+            o.details.push(e);
+            o.fields.push(("evidence".into(), Json::obj(&[("dir", Json::str(dir))])));
+        }
+    }
+    o
+}
+
+type Replayed = (Status, Vec<String>, Vec<(String, Json)>);
+
+fn replay_inner(root: &Path, case: &Case, dir: &str) -> Result<Replayed> {
+    corpus::safe_relative(dir)?;
+    let base = root.join(dir);
+    let obs = parse_observation(&util::read(&base.join("observation.txt"))?)?;
+    let f = |k: &str| obs.fields[k].as_str();
+    if f("case") != case.name {
+        return Err(format!("observation is for case {}, not {}", f("case"), case.name));
+    }
+    if f("exe") != case.exe {
+        return Err(format!("observation ran {}, the case runs {}", f("exe"), case.exe));
+    }
+    let sums = parse_sums(&util::read(&base.join("SHA256SUMS"))?)?;
+    for (name, want) in &sums {
+        let path = corpus::resolve(&base, name);
+        match path {
+            Ok(p) => {
+                let got = corpus::sha256(&p)?;
+                if &got != want {
+                    return Err(format!("{name}: sha256 {got}, SHA256SUMS says {want}"));
+                }
+            }
+            Err(_) if obs.not_retained.contains(name) => {}
+            Err(e) => return Err(format!("{name}: listed in SHA256SUMS but not readable ({e})")),
+        }
+    }
+    for key in ["build-capture", "runner", "stdout", "stderr", "exit"] {
+        let name = f(key);
+        if !sums.contains_key(name) || obs.not_retained.iter().any(|n| n == name) {
+            return Err(format!("{key} file {name} must be retained and listed in SHA256SUMS"));
+        }
+    }
+    if sums.get(f("exe")).map(String::as_str) != Some(f("exe-sha256")) {
+        return Err(format!("exe-sha256 does not match the SHA256SUMS line for {}", f("exe")));
+    }
+    let (version, build, ubr) = parse_build_capture(&util::read(&base.join(f("build-capture")))?)?;
+    if (version.as_str(), build.as_str(), ubr.as_str()) != (f("os-version"), f("os-build"), f("os-ubr")) {
+        return Err(format!(
+            "observation says {} build {} UBR {}, the capture says {version} build {build} UBR {ubr}",
+            f("os-version"),
+            f("os-build"),
+            f("os-ubr")
+        ));
+    }
+    let read = |k: &str| std::fs::read(base.join(f(k))).map_err(|e| format!("{}: {e}", f(k)));
+    let (stdout, stderr) = (read("stdout")?, read("stderr")?);
+    let exit_text = String::from_utf8_lossy(&read("exit")?).trim().to_string();
+    let exit = exit_text.strip_prefix("exit=").unwrap_or(&exit_text).trim().to_string();
+    if exit.parse::<i64>().is_err() {
+        return Err(format!("exit file holds {exit_text:?}, not exit=<code>"));
+    }
+    let mut details = Vec::new();
+    if case.oracle {
+        // Native outputs against the Wine goldens: a difference is a
+        // Windows/Wine disagreement to record, and fails here. File effects
+        // are not part of a recording.
+        let expected = case.dir.join("expected");
+        for what in &case.compare {
+            let golden = std::fs::read(expected.join(what)).map_err(|e| format!("expected/{what}: {e}"))?;
+            let got = match what.as_str() {
+                "exit" => format!("{exit}\n").into_bytes(),
+                "stdout" => stdout.clone(),
+                _ => stderr.clone(),
+            };
+            if String::from_utf8_lossy(&golden).trim_end() != String::from_utf8_lossy(&got).trim_end() {
+                details.push(format!("{what}: native run differs from the golden"));
+            }
+        }
+        details.push("work/ effects are not part of a recorded run".into());
+    } else if exit != "0" {
+        details.push(format!("exit {exit} (a self-checking case must exit 0)"));
+    }
+    let absolute = absolute_values(&stdout);
+    if !absolute.is_empty() {
+        details.push(format!("stdout prints absolute values {absolute:?}; print relations instead"));
+    }
+    let failed = details.iter().any(|d| !d.starts_with("work/ effects"));
+    let status = if failed { Status::Fail } else { Status::Pass };
+    let mut evidence = vec![("dir".to_string(), Json::str(dir))];
+    for k in [
+        "host",
+        "recorded",
+        "product",
+        "display-version",
+        "os-version",
+        "os-build",
+        "os-ubr",
+        "source",
+        "source-revision",
+        "source-revision-basis",
+        "exe-sha256",
+        "runner",
+    ] {
+        if let Some(v) = obs.fields.get(k) {
+            evidence.push((k.replace('-', "_"), Json::str(v)));
+        }
+    }
+    let verified = sums.keys().filter(|n| !obs.not_retained.contains(n)).count();
+    evidence.push(("files_verified".into(), Json::Num(verified as i64)));
+    evidence.push(("not_retained".into(), Json::strs(&obs.not_retained)));
+    evidence.push(("asserts".into(), Json::strs(&obs.asserts)));
+    let fields = vec![
+        ("exit".to_string(), Json::str(exit)),
+        ("stdout_sha256".to_string(), Json::str(&sums[f("stdout")])),
+        ("stderr_sha256".to_string(), Json::str(&sums[f("stderr")])),
+        ("evidence".to_string(), Json::Obj(evidence)),
+    ];
+    Ok((status, details, fields))
+}
+
+/// Render `results.json`. Only the inputs decide the bytes.
+pub fn render_results(profile: Profile, availability: &Availability, outcomes: &[Outcome]) -> String {
+    let (avail, why) = match availability {
+        Availability::Available(s) => ("available", s),
+        Availability::Absent(s) => ("absent", s),
+    };
+    let mut sorted: Vec<&Outcome> = outcomes.iter().collect();
+    sorted.sort_by(|a, b| a.case.cmp(&b.case));
+    let counts = Status::ALL
+        .iter()
+        .map(|s| (s.name().to_string(), Json::Num(outcomes.iter().filter(|o| o.status == *s).count() as i64)))
+        .collect();
+    let results = sorted
+        .iter()
+        .map(|o| {
+            let mut f = vec![
+                ("case".to_string(), Json::str(&o.case)),
+                ("status".to_string(), Json::str(o.status.name())),
+                ("execution".to_string(), Json::str(o.execution.name())),
+                ("release_required".to_string(), Json::Bool(o.release_required)),
+                ("details".to_string(), Json::strs(&o.details)),
+            ];
+            f.extend(o.fields.iter().cloned());
+            Json::Obj(f)
+        })
+        .collect();
+    Json::obj(&[
+        ("schema", Json::str(RESULT_SCHEMA)),
+        ("profile", Json::str(profile.name())),
+        ("capabilities", Json::strs(profile.capabilities())),
+        ("availability", Json::str(avail)),
+        ("availability_detail", Json::str(why)),
+        ("verdict", Json::str(verdict(outcomes).name())),
+        ("counts", Json::Obj(counts)),
+        ("results", Json::Arr(results)),
+    ])
+    .render()
+}
+
+fn command_text(root: &Path, args: &[&str]) -> Option<String> {
+    let out = Command::new(args[0]).args(&args[1..]).current_dir(root).stderr(Stdio::null()).output().ok()?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
+/// Render `environment.json`: the revision, kernel, session, compositor,
+/// GPUs, gamepads and audio service of this host. Reads only.
+pub fn environment(root: &Path, out: &Path, profile: Profile, availability: &Availability) -> Result<String> {
+    let opt = |v: Option<String>| v.map_or(Json::Null, Json::Str);
+    let var = |k: &str| opt(std::env::var(k).ok());
+    let diff = Command::new("git").args(["diff", "HEAD"]).current_dir(root).output().map_err(|e| e.to_string())?;
+    let diff_file = out.join("worktree.diff");
+    std::fs::write(&diff_file, &diff.stdout).map_err(|e| e.to_string())?;
+    let status = command_text(root, &["git", "status", "--porcelain"]).unwrap_or_default();
+    let mut gpus = Vec::new();
+    if let Ok(rd) = std::fs::read_dir("/sys/class/drm") {
+        let mut cards: Vec<String> = rd
+            .flatten()
+            .filter_map(|e| e.file_name().into_string().ok())
+            .filter(|n| n.starts_with("card") && !n.contains('-'))
+            .collect();
+        cards.sort();
+        for c in cards {
+            let id = |f: &str| {
+                std::fs::read_to_string(format!("/sys/class/drm/{c}/device/{f}")).ok().map(|s| s.trim().to_string())
+            };
+            gpus.push(Json::obj(&[
+                ("card", Json::str(&c)),
+                ("vendor", opt(id("vendor"))),
+                ("device", opt(id("device"))),
+            ]));
+        }
+    }
+    let compositor = on_path("cosmic-comp");
+    let package = compositor.as_ref().and_then(|_| command_text(root, &["pacman", "-Q", "cosmic-comp"]));
+    let pipewire = std::env::var_os("XDG_RUNTIME_DIR").is_some_and(|d| Path::new(&d).join("pipewire-0").exists());
+    let (avail, why) = match availability {
+        Availability::Available(s) => ("available", s.as_str()),
+        Availability::Absent(s) => ("absent", s.as_str()),
+    };
+    Ok(Json::obj(&[
+        ("schema", Json::str(ENVIRONMENT_SCHEMA)),
+        ("generated_utc", opt(command_text(root, &["date", "-u", "+%Y-%m-%dT%H:%M:%SZ"]))),
+        ("profile", Json::str(profile.name())),
+        ("availability", Json::str(avail)),
+        ("availability_detail", Json::str(why)),
+        ("revision", opt(command_text(root, &["git", "rev-parse", "HEAD"]))),
+        ("worktree_dirty", Json::Bool(!status.is_empty())),
+        ("worktree_diff_sha256", Json::str(corpus::sha256(&diff_file)?)),
+        ("kernel", opt(std::fs::read_to_string("/proc/sys/kernel/osrelease").ok().map(|s| s.trim().to_string()))),
+        ("arch", Json::str(std::env::consts::ARCH)),
+        ("rustc", opt(command_text(root, &["rustc", "--version"]))),
+        ("sdl_pin", Json::str(crate::m9::SDL.name)),
+        (
+            "session",
+            Json::obj(&[
+                ("xdg_session_type", var("XDG_SESSION_TYPE")),
+                ("xdg_current_desktop", var("XDG_CURRENT_DESKTOP")),
+                ("wayland_display_set", Json::Bool(std::env::var_os("WAYLAND_DISPLAY").is_some())),
+            ]),
+        ),
+        (
+            "compositor",
+            Json::obj(&[
+                ("name", Json::str("cosmic-comp")),
+                ("path", opt(compositor.map(|p| p.display().to_string()))),
+                ("package", opt(package)),
+                ("nested_verified", Json::Bool(false)),
+            ]),
+        ),
+        ("gpus", Json::Arr(gpus)),
+        ("gamepads", Json::strs(&joysticks())),
+        ("audio", Json::obj(&[("pipewire_socket", Json::Bool(pipewire)), ("owned_sink", Json::Bool(false))])),
+    ])
+    .render())
+}
+
+/// Appends one line per command to `commands.jsonl`.
+struct CommandLog {
+    path: PathBuf,
+    text: String,
+}
+
+impl CommandLog {
+    fn record(&mut self, command: String, ended: &str, started: Instant, log: &str) -> Result<()> {
+        let line = Json::obj(&[
+            ("command", Json::Str(command)),
+            ("exit", Json::str(ended)),
+            ("duration_ms", Json::Num(started.elapsed().as_millis() as i64)),
+            ("log", Json::str(log)),
+        ]);
+        self.text.push_str(&line.render_line());
+        util::write(&self.path, &self.text)
+    }
+}
+
+/// The repository-relative form of a path under `root`.
+fn rel(root: &Path, p: &Path) -> String {
+    p.strip_prefix(root).unwrap_or(p).display().to_string()
+}
+
+/// Run one host test package for `unit-mock`.
+fn unit_package(root: &Path, out: &Path, pkg: &str, log: &mut CommandLog) -> Result<Outcome> {
+    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+    let log_path = out.join("logs").join(format!("unit-{pkg}.log"));
+    let file = std::fs::File::create(&log_path).map_err(|e| e.to_string())?;
+    let mut cmd = Command::new(&cargo);
+    cmd.current_dir(root)
+        .args(["test", "-p", pkg])
+        .stdin(Stdio::null())
+        .stdout(file.try_clone().map_err(|e| e.to_string())?)
+        .stderr(file)
+        .process_group(0);
+    let started = Instant::now();
+    let mut child = cmd.spawn().map_err(|e| format!("{cargo}: {e}"))?;
+    let pgid = child.id();
+    let ended = conformance::run_bounded(&mut child, UNIT_TIMEOUT)?;
+    let left = conformance::leftovers(Path::new("/nonexistent-m9-check"), Some(pgid));
+    conformance::kill_exact(&left);
+    log.record(format!("cargo test -p {pkg}"), &ended.to_string(), started, &rel(root, &log_path))?;
+    let status = match ended {
+        Ended::Exit(0) if left.is_empty() => Status::Pass,
+        Ended::TimedOut(_) => Status::Timeout,
+        _ => Status::Fail,
+    };
+    let mut o = Outcome::new(&format!("unit:{pkg}"), status, Execution::Local, true);
+    if status != Status::Pass {
+        o.details.push(format!("cargo test -p {pkg}: {ended}; log {}", rel(root, &log_path)));
+    }
+    if !left.is_empty() {
+        o.details.push(format!("{} process(es) left behind and killed", left.len()));
+    }
+    o.fields.push(("exit".into(), Json::str(ended.to_string())));
+    Ok(o)
+}
+
+/// Run one case locally with `exec` and turn the run into an outcome.
+fn local_case(root: &Path, minwine: &Path, case: &Case, exec: &Exec, release: bool, log: &mut CommandLog) -> Outcome {
+    let mut o = Outcome::new(&case.name, Status::Error, Execution::Local, release);
+    let missing = conformance::missing_goldens(case);
+    if !missing.is_empty() {
+        o.details.push(format!(
+            "no golden for {}; record it with `cargo xtask oracle {}`",
+            missing.join(", "),
+            case.name
+        ));
+        return o;
+    }
+    let started = Instant::now();
+    let run = match conformance::execute(root, minwine, case, exec) {
+        Ok(run) => run,
+        Err(e) => {
+            o.details.push(e);
+            return o;
+        }
+    };
+    let stdout_log = exec.outs.join("stdout");
+    let _ = log.record(
+        format!("minwine run {} {}", case.exe, case.args.join(" ")).trim_end().to_string(),
+        &run.exit,
+        started,
+        &rel(root, &stdout_log),
+    );
+    let diffs = match conformance::check(case, &run) {
+        Ok(d) => d,
+        Err(e) => {
+            o.details.push(e);
+            return o;
+        }
+    };
+    o.details = diffs;
+    let absolute = absolute_values(&run.stdout);
+    if case.since >= 9 && !absolute.is_empty() {
+        o.details.push(format!("stdout prints absolute values {absolute:?}; print relations instead"));
+    }
+    o.status = if run.timed_out {
+        Status::Timeout
+    } else if o.details.is_empty() {
+        Status::Pass
+    } else {
+        Status::Fail
+    };
+    let hash = |p: &Path| corpus::sha256(p).map_or(Json::Null, Json::Str);
+    o.fields = vec![
+        ("exit".into(), Json::str(&run.exit)),
+        ("exe_sha256".into(), hash(&run.exe)),
+        ("stdout_sha256".into(), hash(&stdout_log)),
+        ("stderr_sha256".into(), hash(&exec.outs.join("stderr"))),
+        ("leftover_processes".into(), Json::Num(run.left.len() as i64)),
+    ];
+    o
+}
+
+/// The cases a run takes: the M9 cases declaring `profile`, or the named
+/// ones, each of which must declare it.
+pub fn select<'a>(all: &'a [Case], profile: Profile, only: &[String]) -> Result<Vec<&'a Case>> {
+    if only.is_empty() {
+        return Ok(all.iter().filter(|c| c.since >= 9 && c.host.profiles.contains(&profile)).collect());
+    }
+    oracle::check_names(all, only)?;
+    let picked: Vec<&Case> = all.iter().filter(|c| only.contains(&c.name)).collect();
+    match picked.iter().find(|c| !c.host.profiles.contains(&profile)) {
+        Some(c) => Err(format!(
+            "{} does not declare the {} profile (profiles = {})",
+            c.name,
+            profile.name(),
+            c.host.profiles.iter().map(|p| p.name()).collect::<Vec<_>>().join(" ")
+        )),
+        None => Ok(picked),
+    }
+}
+
+pub fn run(root: &Path, args: &[String]) -> Result<()> {
+    let opts = parse_options(args)?;
+    let profile = opts.profile.expect("checked by parse_options");
+    let out = root.join(OUT_DIR).join(profile.name());
+    // This directory belongs to the command: replaced on each run.
+    let _ = std::fs::remove_dir_all(&out);
+    std::fs::create_dir_all(out.join("logs")).map_err(|e| e.to_string())?;
+    let mut log = CommandLog { path: out.join("commands.jsonl"), text: String::new() };
+    let mut availability = probe(profile, &opts);
+    let mut outcomes = Vec::new();
+
+    if profile == Profile::UnitMock {
+        if !opts.only.is_empty() {
+            return Err("m9-check: unit-mock takes no case names".into());
+        }
+        for pkg in UNIT_PACKAGES {
+            outcomes.push(unit_package(root, &out, pkg, &mut log)?);
+        }
+    } else {
+        let all = oracle::load_cases(root, &[])?;
+        let cases = select(&all, profile, &opts.only)?;
+        if cases.is_empty() {
+            return Err(format!("m9-check: no M9 case declares the {} profile", profile.name()));
+        }
+        let release = |c: &Case| c.host.release.contains(&profile);
+        if profile == Profile::NativeWindows {
+            for c in &cases {
+                let dir = opts.evidence.clone().or_else(|| c.host.windows_evidence.clone());
+                outcomes.push(match dir {
+                    Some(d) => replay_native(root, c, &d, release(c)),
+                    None => {
+                        let mut o = Outcome::new(&c.name, Status::NotRun, Execution::None, release(c));
+                        o.details.push("no recorded native Windows run (windows-evidence)".into());
+                        o
+                    }
+                });
+            }
+        } else {
+            // Start what the profile needs; a failure to start makes it absent.
+            let mut compositor = None;
+            if let (Profile::NestedWayland, Availability::Available(_)) = (profile, &availability) {
+                let program = on_path("cosmic-comp").expect("probe found it");
+                match start_compositor(&program, &out.join("compositor"), COMPOSITOR_START) {
+                    Ok(c) => compositor = Some(c),
+                    Err(e) => availability = Availability::Absent(e),
+                }
+            }
+            if let Availability::Absent(why) = &availability {
+                for c in &cases {
+                    let mut o = Outcome::new(&c.name, profile.absent_status(), Execution::None, release(c));
+                    o.details.push(why.clone());
+                    outcomes.push(o);
+                }
+            } else {
+                let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+                util::run(Command::new(&cargo).current_dir(root).args(["build", "-q", "-p", "cli"]))?;
+                let minwine = root.join("target/debug/minwine");
+                let (env_remove, env_set) = match (&compositor, profile) {
+                    (Some(c), _) => (
+                        DISPLAY_VARS.iter().map(|s| s.to_string()).collect(),
+                        vec![
+                            ("XDG_RUNTIME_DIR".to_string(), c.runtime.display().to_string()),
+                            ("WAYLAND_DISPLAY".to_string(), c.display.clone()),
+                        ],
+                    ),
+                    (None, Profile::PhysicalDesktop) => (Vec::new(), Vec::new()),
+                    (None, _) => (DISPLAY_VARS.iter().map(|s| s.to_string()).collect(), Vec::new()),
+                };
+                for c in &cases {
+                    let exec = Exec {
+                        outs: out.join("cases").join(&c.name),
+                        env_remove: env_remove.clone(),
+                        env_set: env_set.clone(),
+                    };
+                    outcomes.push(local_case(root, &minwine, c, &exec, release(c), &mut log));
+                }
+            }
+            drop(compositor);
+        }
+    }
+
+    let results = render_results(profile, &availability, &outcomes);
+    util::write(&out.join("results.json"), &results)?;
+    util::write(&out.join("environment.json"), &environment(root, &out, profile, &availability)?)?;
+    let mut sorted: Vec<&Outcome> = outcomes.iter().collect();
+    sorted.sort_by(|a, b| a.case.cmp(&b.case));
+    for o in sorted {
+        println!("{}: {} ({})", o.case, o.status.name(), o.execution.name());
+        for d in &o.details {
+            println!("  {d}");
+        }
+    }
+    let v = verdict(&outcomes);
+    println!("m9-check {}: {} (results in {})", profile.name(), v.name(), rel(root, &out.join("results.json")));
+    match v {
+        Verdict::Pass => Ok(()),
+        Verdict::Fail => Err(format!("m9-check {}: fail", profile.name())),
+        Verdict::Incomplete => Err(format!(
+            "m9-check {}: incomplete; skipped or not-run results are not a pass for a release profile",
+            profile.name()
+        )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::corpus::Source;
+    use crate::oracle::HostMeta;
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("minwine-m9check-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir.canonicalize().unwrap()
+    }
+
+    fn outcome(case: &str, status: Status, release: bool) -> Outcome {
+        Outcome::new(case, status, Execution::Local, release)
+    }
+
+    fn case(name: &str, oracle: bool, host: HostMeta) -> Case {
+        Case {
+            name: name.into(),
+            dir: PathBuf::new(),
+            exe: format!("{name}.exe"),
+            since: 9,
+            args: Vec::new(),
+            stdin: None,
+            compare: ["exit", "stdout", "stderr"].map(String::from).to_vec(),
+            oracle,
+            files: Vec::new(),
+            source: Source::GuestProgs,
+            inputs: Vec::new(),
+            timeout: conformance::CASE_TIMEOUT,
+            host,
+        }
+    }
+
+    #[test]
+    fn profiles_round_trip_and_unknown_names_fail() {
+        for p in Profile::ALL {
+            assert_eq!(Profile::parse(p.name()).unwrap(), p);
+            assert!(!p.capabilities().is_empty());
+        }
+        assert!(Profile::parse("gui-wayland").is_err());
+    }
+
+    #[test]
+    fn skip_fail_and_timeout_are_distinct() {
+        use Status::*;
+        let names: Vec<&str> = Status::ALL.iter().map(|s| s.name()).collect();
+        assert_eq!(names, ["pass", "fail", "timeout", "error", "skip-feature-absent", "not-run"]);
+        // A failure of any kind wins.
+        for bad in [Fail, Timeout, Error] {
+            assert_eq!(verdict(&[outcome("a", Pass, true), outcome("b", bad, false)]), Verdict::Fail);
+        }
+        // Absence on a release profile is never a pass.
+        assert_eq!(verdict(&[outcome("a", Pass, true), outcome("b", SkipFeatureAbsent, true)]), Verdict::Incomplete);
+        assert_eq!(verdict(&[outcome("a", NotRun, true)]), Verdict::Incomplete);
+        // Absence outside the release profiles does not block, but nothing
+        // run at all is not a pass either.
+        assert_eq!(verdict(&[outcome("a", Pass, true), outcome("b", SkipFeatureAbsent, false)]), Verdict::Pass);
+        assert_eq!(verdict(&[outcome("a", SkipFeatureAbsent, false)]), Verdict::Incomplete);
+        assert_eq!(verdict(&[]), Verdict::Incomplete);
+        assert_eq!(Profile::NestedWayland.absent_status(), SkipFeatureAbsent);
+        assert_eq!(Profile::NativeWindows.absent_status(), NotRun);
+        assert_eq!(Profile::PhysicalDesktop.absent_status(), NotRun);
+    }
+
+    #[test]
+    fn json_is_escaped_and_deterministic() {
+        let v = Json::obj(&[
+            ("s", Json::str("a\"b\\c\nd\u{1}")),
+            ("n", Json::Num(-3)),
+            ("e", Json::Arr(Vec::new())),
+            ("o", Json::obj(&[("t", Json::Bool(true)), ("z", Json::Null)])),
+        ]);
+        assert_eq!(
+            v.render(),
+            "{\n  \"s\": \"a\\\"b\\\\c\\nd\\u0001\",\n  \"n\": -3,\n  \"e\": [],\n  \"o\": {\n    \"t\": true,\n    \"z\": null\n  }\n}\n"
+        );
+        assert_eq!(Json::obj(&[("a", Json::strs(&["x", "y"]))]).render_line(), "{\"a\": [\"x\", \"y\"]}\n");
+    }
+
+    #[test]
+    fn results_render_the_same_whatever_the_order() {
+        let mut a = outcome("b", Status::Pass, true);
+        a.fields.push(("exit".into(), Json::str("0")));
+        let b = outcome("a", Status::SkipFeatureAbsent, true);
+        let avail = Availability::Absent("why".into());
+        let one = render_results(Profile::NestedWayland, &avail, &[a.clone(), b.clone()]);
+        let two = render_results(Profile::NestedWayland, &avail, &[b, a]);
+        assert_eq!(one, two);
+        assert!(one.contains("\"schema\": \"minwine-m9-results/1\""));
+        assert!(one.contains("\"verdict\": \"incomplete\""));
+        assert!(one.contains("\"skip-feature-absent\": 1"));
+        assert!(one.find("\"case\": \"a\"").unwrap() < one.find("\"case\": \"b\"").unwrap());
+    }
+
+    #[test]
+    fn options_need_a_profile_and_scope_evidence() {
+        let s = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(parse_options(&s(&[])).is_err());
+        assert!(parse_options(&s(&["--profile", "nope"])).is_err());
+        assert!(parse_options(&s(&["--profile", "no-display", "--bogus"])).is_err());
+        let o = parse_options(&s(&["--profile", "nested-wayland", "--start-compositor", "m9_window"])).unwrap();
+        assert_eq!(o.profile, Some(Profile::NestedWayland));
+        assert!(o.start_compositor && !o.allow_physical_desktop);
+        assert_eq!(o.only, vec!["m9_window"]);
+        assert!(parse_options(&s(&["--profile", "no-display", "--evidence", "d", "c"])).is_err());
+        assert!(parse_options(&s(&["--profile", "native-windows", "--evidence", "d"])).is_err());
+        assert!(parse_options(&s(&["--profile", "native-windows", "--evidence", "d", "c"])).is_ok());
+    }
+
+    #[test]
+    fn nested_profile_is_absent_without_consent() {
+        let opts = Options::default();
+        if on_path("cosmic-comp").is_some() {
+            match probe(Profile::NestedWayland, &opts) {
+                Availability::Absent(why) => assert!(why.contains("--start-compositor")),
+                other => panic!("{other:?}"),
+            }
+        }
+        assert!(matches!(probe(Profile::AudioLoopback, &opts), Availability::Absent(_)));
+        assert!(matches!(probe(Profile::UnitMock, &opts), Availability::Available(_)));
+        if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+            assert!(matches!(probe(Profile::PhysicalDesktop, &opts), Availability::Absent(_)));
+        }
+    }
+
+    fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
+        let p = dir.join(name);
+        std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        p
+    }
+
+    #[test]
+    fn owned_compositor_starts_in_its_directory_and_is_cleaned_up() {
+        let dir = scratch("compositor");
+        let bin = scratch("compositor-bin");
+        // A stand-in: creates its socket name in the runtime directory it was
+        // given, and leaves a child behind in its process group.
+        let fake = script(&bin, "fake-comp", ": > \"$XDG_RUNTIME_DIR/wayland-7\"\nsleep 30 &\nexec sleep 30");
+        let comp = start_compositor(&fake, &dir, Duration::from_secs(10)).unwrap();
+        assert_eq!(comp.display, "wayland-7");
+        assert!(comp.runtime.starts_with(&dir));
+        assert_eq!(std::fs::metadata(&comp.runtime).unwrap().permissions().mode() & 0o777, 0o700);
+        let pgid = comp.pgid;
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while conformance::group_members(pgid).len() < 2 && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(conformance::group_members(pgid).len(), 2, "the stand-in and its child");
+        drop(comp);
+        assert!(conformance::group_members(pgid).is_empty(), "no process outlives the compositor");
+
+        let early = script(&bin, "early-exit", "exit 3");
+        let e = start_compositor(&early, &dir, Duration::from_secs(10)).err().unwrap();
+        assert!(e.contains("exited before creating a socket"), "{e}");
+        let silent = script(&bin, "silent", "exec sleep 30");
+        let e = start_compositor(&silent, &dir, Duration::from_secs(1)).err().unwrap();
+        assert!(e.contains("created no Wayland socket"), "{e}");
+        std::fs::remove_dir_all(dir).unwrap();
+        std::fs::remove_dir_all(bin).unwrap();
+    }
+
+    #[test]
+    fn absolute_values_are_found() {
+        assert!(absolute_values(b"m9 window: pass\nmatches: yes\n").is_empty());
+        assert_eq!(absolute_values(b"hwnd=0x00000000000a01b2 x\n"), vec!["0x00000000000a01b2"]);
+        assert!(absolute_values(b"code 0x1234\n").is_empty(), "short constants are fine");
+    }
+
+    #[test]
+    fn build_captures_are_parsed() {
+        let text = "\nMicrosoft Windows [Version 10.0.26300.9457]\n\nHKEY_LOCAL_MACHINE\\x\n    CurrentBuild    REG_SZ    26300\n\n    UBR    REG_DWORD    0x24f1\n";
+        assert_eq!(
+            parse_build_capture(text).unwrap(),
+            ("10.0.26300.9457".to_string(), "26300".to_string(), "9457".to_string())
+        );
+        assert!(parse_build_capture("no version").is_err());
+    }
+
+    /// A self-contained evidence directory under `root`.
+    fn evidence(root: &Path, exit: &str, stdout: &str, build: &str) -> String {
+        let dir = root.join("ev");
+        std::fs::create_dir_all(&dir).unwrap();
+        let files = [
+            (
+                "winver.txt",
+                format!(
+                    "Microsoft Windows [Version 10.0.{build}.9457]\n    CurrentBuild    REG_SZ    {build}\n    UBR    REG_DWORD    0x24f1\n"
+                ),
+            ),
+            ("run.cmd", "@echo off\n".to_string()),
+            ("out.txt", stdout.to_string()),
+            ("err.txt", String::new()),
+            ("exit.txt", format!("exit={exit} \n")),
+        ];
+        let mut sums = String::new();
+        for (name, body) in &files {
+            std::fs::write(dir.join(name), body).unwrap();
+            sums.push_str(&format!("{}  {name}\n", corpus::sha256(&dir.join(name)).unwrap()));
+        }
+        sums.push_str(&format!("{}  t.exe\n", "ab".repeat(32)));
+        std::fs::write(dir.join("SHA256SUMS"), sums).unwrap();
+        std::fs::write(
+            dir.join("observation.txt"),
+            format!(
+                "schema = {OBSERVATION_SCHEMA}\ncase = t\nhost = test VM\nrecorded = 2026-11-09\n\
+                 os-version = 10.0.26300.9457\nos-build = 26300\nos-ubr = 9457\nproduct = Windows\n\
+                 build-capture = winver.txt\nsource = tests/guest-progs/t.c\nsource-revision = 0123abc\n\
+                 source-revision-basis = test\nexe = t.exe\nexe-sha256 = {}\nrunner = run.cmd\n\
+                 stdout = out.txt\nstderr = err.txt\nexit = exit.txt\nnot-retained = t.exe\n\
+                 assert = WM_NCCREATE precedes WM_CREATE\n",
+                "ab".repeat(32)
+            ),
+        )
+        .unwrap();
+        "ev".into()
+    }
+
+    #[test]
+    fn native_replay_passes_fails_and_rejects_inconsistent_evidence() {
+        let host = HostMeta {
+            profiles: vec![Profile::NativeWindows],
+            release: vec![Profile::NativeWindows],
+            windows_evidence: None,
+        };
+        let c = case("t", false, host);
+
+        let root = scratch("replay-pass");
+        let dir = evidence(&root, "0", "t: pass\n", "26300");
+        let o = replay_native(&root, &c, &dir, true);
+        assert_eq!((o.status, o.execution), (Status::Pass, Execution::Recorded), "{:?}", o.details);
+        // Deterministic replay: the same evidence renders the same bytes.
+        let avail = Availability::Available("recorded".into());
+        let first = render_results(Profile::NativeWindows, &avail, &[o]);
+        let again = render_results(Profile::NativeWindows, &avail, &[replay_native(&root, &c, &dir, true)]);
+        assert_eq!(first, again);
+        assert!(first.contains("\"os_build\": \"26300\"") && first.contains("\"source_revision\": \"0123abc\""));
+
+        let root = scratch("replay-fail");
+        let dir = evidence(&root, "1", "t: FAIL\n", "26300");
+        assert_eq!(replay_native(&root, &c, &dir, true).status, Status::Fail);
+
+        // The build capture contradicts the observation.
+        let root = scratch("replay-build");
+        let dir = evidence(&root, "0", "t: pass\n", "19045");
+        assert_eq!(replay_native(&root, &c, &dir, true).status, Status::Error);
+
+        // A file changed after hashing.
+        let root = scratch("replay-hash");
+        let dir = evidence(&root, "0", "t: pass\n", "26300");
+        std::fs::write(root.join("ev/out.txt"), "t: pass, edited\n").unwrap();
+        let o = replay_native(&root, &c, &dir, true);
+        assert_eq!(o.status, Status::Error);
+        assert!(o.details[0].contains("sha256"), "{:?}", o.details);
+
+        // Evidence for another case.
+        let other = case("u", false, HostMeta::default());
+        assert_eq!(replay_native(&root, &other, &dir, true).status, Status::Error);
+        for d in ["replay-pass", "replay-fail", "replay-build", "replay-hash"] {
+            let _ = std::fs::remove_dir_all(
+                std::env::temp_dir().join(format!("minwine-m9check-{d}-{}", std::process::id())),
+            );
+        }
+    }
+
+    #[test]
+    fn task04_windows_evidence_replays_as_a_recorded_pass() {
+        let root = util::root();
+        let cases = oracle::load_cases(&root, &["m9_window".to_string()]).unwrap();
+        let c = &cases[0];
+        let dir = c.host.windows_evidence.clone().unwrap();
+        let o = replay_native(&root, c, &dir, c.host.release.contains(&Profile::NativeWindows));
+        assert_eq!(o.status, Status::Pass, "{:?}", o.details);
+        assert_eq!(o.execution, Execution::Recorded);
+        assert!(o.release_required);
+        let text = render_results(Profile::NativeWindows, &probe(Profile::NativeWindows, &Options::default()), &[o]);
+        assert!(text.contains("\"os_version\": \"10.0.26300.9457\""));
+        assert!(text.contains("\"verdict\": \"pass\""));
+    }
+
+    #[test]
+    fn selection_takes_declared_m9_cases_and_checks_named_ones() {
+        let nested = HostMeta { profiles: vec![Profile::NestedWayland], release: Vec::new(), windows_evidence: None };
+        let mut old = case("old", true, HostMeta::default());
+        old.since = 8;
+        let all = vec![case("w", false, nested), case("n", false, HostMeta::default()), old];
+        let names = |v: Vec<&Case>| v.iter().map(|c| c.name.clone()).collect::<Vec<_>>();
+        assert_eq!(names(select(&all, Profile::NestedWayland, &[]).unwrap()), ["w"]);
+        assert_eq!(names(select(&all, Profile::NoDisplay, &[]).unwrap()), ["n"], "M8 cases stay with conformance");
+        assert_eq!(names(select(&all, Profile::NoDisplay, &["old".into()]).unwrap()), ["old"]);
+        assert!(select(&all, Profile::NoDisplay, &["w".into()]).is_err(), "w does not declare no-display");
+        assert!(select(&all, Profile::NoDisplay, &["missing".into()]).is_err());
+    }
+}

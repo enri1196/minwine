@@ -223,6 +223,8 @@ cargo run -p cli -- inspect <image>
 cargo run -p cli -- doctor [--json] [--probe-display] [--probe-audio]   # host capability report (D226)
 cargo xtask fetch-tools                # download and hash-verify the pinned CMake, SDL3 and FAudio (docs/dependencies.md)
 cargo xtask m9-host-check [--probe-display] [--probe-audio]   # doctor JSON into target/m9/task-02/
+cargo xtask m9-check --profile <name> [case...]   # one M9 host profile; results.json/environment.json in target/m9/task-05/check/ (D241)
+cargo xtask targets [--check]          # validate/list tests/targets/manifest.txt (plan §5.2)
 cargo xtask check-platform-deps        # platform reaches no runtime, NT or guest crate
 cargo xtask check-lints                # only sys may omit the forbid(unsafe_code) lint
 cargo xtask check-nt-layer-deps        # nt-layer's dependency closure must not reach loader, pe or goblin
