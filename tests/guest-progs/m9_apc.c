@@ -15,9 +15,12 @@
 //   the same call.
 // - outcomes: alertable SleepEx, WaitForSingleObjectEx,
 //   WaitForMultipleObjectsEx and SignalObjectAndWait return
-//   WAIT_IO_COMPLETION; a signaled object wins over a pending APC (D243,
-//   the NT kernel's order; not stated by Microsoft's documentation, so this
-//   line is what the native Windows run must confirm).
+//   WAIT_IO_COMPLETION; a pending APC wins over a signaled object, which
+//   the wait does not consume (D247). The native Windows run of 2026-11-10
+//   (build 10.0.26300.9457, docs/m9-evidence/task07-windows/) ran the APC
+//   first with a set manual-reset event; the auto-reset event, the
+//   semaphore, wait-any and SignalObjectAndWait lines check the same rule
+//   where Windows has not been observed yet.
 // - thread-start: an APC queued to a suspended thread runs before its
 //   start routine.
 // - errors: THREAD_SET_CONTEXT is needed (ERROR_ACCESS_DENIED), a bad
@@ -33,7 +36,9 @@
 //   Microsoft is silent: the native Windows run must confirm it); with both
 //   pending the alert is reported first and the APC runs at the next call.
 //   NtAlertThread ends another thread's alertable NtWaitForSingleObject
-//   with STATUS_ALERTED, needs THREAD_ALERT and rejects a bad handle.
+//   with STATUS_ALERTED, needs THREAD_ALERT and rejects a bad handle. A
+//   failed alert check prints the status returned, the APC count and the
+//   last APC's data, in decimal, so a run shows whether the APC ran.
 // - exit-race: 1,000 times, a thread waits alertably once and exits while
 //   the main thread queues up to 64 APCs to it, stopping at the first one
 //   refused. The first one wakes it, or runs at its start; APCs run only on
@@ -91,6 +96,33 @@ static void CALLBACK record(ULONG_PTR data) {
     seen_tid = GetCurrentThreadId();
     seen_data = data;
     InterlockedIncrement(&runs);
+}
+
+// Failed checks with diagnostics, one FAIL line each, counted as fail()
+// counts it: the value returned (decimal) and the APC count; for the alert
+// checks also the last APC's data.
+static void fail_ret(const char *what, long long ret) {
+    out("FAIL ");
+    out(what);
+    out(" ret=");
+    dec(ret);
+    out(" runs=");
+    dec(runs);
+    out("\n");
+    failures++;
+}
+
+static void fail_status(const char *what, long long status) {
+    out("FAIL ");
+    out(what);
+    out(" status=");
+    dec(status);
+    out(" runs=");
+    dec(runs);
+    out(" seen_data=");
+    dec((long long)seen_data);
+    out("\n");
+    failures++;
 }
 
 static DWORD WINAPI alertable_waiter(LPVOID p) {
@@ -202,36 +234,68 @@ static void ordering(void) {
 
 static void outcomes(void) {
     int bad = 0;
+    DWORD r;
     HANDLE e = CreateEventA(0, TRUE, FALSE, 0);
     HANDLE s = CreateEventA(0, TRUE, FALSE, 0);
     runs = 0;
     QueueUserAPC(record, GetCurrentThread(), 1);
-    if (WaitForSingleObjectEx(e, INFINITE, TRUE) != WAIT_IO_COMPLETION)
-        bad++, fail("outcomes single", 0);
+    if ((r = WaitForSingleObjectEx(e, INFINITE, TRUE)) != WAIT_IO_COMPLETION)
+        bad++, fail_ret("outcomes single", r);
     QueueUserAPC(record, GetCurrentThread(), 2);
     HANDLE both[2] = {e, never};
-    if (WaitForMultipleObjectsEx(2, both, FALSE, INFINITE, TRUE) != WAIT_IO_COMPLETION)
-        bad++, fail("outcomes multiple", 0);
+    if ((r = WaitForMultipleObjectsEx(2, both, FALSE, INFINITE, TRUE)) != WAIT_IO_COMPLETION)
+        bad++, fail_ret("outcomes multiple", r);
     QueueUserAPC(record, GetCurrentThread(), 3);
-    if (WaitForMultipleObjectsEx(2, both, TRUE, INFINITE, TRUE) != WAIT_IO_COMPLETION)
-        bad++, fail("outcomes all", 0);
+    if ((r = WaitForMultipleObjectsEx(2, both, TRUE, INFINITE, TRUE)) != WAIT_IO_COMPLETION)
+        bad++, fail_ret("outcomes all", r);
     QueueUserAPC(record, GetCurrentThread(), 4);
-    if (SignalObjectAndWait(s, e, INFINITE, TRUE) != WAIT_IO_COMPLETION)
-        bad++, fail("outcomes signal-and-wait", 0);
-    if (WaitForSingleObject(s, 0) != WAIT_OBJECT_0)
-        bad++, fail("outcomes signalled", 0);
+    if ((r = SignalObjectAndWait(s, e, INFINITE, TRUE)) != WAIT_IO_COMPLETION)
+        bad++, fail_ret("outcomes signal-and-wait", r);
+    if ((r = WaitForSingleObject(s, 0)) != WAIT_OBJECT_0)
+        bad++, fail_ret("outcomes signalled", r);
     QueueUserAPC(record, GetCurrentThread(), 5);
-    if (SleepEx(INFINITE, TRUE) != WAIT_IO_COMPLETION)
-        bad++, fail("outcomes sleep", 0);
+    if ((r = SleepEx(INFINITE, TRUE)) != WAIT_IO_COMPLETION)
+        bad++, fail_ret("outcomes sleep", r);
     if (runs != 5)
-        bad++, fail("outcomes runs", runs);
-    // A signaled object first (D243): the APC waits for the next call.
+        bad++, fail_ret("outcomes runs", runs);
+    // A pending APC first (D247, as the native Windows run of 2026-11-10
+    // showed): the alertable wait runs it and returns WAIT_IO_COMPLETION,
+    // and the set event is not consumed, so the next wait takes it.
     SetEvent(e);
     QueueUserAPC(record, GetCurrentThread(), 6);
-    if (WaitForSingleObjectEx(e, INFINITE, TRUE) != WAIT_OBJECT_0 || runs != 5)
-        bad++, fail("outcomes object first", runs);
-    if (WaitForSingleObjectEx(never, 0, TRUE) != WAIT_IO_COMPLETION || runs != 6)
-        bad++, fail("outcomes then the APC", runs);
+    if ((r = WaitForSingleObjectEx(e, INFINITE, TRUE)) != WAIT_IO_COMPLETION || runs != 6)
+        bad++, fail_ret("outcomes apc first", r);
+    if ((r = WaitForSingleObjectEx(e, 0, FALSE)) != WAIT_OBJECT_0 || runs != 6)
+        bad++, fail_ret("outcomes event kept", r);
+    // The same rule where Windows has not been observed yet (D247's
+    // choices): an auto-reset event and a semaphore are not consumed, for
+    // wait-any too, and SignalObjectAndWait keeps its signal.
+    HANDLE a = CreateEventA(0, FALSE, TRUE, 0);
+    HANDLE sem = CreateSemaphoreA(0, 1, 1, 0);
+    QueueUserAPC(record, GetCurrentThread(), 7);
+    if ((r = WaitForSingleObjectEx(a, INFINITE, TRUE)) != WAIT_IO_COMPLETION || runs != 7)
+        bad++, fail_ret("outcomes auto-reset apc first", r);
+    if ((r = WaitForSingleObject(a, 0)) != WAIT_OBJECT_0)
+        bad++, fail_ret("outcomes auto-reset kept", r);
+    HANDLE ready[2] = {never, sem};
+    QueueUserAPC(record, GetCurrentThread(), 8);
+    if ((r = WaitForMultipleObjectsEx(2, ready, FALSE, INFINITE, TRUE)) != WAIT_IO_COMPLETION || runs != 8)
+        bad++, fail_ret("outcomes semaphore apc first", r);
+    if ((r = WaitForSingleObject(sem, 0)) != WAIT_OBJECT_0)
+        bad++, fail_ret("outcomes semaphore kept", r);
+    ResetEvent(s);
+    SetEvent(a);
+    QueueUserAPC(record, GetCurrentThread(), 9);
+    if ((r = SignalObjectAndWait(s, a, INFINITE, TRUE)) != WAIT_IO_COMPLETION || runs != 9)
+        bad++, fail_ret("outcomes signal-and-wait apc first", r);
+    if ((r = WaitForSingleObject(s, 0)) != WAIT_OBJECT_0)
+        bad++, fail_ret("outcomes signal-and-wait signal kept", r);
+    if ((r = WaitForSingleObject(a, 0)) != WAIT_OBJECT_0)
+        bad++, fail_ret("outcomes signal-and-wait object kept", r);
+    if ((r = WaitForSingleObjectEx(never, 0, TRUE)) != WAIT_TIMEOUT || runs != 9)
+        bad++, fail_ret("outcomes nothing left", r);
+    CloseHandle(a);
+    CloseHandle(sem);
     CloseHandle(e);
     CloseHandle(s);
     report("outcomes", bad);
@@ -502,43 +566,43 @@ static void alert(void) {
     }
     LONG s = test();
     if (s != 0)
-        bad++, fail("alert nothing pending", s);
+        bad++, fail_status("alert nothing pending", s);
     if ((s = alert_thread(GetCurrentThread())) != 0)
-        bad++, fail("alert self", s);
+        bad++, fail_status("alert self", s);
     if ((s = test()) != 0x101)
-        bad++, fail("alert test", s);
+        bad++, fail_status("alert test", s);
     if ((s = test()) != 0)
-        bad++, fail("alert consumed", s);
+        bad++, fail_status("alert consumed", s);
     runs = 0;
     QueueUserAPC(record, GetCurrentThread(), 9);
     if ((s = test()) != 0xC0 || runs != 1 || seen_data != 9 || seen_tid != GetCurrentThreadId())
-        bad++, fail("alert apcs", s);
+        bad++, fail_status("alert apcs", s);
     // Both pending: the alert first, the APC at the next call.
     QueueUserAPC(record, GetCurrentThread(), 10);
     alert_thread(GetCurrentThread());
     if ((s = test()) != 0x101 || runs != 1)
-        bad++, fail("alert both", s);
+        bad++, fail_status("alert both", s);
     if ((s = test()) != 0xC0 || runs != 2 || seen_data != 10)
-        bad++, fail("alert then the apc", s);
+        bad++, fail_status("alert then the apc", s);
     // Another thread's alertable wait.
     DWORD tid = 0;
     HANDLE t = CreateThread(0, 0, nt_alertable_waiter, 0, 0, &tid);
     Sleep(20);
     if ((s = alert_thread(t)) != 0)
-        bad++, fail("alert other", s);
+        bad++, fail_status("alert other", s);
     DWORD code = 0;
     WaitForSingleObject(t, LIMIT);
     GetExitCodeThread(t, &code);
     if (code != 0x101)
-        bad++, fail("alert other wait", code);
+        bad++, fail_status("alert other wait", code);
     // THREAD_ALERT is needed; a bad handle fails.
     HANDLE weak = OpenThread(SYNCHRONIZE | THREAD_QUERY_INFORMATION | THREAD_SET_CONTEXT, FALSE, GetCurrentThreadId());
     if ((s = alert_thread(weak)) != (LONG)0xC0000022)
-        bad++, fail("alert access", s);
+        bad++, fail_status("alert access", s);
     if ((s = alert_thread((HANDLE)(ULONG_PTR)0x7770)) != (LONG)0xC0000008)
-        bad++, fail("alert bad handle", s);
+        bad++, fail_status("alert bad handle", s);
     if ((s = test()) != 0)
-        bad++, fail("alert none left", s);
+        bad++, fail_status("alert none left", s);
     CloseHandle(weak);
     CloseHandle(t);
     report("alert", bad);
