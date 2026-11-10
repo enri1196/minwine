@@ -27,6 +27,13 @@
 //   and an access violation) leaves the wait to return normally.
 // - registers: RBX, RBP, RSI, RDI, R12-R15 and XMM6-15 survive an
 //   alertable SleepEx that ran an APC which uses every volatile register.
+// - alert (D246): ntdll's NtAlertThread and NtTestAlert. NtTestAlert
+//   returns STATUS_SUCCESS with nothing pending, STATUS_ALERTED once for an
+//   alert, and STATUS_USER_APC after running the queued APCs (a choice where
+//   Microsoft is silent: the native Windows run must confirm it); with both
+//   pending the alert is reported first and the APC runs at the next call.
+//   NtAlertThread ends another thread's alertable NtWaitForSingleObject
+//   with STATUS_ALERTED, needs THREAD_ALERT and rejects a bad handle.
 // - exit-race: 1,000 times, a thread waits alertably once and exits while
 //   the main thread queues up to 64 APCs to it, stopping at the first one
 //   refused. The first one wakes it, or runs at its start; APCs run only on
@@ -468,6 +475,75 @@ static void exit_race(void) {
     report("exit-race", bad);
 }
 
+// ---- alert (D246) ----
+
+typedef LONG(NTAPI *test_alert_fn)(void);
+typedef LONG(NTAPI *alert_thread_fn)(HANDLE);
+typedef LONG(NTAPI *nt_wait_fn)(HANDLE, BOOLEAN, LARGE_INTEGER *);
+
+static nt_wait_fn nt_wait;
+
+static DWORD WINAPI nt_alertable_waiter(LPVOID p) {
+    (void)p;
+    LARGE_INTEGER t;
+    t.QuadPart = -(LONGLONG)LIMIT * 10000;
+    return (DWORD)nt_wait(never, TRUE, &t);
+}
+
+static void alert(void) {
+    int bad = 0;
+    HMODULE nt = GetModuleHandleA("ntdll.dll");
+    test_alert_fn test = (test_alert_fn)GetProcAddress(nt, "NtTestAlert");
+    alert_thread_fn alert_thread = (alert_thread_fn)GetProcAddress(nt, "NtAlertThread");
+    nt_wait = (nt_wait_fn)GetProcAddress(nt, "NtWaitForSingleObject");
+    if (!test || !alert_thread || !nt_wait) {
+        fail("alert exports", 0);
+        return;
+    }
+    LONG s = test();
+    if (s != 0)
+        bad++, fail("alert nothing pending", s);
+    if ((s = alert_thread(GetCurrentThread())) != 0)
+        bad++, fail("alert self", s);
+    if ((s = test()) != 0x101)
+        bad++, fail("alert test", s);
+    if ((s = test()) != 0)
+        bad++, fail("alert consumed", s);
+    runs = 0;
+    QueueUserAPC(record, GetCurrentThread(), 9);
+    if ((s = test()) != 0xC0 || runs != 1 || seen_data != 9 || seen_tid != GetCurrentThreadId())
+        bad++, fail("alert apcs", s);
+    // Both pending: the alert first, the APC at the next call.
+    QueueUserAPC(record, GetCurrentThread(), 10);
+    alert_thread(GetCurrentThread());
+    if ((s = test()) != 0x101 || runs != 1)
+        bad++, fail("alert both", s);
+    if ((s = test()) != 0xC0 || runs != 2 || seen_data != 10)
+        bad++, fail("alert then the apc", s);
+    // Another thread's alertable wait.
+    DWORD tid = 0;
+    HANDLE t = CreateThread(0, 0, nt_alertable_waiter, 0, 0, &tid);
+    Sleep(20);
+    if ((s = alert_thread(t)) != 0)
+        bad++, fail("alert other", s);
+    DWORD code = 0;
+    WaitForSingleObject(t, LIMIT);
+    GetExitCodeThread(t, &code);
+    if (code != 0x101)
+        bad++, fail("alert other wait", code);
+    // THREAD_ALERT is needed; a bad handle fails.
+    HANDLE weak = OpenThread(SYNCHRONIZE | THREAD_QUERY_INFORMATION | THREAD_SET_CONTEXT, FALSE, GetCurrentThreadId());
+    if ((s = alert_thread(weak)) != (LONG)0xC0000022)
+        bad++, fail("alert access", s);
+    if ((s = alert_thread((HANDLE)(ULONG_PTR)0x7770)) != (LONG)0xC0000008)
+        bad++, fail("alert bad handle", s);
+    if ((s = test()) != 0)
+        bad++, fail("alert none left", s);
+    CloseHandle(weak);
+    CloseHandle(t);
+    report("alert", bad);
+}
+
 // ---- unhandled ----
 
 static void CALLBACK unhandled(ULONG_PTR p) {
@@ -493,6 +569,7 @@ void entry(void) {
     errors();
     exception();
     registers();
+    alert();
     exit_race();
     out(failures ? "m9 apc: fail\n" : "m9 apc: pass\n");
     ExitProcess(failures);
