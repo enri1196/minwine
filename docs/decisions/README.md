@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-241 entries: 230 active, 11 superseded.
+242 entries: 231 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -266,5 +266,6 @@ is in `claude.md`, section "Decisions".
 | D239 | Remove the `/dev/ntsync` device; the sync engine keeps ntsync's interface (M9) | active | M9 | — | — | [D239-remove-the-devntsync-device-the-sync-engine-keeps-ntsyncs-interface-m9.md](D239-remove-the-devntsync-device-the-sync-engine-keeps-ntsyncs-interface-m9.md) |
 | D240 | Hold WM_QUIT behind pending messages (M9 Task 04) | active | M9 | — | — | [D240-hold-wm-quit-behind-pending-messages-m9-task-04.md](D240-hold-wm-quit-behind-pending-messages-m9-task-04.md) |
 | D241 | M9 host profiles, result schema and native evidence replay (M9 Task 05) | active | M9 | — | — | [D241-m9-host-profiles-result-schema-and-native-evidence-replay-m9-task-05.md](D241-m9-host-profiles-result-schema-and-native-evidence-replay-m9-task-05.md) |
+| D242 | M9 win32-tier target set: Notepad++, SumatraPDF, Chocolate Doom and OpenTTD (M9 Task 05) | active | M9 | — | — | [D242-m9-target-set-notepad-plus-plus-sumatrapdf-chocolate-doom-and-openttd-m9-task-05.md](D242-m9-target-set-notepad-plus-plus-sumatrapdf-chocolate-doom-and-openttd-m9-task-05.md) |
 
 <!-- index:end -->

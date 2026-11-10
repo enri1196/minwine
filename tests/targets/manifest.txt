@@ -1,7 +1,8 @@
 # minwine target set (plan §5.2, D99). Format and checks: xtask/src/targets.rs;
 # `cargo xtask targets --check`. Research notes: docs/m9-target-runs.md.
 #
-# M9 Task 05, 2026-11-10: win32-tier CANDIDATES only. Nothing here is selected.
+# M9 Task 05: the user selected Notepad++, SumatraPDF, Chocolate Doom and OpenTTD (D242);
+# the other entries stay candidates.
 # The user selects two or more; the selection and its exact scripts are then
 # recorded in a D entry and the chosen entries become `status = selected`.
 #
@@ -49,7 +50,8 @@ notes = standard dialog/tree-view/edit controls (needs comctl32, untracked in M9
 name = Notepad++ (portable)
 version = 8.9.9
 tier = win32
-status = candidate
+status = selected
+decision = D242
 availability = free
 licence = GPL-3.0-or-later
 source = https://github.com/notepad-plus-plus/notepad-plus-plus/releases/download/v8.9.9/npp.8.9.9.portable.x64.zip
@@ -66,7 +68,8 @@ notes = Scintilla editor component; wide import set (wininet, wintrust, dwmapi, 
 name = SumatraPDF (portable)
 version = 3.6.1
 tier = win32
-status = candidate
+status = selected
+decision = D242
 availability = free
 licence = GPL-3.0 (third-party parts under their own licences, per upstream)
 source = https://www.sumatrapdfreader.org/dl/rel/3.6.1/SumatraPDF-3.6.1-64.zip
@@ -100,7 +103,8 @@ notes = SDL2 2D game; SDL's Windows renderer defaults to Direct3D, so a non-3D r
 name = Chocolate Doom with the Freedoom IWAD
 version = 3.1.1 (Freedoom 0.13.0)
 tier = win32
-status = candidate
+status = selected
+decision = D242
 availability = free
 licence = GPL-2.0-or-later (Chocolate Doom); BSD-3-Clause (Freedoom)
 source = https://github.com/chocolate-doom/chocolate-doom/releases/download/chocolate-doom-3.1.1/chocolate-doom-3.1.1-win64.zip and https://github.com/freedoom/freedoom/releases/download/v0.13.0/freedoom-0.13.0.zip (sha256 3f9b264f3e3ce503b4fb7f6bdcb1f419d93c7b546f4df3e874dd878db9688f59, matches the release's CHECKSUM file)
@@ -117,7 +121,8 @@ notes = deterministic demo playback is the plan's preferred kind; whether Freedo
 name = OpenTTD
 version = 15.3
 tier = win32
-status = candidate
+status = selected
+decision = D242
 availability = free
 licence = GPL-2.0-only
 source = https://cdn.openttd.org/openttd-releases/15.3/openttd-15.3-windows-win64.zip

@@ -616,7 +616,7 @@ Final validation (all commands run from /home/enrico/Projects/minwine):
 
 Mapped-window evidence: `window-final.log` SHA-256 `6693368fc1f8e0414afa0576eeefd689daaec986745e00ce30b1e827306a0683`; COSMIC screenshot `window-final.png` SHA-256 `f8c04bfc7b7a8aea4309309c764d22f87a9a74987581df1df9190576832f3a34`. `task04.json` retains exact producing environment, command, exits and numbered protocol excerpts.
 
-### Task 05 [PROGRESS] — Build M9 evidence profiles and choose the first real target set
+### Task 05 [DONE] — Build M9 evidence profiles and choose the first real target set
 
 **Decision (D238):** the nested compositor for test profiles is cosmic-comp, to be verified on a spare VT or session before first use.
 
@@ -654,7 +654,7 @@ process-leak cleanup and deterministic replay; run Task 04 through the harness.
 
 - [x] M9 profiles and evidence artifacts are reproducible and machine readable.
 - [x] Missing real-display/device/Windows evidence cannot be mislabeled as passing.
-- [ ] At least two real GUI target programs and their intended end states are user-selected.
+- [x] At least two real GUI target programs and their intended end states are user-selected (D242: Notepad++, SumatraPDF, Chocolate Doom, OpenTTD).
 
 Execution record
 Owner / agent / session: Claude Code agent session, 2026-11-10.
@@ -667,7 +667,7 @@ Commands, exit codes and log paths: `timeout 900 cargo test -p xtask` 0 (89 test
 Windows / compositor / hardware evidence and exact versions: no new native run. The Task 04 WinBoat run (10.0.26300.9457) is replayed through the new schema; its source revision 092e4f6 is inferred (stated in `observation.txt`). cosmic-comp was not started: its nested mode is unverified (D238). Host Linux 7.3.1-1-cachyos, COSMIC Wayland session.
 Benchmark baseline and result, if applicable: none.
 Remaining limitations / external blockers / follow-up owners: completion item 3 is blocked on the user's selection of two or more programs from `docs/m9-target-runs.md`; the selection and scripts then go into a D entry and the chosen manifest entries become `selected`. The first `--start-compositor` run must happen from a spare VT or session (D238). audio-loopback has no owned sink until Task 31. Target execution (`targets run`) is Task 45's.
-Finished UTC and final revision or working-tree diff hash: session paused 2026-11-10 at the stop point; task stays [PROGRESS]. Revision: the commit that adds this record on master.
+Selection: D242 (user, 2026-11-10) selects Notepad++, SumatraPDF, Chocolate Doom and OpenTTD; their manifest entries are `selected`. Remaining work for these targets belongs to Task 45 (runner) and the Proton comparison (plan §5.2). Finished UTC and final revision: the commit that adds this record on master.
 
 ### Task 06 [TODO] — Extend the existing userspace engine and define unified NT waits
 
