@@ -4,6 +4,9 @@
 # goldens. The native Windows run is deferred (D244); it is not claimed.
 exe = m9_apc.exe
 args = --unhandled
+# cmd records it as %ERRORLEVEL% -532528640 on Windows; minwine's exit status
+# holds its low byte, 0.
+expect-exit = 0xE0424200
 since = M9
 oracle = no
 timeout-seconds = 30

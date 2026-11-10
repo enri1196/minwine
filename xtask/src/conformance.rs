@@ -285,11 +285,13 @@ pub(crate) fn check(case: &Case, out: &Run) -> Result<Vec<String>> {
     }
     if !case.oracle {
         // Self-checking (D49): it reports its own failures and exits 0 when
-        // there are none.
-        return Ok(if out.exit == "0" {
+        // there are none, or with its `expect-exit` code, whose low byte is
+        // what a Unix exit status holds.
+        let want = (case.expected_exit() & 0xFF).to_string();
+        return Ok(if out.exit == want {
             Vec::new()
         } else {
-            vec![format!("exit {} (expected 0), stdout: {}", out.exit, show(&out.stdout))]
+            vec![format!("exit {} (expected {want}), stdout: {}", out.exit, show(&out.stdout))]
         });
     }
     let expected = case.dir.join("expected");
@@ -480,6 +482,7 @@ mod tests {
             inputs: Vec::new(),
             timeout: CASE_TIMEOUT,
             host: crate::oracle::HostMeta::default(),
+            expect_exit: None,
         }
     }
 
@@ -569,6 +572,13 @@ mod tests {
         let c = case("s", PathBuf::new(), Source::GuestProgs, "s.exe", 7, false);
         assert!(check(&c, &run_of("0", b"", &[])).unwrap().is_empty());
         assert_eq!(check(&c, &run_of("1", b"x", &[])).unwrap().len(), 1);
+        // With expect-exit, the low byte a Unix exit status holds.
+        let three =
+            Case { expect_exit: Some(0x0103), ..case("s", PathBuf::new(), Source::GuestProgs, "s.exe", 9, false) };
+        assert!(check(&three, &run_of("3", b"", &[])).unwrap().is_empty());
+        assert_eq!(check(&three, &run_of("0", b"", &[])).unwrap().len(), 1);
+        let unhandled = Case { expect_exit: Some(0xE042_4200), ..three };
+        assert!(check(&unhandled, &run_of("0", b"", &[])).unwrap().is_empty());
     }
 
     #[test]

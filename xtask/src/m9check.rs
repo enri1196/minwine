@@ -723,9 +723,9 @@ fn replay_inner(root: &Path, case: &Case, dir: &str) -> Result<Replayed> {
     let (stdout, stderr) = (read("stdout")?, read("stderr")?);
     let exit_text = String::from_utf8_lossy(&read("exit")?).trim().to_string();
     let exit = exit_text.strip_prefix("exit=").unwrap_or(&exit_text).trim().to_string();
-    if exit.parse::<i64>().is_err() {
+    let Ok(code) = exit.parse::<i64>() else {
         return Err(format!("exit file holds {exit_text:?}, not exit=<code>"));
-    }
+    };
     let mut details = Vec::new();
     if case.oracle {
         // Native outputs against the Wine goldens: a difference is a
@@ -744,8 +744,12 @@ fn replay_inner(root: &Path, case: &Case, dir: &str) -> Result<Replayed> {
             }
         }
         details.push("work/ effects are not part of a recorded run".into());
-    } else if exit != "0" {
-        details.push(format!("exit {exit} (a self-checking case must exit 0)"));
+    } else if code != oracle::signed_exit(case.expected_exit()) {
+        // `cmd` records %ERRORLEVEL% as a signed 32-bit decimal.
+        details.push(match case.expect_exit {
+            None => format!("exit {exit} (a self-checking case must exit 0)"),
+            Some(want) => format!("exit {exit} (expect-exit is {want:#X}, recorded as {})", oracle::signed_exit(want)),
+        });
     }
     let absolute = absolute_values(&stdout);
     if !absolute.is_empty() {
@@ -1172,6 +1176,7 @@ mod tests {
             inputs: Vec::new(),
             timeout: conformance::CASE_TIMEOUT,
             host,
+            expect_exit: None,
         }
     }
 
@@ -1401,6 +1406,46 @@ mod tests {
         let other = case("u", false, HostMeta::default());
         assert_eq!(replay_native(&root, &other, &dir, true).status, Status::Error);
         for d in ["replay-pass", "replay-fail", "replay-build", "replay-hash"] {
+            let _ = std::fs::remove_dir_all(
+                std::env::temp_dir().join(format!("minwine-m9check-{d}-{}", std::process::id())),
+            );
+        }
+    }
+
+    #[test]
+    fn native_replay_accepts_the_expected_exit_code() {
+        let host = HostMeta {
+            profiles: vec![Profile::NativeWindows],
+            release: vec![Profile::NativeWindows],
+            windows_evidence: None,
+        };
+        let plain = case("t", false, host.clone());
+        let expecting = Case { expect_exit: Some(0xE042_4200), ..case("t", false, host.clone()) };
+        let zero = Case { expect_exit: Some(0), ..case("t", false, host) };
+        let unhandled = "t unhandled: raising\n";
+
+        // cmd records 0xE0424200 as the signed -532528640.
+        let root = scratch("replay-expect");
+        let dir = evidence(&root, "-532528640", unhandled, "26300");
+        let o = replay_native(&root, &expecting, &dir, true);
+        assert_eq!(o.status, Status::Pass, "{:?}", o.details);
+        let o = replay_native(&root, &plain, &dir, true);
+        assert_eq!(o.status, Status::Fail, "without expect-exit, exit 0 is required");
+        assert!(o.details[0].contains("must exit 0"), "{:?}", o.details);
+        assert_eq!(replay_native(&root, &zero, &dir, true).status, Status::Fail);
+        // The unsigned spelling is not what cmd writes.
+        let root = scratch("replay-expect-unsigned");
+        let dir = evidence(&root, "3762438656", unhandled, "26300");
+        assert_eq!(replay_native(&root, &expecting, &dir, true).status, Status::Fail);
+        // Exit 0 when the code was expected: a failure that names both.
+        let root = scratch("replay-expect-zero");
+        let dir = evidence(&root, "0", unhandled, "26300");
+        let o = replay_native(&root, &expecting, &dir, true);
+        assert_eq!(o.status, Status::Fail);
+        assert!(o.details[0].contains("0xE0424200") && o.details[0].contains("-532528640"), "{:?}", o.details);
+        assert_eq!(replay_native(&root, &zero, &dir, true).status, Status::Pass, "expect-exit = 0 is the default");
+        assert_eq!(replay_native(&root, &plain, &dir, true).status, Status::Pass);
+        for d in ["replay-expect", "replay-expect-unsigned", "replay-expect-zero"] {
             let _ = std::fs::remove_dir_all(
                 std::env::temp_dir().join(format!("minwine-m9check-{d}-{}", std::process::id())),
             );

@@ -28,6 +28,10 @@
 //!                                        windows-evidence = docs/m9-evidence/<dir>
 //!                                                              (optional: recorded native Windows run, with
 //!                                                               its `observation.txt`; needs `native-windows`)
+//!                                        expect-exit = 0xE0424200
+//!                                                              (optional, `oracle = no` only: the Windows exit
+//!                                                               code the self-checking program must end with,
+//!                                                               decimal or 0x hex; default 0)
 //! tests/conformance/<case>/expected/     stdout, stderr, exit, wine-version, work/** (written by this command)
 //! ```
 //!
@@ -102,6 +106,32 @@ pub struct Case {
     pub timeout: Duration,
     /// The M9 host metadata (`profiles`, `release-profiles`, `windows-evidence`).
     pub host: HostMeta,
+    /// The Windows exit code a self-checking case must end with
+    /// (`expect-exit`); `None` is 0.
+    pub expect_exit: Option<u32>,
+}
+
+impl Case {
+    /// The Windows exit code a self-checking run must end with.
+    pub fn expected_exit(&self) -> u32 {
+        self.expect_exit.unwrap_or(0)
+    }
+}
+
+/// An `expect-exit` value: a 32-bit code in decimal or `0x` hex.
+pub fn parse_exit_code(v: &str) -> Result<u32> {
+    let v = v.trim();
+    let parsed = match v.strip_prefix("0x").or_else(|| v.strip_prefix("0X")) {
+        Some(hex) => u32::from_str_radix(hex, 16),
+        None => v.parse::<u32>(),
+    };
+    parsed.map_err(|_| format!("expect-exit takes a 32-bit code in decimal or 0x hex, not {v:?}"))
+}
+
+/// `code` as `cmd` prints `%ERRORLEVEL%`: the 32-bit value as a signed
+/// decimal, so 0xE0424200 is -532528640.
+pub fn signed_exit(code: u32) -> i64 {
+    i64::from(code as i32)
 }
 
 /// Where a case may run and what evidence a release needs from it (M9 Task 05).
@@ -192,6 +222,7 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
         let (mut source, mut timeout, mut files) = (Source::GuestProgs, CASE_TIMEOUT, Vec::new());
         let mut compare: Vec<String> = OUTPUTS.iter().map(|s| s.to_string()).collect();
         let mut host = HostMeta::default();
+        let mut expect_exit = None;
         for (n, l) in data_lines(&text) {
             let at = |msg: String| format!("{name}/case.txt:{n}: {msg}");
             let (k, v) = l.split_once('=').ok_or_else(|| at("expected key = value".into()))?;
@@ -239,6 +270,7 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
                     corpus::safe_relative(rel).map_err(at)?;
                     host.windows_evidence = Some(rel.to_string());
                 }
+                "expect-exit" => expect_exit = Some(parse_exit_code(v).map_err(at)?),
                 other => return Err(at(format!("unknown key {other:?}"))),
             }
         }
@@ -247,6 +279,9 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
         }
         if host.windows_evidence.is_some() && !host.profiles.contains(&Profile::NativeWindows) {
             return Err(format!("{name}/case.txt: windows-evidence needs the native-windows profile"));
+        }
+        if expect_exit.is_some() && use_oracle {
+            return Err(format!("{name}/case.txt: expect-exit needs oracle = no (a golden case has its exit golden)"));
         }
         if legacy_args.is_some() && !arg_lines.is_empty() {
             return Err(format!("{name}/case.txt: args and arg cannot both be given"));
@@ -268,6 +303,7 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
             inputs,
             timeout,
             host,
+            expect_exit,
         });
     }
     check_names(&cases, only)?;
@@ -571,6 +607,36 @@ mod tests {
             load("hp-escape", &format!("{base}profiles = native-windows\nwindows-evidence = ../outside\n")).is_err(),
             "evidence path escapes the repository"
         );
+    }
+
+    #[test]
+    fn expect_exit_is_parsed_and_checked() {
+        let base = "exe = a.exe\nsince = M9\noracle = no\n";
+        assert_eq!(load("ee-none", base).unwrap()[0].expect_exit, None);
+        assert_eq!(load("ee-none", base).unwrap()[0].expected_exit(), 0);
+        let hex = load("ee-hex", &format!("{base}expect-exit = 0xE0424200\n")).unwrap();
+        assert_eq!(hex[0].expect_exit, Some(0xE042_4200));
+        let upper = load("ee-upper", &format!("{base}expect-exit = 0Xe0424200\n")).unwrap();
+        assert_eq!(upper[0].expect_exit, Some(0xE042_4200));
+        let dec = load("ee-dec", &format!("{base}expect-exit = 3762438656\n")).unwrap();
+        assert_eq!(dec[0].expected_exit(), 0xE042_4200);
+        assert_eq!(load("ee-zero", &format!("{base}expect-exit = 0\n")).unwrap()[0].expect_exit, Some(0));
+        for bad in ["", "-1", "0x", "0x1_0000_0000", "4294967296", "0xE042420G", "ten"] {
+            assert!(load("ee-bad", &format!("{base}expect-exit = {bad}\n")).is_err(), "{bad:?}");
+        }
+        let golden = "exe = a.exe\nsince = M9\nexpect-exit = 3\n";
+        assert!(load("ee-golden", golden).is_err(), "a golden case has its exit golden");
+    }
+
+    #[test]
+    fn exit_codes_convert_to_what_cmd_records() {
+        assert_eq!(signed_exit(0xE042_4200), -532_528_640);
+        assert_eq!(signed_exit(0), 0);
+        assert_eq!(signed_exit(1), 1);
+        assert_eq!(signed_exit(0x7FFF_FFFF), 2_147_483_647);
+        assert_eq!(signed_exit(0x8000_0000), -2_147_483_648);
+        assert_eq!(signed_exit(u32::MAX), -1);
+        assert_eq!(parse_exit_code("0xE0424200").map(signed_exit), Ok(-532_528_640));
     }
 
     #[test]
