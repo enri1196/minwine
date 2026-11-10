@@ -100,6 +100,8 @@ pub mod thread {
     use super::*;
     pub const TERMINATE: u32 = 0x0001;
     pub const SUSPEND_RESUME: u32 = 0x0002;
+    /// `THREAD_ALERT` (`NtAlertThread`, D246).
+    pub const ALERT: u32 = 0x0004;
     pub const GET_CONTEXT: u32 = 0x0008;
     pub const SET_CONTEXT: u32 = 0x0010;
     pub const SET_INFORMATION: u32 = 0x0020;
@@ -119,7 +121,7 @@ pub mod thread {
             | SET_CONTEXT
             | SET_INFORMATION
             | SET_LIMITED_INFORMATION
-            | 0x4,
+            | ALERT,
         execute: STANDARD_RIGHTS | SYNCHRONIZE | QUERY_LIMITED_INFORMATION,
         all: ALL_ACCESS,
     };

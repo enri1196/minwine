@@ -195,6 +195,9 @@ syscalls! {
     83 MinwineWindow                Local   3;
     // M9 Task 07: user APCs (D245).
     84 NtQueueApcThread             Local   5;
+    // M9 Task 07 follow-up: the thread alert (D246).
+    85 NtAlertThread                Broker  1;
+    86 NtTestAlert                  Local   0;
 }
 
 impl Sysno {
@@ -267,7 +270,14 @@ mod tests {
         assert_eq!(Sysno::from_raw(84), Some(Sysno::NtQueueApcThread));
         assert_eq!(Sysno::NtQueueApcThread.desc().class, Class::Local);
         assert_eq!(Sysno::NtQueueApcThread.desc().argc, 5);
-        assert_eq!(Sysno::from_raw(85), None);
+        // D246: appended after 84.
+        assert_eq!(Sysno::from_raw(85), Some(Sysno::NtAlertThread));
+        assert_eq!(Sysno::NtAlertThread.desc().class, Class::Broker);
+        assert_eq!(Sysno::NtAlertThread.desc().argc, 1);
+        assert_eq!(Sysno::from_raw(86), Some(Sysno::NtTestAlert));
+        assert_eq!(Sysno::NtTestAlert.desc().class, Class::Local);
+        assert_eq!(Sysno::NtTestAlert.desc().argc, 0);
+        assert_eq!(Sysno::from_raw(87), None);
     }
 
     #[test]
