@@ -70,6 +70,7 @@ NtQuerySystemInformation
 NtQuerySystemTime
 NtQueryVirtualMemory
 NtQueryVolumeInformationFile
+NtQueueApcThread
 NtRaiseException
 NtReadFile
 NtReleaseMutant
@@ -433,6 +434,7 @@ ZwQuerySystemInformation = NtQuerySystemInformation
 ZwQuerySystemTime = NtQuerySystemTime
 ZwQueryVirtualMemory = NtQueryVirtualMemory
 ZwQueryVolumeInformationFile = NtQueryVolumeInformationFile
+ZwQueueApcThread = NtQueueApcThread
 ZwRaiseException = NtRaiseException
 ZwReadFile = NtReadFile
 ZwReleaseMutant = NtReleaseMutant

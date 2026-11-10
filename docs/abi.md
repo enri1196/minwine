@@ -135,6 +135,7 @@ D54, D65) is not exported by our ntdll; it may be `Local` or `Broker`.
 | 80 | NtFlushVirtualMemory | Local | 4 |
 | 81 | MinwinePlatformRequest | Local | 4 |
 | 82 | MinwineCallback | Local | 5 |
+| 84 | NtQueueApcThread | Local | 5 |
 
 `MinwineFailClosedThunk(id)` is what a fail-closed thunk calls: the runtime
 logs the function's name and terminates the process with
@@ -943,12 +944,43 @@ userspace sync engine after releasing it (D69). The engine's contract is in
   wait in one engine step: a wake the signal causes cannot be lost. Its signal
   errors (`STATUS_MUTANT_NOT_OWNED`, `STATUS_SEMAPHORE_LIMIT_EXCEEDED`) return
   before any wait.
-- The `Alertable` arguments are still decoded away (D74). The engine's alert
-  channel (`STATUS_ALERTED` for an alerted wait) has no guest producer until
-  Task 07 adds APCs.
+- The `Alertable` arguments are decoded (their low byte) and passed to the
+  engine since Task 07 (D245); an alertable wait that a user APC ends runs
+  the APCs and returns `STATUS_USER_APC` (below).
 - Runtime readiness sources (queues, ports, exits, timers) are engine objects
   with a generation and sequence. No handle resolves to one: `WaitFor*` keeps
   Windows' object-type checks, and an owning task appends a source after the
   resolved objects within the 64-object limit.
 - At `NtTerminateProcess(NULL)` every other thread's waits are dequeued at
   once (D72), so the exiting thread's later releases go to nobody that parks.
+
+## M9 user APCs (D245)
+
+Appended `Local` call **84 `NtQueueApcThread(ThreadHandle, ApcRoutine,
+ApcArgument1, ApcArgument2, ApcArgument3)`**, argc 5, exported by ntdll with
+`ZwQueueApcThread`. kernelbase exports `QueueUserAPC` (kernel32 forwards
+it). No other number or layout changes.
+
+- The thread handle needs `THREAD_SET_CONTEXT` (`-2` is the caller). An
+  exited or exiting thread gives `STATUS_UNSUCCESSFUL` (`ERROR_GEN_FAILURE`).
+  `ApcRoutine` must lie in a loaded, non-synthetic PE image, which is then
+  pinned for the process's lifetime (D232); elsewhere the call gives
+  `STATUS_NOT_SUPPORTED`. The arguments are guest values; nothing is read.
+- The APC runs as `ApcRoutine(ApcArgument1, ApcArgument2, ApcArgument3)` on
+  the target thread's guest stack, through the callback bridge (D230,
+  D232): RCX, RDX, R8, 32 bytes of shadow space, RSI, RDI and XMM6 to XMM15
+  preserved across the waiting call.
+- Delivery points, on the target thread only: `NtWaitForSingleObject`,
+  `NtWaitForMultipleObjects` and `NtSignalAndWaitForSingleObject` with
+  `Alertable` set; `NtDelayExecution` with `Alertable` set; the thread's
+  start, after `DLL_THREAD_ATTACH`, before its start routine. Pending APCs
+  run one at a time, oldest first, including those queued meanwhile; then the
+  call returns `STATUS_USER_APC` (`0xC0`). An object that satisfies the wait
+  when it starts wins over a pending APC (D243). A non-alertable call never
+  runs one.
+- `QueueUserAPC(pfnAPC, hThread, dwData)` queues kernelbase's private
+  dispatcher with `pfnAPC`, `dwData` and a zero activation context (Task 20);
+  the dispatcher calls `pfnAPC(dwData)`. `SleepEx` returns
+  `WAIT_IO_COMPLETION` for `STATUS_USER_APC`.
+- A thread's exit drops its queued APCs. An exception an APC does not handle
+  ends the process with its code at the bridge's host boundary (D79).

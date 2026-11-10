@@ -1974,7 +1974,7 @@ api-ms-win-core-processthreads-l1-1-0.dll	OpenThread	core	M6	tested	POST	post-M9
 api-ms-win-core-processthreads-l1-1-0.dll	OpenThreadToken	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-processthreads-l1-1-0.dll	ProcessIdToSessionId	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-processthreads-l1-1-0.dll	QueryProcessAffinityUpdateMode	core	M11	missing	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-core-processthreads-l1-1-0.dll	QueueUserAPC	core	wontfix	missing	T07	M9-reopen-wontfix	apc-alertable	apc
+api-ms-win-core-processthreads-l1-1-0.dll	QueueUserAPC	core	wontfix	partial	T07	M9-reopen-wontfix	apc-alertable	apc
 api-ms-win-core-processthreads-l1-1-0.dll	ResumeThread	core	M6	tested	T14	M9-owned-earlier	createprocess-lifecycle	process-create
 api-ms-win-core-processthreads-l1-1-0.dll	SetPriorityClass	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-processthreads-l1-1-0.dll	SetProcessAffinityUpdateMode	core	M11	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -8529,7 +8529,7 @@ kernel32.dll	QueryThreadProfiling	core	later	missing	POST	post-M9	tier-default-p
 kernel32.dll	QueryThreadpoolStackInformation	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	QueryUmsThreadInformation	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	QueryUnbiasedInterruptTime	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
-kernel32.dll	QueueUserAPC	core	wontfix	missing	T07	M9-reopen-wontfix	apc-alertable	apc
+kernel32.dll	QueueUserAPC	core	wontfix	partial	T07	M9-reopen-wontfix	apc-alertable	apc
 kernel32.dll	QueueUserAPC2	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	QueueUserWorkItem	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	QuirkGetData2Worker	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -9486,6 +9486,7 @@ kernelbase.dll	QueryPerformanceCounter	core	M4	tested	POST	post-M9	tier-default-
 kernelbase.dll	QueryPerformanceFrequency	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	QueryThreadpoolStackInformation	core	later	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	QueryUnbiasedInterruptTime	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
+kernelbase.dll	QueueUserAPC	core	wontfix	partial	T07	M9-reopen-wontfix	apc-alertable	apc
 kernelbase.dll	QueueUserWorkItem	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	RaiseException	core	M7	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	RaiseFailFastException	core	M7	tested	POST	post-M9	tier-default-post-m9	post-tracked
@@ -11629,7 +11630,7 @@ ntdll.dll	NtQueryVirtualMemory	core	M3	partial	POST	post-M9	tier-default-post-m9
 ntdll.dll	NtQueryVolumeInformationFile	core	M4	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtQueryWnfStateData	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtQueryWnfStateNameInformation	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	NtQueueApcThread	core	wontfix	missing	T07	M9-reopen-wontfix	apc-alertable	apc
+ntdll.dll	NtQueueApcThread	core	wontfix	partial	T07	M9-reopen-wontfix	apc-alertable	apc
 ntdll.dll	NtQueueApcThreadEx	core	wontfix	missing	T07	M9-reopen-wontfix	apc-alertable	apc
 ntdll.dll	NtQueueApcThreadEx2	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtRaiseException	core	M7	implemented	POST	post-M9	tier-default-post-m9	post-tracked
@@ -13253,7 +13254,7 @@ ntdll.dll	ZwQueryVirtualMemory	core	M3	partial	POST	post-M9	tier-default-post-m9
 ntdll.dll	ZwQueryVolumeInformationFile	core	M4	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwQueryWnfStateData	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwQueryWnfStateNameInformation	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	ZwQueueApcThread	core	wontfix	missing	T07	M9-reopen-wontfix	apc-alertable	apc
+ntdll.dll	ZwQueueApcThread	core	wontfix	partial	T07	M9-reopen-wontfix	apc-alertable	apc
 ntdll.dll	ZwQueueApcThreadEx	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwQueueApcThreadEx2	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwRaiseException	core	M7	implemented	POST	post-M9	tier-default-post-m9	post-tracked
@@ -17977,7 +17978,7 @@ user32.dll	CreatePopupMenu	later	later	missing	T26	M9-bounded	focus-clipboard-cu
 user32.dll	CreateSyntheticPointerDevice	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	CreateSystemThreads	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	CreateWindowExA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	CreateWindowExW	later	later	missing	T04	M9-bounded	window-class-queue-core	win-identity
+user32.dll	CreateWindowExW	later	M9	partial	T04	M9	window-class-queue-core	win-identity
 user32.dll	CreateWindowInBand	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	CreateWindowInBandEx	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	CreateWindowIndirect	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -18026,7 +18027,7 @@ user32.dll	DefMDIChildProcA	later	later	missing	POST	post-M9	tier-default-post-m
 user32.dll	DefMDIChildProcW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	DefRawInputProc	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	DefWindowProcA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	DefWindowProcW	later	later	missing	T04	M9-bounded	window-class-queue-core	win-identity
+user32.dll	DefWindowProcW	later	M9	partial	T04	M9	window-class-queue-core	win-identity
 user32.dll	DeferWindowPos	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	DeferWindowPosAndBand	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	DeleteMenu	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -18039,7 +18040,7 @@ user32.dll	DestroyIcon	later	later	missing	T26	M9-bounded	focus-clipboard-cursor
 user32.dll	DestroyMenu	later	later	missing	T26	M9-bounded	focus-clipboard-cursor-popups	focus-clipboard
 user32.dll	DestroyReasons	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	DestroySyntheticPointerDevice	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	DestroyWindow	later	later	missing	T04	M9-bounded	window-class-queue-core	win-identity
+user32.dll	DestroyWindow	later	M9	partial	T04	M9	window-class-queue-core	win-identity
 user32.dll	DeviceEventWorker	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	DialogBoxIndirectParamA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	DialogBoxIndirectParamAorW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -18048,7 +18049,7 @@ user32.dll	DialogBoxParamA	later	later	missing	POST	post-M9	tier-default-post-m9
 user32.dll	DialogBoxParamW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	DisableProcessWindowsGhosting	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	DispatchMessageA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	DispatchMessageW	later	later	missing	T04	M9-bounded	window-class-queue-core	win-identity
+user32.dll	DispatchMessageW	later	M9	partial	T04	M9	window-class-queue-core	win-identity
 user32.dll	DisplayConfigGetDeviceInfo	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	DisplayConfigSetDeviceInfo	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	DisplayExitWindowsWarnings	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -18161,8 +18162,8 @@ user32.dll	GetClassInfoExW	later	later	missing	POST	post-M9	tier-default-post-m9
 user32.dll	GetClassInfoW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	GetClassLongA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	GetClassLongPtrA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	GetClassLongPtrW	later	later	missing	T04	M9-bounded	window-class-queue-core	win-identity
-user32.dll	GetClassLongW	later	later	missing	T04	M9-bounded	window-class-queue-core	win-identity
+user32.dll	GetClassLongPtrW	later	M9	partial	T04	M9	window-class-queue-core	win-identity
+user32.dll	GetClassLongW	later	M9	partial	T04	M9	window-class-queue-core	win-identity
 user32.dll	GetClassNameA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	GetClassNameW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	GetClassWord	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -18251,7 +18252,7 @@ user32.dll	GetMessageA	later	later	missing	POST	post-M9	tier-default-post-m9	pos
 user32.dll	GetMessageExtraInfo	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	GetMessagePos	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	GetMessageTime	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	GetMessageW	later	later	missing	T04	M9-bounded	window-class-queue-core	win-identity
+user32.dll	GetMessageW	later	M9	partial	T04	M9	window-class-queue-core	win-identity
 user32.dll	GetMonitorInfoA	later	later	missing	T25	M9-bounded	dpi-monitors-resize	dpi-monitor-user32
 user32.dll	GetMonitorInfoW	later	later	missing	T25	M9-bounded	dpi-monitors-resize	dpi-monitor-user32
 user32.dll	GetMouseMovePointsEx	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -18341,8 +18342,8 @@ user32.dll	GetWindowFeedbackSetting	later	later	missing	POST	post-M9	tier-defaul
 user32.dll	GetWindowInfo	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	GetWindowLongA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	GetWindowLongPtrA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	GetWindowLongPtrW	later	later	missing	T04	M9-bounded	window-class-queue-core	win-identity
-user32.dll	GetWindowLongW	later	later	missing	T04	M9-bounded	window-class-queue-core	win-identity
+user32.dll	GetWindowLongPtrW	later	M9	partial	T04	M9	window-class-queue-core	win-identity
+user32.dll	GetWindowLongW	later	M9	partial	T04	M9	window-class-queue-core	win-identity
 user32.dll	GetWindowMinimizeRect	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	GetWindowModuleFileName	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	GetWindowModuleFileNameA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -18522,12 +18523,12 @@ user32.dll	PaintDesktop	later	later	missing	POST	post-M9	tier-default-post-m9	po
 user32.dll	PaintMenuBar	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	PaintMonitor	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	PeekMessageA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	PeekMessageW	later	later	missing	T04	M9-bounded	window-class-queue-core	win-identity
+user32.dll	PeekMessageW	later	M9	partial	T04	M9	window-class-queue-core	win-identity
 user32.dll	PhysicalToLogicalPoint	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	PhysicalToLogicalPointForPerMonitorDPI	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	PostMessageA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	PostMessageW	later	later	missing	T04	M9-bounded	window-class-queue-core	win-identity
-user32.dll	PostQuitMessage	later	later	missing	T04	M9-bounded	window-class-queue-core	win-identity
+user32.dll	PostMessageW	later	M9	partial	T04	M9	window-class-queue-core	win-identity
+user32.dll	PostQuitMessage	later	M9	partial	T04	M9	window-class-queue-core	win-identity
 user32.dll	PostThreadMessageA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	PostThreadMessageW	later	later	missing	T23	M9-bounded	sent-messages-msgwait	messages
 user32.dll	PrintWindow	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -18570,7 +18571,7 @@ user32.dll	RedrawWindow	later	later	missing	T24	M9-bounded	paint-lifecycle	paint
 user32.dll	RegisterBSDRWindow	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	RegisterClassA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	RegisterClassExA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	RegisterClassExW	later	later	missing	T04	M9-bounded	window-class-queue-core	win-identity
+user32.dll	RegisterClassExW	later	M9	partial	T04	M9	window-class-queue-core	win-identity
 user32.dll	RegisterClassW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	RegisterClipboardFormatA	later	later	missing	T26	M9-bounded	focus-clipboard-cursor-popups	focus-clipboard
 user32.dll	RegisterClipboardFormatW	later	later	missing	T26	M9-bounded	focus-clipboard-cursor-popups	focus-clipboard
@@ -18723,8 +18724,8 @@ user32.dll	SetWindowDisplayAffinity	later	later	missing	POST	post-M9	tier-defaul
 user32.dll	SetWindowFeedbackSetting	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	SetWindowLongA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	SetWindowLongPtrA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	SetWindowLongPtrW	later	later	missing	T04	M9-bounded	window-class-queue-core	win-identity
-user32.dll	SetWindowLongW	later	later	missing	T04	M9-bounded	window-class-queue-core	win-identity
+user32.dll	SetWindowLongPtrW	later	M9	partial	T04	M9	window-class-queue-core	win-identity
+user32.dll	SetWindowLongW	later	M9	partial	T04	M9	window-class-queue-core	win-identity
 user32.dll	SetWindowPlacement	later	later	missing	T25	M9-bounded	dpi-monitors-resize	dpi-monitor-user32
 user32.dll	SetWindowPos	later	later	missing	T25	M9-bounded	dpi-monitors-resize	dpi-monitor-user32
 user32.dll	SetWindowRgn	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -18745,7 +18746,7 @@ user32.dll	ShowOwnedPopups	later	later	missing	POST	post-M9	tier-default-post-m9
 user32.dll	ShowScrollBar	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	ShowStartGlass	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	ShowSystemCursor	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	ShowWindow	later	later	missing	T04	M9-bounded	window-class-queue-core	win-identity
+user32.dll	ShowWindow	later	M9	partial	T04	M9	window-class-queue-core	win-identity
 user32.dll	ShowWindowAsync	later	later	missing	T25	M9-bounded	dpi-monitors-resize	dpi-monitor-user32
 user32.dll	ShutdownBlockReasonCreate	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	ShutdownBlockReasonDestroy	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -18777,7 +18778,7 @@ user32.dll	TranslateAccelerator	later	later	missing	POST	post-M9	tier-default-po
 user32.dll	TranslateAcceleratorA	later	later	missing	T27	M9-bounded	keyboard-unicode	keyboard-user32
 user32.dll	TranslateAcceleratorW	later	later	missing	T27	M9-bounded	keyboard-unicode	keyboard-user32
 user32.dll	TranslateMDISysAccel	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	TranslateMessage	later	later	missing	T04	M9-bounded	window-class-queue-core	win-identity
+user32.dll	TranslateMessage	later	M9	partial	T04	M9	window-class-queue-core	win-identity
 user32.dll	TranslateMessageEx	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	UnhookWinEvent	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	UnhookWindowsHook	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -18787,7 +18788,7 @@ user32.dll	UnloadKeyboardLayout	later	later	missing	T27	M9-bounded	keyboard-unic
 user32.dll	UnlockWindowStation	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	UnpackDDElParam	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	UnregisterClassA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	UnregisterClassW	later	later	missing	T04	M9-bounded	window-class-queue-core	win-identity
+user32.dll	UnregisterClassW	later	M9	partial	T04	M9	window-class-queue-core	win-identity
 user32.dll	UnregisterDeviceNotification	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	UnregisterHotKey	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	UnregisterMessagePumpHook	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked

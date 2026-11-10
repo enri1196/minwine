@@ -8,13 +8,13 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 
 | DLL | total | tested | implemented | partial | stub | missing | unplanned | % tested |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| api-ms-win-core-* | 1671 | 415 | 101 | 86 | 4 | 1065 | 0 | 24.8% |
+| api-ms-win-core-* | 1671 | 415 | 101 | 87 | 4 | 1064 | 0 | 24.8% |
 | api-ms-win-crt-* | 2383 | 186 | 126 | 452 | 1 | 1618 | 0 | 7.8% |
-| kernel32.dll | 1669 | 443 | 116 | 78 | 4 | 1028 | 0 | 26.5% |
-| ntdll.dll | 2522 | 367 | 28 | 78 | 0 | 2049 | 0 | 14.6% |
+| kernel32.dll | 1669 | 443 | 116 | 79 | 4 | 1027 | 0 | 26.5% |
+| ntdll.dll | 2522 | 367 | 28 | 80 | 0 | 2047 | 0 | 14.6% |
 | ucrtbase.dll | 2387 | 186 | 126 | 452 | 1 | 1622 | 0 | 7.8% |
 | vcruntime140.dll | 71 | 12 | 1 | 4 | 0 | 54 | 0 | 16.9% |
-| **total** | 10703 | 1609 | 498 | 1150 | 10 | 7436 | 0 | 15.0% |
+| **total** | 10703 | 1609 | 498 | 1154 | 10 | 7432 | 0 | 15.0% |
 
 ### Core tier by target milestone
 
@@ -33,7 +33,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | M10 | 0 | 0 | 0 | 0 | 0 | 0 |
 | M11 | 22 | 0 | 0 | 0 | 0 | 22 |
 | later | 6187 | 2 | 0 | 0 | 0 | 6185 |
-| wontfix | 955 | 2 | 8 | 2 | 0 | 943 |
+| wontfix | 955 | 2 | 8 | 6 | 0 | 939 |
 
 ## Later tier
 
@@ -90,7 +90,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 
 ## NT syscalls (gateway table)
 
-65 of 473 NT syscalls of the target build (10.0.19045) have a number in `nt-types` (506 known across all x64 builds).
+66 of 473 NT syscalls of the target build (10.0.19045) have a number in `nt-types` (506 known across all x64 builds).
 
 | nr | syscall | class | argc |
 |---:|---|---|---:|
@@ -174,3 +174,4 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | 81 | MinwinePlatformRequest | Local | 4 |
 | 82 | MinwineCallback | Local | 5 |
 | 83 | MinwineWindow | Local | 3 |
+| 84 | NtQueueApcThread | Local | 5 |

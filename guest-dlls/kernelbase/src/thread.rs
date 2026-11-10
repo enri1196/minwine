@@ -172,6 +172,24 @@ pub extern "system" fn TerminateThread(h: u64, code: u32) -> u32 {
     base::bool_of(imports::NtTerminateThread(h, code))
 }
 
+/// The routine `QueueUserAPC` queues (D245): `pfnAPC(dwData)` on the
+/// target thread. The third argument is reserved for the caller's
+/// activation context (Task 20). Windows' kernelbase queues ntdll's
+/// `RtlDispatchAPC` the same way, so `pfnAPC` is only a value to the
+/// runtime: it may be any guest address, and its module is not pinned.
+extern "system" fn dispatch_user_apc(routine: u64, data: u64, _activation_context: u64) {
+    ptr::call1(routine, data);
+}
+
+/// `DWORD QueueUserAPC(PAPCFUNC pfnAPC, HANDLE hThread, ULONG_PTR dwData)`:
+/// nonzero on success. The handle needs `THREAD_SET_CONTEXT`; a thread that
+/// is exiting refuses with `ERROR_GEN_FAILURE`.
+#[unsafe(no_mangle)]
+pub extern "system" fn QueueUserAPC(routine: u64, h: u64, data: u64) -> u32 {
+    let dispatcher = dispatch_user_apc as extern "system" fn(u64, u64, u64) as usize as u64;
+    base::bool_of(imports::NtQueueApcThread(h, dispatcher, routine, data, 0))
+}
+
 /// `DWORD SuspendThread(HANDLE hThread)`: the previous suspend count, or
 /// -1. Only a thread that has not started can be suspended (plan §1).
 #[unsafe(no_mangle)]

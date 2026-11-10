@@ -394,6 +394,7 @@ QueryPerformanceCounter = kernelbase.QueryPerformanceCounter
 QueryPerformanceFrequency = kernelbase.QueryPerformanceFrequency
 QueryThreadpoolStackInformation = kernelbase.QueryThreadpoolStackInformation
 QueryUnbiasedInterruptTime = kernelbase.QueryUnbiasedInterruptTime
+QueueUserAPC = kernelbase.QueueUserAPC
 QueueUserWorkItem = kernelbase.QueueUserWorkItem
 RaiseException = kernelbase.RaiseException
 RaiseFailFastException = kernelbase.RaiseFailFastException

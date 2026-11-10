@@ -453,13 +453,13 @@ pub extern "system" fn SignalObjectAndWait(signal: u64, wait: u64, ms: u32, aler
     wait_result(s)
 }
 
-/// `DWORD SleepEx(DWORD dwMilliseconds, BOOL bAlertable)`: 0 (there are no
-/// APCs to complete, D74).
+/// `DWORD SleepEx(DWORD dwMilliseconds, BOOL bAlertable)`: 0, or
+/// `WAIT_IO_COMPLETION` when an alertable sleep ran user APCs (D245).
 #[unsafe(no_mangle)]
 pub extern "system" fn SleepEx(ms: u32, alertable: u32) -> u32 {
     let mut li = if ms == INFINITE { i64::MIN } else { -(ms as i64) * 10_000 };
-    imports::NtDelayExecution((alertable != 0) as u8, addr_of(&mut li));
-    0
+    let s = imports::NtDelayExecution((alertable != 0) as u8, addr_of(&mut li));
+    if s == NtStatus::USER_APC.to_raw() { WAIT_IO_COMPLETION } else { 0 }
 }
 
 /// `void Sleep(DWORD dwMilliseconds)`

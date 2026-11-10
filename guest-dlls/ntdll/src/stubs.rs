@@ -537,6 +537,13 @@ pub extern "system" fn NtQuerySemaphore(handle: u64, class: u32, info: u64, leng
     call(Sysno::NtQuerySemaphore, &[handle, class as u64, info, length as u64, ret])
 }
 
+/// `NTSTATUS NtQueueApcThread(HANDLE ThreadHandle, PPS_APC_ROUTINE ApcRoutine,
+/// PVOID ApcArgument1, PVOID ApcArgument2, PVOID ApcArgument3)` (D245)
+#[unsafe(no_mangle)]
+pub extern "system" fn NtQueueApcThread(thread: u64, routine: u64, a1: u64, a2: u64, a3: u64) -> u32 {
+    call(Sysno::NtQueueApcThread, &[thread, routine, a1, a2, a3])
+}
+
 /// `NTSTATUS NtWaitForSingleObject(HANDLE Handle, BOOLEAN Alertable, PLARGE_INTEGER Timeout)`
 #[unsafe(no_mangle)]
 pub extern "system" fn NtWaitForSingleObject(handle: u64, alertable: u8, timeout: u64) -> u32 {

@@ -351,6 +351,7 @@ QueryPerformanceCounter
 QueryPerformanceFrequency
 QueryThreadpoolStackInformation
 QueryUnbiasedInterruptTime
+QueueUserAPC
 QueueUserWorkItem
 RaiseException
 RaiseFailFastException
