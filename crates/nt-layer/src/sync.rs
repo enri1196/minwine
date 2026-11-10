@@ -19,10 +19,21 @@
 //! - **Mutex owners** are the synthetic thread ids the slots carry (D65).
 //!   [`Engine::abandon`] kills a dead thread's mutexes: the next owner gets
 //!   `abandoned` (`STATUS_ABANDONED_WAIT_0 + i`).
-//! - **Cancellation** is per owner, the counterpart of ntsync's alert: set
-//!   at process exit for every thread but the exiting one, and for all of
-//!   them when the guest child dies (D72). A cancelled owner's waits end at
-//!   once with [`SyncError::Cancelled`], and so do its later ones.
+//! - **Cancellation** is per owner: set at process exit for every thread
+//!   but the exiting one (D72). Cancelling dequeues the owner's waits under
+//!   the lock, so no signaller can satisfy them afterwards; they end with
+//!   [`SyncError::Cancelled`], and so do the owner's later waits.
+//! - **Alerts** are a separate, one-shot channel per owner (ntsync's alert
+//!   event; Task 07's APCs): an alertable wait that no object satisfies
+//!   ends with [`SyncError::Alerted`], and an alert that finds no alertable
+//!   wait stays pending for the next one (D243).
+//! - **Readiness sources** ([`ReadySource`]) are runtime notifications
+//!   (message queues, completion ports, exits, timers) as engine state: a
+//!   generation and a notification sequence, signaled while a notification
+//!   is unconsumed. A wait observes one without consuming it (D243).
+//! - **Signal and wait** ([`WaitSpec::signal`]) signals its object and
+//!   queues the wait in one step under the lock, so a wake it causes cannot
+//!   be lost (D243).
 //! - **Timeouts** are relative (monotonic clock) or absolute system time.
 //!
 //! [`SyncBackend`] is the object model as a trait. The engine is its one
@@ -60,8 +71,10 @@ pub enum SyncError {
     NotOwner,
     /// The wait timed out (`ETIMEDOUT`).
     Timeout,
-    /// The waiter's owner was cancelled (ntsync's alert).
+    /// The waiter's owner was cancelled (process exit, D72).
     Cancelled,
+    /// An alertable wait was alerted before an object satisfied it.
+    Alerted,
 }
 
 /// A wait that succeeded: which object (for a wait-all, 0), and whether a
@@ -119,11 +132,78 @@ pub trait SyncBackend {
     fn wait(&self, objs: &[&Self::Obj], all: bool, owner: u32, timeout: Timeout) -> Result<Woken, SyncError>;
 }
 
+/// What [`WaitSpec::signal`] does to its object: an event is set, a
+/// semaphore released once, a mutex released once by the waiting owner.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Signal {
+    SetEvent,
+    ReleaseSemaphore,
+    UnlockMutex,
+}
+
+/// A wait with the options [`SyncBackend::wait`] leaves out.
+#[derive(Clone, Copy, Debug)]
+pub struct WaitSpec<'a> {
+    pub objs: &'a [&'a SyncObject],
+    pub all: bool,
+    pub owner: u32,
+    pub timeout: Timeout,
+    /// An alert ends the wait with [`SyncError::Alerted`], unless an object
+    /// satisfies it first.
+    pub alertable: bool,
+    /// Signalled under the engine lock in the same step that starts the
+    /// wait. Its error ends the call before any wait.
+    pub signal: Option<(&'a SyncObject, Signal)>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
     Semaphore { count: u32, max: u32 },
     Mutex { owner: u32, count: u32, dead: bool },
     Event { manual: bool, signaled: bool },
+    /// A [`ReadySource`]: signaled while `seq` is ahead of `consumed`, or
+    /// for good once closed. A wait takes nothing from it.
+    Ready { seq: u64, consumed: u64, closed: bool },
+}
+
+fn release(k: &mut Kind, n: u32) -> Result<u32, SyncError> {
+    match k {
+        Kind::Semaphore { count, max } => {
+            let prev = *count;
+            match count.checked_add(n) {
+                Some(c) if c <= *max => {
+                    *count = c;
+                    Ok(prev)
+                }
+                _ => Err(SyncError::Overflow),
+            }
+        }
+        _ => Err(SyncError::Invalid),
+    }
+}
+
+fn unlock(k: &mut Kind, by: u32) -> Result<u32, SyncError> {
+    match k {
+        Kind::Mutex { owner, count, .. } => {
+            if *owner != by {
+                return Err(SyncError::NotOwner);
+            }
+            let prev = *count;
+            *count -= 1;
+            if *count == 0 {
+                *owner = 0;
+            }
+            Ok(prev)
+        }
+        _ => Err(SyncError::Invalid),
+    }
+}
+
+fn set(k: &mut Kind) -> Result<bool, SyncError> {
+    match k {
+        Kind::Event { signaled, .. } => Ok(std::mem::replace(signaled, true)),
+        _ => Err(SyncError::Invalid),
+    }
 }
 
 #[derive(Debug)]
@@ -139,6 +219,7 @@ struct Waiter {
     objs: Vec<u64>,
     owner: u32,
     outcome: Arc<Outcome>,
+    alertable: bool,
     /// The waiter sleeps on `outcome.cv` (it only polls the word while
     /// this is false, and then needs no wake).
     sleeping: bool,
@@ -156,18 +237,34 @@ struct Outcome {
 
 impl Outcome {
     const DONE: u64 = 1 << 63;
+    const ALERTED: u64 = 1 << 62;
+    const CANCELLED: u64 = 1 << 61;
 
-    fn publish(&self, r: Woken) {
-        self.word.store(Self::DONE | (r.abandoned as u64) << 32 | r.index as u64, Ordering::Release);
+    fn publish(&self, r: Result<Woken, SyncError>) {
+        let w = match r {
+            Ok(r) => Self::DONE | (r.abandoned as u64) << 32 | r.index as u64,
+            Err(SyncError::Alerted) => Self::DONE | Self::ALERTED,
+            Err(_) => Self::DONE | Self::CANCELLED,
+        };
+        self.word.store(w, Ordering::Release);
     }
 
-    fn get(&self) -> Option<Woken> {
+    fn get(&self) -> Option<Result<Woken, SyncError>> {
         let w = self.word.load(Ordering::Acquire);
-        (w & Self::DONE != 0).then_some(Woken { index: w as u32, abandoned: w & 1 << 32 != 0 })
+        if w & Self::DONE == 0 {
+            return None;
+        }
+        Some(if w & Self::ALERTED != 0 {
+            Err(SyncError::Alerted)
+        } else if w & Self::CANCELLED != 0 {
+            Err(SyncError::Cancelled)
+        } else {
+            Ok(Woken { index: w as u32, abandoned: w & 1 << 32 != 0 })
+        })
     }
 
     /// Poll for up to [`SPIN`]; the outcome if it came.
-    fn spin(&self) -> Option<Woken> {
+    fn spin(&self) -> Option<Result<Woken, SyncError>> {
         let start = Instant::now();
         loop {
             for _ in 0..32 {
@@ -198,6 +295,10 @@ struct State {
     cancelled: HashSet<u32>,
     /// Every owner but the one named (if any) is cancelled.
     cancel_all: Option<Option<u32>>,
+    /// Owners with an alert no alertable wait has taken yet.
+    alerts: HashSet<u32>,
+    /// The last [`ReadySource`] generation handed out; never reused.
+    generation: u64,
 }
 
 #[derive(Debug, Default)]
@@ -254,6 +355,7 @@ impl State {
             Some(Kind::Semaphore { count, .. }) => count > 0,
             Some(Kind::Mutex { owner: o, count, .. }) => (o == 0 || o == owner) && count < u32::MAX,
             Some(Kind::Event { signaled, .. }) => signaled,
+            Some(Kind::Ready { seq, consumed, closed }) => seq != consumed || closed,
             None => false,
         }
     }
@@ -277,6 +379,8 @@ impl State {
                 }
                 false
             }
+            // Observed, never consumed: its consumer drains it.
+            Kind::Ready { .. } => false,
         }
     }
 
@@ -308,9 +412,9 @@ impl State {
         Some(w)
     }
 
-    /// The waiter `wid` is satisfied: it leaves every queue, and gets its
+    /// The waiter `wid` is done: it leaves every queue, and gets its
     /// outcome (and a wake, if it sleeps).
-    fn finish(&mut self, wid: u64, result: Woken) {
+    fn finish(&mut self, wid: u64, result: Result<Woken, SyncError>) {
         if let Some(w) = self.dequeue(wid) {
             w.outcome.publish(result);
             if w.sleeping {
@@ -327,7 +431,7 @@ impl State {
             let Some(w) = self.waiters.get(&wid) else { continue };
             let (objs, owner) = (w.objs.clone(), w.owner);
             if let Some(r) = self.try_acquire(&objs, true, owner) {
-                self.finish(wid, r);
+                self.finish(wid, Ok(r));
             }
         }
         let any = self.objs.get(&id).map(|o| o.any.clone()).unwrap_or_default();
@@ -345,12 +449,22 @@ impl State {
             }
             let index = w.objs.iter().position(|&x| x == id).unwrap_or(0) as u32;
             let abandoned = self.acquire(id, owner);
-            self.finish(wid, Woken { index, abandoned });
+            self.finish(wid, Ok(Woken { index, abandoned }));
         }
     }
 
     fn kind_mut(&mut self, id: u64) -> Result<&mut Kind, SyncError> {
         self.objs.get_mut(&id).map(|o| &mut o.kind).ok_or(SyncError::Invalid)
+    }
+
+    /// End every queued wait of a cancelled owner: dequeued here, under the
+    /// lock, no signaller can satisfy it any more.
+    fn end_cancelled(&mut self) {
+        let ended: Vec<u64> =
+            self.waiters.iter().filter(|(_, w)| self.cancelled(w.owner)).map(|(&wid, _)| wid).collect();
+        for wid in ended {
+            self.finish(wid, Err(SyncError::Cancelled));
+        }
     }
 }
 
@@ -405,18 +519,11 @@ impl Engine {
         }
     }
 
-    /// Wake every waiter of the owners `cancelled` selects.
-    fn wake_cancelled(st: &State) {
-        for w in st.waiters.values().filter(|w| st.cancelled(w.owner)) {
-            w.outcome.cv.notify_one();
-        }
-    }
-
     /// Cancel `owner`'s waits, now and later.
     pub fn cancel(&self, owner: u32) {
         let mut st = lock(&self.shared);
         st.cancelled.insert(owner);
-        Self::wake_cancelled(&st);
+        st.end_cancelled();
     }
 
     /// Cancel every owner's waits but `except`'s (process exit, D72), or
@@ -428,7 +535,7 @@ impl Engine {
             Some(None) => None,
             _ => except,
         });
-        Self::wake_cancelled(&st);
+        st.end_cancelled();
     }
 
     /// Is `owner` cancelled?
@@ -436,9 +543,220 @@ impl Engine {
         lock(&self.shared).cancelled(owner)
     }
 
+    /// Alert `owner`: its alertable waits that no object has satisfied end
+    /// with [`SyncError::Alerted`]; if it has none, the alert stays pending
+    /// for its next alertable wait. A non-alertable wait never sees it.
+    /// True if a wait ended.
+    pub fn alert(&self, owner: u32) -> bool {
+        let mut st = lock(&self.shared);
+        let ended: Vec<u64> =
+            st.waiters.iter().filter(|(_, w)| w.owner == owner && w.alertable).map(|(&wid, _)| wid).collect();
+        if ended.is_empty() {
+            st.alerts.insert(owner);
+            return false;
+        }
+        for wid in ended {
+            st.finish(wid, Err(SyncError::Alerted));
+        }
+        true
+    }
+
+    /// Take `owner`'s pending alert, if any (`NtTestAlert`'s counterpart).
+    pub fn take_alert(&self, owner: u32) -> bool {
+        lock(&self.shared).alerts.remove(&owner)
+    }
+
+    /// The lowest index of `objs` a wait-any by `owner` would take now,
+    /// without taking it: an auto-reset event stays set, a semaphore keeps
+    /// its count.
+    pub fn observe(&self, objs: &[&SyncObject], owner: u32) -> Result<Option<u32>, SyncError> {
+        let ids = objs.iter().map(|o| self.id(o)).collect::<Result<Vec<u64>, _>>()?;
+        let st = lock(&self.shared);
+        Ok(ids.iter().position(|&id| st.signaled(id, owner)).map(|i| i as u32))
+    }
+
+    /// A new readiness source, not ready, with a fresh generation.
+    pub fn ready_source(&self) -> ReadySource {
+        let mut st = lock(&self.shared);
+        st.generation += 1;
+        let generation = st.generation;
+        drop(st);
+        let obj = self.create(Kind::Ready { seq: 0, consumed: 0, closed: false });
+        ReadySource { obj, generation }
+    }
+
     /// Threads waiting right now (for tests).
     pub fn waiters(&self) -> usize {
         lock(&self.shared).waiters.len()
+    }
+
+    /// Wait as `w` says. [`SyncBackend::wait`] is this with no alert and
+    /// no signal.
+    pub fn wait_with(&self, w: WaitSpec<'_>) -> Result<Woken, SyncError> {
+        let WaitSpec { objs, all, owner, timeout, alertable, signal } = w;
+        if objs.len() > MAX_WAIT_OBJECTS {
+            return Err(SyncError::Invalid);
+        }
+        let ids = objs.iter().map(|o| self.id(o)).collect::<Result<Vec<u64>, _>>()?;
+        if all && ids.iter().enumerate().any(|(i, id)| ids[..i].contains(id)) {
+            return Err(SyncError::Invalid);
+        }
+        let signal = signal.map(|(o, s)| self.id(o).map(|id| (id, s))).transpose()?;
+        let deadline = Deadline::new(timeout);
+        let mut st = lock(&self.shared);
+        if st.cancelled(owner) {
+            return Err(SyncError::Cancelled);
+        }
+        if let Some((id, s)) = signal {
+            let k = st.kind_mut(id)?;
+            match s {
+                Signal::SetEvent => set(k).map(drop),
+                Signal::ReleaseSemaphore => release(k, 1).map(drop),
+                Signal::UnlockMutex if owner == 0 => Err(SyncError::Invalid),
+                Signal::UnlockMutex => unlock(k, owner).map(drop),
+            }?;
+            st.wake(id);
+        }
+        if let Some(r) = st.try_acquire(&ids, all, owner) {
+            return Ok(r);
+        }
+        // An object that satisfies the wait now wins over a pending alert.
+        if alertable && st.alerts.remove(&owner) {
+            return Err(SyncError::Alerted);
+        }
+        if deadline.remaining().is_none() {
+            return Err(SyncError::Timeout);
+        }
+        let wid = st.next_waiter;
+        st.next_waiter += 1;
+        let outcome = Arc::new(Outcome::default());
+        for id in &ids {
+            if let Some(o) = st.objs.get_mut(id) {
+                if all { o.all.push(wid) } else { o.any.push(wid) }
+            }
+        }
+        st.waiters.insert(wid, Waiter { objs: ids, owner, outcome: outcome.clone(), alertable, sleeping: false });
+        if multiprocessor() {
+            // Queued and visible to every signaller; poll before sleeping.
+            // A satisfied waiter has been dequeued by its signaller.
+            drop(st);
+            if let Some(r) = outcome.spin() {
+                return r;
+            }
+            st = lock(&self.shared);
+        }
+        loop {
+            if let Some(r) = outcome.get() {
+                return r;
+            }
+            if st.cancelled(owner) {
+                st.dequeue(wid);
+                return Err(SyncError::Cancelled);
+            }
+            let Some(sleep) = deadline.remaining() else {
+                st.dequeue(wid);
+                return Err(SyncError::Timeout);
+            };
+            if let Some(w) = st.waiters.get_mut(&wid) {
+                w.sleeping = true;
+            }
+            st = outcome.cv.wait_timeout(st, sleep).map_or_else(|p| p.into_inner().0, |(g, _)| g);
+            if let Some(w) = st.waiters.get_mut(&wid) {
+                w.sleeping = false;
+            }
+        }
+    }
+}
+
+/// A runtime notification source as engine state (D243): a message queue,
+/// a completion port's packets, a process or thread exit, a timer. The
+/// producer [`notify`](Self::notify)s; the consumer observes the sequence,
+/// drains what it covers and [`consume`](Self::consume)s up to it, so a
+/// notification that races with the drain keeps the source ready. A wait
+/// on [`object`](Self::object) never consumes it. The generation is unique
+/// within the engine and never reused: it tells a recreated source from a
+/// retired one (D234). Clones are the same source.
+#[derive(Clone, Debug)]
+pub struct ReadySource {
+    obj: SyncObject,
+    generation: u64,
+}
+
+/// A [`ReadySource`]'s state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Readiness {
+    pub generation: u64,
+    /// Notifications so far.
+    pub seq: u64,
+    /// Notifications the consumer has drained.
+    pub consumed: u64,
+    /// The producer is gone: ready for good.
+    pub closed: bool,
+}
+
+impl Readiness {
+    pub fn ready(&self) -> bool {
+        self.seq != self.consumed || self.closed
+    }
+}
+
+impl ReadySource {
+    /// What a wait waits for. It is not an NT object: no handle reaches it
+    /// unless its owning task gives it a Windows type (plan §4, waits).
+    pub fn object(&self) -> &SyncObject {
+        &self.obj
+    }
+
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    /// Change the source's state under the engine lock, then wake what it
+    /// satisfies.
+    fn update<R>(&self, wake: bool, f: impl FnOnce(&mut u64, &mut u64, &mut bool) -> R) -> R {
+        let id = self.obj.0.id;
+        let mut st = lock(&self.obj.0.shared);
+        let r = match st.kind_mut(id) {
+            Ok(Kind::Ready { seq, consumed, closed }) => f(seq, consumed, closed),
+            _ => unreachable!("a ready source is always Kind::Ready"),
+        };
+        if wake {
+            st.wake(id);
+        }
+        r
+    }
+
+    /// The producer has something new: returns its sequence number. A
+    /// closed source ignores it.
+    pub fn notify(&self) -> u64 {
+        self.update(true, |seq, _, closed| {
+            if !*closed {
+                *seq += 1;
+            }
+            *seq
+        })
+    }
+
+    /// The state, without consuming anything.
+    pub fn observe(&self) -> Readiness {
+        let generation = self.generation;
+        self.update(false, |&mut seq, &mut consumed, &mut closed| Readiness { generation, seq, consumed, closed })
+    }
+
+    /// The consumer drained every notification up to `seq` (from
+    /// [`observe`](Self::observe) or [`notify`](Self::notify)); later ones
+    /// keep the source ready. Returns whether it is still ready.
+    pub fn consume(&self, upto: u64) -> bool {
+        self.update(false, |seq, consumed, closed| {
+            *consumed = (*consumed).max(upto.min(*seq));
+            *seq != *consumed || *closed
+        })
+    }
+
+    /// The producer is gone (a destroyed queue, a closed port): ready for
+    /// good, so no waiter sleeps on it forever.
+    pub fn close(&self) {
+        self.update(true, |_, _, closed| *closed = true);
     }
 }
 
@@ -494,39 +812,14 @@ impl SyncBackend for Engine {
     }
 
     fn release_semaphore(&self, o: &SyncObject, n: u32) -> Result<u32, SyncError> {
-        self.modify(o, |k| match k {
-            Kind::Semaphore { count, max } => {
-                let prev = *count;
-                match count.checked_add(n) {
-                    Some(c) if c <= *max => {
-                        *count = c;
-                        Ok(prev)
-                    }
-                    _ => Err(SyncError::Overflow),
-                }
-            }
-            _ => Err(SyncError::Invalid),
-        })
+        self.modify(o, |k| release(k, n))
     }
 
     fn unlock_mutex(&self, o: &SyncObject, by: u32) -> Result<u32, SyncError> {
         if by == 0 {
             return Err(SyncError::Invalid);
         }
-        self.modify(o, |k| match k {
-            Kind::Mutex { owner, count, .. } => {
-                if *owner != by {
-                    return Err(SyncError::NotOwner);
-                }
-                let prev = *count;
-                *count -= 1;
-                if *count == 0 {
-                    *owner = 0;
-                }
-                Ok(prev)
-            }
-            _ => Err(SyncError::Invalid),
-        })
+        self.modify(o, |k| unlock(k, by))
     }
 
     fn kill_mutex(&self, o: &SyncObject, by: u32) -> Result<(), SyncError> {
@@ -546,10 +839,7 @@ impl SyncBackend for Engine {
     }
 
     fn set_event(&self, o: &SyncObject) -> Result<bool, SyncError> {
-        self.modify(o, |k| match k {
-            Kind::Event { signaled, .. } => Ok(std::mem::replace(signaled, true)),
-            _ => Err(SyncError::Invalid),
-        })
+        self.modify(o, set)
     }
 
     fn reset_event(&self, o: &SyncObject) -> Result<bool, SyncError> {
@@ -597,62 +887,7 @@ impl SyncBackend for Engine {
     }
 
     fn wait(&self, objs: &[&SyncObject], all: bool, owner: u32, timeout: Timeout) -> Result<Woken, SyncError> {
-        if objs.len() > MAX_WAIT_OBJECTS {
-            return Err(SyncError::Invalid);
-        }
-        let ids = objs.iter().map(|o| self.id(o)).collect::<Result<Vec<u64>, _>>()?;
-        if all && ids.iter().enumerate().any(|(i, id)| ids[..i].contains(id)) {
-            return Err(SyncError::Invalid);
-        }
-        let deadline = Deadline::new(timeout);
-        let mut st = lock(&self.shared);
-        if st.cancelled(owner) {
-            return Err(SyncError::Cancelled);
-        }
-        if let Some(r) = st.try_acquire(&ids, all, owner) {
-            return Ok(r);
-        }
-        if deadline.remaining().is_none() {
-            return Err(SyncError::Timeout);
-        }
-        let wid = st.next_waiter;
-        st.next_waiter += 1;
-        let outcome = Arc::new(Outcome::default());
-        for id in &ids {
-            if let Some(o) = st.objs.get_mut(id) {
-                if all { o.all.push(wid) } else { o.any.push(wid) }
-            }
-        }
-        st.waiters.insert(wid, Waiter { objs: ids, owner, outcome: outcome.clone(), sleeping: false });
-        if multiprocessor() {
-            // Queued and visible to every signaller; poll before sleeping.
-            // A satisfied waiter has been dequeued by its signaller.
-            drop(st);
-            if let Some(r) = outcome.spin() {
-                return Ok(r);
-            }
-            st = lock(&self.shared);
-        }
-        loop {
-            if let Some(r) = outcome.get() {
-                return Ok(r);
-            }
-            if st.cancelled(owner) {
-                st.dequeue(wid);
-                return Err(SyncError::Cancelled);
-            }
-            let Some(sleep) = deadline.remaining() else {
-                st.dequeue(wid);
-                return Err(SyncError::Timeout);
-            };
-            if let Some(w) = st.waiters.get_mut(&wid) {
-                w.sleeping = true;
-            }
-            st = outcome.cv.wait_timeout(st, sleep).map_or_else(|p| p.into_inner().0, |(g, _)| g);
-            if let Some(w) = st.waiters.get_mut(&wid) {
-                w.sleeping = false;
-            }
-        }
+        self.wait_with(WaitSpec { objs, all, owner, timeout, alertable: false, signal: None })
     }
 }
 

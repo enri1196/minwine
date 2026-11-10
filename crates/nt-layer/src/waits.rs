@@ -8,6 +8,13 @@
 //!   (D69). Threads and the process are waitable through engine events;
 //!   file objects are always signaled, as a synchronous file object's
 //!   event is between operations.
+//! - The unified wait contract (D243): a [`WaitOp`] is the resolved NT
+//!   objects, then any runtime [`ReadySource`]s its owning task appends
+//!   ([`WaitOp::add_ready`]), waited for in one engine wait. Wait-any
+//!   takes the lowest signaled index; wait-all takes everything in one
+//!   step. An alertable wait ends with `STATUS_ALERTED` on an alert (Task
+//!   07 turns that into APC delivery). `NtSignalAndWaitForSingleObject`
+//!   signals and queues its wait in one engine step.
 //! - Named objects live in two flat directories, the global
 //!   `\BaseNamedObjects` and the session's `\Sessions\1\BaseNamedObjects`
 //!   (kernelbase maps `Global\` and `Local\` names onto them, D75). There
@@ -23,7 +30,9 @@ use nt_types::sync::{self, Mapping, event, mutant, semaphore};
 use nt_types::{Handle, NtStatus};
 
 use crate::handles::Entry;
-use crate::sync::{SyncBackend, SyncError, SyncObject, Timeout, Woken};
+use crate::sync::{
+    Engine, MAX_WAIT_OBJECTS, ReadySource, Signal, SyncBackend, SyncError, SyncObject, Timeout, WaitSpec, Woken,
+};
 use crate::{Access, CallCtx, NtLayer, Object, vfs};
 
 /// An event, mutex or semaphore, as handles see it.
@@ -413,27 +422,69 @@ pub fn timeout(t: Option<i64>) -> Timeout {
     }
 }
 
-/// A wait that blocks outside the broker lock (D69).
+/// A wait that blocks outside the broker lock (D69, D243).
 #[derive(Debug)]
 pub struct WaitOp {
-    pub(crate) engine: crate::sync::Engine,
+    pub(crate) engine: Engine,
     pub(crate) objs: Vec<SyncObject>,
     pub(crate) all: bool,
     pub(crate) owner: u32,
     pub(crate) timeout: Timeout,
+    /// An alert ends the wait (`STATUS_ALERTED`), unless an object
+    /// satisfies it first. Task 07 decodes the guest's flag.
+    pub(crate) alertable: bool,
+    /// `NtSignalAndWaitForSingleObject`'s object, signalled in the same
+    /// engine step that starts the wait.
+    pub(crate) signal: Option<(SyncObject, SyncKind)>,
 }
 
 impl WaitOp {
+    pub(crate) fn new(engine: Engine, objs: Vec<SyncObject>, all: bool, owner: u32, timeout: Timeout) -> WaitOp {
+        WaitOp { engine, objs, all, owner, timeout, alertable: false, signal: None }
+    }
+
+    /// Append a runtime readiness source (a message queue, a port, a
+    /// timer) after the NT objects; returns its index in the wait's
+    /// result. The wait observes it and never consumes it.
+    pub fn add_ready(&mut self, src: &ReadySource) -> Result<u32, NtStatus> {
+        if self.objs.len() >= MAX_WAIT_OBJECTS {
+            return Err(NtStatus::INVALID_PARAMETER);
+        }
+        self.objs.push(src.object().clone());
+        Ok(self.objs.len() as u32 - 1)
+    }
+
     /// Wait; `None` if the waiter was cancelled.
     pub fn run(&self) -> Option<NtReply> {
         let refs: Vec<&SyncObject> = self.objs.iter().collect();
-        let status = match self.engine.wait(&refs, self.all, self.owner, self.timeout) {
+        let signal = self.signal.as_ref().map(|(o, kind)| {
+            let s = match kind {
+                SyncKind::Event => Signal::SetEvent,
+                SyncKind::Semaphore => Signal::ReleaseSemaphore,
+                SyncKind::Mutant => Signal::UnlockMutex,
+            };
+            (o, s)
+        });
+        let spec = WaitSpec {
+            objs: &refs,
+            all: self.all,
+            owner: self.owner,
+            timeout: self.timeout,
+            alertable: self.alertable,
+            signal,
+        };
+        let status = match self.engine.wait_with(spec) {
             Ok(Woken { index, abandoned }) => {
                 NtStatus(if abandoned { sync::STATUS_ABANDONED_WAIT_0 } else { sync::STATUS_WAIT_0 } + index)
             }
             Err(SyncError::Timeout) => NtStatus::TIMEOUT,
             Err(SyncError::Cancelled) => return None,
-            Err(_) => NtStatus::INVALID_PARAMETER,
+            Err(SyncError::Alerted) => NtStatus::ALERTED,
+            // The signal's own errors, as NtReleaseMutant and
+            // NtReleaseSemaphore report them.
+            Err(SyncError::NotOwner) => NtStatus::MUTANT_NOT_OWNED,
+            Err(SyncError::Overflow) => NtStatus::SEMAPHORE_LIMIT_EXCEEDED,
+            Err(SyncError::Invalid) => NtStatus::INVALID_PARAMETER,
         };
         Some(NtReply::Status(status))
     }
@@ -452,11 +503,14 @@ pub(crate) fn wait(
     if all && objs.iter().enumerate().any(|(i, o)| objs[..i].contains(o)) {
         return Err(NtStatus::INVALID_PARAMETER_MIX);
     }
-    Ok(WaitOp { engine: b.engine.clone(), objs, all, owner: ctx.tid, timeout: timeout(t) })
+    Ok(WaitOp::new(b.engine.clone(), objs, all, ctx.tid, timeout(t)))
 }
 
 /// `NtSignalAndWaitForSingleObject`: signal one object (an event is set, a
-/// semaphore released once, a mutex released), then wait for the other.
+/// semaphore released once, a mutex released) and start waiting for the
+/// other in one engine step, so a wake the signal causes cannot be lost
+/// (D243). Handles and access are checked here, the signal's own errors
+/// when the wait runs.
 pub(crate) fn signal_and_wait(
     b: &mut NtLayer,
     ctx: &CallCtx,
@@ -464,27 +518,17 @@ pub(crate) fn signal_and_wait(
     wait_on: Handle,
     t: Option<i64>,
 ) -> Result<WaitOp, NtStatus> {
-    let op = wait(b, ctx, &[wait_on], false, t)?;
+    let mut op = wait(b, ctx, &[wait_on], false, t)?;
     if signal.is_pseudo() {
         return Err(NtStatus::OBJECT_TYPE_MISMATCH);
     }
     let e = b.handles.get(signal)?;
     let Object::Sync(s) = &e.object else { return Err(NtStatus::OBJECT_TYPE_MISMATCH) };
     let (s, granted) = (s.clone(), e.access.0);
-    match s.kind {
-        SyncKind::Event | SyncKind::Semaphore if granted & event::MODIFY_STATE == 0 => {
-            return Err(NtStatus::ACCESS_DENIED);
-        }
-        SyncKind::Event => {
-            b.engine.set_event(&s.obj).map_err(|_| NtStatus::OBJECT_TYPE_MISMATCH)?;
-        }
-        SyncKind::Semaphore => {
-            signal_semaphore(b, &s, 1)?;
-        }
-        SyncKind::Mutant => {
-            signal_mutant(b, ctx, &s)?;
-        }
+    if matches!(s.kind, SyncKind::Event | SyncKind::Semaphore) && granted & event::MODIFY_STATE == 0 {
+        return Err(NtStatus::ACCESS_DENIED);
     }
+    op.signal = Some((s.obj.clone(), s.kind));
     Ok(op)
 }
 

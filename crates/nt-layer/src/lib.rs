@@ -472,13 +472,13 @@ impl NtLayer {
                     // Another lock is in the way: wait for one to go.
                     Err(NtStatus::PENDING) => {
                         let _ = sync::SyncBackend::reset_event(&self.engine, &self.lock_event);
-                        let wait = waits::WaitOp {
-                            engine: self.engine.clone(),
-                            objs: vec![self.lock_event.clone()],
-                            all: false,
-                            owner: ctx.tid,
-                            timeout: sync::Timeout::Infinite,
-                        };
+                        let wait = waits::WaitOp::new(
+                            self.engine.clone(),
+                            vec![self.lock_event.clone()],
+                            false,
+                            ctx.tid,
+                            sync::Timeout::Infinite,
+                        );
                         return Handled::Block(Blocking::Lock { wait, retry: req });
                     }
                     Err(s) => Some(Err(s)),
