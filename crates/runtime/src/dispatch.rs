@@ -635,6 +635,7 @@ impl<H: Host> Runtime<H> {
                 self.alertable_delay(interval)
             }
             LocalRequest::QueueApc { thread, routine, arguments } => self.queue_apc(thread, routine, arguments),
+            LocalRequest::TestAlert => self.test_alert(),
             LocalRequest::Delay { alertable: _, interval } => {
                 if interval == 0 {
                     std::thread::yield_now();

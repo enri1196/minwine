@@ -6,6 +6,10 @@
 //! `NtDelayExecution`, or the thread's start. It runs through the callback
 //! bridge (D232) on the thread's own guest stack, one APC at a time, oldest
 //! first, until none is left; the wait then returns `STATUS_USER_APC`.
+//!
+//! The thread's `NtAlertThread` alert (D246) is taken before any APC: an
+//! alertable wait it ended, and `NtTestAlert`, return `STATUS_ALERTED` and
+//! leave the APCs queued for the next delivery point.
 
 use gateway::Completion;
 use nt_layer::threads::UserApc;
@@ -60,15 +64,46 @@ impl<H: Host> Runtime<H> {
         modules.add_ref(1, base.ok_or(NtStatus::NOT_SUPPORTED)?)
     }
 
-    /// An alertable wait ended with an alert: run the calling thread's
-    /// APCs. `STATUS_USER_APC` if any ran; `STATUS_ALERTED` if none was
-    /// queued (no producer alerts without one, D245).
+    /// An alertable wait ended with an alert: the thread's own alert, if
+    /// set, is taken first and reported as `STATUS_ALERTED` (D246);
+    /// otherwise the calling thread's APCs run. `STATUS_USER_APC` if any
+    /// ran; `STATUS_ALERTED` if none was queued.
     pub(crate) fn alerted(&self) -> GateResult {
+        if self.take_thread_alert(false) == Some(true) {
+            return status(NtStatus::ALERTED);
+        }
         match self.deliver_user_apcs() {
             Ok(true) => status(NtStatus::USER_APC),
             Ok(false) => status(NtStatus::ALERTED),
             Err(end) => end,
         }
+    }
+
+    /// `NtTestAlert()` (D246): the thread's alert, if set, is taken
+    /// (`STATUS_ALERTED`, its APCs stay queued); otherwise its queued APCs
+    /// run here (`STATUS_USER_APC`); otherwise `STATUS_SUCCESS`.
+    pub(crate) fn test_alert(&self) -> GateResult {
+        if self.in_process.is_none() {
+            return status(NtStatus::NOT_SUPPORTED);
+        }
+        match self.take_thread_alert(true) {
+            None => completion(Completion::Park),
+            Some(true) => status(NtStatus::ALERTED),
+            Some(false) => match self.deliver_user_apcs() {
+                Ok(true) => status(NtStatus::USER_APC),
+                Ok(false) => status(NtStatus::SUCCESS),
+                Err(end) => end,
+            },
+        }
+    }
+
+    /// Take the calling thread's `NtAlertThread` alert: `Some(true)` if it
+    /// was set. With `check_served`, `None` if the NT layer no longer serves
+    /// the thread, which then parks (D72). A thread with no NT thread
+    /// object has none.
+    fn take_thread_alert(&self, check_served: bool) -> Option<bool> {
+        let (Some(gateway), Some(cur)) = (&self.in_process, threads::current()) else { return Some(false) };
+        gateway.with_nt_layer(|nt| (!check_served || nt.serves(cur.ctx.tid)).then(|| nt.take_thread_alert(&cur.ctx)))
     }
 
     /// Run the calling thread's APCs, oldest first, until none is left,
