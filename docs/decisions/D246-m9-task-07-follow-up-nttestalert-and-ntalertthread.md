@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-10
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D247
 - **Superseded by:** —
 
 Recorded 2026-11-10 before implementation. ntdll exports `NtAlertThread` and

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-10
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D247
 - **Superseded by:** —
 
 The userspace `Engine` in `crates/nt-layer/src/sync.rs` stays the only

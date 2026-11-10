@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-246 entries: 235 active, 11 superseded.
+247 entries: 236 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -267,9 +267,10 @@ is in `claude.md`, section "Decisions".
 | D240 | Hold WM_QUIT behind pending messages (M9 Task 04) | active | M9 | — | — | [D240-hold-wm-quit-behind-pending-messages-m9-task-04.md](D240-hold-wm-quit-behind-pending-messages-m9-task-04.md) |
 | D241 | M9 host profiles, result schema and native evidence replay (M9 Task 05) | active | M9 | — | — | [D241-m9-host-profiles-result-schema-and-native-evidence-replay-m9-task-05.md](D241-m9-host-profiles-result-schema-and-native-evidence-replay-m9-task-05.md) |
 | D242 | M9 win32-tier target set: Notepad++, SumatraPDF, Chocolate Doom and OpenTTD (M9 Task 05) | active | M9 | — | — | [D242-m9-target-set-notepad-plus-plus-sumatrapdf-chocolate-doom-and-openttd-m9-task-05.md](D242-m9-target-set-notepad-plus-plus-sumatrapdf-chocolate-doom-and-openttd-m9-task-05.md) |
-| D243 | M9 Task 06: the unified NT wait contract, readiness sources and the alert channel | active | M9 | — | — | [D243-m9-task-06-unified-nt-wait-contract-readiness-sources-and-alert-channel.md](D243-m9-task-06-unified-nt-wait-contract-readiness-sources-and-alert-channel.md) |
+| D243 | M9 Task 06: the unified NT wait contract, readiness sources and the alert channel | active | M9 | D247 | — | [D243-m9-task-06-unified-nt-wait-contract-readiness-sources-and-alert-channel.md](D243-m9-task-06-unified-nt-wait-contract-readiness-sources-and-alert-channel.md) |
 | D244 | M9 Task 06 closed with its native Windows run deferred; Task 07 unblocked (M9) | active | M9 | — | — | [D244-m9-task-06-closed-with-its-native-windows-run-deferred-m9-task-07-unblocked.md](D244-m9-task-06-closed-with-its-native-windows-run-deferred-m9-task-07-unblocked.md) |
-| D245 | M9 Task 07: user APC queues, alertable waits and delivery through the callback bridge | active | M9 | D246 | — | [D245-m9-task-07-user-apc-queues-alertable-waits-and-delivery-through-the-callback-bridge.md](D245-m9-task-07-user-apc-queues-alertable-waits-and-delivery-through-the-callback-bridge.md) |
-| D246 | M9 Task 07 follow-up: NtTestAlert and NtAlertThread | active | M9 | — | — | [D246-m9-task-07-follow-up-nttestalert-and-ntalertthread.md](D246-m9-task-07-follow-up-nttestalert-and-ntalertthread.md) |
+| D245 | M9 Task 07: user APC queues, alertable waits and delivery through the callback bridge | active | M9 | D246, D247 | — | [D245-m9-task-07-user-apc-queues-alertable-waits-and-delivery-through-the-callback-bridge.md](D245-m9-task-07-user-apc-queues-alertable-waits-and-delivery-through-the-callback-bridge.md) |
+| D246 | M9 Task 07 follow-up: NtTestAlert and NtAlertThread | active | M9 | D247 | — | [D246-m9-task-07-follow-up-nttestalert-and-ntalertthread.md](D246-m9-task-07-follow-up-nttestalert-and-ntalertthread.md) |
+| D247 | M9 Task 07: a pending APC wins over a signalled object in an alertable wait (amends D243) | active | M9 | — | — | [D247-m9-task-07-a-pending-apc-wins-over-a-signalled-object-in-an-alertable-wait-amends-d243.md](D247-m9-task-07-a-pending-apc-wins-over-a-signalled-object-in-an-alertable-wait-amends-d243.md) |
 
 <!-- index:end -->
