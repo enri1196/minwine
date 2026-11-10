@@ -669,7 +669,7 @@ Benchmark baseline and result, if applicable: none.
 Remaining limitations / external blockers / follow-up owners: completion item 3 is blocked on the user's selection of two or more programs from `docs/m9-target-runs.md`; the selection and scripts then go into a D entry and the chosen manifest entries become `selected`. The first `--start-compositor` run must happen from a spare VT or session (D238). audio-loopback has no owned sink until Task 31. Target execution (`targets run`) is Task 45's.
 Selection: D242 (user, 2026-11-10) selects Notepad++, SumatraPDF, Chocolate Doom and OpenTTD; their manifest entries are `selected`. Remaining work for these targets belongs to Task 45 (runner) and the Proton comparison (plan §5.2). Finished UTC and final revision: the commit that adds this record on master.
 
-### Task 06 [PROGRESS] — Extend the existing userspace engine and define unified NT waits
+### Task 06 [DONE] — Extend the existing userspace engine and define unified NT waits
 
 **Dependencies:** 05. **Primary files:** `crates/nt-layer/src/{sync,waits,handles,threads}.rs`;
 `crates/sys/src/futex.rs`; `crates/gateway`, runtime wait integration.
@@ -707,7 +707,7 @@ close, cancellation and shutdown. Compare supported cases on native Windows.
 
 - [x] The existing userspace engine and fast paths remain production, with no M6 semantic or measured performance regression (the record below: M6 cases pass, A/B within run-to-run variation).
 - [x] Mixed readiness, cancellation, wait-all and owner death have stress evidence (`sync/tests/stress.rs`, `gateway/src/tests/waits.rs`, `m9_wait_races`).
-- [ ] Production needs no kernel sync device; the engine's own suites and Windows conformance cases carry the evidence (D239). No device is used and the engine suites and conformance cases pass under minwine (and `m9_wait_races` under Wine 11.21), but the native Windows run of `m9_wait_races` is not captured yet.
+- [ ] Production needs no kernel sync device; the engine's own suites and Windows conformance cases carry the evidence (D239). Native Windows run of `m9_wait_races` deferred by D244 (open follow-up, not evidence). No device is used and the engine suites and conformance cases pass under minwine (and `m9_wait_races` under Wine 11.21), but the native Windows run of `m9_wait_races` is not captured yet.
 
 Execution record
 Owner / agent / session: Claude Code agent session, 2026-11-10.
@@ -722,7 +722,7 @@ Commands, exit codes and log paths: `timeout 900 cargo test -p nt-layer` 0 (126 
 Windows / compositor / hardware evidence and exact versions: no native Windows run; none is possible from this machine. `m9_wait_races` passes under minwine and under Wine 11.21 (run directly with `wine`, default prefix, all five families ok). The alert-vs-object precedence follows the NT kernel order from the literature and is unverified natively (Task 07's native APC fixture must confirm it). Host Linux 7.3.1-1-cachyos.
 Benchmark baseline and result, if applicable: `cargo xtask bench --engines minwine --warmups 3 --samples 15 event-ping-pong critical-section critical-section-contention srw-contention nt-query`, ns-per-op medians (IQR). Before (8ffd95d, `bench-before.log`): event-ping-pong 958.2 (19.5), critical-section 8.135, critical-section-contention 34.49, srw-contention 30.75, nt-query 128.1 (0.38). After (2d8c171, `bench-after.log`): 975.8 (29.1), 8.129, 32.27, 30.86, 132.3 (0.45). nt-query takes no changed path, so the same workloads ran alternately in the same tree (`--samples 20`, base = 8ffd95d's `crates/nt-layer/src` and `gateway/src/lib.rs`): base 965.6 / 1000.4, change 985.1 / 1002.8 for event-ping-pong (paired +2.0% and +0.2%, IQR 18–41); nt-query base 128.6 / 143.7, change 131.5 / 131.3; critical-section 8.14/8.16 vs 8.14/8.13; contention and SRW unchanged within IQR. A base rebuilt in a scratch worktree measured nt-query 149.4 and event-ping-pong 985.1. Conclusion: the differences are within run-to-run and build-to-build variation; no regression is measured. The waiter's hot path gains only the outcome-word decode and an `alertable &&` test. Logs `bench-*.log`, `ab-*.log`; run directories under `target/bench/`.
 Remaining limitations / external blockers / follow-up owners: blocker for [DONE]: the native Windows run of `m9_wait_races` (profile native-windows, a release profile of the case) and the native comparison the validation asks for. Follow-ups by owner: Task 07 decodes `Alertable`, queues APCs, calls `Engine::alert`/`take_alert`, maps an alerted wait to `STATUS_USER_APC` and confirms the alert-vs-object order natively; Tasks 08/12/14/23 create `ReadySource`s for timers, ports, process exit and queues and append them with `WaitOp::add_ready`; Task 13 adds cross-process shared state (D219); a `futex_waitv` notification path stays Task 44's.
-Finished UTC and final revision or working-tree diff hash: 2026-11-10T08:41Z; the commit that adds this record on master. Task stays [PROGRESS] on the native Windows blocker.
+Finished UTC and final revision or working-tree diff hash: 2026-11-10T08:41Z; the commit that adds this record on master. Closed as [DONE] under D244: the native Windows run of `m9_wait_races` is deferred, not evidence.
 
 ### Task 07 [TODO] — Implement user APC queues and alertable waits
 
