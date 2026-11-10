@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-248 entries: 237 active, 11 superseded.
+250 entries: 239 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -269,9 +269,11 @@ is in `claude.md`, section "Decisions".
 | D242 | M9 win32-tier target set: Notepad++, SumatraPDF, Chocolate Doom and OpenTTD (M9 Task 05) | active | M9 | — | — | [D242-m9-target-set-notepad-plus-plus-sumatrapdf-chocolate-doom-and-openttd-m9-task-05.md](D242-m9-target-set-notepad-plus-plus-sumatrapdf-chocolate-doom-and-openttd-m9-task-05.md) |
 | D243 | M9 Task 06: the unified NT wait contract, readiness sources and the alert channel | active | M9 | D247 | — | [D243-m9-task-06-unified-nt-wait-contract-readiness-sources-and-alert-channel.md](D243-m9-task-06-unified-nt-wait-contract-readiness-sources-and-alert-channel.md) |
 | D244 | M9 Task 06 closed with its native Windows run deferred; Task 07 unblocked (M9) | active | M9 | — | — | [D244-m9-task-06-closed-with-its-native-windows-run-deferred-m9-task-07-unblocked.md](D244-m9-task-06-closed-with-its-native-windows-run-deferred-m9-task-07-unblocked.md) |
-| D245 | M9 Task 07: user APC queues, alertable waits and delivery through the callback bridge | active | M9 | D246, D247 | — | [D245-m9-task-07-user-apc-queues-alertable-waits-and-delivery-through-the-callback-bridge.md](D245-m9-task-07-user-apc-queues-alertable-waits-and-delivery-through-the-callback-bridge.md) |
+| D245 | M9 Task 07: user APC queues, alertable waits and delivery through the callback bridge | active | M9 | D246, D247, D249, D250 | — | [D245-m9-task-07-user-apc-queues-alertable-waits-and-delivery-through-the-callback-bridge.md](D245-m9-task-07-user-apc-queues-alertable-waits-and-delivery-through-the-callback-bridge.md) |
 | D246 | M9 Task 07 follow-up: NtTestAlert and NtAlertThread | active | M9 | D247, D248 | — | [D246-m9-task-07-follow-up-nttestalert-and-ntalertthread.md](D246-m9-task-07-follow-up-nttestalert-and-ntalertthread.md) |
 | D247 | M9 Task 07: a pending APC wins over a signalled object in an alertable wait (amends D243) | active | M9 | — | — | [D247-m9-task-07-a-pending-apc-wins-over-a-signalled-object-in-an-alertable-wait-amends-d243.md](D247-m9-task-07-a-pending-apc-wins-over-a-signalled-object-in-an-alertable-wait-amends-d243.md) |
 | D248 | M9 Task 07: NtTestAlert returns STATUS_SUCCESS after delivering APCs (amends D246) | active | M9 | — | — | [D248-m9-task-07-nttestalert-returns-status-success-after-delivering-apcs-amends-d246.md](D248-m9-task-07-nttestalert-returns-status-success-after-delivering-apcs-amends-d246.md) |
+| D249 | M9 Task 07: an exception an APC does not handle reaches the frame that made the alertable wait | active | M9 | — | — | [D249-m9-task-07-an-exception-an-apc-does-not-handle-reaches-the-frame-that-made-the-alertable-wait.md](D249-m9-task-07-an-exception-an-apc-does-not-handle-reaches-the-frame-that-made-the-alertable-wait.md) |
+| D250 | M9 Task 07: NtQueueApcThread refuses routines outside every loaded image (kept) | active | M9 | — | — | [D250-m9-task-07-ntqueueapcthread-refuses-routines-outside-every-loaded-image-kept.md](D250-m9-task-07-ntqueueapcthread-refuses-routines-outside-every-loaded-image-kept.md) |
 
 <!-- index:end -->
