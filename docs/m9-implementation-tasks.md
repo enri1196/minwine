@@ -724,7 +724,7 @@ Benchmark baseline and result, if applicable: `cargo xtask bench --engines minwi
 Remaining limitations / external blockers / follow-up owners: blocker for [DONE]: the native Windows run of `m9_wait_races` (profile native-windows, a release profile of the case) and the native comparison the validation asks for. Follow-ups by owner: Task 07 decodes `Alertable`, queues APCs, calls `Engine::alert`/`take_alert`, maps an alerted wait to `STATUS_USER_APC` and confirms the alert-vs-object order natively; Tasks 08/12/14/23 create `ReadySource`s for timers, ports, process exit and queues and append them with `WaitOp::add_ready`; Task 13 adds cross-process shared state (D219); a `futex_waitv` notification path stays Task 44's.
 Finished UTC and final revision or working-tree diff hash: 2026-11-10T08:41Z; the commit that adds this record on master. Closed as [DONE] under D244: the native Windows run of `m9_wait_races` is deferred, not evidence.
 
-### Task 07 [TODO] — Implement user APC queues and alertable waits
+### Task 07 [PROGRESS] — Implement user APC queues and alertable waits
 
 **Dependencies:** 06. **Primary files:** runtime thread/dispatch state;
 `crates/nt-{types,abi,layer}`; `guest-dlls/ntdll`;
@@ -755,6 +755,15 @@ exception/register-preservation callback test.
 - [ ] APCs execute only on the intended Windows thread at valid delivery points.
 - [ ] Alertable outcomes, nested delivery, exception and exit behavior are tested.
 - [ ] I/O and timer tasks can queue callbacks without depending on their implementations.
+
+Execution record
+Owner / agent / session: Claude Code agent session, 2026-11-10.
+Claimed UTC: 2026-11-10T11:09Z (Task 06 [DONE] under D244, which also unblocks this task).
+Starting branch, HEAD and worktree changes: master at d82bc75, clean worktree.
+Dependency evidence checked: Task 06 [DONE] (D243, D244); D230–D235 (callback bridge, registration lifetime, Windows-thread ownership); D52, D72, D79 (nested guest calls, park at exit, host exception boundary).
+Current model (before any change): the runtime keeps a `ThreadInfo` per guest thread in its `ThreadTable` (tid, TEB, park state, the `NtAlertThreadByThreadId` futex word); each host thread running guest code has a thread-local `Current` with its gateway, `CallCtx` and `GuestCaller` (`SysCaller`). The NT layer keeps its own `ThreadObject` per Windows thread (tid, exit event, start gate, `ThreadState`), reached through handles; `exit_current`, `end_others` and `kill_unstarted` retire it. The Task 03 bridge: `Runtime::register_callback(module, entry)` takes the loader lock then the module table, requires the entry in a loaded non-synthetic image, pins that module (D232) and binds a `CallbackContext` to the calling thread's `Current`; `CallbackContext::invoke` refuses another thread or a detached context and calls `GuestCaller::call`, which runs the entry on that thread's guest stack below the gate caller's frame (`sys::gate::call_nested_frame`, callee-saved state preserved, at most 16 deep) or at the stack top outside a gate call (`enter_frame`). Task 04's `callback_at` registers a WndProc this way. The Task 06 alert channel: `Engine::alert(owner)` ends that owner's queued alertable waits with `Alerted`, else leaves one pending bit; `take_alert` consumes it; `wait_with` tries the objects before a pending alert; `WaitOp::run` maps `Alerted` to `STATUS_ALERTED`, but `WaitOp.alertable` is always false. Where `Alertable` is dropped: `nt_abi::decode` for `NtWaitForSingleObject` (arg 1), `NtWaitForMultipleObjects` (arg 3) and `NtSignalAndWaitForSingleObject` (arg 2); `nt_abi::local::decode` for `NtDelayExecution` (arg 0), whose runtime handler sleeps with `std::thread::sleep`. kernelbase passes the flags; `SleepEx` always returns 0; `QueueUserAPC` and `NtQueueApcThread` are not exported.
+Decision entries and scope-ledger rows: see below (filled in as the work lands).
+Benchmark baseline and result, if applicable: before (d82bc75, `target/m9/task-07/bench-before.log`): `cargo xtask bench --engines minwine --warmups 3 --samples 15 event-ping-pong critical-section critical-section-contention srw-contention nt-query`, ns-per-op medians (IQR): event-ping-pong 998.1 (13.3), critical-section 8.142 (0.045), critical-section-contention 33.24 (3.46), srw-contention 31.55 (1.22), nt-query 131.5 (0.96).
 
 ### Task 08 [TODO] — Add timerfd-backed waitable timers and a shared timer scheduler
 
