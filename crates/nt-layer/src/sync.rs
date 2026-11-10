@@ -158,12 +158,26 @@ pub struct WaitSpec<'a> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
-    Semaphore { count: u32, max: u32 },
-    Mutex { owner: u32, count: u32, dead: bool },
-    Event { manual: bool, signaled: bool },
+    Semaphore {
+        count: u32,
+        max: u32,
+    },
+    Mutex {
+        owner: u32,
+        count: u32,
+        dead: bool,
+    },
+    Event {
+        manual: bool,
+        signaled: bool,
+    },
     /// A [`ReadySource`]: signaled while `seq` is ahead of `consumed`, or
     /// for good once closed. A wait takes nothing from it.
-    Ready { seq: u64, consumed: u64, closed: bool },
+    Ready {
+        seq: u64,
+        consumed: u64,
+        closed: bool,
+    },
 }
 
 fn release(k: &mut Kind, n: u32) -> Result<u32, SyncError> {

@@ -224,3 +224,128 @@ fn objects_go_away_with_their_last_clone() {
     drop(b);
     assert!(lock(&e.shared).objs.is_empty());
 }
+
+fn spec<'a>(objs: &'a [&'a SyncObject], all: bool, owner: u32, timeout: Timeout) -> WaitSpec<'a> {
+    WaitSpec { objs, all, owner, timeout, alertable: false, signal: None }
+}
+
+#[test]
+fn alerts_end_alertable_waits_and_otherwise_stay_pending() {
+    let e = Engine::new();
+    let ev = e.create_event(true, false).unwrap();
+    assert!(!e.alert(8), "no wait to end: pending");
+    assert_eq!(e.wait(&[&ev], false, 8, POLL), Err(SyncError::Timeout), "a non-alertable wait never sees it");
+    let objs = [&ev];
+    let alertable = WaitSpec { alertable: true, ..spec(&objs, false, 8, POLL) };
+    assert_eq!(e.wait_with(alertable), Err(SyncError::Alerted), "even with a zero timeout");
+    assert_eq!(e.wait_with(alertable), Err(SyncError::Timeout), "taken once");
+    assert!(!e.alert(8));
+    e.set_event(&ev).unwrap();
+    assert_eq!(e.wait_with(alertable), woken(0), "an object wins over a pending alert");
+    assert!(e.take_alert(8), "and the alert stays pending");
+    assert!(!e.take_alert(8));
+    assert!(!e.alert(12) && !e.take_alert(8), "alerts are per owner");
+    assert!(e.take_alert(12));
+}
+
+#[test]
+fn an_alert_ends_a_blocked_wait_all_without_taking_anything() {
+    let e = Engine::new();
+    let (a, s) = (e.create_event(false, true).unwrap(), e.create_semaphore(0, 1).unwrap());
+    let (e2, a2, s2) = (e.clone(), a.clone(), s.clone());
+    let t = thread::spawn(move || {
+        e2.wait_with(WaitSpec { alertable: true, ..spec(&[&a2, &s2], true, 8, Timeout::Infinite) })
+    });
+    queued(&e, 1);
+    assert!(!e.alert(12), "another owner's alert does not end it");
+    assert!(e.alert(8));
+    assert_eq!(t.join().unwrap(), Err(SyncError::Alerted));
+    assert_eq!(e.waiters(), 0);
+    assert_eq!(e.read_event(&a), Ok((false, true)), "the auto-reset event is still set");
+    assert!(!e.take_alert(8), "the alert was used by the wait it ended");
+}
+
+#[test]
+fn cancellation_dequeues_so_a_later_release_goes_to_the_next_waiter() {
+    let e = Engine::new();
+    let m = e.create_mutex(12, 1).unwrap();
+    let spawn = |owner| {
+        let (e, m) = (e.clone(), m.clone());
+        thread::spawn(move || e.wait(&[&m], false, owner, Timeout::Infinite))
+    };
+    let t8 = spawn(8);
+    queued(&e, 1);
+    let t16 = spawn(16);
+    queued(&e, 2);
+    e.cancel(8);
+    assert_eq!(e.waiters(), 1, "dequeued by the cancellation, not later by the waiter");
+    assert_eq!(e.unlock_mutex(&m, 12), Ok(1));
+    assert_eq!(t16.join().unwrap(), woken(0), "the next waiter in line");
+    assert_eq!(t8.join().unwrap(), Err(SyncError::Cancelled));
+    assert_eq!(e.read_mutex(&m), Ok(MutexState { owner: 16, count: 1, abandoned: false }));
+}
+
+#[test]
+fn signal_and_wait_signals_and_queues_in_one_step() {
+    let e = Engine::new();
+    let (m, sem, ev) =
+        (e.create_mutex(0, 0).unwrap(), e.create_semaphore(1, 1).unwrap(), e.create_event(false, false).unwrap());
+    let signal = |o, s| WaitSpec { signal: Some((o, s)), ..spec(&[], false, 8, POLL) };
+    let wait_ev = [&ev];
+    let with = |o, s| WaitSpec { objs: &wait_ev, ..signal(o, s) };
+    assert_eq!(e.wait_with(with(&m, Signal::UnlockMutex)), Err(SyncError::NotOwner), "not owned");
+    assert_eq!(e.wait_with(with(&sem, Signal::ReleaseSemaphore)), Err(SyncError::Overflow));
+    assert_eq!(e.wait_with(with(&sem, Signal::SetEvent)), Err(SyncError::Invalid), "wrong kind");
+    assert_eq!(e.wait_with(with(&ev, Signal::SetEvent)), woken(0), "signal, then take the same event");
+    assert_eq!(e.read_event(&ev), Ok((false, false)));
+    assert_eq!(e.wait(&[&m], false, 8, POLL), woken(0));
+    let wait_m = [&m];
+    let again = WaitSpec { objs: &wait_m, ..signal(&m, Signal::UnlockMutex) };
+    assert_eq!(e.wait_with(again), woken(0), "release and take again");
+    assert_eq!(e.read_mutex(&m), Ok(MutexState { owner: 8, count: 1, abandoned: false }));
+    let by_zero = WaitSpec { owner: 0, ..again };
+    assert_eq!(e.wait_with(by_zero), Err(SyncError::Invalid));
+    e.cancel(8);
+    assert_eq!(e.wait_with(with(&ev, Signal::SetEvent)), Err(SyncError::Cancelled));
+    assert_eq!(e.read_event(&ev), Ok((false, false)), "a cancelled owner signals nothing");
+}
+
+#[test]
+fn ready_sources_are_observed_and_never_consumed_by_a_wait() {
+    let e = Engine::new();
+    let (auto, sem) = (e.create_event(false, false).unwrap(), e.create_semaphore(0, 2).unwrap());
+    let (r, r2) = (e.ready_source(), e.ready_source());
+    assert!(r2.generation() > r.generation(), "generations are never reused");
+    let objs = [&auto, &sem, r.object()];
+    assert_eq!(e.wait(&objs, false, 8, POLL), Err(SyncError::Timeout));
+    assert_eq!(r.notify(), 1);
+    assert_eq!(e.wait(&objs, false, 8, POLL), woken(2));
+    assert_eq!(e.wait(&objs, false, 8, POLL), woken(2), "a wait does not consume it");
+    // Observation: the lowest takeable index, nothing taken.
+    e.set_event(&auto).unwrap();
+    e.release_semaphore(&sem, 1).unwrap();
+    assert_eq!(e.observe(&objs, 8), Ok(Some(0)));
+    assert_eq!((e.read_event(&auto), e.read_semaphore(&sem)), (Ok((false, true)), Ok((1, 2))));
+    // A notification that races with the drain keeps it ready.
+    let seen = r.observe();
+    assert_eq!(seen, Readiness { generation: r.generation(), seq: 1, consumed: 0, closed: false });
+    assert_eq!(r.notify(), 2);
+    assert!(r.consume(seen.seq), "the later notification is unconsumed");
+    assert!(!r.consume(r.observe().seq));
+    assert!(!r.consume(99), "past the sequence is clamped");
+    assert_eq!(r.observe().consumed, 2);
+    assert_eq!(e.wait(&[r.object()], false, 8, POLL), Err(SyncError::Timeout));
+    // A blocked waiter wakes on a notification; a closed source stays ready.
+    let (e2, o2) = (e.clone(), r.object().clone());
+    let t = thread::spawn(move || e2.wait(&[&o2], false, 8, Timeout::Infinite));
+    queued(&e, 1);
+    r.close();
+    assert_eq!(t.join().unwrap(), woken(0));
+    assert_eq!(r.notify(), 2, "a closed source ignores notifications");
+    assert!(r.consume(2) && r.observe().ready());
+    assert_eq!(e.set_event(r.object()), Err(SyncError::Invalid), "not an event");
+    assert_eq!(e.read_event(r.object()), Err(SyncError::Invalid));
+    assert_eq!(e.observe(&[Engine::new().ready_source().object()], 8), Err(SyncError::Invalid));
+}
+
+mod stress;
