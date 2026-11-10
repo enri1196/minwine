@@ -111,7 +111,11 @@ fn check(t: &Target, decision_exists: &dyn Fn(u32) -> bool) -> Result<()> {
         return Err(format!("missing {k}"));
     }
     let one_of = |key: &str, allowed: &[&str]| {
-        if allowed.contains(&t.get(key)) { Ok(()) } else { Err(format!("{key} must be one of {allowed:?}")) }
+        if allowed.contains(&t.get(key)) {
+            Ok(())
+        } else {
+            Err(format!("{key} must be one of {allowed:?}"))
+        }
     };
     one_of("tier", &TIERS)?;
     one_of("status", &STATUSES)?;
@@ -236,10 +240,21 @@ mod tests {
     }
 
     #[test]
-    fn the_repository_manifest_selects_nothing_yet() {
+    fn the_repository_manifest_selects_exactly_the_d242_targets() {
         let root = util::root();
         let targets = parse(&util::read(&root.join(MANIFEST)).unwrap(), &|n| decision_recorded(&root, n)).unwrap();
         assert!(targets.len() >= 2);
-        assert!(targets.iter().all(|t| t.get("status") == "candidate"), "Task 05 lists candidates only");
+        let mut selected: Vec<&str> =
+            targets.iter().filter(|t| t.get("status") == "selected").map(|t| t.id.as_str()).collect();
+        selected.sort_unstable();
+        assert_eq!(
+            selected,
+            ["chocolate-doom", "notepad-plus-plus", "openttd", "sumatrapdf"],
+            "D242 selects these four"
+        );
+        for t in targets.iter().filter(|t| t.get("status") == "selected") {
+            assert_eq!(t.get("decision"), "D242", "{} is selected by D242", t.id);
+        }
+        assert!(targets.iter().filter(|t| t.get("status") != "selected").all(|t| t.get("status") == "candidate"));
     }
 }
