@@ -14,7 +14,8 @@
 # Dispositions are derived by the generator from the coverage target, not written here:
 #   M9                   effective target already M9 (owner must be a Tnn rule)
 #   M9-owned-earlier     Tnn rule, target M0..M8 (M9 extends or completes an earlier row)
-#   M9-reopen-wontfix    Tnn rule, target wontfix (the M9 plan needs it; a D entry reopens it)
+#   M9-reopen-wontfix    Tnn rule in the apc-alertable family, target wontfix (the M9 plan needs it; a D entry reopens it)
+#   wontfix-kept         Tnn rule in another family, target wontfix; not reopened in M9 unless a D entry says so
 #   M9-bounded           Tnn rule, target later or unplanned (proposed M9 scope; promotion in Task 47)
 #   post-M9              POST rule, not an M9 obligation
 #

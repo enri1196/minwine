@@ -43,7 +43,8 @@ change, `--check --strict` again exits 0.
 | **Ledger rows** | **19,357** | 10,703 + 7,891 + 751 + 12 |
 | M9-target rows | 372 | 290 core reference + 64 bcrypt (D195) + 18 kernelbase |
 | M9-owned-earlier | 276 | Owner task extends a row whose target is M0–M8 |
-| M9-reopen-wontfix | 12 | Needs the user's confirmation (§5) |
+| M9-reopen-wontfix | 9 | APC rows owned by Task 07; needs the user's confirmation (§5) |
+| wontfix-kept | 4 | Not reopened in M9: two `CancelSynchronousIo` (Task 11), two console rows (Task 40); §5 |
 | M9-bounded | 1,081 | Proposed M9 scope; later or unplanned target until Task 47 |
 | M9-private-new | 12 | Private bridges |
 | post-M9 | 17,604 | Explicit exclusion (§6) |
@@ -192,11 +193,11 @@ their own execution record.
 | 04 | 30 | 29 M9-bounded, 1 private | window class, queue, `CreateWindowExW` |
 | 05 | 0 | — | evidence profiles |
 | 06 | 10 | 10 owned-earlier | `WaitForSingleObject` and `WaitForMultipleObjects` (non-Ex) |
-| 07 | 24 | 16 owned-earlier, 8 reopen-wontfix | APCs, `SleepEx`, `WaitFor*Ex` |
+| 07 | 25 | 16 owned-earlier, 9 reopen-wontfix | APCs, `SleepEx`, `WaitFor*Ex` |
 | 08 | 67 | 49 bounded, 17 owned-earlier, 1 private | `CreateWaitableTimer`, `Nt*Timer`, threadpool timers |
 | 09 | 5 | 4 owned-earlier, 1 private | `NtReadFile`, `NtWriteFile` |
 | 10 | 0 | 1 private | io_uring reactor bridge |
-| 11 | 27 | 11 owned-earlier, 8 bounded, 6 M9, 2 reopen | `ReadFileEx`, `GetOverlappedResult`, `CancelIoEx` |
+| 11 | 27 | 11 owned-earlier, 8 bounded, 6 M9, 2 wontfix-kept | `ReadFileEx`, `GetOverlappedResult`, `CancelIoEx` |
 | 12 | 35 | 34 bounded, 1 private | IOCP, `GetQueuedCompletionStatus`, threadpool I/O |
 | 13 | 22 | 13 owned-earlier, 8 bounded, 1 private | `DuplicateHandle`, `OpenProcess`, child bootstrap |
 | 14 | 30 | 19 owned-earlier, 11 bounded | `CreateProcessW`, `GetExitCodeProcess`, `GetStdHandle` |
@@ -225,7 +226,7 @@ their own execution record.
 | 37 | 6 | 6 M9 | `BCryptGenerateSymmetricKey`, `BCryptEncrypt` |
 | 38 | 10 | 10 M9 | `BCryptGenerateKeyPair`, `BCryptSignHash` |
 | 39 | 23 | 23 M9 | `BCryptRegisterProvider`, `BCryptCreateContext` |
-| 40 | 299 | 129 M9, 168 owned-earlier, 2 reopen | console terminal core, `_getch`, `_kbhit`, `__conio_common_*` |
+| 40 | 299 | 129 M9, 168 owned-earlier, 2 wontfix-kept | console terminal core, `_getch`, `_kbhit`, `__conio_common_*` |
 | 41 | 150 | 109 M9, 41 bounded | `GetUILanguageInfo`, `UpdateResource`, `LdrRes*` |
 | 42 | 140 | 64 M9, 76 bounded | `_spawnv`, `_popen`, `_cwait`, `_o_system` and their aliases |
 | 43 | 0 | — | Wayland integration and the M10 surface handoff |
@@ -242,17 +243,20 @@ D181 console and CRT moves; Task 19 is next (245 rows, registry).
 
 ## 5. Reopened `wontfix` rows (need the user's confirmation)
 
-These twelve rows currently target `wontfix`. The M9 plan requires them, so the
+Nine APC rows currently target `wontfix`. The M9 plan requires them, so the
 ledger marks them `M9-reopen-wontfix`. Their targets stay `wontfix` until the
-user confirms each reopening and Task 47 records it.
+user confirms the reopening and Task 47 records it.
 
 | Rows | Owner | Reason |
 |---|---|---|
-| `QueueUserAPC` (kernel32, api-ms-win-core-processthreads) | Task 07 | APCs, plan M9 "what games need" |
+| `QueueUserAPC` (kernel32, kernelbase, api-ms-win-core-processthreads) | Task 07 | APCs, plan M9 "what games need" |
 | `NtQueueApcThread`, `NtQueueApcThreadEx`, `ZwQueueApcThread` (ntdll) | Task 07 | Same |
 | `NtAlertThread`, `NtAlertResumeThread`, `NtTestAlert` (ntdll) | Task 07 | Alertable waits |
-| `CancelSynchronousIo` (kernel32, api-ms-win-core-io) | Task 11 | Cancellation of synchronous I/O |
-| `OpenConsoleW`, `GetConsoleInputWaitHandle` (kernel32) | Task 40 | Console extensions D181 assigns to M9 |
+
+Four further `wontfix` rows are `wontfix-kept`: they are not reopened in M9 and
+need no decision here. `CancelSynchronousIo` (kernel32 and api-ms-win-core-io,
+Task 11) and `OpenConsoleW` and `GetConsoleInputWaitHandle` (kernel32, Task 40)
+stay `wontfix` unless a D entry reopens them in their own tasks.
 
 ## 6. Explicit post-M9 boundary
 
@@ -382,7 +386,7 @@ What a number would need, and what is not yet stated:
 ## 10. Decisions the user must make
 
 1. Confirm or narrow the 1,081 `M9-bounded` rows (the proposed families, §4).
-2. Confirm the twelve reopened `wontfix` rows (§5).
+2. Confirm the nine reopened APC `wontfix` rows (§5).
 3. Confirm the post-M9 boundary and the untracked-DLL list (§6), including
    `xinput1_3`, `xaudio2_8` and `comctl32`.
 4. Provide the staffing and external-evidence assumptions for §9.

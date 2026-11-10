@@ -1525,7 +1525,7 @@ api-ms-win-core-io-l1-1-0.dll	GetQueuedCompletionStatus	core	later	missing	T12	M
 api-ms-win-core-io-l1-1-0.dll	GetQueuedCompletionStatusEx	core	later	missing	T12	M9-bounded	iocp-threadpool-io	iocp
 api-ms-win-core-io-l1-1-0.dll	PostQueuedCompletionStatus	core	later	missing	T12	M9-bounded	iocp-threadpool-io	iocp
 api-ms-win-core-io-l1-1-1.dll	CancelIo	core	later	missing	T11	M9-bounded	overlapped-win32	overlapped
-api-ms-win-core-io-l1-1-1.dll	CancelSynchronousIo	core	wontfix	missing	T11	M9-reopen-wontfix	overlapped-win32	overlapped
+api-ms-win-core-io-l1-1-1.dll	CancelSynchronousIo	core	wontfix	missing	T11	wontfix-kept	overlapped-win32	overlapped
 api-ms-win-core-io-l1-1-1.dll	GetOverlappedResultEx	core	later	missing	T11	M9-bounded	overlapped-win32	overlapped
 api-ms-win-core-job-l1-1-0.dll	IsProcessInJob	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-job-l2-1-0.dll	AssignProcessToJobObject	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -7485,7 +7485,7 @@ kernel32.dll	CalloutOnFiberStack	core	later	missing	POST	post-M9	tier-default-po
 kernel32.dll	CancelDeviceWakeupRequest	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	CancelIo	core	later	missing	T11	M9-bounded	overlapped-win32	overlapped
 kernel32.dll	CancelIoEx	core	M8	partial	T11	M9-owned-earlier	overlapped-win32	overlapped
-kernel32.dll	CancelSynchronousIo	core	wontfix	missing	T11	M9-reopen-wontfix	overlapped-win32	overlapped
+kernel32.dll	CancelSynchronousIo	core	wontfix	missing	T11	wontfix-kept	overlapped-win32	overlapped
 kernel32.dll	CancelThreadpoolIo	core	later	missing	T12	M9-bounded	iocp-threadpool-io	iocp
 kernel32.dll	CancelTimerQueueTimer	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	CancelWaitableTimer	core	later	missing	T08	M9-bounded	timers-scheduler	timers
@@ -7895,7 +7895,7 @@ kernel32.dll	GetConsoleHardwareState	core	wontfix	missing	POST	post-M9	tier-defa
 kernel32.dll	GetConsoleHistoryInfo	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	GetConsoleInputExeNameA	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	GetConsoleInputExeNameW	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
-kernel32.dll	GetConsoleInputWaitHandle	core	wontfix	missing	T40	M9-reopen-wontfix	console-terminal-core	console
+kernel32.dll	GetConsoleInputWaitHandle	core	wontfix	missing	T40	wontfix-kept	console-terminal-core	console
 kernel32.dll	GetConsoleKeyboardLayoutNameA	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	GetConsoleKeyboardLayoutNameW	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	GetConsoleMode	core	M4	tested	T40	M9-owned-earlier	console-terminal-core	console
@@ -8439,7 +8439,7 @@ kernel32.dll	NotifyUILanguageChange	core	M9	missing	T41	M9	ui-language-mui-resou
 kernel32.dll	NtVdm64CreateProcessInternalW	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	OOBEComplete	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	OfferVirtualMemory	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-kernel32.dll	OpenConsoleW	core	wontfix	missing	T40	M9-reopen-wontfix	console-terminal-core	console
+kernel32.dll	OpenConsoleW	core	wontfix	missing	T40	wontfix-kept	console-terminal-core	console
 kernel32.dll	OpenConsoleWStub	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	OpenDataFile	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	OpenEventA	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked

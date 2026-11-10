@@ -77,7 +77,7 @@ function process(d, n0, t, st, tier,   n, hit, i, owner, disp) {
     if (t == "M9") { bad(d, n0, t, "M9 target matched only by post-M9 rule " rid[hit]); return }
     disp = "post-M9"
   } else if (t == "M9") disp = "M9"
-  else if (t == "wontfix") disp = "M9-reopen-wontfix"
+  else if (t == "wontfix") disp = (rfam[hit] == "apc-alertable" ? "M9-reopen-wontfix" : "wontfix-kept")
   else if (t ~ /^M[0-8]$/) disp = "M9-owned-earlier"
   else if (t == "later" || t == "unplanned") disp = "M9-bounded"
   else { bad(d, n0, t, "owner " owner " conflicts with target " t); return }
