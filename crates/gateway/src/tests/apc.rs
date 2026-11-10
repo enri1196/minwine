@@ -168,3 +168,48 @@ fn queued_apcs_win_over_signalled_objects_through_the_gateway() {
     assert!(!gw.with_nt_layer(|nt| nt.engine().take_alert(b.tid)), "no stale alert");
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// A delivery that an exception abandons (D249): ntdll took one APC, which
+/// raised, and the handler around the wait ran; the APCs still queued stay
+/// queued and pending. The next alertable wait ends at once (before a
+/// signalled object, D247) without taking the object, a non-alertable wait
+/// never sees them, and with the last one taken no alert is left.
+#[test]
+fn apcs_left_by_an_abandoned_delivery_end_the_next_alertable_wait() {
+    let (gw, mem, _, dir) = setup("apc-abandoned");
+    let (out, zero) = (OA + 0x100, OA + 0x180);
+    mem.write_u64(zero, 0).unwrap();
+    let c = RawCall::new(Sysno::NtCreateEvent, &[out, 0x1F_0003, 0, 1, 1]);
+    assert_eq!(gw.call(CTX, &c), Completion::Return(NtStatus::SUCCESS));
+    let auto = mem.read_u64(out).unwrap();
+    let r = gw.with_nt_layer(|nt| nt.register_thread(0x1F_FFFF, 0, 0, 0)).unwrap();
+    let b = CallCtx { pid: 8, tid: r.tid };
+    assert_eq!(gw.start_thread(b, 0x7000), Completion::Return(NtStatus::SUCCESS));
+    for n in 1..=3 {
+        let apc = UserApc { routine: 0x1000, context: n, argument1: 0, argument2: 0 };
+        assert_eq!(gw.with_nt_layer(|nt| nt.queue_user_apc(&CTX, r.handle, apc)), Ok(()));
+    }
+    let alerted = Completion::Return(NtStatus::ALERTED);
+    let infinite = RawCall::new(Sysno::NtWaitForSingleObject, &[auto, 1, 0]);
+    let next = || gw.with_nt_layer(|nt| nt.next_user_apc(&b)).map(|a| a.context);
+    // The first delivery takes APC 1, which raises: the loop stops there.
+    assert_eq!(gw.call(b, &infinite), alerted);
+    assert_eq!(next(), Some(1));
+    // A non-alertable wait neither ends for them nor takes them.
+    let poll = RawCall::new(Sysno::NtWaitForSingleObject, &[auto, 0, zero]);
+    assert_eq!(gw.call(b, &poll), Completion::Return(NtStatus(0)), "takes the object");
+    let set = RawCall::new(Sysno::NtSetEvent, &[auto, 0]);
+    assert_eq!(gw.call(CTX, &set), Completion::Return(NtStatus::SUCCESS));
+    // The next alertable wait, with no timeout, ends at once for APCs 2
+    // and 3, before the signalled object.
+    assert_eq!(gw.call(b, &infinite), alerted);
+    assert_eq!(next(), Some(2));
+    assert_eq!(next(), Some(3));
+    assert_eq!(next(), None);
+    assert!(!gw.with_nt_layer(|nt| nt.engine().has_user_apcs(b.tid)), "no APC mark left");
+    // Nothing pending: the alertable wait takes the object.
+    assert_eq!(gw.call(b, &infinite), Completion::Return(NtStatus(0)));
+    let alertable_poll = RawCall::new(Sysno::NtWaitForSingleObject, &[auto, 1, zero]);
+    assert_eq!(gw.call(b, &alertable_poll), Completion::Return(NtStatus::TIMEOUT), "no stale alert");
+    std::fs::remove_dir_all(dir).unwrap();
+}

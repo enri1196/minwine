@@ -140,6 +140,12 @@ pub enum LocalRequest {
     /// `NtTestAlert()` (D246): take the calling thread's alert, or run its
     /// user APCs.
     TestAlert,
+    /// `MinwineNextUserApc(Apc)` (D249): take the calling thread's oldest
+    /// user APC into the 32-byte record at `apc` (routine, then its three
+    /// arguments), for ntdll to call.
+    NextUserApc {
+        apc: GuestPtr<[u64; 4]>,
+    },
     /// `NtWaitForAlertByThreadId(Address, Timeout)`.
     WaitForAlert {
         address: u64,
@@ -398,6 +404,7 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory) -> Result<LocalRequest, NtS
         },
         Sysno::NtYieldExecution => Ok(LocalRequest::Yield),
         Sysno::NtTestAlert => Ok(LocalRequest::TestAlert),
+        Sysno::MinwineNextUserApc => Ok(LocalRequest::NextUserApc { apc: out_ptr(a[0], 8)? }),
         Sysno::NtWaitForAlertByThreadId => {
             Ok(LocalRequest::WaitForAlert { address: a[0], timeout: crate::read_timeout(mem, a[1])? })
         }

@@ -612,6 +612,11 @@ mod local_calls {
         );
         // NtTestAlert takes no argument; extra register values are ignored (D246).
         assert_eq!(d(Sysno::NtTestAlert, &[]), Ok(LocalRequest::TestAlert));
+        // MinwineNextUserApc: an aligned, non-NULL record pointer (D249);
+        // the runtime writes it.
+        assert_eq!(d(Sysno::MinwineNextUserApc, &[BASE]), Ok(LocalRequest::NextUserApc { apc: GuestPtr::new(BASE) }));
+        assert_eq!(d(Sysno::MinwineNextUserApc, &[0]), Err(NtStatus::ACCESS_VIOLATION));
+        assert_eq!(d(Sysno::MinwineNextUserApc, &[BASE + 4]), Err(NtStatus::DATATYPE_MISALIGNMENT));
     }
 }
 

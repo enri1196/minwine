@@ -1,13 +1,18 @@
 //! User APCs end to end through the dispatcher (M9 Task 07, D245): queued
-//! by `NtQueueApcThread`, run through the callback bridge on their own
-//! thread at alertable waits only, oldest first, nested and reentrant; and
-//! the thread alert of `NtAlertThread` and `NtTestAlert` (D246).
+//! by `NtQueueApcThread`, taken by their own thread after an alertable call
+//! with `MinwineNextUserApc` and called by ntdll (D249, modelled here by
+//! [`Apcs::ntdll`]), oldest first, nested and reentrant; an APC that raises
+//! leaves the rest queued; and the thread alert of `NtAlertThread` and
+//! `NtTestAlert` (D246).
 use super::*;
 use std::sync::Weak;
 
 const EVENT_ALL: u64 = 0x1F_0003;
 
 /// The guest double: records each APC's arguments and acts on its context.
+/// It runs a routine either from ntdll's delivery loop after an alertable
+/// call ([`Apcs::ntdll`], D249) or through the callback bridge at the
+/// thread's start ([`Caller`]).
 #[derive(Default)]
 struct Apcs {
     rt: OnceLock<Weak<Runtime<MockHost>>>,
@@ -24,46 +29,101 @@ const REQUEUE: u64 = 200; // queues the APC with context REQUEUE + 1 to itself
 const EXIT: u64 = 300; // ExitProcess(0x42)
 const EXIT_THREAD: u64 = 400; // ExitThread(0x43)
 const TEST: u64 = 500; // NtTestAlert inside the routine (D246)
+const RAISE: u64 = 600; // raises an exception the routine does not handle (D249)
 
-struct Caller(Arc<Apcs>);
+/// How a routine of the double ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Ended {
+    Returned,
+    /// It left through the gate's exit (`ExitProcess`, `ExitThread`).
+    Gate(GateResult),
+    /// An exception it did not handle: the guest unwinds past ntdll's
+    /// delivery loop to a handler around the wait (D249).
+    Raised,
+}
 
-impl Caller {
-    fn raw(&self, rt: &Runtime<MockHost>, at: u64, call: RawCall) -> NtStatus {
-        rt.mem.write(at, &call.to_bytes()).unwrap();
-        match rt.dispatch(at) {
-            GateResult::Return(s) => NtStatus(s),
-            other => panic!("{other:?}"),
+impl Apcs {
+    /// The routine at `entry`, as the guest would run it.
+    fn routine(&self, entry: u64, a: [u64; 3]) -> Ended {
+        self.log.lock().unwrap().push((entry, a));
+        let Some(rt) = self.rt.get().and_then(Weak::upgrade) else { return Ended::Returned };
+        // Nested calls use their own scratch, below the outer RawCall.
+        let at = self.page + 0x800 + 0x100 * self.nested.lock().unwrap().len() as u64;
+        let gate = |call: RawCall| {
+            rt.mem.write(at, &call.to_bytes()).unwrap();
+            rt.dispatch(at)
+        };
+        let end = match a[0] {
+            NEST => {
+                rt.mem.write_u64(at + 0xE0, 0).unwrap();
+                self.ntdll(&rt, at, RawCall::new(Sysno::NtDelayExecution, &[1, at + 0xE0]))
+            }
+            REQUEUE => {
+                Ended::Gate(gate(RawCall::new(Sysno::NtQueueApcThread, &[u64::MAX - 1, entry, REQUEUE + 1, 0, 0])))
+            }
+            TEST => self.ntdll(&rt, at, RawCall::new(Sysno::NtTestAlert, &[])),
+            EXIT => return Ended::Gate(gate(RawCall::new(Sysno::NtTerminateProcess, &[u64::MAX, 0x42]))),
+            // The test's only thread: a real NtTerminateThread would end the
+            // process, so this models the gate's thread exit.
+            EXIT_THREAD => return Ended::Gate(GateResult::ExitThread(0x43)),
+            RAISE => return Ended::Raised,
+            _ => return Ended::Returned,
+        };
+        match end {
+            Ended::Gate(GateResult::Return(s)) => {
+                self.nested.lock().unwrap().push(NtStatus(s));
+                Ended::Returned
+            }
+            other => other,
         }
     }
+
+    /// ntdll's stub (D249): the gate call at `at`; then, after an alertable
+    /// wait or delay that returned `STATUS_USER_APC`, or `NtTestAlert`
+    /// that returned `STATUS_SUCCESS`, take each queued APC with
+    /// `MinwineNextUserApc` and run it, until none is left.
+    fn ntdll(&self, rt: &Runtime<MockHost>, at: u64, call: RawCall) -> Ended {
+        rt.mem.write(at, &call.to_bytes()).unwrap();
+        let r = rt.dispatch(at);
+        let deliver = match Sysno::from_raw(call.nr) {
+            Some(Sysno::NtTestAlert) => r == GateResult::Return(NtStatus::SUCCESS.to_raw()),
+            _ => r == GateResult::Return(NtStatus::USER_APC.to_raw()),
+        };
+        if deliver {
+            let record = at + 0xC0;
+            loop {
+                rt.mem.write(at, &RawCall::new(Sysno::MinwineNextUserApc, &[record]).to_bytes()).unwrap();
+                match rt.dispatch(at) {
+                    GateResult::Return(s) if s == NtStatus::SUCCESS.to_raw() => {}
+                    GateResult::Return(s) if s == NtStatus::NO_MORE_ENTRIES.to_raw() => break,
+                    other => return Ended::Gate(other),
+                }
+                let v: Vec<u64> = (0..4).map(|i| rt.mem.read_u64(record + 8 * i).unwrap()).collect();
+                match self.routine(v[0], [v[1], v[2], v[3]]) {
+                    Ended::Returned => {}
+                    other => return other,
+                }
+            }
+        }
+        Ended::Gate(r)
+    }
 }
+
+/// The callback bridge's caller: the thread-start delivery (D245) and
+/// `DllMain`.
+struct Caller(Arc<Apcs>);
 
 impl GuestCaller for Caller {
     fn call(&self, entry: u64, frame: &Win64CallFrame) -> Result<GuestReturn, RunError> {
         let a: [u64; 3] = frame.arguments().try_into().unwrap();
-        self.0.log.lock().unwrap().push((entry, a));
-        let Some(rt) = self.0.rt.get().and_then(Weak::upgrade) else { return Ok(GuestReturn::Returned(1)) };
-        // Nested calls use their own scratch, below the outer RawCall.
-        let at = self.0.page + 0x800 + 0x100 * self.0.nested.lock().unwrap().len() as u64;
-        match a[0] {
-            NEST => {
-                rt.mem.write_u64(at + 0x80, 0).unwrap();
-                let s = self.raw(&rt, at, RawCall::new(Sysno::NtDelayExecution, &[1, at + 0x80]));
-                self.0.nested.lock().unwrap().push(s);
-            }
-            REQUEUE => {
-                let q = RawCall::new(Sysno::NtQueueApcThread, &[u64::MAX - 1, entry, REQUEUE + 1, 0, 0]);
-                let s = self.raw(&rt, at, q);
-                self.0.nested.lock().unwrap().push(s);
-            }
-            TEST => {
-                let s = self.raw(&rt, at, RawCall::new(Sysno::NtTestAlert, &[]));
-                self.0.nested.lock().unwrap().push(s);
-            }
-            EXIT => return Ok(GuestReturn::Exited(0x42)),
-            EXIT_THREAD => return Ok(GuestReturn::ThreadExited(0x43)),
-            _ => {}
-        }
-        Ok(GuestReturn::Returned(0xDEAD_BEEF_0000_0001))
+        Ok(match self.0.routine(entry, a) {
+            Ended::Gate(GateResult::Exit(code)) => GuestReturn::Exited(code),
+            Ended::Gate(GateResult::ExitThread(code)) => GuestReturn::ThreadExited(code),
+            // At the bridge's host boundary the exception ends the process
+            // with its code (D79).
+            Ended::Raised => GuestReturn::Exited(0xE042_4200),
+            _ => GuestReturn::Returned(0xDEAD_BEEF_0000_0001),
+        })
     }
 }
 
@@ -125,7 +185,17 @@ impl A {
         a
     }
 
+    /// A call through ntdll's stub, which runs the APCs an alertable call
+    /// left queued (D249).
     fn call(&self, call: RawCall) -> GateResult {
+        match self.apcs.ntdll(&self.rt, self.page, call) {
+            Ended::Gate(r) => r,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// The gate call alone, as a guest without ntdll's stub would make it.
+    fn gate(&self, call: RawCall) -> GateResult {
         self.rt.mem.write(self.page, &call.to_bytes()).unwrap();
         self.rt.dispatch(self.page)
     }
@@ -361,19 +431,162 @@ fn apcs_run_only_on_their_own_thread() {
         s.spawn(move || {
             let info = ThreadInfo::new(other.tid, 0);
             rt.threads.add(info.clone());
-            let _current =
-                threads::enter(Current { gw: rt.main_gateway(), ctx: other, caller: Arc::new(Caller(theirs)), info });
+            let caller = Arc::new(Caller(theirs.clone()));
+            let _current = threads::enter(Current { gw: rt.main_gateway(), ctx: other, caller, info });
             let at = rt.with_vm(|vm| {
                 let p = vm.reserve(None, 0x1_0000, MemType::Private, Protect::ReadWrite)?;
                 vm.commit(p, 0x1_0000, Protect::ReadWrite).map(|()| p)
             });
             let at = at.unwrap();
-            rt.mem.write(at, &RawCall::new(Sysno::NtWaitForSingleObject, &[e, 1, 0]).to_bytes()).unwrap();
-            assert_eq!(rt.dispatch(at), GateResult::Return(NtStatus::USER_APC.to_raw()));
+            let wait = RawCall::new(Sysno::NtWaitForSingleObject, &[e, 1, 0]);
+            assert_eq!(theirs.ntdll(rt, at, wait), Ended::Gate(GateResult::Return(NtStatus::USER_APC.to_raw())));
         });
     });
     assert_eq!(theirs.log.lock().unwrap().clone(), vec![(a.routine, [7, 8, 9])]);
     assert!(a.contexts().is_empty(), "never on the queueing thread");
+}
+
+// ------------------------------------------------ ntdll calls the APCs (D249)
+
+impl A {
+    /// `MinwineNextUserApc` into the record at `record`, without ntdll.
+    fn next(&self, record: u64) -> NtStatus {
+        match self.gate(RawCall::new(Sysno::MinwineNextUserApc, &[record])) {
+            GateResult::Return(s) => NtStatus(s),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn record(&self, record: u64) -> [u64; 4] {
+        [0, 1, 2, 3].map(|i| self.rt.mem.read_u64(record + 8 * i).unwrap())
+    }
+}
+
+/// The gate call of an alertable wait, a delay or `NtTestAlert` runs no
+/// APC itself: it ends with them queued, and `MinwineNextUserApc` hands
+/// them to the calling thread one at a time, oldest first, with their
+/// routine and arguments.
+#[test]
+fn the_gate_leaves_the_apcs_for_ntdll_to_call() {
+    let a = A::new("ntdll-calls");
+    let e = a.event();
+    let record = a.page + 0x900;
+    for (n, call) in [
+        RawCall::new(Sysno::NtWaitForSingleObject, &[e, 1, 0]),
+        RawCall::new(Sysno::NtDelayExecution, &[1, a.time(i64::MIN)]),
+        RawCall::new(Sysno::NtTestAlert, &[]),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let n = 10 * n as u64;
+        for k in [n + 1, n + 2] {
+            assert_eq!(a.queue(SELF, a.routine, k), NtStatus::SUCCESS);
+        }
+        let expect = if call.nr == Sysno::NtTestAlert as u32 { NtStatus::SUCCESS } else { NtStatus::USER_APC };
+        assert_eq!(a.gate(call), GateResult::Return(expect.to_raw()), "{n}");
+        assert!(a.contexts().is_empty(), "the runtime called none");
+        for k in [n + 1, n + 2] {
+            assert_eq!(a.next(record), NtStatus::SUCCESS);
+            assert_eq!(a.record(record), [a.routine, k, k + 1, k + 2]);
+        }
+        assert_eq!(a.next(record), NtStatus::NO_MORE_ENTRIES);
+        let zero = a.time(0);
+        let poll = RawCall::new(Sysno::NtWaitForSingleObject, &[e, 1, zero]);
+        assert_eq!(a.gate(poll), GateResult::Return(NtStatus::TIMEOUT.to_raw()), "no stale alert");
+    }
+    // Nothing queued: no record is written, and no APC is reported.
+    a.rt.mem.write_u64(record, 0x5555).unwrap();
+    assert_eq!(a.next(record), NtStatus::NO_MORE_ENTRIES);
+    assert_eq!(a.gate(RawCall::new(Sysno::NtTestAlert, &[])), GateResult::Return(NtStatus::SUCCESS.to_raw()));
+}
+
+/// The record must be writable before an APC is taken: a bad pointer loses
+/// none. The decoder refuses NULL and a misaligned record.
+#[test]
+fn next_user_apc_checks_its_record_first() {
+    let a = A::new("next-record");
+    assert_eq!(a.queue(SELF, a.routine, 1), NtStatus::SUCCESS);
+    assert_eq!(a.next(0), NtStatus::ACCESS_VIOLATION);
+    assert_eq!(a.next(a.page + 0x904), NtStatus::DATATYPE_MISALIGNMENT);
+    // Unmapped and read-only memory: STATUS_ACCESS_VIOLATION.
+    let ro =
+        a.rt.with_vm(|vm| {
+            let p = vm.reserve(None, 0x1_0000, MemType::Private, Protect::ReadOnly)?;
+            vm.commit(p, 0x1000, Protect::ReadOnly).map(|()| p)
+        })
+        .unwrap();
+    assert_eq!(a.next(ro), NtStatus::ACCESS_VIOLATION, "read-only");
+    assert_eq!(a.next(ro + 0x2000), NtStatus::ACCESS_VIOLATION, "reserved, not committed");
+    assert_eq!(a.next(GUEST_END - 0x10), NtStatus::ACCESS_VIOLATION, "unmapped");
+    // The APC is still queued: the next good call takes it.
+    assert_eq!(a.next(a.page + 0x900), NtStatus::SUCCESS);
+    assert_eq!(a.record(a.page + 0x900)[1], 1);
+    assert_eq!(a.next(a.page + 0x900), NtStatus::NO_MORE_ENTRIES);
+}
+
+/// An APC that raises an exception it does not handle (D249): the guest
+/// unwinds ntdll's loop to the handler around the wait, so that wait runs
+/// no more APCs. Those still queued stay queued and pending: a
+/// non-alertable wait never runs them, the next alertable call (a wait, a
+/// delay or `NtTestAlert`) runs them at once, oldest first, and after the
+/// last one no alert is left.
+#[test]
+fn an_apc_that_raises_leaves_the_rest_for_the_next_alertable_call() {
+    let a = A::new("raise");
+    let e = a.event();
+    for n in [RAISE, 1, 2] {
+        assert_eq!(a.queue(SELF, a.routine, n), NtStatus::SUCCESS);
+    }
+    let infinite = RawCall::new(Sysno::NtWaitForSingleObject, &[e, 1, 0]);
+    assert_eq!(a.apcs.ntdll(&a.rt, a.page, infinite), Ended::Raised);
+    assert_eq!(a.contexts(), vec![RAISE], "the wait ran no more");
+    let zero = a.time(0);
+    assert_eq!(a.status(RawCall::new(Sysno::NtWaitForSingleObject, &[e, 0, zero])), NtStatus::TIMEOUT);
+    assert_eq!(a.contexts(), vec![RAISE], "not at a non-alertable wait");
+    // The next alertable wait, with no timeout, ends at once and runs them.
+    assert_eq!(a.status(infinite), NtStatus::USER_APC);
+    assert_eq!(a.contexts(), vec![RAISE, 1, 2]);
+    let zero = a.time(0);
+    assert_eq!(a.status(RawCall::new(Sysno::NtWaitForSingleObject, &[e, 1, zero])), NtStatus::TIMEOUT);
+    // The same from an alertable delay and from NtTestAlert.
+    for n in [RAISE, 3] {
+        assert_eq!(a.queue(SELF, a.routine, n), NtStatus::SUCCESS);
+    }
+    let delay = RawCall::new(Sysno::NtDelayExecution, &[1, a.time(i64::MIN)]);
+    assert_eq!(a.apcs.ntdll(&a.rt, a.page, delay), Ended::Raised);
+    assert_eq!(a.test_alert(), NtStatus::SUCCESS);
+    assert_eq!(a.contexts(), vec![RAISE, 1, 2, RAISE, 3]);
+    for n in [RAISE, 4] {
+        assert_eq!(a.queue(SELF, a.routine, n), NtStatus::SUCCESS);
+    }
+    assert_eq!(a.apcs.ntdll(&a.rt, a.page, RawCall::new(Sysno::NtTestAlert, &[])), Ended::Raised);
+    assert_eq!(a.status(RawCall::new(Sysno::NtDelayExecution, &[1, a.time(0)])), NtStatus::USER_APC);
+    assert_eq!(a.contexts(), vec![RAISE, 1, 2, RAISE, 3, RAISE, 4]);
+    let m = a.gw.with_nt_layer(|nt| nt.engine().has_user_apcs(a.rt.ctx.tid));
+    assert!(!m, "no APC mark left");
+    // Raised inside a nested alertable wait: it leaves the nested loop and
+    // the routine that waited (which does not handle it either), so the
+    // outer loop stops too, and APC 5 waits for the next call.
+    for n in [NEST, RAISE, 5] {
+        assert_eq!(a.queue(SELF, a.routine, n), NtStatus::SUCCESS);
+    }
+    assert_eq!(a.apcs.ntdll(&a.rt, a.page, RawCall::new(Sysno::NtDelayExecution, &[1, a.time(0)])), Ended::Raised);
+    assert_eq!(a.contexts().len(), 9);
+    assert_eq!(a.test_alert(), NtStatus::SUCCESS);
+    assert_eq!(a.contexts()[7..], [NEST, RAISE, 5]);
+}
+
+/// An APC that ends the process from inside ntdll's loop: the real
+/// `NtTerminateProcess`, so the wait never returns and nothing else runs.
+#[test]
+fn exit_process_inside_an_apc_ends_the_wait() {
+    let a = A::new("exit-real");
+    for n in [EXIT, 1] {
+        assert_eq!(a.queue(SELF, a.routine, n), NtStatus::SUCCESS);
+    }
+    assert_eq!(a.call(RawCall::new(Sysno::NtDelayExecution, &[1, a.time(0)])), GateResult::Exit(0x42));
+    assert_eq!(a.contexts(), vec![EXIT]);
 }
 
 // ------------------------------------------------ NtTestAlert and NtAlertThread (D246)
@@ -558,6 +771,9 @@ fn a_thread_without_an_nt_thread_object_has_no_alert() {
                 rt.dispatch(at)
             };
             assert_eq!(run(RawCall::new(Sysno::NtTestAlert, &[])), GateResult::Return(NtStatus::SUCCESS.to_raw()));
+            // No queue to take from (D249).
+            let next = RawCall::new(Sysno::MinwineNextUserApc, &[at + 0x100]);
+            assert_eq!(run(next), GateResult::Return(NtStatus::NO_MORE_ENTRIES.to_raw()));
             assert_eq!(
                 run(RawCall::new(Sysno::NtAlertThread, &[SELF])),
                 GateResult::Return(NtStatus::THREAD_IS_TERMINATING.to_raw())

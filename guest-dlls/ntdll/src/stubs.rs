@@ -7,11 +7,36 @@
 //! `NTSTATUS` is returned as `u32`. The decoder truncates `ULONG`s again,
 //! since the upper halves of their registers are undefined.
 
-use guest_common::ptr::gate_call;
-use nt_types::{RawCall, Sysno};
+use guest_common::ptr::{addr_of, call3, gate_call};
+use nt_types::{NtStatus, RawCall, Sysno};
 
 fn call(nr: Sysno, args: &[u64]) -> u32 {
     gate_call(&RawCall::new(nr, args)).to_raw()
+}
+
+/// The user APCs of an alertable call (D249): the gate call has ended with
+/// them still queued; take each, oldest first, with `MinwineNextUserApc` and
+/// call `ApcRoutine(ApcArgument1, ApcArgument2, ApcArgument3)` here, on this
+/// thread's stack, until none is left, including those queued meanwhile.
+/// Only guest frames lie between an APC and the caller of the wait, so an
+/// exception the APC does not handle unwinds this loop to a handler around
+/// the wait, as on Windows, and the APCs still queued stay queued for the
+/// next alertable call.
+fn deliver_user_apcs() {
+    let mut apc = [0u64; 4];
+    while call(Sysno::MinwineNextUserApc, &[addr_of(&mut apc)]) == NtStatus::SUCCESS.to_raw() {
+        // A call into user code (D81): nothing here is held across it.
+        call3(apc[0], apc[1], apc[2], apc[3]);
+    }
+}
+
+/// An alertable wait or delay that returned `STATUS_USER_APC` calls the
+/// APCs before it returns (D245, D249).
+fn after_wait(status: u32) -> u32 {
+    if status == NtStatus::USER_APC.to_raw() {
+        deliver_user_apcs();
+    }
+    status
 }
 
 /// `MinwineLog(Message, Length)`: one diagnostic line, which the broker
@@ -547,7 +572,7 @@ pub extern "system" fn NtQueueApcThread(thread: u64, routine: u64, a1: u64, a2: 
 /// `NTSTATUS NtWaitForSingleObject(HANDLE Handle, BOOLEAN Alertable, PLARGE_INTEGER Timeout)`
 #[unsafe(no_mangle)]
 pub extern "system" fn NtWaitForSingleObject(handle: u64, alertable: u8, timeout: u64) -> u32 {
-    call(Sysno::NtWaitForSingleObject, &[handle, alertable as u64, timeout])
+    after_wait(call(Sysno::NtWaitForSingleObject, &[handle, alertable as u64, timeout]))
 }
 
 /// `NTSTATUS NtWaitForMultipleObjects(ULONG Count, HANDLE Handles[], WAIT_TYPE WaitType,
@@ -560,14 +585,15 @@ pub extern "system" fn NtWaitForMultipleObjects(
     alertable: u8,
     timeout: u64,
 ) -> u32 {
-    call(Sysno::NtWaitForMultipleObjects, &[count as u64, handles, wait_type as u64, alertable as u64, timeout])
+    let args = [count as u64, handles, wait_type as u64, alertable as u64, timeout];
+    after_wait(call(Sysno::NtWaitForMultipleObjects, &args))
 }
 
 /// `NTSTATUS NtSignalAndWaitForSingleObject(HANDLE SignalHandle, HANDLE WaitHandle,
 /// BOOLEAN Alertable, PLARGE_INTEGER Timeout)`
 #[unsafe(no_mangle)]
 pub extern "system" fn NtSignalAndWaitForSingleObject(signal: u64, wait: u64, alertable: u8, timeout: u64) -> u32 {
-    call(Sysno::NtSignalAndWaitForSingleObject, &[signal, wait, alertable as u64, timeout])
+    after_wait(call(Sysno::NtSignalAndWaitForSingleObject, &[signal, wait, alertable as u64, timeout]))
 }
 
 // ------------------------------------------------------------ M6: threads
@@ -649,13 +675,18 @@ pub extern "system" fn NtSetInformationThread(thread: u64, class: u32, info: u64
 /// `NTSTATUS NtDelayExecution(BOOLEAN Alertable, PLARGE_INTEGER DelayInterval)`
 #[unsafe(no_mangle)]
 pub extern "system" fn NtDelayExecution(alertable: u8, interval: u64) -> u32 {
-    call(Sysno::NtDelayExecution, &[alertable as u64, interval])
+    after_wait(call(Sysno::NtDelayExecution, &[alertable as u64, interval]))
 }
 
-/// `NTSTATUS NtTestAlert(VOID)` (D246)
+/// `NTSTATUS NtTestAlert(VOID)` (D246): with no alert pending, the queued
+/// APCs run here and the call returns `STATUS_SUCCESS` (D248, D249).
 #[unsafe(no_mangle)]
 pub extern "system" fn NtTestAlert() -> u32 {
-    call(Sysno::NtTestAlert, &[])
+    let status = call(Sysno::NtTestAlert, &[]);
+    if status == NtStatus::SUCCESS.to_raw() {
+        deliver_user_apcs();
+    }
+    status
 }
 
 /// `NTSTATUS NtAlertThread(HANDLE ThreadHandle)` (D246)

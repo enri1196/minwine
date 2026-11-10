@@ -738,7 +738,7 @@ kernelbase.dll SignalObjectAndWait                      tested   tests=conforman
 kernelbase.dll Sleep                                    tested   tests=conformance:k32_threads
 kernelbase.dll SleepConditionVariableCS                 tested   tests=conformance:k32_locks
 kernelbase.dll SleepConditionVariableSRW                tested   tests=conformance:k32_locks
-kernelbase.dll SleepEx                                  tested   tests=conformance:k32_threads,conformance:m9_apc,conformance:m9_apc_unhandled
+kernelbase.dll SleepEx                                  tested   tests=conformance:k32_threads,conformance:m9_apc,conformance:m9_apc_unhandled,conformance:m9_apc_caught
 kernelbase.dll SuspendThread                            partial  tests=conformance:k32_threads,conformance:m6_selfcheck   # only a thread that has not run yet (plan §1)
 kernelbase.dll SwitchToThread                           tested   tests=conformance:k32_threads
 kernelbase.dll TerminateThread                          partial  tests=conformance:k32_threads,conformance:m6_selfcheck   # only a thread that has not run yet (plan §1)
@@ -748,7 +748,7 @@ kernelbase.dll UnregisterWaitEx                         tested   tests=conforman
 kernelbase.dll WaitForMultipleObjects                   tested   tests=conformance:k32_threads
 kernelbase.dll WaitForMultipleObjectsEx                 tested   tests=conformance:k32_threads,conformance:m9_apc,conformance:m9_apc_unhandled
 kernelbase.dll WaitForSingleObject                      tested   tests=conformance:k32_threads
-kernelbase.dll WaitForSingleObjectEx                    tested   tests=conformance:k32_threads,conformance:m9_apc,conformance:m9_apc_unhandled
+kernelbase.dll WaitForSingleObjectEx                    tested   tests=conformance:k32_threads,conformance:m9_apc,conformance:m9_apc_unhandled,conformance:m9_apc_caught
 kernelbase.dll WaitOnAddress                            tested   tests=conformance:k32_locks
 ntdll.dll LdrLockLoaderLock                             tested   tests=runtime::dispatch::tests,runtime::threads::tests
 ntdll.dll LdrShutdownThread                             tested   tests=conformance:k32_tlsthreads
@@ -759,7 +759,7 @@ ntdll.dll NtCreateEvent                                 tested   tests=conforman
 ntdll.dll NtCreateMutant                                tested   tests=conformance:ntdll_sync,conformance:k32_threads,broker::tests::m6,nt_abi::tests
 ntdll.dll NtCreateSemaphore                             tested   tests=conformance:ntdll_sync,conformance:k32_threads,broker::tests::m6,nt_abi::tests
 ntdll.dll NtCreateThreadEx                              tested   tests=conformance:ntdll_sync,conformance:k32_threads,runtime::dispatch::tests,nt_abi::tests
-ntdll.dll NtDelayExecution                              tested   tests=conformance:ntdll_sync,runtime::dispatch::tests,nt_layer::tests::m6,conformance:m9_apc,conformance:m9_apc_unhandled
+ntdll.dll NtDelayExecution                              tested   tests=conformance:ntdll_sync,runtime::dispatch::tests,nt_layer::tests::m6,conformance:m9_apc,conformance:m9_apc_unhandled,conformance:m9_apc_caught
 ntdll.dll NtOpenEvent                                   tested   tests=conformance:ntdll_sync,conformance:k32_threads,broker::tests::m6,nt_abi::tests
 ntdll.dll NtOpenMutant                                  tested   tests=conformance:k32_threads,broker::tests::m6,nt_abi::tests
 ntdll.dll NtOpenSemaphore                               tested   tests=conformance:ntdll_sync,conformance:k32_threads,broker::tests::m6,nt_abi::tests
@@ -781,7 +781,7 @@ ntdll.dll NtSuspendThread                               partial  tests=conforman
 ntdll.dll NtTerminateThread                             partial  tests=conformance:k32_threads,conformance:m6_selfcheck,broker::tests::m6   # only a thread that has not run guest code yet (plan §1); a running one NOT_IMPLEMENTED
 ntdll.dll NtWaitForAlertByThreadId                      tested   tests=conformance:ntdll_sync,runtime::dispatch::tests,runtime::threads::tests
 ntdll.dll NtWaitForMultipleObjects                      tested   tests=conformance:ntdll_sync,conformance:k32_threads,broker::tests::m6,nt_abi::tests,runtime::dispatch::tests::apc,conformance:m9_apc,conformance:m9_apc_unhandled,conformance:m6_selfcheck
-ntdll.dll NtWaitForSingleObject                         tested   tests=conformance:ntdll_sync,conformance:k32_threads,broker::tests::m6,nt_abi::tests,runtime::dispatch::tests::apc,conformance:m9_apc,conformance:m9_apc_unhandled
+ntdll.dll NtWaitForSingleObject                         tested   tests=conformance:ntdll_sync,conformance:k32_threads,broker::tests::m6,nt_abi::tests,runtime::dispatch::tests::apc,conformance:m9_apc,conformance:m9_apc_unhandled,conformance:m9_apc_caught
 ntdll.dll NtYieldExecution                              tested   tests=conformance:ntdll_sync,runtime::dispatch::tests
 ntdll.dll RtlAcquireReleaseSRWLockExclusive             tested   tests=conformance:m6_selfcheck
 ntdll.dll RtlAcquireSRWLockExclusive                    tested   tests=conformance:k32_locks
@@ -870,7 +870,7 @@ ntdll.dll ZwCreateEvent                                 tested   tests=conforman
 ntdll.dll ZwCreateMutant                                tested   tests=conformance:ntdll_sync,conformance:k32_threads,broker::tests::m6,nt_abi::tests   # (alias of NtCreateMutant)
 ntdll.dll ZwCreateSemaphore                             tested   tests=conformance:ntdll_sync,conformance:k32_threads,broker::tests::m6,nt_abi::tests   # (alias of NtCreateSemaphore)
 ntdll.dll ZwCreateThreadEx                              tested   tests=conformance:ntdll_sync,conformance:k32_threads,runtime::dispatch::tests,nt_abi::tests   # (alias of NtCreateThreadEx)
-ntdll.dll ZwDelayExecution                              tested   tests=conformance:ntdll_sync,runtime::dispatch::tests,nt_layer::tests::m6,conformance:m9_apc,conformance:m9_apc_unhandled   # (alias of NtDelayExecution)
+ntdll.dll ZwDelayExecution                              tested   tests=conformance:ntdll_sync,runtime::dispatch::tests,nt_layer::tests::m6,conformance:m9_apc,conformance:m9_apc_unhandled,conformance:m9_apc_caught   # (alias of NtDelayExecution)
 ntdll.dll ZwOpenEvent                                   tested   tests=conformance:ntdll_sync,conformance:k32_threads,broker::tests::m6,nt_abi::tests   # (alias of NtOpenEvent)
 ntdll.dll ZwOpenMutant                                  tested   tests=conformance:k32_threads,broker::tests::m6,nt_abi::tests   # (alias of NtOpenMutant)
 ntdll.dll ZwOpenSemaphore                               tested   tests=conformance:ntdll_sync,conformance:k32_threads,broker::tests::m6,nt_abi::tests   # (alias of NtOpenSemaphore)
@@ -2231,12 +2231,13 @@ user32.dll TranslateMessage partial tests=m9_window
 user32.dll UnregisterClassW partial tests=m9_window
 
 # M9 Task 07 (D245): user APCs, delivered on the target thread at an
-# alertable wait, an alertable NtDelayExecution or the thread's start,
-# through the callback bridge. Self-checking cases; the native Windows run
-# is deferred (D244). The ledger targets stay wontfix until the user
+# alertable wait, an alertable NtDelayExecution or NtTestAlert (called by
+# ntdll after the gate call, D249) or at the thread's start (through the
+# callback bridge). Self-checking cases with native Windows runs
+# (docs/m9-evidence/task07-r3-windows; m9_apc_caught has none yet). The ledger targets stay wontfix until the user
 # confirms the reopening (docs/m9-validation-matrix.md §5).
-ntdll.dll NtQueueApcThread                             partial  tests=conformance:m9_apc,conformance:m9_apc_unhandled,runtime::dispatch::tests::apc,nt_layer::tests::m6,gateway::tests::apc,nt_abi::tests   # the routine must lie in a loaded PE image, which is pinned (D232); elsewhere STATUS_NOT_SUPPORTED
-ntdll.dll ZwQueueApcThread                             partial  tests=conformance:m9_apc,conformance:m9_apc_unhandled,runtime::dispatch::tests::apc,nt_layer::tests::m6,gateway::tests::apc,nt_abi::tests   # (alias of NtQueueApcThread)
+ntdll.dll NtQueueApcThread                             partial  tests=conformance:m9_apc,conformance:m9_apc_unhandled,conformance:m9_apc_caught,runtime::dispatch::tests::apc,nt_layer::tests::m6,gateway::tests::apc,nt_abi::tests   # the routine must lie in a loaded PE image, which is pinned (D232); elsewhere STATUS_NOT_SUPPORTED, where Windows accepts any address: kept for M9 (D250)
+ntdll.dll ZwQueueApcThread                             partial  tests=conformance:m9_apc,conformance:m9_apc_unhandled,conformance:m9_apc_caught,runtime::dispatch::tests::apc,nt_layer::tests::m6,gateway::tests::apc,nt_abi::tests   # (alias of NtQueueApcThread) a routine outside every loaded image gives STATUS_NOT_SUPPORTED (D250)
 ntdll.dll NtAlertThread                                tested   tests=conformance:m9_apc,runtime::dispatch::tests::apc,nt_layer::tests::m6,nt_abi::tests   # D246: THREAD_ALERT; ends an alertable wait with STATUS_ALERTED or stays pending, one shot
 ntdll.dll NtTestAlert                                  tested   tests=conformance:m9_apc,runtime::dispatch::tests::apc::nt_test_alert_after_the_alert_runs_the_apc_and_returns_success,runtime::dispatch::tests::apc::nt_test_alert_reports_the_alert_or_runs_the_apcs,runtime::dispatch::tests::apc::nt_alert_thread_wakes_another_threads_alertable_wait,runtime::dispatch::tests::apc::a_thread_without_an_nt_thread_object_has_no_alert,nt_layer::tests::m6,nt_abi::tests   # D246, D248: STATUS_ALERTED for a pending alert (APCs stay queued), else runs the APCs and returns STATUS_SUCCESS; every case of the r2 native run (docs/m9-evidence/task07-r2-windows)
-kernelbase.dll QueueUserAPC                             partial  tests=conformance:m9_apc,conformance:m9_apc_unhandled   # no activation context is captured (Task 20); an exception the APC does not handle cannot reach an __except around the wait (D245)
+kernelbase.dll QueueUserAPC                             partial  tests=conformance:m9_apc,conformance:m9_apc_unhandled,conformance:m9_apc_caught   # no activation context is captured (Task 20); an exception the APC does not handle reaches an __except around the wait (D249); pfnAPC may be any address (D250 applies only to NtQueueApcThread)

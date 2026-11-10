@@ -198,6 +198,8 @@ syscalls! {
     // M9 Task 07 follow-up: the thread alert (D246).
     85 NtAlertThread                Broker  1;
     86 NtTestAlert                  Local   0;
+    // M9 Task 07: ntdll takes the user APCs it calls itself (D249).
+    87 MinwineNextUserApc           Local   1;
 }
 
 impl Sysno {
@@ -277,7 +279,11 @@ mod tests {
         assert_eq!(Sysno::from_raw(86), Some(Sysno::NtTestAlert));
         assert_eq!(Sysno::NtTestAlert.desc().class, Class::Local);
         assert_eq!(Sysno::NtTestAlert.desc().argc, 0);
-        assert_eq!(Sysno::from_raw(87), None);
+        // D249: appended after 86.
+        assert_eq!(Sysno::from_raw(87), Some(Sysno::MinwineNextUserApc));
+        assert_eq!(Sysno::MinwineNextUserApc.desc().class, Class::Local);
+        assert_eq!(Sysno::MinwineNextUserApc.desc().argc, 1);
+        assert_eq!(Sysno::from_raw(88), None);
     }
 
     #[test]

@@ -590,8 +590,9 @@ impl<H: Host> Runtime<H> {
                     // The broker ended the other threads: park them (D72).
                     self.threads.park_others(self.tid());
                 }
-                // Only an alertable wait is alerted: run its user APCs here,
-                // on this thread, before it returns (D245).
+                // Only an alertable wait is alerted: it returns
+                // STATUS_USER_APC, and ntdll calls the APCs on this thread
+                // before its stub returns (D245, D249).
                 if c == Completion::Return(NtStatus::ALERTED)
                     && matches!(
                         nr,
@@ -636,6 +637,7 @@ impl<H: Host> Runtime<H> {
             }
             LocalRequest::QueueApc { thread, routine, arguments } => self.queue_apc(thread, routine, arguments),
             LocalRequest::TestAlert => self.test_alert(),
+            LocalRequest::NextUserApc { apc } => self.next_user_apc(apc),
             LocalRequest::Delay { alertable: _, interval } => {
                 if interval == 0 {
                     std::thread::yield_now();
@@ -792,7 +794,8 @@ impl<H: Host> Runtime<H> {
     }
 
     /// An alertable `NtDelayExecution` (D245): an engine wait for nothing,
-    /// which a user APC ends early (`STATUS_USER_APC`, after the APCs ran).
+    /// which a user APC ends early (`STATUS_USER_APC`; ntdll then calls the
+    /// APCs, D249).
     fn alertable_delay(&self, interval: i64) -> GateResult {
         let Some(gateway) = &self.in_process else { return status(NtStatus::NOT_SUPPORTED) };
         let (_, ctx) = self.gateway();

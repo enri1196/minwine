@@ -138,6 +138,7 @@ D54, D65) is not exported by our ntdll; it may be `Local` or `Broker`.
 | 84 | NtQueueApcThread | Local | 5 |
 | 85 | NtAlertThread | Broker | 1 |
 | 86 | NtTestAlert | Local | 0 |
+| 87 | MinwineNextUserApc | Local | 1 |
 
 `MinwineFailClosedThunk(id)` is what a fail-closed thunk calls: the runtime
 logs the function's name and terminates the process with
@@ -947,8 +948,9 @@ userspace sync engine after releasing it (D69). The engine's contract is in
   errors (`STATUS_MUTANT_NOT_OWNED`, `STATUS_SEMAPHORE_LIMIT_EXCEEDED`) return
   before any wait.
 - The `Alertable` arguments are decoded (their low byte) and passed to the
-  engine since Task 07 (D245); an alertable wait that a user APC ends runs
-  the APCs and returns `STATUS_USER_APC` (below).
+  engine since Task 07 (D245); an alertable wait that a user APC ends
+  returns `STATUS_USER_APC`, and ntdll calls the APCs before its stub
+  returns (below, D249).
 - The order when a wait starts, under the engine lock: a cancelled thread
   ends; the signal of `NtSignalAndWaitForSingleObject` is applied; for an
   alertable wait, user APCs queued for the thread end it before any object
@@ -973,12 +975,15 @@ it). No other number or layout changes.
 - The thread handle needs `THREAD_SET_CONTEXT` (`-2` is the caller). An
   exited or exiting thread gives `STATUS_UNSUCCESSFUL` (`ERROR_GEN_FAILURE`).
   `ApcRoutine` must lie in a loaded, non-synthetic PE image, which is then
-  pinned for the process's lifetime (D232); elsewhere the call gives
-  `STATUS_NOT_SUPPORTED`. The arguments are guest values; nothing is read.
+  pinned for the process's lifetime (D232); elsewhere (JIT code, a heap) the
+  call gives `STATUS_NOT_SUPPORTED`, where Windows accepts any address. The
+  user kept this rule for M9 (D250). `QueueUserAPC` is not affected. The
+  arguments are guest values; nothing is read.
 - The APC runs as `ApcRoutine(ApcArgument1, ApcArgument2, ApcArgument3)` on
-  the target thread's guest stack, through the callback bridge (D230,
-  D232): RCX, RDX, R8, 32 bytes of shadow space, RSI, RDI and XMM6 to XMM15
-  preserved across the waiting call.
+  the target thread's guest stack: at a wait, a delay or `NtTestAlert`
+  called by ntdll after the gate call returned (D249, below); at the
+  thread's start through the callback bridge (D230, D232). RSI, RDI and
+  XMM6 to XMM15 are preserved across the waiting call.
 - Delivery points, on the target thread only: `NtWaitForSingleObject`,
   `NtWaitForMultipleObjects` and `NtSignalAndWaitForSingleObject` with
   `Alertable` set; `NtDelayExecution` with `Alertable` set; the thread's
@@ -995,7 +1000,9 @@ it). No other number or layout changes.
   the dispatcher calls `pfnAPC(dwData)`. `SleepEx` returns
   `WAIT_IO_COMPLETION` for `STATUS_USER_APC`.
 - A thread's exit drops its queued APCs. An exception an APC does not handle
-  ends the process with its code at the bridge's host boundary (D79).
+  reaches the frames of the code that made the alertable wait (D249); at the
+  thread's start it ends the process with its code at the bridge's host
+  boundary (D79).
 
 ## M9 thread alert (D246)
 
@@ -1014,7 +1021,8 @@ their `Zw` forms (post-M9 rows). No other number or layout changes.
   channel; the `NtAlertThreadByThreadId` futex is separate.
 - `NtTestAlert`: the calling thread's alert, if set, is taken and the call
   returns `STATUS_ALERTED`, leaving queued APCs queued; otherwise queued APCs
-  run on this thread as at an alertable wait and the call returns
+  run on this thread as at an alertable wait (ntdll calls them, D249) and
+  the call returns
   `STATUS_SUCCESS`; with neither, `STATUS_SUCCESS`. The status after running
   APCs is observed on native Windows (the r2 run, D248), which replaced D246's
   `STATUS_USER_APC` (`0xC0`).
@@ -1024,3 +1032,31 @@ their `Zw` forms (post-M9 rows). No other number or layout changes.
   starts wins over the alert alone (D243), but not over queued APCs (D247):
   with both pending, the wait returns `STATUS_ALERTED`, the APCs stay
   queued and the object is not taken.
+
+## M9 APC delivery in ntdll (D249)
+
+Appended private `Local` call **87 `MinwineNextUserApc(Apc)`**, argc 1, not
+exported. No other number or layout changes.
+
+- `Apc` points to a 32-byte record: `ApcRoutine`, then `ApcArgument1` to
+  `ApcArgument3`, eight bytes each. The call takes the calling thread's
+  oldest user APC, writes it there and returns `STATUS_SUCCESS`; with none
+  queued (or no NT thread object) it returns `STATUS_NO_MORE_ENTRIES`
+  (`0x8000001A`) and writes nothing. NULL gives `STATUS_ACCESS_VIOLATION`, a
+  pointer not 8-byte aligned `STATUS_DATATYPE_MISALIGNMENT`; the record is
+  checked writable before an APC is taken (`STATUS_ACCESS_VIOLATION`), so a
+  bad record loses none. Taking one keeps the engine alert and the "APCs
+  queued" mark pending while more are queued (D245, D247).
+- The gate call of an alertable `NtWaitForSingleObject`,
+  `NtWaitForMultipleObjects`, `NtSignalAndWaitForSingleObject` or
+  `NtDelayExecution` that APCs ended returns `STATUS_USER_APC` with the APCs
+  still queued, and `NtTestAlert` with no alert returns `STATUS_SUCCESS` with
+  them still queued. ntdll's stub then calls `MinwineNextUserApc` and the
+  routine in turn until the call returns `STATUS_NO_MORE_ENTRIES`, and
+  returns the gate's status. The runtime calls no routine at these delivery
+  points.
+- Only guest frames lie between a routine and the code that made the wait,
+  so an exception the routine does not handle is dispatched into that
+  code's frames (the outer filter first, then the routine's `__finally`
+  blocks, then the `__except`). APCs still queued then stay queued and end
+  the next alertable call at once.

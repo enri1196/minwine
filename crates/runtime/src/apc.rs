@@ -3,16 +3,26 @@
 //! An APC is queued on its target Windows thread in the NT layer
 //! ([`nt_layer::threads::UserApc`]). Only that thread runs it, at a
 //! delivery point: an alertable NT wait it ended, an alertable
-//! `NtDelayExecution`, or the thread's start. It runs through the callback
-//! bridge (D232) on the thread's own guest stack, one APC at a time, oldest
-//! first, until none is left; the wait then returns `STATUS_USER_APC`.
+//! `NtDelayExecution`, `NtTestAlert`, or the thread's start. One APC at a
+//! time, oldest first, until none is left.
+//!
+//! At a wait, a delay or `NtTestAlert` the runtime does not call the
+//! routine (D249): the gate call ends with `STATUS_USER_APC` (or
+//! `STATUS_SUCCESS` for `NtTestAlert`) and the APCs still queued, and
+//! ntdll takes them one by one with `MinwineNextUserApc` and calls them in
+//! guest code. Only guest frames then lie between an APC and the code that
+//! made the wait, so an exception the APC does not handle reaches a handler
+//! around the wait, as on Windows. At the thread's start, where no guest
+//! frame exists yet, the runtime runs them through the callback bridge
+//! (D232).
 //!
 //! The thread's `NtAlertThread` alert (D246) is taken before any APC: an
 //! alertable wait it ended, and `NtTestAlert`, return `STATUS_ALERTED` and
 //! leave the APCs queued for the next delivery point. `NtTestAlert` that
-//! ran APCs returns `STATUS_SUCCESS`, as on native Windows (D248).
+//! finds no alert returns `STATUS_SUCCESS`, as on native Windows (D248).
 
 use gateway::Completion;
+use guest_mem::GuestPtr;
 use nt_layer::threads::UserApc;
 use nt_types::{Handle, NtStatus};
 use sys::entry::{GuestReturn, Win64CallFrame};
@@ -67,23 +77,28 @@ impl<H: Host> Runtime<H> {
 
     /// An alertable wait ended with an alert: the thread's own alert, if
     /// set, is taken first and reported as `STATUS_ALERTED` (D246);
-    /// otherwise the calling thread's APCs run. `STATUS_USER_APC` if any
-    /// ran; `STATUS_ALERTED` if none was queued.
+    /// otherwise `STATUS_USER_APC` if APCs are queued, which ntdll then
+    /// takes and calls (D249), or `STATUS_ALERTED` if none is.
     pub(crate) fn alerted(&self) -> GateResult {
         if self.take_thread_alert(false) == Some(true) {
             return status(NtStatus::ALERTED);
         }
-        match self.deliver_user_apcs() {
-            Ok(true) => status(NtStatus::USER_APC),
-            Ok(false) => status(NtStatus::ALERTED),
-            Err(end) => end,
+        let (Some(gateway), Some(cur)) = (&self.in_process, threads::current()) else {
+            return status(NtStatus::ALERTED);
+        };
+        // The "APCs queued" mark is set and cleared with the queue, under
+        // the thread's state lock (D247).
+        if gateway.with_nt_layer(|nt| nt.engine().has_user_apcs(cur.ctx.tid)) {
+            status(NtStatus::USER_APC)
+        } else {
+            status(NtStatus::ALERTED)
         }
     }
 
     /// `NtTestAlert()` (D246): the thread's alert, if set, is taken
-    /// (`STATUS_ALERTED`, its APCs stay queued); otherwise its queued APCs,
-    /// if any, run here. Either way without an alert it returns
-    /// `STATUS_SUCCESS`, as native Windows does after running APCs (D248).
+    /// (`STATUS_ALERTED`, its APCs stay queued); otherwise
+    /// `STATUS_SUCCESS`, as native Windows returns after running the APCs
+    /// (D248), which ntdll then takes and calls (D249).
     pub(crate) fn test_alert(&self) -> GateResult {
         if self.in_process.is_none() {
             return status(NtStatus::NOT_SUPPORTED);
@@ -91,10 +106,39 @@ impl<H: Host> Runtime<H> {
         match self.take_thread_alert(true) {
             None => completion(Completion::Park),
             Some(true) => status(NtStatus::ALERTED),
-            Some(false) => match self.deliver_user_apcs() {
-                Ok(_) => status(NtStatus::SUCCESS),
-                Err(end) => end,
-            },
+            Some(false) => status(NtStatus::SUCCESS),
+        }
+    }
+
+    /// `MinwineNextUserApc(Apc)` (D249): take the calling thread's oldest
+    /// user APC and write it to the 32-byte record at `apc` (routine, then
+    /// its three arguments) for ntdll to call; `STATUS_NO_MORE_ENTRIES` when
+    /// none is queued. The record is checked writable before anything is
+    /// taken, so a bad pointer loses no APC.
+    pub(crate) fn next_user_apc(&self, apc: GuestPtr<[u64; 4]>) -> GateResult {
+        let Some(gateway) = &self.in_process else { return status(NtStatus::NOT_SUPPORTED) };
+        if let Err(e) = self.mem.write(apc.addr(), &[0; 32]) {
+            return status(e.into());
+        }
+        let Some(cur) = threads::current() else { return status(NtStatus::NO_MORE_ENTRIES) };
+        let next = gateway.with_nt_layer(|nt| nt.serves(cur.ctx.tid).then(|| nt.next_user_apc(&cur.ctx)));
+        let a = match next {
+            None => return completion(Completion::Park),
+            Some(None) => return status(NtStatus::NO_MORE_ENTRIES),
+            Some(Some(a)) => a,
+        };
+        let mut record = [0u8; 32];
+        for (slot, v) in record.chunks_exact_mut(8).zip([a.routine, a.context, a.argument1, a.argument2]) {
+            slot.copy_from_slice(&v.to_le_bytes());
+        }
+        match self.mem.write(apc.addr(), &record) {
+            Ok(()) => status(NtStatus::SUCCESS),
+            // Unmapped by another thread since the check: the APC is lost,
+            // visibly.
+            Err(e) => {
+                self.log(&format!("user APC {:#x} not delivered: its record is no longer writable", a.routine));
+                status(e.into())
+            }
         }
     }
 
@@ -107,9 +151,10 @@ impl<H: Host> Runtime<H> {
         gateway.with_nt_layer(|nt| (!check_served || nt.serves(cur.ctx.tid)).then(|| nt.take_thread_alert(&cur.ctx)))
     }
 
-    /// Run the calling thread's APCs, oldest first, until none is left,
-    /// including those queued meanwhile. `Ok(true)` if any was taken; `Err`
-    /// if one ended the thread or the process.
+    /// At the thread's start (D245): run the calling thread's APCs through
+    /// the callback bridge, oldest first, until none is left, including
+    /// those queued meanwhile. `Ok(true)` if any was taken; `Err` if one
+    /// ended the thread or the process.
     pub(crate) fn deliver_user_apcs(&self) -> Result<bool, GateResult> {
         let (Some(gateway), Some(cur)) = (&self.in_process, threads::current()) else { return Ok(false) };
         let mut ran = false;

@@ -177,3 +177,4 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | 84 | NtQueueApcThread | Local | 5 |
 | 85 | NtAlertThread | Broker | 1 |
 | 86 | NtTestAlert | Local | 0 |
+| 87 | MinwineNextUserApc | Local | 1 |
