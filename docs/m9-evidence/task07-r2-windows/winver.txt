@@ -1,0 +1,18 @@
+
+Microsoft Windows [Version 10.0.26300.9457]
+
+HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion
+    ProductName    REG_SZ    Windows 10 Enterprise Evaluation
+
+
+HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion
+    DisplayVersion    REG_SZ    26H2
+
+
+HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion
+    CurrentBuild    REG_SZ    26300
+
+
+HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion
+    UBR    REG_DWORD    0x24f1
+

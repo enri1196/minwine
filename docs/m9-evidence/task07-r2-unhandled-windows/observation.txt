@@ -1,0 +1,22 @@
+# Native Windows observation manifest (M9 Task 07, second run r2). The unhandled-exception case:
+# an APC's unhandled exception ends the process with 0xE0424200, cmd records it as -532528640.
+schema = minwine-m9-observation/1
+host = WinBoat Windows VM (dockur/windows image, Podman)
+recorded = 2026-11-10
+product = Windows 10 Enterprise Evaluation
+display-version = 26H2
+os-version = 10.0.26300.9457
+os-build = 26300
+os-ubr = 9457
+build-capture = winver.txt
+source = tests/guest-progs/m9_apc.c
+source-revision = f611cd0
+source-revision-basis = built from the clean tree at f611cd0 with cargo xtask guest-progs; PE builds are not bit-reproducible, so the exe hash is recorded and not matched to a rebuild
+exe = m9_apc.exe
+exe-sha256 = 5ed177cd8a3bca3ceab0871ec020d1cca73c8bc9e544ec57605484d3c64170f2
+not-retained = m9_apc.exe
+runner = run.cmd
+case = m9_apc_unhandled
+stdout = m9_apc_unhandled-stdout.txt
+stderr = m9_apc_unhandled-stderr.txt
+exit = m9_apc_unhandled-exit.txt

@@ -1,0 +1,24 @@
+# Native Windows observation manifest (M9 Task 07, second run r2). Written after the run from
+# the files in this folder. This run FAILED two checks (exit 2): alert apcs and alert then the apc,
+# where NtTestAlert ran the APC and returned STATUS_SUCCESS (0), not STATUS_USER_APC (0xC0). Every outcome
+# check passed, including the APC-before-object order (D247).
+schema = minwine-m9-observation/1
+case = m9_apc
+host = WinBoat Windows VM (dockur/windows image, Podman)
+recorded = 2026-11-10
+product = Windows 10 Enterprise Evaluation
+display-version = 26H2
+os-version = 10.0.26300.9457
+os-build = 26300
+os-ubr = 9457
+build-capture = winver.txt
+source = tests/guest-progs/m9_apc.c
+source-revision = f611cd0
+source-revision-basis = built from the clean tree at f611cd0 with cargo xtask guest-progs; PE builds are not bit-reproducible, so the exe hash is recorded and not matched to a rebuild
+exe = m9_apc.exe
+exe-sha256 = 5ed177cd8a3bca3ceab0871ec020d1cca73c8bc9e544ec57605484d3c64170f2
+not-retained = m9_apc.exe
+runner = run.cmd
+stdout = m9_apc-stdout.txt
+stderr = m9_apc-stderr.txt
+exit = m9_apc-exit.txt
