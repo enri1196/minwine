@@ -48,6 +48,23 @@
 // process ends with that code (exit status byte 0), as on Windows when no
 // frame of the waiting thread handles it. The line after the wait never
 // prints.
+//
+// With `--caught` (D249), an exception an APC does not handle reaches the
+// __except around the alertable wait on the main thread, as on Windows:
+// - caught: an access violation in an APC, during SleepEx(INFINITE, TRUE)
+//   under __try/__except: the filter sees the APC's exception record, the
+//   handler runs, SleepEx does not return and the APC does not go on.
+// - caught finally: the order is the outer filter, then the APC's own
+//   __finally (the unwind), then the outer handler.
+// - caught remaining: an APC queued after the one that raised did not run
+//   in that wait; the next alertable SleepEx(0) runs it and returns
+//   WAIT_IO_COMPLETION.
+// - caught software: RaiseException with one parameter in an APC, during
+//   WaitForSingleObjectEx(INFINITE, TRUE), reaches the __except around it.
+// - caught after: the thread goes on; alertable SleepEx(0) and
+//   WaitForSingleObjectEx(0) with nothing queued return 0 and WAIT_TIMEOUT.
+// The program prints "m9 apc caught: pass" and exits with the number of
+// failures.
 
 #include "k32.h"
 
@@ -608,6 +625,104 @@ static void alert(void) {
     report("alert", bad);
 }
 
+// ---- caught (D249) ----
+
+static volatile LONG cg_step, cg_filter_at, cg_finally_at, cg_handler_at;
+static volatile LONG cg_returned, cg_went_on, cg_remaining;
+static volatile DWORD cg_code, cg_params;
+static volatile ULONG_PTR cg_info0, cg_info1;
+
+static void CALLBACK cg_raise_av(ULONG_PTR p) {
+    __try {
+        load(p);
+        cg_went_on = 1;
+    } __finally {
+        cg_finally_at = ++cg_step;
+    }
+}
+
+static void CALLBACK cg_raise_software(ULONG_PTR p) {
+    ULONG_PTR param = (ULONG_PTR)DATA;
+    (void)p;
+    RaiseException(0xE0424201, 0, 1, &param);
+    cg_went_on = 1;
+}
+
+static void CALLBACK cg_count(ULONG_PTR p) {
+    (void)p;
+    cg_remaining++;
+}
+
+static LONG cg_filter(EXCEPTION_POINTERS *ep) {
+    cg_filter_at = ++cg_step;
+    cg_code = ep->ExceptionRecord->ExceptionCode;
+    cg_params = ep->ExceptionRecord->NumberParameters;
+    cg_info0 = cg_params > 0 ? ep->ExceptionRecord->ExceptionInformation[0] : 0xBAD;
+    cg_info1 = cg_params > 1 ? ep->ExceptionRecord->ExceptionInformation[1] : 0xBAD;
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+
+static void cg_reset(void) {
+    cg_step = cg_filter_at = cg_finally_at = cg_handler_at = 0;
+    cg_returned = cg_went_on = 0;
+    cg_code = cg_params = 0;
+    cg_info0 = cg_info1 = 0;
+}
+
+static void caught_family(void) {
+    int bad;
+    DWORD r;
+    // An access violation (a read of address 0) with an APC queued after it.
+    cg_reset();
+    cg_remaining = 0;
+    QueueUserAPC(cg_raise_av, GetCurrentThread(), 0);
+    QueueUserAPC(cg_count, GetCurrentThread(), 0);
+    __try {
+        SleepEx(INFINITE, TRUE);
+        cg_returned = 1;
+    } __except (cg_filter(GetExceptionInformation())) {
+        cg_handler_at = ++cg_step;
+    }
+    bad = 0;
+    if (cg_handler_at == 0 || cg_returned || cg_went_on)
+        bad++, fail("caught", cg_handler_at * 100 + cg_returned * 10 + cg_went_on);
+    if (cg_code != EXCEPTION_ACCESS_VIOLATION || cg_params != 2 || cg_info0 != 0 || cg_info1 != 0)
+        bad++, fail("caught record", (long long)cg_code);
+    report("caught", bad);
+    bad = 0;
+    if (cg_filter_at != 1 || cg_finally_at != 2 || cg_handler_at != 3)
+        bad++, fail("caught finally", cg_filter_at * 100 + cg_finally_at * 10 + cg_handler_at);
+    report("caught finally", bad);
+    bad = 0;
+    if (cg_remaining != 0)
+        bad++, fail("caught remaining ran in the wait", cg_remaining);
+    if ((r = SleepEx(0, TRUE)) != WAIT_IO_COMPLETION || cg_remaining != 1)
+        bad++, fail("caught remaining", (long long)r * 10 + cg_remaining);
+    report("caught remaining", bad);
+    // A software exception with one parameter.
+    cg_reset();
+    QueueUserAPC(cg_raise_software, GetCurrentThread(), 0);
+    __try {
+        WaitForSingleObjectEx(never, INFINITE, TRUE);
+        cg_returned = 1;
+    } __except (cg_filter(GetExceptionInformation())) {
+        cg_handler_at = ++cg_step;
+    }
+    bad = 0;
+    if (cg_handler_at != 2 || cg_filter_at != 1 || cg_returned || cg_went_on)
+        bad++, fail("caught software", cg_handler_at * 100 + cg_returned * 10 + cg_went_on);
+    if (cg_code != 0xE0424201 || cg_params != 1 || cg_info0 != (ULONG_PTR)DATA)
+        bad++, fail("caught software record", (long long)cg_code);
+    report("caught software", bad);
+    // The thread goes on: alertable calls with nothing queued.
+    bad = 0;
+    if ((r = SleepEx(0, TRUE)) != 0)
+        bad++, fail("caught after sleep", r);
+    if ((r = WaitForSingleObjectEx(never, 0, TRUE)) != WAIT_TIMEOUT)
+        bad++, fail("caught after wait", r);
+    report("caught after", bad);
+}
+
 // ---- unhandled ----
 
 static void CALLBACK unhandled(ULONG_PTR p) {
@@ -624,6 +739,12 @@ void entry(void) {
         SleepEx(0, TRUE);
         out("FAIL unhandled: the wait returned\n");
         ExitProcess(1);
+    }
+    if (contains(GetCommandLineA(), "--caught")) {
+        SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+        caught_family();
+        out(failures ? "m9 apc caught: fail\n" : "m9 apc caught: pass\n");
+        ExitProcess(failures);
     }
     target();
     non_alertable();

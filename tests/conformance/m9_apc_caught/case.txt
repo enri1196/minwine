@@ -1,0 +1,15 @@
+# M9 Task 07 (D245, D249): an exception an APC does not handle reaches the
+# __except around the alertable wait on the main thread, as on Windows: an
+# access violation during SleepEx(INFINITE, TRUE) and a software exception
+# during WaitForSingleObjectEx(INFINITE, TRUE); the wait does not return,
+# the outer filter runs before the APC's __finally, the APC queued after the
+# raising one stays queued for the next alertable call, and the thread goes
+# on (tests/guest-progs/m9_apc.c --caught). Self-checking: no goldens. No
+# native Windows run exists yet; nothing is claimed from one.
+exe = m9_apc.exe
+args = --caught
+since = M9
+oracle = no
+timeout-seconds = 30
+profiles = no-display native-windows
+release-profiles = no-display native-windows
