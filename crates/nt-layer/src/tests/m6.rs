@@ -1095,3 +1095,190 @@ fn a_thread_exit_drops_its_apcs_and_refuses_new_ones() {
     assert!(!t.b.engine().take_alert(tid3));
     assert_eq!(t.b.queue_user_apc(&CTX, h3, apc(8)), Err(NtStatus::UNSUCCESSFUL));
 }
+
+// ------------------------------------------------------------ the thread alert (M9 Task 07 follow-up, D246)
+
+impl T {
+    fn alert_thread_as(&mut self, c: &CallCtx, h: Handle) -> NtStatus {
+        self.call_as(c, RawCall::new(Sysno::NtAlertThread, &[h.0]))
+    }
+
+    /// A real handle from duplicating the pseudo-handle `src` with the same access.
+    fn duplicate_pseudo(&mut self, src: Handle) -> Handle {
+        ok(self.handle_out(RawCall::new(Sysno::NtDuplicateObject, &[u64::MAX, src.0, u64::MAX, OUT, 0, 0, 2])))
+    }
+}
+
+#[test]
+fn nt_alert_thread_ends_an_alertable_wait_or_stays_pending() {
+    let mut t = T::new("alert-thread");
+    let (h, tid) = t.running_thread();
+    let other = ctx(tid);
+    let e = ok(t.event(0, true, false));
+    // Pending: a non-alertable wait never sees it; the next alertable wait
+    // ends at once, and the runtime takes the alert (NtTestAlert's step too).
+    assert_eq!(t.alert_thread_as(&CTX, h), NtStatus::SUCCESS);
+    assert_eq!(t.wait_as(&other, e, Some(0)), NtStatus::TIMEOUT);
+    assert_eq!(t.alertable_wait_as(&other, e, Some(0)), NtStatus::ALERTED);
+    assert!(t.b.take_thread_alert(&other));
+    assert!(!t.b.take_thread_alert(&other), "one shot");
+    assert_eq!(t.alertable_wait_as(&other, e, Some(0)), NtStatus::TIMEOUT, "consumed");
+    // A blocked alertable wait ends with STATUS_ALERTED.
+    let c = RawCall::new(Sysno::NtWaitForSingleObject, &[e.0, 1, 0]);
+    let waiter = spawn_blocked(t.dispatch_as(&other, c));
+    assert_eq!(t.alert_thread_as(&CTX, h), NtStatus::SUCCESS);
+    assert!(matches!(waiter.join().unwrap(), Unblocked::Reply(NtReply::Status(NtStatus::ALERTED))));
+    assert!(t.b.take_thread_alert(&other));
+    assert_eq!(t.alertable_wait_as(&other, e, Some(0)), NtStatus::TIMEOUT);
+    // A blocked non-alertable wait goes on; the alert stays for later.
+    let c = RawCall::new(Sysno::NtWaitForSingleObject, &[e.0, 0, 0]);
+    let waiter = spawn_blocked(t.dispatch_as(&other, c));
+    assert_eq!(t.alert_thread_as(&CTX, h), NtStatus::SUCCESS);
+    sleep(Duration::from_millis(20));
+    assert!(!waiter.is_finished(), "a non-alertable wait goes on");
+    assert_eq!(t.event_op(Sysno::NtSetEvent, e).0, NtStatus::SUCCESS);
+    assert!(matches!(waiter.join().unwrap(), Unblocked::Reply(NtReply::Status(NtStatus(0)))));
+    // An object that satisfies the wait wins; the alert stays pending (D243).
+    assert_eq!(t.alertable_wait_as(&other, e, None), NtStatus(0));
+    assert_eq!(t.event_op(Sysno::NtResetEvent, e).0, NtStatus::SUCCESS);
+    // Two alerts before one is taken are one alert.
+    assert_eq!(t.alert_thread_as(&CTX, h), NtStatus::SUCCESS);
+    assert_eq!(t.alertable_wait_as(&other, e, Some(0)), NtStatus::ALERTED);
+    assert!(t.b.take_thread_alert(&other));
+    assert_eq!(t.alertable_wait_as(&other, e, Some(0)), NtStatus::TIMEOUT);
+    // An alertable delay ends for it too.
+    assert_eq!(t.alert_thread_as(&CTX, h), NtStatus::SUCCESS);
+    assert_eq!(t.b.alertable_delay(&other, i64::MIN).run(), Some(NtReply::Status(NtStatus::ALERTED)));
+    assert!(t.b.take_thread_alert(&other));
+    // `-2` alerts the caller.
+    assert_eq!(t.alert_thread_as(&CTX, Handle::CURRENT_THREAD), NtStatus::SUCCESS);
+    assert!(!t.b.take_thread_alert(&other), "only its own thread");
+    assert_eq!(t.alertable_wait_as(&CTX, e, Some(0)), NtStatus::ALERTED);
+    assert!(t.b.take_thread_alert(&CTX));
+    // Nothing set: NtTestAlert's first step finds nothing.
+    assert!(!t.b.take_thread_alert(&other));
+    assert_eq!(t.next_apc(&other), None);
+}
+
+#[test]
+fn the_thread_alert_and_user_apcs_keep_each_other() {
+    let mut t = T::new("alert-apc");
+    let (h, tid) = t.running_thread();
+    let other = ctx(tid);
+    let e = ok(t.event(0, true, false));
+    // Both pending: the alert is taken first, the APC stays queued and keeps
+    // the engine alert pending for the next delivery point.
+    assert_eq!(t.b.queue_user_apc(&CTX, h, apc(1)), Ok(()));
+    assert_eq!(t.alert_thread_as(&CTX, h), NtStatus::SUCCESS);
+    assert_eq!(t.alertable_wait_as(&other, e, Some(0)), NtStatus::ALERTED);
+    assert!(t.b.take_thread_alert(&other));
+    assert_eq!(t.alertable_wait_as(&other, e, Some(0)), NtStatus::ALERTED, "the APC still pending");
+    assert!(!t.b.take_thread_alert(&other));
+    assert_eq!(t.next_apc(&other), Some(1));
+    assert_eq!(t.alertable_wait_as(&other, e, Some(0)), NtStatus::TIMEOUT, "nothing stale");
+    // The same when the thread tests without waiting (NtTestAlert).
+    assert_eq!(t.alert_thread_as(&CTX, h), NtStatus::SUCCESS);
+    assert_eq!(t.b.queue_user_apc(&CTX, h, apc(2)), Ok(()));
+    assert!(t.b.take_thread_alert(&other));
+    assert!(!t.b.take_thread_alert(&other));
+    assert_eq!(t.next_apc(&other), Some(2));
+    assert_eq!(t.alertable_wait_as(&other, e, Some(0)), NtStatus::TIMEOUT);
+    // An alert set while APCs are delivered survives the last one.
+    for n in [3, 4] {
+        assert_eq!(t.b.queue_user_apc(&CTX, h, apc(n)), Ok(()));
+    }
+    assert_eq!(t.alertable_wait_as(&other, e, Some(0)), NtStatus::ALERTED);
+    assert!(!t.b.take_thread_alert(&other));
+    assert_eq!(t.next_apc(&other), Some(3));
+    assert_eq!(t.alert_thread_as(&CTX, h), NtStatus::SUCCESS);
+    assert_eq!(t.next_apc(&other), Some(4));
+    assert_eq!(t.next_apc(&other), None);
+    assert_eq!(t.alertable_wait_as(&other, e, Some(0)), NtStatus::ALERTED, "the alert is still pending");
+    assert!(t.b.take_thread_alert(&other));
+    assert_eq!(t.alertable_wait_as(&other, e, Some(0)), NtStatus::TIMEOUT);
+    // A blocked alertable wait that an APC ended, then an alert: each is
+    // reported once.
+    let c = RawCall::new(Sysno::NtWaitForSingleObject, &[e.0, 1, 0]);
+    let waiter = spawn_blocked(t.dispatch_as(&other, c));
+    assert_eq!(t.b.queue_user_apc(&CTX, h, apc(5)), Ok(()));
+    assert!(matches!(waiter.join().unwrap(), Unblocked::Reply(NtReply::Status(NtStatus::ALERTED))));
+    assert_eq!(t.alert_thread_as(&CTX, h), NtStatus::SUCCESS);
+    assert!(t.b.take_thread_alert(&other));
+    assert_eq!(t.alertable_wait_as(&other, e, Some(0)), NtStatus::ALERTED, "the APC");
+    assert_eq!(t.next_apc(&other), Some(5));
+    assert_eq!(t.alertable_wait_as(&other, e, Some(0)), NtStatus::TIMEOUT);
+}
+
+#[test]
+fn nt_alert_thread_malicious_arguments() {
+    let mut t = T::new("alert-args");
+    let (h, tid) = t.running_thread();
+    let other = ctx(tid);
+    let e = ok(t.event(0, true, false));
+    assert_eq!(t.alert_thread_as(&CTX, Handle(0x7770)), NtStatus::INVALID_HANDLE);
+    assert_eq!(t.alert_thread_as(&CTX, Handle::NULL), NtStatus::INVALID_HANDLE);
+    assert_eq!(t.alert_thread_as(&CTX, e), NtStatus::OBJECT_TYPE_MISMATCH, "an event");
+    let f = t.file();
+    assert_eq!(t.alert_thread_as(&CTX, f), NtStatus::OBJECT_TYPE_MISMATCH, "a file");
+    assert_eq!(t.alert_thread_as(&CTX, Handle::CURRENT_PROCESS), NtStatus::OBJECT_TYPE_MISMATCH);
+    let process = t.duplicate_pseudo(Handle::CURRENT_PROCESS);
+    assert_eq!(t.alert_thread_as(&CTX, process), NtStatus::OBJECT_TYPE_MISMATCH, "a real process handle");
+    assert!(!t.b.take_thread_alert(&CTX) && !t.b.take_thread_alert(&other), "nothing alerted");
+    // THREAD_ALERT is needed: THREAD_SET_CONTEXT (NtQueueApcThread's) is not it.
+    let weak = ok(t.open_thread(
+        nt_types::file::access::SYNCHRONIZE | th::QUERY_INFORMATION | th::SET_CONTEXT | th::SUSPEND_RESUME,
+        0,
+        tid as u64,
+    ));
+    assert_eq!(t.alert_thread_as(&CTX, weak), NtStatus::ACCESS_DENIED);
+    assert!(!t.b.take_thread_alert(&other), "not alerted");
+    let strong = ok(t.open_thread(th::ALERT, 0, tid as u64));
+    assert_eq!(t.alert_thread_as(&CTX, strong), NtStatus::SUCCESS);
+    assert!(t.b.take_thread_alert(&other));
+    // GENERIC_WRITE maps to THREAD_ALERT, as Windows' thread mapping does.
+    let generic = ok(t.open_thread(nt_types::file::access::GENERIC_WRITE, 0, tid as u64));
+    assert_eq!(t.alert_thread_as(&CTX, generic), NtStatus::SUCCESS);
+    assert!(t.b.take_thread_alert(&other));
+    // A real handle from duplicating `-2` names the caller.
+    let me = t.duplicate_pseudo(Handle::CURRENT_THREAD);
+    assert_eq!(t.alert_thread_as(&CTX, me), NtStatus::SUCCESS);
+    assert!(t.b.take_thread_alert(&CTX));
+    // A closed handle is stale.
+    assert_eq!(t.close(strong), NtStatus::SUCCESS);
+    assert_eq!(t.alert_thread_as(&CTX, strong), NtStatus::INVALID_HANDLE);
+    // A caller with no NT thread object: `-2` names nothing, and it has no
+    // alert to take.
+    let stranger = ctx(9999);
+    assert_eq!(t.alert_thread_as(&stranger, Handle::CURRENT_THREAD), NtStatus::THREAD_IS_TERMINATING);
+    assert!(!t.b.take_thread_alert(&stranger));
+    assert_eq!(t.alert_thread_as(&stranger, h), NtStatus::SUCCESS, "it may alert a thread by handle");
+    assert!(t.b.take_thread_alert(&other));
+}
+
+#[test]
+fn an_exited_thread_keeps_no_alert() {
+    let mut t = T::new("alert-exit");
+    // Alerted, then exits: the alert goes with it.
+    let (h, tid) = t.running_thread();
+    assert_eq!(t.alert_thread_as(&CTX, h), NtStatus::SUCCESS);
+    assert_eq!(t.exit_thread(tid, 0), NtReply::ExitThread { exit_status: 0 });
+    assert!(!t.b.take_thread_alert(&ctx(tid)));
+    assert!(!t.b.engine().take_alert(tid), "no engine alert left");
+    // Alerting it afterwards succeeds and changes nothing.
+    assert_eq!(t.alert_thread_as(&CTX, h), NtStatus::SUCCESS);
+    assert!(!t.b.engine().take_alert(tid));
+    // A thread killed before it ran: the same.
+    let (s, h2, tid2) = t.create_thread(th::CREATE_SUSPENDED);
+    assert_eq!(s, NtStatus::SUCCESS);
+    assert_eq!(t.alert_thread_as(&CTX, h2), NtStatus::SUCCESS, "not started yet: it may be alerted");
+    assert_eq!(t.call(RawCall::new(Sysno::NtTerminateThread, &[h2.0, 9])), NtStatus::SUCCESS);
+    assert!(!t.b.engine().take_alert(tid2));
+    assert_eq!(t.alert_thread_as(&CTX, h2), NtStatus::SUCCESS);
+    assert!(!t.b.engine().take_alert(tid2));
+    // At NtTerminateProcess(NULL) the other threads' alerts go too.
+    let (h3, tid3) = t.running_thread();
+    assert_eq!(t.alert_thread_as(&CTX, h3), NtStatus::SUCCESS);
+    let r = t.b.handle(&CTX, NtRequest::TerminateProcess { process: Handle::NULL, exit_status: 1 });
+    assert_eq!(r, NtReply::Status(NtStatus::SUCCESS));
+    assert!(!t.b.engine().take_alert(tid3));
+}
