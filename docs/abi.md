@@ -1000,9 +1000,10 @@ it). No other number or layout changes.
   the dispatcher calls `pfnAPC(dwData)`. `SleepEx` returns
   `WAIT_IO_COMPLETION` for `STATUS_USER_APC`.
 - A thread's exit drops its queued APCs. An exception an APC does not handle
-  reaches the frames of the code that made the alertable wait (D249); at the
-  thread's start it ends the process with its code at the bridge's host
-  boundary (D79).
+  reaches the frames of the code that made the alertable wait (D249), and the
+  APCs still queued run while it unwinds, before that code's handler (D251);
+  at the thread's start it ends the process with its code at the bridge's
+  host boundary (D79).
 
 ## M9 thread alert (D246)
 
@@ -1033,7 +1034,7 @@ their `Zw` forms (post-M9 rows). No other number or layout changes.
   with both pending, the wait returns `STATUS_ALERTED`, the APCs stay
   queued and the object is not taken.
 
-## M9 APC delivery in ntdll (D249)
+## M9 APC delivery in ntdll (D249, D251)
 
 Appended private `Local` call **87 `MinwineNextUserApc(Apc)`**, argc 1, not
 exported. No other number or layout changes.
@@ -1058,5 +1059,16 @@ exported. No other number or layout changes.
 - Only guest frames lie between a routine and the code that made the wait,
   so an exception the routine does not handle is dispatched into that
   code's frames (the outer filter first, then the routine's `__finally`
-  blocks, then the `__except`). APCs still queued then stay queued and end
-  the next alertable call at once.
+  blocks, then the `__except`).
+- ntdll calls each routine through its APC dispatch frame,
+  `minwine_call_user_apc(ApcRoutine, ApcArgument1, ApcArgument2,
+  ApcArgument3)` (assembly, not exported), whose unwind information names an
+  unwind handler only (D251). When an unwind passes that frame (an exception
+  caught outside the wait, a C++ `catch`, `longjmp`), the handler takes the
+  APCs still queued with call 87 and calls each through the same frame until
+  none is left, then the unwind goes on. So the order is the outer filter,
+  the routine's `__finally` blocks, the remaining APCs (oldest first, each
+  once), then the `__except` block, as the native run r5 showed; nothing is
+  left queued or pending, and the next alertable call finds nothing. The
+  search phase passes the frame by. With no handler in any frame the process
+  ends from the search phase (D84), so the remaining APCs do not run.

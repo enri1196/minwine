@@ -16,6 +16,18 @@ unsafe extern "system" {
     fn minwine_execute_handler_for_unwind(record: u64, frame: u64, context: u64, dc: u64, handler: u64) -> u32;
     fn minwine_copy_mapped_done();
     fn minwine_consolidate(target: *const Context, record: u64, callback: u64) -> u64;
+    fn minwine_call_user_apc(routine: u64, argument1: u64, argument2: u64, argument3: u64);
+}
+
+/// Call a user APC's `ApcRoutine(ApcArgument1, ApcArgument2, ApcArgument3)`
+/// in the APC dispatch frame (stubs.rs, D249, D251), whose unwind handler
+/// delivers the APCs still queued when an unwind leaves the routine.
+pub fn call_user_apc(routine: u64, argument1: u64, argument2: u64, argument3: u64) {
+    // SAFETY: `minwine_call_user_apc` calls `routine` with the Win64
+    // convention and the three arguments, and restores RSP before it
+    // returns. The routine is guest code the guest queued, called under the
+    // guest-pointer contract, as `call3` calls it.
+    unsafe { minwine_call_user_apc(routine, argument1, argument2, argument3) }
 }
 
 /// Call a `STATUS_UNWIND_CONSOLIDATE` callback in a frame whose unwind

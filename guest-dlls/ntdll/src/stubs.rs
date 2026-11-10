@@ -7,12 +7,46 @@
 //! `NTSTATUS` is returned as `u32`. The decoder truncates `ULONG`s again,
 //! since the upper halves of their registers are undefined.
 
-use guest_common::ptr::{addr_of, call3, gate_call};
+use guest_common::ptr::{addr_of, gate_call};
+use nt_types::layout::{disposition as disp, exception_record as er};
 use nt_types::{NtStatus, RawCall, Sysno};
+
+use crate::ptr::{call_user_apc, read_u32};
 
 fn call(nr: Sysno, args: &[u64]) -> u32 {
     gate_call(&RawCall::new(nr, args)).to_raw()
 }
+
+// `minwine_call_user_apc(ApcRoutine, ApcArgument1, ApcArgument2,
+// ApcArgument3)`: the APC dispatch frame (D249, D251). It calls the routine
+// with its three arguments. Its unwind information names an unwind handler
+// only, `user_apc_unwind_handler`, so the search phase passes it by and an
+// unwind that leaves an APC through it delivers the APCs still queued.
+#[cfg(windows)]
+core::arch::global_asm!(
+    r#"
+    .text
+    .globl minwine_call_user_apc
+    .def minwine_call_user_apc; .scl 2; .type 32; .endef
+    .p2align 4
+minwine_call_user_apc:
+    .seh_proc minwine_call_user_apc
+    .seh_handler {unwound}, @unwind
+    sub rsp, 0x28
+    .seh_stackalloc 0x28
+    .seh_endprologue
+    mov rax, rcx
+    mov rcx, rdx
+    mov rdx, r8
+    mov r8, r9
+    call rax
+    nop
+    add rsp, 0x28
+    ret
+    .seh_endproc
+"#,
+    unwound = sym user_apc_unwind_handler,
+);
 
 /// The user APCs of an alertable call (D249): the gate call has ended with
 /// them still queued; take each, oldest first, with `MinwineNextUserApc` and
@@ -20,14 +54,30 @@ fn call(nr: Sysno, args: &[u64]) -> u32 {
 /// thread's stack, until none is left, including those queued meanwhile.
 /// Only guest frames lie between an APC and the caller of the wait, so an
 /// exception the APC does not handle unwinds this loop to a handler around
-/// the wait, as on Windows, and the APCs still queued stay queued for the
-/// next alertable call.
+/// the wait, as on Windows. Each routine runs in `minwine_call_user_apc`'s
+/// frame, whose unwind handler delivers the APCs still queued during that
+/// unwind, before the handler around the wait runs (D251).
 fn deliver_user_apcs() {
     let mut apc = [0u64; 4];
     while call(Sysno::MinwineNextUserApc, &[addr_of(&mut apc)]) == NtStatus::SUCCESS.to_raw() {
         // A call into user code (D81): nothing here is held across it.
-        call3(apc[0], apc[1], apc[2], apc[3]);
+        call_user_apc(apc[0], apc[1], apc[2], apc[3]);
     }
+}
+
+/// The handler of `minwine_call_user_apc`'s frame (D251): an unwind passes
+/// the frame, so an exception or a `longjmp` leaves an APC for a frame
+/// outside the delivery loop. The APCs still queued run now, after the
+/// raising APC's own termination handlers and before the target frame's
+/// handler, as the native Windows run r5 showed; then the unwind goes on.
+/// The search phase does not call it (the frame's handler is `@unwind`
+/// only), and with no handler anywhere nothing is unwound (D84).
+#[cfg_attr(not(windows), allow(dead_code))] // called from the assembly, which is Windows-only
+extern "system" fn user_apc_unwind_handler(record: u64, _frame: u64, _context: u64, _dc: u64) -> u32 {
+    if read_u32(record + er::FLAGS as u64) & er::UNWIND != 0 {
+        deliver_user_apcs();
+    }
+    disp::CONTINUE_SEARCH
 }
 
 /// An alertable wait or delay that returned `STATUS_USER_APC` calls the

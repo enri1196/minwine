@@ -2,8 +2,8 @@
 //! by `NtQueueApcThread`, taken by their own thread after an alertable call
 //! with `MinwineNextUserApc` and called by ntdll (D249, modelled here by
 //! [`Apcs::ntdll`]), oldest first, nested and reentrant; an APC that raises
-//! leaves the rest queued; and the thread alert of `NtAlertThread` and
-//! `NtTestAlert` (D246).
+//! lets the rest run while the exception unwinds (D251); and the thread
+//! alert of `NtAlertThread` and `NtTestAlert` (D246).
 use super::*;
 use std::sync::Weak;
 
@@ -30,6 +30,8 @@ const EXIT: u64 = 300; // ExitProcess(0x42)
 const EXIT_THREAD: u64 = 400; // ExitThread(0x43)
 const TEST: u64 = 500; // NtTestAlert inside the routine (D246)
 const RAISE: u64 = 600; // raises an exception the routine does not handle (D249)
+/// Logged (with routine 0) when RAISE's own `__finally` runs.
+const FINALLY: u64 = 601;
 
 /// How a routine of the double ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -66,7 +68,12 @@ impl Apcs {
             // The test's only thread: a real NtTerminateThread would end the
             // process, so this models the gate's thread exit.
             EXIT_THREAD => return Ended::Gate(GateResult::ExitThread(0x43)),
-            RAISE => return Ended::Raised,
+            // Its `__finally`, which the unwind runs first, as it leaves the
+            // routine (the search phase is not modelled).
+            RAISE => {
+                self.log.lock().unwrap().push((0, [FINALLY, 0, 0]));
+                return Ended::Raised;
+            }
             _ => return Ended::Returned,
         };
         match end {
@@ -89,23 +96,38 @@ impl Apcs {
             Some(Sysno::NtTestAlert) => r == GateResult::Return(NtStatus::SUCCESS.to_raw()),
             _ => r == GateResult::Return(NtStatus::USER_APC.to_raw()),
         };
-        if deliver {
-            let record = at + 0xC0;
-            loop {
-                rt.mem.write(at, &RawCall::new(Sysno::MinwineNextUserApc, &[record]).to_bytes()).unwrap();
-                match rt.dispatch(at) {
-                    GateResult::Return(s) if s == NtStatus::SUCCESS.to_raw() => {}
-                    GateResult::Return(s) if s == NtStatus::NO_MORE_ENTRIES.to_raw() => break,
-                    other => return Ended::Gate(other),
-                }
-                let v: Vec<u64> = (0..4).map(|i| rt.mem.read_u64(record + 8 * i).unwrap()).collect();
-                match self.routine(v[0], [v[1], v[2], v[3]]) {
-                    Ended::Returned => {}
-                    other => return other,
-                }
-            }
+        if deliver && let Some(end) = self.deliver(rt, at) {
+            return end;
         }
         Ended::Gate(r)
+    }
+
+    /// ntdll's delivery loop: take and run each queued APC, each in the APC
+    /// dispatch frame. `None` when none is left; else how a routine ended
+    /// it. An exception a routine does not handle unwinds the dispatch
+    /// frame, whose unwind handler runs this loop again (D251): the APCs
+    /// still queued run before the handler around the wait.
+    fn deliver(&self, rt: &Runtime<MockHost>, at: u64) -> Option<Ended> {
+        let record = at + 0xC0;
+        loop {
+            rt.mem.write(at, &RawCall::new(Sysno::MinwineNextUserApc, &[record]).to_bytes()).unwrap();
+            match rt.dispatch(at) {
+                GateResult::Return(s) if s == NtStatus::SUCCESS.to_raw() => {}
+                GateResult::Return(s) if s == NtStatus::NO_MORE_ENTRIES.to_raw() => return None,
+                other => return Some(Ended::Gate(other)),
+            }
+            let v: Vec<u64> = (0..4).map(|i| rt.mem.read_u64(record + 8 * i).unwrap()).collect();
+            match self.routine(v[0], [v[1], v[2], v[3]]) {
+                Ended::Returned => {}
+                Ended::Raised => {
+                    return Some(match self.deliver(rt, at) {
+                        Some(Ended::Gate(g)) => Ended::Gate(g),
+                        _ => Ended::Raised,
+                    });
+                }
+                other => return Some(other),
+            }
+        }
     }
 }
 
@@ -525,56 +547,82 @@ fn next_user_apc_checks_its_record_first() {
     assert_eq!(a.next(a.page + 0x900), NtStatus::NO_MORE_ENTRIES);
 }
 
-/// An APC that raises an exception it does not handle (D249): the guest
-/// unwinds ntdll's loop to the handler around the wait, so that wait runs
-/// no more APCs. Those still queued stay queued and pending: a
-/// non-alertable wait never runs them, the next alertable call (a wait, a
-/// delay or `NtTestAlert`) runs them at once, oldest first, and after the
-/// last one no alert is left.
+/// An APC that raises an exception it does not handle (D249, D251): the
+/// guest unwinds ntdll's loop to the handler around the wait. The APCs still
+/// queued run while it unwinds, once each, oldest first, after the raising
+/// routine's own `__finally` and before that handler (the test, which goes
+/// on when `ntdll` returns). The wait does not return; nothing is left
+/// queued or pending, so a later alertable `SleepEx(0)` (an alertable delay
+/// of 0) runs nothing and returns `STATUS_SUCCESS`, and `NtTestAlert` too.
 #[test]
-fn an_apc_that_raises_leaves_the_rest_for_the_next_alertable_call() {
+fn an_apc_that_raises_lets_the_rest_run_while_it_unwinds() {
     let a = A::new("raise");
     let e = a.event();
+    let nothing_left = |what: &str| {
+        let m = a.gw.with_nt_layer(|nt| nt.engine().has_user_apcs(a.rt.ctx.tid));
+        assert!(!m, "{what}: no APC mark left");
+        let n = a.contexts().len();
+        assert_eq!(a.status(RawCall::new(Sysno::NtDelayExecution, &[1, a.time(0)])), NtStatus::SUCCESS, "{what}");
+        let zero = a.time(0);
+        assert_eq!(a.status(RawCall::new(Sysno::NtWaitForSingleObject, &[e, 1, zero])), NtStatus::TIMEOUT, "{what}");
+        assert_eq!(a.test_alert(), NtStatus::SUCCESS, "{what}");
+        assert_eq!(a.contexts().len(), n, "{what}: nothing ran afterwards");
+    };
     for n in [RAISE, 1, 2] {
         assert_eq!(a.queue(SELF, a.routine, n), NtStatus::SUCCESS);
     }
     let infinite = RawCall::new(Sysno::NtWaitForSingleObject, &[e, 1, 0]);
     assert_eq!(a.apcs.ntdll(&a.rt, a.page, infinite), Ended::Raised);
-    assert_eq!(a.contexts(), vec![RAISE], "the wait ran no more");
-    let zero = a.time(0);
-    assert_eq!(a.status(RawCall::new(Sysno::NtWaitForSingleObject, &[e, 0, zero])), NtStatus::TIMEOUT);
-    assert_eq!(a.contexts(), vec![RAISE], "not at a non-alertable wait");
-    // The next alertable wait, with no timeout, ends at once and runs them.
-    assert_eq!(a.status(infinite), NtStatus::USER_APC);
-    assert_eq!(a.contexts(), vec![RAISE, 1, 2]);
-    let zero = a.time(0);
-    assert_eq!(a.status(RawCall::new(Sysno::NtWaitForSingleObject, &[e, 1, zero])), NtStatus::TIMEOUT);
+    assert_eq!(a.contexts(), vec![RAISE, FINALLY, 1, 2], "the rest ran during the unwind, once each");
+    nothing_left("wait");
     // The same from an alertable delay and from NtTestAlert.
     for n in [RAISE, 3] {
         assert_eq!(a.queue(SELF, a.routine, n), NtStatus::SUCCESS);
     }
     let delay = RawCall::new(Sysno::NtDelayExecution, &[1, a.time(i64::MIN)]);
     assert_eq!(a.apcs.ntdll(&a.rt, a.page, delay), Ended::Raised);
-    assert_eq!(a.test_alert(), NtStatus::SUCCESS);
-    assert_eq!(a.contexts(), vec![RAISE, 1, 2, RAISE, 3]);
+    assert_eq!(a.contexts()[4..], [RAISE, FINALLY, 3]);
+    nothing_left("delay");
     for n in [RAISE, 4] {
         assert_eq!(a.queue(SELF, a.routine, n), NtStatus::SUCCESS);
     }
     assert_eq!(a.apcs.ntdll(&a.rt, a.page, RawCall::new(Sysno::NtTestAlert, &[])), Ended::Raised);
-    assert_eq!(a.status(RawCall::new(Sysno::NtDelayExecution, &[1, a.time(0)])), NtStatus::USER_APC);
-    assert_eq!(a.contexts(), vec![RAISE, 1, 2, RAISE, 3, RAISE, 4]);
-    let m = a.gw.with_nt_layer(|nt| nt.engine().has_user_apcs(a.rt.ctx.tid));
-    assert!(!m, "no APC mark left");
-    // Raised inside a nested alertable wait: it leaves the nested loop and
-    // the routine that waited (which does not handle it either), so the
-    // outer loop stops too, and APC 5 waits for the next call.
-    for n in [NEST, RAISE, 5] {
+    assert_eq!(a.contexts()[7..], [RAISE, FINALLY, 4]);
+    nothing_left("NtTestAlert");
+    // A remaining APC that raises too: its own dispatch frame runs the rest.
+    for n in [RAISE, RAISE, 5] {
+        assert_eq!(a.queue(SELF, a.routine, n), NtStatus::SUCCESS);
+    }
+    assert_eq!(a.apcs.ntdll(&a.rt, a.page, delay), Ended::Raised);
+    assert_eq!(a.contexts()[10..], [RAISE, FINALLY, RAISE, FINALLY, 5]);
+    nothing_left("raised twice");
+    // Raised inside a nested alertable wait: it leaves the nested loop, whose
+    // dispatch frame runs APC 6, then the routine that waited and the outer
+    // dispatch frame, which finds nothing left.
+    for n in [NEST, RAISE, 6] {
         assert_eq!(a.queue(SELF, a.routine, n), NtStatus::SUCCESS);
     }
     assert_eq!(a.apcs.ntdll(&a.rt, a.page, RawCall::new(Sysno::NtDelayExecution, &[1, a.time(0)])), Ended::Raised);
-    assert_eq!(a.contexts().len(), 9);
-    assert_eq!(a.test_alert(), NtStatus::SUCCESS);
-    assert_eq!(a.contexts()[7..], [NEST, RAISE, 5]);
+    assert_eq!(a.contexts()[15..], [NEST, RAISE, FINALLY, 6]);
+    nothing_left("nested");
+}
+
+/// Without an exception, delivery is unchanged (D251): a wait runs the APCs
+/// queued when it ended and those they queue, and the gate call itself runs
+/// none (the unwind delivery is ntdll's, in guest code).
+#[test]
+fn delivery_without_an_exception_is_unchanged() {
+    let a = A::new("no-raise");
+    for n in [1, REQUEUE, 2] {
+        assert_eq!(a.queue(SELF, a.routine, n), NtStatus::SUCCESS);
+    }
+    let delay = RawCall::new(Sysno::NtDelayExecution, &[1, a.time(0)]);
+    assert_eq!(a.gate(delay), GateResult::Return(NtStatus::USER_APC.to_raw()));
+    assert!(a.contexts().is_empty(), "the runtime called none");
+    assert_eq!(a.apcs.deliver(&a.rt, a.page), None);
+    assert_eq!(a.contexts(), vec![1, REQUEUE, 2, REQUEUE + 1]);
+    assert!(!a.contexts().contains(&FINALLY));
+    assert_eq!(a.status(RawCall::new(Sysno::NtDelayExecution, &[1, a.time(0)])), NtStatus::SUCCESS);
 }
 
 /// An APC that ends the process from inside ntdll's loop: the real
