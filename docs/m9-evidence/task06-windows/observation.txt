@@ -1,0 +1,30 @@
+# Native Windows observation manifest (M9 Task 06). Written after the run from
+# the files in this folder; it is not listed in SHA256SUMS, which predates it.
+# `cargo xtask m9-check --profile native-windows m9_wait_races` replays it.
+schema = minwine-m9-observation/1
+case = m9_wait_races
+host = WinBoat Windows VM (dockur/windows image, Podman)
+recorded = 2026-11-10
+product = Windows 10 Enterprise Evaluation
+display-version = 26H2
+os-version = 10.0.26300.9457
+os-build = 26300
+os-ubr = 9457
+build-capture = winver.txt
+source = tests/guest-progs/m9_wait_races.c
+source-revision = 8740fee
+source-revision-basis = built from the clean working tree at 8740fee with cargo xtask guest-progs; PE builds are not bit-reproducible, so the exe hash is recorded and not matched to a rebuild
+exe = m9_wait_races.exe
+exe-sha256 = 07faebfa4da40afd9c4f3393e7bbc23975f20a87276846200d43fa33aa8f7538
+not-retained = m9_wait_races.exe
+runner = run.cmd
+stdout = m9_wait_races-stdout.txt
+stderr = m9_wait_races-stderr.txt
+exit = m9_wait_races-exit.txt
+# Relations the fixture asserts; `m9 wait races: pass` with exit 0 means each held.
+assert = SetEvent racing a queueing waiter: every wait returns the event's state exactly once
+assert = two mutex threads with recursion never hold the mutex together
+assert = opposite-order wait-alls over the same mutexes and a wait-any: nothing deadlocks or is left half-taken
+assert = a thread exiting while holding a mutex makes the waiter see WAIT_ABANDONED once
+assert = SignalObjectAndWait does not lose a pulse from a partner that signals at once
+assert = the process exits while threads wait on an event and a held mutex

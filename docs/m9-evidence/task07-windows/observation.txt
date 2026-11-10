@@ -1,0 +1,27 @@
+# Native Windows observation manifest (M9 Task 07). Written after the run from
+# the files in this folder; it is not listed in SHA256SUMS, which predates it.
+# `cargo xtask m9-check --profile native-windows m9_apc` replays it.
+# This run FAILED: four checks did not hold on Windows (exit 4). See the FAIL
+# lines in m9_apc-stdout.txt: outcomes object first, outcomes then the APC,
+# alert apcs, alert then the apc. The D243 object-before-APC order is not
+# confirmed by this run; it is refuted for the object-first check.
+schema = minwine-m9-observation/1
+case = m9_apc
+host = WinBoat Windows VM (dockur/windows image, Podman)
+recorded = 2026-11-10
+product = Windows 10 Enterprise Evaluation
+display-version = 26H2
+os-version = 10.0.26300.9457
+os-build = 26300
+os-ubr = 9457
+build-capture = winver.txt
+source = tests/guest-progs/m9_apc.c
+source-revision = 8740fee
+source-revision-basis = built from the clean working tree at 8740fee with cargo xtask guest-progs; PE builds are not bit-reproducible, so the exe hash is recorded and not matched to a rebuild
+exe = m9_apc.exe
+exe-sha256 = 4d82868cad6265ece7bf4416a63f58ad65bb3b68fdd58327e3fcdafd7bb01ebf
+not-retained = m9_apc.exe
+runner = run.cmd
+stdout = m9_apc-stdout.txt
+stderr = m9_apc-stderr.txt
+exit = m9_apc-exit.txt
