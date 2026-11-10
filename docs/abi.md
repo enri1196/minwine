@@ -136,6 +136,8 @@ D54, D65) is not exported by our ntdll; it may be `Local` or `Broker`.
 | 81 | MinwinePlatformRequest | Local | 4 |
 | 82 | MinwineCallback | Local | 5 |
 | 84 | NtQueueApcThread | Local | 5 |
+| 85 | NtAlertThread | Broker | 1 |
+| 86 | NtTestAlert | Local | 0 |
 
 `MinwineFailClosedThunk(id)` is what a fail-closed thunk calls: the runtime
 logs the function's name and terminates the process with
@@ -984,3 +986,28 @@ it). No other number or layout changes.
   `WAIT_IO_COMPLETION` for `STATUS_USER_APC`.
 - A thread's exit drops its queued APCs. An exception an APC does not handle
   ends the process with its code at the bridge's host boundary (D79).
+
+## M9 thread alert (D246)
+
+Appended `Broker` call **85 `NtAlertThread(ThreadHandle)`**, argc 1, and
+`Local` call **86 `NtTestAlert()`**, argc 0, both exported by ntdll without
+their `Zw` forms (post-M9 rows). No other number or layout changes.
+
+- `NtAlertThread`: the handle needs `THREAD_ALERT` (`0x0004`; `-2` is the
+  caller). A bad or stale handle gives `STATUS_INVALID_HANDLE`, another object
+  type (`-1` and real process handles included) `STATUS_OBJECT_TYPE_MISMATCH`,
+  missing access `STATUS_ACCESS_DENIED`; `-2` from a thread with no NT thread
+  object `STATUS_THREAD_IS_TERMINATING`. The thread's alertable wait ends with
+  `STATUS_ALERTED` (`0x101`), or the alert stays pending, one per thread,
+  until its next alertable wait or `NtTestAlert` takes it. An exited thread
+  gives `STATUS_SUCCESS` and keeps nothing. The alert is the D243 engine
+  channel; the `NtAlertThreadByThreadId` futex is separate.
+- `NtTestAlert`: the calling thread's alert, if set, is taken and the call
+  returns `STATUS_ALERTED`, leaving queued APCs queued; otherwise queued APCs
+  run on this thread as at an alertable wait and the call returns
+  `STATUS_USER_APC` (`0xC0`; unverified natively, D246); otherwise
+  `STATUS_SUCCESS`.
+- An alertable wait or delay ended by the engine alert applies the same
+  order: the thread's alert first (`STATUS_ALERTED`, APCs still queued), then
+  the APCs (`STATUS_USER_APC`). An object that satisfies the wait when it
+  starts still wins over both (D243).
