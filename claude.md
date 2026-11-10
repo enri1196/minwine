@@ -42,6 +42,42 @@ Read these before a non-trivial task:
    architecture. Record each decision taken as a new entry in
    `docs/decisions/` (see "Decisions"), and update `docs/plan.md` if it changes.
 
+## Exploring code: codegraph first
+
+Use the codegraph MCP tools for every question about Rust code. Reach for
+`grep`, `find`, `cat` or `sed` only for files that are not indexed code (docs,
+`.def`, `.txt`, `.tsv`, CI YAML) or for an exact line you are about to edit.
+Codegraph gives the symbol, its kind, its location, its callers and callees,
+and the source in one call; grep gives matching lines that you have to read
+back into context yourself.
+
+| You want to... | Use |
+|---|---|
+| Understand a task or an area (first call of any code task) | `codegraph_context` |
+| Read the source of several related symbols, or survey a crate | `codegraph_explore` (one call) |
+| Find a symbol by name | `codegraph_search` |
+| Read one symbol's source or signature | `codegraph_node` |
+| Find who calls a function | `codegraph_callers` |
+| Find what a function calls | `codegraph_callees` |
+| Know what a change would break, before editing | `codegraph_impact` |
+| Find how one function reaches another | `codegraph_trace` |
+| List a directory's indexed files | `codegraph_files` |
+| Check the index is current | `codegraph_status` |
+
+Rules that follow from this:
+
+- Before editing a function, run `codegraph_impact` on it and list the
+  callers you found in the execution record or the commit. Do not change a
+  shared function from a grep alone.
+- Do not loop `codegraph_node` over many symbols; use one `codegraph_explore`.
+- Codegraph resolves calls by name, not through struct fields. A call such as
+  `self.engine.alert` or `gateway.with_nt_layer` is not linked. For those, use a
+  text search, and say in your report that codegraph did not resolve them.
+- If a result starts with the staleness banner ("edited since the last index
+  sync"), read the listed files directly. Trust the other results.
+- Subagents read this section too. A brief that asks for code exploration
+  must name the codegraph tools, as the M9 briefs do.
+
 ## Where code goes
 
 | You are adding... | Put it in | Notes |
