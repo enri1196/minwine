@@ -1,0 +1,11 @@
+# M9 Task 07 (D245): an exception an APC does not handle ends the process
+# with its code, 0xE0424200 (exit status byte 0), and the alertable wait
+# never returns (tests/guest-progs/m9_apc.c --unhandled). Self-checking: no
+# goldens. The native Windows run is deferred (D244); it is not claimed.
+exe = m9_apc.exe
+args = --unhandled
+since = M9
+oracle = no
+timeout-seconds = 30
+profiles = no-display native-windows
+release-profiles = no-display native-windows

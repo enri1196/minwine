@@ -1,0 +1,15 @@
+# M9 Task 07 (D245): user APCs on their target thread: TID, full-width
+# dwData, alertable outcomes (WAIT_IO_COMPLETION), FIFO, nested and
+# reentrant delivery, thread-start delivery, errors, exceptions handled
+# inside an APC, register preservation and a 1,000-repeat
+# enqueue/wait/exit race, checked by the program itself
+# (tests/guest-progs/m9_apc.c). Self-checking against Microsoft's
+# QueueUserAPC and wait documentation: no goldens. Run explicitly while M9
+# is in progress. The native Windows run is deferred (D244); it is not
+# claimed.
+exe = m9_apc.exe
+since = M9
+oracle = no
+timeout-seconds = 120
+profiles = no-display native-windows
+release-profiles = no-display native-windows

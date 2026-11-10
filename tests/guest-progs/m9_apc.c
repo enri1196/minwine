@@ -1,0 +1,499 @@
+// level: kernel32-only
+// cflags: -ffreestanding -fno-builtin -fms-extensions -fasynchronous-unwind-tables -D_WIN32_WINNT=0x0A00
+//
+// M9 Task 07 (D245): user APCs, checked by the program itself. Each family
+// prints "<name>: ok" or "FAIL <name> <detail>"; the program exits with the
+// number of failures. Thread ids and addresses are compared, never printed.
+//
+// - target: QueueUserAPC runs pfnAPC(dwData) on the target thread, with the
+//   full 64-bit dwData, inside its alertable wait, which returns
+//   WAIT_IO_COMPLETION.
+// - non-alertable: a queued APC never runs in a non-alertable wait or
+//   sleep; the next alertable call runs it.
+// - order: pending APCs run first in, first out; an alertable wait inside an
+//   APC runs the remaining ones (nested); an APC queued by an APC runs in
+//   the same call.
+// - outcomes: alertable SleepEx, WaitForSingleObjectEx,
+//   WaitForMultipleObjectsEx and SignalObjectAndWait return
+//   WAIT_IO_COMPLETION; a signaled object wins over a pending APC (D243,
+//   the NT kernel's order; not stated by Microsoft's documentation, so this
+//   line is what the native Windows run must confirm).
+// - thread-start: an APC queued to a suspended thread runs before its
+//   start routine.
+// - errors: THREAD_SET_CONTEXT is needed (ERROR_ACCESS_DENIED), a bad
+//   handle fails (ERROR_INVALID_HANDLE), an exited thread refuses
+//   (ERROR_GEN_FAILURE).
+// - exception: an exception raised and handled inside an APC (software
+//   and an access violation) leaves the wait to return normally.
+// - registers: RBX, RBP, RSI, RDI, R12-R15 and XMM6-15 survive an
+//   alertable SleepEx that ran an APC which uses every volatile register.
+// - exit-race: 1,000 times, a thread waits alertably once and exits while
+//   the main thread queues up to 64 APCs to it, stopping at the first one
+//   refused. The first one wakes it, or runs at its start; APCs run only on
+//   it, never after it exited, and queueing after its exit fails.
+//
+// With `--unhandled`, an APC raises 0xE0424200 and does not handle it: the
+// process ends with that code (exit status byte 0), as on Windows when no
+// frame of the waiting thread handles it. The line after the wait never
+// prints.
+
+#include "k32.h"
+
+#define REPEATS 1000
+#define LIMIT 10000
+#define DATA 0xFEDCBA9876543210ULL
+
+static int failures;
+
+static void fail(const char *what, long long detail) {
+    out("FAIL ");
+    out(what);
+    out(" ");
+    dec(detail);
+    out("\n");
+    failures++;
+}
+
+static void report(const char *what, int bad) {
+    if (!bad) {
+        out(what);
+        out(": ok\n");
+    }
+}
+
+static int contains(const char *s, const char *word) {
+    for (; *s; s++) {
+        const char *a = s, *b = word;
+        while (*b && *a == *b)
+            a++, b++;
+        if (!*b)
+            return 1;
+    }
+    return 0;
+}
+
+static HANDLE never;
+
+// ---- target ----
+
+static volatile DWORD seen_tid;
+static volatile ULONG_PTR seen_data;
+volatile LONG runs; // also counted by clobber_volatile's assembly
+
+static void CALLBACK record(ULONG_PTR data) {
+    seen_tid = GetCurrentThreadId();
+    seen_data = data;
+    InterlockedIncrement(&runs);
+}
+
+static DWORD WINAPI alertable_waiter(LPVOID p) {
+    (void)p;
+    return WaitForSingleObjectEx(never, LIMIT, TRUE);
+}
+
+static void target(void) {
+    int bad = 0;
+    DWORD tid = 0;
+    HANDLE t = CreateThread(0, 0, alertable_waiter, 0, 0, &tid);
+    Sleep(20);
+    runs = 0;
+    if (!QueueUserAPC(record, t, (ULONG_PTR)DATA))
+        bad++, fail("target queue", GetLastError());
+    DWORD code = 0;
+    WaitForSingleObject(t, LIMIT);
+    GetExitCodeThread(t, &code);
+    CloseHandle(t);
+    if (code != WAIT_IO_COMPLETION)
+        bad++, fail("target wait result", code);
+    if (runs != 1 || seen_tid != tid)
+        bad++, fail("target thread", runs);
+    if (seen_data != (ULONG_PTR)DATA)
+        bad++, fail("target dwData", (long long)(seen_data >> 32));
+    // To itself, through the pseudo-handle.
+    runs = 0;
+    if (!QueueUserAPC(record, GetCurrentThread(), 7))
+        bad++, fail("target self queue", GetLastError());
+    DWORD s = SleepEx(0, TRUE);
+    if (s != WAIT_IO_COMPLETION || runs != 1 || seen_tid != GetCurrentThreadId() || seen_data != 7)
+        bad++, fail("target self", s);
+    report("target", bad);
+}
+
+// ---- non-alertable ----
+
+static void non_alertable(void) {
+    int bad = 0;
+    runs = 0;
+    QueueUserAPC(record, GetCurrentThread(), 1);
+    if (WaitForSingleObject(never, 30) != WAIT_TIMEOUT)
+        bad++, fail("non-alertable wait", 0);
+    if (WaitForSingleObjectEx(never, 0, FALSE) != WAIT_TIMEOUT)
+        bad++, fail("non-alertable wait ex", 0);
+    if (SleepEx(10, FALSE) != 0)
+        bad++, fail("non-alertable sleep", 0);
+    Sleep(10);
+    if (runs != 0)
+        bad++, fail("non-alertable ran", runs);
+    if (SleepEx(0, TRUE) != WAIT_IO_COMPLETION || runs != 1)
+        bad++, fail("non-alertable then alertable", runs);
+    report("non-alertable", bad);
+}
+
+// ---- order ----
+
+static char order[16];
+static volatile LONG order_n;
+static DWORD nested_result;
+
+static void CALLBACK mark(ULONG_PTR c) {
+    if (order_n < 15)
+        order[order_n++] = (char)c;
+}
+
+static void CALLBACK nesting(ULONG_PTR c) {
+    mark(c);
+    nested_result = SleepEx(0, TRUE);
+    mark('e');
+}
+
+static void CALLBACK requeue(ULONG_PTR c) {
+    mark(c);
+    QueueUserAPC(mark, GetCurrentThread(), c + 1);
+}
+
+static int order_is(const char *want) {
+    for (int i = 0; want[i] || i < order_n; i++)
+        if (i >= order_n || order[i] != want[i])
+            return 0;
+    return 1;
+}
+
+static void ordering(void) {
+    int bad = 0;
+    order_n = 0;
+    QueueUserAPC(mark, GetCurrentThread(), 'a');
+    QueueUserAPC(mark, GetCurrentThread(), 'b');
+    QueueUserAPC(mark, GetCurrentThread(), 'c');
+    if (SleepEx(0, TRUE) != WAIT_IO_COMPLETION || !order_is("abc"))
+        bad++, fail("order fifo", order_n);
+    order_n = 0;
+    QueueUserAPC(nesting, GetCurrentThread(), 'n');
+    QueueUserAPC(mark, GetCurrentThread(), 'x');
+    QueueUserAPC(mark, GetCurrentThread(), 'y');
+    if (SleepEx(0, TRUE) != WAIT_IO_COMPLETION || !order_is("nxye") || nested_result != WAIT_IO_COMPLETION)
+        bad++, fail("order nested", order_n);
+    order_n = 0;
+    QueueUserAPC(requeue, GetCurrentThread(), 'p');
+    if (SleepEx(0, TRUE) != WAIT_IO_COMPLETION || !order_is("pq"))
+        bad++, fail("order requeue", order_n);
+    if (SleepEx(0, TRUE) != 0)
+        bad++, fail("order nothing left", 0);
+    report("order", bad);
+}
+
+// ---- outcomes ----
+
+static void outcomes(void) {
+    int bad = 0;
+    HANDLE e = CreateEventA(0, TRUE, FALSE, 0);
+    HANDLE s = CreateEventA(0, TRUE, FALSE, 0);
+    runs = 0;
+    QueueUserAPC(record, GetCurrentThread(), 1);
+    if (WaitForSingleObjectEx(e, INFINITE, TRUE) != WAIT_IO_COMPLETION)
+        bad++, fail("outcomes single", 0);
+    QueueUserAPC(record, GetCurrentThread(), 2);
+    HANDLE both[2] = {e, never};
+    if (WaitForMultipleObjectsEx(2, both, FALSE, INFINITE, TRUE) != WAIT_IO_COMPLETION)
+        bad++, fail("outcomes multiple", 0);
+    QueueUserAPC(record, GetCurrentThread(), 3);
+    if (WaitForMultipleObjectsEx(2, both, TRUE, INFINITE, TRUE) != WAIT_IO_COMPLETION)
+        bad++, fail("outcomes all", 0);
+    QueueUserAPC(record, GetCurrentThread(), 4);
+    if (SignalObjectAndWait(s, e, INFINITE, TRUE) != WAIT_IO_COMPLETION)
+        bad++, fail("outcomes signal-and-wait", 0);
+    if (WaitForSingleObject(s, 0) != WAIT_OBJECT_0)
+        bad++, fail("outcomes signalled", 0);
+    QueueUserAPC(record, GetCurrentThread(), 5);
+    if (SleepEx(INFINITE, TRUE) != WAIT_IO_COMPLETION)
+        bad++, fail("outcomes sleep", 0);
+    if (runs != 5)
+        bad++, fail("outcomes runs", runs);
+    // A signaled object first (D243): the APC waits for the next call.
+    SetEvent(e);
+    QueueUserAPC(record, GetCurrentThread(), 6);
+    if (WaitForSingleObjectEx(e, INFINITE, TRUE) != WAIT_OBJECT_0 || runs != 5)
+        bad++, fail("outcomes object first", runs);
+    if (WaitForSingleObjectEx(never, 0, TRUE) != WAIT_IO_COMPLETION || runs != 6)
+        bad++, fail("outcomes then the APC", runs);
+    CloseHandle(e);
+    CloseHandle(s);
+    report("outcomes", bad);
+}
+
+// ---- thread-start ----
+
+static volatile LONG start_ran_first;
+static volatile DWORD start_apc_tid;
+
+static void CALLBACK at_start(ULONG_PTR p) {
+    start_apc_tid = GetCurrentThreadId();
+    InterlockedExchange((volatile LONG *)p, 1);
+}
+
+static DWORD WINAPI started(LPVOID p) {
+    start_ran_first = *(volatile LONG *)p;
+    return 0;
+}
+
+static void thread_start(void) {
+    int bad = 0;
+    static volatile LONG flag;
+    flag = 0;
+    DWORD tid = 0;
+    HANDLE t = CreateThread(0, 0, started, (LPVOID)&flag, CREATE_SUSPENDED, &tid);
+    if (!QueueUserAPC(at_start, t, (ULONG_PTR)&flag))
+        bad++, fail("thread-start queue", GetLastError());
+    ResumeThread(t);
+    WaitForSingleObject(t, LIMIT);
+    CloseHandle(t);
+    if (!start_ran_first || start_apc_tid != tid)
+        bad++, fail("thread-start", start_ran_first);
+    report("thread-start", bad);
+}
+
+// ---- errors ----
+
+static DWORD WINAPI quick(LPVOID p) {
+    return (DWORD)(ULONG_PTR)p;
+}
+
+static DWORD WINAPI parked(LPVOID p) {
+    return WaitForSingleObject((HANDLE)p, LIMIT);
+}
+
+static void errors(void) {
+    int bad = 0;
+    DWORD tid = 0;
+    HANDLE go = CreateEventA(0, TRUE, FALSE, 0);
+    HANDLE t = CreateThread(0, 0, parked, go, 0, &tid);
+    HANDLE weak = OpenThread(SYNCHRONIZE | THREAD_QUERY_INFORMATION, FALSE, tid);
+    SetLastError(0);
+    if (QueueUserAPC(record, weak, 0) || GetLastError() != ERROR_ACCESS_DENIED)
+        bad++, fail("errors access", GetLastError());
+    SetLastError(0);
+    if (QueueUserAPC(record, 0, 0) || GetLastError() != ERROR_INVALID_HANDLE)
+        bad++, fail("errors null handle", GetLastError());
+    HANDLE strong = OpenThread(THREAD_SET_CONTEXT, FALSE, tid);
+    if (!QueueUserAPC(record, strong, 0))
+        bad++, fail("errors set-context", GetLastError());
+    SetEvent(go);
+    WaitForSingleObject(t, LIMIT);
+    CloseHandle(go);
+    CloseHandle(weak);
+    CloseHandle(strong);
+    CloseHandle(t);
+    HANDLE done = CreateThread(0, 0, quick, 0, 0, 0);
+    WaitForSingleObject(done, LIMIT);
+    SetLastError(0);
+    if (QueueUserAPC(record, done, 0) || GetLastError() != ERROR_GEN_FAILURE)
+        bad++, fail("errors exited", GetLastError());
+    CloseHandle(done);
+    report("errors", bad);
+}
+
+// ---- exception ----
+
+static volatile LONG caught, resumed;
+
+// Clang's __try covers calls (synchronous SEH): the fault is in a callee.
+__attribute__((noinline)) static LONG load(ULONG_PTR p) {
+    return *(volatile LONG *)p;
+}
+
+static void CALLBACK catching(ULONG_PTR p) {
+    __try {
+        RaiseException(0xE0424201, 0, 0, 0);
+    } __except (GetExceptionCode() == 0xE0424201 ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) {
+        caught++;
+    }
+    __try {
+        caught += load(p);
+    } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER
+                                                                  : EXCEPTION_CONTINUE_SEARCH) {
+        caught++;
+    }
+    resumed++;
+}
+
+static void exception(void) {
+    int bad = 0;
+    caught = resumed = 0;
+    QueueUserAPC(catching, GetCurrentThread(), 0);
+    QueueUserAPC(catching, GetCurrentThread(), 0);
+    if (SleepEx(0, TRUE) != WAIT_IO_COMPLETION || caught != 4 || resumed != 2)
+        bad++, fail("exception", caught);
+    report("exception", bad);
+}
+
+// ---- registers ----
+
+volatile DWORD sleep_result; // written by call_preserved's assembly
+
+static DWORD alertable_sleep(void) {
+    return SleepEx(0, TRUE);
+}
+
+// Sets RBX, RBP, RSI, RDI, R12-R15 and XMM6-15 to sentinels, calls `fn`,
+// stores its EAX in sleep_result and returns 0 if every sentinel survived.
+extern DWORD call_preserved(DWORD (*fn)(void));
+__asm__(
+    ".text\n.globl call_preserved\n"
+    ".seh_proc call_preserved\ncall_preserved:\n"
+    "pushq %rbx\n.seh_pushreg %rbx\npushq %rbp\n.seh_pushreg %rbp\n"
+    "pushq %rsi\n.seh_pushreg %rsi\npushq %rdi\n.seh_pushreg %rdi\n"
+    "pushq %r12\n.seh_pushreg %r12\npushq %r13\n.seh_pushreg %r13\n"
+    "pushq %r14\n.seh_pushreg %r14\npushq %r15\n.seh_pushreg %r15\n"
+    "subq $200,%rsp\n.seh_stackalloc 200\n"
+    "movdqu %xmm6,32(%rsp)\n.seh_savexmm %xmm6,32\n"
+    "movdqu %xmm7,48(%rsp)\n.seh_savexmm %xmm7,48\n"
+    "movdqu %xmm8,64(%rsp)\n.seh_savexmm %xmm8,64\n"
+    "movdqu %xmm9,80(%rsp)\n.seh_savexmm %xmm9,80\n"
+    "movdqu %xmm10,96(%rsp)\n.seh_savexmm %xmm10,96\n"
+    "movdqu %xmm11,112(%rsp)\n.seh_savexmm %xmm11,112\n"
+    "movdqu %xmm12,128(%rsp)\n.seh_savexmm %xmm12,128\n"
+    "movdqu %xmm13,144(%rsp)\n.seh_savexmm %xmm13,144\n"
+    "movdqu %xmm14,160(%rsp)\n.seh_savexmm %xmm14,160\n"
+    "movdqu %xmm15,176(%rsp)\n.seh_savexmm %xmm15,176\n.seh_endprologue\n"
+    "movq %rcx,192(%rsp)\n"
+    "movabsq $0x1111111111111111,%rbx\nmovabsq $0x2222222222222222,%rbp\n"
+    "movabsq $0x3333333333333333,%rsi\nmovabsq $0x4444444444444444,%rdi\n"
+    "movabsq $0x5555555555555555,%r12\nmovabsq $0x6666666666666666,%r13\n"
+    "movabsq $0x7777777777777777,%r14\nmovabsq $0x8888888888888888,%r15\n"
+    ".irp reg,6,7,8,9,10,11,12,13,14,15\nmovl $0x5a00+\\reg,%edx\nmovd %edx,%xmm\\reg\npshufd $0,%xmm\\reg,%xmm\\reg\n.endr\n"
+    "callq *192(%rsp)\n"
+    "movl %eax,sleep_result(%rip)\n"
+    "movabsq $0x1111111111111111,%rax\ncmpq %rax,%rbx\njne 8f\n"
+    "movabsq $0x2222222222222222,%rax\ncmpq %rax,%rbp\njne 8f\n"
+    "movabsq $0x3333333333333333,%rax\ncmpq %rax,%rsi\njne 8f\n"
+    "movabsq $0x4444444444444444,%rax\ncmpq %rax,%rdi\njne 8f\n"
+    "movabsq $0x5555555555555555,%rax\ncmpq %rax,%r12\njne 8f\n"
+    "movabsq $0x6666666666666666,%rax\ncmpq %rax,%r13\njne 8f\n"
+    "movabsq $0x7777777777777777,%rax\ncmpq %rax,%r14\njne 8f\n"
+    "movabsq $0x8888888888888888,%rax\ncmpq %rax,%r15\njne 8f\n"
+    ".irp reg,6,7,8,9,10,11,12,13,14,15\nmovl $0x5a00+\\reg,%edx\nmovd %edx,%xmm0\npshufd $0,%xmm0,%xmm0\npcmpeqb %xmm\\reg,%xmm0\npmovmskb %xmm0,%edx\ncmpl $65535,%edx\njne 8f\n.endr\n"
+    "xorl %eax,%eax\njmp 9f\n8: movl $1,%eax\n9:\n"
+    "movdqu 32(%rsp),%xmm6\nmovdqu 48(%rsp),%xmm7\nmovdqu 64(%rsp),%xmm8\nmovdqu 80(%rsp),%xmm9\n"
+    "movdqu 96(%rsp),%xmm10\nmovdqu 112(%rsp),%xmm11\nmovdqu 128(%rsp),%xmm12\nmovdqu 144(%rsp),%xmm13\n"
+    "movdqu 160(%rsp),%xmm14\nmovdqu 176(%rsp),%xmm15\n"
+    "addq $200,%rsp\npopq %r15\npopq %r14\npopq %r13\npopq %r12\npopq %rdi\npopq %rsi\npopq %rbp\npopq %rbx\nret\n"
+    ".seh_endproc\n");
+
+// An APC that writes every volatile register (RAX, RCX, RDX, R8-R11,
+// XMM0-5) before it returns, as the Win64 convention allows.
+extern void CALLBACK clobber_volatile(ULONG_PTR p);
+__asm__(
+    ".text\n.globl clobber_volatile\n"
+    ".seh_proc clobber_volatile\nclobber_volatile:\n.seh_endprologue\n"
+    "lock incl runs(%rip)\n"
+    "movq $-1,%rax\nmovq $-1,%rcx\nmovq $-1,%rdx\nmovq $-1,%r8\nmovq $-1,%r9\nmovq $-1,%r10\nmovq $-1,%r11\n"
+    ".irp reg,0,1,2,3,4,5\npcmpeqb %xmm\\reg,%xmm\\reg\n.endr\n"
+    "ret\n.seh_endproc\n");
+
+static void registers(void) {
+    int bad = 0;
+    runs = 0;
+    QueueUserAPC(clobber_volatile, GetCurrentThread(), 0);
+    QueueUserAPC(record, GetCurrentThread(), 0);
+    if (call_preserved(alertable_sleep) != 0)
+        bad++, fail("registers clobbered", 0);
+    if (sleep_result != WAIT_IO_COMPLETION || runs != 2)
+        bad++, fail("registers apcs", runs);
+    report("registers", bad);
+}
+
+// ---- exit-race ----
+
+static volatile LONG race_runs, race_foreign;
+static volatile DWORD race_tid;
+
+static void CALLBACK race_apc(ULONG_PTR p) {
+    (void)p;
+    if (GetCurrentThreadId() != race_tid)
+        InterlockedIncrement(&race_foreign);
+    InterlockedIncrement(&race_runs);
+}
+
+static DWORD WINAPI wait_once(LPVOID p) {
+    (void)p;
+    // APCs queued before the thread ran have run at its start (D245).
+    if (race_runs > 0)
+        return WAIT_IO_COMPLETION;
+    return WaitForSingleObjectEx(never, LIMIT, TRUE);
+}
+
+static void exit_race(void) {
+    int bad = 0;
+    for (int i = 0; i < REPEATS && !bad; i++) {
+        race_runs = race_foreign = 0;
+        DWORD tid = 0;
+        HANDLE t = CreateThread(0, 0, wait_once, 0, CREATE_SUSPENDED, &tid);
+        race_tid = tid;
+        ResumeThread(t);
+        long queued = 0;
+        for (int n = 0; n < 64; n++) {
+            if (!QueueUserAPC(race_apc, t, 0)) {
+                if (GetLastError() != ERROR_GEN_FAILURE)
+                    bad++, fail("exit-race error", GetLastError());
+                break;
+            }
+            queued++;
+            if (i & 1)
+                SwitchToThread();
+        }
+        WaitForSingleObject(t, LIMIT);
+        DWORD code = 0;
+        GetExitCodeThread(t, &code);
+        LONG after = race_runs;
+        Sleep(i % 50 == 0 ? 5 : 0);
+        if (code != WAIT_IO_COMPLETION)
+            bad++, fail("exit-race wake", code);
+        if (race_runs < 1 || race_runs > queued || race_runs != after)
+            bad++, fail("exit-race runs", race_runs);
+        if (race_foreign)
+            bad++, fail("exit-race foreign thread", race_foreign);
+        if (QueueUserAPC(race_apc, t, 0) || GetLastError() != ERROR_GEN_FAILURE)
+            bad++, fail("exit-race after exit", GetLastError());
+        CloseHandle(t);
+    }
+    report("exit-race", bad);
+}
+
+// ---- unhandled ----
+
+static void CALLBACK unhandled(ULONG_PTR p) {
+    (void)p;
+    RaiseException(0xE0424200, 0, 0, 0);
+}
+
+void entry(void) {
+    never = CreateEventA(0, TRUE, FALSE, 0);
+    if (contains(GetCommandLineA(), "--unhandled")) {
+        SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+        QueueUserAPC(unhandled, GetCurrentThread(), 0);
+        out("m9 apc unhandled: raising\n");
+        SleepEx(0, TRUE);
+        out("FAIL unhandled: the wait returned\n");
+        ExitProcess(1);
+    }
+    target();
+    non_alertable();
+    ordering();
+    outcomes();
+    thread_start();
+    errors();
+    exception();
+    registers();
+    exit_race();
+    out(failures ? "m9 apc: fail\n" : "m9 apc: pass\n");
+    ExitProcess(failures);
+}
