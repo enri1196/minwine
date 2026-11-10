@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-245 entries: 234 active, 11 superseded.
+246 entries: 235 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -269,6 +269,7 @@ is in `claude.md`, section "Decisions".
 | D242 | M9 win32-tier target set: Notepad++, SumatraPDF, Chocolate Doom and OpenTTD (M9 Task 05) | active | M9 | — | — | [D242-m9-target-set-notepad-plus-plus-sumatrapdf-chocolate-doom-and-openttd-m9-task-05.md](D242-m9-target-set-notepad-plus-plus-sumatrapdf-chocolate-doom-and-openttd-m9-task-05.md) |
 | D243 | M9 Task 06: the unified NT wait contract, readiness sources and the alert channel | active | M9 | — | — | [D243-m9-task-06-unified-nt-wait-contract-readiness-sources-and-alert-channel.md](D243-m9-task-06-unified-nt-wait-contract-readiness-sources-and-alert-channel.md) |
 | D244 | M9 Task 06 closed with its native Windows run deferred; Task 07 unblocked (M9) | active | M9 | — | — | [D244-m9-task-06-closed-with-its-native-windows-run-deferred-m9-task-07-unblocked.md](D244-m9-task-06-closed-with-its-native-windows-run-deferred-m9-task-07-unblocked.md) |
-| D245 | M9 Task 07: user APC queues, alertable waits and delivery through the callback bridge | active | M9 | — | — | [D245-m9-task-07-user-apc-queues-alertable-waits-and-delivery-through-the-callback-bridge.md](D245-m9-task-07-user-apc-queues-alertable-waits-and-delivery-through-the-callback-bridge.md) |
+| D245 | M9 Task 07: user APC queues, alertable waits and delivery through the callback bridge | active | M9 | D246 | — | [D245-m9-task-07-user-apc-queues-alertable-waits-and-delivery-through-the-callback-bridge.md](D245-m9-task-07-user-apc-queues-alertable-waits-and-delivery-through-the-callback-bridge.md) |
+| D246 | M9 Task 07 follow-up: NtTestAlert and NtAlertThread | active | M9 | — | — | [D246-m9-task-07-follow-up-nttestalert-and-ntalertthread.md](D246-m9-task-07-follow-up-nttestalert-and-ntalertthread.md) |
 
 <!-- index:end -->

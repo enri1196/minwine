@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-10
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D246
 - **Superseded by:** —
 
 Recorded 2026-11-10 before implementation. A user APC is a typed entry in a
