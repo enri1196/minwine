@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-250 entries: 239 active, 11 superseded.
+251 entries: 240 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -273,7 +273,8 @@ is in `claude.md`, section "Decisions".
 | D246 | M9 Task 07 follow-up: NtTestAlert and NtAlertThread | active | M9 | D247, D248 | — | [D246-m9-task-07-follow-up-nttestalert-and-ntalertthread.md](D246-m9-task-07-follow-up-nttestalert-and-ntalertthread.md) |
 | D247 | M9 Task 07: a pending APC wins over a signalled object in an alertable wait (amends D243) | active | M9 | — | — | [D247-m9-task-07-a-pending-apc-wins-over-a-signalled-object-in-an-alertable-wait-amends-d243.md](D247-m9-task-07-a-pending-apc-wins-over-a-signalled-object-in-an-alertable-wait-amends-d243.md) |
 | D248 | M9 Task 07: NtTestAlert returns STATUS_SUCCESS after delivering APCs (amends D246) | active | M9 | — | — | [D248-m9-task-07-nttestalert-returns-status-success-after-delivering-apcs-amends-d246.md](D248-m9-task-07-nttestalert-returns-status-success-after-delivering-apcs-amends-d246.md) |
-| D249 | M9 Task 07: an exception an APC does not handle reaches the frame that made the alertable wait | active | M9 | — | — | [D249-m9-task-07-an-exception-an-apc-does-not-handle-reaches-the-frame-that-made-the-alertable-wait.md](D249-m9-task-07-an-exception-an-apc-does-not-handle-reaches-the-frame-that-made-the-alertable-wait.md) |
+| D249 | M9 Task 07: an exception an APC does not handle reaches the frame that made the alertable wait | active | M9 | D251 | — | [D249-m9-task-07-an-exception-an-apc-does-not-handle-reaches-the-frame-that-made-the-alertable-wait.md](D249-m9-task-07-an-exception-an-apc-does-not-handle-reaches-the-frame-that-made-the-alertable-wait.md) |
 | D250 | M9 Task 07: NtQueueApcThread refuses routines outside every loaded image (kept) | active | M9 | — | — | [D250-m9-task-07-ntqueueapcthread-refuses-routines-outside-every-loaded-image-kept.md](D250-m9-task-07-ntqueueapcthread-refuses-routines-outside-every-loaded-image-kept.md) |
+| D251 | M9 Task 07: queued APCs run while an unhandled APC exception unwinds, before the waiting frame's handler (amends D249) | active | M9 | — | — | [D251-m9-task-07-queued-apcs-run-while-an-unhandled-apc-exception-unwinds-before-the-waiting-frames-handler-amends-d249.md](D251-m9-task-07-queued-apcs-run-while-an-unhandled-apc-exception-unwinds-before-the-waiting-frames-handler-amends-d249.md) |
 
 <!-- index:end -->
