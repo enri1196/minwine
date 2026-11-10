@@ -1,6 +1,7 @@
 //! User APCs end to end through the dispatcher (M9 Task 07, D245): queued
 //! by `NtQueueApcThread`, run through the callback bridge on their own
-//! thread at alertable waits only, oldest first, nested and reentrant.
+//! thread at alertable waits only, oldest first, nested and reentrant; and
+//! the thread alert of `NtAlertThread` and `NtTestAlert` (D246).
 use super::*;
 use std::sync::Weak;
 
@@ -22,6 +23,7 @@ const NEST: u64 = 100; // an alertable SleepEx(0) inside the routine
 const REQUEUE: u64 = 200; // queues the APC with context REQUEUE + 1 to itself
 const EXIT: u64 = 300; // ExitProcess(0x42)
 const EXIT_THREAD: u64 = 400; // ExitThread(0x43)
+const TEST: u64 = 500; // NtTestAlert inside the routine (D246)
 
 struct Caller(Arc<Apcs>);
 
@@ -51,6 +53,10 @@ impl GuestCaller for Caller {
             REQUEUE => {
                 let q = RawCall::new(Sysno::NtQueueApcThread, &[u64::MAX - 1, entry, REQUEUE + 1, 0, 0]);
                 let s = self.raw(&rt, at, q);
+                self.0.nested.lock().unwrap().push(s);
+            }
+            TEST => {
+                let s = self.raw(&rt, at, RawCall::new(Sysno::NtTestAlert, &[]));
                 self.0.nested.lock().unwrap().push(s);
             }
             EXIT => return Ok(GuestReturn::Exited(0x42)),
@@ -302,4 +308,160 @@ fn apcs_run_only_on_their_own_thread() {
     });
     assert_eq!(theirs.log.lock().unwrap().clone(), vec![(a.routine, [7, 8, 9])]);
     assert!(a.contexts().is_empty(), "never on the queueing thread");
+}
+
+// ------------------------------------------------ NtTestAlert and NtAlertThread (D246)
+
+impl A {
+    fn test_alert(&self) -> NtStatus {
+        self.status(RawCall::new(Sysno::NtTestAlert, &[]))
+    }
+
+    fn alert(&self, thread: u64) -> NtStatus {
+        self.status(RawCall::new(Sysno::NtAlertThread, &[thread]))
+    }
+}
+
+#[test]
+fn nt_test_alert_reports_the_alert_or_runs_the_apcs() {
+    let a = A::new("test-alert");
+    // Neither: STATUS_SUCCESS.
+    assert_eq!(a.test_alert(), NtStatus::SUCCESS);
+    // An alert: taken once.
+    assert_eq!(a.alert(SELF), NtStatus::SUCCESS);
+    assert_eq!(a.test_alert(), NtStatus::ALERTED);
+    assert_eq!(a.test_alert(), NtStatus::SUCCESS, "consumed");
+    // APCs: they run here, on this thread, oldest first.
+    for n in [1, 2] {
+        assert_eq!(a.queue(SELF, a.routine, n), NtStatus::SUCCESS);
+    }
+    assert_eq!(a.test_alert(), NtStatus::USER_APC);
+    assert_eq!(a.apcs.log.lock().unwrap().clone(), vec![(a.routine, [1, 2, 3]), (a.routine, [2, 3, 4])]);
+    assert_eq!(a.test_alert(), NtStatus::SUCCESS, "none left");
+    // Both: the alert first, the APC stays queued for the next call.
+    assert_eq!(a.queue(SELF, a.routine, 3), NtStatus::SUCCESS);
+    assert_eq!(a.alert(SELF), NtStatus::SUCCESS);
+    assert_eq!(a.test_alert(), NtStatus::ALERTED);
+    assert_eq!(a.contexts(), vec![1, 2], "not run by the call that reported the alert");
+    assert_eq!(a.test_alert(), NtStatus::USER_APC);
+    assert_eq!(a.contexts(), vec![1, 2, 3]);
+    assert_eq!(a.test_alert(), NtStatus::SUCCESS);
+    // Inside an APC, NtTestAlert runs the APCs queued after it (nested).
+    a.apcs.log.lock().unwrap().clear();
+    for n in [TEST, 4] {
+        assert_eq!(a.queue(SELF, a.routine, n), NtStatus::SUCCESS);
+    }
+    assert_eq!(a.test_alert(), NtStatus::USER_APC);
+    assert_eq!(a.contexts(), vec![TEST, 4]);
+    assert_eq!(*a.apcs.nested.lock().unwrap(), vec![NtStatus::USER_APC]);
+    // An APC that ends the thread ends the call.
+    assert_eq!(a.queue(SELF, a.routine, EXIT_THREAD), NtStatus::SUCCESS);
+    assert_eq!(a.call(RawCall::new(Sysno::NtTestAlert, &[])), GateResult::ExitThread(0x43));
+}
+
+#[test]
+fn an_alertable_wait_reports_the_alert_before_the_apcs() {
+    let a = A::new("wait-alert");
+    let e = a.event();
+    // An alert alone ends an alertable wait or delay with STATUS_ALERTED;
+    // a non-alertable one never sees it.
+    assert_eq!(a.alert(SELF), NtStatus::SUCCESS);
+    assert_eq!(a.status(RawCall::new(Sysno::NtWaitForSingleObject, &[e, 0, a.time(0)])), NtStatus::TIMEOUT);
+    assert_eq!(a.status(RawCall::new(Sysno::NtWaitForSingleObject, &[e, 1, 0])), NtStatus::ALERTED);
+    assert_eq!(a.status(RawCall::new(Sysno::NtWaitForSingleObject, &[e, 1, a.time(0)])), NtStatus::TIMEOUT);
+    assert_eq!(a.alert(SELF), NtStatus::SUCCESS);
+    assert_eq!(a.status(RawCall::new(Sysno::NtDelayExecution, &[1, a.time(i64::MIN)])), NtStatus::ALERTED);
+    // With an APC queued too: STATUS_ALERTED first, then the APC at the next one.
+    assert_eq!(a.queue(SELF, a.routine, 1), NtStatus::SUCCESS);
+    assert_eq!(a.alert(SELF), NtStatus::SUCCESS);
+    assert_eq!(a.status(RawCall::new(Sysno::NtWaitForSingleObject, &[e, 1, 0])), NtStatus::ALERTED);
+    assert!(a.contexts().is_empty());
+    assert_eq!(a.status(RawCall::new(Sysno::NtWaitForSingleObject, &[e, 1, 0])), NtStatus::USER_APC);
+    assert_eq!(a.contexts(), vec![1]);
+    assert_eq!(a.test_alert(), NtStatus::SUCCESS);
+    // A signaled object still wins over the alert, which waits (D243).
+    let s = a.event();
+    assert_eq!(a.status(RawCall::new(Sysno::NtSetEvent, &[s, 0])), NtStatus::SUCCESS);
+    assert_eq!(a.alert(SELF), NtStatus::SUCCESS);
+    assert_eq!(a.status(RawCall::new(Sysno::NtWaitForSingleObject, &[s, 1, 0])), NtStatus(0));
+    assert_eq!(a.test_alert(), NtStatus::ALERTED);
+    // Bad handles, as the NT layer checks them.
+    assert_eq!(a.alert(0x7770), NtStatus::INVALID_HANDLE);
+    assert_eq!(a.alert(e), NtStatus::OBJECT_TYPE_MISMATCH);
+    assert_eq!(a.alert(Handle::CURRENT_PROCESS.0), NtStatus::OBJECT_TYPE_MISMATCH);
+    assert_eq!(a.test_alert(), NtStatus::SUCCESS, "nothing alerted");
+}
+
+#[test]
+fn nt_alert_thread_wakes_another_threads_alertable_wait() {
+    let a = A::new("alert-other");
+    let r = a.gw.with_nt_layer(|nt| nt.register_thread(0x1F_FFFF, 0, 0, 0)).unwrap();
+    let other = CallCtx { pid: a.rt.ctx.pid, tid: r.tid };
+    assert_eq!(a.gw.start_thread(other, 0x7000), Completion::Return(NtStatus::SUCCESS));
+    let e = a.event();
+    let theirs = Arc::new(Apcs { page: a.page + 0x4000, ..Apcs::default() });
+    std::thread::scope(|s| {
+        let (rt, theirs) = (&a.rt, theirs.clone());
+        let waiter = s.spawn(move || {
+            let info = ThreadInfo::new(other.tid, 0);
+            rt.threads.add(info.clone());
+            let _current =
+                threads::enter(Current { gw: rt.main_gateway(), ctx: other, caller: Arc::new(Caller(theirs)), info });
+            let at = rt.with_vm(|vm| {
+                let p = vm.reserve(None, 0x1_0000, MemType::Private, Protect::ReadWrite)?;
+                vm.commit(p, 0x1_0000, Protect::ReadWrite).map(|()| p)
+            });
+            let at = at.unwrap();
+            rt.mem.write(at, &RawCall::new(Sysno::NtWaitForSingleObject, &[e, 1, 0]).to_bytes()).unwrap();
+            let first = rt.dispatch(at);
+            rt.mem.write(at, &RawCall::new(Sysno::NtTestAlert, &[]).to_bytes()).unwrap();
+            (first, rt.dispatch(at))
+        });
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        // Blocked or not yet waiting, the wait ends with STATUS_ALERTED.
+        assert_eq!(a.alert(r.handle.0), NtStatus::SUCCESS);
+        let (first, then) = waiter.join().unwrap();
+        assert_eq!(first, GateResult::Return(NtStatus::ALERTED.to_raw()));
+        assert_eq!(then, GateResult::Return(NtStatus::SUCCESS.to_raw()), "consumed by the wait");
+    });
+    assert_eq!(a.test_alert(), NtStatus::SUCCESS, "never the alerting thread's");
+    assert!(theirs.log.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_thread_without_an_nt_thread_object_has_no_alert() {
+    let a = A::new("stranger");
+    let e = a.event();
+    std::thread::scope(|s| {
+        let rt = &a.rt;
+        s.spawn(move || {
+            let stranger = CallCtx { pid: rt.ctx.pid, tid: 9999 };
+            let info = ThreadInfo::new(stranger.tid, 0);
+            let _current = threads::enter(Current {
+                gw: rt.main_gateway(),
+                ctx: stranger,
+                caller: Arc::new(Caller(Arc::default())),
+                info,
+            });
+            let at = rt.with_vm(|vm| {
+                let p = vm.reserve(None, 0x1_0000, MemType::Private, Protect::ReadWrite)?;
+                vm.commit(p, 0x1_0000, Protect::ReadWrite).map(|()| p)
+            });
+            let at = at.unwrap();
+            let run = |c: RawCall| {
+                rt.mem.write(at, &c.to_bytes()).unwrap();
+                rt.dispatch(at)
+            };
+            assert_eq!(run(RawCall::new(Sysno::NtTestAlert, &[])), GateResult::Return(NtStatus::SUCCESS.to_raw()));
+            assert_eq!(
+                run(RawCall::new(Sysno::NtAlertThread, &[SELF])),
+                GateResult::Return(NtStatus::THREAD_IS_TERMINATING.to_raw())
+            );
+            // Its handles are checked as anyone's.
+            assert_eq!(
+                run(RawCall::new(Sysno::NtAlertThread, &[e])),
+                GateResult::Return(NtStatus::OBJECT_TYPE_MISMATCH.to_raw())
+            );
+        });
+    });
 }
