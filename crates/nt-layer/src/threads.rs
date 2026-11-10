@@ -21,6 +21,10 @@
 //!   engine's alert for that thread in the same step, so the alert is
 //!   pending exactly while APCs wait to be delivered. Only the thread itself
 //!   takes them (the runtime runs them); its exit drops them.
+//! - The thread's alert (`NtAlertThread`, D246) is a flag beside the APC
+//!   queue, under the same lock, with the same engine alert as its wake: the
+//!   engine's alert is pending while the flag is set or APCs are queued. The
+//!   thread takes the flag, one shot, at an alertable wait or `NtTestAlert`.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
@@ -83,6 +87,8 @@ struct ThreadState {
     create_handle: Option<Handle>,
     /// User APCs not delivered yet, oldest first (D245).
     apcs: VecDeque<UserApc>,
+    /// Alerted by `NtAlertThread` and not yet taken (D246).
+    alerted: bool,
 }
 
 impl ThreadState {
@@ -295,12 +301,13 @@ pub(crate) fn queue_apc_to(b: &mut NtLayer, tid: u32, apc: UserApc) -> Result<()
 
 /// The calling thread's oldest APC. The alert stays pending while more
 /// wait, so an alertable wait inside this APC delivers them (nested), and
-/// is taken with the last one, so no stale alert ends a later wait.
+/// is taken with the last one, so no stale alert ends a later wait. A
+/// thread alert set meanwhile keeps it pending (D246).
 pub(crate) fn next_apc(b: &mut NtLayer, ctx: &CallCtx) -> Option<UserApc> {
     let t = b.threads.current(ctx).ok()?;
     let mut st = t.state();
     let apc = st.apcs.pop_front();
-    if st.apcs.is_empty() {
+    if st.apcs.is_empty() && !st.alerted {
         b.engine.take_alert(t.tid);
     } else {
         // The wait that ended took the alert; the thread itself runs now,
@@ -310,9 +317,44 @@ pub(crate) fn next_apc(b: &mut NtLayer, ctx: &CallCtx) -> Option<UserApc> {
     apc
 }
 
-/// `t` has exited: its APCs are never called (D245).
+/// `NtAlertThread` (D246): the thread needs `THREAD_ALERT`. Its alertable
+/// wait ends with `STATUS_ALERTED`, or the alert stays pending for its next
+/// alertable wait or `NtTestAlert`. A thread that has exited (or is
+/// exiting) keeps none, as nothing could take it: still `STATUS_SUCCESS`.
+pub(crate) fn alert(b: &mut NtLayer, ctx: &CallCtx, h: Handle) -> Result<(), NtStatus> {
+    let t = thread_of(b, ctx, h, th::ALERT)?;
+    let mut st = t.state();
+    if st.exit_code.is_none() {
+        st.alerted = true;
+        // Under the state lock, so the alert and the flag agree.
+        b.engine.alert(t.tid);
+    }
+    Ok(())
+}
+
+/// Take the calling thread's `NtAlertThread` alert, if set (D246): for
+/// `NtTestAlert`, and for an alertable wait the engine alert ended. Queued
+/// APCs stay queued and keep the engine alert pending for the next
+/// delivery point; with none, it goes with the flag.
+pub(crate) fn take_alert(b: &mut NtLayer, ctx: &CallCtx) -> bool {
+    let Ok(t) = b.threads.current(ctx) else { return false };
+    let mut st = t.state();
+    if !std::mem::take(&mut st.alerted) {
+        return false;
+    }
+    if st.apcs.is_empty() {
+        b.engine.take_alert(t.tid);
+    } else {
+        // The thread itself runs now: this only marks it pending.
+        b.engine.alert(t.tid);
+    }
+    true
+}
+
+/// `t` has exited: its APCs are never called (D245), and its alert goes.
 fn drop_apcs(e: &Engine, t: &ThreadObject, st: &mut ThreadState) {
     st.apcs.clear();
+    st.alerted = false;
     e.take_alert(t.tid);
 }
 

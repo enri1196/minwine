@@ -344,6 +344,12 @@ impl NtLayer {
         threads::next_apc(self, ctx)
     }
 
+    /// Take the calling thread's `NtAlertThread` alert (D246): true if it
+    /// was set. Its queued APCs stay queued for the next delivery point.
+    pub fn take_thread_alert(&mut self, ctx: &CallCtx) -> bool {
+        threads::take_alert(self, ctx)
+    }
+
     /// An alertable `NtDelayExecution` (D245): an engine wait for nothing
     /// that a user APC or the timeout ends.
     pub fn alertable_delay(&self, ctx: &CallCtx, interval: i64) -> waits::WaitOp {
@@ -643,7 +649,9 @@ impl NtLayer {
                     .map(|data| query_reply(buffer.addr(), data, return_length))
             }
             NtRequest::TerminateThread { thread, exit_status } => threads::terminate(self, ctx, thread, exit_status),
-            NtRequest::AlertThread { .. } => Err(NtStatus::NOT_IMPLEMENTED),
+            NtRequest::AlertThread { thread } => {
+                threads::alert(self, ctx, thread).map(|()| NtReply::Status(NtStatus::SUCCESS))
+            }
             NtRequest::SuspendResume { thread, resume, previous } => {
                 threads::suspend_resume(self, ctx, thread, resume, previous)
             }
