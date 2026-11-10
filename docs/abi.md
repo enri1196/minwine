@@ -1015,8 +1015,9 @@ their `Zw` forms (post-M9 rows). No other number or layout changes.
 - `NtTestAlert`: the calling thread's alert, if set, is taken and the call
   returns `STATUS_ALERTED`, leaving queued APCs queued; otherwise queued APCs
   run on this thread as at an alertable wait and the call returns
-  `STATUS_USER_APC` (`0xC0`; unverified natively, D246); otherwise
-  `STATUS_SUCCESS`.
+  `STATUS_SUCCESS`; with neither, `STATUS_SUCCESS`. The status after running
+  APCs is observed on native Windows (the r2 run, D248), which replaced D246's
+  `STATUS_USER_APC` (`0xC0`).
 - An alertable wait or delay ended by the engine alert applies the same
   order: the thread's alert first (`STATUS_ALERTED`, APCs still queued), then
   the APCs (`STATUS_USER_APC`). An object that satisfies the wait when it

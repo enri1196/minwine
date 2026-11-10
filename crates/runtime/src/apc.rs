@@ -9,7 +9,8 @@
 //!
 //! The thread's `NtAlertThread` alert (D246) is taken before any APC: an
 //! alertable wait it ended, and `NtTestAlert`, return `STATUS_ALERTED` and
-//! leave the APCs queued for the next delivery point.
+//! leave the APCs queued for the next delivery point. `NtTestAlert` that
+//! ran APCs returns `STATUS_SUCCESS`, as on native Windows (D248).
 
 use gateway::Completion;
 use nt_layer::threads::UserApc;
@@ -80,8 +81,9 @@ impl<H: Host> Runtime<H> {
     }
 
     /// `NtTestAlert()` (D246): the thread's alert, if set, is taken
-    /// (`STATUS_ALERTED`, its APCs stay queued); otherwise its queued APCs
-    /// run here (`STATUS_USER_APC`); otherwise `STATUS_SUCCESS`.
+    /// (`STATUS_ALERTED`, its APCs stay queued); otherwise its queued APCs,
+    /// if any, run here. Either way without an alert it returns
+    /// `STATUS_SUCCESS`, as native Windows does after running APCs (D248).
     pub(crate) fn test_alert(&self) -> GateResult {
         if self.in_process.is_none() {
             return status(NtStatus::NOT_SUPPORTED);
@@ -90,8 +92,7 @@ impl<H: Host> Runtime<H> {
             None => completion(Completion::Park),
             Some(true) => status(NtStatus::ALERTED),
             Some(false) => match self.deliver_user_apcs() {
-                Ok(true) => status(NtStatus::USER_APC),
-                Ok(false) => status(NtStatus::SUCCESS),
+                Ok(_) => status(NtStatus::SUCCESS),
                 Err(end) => end,
             },
         }

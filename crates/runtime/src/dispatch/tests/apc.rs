@@ -397,11 +397,12 @@ fn nt_test_alert_reports_the_alert_or_runs_the_apcs() {
     assert_eq!(a.alert(SELF), NtStatus::SUCCESS);
     assert_eq!(a.test_alert(), NtStatus::ALERTED);
     assert_eq!(a.test_alert(), NtStatus::SUCCESS, "consumed");
-    // APCs: they run here, on this thread, oldest first.
+    // APCs: they run here, on this thread, oldest first, and the call
+    // returns STATUS_SUCCESS, as on native Windows (D248).
     for n in [1, 2] {
         assert_eq!(a.queue(SELF, a.routine, n), NtStatus::SUCCESS);
     }
-    assert_eq!(a.test_alert(), NtStatus::USER_APC);
+    assert_eq!(a.test_alert(), NtStatus::SUCCESS);
     assert_eq!(a.apcs.log.lock().unwrap().clone(), vec![(a.routine, [1, 2, 3]), (a.routine, [2, 3, 4])]);
     assert_eq!(a.test_alert(), NtStatus::SUCCESS, "none left");
     // Both: the alert first, the APC stays queued for the next call.
@@ -409,7 +410,7 @@ fn nt_test_alert_reports_the_alert_or_runs_the_apcs() {
     assert_eq!(a.alert(SELF), NtStatus::SUCCESS);
     assert_eq!(a.test_alert(), NtStatus::ALERTED);
     assert_eq!(a.contexts(), vec![1, 2], "not run by the call that reported the alert");
-    assert_eq!(a.test_alert(), NtStatus::USER_APC);
+    assert_eq!(a.test_alert(), NtStatus::SUCCESS);
     assert_eq!(a.contexts(), vec![1, 2, 3]);
     assert_eq!(a.test_alert(), NtStatus::SUCCESS);
     // Inside an APC, NtTestAlert runs the APCs queued after it (nested).
@@ -417,12 +418,39 @@ fn nt_test_alert_reports_the_alert_or_runs_the_apcs() {
     for n in [TEST, 4] {
         assert_eq!(a.queue(SELF, a.routine, n), NtStatus::SUCCESS);
     }
-    assert_eq!(a.test_alert(), NtStatus::USER_APC);
+    assert_eq!(a.test_alert(), NtStatus::SUCCESS);
     assert_eq!(a.contexts(), vec![TEST, 4]);
-    assert_eq!(*a.apcs.nested.lock().unwrap(), vec![NtStatus::USER_APC]);
+    assert_eq!(*a.apcs.nested.lock().unwrap(), vec![NtStatus::SUCCESS]);
     // An APC that ends the thread ends the call.
     assert_eq!(a.queue(SELF, a.routine, EXIT_THREAD), NtStatus::SUCCESS);
     assert_eq!(a.call(RawCall::new(Sysno::NtTestAlert, &[])), GateResult::ExitThread(0x43));
+}
+
+/// The `alert` family of `m9_apc` as the native Windows r2 run observed it
+/// (`docs/m9-evidence/task07-r2-windows/m9_apc-stdout.txt`, D248):
+/// `NtTestAlert` that ran a queued APC returns `STATUS_SUCCESS`, also right
+/// after a call that consumed the alert, and runs each APC once.
+#[test]
+fn nt_test_alert_after_the_alert_runs_the_apc_and_returns_success() {
+    let a = A::new("test-alert-native");
+    assert_eq!(a.test_alert(), NtStatus::SUCCESS, "alert nothing pending");
+    assert_eq!(a.alert(SELF), NtStatus::SUCCESS, "alert self");
+    assert_eq!(a.test_alert(), NtStatus::ALERTED, "alert test");
+    assert_eq!(a.test_alert(), NtStatus::SUCCESS, "alert consumed");
+    // alert apcs: one APC, no alert.
+    assert_eq!(a.queue(SELF, a.routine, 9), NtStatus::SUCCESS);
+    assert_eq!(a.test_alert(), NtStatus::SUCCESS, "alert apcs");
+    assert_eq!(a.apcs.log.lock().unwrap().clone(), vec![(a.routine, [9, 10, 11])]);
+    // alert both: the alert is reported and consumed, the APC stays queued.
+    assert_eq!(a.queue(SELF, a.routine, 10), NtStatus::SUCCESS);
+    assert_eq!(a.alert(SELF), NtStatus::SUCCESS);
+    assert_eq!(a.test_alert(), NtStatus::ALERTED, "alert both");
+    assert_eq!(a.contexts(), vec![9]);
+    // alert then the apc: the APC runs, once, and the call returns 0.
+    assert_eq!(a.test_alert(), NtStatus::SUCCESS, "alert then the apc");
+    assert_eq!(a.contexts(), vec![9, 10]);
+    assert_eq!(a.test_alert(), NtStatus::SUCCESS);
+    assert_eq!(a.contexts(), vec![9, 10], "each APC runs once");
 }
 
 #[test]

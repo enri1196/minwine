@@ -11750,7 +11750,7 @@ ntdll.dll	NtTerminateEnclave	core	wontfix	missing	POST	post-M9	tier-default-post
 ntdll.dll	NtTerminateJobObject	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtTerminateProcess	core	M3	tested	T14	M9-owned-earlier	createprocess-lifecycle	process-create
 ntdll.dll	NtTerminateThread	core	M6	partial	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	NtTestAlert	core	wontfix	partial	T07	M9-reopen-wontfix	apc-alertable	apc
+ntdll.dll	NtTestAlert	core	wontfix	tested	T07	M9-reopen-wontfix	apc-alertable	apc
 ntdll.dll	NtThawRegistry	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtThawTransactions	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtTraceControl	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked

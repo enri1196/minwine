@@ -32,9 +32,9 @@
 //   alertable SleepEx that ran an APC which uses every volatile register.
 // - alert (D246): ntdll's NtAlertThread and NtTestAlert. NtTestAlert
 //   returns STATUS_SUCCESS with nothing pending, STATUS_ALERTED once for an
-//   alert, and STATUS_USER_APC after running the queued APCs (a choice where
-//   Microsoft is silent: the native Windows run must confirm it); with both
-//   pending the alert is reported first and the APC runs at the next call.
+//   alert, and STATUS_SUCCESS after running the queued APCs (observed on
+//   native Windows, D248); with both pending the alert is reported first and
+//   the APC runs at the next call.
 //   NtAlertThread ends another thread's alertable NtWaitForSingleObject
 //   with STATUS_ALERTED, needs THREAD_ALERT and rejects a bad handle. A
 //   failed alert check prints the status returned, the APC count and the
@@ -575,14 +575,14 @@ static void alert(void) {
         bad++, fail_status("alert consumed", s);
     runs = 0;
     QueueUserAPC(record, GetCurrentThread(), 9);
-    if ((s = test()) != 0xC0 || runs != 1 || seen_data != 9 || seen_tid != GetCurrentThreadId())
+    if ((s = test()) != 0 || runs != 1 || seen_data != 9 || seen_tid != GetCurrentThreadId())
         bad++, fail_status("alert apcs", s);
     // Both pending: the alert first, the APC at the next call.
     QueueUserAPC(record, GetCurrentThread(), 10);
     alert_thread(GetCurrentThread());
     if ((s = test()) != 0x101 || runs != 1)
         bad++, fail_status("alert both", s);
-    if ((s = test()) != 0xC0 || runs != 2 || seen_data != 10)
+    if ((s = test()) != 0 || runs != 2 || seen_data != 10)
         bad++, fail_status("alert then the apc", s);
     // Another thread's alertable wait.
     DWORD tid = 0;
