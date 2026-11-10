@@ -309,6 +309,7 @@ mod tests {
         assert_eq!(gateway.with_nt_layer(|nt| nt.register_thread(0, 0, 0, 0)), Err(NtStatus::PROCESS_IS_TERMINATING));
         std::fs::remove_dir_all(dir).unwrap();
     }
+    mod apc;
     mod io;
     mod waits;
 }

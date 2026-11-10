@@ -1,0 +1,103 @@
+//! User APCs through the gateway (M9 Task 07, D245): the 1,000-repeat
+//! enqueue, wait and exit race, with real host threads and no guest code.
+//! The runtime's delivery is the target thread taking its own APCs after
+//! its alertable wait ended, as here.
+use super::*;
+use nt_layer::threads::UserApc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// Repeats; `APC_RACE_SEED=<n>` replays repeat `n` alone.
+const REPEATS: u64 = 1000;
+
+/// A small deterministic generator, seeded with the repeat number.
+fn next(state: &mut u64) -> u64 {
+    *state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+    *state >> 33
+}
+
+/// Thread B waits alertably (5 s limit, so a lost wake fails instead of
+/// hanging), takes its APCs, maybe waits again, then exits, while the main
+/// thread keeps queueing to it. Every APC B takes was queued successfully,
+/// in queue order, and none is taken after B exited; queueing after the
+/// exit fails, and nothing is left queued, pending or waiting.
+#[test]
+fn enqueue_wait_and_exit_race() {
+    let (gw, mem, _, dir) = setup("apc-race");
+    let gw = Arc::new(gw);
+    let (event, limit) = (OA, OA + 0x10);
+    let c = RawCall::new(Sysno::NtCreateEvent, &[event, 0x1F_0003, 0, 0, 0]);
+    assert_eq!(gw.call(CTX, &c), Completion::Return(NtStatus::SUCCESS));
+    let e = mem.read_u64(event).unwrap();
+    mem.write_u64(limit, (-50_000_000i64) as u64).unwrap();
+    mem.write_u64(limit + 8, 0).unwrap();
+    let seeds: Vec<u64> = match std::env::var("APC_RACE_SEED") {
+        Ok(s) => vec![s.parse().unwrap()],
+        Err(_) => (1..=REPEATS).collect(),
+    };
+    let (mut delivered_total, mut dropped_total) = (0u64, 0u64);
+    for seed in seeds {
+        let mut rng = seed;
+        let (rounds, spin) = (1 + next(&mut rng) % 3, next(&mut rng) % 4);
+        let r = gw.with_nt_layer(|nt| nt.register_thread(0x1F_FFFF, 0, 0, 0)).unwrap();
+        let b = CallCtx { pid: 8, tid: r.tid };
+        assert_eq!(gw.start_thread(b, 0x7000), Completion::Return(NtStatus::SUCCESS));
+        let exited = Arc::new(AtomicBool::new(false));
+        let (g, done) = (gw.clone(), exited.clone());
+        let thread_b = std::thread::spawn(move || {
+            let mut taken = Vec::new();
+            for round in 0..rounds {
+                // The first wait must end with an APC; later ones may time out.
+                let t = if round == 0 { limit } else { limit + 8 };
+                let w = g.call(b, &RawCall::new(Sysno::NtWaitForSingleObject, &[e, 1, t]));
+                if round == 0 {
+                    assert_eq!(w, Completion::Return(NtStatus::ALERTED), "seed {seed}: a lost wake");
+                }
+                if w == Completion::Return(NtStatus::ALERTED) {
+                    while let Some(a) = g.with_nt_layer(|nt| nt.next_user_apc(&b)) {
+                        assert!(!done.load(Ordering::Acquire));
+                        taken.push(a.context);
+                    }
+                }
+            }
+            let exit = RawCall::new(Sysno::NtTerminateThread, &[Handle::CURRENT_THREAD.0, 0]);
+            assert_eq!(g.call(b, &exit), Completion::ExitThread(0));
+            done.store(true, Ordering::Release);
+            taken
+        });
+        // Queue until the exit refuses one: every repeat races the exit.
+        let mut queued = Vec::new();
+        for n in 0.. {
+            let apc = UserApc { routine: 0x1000, context: n, argument1: 0, argument2: 0 };
+            match gw.with_nt_layer(|nt| nt.queue_user_apc(&CTX, r.handle, apc)) {
+                Ok(()) => queued.push(n),
+                Err(s) => {
+                    assert_eq!(s, NtStatus::UNSUCCESSFUL, "seed {seed}");
+                    break;
+                }
+            }
+            assert!(n < 1_000_000, "seed {seed}: the thread never exited");
+            for _ in 0..spin {
+                std::thread::yield_now();
+            }
+        }
+        let taken = thread_b.join().unwrap();
+        assert!(!queued.is_empty(), "seed {seed}: B cannot exit before its first APC");
+        assert!(taken.windows(2).all(|w| w[0] < w[1]), "seed {seed}: FIFO {taken:?}");
+        assert!(taken.iter().all(|t| queued.contains(t)), "seed {seed}: {taken:?} vs {queued:?}");
+        assert_eq!(taken.first(), Some(&0), "seed {seed}");
+        let apc = UserApc { routine: 0x1000, context: 99, argument1: 0, argument2: 0 };
+        assert_eq!(gw.with_nt_layer(|nt| nt.queue_user_apc(&CTX, r.handle, apc)), Err(NtStatus::UNSUCCESSFUL));
+        assert_eq!(gw.with_nt_layer(|nt| nt.next_user_apc(&b)), None, "seed {seed}: released");
+        assert!(!gw.with_nt_layer(|nt| nt.engine().take_alert(b.tid)), "seed {seed}: no pending alert");
+        assert_eq!(gw.with_nt_layer(|nt| nt.engine().waiters()), 0);
+        assert_eq!(gw.call(CTX, &RawCall::new(Sysno::NtClose, &[r.handle.0])), Completion::Return(NtStatus::SUCCESS));
+        delivered_total += taken.len() as u64;
+        dropped_total += (queued.len() - taken.len()) as u64;
+    }
+    println!("apc race: delivered {delivered_total}, dropped by the exit {dropped_total}");
+    // Both outcomes of the race happened (on the full run).
+    if std::env::var("APC_RACE_SEED").is_err() {
+        assert!(delivered_total > 0 && dropped_total > 0, "delivered {delivered_total}, dropped {dropped_total}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

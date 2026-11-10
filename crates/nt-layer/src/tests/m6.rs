@@ -917,3 +917,181 @@ fn process_exit_cancels_the_other_threads_waits() {
     assert_eq!(r, NtReply::ExitProcess { exit_status: 7 });
     assert!(!t.b.serves(12));
 }
+
+// ------------------------------------------------------------ user APCs (M9 Task 07, D245)
+
+fn apc(n: u64) -> crate::threads::UserApc {
+    crate::threads::UserApc { routine: 0x1000 + n, context: n, argument1: n + 1, argument2: n + 2 }
+}
+
+impl T {
+    fn alertable_wait_as(&mut self, c: &CallCtx, h: Handle, t: Option<i64>) -> NtStatus {
+        let t = self.timeout(t);
+        self.call_as(c, RawCall::new(Sysno::NtWaitForSingleObject, &[h.0, 1, t]))
+    }
+
+    fn next_apc(&mut self, c: &CallCtx) -> Option<u64> {
+        self.b.next_user_apc(c).map(|a| {
+            assert_eq!((a.routine, a.argument1, a.argument2), (0x1000 + a.context, a.context + 1, a.context + 2));
+            a.context
+        })
+    }
+}
+
+#[test]
+fn user_apcs_queue_fifo_and_end_only_alertable_waits() {
+    let mut t = T::new("apc-queue");
+    let (h, tid) = t.running_thread();
+    let other = ctx(tid);
+    let e = ok(t.event(0, true, false));
+    // A non-alertable wait never ends for an APC.
+    let c = RawCall::new(Sysno::NtWaitForSingleObject, &[e.0, 0, 0]);
+    let waiter = spawn_blocked(t.dispatch_as(&other, c));
+    assert_eq!(t.b.queue_user_apc(&CTX, h, apc(1)), Ok(()));
+    sleep(Duration::from_millis(20));
+    assert!(!waiter.is_finished(), "a non-alertable wait goes on");
+    assert_eq!(t.event_op(Sysno::NtSetEvent, e).0, NtStatus::SUCCESS);
+    assert!(matches!(waiter.join().unwrap(), Unblocked::Reply(NtReply::Status(NtStatus(0)))));
+    assert_eq!(t.event_op(Sysno::NtResetEvent, e).0, NtStatus::SUCCESS);
+    // The pending APC ends the thread's next alertable wait at once, and
+    // only its own thread takes it.
+    assert_eq!(t.alertable_wait_as(&other, e, None), NtStatus::ALERTED);
+    assert_eq!(t.next_apc(&CTX), None, "the main thread has none");
+    assert_eq!(t.next_apc(&other), Some(1));
+    assert_eq!(t.alertable_wait_as(&other, e, Some(0)), NtStatus::TIMEOUT, "no stale alert");
+    // FIFO; the alert stays pending while more wait (nested delivery), and
+    // goes with the last one.
+    for n in [2, 3, 4] {
+        assert_eq!(t.b.queue_user_apc(&CTX, h, apc(n)), Ok(()));
+    }
+    assert_eq!(t.alertable_wait_as(&other, e, Some(0)), NtStatus::ALERTED);
+    assert_eq!(t.next_apc(&other), Some(2));
+    assert_eq!(t.alertable_wait_as(&other, e, Some(0)), NtStatus::ALERTED, "nested");
+    assert_eq!(t.next_apc(&other), Some(3));
+    assert_eq!(t.next_apc(&other), Some(4));
+    assert_eq!(t.next_apc(&other), None);
+    assert_eq!(t.alertable_wait_as(&other, e, Some(0)), NtStatus::TIMEOUT);
+    // A blocked alertable wait ends when an APC is queued.
+    let c = RawCall::new(Sysno::NtWaitForSingleObject, &[e.0, 1, 0]);
+    let waiter = spawn_blocked(t.dispatch_as(&other, c));
+    assert_eq!(t.b.queue_user_apc_to(tid, apc(5)), Ok(()), "the typed producer API");
+    assert!(matches!(waiter.join().unwrap(), Unblocked::Reply(NtReply::Status(NtStatus::ALERTED))));
+    assert_eq!(t.next_apc(&other), Some(5));
+    // An object that satisfies the wait wins over a pending APC, which
+    // stays for the next alertable wait (D243).
+    assert_eq!(t.event_op(Sysno::NtSetEvent, e).0, NtStatus::SUCCESS);
+    assert_eq!(t.b.queue_user_apc(&CTX, h, apc(6)), Ok(()));
+    assert_eq!(t.alertable_wait_as(&other, e, None), NtStatus(0));
+    let many = t.wait_many_raw(&[e], false, None);
+    let mut args = many.args;
+    args[3] = 1;
+    let many = RawCall { args, ..many };
+    assert_eq!(t.call_as(&other, many), NtStatus(0), "wait-any too");
+    assert_eq!(t.event_op(Sysno::NtResetEvent, e).0, NtStatus::SUCCESS);
+    assert_eq!(t.call_as(&other, many), NtStatus::ALERTED);
+    assert_eq!(t.next_apc(&other), Some(6));
+    // Signal-and-wait: the signal happens, then the APC ends the wait.
+    let s = ok(t.event(0, true, false));
+    assert_eq!(t.b.queue_user_apc(&CTX, h, apc(7)), Ok(()));
+    let saw = RawCall::new(Sysno::NtSignalAndWaitForSingleObject, &[s.0, e.0, 1, 0]);
+    assert_eq!(t.call_as(&other, saw), NtStatus::ALERTED);
+    assert_eq!(t.poll(s), NtStatus(0), "signalled");
+    assert_eq!(t.next_apc(&other), Some(7));
+    // CURRENT_THREAD queues on the caller.
+    assert_eq!(t.b.queue_user_apc(&CTX, Handle::CURRENT_THREAD, apc(8)), Ok(()));
+    assert_eq!(t.alertable_wait_as(&CTX, e, Some(0)), NtStatus::ALERTED);
+    assert_eq!(t.next_apc(&CTX), Some(8));
+}
+
+#[test]
+fn an_alertable_delay_ends_with_an_apc_or_its_timeout() {
+    let mut t = T::new("apc-delay");
+    let (h, tid) = t.running_thread();
+    let other = ctx(tid);
+    let op = t.b.alertable_delay(&other, -10_000);
+    assert_eq!(op.run(), Some(NtReply::Status(NtStatus::TIMEOUT)));
+    assert_eq!(t.b.queue_user_apc(&CTX, h, apc(1)), Ok(()));
+    let op = t.b.alertable_delay(&other, i64::MIN);
+    assert_eq!(op.run(), Some(NtReply::Status(NtStatus::ALERTED)), "a pending APC, even with no end");
+    assert_eq!(t.next_apc(&other), Some(1));
+    let op = t.b.alertable_delay(&other, 0);
+    assert_eq!(op.run(), Some(NtReply::Status(NtStatus::TIMEOUT)), "a zero delay returns");
+    let op = t.b.alertable_delay(&other, i64::MIN);
+    let j = std::thread::spawn(move || op.run());
+    sleep(Duration::from_millis(20));
+    assert!(!j.is_finished());
+    assert_eq!(t.b.queue_user_apc(&CTX, h, apc(2)), Ok(()));
+    assert_eq!(j.join().unwrap(), Some(NtReply::Status(NtStatus::ALERTED)));
+    assert_eq!(t.next_apc(&other), Some(2));
+    // A non-alertable wait ignores a pending APC, which stays queued.
+    assert_eq!(t.b.queue_user_apc(&CTX, h, apc(3)), Ok(()));
+    let e = ok(t.event(0, true, false));
+    assert_eq!(t.wait_as(&other, e, Some(0)), NtStatus::TIMEOUT);
+    assert_eq!(t.next_apc(&other), Some(3));
+}
+
+#[test]
+fn queue_user_apc_malicious_arguments() {
+    let mut t = T::new("apc-args");
+    let (h, tid) = t.running_thread();
+    let e = ok(t.event(0, true, false));
+    let q = |t: &mut T, h: Handle| t.b.queue_user_apc(&CTX, h, apc(1));
+    assert_eq!(q(&mut t, Handle(0x7770)), Err(NtStatus::INVALID_HANDLE));
+    assert_eq!(q(&mut t, Handle::NULL), Err(NtStatus::INVALID_HANDLE));
+    assert_eq!(q(&mut t, e), Err(NtStatus::OBJECT_TYPE_MISMATCH), "an event");
+    assert_eq!(q(&mut t, Handle::CURRENT_PROCESS), Err(NtStatus::OBJECT_TYPE_MISMATCH));
+    let f = t.file();
+    assert_eq!(q(&mut t, f), Err(NtStatus::OBJECT_TYPE_MISMATCH), "a file");
+    // THREAD_SET_CONTEXT is needed.
+    let weak = ok(t.open_thread(
+        nt_types::file::access::SYNCHRONIZE | th::QUERY_INFORMATION | th::SET_INFORMATION,
+        0,
+        tid as u64,
+    ));
+    assert_eq!(q(&mut t, weak), Err(NtStatus::ACCESS_DENIED));
+    let strong = ok(t.open_thread(th::SET_CONTEXT, 0, tid as u64));
+    assert_eq!(q(&mut t, strong), Ok(()));
+    // A closed handle is stale.
+    assert_eq!(t.close(strong), NtStatus::SUCCESS);
+    assert_eq!(q(&mut t, strong), Err(NtStatus::INVALID_HANDLE));
+    assert_eq!(t.b.queue_user_apc_to(9999, apc(1)), Err(NtStatus::INVALID_CID));
+    assert_eq!(t.next_apc(&ctx(tid)), Some(1));
+    assert_eq!(t.next_apc(&ctx(9999)), None, "not a thread");
+    assert_eq!(q(&mut t, h), Ok(()));
+}
+
+#[test]
+fn a_thread_exit_drops_its_apcs_and_refuses_new_ones() {
+    let mut t = T::new("apc-exit");
+    // An exiting thread: its queue and pending alert go.
+    let (h, tid) = t.running_thread();
+    for n in [1, 2] {
+        assert_eq!(t.b.queue_user_apc(&CTX, h, apc(n)), Ok(()));
+    }
+    assert_eq!(t.exit_thread(tid, 0), NtReply::ExitThread { exit_status: 0 });
+    assert_eq!(t.next_apc(&ctx(tid)), None, "never delivered");
+    assert!(!t.b.engine().take_alert(tid), "no pending alert left");
+    assert_eq!(t.b.queue_user_apc(&CTX, h, apc(3)), Err(NtStatus::UNSUCCESSFUL), "ERROR_GEN_FAILURE");
+    assert_eq!(t.b.queue_user_apc_to(tid, apc(3)), Err(NtStatus::UNSUCCESSFUL));
+    // A suspended thread takes APCs before it runs, and gets them at start;
+    // one killed before it ran drops them.
+    let (s, h2, tid2) = t.create_thread(th::CREATE_SUSPENDED);
+    assert_eq!(s, NtStatus::SUCCESS);
+    assert_eq!(t.b.queue_user_apc(&CTX, h2, apc(4)), Ok(()));
+    assert_eq!(t.call(RawCall::new(Sysno::NtTerminateThread, &[h2.0, 9])), NtStatus::SUCCESS);
+    assert_eq!(t.b.queue_user_apc(&CTX, h2, apc(5)), Err(NtStatus::UNSUCCESSFUL));
+    assert!(!t.b.engine().take_alert(tid2));
+    let (_, h3, tid3) = t.create_thread(th::CREATE_SUSPENDED);
+    assert_eq!(t.b.queue_user_apc(&CTX, h3, apc(6)), Ok(()));
+    let resume = RawCall::new(Sysno::NtResumeThread, &[h3.0, 0]);
+    assert_eq!(t.call(resume), NtStatus::SUCCESS);
+    assert_eq!(t.b.handle(&ctx(tid3), NtRequest::ThreadStart { teb: 0x7000 }), NtReply::Status(NtStatus::SUCCESS));
+    assert_eq!(t.next_apc(&ctx(tid3)), Some(6), "delivered at its start");
+    // At NtTerminateProcess(NULL) the other threads' APCs go too.
+    assert_eq!(t.b.queue_user_apc(&CTX, h3, apc(7)), Ok(()));
+    let r = t.b.handle(&CTX, NtRequest::TerminateProcess { process: Handle::NULL, exit_status: 1 });
+    assert_eq!(r, NtReply::Status(NtStatus::SUCCESS));
+    assert_eq!(t.next_apc(&ctx(tid3)), None);
+    assert!(!t.b.engine().take_alert(tid3));
+    assert_eq!(t.b.queue_user_apc(&CTX, h3, apc(8)), Err(NtStatus::UNSUCCESSFUL));
+}
