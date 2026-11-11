@@ -47,6 +47,7 @@ mod objects;
 pub mod sections;
 pub mod sync;
 pub mod threads;
+pub mod timers;
 pub mod vfs;
 pub mod waits;
 
@@ -256,6 +257,8 @@ pub struct NtLayer {
     engine: sync::Engine,
     threads: threads::Threads,
     names: waits::Names,
+    /// The waitable timers' deadlines (D253).
+    timers: timers::Timers,
     /// Never set while the process runs: waits on the process.
     process_event: sync::SyncObject,
     /// Always set: waits on file objects.
@@ -313,6 +316,7 @@ impl NtLayer {
             engine,
             threads,
             names: waits::Names::default(),
+            timers: timers::Timers::default(),
             process_event,
             always_signaled,
             lock_event,
@@ -337,6 +341,39 @@ impl NtLayer {
     /// `tid` does, at its next delivery point.
     pub fn queue_user_apc_to(&mut self, tid: u32, apc: threads::UserApc) -> Result<(), NtStatus> {
         threads::queue_apc_to(self, tid, apc)
+    }
+
+    /// `NtSetTimer` (D253) for the runtime, which has checked the routine:
+    /// the signal state before the set and the status to return. `now` is
+    /// the monotonic clock in 100 ns units, for a relative due time; the
+    /// runtime wakes its scheduler afterwards.
+    pub fn set_timer(
+        &mut self,
+        ctx: &CallCtx,
+        timer: Handle,
+        req: timers::SetTimer,
+        now: u64,
+    ) -> Result<(bool, NtStatus), NtStatus> {
+        timers::set(self, ctx, timer, req, now)
+    }
+
+    /// `NtCancelTimer` (D253): the signal state, which the cancel keeps.
+    pub fn cancel_timer(&mut self, timer: Handle) -> Result<bool, NtStatus> {
+        timers::cancel(self, timer)
+    }
+
+    /// The earliest armed timer deadline per clock, in 100 ns units:
+    /// (monotonic, realtime as an NT system time). The scheduler arms its
+    /// host timers to them (D253).
+    pub fn timer_deadlines(&mut self) -> (Option<u64>, Option<u64>) {
+        timers::deadlines(self)
+    }
+
+    /// Fire every timer due at these clock readings (100 ns units; the
+    /// realtime reading is an NT system time and the APCs' time argument).
+    /// Deterministic: the NT layer reads no clock (D253).
+    pub fn fire_due(&mut self, now_mono: u64, now_real: u64) -> timers::Fired {
+        timers::fire_due(self, now_mono, now_real)
     }
 
     /// The calling thread's next user APC, taken off its queue (D245).

@@ -26,7 +26,7 @@ use std::sync::{Arc, Weak};
 
 use nt_abi::{EventOp, NtReply, ObjectAttributes, Output, SyncKind, SyncParams};
 use nt_types::file::{OBJ_CASE_INSENSITIVE, OBJ_INHERIT, OBJ_VALID_ATTRIBUTES, access::SYNCHRONIZE};
-use nt_types::sync::{self, Mapping, event, mutant, semaphore};
+use nt_types::sync::{self, Mapping, event, mutant, semaphore, timer};
 use nt_types::{Handle, NtStatus};
 
 use crate::handles::Entry;
@@ -35,13 +35,15 @@ use crate::sync::{
 };
 use crate::{Access, CallCtx, NtLayer, Object, vfs};
 
-/// An event, mutex or semaphore, as handles see it.
+/// An event, mutex, semaphore or timer, as handles see it.
 #[derive(Debug)]
 pub struct SyncHandle {
     pub kind: SyncKind,
     pub obj: SyncObject,
     /// The full NT name (`\BaseNamedObjects\x`), for named objects.
     pub name: Option<String>,
+    /// A timer's own state beside its event (D253); `None` for the others.
+    pub(crate) timer: Option<std::sync::Mutex<crate::timers::TimerState>>,
 }
 
 /// Most named objects at once (plan §8, invariant 5).
@@ -119,6 +121,7 @@ pub(crate) fn mapping(kind: SyncKind) -> &'static Mapping {
         SyncKind::Event => &event::MAPPING,
         SyncKind::Mutant => &mutant::MAPPING,
         SyncKind::Semaphore => &semaphore::MAPPING,
+        SyncKind::Timer => &timer::MAPPING,
     }
 }
 
@@ -164,7 +167,7 @@ pub(crate) fn new_entry(object: Object, access: u32, attributes: u32) -> Entry {
     Entry { object, access: Access(access), inherit: attributes & OBJ_INHERIT != 0, protect: false }
 }
 
-/// `NtCreateEvent`, `NtCreateMutant`, `NtCreateSemaphore`.
+/// `NtCreateEvent`, `NtCreateMutant`, `NtCreateSemaphore`, `NtCreateTimer`.
 pub(crate) fn create(
     b: &mut NtLayer,
     ctx: &CallCtx,
@@ -210,9 +213,13 @@ pub(crate) fn create(
         SyncParams::Mutant { initial_owner: true } => e.create_mutex(ctx.tid, 1),
         SyncParams::Mutant { initial_owner: false } => e.create_mutex(0, 0),
         SyncParams::Semaphore { initial, maximum } => e.create_semaphore(initial as u32, maximum as u32),
+        // A notification timer is a manual-reset event, a synchronization
+        // timer an auto-reset one; both start unsignalled (D253).
+        SyncParams::Timer { notification } => e.create_event(notification, false),
     }
     .map_err(|_| NtStatus::INVALID_PARAMETER)?;
-    let h = Arc::new(SyncHandle { kind, obj, name: name.clone() });
+    let timer = matches!(params, SyncParams::Timer { .. }).then(Default::default);
+    let h = Arc::new(SyncHandle { kind, obj, name: name.clone(), timer });
     let handle = b.handles.insert_entry(new_entry(Object::Sync(h.clone()), granted, attributes))?;
     if let Some(n) = &name
         && let Err(s) = b.names.insert(n, Named::Sync(h))
@@ -223,7 +230,7 @@ pub(crate) fn create(
     Ok(NtReply::Handle { status: NtStatus::SUCCESS, handle, handle_out, extra: Vec::new() })
 }
 
-/// `NtOpenEvent`, `NtOpenMutant`, `NtOpenSemaphore`.
+/// `NtOpenEvent`, `NtOpenMutant`, `NtOpenSemaphore`, `NtOpenTimer`.
 pub(crate) fn open(
     b: &mut NtLayer,
     kind: SyncKind,
@@ -244,7 +251,7 @@ pub(crate) fn open(
 }
 
 /// The object behind `h`, which must be of `kind`, with `needed` access.
-fn sync_of(b: &NtLayer, h: Handle, kind: SyncKind, needed: u32) -> Result<Arc<SyncHandle>, NtStatus> {
+pub(crate) fn sync_of(b: &NtLayer, h: Handle, kind: SyncKind, needed: u32) -> Result<Arc<SyncHandle>, NtStatus> {
     if h.is_pseudo() {
         return Err(NtStatus::OBJECT_TYPE_MISMATCH);
     }
@@ -384,6 +391,8 @@ pub(crate) fn query(
             v.extend(count.to_le_bytes());
             v.extend(max.to_le_bytes());
         }
+        // No query call takes a timer (`NtQueryTimer` is not implemented).
+        (SyncKind::Timer, _) => return Err(NtStatus::INVALID_INFO_CLASS),
     }
     Ok(v)
 }
@@ -461,7 +470,8 @@ impl WaitOp {
         let refs: Vec<&SyncObject> = self.objs.iter().collect();
         let signal = self.signal.as_ref().map(|(o, kind)| {
             let s = match kind {
-                SyncKind::Event => Signal::SetEvent,
+                // A timer is never stored: signal_and_wait refuses it.
+                SyncKind::Event | SyncKind::Timer => Signal::SetEvent,
                 SyncKind::Semaphore => Signal::ReleaseSemaphore,
                 SyncKind::Mutant => Signal::UnlockMutex,
             };
@@ -537,7 +547,12 @@ pub(crate) fn signal_and_wait(
         return Err(NtStatus::OBJECT_TYPE_MISMATCH);
     }
     let e = b.handles.get(signal)?;
+    // Only an event, a semaphore or a mutex can be signalled: a timer is
+    // the scheduler's to set (D253).
     let Object::Sync(s) = &e.object else { return Err(NtStatus::OBJECT_TYPE_MISMATCH) };
+    if s.kind == SyncKind::Timer {
+        return Err(NtStatus::OBJECT_TYPE_MISMATCH);
+    }
     let (s, granted) = (s.clone(), e.access.0);
     if matches!(s.kind, SyncKind::Event | SyncKind::Semaphore) && granted & event::MODIFY_STATE == 0 {
         return Err(NtStatus::ACCESS_DENIED);

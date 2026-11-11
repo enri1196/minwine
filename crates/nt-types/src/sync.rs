@@ -96,6 +96,24 @@ pub mod semaphore {
     pub const BASIC_INFORMATION_SIZE: usize = 8;
 }
 
+/// Timers (M9 Task 08, D253): the rights and generic mapping of an event.
+pub mod timer {
+    use super::*;
+    pub const QUERY_STATE: u32 = 0x0001;
+    pub const MODIFY_STATE: u32 = 0x0002;
+    pub const ALL_ACCESS: u32 = STANDARD_RIGHTS_REQUIRED | SYNCHRONIZE | 0x3;
+    pub const MAPPING: Mapping = Mapping {
+        read: STANDARD_RIGHTS | QUERY_STATE,
+        write: STANDARD_RIGHTS | MODIFY_STATE,
+        execute: STANDARD_RIGHTS | SYNCHRONIZE,
+        all: ALL_ACCESS,
+    };
+    /// `TIMER_TYPE`: `NotificationTimer` (manual reset) and
+    /// `SynchronizationTimer` (auto reset).
+    pub const NOTIFICATION: u32 = 0;
+    pub const SYNCHRONIZATION: u32 = 1;
+}
+
 pub mod thread {
     use super::*;
     pub const TERMINATE: u32 = 0x0001;
@@ -220,3 +238,19 @@ pub const OBJ_OPENIF: u32 = 0x80;
 
 /// `CLIENT_ID`: UniqueProcess, UniqueThread.
 pub const CLIENT_ID_SIZE: usize = 16;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn timer_rights_are_the_documented_values() {
+        // winnt.h: TIMER_QUERY_STATE 0x1, TIMER_MODIFY_STATE 0x2,
+        // TIMER_ALL_ACCESS 0x1F0003 (D253).
+        assert_eq!((timer::QUERY_STATE, timer::MODIFY_STATE, timer::ALL_ACCESS), (0x1, 0x2, 0x1F_0003));
+        assert_eq!(timer::MAPPING.map(0x8000_0000), READ_CONTROL | timer::QUERY_STATE, "GENERIC_READ");
+        assert_eq!(timer::MAPPING.map(0x4000_0000), READ_CONTROL | timer::MODIFY_STATE, "GENERIC_WRITE");
+        assert_eq!(timer::MAPPING.map(0x2000_0000), READ_CONTROL | SYNCHRONIZE, "GENERIC_EXECUTE");
+        assert_eq!(timer::MAPPING.map(0x1000_0000), timer::ALL_ACCESS, "GENERIC_ALL");
+    }
+}

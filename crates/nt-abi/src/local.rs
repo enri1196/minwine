@@ -160,6 +160,25 @@ pub enum LocalRequest {
     UserApcFrame {
         action: ApcFrame,
     },
+    /// `NtSetTimer(TimerHandle, DueTime, TimerApcRoutine, TimerContext,
+    /// ResumeTimer, Period, PreviousState)` (D253): `due` is `*DueTime`
+    /// (negative relative, else an absolute system time), `period` in
+    /// milliseconds (0 for one expiry). The routine is checked against the
+    /// loaded images by the runtime, as an APC's is.
+    SetTimer {
+        timer: Handle,
+        due: i64,
+        routine: u64,
+        context: u64,
+        resume: bool,
+        period: u32,
+        previous: Option<GuestPtr<u8>>,
+    },
+    /// `NtCancelTimer(TimerHandle, CurrentState)` (D253).
+    CancelTimer {
+        timer: Handle,
+        current: Option<GuestPtr<u8>>,
+    },
     /// `NtWaitForAlertByThreadId(Address, Timeout)`.
     WaitForAlert {
         address: u64,
@@ -281,6 +300,17 @@ fn thread_attributes(mem: &dyn GuestMemory, list: u64) -> Result<ThreadAttribute
 fn in_out(mem: &dyn GuestMemory, addr: u64) -> Result<(GuestPtr<u64>, u64), NtStatus> {
     let p = out_ptr(addr, 8)?;
     Ok((p, mem.read_u64(addr)?))
+}
+
+/// An optional `PBOOLEAN` output (a timer's state): NULL for none, else it
+/// must be readable now; the runtime probes it for writing before the call
+/// changes anything.
+fn state_out(mem: &dyn GuestMemory, addr: u64) -> Result<Option<GuestPtr<u8>>, NtStatus> {
+    if addr == 0 {
+        return Ok(None);
+    }
+    mem.read_vec(addr, 1)?;
+    Ok(Some(GuestPtr::new(addr)))
 }
 
 /// Decode a local call. Errors are the status the guest will see, as for
@@ -432,6 +462,21 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory) -> Result<LocalRequest, NtS
         Sysno::NtQueueApcThread => {
             Ok(LocalRequest::QueueApc { thread: Handle(a[0]), routine: a[1], arguments: [a[2], a[3], a[4]] })
         }
+        Sysno::NtSetTimer => {
+            // A negative period is refused before any pointer is probed.
+            let period = u32::try_from(a[5] as u32 as i32).map_err(|_| NtStatus::INVALID_PARAMETER)?;
+            let due = crate::read_timeout(mem, a[1])?.ok_or(NtStatus::ACCESS_VIOLATION)?;
+            Ok(LocalRequest::SetTimer {
+                timer: Handle(a[0]),
+                due,
+                routine: a[2],
+                context: a[3],
+                resume: crate::boolean(a[4]),
+                period,
+                previous: state_out(mem, a[6])?,
+            })
+        }
+        Sysno::NtCancelTimer => Ok(LocalRequest::CancelTimer { timer: Handle(a[0]), current: state_out(mem, a[1])? }),
         Sysno::LdrShutdownThread => Ok(LocalRequest::ShutdownThread),
         Sysno::LdrLockLoaderLock => {
             let flags = a[0] as u32;

@@ -88,6 +88,9 @@ impl NtStatus {
     pub const ALERTED: Self = Self(0x0000_0101);
     pub const TIMEOUT: Self = Self(0x0000_0102);
     pub const NO_YIELD_PERFORMED: Self = Self(0x4000_0024);
+    /// `NtSetTimer` with `ResumeTimer`: the timer is set, the resume is
+    /// not supported (D253).
+    pub const TIMER_RESUME_IGNORED: Self = Self(0x4000_0025);
     pub const INVALID_CID: Self = Self(0xC000_000B);
     pub const MUTANT_NOT_OWNED: Self = Self(0xC000_0046);
     pub const SEMAPHORE_LIMIT_EXCEEDED: Self = Self(0xC000_0047);
@@ -232,6 +235,7 @@ impl NtStatus {
             0x0000_0101 => "STATUS_ALERTED",
             0x0000_0102 => "STATUS_TIMEOUT",
             0x4000_0024 => "STATUS_NO_YIELD_PERFORMED",
+            0x4000_0025 => "STATUS_TIMER_RESUME_IGNORED",
             0xC000_000B => "STATUS_INVALID_CID",
             0xC000_0046 => "STATUS_MUTANT_NOT_OWNED",
             0xC000_0047 => "STATUS_SEMAPHORE_LIMIT_EXCEEDED",

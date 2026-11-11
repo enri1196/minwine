@@ -334,12 +334,14 @@ pub enum NtRequest {
     },
 }
 
-/// The three synchronization object types.
+/// The synchronization object types: an event, a mutant, a semaphore, or a
+/// timer (M9 Task 08, D253), which is an event a scheduler sets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SyncKind {
     Event,
     Mutant,
     Semaphore,
+    Timer,
 }
 
 /// What a new synchronization object starts as.
@@ -357,6 +359,12 @@ pub enum SyncParams {
     Semaphore {
         initial: i32,
         maximum: i32,
+    },
+    /// `TIMER_TYPE`, checked by the decoder: `NotificationTimer` (0, manual
+    /// reset) or `SynchronizationTimer` (1, auto reset). A timer starts
+    /// unsignalled and not set.
+    Timer {
+        notification: bool,
     },
 }
 
@@ -742,10 +750,21 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
             let params = SyncParams::Semaphore { initial: a[3] as i32, maximum: a[4] as i32 };
             decode_create_sync(a, mem, SyncKind::Semaphore, params)
         }
-        Sysno::NtOpenEvent | Sysno::NtOpenMutant | Sysno::NtOpenSemaphore => {
+        Sysno::NtCreateTimer => {
+            // (TimerHandle, DesiredAccess, ObjectAttributes, TimerType): the
+            // type is checked before any pointer (D253).
+            let notification = match a[3] as u32 {
+                nt_types::sync::timer::NOTIFICATION => true,
+                nt_types::sync::timer::SYNCHRONIZATION => false,
+                _ => return Err(NtStatus::INVALID_PARAMETER),
+            };
+            decode_create_sync(a, mem, SyncKind::Timer, SyncParams::Timer { notification })
+        }
+        Sysno::NtOpenEvent | Sysno::NtOpenMutant | Sysno::NtOpenSemaphore | Sysno::NtOpenTimer => {
             let kind = match nr {
                 Sysno::NtOpenEvent => SyncKind::Event,
                 Sysno::NtOpenMutant => SyncKind::Mutant,
+                Sysno::NtOpenTimer => SyncKind::Timer,
                 _ => SyncKind::Semaphore,
             };
             let handle_out = out_ptr(a[0], 8)?;

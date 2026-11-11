@@ -203,6 +203,12 @@ syscalls! {
     // M9 Task 07: the APC dispatch frames on the stack, for an unhandled
     // exception (D252).
     88 MinwineUserApcFrame           Local   1;
+    // M9 Task 08: waitable timers (D253). Set and cancel are `Local`: the
+    // runtime's scheduler must hear of them.
+    89 NtCreateTimer                Broker  4;
+    90 NtOpenTimer                  Broker  3;
+    91 NtSetTimer                   Local   7;
+    92 NtCancelTimer                Local   2;
 }
 
 impl Sysno {
@@ -290,7 +296,20 @@ mod tests {
         assert_eq!(Sysno::from_raw(88), Some(Sysno::MinwineUserApcFrame));
         assert_eq!(Sysno::MinwineUserApcFrame.desc().class, Class::Local);
         assert_eq!(Sysno::MinwineUserApcFrame.desc().argc, 1);
-        assert_eq!(Sysno::from_raw(89), None);
+        // D253: appended after 88.
+        assert_eq!(Sysno::from_raw(89), Some(Sysno::NtCreateTimer));
+        assert_eq!(Sysno::NtCreateTimer.desc().class, Class::Broker);
+        assert_eq!(Sysno::NtCreateTimer.desc().argc, 4);
+        assert_eq!(Sysno::from_raw(90), Some(Sysno::NtOpenTimer));
+        assert_eq!(Sysno::NtOpenTimer.desc().class, Class::Broker);
+        assert_eq!(Sysno::NtOpenTimer.desc().argc, 3);
+        assert_eq!(Sysno::from_raw(91), Some(Sysno::NtSetTimer));
+        assert_eq!(Sysno::NtSetTimer.desc().class, Class::Local);
+        assert_eq!(Sysno::NtSetTimer.desc().argc, 7);
+        assert_eq!(Sysno::from_raw(92), Some(Sysno::NtCancelTimer));
+        assert_eq!(Sysno::NtCancelTimer.desc().class, Class::Local);
+        assert_eq!(Sysno::NtCancelTimer.desc().argc, 2);
+        assert_eq!(Sysno::from_raw(93), None);
     }
 
     #[test]

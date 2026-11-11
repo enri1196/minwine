@@ -625,6 +625,100 @@ mod local_calls {
         assert_eq!(d(Sysno::MinwineUserApcFrame, &[3]), Err(NtStatus::INVALID_PARAMETER));
         assert_eq!(d(Sysno::MinwineUserApcFrame, &[u64::MAX]), Err(NtStatus::INVALID_PARAMETER));
     }
+
+    #[test]
+    fn timer_local_calls_copy_the_due_time_and_check_the_state_pointers() {
+        let m = lmem();
+        let d = |nr, args: &[u64]| local::decode(&RawCall::new(nr, args), &m);
+        // NtSetTimer(Timer, DueTime, Routine, Context, Resume, Period,
+        // PreviousState) (D253): the due time is read, the rest copied.
+        assert_eq!(
+            d(Sysno::NtSetTimer, &[0x40, BASE, 0x1400_1000, 7, 0xFFFF_FF01, 0xFFFF_FFFF_0000_0064, OUT]),
+            Ok(LocalRequest::SetTimer {
+                timer: Handle(0x40),
+                due: 0x1234_0000,
+                routine: 0x1400_1000,
+                context: 7,
+                resume: true,
+                period: 100,
+                previous: Some(GuestPtr::new(OUT)),
+            }),
+            "BOOLEAN and LONG take the low bits"
+        );
+        m.write_u64(BASE + 16, (-10_000i64) as u64).unwrap();
+        assert!(matches!(
+            d(Sysno::NtSetTimer, &[0x40, BASE + 16, 0, 0, 0, 0, 0]),
+            Ok(LocalRequest::SetTimer { due: -10_000, resume: false, period: 0, previous: None, .. })
+        ));
+        // The PreviousState BOOLEAN has no alignment.
+        assert!(matches!(
+            d(Sysno::NtSetTimer, &[0x40, BASE, 0, 0, 0, 0, OUT + 3]),
+            Ok(LocalRequest::SetTimer { previous: Some(_), .. })
+        ));
+        // A negative period, before any pointer is looked at.
+        assert_eq!(d(Sysno::NtSetTimer, &[0x40, 0, 0, 0, 0, 0xFFFF_FFFF, 0]), Err(NtStatus::INVALID_PARAMETER));
+        assert_eq!(d(Sysno::NtSetTimer, &[0x40, BASE, 0, 0, 0, 0x8000_0000, 0]), Err(NtStatus::INVALID_PARAMETER));
+        // DueTime: required, ULONG-aligned, readable.
+        assert_eq!(d(Sysno::NtSetTimer, &[0x40, 0, 0, 0, 0, 0, 0]), Err(NtStatus::ACCESS_VIOLATION));
+        assert_eq!(d(Sysno::NtSetTimer, &[0x40, BASE + 2, 0, 0, 0, 0, 0]), Err(NtStatus::DATATYPE_MISALIGNMENT));
+        assert_eq!(d(Sysno::NtSetTimer, &[0x40, 0xdead_0000, 0, 0, 0, 0, 0]), Err(NtStatus::ACCESS_VIOLATION));
+        assert_eq!(d(Sysno::NtSetTimer, &[0x40, u64::MAX - 3, 0, 0, 0, 0, 0]), Err(NtStatus::ACCESS_VIOLATION));
+        // An unmapped PreviousState.
+        assert_eq!(d(Sysno::NtSetTimer, &[0x40, BASE, 0, 0, 0, 0, 0xdead_0000]), Err(NtStatus::ACCESS_VIOLATION));
+        assert_eq!(d(Sysno::NtSetTimer, &[0x40, BASE, 0, 0, 0, 0, u64::MAX]), Err(NtStatus::ACCESS_VIOLATION));
+        // NtCancelTimer(Timer, CurrentState).
+        assert_eq!(
+            d(Sysno::NtCancelTimer, &[0x40, OUT + 1]),
+            Ok(LocalRequest::CancelTimer { timer: Handle(0x40), current: Some(GuestPtr::new(OUT + 1)) })
+        );
+        assert_eq!(
+            d(Sysno::NtCancelTimer, &[0x40, 0]),
+            Ok(LocalRequest::CancelTimer { timer: Handle(0x40), current: None })
+        );
+        assert_eq!(d(Sysno::NtCancelTimer, &[0x40, 0xdead_0000]), Err(NtStatus::ACCESS_VIOLATION));
+        // Wrong argc.
+        let c = RawCall { nr: Sysno::NtSetTimer as u32, argc: 6, args: [0; 16] };
+        assert_eq!(local::decode(&c, &m), Err(NtStatus::INVALID_PARAMETER));
+    }
+}
+
+#[test]
+fn timer_create_and_open_decode() {
+    let m = mem();
+    put_oa(&m, 0, "\\BaseNamedObjects\\t");
+    // NtCreateTimer(TimerHandle, DesiredAccess, ObjectAttributes, TimerType) (D253).
+    let c = |out, oa, ty| RawCall::new(Sysno::NtCreateTimer, &[out, 0x1F_0003, oa, ty]);
+    assert!(matches!(
+        d(c(OUT, 0, 0), &m),
+        Ok(NtRequest::CreateSync {
+            kind: SyncKind::Timer,
+            access: 0x1F_0003,
+            object: None,
+            params: SyncParams::Timer { notification: true },
+            ..
+        })
+    ));
+    assert!(
+        matches!(
+            d(c(OUT, OA, 0xFFFF_FFFF_0000_0001), &m),
+            Ok(NtRequest::CreateSync { object: Some(_), params: SyncParams::Timer { notification: false }, .. })
+        ),
+        "TIMER_TYPE is a 32-bit enum"
+    );
+    // A bad type is refused before the handle pointer is probed.
+    assert_eq!(d(c(OUT, 0, 2), &m), Err(NtStatus::INVALID_PARAMETER));
+    assert_eq!(d(c(0, 0, 7), &m), Err(NtStatus::INVALID_PARAMETER));
+    // Null, misaligned or unmapped handle pointer, unreadable attributes.
+    assert_eq!(d(c(0, 0, 0), &m), Err(NtStatus::ACCESS_VIOLATION));
+    assert_eq!(d(c(OUT + 4, 0, 0), &m), Err(NtStatus::DATATYPE_MISALIGNMENT));
+    assert_eq!(d(c(OUT, 0xdead_0000, 0), &m), Err(NtStatus::ACCESS_VIOLATION));
+    // NtOpenTimer(TimerHandle, DesiredAccess, ObjectAttributes).
+    let o = |out, oa| RawCall::new(Sysno::NtOpenTimer, &[out, 2, oa]);
+    assert!(matches!(d(o(OUT, OA), &m), Ok(NtRequest::OpenSync { kind: SyncKind::Timer, access: 2, .. })));
+    assert_eq!(d(o(0, OA), &m), Err(NtStatus::ACCESS_VIOLATION));
+    assert_eq!(d(o(OUT, 0), &m), Err(NtStatus::INVALID_PARAMETER), "as NtOpenEvent");
+    // Set and cancel are Local calls: never decoded as broker calls.
+    assert_eq!(d(RawCall::new(Sysno::NtCancelTimer, &[0x40, 0]), &m), Err(NtStatus::NOT_IMPLEMENTED));
 }
 
 #[test]

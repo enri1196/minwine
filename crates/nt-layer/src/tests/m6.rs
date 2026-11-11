@@ -1335,3 +1335,5 @@ fn an_exited_thread_keeps_no_alert() {
     assert_eq!(r, NtReply::Status(NtStatus::SUCCESS));
     assert!(!t.b.engine().take_alert(tid3));
 }
+
+mod timers;

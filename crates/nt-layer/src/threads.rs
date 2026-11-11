@@ -85,8 +85,10 @@ struct ThreadState {
     start_address: u64,
     /// The handle host thread registration returned, until the thread starts.
     create_handle: Option<Handle>,
-    /// User APCs not delivered yet, oldest first (D245).
-    apcs: VecDeque<UserApc>,
+    /// User APCs not delivered yet, oldest first (D245), each with its
+    /// source: 0, or the set generation of the timer that queued it
+    /// (D253), so a cancel or a new set can take it back.
+    apcs: VecDeque<(UserApc, u64)>,
     /// Alerted by `NtAlertThread` and not yet taken (D246).
     alerted: bool,
 }
@@ -276,12 +278,12 @@ pub(crate) fn start(b: &mut NtLayer, ctx: &CallCtx, teb: u64) -> Result<StartOp,
 /// Queue `apc` on `t` and wake its alertable wait, or leave the alert
 /// pending for its next one. A thread that has exited (or is exiting) takes
 /// none: `STATUS_UNSUCCESSFUL`, as Windows' `QueueUserAPC` documents.
-fn push_apc(e: &Engine, t: &ThreadObject, apc: UserApc) -> Result<(), NtStatus> {
+fn push_apc(e: &Engine, t: &ThreadObject, apc: UserApc, source: u64) -> Result<(), NtStatus> {
     let mut st = t.state();
     if st.exit_code.is_some() {
         return Err(NtStatus::UNSUCCESSFUL);
     }
-    st.apcs.push_back(apc);
+    st.apcs.push_back((apc, source));
     // Under the state lock, so the engine's mark, the alert and the queue
     // agree: the thread's next alertable wait delivers before it takes any
     // object (D247).
@@ -292,13 +294,44 @@ fn push_apc(e: &Engine, t: &ThreadObject, apc: UserApc) -> Result<(), NtStatus> 
 /// `NtQueueApcThread`: the thread needs `THREAD_SET_CONTEXT`.
 pub(crate) fn queue_apc(b: &mut NtLayer, ctx: &CallCtx, h: Handle, apc: UserApc) -> Result<(), NtStatus> {
     let t = thread_of(b, ctx, h, th::SET_CONTEXT)?;
-    push_apc(&b.engine, &t, apc)
+    push_apc(&b.engine, &t, apc, 0)
 }
 
 /// Queue on thread `tid` by id (the typed producer API, D245).
 pub(crate) fn queue_apc_to(b: &mut NtLayer, tid: u32, apc: UserApc) -> Result<(), NtStatus> {
     let t = b.threads.all.get(&tid).and_then(Weak::upgrade).ok_or(NtStatus::INVALID_CID)?;
-    push_apc(&b.engine, &t, apc)
+    push_apc(&b.engine, &t, apc, 0)
+}
+
+/// A timer's APC for thread `tid` (D253), tagged with the timer's set
+/// generation `source` (never 0). A timer has at most one APC queued, as on
+/// Windows, where it owns one APC object: `Ok(false)` if one of `source` is
+/// still queued, and nothing is added. `Err` if the thread is gone or ended.
+pub(crate) fn queue_timer_apc(b: &mut NtLayer, tid: u32, apc: UserApc, source: u64) -> Result<bool, NtStatus> {
+    let t = b.threads.all.get(&tid).and_then(Weak::upgrade).ok_or(NtStatus::INVALID_CID)?;
+    if t.state().apcs.iter().any(|&(_, s)| s == source) {
+        return Ok(false);
+    }
+    push_apc(&b.engine, &t, apc, source).map(|()| true)
+}
+
+/// Take back the APCs a timer queued for thread `tid` under set generation
+/// `source` (D253): a cancel or a new set cancels the completion routine that
+/// has not run yet. The marks are kept as [`next_apc`] keeps them. The
+/// number taken back.
+pub(crate) fn remove_timer_apcs(b: &mut NtLayer, tid: u32, source: u64) -> usize {
+    let Some(t) = b.threads.all.get(&tid).and_then(Weak::upgrade) else { return 0 };
+    let mut st = t.state();
+    let before = st.apcs.len();
+    st.apcs.retain(|&(_, s)| s != source);
+    let removed = before - st.apcs.len();
+    if removed > 0 && st.apcs.is_empty() {
+        b.engine.set_user_apcs(t.tid, false);
+        if !st.alerted {
+            b.engine.take_alert(t.tid);
+        }
+    }
+    removed
 }
 
 /// The calling thread's oldest APC. The alert stays pending while more
@@ -308,7 +341,7 @@ pub(crate) fn queue_apc_to(b: &mut NtLayer, tid: u32, apc: UserApc) -> Result<()
 pub(crate) fn next_apc(b: &mut NtLayer, ctx: &CallCtx) -> Option<UserApc> {
     let t = b.threads.current(ctx).ok()?;
     let mut st = t.state();
-    let apc = st.apcs.pop_front();
+    let apc = st.apcs.pop_front().map(|(apc, _)| apc);
     if st.apcs.is_empty() {
         b.engine.set_user_apcs(t.tid, false);
     }
