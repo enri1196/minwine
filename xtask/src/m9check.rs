@@ -1177,6 +1177,8 @@ mod tests {
             timeout: conformance::CASE_TIMEOUT,
             host,
             expect_exit: None,
+            host_env: Vec::new(),
+            stderr_has: Vec::new(),
         }
     }
 

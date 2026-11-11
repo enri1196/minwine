@@ -1,0 +1,119 @@
+name: m9-overlapped-windows
+
+# M9 Task 11 native-Windows observation of the self-checking m9_uring.exe and
+# m9_overlapped_native.exe fixtures (D258, D260, D261, D262). Manual only:
+# evidence collection, never run on push or pull request.
+#
+# Job `build` (Linux, pinned llvm-mingw) builds both programs the same way
+# `cargo xtask guest-progs` does, then retains them with their SHA256 and the
+# commit they were built from. Job `run` (windows-2025) checks those hashes,
+# runs docs/m9-evidence/task11-windows/run.ps1 and retains its outputs.
+#
+# The job makes no verdict. Each fixture prints its own pass or fail line and
+# its "observe" lines; the evidence is read, committed under
+# docs/m9-evidence/task11-windows/ and only then named by `windows-evidence`
+# in the two cases' case.txt.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # Pinned toolchain for guest DLLs and test programs (same pin as ci.yml, D15).
+  LLVM_MINGW_VERSION: "20261006"
+
+jobs:
+  build:
+    name: build the Task 11 fixtures with the pinned llvm-mingw
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the pinned Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+
+      - name: Install llvm-mingw
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$LLVM_MINGW_VERSION" -R mstorsjo/llvm-mingw \
+            -p "llvm-mingw-${LLVM_MINGW_VERSION}-ucrt-ubuntu-*-x86_64.tar.xz" -D "$RUNNER_TEMP"
+          tar -xJf "$RUNNER_TEMP"/llvm-mingw-*.tar.xz -C "$RUNNER_TEMP"
+          echo "$(ls -d "$RUNNER_TEMP"/llvm-mingw-*-x86_64)/bin" >> "$GITHUB_PATH"
+
+      - run: x86_64-w64-mingw32-clang --version
+
+      - name: Build the guest DLLs and test programs
+        run: |
+          cargo xtask guest-dlls --release
+          cargo xtask guest-progs
+
+      - name: Record the binary, its hash and the commit it was built from
+        run: |
+          mkdir -p build-output
+          cp target/guest-progs/m9_uring.exe target/guest-progs/m9_overlapped_native.exe build-output/
+          (cd build-output && sha256sum m9_uring.exe m9_overlapped_native.exe > SHA256SUMS)
+          echo "$GITHUB_SHA" > build-output/source-revision.txt
+          for f in m9_uring m9_overlapped_native; do
+            x86_64-w64-mingw32-objdump -p build-output/$f.exe > build-output/imports-$f.txt
+          done
+          cat build-output/SHA256SUMS build-output/source-revision.txt
+          grep "DLL Name" build-output/imports-*.txt
+
+      - name: Retain the built binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: m9-overlapped-exe-${{ github.run_id }}
+          path: build-output/
+          if-no-files-found: error
+
+  run:
+    name: run the Task 11 fixtures on Windows Server 2025
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download the built binary
+        uses: actions/download-artifact@v4
+        with:
+          name: m9-overlapped-exe-${{ github.run_id }}
+          path: binary
+
+      - name: Check the binary is the one that was built
+        shell: pwsh
+        run: |
+          foreach ($line in Get-Content binary/SHA256SUMS) {
+            $expected, $name = $line -split '\s+', 2
+            $name = $name.TrimStart('*')
+            $actual = (Get-FileHash -Algorithm SHA256 "binary/$name").Hash.ToLower()
+            "$name expected $expected actual $actual"
+            if ($actual -ne $expected.ToLower()) { throw "$name hash differs from the build job" }
+          }
+
+      - name: Run the fixtures and record the outputs
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          & docs/m9-evidence/task11-windows/run.ps1 -BinDir binary -Out evidence
+
+      - name: Hash the outputs
+        if: always()
+        shell: pwsh
+        run: |
+          Get-ChildItem -Path evidence -File | Where-Object { $_.Name -ne 'SHA256SUMS' } | ForEach-Object {
+            "$((Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower())  $($_.Name)"
+          } | Out-File -Encoding ascii evidence/SHA256SUMS
+          Get-Content evidence/SHA256SUMS
+
+      - name: Retain the evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m9-overlapped-windows-${{ github.run_id }}
+          path: evidence/
+          if-no-files-found: warn

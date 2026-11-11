@@ -32,6 +32,12 @@
 //!                                                              (optional, `oracle = no` only: the Windows exit
 //!                                                               code the self-checking program must end with,
 //!                                                               decimal or 0x hex; default 0)
+//!                                        host-env = NAME=VALUE (optional, repeatable: set in minwine's host
+//!                                                               environment for this case; not with
+//!                                                               `native-windows`, D262)
+//!                                        stderr-has = TEXT     (optional, repeatable: a line of minwine's raw
+//!                                                               stderr must start with TEXT; not with
+//!                                                               `native-windows`, D262)
 //! tests/conformance/<case>/expected/     stdout, stderr, exit, wine-version, work/** (written by this command)
 //! ```
 //!
@@ -109,6 +115,10 @@ pub struct Case {
     /// The Windows exit code a self-checking case must end with
     /// (`expect-exit`); `None` is 0.
     pub expect_exit: Option<u32>,
+    /// Variables set in minwine's host environment (`host-env`, D262).
+    pub host_env: Vec<(String, String)>,
+    /// Starts of lines minwine's raw stderr must hold (`stderr-has`, D262).
+    pub stderr_has: Vec<String>,
 }
 
 impl Case {
@@ -223,6 +233,7 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
         let mut compare: Vec<String> = OUTPUTS.iter().map(|s| s.to_string()).collect();
         let mut host = HostMeta::default();
         let mut expect_exit = None;
+        let (mut host_env, mut stderr_has) = (Vec::new(), Vec::new());
         for (n, l) in data_lines(&text) {
             let at = |msg: String| format!("{name}/case.txt:{n}: {msg}");
             let (k, v) = l.split_once('=').ok_or_else(|| at("expected key = value".into()))?;
@@ -271,6 +282,21 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
                     host.windows_evidence = Some(rel.to_string());
                 }
                 "expect-exit" => expect_exit = Some(parse_exit_code(v).map_err(at)?),
+                "host-env" => {
+                    let (name, value) =
+                        v.trim().split_once('=').ok_or_else(|| at("host-env takes NAME=VALUE".into()))?;
+                    if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+                        return Err(at(format!("host-env: bad variable name {name:?}")));
+                    }
+                    host_env.push((name.to_string(), value.to_string()));
+                }
+                "stderr-has" => {
+                    let text = v.trim();
+                    if text.is_empty() {
+                        return Err(at("stderr-has takes the start of a line".into()));
+                    }
+                    stderr_has.push(text.to_string());
+                }
                 other => return Err(at(format!("unknown key {other:?}"))),
             }
         }
@@ -282,6 +308,9 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
         }
         if expect_exit.is_some() && use_oracle {
             return Err(format!("{name}/case.txt: expect-exit needs oracle = no (a golden case has its exit golden)"));
+        }
+        if (!host_env.is_empty() || !stderr_has.is_empty()) && host.profiles.contains(&Profile::NativeWindows) {
+            return Err(format!("{name}/case.txt: host-env and stderr-has have no meaning under native-windows"));
         }
         if legacy_args.is_some() && !arg_lines.is_empty() {
             return Err(format!("{name}/case.txt: args and arg cannot both be given"));
@@ -304,6 +333,8 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
             timeout,
             host,
             expect_exit,
+            host_env,
+            stderr_has,
         });
     }
     check_names(&cases, only)?;
@@ -569,6 +600,25 @@ mod tests {
         assert_eq!(cases[0].inputs, vec![("stdin.txt".to_string(), "sub/in.txt".to_string())]);
         assert_eq!(cases[0].timeout, Duration::from_secs(120));
         assert!(cases[0].stdin.is_some());
+    }
+
+    #[test]
+    fn host_environment_and_stderr_keys_are_parsed_and_checked() {
+        let base = "exe = a.exe\nsince = M9\noracle = no\n";
+        let c = load(
+            "he-ok",
+            &format!("{base}host-env = MINWINE_X=off\nhost-env = B_2=a=b\nstderr-has = minwine[guest]: io\n"),
+        )
+        .unwrap();
+        assert_eq!(c[0].host_env, vec![("MINWINE_X".into(), "off".into()), ("B_2".into(), "a=b".into())]);
+        assert_eq!(c[0].stderr_has, vec!["minwine[guest]: io".to_string()]);
+        assert!(load("he-name", &format!("{base}host-env = A-B=1\n")).is_err(), "bad name");
+        assert!(load("he-novalue", &format!("{base}host-env = AB\n")).is_err(), "no =");
+        assert!(load("he-empty", &format!("{base}stderr-has =\n")).is_err(), "empty text");
+        assert!(
+            load("he-native", &format!("{base}profiles = no-display native-windows\nhost-env = A=1\n")).is_err(),
+            "no meaning on Windows"
+        );
     }
 
     #[test]

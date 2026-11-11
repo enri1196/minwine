@@ -131,6 +131,8 @@ pub(crate) struct Run {
     pub(crate) stdout: Vec<u8>,
     /// With minwine's own lines dropped.
     pub(crate) stderr: Vec<u8>,
+    /// As minwine wrote it, for `stderr-has` (D262).
+    pub(crate) raw_stderr: Vec<u8>,
     pub(crate) work: BTreeMap<PathBuf, Vec<u8>>,
     /// Processes still in the work directory or minwine's process group
     /// after minwine exited. They have been killed.
@@ -246,6 +248,8 @@ pub(crate) fn execute(root: &Path, minwine: &Path, case: &Case, exec: &Exec) -> 
         command.env_remove(k);
     }
     command.envs(exec.env_set.iter().map(|(k, v)| (k, v)));
+    // The case's own host variables (D262) come last.
+    command.envs(case.host_env.iter().map(|(k, v)| (k, v)));
     let mut child = command
         .arg("--work-dir")
         .arg(&work)
@@ -267,11 +271,13 @@ pub(crate) fn execute(root: &Path, minwine: &Path, case: &Case, exec: &Exec) -> 
     // Exactly the processes found, so the next run starts clean.
     kill_exact(&left);
     let read = |p: &Path| std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()));
+    let raw_stderr = read(&err_path)?;
     Ok(Run {
         exit: ended.to_string(),
         timed_out: matches!(ended, Ended::TimedOut(_)),
         stdout: read(&out_path)?,
-        stderr: guest_stderr(&read(&err_path)?),
+        stderr: guest_stderr(&raw_stderr),
+        raw_stderr,
         work: tree(&work)?,
         left,
         exe,
@@ -282,6 +288,16 @@ pub(crate) fn execute(root: &Path, minwine: &Path, case: &Case, exec: &Exec) -> 
 pub(crate) fn check(case: &Case, out: &Run) -> Result<Vec<String>> {
     if !out.left.is_empty() {
         return Ok(vec![format!("processes left behind: {:?}", out.left)]);
+    }
+    // Lines minwine itself must have written (D262).
+    let missing: Vec<String> = case
+        .stderr_has
+        .iter()
+        .filter(|want| !out.raw_stderr.split(|&b| b == b'\n').any(|l| l.starts_with(want.as_bytes())))
+        .map(|want| format!("stderr has no line starting with {want:?}"))
+        .collect();
+    if !missing.is_empty() {
+        return Ok(missing);
     }
     if !case.oracle {
         // Self-checking (D49): it reports its own failures and exits 0 when
@@ -483,6 +499,8 @@ mod tests {
             timeout: CASE_TIMEOUT,
             host: crate::oracle::HostMeta::default(),
             expect_exit: None,
+            host_env: Vec::new(),
+            stderr_has: Vec::new(),
         }
     }
 
@@ -492,6 +510,7 @@ mod tests {
             timed_out: false,
             stdout: stdout.to_vec(),
             stderr: Vec::new(),
+            raw_stderr: Vec::new(),
             work: work.iter().map(|(k, v)| (PathBuf::from(k), v.as_bytes().to_vec())).collect(),
             left: Vec::new(),
             exe: PathBuf::new(),
@@ -507,6 +526,19 @@ mod tests {
         for (k, v) in work {
             std::fs::write(e.join("work").join(k), v).unwrap();
         }
+    }
+
+    #[test]
+    fn stderr_has_looks_at_the_raw_lines() {
+        let mut c = case("sh", PathBuf::new(), Source::GuestProgs, "s.exe", 9, false);
+        c.stderr_has = vec!["minwine[guest]: io_uring is disabled".into()];
+        let mut r = run_of("0", b"", &[]);
+        r.raw_stderr = b"guest\nminwine[guest]: io_uring is disabled (MINWINE_IO_URING=off): ...\n".to_vec();
+        assert!(check(&c, &r).unwrap().is_empty());
+        r.raw_stderr = b"guest\n  minwine[guest]: io_uring is disabled\n".to_vec();
+        assert_eq!(check(&c, &r).unwrap().len(), 1, "a line must start with it");
+        r.raw_stderr = Vec::new();
+        assert_eq!(check(&c, &r).unwrap().len(), 1);
     }
 
     #[test]

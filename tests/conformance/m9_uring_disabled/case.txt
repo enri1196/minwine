@@ -1,0 +1,14 @@
+# M9 Task 11 (D257, D259, D262): the disabled-ring diagnostic end to end.
+# With MINWINE_IO_URING=off an overlapped read or write and ReadFileEx fail
+# with ERROR_NOT_SUPPORTED before anything happens, zero length and
+# synchronous handles still work (tests/guest-progs/m9_uring.c --disabled),
+# and minwine logs the reason once on its own stderr. minwine only.
+exe = m9_uring.exe
+args = --disabled
+since = M9
+oracle = no
+timeout-seconds = 60
+host-env = MINWINE_IO_URING=off
+stderr-has = minwine[guest]: io_uring is disabled (MINWINE_IO_URING=off)
+profiles = no-display
+release-profiles = no-display

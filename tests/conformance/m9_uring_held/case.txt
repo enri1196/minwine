@@ -1,0 +1,18 @@
+# M9 Task 11 (D255, D258, D260 to D263): with the reactor's diagnostic hold
+# (MINWINE_IO_URING_HOLD_MS, D262) every asynchronous request of nonzero
+# length stays pending, so the pending-only rules are checked without timing
+# luck: ERROR_IO_PENDING and STATUS_PENDING, ERROR_IO_INCOMPLETE,
+# WAIT_TIMEOUT, WAIT_IO_COMPLETION, unsignalled event and file handle, no
+# write to ReadFile's or WriteFile's frame after it returned, CancelIoEx and
+# CancelIo scopes, the last close, a freed buffer or OVERLAPPED, a request
+# that outlives its thread, a reused OVERLAPPED, 512 requests half cancelled
+# (tests/guest-progs/m9_uring.c --held). minwine's rules, not Windows
+# observations: minwine only.
+exe = m9_uring.exe
+args = --held
+since = M9
+oracle = no
+timeout-seconds = 180
+host-env = MINWINE_IO_URING_HOLD_MS=200
+profiles = no-display
+release-profiles = no-display

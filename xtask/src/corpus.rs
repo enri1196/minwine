@@ -270,6 +270,8 @@ mod tests {
             timeout: crate::conformance::CASE_TIMEOUT,
             host: crate::oracle::HostMeta::default(),
             expect_exit: None,
+            host_env: Vec::new(),
+            stderr_has: Vec::new(),
         }
     }
 

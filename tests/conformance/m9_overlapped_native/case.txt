@@ -1,0 +1,15 @@
+# M9 Task 11 (D258, D260, D261, D262): a native-Windows-only fixture over an
+# overlapped named pipe (minwine has no CreateNamedPipeW before Task 15). It
+# asserts documented CancelIo, CancelIoEx and GetOverlappedResultEx behaviour
+# and records, as "observe" lines, what the documentation leaves open: D258's
+# thread-exit rule, whether CancelIo has completed a request when it
+# returns, the file object's event, zero-length and end-of-file reads, a
+# NULL OVERLAPPED, a synchronous handle's Offset and a close with a pending
+# read (tests/guest-progs/m9_overlapped_native.c). No native run is
+# recorded yet: windows-evidence is added only with one (D244).
+exe = m9_overlapped_native.exe
+since = M9
+oracle = no
+timeout-seconds = 120
+profiles = native-windows
+release-profiles = native-windows

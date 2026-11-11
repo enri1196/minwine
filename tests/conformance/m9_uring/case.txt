@@ -1,0 +1,17 @@
+# M9 Task 11 (D260 to D263): overlapped file I/O through kernel32: reads,
+# partial reads, the end of the file, zero length, writes at explicit
+# offsets, the event (also with its low bit set) and the file handle as the
+# completion signal, a reused OVERLAPPED, GetOverlappedResult(Ex),
+# ReadFileEx/WriteFileEx routines at an alertable wait, CancelIoEx losing or
+# winning, a synchronous handle's OVERLAPPED, and 10,000 writes then 10,000
+# reads with 64 in flight; every byte checked through a second handle and a
+# mapping view (tests/guest-progs/m9_uring.c). Self-checking against the
+# documented contract, accepting an immediate or a pending completion
+# wherever Windows allows both: no goldens. Run explicitly while M9 is in
+# progress. No native Windows run is recorded yet (D244); none is claimed.
+exe = m9_uring.exe
+since = M9
+oracle = no
+timeout-seconds = 180
+profiles = no-display native-windows
+release-profiles = no-display native-windows
