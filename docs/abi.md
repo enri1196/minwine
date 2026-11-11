@@ -1173,3 +1173,26 @@ ApcRoutine, ApcContext, IoStatusBlock, Buffer, Length, ByteOffset, Key)` and
   `FILE_SYNCHRONOUS_IO_*` option is `STATUS_NOT_SUPPORTED`), so neither call
   returns `STATUS_PENDING`. After the process's exit is recorded, a late
   completion writes nothing and signals nothing.
+
+## M9 io_uring reactor and NtCancelIoFileEx (D257, D258)
+
+No number, argument count or layout changes; no private call. The ring, its
+SQEs and CQEs never reach the guest.
+
+- A read or write of an asynchronous file object (no `FILE_SYNCHRONOUS_IO_*`
+  option; `NtCreateFile` opens one from Task 11) with an explicit offset, no
+  append and no byte-range lock in the process returns `STATUS_PENDING`
+  once its event is reset; the IOSB is not written then. The process's
+  io_uring reactor runs it and publishes the outcome in D255's order (data,
+  IOSB, event, APC). Other asynchronous requests complete before the call
+  returns, as before. With the ring disabled (`MINWINE_IO_URING=off`) or
+  unavailable such a request is `STATUS_NOT_SUPPORTED` before anything
+  happens (logged once); after the ring failed or stopped,
+  `STATUS_IO_DEVICE_ERROR`; past the command queue, `STATUS_INSUFFICIENT_RESOURCES`.
+- `NtCancelIoFileEx(FileHandle, IoRequestToCancel, IoStatusBlock)`: the
+  pending requests on the handle's file object, from any thread of the
+  process, or only the one whose IOSB address is `IoRequestToCancel`, are
+  asked to cancel; `STATUS_SUCCESS` with the IOSB set to (0, 0) if one was
+  reached, else `STATUS_NOT_FOUND`. A cancelled request completes with
+  `STATUS_CANCELLED` (and the bytes already moved), or normally if its
+  operation won.

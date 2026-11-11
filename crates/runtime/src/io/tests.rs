@@ -381,6 +381,9 @@ fn cancel_and_completion_race_and_exactly_one_outcome_is_published() {
         }
     }
     assert!(won > 0 && lost > 0, "both outcomes were reached: won {won}, lost {lost}");
+    let stale = p.reactor().stats().stale.load(Ordering::Relaxed);
+    assert_eq!(stale, 0, "every completion reached the request it was for");
+    println!("race: won {won} lost {lost}");
 }
 
 #[test]
