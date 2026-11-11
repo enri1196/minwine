@@ -1,0 +1,671 @@
+//! Pending I/O requests (M9 Task 09, D255): ownership, the request state
+//! machine and terminal publication, with no I/O backend.
+//!
+//! A read or write becomes a [`Request`] in the process's [`Requests`]
+//! registry under the NT-layer lock:
+//!
+//! ```text
+//! Prepared --submit--> Submitted --complete--> Terminal --publish--> Published --retire--> Retired
+//!     \                    |  (cancel requested: a competing request,
+//!      `--cancel--> Terminal   never a retirement; the executor decides)
+//! ```
+//!
+//! - **Ownership.** The request owns the resolved file object (never the
+//!   numeric handle, D95), the event object, the APC descriptor, the guest
+//!   addresses of the `IO_STATUS_BLOCK` and the buffer, and its host staging
+//!   memory (a write's data, copied in at decode; a read's destination). An
+//!   executor owns the staging only while the request is `Submitted`, and
+//!   hands it back with the one terminal completion of the original
+//!   operation. A cancel completion carries no staging and never ends a
+//!   request, so it cannot free memory the operation still uses.
+//! - **Identity.** A [`RequestId`] is a slot and a generation; a retired slot
+//!   takes a new generation, so an old id (a late or repeated completion) is
+//!   refused as stale instead of reaching a newer request.
+//! - **Publication** ([`Requests::publish`]), under the NT-layer lock, in
+//!   this order: a read's data, then the `IO_STATUS_BLOCK`, then the event,
+//!   then the APC (or, from Task 12, the completion-port packet). Exactly one
+//!   publication per request. After the process's shutdown commits, or for a
+//!   thread the process no longer serves, nothing is written to the guest
+//!   and nothing is signalled or queued.
+//!
+//! The registry never touches guest memory or the sync engine itself: the
+//! caller passes a [`CopyOut`] (the gateway's guarded copies) and a
+//! [`Notify`] (the NT layer's engine and threads), so tests drive every
+//! transition with an injected executor.
+
+use nt_types::NtStatus;
+
+use crate::sync::SyncObject;
+use crate::threads::UserApc;
+use crate::{Access, CallCtx, Object};
+
+/// A request's identity: its slot and the slot's generation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct RequestId {
+    index: u32,
+    generation: u32,
+}
+
+/// Where a request is in its life (D255).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum State {
+    /// Validated and owned; nothing has happened to the guest yet.
+    Prepared,
+    /// Handed to an executor, which owns its staging.
+    Submitted,
+    /// The executor reported the one terminal outcome of the operation.
+    Terminal,
+    /// The outcome was published (or its publication suppressed).
+    Published,
+    /// Its slot is free; its id is stale.
+    Retired,
+}
+
+/// The file object's I/O mode: whether the I/O manager keeps a file
+/// position and the call waits for the operation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    /// `FILE_SYNCHRONOUS_IO_ALERT` or `_NONALERT`: the call returns the
+    /// final status, never `STATUS_PENDING`.
+    Synchronous,
+    /// Neither: the call may return `STATUS_PENDING`. No such file object
+    /// can be opened before Task 11 (`NtCreateFile` refuses it).
+    Asynchronous,
+}
+
+/// The operation and its owned data.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Operation {
+    /// `length` is already bounded by `Limits::max_io_len`.
+    Read { offset: Option<i64>, length: usize },
+    /// `data` is the host staging copy of the guest buffer.
+    Write { offset: Option<i64>, data: Vec<u8> },
+}
+
+impl Operation {
+    /// The staging bytes it needs.
+    fn staging(&self) -> usize {
+        match self {
+            Operation::Read { length, .. } => *length,
+            Operation::Write { data, .. } => data.len(),
+        }
+    }
+}
+
+/// `ApcRoutine(ApcContext, IoStatusBlock, 0)`, queued on the initiating
+/// thread at publication.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ApcDescriptor {
+    pub routine: u64,
+    pub context: u64,
+}
+
+/// A completion port and its key (Task 12). No request has one before
+/// Task 12 associates ports with files.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PortAssociation {
+    pub key: u64,
+    pub context: u64,
+}
+
+/// What [`Requests::prepare`] takes.
+#[derive(Debug)]
+pub struct Prepare {
+    pub initiator: CallCtx,
+    pub file: Object,
+    pub access: Access,
+    pub mode: Mode,
+    pub operation: Operation,
+    /// Guest address of the `IO_STATUS_BLOCK` (checked non-NULL and aligned
+    /// at decode).
+    pub io_status: u64,
+    /// Guest address a read's data goes to (0 for a write).
+    pub buffer: u64,
+    pub event: Option<SyncObject>,
+    pub apc: Option<ApcDescriptor>,
+    pub port: Option<PortAssociation>,
+    /// Can the executor be asked to cancel it? The blocking executor (the
+    /// calling thread's host read or write, D95) cannot.
+    pub cancellable: bool,
+}
+
+/// What an executor runs: the operation and its staging, owned until the
+/// terminal [`Completion`] hands the staging back.
+#[derive(Debug)]
+pub struct Job {
+    pub id: RequestId,
+    pub operation: Operation,
+}
+
+/// The one terminal completion of an original operation.
+#[derive(Debug)]
+pub struct Completion {
+    pub id: RequestId,
+    /// `Ok((status, information))`: the operation ran and its
+    /// `IO_STATUS_BLOCK` is written (`STATUS_END_OF_FILE` too, D45).
+    /// `Err(status)`: it failed without a transfer; an immediate request
+    /// writes no `IO_STATUS_BLOCK`.
+    pub result: Result<(NtStatus, u64), NtStatus>,
+    /// The staging handed back: a read's data (its first `information`
+    /// bytes are copied out), a write's data.
+    pub staging: Vec<u8>,
+}
+
+/// The identity of a cancel operation, separate from its request's
+/// completion: its own completion ([`Requests::cancel_done`]) never ends
+/// the request.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CancelTicket {
+    request: RequestId,
+    serial: u32,
+}
+
+/// What a cancel request did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CancelOutcome {
+    /// Never submitted: it is terminal now, `STATUS_CANCELLED`.
+    Cancelled,
+    /// Submitted: ask the executor; the operation may still win.
+    Requested(CancelTicket),
+    /// A cancel is already outstanding.
+    AlreadyRequested,
+    /// Its executor cannot cancel (the blocking executor): the operation
+    /// ends normally.
+    NotCancellable,
+    /// It is already terminal.
+    TooLate,
+}
+
+/// Refused transitions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IoError {
+    /// The id names no live request (retired, or never issued).
+    Stale,
+    /// The request is not in the state this transition starts from.
+    WrongState(State),
+}
+
+/// A failed guest copy (the gateway's guarded copy faulted).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CopyFault;
+
+/// Guest copy-out at publication. The NT layer never touches guest memory;
+/// the gateway implements this with its guarded copies.
+pub trait CopyOut {
+    fn write(&mut self, addr: u64, data: &[u8]) -> Result<(), CopyFault>;
+}
+
+/// A [`CopyOut`] that records the copies in order and never faults, for
+/// callers that write guest memory afterwards (`NtLayer::handle`).
+#[derive(Debug, Default)]
+pub struct Recorder {
+    pub outputs: Vec<nt_abi::Output>,
+}
+
+impl CopyOut for Recorder {
+    fn write(&mut self, addr: u64, data: &[u8]) -> Result<(), CopyFault> {
+        self.outputs.push(nt_abi::Output::new(addr, data.to_vec()));
+        Ok(())
+    }
+}
+
+/// The notifications a request makes. The NT layer implements them with
+/// its sync engine and thread APC queues.
+pub trait Notify {
+    /// At submission: the event is reset before the operation begins.
+    fn reset_event(&mut self, event: &SyncObject);
+    /// At publication, after the guest copies.
+    fn set_event(&mut self, event: &SyncObject);
+    /// At publication, after the event: queue on thread `tid`.
+    fn queue_apc(&mut self, tid: u32, apc: UserApc) -> Result<(), NtStatus>;
+    /// At publication, after the event, for a request with a port (Task 12).
+    fn post_port(&mut self, port: &PortAssociation, status: NtStatus, information: u64) -> Result<(), NtStatus>;
+}
+
+/// What the guest copies did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CopyOutcome {
+    /// Data (if any) and `IO_STATUS_BLOCK` written.
+    Written,
+    /// Nothing to write: an immediate failure, or a suppressed publication.
+    NotWritten,
+    /// The copy to `addr` faulted; nothing after it in the order was copied
+    /// (for a pended request the `IO_STATUS_BLOCK` is still tried).
+    Faulted { addr: u64 },
+}
+
+/// The record of a publication.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Report {
+    /// What an immediate caller returns: the terminal status, or
+    /// `STATUS_ACCESS_VIOLATION` after a copy fault.
+    pub status: NtStatus,
+    pub copy: CopyOutcome,
+    /// The process stopped serving the initiator, or its shutdown
+    /// committed: no guest write and no notification.
+    pub suppressed: bool,
+    /// Event set, APC queued (its result), port posted (its result).
+    pub event: bool,
+    pub apc: Option<Result<(), NtStatus>>,
+    pub port: Option<Result<(), NtStatus>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Cancel {
+    None,
+    /// Asked of the executor; its completion has not come back.
+    Outstanding(u32),
+    /// Its completion came back (`true`: the executor found the operation).
+    Done(bool),
+}
+
+/// One request.
+#[derive(Debug)]
+pub struct Request {
+    state: State,
+    initiator: CallCtx,
+    file: Object,
+    access: Access,
+    mode: Mode,
+    /// `None` while the executor holds it.
+    operation: Option<Operation>,
+    is_read: bool,
+    io_status: u64,
+    buffer: u64,
+    event: Option<SyncObject>,
+    apc: Option<ApcDescriptor>,
+    port: Option<PortAssociation>,
+    cancellable: bool,
+    cancel: Cancel,
+    /// The call returned `STATUS_PENDING`: the caller learns the outcome
+    /// only through the publication.
+    pended: bool,
+    reserved: usize,
+    result: Option<Result<(NtStatus, u64), NtStatus>>,
+    staging: Option<Vec<u8>>,
+    report: Option<Report>,
+}
+
+impl Request {
+    pub fn state(&self) -> State {
+        self.state
+    }
+    pub fn initiator(&self) -> CallCtx {
+        self.initiator
+    }
+    pub fn file(&self) -> &Object {
+        &self.file
+    }
+    pub fn access(&self) -> Access {
+        self.access
+    }
+    pub fn mode(&self) -> Mode {
+        self.mode
+    }
+    pub fn report(&self) -> Option<Report> {
+        self.report
+    }
+    /// What the executor said of a cancel it completed: `Some(true)` if it
+    /// found the operation.
+    pub fn cancel_found(&self) -> Option<bool> {
+        match self.cancel {
+            Cancel::Done(found) => Some(found),
+            _ => None,
+        }
+    }
+    /// Does the registry hold the staging now (not lent to an executor)?
+    pub fn holds_staging(&self) -> bool {
+        self.state != State::Submitted
+    }
+}
+
+/// Bounds on outstanding requests and their staging memory (plan §8,
+/// invariant 5).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RequestLimits {
+    pub max_requests: usize,
+    pub max_staging: usize,
+}
+
+impl Default for RequestLimits {
+    /// As many requests as handles (`HandleTable::DEFAULT_LIMIT`), and four
+    /// maximal reads (`Limits::max_io_len`, 64 MiB) of staging.
+    fn default() -> Self {
+        RequestLimits { max_requests: 4096, max_staging: 256 << 20 }
+    }
+}
+
+#[derive(Debug, Default)]
+struct Slot {
+    generation: u32,
+    request: Option<Request>,
+}
+
+/// The process's pending I/O requests (D255).
+#[derive(Debug, Default)]
+pub struct Requests {
+    slots: Vec<Slot>,
+    free: Vec<u32>,
+    live: usize,
+    staged: usize,
+    limits: RequestLimits,
+    /// The process's shutdown committed: no new request, no publication.
+    closed: bool,
+    cancel_serial: u32,
+}
+
+impl Requests {
+    pub fn new(limits: RequestLimits) -> Self {
+        Requests { limits, ..Default::default() }
+    }
+
+    /// Live (not retired) requests.
+    pub fn len(&self) -> usize {
+        self.live
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.live == 0
+    }
+
+    /// Staging bytes reserved by live requests.
+    pub fn staged(&self) -> usize {
+        self.staged
+    }
+
+    pub fn get(&self, id: RequestId) -> Option<&Request> {
+        let slot = self.slots.get(id.index as usize)?;
+        (slot.generation == id.generation).then_some(slot.request.as_ref()).flatten()
+    }
+
+    fn get_mut(&mut self, id: RequestId) -> Result<&mut Request, IoError> {
+        let slot = self.slots.get_mut(id.index as usize).ok_or(IoError::Stale)?;
+        if slot.generation != id.generation {
+            return Err(IoError::Stale);
+        }
+        slot.request.as_mut().ok_or(IoError::Stale)
+    }
+
+    /// The state of `id`: `Retired` for a stale id.
+    pub fn state(&self, id: RequestId) -> State {
+        self.get(id).map_or(State::Retired, Request::state)
+    }
+
+    /// Record a request. `STATUS_INSUFFICIENT_RESOURCES` past the request or
+    /// staging bound (nothing is reset or published: the call fails before
+    /// the operation, D255); `STATUS_PROCESS_IS_TERMINATING` after shutdown.
+    pub fn prepare(&mut self, p: Prepare) -> Result<RequestId, NtStatus> {
+        if self.closed {
+            return Err(NtStatus::PROCESS_IS_TERMINATING);
+        }
+        let need = p.operation.staging();
+        if self.live >= self.limits.max_requests || need > self.limits.max_staging - self.staged {
+            return Err(NtStatus::INSUFFICIENT_RESOURCES);
+        }
+        let index = match self.free.pop() {
+            Some(i) => i,
+            None => {
+                let i = u32::try_from(self.slots.len()).map_err(|_| NtStatus::INSUFFICIENT_RESOURCES)?;
+                self.slots.push(Slot::default());
+                i
+            }
+        };
+        let is_read = matches!(p.operation, Operation::Read { .. });
+        let slot = &mut self.slots[index as usize];
+        slot.request = Some(Request {
+            state: State::Prepared,
+            initiator: p.initiator,
+            file: p.file,
+            access: p.access,
+            mode: p.mode,
+            operation: Some(p.operation),
+            is_read,
+            io_status: p.io_status,
+            buffer: p.buffer,
+            event: p.event,
+            apc: p.apc,
+            port: p.port,
+            cancellable: p.cancellable,
+            cancel: Cancel::None,
+            pended: false,
+            reserved: need,
+            result: None,
+            staging: None,
+            report: None,
+        });
+        self.live += 1;
+        self.staged += need;
+        Ok(RequestId { index, generation: slot.generation })
+    }
+
+    /// Prepared -> Submitted: reset the event (before the operation begins,
+    /// as `ReadFile`/`WriteFile` document for `OVERLAPPED.hEvent`) and lend
+    /// the operation and its staging to the executor.
+    pub fn submit(&mut self, id: RequestId, n: &mut dyn Notify) -> Result<Job, IoError> {
+        let r = self.get_mut(id)?;
+        if r.state != State::Prepared {
+            return Err(IoError::WrongState(r.state));
+        }
+        if let Some(e) = &r.event {
+            n.reset_event(e);
+        }
+        r.state = State::Submitted;
+        let operation = r.operation.take().expect("a prepared request owns its operation");
+        Ok(Job { id, operation })
+    }
+
+    /// The call returns `STATUS_PENDING` for a submitted request of an
+    /// asynchronous file object: its outcome reaches the caller only by
+    /// publication, which then always happens (D255).
+    pub fn pend(&mut self, id: RequestId) -> Result<(), IoError> {
+        let r = self.get_mut(id)?;
+        if r.state != State::Submitted {
+            return Err(IoError::WrongState(r.state));
+        }
+        if r.mode != Mode::Asynchronous {
+            // A synchronous file object's call waits for the outcome.
+            return Err(IoError::WrongState(r.state));
+        }
+        r.pended = true;
+        Ok(())
+    }
+
+    /// Submitted -> Terminal: the original operation's one completion, with
+    /// its staging back. A second completion, or one for a stale id, is
+    /// refused and changes nothing.
+    pub fn complete(&mut self, c: Completion) -> Result<(), IoError> {
+        let r = self.get_mut(c.id)?;
+        if r.state != State::Submitted {
+            return Err(IoError::WrongState(r.state));
+        }
+        r.state = State::Terminal;
+        r.result = Some(c.result);
+        r.staging = Some(c.staging);
+        Ok(())
+    }
+
+    /// A cancel: a competing request, never a retirement. A prepared
+    /// request ends at once (`STATUS_CANCELLED`, no transfer); a submitted
+    /// one is asked of its executor, and its operation may still complete
+    /// normally (as `CancelIoEx` documents).
+    pub fn request_cancel(&mut self, id: RequestId) -> Result<CancelOutcome, IoError> {
+        self.cancel_serial = self.cancel_serial.wrapping_add(1);
+        let serial = self.cancel_serial;
+        let r = self.get_mut(id)?;
+        Ok(match (r.state, r.cancel) {
+            (State::Prepared, _) => {
+                r.state = State::Terminal;
+                r.result = Some(Err(NtStatus::CANCELLED));
+                r.staging = r.operation.take().map(|op| match op {
+                    Operation::Write { data, .. } => data,
+                    Operation::Read { .. } => Vec::new(),
+                });
+                CancelOutcome::Cancelled
+            }
+            (State::Submitted, Cancel::Outstanding(_)) => CancelOutcome::AlreadyRequested,
+            (State::Submitted, _) if !r.cancellable => CancelOutcome::NotCancellable,
+            (State::Submitted, _) => {
+                r.cancel = Cancel::Outstanding(serial);
+                CancelOutcome::Requested(CancelTicket { request: id, serial })
+            }
+            _ => CancelOutcome::TooLate,
+        })
+    }
+
+    /// The cancel operation's own completion. It only records what the
+    /// executor said; the request ends with its original completion. A
+    /// published request waiting for it retires now. `Ok(true)` if that
+    /// retired the request.
+    pub fn cancel_done(&mut self, t: CancelTicket, found: bool) -> Result<bool, IoError> {
+        let r = self.get_mut(t.request)?;
+        if r.cancel != Cancel::Outstanding(t.serial) {
+            return Err(IoError::Stale);
+        }
+        r.cancel = Cancel::Done(found);
+        if r.state == State::Published {
+            return self.retire(t.request);
+        }
+        Ok(false)
+    }
+
+    /// Request cancellation of every live request on `file` (its last handle
+    /// closed, D255). The tickets for the executor.
+    pub fn cancel_file(&mut self, file: &std::sync::Arc<crate::FileObject>) -> Vec<(RequestId, CancelOutcome)> {
+        self.cancel_where(|r| matches!(&r.file, Object::File(f) if std::sync::Arc::ptr_eq(f, file)))
+    }
+
+    /// Request cancellation of every live request thread `tid` issued.
+    pub fn cancel_thread(&mut self, tid: u32) -> Vec<(RequestId, CancelOutcome)> {
+        self.cancel_where(|r| r.initiator.tid == tid)
+    }
+
+    fn cancel_where(&mut self, pick: impl Fn(&Request) -> bool) -> Vec<(RequestId, CancelOutcome)> {
+        let ids: Vec<RequestId> = self
+            .slots
+            .iter()
+            .enumerate()
+            .filter_map(|(i, s)| {
+                let r = s.request.as_ref()?;
+                pick(r).then_some(RequestId { index: i as u32, generation: s.generation })
+            })
+            .collect();
+        ids.into_iter().filter_map(|id| self.request_cancel(id).ok().map(|o| (id, o))).collect()
+    }
+
+    /// The process's shutdown committed: no new request is prepared, and
+    /// every later publication is suppressed (no guest write after the
+    /// commit). Executors still return their staging; requests retire.
+    pub fn close(&mut self) {
+        self.closed = true;
+    }
+
+    pub fn is_closed(&self) -> bool {
+        self.closed
+    }
+
+    /// Terminal -> Published, exactly once, in this order (D255):
+    ///
+    /// 1. unless `suppress` or the registry is closed: a read's data to its
+    ///    buffer, then the `IO_STATUS_BLOCK` (status, information). A fault
+    ///    stops the guest copies (D45: the IOSB is not written after a data
+    ///    fault) and the caller of an immediate request gets
+    ///    `STATUS_ACCESS_VIOLATION`; a pended request's IOSB is still tried,
+    ///    with `STATUS_ACCESS_VIOLATION` and 0;
+    /// 2. the event is set, then the APC queued on the initiator or the port
+    ///    packet posted: for a pended request always, for an immediate one
+    ///    only when the status its caller gets is not an error.
+    pub fn publish(
+        &mut self,
+        id: RequestId,
+        suppress: bool,
+        out: &mut dyn CopyOut,
+        n: &mut dyn Notify,
+    ) -> Result<Report, IoError> {
+        let closed = self.closed;
+        let r = self.get_mut(id)?;
+        if r.state != State::Terminal {
+            return Err(IoError::WrongState(r.state));
+        }
+        r.state = State::Published;
+        let result = r.result.expect("a terminal request has its result");
+        let mut report = Report {
+            status: NtStatus::SUCCESS,
+            copy: CopyOutcome::NotWritten,
+            suppressed: false,
+            event: false,
+            apc: None,
+            port: None,
+        };
+        if suppress || closed {
+            report.suppressed = true;
+            report.status = NtStatus::THREAD_IS_TERMINATING;
+            r.report = Some(report);
+            return Ok(report);
+        }
+        let (status, information, write_iosb) = match result {
+            Ok((s, i)) => (s, i, true),
+            // An immediate failure reports through the return value only.
+            Err(s) => (s, 0, r.pended),
+        };
+        report.status = status;
+        if write_iosb {
+            report.copy = CopyOutcome::Written;
+            let data = r.staging.as_deref().unwrap_or_default();
+            let n_data = (information as usize).min(data.len());
+            if r.is_read && n_data > 0 && out.write(r.buffer, &data[..n_data]).is_err() {
+                report.copy = CopyOutcome::Faulted { addr: r.buffer };
+                report.status = NtStatus::ACCESS_VIOLATION;
+                if r.pended {
+                    let _ = out.write(r.io_status, &iosb(NtStatus::ACCESS_VIOLATION, 0));
+                }
+            } else if out.write(r.io_status, &iosb(status, information)).is_err() {
+                report.copy = CopyOutcome::Faulted { addr: r.io_status };
+                report.status = NtStatus::ACCESS_VIOLATION;
+            }
+        }
+        if r.pended || !report.status.is_error() {
+            if let Some(e) = &r.event {
+                n.set_event(e);
+                report.event = true;
+            }
+            if let Some(apc) = r.apc {
+                let apc = UserApc { routine: apc.routine, context: apc.context, argument1: r.io_status, argument2: 0 };
+                report.apc = Some(n.queue_apc(r.initiator.tid, apc));
+            } else if let Some(port) = &r.port {
+                report.port = Some(n.post_port(port, report.status, information));
+            }
+        }
+        r.report = Some(report);
+        Ok(report)
+    }
+
+    /// Published -> Retired: the slot is freed (a new generation) and the
+    /// staging released, unless a cancel operation is still outstanding,
+    /// whose completion retires it ([`Requests::cancel_done`]). `Ok(true)`
+    /// if it retired now.
+    pub fn retire(&mut self, id: RequestId) -> Result<bool, IoError> {
+        let r = self.get_mut(id)?;
+        if r.state != State::Published {
+            return Err(IoError::WrongState(r.state));
+        }
+        if matches!(r.cancel, Cancel::Outstanding(_)) {
+            return Ok(false);
+        }
+        let reserved = r.reserved;
+        let slot = &mut self.slots[id.index as usize];
+        slot.request = None;
+        slot.generation = slot.generation.wrapping_add(1);
+        self.free.push(id.index);
+        self.live -= 1;
+        self.staged -= reserved;
+        Ok(true)
+    }
+}
+
+/// An `IO_STATUS_BLOCK`'s bytes.
+fn iosb(status: NtStatus, information: u64) -> Vec<u8> {
+    nt_abi::Output::io_status(guest_mem::GuestPtr::new(0), status, information).data
+}
+
+#[cfg(test)]
+mod tests;

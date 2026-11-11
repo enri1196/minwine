@@ -71,6 +71,7 @@ fn write_file_copies_data_in() {
         req,
         NtRequest::WriteFile {
             file: Handle(0x10),
+            notify: IoNotify::NONE,
             io_status: GuestPtr::new(IOSB),
             data: b"hello".to_vec(),
             byte_offset: None,
@@ -126,13 +127,6 @@ fn write_file_malicious_arguments() {
     let mut c = write_call(BUF, 4, IOSB);
     c.args[8] = u64::MAX;
     assert_eq!(d(c, &m), Err(NtStatus::ACCESS_VIOLATION));
-    // Event and APC are not supported.
-    let mut c = write_call(BUF, 4, IOSB);
-    c.args[1] = 0x44;
-    assert_eq!(d(c, &m), Err(NtStatus::NOT_SUPPORTED));
-    let mut c = write_call(BUF, 4, IOSB);
-    c.args[2] = 0x1234;
-    assert_eq!(d(c, &m), Err(NtStatus::NOT_SUPPORTED));
 }
 
 #[test]
@@ -173,11 +167,38 @@ fn read_file_malicious_arguments() {
     assert_eq!(d(read_call(BUF, 4, 0), &m), Err(NtStatus::ACCESS_VIOLATION));
     assert_eq!(d(read_call(BUF, 4, IOSB + 1), &m), Err(NtStatus::DATATYPE_MISALIGNMENT));
     let mut c = read_call(BUF, 4, IOSB);
-    c.args[1] = 4;
-    assert_eq!(d(c, &m), Err(NtStatus::NOT_SUPPORTED));
-    let mut c = read_call(BUF, 4, IOSB);
     c.args[7] = 0xdead_0000;
     assert_eq!(d(c, &m), Err(NtStatus::ACCESS_VIOLATION));
+}
+
+#[test]
+fn read_and_write_carry_their_event_and_apc_arguments() {
+    // D255: an event or APC is no longer refused at decode; the arguments
+    // are carried as given, for the NT layer (event) and the runtime
+    // (routine) to check.
+    let m = mem();
+    let notify = IoNotify { event: Handle(0x44), apc_routine: 0x1234, apc_context: 0x5678 };
+    for (c, read) in [(read_call(BUF, 4, IOSB), true), (write_call(BUF, 4, IOSB), false)] {
+        let mut c = c;
+        (c.args[1], c.args[2], c.args[3]) = (0x44, 0x1234, 0x5678);
+        match d(c, &m).unwrap() {
+            NtRequest::ReadFile { notify: n, .. } if read => assert_eq!(n, notify),
+            NtRequest::WriteFile { notify: n, .. } if !read => assert_eq!(n, notify),
+            other => panic!("{other:?}"),
+        }
+    }
+    // The context alone (a completion-port key's per-request value) is kept.
+    let mut c = read_call(BUF, 4, IOSB);
+    c.args[3] = 7;
+    match d(c, &m).unwrap() {
+        NtRequest::ReadFile { notify, .. } => assert_eq!(notify.apc_context, 7),
+        other => panic!("{other:?}"),
+    }
+    // The other checks still come first: a bad IO_STATUS_BLOCK is refused
+    // whatever the completion arguments.
+    let mut c = read_call(BUF, 4, IOSB + 4);
+    c.args[1] = 0x44;
+    assert_eq!(d(c, &m), Err(NtStatus::DATATYPE_MISALIGNMENT));
 }
 
 #[test]

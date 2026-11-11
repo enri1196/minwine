@@ -35,7 +35,8 @@ use nt_types::{Handle, NtStatus};
 
 use crate::handles::{DirEntry, DirScan, FileObject};
 use crate::vfs::{self, NtPath, Vfs};
-use crate::{Access, NtLayer, Object, StdStream, known_file_class};
+use crate::{Access, CallCtx, NtLayer, Object, StdStream, known_file_class, pending};
+use nt_types::sync::event as event_access;
 
 /// The outcome of a read that did not fail.
 #[derive(Debug)]
@@ -156,70 +157,204 @@ fn explicit_offset(byte_offset: Option<i64>) -> Result<Option<u64>, NtStatus> {
     }
 }
 
-/// An owned synchronous operation. Handle resolution and access checks run under
-/// the NT-layer lock; stream locks, per-file serialization and host I/O do not.
-/// Closing/reusing a handle cannot redirect an already resolved operation.
+/// An owned operation run without the NT-layer lock (D95). Handle
+/// resolution and access checks run under the lock; stream locks, per-file
+/// serialization and host I/O do not. Closing/reusing a handle cannot
+/// redirect an already resolved operation.
+///
+/// A read or write is a pending request ([`crate::pending`], D255): this is
+/// its blocking executor, which owns the request's staging until its one
+/// terminal completion. Flush and the position/size classes stay plain
+/// synchronous operations.
 pub struct IoOp {
+    target: Target,
+    work: Work,
+}
+
+/// What an operation acts on, resolved under the lock.
+struct Target {
     object: Object,
     access: Access,
-    request: NtRequest,
     reader: Option<Arc<Mutex<Box<dyn Read + Send>>>>,
     writer: Option<Arc<Mutex<Box<dyn Write + Send>>>>,
     locks: Arc<Mutex<Vec<Lock>>>,
     sections: crate::sections::Registry,
 }
 
+enum Work {
+    /// A submitted read or write request.
+    Data(pending::Job),
+    /// `NtFlushBuffersFile`, `NtSetInformationFile` (position, sizes).
+    Other(NtRequest),
+}
+
 impl std::fmt::Debug for IoOp {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("IoOp").field("request", &self.request).finish_non_exhaustive()
+        match &self.work {
+            Work::Data(job) => f.debug_struct("IoOp").field("job", job).finish_non_exhaustive(),
+            Work::Other(request) => f.debug_struct("IoOp").field("request", request).finish_non_exhaustive(),
+        }
     }
 }
 
-pub(crate) fn prepare_io(b: &mut NtLayer, request: NtRequest) -> Result<IoOp, NtStatus> {
-    let h = match &request {
-        NtRequest::ReadFile { file, .. }
-        | NtRequest::WriteFile { file, .. }
-        | NtRequest::FlushBuffersFile { file, .. }
-        | NtRequest::SetInformationFile { file, .. } => *file,
-        _ => unreachable!("only synchronous data operations"),
-    };
-    let (access, object) = entry(b, h).map(|e| (e.access, e.object.clone()))?;
+fn io_op(b: &NtLayer, object: Object, access: Access, work: Work) -> IoOp {
     let reader = matches!(object, Object::StdStream(StdStream::Stdin)).then(|| b.streams.stdin.clone());
     let writer = match object {
         Object::StdStream(StdStream::Stdout) => Some(b.streams.stdout.clone()),
         Object::StdStream(StdStream::Stderr) => Some(b.streams.stderr.clone()),
         _ => None,
     };
-    Ok(IoOp { object, access, request, reader, writer, locks: b.locks.clone(), sections: b.sections.clone() })
+    IoOp {
+        target: Target { object, access, reader, writer, locks: b.locks.clone(), sections: b.sections.clone() },
+        work,
+    }
+}
+
+/// Flush and the position/size information classes.
+pub(crate) fn prepare_io(b: &mut NtLayer, request: NtRequest) -> Result<IoOp, NtStatus> {
+    let h = match &request {
+        NtRequest::FlushBuffersFile { file, .. } | NtRequest::SetInformationFile { file, .. } => *file,
+        _ => unreachable!("only synchronous flush and information operations"),
+    };
+    let (access, object) = entry(b, h).map(|e| (e.access, e.object.clone()))?;
+    Ok(io_op(b, object, access, Work::Other(request)))
+}
+
+/// The sector size `FILE_NO_INTERMEDIATE_BUFFERING` I/O is a multiple of
+/// (the virtual volume's, D58).
+const SECTOR_SIZE: u64 = SECTOR as u64;
+
+/// `NtReadFile` and `NtWriteFile` (D255): resolve and check everything the
+/// call can refuse before the operation begins, record the request, submit
+/// it (which resets its event) and hand its job to the blocking executor.
+///
+/// The order follows the I/O manager's: the file handle and its access,
+/// then the event handle (an event with `EVENT_MODIFY_STATE`), then the
+/// offset rules of the file object's mode, then the request bound.
+pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -> Result<IoOp, NtStatus> {
+    let (file, notify, io_status, buffer, operation) = match request {
+        NtRequest::ReadFile { file, notify, io_status, buffer, length, byte_offset, .. } => {
+            (file, notify, io_status.addr(), buffer.addr(), pending::Operation::Read { offset: byte_offset, length })
+        }
+        NtRequest::WriteFile { file, notify, io_status, data, byte_offset, .. } => {
+            (file, notify, io_status.addr(), 0, pending::Operation::Write { offset: byte_offset, data })
+        }
+        _ => unreachable!("only reads and writes"),
+    };
+    let (access, object) = entry(b, file).map(|e| (e.access, e.object.clone()))?;
+    let (allowed, length, offset) = match &operation {
+        pending::Operation::Read { offset, length } => (access.contains(Access::READ), *length, *offset),
+        pending::Operation::Write { offset, data } => (access.intersects(Access::WRITE), data.len(), *offset),
+    };
+    if !allowed {
+        return Err(NtStatus::ACCESS_DENIED);
+    }
+    if matches!(object, Object::Process | Object::Thread(_) | Object::Sync(_) | Object::Section(_)) {
+        return Err(NtStatus::OBJECT_TYPE_MISMATCH);
+    }
+    let event = match notify.event {
+        Handle::NULL => None,
+        h => Some(crate::waits::sync_of(b, h, nt_abi::SyncKind::Event, event_access::MODIFY_STATE)?.obj.clone()),
+    };
+    let mode = match &object {
+        Object::File(f) if f.mode & (opt::FILE_SYNCHRONOUS_IO_ALERT | opt::FILE_SYNCHRONOUS_IO_NONALERT) == 0 => {
+            pending::Mode::Asynchronous
+        }
+        _ => pending::Mode::Synchronous,
+    };
+    // The I/O manager keeps a file position only for a synchronous file
+    // object (documented for ZwReadFile/ZwWriteFile): an asynchronous one
+    // needs an explicit offset.
+    if mode == pending::Mode::Asynchronous && matches!(offset, None | Some(FILE_USE_FILE_POINTER_POSITION)) {
+        return Err(NtStatus::INVALID_PARAMETER);
+    }
+    explicit_offset_or_special(offset)?;
+    if let Object::File(f) = &object
+        && f.mode & opt::FILE_NO_INTERMEDIATE_BUFFERING != 0
+    {
+        // Length and ByteOffset must be multiples of the sector size
+        // (documented for ZwReadFile/ZwWriteFile). The file position stands
+        // for an omitted offset; the end of file is not checked.
+        let at = match offset {
+            Some(FILE_WRITE_TO_END_OF_FILE) => None,
+            Some(o) if o >= 0 => Some(o as u64),
+            _ => Some(f.position()),
+        };
+        if !(length as u64).is_multiple_of(SECTOR_SIZE) || at.is_some_and(|o| !o.is_multiple_of(SECTOR_SIZE)) {
+            return Err(NtStatus::INVALID_PARAMETER);
+        }
+    }
+    let apc = (notify.apc_routine != 0)
+        .then_some(pending::ApcDescriptor { routine: notify.apc_routine, context: notify.apc_context });
+    let id = b.pending.prepare(pending::Prepare {
+        initiator: *ctx,
+        file: object.clone(),
+        access,
+        mode,
+        operation,
+        io_status,
+        buffer,
+        event,
+        apc,
+        port: None,
+        cancellable: false,
+    })?;
+    let job = b.submit_request(id);
+    Ok(io_op(b, object, access, Work::Data(job)))
+}
+
+/// A `ByteOffset` the call accepts: a non-negative offset, or one of the
+/// two special values.
+fn explicit_offset_or_special(byte_offset: Option<i64>) -> Result<(), NtStatus> {
+    match byte_offset {
+        None | Some(FILE_USE_FILE_POINTER_POSITION) | Some(FILE_WRITE_TO_END_OF_FILE) => Ok(()),
+        Some(o) if o >= 0 => Ok(()),
+        Some(_) => Err(NtStatus::INVALID_PARAMETER),
+    }
 }
 
 impl IoOp {
-    pub fn run(self) -> NtReply {
+    /// Run it. A read or write ends with its request's terminal
+    /// completion, which the caller publishes under the NT-layer lock.
+    pub fn run(self) -> crate::Unblocked {
+        let IoOp { target, work } = self;
         // Acquiring this lock can block behind another operation, so even
         // lock acquisition belongs outside the global NT-layer mutex.
-        let _serial = match &self.object {
+        let _serial = match &target.object {
             Object::File(f) => Some(f.io.lock().unwrap_or_else(|p| p.into_inner())),
             _ => None,
         };
-        let r = match &self.request {
-            NtRequest::ReadFile { io_status, buffer, length, byte_offset, .. } => {
-                self.read(*length, *byte_offset).map(|r| match r {
-                    ReadResult::Data(data) => NtReply::io_data(NtStatus::SUCCESS, *buffer, data, *io_status),
-                    ReadResult::EndOfFile => NtReply::io(NtStatus::END_OF_FILE, 0, *io_status),
-                })
+        let r = match work {
+            Work::Data(job) => return crate::Unblocked::Io(target.execute(job)),
+            Work::Other(NtRequest::FlushBuffersFile { io_status, .. }) => {
+                target.flush().map(|()| NtReply::io(NtStatus::SUCCESS, 0, io_status))
             }
-            NtRequest::WriteFile { io_status, data, byte_offset, .. } => {
-                self.write(data, *byte_offset).map(|n| NtReply::io(NtStatus::SUCCESS, n as u64, *io_status))
+            Work::Other(NtRequest::SetInformationFile { io_status, class, data, .. }) => {
+                target.set_position_or_size(class, &data).map(|()| NtReply::io(NtStatus::SUCCESS, 0, io_status))
             }
-            NtRequest::FlushBuffersFile { io_status, .. } => {
-                self.flush().map(|()| NtReply::io(NtStatus::SUCCESS, 0, *io_status))
-            }
-            NtRequest::SetInformationFile { io_status, class, data, .. } => {
-                self.set_position_or_size(*class, data).map(|()| NtReply::io(NtStatus::SUCCESS, 0, *io_status))
-            }
-            _ => unreachable!("prepared synchronous operation"),
+            Work::Other(_) => unreachable!("prepared synchronous operation"),
         };
-        r.unwrap_or_else(NtReply::Status)
+        crate::Unblocked::Reply(r.unwrap_or_else(NtReply::Status))
+    }
+}
+
+impl Target {
+    /// The blocking executor (D95, D255): the host read or write, then the
+    /// one terminal completion, which hands the staging back: a read's data,
+    /// a write's data.
+    fn execute(&self, job: pending::Job) -> pending::Completion {
+        let (result, staging) = match job.operation {
+            pending::Operation::Read { offset, length } => match self.read(length, offset) {
+                Ok(ReadResult::Data(buf)) => (Ok((NtStatus::SUCCESS, buf.len() as u64)), buf),
+                Ok(ReadResult::EndOfFile) => (Ok((NtStatus::END_OF_FILE, 0)), Vec::new()),
+                Err(s) => (Err(s), Vec::new()),
+            },
+            pending::Operation::Write { offset, data } => match self.write(&data, offset) {
+                Ok(n) => (Ok((NtStatus::SUCCESS, n as u64)), data),
+                Err(s) => (Err(s), data),
+            },
+        };
+        pending::Completion { id: job.id, result, staging }
     }
 
     fn read(&self, length: usize, byte_offset: Option<i64>) -> Result<ReadResult, NtStatus> {

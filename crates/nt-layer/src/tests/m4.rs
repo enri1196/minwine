@@ -912,6 +912,7 @@ fn resolved_io_survives_handle_reuse_and_last_close_releases_locks() {
     assert_eq!(t.lock(h, 0, 8, true, true), NtStatus::SUCCESS);
     let req = NtRequest::ReadFile {
         file: h,
+        notify: nt_abi::IoNotify::NONE,
         io_status: GuestPtr::new(IOSB),
         buffer: GuestPtr::new(BUF),
         length: 8,
@@ -923,7 +924,8 @@ fn resolved_io_survives_handle_reuse_and_last_close_releases_locks() {
     assert!(t.b.locks.lock().unwrap().is_empty(), "count handles, not the pending I/O Arc");
     let replacement = t.open(r"\??\C:\work\replacement", acc::GENERIC_READ);
     assert_eq!(replacement, h, "reuse the numeric handle");
-    let Unblocked::Reply(reply) = op.run() else { panic!() };
+    let Unblocked::Io(done) = op.run() else { panic!("a read ends with its request's completion") };
+    let reply = t.b.complete_io_recorded(&CTX, done);
     assert_eq!(nt_abi::complete(&reply, &t.m).status, NtStatus::SUCCESS);
     assert_eq!(t.m.read_vec(BUF, 8).unwrap(), b"original");
     assert_eq!(t.read(replacement, 11, None).1, b"replacement");
@@ -948,6 +950,7 @@ fn concurrent_shared_position_and_independent_append_handles_preserve_every_writ
             };
             let req = NtRequest::WriteFile {
                 file: handle,
+                notify: nt_abi::IoNotify::NONE,
                 io_status: GuestPtr::new(IOSB),
                 data: vec![i; 256],
                 byte_offset: None,
@@ -961,18 +964,11 @@ fn concurrent_shared_position_and_independent_append_handles_preserve_every_writ
             }));
         }
         for op in operations {
-            assert_eq!(
-                nt_abi::complete(
-                    &match op.join().unwrap() {
-                        Unblocked::Reply(r) => r,
-                        _ => panic!(),
-                    },
-                    &t.m
-                )
-                .status,
-                NtStatus::SUCCESS
-            );
+            let Unblocked::Io(done) = op.join().unwrap() else { panic!("a write ends with its request's completion") };
+            let reply = t.b.complete_io_recorded(&CTX, done);
+            assert_eq!(nt_abi::complete(&reply, &t.m).status, NtStatus::SUCCESS);
         }
+        assert!(t.b.requests().is_empty(), "every request retired");
         let data = std::fs::read(t._dirs.path("work/f")).unwrap();
         assert_eq!(data.len(), 16 * 256);
         let mut values: Vec<_> = data

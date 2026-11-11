@@ -589,6 +589,15 @@ impl<H: Host> Runtime<H> {
         };
         match nr.desc().class {
             Class::Broker => {
+                // The APC routine of a read or write (D255) follows
+                // NtQueueApcThread's rule (D250): it must lie in a loaded
+                // image, which stays mapped from now on.
+                if matches!(nr, Sysno::NtReadFile | Sysno::NtWriteFile)
+                    && call.args[2] != 0
+                    && let Err(s) = self.pin_routine(call.args[2])
+                {
+                    return status(s);
+                }
                 let c = self.gw_call(&call);
                 if nr == Sysno::NtTerminateProcess && call.args[0] == 0 && c == Completion::Return(NtStatus::SUCCESS) {
                     // The broker ended the other threads: park them (D72).

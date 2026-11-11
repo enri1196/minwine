@@ -303,6 +303,13 @@ pub(crate) fn queue_apc_to(b: &mut NtLayer, tid: u32, apc: UserApc) -> Result<()
     push_apc(&b.engine, &t, apc, 0)
 }
 
+/// Queue on thread `tid` with only the engine and the thread table
+/// borrowed: a pending I/O request's APC at its publication (D255).
+pub(crate) fn queue_apc_in(e: &Engine, threads: &Threads, tid: u32, apc: UserApc) -> Result<(), NtStatus> {
+    let t = threads.all.get(&tid).and_then(Weak::upgrade).ok_or(NtStatus::INVALID_CID)?;
+    push_apc(e, &t, apc, 0)
+}
+
 /// A timer's APC for thread `tid` (D253), tagged with the timer's set
 /// generation `source` (never 0). A timer has at most one APC queued, as on
 /// Windows, where it owns one APC object: `Ok(false)` if one of `source` is

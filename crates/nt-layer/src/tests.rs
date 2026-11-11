@@ -746,6 +746,7 @@ fn unknown_and_local_calls_fail_closed() {
 
 mod m4;
 mod m6;
+mod m9_io;
 mod sections;
 
 #[test]

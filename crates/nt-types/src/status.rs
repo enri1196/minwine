@@ -139,6 +139,8 @@ impl NtStatus {
     pub const NOT_MAPPED_DATA: Self = Self(0xC000_0088);
     pub const MAPPED_FILE_SIZE_ZERO: Self = Self(0xC000_011E);
     pub const TOO_MANY_OPENED_FILES: Self = Self(0xC000_011F);
+    /// A cancelled I/O request (D255).
+    pub const CANCELLED: Self = Self(0xC000_0120);
     pub const IO_DEVICE_ERROR: Self = Self(0xC000_0185);
     pub const MAPPED_ALIGNMENT: Self = Self(0xC000_0220);
     pub const USER_MAPPED_FILE: Self = Self(0xC000_0243);
@@ -149,6 +151,12 @@ impl NtStatus {
     /// `NT_SUCCESS(status)`: success and informational codes.
     pub const fn is_success(self) -> bool {
         (self.0 as i32) >= 0
+    }
+
+    /// `NT_ERROR(status)`: the error severity (the top two bits set).
+    /// Warnings and informational codes are not errors.
+    pub const fn is_error(self) -> bool {
+        self.0 >> 30 == 3
     }
 
     /// The value as the guest receives it in `EAX`/`RAX`.
@@ -245,6 +253,7 @@ impl NtStatus {
             0xC000_00F2 => "STATUS_INVALID_PARAMETER_4",
             0xC000_00F3 => "STATUS_INVALID_PARAMETER_5",
             0xC000_0191 => "STATUS_MUTANT_LIMIT_EXCEEDED",
+            0xC000_0120 => "STATUS_CANCELLED",
             0xC000_010A => "STATUS_PROCESS_IS_TERMINATING",
             0xC000_0264 => "STATUS_RESOURCE_NOT_OWNED",
             0xC000_0129 => "STATUS_TOO_MANY_THREADS",
@@ -318,5 +327,9 @@ mod tests {
         assert!(NtStatus::PENDING.is_success());
         assert!(!NtStatus::ACCESS_VIOLATION.is_success());
         assert!(!NtStatus::NOT_IMPLEMENTED.is_success());
+        // NT_ERROR: only the error severity; a warning is not an error.
+        assert!(NtStatus::END_OF_FILE.is_error());
+        assert!(!NtStatus::SUCCESS.is_error() && !NtStatus::PENDING.is_error());
+        assert!(!NtStatus(0x8000_0005).is_error(), "STATUS_BUFFER_OVERFLOW is a warning");
     }
 }

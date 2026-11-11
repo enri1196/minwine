@@ -1,0 +1,733 @@
+//! The pending-request state machine driven by an injected executor (D255):
+//! every transition, out-of-order and repeated completions, short I/O, end
+//! of file, stale ids, copy-out faults, cancellation races, the bounds and
+//! shutdown.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::{Arc, Mutex};
+
+use super::*;
+use crate::sync::{Engine, SyncBackend};
+
+const CTX: CallCtx = CallCtx { pid: 8, tid: 12 };
+const IOSB: u64 = 0x2000;
+const BUF: u64 = 0x3000;
+
+/// One observable step of a publication, in order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Step {
+    Copy(u64, Vec<u8>),
+    Reset,
+    Set,
+    Apc(u32, UserApc),
+    Port(NtStatus, u64),
+}
+
+type Log = Rc<RefCell<Vec<Step>>>;
+
+/// Guest memory as a map of faulting addresses; copies go to the log.
+struct Mem {
+    log: Log,
+    faults: Vec<u64>,
+}
+
+impl CopyOut for Mem {
+    fn write(&mut self, addr: u64, data: &[u8]) -> Result<(), CopyFault> {
+        if self.faults.contains(&addr) {
+            return Err(CopyFault);
+        }
+        self.log.borrow_mut().push(Step::Copy(addr, data.to_vec()));
+        Ok(())
+    }
+}
+
+struct Notes {
+    log: Log,
+    engine: Engine,
+    /// Threads that still take APCs.
+    live: Vec<u32>,
+}
+
+impl Notify for Notes {
+    fn reset_event(&mut self, e: &SyncObject) {
+        self.engine.reset_event(e).unwrap();
+        self.log.borrow_mut().push(Step::Reset);
+    }
+    fn set_event(&mut self, e: &SyncObject) {
+        self.engine.set_event(e).unwrap();
+        self.log.borrow_mut().push(Step::Set);
+    }
+    fn queue_apc(&mut self, tid: u32, apc: UserApc) -> Result<(), NtStatus> {
+        if !self.live.contains(&tid) {
+            return Err(NtStatus::INVALID_CID);
+        }
+        self.log.borrow_mut().push(Step::Apc(tid, apc));
+        Ok(())
+    }
+    fn post_port(&mut self, _: &PortAssociation, status: NtStatus, information: u64) -> Result<(), NtStatus> {
+        self.log.borrow_mut().push(Step::Port(status, information));
+        Ok(())
+    }
+}
+
+/// The registry, a log, guest memory and notifications: an injected
+/// executor is the test itself, holding the jobs.
+struct T {
+    reqs: Requests,
+    log: Log,
+    mem: Mem,
+    notes: Notes,
+}
+
+fn t() -> T {
+    t_with(RequestLimits::default())
+}
+
+fn t_with(limits: RequestLimits) -> T {
+    let log: Log = Rc::default();
+    let engine = Engine::new();
+    T {
+        reqs: Requests::new(limits),
+        mem: Mem { log: log.clone(), faults: Vec::new() },
+        notes: Notes { log: log.clone(), engine, live: vec![CTX.tid] },
+        log,
+    }
+}
+
+fn read(length: usize) -> Operation {
+    Operation::Read { offset: Some(0), length }
+}
+
+fn write(data: &[u8]) -> Operation {
+    Operation::Write { offset: Some(0), data: data.to_vec() }
+}
+
+fn iosb_bytes(status: NtStatus, information: u64) -> Vec<u8> {
+    iosb(status, information)
+}
+
+impl T {
+    fn event(&self, signaled: bool) -> SyncObject {
+        self.notes.engine.create_event(true, signaled).unwrap()
+    }
+
+    fn signaled(&self, e: &SyncObject) -> bool {
+        // Setting reports the previous state; restore it.
+        let was = self.notes.engine.set_event(e).unwrap();
+        if !was {
+            self.notes.engine.reset_event(e).unwrap();
+        }
+        was
+    }
+
+    fn prepare(&mut self, operation: Operation, event: Option<SyncObject>, apc: Option<ApcDescriptor>) -> RequestId {
+        self.prepare_mode(operation, event, apc, Mode::Synchronous, true)
+    }
+
+    fn prepare_mode(
+        &mut self,
+        operation: Operation,
+        event: Option<SyncObject>,
+        apc: Option<ApcDescriptor>,
+        mode: Mode,
+        cancellable: bool,
+    ) -> RequestId {
+        self.reqs
+            .prepare(Prepare {
+                initiator: CTX,
+                file: Object::NullDevice,
+                access: Access(0x12_019F),
+                mode,
+                operation,
+                io_status: IOSB,
+                buffer: BUF,
+                event,
+                apc,
+                port: None,
+                cancellable,
+            })
+            .unwrap()
+    }
+
+    fn submit(&mut self, id: RequestId) -> Job {
+        self.reqs.submit(id, &mut self.notes).unwrap()
+    }
+
+    fn publish(&mut self, id: RequestId) -> Report {
+        self.reqs.publish(id, false, &mut self.mem, &mut self.notes).unwrap()
+    }
+
+    fn steps(&self) -> Vec<Step> {
+        self.log.borrow().clone()
+    }
+
+    fn clear(&self) {
+        self.log.borrow_mut().clear();
+    }
+}
+
+/// Run a read job: `data` is what the "device" returns.
+fn read_done(job: Job, data: &[u8]) -> Completion {
+    let Operation::Read { length, .. } = job.operation else { panic!("a read") };
+    let mut staging = vec![0u8; length];
+    let n = data.len().min(length);
+    staging[..n].copy_from_slice(&data[..n]);
+    staging.truncate(n);
+    let result = if n == 0 && length > 0 { Ok((NtStatus::END_OF_FILE, 0)) } else { Ok((NtStatus::SUCCESS, n as u64)) };
+    Completion { id: job.id, result, staging }
+}
+
+#[test]
+fn a_read_walks_every_state_in_order_and_publishes_data_iosb_event_then_apc() {
+    let mut t = t();
+    let event = t.event(true);
+    let apc = ApcDescriptor { routine: 0x7000, context: 0x55 };
+    let id = t.prepare(read(8), Some(event.clone()), Some(apc));
+    assert_eq!(t.reqs.state(id), State::Prepared);
+    assert!(t.signaled(&event), "nothing happens at prepare");
+
+    let job = t.submit(id);
+    assert_eq!(t.reqs.state(id), State::Submitted);
+    assert!(!t.signaled(&event), "the event is reset when the operation begins");
+    assert!(!t.reqs.get(id).unwrap().holds_staging(), "the executor holds the staging");
+
+    t.reqs.complete(read_done(job, b"abcdefgh")).unwrap();
+    assert_eq!(t.reqs.state(id), State::Terminal);
+    assert!(!t.signaled(&event), "nothing is published at the terminal completion");
+
+    t.clear();
+    let report = t.publish(id);
+    assert_eq!(t.reqs.state(id), State::Published);
+    assert_eq!(
+        t.steps(),
+        vec![
+            Step::Copy(BUF, b"abcdefgh".to_vec()),
+            Step::Copy(IOSB, iosb_bytes(NtStatus::SUCCESS, 8)),
+            Step::Set,
+            Step::Apc(CTX.tid, UserApc { routine: 0x7000, context: 0x55, argument1: IOSB, argument2: 0 }),
+        ],
+        "data and IOSB before the event, the event before the APC"
+    );
+    assert_eq!(report.status, NtStatus::SUCCESS);
+    assert_eq!((report.copy, report.event, report.apc), (CopyOutcome::Written, true, Some(Ok(()))));
+    assert!(t.signaled(&event));
+
+    assert_eq!(t.reqs.retire(id), Ok(true));
+    assert_eq!(t.reqs.state(id), State::Retired);
+    assert!(t.reqs.is_empty() && t.reqs.staged() == 0, "slot and staging released");
+}
+
+#[test]
+fn each_transition_is_refused_from_any_other_state_and_publication_happens_once() {
+    let mut t = t();
+    let id = t.prepare(write(b"xy"), None, None);
+    let wrong = |s| Err(IoError::WrongState(s));
+    assert_eq!(t.reqs.publish(id, false, &mut t.mem, &mut t.notes).map(|_| ()), wrong(State::Prepared));
+    assert_eq!(t.reqs.retire(id).map(|_| ()), wrong(State::Prepared));
+    assert_eq!(t.reqs.pend(id), wrong(State::Prepared));
+    let job = t.submit(id);
+    assert_eq!(t.reqs.submit(id, &mut t.notes).map(|_| ()), wrong(State::Submitted));
+    assert_eq!(t.reqs.publish(id, false, &mut t.mem, &mut t.notes).map(|_| ()), wrong(State::Submitted));
+    let Operation::Write { data, .. } = job.operation else { panic!() };
+    assert_eq!(data, b"xy", "the executor owns the copied-in data");
+    t.reqs.complete(Completion { id, result: Ok((NtStatus::SUCCESS, 2)), staging: data }).unwrap();
+    // A repeated completion (a duplicate CQE) changes nothing.
+    let again = Completion { id, result: Ok((NtStatus::SUCCESS, 99)), staging: Vec::new() };
+    assert_eq!(t.reqs.complete(again), wrong(State::Terminal));
+    assert_eq!(t.reqs.retire(id).map(|_| ()), wrong(State::Terminal));
+    t.clear();
+    t.publish(id);
+    assert_eq!(t.steps(), vec![Step::Copy(IOSB, iosb_bytes(NtStatus::SUCCESS, 2))], "a write copies only its IOSB");
+    assert_eq!(t.reqs.publish(id, false, &mut t.mem, &mut t.notes).map(|_| ()), wrong(State::Published));
+    assert_eq!(t.steps().len(), 1, "exactly one terminal publication");
+    assert_eq!(t.reqs.retire(id), Ok(true));
+    assert_eq!(t.reqs.retire(id), Err(IoError::Stale));
+}
+
+#[test]
+fn stale_ids_never_reach_a_newer_request_in_the_same_slot() {
+    let mut t = t();
+    let old = t.prepare(read(4), None, None);
+    let job = t.submit(old);
+    t.reqs.complete(read_done(job, b"1234")).unwrap();
+    t.publish(old);
+    t.reqs.retire(old).unwrap();
+
+    let new = t.prepare(read(4), None, None);
+    assert_ne!(old, new, "same slot, new generation");
+    let job = t.submit(new);
+    // A late completion of the old id is refused; the new request is intact.
+    let late = Completion { id: old, result: Ok((NtStatus::SUCCESS, 4)), staging: b"OLD!".to_vec() };
+    assert_eq!(t.reqs.complete(late), Err(IoError::Stale));
+    assert_eq!(t.reqs.request_cancel(old), Err(IoError::Stale));
+    assert_eq!(t.reqs.state(old), State::Retired);
+    assert_eq!(t.reqs.state(new), State::Submitted);
+    t.reqs.complete(read_done(job, b"new!")).unwrap();
+    t.clear();
+    t.publish(new);
+    assert_eq!(t.steps()[0], Step::Copy(BUF, b"new!".to_vec()));
+}
+
+#[test]
+fn completions_out_of_order_publish_each_request_its_own_data() {
+    let mut t = t();
+    let ids: Vec<_> = (0..4).map(|_| t.prepare(read(4), None, None)).collect();
+    let mut jobs: Vec<_> = ids.iter().map(|&id| t.submit(id)).collect();
+    // The executor finishes them last first.
+    jobs.reverse();
+    for (i, job) in jobs.into_iter().enumerate() {
+        let tag = [b'a' + i as u8; 4];
+        let id = job.id;
+        t.reqs.complete(read_done(job, &tag)).unwrap();
+        t.clear();
+        t.publish(id);
+        assert_eq!(t.steps()[0], Step::Copy(BUF, tag.to_vec()));
+        assert_eq!(t.reqs.retire(id), Ok(true));
+    }
+    assert!(t.reqs.is_empty());
+    for id in ids {
+        assert_eq!(t.reqs.state(id), State::Retired);
+    }
+}
+
+#[test]
+fn short_reads_copy_what_was_read_and_end_of_file_publishes_no_notification() {
+    let mut t = t();
+    let event = t.event(false);
+    // Short: 3 of 8 bytes.
+    let id = t.prepare(read(8), Some(event.clone()), None);
+    let job = t.submit(id);
+    t.reqs.complete(read_done(job, b"abc")).unwrap();
+    t.clear();
+    let r = t.publish(id);
+    assert_eq!(t.steps()[..2], [Step::Copy(BUF, b"abc".to_vec()), Step::Copy(IOSB, iosb_bytes(NtStatus::SUCCESS, 3))]);
+    assert!(r.event && t.signaled(&event));
+    t.reqs.retire(id).unwrap();
+
+    // End of file: the IOSB says so (D45), the status is an error, so an
+    // immediate request sets no event and queues no APC.
+    let id = t.prepare(read(8), Some(event.clone()), Some(ApcDescriptor { routine: 1, context: 2 }));
+    let job = t.submit(id);
+    assert!(!t.signaled(&event));
+    t.reqs.complete(read_done(job, b"")).unwrap();
+    t.clear();
+    let r = t.publish(id);
+    assert_eq!(t.steps(), vec![Step::Copy(IOSB, iosb_bytes(NtStatus::END_OF_FILE, 0))]);
+    assert_eq!((r.status, r.event, r.apc), (NtStatus::END_OF_FILE, false, None));
+    assert!(!t.signaled(&event), "left reset");
+}
+
+#[test]
+fn an_immediate_failure_writes_nothing_and_notifies_nothing() {
+    let mut t = t();
+    let event = t.event(true);
+    let id = t.prepare(write(b"z"), Some(event.clone()), Some(ApcDescriptor { routine: 1, context: 2 }));
+    let job = t.submit(id);
+    let Operation::Write { data, .. } = job.operation else { panic!() };
+    t.reqs.complete(Completion { id, result: Err(NtStatus::DISK_FULL), staging: data }).unwrap();
+    t.clear();
+    let r = t.publish(id);
+    assert!(t.steps().is_empty());
+    assert_eq!((r.status, r.copy), (NtStatus::DISK_FULL, CopyOutcome::NotWritten));
+    assert!(!t.signaled(&event), "reset at submission, not set");
+}
+
+#[test]
+fn a_pended_request_always_publishes_once_with_its_iosb() {
+    let mut t = t();
+    let event = t.event(false);
+    let apc = ApcDescriptor { routine: 0x7000, context: 9 };
+    let id = t.prepare_mode(read(4), Some(event.clone()), Some(apc), Mode::Asynchronous, true);
+    let job = t.submit(id);
+    t.reqs.pend(id).unwrap();
+    // A pended failure: the caller learns it only through the IOSB, the
+    // event and the APC.
+    t.reqs.complete(Completion { id: job.id, result: Err(NtStatus::END_OF_FILE), staging: Vec::new() }).unwrap();
+    t.clear();
+    let r = t.publish(id);
+    assert_eq!(
+        t.steps(),
+        vec![
+            Step::Copy(IOSB, iosb_bytes(NtStatus::END_OF_FILE, 0)),
+            Step::Set,
+            Step::Apc(CTX.tid, UserApc { routine: 0x7000, context: 9, argument1: IOSB, argument2: 0 }),
+        ]
+    );
+    assert!(r.event);
+    // A synchronous file object's call never pends.
+    let id = t.prepare(read(4), None, None);
+    t.submit(id);
+    assert_eq!(t.reqs.pend(id), Err(IoError::WrongState(State::Submitted)));
+}
+
+#[test]
+fn copy_out_faults_are_recorded_and_stop_the_later_guest_copies() {
+    // Data buffer unmapped (or protected) after submission: the staging is
+    // host memory, so the operation is unaffected; publication records the
+    // fault, writes no IOSB after it (D45) and the immediate caller gets an
+    // access violation, with no event or APC.
+    let mut t = t();
+    let event = t.event(false);
+    t.mem.faults = vec![BUF];
+    let id = t.prepare(read(4), Some(event.clone()), Some(ApcDescriptor { routine: 1, context: 2 }));
+    let job = t.submit(id);
+    t.reqs.complete(read_done(job, b"data")).unwrap();
+    t.clear();
+    let r = t.publish(id);
+    assert!(t.steps().is_empty());
+    assert_eq!((r.status, r.copy), (NtStatus::ACCESS_VIOLATION, CopyOutcome::Faulted { addr: BUF }));
+    assert!(!r.event && r.apc.is_none());
+    assert_eq!(t.reqs.retire(id), Ok(true), "the staging is still released");
+
+    // The IOSB itself invalid at completion.
+    t.mem.faults = vec![IOSB];
+    let id = t.prepare(write(b"w"), Some(event.clone()), None);
+    let job = t.submit(id);
+    let Operation::Write { data, .. } = job.operation else { panic!() };
+    t.reqs.complete(Completion { id, result: Ok((NtStatus::SUCCESS, 1)), staging: data }).unwrap();
+    let r = t.publish(id);
+    assert_eq!((r.status, r.copy), (NtStatus::ACCESS_VIOLATION, CopyOutcome::Faulted { addr: IOSB }));
+    assert!(!t.signaled(&event));
+
+    // A pended request whose buffer faults: the IOSB still reports the
+    // fault and the waiters are released, once.
+    t.mem.faults = vec![BUF];
+    let id = t.prepare_mode(read(4), Some(event.clone()), None, Mode::Asynchronous, true);
+    let job = t.submit(id);
+    t.reqs.pend(id).unwrap();
+    t.reqs.complete(read_done(job, b"data")).unwrap();
+    t.clear();
+    let r = t.publish(id);
+    assert_eq!(t.steps(), vec![Step::Copy(IOSB, iosb_bytes(NtStatus::ACCESS_VIOLATION, 0)), Step::Set]);
+    assert_eq!(r.copy, CopyOutcome::Faulted { addr: BUF });
+}
+
+#[test]
+fn an_apc_to_a_thread_that_ended_is_recorded_as_lost() {
+    let mut t = t();
+    t.notes.live.clear();
+    let id = t.prepare(write(b"a"), None, Some(ApcDescriptor { routine: 1, context: 2 }));
+    let job = t.submit(id);
+    let Operation::Write { data, .. } = job.operation else { panic!() };
+    t.reqs.complete(Completion { id, result: Ok((NtStatus::SUCCESS, 1)), staging: data }).unwrap();
+    assert_eq!(t.publish(id).apc, Some(Err(NtStatus::INVALID_CID)));
+}
+
+#[test]
+fn a_port_packet_follows_the_event_and_never_accompanies_an_apc() {
+    let mut t = t();
+    let event = t.event(false);
+    let id = t
+        .reqs
+        .prepare(Prepare {
+            initiator: CTX,
+            file: Object::NullDevice,
+            access: Access(0x12_019F),
+            mode: Mode::Asynchronous,
+            operation: write(b"pp"),
+            io_status: IOSB,
+            buffer: 0,
+            event: Some(event),
+            apc: None,
+            port: Some(PortAssociation { key: 1, context: 2 }),
+            cancellable: true,
+        })
+        .unwrap();
+    let job = t.submit(id);
+    let Operation::Write { data, .. } = job.operation else { panic!() };
+    t.reqs.complete(Completion { id, result: Ok((NtStatus::SUCCESS, 2)), staging: data }).unwrap();
+    t.clear();
+    let r = t.publish(id);
+    assert_eq!(
+        t.steps(),
+        vec![Step::Copy(IOSB, iosb_bytes(NtStatus::SUCCESS, 2)), Step::Set, Step::Port(NtStatus::SUCCESS, 2)]
+    );
+    assert_eq!((r.apc, r.port), (None, Some(Ok(()))));
+}
+
+#[test]
+fn cancel_competes_with_completion_and_never_frees_the_staging_early() {
+    // Cancel first, then the cancel's own completion, then the original's:
+    // the request stays submitted (the executor still owns its staging)
+    // until the original completion hands the staging back.
+    let mut t = t();
+    let id = t.prepare(write(b"payload"), None, None);
+    let job = t.submit(id);
+    let CancelOutcome::Requested(ticket) = t.reqs.request_cancel(id).unwrap() else { panic!() };
+    assert_eq!(t.reqs.request_cancel(id), Ok(CancelOutcome::AlreadyRequested));
+    assert_eq!(t.reqs.cancel_done(ticket, true), Ok(false));
+    assert_eq!(t.reqs.state(id), State::Submitted, "a cancel completion is not a terminal completion");
+    assert!(!t.reqs.get(id).unwrap().holds_staging());
+    assert_eq!(t.reqs.staged(), 7, "the staging budget is still held");
+    assert_eq!(t.reqs.cancel_done(ticket, true), Err(IoError::Stale), "one completion per cancel");
+    let Operation::Write { data, .. } = job.operation else { panic!() };
+    t.reqs.complete(Completion { id, result: Err(NtStatus::CANCELLED), staging: data }).unwrap();
+    assert_eq!(t.reqs.get(id).unwrap().cancel_found(), Some(true));
+    t.publish(id);
+    assert_eq!(t.reqs.retire(id), Ok(true));
+    assert_eq!(t.reqs.staged(), 0);
+
+    // The original wins: it completes and is published before the cancel's
+    // completion; retirement waits for the cancel's completion, so its
+    // ticket stays valid.
+    let id = t.prepare(write(b"won"), None, None);
+    let job = t.submit(id);
+    let CancelOutcome::Requested(ticket) = t.reqs.request_cancel(id).unwrap() else { panic!() };
+    let Operation::Write { data, .. } = job.operation else { panic!() };
+    t.reqs.complete(Completion { id, result: Ok((NtStatus::SUCCESS, 3)), staging: data }).unwrap();
+    assert_eq!(t.reqs.request_cancel(id), Ok(CancelOutcome::TooLate));
+    t.clear();
+    let r = t.publish(id);
+    assert_eq!(r.status, NtStatus::SUCCESS, "a cancel never overrides a completed operation");
+    assert_eq!(t.reqs.retire(id), Ok(false), "the cancel operation is still outstanding");
+    assert_eq!(t.reqs.state(id), State::Published);
+    assert_eq!(t.reqs.cancel_done(ticket, false), Ok(true), "its completion retires the request");
+    assert_eq!(t.reqs.state(id), State::Retired);
+    assert!(t.reqs.is_empty());
+}
+
+#[test]
+fn a_prepared_request_cancels_at_once_and_the_blocking_executor_cannot_cancel() {
+    let mut t = t();
+    let id = t.prepare(write(b"never"), None, None);
+    assert_eq!(t.reqs.request_cancel(id), Ok(CancelOutcome::Cancelled));
+    assert_eq!(t.reqs.state(id), State::Terminal);
+    assert_eq!(t.reqs.submit(id, &mut t.notes).map(|_| ()), Err(IoError::WrongState(State::Terminal)));
+    t.clear();
+    let r = t.publish(id);
+    assert_eq!((r.status, r.copy), (NtStatus::CANCELLED, CopyOutcome::NotWritten));
+    assert!(t.steps().is_empty());
+    assert_eq!(t.reqs.retire(id), Ok(true));
+
+    let id = t.prepare_mode(read(1), None, None, Mode::Synchronous, false);
+    t.submit(id);
+    assert_eq!(t.reqs.request_cancel(id), Ok(CancelOutcome::NotCancellable));
+}
+
+#[test]
+fn closing_a_file_or_ending_a_thread_requests_cancellation_of_its_requests_only() {
+    let mut t = t();
+    let file = |name: &str| {
+        let dir = std::env::temp_dir();
+        let f = std::fs::File::open(&dir).unwrap();
+        let path = crate::vfs::NtPath::File {
+            root: crate::vfs::Root::C,
+            components: vec![name.into()],
+            trailing_separator: false,
+        };
+        Arc::new(crate::FileObject::new(f, path, true, 0, None))
+    };
+    let (a, b) = (file("a"), file("b"));
+    let mut ids = Vec::new();
+    for (f, tid) in [(&a, 12), (&b, 12), (&a, 16)] {
+        let id = t
+            .reqs
+            .prepare(Prepare {
+                initiator: CallCtx { pid: 8, tid },
+                file: Object::File(f.clone()),
+                access: Access(0x12_019F),
+                mode: Mode::Synchronous,
+                operation: read(1),
+                io_status: IOSB,
+                buffer: BUF,
+                event: None,
+                apc: None,
+                port: None,
+                cancellable: true,
+            })
+            .unwrap();
+        t.submit(id);
+        ids.push(id);
+    }
+    let cancelled: Vec<_> = t.reqs.cancel_file(&a).into_iter().map(|(id, _)| id).collect();
+    assert_eq!(cancelled, vec![ids[0], ids[2]]);
+    let by_thread: Vec<_> = t.reqs.cancel_thread(12).into_iter().collect();
+    assert_eq!(by_thread[0], (ids[0], CancelOutcome::AlreadyRequested));
+    assert!(matches!(by_thread[1], (id, CancelOutcome::Requested(_)) if id == ids[1]));
+    // The request keeps its file object whatever happens to handles.
+    assert!(matches!(t.reqs.get(ids[0]).unwrap().file(), Object::File(f) if Arc::ptr_eq(f, &a)));
+}
+
+#[test]
+fn the_request_and_staging_bounds_refuse_before_anything_happens() {
+    let mut t = t_with(RequestLimits { max_requests: 2, max_staging: 10 });
+    let event = t.event(true);
+    let a = t.prepare(read(6), None, None);
+    let over = Prepare {
+        initiator: CTX,
+        file: Object::NullDevice,
+        access: Access(0),
+        mode: Mode::Synchronous,
+        operation: read(5),
+        io_status: IOSB,
+        buffer: BUF,
+        event: Some(event.clone()),
+        apc: None,
+        port: None,
+        cancellable: true,
+    };
+    assert_eq!(t.reqs.prepare(over), Err(NtStatus::INSUFFICIENT_RESOURCES), "11 bytes of staging over 10");
+    assert!(t.signaled(&event), "a refused request resets nothing");
+    let b = t.prepare(read(4), None, None);
+    assert_eq!(t.reqs.staged(), 10);
+    let mut third = t.reqs.prepare(Prepare {
+        initiator: CTX,
+        file: Object::NullDevice,
+        access: Access(0),
+        mode: Mode::Synchronous,
+        operation: read(0),
+        io_status: IOSB,
+        buffer: BUF,
+        event: None,
+        apc: None,
+        port: None,
+        cancellable: true,
+    });
+    assert_eq!(third, Err(NtStatus::INSUFFICIENT_RESOURCES), "two requests at most");
+    for id in [a, b] {
+        assert_eq!(t.reqs.request_cancel(id), Ok(CancelOutcome::Cancelled));
+        t.publish(id);
+        t.reqs.retire(id).unwrap();
+    }
+    third = Ok(t.prepare(read(10), None, None));
+    assert!(third.is_ok(), "retirement gives the budget back");
+}
+
+#[test]
+fn after_shutdown_commits_nothing_is_written_or_notified_and_requests_still_retire() {
+    let mut t = t();
+    let event = t.event(false);
+    let apc = ApcDescriptor { routine: 1, context: 2 };
+    let id = t.prepare_mode(read(4), Some(event.clone()), Some(apc), Mode::Asynchronous, true);
+    let job = t.submit(id);
+    t.reqs.pend(id).unwrap();
+    t.reqs.close();
+    assert_eq!(
+        t.reqs.prepare(Prepare {
+            initiator: CTX,
+            file: Object::NullDevice,
+            access: Access(0),
+            mode: Mode::Synchronous,
+            operation: read(1),
+            io_status: IOSB,
+            buffer: BUF,
+            event: None,
+            apc: None,
+            port: None,
+            cancellable: true,
+        }),
+        Err(NtStatus::PROCESS_IS_TERMINATING)
+    );
+    // The executor's late completion still returns the staging.
+    t.reqs.complete(read_done(job, b"late")).unwrap();
+    t.clear();
+    let r = t.publish(id);
+    assert!(r.suppressed && t.steps().is_empty(), "no guest write and no notification after the commit");
+    assert!(!t.signaled(&event));
+    assert_eq!(t.reqs.retire(id), Ok(true));
+
+    // The same for a thread the process no longer serves (D72).
+    let mut t = self::t();
+    let id = t.prepare(read(4), None, Some(apc));
+    let job = t.submit(id);
+    t.reqs.complete(read_done(job, b"late")).unwrap();
+    let r = t.reqs.publish(id, true, &mut t.mem, &mut t.notes).unwrap();
+    assert!(r.suppressed && t.steps().iter().all(|s| *s == Step::Reset || !matches!(s, Step::Copy(..))));
+}
+
+#[test]
+fn a_completion_from_another_thread_races_publication_exactly_once() {
+    // Executors on other threads finish requests in any order while the
+    // owner publishes; every request is published exactly once and the
+    // registry ends empty. The registry itself is used under one lock, as
+    // the NT layer uses it.
+    struct Shared {
+        reqs: Requests,
+        published: Vec<RequestId>,
+    }
+    struct NoMem;
+    impl CopyOut for NoMem {
+        fn write(&mut self, _: u64, _: &[u8]) -> Result<(), CopyFault> {
+            Ok(())
+        }
+    }
+    struct NoNotes;
+    impl Notify for NoNotes {
+        fn reset_event(&mut self, _: &SyncObject) {}
+        fn set_event(&mut self, _: &SyncObject) {}
+        fn queue_apc(&mut self, _: u32, _: UserApc) -> Result<(), NtStatus> {
+            Ok(())
+        }
+        fn post_port(&mut self, _: &PortAssociation, _: NtStatus, _: u64) -> Result<(), NtStatus> {
+            Ok(())
+        }
+    }
+    for round in 0..50 {
+        let shared = Arc::new(Mutex::new(Shared { reqs: Requests::default(), published: Vec::new() }));
+        let mut jobs = Vec::new();
+        for _ in 0..16 {
+            let mut s = shared.lock().unwrap();
+            let id = s
+                .reqs
+                .prepare(Prepare {
+                    initiator: CTX,
+                    file: Object::NullDevice,
+                    access: Access(0),
+                    mode: Mode::Asynchronous,
+                    operation: read(16),
+                    io_status: IOSB,
+                    buffer: BUF,
+                    event: None,
+                    apc: None,
+                    port: None,
+                    cancellable: true,
+                })
+                .unwrap();
+            jobs.push(s.reqs.submit(id, &mut NoNotes).unwrap());
+            s.reqs.pend(id).unwrap();
+        }
+        let workers: Vec<_> = jobs
+            .into_iter()
+            .enumerate()
+            .map(|(i, job)| {
+                let shared = shared.clone();
+                std::thread::spawn(move || {
+                    if (i + round) % 3 == 0 {
+                        std::thread::yield_now();
+                    }
+                    let id = job.id;
+                    let mut s = shared.lock().unwrap();
+                    // Odd requests also get a cancel racing their completion.
+                    let ticket = match i % 2 {
+                        1 => match s.reqs.request_cancel(id) {
+                            Ok(CancelOutcome::Requested(t)) => Some(t),
+                            other => panic!("{other:?}"),
+                        },
+                        _ => None,
+                    };
+                    s.reqs.complete(read_done(job, &[i as u8; 16])).unwrap();
+                    s.reqs.publish(id, false, &mut NoMem, &mut NoNotes).unwrap();
+                    s.published.push(id);
+                    let retired = s.reqs.retire(id).unwrap();
+                    if let Some(t) = ticket {
+                        assert!(!retired);
+                        drop(s);
+                        std::thread::yield_now();
+                        let mut s = shared.lock().unwrap();
+                        assert_eq!(s.reqs.cancel_done(t, false), Ok(true));
+                    }
+                })
+            })
+            .collect();
+        for w in workers {
+            w.join().unwrap();
+        }
+        let s = shared.lock().unwrap();
+        let mut seen = s.published.clone();
+        seen.sort_by_key(|id| (id.index, id.generation));
+        seen.dedup();
+        assert_eq!(seen.len(), 16, "each request published exactly once");
+        assert!(s.reqs.is_empty() && s.reqs.staged() == 0);
+    }
+}

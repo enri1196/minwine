@@ -44,6 +44,7 @@ pub mod files;
 pub mod handles;
 mod info;
 mod objects;
+pub mod pending;
 pub mod sections;
 pub mod sync;
 pub mod threads;
@@ -197,6 +198,9 @@ pub enum Unblocked {
     Cancelled,
     /// Finish under the NT-layer lock again ([`NtLayer::finish`]).
     Finish(Finish),
+    /// A read or write request's terminal completion (D255): publish it
+    /// under the NT-layer lock ([`NtLayer::complete_io`]).
+    Io(pending::Completion),
 }
 
 /// Work a blocking call leaves for the NT-layer lock.
@@ -210,7 +214,7 @@ impl Blocking {
     /// Block. Takes no NT-layer lock.
     pub fn run(self) -> Unblocked {
         let r = match self {
-            Blocking::Io(op) => return Unblocked::Reply(op.run()),
+            Blocking::Io(op) => return op.run(),
             Blocking::Diagnostic(op) => {
                 op.run();
                 return Unblocked::Reply(NtReply::Status(NtStatus::SUCCESS));
@@ -259,6 +263,8 @@ pub struct NtLayer {
     names: waits::Names,
     /// The waitable timers' deadlines (D253).
     timers: timers::Timers,
+    /// Pending read and write requests (D255).
+    pending: pending::Requests,
     /// Never set while the process runs: waits on the process.
     process_event: sync::SyncObject,
     /// Always set: waits on file objects.
@@ -317,6 +323,7 @@ impl NtLayer {
             threads,
             names: waits::Names::default(),
             timers: timers::Timers::default(),
+            pending: pending::Requests::new(pending::RequestLimits::default()),
             process_event,
             always_signaled,
             lock_event,
@@ -512,7 +519,53 @@ impl NtLayer {
                 Unblocked::Retry(req) => self.handle(ctx, req),
                 Unblocked::Cancelled => NtReply::Status(NtStatus::THREAD_IS_TERMINATING),
                 Unblocked::Finish(f) => self.finish(ctx, f),
+                Unblocked::Io(c) => self.complete_io_recorded(ctx, c),
             },
+        }
+    }
+
+    /// The pending read and write requests (D255).
+    pub fn requests(&self) -> &pending::Requests {
+        &self.pending
+    }
+
+    /// Submit a prepared request: its event is reset now (D255).
+    pub(crate) fn submit_request(&mut self, id: pending::RequestId) -> pending::Job {
+        let NtLayer { pending, engine, threads, .. } = self;
+        pending.submit(id, &mut LayerNotify { engine, threads }).expect("a request prepared under this lock")
+    }
+
+    /// Publish a read or write request's terminal completion under the
+    /// NT-layer lock (D255), copying to the guest through `out`, and retire
+    /// it. The status the calling thread returns, or `None` if the process
+    /// no longer serves it (nothing was written to the guest, D72).
+    pub fn complete_io(
+        &mut self,
+        ctx: &CallCtx,
+        c: pending::Completion,
+        out: &mut dyn pending::CopyOut,
+    ) -> Option<NtStatus> {
+        let id = c.id;
+        let initiator = self.pending.get(id).map(pending::Request::initiator);
+        if self.pending.complete(c).is_err() {
+            // Not a live submitted request: nothing to publish.
+            return self.serves(ctx.tid).then_some(NtStatus::INTERNAL_ERROR);
+        }
+        let suppress = !initiator.is_some_and(|i| self.serves(i.tid));
+        let NtLayer { pending, engine, threads, .. } = self;
+        let report = pending.publish(id, suppress, out, &mut LayerNotify { engine, threads }).ok()?;
+        let _ = pending.retire(id);
+        (!report.suppressed && self.serves(ctx.tid)).then_some(report.status)
+    }
+
+    /// [`NtLayer::complete_io`] for callers with no guest memory (tests,
+    /// [`NtLayer::handle`]): the guest copies are recorded and returned in
+    /// order as the reply's outputs, for `nt_abi::complete` to write.
+    pub fn complete_io_recorded(&mut self, ctx: &CallCtx, c: pending::Completion) -> NtReply {
+        let mut recorder = pending::Recorder::default();
+        match self.complete_io(ctx, c, &mut recorder) {
+            Some(status) => NtReply::Out { status, outputs: recorder.outputs },
+            None => NtReply::Status(NtStatus::THREAD_IS_TERMINATING),
         }
     }
 
@@ -580,7 +633,13 @@ impl NtLayer {
         }
         let r = match req {
             NtRequest::TerminateProcess { process, exit_status } => self.terminate_process(ctx, process, exit_status),
-            req @ (NtRequest::WriteFile { .. } | NtRequest::ReadFile { .. } | NtRequest::FlushBuffersFile { .. }) => {
+            req @ (NtRequest::WriteFile { .. } | NtRequest::ReadFile { .. }) => {
+                return match files::prepare_data(self, ctx, req) {
+                    Ok(op) => Handled::Block(Blocking::Io(op)),
+                    Err(s) => Handled::Reply(NtReply::Status(s)),
+                };
+            }
+            req @ NtRequest::FlushBuffersFile { .. } => {
                 return match files::prepare_io(self, req) {
                     Ok(op) => Handled::Block(Blocking::Io(op)),
                     Err(s) => Handled::Reply(NtReply::Status(s)),
@@ -748,6 +807,9 @@ impl NtLayer {
         if own {
             let exit_status = sys::terminal::select(sys::terminal::Kind::Guest, exit_status);
             self.exit_status = Some(exit_status);
+            // The shutdown commits: no pending request writes to the guest
+            // or notifies from now on (D255).
+            self.pending.close();
             return Ok(NtReply::ExitProcess { exit_status });
         }
         if process == Handle::NULL {
@@ -787,6 +849,11 @@ impl NtLayer {
             && !self.handles.contains_file(f)
         {
             files::release_locks(self, f);
+            // The last handle went: its file object's pending requests are
+            // asked to cancel (D255). The blocking executor cannot cancel, so
+            // they end normally; the request keeps the object until it
+            // retires, and the numeric handle never names it again.
+            let _ = self.pending.cancel_file(f);
         }
         Ok(())
     }
@@ -944,6 +1011,32 @@ impl NtLayer {
         };
         let handle = self.handles.insert(object, Access(access))?;
         Ok(NtReply::Created { handle, handle_out: cf.handle_out, io_status: cf.io_status, information })
+    }
+}
+
+/// The NT layer's side of a request's notifications (D255): its engine and
+/// thread APC queues.
+struct LayerNotify<'a> {
+    engine: &'a sync::Engine,
+    threads: &'a threads::Threads,
+}
+
+impl pending::Notify for LayerNotify<'_> {
+    fn reset_event(&mut self, event: &sync::SyncObject) {
+        let _ = sync::SyncBackend::reset_event(self.engine, event);
+    }
+
+    fn set_event(&mut self, event: &sync::SyncObject) {
+        let _ = sync::SyncBackend::set_event(self.engine, event);
+    }
+
+    fn queue_apc(&mut self, tid: u32, apc: threads::UserApc) -> Result<(), NtStatus> {
+        threads::queue_apc_in(self.engine, self.threads, tid, apc)
+    }
+
+    fn post_port(&mut self, _: &pending::PortAssociation, _: NtStatus, _: u64) -> Result<(), NtStatus> {
+        // No request has a port before Task 12.
+        Err(NtStatus::NOT_SUPPORTED)
     }
 }
 

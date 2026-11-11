@@ -38,6 +38,15 @@ pub trait NtGateway: Send + Sync {
     fn call(&self, ctx: CallCtx, call: &RawCall) -> Completion;
 }
 
+/// Guarded guest copies for a request's publication (D255).
+struct GuestCopy<'a>(&'a dyn GuestMemory);
+
+impl nt_layer::pending::CopyOut for GuestCopy<'_> {
+    fn write(&mut self, addr: u64, data: &[u8]) -> Result<(), nt_layer::pending::CopyFault> {
+        self.0.write(addr, data).map_err(|_| nt_layer::pending::CopyFault)
+    }
+}
+
 /// The NT layer runs in the same process, on the calling thread's
 /// host stack (plan §4.3, concurrency model).
 pub struct InProcessGateway {
@@ -92,6 +101,15 @@ impl InProcessGateway {
                         // the process stopped serving the thread meanwhile.
                         let mut b = self.lock();
                         return b.serves(ctx.tid).then(|| b.finish(ctx, f));
+                    }
+                    Unblocked::Io(c) => {
+                        // A read or write request's publication (D255): the
+                        // guest copies, then the event and the APC, all under
+                        // the NT-layer lock, so a shutdown committed under the
+                        // same lock is never followed by a guest write.
+                        let mut b = self.lock();
+                        let mut out = GuestCopy(&*self.mem);
+                        return b.complete_io(ctx, c, &mut out).map(NtReply::Status);
                     }
                 },
             }
@@ -311,6 +329,7 @@ mod tests {
     }
     mod apc;
     mod io;
+    mod requests;
     mod timers;
     mod waits;
 }

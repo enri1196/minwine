@@ -859,3 +859,24 @@ fn user_apc_frames_count_the_dispatch_frames_on_the_stack() {
 }
 
 mod timers;
+
+#[test]
+fn a_write_apc_routine_is_checked_pinned_and_run_by_its_thread() {
+    // D255: NtWriteFile's ApcRoutine follows NtQueueApcThread's rule (D250);
+    // the APC is ApcRoutine(ApcContext, IoStatusBlock, 0) on the caller.
+    let a = A::new("io-apc");
+    let (buf, iosb) = (a.page + 0x700, a.page + 0x800);
+    a.rt.mem.write(buf, b"x").unwrap();
+    let write = |routine: u64, context: u64| {
+        RawCall::new(Sysno::NtWriteFile, &[Handle::STD_OUTPUT.0, 0, routine, context, iosb, buf, 1, 0, 0])
+    };
+    assert_eq!(a.status(write(0xdead_0000, 7)), NtStatus::NOT_SUPPORTED, "outside every image");
+    assert!(!lock(&a.rt.modules).get("fixdll.dll").unwrap().pinned);
+    assert_eq!(a.status(write(a.routine, 7)), NtStatus::SUCCESS);
+    assert!(lock(&a.rt.modules).get("fixdll.dll").unwrap().pinned, "pinned for the queued routine");
+    assert_eq!(a.rt.mem.read_u64(iosb + 8).unwrap(), 1, "the IOSB before the APC can run");
+    assert!(a.contexts().is_empty(), "the synchronous call does not run it");
+    assert_eq!(a.status(RawCall::new(Sysno::NtDelayExecution, &[1, a.time(0)])), NtStatus::USER_APC);
+    let log = a.apcs.log.lock().unwrap().clone();
+    assert_eq!(log.iter().map(|(_, args)| (args[0], args[1], args[2])).collect::<Vec<_>>(), vec![(7, iosb, 0)]);
+}

@@ -73,6 +73,22 @@ pub struct CreateFile {
     pub options: u32,
 }
 
+/// The completion arguments of `NtReadFile` and `NtWriteFile` (D255): the
+/// `Event` handle (`Handle::NULL` for none), the `ApcRoutine` (0 for none)
+/// and the `ApcContext`. Decoding takes them as given; the NT layer checks
+/// the event and the runtime the routine.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct IoNotify {
+    pub event: Handle,
+    pub apc_routine: u64,
+    pub apc_context: u64,
+}
+
+impl IoNotify {
+    /// No event, no APC.
+    pub const NONE: IoNotify = IoNotify { event: Handle::NULL, apc_routine: 0, apc_context: 0 };
+}
+
 /// A decoded request. All guest data has been copied in.
 #[derive(Debug, PartialEq, Eq)]
 pub enum NtRequest {
@@ -82,6 +98,7 @@ pub enum NtRequest {
     },
     WriteFile {
         file: Handle,
+        notify: IoNotify,
         io_status: GuestPtr<IoStatusBlock>,
         data: Vec<u8>,
         byte_offset: Option<i64>,
@@ -89,6 +106,7 @@ pub enum NtRequest {
     },
     ReadFile {
         file: Handle,
+        notify: IoNotify,
         io_status: GuestPtr<IoStatusBlock>,
         buffer: GuestPtr<u8>,
         /// Already shortened to [`Limits::max_io_len`].
@@ -1021,13 +1039,8 @@ fn offset_and_key(
 }
 
 fn decode_write_file(a: &[u64], mem: &dyn GuestMemory, limits: &Limits) -> Result<NtRequest, NtStatus> {
-    let (file, event, apc_routine, _apc_context) = (Handle(a[0]), a[1], a[2], a[3]);
+    let (file, notify) = (Handle(a[0]), io_notify(a));
     let (buffer, length) = (a[5], a[6] as u32 as usize);
-
-    // Overlapped I/O and APCs are non-goals (plan §1).
-    if event != 0 || apc_routine != 0 {
-        return Err(NtStatus::NOT_SUPPORTED);
-    }
     let io_status = io_status_ptr(a[4])?;
     if length > limits.max_io_len {
         return Err(NtStatus::INVALID_PARAMETER);
@@ -1035,17 +1048,23 @@ fn decode_write_file(a: &[u64], mem: &dyn GuestMemory, limits: &Limits) -> Resul
     if buffer == 0 && length != 0 {
         return Err(NtStatus::ACCESS_VIOLATION);
     }
+    // Host staging: the data is owned from here on (D255), so the guest
+    // buffer may change or go away while the request is pending.
     let data = mem.read_vec(buffer, length)?;
     let (byte_offset, key) = offset_and_key(mem, a[7], a[8])?;
-    Ok(NtRequest::WriteFile { file, io_status, data, byte_offset, key })
+    Ok(NtRequest::WriteFile { file, notify, io_status, data, byte_offset, key })
+}
+
+/// `(FileHandle, Event, ApcRoutine, ApcContext, ...)`: the completion
+/// arguments of a read or write (D255). An event or APC is no longer refused
+/// here; the NT layer checks the event handle and the runtime the routine.
+fn io_notify(a: &[u64]) -> IoNotify {
+    IoNotify { event: Handle(a[1]), apc_routine: a[2], apc_context: a[3] }
 }
 
 fn decode_read_file(a: &[u64], mem: &dyn GuestMemory, limits: &Limits) -> Result<NtRequest, NtStatus> {
-    let (file, event, apc_routine) = (Handle(a[0]), a[1], a[2]);
+    let (file, notify) = (Handle(a[0]), io_notify(a));
     let (buffer, length) = (a[5], a[6] as u32 as usize);
-    if event != 0 || apc_routine != 0 {
-        return Err(NtStatus::NOT_SUPPORTED);
-    }
     let io_status = io_status_ptr(a[4])?;
     if buffer == 0 && length != 0 {
         return Err(NtStatus::ACCESS_VIOLATION);
@@ -1057,7 +1076,7 @@ fn decode_read_file(a: &[u64], mem: &dyn GuestMemory, limits: &Limits) -> Result
     // Reads may return fewer bytes than asked for; bound the broker's
     // buffer instead of refusing large reads.
     let length = length.min(limits.max_io_len);
-    Ok(NtRequest::ReadFile { file, io_status, buffer: GuestPtr::new(buffer), length, byte_offset, key })
+    Ok(NtRequest::ReadFile { file, notify, io_status, buffer: GuestPtr::new(buffer), length, byte_offset, key })
 }
 
 fn decode_create_file(a: &[u64], mem: &dyn GuestMemory) -> Result<NtRequest, NtStatus> {
