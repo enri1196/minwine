@@ -367,6 +367,17 @@ fn cancel_io_file_ex_decodes() {
 }
 
 #[test]
+fn cancel_io_file_decodes() {
+    // D261: (FileHandle, IoStatusBlock).
+    let m = mem();
+    let c = |iosb| RawCall::new(Sysno::NtCancelIoFile, &[8, iosb]);
+    assert_eq!(d(c(IOSB), &m), Ok(NtRequest::CancelIoFile { file: Handle(8), io_status: GuestPtr::new(IOSB) }));
+    assert_eq!(d(c(0), &m), Err(NtStatus::ACCESS_VIOLATION));
+    assert_eq!(d(c(IOSB + 4), &m), Err(NtStatus::DATATYPE_MISALIGNMENT));
+    assert_eq!(d(RawCall::new(Sysno::NtCancelIoFile, &[8, IOSB, 0]), &m), Err(NtStatus::INVALID_PARAMETER));
+}
+
+#[test]
 fn call_shape_errors() {
     let m = mem();
     let l = Limits::default();

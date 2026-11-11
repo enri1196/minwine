@@ -505,7 +505,6 @@ fn create_option_and_access_checks() {
     let mut t = T::new("options");
     let n = r"\??\C:\work\f";
     let c = |t: &mut T, access, options| t.create(0, n, access, disp::FILE_OPEN_IF, options).0;
-    assert_eq!(c(&mut t, RW, 0), NtStatus::NOT_SUPPORTED, "asynchronous I/O");
     let no_sync = acc::FILE_READ_DATA | acc::FILE_WRITE_DATA;
     assert_eq!(c(&mut t, no_sync, SYNC), NtStatus::INVALID_PARAMETER, "synchronous I/O needs SYNCHRONIZE");
     assert_eq!(c(&mut t, RW, SYNC | opt::FILE_SYNCHRONOUS_IO_ALERT), NtStatus::INVALID_PARAMETER);
@@ -518,6 +517,10 @@ fn create_option_and_access_checks() {
     assert_eq!(c(&mut t, RW, SYNC | opt::FILE_OPEN_BY_FILE_ID), NtStatus::NOT_SUPPORTED);
     assert_eq!(c(&mut t, RW | acc::ACCESS_SYSTEM_SECURITY, SYNC), NtStatus::PRIVILEGE_NOT_HELD);
     assert!(!t._dirs.path("work/f").exists(), "nothing was created by a refused call");
+    // Neither synchronous option: an asynchronous file object (D260; it was
+    // refused with STATUS_NOT_SUPPORTED before Task 11).
+    assert_eq!(c(&mut t, RW, 0), NtStatus::SUCCESS, "asynchronous I/O");
+    assert!(t._dirs.path("work/f").exists());
     // Bad share access, file attributes, object attributes.
     t.set_name(0, n);
     let bad = |share: u64, attrs: u64| {

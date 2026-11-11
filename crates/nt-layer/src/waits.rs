@@ -6,8 +6,9 @@
 //! - A wait resolves its handles under the broker lock and returns a
 //!   [`Blocking`] wait, which the gateway runs after releasing the lock
 //!   (D69). Threads and the process are waitable through engine events;
-//!   file objects are always signaled, as a synchronous file object's
-//!   event is between operations.
+//!   synchronous file objects are always signaled, as a synchronous file
+//!   object's event is between operations; an asynchronous one has its own
+//!   event (D260).
 //! - The unified wait contract (D243): a [`WaitOp`] is the resolved NT
 //!   objects, then any runtime [`ReadySource`]s its owning task appends
 //!   ([`WaitOp::add_ready`]), waited for in one engine wait. Wait-any
@@ -416,7 +417,9 @@ fn waitable(b: &NtLayer, ctx: &CallCtx, h: Handle) -> Result<SyncObject, NtStatu
         Object::Sync(s) => s.obj.clone(),
         Object::Thread(t) => t.exited.clone(),
         Object::Process => b.process_event.clone(),
-        Object::File(_) | Object::StdStream(_) | Object::NullDevice => b.always_signaled.clone(),
+        // An asynchronous file object waits for its own event (D260).
+        Object::File(f) => f.signal.clone().unwrap_or_else(|| b.always_signaled.clone()),
+        Object::StdStream(_) | Object::NullDevice => b.always_signaled.clone(),
         Object::Section(_) => unreachable!("refused above"),
     })
 }

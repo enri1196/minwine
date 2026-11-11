@@ -496,6 +496,10 @@ impl Requests {
         if let Some(e) = &r.event {
             n.reset_event(e);
         }
+        // An asynchronous file object's own event goes with it (D260).
+        if let Some(e) = file_signal(&r.file) {
+            n.reset_event(e);
+        }
         r.state = State::Submitted;
         let operation = r.operation.take().expect("a prepared request owns its operation");
         Ok(Job { id, operation })
@@ -600,6 +604,18 @@ impl Requests {
         self.cancel_where(|r| r.initiator.tid == tid)
     }
 
+    /// `NtCancelIoFile` (D261): request cancellation of the live requests on
+    /// `file` that thread `tid` issued.
+    pub fn cancel_thread_file(
+        &mut self,
+        file: &std::sync::Arc<crate::FileObject>,
+        tid: u32,
+    ) -> Vec<(RequestId, CancelOutcome)> {
+        self.cancel_where(|r| {
+            r.initiator.tid == tid && matches!(&r.file, Object::File(f) if std::sync::Arc::ptr_eq(f, file))
+        })
+    }
+
     fn cancel_where(&mut self, pick: impl Fn(&Request) -> bool) -> Vec<(RequestId, CancelOutcome)> {
         let ids: Vec<RequestId> = self
             .slots
@@ -689,6 +705,9 @@ impl Requests {
                 n.set_event(e);
                 report.event = true;
             }
+            if let Some(e) = file_signal(&r.file) {
+                n.set_event(e);
+            }
             if let Some(apc) = r.apc {
                 let apc = UserApc { routine: apc.routine, context: apc.context, argument1: r.io_status, argument2: 0 };
                 report.apc = Some(n.queue_apc(r.initiator.tid, apc));
@@ -720,6 +739,14 @@ impl Requests {
         self.live -= 1;
         self.staged -= reserved;
         Ok(true)
+    }
+}
+
+/// The file object's own event, if it is an asynchronous one (D260).
+fn file_signal(file: &Object) -> Option<&SyncObject> {
+    match file {
+        Object::File(f) => f.signal.as_ref(),
+        _ => None,
     }
 }
 

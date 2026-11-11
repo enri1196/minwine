@@ -305,8 +305,10 @@ pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -
         _ => None,
     };
     let append_only = matches!(operation, pending::Operation::Write { .. }) && access.0 & acc::FILE_WRITE_DATA == 0;
+    // A zero-length request completes before its call returns (D260).
     let executor = executor.filter(|_| {
         matches!(offset, Some(o) if o >= 0)
+            && length > 0
             && !append_only
             && b.locks.lock().unwrap_or_else(|p| p.into_inner()).is_empty()
     });
@@ -827,6 +829,28 @@ pub(crate) fn cancel_io(
     if !found {
         return Err(NtStatus::NOT_FOUND);
     }
+    Ok(NtReply::io(NtStatus::SUCCESS, 0, io_status))
+}
+
+/// `NtCancelIoFile` (D261): ask the live requests on the handle's file
+/// object that the calling thread issued to cancel. Success whether or not
+/// one was reached (`CancelIo` documents no not-found case); it does not
+/// wait for them.
+pub(crate) fn cancel_io_thread(
+    b: &mut NtLayer,
+    ctx: &CallCtx,
+    h: Handle,
+    io_status: guest_mem::GuestPtr<nt_abi::IoStatusBlock>,
+) -> Result<NtReply, NtStatus> {
+    let f = match &entry(b, h)?.object {
+        Object::File(f) => f.clone(),
+        Object::StdStream(_) | Object::NullDevice => return Ok(NtReply::io(NtStatus::SUCCESS, 0, io_status)),
+        Object::Process | Object::Thread(_) | Object::Sync(_) | Object::Section(_) => {
+            return Err(NtStatus::OBJECT_TYPE_MISMATCH);
+        }
+    };
+    let outcomes = b.pending.cancel_thread_file(&f, ctx.tid);
+    b.send_cancels(&outcomes);
     Ok(NtReply::io(NtStatus::SUCCESS, 0, io_status))
 }
 

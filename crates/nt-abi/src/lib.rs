@@ -225,6 +225,12 @@ pub enum NtRequest {
         request: u64,
         io_status: GuestPtr<IoStatusBlock>,
     },
+    /// `NtCancelIoFile` (D261): the calling thread's requests on the
+    /// handle's file object.
+    CancelIoFile {
+        file: Handle,
+        io_status: GuestPtr<IoStatusBlock>,
+    },
     /// `MinwineLog(Message, Length)`: a diagnostic line from the guest
     /// runtime, at most [`MAX_LOG_LEN`] bytes (D66). Guest-controlled text.
     Log {
@@ -745,6 +751,10 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
         Sysno::NtCancelIoFileEx => {
             // (FileHandle, IoRequestToCancel, IoStatusBlock)
             Ok(NtRequest::CancelIoFileEx { file: Handle(a[0]), request: a[1], io_status: io_status_ptr(a[2])? })
+        }
+        Sysno::NtCancelIoFile => {
+            // (FileHandle, IoStatusBlock)
+            Ok(NtRequest::CancelIoFile { file: Handle(a[0]), io_status: io_status_ptr(a[1])? })
         }
         Sysno::MinwineLog => {
             // (Message, Length: ULONG)

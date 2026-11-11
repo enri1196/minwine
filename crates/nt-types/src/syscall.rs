@@ -209,6 +209,8 @@ syscalls! {
     90 NtOpenTimer                  Broker  3;
     91 NtSetTimer                   Local   7;
     92 NtCancelTimer                Local   2;
+    // M9 Task 11: the calling thread's requests on a file (D261).
+    93 NtCancelIoFile               Broker  2;
 }
 
 impl Sysno {
@@ -309,7 +311,11 @@ mod tests {
         assert_eq!(Sysno::from_raw(92), Some(Sysno::NtCancelTimer));
         assert_eq!(Sysno::NtCancelTimer.desc().class, Class::Local);
         assert_eq!(Sysno::NtCancelTimer.desc().argc, 2);
-        assert_eq!(Sysno::from_raw(93), None);
+        // D261: appended after 92.
+        assert_eq!(Sysno::from_raw(93), Some(Sysno::NtCancelIoFile));
+        assert_eq!(Sysno::NtCancelIoFile.desc().class, Class::Broker);
+        assert_eq!(Sysno::NtCancelIoFile.desc().argc, 2);
+        assert_eq!(Sysno::from_raw(94), None);
     }
 
     #[test]

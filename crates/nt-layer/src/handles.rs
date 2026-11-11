@@ -88,8 +88,9 @@ pub struct FileObject {
     /// for relative opens.
     pub path: Mutex<NtPath>,
     pub is_dir: bool,
-    /// The file pointer. All files are synchronous (plan M3), so the I/O
-    /// manager's per-object position applies.
+    /// The file pointer: the I/O manager keeps it for a synchronous file
+    /// object; an asynchronous one's requests carry explicit offsets (D255,
+    /// D260).
     pub position: AtomicU64,
     /// The create options `FileModeInformation` reports.
     pub mode: u32,
@@ -100,6 +101,11 @@ pub struct FileObject {
     /// semantics: unlinked when the last handle closes.
     pub delete_on_close: AtomicBool,
     pub scan: Mutex<Option<DirScan>>,
+    /// An asynchronous file object's own notification event (D260): a wait
+    /// on its handle waits for it; each read or write resets it at
+    /// submission and sets it when the request's event would be set. `None`
+    /// for a synchronous file object, which is always signalled (D255).
+    pub signal: Option<crate::sync::SyncObject>,
 }
 
 /// The host descriptor, for an asynchronous executor (D257), which keeps
@@ -124,6 +130,7 @@ impl FileObject {
             host: Mutex::new(host),
             delete_on_close: AtomicBool::new(false),
             scan: Mutex::new(None),
+            signal: None,
         }
     }
 

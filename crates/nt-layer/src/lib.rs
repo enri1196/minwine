@@ -593,9 +593,9 @@ impl NtLayer {
 
     /// Typed host setup (D93): `file`, a host file or pipe the runtime
     /// opened, as a file object with these create `options` and `access`.
-    /// Without `FILE_SYNCHRONOUS_IO_*` it is an asynchronous file object,
-    /// which `NtCreateFile` cannot open before Task 11; tests of the reactor
-    /// use this until then.
+    /// Without `FILE_SYNCHRONOUS_IO_*` it is an asynchronous file object
+    /// (D260), with its own event; tests of the reactor use this for host
+    /// pipes, which no guest can open before Task 15.
     pub fn insert_host_file(
         &mut self,
         file: std::fs::File,
@@ -606,7 +606,16 @@ impl NtLayer {
         let path = NtPath::File { root: vfs::Root::C, components: vec![name.into()], trailing_separator: false };
         let mut object = FileObject::new(file, path, false, options, None);
         object.opened_access = access;
+        if options & (opt::FILE_SYNCHRONOUS_IO_ALERT | opt::FILE_SYNCHRONOUS_IO_NONALERT) == 0 {
+            object.signal = Some(self.file_signal()?);
+        }
         self.handles.insert(Object::File(Arc::new(object)), Access(access))
+    }
+
+    /// A new asynchronous file object's own event (D260): a notification
+    /// event, not signalled.
+    fn file_signal(&self) -> Result<sync::SyncObject, NtStatus> {
+        sync::SyncBackend::create_event(&self.engine, true, false).map_err(|_| NtStatus::INSUFFICIENT_RESOURCES)
     }
 
     /// Submit a prepared request: its event is reset now (D255).
@@ -813,6 +822,7 @@ impl NtLayer {
                 files::unlock(self, file, offset, length, key).map(|()| NtReply::io(NtStatus::SUCCESS, 0, io_status))
             }
             NtRequest::CancelIoFileEx { file, request, io_status } => files::cancel_io(self, file, request, io_status),
+            NtRequest::CancelIoFile { file, io_status } => files::cancel_io_thread(self, ctx, file, io_status),
             NtRequest::QueryInformationProcess { process, class, buffer, length, return_length } => {
                 info::query_process(self, process, class, length, buffer.addr())
                     .map(|data| query_reply(buffer.addr(), data, return_length))
@@ -1020,10 +1030,8 @@ impl NtLayer {
         {
             return Err(NtStatus::INVALID_PARAMETER);
         }
-        // Asynchronous I/O is a non-goal (plan §1, M3).
-        if sync == 0 {
-            return Err(NtStatus::NOT_SUPPORTED);
-        }
+        // Without either synchronous option the file object is asynchronous
+        // (D260): its reads and writes need an explicit offset and may pend.
         if o & opt::FILE_OPEN_BY_FILE_ID != 0 {
             return Err(NtStatus::NOT_SUPPORTED);
         }
@@ -1088,6 +1096,9 @@ impl NtLayer {
                 object.opened_access = access;
                 object.share_access = cf.share_access;
                 object.io = io;
+                if sync == 0 {
+                    object.signal = Some(self.file_signal()?);
+                }
                 if o & opt::FILE_DELETE_ON_CLOSE != 0 {
                     files::dispose(&object, nt_types::file::disposition_ex::DELETE)?;
                 }

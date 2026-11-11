@@ -1,4 +1,4 @@
-//! M9 Task 10 (D257, D258): requests of asynchronous file objects go to an
+//! M9 Tasks 10 and 11 (D257, D258, D260, D261): requests of asynchronous file objects go to an
 //! injected executor and return `STATUS_PENDING`; their completion is
 //! published later; `NtCancelIoFileEx` reaches them; executor refusals and
 //! cancel/complete permutations through the decoder.
@@ -190,8 +190,13 @@ fn what_the_executor_cannot_express_completes_on_the_calling_thread() {
     assert_eq!(t.rw(Sysno::NtWriteFile, g, Handle::NULL, IOSB, 1, 0), NtStatus::SUCCESS);
     assert_eq!(std::fs::read(t._dirs.path("work/b.bin")).unwrap(), b"xy");
     assert!(fake.jobs.lock().unwrap().is_empty(), "none reached the executor");
-    // A zero-length read pends like any other (the reactor completes it).
-    assert_eq!(t.rw(Sysno::NtReadFile, f, Handle::NULL, IOSB, 0, 0), NtStatus::PENDING);
+    // A zero-length read or write completes before its call returns (D260).
+    t.m.write(IOSB, &[0xEE; 16]).unwrap();
+    assert_eq!(t.rw(Sysno::NtReadFile, f, Handle::NULL, IOSB, 0, 0), NtStatus::SUCCESS);
+    assert_eq!(t.m.read_vec(IOSB, 16).unwrap(), [0u8; 16], "(STATUS_SUCCESS, 0)");
+    assert_eq!(t.rw(Sysno::NtWriteFile, f, Handle::NULL, IOSB, 0, 3), NtStatus::SUCCESS);
+    assert!(fake.jobs.lock().unwrap().is_empty(), "none reached the executor");
+    assert_eq!(std::fs::read(t._dirs.path("work/a.bin")).unwrap(), b"abcde");
 }
 
 #[test]
@@ -334,4 +339,125 @@ fn a_request_survives_its_thread_and_shutdown_suppresses_publication() {
     assert_eq!(t.m.read_vec(IOSB, 16).unwrap(), vec![0xEE; 16]);
     assert!(!t.is_set(e2));
     assert!(t.b.requests().is_empty());
+}
+
+// ---- M9 Task 11 (D260, D261)
+
+impl T {
+    /// A wait on `h` that must not block: `STATUS_SUCCESS` or `STATUS_TIMEOUT`.
+    fn poll_handle(&mut self, h: Handle) -> NtStatus {
+        self.m.write_u64(BUF + 0xA000, 0).unwrap();
+        self.call(RawCall::new(Sysno::NtWaitForSingleObject, &[h.0, 0, BUF + 0xA000]))
+    }
+
+    fn cancel_mine(&mut self, ctx: &CallCtx, h: Handle) -> NtStatus {
+        self.call_as(ctx, RawCall::new(Sysno::NtCancelIoFile, &[h.0, OUT]))
+    }
+}
+
+#[test]
+fn nt_create_file_opens_an_asynchronous_file_object_whose_handle_waits_for_its_requests() {
+    let (mut t, fake) = T::with_fake("async-open");
+    std::fs::write(t._dirs.path("work/a.bin"), b"0123456789").unwrap();
+    // Neither FILE_SYNCHRONOUS_IO_* option (D260); SYNCHRONIZE is not needed.
+    let (s, f) = t.create(0, r"\??\C:\work\a.bin", RW_ACCESS, disp::FILE_OPEN, opt::FILE_NON_DIRECTORY_FILE);
+    assert_eq!(s, NtStatus::SUCCESS);
+    assert_eq!(t.query_file(f, info_class::FILE_MODE_INFORMATION, 4), NtStatus::SUCCESS);
+    assert_eq!(t.m.read_u32(BUF).unwrap() & (opt::FILE_SYNCHRONOUS_IO_ALERT | opt::FILE_SYNCHRONOUS_IO_NONALERT), 0);
+    // Its own event: not signalled when it is created.
+    assert_eq!(t.poll_handle(f), NtStatus::TIMEOUT);
+    // A read with no offset is refused before anything happens (D255).
+    let s = t.call(RawCall::new(Sysno::NtReadFile, &[f.0, 0, 0, 0, IOSB, BUF, 4, 0, 0]));
+    assert_eq!(s, NtStatus::INVALID_PARAMETER);
+    // A pended read: the handle is reset at submission and set at publication,
+    // also when the request has an event of its own.
+    let e = t.async_event(true);
+    assert_eq!(t.rw(Sysno::NtReadFile, f, e, IOSB, 4, 2), NtStatus::PENDING);
+    assert_eq!(t.poll_handle(f), NtStatus::TIMEOUT, "pending");
+    let job = T::take_job(&fake);
+    t.finish(job, Ok((NtStatus::SUCCESS, 4)), b"2345");
+    assert_eq!(t.poll_handle(f), NtStatus::SUCCESS, "set at publication");
+    assert!(t.is_set(e));
+    assert_eq!(t.m.read_vec(BUF, 4).unwrap(), b"2345");
+    // An immediate error leaves it reset (the request's event rule, D255).
+    let g = t.create(0, r"\??\C:\work\a.bin", acc::FILE_READ_DATA | acc::SYNCHRONIZE, disp::FILE_OPEN, 0).1;
+    t.m.write(BUF, b"zz").unwrap();
+    assert_eq!(t.rw(Sysno::NtWriteFile, g, Handle::NULL, IOSB, 2, 0), NtStatus::ACCESS_DENIED);
+    assert_eq!(t.poll_handle(g), NtStatus::TIMEOUT, "refused before it began: never reset or set");
+    *fake.refuse_submit.lock().unwrap() = Some(NtStatus::INSUFFICIENT_RESOURCES);
+    assert_eq!(t.rw(Sysno::NtReadFile, f, Handle::NULL, IOSB, 2, 0), NtStatus::INSUFFICIENT_RESOURCES);
+    assert_eq!(t.poll_handle(f), NtStatus::TIMEOUT, "reset at submission, not set after an immediate error");
+    *fake.refuse_submit.lock().unwrap() = None;
+    // An immediate success (zero length): set before the call returns.
+    assert_eq!(t.rw(Sysno::NtReadFile, f, Handle::NULL, IOSB, 0, 0), NtStatus::SUCCESS);
+    assert_eq!(t.poll_handle(f), NtStatus::SUCCESS);
+    // A duplicate handle names the same object and the same event.
+    t.m.write_u64(OUT, 0).unwrap();
+    let dup = RawCall::new(Sysno::NtDuplicateObject, &[u64::MAX, f.0, u64::MAX, OUT, 0, 0, 2]);
+    assert_eq!(t.call(dup), NtStatus::SUCCESS);
+    let d = Handle(t.m.read_u64(OUT).unwrap());
+    assert_eq!(t.rw(Sysno::NtReadFile, f, Handle::NULL, IOSB, 1, 0), NtStatus::PENDING);
+    assert_eq!(t.poll_handle(d), NtStatus::TIMEOUT);
+    let job = T::take_job(&fake);
+    t.finish(job, Ok((NtStatus::SUCCESS, 1)), b"0");
+    assert_eq!(t.poll_handle(d), NtStatus::SUCCESS);
+    // A synchronous file object stays always signalled.
+    let s = t.open(r"\??\C:\work\a.bin", acc::FILE_READ_DATA);
+    assert_eq!(t.poll_handle(s), NtStatus::SUCCESS);
+    assert!(fake.jobs.lock().unwrap().is_empty());
+}
+
+#[test]
+fn nt_cancel_io_file_reaches_only_the_calling_threads_requests_on_the_file() {
+    let (mut t, fake) = T::with_fake("async-cancel-mine");
+    let f = t.async_file("work/a.bin", b"abcdef", RW_ACCESS);
+    let other = t.async_file("work/b.bin", b"zz", RW_ACCESS);
+    let reg = t.b.register_thread(0x1F_FFFF, 0, 0, 0).unwrap();
+    let them = CallCtx { pid: 8, tid: reg.tid };
+    // Nothing pending: still success, with its IO_STATUS_BLOCK written (D261).
+    t.m.write(OUT, &[0xEE; 16]).unwrap();
+    assert_eq!(t.cancel_mine(&CTX, f), NtStatus::SUCCESS);
+    assert_eq!(t.iosb_at(OUT), (NtStatus::SUCCESS, 0));
+    t.m.map(0x30_0000, 48);
+    let (a, b, c) = (0x30_0000, 0x30_0010, 0x30_0020);
+    // a: mine on f; b: theirs on f; c: mine on the other file.
+    assert_eq!(t.rw(Sysno::NtReadFile, f, Handle::NULL, a, 2, 0), NtStatus::PENDING);
+    t.m.write_u64(OFF, 2).unwrap();
+    let theirs = RawCall::new(Sysno::NtReadFile, &[f.0, 0, 0, 0, b, BUF, 2, OFF, 0]);
+    assert_eq!(t.call_as(&them, theirs), NtStatus::PENDING);
+    assert_eq!(t.rw(Sysno::NtReadFile, other, Handle::NULL, c, 2, 0), NtStatus::PENDING);
+    let jobs: Vec<AsyncJob> = std::mem::take(&mut *fake.jobs.lock().unwrap());
+    assert_eq!(t.cancel_mine(&CTX, f), NtStatus::SUCCESS);
+    let tickets = fake.tickets.lock().unwrap().clone();
+    assert_eq!(tickets.len(), 1, "only this thread's request on this file");
+    assert_eq!(tickets[0].request(), jobs[0].job.id);
+    // Asked again before it completes: no second cancel operation.
+    assert_eq!(t.cancel_mine(&CTX, f), NtStatus::SUCCESS);
+    assert_eq!(fake.tickets.lock().unwrap().len(), 1);
+    // The other thread's CancelIo reaches its own request only.
+    assert_eq!(t.cancel_mine(&them, f), NtStatus::SUCCESS);
+    let tickets = fake.tickets.lock().unwrap().clone();
+    assert_eq!(tickets.len(), 2);
+    assert_eq!(tickets[1].request(), jobs[1].job.id);
+    // The call did not wait: every request is still submitted.
+    for j in &jobs {
+        assert_eq!(t.b.requests().state(j.job.id), pending::State::Submitted);
+    }
+    // Completion as usual: one cancelled, one won, the untouched one done.
+    let mut it = jobs.into_iter();
+    let (ja, jb, jc) = (it.next().unwrap(), it.next().unwrap(), it.next().unwrap());
+    assert_eq!(t.finish(ja, Err(NtStatus::CANCELLED), b"").status, NtStatus::CANCELLED);
+    assert_eq!(t.iosb_at(a), (NtStatus::CANCELLED, 0));
+    assert_eq!(t.finish(jb, Ok((NtStatus::SUCCESS, 2)), b"cd").status, NtStatus::SUCCESS);
+    assert_eq!(t.finish(jc, Ok((NtStatus::SUCCESS, 2)), b"zz").status, NtStatus::SUCCESS);
+    for ticket in tickets {
+        assert_eq!(t.b.cancel_completed(ticket, true), Ok(true));
+    }
+    assert!(t.b.requests().is_empty());
+    // Handles that are not files.
+    let e = t.async_event(false);
+    assert_eq!(t.cancel_mine(&CTX, e), NtStatus::OBJECT_TYPE_MISMATCH);
+    assert_eq!(t.cancel_mine(&CTX, Handle::CURRENT_THREAD), NtStatus::OBJECT_TYPE_MISMATCH);
+    assert_eq!(t.cancel_mine(&CTX, Handle(0x7FF0)), NtStatus::INVALID_HANDLE);
+    assert_eq!(t.call(RawCall::new(Sysno::NtCancelIoFile, &[f.0, 0])), NtStatus::ACCESS_VIOLATION);
 }
