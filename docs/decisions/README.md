@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-259 entries: 248 active, 11 superseded.
+262 entries: 251 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -284,5 +284,8 @@ is in `claude.md`, section "Decisions".
 | D257 | M9 Task 10: one bounded io_uring reactor per process, the second executor of pending requests | active | M9 | — | — | [D257-m9-task-10-one-bounded-io-uring-reactor-per-process-and-its-request-executor.md](D257-m9-task-10-one-bounded-io-uring-reactor-per-process-and-its-request-executor.md) |
 | D258 | M9 Task 10: NtCancelIoFileEx finds pending requests; a request survives its thread; the last close cancels | active | M9 | — | — | [D258-m9-task-10-ntcanceliofileex-finds-requests-a-request-survives-its-thread-the-last-close-cancels.md](D258-m9-task-10-ntcanceliofileex-finds-requests-a-request-survives-its-thread-the-last-close-cancels.md) |
 | D259 | M9 Task 10: closes on its host tests; the guest case family and the end-to-end disabled-ring run move to Task 11 | active | M9 | — | — | [D259-m9-task-10-closes-on-its-host-tests-the-guest-case-family-and-the-end-to-end-disabled-ring-run-move-to-task-11.md](D259-m9-task-10-closes-on-its-host-tests-the-guest-case-family-and-the-end-to-end-disabled-ring-run-move-to-task-11.md) |
+| D260 | M9 Task 11: asynchronous file objects and the Win32 overlapped wrappers | active | M9 | — | — | [D260-m9-task-11-asynchronous-file-objects-and-the-win32-overlapped-wrappers.md](D260-m9-task-11-asynchronous-file-objects-and-the-win32-overlapped-wrappers.md) |
+| D261 | M9 Task 11: NtCancelIoFile and CancelIo cancel the calling thread's requests on a file | active | M9 | — | — | [D261-m9-task-11-ntcanceliofile-and-cancelio-cancel-the-calling-thread-s-requests-on-a-file.md](D261-m9-task-11-ntcanceliofile-and-cancelio-cancel-the-calling-thread-s-requests-on-a-file.md) |
+| D262 | M9 Task 11: a diagnostic hold on reactor requests, host-environment and stderr case keys, and the native overlapped fixture | active | M9 | — | — | [D262-m9-task-11-a-diagnostic-hold-on-reactor-requests-host-environment-and-stderr-case-keys-and-the-native-overlapped-fixture.md](D262-m9-task-11-a-diagnostic-hold-on-reactor-requests-host-environment-and-stderr-case-keys-and-the-native-overlapped-fixture.md) |
 
 <!-- index:end -->

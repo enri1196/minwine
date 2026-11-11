@@ -1075,7 +1075,7 @@ Finished UTC and final revision or working-tree diff hash: 2026-11-11; the commi
 
 Closure (2026-11-11, D259): the user decided that Task 10 closes on its host tests, with its three completion items ticked as recorded above. The guest `m9_uring_*` family and the end-to-end disabled-ring run move to Task 11 (D259). Task 10 is `[DONE]`.
 
-### Task 11 [TODO] — Replace pseudo-overlapped wrappers with real Win32 asynchronous I/O
+### Task 11 [PROGRESS] — Replace pseudo-overlapped wrappers with real Win32 asynchronous I/O
 
 Inherited (D259, from Task 10): the guest-visible `m9_uring_*` conformance family (no-display: real regular-file and pipe traffic and the 10,000-request stress from a guest program) and the end-to-end run of the disabled-ring diagnostic. Both need a guest-openable asynchronous file, which this task provides. Inherited (D256, from Task 09 item 3): the kernelbase stack-local IOSB and the `OVERLAPPED.Internal`/`InternalHigh` and `hEvent` path for `ReadFile`/`WriteFile`. Its completion items cover them.
 
@@ -1116,6 +1116,20 @@ stress. [Windows I/O cancellation](https://learn.microsoft.com/en-us/windows/win
 - [ ] Pending operations complete after the issuing wrapper has returned safely.
 - [ ] Event/APC/cancel/result behavior and independent byte effects are verified.
 - [ ] Existing synchronous I/O and mapping conformance remain green.
+
+Execution record (first slice: asynchronous file objects, the overlapped wrappers, CancelIo and the guest case family)
+Owner / agent / session: agent session, 2026-11-11.
+Claimed UTC: 2026-11-11T17:42Z (Tasks 07 and 10 [DONE]).
+Starting branch, HEAD and worktree changes: master at 059a1d5, clean.
+Dependency evidence checked: Task 07 [DONE] (D245, D249, D250, D252: user APC queues, delivery at an alertable wait through ntdll, the loaded-image rule for an APC routine); Task 10 [DONE] by D259 (D257: the reactor, its backlog cancel, `MINWINE_IO_URING=off`; D258: `NtCancelIoFileEx`, thread exit, last close); Task 09 [DONE] by D256 (D255: request states, publication order, the per-operation contract table); D243 (waits outside the NT-layer lock), D244 (native behaviour is authoritative), D92 (host `unsafe` only in `sys`).
+Current model (before any change): `NtCreateFile` refuses an asynchronous open (`STATUS_NOT_SUPPORTED`); `CreateFileW` maps `FILE_FLAG_OVERLAPPED` to no synchronous option and so fails. kernelbase `ReadFile`/`WriteFile` pass a stack `IO_STATUS_BLOCK` and a stack offset copied from the `OVERLAPPED`, no event, and copy the status and count into `Internal`/`InternalHigh` after the call; `ReadFileEx`/`WriteFileEx` fail `ERROR_NOT_SUPPORTED`; `GetOverlappedResult`, `GetOverlappedResultEx`, `CancelIo`, `NtCancelIoFile` are not exported; `CancelIoEx` reaches `NtCancelIoFileEx`. A wait on a file handle is always satisfied. No guest program can open a pipe (the vfs refuses FIFOs; Task 15).
+Design and decision entries: D260 (asynchronous file objects, the file object's event, `ReadFile`/`WriteFile`/`GetOverlappedResult(Ex)`/`ReadFileEx`/`WriteFileEx`/`CancelIoEx` and the low-bit rule), D261 (`NtCancelIoFile`, call 93, and `CancelIo`), D262 (`MINWINE_IO_URING_HOLD_MS`, the `host-env` and `stderr-has` case keys, the `m9_uring*` cases and the native fixture `m9_overlapped_native`), recorded and indexed with this claim before any implementation. Microsoft Learn pages read on 2026-11-11: ReadFile, ReadFileEx, GetOverlappedResult, GetOverlappedResultEx, OVERLAPPED, CancelIo, Testing for the End of a File.
+Changed files / exported APIs: (filled in as the slices land)
+Commands, exit codes and log paths: (filled in as the slices land)
+Windows / compositor / hardware evidence and exact versions: none yet; no native run is started by this task's agent.
+Benchmark baseline and result, if applicable: none.
+Remaining limitations / external blockers / follow-up owners: (filled in at the end of the slice)
+Finished UTC and final revision or working-tree diff hash: (open)
 
 ### Task 12 [TODO] — Implement I/O completion ports and thread-pool I/O
 
