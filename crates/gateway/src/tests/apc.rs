@@ -64,7 +64,10 @@ fn enqueue_wait_and_exit_race() {
             done.store(true, Ordering::Release);
             taken
         });
-        // Queue until the exit refuses one: every repeat races the exit.
+        // Queue until the exit refuses one: every repeat races the exit. The
+        // bound is wall-clock, not a count of queued APCs: a loaded runner can
+        // starve thread B for longer than any fixed number of queueings.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         let mut queued = Vec::new();
         for n in 0.. {
             let apc = UserApc { routine: 0x1000, context: n, argument1: 0, argument2: 0 };
@@ -75,7 +78,7 @@ fn enqueue_wait_and_exit_race() {
                     break;
                 }
             }
-            assert!(n < 1_000_000, "seed {seed}: the thread never exited");
+            assert!(std::time::Instant::now() < deadline, "seed {seed}: the thread never exited within 10 s");
             for _ in 0..spin {
                 std::thread::yield_now();
             }
