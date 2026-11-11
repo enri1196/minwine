@@ -52,12 +52,12 @@ ntdll.dll NtQuerySystemInformation                     partial  tests=conformanc
 ntdll.dll NtQuerySystemTime                            tested   tests=conformance:ntdll_m4,runtime::dispatch::tests
 ntdll.dll NtQueryVirtualMemory                         partial  tests=conformance:ntdll_io,runtime::local::tests   # MemoryBasicInformation only
 ntdll.dll NtQueryVolumeInformationFile                 partial  tests=conformance:ntdll_m4,conformance:ntdll_selfcheck,conformance:k32_more,broker::tests::m4,nt_abi::tests   # volume, size, device, attribute and full size of a fixed virtual volume (D58)
-ntdll.dll NtReadFile                                   tested   tests=conformance:ntdll_io,broker::tests,nt_abi::tests
+ntdll.dll NtReadFile                                   tested   tests=conformance:ntdll_io,broker::tests,nt_abi::tests,nt_layer::pending::tests,nt_layer::tests::m9_io,gateway::tests::requests,runtime::dispatch::tests::apc   # Event, ApcRoutine and ApcContext accepted (D255): pending-request registry, event reset at start and set after the IOSB, APC queued on the caller; the D255 choices where the documentation is silent are unverified natively
 ntdll.dll NtSetInformationFile                         partial  tests=conformance:ntdll_io,conformance:k32_basics,conformance:k32_more,broker::tests,broker::tests::m4   # basic, rename (ex), disposition (ex), position, allocation, end of file; others NOT_IMPLEMENTED
 ntdll.dll NtSetInformationObject                       tested   tests=conformance:ntdll_m4,conformance:ntdll_selfcheck,broker::tests::m4
 ntdll.dll NtTerminateProcess                           tested   tests=conformance:ntdll_io,conformance:ntdll_rtl,broker::tests,gateway::tests
 ntdll.dll NtUnlockFile                                 tested   tests=conformance:k32_basics,conformance:ntdll_selfcheck,broker::tests::m4,nt_abi::tests
-ntdll.dll NtWriteFile                                  tested   tests=conformance:ntdll_io,broker::tests,nt_abi::tests
+ntdll.dll NtWriteFile                                  tested   tests=conformance:ntdll_io,broker::tests,nt_abi::tests,nt_layer::pending::tests,nt_layer::tests::m9_io,gateway::tests::requests,runtime::dispatch::tests::apc   # Event, ApcRoutine and ApcContext accepted (D255): pending-request registry, event reset at start and set after the IOSB, APC queued on the caller; the D255 choices where the documentation is silent are unverified natively
 ntdll.dll RtlAcquirePebLock                            tested   tests=conformance:ntdll_m4
 ntdll.dll RtlAllocateHeap                              tested   tests=conformance:ntdll_rtl,rtl::heap
 ntdll.dll RtlAnsiCharToUnicodeChar                     tested   tests=conformance:ntdll_rtl
@@ -241,12 +241,12 @@ ntdll.dll ZwQuerySystemInformation                     partial  tests=conformanc
 ntdll.dll ZwQuerySystemTime                            tested   tests=conformance:ntdll_m4,runtime::dispatch::tests   # (alias of NtQuerySystemTime)
 ntdll.dll ZwQueryVirtualMemory                         partial  tests=conformance:ntdll_io,conformance:ntdll_rtl,runtime::local::tests   # MemoryBasicInformation only
 ntdll.dll ZwQueryVolumeInformationFile                 partial  tests=conformance:ntdll_m4,conformance:ntdll_selfcheck,conformance:k32_more,broker::tests::m4,nt_abi::tests   # volume, size, device, attribute and full size of a fixed virtual volume (D58)
-ntdll.dll ZwReadFile                                   tested   tests=conformance:ntdll_io,conformance:ntdll_rtl,broker::tests,nt_abi::tests   # (alias of NtReadFile)
+ntdll.dll ZwReadFile                                   tested   tests=conformance:ntdll_io,conformance:ntdll_rtl,broker::tests,nt_abi::tests,nt_layer::pending::tests,nt_layer::tests::m9_io,gateway::tests::requests,runtime::dispatch::tests::apc   # (alias of NtReadFile); Event, ApcRoutine and ApcContext accepted (D255): pending-request registry, event reset at start and set after the IOSB, APC queued on the caller; the D255 choices where the documentation is silent are unverified natively
 ntdll.dll ZwSetInformationFile                         partial  tests=conformance:ntdll_io,conformance:k32_basics,conformance:k32_more,broker::tests,broker::tests::m4   # basic, rename (ex), disposition (ex), position, allocation, end of file; others NOT_IMPLEMENTED
 ntdll.dll ZwSetInformationObject                       tested   tests=conformance:ntdll_m4,conformance:ntdll_selfcheck,broker::tests::m4   # (alias of NtSetInformationObject)
 ntdll.dll ZwTerminateProcess                           tested   tests=conformance:ntdll_io,conformance:ntdll_rtl,broker::tests,gateway::tests   # (alias of NtTerminateProcess)
 ntdll.dll ZwUnlockFile                                 tested   tests=conformance:k32_basics,conformance:ntdll_selfcheck,broker::tests::m4,nt_abi::tests   # (alias of NtUnlockFile)
-ntdll.dll ZwWriteFile                                  tested   tests=conformance:ntdll_io,conformance:ntdll_rtl,broker::tests,nt_abi::tests   # (alias of NtWriteFile)
+ntdll.dll ZwWriteFile                                  tested   tests=conformance:ntdll_io,conformance:ntdll_rtl,broker::tests,nt_abi::tests,nt_layer::pending::tests,nt_layer::tests::m9_io,gateway::tests::requests,runtime::dispatch::tests::apc   # (alias of NtWriteFile); Event, ApcRoutine and ApcContext accepted (D255): pending-request registry, event reset at start and set after the IOSB, APC queued on the caller; the D255 choices where the documentation is silent are unverified natively
 
 # kernelbase (M4): thin wrappers over our ntdll; kernel32 forwards to it.
 # Heap allocation, pointer encoding and critical sections are forwarders

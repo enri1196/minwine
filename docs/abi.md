@@ -1136,3 +1136,40 @@ other number or layout changes.
 - The runtime's scheduler (`crates/runtime/src/timers.rs`) is one host
   thread per process, started at the first `NtSetTimer`, with a monotonic
   and a realtime timerfd and an eventfd; it holds the gateway weakly.
+
+## M9 read and write requests (D255)
+
+No number, argument count or layout changes. `NtReadFile(FileHandle, Event,
+ApcRoutine, ApcContext, IoStatusBlock, Buffer, Length, ByteOffset, Key)` and
+`NtWriteFile` (the same arguments) no longer refuse a non-NULL `Event` or
+`ApcRoutine` with `STATUS_NOT_SUPPORTED`.
+
+- Decode is unchanged otherwise (D45): the IOSB is required and 8-byte
+  aligned, a write's data, `ByteOffset` and `Key` are copied in, a read's
+  length is bounded by `max_io_len`. `Event`, `ApcRoutine` and `ApcContext`
+  are taken as given.
+- Checked before the operation begins, in order: the file handle, its type
+  and access; a non-NULL `Event`, which must be an event handle with
+  `EVENT_MODIFY_STATE` (`STATUS_INVALID_HANDLE`, `STATUS_OBJECT_TYPE_MISMATCH`,
+  `STATUS_ACCESS_DENIED`); `ByteOffset`, where a negative value other than
+  `FILE_USE_FILE_POINTER_POSITION` (-2) and `FILE_WRITE_TO_END_OF_FILE` (-1)
+  is `STATUS_INVALID_PARAMETER`, as is an omitted offset (or -2) on an
+  asynchronous file object; with `FILE_NO_INTERMEDIATE_BUFFERING`, a `Length`
+  or offset (the file pointer when omitted) that is not a multiple of 512 is
+  `STATUS_INVALID_PARAMETER`; then the per-process request bound (4096
+  requests, 256 MiB of staging), else `STATUS_INSUFFICIENT_RESOURCES`. A
+  refused call touches neither the IOSB nor the event.
+- A non-zero `ApcRoutine` must lie in a loaded image, which is pinned (D250);
+  otherwise `STATUS_NOT_SUPPORTED`, before anything else is checked.
+- The event is reset when the operation begins. On completion, under the
+  NT-layer lock: a read's data, then the IOSB, then the event is set, then
+  `ApcRoutine(ApcContext, IoStatusBlock, 0)` is queued as a user APC on the
+  calling thread, delivered at its next alertable wait (D245, D249). The event
+  and the APC follow only a status that is not an error: after
+  `STATUS_END_OF_FILE` (whose IOSB is written, D45), a failure, or a copy
+  fault (`STATUS_ACCESS_VIOLATION`, no IOSB after a data fault) the event
+  stays reset and nothing is queued.
+- Every file object is still synchronous (`NtCreateFile` without a
+  `FILE_SYNCHRONOUS_IO_*` option is `STATUS_NOT_SUPPORTED`), so neither call
+  returns `STATUS_PENDING`. After the process's exit is recorded, a late
+  completion writes nothing and signals nothing.
