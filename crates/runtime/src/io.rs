@@ -21,7 +21,9 @@
 //!
 //! The ring starts at the first asynchronous request; `MINWINE_IO_URING=off`
 //! disables it (D257: such requests then fail with `STATUS_NOT_SUPPORTED`,
-//! and the reason is logged once).
+//! and the reason is logged once). `MINWINE_IO_URING_HOLD_MS=<n>` keeps each
+//! data request in the reactor's backlog for `n` ms before the kernel sees
+//! it, a diagnostic that makes a guest's requests stay pending (D262).
 
 use std::collections::{HashMap, VecDeque};
 use std::os::fd::OwnedFd;
@@ -50,6 +52,10 @@ pub(crate) const WIND_DOWN: Duration = Duration::from_secs(1);
 const MAX_RETRIES: u8 = 8;
 /// The environment switch that disables the ring (D257).
 pub const DISABLE_VAR: &str = "MINWINE_IO_URING";
+/// The diagnostic hold of each data request, in milliseconds (D262).
+pub const HOLD_VAR: &str = "MINWINE_IO_URING_HOLD_MS";
+/// The longest hold [`HOLD_VAR`] accepts.
+const MAX_HOLD_MS: u64 = 60_000;
 
 const KIND_DATA: u64 = 1;
 const KIND_CANCEL: u64 = 2;
@@ -140,6 +146,8 @@ pub(crate) struct Config {
     pub(crate) disabled: Option<String>,
     pub(crate) entries: u32,
     pub(crate) faults: Option<Arc<Faults>>,
+    /// Hold each data request this long before its first operation (D262).
+    pub(crate) hold: Option<Duration>,
 }
 
 impl Config {
@@ -149,8 +157,16 @@ impl Config {
             .ok()
             .filter(|v| matches!(v.as_str(), "off" | "0"))
             .map(|v| format!("{DISABLE_VAR}={v}"));
-        Config { disabled, entries: RING_ENTRIES, faults: None }
+        let hold = std::env::var(HOLD_VAR).ok().and_then(|v| parse_hold(&v));
+        Config { disabled, entries: RING_ENTRIES, faults: None, hold }
     }
+}
+
+/// A [`HOLD_VAR`] value: a whole number of milliseconds from 1 to
+/// [`MAX_HOLD_MS`]; anything else is ignored (D262).
+pub(crate) fn parse_hold(v: &str) -> Option<Duration> {
+    let ms: u64 = v.trim().parse().ok()?;
+    (1..=MAX_HOLD_MS).contains(&ms).then(|| Duration::from_millis(ms))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -373,6 +389,8 @@ impl Executor for Handle {
 /// Where a request's current operation is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum At {
+    /// Held before its first operation (D262).
+    Held,
     /// In the ring or in the backlog, as a data operation.
     Data,
     /// Waiting for readiness after `EAGAIN`.
@@ -408,6 +426,8 @@ struct Loop {
     polls: HashMap<u64, PollSink>,
     cqes: Vec<Cqe>,
     winding: bool,
+    /// Requests held by [`Config::hold`], in order, with their release time.
+    held: VecDeque<(Instant, u64)>,
 }
 
 impl Loop {
@@ -421,6 +441,7 @@ impl Loop {
             polls: HashMap::new(),
             cqes: Vec::new(),
             winding: false,
+            held: VecDeque::new(),
         }
     }
 
@@ -437,11 +458,12 @@ impl Loop {
             for c in commands {
                 self.command(c);
             }
+            let next_release = self.release_held();
             self.refill();
             if let Err(e) = self.submit() {
                 return self.fail(e);
             }
-            match self.ring.wait(None) {
+            match self.ring.wait(next_release) {
                 Ok(_) => {}
                 Err(e) => return self.fail(format!("io_uring_enter (wait): {e}")),
             }
@@ -462,6 +484,20 @@ impl Loop {
                 }
             }
         }
+    }
+
+    /// Issue the held requests whose time has come; how long until the
+    /// next one is due, if any is still held.
+    fn release_held(&mut self) -> Option<Duration> {
+        let now = Instant::now();
+        while let Some(&(at, raw)) = self.held.front() {
+            if at > now {
+                return Some(at - now);
+            }
+            self.held.pop_front();
+            self.issue(raw);
+        }
+        None
     }
 
     fn note_sizes(&self) {
@@ -607,7 +643,15 @@ impl Loop {
                 cancelled: false,
             },
         );
-        self.issue(raw);
+        match self.shared.config.hold {
+            Some(hold) => {
+                if let Some(e) = self.entries.get_mut(&raw) {
+                    e.at = At::Held;
+                }
+                self.held.push_back((Instant::now() + hold, raw));
+            }
+            None => self.issue(raw),
+        }
     }
 
     /// Push the data operation for what is left of request `raw`.
@@ -627,6 +671,12 @@ impl Loop {
             return self.shared.sink.cancel_done(ticket, false);
         };
         e.cancelled = true;
+        if e.at == At::Held {
+            // Never reached the kernel (D262): it ends now, with its staging.
+            self.held.retain(|&(_, r)| r != raw);
+            self.shared.sink.cancel_done(ticket, true);
+            return self.finish_cancelled(raw);
+        }
         let target = user_data(if e.at == At::Retry { KIND_RETRY } else { KIND_DATA }, raw);
         if let Some(i) = self.backlog.iter().position(|(ud, _)| *ud == target) {
             // Never reached the kernel: it ends now, with its staging.
@@ -785,6 +835,9 @@ impl Loop {
             }
         }
         // What never reached the kernel ends now, with its buffers.
+        for (_, raw) in std::mem::take(&mut self.held) {
+            self.finish_cancelled(raw);
+        }
         for (ud, op) in std::mem::take(&mut self.backlog) {
             let (kind, raw) = split(ud);
             match (kind, op) {

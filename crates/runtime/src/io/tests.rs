@@ -65,6 +65,10 @@ impl P {
     }
 
     fn with(name: &str, disabled: Option<&str>) -> P {
+        Self::configured(name, disabled, None)
+    }
+
+    fn configured(name: &str, disabled: Option<&str>, hold: Option<Duration>) -> P {
         let dir = std::env::temp_dir().join(format!("minwine-io-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -76,8 +80,12 @@ impl P {
         mem.map(OUT, 0x1000).map(IOSBS, (16 * N) as usize).map(BUFS, (64 * N) as usize);
         let gw = Arc::new(InProcessGateway::new(nt, mem.clone(), Limits::default()));
         let faults = Arc::new(Faults::default());
-        let config =
-            Config { disabled: disabled.map(str::to_string), entries: RING_ENTRIES, faults: Some(faults.clone()) };
+        let config = Config {
+            disabled: disabled.map(str::to_string),
+            entries: RING_ENTRIES,
+            faults: Some(faults.clone()),
+            hold,
+        };
         let reactor = Reactor::new(Arc::new(Arc::downgrade(&gw)), config).unwrap();
         let executor = reactor.executor();
         gw.with_nt_layer(|nt| nt.set_executor(executor));
@@ -590,4 +598,74 @@ fn polls_report_timerfd_eventfd_inotify_and_pidfd_readiness() {
     r.remove_poll(key);
     assert_eq!(recv.recv_timeout(LIMIT).unwrap(), ("quiet", -codes::ECANCELED));
     assert!(recv.recv_timeout(Duration::from_millis(20)).is_err());
+}
+
+#[test]
+fn the_hold_variable_takes_whole_milliseconds_up_to_a_minute() {
+    assert_eq!(parse_hold("250"), Some(Duration::from_millis(250)));
+    assert_eq!(parse_hold(" 1 "), Some(Duration::from_millis(1)));
+    assert_eq!(parse_hold("60000"), Some(Duration::from_secs(60)));
+    for bad in ["0", "60001", "-5", "1.5", "", "soon"] {
+        assert_eq!(parse_hold(bad), None, "{bad:?}");
+    }
+}
+
+#[test]
+fn a_held_request_stays_pending_and_a_cancel_ends_it_without_the_kernel() {
+    if !ring_available() {
+        return;
+    }
+    // D262: every data request waits this long before its first operation.
+    let hold = Duration::from_millis(300);
+    let p = P::configured("hold", None, Some(hold));
+    let f = p.file("data.bin", b"0123456789");
+    let e = p.event();
+    p.mem.write(iosb(0), &[0xEE; 16]).unwrap();
+    let started = Instant::now();
+    assert_eq!(p.io(Sysno::NtReadFile, f, e, 0, 4, 2), NtStatus::PENDING);
+    // Held: nothing published while the hold lasts (checked before it ends).
+    std::thread::sleep(Duration::from_millis(50));
+    if started.elapsed() < hold {
+        assert_eq!(p.mem.read_vec(iosb(0), 16).unwrap(), vec![0xEE; 16]);
+        assert!(!p.idle());
+    }
+    assert_eq!(p.wait(e), NtStatus::SUCCESS);
+    assert!(started.elapsed() >= hold, "not before the hold ended");
+    assert_eq!(p.iosb(0), (NtStatus::SUCCESS, 4));
+    assert_eq!(p.mem.read_vec(buf(0), 4).unwrap(), b"2345");
+    p.until("retirement", || p.idle());
+
+    // A cancel of a held request ends it at once: found, cancelled, nothing
+    // moved, and the kernel never saw it.
+    let e = p.event();
+    p.mem.write(buf(1), b"WXYZ").unwrap();
+    assert_eq!(p.io(Sysno::NtWriteFile, f, e, 1, 4, 0), NtStatus::PENDING);
+    assert_eq!(p.cancel(f, iosb(1)), NtStatus::SUCCESS);
+    assert_eq!(p.wait(e), NtStatus::SUCCESS);
+    assert_eq!(p.iosb(1), (NtStatus::CANCELLED, 0));
+    p.until("retirement", || p.idle());
+    std::thread::sleep(hold + Duration::from_millis(50));
+    assert_eq!(std::fs::read(p.dir.join("data.bin")).unwrap(), b"0123456789", "the write never ran");
+    assert_eq!(p.reactor().stats().stale.load(Ordering::Relaxed), 0);
+
+    // NtCancelIoFile (D261) from the issuing thread reaches it too.
+    let e = p.event();
+    assert_eq!(p.io(Sysno::NtReadFile, f, e, 2, 4, 0), NtStatus::PENDING);
+    assert_eq!(p.call(Sysno::NtCancelIoFile, &[f.0, OUT]), NtStatus::SUCCESS);
+    assert_eq!(p.wait(e), NtStatus::SUCCESS);
+    assert_eq!(p.iosb(2), (NtStatus::CANCELLED, 0));
+    p.until("retirement", || p.idle());
+
+    // A stop releases a held request's waiter: cancelled once the reactor
+    // holds it, STATUS_IO_DEVICE_ERROR if the stop took it from the queue
+    // first (D257).
+    let e = p.event();
+    assert_eq!(p.io(Sysno::NtReadFile, f, e, 3, 4, 0), NtStatus::PENDING);
+    let mut p = p;
+    let before = Instant::now();
+    drop(p.reactor.take());
+    assert!(before.elapsed() < hold, "the stop did not wait for the hold");
+    assert_eq!(p.wait(e), NtStatus::SUCCESS);
+    let (status, n) = p.iosb(3);
+    assert!(matches!(status, NtStatus::CANCELLED | NtStatus::IO_DEVICE_ERROR) && n == 0, "{status:?}");
 }
