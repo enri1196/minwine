@@ -102,6 +102,14 @@ pub struct FileObject {
     pub scan: Mutex<Option<DirScan>>,
 }
 
+/// The host descriptor, for an asynchronous executor (D257), which keeps
+/// the object alive while an operation uses it.
+impl std::os::fd::AsFd for FileObject {
+    fn as_fd(&self) -> std::os::fd::BorrowedFd<'_> {
+        self.file.as_fd()
+    }
+}
+
 impl FileObject {
     pub fn new(file: File, path: NtPath, is_dir: bool, mode: u32, host: Option<HostName>) -> Self {
         FileObject {

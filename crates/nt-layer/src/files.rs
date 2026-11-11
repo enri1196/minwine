@@ -224,6 +224,16 @@ pub(crate) fn prepare_io(b: &mut NtLayer, request: NtRequest) -> Result<IoOp, Nt
 /// (the virtual volume's, D58).
 const SECTOR_SIZE: u64 = SECTOR as u64;
 
+/// What [`prepare_data`] made of a read or write.
+#[derive(Debug)]
+pub enum Prepared {
+    /// Run it on the calling thread without the NT-layer lock (D95, D255).
+    Block(IoOp),
+    /// The asynchronous executor has it (D257): the call returns
+    /// `STATUS_PENDING` and the outcome comes by publication.
+    Pending,
+}
+
 /// `NtReadFile` and `NtWriteFile` (D255): resolve and check everything the
 /// call can refuse before the operation begins, record the request, submit
 /// it (which resets its event) and hand its job to the blocking executor.
@@ -231,7 +241,7 @@ const SECTOR_SIZE: u64 = SECTOR as u64;
 /// The order follows the I/O manager's: the file handle and its access,
 /// then the event handle (an event with `EVENT_MODIFY_STATE`), then the
 /// offset rules of the file object's mode, then the request bound.
-pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -> Result<IoOp, NtStatus> {
+pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -> Result<Prepared, NtStatus> {
     let (file, notify, io_status, buffer, operation) = match request {
         NtRequest::ReadFile { file, notify, io_status, buffer, length, byte_offset, .. } => {
             (file, notify, io_status.addr(), buffer.addr(), pending::Operation::Read { offset: byte_offset, length })
@@ -286,6 +296,54 @@ pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -
     }
     let apc = (notify.apc_routine != 0)
         .then_some(pending::ApcDescriptor { routine: notify.apc_routine, context: notify.apc_context });
+    // The asynchronous executor takes what it can run without this lock's
+    // file state (D257): an explicit offset, no append, no byte-range lock in
+    // the process. The rest completes on the blocking executor before the
+    // call returns, which Windows allows for an asynchronous file object.
+    let executor = match &object {
+        Object::File(f) if mode == pending::Mode::Asynchronous && !f.is_dir => b.executor.clone(),
+        _ => None,
+    };
+    let append_only = matches!(operation, pending::Operation::Write { .. }) && access.0 & acc::FILE_WRITE_DATA == 0;
+    let executor = executor.filter(|_| {
+        matches!(offset, Some(o) if o >= 0)
+            && !append_only
+            && b.locks.lock().unwrap_or_else(|p| p.into_inner()).is_empty()
+    });
+    if let (Some(executor), Object::File(f)) = (executor, &object) {
+        executor.ready()?;
+        let id = b.pending.prepare(pending::Prepare {
+            initiator: *ctx,
+            file: object.clone(),
+            access,
+            mode,
+            operation,
+            io_status,
+            buffer,
+            event,
+            apc,
+            port: None,
+            cancellable: true,
+        })?;
+        let job = b.submit_request(id);
+        return match executor.submit(pending::AsyncJob { job, file: f.clone() }) {
+            Ok(()) => {
+                b.pending.pend(id).expect("a submitted request of an asynchronous file object");
+                Ok(Prepared::Pending)
+            }
+            Err((back, status)) => {
+                // It never began: an immediate failure, with no guest write
+                // and no notification (D255).
+                let staging = match back.job.operation {
+                    pending::Operation::Write { data, .. } => data,
+                    pending::Operation::Read { .. } => Vec::new(),
+                };
+                let c = pending::Completion { id, result: Err(status), staging };
+                let _ = b.complete_request(c, &mut pending::Recorder::default());
+                Err(status)
+            }
+        };
+    }
     let id = b.pending.prepare(pending::Prepare {
         initiator: *ctx,
         file: object.clone(),
@@ -300,7 +358,7 @@ pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -
         cancellable: false,
     })?;
     let job = b.submit_request(id);
-    Ok(io_op(b, object, access, Work::Data(job)))
+    Ok(Prepared::Block(io_op(b, object, access, Work::Data(job))))
 }
 
 /// A `ByteOffset` the call accepts: a non-negative offset, or one of the
@@ -738,13 +796,38 @@ fn streams(m: &std::fs::Metadata, length: u32) -> (NtStatus, Vec<u8>) {
 /// `STATUS_INVALID_HANDLE`. Known gap: Windows also cancels a synchronous
 /// request another thread has blocked in (a read of a pipe); that is not
 /// done.
-pub(crate) fn cancel_io(b: &mut NtLayer, h: Handle) -> Result<NtReply, NtStatus> {
-    match &entry(b, h)?.object {
-        Object::File(_) | Object::StdStream(_) | Object::NullDevice => Err(NtStatus::NOT_FOUND),
+/// `NtCancelIoFileEx(FileHandle, IoRequestToCancel, IoStatusBlock)` (D258):
+/// ask the live requests on the handle's file object, from any thread of
+/// the process, or only the one whose `IO_STATUS_BLOCK` is at
+/// `IoRequestToCancel`, to cancel. `STATUS_NOT_FOUND` if none could be
+/// asked (terminal ones and the blocking executor's are not found).
+pub(crate) fn cancel_io(
+    b: &mut NtLayer,
+    h: Handle,
+    request: u64,
+    io_status: guest_mem::GuestPtr<nt_abi::IoStatusBlock>,
+) -> Result<NtReply, NtStatus> {
+    let f = match &entry(b, h)?.object {
+        Object::File(f) => f.clone(),
+        Object::StdStream(_) | Object::NullDevice => return Err(NtStatus::NOT_FOUND),
         Object::Process | Object::Thread(_) | Object::Sync(_) | Object::Section(_) => {
-            Err(NtStatus::OBJECT_TYPE_MISMATCH)
+            return Err(NtStatus::OBJECT_TYPE_MISMATCH);
         }
+    };
+    let outcomes = b.pending.cancel_matching(&f, (request != 0).then_some(request));
+    let found = outcomes.iter().any(|(_, o)| {
+        matches!(
+            o,
+            pending::CancelOutcome::Cancelled
+                | pending::CancelOutcome::Requested(_)
+                | pending::CancelOutcome::AlreadyRequested
+        )
+    });
+    b.send_cancels(&outcomes);
+    if !found {
+        return Err(NtStatus::NOT_FOUND);
     }
+    Ok(NtReply::io(NtStatus::SUCCESS, 0, io_status))
 }
 
 /// What the host says about a std stream's fd: its metadata, if the fd is

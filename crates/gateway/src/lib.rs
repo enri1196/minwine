@@ -116,6 +116,30 @@ impl InProcessGateway {
         }
     }
 
+    /// An asynchronous executor's terminal completion of a request whose
+    /// call already returned `STATUS_PENDING` (D257): published under the
+    /// NT-layer lock with guarded guest copies, in D255's order (data,
+    /// `IO_STATUS_BLOCK`, event, APC), then retired. A stale or repeated
+    /// completion is refused and writes nothing.
+    pub fn complete_request(
+        &self,
+        c: nt_layer::pending::Completion,
+    ) -> Result<nt_layer::pending::Report, nt_layer::pending::IoError> {
+        let mut b = self.lock();
+        let mut out = GuestCopy(&*self.mem);
+        b.complete_request(c, &mut out)
+    }
+
+    /// A cancel operation's own completion (D257): `found` if the executor
+    /// reached the operation. Never ends the request.
+    pub fn cancel_completed(
+        &self,
+        ticket: nt_layer::pending::CancelTicket,
+        found: bool,
+    ) -> Result<bool, nt_layer::pending::IoError> {
+        self.lock().cancel_completed(ticket, found)
+    }
+
     /// Access NT state for typed host setup, supervision and tests (D93).
     pub fn with_nt_layer<R>(&self, f: impl FnOnce(&mut NtLayer) -> R) -> R {
         f(&mut self.lock())

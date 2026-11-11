@@ -265,6 +265,10 @@ pub struct NtLayer {
     timers: timers::Timers,
     /// Pending read and write requests (D255).
     pending: pending::Requests,
+    /// The executor of asynchronous file objects' requests (Task 10's
+    /// reactor, D257), set by the runtime; without one they run on the
+    /// blocking executor.
+    executor: Option<Arc<dyn pending::Executor>>,
     /// Never set while the process runs: waits on the process.
     process_event: sync::SyncObject,
     /// Always set: waits on file objects.
@@ -324,6 +328,7 @@ impl NtLayer {
             names: waits::Names::default(),
             timers: timers::Timers::default(),
             pending: pending::Requests::new(pending::RequestLimits::default()),
+            executor: None,
             process_event,
             always_signaled,
             lock_event,
@@ -529,6 +534,81 @@ impl NtLayer {
         &self.pending
     }
 
+    /// Install the executor of asynchronous requests (D257).
+    pub fn set_executor(&mut self, executor: Arc<dyn pending::Executor>) {
+        self.executor = Some(executor);
+    }
+
+    /// An executor's terminal completion of a request whose call has
+    /// returned (D257): published under this lock through `out` (guarded
+    /// guest copies), in D255's order, then retired, unless a cancel of it
+    /// is still outstanding. A stale or repeated completion is refused and
+    /// changes nothing.
+    pub fn complete_request(
+        &mut self,
+        c: pending::Completion,
+        out: &mut dyn pending::CopyOut,
+    ) -> Result<pending::Report, pending::IoError> {
+        let id = c.id;
+        self.pending.complete(c)?;
+        let initiator = self.pending.get(id).map(pending::Request::initiator);
+        let suppress = !initiator.is_some_and(|i| self.serves(i.tid));
+        let NtLayer { pending, engine, threads, .. } = self;
+        let report = pending.publish(id, suppress, out, &mut LayerNotify { engine, threads })?;
+        let _ = pending.retire(id);
+        Ok(report)
+    }
+
+    /// A cancel operation's own completion (D255, D257): `found` if the
+    /// executor reached the operation. `Ok(true)` if that retired the
+    /// request (it was already published).
+    pub fn cancel_completed(&mut self, ticket: pending::CancelTicket, found: bool) -> Result<bool, pending::IoError> {
+        self.pending.cancel_done(ticket, found)
+    }
+
+    /// Hand cancel tickets to the executor (D258); a ticket it cannot take
+    /// completes as not found, so the request can still retire.
+    pub(crate) fn send_cancels(&mut self, outcomes: &[(pending::RequestId, pending::CancelOutcome)]) {
+        for (id, outcome) in outcomes {
+            match outcome {
+                pending::CancelOutcome::Requested(ticket) => {
+                    let sent = self.executor.as_ref().is_some_and(|e| e.cancel(*ticket));
+                    if !sent {
+                        let _ = self.pending.cancel_done(*ticket, false);
+                    }
+                }
+                pending::CancelOutcome::Cancelled => {
+                    // Never submitted: it ends now, with no transfer and no
+                    // guest write (an immediate failure, D255).
+                    let NtLayer { pending, engine, threads, .. } = self;
+                    let mut none = pending::Recorder::default();
+                    if pending.publish(*id, false, &mut none, &mut LayerNotify { engine, threads }).is_ok() {
+                        let _ = pending.retire(*id);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Typed host setup (D93): `file`, a host file or pipe the runtime
+    /// opened, as a file object with these create `options` and `access`.
+    /// Without `FILE_SYNCHRONOUS_IO_*` it is an asynchronous file object,
+    /// which `NtCreateFile` cannot open before Task 11; tests of the reactor
+    /// use this until then.
+    pub fn insert_host_file(
+        &mut self,
+        file: std::fs::File,
+        name: &str,
+        options: u32,
+        access: u32,
+    ) -> Result<Handle, NtStatus> {
+        let path = NtPath::File { root: vfs::Root::C, components: vec![name.into()], trailing_separator: false };
+        let mut object = FileObject::new(file, path, false, options, None);
+        object.opened_access = access;
+        self.handles.insert(Object::File(Arc::new(object)), Access(access))
+    }
+
     /// Submit a prepared request: its event is reset now (D255).
     pub(crate) fn submit_request(&mut self, id: pending::RequestId) -> pending::Job {
         let NtLayer { pending, engine, threads, .. } = self;
@@ -635,7 +715,10 @@ impl NtLayer {
             NtRequest::TerminateProcess { process, exit_status } => self.terminate_process(ctx, process, exit_status),
             req @ (NtRequest::WriteFile { .. } | NtRequest::ReadFile { .. }) => {
                 return match files::prepare_data(self, ctx, req) {
-                    Ok(op) => Handled::Block(Blocking::Io(op)),
+                    Ok(files::Prepared::Block(op)) => Handled::Block(Blocking::Io(op)),
+                    // The executor has it (D257): the outcome comes by
+                    // publication.
+                    Ok(files::Prepared::Pending) => Handled::Reply(NtReply::Status(NtStatus::PENDING)),
                     Err(s) => Handled::Reply(NtReply::Status(s)),
                 };
             }
@@ -729,7 +812,7 @@ impl NtLayer {
             NtRequest::UnlockFile { file, io_status, offset, length, key } => {
                 files::unlock(self, file, offset, length, key).map(|()| NtReply::io(NtStatus::SUCCESS, 0, io_status))
             }
-            NtRequest::CancelIoFileEx { file, .. } => files::cancel_io(self, file),
+            NtRequest::CancelIoFileEx { file, request, io_status } => files::cancel_io(self, file, request, io_status),
             NtRequest::QueryInformationProcess { process, class, buffer, length, return_length } => {
                 info::query_process(self, process, class, length, buffer.addr())
                     .map(|data| query_reply(buffer.addr(), data, return_length))
@@ -850,10 +933,12 @@ impl NtLayer {
         {
             files::release_locks(self, f);
             // The last handle went: its file object's pending requests are
-            // asked to cancel (D255). The blocking executor cannot cancel, so
-            // they end normally; the request keeps the object until it
-            // retires, and the numeric handle never names it again.
-            let _ = self.pending.cancel_file(f);
+            // asked to cancel (D255, D258). The blocking executor cannot
+            // cancel, so its requests end normally; the reactor's get a
+            // ticket (D257). The request keeps the object until it retires,
+            // and the numeric handle never names it again.
+            let outcomes = self.pending.cancel_file(f);
+            self.send_cancels(&outcomes);
         }
         Ok(())
     }

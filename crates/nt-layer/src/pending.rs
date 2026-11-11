@@ -46,6 +46,21 @@ pub struct RequestId {
     generation: u32,
 }
 
+impl RequestId {
+    /// The id as 64 bits: the slot in bits 63..32, the generation in 31..0.
+    /// An executor may carry it in a host token (D257's `user_data`); an id
+    /// rebuilt from bits that no longer name a live request is refused as
+    /// stale.
+    pub fn to_raw(self) -> u64 {
+        (u64::from(self.index) << 32) | u64::from(self.generation)
+    }
+
+    /// The inverse of [`RequestId::to_raw`].
+    pub fn from_raw(raw: u64) -> RequestId {
+        RequestId { index: (raw >> 32) as u32, generation: raw as u32 }
+    }
+}
+
 /// Where a request is in its life (D255).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
@@ -158,6 +173,38 @@ pub struct Completion {
 pub struct CancelTicket {
     request: RequestId,
     serial: u32,
+}
+
+impl CancelTicket {
+    /// The request it cancels.
+    pub fn request(&self) -> RequestId {
+        self.request
+    }
+}
+
+/// A submitted request for an asynchronous executor (D257): the job and the
+/// file object it runs on, kept alive until the job's terminal completion.
+#[derive(Debug)]
+pub struct AsyncJob {
+    pub job: Job,
+    pub file: std::sync::Arc<crate::FileObject>,
+}
+
+/// An executor that runs requests after their call has returned
+/// `STATUS_PENDING` (Task 10's io_uring reactor, D257). Its methods are
+/// called under the NT-layer lock: none may wait. It reports each job's one
+/// terminal completion, and each cancel's completion, back through
+/// `NtLayer::complete_request` and `NtLayer::cancel_completed`.
+pub trait Executor: Send + Sync + std::fmt::Debug {
+    /// Can it take a request? `Err(status)` refuses the call before
+    /// anything happens (a disabled or failed ring, D257).
+    fn ready(&self) -> Result<(), NtStatus>;
+    /// Take a submitted job. `Err` hands it back: it never began, and the
+    /// call fails with the status.
+    fn submit(&self, job: AsyncJob) -> Result<(), (AsyncJob, NtStatus)>;
+    /// Ask it to cancel a job of its. `false` if it cannot take the ticket
+    /// (stopped): the caller then completes the ticket as not found.
+    fn cancel(&self, ticket: CancelTicket) -> bool;
 }
 
 /// What a cancel request did.
@@ -532,6 +579,20 @@ impl Requests {
     /// closed, D255). The tickets for the executor.
     pub fn cancel_file(&mut self, file: &std::sync::Arc<crate::FileObject>) -> Vec<(RequestId, CancelOutcome)> {
         self.cancel_where(|r| matches!(&r.file, Object::File(f) if std::sync::Arc::ptr_eq(f, file)))
+    }
+
+    /// `NtCancelIoFileEx` (D258): request cancellation of the live requests
+    /// on `file`, from any thread, or only the one whose `IO_STATUS_BLOCK`
+    /// is at `io_status`.
+    pub fn cancel_matching(
+        &mut self,
+        file: &std::sync::Arc<crate::FileObject>,
+        io_status: Option<u64>,
+    ) -> Vec<(RequestId, CancelOutcome)> {
+        self.cancel_where(|r| {
+            matches!(&r.file, Object::File(f) if std::sync::Arc::ptr_eq(f, file))
+                && io_status.is_none_or(|a| a == r.io_status)
+        })
     }
 
     /// Request cancellation of every live request thread `tid` issued.
