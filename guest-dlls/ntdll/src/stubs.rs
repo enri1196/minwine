@@ -58,6 +58,22 @@ minwine_call_user_apc:
 /// frame, whose unwind handler delivers the APCs still queued during that
 /// unwind, before the handler around the wait runs (D251).
 fn deliver_user_apcs() {
+    call(Sysno::MinwineUserApcFrame, &[APC_FRAME_ENTER]);
+    run_user_apcs();
+    call(Sysno::MinwineUserApcFrame, &[APC_FRAME_LEAVE]);
+}
+
+/// `MinwineUserApcFrame(Action)` (D252): the number of APC dispatch frames on
+/// this thread's stack. `ENTER` when a frame starts, `LEAVE` when it ends (in
+/// its unwind handler, if an unwind ends it), and `QUERY`, which returns
+/// `STATUS_SUCCESS` while a frame is on the stack.
+const APC_FRAME_LEAVE: u64 = 0;
+const APC_FRAME_ENTER: u64 = 1;
+const APC_FRAME_QUERY: u64 = 2;
+
+/// Take each queued user APC, oldest first, and call it in its own dispatch
+/// frame, until none is left (D249, D251, D252).
+pub(crate) fn run_user_apcs() {
     let mut apc = [0u64; 4];
     while call(Sysno::MinwineNextUserApc, &[addr_of(&mut apc)]) == NtStatus::SUCCESS.to_raw() {
         // A call into user code (D81): nothing here is held across it.
@@ -65,17 +81,27 @@ fn deliver_user_apcs() {
     }
 }
 
+/// Is an APC dispatch frame on this thread's stack (D252)? True when an
+/// exception an APC did not handle is passing the search phase: the frame has
+/// not been unwound, so its queued APCs have not run.
+#[cfg_attr(not(windows), allow(dead_code))] // called from the exception dispatcher, which is Windows-only
+pub(crate) fn user_apc_frame_active() -> bool {
+    call(Sysno::MinwineUserApcFrame, &[APC_FRAME_QUERY]) == NtStatus::SUCCESS.to_raw()
+}
+
 /// The handler of `minwine_call_user_apc`'s frame (D251): an unwind passes
 /// the frame, so an exception or a `longjmp` leaves an APC for a frame
 /// outside the delivery loop. The APCs still queued run now, after the
 /// raising APC's own termination handlers and before the target frame's
-/// handler, as the native Windows run r5 showed; then the unwind goes on.
-/// The search phase does not call it (the frame's handler is `@unwind`
-/// only), and with no handler anywhere nothing is unwound (D84).
+/// handler, as the native Windows run r5 showed; then the frame is left and
+/// the unwind goes on. The search phase does not call it (the frame's handler
+/// is `@unwind` only). With no handler anywhere nothing is unwound (D84), and
+/// the queued APCs run from the thread-start handler instead (D252).
 #[cfg_attr(not(windows), allow(dead_code))] // called from the assembly, which is Windows-only
 extern "system" fn user_apc_unwind_handler(record: u64, _frame: u64, _context: u64, _dc: u64) -> u32 {
     if read_u32(record + er::FLAGS as u64) & er::UNWIND != 0 {
-        deliver_user_apcs();
+        run_user_apcs();
+        call(Sysno::MinwineUserApcFrame, &[APC_FRAME_LEAVE]);
     }
     disp::CONTINUE_SEARCH
 }

@@ -638,6 +638,7 @@ impl<H: Host> Runtime<H> {
             LocalRequest::QueueApc { thread, routine, arguments } => self.queue_apc(thread, routine, arguments),
             LocalRequest::TestAlert => self.test_alert(),
             LocalRequest::NextUserApc { apc } => self.next_user_apc(apc),
+            LocalRequest::UserApcFrame { action } => self.user_apc_frame(action),
             LocalRequest::Delay { alertable: _, interval } => {
                 if interval == 0 {
                     std::thread::yield_now();

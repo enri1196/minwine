@@ -1,11 +1,11 @@
-# M9 Task 07 (D251): diagnostic. An APC raises 0xE0424200 and does not
+# M9 Task 07 (D251, D252): diagnostic. An APC raises 0xE0424200 and does not
 # handle it, with a second APC queued after it, and no frame has an
 # __except (tests/guest-progs/m9_apc.c --unhandled-remaining). The second
-# APC prints "remaining ran" as its first action, so the output records
-# whether it ran before the process ended. Nothing is asserted about the
-# second APC: only the exit code, 0xE0424200 (exit status byte 0), as for
-# m9_apc_unhandled. Self-checking: no goldens. No native Windows run exists
-# yet; nothing is claimed from one.
+# APC prints "remaining ran" as its first action, before the process ends.
+# Native Windows (r6) printed it; minwine prints it too since D252. Only the
+# exit code is asserted, 0xE0424200 (exit status byte 0), as for
+# m9_apc_unhandled; the line itself is checked by the recorded run and by
+# hand. Self-checking: no goldens.
 exe = m9_apc.exe
 args = --unhandled-remaining
 # cmd records it as %ERRORLEVEL% -532528640 on Windows; minwine's exit status
@@ -16,3 +16,4 @@ oracle = no
 timeout-seconds = 30
 profiles = no-display native-windows
 release-profiles = no-display native-windows
+windows-evidence = docs/m9-evidence/task07-r6-unhandled-remaining-windows

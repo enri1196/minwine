@@ -6,9 +6,9 @@
 # raising one runs once while the exception unwinds, after that __finally
 # and before the outer handler (D251, the order of the native run r5), and
 # the thread goes on (tests/guest-progs/m9_apc.c --caught). Self-checking:
-# no goldens. The linked evidence is the r5 run, made with the D249
-# expectations, so it stays a recorded fail until a run with these
-# expectations replaces it.
+# no goldens. The linked evidence is the r6 run, made with these
+# expectations (the r5 run, made with D249's, failed and stays recorded in
+# its own folder).
 exe = m9_apc.exe
 args = --caught
 since = M9
@@ -16,4 +16,4 @@ oracle = no
 timeout-seconds = 30
 profiles = no-display native-windows
 release-profiles = no-display native-windows
-windows-evidence = docs/m9-evidence/task07-r5-caught-windows
+windows-evidence = docs/m9-evidence/task07-r6-caught-windows

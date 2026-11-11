@@ -834,3 +834,26 @@ fn a_thread_without_an_nt_thread_object_has_no_alert() {
         });
     });
 }
+
+/// `MinwineUserApcFrame` (D252): ntdll enters a frame per delivery loop and
+/// leaves it when the loop ends (or in the unwind handler). A frame still on
+/// the stack after an unhandled exception is what the thread-start handler
+/// looks for, so the count must follow the enters and leaves exactly.
+#[test]
+fn user_apc_frames_count_the_dispatch_frames_on_the_stack() {
+    let a = A::new("apc-frames");
+    let frame = |action: u64| a.status(RawCall::new(Sysno::MinwineUserApcFrame, &[action]));
+    // 0 leaves, 1 enters, 2 asks; any other action is refused.
+    assert_eq!(frame(2), NtStatus::NO_MORE_ENTRIES, "no frame yet");
+    assert_eq!(frame(1), NtStatus::SUCCESS);
+    assert_eq!(frame(1), NtStatus::SUCCESS, "a loop inside a loop");
+    assert_eq!(frame(2), NtStatus::SUCCESS);
+    assert_eq!(frame(0), NtStatus::SUCCESS, "the inner loop ends");
+    assert_eq!(frame(2), NtStatus::SUCCESS, "the outer one is still on the stack");
+    assert_eq!(frame(0), NtStatus::SUCCESS);
+    assert_eq!(frame(2), NtStatus::NO_MORE_ENTRIES);
+    // A leave with no frame entered does not go below zero.
+    assert_eq!(frame(0), NtStatus::SUCCESS);
+    assert_eq!(frame(2), NtStatus::NO_MORE_ENTRIES);
+    assert_eq!(frame(3), NtStatus::INVALID_PARAMETER);
+}

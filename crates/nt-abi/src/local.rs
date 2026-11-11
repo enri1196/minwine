@@ -10,6 +10,15 @@ use nt_types::{Class, Handle, NtStatus, RawCall, Sysno};
 use crate::platform::{Callback, Request};
 use crate::{out_ptr, read_ansi_string, read_unicode_string};
 
+/// The action of `MinwineUserApcFrame` (D252): 0 leaves, 1 enters an APC
+/// dispatch frame of the calling thread; 2 asks whether one is on its stack.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ApcFrame {
+    Leave,
+    Enter,
+    Query,
+}
+
 /// A decoded local request.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LocalRequest {
@@ -145,6 +154,11 @@ pub enum LocalRequest {
     /// arguments), for ntdll to call.
     NextUserApc {
         apc: GuestPtr<[u64; 4]>,
+    },
+    /// `MinwineUserApcFrame(Action)` (D252): enter or leave an APC dispatch
+    /// frame of the calling thread, or ask whether one is on its stack.
+    UserApcFrame {
+        action: ApcFrame,
     },
     /// `NtWaitForAlertByThreadId(Address, Timeout)`.
     WaitForAlert {
@@ -405,6 +419,12 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory) -> Result<LocalRequest, NtS
         Sysno::NtYieldExecution => Ok(LocalRequest::Yield),
         Sysno::NtTestAlert => Ok(LocalRequest::TestAlert),
         Sysno::MinwineNextUserApc => Ok(LocalRequest::NextUserApc { apc: out_ptr(a[0], 8)? }),
+        Sysno::MinwineUserApcFrame => match a[0] {
+            0 => Ok(LocalRequest::UserApcFrame { action: ApcFrame::Leave }),
+            1 => Ok(LocalRequest::UserApcFrame { action: ApcFrame::Enter }),
+            2 => Ok(LocalRequest::UserApcFrame { action: ApcFrame::Query }),
+            _ => Err(NtStatus::INVALID_PARAMETER),
+        },
         Sysno::NtWaitForAlertByThreadId => {
             Ok(LocalRequest::WaitForAlert { address: a[0], timeout: crate::read_timeout(mem, a[1])? })
         }

@@ -200,6 +200,9 @@ syscalls! {
     86 NtTestAlert                  Local   0;
     // M9 Task 07: ntdll takes the user APCs it calls itself (D249).
     87 MinwineNextUserApc           Local   1;
+    // M9 Task 07: the APC dispatch frames on the stack, for an unhandled
+    // exception (D252).
+    88 MinwineUserApcFrame           Local   1;
 }
 
 impl Sysno {
@@ -283,7 +286,11 @@ mod tests {
         assert_eq!(Sysno::from_raw(87), Some(Sysno::MinwineNextUserApc));
         assert_eq!(Sysno::MinwineNextUserApc.desc().class, Class::Local);
         assert_eq!(Sysno::MinwineNextUserApc.desc().argc, 1);
-        assert_eq!(Sysno::from_raw(88), None);
+        // D252: appended after 87.
+        assert_eq!(Sysno::from_raw(88), Some(Sysno::MinwineUserApcFrame));
+        assert_eq!(Sysno::MinwineUserApcFrame.desc().class, Class::Local);
+        assert_eq!(Sysno::MinwineUserApcFrame.desc().argc, 1);
+        assert_eq!(Sysno::from_raw(89), None);
     }
 
     #[test]

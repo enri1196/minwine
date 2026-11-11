@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-251 entries: 240 active, 11 superseded.
+252 entries: 241 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -275,6 +275,7 @@ is in `claude.md`, section "Decisions".
 | D248 | M9 Task 07: NtTestAlert returns STATUS_SUCCESS after delivering APCs (amends D246) | active | M9 | — | — | [D248-m9-task-07-nttestalert-returns-status-success-after-delivering-apcs-amends-d246.md](D248-m9-task-07-nttestalert-returns-status-success-after-delivering-apcs-amends-d246.md) |
 | D249 | M9 Task 07: an exception an APC does not handle reaches the frame that made the alertable wait | active | M9 | D251 | — | [D249-m9-task-07-an-exception-an-apc-does-not-handle-reaches-the-frame-that-made-the-alertable-wait.md](D249-m9-task-07-an-exception-an-apc-does-not-handle-reaches-the-frame-that-made-the-alertable-wait.md) |
 | D250 | M9 Task 07: NtQueueApcThread refuses routines outside every loaded image (kept) | active | M9 | — | — | [D250-m9-task-07-ntqueueapcthread-refuses-routines-outside-every-loaded-image-kept.md](D250-m9-task-07-ntqueueapcthread-refuses-routines-outside-every-loaded-image-kept.md) |
-| D251 | M9 Task 07: queued APCs run while an unhandled APC exception unwinds, before the waiting frame's handler (amends D249) | active | M9 | — | — | [D251-m9-task-07-queued-apcs-run-while-an-unhandled-apc-exception-unwinds-before-the-waiting-frames-handler-amends-d249.md](D251-m9-task-07-queued-apcs-run-while-an-unhandled-apc-exception-unwinds-before-the-waiting-frames-handler-amends-d249.md) |
+| D251 | M9 Task 07: queued APCs run while an unhandled APC exception unwinds, before the waiting frame's handler (amends D249) | active | M9 | D252 | — | [D251-m9-task-07-queued-apcs-run-while-an-unhandled-apc-exception-unwinds-before-the-waiting-frames-handler-amends-d249.md](D251-m9-task-07-queued-apcs-run-while-an-unhandled-apc-exception-unwinds-before-the-waiting-frames-handler-amends-d249.md) |
+| D252 | M9 Task 07: queued APCs run before an unhandled exception ends the process, while their dispatch frame is on the stack (amends D251) | active | M9 | — | — | [D252-m9-task-07-queued-apcs-run-before-an-unhandled-exception-ends-the-process-amends-d251.md](D252-m9-task-07-queued-apcs-run-before-an-unhandled-exception-ends-the-process-amends-d251.md) |
 
 <!-- index:end -->

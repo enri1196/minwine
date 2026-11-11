@@ -21,8 +21,11 @@
 //! leave the APCs queued for the next delivery point. `NtTestAlert` that
 //! finds no alert returns `STATUS_SUCCESS`, as on native Windows (D248).
 
+use std::cell::Cell;
+
 use gateway::Completion;
 use guest_mem::GuestPtr;
+use nt_abi::local::ApcFrame;
 use nt_layer::threads::UserApc;
 use nt_types::{Handle, NtStatus};
 use sys::entry::{GuestReturn, Win64CallFrame};
@@ -33,6 +36,14 @@ use crate::dispatch::{completion, lock, status};
 use crate::modules::LoadedModule;
 use crate::threads;
 use crate::vm::Host;
+
+thread_local! {
+    /// The APC dispatch frames of this guest thread that are on its stack
+    /// (D252): ntdll enters one per delivery loop and leaves it when the loop
+    /// ends, or in the unwind handler when an unwind ends it. A frame still
+    /// counted when an exception ends the process was not unwound.
+    static APC_FRAMES: Cell<u32> = const { Cell::new(0) };
+}
 
 /// Does the image `m` hold `entry`?
 fn holds(m: &LoadedModule, entry: u64) -> bool {
@@ -140,6 +151,25 @@ impl<H: Host> Runtime<H> {
                 status(e.into())
             }
         }
+    }
+
+    /// `MinwineUserApcFrame(Action)` (D252): enter or leave an APC dispatch
+    /// frame of the calling thread, or ask whether one is on its stack
+    /// (`STATUS_SUCCESS`, else `STATUS_NO_MORE_ENTRIES`). The count belongs
+    /// to the host thread that runs the guest thread.
+    pub(crate) fn user_apc_frame(&self, action: ApcFrame) -> GateResult {
+        APC_FRAMES.with(|frames| match action {
+            ApcFrame::Enter => {
+                frames.set(frames.get().saturating_add(1));
+                status(NtStatus::SUCCESS)
+            }
+            ApcFrame::Leave => {
+                frames.set(frames.get().saturating_sub(1));
+                status(NtStatus::SUCCESS)
+            }
+            ApcFrame::Query if frames.get() > 0 => status(NtStatus::SUCCESS),
+            ApcFrame::Query => status(NtStatus::NO_MORE_ENTRIES),
+        })
     }
 
     /// Take the calling thread's `NtAlertThread` alert: `Some(true)` if it

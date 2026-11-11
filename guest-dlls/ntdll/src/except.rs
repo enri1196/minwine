@@ -1021,6 +1021,12 @@ pub(crate) extern "system" fn thread_start_handler(record: u64, _frame: u64, con
             return disp::CONTINUE_EXECUTION;
         }
     }
+    // D252: an APC dispatch frame is still on the stack (nothing unwinds it,
+    // D84), so the APCs queued for it run before the process ends, as the
+    // native run r6 showed. Nothing else runs: a plain thread's queue waits.
+    if stubs::user_apc_frame_active() {
+        stubs::run_user_apcs();
+    }
     log_unhandled(record);
     stubs::NtTerminateProcess(Handle::CURRENT_PROCESS.0, read_u32(record + er::CODE as u64));
     guest_common::rt::fail_fast(NtStatus::INTERNAL_ERROR)

@@ -139,6 +139,7 @@ D54, D65) is not exported by our ntdll; it may be `Local` or `Broker`.
 | 85 | NtAlertThread | Broker | 1 |
 | 86 | NtTestAlert | Local | 0 |
 | 87 | MinwineNextUserApc | Local | 1 |
+| 88 | MinwineUserApcFrame | Local | 1 |
 
 `MinwineFailClosedThunk(id)` is what a fail-closed thunk calls: the runtime
 logs the function's name and terminates the process with
@@ -1071,4 +1072,13 @@ exported. No other number or layout changes.
   once), then the `__except` block, as the native run r5 showed; nothing is
   left queued or pending, and the next alertable call finds nothing. The
   search phase passes the frame by. With no handler in any frame the process
-  ends from the search phase (D84), so the remaining APCs do not run.
+  ends from the search phase (D84) and nothing is unwound; the thread-start
+  handler first runs the APCs still queued, if a dispatch frame is on the
+  stack, and only then ends the process (D252).
+- Private `Local` call **88 `MinwineUserApcFrame(Action)`**, argc 1, not
+  exported (D252). `Action` 1 enters an APC dispatch frame of the calling
+  thread (the delivery loop starts), 0 leaves one (the loop ends, or its
+  unwind handler runs), and 2 asks whether one is on the stack: it returns
+  `STATUS_SUCCESS` if so, else `STATUS_NO_MORE_ENTRIES`. Any other action
+  returns `STATUS_INVALID_PARAMETER`. The count is kept per host thread by the
+  runtime, and it never goes below zero.

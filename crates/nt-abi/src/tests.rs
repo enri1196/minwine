@@ -430,7 +430,7 @@ fn complete_created_handle() {
 
 mod local_calls {
     use super::*;
-    use crate::local::{self, LocalRequest};
+    use crate::local::{self, ApcFrame, LocalRequest};
 
     const BASE: u64 = 0x70_000;
 
@@ -617,6 +617,13 @@ mod local_calls {
         assert_eq!(d(Sysno::MinwineNextUserApc, &[BASE]), Ok(LocalRequest::NextUserApc { apc: GuestPtr::new(BASE) }));
         assert_eq!(d(Sysno::MinwineNextUserApc, &[0]), Err(NtStatus::ACCESS_VIOLATION));
         assert_eq!(d(Sysno::MinwineNextUserApc, &[BASE + 4]), Err(NtStatus::DATATYPE_MISALIGNMENT));
+        // MinwineUserApcFrame (D252): 0 leaves, 1 enters, 2 queries; any other
+        // action is refused.
+        assert_eq!(d(Sysno::MinwineUserApcFrame, &[0]), Ok(LocalRequest::UserApcFrame { action: ApcFrame::Leave }));
+        assert_eq!(d(Sysno::MinwineUserApcFrame, &[1]), Ok(LocalRequest::UserApcFrame { action: ApcFrame::Enter }));
+        assert_eq!(d(Sysno::MinwineUserApcFrame, &[2]), Ok(LocalRequest::UserApcFrame { action: ApcFrame::Query }));
+        assert_eq!(d(Sysno::MinwineUserApcFrame, &[3]), Err(NtStatus::INVALID_PARAMETER));
+        assert_eq!(d(Sysno::MinwineUserApcFrame, &[u64::MAX]), Err(NtStatus::INVALID_PARAMETER));
     }
 }
 

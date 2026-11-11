@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-10
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D252
 - **Superseded by:** —
 
 When an exception an APC does not handle is caught by an `__except` around
