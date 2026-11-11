@@ -446,6 +446,14 @@ impl Loop {
     }
 
     fn run(mut self) {
+        // Publication copies to guest memory from this thread (D255, D257):
+        // the guarded copies need its alternate stack and the fault
+        // handlers, as on every guest thread. Without them every copy would
+        // fail as unprepared.
+        let _alt = match sys::signals::install_fault_handlers() {
+            Ok(alt) => alt,
+            Err(e) => return self.fail(format!("the reactor thread could not guard guest copies: {e}")),
+        };
         let wake: Holder = Arc::new(self.shared.wake.try_clone().expect("dup of the reactor's eventfd"));
         if let Err(e) = self.ring.push(user_data(KIND_WAKE, 0), Op::Poll { fd: wake.clone(), events: codes::POLLIN }) {
             return self.fail(format!("the wake poll could not be queued: {e:?}"));
