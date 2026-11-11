@@ -731,3 +731,189 @@ fn a_completion_from_another_thread_races_publication_exactly_once() {
         assert!(s.reqs.is_empty() && s.reqs.staged() == 0);
     }
 }
+
+/// Everything a request owns is owned: no lifetime ties a request, a job or
+/// a completion to the frame that prepared it (D256).
+fn owned<T: Send + 'static>() {}
+
+#[test]
+fn a_pended_request_publishes_only_to_what_it_captured_after_the_submitting_frame_returns() {
+    // D256 (Task 09 item 3): a request of an asynchronous file object that
+    // has returned pending keeps no reference into its caller's frame. The
+    // frame below prepares, submits and pends two requests from locals,
+    // then returns and drops every local; another thread completes them.
+    // Each publication goes only to the guest addresses and the event
+    // captured at submission, the APC gets the captured IOSB address, a
+    // stale id is refused and a racing cancel keeps the staging alive until
+    // the original completion.
+    owned::<Requests>();
+    owned::<Job>();
+    owned::<Completion>();
+
+    /// Guest memory: what was written where, in order.
+    type Writes = Vec<(u64, Vec<u8>)>;
+    #[derive(Clone, Default)]
+    struct Guest(Arc<Mutex<Writes>>);
+    impl CopyOut for Guest {
+        fn write(&mut self, addr: u64, data: &[u8]) -> Result<(), CopyFault> {
+            self.0.lock().unwrap().push((addr, data.to_vec()));
+            Ok(())
+        }
+    }
+    struct SendNotes {
+        engine: Engine,
+        steps: Arc<Mutex<Vec<Step>>>,
+    }
+    impl Notify for SendNotes {
+        fn reset_event(&mut self, e: &SyncObject) {
+            self.engine.reset_event(e).unwrap();
+            self.steps.lock().unwrap().push(Step::Reset);
+        }
+        fn set_event(&mut self, e: &SyncObject) {
+            self.engine.set_event(e).unwrap();
+            self.steps.lock().unwrap().push(Step::Set);
+        }
+        fn queue_apc(&mut self, tid: u32, apc: UserApc) -> Result<(), NtStatus> {
+            self.steps.lock().unwrap().push(Step::Apc(tid, apc));
+            Ok(())
+        }
+        fn post_port(&mut self, _: &PortAssociation, status: NtStatus, information: u64) -> Result<(), NtStatus> {
+            self.steps.lock().unwrap().push(Step::Port(status, information));
+            Ok(())
+        }
+    }
+    struct Owner {
+        reqs: Requests,
+        notes: SendNotes,
+    }
+
+    // Guest addresses of two OVERLAPPED-like blocks and a read buffer; the
+    // frame's own guest stack is elsewhere and is never written.
+    const READ_IOSB: u64 = 0x5_0000;
+    const READ_BUF: u64 = 0x5_1000;
+    const WRITE_IOSB: u64 = 0x5_2000;
+    const FRAME: std::ops::Range<u64> = 0x7_0000..0x8_0000;
+    let engine = Engine::new();
+    let read_event = engine.create_event(true, true).unwrap();
+    let write_event = engine.create_event(true, true).unwrap();
+    let owner = Arc::new(Mutex::new(Owner {
+        reqs: Requests::default(),
+        notes: SendNotes { engine: engine.clone(), steps: Arc::default() },
+    }));
+
+    /// The submitting frame: every argument lives in a local, the write's
+    /// source in a host copy of guest memory the frame then overwrites (its
+    /// stack is reused) and drops. It returns only the ids and jobs, as the
+    /// NT layer returns `STATUS_PENDING`.
+    fn submit_frame(owner: &Mutex<Owner>, read_event: &SyncObject, write_event: &SyncObject) -> [(RequestId, Job); 2] {
+        let mut frame_bytes = b"frame data".to_vec();
+        let read_args = Box::new((READ_IOSB, READ_BUF, 6usize, read_event.clone()));
+        let write_args = Box::new((WRITE_IOSB, write_event.clone()));
+        let mut o = owner.lock().unwrap();
+        let Owner { reqs, notes } = &mut *o;
+        let mut go = |io_status, buffer, operation, event: &SyncObject, routine| {
+            let id = reqs
+                .prepare(Prepare {
+                    initiator: CTX,
+                    file: Object::NullDevice,
+                    access: Access(0x12_019F),
+                    mode: Mode::Asynchronous,
+                    operation,
+                    io_status,
+                    buffer,
+                    event: Some(event.clone()),
+                    apc: Some(ApcDescriptor { routine, context: io_status ^ 1 }),
+                    port: None,
+                    cancellable: true,
+                })
+                .unwrap();
+            let job = reqs.submit(id, notes).unwrap();
+            reqs.pend(id).unwrap();
+            (id, job)
+        };
+        let read = go(
+            read_args.0,
+            read_args.1,
+            Operation::Read { offset: Some(0), length: read_args.2 },
+            &read_args.3,
+            0x7100,
+        );
+        let write =
+            go(write_args.0, 0, Operation::Write { offset: Some(0), data: frame_bytes.clone() }, &write_args.1, 0x7200);
+        // The frame's stack is reused before it returns.
+        frame_bytes.fill(0xCC);
+        drop((frame_bytes, read_args, write_args));
+        [read, write]
+    }
+
+    let [(read_id, read_job), (write_id, write_job)] = submit_frame(&owner, &read_event, &write_event);
+    {
+        let o = owner.lock().unwrap();
+        assert_eq!(*o.notes.steps.lock().unwrap(), vec![Step::Reset, Step::Reset]);
+        assert_eq!((o.reqs.state(read_id), o.reqs.state(write_id)), (State::Submitted, State::Submitted));
+    }
+    assert!(!engine.set_event(&read_event).unwrap() && !engine.set_event(&write_event).unwrap());
+    engine.reset_event(&read_event).unwrap();
+    engine.reset_event(&write_event).unwrap();
+    let Operation::Write { data: write_data, .. } = &write_job.operation else { panic!("a write") };
+    assert_eq!(write_data, b"frame data", "the write owns a copy, not the frame's bytes");
+
+    // Another thread is the executor: the read completes normally; the
+    // write gets a cancel first, the cancel's own completion, then the
+    // original's (the operation lost the race).
+    let guest = Guest::default();
+    let executor = {
+        let (owner, mut guest) = (owner.clone(), guest.clone());
+        std::thread::spawn(move || {
+            let mut o = owner.lock().unwrap();
+            let Owner { reqs, notes } = &mut *o;
+            reqs.complete(read_done(read_job, b"pended")).unwrap();
+            let report = reqs.publish(read_id, false, &mut guest, notes).unwrap();
+            assert_eq!((report.status, report.copy, report.event), (NtStatus::SUCCESS, CopyOutcome::Written, true));
+            assert_eq!(reqs.retire(read_id), Ok(true));
+
+            let CancelOutcome::Requested(ticket) = reqs.request_cancel(write_id).unwrap() else { panic!("requested") };
+            assert_eq!(reqs.cancel_done(ticket, true), Ok(false));
+            assert_eq!(reqs.state(write_id), State::Submitted, "the executor still owns the staging");
+            assert_eq!(reqs.staged(), 10);
+            let Operation::Write { data, .. } = write_job.operation else { panic!("a write") };
+            reqs.complete(Completion { id: write_id, result: Err(NtStatus::CANCELLED), staging: data }).unwrap();
+            let report = reqs.publish(write_id, false, &mut guest, notes).unwrap();
+            assert_eq!((report.status, report.event), (NtStatus::CANCELLED, true));
+            assert_eq!(reqs.retire(write_id), Ok(true));
+
+            // Late and repeated completions of the retired ids are stale.
+            let late = Completion { id: read_id, result: Ok((NtStatus::SUCCESS, 1)), staging: b"x".to_vec() };
+            assert_eq!(reqs.complete(late), Err(IoError::Stale));
+            assert_eq!(reqs.request_cancel(write_id), Err(IoError::Stale));
+            assert_eq!(reqs.cancel_done(ticket, true), Err(IoError::Stale));
+        })
+    };
+    executor.join().unwrap();
+
+    let writes = guest.0.lock().unwrap().clone();
+    assert_eq!(
+        writes,
+        vec![
+            (READ_BUF, b"pended".to_vec()),
+            (READ_IOSB, iosb_bytes(NtStatus::SUCCESS, 6)),
+            (WRITE_IOSB, iosb_bytes(NtStatus::CANCELLED, 0)),
+        ],
+        "only the captured addresses, data before IOSB"
+    );
+    assert!(writes.iter().all(|(a, _)| !FRAME.contains(a)), "the frame's stack is never written");
+    let o = owner.lock().unwrap();
+    let apc = |routine, io_status: u64| {
+        Step::Apc(CTX.tid, UserApc { routine, context: io_status ^ 1, argument1: io_status, argument2: 0 })
+    };
+    assert_eq!(
+        o.notes.steps.lock().unwrap()[2..],
+        [Step::Set, apc(0x7100, READ_IOSB), Step::Set, apc(0x7200, WRITE_IOSB)],
+        "each event and APC is the one captured, the APC naming the captured IOSB"
+    );
+    assert!(
+        engine.set_event(&read_event).unwrap() && engine.set_event(&write_event).unwrap(),
+        "both captured events set"
+    );
+    assert!(o.reqs.is_empty() && o.reqs.staged() == 0);
+}
