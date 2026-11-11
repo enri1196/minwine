@@ -376,6 +376,21 @@ impl NtLayer {
         timers::fire_due(self, now_mono, now_real)
     }
 
+    /// Arm a host timer (D254) for a runtime user with no NT timer object
+    /// (window timers, winmm): `due` as `NtSetTimer` takes it (negative is
+    /// relative to `now`, the monotonic clock in 100 ns units; else an
+    /// absolute system time), `period` in milliseconds. `sink` runs at each
+    /// expiry on the scheduler's thread; the runtime wakes the scheduler.
+    pub fn set_sink_timer(&mut self, due: i64, period: u32, now: u64, sink: timers::Sink) -> timers::SinkKey {
+        timers::set_sink(self, due, period, now, sink)
+    }
+
+    /// Cancel host timer `key` (D254): its sink never runs again. Whether
+    /// it was armed.
+    pub fn cancel_sink_timer(&mut self, key: timers::SinkKey) -> bool {
+        timers::cancel_sink(self, key)
+    }
+
     /// The calling thread's next user APC, taken off its queue (D245).
     pub fn next_user_apc(&mut self, ctx: &CallCtx) -> Option<threads::UserApc> {
         threads::next_apc(self, ctx)

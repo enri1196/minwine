@@ -42,7 +42,7 @@ fn create_set_fire_cancel_and_wait_end_to_end() {
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
     let fired = gw.with_nt_layer(|nt| nt.fire_due(1000 + 5 * MS, 0));
-    assert_eq!(fired, Fired { signalled: 1, apcs: 0, cancelled: 0 });
+    assert_eq!(fired, Fired { signalled: 1, apcs: 0, cancelled: 0, sinks: 0 });
     assert_eq!(waiter.join().unwrap(), Completion::Return(NtStatus(0)));
     // A cancelled timer keeps its state and never fires its old due time.
     assert_eq!(gw.with_nt_layer(|nt| nt.set_timer(&CTX, h, req, 2000)), Ok((true, NtStatus::SUCCESS)));

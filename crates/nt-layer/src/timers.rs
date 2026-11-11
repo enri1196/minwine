@@ -20,9 +20,16 @@
 //!   routine is queued as a user APC to the thread that set the timer
 //!   (D245), tagged with the generation: at most one is queued at a time,
 //!   and a cancel or a new set takes it back while it has not run.
+//! - Host timers (D254) share the heaps and the scheduler: a runtime user
+//!   with no NT timer object (user32's window timers and winmm's timer
+//!   events, when they come) arms a [`Sink`] under a [`SinkKey`] never used
+//!   before, with the same due-time, clock and period rules. At each expiry
+//!   the sink runs once, on the scheduler's thread, with the NT layer; a
+//!   cancelled key's deadlines are stale and never deliver.
 
 use std::cmp::Ordering;
-use std::collections::BinaryHeap;
+use std::collections::{BTreeMap, BinaryHeap};
+use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 use nt_abi::SyncKind;
@@ -94,6 +101,54 @@ pub struct Fired {
     /// Timers cancelled at expiry because the thread that set them with an
     /// APC routine has ended.
     pub cancelled: u32,
+    /// Host timer sinks run (D254).
+    pub sinks: u32,
+}
+
+/// A host timer's key (D254): a set generation, so never used twice in a
+/// process.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct SinkKey(u64);
+
+/// One expiry of a host timer, as its sink sees it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Expiry {
+    pub key: SinkKey,
+    /// The realtime reading (an NT system time) of the pass that fired it.
+    pub now_real: u64,
+}
+
+/// What a host timer runs at each expiry (D254): on the scheduler's thread,
+/// under the NT-layer lock, with the NT layer (to post a window timer's
+/// message or set a winmm event). Once per expiry; an overdue periodic
+/// timer runs it once, not once per missed period.
+pub type Sink = Box<dyn FnMut(&mut NtLayer, Expiry) + Send>;
+
+/// A host timer: its next expiry and its sink (taken while it runs).
+struct SinkTimer {
+    clock: Clock,
+    due: u64,
+    /// Milliseconds; 0 for a single expiry.
+    period: u32,
+    sink: Option<Sink>,
+}
+
+impl fmt::Debug for SinkTimer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SinkTimer")
+            .field("clock", &self.clock)
+            .field("due", &self.due)
+            .field("period", &self.period)
+            .field("running", &self.sink.is_none())
+            .finish()
+    }
+}
+
+/// What a deadline fires: an NT timer (held weakly) or a host timer.
+#[derive(Debug)]
+enum Target {
+    Nt(Weak<SyncHandle>),
+    Sink(SinkKey),
 }
 
 /// A deadline in the heap: the earliest first.
@@ -101,7 +156,7 @@ pub struct Fired {
 struct Deadline {
     due: u64,
     generation: u64,
-    timer: Weak<SyncHandle>,
+    target: Target,
 }
 
 impl PartialEq for Deadline {
@@ -125,13 +180,14 @@ impl Ord for Deadline {
     }
 }
 
-/// The process's timer deadlines, one heap per clock, and the generation
-/// counter.
+/// The process's timer deadlines, one heap per clock, the generation
+/// counter and the host timers (D254).
 #[derive(Debug, Default)]
 pub struct Timers {
     monotonic: BinaryHeap<Deadline>,
     realtime: BinaryHeap<Deadline>,
     generation: u64,
+    sinks: BTreeMap<SinkKey, SinkTimer>,
 }
 
 impl Timers {
@@ -149,9 +205,13 @@ impl Timers {
 
     /// The earliest valid deadline on `clock`, dropping stale ones on top.
     fn earliest(&mut self, clock: Clock) -> Option<u64> {
-        let heap = self.heap(clock);
+        let Timers { monotonic, realtime, sinks, .. } = self;
+        let heap = match clock {
+            Clock::Monotonic => monotonic,
+            Clock::Realtime => realtime,
+        };
         while let Some(top) = heap.peek() {
-            if valid(top, clock) {
+            if valid(top, clock, sinks) {
                 return Some(top.due);
             }
             heap.pop();
@@ -180,8 +240,34 @@ fn current(st: &TimerState, d: &Deadline, clock: Clock) -> bool {
     st.armed && st.generation == d.generation && st.clock == clock && st.due == d.due
 }
 
-fn valid(d: &Deadline, clock: Clock) -> bool {
-    d.timer.upgrade().and_then(|s| s.timer.as_ref().map(|t| current(&lock(t), d, clock))).unwrap_or(false)
+/// Is the host timer still armed as `d` was pushed?
+fn sink_current(st: &SinkTimer, d: &Deadline, clock: Clock) -> bool {
+    st.clock == clock && st.due == d.due
+}
+
+fn valid(d: &Deadline, clock: Clock, sinks: &BTreeMap<SinkKey, SinkTimer>) -> bool {
+    match &d.target {
+        Target::Nt(w) => {
+            w.upgrade().and_then(|s| s.timer.as_ref().map(|t| current(&lock(t), d, clock))).unwrap_or(false)
+        }
+        Target::Sink(key) => sinks.get(key).is_some_and(|st| sink_current(st, d, clock)),
+    }
+}
+
+/// A due time as `NtSetTimer` takes it, on its clock: negative is relative
+/// to `now` (monotonic), else an absolute system time.
+fn due_on(due: i64, now: u64) -> (Clock, u64) {
+    if due < 0 { (Clock::Monotonic, now.saturating_add(due.unsigned_abs())) } else { (Clock::Realtime, due as u64) }
+}
+
+/// A periodic timer's next expiry after the one due at `due` on `clock`
+/// fired at these readings: the period after the expiry that was due, on
+/// the monotonic clock, so an overdue timer fires once (D253).
+fn next_period(period: u32, clock: Clock, due: u64, now_mono: u64, now_real: u64) -> u64 {
+    let period = u64::from(period) * UNITS_PER_MS;
+    let now = if clock == Clock::Monotonic { now_mono } else { now_real };
+    let late = now.saturating_sub(due) % period;
+    now_mono.saturating_add(period - late)
 }
 
 /// The timer behind `h`, with `TIMER_MODIFY_STATE`.
@@ -219,15 +305,12 @@ pub(crate) fn set(
     // A set resets the signal state (documented for manual-reset timers;
     // taken for both, D253).
     let previous = b.engine.reset_event(&s.obj).map_err(|_| NtStatus::OBJECT_TYPE_MISMATCH)?;
-    let (clock, due) = match req.due {
-        d if d < 0 => (Clock::Monotonic, now.saturating_add(d.unsigned_abs())),
-        d => (Clock::Realtime, d as u64),
-    };
+    let (clock, due) = due_on(req.due, now);
     let generation = b.timers.next_generation();
     let apc = (req.routine != 0).then_some(TimerApc { routine: req.routine, context: req.context, tid: ctx.tid });
     *st = TimerState { generation, armed: true, clock, due, period: req.period, apc };
     drop(st);
-    b.timers.heap(clock).push(Deadline { due, generation, timer: Arc::downgrade(&s) });
+    b.timers.heap(clock).push(Deadline { due, generation, target: Target::Nt(Arc::downgrade(&s)) });
     let status = if req.resume { NtStatus::TIMER_RESUME_IGNORED } else { NtStatus::SUCCESS };
     Ok((previous, status))
 }
@@ -250,6 +333,23 @@ pub(crate) fn deadlines(b: &mut NtLayer) -> (Option<u64>, Option<u64>) {
     (b.timers.earliest(Clock::Monotonic), b.timers.earliest(Clock::Realtime))
 }
 
+/// Arm host timer `sink` (D254): `due` as `NtSetTimer` takes it (`now` is
+/// the monotonic clock), `period` in milliseconds (0 for one expiry). The
+/// runtime wakes its scheduler afterwards.
+pub(crate) fn set_sink(b: &mut NtLayer, due: i64, period: u32, now: u64, sink: Sink) -> SinkKey {
+    let (clock, due) = due_on(due, now);
+    let key = SinkKey(b.timers.next_generation());
+    b.timers.sinks.insert(key, SinkTimer { clock, due, period, sink: Some(sink) });
+    b.timers.heap(clock).push(Deadline { due, generation: key.0, target: Target::Sink(key) });
+    key
+}
+
+/// Cancel host timer `key`: its sink never runs again (an expiry already
+/// running finishes). Whether it was armed.
+pub(crate) fn cancel_sink(b: &mut NtLayer, key: SinkKey) -> bool {
+    b.timers.sinks.remove(&key).is_some()
+}
+
 /// Fire every timer due at `now_mono` (monotonic) or `now_real` (system
 /// time), which is also the APC's time argument.
 pub(crate) fn fire_due(b: &mut NtLayer, now_mono: u64, now_real: u64) -> Fired {
@@ -258,49 +358,94 @@ pub(crate) fn fire_due(b: &mut NtLayer, now_mono: u64, now_real: u64) -> Fired {
     b.timers.take_due(Clock::Realtime, now_real, &mut due);
     let mut fired = Fired::default();
     for (clock, d) in due {
-        let Some(s) = d.timer.upgrade() else { continue };
-        let Some(t) = s.timer.as_ref() else { continue };
-        let mut st = lock(t);
-        if !current(&st, &d, clock) {
-            continue;
+        match &d.target {
+            Target::Nt(w) => fire_timer(b, clock, &d, w, now_mono, now_real, &mut fired),
+            Target::Sink(key) => fire_sink(b, clock, &d, *key, now_mono, now_real, &mut fired),
         }
-        if let Some(a) = st.apc {
-            let apc = UserApc {
-                routine: a.routine,
-                context: a.context,
-                argument1: now_real & 0xFFFF_FFFF,
-                argument2: now_real >> 32,
-            };
-            match threads::queue_timer_apc(b, a.tid, apc, st.generation) {
-                Ok(true) => fired.apcs += 1,
-                // One is still queued: it is the callback of this expiry too.
-                Ok(false) => {}
-                Err(_) => {
-                    // The thread that set it has ended: the timer is
-                    // cancelled, its state unchanged (D253).
-                    st.armed = false;
-                    st.apc = None;
-                    fired.cancelled += 1;
-                    continue;
-                }
-            }
-        }
-        let _ = b.engine.set_event(&s.obj);
-        fired.signalled += 1;
-        if st.period == 0 {
-            st.armed = false;
-            continue;
-        }
-        // The period after the expiry that was due, on the monotonic clock:
-        // overdue by several periods, the timer still signals once.
-        let period = u64::from(st.period) * UNITS_PER_MS;
-        let now = if clock == Clock::Monotonic { now_mono } else { now_real };
-        let late = now.saturating_sub(st.due) % period;
-        st.clock = Clock::Monotonic;
-        st.due = now_mono.saturating_add(period - late);
-        let (due, generation) = (st.due, st.generation);
-        drop(st);
-        b.timers.monotonic.push(Deadline { due, generation, timer: Arc::downgrade(&s) });
     }
     fired
+}
+
+/// Fire NT timer `w` for deadline `d`, if it is still current.
+fn fire_timer(
+    b: &mut NtLayer,
+    clock: Clock,
+    d: &Deadline,
+    w: &Weak<SyncHandle>,
+    now_mono: u64,
+    now_real: u64,
+    fired: &mut Fired,
+) {
+    let Some(s) = w.upgrade() else { return };
+    let Some(t) = s.timer.as_ref() else { return };
+    let mut st = lock(t);
+    if !current(&st, d, clock) {
+        return;
+    }
+    if let Some(a) = st.apc {
+        let apc = UserApc {
+            routine: a.routine,
+            context: a.context,
+            argument1: now_real & 0xFFFF_FFFF,
+            argument2: now_real >> 32,
+        };
+        match threads::queue_timer_apc(b, a.tid, apc, st.generation) {
+            Ok(true) => fired.apcs += 1,
+            // One is still queued: it is the callback of this expiry too.
+            Ok(false) => {}
+            Err(_) => {
+                // The thread that set it has ended: the timer is
+                // cancelled, its state unchanged (D253).
+                st.armed = false;
+                st.apc = None;
+                fired.cancelled += 1;
+                return;
+            }
+        }
+    }
+    let _ = b.engine.set_event(&s.obj);
+    fired.signalled += 1;
+    if st.period == 0 {
+        st.armed = false;
+        return;
+    }
+    st.due = next_period(st.period, clock, st.due, now_mono, now_real);
+    st.clock = Clock::Monotonic;
+    let (due, generation) = (st.due, st.generation);
+    drop(st);
+    b.timers.monotonic.push(Deadline { due, generation, target: Target::Nt(Arc::downgrade(&s)) });
+}
+
+/// Run host timer `key`'s sink for deadline `d`, if it is still current:
+/// re-armed first (or dropped, for a single expiry), so the sink may cancel
+/// it or arm others.
+fn fire_sink(
+    b: &mut NtLayer,
+    clock: Clock,
+    d: &Deadline,
+    key: SinkKey,
+    now_mono: u64,
+    now_real: u64,
+    fired: &mut Fired,
+) {
+    let Some(st) = b.timers.sinks.get_mut(&key) else { return };
+    if !sink_current(st, d, clock) {
+        return;
+    }
+    let Some(mut sink) = st.sink.take() else { return };
+    let periodic = st.period != 0;
+    if periodic {
+        st.due = next_period(st.period, clock, st.due, now_mono, now_real);
+        st.clock = Clock::Monotonic;
+        let due = st.due;
+        b.timers.monotonic.push(Deadline { due, generation: key.0, target: Target::Sink(key) });
+    } else {
+        b.timers.sinks.remove(&key);
+    }
+    sink(b, Expiry { key, now_real });
+    fired.sinks += 1;
+    // Unless the sink cancelled it, a periodic timer keeps its sink.
+    if periodic && let Some(st) = b.timers.sinks.get_mut(&key) {
+        st.sink = Some(sink);
+    }
 }

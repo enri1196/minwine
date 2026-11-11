@@ -13,8 +13,13 @@
 //! The thread holds the gateway weakly and ends when the gateway is gone or
 //! the [`Scheduler`] is dropped (which wakes and joins it); its descriptors
 //! close with it. Nothing here is per timer: any number of timers share the
-//! two timerfds, and other timer users (window timers, winmm, the
-//! threadpool) can be driven by the same deadlines later.
+//! two timerfds.
+//!
+//! Host timers (D254): [`Runtime::set_sink_timer`] arms a sink in the same
+//! heaps, for runtime users with no NT timer object (user32's window timers
+//! and winmm's timer events, not implemented yet). The threadpool's timers
+//! stay on ntdll's one guest timer thread: only guest code can queue a
+//! callback, and that thread already serves every pool timer (D254).
 //!
 //! [`NtLayer::fire_due`]: nt_layer::NtLayer::fire_due
 //! [`NtLayer::timer_deadlines`]: nt_layer::NtLayer::timer_deadlines
@@ -26,7 +31,7 @@ use std::thread::JoinHandle;
 use gateway::{Completion, InProcessGateway};
 use guest_mem::{GuestMemoryExt, GuestPtr};
 use nt_abi::{NtReply, Output};
-use nt_layer::timers::SetTimer;
+use nt_layer::timers::{SetTimer, Sink, SinkKey};
 use nt_types::sync::UNIX_EPOCH_AS_NT;
 use nt_types::{Handle, NtStatus};
 use sys::gate::GateResult;
@@ -218,6 +223,39 @@ impl<H: Host> Runtime<H> {
                 self.state_reply(s, previous, was_signalled)
             }
         }
+    }
+
+    /// Arm a host timer on the process's scheduler (D254), for a runtime
+    /// user with no NT timer object: user32's window timers and winmm's
+    /// timer events when they come (neither exists yet). `due` follows
+    /// `NtSetTimer` (negative is relative, on the monotonic clock; else an
+    /// absolute NT system time), `period` is in milliseconds (0 for one
+    /// expiry). `sink` runs once per expiry on the scheduler's thread, under
+    /// the NT-layer lock: it posts, it does not run guest code.
+    pub fn set_sink_timer(&self, due: i64, period: u32, sink: Sink) -> Result<SinkKey, NtStatus> {
+        let Some(gateway) = &self.in_process else { return Err(NtStatus::NOT_SUPPORTED) };
+        let scheduler = self.timer_scheduler(gateway)?;
+        let now = monotonic_now();
+        let key = gateway.with_nt_layer(|nt| nt.set_sink_timer(due, period, now, sink));
+        if let Err(e) = scheduler.wake() {
+            // Armed but nothing would fire it: undone, visibly.
+            gateway.with_nt_layer(|nt| nt.cancel_sink_timer(key));
+            self.log(&format!("the timer scheduler has stopped: {e}"));
+            return Err(NtStatus::INSUFFICIENT_RESOURCES);
+        }
+        Ok(key)
+    }
+
+    /// Cancel host timer `key` (D254): its sink never runs again (an
+    /// expiry already running finishes). Whether it was armed.
+    pub fn cancel_sink_timer(&self, key: SinkKey) -> bool {
+        let Some(gateway) = &self.in_process else { return false };
+        let was = gateway.with_nt_layer(|nt| nt.cancel_sink_timer(key));
+        // A stale deadline is skipped anyway; the wake only re-arms.
+        if let Some(s) = self.timers.get() {
+            let _ = s.wake();
+        }
+        was
     }
 
     /// `NtCancelTimer(TimerHandle, CurrentState)` (D253).

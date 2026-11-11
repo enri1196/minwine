@@ -104,3 +104,50 @@ fn timer_calls_check_their_arguments_and_the_routine() {
     let five = a.time(-50_000_000);
     assert_eq!(a.status(RawCall::new(Sysno::NtWaitForSingleObject, &[h, 0, five])), NtStatus(0));
 }
+
+/// Host timers (D254) through the runtime, on the real scheduler and its
+/// timerfds: a one-shot sink runs once, a due time in the past at once, a
+/// periodic one until it is cancelled, and a cancelled one never.
+#[test]
+fn host_timer_sinks_run_on_the_scheduler_until_cancelled() {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::time::{Duration, Instant};
+
+    use nt_layer::NtLayer;
+    use nt_layer::timers::Expiry;
+
+    let a = A::new("timer-sinks");
+    let counter = |n: &Arc<AtomicU32>| {
+        let n = n.clone();
+        Box::new(move |_: &mut NtLayer, _: Expiry| {
+            n.fetch_add(1, Ordering::SeqCst);
+        })
+    };
+    let eventually = |f: &dyn Fn() -> bool| {
+        let end = Instant::now() + Duration::from_secs(5);
+        while !f() && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        f()
+    };
+    let one = Arc::new(AtomicU32::new(0));
+    let k = a.rt.set_sink_timer(-10 * 10_000, 0, counter(&one)).unwrap();
+    assert!(eventually(&|| one.load(Ordering::SeqCst) == 1), "ran within 5 s");
+    assert!(!a.rt.cancel_sink_timer(k), "a single expiry, then not armed");
+    let past = Arc::new(AtomicU32::new(0));
+    a.rt.set_sink_timer(1, 0, counter(&past)).unwrap();
+    assert!(eventually(&|| past.load(Ordering::SeqCst) == 1), "a due time in the past: at once");
+    let periodic = Arc::new(AtomicU32::new(0));
+    let k = a.rt.set_sink_timer(-5 * 10_000, 5, counter(&periodic)).unwrap();
+    assert!(eventually(&|| periodic.load(Ordering::SeqCst) >= 3), "three expiries within 5 s");
+    assert!(a.rt.cancel_sink_timer(k));
+    let after = periodic.load(Ordering::SeqCst);
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(periodic.load(Ordering::SeqCst), after, "nothing after the cancel");
+    let never = Arc::new(AtomicU32::new(0));
+    let k = a.rt.set_sink_timer(-30 * 10_000, 0, counter(&never)).unwrap();
+    assert!(a.rt.cancel_sink_timer(k));
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(never.load(Ordering::SeqCst), 0, "a cancelled due time passed unfired");
+    assert_eq!((one.load(Ordering::SeqCst), past.load(Ordering::SeqCst)), (1, 1), "single expiries ran once");
+}

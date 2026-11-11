@@ -5,7 +5,10 @@
 use nt_types::sync::timer;
 
 use super::*;
-use crate::timers::{Fired, SetTimer};
+use std::sync::{Arc, Mutex};
+
+use crate::threads::UserApc;
+use crate::timers::{Expiry, Fired, SetTimer, Sink};
 
 /// The monotonic and realtime readings the tests start from (100 ns).
 const MONO: u64 = 1_000_000;
@@ -18,7 +21,7 @@ fn relative(ms: u64) -> SetTimer {
 }
 
 fn fired(signalled: u32, apcs: u32, cancelled: u32) -> Fired {
-    Fired { signalled, apcs, cancelled }
+    Fired { signalled, apcs, cancelled, sinks: 0 }
 }
 
 impl T {
@@ -376,4 +379,131 @@ fn a_timer_whose_apc_thread_ended_is_cancelled_at_expiry() {
     assert_eq!(t.set_timer_as(&ctx(tid), h, relative(1)), Ok((false, NtStatus::SUCCESS)));
     assert_eq!(t.exit_thread(tid, 0), NtReply::ExitThread { exit_status: 0 });
     assert_eq!(t.b.fire_due(MONO + MS, REAL), fired(1, 0, 0));
+}
+
+// ---- host timer sinks (D254) ----
+
+/// A sink that records its expiries.
+fn recorder() -> (Arc<Mutex<Vec<Expiry>>>, Sink) {
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let l = log.clone();
+    (log, Box::new(move |_: &mut NtLayer, e: Expiry| l.lock().unwrap().push(e)))
+}
+
+fn sinks(n: u32) -> Fired {
+    Fired { sinks: n, ..Fired::default() }
+}
+
+#[test]
+fn a_host_timer_runs_its_sink_once_per_expiry_on_either_clock() {
+    let mut t = T::new("sink-once");
+    let (log, sink) = recorder();
+    let k = t.b.set_sink_timer(-((5 * MS) as i64), 0, MONO, sink);
+    assert_eq!(t.b.timer_deadlines(), (Some(MONO + 5 * MS), None), "the NT timers' heaps");
+    assert_eq!(t.b.fire_due(MONO + 5 * MS - 1, u64::MAX), sinks(0));
+    assert_eq!(t.b.fire_due(MONO + 5 * MS, REAL), sinks(1));
+    assert_eq!(*log.lock().unwrap(), [Expiry { key: k, now_real: REAL }]);
+    assert_eq!(t.b.timer_deadlines(), (None, None), "one expiry, then gone");
+    assert_eq!(t.b.fire_due(u64::MAX, u64::MAX), sinks(0));
+    assert!(!t.b.cancel_sink_timer(k), "no longer armed");
+    // Absolute: the realtime clock, and a clock step fires it.
+    let (log, sink) = recorder();
+    let at = REAL + 50 * MS;
+    let k = t.b.set_sink_timer(at as i64, 0, MONO, sink);
+    assert_eq!(t.b.timer_deadlines(), (None, Some(at)));
+    assert_eq!(t.b.fire_due(u64::MAX, at - 1), sinks(0));
+    assert_eq!(t.b.fire_due(0, at + 1000 * MS), sinks(1));
+    assert_eq!(*log.lock().unwrap(), [Expiry { key: k, now_real: at + 1000 * MS }]);
+    // A due time in the past runs at the next pass.
+    let (log, sink) = recorder();
+    t.b.set_sink_timer(1, 0, MONO, sink);
+    assert_eq!(t.b.timer_deadlines(), (None, Some(1)));
+    assert_eq!(t.b.fire_due(MONO, REAL), sinks(1));
+    assert_eq!(log.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn an_overdue_periodic_host_timer_runs_once_and_rearms_on_its_period() {
+    let mut t = T::new("sink-periodic");
+    let (log, sink) = recorder();
+    let k = t.b.set_sink_timer(-((10 * MS) as i64), 5, MONO, sink);
+    // On time: once, and the next expiry one period later.
+    assert_eq!(t.b.fire_due(MONO + 10 * MS, REAL), sinks(1));
+    assert_eq!(t.b.timer_deadlines(), (Some(MONO + 15 * MS), None));
+    // Overdue by four periods and 3 ms: once, not five times; the next
+    // expiry is the period boundary after now (D253's rule).
+    assert_eq!(t.b.fire_due(MONO + 38 * MS, REAL), sinks(1));
+    assert_eq!(t.b.timer_deadlines(), (Some(MONO + 40 * MS), None));
+    assert_eq!(t.b.fire_due(MONO + 39 * MS, REAL), sinks(0));
+    assert_eq!(log.lock().unwrap().len(), 2);
+    // An absolute first due time: later expiries are monotonic (D253).
+    assert!(t.b.cancel_sink_timer(k));
+    assert_eq!(t.b.fire_due(u64::MAX, u64::MAX), sinks(0), "cancelled: never again");
+    let (log, sink) = recorder();
+    t.b.set_sink_timer((REAL + MS) as i64, 5, MONO, sink);
+    assert_eq!(t.b.fire_due(MONO, REAL + MS), sinks(1));
+    assert_eq!(t.b.timer_deadlines(), (Some(MONO + 5 * MS), None));
+    assert_eq!(log.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn a_cancelled_host_timer_never_runs_and_keys_are_never_reused() {
+    let mut t = T::new("sink-cancel");
+    let (log, sink) = recorder();
+    let k = t.b.set_sink_timer(-((5 * MS) as i64), 0, MONO, sink);
+    assert!(t.b.cancel_sink_timer(k));
+    assert!(!t.b.cancel_sink_timer(k));
+    assert_eq!(t.b.timer_deadlines(), (None, None), "the stale entry is dropped");
+    assert_eq!(t.b.fire_due(u64::MAX, u64::MAX), sinks(0));
+    assert!(log.lock().unwrap().is_empty());
+    // A new timer at the same due time has a new key; the old key cancels
+    // nothing of it.
+    let (log, sink) = recorder();
+    let k2 = t.b.set_sink_timer(-((5 * MS) as i64), 0, MONO, sink);
+    assert_ne!(k, k2);
+    assert!(!t.b.cancel_sink_timer(k));
+    assert_eq!(t.b.fire_due(MONO + 5 * MS, REAL), sinks(1));
+    assert_eq!(log.lock().unwrap()[0].key, k2);
+    // A periodic sink that cancels itself runs once.
+    let runs = Arc::new(Mutex::new(0));
+    let r = runs.clone();
+    let k3 = t.b.set_sink_timer(
+        -(MS as i64),
+        1,
+        MONO,
+        Box::new(move |nt: &mut NtLayer, e: Expiry| {
+            *r.lock().unwrap() += 1;
+            assert!(nt.cancel_sink_timer(e.key), "armed while it runs");
+        }),
+    );
+    assert_eq!(t.b.fire_due(MONO + MS, REAL), sinks(1));
+    assert_eq!(t.b.fire_due(u64::MAX, u64::MAX), sinks(0));
+    assert_eq!(*runs.lock().unwrap(), 1);
+    assert!(!t.b.cancel_sink_timer(k3));
+}
+
+#[test]
+fn host_timers_and_nt_timers_share_the_heaps_and_a_sink_can_post() {
+    let mut t = T::new("sink-shared");
+    let (_, tid) = t.running_thread();
+    let h = t.timer(true);
+    assert_eq!(t.set_timer(h, relative(3)), Ok((false, NtStatus::SUCCESS)));
+    // A sink posts to a thread, as a window timer or a winmm event will:
+    // here a user APC, delivered by that thread, not by the scheduler.
+    t.b.set_sink_timer(
+        -((2 * MS) as i64),
+        0,
+        MONO,
+        Box::new(move |nt: &mut NtLayer, e: Expiry| {
+            let apc = UserApc { routine: 0x1400_1000, context: 42, argument1: e.now_real, argument2: 0 };
+            assert_eq!(nt.queue_user_apc_to(tid, apc), Ok(()));
+        }),
+    );
+    assert_eq!(t.b.timer_deadlines(), (Some(MONO + 2 * MS), None), "the earliest of both kinds");
+    assert_eq!(t.b.fire_due(MONO + 2 * MS, REAL), sinks(1));
+    assert!(t.b.engine().has_user_apcs(tid));
+    assert_eq!(t.b.next_user_apc(&ctx(tid)).map(|a| (a.context, a.argument1)), Some((42, REAL)));
+    assert_eq!(t.b.timer_deadlines(), (Some(MONO + 3 * MS), None));
+    assert_eq!(t.b.fire_due(MONO + 3 * MS, REAL), fired(1, 0, 0));
+    assert_eq!(t.poll(h), NtStatus(0));
 }
