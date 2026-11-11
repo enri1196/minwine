@@ -1,0 +1,16 @@
+# M9 Task 08 (D253): waitable timers: relative and absolute due times,
+# periods, the two signal kinds, cancel and re-set (the signal state, no
+# stale expiry), the completion routine (on the setting thread, at an
+# alertable wait, with the FILETIME of the signal), cancelled routines that
+# never run, a 300-round set/cancel race, 32 timers at once, names and
+# errors, checked by the program itself (tests/guest-progs/m9_timer.c).
+# Self-checking against Microsoft's waitable-timer documentation and the
+# D253 choices: no goldens. Run explicitly while M9 is in progress. No
+# native Windows run exists yet; the native-windows profile is listed, not
+# claimed.
+exe = m9_timer.exe
+since = M9
+oracle = no
+timeout-seconds = 120
+profiles = no-display native-windows
+release-profiles = no-display native-windows

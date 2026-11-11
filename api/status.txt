@@ -2246,18 +2246,19 @@ kernelbase.dll QueueUserAPC                             partial  tests=conforman
 # NtSetTimer and NtCancelTimer are Local calls the runtime handles, and its
 # scheduler (one host thread, a monotonic and a realtime timerfd) fires
 # them. The completion routine is a user APC of the setting thread (D245).
-# Choices not observed natively yet are listed in D253.
-ntdll.dll NtCreateTimer                                tested   tests=nt_layer::tests::m6::timers,gateway::tests::timers,runtime::dispatch::tests::apc::timers,nt_abi::tests
-ntdll.dll ZwCreateTimer                                tested   tests=nt_layer::tests::m6::timers,gateway::tests::timers,runtime::dispatch::tests::apc::timers,nt_abi::tests   # (alias of NtCreateTimer)
-ntdll.dll NtOpenTimer                                  tested   tests=nt_layer::tests::m6::timers,nt_abi::tests
-ntdll.dll ZwOpenTimer                                  tested   tests=nt_layer::tests::m6::timers,nt_abi::tests   # (alias of NtOpenTimer)
-ntdll.dll NtSetTimer                                   partial  tests=nt_layer::tests::m6::timers,runtime::timers::tests,runtime::dispatch::tests::apc::timers,gateway::tests::timers,nt_abi::tests   # ResumeTimer gives STATUS_TIMER_RESUME_IGNORED (the host is never woken); the APC routine must lie in a loaded image, which is pinned (D250); PreviousState is the signal state (D253, unverified natively)
-ntdll.dll ZwSetTimer                                   partial  tests=nt_layer::tests::m6::timers,runtime::timers::tests,runtime::dispatch::tests::apc::timers,gateway::tests::timers,nt_abi::tests   # (alias of NtSetTimer) as NtSetTimer
-ntdll.dll NtCancelTimer                                partial  tests=nt_layer::tests::m6::timers,runtime::dispatch::tests::apc::timers,gateway::tests::timers,nt_abi::tests   # CurrentState is the signal state (D253, unverified natively)
-ntdll.dll ZwCancelTimer                                partial  tests=nt_layer::tests::m6::timers,runtime::dispatch::tests::apc::timers,gateway::tests::timers,nt_abi::tests   # (alias of NtCancelTimer) as NtCancelTimer
-kernelbase.dll CreateWaitableTimerExW                   implemented   # CREATE_WAITABLE_TIMER_HIGH_RESOLUTION accepted (every timer has the host timer's resolution)
-kernelbase.dll CreateWaitableTimerW                     implemented
-kernelbase.dll OpenWaitableTimerW                       implemented
-kernelbase.dll SetWaitableTimer                         implemented   # fResume: the timer is set, last error ERROR_NOT_SUPPORTED (documented for a system that cannot resume)
-kernelbase.dll SetWaitableTimerEx                       partial   # WakeContext and TolerableDelay are accepted and ignored (no host wake, no coalescing)
-kernelbase.dll CancelWaitableTimer                      implemented
+# Choices not observed natively yet are listed in D253; m9_timer is a
+# self-checking case with no native Windows run yet.
+ntdll.dll NtCreateTimer                                tested   tests=conformance:m9_timer,nt_layer::tests::m6::timers,gateway::tests::timers,runtime::dispatch::tests::apc::timers,nt_abi::tests
+ntdll.dll ZwCreateTimer                                tested   tests=conformance:m9_timer,nt_layer::tests::m6::timers,gateway::tests::timers,runtime::dispatch::tests::apc::timers,nt_abi::tests   # (alias of NtCreateTimer)
+ntdll.dll NtOpenTimer                                  tested   tests=conformance:m9_timer,nt_layer::tests::m6::timers,nt_abi::tests
+ntdll.dll ZwOpenTimer                                  tested   tests=conformance:m9_timer,nt_layer::tests::m6::timers,nt_abi::tests   # (alias of NtOpenTimer)
+ntdll.dll NtSetTimer                                   partial  tests=conformance:m9_timer,nt_layer::tests::m6::timers,runtime::timers::tests,runtime::dispatch::tests::apc::timers,gateway::tests::timers,nt_abi::tests   # ResumeTimer gives STATUS_TIMER_RESUME_IGNORED (the host is never woken); the APC routine must lie in a loaded image, which is pinned (D250); PreviousState is the signal state (D253, unverified natively)
+ntdll.dll ZwSetTimer                                   partial  tests=conformance:m9_timer,nt_layer::tests::m6::timers,runtime::timers::tests,runtime::dispatch::tests::apc::timers,gateway::tests::timers,nt_abi::tests   # (alias of NtSetTimer) as NtSetTimer
+ntdll.dll NtCancelTimer                                partial  tests=conformance:m9_timer,nt_layer::tests::m6::timers,runtime::dispatch::tests::apc::timers,gateway::tests::timers,nt_abi::tests   # CurrentState is the signal state (D253, unverified natively)
+ntdll.dll ZwCancelTimer                                partial  tests=conformance:m9_timer,nt_layer::tests::m6::timers,runtime::dispatch::tests::apc::timers,gateway::tests::timers,nt_abi::tests   # (alias of NtCancelTimer) as NtCancelTimer
+kernelbase.dll CreateWaitableTimerExW                   tested   tests=conformance:m9_timer   # CREATE_WAITABLE_TIMER_HIGH_RESOLUTION accepted (every timer has the host timer's resolution)
+kernelbase.dll CreateWaitableTimerW                     tested   tests=conformance:m9_timer
+kernelbase.dll OpenWaitableTimerW                       tested   tests=conformance:m9_timer
+kernelbase.dll SetWaitableTimer                         partial  tests=conformance:m9_timer   # the D253 choices (signal reset of a synchronization timer, the routine's time, a past due time) are unverified natively; fResume: the timer is set, last error ERROR_NOT_SUPPORTED (documented for a system that cannot resume)
+kernelbase.dll SetWaitableTimerEx                       partial  tests=conformance:m9_timer   # WakeContext and TolerableDelay are accepted and ignored (no host wake, no coalescing)
+kernelbase.dll CancelWaitableTimer                      tested   tests=conformance:m9_timer

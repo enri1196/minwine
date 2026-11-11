@@ -2259,7 +2259,7 @@ api-ms-win-core-synch-ansi-l1-1-0.dll	OpenSemaphoreA	core	M6	tested	POST	post-M9
 api-ms-win-core-synch-ansi-l1-1-0.dll	OpenWaitableTimerA	core	later	missing	T08	M9-bounded	timers-scheduler	timers
 api-ms-win-core-synch-l1-1-0.dll	AcquireSRWLockExclusive	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-synch-l1-1-0.dll	AcquireSRWLockShared	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-core-synch-l1-1-0.dll	CancelWaitableTimer	core	later	missing	T08	M9-bounded	timers-scheduler	timers
+api-ms-win-core-synch-l1-1-0.dll	CancelWaitableTimer	core	later	tested	T08	M9-bounded	timers-scheduler	timers
 api-ms-win-core-synch-l1-1-0.dll	CreateEventA	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-synch-l1-1-0.dll	CreateEventExA	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-synch-l1-1-0.dll	CreateEventExW	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
@@ -2269,7 +2269,7 @@ api-ms-win-core-synch-l1-1-0.dll	CreateMutexExA	core	M6	tested	POST	post-M9	tier
 api-ms-win-core-synch-l1-1-0.dll	CreateMutexExW	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-synch-l1-1-0.dll	CreateMutexW	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-synch-l1-1-0.dll	CreateSemaphoreExW	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-core-synch-l1-1-0.dll	CreateWaitableTimerExW	core	later	missing	T08	M9-bounded	timers-scheduler	timers
+api-ms-win-core-synch-l1-1-0.dll	CreateWaitableTimerExW	core	later	tested	T08	M9-bounded	timers-scheduler	timers
 api-ms-win-core-synch-l1-1-0.dll	DeleteCriticalSection	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-synch-l1-1-0.dll	EnterCriticalSection	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-synch-l1-1-0.dll	InitializeCriticalSection	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
@@ -2281,7 +2281,7 @@ api-ms-win-core-synch-l1-1-0.dll	OpenEventA	core	M6	tested	POST	post-M9	tier-def
 api-ms-win-core-synch-l1-1-0.dll	OpenEventW	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-synch-l1-1-0.dll	OpenMutexW	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-synch-l1-1-0.dll	OpenSemaphoreW	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-core-synch-l1-1-0.dll	OpenWaitableTimerW	core	later	missing	T08	M9-bounded	timers-scheduler	timers
+api-ms-win-core-synch-l1-1-0.dll	OpenWaitableTimerW	core	later	tested	T08	M9-bounded	timers-scheduler	timers
 api-ms-win-core-synch-l1-1-0.dll	ReleaseMutex	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-synch-l1-1-0.dll	ReleaseSRWLockExclusive	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-synch-l1-1-0.dll	ReleaseSRWLockShared	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
@@ -2289,8 +2289,8 @@ api-ms-win-core-synch-l1-1-0.dll	ReleaseSemaphore	core	M6	tested	POST	post-M9	ti
 api-ms-win-core-synch-l1-1-0.dll	ResetEvent	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-synch-l1-1-0.dll	SetCriticalSectionSpinCount	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-synch-l1-1-0.dll	SetEvent	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-core-synch-l1-1-0.dll	SetWaitableTimer	core	later	missing	T08	M9-bounded	timers-scheduler	timers
-api-ms-win-core-synch-l1-1-0.dll	SetWaitableTimerEx	core	later	missing	T08	M9-bounded	timers-scheduler	timers
+api-ms-win-core-synch-l1-1-0.dll	SetWaitableTimer	core	later	partial	T08	M9-bounded	timers-scheduler	timers
+api-ms-win-core-synch-l1-1-0.dll	SetWaitableTimerEx	core	later	partial	T08	M9-bounded	timers-scheduler	timers
 api-ms-win-core-synch-l1-1-0.dll	SleepEx	core	M6	tested	T07	M9-owned-earlier	apc-alertable	apc
 api-ms-win-core-synch-l1-1-0.dll	TryAcquireSRWLockExclusive	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-synch-l1-1-0.dll	TryAcquireSRWLockShared	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
@@ -2316,7 +2316,7 @@ api-ms-win-core-synch-l1-2-0.dll	WakeByAddressAll	core	M6	tested	POST	post-M9	ti
 api-ms-win-core-synch-l1-2-0.dll	WakeByAddressSingle	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-synch-l1-2-0.dll	WakeConditionVariable	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-synch-l1-2-1.dll	CreateSemaphoreW	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-core-synch-l1-2-1.dll	CreateWaitableTimerW	core	later	missing	T08	M9-bounded	timers-scheduler	timers
+api-ms-win-core-synch-l1-2-1.dll	CreateWaitableTimerW	core	later	tested	T08	M9-bounded	timers-scheduler	timers
 api-ms-win-core-synch-l1-2-1.dll	WaitForMultipleObjects	core	M6	tested	T06	M9-owned-earlier	waits-engine	waits
 api-ms-win-core-sysinfo-l1-1-0.dll	GetComputerNameExA	core	M4	implemented	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-sysinfo-l1-1-0.dll	GetComputerNameExW	core	M4	implemented	POST	post-M9	tier-default-post-m9	post-tracked
@@ -7488,7 +7488,7 @@ kernel32.dll	CancelIoEx	core	M8	partial	T11	M9-owned-earlier	overlapped-win32	ov
 kernel32.dll	CancelSynchronousIo	core	wontfix	missing	T11	wontfix-kept	overlapped-win32	overlapped
 kernel32.dll	CancelThreadpoolIo	core	later	missing	T12	M9-bounded	iocp-threadpool-io	iocp
 kernel32.dll	CancelTimerQueueTimer	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-kernel32.dll	CancelWaitableTimer	core	later	missing	T08	M9-bounded	timers-scheduler	timers
+kernel32.dll	CancelWaitableTimer	core	later	tested	T08	M9-bounded	timers-scheduler	timers
 kernel32.dll	CeipIsOptedIn	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	ChangeTimerQueueTimer	core	later	missing	T08	M9-bounded	timers-scheduler	timers
 kernel32.dll	CheckAllowDecryptedRemoteDestinationPolicy	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -7633,8 +7633,8 @@ kernel32.dll	CreateUmsCompletionList	core	wontfix	missing	POST	post-M9	tier-defa
 kernel32.dll	CreateUmsThreadContext	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	CreateWaitableTimerA	core	later	missing	T08	M9-bounded	timers-scheduler	timers
 kernel32.dll	CreateWaitableTimerExA	core	later	missing	T08	M9-bounded	timers-scheduler	timers
-kernel32.dll	CreateWaitableTimerExW	core	later	missing	T08	M9-bounded	timers-scheduler	timers
-kernel32.dll	CreateWaitableTimerW	core	later	missing	T08	M9-bounded	timers-scheduler	timers
+kernel32.dll	CreateWaitableTimerExW	core	later	tested	T08	M9-bounded	timers-scheduler	timers
+kernel32.dll	CreateWaitableTimerW	core	later	tested	T08	M9-bounded	timers-scheduler	timers
 kernel32.dll	CtrlRoutine	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	DeactivateActCtx	core	later	missing	T20	M9-bounded	manifests-actctx	actctx
 kernel32.dll	DeactivateActCtxWorker	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -8463,7 +8463,7 @@ kernel32.dll	OpenState	core	wontfix	missing	POST	post-M9	tier-default-post-m9	po
 kernel32.dll	OpenStateExplicit	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	OpenThread	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	OpenWaitableTimerA	core	later	missing	T08	M9-bounded	timers-scheduler	timers
-kernel32.dll	OpenWaitableTimerW	core	later	missing	T08	M9-bounded	timers-scheduler	timers
+kernel32.dll	OpenWaitableTimerW	core	later	tested	T08	M9-bounded	timers-scheduler	timers
 kernel32.dll	OutputDebugStringA	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	OutputDebugStringW	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	PackageFamilyNameFromFullName	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -8802,8 +8802,8 @@ kernel32.dll	SetVolumeLabelW	core	later	missing	POST	post-M9	tier-default-post-m
 kernel32.dll	SetVolumeMountPointA	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	SetVolumeMountPointW	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	SetVolumeMountPointWStub	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-kernel32.dll	SetWaitableTimer	core	later	missing	T08	M9-bounded	timers-scheduler	timers
-kernel32.dll	SetWaitableTimerEx	core	later	missing	T08	M9-bounded	timers-scheduler	timers
+kernel32.dll	SetWaitableTimer	core	later	partial	T08	M9-bounded	timers-scheduler	timers
+kernel32.dll	SetWaitableTimerEx	core	later	partial	T08	M9-bounded	timers-scheduler	timers
 kernel32.dll	SetXStateFeaturesMask	core	M7	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	SetupComm	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	ShowConsoleCursor	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -9031,6 +9031,7 @@ kernelbase.dll	AreFileApisANSI	core	M4	tested	POST	post-M9	tier-default-post-m9	
 kernelbase.dll	AttachConsole	core	M4	implemented	T40	M9-owned-earlier	console-terminal-core	console
 kernelbase.dll	CallbackMayRunLong	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	CancelIoEx	core	M8	partial	T11	M9-owned-earlier	overlapped-win32	overlapped
+kernelbase.dll	CancelWaitableTimer	core	later	tested	T08	M9-bounded	timers-scheduler	timers
 kernelbase.dll	CloseConsoleHandle	core	M4	implemented	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	CloseHandle	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	ClosePseudoConsole	core	M4	implemented	POST	post-M9	tier-default-post-m9	post-tracked
@@ -9077,6 +9078,8 @@ kernelbase.dll	CreateThreadpoolCleanupGroup	core	later	tested	POST	post-M9	tier-
 kernelbase.dll	CreateThreadpoolTimer	core	later	tested	T08	M9-bounded	timers-scheduler	timers
 kernelbase.dll	CreateThreadpoolWait	core	later	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	CreateThreadpoolWork	core	later	tested	POST	post-M9	tier-default-post-m9	post-tracked
+kernelbase.dll	CreateWaitableTimerExW	core	later	tested	T08	M9-bounded	timers-scheduler	timers
+kernelbase.dll	CreateWaitableTimerW	core	later	tested	T08	M9-bounded	timers-scheduler	timers
 kernelbase.dll	DeleteFileA	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	DeleteFileW	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	DeleteSynchronizationBarrier	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
@@ -9474,6 +9477,7 @@ kernelbase.dll	OpenMutexW	core	M6	tested	POST	post-M9	tier-default-post-m9	post-
 kernelbase.dll	OpenSemaphoreA	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	OpenSemaphoreW	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	OpenThread	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
+kernelbase.dll	OpenWaitableTimerW	core	later	tested	T08	M9-bounded	timers-scheduler	timers
 kernelbase.dll	OutputDebugStringA	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	OutputDebugStringW	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	PathCchSkipRoot	core	unplanned	partial	T22	M9-bounded	known-folders-path-helpers	known-folders-paths
@@ -9587,6 +9591,8 @@ kernelbase.dll	SetTimeZoneInformation	core	M4	implemented	POST	post-M9	tier-defa
 kernelbase.dll	SetUnhandledExceptionFilter	core	M7	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	SetUserGeoID	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	SetUserGeoName	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+kernelbase.dll	SetWaitableTimer	core	later	partial	T08	M9-bounded	timers-scheduler	timers
+kernelbase.dll	SetWaitableTimerEx	core	later	partial	T08	M9-bounded	timers-scheduler	timers
 kernelbase.dll	SetXStateFeaturesMask	core	M7	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	SignalObjectAndWait	core	M6	tested	T07	M9-owned-earlier	apc-alertable	apc
 kernelbase.dll	SizeofResource	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
@@ -11357,7 +11363,7 @@ ntdll.dll	NtCancelDeviceWakeupRequest	core	wontfix	missing	POST	post-M9	tier-def
 ntdll.dll	NtCancelIoFile	core	later	missing	T11	M9-bounded	overlapped-win32	overlapped
 ntdll.dll	NtCancelIoFileEx	core	M8	partial	T11	M9-owned-earlier	overlapped-win32	overlapped
 ntdll.dll	NtCancelSynchronousIoFile	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	NtCancelTimer	core	later	missing	T08	M9-bounded	timers-scheduler	timers
+ntdll.dll	NtCancelTimer	core	later	partial	T08	M9-bounded	timers-scheduler	timers
 ntdll.dll	NtCancelTimer2	core	later	missing	T08	M9-bounded	timers-scheduler	timers
 ntdll.dll	NtCancelWaitCompletionPacket	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtChangeProcessState	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -11419,7 +11425,7 @@ ntdll.dll	NtCreateSymbolicLinkObject	core	later	missing	POST	post-M9	tier-defaul
 ntdll.dll	NtCreateThread	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtCreateThreadEx	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtCreateThreadStateChange	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	NtCreateTimer	core	later	missing	T08	M9-bounded	timers-scheduler	timers
+ntdll.dll	NtCreateTimer	core	later	tested	T08	M9-bounded	timers-scheduler	timers
 ntdll.dll	NtCreateTimer2	core	later	missing	T08	M9-bounded	timers-scheduler	timers
 ntdll.dll	NtCreateToken	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtCreateTokenEx	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -11554,7 +11560,7 @@ ntdll.dll	NtOpenSymbolicLinkObject	core	later	missing	POST	post-M9	tier-default-
 ntdll.dll	NtOpenThread	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtOpenThreadToken	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtOpenThreadTokenEx	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	NtOpenTimer	core	later	missing	T08	M9-bounded	timers-scheduler	timers
+ntdll.dll	NtOpenTimer	core	later	tested	T08	M9-bounded	timers-scheduler	timers
 ntdll.dll	NtOpenTransaction	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtOpenTransactionManager	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtPlugPlayControl	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -11727,7 +11733,7 @@ ntdll.dll	NtSetSystemInformation	core	later	missing	POST	post-M9	tier-default-po
 ntdll.dll	NtSetSystemPowerState	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtSetSystemTime	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtSetThreadExecutionState	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	NtSetTimer	core	later	missing	T08	M9-bounded	timers-scheduler	timers
+ntdll.dll	NtSetTimer	core	later	partial	T08	M9-bounded	timers-scheduler	timers
 ntdll.dll	NtSetTimer2	core	later	missing	T08	M9-bounded	timers-scheduler	timers
 ntdll.dll	NtSetTimerEx	core	later	missing	T08	M9-bounded	timers-scheduler	timers
 ntdll.dll	NtSetTimerResolution	core	later	missing	T08	M9-bounded	timers-scheduler	timers
@@ -12982,7 +12988,7 @@ ntdll.dll	ZwCancelDeviceWakeupRequest	core	wontfix	missing	POST	post-M9	tier-def
 ntdll.dll	ZwCancelIoFile	core	later	missing	T11	M9-bounded	overlapped-win32	overlapped
 ntdll.dll	ZwCancelIoFileEx	core	M8	partial	T11	M9-owned-earlier	overlapped-win32	overlapped
 ntdll.dll	ZwCancelSynchronousIoFile	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	ZwCancelTimer	core	later	missing	T08	M9-bounded	timers-scheduler	timers
+ntdll.dll	ZwCancelTimer	core	later	partial	T08	M9-bounded	timers-scheduler	timers
 ntdll.dll	ZwCancelTimer2	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwCancelWaitCompletionPacket	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwChangeProcessState	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -13044,7 +13050,7 @@ ntdll.dll	ZwCreateSymbolicLinkObject	core	later	missing	POST	post-M9	tier-defaul
 ntdll.dll	ZwCreateThread	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwCreateThreadEx	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwCreateThreadStateChange	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	ZwCreateTimer	core	later	missing	T08	M9-bounded	timers-scheduler	timers
+ntdll.dll	ZwCreateTimer	core	later	tested	T08	M9-bounded	timers-scheduler	timers
 ntdll.dll	ZwCreateTimer2	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwCreateToken	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwCreateTokenEx	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -13178,7 +13184,7 @@ ntdll.dll	ZwOpenSymbolicLinkObject	core	later	missing	POST	post-M9	tier-default-
 ntdll.dll	ZwOpenThread	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwOpenThreadToken	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwOpenThreadTokenEx	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	ZwOpenTimer	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	ZwOpenTimer	core	later	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwOpenTransaction	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwOpenTransactionManager	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwPlugPlayControl	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -13351,7 +13357,7 @@ ntdll.dll	ZwSetSystemInformation	core	later	missing	POST	post-M9	tier-default-po
 ntdll.dll	ZwSetSystemPowerState	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwSetSystemTime	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwSetThreadExecutionState	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	ZwSetTimer	core	later	missing	T08	M9-bounded	timers-scheduler	timers
+ntdll.dll	ZwSetTimer	core	later	partial	T08	M9-bounded	timers-scheduler	timers
 ntdll.dll	ZwSetTimer2	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwSetTimerEx	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwSetTimerResolution	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
