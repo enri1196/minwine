@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-254 entries: 243 active, 11 superseded.
+255 entries: 244 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -119,7 +119,7 @@ is in `claude.md`, section "Decisions".
 | D92 | Claimed-range guarded copies (M8a) | active | M8a | — | — | [D92-claimed-range-guarded-copies-m8a.md](D92-claimed-range-guarded-copies-m8a.md) |
 | D93 | Typed startup and slot-free in-process lifecycle (M8a) | active | M8a | — | — | [D93-typed-startup-and-slot-free-in-process-lifecycle-m8a.md](D93-typed-startup-and-slot-free-in-process-lifecycle-m8a.md) |
 | D94 | Dedicated full-status descriptor (M8a) | active | M8a | — | — | [D94-dedicated-full-status-descriptor-m8a.md](D94-dedicated-full-status-descriptor-m8a.md) |
-| D95 | Synchronous data I/O outside the NT-layer mutex (M8a) | active | M8a | — | — | [D95-synchronous-data-io-outside-the-nt-layer-mutex-m8a.md](D95-synchronous-data-io-outside-the-nt-layer-mutex-m8a.md) |
+| D95 | Synchronous data I/O outside the NT-layer mutex (M8a) | active | M8a | D255 | — | [D95-synchronous-data-io-outside-the-nt-layer-mutex-m8a.md](D95-synchronous-data-io-outside-the-nt-layer-mutex-m8a.md) |
 | D96 | Remove the transport after direct-path validation (M8a) | active | M8a | — | — | [D96-remove-the-transport-after-direct-path-validation-m8a.md](D96-remove-the-transport-after-direct-path-validation-m8a.md) |
 | D97 | Persistent prefixes and the C:/Z: namespace (M8a, checkpoint 5) | active | M8a | — | — | [D97-persistent-prefixes-and-the-cz-namespace-m8a-checkpoint-5.md](D97-persistent-prefixes-and-the-cz-namespace-m8a-checkpoint-5.md) |
 | D98 | RWX memory, W+X images and instruction-cache flushing (M8a, checkpoint 6) | active | M8a | — | — | [D98-rwx-memory-wx-images-and-instruction-cache-flushing-m8a-checkpoint-6.md](D98-rwx-memory-wx-images-and-instruction-cache-flushing-m8a-checkpoint-6.md) |
@@ -279,5 +279,6 @@ is in `claude.md`, section "Decisions".
 | D252 | M9 Task 07: queued APCs run before an unhandled exception ends the process, while their dispatch frame is on the stack (amends D251) | active | M9 | — | — | [D252-m9-task-07-queued-apcs-run-before-an-unhandled-exception-ends-the-process-amends-d251.md](D252-m9-task-07-queued-apcs-run-before-an-unhandled-exception-ends-the-process-amends-d251.md) |
 | D253 | M9 Task 08: waitable timers are engine events, driven by one runtime scheduler on timerfd | active | M9 | D254 | — | [D253-m9-task-08-waitable-timers-as-engine-events-driven-by-one-runtime-scheduler.md](D253-m9-task-08-waitable-timers-as-engine-events-driven-by-one-runtime-scheduler.md) |
 | D254 | M9 Task 08: threadpool timers keep their one guest thread; host timer sinks share the scheduler (amends D253) | active | M9 | — | — | [D254-m9-task-08-threadpool-timers-keep-one-guest-thread-host-timer-sinks-on-the-scheduler-amends-d253.md](D254-m9-task-08-threadpool-timers-keep-one-guest-thread-host-timer-sinks-on-the-scheduler-amends-d253.md) |
+| D255 | M9 Task 09: pending I/O requests, one terminal publication, and the completion arguments of NtReadFile/NtWriteFile (amends D95) | active | M9 | — | — | [D255-m9-task-09-pending-io-requests-terminal-publication-and-read-write-completion-arguments-amends-d95.md](D255-m9-task-09-pending-io-requests-terminal-publication-and-read-write-completion-arguments-amends-d95.md) |
 
 <!-- index:end -->

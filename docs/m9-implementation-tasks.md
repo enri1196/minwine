@@ -963,7 +963,7 @@ Host: a GitHub-hosted runner, not a Windows host the user controls. The validati
 Remaining limitations / follow-up owners: the fixture does not assert, so these stay unverified natively (D253): `PreviousState`/`CurrentState` as the signal state (`NtSetTimer`, `NtCancelTimer`); the last error of `SetWaitableTimer` with `fResume` (`ERROR_NOT_SUPPORTED` documented, `0` or unchecked in the fixture); the statuses for a bad `TimerType` and a negative `Period`. Limitations recorded in the first and second slices stand (suspend and resume, the wake-alarm clocks, the ANSI forms, `NtQueryTimer`, timer queues, the `NtSetTimerEx`/`NtSetTimer2` family, timer resolution, `timeBeginPeriod`, user32 and winmm consumers, Task 47 and the threadpool's guest thread).
 Finished UTC: 2026-11-11; the commit that adds this record and the evidence on master. Task 08 is [DONE]: completion items 1, 2 and 3 are ticked, and the native run of `m9_timer` passed.
 
-### Task 09 [TODO] — Define pending-I/O ownership, terminal completion and NT decoding
+### Task 09 [PROGRESS] — Define pending-I/O ownership, terminal completion and NT decoding
 
 **Dependencies:** 05. **Primary files:** `crates/nt-abi/src/lib.rs`;
 `crates/nt-layer/src/{files,handles}.rs`; runtime I/O state; `docs/abi.md`.
