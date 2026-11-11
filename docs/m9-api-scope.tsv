@@ -1417,7 +1417,7 @@ api-ms-win-core-file-l1-1-0.dll	LockFile	core	M4	tested	POST	post-M9	tier-defaul
 api-ms-win-core-file-l1-1-0.dll	LockFileEx	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-file-l1-1-0.dll	QueryDosDeviceW	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-file-l1-1-0.dll	ReadFile	core	M4	tested	T11	M9-owned-earlier	overlapped-win32	overlapped
-api-ms-win-core-file-l1-1-0.dll	ReadFileEx	core	M9	stub	T11	M9	overlapped-win32	overlapped
+api-ms-win-core-file-l1-1-0.dll	ReadFileEx	core	M9	tested	T11	M9	overlapped-win32	overlapped
 api-ms-win-core-file-l1-1-0.dll	ReadFileScatter	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-file-l1-1-0.dll	RemoveDirectoryA	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-file-l1-1-0.dll	RemoveDirectoryW	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
@@ -1432,7 +1432,7 @@ api-ms-win-core-file-l1-1-0.dll	SetFileValidData	core	later	missing	T17	M9-bound
 api-ms-win-core-file-l1-1-0.dll	UnlockFile	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-file-l1-1-0.dll	UnlockFileEx	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-file-l1-1-0.dll	WriteFile	core	M4	tested	T11	M9-owned-earlier	overlapped-win32	overlapped
-api-ms-win-core-file-l1-1-0.dll	WriteFileEx	core	M9	stub	T11	M9	overlapped-win32	overlapped
+api-ms-win-core-file-l1-1-0.dll	WriteFileEx	core	M9	tested	T11	M9	overlapped-win32	overlapped
 api-ms-win-core-file-l1-1-0.dll	WriteFileGather	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-file-l1-2-0.dll	CreateFile2	core	M4	implemented	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-file-l1-2-0.dll	GetTempPathW	core	M4	implemented	POST	post-M9	tier-default-post-m9	post-tracked
@@ -1520,13 +1520,13 @@ api-ms-win-core-interlocked-l1-2-0.dll	InterlockedPushListSListEx	core	M6	tested
 api-ms-win-core-io-l1-1-0.dll	CancelIoEx	core	M8	partial	T11	M9-owned-earlier	overlapped-win32	overlapped
 api-ms-win-core-io-l1-1-0.dll	CreateIoCompletionPort	core	later	missing	T12	M9-bounded	iocp-threadpool-io	iocp
 api-ms-win-core-io-l1-1-0.dll	DeviceIoControl	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-core-io-l1-1-0.dll	GetOverlappedResult	core	later	missing	T11	M9-bounded	overlapped-win32	overlapped
+api-ms-win-core-io-l1-1-0.dll	GetOverlappedResult	core	later	tested	T11	M9-bounded	overlapped-win32	overlapped
 api-ms-win-core-io-l1-1-0.dll	GetQueuedCompletionStatus	core	later	missing	T12	M9-bounded	iocp-threadpool-io	iocp
 api-ms-win-core-io-l1-1-0.dll	GetQueuedCompletionStatusEx	core	later	missing	T12	M9-bounded	iocp-threadpool-io	iocp
 api-ms-win-core-io-l1-1-0.dll	PostQueuedCompletionStatus	core	later	missing	T12	M9-bounded	iocp-threadpool-io	iocp
-api-ms-win-core-io-l1-1-1.dll	CancelIo	core	later	missing	T11	M9-bounded	overlapped-win32	overlapped
+api-ms-win-core-io-l1-1-1.dll	CancelIo	core	later	tested	T11	M9-bounded	overlapped-win32	overlapped
 api-ms-win-core-io-l1-1-1.dll	CancelSynchronousIo	core	wontfix	missing	T11	wontfix-kept	overlapped-win32	overlapped
-api-ms-win-core-io-l1-1-1.dll	GetOverlappedResultEx	core	later	missing	T11	M9-bounded	overlapped-win32	overlapped
+api-ms-win-core-io-l1-1-1.dll	GetOverlappedResultEx	core	later	tested	T11	M9-bounded	overlapped-win32	overlapped
 api-ms-win-core-job-l1-1-0.dll	IsProcessInJob	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-job-l2-1-0.dll	AssignProcessToJobObject	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-job-l2-1-0.dll	CreateJobObjectW	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -7483,7 +7483,7 @@ kernel32.dll	CallNamedPipeW	core	later	missing	T15	M9-bounded	pipes-named-anonym
 kernel32.dll	CallbackMayRunLong	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	CalloutOnFiberStack	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	CancelDeviceWakeupRequest	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
-kernel32.dll	CancelIo	core	later	missing	T11	M9-bounded	overlapped-win32	overlapped
+kernel32.dll	CancelIo	core	later	tested	T11	M9-bounded	overlapped-win32	overlapped
 kernel32.dll	CancelIoEx	core	M8	partial	T11	M9-owned-earlier	overlapped-win32	overlapped
 kernel32.dll	CancelSynchronousIo	core	wontfix	missing	T11	wontfix-kept	overlapped-win32	overlapped
 kernel32.dll	CancelThreadpoolIo	core	later	missing	T12	M9-bounded	iocp-threadpool-io	iocp
@@ -8066,8 +8066,8 @@ kernel32.dll	GetNumberOfConsoleFonts	core	wontfix	missing	POST	post-M9	tier-defa
 kernel32.dll	GetNumberOfConsoleInputEvents	core	M4	tested	T40	M9-owned-earlier	console-terminal-core	console
 kernel32.dll	GetNumberOfConsoleMouseButtons	core	M4	implemented	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	GetOEMCP	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
-kernel32.dll	GetOverlappedResult	core	later	missing	T11	M9-bounded	overlapped-win32	overlapped
-kernel32.dll	GetOverlappedResultEx	core	later	missing	T11	M9-bounded	overlapped-win32	overlapped
+kernel32.dll	GetOverlappedResult	core	later	tested	T11	M9-bounded	overlapped-win32	overlapped
+kernel32.dll	GetOverlappedResultEx	core	later	tested	T11	M9-bounded	overlapped-win32	overlapped
 kernel32.dll	GetPackageApplicationIds	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	GetPackageFamilyName	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	GetPackageFullName	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -8560,7 +8560,7 @@ kernel32.dll	ReadConsoleW	core	M4	implemented	T40	M9-owned-earlier	console-termi
 kernel32.dll	ReadDirectoryChangesExW	core	later	missing	T16	M9-bounded	directory-notifications	dir-notify
 kernel32.dll	ReadDirectoryChangesW	core	later	missing	T16	M9-bounded	directory-notifications	dir-notify
 kernel32.dll	ReadFile	core	M4	tested	T11	M9-owned-earlier	overlapped-win32	overlapped
-kernel32.dll	ReadFileEx	core	M9	stub	T11	M9	overlapped-win32	overlapped
+kernel32.dll	ReadFileEx	core	M9	tested	T11	M9	overlapped-win32	overlapped
 kernel32.dll	ReadFileScatter	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	ReadProcessMemory	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	ReadThreadProfilingData	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -8969,7 +8969,7 @@ kernel32.dll	WriteConsoleOutputCharacterW	core	M4	implemented	T40	M9-owned-earli
 kernel32.dll	WriteConsoleOutputW	core	M4	implemented	T40	M9-owned-earlier	console-terminal-core	console
 kernel32.dll	WriteConsoleW	core	M4	tested	T40	M9-owned-earlier	console-terminal-core	console
 kernel32.dll	WriteFile	core	M4	tested	T11	M9-owned-earlier	overlapped-win32	overlapped
-kernel32.dll	WriteFileEx	core	M9	stub	T11	M9	overlapped-win32	overlapped
+kernel32.dll	WriteFileEx	core	M9	tested	T11	M9	overlapped-win32	overlapped
 kernel32.dll	WriteFileGather	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	WritePrivateProfileSectionA	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	WritePrivateProfileSectionW	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -9030,6 +9030,7 @@ kernelbase.dll	AllocConsoleWithOptions	core	M4	tested	POST	post-M9	tier-default-
 kernelbase.dll	AreFileApisANSI	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	AttachConsole	core	M4	implemented	T40	M9-owned-earlier	console-terminal-core	console
 kernelbase.dll	CallbackMayRunLong	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
+kernelbase.dll	CancelIo	core	later	tested	T11	M9-bounded	overlapped-win32	overlapped
 kernelbase.dll	CancelIoEx	core	M8	partial	T11	M9-owned-earlier	overlapped-win32	overlapped
 kernelbase.dll	CancelWaitableTimer	core	later	tested	T08	M9-bounded	timers-scheduler	timers
 kernelbase.dll	CloseConsoleHandle	core	M4	implemented	POST	post-M9	tier-default-post-m9	post-tracked
@@ -9295,6 +9296,8 @@ kernelbase.dll	GetNumberFormatW	core	later	missing	POST	post-M9	tier-default-pos
 kernelbase.dll	GetNumberOfConsoleInputEvents	core	M4	tested	T40	M9-owned-earlier	console-terminal-core	console
 kernelbase.dll	GetNumberOfConsoleMouseButtons	core	M4	implemented	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	GetOEMCP	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
+kernelbase.dll	GetOverlappedResult	core	later	tested	T11	M9-bounded	overlapped-win32	overlapped
+kernelbase.dll	GetOverlappedResultEx	core	later	tested	T11	M9-bounded	overlapped-win32	overlapped
 kernelbase.dll	GetProcAddress	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	GetProcessHeap	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	GetProcessHeaps	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
@@ -9506,7 +9509,7 @@ kernelbase.dll	ReadConsoleOutputCharacterW	core	M4	implemented	T40	M9-owned-earl
 kernelbase.dll	ReadConsoleOutputW	core	M4	implemented	T40	M9-owned-earlier	console-terminal-core	console
 kernelbase.dll	ReadConsoleW	core	M4	implemented	T40	M9-owned-earlier	console-terminal-core	console
 kernelbase.dll	ReadFile	core	M4	tested	T11	M9-owned-earlier	overlapped-win32	overlapped
-kernelbase.dll	ReadFileEx	core	M9	stub	T11	M9	overlapped-win32	overlapped
+kernelbase.dll	ReadFileEx	core	M9	tested	T11	M9	overlapped-win32	overlapped
 kernelbase.dll	RegisterWaitForSingleObject	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	ReleaseMutex	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	ReleaseSemaphore	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
@@ -9656,7 +9659,7 @@ kernelbase.dll	WriteConsoleOutputCharacterW	core	M4	implemented	T40	M9-owned-ear
 kernelbase.dll	WriteConsoleOutputW	core	M4	implemented	T40	M9-owned-earlier	console-terminal-core	console
 kernelbase.dll	WriteConsoleW	core	M4	tested	T40	M9-owned-earlier	console-terminal-core	console
 kernelbase.dll	WriteFile	core	M4	tested	T11	M9-owned-earlier	overlapped-win32	overlapped
-kernelbase.dll	WriteFileEx	core	M9	stub	T11	M9	overlapped-win32	overlapped
+kernelbase.dll	WriteFileEx	core	M9	tested	T11	M9	overlapped-win32	overlapped
 kernelbase.dll	lstrcat	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	lstrcatA	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	lstrcatW	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
@@ -11360,7 +11363,7 @@ ntdll.dll	NtAssociateWaitCompletionPacket	core	wontfix	missing	POST	post-M9	tier
 ntdll.dll	NtCallEnclave	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtCallbackReturn	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtCancelDeviceWakeupRequest	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	NtCancelIoFile	core	later	missing	T11	M9-bounded	overlapped-win32	overlapped
+ntdll.dll	NtCancelIoFile	core	later	tested	T11	M9-bounded	overlapped-win32	overlapped
 ntdll.dll	NtCancelIoFileEx	core	M8	partial	T11	M9-owned-earlier	overlapped-win32	overlapped
 ntdll.dll	NtCancelSynchronousIoFile	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtCancelTimer	core	later	partial	T08	M9-bounded	timers-scheduler	timers
@@ -12985,7 +12988,7 @@ ntdll.dll	ZwAssociateWaitCompletionPacket	core	wontfix	missing	POST	post-M9	tier
 ntdll.dll	ZwCallEnclave	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwCallbackReturn	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwCancelDeviceWakeupRequest	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	ZwCancelIoFile	core	later	missing	T11	M9-bounded	overlapped-win32	overlapped
+ntdll.dll	ZwCancelIoFile	core	later	tested	T11	M9-bounded	overlapped-win32	overlapped
 ntdll.dll	ZwCancelIoFileEx	core	M8	partial	T11	M9-owned-earlier	overlapped-win32	overlapped
 ntdll.dll	ZwCancelSynchronousIoFile	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwCancelTimer	core	later	partial	T08	M9-bounded	timers-scheduler	timers

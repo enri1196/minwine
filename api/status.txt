@@ -30,7 +30,7 @@ ntdll.dll LdrShutdownProcess                           tested   tests=conformanc
 ntdll.dll LdrUnloadDll                                 tested   tests=conformance:k32_dllmain,conformance:k32_more,runtime::modules::tests,runtime::dispatch::tests
 ntdll.dll NtAllocateVirtualMemory                      tested   tests=conformance:ntdll_io,runtime::local::tests,conformance:k32_rwx
 ntdll.dll NtClose                                      tested   tests=conformance:ntdll_io,broker::tests
-ntdll.dll NtCreateFile                                 tested   tests=conformance:ntdll_io,broker::tests,broker::vfs,nt_abi::tests
+ntdll.dll NtCreateFile                                 tested   tests=conformance:ntdll_io,broker::tests,broker::vfs,nt_abi::tests,nt_layer::tests::m9_async,conformance:m9_uring   # without FILE_SYNCHRONOUS_IO_* an asynchronous file object with its own event (D260)
 ntdll.dll NtDeleteFile                                 tested   tests=conformance:ntdll_m4,broker::tests::m4
 ntdll.dll NtDuplicateObject                            tested   tests=conformance:ntdll_m4,broker::tests::m4
 ntdll.dll NtFlushBuffersFile                           tested   tests=conformance:ntdll_m4,broker::tests::m4
@@ -52,12 +52,12 @@ ntdll.dll NtQuerySystemInformation                     partial  tests=conformanc
 ntdll.dll NtQuerySystemTime                            tested   tests=conformance:ntdll_m4,runtime::dispatch::tests
 ntdll.dll NtQueryVirtualMemory                         partial  tests=conformance:ntdll_io,runtime::local::tests   # MemoryBasicInformation only
 ntdll.dll NtQueryVolumeInformationFile                 partial  tests=conformance:ntdll_m4,conformance:ntdll_selfcheck,conformance:k32_more,broker::tests::m4,nt_abi::tests   # volume, size, device, attribute and full size of a fixed virtual volume (D58)
-ntdll.dll NtReadFile                                   tested   tests=conformance:ntdll_io,broker::tests,nt_abi::tests,nt_layer::pending::tests,nt_layer::tests::m9_io,gateway::tests::requests,runtime::dispatch::tests::apc   # Event, ApcRoutine and ApcContext accepted (D255): pending-request registry, event reset at start and set after the IOSB, APC queued on the caller; the D255 choices where the documentation is silent are unverified natively
+ntdll.dll NtReadFile                                   tested   tests=conformance:ntdll_io,broker::tests,nt_abi::tests,nt_layer::pending::tests,nt_layer::tests::m9_io,gateway::tests::requests,runtime::dispatch::tests::apc,nt_layer::tests::m9_async,runtime::io::tests,conformance:m9_uring,conformance:m9_uring_held   # Event, ApcRoutine and ApcContext accepted (D255): pending-request registry, event reset at start and set after the IOSB, APC queued on the caller; the D255 choices where the documentation is silent are unverified natively; asynchronous file objects pend on the io_uring reactor (D257, D260), zero length completes at once, the IOSB is written Information then Status (D263), the file object's own event follows the request's (D260)
 ntdll.dll NtSetInformationFile                         partial  tests=conformance:ntdll_io,conformance:k32_basics,conformance:k32_more,broker::tests,broker::tests::m4   # basic, rename (ex), disposition (ex), position, allocation, end of file; others NOT_IMPLEMENTED
 ntdll.dll NtSetInformationObject                       tested   tests=conformance:ntdll_m4,conformance:ntdll_selfcheck,broker::tests::m4
 ntdll.dll NtTerminateProcess                           tested   tests=conformance:ntdll_io,conformance:ntdll_rtl,broker::tests,gateway::tests
 ntdll.dll NtUnlockFile                                 tested   tests=conformance:k32_basics,conformance:ntdll_selfcheck,broker::tests::m4,nt_abi::tests
-ntdll.dll NtWriteFile                                  tested   tests=conformance:ntdll_io,broker::tests,nt_abi::tests,nt_layer::pending::tests,nt_layer::tests::m9_io,gateway::tests::requests,runtime::dispatch::tests::apc   # Event, ApcRoutine and ApcContext accepted (D255): pending-request registry, event reset at start and set after the IOSB, APC queued on the caller; the D255 choices where the documentation is silent are unverified natively
+ntdll.dll NtWriteFile                                  tested   tests=conformance:ntdll_io,broker::tests,nt_abi::tests,nt_layer::pending::tests,nt_layer::tests::m9_io,gateway::tests::requests,runtime::dispatch::tests::apc,nt_layer::tests::m9_async,runtime::io::tests,conformance:m9_uring,conformance:m9_uring_held   # Event, ApcRoutine and ApcContext accepted (D255): pending-request registry, event reset at start and set after the IOSB, APC queued on the caller; the D255 choices where the documentation is silent are unverified natively; asynchronous file objects pend on the io_uring reactor (D257, D260), zero length completes at once, the IOSB is written Information then Status (D263), the file object's own event follows the request's (D260)
 ntdll.dll RtlAcquirePebLock                            tested   tests=conformance:ntdll_m4
 ntdll.dll RtlAllocateHeap                              tested   tests=conformance:ntdll_rtl,rtl::heap
 ntdll.dll RtlAnsiCharToUnicodeChar                     tested   tests=conformance:ntdll_rtl
@@ -220,7 +220,7 @@ ntdll.dll RtlxUnicodeStringToAnsiSize                  tested   tests=conformanc
 ntdll.dll VerSetConditionMask                          tested   tests=conformance:k32_more,conformance:ntdll_m4,rtl::version
 ntdll.dll ZwAllocateVirtualMemory                      tested   tests=conformance:ntdll_io,conformance:ntdll_rtl,runtime::local::tests   # (alias of NtAllocateVirtualMemory)
 ntdll.dll ZwClose                                      tested   tests=conformance:ntdll_io,conformance:ntdll_rtl,broker::tests   # (alias of NtClose)
-ntdll.dll ZwCreateFile                                 tested   tests=conformance:ntdll_io,conformance:ntdll_rtl,broker::tests,broker::vfs,nt_abi::tests   # (alias of NtCreateFile)
+ntdll.dll ZwCreateFile                                 tested   tests=conformance:ntdll_io,conformance:ntdll_rtl,broker::tests,broker::vfs,nt_abi::tests,nt_layer::tests::m9_async,conformance:m9_uring   # (alias of NtCreateFile); without FILE_SYNCHRONOUS_IO_* an asynchronous file object with its own event (D260)
 ntdll.dll ZwDeleteFile                                 tested   tests=conformance:ntdll_m4,broker::tests::m4   # (alias of NtDeleteFile)
 ntdll.dll ZwDuplicateObject                            tested   tests=conformance:ntdll_m4,broker::tests::m4   # (alias of NtDuplicateObject)
 ntdll.dll ZwFlushBuffersFile                           tested   tests=conformance:ntdll_m4,broker::tests::m4   # (alias of NtFlushBuffersFile)
@@ -241,12 +241,12 @@ ntdll.dll ZwQuerySystemInformation                     partial  tests=conformanc
 ntdll.dll ZwQuerySystemTime                            tested   tests=conformance:ntdll_m4,runtime::dispatch::tests   # (alias of NtQuerySystemTime)
 ntdll.dll ZwQueryVirtualMemory                         partial  tests=conformance:ntdll_io,conformance:ntdll_rtl,runtime::local::tests   # MemoryBasicInformation only
 ntdll.dll ZwQueryVolumeInformationFile                 partial  tests=conformance:ntdll_m4,conformance:ntdll_selfcheck,conformance:k32_more,broker::tests::m4,nt_abi::tests   # volume, size, device, attribute and full size of a fixed virtual volume (D58)
-ntdll.dll ZwReadFile                                   tested   tests=conformance:ntdll_io,conformance:ntdll_rtl,broker::tests,nt_abi::tests,nt_layer::pending::tests,nt_layer::tests::m9_io,gateway::tests::requests,runtime::dispatch::tests::apc   # (alias of NtReadFile); Event, ApcRoutine and ApcContext accepted (D255): pending-request registry, event reset at start and set after the IOSB, APC queued on the caller; the D255 choices where the documentation is silent are unverified natively
+ntdll.dll ZwReadFile                                   tested   tests=conformance:ntdll_io,conformance:ntdll_rtl,broker::tests,nt_abi::tests,nt_layer::pending::tests,nt_layer::tests::m9_io,gateway::tests::requests,runtime::dispatch::tests::apc,nt_layer::tests::m9_async,runtime::io::tests,conformance:m9_uring,conformance:m9_uring_held   # (alias of NtReadFile); Event, ApcRoutine and ApcContext accepted (D255): pending-request registry, event reset at start and set after the IOSB, APC queued on the caller; the D255 choices where the documentation is silent are unverified natively; asynchronous file objects pend on the io_uring reactor (D257, D260), zero length completes at once, the IOSB is written Information then Status (D263), the file object's own event follows the request's (D260)
 ntdll.dll ZwSetInformationFile                         partial  tests=conformance:ntdll_io,conformance:k32_basics,conformance:k32_more,broker::tests,broker::tests::m4   # basic, rename (ex), disposition (ex), position, allocation, end of file; others NOT_IMPLEMENTED
 ntdll.dll ZwSetInformationObject                       tested   tests=conformance:ntdll_m4,conformance:ntdll_selfcheck,broker::tests::m4   # (alias of NtSetInformationObject)
 ntdll.dll ZwTerminateProcess                           tested   tests=conformance:ntdll_io,conformance:ntdll_rtl,broker::tests,gateway::tests   # (alias of NtTerminateProcess)
 ntdll.dll ZwUnlockFile                                 tested   tests=conformance:k32_basics,conformance:ntdll_selfcheck,broker::tests::m4,nt_abi::tests   # (alias of NtUnlockFile)
-ntdll.dll ZwWriteFile                                  tested   tests=conformance:ntdll_io,conformance:ntdll_rtl,broker::tests,nt_abi::tests,nt_layer::pending::tests,nt_layer::tests::m9_io,gateway::tests::requests,runtime::dispatch::tests::apc   # (alias of NtWriteFile); Event, ApcRoutine and ApcContext accepted (D255): pending-request registry, event reset at start and set after the IOSB, APC queued on the caller; the D255 choices where the documentation is silent are unverified natively
+ntdll.dll ZwWriteFile                                  tested   tests=conformance:ntdll_io,conformance:ntdll_rtl,broker::tests,nt_abi::tests,nt_layer::pending::tests,nt_layer::tests::m9_io,gateway::tests::requests,runtime::dispatch::tests::apc,nt_layer::tests::m9_async,runtime::io::tests,conformance:m9_uring,conformance:m9_uring_held   # (alias of NtWriteFile); Event, ApcRoutine and ApcContext accepted (D255): pending-request registry, event reset at start and set after the IOSB, APC queued on the caller; the D255 choices where the documentation is silent are unverified natively; asynchronous file objects pend on the io_uring reactor (D257, D260), zero length completes at once, the IOSB is written Information then Status (D263), the file object's own event follows the request's (D260)
 
 # kernelbase (M4): thin wrappers over our ntdll; kernel32 forwards to it.
 # Heap allocation, pointer encoding and critical sections are forwarders
@@ -564,8 +564,8 @@ kernelbase.dll ReadConsoleOutputCharacterA                  implemented   # no c
 kernelbase.dll ReadConsoleOutputCharacterW                  implemented   # no console (D57)
 kernelbase.dll ReadConsoleOutputW                           implemented   # no console (D57)
 kernelbase.dll ReadConsoleW                                 implemented   # no console (D57)
-kernelbase.dll ReadFile                                     tested   tests=conformance:k32_basics,conformance:k32_selfcheck
-kernelbase.dll ReadFileEx                                   stub       # completion routines are APCs, a non-goal (plan §1)
+kernelbase.dll ReadFile                                  tested   tests=conformance:k32_basics,conformance:k32_selfcheck,conformance:m9_uring,conformance:m9_uring_held   # D260: an OVERLAPPED is the request's IO_STATUS_BLOCK, offset and event (low bit: no port context), ERROR_IO_PENDING only for a pending request; nothing of the wrapper's frame outlives the call (m9_uring_held frame family)
+kernelbase.dll ReadFileEx                                tested   tests=conformance:m9_uring,conformance:m9_uring_held,conformance:m9_uring_disabled   # D260: the completion routine runs on the initiating thread at an alertable wait through kernelbase's APC bridge; a NULL routine is ERROR_INVALID_PARAMETER (minwine's choice); the routine of a thread that exited is lost (D258); native behaviour unverified
 kernelbase.dll RemoveDirectoryA                             tested   tests=conformance:k32_basics,rtl::path
 kernelbase.dll RemoveDirectoryW                             tested   tests=conformance:k32_more,rtl::path
 kernelbase.dll RemoveDllDirectory                      partial    # D179: a live slot cookie removes the directory; any other cookie is ERROR_INVALID_PARAMETER (unverified)
@@ -667,8 +667,8 @@ kernelbase.dll WriteConsoleOutputCharacterA                 implemented   # no c
 kernelbase.dll WriteConsoleOutputCharacterW                 implemented   # no console (D57)
 kernelbase.dll WriteConsoleOutputW                          implemented   # no console (D57)
 kernelbase.dll WriteConsoleW                                tested   tests=conformance:k32_more   # no console (D57)
-kernelbase.dll WriteFile                                    tested   tests=conformance:hello,conformance:k32_basics,conformance:k32_more,conformance:k32_selfcheck
-kernelbase.dll WriteFileEx                                  stub       # completion routines are APCs, a non-goal (plan §1)
+kernelbase.dll WriteFile                                 tested   tests=conformance:hello,conformance:k32_basics,conformance:k32_more,conformance:k32_selfcheck,conformance:m9_uring,conformance:m9_uring_held   # as ReadFile (D260)
+kernelbase.dll WriteFileEx                               tested   tests=conformance:m9_uring,conformance:m9_uring_held   # as ReadFileEx (D260)
 
 # M6: threads, synchronization and the thread pool (D69 to D75).
 kernelbase.dll CallbackMayRunLong                       tested   tests=conformance:k32_pool
@@ -1234,10 +1234,10 @@ vcruntime140_1.dll __CxxFrameHandler4                 partial  tests=crt::cxxeh:
 
 # M8b (D114): kernel32 gaps the corpus imports. Wine-divergent behaviour is
 # in the self-checking case m8b_selfcheck (D49). ReadFileEx and WriteFileEx
-# stay stubs: the runtime has no APC delivery yet.
-ntdll.dll NtCancelIoFileEx                             partial  tests=conformance:m8b_k32,conformance:m8b_selfcheck,nt_layer::tests::m4,nt_layer::tests::m9_async,runtime::io::tests,nt_abi::tests   # D258: asks the pending requests on the handle's file object (any thread; only the one whose IOSB is IoRequestToCancel when non-NULL) to cancel, STATUS_SUCCESS and IOSB (0, 0) if one was reached, else STATUS_NOT_FOUND (std stream, NUL, nothing pending); other objects OBJECT_TYPE_MISMATCH; only the io_uring reactor's requests can be cancelled (asynchronous file objects, which NtCreateFile opens from Task 11): a synchronous request another thread is blocked in is not cancelled
-ntdll.dll ZwCancelIoFileEx                             partial  tests=conformance:m8b_k32,conformance:m8b_selfcheck,nt_layer::tests::m4,nt_layer::tests::m9_async,runtime::io::tests,nt_abi::tests   # (alias of NtCancelIoFileEx)
-kernelbase.dll CancelIoEx                               partial  tests=conformance:m8b_k32,conformance:m8b_selfcheck   # as NtCancelIoFileEx: nothing is ever pending (ERROR_NOT_FOUND); a synchronous request another thread is blocked in is not cancelled
+# are M9 Task 11's (D260).
+ntdll.dll NtCancelIoFileEx                             partial  tests=conformance:m8b_k32,conformance:m8b_selfcheck,conformance:m9_uring,conformance:m9_uring_held,nt_layer::tests::m4,nt_layer::tests::m9_async,runtime::io::tests,nt_abi::tests   # D258: asks the pending requests on the handle's file object (any thread; only the one whose IOSB is IoRequestToCancel when non-NULL) to cancel, STATUS_SUCCESS and IOSB (0, 0) if one was reached, else STATUS_NOT_FOUND (std stream, NUL, nothing pending); other objects OBJECT_TYPE_MISMATCH; only the io_uring reactor's requests can be cancelled: a synchronous request another thread is blocked in is not cancelled
+ntdll.dll ZwCancelIoFileEx                             partial  tests=conformance:m8b_k32,conformance:m8b_selfcheck,conformance:m9_uring,conformance:m9_uring_held,nt_layer::tests::m4,nt_layer::tests::m9_async,runtime::io::tests,nt_abi::tests   # (alias of NtCancelIoFileEx)
+kernelbase.dll CancelIoEx                                partial  tests=conformance:m8b_k32,conformance:m8b_selfcheck,conformance:m9_uring,conformance:m9_uring_held   # as NtCancelIoFileEx (D258): by OVERLAPPED or for the whole file, from any thread; it may lose to the completion; a synchronous request another thread is blocked in is not cancelled
 kernelbase.dll FindFirstStreamW                         tested   tests=conformance:m8b_selfcheck,nt_layer::tests::m4   # the virtual FS has no alternate data streams: a file has only ::$DATA, a directory none
 kernelbase.dll FindNextStreamW                          tested   tests=conformance:m8b_selfcheck,nt_layer::tests::m4
 
@@ -2262,3 +2262,13 @@ kernelbase.dll OpenWaitableTimerW                       tested   tests=conforman
 kernelbase.dll SetWaitableTimer                         partial  tests=conformance:m9_timer   # observed natively by m9_timer (docs/m9-evidence/task08-windows): the signal reset of a synchronization timer, the routine's time, a past due time, the unknown-flag error; not asserted natively: the last error of fResume (ERROR_NOT_SUPPORTED documented, 0 or it is not checked), the statuses for a bad TimerType or a negative Period (D253)
 kernelbase.dll SetWaitableTimerEx                       partial  tests=conformance:m9_timer   # WakeContext and TolerableDelay are accepted and ignored (no host wake, no coalescing)
 kernelbase.dll CancelWaitableTimer                      tested   tests=conformance:m9_timer
+
+# M9 Task 11 (D260, D261, D263): asynchronous file objects and the Win32
+# overlapped wrappers. m9_uring runs under minwine and is written for native
+# Windows too (no native run recorded yet); m9_uring_held forces every
+# request to pend with the reactor's diagnostic hold (D262).
+ntdll.dll NtCancelIoFile                               tested   tests=conformance:m9_uring,conformance:m9_uring_held,nt_layer::tests::m9_async,runtime::io::tests,nt_abi::tests   # D261: the calling thread's requests on the handle's file object; STATUS_SUCCESS and IOSB (0, 0) whether or not one was reached; does not wait; native NT details unverified
+ntdll.dll ZwCancelIoFile                               tested   tests=conformance:m9_uring,conformance:m9_uring_held,nt_layer::tests::m9_async,runtime::io::tests,nt_abi::tests   # (alias of NtCancelIoFile)
+kernelbase.dll CancelIo                                 tested   tests=conformance:m9_uring,conformance:m9_uring_held   # D261: only this thread's requests; another thread's CancelIo does not reach them
+kernelbase.dll GetOverlappedResult                      tested   tests=conformance:m9_uring,conformance:m9_uring_held   # D260: waits on hEvent, or on the file handle when it is NULL, only while Internal is STATUS_PENDING
+kernelbase.dll GetOverlappedResultEx                    tested   tests=conformance:m9_uring,conformance:m9_uring_held   # D260: ERROR_IO_INCOMPLETE for 0 ms, WAIT_TIMEOUT, WAIT_IO_COMPLETION when alertable; a wait that ends while still pending is ERROR_IO_INCOMPLETE (minwine's choice)

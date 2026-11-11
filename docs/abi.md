@@ -144,6 +144,7 @@ D54, D65) is not exported by our ntdll; it may be `Local` or `Broker`.
 | 90 | NtOpenTimer | Broker | 3 |
 | 91 | NtSetTimer | Local | 7 |
 | 92 | NtCancelTimer | Local | 2 |
+| 93 | NtCancelIoFile | Broker | 2 |
 
 `MinwineFailClosedThunk(id)` is what a fail-closed thunk calls: the runtime
 logs the function's name and terminates the process with
@@ -1196,3 +1197,32 @@ SQEs and CQEs never reach the guest.
   reached, else `STATUS_NOT_FOUND`. A cancelled request completes with
   `STATUS_CANCELLED` (and the bytes already moved), or normally if its
   operation won.
+
+## M9 overlapped I/O and NtCancelIoFile (D260, D261, D262, D263)
+
+- **93 `NtCancelIoFile(FileHandle, IoStatusBlock)`**, Broker, argc 2
+  (D261): the live requests on the handle's file object that the calling
+  thread issued are asked to cancel, as `NtCancelIoFileEx` asks (D258).
+  `STATUS_SUCCESS` with the IOSB set to (0, 0) whether or not one was
+  reached; it does not wait. A pseudo-handle or a non-file object is
+  `STATUS_OBJECT_TYPE_MISMATCH`, an unknown handle `STATUS_INVALID_HANDLE`,
+  the standard streams and the null device succeed with nothing reached;
+  the IOSB is checked at decode (D45). `ZwCancelIoFile` is its alias.
+- `NtCreateFile` without either `FILE_SYNCHRONOUS_IO_*` option opens an
+  asynchronous file object (it was `STATUS_NOT_SUPPORTED`). Its handle, when
+  waited on, waits for the file object's own notification event, not
+  signalled at creation, reset when a read or write of it is submitted and
+  set when the request's event would be set (D260). A synchronous file
+  object stays always signalled.
+- A zero-length read or write of an asynchronous file object completes
+  before the call returns (D260).
+- A published `IO_STATUS_BLOCK` is written as two guest copies, Information
+  (offset 8) then Status (offset 0, upper half zero) (D263).
+- kernelbase passes an `OVERLAPPED` itself as the `IO_STATUS_BLOCK`
+  (`Internal` at 0, `InternalHigh` at 8), `&Offset` (16) as `ByteOffset` and
+  `hEvent` (24) as the event; `ApcContext` is the `OVERLAPPED` unless the
+  event's low bit is set. `ReadFileEx`/`WriteFileEx` pass kernelbase's APC
+  bridge as `ApcRoutine` and the completion routine as `ApcContext`.
+- `MINWINE_IO_URING_HOLD_MS=<1..60000>` in minwine's host environment holds
+  every reactor data request that long before its first operation, a
+  diagnostic for conformance cases (D262). It changes no number or layout.

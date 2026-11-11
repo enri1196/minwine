@@ -161,81 +161,202 @@ fn overlapped_offset(ov: u64) -> u64 {
     read_u32(ov + 16) as u64 | (read_u32(ov + 20) as u64) << 32
 }
 
-/// `BOOL ReadFile(HANDLE hFile, LPVOID lpBuffer, DWORD nNumberOfBytesToRead,
-/// LPDWORD lpNumberOfBytesRead, LPOVERLAPPED lpOverlapped)`. An OVERLAPPED
-/// on a synchronous handle gives the offset, as on Windows.
-#[unsafe(no_mangle)]
-pub extern "system" fn ReadFile(h: u64, buffer: u64, n: u32, read: u64, ov: u64) -> u32 {
-    if read != 0 {
-        write_u32(read, 0);
+/// `OVERLAPPED` members (D260): `Internal` (the `IO_STATUS_BLOCK`'s status),
+/// `InternalHigh` (its information), `Offset`/`OffsetHigh` (a
+/// `LARGE_INTEGER`), `hEvent`.
+mod ovl {
+    pub const INTERNAL: u64 = 0;
+    pub const INTERNAL_HIGH: u64 = 8;
+    pub const OFFSET: u64 = 16;
+    pub const EVENT: u64 = 24;
+}
+
+/// `STATUS_PENDING`.
+const STATUS_PENDING: u32 = 0x0000_0103;
+/// `ERROR_IO_PENDING`, `ERROR_IO_INCOMPLETE`.
+const ERROR_IO_PENDING: u32 = 997;
+const ERROR_IO_INCOMPLETE: u32 = 996;
+
+/// `NT_ERROR(status)`.
+fn nt_is_error(s: u32) -> bool {
+    s >> 30 == 3
+}
+
+/// `OVERLAPPED.Internal`'s status, as another thread publishes it.
+fn ov_status(ov: u64) -> u32 {
+    ptr::read_u32_volatile(ov + ovl::INTERNAL)
+}
+
+/// `ReadFile`/`WriteFile`: the shared body. With an `OVERLAPPED` its own
+/// members are the request's `IO_STATUS_BLOCK`, offset and event (D260),
+/// so nothing of this frame is named by a request that pends.
+fn transfer(write: bool, h: u64, buffer: u64, n: u32, count: u64, ov: u64) -> u32 {
+    if count != 0 {
+        write_u32(count, 0);
+    }
+    let call = |event: u64, ctx: u64, iosb: u64, offset: u64| {
+        if write {
+            imports::NtWriteFile(h, event, 0, ctx, iosb, buffer, n, offset, 0)
+        } else {
+            imports::NtReadFile(h, event, 0, ctx, iosb, buffer, n, offset, 0)
+        }
+    };
+    if ov != 0 {
+        let event = read_u64(ov + ovl::EVENT);
+        // The completion-port context, unless the event's low bit asks for
+        // no packet (Task 12 posts packets).
+        let ctx = if event & 1 != 0 { 0 } else { ov };
+        write_u64(ov + ovl::INTERNAL, STATUS_PENDING as u64);
+        let s = call(event, ctx, ov, ov + ovl::OFFSET);
+        if s == STATUS_PENDING {
+            return fail(ERROR_IO_PENDING);
+        }
+        if nt_is_error(s) {
+            // STATUS_END_OF_FILE is ERROR_HANDLE_EOF.
+            base::nt_error(s);
+            return FALSE;
+        }
+        if count != 0 {
+            write_u32(count, read_u64(ov + ovl::INTERNAL_HIGH) as u32);
+        }
+        return TRUE;
     }
     let mut iosb = IoStatus::default();
-    let mut offset = if ov != 0 { overlapped_offset(ov) } else { 0 };
-    let off_ptr = if ov != 0 { addr_of(&mut offset) } else { 0 };
-    let s = imports::NtReadFile(h, 0, 0, 0, addr_of(&mut iosb), buffer, n, off_ptr, 0);
-    if ov != 0 {
-        write_u64(ov, s as u64);
-        write_u64(ov + 8, iosb.information);
+    let mut s = call(0, 0, addr_of(&mut iosb), 0);
+    if s == STATUS_PENDING {
+        // Never for a synchronous file object, and an asynchronous one needs
+        // an explicit offset (D255); should it pend, wait on the file before
+        // this frame's block goes away.
+        imports::NtWaitForSingleObject(h, 0, 0);
+        s = iosb.status as u32;
     }
-    if s == NtStatus::END_OF_FILE.to_raw() {
-        // At the end: TRUE with nothing read, or ERROR_HANDLE_EOF for an
-        // OVERLAPPED read.
-        return if ov != 0 { fail(err::HANDLE_EOF) } else { TRUE };
+    if !write && s == NtStatus::END_OF_FILE.to_raw() {
+        // At the end: TRUE with nothing read.
+        return TRUE;
     }
-    if s != 0 {
+    if s != 0 && !NtStatus(s).is_success() {
         return bool_of(s);
     }
-    if read != 0 {
-        write_u32(read, iosb.information as u32);
+    if count != 0 {
+        write_u32(count, iosb.information as u32);
     }
     TRUE
+}
+
+/// `BOOL ReadFile(HANDLE hFile, LPVOID lpBuffer, DWORD nNumberOfBytesToRead,
+/// LPDWORD lpNumberOfBytesRead, LPOVERLAPPED lpOverlapped)`. An OVERLAPPED
+/// on a synchronous handle gives the offset, as on Windows; on an
+/// asynchronous one it is the request (D260).
+#[unsafe(no_mangle)]
+pub extern "system" fn ReadFile(h: u64, buffer: u64, n: u32, read: u64, ov: u64) -> u32 {
+    transfer(false, h, buffer, n, read, ov)
 }
 
 /// `BOOL WriteFile(HANDLE hFile, LPCVOID lpBuffer, DWORD nNumberOfBytesToWrite,
 /// LPDWORD lpNumberOfBytesWritten, LPOVERLAPPED lpOverlapped)`
 #[unsafe(no_mangle)]
 pub extern "system" fn WriteFile(h: u64, buffer: u64, n: u32, written: u64, ov: u64) -> u32 {
-    if written != 0 {
-        write_u32(written, 0);
+    transfer(true, h, buffer, n, written, ov)
+}
+
+/// `BOOL GetOverlappedResultEx(HANDLE hFile, LPOVERLAPPED lpOverlapped,
+/// LPDWORD lpNumberOfBytesTransferred, DWORD dwMilliseconds, BOOL bAlertable)`
+/// (D260): waits on `hEvent`, or on the file when it is NULL, only while
+/// `Internal` is `STATUS_PENDING`.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetOverlappedResultEx(h: u64, ov: u64, count: u64, ms: u32, alertable: u32) -> u32 {
+    if ov_status(ov) == STATUS_PENDING {
+        if ms == 0 {
+            return fail(ERROR_IO_INCOMPLETE);
+        }
+        let event = read_u64(ov + ovl::EVENT);
+        let on = if event != 0 { event } else { h };
+        match crate::sync::WaitForSingleObjectEx(on, ms, alertable) {
+            0 => {}
+            crate::sync::WAIT_TIMEOUT => return fail(crate::sync::WAIT_TIMEOUT),
+            crate::sync::WAIT_IO_COMPLETION => return fail(crate::sync::WAIT_IO_COMPLETION),
+            // WAIT_FAILED: its error is set.
+            _ => return FALSE,
+        }
+        if ov_status(ov) == STATUS_PENDING {
+            // The event was set by someone else.
+            return fail(ERROR_IO_INCOMPLETE);
+        }
     }
-    let mut iosb = IoStatus::default();
-    let mut offset = if ov != 0 { overlapped_offset(ov) } else { 0 };
-    let off_ptr = if ov != 0 { addr_of(&mut offset) } else { 0 };
-    let s = imports::NtWriteFile(h, 0, 0, 0, addr_of(&mut iosb), buffer, n, off_ptr, 0);
-    if ov != 0 {
-        write_u64(ov, s as u64);
-        write_u64(ov + 8, iosb.information);
+    if count != 0 {
+        write_u32(count, read_u64(ov + ovl::INTERNAL_HIGH) as u32);
     }
-    if s != 0 {
-        return bool_of(s);
+    bool_of(ov_status(ov))
+}
+
+/// `BOOL GetOverlappedResult(HANDLE hFile, LPOVERLAPPED lpOverlapped,
+/// LPDWORD lpNumberOfBytesTransferred, BOOL bWait)`
+#[unsafe(no_mangle)]
+pub extern "system" fn GetOverlappedResult(h: u64, ov: u64, count: u64, wait: u32) -> u32 {
+    GetOverlappedResultEx(h, ov, count, if wait != 0 { u32::MAX } else { 0 }, FALSE)
+}
+
+/// The APC routine of `ReadFileEx`/`WriteFileEx` (D260): on the initiating
+/// thread at an alertable wait, `ApcRoutine(ApcContext, IoStatusBlock, 0)`
+/// with the completion routine as the context and the `OVERLAPPED` as the
+/// block.
+extern "system" fn io_completion(routine: u64, ov: u64, _reserved: u64) {
+    let error = imports::RtlNtStatusToDosError(ov_status(ov));
+    ptr::call3(routine, error as u64, read_u64(ov + ovl::INTERNAL_HIGH) & 0xFFFF_FFFF, ov);
+}
+
+fn transfer_ex(write: bool, h: u64, buffer: u64, n: u32, ov: u64, routine: u64) -> u32 {
+    if ov == 0 || routine == 0 {
+        return fail(err::INVALID_PARAMETER);
     }
-    if written != 0 {
-        write_u32(written, iosb.information as u32);
+    write_u64(ov + ovl::INTERNAL, STATUS_PENDING as u64);
+    let apc = io_completion as extern "system" fn(u64, u64, u64) as usize as u64;
+    let s = if write {
+        imports::NtWriteFile(h, 0, apc, routine, ov, buffer, n, ov + ovl::OFFSET, 0)
+    } else {
+        imports::NtReadFile(h, 0, apc, routine, ov, buffer, n, ov + ovl::OFFSET, 0)
+    };
+    if nt_is_error(s) {
+        base::nt_error(s);
+        return FALSE;
     }
+    // ERROR_SUCCESS when pending or done; a warning's error otherwise.
+    base::set_error(if s == STATUS_PENDING || s == 0 { err::SUCCESS } else { imports::RtlNtStatusToDosError(s) });
     TRUE
 }
 
-/// `BOOL ReadFileEx(...)`: completion routines are APCs, a non-goal (plan
-/// §1).
+/// `BOOL ReadFileEx(HANDLE hFile, LPVOID lpBuffer, DWORD nNumberOfBytesToRead,
+/// LPOVERLAPPED lpOverlapped, LPOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine)`
+/// (D260): the routine runs on this thread at an alertable wait.
 #[unsafe(no_mangle)]
-pub extern "system" fn ReadFileEx(_h: u64, _buffer: u64, _n: u32, _ov: u64, _routine: u64) -> u32 {
-    fail(err::NOT_SUPPORTED)
+pub extern "system" fn ReadFileEx(h: u64, buffer: u64, n: u32, ov: u64, routine: u64) -> u32 {
+    transfer_ex(false, h, buffer, n, ov, routine)
 }
 
-/// `BOOL WriteFileEx(...)`: as `ReadFileEx`.
+/// `BOOL WriteFileEx(HANDLE hFile, LPCVOID lpBuffer, DWORD nNumberOfBytesToWrite,
+/// LPOVERLAPPED lpOverlapped, LPOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine)`
 #[unsafe(no_mangle)]
-pub extern "system" fn WriteFileEx(_h: u64, _buffer: u64, _n: u32, _ov: u64, _routine: u64) -> u32 {
-    fail(err::NOT_SUPPORTED)
+pub extern "system" fn WriteFileEx(h: u64, buffer: u64, n: u32, ov: u64, routine: u64) -> u32 {
+    transfer_ex(true, h, buffer, n, ov, routine)
 }
 
 /// `BOOL CancelIoEx(HANDLE hFile, LPOVERLAPPED lpOverlapped)`: through
-/// `NtCancelIoFileEx`, which finds nothing pending (every request completes
-/// in the call that issued it): FALSE with `ERROR_NOT_FOUND` for a file,
-/// `ERROR_INVALID_HANDLE` for anything else.
+/// `NtCancelIoFileEx` (D258): the requests on the file from any thread of
+/// the process, or the one whose `OVERLAPPED` is given; FALSE with
+/// `ERROR_NOT_FOUND` when none was reached. A successful cancel is only a
+/// request: the operation completes later.
 #[unsafe(no_mangle)]
 pub extern "system" fn CancelIoEx(h: u64, ov: u64) -> u32 {
     let mut iosb = IoStatus::default();
     bool_of(imports::NtCancelIoFileEx(h, ov, addr_of(&mut iosb)))
+}
+
+/// `BOOL CancelIo(HANDLE hFile)`: through `NtCancelIoFile` (D261): the
+/// requests this thread issued on the file; it does not wait for them.
+#[unsafe(no_mangle)]
+pub extern "system" fn CancelIo(h: u64) -> u32 {
+    let mut iosb = IoStatus::default();
+    bool_of(imports::NtCancelIoFile(h, addr_of(&mut iosb)))
 }
 
 /// Query an information class into a stack buffer.
