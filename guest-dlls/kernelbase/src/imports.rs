@@ -127,6 +127,11 @@ ntdll! {
     fn NtSignalAndWaitForSingleObject(signal: u64, wait: u64, alertable: u8, timeout: u64) -> u32;
     fn NtDelayExecution(alertable: u8, interval: u64) -> u32;
     fn NtQueueApcThread(thread: u64, routine: u64, a1: u64, a2: u64, a3: u64) -> u32;
+    // M9 Task 08: waitable timers (D253).
+    fn NtCreateTimer(handle: u64, access: u32, oa: u64, timer_type: u32) -> u32;
+    fn NtOpenTimer(handle: u64, access: u32, oa: u64) -> u32;
+    fn NtSetTimer(handle: u64, due: u64, routine: u64, context: u64, resume: u8, period: i32, previous: u64) -> u32;
+    fn NtCancelTimer(handle: u64, current: u64) -> u32;
     fn NtYieldExecution() -> u32;
     fn NtCreateThreadEx(handle: u64, access: u32, oa: u64, process: u64, start: u64, argument: u64, flags: u32, zero_bits: u64, stack: u64, max_stack: u64, attributes: u64) -> u32;
     fn NtTerminateThread(thread: u64, status: u32) -> u32;

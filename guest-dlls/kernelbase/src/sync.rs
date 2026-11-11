@@ -1,11 +1,12 @@
 //! Synchronization (M6): events, mutexes and semaphores (named ones in the
-//! session's namespace, D75), waits, sleeping, condition variables, one-time
-//! initialization, address waits and barriers. The SRW locks, the wakes and
-//! the SLists are forwarders to ntdll (`exports.def`), as on Windows.
+//! session's namespace, D75), waitable timers (M9 Task 08, D253), waits,
+//! sleeping, condition variables, one-time initialization, address waits
+//! and barriers. The SRW locks, the wakes and the SLists are forwarders to
+//! ntdll (`exports.def`), as on Windows.
 
 use guest_common::ptr::{self, addr_of};
 use nt_types::NtStatus;
-use nt_types::sync::{event, mutant, semaphore};
+use nt_types::sync::{event, mutant, semaphore, timer};
 
 use crate::base::{self, FALSE, OBJ_CASE_INSENSITIVE, OBJ_INHERIT, ObjectAttributes, TRUE, UnicodeString, Wide, err};
 use crate::imports;
@@ -268,6 +269,97 @@ pub extern "system" fn ResetEvent(h: u64) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "system" fn PulseEvent(h: u64) -> u32 {
     base::bool_of(imports::NtPulseEvent(h, 0))
+}
+
+// ------------------------------------------------------------ waitable timers
+
+/// `CREATE_WAITABLE_TIMER_MANUAL_RESET`, `CREATE_WAITABLE_TIMER_HIGH_RESOLUTION`.
+const CREATE_WAITABLE_TIMER_MANUAL_RESET: u32 = 1;
+const CREATE_WAITABLE_TIMER_HIGH_RESOLUTION: u32 = 2;
+
+/// `HANDLE CreateWaitableTimerExW(LPSECURITY_ATTRIBUTES lpTimerAttributes,
+/// LPCWSTR lpTimerName, DWORD dwFlags, DWORD dwDesiredAccess)`: a manual-reset
+/// timer is a notification timer, else a synchronization timer (D253).
+/// `CREATE_WAITABLE_TIMER_HIGH_RESOLUTION` is accepted: every timer here
+/// has the host timer's resolution.
+#[unsafe(no_mangle)]
+pub extern "system" fn CreateWaitableTimerExW(sa: u64, name: u64, flags: u32, access: u32) -> u64 {
+    if flags & !(CREATE_WAITABLE_TIMER_MANUAL_RESET | CREATE_WAITABLE_TIMER_HIGH_RESOLUTION) != 0 {
+        base::set_error(err::INVALID_PARAMETER);
+        return 0;
+    }
+    let ty = if flags & CREATE_WAITABLE_TIMER_MANUAL_RESET != 0 { timer::NOTIFICATION } else { timer::SYNCHRONIZATION };
+    create_named(name, inherit(sa), |h, oa| imports::NtCreateTimer(h, access, oa, ty))
+}
+
+/// `HANDLE CreateWaitableTimerW(LPSECURITY_ATTRIBUTES lpTimerAttributes,
+/// BOOL bManualReset, LPCWSTR lpTimerName)`
+#[unsafe(no_mangle)]
+pub extern "system" fn CreateWaitableTimerW(sa: u64, manual: u32, name: u64) -> u64 {
+    let flags = if manual != 0 { CREATE_WAITABLE_TIMER_MANUAL_RESET } else { 0 };
+    CreateWaitableTimerExW(sa, name, flags, timer::ALL_ACCESS)
+}
+
+/// `HANDLE OpenWaitableTimerW(DWORD dwDesiredAccess, BOOL bInheritHandle,
+/// LPCWSTR lpTimerName)`
+#[unsafe(no_mangle)]
+pub extern "system" fn OpenWaitableTimerW(access: u32, inherit_handle: u32, name: u64) -> u64 {
+    open_named(name, inherit_handle, |h, oa| imports::NtOpenTimer(h, access, oa))
+}
+
+/// `NtSetTimer`'s status as `SetWaitableTimer`'s result: an ignored resume
+/// still sets the timer, with the last error `ERROR_NOT_SUPPORTED`, as the
+/// documentation of `fResume` says (D253).
+fn set_timer_result(s: u32) -> u32 {
+    if s == NtStatus::TIMER_RESUME_IGNORED.to_raw() {
+        base::set_error(err::NOT_SUPPORTED);
+        return TRUE;
+    }
+    base::bool_of(s)
+}
+
+/// `BOOL SetWaitableTimer(HANDLE hTimer, const LARGE_INTEGER *lpDueTime,
+/// LONG lPeriod, PTIMERAPCROUTINE pfnCompletionRoutine, LPVOID
+/// lpArgToCompletionRoutine, BOOL fResume)`: the completion routine is
+/// `NtSetTimer`'s APC routine (the same arguments), run on this thread at its
+/// next alertable wait.
+#[unsafe(no_mangle)]
+pub extern "system" fn SetWaitableTimer(
+    h: u64,
+    due: u64,
+    period: i32,
+    routine: u64,
+    argument: u64,
+    resume: u32,
+) -> u32 {
+    set_timer_result(imports::NtSetTimer(h, due, routine, argument, (resume != 0) as u8, period, 0))
+}
+
+/// `BOOL SetWaitableTimerEx(HANDLE hTimer, const LARGE_INTEGER *lpDueTime,
+/// LONG lPeriod, PTIMERAPCROUTINE pfnCompletionRoutine, LPVOID
+/// lpArgToCompletionRoutine, PREASON_CONTEXT WakeContext, ULONG
+/// TolerableDelay)`: `SetWaitableTimer` without a resume. The wake context
+/// (a reason to wake the system) and the tolerable delay (coalescing) are
+/// accepted and ignored: minwine never wakes the host, and fires every timer
+/// at its due time (D253).
+#[unsafe(no_mangle)]
+pub extern "system" fn SetWaitableTimerEx(
+    h: u64,
+    due: u64,
+    period: i32,
+    routine: u64,
+    argument: u64,
+    _wake_context: u64,
+    _tolerable_delay: u32,
+) -> u32 {
+    set_timer_result(imports::NtSetTimer(h, due, routine, argument, 0, period, 0))
+}
+
+/// `BOOL CancelWaitableTimer(HANDLE hTimer)`: the signal state stays as it is;
+/// a completion routine not yet run is cancelled.
+#[unsafe(no_mangle)]
+pub extern "system" fn CancelWaitableTimer(h: u64) -> u32 {
+    base::bool_of(imports::NtCancelTimer(h, 0))
 }
 
 // ------------------------------------------------------------ mutexes

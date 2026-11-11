@@ -13,6 +13,7 @@ AreFileApisANSI
 AttachConsole
 CallbackMayRunLong
 CancelIoEx
+CancelWaitableTimer
 CloseConsoleHandle
 CloseHandle
 ClosePseudoConsole
@@ -54,6 +55,8 @@ CreateThreadpoolCleanupGroup
 CreateThreadpoolTimer
 CreateThreadpoolWait
 CreateThreadpoolWork
+CreateWaitableTimerExW
+CreateWaitableTimerW
 DeleteFileA
 DeleteFileW
 DeleteSynchronizationBarrier
@@ -341,6 +344,7 @@ OpenMutexW
 OpenSemaphoreA
 OpenSemaphoreW
 OpenThread
+OpenWaitableTimerW
 OutputDebugStringA
 OutputDebugStringW
 PathCchSkipRoot
@@ -441,6 +445,8 @@ SetThreadpoolStackInformation
 SetThreadpoolThreadMinimum
 SetTimeZoneInformation
 SetUnhandledExceptionFilter
+SetWaitableTimer
+SetWaitableTimerEx
 SetXStateFeaturesMask
 SignalObjectAndWait
 Sleep

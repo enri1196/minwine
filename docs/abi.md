@@ -140,6 +140,10 @@ D54, D65) is not exported by our ntdll; it may be `Local` or `Broker`.
 | 86 | NtTestAlert | Local | 0 |
 | 87 | MinwineNextUserApc | Local | 1 |
 | 88 | MinwineUserApcFrame | Local | 1 |
+| 89 | NtCreateTimer | Broker | 4 |
+| 90 | NtOpenTimer | Broker | 3 |
+| 91 | NtSetTimer | Local | 7 |
+| 92 | NtCancelTimer | Local | 2 |
 
 `MinwineFailClosedThunk(id)` is what a fail-closed thunk calls: the runtime
 logs the function's name and terminates the process with
@@ -1082,3 +1086,53 @@ exported. No other number or layout changes.
   `STATUS_SUCCESS` if so, else `STATUS_NO_MORE_ENTRIES`. Any other action
   returns `STATUS_INVALID_PARAMETER`. The count is kept per host thread by the
   runtime, and it never goes below zero.
+
+## M9 timers (D253)
+
+Appended `Broker` calls **89 `NtCreateTimer(TimerHandle, DesiredAccess,
+ObjectAttributes, TimerType)`**, argc 4, and **90 `NtOpenTimer(TimerHandle,
+DesiredAccess, ObjectAttributes)`**, argc 3, and `Local` calls **91
+`NtSetTimer(TimerHandle, DueTime, TimerApcRoutine, TimerContext, ResumeTimer,
+Period, PreviousState)`**, argc 7, and **92 `NtCancelTimer(TimerHandle,
+CurrentState)`**, argc 2. ntdll exports all four with their `Zw` forms. No
+other number or layout changes.
+
+- A timer is a named-object-namespace object of type `Timer`: an engine
+  event (manual reset for `NotificationTimer` 0, auto reset for
+  `SynchronizationTimer` 1; any other `TimerType` is
+  `STATUS_INVALID_PARAMETER`, checked before any pointer). Rights:
+  `TIMER_QUERY_STATE` 0x1, `TIMER_MODIFY_STATE` 0x2, `TIMER_ALL_ACCESS`
+  0x1F0003, generic rights mapped as an event's. Names, `OBJ_OPENIF` and
+  `OBJECT_NAME_COLLISION` are the event's. `NtSetEvent` and friends,
+  `NtQueryEvent` and the signal side of `NtSignalAndWaitForSingleObject`
+  refuse a timer (`STATUS_OBJECT_TYPE_MISMATCH`); waits take it.
+- `NtSetTimer`: `Period` (a `LONG`, milliseconds) below 0 is
+  `STATUS_INVALID_PARAMETER`, checked first; `DueTime` is required
+  (`STATUS_ACCESS_VIOLATION`), probed for `ULONG` alignment
+  (`STATUS_DATATYPE_MISALIGNMENT`) and read; `PreviousState` (a `BOOLEAN`,
+  optional) must be readable at decode and is probed for writing before the
+  timer changes. The handle needs `TIMER_MODIFY_STATE`. A negative due time
+  is relative on `CLOCK_MONOTONIC`, a positive or zero one an absolute
+  system time on `CLOCK_REALTIME` (a clock step moves it); a time already
+  past fires at the scheduler's next pass. The set starts a new set
+  generation, cancels the earlier set and its completion routine not yet
+  run, resets the signal state and writes the state before the reset to
+  `PreviousState`. `ResumeTimer` TRUE returns `STATUS_TIMER_RESUME_IGNORED`
+  (`0x40000025`): the timer is set, the host is never woken.
+  `TimerApcRoutine` (non-zero) must lie in a loaded image, which is pinned,
+  as for `NtQueueApcThread` (D250); otherwise `STATUS_NOT_SUPPORTED`.
+- At expiry the timer is signalled and its routine, if any, queued as a
+  user APC to the thread that set the timer: `TimerApcRoutine(TimerContext,
+  low, high)` with the 64-bit system time of the signal, delivered at that
+  thread's next alertable wait (D245, D249). At most one APC of a timer is
+  queued at a time. A periodic timer's next expiry is one period after the
+  expiry that was due, on the monotonic clock; overdue by several periods it
+  signals once. If the setting thread has ended, the timer is cancelled at
+  expiry without a signal.
+- `NtCancelTimer`: `TIMER_MODIFY_STATE`; starts a new generation, disarms
+  the timer, takes back its completion routine not yet run, leaves the
+  signal state and writes it to `CurrentState` (optional, probed as
+  `PreviousState`). Closing the last handle cancels the timer.
+- The runtime's scheduler (`crates/runtime/src/timers.rs`) is one host
+  thread per process, started at the first `NtSetTimer`, with a monotonic
+  and a realtime timerfd and an eventfd; it holds the gateway weakly.

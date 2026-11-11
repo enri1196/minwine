@@ -26,6 +26,7 @@ NtAlertThread
 NtAlertThreadByThreadId
 NtAllocateVirtualMemory
 NtCancelIoFileEx
+NtCancelTimer
 NtClearEvent
 NtClose
 NtContinue
@@ -36,6 +37,7 @@ NtCreateMutant
 NtCreateSection
 NtCreateSemaphore
 NtCreateThreadEx
+NtCreateTimer
 NtDelayExecution
 NtDeleteFile
 NtDuplicateObject
@@ -53,6 +55,7 @@ NtOpenMutant
 NtOpenSection
 NtOpenSemaphore
 NtOpenThread
+NtOpenTimer
 NtProtectVirtualMemory
 NtPulseEvent
 NtQueryAttributesFile
@@ -84,6 +87,7 @@ NtSetEventBoostPriority
 NtSetInformationFile
 NtSetInformationObject
 NtSetInformationThread
+NtSetTimer
 NtSignalAndWaitForSingleObject
 NtSuspendThread
 NtTerminateProcess
@@ -392,6 +396,7 @@ longjmp
 ZwAlertThreadByThreadId = NtAlertThreadByThreadId
 ZwAllocateVirtualMemory = NtAllocateVirtualMemory
 ZwCancelIoFileEx = NtCancelIoFileEx
+ZwCancelTimer = NtCancelTimer
 ZwClearEvent = NtClearEvent
 ZwClose = NtClose
 ZwContinue = NtContinue
@@ -402,6 +407,7 @@ ZwCreateMutant = NtCreateMutant
 ZwCreateSection = NtCreateSection
 ZwCreateSemaphore = NtCreateSemaphore
 ZwCreateThreadEx = NtCreateThreadEx
+ZwCreateTimer = NtCreateTimer
 ZwDelayExecution = NtDelayExecution
 ZwDeleteFile = NtDeleteFile
 ZwDuplicateObject = NtDuplicateObject
@@ -418,6 +424,7 @@ ZwOpenMutant = NtOpenMutant
 ZwOpenSection = NtOpenSection
 ZwOpenSemaphore = NtOpenSemaphore
 ZwOpenThread = NtOpenThread
+ZwOpenTimer = NtOpenTimer
 ZwProtectVirtualMemory = NtProtectVirtualMemory
 ZwPulseEvent = NtPulseEvent
 ZwQueryAttributesFile = NtQueryAttributesFile
@@ -449,6 +456,7 @@ ZwSetEventBoostPriority = NtSetEventBoostPriority
 ZwSetInformationFile = NtSetInformationFile
 ZwSetInformationObject = NtSetInformationObject
 ZwSetInformationThread = NtSetInformationThread
+ZwSetTimer = NtSetTimer
 ZwSignalAndWaitForSingleObject = NtSignalAndWaitForSingleObject
 ZwSuspendThread = NtSuspendThread
 ZwTerminateProcess = NtTerminateProcess

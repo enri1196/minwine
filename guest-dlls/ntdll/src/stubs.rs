@@ -638,6 +638,43 @@ pub extern "system" fn NtQuerySemaphore(handle: u64, class: u32, info: u64, leng
     call(Sysno::NtQuerySemaphore, &[handle, class as u64, info, length as u64, ret])
 }
 
+/// `NTSTATUS NtCreateTimer(PHANDLE TimerHandle, ACCESS_MASK DesiredAccess,
+/// POBJECT_ATTRIBUTES ObjectAttributes, TIMER_TYPE TimerType)` (D253)
+#[unsafe(no_mangle)]
+pub extern "system" fn NtCreateTimer(handle: u64, access: u32, oa: u64, timer_type: u32) -> u32 {
+    call(Sysno::NtCreateTimer, &[handle, access as u64, oa, timer_type as u64])
+}
+
+/// `NTSTATUS NtOpenTimer(PHANDLE TimerHandle, ACCESS_MASK DesiredAccess,
+/// POBJECT_ATTRIBUTES ObjectAttributes)` (D253)
+#[unsafe(no_mangle)]
+pub extern "system" fn NtOpenTimer(handle: u64, access: u32, oa: u64) -> u32 {
+    call(Sysno::NtOpenTimer, &[handle, access as u64, oa])
+}
+
+/// `NTSTATUS NtSetTimer(HANDLE TimerHandle, PLARGE_INTEGER DueTime,
+/// PTIMER_APC_ROUTINE TimerApcRoutine, PVOID TimerContext, BOOLEAN
+/// ResumeTimer, LONG Period, PBOOLEAN PreviousState)` (D253): the runtime's
+/// scheduler fires it; the routine runs as a user APC of this thread.
+#[unsafe(no_mangle)]
+pub extern "system" fn NtSetTimer(
+    handle: u64,
+    due: u64,
+    routine: u64,
+    context: u64,
+    resume: u8,
+    period: i32,
+    previous: u64,
+) -> u32 {
+    call(Sysno::NtSetTimer, &[handle, due, routine, context, resume as u64, period as u32 as u64, previous])
+}
+
+/// `NTSTATUS NtCancelTimer(HANDLE TimerHandle, PBOOLEAN CurrentState)` (D253)
+#[unsafe(no_mangle)]
+pub extern "system" fn NtCancelTimer(handle: u64, current: u64) -> u32 {
+    call(Sysno::NtCancelTimer, &[handle, current])
+}
+
 /// `NTSTATUS NtQueueApcThread(HANDLE ThreadHandle, PPS_APC_ROUTINE ApcRoutine,
 /// PVOID ApcArgument1, PVOID ApcArgument2, PVOID ApcArgument3)` (D245)
 #[unsafe(no_mangle)]
