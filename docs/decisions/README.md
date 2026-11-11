@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-255 entries: 244 active, 11 superseded.
+256 entries: 245 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -280,5 +280,6 @@ is in `claude.md`, section "Decisions".
 | D253 | M9 Task 08: waitable timers are engine events, driven by one runtime scheduler on timerfd | active | M9 | D254 | — | [D253-m9-task-08-waitable-timers-as-engine-events-driven-by-one-runtime-scheduler.md](D253-m9-task-08-waitable-timers-as-engine-events-driven-by-one-runtime-scheduler.md) |
 | D254 | M9 Task 08: threadpool timers keep their one guest thread; host timer sinks share the scheduler (amends D253) | active | M9 | — | — | [D254-m9-task-08-threadpool-timers-keep-one-guest-thread-host-timer-sinks-on-the-scheduler-amends-d253.md](D254-m9-task-08-threadpool-timers-keep-one-guest-thread-host-timer-sinks-on-the-scheduler-amends-d253.md) |
 | D255 | M9 Task 09: pending I/O requests, one terminal publication, and the completion arguments of NtReadFile/NtWriteFile (amends D95) | active | M9 | — | — | [D255-m9-task-09-pending-io-requests-terminal-publication-and-read-write-completion-arguments-amends-d95.md](D255-m9-task-09-pending-io-requests-terminal-publication-and-read-write-completion-arguments-amends-d95.md) |
+| D256 | M9 Task 09: item 3 closes on the NT-layer pended path; the kernelbase OVERLAPPED path moves to Task 11 | active | M9 | — | — | [D256-m9-task-09-item-3-closes-on-the-nt-layer-pended-path-the-kernelbase-overlapped-path-moves-to-task-11.md](D256-m9-task-09-item-3-closes-on-the-nt-layer-pended-path-the-kernelbase-overlapped-path-moves-to-task-11.md) |
 
 <!-- index:end -->
