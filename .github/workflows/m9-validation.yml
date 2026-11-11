@@ -1,0 +1,72 @@
+name: m9-validation
+
+# Manual only. Runs the M9 checks that exist today: the host tests and lints
+# of the crates Tasks 06 to 08 changed, the guest DLLs and test programs, the
+# M9 conformance cases, `m9-check` for the no-display profile, and the decision,
+# target and API status checks. Start it from the Actions tab or with
+# `gh workflow run m9-validation`. Native Windows evidence is not produced here.
+on:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  # Pinned toolchain for guest DLLs and test programs (docs/decisions/README.md, D15).
+  LLVM_MINGW_VERSION: "20261006"
+
+jobs:
+  m9:
+    name: M9 host tests, guest builds and M9 conformance
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the pinned Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+      # SDL3 is always linked (D228); `conformance` builds `cli`, which links it.
+      - name: Install the SDL3 build packages (D228)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build build-essential pkg-config \
+            libwayland-dev wayland-protocols libxkbcommon-dev libegl-dev libgles-dev libdecor-0-dev libpipewire-0.3-dev
+      - name: Build the pinned SDL3 3.4.20 (docs/dependencies.md §5)
+        run: timeout 1200s cargo xtask sdl-build
+      - name: Install host mathematical reference libraries (D142)
+        run: sudo apt-get update && sudo apt-get install -y libmpfr-dev libmpc-dev
+      - name: Install llvm-mingw
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$LLVM_MINGW_VERSION" -R mstorsjo/llvm-mingw \
+            -p "llvm-mingw-${LLVM_MINGW_VERSION}-ucrt-ubuntu-*-x86_64.tar.xz" -D "$RUNNER_TEMP"
+          tar -xJf "$RUNNER_TEMP"/llvm-mingw-*.tar.xz -C "$RUNNER_TEMP"
+          echo "$(ls -d "$RUNNER_TEMP"/llvm-mingw-*-x86_64)/bin" >> "$GITHUB_PATH"
+      - run: x86_64-w64-mingw32-clang --version
+
+      # Host crates changed by Tasks 06 to 08.
+      - name: Tests of the M9 host crates
+        run: timeout 900s cargo test -p nt-types -p nt-abi -p nt-layer -p runtime -p gateway -p sys -p xtask
+      - name: Clippy of the M9 host crates (-D warnings)
+        run: timeout 900s cargo clippy -p nt-types -p nt-abi -p nt-layer -p runtime -p gateway -p sys -p xtask --all-targets -- -D warnings
+      - name: Clippy of the guest DLLs ntdll and kernelbase (-D warnings)
+        run: timeout 900s cargo clippy --manifest-path guest-dlls/Cargo.toml --target x86_64-unknown-linux-gnu -p ntdll -p kernelbase -- -D warnings
+      - name: Format check
+        run: cargo fmt --all --check
+
+      # Guest DLLs and the M9 test programs.
+      - run: cargo xtask guest-dlls
+      - run: cargo xtask check-guest-binaries
+      - run: cargo xtask check-guest-unsafe
+      - run: cargo xtask guest-progs
+
+      # The M9 conformance cases, run under minwine.
+      - name: M9 conformance cases
+        run: timeout 1800s cargo xtask conformance m9_timer m9_apc m9_apc_unhandled m9_apc_caught m9_apc_unhandled_remaining m9_wait_races
+      - name: m9-check, no-display profile
+        run: timeout 900s cargo xtask m9-check --profile no-display m9_timer m9_apc m9_apc_unhandled m9_apc_caught m9_apc_unhandled_remaining m9_wait_races
+
+      # Records and status.
+      - run: timeout 300s cargo xtask decisions --check
+      - run: timeout 300s cargo xtask targets --check
+      - run: timeout 300s cargo xtask api-status --strict
+      - run: timeout 300s cargo xtask check-nt-layer-deps
+      - run: timeout 300s cargo xtask check-lints
