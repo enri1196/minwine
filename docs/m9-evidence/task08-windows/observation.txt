@@ -1,0 +1,24 @@
+# Native Windows observation manifest (M9 Task 08, first native run of m9_timer). Written after
+# the run from the files in this folder; it is not listed in SHA256SUMS, which predates it.
+# `cargo xtask m9-check --profile native-windows m9_timer` replays it.
+schema = minwine-m9-observation/1
+case = m9_timer
+host = GitHub-hosted runner windows-2025 (workflow m9-timer-windows, run 43044381107)
+recorded = 2026-11-11
+product = Windows Server 2025 Datacenter
+display-version = 24H2
+os-version = 10.0.26100.33674
+os-build = 26100
+os-ubr = 33674
+build-capture = winver.txt
+source = tests/guest-progs/m9_timer.c
+source-revision = 84661a2
+source-revision-basis = built by workflow m9-timer-windows (run 43044381107) on ubuntu-24.04 from the commit it ran on, with cargo xtask guest-dlls --release and cargo xtask guest-progs; PE builds are not bit-reproducible, so the exe hash is recorded and not matched to a rebuild
+exe = m9_timer.exe
+exe-sha256 = dbd3e26c60d8eabe51f3a850f86ed5137d198d341e568da028b63c1b64836945
+not-retained = m9_timer.exe
+runner = run.ps1
+stdout = m9_timer-stdout.txt
+stderr = m9_timer-stderr.txt
+exit = m9_timer-exit.txt
+assert = every family prints "<name>: ok" (relative, absolute, periodic, synchronization, cancel, apc, generation, race, many, pool, names, errors), the program prints "m9 timer: pass" and exits 0
