@@ -10,8 +10,11 @@
 //!   `TpWaitFor*` waits on) and its references (the creator's, one per
 //!   pending callback, one while a timer or wait is armed); it is freed when
 //!   the last goes.
-//! - **Timers**: one timer thread, started on first use, sleeps until the
-//!   next deadline and queues the callbacks that are due.
+//! - **Timers**: one timer thread per process, started on first use, sleeps
+//!   until the next deadline and queues the callbacks that are due, one per
+//!   expiry. It stays a guest thread, not the runtime's timer scheduler:
+//!   only guest code can queue a callback, and the one thread serves every
+//!   timer (D254, measured).
 //! - **Waits**: a wait thread waits with `NtWaitForMultipleObjects` on up
 //!   to 63 armed waits plus a wake event, and queues each callback when its
 //!   handle is signaled or its timeout passes. More armed waits start
@@ -758,7 +761,11 @@ extern "system" fn timer_thread(_: u64) -> u32 {
                     store_u32(t + obj::SET, 0);
                     release(t);
                 } else {
-                    let d = (due + period as u64 * 10_000).max(t_now);
+                    // One callback per expiry (D254, as D253 for NT timers):
+                    // overdue by several periods, the next due time is the
+                    // first period boundary after now, not now.
+                    let p = period as u64 * 10_000;
+                    let d = t_now.saturating_add(p - (t_now - due) % p);
                     write_u64(t + obj::DUE, d);
                     next = next.min(d);
                 }

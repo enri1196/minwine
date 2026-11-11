@@ -58,6 +58,16 @@
 //   last error, ERROR_NOT_SUPPORTED or 0 depending on the system, is not
 //   checked). SetWaitableTimerEx with no wake context and no tolerable
 //   delay resets the timer and fires it as SetWaitableTimer does.
+// - pool (threadpool timers, D254): a timer with an absolute due time in
+//   the past runs its callback once, at once, on a pool thread, not on the
+//   thread that set it; a periodic timer (2 s) due 10.5 periods ago runs one
+//   callback at once and never more callbacks than expiries since the set
+//   (D254: one callback per expiry, the next at the first period boundary
+//   after now; unverified natively); a 10 ms periodic timer set to NULL
+//   after its third callback runs no callback once the ones already queued
+//   are done (documented: NULL stops new callbacks, queued ones still
+//   occur); a timer set 100 ms out and set again 60 s out never runs at
+//   its first due time (documented: a set cancels the previous one).
 
 #include "k32.h"
 
@@ -435,6 +445,100 @@ static void errors(void) {
     report("errors", bad);
 }
 
+// ---- pool ----
+
+static volatile LONG pool_calls;
+static volatile LONG pool_on_setter;
+static DWORD pool_setter;
+static HANDLE pool_event;
+
+static VOID CALLBACK pool_cb(PTP_CALLBACK_INSTANCE i, PVOID ctx, PTP_TIMER t) {
+    (void)i, (void)ctx, (void)t;
+    if (GetCurrentThreadId() == pool_setter)
+        InterlockedIncrement(&pool_on_setter);
+    InterlockedIncrement(&pool_calls);
+    SetEvent(pool_event);
+}
+
+static void pool_due(FILETIME *ft, long long v) {
+    ft->dwLowDateTime = (DWORD)v;
+    ft->dwHighDateTime = (DWORD)((unsigned long long)v >> 32);
+}
+
+static void pool(void) {
+    int bad = 0;
+    FILETIME ft;
+    pool_setter = GetCurrentThreadId();
+    pool_event = CreateEventW(0, FALSE, FALSE, 0);
+    // A due time in the past: at once, once, on a pool thread.
+    PTP_TIMER t = CreateThreadpoolTimer(pool_cb, 0, 0);
+    if (!t)
+        bad++, fail("pool create", GetLastError());
+    pool_calls = 0;
+    pool_due(&ft, filetime() - 1000 * MS);
+    SetThreadpoolTimer(t, &ft, 0, 0);
+    DWORD w = WaitForSingleObject(pool_event, LIMIT);
+    if (w != WAIT_OBJECT_0)
+        bad++, fail("pool past fired", w);
+    WaitForThreadpoolTimerCallbacks(t, FALSE);
+    if (pool_calls != 1)
+        bad++, fail("pool past calls", pool_calls);
+    if (pool_on_setter)
+        bad++, fail("pool callback on the setting thread", pool_on_setter);
+    CloseThreadpoolTimer(t);
+    // Overdue by 10.5 periods of 2 s: one callback now, the next one 1 s
+    // later; never one per missed period.
+    t = CreateThreadpoolTimer(pool_cb, 0, 0);
+    pool_calls = 0;
+    long long start = now_ms();
+    pool_due(&ft, filetime() - 21000 * MS);
+    SetThreadpoolTimer(t, &ft, 2000, 0);
+    if ((w = WaitForSingleObject(pool_event, LIMIT)) != WAIT_OBJECT_0)
+        bad++, fail("pool overdue fired", w);
+    Sleep(200);
+    long long took = now_ms() - start;
+    LONG calls = pool_calls;
+    // Expiries since the set: one at once, then one per period from 1 s
+    // (50 ms of slack between the two clocks).
+    LONG most = took < 950 ? 1 : 2 + (LONG)((took - 950) / 2000);
+    if (calls < 1 || calls > most)
+        bad++, fail("pool overdue calls", calls);
+    SetThreadpoolTimer(t, 0, 0, 0);
+    WaitForThreadpoolTimerCallbacks(t, TRUE);
+    CloseThreadpoolTimer(t);
+    // NULL stops a periodic timer: once the queued callbacks have run,
+    // none follows.
+    t = CreateThreadpoolTimer(pool_cb, 0, 0);
+    pool_calls = 0;
+    pool_due(&ft, -10 * MS);
+    SetThreadpoolTimer(t, &ft, 10, 0);
+    for (int i = 0; i < 3; i++)
+        if ((w = WaitForSingleObject(pool_event, LIMIT)) != WAIT_OBJECT_0)
+            bad++, fail("pool periodic callback", i);
+    SetThreadpoolTimer(t, 0, 0, 0);
+    WaitForThreadpoolTimerCallbacks(t, FALSE);
+    calls = pool_calls;
+    Sleep(300);
+    if (pool_calls != calls)
+        bad++, fail("pool callbacks after NULL", pool_calls - calls);
+    CloseThreadpoolTimer(t);
+    // Set again before the due time: the first due time never runs.
+    t = CreateThreadpoolTimer(pool_cb, 0, 0);
+    pool_calls = 0;
+    pool_due(&ft, -100 * MS);
+    SetThreadpoolTimer(t, &ft, 0, 0);
+    pool_due(&ft, -60000 * MS);
+    SetThreadpoolTimer(t, &ft, 0, 0);
+    Sleep(400);
+    if (pool_calls != 0)
+        bad++, fail("pool stale due time", pool_calls);
+    SetThreadpoolTimer(t, 0, 0, 0);
+    WaitForThreadpoolTimerCallbacks(t, TRUE);
+    CloseThreadpoolTimer(t);
+    CloseHandle(pool_event);
+    report("pool", bad);
+}
+
 void entry(void) {
     relative();
     absolute();
@@ -445,6 +549,7 @@ void entry(void) {
     generation();
     race();
     many();
+    pool();
     names();
     errors();
     out(failures ? "m9 timer: fail\n" : "m9 timer: pass\n");
