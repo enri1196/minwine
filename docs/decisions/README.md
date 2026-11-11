@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-262 entries: 251 active, 11 superseded.
+263 entries: 252 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -287,5 +287,6 @@ is in `claude.md`, section "Decisions".
 | D260 | M9 Task 11: asynchronous file objects and the Win32 overlapped wrappers | active | M9 | — | — | [D260-m9-task-11-asynchronous-file-objects-and-the-win32-overlapped-wrappers.md](D260-m9-task-11-asynchronous-file-objects-and-the-win32-overlapped-wrappers.md) |
 | D261 | M9 Task 11: NtCancelIoFile and CancelIo cancel the calling thread's requests on a file | active | M9 | — | — | [D261-m9-task-11-ntcanceliofile-and-cancelio-cancel-the-calling-thread-s-requests-on-a-file.md](D261-m9-task-11-ntcanceliofile-and-cancelio-cancel-the-calling-thread-s-requests-on-a-file.md) |
 | D262 | M9 Task 11: a diagnostic hold on reactor requests, host-environment and stderr case keys, and the native overlapped fixture | active | M9 | — | — | [D262-m9-task-11-a-diagnostic-hold-on-reactor-requests-host-environment-and-stderr-case-keys-and-the-native-overlapped-fixture.md](D262-m9-task-11-a-diagnostic-hold-on-reactor-requests-host-environment-and-stderr-case-keys-and-the-native-overlapped-fixture.md) |
+| D263 | M9 Task 11: a published IO_STATUS_BLOCK is written Information first, then Status | active | M9 | — | — | [D263-m9-task-11-a-published-io-status-block-is-written-information-first-then-status.md](D263-m9-task-11-a-published-io-status-block-is-written-information-first-then-status.md) |
 
 <!-- index:end -->
