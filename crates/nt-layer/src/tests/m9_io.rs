@@ -113,7 +113,12 @@ fn the_iosb_is_visible_before_the_event_is_set() {
     let Unblocked::Io(done) = op.run() else { panic!() };
     let mut watch = Watch { engine: t.b.engine().clone(), event: t.event_object(e), seen: Vec::new() };
     assert_eq!(t.b.complete_io(&CTX, done, &mut watch), Some(NtStatus::SUCCESS));
-    assert_eq!(watch.seen, vec![(BUF, false), (IOSB, false)], "data, then IOSB, both before the event");
+    // The IOSB's Information, then its Status (D263).
+    assert_eq!(
+        watch.seen,
+        vec![(BUF, false), (IOSB + 8, false), (IOSB, false)],
+        "data, then IOSB, both before the event"
+    );
     assert!(t.signaled(e));
 }
 

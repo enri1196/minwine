@@ -103,8 +103,14 @@ fn write(data: &[u8]) -> Operation {
     Operation::Write { offset: Some(0), data: data.to_vec() }
 }
 
-fn iosb_bytes(status: NtStatus, information: u64) -> Vec<u8> {
-    iosb(status, information)
+/// An `IO_STATUS_BLOCK` is published as two copies, `Information` then
+/// `Status` (D263).
+fn info_bytes(information: u64) -> Vec<u8> {
+    information.to_le_bytes().to_vec()
+}
+
+fn status_bytes(status: NtStatus) -> Vec<u8> {
+    (status.to_raw() as u64).to_le_bytes().to_vec()
 }
 
 impl T {
@@ -203,7 +209,8 @@ fn a_read_walks_every_state_in_order_and_publishes_data_iosb_event_then_apc() {
         t.steps(),
         vec![
             Step::Copy(BUF, b"abcdefgh".to_vec()),
-            Step::Copy(IOSB, iosb_bytes(NtStatus::SUCCESS, 8)),
+            Step::Copy(IOSB + 8, info_bytes(8)),
+            Step::Copy(IOSB, status_bytes(NtStatus::SUCCESS)),
             Step::Set,
             Step::Apc(CTX.tid, UserApc { routine: 0x7000, context: 0x55, argument1: IOSB, argument2: 0 }),
         ],
@@ -238,9 +245,13 @@ fn each_transition_is_refused_from_any_other_state_and_publication_happens_once(
     assert_eq!(t.reqs.retire(id).map(|_| ()), wrong(State::Terminal));
     t.clear();
     t.publish(id);
-    assert_eq!(t.steps(), vec![Step::Copy(IOSB, iosb_bytes(NtStatus::SUCCESS, 2))], "a write copies only its IOSB");
+    assert_eq!(
+        t.steps(),
+        vec![Step::Copy(IOSB + 8, info_bytes(2)), Step::Copy(IOSB, status_bytes(NtStatus::SUCCESS))],
+        "a write copies only its IOSB"
+    );
     assert_eq!(t.reqs.publish(id, false, &mut t.mem, &mut t.notes).map(|_| ()), wrong(State::Published));
-    assert_eq!(t.steps().len(), 1, "exactly one terminal publication");
+    assert_eq!(t.steps().len(), 2, "exactly one terminal publication");
     assert_eq!(t.reqs.retire(id), Ok(true));
     assert_eq!(t.reqs.retire(id), Err(IoError::Stale));
 }
@@ -301,7 +312,14 @@ fn short_reads_copy_what_was_read_and_end_of_file_publishes_no_notification() {
     t.reqs.complete(read_done(job, b"abc")).unwrap();
     t.clear();
     let r = t.publish(id);
-    assert_eq!(t.steps()[..2], [Step::Copy(BUF, b"abc".to_vec()), Step::Copy(IOSB, iosb_bytes(NtStatus::SUCCESS, 3))]);
+    assert_eq!(
+        t.steps()[..3],
+        [
+            Step::Copy(BUF, b"abc".to_vec()),
+            Step::Copy(IOSB + 8, info_bytes(3)),
+            Step::Copy(IOSB, status_bytes(NtStatus::SUCCESS))
+        ]
+    );
     assert!(r.event && t.signaled(&event));
     t.reqs.retire(id).unwrap();
 
@@ -313,7 +331,10 @@ fn short_reads_copy_what_was_read_and_end_of_file_publishes_no_notification() {
     t.reqs.complete(read_done(job, b"")).unwrap();
     t.clear();
     let r = t.publish(id);
-    assert_eq!(t.steps(), vec![Step::Copy(IOSB, iosb_bytes(NtStatus::END_OF_FILE, 0))]);
+    assert_eq!(
+        t.steps(),
+        vec![Step::Copy(IOSB + 8, info_bytes(0)), Step::Copy(IOSB, status_bytes(NtStatus::END_OF_FILE))]
+    );
     assert_eq!((r.status, r.event, r.apc), (NtStatus::END_OF_FILE, false, None));
     assert!(!t.signaled(&event), "left reset");
 }
@@ -349,7 +370,8 @@ fn a_pended_request_always_publishes_once_with_its_iosb() {
     assert_eq!(
         t.steps(),
         vec![
-            Step::Copy(IOSB, iosb_bytes(NtStatus::END_OF_FILE, 0)),
+            Step::Copy(IOSB + 8, info_bytes(0)),
+            Step::Copy(IOSB, status_bytes(NtStatus::END_OF_FILE)),
             Step::Set,
             Step::Apc(CTX.tid, UserApc { routine: 0x7000, context: 9, argument1: IOSB, argument2: 0 }),
         ]
@@ -399,7 +421,14 @@ fn copy_out_faults_are_recorded_and_stop_the_later_guest_copies() {
     t.reqs.complete(read_done(job, b"data")).unwrap();
     t.clear();
     let r = t.publish(id);
-    assert_eq!(t.steps(), vec![Step::Copy(IOSB, iosb_bytes(NtStatus::ACCESS_VIOLATION, 0)), Step::Set]);
+    assert_eq!(
+        t.steps(),
+        vec![
+            Step::Copy(IOSB + 8, info_bytes(0)),
+            Step::Copy(IOSB, status_bytes(NtStatus::ACCESS_VIOLATION)),
+            Step::Set
+        ]
+    );
     assert_eq!(r.copy, CopyOutcome::Faulted { addr: BUF });
 }
 
@@ -441,7 +470,12 @@ fn a_port_packet_follows_the_event_and_never_accompanies_an_apc() {
     let r = t.publish(id);
     assert_eq!(
         t.steps(),
-        vec![Step::Copy(IOSB, iosb_bytes(NtStatus::SUCCESS, 2)), Step::Set, Step::Port(NtStatus::SUCCESS, 2)]
+        vec![
+            Step::Copy(IOSB + 8, info_bytes(2)),
+            Step::Copy(IOSB, status_bytes(NtStatus::SUCCESS)),
+            Step::Set,
+            Step::Port(NtStatus::SUCCESS, 2)
+        ]
     );
     assert_eq!((r.apc, r.port), (None, Some(Ok(()))));
 }
@@ -896,8 +930,10 @@ fn a_pended_request_publishes_only_to_what_it_captured_after_the_submitting_fram
         writes,
         vec![
             (READ_BUF, b"pended".to_vec()),
-            (READ_IOSB, iosb_bytes(NtStatus::SUCCESS, 6)),
-            (WRITE_IOSB, iosb_bytes(NtStatus::CANCELLED, 0)),
+            (READ_IOSB + 8, info_bytes(6)),
+            (READ_IOSB, status_bytes(NtStatus::SUCCESS)),
+            (WRITE_IOSB + 8, info_bytes(0)),
+            (WRITE_IOSB, status_bytes(NtStatus::CANCELLED)),
         ],
         "only the captured addresses, data before IOSB"
     );

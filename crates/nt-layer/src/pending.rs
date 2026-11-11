@@ -693,9 +693,9 @@ impl Requests {
                 report.copy = CopyOutcome::Faulted { addr: r.buffer };
                 report.status = NtStatus::ACCESS_VIOLATION;
                 if r.pended {
-                    let _ = out.write(r.io_status, &iosb(NtStatus::ACCESS_VIOLATION, 0));
+                    let _ = write_iosb_ordered(out, r.io_status, NtStatus::ACCESS_VIOLATION, 0);
                 }
-            } else if out.write(r.io_status, &iosb(status, information)).is_err() {
+            } else if write_iosb_ordered(out, r.io_status, status, information).is_err() {
                 report.copy = CopyOutcome::Faulted { addr: r.io_status };
                 report.status = NtStatus::ACCESS_VIOLATION;
             }
@@ -750,9 +750,13 @@ fn file_signal(file: &Object) -> Option<&SyncObject> {
     }
 }
 
-/// An `IO_STATUS_BLOCK`'s bytes.
-fn iosb(status: NtStatus, information: u64) -> Vec<u8> {
-    nt_abi::Output::io_status(guest_mem::GuestPtr::new(0), status, information).data
+/// Write an `IO_STATUS_BLOCK` as two copies, `Information` then `Status`
+/// (D263), so a thread that polls the status never reads a stale count.
+fn write_iosb_ordered(out: &mut dyn CopyOut, at: u64, status: NtStatus, information: u64) -> Result<(), CopyFault> {
+    let b = nt_abi::Output::io_status(guest_mem::GuestPtr::new(0), status, information).data;
+    let info = nt_types::layout::io_status_block::INFORMATION;
+    out.write(at + info as u64, &b[info..])?;
+    out.write(at, &b[..info])
 }
 
 #[cfg(test)]
