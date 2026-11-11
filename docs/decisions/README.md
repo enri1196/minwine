@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-253 entries: 242 active, 11 superseded.
+254 entries: 243 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -277,6 +277,7 @@ is in `claude.md`, section "Decisions".
 | D250 | M9 Task 07: NtQueueApcThread refuses routines outside every loaded image (kept) | active | M9 | — | — | [D250-m9-task-07-ntqueueapcthread-refuses-routines-outside-every-loaded-image-kept.md](D250-m9-task-07-ntqueueapcthread-refuses-routines-outside-every-loaded-image-kept.md) |
 | D251 | M9 Task 07: queued APCs run while an unhandled APC exception unwinds, before the waiting frame's handler (amends D249) | active | M9 | D252 | — | [D251-m9-task-07-queued-apcs-run-while-an-unhandled-apc-exception-unwinds-before-the-waiting-frames-handler-amends-d249.md](D251-m9-task-07-queued-apcs-run-while-an-unhandled-apc-exception-unwinds-before-the-waiting-frames-handler-amends-d249.md) |
 | D252 | M9 Task 07: queued APCs run before an unhandled exception ends the process, while their dispatch frame is on the stack (amends D251) | active | M9 | — | — | [D252-m9-task-07-queued-apcs-run-before-an-unhandled-exception-ends-the-process-amends-d251.md](D252-m9-task-07-queued-apcs-run-before-an-unhandled-exception-ends-the-process-amends-d251.md) |
-| D253 | M9 Task 08: waitable timers are engine events, driven by one runtime scheduler on timerfd | active | M9 | — | — | [D253-m9-task-08-waitable-timers-as-engine-events-driven-by-one-runtime-scheduler.md](D253-m9-task-08-waitable-timers-as-engine-events-driven-by-one-runtime-scheduler.md) |
+| D253 | M9 Task 08: waitable timers are engine events, driven by one runtime scheduler on timerfd | active | M9 | D254 | — | [D253-m9-task-08-waitable-timers-as-engine-events-driven-by-one-runtime-scheduler.md](D253-m9-task-08-waitable-timers-as-engine-events-driven-by-one-runtime-scheduler.md) |
+| D254 | M9 Task 08: threadpool timers keep their one guest thread; host timer sinks share the scheduler (amends D253) | active | M9 | — | — | [D254-m9-task-08-threadpool-timers-keep-one-guest-thread-host-timer-sinks-on-the-scheduler-amends-d253.md](D254-m9-task-08-threadpool-timers-keep-one-guest-thread-host-timer-sinks-on-the-scheduler-amends-d253.md) |
 
 <!-- index:end -->
