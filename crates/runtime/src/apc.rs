@@ -72,7 +72,7 @@ impl<H: Host> Runtime<H> {
     /// stays mapped from now on: pinned for the process's lifetime, as a
     /// callback registration pins it (D232). Code outside every image needs
     /// an owned-code lease no task provides yet: `STATUS_NOT_SUPPORTED`.
-    fn pin_routine(&self, routine: u64) -> Result<(), NtStatus> {
+    pub(crate) fn pin_routine(&self, routine: u64) -> Result<(), NtStatus> {
         match lock(&self.modules).loaded().iter().find(|m| holds(m, routine)) {
             None => return Err(NtStatus::NOT_SUPPORTED),
             Some(m) if m.pinned => return Ok(()),

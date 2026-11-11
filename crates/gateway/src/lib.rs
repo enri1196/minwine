@@ -311,5 +311,6 @@ mod tests {
     }
     mod apc;
     mod io;
+    mod timers;
     mod waits;
 }

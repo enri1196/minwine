@@ -52,6 +52,7 @@ mod platform;
 pub mod process;
 mod spawn;
 pub mod threads;
+mod timers;
 pub mod vm;
 
 #[cfg(test)]

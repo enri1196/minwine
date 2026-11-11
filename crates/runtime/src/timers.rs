@@ -1,0 +1,247 @@
+//! The timer scheduler (M9 Task 08, D253) and `NtSetTimer`/`NtCancelTimer`.
+//!
+//! One host thread per process, started at the first `NtSetTimer`, fires
+//! every waitable timer. It owns a monotonic timerfd, a realtime timerfd
+//! (absolute, so a clock step moves a realtime deadline) and an eventfd
+//! ([`sys::timer::TimerSet`]). Each pass, under the NT-layer lock, it fires
+//! what is due at the current readings ([`NtLayer::fire_due`]) and reads the
+//! earliest deadline per clock ([`NtLayer::timer_deadlines`]); then, without
+//! the lock, it arms each timerfd to its deadline (or disarms it) and blocks
+//! in `poll` with no timeout until one expires or a set or cancel wakes it.
+//! Idle, it sleeps in `poll`: no tick, no spin.
+//!
+//! The thread holds the gateway weakly and ends when the gateway is gone or
+//! the [`Scheduler`] is dropped (which wakes and joins it); its descriptors
+//! close with it. Nothing here is per timer: any number of timers share the
+//! two timerfds, and other timer users (window timers, winmm, the
+//! threadpool) can be driven by the same deadlines later.
+//!
+//! [`NtLayer::fire_due`]: nt_layer::NtLayer::fire_due
+//! [`NtLayer::timer_deadlines`]: nt_layer::NtLayer::timer_deadlines
+
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, Weak};
+use std::thread::JoinHandle;
+
+use gateway::{Completion, InProcessGateway};
+use guest_mem::{GuestMemoryExt, GuestPtr};
+use nt_abi::{NtReply, Output};
+use nt_layer::timers::SetTimer;
+use nt_types::sync::UNIX_EPOCH_AS_NT;
+use nt_types::{Handle, NtStatus};
+use sys::gate::GateResult;
+use sys::timer::{Clock, TimerSet};
+
+use crate::Runtime;
+use crate::dispatch::{completion, lock, reply, status};
+use crate::vm::Host;
+
+/// The monotonic clock in the NT layer's 100 ns units.
+pub(crate) fn monotonic_now() -> u64 {
+    sys::timer::monotonic_ns() / 100
+}
+
+/// The realtime clock as an NT system time (100 ns since 1601).
+pub(crate) fn realtime_now() -> u64 {
+    (UNIX_EPOCH_AS_NT as u64).saturating_add(sys::timer::realtime_ns() / 100)
+}
+
+/// An NT system time as nanoseconds since 1970 (0 for an earlier time).
+fn realtime_ns(t: u64) -> u64 {
+    t.saturating_sub(UNIX_EPOCH_AS_NT as u64).saturating_mul(100)
+}
+
+/// The shared state of the scheduler thread and its handle.
+#[derive(Debug)]
+struct Shared {
+    set: TimerSet,
+    stop: AtomicBool,
+    /// Why the thread ended, if it failed.
+    failed: Mutex<Option<String>>,
+    /// Passes of the thread's loop (tests: an idle scheduler makes none).
+    passes: AtomicU64,
+}
+
+/// The process's timer scheduler: its thread, woken by sets and cancels.
+#[derive(Debug)]
+pub(crate) struct Scheduler {
+    shared: Arc<Shared>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Scheduler {
+    /// Start the thread for the timers of `gateway`'s NT layer.
+    pub(crate) fn start(gateway: Weak<InProcessGateway>) -> std::io::Result<Scheduler> {
+        let shared = Arc::new(Shared {
+            set: TimerSet::new()?,
+            stop: AtomicBool::new(false),
+            failed: Mutex::new(None),
+            passes: AtomicU64::new(0),
+        });
+        let s = shared.clone();
+        let thread = std::thread::Builder::new().name("minwine-timers".into()).spawn(move || {
+            if let Err(e) = run(&gateway, &s) {
+                *lock(&s.failed) = Some(e.to_string());
+            }
+        })?;
+        Ok(Scheduler { shared, thread: Some(thread) })
+    }
+
+    /// Re-read the deadlines: a timer was set or cancelled. `Err` with the
+    /// reason if the thread has failed.
+    pub(crate) fn wake(&self) -> Result<(), String> {
+        if let Some(e) = lock(&self.shared.failed).clone() {
+            return Err(e);
+        }
+        self.shared.set.wake().map_err(|e| e.to_string())
+    }
+
+    /// Has the thread ended?
+    #[cfg(test)]
+    fn finished(&self) -> bool {
+        self.thread.as_ref().is_none_or(JoinHandle::is_finished)
+    }
+
+    /// The thread's loop passes so far.
+    #[cfg(test)]
+    fn passes(&self) -> u64 {
+        self.shared.passes.load(Ordering::Relaxed)
+    }
+
+    /// The shared state, weakly: gone once the thread and the handle are,
+    /// which closes the descriptors.
+    #[cfg(test)]
+    fn descriptors(&self) -> Weak<Shared> {
+        Arc::downgrade(&self.shared)
+    }
+}
+
+impl Drop for Scheduler {
+    fn drop(&mut self) {
+        self.shared.stop.store(true, Ordering::Release);
+        let _ = self.shared.set.wake();
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+/// The scheduler thread: fire, arm, wait, until stopped or orphaned.
+fn run(gateway: &Weak<InProcessGateway>, shared: &Shared) -> std::io::Result<()> {
+    while !shared.stop.load(Ordering::Acquire) {
+        shared.passes.fetch_add(1, Ordering::Relaxed);
+        let Some(gw) = gateway.upgrade() else { return Ok(()) };
+        let (mono, real) = (monotonic_now(), realtime_now());
+        let (next_mono, next_real) = gw.with_nt_layer(|nt| {
+            nt.fire_due(mono, real);
+            nt.timer_deadlines()
+        });
+        // The process's last reference may not be held across the wait.
+        drop(gw);
+        shared.set.arm(Clock::Monotonic, next_mono.map(|t| t.saturating_mul(100)))?;
+        shared.set.arm(Clock::Realtime, next_real.map(realtime_ns))?;
+        shared.set.wait()?;
+    }
+    Ok(())
+}
+
+impl<H: Host> Runtime<H> {
+    /// The scheduler, started on first use.
+    fn timer_scheduler(&self, gateway: &Arc<InProcessGateway>) -> Result<&Scheduler, NtStatus> {
+        if let Some(s) = self.timers.get() {
+            return Ok(s);
+        }
+        let s = Scheduler::start(Arc::downgrade(gateway)).map_err(|e| {
+            self.log(&format!("the timer scheduler did not start: {e}"));
+            NtStatus::INSUFFICIENT_RESOURCES
+        })?;
+        // Another thread may have started one meanwhile: this one stops.
+        let _ = self.timers.set(s);
+        self.timers.get().ok_or(NtStatus::INTERNAL_ERROR)
+    }
+
+    /// Probe a `PBOOLEAN` output for writing, as Windows does before the call
+    /// changes anything: its byte is written back unchanged.
+    fn probe_state(&self, p: Option<GuestPtr<u8>>) -> Result<(), NtStatus> {
+        let Some(p) = p else { return Ok(()) };
+        let v = self.mem.read_vec(p.addr(), 1)?;
+        self.mem.write(p.addr(), &v).map_err(NtStatus::from)
+    }
+
+    /// The reply of a timer call: `state` written to the `BOOLEAN` output.
+    fn state_reply(&self, s: NtStatus, out: Option<GuestPtr<u8>>, state: bool) -> GateResult {
+        let outputs = out.map(|p| Output::new(p.addr(), vec![state as u8])).into_iter().collect();
+        reply(NtReply::Out { status: s, outputs }, &*self.mem)
+    }
+
+    /// `NtSetTimer(TimerHandle, DueTime, TimerApcRoutine, TimerContext,
+    /// ResumeTimer, Period, PreviousState)` (D253). The APC routine follows
+    /// `NtQueueApcThread`'s rule: it must lie in a loaded image, which is
+    /// pinned (D250).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn set_timer(
+        &self,
+        timer: Handle,
+        due: i64,
+        routine: u64,
+        context: u64,
+        resume: bool,
+        period: u32,
+        previous: Option<GuestPtr<u8>>,
+    ) -> GateResult {
+        let Some(gateway) = &self.in_process else { return status(NtStatus::NOT_SUPPORTED) };
+        if routine != 0
+            && let Err(s) = self.pin_routine(routine)
+        {
+            return status(s);
+        }
+        if let Err(s) = self.probe_state(previous) {
+            return status(s);
+        }
+        let scheduler = match self.timer_scheduler(gateway) {
+            Ok(s) => s,
+            Err(s) => return status(s),
+        };
+        let (_, ctx) = self.gateway();
+        let req = SetTimer { due, routine, context, resume, period };
+        let now = monotonic_now();
+        let r = gateway.with_nt_layer(|nt| nt.serves(ctx.tid).then(|| nt.set_timer(&ctx, timer, req, now)));
+        match r {
+            None => completion(Completion::Park),
+            Some(Err(s)) => status(s),
+            Some(Ok((was_signalled, s))) => {
+                if let Err(e) = scheduler.wake() {
+                    // The timer is set but nothing will fire it: visibly.
+                    self.log(&format!("the timer scheduler has stopped: {e}"));
+                    return status(NtStatus::INSUFFICIENT_RESOURCES);
+                }
+                self.state_reply(s, previous, was_signalled)
+            }
+        }
+    }
+
+    /// `NtCancelTimer(TimerHandle, CurrentState)` (D253).
+    pub(crate) fn cancel_timer(&self, timer: Handle, current: Option<GuestPtr<u8>>) -> GateResult {
+        let Some(gateway) = &self.in_process else { return status(NtStatus::NOT_SUPPORTED) };
+        if let Err(s) = self.probe_state(current) {
+            return status(s);
+        }
+        let (_, ctx) = self.gateway();
+        let r = gateway.with_nt_layer(|nt| nt.serves(ctx.tid).then(|| nt.cancel_timer(timer)));
+        match r {
+            None => completion(Completion::Park),
+            Some(Err(s)) => status(s),
+            Some(Ok(signalled)) => {
+                // With no scheduler yet, no timer was ever set: nothing to
+                // re-arm. A stale deadline is skipped anyway.
+                if let Some(s) = self.timers.get() {
+                    let _ = s.wake();
+                }
+                self.state_reply(NtStatus::SUCCESS, current, signalled)
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

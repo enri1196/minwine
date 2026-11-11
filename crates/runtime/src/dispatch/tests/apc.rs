@@ -857,3 +857,5 @@ fn user_apc_frames_count_the_dispatch_frames_on_the_stack() {
     assert_eq!(frame(2), NtStatus::NO_MORE_ENTRIES);
     assert_eq!(frame(3), NtStatus::INVALID_PARAMETER);
 }
+
+mod timers;

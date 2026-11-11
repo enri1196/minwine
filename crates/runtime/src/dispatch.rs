@@ -120,6 +120,9 @@ pub struct Runtime<H: Host> {
     clock: Mutex<Option<Clock>>,
     pub(crate) platform: OnceLock<platform::service::Client>,
     pub(crate) windows: Arc<Mutex<nt_layer::windows::Desktop>>,
+    /// The waitable-timer scheduler, started at the first `NtSetTimer`
+    /// (D253).
+    pub(crate) timers: OnceLock<crate::timers::Scheduler>,
 }
 
 impl<H: Host> std::fmt::Debug for Runtime<H> {
@@ -205,6 +208,7 @@ impl<H: Host> Runtime<H> {
             clock: Mutex::new(None),
             platform: OnceLock::new(),
             windows: Arc::new(Mutex::new(nt_layer::windows::Desktop::default())),
+            timers: OnceLock::new(),
         }
     }
 
@@ -639,6 +643,10 @@ impl<H: Host> Runtime<H> {
             LocalRequest::TestAlert => self.test_alert(),
             LocalRequest::NextUserApc { apc } => self.next_user_apc(apc),
             LocalRequest::UserApcFrame { action } => self.user_apc_frame(action),
+            LocalRequest::SetTimer { timer, due, routine, context, resume, period, previous } => {
+                self.set_timer(timer, due, routine, context, resume, period, previous)
+            }
+            LocalRequest::CancelTimer { timer, current } => self.cancel_timer(timer, current),
             LocalRequest::Delay { alertable: _, interval } => {
                 if interval == 0 {
                     std::thread::yield_now();
