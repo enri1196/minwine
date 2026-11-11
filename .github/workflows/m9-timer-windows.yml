@@ -1,0 +1,116 @@
+name: m9-timer-windows
+
+# M9 Task 08 native-Windows observation of the self-checking m9_timer.exe fixture
+# (D253, D254). Manual only: evidence collection, never run on push or pull request.
+#
+# Job `build` (Linux, pinned llvm-mingw) builds tests/guest-progs/m9_timer.c the
+# same way `cargo xtask guest-progs` does, then retains the binary with its SHA256
+# and the commit it was built from. Job `run` (windows-2025) checks that hash,
+# runs docs/m9-evidence/task08-windows/run.ps1 and retains its outputs.
+#
+# The job makes no verdict. The fixture prints its own "m9 timer: pass" or "fail"
+# line and exits with its failure count; the evidence is read and committed under
+# docs/m9-evidence/task08-windows/ and replayed by
+# `cargo xtask m9-check --profile native-windows m9_timer`.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # Pinned toolchain for guest DLLs and test programs (same pin as ci.yml, D15).
+  LLVM_MINGW_VERSION: "20261006"
+
+jobs:
+  build:
+    name: build m9_timer.exe with the pinned llvm-mingw
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the pinned Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+
+      - name: Install llvm-mingw
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$LLVM_MINGW_VERSION" -R mstorsjo/llvm-mingw \
+            -p "llvm-mingw-${LLVM_MINGW_VERSION}-ucrt-ubuntu-*-x86_64.tar.xz" -D "$RUNNER_TEMP"
+          tar -xJf "$RUNNER_TEMP"/llvm-mingw-*.tar.xz -C "$RUNNER_TEMP"
+          echo "$(ls -d "$RUNNER_TEMP"/llvm-mingw-*-x86_64)/bin" >> "$GITHUB_PATH"
+
+      - run: x86_64-w64-mingw32-clang --version
+
+      - name: Build the guest DLLs and test programs
+        run: |
+          cargo xtask guest-dlls --release
+          cargo xtask guest-progs
+
+      - name: Record the binary, its hash and the commit it was built from
+        run: |
+          mkdir -p build-output
+          cp target/guest-progs/m9_timer.exe build-output/
+          (cd build-output && sha256sum m9_timer.exe > SHA256SUMS)
+          echo "$GITHUB_SHA" > build-output/source-revision.txt
+          x86_64-w64-mingw32-objdump -p build-output/m9_timer.exe > build-output/imports.txt
+          cat build-output/SHA256SUMS build-output/source-revision.txt
+          grep "DLL Name" build-output/imports.txt
+
+      - name: Retain the built binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: m9-timer-exe-${{ github.run_id }}
+          path: build-output/
+          if-no-files-found: error
+
+  run:
+    name: run m9_timer.exe on Windows Server 2025
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download the built binary
+        uses: actions/download-artifact@v4
+        with:
+          name: m9-timer-exe-${{ github.run_id }}
+          path: binary
+
+      - name: Check the binary is the one that was built
+        shell: pwsh
+        run: |
+          $expected = ((Get-Content binary/SHA256SUMS -TotalCount 1) -split '\s+')[0].ToLower()
+          $actual = (Get-FileHash -Algorithm SHA256 binary/m9_timer.exe).Hash.ToLower()
+          "expected $expected"
+          "actual   $actual"
+          if ($actual -ne $expected) { throw 'm9_timer.exe hash differs from the build job' }
+
+      - name: Run m9_timer.exe and record the outputs
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          & docs/m9-evidence/task08-windows/run.ps1 -Exe binary/m9_timer.exe -Out evidence
+          Get-Content evidence/m9_timer-stdout.txt
+          Get-Content evidence/m9_timer-exit.txt
+
+      - name: Hash the outputs
+        if: always()
+        shell: pwsh
+        run: |
+          Get-ChildItem -Path evidence -File | Where-Object { $_.Name -ne 'SHA256SUMS' } | ForEach-Object {
+            "$((Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower())  $($_.Name)"
+          } | Out-File -Encoding ascii evidence/SHA256SUMS
+          Get-Content evidence/SHA256SUMS
+
+      - name: Retain the evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m9-timer-windows-${{ github.run_id }}
+          path: evidence/
+          if-no-files-found: warn
