@@ -22,6 +22,18 @@ pub fn create(clock: TimerfdClockId) -> io::Result<OwnedFd> {
     rustix::time::timerfd_create(clock, TimerfdFlags::CLOEXEC).map_err(io::Error::from)
 }
 
+/// A close-on-exec timerfd on the monotonic clock.
+pub fn create_monotonic() -> io::Result<OwnedFd> {
+    create(TimerfdClockId::Monotonic)
+}
+
+/// Arm `fd` (a timerfd) to expire once, `after` from now.
+pub fn arm_once(fd: &OwnedFd, after: std::time::Duration) -> io::Result<()> {
+    let value = Timespec { tv_sec: after.as_secs() as i64, tv_nsec: i64::from(after.subsec_nanos()) };
+    let spec = Itimerspec { it_interval: Timespec { tv_sec: 0, tv_nsec: 0 }, it_value: value };
+    rustix::time::timerfd_settime(fd, TimerfdTimerFlags::empty(), &spec).map(drop).map_err(io::Error::from)
+}
+
 /// Create and close a timerfd on each clock the waitable-timer backend uses.
 pub fn probe_clocks() -> io::Result<()> {
     for clock in [TimerfdClockId::Monotonic, TimerfdClockId::Realtime] {

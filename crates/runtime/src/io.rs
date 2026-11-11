@@ -1,0 +1,859 @@
+//! The io_uring reactor (M9 Task 10, D257): one ring and one thread per
+//! process, the second executor of pending read and write requests (D255).
+//!
+//! - **Ownership.** The ring ([`sys::uring::Ring`]) holds a request's staging
+//!   buffer and its file object from the push of its first operation to the
+//!   completion of its last; the reactor hands the staging back to the
+//!   registry only with the request's one terminal completion
+//!   ([`gateway::InProcessGateway::complete_request`]), which publishes it
+//!   under the NT-layer lock in D255's order.
+//! - **Threads and locks.** The NT layer calls [`Executor`] under its lock:
+//!   `submit` and `cancel` only push to the bounded command queue and write
+//!   the eventfd. The reactor thread takes the queue lock only to swap the
+//!   queue out, and the NT-layer lock only to publish, never both.
+//! - **Identity.** `user_data` is the kind in bits 63..56 and the request's
+//!   id (slot in 55..32, generation in 31..0); a cancel operation has its own
+//!   kind, so its completion never ends the request.
+//! - **Failure and stop.** A ring error or a stop cancels what is in flight,
+//!   waits at most [`WIND_DOWN`], completes every request still held with a
+//!   failure (so no guest waiter is left waiting), answers every cancel
+//!   ticket and every poll, and leaks the buffers the kernel may still use.
+//!
+//! The ring starts at the first asynchronous request; `MINWINE_IO_URING=off`
+//! disables it (D257: such requests then fail with `STATUS_NOT_SUPPORTED`,
+//! and the reason is logged once).
+
+use std::collections::{HashMap, VecDeque};
+use std::os::fd::OwnedFd;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use gateway::InProcessGateway;
+use nt_layer::pending::{AsyncJob, CancelTicket, Completion, Executor, Operation, RequestId};
+use nt_types::NtStatus;
+use sys::uring::{Cqe, Holder, Op, PushError, Ring, codes};
+
+use crate::dispatch::lock;
+
+/// Submission entries of the process's ring (D257).
+pub(crate) const RING_ENTRIES: u32 = 256;
+/// Most readiness polls registered at once.
+pub(crate) const MAX_POLLS: usize = 1024;
+/// The command queue's bound: a job and a cancel per request (the
+/// registry's 4096), and the polls.
+pub(crate) const QUEUE_CAPACITY: usize = 2 * 4096 + MAX_POLLS;
+/// How long a stop or a failure waits for cancelled operations.
+pub(crate) const WIND_DOWN: Duration = Duration::from_secs(1);
+/// Retries of `EINTR` or of a write that wrote nothing.
+const MAX_RETRIES: u8 = 8;
+/// The environment switch that disables the ring (D257).
+pub const DISABLE_VAR: &str = "MINWINE_IO_URING";
+
+const KIND_DATA: u64 = 1;
+const KIND_CANCEL: u64 = 2;
+const KIND_POLL: u64 = 3;
+const KIND_WAKE: u64 = 4;
+const KIND_POLL_REMOVE: u64 = 5;
+/// A readiness wait before an `EAGAIN` operation is resubmitted.
+const KIND_RETRY: u64 = 6;
+
+const ID_BITS: u64 = (1 << 56) - 1;
+
+/// `user_data` of an operation of `kind` for request (or poll) `raw`.
+fn user_data(kind: u64, raw: u64) -> u64 {
+    debug_assert!(raw >> 56 == 0, "a registry slot below 2^24");
+    (kind << 56) | (raw & ID_BITS)
+}
+
+/// The kind and the id of a `user_data`.
+fn split(ud: u64) -> (u64, u64) {
+    (ud >> 56, ud & ID_BITS)
+}
+
+/// An `errno` from a ring result as the NTSTATUS a read or write reports
+/// (as `files::io_status` maps the blocking executor's errors, D257).
+pub(crate) fn errno_status(errno: i32) -> NtStatus {
+    match errno {
+        codes::EPIPE => NtStatus::PIPE_BROKEN,
+        codes::ENOSPC | codes::EDQUOT | codes::EFBIG => NtStatus::DISK_FULL,
+        codes::EACCES | codes::EPERM => NtStatus::ACCESS_DENIED,
+        codes::EISDIR => NtStatus::INVALID_DEVICE_REQUEST,
+        codes::EBADF => NtStatus::INVALID_HANDLE,
+        codes::EIO => NtStatus::IO_DEVICE_ERROR,
+        codes::ECANCELED => NtStatus::CANCELLED,
+        _ => NtStatus::UNSUCCESSFUL,
+    }
+}
+
+/// Where completions go: the gateway in production, a recorder in tests.
+pub(crate) trait Sink: Send + Sync {
+    fn complete(&self, c: Completion);
+    fn cancel_done(&self, ticket: CancelTicket, found: bool);
+}
+
+impl Sink for Weak<InProcessGateway> {
+    fn complete(&self, c: Completion) {
+        // A gateway that is gone ended the process: the staging just drops.
+        if let Some(gw) = self.upgrade() {
+            let _ = gw.complete_request(c);
+        }
+    }
+    fn cancel_done(&self, ticket: CancelTicket, found: bool) {
+        if let Some(gw) = self.upgrade() {
+            let _ = gw.cancel_completed(ticket, found);
+        }
+    }
+}
+
+/// What a readiness poll reports: `revents`, or `-errno` (`-ECANCELED`
+/// after [`Reactor::remove_poll`] or a stop).
+pub type PollSink = Box<dyn FnOnce(i32) + Send>;
+
+/// A registered poll's key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct PollKey(u64);
+
+enum Command {
+    Submit(AsyncJob),
+    Cancel(CancelTicket),
+    Poll { key: PollKey, fd: Holder, events: u32, sink: PollSink },
+    RemovePoll(PollKey),
+}
+
+/// Injected faults (tests only build them): rewritten completion results
+/// and refused submissions.
+#[derive(Debug, Default)]
+pub(crate) struct Faults {
+    /// The next data completions' results are replaced by these.
+    pub(crate) cqe: Mutex<VecDeque<i32>>,
+    /// The next submissions fail with these `errno` values.
+    pub(crate) submit: Mutex<VecDeque<i32>>,
+    /// This many more pushes find the ring full (backpressure).
+    pub(crate) full: AtomicUsize,
+}
+
+/// How the reactor is built.
+#[derive(Clone, Debug)]
+pub(crate) struct Config {
+    pub(crate) disabled: Option<String>,
+    pub(crate) entries: u32,
+    pub(crate) faults: Option<Arc<Faults>>,
+}
+
+impl Config {
+    /// Production: `MINWINE_IO_URING=off` (or `0`) disables the ring.
+    pub(crate) fn from_env() -> Config {
+        let disabled = std::env::var(DISABLE_VAR)
+            .ok()
+            .filter(|v| matches!(v.as_str(), "off" | "0"))
+            .map(|v| format!("{DISABLE_VAR}={v}"));
+        Config { disabled, entries: RING_ENTRIES, faults: None }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Run {
+    Running,
+    /// The ring failed or was never made; the reason is in `failure`.
+    Failed,
+    Stopped,
+}
+
+/// Counters the tests read.
+#[derive(Debug, Default)]
+pub(crate) struct Stats {
+    pub(crate) stale: AtomicU64,
+    pub(crate) most_in_flight: AtomicUsize,
+    pub(crate) most_backlog: AtomicUsize,
+    pub(crate) resubmitted: AtomicU64,
+    pub(crate) completed: AtomicU64,
+}
+
+struct Queue {
+    commands: VecDeque<Command>,
+    run: Run,
+}
+
+struct Shared {
+    queue: Mutex<Queue>,
+    wake: OwnedFd,
+    failure: Mutex<Option<String>>,
+    /// The failure has not been logged yet.
+    unreported: AtomicBool,
+    stop: AtomicBool,
+    thread: Mutex<Option<JoinHandle<()>>>,
+    started: OnceLock<Result<(), String>>,
+    config: Config,
+    sink: Arc<dyn Sink>,
+    polls: AtomicUsize,
+    next_poll: AtomicU64,
+    stats: Stats,
+}
+
+impl std::fmt::Debug for Shared {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Reactor").field("failure", &*lock(&self.failure)).finish_non_exhaustive()
+    }
+}
+
+/// The process's reactor (D257). The runtime keeps it; the NT layer gets
+/// its [`Executor`] ([`Reactor::executor`]). Dropping it stops the thread.
+#[derive(Debug)]
+pub struct Reactor {
+    shared: Arc<Shared>,
+}
+
+/// The NT layer's handle on the reactor: it never joins the thread, so the
+/// thread may drop the last reference to the NT layer.
+#[derive(Debug)]
+struct Handle(Arc<Shared>);
+
+impl Reactor {
+    pub(crate) fn new(sink: Arc<dyn Sink>, config: Config) -> std::io::Result<Reactor> {
+        let shared = Arc::new(Shared {
+            queue: Mutex::new(Queue { commands: VecDeque::new(), run: Run::Running }),
+            wake: sys::notify::wake_eventfd()?,
+            failure: Mutex::new(None),
+            unreported: AtomicBool::new(false),
+            stop: AtomicBool::new(false),
+            thread: Mutex::new(None),
+            started: OnceLock::new(),
+            config,
+            sink,
+            polls: AtomicUsize::new(0),
+            next_poll: AtomicU64::new(1),
+            stats: Stats::default(),
+        });
+        Ok(Reactor { shared })
+    }
+
+    /// For the gateway's NT layer.
+    pub fn for_gateway(gateway: &Arc<InProcessGateway>) -> std::io::Result<Reactor> {
+        Reactor::new(Arc::new(Arc::downgrade(gateway)), Config::from_env())
+    }
+
+    /// The executor the NT layer calls (D257).
+    pub fn executor(&self) -> Arc<dyn Executor> {
+        Arc::new(Handle(self.shared.clone()))
+    }
+
+    /// Why the ring is unavailable, once: the caller logs it (D257).
+    pub fn take_unreported_failure(&self) -> Option<String> {
+        if self.shared.unreported.swap(false, Ordering::AcqRel) { lock(&self.shared.failure).clone() } else { None }
+    }
+
+    /// Why the ring is unavailable, if it is.
+    pub fn failure(&self) -> Option<String> {
+        lock(&self.shared.failure).clone()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn stats(&self) -> &Stats {
+        &self.shared.stats
+    }
+
+    /// Has the thread ended?
+    #[cfg(test)]
+    pub(crate) fn finished(&self) -> bool {
+        lock(&self.shared.thread).as_ref().is_none_or(JoinHandle::is_finished)
+    }
+
+    /// Arm a one-shot readiness poll of `fd` for `events` (`POLLIN`,
+    /// `POLLOUT`); `sink` runs once on the reactor thread, without the
+    /// NT-layer lock, with `revents` or `-errno`. For descriptors the runtime
+    /// owns (timerfd, eventfd, inotify, pidfd): never SDL's Wayland
+    /// descriptor (D257).
+    pub fn poll(&self, fd: Holder, events: u32, sink: PollSink) -> Result<PollKey, NtStatus> {
+        start(&self.shared).map_err(|_| NtStatus::NOT_SUPPORTED)?;
+        if self.shared.polls.fetch_add(1, Ordering::AcqRel) >= MAX_POLLS {
+            self.shared.polls.fetch_sub(1, Ordering::AcqRel);
+            return Err(NtStatus::INSUFFICIENT_RESOURCES);
+        }
+        let key = PollKey(self.shared.next_poll.fetch_add(1, Ordering::Relaxed) & ((1 << 56) - 1));
+        if let Err(Command::Poll { .. }) = push(&self.shared, Command::Poll { key, fd, events, sink }) {
+            self.shared.polls.fetch_sub(1, Ordering::AcqRel);
+            return Err(NtStatus::IO_DEVICE_ERROR);
+        }
+        Ok(key)
+    }
+
+    /// Cancel a poll; its sink runs with `-ECANCELED` unless it already ran.
+    pub fn remove_poll(&self, key: PollKey) {
+        let _ = push(&self.shared, Command::RemovePoll(key));
+    }
+}
+
+impl Drop for Reactor {
+    fn drop(&mut self) {
+        self.shared.stop.store(true, Ordering::Release);
+        let _ = sys::notify::signal(&self.shared.wake);
+        let thread = lock(&self.shared.thread).take();
+        if let Some(t) = thread
+            && t.thread().id() != std::thread::current().id()
+        {
+            let _ = t.join();
+        }
+    }
+}
+
+/// Queue a command and wake the thread; the command back if the reactor
+/// does not run or the queue is full.
+fn push(shared: &Shared, c: Command) -> Result<(), Command> {
+    {
+        let mut q = lock(&shared.queue);
+        if q.run != Run::Running || q.commands.len() >= QUEUE_CAPACITY {
+            return Err(c);
+        }
+        q.commands.push_back(c);
+    }
+    let _ = sys::notify::signal(&shared.wake);
+    Ok(())
+}
+
+/// Start the ring and its thread at the first use (D257).
+fn start(shared: &Arc<Shared>) -> Result<(), String> {
+    shared
+        .started
+        .get_or_init(|| {
+            let r = make(shared);
+            if let Err(e) = &r {
+                *lock(&shared.failure) = Some(e.clone());
+                shared.unreported.store(true, Ordering::Release);
+                lock(&shared.queue).run = Run::Failed;
+            }
+            r
+        })
+        .clone()
+}
+
+fn make(shared: &Arc<Shared>) -> Result<(), String> {
+    if shared.stop.load(Ordering::Acquire) {
+        return Err("the io_uring reactor has stopped".into());
+    }
+    if let Some(why) = &shared.config.disabled {
+        return Err(format!("io_uring is disabled ({why}): asynchronous file I/O fails with STATUS_NOT_SUPPORTED"));
+    }
+    let ring = Ring::new(shared.config.entries).map_err(|e| {
+        let sysctl = sys::uring::disabled_sysctl().map_or(String::new(), |v| format!(", kernel.io_uring_disabled={v}"));
+        format!("io_uring is unavailable ({e}{sysctl}): asynchronous file I/O fails with STATUS_NOT_SUPPORTED")
+    })?;
+    let s = shared.clone();
+    let thread = std::thread::Builder::new()
+        .name("minwine-io".into())
+        .spawn(move || Loop::new(s, ring).run())
+        .map_err(|e| format!("the io_uring reactor thread did not start: {e}"))?;
+    *lock(&shared.thread) = Some(thread);
+    Ok(())
+}
+
+impl Executor for Handle {
+    fn ready(&self) -> Result<(), NtStatus> {
+        start(&self.0).map_err(|_| NtStatus::NOT_SUPPORTED)?;
+        match lock(&self.0.queue).run {
+            Run::Running => Ok(()),
+            Run::Failed | Run::Stopped => Err(NtStatus::IO_DEVICE_ERROR),
+        }
+    }
+
+    fn submit(&self, job: AsyncJob) -> Result<(), (AsyncJob, NtStatus)> {
+        match push(&self.0, Command::Submit(job)) {
+            Ok(()) => Ok(()),
+            Err(Command::Submit(job)) => Err((job, NtStatus::INSUFFICIENT_RESOURCES)),
+            Err(_) => unreachable!("the command given back"),
+        }
+    }
+
+    fn cancel(&self, ticket: CancelTicket) -> bool {
+        push(&self.0, Command::Cancel(ticket)).is_ok()
+    }
+}
+
+/// Where a request's current operation is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum At {
+    /// In the ring or in the backlog, as a data operation.
+    Data,
+    /// Waiting for readiness after `EAGAIN`.
+    Retry,
+}
+
+/// One request the reactor holds.
+struct Entry {
+    id: RequestId,
+    file: Holder,
+    write: bool,
+    stream: bool,
+    offset: u64,
+    len: usize,
+    done: usize,
+    /// The staging while no operation holds it.
+    buf: Option<Vec<u8>>,
+    at: At,
+    retries: u8,
+    /// A cancel was asked.
+    cancelled: bool,
+}
+
+/// The reactor thread's state.
+struct Loop {
+    shared: Arc<Shared>,
+    ring: Ring,
+    entries: HashMap<u64, Entry>,
+    /// Operations the ring had no room for, in order.
+    backlog: VecDeque<(u64, Op)>,
+    /// Outstanding cancel operations, by request.
+    tickets: HashMap<u64, CancelTicket>,
+    polls: HashMap<u64, PollSink>,
+    cqes: Vec<Cqe>,
+    winding: bool,
+}
+
+impl Loop {
+    fn new(shared: Arc<Shared>, ring: Ring) -> Loop {
+        Loop {
+            shared,
+            ring,
+            entries: HashMap::new(),
+            backlog: VecDeque::new(),
+            tickets: HashMap::new(),
+            polls: HashMap::new(),
+            cqes: Vec::new(),
+            winding: false,
+        }
+    }
+
+    fn run(mut self) {
+        let wake: Holder = Arc::new(self.shared.wake.try_clone().expect("dup of the reactor's eventfd"));
+        if let Err(e) = self.ring.push(user_data(KIND_WAKE, 0), Op::Poll { fd: wake.clone(), events: codes::POLLIN }) {
+            return self.fail(format!("the wake poll could not be queued: {e:?}"));
+        }
+        loop {
+            if self.shared.stop.load(Ordering::Acquire) {
+                return self.wind_down(Run::Stopped, "stopped".into());
+            }
+            let commands = std::mem::take(&mut lock(&self.shared.queue).commands);
+            for c in commands {
+                self.command(c);
+            }
+            self.refill();
+            if let Err(e) = self.submit() {
+                return self.fail(e);
+            }
+            match self.ring.wait(None) {
+                Ok(_) => {}
+                Err(e) => return self.fail(format!("io_uring_enter (wait): {e}")),
+            }
+            self.ring.reap(&mut self.cqes);
+            for c in std::mem::take(&mut self.cqes) {
+                match split(c.user_data) {
+                    (KIND_WAKE, _) => {
+                        let _ = sys::notify::drain(&self.shared.wake);
+                        if self.ring.push(c.user_data, Op::Poll { fd: wake.clone(), events: codes::POLLIN }).is_err() {
+                            return self.fail("the wake poll could not be re-armed".into());
+                        }
+                    }
+                    _ => {
+                        if let Err(e) = self.completion(c) {
+                            return self.fail(e);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn note_sizes(&self) {
+        let s = &self.shared.stats;
+        s.most_in_flight.fetch_max(self.ring.in_flight(), Ordering::Relaxed);
+        s.most_backlog.fetch_max(self.backlog.len(), Ordering::Relaxed);
+    }
+
+    /// Push now, or keep it in order behind the backlog.
+    fn push(&mut self, ud: u64, op: Op) {
+        let full =
+            self.shared.config.faults.as_ref().is_some_and(|f| {
+                f.full.fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_sub(1)).is_ok()
+            });
+        if full || !self.backlog.is_empty() || !self.room() {
+            self.backlog.push_back((ud, op));
+        } else {
+            match self.ring.push(ud, op) {
+                Ok(()) => {}
+                Err(PushError::Full(op) | PushError::Busy(op)) => self.backlog.push_back((ud, op)),
+            }
+        }
+        self.note_sizes();
+    }
+
+    /// Room for one more operation, keeping a slot for the wake poll.
+    fn room(&self) -> bool {
+        self.ring.in_flight() + 1 < self.ring.capacity()
+    }
+
+    /// Move the backlog into the ring while it has room.
+    fn refill(&mut self) {
+        while self.room()
+            && let Some((ud, op)) = self.backlog.pop_front()
+        {
+            if let Op::Cancel { target } = op
+                && !self.ring.holds(target)
+            {
+                // Its target already completed: nothing to cancel.
+                let (_, raw) = split(ud);
+                if let Some(t) = self.tickets.remove(&raw) {
+                    self.shared.sink.cancel_done(t, false);
+                }
+                continue;
+            }
+            if let Err(PushError::Full(op) | PushError::Busy(op)) = self.ring.push(ud, op) {
+                self.backlog.push_front((ud, op));
+                break;
+            }
+        }
+        self.note_sizes();
+    }
+
+    /// Hand the queued entries to the kernel; a partial submission leaves
+    /// the rest for the next call.
+    fn submit(&mut self) -> Result<(), String> {
+        let mut busy = 0;
+        while self.ring.unsubmitted() > 0 {
+            let injected = self.shared.config.faults.as_ref().and_then(|f| lock(&f.submit).pop_front());
+            let r = match injected {
+                Some(errno) => Err(std::io::Error::from_raw_os_error(errno)),
+                None => self.ring.submit(),
+            };
+            match r {
+                Ok(_) => {}
+                Err(e) if e.raw_os_error() == Some(codes::EINTR) => {}
+                Err(e) if matches!(e.raw_os_error(), Some(codes::EAGAIN | codes::EBUSY)) && busy < 100 => {
+                    // The kernel wants completions reaped first.
+                    busy += 1;
+                    self.ring.reap(&mut self.cqes);
+                    if self.cqes.is_empty() {
+                        let _ = self.ring.wait(Some(Duration::from_millis(10)));
+                    }
+                }
+                Err(e) => return Err(format!("io_uring_enter (submit): {e}")),
+            }
+        }
+        if self.ring.overflowed() {
+            self.ring.reap(&mut self.cqes);
+        }
+        Ok(())
+    }
+
+    fn command(&mut self, c: Command) {
+        match c {
+            Command::Submit(job) => self.start_job(job),
+            Command::Cancel(ticket) => self.cancel(ticket),
+            Command::Poll { key, fd, events, sink } => {
+                self.polls.insert(key.0, sink);
+                self.push(user_data(KIND_POLL, key.0), Op::Poll { fd, events });
+            }
+            Command::RemovePoll(key) => {
+                if self.polls.contains_key(&key.0) {
+                    let target = user_data(KIND_POLL, key.0);
+                    if let Some(i) = self.backlog.iter().position(|(ud, _)| *ud == target) {
+                        self.backlog.remove(i);
+                        self.end_poll(key.0, -codes::ECANCELED);
+                    } else {
+                        self.push(user_data(KIND_POLL_REMOVE, key.0), Op::Cancel { target });
+                    }
+                }
+            }
+        }
+    }
+
+    fn end_poll(&mut self, key: u64, result: i32) {
+        if let Some(sink) = self.polls.remove(&key) {
+            self.shared.polls.fetch_sub(1, Ordering::AcqRel);
+            sink(result);
+        }
+    }
+
+    fn start_job(&mut self, job: AsyncJob) {
+        let AsyncJob { job, file } = job;
+        let id = job.id;
+        let stream = file.file.metadata().map(|m| !m.is_file()).unwrap_or(false);
+        let file: Holder = file;
+        let (write, offset, buf) = match job.operation {
+            Operation::Read { offset, length } => (false, offset, vec![0u8; length]),
+            Operation::Write { offset, data } => (true, offset, data),
+        };
+        let offset = if stream { 0 } else { offset.and_then(|o| u64::try_from(o).ok()).unwrap_or(0) };
+        let len = buf.len();
+        if len == 0 {
+            self.shared.stats.completed.fetch_add(1, Ordering::Relaxed);
+            self.shared.sink.complete(Completion { id, result: Ok((NtStatus::SUCCESS, 0)), staging: buf });
+            return;
+        }
+        let raw = id.to_raw();
+        self.entries.insert(
+            raw,
+            Entry {
+                id,
+                file,
+                write,
+                stream,
+                offset,
+                len,
+                done: 0,
+                buf: Some(buf),
+                at: At::Data,
+                retries: 0,
+                cancelled: false,
+            },
+        );
+        self.issue(raw);
+    }
+
+    /// Push the data operation for what is left of request `raw`.
+    fn issue(&mut self, raw: u64) {
+        let Some(e) = self.entries.get_mut(&raw) else { return };
+        let buf = e.buf.take().expect("the staging is not in flight");
+        let (fd, offset, start) = (e.file.clone(), e.offset + if e.stream { 0 } else { e.done as u64 }, e.done);
+        e.at = At::Data;
+        let op = if e.write { Op::Write { fd, offset, buf, start } } else { Op::Read { fd, offset, buf, start } };
+        self.push(user_data(KIND_DATA, raw), op);
+    }
+
+    fn cancel(&mut self, ticket: CancelTicket) {
+        let raw = ticket.request().to_raw();
+        let Some(e) = self.entries.get_mut(&raw) else {
+            // Its original completion was already reported.
+            return self.shared.sink.cancel_done(ticket, false);
+        };
+        e.cancelled = true;
+        let target = user_data(if e.at == At::Retry { KIND_RETRY } else { KIND_DATA }, raw);
+        if let Some(i) = self.backlog.iter().position(|(ud, _)| *ud == target) {
+            // Never reached the kernel: it ends now, with its staging.
+            let (_, op) = self.backlog.remove(i).expect("found");
+            if let Some(e) = self.entries.get_mut(&raw) {
+                e.buf = match op {
+                    Op::Read { buf, .. } | Op::Write { buf, .. } => Some(buf),
+                    _ => e.buf.take(),
+                };
+            }
+            self.shared.sink.cancel_done(ticket, true);
+            return self.finish_cancelled(raw);
+        }
+        self.tickets.insert(raw, ticket);
+        self.push(user_data(KIND_CANCEL, raw), Op::Cancel { target });
+    }
+
+    /// End request `raw` cancelled, with the bytes already moved.
+    fn finish_cancelled(&mut self, raw: u64) {
+        let done = self.entries.get(&raw).map_or(0, |e| e.done);
+        let result = if done > 0 { Ok((NtStatus::CANCELLED, done as u64)) } else { Err(NtStatus::CANCELLED) };
+        self.finish(raw, result);
+    }
+
+    fn finish(&mut self, raw: u64, result: Result<(NtStatus, u64), NtStatus>) {
+        let Some(e) = self.entries.remove(&raw) else { return };
+        self.shared.stats.completed.fetch_add(1, Ordering::Relaxed);
+        let staging = e.buf.unwrap_or_default();
+        self.shared.sink.complete(Completion { id: e.id, result, staging });
+    }
+
+    fn completion(&mut self, c: Cqe) -> Result<(), String> {
+        let (kind, raw) = split(c.user_data);
+        match kind {
+            KIND_DATA => self.data(raw, c),
+            KIND_RETRY => {
+                if !self.entries.contains_key(&raw) {
+                    self.shared.stats.stale.fetch_add(1, Ordering::Relaxed);
+                } else if c.result == -codes::ECANCELED || self.entries.get(&raw).is_some_and(|e| e.cancelled) {
+                    self.finish_cancelled(raw);
+                } else {
+                    self.shared.stats.resubmitted.fetch_add(1, Ordering::Relaxed);
+                    self.issue(raw);
+                }
+            }
+            KIND_CANCEL => {
+                if let Some(t) = self.tickets.remove(&raw) {
+                    // 0: found and cancelled; -EALREADY: found, running.
+                    let found = c.result == 0 || c.result == -codes::EALREADY;
+                    self.shared.sink.cancel_done(t, found);
+                } else {
+                    self.shared.stats.stale.fetch_add(1, Ordering::Relaxed);
+                }
+            }
+            KIND_POLL => self.end_poll(raw, c.result),
+            KIND_POLL_REMOVE => {}
+            _ => return Err(format!("a completion of unknown kind: user_data {:#x}", c.user_data)),
+        }
+        Ok(())
+    }
+
+    fn data(&mut self, raw: u64, c: Cqe) {
+        let injected = self.shared.config.faults.as_ref().and_then(|f| lock(&f.cqe).pop_front());
+        let res = injected.unwrap_or(c.result);
+        let Some(e) = self.entries.get_mut(&raw) else {
+            self.shared.stats.stale.fetch_add(1, Ordering::Relaxed);
+            return;
+        };
+        e.buf = c.buf;
+        let winding = self.winding;
+        match res {
+            n if n > 0 => {
+                e.done = (e.done + n as usize).min(e.len);
+                e.retries = 0;
+                let whole = e.done == e.len;
+                let stream_read = e.stream && !e.write;
+                if whole || stream_read {
+                    let done = e.done as u64;
+                    self.finish(raw, Ok((NtStatus::SUCCESS, done)));
+                } else if e.cancelled || winding {
+                    self.finish_cancelled(raw);
+                } else {
+                    self.shared.stats.resubmitted.fetch_add(1, Ordering::Relaxed);
+                    self.issue(raw);
+                }
+            }
+            0 if !e.write => {
+                // The end of the file.
+                let done = e.done as u64;
+                let r = if done == 0 { Ok((NtStatus::END_OF_FILE, 0)) } else { Ok((NtStatus::SUCCESS, done)) };
+                self.finish(raw, r);
+            }
+            n if (n == 0 || n == -codes::EINTR) && !e.cancelled && !winding => {
+                e.retries += 1;
+                if e.retries > MAX_RETRIES {
+                    self.finish(raw, Err(NtStatus::IO_DEVICE_ERROR));
+                } else {
+                    self.shared.stats.resubmitted.fetch_add(1, Ordering::Relaxed);
+                    self.issue(raw);
+                }
+            }
+            n if n == -codes::EAGAIN && !e.cancelled && !winding => {
+                // Wait for readiness, then resubmit: a non-blocking
+                // descriptor never spins.
+                e.at = At::Retry;
+                let events = if e.write { codes::POLLOUT } else { codes::POLLIN };
+                let fd = e.file.clone();
+                self.push(user_data(KIND_RETRY, raw), Op::Poll { fd, events });
+            }
+            n if n == 0 || n == -codes::EINTR || n == -codes::EAGAIN || n == -codes::ECANCELED => {
+                self.finish_cancelled(raw)
+            }
+            n => self.finish(raw, Err(errno_status(-n))),
+        }
+    }
+
+    /// A ring error: wind down with every waiter released (D257).
+    fn fail(self, reason: String) {
+        *lock(&self.shared.failure) = Some(reason.clone());
+        self.shared.unreported.store(true, Ordering::Release);
+        self.wind_down(Run::Failed, reason)
+    }
+
+    /// Stop taking commands, cancel what is in flight, wait at most
+    /// [`WIND_DOWN`], then complete everything still held.
+    fn wind_down(mut self, run: Run, _reason: String) {
+        self.winding = true;
+        let commands = {
+            let mut q = lock(&self.shared.queue);
+            q.run = run;
+            std::mem::take(&mut q.commands)
+        };
+        for c in commands {
+            match c {
+                Command::Submit(job) => {
+                    let staging = match job.job.operation {
+                        Operation::Write { data, .. } => data,
+                        Operation::Read { .. } => Vec::new(),
+                    };
+                    let c = Completion { id: job.job.id, result: Err(NtStatus::IO_DEVICE_ERROR), staging };
+                    self.shared.sink.complete(c);
+                }
+                Command::Cancel(t) => {
+                    // Answered below, as not found, with every other ticket.
+                    let raw = t.request().to_raw();
+                    if let Some(e) = self.entries.get_mut(&raw) {
+                        e.cancelled = true;
+                    }
+                    self.tickets.insert(raw, t);
+                }
+                Command::Poll { sink, .. } => {
+                    self.shared.polls.fetch_sub(1, Ordering::AcqRel);
+                    sink(-codes::ECANCELED)
+                }
+                Command::RemovePoll(key) => self.end_poll(key.0, -codes::ECANCELED),
+            }
+        }
+        // What never reached the kernel ends now, with its buffers.
+        for (ud, op) in std::mem::take(&mut self.backlog) {
+            let (kind, raw) = split(ud);
+            match (kind, op) {
+                (KIND_DATA, Op::Read { buf, .. } | Op::Write { buf, .. }) => {
+                    if let Some(e) = self.entries.get_mut(&raw) {
+                        e.buf = Some(buf);
+                    }
+                    self.finish_cancelled(raw);
+                }
+                (KIND_RETRY, _) => self.finish_cancelled(raw),
+                (KIND_POLL, _) => self.end_poll(raw, -codes::ECANCELED),
+                _ => {}
+            }
+        }
+        // Ask the kernel to cancel what it has, and wait a bounded time.
+        let targets: Vec<u64> = self
+            .entries
+            .iter()
+            .map(|(raw, e)| user_data(if e.at == At::Retry { KIND_RETRY } else { KIND_DATA }, *raw))
+            .chain(self.polls.keys().map(|k| user_data(KIND_POLL, *k)))
+            .chain(std::iter::once(user_data(KIND_WAKE, 0)))
+            .collect();
+        let mut cancels: VecDeque<(u64, u64)> = targets
+            .into_iter()
+            .enumerate()
+            .map(|(i, target)| (user_data(KIND_POLL_REMOVE, (1 << 55) | i as u64), target))
+            .collect();
+        let deadline = Instant::now() + WIND_DOWN;
+        // Until everything in the ring has completed (the wake poll too), so
+        // nothing is left for the ring to leak, or the bound passes. The
+        // cancels go in as completions make room.
+        while self.ring.in_flight() > 0 && Instant::now() < deadline {
+            while let Some((ud, target)) = cancels.pop_front() {
+                if !self.ring.holds(target) {
+                    continue;
+                }
+                if let Err(PushError::Full(_) | PushError::Busy(_)) = self.ring.push(ud, Op::Cancel { target }) {
+                    cancels.push_front((ud, target));
+                    break;
+                }
+            }
+            if self.ring.submit().is_err() {
+                break;
+            }
+            if self.ring.wait(Some(deadline.saturating_duration_since(Instant::now()))).is_err() {
+                break;
+            }
+            self.ring.reap(&mut self.cqes);
+            for c in std::mem::take(&mut self.cqes) {
+                if split(c.user_data).0 != KIND_WAKE {
+                    let _ = self.completion(c);
+                }
+            }
+        }
+        // The rest: the kernel may still hold their buffers, which the ring
+        // leaks when it drops; the requests end now (D257).
+        let rest: Vec<u64> = self.entries.keys().copied().collect();
+        for raw in rest {
+            self.finish(raw, Err(NtStatus::IO_DEVICE_ERROR));
+        }
+        for (_, t) in std::mem::take(&mut self.tickets) {
+            self.shared.sink.cancel_done(t, false);
+        }
+        let polls: Vec<u64> = self.polls.keys().copied().collect();
+        for key in polls {
+            self.end_poll(key, -codes::ECANCELED);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

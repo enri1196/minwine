@@ -22,6 +22,30 @@ pub fn eventfd() -> io::Result<OwnedFd> {
     rustix::event::eventfd(0, EventfdFlags::CLOEXEC).map_err(io::Error::from)
 }
 
+/// A close-on-exec, non-blocking eventfd: a wake that a reader drains
+/// without waiting (the io_uring reactor's command signal, D257).
+pub fn wake_eventfd() -> io::Result<OwnedFd> {
+    rustix::event::eventfd(0, EventfdFlags::CLOEXEC | EventfdFlags::NONBLOCK).map_err(io::Error::from)
+}
+
+/// Add 1 to an eventfd's counter. A full counter already wakes its reader.
+pub fn signal(fd: &OwnedFd) -> io::Result<()> {
+    match rustix::io::write(fd, &1u64.to_ne_bytes()) {
+        Ok(_) | Err(rustix::io::Errno::AGAIN) => Ok(()),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// Read and reset a non-blocking eventfd's counter (0 if it was 0).
+pub fn drain(fd: &OwnedFd) -> io::Result<u64> {
+    let mut buf = [0u8; 8];
+    match rustix::io::read(fd, &mut buf) {
+        Ok(_) => Ok(u64::from_ne_bytes(buf)),
+        Err(rustix::io::Errno::AGAIN) => Ok(0),
+        Err(e) => Err(e.into()),
+    }
+}
+
 /// Create an eventfd, add 1 to its counter, and read it back: one `u64` of 1.
 pub fn eventfd_probe() -> io::Result<()> {
     let fd = eventfd()?;

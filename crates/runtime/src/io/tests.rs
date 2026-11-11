@@ -1,0 +1,590 @@
+//! The reactor with a real ring, real files and pipes, through the gateway
+//! and the NT layer's request registry (D255, D257, D258): every check
+//! waits "at most 5 s", never for a latency.
+
+use std::io::{Read, Write};
+use std::path::PathBuf;
+
+use gateway::NtGateway;
+use guest_mem::{GuestMemory, GuestMemoryExt, VecMemory};
+use nt_abi::Limits;
+use nt_layer::{CallCtx, NtLayer, Roots, Streams, SystemInfo, Vfs};
+use nt_types::file::access as acc;
+use nt_types::sync::event;
+use nt_types::{Handle, RawCall, Sysno};
+
+use super::*;
+
+const LIMIT: Duration = Duration::from_secs(5);
+const OUT: u64 = 0x1_0000;
+const OFF: u64 = 0x1_0100;
+const TIMEOUT: u64 = 0x1_0200;
+const IOSBS: u64 = 0x10_0000; // 16 bytes per request
+const BUFS: u64 = 0x80_0000; // 64 bytes per request
+const N: u64 = 10_000;
+const RW: u32 = acc::FILE_GENERIC_READ | acc::FILE_GENERIC_WRITE;
+
+fn iosb(i: u64) -> u64 {
+    IOSBS + 16 * i
+}
+
+fn buf(i: u64) -> u64 {
+    BUFS + 64 * i
+}
+
+struct P {
+    gw: Arc<InProcessGateway>,
+    mem: Arc<VecMemory>,
+    ctx: CallCtx,
+    dir: PathBuf,
+    reactor: Option<Reactor>,
+    faults: Arc<Faults>,
+}
+
+impl Drop for P {
+    fn drop(&mut self) {
+        drop(self.reactor.take());
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn ring_available() -> bool {
+    match Ring::new(8) {
+        Ok(_) => true,
+        // A host without io_uring is classified elsewhere (Task 02).
+        Err(e) => {
+            assert!(matches!(e.raw_os_error(), Some(38 | 1 | 13)), "{e}");
+            false
+        }
+    }
+}
+
+impl P {
+    fn new(name: &str) -> P {
+        Self::with(name, None)
+    }
+
+    fn with(name: &str, disabled: Option<&str>) -> P {
+        let dir = std::env::temp_dir().join(format!("minwine-io-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let vfs = Vfs::new(&Roots { drive_c: &dir, system32: Some(&dir), work: Some(&dir) }).unwrap();
+        let streams = Streams::new(Box::new(std::io::empty()), Box::new(std::io::sink()), Box::new(std::io::sink()));
+        let nt = NtLayer::new(streams, vfs, SystemInfo { number_of_processors: 1, physical_pages: 1 });
+        let ctx = nt.startup_info().main_thread;
+        let mem = Arc::new(VecMemory::new());
+        mem.map(OUT, 0x1000).map(IOSBS, (16 * N) as usize).map(BUFS, (64 * N) as usize);
+        let gw = Arc::new(InProcessGateway::new(nt, mem.clone(), Limits::default()));
+        let faults = Arc::new(Faults::default());
+        let config =
+            Config { disabled: disabled.map(str::to_string), entries: RING_ENTRIES, faults: Some(faults.clone()) };
+        let reactor = Reactor::new(Arc::new(Arc::downgrade(&gw)), config).unwrap();
+        let executor = reactor.executor();
+        gw.with_nt_layer(|nt| nt.set_executor(executor));
+        P { gw, mem, ctx, dir, reactor: Some(reactor), faults }
+    }
+
+    fn reactor(&self) -> &Reactor {
+        self.reactor.as_ref().unwrap()
+    }
+
+    fn call(&self, nr: Sysno, args: &[u64]) -> NtStatus {
+        match self.gw.call(self.ctx, &RawCall::new(nr, args)) {
+            gateway::Completion::Return(s) => s,
+            c => panic!("{c:?}"),
+        }
+    }
+
+    fn file(&self, name: &str, data: &[u8]) -> Handle {
+        let path = self.dir.join(name);
+        std::fs::write(&path, data).unwrap();
+        let f = std::fs::OpenOptions::new().read(true).write(true).open(&path).unwrap();
+        self.gw.with_nt_layer(|nt| nt.insert_host_file(f, name, 0, RW)).unwrap()
+    }
+
+    /// An asynchronous file object on a pipe's read end, and the write end.
+    fn pipe_reader(&self) -> (Handle, std::io::PipeWriter) {
+        let (r, w) = std::io::pipe().unwrap();
+        let f = std::fs::File::from(OwnedFd::from(r));
+        (self.gw.with_nt_layer(|nt| nt.insert_host_file(f, "pipe", 0, RW)).unwrap(), w)
+    }
+
+    /// An asynchronous file object on a pipe's write end, and the read end.
+    fn pipe_writer(&self) -> (Handle, std::io::PipeReader) {
+        let (r, w) = std::io::pipe().unwrap();
+        let f = std::fs::File::from(OwnedFd::from(w));
+        (self.gw.with_nt_layer(|nt| nt.insert_host_file(f, "pipe", 0, RW)).unwrap(), r)
+    }
+
+    fn event(&self) -> Handle {
+        let s = self.call(Sysno::NtCreateEvent, &[OUT, event::ALL_ACCESS as u64, 0, event::NOTIFICATION as u64, 0]);
+        assert_eq!(s, NtStatus::SUCCESS);
+        Handle(self.mem.read_u64(OUT).unwrap())
+    }
+
+    /// `NtReadFile`/`NtWriteFile` of request slot `i` (its IOSB and buffer).
+    fn io(&self, nr: Sysno, h: Handle, e: Handle, i: u64, len: u64, offset: u64) -> NtStatus {
+        self.mem.write_u64(OFF, offset).unwrap();
+        self.call(nr, &[h.0, e.0, 0, 0, iosb(i), buf(i), len, OFF, 0])
+    }
+
+    /// Wait for an event as a guest thread would: outside the NT-layer lock.
+    fn wait(&self, e: Handle) -> NtStatus {
+        self.mem.write_u64(TIMEOUT, (-(LIMIT.as_nanos() as i64 / 100)) as u64).unwrap();
+        self.call(Sysno::NtWaitForSingleObject, &[e.0, 0, TIMEOUT])
+    }
+
+    fn iosb(&self, i: u64) -> (NtStatus, u64) {
+        (NtStatus(self.mem.read_u32(iosb(i)).unwrap()), self.mem.read_u64(iosb(i) + 8).unwrap())
+    }
+
+    fn cancel(&self, h: Handle, request: u64) -> NtStatus {
+        self.call(Sysno::NtCancelIoFileEx, &[h.0, request, OUT])
+    }
+
+    fn idle(&self) -> bool {
+        self.gw.with_nt_layer(|nt| nt.requests().is_empty() && nt.requests().staged() == 0)
+    }
+
+    fn until(&self, what: &str, f: impl Fn() -> bool) {
+        let end = Instant::now() + LIMIT;
+        while !f() {
+            assert!(Instant::now() < end, "timed out waiting for {what}");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+}
+
+#[test]
+fn regular_file_reads_and_writes_complete_after_their_call_returned() {
+    if !ring_available() {
+        return;
+    }
+    let p = P::new("file");
+    let f = p.file("data.bin", b"0123456789abcdef");
+    let e = p.event();
+    p.mem.write(iosb(0), &[0xEE; 16]).unwrap();
+    assert_eq!(p.io(Sysno::NtReadFile, f, e, 0, 8, 4), NtStatus::PENDING);
+    assert_eq!(p.wait(e), NtStatus::SUCCESS);
+    assert_eq!(p.iosb(0), (NtStatus::SUCCESS, 8));
+    assert_eq!(p.mem.read_vec(buf(0), 8).unwrap(), b"456789ab");
+
+    let e2 = p.event();
+    p.mem.write(buf(1), b"WXYZ").unwrap();
+    assert_eq!(p.io(Sysno::NtWriteFile, f, e2, 1, 4, 14), NtStatus::PENDING);
+    assert_eq!(p.wait(e2), NtStatus::SUCCESS);
+    assert_eq!(p.iosb(1), (NtStatus::SUCCESS, 4));
+    assert_eq!(std::fs::read(p.dir.join("data.bin")).unwrap(), b"0123456789abcdWXYZ", "an independent read");
+
+    // At and past the end of the file.
+    let e3 = p.event();
+    assert_eq!(p.io(Sysno::NtReadFile, f, e3, 2, 8, 100), NtStatus::PENDING);
+    assert_eq!(p.wait(e3), NtStatus::SUCCESS);
+    assert_eq!(p.iosb(2), (NtStatus::END_OF_FILE, 0));
+    let e4 = p.event();
+    assert_eq!(p.io(Sysno::NtReadFile, f, e4, 3, 8, 14), NtStatus::PENDING);
+    assert_eq!(p.wait(e4), NtStatus::SUCCESS);
+    assert_eq!(p.iosb(3), (NtStatus::SUCCESS, 4), "up to the end of the file");
+    p.until("retirement", || p.idle());
+}
+
+#[test]
+fn pipe_reads_pend_until_data_and_return_what_one_read_got() {
+    if !ring_available() {
+        return;
+    }
+    let p = P::new("pipe");
+    let (h, mut w) = p.pipe_reader();
+    let e = p.event();
+    assert_eq!(p.io(Sysno::NtReadFile, h, e, 0, 64, 0), NtStatus::PENDING);
+    std::thread::sleep(Duration::from_millis(20));
+    assert!(!p.gw.with_nt_layer(|nt| nt.requests().is_empty()), "nothing to read: still pending");
+    w.write_all(b"hello").unwrap();
+    assert_eq!(p.wait(e), NtStatus::SUCCESS);
+    assert_eq!(p.iosb(0), (NtStatus::SUCCESS, 5));
+    assert_eq!(p.mem.read_vec(buf(0), 5).unwrap(), b"hello");
+    // The writer closes: end of file.
+    let e = p.event();
+    assert_eq!(p.io(Sysno::NtReadFile, h, e, 1, 64, 0), NtStatus::PENDING);
+    drop(w);
+    assert_eq!(p.wait(e), NtStatus::SUCCESS);
+    assert_eq!(p.iosb(1), (NtStatus::END_OF_FILE, 0));
+
+    // A pipe write, read back independently.
+    let (h, mut r) = p.pipe_writer();
+    let e = p.event();
+    p.mem.write(buf(2), b"through the ring").unwrap();
+    assert_eq!(p.io(Sysno::NtWriteFile, h, e, 2, 16, 0), NtStatus::PENDING);
+    assert_eq!(p.wait(e), NtStatus::SUCCESS);
+    assert_eq!(p.iosb(2), (NtStatus::SUCCESS, 16));
+    let mut got = [0u8; 16];
+    r.read_exact(&mut got).unwrap();
+    assert_eq!(&got, b"through the ring");
+    // The reader closes: a broken pipe.
+    drop(r);
+    let e = p.event();
+    assert_eq!(p.io(Sysno::NtWriteFile, h, e, 3, 4, 0), NtStatus::PENDING);
+    assert_eq!(p.wait(e), NtStatus::SUCCESS);
+    assert_eq!(p.iosb(3).0, NtStatus::PIPE_BROKEN);
+    p.until("retirement", || p.idle());
+}
+
+#[test]
+fn ten_thousand_requests_stay_within_the_bounds_and_move_every_byte() {
+    if !ring_available() {
+        return;
+    }
+    let p = P::new("stress");
+    let f = p.file("stress.bin", &[]);
+    let pattern = |i: u64| -> Vec<u8> { (0..64u64).map(|k| (i * 7 + k) as u8).collect() };
+    let mut most_live = 0;
+    let mut most_staged = 0;
+    let mut refused = 0u64;
+    // Writes: each request its own 64 bytes at its own offset.
+    for i in 0..N {
+        p.mem.write(buf(i), &pattern(i)).unwrap();
+        loop {
+            match p.io(Sysno::NtWriteFile, f, Handle::NULL, i, 64, i * 64) {
+                NtStatus::PENDING => break,
+                // The request bound (D255): back off and retry.
+                NtStatus::INSUFFICIENT_RESOURCES => {
+                    refused += 1;
+                    std::thread::sleep(Duration::from_micros(100));
+                }
+                s => panic!("write {i}: {s:?}"),
+            }
+        }
+        let (live, staged) = p.gw.with_nt_layer(|nt| (nt.requests().len(), nt.requests().staged()));
+        most_live = most_live.max(live);
+        most_staged = most_staged.max(staged);
+    }
+    p.until("the writes", || p.idle());
+    for i in 0..N {
+        assert_eq!(p.iosb(i), (NtStatus::SUCCESS, 64), "write {i}");
+    }
+    let bytes = std::fs::read(p.dir.join("stress.bin")).unwrap();
+    assert_eq!(bytes.len() as u64, 64 * N);
+    for i in 0..N {
+        assert_eq!(&bytes[(i * 64) as usize..][..64], &pattern(i)[..], "independent check of write {i}");
+    }
+    // Reads back into fresh buffers.
+    for i in 0..N {
+        p.mem.write(buf(i), &[0u8; 64]).unwrap();
+        loop {
+            match p.io(Sysno::NtReadFile, f, Handle::NULL, i, 64, i * 64) {
+                NtStatus::PENDING => break,
+                NtStatus::INSUFFICIENT_RESOURCES => {
+                    refused += 1;
+                    std::thread::sleep(Duration::from_micros(100));
+                }
+                s => panic!("read {i}: {s:?}"),
+            }
+        }
+    }
+    p.until("the reads", || p.idle());
+    for i in 0..N {
+        assert_eq!(p.iosb(i), (NtStatus::SUCCESS, 64));
+        assert_eq!(p.mem.read_vec(buf(i), 64).unwrap(), pattern(i), "read {i}");
+    }
+    let stats = p.reactor().stats();
+    let (in_flight, backlog) =
+        (stats.most_in_flight.load(Ordering::Relaxed), stats.most_backlog.load(Ordering::Relaxed));
+    assert!(in_flight < RING_ENTRIES as usize, "the ring never held more than its entries: {in_flight}");
+    assert!(backlog <= QUEUE_CAPACITY, "{backlog}");
+    assert!(most_live <= 4096 && most_staged <= 256 << 20, "{most_live} {most_staged}");
+    assert_eq!(stats.completed.load(Ordering::Relaxed), 2 * N);
+    let report = format!(
+        "requests {} completed {} most live {most_live} most staged {most_staged} most in ring {in_flight} most backlog {backlog} refused by the bound {refused} stale {}",
+        2 * N,
+        stats.completed.load(Ordering::Relaxed),
+        stats.stale.load(Ordering::Relaxed)
+    );
+    println!("stress: {report}");
+}
+
+#[test]
+fn a_cancelled_pipe_read_completes_cancelled_and_retires_after_both_completions() {
+    if !ring_available() {
+        return;
+    }
+    let p = P::new("cancel");
+    let (h, mut w) = p.pipe_reader();
+    let e = p.event();
+    assert_eq!(p.cancel(h, 0), NtStatus::NOT_FOUND, "nothing pending");
+    assert_eq!(p.io(Sysno::NtReadFile, h, e, 0, 16, 0), NtStatus::PENDING);
+    assert_eq!(p.cancel(h, iosb(1)), NtStatus::NOT_FOUND, "another IO_STATUS_BLOCK");
+    assert_eq!(p.cancel(h, iosb(0)), NtStatus::SUCCESS);
+    assert_eq!(p.wait(e), NtStatus::SUCCESS, "the waiter is released");
+    assert_eq!(p.iosb(0), (NtStatus::CANCELLED, 0));
+    p.until("retirement", || p.idle());
+    // The buffer stayed with the ring until the original completion: a
+    // later write reaches a new read, not the old one.
+    let e = p.event();
+    assert_eq!(p.io(Sysno::NtReadFile, h, e, 1, 16, 0), NtStatus::PENDING);
+    w.write_all(b"after").unwrap();
+    assert_eq!(p.wait(e), NtStatus::SUCCESS);
+    assert_eq!(p.iosb(1), (NtStatus::SUCCESS, 5));
+    assert_eq!(p.mem.read_vec(buf(0), 5).unwrap(), [0u8; 5], "the cancelled read's buffer was never written");
+    // Completed first, cancelled after: too late, not found.
+    assert_eq!(p.cancel(h, 0), NtStatus::NOT_FOUND);
+}
+
+#[test]
+fn cancel_and_completion_race_and_exactly_one_outcome_is_published() {
+    if !ring_available() {
+        return;
+    }
+    let p = Arc::new(P::new("race"));
+    let (h, mut w) = p.pipe_reader();
+    let (mut won, mut lost) = (0, 0);
+    let mut moved = 0usize;
+    for round in 0..300u64 {
+        let e = p.event();
+        p.mem.write(iosb(0), &[0xEE; 16]).unwrap();
+        assert_eq!(p.io(Sysno::NtReadFile, h, e, 0, 4, 0), NtStatus::PENDING);
+        let canceller = {
+            let p = p.clone();
+            std::thread::spawn(move || {
+                if round % 2 == 0 {
+                    std::thread::yield_now();
+                }
+                p.cancel(h, 0)
+            })
+        };
+        if round % 3 != 0 {
+            w.write_all(b"abcd").unwrap();
+        }
+        let c = canceller.join().unwrap();
+        assert!(matches!(c, NtStatus::SUCCESS | NtStatus::NOT_FOUND), "{c:?}");
+        assert_eq!(p.wait(e), NtStatus::SUCCESS, "round {round}: the waiter is released once");
+        match p.iosb(0) {
+            (NtStatus::SUCCESS, n) => {
+                won += 1;
+                moved += n as usize;
+                assert_eq!(p.mem.read_vec(buf(0), n as usize).unwrap(), &b"abcd"[..n as usize]);
+            }
+            (NtStatus::CANCELLED, 0) => lost += 1,
+            other => panic!("round {round}: {other:?}"),
+        }
+        p.until("retirement", || p.idle());
+        // Whatever the read did not take is still in the pipe: drain it with
+        // a read that completes now.
+        let written = if round % 3 != 0 { 4 } else { 0 };
+        let left = written - moved;
+        moved = 0;
+        if left > 0 {
+            let e = p.event();
+            assert_eq!(p.io(Sysno::NtReadFile, h, e, 1, left as u64, 0), NtStatus::PENDING);
+            assert_eq!(p.wait(e), NtStatus::SUCCESS);
+            assert_eq!(p.iosb(1).0, NtStatus::SUCCESS);
+            p.until("retirement", || p.idle());
+        }
+    }
+    assert!(won > 0 && lost > 0, "both outcomes were reached: won {won}, lost {lost}");
+}
+
+#[test]
+fn a_cancel_in_the_backlog_ends_the_request_without_the_kernel() {
+    if !ring_available() {
+        return;
+    }
+    let p = P::new("backlog");
+    let (h, _w) = p.pipe_reader();
+    p.faults.full.store(1, Ordering::Release);
+    let e = p.event();
+    assert_eq!(p.io(Sysno::NtReadFile, h, e, 0, 16, 0), NtStatus::PENDING);
+    p.until("the backlog", || p.reactor().stats().most_backlog.load(Ordering::Relaxed) >= 1);
+    // The backlog drains into the ring at the next pass unless the cancel
+    // takes it first; either way the waiter is released.
+    assert_eq!(p.cancel(h, 0), NtStatus::SUCCESS);
+    assert_eq!(p.wait(e), NtStatus::SUCCESS);
+    assert_eq!(p.iosb(0), (NtStatus::CANCELLED, 0));
+    p.until("retirement", || p.idle());
+}
+
+#[test]
+fn injected_completion_errors_short_counts_and_retries() {
+    if !ring_available() {
+        return;
+    }
+    let p = P::new("cqe");
+    let f = p.file("data.bin", b"0123456789");
+    let run = |faults: &[i32], len: u64, offset: u64| {
+        lock(&p.faults.cqe).extend(faults.iter().copied());
+        let e = p.event();
+        assert_eq!(p.io(Sysno::NtReadFile, f, e, 0, len, offset), NtStatus::PENDING);
+        assert_eq!(p.wait(e), NtStatus::SUCCESS);
+        p.until("retirement", || p.idle());
+        p.iosb(0)
+    };
+    // A short read of a regular file is resubmitted for the rest.
+    assert_eq!(run(&[3], 8, 0), (NtStatus::SUCCESS, 8));
+    assert_eq!(p.mem.read_vec(buf(0), 8).unwrap(), b"01234567");
+    // EINTR and EAGAIN are retried (EAGAIN after a readiness poll).
+    assert_eq!(run(&[-codes::EINTR, -codes::EAGAIN], 4, 2), (NtStatus::SUCCESS, 4));
+    assert_eq!(p.mem.read_vec(buf(0), 4).unwrap(), b"2345");
+    // A host error maps to its NTSTATUS; the pended request still reports.
+    assert_eq!(run(&[-codes::EIO], 4, 0), (NtStatus::IO_DEVICE_ERROR, 0));
+    assert_eq!(run(&[-codes::ENOSPC], 4, 0), (NtStatus::DISK_FULL, 0));
+    // EINTR without end gives up after its retries.
+    let many = vec![-codes::EINTR; MAX_RETRIES as usize + 1];
+    assert_eq!(run(&many, 4, 0), (NtStatus::IO_DEVICE_ERROR, 0));
+    assert!(p.reactor().stats().resubmitted.load(Ordering::Relaxed) >= 3);
+}
+
+#[test]
+fn injected_submission_errors_retry_or_fail_the_ring_without_stranding_waiters() {
+    if !ring_available() {
+        return;
+    }
+    let p = P::new("sqe");
+    let f = p.file("data.bin", b"0123456789");
+    // EBUSY: the kernel wants completions reaped first; then it goes on.
+    lock(&p.faults.submit).push_back(codes::EBUSY);
+    let e = p.event();
+    assert_eq!(p.io(Sysno::NtReadFile, f, e, 0, 4, 0), NtStatus::PENDING);
+    assert_eq!(p.wait(e), NtStatus::SUCCESS);
+    assert_eq!(p.iosb(0), (NtStatus::SUCCESS, 4));
+
+    // A pipe read pending, then a fatal submission error fails the ring.
+    let (h, _w) = p.pipe_reader();
+    let pending = p.event();
+    assert_eq!(p.io(Sysno::NtReadFile, h, pending, 1, 4, 0), NtStatus::PENDING);
+    p.until("the read in the ring", || p.reactor().stats().most_in_flight.load(Ordering::Relaxed) >= 2);
+    lock(&p.faults.submit).push_back(codes::EBADF);
+    // The fault hits the next submission: this file read's, or (if the
+    // pipe read's own submission had not happened yet) that one, and then
+    // this read is refused before it begins.
+    let e = p.event();
+    match p.io(Sysno::NtReadFile, f, e, 2, 4, 0) {
+        NtStatus::PENDING => {
+            assert_eq!(p.wait(e), NtStatus::SUCCESS);
+            // Still queued at the failure, it may have completed in the
+            // cancelling submission (it won).
+            assert!(
+                matches!(p.iosb(2), (NtStatus::CANCELLED | NtStatus::IO_DEVICE_ERROR, 0) | (NtStatus::SUCCESS, 4)),
+                "{:?}",
+                p.iosb(2)
+            );
+        }
+        s => assert_eq!(s, NtStatus::IO_DEVICE_ERROR),
+    }
+    assert_eq!(p.wait(pending), NtStatus::SUCCESS, "the pending read's waiter is released");
+    assert!(matches!(p.iosb(1).0, NtStatus::CANCELLED | NtStatus::IO_DEVICE_ERROR), "{:?}", p.iosb(1));
+    p.until("retirement", || p.idle());
+    p.until("the thread's end", || p.reactor().finished());
+    // Later requests fail before they begin; the reason is reported once.
+    let e = p.event();
+    p.mem.write(iosb(3), &[0xEE; 16]).unwrap();
+    assert_eq!(p.io(Sysno::NtReadFile, f, e, 3, 4, 0), NtStatus::IO_DEVICE_ERROR);
+    assert_eq!(p.mem.read_vec(iosb(3), 16).unwrap(), vec![0xEE; 16]);
+    let why = p.reactor().take_unreported_failure().expect("a reason");
+    assert!(why.contains("io_uring_enter"), "{why}");
+    assert!(p.reactor().take_unreported_failure().is_none(), "once");
+}
+
+#[test]
+fn stopping_the_reactor_releases_pending_waiters_within_its_bound() {
+    if !ring_available() {
+        return;
+    }
+    let mut p = P::new("stop");
+    let (h, _w) = p.pipe_reader();
+    let e = p.event();
+    assert_eq!(p.io(Sysno::NtReadFile, h, e, 0, 16, 0), NtStatus::PENDING);
+    p.until("the read in the ring", || p.reactor().stats().most_in_flight.load(Ordering::Relaxed) >= 2);
+    let started = Instant::now();
+    drop(p.reactor.take());
+    assert!(started.elapsed() < WIND_DOWN + Duration::from_secs(1), "{:?}", started.elapsed());
+    assert_eq!(p.wait(e), NtStatus::SUCCESS);
+    assert_eq!(p.iosb(0), (NtStatus::CANCELLED, 0));
+    p.until("retirement", || p.idle());
+    // With no reactor, the request is refused before it begins.
+    let e = p.event();
+    assert_eq!(p.io(Sysno::NtReadFile, h, e, 1, 16, 0), NtStatus::IO_DEVICE_ERROR);
+}
+
+#[test]
+fn a_late_completion_after_the_exit_commits_writes_nothing() {
+    if !ring_available() {
+        return;
+    }
+    let p = P::new("exit");
+    let (h, mut w) = p.pipe_reader();
+    let e = p.event();
+    p.mem.write(iosb(0), &[0xEE; 16]).unwrap();
+    assert_eq!(p.io(Sysno::NtReadFile, h, e, 0, 16, 0), NtStatus::PENDING);
+    let exit = p.gw.call(p.ctx, &RawCall::new(Sysno::NtTerminateProcess, &[Handle::CURRENT_PROCESS.0, 0]));
+    assert_eq!(exit, gateway::Completion::ExitProcess(0));
+    w.write_all(b"late").unwrap();
+    p.until("retirement", || p.idle());
+    assert_eq!(p.mem.read_vec(iosb(0), 16).unwrap(), vec![0xEE; 16], "no guest write after the commit");
+    assert_eq!(p.mem.read_vec(buf(0), 4).unwrap(), [0u8; 4]);
+}
+
+#[test]
+fn a_disabled_ring_refuses_asynchronous_requests_visibly() {
+    let p = P::with("disabled", Some("MINWINE_IO_URING=off"));
+    let f = p.file("data.bin", b"abc");
+    let e = p.event();
+    assert_eq!(p.io(Sysno::NtReadFile, f, e, 0, 3, 0), NtStatus::NOT_SUPPORTED);
+    assert!(p.idle(), "nothing was recorded");
+    let why = p.reactor().take_unreported_failure().expect("the reason, for the log");
+    assert!(why.contains("MINWINE_IO_URING=off") && why.contains("STATUS_NOT_SUPPORTED"), "{why}");
+    assert!(p.reactor().take_unreported_failure().is_none(), "logged once");
+    assert_eq!(p.io(Sysno::NtReadFile, f, e, 0, 3, 0), NtStatus::NOT_SUPPORTED, "still refused");
+    // A synchronous file object never uses the reactor.
+    let path = p.dir.join("sync.bin");
+    std::fs::write(&path, b"sync").unwrap();
+    let sync = std::fs::File::open(&path).unwrap();
+    let options = nt_types::file::options::FILE_SYNCHRONOUS_IO_NONALERT;
+    let g = p.gw.with_nt_layer(|nt| nt.insert_host_file(sync, "sync.bin", options, RW)).unwrap();
+    assert_eq!(p.io(Sysno::NtReadFile, g, Handle::NULL, 1, 4, 0), NtStatus::SUCCESS);
+    assert_eq!(p.mem.read_vec(buf(1), 4).unwrap(), b"sync");
+}
+
+#[test]
+fn polls_report_timerfd_eventfd_inotify_and_pidfd_readiness() {
+    if !ring_available() {
+        return;
+    }
+    let p = P::new("polls");
+    let (send, recv) = std::sync::mpsc::channel::<(&'static str, i32)>();
+    let sink = |name: &'static str| {
+        let send = send.clone();
+        Box::new(move |r: i32| send.send((name, r)).unwrap()) as PollSink
+    };
+    let r = p.reactor();
+    let timer = Arc::new(sys::timer::create_monotonic().unwrap());
+    let efd = Arc::new(sys::notify::eventfd().unwrap());
+    let ino = Arc::new(sys::notify::inotify().unwrap());
+    let watched = p.dir.join("watched");
+    std::fs::create_dir(&watched).unwrap();
+    sys::notify::add_watch(&ino, watched.to_str().unwrap()).unwrap();
+    let mut child = std::process::Command::new("true").spawn().unwrap();
+    let pidfd: Holder = Arc::new(sys::process::pidfd_open(child.id() as i32).unwrap());
+    r.poll(timer.clone(), codes::POLLIN, sink("timerfd")).unwrap();
+    r.poll(efd.clone(), codes::POLLIN, sink("eventfd")).unwrap();
+    r.poll(ino.clone(), codes::POLLIN, sink("inotify")).unwrap();
+    r.poll(pidfd, codes::POLLIN, sink("pidfd")).unwrap();
+    // Nothing is ready yet but the child, which may already have exited.
+    sys::timer::arm_once(&timer, Duration::from_millis(5)).unwrap();
+    sys::notify::signal(&efd).unwrap();
+    std::fs::write(p.dir.join("file"), b"x").unwrap();
+    std::fs::rename(p.dir.join("file"), watched.join("file")).unwrap();
+    let mut seen = Vec::new();
+    while seen.len() < 4 {
+        let (name, r) = recv.recv_timeout(LIMIT).expect("a readiness report");
+        assert!(r > 0 && r as u32 & codes::POLLIN != 0, "{name}: {r}");
+        seen.push(name);
+    }
+    seen.sort();
+    assert_eq!(seen, ["eventfd", "inotify", "pidfd", "timerfd"]);
+    let _ = child.wait();
+    // A removed poll reports -ECANCELED, once.
+    let quiet = Arc::new(sys::notify::eventfd().unwrap());
+    let key = r.poll(quiet, codes::POLLIN, sink("quiet")).unwrap();
+    r.remove_poll(key);
+    assert_eq!(recv.recv_timeout(LIMIT).unwrap(), ("quiet", -codes::ECANCELED));
+    assert!(recv.recv_timeout(Duration::from_millis(20)).is_err());
+}

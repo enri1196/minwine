@@ -46,6 +46,7 @@ pub mod callbacks;
 pub mod client;
 pub mod clock;
 pub mod dispatch;
+pub mod io;
 pub mod local;
 pub mod modules;
 mod platform;

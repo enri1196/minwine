@@ -123,6 +123,9 @@ pub struct Runtime<H: Host> {
     /// The waitable-timer scheduler, started at the first `NtSetTimer`
     /// (D253).
     pub(crate) timers: OnceLock<crate::timers::Scheduler>,
+    /// The io_uring reactor (D257), the NT layer's executor of
+    /// asynchronous requests; its ring starts at the first one.
+    pub(crate) io: Option<crate::io::Reactor>,
 }
 
 impl<H: Host> std::fmt::Debug for Runtime<H> {
@@ -209,6 +212,7 @@ impl<H: Host> Runtime<H> {
             platform: OnceLock::new(),
             windows: Arc::new(Mutex::new(nt_layer::windows::Desktop::default())),
             timers: OnceLock::new(),
+            io: None,
         }
     }
 
@@ -228,6 +232,14 @@ impl<H: Host> Runtime<H> {
     /// adapter, shared by runtime, loader clients and NT dispatch (D93).
     pub fn new_in_process(vm: Arc<Mutex<Vm<H>>>, gateway: Arc<InProcessGateway>, ctx: CallCtx) -> Arc<Self> {
         let mut rt = Self::new(vm, gateway.clone(), gateway.memory(), ctx);
+        // The reactor's ring and thread start only at the first asynchronous
+        // request (D257); without its eventfd, those requests run on the
+        // blocking executor, as before Task 10.
+        if let Ok(reactor) = crate::io::Reactor::for_gateway(&gateway) {
+            let executor = reactor.executor();
+            gateway.with_nt_layer(|nt| nt.set_executor(executor));
+            rt.io = Some(reactor);
+        }
         rt.in_process = Some(gateway);
         let rt = Arc::new(rt);
         let _ = rt.me.set(Arc::downgrade(&rt));
@@ -599,6 +611,12 @@ impl<H: Host> Runtime<H> {
                     return status(s);
                 }
                 let c = self.gw_call(&call);
+                if matches!(nr, Sysno::NtReadFile | Sysno::NtWriteFile)
+                    && let Some(why) = self.io.as_ref().and_then(crate::io::Reactor::take_unreported_failure)
+                {
+                    // Once, on the thread whose request it refused (D257).
+                    self.log(&why);
+                }
                 if nr == Sysno::NtTerminateProcess && call.args[0] == 0 && c == Completion::Return(NtStatus::SUCCESS) {
                     // The broker ended the other threads: park them (D72).
                     self.threads.park_others(self.tid());

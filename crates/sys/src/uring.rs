@@ -68,6 +68,28 @@ pub fn disabled_sysctl() -> Option<u32> {
     fs::read_to_string("/proc/sys/kernel/io_uring_disabled").ok()?.trim().parse().ok()
 }
 
+/// The `errno` values and poll bits a ring's results carry, for callers
+/// with no `libc` of their own.
+pub mod codes {
+    pub const EINTR: i32 = libc::EINTR;
+    pub const EAGAIN: i32 = libc::EAGAIN;
+    pub const ECANCELED: i32 = libc::ECANCELED;
+    pub const ENOENT: i32 = libc::ENOENT;
+    pub const EALREADY: i32 = libc::EALREADY;
+    pub const EPIPE: i32 = libc::EPIPE;
+    pub const ENOSPC: i32 = libc::ENOSPC;
+    pub const EDQUOT: i32 = libc::EDQUOT;
+    pub const EFBIG: i32 = libc::EFBIG;
+    pub const EACCES: i32 = libc::EACCES;
+    pub const EPERM: i32 = libc::EPERM;
+    pub const EISDIR: i32 = libc::EISDIR;
+    pub const EBADF: i32 = libc::EBADF;
+    pub const EIO: i32 = libc::EIO;
+    pub const EBUSY: i32 = libc::EBUSY;
+    pub const POLLIN: u32 = libc::POLLIN as u32;
+    pub const POLLOUT: u32 = libc::POLLOUT as u32;
+}
+
 /// A descriptor kept open while an operation uses it.
 pub type Holder = Arc<dyn AsFd + Send + Sync>;
 
