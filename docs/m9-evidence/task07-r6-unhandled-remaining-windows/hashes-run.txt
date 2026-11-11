@@ -1,0 +1,6 @@
+SHA256 hash of C:\Users\enrico\AppData\Local\Temp\minwine-m9-task07-r6\m9_wait_races.exe:
+c6e8f98d83b650f09e7a4b8f2a6b3c6fad972e9988296c9eafbda1f8fc529f7a
+CertUtil: -hashfile command completed successfully.
+SHA256 hash of C:\Users\enrico\AppData\Local\Temp\minwine-m9-task07-r6\m9_apc.exe:
+c108c60f4d4f1920b42aa6d7ff14fcb7ca0d94c3a77d2fd28ba25be0a204828c
+CertUtil: -hashfile command completed successfully.
