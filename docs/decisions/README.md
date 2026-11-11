@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-258 entries: 247 active, 11 superseded.
+259 entries: 248 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -283,5 +283,6 @@ is in `claude.md`, section "Decisions".
 | D256 | M9 Task 09: item 3 closes on the NT-layer pended path; the kernelbase OVERLAPPED path moves to Task 11 | active | M9 | — | — | [D256-m9-task-09-item-3-closes-on-the-nt-layer-pended-path-the-kernelbase-overlapped-path-moves-to-task-11.md](D256-m9-task-09-item-3-closes-on-the-nt-layer-pended-path-the-kernelbase-overlapped-path-moves-to-task-11.md) |
 | D257 | M9 Task 10: one bounded io_uring reactor per process, the second executor of pending requests | active | M9 | — | — | [D257-m9-task-10-one-bounded-io-uring-reactor-per-process-and-its-request-executor.md](D257-m9-task-10-one-bounded-io-uring-reactor-per-process-and-its-request-executor.md) |
 | D258 | M9 Task 10: NtCancelIoFileEx finds pending requests; a request survives its thread; the last close cancels | active | M9 | — | — | [D258-m9-task-10-ntcanceliofileex-finds-requests-a-request-survives-its-thread-the-last-close-cancels.md](D258-m9-task-10-ntcanceliofileex-finds-requests-a-request-survives-its-thread-the-last-close-cancels.md) |
+| D259 | M9 Task 10: closes on its host tests; the guest case family and the end-to-end disabled-ring run move to Task 11 | active | M9 | — | — | [D259-m9-task-10-closes-on-its-host-tests-the-guest-case-family-and-the-end-to-end-disabled-ring-run-move-to-task-11.md](D259-m9-task-10-closes-on-its-host-tests-the-guest-case-family-and-the-end-to-end-disabled-ring-run-move-to-task-11.md) |
 
 <!-- index:end -->

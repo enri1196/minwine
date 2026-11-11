@@ -1024,7 +1024,7 @@ Commands, exit codes and log paths (`target/m9/task-09/closure-*`): `timeout 900
 Not claimed (D256): the kernelbase path is not tested; no guest request can pend before Tasks 10 and 11.
 Finished UTC: 2026-11-11; the commit that adds this entry on master. Task 09 is [DONE]: items 1, 2 and 3 are ticked with evidence.
 
-### Task 10 [PROGRESS] — Implement the io_uring reactor and race-safe cancellation
+### Task 10 [DONE] — Implement the io_uring reactor and race-safe cancellation
 
 **Dependencies:** 02, 09. **Primary files:** new `crates/sys` ring boundary;
 safe runtime reactor/request registry; syscall/error mappings; shutdown logic.
@@ -1073,7 +1073,11 @@ Benchmark baseline and result, if applicable: none measured against a baseline. 
 Remaining limitations / external blockers / follow-up owners: blocker for [DONE]: the guest-visible case family the validation matrix assigns to Task 10 (`m9_uring_*`, no-display: real regular-file and pipe traffic and the 10,000-request stress from a guest program) and an end-to-end run of the disabled-ring diagnostic (the `minwine[guest]:` line after a refused request) need a guest-openable asynchronous file object, which is Task 11's (`NtCreateFile` refuses one; Task 11 depends on Task 10). That is the same shape of cycle D256 resolved for Task 09; the user decides whether these move to Task 11 or Task 10 opens asynchronous files itself. Everything else for the completion items is done above. Follow-ups: Task 11 opens asynchronous file objects, passes `OVERLAPPED.Internal`/`hEvent` (D256), implements `CancelIo` (the calling thread's requests: `Requests::cancel_thread`, D258) and `CancelIoEx`, and adds the native fixture that decides D258's thread-exit rule; Task 12 posts port packets (`Notify::post_port`); Task 14 (pidfd) and Task 16 (inotify) use `Reactor::poll`; Task 15 pipes get real pipe file objects (the reactor already handles pipe descriptors); Task 44 evaluates SQPOLL, IOPOLL, registered buffers and files, provided-buffer rings and zero-copy, and whether the timer scheduler should move onto the ring. Limitations: the blocking executor still cannot cancel (a synchronous request another thread is blocked in is not found, D258); an asynchronous append or `FILE_WRITE_TO_END_OF_FILE` write, or any request while a byte-range lock exists in the process, completes on the calling thread (D257); a failed ring leaks the buffers and descriptors of the operations it could not finish; the ring's first creation and thread start happen under the NT-layer lock, once per process.
 Finished UTC and final revision or working-tree diff hash: 2026-11-11; the commit that adds this record on master. Task 10 stays [PROGRESS]: completion items 1, 2 and 3 are ticked under minwine with the tests above; the guest `m9_uring_*` family and the end-to-end disabled-ring run are blocked on Task 11 (above).
 
+Closure (2026-11-11, D259): the user decided that Task 10 closes on its host tests, with its three completion items ticked as recorded above. The guest `m9_uring_*` family and the end-to-end disabled-ring run move to Task 11 (D259). Task 10 is `[DONE]`.
+
 ### Task 11 [TODO] — Replace pseudo-overlapped wrappers with real Win32 asynchronous I/O
+
+Inherited (D259, from Task 10): the guest-visible `m9_uring_*` conformance family (no-display: real regular-file and pipe traffic and the 10,000-request stress from a guest program) and the end-to-end run of the disabled-ring diagnostic. Both need a guest-openable asynchronous file, which this task provides. Inherited (D256, from Task 09 item 3): the kernelbase stack-local IOSB and the `OVERLAPPED.Internal`/`InternalHigh` and `hEvent` path for `ReadFile`/`WriteFile`. Its completion items cover them.
 
 **Dependencies:** 07, 10. **Primary files:** `guest-dlls/kernelbase/src/{file,fileops}.rs`;
 ntdll stubs, NT file flags/status mappings and pending request integration.
