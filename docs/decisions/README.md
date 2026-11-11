@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-256 entries: 245 active, 11 superseded.
+258 entries: 247 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -281,5 +281,7 @@ is in `claude.md`, section "Decisions".
 | D254 | M9 Task 08: threadpool timers keep their one guest thread; host timer sinks share the scheduler (amends D253) | active | M9 | — | — | [D254-m9-task-08-threadpool-timers-keep-one-guest-thread-host-timer-sinks-on-the-scheduler-amends-d253.md](D254-m9-task-08-threadpool-timers-keep-one-guest-thread-host-timer-sinks-on-the-scheduler-amends-d253.md) |
 | D255 | M9 Task 09: pending I/O requests, one terminal publication, and the completion arguments of NtReadFile/NtWriteFile (amends D95) | active | M9 | — | — | [D255-m9-task-09-pending-io-requests-terminal-publication-and-read-write-completion-arguments-amends-d95.md](D255-m9-task-09-pending-io-requests-terminal-publication-and-read-write-completion-arguments-amends-d95.md) |
 | D256 | M9 Task 09: item 3 closes on the NT-layer pended path; the kernelbase OVERLAPPED path moves to Task 11 | active | M9 | — | — | [D256-m9-task-09-item-3-closes-on-the-nt-layer-pended-path-the-kernelbase-overlapped-path-moves-to-task-11.md](D256-m9-task-09-item-3-closes-on-the-nt-layer-pended-path-the-kernelbase-overlapped-path-moves-to-task-11.md) |
+| D257 | M9 Task 10: one bounded io_uring reactor per process, the second executor of pending requests | active | M9 | — | — | [D257-m9-task-10-one-bounded-io-uring-reactor-per-process-and-its-request-executor.md](D257-m9-task-10-one-bounded-io-uring-reactor-per-process-and-its-request-executor.md) |
+| D258 | M9 Task 10: NtCancelIoFileEx finds pending requests; a request survives its thread; the last close cancels | active | M9 | — | — | [D258-m9-task-10-ntcanceliofileex-finds-requests-a-request-survives-its-thread-the-last-close-cancels.md](D258-m9-task-10-ntcanceliofileex-finds-requests-a-request-survives-its-thread-the-last-close-cancels.md) |
 
 <!-- index:end -->

@@ -1024,7 +1024,7 @@ Commands, exit codes and log paths (`target/m9/task-09/closure-*`): `timeout 900
 Not claimed (D256): the kernelbase path is not tested; no guest request can pend before Tasks 10 and 11.
 Finished UTC: 2026-11-11; the commit that adds this entry on master. Task 09 is [DONE]: items 1, 2 and 3 are ticked with evidence.
 
-### Task 10 [TODO] — Implement the io_uring reactor and race-safe cancellation
+### Task 10 [PROGRESS] — Implement the io_uring reactor and race-safe cancellation
 
 **Dependencies:** 02, 09. **Primary files:** new `crates/sys` ring boundary;
 safe runtime reactor/request registry; syscall/error mappings; shutdown logic.
@@ -1057,6 +1057,13 @@ disabled-ring diagnostic profile. [io_uring setup](https://man7.org/linux/man-pa
 - [ ] Real asynchronous traffic and cancellation pass the state model tests.
 - [ ] Resource use is bounded; original buffers survive all cancel/completion races.
 - [ ] Ring shutdown and failure cannot leave guest waiters stranded.
+
+Execution record (first slice: the ring, the reactor, the request executor and NT cancellation)
+Owner / agent / session: agent session, 2026-11-11.
+Claimed UTC: 2026-11-11 (Task 09 [DONE] by D256 at ec1b2db).
+Starting branch, HEAD and worktree changes: master at ec1b2db, clean.
+Dependency evidence checked: Task 02 [DONE] (D218, D226, D227: the io_uring probes `sys::uring::{setup, opcodes, disabled_sysctl}` and the five required opcodes `READ`, `WRITE`, `POLL_ADD`, `TIMEOUT`, `ASYNC_CANCEL`, doctor checks `io_uring.setup` and `io_uring.op.*`; the pinned `io-uring` 0.7.15); Task 09 [DONE] via D256 (D255: `crates/nt-layer/src/pending.rs`, the second executor's contract: staging owned from submit to the original completion, the cancel's own ticket, `pend` before `STATUS_PENDING`, `NtCancelIoFileEx` to wire, thread-exit cancellation to decide); D95 and D243 (no blocking host work under the NT-layer lock; waits outside it); D92 (host `unsafe` only in `sys`); D253/D254 (the timer scheduler's thread, the model for a lazily started runtime thread).
+Design and decision entries: D257 (`docs/decisions/D257-m9-task-10-one-bounded-io-uring-reactor-per-process-and-its-request-executor.md`: the ring, its thread, the command queue, `user_data`, completions, staging, failure, shutdown, polls, the disabled ring, which requests use it) and D258 (`docs/decisions/D258-m9-task-10-ntcanceliofileex-finds-requests-a-request-survives-its-thread-the-last-close-cancels.md`: `NtCancelIoFileEx`, thread exit, last close), committed with this claim before any implementation. Microsoft Learn pages read for D258 on 2026-11-11: CancelIoEx, CancelIo, Canceling Pending I/O Operations, CloseHandle, Synchronous and Asynchronous I/O; the kernel-mode NtCancelIoFileEx page answered HTTP 404.
 
 ### Task 11 [TODO] — Replace pseudo-overlapped wrappers with real Win32 asynchronous I/O
 
