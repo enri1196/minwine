@@ -886,7 +886,7 @@ Native `run.cmd` SHA-256 aad0807a7e25da8653e78faf9ba46b6db7ebb90a941e80dc8729a04
 Remaining limitations (none gates the completion items, which are ticked with evidence): D251 and D252 choices are not observed natively: the APCs' order relative to the process's unhandled-exception filter (D252 runs them after the filter declines), whether Windows unwinds before running them, and any unwind that passes the dispatch frame in other cases. Ledger rows of `QueueUserAPC` and `NtQueueApcThread` stay `wontfix` (`M9-reopen-wontfix`) until the user confirms the reopening (Task 47). `NtQueueApcThreadEx`, `QueueUserAPC2`, `ZwAlertThread`, `ZwTestAlert`, `NtAlertResumeThread`, special user APCs stay not implemented (out of scope, recorded above). Thread-start delivery keeps the bridge, so an unhandled exception there still ends the process without draining (no guest frame exists); no activation context (Task 20); the D250 image rule.
 Finished UTC: 2026-11-11. Task 07 is [DONE]: every completion item is ticked with evidence (native `m9_apc` passes in r3 and r6; the tests above), all five native cases pass on their recorded runs (r6), and nothing that needs Windows evidence remains outstanding. The judgement behind closing it: the D251/D252 choices above are unobserved details, not completion items; if the user wants them observed, that is a new native run and a new decision, not a reopening of this task. Committed on master as the commit that adds this record.
 
-### Task 08 [TODO] — Add timerfd-backed waitable timers and a shared timer scheduler
+### Task 08 [PROGRESS] — Add timerfd-backed waitable timers and a shared timer scheduler
 
 **Dependencies:** 07. **Primary files:** new `sys` timer wrappers;
 NT timer object/handlers; runtime reactor interface;
