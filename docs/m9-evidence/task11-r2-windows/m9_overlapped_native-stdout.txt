@@ -1,0 +1,34 @@
+observe thread-exit-issue 0
+observe thread-exit-still-pending 0
+observe thread-exit-status-before-data 3221225760
+observe cancelio-idle-pipe 0
+observe pipe-handle-signalled-pending 0
+observe cancelio-other-thread-result 0
+observe cancelio-completed-on-return 1
+observe cancelio-aborted-count 0
+observe pipe-handle-signalled-after 0
+observe lowbit-event-signalled 1
+cancelio: ok
+observe fresh-file-signalled 1
+observe zero-read 998
+observe zero-result 0
+observe zero-count 0
+observe zero-file-signalled 0
+observe eof-read 998
+observe eof-internal 3221225489
+observe eof-result 39
+observe eof-count 0
+observe eof-event-signalled 1
+observe eof-file-signalled 0
+observe eof-result-again 39
+observe eof-result-again-count 0
+observe null-overlapped 88
+observe null-overlapped-count 0
+observe sync-read 0
+observe sync-offset-after 100
+observe sync-file-pointer 150
+observe cancelio-sync-file 0
+observe close-pending-issue 998
+observe close-pending-completed 1
+observe close-pending-status 3221225803
+m9 overlapped native: pass

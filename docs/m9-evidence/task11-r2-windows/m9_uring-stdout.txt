@@ -1,0 +1,17 @@
+observe zero-read-pended 1
+observe reads-pended 4
+reads: ok
+observe zero-write-pended 0
+writes: ok
+events: ok
+ex: ok
+observe cancelio-idle 0
+observe cancelio-synchronous 0
+cancel: ok
+observe sync-offset-after 2000
+sync: ok
+observe stress-pended 10008
+stress: ok
+observe fresh-handle-signalled 1
+observe null-overlapped-on-async 88
+m9 uring: pass

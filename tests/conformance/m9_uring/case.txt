@@ -8,10 +8,14 @@
 # mapping view (tests/guest-progs/m9_uring.c). Self-checking against the
 # documented contract, accepting an immediate or a pending completion
 # wherever Windows allows both: no goldens. Run explicitly while M9 is in
-# progress. No native Windows run is recorded yet (D244); none is claimed.
+# progress. Native Windows Server 2025 (run 43274034727, built from b91ebec)
+# passes every check; the evidence is docs/m9-evidence/task11-r2-windows.
+# The first run (43083202578) failed one check, a last-error assumption the
+# fixture no longer makes (005a571); its evidence stays in task11-r1-windows.
 exe = m9_uring.exe
 since = M9
 oracle = no
 timeout-seconds = 180
 profiles = no-display native-windows
 release-profiles = no-display native-windows
+windows-evidence = docs/m9-evidence/task11-r2-windows
