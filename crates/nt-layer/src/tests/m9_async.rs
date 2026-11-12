@@ -190,13 +190,64 @@ fn what_the_executor_cannot_express_completes_on_the_calling_thread() {
     assert_eq!(t.rw(Sysno::NtWriteFile, g, Handle::NULL, IOSB, 1, 0), NtStatus::SUCCESS);
     assert_eq!(std::fs::read(t._dirs.path("work/b.bin")).unwrap(), b"xy");
     assert!(fake.jobs.lock().unwrap().is_empty(), "none reached the executor");
-    // A zero-length read or write completes before its call returns (D260).
+    // A zero-length write completes before its call returns (D264).
     t.m.write(IOSB, &[0xEE; 16]).unwrap();
-    assert_eq!(t.rw(Sysno::NtReadFile, f, Handle::NULL, IOSB, 0, 0), NtStatus::SUCCESS);
-    assert_eq!(t.m.read_vec(IOSB, 16).unwrap(), [0u8; 16], "(STATUS_SUCCESS, 0)");
     assert_eq!(t.rw(Sysno::NtWriteFile, f, Handle::NULL, IOSB, 0, 3), NtStatus::SUCCESS);
+    assert_eq!(t.m.read_vec(IOSB, 16).unwrap(), [0u8; 16], "(STATUS_SUCCESS, 0)");
     assert!(fake.jobs.lock().unwrap().is_empty(), "none reached the executor");
     assert_eq!(std::fs::read(t._dirs.path("work/a.bin")).unwrap(), b"abcde");
+}
+
+#[test]
+fn a_zero_length_read_pends_with_the_executor_and_a_zero_length_write_does_not() {
+    // D264 (native: Windows Server 2025 24H2 pended a zero-length overlapped
+    // read and completed a zero-length overlapped write at once).
+    let (mut t, fake) = T::with_fake("async-zero");
+    let f = t.async_file("work/a.bin", b"0123456789", RW_ACCESS);
+    let e = t.async_event(true);
+    t.m.write(IOSB, &[0xEE; 16]).unwrap();
+    t.m.write(BUF, &[0xEE; 4]).unwrap();
+    assert_eq!(t.rw(Sysno::NtReadFile, f, e, IOSB, 0, 5), NtStatus::PENDING);
+    assert!(!t.is_set(e), "reset when the operation began");
+    assert_eq!(t.poll_handle(f), NtStatus::TIMEOUT, "the file object's event is reset too");
+    assert_eq!(t.m.read_vec(IOSB, 16).unwrap(), vec![0xEE; 16], "the IOSB is not written at STATUS_PENDING");
+    assert!(t.b.next_user_apc(&CTX).is_none(), "no APC before completion");
+    let job = T::take_job(&fake);
+    assert_eq!(job.job.operation, pending::Operation::Read { offset: Some(5), length: 0 });
+    assert_eq!(t.b.requests().state(job.job.id), pending::State::Submitted);
+    // Its completion: 0 bytes, published in D255's order.
+    let r = t.finish(job, Ok((NtStatus::SUCCESS, 0)), b"");
+    assert_eq!((r.status, r.event, r.apc), (NtStatus::SUCCESS, true, Some(Ok(()))));
+    assert_eq!(t.iosb_at(IOSB), (NtStatus::SUCCESS, 0));
+    assert_eq!(t.m.read_vec(BUF, 4).unwrap(), vec![0xEE; 4], "no byte written");
+    assert!(t.is_set(e));
+    assert_eq!(t.poll_handle(f), NtStatus::SUCCESS);
+    assert_eq!(
+        t.b.next_user_apc(&CTX).map(|a| (a.routine, a.argument1)),
+        Some((ROUTINE, IOSB)),
+        "on the issuing thread"
+    );
+    assert!(t.b.requests().is_empty());
+
+    // A zero-length write: before the call returns, without the executor,
+    // with its event set and its APC queued.
+    let e2 = t.async_event(false);
+    t.m.write(IOSB, &[0xEE; 16]).unwrap();
+    assert_eq!(t.rw(Sysno::NtWriteFile, f, e2, IOSB, 0, 3), NtStatus::SUCCESS);
+    assert_eq!(t.iosb_at(IOSB), (NtStatus::SUCCESS, 0));
+    assert!(t.is_set(e2));
+    assert_eq!(t.b.next_user_apc(&CTX).map(|a| (a.routine, a.argument1)), Some((ROUTINE, IOSB)));
+    assert!(fake.jobs.lock().unwrap().is_empty(), "the write never reached the executor");
+    assert_eq!(std::fs::read(t._dirs.path("work/a.bin")).unwrap(), b"0123456789");
+
+    // A disabled ring refuses a zero-length read as any other (D257, D264).
+    *fake.refuse_ready.lock().unwrap() = Some(NtStatus::NOT_SUPPORTED);
+    t.m.write(IOSB, &[0xEE; 16]).unwrap();
+    assert_eq!(t.rw(Sysno::NtReadFile, f, e, IOSB, 0, 0), NtStatus::NOT_SUPPORTED);
+    assert_eq!(t.m.read_vec(IOSB, 16).unwrap(), vec![0xEE; 16]);
+    assert!(t.is_set(e), "nothing reset");
+    assert_eq!(t.rw(Sysno::NtWriteFile, f, Handle::NULL, IOSB, 0, 0), NtStatus::SUCCESS, "a write does not need it");
+    assert!(t.b.requests().is_empty());
 }
 
 #[test]
@@ -388,8 +439,9 @@ fn nt_create_file_opens_an_asynchronous_file_object_whose_handle_waits_for_its_r
     assert_eq!(t.rw(Sysno::NtReadFile, f, Handle::NULL, IOSB, 2, 0), NtStatus::INSUFFICIENT_RESOURCES);
     assert_eq!(t.poll_handle(f), NtStatus::TIMEOUT, "reset at submission, not set after an immediate error");
     *fake.refuse_submit.lock().unwrap() = None;
-    // An immediate success (zero length): set before the call returns.
-    assert_eq!(t.rw(Sysno::NtReadFile, f, Handle::NULL, IOSB, 0, 0), NtStatus::SUCCESS);
+    // An immediate success (a zero-length write, D264): set before the call
+    // returns.
+    assert_eq!(t.rw(Sysno::NtWriteFile, f, Handle::NULL, IOSB, 0, 0), NtStatus::SUCCESS);
     assert_eq!(t.poll_handle(f), NtStatus::SUCCESS);
     // A duplicate handle names the same object and the same event.
     t.m.write_u64(OUT, 0).unwrap();

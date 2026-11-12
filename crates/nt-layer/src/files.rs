@@ -304,11 +304,13 @@ pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -
         Object::File(f) if mode == pending::Mode::Asynchronous && !f.is_dir => b.executor.clone(),
         _ => None,
     };
-    let append_only = matches!(operation, pending::Operation::Write { .. }) && access.0 & acc::FILE_WRITE_DATA == 0;
-    // A zero-length request completes before its call returns (D260).
+    let is_write = matches!(operation, pending::Operation::Write { .. });
+    let append_only = is_write && access.0 & acc::FILE_WRITE_DATA == 0;
+    // A zero-length read pends like any other read; a zero-length write
+    // completes before its call returns (D264, on native evidence).
     let executor = executor.filter(|_| {
         matches!(offset, Some(o) if o >= 0)
-            && length > 0
+            && (length > 0 || !is_write)
             && !append_only
             && b.locks.lock().unwrap_or_else(|p| p.into_inner()).is_empty()
     });
