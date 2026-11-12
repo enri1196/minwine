@@ -455,6 +455,71 @@ pub extern "system" fn NtCancelIoFile(file: u64, io_status: u64) -> u32 {
     call(Sysno::NtCancelIoFile, &[file, io_status])
 }
 
+/// `NTSTATUS NtCreateIoCompletion(PHANDLE IoCompletionHandle, ACCESS_MASK DesiredAccess,
+/// POBJECT_ATTRIBUTES ObjectAttributes, ULONG NumberOfConcurrentThreads)` (D267)
+#[unsafe(no_mangle)]
+pub extern "system" fn NtCreateIoCompletion(handle: u64, access: u32, oa: u64, count: u32) -> u32 {
+    call(Sysno::NtCreateIoCompletion, &[handle, access as u64, oa, count as u64])
+}
+
+/// `NTSTATUS NtOpenIoCompletion(PHANDLE IoCompletionHandle, ACCESS_MASK DesiredAccess,
+/// POBJECT_ATTRIBUTES ObjectAttributes)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtOpenIoCompletion(handle: u64, access: u32, oa: u64) -> u32 {
+    call(Sysno::NtOpenIoCompletion, &[handle, access as u64, oa])
+}
+
+/// `NTSTATUS NtSetIoCompletion(HANDLE IoCompletionHandle, PVOID KeyContext, PVOID ApcContext,
+/// NTSTATUS IoStatus, ULONG_PTR IoStatusInformation)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtSetIoCompletion(port: u64, key: u64, context: u64, status: u32, information: u64) -> u32 {
+    call(Sysno::NtSetIoCompletion, &[port, key, context, status as u64, information])
+}
+
+/// `NTSTATUS NtSetIoCompletionEx(HANDLE IoCompletionHandle, HANDLE IoCompletionPacketHandle,
+/// PVOID KeyContext, PVOID ApcContext, NTSTATUS IoStatus, ULONG_PTR IoStatusInformation)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtSetIoCompletionEx(
+    port: u64,
+    reserve: u64,
+    key: u64,
+    context: u64,
+    status: u32,
+    information: u64,
+) -> u32 {
+    call(Sysno::NtSetIoCompletionEx, &[port, reserve, key, context, status as u64, information])
+}
+
+/// `NTSTATUS NtRemoveIoCompletion(HANDLE IoCompletionHandle, PVOID *KeyContext,
+/// PVOID *ApcContext, PIO_STATUS_BLOCK IoStatusBlock, PLARGE_INTEGER Timeout)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtRemoveIoCompletion(port: u64, key: u64, context: u64, io_status: u64, timeout: u64) -> u32 {
+    call(Sysno::NtRemoveIoCompletion, &[port, key, context, io_status, timeout])
+}
+
+/// `NTSTATUS NtRemoveIoCompletionEx(HANDLE IoCompletionHandle,
+/// PFILE_IO_COMPLETION_INFORMATION IoCompletionInformation, ULONG Count,
+/// PULONG NumEntriesRemoved, PLARGE_INTEGER Timeout, BOOLEAN Alertable)`: an
+/// alertable removal that returns `STATUS_USER_APC` calls the APCs first.
+#[unsafe(no_mangle)]
+pub extern "system" fn NtRemoveIoCompletionEx(
+    port: u64,
+    entries: u64,
+    count: u32,
+    removed: u64,
+    timeout: u64,
+    alertable: u8,
+) -> u32 {
+    after_wait(call(Sysno::NtRemoveIoCompletionEx, &[port, entries, count as u64, removed, timeout, alertable as u64]))
+}
+
+/// `NTSTATUS NtQueryIoCompletion(HANDLE IoCompletionHandle,
+/// IO_COMPLETION_INFORMATION_CLASS Class, PVOID Information, ULONG Length, PULONG ResultLength)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtQueryIoCompletion(port: u64, class: u32, info: u64, length: u32, ret: u64) -> u32 {
+    call(Sysno::NtQueryIoCompletion, &[port, class as u64, info, length as u64, ret])
+}
+
 /// `NTSTATUS NtQueryVolumeInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoStatusBlock,
 /// PVOID FsInformation, ULONG Length, FS_INFORMATION_CLASS FsInformationClass)`
 #[unsafe(no_mangle)]

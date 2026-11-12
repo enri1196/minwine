@@ -34,6 +34,7 @@ NtContinue
 NtContinueEx
 NtCreateEvent
 NtCreateFile
+NtCreateIoCompletion
 NtCreateMutant
 NtCreateSection
 NtCreateSemaphore
@@ -52,6 +53,7 @@ NtLockFile
 NtMapViewOfSection
 NtOpenEvent
 NtOpenFile
+NtOpenIoCompletion
 NtOpenMutant
 NtOpenSection
 NtOpenSemaphore
@@ -67,6 +69,7 @@ NtQueryFullAttributesFile
 NtQueryInformationFile
 NtQueryInformationProcess
 NtQueryInformationThread
+NtQueryIoCompletion
 NtQueryMutant
 NtQueryObject
 NtQueryPerformanceCounter
@@ -80,6 +83,8 @@ NtRaiseException
 NtReadFile
 NtReleaseMutant
 NtReleaseSemaphore
+NtRemoveIoCompletion
+NtRemoveIoCompletionEx
 NtResetEvent
 NtResumeThread
 NtSetContextThread
@@ -88,6 +93,8 @@ NtSetEventBoostPriority
 NtSetInformationFile
 NtSetInformationObject
 NtSetInformationThread
+NtSetIoCompletion
+NtSetIoCompletionEx
 NtSetTimer
 NtSignalAndWaitForSingleObject
 NtSuspendThread
@@ -405,6 +412,7 @@ ZwContinue = NtContinue
 ZwContinueEx = NtContinueEx
 ZwCreateEvent = NtCreateEvent
 ZwCreateFile = NtCreateFile
+ZwCreateIoCompletion = NtCreateIoCompletion
 ZwCreateMutant = NtCreateMutant
 ZwCreateSection = NtCreateSection
 ZwCreateSemaphore = NtCreateSemaphore
@@ -422,6 +430,7 @@ ZwLockFile = NtLockFile
 ZwMapViewOfSection = NtMapViewOfSection
 ZwOpenEvent = NtOpenEvent
 ZwOpenFile = NtOpenFile
+ZwOpenIoCompletion = NtOpenIoCompletion
 ZwOpenMutant = NtOpenMutant
 ZwOpenSection = NtOpenSection
 ZwOpenSemaphore = NtOpenSemaphore
@@ -437,6 +446,7 @@ ZwQueryFullAttributesFile = NtQueryFullAttributesFile
 ZwQueryInformationFile = NtQueryInformationFile
 ZwQueryInformationProcess = NtQueryInformationProcess
 ZwQueryInformationThread = NtQueryInformationThread
+ZwQueryIoCompletion = NtQueryIoCompletion
 ZwQueryMutant = NtQueryMutant
 ZwQueryObject = NtQueryObject
 ZwQueryPerformanceCounter = NtQueryPerformanceCounter
@@ -450,6 +460,8 @@ ZwRaiseException = NtRaiseException
 ZwReadFile = NtReadFile
 ZwReleaseMutant = NtReleaseMutant
 ZwReleaseSemaphore = NtReleaseSemaphore
+ZwRemoveIoCompletion = NtRemoveIoCompletion
+ZwRemoveIoCompletionEx = NtRemoveIoCompletionEx
 ZwResetEvent = NtResetEvent
 ZwResumeThread = NtResumeThread
 ZwSetContextThread = NtSetContextThread
@@ -458,6 +470,8 @@ ZwSetEventBoostPriority = NtSetEventBoostPriority
 ZwSetInformationFile = NtSetInformationFile
 ZwSetInformationObject = NtSetInformationObject
 ZwSetInformationThread = NtSetInformationThread
+ZwSetIoCompletion = NtSetIoCompletion
+ZwSetIoCompletionEx = NtSetIoCompletionEx
 ZwSetTimer = NtSetTimer
 ZwSignalAndWaitForSingleObject = NtSignalAndWaitForSingleObject
 ZwSuspendThread = NtSuspendThread

@@ -64,6 +64,10 @@ ntdll! {
     fn NtFlushBuffersFile(file: u64, iosb: u64) -> u32;
     fn NtCancelIoFileEx(file: u64, request: u64, iosb: u64) -> u32;
     fn NtCancelIoFile(file: u64, iosb: u64) -> u32;
+    fn NtCreateIoCompletion(handle: u64, access: u32, oa: u64, count: u32) -> u32;
+    fn NtSetIoCompletion(port: u64, key: u64, context: u64, status: u32, information: u64) -> u32;
+    fn NtRemoveIoCompletion(port: u64, key: u64, context: u64, iosb: u64, timeout: u64) -> u32;
+    fn NtRemoveIoCompletionEx(port: u64, entries: u64, count: u32, removed: u64, timeout: u64, alertable: u8) -> u32;
     fn NtQueryVolumeInformationFile(file: u64, iosb: u64, info: u64, length: u32, class: u32) -> u32;
     fn NtDuplicateObject(sp: u64, source: u64, tp: u64, target: u64, access: u32, attributes: u32, options: u32) -> u32;
     fn NtQueryObject(handle: u64, class: u32, info: u64, length: u32, ret: u64) -> u32;

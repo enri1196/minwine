@@ -33,6 +33,7 @@ pub mod file;
 pub mod file_version;
 pub mod fileops;
 pub mod find;
+pub mod iocp;
 mod imports;
 pub mod mapping;
 pub mod memory;

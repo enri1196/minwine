@@ -1,0 +1,20 @@
+# M9 Task 12 (D267): I/O completion ports through kernel32, the M9 exit
+# fixture "overlapped file read with an IOCP": posted packets with full-width
+# keys and OVERLAPPED pointers, FIFO removal and batches
+# (GetQueuedCompletionStatusEx), eight overlapped reads of a regular file
+# outstanding at once on an associated handle (each posts exactly one packet,
+# bytes checked against the file's pattern), short and end-of-file reads, the
+# low-bit event, FILE_SKIP_COMPLETION_PORT_ON_SUCCESS, one association per
+# handle and duplicated handles, concurrency 1 with busy and waiting workers,
+# LIFO release of waiting threads, a thread exit that frees the slot, port
+# close with blocked removers (ERROR_ABANDONED_WAIT_0) and with reads
+# outstanding, an alertable removal ended by an APC, and process exit with a
+# thread still blocked (tests/guest-progs/m9_iocp.c). Self-checking against
+# the documented contract; what the documentation leaves open is printed as
+# "observe" lines: no goldens. Run explicitly while M9 is in progress.
+exe = m9_iocp.exe
+since = M9
+oracle = no
+timeout-seconds = 180
+profiles = no-display native-windows
+release-profiles = no-display native-windows

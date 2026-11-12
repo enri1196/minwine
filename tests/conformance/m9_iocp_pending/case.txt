@@ -1,0 +1,12 @@
+# M9 Task 12 (D267): m9_iocp with --expect-pending: under minwine the io_uring
+# reactor runs every asynchronous read, so every read of the reads family must
+# return ERROR_IO_PENDING and its packet comes from real pending work
+# (tests/guest-progs/m9_iocp.c). minwine's rule, not a Windows observation:
+# minwine only.
+exe = m9_iocp.exe
+args = --expect-pending
+since = M9
+oracle = no
+timeout-seconds = 180
+profiles = no-display
+release-profiles = no-display

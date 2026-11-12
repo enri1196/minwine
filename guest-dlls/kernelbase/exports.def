@@ -39,6 +39,7 @@ CreateFileA
 CreateFileMappingA
 CreateFileMappingW
 CreateFileW
+CreateIoCompletionPort
 CreateMutexA
 CreateMutexExA
 CreateMutexExW
@@ -217,6 +218,8 @@ GetProcessHeap
 GetProcessHeaps
 GetProcessIdOfThread
 GetProductInfo
+GetQueuedCompletionStatus
+GetQueuedCompletionStatusEx
 GetShortPathNameA
 GetShortPathNameW
 GetStartupInfoA
@@ -353,6 +356,7 @@ OutputDebugStringW
 PathCchSkipRoot
 PeekConsoleInputA
 PeekConsoleInputW
+PostQueuedCompletionStatus
 PulseEvent
 QueryPerformanceCounter
 QueryPerformanceFrequency
@@ -424,6 +428,7 @@ SetFileApisToANSI
 SetFileApisToOEM
 SetFileAttributesA
 SetFileAttributesW
+SetFileCompletionNotificationModes
 SetFileInformationByHandle
 SetFilePointer
 SetFilePointerEx
