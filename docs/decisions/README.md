@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-275 entries: 264 active, 11 superseded.
+277 entries: 266 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -295,10 +295,12 @@ is in `claude.md`, section "Decisions".
 | D268 | M9 Task 12: thread-pool I/O, one process port, start and cancel accounting | active | M9 | — | — | [D268-m9-task-12-thread-pool-i-o-one-process-port-start-and-cancel-accounting.md](D268-m9-task-12-thread-pool-i-o-one-process-port-start-and-cancel-accounting.md) |
 | D269 | M9 Task 12: native evidence: an associated file refuses an APC routine, and a synchronous file refuses a port (amends D267) | active | M9 | — | — | [D269-m9-task-12-native-evidence-an-associated-file-refuses-an-apc-routine-and-a-synchronous-file-refuses-a-port-amends-d267.md](D269-m9-task-12-native-evidence-an-associated-file-refuses-an-apc-routine-and-a-synchronous-file-refuses-a-port-amends-d267.md) |
 | D270 | M9 Task 12: the remaining limitations are closed as bounded or not needed; SuspendThread's effect on the active count is observed natively | active | M9 | — | — | [D270-m9-task-12-limitations-closed-as-bounded-or-not-needed-and-a-native-suspend-check.md](D270-m9-task-12-limitations-closed-as-bounded-or-not-needed-and-a-native-suspend-check.md) |
-| D271 | M9 Task 13: the application-child bootstrap protocol and the handle transfer ABI | active | M9 | D274, D275 | — | [D271-m9-task-13-child-bootstrap-protocol-and-the-handle-transfer-abi.md](D271-m9-task-13-child-bootstrap-protocol-and-the-handle-transfer-abi.md) |
-| D272 | M9 Task 13: the family arena: shared sync objects, mixed waits, owner death and process/thread ids | active | M9 | — | — | [D272-m9-task-13-the-family-arena-shared-sync-objects-mixed-waits-owner-death-and-ids.md](D272-m9-task-13-the-family-arena-shared-sync-objects-mixed-waits-owner-death-and-ids.md) |
-| D273 | M9 Task 13: the namespace reach of a process family, descriptor custody, and independent roots | active | M9 | — | — | [D273-m9-task-13-namespace-reach-of-a-process-family-descriptor-custody-and-independent-roots.md](D273-m9-task-13-namespace-reach-of-a-process-family-descriptor-custody-and-independent-roots.md) |
+| D271 | M9 Task 13: the application-child bootstrap protocol and the handle transfer ABI | active | M9 | D274, D275, D276 | — | [D271-m9-task-13-child-bootstrap-protocol-and-the-handle-transfer-abi.md](D271-m9-task-13-child-bootstrap-protocol-and-the-handle-transfer-abi.md) |
+| D272 | M9 Task 13: the family arena: shared sync objects, mixed waits, owner death and process/thread ids | active | M9 | D276 | — | [D272-m9-task-13-the-family-arena-shared-sync-objects-mixed-waits-owner-death-and-ids.md](D272-m9-task-13-the-family-arena-shared-sync-objects-mixed-waits-owner-death-and-ids.md) |
+| D273 | M9 Task 13: the namespace reach of a process family, descriptor custody, and independent roots | active | M9 | D276 | — | [D273-m9-task-13-namespace-reach-of-a-process-family-descriptor-custody-and-independent-roots.md](D273-m9-task-13-namespace-reach-of-a-process-family-descriptor-custody-and-independent-roots.md) |
 | D274 | M9 Task 13: bootstrap details settled in implementation (amends D271) | active | M9 | — | — | [D274-m9-task-13-bootstrap-details-settled-in-implementation-amends-d271.md](D274-m9-task-13-bootstrap-details-settled-in-implementation-amends-d271.md) |
-| D275 | M9 Task 13: native evidence: inheritable completion ports and waitable timers reach the child (amends D271) | active | M9 | — | — | [D275-m9-task-13-native-evidence-inheritable-ports-and-timers-reach-the-child-amends-d271.md](D275-m9-task-13-native-evidence-inheritable-ports-and-timers-reach-the-child-amends-d271.md) |
+| D275 | M9 Task 13: native evidence: inheritable completion ports and waitable timers reach the child (amends D271) | active | M9 | D276 | — | [D275-m9-task-13-native-evidence-inheritable-ports-and-timers-reach-the-child-amends-d271.md](D275-m9-task-13-native-evidence-inheritable-ports-and-timers-reach-the-child-amends-d271.md) |
+| D276 | M9 Task 13: the user's decisions on the four Task 13 choices | active | M9 | — | — | [D276-m9-task-13-the-users-decisions-on-the-task-13-choices.md](D276-m9-task-13-the-users-decisions-on-the-task-13-choices.md) |
+| D277 | M9 Task 13: family waitable timers and family completion ports | active | M9 | — | — | [D277-m9-task-13-family-waitable-timers-and-family-completion-ports.md](D277-m9-task-13-family-waitable-timers-and-family-completion-ports.md) |
 
 <!-- index:end -->

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-12
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D276
 - **Superseded by:** —
 
 **Decision.** D223's boundary stays: a root launch and its descendants form one

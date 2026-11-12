@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-12
 - **Milestone:** M9
-- **Amended by:** D274, D275
+- **Amended by:** D274, D275, D276
 - **Superseded by:** —
 
 **Decision.** An application child receives its whole start state from its

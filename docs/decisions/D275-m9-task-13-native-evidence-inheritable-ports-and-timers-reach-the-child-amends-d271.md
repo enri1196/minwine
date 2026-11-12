@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-12
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D276
 - **Superseded by:** —
 
 **Observed.** Native run `43295623096` of `m9_inherit_native` (built from
