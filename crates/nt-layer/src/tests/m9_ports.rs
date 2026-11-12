@@ -277,10 +277,17 @@ fn a_file_object_is_associated_once_with_a_full_width_key() {
     // ApcContext 0 (an event with its low bit set, D260): no packet.
     assert_eq!(t.port_write(f, Handle::NULL, 0, 0, b"ef"), NtStatus::SUCCESS);
     assert_eq!(t.port_remove(p).0, NtStatus::TIMEOUT);
-    // An APC routine: the APC, no packet.
-    assert_eq!(t.port_write(f, Handle::NULL, 0x7000_1000, OVL, b"gh"), NtStatus::SUCCESS);
+    // An APC routine is refused before anything happens (ReadFileEx on an
+    // associated handle, observed natively, D269).
+    let e = t.port_event();
+    t.call(RawCall::new(Sysno::NtSetEvent, &[e.0, 0]));
+    assert_eq!(t.port_write(f, e, 0x7000_1000, OVL, b"gh"), NtStatus::INVALID_PARAMETER);
     assert_eq!(t.port_remove(p).0, NtStatus::TIMEOUT);
-    assert!(t.b.next_user_apc(&CTX).is_some());
+    assert!(t.b.next_user_apc(&CTX).is_none());
+    let poll = t.port_timeout(Some(0));
+    assert_eq!(t.call(RawCall::new(Sysno::NtWaitForSingleObject, &[e.0, 0, poll])), NtStatus(0), "not reset");
+    assert_eq!(t.port_write(f, Handle::NULL, 0, OVL, b"gh"), NtStatus::SUCCESS);
+    assert_eq!(t.port_remove(p).1, KEY);
     // An immediate failure posts nothing: a read of a directory-free file
     // past its end is STATUS_END_OF_FILE (an error).
     t.m.write_u64(P_OFF, 1 << 30).unwrap();
@@ -308,7 +315,8 @@ fn notification_modes_skip_an_immediate_success_packet_and_the_file_event() {
     let f = t.port_file("work/a.bin", 0);
     let sync = t.port_file("work/b.bin", opt::FILE_SYNCHRONOUS_IO_NONALERT);
     assert_eq!(t.port_associate(f, p, 1, 16), NtStatus::SUCCESS);
-    assert_eq!(t.port_associate(sync, p, 2, 16), NtStatus::SUCCESS, "a synchronous file object too");
+    // A synchronous file object takes no port (observed natively, D269).
+    assert_eq!(t.port_associate(sync, p, 2, 16), NtStatus::INVALID_PARAMETER);
     assert_eq!(t.port_modes(f, 8), NtStatus::INVALID_PARAMETER);
     assert_eq!(t.port_modes(f, modes::SKIP_COMPLETION_PORT_ON_SUCCESS), NtStatus::SUCCESS);
     assert_eq!(t.port_modes(f, modes::SKIP_SET_EVENT_ON_HANDLE), NtStatus::SUCCESS);
@@ -327,10 +335,10 @@ fn notification_modes_skip_an_immediate_success_packet_and_the_file_event() {
     let poll = t.port_timeout(Some(0));
     assert_eq!(t.call(RawCall::new(Sysno::NtWaitForSingleObject, &[e.0, 0, poll])), NtStatus(0));
     assert_eq!(t.call(RawCall::new(Sysno::NtWaitForSingleObject, &[f.0, 0, poll])), NtStatus::TIMEOUT);
-    // The mode needs an asynchronous file object: a synchronous one posts.
+    // A synchronous file object still takes the modes; it has no port.
     assert_eq!(t.port_modes(sync, modes::SKIP_COMPLETION_PORT_ON_SUCCESS), NtStatus::SUCCESS);
     assert_eq!(t.port_write(sync, Handle::NULL, 0, OVL, b"cd"), NtStatus::SUCCESS);
-    assert_eq!(t.port_remove(p), (NtStatus::SUCCESS, 2, OVL, (NtStatus::SUCCESS, 2)));
+    assert_eq!(t.port_remove(p).0, NtStatus::TIMEOUT);
 }
 
 /// An executor that holds its jobs: the test completes them.

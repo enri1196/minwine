@@ -299,6 +299,14 @@ pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -
     }
     let apc = (notify.apc_routine != 0)
         .then_some(pending::ApcDescriptor { routine: notify.apc_routine, context: notify.apc_context });
+    // A file object with a completion port refuses an APC routine
+    // (ReadFileEx/WriteFileEx), observed natively (D269).
+    if let Object::File(f) = &object
+        && apc.is_some()
+        && f.completion.lock().unwrap_or_else(|e| e.into_inner()).is_some()
+    {
+        return Err(NtStatus::INVALID_PARAMETER);
+    }
     // The file object's completion port, for a call with no APC routine and
     // a nonzero ApcContext (D267 item 5; kernelbase passes 0 for an event
     // with its low bit set, D260).

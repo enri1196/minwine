@@ -240,9 +240,15 @@ impl RemoveOp {
 }
 
 /// `NtSetInformationFile(FileCompletionInformation)` (D267 item 3): `file`
-/// gets `port` (needs `MODIFY_STATE`) and `key`, once.
+/// gets `port` (needs `MODIFY_STATE`) and `key`, once; a synchronous file
+/// object none (D269).
 pub(crate) fn associate(b: &NtLayer, file: &crate::FileObject, port: Handle, key: u64) -> Result<(), NtStatus> {
     let p = port_of(b, port, ioc::MODIFY_STATE)?;
+    // A synchronous file object takes no port, observed natively (D269).
+    use nt_types::file::options::{FILE_SYNCHRONOUS_IO_ALERT, FILE_SYNCHRONOUS_IO_NONALERT};
+    if file.mode & (FILE_SYNCHRONOUS_IO_ALERT | FILE_SYNCHRONOUS_IO_NONALERT) != 0 {
+        return Err(NtStatus::INVALID_PARAMETER);
+    }
     let mut slot = file.completion.lock().unwrap_or_else(|e| e.into_inner());
     if slot.is_some() {
         return Err(NtStatus::INVALID_PARAMETER);

@@ -364,6 +364,7 @@ RtlpWaitForCriticalSection
 RtlxAnsiStringToUnicodeSize
 RtlxUnicodeStringToAnsiSize
 TpAllocCleanupGroup
+TpAllocIoCompletion
 TpAllocPool
 TpAllocTimer
 TpAllocWait
@@ -374,12 +375,14 @@ TpCallbackReleaseMutexOnCompletion
 TpCallbackReleaseSemaphoreOnCompletion
 TpCallbackSetEventOnCompletion
 TpCallbackUnloadDllOnCompletion
+TpCancelAsyncIoOperation
 TpDisassociateCallback
 TpIsTimerSet
 TpPostWork
 TpQueryPoolStackInformation
 TpReleaseCleanupGroup
 TpReleaseCleanupGroupMembers
+TpReleaseIoCompletion
 TpReleasePool
 TpReleaseTimer
 TpReleaseWait
@@ -392,6 +395,8 @@ TpSetTimerEx
 TpSetWait
 TpSetWaitEx
 TpSimpleTryPost
+TpStartAsyncIoOperation
+TpWaitForIoCompletion
 TpWaitForTimer
 TpWaitForWait
 TpWaitForWork

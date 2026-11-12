@@ -387,6 +387,14 @@ pub fn call5(f: u64, a: u64, b: u64, c: u64, d: u64, e: u64) -> u64 {
     g(a, b, c, d, e)
 }
 
+/// As [`call1`], with six arguments: a Win32 thread-pool I/O callback
+/// (D268).
+pub fn call6(f: u64, a: u64, b: u64, c: u64, d: u64, e: u64, g6: u64) -> u64 {
+    // SAFETY: as for `call1`.
+    let g = unsafe { core::mem::transmute::<u64, extern "system" fn(u64, u64, u64, u64, u64, u64) -> u64>(f) };
+    g(a, b, c, d, e, g6)
+}
+
 /// As [`call1`], with two arguments.
 pub fn call2(f: u64, a: u64, b: u64) -> u64 {
     // SAFETY: as for `call1`.

@@ -3,7 +3,8 @@
 //! these wrap the rest, turning statuses into the last error, and build
 //! `QueueUserWorkItem` and `RegisterWaitForSingleObject` on the pool.
 
-use guest_common::ptr::{addr_of, call1, call2, read_u64, write_u64};
+use guest_common::pool::TP_IO_WIN32_CALLBACK;
+use guest_common::ptr::{addr_of, call1, call2, call6, read_u32, read_u64, write_u64};
 
 use crate::base::{self, FALSE, INVALID_HANDLE_VALUE, TRUE, err};
 use crate::imports;
@@ -63,6 +64,34 @@ pub extern "system" fn CreateThreadpoolTimer(callback: u64, context: u64, env: u
 pub extern "system" fn CreateThreadpoolWait(callback: u64, context: u64, env: u64) -> u64 {
     let mut o = 0u64;
     object(imports::TpAllocWait(addr_of(&mut o), callback, context, env), o)
+}
+
+/// The native I/O callback kernelbase gives ntdll (D268): it calls the
+/// application's `IoCompletionCallback(Instance, Context, Overlapped,
+/// IoResult, NumberOfBytesTransferred, Io)`, stored in the object's reserved
+/// word, with the status as a system error code (NO_ERROR on success).
+extern "system" fn io_callback(instance: u64, context: u64, overlapped: u64, iosb: u64, io: u64) {
+    let status = read_u32(iosb);
+    let result = if status == 0 { 0 } else { imports::RtlNtStatusToDosError(status) };
+    let callback = read_u64(io + TP_IO_WIN32_CALLBACK);
+    call6(callback, instance, context, overlapped, result as u64, read_u64(iosb + 8), io);
+}
+
+/// `PTP_IO CreateThreadpoolIo(HANDLE fl, PTP_WIN32_IO_CALLBACK pfnio, PVOID pv,
+/// PTP_CALLBACK_ENVIRON pcbe)`: the file is associated with the thread pool's port.
+#[unsafe(no_mangle)]
+pub extern "system" fn CreateThreadpoolIo(file: u64, callback: u64, context: u64, env: u64) -> u64 {
+    if callback == 0 {
+        base::set_error(err::INVALID_PARAMETER);
+        return 0;
+    }
+    let mut o = 0u64;
+    let s = imports::TpAllocIoCompletion(addr_of(&mut o), file, io_callback as *const () as u64, context, env);
+    let o = object(s, o);
+    if o != 0 {
+        write_u64(o + TP_IO_WIN32_CALLBACK, callback);
+    }
+    o
 }
 
 /// `PTP_CLEANUP_GROUP CreateThreadpoolCleanupGroup(void)`

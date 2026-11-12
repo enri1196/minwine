@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-268 entries: 257 active, 11 superseded.
+269 entries: 258 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -291,7 +291,8 @@ is in `claude.md`, section "Decisions".
 | D264 | M9 Task 11: a zero-length asynchronous read pends, a zero-length write completes at once (amends D260) | active | M9 | — | — | [D264-m9-task-11-a-zero-length-asynchronous-read-pends-a-zero-length-write-completes-at-once-amends-d260.md](D264-m9-task-11-a-zero-length-asynchronous-read-pends-a-zero-length-write-completes-at-once-amends-d260.md) |
 | D265 | M9 Task 10 reopens for the guarded-copy defect and closes again on a faulting-target host test and the guest run | active | M9 | — | — | [D265-m9-task-10-reopens-for-the-guarded-copy-defect-and-closes-again-on-a-host-test-and-the-guest-run.md](D265-m9-task-10-reopens-for-the-guarded-copy-defect-and-closes-again-on-a-host-test-and-the-guest-run.md) |
 | D266 | M9 Task 11 closes; the guest pipe traffic of the m9_uring family moves to Task 15 | active | M9 | — | — | [D266-m9-task-11-closes-and-the-guest-pipe-traffic-of-m9-uring-moves-to-task-15.md](D266-m9-task-11-closes-and-the-guest-pipe-traffic-of-m9-uring-moves-to-task-15.md) |
-| D267 | M9 Task 12: NT completion ports, file association, packets and the Win32 IOCP functions | active | M9 | — | — | [D267-m9-task-12-nt-completion-ports-file-association-packets-and-the-win32-iocp-functions.md](D267-m9-task-12-nt-completion-ports-file-association-packets-and-the-win32-iocp-functions.md) |
+| D267 | M9 Task 12: NT completion ports, file association, packets and the Win32 IOCP functions | active | M9 | D269 | — | [D267-m9-task-12-nt-completion-ports-file-association-packets-and-the-win32-iocp-functions.md](D267-m9-task-12-nt-completion-ports-file-association-packets-and-the-win32-iocp-functions.md) |
 | D268 | M9 Task 12: thread-pool I/O, one process port, start and cancel accounting | active | M9 | — | — | [D268-m9-task-12-thread-pool-i-o-one-process-port-start-and-cancel-accounting.md](D268-m9-task-12-thread-pool-i-o-one-process-port-start-and-cancel-accounting.md) |
+| D269 | M9 Task 12: native evidence: an associated file refuses an APC routine, and a synchronous file refuses a port (amends D267) | active | M9 | — | — | [D269-m9-task-12-native-evidence-an-associated-file-refuses-an-apc-routine-and-a-synchronous-file-refuses-a-port-amends-d267.md](D269-m9-task-12-native-evidence-an-associated-file-refuses-an-apc-routine-and-a-synchronous-file-refuses-a-port-amends-d267.md) |
 
 <!-- index:end -->

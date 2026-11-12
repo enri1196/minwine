@@ -170,6 +170,7 @@ ntdll! {
     fn TpAllocWork(out: u64, callback: u64, context: u64, env: u64) -> u32;
     fn TpAllocTimer(out: u64, callback: u64, context: u64, env: u64) -> u32;
     fn TpAllocWait(out: u64, callback: u64, context: u64, env: u64) -> u32;
+    fn TpAllocIoCompletion(out: u64, file: u64, callback: u64, context: u64, env: u64) -> u32;
     fn TpAllocCleanupGroup(out: u64) -> u32;
     fn TpSimpleTryPost(callback: u64, context: u64, env: u64) -> u32;
     fn TpCallbackMayRunLong(instance: u64) -> u32;

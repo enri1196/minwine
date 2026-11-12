@@ -21,7 +21,12 @@
 //!   another wait thread.
 //! - **Cleanup groups** list the objects created with them, for
 //!   `TpReleaseCleanupGroupMembers`.
-//! - Thread-pool I/O needs completion ports and is later (D75).
+//! - **I/O** (D268): one completion port per process for thread-pool I/O,
+//!   made on first use, and one I/O thread that removes its packets and
+//!   queues each `TP_IO` object's callback on the object's pool. A packet
+//!   runs a callback only for a started operation
+//!   (`TpStartAsyncIoOperation`); one that was discarded by a cancelling
+//!   wait runs none. Neither the port nor the thread is ever released.
 //!
 //! Everything lives in process-heap blocks, at the offsets below.
 
@@ -30,7 +35,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use nt_types::{Handle, NtStatus};
 
 use crate::ptr::{
-    addr_of, call2, call3, call4, fetch_add_u64, load_u32, load_u64, read_u64, store_u32, store_u64, write_u64,
+    addr_of, call2, call3, call4, call5, fetch_add_u64, load_u32, load_u64, read_u64, store_u32, store_u64, write_u64,
 };
 use crate::sync::{
     RtlAcquireSRWLockExclusive as lock, RtlReleaseSRWLockExclusive as unlock, RtlWaitOnAddress, RtlWakeAddressAll,
@@ -59,9 +64,13 @@ mod pl {
 mod node {
     pub const NEXT: u64 = 0;
     pub const OBJECT: u64 = 8;
-    /// The wait result, for wait callbacks.
+    /// The wait result, for wait callbacks; the `ApcContext` of an I/O
+    /// callback.
     pub const ARG: u64 = 16;
-    pub const SIZE: u64 = 24;
+    /// An I/O callback's status and information.
+    pub const STATUS: u64 = 24;
+    pub const INFORMATION: u64 = 32;
+    pub const SIZE: u64 = 40;
 }
 
 /// A callback object.
@@ -92,7 +101,15 @@ mod obj {
     /// Timers: what `TpIsTimerSet` reports. A one-shot timer that fired
     /// still counts as set (the oracle); only setting it to NULL clears it.
     pub const REPORTED: u64 = 136;
-    pub const SIZE: u64 = 144;
+    /// I/O (D268): the started operations whose packet has not come (each
+    /// holds a reference), how many of them a cancelling wait discarded,
+    /// and the lock over both.
+    pub const IO_STARTED: u64 = 144;
+    pub const IO_DISCARDED: u64 = 152;
+    pub const IO_LOCK: u64 = 160;
+    /// Reserved for kernelbase (`guest_common::pool::TP_IO_WIN32_CALLBACK`).
+    pub const WIN32_CALLBACK: u64 = 168;
+    pub const SIZE: u64 = 176;
 }
 
 /// A cleanup group.
@@ -139,6 +156,9 @@ const WORK: u32 = 1;
 const TIMER: u32 = 2;
 const WAIT: u32 = 3;
 const SIMPLE: u32 = 4;
+const IO: u32 = 5;
+
+const _: () = assert!(obj::WIN32_CALLBACK == guest_common::pool::TP_IO_WIN32_CALLBACK);
 
 /// Windows' default maximum.
 const DEFAULT_MAX: u32 = 500;
@@ -267,7 +287,7 @@ extern "system" fn worker(p: u64) -> u32 {
             write_u64(p + pl::TAIL, 0);
         }
         unlock(p + pl::LOCK);
-        run(read_u64(n + node::OBJECT), read_u64(n + node::ARG));
+        run(read_u64(n + node::OBJECT), n);
         free(n);
     }
 }
@@ -279,10 +299,17 @@ fn submit(o: u64, arg: u64) -> bool {
     if n == 0 {
         return false;
     }
-    write_u64(n + node::OBJECT, o);
     write_u64(n + node::ARG, arg);
     fetch_add_u64(o + obj::PENDING, 1);
     fetch_add_u64(o + obj::REFS, 1);
+    enqueue(o, n);
+    true
+}
+
+/// Put node `n` of object `o` on its pool's queue; the node's count and
+/// reference are already taken.
+fn enqueue(o: u64, n: u64) {
+    write_u64(n + node::OBJECT, o);
     let p = read_u64(o + obj::POOL);
     lock(p + pl::LOCK);
     let tail = read_u64(p + pl::TAIL);
@@ -298,7 +325,6 @@ fn submit(o: u64, arg: u64) -> bool {
     if start {
         start_worker(p);
     }
-    true
 }
 
 /// Drop the queued callbacks of `o`; how many there were.
@@ -358,18 +384,26 @@ fn release(o: u64) {
     }
 }
 
-/// Run one callback of `o`, then the instance's actions.
-fn run(o: u64, arg: u64) {
+/// Run one callback of `o` (its queued node `n`), then the instance's
+/// actions.
+fn run(o: u64, n: u64) {
     let mut instance = [0u64; inst::WORDS];
     let i = addr_of(&mut instance);
     write_u64(i + inst::OBJECT, o);
     let (cb, ctx) = (read_u64(o + obj::CALLBACK), read_u64(o + obj::CONTEXT));
+    let arg = read_u64(n + node::ARG);
     match load_u32(o + obj::KIND) {
         SIMPLE => {
             call2(cb, i, ctx);
         }
         WAIT => {
             call4(cb, i, ctx, o, arg);
+        }
+        IO => {
+            // `PTP_IO_CALLBACK(Instance, Context, ApcContext, IoStatusBlock, Io)`
+            // with the block on this stack (D268).
+            let mut iosb = [read_u64(n + node::STATUS), read_u64(n + node::INFORMATION)];
+            call5(cb, i, ctx, arg, addr_of(&mut iosb), o);
         }
         _ => {
             call3(cb, i, ctx, o);
@@ -494,6 +528,7 @@ fn wait_callbacks(o: u64, cancel: u32) {
     }
     if cancel != 0 {
         disarm(o);
+        discard_started(o);
         cancel_queued(o);
     }
     wait_idle(o);
@@ -1061,6 +1096,7 @@ pub extern "system" fn TpReleaseCleanupGroupMembers(g: u64, cancel: u32, cleanup
         let mut dropped = false;
         if cancel != 0 {
             disarm(o);
+            discard_started(o);
             dropped = cancel_queued(o) != 0;
             let cb = read_u64(o + obj::CANCEL_CALLBACK);
             if cb != 0 && (dropped || !simple) {
@@ -1083,3 +1119,191 @@ pub extern "system" fn TpReleaseCleanupGroupMembers(g: u64, cancel: u32, cleanup
 pub extern "system" fn TpReleaseCleanupGroup(g: u64) {
     free(g);
 }
+
+// ------------------------------------------------------------ I/O (D268)
+
+/// The process's thread-pool completion port (0 until made).
+static IO_PORT: AtomicU64 = AtomicU64::new(0);
+static IO_THREAD: AtomicU64 = AtomicU64::new(0);
+
+/// The thread-pool port, made with its I/O thread on first use; 0 if it
+/// cannot be made.
+fn io_port() -> u64 {
+    let p = IO_PORT.load(Ordering::Acquire);
+    if p != 0 {
+        return p;
+    }
+    let mut h = 0u64;
+    if stubs::NtCreateIoCompletion(addr_of(&mut h), nt_types::sync::io_completion::ALL_ACCESS, 0, 0) != 0 {
+        return 0;
+    }
+    match IO_PORT.compare_exchange(0, h, Ordering::AcqRel, Ordering::Acquire) {
+        Ok(_) => {
+            if IO_THREAD.compare_exchange(0, 1, Ordering::AcqRel, Ordering::Relaxed).is_ok() && !spawn(io_thread, h, 0, 0)
+            {
+                IO_THREAD.store(0, Ordering::Release);
+            }
+            h
+        }
+        Err(other) => {
+            stubs::NtClose(h);
+            other
+        }
+    }
+}
+
+/// The I/O thread: each packet's key is a `TP_IO` object; a started
+/// operation's packet queues its callback with the start's count and
+/// reference, a discarded one releases its reference, and one nobody
+/// started is ignored (documented, StartThreadpoolIo).
+extern "system" fn io_thread(port: u64) -> u32 {
+    loop {
+        let (mut key, mut ctx, mut iosb) = (0u64, 0u64, [0u64; 2]);
+        let s = stubs::NtRemoveIoCompletion(port, addr_of(&mut key), addr_of(&mut ctx), addr_of(&mut iosb), 0);
+        if s != 0 {
+            if s == NtStatus::ABANDONED_WAIT_0.to_raw() {
+                return 0;
+            }
+            continue;
+        }
+        let o = key;
+        if o == 0 {
+            continue;
+        }
+        lock(o + obj::IO_LOCK);
+        let started = read_u64(o + obj::IO_STARTED);
+        if started == 0 {
+            unlock(o + obj::IO_LOCK);
+            continue;
+        }
+        write_u64(o + obj::IO_STARTED, started - 1);
+        let discarded = read_u64(o + obj::IO_DISCARDED);
+        if discarded > 0 {
+            write_u64(o + obj::IO_DISCARDED, discarded - 1);
+        }
+        unlock(o + obj::IO_LOCK);
+        if discarded > 0 {
+            release(o);
+            continue;
+        }
+        let n = zeroed(node::SIZE);
+        if n == 0 {
+            // Out of memory: the callback cannot run; its count and
+            // reference go.
+            done_pending(o);
+            release(o);
+            continue;
+        }
+        write_u64(n + node::ARG, ctx);
+        write_u64(n + node::STATUS, iosb[0] & 0xFFFF_FFFF);
+        write_u64(n + node::INFORMATION, iosb[1]);
+        enqueue(o, n);
+    }
+}
+
+/// A cancelling wait (or cleanup group release): the started operations of
+/// I/O object `o` run no callback when their packets come; they no longer
+/// count as outstanding (documented: pending I/O is not cancelled).
+fn discard_started(o: u64) {
+    if load_u32(o + obj::KIND) != IO {
+        return;
+    }
+    lock(o + obj::IO_LOCK);
+    let started = read_u64(o + obj::IO_STARTED);
+    let fresh = started - read_u64(o + obj::IO_DISCARDED);
+    write_u64(o + obj::IO_DISCARDED, started);
+    unlock(o + obj::IO_LOCK);
+    for _ in 0..fresh {
+        done_pending(o);
+    }
+}
+
+/// `NTSTATUS TpAllocIoCompletion(PTP_IO *IoReturn, HANDLE File, PTP_IO_CALLBACK Callback,
+/// PVOID Context, PTP_CALLBACK_ENVIRON CallbackEnviron)`: the file is associated with the
+/// process's thread-pool port, the object as its key (D268).
+#[unsafe(no_mangle)]
+pub extern "system" fn TpAllocIoCompletion(out: u64, file: u64, callback: u64, context: u64, e: u64) -> u32 {
+    if out == 0 {
+        return NtStatus::INVALID_PARAMETER.to_raw();
+    }
+    let mut o = 0u64;
+    let s = new_object(addr_of(&mut o), IO, callback, context, e);
+    if s != 0 {
+        return s;
+    }
+    let port = io_port();
+    let s = if port == 0 {
+        NtStatus::INSUFFICIENT_RESOURCES.to_raw()
+    } else {
+        let mut info = [port, o];
+        let mut iosb = [0u64; 2];
+        stubs::NtSetInformationFile(
+            file,
+            addr_of(&mut iosb),
+            addr_of(&mut info),
+            16,
+            nt_types::file::info_class::FILE_COMPLETION_INFORMATION,
+        )
+    };
+    if s != 0 {
+        close(o);
+        return s;
+    }
+    write_u64(out, o);
+    NtStatus::SUCCESS.to_raw()
+}
+
+/// `VOID TpStartAsyncIoOperation(PTP_IO Io)`: one more expected completion,
+/// which counts as an outstanding callback and holds a reference.
+#[unsafe(no_mangle)]
+pub extern "system" fn TpStartAsyncIoOperation(o: u64) {
+    if o == 0 {
+        return;
+    }
+    fetch_add_u64(o + obj::PENDING, 1);
+    fetch_add_u64(o + obj::REFS, 1);
+    lock(o + obj::IO_LOCK);
+    write_u64(o + obj::IO_STARTED, read_u64(o + obj::IO_STARTED) + 1);
+    unlock(o + obj::IO_LOCK);
+}
+
+/// `VOID TpCancelAsyncIoOperation(PTP_IO Io)`: one expected completion fewer
+/// (none expected: no effect). The kernel I/O is not cancelled.
+#[unsafe(no_mangle)]
+pub extern "system" fn TpCancelAsyncIoOperation(o: u64) {
+    if o == 0 {
+        return;
+    }
+    lock(o + obj::IO_LOCK);
+    let started = read_u64(o + obj::IO_STARTED);
+    let discarded = read_u64(o + obj::IO_DISCARDED);
+    if started == 0 {
+        unlock(o + obj::IO_LOCK);
+        return;
+    }
+    write_u64(o + obj::IO_STARTED, started - 1);
+    // A counted one first; else one a cancelling wait discarded.
+    let counted = started > discarded;
+    if !counted {
+        write_u64(o + obj::IO_DISCARDED, discarded - 1);
+    }
+    unlock(o + obj::IO_LOCK);
+    if counted {
+        done_pending(o);
+    }
+    release(o);
+}
+
+/// `VOID TpWaitForIoCompletion(PTP_IO Io, LOGICAL CancelPendingCallbacks)`
+#[unsafe(no_mangle)]
+pub extern "system" fn TpWaitForIoCompletion(o: u64, cancel: u32) {
+    wait_callbacks(o, cancel)
+}
+
+/// `VOID TpReleaseIoCompletion(PTP_IO Io)`: it goes when no callback and no
+/// started operation holds it (documented: freed asynchronously).
+#[unsafe(no_mangle)]
+pub extern "system" fn TpReleaseIoCompletion(o: u64) {
+    close(o)
+}
+

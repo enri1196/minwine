@@ -26,6 +26,14 @@
 //   queued.
 // - skip: with FILE_SKIP_COMPLETION_PORT_ON_SUCCESS a request that succeeds
 //   at once (a zero-length write, D264) queues nothing; without it, it does.
+// - native observations of the first run (D269), now checked: a wait on a
+//   port is satisfied while a packet is queued and takes none; the
+//   IO_STATUS_BLOCK is written before the packet is removed; NtReadFile
+//   with ApcContext NULL queues no packet; ReadFileEx on an associated
+//   handle and associating a synchronous handle fail with
+//   ERROR_INVALID_PARAMETER; queued APCs end an alertable removal before a
+//   queued packet; INVALID_HANDLE_VALUE with a port and ulCount 0 fail with
+//   ERROR_INVALID_PARAMETER.
 // - associate: a handle is associated with one port only; a second
 //   association fails; a duplicated handle's operations post with the key;
 //   CreateIoCompletionPort(file, NULL) creates and associates in one call.
@@ -185,11 +193,12 @@ static void packets(void) {
     HANDLE port = new_port(0);
     if (!port)
         return (void)fail("packets create", GetLastError());
-    // INVALID_HANDLE_VALUE with an existing port: "must be NULL".
+    // INVALID_HANDLE_VALUE with an existing port: "must be NULL"; Windows
+    // fails it with ERROR_INVALID_PARAMETER (observed, D269).
     SetLastError(0);
     HANDLE again = CreateIoCompletionPort(INVALID_HANDLE_VALUE, port, 0, 0);
-    observe("invalid-handle-with-port-result", again != 0);
-    observe("invalid-handle-with-port-error", GetLastError());
+    if (again || GetLastError() != ERROR_INVALID_PARAMETER)
+        bad++, fail("packets invalid handle with port", GetLastError());
     if (again && again != port)
         CloseHandle(again);
     DWORD n, err;
@@ -227,17 +236,19 @@ static void packets(void) {
     SetLastError(0);
     if (GetQueuedCompletionStatusEx(port, e, 8, &got, 0, FALSE) || GetLastError() != WAIT_TIMEOUT || got != 0)
         bad++, fail("packets batch timeout", GetLastError());
+    // ulCount 0: ERROR_INVALID_PARAMETER (observed, D269).
     SetLastError(0);
-    BOOL zero_count = GetQueuedCompletionStatusEx(port, e, 0, &got, 0, FALSE);
-    observe("batch-count-zero-result", zero_count);
-    observe("batch-count-zero-error", GetLastError());
-    // A wait on the port handle: not documented; what it does is recorded,
-    // and whether it took the packet.
+    if (GetQueuedCompletionStatusEx(port, e, 0, &got, 0, FALSE) || GetLastError() != ERROR_INVALID_PARAMETER)
+        bad++, fail("packets batch count zero", GetLastError());
+    // A wait on the port handle is satisfied while a packet is queued and
+    // takes none (observed, D269).
     PostQueuedCompletionStatus(port, 9, 9, FAKE_OV(9));
-    observe("port-wait-with-packet", WaitForSingleObject(port, 0));
-    int still = take(port, 0, &n, &key, &ov, &err) == 1 && ov == FAKE_OV(9);
-    observe("port-wait-left-packet", still);
-    observe("port-wait-empty", WaitForSingleObject(port, 0));
+    if (WaitForSingleObject(port, 0) != WAIT_OBJECT_0)
+        bad++, fail("packets port wait", 0);
+    if (take(port, 0, &n, &key, &ov, &err) != 1 || ov != FAKE_OV(9))
+        bad++, fail("packets port wait took the packet", err);
+    if (WaitForSingleObject(port, 0) != WAIT_TIMEOUT)
+        bad++, fail("packets port wait empty", 0);
     CloseHandle(port);
     report("packets", bad);
 }
@@ -322,16 +333,17 @@ static void reads(void) {
             bad++, fail("eof immediate packet", 0);
         observe("eof-pended", 0);
     }
-    // The IO_STATUS_BLOCK of a completed request before its packet is
-    // removed (the I/O Completion Ports page says it is not updated until
-    // then; D267 item 5 keeps the completion-time write).
+    // The IO_STATUS_BLOCK of a completed request is written before its
+    // packet is removed (observed, D269; the I/O Completion Ports page says
+    // it is not updated until then).
     HANDLE ev = CreateEventW(0, TRUE, FALSE, 0);
     ov_at(&one, 0, ev);
     if (!ReadFile(h, b, 64, &n, &one) && GetLastError() != ERROR_IO_PENDING)
         bad++, fail("iosb issue", GetLastError());
     if (WaitForSingleObject(ev, LIMIT) != WAIT_OBJECT_0)
         bad++, fail("iosb event", 0);
-    observe("iosb-pending-before-dequeue", internal(&one) == STATUS_PENDING_);
+    if (internal(&one) != 0 || one.InternalHigh != 64)
+        bad++, fail("iosb before dequeue", internal(&one));
     if (take(port, LIMIT, &n, &key, &o, &err) != 1 || o != &one || n != 64 || !is_pat(b, 64, 0))
         bad++, fail("iosb packet", n);
     if (internal(&one) != 0 || one.InternalHigh != 64)
@@ -421,9 +433,8 @@ static void associate(void) {
     if (CreateIoCompletionPort(h, port, KEY, 0) != port)
         bad++, fail("associate", GetLastError());
     SetLastError(0);
-    if (CreateIoCompletionPort(h, other, KEY2, 0) != 0)
-        bad++, fail("associate twice", 0);
-    observe("associate-twice-error", GetLastError());
+    if (CreateIoCompletionPort(h, other, KEY2, 0) != 0 || GetLastError() != ERROR_INVALID_PARAMETER)
+        bad++, fail("associate twice", GetLastError());
     SetLastError(0);
     if (CreateIoCompletionPort(h, port, KEY2, 0) != 0)
         bad++, fail("associate same twice", 0);
@@ -444,7 +455,7 @@ static void associate(void) {
     if (!empty(other))
         bad++, fail("associate other port", 0);
     // NtReadFile with ApcContext NULL (what kernelbase passes for an event
-    // whose low bit is set): whether a packet is queued (D267 item 5).
+    // whose low bit is set) queues no packet (observed, D269).
     NtReadFile_t nt_read = (NtReadFile_t)(void *)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtReadFile");
     if (nt_read) {
         HANDLE ev = CreateEventW(0, TRUE, FALSE, 0);
@@ -452,35 +463,35 @@ static void associate(void) {
         LARGE_INTEGER at;
         at.QuadPart = 1;
         LONG s = nt_read(h, ev, 0, 0, iosb, b, 8, &at, 0);
-        observe("ntread-null-context-status", s);
-        if (s == STATUS_PENDING_ || s == 0)
-            WaitForSingleObject(ev, LIMIT);
+        if (s != STATUS_PENDING_ && s != 0)
+            bad++, fail("ntread null context status", s);
+        else if (WaitForSingleObject(ev, LIMIT) != WAIT_OBJECT_0 || iosb[0] != 0 || iosb[1] != 8)
+            bad++, fail("ntread null context result", (long long)iosb[0]);
         Sleep(50);
-        observe("ntread-null-context-packet", !empty(port));
+        if (!empty(port))
+            bad++, fail("ntread null context packet", 0);
         CloseHandle(ev);
     }
-    // ReadFileEx on an associated handle: "cannot be used"; what happens.
+    // ReadFileEx on an associated handle "cannot be used": it fails with
+    // ERROR_INVALID_PARAMETER and nothing happens (observed, D269).
     ov_at(&ov, 0, 0);
     SetLastError(0);
-    BOOL ex = ReadFileEx(h, b, 8, &ov, ex_routine);
-    observe("readex-associated-result", ex);
-    observe("readex-associated-error", GetLastError());
-    observe("readex-associated-routine", SleepEx(100, TRUE) == WAIT_IO_COMPLETION);
-    observe("readex-associated-packet", !empty(port));
+    if (ReadFileEx(h, b, 8, &ov, ex_routine) || GetLastError() != ERROR_INVALID_PARAMETER)
+        bad++, fail("readex associated", GetLastError());
+    if (SleepEx(100, TRUE) == WAIT_IO_COMPLETION || !empty(port))
+        bad++, fail("readex associated routine or packet", 0);
     CloseHandle(dup);
     CloseHandle(h);
-    // A synchronous handle: the documentation asks for an overlapped one.
+    // A synchronous handle cannot be associated (the documentation asks for
+    // an overlapped one; ERROR_INVALID_PARAMETER observed, D269), and a
+    // failed CreateIoCompletionPort(file, NULL) leaves no port behind.
     HANDLE s = CreateFileW(NAME, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, 0, OPEN_EXISTING, 0, 0);
     SetLastError(0);
-    HANDLE sp = CreateIoCompletionPort(s, other, 5, 0);
-    observe("associate-synchronous-result", sp != 0);
-    observe("associate-synchronous-error", GetLastError());
-    if (sp) {
-        ov_at(&ov, 0, 0);
-        BOOL r = ReadFile(s, b, 8, &n, &ov);
-        observe("synchronous-read-result", r);
-        observe("synchronous-read-packet", !empty(other));
-    }
+    if (CreateIoCompletionPort(s, other, 5, 0) || GetLastError() != ERROR_INVALID_PARAMETER)
+        bad++, fail("associate synchronous", GetLastError());
+    SetLastError(0);
+    if (CreateIoCompletionPort(s, 0, 5, 0) || GetLastError() != ERROR_INVALID_PARAMETER)
+        bad++, fail("associate synchronous new port", GetLastError());
     CloseHandle(s);
     CloseHandle(port);
     CloseHandle(other);
@@ -707,14 +718,18 @@ static void alertable(void) {
     if (GetQueuedCompletionStatusEx(port, e, 2, &got, LIMIT, TRUE) || GetLastError() != WAIT_IO_COMPLETION ||
         apc_runs != 1 || got != 0)
         bad++, fail("apc", GetLastError());
-    // An APC and a packet both queued: which comes first is not documented.
+    // An APC and a packet both queued: the APC comes first and the packet
+    // stays (observed, D269; not documented).
     PostQueuedCompletionStatus(port, 1, 2, FAKE_OV(3));
     QueueUserAPC(apc, GetCurrentThread(), 0);
     apc_runs = 0;
-    BOOL ok = GetQueuedCompletionStatusEx(port, e, 2, &got, LIMIT, TRUE);
-    observe("alertable-apc-and-packet-took-packet", ok);
-    observe("alertable-apc-and-packet-ran-apc", apc_runs);
-    SleepEx(0, TRUE);
+    SetLastError(0);
+    if (GetQueuedCompletionStatusEx(port, e, 2, &got, LIMIT, TRUE) || GetLastError() != WAIT_IO_COMPLETION ||
+        apc_runs != 1)
+        bad++, fail("apc and packet", GetLastError());
+    got = 0;
+    if (!GetQueuedCompletionStatusEx(port, e, 2, &got, 0, TRUE) || got != 1 || e[0].lpOverlapped != FAKE_OV(3))
+        bad++, fail("apc and packet left", got);
     CloseHandle(port);
     report("apc", bad);
 }

@@ -13,6 +13,7 @@
 
 pub mod intrinsics;
 pub mod math;
+pub mod pool;
 pub mod ptr;
 pub mod rt;
 

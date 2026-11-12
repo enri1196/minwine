@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-12
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D269
 - **Superseded by:** —
 
 **Scope.** Task 12 items 1 to 3: the NT `IoCompletion` object

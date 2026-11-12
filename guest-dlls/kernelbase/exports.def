@@ -54,6 +54,7 @@ CreateSemaphoreW
 CreateThread
 CreateThreadpool
 CreateThreadpoolCleanupGroup
+CreateThreadpoolIo
 CreateThreadpoolTimer
 CreateThreadpoolWait
 CreateThreadpoolWork
@@ -537,9 +538,11 @@ AcquireSRWLockExclusive = ntdll.RtlAcquireSRWLockExclusive
 AcquireSRWLockShared = ntdll.RtlAcquireSRWLockShared
 AddVectoredContinueHandler = ntdll.RtlAddVectoredContinueHandler
 AddVectoredExceptionHandler = ntdll.RtlAddVectoredExceptionHandler
+CancelThreadpoolIo = ntdll.TpCancelAsyncIoOperation
 CloseThreadpool = ntdll.TpReleasePool
 CloseThreadpoolCleanupGroup = ntdll.TpReleaseCleanupGroup
 CloseThreadpoolCleanupGroupMembers = ntdll.TpReleaseCleanupGroupMembers
+CloseThreadpoolIo = ntdll.TpReleaseIoCompletion
 CloseThreadpoolTimer = ntdll.TpReleaseTimer
 CloseThreadpoolWait = ntdll.TpReleaseWait
 CloseThreadpoolWork = ntdll.TpReleaseWork
@@ -584,11 +587,13 @@ SetThreadpoolTimer = ntdll.TpSetTimer
 SetThreadpoolTimerEx = ntdll.TpSetTimerEx
 SetThreadpoolWait = ntdll.TpSetWait
 SetThreadpoolWaitEx = ntdll.TpSetWaitEx
+StartThreadpoolIo = ntdll.TpStartAsyncIoOperation
 SubmitThreadpoolWork = ntdll.TpPostWork
 TryAcquireSRWLockExclusive = ntdll.RtlTryAcquireSRWLockExclusive
 TryAcquireSRWLockShared = ntdll.RtlTryAcquireSRWLockShared
 TryEnterCriticalSection = ntdll.RtlTryEnterCriticalSection
 VerSetConditionMask = ntdll.VerSetConditionMask
+WaitForThreadpoolIoCallbacks = ntdll.TpWaitForIoCompletion
 WaitForThreadpoolTimerCallbacks = ntdll.TpWaitForTimer
 WaitForThreadpoolWaitCallbacks = ntdll.TpWaitForWait
 WaitForThreadpoolWorkCallbacks = ntdll.TpWaitForWork

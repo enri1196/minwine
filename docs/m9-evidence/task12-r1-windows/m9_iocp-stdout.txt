@@ -1,0 +1,31 @@
+observe invalid-handle-with-port-result 0
+observe invalid-handle-with-port-error 87
+observe batch-count-zero-result 0
+observe batch-count-zero-error 87
+observe port-wait-with-packet 0
+observe port-wait-left-packet 1
+observe port-wait-empty 258
+packets: ok
+observe reads-pended 8
+observe eof-pended 1
+observe iosb-pending-before-dequeue 0
+reads: ok
+observe skip-read-pended 1
+lowbit-skip: ok
+observe associate-twice-error 87
+observe ntread-null-context-status 259
+observe ntread-null-context-packet 0
+observe readex-associated-result 0
+observe readex-associated-error 87
+observe readex-associated-routine 0
+observe readex-associated-packet 0
+observe associate-synchronous-result 0
+observe associate-synchronous-error 87
+associate: ok
+observe concurrency-waiting-max 3
+concurrency: ok
+close: ok
+observe alertable-apc-and-packet-took-packet 0
+observe alertable-apc-and-packet-ran-apc 1
+apc: ok
+m9 iocp: pass
