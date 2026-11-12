@@ -22,6 +22,8 @@
 //! - [`uring`], [`process`], [`timer`], [`notify`], [`fd`], [`kernel`]: host
 //!   capability probes for M9 (D226), on the `io-uring`, `rustix` and `libc`
 //!   crates (D227). Each creates its object and drops it.
+//! - [`shm`]: the family arena's shared mapping, robust process-shared
+//!   mutex, shared futexes and OFD liveness locks (M9 Task 13, D272).
 //! - [`sdl`]: SDL3 version and driver probes on `sdl3-sys` (D228).
 //! - [`tsc`]: the ordered `rdtsc` and the invariant-TSC checks behind
 //!   the user-mode performance counter (D109).
@@ -46,6 +48,7 @@ pub mod notify;
 pub mod park;
 pub mod process;
 pub mod sdl;
+pub mod shm;
 pub mod signals;
 pub mod terminal;
 pub mod thread;

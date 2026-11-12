@@ -1,5 +1,6 @@
-//! Process-private futexes (M6, D73): the word each guest thread parks on
-//! in `NtWaitForAlertByThreadId`, kept in host memory.
+//! Futexes: process-private ones (M6, D73), the word each guest thread parks
+//! on in `NtWaitForAlertByThreadId`, kept in host memory; and shared ones on
+//! family memory (M9 Task 13, D272).
 
 use std::sync::atomic::AtomicU32;
 use std::time::Duration;
@@ -7,6 +8,8 @@ use std::time::Duration;
 const SYS_FUTEX: i64 = 202;
 const FUTEX_WAIT_PRIVATE: i64 = 128;
 const FUTEX_WAKE_PRIVATE: i64 = 129;
+const FUTEX_WAIT: i64 = 0;
+const FUTEX_WAKE: i64 = 1;
 const ETIMEDOUT: i32 = 110;
 
 unsafe extern "C" {
@@ -30,6 +33,25 @@ pub fn wait(word: &AtomicU32, expected: u32, timeout: Option<Duration>) -> bool 
     // timespec that outlives the call.
     let r = unsafe { syscall(SYS_FUTEX, word.as_ptr(), FUTEX_WAIT_PRIVATE, expected as i64, tp, 0u64, 0u32) };
     !(r != 0 && std::io::Error::last_os_error().raw_os_error() == Some(ETIMEDOUT))
+}
+
+/// As [`wait`], on a word that may be in memory shared with other processes
+/// (D272): the futex is keyed by the page, not by this process.
+pub fn wait_shared(word: &AtomicU32, expected: u32, timeout: Option<Duration>) -> bool {
+    let ts = timeout.map(|d| Timespec { sec: d.as_secs().min(i64::MAX as u64) as i64, nsec: d.subsec_nanos() as i64 });
+    let tp = ts.as_ref().map_or(core::ptr::null(), |t| t as *const Timespec);
+    // SAFETY: as in `wait`; FUTEX_WAIT without the private flag only reads
+    // the word and sleeps.
+    let r = unsafe { syscall(SYS_FUTEX, word.as_ptr(), FUTEX_WAIT, expected as i64, tp, 0u64, 0u32) };
+    !(r != 0 && std::io::Error::last_os_error().raw_os_error() == Some(ETIMEDOUT))
+}
+
+/// Wake up to `n` threads of any process sleeping on the shared `word`.
+pub fn wake_shared(word: &AtomicU32, n: u32) -> u32 {
+    // SAFETY: `word` is a live, aligned 32-bit word; FUTEX_WAKE only wakes
+    // waiters and touches no memory.
+    let r = unsafe { syscall(SYS_FUTEX, word.as_ptr(), FUTEX_WAKE, n.min(i32::MAX as u32) as i64) };
+    r.max(0) as u32
 }
 
 /// Wake up to `n` threads sleeping on `word`. Returns how many woke.

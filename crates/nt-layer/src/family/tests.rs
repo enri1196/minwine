@@ -1,0 +1,181 @@
+//! Host tests of the family arena (D272) within one process. The tests with
+//! several processes are in `crate::sync::tests::family` and
+//! `tests/family.rs`.
+
+use super::*;
+
+fn event(signaled: bool) -> ObjState {
+    ObjState::Event { manual: false, signaled }
+}
+
+#[test]
+fn ids_continue_from_the_creator_and_are_never_reused() {
+    let f = Family::create(8, 16).unwrap();
+    assert_eq!(f.allocate_id(), Ok(16));
+    assert_eq!(f.allocate_id(), Ok(20));
+    f.w64(H_NEXT_ID).store(LAST_ID, Ordering::Relaxed);
+    assert_eq!(f.allocate_id(), Ok(LAST_ID));
+    assert_eq!(f.allocate_id(), Err(NtStatus::INSUFFICIENT_RESOURCES), "exhausted, not wrapped");
+}
+
+#[test]
+fn objects_take_effect_and_go_with_their_last_reference() {
+    let f = Family::create(8, 12).unwrap();
+    let g = f.lock();
+    let id = f.create_object(&g, event(false)).unwrap();
+    assert!(!f.signaled(&g, id, 12));
+    f.set_state(&g, id, event(true)).unwrap();
+    assert!(f.signaled(&g, id, 12));
+    assert!(!f.acquire(&g, id, 12));
+    assert!(!f.signaled(&g, id, 12), "an auto-reset event resets when taken");
+    assert!(f.add_ref(&g, id, 5));
+    assert!(f.has_ref(&g, id, 5) && f.has_ref(&g, id, 0));
+    drop(g);
+    f.release(id);
+    assert_eq!(f.objects_in_use(), 1, "member 5 still holds it");
+    let g = f.lock();
+    f.drop_ref(&g, id.slot, 5);
+    drop(g);
+    assert_eq!(f.objects_in_use(), 0);
+    let g = f.lock();
+    assert_eq!(f.state(&g, id), Err(SyncError::Invalid), "a stale generation is refused");
+    let again = f.create_object(&g, event(true)).unwrap();
+    assert_eq!(again.slot, id.slot);
+    assert_ne!(again.generation, id.generation);
+    assert!(!f.add_ref(&g, id, 3), "no reference to a freed generation");
+}
+
+#[test]
+fn mutexes_record_their_owner_and_are_abandoned_by_thread_exit() {
+    let f = Family::create(8, 12).unwrap();
+    let g = f.lock();
+    let m = f.create_object(&g, ObjState::Mutex { owner: 0, count: 0, dead: false }).unwrap();
+    assert!(f.signaled(&g, m, 12));
+    assert!(!f.acquire(&g, m, 12));
+    assert!(!f.signaled(&g, m, 16), "owned by 12");
+    assert!(f.signaled(&g, m, 12), "recursive for its owner");
+    drop(g);
+    f.abandon_owner(12);
+    let g = f.lock();
+    assert_eq!(f.mutex_state(&g, m), Ok(MutexState { owner: 0, count: 0, abandoned: true }));
+    assert!(f.acquire(&g, m, 16), "the next owner gets it abandoned");
+    assert_eq!(f.mutex_state(&g, m), Ok(MutexState { owner: 16, count: 1, abandoned: false }));
+}
+
+#[test]
+fn a_change_pokes_only_the_waiters_registered_on_the_object() {
+    let f = Family::create(8, 12).unwrap();
+    let g = f.lock();
+    let a = f.create_object(&g, event(false)).unwrap();
+    let b = f.create_object(&g, event(false)).unwrap();
+    let w1 = f.register_waiter(&g, 12).unwrap();
+    let w2 = f.register_waiter(&g, 16).unwrap();
+    f.watch(&g, w1, a);
+    f.watch(&g, w2, b);
+    let (s1, s2) = (f.waiter_word(w1).load(Ordering::Relaxed), f.waiter_word(w2).load(Ordering::Relaxed));
+    f.set_state(&g, a, event(true)).unwrap();
+    assert_ne!(f.waiter_word(w1).load(Ordering::Relaxed), s1);
+    assert_eq!(f.waiter_word(w2).load(Ordering::Relaxed), s2);
+    f.unregister_waiter(&g, w1, &[a]);
+    let s1 = f.waiter_word(w1).load(Ordering::Relaxed);
+    f.set_state(&g, a, event(true)).unwrap();
+    assert_eq!(f.waiter_word(w1).load(Ordering::Relaxed), s1, "unregistered");
+    drop(g);
+    assert_eq!(f.waiters_in_use(), 1);
+}
+
+#[test]
+fn waiter_slots_are_bounded() {
+    let f = Family::create(8, 12).unwrap();
+    let g = f.lock();
+    for _ in 0..WAITER_CAP {
+        assert!(f.register_waiter(&g, 12).is_some());
+    }
+    assert_eq!(f.register_waiter(&g, 12), None);
+}
+
+#[test]
+fn a_reservation_the_child_never_takes_is_rolled_back() {
+    let f = Family::create(8, 12).unwrap();
+    let child = f.reserve_member(16).unwrap();
+    assert_eq!(child, 1);
+    assert_eq!(f.member_info(child), Some((16, false)));
+    assert_eq!(f.member_of_pid(16), Some(child));
+    let g = f.lock();
+    let id = f.create_object(&g, event(true)).unwrap();
+    assert!(f.add_ref(&g, id, child));
+    drop(g);
+    f.release(id);
+    f.sweep();
+    assert_eq!(f.objects_in_use(), 1, "held for the reserved child while the parent holds its byte");
+    f.abort_member(child);
+    assert_eq!(f.member_info(child), None);
+    assert_eq!(f.objects_in_use(), 0, "the child's reserved reference went with it");
+}
+
+#[test]
+fn a_member_with_no_liveness_lock_is_reaped_by_the_sweep() {
+    let f = Family::create(8, 12).unwrap();
+    let child = f.reserve_member(16).unwrap();
+    let g = f.lock();
+    let m = f.create_object(&g, ObjState::Mutex { owner: 0, count: 0, dead: false }).unwrap();
+    assert!(f.add_ref(&g, m, child));
+    // The child "took" the mutex: its owner member is the child.
+    f.put(f.obj_off(m.slot) + O_A, 40);
+    f.put(f.obj_off(m.slot) + O_B, 1);
+    f.put(f.obj_off(m.slot) + O_D, child);
+    let w = f.register_waiter(&g, 12).unwrap();
+    f.watch(&g, w, m);
+    let seq = f.waiter_word(w).load(Ordering::Relaxed);
+    drop(g);
+    // The parent lets go of the reservation, as after an ack, but no child
+    // holds its own byte: it is dead.
+    f.release_reservation(child);
+    let before = f.sweeps();
+    f.sweep();
+    assert!(f.sweeps() > before);
+    assert_eq!(f.member_info(child), None, "reaped");
+    let g = f.lock();
+    assert_eq!(f.mutex_state(&g, m), Ok(MutexState { owner: 0, count: 0, abandoned: true }));
+    assert_ne!(f.waiter_word(w).load(Ordering::Relaxed), seq, "its waiters were poked");
+    assert!(!f.has_ref(&g, m, child));
+}
+
+#[test]
+fn names_are_found_by_every_member_and_go_with_their_object() {
+    let f = Family::create(8, 12).unwrap();
+    let name: Vec<u16> = r"\BaseNamedObjects\Shared".encode_utf16().collect();
+    let upper: Vec<u16> = r"\BaseNamedObjects\SHARED".encode_utf16().collect();
+    let g = f.lock();
+    let id = f.create_object(&g, event(false)).unwrap();
+    f.insert_name(&g, &name, id).unwrap();
+    assert_eq!(f.find_name(&g, &name, false), Some(id));
+    assert_eq!(f.find_name(&g, &upper, false), None, "case-sensitive");
+    assert_eq!(f.find_name(&g, &upper, true), Some(id), "OBJ_CASE_INSENSITIVE");
+    let long = vec![b'x' as u16; NAME_UNITS + 1];
+    assert_eq!(f.insert_name(&g, &long, id), Err(NtStatus::INSUFFICIENT_RESOURCES));
+    drop(g);
+    f.release(id);
+    let g = f.lock();
+    assert_eq!(f.find_name(&g, &name, false), None, "the name went with the object");
+}
+
+#[test]
+fn attach_refuses_what_is_not_a_reserved_member_of_a_v1_arena() {
+    let f = Family::create(8, 12).unwrap();
+    let fd = || f.fd().try_clone_to_owned().unwrap();
+    assert_eq!(Family::attach(fd(), 1).unwrap_err(), NtStatus::INVALID_PARAMETER, "not reserved");
+    assert_eq!(Family::attach(fd(), MEMBER_CAP as u32).unwrap_err(), NtStatus::INVALID_PARAMETER);
+    let (other, _map) = SharedMap::create("not-an-arena", SIZE).unwrap();
+    assert_eq!(Family::attach(other, 0).unwrap_err(), NtStatus::INVALID_PARAMETER, "no magic");
+    let child = f.reserve_member(16).unwrap();
+    let attached = Family::attach(fd(), child).unwrap();
+    assert_eq!(attached.member(), child);
+    assert_eq!(f.member_info(child), Some((16, true)));
+    f.release_reservation(child);
+    f.sweep();
+    assert_eq!(f.member_info(child), Some((16, true)), "its own liveness lock keeps it");
+    drop(attached);
+    f.sweep();
+    assert_eq!(f.member_info(child), None, "its description closed with it");
+}

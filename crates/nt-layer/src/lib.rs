@@ -40,6 +40,7 @@ use nt_types::file::{access as acc, info_class, options as opt};
 use nt_types::{Handle, NtStatus};
 
 pub mod diag;
+pub mod family;
 pub mod files;
 pub mod handles;
 mod info;
