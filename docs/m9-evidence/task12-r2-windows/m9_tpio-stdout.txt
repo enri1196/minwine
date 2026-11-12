@@ -1,0 +1,17 @@
+observe callbacks-pended 8
+observe callbacks-eof-pended 1
+callbacks: ok
+observe skip-write-pended 0
+skip: ok
+observe associated-error 87
+observe synchronous-result 0
+observe synchronous-error 87
+failed-associated: ok
+environment: ok
+close-inside: ok
+group: ok
+observe wait-for-unissued-start-blocks 1
+waits: ok
+observe cancel-queued-callbacks-run 1
+cancel-queued: ok
+m9 tpio: pass

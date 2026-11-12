@@ -12,9 +12,15 @@
 # thread still blocked (tests/guest-progs/m9_iocp.c). Self-checking against
 # the documented contract; what the documentation leaves open is printed as
 # "observe" lines: no goldens. Run explicitly while M9 is in progress.
+# Native Windows Server 2025: the first run (43280357791, built from b6b9dca)
+# passed and decided the rows D269 records, which this fixture now checks;
+# the run of this revision (43282231905, built from f84492b) passes every
+# check; its evidence is docs/m9-evidence/task12-r2-windows (r1 is kept in
+# task12-r1-windows).
 exe = m9_iocp.exe
 since = M9
 oracle = no
 timeout-seconds = 180
 profiles = no-display native-windows
 release-profiles = no-display native-windows
+windows-evidence = docs/m9-evidence/task12-r2-windows

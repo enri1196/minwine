@@ -7,10 +7,13 @@
 # group's release, waits and cancelling waits) (tests/guest-progs/m9_tpio.c).
 # Self-checking against the documented contract; what the documentation leaves
 # open is printed as "observe" lines: no goldens. Run explicitly while M9 is in
-# progress.
+# progress. Native Windows Server 2025 run 43282231905 (built from f84492b)
+# passes every check; its observe lines match D268's two unverified rules; the
+# evidence is docs/m9-evidence/task12-r2-windows.
 exe = m9_tpio.exe
 since = M9
 oracle = no
 timeout-seconds = 180
 profiles = no-display native-windows
 release-profiles = no-display native-windows
+windows-evidence = docs/m9-evidence/task12-r2-windows
