@@ -714,6 +714,12 @@ impl Family {
     /// The family object named `name` (a full NT name), with a reference
     /// for this member. `case_insensitive` compares upcased units.
     pub fn find_name(&self, g: &Guard<'_>, name: &[u16], case_insensitive: bool) -> Option<ObjId> {
+        let id = self.lookup_name(g, name, case_insensitive)?;
+        self.add_ref(g, id, self.member).then_some(id)
+    }
+
+    /// The family object named `name`, without taking a reference.
+    pub fn lookup_name(&self, _g: &Guard<'_>, name: &[u16], case_insensitive: bool) -> Option<ObjId> {
         if name.len() > NAME_UNITS {
             return None;
         }
@@ -734,7 +740,7 @@ impl Family {
                 continue;
             }
             let id = ObjId { slot: self.get(off + N_OBJECT), generation: self.get(off + N_GEN) };
-            if self.add_ref(g, id, self.member) {
+            if self.valid(id).is_some() {
                 return Some(id);
             }
         }
@@ -753,6 +759,10 @@ impl Family {
             return Err(NtStatus::INSUFFICIENT_RESOURCES);
         }
         let o = self.valid(id).ok_or(NtStatus::INVALID_HANDLE)?;
+        if self.get(o + O_NAME) != 0 {
+            // Named already (a second export of a named object).
+            return Ok(());
+        }
         let n = (0..NAME_CAP as u32)
             .find(|&n| self.get(self.name_off(n) + N_STATE) == FREE)
             .ok_or(NtStatus::INSUFFICIENT_RESOURCES)?;

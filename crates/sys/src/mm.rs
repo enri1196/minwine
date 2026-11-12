@@ -452,6 +452,18 @@ impl Backing {
         Ok(Backing { file: std::fs::File::from(fd), anonymous: true })
     }
 
+    /// A backing over a descriptor received from a parent (D271): a file's
+    /// duplicate, or a pagefile section's memfd (`anonymous`).
+    pub fn from_fd(fd: OwnedFd, anonymous: bool) -> Backing {
+        Backing { file: std::fs::File::from(fd), anonymous }
+    }
+
+    /// The backing's descriptor, to hand to a child (D271).
+    pub fn descriptor(&self) -> std::os::fd::BorrowedFd<'_> {
+        use std::os::fd::AsFd;
+        self.file.as_fd()
+    }
+
     /// A pagefile section's memfd rather than a file.
     pub fn is_anonymous(&self) -> bool {
         self.anonymous

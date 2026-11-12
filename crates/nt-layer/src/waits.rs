@@ -30,6 +30,7 @@ use nt_types::file::{OBJ_CASE_INSENSITIVE, OBJ_INHERIT, OBJ_VALID_ATTRIBUTES, ac
 use nt_types::sync::{self, Mapping, event, mutant, semaphore, timer};
 use nt_types::{Handle, NtStatus};
 
+use crate::family::ObjState;
 use crate::handles::Entry;
 use crate::sync::{
     Engine, MAX_WAIT_OBJECTS, ReadySource, Signal, SyncBackend, SyncError, SyncObject, Timeout, WaitSpec, Woken,
@@ -121,6 +122,49 @@ impl Names {
     }
 }
 
+/// A name in the family catalog (D273), as a local named object: imported
+/// with a reference for this member, and entered in this process's table so
+/// that later lookups find the same object. `None` without a family or the
+/// name.
+fn family_find(b: &mut NtLayer, name: &str, ci: bool) -> Result<Option<Named>, NtStatus> {
+    let Some(fam) = b.engine.family().cloned() else { return Ok(None) };
+    let units: Vec<u16> = name.encode_utf16().collect();
+    let g = fam.lock();
+    let Some(fid) = fam.find_name(&g, &units, ci) else { return Ok(None) };
+    let kind = match fam.state(&g, fid) {
+        Ok(ObjState::Event { .. }) => SyncKind::Event,
+        Ok(ObjState::Mutex { .. }) => SyncKind::Mutant,
+        Ok(ObjState::Semaphore { .. }) => SyncKind::Semaphore,
+        Err(_) => return Ok(None),
+    };
+    drop(g);
+    let obj = b.engine.import(fid).map_err(|_| NtStatus::INSUFFICIENT_RESOURCES)?;
+    let h = Arc::new(SyncHandle { kind, obj, name: Some(name.to_string()), timer: None });
+    b.names.insert(name, Named::Sync(h.clone()))?;
+    Ok(Some(Named::Sync(h)))
+}
+
+/// Enter this process's live named events, mutexes and semaphores in its
+/// new family's catalog (D273), promoting each.
+pub(crate) fn promote_names(b: &mut NtLayer, fam: &crate::family::Family) -> Result<(), NtStatus> {
+    let named: Vec<(String, Arc<SyncHandle>)> = b
+        .names
+        .map
+        .iter()
+        .filter_map(|(k, w)| match w.upgrade() {
+            Some(Named::Sync(s)) if s.kind != SyncKind::Timer => Some((k.clone(), s)),
+            _ => None,
+        })
+        .collect();
+    for (name, s) in named {
+        let fid = b.engine.promote(&s.obj)?;
+        let units: Vec<u16> = name.encode_utf16().collect();
+        let g = fam.lock();
+        fam.insert_name(&g, &units, fid)?;
+    }
+    Ok(())
+}
+
 /// The access mapping of a type.
 pub(crate) fn mapping(kind: SyncKind) -> &'static Mapping {
     match kind {
@@ -198,9 +242,15 @@ pub(crate) fn create(
         None => None,
     };
     let granted = mapping(kind).map(access);
-    if let Some(n) = &name
-        && let Some(existing) = b.names.find(n, attributes & OBJ_CASE_INSENSITIVE != 0)
-    {
+    let ci = attributes & OBJ_CASE_INSENSITIVE != 0;
+    let found = match &name {
+        Some(n) => match b.names.find(n, ci) {
+            Some(existing) => Some(existing),
+            None => family_find(b, n, ci)?,
+        },
+        None => None,
+    };
+    if let Some(existing) = found {
         // Without OBJ_OPENIF any existing name collides; with it, only an
         // object of the same type can be opened (the oracle).
         if attributes & sync::OBJ_OPENIF == 0 {
@@ -212,6 +262,47 @@ pub(crate) fn create(
         };
         let handle = b.handles.insert_entry(new_entry(Object::Sync(existing), granted, attributes))?;
         return Ok(NtReply::Handle { status: NtStatus::OBJECT_NAME_EXISTS, handle, handle_out, extra: Vec::new() });
+    }
+    // A named event, mutex or semaphore in a family member is a family
+    // object with a catalog entry (D273); a timer stays in this process.
+    if let Some(n) = &name
+        && let Some(fam) = b.engine.family().cloned()
+    {
+        let units: Vec<u16> = n.encode_utf16().collect();
+        let state = match params {
+            SyncParams::Event { event_type, signaled } => {
+                Some(ObjState::Event { manual: event_type == event::NOTIFICATION, signaled })
+            }
+            SyncParams::Mutant { initial_owner: true } => {
+                Some(ObjState::Mutex { owner: ctx.tid, count: 1, dead: false })
+            }
+            SyncParams::Mutant { initial_owner: false } => Some(ObjState::Mutex { owner: 0, count: 0, dead: false }),
+            SyncParams::Semaphore { initial, maximum } => {
+                Some(ObjState::Semaphore { count: initial as u32, max: maximum as u32 })
+            }
+            SyncParams::Timer { .. } => None,
+        };
+        let g = fam.lock();
+        if fam.lookup_name(&g, &units, ci).is_some() {
+            // Created by another member since the lookup above.
+            return Err(NtStatus::OBJECT_NAME_COLLISION);
+        }
+        if let Some(state) = state {
+            let fid = fam.create_object(&g, state)?;
+            if let Err(s) = fam.insert_name(&g, &units, fid) {
+                fam.release_with(&g, fid);
+                return Err(s);
+            }
+            drop(g);
+            let obj = b.engine.import(fid).map_err(|_| NtStatus::INSUFFICIENT_RESOURCES)?;
+            let h = Arc::new(SyncHandle { kind, obj, name: name.clone(), timer: None });
+            let handle = b.handles.insert_entry(new_entry(Object::Sync(h.clone()), granted, attributes))?;
+            if let Err(s) = b.names.insert(n, Named::Sync(h)) {
+                let _ = b.handles.remove(handle);
+                return Err(s);
+            }
+            return Ok(NtReply::Handle { status: NtStatus::SUCCESS, handle, handle_out, extra: Vec::new() });
+        }
     }
     let e = &b.engine;
     let obj = match params {
@@ -245,8 +336,11 @@ pub(crate) fn open(
     object: &ObjectAttributes,
 ) -> Result<NtReply, NtStatus> {
     let name = object_name(b, object)?.ok_or(NtStatus::OBJECT_PATH_SYNTAX_BAD)?;
-    let found =
-        b.names.find(&name, object.attributes & OBJ_CASE_INSENSITIVE != 0).ok_or(NtStatus::OBJECT_NAME_NOT_FOUND)?;
+    let ci = object.attributes & OBJ_CASE_INSENSITIVE != 0;
+    let found = match b.names.find(&name, ci) {
+        Some(f) => f,
+        None => family_find(b, &name, ci)?.ok_or(NtStatus::OBJECT_NAME_NOT_FOUND)?,
+    };
     let h = match found {
         Named::Sync(h) if h.kind == kind => h,
         _ => return Err(NtStatus::OBJECT_TYPE_MISMATCH),

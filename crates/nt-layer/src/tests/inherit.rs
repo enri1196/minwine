@@ -1,0 +1,300 @@
+//! Inherited handles (D271, D272, D273): a parent's export and a child's
+//! import between two NT layers of one process, as a parent and the child
+//! it bootstraps would hold them. The real two-process and three-generation
+//! tests are `tests/family.rs` and the runtime's bootstrap tests.
+
+use std::os::fd::OwnedFd;
+use std::os::unix::fs::FileExt;
+
+use nt_types::memory::PAGE_READWRITE;
+use nt_types::section::{self as s, sec};
+use nt_types::sync::{event, mutant};
+
+use super::*;
+use crate::inherit::{HandleRecord, Inherited};
+
+const SIZE: u64 = BUF + 0xA000;
+
+/// The child's main thread (its ids are (40, 44) in these tests).
+const CHILD: CallCtx = CallCtx { pid: 40, tid: 44 };
+
+impl T {
+    fn out_handle(&mut self, c: RawCall) -> (NtStatus, Handle) {
+        self.m.write_u64(OUT, 0).unwrap();
+        let s = self.call(c);
+        (s, Handle(self.m.read_u64(OUT).unwrap()))
+    }
+
+    fn oa_named(&self, name: Option<&str>) -> u64 {
+        match name {
+            Some(n) => self.set_name(0, n),
+            None => {
+                self.m.write(OA, &[0; oa::SIZE]).unwrap();
+                self.m.write_u32(OA + oa::LENGTH as u64, oa::SIZE as u32).unwrap();
+            }
+        }
+        OA
+    }
+
+    fn inh_event(&mut self, name: Option<&str>) -> Handle {
+        let oa = self.oa_named(name);
+        let (s, h) = self.out_handle(RawCall::new(
+            Sysno::NtCreateEvent,
+            &[OUT, event::ALL_ACCESS as u64, oa, event::SYNCHRONIZATION as u64, 0],
+        ));
+        assert_eq!(s, NtStatus::SUCCESS);
+        h
+    }
+
+    fn open_mutant(&mut self, name: &str) -> (NtStatus, Handle) {
+        let oa = self.oa_named(Some(name));
+        self.out_handle(RawCall::new(Sysno::NtOpenMutant, &[OUT, mutant::ALL_ACCESS as u64, oa]))
+    }
+
+    fn inh_poll(&mut self, h: Handle) -> NtStatus {
+        self.inh_poll_as(&CTX, h)
+    }
+
+    fn inh_poll_as(&mut self, ctx: &CallCtx, h: Handle) -> NtStatus {
+        self.m.write_u64(BUF + 0xB000, 0).unwrap();
+        self.call_as(ctx, RawCall::new(Sysno::NtWaitForSingleObject, &[h.0, 0, BUF + 0xB000]))
+    }
+
+    fn inheritable(&mut self, h: Handle) {
+        self.b.handles.get_mut(h).unwrap().inherit = true;
+    }
+
+    fn position(&mut self, h: Handle) -> u64 {
+        assert_eq!(self.query_file(h, 14, 8), NtStatus::SUCCESS);
+        self.m.read_u64(BUF).unwrap()
+    }
+}
+
+/// A child layer from `export`, with this test's mock memory.
+fn child_of(parent: &T, export: &crate::inherit::ChildExport, name: &str) -> Result<T, NtStatus> {
+    let _ = parent;
+    let fam = attach(export);
+    child_with(fam, &export.records, fds_of(export), name)
+}
+
+fn attach(export: &crate::inherit::ChildExport) -> Arc<crate::family::Family> {
+    let arena = export.fds[0].try_clone().unwrap();
+    Arc::new(crate::family::Family::attach(arena, export.member).unwrap())
+}
+
+/// The bootstrap's descriptors by index: 0 (the metadata) and 1 (the arena,
+/// attached already) taken.
+fn fds_of(export: &crate::inherit::ChildExport) -> Vec<Option<OwnedFd>> {
+    let mut v: Vec<Option<OwnedFd>> = vec![None];
+    v.extend(export.fds.iter().map(|f| Some(f.try_clone().unwrap())));
+    v[1] = None;
+    v
+}
+
+fn child_with(
+    fam: Arc<crate::family::Family>,
+    records: &[HandleRecord],
+    mut fds: Vec<Option<OwnedFd>>,
+    name: &str,
+) -> Result<T, NtStatus> {
+    let dirs = Dirs::new(name);
+    let (out, err) = (Capture::default(), Capture::default());
+    let streams = Streams::new(Box::new(&b""[..]), Box::new(out.clone()), Box::new(err.clone()));
+    let b = NtLayer::new_child(streams, dirs.vfs(), SYSTEM, (40, 44), fam, records, &mut fds, [0; 3])?;
+    let m = VecMemory::new();
+    m.map(BUF, 0x1_0000).map(IOSB, 16).map(OUT, 16).map(OA, 0x100).map(NAME, 0x1000);
+    Ok(T { b, m, out, err, _dirs: dirs })
+}
+
+#[test]
+fn inherited_handles_keep_their_values_access_flags_and_objects() {
+    let mut p = T::new("inherit-parent");
+    let (st, f) = p.create(0, r"\??\C:\app\shared.txt", RW, disp::FILE_OVERWRITE_IF, SYNC);
+    assert_eq!(st, NtStatus::SUCCESS);
+    let private = p.inh_event(None);
+    let ev = p.inh_event(None);
+    let oa = p.oa_named(Some(r"\BaseNamedObjects\inherit-m"));
+    let (st, m) = p.out_handle(RawCall::new(Sysno::NtCreateMutant, &[OUT, mutant::ALL_ACCESS as u64, oa, 0]));
+    assert_eq!(st, NtStatus::SUCCESS);
+    p.m.write_u64(SIZE, 0x2000).unwrap();
+    let (st, section) = p.out_handle(RawCall::new(
+        Sysno::NtCreateSection,
+        &[OUT, s::ALL_ACCESS as u64, 0, SIZE, PAGE_READWRITE as u64, sec::COMMIT as u64, 0],
+    ));
+    assert_eq!(st, NtStatus::SUCCESS);
+    for h in [f, ev, m, section] {
+        p.inheritable(h);
+    }
+    // A protected handle stays protected in the child.
+    p.b.handles.get_mut(ev).unwrap().protect = true;
+    assert_eq!(p.write(f, b"hello", None), NtStatus::SUCCESS);
+
+    let export = p.b.export_inheritable(None, 40).unwrap();
+    let mut c = child_of(&p, &export, "inherit-child").unwrap();
+    export.commit();
+
+    // Values, access and flags; the private event is not there.
+    for h in [f, ev, m, section] {
+        let (pe, ce) = (p.b.handles.get(h).unwrap(), c.b.handles.get(h).unwrap());
+        assert_eq!((pe.access, pe.inherit, pe.protect), (ce.access, ce.inherit, ce.protect), "{h:?}");
+    }
+    assert!(c.b.handles.get(private).is_err(), "a handle that is not inheritable stays behind");
+    // The child's std handles went to the lowest free values.
+    assert!(c.b.std_handles.iter().all(|h| ![f, ev, m, section].contains(h)));
+
+    // One file position: each process moves the other's.
+    assert_eq!(c.position(f), 5);
+    assert_eq!(c.write(f, b" world", None), NtStatus::SUCCESS);
+    assert_eq!(p.position(f), 11);
+    assert_eq!(p.read(f, 64, Some(0)), (NtStatus::SUCCESS, b"hello world".to_vec()));
+    assert_eq!(c.position(f), 11, "a synchronous read sets the position after what it read");
+
+    // One event.
+    assert_eq!(p.inh_poll(ev), NtStatus::TIMEOUT);
+    assert_eq!(c.call(RawCall::new(Sysno::NtSetEvent, &[ev.0, 0])), NtStatus::SUCCESS);
+    assert_eq!(p.inh_poll(ev), NtStatus::SUCCESS);
+    assert_eq!(c.inh_poll(ev), NtStatus::TIMEOUT, "auto-reset: taken once across both");
+
+    // One mutex, found by name in the child too (D273).
+    assert_eq!(c.inh_poll_as(&CHILD, m), NtStatus::SUCCESS);
+    let (st, by_name) = c.open_mutant(r"\BaseNamedObjects\inherit-m");
+    assert_eq!(st, NtStatus::SUCCESS);
+    assert_eq!(p.inh_poll(m), NtStatus::TIMEOUT, "owned by the child's thread");
+    assert_eq!(c.call_as(&CHILD, RawCall::new(Sysno::NtReleaseMutant, &[by_name.0, 0])), NtStatus::SUCCESS);
+    assert_eq!(p.inh_poll(m), NtStatus::SUCCESS);
+
+    // One section backing.
+    let Object::Section(ps) = &p.b.handles.get(section).unwrap().object else { panic!("section") };
+    let Object::Section(cs) = &c.b.handles.get(section).unwrap().object else { panic!("section") };
+    let pf = std::fs::File::from(ps.core.backing.descriptor().try_clone_to_owned().unwrap());
+    let cf = std::fs::File::from(cs.core.backing.descriptor().try_clone_to_owned().unwrap());
+    pf.write_all_at(b"from the parent", 0x1000).unwrap();
+    let mut got = [0u8; 15];
+    cf.read_exact_at(&mut got, 0x1000).unwrap();
+    assert_eq!(&got, b"from the parent");
+    assert_eq!((cs.core.size, cs.core.protection, cs.core.file), (0x2000, PAGE_READWRITE, false));
+}
+
+#[test]
+fn a_name_in_one_family_is_not_found_by_an_independent_root() {
+    let mut p = T::new("inherit-root-a");
+    let e = p.inh_event(Some(r"\BaseNamedObjects\only-in-a"));
+    p.inheritable(e);
+    let export = p.b.export_inheritable(None, 40).unwrap();
+    let mut c = child_of(&p, &export, "inherit-root-a-child").unwrap();
+    export.commit();
+    let oa = c.oa_named(Some(r"\BaseNamedObjects\only-in-a"));
+    let (st, _) = c.out_handle(RawCall::new(Sysno::NtOpenEvent, &[OUT, event::ALL_ACCESS as u64, oa]));
+    assert_eq!(st, NtStatus::SUCCESS, "found within the family");
+    // A separate root launch: its own NT layer, no family.
+    let mut other = T::new("inherit-root-b");
+    let oa = other.oa_named(Some(r"\BaseNamedObjects\only-in-a"));
+    let (st, _) = other.out_handle(RawCall::new(Sysno::NtOpenEvent, &[OUT, event::ALL_ACCESS as u64, oa]));
+    assert_eq!(st, NtStatus::OBJECT_NAME_NOT_FOUND, "independent roots are separate namespaces (D223, D273)");
+}
+
+#[test]
+fn objects_that_do_not_transfer_end_the_export_and_roll_it_back() {
+    for which in ["timer", "port", "thread", "delete-on-close"] {
+        let mut p = T::new(&format!("inherit-refuse-{which}"));
+        let ev = p.inh_event(None);
+        p.inheritable(ev);
+        let h = match which {
+            "timer" => {
+                let oa = p.oa_named(None);
+                let (st, h) = p.out_handle(RawCall::new(Sysno::NtCreateTimer, &[OUT, 0x1F_0003, oa, 0]));
+                assert_eq!(st, NtStatus::SUCCESS);
+                h
+            }
+            "port" => {
+                let (st, h) = p.out_handle(RawCall::new(Sysno::NtCreateIoCompletion, &[OUT, 0x1F_0003, 0, 1]));
+                assert_eq!(st, NtStatus::SUCCESS);
+                h
+            }
+            "thread" => {
+                let (st, h) = p.out_handle(RawCall::new(
+                    Sysno::NtDuplicateObject,
+                    &[u64::MAX, u64::MAX - 1, u64::MAX, OUT, 0, 0, nt_types::file::duplicate::SAME_ACCESS as u64],
+                ));
+                assert_eq!(st, NtStatus::SUCCESS);
+                h
+            }
+            _ => {
+                let (st, h) = p.create(
+                    0,
+                    r"\??\C:\app\doomed.txt",
+                    RW | acc::DELETE,
+                    disp::FILE_OVERWRITE_IF,
+                    SYNC | opt::FILE_DELETE_ON_CLOSE,
+                );
+                assert_eq!(st, NtStatus::SUCCESS);
+                h
+            }
+        };
+        p.inheritable(h);
+        assert_eq!(p.b.export_inheritable(None, 40).unwrap_err(), NtStatus::NOT_SUPPORTED, "{which}");
+        let fam = p.b.engine.family().unwrap().clone();
+        assert_eq!(fam.member_info(1), None, "{which}: the child's reservation was rolled back");
+        // Without that handle the export goes through.
+        p.b.handles.get_mut(h).unwrap().inherit = false;
+        let export = p.b.export_inheritable(None, 40).unwrap();
+        assert_eq!(export.records.len(), 1, "{which}");
+        drop(export);
+        assert_eq!(fam.member_info(1), None, "an export dropped without commit is rolled back");
+    }
+}
+
+#[test]
+fn an_attribute_list_names_only_inheritable_handles() {
+    let mut p = T::new("inherit-list");
+    let a = p.inh_event(None);
+    let b = p.inh_event(None);
+    p.inheritable(a);
+    p.inheritable(b);
+    let export = p.b.export_inheritable(Some(&[b]), 40).unwrap();
+    assert_eq!(export.records.iter().map(|r| r.value).collect::<Vec<_>>(), vec![b.0]);
+    drop(export);
+    let c = p.inh_event(None);
+    assert_eq!(p.b.export_inheritable(Some(&[c]), 40).unwrap_err(), NtStatus::INVALID_PARAMETER);
+    assert_eq!(p.b.export_inheritable(Some(&[Handle(0x400)]), 40).unwrap_err(), NtStatus::INVALID_HANDLE);
+}
+
+#[test]
+fn an_import_refuses_inconsistent_records_before_building_anything() {
+    let mut p = T::new("inherit-bad");
+    let ev = p.inh_event(None);
+    p.inheritable(ev);
+    let (st, f) = p.create(0, r"\??\C:\app\bad.txt", RW, disp::FILE_OVERWRITE_IF, SYNC);
+    assert_eq!(st, NtStatus::SUCCESS);
+    p.inheritable(f);
+    let export = p.b.export_inheritable(None, 40).unwrap();
+    let fam = attach(&export);
+    let fds = || fds_of(&export);
+    let good = export.records.clone();
+    let mut dup = good.clone();
+    dup[1].value = dup[0].value;
+    let mut unaligned = good.clone();
+    unaligned[0].value = 6;
+    let mut out_of_range = good.clone();
+    for r in &mut out_of_range {
+        if let Inherited::File { fd, .. } = &mut r.object {
+            *fd = 99;
+        }
+    }
+    let mut stale = good.clone();
+    for r in &mut stale {
+        if let Inherited::Sync { id, .. } = &mut r.object {
+            id.generation += 1;
+        }
+    }
+    for (what, records, status) in [
+        ("repeated value", dup, NtStatus::INVALID_PARAMETER),
+        ("unaligned value", unaligned, NtStatus::INVALID_PARAMETER),
+        ("descriptor out of range", out_of_range, NtStatus::INVALID_PARAMETER),
+        ("stale generation", stale, NtStatus::INVALID_HANDLE),
+    ] {
+        let r = child_with(fam.clone(), &records, fds(), &format!("inherit-bad-{}", what.replace(' ', "-")));
+        assert_eq!(r.err(), Some(status), "{what}");
+    }
+    assert!(child_with(fam, &good, fds(), "inherit-bad-good").is_ok());
+}

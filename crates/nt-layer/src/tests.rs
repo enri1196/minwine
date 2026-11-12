@@ -747,6 +747,7 @@ fn unknown_and_local_calls_fail_closed() {
     let _: &dyn GuestMemory = &t.m;
 }
 
+mod inherit;
 mod m4;
 mod m6;
 mod m9_async;

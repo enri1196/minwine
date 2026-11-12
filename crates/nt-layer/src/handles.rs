@@ -111,6 +111,9 @@ pub struct FileObject {
     /// The notification modes (`FILE_SKIP_*`, D267 item 4): or-ed in, never
     /// cleared.
     pub completion_modes: std::sync::atomic::AtomicU32,
+    /// The position lives in the open file description's offset, which an
+    /// inheriting child shares (D271); set once, at export or import.
+    shared_position: AtomicBool,
 }
 
 /// The host descriptor, for an asynchronous executor (D257), which keeps
@@ -138,15 +141,48 @@ impl FileObject {
             signal: None,
             completion: Mutex::new(None),
             completion_modes: std::sync::atomic::AtomicU32::new(0),
+            shared_position: AtomicBool::new(false),
         }
     }
 
     pub fn position(&self) -> u64 {
+        if self.shared_position.load(Ordering::Acquire) {
+            use std::io::Seek;
+            return (&self.file).stream_position().unwrap_or(0);
+        }
         self.position.load(Ordering::Relaxed)
     }
 
     pub fn set_position(&self, p: u64) {
+        if self.shared_position.load(Ordering::Acquire) {
+            use std::io::{Seek, SeekFrom};
+            let _ = (&self.file).seek(SeekFrom::Start(p));
+            return;
+        }
         self.position.store(p, Ordering::Relaxed)
+    }
+
+    /// Move the position into the open file description (an export to a
+    /// child, D271): from now on every process that holds the description
+    /// reads and moves the same position. Serialized with this process's
+    /// synchronous I/O by the file's I/O mutex.
+    pub fn share_position(&self) {
+        let _io = self.io.lock().unwrap_or_else(|p| p.into_inner());
+        if !self.shared_position.load(Ordering::Acquire) {
+            use std::io::{Seek, SeekFrom};
+            let _ = (&self.file).seek(SeekFrom::Start(self.position.load(Ordering::Relaxed)));
+            self.shared_position.store(true, Ordering::Release);
+        }
+    }
+
+    /// An imported file object: its position is the description's (D271).
+    pub fn adopt_shared_position(&mut self) {
+        self.shared_position.store(true, Ordering::Release);
+    }
+
+    /// Does the position live in the open file description?
+    pub fn position_is_shared(&self) -> bool {
+        self.shared_position.load(Ordering::Acquire)
     }
 
     /// The current path.
@@ -202,8 +238,8 @@ pub const THREAD_ALL_ACCESS: u32 = 0x001F_FFFF;
 pub struct Entry {
     pub object: Object,
     pub access: Access,
-    /// `HANDLE_FLAG_INHERIT`: recorded, meaningless without child
-    /// processes.
+    /// `HANDLE_FLAG_INHERIT`: the handle goes to a child created with
+    /// inheritance (D271).
     pub inherit: bool,
     /// `HANDLE_FLAG_PROTECT_FROM_CLOSE`: `NtClose` refuses it.
     pub protect: bool,
@@ -233,6 +269,29 @@ impl HandleTable {
     /// Insert an object, returning the lowest free handle value.
     pub fn insert(&mut self, object: Object, access: Access) -> Result<Handle, NtStatus> {
         self.insert_entry(Entry { object, access, inherit: false, protect: false })
+    }
+
+    /// Insert at exactly `h` (an inherited handle, D271): refused if `h` is
+    /// not a valid value or is in use.
+    pub fn insert_at(&mut self, h: Handle, entry: Entry) -> Result<(), NtStatus> {
+        let i = Self::index(h)?;
+        if h.0 & 3 != 0 || self.live >= self.limit || i >= self.limit * 4 {
+            return Err(NtStatus::INVALID_PARAMETER);
+        }
+        if self.slots.len() <= i {
+            self.slots.resize_with(i + 1, || None);
+        }
+        if self.slots[i].is_some() {
+            return Err(NtStatus::INVALID_PARAMETER);
+        }
+        self.slots[i] = Some(entry);
+        self.live += 1;
+        Ok(())
+    }
+
+    /// Every handle value in use, lowest first.
+    pub fn values(&self) -> Vec<Handle> {
+        self.slots.iter().enumerate().filter(|(_, e)| e.is_some()).map(|(i, _)| Handle((i as u64 + 1) * 4)).collect()
     }
 
     pub fn insert_entry(&mut self, entry: Entry) -> Result<Handle, NtStatus> {

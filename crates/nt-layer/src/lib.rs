@@ -44,6 +44,7 @@ pub mod family;
 pub mod files;
 pub mod handles;
 mod info;
+pub mod inherit;
 mod objects;
 pub mod pending;
 pub mod ports;
@@ -144,6 +145,8 @@ impl SystemInfo {
 #[derive(Debug)]
 struct ClientIds {
     next: u64,
+    /// Once the process has a family, ids come from its arena (D272).
+    family: Option<Arc<family::Family>>,
 }
 
 impl ClientIds {
@@ -152,10 +155,13 @@ impl ClientIds {
     const LAST: u64 = u32::MAX as u64 & !3;
 
     fn new() -> Self {
-        ClientIds { next: Self::FIRST }
+        ClientIds { next: Self::FIRST, family: None }
     }
 
     fn allocate(&mut self) -> Result<u64, NtStatus> {
+        if let Some(f) = &self.family {
+            return f.allocate_id();
+        }
         if self.next > Self::LAST {
             return Err(NtStatus::INSUFFICIENT_RESOURCES);
         }

@@ -1,0 +1,462 @@
+//! Inherited handles (M9 Task 13, D271): the per-type rules that turn a
+//! parent's inheritable handles into transferable records, and a child's
+//! records back into a handle table with the same values, access and flags.
+//!
+//! - **Export** ([`NtLayer::export_inheritable`]) walks the handle table.
+//!   Every inheritable entry is transferred or ends the export with
+//!   `STATUS_NOT_SUPPORTED`: nothing inheritable is dropped. Events, mutexes
+//!   and semaphores are promoted to family objects (D272) and the child's
+//!   member gets a reference to each; a synchronous file object's position
+//!   moves into its open file description, which the child receives; a
+//!   section's backing descriptor crosses.
+//! - **Import** ([`NtLayer::new_child`]) validates every record against the
+//!   descriptors and the arena before it builds any object, builds one object
+//!   per descriptor (two records with one descriptor are two handles to one
+//!   object), then fills the table. No host descriptor number is a handle.
+
+use std::collections::HashMap;
+use std::os::fd::{AsFd, OwnedFd};
+use std::os::unix::fs::MetadataExt;
+use std::sync::Arc;
+
+use nt_abi::SyncKind;
+use nt_types::{Handle, NtStatus};
+
+use crate::family::{Family, ObjId};
+use crate::handles::{Access, Entry, FileObject, HostName, StdStream};
+use crate::sections::{SectionCore, SectionObject};
+use crate::sync::Engine;
+use crate::vfs::NtPath;
+use crate::waits::SyncHandle;
+use crate::{NtLayer, Object, Streams, SystemInfo, Vfs};
+
+/// The record kinds of D271's handle table.
+pub mod kind {
+    pub const FILE: u16 = 1;
+    pub const NULL_DEVICE: u16 = 2;
+    pub const STD_STREAM: u16 = 3;
+    pub const EVENT: u16 = 4;
+    pub const MUTANT: u16 = 5;
+    pub const SEMAPHORE: u16 = 6;
+    pub const SECTION: u16 = 7;
+    /// Reserved in version 1: refused on both sides.
+    pub const TIMER: u16 = 8;
+    pub const PROCESS: u16 = 9;
+    pub const THREAD: u16 = 10;
+    pub const IO_COMPLETION: u16 = 11;
+}
+
+/// One inherited handle (D271).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HandleRecord {
+    pub value: u64,
+    pub access: u32,
+    pub inherit: bool,
+    pub protect: bool,
+    pub object: Inherited,
+}
+
+/// The object of an inherited handle. Descriptor indices count the
+/// bootstrap's descriptors (0 is the metadata memfd, 1 the arena).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Inherited {
+    File {
+        fd: u32,
+        opened_access: u32,
+        share_access: u32,
+        mode: u32,
+        directory: bool,
+        asynchronous: bool,
+        path: NtPath,
+        /// The directory descriptor and host name, for delete and rename.
+        host: Option<(u32, Vec<u8>)>,
+        /// An asynchronous file object's own event (D260), a family object.
+        event: Option<ObjId>,
+    },
+    NullDevice,
+    StdStream(StdStream),
+    Sync {
+        kind: SyncKind,
+        id: ObjId,
+        name: Option<Vec<u16>>,
+    },
+    Section {
+        fd: u32,
+        size: u64,
+        protection: u32,
+        file: bool,
+        name: Option<Vec<u16>>,
+    },
+}
+
+impl Inherited {
+    /// The record kind (D271).
+    pub fn kind(&self) -> u16 {
+        match self {
+            Inherited::File { .. } => kind::FILE,
+            Inherited::NullDevice => kind::NULL_DEVICE,
+            Inherited::StdStream(_) => kind::STD_STREAM,
+            Inherited::Sync { kind: SyncKind::Event, .. } => kind::EVENT,
+            Inherited::Sync { kind: SyncKind::Mutant, .. } => kind::MUTANT,
+            Inherited::Sync { kind: SyncKind::Semaphore, .. } => kind::SEMAPHORE,
+            Inherited::Sync { kind: SyncKind::Timer, .. } => kind::TIMER,
+            Inherited::Section { .. } => kind::SECTION,
+        }
+    }
+
+    /// The descriptors the record names.
+    pub fn fds(&self) -> Vec<u32> {
+        match self {
+            Inherited::File { fd, host, .. } => std::iter::once(*fd).chain(host.as_ref().map(|h| h.0)).collect(),
+            Inherited::Section { fd, .. } => vec![*fd],
+            _ => Vec::new(),
+        }
+    }
+
+    /// The family objects the record names.
+    pub fn family_ids(&self) -> Vec<ObjId> {
+        match self {
+            Inherited::File { event: Some(e), .. } => vec![*e],
+            Inherited::Sync { id, .. } => vec![*id],
+            _ => Vec::new(),
+        }
+    }
+}
+
+/// What an export hands to the bootstrap: the records, the descriptors
+/// (index 1 is the arena; record indices count from there) and the child's
+/// reserved member. Dropping it without [`commit`](Self::commit) rolls the
+/// reservation back (D271).
+#[derive(Debug)]
+pub struct ChildExport {
+    pub member: u32,
+    pub records: Vec<HandleRecord>,
+    /// Descriptors for indices 1, 2, ...: the arena first.
+    pub fds: Vec<OwnedFd>,
+    family: Arc<Family>,
+    committed: bool,
+}
+
+impl ChildExport {
+    /// The child acknowledged its bootstrap: its own liveness lock keeps its
+    /// references from now on.
+    pub fn commit(mut self) {
+        self.committed = true;
+        self.family.release_reservation(self.member);
+    }
+
+    pub fn family(&self) -> &Arc<Family> {
+        &self.family
+    }
+}
+
+impl Drop for ChildExport {
+    fn drop(&mut self) {
+        if !self.committed {
+            self.family.abort_member(self.member);
+        }
+    }
+}
+
+fn unsupported() -> NtStatus {
+    NtStatus::NOT_SUPPORTED
+}
+
+fn name_units(name: &Option<String>) -> Option<Vec<u16>> {
+    name.as_ref().map(|n| n.encode_utf16().collect())
+}
+
+/// Descriptor custody while exporting: one index per host object.
+struct Fds {
+    list: Vec<OwnedFd>,
+    by_key: HashMap<usize, u32>,
+}
+
+impl Fds {
+    /// The index of the descriptor for the object at address `key`,
+    /// duplicated once.
+    fn index(&mut self, key: usize, fd: std::os::fd::BorrowedFd<'_>) -> Result<u32, NtStatus> {
+        if let Some(&i) = self.by_key.get(&key) {
+            return Ok(i);
+        }
+        let owned = fd.try_clone_to_owned().map_err(|_| NtStatus::TOO_MANY_OPENED_FILES)?;
+        self.list.push(owned);
+        // Index 0 is the metadata memfd; the list starts at index 1.
+        let i = self.list.len() as u32;
+        self.by_key.insert(key, i);
+        Ok(i)
+    }
+}
+
+impl NtLayer {
+    /// This process's family, created on first use (D272): the engine joins
+    /// it, ids come from it from now on, and live named events, mutexes and
+    /// semaphores enter its catalog (D273).
+    pub fn family(&mut self) -> Result<Arc<Family>, NtStatus> {
+        if let Some(f) = self.engine.family() {
+            return Ok(f.clone());
+        }
+        let fam = Arc::new(Family::create(self.process_id as u32, self.client_ids.next)?);
+        self.engine.set_family(fam.clone()).map_err(|_| NtStatus::INTERNAL_ERROR)?;
+        self.client_ids.family = Some(fam.clone());
+        crate::waits::promote_names(self, &fam)?;
+        Ok(fam)
+    }
+
+    /// Prepare a child's inherited handles (D271): every inheritable handle,
+    /// or those of `only` (an attribute list), each transferred or the whole
+    /// export refused with `STATUS_NOT_SUPPORTED`. `child_pid` is the child's
+    /// Windows process id. The returned export holds the child's member
+    /// reservation until it is committed or dropped.
+    pub fn export_inheritable(&mut self, only: Option<&[Handle]>, child_pid: u32) -> Result<ChildExport, NtStatus> {
+        let family = self.family()?;
+        let member = family.reserve_member(child_pid)?;
+        let mut export =
+            ChildExport { member, records: Vec::new(), fds: Vec::new(), family: family.clone(), committed: false };
+        let arena = family.fd().try_clone_to_owned().map_err(|_| NtStatus::TOO_MANY_OPENED_FILES)?;
+        let mut fds = Fds { list: vec![arena], by_key: HashMap::new() };
+        let handles: Vec<Handle> = match only {
+            Some(list) => {
+                for &h in list {
+                    let e = self.handles.get(h)?;
+                    if !e.inherit {
+                        return Err(NtStatus::INVALID_PARAMETER);
+                    }
+                }
+                list.to_vec()
+            }
+            None => {
+                self.handles.values().into_iter().filter(|&h| self.handles.get(h).is_ok_and(|e| e.inherit)).collect()
+            }
+        };
+        let mut ids = Vec::new();
+        for h in handles {
+            let e = self.handles.get(h)?;
+            let (access, inherit, protect) = (e.access.0, e.inherit, e.protect);
+            let object = match e.object.clone() {
+                Object::File(f) => self.export_file(&f, &mut fds)?,
+                Object::NullDevice => Inherited::NullDevice,
+                Object::StdStream(s) => Inherited::StdStream(s),
+                Object::Sync(s) => {
+                    if s.kind == SyncKind::Timer {
+                        return Err(unsupported());
+                    }
+                    let id = self.engine.promote(&s.obj)?;
+                    Inherited::Sync { kind: s.kind, id, name: name_units(&s.name) }
+                }
+                Object::Section(s) => Inherited::Section {
+                    fd: fds.index(Arc::as_ptr(&s.core) as usize, s.core.backing.descriptor())?,
+                    size: s.core.size,
+                    protection: s.core.protection,
+                    file: s.core.file,
+                    name: name_units(&s.name),
+                },
+                Object::Process | Object::Thread(_) | Object::IoCompletion(_) => return Err(unsupported()),
+            };
+            ids.extend(object.family_ids());
+            export.records.push(HandleRecord { value: h.0, access, inherit, protect, object });
+        }
+        let g = family.lock();
+        for id in ids {
+            if !family.add_ref(&g, id, member) {
+                return Err(NtStatus::INVALID_HANDLE);
+            }
+        }
+        drop(g);
+        export.fds = fds.list;
+        Ok(export)
+    }
+
+    fn export_file(&mut self, f: &Arc<FileObject>, fds: &mut Fds) -> Result<Inherited, NtStatus> {
+        if f.completion.lock().unwrap_or_else(|p| p.into_inner()).is_some()
+            || f.delete_on_close.load(std::sync::atomic::Ordering::Relaxed)
+        {
+            return Err(unsupported());
+        }
+        let key = Arc::as_ptr(f) as usize;
+        let fd = fds.index(key, f.file.as_fd())?;
+        let host = match &*f.host.lock().unwrap_or_else(|p| p.into_inner()) {
+            Some(h) => Some((fds.index(key + 1, h.parent.as_fd())?, h.name.clone())),
+            None => None,
+        };
+        let event = match &f.signal {
+            Some(ev) => Some(self.engine.promote(ev)?),
+            None => None,
+        };
+        if event.is_none() {
+            f.share_position();
+        }
+        Ok(Inherited::File {
+            fd,
+            opened_access: f.opened_access,
+            share_access: f.share_access,
+            mode: f.mode,
+            directory: f.is_dir,
+            asynchronous: f.signal.is_some(),
+            path: f.nt_path(),
+            host,
+            event,
+        })
+    }
+
+    /// A child's NT layer (D271): ids `(process, thread)` from its parent,
+    /// the family it joined, and its inherited handles at their values. `fds`
+    /// are the bootstrap's descriptors by index (0, the metadata, and 1, the
+    /// arena, already taken). `std` names the standard handles: an inherited
+    /// value, or 0 for a host stream entry at the lowest free value.
+    #[allow(clippy::too_many_arguments)]
+    pub fn new_child(
+        streams: Streams,
+        vfs: Vfs,
+        system: SystemInfo,
+        ids: (u32, u32),
+        family: Arc<Family>,
+        records: &[HandleRecord],
+        fds: &mut [Option<OwnedFd>],
+        std: [u64; 3],
+    ) -> Result<NtLayer, NtStatus> {
+        let mut b = NtLayer::new(streams, vfs, system);
+        b.engine.set_family(family.clone()).map_err(|_| NtStatus::INTERNAL_ERROR)?;
+        b.client_ids.family = Some(family.clone());
+        b.process_id = ids.0 as u64;
+        b.main_thread_id = ids.1 as u64;
+        b.threads = crate::threads::Threads::new(
+            &b.engine,
+            ids.1,
+            crate::threads::process_affinity(b.system.number_of_processors),
+        );
+        let entries = import(&b.engine, &family, records, fds, &b.sections)?;
+        let mut table = crate::handles::HandleTable::new(crate::handles::HandleTable::DEFAULT_LIMIT);
+        for (value, entry) in entries {
+            table.insert_at(Handle(value), entry)?;
+        }
+        let mut std_handles = [Handle::NULL; 3];
+        let streams_of = [StdStream::Stdin, StdStream::Stdout, StdStream::Stderr];
+        let rights = [
+            nt_types::file::access::FILE_GENERIC_READ,
+            nt_types::file::access::FILE_GENERIC_WRITE,
+            nt_types::file::access::FILE_GENERIC_WRITE,
+        ];
+        for i in 0..3 {
+            std_handles[i] = if std[i] == 0 {
+                table.insert(Object::StdStream(streams_of[i]), Access(rights[i]))?
+            } else {
+                table.get(Handle(std[i])).map_err(|_| NtStatus::INVALID_PARAMETER)?;
+                Handle(std[i])
+            };
+        }
+        b.handles = table;
+        b.std_handles = std_handles;
+        Ok(b)
+    }
+}
+
+/// Build every inherited object, one per descriptor or family object,
+/// before any is published.
+fn import(
+    engine: &Engine,
+    family: &Family,
+    records: &[HandleRecord],
+    fds: &mut [Option<OwnedFd>],
+    sections: &crate::sections::Registry,
+) -> Result<Vec<(u64, Entry)>, NtStatus> {
+    let bad = NtStatus::INVALID_PARAMETER;
+    // Validate first: values, descriptors, the arena.
+    let mut seen = std::collections::HashSet::new();
+    {
+        let g = family.lock();
+        for r in records {
+            if r.value < 4 || r.value % 4 != 0 || r.value > u32::MAX as u64 || !seen.insert(r.value) {
+                return Err(bad);
+            }
+            for i in r.object.fds() {
+                if i < 2 || fds.get(i as usize).is_none_or(Option::is_none) {
+                    return Err(bad);
+                }
+            }
+            for id in r.object.family_ids() {
+                if !family.has_ref(&g, id, family.member()) {
+                    return Err(NtStatus::INVALID_HANDLE);
+                }
+            }
+        }
+    }
+    let mut files: HashMap<u32, Arc<FileObject>> = HashMap::new();
+    let mut syncs: HashMap<ObjId, Arc<SyncHandle>> = HashMap::new();
+    let mut secs: HashMap<u32, Arc<SectionObject>> = HashMap::new();
+    let mut out = Vec::new();
+    for r in records {
+        let object = match &r.object {
+            Inherited::File { fd, opened_access, share_access, mode, directory, asynchronous, path, host, event } => {
+                if let Some(f) = files.get(fd) {
+                    Object::File(f.clone())
+                } else {
+                    let file = std::fs::File::from(fds[*fd as usize].take().ok_or(bad)?);
+                    let host = match host {
+                        Some((i, name)) => Some(HostName {
+                            parent: std::fs::File::from(fds.get_mut(*i as usize).and_then(Option::take).ok_or(bad)?),
+                            name: name.clone(),
+                        }),
+                        None => None,
+                    };
+                    let mut f = FileObject::new(file, path.clone(), *directory, *mode, host);
+                    f.opened_access = *opened_access;
+                    f.share_access = *share_access;
+                    match (asynchronous, event) {
+                        (true, Some(id)) => f.signal = Some(engine.import(*id).map_err(|_| NtStatus::INVALID_HANDLE)?),
+                        (false, None) => f.adopt_shared_position(),
+                        _ => return Err(bad),
+                    }
+                    let f = Arc::new(f);
+                    files.insert(*fd, f.clone());
+                    Object::File(f)
+                }
+            }
+            Inherited::NullDevice => Object::NullDevice,
+            Inherited::StdStream(s) => Object::StdStream(*s),
+            Inherited::Sync { kind, id, name } => {
+                if *kind == SyncKind::Timer {
+                    return Err(bad);
+                }
+                let s = match syncs.get(id) {
+                    Some(s) => s.clone(),
+                    None => {
+                        let obj = engine.import(*id).map_err(|_| NtStatus::INVALID_HANDLE)?;
+                        let name = name.as_ref().map(|n| String::from_utf16_lossy(n));
+                        let s = Arc::new(SyncHandle { kind: *kind, obj, name, timer: None });
+                        syncs.insert(*id, s.clone());
+                        s
+                    }
+                };
+                Object::Sync(s)
+            }
+            Inherited::Section { fd, size, protection, file, name } => {
+                if let Some(s) = secs.get(fd) {
+                    Object::Section(s.clone())
+                } else {
+                    let owned = fds[*fd as usize].take().ok_or(bad)?;
+                    if *file {
+                        let st =
+                            std::fs::File::from(owned.try_clone().map_err(|_| bad)?).metadata().map_err(|_| bad)?;
+                        let backing = Arc::new(sys::mm::Backing::from_fd(owned, false));
+                        sections.insert((st.dev(), st.ino()), &backing);
+                        let core = Arc::new(SectionCore { backing, size: *size, protection: *protection, file: true });
+                        let s =
+                            Arc::new(SectionObject { core, name: name.as_ref().map(|n| String::from_utf16_lossy(n)) });
+                        secs.insert(*fd, s.clone());
+                        Object::Section(s)
+                    } else {
+                        let backing = Arc::new(sys::mm::Backing::from_fd(owned, true));
+                        let core = Arc::new(SectionCore { backing, size: *size, protection: *protection, file: false });
+                        let s =
+                            Arc::new(SectionObject { core, name: name.as_ref().map(|n| String::from_utf16_lossy(n)) });
+                        secs.insert(*fd, s.clone());
+                        Object::Section(s)
+                    }
+                }
+            }
+        };
+        out.push((r.value, Entry { object, access: Access(r.access), inherit: r.inherit, protect: r.protect }));
+    }
+    Ok(out)
+}

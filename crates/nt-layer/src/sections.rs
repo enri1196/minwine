@@ -67,7 +67,7 @@ pub struct Registry(Arc<Mutex<Inodes>>);
 type Inodes = HashMap<(u64, u64), Vec<Weak<Backing>>>;
 
 impl Registry {
-    fn insert(&self, inode: (u64, u64), backing: &Arc<Backing>) {
+    pub(crate) fn insert(&self, inode: (u64, u64), backing: &Arc<Backing>) {
         let mut map = self.0.lock().unwrap_or_else(|p| p.into_inner());
         map.retain(|_, v| {
             v.retain(|w| w.strong_count() > 0);
