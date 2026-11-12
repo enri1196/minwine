@@ -4,9 +4,10 @@
 
 use std::io::{Read, Write};
 use std::path::PathBuf;
+use std::process::{Command, Stdio};
 
 use gateway::NtGateway;
-use guest_mem::{GuestMemory, GuestMemoryExt, VecMemory};
+use guest_mem::{DirectMemory, GuestMemory, GuestMemoryExt, VecMemory};
 use nt_abi::Limits;
 use nt_layer::{CallCtx, NtLayer, Roots, Streams, SystemInfo, Vfs};
 use nt_types::file::access as acc;
@@ -668,4 +669,128 @@ fn a_held_request_stays_pending_and_a_cancel_ends_it_without_the_kernel() {
     assert_eq!(p.wait(e), NtStatus::SUCCESS);
     let (status, n) = p.iosb(3);
     assert!(matches!(status, NtStatus::CANCELLED | NtStatus::IO_DEVICE_ERROR) && n == 0, "{status:?}");
+}
+
+const GUARDED_CHILD: &str = "MINWINE_IO_GUARDED_COPY_CHILD";
+
+/// The reactor's publications use the production guarded copies (D255,
+/// D257): a copy target that faults fails only its own publication, and the
+/// reactor goes on. The child claims the guest range, which is per process,
+/// as the other direct-memory tests do.
+#[test]
+fn a_faulting_copy_target_fails_its_publication_and_the_reactor_goes_on() {
+    let mut child = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "io::tests::guarded_copy_child", "--nocapture"])
+        .env(GUARDED_CHILD, "1")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let start = Instant::now();
+    loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            let output = child.wait_with_output().unwrap();
+            assert!(status.success(), "{output:?}");
+            break;
+        }
+        if start.elapsed() > Duration::from_secs(30) {
+            child.kill().unwrap();
+            let output = child.wait_with_output().unwrap();
+            panic!("guarded-copy child timed out: {output:?}");
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn guarded_copy_child() {
+    if std::env::var_os(GUARDED_CHILD).is_none() || !ring_available() {
+        return;
+    }
+    // Host pages in the guest range. The last is read-only, so a copy into
+    // it faults on the reactor thread.
+    const BASE: u64 = 0x2600_0000_0000;
+    const OUT: u64 = BASE; // handles, and the offset and timeout cells
+    const OFF: u64 = BASE + 0x100;
+    const TIMEOUT: u64 = BASE + 0x200;
+    const IOSB_PAGE: u64 = BASE + 0x1000;
+    const BUF_PAGE: u64 = BASE + 0x2000;
+    const BAD_IOSB: u64 = BASE + 0x3000;
+    sys::mm::claim_guest_range(nt_types::layout::GUEST_START, nt_types::layout::GUEST_END).unwrap();
+    let _alt = sys::signals::install_fault_handlers().unwrap();
+    for page in [OUT, IOSB_PAGE, BUF_PAGE, BAD_IOSB] {
+        sys::mm::map_fixed_noreplace(page, 0x1000, sys::mm::Prot::RW).unwrap();
+    }
+    let mem = Arc::new(DirectMemory::new().unwrap());
+    let dir = std::env::temp_dir().join(format!("minwine-io-{}-guarded", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let vfs = Vfs::new(&Roots { drive_c: &dir, system32: Some(&dir), work: Some(&dir) }).unwrap();
+    let streams = Streams::new(Box::new(std::io::empty()), Box::new(std::io::sink()), Box::new(std::io::sink()));
+    let nt = NtLayer::new(streams, vfs, SystemInfo { number_of_processors: 1, physical_pages: 1 });
+    let ctx = nt.startup_info().main_thread;
+    let gw = Arc::new(InProcessGateway::new(nt, mem.clone(), Limits::default()));
+    let reactor = Reactor::new(
+        Arc::new(Arc::downgrade(&gw)),
+        Config { disabled: None, entries: RING_ENTRIES, faults: None, hold: None },
+    )
+    .unwrap();
+    gw.with_nt_layer(|nt| nt.set_executor(reactor.executor()));
+
+    let path = dir.join("data.bin");
+    std::fs::write(&path, b"0123456789abcdef").unwrap();
+    let file = std::fs::OpenOptions::new().read(true).write(true).open(&path).unwrap();
+    let h = gw.with_nt_layer(|nt| nt.insert_host_file(file, "data.bin", 0, RW)).unwrap();
+
+    let call = |nr: Sysno, args: &[u64]| match gw.call(ctx, &RawCall::new(nr, args)) {
+        gateway::Completion::Return(s) => s,
+        c => panic!("{c:?}"),
+    };
+    let new_event = || {
+        let args = [OUT, event::ALL_ACCESS as u64, 0, event::NOTIFICATION as u64, 0];
+        assert_eq!(call(Sysno::NtCreateEvent, &args), NtStatus::SUCCESS);
+        Handle(mem.read_u64(OUT).unwrap())
+    };
+    let read = |e: Handle, iosb: u64, buf: u64, len: u64, offset: u64| {
+        mem.write_u64(OFF, offset).unwrap();
+        call(Sysno::NtReadFile, &[h.0, e.0, 0, 0, iosb, buf, len, OFF, 0])
+    };
+    let wait = |e: Handle| {
+        mem.write_u64(TIMEOUT, (-(LIMIT.as_nanos() as i64 / 100)) as u64).unwrap();
+        call(Sysno::NtWaitForSingleObject, &[e.0, 0, TIMEOUT])
+    };
+    let read_iosb = |at: u64| (NtStatus(mem.read_u32(at).unwrap()), mem.read_u64(at + 8).unwrap());
+
+    // A good target: the reactor thread's guarded copies write the data and
+    // then the IOSB. Without the fault handlers on that thread, the IOSB
+    // would stay 0xEE here.
+    let e1 = new_event();
+    mem.write(IOSB_PAGE, &[0xEE; 16]).unwrap();
+    assert_eq!(read(e1, IOSB_PAGE, BUF_PAGE, 8, 4), NtStatus::PENDING);
+    assert_eq!(wait(e1), NtStatus::SUCCESS);
+    assert_eq!(read_iosb(IOSB_PAGE), (NtStatus::SUCCESS, 8), "the reactor's copies reach guest memory");
+    assert_eq!(mem.read_vec(BUF_PAGE, 8).unwrap(), b"456789ab");
+
+    // A target that faults: the data reaches its buffer, the IOSB copy
+    // faults, and the request still sets its event (D255).
+    let e2 = new_event();
+    mem.write(BAD_IOSB, &[0xEE; 16]).unwrap();
+    sys::mm::protect(BAD_IOSB, 0x1000, sys::mm::Prot::R).unwrap();
+    assert_eq!(read(e2, BAD_IOSB, BUF_PAGE + 0x100, 8, 0), NtStatus::PENDING);
+    assert_eq!(wait(e2), NtStatus::SUCCESS, "the event is set after a faulted copy");
+    assert_eq!(mem.read_vec(BUF_PAGE + 0x100, 8).unwrap(), b"01234567", "the data copy came first");
+    assert_eq!(mem.read_vec(BAD_IOSB, 16).unwrap(), [0xEE; 16].to_vec(), "the IOSB was not written");
+    assert!(reactor.failure().is_none(), "one faulted copy does not fail the ring");
+
+    // The reactor goes on.
+    let e3 = new_event();
+    mem.write(IOSB_PAGE + 0x20, &[0xEE; 16]).unwrap();
+    assert_eq!(read(e3, IOSB_PAGE + 0x20, BUF_PAGE + 0x200, 4, 8), NtStatus::PENDING);
+    assert_eq!(wait(e3), NtStatus::SUCCESS);
+    assert_eq!(read_iosb(IOSB_PAGE + 0x20), (NtStatus::SUCCESS, 4));
+    assert_eq!(mem.read_vec(BUF_PAGE + 0x200, 4).unwrap(), b"89ab");
+
+    drop(reactor);
+    let _ = std::fs::remove_dir_all(&dir);
 }
