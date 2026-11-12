@@ -43,6 +43,7 @@ use threads::{Current, ThreadInfo};
 
 mod apc;
 pub mod callbacks;
+pub mod children;
 pub mod client;
 pub mod clock;
 pub mod dispatch;

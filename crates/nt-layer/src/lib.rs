@@ -1139,7 +1139,16 @@ impl NtLayer {
                 (Object::File(std::sync::Arc::new(object)), opened.information)
             }
         };
-        let handle = self.handles.insert(object, Access(access))?;
+        // `OBJ_INHERIT` makes the handle inheritable (CreateFile's
+        // `bInheritHandle`), which a child created with inheritance now
+        // receives (D271).
+        let entry = handles::Entry {
+            object,
+            access: Access(access),
+            inherit: cf.object.attributes & nt_types::file::OBJ_INHERIT != 0,
+            protect: false,
+        };
+        let handle = self.handles.insert_entry(entry)?;
         Ok(NtReply::Created { handle, handle_out: cf.handle_out, io_status: cf.io_status, information })
     }
 }

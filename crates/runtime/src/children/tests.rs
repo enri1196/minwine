@@ -1,0 +1,418 @@
+//! The bootstrap codec and transport (D271): round trips, truncated and
+//! malformed metadata, descriptor batches and rollback. The cross-process
+//! tests are `tests/bootstrap.rs`.
+
+use std::os::fd::{AsFd, AsRawFd};
+
+use super::*;
+
+fn units(s: &str) -> Vec<u16> {
+    s.encode_utf16().collect()
+}
+
+fn path(c: &[&str]) -> NtPath {
+    NtPath::File { root: Root::C, components: c.iter().map(|s| s.to_string()).collect(), trailing_separator: false }
+}
+
+/// A bootstrap with every section and every record kind, and strings that
+/// are not valid UTF-16 or UTF-8.
+fn sample(fd_count: u32) -> Bootstrap {
+    assert!(fd_count >= 6);
+    let mut env = units("A=1");
+    env.push(0);
+    env.extend([0xD800, b'=' as u16, 0xDFFF]); // unpaired surrogates survive
+    env.extend([0, 0]);
+    Bootstrap {
+        process_id: 40,
+        thread_id: 44,
+        parent_process_id: 8,
+        member: 1,
+        creation_flags: 0x0000_0010,
+        thread_flags: 1,
+        image: units(r"C:\app\child.exe"),
+        command_line: [units("child.exe \"a b\" "), vec![0xD83D], units("x\0y")].concat(),
+        environment: env,
+        current_directory: units(r"C:\app\"),
+        prefix: Prefix { drive_c: Some(b"/tmp/p\xff/drive_c".to_vec()), system32: None, work: Some(b"/w".to_vec()) },
+        std_handles: [0, 24, 0],
+        family_fd: 1,
+        family_version: nt_layer::family::VERSION,
+        handles: vec![
+            HandleRecord {
+                value: 16,
+                access: 0x0012_019F,
+                inherit: true,
+                protect: false,
+                object: Inherited::File {
+                    fd: 2,
+                    opened_access: 0x0012_019F,
+                    share_access: 7,
+                    mode: 0x20,
+                    directory: false,
+                    asynchronous: false,
+                    path: path(&["app", "f.txt"]),
+                    host: Some((3, b"f.txt".to_vec())),
+                    event: None,
+                },
+            },
+            HandleRecord {
+                value: 20,
+                access: 0x0012_019F,
+                inherit: true,
+                protect: true,
+                object: Inherited::File {
+                    fd: 2,
+                    opened_access: 0x0012_019F,
+                    share_access: 7,
+                    mode: 0x20,
+                    directory: false,
+                    asynchronous: false,
+                    path: path(&["app", "f.txt"]),
+                    host: Some((3, b"f.txt".to_vec())),
+                    event: None,
+                },
+            },
+            HandleRecord {
+                value: 24,
+                access: 0x0012_019F,
+                inherit: true,
+                protect: false,
+                object: Inherited::File {
+                    fd: 4,
+                    opened_access: 0x0012_019F,
+                    share_access: 3,
+                    mode: 0,
+                    directory: false,
+                    asynchronous: true,
+                    path: NtPath::File { root: Root::Z, components: vec!["tmp".into()], trailing_separator: true },
+                    host: None,
+                    event: Some(ObjId { slot: 3, generation: 9 }),
+                },
+            },
+            HandleRecord {
+                value: 28,
+                access: 0x0012_0089,
+                inherit: true,
+                protect: false,
+                object: Inherited::NullDevice,
+            },
+            HandleRecord {
+                value: 32,
+                access: 0x0012_0116,
+                inherit: true,
+                protect: false,
+                object: Inherited::StdStream(StdStream::Stderr),
+            },
+            HandleRecord {
+                value: 36,
+                access: 0x001F_0003,
+                inherit: true,
+                protect: false,
+                object: Inherited::Sync {
+                    kind: SyncKind::Event,
+                    id: ObjId { slot: 1, generation: 2 },
+                    name: Some(units(r"\BaseNamedObjects\e")),
+                },
+            },
+            HandleRecord {
+                value: 40,
+                access: 0x001F_0001,
+                inherit: true,
+                protect: false,
+                object: Inherited::Sync { kind: SyncKind::Mutant, id: ObjId { slot: 2, generation: 0 }, name: None },
+            },
+            HandleRecord {
+                value: 44,
+                access: 0x001F_0003,
+                inherit: true,
+                protect: false,
+                object: Inherited::Sync { kind: SyncKind::Semaphore, id: ObjId { slot: 4, generation: 1 }, name: None },
+            },
+            HandleRecord {
+                value: 48,
+                access: 0x000F_001F,
+                inherit: true,
+                protect: false,
+                object: Inherited::Section {
+                    fd: 5,
+                    size: 0x1_0000_0000,
+                    protection: 4,
+                    file: false,
+                    name: Some(units(r"\BaseNamedObjects\s")),
+                },
+            },
+        ],
+    }
+}
+
+#[test]
+fn every_field_survives_a_round_trip() {
+    let b = sample(6);
+    let bytes = encode(&b);
+    assert_eq!(bytes.len() % 8, 0);
+    assert_eq!(decode(&bytes, 6).unwrap(), b);
+}
+
+#[test]
+fn every_truncation_is_refused() {
+    let bytes = encode(&sample(6));
+    for n in 0..bytes.len() {
+        assert!(decode(&bytes[..n], 6).is_err(), "a prefix of {n} bytes");
+    }
+}
+
+#[test]
+fn single_byte_corruption_never_panics() {
+    let b = sample(6);
+    let bytes = encode(&b);
+    let mut accepted = 0;
+    for i in 0..bytes.len() {
+        for x in [0x01u8, 0x80, 0xFF] {
+            let mut m = bytes.clone();
+            m[i] ^= x;
+            if let Ok(d) = decode(&m, 6) {
+                // Only payload values may change without a structural error.
+                assert_ne!(d, b, "byte {i} ^ {x:#x} decoded to the original");
+                accepted += 1;
+            }
+        }
+    }
+    assert!(accepted > 0, "data bytes (names, ids) decode to other values");
+}
+
+/// Rewrite the sample, encode and decode it.
+fn with(f: impl FnOnce(&mut Bootstrap)) -> R<Bootstrap> {
+    let mut b = sample(6);
+    f(&mut b);
+    decode(&encode(&b), 6)
+}
+
+fn malformed(r: R<Bootstrap>) -> &'static str {
+    match r {
+        Err(BootError::Malformed(w)) => w,
+        other => panic!("expected a malformed bootstrap, got {other:?}"),
+    }
+}
+
+#[test]
+fn inconsistent_bootstraps_are_refused() {
+    let e = |f: fn(&mut Bootstrap)| malformed(with(f));
+    assert_eq!(e(|b| b.handles[1].value = 16), "bad or repeated handle value");
+    assert_eq!(e(|b| b.handles[0].value = 18), "bad or repeated handle value");
+    assert_eq!(e(|b| b.handles[0].value = 0), "bad or repeated handle value");
+    assert_eq!(e(|b| b.handles[0].value = 1 << 32), "bad or repeated handle value");
+    assert_eq!(
+        e(|b| if let Inherited::Section { fd, .. } = &mut b.handles[8].object {
+            *fd = 6;
+        }),
+        "descriptor index out of range"
+    );
+    assert_eq!(
+        e(|b| if let Inherited::Section { fd, .. } = &mut b.handles[8].object {
+            *fd = 1;
+        }),
+        "descriptor index out of range"
+    );
+    assert_eq!(
+        e(|b| if let Inherited::File { mode, .. } = &mut b.handles[1].object {
+            *mode = 0;
+        }),
+        "one descriptor names two objects"
+    );
+    assert_eq!(e(|b| b.handles.truncate(8)), "a descriptor no record names");
+    assert_eq!(e(|b| b.std_handles[0] = 1000), "a standard handle that is not inherited");
+    assert_eq!(e(|b| b.environment = units("A=1")), "the environment block is not double-NUL terminated");
+    assert_eq!(e(|b| b.process_id = 6), "invalid process or thread id");
+    assert_eq!(e(|b| b.thread_id = b.process_id), "invalid process or thread id");
+    assert_eq!(e(|b| b.thread_flags = 2), "unknown thread flags");
+    assert_eq!(e(|b| b.family_fd = 2), "bad descriptor table");
+    assert_eq!(e(|b| b.family_version = 2), "unsupported arena version");
+    assert_eq!(e(|b| b.prefix.drive_c = None), "no drive_c");
+    assert_eq!(e(|b| b.command_line = vec![b'x' as u16; MAX_COMMAND_LINE + 1]), "string too long");
+    assert_eq!(e(|b| b.handles[0].access = 0x1000_0000), "unmapped access rights");
+    assert_eq!(e(|b| b.handles[0].access = 0x0200_0000), "unmapped access rights");
+    assert_eq!(
+        e(|b| if let Inherited::File { path, .. } = &mut b.handles[0].object {
+            *path = path_with("..");
+        }),
+        "invalid path component"
+    );
+    assert_eq!(
+        e(|b| b.handles[0].object = Inherited::File {
+            fd: 2,
+            opened_access: 1,
+            share_access: 1,
+            mode: 0,
+            directory: false,
+            asynchronous: true,
+            path: path(&["x"]),
+            host: Some((3, b"x".to_vec())),
+            event: None,
+        }),
+        "an asynchronous file carries exactly one event"
+    );
+    // The importer is the one that checks ObjIds against the arena.
+    assert!(with(|b| b.handles[5].object = Inherited::NullDevice).is_ok());
+}
+
+fn path_with(c: &str) -> NtPath {
+    NtPath::File { root: Root::C, components: vec![c.to_string()], trailing_separator: false }
+}
+
+/// Patch `bytes` in place: the section with `tag` gets `f` applied to its
+/// header (tag, flags) words.
+fn sections(bytes: &[u8]) -> Vec<(usize, u16)> {
+    let mut at = HEADER_SIZE;
+    let mut out = Vec::new();
+    while at < bytes.len() {
+        let t = u16::from_le_bytes([bytes[at], bytes[at + 1]]);
+        let len = u32::from_le_bytes(bytes[at + 4..at + 8].try_into().unwrap()) as usize;
+        out.push((at, t));
+        at = (at + 8 + len).next_multiple_of(8);
+    }
+    out
+}
+
+#[test]
+fn header_versions_and_sections_are_checked() {
+    let good = encode(&sample(6));
+    let patch = |at: usize, v: &[u8]| {
+        let mut b = good.clone();
+        b[at..at + v.len()].copy_from_slice(v);
+        decode(&b, 6)
+    };
+    assert_eq!(malformed(patch(0, b"MWBOOTXX")), "not bootstrap metadata");
+    assert_eq!(malformed(patch(8, &2u16.to_le_bytes())), "unsupported metadata version");
+    assert_eq!(malformed(patch(16, &1u64.to_le_bytes())), "length does not match");
+    let secs = sections(&good);
+    assert_eq!(secs.len(), 9);
+    // A repeated section: the image's tag on the command line's section.
+    assert_eq!(malformed(patch(secs[2].0, &tag::IMAGE.to_le_bytes())), "repeated section");
+    // An unknown critical section is refused; an unknown optional one is
+    // skipped, and then the section it replaced is missing.
+    assert_eq!(malformed(patch(secs[2].0, &99u16.to_le_bytes())), "unknown critical section");
+    let mut b = good.clone();
+    b[secs[2].0..secs[2].0 + 4].copy_from_slice(&[99, 0, 0, 0]);
+    assert_eq!(malformed(decode(&b, 6)), "a required section is missing");
+    assert_eq!(malformed(patch(secs[2].0 + 2, &[4, 0])), "unknown section flags");
+    // A record kind version 1 does not transfer.
+    let mut timer = sample(6);
+    timer.handles[6].object =
+        Inherited::Sync { kind: SyncKind::Timer, id: ObjId { slot: 1, generation: 1 }, name: None };
+    assert_eq!(malformed(decode(&encode(&timer), 6)), "a record kind version 1 does not transfer");
+    // Nonzero padding.
+    let mut b = good.clone();
+    let (at, _) = secs[0];
+    let len = u32::from_le_bytes(b[at + 4..at + 8].try_into().unwrap()) as usize;
+    if !(8 + len).is_multiple_of(8) {
+        b[at + 8 + len] = 1;
+        assert_eq!(malformed(decode(&b, 6)), "nonzero padding");
+    }
+}
+
+/// Open descriptors of this process that name a memfd called `leak`
+/// (other tests open descriptors in parallel; these names are this test's).
+fn open_fds() -> usize {
+    std::fs::read_dir("/proc/self/fd")
+        .map(|d| {
+            d.filter_map(Result::ok)
+                .filter(|e| std::fs::read_link(e.path()).is_ok_and(|l| l.to_string_lossy().contains("memfd:leak")))
+                .count()
+        })
+        .unwrap_or(0)
+}
+
+#[test]
+fn descriptors_cross_in_batches_and_keep_their_identity() {
+    let (a, b) = sys::fd::socketpair().unwrap();
+    // 400 descriptors: two batches after the hello.
+    let n = 400u32;
+    let files: Vec<OwnedFd> = (0..n).map(|_| sys::fd::sealed_memfd("t", b"x").unwrap()).collect();
+    let mut boot = sample(6);
+    boot.handles.truncate(5);
+    boot.handles.retain(|r| r.object.fds().is_empty());
+    for (fd, i) in (2..).zip(1..files.len()) {
+        boot.handles.push(HandleRecord {
+            value: 100 + 4 * i as u64,
+            access: 0x000F_001F,
+            inherit: true,
+            protect: false,
+            object: Inherited::Section { fd, size: 1, protection: 2, file: false, name: None },
+        });
+    }
+    boot.std_handles = [0; 3];
+    let borrowed: Vec<BorrowedFd<'_>> = files.iter().map(|f| f.as_fd()).collect();
+    send(a.as_fd(), &boot, &borrowed).unwrap();
+    let (got, fds) = receive(b.as_fd()).unwrap();
+    assert_eq!(got, boot);
+    assert_eq!(fds.len(), n as usize + 1);
+    assert!(fds[0].is_none(), "the metadata memfd is consumed");
+    for (i, f) in files.iter().enumerate() {
+        let (x, y) = (rustix_stat(f.as_fd()), rustix_stat(fds[i + 1].as_ref().unwrap().as_fd()));
+        assert_eq!(x, y, "descriptor {i} names the same file");
+    }
+}
+
+fn rustix_stat(fd: BorrowedFd<'_>) -> (u64, u64) {
+    use std::os::unix::fs::MetadataExt;
+    let f = std::fs::File::from(fd.try_clone_to_owned().unwrap());
+    let m = f.metadata().unwrap();
+    (m.dev(), m.ino())
+}
+
+#[test]
+fn a_bootstrap_cut_short_drops_what_arrived() {
+    let before = open_fds();
+    {
+        // The hello announces six descriptors; the sender dies after it.
+        let (a, b) = sys::fd::socketpair().unwrap();
+        let meta = encode(&sample(6));
+        let memfd = sys::fd::sealed_memfd("leak", &meta).unwrap();
+        let mut hello = HELLO_MAGIC.to_vec();
+        hello.extend(VERSION.to_le_bytes());
+        hello.extend(300u32.to_le_bytes());
+        hello.extend((meta.len() as u64).to_le_bytes());
+        hello.extend(0u64.to_le_bytes());
+        let extra: Vec<OwnedFd> = (0..10).map(|_| sys::fd::sealed_memfd("leak", b"x").unwrap()).collect();
+        let mut first = vec![memfd.as_fd()];
+        first.extend(extra.iter().map(|f| f.as_fd()));
+        sys::fd::send_with_fds(a.as_fd(), &hello, &first).unwrap();
+        drop((a, memfd, extra));
+        assert!(matches!(receive(b.as_fd()), Err(BootError::Closed)));
+    }
+    assert_eq!(open_fds(), before, "nothing leaked");
+    // An unsealed metadata memfd, a length that does not match, a wrong
+    // count, a version from the future.
+    for case in 0..4 {
+        let (a, b) = sys::fd::socketpair().unwrap();
+        let meta = encode(&sample(6));
+        let memfd =
+            if case == 0 { sys::fd::memfd_sealable().unwrap() } else { sys::fd::sealed_memfd("leak", &meta).unwrap() };
+        let mut hello = HELLO_MAGIC.to_vec();
+        hello.extend((if case == 3 { 2u32 } else { VERSION }).to_le_bytes());
+        hello.extend(2u32.to_le_bytes());
+        hello.extend((meta.len() as u64 + (case == 1) as u64).to_le_bytes());
+        hello.extend(0u64.to_le_bytes());
+        let arena = sys::fd::sealed_memfd("leak", b"x").unwrap();
+        let fds = if case == 2 { vec![memfd.as_fd()] } else { vec![memfd.as_fd(), arena.as_fd()] };
+        sys::fd::send_with_fds(a.as_fd(), &hello, &fds).unwrap();
+        drop(a);
+        let r = receive(b.as_fd());
+        assert!(r.is_err(), "case {case}: {r:?}");
+    }
+    assert_eq!(open_fds(), before, "nothing leaked");
+}
+
+#[test]
+fn the_ack_carries_the_childs_status() {
+    let (a, b) = sys::fd::socketpair().unwrap();
+    ack(b.as_fd(), 0).unwrap();
+    assert!(wait_ack(a.as_fd()).is_ok());
+    ack(b.as_fd(), nt_types::NtStatus::INVALID_HANDLE.0).unwrap();
+    assert!(matches!(wait_ack(a.as_fd()), Err(BootError::Refused(s)) if s == nt_types::NtStatus::INVALID_HANDLE.0));
+    sys::fd::send_with_fds(b.as_fd(), b"MWBOOTNO\0\0\0\0\0\0\0\0", &[]).unwrap();
+    assert!(matches!(wait_ack(a.as_fd()), Err(BootError::Malformed(_))));
+    drop(b);
+    assert!(matches!(wait_ack(a.as_fd()), Err(BootError::Closed)));
+    let _ = a.as_raw_fd();
+}

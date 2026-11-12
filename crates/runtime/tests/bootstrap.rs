@@ -1,0 +1,456 @@
+//! The application-child bootstrap across real processes (M9 Task 13, D271
+//! to D273). This test binary re-executes itself as the child members: a
+//! parent NT layer exports its inheritable handles, sends the bootstrap over
+//! a socketpair, and the child builds its own NT layer from it. Each process
+//! then makes ordinary NT calls on its own layer; nothing is proxied. These
+//! are host-level children: launching a Windows image is Task 14's.
+//!
+//! Roles are test functions that do nothing unless `MINWINE_BOOT_ROLE` names
+//! them.
+
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::FileExt;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+use guest_mem::{GuestMemory, GuestMemoryExt, VecMemory};
+use nt_abi::Limits;
+use nt_layer::{CallCtx, NtLayer, Object, Roots, Streams, SystemInfo, Vfs};
+use nt_types::file::{OBJ_CASE_INSENSITIVE, OBJ_INHERIT, access as acc, disposition as disp, options as opt};
+use nt_types::layout::object_attributes as oa;
+use nt_types::memory::PAGE_READWRITE;
+use nt_types::section::{self as s, sec};
+use nt_types::sync::{event, mutant, semaphore};
+use nt_types::{Handle, NtStatus, RawCall, Sysno};
+use runtime::children::{self, Bootstrap, Prefix};
+
+const ROLE: &str = "MINWINE_BOOT_ROLE";
+const SOCK: &str = "MINWINE_BOOT_SOCK";
+const DIR: &str = "MINWINE_BOOT_DIR";
+const SYSTEM: SystemInfo = SystemInfo { number_of_processors: 2, physical_pages: 0x1_0000 };
+
+// Mock guest memory for the NT calls' arguments.
+const BUF: u64 = 0x10_0000;
+const IOSB: u64 = 0x20_0000;
+const OUT: u64 = 0x21_0000;
+const OA: u64 = 0x22_0000;
+const NAME: u64 = 0x23_0000;
+const TIME: u64 = 0x24_0000;
+
+fn role() -> Option<String> {
+    std::env::var(ROLE).ok()
+}
+
+/// One process's NT layer, called as its main thread.
+struct Nt {
+    b: NtLayer,
+    m: VecMemory,
+    ctx: CallCtx,
+}
+
+impl Nt {
+    fn new(b: NtLayer, ctx: CallCtx) -> Nt {
+        let m = VecMemory::new();
+        m.map(BUF, 0x1_0000).map(IOSB, 16).map(OUT, 16).map(OA, 0x100).map(NAME, 0x1000).map(TIME, 8);
+        Nt { b, m, ctx }
+    }
+
+    fn call(&mut self, nr: Sysno, args: &[u64]) -> NtStatus {
+        let limits = Limits { max_io_len: 0x1_0000, max_info_len: 64 };
+        let req = match nt_abi::decode(&RawCall::new(nr, args), &self.m, &limits) {
+            Ok(r) => r,
+            Err(s) => return s,
+        };
+        let reply = self.b.handle(&self.ctx, req);
+        nt_abi::complete(&reply, &self.m).status
+    }
+
+    fn oa(&self, name: Option<&str>, attributes: u32) -> u64 {
+        self.m.write(OA, &[0; oa::SIZE]).unwrap();
+        self.m.write_u32(OA + oa::LENGTH as u64, oa::SIZE as u32).unwrap();
+        self.m.write_u32(OA + oa::ATTRIBUTES as u64, attributes).unwrap();
+        if let Some(n) = name {
+            let units: Vec<u8> = n.encode_utf16().flat_map(u16::to_le_bytes).collect();
+            self.m.write(NAME, &(units.len() as u16).to_le_bytes()).unwrap();
+            self.m.write(NAME + 2, &(units.len() as u16).to_le_bytes()).unwrap();
+            self.m.write_u64(NAME + 8, NAME + 16).unwrap();
+            self.m.write(NAME + 16, &units).unwrap();
+            self.m.write_u64(OA + oa::OBJECT_NAME as u64, NAME).unwrap();
+        }
+        OA
+    }
+
+    fn handle_out(&mut self, nr: Sysno, args: &[u64]) -> Handle {
+        self.m.write_u64(OUT, 0).unwrap();
+        let st = self.call(nr, args);
+        assert_eq!(st, NtStatus::SUCCESS, "{nr:?}");
+        Handle(self.m.read_u64(OUT).unwrap())
+    }
+
+    fn create_file(&mut self, path: &str) -> Handle {
+        let oa = self.oa(Some(path), OBJ_CASE_INSENSITIVE | OBJ_INHERIT);
+        let access = acc::GENERIC_READ | acc::GENERIC_WRITE | acc::SYNCHRONIZE;
+        let args = [
+            OUT,
+            access as u64,
+            oa,
+            IOSB,
+            0,
+            0x80,
+            7,
+            disp::FILE_OVERWRITE_IF as u64,
+            opt::FILE_SYNCHRONOUS_IO_NONALERT as u64,
+            0,
+            0,
+        ];
+        self.handle_out(Sysno::NtCreateFile, &args)
+    }
+
+    fn write(&mut self, h: Handle, data: &[u8]) {
+        self.m.write(BUF, data).unwrap();
+        let st = self.call(Sysno::NtWriteFile, &[h.0, 0, 0, 0, IOSB, BUF, data.len() as u64, 0, 0]);
+        assert_eq!(st, NtStatus::SUCCESS);
+    }
+
+    fn read_at(&mut self, h: Handle, offset: u64, len: u64) -> Vec<u8> {
+        self.m.write_u64(BUF + 0x8000, offset).unwrap();
+        let st = self.call(Sysno::NtReadFile, &[h.0, 0, 0, 0, IOSB, BUF, len, BUF + 0x8000, 0]);
+        assert_eq!(st, NtStatus::SUCCESS);
+        let n = self.m.read_u64(IOSB + 8).unwrap() as usize;
+        self.m.read_vec(BUF, n).unwrap()
+    }
+
+    fn position(&mut self, h: Handle) -> u64 {
+        assert_eq!(self.call(Sysno::NtQueryInformationFile, &[h.0, IOSB, BUF, 8, 14]), NtStatus::SUCCESS);
+        self.m.read_u64(BUF).unwrap()
+    }
+
+    fn event(&mut self, name: Option<&str>) -> Handle {
+        let oa = self.oa(name, OBJ_INHERIT);
+        let args = [OUT, event::ALL_ACCESS as u64, oa, event::SYNCHRONIZATION as u64, 0];
+        self.handle_out(Sysno::NtCreateEvent, &args)
+    }
+
+    fn wait(&mut self, hs: &[Handle], all: bool, ms: i64) -> NtStatus {
+        for (i, h) in hs.iter().enumerate() {
+            self.m.write_u64(BUF + 0x9000 + 8 * i as u64, h.0).unwrap();
+        }
+        self.m.write_u64(TIME, (-ms * 10_000) as u64).unwrap();
+        self.call(Sysno::NtWaitForMultipleObjects, &[hs.len() as u64, BUF + 0x9000, !all as u64, 0, TIME])
+    }
+
+    fn section_backing(&self, h: Handle) -> std::fs::File {
+        let Object::Section(sec) = &self.b.handles().get(h).unwrap().object else { panic!("not a section") };
+        std::fs::File::from(sec.core.backing.descriptor().try_clone_to_owned().unwrap())
+    }
+}
+
+/// A prefix with the directories `Vfs` needs.
+fn prefix(dir: &Path) -> Prefix {
+    for d in ["drive_c/app", "system32"] {
+        std::fs::create_dir_all(dir.join(d)).unwrap();
+    }
+    Prefix {
+        drive_c: Some(dir.join("drive_c").as_os_str().as_bytes().to_vec()),
+        system32: Some(dir.join("system32").as_os_str().as_bytes().to_vec()),
+        work: None,
+    }
+}
+
+fn root_layer(dir: &Path) -> NtLayer {
+    let p = prefix(dir);
+    let (c, s) = (PathBuf::from(std::ffi::OsStr::from_bytes(p.drive_c.as_ref().unwrap())), dir.join("system32"));
+    let vfs = Vfs::new(&Roots { drive_c: &c, system32: Some(&s), work: None }).unwrap();
+    NtLayer::new(
+        Streams::new(Box::new(std::io::empty()), Box::new(std::io::sink()), Box::new(std::io::sink())),
+        vfs,
+        SYSTEM,
+    )
+}
+
+fn units(s: &str) -> Vec<u16> {
+    s.encode_utf16().collect()
+}
+
+/// Bootstrap a child of `nt` running `test` as `role`: export every
+/// inheritable handle, send, wait for the ack, commit.
+fn spawn_child(nt: &mut Nt, dir: &Path, role: &str, test: &str) -> Child {
+    let fam = nt.b.family().unwrap();
+    let pid = fam.allocate_id().unwrap() as u32;
+    let tid = fam.allocate_id().unwrap() as u32;
+    let export = nt.b.export_inheritable(None, pid).unwrap();
+    let mut env = units("PATH=C:\\Windows");
+    env.extend([0, 0]);
+    let boot = Bootstrap {
+        process_id: pid,
+        thread_id: tid,
+        parent_process_id: nt.ctx.pid,
+        member: export.member,
+        creation_flags: 0,
+        thread_flags: 0,
+        image: units(r"C:\app\child.exe"),
+        command_line: units("child.exe"),
+        environment: env,
+        current_directory: units(r"C:\app\"),
+        prefix: prefix(dir),
+        std_handles: [0; 3],
+        family_fd: 1,
+        family_version: nt_layer::family::VERSION,
+        handles: export.records.clone(),
+    };
+    let (ours, theirs) = sys::fd::socketpair().unwrap();
+    sys::fd::set_cloexec(theirs.as_fd(), false).unwrap();
+    let child = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", test, "--nocapture", "--test-threads=1"])
+        .env(ROLE, role)
+        .env(SOCK, theirs.as_raw_fd().to_string())
+        .env(DIR, dir)
+        .stdin(Stdio::null())
+        .spawn()
+        .unwrap();
+    drop(theirs);
+    let fds: Vec<BorrowedFd<'_>> = export.fds.iter().map(|f| f.as_fd()).collect();
+    children::send(ours.as_fd(), &boot, &fds).unwrap();
+    children::wait_ack(ours.as_fd()).unwrap();
+    export.commit();
+    child
+}
+
+/// The child side: its NT layer from the bootstrap on the inherited socket.
+fn receive() -> Nt {
+    let raw: i32 = std::env::var(SOCK).unwrap().parse().unwrap();
+    let sock: OwnedFd = sys::shm::adopt_fd(raw).expect("the inherited socket");
+    let (boot, mut fds) = children::receive(sock.as_fd()).unwrap();
+    let streams = Streams::new(Box::new(std::io::empty()), Box::new(std::io::sink()), Box::new(std::io::sink()));
+    let b = children::nt_layer(&boot, &mut fds, streams, SYSTEM).unwrap();
+    children::ack(sock.as_fd(), 0).unwrap();
+    assert_eq!(boot.command_line, units("child.exe"));
+    Nt::new(b, CallCtx { pid: boot.process_id, tid: boot.thread_id })
+}
+
+fn dir() -> PathBuf {
+    PathBuf::from(std::env::var(DIR).unwrap())
+}
+
+fn finish(mut child: Child, limit: Duration) {
+    let start = Instant::now();
+    loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            assert!(status.success(), "a member failed: {status:?}");
+            return;
+        }
+        if start.elapsed() > limit {
+            child.kill().unwrap();
+            let _ = child.wait();
+            panic!("a member timed out");
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn scratch(name: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("minwine-boot-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+// Handle values the parent creates in a fresh layer (after 4, 8, 12).
+const FILE: Handle = Handle(16);
+const EVENT: Handle = Handle(20);
+const SEM: Handle = Handle(24);
+const MUTEX: Handle = Handle(28);
+const SECTION: Handle = Handle(32);
+
+/// The objects every scenario inherits, at fixed values.
+fn make_objects(nt: &mut Nt, mutex_owned: bool) {
+    assert_eq!(nt.create_file(r"\??\C:\app\shared.txt"), FILE);
+    assert_eq!(nt.event(None), EVENT);
+    let oa = nt.oa(None, OBJ_INHERIT);
+    let sem = nt.handle_out(Sysno::NtCreateSemaphore, &[OUT, semaphore::ALL_ACCESS as u64, oa, 0, 8]);
+    assert_eq!(sem, SEM);
+    let oa = nt.oa(Some(r"\BaseNamedObjects\boot-mutex"), OBJ_INHERIT);
+    let m = nt.handle_out(Sysno::NtCreateMutant, &[OUT, mutant::ALL_ACCESS as u64, oa, mutex_owned as u64]);
+    assert_eq!(m, MUTEX);
+    nt.m.write_u64(BUF + 0xA000, 0x2000).unwrap();
+    let oa = nt.oa(None, OBJ_INHERIT);
+    let args = [OUT, s::ALL_ACCESS as u64, oa, BUF + 0xA000, PAGE_READWRITE as u64, sec::COMMIT as u64, 0];
+    assert_eq!(nt.handle_out(Sysno::NtCreateSection, &args), SECTION);
+}
+
+/// A parent and a child bootstrapped over the socketpair act independently
+/// on the inherited file (one position), event, semaphore, mutex (a mixed
+/// wait-all in the child) and section (one backing).
+#[test]
+fn a_bootstrapped_child_shares_file_position_sync_and_section_effects() {
+    if role().is_some() {
+        return;
+    }
+    let d = scratch("pair");
+    let mut p = Nt::new(root_layer(&d), CallCtx { pid: 8, tid: 12 });
+    make_objects(&mut p, true);
+    p.write(FILE, b"parent;");
+    p.section_backing(SECTION).write_all_at(b"parent-section", 0x200).unwrap();
+    let child = spawn_child(&mut p, &d, "pair", "role_pair_child");
+
+    // The child wrote at the shared position, then set the event.
+    assert_eq!(p.wait(&[EVENT], false, 10_000), NtStatus::SUCCESS);
+    assert_eq!(p.position(FILE), 13, "the child's write moved the parent's position");
+    assert_eq!(p.read_at(FILE, 0, 64), b"parent;child;");
+    let mut got = [0u8; 13];
+    p.section_backing(SECTION).read_exact_at(&mut got, 0x100).unwrap();
+    assert_eq!(&got, b"child-section");
+    // Release the child's mixed wait-all: semaphore and mutex.
+    assert_eq!(p.call(Sysno::NtReleaseSemaphore, &[SEM.0, 1, 0]), NtStatus::SUCCESS);
+    assert_eq!(p.call(Sysno::NtReleaseMutant, &[MUTEX.0, 0]), NtStatus::SUCCESS);
+    // The child takes both, says so through the event, and exits holding
+    // the mutex.
+    assert_eq!(p.wait(&[EVENT], false, 10_000), NtStatus::SUCCESS);
+    assert_eq!(p.wait(&[MUTEX], false, 10_000), NtStatus(0x80), "STATUS_ABANDONED_WAIT_0");
+    finish(child, Duration::from_secs(10));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn role_pair_child() {
+    if role().as_deref() != Some("pair") {
+        return;
+    }
+    let mut c = receive();
+    assert_eq!(c.position(FILE), 7, "the parent's position");
+    c.write(FILE, b"child;");
+    let mut got = [0u8; 14];
+    c.section_backing(SECTION).read_exact_at(&mut got, 0x200).unwrap();
+    assert_eq!(&got, b"parent-section");
+    c.section_backing(SECTION).write_all_at(b"child-section", 0x100).unwrap();
+    assert_eq!(c.call(Sysno::NtSetEvent, &[EVENT.0, 0]), NtStatus::SUCCESS);
+    // A mixed wait-all: a local signalled event, the family semaphore and
+    // the family mutex the parent still owns.
+    let local = c.event(None);
+    assert_eq!(c.call(Sysno::NtSetEvent, &[local.0, 0]), NtStatus::SUCCESS);
+    assert_eq!(c.wait(&[local, SEM, MUTEX], true, 10_000), NtStatus::SUCCESS);
+    // The name finds the same mutex: owned by this thread now.
+    let oa = c.oa(Some(r"\BaseNamedObjects\boot-mutex"), 0);
+    let m2 = c.handle_out(Sysno::NtOpenMutant, &[OUT, mutant::ALL_ACCESS as u64, oa]);
+    assert_eq!(c.wait(&[m2], false, 0), NtStatus::SUCCESS, "recursive for its owner");
+    assert_eq!(c.call(Sysno::NtSetEvent, &[EVENT.0, 0]), NtStatus::SUCCESS);
+    std::process::exit(0);
+}
+
+/// Three generations through the real bootstrap, the first exiting first
+/// while it holds the mutex: the second re-exports what it inherited to the
+/// third; each appends to the one file position; the second gets the mutex
+/// abandoned, the third gets it normally after the second releases it.
+#[test]
+fn three_bootstrapped_generations_survive_the_first_exiting_first() {
+    if role().is_some() {
+        return;
+    }
+    let d = scratch("tree");
+    let mut g1 = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "role_tree_1", "--nocapture", "--test-threads=1"])
+        .env(ROLE, "tree1")
+        .env(DIR, &d)
+        .stdin(Stdio::null())
+        .spawn()
+        .unwrap();
+    assert!(g1.wait().unwrap().success(), "generation 1");
+    let ok = |n: &str| d.join(n).exists();
+    let start = Instant::now();
+    while !(ok("g3-ok") && ok("g2-ok")) && start.elapsed() < Duration::from_secs(20) {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    if !(ok("g3-ok") && ok("g2-ok")) {
+        for f in ["g2-pid", "g3-pid"] {
+            if let Ok(pid) = std::fs::read_to_string(d.join(f)) {
+                let _ = Command::new("kill").args(["-9", pid.trim()]).status();
+            }
+        }
+        panic!(
+            "g2: {:?}, g3: {:?}",
+            std::fs::read_to_string(d.join("g2-ok")),
+            std::fs::read_to_string(d.join("g3-ok"))
+        );
+    }
+    assert_eq!(std::fs::read_to_string(d.join("g3-ok")).unwrap(), "ok");
+    assert_eq!(std::fs::read(d.join("drive_c/app/shared.txt")).unwrap(), b"g1;g2;g3;");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn role_tree_1() {
+    if role().as_deref() != Some("tree1") {
+        return;
+    }
+    let d = dir();
+    let mut g1 = Nt::new(root_layer(&d), CallCtx { pid: 8, tid: 12 });
+    make_objects(&mut g1, true);
+    g1.write(FILE, b"g1;");
+    g1.section_backing(SECTION).write_all_at(b"g1", 0).unwrap();
+    let child = spawn_child(&mut g1, &d, "tree2", "role_tree_2");
+    // Both descendants are up when the semaphore holds 2.
+    let start = Instant::now();
+    loop {
+        assert!(start.elapsed() < Duration::from_secs(10), "descendants not up");
+        g1.m.write(BUF, &[0; 8]).unwrap();
+        assert_eq!(g1.call(Sysno::NtQuerySemaphore, &[SEM.0, 0, BUF, 8, 0]), NtStatus::SUCCESS);
+        if g1.m.read_u32(BUF).unwrap() == 2 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    std::mem::forget(child);
+    // Exit first, holding the mutex.
+    std::process::exit(0);
+}
+
+#[test]
+fn role_tree_2() {
+    if role().as_deref() != Some("tree2") {
+        return;
+    }
+    let d = dir();
+    std::fs::write(d.join("g2-pid"), std::process::id().to_string()).unwrap();
+    let mut g2 = receive();
+    let g3 = spawn_child(&mut g2, &d, "tree3", "role_tree_3");
+    assert_eq!(g2.call(Sysno::NtReleaseSemaphore, &[SEM.0, 1, 0]), NtStatus::SUCCESS);
+    assert_eq!(g2.wait(&[MUTEX], false, 15_000), NtStatus(0x80), "generation 1 died holding it");
+    g2.write(FILE, b"g2;");
+    g2.section_backing(SECTION).write_all_at(b"g2", 2).unwrap();
+    assert_eq!(g2.call(Sysno::NtReleaseMutant, &[MUTEX.0, 0]), NtStatus::SUCCESS);
+    assert_eq!(g2.call(Sysno::NtSetEvent, &[EVENT.0, 0]), NtStatus::SUCCESS);
+    std::fs::write(d.join("g2-ok"), "ok").unwrap();
+    std::mem::forget(g3);
+}
+
+#[test]
+fn role_tree_3() {
+    if role().as_deref() != Some("tree3") {
+        return;
+    }
+    let d = dir();
+    std::fs::write(d.join("g3-pid"), std::process::id().to_string()).unwrap();
+    let mut g3 = receive();
+    assert_eq!(g3.call(Sysno::NtReleaseSemaphore, &[SEM.0, 1, 0]), NtStatus::SUCCESS);
+    let r = (|| {
+        if g3.wait(&[EVENT], false, 15_000) != NtStatus::SUCCESS {
+            return "the event";
+        }
+        if g3.wait(&[MUTEX], false, 15_000) != NtStatus::SUCCESS {
+            return "the mutex (not abandoned)";
+        }
+        if g3.position(FILE) != 6 {
+            return "the position";
+        }
+        g3.write(FILE, b"g3;");
+        let mut got = [0u8; 4];
+        g3.section_backing(SECTION).read_exact_at(&mut got, 0).unwrap();
+        if &got != b"g1g2" {
+            return "the section";
+        }
+        "ok"
+    })();
+    std::fs::write(d.join("g3-ok"), r).unwrap();
+}

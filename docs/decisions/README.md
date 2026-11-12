@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-273 entries: 262 active, 11 superseded.
+274 entries: 263 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -295,8 +295,9 @@ is in `claude.md`, section "Decisions".
 | D268 | M9 Task 12: thread-pool I/O, one process port, start and cancel accounting | active | M9 | — | — | [D268-m9-task-12-thread-pool-i-o-one-process-port-start-and-cancel-accounting.md](D268-m9-task-12-thread-pool-i-o-one-process-port-start-and-cancel-accounting.md) |
 | D269 | M9 Task 12: native evidence: an associated file refuses an APC routine, and a synchronous file refuses a port (amends D267) | active | M9 | — | — | [D269-m9-task-12-native-evidence-an-associated-file-refuses-an-apc-routine-and-a-synchronous-file-refuses-a-port-amends-d267.md](D269-m9-task-12-native-evidence-an-associated-file-refuses-an-apc-routine-and-a-synchronous-file-refuses-a-port-amends-d267.md) |
 | D270 | M9 Task 12: the remaining limitations are closed as bounded or not needed; SuspendThread's effect on the active count is observed natively | active | M9 | — | — | [D270-m9-task-12-limitations-closed-as-bounded-or-not-needed-and-a-native-suspend-check.md](D270-m9-task-12-limitations-closed-as-bounded-or-not-needed-and-a-native-suspend-check.md) |
-| D271 | M9 Task 13: the application-child bootstrap protocol and the handle transfer ABI | active | M9 | — | — | [D271-m9-task-13-child-bootstrap-protocol-and-the-handle-transfer-abi.md](D271-m9-task-13-child-bootstrap-protocol-and-the-handle-transfer-abi.md) |
+| D271 | M9 Task 13: the application-child bootstrap protocol and the handle transfer ABI | active | M9 | D274 | — | [D271-m9-task-13-child-bootstrap-protocol-and-the-handle-transfer-abi.md](D271-m9-task-13-child-bootstrap-protocol-and-the-handle-transfer-abi.md) |
 | D272 | M9 Task 13: the family arena: shared sync objects, mixed waits, owner death and process/thread ids | active | M9 | — | — | [D272-m9-task-13-the-family-arena-shared-sync-objects-mixed-waits-owner-death-and-ids.md](D272-m9-task-13-the-family-arena-shared-sync-objects-mixed-waits-owner-death-and-ids.md) |
 | D273 | M9 Task 13: the namespace reach of a process family, descriptor custody, and independent roots | active | M9 | — | — | [D273-m9-task-13-namespace-reach-of-a-process-family-descriptor-custody-and-independent-roots.md](D273-m9-task-13-namespace-reach-of-a-process-family-descriptor-custody-and-independent-roots.md) |
+| D274 | M9 Task 13: bootstrap details settled in implementation (amends D271) | active | M9 | — | — | [D274-m9-task-13-bootstrap-details-settled-in-implementation-amends-d271.md](D274-m9-task-13-bootstrap-details-settled-in-implementation-amends-d271.md) |
 
 <!-- index:end -->
