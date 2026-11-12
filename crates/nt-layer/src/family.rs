@@ -610,6 +610,13 @@ impl Family {
         }
     }
 
+    /// As [`release`](Self::release), under a lock the caller holds.
+    pub fn release_with(&self, g: &Guard<'_>, id: ObjId) {
+        if self.valid(id).is_some() {
+            self.drop_ref(g, id.slot, self.member);
+        }
+    }
+
     fn drop_ref(&self, _g: &Guard<'_>, slot: u32, member: u32) {
         let o = self.obj_off(slot);
         let refs = self.w64(o + O_REFS).fetch_and(!(1 << member), Ordering::Relaxed) & !(1 << member);

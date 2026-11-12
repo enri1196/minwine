@@ -509,6 +509,8 @@ impl WaitOp {
             Err(SyncError::NotOwner) => NtStatus::MUTANT_NOT_OWNED,
             Err(SyncError::Overflow) => NtStatus::SEMAPHORE_LIMIT_EXCEEDED,
             Err(SyncError::Invalid) => NtStatus::INVALID_PARAMETER,
+            // No free waiter slot in the family arena (D272).
+            Err(SyncError::Resources) => NtStatus::INSUFFICIENT_RESOURCES,
         };
         Some(NtReply::Status(status))
     }

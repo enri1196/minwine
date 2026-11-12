@@ -44,6 +44,16 @@
 //!   between a post and a remover. A plain wait on a port observes it
 //!   (signalled while a packet is queued) and never takes a packet.
 //!
+//! - **Family objects** (D272): an object exported to a child process is
+//!   *promoted*: its state moves into the family arena ([`crate::family`])
+//!   and the engine keeps a proxy (`Kind::Shared`). Every operation on a
+//!   proxy runs under the arena lock. A wait that involves one runs on the
+//!   family path: the waiter holds the arena lock, then the engine lock,
+//!   tests and takes its objects itself, and otherwise registers to be
+//!   *poked* (a shared futex word) by any change of its objects, local or
+//!   family. The arena lock always comes before the engine lock. A process
+//!   with no family never takes the family path.
+//!
 //! [`SyncBackend`] is the object model as a trait. The engine is its one
 //! implementation. The operations and error values follow ntsync's
 //! interface (`<linux/ntsync.h>`); no kernel device is opened, at run time
@@ -51,7 +61,9 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, Weak};
+
+use crate::family::{Family, ObjId, ObjState};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Most objects one wait takes (`MAXIMUM_WAIT_OBJECTS`, ntsync's
@@ -86,6 +98,8 @@ pub enum SyncError {
     /// The completion port was closed (D267): a removal it ended, or a
     /// post to it.
     Abandoned,
+    /// A family wait found no free waiter slot (D272).
+    Resources,
 }
 
 /// A wait that succeeded: which object (for a wait-all, 0), and whether a
@@ -193,6 +207,26 @@ enum Kind {
     /// A completion port (D267): its state is [`Obj::port`]. Signalled
     /// while a packet is queued; a wait takes nothing from it.
     Port,
+    /// A proxy of a family object (D272): its state is in the arena.
+    Shared(ObjId),
+}
+
+/// A family object's state as an engine kind, and back.
+fn kind_of(s: ObjState) -> Kind {
+    match s {
+        ObjState::Semaphore { count, max } => Kind::Semaphore { count, max },
+        ObjState::Mutex { owner, count, dead } => Kind::Mutex { owner, count, dead },
+        ObjState::Event { manual, signaled } => Kind::Event { manual, signaled },
+    }
+}
+
+fn state_of(k: Kind) -> Option<ObjState> {
+    match k {
+        Kind::Semaphore { count, max } => Some(ObjState::Semaphore { count, max }),
+        Kind::Mutex { owner, count, dead } => Some(ObjState::Mutex { owner, count, dead }),
+        Kind::Event { manual, signaled } => Some(ObjState::Event { manual, signaled }),
+        Kind::Ready { .. } | Kind::Port | Kind::Shared(_) => None,
+    }
 }
 
 /// A completion packet (D267): the key, the `ApcContext` (an
@@ -279,6 +313,16 @@ fn unlock(k: &mut Kind, by: u32) -> Result<u32, SyncError> {
     }
 }
 
+/// A signal-and-wait signal applied to an object's state.
+fn signal_kind(k: &mut Kind, s: Signal, owner: u32) -> Result<(), SyncError> {
+    match s {
+        Signal::SetEvent => set(k).map(drop),
+        Signal::ReleaseSemaphore => release(k, 1).map(drop),
+        Signal::UnlockMutex if owner == 0 => Err(SyncError::Invalid),
+        Signal::UnlockMutex => unlock(k, owner).map(drop),
+    }
+}
+
 fn set(k: &mut Kind) -> Result<bool, SyncError> {
     match k {
         Kind::Event { signaled, .. } => Ok(std::mem::replace(signaled, true)),
@@ -311,6 +355,9 @@ struct Waiter {
     /// The port its owner stopped counting on when it began to wait: it
     /// counts again when the wait ends, unless a post already counted it.
     counted: Option<u64>,
+    /// A family waiter (D272): poked through its arena slot, never satisfied
+    /// by a signaller here.
+    poke: Option<(Arc<Family>, u32)>,
 }
 
 /// How a wait ended, published by the thread that satisfied it, so that
@@ -330,6 +377,17 @@ impl Outcome {
     const ALERTED: u64 = 1 << 62;
     const CANCELLED: u64 = 1 << 61;
     const ABANDONED: u64 = 1 << 60;
+    /// The wait starts again (an object it waits on was promoted, D272).
+    const RETRY: u64 = 1 << 59;
+
+    fn publish_retry(&self) {
+        self.word.store(Self::DONE | Self::RETRY, Ordering::Release);
+    }
+
+    /// How the wait ended, if it did.
+    fn ended(&self) -> Option<Ended> {
+        Self::decode(self.word.load(Ordering::Acquire))
+    }
 
     fn publish(&self, r: Result<Woken, SyncError>) {
         let w = match r {
@@ -341,12 +399,14 @@ impl Outcome {
         self.word.store(w, Ordering::Release);
     }
 
-    fn get(&self) -> Option<Result<Woken, SyncError>> {
-        let w = self.word.load(Ordering::Acquire);
+    fn decode(w: u64) -> Option<Ended> {
         if w & Self::DONE == 0 {
             return None;
         }
-        Some(if w & Self::ALERTED != 0 {
+        if w & Self::RETRY != 0 {
+            return Some(Ended::Retry);
+        }
+        Some(Ended::Done(if w & Self::ALERTED != 0 {
             Err(SyncError::Alerted)
         } else if w & Self::ABANDONED != 0 {
             Err(SyncError::Abandoned)
@@ -354,24 +414,32 @@ impl Outcome {
             Err(SyncError::Cancelled)
         } else {
             Ok(Woken { index: w as u32, abandoned: w & 1 << 32 != 0 })
-        })
+        }))
     }
 
     /// Poll for up to [`SPIN`]; the outcome if it came.
-    fn spin(&self) -> Option<Result<Woken, SyncError>> {
+    fn spin(&self) -> Option<Ended> {
         let start = Instant::now();
         loop {
             for _ in 0..32 {
-                if let Some(r) = self.get() {
+                if let Some(r) = self.ended() {
                     return Some(r);
                 }
                 std::hint::spin_loop();
             }
             if start.elapsed() >= SPIN {
-                return self.get();
+                return self.ended();
             }
         }
     }
+}
+
+/// How a queued wait ended.
+#[derive(Debug)]
+enum Ended {
+    Done(Result<Woken, SyncError>),
+    /// Start again: an object changed into a family proxy (D272).
+    Retry,
 }
 
 /// Is there more than one processor to spin on?
@@ -398,11 +466,30 @@ struct State {
     generation: u64,
     /// Each thread's completion port (D267): at most one.
     assoc: HashMap<u32, u64>,
+    /// The proxy of each family object this process holds (D272): its local
+    /// id, so that one family object has one proxy.
+    proxies: HashMap<ObjId, (u64, Weak<ObjRef>)>,
 }
 
 #[derive(Debug, Default)]
 struct Shared {
     state: Mutex<State>,
+    /// The family arena, once this process has one (D272). On its own
+    /// cache line: every wait reads it, and the lock beside it is the
+    /// engine's most contended line.
+    family: Padded<OnceLock<Arc<Family>>>,
+}
+
+/// A value alone on its cache lines (two, for the adjacent-line prefetcher).
+#[derive(Debug, Default)]
+#[repr(align(128))]
+struct Padded<T>(T);
+
+impl<T> std::ops::Deref for Padded<T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        &self.0
+    }
 }
 
 fn lock(s: &Shared) -> MutexGuard<'_, State> {
@@ -426,13 +513,28 @@ pub struct SyncObject(Arc<ObjRef>);
 struct ObjRef {
     id: u64,
     shared: Arc<Shared>,
+    /// The family object this is the proxy of, once promoted or imported.
+    family: OnceLock<ObjId>,
 }
 
 impl Drop for ObjRef {
     fn drop(&mut self) {
         // No waiter can be queued: a wait holds a clone of every object it
         // waits for.
-        lock(&self.shared).objs.remove(&self.id);
+        let (Some(&fid), Some(fam)) = (self.family.get(), self.shared.family.get()) else {
+            lock(&self.shared).objs.remove(&self.id);
+            return;
+        };
+        // The arena lock first (D272). A newer proxy of the same object (an
+        // import racing with this drop) keeps the member's reference.
+        let g = fam.lock();
+        let mut st = lock(&self.shared);
+        st.objs.remove(&self.id);
+        if st.proxies.get(&fid).is_some_and(|&(id, _)| id == self.id) {
+            st.proxies.remove(&fid);
+            drop(st);
+            fam.release_with(&g, fid);
+        }
     }
 }
 
@@ -457,7 +559,7 @@ impl State {
             Some(Kind::Event { signaled, .. }) => signaled,
             Some(Kind::Ready { seq, consumed, closed }) => seq != consumed || closed,
             Some(Kind::Port) => obj.port.as_ref().is_some_and(|p| !p.packets.is_empty()),
-            None => false,
+            Some(Kind::Shared(_)) | None => false,
         }
     }
 
@@ -482,7 +584,7 @@ impl State {
             }
             // Observed, never consumed: its consumer drains it. A port's
             // packets go only to removals (D267 item 2).
-            Kind::Ready { .. } | Kind::Port => false,
+            Kind::Ready { .. } | Kind::Port | Kind::Shared(_) => false,
         }
     }
 
@@ -591,6 +693,34 @@ impl State {
             if w.sleeping {
                 w.outcome.cv.notify_one();
             }
+            if let Some((fam, slot)) = &w.poke {
+                fam.poke(*slot);
+            }
+        }
+    }
+
+    /// End waiter `wid` with a retry: it starts its wait again.
+    fn finish_retry(&mut self, wid: u64) {
+        if let Some(w) = self.dequeue(wid) {
+            w.outcome.publish_retry();
+            if w.sleeping {
+                w.outcome.cv.notify_one();
+            }
+            if let Some((fam, slot)) = &w.poke {
+                fam.poke(*slot);
+            }
+        }
+    }
+
+    /// Poke `w` if it is a family waiter (it takes what it needs itself,
+    /// D272). True if it was one.
+    fn poked(w: &Waiter) -> bool {
+        match &w.poke {
+            Some((fam, slot)) => {
+                fam.poke(*slot);
+                true
+            }
+            None => false,
         }
     }
 
@@ -600,6 +730,9 @@ impl State {
         let Some(o) = self.objs.get(&id) else { return };
         for wid in o.all.clone() {
             let Some(w) = self.waiters.get(&wid) else { continue };
+            if Self::poked(w) {
+                continue;
+            }
             let (objs, owner) = (w.objs.clone(), w.owner);
             if let Some(r) = self.try_acquire(&objs, true, owner) {
                 self.finish(wid, Ok(r));
@@ -607,8 +740,12 @@ impl State {
         }
         let any = self.objs.get(&id).map(|o| o.any.clone()).unwrap_or_default();
         for wid in any {
-            // A waiter that is gone was satisfied already.
+            // A waiter that is gone was satisfied already. A family waiter is
+            // only poked, as if it were not queued here (D272).
             let Some(w) = self.waiters.get(&wid) else { continue };
+            if Self::poked(w) {
+                continue;
+            }
             let owner = w.owner;
             if !self.signaled(id, owner) {
                 // Only a mutex owned by someone else can skip a waiter and
@@ -622,6 +759,11 @@ impl State {
             let abandoned = self.acquire(id, owner);
             self.finish(wid, Ok(Woken { index, abandoned }));
         }
+    }
+
+    /// Apply a signal-and-wait signal to object `id` for `owner`.
+    fn apply_signal(&mut self, id: u64, s: Signal, owner: u32) -> Result<(), SyncError> {
+        signal_kind(self.kind_mut(id)?, s, owner)
     }
 
     fn kind_mut(&mut self, id: u64) -> Result<&mut Kind, SyncError> {
@@ -666,18 +808,146 @@ impl Engine {
         let port = matches!(kind, Kind::Port).then(Box::default);
         st.objs.insert(id, Obj { kind, any: Vec::new(), all: Vec::new(), port });
         drop(st);
-        SyncObject(Arc::new(ObjRef { id, shared: self.shared.clone() }))
+        SyncObject(Arc::new(ObjRef { id, shared: self.shared.clone(), family: OnceLock::new() }))
+    }
+
+    /// The family arena and object behind `o`, if `o` is a family proxy.
+    fn family_of<'a>(&'a self, o: &SyncObject) -> Option<(&'a Arc<Family>, ObjId)> {
+        let fid = *o.0.family.get()?;
+        Some((self.shared.family.get()?, fid))
+    }
+
+    /// The family arena of this process, if it has one (D272).
+    pub fn family(&self) -> Option<&Arc<Family>> {
+        self.shared.family.get()
+    }
+
+    /// Join `family` (D272): from now on objects can be promoted and
+    /// imported. Once only; a second call is refused.
+    pub fn set_family(&self, family: Arc<Family>) -> Result<(), SyncError> {
+        self.shared.family.set(family).map_err(|_| SyncError::Invalid)
+    }
+
+    /// Is `o` a proxy of a family object?
+    pub fn is_family(o: &SyncObject) -> bool {
+        o.0.family.get().is_some()
+    }
+
+    /// The family object `o` is a proxy of.
+    pub fn family_id(o: &SyncObject) -> Option<ObjId> {
+        o.0.family.get().copied()
+    }
+
+    /// Promote `o` to a family object (D272): its state moves into the arena
+    /// and `o` becomes its proxy; waiters queued on it start again on the
+    /// family path. Readiness sources and ports cannot be promoted.
+    pub fn promote(&self, o: &SyncObject) -> Result<ObjId, nt_types::NtStatus> {
+        use nt_types::NtStatus;
+        let fam = self.shared.family.get().ok_or(NtStatus::INVALID_PARAMETER)?;
+        let id = self.id(o).map_err(|_| NtStatus::INVALID_PARAMETER)?;
+        let g = fam.lock();
+        let mut st = lock(&self.shared);
+        if let Some(&fid) = o.0.family.get() {
+            return Ok(fid);
+        }
+        let kind = st.objs.get(&id).map(|x| x.kind).ok_or(NtStatus::INVALID_PARAMETER)?;
+        let state = state_of(kind).ok_or(NtStatus::NOT_SUPPORTED)?;
+        let fid = fam.create_object(&g, state)?;
+        let obj = st.objs.get_mut(&id).expect("looked up above");
+        obj.kind = Kind::Shared(fid);
+        let queued: Vec<u64> = obj.all.drain(..).chain(obj.any.drain(..)).collect();
+        let _ = o.0.family.set(fid);
+        st.proxies.insert(fid, (id, Arc::downgrade(&o.0)));
+        for wid in queued {
+            st.finish_retry(wid);
+        }
+        Ok(fid)
+    }
+
+    /// The proxy of family object `fid`, which this member holds a reference
+    /// to (an import from a parent, or a name found). One family object has
+    /// one proxy per process.
+    pub fn import(&self, fid: ObjId) -> Result<SyncObject, SyncError> {
+        let fam = self.shared.family.get().ok_or(SyncError::Invalid)?;
+        let g = fam.lock();
+        if !fam.has_ref(&g, fid, fam.member()) {
+            return Err(SyncError::Invalid);
+        }
+        let mut st = lock(&self.shared);
+        if let Some(existing) = st.proxies.get(&fid).and_then(|(_, w)| w.upgrade()) {
+            return Ok(SyncObject(existing));
+        }
+        let id = st.next_obj;
+        st.next_obj += 1;
+        st.objs.insert(id, Obj { kind: Kind::Shared(fid), any: Vec::new(), all: Vec::new(), port: None });
+        let r = Arc::new(ObjRef { id, shared: self.shared.clone(), family: OnceLock::new() });
+        let _ = r.family.set(fid);
+        st.proxies.insert(fid, (id, Arc::downgrade(&r)));
+        Ok(SyncObject(r))
+    }
+
+    /// A new family object with `state` and its proxy (a named object in a
+    /// family member, D273).
+    pub fn create_family_object(&self, state: ObjState) -> Result<SyncObject, nt_types::NtStatus> {
+        let fam = self.shared.family.get().ok_or(nt_types::NtStatus::INVALID_PARAMETER)?;
+        let fid = {
+            let g = fam.lock();
+            fam.create_object(&g, state)?
+        };
+        self.import(fid).map_err(|_| nt_types::NtStatus::INSUFFICIENT_RESOURCES)
+    }
+
+    /// Reset (`pulse` false) or pulse a family event (D272): `None` if `o`
+    /// is not a family proxy. A pulse sets the event, pokes its waiters and
+    /// resets it; a waiter that has not looked again by then misses it,
+    /// which Windows documents as possible for `PulseEvent`.
+    fn family_event(&self, o: &SyncObject, pulse: bool) -> Option<Result<bool, SyncError>> {
+        let (fam, fid) = self.family_of(o)?;
+        let g = fam.lock();
+        Some(fam.state(&g, fid).and_then(|s| {
+            let ObjState::Event { manual, signaled } = s else { return Err(SyncError::Invalid) };
+            if pulse {
+                fam.set_state(&g, fid, ObjState::Event { manual, signaled: true })?;
+            }
+            fam.set_state_quiet(&g, fid, ObjState::Event { manual, signaled: false })?;
+            Ok(signaled)
+        }))
+    }
+
+    /// Change family object `fid` with `f` under the arena lock, then poke
+    /// its waiters.
+    fn modify_family<R>(
+        fam: &Family,
+        fid: ObjId,
+        f: impl FnOnce(&mut Kind) -> Result<R, SyncError>,
+    ) -> Result<R, SyncError> {
+        let g = fam.lock();
+        let mut k = kind_of(fam.state(&g, fid)?);
+        let r = f(&mut k)?;
+        fam.set_state(&g, fid, state_of(k).ok_or(SyncError::Invalid)?)?;
+        Ok(r)
     }
 
     fn id(&self, o: &SyncObject) -> Result<u64, SyncError> {
         if Arc::ptr_eq(&o.0.shared, &self.shared) { Ok(o.0.id) } else { Err(SyncError::Invalid) }
     }
 
-    /// Change object `o` with `f`, then wake what it satisfies.
+    /// Change object `o` with `f`, then wake what it satisfies. A family
+    /// proxy changes under the arena lock (D272).
     fn modify<R>(&self, o: &SyncObject, f: impl FnOnce(&mut Kind) -> Result<R, SyncError>) -> Result<R, SyncError> {
         let id = self.id(o)?;
+        if let Some((fam, fid)) = self.family_of(o) {
+            return Self::modify_family(fam, fid, f);
+        }
         let mut st = lock(&self.shared);
-        let r = f(st.kind_mut(id)?)?;
+        let k = st.kind_mut(id)?;
+        if let Kind::Shared(fid) = *k {
+            // Promoted since the check above.
+            drop(st);
+            let fam = self.shared.family.get().ok_or(SyncError::Invalid)?;
+            return Self::modify_family(fam, fid, f);
+        }
+        let r = f(k)?;
         st.wake(id);
         Ok(r)
     }
@@ -685,7 +955,14 @@ impl Engine {
     fn read<R>(&self, o: &SyncObject, f: impl FnOnce(&Kind) -> Result<R, SyncError>) -> Result<R, SyncError> {
         let id = self.id(o)?;
         let mut st = lock(&self.shared);
-        f(st.kind_mut(id)?)
+        let k = st.kind_mut(id)?;
+        if let Kind::Shared(fid) = *k {
+            drop(st);
+            let fam = self.shared.family.get().ok_or(SyncError::Invalid)?;
+            let g = fam.lock();
+            return f(&kind_of(fam.state(&g, fid)?));
+        }
+        f(k)
     }
 
     /// Kill every mutex `owner` holds: `owner` (a thread) has exited. It
@@ -709,6 +986,11 @@ impl Engine {
                 *k = Kind::Mutex { owner: 0, count: 0, dead: true };
             }
             st.wake(id);
+        }
+        drop(st);
+        // Its family mutexes too, after the engine lock (D272's order).
+        if let Some(fam) = self.shared.family.get() {
+            fam.abandon_owner(owner);
         }
     }
 
@@ -774,8 +1056,15 @@ impl Engine {
     /// its count.
     pub fn observe(&self, objs: &[&SyncObject], owner: u32) -> Result<Option<u32>, SyncError> {
         let ids = objs.iter().map(|o| self.id(o)).collect::<Result<Vec<u64>, _>>()?;
+        let g = self.shared.family.get().map(|f| (f, f.lock()));
         let st = lock(&self.shared);
-        Ok(ids.iter().position(|&id| st.signaled(id, owner)).map(|i| i as u32))
+        Ok(ids
+            .iter()
+            .position(|&id| match (st.objs.get(&id).map(|o| o.kind), &g) {
+                (Some(Kind::Shared(fid)), Some((fam, g))) => fam.signaled(g, fid, owner),
+                _ => st.signaled(id, owner),
+            })
+            .map(|i| i as u32))
     }
 
     /// A new readiness source, not ready, with a fresh generation.
@@ -794,7 +1083,8 @@ impl Engine {
     }
 
     /// Wait as `w` says. [`SyncBackend::wait`] is this with no alert and
-    /// no signal.
+    /// no signal. A wait that involves a family proxy runs on the family
+    /// path (D272).
     pub fn wait_with(&self, w: WaitSpec<'_>) -> Result<Woken, SyncError> {
         let WaitSpec { objs, all, owner, timeout, alertable, signal } = w;
         if objs.len() > MAX_WAIT_OBJECTS {
@@ -804,20 +1094,49 @@ impl Engine {
         if all && ids.iter().enumerate().any(|(i, id)| ids[..i].contains(id)) {
             return Err(SyncError::Invalid);
         }
-        let signal = signal.map(|(o, s)| self.id(o).map(|id| (id, s))).transpose()?;
+        let mut signal = signal.map(|(o, s)| self.id(o).map(|id| (o, id, s))).transpose()?;
         let deadline = Deadline::new(timeout);
-        let mut st = lock(&self.shared);
-        if st.cancelled(owner) {
-            return Err(SyncError::Cancelled);
+        loop {
+            if let Some(fam) = self.shared.family.get()
+                && (objs.iter().any(|o| Self::is_family(o)) || signal.is_some_and(|(o, _, _)| Self::is_family(o)))
+            {
+                let spec = FamilyWait { objs, ids: &ids, all, owner, alertable, deadline };
+                return self.wait_family(fam, spec, signal);
+            }
+            match self.wait_local(&ids, all, owner, alertable, &mut signal, deadline) {
+                Ended::Done(r) => return r,
+                Ended::Retry => continue,
+            }
         }
-        if let Some((id, s)) = signal {
-            let k = st.kind_mut(id)?;
-            match s {
-                Signal::SetEvent => set(k).map(drop),
-                Signal::ReleaseSemaphore => release(k, 1).map(drop),
-                Signal::UnlockMutex if owner == 0 => Err(SyncError::Invalid),
-                Signal::UnlockMutex => unlock(k, owner).map(drop),
-            }?;
+    }
+
+    /// One attempt of a wait with no family proxy: `Retry` if one of its
+    /// objects turned into a proxy meanwhile.
+    fn wait_local(
+        &self,
+        ids: &[u64],
+        all: bool,
+        owner: u32,
+        alertable: bool,
+        signal: &mut Option<(&SyncObject, u64, Signal)>,
+        deadline: Deadline,
+    ) -> Ended {
+        let mut st = lock(&self.shared);
+        if self.shared.family.get().is_some()
+            && ids
+                .iter()
+                .chain(signal.iter().map(|(_, id, _)| id))
+                .any(|id| matches!(st.objs.get(id).map(|o| o.kind), Some(Kind::Shared(_))))
+        {
+            return Ended::Retry;
+        }
+        if st.cancelled(owner) {
+            return Ended::Done(Err(SyncError::Cancelled));
+        }
+        if let Some((_, id, s)) = signal.take() {
+            if let Err(e) = st.apply_signal(id, s, owner) {
+                return Ended::Done(Err(e));
+            }
             st.wake(id);
         }
         // Queued user APCs win over a signalled object, which stays as it
@@ -825,23 +1144,23 @@ impl Engine {
         // stays done.
         if alertable && st.user_apcs.contains(&owner) {
             st.alerts.remove(&owner);
-            return Err(SyncError::Alerted);
+            return Ended::Done(Err(SyncError::Alerted));
         }
-        if let Some(r) = st.try_acquire(&ids, all, owner) {
-            return Ok(r);
+        if let Some(r) = st.try_acquire(ids, all, owner) {
+            return Ended::Done(Ok(r));
         }
         // An object that satisfies the wait now wins over a pending alert
         // that is not a user APC (D243).
         if alertable && st.alerts.remove(&owner) {
-            return Err(SyncError::Alerted);
+            return Ended::Done(Err(SyncError::Alerted));
         }
         if deadline.remaining().is_none() {
-            return Err(SyncError::Timeout);
+            return Ended::Done(Err(SyncError::Timeout));
         }
         let wid = st.next_waiter;
         st.next_waiter += 1;
         let outcome = Arc::new(Outcome::default());
-        for id in &ids {
+        for id in ids {
             if let Some(o) = st.objs.get_mut(id) {
                 if all { o.all.push(wid) } else { o.any.push(wid) }
             }
@@ -849,10 +1168,160 @@ impl Engine {
         // A thread associated with a completion port stops counting as
         // active while it waits (D267 item 7).
         let counted = st.deactivate(owner);
-        let waiter =
-            Waiter { objs: ids, owner, outcome: outcome.clone(), alertable, sleeping: false, remove: None, counted };
+        let waiter = Waiter {
+            objs: ids.to_vec(),
+            owner,
+            outcome: outcome.clone(),
+            alertable,
+            sleeping: false,
+            remove: None,
+            counted,
+            poke: None,
+        };
         st.waiters.insert(wid, waiter);
         self.block(st, wid, &outcome, owner, deadline)
+    }
+
+    /// A wait on the family path (D272): the waiter tests and takes its
+    /// objects itself under the arena lock and then the engine lock, and
+    /// otherwise sleeps on its poke word until a change of any of them.
+    fn wait_family(
+        &self,
+        fam: &Arc<Family>,
+        w: FamilyWait<'_>,
+        mut signal: Option<(&SyncObject, u64, Signal)>,
+    ) -> Result<Woken, SyncError> {
+        let FamilyWait { objs, ids, all, owner, alertable, deadline } = w;
+        let outcome = Arc::new(Outcome::default());
+        let mut slot: Option<u32> = None;
+        let mut queued: Option<u64> = None;
+        let mut watched: Vec<ObjId> = Vec::new();
+        loop {
+            let g = fam.lock();
+            let mut st = lock(&self.shared);
+            // Leave last round's queues: this round looks afresh.
+            if let Some(wid) = queued.take() {
+                st.dequeue(wid);
+            }
+            if let Some(w) = slot.take() {
+                fam.unregister_waiter(&g, w, &watched);
+                watched.clear();
+            }
+            let ended = outcome.ended();
+            outcome.word.store(0, Ordering::Relaxed);
+            let r = (|| {
+                if let Some(Ended::Done(r)) = ended {
+                    return Some(r);
+                }
+                if st.cancelled(owner) {
+                    return Some(Err(SyncError::Cancelled));
+                }
+                if let Some((o, id, s)) = signal.take() {
+                    let applied = match o.0.family.get() {
+                        Some(&fid) => fam.state(&g, fid).and_then(|state| {
+                            let mut k = kind_of(state);
+                            signal_kind(&mut k, s, owner)?;
+                            fam.set_state(&g, fid, state_of(k).ok_or(SyncError::Invalid)?)
+                        }),
+                        None => st.apply_signal(id, s, owner).map(|()| st.wake(id)),
+                    };
+                    if let Err(e) = applied {
+                        return Some(Err(e));
+                    }
+                }
+                if alertable && st.user_apcs.contains(&owner) {
+                    st.alerts.remove(&owner);
+                    return Some(Err(SyncError::Alerted));
+                }
+                if let Some(r) = Self::try_mixed(fam, &g, &mut st, objs, ids, all, owner) {
+                    return Some(Ok(r));
+                }
+                if alertable && st.alerts.remove(&owner) {
+                    return Some(Err(SyncError::Alerted));
+                }
+                deadline.remaining().is_none().then_some(Err(SyncError::Timeout))
+            })();
+            if let Some(r) = r {
+                return r;
+            }
+            // Register: a waiter slot watching the family objects, and a
+            // poked engine waiter on the local ones.
+            let Some(w) = fam.register_waiter(&g, owner) else { return Err(SyncError::Resources) };
+            slot = Some(w);
+            let mut local = Vec::new();
+            for (o, &id) in objs.iter().zip(ids) {
+                match o.0.family.get() {
+                    Some(&fid) => {
+                        fam.watch(&g, w, fid);
+                        watched.push(fid);
+                    }
+                    None => local.push(id),
+                }
+            }
+            let wid = st.next_waiter;
+            st.next_waiter += 1;
+            for id in &local {
+                if let Some(o) = st.objs.get_mut(id) {
+                    if all { o.all.push(wid) } else { o.any.push(wid) }
+                }
+            }
+            let counted = st.deactivate(owner);
+            st.waiters.insert(
+                wid,
+                Waiter {
+                    objs: local,
+                    owner,
+                    outcome: outcome.clone(),
+                    alertable,
+                    sleeping: false,
+                    remove: None,
+                    counted,
+                    poke: Some((fam.clone(), w)),
+                },
+            );
+            queued = Some(wid);
+            let seq = fam.waiter_word(w).load(Ordering::Acquire);
+            drop(st);
+            drop(g);
+            let sleep = deadline.remaining().unwrap_or(Duration::ZERO).min(crate::family::MAX_SLEEP);
+            if !sys::shm::futex_wait(fam.waiter_word(w), seq, sleep) {
+                fam.sweep_if_due();
+            }
+            // The next round leaves the queues and looks again.
+        }
+    }
+
+    /// Test and take a family wait's objects under both locks: every object
+    /// for a wait-all, the lowest signalled index for a wait-any.
+    fn try_mixed(
+        fam: &Family,
+        g: &crate::family::Guard<'_>,
+        st: &mut State,
+        objs: &[&SyncObject],
+        ids: &[u64],
+        all: bool,
+        owner: u32,
+    ) -> Option<Woken> {
+        let signaled = |st: &State, i: usize| match objs[i].0.family.get() {
+            Some(&fid) => fam.signaled(g, fid, owner),
+            None => st.signaled(ids[i], owner),
+        };
+        let take = |st: &mut State, i: usize| match objs[i].0.family.get() {
+            Some(&fid) => fam.acquire(g, fid, owner),
+            None => st.acquire(ids[i], owner),
+        };
+        if all {
+            if !(0..ids.len()).all(|i| signaled(st, i)) {
+                return None;
+            }
+            let mut abandoned = false;
+            for i in 0..ids.len() {
+                abandoned |= take(st, i);
+            }
+            return Some(Woken { index: 0, abandoned });
+        }
+        let i = (0..ids.len()).find(|&i| signaled(st, i))?;
+        Some(Woken { index: i as u32, abandoned: take(st, i) })
     }
 
     /// Sleep until waiter `wid` (queued under `st`) has its outcome, its
@@ -864,7 +1333,7 @@ impl Engine {
         outcome: &Arc<Outcome>,
         owner: u32,
         deadline: Deadline,
-    ) -> Result<Woken, SyncError> {
+    ) -> Ended {
         if multiprocessor() {
             // Queued and visible to every signaller; poll before sleeping.
             // A satisfied waiter has been dequeued by its signaller.
@@ -875,16 +1344,16 @@ impl Engine {
             st = lock(&self.shared);
         }
         loop {
-            if let Some(r) = outcome.get() {
+            if let Some(r) = outcome.ended() {
                 return r;
             }
             if st.cancelled(owner) {
                 st.dequeue(wid);
-                return Err(SyncError::Cancelled);
+                return Ended::Done(Err(SyncError::Cancelled));
             }
             let Some(sleep) = deadline.remaining() else {
                 st.dequeue(wid);
-                return Err(SyncError::Timeout);
+                return Ended::Done(Err(SyncError::Timeout));
             };
             if let Some(w) = st.waiters.get_mut(&wid) {
                 w.sleeping = true;
@@ -991,12 +1460,17 @@ impl Engine {
             sleeping: false,
             remove: Some((id, max)),
             counted: Some(id),
+            poke: None,
         };
         st.waiters.insert(wid, waiter);
         if let Some(p) = st.port_mut(id) {
             p.waiters.push(wid);
         }
-        self.block(st, wid, &outcome, owner, deadline)?;
+        match self.block(st, wid, &outcome, owner, deadline) {
+            Ended::Done(r) => r?,
+            // A remover waits in no object's queue: nothing promotes it.
+            Ended::Retry => return Err(SyncError::Invalid),
+        };
         Ok(std::mem::take(&mut *outcome.packets.lock().unwrap_or_else(|e| e.into_inner())))
     }
 
@@ -1135,6 +1609,17 @@ impl ReadySource {
     }
 }
 
+/// A wait on the family path, as [`Engine::wait_family`] takes it.
+#[derive(Clone, Copy)]
+struct FamilyWait<'a> {
+    objs: &'a [&'a SyncObject],
+    ids: &'a [u64],
+    all: bool,
+    owner: u32,
+    alertable: bool,
+    deadline: Deadline,
+}
+
 /// The deadline of a timeout, for the loop below.
 #[derive(Clone, Copy)]
 enum Deadline {
@@ -1219,7 +1704,15 @@ impl SyncBackend for Engine {
 
     fn reset_event(&self, o: &SyncObject) -> Result<bool, SyncError> {
         let id = self.id(o)?;
+        if let Some(r) = self.family_event(o, false) {
+            return r;
+        }
         let mut st = lock(&self.shared);
+        if let Kind::Shared(_) = *st.kind_mut(id)? {
+            // Promoted since the check above.
+            drop(st);
+            return self.family_event(o, false).unwrap_or(Err(SyncError::Invalid));
+        }
         match st.kind_mut(id)? {
             Kind::Event { signaled, .. } => Ok(std::mem::replace(signaled, false)),
             _ => Err(SyncError::Invalid),
@@ -1228,7 +1721,15 @@ impl SyncBackend for Engine {
 
     fn pulse_event(&self, o: &SyncObject) -> Result<bool, SyncError> {
         let id = self.id(o)?;
+        if let Some(r) = self.family_event(o, true) {
+            return r;
+        }
         let mut st = lock(&self.shared);
+        if let Kind::Shared(_) = *st.kind_mut(id)? {
+            // Promoted since the check above.
+            drop(st);
+            return self.family_event(o, true).unwrap_or(Err(SyncError::Invalid));
+        }
         let prev = match st.kind_mut(id)? {
             Kind::Event { signaled, .. } => std::mem::replace(signaled, true),
             _ => return Err(SyncError::Invalid),
