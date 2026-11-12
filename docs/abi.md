@@ -1262,3 +1262,44 @@ SQEs and CQEs never reach the guest.
   (`guest_common::pool::TP_IO_WIN32_CALLBACK`) for kernelbase's
   `CreateThreadpoolIo`, which stores the application's callback there (D268);
   a private layout of minwine's own two DLLs.
+
+## M9 child bootstrap, inherited handles and the process family (D271–D274)
+
+No guest call number or argument layout changes. Two private formats are
+added; both are versioned and owned by M9 Task 13, and neither is visible to
+guests.
+
+- **The child bootstrap (D271, D274; `crates/runtime/src/children.rs`).** A
+  `SOCK_SEQPACKET` socketpair carries a 32-byte hello (`MWBOOT\0\1`, protocol
+  version 1, descriptor count, metadata length) with `SCM_RIGHTS`
+  descriptors in batches of at most 253; descriptor 0 is a memfd sealed with
+  `SHRINK|GROW|WRITE|SEAL` holding the metadata (`MWBOOTMD`, version 1,
+  tagged critical sections: process ids and flags, image, command line,
+  environment, current directory, prefix, standard handles, family, handle
+  records), descriptor 1 the family arena, the rest one per file object,
+  directory or section backing. The child answers `MWBOOTOK` and an
+  NTSTATUS. Strings are UTF-16 units copied as they are (lossless). The
+  launcher option that names the child's socket is Task 14's.
+- **Inherited handles (D271, D274; `crates/nt-layer/src/inherit.rs`).** A
+  child's handle table holds the inherited handles at the parent's values,
+  with the same granted access and inherit/protect flags; its standard
+  handles are inherited values or host stream entries at the lowest free
+  values. Files, directories, `\Device\Null`, std streams, events, mutexes,
+  semaphores and sections transfer; an inheritable waitable timer, completion
+  port, process or thread handle, a file associated with a port and a file
+  with delete-on-close pending end the export with `STATUS_NOT_SUPPORTED`.
+  `NtCreateFile` records `OBJ_INHERIT` (D274).
+- **The family arena (D272; `crates/nt-layer/src/family.rs`).** A memfd
+  (`MWFAMLY1`, version 1) mapped by every member: a robust process-shared
+  mutex, the id allocator (process and thread ids are never reused within a
+  family), 64 members, 4,096 objects (event, mutex, semaphore state, a
+  reference bit per member, a bitmap of registered waiters), 1,024 waiter
+  slots (a shared futex poke word each) and 4,096 catalog names (D273).
+  Liveness is an OFD write lock per member on a byte past the end of the file.
+  An exported object's engine object becomes a proxy; waits that involve one
+  take the arena lock, then the engine lock. A process without children has
+  no arena and its waits are unchanged.
+- **Namespace reach (D223, D273).** Named events, mutexes and semaphores of a
+  family member are in the family catalog; named sections, ports and timers
+  stay in the creating process. Independent root launches do not share
+  names.
