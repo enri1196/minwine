@@ -31,6 +31,9 @@
 //   wait);
 // - private-*: what the value of the parent's non-inheritable event is in
 //   the child.
+// - D277's cells: a timer the parent set before creating the child fires in
+//   the child; a packet the child posts is removed by the parent after the
+//   child exited; a timer the child set fires after the child exited.
 // The program prints "m9 inherit native: pass" (or "fail") and exits with the
 // number of failures.
 
@@ -83,6 +86,9 @@ static DWORD position(HANDLE f) {
 }
 
 static void child(HANDLE *h) {
+    // The parent set the timer for 200 ms before it started this child.
+    DWORD tw0 = WaitForSingleObject(h[H_TIMER], 5000);
+    observe("timer-parent-set-fires-in-child", tw0 == WAIT_FAILED ? -(long long)GetLastError() : (long long)tw0);
     DWORD flags = 0;
     for (int i = 0; i < H_PRIVATE; i++) {
         if (i == H_TIMER || i == H_PORT)
@@ -120,6 +126,15 @@ static void child(HANDLE *h) {
     observe("timer-wait", tw == WAIT_FAILED ? -(long long)GetLastError() : (long long)tw);
     got = GetHandleInformation(h[H_PRIVATE], &flags);
     observe("private-handle-information", got ? (long long)flags : -(long long)GetLastError());
+
+    // D277: a packet this child posts, which the parent removes after this
+    // child has exited; and the timer set here, which fires after it exited.
+    BOOL posted = PostQueuedCompletionStatus(h[H_PORT], 7, 0x77, (OVERLAPPED *)0x1234);
+    observe("port-child-post", posted ? 1 : -(long long)GetLastError());
+    LARGE_INTEGER due;
+    due.QuadPart = -1000000; // 100 ms
+    BOOL set = SetWaitableTimer(h[H_TIMER], &due, 0, 0, 0, FALSE);
+    observe("timer-child-set", set ? 1 : -(long long)GetLastError());
 
     expect("child-set-again", SetEvent(h[H_EVENT]), GetLastError());
     // Exit holding the mutex: the parent's wait gets it abandoned.
@@ -181,6 +196,11 @@ void entry(void) {
     h[H_MUTEX] = CreateMutexW(&inherit, TRUE, 0);
     h[H_MAP] = CreateFileMappingW(INVALID_HANDLE_VALUE, &inherit, PAGE_READWRITE, 0, 0x2000, 0);
     h[H_TIMER] = CreateWaitableTimerW(&inherit, TRUE, 0);
+    if (h[H_TIMER]) {
+        LARGE_INTEGER due;
+        due.QuadPart = -2000000; // 200 ms, fired while the child waits
+        expect("parent-set-timer", SetWaitableTimer(h[H_TIMER], &due, 0, 0, 0, FALSE), GetLastError());
+    }
     HANDLE port = CreateIoCompletionPort(INVALID_HANDLE_VALUE, 0, 0, 1);
     h[H_PORT] = 0;
     BOOL dup = port && DuplicateHandle(GetCurrentProcess(), port, GetCurrentProcess(), &h[H_PORT], 0, TRUE,
@@ -243,6 +263,15 @@ void entry(void) {
     DWORD code = 0xFFFF;
     GetExitCodeProcess(pi.hProcess, &code);
     expect("child-passed", w == WAIT_OBJECT_0 && code == 0, code);
+    // D277 cells: the child's packet and the child's timer, after its exit.
+    DWORD bytes = 0;
+    ULONG_PTR key = 0;
+    OVERLAPPED *ov = 0;
+    BOOL q = GetQueuedCompletionStatus(h[H_PORT], &bytes, &key, &ov, 2000);
+    observe("port-child-packet-after-child-exit",
+            q ? (bytes == 7 && key == 0x77 && ov == (OVERLAPPED *)0x1234) : -(long long)GetLastError());
+    DWORD tw = WaitForSingleObject(h[H_TIMER], 2000);
+    observe("timer-child-set-fires-after-child-exit", tw == WAIT_FAILED ? -(long long)GetLastError() : (long long)tw);
     out(failures ? "m9 inherit native: fail\n" : "m9 inherit native: pass\n");
     ExitProcess(failures);
 }
