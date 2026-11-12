@@ -7,11 +7,14 @@
 # inheritable waitable timer reach the child, and the value of a handle that
 # was not inheritable (tests/guest-progs/m9_inherit_native.c). Native Windows
 # Server 2025 run 43295623096 (built from 5fca252) passes; the evidence is
-# docs/m9-evidence/task13-r1-windows, and its observations are D275.
+# docs/m9-evidence/task13-r1-windows, and its observations are D275. Run
+# 43306899359 (built from c4acb4c) adds D277's cells (a parent's timer
+# firing in the child; a child's packet and timer after the child exited)
+# and passes; the evidence is docs/m9-evidence/task13-r2-windows.
 exe = m9_inherit_native.exe
 since = M9
 oracle = no
 timeout-seconds = 120
 profiles = native-windows
 release-profiles = native-windows
-windows-evidence = docs/m9-evidence/task13-r1-windows
+windows-evidence = docs/m9-evidence/task13-r2-windows
