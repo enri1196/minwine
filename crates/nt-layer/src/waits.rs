@@ -56,6 +56,7 @@ pub const MAX_NAMES: usize = 1 << 16;
 pub(crate) enum Named {
     Sync(Arc<SyncHandle>),
     Section(Arc<crate::sections::SectionObject>),
+    Port(Arc<crate::ports::PortObject>),
 }
 
 /// A namespace entry, held weakly.
@@ -63,6 +64,7 @@ pub(crate) enum Named {
 enum WeakNamed {
     Sync(Weak<SyncHandle>),
     Section(Weak<crate::sections::SectionObject>),
+    Port(Weak<crate::ports::PortObject>),
 }
 
 impl WeakNamed {
@@ -70,6 +72,7 @@ impl WeakNamed {
         match self {
             WeakNamed::Sync(w) => w.upgrade().map(Named::Sync),
             WeakNamed::Section(w) => w.upgrade().map(Named::Section),
+            WeakNamed::Port(w) => w.upgrade().map(Named::Port),
         }
     }
 
@@ -77,6 +80,7 @@ impl WeakNamed {
         match self {
             WeakNamed::Sync(w) => w.strong_count() > 0,
             WeakNamed::Section(w) => w.strong_count() > 0,
+            WeakNamed::Port(w) => w.strong_count() > 0,
         }
     }
 }
@@ -110,6 +114,7 @@ impl Names {
         let weak = match &h {
             Named::Sync(s) => WeakNamed::Sync(Arc::downgrade(s)),
             Named::Section(s) => WeakNamed::Section(Arc::downgrade(s)),
+            Named::Port(p) => WeakNamed::Port(Arc::downgrade(p)),
         };
         self.map.insert(name.to_string(), weak);
         Ok(())
@@ -420,6 +425,8 @@ fn waitable(b: &NtLayer, ctx: &CallCtx, h: Handle) -> Result<SyncObject, NtStatu
         // An asynchronous file object waits for its own event (D260).
         Object::File(f) => f.signal.clone().unwrap_or_else(|| b.always_signaled.clone()),
         Object::StdStream(_) | Object::NullDevice => b.always_signaled.clone(),
+        // Signalled while a packet is queued; a wait takes none (D267).
+        Object::IoCompletion(p) => p.obj.clone(),
         Object::Section(_) => unreachable!("refused above"),
     })
 }
@@ -495,6 +502,8 @@ impl WaitOp {
             Err(SyncError::Timeout) => NtStatus::TIMEOUT,
             Err(SyncError::Cancelled) => return None,
             Err(SyncError::Alerted) => NtStatus::ALERTED,
+            // Only a removal from a completion port is abandoned (D267).
+            Err(SyncError::Abandoned) => NtStatus::ABANDONED_WAIT_0,
             // The signal's own errors, as NtReleaseMutant and
             // NtReleaseSemaphore report them.
             Err(SyncError::NotOwner) => NtStatus::MUTANT_NOT_OWNED,

@@ -231,6 +231,47 @@ pub enum NtRequest {
         file: Handle,
         io_status: GuestPtr<IoStatusBlock>,
     },
+    // M9 Task 12: completion ports (D267).
+    /// `NtCreateIoCompletion(Handle, DesiredAccess, ObjectAttributes,
+    /// NumberOfConcurrentThreads)`; `object` is `None` when NULL.
+    CreateIoCompletion {
+        handle_out: GuestPtr<Handle>,
+        access: u32,
+        object: Option<ObjectAttributes>,
+        concurrency: u32,
+    },
+    /// `NtOpenIoCompletion(Handle, DesiredAccess, ObjectAttributes)`.
+    OpenIoCompletion {
+        handle_out: GuestPtr<Handle>,
+        access: u32,
+        object: ObjectAttributes,
+    },
+    /// `NtSetIoCompletion` (`reserve` NULL) and `NtSetIoCompletionEx`.
+    SetIoCompletion {
+        port: Handle,
+        reserve: Handle,
+        key: u64,
+        context: u64,
+        status: NtStatus,
+        information: u64,
+    },
+    /// `NtRemoveIoCompletion` and `NtRemoveIoCompletionEx`.
+    RemoveIoCompletion {
+        port: Handle,
+        outputs: RemoveOutputs,
+        /// Already bounded by `MAX_REMOVE`; 1 for `NtRemoveIoCompletion`.
+        max: usize,
+        timeout: Option<i64>,
+        alertable: bool,
+    },
+    /// `NtQueryIoCompletion(Handle, Class, Buffer, Length, ReturnLength)`.
+    QueryIoCompletion {
+        port: Handle,
+        class: u32,
+        buffer: GuestPtr<u8>,
+        length: u32,
+        return_length: Option<GuestPtr<u32>>,
+    },
     /// `MinwineLog(Message, Length)`: a diagnostic line from the guest
     /// runtime, at most [`MAX_LOG_LEN`] bytes (D66). Guest-controlled text.
     Log {
@@ -356,6 +397,17 @@ pub enum NtRequest {
         access: u32,
         object: ObjectAttributes,
     },
+}
+
+/// Where a removal writes its packets (D267).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RemoveOutputs {
+    /// `NtRemoveIoCompletion`: one packet's key, `ApcContext` and status
+    /// block.
+    One { key: GuestPtr<u64>, context: GuestPtr<u64>, io_status: GuestPtr<IoStatusBlock> },
+    /// `NtRemoveIoCompletionEx`: an array of `FILE_IO_COMPLETION_INFORMATION`
+    /// and the count removed.
+    Many { entries: GuestPtr<u8>, removed: GuestPtr<u32> },
 }
 
 /// The synchronization object types: an event, a mutant, a semaphore, or a
@@ -756,6 +808,83 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
             // (FileHandle, IoStatusBlock)
             Ok(NtRequest::CancelIoFile { file: Handle(a[0]), io_status: io_status_ptr(a[1])? })
         }
+        Sysno::NtCreateIoCompletion => {
+            // (IoCompletionHandle, DesiredAccess, ObjectAttributes, Count)
+            let handle_out = out_ptr(a[0], 8)?;
+            let object = match a[2] {
+                0 => None,
+                p => Some(read_object_attributes(mem, p)?),
+            };
+            Ok(NtRequest::CreateIoCompletion { handle_out, access: a[1] as u32, object, concurrency: a[3] as u32 })
+        }
+        Sysno::NtOpenIoCompletion => {
+            // (IoCompletionHandle, DesiredAccess, ObjectAttributes)
+            let handle_out = out_ptr(a[0], 8)?;
+            Ok(NtRequest::OpenIoCompletion {
+                handle_out,
+                access: a[1] as u32,
+                object: read_object_attributes(mem, a[2])?,
+            })
+        }
+        Sysno::NtSetIoCompletion => Ok(NtRequest::SetIoCompletion {
+            // (IoCompletionHandle, KeyContext, ApcContext, IoStatus, IoStatusInformation)
+            port: Handle(a[0]),
+            reserve: Handle::NULL,
+            key: a[1],
+            context: a[2],
+            status: NtStatus(a[3] as u32),
+            information: a[4],
+        }),
+        Sysno::NtSetIoCompletionEx => Ok(NtRequest::SetIoCompletion {
+            // (IoCompletionHandle, IoCompletionPacketHandle, KeyContext,
+            // ApcContext, IoStatus, IoStatusInformation)
+            port: Handle(a[0]),
+            reserve: Handle(a[1]),
+            key: a[2],
+            context: a[3],
+            status: NtStatus(a[4] as u32),
+            information: a[5],
+        }),
+        Sysno::NtRemoveIoCompletion => {
+            // (IoCompletionHandle, KeyContext, ApcContext, IoStatusBlock, Timeout)
+            let outputs = RemoveOutputs::One {
+                key: out_ptr(a[1], 8)?,
+                context: out_ptr(a[2], 8)?,
+                io_status: io_status_ptr(a[3])?,
+            };
+            Ok(NtRequest::RemoveIoCompletion {
+                port: Handle(a[0]),
+                outputs,
+                max: 1,
+                timeout: read_timeout(mem, a[4])?,
+                alertable: false,
+            })
+        }
+        Sysno::NtRemoveIoCompletionEx => {
+            // (IoCompletionHandle, IoCompletionInformation, Count,
+            // NumEntriesRemoved, Timeout, Alertable)
+            let count = a[2] as u32 as usize;
+            if count == 0 {
+                return Err(NtStatus::INVALID_PARAMETER);
+            }
+            let outputs = RemoveOutputs::Many { entries: out_ptr(a[1], 8)?, removed: out_ptr(a[3], 4)? };
+            Ok(NtRequest::RemoveIoCompletion {
+                port: Handle(a[0]),
+                outputs,
+                max: count.min(nt_types::sync::io_completion::MAX_REMOVE),
+                timeout: read_timeout(mem, a[4])?,
+                alertable: boolean(a[5]),
+            })
+        }
+        Sysno::NtQueryIoCompletion => Ok(NtRequest::QueryIoCompletion {
+            // (IoCompletionHandle, IoCompletionInformationClass,
+            // IoCompletionInformation, Length, ResultLength)
+            port: Handle(a[0]),
+            class: a[1] as u32,
+            buffer: GuestPtr::new(a[2]),
+            length: a[3] as u32,
+            return_length: opt_out_ptr(a[4], 4)?,
+        }),
         Sysno::MinwineLog => {
             // (Message, Length: ULONG)
             let len = a[1] as u32 as usize;

@@ -443,26 +443,37 @@ fn an_apc_to_a_thread_that_ended_is_recorded_as_lost() {
     assert_eq!(t.publish(id).apc, Some(Err(NtStatus::INVALID_CID)));
 }
 
+impl T {
+    /// A request of an asynchronous file object with a port (D267 item 5).
+    fn prepare_port(&mut self, operation: Operation, skip_on_success: bool) -> RequestId {
+        let port = PortAssociation {
+            port: self.notes.engine.create_port(1),
+            key: 0xFFFF_0000_1234_5678,
+            context: 0x8000_0000_0000_0040,
+            skip_on_success,
+        };
+        self.reqs
+            .prepare(Prepare {
+                initiator: CTX,
+                file: Object::NullDevice,
+                access: Access(0x12_019F),
+                mode: Mode::Asynchronous,
+                operation,
+                io_status: IOSB,
+                buffer: BUF,
+                event: Some(self.event(false)),
+                apc: None,
+                port: Some(port),
+                cancellable: true,
+            })
+            .unwrap()
+    }
+}
+
 #[test]
 fn a_port_packet_follows_the_event_and_never_accompanies_an_apc() {
     let mut t = t();
-    let event = t.event(false);
-    let id = t
-        .reqs
-        .prepare(Prepare {
-            initiator: CTX,
-            file: Object::NullDevice,
-            access: Access(0x12_019F),
-            mode: Mode::Asynchronous,
-            operation: write(b"pp"),
-            io_status: IOSB,
-            buffer: 0,
-            event: Some(event),
-            apc: None,
-            port: Some(PortAssociation { key: 1, context: 2 }),
-            cancellable: true,
-        })
-        .unwrap();
+    let id = t.prepare_port(write(b"pp"), false);
     let job = t.submit(id);
     let Operation::Write { data, .. } = job.operation else { panic!() };
     t.reqs.complete(Completion { id, result: Ok((NtStatus::SUCCESS, 2)), staging: data }).unwrap();
@@ -478,6 +489,56 @@ fn a_port_packet_follows_the_event_and_never_accompanies_an_apc() {
         ]
     );
     assert_eq!((r.apc, r.port), (None, Some(Ok(()))));
+}
+
+#[test]
+fn skip_on_success_drops_only_an_immediate_success_and_a_fault_posts_its_status() {
+    // An immediate success with FILE_SKIP_COMPLETION_PORT_ON_SUCCESS posts
+    // nothing; the same request pended posts (D267 item 5).
+    for pended in [false, true] {
+        let mut t = t();
+        let id = t.prepare_port(write(b"abc"), true);
+        let job = t.submit(id);
+        if pended {
+            t.reqs.pend(id).unwrap();
+        }
+        let Operation::Write { data, .. } = job.operation else { panic!() };
+        t.reqs.complete(Completion { id, result: Ok((NtStatus::SUCCESS, 3)), staging: data }).unwrap();
+        let r = t.publish(id);
+        assert_eq!(r.port, pended.then_some(Ok(())), "pended={pended}");
+    }
+    // An immediate error posts nothing; a pended one posts its status.
+    for pended in [false, true] {
+        let mut t = t();
+        let id = t.prepare_port(read(4), false);
+        let job = t.submit(id);
+        if pended {
+            t.reqs.pend(id).unwrap();
+        }
+        t.reqs.complete(Completion { id: job.id, result: Err(NtStatus::ACCESS_DENIED), staging: Vec::new() }).unwrap();
+        t.clear();
+        let r = t.publish(id);
+        assert_eq!(r.port.is_some(), pended);
+        assert_eq!(t.steps().contains(&Step::Port(NtStatus::ACCESS_DENIED, 0)), pended);
+    }
+    // A pended read whose buffer faults posts what its IOSB got.
+    let mut t = t();
+    t.mem.faults.push(BUF);
+    let id = t.prepare_port(read(4), false);
+    let job = t.submit(id);
+    t.reqs.pend(id).unwrap();
+    t.reqs.complete(read_done(job, b"wxyz")).unwrap();
+    t.clear();
+    t.publish(id);
+    assert_eq!(
+        t.steps(),
+        vec![
+            Step::Copy(IOSB + 8, info_bytes(0)),
+            Step::Copy(IOSB, status_bytes(NtStatus::ACCESS_VIOLATION)),
+            Step::Set,
+            Step::Port(NtStatus::ACCESS_VIOLATION, 0)
+        ]
+    );
 }
 
 #[test]

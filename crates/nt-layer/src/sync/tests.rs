@@ -422,4 +422,5 @@ fn ready_sources_are_observed_and_never_consumed_by_a_wait() {
     assert_eq!(e.observe(&[Engine::new().ready_source().object()], 8), Err(SyncError::Invalid));
 }
 
+mod ports;
 mod stress;

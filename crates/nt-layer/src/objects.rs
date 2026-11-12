@@ -66,6 +66,7 @@ pub(crate) fn duplicate(
                 Object::Process => access,
                 Object::Thread(_) => nt_types::sync::thread::MAPPING.map(access),
                 Object::Sync(s) => crate::waits::mapping(s.kind).map(access),
+                Object::IoCompletion(_) => nt_types::sync::io_completion::MAPPING.map(access),
                 // Sections have their own rights; the file fallback below
                 // would map the generic rights wrongly (D170/D173).
                 // Duplicate MAXIMUM_ALLOWED grants zero, unlike create/open.
@@ -120,6 +121,7 @@ fn type_name(o: &Object) -> &'static str {
             nt_abi::SyncKind::Timer => "Timer",
         },
         Object::Section(_) => "Section",
+        Object::IoCompletion(_) => "IoCompletion",
     }
 }
 
@@ -176,6 +178,7 @@ pub(crate) fn query(
                 Object::Process | Object::Thread(_) => String::new(),
                 Object::Sync(s) => s.name.clone().unwrap_or_default(),
                 Object::Section(s) => s.name.clone().unwrap_or_default(),
+                Object::IoCompletion(p) => p.name.clone().unwrap_or_default(),
             };
             unicode(&name, 16)
         }

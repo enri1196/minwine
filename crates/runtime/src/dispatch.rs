@@ -630,6 +630,7 @@ impl<H: Host> Runtime<H> {
                         Sysno::NtWaitForSingleObject
                             | Sysno::NtWaitForMultipleObjects
                             | Sysno::NtSignalAndWaitForSingleObject
+                            | Sysno::NtRemoveIoCompletionEx
                     )
                 {
                     return self.alerted();
@@ -679,11 +680,24 @@ impl<H: Host> Runtime<H> {
                     std::thread::yield_now();
                 } else {
                     let until = deadline(interval, self.time.system_time());
+                    // A thread associated with a completion port stops
+                    // counting as active while it sleeps (D267 item 7).
+                    let port = self.in_process.as_ref().map(|g| {
+                        let (_, ctx) = self.gateway();
+                        g.with_nt_layer(|nt| {
+                            let e = nt.engine().clone();
+                            let b = e.begin_blocking(ctx.tid);
+                            (e, b)
+                        })
+                    });
                     blocked(|| {
                         while let Some(left) = until.checked_duration_since(Instant::now()).filter(|d| !d.is_zero()) {
                             std::thread::sleep(left);
                         }
                     });
+                    if let Some((e, b)) = port {
+                        e.end_blocking(b);
+                    }
                 }
                 status(NtStatus::SUCCESS)
             }

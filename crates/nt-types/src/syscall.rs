@@ -211,6 +211,14 @@ syscalls! {
     92 NtCancelTimer                Local   2;
     // M9 Task 11: the calling thread's requests on a file (D261).
     93 NtCancelIoFile               Broker  2;
+    // M9 Task 12: completion ports (D267).
+    94 NtCreateIoCompletion         Broker  4;
+    95 NtOpenIoCompletion           Broker  3;
+    96 NtSetIoCompletion            Broker  5;
+    97 NtSetIoCompletionEx          Broker  6;
+    98 NtRemoveIoCompletion         Broker  5;
+    99 NtRemoveIoCompletionEx       Broker  6;
+    100 NtQueryIoCompletion         Broker  5;
 }
 
 impl Sysno {
@@ -315,7 +323,14 @@ mod tests {
         assert_eq!(Sysno::from_raw(93), Some(Sysno::NtCancelIoFile));
         assert_eq!(Sysno::NtCancelIoFile.desc().class, Class::Broker);
         assert_eq!(Sysno::NtCancelIoFile.desc().argc, 2);
-        assert_eq!(Sysno::from_raw(94), None);
+        // D267: appended after 93.
+        assert_eq!(Sysno::from_raw(94), Some(Sysno::NtCreateIoCompletion));
+        assert_eq!(Sysno::NtCreateIoCompletion.desc().argc, 4);
+        assert_eq!(Sysno::from_raw(99), Some(Sysno::NtRemoveIoCompletionEx));
+        assert_eq!(Sysno::NtRemoveIoCompletionEx.desc().argc, 6);
+        assert_eq!(Sysno::from_raw(100), Some(Sysno::NtQueryIoCompletion));
+        assert_eq!(Sysno::NtQueryIoCompletion.desc().class, Class::Broker);
+        assert_eq!(Sysno::from_raw(101), None);
     }
 
     #[test]

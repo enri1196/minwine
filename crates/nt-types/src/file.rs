@@ -245,10 +245,16 @@ pub mod info_class {
     pub const FILE_ALLOCATION_INFORMATION: u32 = 19;
     pub const FILE_END_OF_FILE_INFORMATION: u32 = 20;
     pub const FILE_STREAM_INFORMATION: u32 = 22;
+    /// `FILE_COMPLETION_INFORMATION` {Port, Key}: associate a completion
+    /// port (D267).
+    pub const FILE_COMPLETION_INFORMATION: u32 = 30;
     pub const FILE_NETWORK_OPEN_INFORMATION: u32 = 34;
     pub const FILE_ATTRIBUTE_TAG_INFORMATION: u32 = 35;
     pub const FILE_ID_BOTH_DIRECTORY_INFORMATION: u32 = 37;
     pub const FILE_ID_FULL_DIRECTORY_INFORMATION: u32 = 38;
+    /// `FILE_IO_COMPLETION_NOTIFICATION_INFORMATION` {Flags}: the
+    /// notification modes (D267).
+    pub const FILE_IO_COMPLETION_NOTIFICATION_INFORMATION: u32 = 41;
     pub const FILE_NORMALIZED_NAME_INFORMATION: u32 = 48;
     pub const FILE_ID_INFORMATION: u32 = 59;
     pub const FILE_DISPOSITION_INFORMATION_EX: u32 = 64;
@@ -256,4 +262,12 @@ pub mod info_class {
     /// One past the last class 10.0.19045 defines
     /// (`FileMaximumInformation`).
     pub const FILE_MAXIMUM_INFORMATION: u32 = 76;
+}
+
+/// The notification modes of a file object (`FILE_SKIP_*`, D267).
+pub mod completion_modes {
+    pub const SKIP_COMPLETION_PORT_ON_SUCCESS: u32 = 0x1;
+    pub const SKIP_SET_EVENT_ON_HANDLE: u32 = 0x2;
+    pub const SKIP_SET_USER_EVENT_ON_FAST_IO: u32 = 0x4;
+    pub const VALID: u32 = 0x7;
 }

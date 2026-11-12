@@ -23,7 +23,7 @@
 //!   refused as stale instead of reaching a newer request.
 //! - **Publication** ([`Requests::publish`]), under the NT-layer lock, in
 //!   this order: a read's data, then the `IO_STATUS_BLOCK`, then the event,
-//!   then the APC (or, from Task 12, the completion-port packet). Exactly one
+//!   then the APC or the completion-port packet (D267). Exactly one
 //!   publication per request. After the process's shutdown commits, or for a
 //!   thread the process no longer serves, nothing is written to the guest
 //!   and nothing is signalled or queued.
@@ -115,12 +115,18 @@ pub struct ApcDescriptor {
     pub context: u64,
 }
 
-/// A completion port and its key (Task 12). No request has one before
-/// Task 12 associates ports with files.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// The completion port a request posts its packet to (D267 item 5): its
+/// file object's port and key, and the call's `ApcContext`. A request has
+/// one only if its file object has a port, the call has no `ApcRoutine`
+/// and its `ApcContext` is not 0.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PortAssociation {
+    pub port: SyncObject,
     pub key: u64,
     pub context: u64,
+    /// An asynchronous file object with `FILE_SKIP_COMPLETION_PORT_ON_SUCCESS`:
+    /// an immediate success posts nothing.
+    pub skip_on_success: bool,
 }
 
 /// What [`Requests::prepare`] takes.
@@ -265,7 +271,8 @@ pub trait Notify {
     fn set_event(&mut self, event: &SyncObject);
     /// At publication, after the event: queue on thread `tid`.
     fn queue_apc(&mut self, tid: u32, apc: UserApc) -> Result<(), NtStatus>;
-    /// At publication, after the event, for a request with a port (Task 12).
+    /// At publication, after the event, for a request with a port (D267):
+    /// its one packet.
     fn post_port(&mut self, port: &PortAssociation, status: NtStatus, information: u64) -> Result<(), NtStatus>;
 }
 
@@ -705,13 +712,19 @@ impl Requests {
                 n.set_event(e);
                 report.event = true;
             }
-            if let Some(e) = file_signal(&r.file) {
+            // FILE_SKIP_SET_EVENT_ON_HANDLE stops the file object's event
+            // only (D267 item 5).
+            if let Some(e) = file_signal(&r.file).filter(|_| !skips_file_event(&r.file)) {
                 n.set_event(e);
             }
             if let Some(apc) = r.apc {
                 let apc = UserApc { routine: apc.routine, context: apc.context, argument1: r.io_status, argument2: 0 };
                 report.apc = Some(n.queue_apc(r.initiator.tid, apc));
-            } else if let Some(port) = &r.port {
+            } else if let Some(port) = &r.port
+                && !(port.skip_on_success && !r.pended && report.status.is_success())
+            {
+                // The packet carries what the IO_STATUS_BLOCK got.
+                let information = if matches!(report.copy, CopyOutcome::Faulted { .. }) { 0 } else { information };
                 report.port = Some(n.post_port(port, report.status, information));
             }
         }
@@ -747,6 +760,17 @@ fn file_signal(file: &Object) -> Option<&SyncObject> {
     match file {
         Object::File(f) => f.signal.as_ref(),
         _ => None,
+    }
+}
+
+/// Does the file object have `FILE_SKIP_SET_EVENT_ON_HANDLE` (D267)?
+fn skips_file_event(file: &Object) -> bool {
+    use nt_types::file::completion_modes::SKIP_SET_EVENT_ON_HANDLE;
+    match file {
+        Object::File(f) => {
+            f.completion_modes.load(std::sync::atomic::Ordering::Relaxed) & SKIP_SET_EVENT_ON_HANDLE != 0
+        }
+        _ => false,
     }
 }
 

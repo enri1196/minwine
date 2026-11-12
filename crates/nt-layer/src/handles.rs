@@ -106,6 +106,11 @@ pub struct FileObject {
     /// submission and sets it when the request's event would be set. `None`
     /// for a synchronous file object, which is always signalled (D255).
     pub signal: Option<crate::sync::SyncObject>,
+    /// The completion port and key it posts to (D267 item 3), once set.
+    pub completion: Mutex<Option<crate::ports::Association>>,
+    /// The notification modes (`FILE_SKIP_*`, D267 item 4): or-ed in, never
+    /// cleared.
+    pub completion_modes: std::sync::atomic::AtomicU32,
 }
 
 /// The host descriptor, for an asynchronous executor (D257), which keeps
@@ -131,6 +136,8 @@ impl FileObject {
             delete_on_close: AtomicBool::new(false),
             scan: Mutex::new(None),
             signal: None,
+            completion: Mutex::new(None),
+            completion_modes: std::sync::atomic::AtomicU32::new(0),
         }
     }
 
@@ -183,6 +190,8 @@ pub enum Object {
     Sync(Arc<crate::waits::SyncHandle>),
     /// A file or pagefile section (D170).
     Section(Arc<crate::sections::SectionObject>),
+    /// A completion port (D267).
+    IoCompletion(Arc<crate::ports::PortObject>),
 }
 
 /// `PROCESS_ALL_ACCESS` and `THREAD_ALL_ACCESS` (10.0.19045).
@@ -263,6 +272,11 @@ impl HandleTable {
     /// when deciding whether a close releases the object's byte-range locks.
     pub fn contains_file(&self, file: &Arc<FileObject>) -> bool {
         self.slots.iter().flatten().any(|e| matches!(&e.object, Object::File(f) if Arc::ptr_eq(f, file)))
+    }
+
+    /// Is a handle to completion port `p` still open?
+    pub fn contains_port(&self, p: &Arc<crate::ports::PortObject>) -> bool {
+        self.slots.iter().flatten().any(|e| matches!(&e.object, Object::IoCompletion(q) if Arc::ptr_eq(p, q)))
     }
 
     /// Check both directions against live opens, across DOS and symlink aliases.

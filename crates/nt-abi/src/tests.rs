@@ -378,6 +378,70 @@ fn cancel_io_file_decodes() {
 }
 
 #[test]
+fn completion_port_calls_decode() {
+    // D267: the create, set, remove and query calls.
+    let m = mem();
+    let c = RawCall::new(Sysno::NtCreateIoCompletion, &[OUT, 0x1F_0003, 0, 2]);
+    assert_eq!(
+        d(c, &m),
+        Ok(NtRequest::CreateIoCompletion {
+            handle_out: GuestPtr::new(OUT),
+            access: 0x1F_0003,
+            object: None,
+            concurrency: 2
+        })
+    );
+    assert_eq!(d(RawCall::new(Sysno::NtCreateIoCompletion, &[0, 0, 0, 0]), &m), Err(NtStatus::ACCESS_VIOLATION));
+    let full = u64::MAX - 7;
+    let c = RawCall::new(Sysno::NtSetIoCompletionEx, &[8, 0, full, full - 1, 0xC000_0011, full - 2]);
+    assert_eq!(
+        d(c, &m),
+        Ok(NtRequest::SetIoCompletion {
+            port: Handle(8),
+            reserve: Handle::NULL,
+            key: full,
+            context: full - 1,
+            status: NtStatus::END_OF_FILE,
+            information: full - 2,
+        })
+    );
+    let c = RawCall::new(Sysno::NtRemoveIoCompletion, &[8, OUT, OUT + 8, IOSB, 0]);
+    assert_eq!(
+        d(c, &m),
+        Ok(NtRequest::RemoveIoCompletion {
+            port: Handle(8),
+            outputs: RemoveOutputs::One {
+                key: GuestPtr::new(OUT),
+                context: GuestPtr::new(OUT + 8),
+                io_status: GuestPtr::new(IOSB)
+            },
+            max: 1,
+            timeout: None,
+            alertable: false,
+        })
+    );
+    assert_eq!(
+        d(RawCall::new(Sysno::NtRemoveIoCompletion, &[8, 0, OUT, IOSB, 0]), &m),
+        Err(NtStatus::ACCESS_VIOLATION)
+    );
+    let ex = |count: u64| RawCall::new(Sysno::NtRemoveIoCompletionEx, &[8, OUT, count, OUT + 0x80, OFF, 0x101]);
+    assert_eq!(
+        d(ex(5000), &m),
+        Ok(NtRequest::RemoveIoCompletion {
+            port: Handle(8),
+            outputs: RemoveOutputs::Many { entries: GuestPtr::new(OUT), removed: GuestPtr::new(OUT + 0x80) },
+            max: nt_types::sync::io_completion::MAX_REMOVE,
+            timeout: Some(-1),
+            alertable: true,
+        }),
+        "Count bounded, the BOOLEAN's low byte"
+    );
+    assert_eq!(d(ex(0), &m), Err(NtStatus::INVALID_PARAMETER));
+    let c = RawCall::new(Sysno::NtQueryIoCompletion, &[8, 0, BUF, 4, OUT + 2]);
+    assert_eq!(d(c, &m), Err(NtStatus::DATATYPE_MISALIGNMENT));
+}
+
+#[test]
 fn call_shape_errors() {
     let m = mem();
     let l = Limits::default();

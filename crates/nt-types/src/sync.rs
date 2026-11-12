@@ -114,6 +114,37 @@ pub mod timer {
     pub const SYNCHRONIZATION: u32 = 1;
 }
 
+/// Completion ports (M9 Task 12, D267).
+pub mod io_completion {
+    use super::*;
+    pub const QUERY_STATE: u32 = 0x0001;
+    pub const MODIFY_STATE: u32 = 0x0002;
+    pub const ALL_ACCESS: u32 = STANDARD_RIGHTS_REQUIRED | SYNCHRONIZE | 0x3;
+    pub const MAPPING: Mapping = Mapping {
+        read: STANDARD_RIGHTS | QUERY_STATE,
+        write: STANDARD_RIGHTS | MODIFY_STATE,
+        execute: STANDARD_RIGHTS | SYNCHRONIZE,
+        all: ALL_ACCESS,
+    };
+    /// `IO_COMPLETION_INFORMATION_CLASS`: `IoCompletionBasicInformation`
+    /// {Depth: LONG}, 4 bytes.
+    pub const BASIC_INFORMATION: u32 = 0;
+    pub const BASIC_INFORMATION_SIZE: usize = 4;
+    /// `FILE_IO_COMPLETION_INFORMATION` {KeyContext, ApcContext,
+    /// IoStatusBlock}: the layout of `OVERLAPPED_ENTRY` too.
+    pub mod entry {
+        pub const SIZE: usize = 32;
+        pub const KEY: usize = 0;
+        pub const CONTEXT: usize = 8;
+        pub const STATUS: usize = 16;
+        pub const INFORMATION: usize = 24;
+    }
+    /// The most packets one `NtRemoveIoCompletionEx` takes (D267 item 7).
+    pub const MAX_REMOVE: usize = 1024;
+    /// `FILE_COMPLETION_INFORMATION` {Port, Key}.
+    pub const FILE_COMPLETION_INFORMATION_SIZE: usize = 16;
+}
+
 pub mod thread {
     use super::*;
     pub const TERMINATE: u32 = 0x0001;
@@ -252,5 +283,16 @@ mod tests {
         assert_eq!(timer::MAPPING.map(0x4000_0000), READ_CONTROL | timer::MODIFY_STATE, "GENERIC_WRITE");
         assert_eq!(timer::MAPPING.map(0x2000_0000), READ_CONTROL | SYNCHRONIZE, "GENERIC_EXECUTE");
         assert_eq!(timer::MAPPING.map(0x1000_0000), timer::ALL_ACCESS, "GENERIC_ALL");
+    }
+
+    #[test]
+    fn completion_port_rights_are_the_documented_values() {
+        // winnt.h: IO_COMPLETION_QUERY_STATE 0x1, IO_COMPLETION_MODIFY_STATE
+        // 0x2, IO_COMPLETION_ALL_ACCESS 0x1F0003 (D267).
+        use io_completion as c;
+        assert_eq!((c::QUERY_STATE, c::MODIFY_STATE, c::ALL_ACCESS), (0x1, 0x2, 0x1F_0003));
+        assert_eq!(c::MAPPING.map(0x4000_0000), READ_CONTROL | c::MODIFY_STATE, "GENERIC_WRITE");
+        assert_eq!(c::MAPPING.map(0x1000_0000), c::ALL_ACCESS, "GENERIC_ALL");
+        assert_eq!(c::entry::SIZE, 32);
     }
 }

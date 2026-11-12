@@ -35,13 +35,21 @@
 //!   queues the wait in one step under the lock, so a wake it causes cannot
 //!   be lost (D243).
 //! - **Timeouts** are relative (monotonic clock) or absolute system time.
+//! - **Completion ports** (D267) are engine objects too: a FIFO of packets,
+//!   a LIFO stack of removers, a concurrency value and the number of
+//!   *active* threads, those associated with the port that are not
+//!   waiting. A thread's association, its waits elsewhere (which stop it
+//!   counting and may release a remover), its exit and the port's close
+//!   all change under the one engine lock, so no packet can be lost
+//!   between a post and a remover. A plain wait on a port observes it
+//!   (signalled while a packet is queued) and never takes a packet.
 //!
 //! [`SyncBackend`] is the object model as a trait. The engine is its one
 //! implementation. The operations and error values follow ntsync's
 //! interface (`<linux/ntsync.h>`); no kernel device is opened, at run time
 //! or in tests (D69, D239).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -75,6 +83,9 @@ pub enum SyncError {
     Cancelled,
     /// An alertable wait was alerted before an object satisfied it.
     Alerted,
+    /// The completion port was closed (D267): a removal it ended, or a
+    /// post to it.
+    Abandoned,
 }
 
 /// A wait that succeeded: which object (for a wait-all, 0), and whether a
@@ -179,6 +190,60 @@ enum Kind {
         consumed: u64,
         closed: bool,
     },
+    /// A completion port (D267): its state is [`Obj::port`]. Signalled
+    /// while a packet is queued; a wait takes nothing from it.
+    Port,
+}
+
+/// A completion packet (D267): the key, the `ApcContext` (an
+/// `OVERLAPPED`), the status and the information, all full width.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Packet {
+    pub key: u64,
+    pub context: u64,
+    pub status: u32,
+    pub information: u64,
+}
+
+/// A completion port's queue (D267).
+#[derive(Debug, Default)]
+struct Port {
+    /// FIFO.
+    packets: VecDeque<Packet>,
+    /// The most associated threads that may be active at once.
+    concurrency: u32,
+    /// Associated threads that are not waiting.
+    active: u32,
+    /// Waiting removers, the most recent last (released LIFO).
+    waiters: Vec<u64>,
+    /// Its last handle closed: no packet is queued or removed any more.
+    closed: bool,
+}
+
+/// Most packets [`Engine::post`] queues on a port when it is bounded (user
+/// packets, D267 item 6).
+pub const MAX_USER_PACKETS: usize = 1 << 20;
+
+/// What [`Engine::remove`] takes at most per call (D267 item 7).
+pub const MAX_REMOVE: usize = nt_types::sync::io_completion::MAX_REMOVE;
+
+/// A removal from a completion port (D267 item 7).
+#[derive(Clone, Copy, Debug)]
+pub struct RemoveSpec<'a> {
+    pub port: &'a SyncObject,
+    pub owner: u32,
+    /// At most this many packets (1 for `NtRemoveIoCompletion`).
+    pub max: usize,
+    pub timeout: Timeout,
+    pub alertable: bool,
+}
+
+/// A thread that stopped counting as active on its port while it blocks
+/// outside the engine ([`Engine::begin_blocking`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Blocked {
+    owner: u32,
+    port: Option<u64>,
 }
 
 fn release(k: &mut Kind, n: u32) -> Result<u32, SyncError> {
@@ -227,6 +292,8 @@ struct Obj {
     /// Waiter ids, in the order they queued.
     any: Vec<u64>,
     all: Vec<u64>,
+    /// A completion port's queue (`Kind::Port`).
+    port: Option<Box<Port>>,
 }
 
 #[derive(Debug)]
@@ -238,6 +305,12 @@ struct Waiter {
     /// The waiter sleeps on `outcome.cv` (it only polls the word while
     /// this is false, and then needs no wake).
     sleeping: bool,
+    /// A removal from this port, of at most this many packets; it waits in
+    /// the port's stack, not in an object's queue.
+    remove: Option<(u64, usize)>,
+    /// The port its owner stopped counting on when it began to wait: it
+    /// counts again when the wait ends, unless a post already counted it.
+    counted: Option<u64>,
 }
 
 /// How a wait ended, published by the thread that satisfied it, so that
@@ -248,17 +321,21 @@ struct Outcome {
     /// under the engine lock.
     word: AtomicU64,
     cv: Condvar,
+    /// The packets a post gave a removal, written before the word.
+    packets: Mutex<Vec<Packet>>,
 }
 
 impl Outcome {
     const DONE: u64 = 1 << 63;
     const ALERTED: u64 = 1 << 62;
     const CANCELLED: u64 = 1 << 61;
+    const ABANDONED: u64 = 1 << 60;
 
     fn publish(&self, r: Result<Woken, SyncError>) {
         let w = match r {
             Ok(r) => Self::DONE | (r.abandoned as u64) << 32 | r.index as u64,
             Err(SyncError::Alerted) => Self::DONE | Self::ALERTED,
+            Err(SyncError::Abandoned) => Self::DONE | Self::ABANDONED,
             Err(_) => Self::DONE | Self::CANCELLED,
         };
         self.word.store(w, Ordering::Release);
@@ -271,6 +348,8 @@ impl Outcome {
         }
         Some(if w & Self::ALERTED != 0 {
             Err(SyncError::Alerted)
+        } else if w & Self::ABANDONED != 0 {
+            Err(SyncError::Abandoned)
         } else if w & Self::CANCELLED != 0 {
             Err(SyncError::Cancelled)
         } else {
@@ -317,6 +396,8 @@ struct State {
     user_apcs: HashSet<u32>,
     /// The last [`ReadySource`] generation handed out; never reused.
     generation: u64,
+    /// Each thread's completion port (D267): at most one.
+    assoc: HashMap<u32, u64>,
 }
 
 #[derive(Debug, Default)]
@@ -369,11 +450,13 @@ impl State {
     }
 
     fn signaled(&self, id: u64, owner: u32) -> bool {
-        match self.objs.get(&id).map(|o| o.kind) {
+        let Some(obj) = self.objs.get(&id) else { return false };
+        match Some(obj.kind) {
             Some(Kind::Semaphore { count, .. }) => count > 0,
             Some(Kind::Mutex { owner: o, count, .. }) => (o == 0 || o == owner) && count < u32::MAX,
             Some(Kind::Event { signaled, .. }) => signaled,
             Some(Kind::Ready { seq, consumed, closed }) => seq != consumed || closed,
+            Some(Kind::Port) => obj.port.as_ref().is_some_and(|p| !p.packets.is_empty()),
             None => false,
         }
     }
@@ -397,8 +480,9 @@ impl State {
                 }
                 false
             }
-            // Observed, never consumed: its consumer drains it.
-            Kind::Ready { .. } => false,
+            // Observed, never consumed: its consumer drains it. A port's
+            // packets go only to removals (D267 item 2).
+            Kind::Ready { .. } | Kind::Port => false,
         }
     }
 
@@ -427,7 +511,76 @@ impl State {
                 o.all.retain(|&x| x != wid);
             }
         }
+        if let Some((p, _)) = w.remove
+            && let Some(port) = self.port_mut(p)
+        {
+            port.waiters.retain(|&x| x != wid);
+        }
+        // The wait is over: its owner runs, and counts on its port again.
+        if let Some(p) = w.counted {
+            self.reactivate(w.owner, p);
+        }
         Some(w)
+    }
+
+    fn port_mut(&mut self, id: u64) -> Option<&mut Port> {
+        self.objs.get_mut(&id).and_then(|o| o.port.as_deref_mut())
+    }
+
+    /// `owner` begins to wait: it stops counting as active on its port,
+    /// which may release a remover there. The port, if it has one.
+    fn deactivate(&mut self, owner: u32) -> Option<u64> {
+        let p = *self.assoc.get(&owner)?;
+        if let Some(port) = self.port_mut(p) {
+            port.active = port.active.saturating_sub(1);
+        }
+        self.release_removers(p);
+        Some(p)
+    }
+
+    /// `owner` runs again: it counts on port `p` if it is still associated
+    /// with it (it may exceed the concurrency value for a while, D267).
+    fn reactivate(&mut self, owner: u32, p: u64) {
+        if self.assoc.get(&owner) == Some(&p)
+            && let Some(port) = self.port_mut(p)
+        {
+            port.active += 1;
+        }
+    }
+
+    /// Give queued packets to waiting removers, the most recent first,
+    /// while the port's active threads are below its concurrency value.
+    fn release_removers(&mut self, p: u64) {
+        loop {
+            let Some(port) = self.port_mut(p) else { return };
+            if port.closed || port.packets.is_empty() || port.active >= port.concurrency {
+                return;
+            }
+            let Some(wid) = port.waiters.pop() else { return };
+            let max = self.waiters.get(&wid).and_then(|w| w.remove).map_or(1, |(_, m)| m);
+            let Some(port) = self.port_mut(p) else { return };
+            let n = max.clamp(1, MAX_REMOVE).min(port.packets.len());
+            let packets: Vec<Packet> = port.packets.drain(..n).collect();
+            // The released thread counts as active from now on; its own end
+            // of the wait must not count it again.
+            port.active += 1;
+            if let Some(w) = self.waiters.get_mut(&wid) {
+                w.counted = None;
+                *w.outcome.packets.lock().unwrap_or_else(|e| e.into_inner()) = packets;
+            }
+            self.finish(wid, Ok(Woken { index: 0, abandoned: false }));
+        }
+    }
+
+    /// Take up to `max` packets of port `p` for a running thread, if the
+    /// port allows another active thread.
+    fn take_packets(&mut self, p: u64, max: usize) -> Option<Vec<Packet>> {
+        let port = self.port_mut(p)?;
+        if port.packets.is_empty() || port.active >= port.concurrency {
+            return None;
+        }
+        let n = max.clamp(1, MAX_REMOVE).min(port.packets.len());
+        Some(port.packets.drain(..n).collect())
     }
 
     /// The waiter `wid` is done: it leaves every queue, and gets its
@@ -510,7 +663,8 @@ impl Engine {
         let mut st = lock(&self.shared);
         let id = st.next_obj;
         st.next_obj += 1;
-        st.objs.insert(id, Obj { kind, any: Vec::new(), all: Vec::new() });
+        let port = matches!(kind, Kind::Port).then(Box::default);
+        st.objs.insert(id, Obj { kind, any: Vec::new(), all: Vec::new(), port });
         drop(st);
         SyncObject(Arc::new(ObjRef { id, shared: self.shared.clone() }))
     }
@@ -534,9 +688,15 @@ impl Engine {
         f(st.kind_mut(id)?)
     }
 
-    /// Kill every mutex `owner` holds: `owner` (a thread) has exited.
+    /// Kill every mutex `owner` holds: `owner` (a thread) has exited. It
+    /// also leaves its completion port (D267 item 8), which may release a
+    /// remover there.
     pub fn abandon(&self, owner: u32) {
         let mut st = lock(&self.shared);
+        if st.assoc.contains_key(&owner) {
+            st.deactivate(owner);
+            st.assoc.remove(&owner);
+        }
         let mut killed: Vec<u64> = st
             .objs
             .iter()
@@ -686,7 +846,25 @@ impl Engine {
                 if all { o.all.push(wid) } else { o.any.push(wid) }
             }
         }
-        st.waiters.insert(wid, Waiter { objs: ids, owner, outcome: outcome.clone(), alertable, sleeping: false });
+        // A thread associated with a completion port stops counting as
+        // active while it waits (D267 item 7).
+        let counted = st.deactivate(owner);
+        let waiter =
+            Waiter { objs: ids, owner, outcome: outcome.clone(), alertable, sleeping: false, remove: None, counted };
+        st.waiters.insert(wid, waiter);
+        self.block(st, wid, &outcome, owner, deadline)
+    }
+
+    /// Sleep until waiter `wid` (queued under `st`) has its outcome, its
+    /// owner is cancelled or its deadline passes.
+    fn block<'a>(
+        &'a self,
+        mut st: MutexGuard<'a, State>,
+        wid: u64,
+        outcome: &Arc<Outcome>,
+        owner: u32,
+        deadline: Deadline,
+    ) -> Result<Woken, SyncError> {
         if multiprocessor() {
             // Queued and visible to every signaller; poll before sleeping.
             // A satisfied waiter has been dequeued by its signaller.
@@ -715,6 +893,152 @@ impl Engine {
             if let Some(w) = st.waiters.get_mut(&wid) {
                 w.sleeping = false;
             }
+        }
+    }
+
+    /// A new completion port (D267) with this concurrency value (at least
+    /// 1: the caller maps 0 to the number of processors).
+    pub fn create_port(&self, concurrency: u32) -> SyncObject {
+        let o = self.create(Kind::Port);
+        let id = o.0.id;
+        if let Some(p) = lock(&self.shared).port_mut(id) {
+            p.concurrency = concurrency.max(1);
+        }
+        o
+    }
+
+    /// Queue a packet on `port` (D267 items 5 and 6): a waiting remover gets
+    /// it if the port allows another active thread, otherwise it waits in
+    /// FIFO order. `bounded` refuses it (`Overflow`) once
+    /// [`MAX_USER_PACKETS`] are queued. A closed port refuses it
+    /// (`Abandoned`).
+    pub fn post(&self, port: &SyncObject, packet: Packet, bounded: bool) -> Result<(), SyncError> {
+        let id = self.id(port)?;
+        let mut st = lock(&self.shared);
+        let p = st.port_mut(id).ok_or(SyncError::Invalid)?;
+        if p.closed {
+            return Err(SyncError::Abandoned);
+        }
+        if bounded && p.packets.len() >= MAX_USER_PACKETS {
+            return Err(SyncError::Overflow);
+        }
+        p.packets.push_back(packet);
+        st.release_removers(id);
+        // What is left wakes the waits that observe the port.
+        st.wake(id);
+        Ok(())
+    }
+
+    /// Remove packets as `r` says (D267 item 7): associate the caller with
+    /// the port, take up to `r.max` packets FIFO if the port allows another
+    /// active thread, else wait in its LIFO stack. `Timeout`, `Alerted`
+    /// (alertable, user APCs queued or an alert), `Abandoned` (the port
+    /// closed) or `Cancelled` (process exit) take none.
+    pub fn remove(&self, r: RemoveSpec<'_>) -> Result<Vec<Packet>, SyncError> {
+        let RemoveSpec { port, owner, max, timeout, alertable } = r;
+        let id = self.id(port)?;
+        let deadline = Deadline::new(timeout);
+        let mut st = lock(&self.shared);
+        if st.cancelled(owner) {
+            return Err(SyncError::Cancelled);
+        }
+        match st.port_mut(id) {
+            None => return Err(SyncError::Invalid),
+            Some(p) if p.closed => return Err(SyncError::Abandoned),
+            Some(_) => {}
+        }
+        // The caller stops counting where it counted: on another port it
+        // leaves it (which may release a remover there); on this one it
+        // only stops counting, and takes a packet itself below.
+        match st.assoc.get(&owner).copied() {
+            Some(q) if q != id => {
+                st.deactivate(owner);
+            }
+            Some(_) => {
+                if let Some(p) = st.port_mut(id) {
+                    p.active = p.active.saturating_sub(1);
+                }
+            }
+            None => {}
+        }
+        st.assoc.insert(owner, id);
+        // Queued user APCs come first, as for waits (D247, D267 item 7).
+        if alertable && st.user_apcs.contains(&owner) {
+            st.alerts.remove(&owner);
+            st.reactivate(owner, id);
+            return Err(SyncError::Alerted);
+        }
+        if let Some(packets) = st.take_packets(id, max) {
+            st.reactivate(owner, id);
+            return Ok(packets);
+        }
+        if alertable && st.alerts.remove(&owner) {
+            st.reactivate(owner, id);
+            return Err(SyncError::Alerted);
+        }
+        if deadline.remaining().is_none() {
+            st.reactivate(owner, id);
+            return Err(SyncError::Timeout);
+        }
+        let wid = st.next_waiter;
+        st.next_waiter += 1;
+        let outcome = Arc::new(Outcome::default());
+        let waiter = Waiter {
+            objs: Vec::new(),
+            owner,
+            outcome: outcome.clone(),
+            alertable,
+            sleeping: false,
+            remove: Some((id, max)),
+            counted: Some(id),
+        };
+        st.waiters.insert(wid, waiter);
+        if let Some(p) = st.port_mut(id) {
+            p.waiters.push(wid);
+        }
+        self.block(st, wid, &outcome, owner, deadline)?;
+        Ok(std::mem::take(&mut *outcome.packets.lock().unwrap_or_else(|e| e.into_inner())))
+    }
+
+    /// The port's last handle closed (D267 item 8): its removers end with
+    /// `Abandoned`, its packets are discarded, no thread is associated
+    /// with it any more, and later posts are refused.
+    pub fn close_port(&self, port: &SyncObject) {
+        let Ok(id) = self.id(port) else { return };
+        let mut st = lock(&self.shared);
+        let Some(p) = st.port_mut(id) else { return };
+        p.closed = true;
+        p.packets.clear();
+        let removers = std::mem::take(&mut p.waiters);
+        st.assoc.retain(|_, q| *q != id);
+        for wid in removers {
+            st.finish(wid, Err(SyncError::Abandoned));
+        }
+    }
+
+    /// Packets queued on `port` (`NtQueryIoCompletion`'s `Depth`).
+    pub fn port_depth(&self, port: &SyncObject) -> Result<usize, SyncError> {
+        let id = self.id(port)?;
+        lock(&self.shared).port_mut(id).map(|p| p.packets.len()).ok_or(SyncError::Invalid)
+    }
+
+    /// `(active threads, waiting removers)` of `port` (for tests).
+    pub fn port_counts(&self, port: &SyncObject) -> Result<(u32, usize), SyncError> {
+        let id = self.id(port)?;
+        lock(&self.shared).port_mut(id).map(|p| (p.active, p.waiters.len())).ok_or(SyncError::Invalid)
+    }
+
+    /// `owner` is about to block outside the engine (a non-alertable delay):
+    /// it stops counting as active on its port (D267 item 7), which may
+    /// release a remover. [`end_blocking`](Self::end_blocking) counts it again.
+    pub fn begin_blocking(&self, owner: u32) -> Blocked {
+        Blocked { owner, port: lock(&self.shared).deactivate(owner) }
+    }
+
+    /// The thread of `b` runs again.
+    pub fn end_blocking(&self, b: Blocked) {
+        if let Some(p) = b.port {
+            lock(&self.shared).reactivate(b.owner, p);
         }
     }
 }

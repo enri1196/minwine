@@ -140,7 +140,7 @@ fn file_of(b: &mut NtLayer, h: Handle) -> Result<(Arc<FileObject>, Access), NtSt
     let e = entry(b, h)?;
     match &e.object {
         Object::File(f) => Ok((f.clone(), e.access)),
-        Object::Process | Object::Thread(_) | Object::Sync(_) | Object::Section(_) => {
+        Object::Process | Object::Thread(_) | Object::Sync(_) | Object::Section(_) | Object::IoCompletion(_) => {
             Err(NtStatus::OBJECT_TYPE_MISMATCH)
         }
         _ => Err(NtStatus::INVALID_DEVICE_REQUEST),
@@ -259,7 +259,10 @@ pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -
     if !allowed {
         return Err(NtStatus::ACCESS_DENIED);
     }
-    if matches!(object, Object::Process | Object::Thread(_) | Object::Sync(_) | Object::Section(_)) {
+    if matches!(
+        object,
+        Object::Process | Object::Thread(_) | Object::Sync(_) | Object::Section(_) | Object::IoCompletion(_)
+    ) {
         return Err(NtStatus::OBJECT_TYPE_MISMATCH);
     }
     let event = match notify.event {
@@ -296,6 +299,23 @@ pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -
     }
     let apc = (notify.apc_routine != 0)
         .then_some(pending::ApcDescriptor { routine: notify.apc_routine, context: notify.apc_context });
+    // The file object's completion port, for a call with no APC routine and
+    // a nonzero ApcContext (D267 item 5; kernelbase passes 0 for an event
+    // with its low bit set, D260).
+    let port = match &object {
+        Object::File(f) if apc.is_none() && notify.apc_context != 0 => {
+            f.completion.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|a| pending::PortAssociation {
+                port: a.port.clone(),
+                key: a.key,
+                context: notify.apc_context,
+                skip_on_success: mode == pending::Mode::Asynchronous
+                    && f.completion_modes.load(Ordering::Relaxed)
+                        & nt_types::file::completion_modes::SKIP_COMPLETION_PORT_ON_SUCCESS
+                        != 0,
+            })
+        }
+        _ => None,
+    };
     // The asynchronous executor takes what it can run without this lock's
     // file state (D257): an explicit offset, no append, no byte-range lock in
     // the process. The rest completes on the blocking executor before the
@@ -326,7 +346,7 @@ pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -
             buffer,
             event,
             apc,
-            port: None,
+            port,
             cancellable: true,
         })?;
         let job = b.submit_request(id);
@@ -358,7 +378,7 @@ pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -
         buffer,
         event,
         apc,
-        port: None,
+        port,
         cancellable: false,
     })?;
     let job = b.submit_request(id);
@@ -440,7 +460,7 @@ impl Target {
             }
             Object::StdStream(_) => Err(NtStatus::ACCESS_DENIED),
             Object::NullDevice => Ok(if length > 0 { ReadResult::EndOfFile } else { ReadResult::Data(Vec::new()) }),
-            Object::Process | Object::Thread(_) | Object::Sync(_) | Object::Section(_) => {
+            Object::Process | Object::Thread(_) | Object::Sync(_) | Object::Section(_) | Object::IoCompletion(_) => {
                 Err(NtStatus::OBJECT_TYPE_MISMATCH)
             }
             Object::File(f) => {
@@ -486,7 +506,7 @@ impl Target {
             Object::StdStream(StdStream::Stdout | StdStream::Stderr) => self.writer.as_ref().expect("output").clone(),
             Object::StdStream(StdStream::Stdin) => return Err(NtStatus::ACCESS_DENIED),
             Object::NullDevice => return Ok(data.len()),
-            Object::Process | Object::Thread(_) | Object::Sync(_) | Object::Section(_) => {
+            Object::Process | Object::Thread(_) | Object::Sync(_) | Object::Section(_) | Object::IoCompletion(_) => {
                 return Err(NtStatus::OBJECT_TYPE_MISMATCH);
             }
             Object::File(f) => {
@@ -533,7 +553,7 @@ impl Target {
                 .flush()
                 .map_err(|e| io_status(&e)),
             Object::StdStream(StdStream::Stdin) | Object::NullDevice => Ok(()),
-            Object::Process | Object::Thread(_) | Object::Sync(_) | Object::Section(_) => {
+            Object::Process | Object::Thread(_) | Object::Sync(_) | Object::Section(_) | Object::IoCompletion(_) => {
                 Err(NtStatus::OBJECT_TYPE_MISMATCH)
             }
         }
@@ -546,7 +566,7 @@ impl Target {
         let value = i64::from_le_bytes(data[..8].try_into().expect("8 bytes"));
         let f = match &self.object {
             Object::File(f) => f,
-            Object::Process | Object::Thread(_) | Object::Sync(_) | Object::Section(_) => {
+            Object::Process | Object::Thread(_) | Object::Sync(_) | Object::Section(_) | Object::IoCompletion(_) => {
                 return Err(NtStatus::OBJECT_TYPE_MISMATCH);
             }
             _ if class == ic::FILE_POSITION_INFORMATION => {
@@ -697,6 +717,7 @@ fn query_size(class: u32) -> Result<usize, NtStatus> {
         ic::FILE_ATTRIBUTE_TAG_INFORMATION => 8,
         ic::FILE_ID_INFORMATION => 24,
         ic::FILE_STREAM_INFORMATION => fst::SIZE,
+        ic::FILE_IO_COMPLETION_NOTIFICATION_INFORMATION => 4,
         c if known_file_class(c) => return Err(NtStatus::NOT_IMPLEMENTED),
         _ => return Err(NtStatus::INVALID_INFO_CLASS),
     })
@@ -724,7 +745,7 @@ pub(crate) fn query_information(
         Object::File(f) => f.clone(),
         Object::StdStream(s) => return std_query(b, *s, class, granted),
         Object::NullDevice => return device_query(class, granted),
-        Object::Process | Object::Thread(_) | Object::Sync(_) | Object::Section(_) => {
+        Object::Process | Object::Thread(_) | Object::Sync(_) | Object::Section(_) | Object::IoCompletion(_) => {
             return Err(NtStatus::OBJECT_TYPE_MISMATCH);
         }
     };
@@ -741,6 +762,9 @@ pub(crate) fn query_information(
         ic::FILE_ACCESS_INFORMATION => granted.to_le_bytes().to_vec(),
         ic::FILE_POSITION_INFORMATION => f.position().to_le_bytes().to_vec(),
         ic::FILE_MODE_INFORMATION => mode.to_le_bytes().to_vec(),
+        ic::FILE_IO_COMPLETION_NOTIFICATION_INFORMATION => {
+            f.completion_modes.load(Ordering::Relaxed).to_le_bytes().to_vec()
+        }
         ic::FILE_NETWORK_OPEN_INFORMATION => network_open(&m),
         ic::FILE_ATTRIBUTE_TAG_INFORMATION => {
             let mut v = attributes(&m).to_le_bytes().to_vec();
@@ -814,7 +838,7 @@ pub(crate) fn cancel_io(
     let f = match &entry(b, h)?.object {
         Object::File(f) => f.clone(),
         Object::StdStream(_) | Object::NullDevice => return Err(NtStatus::NOT_FOUND),
-        Object::Process | Object::Thread(_) | Object::Sync(_) | Object::Section(_) => {
+        Object::Process | Object::Thread(_) | Object::Sync(_) | Object::Section(_) | Object::IoCompletion(_) => {
             return Err(NtStatus::OBJECT_TYPE_MISMATCH);
         }
     };
@@ -847,7 +871,7 @@ pub(crate) fn cancel_io_thread(
     let f = match &entry(b, h)?.object {
         Object::File(f) => f.clone(),
         Object::StdStream(_) | Object::NullDevice => return Ok(NtReply::io(NtStatus::SUCCESS, 0, io_status)),
-        Object::Process | Object::Thread(_) | Object::Sync(_) | Object::Section(_) => {
+        Object::Process | Object::Thread(_) | Object::Sync(_) | Object::Section(_) | Object::IoCompletion(_) => {
             return Err(NtStatus::OBJECT_TYPE_MISMATCH);
         }
     };
@@ -941,6 +965,8 @@ pub(crate) fn set_information(
         ic::FILE_DISPOSITION_INFORMATION => 1,
         ic::FILE_DISPOSITION_INFORMATION_EX => 4,
         ic::FILE_POSITION_INFORMATION | ic::FILE_ALLOCATION_INFORMATION | ic::FILE_END_OF_FILE_INFORMATION => 8,
+        ic::FILE_COMPLETION_INFORMATION => nt_types::sync::io_completion::FILE_COMPLETION_INFORMATION_SIZE,
+        ic::FILE_IO_COMPLETION_NOTIFICATION_INFORMATION => 4,
         c if known_file_class(c) => return Err(NtStatus::NOT_IMPLEMENTED),
         _ => return Err(NtStatus::INVALID_INFO_CLASS),
     };
@@ -948,12 +974,13 @@ pub(crate) fn set_information(
         return Err(NtStatus::INFO_LENGTH_MISMATCH);
     }
     let i64_at = |o: usize| i64::from_le_bytes(data[o..o + 8].try_into().expect("8 bytes"));
+    let u64_at = |o: usize| i64_at(o) as u64;
     let u32_at = |o: usize| u32::from_le_bytes(data[o..o + 4].try_into().expect("4 bytes"));
     let e = entry(b, h)?;
     let granted = e.access.0;
     let f = match &e.object {
         Object::File(f) => f.clone(),
-        Object::Process | Object::Thread(_) | Object::Sync(_) | Object::Section(_) => {
+        Object::Process | Object::Thread(_) | Object::Sync(_) | Object::Section(_) | Object::IoCompletion(_) => {
             return Err(NtStatus::OBJECT_TYPE_MISMATCH);
         }
         // Positions of streams and devices are not kept; nothing else
@@ -967,6 +994,19 @@ pub(crate) fn set_information(
     match class {
         ic::FILE_POSITION_INFORMATION | ic::FILE_END_OF_FILE_INFORMATION | ic::FILE_ALLOCATION_INFORMATION => {
             unreachable!("deferred to IoOp outside the NT-layer mutex")
+        }
+        // D267 item 3: the port and the full-width key, once per file
+        // object; no access right on the file is needed.
+        ic::FILE_COMPLETION_INFORMATION => crate::ports::associate(b, &f, Handle(u64_at(0)), u64_at(8)),
+        // D267 item 4: or-ed in, never cleared.
+        ic::FILE_IO_COMPLETION_NOTIFICATION_INFORMATION => {
+            use nt_types::file::completion_modes::VALID;
+            let modes = u32_at(0);
+            if modes & !VALID != 0 {
+                return Err(NtStatus::INVALID_PARAMETER);
+            }
+            f.completion_modes.fetch_or(modes, Ordering::Relaxed);
+            Ok(())
         }
         ic::FILE_BASIC_INFORMATION => {
             need(acc::FILE_WRITE_ATTRIBUTES)?;
@@ -1126,7 +1166,7 @@ pub(crate) fn query_volume(
         Object::File(_) => device::DISK,
         Object::StdStream(s) => std_device(b, *s),
         Object::NullDevice => device::NULL,
-        Object::Process | Object::Thread(_) | Object::Sync(_) | Object::Section(_) => {
+        Object::Process | Object::Thread(_) | Object::Sync(_) | Object::Section(_) | Object::IoCompletion(_) => {
             return Err(NtStatus::OBJECT_TYPE_MISMATCH);
         }
     };

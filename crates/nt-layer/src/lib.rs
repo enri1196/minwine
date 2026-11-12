@@ -45,6 +45,7 @@ pub mod handles;
 mod info;
 mod objects;
 pub mod pending;
+pub mod ports;
 pub mod sections;
 pub mod sync;
 pub mod threads;
@@ -186,6 +187,8 @@ pub enum Blocking {
     },
     /// `NtCreateSection`'s host work (D170, phase 2).
     Section(sections::SectionOp),
+    /// `NtRemoveIoCompletion(Ex)` (D267).
+    Remove(ports::RemoveOp),
 }
 
 /// How a blocking call ended.
@@ -220,6 +223,7 @@ impl Blocking {
                 return Unblocked::Reply(NtReply::Status(NtStatus::SUCCESS));
             }
             Blocking::Wait(w) => w.run(),
+            Blocking::Remove(r) => r.run(),
             Blocking::Start(s) => s.run(),
             Blocking::Lock { wait, retry } => {
                 return wait.run().map_or(Unblocked::Cancelled, |_| Unblocked::Retry(retry));
@@ -692,6 +696,9 @@ impl NtLayer {
                 Some(waits::signal_and_wait(self, ctx, *signal, *wait, *alertable, *timeout).map(Blocking::Wait))
             }
             NtRequest::ThreadStart { teb } => Some(threads::start(self, ctx, *teb).map(Blocking::Start)),
+            NtRequest::RemoveIoCompletion { port, outputs, max, timeout, alertable } => {
+                Some(ports::remove(self, ctx, *port, *outputs, *max, *timeout, *alertable).map(Blocking::Remove))
+            }
             NtRequest::LockFile { file, offset, length, key, fail_immediately, exclusive, .. } => {
                 match files::lock(self, *file, *offset, *length, *key, *fail_immediately, *exclusive) {
                     // Another lock is in the way: wait for one to go.
@@ -817,7 +824,21 @@ impl NtLayer {
             NtRequest::LockFile { .. }
             | NtRequest::Wait { .. }
             | NtRequest::SignalAndWait { .. }
-            | NtRequest::ThreadStart { .. } => unreachable!("dispatched above"),
+            | NtRequest::ThreadStart { .. }
+            | NtRequest::RemoveIoCompletion { .. } => unreachable!("dispatched above"),
+            NtRequest::CreateIoCompletion { handle_out, access, object, concurrency } => {
+                ports::create(self, handle_out, access, object.as_ref(), concurrency)
+            }
+            NtRequest::OpenIoCompletion { handle_out, access, object } => {
+                ports::open(self, handle_out, access, &object)
+            }
+            NtRequest::SetIoCompletion { port, reserve, key, context, status, information } => {
+                let packet = sync::Packet { key, context, status: status.to_raw(), information };
+                ports::set(self, port, reserve, packet)
+            }
+            NtRequest::QueryIoCompletion { port, class, buffer, length, return_length } => {
+                ports::query(self, port, class, buffer.addr(), length, return_length)
+            }
             NtRequest::UnlockFile { file, io_status, offset, length, key } => {
                 files::unlock(self, file, offset, length, key).map(|()| NtReply::io(NtStatus::SUCCESS, 0, io_status))
             }
@@ -938,6 +959,12 @@ impl NtLayer {
     /// Remove a handle; the last handle of a file object takes its locks.
     fn drop_handle(&mut self, handle: Handle) -> Result<(), NtStatus> {
         let e = self.handles.remove(handle)?;
+        // The last handle of a completion port closes it (D267 item 8).
+        if let Object::IoCompletion(p) = &e.object
+            && !self.handles.contains_port(p)
+        {
+            ports::closed(self, p);
+        }
         if let Object::File(f) = &e.object
             && !self.handles.contains_file(f)
         {
@@ -1130,9 +1157,16 @@ impl pending::Notify for LayerNotify<'_> {
         threads::queue_apc_in(self.engine, self.threads, tid, apc)
     }
 
-    fn post_port(&mut self, _: &pending::PortAssociation, _: NtStatus, _: u64) -> Result<(), NtStatus> {
-        // No request has a port before Task 12.
-        Err(NtStatus::NOT_SUPPORTED)
+    fn post_port(
+        &mut self,
+        port: &pending::PortAssociation,
+        status: NtStatus,
+        information: u64,
+    ) -> Result<(), NtStatus> {
+        // An I/O packet is never refused for its number (D267 item 6); a
+        // closed port drops it.
+        let packet = sync::Packet { key: port.key, context: port.context, status: status.to_raw(), information };
+        self.engine.post(&port.port, packet, false).map_err(|_| NtStatus::INVALID_HANDLE)
     }
 }
 
