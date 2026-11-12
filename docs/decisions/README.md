@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-264 entries: 253 active, 11 superseded.
+265 entries: 254 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -289,5 +289,6 @@ is in `claude.md`, section "Decisions".
 | D262 | M9 Task 11: a diagnostic hold on reactor requests, host-environment and stderr case keys, and the native overlapped fixture | active | M9 | — | — | [D262-m9-task-11-a-diagnostic-hold-on-reactor-requests-host-environment-and-stderr-case-keys-and-the-native-overlapped-fixture.md](D262-m9-task-11-a-diagnostic-hold-on-reactor-requests-host-environment-and-stderr-case-keys-and-the-native-overlapped-fixture.md) |
 | D263 | M9 Task 11: a published IO_STATUS_BLOCK is written Information first, then Status | active | M9 | — | — | [D263-m9-task-11-a-published-io-status-block-is-written-information-first-then-status.md](D263-m9-task-11-a-published-io-status-block-is-written-information-first-then-status.md) |
 | D264 | M9 Task 11: a zero-length asynchronous read pends, a zero-length write completes at once (amends D260) | active | M9 | — | — | [D264-m9-task-11-a-zero-length-asynchronous-read-pends-a-zero-length-write-completes-at-once-amends-d260.md](D264-m9-task-11-a-zero-length-asynchronous-read-pends-a-zero-length-write-completes-at-once-amends-d260.md) |
+| D265 | M9 Task 10 reopens for the guarded-copy defect and closes again on a faulting-target host test and the guest run | active | M9 | — | — | [D265-m9-task-10-reopens-for-the-guarded-copy-defect-and-closes-again-on-a-host-test-and-the-guest-run.md](D265-m9-task-10-reopens-for-the-guarded-copy-defect-and-closes-again-on-a-host-test-and-the-guest-run.md) |
 
 <!-- index:end -->
