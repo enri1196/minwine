@@ -44,10 +44,25 @@ the following dispositions on 2026-11-12.
    a convention question for the user, not a Task 12 change. No private call
    was added, so Task 12 adds nothing to the row.
 
-**What is not claimed.** Any native behaviour of `SuspendThread` on the
-completion-port count until the native run of `m9_iocp_suspend` passes and its
-evidence is named by `windows-evidence`. Any minwine suspension of a running
-thread.
+**Native result (run 43286953807, built from `762df79`, Windows Server 2025
+Datacenter 10.0.26100; evidence `docs/m9-evidence/task12-r3-windows/`, named by
+`windows-evidence`).** Exit 0, no stderr, hashes verified. `observe
+suspended-holder-blocks-second-waiter 0`: the second waiter got packet 2 while
+the holder was suspended and still runnable, so a suspended thread does not
+keep its slot. `observe packet-2-went-to-third-waiter 0`: the second waiter
+took it, as the check above allowed. On Windows, suspension takes the holder
+out of the active count.
+
+**Consequence for minwine.** minwine cannot suspend a running thread, so this
+case cannot occur there and its engine is not changed by this decision. When
+thread suspension of a running thread is implemented (a plan §1 change, not
+Task 12), the engine must release the slot when a counted thread is suspended.
+That is a follow-up owned by the thread-suspension work; the observed behaviour
+is the target.
+
+**What is not claimed.** Any minwine suspension of a running thread. The
+synchronous-host-read case, which waits for Task 15. Anything about threads
+suspended in other states.
 
 Evidence: `tests/guest-progs/m9_iocp_suspend.c`,
 `tests/conformance/m9_iocp_suspend/case.txt`, the Task 12 execution record in

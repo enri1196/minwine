@@ -9,3 +9,4 @@ oracle = no
 timeout-seconds = 60
 profiles = native-windows
 release-profiles = native-windows
+windows-evidence = docs/m9-evidence/task12-r3-windows
