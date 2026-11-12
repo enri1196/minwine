@@ -1,0 +1,11 @@
+# M9 Task 12 (D270): what SuspendThread does to a completion port's active
+# thread count, observed natively (tests/guest-progs/m9_iocp_suspend.c). The
+# program checks only what the documentation settles and prints the open
+# question as observe lines. Native Windows only: minwine's rule for a
+# suspended thread is not a claim until the observation exists.
+exe = m9_iocp_suspend.exe
+since = M9
+oracle = no
+timeout-seconds = 60
+profiles = native-windows
+release-profiles = native-windows

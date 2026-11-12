@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-269 entries: 258 active, 11 superseded.
+270 entries: 259 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -294,5 +294,6 @@ is in `claude.md`, section "Decisions".
 | D267 | M9 Task 12: NT completion ports, file association, packets and the Win32 IOCP functions | active | M9 | D269 | — | [D267-m9-task-12-nt-completion-ports-file-association-packets-and-the-win32-iocp-functions.md](D267-m9-task-12-nt-completion-ports-file-association-packets-and-the-win32-iocp-functions.md) |
 | D268 | M9 Task 12: thread-pool I/O, one process port, start and cancel accounting | active | M9 | — | — | [D268-m9-task-12-thread-pool-i-o-one-process-port-start-and-cancel-accounting.md](D268-m9-task-12-thread-pool-i-o-one-process-port-start-and-cancel-accounting.md) |
 | D269 | M9 Task 12: native evidence: an associated file refuses an APC routine, and a synchronous file refuses a port (amends D267) | active | M9 | — | — | [D269-m9-task-12-native-evidence-an-associated-file-refuses-an-apc-routine-and-a-synchronous-file-refuses-a-port-amends-d267.md](D269-m9-task-12-native-evidence-an-associated-file-refuses-an-apc-routine-and-a-synchronous-file-refuses-a-port-amends-d267.md) |
+| D270 | M9 Task 12: the remaining limitations are closed as bounded or not needed; SuspendThread's effect on the active count is observed natively | active | M9 | — | — | [D270-m9-task-12-limitations-closed-as-bounded-or-not-needed-and-a-native-suspend-check.md](D270-m9-task-12-limitations-closed-as-bounded-or-not-needed-and-a-native-suspend-check.md) |
 
 <!-- index:end -->
