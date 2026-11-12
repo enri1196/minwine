@@ -1,0 +1,12 @@
+# M9 Task 12 (D268): thread-pool I/O callbacks alone (m9_tpio --callbacks
+# --minwine): eight reads' callbacks with their arguments and bytes, the end of
+# the file, the skip mode with CancelThreadpoolIo (which does not undo the
+# write), a failed request, a handle that already has a port, an environment's
+# pool (tests/guest-progs/m9_tpio.c). --minwine adds D268's own rules.
+exe = m9_tpio.exe
+args = --callbacks --minwine
+since = M9
+oracle = no
+timeout-seconds = 120
+profiles = no-display
+release-profiles = no-display

@@ -1,0 +1,13 @@
+# M9 Task 12 (D268): thread-pool I/O teardown alone (m9_tpio --teardown
+# --minwine): a callback that closes its own TP_IO, CloseThreadpoolCleanupGroupMembers
+# waiting for the callbacks of completed reads, WaitForThreadpoolIoCallbacks(FALSE)
+# waiting for a started operation until CancelThreadpoolIo, and
+# WaitForThreadpoolIoCallbacks(TRUE) dropping the callbacks queued behind a held
+# worker (D268's rules, checked by --minwine) (tests/guest-progs/m9_tpio.c).
+exe = m9_tpio.exe
+args = --teardown --minwine
+since = M9
+oracle = no
+timeout-seconds = 120
+profiles = no-display
+release-profiles = no-display

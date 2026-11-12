@@ -1,0 +1,16 @@
+# M9 Task 12 (D268): thread-pool I/O through kernel32, every family:
+# callbacks of eight overlapped reads on worker threads with the context, the
+# TP_IO, the OVERLAPPED, NO_ERROR and the count, the end of the file,
+# FILE_SKIP_COMPLETION_PORT_ON_SUCCESS with CancelThreadpoolIo, a failed
+# request, a handle that already has a port, a callback environment's pool,
+# and the teardown families (a callback that closes its own TP_IO, a cleanup
+# group's release, waits and cancelling waits) (tests/guest-progs/m9_tpio.c).
+# Self-checking against the documented contract; what the documentation leaves
+# open is printed as "observe" lines: no goldens. Run explicitly while M9 is in
+# progress.
+exe = m9_tpio.exe
+since = M9
+oracle = no
+timeout-seconds = 180
+profiles = no-display native-windows
+release-profiles = no-display native-windows

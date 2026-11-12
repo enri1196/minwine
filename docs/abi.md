@@ -1226,3 +1226,39 @@ SQEs and CQEs never reach the guest.
 - `MINWINE_IO_URING_HOLD_MS=<1..60000>` in minwine's host environment holds
   every reactor data request that long before its first operation, a
   diagnostic for conformance cases (D262). It changes no number or layout.
+
+## M9 completion ports and thread-pool I/O (D267, D268, D269)
+
+- Broker calls, appended after 93 (D267):
+  **94 `NtCreateIoCompletion(Handle, DesiredAccess, ObjectAttributes, Count)`**
+  argc 4; **95 `NtOpenIoCompletion(Handle, DesiredAccess, ObjectAttributes)`**
+  argc 3; **96 `NtSetIoCompletion(Port, KeyContext, ApcContext, IoStatus,
+  IoStatusInformation)`** argc 5; **97 `NtSetIoCompletionEx(Port, Reserve,
+  KeyContext, ApcContext, IoStatus, IoStatusInformation)`** argc 6;
+  **98 `NtRemoveIoCompletion(Port, *KeyContext, *ApcContext, IoStatusBlock,
+  Timeout)`** argc 5; **99 `NtRemoveIoCompletionEx(Port, Information, Count,
+  *Removed, Timeout, Alertable)`** argc 6; **100 `NtQueryIoCompletion(Port,
+  Class, Information, Length, ReturnLength)`** argc 5. The `Zw*` names are
+  aliases.
+- Rights: `IO_COMPLETION_QUERY_STATE` 1, `IO_COMPLETION_MODIFY_STATE` 2,
+  `IO_COMPLETION_ALL_ACCESS` 0x1F0003. A port is named in the namespace of
+  events and sections; a wait on it is satisfied while a packet is queued and
+  takes none. `NtQueryObject` names the type `IoCompletion`.
+- `FILE_IO_COMPLETION_INFORMATION` (and `OVERLAPPED_ENTRY`): key at 0,
+  `ApcContext` at 8, status at 16 (8 bytes, upper half zero), information at
+  24; 32 bytes. `NtRemoveIoCompletionEx` takes at most 1024 per call; `Count`
+  0 is `STATUS_INVALID_PARAMETER`; `Removed` is written 0 when nothing is
+  taken. A removal ended by the port's last close returns
+  `STATUS_ABANDONED_WAIT_0` (0x80).
+- `NtSetInformationFile` class 30 `FileCompletionInformation` {Port, Key},
+  16 bytes: once per asynchronous file object (a second, or a synchronous
+  file object, is `STATUS_INVALID_PARAMETER`, D269); class 41
+  `FileIoCompletionNotificationInformation` {Flags}: bits 1, 2 and 4, or-ed
+  in; also queried with `NtQueryInformationFile`.
+- A read or write posts one packet `{Key, ApcContext, Status, Information}`
+  when its file object has a port and its `ApcContext` is not 0; with an
+  `ApcRoutine` it is `STATUS_INVALID_PARAMETER` (D269).
+- ntdll's `TP_IO` object reserves a word at offset 168
+  (`guest_common::pool::TP_IO_WIN32_CALLBACK`) for kernelbase's
+  `CreateThreadpoolIo`, which stores the application's callback there (D268);
+  a private layout of minwine's own two DLLs.

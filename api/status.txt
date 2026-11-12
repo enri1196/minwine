@@ -2289,8 +2289,17 @@ ntdll.dll NtRemoveIoCompletionEx                       tested   tests=conformanc
 ntdll.dll ZwRemoveIoCompletionEx                       tested   tests=conformance:m9_iocp,conformance:m9_iocp_pending,nt_layer::tests::m9_ports,nt_layer::sync::tests::ports,nt_abi::tests   # (alias of NtRemoveIoCompletionEx)
 ntdll.dll NtQueryIoCompletion                          tested   tests=conformance:m9_iocp,conformance:m9_iocp_pending,nt_layer::tests::m9_ports,nt_layer::sync::tests::ports,nt_abi::tests   # IoCompletionBasicInformation only
 ntdll.dll ZwQueryIoCompletion                          tested   tests=conformance:m9_iocp,conformance:m9_iocp_pending,nt_layer::tests::m9_ports,nt_layer::sync::tests::ports,nt_abi::tests   # (alias of NtQueryIoCompletion)
-kernelbase.dll CreateIoCompletionPort                  tested   tests=conformance:m9_iocp,conformance:m9_iocp_pending   # INVALID_HANDLE_VALUE with a port is ERROR_INVALID_PARAMETER; a failed association closes the new port (D267 item 9)
+kernelbase.dll CreateIoCompletionPort                  tested   tests=conformance:m9_iocp,conformance:m9_iocp_pending   # INVALID_HANDLE_VALUE with a port, a second association and a synchronous handle are ERROR_INVALID_PARAMETER, as observed natively; a failed association closes the new port (D267 item 9, D269)
 kernelbase.dll GetQueuedCompletionStatus               tested   tests=conformance:m9_iocp,conformance:m9_iocp_pending
 kernelbase.dll GetQueuedCompletionStatusEx             tested   tests=conformance:m9_iocp,conformance:m9_iocp_pending
 kernelbase.dll PostQueuedCompletionStatus              tested   tests=conformance:m9_iocp,conformance:m9_iocp_pending
 kernelbase.dll SetFileCompletionNotificationModes      tested   tests=conformance:m9_iocp,conformance:m9_iocp_pending,nt_layer::tests::m9_ports   # FILE_SKIP_SET_USER_EVENT_ON_FAST_IO accepted without effect (no fast-I/O path)
+
+# M9 Task 12 (D268): thread-pool I/O over one process completion port and
+# one guest I/O thread; callbacks run on the object's pool's workers.
+ntdll.dll TpAllocIoCompletion                          tested   tests=conformance:m9_tpio,conformance:m9_tpio_callbacks,conformance:m9_tpio_teardown   # associates the file with the process's thread-pool port; the association outlives the object (D268)
+ntdll.dll TpStartAsyncIoOperation                      tested   tests=conformance:m9_tpio,conformance:m9_tpio_callbacks,conformance:m9_tpio_teardown
+ntdll.dll TpCancelAsyncIoOperation                     tested   tests=conformance:m9_tpio,conformance:m9_tpio_callbacks,conformance:m9_tpio_teardown   # accounting only: the kernel I/O is not cancelled (D268)
+ntdll.dll TpWaitForIoCompletion                        tested   tests=conformance:m9_tpio,conformance:m9_tpio_callbacks,conformance:m9_tpio_teardown   # FALSE waits for started operations too; TRUE drops queued callbacks and discards started ones (D268, the waits unverified natively)
+ntdll.dll TpReleaseIoCompletion                        tested   tests=conformance:m9_tpio,conformance:m9_tpio_callbacks,conformance:m9_tpio_teardown
+kernelbase.dll CreateThreadpoolIo                      tested   tests=conformance:m9_tpio,conformance:m9_tpio_callbacks,conformance:m9_tpio_teardown   # the application's callback in a word ntdll reserves in the TP_IO (D268)
