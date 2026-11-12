@@ -1139,7 +1139,8 @@ fn io_port() -> u64 {
     }
     match IO_PORT.compare_exchange(0, h, Ordering::AcqRel, Ordering::Acquire) {
         Ok(_) => {
-            if IO_THREAD.compare_exchange(0, 1, Ordering::AcqRel, Ordering::Relaxed).is_ok() && !spawn(io_thread, h, 0, 0)
+            if IO_THREAD.compare_exchange(0, 1, Ordering::AcqRel, Ordering::Relaxed).is_ok()
+                && !spawn(io_thread, h, 0, 0)
             {
                 IO_THREAD.store(0, Ordering::Release);
             }
@@ -1306,4 +1307,3 @@ pub extern "system" fn TpWaitForIoCompletion(o: u64, cancel: u32) {
 pub extern "system" fn TpReleaseIoCompletion(o: u64) {
     close(o)
 }
-
