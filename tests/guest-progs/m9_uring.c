@@ -29,9 +29,9 @@
 //   either the result or ERROR_IO_INCOMPLETE (documented).
 // - ex: ReadFileEx/WriteFileEx run their routine on this thread only at an
 //   alertable wait (documented), with the error, the count and the
-//   OVERLAPPED; never in a non-alertable wait; ERROR_SUCCESS after the call
-//   (documented); at the end of the file ERROR_HANDLE_EOF, from the call or
-//   the routine.
+//   OVERLAPPED; never in a non-alertable wait; a nonzero return from the
+//   call (documented, and the last error is not promised to stay or clear);
+//   at the end of the file ERROR_HANDLE_EOF, from the call or the routine.
 // - cancel: CancelIoEx with nothing pending fails with ERROR_NOT_FOUND
 //   (documented); a cancel of a request may lose the race: TRUE then
 //   ERROR_OPERATION_ABORTED or the full result, or FALSE with ERROR_NOT_FOUND.
@@ -53,12 +53,14 @@
 // (D261), cancelled ReadFileEx routines; the last close cancels (D255);
 // a freed buffer or OVERLAPPED faults only the publication (D255); a
 // request outlives the thread that issued it, whose ReadFileEx routine is
-// lost (D258); a reused pending OVERLAPPED; zero length completes at once
-// (D260); 512 requests with every other one cancelled.
+// lost (D258); a reused pending OVERLAPPED; a zero-length read pends like any
+// read, and a zero-length write completes at once (D264); 512 requests with
+// every other one cancelled.
 //
 // --disabled (minwine only, MINWINE_IO_URING=off, D257): an overlapped read
-// or write and ReadFileEx fail with ERROR_NOT_SUPPORTED before anything
-// happens; zero length and synchronous handles still work.
+// or write, a zero-length read and ReadFileEx fail with ERROR_NOT_SUPPORTED
+// before anything happens; a zero-length write and synchronous handles still
+// work (D264).
 
 #include "k32.h"
 
@@ -440,7 +442,9 @@ static void ex(void) {
     fill(b, 128, 0xEE);
     ov_at(&ov, 512, (HANDLE)0x1234); // hEvent is the application's
     SetLastError(1234);
-    if (!ReadFileEx(h, b, 64, &ov, routine) || GetLastError() != ERROR_SUCCESS)
+    // Only the return value is checked: a success does not promise that the
+    // last error is cleared (the native run kept the 1234 set above).
+    if (!ReadFileEx(h, b, 64, &ov, routine))
         bad++, fail("readex call", GetLastError());
     Sleep(50);
     if (routine_runs != 0)
@@ -923,9 +927,12 @@ static void held_zero(void) {
     OVERLAPPED ov;
     DWORD n = 77;
     ov_at(&ov, 0, ev);
-    // Zero length completes before the call returns (D260).
-    if (!ReadFile(held_h, held_b, 0, &n, &ov) || n != 0 || internal(&ov) != 0 || !signalled(ev))
-        bad++, fail("zero immediate", GetLastError());
+    // A zero-length read pends like any read (D264, native Windows), is held
+    // by the reactor, and completes with 0 bytes.
+    if (ReadFile(held_h, held_b, 0, &n, &ov) || GetLastError() != ERROR_IO_PENDING)
+        bad++, fail("zero pended", GetLastError());
+    if (!GetOverlappedResult(held_h, &ov, &n, TRUE) || n != 0 || internal(&ov) != 0 || !signalled(ev))
+        bad++, fail("zero result", n);
     CloseHandle(ev);
     report("held-zero", bad);
 }
@@ -1002,10 +1009,14 @@ static void disabled(void) {
         bad++, fail("disabled readex", GetLastError());
     if (SleepEx(0, TRUE) == WAIT_IO_COMPLETION || routine_runs)
         bad++, fail("disabled readex routine", routine_runs);
-    // Zero length never needs the ring (D260).
+    // A zero-length read needs the ring like any read (D264).
     ov_at(&ov, 0, ev);
-    if (!ReadFile(h, b, 0, &n, &ov))
-        bad++, fail("disabled zero", GetLastError());
+    if (issue_read(h, b, 0, &ov, &err) != -1 || err != ERROR_NOT_SUPPORTED)
+        bad++, fail("disabled zero read", err);
+    // A zero-length write never needs the ring: it completes at once (D264).
+    ov_at(&ov, 0, ev);
+    if (!WriteFile(h, b, 0, &n, &ov))
+        bad++, fail("disabled zero write", GetLastError());
     CloseHandle(h);
     // A synchronous handle is unaffected.
     h = CreateFileW(NAME, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, 0, OPEN_EXISTING, 0, 0);
