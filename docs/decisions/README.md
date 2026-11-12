@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-270 entries: 259 active, 11 superseded.
+273 entries: 262 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -247,7 +247,7 @@ is in `claude.md`, section "Decisions".
 | D220 | Main-thread architecture for SDL and guest threads | active | — | — | — | [D220-main-thread-architecture-for-sdl-and-guest-threads.md](D220-main-thread-architecture-for-sdl-and-guest-threads.md) |
 | D221 | FAudio is a native library behind an original XAudio2 PE facade | active | — | — | — | [D221-faudio-is-a-native-library-behind-an-original-xaudio2-pe-facade.md](D221-faudio-is-a-native-library-behind-an-original-xaudio2-pe-facade.md) |
 | D222 | Kernel candidate policy | active | — | — | — | [D222-kernel-candidate-policy.md](D222-kernel-candidate-policy.md) |
-| D223 | Namespace boundary: parent and descendant processes | active | — | — | — | [D223-namespace-boundary-parent-and-descendant-processes.md](D223-namespace-boundary-parent-and-descendant-processes.md) |
+| D223 | Namespace boundary: parent and descendant processes | active | — | D273 | — | [D223-namespace-boundary-parent-and-descendant-processes.md](D223-namespace-boundary-parent-and-descendant-processes.md) |
 | D224 | M9 ownership ledger, bounded scope and tier additions | active | — | — | — | [D224-m9-ownership-ledger-bounded-scope-and-tier-additions.md](D224-m9-ownership-ledger-bounded-scope-and-tier-additions.md) |
 | D225 | Pinned native dependencies and the SDL build path (M9 Task 02) | active | M9 | — | — | [D225-pinned-native-dependencies-and-the-sdl-build-path-m9-task-02.md](D225-pinned-native-dependencies-and-the-sdl-build-path-m9-task-02.md) |
 | D226 | Host capability probes and the doctor report (M9 Task 02) | active | M9 | — | — | [D226-host-capability-probes-and-the-doctor-report-m9-task-02.md](D226-host-capability-probes-and-the-doctor-report-m9-task-02.md) |
@@ -295,5 +295,8 @@ is in `claude.md`, section "Decisions".
 | D268 | M9 Task 12: thread-pool I/O, one process port, start and cancel accounting | active | M9 | — | — | [D268-m9-task-12-thread-pool-i-o-one-process-port-start-and-cancel-accounting.md](D268-m9-task-12-thread-pool-i-o-one-process-port-start-and-cancel-accounting.md) |
 | D269 | M9 Task 12: native evidence: an associated file refuses an APC routine, and a synchronous file refuses a port (amends D267) | active | M9 | — | — | [D269-m9-task-12-native-evidence-an-associated-file-refuses-an-apc-routine-and-a-synchronous-file-refuses-a-port-amends-d267.md](D269-m9-task-12-native-evidence-an-associated-file-refuses-an-apc-routine-and-a-synchronous-file-refuses-a-port-amends-d267.md) |
 | D270 | M9 Task 12: the remaining limitations are closed as bounded or not needed; SuspendThread's effect on the active count is observed natively | active | M9 | — | — | [D270-m9-task-12-limitations-closed-as-bounded-or-not-needed-and-a-native-suspend-check.md](D270-m9-task-12-limitations-closed-as-bounded-or-not-needed-and-a-native-suspend-check.md) |
+| D271 | M9 Task 13: the application-child bootstrap protocol and the handle transfer ABI | active | M9 | — | — | [D271-m9-task-13-child-bootstrap-protocol-and-the-handle-transfer-abi.md](D271-m9-task-13-child-bootstrap-protocol-and-the-handle-transfer-abi.md) |
+| D272 | M9 Task 13: the family arena: shared sync objects, mixed waits, owner death and process/thread ids | active | M9 | — | — | [D272-m9-task-13-the-family-arena-shared-sync-objects-mixed-waits-owner-death-and-ids.md](D272-m9-task-13-the-family-arena-shared-sync-objects-mixed-waits-owner-death-and-ids.md) |
+| D273 | M9 Task 13: the namespace reach of a process family, descriptor custody, and independent roots | active | M9 | — | — | [D273-m9-task-13-namespace-reach-of-a-process-family-descriptor-custody-and-independent-roots.md](D273-m9-task-13-namespace-reach-of-a-process-family-descriptor-custody-and-independent-roots.md) |
 
 <!-- index:end -->

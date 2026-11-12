@@ -1192,7 +1192,7 @@ Benchmark baseline and result, if applicable: none measured. Every engine wait o
 Remaining limitations / external blockers / follow-up owners (dispositions of 2026-11-12 in D270): a thread blocked in a synchronous host read on the blocking executor still counts as active on its port, open until Task 15's blocking pipe reads; a suspended runnable thread does not keep its slot on Windows (observed natively, run `43286953807`, evidence `docs/m9-evidence/task12-r3-windows/`); minwine cannot suspend a running thread yet (the plan's §1 rule), so its engine must release the slot once suspension exists (a follow-up for that work); `NtSetIoCompletionEx` takes no reserve object (bounded, `M9-bounded`; reserve objects are POST's); the thread-pool port and its I/O thread live for the process (accepted; no guest-visible effect found); a packet for a `TP_IO` that nobody started is ignored, and one for a freed `TP_IO` is the application's error, as on Windows ("memory corruption"); the NT statuses behind the observed Win32 errors (D269) are minwine's. Follow-ups: Task 15's pipes use the same association and packets (a pipe read pending until data is the natural blocked-removal fixture natively); Task 16 (`ReadDirectoryChangesW`) posts through `Notify::post_port` like reads and writes; the `m9-validation` workflow could add the five cases.
 Finished UTC and final revision or working-tree diff hash: 2026-11-12; the commit that adds this record on master. All three completion items are ticked with evidence under minwine and on native Windows (run `43282231905`), and the common definition of done holds (VecMemory handler tests, SDL-free fixtures and cases, status, ledger and ABI notes, decisions D267 to D269): Task 12 is `[DONE]`.
 
-### Task 13 [TODO] — Define child bootstrap, transferable objects and stable process identity
+### Task 13 [PROGRESS] — Define child bootstrap, transferable objects and stable process identity
 
 **Dependencies:** 06, 10. **Primary files:** `crates/runtime/src/{process,spawn,threads}.rs`;
 new process-launch module; `crates/cli`; `crates/sys` process/fd boundaries;
@@ -1240,6 +1240,15 @@ same inherited file position and sync/section effects observed independently.
 - [ ] Handle/identity transfer has an exact ABI and per-object ownership rules.
 - [ ] Independent parent/child operations and mixed wait-all prove shared state, owner-death recovery and survival after parent exit without replacing the local engine.
 - [ ] Namespace reach and independent-root limits are explicit in docs and API status.
+
+Execution record
+Owner / agent / session: agent session, 2026-11-12.
+Claimed UTC: 2026-11-12T19:30Z (Tasks 06 and 10 [DONE]).
+Starting branch, HEAD and worktree changes: master at 514e5df, clean.
+Dependency evidence checked: Task 06 [DONE] (D243: the engine, readiness, alerts; D247); Task 10 [DONE] (D257, D258); D69, D219 (amended by D239), D223, D89, D92, D95, D97, D170/D173 (sections), D253 (timers), D255, D267/D269 (ports are process-bound).
+Current model (before any change): one process per root; no child launch (`sys::process` has only the Task 02 probes; `sys::fd` has the memfd/`SCM_RIGHTS` probes); `NtLayer` allocates ids from a per-process counter from 8 (`ClientIds`); handle entries record `inherit` and nothing reads it; the engine is per process (`sync::Engine`, `Arc` state); named objects are a per-process weak map (`waits::Names`); a file object's position is an `AtomicU64` in the object.
+Plan: (1) D271 (bootstrap and handle ABI), D272 (family arena, locking, wakeup, owner death, ids), D273 (namespace reach, custody, independent roots), committed before code; (2) `sys`: sealed memfd, `SCM_RIGHTS` batches, the shared mapping, robust process-shared mutex, shared futex, OFD liveness locks; (3) the bootstrap codec and transport with round-trip, truncation, malformed-input and rollback tests; (4) the family arena (members, ids, objects, waiters, sweep) with host and multi-process tests; (5) the engine's family proxies, promotion and mixed waits; (6) handle export/import with per-type classification; (7) multi-process tests: independent parent/child operations, mixed wait-all, owner death, a three-generation tree with the parent exiting first; the independent-root negative test; (8) `docs/abi.md`, status, ledger and this record.
+Decision entries and scope-ledger rows: D271, D272, D273 recorded with this claim, before any implementation; D223 amended by D273 (header only). Choices marked **Confirm** in them await the user. Ledger rows owned by T13: the private `child-bootstrap-protocol` and the `process-identity-handles` family (13 rows, 11 tested and 2 partial since M4; 8 `M9-bounded` rows missing).
 
 ### Task 14 [TODO] — Implement CreateProcess and pidfd-backed process lifecycle
 
