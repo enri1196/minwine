@@ -1140,7 +1140,7 @@ Finished UTC and final revision or working-tree diff hash: 2026-11-11; the commi
 
 Update (2026-11-12). The first native run, `43083202578` (built from `9ba7b2d`, Windows Server 2025 24H2), failed one check of `m9_uring`: `readex call` required `GetLastError() == ERROR_SUCCESS` after a successful `ReadFileEx`, and Windows left the value at the 1234 set before the call. A success does not promise to clear it. Fixed in `005a571`: only the return value is checked, and the header comment says so. The zero-length checks follow D264 (`d6a5f55`, which also carries the code change): `held-zero` now expects a read that pends and completes with 0 bytes; with the disabled ring a zero-length read is refused and a zero-length write succeeds. The first run's evidence is kept unchanged in `docs/m9-evidence/task11-r1-windows/` (copied from the run's downloaded artifact; its `SHA256SUMS` verifies). Local build of the fixed fixtures under minwine on Linux: `cargo xtask conformance m9_uring m9_uring_held m9_uring_disabled`, all `ok`. Native re-run (2026-11-12, manual workflow `m9-overlapped-windows`, run `43274034727`, built from `b91ebec`, Windows Server 2025 Datacenter 10.0.26100.33674): `m9_uring` prints `m9 uring: pass` with exit 0 and no stderr, and `m9_overlapped_native` exits 0 with no stderr. Both binaries match the build job's `SHA256SUMS`. The evidence is `docs/m9-evidence/task11-r2-windows/`, named by `windows-evidence` in both cases' `case.txt`. Closure (2026-11-12, D266): the user decided that Task 11 closes now. Its completion items are ticked with the evidence above, and the inherited guest pipe traffic of `m9_uring_*` moves to Task 15 as a named follow-up. Task 11 is `[DONE]`.
 
-### Task 12 [TODO] — Implement I/O completion ports and thread-pool I/O
+### Task 12 [PROGRESS] — Implement I/O completion ports and thread-pool I/O
 
 **Dependencies:** 06, 11. **Primary files:** new NT completion-port objects;
 NT decode/stubs; kernelbase I/O and pool APIs; ntdll pool worker integration.
@@ -1174,6 +1174,15 @@ and threadpool cancellation. [Windows IOCP model](https://learn.microsoft.com/en
 - [ ] M9's overlapped-file-read-with-IOCP exit fixture passes with real pending work.
 - [ ] Completion accounting, concurrency and close/shutdown behavior are tested.
 - [ ] Thread-pool I/O callbacks and teardown have independent conformance cases.
+
+Execution record
+Owner / agent / session: agent session, 2026-11-12.
+Claimed UTC: 2026-11-12 (Tasks 06 and 11 [DONE]).
+Starting branch, HEAD and worktree changes: master at 2f7e790, clean.
+Dependency evidence checked: Task 06 [DONE] (D243: unified waits, readiness without consumption); Task 11 [DONE] (D260: asynchronous file objects, `ApcContext` 0 for an event with its low bit set; D264; D266); D255 (publication order, the port step left to Task 12), D257 (the reactor), D258 (thread exit), D263 (IOSB order), D75 (the guest thread pool), D244 (native behaviour is authoritative).
+Current model (before any change): no completion-port object; `pending::PortAssociation` exists but no request has one, and `Notify::post_port` answers `STATUS_NOT_SUPPORTED`; `NtSetInformationFile` classes 30 and 41 answer `STATUS_NOT_IMPLEMENTED`; none of the ledger's 35 Task 12 rows is exported.
+Plan: (1) D267 and D268 before any code; (2) the engine's port object (FIFO packets, LIFO waiters, active-thread accounting, association, thread exit, close) with host tests; (3) the NT calls, their decoding and the file association, `post_port` and the notification modes, with `VecMemory` tests; (4) ntdll stubs and kernelbase/kernel32 IOCP functions; (5) thread-pool I/O in ntdll and kernelbase; (6) the guest fixtures `m9_iocp` (the exit fixture: several outstanding overlapped reads of a regular file, concurrency 1, close and shutdown races) and `m9_tpio` (callbacks and teardown), their cases, a manual native workflow and its run; (7) ledger, status and this record.
+Decision entries and scope-ledger rows: D267 (completion ports, association, packets, the Win32 IOCP functions), D268 (thread-pool I/O), recorded and indexed with this claim before any implementation. Microsoft Learn pages read on 2026-11-12: I/O Completion Ports, CreateIoCompletionPort, GetQueuedCompletionStatus, GetQueuedCompletionStatusEx, SetFileCompletionNotificationModes, CreateThreadpoolIo, StartThreadpoolIo, CancelThreadpoolIo, WaitForThreadpoolIoCallbacks, CloseThreadpoolIo. Ledger rows: the 35 rows owned by T12 (`iocp-threadpool-io` and the private `iocp-packet-bridge`).
 
 ### Task 13 [TODO] — Define child bootstrap, transferable objects and stable process identity
 
