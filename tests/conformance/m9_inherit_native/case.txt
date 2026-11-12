@@ -1,0 +1,14 @@
+# M9 Task 13 (D271, D272, D273): a native-Windows-only fixture of handle
+# inheritance (minwine has no CreateProcessW before Task 14). It asserts
+# what "Handle Inheritance" documents (the same values and objects: one file
+# position, shared mapping pages, an event, a semaphore and a mutex that a
+# child exiting with it leaves abandoned) and observes, as "observe" lines,
+# what D271 left to evidence: whether an inheritable completion port and an
+# inheritable waitable timer reach the child, and the value of a handle that
+# was not inheritable (tests/guest-progs/m9_inherit_native.c).
+exe = m9_inherit_native.exe
+since = M9
+oracle = no
+timeout-seconds = 120
+profiles = native-windows
+release-profiles = native-windows

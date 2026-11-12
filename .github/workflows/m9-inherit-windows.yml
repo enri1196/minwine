@@ -1,0 +1,127 @@
+name: m9-inherit-windows
+
+# M9 Task 13 native-Windows observation of the self-checking handle-inheritance
+# fixture (D271, D272, D273). Manual only: evidence collection,
+# never run on push or pull request.
+#
+# Job `build` (Linux, pinned llvm-mingw) builds the programs named by the
+# `programs` input the same way `cargo xtask guest-progs` does, then retains
+# them with their SHA256 and the commit they were built from. Job `run`
+# (windows-2025) checks those hashes, runs docs/m9-evidence/task13-windows/run.ps1
+# and retains its outputs.
+#
+# The job makes no verdict. Each fixture prints its own pass or fail line and
+# its "observe" lines; the evidence is read, committed under
+# docs/m9-evidence/task13-r<N>-windows/ and only then named by
+# `windows-evidence` in the cases' case.txt.
+
+on:
+  workflow_dispatch:
+    inputs:
+      programs:
+        description: "Space-separated fixture names (without .exe)"
+        required: true
+        default: "m9_inherit_native"
+
+permissions:
+  contents: read
+
+env:
+  # Pinned toolchain for guest DLLs and test programs (same pin as ci.yml, D15).
+  LLVM_MINGW_VERSION: "20261006"
+  PROGRAMS: ${{ inputs.programs }}
+
+jobs:
+  build:
+    name: build the Task 13 fixture with the pinned llvm-mingw
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the pinned Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+
+      - name: Install llvm-mingw
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$LLVM_MINGW_VERSION" -R mstorsjo/llvm-mingw \
+            -p "llvm-mingw-${LLVM_MINGW_VERSION}-ucrt-ubuntu-*-x86_64.tar.xz" -D "$RUNNER_TEMP"
+          tar -xJf "$RUNNER_TEMP"/llvm-mingw-*.tar.xz -C "$RUNNER_TEMP"
+          echo "$(ls -d "$RUNNER_TEMP"/llvm-mingw-*-x86_64)/bin" >> "$GITHUB_PATH"
+
+      - run: x86_64-w64-mingw32-clang --version
+
+      - name: Build the guest DLLs and test programs
+        run: |
+          cargo xtask guest-dlls --release
+          cargo xtask guest-progs
+
+      - name: Record the binaries, their hashes and the commit they were built from
+        run: |
+          mkdir -p build-output
+          for f in $PROGRAMS; do cp "target/guest-progs/$f.exe" build-output/; done
+          (cd build-output && sha256sum *.exe > SHA256SUMS)
+          echo "$GITHUB_SHA" > build-output/source-revision.txt
+          for f in $PROGRAMS; do
+            x86_64-w64-mingw32-objdump -p "build-output/$f.exe" > "build-output/imports-$f.txt"
+          done
+          cat build-output/SHA256SUMS build-output/source-revision.txt
+          grep "DLL Name" build-output/imports-*.txt
+
+      - name: Retain the built binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: m9-inherit-exe-${{ github.run_id }}
+          path: build-output/
+          if-no-files-found: error
+
+  run:
+    name: run the Task 13 fixture on Windows Server 2025
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download the built binaries
+        uses: actions/download-artifact@v4
+        with:
+          name: m9-inherit-exe-${{ github.run_id }}
+          path: binary
+
+      - name: Check the binaries are the ones that were built
+        shell: pwsh
+        run: |
+          foreach ($line in Get-Content binary/SHA256SUMS) {
+            $expected, $name = $line -split '\s+', 2
+            $name = $name.TrimStart('*')
+            $actual = (Get-FileHash -Algorithm SHA256 "binary/$name").Hash.ToLower()
+            "$name expected $expected actual $actual"
+            if ($actual -ne $expected.ToLower()) { throw "$name hash differs from the build job" }
+          }
+
+      - name: Run the fixtures and record the outputs
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $programs = $env:PROGRAMS -split '\s+' | Where-Object { $_ }
+          & docs/m9-evidence/task13-windows/run.ps1 -BinDir binary -Out evidence -Programs $programs
+
+      - name: Hash the outputs
+        if: always()
+        shell: pwsh
+        run: |
+          Get-ChildItem -Path evidence -File | Where-Object { $_.Name -ne 'SHA256SUMS' } | ForEach-Object {
+            "$((Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower())  $($_.Name)"
+          } | Out-File -Encoding ascii evidence/SHA256SUMS
+          Get-Content evidence/SHA256SUMS
+
+      - name: Retain the evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m9-inherit-windows-${{ github.run_id }}
+          path: evidence/
+          if-no-files-found: warn
