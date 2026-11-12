@@ -1,0 +1,32 @@
+observe port-duplicated-inheritable 1
+parent-write: ok
+parent-view: ok
+create-process: ok
+child-flags: ok
+child-flags: ok
+child-flags: ok
+child-flags: ok
+child-flags: ok
+child-position: ok
+child-write: ok
+child-view: ok
+child-sees-parent-section: ok
+child-set: ok
+parent-woken-by-child: ok
+parent-position-moved: ok
+parent-reads-both: ok
+parent-sees-child-section: ok
+release-semaphore: ok
+release-mutex: ok
+child-wait-all: ok
+observe port-handle-information 1
+observe port-dequeue-error 258
+observe timer-handle-information 1
+observe timer-cancel-error 0
+observe timer-wait 258
+observe private-handle-information -6
+child-set-again: ok
+parent-woken-again: ok
+mutex-abandoned-by-child-exit: ok
+child-passed: ok
+m9 inherit native: pass

@@ -1287,7 +1287,8 @@ guests.
   values. Files, directories, `\Device\Null`, std streams, events, mutexes,
   semaphores and sections transfer; an inheritable waitable timer, completion
   port, process or thread handle, a file associated with a port and a file
-  with delete-on-close pending end the export with `STATUS_NOT_SUPPORTED`.
+  with delete-on-close pending end the export with `STATUS_NOT_SUPPORTED`
+  (for ports and timers a known divergence: Windows inherits them, D275).
   `NtCreateFile` records `OBJ_INHERIT` (D274).
 - **The family arena (D272; `crates/nt-layer/src/family.rs`).** A memfd
   (`MWFAMLY1`, version 1) mapped by every member: a robust process-shared

@@ -298,3 +298,29 @@ fn an_import_refuses_inconsistent_records_before_building_anything() {
     }
     assert!(child_with(fam, &good, fds(), "inherit-bad-good").is_ok());
 }
+
+#[test]
+fn ids_come_from_one_family_allocator_once_a_family_exists() {
+    let mut p = T::new("inherit-ids");
+    let before = p.b.client_ids.allocate().unwrap();
+    let fam = p.b.family().unwrap();
+    let after = p.b.client_ids.allocate().unwrap();
+    assert_eq!(after, before + 4, "the arena continues the process's own counter");
+    let e = p.inh_event(None);
+    p.inheritable(e);
+    let export = p.b.export_inheritable(None, fam.allocate_id().unwrap() as u32).unwrap();
+    let mut c = child_of(&p, &export, "inherit-ids-child").unwrap();
+    export.commit();
+    let mut ids = vec![
+        p.b.client_ids.allocate().unwrap(),
+        c.b.client_ids.allocate().unwrap(),
+        p.b.client_ids.allocate().unwrap(),
+        c.b.client_ids.allocate().unwrap(),
+    ];
+    let n = ids.len();
+    ids.dedup();
+    assert_eq!(ids.len(), n, "never reused across members");
+    assert!(ids.windows(2).all(|w| w[1] > w[0]));
+    // Pseudo-handles stay each process's own.
+    assert_eq!(c.inh_poll(Handle::CURRENT_PROCESS), NtStatus::TIMEOUT, "the child's own process, still running");
+}
