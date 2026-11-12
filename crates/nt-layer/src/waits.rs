@@ -135,7 +135,8 @@ fn family_find(b: &mut NtLayer, name: &str, ci: bool) -> Result<Option<Named>, N
         Ok(ObjState::Event { .. }) => SyncKind::Event,
         Ok(ObjState::Mutex { .. }) => SyncKind::Mutant,
         Ok(ObjState::Semaphore { .. }) => SyncKind::Semaphore,
-        Err(_) => return Ok(None),
+        // Port names stay in their process (D273).
+        Ok(ObjState::Port { .. }) | Err(_) => return Ok(None),
     };
     drop(g);
     let obj = b.engine.import(fid).map_err(|_| NtStatus::INSUFFICIENT_RESOURCES)?;

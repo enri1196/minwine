@@ -26,6 +26,10 @@
 //!   before, with the same due-time, clock and period rules. At each expiry
 //!   the sink runs once, on the scheduler's thread, with the NT layer; a
 //!   cancelled key's deadlines are stale and never deliver.
+//! - Family timers (D277): an inherited timer's arming lives in the family
+//!   arena beside its event. The member that set it (its *driver*) fires
+//!   it; a member that holds one it does not drive wakes its scheduler at
+//!   least every 250 ms, sweeps, and adopts a timer whose driver died.
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BinaryHeap};
@@ -36,6 +40,7 @@ use nt_abi::SyncKind;
 use nt_types::sync::timer;
 use nt_types::{Handle, NtStatus};
 
+use crate::family::TimerArm;
 use crate::sync::SyncBackend;
 use crate::threads::{self, UserApc};
 use crate::waits::{SyncHandle, sync_of};
@@ -188,7 +193,15 @@ pub struct Timers {
     realtime: BinaryHeap<Deadline>,
     generation: u64,
     sinks: BTreeMap<SinkKey, SinkTimer>,
+    /// The family timers this process holds (D277).
+    family: Vec<Weak<SyncHandle>>,
+    /// The monotonic reading of the last firing pass.
+    last_mono: u64,
 }
+
+/// How often a member that holds family timers it does not drive looks for
+/// orphans (D277), in 100 ns units.
+const WATCH_UNITS: u64 = 250 * UNITS_PER_MS;
 
 impl Timers {
     fn next_generation(&mut self) -> u64 {
@@ -247,6 +260,8 @@ fn sink_current(st: &SinkTimer, d: &Deadline, clock: Clock) -> bool {
 
 fn valid(d: &Deadline, clock: Clock, sinks: &BTreeMap<SinkKey, SinkTimer>) -> bool {
     match &d.target {
+        // A family timer's local state mirrors the arena while this member
+        // drives it; `fire_timer` checks the arena itself.
         Target::Nt(w) => {
             w.upgrade().and_then(|s| s.timer.as_ref().map(|t| current(&lock(t), d, clock))).unwrap_or(false)
         }
@@ -306,8 +321,26 @@ pub(crate) fn set(
     // taken for both, D253).
     let previous = b.engine.reset_event(&s.obj).map_err(|_| NtStatus::OBJECT_TYPE_MISMATCH)?;
     let (clock, due) = due_on(req.due, now);
-    let generation = b.timers.next_generation();
     let apc = (req.routine != 0).then_some(TimerApc { routine: req.routine, context: req.context, tid: ctx.tid });
+    let generation = match family_of(b, &s) {
+        // A family timer: a family generation, and this member drives it.
+        Some((fam, fid)) => {
+            let g = fam.lock();
+            let generation = fam.next_timer_generation(&g);
+            let arm = TimerArm {
+                generation,
+                armed: true,
+                realtime: clock == Clock::Realtime,
+                due,
+                period: req.period,
+                apc_tid: apc.map(|a| a.tid),
+                driver: Some(fam.member()),
+            };
+            fam.set_timer(&g, fid, arm).map_err(|_| NtStatus::OBJECT_TYPE_MISMATCH)?;
+            generation
+        }
+        None => b.timers.next_generation(),
+    };
     *st = TimerState { generation, armed: true, clock, due, period: req.period, apc };
     drop(st);
     b.timers.heap(clock).push(Deadline { due, generation, target: Target::Nt(Arc::downgrade(&s)) });
@@ -321,7 +354,17 @@ pub(crate) fn cancel(b: &mut NtLayer, h: Handle) -> Result<bool, NtStatus> {
     let Some(t) = s.timer.as_ref() else { return Err(NtStatus::OBJECT_TYPE_MISMATCH) };
     let mut st = lock(t);
     retire(b, &st);
-    st.generation = b.timers.next_generation();
+    st.generation = match family_of(b, &s) {
+        Some((fam, fid)) => {
+            let g = fam.lock();
+            let generation = fam.next_timer_generation(&g);
+            let mut arm = fam.timer(&g, fid).unwrap_or_default();
+            (arm.generation, arm.armed, arm.apc_tid) = (generation, false, None);
+            fam.set_timer(&g, fid, arm).map_err(|_| NtStatus::OBJECT_TYPE_MISMATCH)?;
+            generation
+        }
+        None => b.timers.next_generation(),
+    };
     st.armed = false;
     st.apc = None;
     drop(st);
@@ -330,7 +373,107 @@ pub(crate) fn cancel(b: &mut NtLayer, h: Handle) -> Result<bool, NtStatus> {
 
 /// The earliest valid deadline per clock: (monotonic, realtime).
 pub(crate) fn deadlines(b: &mut NtLayer) -> (Option<u64>, Option<u64>) {
-    (b.timers.earliest(Clock::Monotonic), b.timers.earliest(Clock::Realtime))
+    let mono = b.timers.earliest(Clock::Monotonic);
+    // A family timer this member holds but does not drive: look again for
+    // an orphan at least every 250 ms (D277).
+    let watch = watching(b).then(|| b.timers.last_mono.saturating_add(WATCH_UNITS));
+    let mono = match (mono, watch) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    };
+    (mono, b.timers.earliest(Clock::Realtime))
+}
+
+/// The family arena and object of timer `s`, if it is a family timer.
+fn family_of(b: &NtLayer, s: &SyncHandle) -> Option<(std::sync::Arc<crate::family::Family>, crate::family::ObjId)> {
+    let fid = crate::sync::Engine::family_id(&s.obj)?;
+    Some((b.engine.family()?.clone(), fid))
+}
+
+/// Does this process hold an armed family timer it does not drive?
+fn watching(b: &mut NtLayer) -> bool {
+    b.timers.family.retain(|w| w.strong_count() > 0);
+    if b.timers.family.is_empty() {
+        return false;
+    }
+    let Some(fam) = b.engine.family().cloned() else { return false };
+    let me = fam.member();
+    let g = fam.lock();
+    b.timers.family.iter().filter_map(Weak::upgrade).any(|s| {
+        family_of(b, &s).and_then(|(_, fid)| fam.timer(&g, fid)).is_some_and(|t| t.armed && t.driver != Some(me))
+    })
+}
+
+/// Adopt every armed family timer whose driver died (D277): this member
+/// drives it from now on, under the arena lock, so one member adopts it.
+fn adopt_orphans(b: &mut NtLayer) {
+    let Some(fam) = b.engine.family().cloned() else { return };
+    if b.timers.family.is_empty() {
+        return;
+    }
+    fam.sweep_if_due();
+    let held: Vec<Arc<SyncHandle>> = b.timers.family.iter().filter_map(Weak::upgrade).collect();
+    for s in held {
+        let Some((_, fid)) = family_of(b, &s) else { continue };
+        let Some(t) = s.timer.as_ref() else { continue };
+        let g = fam.lock();
+        let Some(mut arm) = fam.timer(&g, fid) else { continue };
+        if !arm.armed || arm.driver.is_some() {
+            continue;
+        }
+        arm.driver = Some(fam.member());
+        if fam.set_timer(&g, fid, arm).is_err() {
+            continue;
+        }
+        drop(g);
+        let clock = if arm.realtime { Clock::Realtime } else { Clock::Monotonic };
+        *lock(t) =
+            TimerState { generation: arm.generation, armed: true, clock, due: arm.due, period: arm.period, apc: None };
+        b.timers.heap(clock).push(Deadline {
+            due: arm.due,
+            generation: arm.generation,
+            target: Target::Nt(Arc::downgrade(&s)),
+        });
+    }
+}
+
+/// Make timer `s` a family timer (an export, D277): its event is promoted
+/// and its arming written to the arena, with this member as its driver if it
+/// is armed. Returns the family object.
+pub(crate) fn promote(b: &mut NtLayer, s: &Arc<SyncHandle>) -> Result<crate::family::ObjId, NtStatus> {
+    let fid = b.engine.promote(&s.obj)?;
+    let fam = b.engine.family().cloned().ok_or(NtStatus::INTERNAL_ERROR)?;
+    let t = s.timer.as_ref().ok_or(NtStatus::OBJECT_TYPE_MISMATCH)?;
+    let st = lock(t);
+    let g = fam.lock();
+    if fam.timer(&g, fid).is_none() {
+        let arm = TimerArm {
+            generation: st.generation,
+            armed: st.armed,
+            realtime: st.clock == Clock::Realtime,
+            due: st.due,
+            period: st.period,
+            apc_tid: st.apc.map(|a| a.tid),
+            driver: st.armed.then(|| fam.member()),
+        };
+        fam.set_timer(&g, fid, arm).map_err(|_| NtStatus::OBJECT_TYPE_MISMATCH)?;
+    }
+    drop((g, st));
+    register(b, s);
+    Ok(fid)
+}
+
+/// Hold family timer `s` (a promotion or an import, D277).
+pub(crate) fn register(b: &mut NtLayer, s: &Arc<SyncHandle>) {
+    if !b.timers.family.iter().any(|w| w.as_ptr() == Arc::as_ptr(s)) {
+        b.timers.family.push(Arc::downgrade(s));
+    }
+}
+
+/// Does this process hold a family timer (D277)? Its scheduler must run
+/// even if it never sets a timer itself.
+pub fn has_family_timers(b: &NtLayer) -> bool {
+    b.timers.family.iter().any(|w| w.strong_count() > 0)
 }
 
 /// Arm host timer `sink` (D254): `due` as `NtSetTimer` takes it (`now` is
@@ -353,6 +496,8 @@ pub(crate) fn cancel_sink(b: &mut NtLayer, key: SinkKey) -> bool {
 /// Fire every timer due at `now_mono` (monotonic) or `now_real` (system
 /// time), which is also the APC's time argument.
 pub(crate) fn fire_due(b: &mut NtLayer, now_mono: u64, now_real: u64) -> Fired {
+    b.timers.last_mono = now_mono;
+    adopt_orphans(b);
     let mut due = Vec::new();
     b.timers.take_due(Clock::Monotonic, now_mono, &mut due);
     b.timers.take_due(Clock::Realtime, now_real, &mut due);
@@ -381,6 +526,9 @@ fn fire_timer(
     let mut st = lock(t);
     if !current(&st, d, clock) {
         return;
+    }
+    if let Some((fam, fid)) = family_of(b, &s) {
+        return fire_family(b, &fam, fid, &s, &mut st, clock, d, now_mono, now_real, fired);
     }
     if let Some(a) = st.apc {
         let apc = UserApc {
@@ -414,6 +562,74 @@ fn fire_timer(
     let (due, generation) = (st.due, st.generation);
     drop(st);
     b.timers.monotonic.push(Deadline { due, generation, target: Target::Nt(Arc::downgrade(&s)) });
+}
+
+/// Fire family timer `s` (D277): only if the arena still holds this
+/// generation, due time and clock with this member as its driver, so one
+/// member fires each expiry. The event is set through the arena, which
+/// pokes every member's waiters.
+#[allow(clippy::too_many_arguments)]
+fn fire_family(
+    b: &mut NtLayer,
+    fam: &crate::family::Family,
+    fid: crate::family::ObjId,
+    s: &Arc<SyncHandle>,
+    st: &mut TimerState,
+    clock: Clock,
+    d: &Deadline,
+    now_mono: u64,
+    now_real: u64,
+    fired: &mut Fired,
+) {
+    use crate::family::ObjState;
+    let g = fam.lock();
+    let Some(mut arm) = fam.timer(&g, fid) else { return };
+    let mine = arm.armed
+        && arm.driver == Some(fam.member())
+        && arm.generation == d.generation
+        && arm.due == d.due
+        && arm.realtime == (clock == Clock::Realtime);
+    if !mine {
+        // Re-set, cancelled or adopted elsewhere: this deadline is stale.
+        st.armed = false;
+        return;
+    }
+    if let Some(a) = st.apc {
+        let apc = UserApc {
+            routine: a.routine,
+            context: a.context,
+            argument1: now_real & 0xFFFF_FFFF,
+            argument2: now_real >> 32,
+        };
+        match threads::queue_timer_apc(b, a.tid, apc, st.generation) {
+            Ok(true) => fired.apcs += 1,
+            Ok(false) => {}
+            Err(_) => {
+                st.armed = false;
+                st.apc = None;
+                arm.armed = false;
+                let _ = fam.set_timer(&g, fid, arm);
+                fired.cancelled += 1;
+                return;
+            }
+        }
+    }
+    if let Ok(ObjState::Event { manual, .. }) = fam.state(&g, fid) {
+        let _ = fam.set_state(&g, fid, ObjState::Event { manual, signaled: true });
+    }
+    fired.signalled += 1;
+    if st.period == 0 {
+        st.armed = false;
+        arm.armed = false;
+        let _ = fam.set_timer(&g, fid, arm);
+        return;
+    }
+    st.due = next_period(st.period, clock, st.due, now_mono, now_real);
+    st.clock = Clock::Monotonic;
+    (arm.due, arm.realtime) = (st.due, false);
+    let _ = fam.set_timer(&g, fid, arm);
+    drop(g);
+    b.timers.monotonic.push(Deadline { due: st.due, generation: st.generation, target: Target::Nt(Arc::downgrade(s)) });
 }
 
 /// Run host timer `key`'s sink for deadline `d`, if it is still current:

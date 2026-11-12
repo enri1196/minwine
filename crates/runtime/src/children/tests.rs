@@ -141,6 +141,24 @@ fn sample(fd_count: u32) -> Bootstrap {
                     name: Some(units(r"\BaseNamedObjects\s")),
                 },
             },
+            HandleRecord {
+                value: 52,
+                access: 0x001F_0003,
+                inherit: true,
+                protect: false,
+                object: Inherited::Sync {
+                    kind: SyncKind::Timer,
+                    id: ObjId { slot: 7, generation: 3 },
+                    name: Some(units(r"\BaseNamedObjects\t")),
+                },
+            },
+            HandleRecord {
+                value: 56,
+                access: 0x001F_0003,
+                inherit: true,
+                protect: true,
+                object: Inherited::Port { id: ObjId { slot: 8, generation: 1 }, name: None },
+            },
         ],
     }
 }
@@ -226,7 +244,7 @@ fn inconsistent_bootstraps_are_refused() {
     assert_eq!(e(|b| b.thread_id = b.process_id), "invalid process or thread id");
     assert_eq!(e(|b| b.thread_flags = 2), "unknown thread flags");
     assert_eq!(e(|b| b.family_fd = 2), "bad descriptor table");
-    assert_eq!(e(|b| b.family_version = 2), "unsupported arena version");
+    assert_eq!(e(|b| b.family_version = 1), "unsupported arena version");
     assert_eq!(e(|b| b.prefix.drive_c = None), "no drive_c");
     assert_eq!(e(|b| b.command_line = vec![b'x' as u16; MAX_COMMAND_LINE + 1]), "string too long");
     assert_eq!(e(|b| b.handles[0].access = 0x1000_0000), "unmapped access rights");
@@ -295,11 +313,14 @@ fn header_versions_and_sections_are_checked() {
     b[secs[2].0..secs[2].0 + 4].copy_from_slice(&[99, 0, 0, 0]);
     assert_eq!(malformed(decode(&b, 6)), "a required section is missing");
     assert_eq!(malformed(patch(secs[2].0 + 2, &[4, 0])), "unknown section flags");
-    // A record kind version 1 does not transfer.
-    let mut timer = sample(6);
-    timer.handles[6].object =
-        Inherited::Sync { kind: SyncKind::Timer, id: ObjId { slot: 1, generation: 1 }, name: None };
-    assert_eq!(malformed(decode(&encode(&timer), 6)), "a record kind version 1 does not transfer");
+    // Process and thread records do not transfer before Task 14: patch the
+    // null device record's kind (value 28) to 9, then to 10.
+    let mut needle = 28u64.to_le_bytes().to_vec();
+    needle.extend(0x0012_0089u32.to_le_bytes());
+    let at = good.windows(needle.len()).position(|w| w == needle.as_slice()).unwrap() + 16;
+    for k in [9u16, 10] {
+        assert_eq!(malformed(patch(at, &k.to_le_bytes())), "a record kind version 1 does not transfer");
+    }
     // Nonzero padding.
     let mut b = good.clone();
     let (at, _) = secs[0];

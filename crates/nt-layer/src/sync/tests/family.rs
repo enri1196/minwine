@@ -242,12 +242,10 @@ fn proxies_are_one_per_object_and_the_object_goes_with_the_last() {
 }
 
 #[test]
-fn readiness_sources_and_ports_are_not_promoted() {
+fn readiness_sources_are_not_promoted() {
     let (p, _c) = pair();
     let r = p.ready_source();
     assert_eq!(p.promote(r.object()), Err(nt_types::NtStatus::NOT_SUPPORTED));
-    let port = p.create_port(1);
-    assert_eq!(p.promote(&port), Err(nt_types::NtStatus::NOT_SUPPORTED));
 }
 
 #[test]
@@ -283,4 +281,191 @@ fn a_family_mutex_excludes_mixed_waiters_of_both_members() {
     assert_eq!(count.load(Ordering::Relaxed), 8 * 300);
     assert_eq!(p.read_mutex(&m), Ok(MutexState { owner: 0, count: 0, abandoned: false }));
     assert_eq!(p.family().unwrap().waiters_in_use(), 0);
+}
+
+// ----- family completion ports (D277) -----
+
+fn packet(key: u64) -> Packet {
+    Packet { key: key | 1 << 63, context: key << 8 | 0xF0, status: 0xC000_0001, information: u64::MAX - key }
+}
+
+fn remove1(e: &Engine, port: &SyncObject, owner: u32, ms: u64) -> Result<Vec<Packet>, SyncError> {
+    e.remove(RemoveSpec {
+        port,
+        owner,
+        max: 1,
+        timeout: Timeout::Relative(Duration::from_millis(ms)),
+        alertable: false,
+    })
+}
+
+/// A port promoted with packets queued, shared by two members.
+fn shared_port(concurrency: u32) -> (Engine, Engine, SyncObject, SyncObject) {
+    let (p, c) = pair();
+    let port = p.create_port(concurrency);
+    p.post(&port, packet(1), true).unwrap();
+    let cport = share(&p, &port, &c);
+    p.family().unwrap().add_handle(&p.family().unwrap().lock(), Engine::family_id(&port).unwrap(), 1);
+    (p, c, port, cport)
+}
+
+#[test]
+fn packets_cross_members_in_fifo_order_with_full_width_fields() {
+    let (p, c, port, cport) = shared_port(4);
+    for k in 2..=4 {
+        c.post(&cport, packet(k), true).unwrap();
+    }
+    assert_eq!(p.port_depth(&port), Ok(4));
+    let got = p.remove(RemoveSpec {
+        port: &port,
+        owner: 16,
+        max: 3,
+        timeout: Timeout::Relative(Duration::ZERO),
+        alertable: false,
+    });
+    assert_eq!(got, Ok(vec![packet(1), packet(2), packet(3)]));
+    assert_eq!(remove1(&c, &cport, 100, 0), Ok(vec![packet(4)]));
+    assert_eq!(remove1(&c, &cport, 100, 0), Err(SyncError::Timeout));
+    // A waiting remover in one member gets the other's post.
+    let (p2, port2) = (p.clone(), port.clone());
+    let waiter = thread::spawn(move || remove1(&p2, &port2, 20, 5000));
+    thread::sleep(Duration::from_millis(30));
+    c.post(&cport, packet(9), false).unwrap();
+    assert_eq!(waiter.join().unwrap(), Ok(vec![packet(9)]));
+}
+
+#[test]
+fn a_remover_queued_before_promotion_starts_again_on_the_family_path() {
+    let (p, c) = pair();
+    let port = p.create_port(2);
+    let (p2, port2) = (p.clone(), port.clone());
+    let waiter = thread::spawn(move || remove1(&p2, &port2, 16, 5000));
+    thread::sleep(Duration::from_millis(30));
+    let cport = share(&p, &port, &c);
+    thread::sleep(Duration::from_millis(30));
+    c.post(&cport, packet(5), true).unwrap();
+    assert_eq!(waiter.join().unwrap(), Ok(vec![packet(5)]));
+}
+
+#[test]
+fn concurrency_counts_active_threads_of_both_members() {
+    let (p, c, port, cport) = shared_port(1);
+    let fid = Engine::family_id(&port).unwrap();
+    let fam = p.family().unwrap().clone();
+    // The child's thread takes the packet and counts as active.
+    assert_eq!(remove1(&c, &cport, 100, 0), Ok(vec![packet(1)]));
+    assert_eq!(fam.port_counts(fid), Some((1, 1)));
+    c.post(&cport, packet(2), true).unwrap();
+    // The parent's remover waits: the child's thread is active.
+    let (p2, port2) = (p.clone(), port.clone());
+    let waiter = thread::spawn(move || remove1(&p2, &port2, 16, 5000));
+    thread::sleep(Duration::from_millis(50));
+    assert!(!waiter.is_finished(), "concurrency 1 holds the packet");
+    // The child's thread waits elsewhere: it stops counting, and the
+    // parent's remover is released.
+    let ev = c.create_event(false, false).unwrap();
+    assert_eq!(wait1(&c, &ev, 100, 100), Err(SyncError::Timeout));
+    // The wait above ended: the child's thread counts again, the parent's
+    // remover counts once it runs.
+    assert_eq!(waiter.join().unwrap(), Ok(vec![packet(2)]));
+    assert_eq!(fam.port_counts(fid).map(|(a, _)| a), Some(2), "both run: briefly above the concurrency value");
+    // Thread exits leave the port.
+    c.abandon(100);
+    p.abandon(16);
+    assert_eq!(fam.port_counts(fid).map(|(a, _)| a), Some(0));
+}
+
+#[test]
+fn removers_are_released_most_recent_first_across_members() {
+    let (p, c, port, cport) = shared_port(4);
+    assert_eq!(remove1(&p, &port, 16, 0), Ok(vec![packet(1)]));
+    p.abandon(16);
+    let mut order = Vec::new();
+    let (tx, rx) = std::sync::mpsc::channel();
+    for (i, (e, o)) in
+        [(p.clone(), port.clone()), (c.clone(), cport.clone()), (p.clone(), port.clone())].into_iter().enumerate()
+    {
+        let tx = tx.clone();
+        thread::spawn(move || {
+            let r = remove1(&e, &o, 200 + 4 * i as u32, 5000);
+            tx.send((i, r)).unwrap();
+        });
+        thread::sleep(Duration::from_millis(40));
+    }
+    for k in 10..13 {
+        c.post(&cport, packet(k), true).unwrap();
+        let (i, r) = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(r, Ok(vec![packet(k)]));
+        order.push(i);
+    }
+    assert_eq!(order, vec![2, 1, 0], "LIFO: the newest remover first, whichever member it is in");
+}
+
+#[test]
+fn a_family_port_closes_with_the_last_handle_of_every_member() {
+    let (p, c, port, cport) = shared_port(2);
+    assert_eq!(remove1(&p, &port, 16, 0), Ok(vec![packet(1)]));
+    let (c2, cport2) = (c.clone(), cport.clone());
+    let waiter = thread::spawn(move || remove1(&c2, &cport2, 100, 5000));
+    thread::sleep(Duration::from_millis(30));
+    p.close_port(&port);
+    thread::sleep(Duration::from_millis(30));
+    assert!(!waiter.is_finished(), "the child still holds a handle");
+    assert_eq!(c.post(&cport, packet(2), true), Ok(()));
+    assert_eq!(waiter.join().unwrap(), Ok(vec![packet(2)]));
+    let (c2, cport2) = (c.clone(), cport.clone());
+    let waiter = thread::spawn(move || remove1(&c2, &cport2, 104, 5000));
+    thread::sleep(Duration::from_millis(30));
+    c.close_port(&cport);
+    assert_eq!(waiter.join().unwrap(), Err(SyncError::Abandoned));
+    assert_eq!(p.post(&port, packet(3), true), Err(SyncError::Abandoned));
+}
+
+#[test]
+fn a_dead_members_active_threads_stop_counting() {
+    let parent = Engine::new();
+    let fam = Arc::new(Family::create(8, 16).unwrap());
+    let member = fam.reserve_member(100).unwrap();
+    let child_fam = Family::attach(fam.fd().try_clone_to_owned().unwrap(), member).unwrap();
+    fam.release_reservation(member);
+    parent.set_family(fam.clone()).unwrap();
+    let child = Engine::new();
+    child.set_family(Arc::new(child_fam)).unwrap();
+    let port = parent.create_port(1);
+    parent.post(&port, packet(1), true).unwrap();
+    let cport = share(&parent, &port, &child);
+    let fid = Engine::family_id(&port).unwrap();
+    assert_eq!(remove1(&child, &cport, 100, 0), Ok(vec![packet(1)]));
+    parent.post(&port, packet(2), true).unwrap();
+    let (p2, port2) = (parent.clone(), port.clone());
+    let waiter = thread::spawn(move || remove1(&p2, &port2, 16, 5000));
+    thread::sleep(Duration::from_millis(30));
+    assert!(!waiter.is_finished());
+    // The child member dies with its thread still active.
+    drop(cport);
+    drop(child);
+    assert_eq!(waiter.join().unwrap(), Ok(vec![packet(2)]), "the sweep subtracted the dead member's count");
+    assert_eq!(fam.port_counts(fid).map(|(a, _)| a), Some(1));
+}
+
+#[test]
+fn the_packet_pool_is_bounded_and_returns_its_packets() {
+    let (p, _c, port, _cport) = shared_port(1);
+    let fam = p.family().unwrap().clone();
+    // One active thread: posts need not look for removers.
+    assert_eq!(remove1(&p, &port, 16, 0), Ok(vec![packet(1)]));
+    let free = fam.free_packets();
+    assert_eq!(free, crate::family::PACKET_CAP);
+    for k in 0..free {
+        p.post(&port, packet(k as u64), true).unwrap();
+    }
+    assert_eq!(p.post(&port, packet(0), true), Err(SyncError::Overflow), "the pool is full");
+    assert_eq!(fam.free_packets(), 0);
+    p.close_port(&port);
+    // The child still holds a handle: closing needs both. Its proxy drops.
+    drop(_cport);
+    let g = fam.lock();
+    fam.close_port_handle_with(&g, Engine::family_id(&port).unwrap(), 1);
+    drop(g);
+    assert_eq!(fam.free_packets(), crate::family::PACKET_CAP, "a closed port returns its packets");
 }

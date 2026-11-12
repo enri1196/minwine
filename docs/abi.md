@@ -1285,17 +1285,22 @@ guests.
   with the same granted access and inherit/protect flags; its standard
   handles are inherited values or host stream entries at the lowest free
   values. Files, directories, `\Device\Null`, std streams, events, mutexes,
-  semaphores and sections transfer; an inheritable waitable timer, completion
-  port, process or thread handle, a file associated with a port and a file
-  with delete-on-close pending end the export with `STATUS_NOT_SUPPORTED`
-  (for ports and timers a known divergence: Windows inherits them, D275).
+  semaphores, sections, waitable timers and completion ports transfer (the
+  last two since D277); an inheritable process or thread handle, a file
+  associated with a port and a file with delete-on-close pending end the
+  export with `STATUS_NOT_SUPPORTED` (D276).
   `NtCreateFile` records `OBJ_INHERIT` (D274).
-- **The family arena (D272; `crates/nt-layer/src/family.rs`).** A memfd
-  (`MWFAMLY1`, version 1) mapped by every member: a robust process-shared
-  mutex, the id allocator (process and thread ids are never reused within a
-  family), 64 members, 4,096 objects (event, mutex, semaphore state, a
-  reference bit per member, a bitmap of registered waiters), 1,024 waiter
-  slots (a shared futex poke word each) and 4,096 catalog names (D273).
+- **The family arena (D272, D276, D277; `crates/nt-layer/src/family.rs`).** A
+  memfd (`MWFAMLY2`, layout version 2) mapped by every member: a robust
+  process-shared mutex, the id allocator (process and thread ids are never
+  reused within a family), 1,024 members, 4,096 objects of 512 bytes (event,
+  mutex, semaphore, timer and port state; reference, waiter and port-handle
+  bitmaps of 1,024 bits), 1,024 waiter slots (a shared futex poke word each,
+  and a port and sequence for removers), 4,096 thread-to-port association
+  entries, a pool of 65,536 completion packets and 4,096 catalog names
+  (D273). A family timer is fired by its driver, the member that set it, and
+  adopted by another member if the driver dies; a family port releases its
+  most recent remover first and counts the active threads of every member.
   Liveness is an OFD write lock per member on a byte past the end of the file.
   An exported object's engine object becomes a proxy; waits that involve one
   take the arena lock, then the engine lock. A process without children has

@@ -347,6 +347,13 @@ impl NtLayer {
         }
     }
 
+    /// Does this process hold a family timer (D277)? Then its timer
+    /// scheduler must run even if it never sets a timer (Task 14's child
+    /// entry starts it).
+    pub fn has_family_timers(&self) -> bool {
+        timers::has_family_timers(self)
+    }
+
     /// The sync engine (the gateway cancels waits through it, D72).
     pub fn engine(&self) -> &sync::Engine {
         &self.engine

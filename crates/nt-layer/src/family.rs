@@ -33,14 +33,22 @@ use sys::shm::SharedMap;
 use crate::sync::{MutexState, SyncError};
 
 /// `MWFAMLY1`.
-const MAGIC: u64 = u64::from_le_bytes(*b"MWFAMLY1");
-/// The arena layout version (D272).
-pub const VERSION: u32 = 1;
+const MAGIC: u64 = u64::from_le_bytes(*b"MWFAMLY2");
+/// The arena layout version (D272; 2 since D276/D277).
+pub const VERSION: u32 = 2;
 
-pub const MEMBER_CAP: usize = 64;
+/// Live members at once (D276).
+pub const MEMBER_CAP: usize = 1024;
 pub const OBJECT_CAP: usize = 4096;
 pub const WAITER_CAP: usize = 1024;
 pub const NAME_CAP: usize = 4096;
+/// Completion packets queued on all family ports at once (D277).
+pub const PACKET_CAP: usize = 65536;
+/// Thread-to-port association entries, one per (member, port) (D277).
+pub const ASSOC_CAP: usize = 4096;
+/// 64-bit words of a bitmap with one bit per member or per waiter slot.
+const BITMAP_WORDS: usize = 16;
+const _: () = assert!(MEMBER_CAP == 64 * BITMAP_WORDS && WAITER_CAP == 64 * BITMAP_WORDS);
 /// Most UTF-16 units of a catalog name, its directory included (D273: 255
 /// units of the name after a directory of at most 29).
 pub const NAME_UNITS: usize = 300;
@@ -56,6 +64,13 @@ const H_NEXT_ID: usize = 32;
 const H_LAST_SWEEP: usize = 40;
 const H_SWEEPS: usize = 48;
 const H_LOCK: usize = 64;
+/// Free packets: the first one's index + 1 (0: none).
+const H_FREE_PACKET: usize = 112;
+/// The next remover registration sequence number.
+const H_SEQ: usize = 116;
+/// The next family timer generation, above every local one (D277).
+const H_TIMER_GEN: usize = 120;
+const FIRST_TIMER_GEN: u64 = 1 << 40;
 
 // Members.
 const MEMBERS: usize = 4096;
@@ -67,8 +82,8 @@ const M_HOST_PID: usize = 12;
 const M_PARENT: usize = 16;
 
 // Objects.
-const OBJECTS: usize = 8192;
-const OBJECT_SIZE: usize = 192;
+const OBJECTS: usize = MEMBERS + MEMBER_CAP * MEMBER_SIZE;
+const OBJECT_SIZE: usize = 512;
 const O_GEN: usize = 0;
 const O_KIND: usize = 4;
 const O_A: usize = 8;
@@ -76,20 +91,61 @@ const O_B: usize = 12;
 const O_C: usize = 16;
 const O_D: usize = 20;
 const O_NAME: usize = 24;
-const O_REFS: usize = 32;
-const O_WAITERS: usize = 64;
-const WAITER_WORDS: usize = WAITER_CAP / 64;
+/// Timer flags (`TF_*`).
+const O_FLAGS: usize = 28;
+/// Timer: the set generation (u64). Port: the packet list's head and tail
+/// (packet index + 1).
+const O_X0: usize = 32;
+/// Timer: the due time (u64). Port: the queued packet count.
+const O_X1: usize = 40;
+/// Timer: the period in milliseconds.
+const O_PERIOD: usize = 48;
+/// Timer: the driver member.
+const O_DRIVER: usize = 52;
+/// Timer: the thread an APC goes to.
+const O_APC_TID: usize = 56;
+const O_REFS: usize = 64;
+const O_WAITERS: usize = O_REFS + 8 * BITMAP_WORDS;
+/// Ports: the members holding a handle.
+const O_HANDLES: usize = O_WAITERS + 8 * BITMAP_WORDS;
+const WAITER_WORDS: usize = BITMAP_WORDS;
+
+const TF_TIMER: u32 = 1;
+const TF_ARMED: u32 = 2;
+const TF_REALTIME: u32 = 4;
+const TF_APC: u32 = 8;
 
 // Waiters.
 const WAITERS: usize = OBJECTS + OBJECT_CAP * OBJECT_SIZE;
-const WAITER_SIZE: usize = 16;
+const WAITER_SIZE: usize = 32;
 const W_STATE: usize = 0;
 const W_MEMBER: usize = 4;
 const W_WORD: usize = 8;
 const W_TID: usize = 12;
+/// A remover's port slot + 1 (0: not a remover).
+const W_PORT: usize = 16;
+/// A remover's registration sequence (LIFO release: highest first).
+const W_SEQ: usize = 20;
+
+// Thread-to-port associations (D277).
+const ASSOCS: usize = WAITERS + WAITER_CAP * WAITER_SIZE;
+const ASSOC_SIZE: usize = 16;
+const A_STATE: usize = 0;
+const A_PORT: usize = 4;
+const A_MEMBER: usize = 8;
+const A_COUNT: usize = 12;
+
+// The packet pool (D277).
+const PACKETS: usize = ASSOCS + ASSOC_CAP * ASSOC_SIZE;
+const PACKET_SIZE: usize = 32;
+const P_KEY: usize = 0;
+const P_CONTEXT: usize = 8;
+const P_INFO: usize = 16;
+const P_STATUS: usize = 24;
+const P_NEXT: usize = 28;
 
 // Names.
-const NAMES: usize = WAITERS + WAITER_CAP * WAITER_SIZE;
+const NAMES: usize = PACKETS + PACKET_CAP * PACKET_SIZE;
 const NAME_SIZE: usize = 32 + 2 * NAME_UNITS;
 const N_STATE: usize = 0;
 const N_OBJECT: usize = 4;
@@ -126,6 +182,8 @@ pub enum ObjKind {
     Semaphore = 1,
     Mutex = 2,
     Event = 3,
+    /// A completion port (D277).
+    Port = 4,
 }
 
 impl ObjKind {
@@ -134,17 +192,51 @@ impl ObjKind {
             1 => Some(ObjKind::Semaphore),
             2 => Some(ObjKind::Mutex),
             3 => Some(ObjKind::Event),
+            4 => Some(ObjKind::Port),
             _ => None,
         }
     }
 }
 
+/// A family timer's arming (D277), beside its event.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TimerArm {
+    pub generation: u64,
+    pub armed: bool,
+    /// The due time is on the realtime clock (else monotonic).
+    pub realtime: bool,
+    /// 100 ns units on its clock.
+    pub due: u64,
+    /// Milliseconds; 0 for one expiry.
+    pub period: u32,
+    /// The thread an APC goes to, if the set gave a routine.
+    pub apc_tid: Option<u32>,
+    /// The member whose scheduler fires it; `None` while orphaned.
+    pub driver: Option<u32>,
+}
+
 /// A family object's state, as an engine object's is (`sync::Kind`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ObjState {
-    Semaphore { count: u32, max: u32 },
-    Mutex { owner: u32, count: u32, dead: bool },
-    Event { manual: bool, signaled: bool },
+    Semaphore {
+        count: u32,
+        max: u32,
+    },
+    Mutex {
+        owner: u32,
+        count: u32,
+        dead: bool,
+    },
+    Event {
+        manual: bool,
+        signaled: bool,
+    },
+    /// A completion port: its concurrency value and whether it is closed
+    /// (D277). Its packets and active count are separate.
+    Port {
+        concurrency: u32,
+        closed: bool,
+    },
 }
 
 /// A family object: its slot and generation.
@@ -209,6 +301,13 @@ impl Family {
         map.u32_at(H_NAMES).store(NAME_CAP as u32, Ordering::Relaxed);
         map.u64_at(H_NEXT_ID).store(next_id, Ordering::Relaxed);
         map.mutex_init(H_LOCK).map_err(io_status)?;
+        map.u64_at(H_TIMER_GEN).store(FIRST_TIMER_GEN, Ordering::Relaxed);
+        // The packet pool's free list: 1 -> 2 -> ... -> PACKET_CAP -> none.
+        for i in 0..PACKET_CAP {
+            let next = if i + 1 < PACKET_CAP { i as u32 + 2 } else { 0 };
+            map.u32_at(PACKETS + i * PACKET_SIZE + P_NEXT).store(next, Ordering::Relaxed);
+        }
+        map.u32_at(H_FREE_PACKET).store(1, Ordering::Relaxed);
         let live = sys::shm::reopen(fd.as_fd()).map_err(io_status)?;
         let f = Family { fd, map, live, member: 0, reserved: Mutex::new(HashSet::new()) };
         f.take_liveness(0)?;
@@ -465,7 +564,32 @@ impl Family {
                 self.put(o + O_D, NO_MEMBER);
                 self.poke_object(g, slot);
             }
+            // A timer it drove: cancelled if its APC thread died with it,
+            // else orphaned for another member to adopt (D277).
+            let flags = self.get(o + O_FLAGS);
+            if flags & TF_TIMER != 0 && self.get(o + O_DRIVER) == i {
+                if flags & TF_ARMED != 0 && flags & TF_APC != 0 {
+                    self.put(o + O_FLAGS, flags & !TF_ARMED);
+                }
+                self.put(o + O_DRIVER, NO_MEMBER);
+            }
+            if self.get(o + O_KIND) == ObjKind::Port as u32 {
+                self.drop_handle_bit(g, slot, i);
+            }
             self.drop_ref(g, slot, i);
+        }
+        // Its threads no longer count as active on any port.
+        for e in 0..ASSOC_CAP {
+            let a = ASSOCS + e * ASSOC_SIZE;
+            if self.get(a + A_STATE) != FREE && self.get(a + A_MEMBER) == i {
+                let n = self.w32(a + A_COUNT).swap(0, Ordering::SeqCst);
+                let port = self.obj_off(self.get(a + A_PORT));
+                let _ = self
+                    .w32(port + O_B)
+                    .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |v| Some(v.saturating_sub(n)));
+                self.put(a + A_STATE, FREE);
+                self.release_removers(self.get(a + A_PORT));
+            }
         }
         let m = self.member_off(i);
         self.put(m + M_GEN, self.get(m + M_GEN).wrapping_add(1));
@@ -481,13 +605,35 @@ impl Family {
             .find(|&s| self.get(self.obj_off(s) + O_KIND) == 0)
             .ok_or(NtStatus::INSUFFICIENT_RESOURCES)?;
         let o = self.obj_off(slot);
-        for w in 0..WAITER_WORDS {
-            self.w64(o + O_WAITERS + 8 * w).store(0, Ordering::Relaxed);
+        for w in 0..BITMAP_WORDS {
+            for base in [O_REFS, O_WAITERS, O_HANDLES] {
+                self.w64(o + base + 8 * w).store(0, Ordering::Relaxed);
+            }
+        }
+        for off in [O_FLAGS, O_X0, O_X0 + 4, O_X1, O_X1 + 4, O_PERIOD, O_DRIVER, O_APC_TID] {
+            self.put(o + off, 0);
         }
         self.put(o + O_NAME, 0);
-        self.w64(o + O_REFS).store(1 << self.member, Ordering::Relaxed);
+        self.bit_set(o + O_REFS, self.member);
+        if matches!(state, ObjState::Port { .. }) {
+            self.bit_set(o + O_HANDLES, self.member);
+        }
         self.write_state(g, slot, state);
         Ok(ObjId { slot, generation: self.get(o + O_GEN) })
+    }
+
+    fn bit_set(&self, base: usize, i: u32) {
+        self.w64(base + 8 * (i as usize / 64)).fetch_or(1 << (i % 64), Ordering::SeqCst);
+    }
+
+    /// Clear bit `i`; true if the bitmap is empty afterwards.
+    fn bit_clear(&self, base: usize, i: u32) -> bool {
+        self.w64(base + 8 * (i as usize / 64)).fetch_and(!(1 << (i % 64)), Ordering::SeqCst);
+        (0..BITMAP_WORDS).all(|w| self.w64(base + 8 * w).load(Ordering::SeqCst) == 0)
+    }
+
+    fn bit_test(&self, base: usize, i: u32) -> bool {
+        self.w64(base + 8 * (i as usize / 64)).load(Ordering::SeqCst) & (1 << (i % 64)) != 0
     }
 
     fn write_state(&self, _g: &Guard<'_>, slot: u32, state: ObjState) {
@@ -499,6 +645,10 @@ impl Family {
                 (ObjKind::Mutex, owner, count, dead as u32, d)
             }
             ObjState::Event { manual, signaled } => (ObjKind::Event, manual as u32, signaled as u32, 0, NO_MEMBER),
+            // The active count (b) changes only atomically, never here.
+            ObjState::Port { concurrency, closed } => {
+                (ObjKind::Port, concurrency, self.get(o + O_B), closed as u32, NO_MEMBER)
+            }
         };
         self.put(o + O_A, a);
         self.put(o + O_B, b);
@@ -524,6 +674,7 @@ impl Family {
             ObjKind::Semaphore => ObjState::Semaphore { count: a, max: b },
             ObjKind::Mutex => ObjState::Mutex { owner: a, count: b, dead: c != 0 },
             ObjKind::Event => ObjState::Event { manual: a != 0, signaled: b != 0 },
+            ObjKind::Port => ObjState::Port { concurrency: a, closed: c != 0 },
         })
     }
 
@@ -548,6 +699,8 @@ impl Family {
             Ok(ObjState::Semaphore { count, .. }) => count > 0,
             Ok(ObjState::Mutex { owner: o, count, .. }) => (o == 0 || o == owner) && count < u32::MAX,
             Ok(ObjState::Event { signaled, .. }) => signaled,
+            // A wait observes a port while a packet is queued (D267).
+            Ok(ObjState::Port { .. }) => self.valid(id).is_some_and(|o| self.get(o + O_X1) > 0),
             Err(_) => false,
         }
     }
@@ -560,6 +713,8 @@ impl Family {
             ObjState::Semaphore { count, max } => (ObjState::Semaphore { count: count - 1, max }, false),
             ObjState::Mutex { count, dead, .. } => (ObjState::Mutex { owner, count: count + 1, dead: false }, dead),
             ObjState::Event { manual, signaled } => (ObjState::Event { manual, signaled: signaled && manual }, false),
+            // A wait takes nothing from a port.
+            ObjState::Port { .. } => return false,
         };
         // Taking never satisfies anybody else.
         let _ = self.set_state_quiet(g, id, next);
@@ -593,13 +748,13 @@ impl Family {
     /// name). False if `id` is gone.
     pub fn add_ref(&self, _g: &Guard<'_>, id: ObjId, member: u32) -> bool {
         let Some(o) = self.valid(id) else { return false };
-        self.w64(o + O_REFS).fetch_or(1 << member, Ordering::Relaxed);
+        self.bit_set(o + O_REFS, member);
         true
     }
 
     /// Does `member` hold a reference to `id`?
     pub fn has_ref(&self, _g: &Guard<'_>, id: ObjId, member: u32) -> bool {
-        self.valid(id).is_some_and(|o| self.w64(o + O_REFS).load(Ordering::Relaxed) & (1 << member) != 0)
+        self.valid(id).is_some_and(|o| self.bit_test(o + O_REFS, member))
     }
 
     /// This member's last proxy of `id` is gone.
@@ -617,10 +772,19 @@ impl Family {
         }
     }
 
-    fn drop_ref(&self, _g: &Guard<'_>, slot: u32, member: u32) {
+    fn drop_ref(&self, g: &Guard<'_>, slot: u32, member: u32) {
         let o = self.obj_off(slot);
-        let refs = self.w64(o + O_REFS).fetch_and(!(1 << member), Ordering::Relaxed) & !(1 << member);
-        if refs == 0 && self.get(o + O_KIND) != 0 {
+        if self.bit_clear(o + O_REFS, member) && self.get(o + O_KIND) != 0 {
+            if self.get(o + O_KIND) == ObjKind::Port as u32 {
+                self.discard_packets(g, slot);
+                for e in 0..ASSOC_CAP {
+                    let a = ASSOCS + e * ASSOC_SIZE;
+                    if self.get(a + A_STATE) != FREE && self.get(a + A_PORT) == slot {
+                        self.put(a + A_STATE, FREE);
+                    }
+                }
+            }
+            self.put(o + O_FLAGS, 0);
             let name = self.get(o + O_NAME);
             if name != 0 {
                 self.put(self.name_off(name - 1) + N_STATE, FREE);
@@ -646,6 +810,7 @@ impl Family {
         let off = self.waiter_off(w);
         self.put(off + W_MEMBER, self.member);
         self.put(off + W_TID, tid);
+        self.w32(off + W_PORT).store(0, Ordering::SeqCst);
         self.put(off + W_STATE, LIVE);
         Some(w)
     }
@@ -662,6 +827,7 @@ impl Family {
         for id in ids {
             self.unwatch(id.slot, w);
         }
+        self.w32(self.waiter_off(w) + W_PORT).store(0, Ordering::SeqCst);
         self.put(self.waiter_off(w) + W_STATE, FREE);
     }
 
@@ -676,6 +842,7 @@ impl Family {
         for slot in 0..OBJECT_CAP as u32 {
             self.unwatch(slot, w);
         }
+        self.w32(self.waiter_off(w) + W_PORT).store(0, Ordering::SeqCst);
         self.put(self.waiter_off(w) + W_STATE, FREE);
     }
 
@@ -707,6 +874,282 @@ impl Family {
     pub fn waiters_in_use(&self) -> usize {
         let _g = self.lock();
         (0..WAITER_CAP as u32).filter(|&w| self.get(self.waiter_off(w) + W_STATE) != FREE).count()
+    }
+
+    // ----- timers (D277) -----
+
+    /// A new family timer generation, above every process's local one.
+    pub fn next_timer_generation(&self, _g: &Guard<'_>) -> u64 {
+        self.w64(H_TIMER_GEN).fetch_add(1, Ordering::Relaxed)
+    }
+
+    /// The arming of timer `id` (an event slot made a timer), if it is one.
+    pub fn timer(&self, _g: &Guard<'_>, id: ObjId) -> Option<TimerArm> {
+        let o = self.valid(id)?;
+        let flags = self.get(o + O_FLAGS);
+        if flags & TF_TIMER == 0 {
+            return None;
+        }
+        let driver = self.get(o + O_DRIVER);
+        Some(TimerArm {
+            generation: self.w64(o + O_X0).load(Ordering::Relaxed),
+            armed: flags & TF_ARMED != 0,
+            realtime: flags & TF_REALTIME != 0,
+            due: self.w64(o + O_X1).load(Ordering::Relaxed),
+            period: self.get(o + O_PERIOD),
+            apc_tid: (flags & TF_APC != 0).then(|| self.get(o + O_APC_TID)),
+            driver: (driver != NO_MEMBER).then_some(driver),
+        })
+    }
+
+    /// Make event `id` a timer, or change its arming.
+    pub fn set_timer(&self, _g: &Guard<'_>, id: ObjId, t: TimerArm) -> Result<(), SyncError> {
+        let o = self.valid(id).ok_or(SyncError::Invalid)?;
+        if self.get(o + O_KIND) != ObjKind::Event as u32 {
+            return Err(SyncError::Invalid);
+        }
+        self.w64(o + O_X0).store(t.generation, Ordering::Relaxed);
+        self.w64(o + O_X1).store(t.due, Ordering::Relaxed);
+        self.put(o + O_PERIOD, t.period);
+        self.put(o + O_APC_TID, t.apc_tid.unwrap_or(0));
+        self.put(o + O_DRIVER, t.driver.unwrap_or(NO_MEMBER));
+        let flags = TF_TIMER
+            | if t.armed { TF_ARMED } else { 0 }
+            | if t.realtime { TF_REALTIME } else { 0 }
+            | if t.apc_tid.is_some() { TF_APC } else { 0 };
+        self.put(o + O_FLAGS, flags);
+        Ok(())
+    }
+
+    // ----- ports (D277) -----
+
+    fn packet_off(i: u32) -> usize {
+        PACKETS + (i as usize - 1) * PACKET_SIZE
+    }
+
+    /// Queue `packet` on port `id`: refused when closed (`Abandoned`) or the
+    /// pool is empty (`Overflow`). Pokes the most recent remover if the port
+    /// allows another active thread, and the port's plain waiters.
+    pub fn post(&self, g: &Guard<'_>, id: ObjId, packet: crate::sync::Packet) -> Result<(), SyncError> {
+        let o = self.valid(id).ok_or(SyncError::Invalid)?;
+        if self.get(o + O_KIND) != ObjKind::Port as u32 {
+            return Err(SyncError::Invalid);
+        }
+        if self.get(o + O_C) != 0 {
+            return Err(SyncError::Abandoned);
+        }
+        let i = self.get(H_FREE_PACKET);
+        if i == 0 {
+            return Err(SyncError::Overflow);
+        }
+        let p = Self::packet_off(i);
+        self.put(H_FREE_PACKET, self.get(p + P_NEXT));
+        self.w64(p + P_KEY).store(packet.key, Ordering::Relaxed);
+        self.w64(p + P_CONTEXT).store(packet.context, Ordering::Relaxed);
+        self.w64(p + P_INFO).store(packet.information, Ordering::Relaxed);
+        self.put(p + P_STATUS, packet.status);
+        self.put(p + P_NEXT, 0);
+        let tail = self.get(o + O_X0 + 4);
+        if tail == 0 {
+            self.put(o + O_X0, i);
+        } else {
+            self.put(Self::packet_off(tail) + P_NEXT, i);
+        }
+        self.put(o + O_X0 + 4, i);
+        self.put(o + O_X1, self.get(o + O_X1) + 1);
+        self.release_removers(id.slot);
+        self.poke_object(g, id.slot);
+        Ok(())
+    }
+
+    /// Packets queued on port `id`.
+    pub fn port_depth(&self, _g: &Guard<'_>, id: ObjId) -> Result<usize, SyncError> {
+        let o = self.valid(id).ok_or(SyncError::Invalid)?;
+        Ok(self.get(o + O_X1) as usize)
+    }
+
+    /// `(active, concurrency)` of port `id`.
+    pub fn port_counts(&self, id: ObjId) -> Option<(u32, u32)> {
+        let o = self.valid(id)?;
+        Some((self.w32(o + O_B).load(Ordering::SeqCst), self.get(o + O_A)))
+    }
+
+    /// Take up to `max` packets FIFO from port `id` for a thread that will
+    /// count as active, if the port is open, has packets, and allows another
+    /// active thread. The caller adds the thread to the active count.
+    pub fn take_packets(&self, _g: &Guard<'_>, id: ObjId, max: usize) -> Option<Vec<crate::sync::Packet>> {
+        let o = self.valid(id)?;
+        let count = self.get(o + O_X1) as usize;
+        if self.get(o + O_C) != 0 || count == 0 || self.w32(o + O_B).load(Ordering::SeqCst) >= self.get(o + O_A) {
+            return None;
+        }
+        let n = max.clamp(1, crate::sync::MAX_REMOVE).min(count);
+        let mut out = Vec::with_capacity(n);
+        for _ in 0..n {
+            let i = self.get(o + O_X0);
+            let p = Self::packet_off(i);
+            out.push(crate::sync::Packet {
+                key: self.w64(p + P_KEY).load(Ordering::Relaxed),
+                context: self.w64(p + P_CONTEXT).load(Ordering::Relaxed),
+                status: self.get(p + P_STATUS),
+                information: self.w64(p + P_INFO).load(Ordering::Relaxed),
+            });
+            let next = self.get(p + P_NEXT);
+            self.put(o + O_X0, next);
+            if next == 0 {
+                self.put(o + O_X0 + 4, 0);
+            }
+            self.put(p + P_NEXT, self.get(H_FREE_PACKET));
+            self.put(H_FREE_PACKET, i);
+        }
+        self.put(o + O_X1, (count - n) as u32);
+        Some(out)
+    }
+
+    fn discard_packets(&self, _g: &Guard<'_>, slot: u32) {
+        let o = self.obj_off(slot);
+        let mut i = self.get(o + O_X0);
+        while i != 0 {
+            let p = Self::packet_off(i);
+            let next = self.get(p + P_NEXT);
+            self.put(p + P_NEXT, self.get(H_FREE_PACKET));
+            self.put(H_FREE_PACKET, i);
+            i = next;
+        }
+        self.put(o + O_X0, 0);
+        self.put(o + O_X0 + 4, 0);
+        self.put(o + O_X1, 0);
+    }
+
+    /// Free packets in the pool (for tests).
+    pub fn free_packets(&self) -> usize {
+        let _g = self.lock();
+        let mut n = 0;
+        let mut i = self.get(H_FREE_PACKET);
+        while i != 0 {
+            n += 1;
+            i = self.get(Self::packet_off(i) + P_NEXT);
+        }
+        n
+    }
+
+    /// This member's association entry for port `id`, allocated on first
+    /// use (a thread of this member associates with the port).
+    pub fn assoc_entry(&self, _g: &Guard<'_>, id: ObjId) -> Result<u32, SyncError> {
+        self.valid(id).ok_or(SyncError::Invalid)?;
+        let mut free = None;
+        for e in 0..ASSOC_CAP {
+            let a = ASSOCS + e * ASSOC_SIZE;
+            if self.get(a + A_STATE) == FREE {
+                free = free.or(Some(e));
+            } else if self.get(a + A_PORT) == id.slot && self.get(a + A_MEMBER) == self.member {
+                return Ok(e as u32);
+            }
+        }
+        let e = free.ok_or(SyncError::Resources)?;
+        let a = ASSOCS + e * ASSOC_SIZE;
+        self.put(a + A_PORT, id.slot);
+        self.put(a + A_MEMBER, self.member);
+        self.w32(a + A_COUNT).store(0, Ordering::SeqCst);
+        self.put(a + A_STATE, LIVE);
+        Ok(e as u32)
+    }
+
+    /// A thread of this member starts (`+1`) or stops (`-1`) counting as
+    /// active on the port of association entry `e`. Atomic only: callable
+    /// under an engine lock, without the arena lock (D277). A decrement that
+    /// lets a packet go pokes the most recent remover.
+    pub fn active_add(&self, e: u32, delta: i32) {
+        let a = ASSOCS + e as usize * ASSOC_SIZE;
+        if self.get(a + A_STATE) == FREE {
+            return;
+        }
+        let slot = self.get(a + A_PORT);
+        let port = self.obj_off(slot);
+        let sat = |v: u32| {
+            Some(if delta >= 0 { v.saturating_add(delta as u32) } else { v.saturating_sub(delta.unsigned_abs()) })
+        };
+        let _ = self.w32(a + A_COUNT).fetch_update(Ordering::SeqCst, Ordering::SeqCst, sat);
+        let _ = self.w32(port + O_B).fetch_update(Ordering::SeqCst, Ordering::SeqCst, sat);
+        if delta < 0 {
+            self.release_removers(slot);
+        }
+    }
+
+    /// Register waiter slot `w` as a remover of port `id` (LIFO: the newest
+    /// registration is released first).
+    pub fn register_remover(&self, _g: &Guard<'_>, w: u32, id: ObjId) {
+        let seq = self.w32(H_SEQ).fetch_add(1, Ordering::SeqCst).wrapping_add(1);
+        let off = self.waiter_off(w);
+        self.w32(off + W_SEQ).store(seq, Ordering::SeqCst);
+        self.w32(off + W_PORT).store(id.slot + 1, Ordering::SeqCst);
+    }
+
+    /// Poke the most recent remover of port `slot` if the port has packets
+    /// and allows another active thread. Reads without the lock: a poke is
+    /// only a hint, and the remover checks again under the lock.
+    fn release_removers(&self, slot: u32) {
+        let o = self.obj_off(slot);
+        if self.get(o + O_X1) == 0 || self.w32(o + O_B).load(Ordering::SeqCst) >= self.get(o + O_A) {
+            return;
+        }
+        let mut best: Option<(u32, u32)> = None;
+        for w in 0..WAITER_CAP as u32 {
+            let off = self.waiter_off(w);
+            if self.w32(off + W_PORT).load(Ordering::SeqCst) == slot + 1 && self.get(off + W_STATE) != FREE {
+                let seq = self.w32(off + W_SEQ).load(Ordering::SeqCst);
+                if best.is_none_or(|(s, _)| seq.wrapping_sub(s) as i32 > 0) {
+                    best = Some((seq, w));
+                }
+            }
+        }
+        if let Some((_, w)) = best {
+            self.poke(w);
+        }
+    }
+
+    /// A remover left without a packet: the next most recent may take one.
+    pub fn remover_left(&self, _g: &Guard<'_>, id: ObjId) {
+        self.release_removers(id.slot);
+    }
+
+    /// `member` holds a handle to port `id`.
+    pub fn add_handle(&self, _g: &Guard<'_>, id: ObjId, member: u32) {
+        if let Some(o) = self.valid(id) {
+            self.bit_set(o + O_HANDLES, member);
+        }
+    }
+
+    /// This member's last handle to port `id` closed; the port closes when
+    /// no member holds one (D277).
+    pub fn close_port_handle(&self, id: ObjId) {
+        let g = self.lock();
+        if self.valid(id).is_some() {
+            self.drop_handle_bit(&g, id.slot, self.member);
+        }
+    }
+
+    /// Member `member` no longer holds a handle to port `id` (tests, and
+    /// the sweep's own path).
+    pub fn close_port_handle_with(&self, g: &Guard<'_>, id: ObjId, member: u32) {
+        if self.valid(id).is_some() {
+            self.drop_handle_bit(g, id.slot, member);
+        }
+    }
+
+    fn drop_handle_bit(&self, g: &Guard<'_>, slot: u32, member: u32) {
+        let o = self.obj_off(slot);
+        if self.bit_test(o + O_HANDLES, member) && self.bit_clear(o + O_HANDLES, member) && self.get(o + O_C) == 0 {
+            self.put(o + O_C, 1);
+            self.discard_packets(g, slot);
+            self.poke_object(g, slot);
+            for w in 0..WAITER_CAP as u32 {
+                let off = self.waiter_off(w);
+                if self.get(off + W_STATE) != FREE && self.w32(off + W_PORT).load(Ordering::SeqCst) == slot + 1 {
+                    self.poke(w);
+                }
+            }
+        }
     }
 
     // ----- names (D273) -----

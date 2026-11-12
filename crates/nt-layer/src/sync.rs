@@ -217,6 +217,8 @@ fn kind_of(s: ObjState) -> Kind {
         ObjState::Semaphore { count, max } => Kind::Semaphore { count, max },
         ObjState::Mutex { owner, count, dead } => Kind::Mutex { owner, count, dead },
         ObjState::Event { manual, signaled } => Kind::Event { manual, signaled },
+        // Never an engine object's state: a family port lives in the arena.
+        ObjState::Port { .. } => Kind::Port,
     }
 }
 
@@ -469,6 +471,11 @@ struct State {
     /// The proxy of each family object this process holds (D272): its local
     /// id, so that one family object has one proxy.
     proxies: HashMap<ObjId, (u64, Weak<ObjRef>)>,
+    /// The family arena (D272), for the atomic active counts of family
+    /// ports (D277).
+    family: Option<Arc<Family>>,
+    /// This member's association entry per family port proxy (D277).
+    port_entries: HashMap<u64, u32>,
 }
 
 #[derive(Debug, Default)]
@@ -633,6 +640,11 @@ impl State {
     /// which may release a remover there. The port, if it has one.
     fn deactivate(&mut self, owner: u32) -> Option<u64> {
         let p = *self.assoc.get(&owner)?;
+        // A family port: atomic counts in the arena, no arena lock (D277).
+        if let (Some(&e), Some(fam)) = (self.port_entries.get(&p), &self.family) {
+            fam.active_add(e, -1);
+            return Some(p);
+        }
         if let Some(port) = self.port_mut(p) {
             port.active = port.active.saturating_sub(1);
         }
@@ -643,6 +655,12 @@ impl State {
     /// `owner` runs again: it counts on port `p` if it is still associated
     /// with it (it may exceed the concurrency value for a while, D267).
     fn reactivate(&mut self, owner: u32, p: u64) {
+        if self.assoc.get(&owner) == Some(&p)
+            && let (Some(&e), Some(fam)) = (self.port_entries.get(&p), &self.family)
+        {
+            fam.active_add(e, 1);
+            return;
+        }
         if self.assoc.get(&owner) == Some(&p)
             && let Some(port) = self.port_mut(p)
         {
@@ -825,7 +843,9 @@ impl Engine {
     /// Join `family` (D272): from now on objects can be promoted and
     /// imported. Once only; a second call is refused.
     pub fn set_family(&self, family: Arc<Family>) -> Result<(), SyncError> {
-        self.shared.family.set(family).map_err(|_| SyncError::Invalid)
+        self.shared.family.set(family.clone()).map_err(|_| SyncError::Invalid)?;
+        lock(&self.shared).family = Some(family);
+        Ok(())
     }
 
     /// Is `o` a proxy of a family object?
@@ -851,6 +871,9 @@ impl Engine {
             return Ok(fid);
         }
         let kind = st.objs.get(&id).map(|x| x.kind).ok_or(NtStatus::INVALID_PARAMETER)?;
+        if kind == Kind::Port {
+            return Self::promote_port(fam, &g, &mut st, o, id);
+        }
         let state = state_of(kind).ok_or(NtStatus::NOT_SUPPORTED)?;
         let fid = fam.create_object(&g, state)?;
         let obj = st.objs.get_mut(&id).expect("looked up above");
@@ -859,6 +882,52 @@ impl Engine {
         let _ = o.0.family.set(fid);
         st.proxies.insert(fid, (id, Arc::downgrade(&o.0)));
         for wid in queued {
+            st.finish_retry(wid);
+        }
+        Ok(fid)
+    }
+
+    /// Promote a completion port (D277): its concurrency, closed flag and
+    /// queued packets move into the arena, its active threads become this
+    /// member's association entry, and its removers start again on the
+    /// family path.
+    fn promote_port(
+        fam: &Family,
+        g: &crate::family::Guard<'_>,
+        st: &mut State,
+        o: &SyncObject,
+        id: u64,
+    ) -> Result<ObjId, nt_types::NtStatus> {
+        let port = st.port_mut(id).ok_or(nt_types::NtStatus::INVALID_PARAMETER)?;
+        let (concurrency, closed, active) = (port.concurrency, port.closed, port.active);
+        let packets: Vec<Packet> = port.packets.drain(..).collect();
+        let removers = std::mem::take(&mut port.waiters);
+        let fid = fam.create_object(g, ObjState::Port { concurrency, closed: false })?;
+        for p in packets {
+            if fam.post(g, fid, p).is_err() {
+                fam.release_with(g, fid);
+                return Err(nt_types::NtStatus::INSUFFICIENT_RESOURCES);
+            }
+        }
+        if closed {
+            let _ = fam.set_state_quiet(g, fid, ObjState::Port { concurrency, closed: true });
+        }
+        let e = fam.assoc_entry(g, fid).map_err(|_| nt_types::NtStatus::INSUFFICIENT_RESOURCES)?;
+        for _ in 0..active {
+            fam.active_add(e, 1);
+        }
+        let obj = st.objs.get_mut(&id).expect("looked up above");
+        obj.kind = Kind::Shared(fid);
+        obj.port = None;
+        let queued: Vec<u64> = obj.all.drain(..).chain(obj.any.drain(..)).chain(removers).collect();
+        let _ = o.0.family.set(fid);
+        st.proxies.insert(fid, (id, Arc::downgrade(&o.0)));
+        st.port_entries.insert(id, e);
+        for wid in queued {
+            // A remover counted nowhere while it waited: it starts again.
+            if let Some(w) = st.waiters.get_mut(&wid) {
+                w.counted = None;
+            }
             st.finish_retry(wid);
         }
         Ok(fid)
@@ -1383,6 +1452,12 @@ impl Engine {
     /// (`Abandoned`).
     pub fn post(&self, port: &SyncObject, packet: Packet, bounded: bool) -> Result<(), SyncError> {
         let id = self.id(port)?;
+        if let Some((fam, fid)) = self.family_of(port) {
+            // The family pool is the bound of every port (D277).
+            let _ = bounded;
+            let g = fam.lock();
+            return fam.post(&g, fid, packet);
+        }
         let mut st = lock(&self.shared);
         let p = st.port_mut(id).ok_or(SyncError::Invalid)?;
         if p.closed {
@@ -1404,10 +1479,138 @@ impl Engine {
     /// (alertable, user APCs queued or an alert), `Abandoned` (the port
     /// closed) or `Cancelled` (process exit) take none.
     pub fn remove(&self, r: RemoveSpec<'_>) -> Result<Vec<Packet>, SyncError> {
+        loop {
+            // `None`: the port was promoted while this removal waited (D277).
+            if let Some(p) = self.remove_local(r)? {
+                return Ok(p);
+            }
+        }
+    }
+
+    /// A removal from a family port (D277): the remover takes packets
+    /// itself under the arena lock and then the engine lock, else sleeps on
+    /// its poke word, the most recent remover first.
+    fn remove_family(&self, fam: &Arc<Family>, r: RemoveSpec<'_>, fid: ObjId) -> Result<Vec<Packet>, SyncError> {
+        let RemoveSpec { port, owner, max, timeout, alertable } = r;
+        let id = self.id(port)?;
+        let deadline = Deadline::new(timeout);
+        let outcome = Arc::new(Outcome::default());
+        let mut slot: Option<u32> = None;
+        let mut queued: Option<u64> = None;
+        let mut first = true;
+        loop {
+            let g = fam.lock();
+            let mut st = lock(&self.shared);
+            if let Some(wid) = queued.take() {
+                st.dequeue(wid);
+            }
+            if let Some(w) = slot.take() {
+                fam.unregister_waiter(&g, w, &[]);
+            }
+            let ended = outcome.ended();
+            outcome.word.store(0, Ordering::Relaxed);
+            // Leaving without a packet: the thread runs again and counts on
+            // the port, and the next most recent remover may take a packet.
+            let leave = |st: &mut State, first: bool, e: SyncError| {
+                if !first
+                    && st.assoc.get(&owner) == Some(&id)
+                    && let Some(&entry) = st.port_entries.get(&id)
+                {
+                    fam.active_add(entry, 1);
+                }
+                fam.remover_left(&g, fid);
+                Err(e)
+            };
+            if let Some(Ended::Done(Err(e))) = ended {
+                return leave(&mut st, first, e);
+            }
+            if st.cancelled(owner) {
+                return leave(&mut st, first, SyncError::Cancelled);
+            }
+            match fam.state(&g, fid) {
+                Ok(ObjState::Port { closed: true, .. }) => {
+                    if st.assoc.get(&owner) == Some(&id) {
+                        st.assoc.remove(&owner);
+                    }
+                    return Err(SyncError::Abandoned);
+                }
+                Ok(ObjState::Port { .. }) => {}
+                _ => return Err(SyncError::Invalid),
+            }
+            if first {
+                first = false;
+                let e = fam.assoc_entry(&g, fid)?;
+                st.port_entries.insert(id, e);
+                // Stop counting where the thread counted (D267 item 7).
+                match st.assoc.get(&owner).copied() {
+                    Some(q) if q != id => {
+                        st.deactivate(owner);
+                    }
+                    Some(_) => fam.active_add(e, -1),
+                    None => {}
+                }
+                st.assoc.insert(owner, id);
+            }
+            if alertable && st.user_apcs.contains(&owner) {
+                st.alerts.remove(&owner);
+                return leave(&mut st, first, SyncError::Alerted);
+            }
+            if let Some(packets) = fam.take_packets(&g, fid, max) {
+                if let Some(&e) = st.port_entries.get(&id) {
+                    fam.active_add(e, 1);
+                }
+                return Ok(packets);
+            }
+            if alertable && st.alerts.remove(&owner) {
+                return leave(&mut st, first, SyncError::Alerted);
+            }
+            if deadline.remaining().is_none() {
+                return leave(&mut st, first, SyncError::Timeout);
+            }
+            let Some(w) = fam.register_waiter(&g, owner) else {
+                return leave(&mut st, first, SyncError::Resources);
+            };
+            fam.register_remover(&g, w, fid);
+            slot = Some(w);
+            let wid = st.next_waiter;
+            st.next_waiter += 1;
+            st.waiters.insert(
+                wid,
+                Waiter {
+                    objs: Vec::new(),
+                    owner,
+                    outcome: outcome.clone(),
+                    alertable,
+                    sleeping: false,
+                    remove: None,
+                    counted: None,
+                    poke: Some((fam.clone(), w)),
+                },
+            );
+            queued = Some(wid);
+            let seq = fam.waiter_word(w).load(Ordering::Acquire);
+            drop(st);
+            drop(g);
+            let sleep = deadline.remaining().unwrap_or(Duration::ZERO).min(crate::family::MAX_SLEEP);
+            if !sys::shm::futex_wait(fam.waiter_word(w), seq, sleep) {
+                fam.sweep_if_due();
+            }
+        }
+    }
+
+    /// A removal from an engine port: `Ok(None)` to start again (the port
+    /// became a family port).
+    fn remove_local(&self, r: RemoveSpec<'_>) -> Result<Option<Vec<Packet>>, SyncError> {
+        if let Some((fam, fid)) = self.family_of(r.port) {
+            return self.remove_family(fam, r, fid).map(Some);
+        }
         let RemoveSpec { port, owner, max, timeout, alertable } = r;
         let id = self.id(port)?;
         let deadline = Deadline::new(timeout);
         let mut st = lock(&self.shared);
+        if matches!(st.objs.get(&id).map(|o| o.kind), Some(Kind::Shared(_))) {
+            return Ok(None);
+        }
         if st.cancelled(owner) {
             return Err(SyncError::Cancelled);
         }
@@ -1439,7 +1642,7 @@ impl Engine {
         }
         if let Some(packets) = st.take_packets(id, max) {
             st.reactivate(owner, id);
-            return Ok(packets);
+            return Ok(Some(packets));
         }
         if alertable && st.alerts.remove(&owner) {
             st.reactivate(owner, id);
@@ -1468,10 +1671,10 @@ impl Engine {
         }
         match self.block(st, wid, &outcome, owner, deadline) {
             Ended::Done(r) => r?,
-            // A remover waits in no object's queue: nothing promotes it.
-            Ended::Retry => return Err(SyncError::Invalid),
+            // The port was promoted: start again on the family path.
+            Ended::Retry => return Ok(None),
         };
-        Ok(std::mem::take(&mut *outcome.packets.lock().unwrap_or_else(|e| e.into_inner())))
+        Ok(Some(std::mem::take(&mut *outcome.packets.lock().unwrap_or_else(|e| e.into_inner()))))
     }
 
     /// The port's last handle closed (D267 item 8): its removers end with
@@ -1479,6 +1682,13 @@ impl Engine {
     /// with it any more, and later posts are refused.
     pub fn close_port(&self, port: &SyncObject) {
         let Ok(id) = self.id(port) else { return };
+        if let Some((fam, fid)) = self.family_of(port) {
+            // This member's last handle: the port closes with the family's
+            // last (D277).
+            fam.close_port_handle(fid);
+            lock(&self.shared).assoc.retain(|_, q| *q != id);
+            return;
+        }
         let mut st = lock(&self.shared);
         let Some(p) = st.port_mut(id) else { return };
         p.closed = true;
@@ -1493,12 +1703,20 @@ impl Engine {
     /// Packets queued on `port` (`NtQueryIoCompletion`'s `Depth`).
     pub fn port_depth(&self, port: &SyncObject) -> Result<usize, SyncError> {
         let id = self.id(port)?;
+        if let Some((fam, fid)) = self.family_of(port) {
+            let g = fam.lock();
+            return fam.port_depth(&g, fid);
+        }
         lock(&self.shared).port_mut(id).map(|p| p.packets.len()).ok_or(SyncError::Invalid)
     }
 
     /// `(active threads, waiting removers)` of `port` (for tests).
     pub fn port_counts(&self, port: &SyncObject) -> Result<(u32, usize), SyncError> {
         let id = self.id(port)?;
+        if let Some((fam, fid)) = self.family_of(port) {
+            // Family removers are not counted per port here.
+            return fam.port_counts(fid).map(|(active, _)| (active, 0)).ok_or(SyncError::Invalid);
+        }
         lock(&self.shared).port_mut(id).map(|p| (p.active, p.waiters.len())).ok_or(SyncError::Invalid)
     }
 

@@ -216,6 +216,11 @@ fn encode_record(w: &mut Writer, r: &HandleRecord) {
             p.u32(*file as u32);
             p.units(name.as_deref().unwrap_or(&[]));
         }
+        Inherited::Port { id, name } => {
+            p.u32(id.slot);
+            p.u32(id.generation);
+            p.units(name.as_deref().unwrap_or(&[]));
+        }
     }
     w.u64(r.value);
     w.u32(r.access);
@@ -422,10 +427,11 @@ fn decode_record(r: &mut Reader<'_>) -> R<HandleRecord> {
             2 => StdStream::Stderr,
             _ => return Err(bad("unknown std stream")),
         }),
-        kind::EVENT | kind::MUTANT | kind::SEMAPHORE => {
+        kind::EVENT | kind::MUTANT | kind::SEMAPHORE | kind::TIMER => {
             let kind = match k {
                 kind::EVENT => SyncKind::Event,
                 kind::MUTANT => SyncKind::Mutant,
+                kind::TIMER => SyncKind::Timer,
                 _ => SyncKind::Semaphore,
             };
             let id = ObjId { slot: p.u32()?, generation: p.u32()? };
@@ -442,7 +448,11 @@ fn decode_record(r: &mut Reader<'_>) -> R<HandleRecord> {
             };
             Inherited::Section { fd, size, protection, file, name: decode_name(&mut p)? }
         }
-        kind::TIMER | kind::PROCESS | kind::THREAD | kind::IO_COMPLETION => {
+        kind::IO_COMPLETION => {
+            let id = ObjId { slot: p.u32()?, generation: p.u32()? };
+            Inherited::Port { id, name: decode_name(&mut p)? }
+        }
+        kind::PROCESS | kind::THREAD => {
             return Err(bad("a record kind version 1 does not transfer"));
         }
         _ => return Err(bad("unknown record kind")),

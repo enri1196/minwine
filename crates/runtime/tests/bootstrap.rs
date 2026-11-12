@@ -454,3 +454,115 @@ fn role_tree_3() {
     })();
     std::fs::write(d.join("g3-ok"), r).unwrap();
 }
+
+// ----- family timers and ports across processes (D277) -----
+
+const TIMER: Handle = Handle(16);
+const PORT: Handle = Handle(20);
+const TP_EVENT: Handle = Handle(24);
+
+fn mono() -> u64 {
+    sys::timer::monotonic_ns() / 100
+}
+
+fn real() -> u64 {
+    nt_types::sync::UNIX_EPOCH_AS_NT as u64 + sys::timer::realtime_ns() / 100
+}
+
+impl Nt {
+    fn set_timer(&mut self, due_ms: i64) {
+        let req =
+            nt_layer::timers::SetTimer { due: -due_ms * 10_000, routine: 0, context: 0, resume: false, period: 0 };
+        let ctx = self.ctx;
+        assert_eq!(self.b.set_timer(&ctx, TIMER, req, mono()).map(|r| r.1), Ok(NtStatus::SUCCESS));
+    }
+
+    /// Run the timer scheduler's pass by hand until `done`, at most `ms`.
+    fn drive_until(&mut self, ms: u64, mut done: impl FnMut(&mut Nt) -> bool) -> bool {
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_millis(ms) {
+            self.b.fire_due(mono(), real());
+            if done(self) {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        false
+    }
+
+    fn post(&mut self, key: u64) -> NtStatus {
+        self.call(Sysno::NtSetIoCompletion, &[PORT.0, key, key << 4, 0, key + 1])
+    }
+
+    fn remove(&mut self, ms: i64) -> (NtStatus, u64) {
+        self.m.write_u64(TIME, (-ms * 10_000) as u64).unwrap();
+        let st = self.call(Sysno::NtRemoveIoCompletion, &[PORT.0, BUF, BUF + 8, IOSB, TIME]);
+        (st, self.m.read_u64(BUF).unwrap())
+    }
+}
+
+/// An inherited timer and port: the child's posts reach the parent's
+/// blocked removal and back; a timer the child drives wakes the parent; a
+/// timer the child set and left behind when it exited is adopted and fired
+/// by the parent; the child's handle closing leaves the parent's port open.
+#[test]
+fn an_inherited_timer_and_port_are_one_timer_and_one_port() {
+    if role().is_some() {
+        return;
+    }
+    let d = scratch("tp");
+    let mut p = Nt::new(root_layer(&d), CallCtx { pid: 8, tid: 12 });
+    let oa = p.oa(None, OBJ_INHERIT);
+    assert_eq!(p.handle_out(Sysno::NtCreateTimer, &[OUT, 0x1F_0003, oa, 1]), TIMER);
+    let oa = p.oa(None, OBJ_INHERIT);
+    assert_eq!(p.handle_out(Sysno::NtCreateIoCompletion, &[OUT, 0x1F_0003, oa, 2]), PORT);
+    assert_eq!(p.event(None), TP_EVENT);
+    let child = spawn_child(&mut p, &d, "tp", "role_tp_child");
+    // 1. Packets from the child reach this blocked removal, in order.
+    for key in [1, 2, 3] {
+        assert_eq!(p.remove(10_000), (NtStatus::SUCCESS, key), "packet {key}");
+    }
+    // 2. Two packets back to the child, once it may remove.
+    assert_eq!(p.call(Sysno::NtSetEvent, &[TP_EVENT.0, 0]), NtStatus::SUCCESS);
+    assert_eq!(p.post(10), NtStatus::SUCCESS);
+    assert_eq!(p.post(11), NtStatus::SUCCESS);
+    // 3. The child drives a timer: its expiry wakes this wait.
+    assert_eq!(p.wait(&[TIMER], false, 10_000), NtStatus::SUCCESS, "the child's timer");
+    // A set resets the signal: let the child set it again only now.
+    assert_eq!(p.call(Sysno::NtSetEvent, &[TP_EVENT.0, 0]), NtStatus::SUCCESS);
+    // 4. The child set the timer again and exited: adopt and fire it.
+    finish(child, Duration::from_secs(10));
+    let adopted = p.drive_until(5_000, |n| n.wait(&[TIMER], false, 0) == NtStatus::SUCCESS);
+    assert!(adopted, "the orphaned timer fired here");
+    // 5. The child's handle went with it; this one keeps the port open.
+    assert_eq!(p.post(20), NtStatus::SUCCESS);
+    assert_eq!(p.remove(0), (NtStatus::SUCCESS, 20));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn role_tp_child() {
+    if role().as_deref() != Some("tp") {
+        return;
+    }
+    let mut c = receive();
+    std::thread::sleep(Duration::from_millis(50));
+    for key in [1, 2, 3] {
+        assert_eq!(c.post(key), NtStatus::SUCCESS);
+    }
+    // Let the parent take all three before this thread removes anything.
+    assert_eq!(c.wait(&[TP_EVENT], false, 10_000), NtStatus::SUCCESS);
+    assert_eq!(c.remove(10_000), (NtStatus::SUCCESS, 10));
+    assert_eq!(c.remove(10_000), (NtStatus::SUCCESS, 11));
+    c.set_timer(50);
+    let start = Instant::now();
+    while c.b.fire_due(mono(), real()).signalled == 0 {
+        assert!(start.elapsed() < Duration::from_secs(5), "the timer did not fire here");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    // Set it again once the parent saw the expiry, far enough ahead, and
+    // exit without firing it.
+    assert_eq!(c.wait(&[TP_EVENT], false, 10_000), NtStatus::SUCCESS);
+    c.set_timer(300);
+    std::process::exit(0);
+}

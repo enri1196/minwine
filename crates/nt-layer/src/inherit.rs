@@ -39,10 +39,12 @@ pub mod kind {
     pub const MUTANT: u16 = 5;
     pub const SEMAPHORE: u16 = 6;
     pub const SECTION: u16 = 7;
-    /// Reserved in version 1: refused on both sides.
+    /// A waitable timer (D277).
     pub const TIMER: u16 = 8;
+    /// Reserved: refused on both sides until Task 14.
     pub const PROCESS: u16 = 9;
     pub const THREAD: u16 = 10;
+    /// A completion port (D277).
     pub const IO_COMPLETION: u16 = 11;
 }
 
@@ -87,6 +89,11 @@ pub enum Inherited {
         file: bool,
         name: Option<Vec<u16>>,
     },
+    /// A completion port, a family object (D277).
+    Port {
+        id: ObjId,
+        name: Option<Vec<u16>>,
+    },
 }
 
 impl Inherited {
@@ -101,6 +108,7 @@ impl Inherited {
             Inherited::Sync { kind: SyncKind::Semaphore, .. } => kind::SEMAPHORE,
             Inherited::Sync { kind: SyncKind::Timer, .. } => kind::TIMER,
             Inherited::Section { .. } => kind::SECTION,
+            Inherited::Port { .. } => kind::IO_COMPLETION,
         }
     }
 
@@ -117,7 +125,7 @@ impl Inherited {
     pub fn family_ids(&self) -> Vec<ObjId> {
         match self {
             Inherited::File { event: Some(e), .. } => vec![*e],
-            Inherited::Sync { id, .. } => vec![*id],
+            Inherited::Sync { id, .. } | Inherited::Port { id, .. } => vec![*id],
             _ => Vec::new(),
         }
     }
@@ -230,6 +238,7 @@ impl NtLayer {
             }
         };
         let mut ids = Vec::new();
+        let mut ports = Vec::new();
         for h in handles {
             let e = self.handles.get(h)?;
             let (access, inherit, protect) = (e.access.0, e.inherit, e.protect);
@@ -238,11 +247,15 @@ impl NtLayer {
                 Object::NullDevice => Inherited::NullDevice,
                 Object::StdStream(s) => Inherited::StdStream(s),
                 Object::Sync(s) => {
-                    if s.kind == SyncKind::Timer {
-                        return Err(unsupported());
-                    }
-                    let id = self.engine.promote(&s.obj)?;
+                    let id = if s.kind == SyncKind::Timer {
+                        crate::timers::promote(self, &s)?
+                    } else {
+                        self.engine.promote(&s.obj)?
+                    };
                     Inherited::Sync { kind: s.kind, id, name: name_units(&s.name) }
+                }
+                Object::IoCompletion(p) => {
+                    Inherited::Port { id: self.engine.promote(&p.obj)?, name: name_units(&p.name) }
                 }
                 Object::Section(s) => Inherited::Section {
                     fd: fds.index(Arc::as_ptr(&s.core) as usize, s.core.backing.descriptor())?,
@@ -251,8 +264,11 @@ impl NtLayer {
                     file: s.core.file,
                     name: name_units(&s.name),
                 },
-                Object::Process | Object::Thread(_) | Object::IoCompletion(_) => return Err(unsupported()),
+                Object::Process | Object::Thread(_) => return Err(unsupported()),
             };
+            if let Inherited::Port { id, .. } = &object {
+                ports.push(*id);
+            }
             ids.extend(object.family_ids());
             export.records.push(HandleRecord { value: h.0, access, inherit, protect, object });
         }
@@ -261,6 +277,10 @@ impl NtLayer {
             if !family.add_ref(&g, id, member) {
                 return Err(NtStatus::INVALID_HANDLE);
             }
+        }
+        // The child holds a handle to each port it inherits (D277).
+        for id in ports {
+            family.add_handle(&g, id, member);
         }
         drop(g);
         export.fds = fds.list;
@@ -325,7 +345,10 @@ impl NtLayer {
             ids.1,
             crate::threads::process_affinity(b.system.number_of_processors),
         );
-        let entries = import(&b.engine, &family, records, fds, &b.sections)?;
+        let (entries, family_timers) = import(&b.engine, &family, records, fds, &b.sections)?;
+        for t in &family_timers {
+            crate::timers::register(&mut b, t);
+        }
         let mut table = crate::handles::HandleTable::new(crate::handles::HandleTable::DEFAULT_LIMIT);
         for (value, entry) in entries {
             table.insert_at(Handle(value), entry)?;
@@ -351,6 +374,10 @@ impl NtLayer {
     }
 }
 
+/// The entries an import built, by handle value, and the family timers
+/// among them.
+type Imported = (Vec<(u64, Entry)>, Vec<Arc<SyncHandle>>);
+
 /// Build every inherited object, one per descriptor or family object,
 /// before any is published.
 fn import(
@@ -359,7 +386,8 @@ fn import(
     records: &[HandleRecord],
     fds: &mut [Option<OwnedFd>],
     sections: &crate::sections::Registry,
-) -> Result<Vec<(u64, Entry)>, NtStatus> {
+) -> Result<Imported, NtStatus> {
+    let mut timers = Vec::new();
     let bad = NtStatus::INVALID_PARAMETER;
     // Validate first: values, descriptors, the arena.
     let mut seen = std::collections::HashSet::new();
@@ -384,6 +412,7 @@ fn import(
     let mut files: HashMap<u32, Arc<FileObject>> = HashMap::new();
     let mut syncs: HashMap<ObjId, Arc<SyncHandle>> = HashMap::new();
     let mut secs: HashMap<u32, Arc<SectionObject>> = HashMap::new();
+    let mut port_objs: HashMap<ObjId, Arc<crate::ports::PortObject>> = HashMap::new();
     let mut out = Vec::new();
     for r in records {
         let object = match &r.object {
@@ -415,20 +444,41 @@ fn import(
             Inherited::NullDevice => Object::NullDevice,
             Inherited::StdStream(s) => Object::StdStream(*s),
             Inherited::Sync { kind, id, name } => {
-                if *kind == SyncKind::Timer {
-                    return Err(bad);
-                }
                 let s = match syncs.get(id) {
                     Some(s) => s.clone(),
                     None => {
+                        let is_timer = {
+                            let g = family.lock();
+                            family.timer(&g, *id).is_some()
+                        };
+                        if is_timer != (*kind == SyncKind::Timer) {
+                            return Err(bad);
+                        }
                         let obj = engine.import(*id).map_err(|_| NtStatus::INVALID_HANDLE)?;
                         let name = name.as_ref().map(|n| String::from_utf16_lossy(n));
-                        let s = Arc::new(SyncHandle { kind: *kind, obj, name, timer: None });
+                        let timer = is_timer.then(Default::default);
+                        let s = Arc::new(SyncHandle { kind: *kind, obj, name, timer });
+                        if is_timer {
+                            timers.push(s.clone());
+                        }
                         syncs.insert(*id, s.clone());
                         s
                     }
                 };
                 Object::Sync(s)
+            }
+            Inherited::Port { id, name } => {
+                let p = match port_objs.get(id) {
+                    Some(p) => p.clone(),
+                    None => {
+                        let obj = engine.import(*id).map_err(|_| NtStatus::INVALID_HANDLE)?;
+                        let name = name.as_ref().map(|n| String::from_utf16_lossy(n));
+                        let p = Arc::new(crate::ports::PortObject { obj, name });
+                        port_objs.insert(*id, p.clone());
+                        p
+                    }
+                };
+                Object::IoCompletion(p)
             }
             Inherited::Section { fd, size, protection, file, name } => {
                 if let Some(s) = secs.get(fd) {
@@ -458,5 +508,5 @@ fn import(
         };
         out.push((r.value, Entry { object, access: Access(r.access), inherit: r.inherit, protect: r.protect }));
     }
-    Ok(out)
+    Ok((out, timers))
 }

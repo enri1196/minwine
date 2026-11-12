@@ -195,22 +195,11 @@ fn a_name_in_one_family_is_not_found_by_an_independent_root() {
 
 #[test]
 fn objects_that_do_not_transfer_end_the_export_and_roll_it_back() {
-    for which in ["timer", "port", "thread", "delete-on-close"] {
+    for which in ["thread", "delete-on-close"] {
         let mut p = T::new(&format!("inherit-refuse-{which}"));
         let ev = p.inh_event(None);
         p.inheritable(ev);
         let h = match which {
-            "timer" => {
-                let oa = p.oa_named(None);
-                let (st, h) = p.out_handle(RawCall::new(Sysno::NtCreateTimer, &[OUT, 0x1F_0003, oa, 0]));
-                assert_eq!(st, NtStatus::SUCCESS);
-                h
-            }
-            "port" => {
-                let (st, h) = p.out_handle(RawCall::new(Sysno::NtCreateIoCompletion, &[OUT, 0x1F_0003, 0, 1]));
-                assert_eq!(st, NtStatus::SUCCESS);
-                h
-            }
             "thread" => {
                 let (st, h) = p.out_handle(RawCall::new(
                     Sysno::NtDuplicateObject,
@@ -323,4 +312,128 @@ fn ids_come_from_one_family_allocator_once_a_family_exists() {
     assert!(ids.windows(2).all(|w| w[1] > w[0]));
     // Pseudo-handles stay each process's own.
     assert_eq!(c.inh_poll(Handle::CURRENT_PROCESS), NtStatus::TIMEOUT, "the child's own process, still running");
+}
+
+// ----- family timers (D277) -----
+
+const REAL: u64 = 0x01DB_0000_0000_0000;
+
+impl T {
+    /// An inheritable synchronization timer.
+    fn inh_timer(&mut self) -> Handle {
+        let oa = self.oa_named(None);
+        let (st, h) = self.out_handle(RawCall::new(Sysno::NtCreateTimer, &[OUT, 0x1F_0003, oa, 1]));
+        assert_eq!(st, NtStatus::SUCCESS);
+        self.inheritable(h);
+        h
+    }
+
+    fn fam_set_timer(&mut self, ctx: &CallCtx, h: Handle, due: i64, period: u32, routine: u64, now: u64) {
+        let req = crate::timers::SetTimer { due, routine, context: 7, resume: false, period };
+        assert_eq!(self.b.set_timer(ctx, h, req, now).map(|r| r.1), Ok(NtStatus::SUCCESS));
+    }
+}
+
+/// A parent with an inheritable timer and the child that inherited it.
+fn timer_pair(name: &str) -> (T, T, Handle) {
+    let mut p = T::new(&format!("{name}-parent"));
+    let t = p.inh_timer();
+    let export = p.b.export_inheritable(None, 40).unwrap();
+    let c = child_of(&p, &export, &format!("{name}-child")).unwrap();
+    export.commit();
+    (p, c, t)
+}
+
+#[test]
+fn a_family_timer_fires_once_in_its_driver_and_signals_every_member() {
+    let (mut p, mut c, t) = timer_pair("ftimer");
+    assert!(p.b.has_family_timers() && c.b.has_family_timers());
+    // The child sets it: the child drives it.
+    c.fam_set_timer(&CHILD, t, -10_000, 0, 0, 1_000_000);
+    assert_eq!(p.b.fire_due(2_000_000, REAL).signalled, 0, "the parent does not drive it");
+    assert_eq!(p.inh_poll(t), NtStatus::TIMEOUT);
+    assert_eq!(c.b.fire_due(2_000_000, REAL).signalled, 1);
+    assert_eq!(c.b.fire_due(3_000_000, REAL).signalled, 0, "one expiry");
+    assert_eq!(p.inh_poll(t), NtStatus::SUCCESS, "set through the arena");
+    assert_eq!(c.inh_poll_as(&CHILD, t), NtStatus::TIMEOUT, "a synchronization timer is taken once");
+    // The parent re-sets it: now the parent drives it, and the child's old
+    // state cannot fire.
+    p.fam_set_timer(&CTX, t, -10_000, 0, 0, 5_000_000);
+    assert_eq!(c.b.fire_due(9_000_000, REAL).signalled, 0);
+    assert_eq!(p.b.fire_due(9_000_000, REAL).signalled, 1);
+    assert_eq!(c.inh_poll_as(&CHILD, t), NtStatus::SUCCESS);
+    // A cancel in one member disarms it for all.
+    p.fam_set_timer(&CTX, t, -10_000, 0, 0, 10_000_000);
+    assert_eq!(c.b.cancel_timer(t), Ok(false));
+    assert_eq!(p.b.fire_due(20_000_000, REAL).signalled, 0, "cancelled by the child");
+}
+
+#[test]
+fn a_member_that_holds_a_timer_it_does_not_drive_watches_for_orphans() {
+    let (mut p, mut c, t) = timer_pair("fwatch");
+    c.fam_set_timer(&CHILD, t, -10_000_000, 0, 0, 1_000_000);
+    p.b.fire_due(1_000_000, REAL);
+    let (mono, _) = p.b.timer_deadlines();
+    assert_eq!(mono, Some(1_000_000 + 250 * 10_000), "a 250 ms watch tick");
+    let (mono, _) = c.b.timer_deadlines();
+    assert_eq!(mono, Some(11_000_000), "the driver's own deadline");
+}
+
+#[test]
+fn a_timer_whose_driver_died_is_adopted_and_fires_once() {
+    let (mut p, mut c, t) = timer_pair("fadopt");
+    c.fam_set_timer(&CHILD, t, -10_000, 2, 0, 1_000_000);
+    drop(c);
+    let fam = p.b.engine.family().unwrap().clone();
+    fam.sweep();
+    // Overdue by many periods: it fires once, then every period.
+    assert_eq!(p.b.fire_due(50_000_000, REAL).signalled, 1);
+    assert_eq!(p.inh_poll(t), NtStatus::SUCCESS);
+    assert_eq!(p.b.fire_due(50_000_000 + 20_000, REAL).signalled, 1, "periodic, now driven here");
+}
+
+#[test]
+fn a_timer_with_an_apc_of_a_dead_driver_is_cancelled() {
+    let (mut p, mut c, t) = timer_pair("fapc");
+    c.fam_set_timer(&CHILD, t, -10_000, 0, 0x1000, 1_000_000);
+    drop(c);
+    p.b.engine.family().unwrap().sweep();
+    assert_eq!(p.b.fire_due(50_000_000, REAL).signalled, 0, "its setting thread is gone (D253)");
+    assert_eq!(p.inh_poll(t), NtStatus::TIMEOUT);
+}
+
+#[test]
+fn an_armed_timer_exported_keeps_its_driver() {
+    let mut p = T::new("farmed-parent");
+    let t = p.inh_timer();
+    p.fam_set_timer(&CTX, t, -10_000, 0, 0, 1_000_000);
+    let export = p.b.export_inheritable(None, 40).unwrap();
+    let mut c = child_of(&p, &export, "farmed-child").unwrap();
+    export.commit();
+    assert_eq!(c.b.fire_due(2_000_000, REAL).signalled, 0);
+    assert_eq!(p.b.fire_due(2_000_000, REAL).signalled, 1, "the exporter drives it");
+    assert_eq!(c.inh_poll_as(&CHILD, t), NtStatus::SUCCESS);
+}
+
+#[test]
+fn an_inherited_port_is_one_port() {
+    let mut p = T::new("fport-parent");
+    let (st, port) = p.out_handle(RawCall::new(Sysno::NtCreateIoCompletion, &[OUT, 0x1F_0003, 0, 2]));
+    assert_eq!(st, NtStatus::SUCCESS);
+    p.inheritable(port);
+    let export = p.b.export_inheritable(None, 40).unwrap();
+    let mut c = child_of(&p, &export, "fport-child").unwrap();
+    export.commit();
+    // NtSetIoCompletion in the child, NtRemoveIoCompletion in the parent.
+    let set = [port.0, 0x1122_3344_5566_7788, 0x99, 0xC000_0005, 0x42];
+    assert_eq!(c.call_as(&CHILD, RawCall::new(Sysno::NtSetIoCompletion, &set)), NtStatus::SUCCESS);
+    p.m.write_u64(BUF + 0xC000, 0).unwrap();
+    let rm = [port.0, BUF, BUF + 8, IOSB, BUF + 0xC000];
+    assert_eq!(p.call(RawCall::new(Sysno::NtRemoveIoCompletion, &rm)), NtStatus::SUCCESS);
+    assert_eq!(p.m.read_u64(BUF).unwrap(), 0x1122_3344_5566_7788, "the key");
+    assert_eq!(p.m.read_u64(BUF + 8).unwrap(), 0x99, "the context");
+    assert_eq!(p.m.read_u64(IOSB + 8).unwrap(), 0x42);
+    // The parent closes its handle; the child's keeps the port open.
+    assert_eq!(p.close(port), NtStatus::SUCCESS);
+    assert_eq!(c.call_as(&CHILD, RawCall::new(Sysno::NtSetIoCompletion, &set)), NtStatus::SUCCESS);
 }

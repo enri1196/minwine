@@ -179,3 +179,35 @@ fn attach_refuses_what_is_not_a_reserved_member_of_a_v1_arena() {
     f.sweep();
     assert_eq!(f.member_info(child), None, "its description closed with it");
 }
+
+#[test]
+fn a_thousand_and_twenty_four_members_fit_and_the_sweep_reaps_the_dead_ones() {
+    let f = Family::create(8, 16).unwrap();
+    let mut members = Vec::new();
+    for i in 1..MEMBER_CAP as u32 {
+        members.push(f.reserve_member(16 + 4 * i).unwrap());
+    }
+    assert_eq!(members.len(), MEMBER_CAP - 1);
+    assert_eq!(f.reserve_member(99_996), Err(NtStatus::INSUFFICIENT_RESOURCES), "1,024 members at most");
+    // An object referenced by the last members: its bits are past the first
+    // 64-bit word of the bitmap.
+    let g = f.lock();
+    let id = f.create_object(&g, event(true)).unwrap();
+    for &m in &members[960..] {
+        assert!(f.add_ref(&g, id, m));
+    }
+    assert!(f.has_ref(&g, id, 1023) && !f.has_ref(&g, id, 900));
+    drop(g);
+    f.release(id);
+    // Release every reservation lock: no child holds its own, so all are dead.
+    for &m in &members {
+        f.release_reservation(m);
+    }
+    let start = std::time::Instant::now();
+    f.sweep();
+    let took = start.elapsed();
+    assert!((1..MEMBER_CAP as u32).all(|m| f.member_info(m).is_none()), "every dead member reaped");
+    assert_eq!(f.objects_in_use(), 0, "the last references went with them");
+    assert!(took < std::time::Duration::from_secs(2), "a full sweep of 1,023 dead members took {took:?}");
+    assert_eq!(f.member_info(0).map(|m| m.1), Some(true), "the sweeper itself is alive");
+}
