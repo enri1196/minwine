@@ -1,0 +1,11 @@
+zero: ok
+names: ok
+connect: ok
+observe server-close-data 3
+observe server-close-end -109
+disconnect: ok
+message: ok
+call: ok
+race: ok
+stress: ok
+m9 pipes: pass

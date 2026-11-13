@@ -11,10 +11,16 @@
 # last instance; 1,000 connect/transact/disconnect rounds. Self-checking
 # against Microsoft's documentation and the native observations of probe
 # run 43435019002 (docs/m9-evidence/task15-s2-r1-windows); Wine differs in
-# several of them, so no goldens.
+# several of them, so no goldens. The native-windows profile is claimed by
+# run 43471229618 (windows-2025, Windows Server 2025 build 10.0.26100.33674,
+# built from 68048fe): "m9 pipes: pass", exit 0, with the observe lines
+# server-close-data 3 and server-close-end -109 (D284's default for a server
+# that closes a connected instance, as minwine prints them). Evidence:
+# docs/m9-evidence/task15-s2-r2-windows.
 exe = m9_pipes.exe
 since = M9
 oracle = no
 timeout-seconds = 300
 profiles = no-display native-windows
 release-profiles = no-display native-windows
+windows-evidence = docs/m9-evidence/task15-s2-r2-windows
