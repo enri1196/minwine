@@ -514,9 +514,8 @@ static void nowait(void) {
     SetLastError(0);
     ok = PeekNamedPipe((HANDLE)(ULONG_PTR)0x123456, 0, 0, 0, &avail, 0);
     observe_call("peek-bad-handle", ok);
-    SetLastError(0);
-    ok = CreatePipe(0, &w, 0, 0);
-    observe_call("createpipe-null-read", ok);
+    // CreatePipe(NULL, ...) faults natively (run 43416024254 ended there
+    // with 0xC0000005); it is not called again.
 }
 
 static WCHAR root_name[] = L"\\Device\\NamedPipe\\";

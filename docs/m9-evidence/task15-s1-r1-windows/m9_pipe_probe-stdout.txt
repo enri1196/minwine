@@ -1,0 +1,143 @@
+observe createpipe-inherit ok err=0
+observe read-query-object-status 0x0
+observe read-granted-access 0x120189
+observe read-object-attributes 0x2
+observe read-handle-flags 1
+observe read-file-type 3
+observe write-query-object-status 0x0
+observe write-granted-access 0x120196
+observe write-object-attributes 0x2
+observe write-handle-flags 1
+observe write-file-type 3
+observe read-class23-pipe status=0x0 info=8 words=0,0
+observe read-class24-pipe-local status=0x0 info=40 words=0,2,1,1,4096,0,4096,4096,3,1
+observe read-class25-pipe-remote status=0xc000000d info=0
+observe read-class5-standard status=0x0 info=24 words=8192,0,0,0,1,1
+observe read-class9-name status=0x0 info=4 words=0,0,0,0,0,0,0,0,0,0
+observe read-class14-position status=0x0 info=8 words=0,0
+observe read-class16-mode status=0x0 info=4 words=32
+observe read-class11-internal status=0xc0000003 info=0
+observe read-class8-access status=0x0 info=4 words=1180041
+observe read-class4-basic status=0x0 info=40 words=0,0,0,0,0,0,0,0,128,0
+observe read-class24-short-status 0xc0000004
+observe write-class23-pipe status=0x0 info=8 words=0,0
+observe write-class24-pipe-local status=0x0 info=40 words=0,2,1,1,4096,0,4096,4096,3,0
+observe write-class25-pipe-remote status=0xc000000d info=0
+observe write-class5-standard status=0x0 info=24 words=8192,0,0,0,1,1
+observe write-class9-name status=0x0 info=4 words=0,0,0,0,0,0,0,0,0,0
+observe write-class14-position status=0x0 info=8 words=0,0
+observe write-class16-mode status=0x0 info=4 words=32
+observe write-class11-internal status=0xc0000003 info=0
+observe write-class8-access status=0x0 info=4 words=1180054
+observe write-class4-basic status=0x0 info=40 words=0,0,0,0,0,0,0,0,128,0
+observe write-class24-short-status 0xc0000004
+observe read-getnamedpipeinfo ok err=0
+observe read-info-flags 1
+observe read-info-out 4096
+observe read-info-in 4096
+observe read-info-maxinst 1
+observe read-handlestate ok err=0
+observe read-state 0
+observe read-curinst 1
+observe write-getnamedpipeinfo ok err=0
+observe write-info-flags 0
+observe write-info-out 4096
+observe write-info-in 4096
+observe write-info-maxinst 1
+observe write-handlestate ok err=0
+observe write-state 0
+observe write-curinst 1
+observe peek-empty ok err=0
+observe peek-empty-read 0
+observe peek-empty-avail 0
+observe peek-empty-left 0
+observe write-five ok err=0
+observe write-five-n 5
+observe peek-three ok err=0
+observe peek-three-read 3
+observe peek-three-avail 5
+observe peek-three-left 4294967293
+observe peek-three-byte0 104
+observe peek-null-buffer ok err=0
+observe peek-null-buffer-avail 5
+observe peek-write-end fail err=5
+observe peek-write-end-avail 43690
+observe local-read-available-after-five 5
+observe local-read-write-quota-after-five 4096
+observe local-write-read-available-after-five 0
+observe local-write-write-quota-after-five 4091
+observe local-write-state 3
+observe local-write-end 0
+observe write-on-read-end fail err=5
+observe read-on-write-end fail err=5
+observe nt-write-on-read-end 0xc0000022
+observe nt-read-on-write-end 0xc0000022
+observe read-more-than-there ok err=0
+observe read-more-than-there-n 5
+observe write-zero ok err=0
+observe write-zero-n 0
+observe write-with-offset ok err=0
+observe write-with-offset-n 2
+observe write-with-offset-internalhigh 2
+observe read-with-offset ok err=0
+observe read-with-offset-n 2
+observe dup-write ok err=0
+observe write-through-dup ok err=0
+observe read-buffered-after-writer-closed ok err=0
+observe read-buffered-after-writer-closed-n 3
+observe read-after-writer-closed fail err=109
+observe read-after-writer-closed-n 0
+observe nt-read-after-writer-closed 0xc000014b
+observe nt-read-after-writer-closed-iosb 0x0
+observe read-zero-after-writer-closed fail err=109
+observe peek-after-writer-closed fail err=109
+observe local-after-writer-closed-status 0x0
+observe local-after-writer-closed-state 4
+observe read-after-writer-closed-getnamedpipeinfo ok err=0
+observe read-after-writer-closed-info-flags 1
+observe read-after-writer-closed-info-out 4096
+observe read-after-writer-closed-info-in 4096
+observe read-after-writer-closed-info-maxinst 1
+observe read-after-writer-closed-handlestate ok err=0
+observe read-after-writer-closed-state 0
+observe read-after-writer-closed-curinst 1
+observe write-after-reader-closed fail err=232
+observe write-after-reader-closed-n 0
+observe nt-write-after-reader-closed 0xc00000b1
+observe nt-write-after-reader-closed-iosb 0x0
+observe write-zero-after-reader-closed fail err=232
+observe local-after-reader-closed-status 0x0
+observe local-after-reader-closed-state 4
+observe write-after-reader-closed-with-data fail err=232
+observe set-nowait-read ok err=0
+observe read-nowait-getnamedpipeinfo ok err=0
+observe read-nowait-info-flags 1
+observe read-nowait-info-out 4096
+observe read-nowait-info-in 4096
+observe read-nowait-info-maxinst 1
+observe read-nowait-handlestate ok err=0
+observe read-nowait-state 1
+observe read-nowait-curinst 1
+observe nowait-class23-readmode 0
+observe nowait-class23-completion 1
+observe nowait-read-empty fail err=232
+observe nowait-read-empty-n 0
+observe nt-nowait-read-empty 0xc00000d9
+observe nowait-read-zero-empty fail err=232
+observe nowait-read-data ok err=0
+observe nowait-read-data-n 2
+observe set-wait-read ok err=0
+observe set-message-read fail err=87
+observe set-nowait-write ok err=0
+observe set-collect-count fail err=87
+observe set-bad-mode fail err=87
+observe set-nothing ok err=0
+observe nowait-write-large ok err=0
+observe nowait-write-large-n 0
+observe nowait-write-full ok err=0
+observe nowait-write-full-n 16
+observe info-on-file fail err=87
+observe set-on-file fail err=87
+observe peek-on-file fail err=1
+observe class24-on-file 0xc000000d
+observe peek-bad-handle fail err=6
