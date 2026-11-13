@@ -229,18 +229,24 @@ pub fn send_record(fd: impl AsFd, data: &[u8]) -> io::Result<usize> {
     }
 }
 
-/// Send one record made of `parts` (a header and its payload, D285)
+/// Send one record made of `parts` (a header and its payload, at most two
+/// parts, D285)
 /// without copying them together; or, on a stream, as much of them as the
 /// socket takes. Never waits when `wait` is false (`WouldBlock` then).
 pub fn send_parts(fd: impl AsFd, parts: &[&[u8]], wait: bool) -> io::Result<usize> {
-    let iov: Vec<io::IoSlice<'_>> = parts.iter().map(|p| io::IoSlice::new(p)).collect();
+    let iov = [
+        io::IoSlice::new(parts.first().copied().unwrap_or(&[])),
+        io::IoSlice::new(parts.get(1).copied().unwrap_or(&[])),
+    ];
+    let iov = &iov[..parts.len().min(2)];
+    assert!(parts.len() <= 2, "a header and a payload at most");
     let mut flags = SendFlags::NOSIGNAL;
     if !wait {
         flags |= SendFlags::DONTWAIT;
     }
     loop {
         let mut control = rustix::net::SendAncillaryBuffer::default();
-        match rustix::net::sendmsg(&fd, &iov, &mut control, flags) {
+        match rustix::net::sendmsg(&fd, iov, &mut control, flags) {
             Ok(n) => return Ok(n),
             Err(rustix::io::Errno::INTR) => continue,
             Err(e) => return Err(e.into()),

@@ -385,8 +385,11 @@ impl Flow {
             return;
         }
         self.map.u64_at(self.at(d, F_CONSUMED)).fetch_add(n, Ordering::SeqCst);
-        self.map.u32_at(self.at(d, F_SEQ)).fetch_add(1, Ordering::SeqCst);
+        // A writer registers as a waiter before it reads `seq` and then
+        // `consumed` (all sequentially consistent): if it missed this count
+        // it is already counted here, so `seq` changes under it.
         if self.map.u32_at(self.at(d, F_WAITERS)).load(Ordering::SeqCst) > 0 {
+            self.map.u32_at(self.at(d, F_SEQ)).fetch_add(1, Ordering::SeqCst);
             sys::shm::futex_wake(self.map.u32_at(self.at(d, F_SEQ)), u32::MAX);
         }
     }
@@ -420,8 +423,7 @@ impl Flow {
     /// Take the direction's sender word (D286): `true` when this process
     /// may send a message's records now. A word held by a process that no
     /// longer exists is taken over once `since` is [`SENDER_CHECK`] old.
-    fn take_sender(&self, d: usize, since: Instant) -> bool {
-        let me = sys::shm::host_pid();
+    fn take_sender(&self, d: usize, since: Instant, me: u32) -> bool {
         let w = self.map.u32_at(self.at(d, F_SENDER));
         match w.compare_exchange(0, me, Ordering::SeqCst, Ordering::SeqCst) {
             Ok(_) => true,
@@ -434,8 +436,7 @@ impl Flow {
         }
     }
 
-    fn release_sender(&self, d: usize) {
-        let me = sys::shm::host_pid();
+    fn release_sender(&self, d: usize, me: u32) {
         let _ = self.map.u32_at(self.at(d, F_SENDER)).compare_exchange(me, 0, Ordering::SeqCst, Ordering::SeqCst);
     }
 
@@ -1348,6 +1349,10 @@ pub struct PipeWrite {
     locked: bool,
     /// When it first found the sender word taken.
     blocked_since: Option<Instant>,
+    /// This process's id, the value of the sender word it holds.
+    me: u32,
+    /// Its caller made the checks before it began (the blocking executor).
+    checked: bool,
     /// Counted in the direction's `waiters`.
     waiting: bool,
 }
@@ -1377,6 +1382,8 @@ impl PipeWrite {
             serial: 0,
             locked: false,
             blocked_since: None,
+            me: 0,
+            checked: false,
             waiting: false,
         }
     }
@@ -1414,7 +1421,7 @@ impl PipeWrite {
         if self.locked {
             self.locked = false;
             if let Some(fl) = &self.flow {
-                fl.release_sender(dirn);
+                fl.release_sender(dirn, self.me);
             }
         }
     }
@@ -1457,7 +1464,7 @@ pub fn write_step(f: &FileObject, w: &mut PipeWrite) -> WriteStep {
     let dirn = ne.write_dir();
     let len = w.data.len();
     if w.phase == Phase::Start {
-        if let Some(s) = fails_at_once(f, ne, true, len) {
+        if let Some(s) = (!w.checked).then(|| fails_at_once(f, ne, true, len)).flatten() {
             w.phase = Phase::Done;
             // A request that has begun (an overlapped write that pended)
             // whose reader went ends broken, not closing (observed, D283).
@@ -1471,7 +1478,10 @@ pub fn write_step(f: &FileObject, w: &mut PipeWrite) -> WriteStep {
             && let Some(fl) = &w.flow
         {
             let since = *w.blocked_since.get_or_insert_with(Instant::now);
-            if !fl.take_sender(dirn, since) {
+            if w.me == 0 {
+                w.me = sys::shm::host_pid();
+            }
+            if !fl.take_sender(dirn, since, w.me) {
                 return WriteStep::Later(Duration::from_millis(1));
             }
             w.locked = true;
@@ -1539,6 +1549,10 @@ pub fn write_step(f: &FileObject, w: &mut PipeWrite) -> WriteStep {
     };
     let Some(fl) = w.flow.clone() else { return done(w, Ok((NtStatus::SUCCESS, len as u64))) };
     let quota = write_quota(f, ne);
+    // The fast path: it fits, nothing to wait for (D285).
+    if !w.waiting && w.target.saturating_sub(fl.consumed(dirn)) <= quota {
+        return done(w, Ok((NtStatus::SUCCESS, len as u64)));
+    }
     // Waiting first, then the word, then the count: a read in between
     // changes the word, so the futex does not sleep (D285).
     if !w.waiting {
@@ -1587,6 +1601,7 @@ pub(crate) fn write(f: &FileObject, ne: &NamedEnd, data: &[u8]) -> Result<usize,
         }
     }
     let mut w = PipeWrite::new(data.to_vec());
+    w.checked = true;
     let deadline = Instant::now() + Duration::from_secs(1);
     loop {
         match write_step(f, &mut w) {
