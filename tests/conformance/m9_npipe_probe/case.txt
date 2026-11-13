@@ -1,0 +1,15 @@
+# M9 Task 15 step 2 (D284): an observation-only probe of named pipes and of
+# the zero-length asynchronous pipe read, with no verdict and no golden
+# (tests/guest-progs/m9_npipe_probe.c): how long a zero-length overlapped read
+# of an empty pipe pends and what completes it; named-pipe names, instances,
+# client opens, ConnectNamedPipe, DisconnectNamedPipe, message mode,
+# GetNamedPipeInfo, GetNamedPipeHandleStateW, TransactNamedPipe,
+# CallNamedPipeW, WaitNamedPipeW, and two clients racing for the last
+# instance. Native Windows only: the values settle the D284 choices the
+# documentation leaves open.
+exe = m9_npipe_probe.exe
+since = M9
+oracle = no
+timeout-seconds = 240
+profiles = native-windows
+release-profiles = native-windows

@@ -1381,6 +1381,13 @@ Finished UTC and final revision or working-tree diff hash: 2026-11-13T12:30Z; ma
 
 Step 1 closure (2026-11-13, after 3e27eee): the blocker named above is cleared. Native run `43429121956` (windows-2025, Windows Server 2025 build 10.0.26100.33674, revision 3e27eee, authorised by the user as the third run of step 1) prints `m9 uring pipe: pass`, exit 0, with `pending`, `cancel`, `eof`, `broken`, `large`, `apc` and `port` ok and one observe line (`stress-reads-pended-of-10000 10000`). Evidence `docs/m9-evidence/task15-s1-r3-windows/`, named by `tests/conformance/m9_uring_pipe/case.txt`. Step 1's items 2 and 6 now carry native evidence too. Step 1 is closed. Task 15 stays `[PROGRESS]`: its items 2 (named-pipe modes, step 2) and 3 (cross-process sharing, locking and crash cleanup, steps 3 and 4) are open.
 
+Execution record (step 2 of 4: named pipes, message mode, connect and disconnect, the client calls, and the zero-length asynchronous pipe read)
+Owner / agent / session: agent session (implementation owner brief for step 2), 2026-11-13.
+Claimed UTC: 2026-11-13T13:29Z (Task 15 stays [PROGRESS]; Tasks 10, 11, 13, 14 [DONE]; step 1 closed).
+Starting branch, HEAD and worktree changes: master at be6a57e, clean.
+Dependency evidence checked: step 1 (D282, D283, native runs 43416024254, 43420856967, 43429121956); D257, D258 (the reactor, cancellation, last close); D260, D261, D263, D264 (asynchronous file objects; D264's zero-length rule is the one step 2 amends for pipes); D255; D271, D274, D275, D276 (transfer); D223, D273 (namespace reach); D278, D280, D281; D89, D92, D93, D95.
+Plan (step 2): (1) this claim and an observation-only native probe, `tests/guest-progs/m9_npipe_probe.c` (the zero-length read's timing and outcomes; named-pipe names, instances, connect, disconnect, message mode, the client calls and their error codes), native run r1; (2) D284 from r1, before implementation code; (3) `sys` socket wrappers; (4) the zero-length pipe read in the reactor; (5) named pipe instances, connect, disconnect and message mode in the NT layer; (6) ntdll and kernelbase exports; (7) fixture `m9_pipes` and its case; (8) native run r2 of the fixtures. At most two native runs (the user's authorisation for this step).
+
 ### Task 16 [TODO] — Implement directory notifications through inotify and pending I/O
 
 **Dependencies:** 12. **Primary files:** sys inotify boundary; runtime reactor;
