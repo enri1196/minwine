@@ -1556,7 +1556,7 @@ api-ms-win-core-kernel32-legacy-l1-1-0.dll	CopyFileA	core	M4	tested	POST	post-M9
 api-ms-win-core-kernel32-legacy-l1-1-0.dll	CreateFileMappingA	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-kernel32-legacy-l1-1-0.dll	CreateFileTransactedW	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-kernel32-legacy-l1-1-0.dll	CreateMailslotA	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-core-kernel32-legacy-l1-1-0.dll	CreateNamedPipeA	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+api-ms-win-core-kernel32-legacy-l1-1-0.dll	CreateNamedPipeA	core	later	partial	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-kernel32-legacy-l1-1-0.dll	DnsHostnameToComputerNameW	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-kernel32-legacy-l1-1-0.dll	DosDateTimeToFileTime	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-kernel32-legacy-l1-1-0.dll	FileTimeToDosDateTime	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
@@ -1827,21 +1827,21 @@ api-ms-win-core-memory-l1-1-7.dll	CreateFileMapping2	core	later	missing	POST	pos
 api-ms-win-core-memory-l1-1-7.dll	SetProcessValidCallTargetsForMappedView	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-namedpipe-ansi-l1-1-0.dll	GetNamedPipeClientComputerNameA	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-namedpipe-ansi-l1-1-0.dll	GetNamedPipeHandleStateA	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-core-namedpipe-ansi-l1-1-0.dll	WaitNamedPipeA	core	later	missing	T15	M9-bounded	pipes-named-anonymous	pipes
-api-ms-win-core-namedpipe-ansi-l1-1-1.dll	CallNamedPipeA	core	later	missing	T15	M9-bounded	pipes-named-anonymous	pipes
-api-ms-win-core-namedpipe-l1-1-0.dll	ConnectNamedPipe	core	later	missing	T15	M9-bounded	pipes-named-anonymous	pipes
-api-ms-win-core-namedpipe-l1-1-0.dll	CreateNamedPipeW	core	later	missing	T15	M9-bounded	pipes-named-anonymous	pipes
+api-ms-win-core-namedpipe-ansi-l1-1-0.dll	WaitNamedPipeA	core	later	partial	T15	M9-bounded	pipes-named-anonymous	pipes
+api-ms-win-core-namedpipe-ansi-l1-1-1.dll	CallNamedPipeA	core	later	partial	T15	M9-bounded	pipes-named-anonymous	pipes
+api-ms-win-core-namedpipe-l1-1-0.dll	ConnectNamedPipe	core	later	partial	T15	M9-bounded	pipes-named-anonymous	pipes
+api-ms-win-core-namedpipe-l1-1-0.dll	CreateNamedPipeW	core	later	partial	T15	M9-bounded	pipes-named-anonymous	pipes
 api-ms-win-core-namedpipe-l1-1-0.dll	CreatePipe	core	later	partial	T15	M9-bounded	pipes-named-anonymous	pipes
-api-ms-win-core-namedpipe-l1-1-0.dll	DisconnectNamedPipe	core	later	missing	T15	M9-bounded	pipes-named-anonymous	pipes
+api-ms-win-core-namedpipe-l1-1-0.dll	DisconnectNamedPipe	core	later	partial	T15	M9-bounded	pipes-named-anonymous	pipes
 api-ms-win-core-namedpipe-l1-1-0.dll	GetNamedPipeClientComputerNameW	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-namedpipe-l1-1-0.dll	ImpersonateNamedPipeClient	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-namedpipe-l1-1-0.dll	PeekNamedPipe	core	later	partial	T15	M9-bounded	pipes-named-anonymous	pipes
 api-ms-win-core-namedpipe-l1-1-0.dll	SetNamedPipeHandleState	core	later	partial	T15	M9-bounded	pipes-named-anonymous	pipes
-api-ms-win-core-namedpipe-l1-1-0.dll	TransactNamedPipe	core	later	missing	T15	M9-bounded	pipes-named-anonymous	pipes
-api-ms-win-core-namedpipe-l1-1-0.dll	WaitNamedPipeW	core	later	missing	T15	M9-bounded	pipes-named-anonymous	pipes
-api-ms-win-core-namedpipe-l1-2-1.dll	GetNamedPipeHandleStateW	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+api-ms-win-core-namedpipe-l1-1-0.dll	TransactNamedPipe	core	later	partial	T15	M9-bounded	pipes-named-anonymous	pipes
+api-ms-win-core-namedpipe-l1-1-0.dll	WaitNamedPipeW	core	later	partial	T15	M9-bounded	pipes-named-anonymous	pipes
+api-ms-win-core-namedpipe-l1-2-1.dll	GetNamedPipeHandleStateW	core	later	partial	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-namedpipe-l1-2-1.dll	GetNamedPipeInfo	core	later	partial	T15	M9-bounded	pipes-named-anonymous	pipes
-api-ms-win-core-namedpipe-l1-2-2.dll	CallNamedPipeW	core	later	missing	T15	M9-bounded	pipes-named-anonymous	pipes
+api-ms-win-core-namedpipe-l1-2-2.dll	CallNamedPipeW	core	later	partial	T15	M9-bounded	pipes-named-anonymous	pipes
 api-ms-win-core-namespace-ansi-l1-1-0.dll	CreateBoundaryDescriptorA	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-namespace-ansi-l1-1-0.dll	CreatePrivateNamespaceA	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-namespace-ansi-l1-1-0.dll	OpenPrivateNamespaceA	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -7478,8 +7478,8 @@ kernel32.dll	BuildIoRingRegisterBuffers	core	wontfix	missing	POST	post-M9	tier-d
 kernel32.dll	BuildIoRingRegisterFileHandles	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	BuildIoRingWriteFile	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	BuildIoRingWriteFileGather	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
-kernel32.dll	CallNamedPipeA	core	later	missing	T15	M9-bounded	pipes-named-anonymous	pipes
-kernel32.dll	CallNamedPipeW	core	later	missing	T15	M9-bounded	pipes-named-anonymous	pipes
+kernel32.dll	CallNamedPipeA	core	later	partial	T15	M9-bounded	pipes-named-anonymous	pipes
+kernel32.dll	CallNamedPipeW	core	later	partial	T15	M9-bounded	pipes-named-anonymous	pipes
 kernel32.dll	CallbackMayRunLong	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	CalloutOnFiberStack	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	CancelDeviceWakeupRequest	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -7527,7 +7527,7 @@ kernel32.dll	CompareStringA	core	later	missing	POST	post-M9	tier-default-post-m9
 kernel32.dll	CompareStringEx	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	CompareStringOrdinal	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	CompareStringW	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
-kernel32.dll	ConnectNamedPipe	core	later	missing	T15	M9-bounded	pipes-named-anonymous	pipes
+kernel32.dll	ConnectNamedPipe	core	later	partial	T15	M9-bounded	pipes-named-anonymous	pipes
 kernel32.dll	ConsoleIMERoutine	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	ConsoleMenuControl	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	ContinueDebugEvent	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -7596,8 +7596,8 @@ kernel32.dll	CreateMutexA	core	M6	tested	POST	post-M9	tier-default-post-m9	post-
 kernel32.dll	CreateMutexExA	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	CreateMutexExW	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	CreateMutexW	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
-kernel32.dll	CreateNamedPipeA	core	later	missing	T15	M9-bounded	pipes-named-anonymous	pipes
-kernel32.dll	CreateNamedPipeW	core	later	missing	T15	M9-bounded	pipes-named-anonymous	pipes
+kernel32.dll	CreateNamedPipeA	core	later	partial	T15	M9-bounded	pipes-named-anonymous	pipes
+kernel32.dll	CreateNamedPipeW	core	later	partial	T15	M9-bounded	pipes-named-anonymous	pipes
 kernel32.dll	CreateNlsSecurityDescriptor	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	CreatePackageVirtualizationContext	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	CreatePipe	core	later	partial	T15	M9-bounded	pipes-named-anonymous	pipes
@@ -7674,7 +7674,7 @@ kernel32.dll	DisableThreadLibraryCalls	core	M4	tested	POST	post-M9	tier-default-
 kernel32.dll	DisableThreadProfiling	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	DisassociateCurrentThreadFromCallback	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	DiscardVirtualMemory	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-kernel32.dll	DisconnectNamedPipe	core	later	missing	T15	M9-bounded	pipes-named-anonymous	pipes
+kernel32.dll	DisconnectNamedPipe	core	later	partial	T15	M9-bounded	pipes-named-anonymous	pipes
 kernel32.dll	DnsHostnameToComputerNameA	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	DnsHostnameToComputerNameExW	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	DnsHostnameToComputerNameW	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -8040,7 +8040,7 @@ kernel32.dll	GetNamedPipeClientComputerNameW	core	later	missing	POST	post-M9	tie
 kernel32.dll	GetNamedPipeClientProcessId	core	later	missing	T15	M9-bounded	pipes-named-anonymous	pipes
 kernel32.dll	GetNamedPipeClientSessionId	core	later	missing	T15	M9-bounded	pipes-named-anonymous	pipes
 kernel32.dll	GetNamedPipeHandleStateA	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-kernel32.dll	GetNamedPipeHandleStateW	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+kernel32.dll	GetNamedPipeHandleStateW	core	later	partial	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	GetNamedPipeInfo	core	later	partial	T15	M9-bounded	pipes-named-anonymous	pipes
 kernel32.dll	GetNamedPipeServerProcessId	core	later	missing	T15	M9-bounded	pipes-named-anonymous	pipes
 kernel32.dll	GetNamedPipeServerSessionId	core	later	missing	T15	M9-bounded	pipes-named-anonymous	pipes
@@ -8849,7 +8849,7 @@ kernel32.dll	TlsGetValue	core	M4	tested	POST	post-M9	tier-default-post-m9	post-t
 kernel32.dll	TlsGetValue2	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	TlsSetValue	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	Toolhelp32ReadProcessMemory	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-kernel32.dll	TransactNamedPipe	core	later	missing	T15	M9-bounded	pipes-named-anonymous	pipes
+kernel32.dll	TransactNamedPipe	core	later	partial	T15	M9-bounded	pipes-named-anonymous	pipes
 kernel32.dll	TransmitCommChar	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	TryAcquireSRWLockExclusive	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	TryAcquireSRWLockShared	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
@@ -8910,8 +8910,8 @@ kernel32.dll	WaitForThreadpoolIoCallbacks	core	later	tested	T12	M9-bounded	iocp-
 kernel32.dll	WaitForThreadpoolTimerCallbacks	core	M6	tested	T08	M9-owned-earlier	timers-scheduler	timers
 kernel32.dll	WaitForThreadpoolWaitCallbacks	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	WaitForThreadpoolWorkCallbacks	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
-kernel32.dll	WaitNamedPipeA	core	later	missing	T15	M9-bounded	pipes-named-anonymous	pipes
-kernel32.dll	WaitNamedPipeW	core	later	missing	T15	M9-bounded	pipes-named-anonymous	pipes
+kernel32.dll	WaitNamedPipeA	core	later	partial	T15	M9-bounded	pipes-named-anonymous	pipes
+kernel32.dll	WaitNamedPipeW	core	later	partial	T15	M9-bounded	pipes-named-anonymous	pipes
 kernel32.dll	WakeAllConditionVariable	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	WakeConditionVariable	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	WerGetFlags	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -9029,6 +9029,8 @@ kernelbase.dll	AllocConsole	core	M4	implemented	T40	M9-owned-earlier	console-ter
 kernelbase.dll	AllocConsoleWithOptions	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	AreFileApisANSI	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	AttachConsole	core	M4	implemented	T40	M9-owned-earlier	console-terminal-core	console
+kernelbase.dll	CallNamedPipeA	core	later	partial	T15	M9-bounded	pipes-named-anonymous	pipes
+kernelbase.dll	CallNamedPipeW	core	later	partial	T15	M9-bounded	pipes-named-anonymous	pipes
 kernelbase.dll	CallbackMayRunLong	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	CancelIo	core	later	tested	T11	M9-bounded	overlapped-win32	overlapped
 kernelbase.dll	CancelIoEx	core	M8	partial	T11	M9-owned-earlier	overlapped-win32	overlapped
@@ -9041,6 +9043,7 @@ kernelbase.dll	CompareStringA	core	later	missing	POST	post-M9	tier-default-post-
 kernelbase.dll	CompareStringEx	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	CompareStringOrdinal	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	CompareStringW	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
+kernelbase.dll	ConnectNamedPipe	core	later	partial	T15	M9-bounded	pipes-named-anonymous	pipes
 kernelbase.dll	ConvertDefaultLocale	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	CopyContext	core	M7	partial	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	CopyFile2	core	M4	implemented	T17	M9-owned-earlier	copy-progress-sparse	copy-sparse
@@ -9067,6 +9070,8 @@ kernelbase.dll	CreateMutexA	core	M6	tested	POST	post-M9	tier-default-post-m9	pos
 kernelbase.dll	CreateMutexExA	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	CreateMutexExW	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	CreateMutexW	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
+kernelbase.dll	CreateNamedPipeA	core	later	partial	T15	M9-bounded	pipes-named-anonymous	pipes
+kernelbase.dll	CreateNamedPipeW	core	later	partial	T15	M9-bounded	pipes-named-anonymous	pipes
 kernelbase.dll	CreatePipe	core	later	partial	T15	M9-bounded	pipes-named-anonymous	pipes
 kernelbase.dll	CreateProcessA	core	later	partial	T14	M9-bounded	createprocess-lifecycle	process-create
 kernelbase.dll	CreateProcessInternalW	core	later	partial	T14	M9-bounded	createprocess-lifecycle	process-create
@@ -9093,6 +9098,7 @@ kernelbase.dll	DeleteProcThreadAttributeList	core	later	tested	T14	M9-bounded	cr
 kernelbase.dll	DeleteSynchronizationBarrier	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	DeviceIoControl	core	M8	partial	T17	M9-owned-earlier	copy-progress-sparse	copy-sparse
 kernelbase.dll	DisableThreadLibraryCalls	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
+kernelbase.dll	DisconnectNamedPipe	core	later	partial	T15	M9-bounded	pipes-named-anonymous	pipes
 kernelbase.dll	DosDateTimeToFileTime	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	DuplicateHandle	core	M4	tested	T13	M9-owned-earlier	process-identity-handles	process-identity
 kernelbase.dll	EnterSynchronizationBarrier	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
@@ -9297,6 +9303,7 @@ kernelbase.dll	GetModuleHandleExW	core	M4	tested	POST	post-M9	tier-default-post-
 kernelbase.dll	GetModuleHandleW	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	GetNLSVersion	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	GetNLSVersionEx	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+kernelbase.dll	GetNamedPipeHandleStateW	core	later	partial	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	GetNamedPipeInfo	core	later	partial	T15	M9-bounded	pipes-named-anonymous	pipes
 kernelbase.dll	GetNativeSystemInfo	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	GetNumaHighestNodeNumber	core	M11	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -9634,6 +9641,7 @@ kernelbase.dll	TlsFree	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tra
 kernelbase.dll	TlsGetValue	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	TlsGetValue2	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	TlsSetValue	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
+kernelbase.dll	TransactNamedPipe	core	later	partial	T15	M9-bounded	pipes-named-anonymous	pipes
 kernelbase.dll	TrySubmitThreadpoolCallback	core	later	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	TzSpecificLocalTimeToSystemTime	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	TzSpecificLocalTimeToSystemTimeEx	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
@@ -9667,6 +9675,8 @@ kernelbase.dll	WaitForMultipleObjects	core	M6	tested	T06	M9-owned-earlier	waits-
 kernelbase.dll	WaitForMultipleObjectsEx	core	M6	tested	T07	M9-owned-earlier	apc-alertable	apc
 kernelbase.dll	WaitForSingleObject	core	M6	tested	T06	M9-owned-earlier	waits-engine	waits
 kernelbase.dll	WaitForSingleObjectEx	core	M6	tested	T07	M9-owned-earlier	apc-alertable	apc
+kernelbase.dll	WaitNamedPipeA	core	later	partial	T15	M9-bounded	pipes-named-anonymous	pipes
+kernelbase.dll	WaitNamedPipeW	core	later	partial	T15	M9-bounded	pipes-named-anonymous	pipes
 kernelbase.dll	WaitOnAddress	core	unplanned	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	WideCharToMultiByte	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	WriteConsoleA	core	M4	tested	T40	M9-owned-earlier	console-terminal-core	console

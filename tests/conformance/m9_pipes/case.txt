@@ -1,0 +1,20 @@
+# M9 Task 15 step 2 (D284): the m9_pipes row of the validation matrix. Named
+# pipes and the zero-length pipe read (tests/guest-progs/m9_pipes.c): the
+# zero-length read pends until data and leaves it queued (cancel 995, the
+# writer's close 109, message mode 234 with 0); names, instances and their
+# errors; ConnectNamedPipe (overlapped, blocking, PIPE_NOWAIT, a client
+# before the call, a client gone, CancelIoEx/CancelIo, the server's close, a
+# cancel racing a client); DisconnectNamedPipe and what both ends see;
+# message framing (a message longer than the buffer, PeekNamedPipe, empty
+# messages, byte read mode across messages); TransactNamedPipe,
+# CallNamedPipeW, WaitNamedPipeW; 200 rounds of two clients racing for the
+# last instance; 1,000 connect/transact/disconnect rounds. Self-checking
+# against Microsoft's documentation and the native observations of probe
+# run 43435019002 (docs/m9-evidence/task15-s2-r1-windows); Wine differs in
+# several of them, so no goldens.
+exe = m9_pipes.exe
+since = M9
+oracle = no
+timeout-seconds = 300
+profiles = no-display native-windows
+release-profiles = no-display native-windows

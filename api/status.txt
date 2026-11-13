@@ -2340,12 +2340,29 @@ ntdll.dll ZwGetNextProcess                              partial  tests=nt_layer:
 # \Device\NamedPipe\ handle, NtCreateNamedPipeFile with an empty name, the
 # client end opened relative to the read end); one Linux pipe per instance;
 # the statuses, quotas, information classes and peek as observed natively
-# (probe run 43416024254). Named pipes are step 2: these rows stay partial.
-kernelbase.dll CreatePipe                               partial  tests=conformance:m9_childpipe,conformance:m9_uring_pipe,nt_layer::tests::m9_pipes   # anonymous pipes only (D282); the security descriptor is ignored
-kernelbase.dll PeekNamedPipe                            partial  tests=conformance:m9_childpipe,nt_layer::tests::m9_pipes   # anonymous pipes (byte mode) only (D282)
-kernelbase.dll GetNamedPipeInfo                         partial  tests=conformance:m9_childpipe,nt_layer::tests::m9_pipes   # anonymous pipes only (D282)
-kernelbase.dll SetNamedPipeHandleState                  partial  tests=nt_layer::tests::m9_pipes   # PIPE_NOWAIT/PIPE_WAIT of an anonymous pipe; message mode and the collection settings refused as on a local byte pipe (D282)
-ntdll.dll NtCreateNamedPipeFile                         partial  tests=nt_layer::tests::m9_pipes,nt_abi::tests,conformance:m9_uring_pipe   # an anonymous instance relative to \Device\NamedPipe\ only; named pipes, message mode and duplex instances not yet (D282)
+# (probe run 43416024254).
+# M9 Task 15 step 2 (D284): named pipes. An instance is an AF_UNIX listener
+# in <prefix>/named-pipes/ (reach: the prefix); byte pipes are streams,
+# message pipes SOCK_SEQPACKET; the zero-length pipe read waits for data;
+# the error codes as observed natively (probe run 43435019002). The rows stay
+# partial: remote pipes, security descriptors, FSCTL_PIPE_TRANSCEIVE,
+# messages above the socket buffer and the quota's flow control are not
+# covered (D284), and promotion is Task 47's.
+kernelbase.dll CreatePipe                               partial  tests=conformance:m9_childpipe,conformance:m9_uring_pipe,conformance:m9_pipes,nt_layer::tests::m9_pipes   # anonymous pipes (D282); the security descriptor is ignored
+kernelbase.dll PeekNamedPipe                            partial  tests=conformance:m9_childpipe,conformance:m9_pipes,nt_layer::tests::m9_named_pipes,nt_layer::tests::m9_pipes   # anonymous and named pipes, byte and message mode (D282, D284)
+kernelbase.dll GetNamedPipeInfo                         partial  tests=conformance:m9_childpipe,conformance:m9_pipes,nt_layer::tests::m9_named_pipes,nt_layer::tests::m9_pipes   # anonymous and named pipes (D282, D284)
+kernelbase.dll SetNamedPipeHandleState                  partial  tests=conformance:m9_pipes,nt_layer::tests::m9_named_pipes,nt_layer::tests::m9_pipes   # read mode (message on a message pipe) and PIPE_NOWAIT; the collection settings refused as on a local pipe (observed, D284)
+kernelbase.dll CreateNamedPipeW                         partial  tests=conformance:m9_pipes,nt_layer::tests::m9_named_pipes   # local pipes in the prefix (D284); the security descriptor is ignored; remote names ERROR_BAD_NETPATH
+kernelbase.dll CreateNamedPipeA                         partial  tests=conformance:m9_pipes   # (ANSI form of CreateNamedPipeW; no direct test)
+kernelbase.dll ConnectNamedPipe                         partial  tests=conformance:m9_pipes,nt_layer::tests::m9_named_pipes   # overlapped, blocking and PIPE_NOWAIT (D284)
+kernelbase.dll DisconnectNamedPipe                      partial  tests=conformance:m9_pipes,nt_layer::tests::m9_named_pipes   # (D284)
+kernelbase.dll WaitNamedPipeW                           partial  tests=conformance:m9_pipes,nt_layer::tests::m9_named_pipes   # FSCTL_PIPE_WAIT, polled every 2 ms outside the NT-layer lock (D284)
+kernelbase.dll WaitNamedPipeA                           partial  tests=conformance:m9_pipes   # (ANSI form of WaitNamedPipeW; no direct test)
+kernelbase.dll CallNamedPipeW                           partial  tests=conformance:m9_pipes   # open, wait when busy, message mode, transact, close (observed, D284)
+kernelbase.dll CallNamedPipeA                           partial  tests=conformance:m9_pipes   # (ANSI form of CallNamedPipeW; no direct test)
+kernelbase.dll TransactNamedPipe                        partial  tests=conformance:m9_pipes   # a write and a read after the observed checks; FSCTL_PIPE_TRANSCEIVE itself is not implemented (D284)
+kernelbase.dll GetNamedPipeHandleStateW                 partial  tests=conformance:m9_pipes   # state and instances; the user name is empty on a server end (D284)
+ntdll.dll NtCreateNamedPipeFile                         partial  tests=nt_layer::tests::m9_pipes,nt_layer::tests::m9_named_pipes,nt_abi::tests,conformance:m9_uring_pipe,conformance:m9_pipes   # anonymous instances (byte, one direction, D282) and named instances in the prefix (D284)
 ntdll.dll ZwCreateNamedPipeFile                         partial  tests=nt_layer::tests::m9_pipes,nt_abi::tests   # (alias of NtCreateNamedPipeFile)
-ntdll.dll NtFsControlFile                               partial  tests=nt_layer::tests::m9_pipes,nt_abi::tests   # FSCTL_PIPE_PEEK only (Task 15, D282); every other code STATUS_NOT_IMPLEMENTED (Task 17 owns the rest)
+ntdll.dll NtFsControlFile                               partial  tests=nt_layer::tests::m9_pipes,nt_layer::tests::m9_named_pipes,nt_abi::tests   # FSCTL_PIPE_PEEK, _LISTEN, _DISCONNECT and _WAIT only (Task 15, D282, D284); every other code STATUS_NOT_IMPLEMENTED (Task 17 owns the rest)
 ntdll.dll ZwFsControlFile                               partial  tests=nt_layer::tests::m9_pipes,nt_abi::tests   # (alias of NtFsControlFile)
