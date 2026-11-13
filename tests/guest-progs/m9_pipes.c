@@ -41,7 +41,13 @@
 // - race: 200 rounds of two clients for the last instance: one wins, the
 //   other gets 231;
 // - stress: 1,000 rounds of connect, transact and disconnect with an echo
-//   server thread, every reply checked.
+//   server thread, every reply checked;
+// - quota (D285): a write that fits completes without the reader; a larger
+//   one pends (still at 300 ms) with every byte visible to PeekNamedPipe,
+//   and completes whole once read; a 1 MB message on a 4,096-byte pipe
+//   reads as one message (234 with the count for a short buffer); when
+//   exactly a pending write completes and what a reader's close gives it
+//   are printed (observe).
 // The program prints "m9 pipes: pass" (or "fail") and exits with the number
 // of failures.
 
@@ -765,6 +771,170 @@ static void messages(void) {
 }
 
 // ---------------------------------------------------------------------
+// D285: a write larger than the free quota, and messages of any size.
+
+static unsigned char *qsrc, *qdst;
+
+static void qpattern(unsigned char *p, DWORD n, unsigned seed) {
+    for (DWORD i = 0; i < n; i++)
+        p[i] = (unsigned char)(i * 7 + seed + (i >> 8));
+}
+
+/// An overlapped read waited for (at most 5 s), whose count is the
+/// OVERLAPPED's InternalHigh: an overlapped ReadFile that fails at once
+/// with ERROR_MORE_DATA reports 0 bytes read (observed, D284).
+static BOOL qrd(HANDLE h, void *p, DWORD len, DWORD *n, HANDLE ev) {
+    OVERLAPPED o;
+    ov_init(&o, ev);
+    *n = 0;
+    BOOL ok = ReadFile(h, p, len, n, &o);
+    DWORD e = GetLastError();
+    if (!ok && e == ERROR_IO_PENDING) {
+        if (still_pending(&o, 5000)) {
+            CancelIoEx(h, &o);
+            GetOverlappedResult(h, &o, n, TRUE);
+            SetLastError(ERROR_TIMEOUT);
+            return FALSE;
+        }
+        ok = GetOverlappedResult(h, &o, n, FALSE);
+        e = GetLastError();
+    }
+    *n = (DWORD)o.InternalHigh;
+    SetLastError(ok ? 0 : e);
+    return ok;
+}
+
+/// Overlapped reads of `total` bytes in reads of at most `step` into qdst;
+/// `*done_after` the bytes read when the write `wo` was first seen done.
+static DWORD qdrain(HANDLE r, DWORD total, DWORD step, OVERLAPPED *wo, long long *done_after, HANDLE ev) {
+    DWORD got = 0, n = 0;
+    *done_after = -1;
+    for (int i = 0; got < total && i < 4096; i++) {
+        DWORD want = total - got < step ? total - got : step;
+        BOOL ok = qrd(r, qdst + got, want, &n, ev);
+        if (!ok && GetLastError() != ERROR_MORE_DATA)
+            break;
+        got += n;
+        if (*done_after < 0 && !still_pending(wo, 20))
+            *done_after = got;
+    }
+    return got;
+}
+
+static int qsame(const unsigned char *a, const unsigned char *b, DWORD n) {
+    for (DWORD i = 0; i < n; i++)
+        if (a[i] != b[i])
+            return 0;
+    return 1;
+}
+
+static void quota_case(const char *tag, DWORD type) {
+    WCHAR nm[96];
+    char label[64];
+    HANDLE ev = new_event(), wev = new_event();
+    DWORD n = 0, left = 0;
+    mkname(nm, tag);
+    HANDLE s = server(nm, PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED,
+                      type | (type == PIPE_TYPE_MESSAGE ? PIPE_READMODE_MESSAGE : 0), 1, 0);
+    HANDLE c = client(nm, FILE_FLAG_OVERLAPPED);
+    expect(tag, s != INVALID_HANDLE_VALUE && c != INVALID_HANDLE_VALUE, GetLastError());
+    // A write that fits completes without the reader (observed: 4,096 into
+    // an empty 4,096-byte pipe).
+    qpattern(qsrc, 4096, 1);
+    expect("quota-fits", wr(c, qsrc, 4096, &n, ev) && n == 4096, n);
+    expect("quota-fits-read", qrd(s, qdst, 8192, &n, ev) && n == 4096 && qsame(qsrc, qdst, 4096), n);
+    // A larger write pends with every byte visible, and completes whole
+    // once read (observed: pending at 300 ms, 10,000 available, 10,000).
+    qpattern(qsrc, 10000, 2);
+    OVERLAPPED wo;
+    ov_init(&wo, wev);
+    BOOL ok = WriteFile(c, qsrc, 10000, &n, &wo);
+    expect("quota-large-pends", !ok && GetLastError() == ERROR_IO_PENDING, ok ? -1 : (long long)GetLastError());
+    expect("quota-large-pending-at-300", still_pending(&wo, 300), 0);
+    expect("quota-large-avail", avail(s, &left) == 10000, left);
+    if (type == PIPE_TYPE_MESSAGE)
+        expect("quota-large-left", left == 9997, left);
+    long long done_after;
+    DWORD got = qdrain(s, 10000, 512, &wo, &done_after, ev);
+    expect("quota-large-read", got == 10000 && qsame(qsrc, qdst, 10000), got);
+    expect("quota-large-done", !still_pending(&wo, 2000), 0);
+    expect("quota-large-result", GetOverlappedResult(c, &wo, &n, FALSE) && n == 10000, n);
+    // When exactly it completes is printed (D285's default: once what is
+    // unread fits the quota, after 6,144 of 10,000 read in 512-byte steps).
+    label[0] = 0;
+    out("observe quota-");
+    out(tag);
+    out("-done-after ");
+    dec(done_after);
+    out("\n");
+    // The reader closes with a write pending (D285's default: 109).
+    ov_init(&wo, wev);
+    ok = WriteFile(c, qsrc, 10000, &n, &wo);
+    expect("quota-close-pends", !ok && GetLastError() == ERROR_IO_PENDING, 0);
+    CloseHandle(s);
+    still_pending(&wo, 2000);
+    ok = GetOverlappedResult(c, &wo, &n, FALSE);
+    out("observe quota-");
+    out(tag);
+    out("-reader-close ");
+    dec(ok ? 0 : (long long)GetLastError());
+    out(" n=");
+    dec(n);
+    out("\n");
+    CloseHandle(c);
+    (void)label;
+    CloseHandle(ev);
+    CloseHandle(wev);
+}
+
+static void quotas(void) {
+    int before = failures;
+    qsrc = (unsigned char *)VirtualAlloc(0, 2 << 20, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    qdst = (unsigned char *)VirtualAlloc(0, 2 << 20, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    if (!qsrc || !qdst) {
+        fail("quota-memory", GetLastError());
+        return;
+    }
+    quota_case("byte", PIPE_TYPE_BYTE);
+    quota_case("msg", PIPE_TYPE_MESSAGE);
+    // A message far above the quota and above 65,536 bytes is one message:
+    // a short read is ERROR_MORE_DATA with the buffer filled, the rest
+    // follows (D285: Windows takes any size).
+    WCHAR nm[96];
+    HANDLE ev = new_event(), wev = new_event();
+    DWORD n = 0, left = 0;
+    mkname(nm, "huge");
+    HANDLE s = server(nm, PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED, PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE, 1, 0);
+    HANDLE c = client(nm, FILE_FLAG_OVERLAPPED);
+    const DWORD big = 1 << 20;
+    qpattern(qsrc, big, 3);
+    OVERLAPPED wo;
+    ov_init(&wo, wev);
+    BOOL ok = WriteFile(c, qsrc, big, &n, &wo);
+    expect("quota-huge-pends", !ok && GetLastError() == ERROR_IO_PENDING, ok ? -1 : (long long)GetLastError());
+    expect("quota-huge-pending-at-100", still_pending(&wo, 100), 0);
+    expect("quota-huge-avail", avail(s, &left) == big && left == big - 3, left);
+    ok = qrd(s, qdst, 70000, &n, ev);
+    expect("quota-huge-short", !ok && GetLastError() == ERROR_MORE_DATA && n == 70000, n);
+    expect("quota-huge-short-bytes", qsame(qsrc, qdst, 70000), 0);
+    expect("quota-huge-rest", qrd(s, qdst + 70000, big, &n, ev) && n == big - 70000, n);
+    expect("quota-huge-bytes", qsame(qsrc, qdst, big), 0);
+    expect("quota-huge-done", !still_pending(&wo, 2000) && GetOverlappedResult(c, &wo, &n, FALSE) && n == big, n);
+    // Read whole in one read.
+    qpattern(qsrc, big, 4);
+    ov_init(&wo, wev);
+    ok = WriteFile(c, qsrc, big, &n, &wo);
+    expect("quota-huge-2-pends", !ok && GetLastError() == ERROR_IO_PENDING, 0);
+    expect("quota-huge-whole", qrd(s, qdst, big + 16, &n, ev) && n == big && qsame(qsrc, qdst, big), n);
+    expect("quota-huge-2-done", !still_pending(&wo, 2000) && GetOverlappedResult(c, &wo, &n, FALSE) && n == big, n);
+    CloseHandle(c);
+    CloseHandle(s);
+    CloseHandle(ev);
+    CloseHandle(wev);
+    family("quota", before);
+}
+
+// ---------------------------------------------------------------------
 
 static HANDLE echo_handle;
 static volatile LONG echo_rounds;
@@ -989,6 +1159,7 @@ void entry(void) {
     connects();
     disconnects();
     messages();
+    quotas();
     calls();
     races();
     stress();

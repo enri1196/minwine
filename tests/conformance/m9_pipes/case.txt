@@ -8,7 +8,11 @@
 # message framing (a message longer than the buffer, PeekNamedPipe, empty
 # messages, byte read mode across messages); TransactNamedPipe,
 # CallNamedPipeW, WaitNamedPipeW; 200 rounds of two clients racing for the
-# last instance; 1,000 connect/transact/disconnect rounds. Self-checking
+# last instance; 1,000 connect/transact/disconnect rounds; the quota (D285,
+# D286: a write larger than the free quota pends with every byte visible
+# and completes whole once read; a 1 MB message reads as one message, 234
+# for a short buffer; when exactly a pending write completes and what the
+# reader's close gives it are observe lines). Self-checking
 # against Microsoft's documentation and the native observations of probe
 # run 43435019002 (docs/m9-evidence/task15-s2-r1-windows); Wine differs in
 # several of them, so no goldens. The native-windows profile is claimed by
