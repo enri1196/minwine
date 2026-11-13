@@ -64,7 +64,7 @@ impl T {
     }
 
     /// A read whose data comes back with a warning status too.
-    fn read_any(&mut self, h: Handle, len: u64) -> (NtStatus, Vec<u8>) {
+    pub(super) fn read_any(&mut self, h: Handle, len: u64) -> (NtStatus, Vec<u8>) {
         self.m.write_u64(IOSB + 8, 0).unwrap();
         let s = self.call(RawCall::new(Sysno::NtReadFile, &[h.0, 0, 0, 0, IOSB, BUF, len, 0, 0]));
         let n = if s.is_error() { 0 } else { self.info() as usize };
@@ -322,10 +322,8 @@ fn message_mode_keeps_boundaries_and_the_rest_of_a_long_message() {
     assert_eq!(t.set_pipe(c, 2, 0, 8), NtStatus::INVALID_PARAMETER);
     assert_eq!(t.set_pipe(c, 0, 2, 8), NtStatus::INVALID_PARAMETER);
     assert_eq!(t.set_pipe(c, 0, 0, 4), NtStatus::INFO_LENGTH_MISMATCH);
-    // A message larger than the socket takes is refused (default).
-    let big = vec![7u8; 0x1_0000];
-    t.m.write(BUF, &big).unwrap();
-    let _ = t.call(RawCall::new(Sysno::NtWriteFile, &[c.0, 0, 0, 0, IOSB, BUF, 0x1_0000, 0, 0]));
+    // A message of any size, and one larger than the quota: D285, in
+    // `m9_pipe_quota`.
 }
 
 #[test]

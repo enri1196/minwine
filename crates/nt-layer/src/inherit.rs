@@ -113,6 +113,9 @@ pub enum Inherited {
         /// A named pipe's client end (D284): (message type, message read
         /// mode, configuration).
         named: Option<(bool, bool, u32)>,
+        /// A named client end's flow block (D285): its pipe's directory
+        /// key, slot and connection generation.
+        flow: Option<(String, u32, u32)>,
     },
 }
 
@@ -332,6 +335,7 @@ impl NtLayer {
                 Some(n) => Some((n.message, n.read_message.load(std::sync::atomic::Ordering::Relaxed), n.config)),
                 None => None,
             };
+            let flow = p.named.as_ref().and_then(|n| n.flow_identity());
             let event = match &f.signal {
                 Some(ev) => Some(self.engine.promote(ev)?),
                 None => None,
@@ -349,6 +353,7 @@ impl NtLayer {
                 max_instances: p.max_instances,
                 event,
                 named,
+                flow,
             });
         }
         let fd = fds.index(key, f.file.as_fd())?;
@@ -402,7 +407,7 @@ impl NtLayer {
             ids.1,
             crate::threads::process_affinity(b.system.number_of_processors),
         );
-        let (entries, family_timers) = import(&b.engine, &family, records, fds, &b.sections)?;
+        let (entries, family_timers) = import(&b.engine, &family, records, fds, &b.sections, b.vfs.pipe_root())?;
         for t in &family_timers {
             crate::timers::register(&mut b, t);
         }
@@ -443,6 +448,7 @@ fn import(
     records: &[HandleRecord],
     fds: &mut [Option<OwnedFd>],
     sections: &crate::sections::Registry,
+    pipe_root: Option<std::os::fd::BorrowedFd<'_>>,
 ) -> Result<Imported, NtStatus> {
     let mut timers = Vec::new();
     let bad = NtStatus::INVALID_PARAMETER;
@@ -511,6 +517,7 @@ fn import(
                 max_instances,
                 event,
                 named,
+                flow,
             } => {
                 if let Some(f) = files.get(fd) {
                     Object::File(f.clone())
@@ -532,7 +539,20 @@ fn import(
                         max_instances: *max_instances,
                         client: std::sync::Mutex::new(None),
                         instance: crate::handles::next_pipe_instance(),
-                        named: named.map(|(m, r, c)| crate::named::NamedEnd::transferred(m, r, c)),
+                        named: match named {
+                            Some((m, r, c)) => {
+                                let flow = match flow {
+                                    Some((key, slot, generation)) => {
+                                        let root = pipe_root.ok_or(NtStatus::NOT_SUPPORTED)?;
+                                        Some((root, key.as_str(), *slot, *generation))
+                                    }
+                                    None => None,
+                                };
+                                Some(crate::named::NamedEnd::transferred(*m, *r, *c, flow)?)
+                            }
+                            None if flow.is_some() => return Err(bad),
+                            None => None,
+                        },
                     });
                     let f = Arc::new(f);
                     files.insert(*fd, f.clone());

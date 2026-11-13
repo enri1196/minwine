@@ -373,6 +373,92 @@ fn a_named_pipe_listen_and_message_reads_complete_on_the_reactor() {
     p.until("retirement", || p.idle());
 }
 
+/// Read `n` bytes from `h` with overlapped reads into request slot 9000's
+/// buffer region, as a guest reader would.
+fn drain_reads(p: &P, h: Handle, n: usize, mut after: impl FnMut(usize)) -> Vec<u8> {
+    let mut got = Vec::new();
+    while got.len() < n {
+        let want = (n - got.len()).min(4096) as u64;
+        let e = p.event();
+        match p.io(Sysno::NtReadFile, h, e, 9000, want, 0) {
+            NtStatus::SUCCESS => {}
+            NtStatus::PENDING => assert_eq!(p.wait(e), NtStatus::SUCCESS),
+            s => panic!("read: {s:?}"),
+        }
+        let (s, k) = p.iosb(9000);
+        assert_eq!(s, NtStatus::SUCCESS);
+        got.extend(p.mem.read_vec(buf(9000), k as usize).unwrap());
+        assert_eq!(p.call(Sysno::NtClose, &[e.0]), NtStatus::SUCCESS);
+        after(got.len());
+    }
+    got
+}
+
+fn open_fds() -> usize {
+    std::fs::read_dir("/proc/self/fd").unwrap().count()
+}
+
+#[test]
+fn a_named_pipe_write_larger_than_the_quota_pends_until_the_reader_drains_it() {
+    // D285: it pends with every byte visible, completes whole once what is
+    // unread fits the quota; the reader's close and a cancel end it.
+    if !ring_available() {
+        return;
+    }
+    let p = P::new("named-quota");
+    let duplex = acc::GENERIC_READ | acc::GENERIC_WRITE | acc::SYNCHRONIZE;
+    let (s, srv) = p.pipe_server(Handle::NULL, r"\??\pipe\quota", duplex, 0);
+    assert_eq!(s, NtStatus::SUCCESS);
+    let (s, cl) = p.pipe_open(Handle::NULL, r"\??\pipe\quota", duplex);
+    assert_eq!(s, NtStatus::SUCCESS);
+    let data: Vec<u8> = (0..10_000u32).map(|i| (i * 13 + 5) as u8).collect();
+    p.mem.write(buf(0), &data).unwrap();
+    let mut fds = 0;
+    for round in 0..1000 {
+        if round == 1 {
+            // After the ring and its thread exist.
+            fds = open_fds();
+        }
+        let e = p.event();
+        p.mem.write_u64(iosb(0), 0).unwrap();
+        p.mem.write_u64(iosb(0) + 8, 0).unwrap();
+        assert_eq!(p.io(Sysno::NtWriteFile, cl, e, 0, 10_000, 0), NtStatus::PENDING);
+        if round == 0 {
+            std::thread::sleep(Duration::from_millis(100));
+            assert_eq!(p.iosb(0), (NtStatus(0), 0), "it waits for the reader");
+        }
+        let got = drain_reads(&p, srv, 10_000, |n| {
+            if round == 0 && n == 4096 {
+                std::thread::sleep(Duration::from_millis(50));
+                assert_eq!(p.iosb(0), (NtStatus(0), 0), "5,904 unread: more than the quota");
+            }
+        });
+        assert!(got == data, "round {round}: every byte in order");
+        assert_eq!(p.wait(e), NtStatus::SUCCESS);
+        assert_eq!(p.iosb(0), (NtStatus::SUCCESS, 10_000));
+        assert_eq!(p.call(Sysno::NtClose, &[e.0]), NtStatus::SUCCESS);
+    }
+    p.until("retirement", || p.idle());
+    // Other tests of this binary open and close descriptors concurrently: a
+    // leak of one a round would show as hundreds.
+    assert!(open_fds() < fds + 50, "no descriptor left by 1,000 rounds: {} then {}", fds, open_fds());
+    // A cancel of a waiting write: STATUS_CANCELLED.
+    let e = p.event();
+    assert_eq!(p.io(Sysno::NtWriteFile, cl, e, 0, 10_000, 0), NtStatus::PENDING);
+    std::thread::sleep(Duration::from_millis(20));
+    assert_eq!(p.cancel(cl, 0), NtStatus::SUCCESS);
+    assert_eq!(p.wait(e), NtStatus::SUCCESS);
+    assert_eq!(p.iosb(0).0, NtStatus::CANCELLED);
+    let _ = drain_reads(&p, srv, 10_000, |_| {});
+    // The reader closes with a write waiting: STATUS_PIPE_BROKEN.
+    let e = p.event();
+    assert_eq!(p.io(Sysno::NtWriteFile, cl, e, 0, 10_000, 0), NtStatus::PENDING);
+    assert_eq!(p.call(Sysno::NtClose, &[srv.0]), NtStatus::SUCCESS);
+    assert_eq!(p.wait(e), NtStatus::SUCCESS);
+    assert_eq!(p.iosb(0).0, NtStatus::PIPE_BROKEN);
+    p.until("retirement", || p.idle());
+}
+
 #[test]
 fn ten_thousand_requests_stay_within_the_bounds_and_move_every_byte() {
     if !ring_available() {

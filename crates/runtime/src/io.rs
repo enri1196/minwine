@@ -395,7 +395,16 @@ enum At {
     Data,
     /// Waiting for readiness after `EAGAIN`.
     Retry,
+    /// A named pipe write outside the ring (D285): waiting for its turn
+    /// among its end's writes, or for a timer.
+    Parked,
 }
+
+/// A named pipe write's recheck without a ring futex wait, and the bound
+/// of a futex wait (a reader that died never wakes it, D285).
+const WRITE_BACKOFF_FIRST: Duration = Duration::from_millis(1);
+const WRITE_BACKOFF_MAX: Duration = Duration::from_millis(16);
+const WRITE_RECHECK: Duration = Duration::from_millis(50);
 
 /// One request the reactor holds.
 struct Entry {
@@ -415,6 +424,15 @@ struct Entry {
     /// A request that completes on readiness, not with a ring read (D284):
     /// its file object and what to do when the descriptor is ready.
     ready: Option<(Arc<nt_layer::FileObject>, nt_layer::pipes::PollOp)>,
+    /// A named pipe write run step by step (D285): its file object and
+    /// its progress, which holds the staging.
+    pipe_write: Option<(Arc<nt_layer::FileObject>, nt_layer::pipes::PipeWrite)>,
+    /// Its next recheck delay when the ring has no futex wait.
+    backoff: Duration,
+    /// The shared word its futex wait is armed on, for the recheck.
+    armed: Option<(Arc<sys::shm::SharedMap>, usize)>,
+    /// The timer that may wake it (older timers are stale).
+    timer: u64,
 }
 
 /// The reactor thread's state.
@@ -431,6 +449,12 @@ struct Loop {
     winding: bool,
     /// Requests held by [`Config::hold`], in order, with their release time.
     held: VecDeque<(Instant, u64)>,
+    /// The named pipe writes of each file object, in submission order: only
+    /// the first may send (D285's lock rule).
+    order: HashMap<usize, VecDeque<u64>>,
+    /// Rechecks of named pipe writes: (when, request, timer).
+    timers: Vec<(Instant, u64, u64)>,
+    next_timer: u64,
 }
 
 impl Loop {
@@ -445,6 +469,9 @@ impl Loop {
             cqes: Vec::new(),
             winding: false,
             held: VecDeque::new(),
+            order: HashMap::new(),
+            timers: Vec::new(),
+            next_timer: 0,
         }
     }
 
@@ -470,6 +497,11 @@ impl Loop {
                 self.command(c);
             }
             let next_release = self.release_held();
+            let next_timer = self.fire_timers();
+            let next_release = match (next_release, next_timer) {
+                (Some(a), Some(b)) => Some(a.min(b)),
+                (a, b) => a.or(b),
+            };
             self.refill();
             if let Err(e) = self.submit() {
                 return self.fail(e);
@@ -529,6 +561,8 @@ impl Loop {
             match self.ring.push(ud, op) {
                 Ok(()) => {}
                 Err(PushError::Full(op) | PushError::Busy(op)) => self.backlog.push_back((ud, op)),
+                // Only pushed on a ring that has it.
+                Err(PushError::Unsupported(_)) => {}
             }
         }
         self.note_sizes();
@@ -630,6 +664,11 @@ impl Loop {
         if let Some(op) = nt_layer::pipes::poll_op(&file, &job.operation) {
             return self.start_ready(id, file, op);
         }
+        // A named pipe write pends until the reader has read enough (D285).
+        if nt_layer::pipes::write_op(&file, &job.operation) {
+            let Operation::Write { data, .. } = job.operation else { unreachable!("a write") };
+            return self.start_write(id, file, data);
+        }
         let stream = file.file.metadata().map(|m| !m.is_file()).unwrap_or(false);
         let file: Holder = file;
         let (write, offset, buf) = match job.operation {
@@ -660,6 +699,10 @@ impl Loop {
                 retries: 0,
                 cancelled: false,
                 ready: None,
+                pipe_write: None,
+                backoff: WRITE_BACKOFF_FIRST,
+                armed: None,
+                timer: 0,
             },
         );
         match self.shared.config.hold {
@@ -698,9 +741,140 @@ impl Loop {
                 retries: 0,
                 cancelled: false,
                 ready: Some((file, op)),
+                pipe_write: None,
+                backoff: WRITE_BACKOFF_FIRST,
+                armed: None,
+                timer: 0,
             },
         );
         self.arm_ready(raw);
+    }
+
+    /// A named pipe write (D285): in its end's order; the first steps now.
+    fn start_write(&mut self, id: RequestId, file: Arc<nt_layer::FileObject>, data: Vec<u8>) {
+        let raw = id.to_raw();
+        let key = Arc::as_ptr(&file) as usize;
+        let holder: Holder = file.clone();
+        let len = data.len();
+        self.entries.insert(
+            raw,
+            Entry {
+                id,
+                file: holder,
+                write: true,
+                stream: true,
+                offset: 0,
+                len,
+                done: 0,
+                buf: None,
+                at: At::Parked,
+                retries: 0,
+                cancelled: false,
+                ready: None,
+                pipe_write: Some((file, nt_layer::pipes::PipeWrite::new(data))),
+                backoff: WRITE_BACKOFF_FIRST,
+                armed: None,
+                timer: 0,
+            },
+        );
+        let q = self.order.entry(key).or_default();
+        q.push_back(raw);
+        if q.len() == 1 {
+            self.step_write(raw);
+        }
+    }
+
+    /// One step of named pipe write `raw`; then wait as it asks (D285).
+    fn step_write(&mut self, raw: u64) {
+        let Some(e) = self.entries.get_mut(&raw) else { return };
+        let Some((file, w)) = e.pipe_write.as_mut() else { return };
+        e.armed = None;
+        let step = nt_layer::pipes::write_step(file, w);
+        let key = Arc::as_ptr(file) as usize;
+        let sent = w.fully_sent();
+        match step {
+            nt_layer::pipes::WriteStep::Done(result) => {
+                self.finish(raw, result);
+                return;
+            }
+            nt_layer::pipes::WriteStep::Writable => {
+                e.at = At::Retry;
+                let fd = e.file.clone();
+                self.push(user_data(KIND_RETRY, raw), Op::Poll { fd, events: codes::POLLOUT });
+            }
+            nt_layer::pipes::WriteStep::Drain { map, offset, val } if self.ring.has_futex_wait() => {
+                e.at = At::Retry;
+                e.armed = Some((map.clone(), offset));
+                self.push(user_data(KIND_RETRY, raw), Op::FutexWait { map, offset, val });
+                self.timer(raw, WRITE_RECHECK);
+            }
+            nt_layer::pipes::WriteStep::Drain { .. } => {
+                e.at = At::Parked;
+                let d = e.backoff;
+                e.backoff = (d * 2).min(WRITE_BACKOFF_MAX);
+                self.timer(raw, d);
+            }
+            nt_layer::pipes::WriteStep::Later(d) => {
+                e.at = At::Parked;
+                self.timer(raw, d);
+            }
+        }
+        if sent {
+            self.release_turn(key, raw);
+        }
+    }
+
+    /// Recheck write `raw` after `d`.
+    fn timer(&mut self, raw: u64, d: Duration) {
+        self.next_timer += 1;
+        let t = self.next_timer;
+        if let Some(e) = self.entries.get_mut(&raw) {
+            e.timer = t;
+        }
+        self.timers.push((Instant::now() + d, raw, t));
+    }
+
+    /// Run the timers that are due; how long until the next one.
+    fn fire_timers(&mut self) -> Option<Duration> {
+        let now = Instant::now();
+        let (due, later): (Vec<_>, Vec<_>) = std::mem::take(&mut self.timers).into_iter().partition(|t| t.0 <= now);
+        self.timers = later;
+        for (_, raw, t) in due {
+            let Some(e) = self.entries.get(&raw) else { continue };
+            if e.timer != t {
+                continue;
+            }
+            match (e.at, &e.armed) {
+                (At::Parked, _) => self.step_write(raw),
+                // The futex wait wakes and the write steps again: a reader
+                // that died wakes nobody (D285).
+                (At::Retry, Some((map, offset))) => {
+                    sys::shm::futex_wake(map.u32_at(*offset), u32::MAX);
+                }
+                _ => {}
+            }
+        }
+        self.timers.iter().map(|t| t.0).min().map(|at| at.saturating_duration_since(Instant::now()))
+    }
+
+    /// Write `raw` of the file object `key` has sent every byte, or ended:
+    /// the next write of that end may send.
+    fn release_turn(&mut self, key: usize, raw: u64) {
+        let Some(q) = self.order.get_mut(&key) else { return };
+        let head = q.front() == Some(&raw);
+        q.retain(|&r| r != raw);
+        let next = q.front().copied();
+        if q.is_empty() {
+            self.order.remove(&key);
+        }
+        if head
+            && let Some(next) = next
+            && self.entries.get(&next).is_some_and(|e| {
+                e.at == At::Parked && e.pipe_write.as_ref().is_some_and(|(_, w)| !w.fully_sent() && !w.sending())
+            })
+        {
+            self.step_write(next);
+        }
     }
 
     fn arm_ready(&mut self, raw: u64) {
@@ -744,7 +918,7 @@ impl Loop {
             return self.shared.sink.cancel_done(ticket, false);
         };
         e.cancelled = true;
-        if e.at == At::Held {
+        if matches!(e.at, At::Held | At::Parked) {
             // Never reached the kernel (D262): it ends now, with its staging.
             self.held.retain(|&(_, r)| r != raw);
             self.shared.sink.cancel_done(ticket, true);
@@ -769,6 +943,12 @@ impl Loop {
 
     /// End request `raw` cancelled, with the bytes already moved.
     fn finish_cancelled(&mut self, raw: u64) {
+        if let Some(e) = self.entries.get_mut(&raw)
+            && let Some((file, w)) = e.pipe_write.as_mut()
+        {
+            let result = nt_layer::pipes::write_cancel(file, w);
+            return self.finish(raw, result);
+        }
         let done = self.entries.get(&raw).map_or(0, |e| e.done);
         let result = if done > 0 { Ok((NtStatus::CANCELLED, done as u64)) } else { Err(NtStatus::CANCELLED) };
         self.finish(raw, result);
@@ -777,8 +957,20 @@ impl Loop {
     fn finish(&mut self, raw: u64, result: Result<(NtStatus, u64), NtStatus>) {
         let Some(e) = self.entries.remove(&raw) else { return };
         self.shared.stats.completed.fetch_add(1, Ordering::Relaxed);
-        let staging = e.buf.unwrap_or_default();
+        let (staging, turn) = match e.pipe_write {
+            Some((file, mut w)) => {
+                // A write that ends any other way stops sending (D285).
+                if !w.fully_sent() {
+                    let _ = nt_layer::pipes::write_cancel(&file, &mut w);
+                }
+                (w.into_data(), Some(Arc::as_ptr(&file) as usize))
+            }
+            None => (e.buf.unwrap_or_default(), None),
+        };
         self.shared.sink.complete(Completion { id: e.id, result, staging });
+        if let Some(key) = turn {
+            self.release_turn(key, raw);
+        }
     }
 
     fn completion(&mut self, c: Cqe) -> Result<(), String> {
@@ -792,6 +984,8 @@ impl Loop {
                     self.finish_cancelled(raw);
                 } else if self.entries.get(&raw).is_some_and(|e| e.ready.is_some()) {
                     self.check_ready(raw);
+                } else if self.entries.get(&raw).is_some_and(|e| e.pipe_write.is_some()) {
+                    self.step_write(raw);
                 } else {
                     self.shared.stats.resubmitted.fetch_add(1, Ordering::Relaxed);
                     self.issue(raw);

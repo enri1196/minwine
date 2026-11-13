@@ -370,7 +370,7 @@ pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -
     // A readiness request of a pipe end that is ready now completes before
     // its call returns (observed, D284): the blocking executor runs it.
     let ready_now = match &object {
-        Object::File(f) => crate::pipes::poll_op(f, &operation).is_some() && crate::pipes::ready(f),
+        Object::File(f) => crate::pipes::poll_op(f, &operation).is_some() && crate::pipes::ready(f, length),
         _ => false,
     };
     let executor = executor.filter(|_| {

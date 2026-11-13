@@ -16,7 +16,7 @@
 //! (D95, D257).
 
 use std::fs::File;
-use std::io::{ErrorKind, Read, Write};
+use std::io::{ErrorKind, Read};
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::fs::FileExt;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -44,6 +44,39 @@ const RECORD: u64 = 32;
 /// Lock bytes, far past the data.
 const LOCK_SLOTS: u64 = 1 << 20;
 const LOCK_CREATE: u64 = LOCK_SLOTS + 4096;
+
+/// The flow blocks (D285): one per slot, after the slot records.
+const FLOW: usize = 16384;
+const FLOW_SLOT: usize = 128;
+/// The `lock` file's length, which the flow blocks need.
+const FILE_LEN: u64 = (FLOW + FLOW_SLOT * SLOTS as usize).next_multiple_of(4096) as u64;
+/// Offsets in a flow block: the generation, then one part per direction
+/// (0: client to server, 1: server to client).
+const FLOW_DIR: usize = 8;
+const FLOW_DIR_SIZE: usize = 48;
+const F_SENT: usize = 0;
+const F_CONSUMED: usize = 8;
+const F_SEQ: usize = 16;
+const F_WAITERS: usize = 20;
+const F_SERIAL: usize = 24;
+const F_CUT: usize = 28;
+/// The sender of a message pipe's direction: 0, or the host process id of
+/// the writer sending a message's records (D286).
+const F_SENDER: usize = 32;
+/// How long a sender word may name a process before its liveness is
+/// checked (a writer that died while sending, D286).
+const SENDER_CHECK: Duration = Duration::from_secs(1);
+
+/// The largest payload of one record of a message socket (D285): a longer
+/// message travels as several records.
+pub const CAP: usize = 65536;
+/// Record tags (D285).
+const TAG_MESSAGE: u8 = b'M';
+const TAG_FIRST: u8 = b'F';
+const TAG_CONTINUED: u8 = b'C';
+const TAG_ABORT: u8 = b'A';
+/// The first record's header: tag, total length, serial.
+const FIRST_HEAD: usize = 13;
 
 /// A slot record's state.
 const FREE: u32 = 0;
@@ -101,6 +134,10 @@ struct Record {
 pub struct PipeDir {
     dir: OwnedFd,
     file: File,
+    /// Its name under the pipe root ([`key`]), for a transfer (D285).
+    key: String,
+    /// The flow blocks, mapped shared on first use (D285).
+    flow: std::sync::OnceLock<Option<Arc<sys::shm::SharedMap>>>,
 }
 
 fn socket_name(slot: u32) -> String {
@@ -120,7 +157,43 @@ impl PipeDir {
         let dir = sys::fs::open_at(root, key.as_bytes(), O_PATH | O_DIRECTORY, 0)?;
         let flags = O_RDWR | if create { O_CREAT } else { 0 };
         let file = File::from(sys::fs::open_at(dir.as_fd(), b"lock", flags, 0o600)?);
-        Ok(PipeDir { dir, file })
+        Ok(PipeDir { dir, file, key: key.to_string(), flow: std::sync::OnceLock::new() })
+    }
+
+    /// The flow blocks' mapping (D285); `None` if the file is too short (a
+    /// directory no creator extended) or the mapping fails.
+    fn flow_map(&self) -> Option<Arc<sys::shm::SharedMap>> {
+        self.flow
+            .get_or_init(|| sys::shm::SharedMap::map(self.file.as_fd(), FILE_LEN as usize).ok().map(Arc::new))
+            .clone()
+    }
+
+    /// The `lock` file holds the flow blocks (under the creation mutex).
+    fn extend(&self) -> std::io::Result<()> {
+        if self.file.metadata()?.len() < FILE_LEN {
+            self.file.set_len(FILE_LEN)?;
+        }
+        Ok(())
+    }
+
+    /// A new connection's flow block: zero, its generation, its waiters
+    /// woken (D285). The server calls it before its socket listens.
+    fn reset_flow(&self, slot: u32, generation: u32) {
+        let Some(map) = self.flow_map() else { return };
+        let base = FLOW + FLOW_SLOT * slot as usize;
+        map.u32_at(base).store(0, Ordering::SeqCst);
+        for d in 0..2 {
+            let o = base + FLOW_DIR + FLOW_DIR_SIZE * d;
+            map.u64_at(o + F_SENT).store(0, Ordering::SeqCst);
+            map.u64_at(o + F_CONSUMED).store(0, Ordering::SeqCst);
+            map.u32_at(o + F_WAITERS).store(0, Ordering::SeqCst);
+            map.u32_at(o + F_SERIAL).store(0, Ordering::SeqCst);
+            map.u32_at(o + F_CUT).store(0, Ordering::SeqCst);
+            map.u32_at(o + F_SENDER).store(0, Ordering::SeqCst);
+            map.u32_at(o + F_SEQ).fetch_add(1, Ordering::SeqCst);
+            sys::shm::futex_wake(map.u32_at(o + F_SEQ), u32::MAX);
+        }
+        map.u32_at(base).store(generation, Ordering::SeqCst);
     }
 
     fn settings(&self) -> Option<Settings> {
@@ -231,8 +304,9 @@ pub struct NamedEnd {
     /// `PIPE_READMODE_MESSAGE`.
     pub read_message: AtomicBool,
     pub config: u32,
-    /// The rest of a message a read took only part of.
-    pub rest: Mutex<Option<Vec<u8>>>,
+    /// The current message a read took only part of, or is still putting
+    /// together from its records (D284, D285).
+    pub rest: Mutex<Option<Rest>>,
     /// `PIPE_NOWAIT`, kept for a server end's next connection.
     pub nowait: AtomicBool,
     /// The pipe's directory; `None` for a transferred client end.
@@ -243,6 +317,131 @@ pub struct NamedEnd {
     server: Option<Server>,
     /// Its last handle in this process closed.
     closed: AtomicBool,
+    /// The generation whose flow block this end counts in (D285): a
+    /// client's connection, a server's current listening period; 0 for none.
+    flow_gen: std::sync::atomic::AtomicU32,
+}
+
+/// The message a reader is in the middle of (D285): its bytes taken from
+/// the socket and not yet delivered, and how many more are still in the
+/// socket.
+#[derive(Debug, Default)]
+pub struct Rest {
+    pub data: Vec<u8>,
+    pub left: u64,
+    /// A fragmented message's serial (0 for one record).
+    pub serial: u32,
+}
+
+/// The bytes in flight of one connection (D285): its slot's flow block.
+#[derive(Clone, Debug)]
+pub struct Flow {
+    map: Arc<sys::shm::SharedMap>,
+    base: usize,
+    generation: u32,
+}
+
+impl Flow {
+    fn at(&self, d: usize, field: usize) -> usize {
+        self.base + FLOW_DIR + FLOW_DIR_SIZE * d + field
+    }
+
+    /// Does the block still count this connection?
+    pub fn live(&self) -> bool {
+        self.map.u32_at(self.base).load(Ordering::SeqCst) == self.generation
+    }
+
+    pub fn sent(&self, d: usize) -> u64 {
+        self.map.u64_at(self.at(d, F_SENT)).load(Ordering::SeqCst)
+    }
+
+    pub fn consumed(&self, d: usize) -> u64 {
+        self.map.u64_at(self.at(d, F_CONSUMED)).load(Ordering::SeqCst)
+    }
+
+    /// Bytes written in direction `d` and not yet delivered to a reader.
+    pub fn in_flight(&self, d: usize) -> u64 {
+        let c = self.consumed(d);
+        self.sent(d).saturating_sub(c)
+    }
+
+    /// A write of `n` bytes begins: its end in the direction's count.
+    fn add_sent(&self, d: usize, n: u64) -> u64 {
+        self.map.u64_at(self.at(d, F_SENT)).fetch_add(n, Ordering::SeqCst) + n
+    }
+
+    /// A write takes back `n` bytes it will not send.
+    fn sub_sent(&self, d: usize, n: u64) {
+        if n > 0 && self.live() {
+            let w = self.map.u64_at(self.at(d, F_SENT));
+            let _ = w.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |v| Some(v.saturating_sub(n)));
+            self.wake(d);
+        }
+    }
+
+    /// A reader delivered `n` bytes: count them, wake the writers waiting.
+    pub fn consume(&self, d: usize, n: u64) {
+        if n == 0 || !self.live() {
+            return;
+        }
+        self.map.u64_at(self.at(d, F_CONSUMED)).fetch_add(n, Ordering::SeqCst);
+        self.map.u32_at(self.at(d, F_SEQ)).fetch_add(1, Ordering::SeqCst);
+        if self.map.u32_at(self.at(d, F_WAITERS)).load(Ordering::SeqCst) > 0 {
+            sys::shm::futex_wake(self.map.u32_at(self.at(d, F_SEQ)), u32::MAX);
+        }
+    }
+
+    /// Wake every writer waiting in direction `d` (an end closed, a
+    /// disconnect).
+    pub fn wake(&self, d: usize) {
+        self.map.u32_at(self.at(d, F_SEQ)).fetch_add(1, Ordering::SeqCst);
+        sys::shm::futex_wake(self.map.u32_at(self.at(d, F_SEQ)), u32::MAX);
+    }
+
+    fn seq(&self, d: usize) -> u32 {
+        self.map.u32_at(self.at(d, F_SEQ)).load(Ordering::SeqCst)
+    }
+
+    fn waiters(&self, d: usize, more: bool) {
+        let w = self.map.u32_at(self.at(d, F_WAITERS));
+        let _ = w.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |v| {
+            Some(if more { v.saturating_add(1) } else { v.saturating_sub(1) })
+        });
+    }
+
+    fn next_serial(&self, d: usize) -> u32 {
+        self.map.u32_at(self.at(d, F_SERIAL)).fetch_add(1, Ordering::SeqCst).wrapping_add(1).max(1)
+    }
+
+    fn cut(&self, d: usize, serial: u32) {
+        self.map.u32_at(self.at(d, F_CUT)).store(serial, Ordering::SeqCst);
+    }
+
+    /// Take the direction's sender word (D286): `true` when this process
+    /// may send a message's records now. A word held by a process that no
+    /// longer exists is taken over once `since` is [`SENDER_CHECK`] old.
+    fn take_sender(&self, d: usize, since: Instant) -> bool {
+        let me = sys::shm::host_pid();
+        let w = self.map.u32_at(self.at(d, F_SENDER));
+        match w.compare_exchange(0, me, Ordering::SeqCst, Ordering::SeqCst) {
+            Ok(_) => true,
+            Err(holder)
+                if since.elapsed() >= SENDER_CHECK && !std::path::Path::new(&format!("/proc/{holder}")).exists() =>
+            {
+                w.compare_exchange(holder, me, Ordering::SeqCst, Ordering::SeqCst).is_ok()
+            }
+            Err(_) => false,
+        }
+    }
+
+    fn release_sender(&self, d: usize) {
+        let me = sys::shm::host_pid();
+        let _ = self.map.u32_at(self.at(d, F_SENDER)).compare_exchange(me, 0, Ordering::SeqCst, Ordering::SeqCst);
+    }
+
+    fn is_cut(&self, d: usize, serial: u32) -> bool {
+        serial != 0 && self.live() && self.map.u32_at(self.at(d, F_CUT)).load(Ordering::SeqCst) == serial
+    }
 }
 
 impl Drop for NamedEnd {
@@ -264,18 +463,75 @@ impl NamedEnd {
 
     /// A client end for a transferred descriptor (D284: no directory, so a
     /// disconnect reads as a close).
-    pub fn transferred(message: bool, read_message: bool, config: u32) -> NamedEnd {
-        NamedEnd {
+    ///
+    /// With its pipe's directory (`flow`: the pipe root, its key, slot and
+    /// generation, D285) it counts in the same flow block as its parent and
+    /// tells a disconnect from a close; a directory that cannot be opened
+    /// refuses the end (`STATUS_NOT_SUPPORTED`).
+    pub fn transferred(
+        message: bool,
+        read_message: bool,
+        config: u32,
+        flow: Option<(BorrowedFd<'_>, &str, u32, u32)>,
+    ) -> Result<NamedEnd, NtStatus> {
+        let (dir, slot, generation) = match flow {
+            Some((root, key, slot, generation)) => {
+                if slot >= SLOTS || generation == 0 || !key.bytes().all(|b| b.is_ascii_hexdigit()) || key.len() != 32 {
+                    return Err(NtStatus::INVALID_PARAMETER);
+                }
+                let dir = PipeDir::open(root, key, false).map_err(|_| NtStatus::NOT_SUPPORTED)?;
+                dir.flow_map().ok_or(NtStatus::NOT_SUPPORTED)?;
+                (Some(dir), slot, generation)
+            }
+            None => (None, 0, 0),
+        };
+        Ok(NamedEnd {
             message,
             read_message: AtomicBool::new(read_message),
             config,
             rest: Mutex::new(None),
             nowait: AtomicBool::new(false),
-            dir: None,
-            slot: 0,
-            generation: 0,
+            dir,
+            slot,
+            generation,
             server: None,
             closed: AtomicBool::new(false),
+            flow_gen: std::sync::atomic::AtomicU32::new(generation),
+        })
+    }
+
+    /// What a transfer carries to count in the same flow block (D285): the
+    /// pipe's directory key, the slot and the connection's generation.
+    pub fn flow_identity(&self) -> Option<(String, u32, u32)> {
+        let dir = self.dir.as_ref()?;
+        let g = self.flow_gen.load(Ordering::SeqCst);
+        (g != 0 && self.server.is_none()).then(|| (dir.key.clone(), self.slot, g))
+    }
+
+    /// This connection's flow block, if it has one (D285).
+    pub fn flow(&self) -> Option<Flow> {
+        let generation = self.flow_gen.load(Ordering::SeqCst);
+        if generation == 0 {
+            return None;
+        }
+        let map = self.dir.as_ref()?.flow_map()?;
+        Some(Flow { map, base: FLOW + FLOW_SLOT * self.slot as usize, generation })
+    }
+
+    /// The direction this end reads (0: client to server) and writes.
+    pub fn read_dir(&self) -> usize {
+        if self.server.is_some() { 0 } else { 1 }
+    }
+
+    pub fn write_dir(&self) -> usize {
+        1 - self.read_dir()
+    }
+
+    /// Wake the writers of both directions (D285).
+    fn wake_all(&self) {
+        if let Some(fl) = self.flow() {
+            fl.wake(0);
+            fl.wake(1);
         }
     }
 
@@ -359,18 +615,26 @@ impl NamedEnd {
         }
     }
 
-    /// The message bytes queued and held: (all, the first message's length).
+    /// The bytes written to this end and not yet read: (all, the first
+    /// message's length). With a flow block, the bytes of a write still
+    /// pending count too, as on Windows (D285).
     pub fn queued(&self, f: &FileObject) -> (u64, u64) {
-        let rest = self.rest.lock().unwrap_or_else(|p| p.into_inner()).as_ref().map_or(0, |r| r.len() as u64);
-        let queued = sys::socket::queued(&f.file).unwrap_or(0);
-        let first = if rest > 0 {
-            rest
-        } else if self.message {
-            sys::socket::record_len(&f.file, false).ok().flatten().unwrap_or(0) as u64
-        } else {
-            queued
+        let rest = self.rest.lock().unwrap_or_else(|p| p.into_inner());
+        let held = rest.as_ref().map(|r| (r.data.len() as u64, r.left));
+        drop(rest);
+        let all = match self.flow() {
+            Some(fl) if fl.live() => fl.in_flight(self.read_dir()),
+            _ => {
+                let socket = sys::socket::queued(&f.file).unwrap_or(0);
+                socket + held.map_or(0, |h| h.0)
+            }
         };
-        (queued + rest, first)
+        let first = match held {
+            Some((data, left)) => data + left,
+            None if self.message => first_record_length(f),
+            None => all,
+        };
+        (all, first)
     }
 
     pub(crate) fn mark_closed(&self) {
@@ -447,6 +711,7 @@ pub(crate) fn create(b: &mut NtLayer, cp: &CreateNamedPipe, name: &[u16], access
         Err(e) => return Err(host(&e)),
     };
     let guard = dir.lock_create()?;
+    dir.extend().map_err(|e| host(&e))?;
     let live = dir.live_slots();
     let (settings, information) = if live == 0 {
         if cp.disposition == d::FILE_OPEN {
@@ -475,9 +740,11 @@ pub(crate) fn create(b: &mut NtLayer, cp: &CreateNamedPipe, name: &[u16], access
     let sname = socket_name(slot);
     // A stale socket of a dead instance (its lock went with it).
     let _ = sys::fs::unlink_in(dir.dir.as_fd(), sname.as_bytes(), false);
-    let listener = sys::socket::listen_at(dir.dir.as_fd(), &sname, settings.kind()).map_err(|e| host(&e))?;
     let r = dir.record(slot);
     let generation = r.listen.wrapping_add(1).max(1);
+    // The connection's flow block before any client can connect (D285).
+    dir.reset_flow(slot, generation);
+    let listener = sys::socket::listen_at(dir.dir.as_fd(), &sname, settings.kind()).map_err(|e| host(&e))?;
     dir.set_record(
         slot,
         Record {
@@ -504,6 +771,7 @@ pub(crate) fn create(b: &mut NtLayer, cp: &CreateNamedPipe, name: &[u16], access
             slot_lock: Mutex::new(Some(slot_lock)),
         }),
         closed: AtomicBool::new(false),
+        flow_gen: std::sync::atomic::AtomicU32::new(generation),
     };
     let state = PipeState {
         server: true,
@@ -580,6 +848,7 @@ pub(crate) fn open_client(b: &mut NtLayer, cf: &CreateFile, name: &[u16], access
         generation: r.listen,
         server: None,
         closed: AtomicBool::new(false),
+        flow_gen: std::sync::atomic::AtomicU32::new(r.listen),
     };
     let state = PipeState {
         server: false,
@@ -618,9 +887,11 @@ fn relisten(f: &FileObject, ne: &NamedEnd, st: &mut (ServerState, u32)) -> Resul
     let dir = ne.dir.as_ref().ok_or(NtStatus::INVALID_PIPE_STATE)?;
     let sname = socket_name(ne.slot);
     let _ = sys::fs::unlink_in(dir.dir.as_fd(), sname.as_bytes(), false);
-    let listener = sys::socket::listen_at(dir.dir.as_fd(), &sname, ne.kind()).map_err(|e| host(&e))?;
     let r = dir.record(ne.slot);
     let generation = r.listen.wrapping_add(1).max(1);
+    dir.reset_flow(ne.slot, generation);
+    ne.flow_gen.store(generation, Ordering::SeqCst);
+    let listener = sys::socket::listen_at(dir.dir.as_fd(), &sname, ne.kind()).map_err(|e| host(&e))?;
     sys::socket::replace(f.file.as_fd(), listener).map_err(|e| host(&e))?;
     dir.set_record(ne.slot, Record { state: LISTENING, listen: generation, ..r });
     *st = (ServerState::Listening, generation);
@@ -706,6 +977,8 @@ pub(crate) fn disconnect(f: &FileObject) -> Result<(), NtStatus> {
         }
     }
     *ne.rest.lock().unwrap_or_else(|p| p.into_inner()) = None;
+    // A write waiting for the reader ends (D285).
+    ne.wake_all();
     let placeholder = sys::socket::new_socket(ne.kind(), false).map_err(|e| host(&e))?;
     sys::socket::replace(f.file.as_fd(), placeholder).map_err(|e| host(&e))?;
     st.0 = ServerState::Disconnected;
@@ -721,7 +994,11 @@ pub(crate) fn disconnect(f: &FileObject) -> Result<(), NtStatus> {
 pub(crate) fn closing(f: &FileObject) {
     let Some(ne) = named_of(f) else { return };
     ne.mark_closed();
-    let Some(srv) = &ne.server else { return };
+    let Some(srv) = &ne.server else {
+        // The server's writes waiting for this client end (D285).
+        ne.wake_all();
+        return;
+    };
     let mut st = srv.state.lock().unwrap_or_else(|p| p.into_inner());
     match st.0 {
         ServerState::Listening => sys::socket::shutdown_read(&f.file),
@@ -730,19 +1007,19 @@ pub(crate) fn closing(f: &FileObject) {
     }
     st.0 = ServerState::Closed;
     drop(st);
+    ne.wake_all();
     ne.release(srv);
 }
 
-/// What fails before a request on a named end begins (observed, D284).
+/// What fails before a request on a named end begins (observed, D284). A
+/// message of any size is taken (D285).
 pub(crate) fn fails_at_once(f: &FileObject, ne: &NamedEnd, is_write: bool, length: usize) -> Option<NtStatus> {
+    let _ = length;
     match ne.settle(f) {
         Some(ServerState::Listening) => return Some(NtStatus::PIPE_LISTENING),
         Some(ServerState::Disconnected) => return Some(NtStatus::PIPE_DISCONNECTED),
         Some(ServerState::Closed) => return Some(NtStatus::PIPE_BROKEN),
         _ => {}
-    }
-    if is_write && ne.message && length > max_message(f) {
-        return Some(NtStatus::INVALID_PARAMETER);
     }
     if !sys::pipe::peer_closed(&f.file).unwrap_or(false) {
         return None;
@@ -754,21 +1031,135 @@ pub(crate) fn fails_at_once(f: &FileObject, ne: &NamedEnd, is_write: bool, lengt
         return Some(NtStatus::PIPE_CLOSING);
     }
     let (queued, _) = ne.queued(f);
-    (queued == 0 && !(ne.message && sys::socket::record_len(&f.file, false).is_ok_and(|r| r.is_some())))
+    let held = ne.rest.lock().unwrap_or_else(|p| p.into_inner()).is_some();
+    (queued == 0 && !held && !(ne.message && sys::socket::record_len(&f.file, false).is_ok_and(|r| r.is_some())))
         .then_some(NtStatus::PIPE_BROKEN)
 }
 
-/// The largest message the socket's send buffer takes (D284).
-fn max_message(f: &FileObject) -> usize {
-    rustix_free_sndbuf(&f.file).saturating_sub(64)
+/// The length of the first queued message from its record (D285): an `M`
+/// record's payload, an `F` record's total; 0 when none is queued.
+fn first_record_length(f: &FileObject) -> u64 {
+    match sys::socket::record_head(&f.file) {
+        Ok(Some((len, TAG_FIRST))) if len >= FIRST_HEAD => match sys::socket::peek_record(&f.file, FIRST_HEAD) {
+            Ok(Some(h)) if h.len() == FIRST_HEAD => u64::from_le_bytes(h[1..9].try_into().expect("8 bytes")),
+            _ => 0,
+        },
+        Ok(Some((len, TAG_MESSAGE))) => len.saturating_sub(1) as u64,
+        _ => 0,
+    }
 }
 
-fn rustix_free_sndbuf(f: &File) -> usize {
-    sys::socket::send_buffer(f).unwrap_or(212_992)
+/// Take the next record of a message socket into `rest` (D285). `Ok(true)`
+/// when `rest` changed (a message began, a continuation came, or the
+/// message in progress ended early); `Ok(false)` when nothing is queued; the
+/// end status at the end of the connection with no message in progress.
+fn pull(f: &FileObject, ne: &NamedEnd, rest: &mut Option<Rest>) -> Result<bool, NtStatus> {
+    loop {
+        let in_message = rest.as_ref().is_some_and(|r| r.left > 0);
+        let head = match sys::socket::record_head(&f.file) {
+            Err(e) if e.kind() == ErrorKind::WouldBlock => {
+                // A message its writer gave up while the socket was full
+                // (its cut serial) ends here.
+                if let Some(r) = rest.as_mut()
+                    && r.left > 0
+                    && ne
+                        .flow()
+                        .is_some_and(|fl| fl.is_cut(1 - ne.read_dir(), r.serial) || fl.is_cut(ne.read_dir(), r.serial))
+                {
+                    r.left = 0;
+                    return Ok(true);
+                }
+                return Ok(false);
+            }
+            Err(_) | Ok(None) => {
+                // The writer went in the middle of a message: it ends here.
+                if let Some(r) = rest.as_mut()
+                    && r.left > 0
+                {
+                    r.left = 0;
+                    return Ok(true);
+                }
+                return Err(ne.end_status());
+            }
+            Ok(Some(h)) => h,
+        };
+        let (len, tag) = head;
+        if len == 0 {
+            // An empty record is an empty message (D284's wire); a message in
+            // progress ends before it.
+            if in_message {
+                rest.as_mut().expect("a message in progress").left = 0;
+                return Ok(true);
+            }
+            let _ = sys::socket::recv_record(&f.file, 0, false);
+            *rest = Some(Rest::default());
+            return Ok(true);
+        }
+        match tag {
+            TAG_CONTINUED if in_message => {
+                let mut h = [0u8; 1];
+                let Ok(Some((_, body))) = sys::socket::recv_split(&f.file, &mut h, len) else { continue };
+                let r = rest.as_mut().expect("a message in progress");
+                r.left = r.left.saturating_sub(body.len() as u64);
+                if r.data.is_empty() {
+                    r.data = body;
+                } else {
+                    r.data.extend_from_slice(&body);
+                }
+                return Ok(true);
+            }
+            TAG_ABORT if in_message => {
+                let _ = sys::socket::recv_record(&f.file, len, false);
+                rest.as_mut().expect("a message in progress").left = 0;
+                return Ok(true);
+            }
+            TAG_MESSAGE | TAG_FIRST if in_message => {
+                // The message in progress lost its end; this record starts
+                // the next one, left queued.
+                rest.as_mut().expect("a message in progress").left = 0;
+                return Ok(true);
+            }
+            TAG_MESSAGE => {
+                let mut h = [0u8; 1];
+                let Ok(Some((_, body))) = sys::socket::recv_split(&f.file, &mut h, len) else { continue };
+                *rest = Some(Rest { data: body, left: 0, serial: 0 });
+                return Ok(true);
+            }
+            TAG_FIRST if len >= FIRST_HEAD => {
+                let mut h = [0u8; FIRST_HEAD];
+                let Ok(Some((n, body))) = sys::socket::recv_split(&f.file, &mut h, len) else { continue };
+                if n < FIRST_HEAD {
+                    continue;
+                }
+                let total = u64::from_le_bytes(h[1..9].try_into().expect("8 bytes"));
+                let serial = u32::from_le_bytes(h[9..13].try_into().expect("4 bytes"));
+                let left = total.saturating_sub(body.len() as u64);
+                *rest = Some(Rest { data: body, left, serial });
+                return Ok(true);
+            }
+            _ => {
+                // A continuation or an abort with no message in progress (a
+                // message that already ended), or an unknown record: skipped.
+                let _ = sys::socket::recv_record(&f.file, len, false);
+            }
+        }
+    }
 }
 
-/// A read that never blocks: `None` when it has to wait.
+/// A read that never blocks: `None` when it has to wait. Bytes delivered
+/// are counted in the flow block (D285).
 pub(crate) fn read_now(f: &FileObject, ne: &NamedEnd, length: usize) -> Option<Result<(NtStatus, Vec<u8>), NtStatus>> {
+    let r = read_inner(f, ne, length);
+    if let Some(Ok((_, data))) = &r
+        && !data.is_empty()
+        && let Some(fl) = ne.flow()
+    {
+        fl.consume(ne.read_dir(), data.len() as u64);
+    }
+    r
+}
+
+fn read_inner(f: &FileObject, ne: &NamedEnd, length: usize) -> Option<Result<(NtStatus, Vec<u8>), NtStatus>> {
     match ne.settle(f) {
         Some(ServerState::Listening) => return Some(Err(NtStatus::PIPE_LISTENING)),
         Some(ServerState::Disconnected) => return Some(Err(NtStatus::PIPE_DISCONNECTED)),
@@ -795,73 +1186,127 @@ pub(crate) fn read_now(f: &FileObject, ne: &NamedEnd, length: usize) -> Option<R
         };
     }
     let mut rest = ne.rest.lock().unwrap_or_else(|p| p.into_inner());
+    if length == 0 {
+        return zero_length(f, ne, &mut rest);
+    }
     if ne.read_message.load(Ordering::Relaxed) {
-        if let Some(r) = rest.take() {
-            return Some(Ok(split(r, length, &mut rest)));
+        // Message read mode: one message, or the caller's length of it.
+        loop {
+            if rest.is_none() {
+                match pull(f, ne, &mut rest) {
+                    Ok(true) => continue,
+                    Ok(false) => return None,
+                    Err(s) => return Some(Err(s)),
+                }
+            }
+            let r = rest.as_mut().expect("a message");
+            if r.data.len() > length || (r.data.len() == length && r.left > 0) {
+                let tail = r.data.split_off(length);
+                let head = std::mem::replace(&mut r.data, tail);
+                return Some(Ok((NtStatus::BUFFER_OVERFLOW, head)));
+            }
+            if r.left == 0 {
+                let data = std::mem::take(&mut r.data);
+                *rest = None;
+                return Some(Ok((NtStatus::SUCCESS, data)));
+            }
+            // The rest of the message is still in the socket.
+            match pull(f, ne, &mut rest) {
+                Ok(true) => {}
+                Ok(false) => return None,
+                Err(s) => return Some(Err(s)),
+            }
         }
-        return match sys::socket::record_len(&f.file, false) {
-            Err(e) if e.kind() == ErrorKind::WouldBlock => None,
-            Err(_) | Ok(None) => Some(Err(ne.end_status())),
-            Ok(Some(l)) if length == 0 && l > 0 => Some(Ok((NtStatus::BUFFER_OVERFLOW, Vec::new()))),
-            Ok(Some(l)) => match sys::socket::recv_record(&f.file, l, false) {
-                Ok(Some(data)) => Some(Ok(split(data, length, &mut rest))),
-                Ok(None) => Some(Err(ne.end_status())),
-                Err(e) if e.kind() == ErrorKind::WouldBlock => None,
-                Err(_) => Some(Err(ne.end_status())),
-            },
-        };
     }
     // Byte read mode of a message pipe: across messages (observed).
     let mut out = Vec::new();
-    if let Some(r) = rest.take() {
-        if length == 0 {
-            *rest = Some(r);
-            return Some(Ok((NtStatus::SUCCESS, out)));
-        }
-        let (_, head) = split(r, length, &mut rest);
-        out = head;
-    }
-    let mut ended = false;
-    while out.len() < length || length == 0 {
-        match sys::socket::record_len(&f.file, false) {
-            Ok(Some(0)) => {
-                let _ = sys::socket::recv_record(&f.file, 0, false);
+    let mut ended = None;
+    while out.len() < length {
+        if rest.is_none() {
+            match pull(f, ne, &mut rest) {
+                Ok(true) => continue,
+                Ok(false) => break,
+                Err(s) => {
+                    ended = Some(s);
+                    break;
+                }
             }
-            Ok(Some(_)) if length == 0 => return Some(Ok((NtStatus::SUCCESS, out))),
-            Ok(Some(l)) => match sys::socket::recv_record(&f.file, l, false) {
-                Ok(Some(data)) => {
-                    let room = length - out.len();
-                    if data.len() > room {
-                        out.extend_from_slice(&data[..room]);
-                        *rest = Some(data[room..].to_vec());
-                    } else {
-                        out.extend_from_slice(&data);
+        }
+        let r = rest.as_mut().expect("a message");
+        let take = (length - out.len()).min(r.data.len());
+        if out.is_empty() && take == r.data.len() {
+            out = std::mem::take(&mut r.data);
+        } else {
+            out.extend(r.data.drain(..take));
+        }
+        if r.data.is_empty() {
+            if r.left == 0 {
+                *rest = None;
+            } else {
+                match pull(f, ne, &mut rest) {
+                    Ok(true) => {}
+                    Ok(false) => break,
+                    Err(s) => {
+                        ended = Some(s);
+                        break;
                     }
                 }
-                _ => break,
-            },
-            Ok(None) => {
-                ended = true;
-                break;
             }
-            Err(_) => break,
         }
     }
     if !out.is_empty() {
         return Some(Ok((NtStatus::SUCCESS, out)));
     }
-    ended.then(|| Err(ne.end_status()))
+    ended.map(Err)
 }
 
-/// Deliver `data` into `length` bytes: the rest stays as the rest of the
-/// message (`STATUS_BUFFER_OVERFLOW`).
-fn split(mut data: Vec<u8>, length: usize, rest: &mut Option<Vec<u8>>) -> (NtStatus, Vec<u8>) {
-    if data.len() <= length {
-        return (NtStatus::SUCCESS, data);
+/// A zero-length read of a message pipe (D284): an empty message is taken
+/// (success, 0); a message, or part of one, stays (`STATUS_BUFFER_OVERFLOW`
+/// in message read mode, success in byte read mode); nothing queued waits.
+fn zero_length(
+    f: &FileObject,
+    ne: &NamedEnd,
+    rest: &mut Option<Rest>,
+) -> Option<Result<(NtStatus, Vec<u8>), NtStatus>> {
+    let message_mode = ne.read_message.load(Ordering::Relaxed);
+    let pending = if message_mode { NtStatus::BUFFER_OVERFLOW } else { NtStatus::SUCCESS };
+    loop {
+        if let Some(r) = rest.as_ref() {
+            if r.data.is_empty() && r.left == 0 {
+                // An empty message: taken.
+                *rest = None;
+                if message_mode {
+                    return Some(Ok((NtStatus::SUCCESS, Vec::new())));
+                }
+                continue;
+            }
+            return Some(Ok((pending, Vec::new())));
+        }
+        match sys::socket::record_head(&f.file) {
+            Err(e) if e.kind() == ErrorKind::WouldBlock => return None,
+            Err(_) | Ok(None) => return Some(Err(ne.end_status())),
+            Ok(Some((1, TAG_MESSAGE))) => {
+                let _ = sys::socket::recv_record(&f.file, 1, false);
+                if message_mode {
+                    return Some(Ok((NtStatus::SUCCESS, Vec::new())));
+                }
+            }
+            Ok(Some((0, _))) => {
+                let _ = sys::socket::recv_record(&f.file, 0, false);
+                if message_mode {
+                    return Some(Ok((NtStatus::SUCCESS, Vec::new())));
+                }
+            }
+            Ok(Some((_, TAG_MESSAGE | TAG_FIRST))) => return Some(Ok((pending, Vec::new()))),
+            Ok(Some(_)) => {
+                // A stray continuation or abort: skipped.
+                if pull(f, ne, rest).is_err() {
+                    return Some(Err(ne.end_status()));
+                }
+                *rest = None;
+            }
+        }
     }
-    let tail = data.split_off(length);
-    *rest = Some(tail);
-    (NtStatus::BUFFER_OVERFLOW, data)
 }
 
 /// A blocking read of a named end (the blocking executor, outside the
@@ -878,35 +1323,320 @@ pub(crate) fn read(f: &FileObject, ne: &NamedEnd, length: usize) -> Result<(NtSt
     }
 }
 
-/// A blocking write of a named end.
+/// Where a write is (D285).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Phase {
+    Start,
+    Sending,
+    Draining,
+    Done,
+}
+
+/// A write of a named end in progress (D285): its data, how much of it is
+/// in the socket, and its end in the direction's count.
+#[derive(Debug)]
+pub struct PipeWrite {
+    data: Vec<u8>,
+    phase: Phase,
+    /// Payload bytes in the socket.
+    pos: usize,
+    /// `sent` after this write (its end).
+    target: u64,
+    flow: Option<Flow>,
+    serial: u32,
+    /// The direction's sender word is this write's (D286).
+    locked: bool,
+    /// When it first found the sender word taken.
+    blocked_since: Option<Instant>,
+    /// Counted in the direction's `waiters`.
+    waiting: bool,
+}
+
+/// What a write needs next (D285).
+#[derive(Debug)]
+pub enum WriteStep {
+    /// It ended: its result (the data stays with the [`PipeWrite`]).
+    Done(Result<(NtStatus, u64), NtStatus>),
+    /// Room in the socket (`POLLOUT` on the end's descriptor).
+    Writable,
+    /// The reader: wait while the shared word at `offset` of `map` holds
+    /// `val` (a futex), then step again.
+    Drain { map: Arc<sys::shm::SharedMap>, offset: usize, val: u32 },
+    /// Try again after a while (another process holds the send lock).
+    Later(Duration),
+}
+
+impl PipeWrite {
+    pub fn new(data: Vec<u8>) -> PipeWrite {
+        PipeWrite {
+            data,
+            phase: Phase::Start,
+            pos: 0,
+            target: 0,
+            flow: None,
+            serial: 0,
+            locked: false,
+            blocked_since: None,
+            waiting: false,
+        }
+    }
+
+    /// Every byte is in the socket (a later write of the end may send).
+    pub fn fully_sent(&self) -> bool {
+        matches!(self.phase, Phase::Draining | Phase::Done)
+    }
+
+    /// Has it begun sending (it holds its place in the end's order)?
+    pub fn sending(&self) -> bool {
+        self.phase == Phase::Sending
+    }
+
+    pub fn into_data(self) -> Vec<u8> {
+        self.data
+    }
+
+    fn fragmented(&self, ne: &NamedEnd) -> bool {
+        ne.message && self.data.len() > CAP
+    }
+
+    /// Leave the direction's waiters, release the sender word.
+    fn settle(&mut self, dirn: usize) {
+        if self.waiting {
+            self.waiting = false;
+            if let Some(fl) = &self.flow {
+                fl.waiters(dirn, false);
+            }
+        }
+        self.unlock(dirn);
+    }
+
+    fn unlock(&mut self, dirn: usize) {
+        if self.locked {
+            self.locked = false;
+            if let Some(fl) = &self.flow {
+                fl.release_sender(dirn);
+            }
+        }
+    }
+
+    /// Stop sending: the bytes not sent leave the count; a message cut in
+    /// the middle is marked (its `A` record, or its serial, D285).
+    fn abandon(&mut self, f: &FileObject, ne: &NamedEnd, dirn: usize, peer_gone: bool) {
+        if self.phase == Phase::Sending {
+            if let Some(fl) = &self.flow {
+                fl.sub_sent(dirn, (self.data.len() - self.pos) as u64);
+            }
+            if self.fragmented(ne) && self.pos > 0 && !peer_gone {
+                if let Some(fl) = &self.flow {
+                    fl.cut(dirn, self.serial);
+                }
+                let _ = sys::socket::send_parts(&f.file, &[&[TAG_ABORT]], false);
+            }
+        }
+        self.settle(dirn);
+        self.phase = Phase::Done;
+    }
+}
+
+/// The quota of the direction `ne` writes: the server's inbound quota for
+/// a client, its outbound quota for a server.
+fn write_quota(f: &FileObject, ne: &NamedEnd) -> u64 {
+    let p = f.pipe.as_ref().expect("a pipe end");
+    (if ne.server.is_some() { p.outbound_quota } else { p.inbound_quota }) as u64
+}
+
+/// The status of a write whose socket failed: the other end gone (D283's
+/// `STATUS_PIPE_BROKEN` for a write that had begun, D284's disconnect).
+fn send_status(ne: &NamedEnd) -> NtStatus {
+    if ne.disconnected_client() { NtStatus::PIPE_DISCONNECTED } else { NtStatus::PIPE_BROKEN }
+}
+
+/// One step of a write (D285): never blocks.
+pub fn write_step(f: &FileObject, w: &mut PipeWrite) -> WriteStep {
+    let Some(ne) = named_of(f) else { return WriteStep::Done(Err(NtStatus::INVALID_HANDLE)) };
+    let dirn = ne.write_dir();
+    let len = w.data.len();
+    if w.phase == Phase::Start {
+        if let Some(s) = fails_at_once(f, ne, true, len) {
+            w.phase = Phase::Done;
+            // A request that has begun (an overlapped write that pended)
+            // whose reader went ends broken, not closing (observed, D283).
+            let s = if s == NtStatus::PIPE_CLOSING { NtStatus::PIPE_BROKEN } else { s };
+            return WriteStep::Done(Err(s));
+        }
+        w.flow = ne.flow().filter(Flow::live);
+        // One writer sends a message's records at a time, in every process
+        // (D286): a record of another message cannot fall between them.
+        if ne.message
+            && let Some(fl) = &w.flow
+        {
+            let since = *w.blocked_since.get_or_insert_with(Instant::now);
+            if !fl.take_sender(dirn, since) {
+                return WriteStep::Later(Duration::from_millis(1));
+            }
+            w.locked = true;
+            w.blocked_since = None;
+        }
+        if let Some(fl) = &w.flow {
+            w.target = fl.add_sent(dirn, len as u64);
+            if w.fragmented(ne) {
+                w.serial = fl.next_serial(dirn);
+            }
+        }
+        w.phase = Phase::Sending;
+    }
+    if w.phase == Phase::Sending {
+        loop {
+            let sent = if !ne.message {
+                if w.pos == len {
+                    break;
+                }
+                sys::socket::send_parts(&f.file, &[&w.data[w.pos..]], false).map(|n| (n, n))
+            } else if !w.fragmented(ne) {
+                if w.pos == len && len > 0 {
+                    break;
+                }
+                sys::socket::send_parts(&f.file, &[&[TAG_MESSAGE], &w.data], false).map(|n| (n, len))
+            } else if w.pos == 0 {
+                let mut h = [0u8; FIRST_HEAD];
+                h[0] = TAG_FIRST;
+                h[1..9].copy_from_slice(&(len as u64).to_le_bytes());
+                h[9..13].copy_from_slice(&w.serial.to_le_bytes());
+                sys::socket::send_parts(&f.file, &[&h, &w.data[..CAP]], false).map(|n| (n, CAP))
+            } else {
+                if w.pos == len {
+                    break;
+                }
+                let end = (w.pos + CAP).min(len);
+                sys::socket::send_parts(&f.file, &[&[TAG_CONTINUED], &w.data[w.pos..end]], false)
+                    .map(|n| (n, end - w.pos))
+            };
+            match sent {
+                Ok((_, payload)) => {
+                    w.pos += payload;
+                    if ne.message && !w.fragmented(ne) {
+                        break;
+                    }
+                }
+                Err(e) if e.kind() == ErrorKind::WouldBlock => return WriteStep::Writable,
+                Err(e) if e.kind() == ErrorKind::Interrupted => {}
+                Err(_) => {
+                    w.abandon(f, ne, dirn, true);
+                    return WriteStep::Done(Err(send_status(ne)));
+                }
+            }
+        }
+        w.unlock(dirn);
+        w.phase = Phase::Draining;
+    }
+    if w.phase != Phase::Draining {
+        return WriteStep::Done(Err(NtStatus::CANCELLED));
+    }
+    let done = |w: &mut PipeWrite, r: Result<(NtStatus, u64), NtStatus>| {
+        w.settle(dirn);
+        w.phase = Phase::Done;
+        WriteStep::Done(r)
+    };
+    let Some(fl) = w.flow.clone() else { return done(w, Ok((NtStatus::SUCCESS, len as u64))) };
+    let quota = write_quota(f, ne);
+    // Waiting first, then the word, then the count: a read in between
+    // changes the word, so the futex does not sleep (D285).
+    if !w.waiting {
+        w.waiting = true;
+        fl.waiters(dirn, true);
+    }
+    let val = fl.seq(dirn);
+    if w.target.saturating_sub(fl.consumed(dirn)) <= quota {
+        return done(w, Ok((NtStatus::SUCCESS, len as u64)));
+    }
+    if !fl.live() || sys::pipe::peer_closed(&f.file).unwrap_or(false) {
+        return done(w, Err(ne.end_status()));
+    }
+    if matches!(ne.settle(f), Some(ServerState::Disconnected | ServerState::Closed)) {
+        return done(w, Err(NtStatus::PIPE_DISCONNECTED));
+    }
+    WriteStep::Drain { map: fl.map.clone(), offset: fl.at(dirn, F_SEQ), val }
+}
+
+/// A cancel of a write in progress (D285): what it ends with.
+pub fn write_cancel(f: &FileObject, w: &mut PipeWrite) -> Result<(NtStatus, u64), NtStatus> {
+    if let Some(ne) = named_of(f) {
+        w.abandon(f, ne, ne.write_dir(), false);
+    }
+    w.phase = Phase::Done;
+    Err(NtStatus::CANCELLED)
+}
+
+/// A write of a named end on the blocking executor (D285): a synchronous
+/// end waits here, outside the NT-layer lock, for the socket's room and for
+/// the reader; a `PIPE_NOWAIT` end writes whole what fits in the free quota
+/// and else nothing (D283, D285).
 pub(crate) fn write(f: &FileObject, ne: &NamedEnd, data: &[u8]) -> Result<usize, NtStatus> {
     if let Some(s) = fails_at_once(f, ne, true, data.len()) {
         return Err(s);
     }
-    let broken = |e: &std::io::Error| match e.raw_os_error() {
-        Some(90) => NtStatus::INVALID_PARAMETER,
-        _ if ne.disconnected_client() => NtStatus::PIPE_DISCONNECTED,
-        _ => NtStatus::PIPE_BROKEN,
-    };
-    if ne.message {
-        return match sys::socket::send_record(&f.file, data) {
-            Ok(n) => Ok(n),
-            Err(e) if e.kind() == ErrorKind::WouldBlock => Ok(0),
-            Err(e) => Err(broken(&e)),
-        };
-    }
-    if data.is_empty() {
+    if data.is_empty() && !ne.message {
         return Ok(0);
     }
-    if sys::pipe::is_nonblocking(&f.file).unwrap_or(false) {
-        return match (&f.file).write(data) {
-            Ok(n) => Ok(n),
-            Err(e) if e.kind() == ErrorKind::WouldBlock => Ok(0),
-            Err(e) => Err(broken(&e)),
-        };
+    let nowait = ne.nowait.load(Ordering::Relaxed) || sys::pipe::is_nonblocking(&f.file).unwrap_or(false);
+    if nowait {
+        let quota = write_quota(f, ne);
+        let in_flight = ne.flow().filter(Flow::live).map_or(0, |fl| fl.in_flight(ne.write_dir()));
+        if data.len() as u64 > quota.saturating_sub(in_flight) {
+            return Ok(0);
+        }
     }
-    (&f.file).write_all(data).map_err(|e| broken(&e))?;
-    Ok(data.len())
+    let mut w = PipeWrite::new(data.to_vec());
+    let deadline = Instant::now() + Duration::from_secs(1);
+    loop {
+        match write_step(f, &mut w) {
+            WriteStep::Done(r) => return r.map(|(_, n)| n as usize),
+            // It fits: the reader is not waited for.
+            WriteStep::Drain { .. } if nowait => {
+                w.settle(ne.write_dir());
+                return Ok(data.len());
+            }
+            WriteStep::Drain { map, offset, val } => {
+                let _ = sys::shm::futex_wait(map.u32_at(offset), val, Duration::from_millis(50));
+            }
+            WriteStep::Writable if nowait && Instant::now() >= deadline => {
+                w.abandon(f, ne, ne.write_dir(), false);
+                return Ok(0);
+            }
+            WriteStep::Writable => {
+                let _ = sys::socket::writable(&f.file, Some(50));
+            }
+            WriteStep::Later(d) => std::thread::sleep(d),
+        }
+    }
+}
+
+/// `FlushFileBuffers` of a named write end (D285): waits, outside the
+/// NT-layer lock, until the reader has read every byte or is gone.
+pub(crate) fn flush(f: &FileObject, ne: &NamedEnd) -> Result<(), NtStatus> {
+    let Some(fl) = ne.flow() else { return Ok(()) };
+    let dirn = ne.write_dir();
+    fl.waiters(dirn, true);
+    let r = loop {
+        let val = fl.seq(dirn);
+        if !fl.live() || fl.in_flight(dirn) == 0 {
+            break Ok(());
+        }
+        if sys::pipe::peer_closed(&f.file).unwrap_or(false) {
+            break Err(ne.end_status());
+        }
+        let _ = sys::shm::futex_wait(fl.map.u32_at(fl.at(dirn, F_SEQ)), val, Duration::from_millis(50));
+    };
+    fl.waiters(dirn, false);
+    r
+}
+
+/// `WriteQuotaAvailable` of a named end (D285): its direction's quota less
+/// the bytes in flight.
+pub(crate) fn write_quota_available(f: &FileObject, ne: &NamedEnd) -> u32 {
+    let quota = write_quota(f, ne);
+    let in_flight = ne.flow().filter(Flow::live).map_or(0, |fl| fl.in_flight(ne.write_dir()));
+    quota.saturating_sub(in_flight).min(u32::MAX as u64) as u32
 }
 
 /// A completion of a request on a named end in Windows' terms.
@@ -936,14 +1666,27 @@ pub(crate) fn peek(f: &FileObject, ne: &NamedEnd, room: usize) -> Result<(u32, u
     }
     let state = ne.state(f)?;
     let (avail, first) = ne.queued(f);
-    let pending_empty = ne.message && sys::socket::record_len(&f.file, false).is_ok_and(|r| r == Some(0));
+    let pending_empty = ne.message
+        && (sys::socket::record_head(&f.file).is_ok_and(|r| matches!(r, Some((0, _)) | Some((1, TAG_MESSAGE))))
+            || ne.rest.lock().unwrap_or_else(|p| p.into_inner()).is_some());
     if avail == 0 && !pending_empty && sys::pipe::peer_closed(&f.file).unwrap_or(false) {
         return Err(ne.end_status());
     }
-    let rest = ne.rest.lock().unwrap_or_else(|p| p.into_inner()).clone();
-    let data = match rest {
-        Some(r) => r[..r.len().min(room)].to_vec(),
-        None if ne.message => sys::socket::peek_record(&f.file, room).ok().flatten().unwrap_or_default(),
+    let held =
+        ne.rest.lock().unwrap_or_else(|p| p.into_inner()).as_ref().map(|r| r.data[..r.data.len().min(room)].to_vec());
+    let data = match held {
+        Some(d) => d,
+        None if ne.message => {
+            // The payload of the first record, its header left out (D285).
+            let skip = match sys::socket::record_head(&f.file) {
+                Ok(Some((len, TAG_FIRST))) if len >= FIRST_HEAD => FIRST_HEAD,
+                Ok(Some((len, _))) if len > 0 => 1,
+                _ => 0,
+            };
+            let mut d = sys::socket::peek_record(&f.file, room + skip).ok().flatten().unwrap_or_default();
+            d.drain(..skip.min(d.len()));
+            d
+        }
         None => sys::socket::peek_stream(&f.file, room).unwrap_or_default(),
     };
     let message_length = if ne.message { first } else { 0 };

@@ -167,6 +167,16 @@ pub fn record_len(fd: impl AsFd, wait: bool) -> io::Result<Option<usize>> {
     Ok(creds.then_some(bytes))
 }
 
+/// The length and first byte of the first queued record of a message
+/// socket, without consuming it: `Some((len, first))` (`first` is 0 for an
+/// empty record), `None` at the end; `WouldBlock` when nothing is queued.
+pub fn record_head(fd: impl AsFd) -> io::Result<Option<(usize, u8)>> {
+    let mut one = [0u8; 1];
+    let (bytes, creds) =
+        recv_with_creds(fd.as_fd(), &mut one, RecvFlags::PEEK | RecvFlags::TRUNC | RecvFlags::DONTWAIT)?;
+    Ok(creds.then_some((bytes, if bytes > 0 { one[0] } else { 0 })))
+}
+
 /// Consume the first record into a buffer of `len` bytes (its whole length
 /// from [`record_len`]): `Some(bytes)`, or `None` at the end.
 pub fn recv_record(fd: impl AsFd, len: usize, wait: bool) -> io::Result<Option<Vec<u8>>> {
@@ -213,6 +223,65 @@ pub fn send_record(fd: impl AsFd, data: &[u8]) -> io::Result<usize> {
     loop {
         match rustix::net::send(&fd, data, SendFlags::NOSIGNAL) {
             Ok(n) => return Ok(n),
+            Err(rustix::io::Errno::INTR) => continue,
+            Err(e) => return Err(e.into()),
+        }
+    }
+}
+
+/// Send one record made of `parts` (a header and its payload, D285)
+/// without copying them together; or, on a stream, as much of them as the
+/// socket takes. Never waits when `wait` is false (`WouldBlock` then).
+pub fn send_parts(fd: impl AsFd, parts: &[&[u8]], wait: bool) -> io::Result<usize> {
+    let iov: Vec<io::IoSlice<'_>> = parts.iter().map(|p| io::IoSlice::new(p)).collect();
+    let mut flags = SendFlags::NOSIGNAL;
+    if !wait {
+        flags |= SendFlags::DONTWAIT;
+    }
+    loop {
+        let mut control = rustix::net::SendAncillaryBuffer::default();
+        match rustix::net::sendmsg(&fd, &iov, &mut control, flags) {
+            Ok(n) => return Ok(n),
+            Err(rustix::io::Errno::INTR) => continue,
+            Err(e) => return Err(e.into()),
+        }
+    }
+}
+
+/// Consume the first record of a message socket into `head` (its first
+/// `head.len()` bytes) and a new payload buffer of `len - head.len()`
+/// bytes, where `len` is its whole length from [`record_len`]: `Some((head
+/// bytes received, payload))`, or `None` at the end. Never waits.
+pub fn recv_split(fd: impl AsFd, head: &mut [u8], len: usize) -> io::Result<Option<(usize, Vec<u8>)>> {
+    let mut body = vec![0u8; len.saturating_sub(head.len())];
+    let mut space = [MaybeUninit::<u8>::uninit(); CRED_SPACE];
+    loop {
+        let mut control = RecvAncillaryBuffer::new(&mut space);
+        let mut iov = [io::IoSliceMut::new(head), io::IoSliceMut::new(&mut body)];
+        match rustix::net::recvmsg(fd.as_fd(), &mut iov, &mut control, RecvFlags::DONTWAIT) {
+            Ok(m) => {
+                if !control.drain().any(|c| matches!(c, RecvAncillaryMessage::ScmCredentials(_))) {
+                    return Ok(None);
+                }
+                let h = m.bytes.min(head.len());
+                body.truncate(m.bytes - h);
+                return Ok(Some((h, body)));
+            }
+            Err(rustix::io::Errno::INTR) => continue,
+            Err(e) => return Err(e.into()),
+        }
+    }
+}
+
+/// Writable now (or within `timeout_ms`): room in the send buffer, or the
+/// connection's end (a send then fails at once).
+pub fn writable(fd: impl AsFd, timeout_ms: Option<u32>) -> io::Result<bool> {
+    let mut fds = [PollFd::new(&fd, PollFlags::OUT)];
+    let t = timeout_ms
+        .map(|ms| rustix::time::Timespec { tv_sec: (ms / 1000) as i64, tv_nsec: ((ms % 1000) as i64) * 1_000_000 });
+    loop {
+        match rustix::event::poll(&mut fds, t.as_ref()) {
+            Ok(_) => return Ok(!fds[0].revents().is_empty()),
             Err(rustix::io::Errno::INTR) => continue,
             Err(e) => return Err(e.into()),
         }
@@ -332,6 +401,23 @@ mod tests {
         recv_record(&b, 0, false).unwrap();
         assert_eq!(record_len(&b, false).unwrap(), None, "then the end");
         assert_eq!(recv_record(&b, 4, false).unwrap(), None);
+    }
+
+    #[test]
+    fn a_record_sent_in_parts_is_one_record_and_splits_on_receipt() {
+        let (a, b) = pair(Kind::SeqPacket).unwrap();
+        assert_eq!(send_parts(&a, &[b"M", b"hello"], false).unwrap(), 6);
+        assert_eq!(send_parts(&a, &[b"M"], false).unwrap(), 1);
+        assert_eq!(record_len(&b, false).unwrap(), Some(6), "one record of header and payload");
+        let mut head = [0u8; 1];
+        let (h, body) = recv_split(&b, &mut head, 6).unwrap().unwrap();
+        assert_eq!((h, &head, body.as_slice()), (1, b"M", &b"hello"[..]));
+        let (h, body) = recv_split(&b, &mut head, 1).unwrap().unwrap();
+        assert_eq!((h, body.len()), (1, 0), "a header alone");
+        assert_eq!(recv_split(&b, &mut head, 1).unwrap_err().kind(), io::ErrorKind::WouldBlock);
+        assert!(writable(&a, Some(0)).unwrap());
+        drop(a);
+        assert_eq!(recv_split(&b, &mut head, 1).unwrap(), None, "the end");
     }
 
     #[test]

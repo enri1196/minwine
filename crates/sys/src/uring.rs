@@ -33,6 +33,14 @@ pub const OP_WRITE: u8 = opcode::Write::CODE;
 pub const OP_POLL_ADD: u8 = opcode::PollAdd::CODE;
 pub const OP_TIMEOUT: u8 = opcode::Timeout::CODE;
 pub const OP_ASYNC_CANCEL: u8 = opcode::AsyncCancel::CODE;
+/// Optional (Linux 6.7): a futex wait in the ring (D285). A ring without it
+/// works; [`Ring::has_futex_wait`] tells.
+pub const OP_FUTEX_WAIT: u8 = opcode::FutexWait::CODE;
+
+/// `futex2` flags: a 32-bit word, not process-private (it may be shared).
+const FUTEX2_SIZE_U32: u32 = 0x02;
+/// `FUTEX_BITSET_MATCH_ANY`.
+const FUTEX_MATCH_ANY: u64 = 0xFFFF_FFFF;
 
 /// The opcodes a kernel reports as implemented.
 pub struct Opcodes(Probe);
@@ -103,6 +111,10 @@ pub enum Op {
     Poll { fd: Holder, events: u32 },
     /// Cancel the operation whose `user_data` is `target`.
     Cancel { target: u64 },
+    /// Wait while the shared 32-bit word at `offset` of `map` holds `val`
+    /// (D285): completes 0 when woken, `-EAGAIN` if the word already
+    /// differs. Only on a ring that [has the opcode](Ring::has_futex_wait).
+    FutexWait { map: Arc<crate::shm::SharedMap>, offset: usize, val: u32 },
 }
 
 impl std::fmt::Debug for Op {
@@ -116,6 +128,7 @@ impl std::fmt::Debug for Op {
             }
             Op::Poll { events, .. } => write!(f, "Poll {{ events: {events:#x} }}"),
             Op::Cancel { target } => write!(f, "Cancel {{ target: {target:#x} }}"),
+            Op::FutexWait { offset, val, .. } => write!(f, "FutexWait {{ offset: {offset:#x}, val: {val} }}"),
         }
     }
 }
@@ -127,6 +140,8 @@ pub enum PushError {
     Full(Op),
     /// An operation with this `user_data` is already in flight.
     Busy(Op),
+    /// The kernel has no such opcode ([`Op::FutexWait`] before Linux 6.7).
+    Unsupported(Op),
 }
 
 /// A completion, with what the ring held for its operation.
@@ -152,6 +167,7 @@ impl std::fmt::Debug for Cqe {
 struct Held {
     buf: Option<Vec<u8>>,
     _fd: Option<Holder>,
+    _map: Option<Arc<crate::shm::SharedMap>>,
 }
 
 /// Buffers leaked by rings dropped with operations in flight.
@@ -172,6 +188,7 @@ pub struct Ring {
     ring: IoUring,
     held: HashMap<u64, Held>,
     limit: usize,
+    futex_wait: bool,
 }
 
 impl std::fmt::Debug for Ring {
@@ -190,7 +207,12 @@ impl Ring {
             return Err(io::Error::new(io::ErrorKind::Unsupported, format!("io_uring opcode {op} is not supported")));
         }
         let limit = (ring.params().sq_entries() as usize).min(ring.params().cq_entries() as usize / 2);
-        Ok(Ring { ring, held: HashMap::new(), limit })
+        Ok(Ring { ring, held: HashMap::new(), limit, futex_wait: ops.supported(OP_FUTEX_WAIT) })
+    }
+
+    /// Does the kernel take [`Op::FutexWait`]?
+    pub fn has_futex_wait(&self) -> bool {
+        self.futex_wait
     }
 
     /// Operations pushed and not yet completed.
@@ -223,30 +245,41 @@ impl Ring {
                 let rest = &mut buf[start..];
                 let len = u32::try_from(rest.len()).unwrap_or(u32::MAX);
                 let e = opcode::Read::new(Fd(fd.as_fd().as_raw_fd()), rest.as_mut_ptr(), len).offset(offset).build();
-                (e, Held { buf: Some(buf), _fd: Some(fd) })
+                (e, Held { buf: Some(buf), _fd: Some(fd), _map: None })
             }
             Op::Write { fd, offset, buf, start } => {
                 let start = start.min(buf.len());
                 let rest = &buf[start..];
                 let len = u32::try_from(rest.len()).unwrap_or(u32::MAX);
                 let e = opcode::Write::new(Fd(fd.as_fd().as_raw_fd()), rest.as_ptr(), len).offset(offset).build();
-                (e, Held { buf: Some(buf), _fd: Some(fd) })
+                (e, Held { buf: Some(buf), _fd: Some(fd), _map: None })
             }
             Op::Poll { fd, events } => {
                 let e = opcode::PollAdd::new(Fd(fd.as_fd().as_raw_fd()), events).build();
-                (e, Held { buf: None, _fd: Some(fd) })
+                (e, Held { buf: None, _fd: Some(fd), _map: None })
             }
-            Op::Cancel { target } => (opcode::AsyncCancel::new(target).build(), Held { buf: None, _fd: None }),
+            Op::Cancel { target } => {
+                (opcode::AsyncCancel::new(target).build(), Held { buf: None, _fd: None, _map: None })
+            }
+            Op::FutexWait { map, offset, val } => {
+                if !self.futex_wait {
+                    return Err(PushError::Unsupported(Op::FutexWait { map, offset, val }));
+                }
+                // Checked in range and aligned; the mapping is held below.
+                let word = map.u32_at(offset) as *const std::sync::atomic::AtomicU32 as *const u32;
+                let e = opcode::FutexWait::new(word, val as u64, FUTEX_MATCH_ANY, FUTEX2_SIZE_U32).build();
+                (e, Held { buf: None, _fd: None, _map: Some(map) })
+            }
         };
         let entry: squeue::Entry = entry.user_data(user_data);
         let mut sq = self.ring.submission();
         // Every entry still in the queue is held, and fewer than `limit` (at
         // most the queue's size) are held, so the queue has room.
-        // SAFETY: the buffer and the descriptor the entry names are moved
-        // into `self.held` below and stay there, unmoved on the heap, until
-        // `reap` sees this entry's completion; a ring dropped before then
-        // leaks them (`Drop`), so the kernel never uses freed memory or a
-        // reused descriptor number.
+        // SAFETY: the buffer, the descriptor and the shared mapping the entry
+        // names are moved into `self.held` below and stay there, unmoved on
+        // the heap, until `reap` sees this entry's completion; a ring dropped
+        // before then leaks them (`Drop`), so the kernel never uses freed
+        // memory, an unmapped word or a reused descriptor number.
         let pushed = unsafe { sq.push(&entry) };
         drop(sq);
         if pushed.is_err() {
@@ -458,6 +491,37 @@ mod tests {
             // A late write finds no reader or a cancelled one; either way no
             // host memory is touched.
             let _ = wr.write(b"late");
+        }
+
+        #[test]
+        fn a_futex_wait_completes_when_its_shared_word_is_woken_or_already_differs() {
+            let Some(mut r) = ring() else { return };
+            let (_fd, map) = crate::shm::SharedMap::create("minwine-ring-futex", 4096).unwrap();
+            let map = Arc::new(map);
+            if !r.has_futex_wait() {
+                let op = Op::FutexWait { map, offset: 8, val: 0 };
+                assert!(matches!(r.push(1, op), Err(PushError::Unsupported(_))), "refused, never pushed");
+                return;
+            }
+            r.push(30, Op::FutexWait { map: map.clone(), offset: 8, val: 0 }).unwrap();
+            r.submit().unwrap();
+            r.wait(Some(Duration::from_millis(20))).unwrap();
+            let mut early = Vec::new();
+            r.reap(&mut early);
+            assert!(early.is_empty(), "the word holds 0: it waits");
+            map.u32_at(8).store(1, Ordering::SeqCst);
+            crate::shm::futex_wake(map.u32_at(8), u32::MAX);
+            let c = all(&mut r, 1);
+            assert_eq!((c[0].user_data, c[0].result), (30, 0));
+            r.push(31, Op::FutexWait { map: map.clone(), offset: 8, val: 0 }).unwrap();
+            assert_eq!(all(&mut r, 1)[0].result, -libc::EAGAIN, "the word already differs");
+            // A cancel ends it like any operation.
+            r.push(32, Op::FutexWait { map, offset: 8, val: 1 }).unwrap();
+            r.submit().unwrap();
+            r.push(33, Op::Cancel { target: 32 }).unwrap();
+            let mut c = all(&mut r, 2);
+            c.sort_by_key(|c| c.user_data);
+            assert_eq!((c[0].user_data, c[0].result), (32, -libc::ECANCELED));
         }
 
         fn tempfile() -> std::fs::File {

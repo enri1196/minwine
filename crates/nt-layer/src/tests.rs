@@ -757,6 +757,7 @@ mod m6;
 mod m9_async;
 mod m9_io;
 mod m9_named_pipes;
+mod m9_pipe_quota;
 mod m9_pipes;
 mod m9_ports;
 mod m9_process;

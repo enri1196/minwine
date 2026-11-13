@@ -236,6 +236,7 @@ fn encode_record(w: &mut Writer, r: &HandleRecord) {
             max_instances,
             event,
             named,
+            flow,
         } => {
             p.u32(*fd);
             p.u32(*opened_access);
@@ -244,7 +245,9 @@ fn encode_record(w: &mut Writer, r: &HandleRecord) {
             // D284: bit 2 a named client end, bit 3 message type, bit 4
             // message read mode; its direction field is the configuration.
             let named_bits = named.map_or(0, |(m, r, _)| 4 | (m as u32) << 3 | (r as u32) << 4);
-            p.u32((*asynchronous as u32) << 1 | named_bits);
+            // D285: bit 5, the flow block's key, slot and generation follow.
+            let flow_bit = if flow.is_some() { 32 } else { 0 };
+            p.u32((*asynchronous as u32) << 1 | named_bits | flow_bit);
             p.u32(*server as u32);
             p.u32(named.map_or(!*server_reads as u32, |(_, _, c)| c));
             p.u32(*inbound_quota);
@@ -254,6 +257,11 @@ fn encode_record(w: &mut Writer, r: &HandleRecord) {
             p.u32(e.slot);
             p.u32(e.generation);
             p.u32(event.is_some() as u32);
+            if let Some((key, slot, generation)) = flow {
+                p.bytes(Some(key.as_bytes()));
+                p.u32(*slot);
+                p.u32(*generation);
+            }
         }
     }
     w.u64(r.value);
@@ -489,7 +497,7 @@ fn decode_record(r: &mut Reader<'_>) -> R<HandleRecord> {
         kind::PIPE => {
             let fd = p.u32()?;
             let (opened_access, share_access, mode, flags) = (p.u32()?, p.u32()?, p.u32()?, p.u32()?);
-            if flags & !(2 | 4 | 8 | 16) != 0 || (flags & 4 == 0 && flags & (8 | 16) != 0) {
+            if flags & !(2 | 4 | 8 | 16 | 32) != 0 || (flags & 4 == 0 && flags & (8 | 16 | 32) != 0) {
                 return Err(bad("unknown pipe flags"));
             }
             let flag = |v: u32, what: &'static str| match v {
@@ -527,6 +535,20 @@ fn decode_record(r: &mut Reader<'_>) -> R<HandleRecord> {
             if asynchronous != event.is_some() {
                 return Err(bad("an asynchronous pipe end carries exactly one event"));
             }
+            let flow = if flags & 32 != 0 {
+                let key = p.bytes()?.ok_or(bad("a flow block without its key"))?;
+                let key = String::from_utf8(key).map_err(|_| bad("a bad flow key"))?;
+                if key.len() != 32 || !key.bytes().all(|b| b.is_ascii_hexdigit()) {
+                    return Err(bad("a bad flow key"));
+                }
+                let (slot, generation) = (p.u32()?, p.u32()?);
+                if generation == 0 {
+                    return Err(bad("a bad flow generation"));
+                }
+                Some((key, slot, generation))
+            } else {
+                None
+            };
             Inherited::Pipe {
                 fd,
                 opened_access,
@@ -540,6 +562,7 @@ fn decode_record(r: &mut Reader<'_>) -> R<HandleRecord> {
                 max_instances,
                 event,
                 named,
+                flow,
             }
         }
         kind::PROCESS | kind::THREAD => {

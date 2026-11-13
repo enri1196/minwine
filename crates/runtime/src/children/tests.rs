@@ -454,6 +454,7 @@ fn with_pipe(f: impl FnOnce(&mut Inherited)) -> R<Bootstrap> {
         max_instances: 1,
         event: None,
         named: None,
+        flow: None,
     };
     f(&mut object);
     b.handles.push(HandleRecord { value: 60, access: 0x0012_0196, inherit: true, protect: false, object });
@@ -495,6 +496,44 @@ fn a_named_client_end_record_carries_its_type_mode_and_configuration() {
             *named = Some((false, false, 3));
         }),
         "bad named pipe end"
+    );
+}
+
+#[test]
+fn a_named_client_end_record_carries_its_flow_block() {
+    // D285: flags bit 5, then the directory key, the slot and the
+    // connection's generation.
+    let key = "0123456789abcdef0123456789ABCDEF".to_string();
+    let b = with_pipe(|o| {
+        if let Inherited::Pipe { named, flow, .. } = o {
+            *named = Some((true, true, 2));
+            *flow = Some(("0123456789abcdef0123456789ABCDEF".into(), 7, 3));
+        }
+    })
+    .unwrap();
+    let Inherited::Pipe { flow, .. } = &b.handles.last().unwrap().object else { panic!() };
+    assert_eq!(flow, &Some((key, 7, 3)));
+    let bad = |f: fn(&mut Inherited)| malformed(with_pipe(f));
+    assert_eq!(
+        bad(|o| if let Inherited::Pipe { flow, .. } = o {
+            *flow = Some(("0123456789abcdef0123456789abcdef".into(), 7, 3));
+        }),
+        "unknown pipe flags",
+        "a flow block needs a named end"
+    );
+    assert_eq!(
+        bad(|o| if let Inherited::Pipe { named, flow, .. } = o {
+            *named = Some((false, false, 2));
+            *flow = Some(("../escape".into(), 7, 3));
+        }),
+        "a bad flow key"
+    );
+    assert_eq!(
+        bad(|o| if let Inherited::Pipe { named, flow, .. } = o {
+            *named = Some((false, false, 2));
+            *flow = Some(("0123456789abcdef0123456789abcdef".into(), 7, 0));
+        }),
+        "a bad flow generation"
     );
 }
 

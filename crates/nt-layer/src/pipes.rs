@@ -348,10 +348,12 @@ pub(crate) fn write(f: &FileObject, data: &[u8]) -> Result<usize, NtStatus> {
 /// NT-layer lock, until the reader has read everything or is gone.
 pub(crate) fn flush(f: &FileObject) -> Result<(), NtStatus> {
     let p = f.pipe.as_ref().expect("a pipe end");
-    // A named end's queue is in its peer's socket: nothing to wait for
-    // here (default, D284).
-    if !p.writes() || p.named.is_some() {
+    if !p.writes() {
         return Ok(());
+    }
+    // A named end waits for its direction's bytes in flight (D285).
+    if let Some(ne) = &p.named {
+        return crate::named::flush(f, ne);
     }
     loop {
         if sys::pipe::available(&f.file).map_err(|e| host_status(&e))? == 0 {
@@ -444,9 +446,9 @@ fn read_available(f: &FileObject, p: &PipeState) -> u32 {
 /// `FILE_PIPE_LOCAL_INFORMATION` (observed layout and values, D282, D284).
 fn local_information(f: &FileObject, p: &PipeState) -> Result<Vec<u8>, NtStatus> {
     let state = state(f, p)?;
-    let write_quota = if p.named.is_some() {
-        // The peer's queue is not visible here: the quota (default, D284).
-        if p.server { p.outbound_quota } else { p.inbound_quota }
+    let write_quota = if let Some(ne) = &p.named {
+        // The quota less the bytes in flight of the end's direction (D285).
+        crate::named::write_quota_available(f, ne)
     } else if p.reads() {
         // The end's own outbound direction is unused.
         if p.server { p.outbound_quota } else { p.inbound_quota }
@@ -696,21 +698,44 @@ pub(crate) fn read_now(f: &FileObject, p: &PipeState, length: usize) -> Option<R
 /// Would a readiness request of `f` complete now (data, a message, the
 /// other end gone, or a named instance that refuses I/O)? It then completes
 /// before its call returns, as on Windows (observed, D284). Consumes nothing.
-pub(crate) fn ready(f: &FileObject) -> bool {
+/// A message held in part waits for its continuation unless what is held
+/// already answers a read of `length` (D285).
+pub(crate) fn ready(f: &FileObject, length: usize) -> bool {
     let Some(p) = &f.pipe else { return false };
     if let Some(ne) = &p.named {
         if !matches!(ne.settle(f), None | Some(crate::named::ServerState::Connected)) {
             return true;
         }
-        if ne.rest.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+        if let Some(r) = ne.rest.lock().unwrap_or_else(|e| e.into_inner()).as_ref()
+            && (r.left == 0 || r.data.len() >= length.max(1))
+        {
             return true;
         }
     }
     sys::socket::readable(&f.file, Some(0)).unwrap_or(false)
 }
 
+pub use crate::named::{PipeWrite, WriteStep};
+
+/// Is this request a write of a named pipe end the reactor runs step by
+/// step (D285: it pends until the quota allows it)?
+pub fn write_op(f: &FileObject, op: &crate::pending::Operation) -> bool {
+    matches!(op, crate::pending::Operation::Write { .. }) && f.pipe.as_ref().is_some_and(|p| p.named.is_some())
+}
+
+/// One step of a named pipe write (D285); never blocks.
+pub fn write_step(f: &FileObject, w: &mut PipeWrite) -> WriteStep {
+    crate::named::write_step(f, w)
+}
+
+/// A cancel of a named pipe write in progress (D285).
+pub fn write_cancel(f: &FileObject, w: &mut PipeWrite) -> crate::pending::IoResult {
+    crate::named::write_cancel(f, w)
+}
+
 /// A request the reactor completes on readiness, not with a ring read
-/// (D284): a zero-length pipe read, a read of a message pipe, a listen.
+/// (D284): a zero-length pipe read, a read of a named pipe end (every byte
+/// it delivers is counted for the writer's quota, D285), a listen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PollOp {
     Read(usize),
@@ -722,9 +747,7 @@ pub fn poll_op(f: &FileObject, op: &crate::pending::Operation) -> Option<PollOp>
     let p = f.pipe.as_ref()?;
     match op {
         crate::pending::Operation::Listen => Some(PollOp::Listen),
-        crate::pending::Operation::Read { length, .. }
-            if *length == 0 || p.named.as_ref().is_some_and(|n| n.message) =>
-        {
+        crate::pending::Operation::Read { length, .. } if *length == 0 || p.named.is_some() => {
             Some(PollOp::Read(*length))
         }
         _ => None,

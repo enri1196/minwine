@@ -26,6 +26,9 @@ const OA: u64 = 0x1_0400;
 const US: u64 = 0x1_0440;
 const NAME: u64 = 0x1_0480;
 const BUF: u64 = 0x2_0000;
+/// A large region for messages above the host's socket buffer (D285).
+const BIG: u64 = 0x1000_0000;
+const BIG_LEN: usize = 24 << 20;
 const RW: u64 = 0xC010_0000; // GENERIC_READ | GENERIC_WRITE | SYNCHRONIZE
 const SYNC: u64 = 0x20; // FILE_SYNCHRONOUS_IO_NONALERT
 
@@ -45,7 +48,7 @@ impl Layer {
         let nt = NtLayer::new(streams, vfs, SystemInfo { number_of_processors: 1, physical_pages: 1 });
         let ctx = nt.startup_info().main_thread;
         let m = VecMemory::new();
-        m.map(OUT, 0x1000).map(BUF, 0x1000);
+        m.map(OUT, 0x1000).map(BUF, 0x1000).map(BIG, BIG_LEN);
         Layer { nt, m, ctx }
     }
 
@@ -76,6 +79,30 @@ impl Layer {
         let s =
             self.call(Sysno::NtCreateNamedPipeFile, &[OUT, RW, OA, IOSB, 3, 3, SYNC, 0, 0, 0, 1, 4096, 4096, TIMEOUT]);
         (s, Handle(self.m.read_u64(OUT).unwrap()))
+    }
+
+    /// A synchronous message-type server end in message read mode with
+    /// 4,096-byte quotas.
+    fn message_server(&mut self, name: &str) -> (NtStatus, Handle) {
+        self.name(name);
+        self.m.write_u64(TIMEOUT, (-500_000i64) as u64).unwrap();
+        let s =
+            self.call(Sysno::NtCreateNamedPipeFile, &[OUT, RW, OA, IOSB, 3, 3, SYNC, 1, 1, 0, 1, 4096, 4096, TIMEOUT]);
+        (s, Handle(self.m.read_u64(OUT).unwrap()))
+    }
+
+    /// A write of `data` from the large region.
+    fn write_big(&mut self, h: Handle, data: &[u8]) -> (NtStatus, u64) {
+        self.m.write(BIG, data).unwrap();
+        let s = self.call(Sysno::NtWriteFile, &[h.0, 0, 0, 0, IOSB, BIG, data.len() as u64, 0, 0]);
+        (s, self.m.read_u64(IOSB + 8).unwrap())
+    }
+
+    /// A read of at most `len` bytes into the large region.
+    fn read_big(&mut self, h: Handle, len: usize) -> (NtStatus, Vec<u8>) {
+        let s = self.call(Sysno::NtReadFile, &[h.0, 0, 0, 0, IOSB, BIG, len as u64, 0, 0]);
+        let n = if s.is_error() { 0 } else { self.m.read_u64(IOSB + 8).unwrap() as usize };
+        (s, self.m.read_vec(BIG, n).unwrap())
     }
 
     fn client(&mut self, name: &str) -> (NtStatus, Handle) {
@@ -142,6 +169,7 @@ fn role() {
             assert_eq!(l.read(c).0, NtStatus::PIPE_BROKEN, "the server closed");
         }
         "stress" => stress(&mut l),
+        "producer" => producer(&mut l),
         "absent" => {
             let (s, _) = l.client(r"\??\pipe\minwine-npipe-prefix");
             assert_eq!(s, NtStatus::OBJECT_NAME_NOT_FOUND, "another prefix does not share the name");
@@ -256,5 +284,59 @@ fn a_thousand_rounds_leak_no_descriptor() {
     }
     let prefix = base("stress");
     assert!(wait(spawn("stress", &prefix)), "the stress process");
+    let _ = std::fs::remove_dir_all(&prefix);
+}
+
+fn pattern(n: usize, seed: u32) -> Vec<u8> {
+    (0..n as u32).map(|i| i.wrapping_mul(31).wrapping_add(seed).wrapping_add(i >> 9) as u8).collect()
+}
+
+/// A message larger than this host's socket send buffer takes (D284's old
+/// cap): the doubled `net.core.wmem_max`, plus three records more.
+fn huge_len() -> usize {
+    let (a, _b) = sys::socket::pair(sys::socket::Kind::SeqPacket).unwrap();
+    sys::socket::send_buffer(&a).unwrap() + 3 * 65536 + 17
+}
+
+/// The producer: a 10,000-byte message into a 4,096-byte quota waits for
+/// the slow reader in the other process, then a message above the socket
+/// buffer goes whole (D285).
+fn producer(l: &mut Layer) {
+    let (s, c) = l.client(r"\??\pipe\minwine-npipe-quota");
+    assert_eq!(s, NtStatus::SUCCESS);
+    let start = Instant::now();
+    assert_eq!(l.write_big(c, &pattern(10_000, 1)), (NtStatus::SUCCESS, 10_000));
+    let waited = start.elapsed();
+    assert!(waited >= Duration::from_millis(200), "it waited for the reader: {waited:?}");
+    let n = huge_len();
+    assert!(n + 16 < BIG_LEN);
+    assert_eq!(l.write_big(c, &pattern(n, 2)), (NtStatus::SUCCESS, n as u64));
+    assert_eq!(l.write_big(c, b"end"), (NtStatus::SUCCESS, 3));
+}
+
+#[test]
+fn a_producer_in_another_process_waits_for_a_slow_reader_and_a_huge_message_reads_whole() {
+    if std::env::var(ROLE).is_ok() {
+        return;
+    }
+    let prefix = base("quota");
+    let mut l = Layer::new(&prefix);
+    let (s, srv) = l.message_server(r"\??\pipe\minwine-npipe-quota");
+    assert_eq!(s, NtStatus::SUCCESS);
+    let child = spawn("producer", &prefix);
+    let listen = l.call(Sysno::NtFsControlFile, &[srv.0, 0, 0, 0, IOSB, 0x0011_0008, 0, 0, 0, 0]);
+    assert!(matches!(listen, NtStatus::SUCCESS | NtStatus::PIPE_CONNECTED), "{listen:?}");
+    // The slow reader.
+    std::thread::sleep(Duration::from_millis(300));
+    let (s, first) = l.read_big(srv, 65536);
+    assert_eq!(s, NtStatus::SUCCESS);
+    assert!(first == pattern(10_000, 1), "one message of 10,000");
+    let n = huge_len();
+    let (s, huge) = l.read_big(srv, n + 16);
+    assert_eq!(s, NtStatus::SUCCESS);
+    assert_eq!(huge.len(), n, "one message above the socket buffer");
+    assert!(huge == pattern(n, 2));
+    assert_eq!(l.read_big(srv, 64), (NtStatus::SUCCESS, b"end".to_vec()));
+    assert!(wait(child), "the producer process");
     let _ = std::fs::remove_dir_all(&prefix);
 }

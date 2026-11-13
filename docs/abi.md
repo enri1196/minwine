@@ -1374,6 +1374,21 @@ guests.
   the direction field is the configuration (0 inbound, 1 outbound, 2 full
   duplex). A named server end does not transfer (`STATUS_NOT_SUPPORTED`).
 
+## M9 pipe quota and message records (D285, D286)
+
+- **No new call.** The `lock` file of a named pipe is 49,152 bytes; a flow
+  block of 128 bytes per slot at 16,384 + 128 × slot: generation `u32` at 0,
+  then per direction (client to server at 8, server to client at 56) `sent`
+  `u64`, `consumed` `u64`, `seq` `u32` (a shared futex word), `waiters`,
+  fragment serial, cut serial and `sender` (a host pid) `u32`.
+- **Message records.** Every `SOCK_SEQPACKET` record starts with a tag:
+  `M` and a whole message of 0 to 65,536 bytes; `F`, the total length `u64`,
+  a serial `u32` and the first 65,536 bytes of a longer message; `C` and up
+  to 65,536 more bytes; `A` alone (the message in progress ends).
+- **Transfer.** Record kind 12 flags bit 5: a named client end's flow block
+  follows the event fields: its directory key (bytes, 32 hex digits), slot
+  `u32` and generation `u32` (non-zero).
+
 ## M9 CreateProcess (D278)
 
 - **`MinwineCreateProcess(Request)`, 101, `Local`, argc 1.** A private call
