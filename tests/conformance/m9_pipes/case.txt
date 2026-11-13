@@ -16,15 +16,17 @@
 # against Microsoft's documentation and the native observations of probe
 # run 43435019002 (docs/m9-evidence/task15-s2-r1-windows); Wine differs in
 # several of them, so no goldens. The native-windows profile is claimed by
-# run 43471229618 (windows-2025, Windows Server 2025 build 10.0.26100.33674,
-# built from 68048fe): "m9 pipes: pass", exit 0, with the observe lines
-# server-close-data 3 and server-close-end -109 (D284's default for a server
-# that closes a connected instance, as minwine prints them). Evidence:
-# docs/m9-evidence/task15-s2-r2-windows.
+# run 43516296062 (windows-2025, Windows Server 2025 build 10.0.26100.33674,
+# built from aac3713, the fixture with its quota family): "m9 pipes: pass",
+# exit 0, with the observe lines server-close-data 3, server-close-end -109,
+# quota-byte-done-after 6144, quota-byte-reader-close 109 n=0,
+# quota-msg-done-after 6144 and quota-msg-reader-close 109 n=0 (D287; minwine
+# prints the same). Evidence: docs/m9-evidence/task15-fix-r2-windows (the
+# earlier fixture: run 43471229618, docs/m9-evidence/task15-s2-r2-windows).
 exe = m9_pipes.exe
 since = M9
 oracle = no
 timeout-seconds = 300
 profiles = no-display native-windows
 release-profiles = no-display native-windows
-windows-evidence = docs/m9-evidence/task15-s2-r2-windows
+windows-evidence = docs/m9-evidence/task15-fix-r2-windows

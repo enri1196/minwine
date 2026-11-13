@@ -7,7 +7,10 @@
 # CancelIoEx, DisconnectNamedPipe, PIPE_NOWAIT and a pending read do to it;
 # other quotas (0, 1,000, asymmetric, 1 MB); two pending messages; two
 # threads writing messages through one handle. Native Windows only: the
-# values settle the D285 rules the documentation leaves open.
+# values settle the D285 rules the documentation leaves open: run
+# 43478367267 stopped after 25 lines (a probe defect, fixed), run 43516296062
+# ran it whole (D287; docs/m9-evidence/task15-fix-r1-windows and
+# task15-fix-r2-windows).
 exe = m9_pipe_quota_probe.exe
 since = M9
 oracle = no
