@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-13
 - **Milestone:** M9
-- **Amended by:** D286
+- **Amended by:** D286, D287
 - **Superseded by:** —
 
 **Decision.** A write to a named pipe end now follows the pipe's quota, not

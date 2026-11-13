@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-286 entries: 275 active, 11 superseded.
+287 entries: 276 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -309,7 +309,8 @@ is in `claude.md`, section "Decisions".
 | D282 | M9 Task 15 step 1: anonymous pipes and child pipe traffic | active | M9 | D283, D284 | — | [D282-m9-task-15-step-1-anonymous-pipes-and-child-pipe-traffic.md](D282-m9-task-15-step-1-anonymous-pipes-and-child-pipe-traffic.md) |
 | D283 | M9 Task 15 step 1: native evidence of run r2 (amends D282) | active | M9 | D284 | — | [D283-m9-task-15-step-1-native-evidence-of-run-r2-amends-d282.md](D283-m9-task-15-step-1-native-evidence-of-run-r2-amends-d282.md) |
 | D284 | M9 Task 15 step 2: named pipes, message mode and the zero-length pipe read | active | M9 | D285, D286 | — | [D284-m9-task-15-step-2-named-pipes-message-mode-and-the-zero-length-pipe-read.md](D284-m9-task-15-step-2-named-pipes-message-mode-and-the-zero-length-pipe-read.md) |
-| D285 | M9 Task 15 fix: the pipe quota, a pending write and message fragments (amends D284) | active | M9 | D286 | — | [D285-m9-task-15-fix-the-pipe-quota-a-pending-write-and-message-fragments-amends-d284.md](D285-m9-task-15-fix-the-pipe-quota-a-pending-write-and-message-fragments-amends-d284.md) |
+| D285 | M9 Task 15 fix: the pipe quota, a pending write and message fragments (amends D284) | active | M9 | D286, D287 | — | [D285-m9-task-15-fix-the-pipe-quota-a-pending-write-and-message-fragments-amends-d284.md](D285-m9-task-15-fix-the-pipe-quota-a-pending-write-and-message-fragments-amends-d284.md) |
 | D286 | M9 Task 15 fix: the message sender word and the flow block layout (amends D285) | active | M9 | — | — | [D286-m9-task-15-fix-the-message-sender-word-and-the-flow-block-layout-amends-d285.md](D286-m9-task-15-fix-the-message-sender-word-and-the-flow-block-layout-amends-d285.md) |
+| D287 | M9 Task 15 fix: native evidence of run r2, the quota rules confirmed and two recorded differences (amends D285) | active | M9 | — | — | [D287-m9-task-15-fix-native-evidence-of-run-r2-the-quota-rules-confirmed-and-two-recorded-differences.md](D287-m9-task-15-fix-native-evidence-of-run-r2-the-quota-rules-confirmed-and-two-recorded-differences.md) |
 
 <!-- index:end -->

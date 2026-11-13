@@ -1,0 +1,976 @@
+m9 pipe quota probe: drains
+observe anon-sync-half-pending-at-200 0
+observe anon-sync-half-peek-available 2048
+observe anon-sync-half-reader-read-available 2048
+observe anon-sync-half-reader-write-quota-available 4096
+observe anon-sync-half-writer-read-available 0
+observe anon-sync-half-writer-write-quota-available 2048
+observe anon-sync-half-done-after 0
+observe anon-sync-half-read-total 2048
+observe anon-sync-half-mismatches 0
+observe anon-sync-half-result ok err=0 n=2048
+observe anon-sync-quota-pending-at-200 0
+observe anon-sync-quota-peek-available 4096
+observe anon-sync-quota-reader-read-available 4096
+observe anon-sync-quota-reader-write-quota-available 4096
+observe anon-sync-quota-writer-read-available 0
+observe anon-sync-quota-writer-write-quota-available 0
+observe anon-sync-quota-done-after 0
+observe anon-sync-quota-read-total 4096
+observe anon-sync-quota-mismatches 0
+observe anon-sync-quota-result ok err=0 n=4096
+observe anon-sync-quota-plus-1-pending-at-200 1
+observe anon-sync-quota-plus-1-peek-available 4097
+observe anon-sync-quota-plus-1-reader-read-available 4097
+observe anon-sync-quota-plus-1-reader-write-quota-available 4096
+observe anon-sync-quota-plus-1-writer-query-skipped 1
+observe anon-sync-quota-plus-1-done-after 512
+observe anon-sync-quota-plus-1-read-total 4097
+observe anon-sync-quota-plus-1-mismatches 0
+observe anon-sync-quota-plus-1-result ok err=0 n=4097
+observe anon-sync-quota-plus-1024-pending-at-200 1
+observe anon-sync-quota-plus-1024-peek-available 5120
+observe anon-sync-quota-plus-1024-reader-read-available 5120
+observe anon-sync-quota-plus-1024-reader-write-quota-available 4096
+observe anon-sync-quota-plus-1024-writer-query-skipped 1
+observe anon-sync-quota-plus-1024-done-after 1024
+observe anon-sync-quota-plus-1024-read-total 5120
+observe anon-sync-quota-plus-1024-mismatches 0
+observe anon-sync-quota-plus-1024-result ok err=0 n=5120
+observe anon-sync-twice-pending-at-200 1
+observe anon-sync-twice-peek-available 8192
+observe anon-sync-twice-reader-read-available 8192
+observe anon-sync-twice-reader-write-quota-available 4096
+observe anon-sync-twice-writer-query-skipped 1
+observe anon-sync-twice-done-after 4096
+observe anon-sync-twice-read-total 8192
+observe anon-sync-twice-mismatches 0
+observe anon-sync-twice-result ok err=0 n=8192
+observe anon-sync-10000-pending-at-200 1
+observe anon-sync-10000-peek-available 10000
+observe anon-sync-10000-reader-read-available 10000
+observe anon-sync-10000-reader-write-quota-available 4096
+observe anon-sync-10000-writer-query-skipped 1
+observe anon-sync-10000-done-after 6144
+observe anon-sync-10000-read-total 10000
+observe anon-sync-10000-mismatches 0
+observe anon-sync-10000-result ok err=0 n=10000
+observe anon-sync-1mb-pending-at-200 1
+observe anon-sync-1mb-peek-available 1048576
+observe anon-sync-1mb-reader-read-available 1048576
+observe anon-sync-1mb-reader-write-quota-available 4096
+observe anon-sync-1mb-writer-query-skipped 1
+observe anon-sync-1mb-done-after 1048576
+observe anon-sync-1mb-read-total 1048576
+observe anon-sync-1mb-mismatches 0
+observe anon-sync-1mb-result ok err=0 n=1048576
+observe anon-ov-half-start ok n=2048
+observe anon-ov-half-pending-at-200 0
+observe anon-ov-half-peek-available 2048
+observe anon-ov-half-reader-read-available 2048
+observe anon-ov-half-reader-write-quota-available 4096
+observe anon-ov-half-writer-read-available 0
+observe anon-ov-half-writer-write-quota-available 2048
+observe anon-ov-half-done-after 0
+observe anon-ov-half-read-total 2048
+observe anon-ov-half-mismatches 0
+observe anon-ov-half-result-at-start 1
+observe anon-ov-quota-start ok n=4096
+observe anon-ov-quota-pending-at-200 0
+observe anon-ov-quota-peek-available 4096
+observe anon-ov-quota-reader-read-available 4096
+observe anon-ov-quota-reader-write-quota-available 4096
+observe anon-ov-quota-writer-read-available 0
+observe anon-ov-quota-writer-write-quota-available 0
+observe anon-ov-quota-done-after 0
+observe anon-ov-quota-read-total 4096
+observe anon-ov-quota-mismatches 0
+observe anon-ov-quota-result-at-start 1
+observe anon-ov-quota-plus-1-start pending
+observe anon-ov-quota-plus-1-pending-at-200 1
+observe anon-ov-quota-plus-1-peek-available 4097
+observe anon-ov-quota-plus-1-pending-internal-high 0
+observe anon-ov-quota-plus-1-reader-read-available 4097
+observe anon-ov-quota-plus-1-reader-write-quota-available 4096
+observe anon-ov-quota-plus-1-writer-read-available 0
+observe anon-ov-quota-plus-1-writer-write-quota-available 0
+observe anon-ov-quota-plus-1-done-after 512
+observe anon-ov-quota-plus-1-read-total 4097
+observe anon-ov-quota-plus-1-mismatches 0
+observe anon-ov-quota-plus-1-result ok err=0 n=4097 internal=0x0 high=4097
+observe anon-ov-quota-plus-1024-start pending
+observe anon-ov-quota-plus-1024-pending-at-200 1
+observe anon-ov-quota-plus-1024-peek-available 5120
+observe anon-ov-quota-plus-1024-pending-internal-high 0
+observe anon-ov-quota-plus-1024-reader-read-available 5120
+observe anon-ov-quota-plus-1024-reader-write-quota-available 4096
+observe anon-ov-quota-plus-1024-writer-read-available 0
+observe anon-ov-quota-plus-1024-writer-write-quota-available 0
+observe anon-ov-quota-plus-1024-done-after 1024
+observe anon-ov-quota-plus-1024-read-total 5120
+observe anon-ov-quota-plus-1024-mismatches 0
+observe anon-ov-quota-plus-1024-result ok err=0 n=5120 internal=0x0 high=5120
+observe anon-ov-twice-start pending
+observe anon-ov-twice-pending-at-200 1
+observe anon-ov-twice-peek-available 8192
+observe anon-ov-twice-pending-internal-high 0
+observe anon-ov-twice-reader-read-available 8192
+observe anon-ov-twice-reader-write-quota-available 4096
+observe anon-ov-twice-writer-read-available 0
+observe anon-ov-twice-writer-write-quota-available 0
+observe anon-ov-twice-done-after 4096
+observe anon-ov-twice-read-total 8192
+observe anon-ov-twice-mismatches 0
+observe anon-ov-twice-result ok err=0 n=8192 internal=0x0 high=8192
+observe anon-ov-10000-start pending
+observe anon-ov-10000-pending-at-200 1
+observe anon-ov-10000-peek-available 10000
+observe anon-ov-10000-pending-internal-high 0
+observe anon-ov-10000-reader-read-available 10000
+observe anon-ov-10000-reader-write-quota-available 4096
+observe anon-ov-10000-writer-read-available 0
+observe anon-ov-10000-writer-write-quota-available 0
+observe anon-ov-10000-done-after 6144
+observe anon-ov-10000-read-total 10000
+observe anon-ov-10000-mismatches 0
+observe anon-ov-10000-result ok err=0 n=10000 internal=0x0 high=10000
+observe anon-ov-1mb-start pending
+observe anon-ov-1mb-pending-at-200 1
+observe anon-ov-1mb-peek-available 1048576
+observe anon-ov-1mb-pending-internal-high 0
+observe anon-ov-1mb-reader-read-available 1048576
+observe anon-ov-1mb-reader-write-quota-available 4096
+observe anon-ov-1mb-writer-read-available 0
+observe anon-ov-1mb-writer-write-quota-available 0
+observe anon-ov-1mb-done-after 1048576
+observe anon-ov-1mb-read-total 1048576
+observe anon-ov-1mb-mismatches 0
+observe anon-ov-1mb-result ok err=0 n=1048576 internal=0x0 high=1048576
+observe byte-ov-half-start ok n=2048
+observe byte-ov-half-pending-at-200 0
+observe byte-ov-half-peek-available 2048
+observe byte-ov-half-reader-read-available 2048
+observe byte-ov-half-reader-write-quota-available 4096
+observe byte-ov-half-writer-read-available 0
+observe byte-ov-half-writer-write-quota-available 2048
+observe byte-ov-half-done-after 0
+observe byte-ov-half-read-total 2048
+observe byte-ov-half-mismatches 0
+observe byte-ov-half-result-at-start 1
+observe byte-ov-quota-start ok n=4096
+observe byte-ov-quota-pending-at-200 0
+observe byte-ov-quota-peek-available 4096
+observe byte-ov-quota-reader-read-available 4096
+observe byte-ov-quota-reader-write-quota-available 4096
+observe byte-ov-quota-writer-read-available 0
+observe byte-ov-quota-writer-write-quota-available 0
+observe byte-ov-quota-done-after 0
+observe byte-ov-quota-read-total 4096
+observe byte-ov-quota-mismatches 0
+observe byte-ov-quota-result-at-start 1
+observe byte-ov-quota-plus-1-start pending
+observe byte-ov-quota-plus-1-pending-at-200 1
+observe byte-ov-quota-plus-1-peek-available 4097
+observe byte-ov-quota-plus-1-pending-internal-high 0
+observe byte-ov-quota-plus-1-reader-read-available 4097
+observe byte-ov-quota-plus-1-reader-write-quota-available 4096
+observe byte-ov-quota-plus-1-writer-read-available 0
+observe byte-ov-quota-plus-1-writer-write-quota-available 0
+observe byte-ov-quota-plus-1-done-after 512
+observe byte-ov-quota-plus-1-read-total 4097
+observe byte-ov-quota-plus-1-mismatches 0
+observe byte-ov-quota-plus-1-result ok err=0 n=4097 internal=0x0 high=4097
+observe byte-ov-quota-plus-1024-start pending
+observe byte-ov-quota-plus-1024-pending-at-200 1
+observe byte-ov-quota-plus-1024-peek-available 5120
+observe byte-ov-quota-plus-1024-pending-internal-high 0
+observe byte-ov-quota-plus-1024-reader-read-available 5120
+observe byte-ov-quota-plus-1024-reader-write-quota-available 4096
+observe byte-ov-quota-plus-1024-writer-read-available 0
+observe byte-ov-quota-plus-1024-writer-write-quota-available 0
+observe byte-ov-quota-plus-1024-done-after 1024
+observe byte-ov-quota-plus-1024-read-total 5120
+observe byte-ov-quota-plus-1024-mismatches 0
+observe byte-ov-quota-plus-1024-result ok err=0 n=5120 internal=0x0 high=5120
+observe byte-ov-twice-start pending
+observe byte-ov-twice-pending-at-200 1
+observe byte-ov-twice-peek-available 8192
+observe byte-ov-twice-pending-internal-high 0
+observe byte-ov-twice-reader-read-available 8192
+observe byte-ov-twice-reader-write-quota-available 4096
+observe byte-ov-twice-writer-read-available 0
+observe byte-ov-twice-writer-write-quota-available 0
+observe byte-ov-twice-done-after 4096
+observe byte-ov-twice-read-total 8192
+observe byte-ov-twice-mismatches 0
+observe byte-ov-twice-result ok err=0 n=8192 internal=0x0 high=8192
+observe byte-ov-10000-start pending
+observe byte-ov-10000-pending-at-200 1
+observe byte-ov-10000-peek-available 10000
+observe byte-ov-10000-pending-internal-high 0
+observe byte-ov-10000-reader-read-available 10000
+observe byte-ov-10000-reader-write-quota-available 4096
+observe byte-ov-10000-writer-read-available 0
+observe byte-ov-10000-writer-write-quota-available 0
+observe byte-ov-10000-done-after 6144
+observe byte-ov-10000-read-total 10000
+observe byte-ov-10000-mismatches 0
+observe byte-ov-10000-result ok err=0 n=10000 internal=0x0 high=10000
+observe byte-ov-1mb-start pending
+observe byte-ov-1mb-pending-at-200 1
+observe byte-ov-1mb-peek-available 1048576
+observe byte-ov-1mb-pending-internal-high 0
+observe byte-ov-1mb-reader-read-available 1048576
+observe byte-ov-1mb-reader-write-quota-available 4096
+observe byte-ov-1mb-writer-read-available 0
+observe byte-ov-1mb-writer-write-quota-available 0
+observe byte-ov-1mb-done-after 1048576
+observe byte-ov-1mb-read-total 1048576
+observe byte-ov-1mb-mismatches 0
+observe byte-ov-1mb-result ok err=0 n=1048576 internal=0x0 high=1048576
+observe byte-sync-half-pending-at-200 0
+observe byte-sync-half-peek-available 2048
+observe byte-sync-half-reader-read-available 2048
+observe byte-sync-half-reader-write-quota-available 4096
+observe byte-sync-half-writer-read-available 0
+observe byte-sync-half-writer-write-quota-available 2048
+observe byte-sync-half-done-after 0
+observe byte-sync-half-read-total 2048
+observe byte-sync-half-mismatches 0
+observe byte-sync-half-result ok err=0 n=2048
+observe byte-sync-quota-pending-at-200 0
+observe byte-sync-quota-peek-available 4096
+observe byte-sync-quota-reader-read-available 4096
+observe byte-sync-quota-reader-write-quota-available 4096
+observe byte-sync-quota-writer-read-available 0
+observe byte-sync-quota-writer-write-quota-available 0
+observe byte-sync-quota-done-after 0
+observe byte-sync-quota-read-total 4096
+observe byte-sync-quota-mismatches 0
+observe byte-sync-quota-result ok err=0 n=4096
+observe byte-sync-quota-plus-1-pending-at-200 1
+observe byte-sync-quota-plus-1-peek-available 4097
+observe byte-sync-quota-plus-1-reader-read-available 4097
+observe byte-sync-quota-plus-1-reader-write-quota-available 4096
+observe byte-sync-quota-plus-1-writer-query-skipped 1
+observe byte-sync-quota-plus-1-done-after 512
+observe byte-sync-quota-plus-1-read-total 4097
+observe byte-sync-quota-plus-1-mismatches 0
+observe byte-sync-quota-plus-1-result ok err=0 n=4097
+observe byte-sync-quota-plus-1024-pending-at-200 1
+observe byte-sync-quota-plus-1024-peek-available 5120
+observe byte-sync-quota-plus-1024-reader-read-available 5120
+observe byte-sync-quota-plus-1024-reader-write-quota-available 4096
+observe byte-sync-quota-plus-1024-writer-query-skipped 1
+observe byte-sync-quota-plus-1024-done-after 1024
+observe byte-sync-quota-plus-1024-read-total 5120
+observe byte-sync-quota-plus-1024-mismatches 0
+observe byte-sync-quota-plus-1024-result ok err=0 n=5120
+observe byte-sync-twice-pending-at-200 1
+observe byte-sync-twice-peek-available 8192
+observe byte-sync-twice-reader-read-available 8192
+observe byte-sync-twice-reader-write-quota-available 4096
+observe byte-sync-twice-writer-query-skipped 1
+observe byte-sync-twice-done-after 4096
+observe byte-sync-twice-read-total 8192
+observe byte-sync-twice-mismatches 0
+observe byte-sync-twice-result ok err=0 n=8192
+observe byte-sync-10000-pending-at-200 1
+observe byte-sync-10000-peek-available 10000
+observe byte-sync-10000-reader-read-available 10000
+observe byte-sync-10000-reader-write-quota-available 4096
+observe byte-sync-10000-writer-query-skipped 1
+observe byte-sync-10000-done-after 6144
+observe byte-sync-10000-read-total 10000
+observe byte-sync-10000-mismatches 0
+observe byte-sync-10000-result ok err=0 n=10000
+observe byte-sync-1mb-pending-at-200 1
+observe byte-sync-1mb-peek-available 1048576
+observe byte-sync-1mb-reader-read-available 1048576
+observe byte-sync-1mb-reader-write-quota-available 4096
+observe byte-sync-1mb-writer-query-skipped 1
+observe byte-sync-1mb-done-after 1048576
+observe byte-sync-1mb-read-total 1048576
+observe byte-sync-1mb-mismatches 0
+observe byte-sync-1mb-result ok err=0 n=1048576
+observe msg-ov-half-start ok n=2048
+observe msg-ov-half-pending-at-200 0
+observe msg-ov-half-peek-available 2048
+observe msg-ov-half-reader-read-available 2048
+observe msg-ov-half-reader-write-quota-available 4096
+observe msg-ov-half-writer-read-available 0
+observe msg-ov-half-writer-write-quota-available 2048
+observe msg-ov-half-done-after 0
+observe msg-ov-half-read-total 2048
+observe msg-ov-half-mismatches 0
+observe msg-ov-half-result-at-start 1
+observe msg-ov-quota-start ok n=4096
+observe msg-ov-quota-pending-at-200 0
+observe msg-ov-quota-peek-available 4096
+observe msg-ov-quota-reader-read-available 4096
+observe msg-ov-quota-reader-write-quota-available 4096
+observe msg-ov-quota-writer-read-available 0
+observe msg-ov-quota-writer-write-quota-available 0
+observe msg-ov-quota-done-after 0
+observe msg-ov-quota-read-total 4096
+observe msg-ov-quota-mismatches 0
+observe msg-ov-quota-result-at-start 1
+observe msg-ov-quota-plus-1-start pending
+observe msg-ov-quota-plus-1-pending-at-200 1
+observe msg-ov-quota-plus-1-peek-available 4097
+observe msg-ov-quota-plus-1-pending-internal-high 0
+observe msg-ov-quota-plus-1-reader-read-available 4097
+observe msg-ov-quota-plus-1-reader-write-quota-available 4096
+observe msg-ov-quota-plus-1-writer-read-available 0
+observe msg-ov-quota-plus-1-writer-write-quota-available 0
+observe msg-ov-quota-plus-1-done-after 512
+observe msg-ov-quota-plus-1-read-total 4097
+observe msg-ov-quota-plus-1-mismatches 0
+observe msg-ov-quota-plus-1-result ok err=0 n=4097 internal=0x0 high=4097
+observe msg-ov-quota-plus-1024-start pending
+observe msg-ov-quota-plus-1024-pending-at-200 1
+observe msg-ov-quota-plus-1024-peek-available 5120
+observe msg-ov-quota-plus-1024-pending-internal-high 0
+observe msg-ov-quota-plus-1024-reader-read-available 5120
+observe msg-ov-quota-plus-1024-reader-write-quota-available 4096
+observe msg-ov-quota-plus-1024-writer-read-available 0
+observe msg-ov-quota-plus-1024-writer-write-quota-available 0
+observe msg-ov-quota-plus-1024-done-after 1024
+observe msg-ov-quota-plus-1024-read-total 5120
+observe msg-ov-quota-plus-1024-mismatches 0
+observe msg-ov-quota-plus-1024-result ok err=0 n=5120 internal=0x0 high=5120
+observe msg-ov-twice-start pending
+observe msg-ov-twice-pending-at-200 1
+observe msg-ov-twice-peek-available 8192
+observe msg-ov-twice-pending-internal-high 0
+observe msg-ov-twice-reader-read-available 8192
+observe msg-ov-twice-reader-write-quota-available 4096
+observe msg-ov-twice-writer-read-available 0
+observe msg-ov-twice-writer-write-quota-available 0
+observe msg-ov-twice-done-after 4096
+observe msg-ov-twice-read-total 8192
+observe msg-ov-twice-mismatches 0
+observe msg-ov-twice-result ok err=0 n=8192 internal=0x0 high=8192
+observe msg-ov-10000-start pending
+observe msg-ov-10000-pending-at-200 1
+observe msg-ov-10000-peek-available 10000
+observe msg-ov-10000-pending-internal-high 0
+observe msg-ov-10000-reader-read-available 10000
+observe msg-ov-10000-reader-write-quota-available 4096
+observe msg-ov-10000-writer-read-available 0
+observe msg-ov-10000-writer-write-quota-available 0
+observe msg-ov-10000-done-after 6144
+observe msg-ov-10000-read-total 10000
+observe msg-ov-10000-mismatches 0
+observe msg-ov-10000-result ok err=0 n=10000 internal=0x0 high=10000
+observe msg-ov-1mb-start pending
+observe msg-ov-1mb-pending-at-200 1
+observe msg-ov-1mb-peek-available 1048576
+observe msg-ov-1mb-pending-internal-high 0
+observe msg-ov-1mb-reader-read-available 1048576
+observe msg-ov-1mb-reader-write-quota-available 4096
+observe msg-ov-1mb-writer-read-available 0
+observe msg-ov-1mb-writer-write-quota-available 0
+observe msg-ov-1mb-done-after 1048576
+observe msg-ov-1mb-read-total 1048576
+observe msg-ov-1mb-mismatches 0
+observe msg-ov-1mb-result ok err=0 n=1048576 internal=0x0 high=1048576
+observe msg-sync-half-pending-at-200 0
+observe msg-sync-half-peek-available 2048
+observe msg-sync-half-reader-read-available 2048
+observe msg-sync-half-reader-write-quota-available 4096
+observe msg-sync-half-writer-read-available 0
+observe msg-sync-half-writer-write-quota-available 2048
+observe msg-sync-half-done-after 0
+observe msg-sync-half-read-total 2048
+observe msg-sync-half-mismatches 0
+observe msg-sync-half-result ok err=0 n=2048
+observe msg-sync-quota-pending-at-200 0
+observe msg-sync-quota-peek-available 4096
+observe msg-sync-quota-reader-read-available 4096
+observe msg-sync-quota-reader-write-quota-available 4096
+observe msg-sync-quota-writer-read-available 0
+observe msg-sync-quota-writer-write-quota-available 0
+observe msg-sync-quota-done-after 0
+observe msg-sync-quota-read-total 4096
+observe msg-sync-quota-mismatches 0
+observe msg-sync-quota-result ok err=0 n=4096
+observe msg-sync-quota-plus-1-pending-at-200 1
+observe msg-sync-quota-plus-1-peek-available 4097
+observe msg-sync-quota-plus-1-reader-read-available 4097
+observe msg-sync-quota-plus-1-reader-write-quota-available 4096
+observe msg-sync-quota-plus-1-writer-query-skipped 1
+observe msg-sync-quota-plus-1-done-after 512
+observe msg-sync-quota-plus-1-read-total 4097
+observe msg-sync-quota-plus-1-mismatches 0
+observe msg-sync-quota-plus-1-result ok err=0 n=4097
+observe msg-sync-quota-plus-1024-pending-at-200 1
+observe msg-sync-quota-plus-1024-peek-available 5120
+observe msg-sync-quota-plus-1024-reader-read-available 5120
+observe msg-sync-quota-plus-1024-reader-write-quota-available 4096
+observe msg-sync-quota-plus-1024-writer-query-skipped 1
+observe msg-sync-quota-plus-1024-done-after 1024
+observe msg-sync-quota-plus-1024-read-total 5120
+observe msg-sync-quota-plus-1024-mismatches 0
+observe msg-sync-quota-plus-1024-result ok err=0 n=5120
+observe msg-sync-twice-pending-at-200 1
+observe msg-sync-twice-peek-available 8192
+observe msg-sync-twice-reader-read-available 8192
+observe msg-sync-twice-reader-write-quota-available 4096
+observe msg-sync-twice-writer-query-skipped 1
+observe msg-sync-twice-done-after 4096
+observe msg-sync-twice-read-total 8192
+observe msg-sync-twice-mismatches 0
+observe msg-sync-twice-result ok err=0 n=8192
+observe msg-sync-10000-pending-at-200 1
+observe msg-sync-10000-peek-available 10000
+observe msg-sync-10000-reader-read-available 10000
+observe msg-sync-10000-reader-write-quota-available 4096
+observe msg-sync-10000-writer-query-skipped 1
+observe msg-sync-10000-done-after 6144
+observe msg-sync-10000-read-total 10000
+observe msg-sync-10000-mismatches 0
+observe msg-sync-10000-result ok err=0 n=10000
+observe msg-sync-1mb-pending-at-200 1
+observe msg-sync-1mb-peek-available 1048576
+observe msg-sync-1mb-reader-read-available 1048576
+observe msg-sync-1mb-reader-write-quota-available 4096
+observe msg-sync-1mb-writer-query-skipped 1
+observe msg-sync-1mb-done-after 1048576
+observe msg-sync-1mb-read-total 1048576
+observe msg-sync-1mb-mismatches 0
+observe msg-sync-1mb-result ok err=0 n=1048576
+m9 pipe quota probe: closes
+observe close-anon-ov-0-start pending
+observe close-anon-ov-0-pending-at-200 1
+observe close-anon-ov-0-pre-read 0
+observe close-anon-ov-0-pending-after-pre 1
+observe close-anon-ov-0-done-after-close 1
+observe close-anon-ov-0-result fail err=109 n=0 internal=0xc000014b high=0
+observe close-anon-ov-0-write-after-close fail err=232 nt=0xc00000b1
+observe close-anon-ov-1000-start pending
+observe close-anon-ov-1000-pending-at-200 1
+observe close-anon-ov-1000-pre-read 1000
+observe close-anon-ov-1000-pending-after-pre 1
+observe close-anon-ov-1000-done-after-close 1
+observe close-anon-ov-1000-result fail err=109 n=0 internal=0xc000014b high=0
+observe close-anon-ov-1000-write-after-close fail err=232 nt=0xc00000b1
+observe close-anon-sync-1000-pending-at-200 1
+observe close-anon-sync-1000-pre-read 1000
+observe close-anon-sync-1000-pending-after-pre 1
+observe close-anon-sync-1000-done-after-close 1
+observe close-anon-sync-1000-result fail err=109 n=0
+observe close-anon-sync-1000-write-after-close fail err=232 nt=0xc00000b1
+observe close-byte-ov-0-start pending
+observe close-byte-ov-0-pending-at-200 1
+observe close-byte-ov-0-pre-read 0
+observe close-byte-ov-0-pending-after-pre 1
+observe close-byte-ov-0-done-after-close 1
+observe close-byte-ov-0-result fail err=109 n=0 internal=0xc000014b high=0
+observe close-byte-ov-0-write-after-close fail err=232 nt=0xc00000b1
+observe close-byte-ov-1000-start pending
+observe close-byte-ov-1000-pending-at-200 1
+observe close-byte-ov-1000-pre-read 1000
+observe close-byte-ov-1000-pending-after-pre 1
+observe close-byte-ov-1000-done-after-close 1
+observe close-byte-ov-1000-result fail err=109 n=0 internal=0xc000014b high=0
+observe close-byte-ov-1000-write-after-close fail err=232 nt=0xc00000b1
+observe close-byte-sync-1000-pending-at-200 1
+observe close-byte-sync-1000-pre-read 1000
+observe close-byte-sync-1000-pending-after-pre 1
+observe close-byte-sync-1000-done-after-close 1
+observe close-byte-sync-1000-result fail err=109 n=0
+observe close-byte-sync-1000-write-after-close fail err=232 nt=0xc00000b1
+observe close-msg-ov-0-start pending
+observe close-msg-ov-0-pending-at-200 1
+observe close-msg-ov-0-pre-read 0
+observe close-msg-ov-0-pending-after-pre 1
+observe close-msg-ov-0-done-after-close 1
+observe close-msg-ov-0-result fail err=109 n=0 internal=0xc000014b high=0
+observe close-msg-ov-0-write-after-close fail err=232 nt=0xc00000b1
+observe close-msg-ov-1000-start pending
+observe close-msg-ov-1000-pending-at-200 1
+observe close-msg-ov-1000-pre-read 1000
+observe close-msg-ov-1000-pending-after-pre 1
+observe close-msg-ov-1000-done-after-close 1
+observe close-msg-ov-1000-result fail err=109 n=0 internal=0xc000014b high=0
+observe close-msg-ov-1000-write-after-close fail err=232 nt=0xc00000b1
+observe close-msg-sync-1000-pending-at-200 1
+observe close-msg-sync-1000-pre-read 1000
+observe close-msg-sync-1000-pending-after-pre 1
+observe close-msg-sync-1000-done-after-close 1
+observe close-msg-sync-1000-result fail err=109 n=0
+observe close-msg-sync-1000-write-after-close fail err=232 nt=0xc00000b1
+m9 pipe quota probe: cancels
+observe cancel-anon-ov-0-start pending
+observe cancel-anon-ov-0-pending-at-200 1
+observe cancel-anon-ov-0-pre-read 0
+observe cancel-anon-ov-0-cancel ok err=0 nt=0x103
+observe cancel-anon-ov-0-done-after-cancel 1
+observe cancel-anon-ov-0-result fail err=995 n=0 internal=0xc0000120 high=0
+observe cancel-anon-ov-0-peek-after-cancel 0
+observe cancel-anon-ov-0-marker-write ok err=0 nt=0xc0000120
+observe cancel-anon-ov-0-peek-after-marker 6
+observe cancel-anon-ov-0-left-before-marker 0
+observe cancel-anon-ov-0-left-reads 1
+observe cancel-anon-ov-0-left-whole-messages 1
+observe cancel-anon-ov-1000-start pending
+observe cancel-anon-ov-1000-pending-at-200 1
+observe cancel-anon-ov-1000-pre-read 1000
+observe cancel-anon-ov-1000-cancel ok err=0 nt=0x0
+observe cancel-anon-ov-1000-done-after-cancel 1
+observe cancel-anon-ov-1000-result fail err=995 n=0 internal=0xc0000120 high=0
+observe cancel-anon-ov-1000-peek-after-cancel 0
+observe cancel-anon-ov-1000-marker-write ok err=0 nt=0xc0000120
+observe cancel-anon-ov-1000-peek-after-marker 6
+observe cancel-anon-ov-1000-left-before-marker 0
+observe cancel-anon-ov-1000-left-reads 1
+observe cancel-anon-ov-1000-left-whole-messages 1
+observe cancel-byte-ov-0-start pending
+observe cancel-byte-ov-0-pending-at-200 1
+observe cancel-byte-ov-0-pre-read 0
+observe cancel-byte-ov-0-cancel ok err=0 nt=0x103
+observe cancel-byte-ov-0-done-after-cancel 1
+observe cancel-byte-ov-0-result fail err=995 n=0 internal=0xc0000120 high=0
+observe cancel-byte-ov-0-peek-after-cancel 0
+observe cancel-byte-ov-0-marker-write ok err=0 nt=0xc0000120
+observe cancel-byte-ov-0-peek-after-marker 6
+observe cancel-byte-ov-0-left-before-marker 0
+observe cancel-byte-ov-0-left-reads 1
+observe cancel-byte-ov-0-left-whole-messages 1
+observe cancel-byte-ov-1000-start pending
+observe cancel-byte-ov-1000-pending-at-200 1
+observe cancel-byte-ov-1000-pre-read 1000
+observe cancel-byte-ov-1000-cancel ok err=0 nt=0x0
+observe cancel-byte-ov-1000-done-after-cancel 1
+observe cancel-byte-ov-1000-result fail err=995 n=0 internal=0xc0000120 high=0
+observe cancel-byte-ov-1000-peek-after-cancel 0
+observe cancel-byte-ov-1000-marker-write ok err=0 nt=0xc0000120
+observe cancel-byte-ov-1000-peek-after-marker 6
+observe cancel-byte-ov-1000-left-before-marker 0
+observe cancel-byte-ov-1000-left-reads 1
+observe cancel-byte-ov-1000-left-whole-messages 1
+observe cancel-byte-ov-7000-start pending
+observe cancel-byte-ov-7000-pending-at-200 1
+observe cancel-byte-ov-7000-pre-read 7000
+observe cancel-byte-ov-7000-cancel fail err=1168 nt=0xc0000225
+observe cancel-byte-ov-7000-done-after-cancel 1
+observe cancel-byte-ov-7000-result ok err=0 n=10000 internal=0x0 high=10000
+observe cancel-byte-ov-7000-peek-after-cancel 3000
+observe cancel-byte-ov-7000-marker-write ok err=0 nt=0x0
+observe cancel-byte-ov-7000-peek-after-marker 3006
+observe cancel-byte-ov-7000-left-before-marker 3000
+observe cancel-byte-ov-7000-left-reads 1
+observe cancel-byte-ov-7000-left-whole-messages 1
+observe cancel-byte-sync-1000-pending-at-200 1
+observe cancel-byte-sync-1000-pre-read 1000
+observe cancel-byte-sync-1000-cancel ok err=0 nt=0x0
+observe cancel-byte-sync-1000-done-after-cancel 1
+observe cancel-byte-sync-1000-result fail err=995 n=0
+observe cancel-byte-sync-1000-peek-after-cancel 0
+observe cancel-byte-sync-1000-marker-write-returned 1
+observe cancel-byte-sync-1000-marker-write-ok 1
+observe cancel-byte-sync-1000-peek-after-marker 6
+observe cancel-byte-sync-1000-left-before-marker 0
+observe cancel-byte-sync-1000-left-reads 1
+observe cancel-byte-sync-1000-left-whole-messages 1
+observe cancel-msg-ov-0-start pending
+observe cancel-msg-ov-0-pending-at-200 1
+observe cancel-msg-ov-0-pre-read 0
+observe cancel-msg-ov-0-cancel ok err=0 nt=0x103
+observe cancel-msg-ov-0-done-after-cancel 1
+observe cancel-msg-ov-0-result fail err=995 n=0 internal=0xc0000120 high=0
+observe cancel-msg-ov-0-peek-after-cancel 0
+observe cancel-msg-ov-0-marker-write ok err=0 nt=0xc0000120
+observe cancel-msg-ov-0-peek-after-marker 6
+observe cancel-msg-ov-0-left-before-marker 0
+observe cancel-msg-ov-0-left-reads 1
+observe cancel-msg-ov-0-left-whole-messages 1
+observe cancel-msg-ov-1000-start pending
+observe cancel-msg-ov-1000-pending-at-200 1
+observe cancel-msg-ov-1000-pre-read 1000
+observe cancel-msg-ov-1000-cancel ok err=0 nt=0x80000005
+observe cancel-msg-ov-1000-done-after-cancel 1
+observe cancel-msg-ov-1000-result fail err=995 n=0 internal=0xc0000120 high=0
+observe cancel-msg-ov-1000-peek-after-cancel 0
+observe cancel-msg-ov-1000-marker-write ok err=0 nt=0xc0000120
+observe cancel-msg-ov-1000-peek-after-marker 6
+observe cancel-msg-ov-1000-left-before-marker 0
+observe cancel-msg-ov-1000-left-reads 1
+observe cancel-msg-ov-1000-left-whole-messages 1
+observe cancel-anon-sync-1000-pending-at-200 1
+observe cancel-anon-sync-1000-pre-read 1000
+observe cancel-anon-sync-1000-cancel ok err=0 nt=0x0
+observe cancel-anon-sync-1000-done-after-cancel 1
+observe cancel-anon-sync-1000-result fail err=995 n=0
+observe cancel-anon-sync-1000-peek-after-cancel 0
+observe cancel-anon-sync-1000-marker-write-returned 1
+observe cancel-anon-sync-1000-marker-write-ok 1
+observe cancel-anon-sync-1000-peek-after-marker 6
+observe cancel-anon-sync-1000-left-before-marker 0
+observe cancel-anon-sync-1000-left-reads 1
+observe cancel-anon-sync-1000-left-whole-messages 1
+m9 pipe quota probe: disconnects
+observe disconnect-byte-ov-start pending
+observe disconnect-byte-ov-pending-at-200 1
+observe disconnect-byte-ov-disconnect ok err=0 nt=0x103
+observe disconnect-byte-ov-done-after-disconnect 1
+observe disconnect-byte-ov-result fail err=233 n=0 internal=0xc00000b0 high=0
+observe disconnect-msg-ov-start pending
+observe disconnect-msg-ov-pending-at-200 1
+observe disconnect-msg-ov-disconnect ok err=0 nt=0x103
+observe disconnect-msg-ov-done-after-disconnect 1
+observe disconnect-msg-ov-result fail err=233 n=0 internal=0xc00000b0 high=0
+observe server-write-client-close-start pending
+observe server-write-client-close-pending-at-200 1
+observe server-write-client-close-done-after-close 1
+observe server-write-client-close-result fail err=109 n=0 internal=0xc000014b high=0
+m9 pipe quota probe: nowaits
+observe nowait-anon-sync-set-nowait ok err=0 nt=0xc000014b
+observe nowait-anon-sync-fill-write ok err=0 nt=0xc000014b
+observe nowait-anon-sync-fill-n 1000
+observe nowait-anon-sync-fill-available 1000
+observe nowait-anon-sync-free-plus-1-write ok err=0 nt=0xc000014b
+observe nowait-anon-sync-free-plus-1-n 0
+observe nowait-anon-sync-free-plus-1-available 1000
+observe nowait-anon-sync-free-write ok err=0 nt=0xc000014b
+observe nowait-anon-sync-free-n 3096
+observe nowait-anon-sync-free-available 4096
+observe nowait-anon-sync-full-plus-1-write ok err=0 nt=0xc000014b
+observe nowait-anon-sync-full-plus-1-n 0
+observe nowait-anon-sync-full-plus-1-available 4096
+observe nowait-anon-sync-twice-quota-write ok err=0 nt=0xc000014b
+observe nowait-anon-sync-twice-quota-n 0
+observe nowait-anon-sync-twice-quota-available 4096
+observe nowait-anon-sync-zero-write ok err=0 nt=0xc000014b
+observe nowait-anon-sync-zero-n 0
+observe nowait-anon-sync-zero-available 4096
+observe nowait-anon-ov-set-nowait ok err=0 nt=0xc000014b
+observe nowait-anon-ov-fill-write ok err=0 nt=0xc000014b
+observe nowait-anon-ov-fill-n 1000
+observe nowait-anon-ov-fill-available 1000
+observe nowait-anon-ov-free-plus-1-write ok err=0 nt=0xc000014b
+observe nowait-anon-ov-free-plus-1-n 0
+observe nowait-anon-ov-free-plus-1-available 1000
+observe nowait-anon-ov-free-write ok err=0 nt=0xc000014b
+observe nowait-anon-ov-free-n 3096
+observe nowait-anon-ov-free-available 4096
+observe nowait-anon-ov-full-plus-1-write ok err=0 nt=0xc000014b
+observe nowait-anon-ov-full-plus-1-n 0
+observe nowait-anon-ov-full-plus-1-available 4096
+observe nowait-anon-ov-twice-quota-write ok err=0 nt=0xc000014b
+observe nowait-anon-ov-twice-quota-n 0
+observe nowait-anon-ov-twice-quota-available 4096
+observe nowait-anon-ov-zero-write ok err=0 nt=0xc000014b
+observe nowait-anon-ov-zero-n 0
+observe nowait-anon-ov-zero-available 4096
+observe nowait-byte-sync-set-nowait ok err=0 nt=0xc00000b2
+observe nowait-byte-sync-fill-write ok err=0 nt=0xc00000b2
+observe nowait-byte-sync-fill-n 1000
+observe nowait-byte-sync-fill-available 1000
+observe nowait-byte-sync-free-plus-1-write ok err=0 nt=0xc00000b2
+observe nowait-byte-sync-free-plus-1-n 0
+observe nowait-byte-sync-free-plus-1-available 1000
+observe nowait-byte-sync-free-write ok err=0 nt=0xc00000b2
+observe nowait-byte-sync-free-n 3096
+observe nowait-byte-sync-free-available 4096
+observe nowait-byte-sync-full-plus-1-write ok err=0 nt=0xc00000b2
+observe nowait-byte-sync-full-plus-1-n 0
+observe nowait-byte-sync-full-plus-1-available 4096
+observe nowait-byte-sync-twice-quota-write ok err=0 nt=0xc00000b2
+observe nowait-byte-sync-twice-quota-n 0
+observe nowait-byte-sync-twice-quota-available 4096
+observe nowait-byte-sync-zero-write ok err=0 nt=0xc00000b2
+observe nowait-byte-sync-zero-n 0
+observe nowait-byte-sync-zero-available 4096
+observe nowait-byte-ov-set-nowait ok err=0 nt=0xc00000b2
+observe nowait-byte-ov-fill-write ok err=0 nt=0xc00000b2
+observe nowait-byte-ov-fill-n 1000
+observe nowait-byte-ov-fill-available 1000
+observe nowait-byte-ov-free-plus-1-write ok err=0 nt=0xc00000b2
+observe nowait-byte-ov-free-plus-1-n 0
+observe nowait-byte-ov-free-plus-1-available 1000
+observe nowait-byte-ov-free-write ok err=0 nt=0xc00000b2
+observe nowait-byte-ov-free-n 3096
+observe nowait-byte-ov-free-available 4096
+observe nowait-byte-ov-full-plus-1-write ok err=0 nt=0xc00000b2
+observe nowait-byte-ov-full-plus-1-n 0
+observe nowait-byte-ov-full-plus-1-available 4096
+observe nowait-byte-ov-twice-quota-write ok err=0 nt=0xc00000b2
+observe nowait-byte-ov-twice-quota-n 0
+observe nowait-byte-ov-twice-quota-available 4096
+observe nowait-byte-ov-zero-write ok err=0 nt=0xc00000b2
+observe nowait-byte-ov-zero-n 0
+observe nowait-byte-ov-zero-available 4096
+observe nowait-msg-sync-set-nowait ok err=0 nt=0xc00000b2
+observe nowait-msg-sync-fill-write ok err=0 nt=0xc00000b2
+observe nowait-msg-sync-fill-n 1000
+observe nowait-msg-sync-fill-available 1000
+observe nowait-msg-sync-free-plus-1-write ok err=0 nt=0xc00000b2
+observe nowait-msg-sync-free-plus-1-n 0
+observe nowait-msg-sync-free-plus-1-available 1000
+observe nowait-msg-sync-free-write ok err=0 nt=0xc00000b2
+observe nowait-msg-sync-free-n 3096
+observe nowait-msg-sync-free-available 4096
+observe nowait-msg-sync-full-plus-1-write ok err=0 nt=0xc00000b2
+observe nowait-msg-sync-full-plus-1-n 0
+observe nowait-msg-sync-full-plus-1-available 4096
+observe nowait-msg-sync-twice-quota-write ok err=0 nt=0xc00000b2
+observe nowait-msg-sync-twice-quota-n 0
+observe nowait-msg-sync-twice-quota-available 4096
+observe nowait-msg-sync-zero-write ok err=0 nt=0xc00000b2
+observe nowait-msg-sync-zero-n 0
+observe nowait-msg-sync-zero-available 4096
+observe nowait-msg-ov-set-nowait ok err=0 nt=0xc00000b2
+observe nowait-msg-ov-fill-write ok err=0 nt=0xc00000b2
+observe nowait-msg-ov-fill-n 1000
+observe nowait-msg-ov-fill-available 1000
+observe nowait-msg-ov-free-plus-1-write ok err=0 nt=0xc00000b2
+observe nowait-msg-ov-free-plus-1-n 0
+observe nowait-msg-ov-free-plus-1-available 1000
+observe nowait-msg-ov-free-write ok err=0 nt=0xc00000b2
+observe nowait-msg-ov-free-n 3096
+observe nowait-msg-ov-free-available 4096
+observe nowait-msg-ov-full-plus-1-write ok err=0 nt=0xc00000b2
+observe nowait-msg-ov-full-plus-1-n 0
+observe nowait-msg-ov-full-plus-1-available 4096
+observe nowait-msg-ov-twice-quota-write ok err=0 nt=0xc00000b2
+observe nowait-msg-ov-twice-quota-n 0
+observe nowait-msg-ov-twice-quota-available 4096
+observe nowait-msg-ov-zero-write ok err=0 nt=0xc00000b2
+observe nowait-msg-ov-zero-n 0
+observe nowait-msg-ov-zero-available 4096
+m9 pipe quota probe: credits
+observe credit-byte-10000-read-pended 1
+observe credit-byte-10000-start ok n=10000
+observe credit-byte-10000-pending-at-200 0
+observe credit-byte-10000-pending-read-done 1
+observe credit-byte-10000-pending-read ok err=0 nt=0x0
+observe credit-byte-10000-pending-read-n 10000
+observe credit-byte-10000-peek-available 0
+observe credit-byte-10000-done-after 0
+observe credit-byte-10000-read-total 10000
+observe credit-byte-10000-result-at-start 1
+observe credit-byte-1000-read-pended 1
+observe credit-byte-1000-start pending
+observe credit-byte-1000-pending-at-200 1
+observe credit-byte-1000-pending-read-done 1
+observe credit-byte-1000-pending-read ok err=0 nt=0x0
+observe credit-byte-1000-pending-read-n 1000
+observe credit-byte-1000-peek-available 9000
+observe credit-byte-1000-done-after 5120
+observe credit-byte-1000-read-total 10000
+observe credit-byte-1000-result ok err=0 n=10000 internal=0x0 high=10000
+observe credit-msg-10000-read-pended 1
+observe credit-msg-10000-start ok n=10000
+observe credit-msg-10000-pending-at-200 0
+observe credit-msg-10000-pending-read-done 1
+observe credit-msg-10000-pending-read ok err=0 nt=0x0
+observe credit-msg-10000-pending-read-n 10000
+observe credit-msg-10000-peek-available 0
+observe credit-msg-10000-done-after 0
+observe credit-msg-10000-read-total 10000
+observe credit-msg-10000-result-at-start 1
+observe credit-anon-10000-read-pended 1
+observe credit-anon-10000-start ok n=10000
+observe credit-anon-10000-pending-at-200 0
+observe credit-anon-10000-pending-read-done 1
+observe credit-anon-10000-pending-read ok err=0 nt=0x0
+observe credit-anon-10000-pending-read-n 10000
+observe credit-anon-10000-peek-available 0
+observe credit-anon-10000-done-after 0
+observe credit-anon-10000-read-total 10000
+observe credit-anon-10000-result-at-start 1
+m9 pipe quota probe: quotas
+observe q0-byte-10-start pending
+observe q0-byte-10-pending-at-200 1
+observe q0-byte-10-peek-available 10
+observe q0-byte-10-pending-internal-high 0
+observe q0-byte-10-reader-read-available 10
+observe q0-byte-10-reader-write-quota-available 0
+observe q0-byte-10-writer-read-available 0
+observe q0-byte-10-writer-write-quota-available 0
+observe q0-byte-10-done-after 10
+observe q0-byte-10-read-total 10
+observe q0-byte-10-mismatches 0
+observe q0-byte-10-result ok err=0 n=10 internal=0x0 high=10
+observe q0-msg-10-start pending
+observe q0-msg-10-pending-at-200 1
+observe q0-msg-10-peek-available 10
+observe q0-msg-10-pending-internal-high 0
+observe q0-msg-10-reader-read-available 10
+observe q0-msg-10-reader-write-quota-available 0
+observe q0-msg-10-writer-read-available 0
+observe q0-msg-10-writer-write-quota-available 0
+observe q0-msg-10-done-after 10
+observe q0-msg-10-read-total 10
+observe q0-msg-10-mismatches 0
+observe q0-msg-10-result ok err=0 n=10 internal=0x0 high=10
+observe q0-anon-10-start pending
+observe q0-anon-10-pending-at-200 1
+observe q0-anon-10-peek-available 10
+observe q0-anon-10-pending-internal-high 0
+observe q0-anon-10-reader-read-available 10
+observe q0-anon-10-reader-write-quota-available 0
+observe q0-anon-10-writer-read-available 0
+observe q0-anon-10-writer-write-quota-available 0
+observe q0-anon-10-done-after 10
+observe q0-anon-10-read-total 10
+observe q0-anon-10-mismatches 0
+observe q0-anon-10-result ok err=0 n=10 internal=0x0 high=10
+observe q1000-byte-1000-start ok n=1000
+observe q1000-byte-1000-pending-at-200 0
+observe q1000-byte-1000-peek-available 1000
+observe q1000-byte-1000-reader-read-available 1000
+observe q1000-byte-1000-reader-write-quota-available 1000
+observe q1000-byte-1000-writer-read-available 0
+observe q1000-byte-1000-writer-write-quota-available 0
+observe q1000-byte-1000-done-after 0
+observe q1000-byte-1000-read-total 1000
+observe q1000-byte-1000-mismatches 0
+observe q1000-byte-1000-result-at-start 1
+observe q1000-anon-1000-start ok n=1000
+observe q1000-anon-1000-pending-at-200 0
+observe q1000-anon-1000-peek-available 1000
+observe q1000-anon-1000-reader-read-available 1000
+observe q1000-anon-1000-reader-write-quota-available 1000
+observe q1000-anon-1000-writer-read-available 0
+observe q1000-anon-1000-writer-write-quota-available 0
+observe q1000-anon-1000-done-after 0
+observe q1000-anon-1000-read-total 1000
+observe q1000-anon-1000-mismatches 0
+observe q1000-anon-1000-result-at-start 1
+observe q1000-byte-1001-start pending
+observe q1000-byte-1001-pending-at-200 1
+observe q1000-byte-1001-peek-available 1001
+observe q1000-byte-1001-pending-internal-high 0
+observe q1000-byte-1001-reader-read-available 1001
+observe q1000-byte-1001-reader-write-quota-available 1000
+observe q1000-byte-1001-writer-read-available 0
+observe q1000-byte-1001-writer-write-quota-available 0
+observe q1000-byte-1001-done-after 100
+observe q1000-byte-1001-read-total 1001
+observe q1000-byte-1001-mismatches 0
+observe q1000-byte-1001-result ok err=0 n=1001 internal=0x0 high=1001
+observe q1000-anon-1001-start pending
+observe q1000-anon-1001-pending-at-200 1
+observe q1000-anon-1001-peek-available 1001
+observe q1000-anon-1001-pending-internal-high 0
+observe q1000-anon-1001-reader-read-available 1001
+observe q1000-anon-1001-reader-write-quota-available 1000
+observe q1000-anon-1001-writer-read-available 0
+observe q1000-anon-1001-writer-write-quota-available 0
+observe q1000-anon-1001-done-after 100
+observe q1000-anon-1001-read-total 1001
+observe q1000-anon-1001-mismatches 0
+observe q1000-anon-1001-result ok err=0 n=1001 internal=0x0 high=1001
+observe q1000-byte-2000-start pending
+observe q1000-byte-2000-pending-at-200 1
+observe q1000-byte-2000-peek-available 2000
+observe q1000-byte-2000-pending-internal-high 0
+observe q1000-byte-2000-reader-read-available 2000
+observe q1000-byte-2000-reader-write-quota-available 1000
+observe q1000-byte-2000-writer-read-available 0
+observe q1000-byte-2000-writer-write-quota-available 0
+observe q1000-byte-2000-done-after 1000
+observe q1000-byte-2000-read-total 2000
+observe q1000-byte-2000-mismatches 0
+observe q1000-byte-2000-result ok err=0 n=2000 internal=0x0 high=2000
+observe q1000-anon-2000-start pending
+observe q1000-anon-2000-pending-at-200 1
+observe q1000-anon-2000-peek-available 2000
+observe q1000-anon-2000-pending-internal-high 0
+observe q1000-anon-2000-reader-read-available 2000
+observe q1000-anon-2000-reader-write-quota-available 1000
+observe q1000-anon-2000-writer-read-available 0
+observe q1000-anon-2000-writer-write-quota-available 0
+observe q1000-anon-2000-done-after 1000
+observe q1000-anon-2000-read-total 2000
+observe q1000-anon-2000-mismatches 0
+observe q1000-anon-2000-result ok err=0 n=2000 internal=0x0 high=2000
+observe asym-client-writes-8192-start pending
+observe asym-client-writes-8192-pending-at-200 1
+observe asym-client-writes-8192-peek-available 8192
+observe asym-client-writes-8192-pending-internal-high 0
+observe asym-client-writes-8192-reader-read-available 8192
+observe asym-client-writes-8192-reader-write-quota-available 16384
+observe asym-client-writes-8192-writer-read-available 0
+observe asym-client-writes-8192-writer-write-quota-available 0
+observe asym-client-writes-8192-done-after 4096
+observe asym-client-writes-8192-read-total 8192
+observe asym-client-writes-8192-mismatches 0
+observe asym-client-writes-8192-result ok err=0 n=8192 internal=0x0 high=8192
+observe asym-server-writes-8192-start ok n=8192
+observe asym-server-writes-8192-pending-at-200 0
+observe asym-server-writes-8192-peek-available 8192
+observe asym-server-writes-8192-reader-read-available 8192
+observe asym-server-writes-8192-reader-write-quota-available 4096
+observe asym-server-writes-8192-writer-read-available 0
+observe asym-server-writes-8192-writer-write-quota-available 8192
+observe asym-server-writes-8192-done-after 0
+observe asym-server-writes-8192-read-total 8192
+observe asym-server-writes-8192-mismatches 0
+observe asym-server-writes-8192-result-at-start 1
+observe asym-server-writes-20000-start pending
+observe asym-server-writes-20000-pending-at-200 1
+observe asym-server-writes-20000-peek-available 20000
+observe asym-server-writes-20000-pending-internal-high 0
+observe asym-server-writes-20000-reader-read-available 20000
+observe asym-server-writes-20000-reader-write-quota-available 4096
+observe asym-server-writes-20000-writer-read-available 0
+observe asym-server-writes-20000-writer-write-quota-available 0
+observe asym-server-writes-20000-done-after 4096
+observe asym-server-writes-20000-read-total 20000
+observe asym-server-writes-20000-mismatches 0
+observe asym-server-writes-20000-result ok err=0 n=20000 internal=0x0 high=20000
+observe q1mb-byte-1mb-start ok n=1048576
+observe q1mb-byte-1mb-pending-at-200 0
+observe q1mb-byte-1mb-peek-available 1048576
+observe q1mb-byte-1mb-reader-read-available 1048576
+observe q1mb-byte-1mb-reader-write-quota-available 1048576
+observe q1mb-byte-1mb-writer-read-available 0
+observe q1mb-byte-1mb-writer-write-quota-available 0
+observe q1mb-byte-1mb-done-after 0
+observe q1mb-byte-1mb-read-total 1048576
+observe q1mb-byte-1mb-mismatches 0
+observe q1mb-byte-1mb-result-at-start 1
+observe q1mb-msg-1mb-start ok n=1048576
+observe q1mb-msg-1mb-pending-at-200 0
+observe q1mb-msg-1mb-peek-available 1048576
+observe q1mb-msg-1mb-reader-read-available 1048576
+observe q1mb-msg-1mb-reader-write-quota-available 1048576
+observe q1mb-msg-1mb-writer-read-available 0
+observe q1mb-msg-1mb-writer-write-quota-available 0
+observe q1mb-msg-1mb-done-after 0
+observe q1mb-msg-1mb-read-total 1048576
+observe q1mb-msg-1mb-mismatches 0
+observe q1mb-msg-1mb-result-at-start 1
+observe msg-1mb-whole-read-start pending
+observe msg-1mb-whole-read-pending-at-200 1
+observe msg-1mb-whole-read-peek-available 1048576
+observe msg-1mb-whole-read-pending-internal-high 0
+observe msg-1mb-whole-read-reader-read-available 1048576
+observe msg-1mb-whole-read-reader-write-quota-available 4096
+observe msg-1mb-whole-read-writer-read-available 0
+observe msg-1mb-whole-read-writer-write-quota-available 0
+observe msg-1mb-whole-read-done-after 1048576
+observe msg-1mb-whole-read-read-total 1048576
+observe msg-1mb-whole-read-mismatches 0
+observe msg-1mb-whole-read-result ok err=0 n=1048576 internal=0x0 high=1048576
+m9 pipe quota probe: order
+observe two-first-start pending
+observe two-second-start pending
+observe two-second-pending-at-200 1
+observe two-peek-available 10100
+observe two-read-1 10000
+observe two-first-done-after-read-1 1
+observe two-second-done-after-read-1 1
+observe two-read-2 100
+observe two-second-done-after-read-2 1
+observe two-first-result ok err=0 n=10000 internal=0x0 high=10000
+observe two-second-result ok err=0 n=100 internal=0x0 high=100
+observe interleave-messages 100
+observe interleave-mixed 0
+observe interleave-not-3000 0
+observe interleave-writers-done 2
+m9 pipe quota probe: done

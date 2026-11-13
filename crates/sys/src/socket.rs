@@ -52,17 +52,18 @@ pub fn new_socket(kind: Kind, nonblocking: bool) -> io::Result<OwnedFd> {
 }
 
 /// Settings every socket of a pipe of `kind` gets: a message socket passes
-/// credentials and takes the largest send buffer the host allows (the
-/// largest message, D284).
+/// credentials (D284); every socket takes the largest send buffer the host
+/// allows, so a write that fits a pipe's quota rarely waits for the
+/// socket's room (D284, D287).
 pub fn prepare(fd: impl AsFd, kind: Kind) -> io::Result<()> {
     if kind == Kind::SeqPacket {
         rustix::net::sockopt::set_socket_passcred(&fd, true)?;
-        let max = std::fs::read_to_string("/proc/sys/net/core/wmem_max")
-            .ok()
-            .and_then(|s| s.trim().parse::<usize>().ok())
-            .unwrap_or(212_992);
-        let _ = rustix::net::sockopt::set_socket_send_buffer_size(&fd, max);
     }
+    let max = std::fs::read_to_string("/proc/sys/net/core/wmem_max")
+        .ok()
+        .and_then(|s| s.trim().parse::<usize>().ok())
+        .unwrap_or(212_992);
+    let _ = rustix::net::sockopt::set_socket_send_buffer_size(&fd, max);
     Ok(())
 }
 

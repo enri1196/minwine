@@ -1,0 +1,16 @@
+zero: ok
+names: ok
+connect: ok
+observe server-close-data 3
+observe server-close-end -109
+disconnect: ok
+message: ok
+observe quota-byte-done-after 6144
+observe quota-byte-reader-close 109 n=0
+observe quota-msg-done-after 6144
+observe quota-msg-reader-close 109 n=0
+quota: ok
+call: ok
+race: ok
+stress: ok
+m9 pipes: pass
