@@ -1,0 +1,16 @@
+quoting: ok
+environment: ok
+directory: ok
+suspended: ok
+status: ok
+observe terminate-ended-process 5
+terminate: ok
+stdhandles: ok
+observe handlelist-size-one 48
+handlelist: ok
+appname: ok
+identity: ok
+errors: ok
+tree: ok
+loop: ok
+m9 createprocess: pass

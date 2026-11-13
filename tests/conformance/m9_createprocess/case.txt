@@ -10,10 +10,15 @@
 # Self-checking against Microsoft's documentation and D278's choices; what
 # the documentation leaves open is printed as "observe" lines: no goldens.
 # Run explicitly while M9 is in progress. The native-windows profile is
-# listed but not claimed: no native run exists yet (Task 14's blocker).
+# claimed by run 43393652866 (windows-2025, Windows Server 2025 build
+# 10.0.26100.33674, built from 86a465f): "m9 createprocess: pass", exit 0.
+# Evidence: docs/m9-evidence/task14-r2-windows. The earlier run r1 (965797e)
+# failed one check, errors-not-an-image, and its evidence is kept as
+# docs/m9-evidence/task14-r1-windows; the rule it exposed is D281.
 exe = m9_createprocess.exe
 since = M9
 oracle = no
 timeout-seconds = 600
 profiles = no-display native-windows
 release-profiles = no-display native-windows
+windows-evidence = docs/m9-evidence/task14-r2-windows
