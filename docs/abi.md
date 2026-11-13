@@ -1302,7 +1302,7 @@ guests.
   as record kind 12 (D282): descriptor index `u32`; opened access, share
   access, mode `u32`; flags `u32` (bit 1 asynchronous); end `u32` (1 server,
   0 client); direction `u32` (0 the server reads); inbound quota, outbound
-  quota, maximum instances `u32` (each nonzero); the asynchronous end's
+  quota, maximum instances `u32` (instances nonzero, D283); the asynchronous end's
   event (slot, generation, present flag) as for kind 1. A `\Device\NamedPipe\`
   handle does not transfer.
 - **The family arena (D272, D276, D277; `crates/nt-layer/src/family.rs`).** A

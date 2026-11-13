@@ -90,6 +90,15 @@ pub struct PipeState {
     /// Server end only: the client's descriptor until the client end is
     /// opened (taken once).
     pub client: Mutex<Option<std::os::fd::OwnedFd>>,
+    /// `FileInternalInformation`: one id for both ends of an instance
+    /// (D283), from [`next_pipe_instance`].
+    pub instance: u64,
+}
+
+/// A new pipe instance id: a process-wide counter (D283).
+pub fn next_pipe_instance() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
 impl PipeState {

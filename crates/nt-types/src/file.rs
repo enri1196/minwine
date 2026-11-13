@@ -286,6 +286,7 @@ pub mod pipe {
     /// `FILE_PIPE_FULL_DUPLEX` (`NamedPipeConfiguration`, observed).
     pub const FULL_DUPLEX: u32 = 2;
     /// `NamedPipeState`.
+    pub const LISTENING_STATE: u32 = 2;
     pub const CONNECTED_STATE: u32 = 3;
     pub const CLOSING_STATE: u32 = 4;
     /// `NamedPipeEnd`.

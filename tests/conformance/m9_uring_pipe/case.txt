@@ -7,7 +7,10 @@
 # larger than the quota pending until drained, ReadFileEx's routine, a
 # completion-port packet, and 10,000 write/read pairs. A new case rather than
 # more of m9_uring.c, whose native evidence covers its regular-file cases
-# (D282). Self-checking: no goldens.
+# (D282). Self-checking: no goldens. Native run 43420856967 (892419c) timed
+# out with no output: that build's pipes had zero quotas, which buffer nothing
+# on Windows (D283); the fixture now uses 4,096-byte quotas and has no passing
+# native run yet, so no windows-evidence is named.
 exe = m9_uring_pipe.exe
 since = M9
 oracle = no

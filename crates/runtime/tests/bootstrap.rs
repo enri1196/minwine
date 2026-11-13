@@ -581,7 +581,8 @@ fn make_pipe(nt: &mut Nt) {
     nt.m.write_u64(OA + oa::ROOT_DIRECTORY as u64, root.0).unwrap();
     let read_access = acc::GENERIC_READ | acc::FILE_WRITE_ATTRIBUTES | acc::SYNCHRONIZE;
     let sync = opt::FILE_SYNCHRONOUS_IO_NONALERT as u64;
-    let args = [OUT, read_access as u64, oa, IOSB, 3, disp::FILE_CREATE as u64, sync, 0, 0, 0, 1, 0, 0, 0];
+    nt.m.write_u64(TIME, (-1_200_000_000i64) as u64).unwrap();
+    let args = [OUT, read_access as u64, oa, IOSB, 3, disp::FILE_CREATE as u64, sync, 0, 0, 0, 1, 4096, 4096, TIME];
     assert_eq!(nt.handle_out(Sysno::NtCreateNamedPipeFile, &args), PIPE_READ);
     nt.m.write_u64(OA + oa::ROOT_DIRECTORY as u64, PIPE_READ.0).unwrap();
     let write_access = acc::GENERIC_WRITE | acc::FILE_READ_ATTRIBUTES | acc::SYNCHRONIZE;

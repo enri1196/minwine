@@ -40,7 +40,8 @@ impl Default for Create {
             read_mode: 0,
             completion: 0,
             max_instances: 1,
-            quota: 0,
+            // CreatePipe's nSize 0 (D283: kernelbase makes it 4096).
+            quota: 4096,
         }
     }
 }
@@ -228,8 +229,12 @@ fn create_arguments_are_checked_and_named_pipes_are_not_yet() {
     let root = t.pipe_root();
     let bad = |t: &mut T, c: Create| t.create_pipe(root.0, "", c).0;
     let d = Create::default();
-    assert_eq!(bad(&mut t, Create { disposition: disp::FILE_OPEN, ..d }), NtStatus::INVALID_PARAMETER);
-    assert_eq!(bad(&mut t, Create { disposition: disp::FILE_OPEN_IF, ..d }), NtStatus::INVALID_PARAMETER);
+    // Observed (D283): FILE_OPEN finds no anonymous instance, FILE_OPEN_IF
+    // creates one, other dispositions are invalid.
+    assert_eq!(bad(&mut t, Create { disposition: disp::FILE_OPEN, ..d }), NtStatus::OBJECT_NAME_NOT_FOUND);
+    assert_eq!(bad(&mut t, Create { disposition: disp::FILE_OPEN_IF, ..d }), NtStatus::SUCCESS);
+    assert_eq!(t.info(), created::FILE_CREATED);
+    assert_eq!(bad(&mut t, Create { disposition: disp::FILE_OVERWRITE_IF, ..d }), NtStatus::INVALID_PARAMETER);
     assert_eq!(bad(&mut t, Create { max_instances: 0, ..d }), NtStatus::INVALID_PARAMETER);
     assert_eq!(bad(&mut t, Create { max_instances: 255, ..d }), NtStatus::INVALID_PARAMETER);
     assert_eq!(bad(&mut t, Create { pipe_type: 2, ..d }), NtStatus::INVALID_PARAMETER);
@@ -247,7 +252,7 @@ fn create_arguments_are_checked_and_named_pipes_are_not_yet() {
     // file system's.
     assert_eq!(t.create_pipe(root.0, "foo", d).0, NtStatus::NOT_IMPLEMENTED);
     assert_eq!(t.create_pipe(0, r"\Device\NamedPipe\foo", d).0, NtStatus::NOT_IMPLEMENTED);
-    assert_eq!(t.create_pipe(0, r"\Device\NamedPipe\", d).0, NtStatus::NOT_IMPLEMENTED);
+    assert_eq!(t.create_pipe(0, r"\Device\NamedPipe\", d).0, NtStatus::OBJECT_NAME_INVALID, "observed");
     let dir = t.open(r"\??\C:\work", acc::GENERIC_READ);
     assert_eq!(t.create_pipe(dir.0, "", d).0, NtStatus::NOT_IMPLEMENTED);
     // Bad, stale and pseudo roots.
@@ -265,18 +270,25 @@ fn create_arguments_are_checked_and_named_pipes_are_not_yet() {
     assert_eq!(t.call(args(OUT, 0, IOSB, 0)), NtStatus::INVALID_PARAMETER);
     assert_eq!(t.call(args(OUT, OA, 0, 0)), NtStatus::ACCESS_VIOLATION);
     assert_eq!(t.call(args(OUT, OA, IOSB, RO)), NtStatus::ACCESS_VIOLATION);
+    // A NULL default timeout is invalid (observed, D283).
+    assert_eq!(t.call(args(OUT, OA, IOSB, 0)), NtStatus::INVALID_PARAMETER);
     assert_eq!(t.call(args(OUT, RO, IOSB, 0)), NtStatus::ACCESS_VIOLATION);
-    assert_eq!(t.call(args(OUT + 1, OA, IOSB, 0)), NtStatus::DATATYPE_MISALIGNMENT);
+    assert_eq!(t.call(args(OUT + 1, OA, IOSB, TIMEOUT)), NtStatus::DATATYPE_MISALIGNMENT);
     // An unwritable handle output: the end is made and closed again.
     let before = t.b.handles().len();
-    assert_eq!(t.call(args(RO, OA, IOSB, 0)), NtStatus::ACCESS_VIOLATION);
+    assert_eq!(t.call(args(RO, OA, IOSB, TIMEOUT)), NtStatus::ACCESS_VIOLATION);
     assert_eq!(t.b.handles().len(), before, "no handle leaked");
-    // A NULL timeout is fine; nothing leaked by the refusals.
     let before = t.b.handles().len();
-    assert_eq!(t.call(args(OUT, OA, IOSB, 0)), NtStatus::SUCCESS);
+    assert_eq!(t.call(args(OUT, OA, IOSB, TIMEOUT)), NtStatus::SUCCESS);
     assert_eq!(t.b.handles().len(), before + 1);
+    // Share access 0 is invalid (observed, D283).
+    let c = RawCall::new(
+        Sysno::NtCreateNamedPipeFile,
+        &[OUT, READ_END as u64, OA, IOSB, 0, 2, SYNC as u64, 0, 0, 0, 1, 0, 0, TIMEOUT],
+    );
+    assert_eq!(t.call(c), NtStatus::INVALID_PARAMETER);
     // A huge argc is refused by the decoder.
-    let mut c = args(OUT, OA, IOSB, 0);
+    let mut c = args(OUT, OA, IOSB, TIMEOUT);
     c.argc = 13;
     assert_eq!(t.call(c), NtStatus::INVALID_PARAMETER);
 }
@@ -287,6 +299,9 @@ fn the_client_open_takes_the_other_end_once() {
     let root = t.pipe_root();
     let (s, r) = t.create_pipe(root.0, "", Create::default());
     assert_eq!(s, NtStatus::SUCCESS);
+    // Listening until the client opens (observed, D283).
+    assert_eq!(t.query_file(r, ic::FILE_PIPE_LOCAL_INFORMATION, 40), NtStatus::SUCCESS);
+    assert_eq!(t.words(10)[8], pipe::LISTENING_STATE);
     // Asking the client for the server's direction needs a duplex instance;
     // the refusal leaves the client end for a later open.
     assert_eq!(t.open_client(r, READ_END, SYNC).0, NtStatus::NOT_SUPPORTED);
@@ -371,7 +386,12 @@ fn the_information_classes_answer_as_observed() {
     assert_eq!(t.words(10), [0, 0, 0, 0, 0, 0, 0, 0, 0x80, 0]);
     assert_eq!(t.query_file(r, ic::FILE_POSITION_INFORMATION, 8), NtStatus::SUCCESS);
     assert_eq!(t.query_file(r, ic::FILE_LINK_INFORMATION, 8), NtStatus::INVALID_INFO_CLASS, "observed: class 11");
-    assert_eq!(t.query_file(r, ic::FILE_INTERNAL_INFORMATION, 8), NtStatus::NOT_IMPLEMENTED, "not observed");
+    // One id for both ends of an instance (observed, D283), another for
+    // another instance.
+    assert_eq!(t.query_file(r, ic::FILE_INTERNAL_INFORMATION, 8), NtStatus::SUCCESS);
+    let id = t.m.read_u64(BUF).unwrap();
+    assert_eq!(t.query_file(w, ic::FILE_INTERNAL_INFORMATION, 8), NtStatus::SUCCESS);
+    assert_eq!(t.m.read_u64(BUF).unwrap(), id);
     assert_eq!(t.query_file(r, ic::FILE_ALL_INFORMATION, 120), NtStatus::NOT_IMPLEMENTED);
     let c = RawCall::new(Sysno::NtQueryVolumeInformationFile, &[w.0, IOSB, BUF, 8, 4]);
     assert_eq!(t.call(c), NtStatus::SUCCESS);
@@ -387,10 +407,21 @@ fn the_information_classes_answer_as_observed() {
     assert_eq!(t.close(w), NtStatus::SUCCESS);
     assert_eq!(t.query_file(r, ic::FILE_PIPE_LOCAL_INFORMATION, 40), NtStatus::SUCCESS);
     assert_eq!(t.words(10)[8], pipe::CLOSING_STATE);
-    // Quotas are reported as asked.
+    // Quotas are reported as asked, 0 included (observed, D283).
     let (r2, _w2) = t.anon(Create { quota: 10000, ..Create::default() });
     assert_eq!(t.query_file(r2, ic::FILE_PIPE_LOCAL_INFORMATION, 40), NtStatus::SUCCESS);
     assert_eq!((t.words(10)[4], t.words(10)[6]), (10000, 10000));
+    assert_eq!(t.query_file(r2, ic::FILE_INTERNAL_INFORMATION, 8), NtStatus::SUCCESS);
+    assert_ne!(t.m.read_u64(BUF).unwrap(), id, "another instance");
+    let (r0, w0) = t.anon(Create { quota: 0, ..Create::default() });
+    assert_eq!(t.query_file(r0, ic::FILE_PIPE_LOCAL_INFORMATION, 40), NtStatus::SUCCESS);
+    assert_eq!((t.words(10)[4], t.words(10)[6], t.words(10)[7]), (0, 0, 0));
+    assert_eq!(t.query_file(r0, ic::FILE_STANDARD_INFORMATION, 24), NtStatus::SUCCESS);
+    assert_eq!(t.words(2), [0, 0], "no allocation");
+    // A nonblocking write into a zero quota writes nothing.
+    assert_eq!(t.set_pipe(w0, 0, 1, 8), NtStatus::SUCCESS);
+    assert_eq!(t.write(w0, b"x", None), NtStatus::SUCCESS);
+    assert_eq!(t.info(), 0);
 }
 
 #[test]
@@ -439,7 +470,7 @@ fn nonblocking_mode_completes_at_once_as_observed() {
 fn peek_copies_without_consuming() {
     let mut t = T::new("pipe-peek");
     let (r, w) = t.anon(Create::default());
-    assert_eq!(t.peek(r, 15), NtStatus::BUFFER_TOO_SMALL);
+    assert_eq!(t.peek(r, 15), NtStatus::INVALID_PARAMETER, "observed, D283");
     assert_eq!(t.peek(r, 32), NtStatus::SUCCESS);
     assert_eq!((t.info(), t.m.read_u32(PEEK + 4).unwrap()), (16, 0), "empty");
     assert_eq!(t.write(w, b"hello", None), NtStatus::SUCCESS);
@@ -448,6 +479,9 @@ fn peek_copies_without_consuming() {
     let header: Vec<u32> = (0..4).map(|i| t.m.read_u32(PEEK + 4 * i).unwrap()).collect();
     assert_eq!(header, [pipe::CONNECTED_STATE, 5, 0, 0]);
     assert_eq!(t.m.read_vec(PEEK + 16, 5).unwrap(), b"hello");
+    // The header alone with data queued (observed): overflow, 16 bytes.
+    assert_eq!(t.peek(r, 16), NtStatus::BUFFER_OVERFLOW);
+    assert_eq!(t.info(), 16);
     // Less room than data: the room filled, STATUS_BUFFER_OVERFLOW.
     assert_eq!(t.peek(r, 19), NtStatus::BUFFER_OVERFLOW);
     assert_eq!(t.info(), 19);
@@ -557,13 +591,14 @@ fn an_asynchronous_pipe_end_pends_without_an_offset_and_completes_in_pipe_terms(
     let report = t.b.complete_request(c, &mut Mem(&t.m)).unwrap();
     assert_eq!(report.status, NtStatus::PIPE_BROKEN);
     assert_eq!(t.m.read_u32(IOSB).unwrap(), NtStatus::PIPE_BROKEN.to_raw(), "a pended request's IOSB is written");
-    // A write's broken pipe is STATUS_PIPE_CLOSING.
+    // A begun write's broken pipe stays STATUS_PIPE_BROKEN (observed for a
+    // pending write whose reader closed, D283).
     t.m.write(BUF, b"x").unwrap();
     let write = RawCall::new(Sysno::NtWriteFile, &[w.0, 0, 0, 0, IOSB, BUF, 1, 0, 0]);
     assert_eq!(t.call(write), NtStatus::PENDING);
     let job = fake.jobs.lock().unwrap().remove(0);
     let c = pending::Completion { id: job.job.id, result: Err(NtStatus::PIPE_BROKEN), staging: b"x".to_vec() };
-    assert_eq!(t.b.complete_request(c, &mut Mem(&t.m)).unwrap().status, NtStatus::PIPE_CLOSING);
+    assert_eq!(t.b.complete_request(c, &mut Mem(&t.m)).unwrap().status, NtStatus::PIPE_BROKEN);
     // Data completes as data; a cancel reaches a pending pipe read.
     assert_eq!(t.call(read), NtStatus::PENDING);
     assert_eq!(t.call(RawCall::new(Sysno::NtCancelIoFileEx, &[r.0, IOSB, OUT])), NtStatus::SUCCESS);
@@ -594,4 +629,36 @@ fn a_client_open_refused_by_a_full_table_leaves_the_client_end() {
     assert_eq!(s, NtStatus::SUCCESS, "the client end survived the refusal");
     assert_eq!(t.write(w, b"ok", None), NtStatus::SUCCESS);
     assert_eq!(t.read(r, 8, None), (NtStatus::SUCCESS, b"ok".to_vec()));
+}
+
+#[test]
+fn an_asynchronous_request_that_cannot_begin_fails_at_once() {
+    // Observed (D283): no pending, no IOSB, no executor job.
+    let mut t = T::new("pipe-async-at-once");
+    let fake = Arc::new(Fake::default());
+    t.b.set_executor(fake.clone());
+    let read = |h: Handle| RawCall::new(Sysno::NtReadFile, &[h.0, 0, 0, 0, IOSB, BUF, 16, 0, 0]);
+    // No writer and nothing queued: STATUS_PIPE_BROKEN at once.
+    let (r, w) = t.anon(Create { options: 0, ..Create::default() });
+    assert_eq!(t.close(w), NtStatus::SUCCESS);
+    t.mark_iosb();
+    assert_eq!(t.call(read(r)), NtStatus::PIPE_BROKEN);
+    assert!(t.iosb_untouched());
+    assert!(fake.jobs.lock().unwrap().is_empty());
+    // No writer but bytes queued: the read begins (and gets them).
+    let (r3, w3) = t.anon(Create { options: 0, ..Create::default() });
+    {
+        let Object::File(f) = &t.b.handles().get(w3).unwrap().object else { panic!("a pipe end") };
+        std::io::Write::write_all(&mut &f.file, b"ab").unwrap();
+    }
+    assert_eq!(t.close(w3), NtStatus::SUCCESS);
+    assert_eq!(t.call(read(r3)), NtStatus::PENDING);
+    assert_eq!(fake.jobs.lock().unwrap().len(), 1);
+    // No reader: STATUS_PIPE_CLOSING at once.
+    let (r2, w2) = t.anon(Create { options: 0, ..Create::default() });
+    assert_eq!(t.close(r2), NtStatus::SUCCESS);
+    t.mark_iosb();
+    assert_eq!(t.call(RawCall::new(Sysno::NtWriteFile, &[w2.0, 0, 0, 0, IOSB, BUF, 2, 0, 0])), NtStatus::PIPE_CLOSING);
+    assert!(t.iosb_untouched());
+    assert_eq!(fake.jobs.lock().unwrap().len(), 1, "no new job");
 }

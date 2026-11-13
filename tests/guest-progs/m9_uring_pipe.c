@@ -20,8 +20,11 @@
 //   handle, and NtCancelIoFileEx: ERROR_OPERATION_ABORTED, STATUS_CANCELLED,
 //   the buffer untouched;
 // - eof: a pending read when the write end closes completes with
-//   ERROR_BROKEN_PIPE; a read at the end of file fails the same way;
-// - broken: a write whose reader has closed fails ERROR_NO_DATA (232);
+//   ERROR_BROKEN_PIPE; a read at the end of file fails the same way at once;
+// The pipes have 4,096-byte quotas, as CreatePipe's: a zero quota buffers
+// nothing on Windows (D283), which a Linux pipe cannot do.
+// - broken: a write whose reader has closed fails ERROR_NO_DATA (232) at
+//   once; a write pending when the reader closes ends ERROR_BROKEN_PIPE;
 // - large: an overlapped write larger than the pipe's quota pends until the
 //   reader drains it; every byte arrives in order;
 // - apc: ReadFileEx's routine runs at an alertable wait with the count;
@@ -163,7 +166,7 @@ static BOOL rd(HANDLE h, void *p, DWORD len, DWORD *n, HANDLE ev) {
 static void pending(HANDLE ev) {
     int before = failures;
     HANDLE r, w;
-    if (!async_pipe(&r, &w, 0))
+    if (!async_pipe(&r, &w, 4096))
         return;
     expect("pending-type", GetFileType(r) == FILE_TYPE_PIPE && GetFileType(w) == FILE_TYPE_PIPE, GetFileType(r));
     OVERLAPPED ov, wov;
@@ -212,7 +215,7 @@ static void pending(HANDLE ev) {
 static void cancel(HANDLE ev) {
     int before = failures;
     HANDLE r, w;
-    if (!async_pipe(&r, &w, 0))
+    if (!async_pipe(&r, &w, 4096))
         return;
     for (int round = 0; round < 3; round++) {
         OVERLAPPED ov;
@@ -263,7 +266,7 @@ static void cancel(HANDLE ev) {
 static void eof(HANDLE ev) {
     int before = failures;
     HANDLE r, w;
-    if (!async_pipe(&r, &w, 0))
+    if (!async_pipe(&r, &w, 4096))
         return;
     OVERLAPPED ov;
     ov_init(&ov, ev);
@@ -274,17 +277,15 @@ static void eof(HANDLE ev) {
     ok = GetOverlappedResult(r, &ov, &n, TRUE);
     expect("eof-pending-read", !ok && GetLastError() == ERROR_BROKEN_PIPE, GetLastError());
     expect("eof-internal", ov.Internal == (ULONG_PTR)(ULONG)STATUS_PIPE_BROKEN_, (long long)ov.Internal);
-    // At the end of file: the same error, at once or through the result.
+    // At the end of file: the same error at once, not pending (observed,
+    // D283).
     ov_init(&ov, ev);
     SetLastError(0);
     ok = ReadFile(r, buf, 16, &n, &ov);
     DWORD e = GetLastError();
-    if (!ok && e == ERROR_IO_PENDING) {
-        observe("eof-read-at-end-pended", 1);
-        ok = GetOverlappedResult(r, &ov, &n, TRUE);
-        e = GetLastError();
-    }
     expect("eof-read-at-end", !ok && e == ERROR_BROKEN_PIPE, e);
+    if (!ok && e == ERROR_IO_PENDING)
+        GetOverlappedResult(r, &ov, &n, TRUE);
     CloseHandle(r);
     family("eof", before);
 }
@@ -292,7 +293,7 @@ static void eof(HANDLE ev) {
 static void broken(HANDLE ev) {
     int before = failures;
     HANDLE r, w;
-    if (!async_pipe(&r, &w, 0))
+    if (!async_pipe(&r, &w, 4096))
         return;
     CloseHandle(r);
     OVERLAPPED ov;
@@ -301,13 +302,22 @@ static void broken(HANDLE ev) {
     SetLastError(0);
     BOOL ok = WriteFile(w, "x", 1, &n, &ov);
     DWORD e = GetLastError();
-    if (!ok && e == ERROR_IO_PENDING) {
-        observe("broken-write-pended", 1);
-        ok = GetOverlappedResult(w, &ov, &n, TRUE);
-        e = GetLastError();
-    }
+    // At once, not pending (observed, D283).
     expect("broken-write", !ok && e == ERROR_NO_DATA, e);
+    if (!ok && e == ERROR_IO_PENDING)
+        GetOverlappedResult(w, &ov, &n, TRUE);
     CloseHandle(w);
+    // A write already pending when the reader closes ends with
+    // ERROR_BROKEN_PIPE (observed, D283).
+    if (async_pipe(&r, &w, 4096)) {
+        ov_init(&ov, ev);
+        ok = WriteFile(w, big, 20000, &n, &ov);
+        expect("broken-pending-write-pends", !ok && GetLastError() == ERROR_IO_PENDING, GetLastError());
+        CloseHandle(r);
+        ok = GetOverlappedResult(w, &ov, &n, TRUE);
+        expect("broken-pending-write", !ok && GetLastError() == ERROR_BROKEN_PIPE, GetLastError());
+        CloseHandle(w);
+    }
     family("broken", before);
 }
 
@@ -362,7 +372,7 @@ static void WINAPI routine(DWORD error, DWORD count, OVERLAPPED *ov) {
 static void apc(void) {
     int before = failures;
     HANDLE r, w;
-    if (!async_pipe(&r, &w, 0))
+    if (!async_pipe(&r, &w, 4096))
         return;
     static OVERLAPPED ov;
     zero(&ov, sizeof ov);
@@ -385,7 +395,7 @@ static void apc(void) {
 static void port(HANDLE ev) {
     int before = failures;
     HANDLE r, w;
-    if (!async_pipe(&r, &w, 0))
+    if (!async_pipe(&r, &w, 4096))
         return;
     HANDLE p = CreateIoCompletionPort(r, 0, 0x1234, 1);
     expect("port-create", p != 0, GetLastError());
@@ -413,7 +423,7 @@ static void port(HANDLE ev) {
 static void stress(HANDLE ev) {
     int before = failures;
     HANDLE r, w;
-    if (!async_pipe(&r, &w, 0))
+    if (!async_pipe(&r, &w, 4096))
         return;
     HANDLE wev = CreateEventW(0, TRUE, FALSE, 0);
     int pended = 0;

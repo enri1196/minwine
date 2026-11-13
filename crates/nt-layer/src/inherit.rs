@@ -517,6 +517,7 @@ fn import(
                         outbound_quota: *outbound_quota,
                         max_instances: *max_instances,
                         client: std::sync::Mutex::new(None),
+                        instance: crate::handles::next_pipe_instance(),
                     });
                     let f = Arc::new(f);
                     files.insert(*fd, f.clone());

@@ -7,10 +7,14 @@
 # CreateProcess, D273), a duplicated write end keeps the pipe open until it
 # closes, and 1,000 echo rounds through two pipes with exit codes above 255
 # (tests/guest-progs/m9_childpipe.c). Self-checking against Microsoft's
-# documentation and D282's native observations: no goldens.
+# documentation and D282's native observations: no goldens. The
+# native-windows profile is claimed by run 43420856967 (windows-2025, Windows
+# Server 2025 build 10.0.26100.33674, built from 892419c): "m9 childpipe:
+# pass", exit 0. Evidence: docs/m9-evidence/task15-s1-r2-windows (D283).
 exe = m9_childpipe.exe
 since = M9
 oracle = no
 timeout-seconds = 900
 profiles = no-display native-windows
 release-profiles = no-display native-windows
+windows-evidence = docs/m9-evidence/task15-s1-r2-windows

@@ -496,8 +496,9 @@ fn decode_record(r: &mut Reader<'_>) -> R<HandleRecord> {
             let server = flag(p.u32()?, "bad pipe end")?;
             let server_reads = !flag(p.u32()?, "bad pipe direction")?;
             let (inbound_quota, outbound_quota, max_instances) = (p.u32()?, p.u32()?, p.u32()?);
-            if inbound_quota == 0 || outbound_quota == 0 || max_instances == 0 {
-                return Err(bad("bad pipe quotas"));
+            // A quota may be 0 (D283); an instance has at least one.
+            if max_instances == 0 {
+                return Err(bad("bad pipe instances"));
             }
             let id = ObjId { slot: p.u32()?, generation: p.u32()? };
             let event = match p.u32()? {

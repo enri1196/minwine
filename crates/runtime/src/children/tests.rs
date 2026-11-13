@@ -487,10 +487,16 @@ fn a_pipe_end_record_survives_a_round_trip_and_is_checked() {
         "an asynchronous pipe end carries exactly one event"
     );
     assert_eq!(
-        bad(|o| if let Inherited::Pipe { inbound_quota, .. } = o {
-            *inbound_quota = 0;
+        bad(|o| if let Inherited::Pipe { max_instances, .. } = o {
+            *max_instances = 0;
         }),
-        "bad pipe quotas"
+        "bad pipe instances"
+    );
+    assert!(
+        with_pipe(|o| if let Inherited::Pipe { inbound_quota, .. } = o {
+            *inbound_quota = 0;
+        })
+        .is_ok()
     );
     assert_eq!(
         bad(|o| if let Inherited::Pipe { fd, .. } = o {

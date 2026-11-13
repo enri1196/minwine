@@ -310,6 +310,13 @@ pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -
             return Err(NtStatus::INVALID_PARAMETER);
         }
     }
+    // A pipe request that cannot begin fails at once, with no IOSB, not
+    // pending (observed, D283).
+    if let Object::File(f) = &object
+        && let Some(s) = crate::pipes::fails_at_once(f, matches!(operation, pending::Operation::Write { .. }))
+    {
+        return Err(s);
+    }
     let apc = (notify.apc_routine != 0)
         .then_some(pending::ApcDescriptor { routine: notify.apc_routine, context: notify.apc_context });
     // A file object with a completion port refuses an APC routine
