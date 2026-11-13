@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-13
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D284
 - **Superseded by:** —
 
 **Decision.** The native run r2 (`43420856967`, windows-2025, Windows Server

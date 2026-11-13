@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-11
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D284
 - **Superseded by:** —
 
 **The reason: a native Windows run.** The Task 11 fixtures `m9_uring` and
