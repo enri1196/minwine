@@ -129,7 +129,7 @@ static void info_classes(const char *end, HANDLE h) {
     } classes[] = {
         {23, 8, "-class23-pipe"},       {24, 40, "-class24-pipe-local"}, {25, 16, "-class25-pipe-remote"},
         {5, 24, "-class5-standard"},    {9, 256, "-class9-name"},        {14, 8, "-class14-position"},
-        {16, 4, "-class16-mode"},       {11, 8, "-class11-internal"},    {8, 4, "-class8-access"},
+        {16, 4, "-class16-mode"},       {11, 8, "-class11-link"},       {6, 8, "-class6-internal"},    {8, 4, "-class8-access"},
         {4, 40, "-class4-basic"},
     };
     for (unsigned c = 0; c < sizeof classes / sizeof classes[0]; c++) {
@@ -276,6 +276,27 @@ static void basics(void) {
     ok = WriteFile(w, "hello", 5, &n, 0);
     observe_call("write-five", ok);
     observe("write-five-n", n);
+    {
+        IOSB_ sio;
+        zero(info, sizeof info);
+        NtQueryInformationFile_(r, &sio, info, 24, 5);
+        out("observe standard-read-after-five words=");
+        for (int i = 0; i < 24; i += 4) {
+            if (i)
+                out(",");
+            dec(u32_at(info, i));
+        }
+        out("\n");
+        zero(info, sizeof info);
+        NtQueryInformationFile_(w, &sio, info, 24, 5);
+        out("observe standard-write-after-five words=");
+        for (int i = 0; i < 24; i += 4) {
+            if (i)
+                out(",");
+            dec(u32_at(info, i));
+        }
+        out("\n");
+    }
 
     n = 0xAAAA, avail = 0xAAAA, left = 0xAAAA;
     SetLastError(0);
@@ -489,6 +510,17 @@ static void nowait(void) {
     ok = WriteFile(w, buf, 16, &n, 0);
     observe_call("nowait-write-full", ok);
     observe("nowait-write-full-n", n);
+    // 16 queued of 4,096: a write larger than the free quota, then one that fits.
+    n = 0xAAAA;
+    SetLastError(0);
+    ok = WriteFile(w, buf, 4090, &n, 0);
+    observe_call("nowait-write-partly-free", ok);
+    observe("nowait-write-partly-free-n", n);
+    n = 0xAAAA;
+    SetLastError(0);
+    ok = WriteFile(w, buf, 4080, &n, 0);
+    observe_call("nowait-write-rest", ok);
+    observe("nowait-write-rest-n", n);
     CloseHandle(r);
     CloseHandle(w);
 
@@ -635,8 +667,19 @@ static void ntpath(void) {
     if (s >= 0)
         CloseHandle(w2);
 
-    // A read with no offset pends until data comes.
+    // A zero-length read of an empty asynchronous pipe.
     HANDLE ev = CreateEventW(0, TRUE, FALSE, 0);
+    zero(&io, sizeof io);
+    s = NtReadFile_(r, ev, 0, 0, &io, buf, 0, 0, 0);
+    observe_hex("async-read-zero-empty", (ULONG)s);
+    if (s == 0x103) {
+        observe("async-read-zero-empty-wait", WaitForSingleObject(ev, 200));
+        CancelIoEx(r, 0);
+        WaitForSingleObject(ev, 5000);
+        observe_hex("async-read-zero-empty-iosb", (ULONG)io.Status);
+    }
+    ResetEvent(ev);
+    // A read with no offset pends until data comes.
     zero(&io, sizeof io);
     io.Status = 0x1234;
     s = NtReadFile_(r, ev, 0, 0, &io, buf, 16, 0, 0);
@@ -709,6 +752,25 @@ static void ntpath(void) {
     ok = GetOverlappedResult(w, &ov, &n, FALSE);
     observe_call("overlapped-write-large-result", ok);
     observe("overlapped-write-large-n", n);
+
+    // PIPE_NOWAIT on an asynchronous end: an overlapped read of nothing.
+    {
+        DWORD mode = PIPE_NOWAIT;
+        SetLastError(0);
+        ok = SetNamedPipeHandleState(r, &mode, 0, 0);
+        observe_call("async-set-nowait", ok);
+        zero(&ov, sizeof ov);
+        ov.hEvent = ev;
+        SetLastError(0);
+        ok = ReadFile(r, buf, 16, &n, &ov);
+        observe_call("async-nowait-read-empty", ok);
+        if (!ok && GetLastError() == ERROR_IO_PENDING) {
+            CancelIoEx(r, &ov);
+            WaitForSingleObject(ev, 5000);
+        }
+        mode = PIPE_WAIT;
+        SetNamedPipeHandleState(r, &mode, 0, 0);
+    }
 
     // A pending read when the writer closes; then a read at end of file.
     ResetEvent(ev);

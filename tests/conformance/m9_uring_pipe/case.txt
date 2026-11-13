@@ -1,0 +1,16 @@
+# M9 Task 15 step 1 (D266, D282): the pipe traffic of the m9_uring family,
+# through asynchronous anonymous pipe ends made with NtCreateNamedPipeFile
+# (tests/guest-progs/m9_uring_pipe.c): a read pending until a write, NtReadFile
+# with no ByteOffset, CancelIoEx/CancelIo/NtCancelIoFileEx of a pending read
+# (ERROR_OPERATION_ABORTED, the buffer untouched), end of file
+# (ERROR_BROKEN_PIPE) and a write with no reader (ERROR_NO_DATA), a write
+# larger than the quota pending until drained, ReadFileEx's routine, a
+# completion-port packet, and 10,000 write/read pairs. A new case rather than
+# more of m9_uring.c, whose native evidence covers its regular-file cases
+# (D282). Self-checking: no goldens.
+exe = m9_uring_pipe.exe
+since = M9
+oracle = no
+timeout-seconds = 300
+profiles = no-display native-windows
+release-profiles = no-display native-windows

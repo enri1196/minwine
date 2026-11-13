@@ -1,0 +1,16 @@
+# M9 Tasks 14 and 15 (Appendix E; D278, D282): the m9_childpipe row. A child
+# gets its exact command line, an explicit Unicode environment and three
+# inherited pipe ends (STARTF_USESTDHANDLES and PROC_THREAD_ATTRIBUTE_HANDLE_LIST);
+# parent and child exchange 10,000 bytes and end of file through the pipes;
+# the child exits with 0x12345678 and is reaped. Also: a child that inherits
+# a write end and exits leaves no other holder (no runtime copy survives
+# CreateProcess, D273), a duplicated write end keeps the pipe open until it
+# closes, and 1,000 echo rounds through two pipes with exit codes above 255
+# (tests/guest-progs/m9_childpipe.c). Self-checking against Microsoft's
+# documentation and D282's native observations: no goldens.
+exe = m9_childpipe.exe
+since = M9
+oracle = no
+timeout-seconds = 900
+profiles = no-display native-windows
+release-profiles = no-display native-windows
