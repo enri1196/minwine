@@ -48,6 +48,7 @@ NtFlushInstructionCache
 NtFlushVirtualMemory
 NtFreeVirtualMemory
 NtGetContextThread
+NtGetNextProcess
 NtGetTickCount
 NtLockFile
 NtMapViewOfSection
@@ -57,6 +58,7 @@ NtOpenIoCompletion
 NtOpenMutant
 NtOpenSection
 NtOpenSemaphore
+NtOpenProcess
 NtOpenThread
 NtOpenTimer
 NtProtectVirtualMemory
@@ -431,6 +433,7 @@ ZwFlushInstructionCache = NtFlushInstructionCache
 ZwFlushVirtualMemory = NtFlushVirtualMemory
 ZwFreeVirtualMemory = NtFreeVirtualMemory
 ZwGetContextThread = NtGetContextThread
+ZwGetNextProcess = NtGetNextProcess
 ZwLockFile = NtLockFile
 ZwMapViewOfSection = NtMapViewOfSection
 ZwOpenEvent = NtOpenEvent
@@ -439,6 +442,7 @@ ZwOpenIoCompletion = NtOpenIoCompletion
 ZwOpenMutant = NtOpenMutant
 ZwOpenSection = NtOpenSection
 ZwOpenSemaphore = NtOpenSemaphore
+ZwOpenProcess = NtOpenProcess
 ZwOpenThread = NtOpenThread
 ZwOpenTimer = NtOpenTimer
 ZwProtectVirtualMemory = NtProtectVirtualMemory

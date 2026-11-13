@@ -101,6 +101,8 @@ impl NtStatus {
     pub const INVALID_PARAMETER_5: Self = Self(0xC000_00F3);
     pub const MUTANT_LIMIT_EXCEEDED: Self = Self(0xC000_0191);
     pub const PROCESS_IS_TERMINATING: Self = Self(0xC000_010A);
+    /// M9 Task 14 (D278): the exit code of a child ended by `SIGINT`.
+    pub const CONTROL_C_EXIT: Self = Self(0xC000_013A);
     pub const RESOURCE_NOT_OWNED: Self = Self(0xC000_0264);
     pub const TOO_MANY_THREADS: Self = Self(0xC000_0129);
     pub const NOT_FOUND: Self = Self(0xC000_0225);
@@ -255,6 +257,7 @@ impl NtStatus {
             0xC000_0191 => "STATUS_MUTANT_LIMIT_EXCEEDED",
             0xC000_0120 => "STATUS_CANCELLED",
             0xC000_010A => "STATUS_PROCESS_IS_TERMINATING",
+            0xC000_013A => "STATUS_CONTROL_C_EXIT",
             0xC000_0264 => "STATUS_RESOURCE_NOT_OWNED",
             0xC000_0129 => "STATUS_TOO_MANY_THREADS",
             0xC000_0225 => "STATUS_NOT_FOUND",

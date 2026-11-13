@@ -1,0 +1,19 @@
+# M9 Task 14 (D278): CreateProcessW and the process lifecycle, the validation
+# matrix's m9_createprocess row: quoting (the exact command line), explicit,
+# ANSI and inherited environment blocks, the current directory, suspended
+# start (no child code before ResumeThread, suspend counts, STILL_ACTIVE),
+# 32-bit exit codes above 255, TerminateProcess's code, closing handles that
+# leaves the child running, STARTF_USESTDHANDLES, the handle-list attribute,
+# application-name search, OpenProcess and GetProcessTimes, creation errors,
+# a child that exits before its own child (parent dies first), and 1,000
+# create/fail/wait/close rounds (tests/guest-progs/m9_createprocess.c).
+# Self-checking against Microsoft's documentation and D278's choices; what
+# the documentation leaves open is printed as "observe" lines: no goldens.
+# Run explicitly while M9 is in progress. The native-windows profile is
+# listed but not claimed: no native run exists yet (Task 14's blocker).
+exe = m9_createprocess.exe
+since = M9
+oracle = no
+timeout-seconds = 600
+profiles = no-display native-windows
+release-profiles = no-display native-windows

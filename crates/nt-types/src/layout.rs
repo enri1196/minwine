@@ -487,6 +487,116 @@ pub mod process_basic_information {
     pub const INHERITED_FROM_UNIQUE_PROCESS_ID: usize = 40;
 }
 
+/// `KERNEL_USER_TIMES` (`ProcessTimes`, D278): four `LARGE_INTEGER`s.
+pub mod kernel_user_times {
+    pub const SIZE: usize = 32;
+    pub const CREATE_TIME: usize = 0;
+    pub const EXIT_TIME: usize = 8;
+    pub const KERNEL_TIME: usize = 16;
+    pub const USER_TIME: usize = 24;
+}
+
+/// The request block of the private `MinwineCreateProcess(Request)` (D278,
+/// `docs/abi.md` "M9 CreateProcess"). 8-byte aligned, little-endian; the
+/// strings are counted UTF-16 units (no terminator needed; the environment
+/// block's count includes its double NUL). The outputs are written back into
+/// the block on success.
+pub mod create_process {
+    pub const SIZE: usize = 120;
+    /// The resolved image: a full DOS path.
+    pub const IMAGE: usize = 0;
+    pub const IMAGE_LEN: usize = 8;
+    pub const CREATION_FLAGS: usize = 12;
+    pub const COMMAND_LINE: usize = 16;
+    pub const COMMAND_LINE_LEN: usize = 24;
+    /// `STARTUPINFO.dwFlags`.
+    pub const STARTUP_FLAGS: usize = 28;
+    pub const ENVIRONMENT: usize = 32;
+    pub const ENVIRONMENT_LEN: usize = 40;
+    /// `FLAG_*` below.
+    pub const FLAGS: usize = 44;
+    /// The child's current directory: a full DOS path.
+    pub const CURRENT_DIRECTORY: usize = 48;
+    pub const CURRENT_DIRECTORY_LEN: usize = 56;
+    pub const HANDLE_COUNT: usize = 60;
+    /// `PROC_THREAD_ATTRIBUTE_HANDLE_LIST`'s handles (`HANDLE_COUNT` of them).
+    pub const HANDLE_LIST: usize = 64;
+    /// `STARTUPINFO.hStdInput`, `hStdOutput`, `hStdError`.
+    pub const STD_HANDLES: usize = 72;
+    /// Outputs: the process and thread handles and ids.
+    pub const PROCESS_HANDLE: usize = 96;
+    pub const THREAD_HANDLE: usize = 104;
+    pub const PROCESS_ID: usize = 112;
+    pub const THREAD_ID: usize = 116;
+
+    /// `bInheritHandles`.
+    pub const FLAG_INHERIT_HANDLES: u32 = 1;
+    /// `lpProcessAttributes->bInheritHandle`.
+    pub const FLAG_INHERIT_PROCESS_HANDLE: u32 = 2;
+    /// `lpThreadAttributes->bInheritHandle`.
+    pub const FLAG_INHERIT_THREAD_HANDLE: u32 = 4;
+    /// A handle list attribute is present (it may be empty).
+    pub const FLAG_HANDLE_LIST: u32 = 8;
+    pub const FLAGS_VALID: u32 = 15;
+
+    /// Bounds: a path or the command line (32,767 units, Windows' limit),
+    /// the environment block, the handle list.
+    pub const MAX_STRING: u32 = 32_767;
+    pub const MAX_ENVIRONMENT: u32 = 4 << 20;
+    pub const MAX_HANDLES: u32 = 4096;
+
+    /// `STARTF_USESTDHANDLES`.
+    pub const STARTF_USESTDHANDLES: u32 = 0x100;
+
+    /// `dwCreationFlags` (D278's table).
+    pub const DEBUG_PROCESS: u32 = 0x1;
+    pub const DEBUG_ONLY_THIS_PROCESS: u32 = 0x2;
+    pub const CREATE_SUSPENDED: u32 = 0x4;
+    pub const DETACHED_PROCESS: u32 = 0x8;
+    pub const CREATE_NEW_CONSOLE: u32 = 0x10;
+    pub const CREATE_UNICODE_ENVIRONMENT: u32 = 0x400;
+    pub const CREATE_PROTECTED_PROCESS: u32 = 0x4_0000;
+    pub const EXTENDED_STARTUPINFO_PRESENT: u32 = 0x8_0000;
+    pub const CREATE_SECURE_PROCESS: u32 = 0x40_0000;
+    pub const CREATE_NO_WINDOW: u32 = 0x800_0000;
+    /// Refused with `STATUS_NOT_SUPPORTED`.
+    pub const UNSUPPORTED: u32 =
+        DEBUG_PROCESS | DEBUG_ONLY_THIS_PROCESS | CREATE_PROTECTED_PROCESS | CREATE_SECURE_PROCESS;
+    /// Accepted: the supported flags and those with no effect here
+    /// (`CREATE_NEW_PROCESS_GROUP` 0x200, `CREATE_SEPARATE_WOW_VDM` 0x800,
+    /// `CREATE_SHARED_WOW_VDM` 0x1000, `INHERIT_PARENT_AFFINITY` 0x10000,
+    /// `CREATE_BREAKAWAY_FROM_JOB` 0x100_0000,
+    /// `CREATE_PRESERVE_CODE_AUTHZ_LEVEL` 0x200_0000,
+    /// `CREATE_DEFAULT_ERROR_MODE` 0x400_0000, the priority classes 0x20,
+    /// 0x40, 0x80, 0x100, 0x4000, 0x8000, and `PROFILE_USER`,
+    /// `PROFILE_KERNEL`, `PROFILE_SERVER`, `CREATE_IGNORE_SYSTEM_DEFAULT`
+    /// 0x1000_0000 to 0x8000_0000).
+    pub const ACCEPTED: u32 = CREATE_SUSPENDED
+        | DETACHED_PROCESS
+        | CREATE_NEW_CONSOLE
+        | 0x20
+        | 0x40
+        | 0x80
+        | 0x100
+        | 0x200
+        | CREATE_UNICODE_ENVIRONMENT
+        | 0x800
+        | 0x1000
+        | 0x4000
+        | 0x8000
+        | 0x1_0000
+        | EXTENDED_STARTUPINFO_PRESENT
+        | 0x100_0000
+        | 0x200_0000
+        | 0x400_0000
+        | CREATE_NO_WINDOW
+        | 0xF000_0000;
+
+    /// `PROC_THREAD_ATTRIBUTE_HANDLE_LIST` and `..._PARENT_PROCESS`.
+    pub const ATTRIBUTE_HANDLE_LIST: u64 = 0x2_0002;
+    pub const ATTRIBUTE_PARENT_PROCESS: u64 = 0x2_0000;
+}
+
 /// `SYSTEM_BASIC_INFORMATION`.
 pub mod system_basic_information {
     pub const SIZE: usize = 64;

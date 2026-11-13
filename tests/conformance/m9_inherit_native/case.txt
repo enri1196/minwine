@@ -11,10 +11,13 @@
 # 43306899359 (built from c4acb4c) adds D277's cells (a parent's timer
 # firing in the child; a child's packet and timer after the child exited)
 # and passes; the evidence is docs/m9-evidence/task13-r2-windows.
+# M9 Task 14 (D278): with CreateProcessW, the same program runs under
+# minwine (profile no-display) and its stdout is identical to the r2 native
+# stdout, every observe line included; the native evidence is unchanged.
 exe = m9_inherit_native.exe
 since = M9
 oracle = no
 timeout-seconds = 120
-profiles = native-windows
-release-profiles = native-windows
+profiles = no-display native-windows
+release-profiles = no-display native-windows
 windows-evidence = docs/m9-evidence/task13-r2-windows

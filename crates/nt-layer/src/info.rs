@@ -23,13 +23,13 @@ const MAX_SYSTEM_CLASS: u32 = 0x100;
 /// `KeQueryTimeIncrement`: 15.625 ms in 100 ns units.
 const TIMER_RESOLUTION: u32 = 156_250;
 /// `KPRIORITY` of a normal-priority process.
-const NORMAL_PRIORITY: u32 = 8;
+pub(crate) const NORMAL_PRIORITY: u32 = 8;
 
 fn put(b: &mut [u8], off: usize, v: &[u8]) {
     b[off..off + v.len()].copy_from_slice(v);
 }
 
-fn affinity_mask(processors: u32) -> u64 {
+pub(crate) fn affinity_mask(processors: u32) -> u64 {
     if processors >= 64 { u64::MAX } else { (1u64 << processors.max(1)) - 1 }
 }
 

@@ -26,6 +26,7 @@
 
 mod base;
 pub mod console;
+pub mod create;
 pub mod env;
 pub mod error;
 pub mod except;
@@ -33,8 +34,8 @@ pub mod file;
 pub mod file_version;
 pub mod fileops;
 pub mod find;
-pub mod iocp;
 mod imports;
+pub mod iocp;
 pub mod mapping;
 pub mod memory;
 pub mod module;

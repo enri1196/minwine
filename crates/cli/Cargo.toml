@@ -10,6 +10,12 @@ publish.workspace = true
 name = "minwine"
 path = "src/main.rs"
 
+# The private application-child entry (M9 Task 14, D278): started only by
+# CreateProcess in a minwine process, never by a user.
+[[bin]]
+name = "minwine-child"
+path = "src/child.rs"
+
 [dependencies]
 pe.workspace = true
 runtime.workspace = true

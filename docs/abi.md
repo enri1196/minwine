@@ -145,6 +145,12 @@ D54, D65) is not exported by our ntdll; it may be `Local` or `Broker`.
 | 91 | NtSetTimer | Local | 7 |
 | 92 | NtCancelTimer | Local | 2 |
 | 93 | NtCancelIoFile | Broker | 2 |
+| 101 | MinwineCreateProcess | Local | 1 |
+| 102 | NtOpenProcess | Broker | 4 |
+| 103 | NtGetNextProcess | Broker | 5 |
+
+Numbers 94 to 100 are the completion-port calls ("M9 completion ports and
+thread-pool I/O" below).
 
 `MinwineFailClosedThunk(id)` is what a fail-closed thunk calls: the runtime
 logs the function's name and terminates the process with
@@ -1279,7 +1285,8 @@ guests.
   records), descriptor 1 the family arena, the rest one per file object,
   directory or section backing. The child answers `MWBOOTOK` and an
   NTSTATUS. Strings are UTF-16 units copied as they are (lossless). The
-  launcher option that names the child's socket is Task 14's.
+  child entry finds the socket at descriptor 3, with no launcher option
+  (D278, "M9 CreateProcess" below).
 - **Inherited handles (D271, D274; `crates/nt-layer/src/inherit.rs`).** A
   child's handle table holds the inherited handles at the parent's values,
   with the same granted access and inherit/protect flags; its standard
@@ -1309,3 +1316,44 @@ guests.
   family member are in the family catalog; named sections, ports and timers
   stay in the creating process. Independent root launches do not share
   names.
+
+## M9 CreateProcess (D278)
+
+- **`MinwineCreateProcess(Request)`, 101, `Local`, argc 1.** A private call
+  (not exported by ntdll); kernelbase's `CreateProcessW` makes it with one
+  8-byte-aligned 120-byte request block (`nt_types::layout::create_process`),
+  little-endian: image `u64` pointer + `u32` units (a full DOS path), creation
+  flags `u32` (0x0C); command line pointer + units, `STARTUPINFO.dwFlags` `u32`
+  (0x1C); environment block pointer + units with its double NUL, flags `u32`
+  (0x2C: 1 inherit handles, 2 and 4 the process and thread handles
+  inheritable, 8 a handle list present); current directory pointer + units,
+  handle count `u32` (0x3C); handle list pointer (0x40); the three
+  `STARTUPINFO` standard handles (0x48); outputs on success: process handle
+  (0x60), thread handle (0x68), process id `u32` (0x70), thread id `u32`
+  (0x74). Bounds: 32,767 units for a path or the command line, 4 Mi units for
+  the environment, 4,096 handles; an unknown flag, an empty path, an
+  environment without its double NUL or a bound passed is
+  `STATUS_INVALID_PARAMETER`; a bad pointer `STATUS_ACCESS_VIOLATION`. The
+  runtime launches the child (below) and returns the creation's status.
+- **`NtOpenProcess(ProcessHandle, DesiredAccess, ObjectAttributes, ClientId)`,
+  102, `Broker`, argc 4; `NtGetNextProcess(ProcessHandle, DesiredAccess,
+  HandleAttributes, Flags, NewProcessHandle)`, 103, `Broker`, argc 5.** As
+  Windows; the processes a process reaches are itself and the children it
+  created (D278).
+- **The child entry.** `minwine-child`, a second binary of `crates/cli` beside
+  `minwine`, private: it takes no arguments; descriptor 3 is the bootstrap
+  socket (D271) and descriptor 4 the write end of a nonblocking status pipe on
+  which the child's D94 terminal record (`MWST`, kind and full NTSTATUS) is its
+  exit status. The parent starts it with `clone3(CLONE_PIDFD |
+  CLONE_CLEAR_SIGHANDLER)` and an exec stub (`sys::process::spawn`); every
+  other descriptor but 0 to 2 is closed at `execve`. After the bootstrap the
+  child answers `MWBOOTOK`; a `CREATE_SUSPENDED` child's initial thread then
+  waits for one 16-byte `MWRESUME` record (`MWRESUME` and eight zero bytes) on
+  the same socket before any guest code runs.
+- **Process and thread objects.** A child is a `Process` object and its initial
+  thread a `Thread` object in its creator's handle table; both are signalled
+  when the child has been reaped and its exit code taken (the record, a
+  `TerminateProcess` code with `SIGKILL`, the host status otherwise).
+  `ProcessTimes` (class 4, `KERNEL_USER_TIMES`, 32 bytes) is answered for the
+  current process and for children.
+

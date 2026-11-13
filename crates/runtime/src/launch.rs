@@ -1,0 +1,287 @@
+//! `MinwineCreateProcess`: the parent side of an application child launch
+//! (M9 Task 14, D278).
+//!
+//! The calling guest thread validates the request, prepares the bootstrap
+//! (D271) and the exec plan, starts `minwine-child` through
+//! `sys::process::spawn` (clone3 and an exec stub), sends the bootstrap and
+//! waits for the child's acknowledgement, all outside the NT-layer lock; then
+//! it publishes the process and thread handles and arms the reap on the
+//! pidfd's readiness. Every failure rolls back what it made: the export (its
+//! member reservation and references), the child (killed and reaped), the
+//! descriptors.
+
+use std::ffi::OsStr;
+use std::os::fd::{AsFd, BorrowedFd};
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use nt_abi::local::CreateProcess;
+use nt_layer::process::{ChildProcess, ChildSpec};
+use nt_types::layout::create_process as cp;
+use nt_types::{Handle, NtStatus};
+
+use crate::children::{self, Bootstrap, Prefix};
+use crate::dispatch::Runtime;
+use crate::vm::Host;
+
+/// What a process needs to launch children: the private child entry and the
+/// prefix its children run in (D278). Absent, `CreateProcess` is
+/// `STATUS_NOT_SUPPORTED`.
+#[derive(Clone, Debug)]
+pub struct Launch {
+    /// The `minwine-child` executable.
+    pub child_entry: PathBuf,
+    pub prefix: Prefix,
+}
+
+/// What a successful launch returns to the guest.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Created {
+    pub process: Handle,
+    pub thread: Handle,
+    pub pid: u32,
+    pub tid: u32,
+}
+
+/// The creation flags of D278's table: refused, invalid, or accepted.
+pub(crate) fn check_flags(flags: u32) -> Result<(), NtStatus> {
+    if flags & cp::UNSUPPORTED != 0 {
+        return Err(NtStatus::NOT_SUPPORTED);
+    }
+    if flags & !cp::ACCEPTED != 0 {
+        return Err(NtStatus::INVALID_PARAMETER);
+    }
+    // "This flag cannot be used with CREATE_NEW_CONSOLE" (DETACHED_PROCESS).
+    if flags & cp::DETACHED_PROCESS != 0 && flags & cp::CREATE_NEW_CONSOLE != 0 {
+        return Err(NtStatus::INVALID_PARAMETER);
+    }
+    Ok(())
+}
+
+/// An `execve` error of the child entry, as the creation's status.
+fn exec_status(errno: i32) -> NtStatus {
+    const ENOENT: i32 = 2;
+    const EACCES: i32 = 13;
+    match errno {
+        ENOENT => NtStatus::OBJECT_NAME_NOT_FOUND,
+        EACCES => NtStatus::ACCESS_DENIED,
+        _ => NtStatus::UNSUCCESSFUL,
+    }
+}
+
+/// A started child that has not been handed to the NT layer: dropping it
+/// kills (it is ours) and reaps it.
+struct Started {
+    spawned: Option<sys::process::Spawned>,
+}
+
+impl Started {
+    fn take(mut self) -> sys::process::Spawned {
+        self.spawned.take().expect("taken once")
+    }
+}
+
+impl Drop for Started {
+    fn drop(&mut self) {
+        if let Some(s) = &self.spawned {
+            let _ = sys::process::pidfd_kill(s.pidfd.as_fd());
+            let _ = sys::process::wait_exit(s.pidfd.as_fd(), false, false);
+        }
+    }
+}
+
+fn utf16_string(units: &[u16]) -> Result<String, NtStatus> {
+    String::from_utf16(units).map_err(|_| NtStatus::OBJECT_NAME_INVALID)
+}
+
+impl<H: Host> Runtime<H> {
+    /// `MinwineCreateProcess` (D278), on the calling thread, outside every
+    /// lock but for the short NT-layer sections.
+    pub(crate) fn launch(&self, req: &CreateProcess) -> Result<Created, NtStatus> {
+        let gateway = self.in_process.clone().ok_or(NtStatus::NOT_SUPPORTED)?;
+        let launch = self.launch.get().cloned().ok_or(NtStatus::NOT_SUPPORTED)?;
+        check_flags(req.creation_flags)?;
+        let inherit = req.flags & cp::FLAG_INHERIT_HANDLES != 0;
+        if req.handle_list.is_some() && !inherit {
+            return Err(NtStatus::INVALID_PARAMETER);
+        }
+        // The image: found, a PE32+ x86-64 executable (D278).
+        let image = utf16_string(&req.image)?;
+        let bytes = self.read_file(&format!(r"\??\{image}"))?;
+        let pe = pe::parse(&bytes).map_err(|_| NtStatus::INVALID_IMAGE_FORMAT)?;
+        if pe.is_dll {
+            return Err(NtStatus::INVALID_IMAGE_FORMAT);
+        }
+        drop(bytes);
+        // The directory: it must open as one.
+        let cwd = utf16_string(&req.current_directory)?;
+        let dir = self.open_directory(&cwd).map_err(|s| match s {
+            NtStatus::OBJECT_NAME_NOT_FOUND | NtStatus::OBJECT_PATH_NOT_FOUND | NtStatus::NOT_A_DIRECTORY => {
+                NtStatus::NOT_A_DIRECTORY
+            }
+            s => s,
+        })?;
+        let _ = self.with_client(|c| c.close(dir));
+
+        // Ids and the export, under the NT-layer lock.
+        let prepared = gateway.with_nt_layer(|nt| {
+            let family = nt.family()?;
+            let pid = u32::try_from(family.allocate_id()?).map_err(|_| NtStatus::INSUFFICIENT_RESOURCES)?;
+            let tid = u32::try_from(family.allocate_id()?).map_err(|_| NtStatus::INSUFFICIENT_RESOURCES)?;
+            let only: Option<Vec<Handle>> = match (&req.handle_list, inherit) {
+                (_, false) => Some(Vec::new()),
+                (Some(list), true) => Some(list.iter().map(|h| Handle(h.0 & !3)).collect()),
+                (None, true) => None,
+            };
+            let export = nt.export_inheritable(only.as_deref(), pid)?;
+            Ok::<_, NtStatus>((pid, tid, nt.process_id() as u32, export))
+        })?;
+        let (pid, tid, parent_pid, export) = prepared;
+        let mut std_handles = [0u64; 3];
+        if req.startup_flags & cp::STARTF_USESTDHANDLES != 0 {
+            for (i, h) in req.std_handles.iter().enumerate() {
+                let v = h.0 & !3;
+                if export.records.iter().any(|r| r.value == v) {
+                    std_handles[i] = v;
+                }
+            }
+        }
+        let suspended = req.creation_flags & cp::CREATE_SUSPENDED != 0;
+        let boot = Bootstrap {
+            process_id: pid,
+            thread_id: tid,
+            parent_process_id: parent_pid,
+            member: export.member,
+            creation_flags: req.creation_flags,
+            thread_flags: suspended as u32,
+            image: req.image.clone(),
+            command_line: req.command_line.clone(),
+            environment: req.environment.clone(),
+            current_directory: req.current_directory.clone(),
+            prefix: launch.prefix.clone(),
+            std_handles,
+            family_fd: 1,
+            family_version: nt_layer::family::VERSION,
+            handles: export.records.clone(),
+        };
+
+        // Everything the child needs, prepared before the clone.
+        let host = |e: std::io::Error| {
+            self.log(&format!("CreateProcess: {e}"));
+            NtStatus::INSUFFICIENT_RESOURCES
+        };
+        let (ours, theirs) = sys::fd::socketpair().map_err(host)?;
+        let (status_r, status_w) = sys::process::status_pipe().map_err(host)?;
+        let env: Vec<(std::ffi::OsString, std::ffi::OsString)> = std::env::vars_os().collect();
+        let plan = sys::process::ExecPlan::new(
+            launch.child_entry.as_os_str(),
+            &[OsStr::new("minwine-child")],
+            env.iter().map(|(k, v)| (k.as_os_str(), v.as_os_str())),
+            theirs.as_fd(),
+            status_w.as_fd(),
+        )
+        .map_err(host)?;
+        let started = match sys::process::spawn(&plan) {
+            Ok(s) => Started { spawned: Some(s) },
+            Err(sys::process::SpawnError::Exec(errno)) => {
+                self.log(&format!(
+                    "CreateProcess: the child entry {} did not start: errno {errno}",
+                    launch.child_entry.display()
+                ));
+                return Err(exec_status(errno));
+            }
+            Err(sys::process::SpawnError::Setup(e)) => return Err(host(e)),
+        };
+        drop((plan, theirs, status_w));
+
+        // The bootstrap and the acknowledgement (D271), with no lock held.
+        let fds: Vec<BorrowedFd<'_>> = export.fds.iter().map(|f| f.as_fd()).collect();
+        let sent = children::send(ours.as_fd(), &boot, &fds).and_then(|()| children::wait_ack(ours.as_fd()));
+        drop(fds);
+        if let Err(e) = sent {
+            // Ours: killed if it still runs, and reaped; then its reason: the
+            // status it acknowledged, else its terminal record.
+            drop(started);
+            return Err(match e {
+                children::BootError::Refused(s) => NtStatus(s),
+                _ => sys::process::read_status(status_r.as_fd()).map_or(NtStatus::UNSUCCESSFUL, |(_, s)| NtStatus(s)),
+            });
+        }
+        export.commit();
+
+        let spawned = started.take();
+        let pidfd = Arc::new(spawned.pidfd);
+        let spec = ChildSpec {
+            pid,
+            tid,
+            host_pid: spawned.pid,
+            pidfd: pidfd.clone(),
+            channel: ours,
+            status: status_r,
+            create_time: self.time().system_time(),
+            suspended,
+        };
+        let attrs = |bit: u32| if req.flags & bit != 0 { nt_types::file::OBJ_INHERIT } else { 0 };
+        let process = (nt_layer::handles::PROCESS_ALL_ACCESS, attrs(cp::FLAG_INHERIT_PROCESS_HANDLE));
+        let thread = (nt_layer::handles::THREAD_ALL_ACCESS, attrs(cp::FLAG_INHERIT_THREAD_HANDLE));
+        let inserted = gateway.with_nt_layer(|nt| nt.insert_child(spec, process, thread));
+        let (child, ph, th) = match inserted {
+            Ok(r) => r,
+            Err(s) => {
+                // Ours: killed and reaped, never left behind.
+                let _ = sys::process::pidfd_kill(pidfd.as_fd());
+                let _ = sys::process::wait_exit(pidfd.as_fd(), false, false);
+                return Err(s);
+            }
+        };
+        self.watch_child(child);
+        Ok(Created { process: ph, thread: th, pid, tid })
+    }
+
+    /// Reap `child` when its pidfd is readable (D278): on the reactor's
+    /// thread, or on a host thread of its own if the reactor refuses.
+    fn watch_child(&self, child: Arc<ChildProcess>) {
+        let time = self.time();
+        if let Some(io) = &self.io {
+            let holder: sys::uring::Holder = child.pidfd.clone();
+            let c = child.clone();
+            let t = time.clone();
+            let sink = Box::new(move |revents: i32| {
+                // The reactor stopping (the process ends) needs no reap.
+                if revents == -ECANCELED {
+                    return;
+                }
+                // A poll error, or readable but not yet waitable: a thread of
+                // its own waits, never the reactor's.
+                if revents < 0 || !c.reap(t.system_time()) {
+                    reap_on_thread(c, t);
+                }
+            });
+            if io.poll(holder, POLLIN, sink).is_ok() {
+                return;
+            }
+        }
+        if !reap_on_thread(child, time) {
+            self.log("CreateProcess: no host thread to reap the child; its handles never signal");
+        }
+    }
+}
+
+const POLLIN: u32 = 1;
+const ECANCELED: i32 = 125;
+
+/// Reap `child` on a host thread of its own (D278): it blocks until the
+/// child has ended. False if no thread could be started.
+fn reap_on_thread(child: Arc<ChildProcess>, time: crate::clock::TimeBase) -> bool {
+    let name = format!("minwine-child-{}", child.pid);
+    std::thread::Builder::new()
+        .name(name)
+        .spawn(move || {
+            let _ = sys::process::wait_exit(child.pidfd.as_fd(), false, true);
+            child.reap(time.system_time());
+        })
+        .is_ok()
+}
+
+#[cfg(test)]
+mod tests;

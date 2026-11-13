@@ -219,6 +219,11 @@ syscalls! {
     98 NtRemoveIoCompletion         Broker  5;
     99 NtRemoveIoCompletionEx       Broker  6;
     100 NtQueryIoCompletion         Broker  5;
+    // M9 Task 14: application child processes (D278). The create call is
+    // private and `Local`: the runtime launches the child.
+    101 MinwineCreateProcess        Local   1;
+    102 NtOpenProcess               Broker  4;
+    103 NtGetNextProcess            Broker  5;
 }
 
 impl Sysno {
@@ -330,7 +335,14 @@ mod tests {
         assert_eq!(Sysno::NtRemoveIoCompletionEx.desc().argc, 6);
         assert_eq!(Sysno::from_raw(100), Some(Sysno::NtQueryIoCompletion));
         assert_eq!(Sysno::NtQueryIoCompletion.desc().class, Class::Broker);
-        assert_eq!(Sysno::from_raw(101), None);
+        // D278: appended after 100.
+        assert_eq!(Sysno::from_raw(101), Some(Sysno::MinwineCreateProcess));
+        assert_eq!(Sysno::MinwineCreateProcess.desc().class, Class::Local);
+        assert_eq!(Sysno::from_raw(102), Some(Sysno::NtOpenProcess));
+        assert_eq!(Sysno::NtOpenProcess.desc().argc, 4);
+        assert_eq!(Sysno::from_raw(103), Some(Sysno::NtGetNextProcess));
+        assert_eq!(Sysno::NtGetNextProcess.desc().argc, 5);
+        assert_eq!(Sysno::from_raw(104), None);
     }
 
     #[test]

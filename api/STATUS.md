@@ -8,13 +8,13 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 
 | DLL | total | tested | implemented | partial | stub | missing | unplanned | % tested |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| api-ms-win-core-* | 1671 | 434 | 101 | 89 | 2 | 1045 | 0 | 26.0% |
+| api-ms-win-core-* | 1671 | 439 | 101 | 93 | 2 | 1036 | 0 | 26.3% |
 | api-ms-win-crt-* | 2383 | 186 | 126 | 452 | 1 | 1618 | 0 | 7.8% |
-| kernel32.dll | 1669 | 462 | 116 | 81 | 2 | 1008 | 0 | 27.7% |
-| ntdll.dll | 2522 | 392 | 28 | 86 | 0 | 2016 | 0 | 15.5% |
+| kernel32.dll | 1669 | 467 | 116 | 86 | 2 | 998 | 0 | 28.0% |
+| ntdll.dll | 2522 | 392 | 28 | 90 | 0 | 2012 | 0 | 15.5% |
 | ucrtbase.dll | 2387 | 186 | 126 | 452 | 1 | 1622 | 0 | 7.8% |
 | vcruntime140.dll | 71 | 12 | 1 | 4 | 0 | 54 | 0 | 16.9% |
-| **total** | 10703 | 1672 | 498 | 1164 | 6 | 7363 | 0 | 15.6% |
+| **total** | 10703 | 1682 | 498 | 1177 | 6 | 7340 | 0 | 15.7% |
 
 ### Core tier by target milestone
 
@@ -32,7 +32,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | M9 | 290 | 4 | 0 | 0 | 0 | 286 |
 | M10 | 0 | 0 | 0 | 0 | 0 | 0 |
 | M11 | 22 | 0 | 0 | 0 | 0 | 22 |
-| later | 6187 | 59 | 0 | 10 | 0 | 6118 |
+| later | 6187 | 69 | 0 | 23 | 0 | 6095 |
 | wontfix | 955 | 4 | 8 | 6 | 0 | 937 |
 
 ## Later tier
@@ -90,7 +90,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 
 ## NT syscalls (gateway table)
 
-80 of 473 NT syscalls of the target build (10.0.19045) have a number in `nt-types` (506 known across all x64 builds).
+82 of 473 NT syscalls of the target build (10.0.19045) have a number in `nt-types` (506 known across all x64 builds).
 
 | nr | syscall | class | argc |
 |---:|---|---|---:|
@@ -191,3 +191,6 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | 98 | NtRemoveIoCompletion | Broker | 5 |
 | 99 | NtRemoveIoCompletionEx | Broker | 6 |
 | 100 | NtQueryIoCompletion | Broker | 5 |
+| 101 | MinwineCreateProcess | Local | 1 |
+| 102 | NtOpenProcess | Broker | 4 |
+| 103 | NtGetNextProcess | Broker | 5 |

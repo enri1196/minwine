@@ -1,12 +1,20 @@
-//! Process-handle and clone capability probes (M9 Task 02; used by Task 14).
+//! Process-handle and clone capability probes (M9 Task 02) and the child
+//! launch boundary of M9 Task 14 (D278).
 //!
-//! `pidfd_open` comes from `rustix`. The `clone3` probe has no wrapper in
-//! `rustix`, so it issues the raw system call through `libc`. It passes a zero
-//! size, which the kernel rejects with `EINVAL` before reading anything or
-//! creating a process. Launching children is Task 14's work.
+//! `pidfd_open` comes from `rustix`. `clone3` has no wrapper in `rustix`, so it
+//! issues the raw system call through `libc`. The probe passes a zero size,
+//! which the kernel rejects with `EINVAL` before reading anything or creating
+//! a process.
+//!
+//! [`spawn`] starts an application child (D278): everything the child needs
+//! ([`ExecPlan`]) is prepared before `clone3`, and the child runs only the
+//! stub [`exec_stub`]: raw system calls on prepared values, then `execve`. No
+//! allocation, lock, logging or standard library call runs in the copy.
 
+use std::ffi::{CString, OsStr};
 use std::io;
-use std::os::fd::{AsFd, FromRawFd, OwnedFd};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd, RawFd};
+use std::os::unix::ffi::OsStrExt;
 
 use rustix::process::{Pid, PidfdFlags};
 
@@ -96,9 +104,349 @@ pub fn clone3_pidfd_child() -> io::Result<()> {
     }
 }
 
+const CLONE_CLEAR_SIGHANDLER: u64 = 0x1_0000_0000;
+const CLOSE_RANGE_CLOEXEC: u32 = 1 << 2;
+/// The lowest descriptor a prepared child descriptor is moved to, so the
+/// stub's `dup3` onto 3 and 4 never overwrites one it still needs.
+const FIRST_FREE: RawFd = 5;
+
+/// What the child's exec stub needs, all prepared before the clone (D278):
+/// the program, argv and envp as C strings with their pointer arrays, and
+/// the two descriptors that become the child's 3 and 4.
+#[derive(Debug)]
+pub struct ExecPlan {
+    path: CString,
+    _argv: Vec<CString>,
+    argv_ptrs: Vec<*const libc::c_char>,
+    _envp: Vec<CString>,
+    envp_ptrs: Vec<*const libc::c_char>,
+    fd3: OwnedFd,
+    fd4: OwnedFd,
+}
+
+fn c_string(s: &OsStr) -> io::Result<CString> {
+    CString::new(s.as_bytes()).map_err(|_| io::Error::from_raw_os_error(EINVAL))
+}
+
+fn pointers(strings: &[CString]) -> Vec<*const libc::c_char> {
+    strings.iter().map(|s| s.as_ptr()).chain(std::iter::once(std::ptr::null())).collect()
+}
+
+impl ExecPlan {
+    /// A plan to run `path` with `argv` (argv[0] included) and the host
+    /// environment `env`, with duplicates of `fd3` and `fd4` as the child's
+    /// descriptors 3 and 4. Every other descriptor is closed by `execve`.
+    pub fn new<'a>(
+        path: &OsStr,
+        argv: &[&OsStr],
+        env: impl IntoIterator<Item = (&'a OsStr, &'a OsStr)>,
+        fd3: BorrowedFd<'_>,
+        fd4: BorrowedFd<'_>,
+    ) -> io::Result<ExecPlan> {
+        let path = c_string(path)?;
+        let argv: Vec<CString> = argv.iter().map(|a| c_string(a)).collect::<io::Result<_>>()?;
+        let envp: Vec<CString> = env
+            .into_iter()
+            .map(|(k, v)| {
+                let mut kv = k.as_bytes().to_vec();
+                kv.push(b'=');
+                kv.extend_from_slice(v.as_bytes());
+                CString::new(kv).map_err(|_| io::Error::from_raw_os_error(EINVAL))
+            })
+            .collect::<io::Result<_>>()?;
+        let (argv_ptrs, envp_ptrs) = (pointers(&argv), pointers(&envp));
+        let fd3 = rustix::io::fcntl_dupfd_cloexec(fd3, FIRST_FREE)?;
+        let fd4 = rustix::io::fcntl_dupfd_cloexec(fd4, FIRST_FREE)?;
+        Ok(ExecPlan { path, _argv: argv, argv_ptrs, _envp: envp, envp_ptrs, fd3, fd4 })
+    }
+}
+
+/// A started child: its pidfd (close-on-exec) and host pid.
+#[derive(Debug)]
+pub struct Spawned {
+    pub pidfd: OwnedFd,
+    pub pid: i32,
+}
+
+/// Why [`spawn`] failed.
+#[derive(Debug)]
+pub enum SpawnError {
+    /// Before any child existed.
+    Setup(io::Error),
+    /// The child's `execve` (or a step before it) failed with this `errno`;
+    /// the child has exited and been reaped.
+    Exec(i32),
+}
+
+/// Raw values the stub uses: no allocation after the clone.
+struct StubArgs {
+    fd3: RawFd,
+    fd4: RawFd,
+    err: RawFd,
+    path: *const libc::c_char,
+    argv: *const *const libc::c_char,
+    envp: *const *const libc::c_char,
+}
+
+/// The child side of [`spawn`], between `clone3` and `execve` (D278). Only raw
+/// system calls on prepared values; it never returns.
+fn exec_stub(a: &StubArgs) -> ! {
+    let mut r: libc::c_long;
+    // SAFETY: dup3 on two descriptor numbers; no memory is passed.
+    r = unsafe { libc::syscall(libc::SYS_dup3, a.fd3, 3, 0) };
+    if r >= 0 {
+        // SAFETY: as above.
+        r = unsafe { libc::syscall(libc::SYS_dup3, a.fd4, 4, 0) };
+    }
+    if r >= 0 {
+        // SAFETY: close_range with CLOSE_RANGE_CLOEXEC only marks the
+        // descriptors from 5 up close-on-exec; the error pipe stays usable
+        // until execve.
+        r = unsafe { libc::syscall(libc::SYS_close_range, FIRST_FREE as libc::c_uint, u32::MAX, CLOSE_RANGE_CLOEXEC) };
+    }
+    if r >= 0 {
+        let empty = [0u64; 1];
+        // SAFETY: rt_sigprocmask with a live 8-byte empty set and no old set:
+        // the exec'd program starts with no signal blocked.
+        r = unsafe {
+            libc::syscall(libc::SYS_rt_sigprocmask, libc::SIG_SETMASK, empty.as_ptr(), std::ptr::null::<u64>(), 8usize)
+        };
+    }
+    if r >= 0 {
+        // SAFETY: path, argv and envp are NUL-terminated strings and
+        // NULL-terminated pointer arrays the parent built before the clone;
+        // the copy of its memory keeps them alive. execve returns only on
+        // failure.
+        unsafe { libc::syscall(libc::SYS_execve, a.path, a.argv, a.envp) };
+    }
+    // SAFETY: __errno_location only returns this thread's errno slot.
+    let slot = unsafe { libc::__errno_location() };
+    // SAFETY: the slot is this thread's live, aligned errno.
+    let errno = unsafe { *slot };
+    let bytes = errno.to_le_bytes();
+    // SAFETY: a 4-byte write of a live buffer to the error pipe.
+    unsafe { libc::syscall(libc::SYS_write, a.err, bytes.as_ptr(), 4usize) };
+    // SAFETY: _exit is async-signal-safe and does not return.
+    unsafe { libc::_exit(127) }
+}
+
+/// Start a child running `plan` (D278): `clone3` with `CLONE_PIDFD |
+/// CLONE_CLEAR_SIGHANDLER` and `SIGCHLD`, then the exec stub. Returns once
+/// `execve` has succeeded (the error pipe reads end of file) or with its
+/// `errno` (the child reaped).
+pub fn spawn(plan: &ExecPlan) -> Result<Spawned, SpawnError> {
+    let (reader, writer) = std::io::pipe().map_err(SpawnError::Setup)?;
+    let err = rustix::io::fcntl_dupfd_cloexec(&writer, FIRST_FREE).map_err(|e| SpawnError::Setup(e.into()))?;
+    drop(writer);
+    let stub = StubArgs {
+        fd3: plan.fd3.as_raw_fd(),
+        fd4: plan.fd4.as_raw_fd(),
+        err: err.as_raw_fd(),
+        path: plan.path.as_ptr(),
+        argv: plan.argv_ptrs.as_ptr(),
+        envp: plan.envp_ptrs.as_ptr(),
+    };
+    let mut pidfd: i32 = -1;
+    let args = CloneArgs {
+        flags: CLONE_PIDFD | CLONE_CLEAR_SIGHANDLER,
+        pidfd: (&mut pidfd as *mut i32) as u64,
+        exit_signal: SIGCHLD,
+        ..CloneArgs::default()
+    };
+    // SAFETY: `args` is a live, correctly sized `clone_args` without
+    // CLONE_VM: the child gets a copy of this address space and runs only
+    // `exec_stub` on values prepared above.
+    let child = unsafe { libc::syscall(libc::SYS_clone3, &args as *const CloneArgs, std::mem::size_of::<CloneArgs>()) };
+    if child == 0 {
+        exec_stub(&stub);
+    }
+    drop(err);
+    if child < 0 {
+        return Err(SpawnError::Setup(io::Error::last_os_error()));
+    }
+    // SAFETY: the kernel returned `pidfd` as a new descriptor owned by us
+    // (CLONE_PIDFD descriptors are close-on-exec).
+    let pidfd = unsafe { OwnedFd::from_raw_fd(pidfd) };
+    let mut buf = [0u8; 4];
+    let mut got = 0;
+    let mut reader = reader;
+    while got < 4 {
+        match io::Read::read(&mut reader, &mut buf[got..]) {
+            Ok(0) => break,
+            Ok(n) => got += n,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(_) => break,
+        }
+    }
+    if got == 4 {
+        let _ = wait_exit(pidfd.as_fd(), false, false);
+        return Err(SpawnError::Exec(i32::from_le_bytes(buf)));
+    }
+    Ok(Spawned { pidfd, pid: child as i32 })
+}
+
+/// How a child ended (`waitid`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Exit {
+    /// `_exit`/`exit_group` with this 8-bit code.
+    Code(i32),
+    /// Killed by this signal.
+    Signal(i32),
+}
+
+/// `waitid(P_PIDFD, pidfd, WEXITED)`: `None` if the child has not ended and
+/// `nohang` is set. With `keep` (`WNOWAIT`) the child stays a zombie, so its
+/// `/proc` entry can still be read; without it the child is reaped.
+pub fn wait_exit(pidfd: BorrowedFd<'_>, nohang: bool, keep: bool) -> io::Result<Option<Exit>> {
+    use rustix::process::{WaitId, WaitIdOptions, waitid};
+    let mut o = WaitIdOptions::EXITED;
+    if nohang {
+        o |= WaitIdOptions::NOHANG;
+    }
+    if keep {
+        o |= WaitIdOptions::NOWAIT;
+    }
+    let s = loop {
+        match waitid(WaitId::PidFd(pidfd), o) {
+            Err(rustix::io::Errno::INTR) => continue,
+            r => break r.map_err(io::Error::from)?,
+        }
+    };
+    Ok(s.and_then(|s| match (s.exit_status(), s.terminating_signal()) {
+        (Some(c), _) => Some(Exit::Code(c)),
+        (None, Some(sig)) => Some(Exit::Signal(sig)),
+        _ => None,
+    }))
+}
+
+/// `SIGKILL` through a pidfd (D278: `TerminateProcess` of a child). `ESRCH`
+/// (the child already ended and was reaped) is success.
+pub fn pidfd_kill(pidfd: BorrowedFd<'_>) -> io::Result<()> {
+    match rustix::process::pidfd_send_signal(pidfd, rustix::process::Signal::KILL) {
+        Ok(()) | Err(rustix::io::Errno::SRCH) => Ok(()),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// A child's status channel (D278): a close-on-exec pipe with both ends
+/// nonblocking, `(read, write)`. The write end becomes the child's
+/// descriptor 4, its D94 terminal channel (`terminal::initialize`).
+pub fn status_pipe() -> io::Result<(OwnedFd, OwnedFd)> {
+    let (r, w) = std::io::pipe()?;
+    let (r, w) = (OwnedFd::from(r), OwnedFd::from(w));
+    for fd in [&r, &w] {
+        let fl = rustix::fs::fcntl_getfl(fd)?;
+        rustix::fs::fcntl_setfl(fd, fl | rustix::fs::OFlags::NONBLOCK)?;
+    }
+    Ok((r, w))
+}
+
+/// The D94 terminal record waiting on a status pipe's read end: its kind and
+/// full NTSTATUS, if one whole valid record is there.
+pub fn read_status(fd: BorrowedFd<'_>) -> Option<(u32, u32)> {
+    let mut buf = [0u8; crate::terminal::RECORD_SIZE];
+    let n = rustix::io::read(fd, &mut buf).ok()?;
+    crate::terminal::parse(&buf[..n])
+}
+
+/// Clock ticks per second of `/proc/<pid>/stat` times.
+fn clock_ticks() -> u64 {
+    // SAFETY: sysconf reads a constant; no memory is passed.
+    let t = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
+    if t > 0 { t as u64 } else { 100 }
+}
+
+/// User and kernel time of process `pid` (live or a zombie not yet reaped),
+/// in 100 ns units, from `/proc/<pid>/stat`.
+pub fn times_of(pid: i32) -> io::Result<(u64, u64)> {
+    let stat = std::fs::read(format!("/proc/{pid}/stat"))?;
+    // The command name may contain spaces and parentheses: fields resume
+    // after the last ')'. utime and stime are fields 14 and 15 (1-based),
+    // the 12th and 13th after the name.
+    let end = stat.iter().rposition(|&b| b == b')').ok_or_else(|| io::Error::other("bad stat"))?;
+    let rest = std::str::from_utf8(&stat[end + 1..]).map_err(|_| io::Error::other("bad stat"))?;
+    let f: Vec<&str> = rest.split_ascii_whitespace().collect();
+    let num = |i: usize| f.get(i).and_then(|v| v.parse::<u64>().ok()).ok_or_else(|| io::Error::other("bad stat"));
+    let per = 10_000_000 / clock_ticks().max(1);
+    Ok((num(11)? * per, num(12)? * per))
+}
+
+/// This process's user and kernel time in 100 ns units (`getrusage`).
+pub fn self_times() -> (u64, u64) {
+    // SAFETY: an all-zero rusage is a valid value of the plain C struct.
+    let mut u: libc::rusage = unsafe { std::mem::zeroed() };
+    // SAFETY: getrusage writes the live `u`.
+    if unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut u) } != 0 {
+        return (0, 0);
+    }
+    let t = |v: libc::timeval| v.tv_sec as u64 * 10_000_000 + v.tv_usec as u64 * 10;
+    (t(u.ru_utime), t(u.ru_stime))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn plan(path: &str, args: &[&str], fd3: BorrowedFd<'_>, fd4: BorrowedFd<'_>) -> ExecPlan {
+        let argv: Vec<&OsStr> = args.iter().map(OsStr::new).collect();
+        let env = [(OsStr::new("PATH"), OsStr::new("/usr/bin:/bin"))];
+        ExecPlan::new(OsStr::new(path), &argv, env, fd3, fd4).unwrap()
+    }
+
+    #[test]
+    fn a_spawned_child_gets_descriptors_3_and_4_and_nothing_else_and_is_reaped() {
+        let (ours, theirs) = crate::fd::socketpair().unwrap();
+        let (r4, w4) = std::io::pipe().unwrap();
+        // A descriptor that is not close-on-exec must not reach the child.
+        let leak = rustix::io::fcntl_dupfd_cloexec(&ours, 40).unwrap();
+        crate::fd::set_cloexec(leak.as_fd(), false).unwrap();
+        // The child lists its descriptors (through /proc/self/fd) on 4.
+        let p = plan("/bin/sh", &["sh", "-c", "ls /proc/self/fd >&4; echo hi >&3"], theirs.as_fd(), w4.as_fd());
+        let s = spawn(&p).unwrap();
+        drop((theirs, w4, p, leak));
+        assert_eq!(wait_exit(s.pidfd.as_fd(), false, false).unwrap(), Some(Exit::Code(0)));
+        let mut listing = String::new();
+        io::Read::read_to_string(&mut { r4 }, &mut listing).unwrap();
+        let fds: Vec<&str> = listing.split_whitespace().collect();
+        // 0-2 (inherited streams), 3, 4, and the descriptor ls opened for
+        // /proc/self/fd; never 40.
+        assert!(fds.contains(&"3") && fds.contains(&"4"), "{fds:?}");
+        assert!(!fds.contains(&"40"), "a non-close-on-exec descriptor leaked: {fds:?}");
+        assert!(fds.iter().all(|f| f.parse::<i32>().unwrap() <= 5), "{fds:?}");
+        let mut buf = [0u8; 8];
+        let r = crate::fd::recv_with_fds(ours.as_fd(), &mut buf).unwrap();
+        assert_eq!(&buf[..r.len], b"hi\n");
+    }
+
+    #[test]
+    fn an_exec_failure_returns_its_errno_and_leaves_no_child() {
+        let (_ours, theirs) = crate::fd::socketpair().unwrap();
+        let (_r, w) = std::io::pipe().unwrap();
+        let p = plan("/nonexistent/minwine-child", &["x"], theirs.as_fd(), w.as_fd());
+        match spawn(&p) {
+            Err(SpawnError::Exec(e)) => assert_eq!(e, 2, "ENOENT"),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn exit_codes_signals_kill_and_zombie_times() {
+        let (_ours, theirs) = crate::fd::socketpair().unwrap();
+        let (_r, w) = std::io::pipe().unwrap();
+        let s = spawn(&plan("/bin/sh", &["sh", "-c", "exit 201"], theirs.as_fd(), w.as_fd())).unwrap();
+        // A zombie keeps its /proc entry until reaped.
+        assert_eq!(wait_exit(s.pidfd.as_fd(), false, true).unwrap(), Some(Exit::Code(201)));
+        times_of(s.pid).unwrap();
+        assert_eq!(wait_exit(s.pidfd.as_fd(), false, false).unwrap(), Some(Exit::Code(201)));
+        let s = spawn(&plan("/bin/sh", &["sh", "-c", "sleep 30"], theirs.as_fd(), w.as_fd())).unwrap();
+        assert_eq!(wait_exit(s.pidfd.as_fd(), true, true).unwrap(), None, "still running");
+        pidfd_kill(s.pidfd.as_fd()).unwrap();
+        assert_eq!(wait_exit(s.pidfd.as_fd(), false, false).unwrap(), Some(Exit::Signal(9)));
+        // Killing a reaped child through its pidfd is not an error.
+        pidfd_kill(s.pidfd.as_fd()).unwrap();
+        let (u, k) = self_times();
+        assert!(u + k > 0);
+    }
 
     #[test]
     fn pidfd_of_this_process_opens_and_closes() {

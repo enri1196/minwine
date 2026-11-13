@@ -963,3 +963,142 @@ fn section_calls_decode() {
     assert_eq!(d(RawCall::new(Sysno::NtMapViewOfSection, &[0; 10]), &m), Err(NtStatus::NOT_IMPLEMENTED));
     assert_eq!(l(Sysno::NtCreateSection, &[0; 7]), Err(NtStatus::NOT_IMPLEMENTED));
 }
+
+/// M9 Task 14 (D278): `MinwineCreateProcess`'s request block is copied in
+/// once, with every bound and pointer checked; `NtOpenProcess` and
+/// `NtGetNextProcess` decode their arguments.
+mod create_process {
+    use super::*;
+    use crate::local::LocalRequest;
+    use nt_types::layout::create_process as cp;
+
+    const BLOCK: u64 = 0x80_000;
+    const STR: u64 = 0x90_000;
+
+    fn cmem() -> VecMemory {
+        let m = mem();
+        m.map(BLOCK, 0x200);
+        m.map(STR, 0x1000);
+        // image "C:\a.exe" at STR, command line "a b" at STR+0x100, the
+        // environment "A=1\0\0" at STR+0x200, the directory "C:\" at
+        // STR+0x300, two handles at STR+0x400.
+        let put =
+            |at: u64, s: &[u16]| m.write(at, &s.iter().flat_map(|u| u.to_le_bytes()).collect::<Vec<u8>>()).unwrap();
+        put(STR, &wide(r"C:\a.exe"));
+        put(STR + 0x100, &wide("a b"));
+        put(STR + 0x200, &[b'A' as u16, b'=' as u16, b'1' as u16, 0, 0]);
+        put(STR + 0x300, &wide(r"C:\"));
+        m.write_u64(STR + 0x400, 0x10).unwrap();
+        m.write_u64(STR + 0x408, 0x14).unwrap();
+        let w64 = |o: usize, v: u64| m.write_u64(BLOCK + o as u64, v).unwrap();
+        let w32 = |o: usize, v: u32| m.write_u32(BLOCK + o as u64, v).unwrap();
+        w64(cp::IMAGE, STR);
+        w32(cp::IMAGE_LEN, 8);
+        w32(cp::CREATION_FLAGS, cp::CREATE_SUSPENDED);
+        w64(cp::COMMAND_LINE, STR + 0x100);
+        w32(cp::COMMAND_LINE_LEN, 3);
+        w32(cp::STARTUP_FLAGS, cp::STARTF_USESTDHANDLES);
+        w64(cp::ENVIRONMENT, STR + 0x200);
+        w32(cp::ENVIRONMENT_LEN, 5);
+        w32(cp::FLAGS, cp::FLAG_INHERIT_HANDLES | cp::FLAG_HANDLE_LIST);
+        w64(cp::CURRENT_DIRECTORY, STR + 0x300);
+        w32(cp::CURRENT_DIRECTORY_LEN, 3);
+        w32(cp::HANDLE_COUNT, 2);
+        w64(cp::HANDLE_LIST, STR + 0x400);
+        for i in 0..3 {
+            w64(cp::STD_HANDLES + 8 * i, 0x20 + 4 * i as u64);
+        }
+        m
+    }
+
+    fn call(block: u64) -> RawCall {
+        RawCall::new(Sysno::MinwineCreateProcess, &[block])
+    }
+
+    #[test]
+    fn the_request_block_is_copied_in() {
+        let m = cmem();
+        let Ok(LocalRequest::CreateProcess(r)) = local::decode(&call(BLOCK), &m) else { panic!() };
+        assert_eq!(r.block, GuestPtr::new(BLOCK));
+        assert_eq!(r.image, wide(r"C:\a.exe"));
+        assert_eq!(r.command_line, wide("a b"));
+        assert_eq!(r.environment, vec![b'A' as u16, b'=' as u16, b'1' as u16, 0, 0]);
+        assert_eq!(r.current_directory, wide(r"C:\"));
+        assert_eq!(r.creation_flags, cp::CREATE_SUSPENDED);
+        assert_eq!(r.startup_flags, cp::STARTF_USESTDHANDLES);
+        assert_eq!(r.handle_list, Some(vec![Handle(0x10), Handle(0x14)]));
+        assert_eq!(r.std_handles, [Handle(0x20), Handle(0x24), Handle(0x28)]);
+        // Without the list flag the list is not read, whatever its pointer.
+        m.write_u32(BLOCK + cp::FLAGS as u64, cp::FLAG_INHERIT_HANDLES).unwrap();
+        m.write_u64(BLOCK + cp::HANDLE_LIST as u64, 0xdead_0000).unwrap();
+        let Ok(LocalRequest::CreateProcess(r)) = local::decode(&call(BLOCK), &m) else { panic!() };
+        assert_eq!(r.handle_list, None);
+        // An empty command line is allowed (the runtime gets none).
+        m.write_u32(BLOCK + cp::COMMAND_LINE_LEN as u64, 0).unwrap();
+        assert!(local::decode(&call(BLOCK), &m).is_ok());
+    }
+
+    #[test]
+    fn malicious_request_blocks() {
+        let bad = |edit: &dyn Fn(&VecMemory), want: NtStatus| {
+            let m = cmem();
+            edit(&m);
+            assert_eq!(local::decode(&call(BLOCK), &m).err(), Some(want));
+        };
+        let w32 = |o: usize, v: u32| move |m: &VecMemory| m.write_u32(BLOCK + o as u64, v).unwrap();
+        let w64 = |o: usize, v: u64| move |m: &VecMemory| m.write_u64(BLOCK + o as u64, v).unwrap();
+        // The block itself.
+        assert_eq!(local::decode(&call(0), &cmem()).err(), Some(NtStatus::ACCESS_VIOLATION));
+        assert_eq!(local::decode(&call(BLOCK + 4), &cmem()).err(), Some(NtStatus::DATATYPE_MISALIGNMENT));
+        assert_eq!(local::decode(&call(0xdead_0000), &cmem()).err(), Some(NtStatus::ACCESS_VIOLATION));
+        // Past the mapping: the block's last bytes are not readable.
+        assert_eq!(local::decode(&call(BLOCK + 0x200 - 64), &cmem()).err(), Some(NtStatus::ACCESS_VIOLATION));
+        // Unknown flags, huge lengths, NULL and unmapped strings.
+        bad(&w32(cp::FLAGS, 0x10), NtStatus::INVALID_PARAMETER);
+        bad(&w32(cp::IMAGE_LEN, cp::MAX_STRING + 1), NtStatus::INVALID_PARAMETER);
+        bad(&w32(cp::COMMAND_LINE_LEN, u32::MAX), NtStatus::INVALID_PARAMETER);
+        bad(&w32(cp::ENVIRONMENT_LEN, cp::MAX_ENVIRONMENT + 1), NtStatus::INVALID_PARAMETER);
+        bad(&w32(cp::CURRENT_DIRECTORY_LEN, cp::MAX_STRING + 1), NtStatus::INVALID_PARAMETER);
+        bad(&w64(cp::IMAGE, 0), NtStatus::ACCESS_VIOLATION);
+        bad(&w64(cp::COMMAND_LINE, 0xdead_0000), NtStatus::ACCESS_VIOLATION);
+        bad(&w32(cp::IMAGE_LEN, 0x900), NtStatus::ACCESS_VIOLATION);
+        // A path is never empty; the environment ends with its double NUL.
+        bad(&w32(cp::IMAGE_LEN, 0), NtStatus::INVALID_PARAMETER);
+        bad(&w32(cp::CURRENT_DIRECTORY_LEN, 0), NtStatus::INVALID_PARAMETER);
+        bad(&w32(cp::ENVIRONMENT_LEN, 4), NtStatus::INVALID_PARAMETER);
+        bad(&w32(cp::ENVIRONMENT_LEN, 1), NtStatus::INVALID_PARAMETER);
+        // The handle list.
+        bad(&w32(cp::HANDLE_COUNT, cp::MAX_HANDLES + 1), NtStatus::INVALID_PARAMETER);
+        bad(&w64(cp::HANDLE_LIST, 0), NtStatus::ACCESS_VIOLATION);
+        bad(&w32(cp::HANDLE_COUNT, 0x300), NtStatus::ACCESS_VIOLATION);
+        // A Local number is not a Broker call, and back.
+        assert_eq!(decode(&call(BLOCK), &cmem(), &Limits::default()).err(), Some(NtStatus::NOT_IMPLEMENTED));
+    }
+
+    #[test]
+    fn open_process_and_get_next_process_decode() {
+        let m = mem();
+        m.write_u32(OA + oa::LENGTH as u64, oa::SIZE as u32).unwrap();
+        m.write_u64(OUT + 0x40, 0x88).unwrap();
+        m.write_u64(OUT + 0x48, 0).unwrap();
+        let d = |c: RawCall| decode(&c, &m, &Limits::default());
+        let open = |out, oa_ptr, cid| RawCall::new(Sysno::NtOpenProcess, &[out, 0x1000, oa_ptr, cid]);
+        assert!(matches!(
+            d(open(OUT, OA, OUT + 0x40)),
+            Ok(NtRequest::OpenProcess { access: 0x1000, client_id: Some((0x88, 0)), .. })
+        ));
+        assert!(matches!(d(open(OUT, OA, 0)), Ok(NtRequest::OpenProcess { client_id: None, .. })));
+        assert_eq!(d(open(0, OA, OUT + 0x40)).err(), Some(NtStatus::ACCESS_VIOLATION));
+        assert_eq!(d(open(OUT + 2, OA, OUT + 0x40)).err(), Some(NtStatus::DATATYPE_MISALIGNMENT));
+        assert_eq!(d(open(OUT, 0, OUT + 0x40)).err(), Some(NtStatus::INVALID_PARAMETER));
+        assert_eq!(d(open(OUT, OA, 0xdead_0000)).err(), Some(NtStatus::ACCESS_VIOLATION));
+        assert_eq!(d(open(OUT, OA, u64::MAX - 3)).err(), Some(NtStatus::ACCESS_VIOLATION));
+        let next = |out| RawCall::new(Sysno::NtGetNextProcess, &[0, 0x1000, 2, 1, out]);
+        assert!(matches!(
+            d(next(OUT)),
+            Ok(NtRequest::GetNextProcess { process: Handle::NULL, access: 0x1000, attributes: 2, flags: 1, .. })
+        ));
+        assert_eq!(d(next(0)).err(), Some(NtStatus::ACCESS_VIOLATION));
+        assert_eq!(d(next(OUT + 1)).err(), Some(NtStatus::DATATYPE_MISALIGNMENT));
+    }
+}

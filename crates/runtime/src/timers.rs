@@ -152,6 +152,20 @@ fn run(gateway: &Weak<InProcessGateway>, shared: &Shared) -> std::io::Result<()>
 
 impl<H: Host> Runtime<H> {
     /// The scheduler, started on first use.
+    /// Start the scheduler now if the NT layer holds family timers (D277):
+    /// a child that inherited an armed timer and never sets one needs it
+    /// (D278).
+    pub(crate) fn start_family_timers(&self) -> Result<(), NtStatus> {
+        let Some(gateway) = &self.in_process else { return Ok(()) };
+        if !gateway.with_nt_layer(|nt| nt.has_family_timers()) {
+            return Ok(());
+        }
+        self.timer_scheduler(gateway)?.wake().map_err(|e| {
+            self.log(&format!("the timer scheduler has stopped: {e}"));
+            NtStatus::INSUFFICIENT_RESOURCES
+        })
+    }
+
     fn timer_scheduler(&self, gateway: &Arc<InProcessGateway>) -> Result<&Scheduler, NtStatus> {
         if let Some(s) = self.timers.get() {
             return Ok(s);

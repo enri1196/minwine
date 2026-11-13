@@ -45,7 +45,7 @@ ntdll.dll NtQueryDirectoryFile                         tested   tests=conformanc
 ntdll.dll NtQueryDirectoryFileEx                       partial  tests=conformance:ntdll_selfcheck,broker::tests::m4,nt_abi::tests   # SL_INDEX_SPECIFIED NOT_SUPPORTED
 ntdll.dll NtQueryFullAttributesFile                    tested   tests=conformance:ntdll_m4,broker::tests::m4
 ntdll.dll NtQueryInformationFile                       partial  tests=conformance:ntdll_io,conformance:k32_basics,conformance:k32_more,conformance:m8b_selfcheck,broker::tests,broker::tests::m4   # the classes of files, directories, std streams and devices programs use (basic, standard, internal, EA, access, position, mode, alignment, all, network open, attribute tag, id, name, normalized name, stream); others NOT_IMPLEMENTED
-ntdll.dll NtQueryInformationProcess                    partial  tests=conformance:ntdll_io,broker::tests,broker::tests::m4   # ProcessBasicInformation and ProcessCookie
+ntdll.dll NtQueryInformationProcess                    partial  tests=conformance:ntdll_io,broker::tests,broker::tests::m4,nt_layer::tests::m9_process,conformance:m9_createprocess   # ProcessBasicInformation and ProcessCookie; ProcessTimes; a child's ProcessBasicInformation and ProcessTimes (D278)
 ntdll.dll NtQueryObject                                partial  tests=conformance:ntdll_m4,broker::tests::m4,nt_abi::tests   # ObjectBasicInformation, ObjectNameInformation, ObjectTypeInformation, ObjectHandleFlagInformation
 ntdll.dll NtQueryPerformanceCounter                    tested   tests=conformance:ntdll_m4,runtime::dispatch::tests
 ntdll.dll NtQuerySystemInformation                     partial  tests=conformance:ntdll_io,broker::tests,broker::tests::m4   # SystemBasicInformation and SystemProcessorInformation
@@ -55,7 +55,7 @@ ntdll.dll NtQueryVolumeInformationFile                 partial  tests=conformanc
 ntdll.dll NtReadFile                                   tested   tests=conformance:ntdll_io,broker::tests,nt_abi::tests,nt_layer::pending::tests,nt_layer::tests::m9_io,gateway::tests::requests,runtime::dispatch::tests::apc,nt_layer::tests::m9_async,runtime::io::tests,conformance:m9_uring,conformance:m9_uring_held   # Event, ApcRoutine and ApcContext accepted (D255): pending-request registry, event reset at start and set after the IOSB, APC queued on the caller; the D255 choices where the documentation is silent are unverified natively; asynchronous file objects pend on the io_uring reactor (D257, D260), zero length completes at once, the IOSB is written Information then Status (D263), the file object's own event follows the request's (D260)
 ntdll.dll NtSetInformationFile                         partial  tests=conformance:ntdll_io,conformance:k32_basics,conformance:k32_more,broker::tests,broker::tests::m4   # basic, rename (ex), disposition (ex), position, allocation, end of file; others NOT_IMPLEMENTED
 ntdll.dll NtSetInformationObject                       tested   tests=conformance:ntdll_m4,conformance:ntdll_selfcheck,broker::tests::m4
-ntdll.dll NtTerminateProcess                           tested   tests=conformance:ntdll_io,conformance:ntdll_rtl,broker::tests,gateway::tests
+ntdll.dll NtTerminateProcess                           tested   tests=conformance:ntdll_io,conformance:ntdll_rtl,broker::tests,gateway::tests,nt_layer::tests::m9_process,conformance:m9_createprocess   # a child: its code, then SIGKILL through the pidfd (D278)
 ntdll.dll NtUnlockFile                                 tested   tests=conformance:k32_basics,conformance:ntdll_selfcheck,broker::tests::m4,nt_abi::tests
 ntdll.dll NtWriteFile                                  tested   tests=conformance:ntdll_io,broker::tests,nt_abi::tests,nt_layer::pending::tests,nt_layer::tests::m9_io,gateway::tests::requests,runtime::dispatch::tests::apc,nt_layer::tests::m9_async,runtime::io::tests,conformance:m9_uring,conformance:m9_uring_held   # Event, ApcRoutine and ApcContext accepted (D255): pending-request registry, event reset at start and set after the IOSB, APC queued on the caller; the D255 choices where the documentation is silent are unverified natively; asynchronous file objects pend on the io_uring reactor (D257, D260), zero length completes at once, the IOSB is written Information then Status (D263), the file object's own event follows the request's (D260)
 ntdll.dll RtlAcquirePebLock                            tested   tests=conformance:ntdll_m4
@@ -244,7 +244,7 @@ ntdll.dll ZwQueryVolumeInformationFile                 partial  tests=conformanc
 ntdll.dll ZwReadFile                                   tested   tests=conformance:ntdll_io,conformance:ntdll_rtl,broker::tests,nt_abi::tests,nt_layer::pending::tests,nt_layer::tests::m9_io,gateway::tests::requests,runtime::dispatch::tests::apc,nt_layer::tests::m9_async,runtime::io::tests,conformance:m9_uring,conformance:m9_uring_held   # (alias of NtReadFile); Event, ApcRoutine and ApcContext accepted (D255): pending-request registry, event reset at start and set after the IOSB, APC queued on the caller; the D255 choices where the documentation is silent are unverified natively; asynchronous file objects pend on the io_uring reactor (D257, D260), zero length completes at once, the IOSB is written Information then Status (D263), the file object's own event follows the request's (D260)
 ntdll.dll ZwSetInformationFile                         partial  tests=conformance:ntdll_io,conformance:k32_basics,conformance:k32_more,broker::tests,broker::tests::m4   # basic, rename (ex), disposition (ex), position, allocation, end of file; others NOT_IMPLEMENTED
 ntdll.dll ZwSetInformationObject                       tested   tests=conformance:ntdll_m4,conformance:ntdll_selfcheck,broker::tests::m4   # (alias of NtSetInformationObject)
-ntdll.dll ZwTerminateProcess                           tested   tests=conformance:ntdll_io,conformance:ntdll_rtl,broker::tests,gateway::tests   # (alias of NtTerminateProcess)
+ntdll.dll ZwTerminateProcess                           tested   tests=conformance:ntdll_io,conformance:ntdll_rtl,broker::tests,gateway::tests,nt_layer::tests::m9_process,conformance:m9_createprocess   # (alias of NtTerminateProcess)
 ntdll.dll ZwUnlockFile                                 tested   tests=conformance:k32_basics,conformance:ntdll_selfcheck,broker::tests::m4,nt_abi::tests   # (alias of NtUnlockFile)
 ntdll.dll ZwWriteFile                                  tested   tests=conformance:ntdll_io,conformance:ntdll_rtl,broker::tests,nt_abi::tests,nt_layer::pending::tests,nt_layer::tests::m9_io,gateway::tests::requests,runtime::dispatch::tests::apc,nt_layer::tests::m9_async,runtime::io::tests,conformance:m9_uring,conformance:m9_uring_held   # (alias of NtWriteFile); Event, ApcRoutine and ApcContext accepted (D255): pending-request registry, event reset at start and set after the IOSB, APC queued on the caller; the D255 choices where the documentation is silent are unverified natively; asynchronous file objects pend on the io_uring reactor (D257, D260), zero length completes at once, the IOSB is written Information then Status (D263), the file object's own event follows the request's (D260)
 
@@ -625,7 +625,7 @@ kernelbase.dll SetTimeZoneInformation                       implemented
 kernelbase.dll SystemTimeToFileTime                         tested   tests=conformance:k32_basics,conformance:k32_selfcheck,rtl::time
 kernelbase.dll SystemTimeToTzSpecificLocalTime              tested   tests=conformance:k32_more,rtl::time
 kernelbase.dll SystemTimeToTzSpecificLocalTimeEx            tested   tests=conformance:k32_selfcheck,rtl::time
-kernelbase.dll TerminateProcess                             tested   tests=conformance:k32_more
+kernelbase.dll TerminateProcess                             tested   tests=conformance:k32_more,conformance:m9_createprocess   # a child's code survives (D278)
 kernelbase.dll TlsAlloc                                     tested   tests=conformance:k32_basics,conformance:k32_selfcheck
 kernelbase.dll TlsFree                                      tested   tests=conformance:k32_basics,conformance:k32_selfcheck,conformance:k32_tlsthreads
 kernelbase.dll TlsGetValue                                  tested   tests=conformance:k32_basics
@@ -680,7 +680,7 @@ kernelbase.dll WriteFileEx                               tested   tests=conforma
 # (tests::inherit::a_name_in_one_family_is_not_found_by_an_independent_root):
 # cross-root named-object interoperability is not implemented and not tested.
 # Inheritable handles (D271) transfer only through a child bootstrap, which
-# CreateProcessW (Task 14, missing) will start.
+# CreateProcessW starts (Task 14, D278; conformance:m9_inherit_native).
 kernelbase.dll CallbackMayRunLong                       tested   tests=conformance:k32_pool
 kernelbase.dll CreateEventA                             tested   tests=conformance:k32_threads
 kernelbase.dll CreateEventExA                           tested   tests=conformance:k32_threads
@@ -782,12 +782,12 @@ ntdll.dll NtQuerySemaphore                              tested   tests=conforman
 ntdll.dll NtReleaseMutant                               tested   tests=conformance:ntdll_sync,conformance:k32_threads,broker::tests::m6,nt_abi::tests
 ntdll.dll NtReleaseSemaphore                            tested   tests=conformance:ntdll_sync,conformance:k32_threads,broker::tests::m6,nt_abi::tests
 ntdll.dll NtResetEvent                                  tested   tests=conformance:ntdll_sync,conformance:k32_threads,broker::tests::m6,nt_abi::tests
-ntdll.dll NtResumeThread                                tested   tests=conformance:ntdll_sync,conformance:k32_threads,broker::tests::m6
+ntdll.dll NtResumeThread                                tested   tests=conformance:ntdll_sync,conformance:k32_threads,broker::tests::m6,nt_layer::tests::m9_process,conformance:m9_createprocess   # a child's initial thread: the resume record at 0 (D278)
 ntdll.dll NtSetEvent                                    tested   tests=conformance:ntdll_sync,conformance:k32_threads,broker::tests::m6,nt_abi::tests
 ntdll.dll NtSetEventBoostPriority                       tested   tests=broker::tests::m6,nt_abi::tests
 ntdll.dll NtSetInformationThread                        partial  tests=conformance:k32_threads,conformance:m6_selfcheck,broker::tests::m6   # priority, base priority, affinity, start address, ideal processor, priority boost, hide from debugger, name: recorded, not applied (D75); others NOT_IMPLEMENTED
 ntdll.dll NtSignalAndWaitForSingleObject                tested   tests=conformance:ntdll_sync,conformance:k32_threads,broker::tests::m6,nt_abi::tests,runtime::dispatch::tests::apc,conformance:m9_apc,conformance:m9_apc_unhandled
-ntdll.dll NtSuspendThread                               partial  tests=conformance:k32_threads,conformance:m6_selfcheck,broker::tests::m6   # only a thread that has not run guest code yet (plan §1); a running one NOT_IMPLEMENTED
+ntdll.dll NtSuspendThread                               partial  tests=conformance:k32_threads,conformance:m6_selfcheck,broker::tests::m6,nt_layer::tests::m9_process   # only a thread that has not run guest code yet (plan §1); a running one NOT_IMPLEMENTED; a child's started initial thread NOT_SUPPORTED (D278)
 ntdll.dll NtTerminateThread                             partial  tests=conformance:k32_threads,conformance:m6_selfcheck,broker::tests::m6   # only a thread that has not run guest code yet (plan §1); a running one NOT_IMPLEMENTED
 ntdll.dll NtWaitForAlertByThreadId                      tested   tests=conformance:ntdll_sync,runtime::dispatch::tests,runtime::threads::tests
 ntdll.dll NtWaitForMultipleObjects                      tested   tests=conformance:ntdll_sync,conformance:k32_threads,broker::tests::m6,nt_abi::tests,runtime::dispatch::tests::apc,conformance:m9_apc,conformance:m9_apc_unhandled,conformance:m6_selfcheck
@@ -2313,3 +2313,25 @@ ntdll.dll TpCancelAsyncIoOperation                     tested   tests=conformanc
 ntdll.dll TpWaitForIoCompletion                        tested   tests=conformance:m9_tpio,conformance:m9_tpio_callbacks,conformance:m9_tpio_teardown   # FALSE waits for started operations too; TRUE drops queued callbacks and discards started ones (D268, the waits unverified natively)
 ntdll.dll TpReleaseIoCompletion                        tested   tests=conformance:m9_tpio,conformance:m9_tpio_callbacks,conformance:m9_tpio_teardown
 kernelbase.dll CreateThreadpoolIo                      tested   tests=conformance:m9_tpio,conformance:m9_tpio_callbacks,conformance:m9_tpio_teardown   # the application's callback in a word ntdll reserves in the TP_IO (D268)
+
+# M9 Task 14 (D278): application child processes. CreateProcessW resolves the
+# image and copies the command line, environment and directory in kernelbase,
+# then the private MinwineCreateProcess call launches minwine-child through
+# clone3 and execve with the Task 13 bootstrap; process objects are pidfds
+# with the child's D94 status record for the full exit code. The native
+# Windows run of m9_createprocess has not happened yet: the D278 choices it
+# would confirm are unverified natively.
+kernelbase.dll CreateProcessW                           partial  tests=conformance:m9_createprocess,conformance:m9_inherit_native,runtime::launch::tests,nt_abi::tests   # D278: STARTUPINFO std handles only when inherited (else the host streams), CREATE_NEW_CONSOLE/DETACHED_PROCESS keep the host streams, attribute lists other than the handle list ERROR_NOT_SUPPORTED, no 32-bit images, DEBUG_* refused
+kernelbase.dll CreateProcessA                           partial  tests=conformance:m9_createprocess   # strings through code page 1252; as CreateProcessW (D278)
+kernelbase.dll CreateProcessInternalW                   partial  tests=conformance:m9_createprocess   # a NULL token only; as CreateProcessW (D278)
+kernelbase.dll GetExitCodeProcess                       tested   tests=conformance:m9_createprocess,conformance:m9_inherit_native,nt_layer::tests::m9_process   # STILL_ACTIVE until reaped; 32-bit codes (D278)
+kernelbase.dll GetProcessId                             tested   tests=conformance:m9_createprocess,nt_layer::tests::m9_process
+kernelbase.dll GetProcessTimes                          tested   tests=conformance:m9_createprocess,nt_layer::tests::m9_process   # a child's kernel and user time from /proc (D278)
+kernelbase.dll OpenProcess                              partial  tests=conformance:m9_createprocess,nt_layer::tests::m9_process   # this process and its own children; another family member ERROR_NOT_SUPPORTED (D278)
+kernelbase.dll InitializeProcThreadAttributeList        tested   tests=conformance:m9_createprocess   # our opaque layout, Windows x64 sizes (D278)
+kernelbase.dll UpdateProcThreadAttribute                partial  tests=conformance:m9_createprocess   # stores known attributes; CreateProcess accepts only the handle list (D278)
+kernelbase.dll DeleteProcThreadAttributeList            tested   tests=conformance:m9_createprocess
+ntdll.dll NtOpenProcess                                 partial  tests=nt_layer::tests::m9_process,nt_abi::tests,conformance:m9_createprocess   # by client id: this process and its own children; another family member NOT_SUPPORTED (D278)
+ntdll.dll ZwOpenProcess                                 partial  tests=nt_layer::tests::m9_process,nt_abi::tests,conformance:m9_createprocess   # (alias of NtOpenProcess)
+ntdll.dll NtGetNextProcess                              partial  tests=nt_layer::tests::m9_process,nt_abi::tests   # this process, then its children in creation order (D278)
+ntdll.dll ZwGetNextProcess                              partial  tests=nt_layer::tests::m9_process,nt_abi::tests   # (alias of NtGetNextProcess)

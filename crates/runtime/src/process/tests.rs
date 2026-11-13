@@ -22,6 +22,8 @@ fn spec() -> ProcessSpec {
         number_of_processors: 4,
         std_handles: [Handle::STD_INPUT, Handle::STD_OUTPUT, Handle::STD_ERROR],
         current_directory: Handle(0x10),
+        command_line: None,
+        environment_block: None,
     }
 }
 

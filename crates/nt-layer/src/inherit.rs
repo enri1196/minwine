@@ -264,7 +264,9 @@ impl NtLayer {
                     file: s.core.file,
                     name: name_units(&s.name),
                 },
-                Object::Process | Object::Thread(_) => return Err(unsupported()),
+                Object::Process | Object::Thread(_) | Object::Child(_) | Object::ChildThread(_) => {
+                    return Err(unsupported());
+                }
             };
             if let Inherited::Port { id, .. } = &object {
                 ports.push(*id);

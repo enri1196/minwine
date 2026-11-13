@@ -145,6 +145,48 @@ pub mod io_completion {
     pub const FILE_COMPLETION_INFORMATION_SIZE: usize = 16;
 }
 
+/// Process access rights (D278): `PROCESS_*`, and the process type's
+/// generic mapping (10.0.19045: read 0x20410, write 0x20BEA, execute
+/// 0x121001).
+pub mod process {
+    use super::*;
+    pub const TERMINATE: u32 = 0x0001;
+    pub const CREATE_THREAD: u32 = 0x0002;
+    pub const VM_OPERATION: u32 = 0x0008;
+    pub const VM_READ: u32 = 0x0010;
+    pub const VM_WRITE: u32 = 0x0020;
+    pub const DUP_HANDLE: u32 = 0x0040;
+    pub const CREATE_PROCESS: u32 = 0x0080;
+    pub const SET_QUOTA: u32 = 0x0100;
+    pub const SET_INFORMATION: u32 = 0x0200;
+    pub const QUERY_INFORMATION: u32 = 0x0400;
+    pub const SUSPEND_RESUME: u32 = 0x0800;
+    pub const QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+    pub const ALL_ACCESS: u32 = STANDARD_RIGHTS_REQUIRED | SYNCHRONIZE | 0xFFFF;
+    pub const MAPPING: Mapping = Mapping {
+        read: STANDARD_RIGHTS | VM_READ | QUERY_INFORMATION,
+        write: STANDARD_RIGHTS
+            | CREATE_THREAD
+            | VM_OPERATION
+            | VM_WRITE
+            | DUP_HANDLE
+            | CREATE_PROCESS
+            | SET_QUOTA
+            | SET_INFORMATION
+            | SUSPEND_RESUME,
+        execute: STANDARD_RIGHTS | SYNCHRONIZE | QUERY_LIMITED_INFORMATION | TERMINATE,
+        all: ALL_ACCESS,
+    };
+    /// The valid access bits.
+    pub const VALID: u32 = ALL_ACCESS;
+    /// A full query right implies the limited one.
+    pub const fn with_implied(mask: u32) -> u32 {
+        if mask & QUERY_INFORMATION != 0 { mask | QUERY_LIMITED_INFORMATION } else { mask }
+    }
+    /// `NtGetNextProcess` `Flags`: 1 walks backwards.
+    pub const NEXT_FLAGS_VALID: u32 = 1;
+}
+
 pub mod thread {
     use super::*;
     pub const TERMINATE: u32 = 0x0001;

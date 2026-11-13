@@ -43,6 +43,10 @@ pub struct ProcessSpec {
     /// the process parameters.
     pub std_handles: [Handle; 3],
     pub current_directory: Handle,
+    /// An application child's exact command line and environment block
+    /// (D278), instead of `args` and `env`.
+    pub command_line: Option<String>,
+    pub environment_block: Option<Vec<u8>>,
 }
 
 /// The mapped executable, as [`build`] needs it.
@@ -221,9 +225,15 @@ pub fn build<H: Host>(vm: &mut Vm<H>, spec: &ProcessSpec, exe: &ExeInfo) -> Resu
     let image_path = spec.image_path.clone();
     let mut argv = vec![image_path.clone()];
     argv.extend(spec.args.iter().cloned());
-    let command_line = lp::command_line(&argv)?;
+    let command_line = match &spec.command_line {
+        Some(c) => c.clone(),
+        None => lp::command_line(&argv)?,
+    };
     debug_assert!(valid_client_id(spec.process_id) && valid_client_id(spec.thread_id));
-    let env_block = lp::environment_block(&lp::environment(spec.number_of_processors, &spec.env)?)?;
+    let env_block = match &spec.environment_block {
+        Some(b) => b.clone(),
+        None => lp::environment_block(&lp::environment(spec.number_of_processors, &spec.env)?)?,
+    };
     let stack_size = stack_reserve(exe.stack_reserve)?;
 
     // The stack: the lowest page stays reserved as the guard page, the rest

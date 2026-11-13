@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-277 entries: 266 active, 11 superseded.
+279 entries: 268 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -302,5 +302,7 @@ is in `claude.md`, section "Decisions".
 | D275 | M9 Task 13: native evidence: inheritable completion ports and waitable timers reach the child (amends D271) | active | M9 | D276 | — | [D275-m9-task-13-native-evidence-inheritable-ports-and-timers-reach-the-child-amends-d271.md](D275-m9-task-13-native-evidence-inheritable-ports-and-timers-reach-the-child-amends-d271.md) |
 | D276 | M9 Task 13: the user's decisions on the four Task 13 choices | active | M9 | — | — | [D276-m9-task-13-the-users-decisions-on-the-task-13-choices.md](D276-m9-task-13-the-users-decisions-on-the-task-13-choices.md) |
 | D277 | M9 Task 13: family waitable timers and family completion ports | active | M9 | — | — | [D277-m9-task-13-family-waitable-timers-and-family-completion-ports.md](D277-m9-task-13-family-waitable-timers-and-family-completion-ports.md) |
+| D278 | M9 Task 14: CreateProcess through a private child entry, a clone3/exec stub and pidfd-backed process objects | active | M9 | — | — | [D278-m9-task-14-createprocess-a-private-child-entry-clone3-exec-and-pidfd-process-objects.md](D278-m9-task-14-createprocess-a-private-child-entry-clone3-exec-and-pidfd-process-objects.md) |
+| D279 | M9 evidence: a GitHub-hosted Windows runner counts as native evidence | active | M9 | — | — | [D279-m9-evidence-a-github-hosted-windows-runner-counts-as-native-evidence.md](D279-m9-evidence-a-github-hosted-windows-runner-counts-as-native-evidence.md) |
 
 <!-- index:end -->

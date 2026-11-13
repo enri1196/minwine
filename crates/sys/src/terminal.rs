@@ -166,6 +166,21 @@ pub fn outcome(kind: Kind, status: u32) -> (Kind, u32) {
     (kind, winner as u32)
 }
 
+/// Parse one record: its kind (1 to 4) and NTSTATUS, or `None` unless the
+/// bytes are exactly one valid version-1 record (D94's validation: length,
+/// magic, version, kind). A child's parent reads it (D278).
+pub fn parse(bytes: &[u8]) -> Option<(u32, u32)> {
+    if bytes.len() != RECORD_SIZE || &bytes[..4] != b"MWST" {
+        return None;
+    }
+    let u16_at = |o: usize| u16::from_le_bytes([bytes[o], bytes[o + 1]]);
+    let u32_at = |o: usize| u32::from_le_bytes([bytes[o], bytes[o + 1], bytes[o + 2], bytes[o + 3]]);
+    if u16_at(4) != 1 || u16_at(6) as usize != RECORD_SIZE || !(1..=4).contains(&u32_at(8)) {
+        return None;
+    }
+    Some((u32_at(8), u32_at(12)))
+}
+
 /// Best-effort fatal diagnostic. Returns false when CLI reporting is inactive
 /// so the legacy signal handler can retain its existing stderr behavior.
 pub fn diagnostic(bytes: &[u8]) -> bool {

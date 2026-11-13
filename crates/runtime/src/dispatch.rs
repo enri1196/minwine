@@ -126,6 +126,8 @@ pub struct Runtime<H: Host> {
     /// The io_uring reactor (D257), the NT layer's executor of
     /// asynchronous requests; its ring starts at the first one.
     pub(crate) io: Option<crate::io::Reactor>,
+    /// The child entry and prefix for `CreateProcess` (D278).
+    pub(crate) launch: OnceLock<crate::launch::Launch>,
 }
 
 impl<H: Host> std::fmt::Debug for Runtime<H> {
@@ -213,6 +215,7 @@ impl<H: Host> Runtime<H> {
             windows: Arc::new(Mutex::new(nt_layer::windows::Desktop::default())),
             timers: OnceLock::new(),
             io: None,
+            launch: OnceLock::new(),
         }
     }
 
@@ -804,6 +807,24 @@ impl<H: Host> Runtime<H> {
                         }
                         status(s)
                     }
+                }
+            }
+            LocalRequest::CreateProcess(req) => {
+                // The launch blocks (exec, the acknowledgement): counted as
+                // parked so a process exit can go on (D72).
+                match blocked(|| self.launch(&req)) {
+                    Ok(c) => {
+                        use nt_types::layout::create_process as cp;
+                        let at = |o: usize| req.block.addr() + o as u64;
+                        let outputs = vec![
+                            Output::u64(guest_mem::GuestPtr::new(at(cp::PROCESS_HANDLE)), c.process.0),
+                            Output::u64(guest_mem::GuestPtr::new(at(cp::THREAD_HANDLE)), c.thread.0),
+                            Output::u32(guest_mem::GuestPtr::new(at(cp::PROCESS_ID)), c.pid),
+                            Output::u32(guest_mem::GuestPtr::new(at(cp::THREAD_ID)), c.tid),
+                        ];
+                        reply(NtReply::Out { status: NtStatus::SUCCESS, outputs }, mem)
+                    }
+                    Err(s) => status(s),
                 }
             }
             LocalRequest::FlushVirtualMemory { process, base_ptr, base, size_ptr, size, io_status } => {

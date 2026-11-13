@@ -48,6 +48,7 @@ pub mod inherit;
 mod objects;
 pub mod pending;
 pub mod ports;
+pub mod process;
 pub mod sections;
 pub mod sync;
 pub mod threads;
@@ -289,6 +290,10 @@ pub struct NtLayer {
     /// The thread that called `NtTerminateProcess(NULL)`: from then on
     /// only it is served (D72).
     exiting: Option<u32>,
+    /// The children this process created, in creation order (D278).
+    children: Vec<std::sync::Weak<process::ChildProcess>>,
+    /// The process's creation time, an NT system time (`ProcessTimes`).
+    create_time: u64,
 }
 
 impl NtLayer {
@@ -344,6 +349,8 @@ impl NtLayer {
             always_signaled,
             lock_event,
             exiting: None,
+            children: Vec::new(),
+            create_time: 0,
         }
     }
 
@@ -859,7 +866,8 @@ impl NtLayer {
             NtRequest::CancelIoFileEx { file, request, io_status } => files::cancel_io(self, file, request, io_status),
             NtRequest::CancelIoFile { file, io_status } => files::cancel_io_thread(self, ctx, file, io_status),
             NtRequest::QueryInformationProcess { process, class, buffer, length, return_length } => {
-                info::query_process(self, process, class, length, buffer.addr())
+                process::query(self, process, class, length, buffer.addr())
+                    .unwrap_or_else(|| info::query_process(self, process, class, length, buffer.addr()))
                     .map(|data| query_reply(buffer.addr(), data, return_length))
             }
             NtRequest::QuerySystemInformation { class, buffer, length, return_length } => {
@@ -892,22 +900,40 @@ impl NtLayer {
                 threads::alert(self, ctx, thread).map(|()| NtReply::Status(NtStatus::SUCCESS))
             }
             NtRequest::SuspendResume { thread, resume, previous } => {
-                threads::suspend_resume(self, ctx, thread, resume, previous)
+                process::suspend_resume(self, thread, resume, previous)
+                    .unwrap_or_else(|| threads::suspend_resume(self, ctx, thread, resume, previous))
+            }
+            NtRequest::OpenProcess { handle_out, access, object, client_id } => {
+                process::open(self, handle_out, access, &object, client_id)
+            }
+            NtRequest::GetNextProcess { process, access, attributes, flags, handle_out } => {
+                process::get_next(self, process, access, attributes, flags, handle_out)
             }
             NtRequest::OpenThread { handle_out, access, object, client_id } => {
                 threads::open(self, handle_out, access, &object, client_id)
             }
             NtRequest::QueryInformationThread { thread, class, buffer, length, return_length } => {
-                threads::query(self, ctx, thread, class, length, buffer.addr()).map(|(status, data, needed)| {
-                    let mut outputs = Vec::new();
-                    if !data.is_empty() {
-                        outputs.push(Output::new(buffer.addr(), data));
-                    }
-                    if let Some(rl) = return_length {
-                        outputs.push(Output::u32(rl, needed));
-                    }
-                    NtReply::Out { status, outputs }
-                })
+                let child = process::query_thread(self, thread, class).map(|r| {
+                    r.and_then(|data| {
+                        if length as usize != data.len() {
+                            return Err(NtStatus::INFO_LENGTH_MISMATCH);
+                        }
+                        let n = data.len() as u32;
+                        Ok((NtStatus::SUCCESS, data, n))
+                    })
+                });
+                child.unwrap_or_else(|| threads::query(self, ctx, thread, class, length, buffer.addr())).map(
+                    |(status, data, needed)| {
+                        let mut outputs = Vec::new();
+                        if !data.is_empty() {
+                            outputs.push(Output::new(buffer.addr(), data));
+                        }
+                        if let Some(rl) = return_length {
+                            outputs.push(Output::u32(rl, needed));
+                        }
+                        NtReply::Out { status, outputs }
+                    },
+                )
             }
             NtRequest::SetInformationThread { thread, class, data, name } => {
                 threads::set(self, ctx, thread, class, &data, name.as_deref()).map(NtReply::Status)
@@ -952,8 +978,12 @@ impl NtLayer {
         if process == Handle::CURRENT_THREAD {
             return Err(NtStatus::OBJECT_TYPE_MISMATCH);
         }
-        // Other processes are a non-goal (plan §1): any real handle is the
-        // wrong object type, and anything else is invalid.
+        // A child this process created (D278).
+        if let Some(r) = process::terminate(self, process, exit_status) {
+            return r;
+        }
+        // Any other real handle is the wrong object type, and anything else
+        // is invalid.
         self.handles.get(process)?;
         Err(NtStatus::OBJECT_TYPE_MISMATCH)
     }

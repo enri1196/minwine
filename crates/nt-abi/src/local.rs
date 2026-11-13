@@ -174,6 +174,8 @@ pub enum LocalRequest {
         period: u32,
         previous: Option<GuestPtr<u8>>,
     },
+    /// `MinwineCreateProcess(Request)` (D278): the request block, copied in.
+    CreateProcess(CreateProcess),
     /// `NtCancelTimer(TimerHandle, CurrentState)` (D253).
     CancelTimer {
         timer: Handle,
@@ -222,6 +224,89 @@ pub enum LocalRequest {
         size: u64,
         io_status: GuestPtr<crate::IoStatusBlock>,
     },
+}
+
+/// `MinwineCreateProcess`'s request block (D278,
+/// `nt_types::layout::create_process`), decoded: every string copied once.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CreateProcess {
+    /// The block, where the outputs go.
+    pub block: GuestPtr<u8>,
+    pub image: Vec<u16>,
+    pub command_line: Vec<u16>,
+    /// The whole block, its double NUL included.
+    pub environment: Vec<u16>,
+    pub current_directory: Vec<u16>,
+    pub creation_flags: u32,
+    pub startup_flags: u32,
+    /// `create_process::FLAG_*`.
+    pub flags: u32,
+    /// The handle list attribute's handles, when present.
+    pub handle_list: Option<Vec<Handle>>,
+    pub std_handles: [Handle; 3],
+}
+
+fn read_units(mem: &dyn GuestMemory, addr: u64, len: u32, max: u32) -> Result<Vec<u16>, NtStatus> {
+    if len > max {
+        return Err(NtStatus::INVALID_PARAMETER);
+    }
+    if len == 0 {
+        return Ok(Vec::new());
+    }
+    if addr == 0 {
+        return Err(NtStatus::ACCESS_VIOLATION);
+    }
+    let bytes = mem.read_vec(addr, len as usize * 2)?;
+    Ok(bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect())
+}
+
+fn decode_create_process(mem: &dyn GuestMemory, block: u64) -> Result<CreateProcess, NtStatus> {
+    use nt_types::layout::create_process as cp;
+    let ptr = out_ptr::<u8>(block, 8)?;
+    let raw = mem.read_vec(block, cp::SIZE)?;
+    let u32_at = |o: usize| u32::from_le_bytes(raw[o..o + 4].try_into().unwrap_or([0; 4]));
+    let u64_at = |o: usize| u64::from_le_bytes(raw[o..o + 8].try_into().unwrap_or([0; 8]));
+    let flags = u32_at(cp::FLAGS);
+    if flags & !cp::FLAGS_VALID != 0 {
+        return Err(NtStatus::INVALID_PARAMETER);
+    }
+    let image = read_units(mem, u64_at(cp::IMAGE), u32_at(cp::IMAGE_LEN), cp::MAX_STRING)?;
+    let command_line = read_units(mem, u64_at(cp::COMMAND_LINE), u32_at(cp::COMMAND_LINE_LEN), cp::MAX_STRING)?;
+    let environment = read_units(mem, u64_at(cp::ENVIRONMENT), u32_at(cp::ENVIRONMENT_LEN), cp::MAX_ENVIRONMENT)?;
+    let current_directory =
+        read_units(mem, u64_at(cp::CURRENT_DIRECTORY), u32_at(cp::CURRENT_DIRECTORY_LEN), cp::MAX_STRING)?;
+    // The environment block ends with its double NUL (an empty one is two
+    // NULs); a path is never empty.
+    if image.is_empty() || current_directory.is_empty() || !environment.ends_with(&[0, 0]) {
+        return Err(NtStatus::INVALID_PARAMETER);
+    }
+    let count = u32_at(cp::HANDLE_COUNT);
+    let handle_list = if flags & cp::FLAG_HANDLE_LIST != 0 {
+        if count > cp::MAX_HANDLES {
+            return Err(NtStatus::INVALID_PARAMETER);
+        }
+        let list = u64_at(cp::HANDLE_LIST);
+        if count != 0 && list == 0 {
+            return Err(NtStatus::ACCESS_VIOLATION);
+        }
+        let bytes = if count == 0 { Vec::new() } else { mem.read_vec(list, count as usize * 8)? };
+        Some(bytes.chunks_exact(8).map(|c| Handle(u64::from_le_bytes(c.try_into().unwrap_or([0; 8])))).collect())
+    } else {
+        None
+    };
+    let std = |i: usize| Handle(u64_at(cp::STD_HANDLES + 8 * i));
+    Ok(CreateProcess {
+        block: ptr,
+        image,
+        command_line,
+        environment,
+        current_directory,
+        creation_flags: u32_at(cp::CREATION_FLAGS),
+        startup_flags: u32_at(cp::STARTUP_FLAGS),
+        flags,
+        handle_list,
+        std_handles: [std(0), std(1), std(2)],
+    })
 }
 
 /// `NtMapViewOfSection`, decoded.
@@ -476,6 +561,7 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory) -> Result<LocalRequest, NtS
                 previous: state_out(mem, a[6])?,
             })
         }
+        Sysno::MinwineCreateProcess => decode_create_process(mem, a[0]).map(LocalRequest::CreateProcess),
         Sysno::NtCancelTimer => Ok(LocalRequest::CancelTimer { timer: Handle(a[0]), current: state_out(mem, a[1])? }),
         Sysno::LdrShutdownThread => Ok(LocalRequest::ShutdownThread),
         Sysno::LdrLockLoaderLock => {

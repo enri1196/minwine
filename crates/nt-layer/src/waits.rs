@@ -517,6 +517,8 @@ fn waitable(b: &NtLayer, ctx: &CallCtx, h: Handle) -> Result<SyncObject, NtStatu
         Object::Sync(s) => s.obj.clone(),
         Object::Thread(t) => t.exited.clone(),
         Object::Process => b.process_event.clone(),
+        // Set when the child has ended and its exit code is known (D278).
+        Object::Child(c) | Object::ChildThread(c) => c.exited.clone(),
         // An asynchronous file object waits for its own event (D260).
         Object::File(f) => f.signal.clone().unwrap_or_else(|| b.always_signaled.clone()),
         Object::StdStream(_) | Object::NullDevice => b.always_signaled.clone(),

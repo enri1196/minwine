@@ -67,7 +67,7 @@ pub extern "system" fn SetEnvironmentVariableA(name: u64, value: u64) -> u32 {
 
 /// The process's block and its size in units, with the PEB lock held by
 /// the caller.
-fn block() -> (u64, usize) {
+pub(crate) fn block() -> (u64, usize) {
     let b = read_u64(base::params() + pp::ENVIRONMENT as u64);
     let mut i = 0usize;
     while read_u16(b + 2 * i as u64) != 0 || read_u16(b + 2 * i as u64 + 2) != 0 {

@@ -48,6 +48,7 @@ pub mod client;
 pub mod clock;
 pub mod dispatch;
 pub mod io;
+pub mod launch;
 pub mod local;
 pub mod modules;
 mod platform;
@@ -223,6 +224,9 @@ pub struct RunConfig {
     /// Explicit development overlays; None uses the persistent drive.
     pub system32: Option<PathBuf>,
     pub work_dir: Option<PathBuf>,
+    /// The private child entry, `minwine-child` (D278); None: no
+    /// `CreateProcess`.
+    pub child_entry: Option<PathBuf>,
 }
 
 fn host_err(what: &'static str) -> impl FnOnce(std::io::Error) -> RunError {
@@ -289,6 +293,13 @@ struct Startup {
     current_directory: String,
     args: Vec<String>,
     env: Vec<(String, String)>,
+    /// An application child's exact command line and environment block
+    /// (D278).
+    command_line: Option<String>,
+    environment_block: Option<Vec<u8>>,
+    /// A suspended child's bootstrap socket: its initial thread waits there
+    /// for the resume record (D278).
+    resume: Option<Arc<std::os::fd::OwnedFd>>,
 }
 
 /// Run one process with direct in-process NT dispatch (D93). This is not a
@@ -296,18 +307,107 @@ struct Startup {
 pub fn run(cfg: RunConfig) -> Result<u32, RunError> {
     let vm = claim_guest_range()?;
     let nproc = number_of_processors();
-    let nt_layer = nt_layer(&cfg, nproc)?;
+    let mut nt_layer = nt_layer(&cfg, nproc)?;
+    nt_layer.set_create_time(clock::TimeBase::new().system_time());
+    use std::os::unix::ffi::OsStrExt;
+    let bytes = |p: &PathBuf| p.as_os_str().as_bytes().to_vec();
+    let prefix = children::Prefix {
+        drive_c: Some(bytes(&cfg.drive_c)),
+        system32: cfg.system32.as_ref().map(bytes),
+        work: cfg.work_dir.as_ref().map(bytes),
+    };
     let startup = Startup {
         identity: nt_layer.startup_info(),
         image_path: cfg.image_path,
         current_directory: cfg.current_directory,
         args: cfg.args,
         env: cfg.env,
+        command_line: None,
+        environment_block: None,
+        resume: None,
     };
     let mem = direct_memory()?;
     let gw = Arc::new(InProcessGateway::new(nt_layer, mem, Limits::default()));
     let rt = Runtime::new_in_process(vm, gw, startup.identity.main_thread);
+    if let Some(child_entry) = cfg.child_entry {
+        let _ = rt.launch.set(launch::Launch { child_entry, prefix });
+    }
     run_prepared(rt, startup)
+}
+
+/// The private child entry (D278): build this process from the bootstrap on
+/// `sock` (descriptor 3), acknowledge, and run it. Before the acknowledgement
+/// every failure is acknowledged with its NTSTATUS and returned. The terminal
+/// channel (descriptor 4) is the caller's to install first.
+pub fn run_child(sock: std::os::fd::OwnedFd, child_entry: Option<PathBuf>) -> Result<u32, RunError> {
+    use std::os::fd::AsFd;
+    let refuse = |sock: &std::os::fd::OwnedFd, what: String, status: NtStatus| {
+        let _ = children::ack(sock.as_fd(), status.to_raw());
+        RunError::Status { what, status }
+    };
+    let (boot, mut fds) = children::receive(sock.as_fd()).map_err(|e| {
+        let status = match e {
+            children::BootError::Malformed(_) | children::BootError::Truncated => NtStatus::INVALID_PARAMETER,
+            _ => NtStatus::UNSUCCESSFUL,
+        };
+        refuse(&sock, format!("the bootstrap: {e:?}"), status)
+    })?;
+    let text = |units: &[u16], what: &str| {
+        String::from_utf16(units).map_err(|_| refuse(&sock, format!("the {what}"), NtStatus::INVALID_PARAMETER))
+    };
+    let image_path = text(&boot.image, "image path")?;
+    let current_directory = text(&boot.current_directory, "current directory")?;
+    let command_line = text(&boot.command_line, "command line")?;
+    let environment_block: Vec<u8> = boot.environment.iter().flat_map(|u| u.to_le_bytes()).collect();
+    let vm = claim_guest_range().map_err(|e| refuse(&sock, e.to_string(), NtStatus::NO_MEMORY))?;
+    let nproc = number_of_processors();
+    let system = SystemInfo { number_of_processors: nproc, physical_pages: SystemInfo::DEFAULT_PHYSICAL_PAGES };
+    let mut nt_layer = children::nt_layer(&boot, &mut fds, Streams::host(), system)
+        .map_err(|s| refuse(&sock, "the child's NT layer".into(), s))?;
+    nt_layer.set_cookie(random_u32());
+    nt_layer.set_create_time(clock::TimeBase::new().system_time());
+    let identity = nt_layer.startup_info();
+    let mem = direct_memory().map_err(|e| refuse(&sock, e.to_string(), NtStatus::NO_MEMORY))?;
+    let gw = Arc::new(InProcessGateway::new(nt_layer, mem, Limits::default()));
+    let rt = Runtime::new_in_process(vm, gw, identity.main_thread);
+    if let Some(child_entry) = child_entry {
+        let _ = rt.launch.set(launch::Launch { child_entry, prefix: boot.prefix.clone() });
+    }
+    rt.start_family_timers().map_err(|s| refuse(&sock, "the timer scheduler".into(), s))?;
+    let suspended = boot.thread_flags & 1 != 0;
+    children::ack(sock.as_fd(), 0).map_err(host_err("acknowledging the bootstrap"))?;
+    let startup = Startup {
+        identity,
+        image_path,
+        current_directory,
+        args: Vec::new(),
+        env: Vec::new(),
+        command_line: Some(command_line),
+        environment_block: Some(environment_block),
+        resume: suspended.then(|| Arc::new(sock)),
+    };
+    run_prepared(rt, startup)
+}
+
+/// A suspended child's initial thread (D278): wait for the resume record on
+/// the bootstrap socket. A parent that ends first leaves it suspended, as on
+/// Windows.
+fn wait_for_resume(sock: &std::os::fd::OwnedFd) {
+    use std::os::fd::AsFd;
+    loop {
+        let mut buf = [0u8; 17];
+        match sys::fd::recv_with_fds(sock.as_fd(), &mut buf) {
+            Ok(r) if r.len == 16 && buf[..16] == nt_layer::process::RESUME_RECORD => return,
+            Ok(r) if r.len == 0 && r.fds.is_empty() => loop {
+                std::thread::park();
+            },
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(_) => loop {
+                std::thread::park();
+            },
+        }
+    }
 }
 
 /// Host stack of the guest main thread's host thread: process
@@ -388,6 +488,8 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
         current_directory_path: startup.current_directory.clone(),
         args: startup.args.clone(),
         env: startup.env.clone(),
+        command_line: startup.command_line.clone(),
+        environment_block: startup.environment_block.clone(),
         process_id: identity.main_thread.pid as u64,
         thread_id: identity.main_thread.tid as u64,
         number_of_processors: identity.number_of_processors,
@@ -420,6 +522,10 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
         other => {
             return Err(RunError::Host { what: "starting the main thread", err: format!("{other:?}") });
         }
+    }
+    // CREATE_SUSPENDED (D278): no guest code before the resume.
+    if let Some(sock) = &startup.resume {
+        wait_for_resume(sock);
     }
     let enter = |entry, args| {
         sys::entry::enter_guest(entry, p.stack_base, args)

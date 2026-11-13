@@ -1,0 +1,493 @@
+//! `CreateProcess` and the process identity functions (M9 Task 14, D278):
+//! the Win32 side. Name resolution, the command line, the environment block,
+//! the current directory, `STARTUPINFO` and attribute lists are done here;
+//! the runtime launches the child through the private `MinwineCreateProcess`
+//! call (`nt_types::layout::create_process`).
+
+use guest_common::ptr::{self, addr_of, read_u16, read_u32, read_u64, write_u32, write_u64};
+use nt_types::layout::create_process as cp;
+use nt_types::{Handle, NtStatus, RawCall, Sysno};
+
+use crate::base::{self, Block, TRUE, Wide, err, fail};
+use crate::imports;
+
+/// `PROC_THREAD_ATTRIBUTE_LIST`, our opaque layout (D278): a 24-byte header
+/// (flags `u32`, capacity `u32`, count `u32`, reserved `u32`, reserved
+/// `u64`), then 24 bytes per attribute (id, size, value pointer). The sizes
+/// are those `InitializeProcThreadAttributeList` reports on Windows x64.
+mod list {
+    pub const HEADER: u64 = 24;
+    pub const ENTRY: u64 = 24;
+    pub const CAPACITY: u64 = 4;
+    pub const COUNT: u64 = 8;
+    /// Windows refuses more (`PROC_THREAD_ATTRIBUTE_*` has fewer kinds).
+    pub const MAX_COUNT: u32 = 30;
+}
+
+/// `STARTUPINFOEXW`: `lpAttributeList` follows the 104-byte `STARTUPINFOW`.
+const STARTUPINFO_SIZE: u32 = 104;
+const STARTUPINFOEX_SIZE: u32 = 112;
+const ERROR_BAD_LENGTH: u32 = 24;
+
+/// A growing UTF-16 buffer on the process heap.
+struct Units {
+    block: Option<Block>,
+    len: usize,
+    cap: usize,
+}
+
+impl Units {
+    fn new() -> Units {
+        Units { block: None, len: 0, cap: 0 }
+    }
+
+    fn push(&mut self, u: u16) -> bool {
+        if self.len == self.cap {
+            let cap = (self.cap * 2).max(64);
+            let Some(b) = Block::new(2 * cap as u64) else { return false };
+            if let Some(old) = &self.block {
+                ptr::copy(b.0, old.0, 2 * self.len as u64);
+            }
+            self.block = Some(b);
+            self.cap = cap;
+        }
+        ptr::write_u16(self.ptr() + 2 * self.len as u64, u);
+        self.len += 1;
+        true
+    }
+
+    fn extend_from(&mut self, src: u64, n: usize) -> bool {
+        (0..n).all(|i| self.push(read_u16(src + 2 * i as u64)))
+    }
+
+    fn ptr(&self) -> u64 {
+        self.block.as_ref().map_or(0, |b| b.0)
+    }
+}
+
+fn is_space(c: u16) -> bool {
+    c == b' ' as u16 || c == b'\t' as u16
+}
+
+/// `SearchPathW(NULL, name, ".exe")` into `out` (32,768 units): the full
+/// path's length, or 0.
+fn search(name: u64, out: u64) -> u32 {
+    let ext = [b'.' as u16, b'e' as u16, b'x' as u16, b'e' as u16, 0];
+    let mut ext = ext;
+    let n = crate::fileops::SearchPathW(0, name, addr_of(&mut ext), 32768, out, 0);
+    if n >= 32768 { 0 } else { n }
+}
+
+/// The module to run when `lpApplicationName` is NULL (D278): the first
+/// token of the command line, quoted or each longer prefix ending before a
+/// white space, searched with `.exe`. The full path's length in `out`.
+fn module_of_command_line(cmd: u64, out: u64) -> Result<u32, u32> {
+    let n = ptr::wcslen(cmd);
+    let Some(name) = Block::new(2 * (n as u64 + 1)) else { return Err(err::NOT_ENOUGH_MEMORY) };
+    let try_prefix = |from: usize, to: usize| -> u32 {
+        ptr::copy(name.0, cmd + 2 * from as u64, 2 * (to - from) as u64);
+        ptr::write_u16(name.0 + 2 * (to - from) as u64, 0);
+        if to == from { 0 } else { search(name.0, out) }
+    };
+    if n > 0 && read_u16(cmd) == b'"' as u16 {
+        let end = (1..n).find(|&i| read_u16(cmd + 2 * i as u64) == b'"' as u16).unwrap_or(n);
+        return match try_prefix(1, end) {
+            0 => Err(err::FILE_NOT_FOUND),
+            len => Ok(len),
+        };
+    }
+    // Each white space ends a candidate; the whole line is the last.
+    let mut at = 0;
+    while at < n {
+        let c = read_u16(cmd + 2 * at as u64);
+        if is_space(c) && at > 0 {
+            let len = try_prefix(0, at);
+            if len != 0 {
+                return Ok(len);
+            }
+        }
+        at += 1;
+    }
+    match try_prefix(0, n) {
+        0 => Err(err::FILE_NOT_FOUND),
+        len => Ok(len),
+    }
+}
+
+/// Copy an environment block (D278): NULL is this process's; else up to its
+/// double NUL, UTF-16 with `CREATE_UNICODE_ENVIRONMENT`, else code page 1252.
+fn environment(env: u64, unicode: bool) -> Option<Units> {
+    let mut u = Units::new();
+    if env == 0 {
+        imports::RtlAcquirePebLock();
+        let (b, n) = crate::env::block();
+        let ok = u.extend_from(b, n);
+        imports::RtlReleasePebLock();
+        return ok.then_some(u);
+    }
+    if unicode {
+        let mut i = 0usize;
+        while read_u16(env + 2 * i as u64) != 0 || read_u16(env + 2 * i as u64 + 2) != 0 {
+            i += 1;
+        }
+        return u.extend_from(env, i + 2).then_some(u);
+    }
+    let mut i = 0usize;
+    while ptr::read_u8(env + i as u64) != 0 || ptr::read_u8(env + i as u64 + 1) != 0 {
+        i += 1;
+    }
+    (0..i + 2).all(|k| u.push(rtl::cp1252::to_unicode(ptr::read_u8(env + k as u64)))).then_some(u)
+}
+
+/// Is `p` an existing directory?
+fn is_directory(p: u64) -> bool {
+    let a = crate::fileops::GetFileAttributesW(p);
+    a != u32::MAX && a & nt_types::file::attribute::DIRECTORY != 0
+}
+
+/// The `PROC_THREAD_ATTRIBUTE_HANDLE_LIST` of a list (D278): `Ok(None)` if
+/// there is none; any other attribute is `ERROR_NOT_SUPPORTED`.
+fn handle_list(list: u64) -> Result<Option<(u64, u32)>, u32> {
+    if list == 0 {
+        return Ok(None);
+    }
+    let count = read_u32(list + list::COUNT);
+    let mut found = None;
+    for i in 0..count as u64 {
+        let e = list + list::HEADER + i * list::ENTRY;
+        match read_u64(e) {
+            cp::ATTRIBUTE_HANDLE_LIST => found = Some((read_u64(e + 16), (read_u64(e + 8) / 8) as u32)),
+            _ => return Err(err::NOT_SUPPORTED),
+        }
+    }
+    Ok(found)
+}
+
+/// The inheritance bit of a `SECURITY_ATTRIBUTES` (NULL: none).
+fn inherits(sa: u64) -> bool {
+    sa != 0 && read_u32(sa + 16) != 0
+}
+
+#[allow(clippy::too_many_arguments)]
+fn create(
+    app: u64,
+    cmd: u64,
+    process_attributes: u64,
+    thread_attributes: u64,
+    inherit: u32,
+    flags: u32,
+    env: u64,
+    cwd: u64,
+    si: u64,
+    pi: u64,
+) -> Result<(), u32> {
+    if si == 0 || pi == 0 {
+        return Err(err::NOACCESS);
+    }
+    if app == 0 && cmd == 0 {
+        return Err(err::INVALID_PARAMETER);
+    }
+    let Some(image) = Block::new(2 * 32768) else { return Err(err::NOT_ENOUGH_MEMORY) };
+    let image_len = if app != 0 {
+        // As given, completed from the current directory; no search, no
+        // default extension.
+        match crate::fileops::GetFullPathNameW(app, 32768, image.0, 0) {
+            0 => return Err(ptr::last_error()),
+            n if n >= 32768 => return Err(err::FILENAME_EXCED_RANGE),
+            n => n,
+        }
+    } else {
+        module_of_command_line(cmd, image.0)?
+    };
+    // The command line: as given, else the application name.
+    let mut line = Units::new();
+    let src = if cmd != 0 { cmd } else { app };
+    if !line.extend_from(src, ptr::wcslen(src)) {
+        return Err(err::NOT_ENOUGH_MEMORY);
+    }
+    let block = environment(env, flags & cp::CREATE_UNICODE_ENVIRONMENT != 0).ok_or(err::NOT_ENOUGH_MEMORY)?;
+    // The current directory: a full path with a trailing backslash.
+    let Some(dir) = Block::new(2 * 32770) else { return Err(err::NOT_ENOUGH_MEMORY) };
+    let mut dir_len = if cwd != 0 {
+        if !is_directory(cwd) {
+            return Err(267); // ERROR_DIRECTORY
+        }
+        crate::fileops::GetFullPathNameW(cwd, 32768, dir.0, 0)
+    } else {
+        crate::fileops::GetCurrentDirectoryW(32768, dir.0)
+    } as usize;
+    if dir_len == 0 || dir_len >= 32768 {
+        return Err(267);
+    }
+    if read_u16(dir.0 + 2 * (dir_len as u64 - 1)) != b'\\' as u16 {
+        ptr::write_u16(dir.0 + 2 * dir_len as u64, b'\\' as u16);
+        dir_len += 1;
+    }
+    // STARTUPINFO(EX).
+    let si_flags = read_u32(si + 60);
+    let attribute_list = if flags & cp::EXTENDED_STARTUPINFO_PRESENT != 0 {
+        if read_u32(si) < STARTUPINFOEX_SIZE {
+            return Err(err::INVALID_PARAMETER);
+        }
+        read_u64(si + STARTUPINFO_SIZE as u64)
+    } else {
+        0
+    };
+    let list = handle_list(attribute_list)?;
+    let mut req = [0u64; cp::SIZE / 8];
+    let r = addr_of(&mut req);
+    let mut fl = 0;
+    if inherit != 0 {
+        fl |= cp::FLAG_INHERIT_HANDLES;
+    }
+    if inherits(process_attributes) {
+        fl |= cp::FLAG_INHERIT_PROCESS_HANDLE;
+    }
+    if inherits(thread_attributes) {
+        fl |= cp::FLAG_INHERIT_THREAD_HANDLE;
+    }
+    if let Some((handles, count)) = list {
+        fl |= cp::FLAG_HANDLE_LIST;
+        write_u64(r + cp::HANDLE_LIST as u64, handles);
+        write_u32(r + cp::HANDLE_COUNT as u64, count);
+    }
+    write_u64(r + cp::IMAGE as u64, image.0);
+    write_u32(r + cp::IMAGE_LEN as u64, image_len);
+    write_u32(r + cp::CREATION_FLAGS as u64, flags);
+    write_u64(r + cp::COMMAND_LINE as u64, line.ptr());
+    write_u32(r + cp::COMMAND_LINE_LEN as u64, line.len as u32);
+    write_u32(r + cp::STARTUP_FLAGS as u64, si_flags);
+    write_u64(r + cp::ENVIRONMENT as u64, block.ptr());
+    write_u32(r + cp::ENVIRONMENT_LEN as u64, block.len as u32);
+    write_u32(r + cp::FLAGS as u64, fl);
+    write_u64(r + cp::CURRENT_DIRECTORY as u64, dir.0);
+    write_u32(r + cp::CURRENT_DIRECTORY_LEN as u64, dir_len as u32);
+    for i in 0..3u64 {
+        write_u64(r + cp::STD_HANDLES as u64 + 8 * i, read_u64(si + 80 + 8 * i));
+    }
+    let status = ptr::gate_call(&RawCall::new(Sysno::MinwineCreateProcess, &[r]));
+    if !status.is_success() {
+        return Err(imports::RtlNtStatusToDosError(status.to_raw()));
+    }
+    // PROCESS_INFORMATION.
+    write_u64(pi, read_u64(r + cp::PROCESS_HANDLE as u64));
+    write_u64(pi + 8, read_u64(r + cp::THREAD_HANDLE as u64));
+    write_u32(pi + 16, read_u32(r + cp::PROCESS_ID as u64));
+    write_u32(pi + 20, read_u32(r + cp::THREAD_ID as u64));
+    Ok(())
+}
+
+/// `BOOL CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine,
+/// LPSECURITY_ATTRIBUTES lpProcessAttributes, LPSECURITY_ATTRIBUTES
+/// lpThreadAttributes, BOOL bInheritHandles, DWORD dwCreationFlags, LPVOID
+/// lpEnvironment, LPCWSTR lpCurrentDirectory, LPSTARTUPINFOW lpStartupInfo,
+/// LPPROCESS_INFORMATION lpProcessInformation)`
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn CreateProcessW(
+    app: u64,
+    cmd: u64,
+    pa: u64,
+    ta: u64,
+    inherit: u32,
+    flags: u32,
+    env: u64,
+    cwd: u64,
+    si: u64,
+    pi: u64,
+) -> u32 {
+    match create(app, cmd, pa, ta, inherit, flags, env, cwd, si, pi) {
+        Ok(()) => TRUE,
+        Err(e) => fail(e),
+    }
+}
+
+/// `BOOL CreateProcessA(...)`: the strings in code page 1252; the
+/// environment block stays as `CREATE_UNICODE_ENVIRONMENT` says.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn CreateProcessA(
+    app: u64,
+    cmd: u64,
+    pa: u64,
+    ta: u64,
+    inherit: u32,
+    flags: u32,
+    env: u64,
+    cwd: u64,
+    si: u64,
+    pi: u64,
+) -> u32 {
+    let (Some(a), Some(c), Some(d)) = (Wide::from_ansi(app), Wide::from_ansi(cmd), Wide::from_ansi(cwd)) else {
+        return fail(err::NOT_ENOUGH_MEMORY);
+    };
+    // STARTUPINFOA has the same layout; only its flags, handles and
+    // attribute list are read.
+    CreateProcessW(a.ptr(), c.ptr(), pa, ta, inherit, flags, env, d.ptr(), si, pi)
+}
+
+/// `BOOL CreateProcessInternalW(HANDLE hUserToken, ..., PHANDLE
+/// hRestrictedUserToken)`: `CreateProcessW` without a token.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn CreateProcessInternalW(
+    token: u64,
+    app: u64,
+    cmd: u64,
+    pa: u64,
+    ta: u64,
+    inherit: u32,
+    flags: u32,
+    env: u64,
+    cwd: u64,
+    si: u64,
+    pi: u64,
+    new_token: u64,
+) -> u32 {
+    if token != 0 || new_token != 0 {
+        return fail(err::NOT_SUPPORTED);
+    }
+    CreateProcessW(app, cmd, pa, ta, inherit, flags, env, cwd, si, pi)
+}
+
+/// `PROCESS_BASIC_INFORMATION` of `h`, or the error.
+fn basic(h: u64) -> Result<[u64; 6], u32> {
+    let mut pbi = [0u64; 6];
+    let s = imports::NtQueryInformationProcess(h, 0, addr_of(&mut pbi), 48, 0);
+    if NtStatus(s).is_success() { Ok(pbi) } else { Err(imports::RtlNtStatusToDosError(s)) }
+}
+
+/// `BOOL GetExitCodeProcess(HANDLE hProcess, LPDWORD lpExitCode)`:
+/// `STILL_ACTIVE` (259) while it runs.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetExitCodeProcess(h: u64, code: u64) -> u32 {
+    match basic(h) {
+        Ok(pbi) => {
+            write_u32(code, pbi[0] as u32);
+            TRUE
+        }
+        Err(e) => fail(e),
+    }
+}
+
+/// `DWORD GetProcessId(HANDLE Process)`: 0 on failure.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetProcessId(h: u64) -> u32 {
+    match basic(h) {
+        Ok(pbi) => pbi[4] as u32,
+        Err(e) => {
+            base::set_error(e);
+            0
+        }
+    }
+}
+
+/// `BOOL GetProcessTimes(HANDLE hProcess, LPFILETIME lpCreationTime,
+/// LPFILETIME lpExitTime, LPFILETIME lpKernelTime, LPFILETIME lpUserTime)`
+#[unsafe(no_mangle)]
+pub extern "system" fn GetProcessTimes(h: u64, create: u64, exit: u64, kernel: u64, user: u64) -> u32 {
+    let mut t = [0u64; 4];
+    let s = imports::NtQueryInformationProcess(h, nt_types::memory::PROCESS_TIMES, addr_of(&mut t), 32, 0);
+    if !NtStatus(s).is_success() {
+        return fail(imports::RtlNtStatusToDosError(s));
+    }
+    for (out, v) in [create, exit, kernel, user].into_iter().zip(t) {
+        write_u64(out, v);
+    }
+    TRUE
+}
+
+/// `HANDLE OpenProcess(DWORD dwDesiredAccess, BOOL bInheritHandle, DWORD
+/// dwProcessId)`: NULL on failure.
+#[unsafe(no_mangle)]
+pub extern "system" fn OpenProcess(access: u32, inherit: u32, pid: u32) -> u64 {
+    let mut oa = [0u64; 6];
+    write_u32(addr_of(&mut oa), 48);
+    if inherit != 0 {
+        write_u32(addr_of(&mut oa) + 24, nt_types::file::OBJ_INHERIT);
+    }
+    let mut cid = [pid as u64, 0];
+    let mut h = 0u64;
+    let s = imports::NtOpenProcess(addr_of(&mut h), access, addr_of(&mut oa), addr_of(&mut cid));
+    if NtStatus(s).is_success() {
+        h
+    } else {
+        base::set_error(imports::RtlNtStatusToDosError(s));
+        Handle::NULL.0
+    }
+}
+
+/// `BOOL InitializeProcThreadAttributeList(LPPROC_THREAD_ATTRIBUTE_LIST
+/// lpAttributeList, DWORD dwAttributeCount, DWORD dwFlags, PSIZE_T lpSize)`
+#[unsafe(no_mangle)]
+pub extern "system" fn InitializeProcThreadAttributeList(list: u64, count: u32, flags: u32, size: u64) -> u32 {
+    if flags != 0 || count > list::MAX_COUNT || size == 0 {
+        return fail(err::INVALID_PARAMETER);
+    }
+    let needed = list::HEADER + list::ENTRY * count as u64;
+    if list == 0 || read_u64(size) < needed {
+        write_u64(size, needed);
+        return fail(err::INSUFFICIENT_BUFFER);
+    }
+    ptr::fill(list, needed, 0);
+    write_u32(list + list::CAPACITY, count);
+    write_u64(size, needed);
+    TRUE
+}
+
+/// The size an attribute's value must have (`None`: any multiple of 8 but
+/// 0; `Some(0)`: not an attribute this list accepts).
+fn attribute_size(attribute: u64) -> Option<u64> {
+    match attribute {
+        cp::ATTRIBUTE_HANDLE_LIST | 0x2_000D => None,       // handle list, job list
+        cp::ATTRIBUTE_PARENT_PROCESS | 0x2_0016 => Some(8), // parent, pseudoconsole
+        0x3_0003 | 0x3_0006 => Some(16),                    // group affinity, UMS thread
+        0x2_0004 | 0x2_0019 => Some(2),                     // preferred node, machine type
+        0x3_0005 | 0x2_000B | 0x2_000E | 0x2_000F | 0x2_0012 | 0x2_001A => Some(4),
+        0x2_0009 => Some(24), // security capabilities
+        0x2_0007 => Some(8),  // mitigation policy (the first 64 bits)
+        _ => Some(0),
+    }
+}
+
+/// `BOOL UpdateProcThreadAttribute(LPPROC_THREAD_ATTRIBUTE_LIST
+/// lpAttributeList, DWORD dwFlags, DWORD_PTR Attribute, PVOID lpValue,
+/// SIZE_T cbSize, PVOID lpPreviousValue, PSIZE_T lpReturnSize)`: stored;
+/// `CreateProcess` accepts only the handle list (D278).
+#[unsafe(no_mangle)]
+pub extern "system" fn UpdateProcThreadAttribute(
+    list: u64,
+    flags: u32,
+    attribute: u64,
+    value: u64,
+    size: u64,
+    previous: u64,
+    return_size: u64,
+) -> u32 {
+    if list == 0 || flags != 0 || previous != 0 || return_size != 0 {
+        return fail(err::INVALID_PARAMETER);
+    }
+    match attribute_size(attribute) {
+        Some(0) => return fail(err::NOT_SUPPORTED),
+        Some(n) if size != n && !(attribute == 0x2_0007 && matches!(size, 16 | 24)) => {
+            return fail(ERROR_BAD_LENGTH);
+        }
+        None if size == 0 || !size.is_multiple_of(8) => return fail(ERROR_BAD_LENGTH),
+        _ => {}
+    }
+    let count = read_u32(list + list::COUNT);
+    if count >= read_u32(list + list::CAPACITY) {
+        return fail(err::INSUFFICIENT_BUFFER);
+    }
+    let e = list + list::HEADER + count as u64 * list::ENTRY;
+    write_u64(e, attribute);
+    write_u64(e + 8, size);
+    write_u64(e + 16, value);
+    write_u32(list + list::COUNT, count + 1);
+    TRUE
+}
+
+/// `void DeleteProcThreadAttributeList(LPPROC_THREAD_ATTRIBUTE_LIST
+/// lpAttributeList)`: nothing to free.
+#[unsafe(no_mangle)]
+pub extern "system" fn DeleteProcThreadAttributeList(_list: u64) {}

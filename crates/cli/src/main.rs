@@ -222,6 +222,8 @@ fn configure(o: &RunOpts) -> std::io::Result<runtime::RunConfig> {
         drive_c: prefix.drive_c,
         system32: o.system32.clone(),
         work_dir: o.work_dir.clone(),
+        // The private child entry beside this binary (D278).
+        child_entry: std::env::current_exe().ok().map(|e| e.with_file_name("minwine-child")),
     })
 }
 

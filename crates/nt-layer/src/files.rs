@@ -140,9 +140,13 @@ fn file_of(b: &mut NtLayer, h: Handle) -> Result<(Arc<FileObject>, Access), NtSt
     let e = entry(b, h)?;
     match &e.object {
         Object::File(f) => Ok((f.clone(), e.access)),
-        Object::Process | Object::Thread(_) | Object::Sync(_) | Object::Section(_) | Object::IoCompletion(_) => {
-            Err(NtStatus::OBJECT_TYPE_MISMATCH)
-        }
+        Object::Process
+        | Object::Thread(_)
+        | Object::Sync(_)
+        | Object::Section(_)
+        | Object::IoCompletion(_)
+        | Object::Child(_)
+        | Object::ChildThread(_) => Err(NtStatus::OBJECT_TYPE_MISMATCH),
         _ => Err(NtStatus::INVALID_DEVICE_REQUEST),
     }
 }
@@ -261,7 +265,13 @@ pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -
     }
     if matches!(
         object,
-        Object::Process | Object::Thread(_) | Object::Sync(_) | Object::Section(_) | Object::IoCompletion(_)
+        Object::Process
+            | Object::Thread(_)
+            | Object::Sync(_)
+            | Object::Section(_)
+            | Object::IoCompletion(_)
+            | Object::Child(_)
+            | Object::ChildThread(_)
     ) {
         return Err(NtStatus::OBJECT_TYPE_MISMATCH);
     }
@@ -468,9 +478,13 @@ impl Target {
             }
             Object::StdStream(_) => Err(NtStatus::ACCESS_DENIED),
             Object::NullDevice => Ok(if length > 0 { ReadResult::EndOfFile } else { ReadResult::Data(Vec::new()) }),
-            Object::Process | Object::Thread(_) | Object::Sync(_) | Object::Section(_) | Object::IoCompletion(_) => {
-                Err(NtStatus::OBJECT_TYPE_MISMATCH)
-            }
+            Object::Process
+            | Object::Thread(_)
+            | Object::Sync(_)
+            | Object::Section(_)
+            | Object::IoCompletion(_)
+            | Object::Child(_)
+            | Object::ChildThread(_) => Err(NtStatus::OBJECT_TYPE_MISMATCH),
             Object::File(f) => {
                 if f.is_dir {
                     return Err(NtStatus::INVALID_DEVICE_REQUEST);
@@ -514,7 +528,13 @@ impl Target {
             Object::StdStream(StdStream::Stdout | StdStream::Stderr) => self.writer.as_ref().expect("output").clone(),
             Object::StdStream(StdStream::Stdin) => return Err(NtStatus::ACCESS_DENIED),
             Object::NullDevice => return Ok(data.len()),
-            Object::Process | Object::Thread(_) | Object::Sync(_) | Object::Section(_) | Object::IoCompletion(_) => {
+            Object::Process
+            | Object::Thread(_)
+            | Object::Sync(_)
+            | Object::Section(_)
+            | Object::IoCompletion(_)
+            | Object::Child(_)
+            | Object::ChildThread(_) => {
                 return Err(NtStatus::OBJECT_TYPE_MISMATCH);
             }
             Object::File(f) => {
@@ -561,9 +581,13 @@ impl Target {
                 .flush()
                 .map_err(|e| io_status(&e)),
             Object::StdStream(StdStream::Stdin) | Object::NullDevice => Ok(()),
-            Object::Process | Object::Thread(_) | Object::Sync(_) | Object::Section(_) | Object::IoCompletion(_) => {
-                Err(NtStatus::OBJECT_TYPE_MISMATCH)
-            }
+            Object::Process
+            | Object::Thread(_)
+            | Object::Sync(_)
+            | Object::Section(_)
+            | Object::IoCompletion(_)
+            | Object::Child(_)
+            | Object::ChildThread(_) => Err(NtStatus::OBJECT_TYPE_MISMATCH),
         }
     }
 
@@ -574,7 +598,13 @@ impl Target {
         let value = i64::from_le_bytes(data[..8].try_into().expect("8 bytes"));
         let f = match &self.object {
             Object::File(f) => f,
-            Object::Process | Object::Thread(_) | Object::Sync(_) | Object::Section(_) | Object::IoCompletion(_) => {
+            Object::Process
+            | Object::Thread(_)
+            | Object::Sync(_)
+            | Object::Section(_)
+            | Object::IoCompletion(_)
+            | Object::Child(_)
+            | Object::ChildThread(_) => {
                 return Err(NtStatus::OBJECT_TYPE_MISMATCH);
             }
             _ if class == ic::FILE_POSITION_INFORMATION => {
@@ -753,7 +783,13 @@ pub(crate) fn query_information(
         Object::File(f) => f.clone(),
         Object::StdStream(s) => return std_query(b, *s, class, granted),
         Object::NullDevice => return device_query(class, granted),
-        Object::Process | Object::Thread(_) | Object::Sync(_) | Object::Section(_) | Object::IoCompletion(_) => {
+        Object::Process
+        | Object::Thread(_)
+        | Object::Sync(_)
+        | Object::Section(_)
+        | Object::IoCompletion(_)
+        | Object::Child(_)
+        | Object::ChildThread(_) => {
             return Err(NtStatus::OBJECT_TYPE_MISMATCH);
         }
     };
@@ -846,7 +882,13 @@ pub(crate) fn cancel_io(
     let f = match &entry(b, h)?.object {
         Object::File(f) => f.clone(),
         Object::StdStream(_) | Object::NullDevice => return Err(NtStatus::NOT_FOUND),
-        Object::Process | Object::Thread(_) | Object::Sync(_) | Object::Section(_) | Object::IoCompletion(_) => {
+        Object::Process
+        | Object::Thread(_)
+        | Object::Sync(_)
+        | Object::Section(_)
+        | Object::IoCompletion(_)
+        | Object::Child(_)
+        | Object::ChildThread(_) => {
             return Err(NtStatus::OBJECT_TYPE_MISMATCH);
         }
     };
@@ -879,7 +921,13 @@ pub(crate) fn cancel_io_thread(
     let f = match &entry(b, h)?.object {
         Object::File(f) => f.clone(),
         Object::StdStream(_) | Object::NullDevice => return Ok(NtReply::io(NtStatus::SUCCESS, 0, io_status)),
-        Object::Process | Object::Thread(_) | Object::Sync(_) | Object::Section(_) | Object::IoCompletion(_) => {
+        Object::Process
+        | Object::Thread(_)
+        | Object::Sync(_)
+        | Object::Section(_)
+        | Object::IoCompletion(_)
+        | Object::Child(_)
+        | Object::ChildThread(_) => {
             return Err(NtStatus::OBJECT_TYPE_MISMATCH);
         }
     };
@@ -988,7 +1036,13 @@ pub(crate) fn set_information(
     let granted = e.access.0;
     let f = match &e.object {
         Object::File(f) => f.clone(),
-        Object::Process | Object::Thread(_) | Object::Sync(_) | Object::Section(_) | Object::IoCompletion(_) => {
+        Object::Process
+        | Object::Thread(_)
+        | Object::Sync(_)
+        | Object::Section(_)
+        | Object::IoCompletion(_)
+        | Object::Child(_)
+        | Object::ChildThread(_) => {
             return Err(NtStatus::OBJECT_TYPE_MISMATCH);
         }
         // Positions of streams and devices are not kept; nothing else
@@ -1174,7 +1228,13 @@ pub(crate) fn query_volume(
         Object::File(_) => device::DISK,
         Object::StdStream(s) => std_device(b, *s),
         Object::NullDevice => device::NULL,
-        Object::Process | Object::Thread(_) | Object::Sync(_) | Object::Section(_) | Object::IoCompletion(_) => {
+        Object::Process
+        | Object::Thread(_)
+        | Object::Sync(_)
+        | Object::Section(_)
+        | Object::IoCompletion(_)
+        | Object::Child(_)
+        | Object::ChildThread(_) => {
             return Err(NtStatus::OBJECT_TYPE_MISMATCH);
         }
     };

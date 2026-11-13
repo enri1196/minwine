@@ -842,6 +842,20 @@ pub extern "system" fn NtOpenThread(handle: u64, access: u32, oa: u64, client_id
     call(Sysno::NtOpenThread, &[handle, access as u64, oa, client_id])
 }
 
+/// `NTSTATUS NtOpenProcess(PHANDLE ProcessHandle, ACCESS_MASK DesiredAccess,
+/// POBJECT_ATTRIBUTES ObjectAttributes, PCLIENT_ID ClientId)` (D278)
+#[unsafe(no_mangle)]
+pub extern "system" fn NtOpenProcess(handle: u64, access: u32, oa: u64, client_id: u64) -> u32 {
+    call(Sysno::NtOpenProcess, &[handle, access as u64, oa, client_id])
+}
+
+/// `NTSTATUS NtGetNextProcess(HANDLE ProcessHandle, ACCESS_MASK DesiredAccess,
+/// ULONG HandleAttributes, ULONG Flags, PHANDLE NewProcessHandle)` (D278)
+#[unsafe(no_mangle)]
+pub extern "system" fn NtGetNextProcess(process: u64, access: u32, attributes: u32, flags: u32, out: u64) -> u32 {
+    call(Sysno::NtGetNextProcess, &[process, access as u64, attributes as u64, flags as u64, out])
+}
+
 /// `NTSTATUS NtQueryInformationThread(HANDLE ThreadHandle, THREADINFOCLASS
 /// ThreadInformationClass, PVOID ThreadInformation, ULONG ThreadInformationLength,
 /// PULONG ReturnLength)`

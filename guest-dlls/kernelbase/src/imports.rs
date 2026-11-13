@@ -143,6 +143,8 @@ ntdll! {
     fn NtResumeThread(thread: u64, previous: u64) -> u32;
     fn NtSuspendThread(thread: u64, previous: u64) -> u32;
     fn NtOpenThread(handle: u64, access: u32, oa: u64, client_id: u64) -> u32;
+    fn NtOpenProcess(handle: u64, access: u32, oa: u64, client_id: u64) -> u32;
+    fn NtQueryInformationProcess(process: u64, class: u32, info: u64, length: u32, ret: u64) -> u32;
     fn NtQueryInformationThread(thread: u64, class: u32, info: u64, length: u32, ret: u64) -> u32;
     fn NtSetInformationThread(thread: u64, class: u32, info: u64, length: u32) -> u32;
     fn RtlExitUserThread(status: u32) -> ();

@@ -228,6 +228,10 @@ pub enum Object {
     Section(Arc<crate::sections::SectionObject>),
     /// A completion port (D267).
     IoCompletion(Arc<crate::ports::PortObject>),
+    /// A child process this process created (D278).
+    Child(Arc<crate::process::ChildProcess>),
+    /// A child's initial thread (D278).
+    ChildThread(Arc<crate::process::ChildProcess>),
 }
 
 /// `PROCESS_ALL_ACCESS` and `THREAD_ALL_ACCESS` (10.0.19045).

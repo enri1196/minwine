@@ -63,7 +63,8 @@ pub(crate) fn duplicate(
             granted
         } else {
             let want = match &object {
-                Object::Process => access,
+                Object::Process | Object::Child(_) => nt_types::sync::process::MAPPING.map(access),
+                Object::ChildThread(_) => nt_types::sync::thread::MAPPING.map(access),
                 Object::Thread(_) => nt_types::sync::thread::MAPPING.map(access),
                 Object::Sync(s) => crate::waits::mapping(s.kind).map(access),
                 Object::IoCompletion(_) => nt_types::sync::io_completion::MAPPING.map(access),
@@ -112,8 +113,8 @@ fn lookup(b: &NtLayer, ctx: &CallCtx, h: Handle) -> Result<(Object, u32, bool, b
 fn type_name(o: &Object) -> &'static str {
     match o {
         Object::File(_) | Object::StdStream(_) | Object::NullDevice => "File",
-        Object::Process => "Process",
-        Object::Thread(_) => "Thread",
+        Object::Process | Object::Child(_) => "Process",
+        Object::Thread(_) | Object::ChildThread(_) => "Thread",
         Object::Sync(s) => match s.kind {
             nt_abi::SyncKind::Event => "Event",
             nt_abi::SyncKind::Mutant => "Mutant",
@@ -175,7 +176,7 @@ pub(crate) fn query(
                 }
                 Object::NullDevice => r"\Device\Null".to_string(),
                 Object::StdStream(StdStream::Stdin | StdStream::Stdout | StdStream::Stderr) => String::new(),
-                Object::Process | Object::Thread(_) => String::new(),
+                Object::Process | Object::Thread(_) | Object::Child(_) | Object::ChildThread(_) => String::new(),
                 Object::Sync(s) => s.name.clone().unwrap_or_default(),
                 Object::Section(s) => s.name.clone().unwrap_or_default(),
                 Object::IoCompletion(p) => p.name.clone().unwrap_or_default(),

@@ -362,6 +362,24 @@ pub enum NtRequest {
         object: ObjectAttributes,
         client_id: Option<(u64, u64)>,
     },
+    /// `NtOpenProcess(ProcessHandle, DesiredAccess, ObjectAttributes,
+    /// ClientId)` (D278): by client id only; `client_id` is `None` when the
+    /// pointer is NULL.
+    OpenProcess {
+        handle_out: GuestPtr<Handle>,
+        access: u32,
+        object: ObjectAttributes,
+        client_id: Option<(u64, u64)>,
+    },
+    /// `NtGetNextProcess(ProcessHandle, DesiredAccess, HandleAttributes,
+    /// Flags, NewProcessHandle)` (D278).
+    GetNextProcess {
+        process: Handle,
+        access: u32,
+        attributes: u32,
+        flags: u32,
+        handle_out: GuestPtr<Handle>,
+    },
     QueryInformationThread {
         thread: Handle,
         class: u32,
@@ -1022,6 +1040,23 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
             };
             Ok(NtRequest::OpenThread { handle_out, access: a[1] as u32, object, client_id })
         }
+        Sysno::NtOpenProcess => {
+            // (ProcessHandle, DesiredAccess, ObjectAttributes, ClientId)
+            let handle_out = out_ptr(a[0], 8)?;
+            let object = read_object_attributes(mem, a[2])?;
+            let client_id = match a[3] {
+                0 => None,
+                p => Some((mem.read_u64(p)?, mem.read_u64(p.checked_add(8).ok_or(NtStatus::ACCESS_VIOLATION)?)?)),
+            };
+            Ok(NtRequest::OpenProcess { handle_out, access: a[1] as u32, object, client_id })
+        }
+        Sysno::NtGetNextProcess => Ok(NtRequest::GetNextProcess {
+            process: Handle(a[0]),
+            access: a[1] as u32,
+            attributes: a[2] as u32,
+            flags: a[3] as u32,
+            handle_out: out_ptr(a[4], 8)?,
+        }),
         Sysno::NtQueryInformationThread => Ok(NtRequest::QueryInformationThread {
             thread: Handle(a[0]),
             class: a[1] as u32,

@@ -1,0 +1,497 @@
+//! Child processes (M9 Task 14, D278): the creator's process and
+//! initial-thread objects, `NtOpenProcess`, `NtGetNextProcess`, termination,
+//! the suspended start and the exit code.
+//!
+//! The runtime launches a child (clone3/exec, the bootstrap) and gives the
+//! NT layer what it got: the child's ids, its pidfd, the bootstrap socket and
+//! the status pipe's read end ([`ChildSpec`]). The NT layer keeps them in one
+//! [`ChildProcess`], shared by every handle to the process or its initial
+//! thread. When the pidfd is readable, the runtime calls
+//! [`ChildProcess::reap`] (outside the NT-layer lock): the child is reaped, its
+//! exit code taken from the D94 record or its host status, and the process
+//! event set. Closing a handle kills nothing.
+
+use std::os::fd::{AsFd, OwnedFd};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
+
+use guest_mem::GuestPtr;
+use nt_abi::{NtReply, ObjectAttributes, Output};
+use nt_types::file::OBJ_INHERIT;
+use nt_types::layout::{kernel_user_times as kut, process_basic_information as pbi};
+use nt_types::sync::process as pr;
+use nt_types::sync::thread::{self as th, basic_information as tbi};
+use nt_types::{Handle, NtStatus};
+
+use crate::handles::{Entry, PROCESS_ALL_ACCESS};
+use crate::sync::{Engine, SyncBackend, SyncObject};
+use crate::{Access, NtLayer, Object};
+
+/// `MWRESUME`: the record that opens a suspended child's initial thread.
+pub const RESUME_RECORD: [u8; 16] = *b"MWRESUME\0\0\0\0\0\0\0\0";
+
+/// The most a thread's suspend count goes (`MAXIMUM_SUSPEND_COUNT`).
+const MAX_SUSPEND: u32 = 0x7F;
+
+/// What the runtime hands over for a child it launched and that acknowledged.
+#[derive(Debug)]
+pub struct ChildSpec {
+    pub pid: u32,
+    pub tid: u32,
+    pub host_pid: i32,
+    pub pidfd: Arc<OwnedFd>,
+    /// The bootstrap socket: the resume record goes there.
+    pub channel: OwnedFd,
+    /// The status pipe's read end: the child's D94 record.
+    pub status: OwnedFd,
+    /// NT system time of the creation.
+    pub create_time: u64,
+    pub suspended: bool,
+}
+
+#[derive(Debug, Default)]
+struct State {
+    exit: Option<u32>,
+    exit_time: u64,
+    /// The code of a `TerminateProcess` this process sent (the first).
+    terminate: Option<u32>,
+    /// User and kernel time at the reap.
+    times: Option<(u64, u64)>,
+    /// The initial thread's suspend count before its start.
+    suspend: u32,
+    /// The resume record went (or the thread was never suspended).
+    started: bool,
+}
+
+/// A child process this process created (D278).
+#[derive(Debug)]
+pub struct ChildProcess {
+    pub pid: u32,
+    /// The initial thread's id.
+    pub tid: u32,
+    /// The creator's process id.
+    pub parent_pid: u32,
+    pub host_pid: i32,
+    pub pidfd: Arc<OwnedFd>,
+    /// Set (manual reset) once the child has ended and its code is known.
+    pub exited: SyncObject,
+    engine: Engine,
+    pub create_time: u64,
+    state: Mutex<State>,
+    channel: Mutex<Option<OwnedFd>>,
+    status: Mutex<Option<OwnedFd>>,
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// The Windows exit code of a child (D278): a `TerminateProcess` code this
+/// process sent wins when the child died of `SIGKILL`; then the D94 record;
+/// then a plain exit's code; then the signal mapping.
+pub fn exit_code(exit: Option<sys::process::Exit>, record: Option<(u32, u32)>, terminate: Option<u32>) -> u32 {
+    use sys::process::Exit;
+    const SIGINT: i32 = 2;
+    const SIGKILL: i32 = 9;
+    match (exit, record, terminate) {
+        (Some(Exit::Signal(SIGKILL)), _, Some(code)) => code,
+        (_, Some((_, status)), _) => status,
+        (Some(Exit::Code(c)), None, _) => c as u32,
+        (Some(Exit::Signal(SIGINT)), None, _) => NtStatus::CONTROL_C_EXIT.to_raw(),
+        _ => NtStatus::UNSUCCESSFUL.to_raw(),
+    }
+}
+
+impl ChildProcess {
+    pub(crate) fn new(engine: &Engine, parent_pid: u32, spec: ChildSpec) -> Result<ChildProcess, NtStatus> {
+        let exited = engine.create_event(true, false).map_err(|_| NtStatus::INSUFFICIENT_RESOURCES)?;
+        let state = State { suspend: spec.suspended as u32, started: !spec.suspended, ..State::default() };
+        Ok(ChildProcess {
+            pid: spec.pid,
+            tid: spec.tid,
+            parent_pid,
+            host_pid: spec.host_pid,
+            pidfd: spec.pidfd,
+            exited,
+            engine: engine.clone(),
+            create_time: spec.create_time,
+            state: Mutex::new(state),
+            channel: Mutex::new(Some(spec.channel)),
+            status: Mutex::new(Some(spec.status)),
+        })
+    }
+
+    /// The exit code, once the child has ended and been reaped.
+    pub fn exit_code(&self) -> Option<u32> {
+        lock(&self.state).exit
+    }
+
+    /// The child's pidfd is readable (or a blocking wait returned): reap it,
+    /// take its exit code and signal its objects. `now` is the NT system
+    /// time, the exit time. Returns false if the child is still running (a
+    /// spurious wake). Runs without the NT-layer lock.
+    pub fn reap(&self, now: u64) -> bool {
+        if lock(&self.state).exit.is_some() {
+            return true;
+        }
+        let exit = match sys::process::wait_exit(self.pidfd.as_fd(), true, true) {
+            Ok(None) => return false,
+            Ok(Some(e)) => Some(e),
+            // Not our child any more (cannot happen for a pidfd we made):
+            // its status is unknown.
+            Err(_) => None,
+        };
+        // The zombie still has its times.
+        let times = sys::process::times_of(self.host_pid).ok();
+        let _ = sys::process::wait_exit(self.pidfd.as_fd(), true, false);
+        let record = lock(&self.status).take().and_then(|fd| sys::process::read_status(fd.as_fd()));
+        lock(&self.channel).take();
+        {
+            let mut st = lock(&self.state);
+            st.exit = Some(exit_code(exit, record, st.terminate));
+            st.exit_time = now;
+            st.times = times;
+        }
+        let _ = self.engine.set_event(&self.exited);
+        true
+    }
+
+    /// `TerminateProcess` (D278): record `code` (the first wins) and send
+    /// `SIGKILL` through the pidfd.
+    pub fn terminate(&self, code: u32) -> Result<(), NtStatus> {
+        {
+            let mut st = lock(&self.state);
+            if st.exit.is_some() {
+                return Err(NtStatus::PROCESS_IS_TERMINATING);
+            }
+            st.terminate.get_or_insert(code);
+        }
+        sys::process::pidfd_kill(self.pidfd.as_fd()).map_err(|_| NtStatus::ACCESS_DENIED)
+    }
+
+    /// `NtResumeThread` on the initial thread: the previous suspend count;
+    /// at 0 the resume record goes (once).
+    fn resume(&self) -> Result<u32, NtStatus> {
+        let mut st = lock(&self.state);
+        let prev = st.suspend;
+        if st.suspend > 0 {
+            st.suspend -= 1;
+            if st.suspend == 0 && !st.started {
+                st.started = true;
+                if let Some(ch) = lock(&self.channel).as_ref() {
+                    // A child that has ended cannot read it: no error then.
+                    let _ = sys::fd::send_with_fds(ch.as_fd(), &RESUME_RECORD, &[]);
+                }
+            }
+        }
+        Ok(prev)
+    }
+
+    /// `NtSuspendThread` on the initial thread: only before it starts.
+    fn suspend(&self) -> Result<u32, NtStatus> {
+        let mut st = lock(&self.state);
+        if st.exit.is_some() {
+            return Err(NtStatus::THREAD_IS_TERMINATING);
+        }
+        if st.started {
+            return Err(NtStatus::NOT_SUPPORTED);
+        }
+        if st.suspend >= MAX_SUSPEND {
+            return Err(NtStatus::SUSPEND_COUNT_EXCEEDED);
+        }
+        st.suspend += 1;
+        Ok(st.suspend - 1)
+    }
+
+    /// `KERNEL_USER_TIMES`: creation, exit, kernel and user time.
+    fn times(&self) -> [u64; 4] {
+        let st = lock(&self.state);
+        let (user, kernel) = match st.times {
+            Some(t) => t,
+            None if st.exit.is_none() => sys::process::times_of(self.host_pid).unwrap_or((0, 0)),
+            None => (0, 0),
+        };
+        [self.create_time, st.exit_time, kernel, user]
+    }
+}
+
+/// A process handle's object: the current process, or a child.
+enum Proc {
+    Current,
+    Child(Arc<ChildProcess>),
+}
+
+/// The process behind `h` with `needed` access (`-1` is the current process
+/// with all access).
+fn process_of(b: &NtLayer, h: Handle, needed: u32) -> Result<Proc, NtStatus> {
+    match h {
+        Handle::CURRENT_PROCESS => return Ok(Proc::Current),
+        Handle::CURRENT_THREAD => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
+        _ => {}
+    }
+    let e = b.handles.get(h)?;
+    let p = match &e.object {
+        Object::Process => Proc::Current,
+        Object::Child(c) => Proc::Child(c.clone()),
+        _ => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
+    };
+    if pr::with_implied(e.access.0) & needed != needed {
+        return Err(NtStatus::ACCESS_DENIED);
+    }
+    Ok(p)
+}
+
+/// The child behind a handle to its initial thread, if `h` is one, with
+/// `needed` access.
+pub(crate) fn child_thread(b: &NtLayer, h: Handle, needed: u32) -> Result<Option<Arc<ChildProcess>>, NtStatus> {
+    if h.is_pseudo() {
+        return Ok(None);
+    }
+    let Ok(e) = b.handles.get(h) else { return Ok(None) };
+    let Object::ChildThread(c) = &e.object else { return Ok(None) };
+    if th::with_implied(e.access.0) & needed != needed {
+        return Err(NtStatus::ACCESS_DENIED);
+    }
+    Ok(Some(c.clone()))
+}
+
+/// `NtTerminateProcess` of a child (`None`: not a child; the caller goes
+/// on with its own rules).
+pub(crate) fn terminate(b: &NtLayer, h: Handle, code: u32) -> Option<Result<NtReply, NtStatus>> {
+    if h.is_pseudo() || !matches!(b.handles.get(h).map(|e| &e.object), Ok(Object::Child(_))) {
+        return None;
+    }
+    Some(match process_of(b, h, pr::TERMINATE) {
+        Ok(Proc::Child(c)) => c.terminate(code).map(|()| NtReply::Status(NtStatus::SUCCESS)),
+        Ok(Proc::Current) => unreachable!("a child handle"),
+        Err(s) => Err(s),
+    })
+}
+
+/// `NtResumeThread`/`NtSuspendThread` on a child's initial thread (`None`:
+/// not one).
+pub(crate) fn suspend_resume(
+    b: &NtLayer,
+    h: Handle,
+    resume: bool,
+    out: Option<GuestPtr<u32>>,
+) -> Option<Result<NtReply, NtStatus>> {
+    let needed = if resume { th::RESUME } else { th::SUSPEND_RESUME };
+    let c = match child_thread(b, h, needed) {
+        Ok(Some(c)) => c,
+        Ok(None) => return None,
+        Err(NtStatus::ACCESS_DENIED) if resume => match child_thread(b, h, th::SUSPEND_RESUME) {
+            Ok(Some(c)) => c,
+            Ok(None) => return None,
+            Err(s) => return Some(Err(s)),
+        },
+        Err(s) => return Some(Err(s)),
+    };
+    let prev = if resume { c.resume() } else { c.suspend() };
+    Some(prev.map(|prev| match out {
+        Some(p) => NtReply::Out { status: NtStatus::SUCCESS, outputs: vec![Output::u32(p, prev)] },
+        None => NtReply::Status(NtStatus::SUCCESS),
+    }))
+}
+
+/// `ThreadBasicInformation` of a child's initial thread (`None`: not one).
+pub(crate) fn query_thread(b: &NtLayer, h: Handle, class: u32) -> Option<Result<Vec<u8>, NtStatus>> {
+    let c = match child_thread(b, h, th::QUERY_LIMITED_INFORMATION) {
+        Ok(Some(c)) => c,
+        Ok(None) => return None,
+        Err(s) => return Some(Err(s)),
+    };
+    if class != th::BASIC_INFORMATION {
+        return Some(Err(NtStatus::NOT_SUPPORTED));
+    }
+    let mut v = vec![0u8; tbi::SIZE];
+    let exit = c.exit_code().unwrap_or(NtStatus::PENDING.to_raw());
+    v[tbi::EXIT_STATUS..tbi::EXIT_STATUS + 4].copy_from_slice(&exit.to_le_bytes());
+    v[tbi::CLIENT_ID..tbi::CLIENT_ID + 8].copy_from_slice(&(c.pid as u64).to_le_bytes());
+    v[tbi::CLIENT_ID + 8..tbi::CLIENT_ID + 16].copy_from_slice(&(c.tid as u64).to_le_bytes());
+    Some(Ok(v))
+}
+
+fn put(out: &mut [u8], at: usize, bytes: &[u8]) {
+    out[at..at + bytes.len()].copy_from_slice(bytes);
+}
+
+/// `NtQueryInformationProcess` of a child, or the current process's
+/// `ProcessTimes` (`None`: the current process's other classes, for
+/// `info::query_process`).
+pub(crate) fn query(b: &NtLayer, h: Handle, class: u32, length: u32, buffer: u64) -> Option<Result<Vec<u8>, NtStatus>> {
+    use nt_types::memory::{PROCESS_BASIC_INFORMATION, PROCESS_TIMES};
+    let size = match class {
+        PROCESS_BASIC_INFORMATION => pbi::SIZE,
+        PROCESS_TIMES => kut::SIZE,
+        _ => {
+            return match process_of(b, h, 0) {
+                Ok(Proc::Child(_)) => Some(Err(NtStatus::NOT_SUPPORTED)),
+                _ => None,
+            };
+        }
+    };
+    let p = match process_of(b, h, 0) {
+        Ok(Proc::Current) if class != PROCESS_TIMES => return None,
+        Err(_) => return None,
+        Ok(p) => p,
+    };
+    Some((|| {
+        if length as usize != size {
+            return Err(NtStatus::INFO_LENGTH_MISMATCH);
+        }
+        if !buffer.is_multiple_of(4) {
+            return Err(NtStatus::DATATYPE_MISALIGNMENT);
+        }
+        // The rights: re-checked now that the class is known.
+        if !h.is_pseudo() {
+            process_of(b, h, pr::QUERY_LIMITED_INFORMATION)?;
+        }
+        let mut out = vec![0u8; size];
+        if class == PROCESS_TIMES {
+            let t = match &p {
+                Proc::Current => {
+                    let (user, kernel) = sys::process::self_times();
+                    [b.create_time, 0, kernel, user]
+                }
+                Proc::Child(c) => c.times(),
+            };
+            for (i, at) in [kut::CREATE_TIME, kut::EXIT_TIME, kut::KERNEL_TIME, kut::USER_TIME].into_iter().enumerate()
+            {
+                put(&mut out, at, &t[i].to_le_bytes());
+            }
+            return Ok(out);
+        }
+        let Proc::Child(c) = p else { unreachable!("the current process's basic class is info's") };
+        let exit = c.exit_code().unwrap_or(NtStatus::PENDING.to_raw());
+        put(&mut out, pbi::EXIT_STATUS, &exit.to_le_bytes());
+        put(&mut out, pbi::AFFINITY_MASK, &crate::info::affinity_mask(b.system.number_of_processors).to_le_bytes());
+        put(&mut out, pbi::BASE_PRIORITY, &crate::info::NORMAL_PRIORITY.to_le_bytes());
+        put(&mut out, pbi::UNIQUE_PROCESS_ID, &(c.pid as u64).to_le_bytes());
+        put(&mut out, pbi::INHERITED_FROM_UNIQUE_PROCESS_ID, &(c.parent_pid as u64).to_le_bytes());
+        Ok(out)
+    })())
+}
+
+/// The handle entry for a new handle to `object`.
+fn entry(object: Object, access: u32, attributes: u32) -> Entry {
+    Entry { object, access: Access(access), inherit: attributes & OBJ_INHERIT != 0, protect: false }
+}
+
+/// `NtOpenProcess` (D278): the current process, or a child this process
+/// holds; another family member is `STATUS_NOT_SUPPORTED`, any other id
+/// `STATUS_INVALID_PARAMETER`.
+pub(crate) fn open(
+    b: &mut NtLayer,
+    handle_out: GuestPtr<Handle>,
+    access: u32,
+    object: &ObjectAttributes,
+    client_id: Option<(u64, u64)>,
+) -> Result<NtReply, NtStatus> {
+    if object.name.is_some() {
+        return Err(NtStatus::INVALID_PARAMETER_MIX);
+    }
+    let Some((pid, _tid)) = client_id else { return Err(NtStatus::INVALID_PARAMETER_MIX) };
+    if object.attributes & !nt_types::file::OBJ_VALID_ATTRIBUTES != 0 {
+        return Err(NtStatus::INVALID_PARAMETER);
+    }
+    let access = pr::MAPPING.map(access & !nt_types::file::access::MAXIMUM_ALLOWED)
+        | if access & nt_types::file::access::MAXIMUM_ALLOWED != 0 { PROCESS_ALL_ACCESS } else { 0 };
+    if access & !pr::VALID != 0 {
+        return Err(NtStatus::ACCESS_DENIED);
+    }
+    let found = if pid == b.process_id {
+        Object::Process
+    } else if let Some(c) = b.child(pid) {
+        Object::Child(c)
+    } else if pid <= u32::MAX as u64
+        && b.engine.family().and_then(|f| f.member_of_pid(pid as u32)).is_some_and(|m| m != b.family_member())
+    {
+        return Err(NtStatus::NOT_SUPPORTED);
+    } else {
+        return Err(NtStatus::INVALID_PARAMETER);
+    };
+    let handle = b.handles.insert_entry(entry(found, access, object.attributes))?;
+    Ok(NtReply::Handle { status: NtStatus::SUCCESS, handle, handle_out, extra: Vec::new() })
+}
+
+/// `NtGetNextProcess` (D278): the current process, then the children this
+/// process holds, in creation order (`Flags` 1 walks backwards).
+pub(crate) fn get_next(
+    b: &mut NtLayer,
+    process: Handle,
+    access: u32,
+    attributes: u32,
+    flags: u32,
+    handle_out: GuestPtr<Handle>,
+) -> Result<NtReply, NtStatus> {
+    if flags & !pr::NEXT_FLAGS_VALID != 0 || attributes & !nt_types::file::OBJ_VALID_ATTRIBUTES != 0 {
+        return Err(NtStatus::INVALID_PARAMETER);
+    }
+    let mut order: Vec<Option<Arc<ChildProcess>>> = vec![None];
+    order.extend(b.live_children().into_iter().map(Some));
+    if flags & 1 != 0 {
+        order.reverse();
+    }
+    let start = if process == Handle::NULL {
+        0
+    } else {
+        let at = match process_of(b, process, 0)? {
+            Proc::Current => order.iter().position(Option::is_none),
+            Proc::Child(c) => order.iter().position(|o| o.as_ref().is_some_and(|o| Arc::ptr_eq(o, &c))),
+        };
+        at.map_or(order.len(), |i| i + 1)
+    };
+    let Some(next) = order.get(start) else { return Err(NtStatus::NO_MORE_ENTRIES) };
+    let access = pr::MAPPING.map(access);
+    let object = match next {
+        None => Object::Process,
+        Some(c) => Object::Child(c.clone()),
+    };
+    let handle = b.handles.insert_entry(entry(object, access, attributes))?;
+    Ok(NtReply::Handle { status: NtStatus::SUCCESS, handle, handle_out, extra: Vec::new() })
+}
+
+impl NtLayer {
+    /// Publish a child the runtime launched (D278): its process and initial
+    /// thread handles with these access masks and `OBJ_INHERIT` attributes.
+    pub fn insert_child(
+        &mut self,
+        spec: ChildSpec,
+        process: (u32, u32),
+        thread: (u32, u32),
+    ) -> Result<(Arc<ChildProcess>, Handle, Handle), NtStatus> {
+        let c = Arc::new(ChildProcess::new(&self.engine, self.process_id as u32, spec)?);
+        let ph = self.handles.insert_entry(entry(Object::Child(c.clone()), process.0, process.1))?;
+        let th = match self.handles.insert_entry(entry(Object::ChildThread(c.clone()), thread.0, thread.1)) {
+            Ok(h) => h,
+            Err(s) => {
+                let _ = self.handles.remove(ph);
+                return Err(s);
+            }
+        };
+        self.children.retain(|w| w.strong_count() > 0);
+        self.children.push(Arc::downgrade(&c));
+        Ok((c, ph, th))
+    }
+
+    /// The child with Windows process id `pid` that this process still
+    /// holds an object for.
+    fn child(&self, pid: u64) -> Option<Arc<ChildProcess>> {
+        self.children.iter().filter_map(Weak::upgrade).find(|c| c.pid as u64 == pid)
+    }
+
+    fn live_children(&self) -> Vec<Arc<ChildProcess>> {
+        self.children.iter().filter_map(Weak::upgrade).collect()
+    }
+
+    /// This process's member index in its family (`u32::MAX` without one).
+    fn family_member(&self) -> u32 {
+        self.engine.family().map_or(u32::MAX, |f| f.member())
+    }
+
+    /// The process's creation time (an NT system time), for `ProcessTimes`;
+    /// the runtime records it at start.
+    pub fn set_create_time(&mut self, t: u64) {
+        self.create_time = t;
+    }
+}
