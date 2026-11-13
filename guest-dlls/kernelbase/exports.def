@@ -44,6 +44,7 @@ CreateMutexA
 CreateMutexExA
 CreateMutexExW
 CreateMutexW
+CreatePipe
 CreateProcessA
 CreateProcessInternalW
 CreateProcessW
@@ -213,6 +214,7 @@ GetModuleHandleA
 GetModuleHandleExA
 GetModuleHandleExW
 GetModuleHandleW
+GetNamedPipeInfo
 GetNativeSystemInfo
 GetNumberOfConsoleInputEvents
 GetNumberOfConsoleMouseButtons
@@ -366,6 +368,7 @@ OutputDebugStringW
 PathCchSkipRoot
 PeekConsoleInputA
 PeekConsoleInputW
+PeekNamedPipe
 PostQueuedCompletionStatus
 PulseEvent
 QueryPerformanceCounter
@@ -447,6 +450,7 @@ SetHandleCount
 SetHandleInformation
 SetLastError
 SetLocalTime
+SetNamedPipeHandleState
 SetStdHandle
 SetStdHandleEx
 SetSystemTime

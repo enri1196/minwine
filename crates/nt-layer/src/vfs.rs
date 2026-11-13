@@ -52,6 +52,9 @@ pub enum NtPath {
     File { root: Root, components: Vec<String>, trailing_separator: bool },
     /// `\??\NUL` or `\Device\Null`.
     NullDevice,
+    /// `\Device\NamedPipe\`, the pipe file system's root (D282); also the
+    /// path of an anonymous pipe end, which has no name.
+    NamedPipeRoot,
 }
 
 impl fmt::Display for NtPath {
@@ -68,6 +71,7 @@ impl fmt::Display for NtPath {
                 Ok(())
             }
             NtPath::NullDevice => f.write_str(r"\Device\Null"),
+            NtPath::NamedPipeRoot => f.write_str(r"\Device\NamedPipe\"),
         }
     }
 }
@@ -81,7 +85,7 @@ impl NtPath {
                 c.extend(rel.iter().cloned());
                 Ok(NtPath::File { root: *root, components: c, trailing_separator })
             }
-            NtPath::NullDevice => Err(NtStatus::OBJECT_TYPE_MISMATCH),
+            NtPath::NullDevice | NtPath::NamedPipeRoot => Err(NtStatus::OBJECT_TYPE_MISMATCH),
         }
     }
 }
@@ -147,6 +151,11 @@ pub fn normalize_absolute(name: &str) -> Result<NtPath, NtStatus> {
     }
     if lower == r"\device\null" {
         return Ok(NtPath::NullDevice);
+    }
+    // The pipe file system's root (D282). A name below it (a named pipe)
+    // is step 2 of Task 15 and keeps the result it had.
+    if lower == r"\device\namedpipe" || lower == r"\device\namedpipe\" {
+        return Ok(NtPath::NamedPipeRoot);
     }
     let dos = [r"\??\", r"\dosdevices\", r"\global??\"]
         .iter()
@@ -566,6 +575,10 @@ mod tests {
         assert_eq!(abs(r"\??\NUL"), Ok(NtPath::NullDevice));
         assert_eq!(abs(r"\??\nul"), Ok(NtPath::NullDevice));
         assert_eq!(abs(r"\Device\Null"), Ok(NtPath::NullDevice));
+        assert_eq!(abs(r"\Device\NamedPipe\"), Ok(NtPath::NamedPipeRoot));
+        assert_eq!(abs(r"\device\namedpipe"), Ok(NtPath::NamedPipeRoot));
+        assert_eq!(abs(r"\Device\NamedPipe\x"), Err(NtStatus::OBJECT_PATH_NOT_FOUND), "named pipes: step 2");
+        assert_eq!(abs(r"\??\pipe\x"), Err(NtStatus::OBJECT_PATH_NOT_FOUND), "named pipes: step 2");
         assert_eq!(abs(r"\??\CON"), Err(NtStatus::INVALID_HANDLE), "no console");
         assert_eq!(abs(r"\??\conout$"), Err(NtStatus::INVALID_HANDLE));
         assert_eq!(abs(r"\??\PRN"), Err(NtStatus::OBJECT_NAME_NOT_FOUND));
@@ -623,6 +636,7 @@ mod tests {
         assert_eq!(normalize_relative(&work, r"\a"), Err(NtStatus::OBJECT_NAME_INVALID));
         assert_eq!(normalize_relative(&work, r"..\x"), Err(NtStatus::OBJECT_NAME_INVALID));
         assert_eq!(normalize_relative(&NtPath::NullDevice, "x"), Err(NtStatus::OBJECT_TYPE_MISMATCH));
+        assert_eq!(normalize_relative(&NtPath::NamedPipeRoot, "x"), Err(NtStatus::OBJECT_TYPE_MISMATCH));
         assert_eq!(file(Root::C, &["work", "sub", "a"]).to_string(), r"\??\C:\work\sub\a");
     }
 

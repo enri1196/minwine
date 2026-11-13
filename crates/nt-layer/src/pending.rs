@@ -356,6 +356,10 @@ impl Request {
     pub fn mode(&self) -> Mode {
         self.mode
     }
+    /// A read (else a write).
+    pub fn is_read(&self) -> bool {
+        self.is_read
+    }
     pub fn report(&self) -> Option<Report> {
         self.report
     }

@@ -85,6 +85,13 @@ impl NtStatus {
     /// Fail-fast termination, including RaiseFailFastException without a record.
     pub const FAIL_FAST_EXCEPTION: Self = Self(0xC000_0602);
     pub const PIPE_BROKEN: Self = Self(0xC000_014B);
+    // M9 Task 15: anonymous pipes (D282).
+    /// A write whose reader has closed (`ERROR_NO_DATA`, observed).
+    pub const PIPE_CLOSING: Self = Self(0xC000_00B1);
+    /// A nonblocking read with nothing queued (`ERROR_NO_DATA`, observed).
+    pub const PIPE_EMPTY: Self = Self(0xC000_00D9);
+    /// A second client open of an anonymous instance (`ERROR_PIPE_BUSY`).
+    pub const PIPE_NOT_AVAILABLE: Self = Self(0xC000_00AC);
     // M6: waits, synchronization objects and threads.
     pub const ABANDONED_WAIT_0: Self = Self(0x0000_0080);
     pub const USER_APC: Self = Self(0x0000_00C0);
@@ -244,6 +251,9 @@ impl NtStatus {
             0xC000_0141 => "STATUS_INVALID_ADDRESS",
             0xC000_0142 => "STATUS_DLL_INIT_FAILED",
             0xC000_014B => "STATUS_PIPE_BROKEN",
+            0xC000_00B1 => "STATUS_PIPE_CLOSING",
+            0xC000_00D9 => "STATUS_PIPE_EMPTY",
+            0xC000_00AC => "STATUS_PIPE_NOT_AVAILABLE",
             0x0000_0080 => "STATUS_ABANDONED_WAIT_0",
             0x0000_00C0 => "STATUS_USER_APC",
             0x0000_0101 => "STATUS_ALERTED",

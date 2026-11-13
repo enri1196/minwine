@@ -24,6 +24,8 @@
 //!   crates (D227). Each creates its object and drops it.
 //! - [`shm`]: the family arena's shared mapping, robust process-shared
 //!   mutex, shared futexes and OFD liveness locks (M9 Task 13, D272).
+//! - [`pipe`]: anonymous pipes for the NT layer's pipe ends (M9 Task 15,
+//!   D282), on `rustix`.
 //! - [`sdl`]: SDL3 version and driver probes on `sdl3-sys` (D228).
 //! - [`tsc`]: the ordered `rdtsc` and the invariant-TSC checks behind
 //!   the user-mode performance counter (D109).
@@ -46,6 +48,7 @@ pub mod math_reference;
 pub mod mm;
 pub mod notify;
 pub mod park;
+pub mod pipe;
 pub mod process;
 pub mod sdl;
 pub mod shm;

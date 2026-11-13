@@ -437,3 +437,79 @@ fn the_ack_carries_the_childs_status() {
     assert!(matches!(wait_ack(a.as_fd()), Err(BootError::Closed)));
     let _ = a.as_raw_fd();
 }
+
+/// The sample with an anonymous pipe end at descriptor 6 (D282).
+fn with_pipe(f: impl FnOnce(&mut Inherited)) -> R<Bootstrap> {
+    let mut b = sample(7);
+    let mut object = Inherited::Pipe {
+        fd: 6,
+        opened_access: 0x0012_0196,
+        share_access: 3,
+        mode: 0x20,
+        asynchronous: false,
+        server: false,
+        server_reads: true,
+        inbound_quota: 4096,
+        outbound_quota: 10_000,
+        max_instances: 1,
+        event: None,
+    };
+    f(&mut object);
+    b.handles.push(HandleRecord { value: 60, access: 0x0012_0196, inherit: true, protect: false, object });
+    decode(&encode(&b), 7)
+}
+
+#[test]
+fn a_pipe_end_record_survives_a_round_trip_and_is_checked() {
+    let b = with_pipe(|_| {}).unwrap();
+    let Inherited::Pipe { server, server_reads, outbound_quota, event, .. } = &b.handles.last().unwrap().object else {
+        panic!("a pipe end")
+    };
+    assert_eq!((*server, *server_reads, *outbound_quota, *event), (false, true, 10_000, None));
+    let asynchronous = with_pipe(|o| {
+        if let Inherited::Pipe { asynchronous, event, server, server_reads, .. } = o {
+            *asynchronous = true;
+            *event = Some(ObjId { slot: 9, generation: 2 });
+            *server = true;
+            *server_reads = false;
+        }
+    })
+    .unwrap();
+    assert!(matches!(
+        asynchronous.handles.last().unwrap().object,
+        Inherited::Pipe { asynchronous: true, server: true, server_reads: false, event: Some(_), .. }
+    ));
+    let bad = |f: fn(&mut Inherited)| malformed(with_pipe(f));
+    assert_eq!(
+        bad(|o| if let Inherited::Pipe { asynchronous, .. } = o {
+            *asynchronous = true;
+        }),
+        "an asynchronous pipe end carries exactly one event"
+    );
+    assert_eq!(
+        bad(|o| if let Inherited::Pipe { inbound_quota, .. } = o {
+            *inbound_quota = 0;
+        }),
+        "bad pipe quotas"
+    );
+    assert_eq!(
+        bad(|o| if let Inherited::Pipe { fd, .. } = o {
+            *fd = 2;
+        }),
+        "one descriptor names two objects"
+    );
+    // A corrupted flag word or end is refused, never a panic.
+    let mut bytes = encode(&{
+        let mut b = sample(7);
+        b.handles.push(with_pipe(|_| {}).unwrap().handles.pop().unwrap());
+        b
+    });
+    let n = bytes.len();
+    for i in 0..n {
+        let mut m = bytes.clone();
+        m[i] ^= 0xFF;
+        let _ = decode(&m, 7);
+    }
+    bytes.truncate(n - 8);
+    assert!(decode(&bytes, 7).is_err());
+}

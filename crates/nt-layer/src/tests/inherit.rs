@@ -437,3 +437,53 @@ fn an_inherited_port_is_one_port() {
     assert_eq!(p.close(port), NtStatus::SUCCESS);
     assert_eq!(c.call_as(&CHILD, RawCall::new(Sysno::NtSetIoCompletion, &set)), NtStatus::SUCCESS);
 }
+
+#[test]
+fn an_inherited_pipe_end_is_one_open_description_and_the_export_keeps_no_copy() {
+    use super::m9_pipes::Create;
+    use nt_types::file::info_class as ic;
+    let mut p = T::new("inherit-pipe-parent");
+    let (r, w) = p.anon(Create::default());
+    // An asynchronous instance too: its end's event becomes a family object.
+    let (ar, aw) = p.anon(Create { options: 0, ..Create::default() });
+    for h in [r, w, aw] {
+        p.inheritable(h);
+    }
+    // The pipe root does not transfer (D282).
+    let root = p.pipe_root();
+    p.inheritable(root);
+    assert_eq!(p.b.export_inheritable(None, 40).unwrap_err(), NtStatus::NOT_SUPPORTED);
+    assert_eq!(p.close(root), NtStatus::SUCCESS);
+
+    let export = p.b.export_inheritable(None, 40).unwrap();
+    assert!(export.records.iter().all(|r| r.object.kind() == crate::inherit::kind::PIPE));
+    let mut c = child_of(&p, &export, "inherit-pipe-child").unwrap();
+    // The ack: the parent's copies go with the committed export.
+    export.commit();
+    for h in [r, w, aw] {
+        let (pe, ce) = (p.b.handles.get(h).unwrap(), c.b.handles.get(h).unwrap());
+        assert_eq!((pe.access, pe.inherit, pe.protect), (ce.access, ce.inherit, ce.protect), "{h:?}");
+    }
+    assert!(c.b.handles.get(ar).is_err(), "not inheritable, not there");
+    // A write in the child is read in the parent.
+    assert_eq!(c.write(w, b"from the child", None), NtStatus::SUCCESS);
+    assert_eq!(p.read(r, 64, None), (NtStatus::SUCCESS, b"from the child".to_vec()));
+    // The child's end answers as the parent's: the client end, the quotas.
+    assert_eq!(c.query_file(w, ic::FILE_PIPE_LOCAL_INFORMATION, 40), NtStatus::SUCCESS);
+    assert_eq!(c.words(10), [0, 2, 1, 1, 4096, 0, 4096, 4096, 3, 0]);
+    // One description: the nonblocking flag is shared.
+    assert_eq!(p.set_pipe(w, 0, 1, 8), NtStatus::SUCCESS);
+    assert_eq!(c.query_file(w, ic::FILE_PIPE_INFORMATION, 8), NtStatus::SUCCESS);
+    assert_eq!(c.words(2), [0, 1]);
+    // The asynchronous end stays asynchronous in the child.
+    let Object::File(f) = &c.b.handles.get(aw).unwrap().object else { panic!("a file object") };
+    assert!(f.signal.is_some() && f.pipe.is_some());
+    // End of file once both processes closed the write end: no copy of it
+    // survives the export. (The read end is nonblocking here, so a copy
+    // left behind shows as STATUS_PIPE_EMPTY instead of a hang.)
+    assert_eq!(p.set_pipe(r, 0, 1, 8), NtStatus::SUCCESS);
+    assert_eq!(p.close(w), NtStatus::SUCCESS);
+    assert_eq!(p.read(r, 8, None).0, NtStatus::PIPE_EMPTY, "the child still holds the write end");
+    assert_eq!(c.close(w), NtStatus::SUCCESS);
+    assert_eq!(p.read(r, 8, None).0, NtStatus::PIPE_BROKEN);
+}

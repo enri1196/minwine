@@ -245,6 +245,12 @@ pub mod info_class {
     pub const FILE_ALLOCATION_INFORMATION: u32 = 19;
     pub const FILE_END_OF_FILE_INFORMATION: u32 = 20;
     pub const FILE_STREAM_INFORMATION: u32 = 22;
+    /// `FILE_PIPE_INFORMATION` {ReadMode, CompletionMode} (D282).
+    pub const FILE_PIPE_INFORMATION: u32 = 23;
+    /// `FILE_PIPE_LOCAL_INFORMATION`, 40 bytes (D282).
+    pub const FILE_PIPE_LOCAL_INFORMATION: u32 = 24;
+    /// `FILE_PIPE_REMOTE_INFORMATION` (D282: invalid on a local pipe).
+    pub const FILE_PIPE_REMOTE_INFORMATION: u32 = 25;
     /// `FILE_COMPLETION_INFORMATION` {Port, Key}: associate a completion
     /// port (D267).
     pub const FILE_COMPLETION_INFORMATION: u32 = 30;
@@ -262,6 +268,40 @@ pub mod info_class {
     /// One past the last class 10.0.19045 defines
     /// (`FileMaximumInformation`).
     pub const FILE_MAXIMUM_INFORMATION: u32 = 76;
+}
+
+/// Named-pipe values (`NtCreateNamedPipeFile`, the pipe information
+/// classes, `FSCTL_PIPE_PEEK`; D282).
+pub mod pipe {
+    /// `FILE_PIPE_BYTE_STREAM_TYPE` / `_MESSAGE_TYPE`.
+    pub const BYTE_STREAM_TYPE: u32 = 0;
+    pub const MESSAGE_TYPE: u32 = 1;
+    /// `FILE_PIPE_BYTE_STREAM_MODE` / `_MESSAGE_MODE`.
+    pub const BYTE_STREAM_MODE: u32 = 0;
+    pub const MESSAGE_MODE: u32 = 1;
+    /// `FILE_PIPE_QUEUE_OPERATION` (`PIPE_WAIT`) / `_COMPLETE_OPERATION`
+    /// (`PIPE_NOWAIT`).
+    pub const QUEUE_OPERATION: u32 = 0;
+    pub const COMPLETE_OPERATION: u32 = 1;
+    /// `FILE_PIPE_FULL_DUPLEX` (`NamedPipeConfiguration`, observed).
+    pub const FULL_DUPLEX: u32 = 2;
+    /// `NamedPipeState`.
+    pub const CONNECTED_STATE: u32 = 3;
+    pub const CLOSING_STATE: u32 = 4;
+    /// `NamedPipeEnd`.
+    pub const CLIENT_END: u32 = 0;
+    pub const SERVER_END: u32 = 1;
+    /// `MaximumInstances` with no limit (`PIPE_UNLIMITED_INSTANCES`).
+    pub const UNLIMITED_INSTANCES: u32 = 0xFFFF_FFFF;
+    /// The quota `CreatePipe` uses for `nSize` 0 (observed, D282).
+    pub const DEFAULT_QUOTA: u32 = 4096;
+    /// `FSCTL_PIPE_PEEK`.
+    pub const FSCTL_PIPE_PEEK: u32 = 0x0011_400C;
+    /// `FILE_PIPE_PEEK_BUFFER`'s fixed part: state, ReadDataAvailable,
+    /// NumberOfMessages, MessageLength.
+    pub const PEEK_HEADER: usize = 16;
+    /// `FILE_PIPE_LOCAL_INFORMATION`'s size.
+    pub const LOCAL_INFORMATION_SIZE: usize = 40;
 }
 
 /// The notification modes of a file object (`FILE_SKIP_*`, D267).

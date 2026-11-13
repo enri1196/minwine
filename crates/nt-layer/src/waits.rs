@@ -521,7 +521,7 @@ fn waitable(b: &NtLayer, ctx: &CallCtx, h: Handle) -> Result<SyncObject, NtStatu
         Object::Child(c) | Object::ChildThread(c) => c.exited.clone(),
         // An asynchronous file object waits for its own event (D260).
         Object::File(f) => f.signal.clone().unwrap_or_else(|| b.always_signaled.clone()),
-        Object::StdStream(_) | Object::NullDevice => b.always_signaled.clone(),
+        Object::StdStream(_) | Object::NullDevice | Object::NamedPipeRoot => b.always_signaled.clone(),
         // Signalled while a packet is queued; a wait takes none (D267).
         Object::IoCompletion(p) => p.obj.clone(),
         Object::Section(_) => unreachable!("refused above"),

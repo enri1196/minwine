@@ -224,6 +224,9 @@ syscalls! {
     101 MinwineCreateProcess        Local   1;
     102 NtOpenProcess               Broker  4;
     103 NtGetNextProcess            Broker  5;
+    // M9 Task 15: anonymous pipes and FSCTL_PIPE_PEEK (D282).
+    104 NtCreateNamedPipeFile       Broker  14;
+    105 NtFsControlFile             Broker  10;
 }
 
 impl Sysno {
@@ -342,7 +345,13 @@ mod tests {
         assert_eq!(Sysno::NtOpenProcess.desc().argc, 4);
         assert_eq!(Sysno::from_raw(103), Some(Sysno::NtGetNextProcess));
         assert_eq!(Sysno::NtGetNextProcess.desc().argc, 5);
-        assert_eq!(Sysno::from_raw(104), None);
+        // D282: appended after 103.
+        assert_eq!(Sysno::from_raw(104), Some(Sysno::NtCreateNamedPipeFile));
+        assert_eq!(Sysno::NtCreateNamedPipeFile.desc().class, Class::Broker);
+        assert_eq!(Sysno::NtCreateNamedPipeFile.desc().argc, 14);
+        assert_eq!(Sysno::from_raw(105), Some(Sysno::NtFsControlFile));
+        assert_eq!(Sysno::NtFsControlFile.desc().argc, 10);
+        assert_eq!(Sysno::from_raw(106), None);
     }
 
     #[test]

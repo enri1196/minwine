@@ -75,6 +75,36 @@ pub struct HostName {
     pub name: Vec<u8>,
 }
 
+/// The pipe state of an anonymous pipe end (M9 Task 15, D282). The host
+/// pipe has one direction, chosen by the server end's access at creation.
+#[derive(Debug)]
+pub struct PipeState {
+    /// `FILE_PIPE_SERVER_END` (the end `NtCreateNamedPipeFile` made) or
+    /// `FILE_PIPE_CLIENT_END`.
+    pub server: bool,
+    /// The server end reads (the `CreatePipe` case) and the client writes.
+    pub server_reads: bool,
+    pub inbound_quota: u32,
+    pub outbound_quota: u32,
+    pub max_instances: u32,
+    /// Server end only: the client's descriptor until the client end is
+    /// opened (taken once).
+    pub client: Mutex<Option<std::os::fd::OwnedFd>>,
+}
+
+impl PipeState {
+    /// Does this end read (else it writes)?
+    pub fn reads(&self) -> bool {
+        self.server == self.server_reads
+    }
+
+    /// The quota of the direction the bytes flow: inbound when the server
+    /// reads, outbound when it writes.
+    pub fn flow_quota(&self) -> u32 {
+        if self.server_reads { self.inbound_quota } else { self.outbound_quota }
+    }
+}
+
 /// A host file or directory opened through the virtual FS.
 #[derive(Debug)]
 pub struct FileObject {
@@ -114,6 +144,8 @@ pub struct FileObject {
     /// The position lives in the open file description's offset, which an
     /// inheriting child shares (D271); set once, at export or import.
     shared_position: AtomicBool,
+    /// An anonymous pipe end (D282); `None` for a file or directory.
+    pub pipe: Option<PipeState>,
 }
 
 /// The host descriptor, for an asynchronous executor (D257), which keeps
@@ -142,6 +174,7 @@ impl FileObject {
             completion: Mutex::new(None),
             completion_modes: std::sync::atomic::AtomicU32::new(0),
             shared_position: AtomicBool::new(false),
+            pipe: None,
         }
     }
 
@@ -217,6 +250,9 @@ pub enum Object {
     File(Arc<FileObject>),
     /// `\Device\Null`.
     NullDevice,
+    /// `\Device\NamedPipe\`, the pipe file system's root (D282): the
+    /// directory anonymous pipes are created in. Stateless.
+    NamedPipeRoot,
     /// A real handle to the current process, from duplicating `-1` (M4).
     Process,
     /// A thread (M6): from host registration, `NtOpenThread`, or

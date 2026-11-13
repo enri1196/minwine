@@ -180,8 +180,9 @@ fn encode_record(w: &mut Writer, r: &HandleRecord) {
                         p.units(&c.encode_utf16().collect::<Vec<u16>>());
                     }
                 }
-                // A file object never has the null path; the importer refuses it.
-                NtPath::NullDevice => {
+                // A file object never has these paths (a pipe end is kind
+                // 12); the importer refuses them.
+                NtPath::NullDevice | NtPath::NamedPipeRoot => {
                     p.u8(0xFF);
                     p.u8(0);
                     p.u16(0);
@@ -220,6 +221,35 @@ fn encode_record(w: &mut Writer, r: &HandleRecord) {
             p.u32(id.slot);
             p.u32(id.generation);
             p.units(name.as_deref().unwrap_or(&[]));
+        }
+        // D282: an anonymous pipe end.
+        Inherited::Pipe {
+            fd,
+            opened_access,
+            share_access,
+            mode,
+            asynchronous,
+            server,
+            server_reads,
+            inbound_quota,
+            outbound_quota,
+            max_instances,
+            event,
+        } => {
+            p.u32(*fd);
+            p.u32(*opened_access);
+            p.u32(*share_access);
+            p.u32(*mode);
+            p.u32((*asynchronous as u32) << 1);
+            p.u32(*server as u32);
+            p.u32(!*server_reads as u32);
+            p.u32(*inbound_quota);
+            p.u32(*outbound_quota);
+            p.u32(*max_instances);
+            let e = event.unwrap_or(ObjId { slot: 0, generation: 0 });
+            p.u32(e.slot);
+            p.u32(e.generation);
+            p.u32(event.is_some() as u32);
         }
     }
     w.u64(r.value);
@@ -451,6 +481,47 @@ fn decode_record(r: &mut Reader<'_>) -> R<HandleRecord> {
         kind::IO_COMPLETION => {
             let id = ObjId { slot: p.u32()?, generation: p.u32()? };
             Inherited::Port { id, name: decode_name(&mut p)? }
+        }
+        kind::PIPE => {
+            let fd = p.u32()?;
+            let (opened_access, share_access, mode, flags) = (p.u32()?, p.u32()?, p.u32()?, p.u32()?);
+            if flags & !2 != 0 {
+                return Err(bad("unknown pipe flags"));
+            }
+            let flag = |v: u32, what: &'static str| match v {
+                0 => Ok(false),
+                1 => Ok(true),
+                _ => Err(bad(what)),
+            };
+            let server = flag(p.u32()?, "bad pipe end")?;
+            let server_reads = !flag(p.u32()?, "bad pipe direction")?;
+            let (inbound_quota, outbound_quota, max_instances) = (p.u32()?, p.u32()?, p.u32()?);
+            if inbound_quota == 0 || outbound_quota == 0 || max_instances == 0 {
+                return Err(bad("bad pipe quotas"));
+            }
+            let id = ObjId { slot: p.u32()?, generation: p.u32()? };
+            let event = match p.u32()? {
+                0 if id == (ObjId { slot: 0, generation: 0 }) => None,
+                1 => Some(id),
+                _ => return Err(bad("bad event flag")),
+            };
+            let asynchronous = flags & 2 != 0;
+            if asynchronous != event.is_some() {
+                return Err(bad("an asynchronous pipe end carries exactly one event"));
+            }
+            Inherited::Pipe {
+                fd,
+                opened_access,
+                share_access,
+                mode,
+                asynchronous,
+                server,
+                server_reads,
+                inbound_quota,
+                outbound_quota,
+                max_instances,
+                event,
+            }
         }
         kind::PROCESS | kind::THREAD => {
             return Err(bad("a record kind version 1 does not transfer"));

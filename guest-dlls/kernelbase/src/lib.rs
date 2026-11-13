@@ -40,6 +40,7 @@ pub mod mapping;
 pub mod memory;
 pub mod module;
 pub mod pathcch;
+pub mod pipe;
 pub mod pool;
 pub mod process;
 pub mod resource;

@@ -73,6 +73,29 @@ pub struct CreateFile {
     pub options: u32,
 }
 
+/// `NtCreateNamedPipeFile(FileHandle, DesiredAccess, ObjectAttributes,
+/// IoStatusBlock, ShareAccess, CreateDisposition, CreateOptions,
+/// NamedPipeType, ReadMode, CompletionMode, MaximumInstances, InboundQuota,
+/// OutboundQuota, DefaultTimeout)`, decoded (D282). `default_timeout` is
+/// `None` when the pointer is NULL.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CreateNamedPipe {
+    pub handle_out: GuestPtr<Handle>,
+    pub access: u32,
+    pub object: ObjectAttributes,
+    pub io_status: GuestPtr<IoStatusBlock>,
+    pub share_access: u32,
+    pub disposition: u32,
+    pub options: u32,
+    pub pipe_type: u32,
+    pub read_mode: u32,
+    pub completion_mode: u32,
+    pub max_instances: u32,
+    pub inbound_quota: u32,
+    pub outbound_quota: u32,
+    pub default_timeout: Option<i64>,
+}
+
 /// The completion arguments of `NtReadFile` and `NtWriteFile` (D255): the
 /// `Event` handle (`Handle::NULL` for none), the `ApcRoutine` (0 for none)
 /// and the `ApcContext`. Decoding takes them as given; the NT layer checks
@@ -379,6 +402,22 @@ pub enum NtRequest {
         attributes: u32,
         flags: u32,
         handle_out: GuestPtr<Handle>,
+    },
+    // M9 Task 15: anonymous pipes (D282).
+    /// `NtCreateNamedPipeFile`, decoded.
+    CreateNamedPipeFile(CreateNamedPipe),
+    /// `NtFsControlFile(FileHandle, Event, ApcRoutine, ApcContext,
+    /// IoStatusBlock, FsControlCode, InputBuffer, InputBufferLength,
+    /// OutputBuffer, OutputBufferLength)`: the input copied in, the output
+    /// a guest range the reply writes.
+    FsControlFile {
+        file: Handle,
+        notify: IoNotify,
+        io_status: GuestPtr<IoStatusBlock>,
+        code: u32,
+        input: Vec<u8>,
+        output: GuestPtr<u8>,
+        output_length: u32,
     },
     QueryInformationThread {
         thread: Handle,
@@ -1057,6 +1096,53 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
             flags: a[3] as u32,
             handle_out: out_ptr(a[4], 8)?,
         }),
+        Sysno::NtCreateNamedPipeFile => {
+            let handle_out = out_ptr(a[0], 8)?;
+            let object = read_object_attributes(mem, a[2])?;
+            let io_status = io_status_ptr(a[3])?;
+            let default_timeout = match a[13] {
+                0 => None,
+                p => Some(mem.read_u64(p)? as i64),
+            };
+            Ok(NtRequest::CreateNamedPipeFile(CreateNamedPipe {
+                handle_out,
+                access: a[1] as u32,
+                object,
+                io_status,
+                share_access: a[4] as u32,
+                disposition: a[5] as u32,
+                options: a[6] as u32,
+                pipe_type: a[7] as u32,
+                read_mode: a[8] as u32,
+                completion_mode: a[9] as u32,
+                max_instances: a[10] as u32,
+                inbound_quota: a[11] as u32,
+                outbound_quota: a[12] as u32,
+                default_timeout,
+            }))
+        }
+        Sysno::NtFsControlFile => {
+            let (input, input_length) = (a[6], a[7] as u32 as usize);
+            let (output, output_length) = (a[8], a[9] as u32);
+            if input_length > limits.max_info_len {
+                return Err(NtStatus::INVALID_PARAMETER);
+            }
+            if (input == 0 && input_length != 0) || (output == 0 && output_length != 0) {
+                return Err(NtStatus::ACCESS_VIOLATION);
+            }
+            if output.checked_add(output_length as u64).is_none() {
+                return Err(NtStatus::ACCESS_VIOLATION);
+            }
+            Ok(NtRequest::FsControlFile {
+                file: Handle(a[0]),
+                notify: io_notify(a),
+                io_status: io_status_ptr(a[4])?,
+                code: a[5] as u32,
+                input: mem.read_vec(input, input_length)?,
+                output: GuestPtr::new(output),
+                output_length: output_length.min(limits.max_info_len as u32),
+            })
+        }
         Sysno::NtQueryInformationThread => Ok(NtRequest::QueryInformationThread {
             thread: Handle(a[0]),
             class: a[1] as u32,

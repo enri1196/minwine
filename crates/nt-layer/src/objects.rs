@@ -112,7 +112,7 @@ fn lookup(b: &NtLayer, ctx: &CallCtx, h: Handle) -> Result<(Object, u32, bool, b
 
 fn type_name(o: &Object) -> &'static str {
     match o {
-        Object::File(_) | Object::StdStream(_) | Object::NullDevice => "File",
+        Object::File(_) | Object::StdStream(_) | Object::NullDevice | Object::NamedPipeRoot => "File",
         Object::Process | Object::Child(_) => "Process",
         Object::Thread(_) | Object::ChildThread(_) => "Thread",
         Object::Sync(s) => match s.kind {
@@ -169,6 +169,10 @@ pub(crate) fn query(
         }
         oc::NAME => {
             let name = match &object {
+                // An anonymous pipe end has no name (D282, a default: not
+                // observed natively).
+                Object::File(f) if f.pipe.is_some() => String::new(),
+                Object::NamedPipeRoot => r"\Device\NamedPipe\".to_string(),
                 Object::File(f) => {
                     let path = f.nt_path();
                     let crate::NtPath::File { root, .. } = &path else { unreachable!("file path") };

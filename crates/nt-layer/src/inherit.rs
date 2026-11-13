@@ -46,6 +46,8 @@ pub mod kind {
     pub const THREAD: u16 = 10;
     /// A completion port (D277).
     pub const IO_COMPLETION: u16 = 11;
+    /// An anonymous pipe end (D282).
+    pub const PIPE: u16 = 12;
 }
 
 /// One inherited handle (D271).
@@ -94,6 +96,21 @@ pub enum Inherited {
         id: ObjId,
         name: Option<Vec<u16>>,
     },
+    /// An anonymous pipe end (D282): its descriptor crosses, so both
+    /// processes hold one open file description.
+    Pipe {
+        fd: u32,
+        opened_access: u32,
+        share_access: u32,
+        mode: u32,
+        asynchronous: bool,
+        server: bool,
+        server_reads: bool,
+        inbound_quota: u32,
+        outbound_quota: u32,
+        max_instances: u32,
+        event: Option<ObjId>,
+    },
 }
 
 impl Inherited {
@@ -109,6 +126,7 @@ impl Inherited {
             Inherited::Sync { kind: SyncKind::Timer, .. } => kind::TIMER,
             Inherited::Section { .. } => kind::SECTION,
             Inherited::Port { .. } => kind::IO_COMPLETION,
+            Inherited::Pipe { .. } => kind::PIPE,
         }
     }
 
@@ -116,7 +134,7 @@ impl Inherited {
     pub fn fds(&self) -> Vec<u32> {
         match self {
             Inherited::File { fd, host, .. } => std::iter::once(*fd).chain(host.as_ref().map(|h| h.0)).collect(),
-            Inherited::Section { fd, .. } => vec![*fd],
+            Inherited::Section { fd, .. } | Inherited::Pipe { fd, .. } => vec![*fd],
             _ => Vec::new(),
         }
     }
@@ -124,7 +142,7 @@ impl Inherited {
     /// The family objects the record names.
     pub fn family_ids(&self) -> Vec<ObjId> {
         match self {
-            Inherited::File { event: Some(e), .. } => vec![*e],
+            Inherited::File { event: Some(e), .. } | Inherited::Pipe { event: Some(e), .. } => vec![*e],
             Inherited::Sync { id, .. } | Inherited::Port { id, .. } => vec![*id],
             _ => Vec::new(),
         }
@@ -264,7 +282,12 @@ impl NtLayer {
                     file: s.core.file,
                     name: name_units(&s.name),
                 },
-                Object::Process | Object::Thread(_) | Object::Child(_) | Object::ChildThread(_) => {
+                // Not transferable (D282): a stateless root nobody inherits.
+                Object::NamedPipeRoot
+                | Object::Process
+                | Object::Thread(_)
+                | Object::Child(_)
+                | Object::ChildThread(_) => {
                     return Err(unsupported());
                 }
             };
@@ -296,6 +319,25 @@ impl NtLayer {
             return Err(unsupported());
         }
         let key = Arc::as_ptr(f) as usize;
+        if let Some(p) = &f.pipe {
+            let event = match &f.signal {
+                Some(ev) => Some(self.engine.promote(ev)?),
+                None => None,
+            };
+            return Ok(Inherited::Pipe {
+                fd: fds.index(key, f.file.as_fd())?,
+                opened_access: f.opened_access,
+                share_access: f.share_access,
+                mode: f.mode,
+                asynchronous: f.signal.is_some(),
+                server: p.server,
+                server_reads: p.server_reads,
+                inbound_quota: p.inbound_quota,
+                outbound_quota: p.outbound_quota,
+                max_instances: p.max_instances,
+                event,
+            });
+        }
         let fd = fds.index(key, f.file.as_fd())?;
         let host = match &*f.host.lock().unwrap_or_else(|p| p.into_inner()) {
             Some(h) => Some((fds.index(key + 1, h.parent.as_fd())?, h.name.clone())),
@@ -438,6 +480,44 @@ fn import(
                         (false, None) => f.adopt_shared_position(),
                         _ => return Err(bad),
                     }
+                    let f = Arc::new(f);
+                    files.insert(*fd, f.clone());
+                    Object::File(f)
+                }
+            }
+            Inherited::Pipe {
+                fd,
+                opened_access,
+                share_access,
+                mode,
+                asynchronous,
+                server,
+                server_reads,
+                inbound_quota,
+                outbound_quota,
+                max_instances,
+                event,
+            } => {
+                if let Some(f) = files.get(fd) {
+                    Object::File(f.clone())
+                } else {
+                    let file = std::fs::File::from(fds[*fd as usize].take().ok_or(bad)?);
+                    let mut f = FileObject::new(file, NtPath::NamedPipeRoot, false, *mode, None);
+                    f.opened_access = *opened_access;
+                    f.share_access = *share_access;
+                    match (asynchronous, event) {
+                        (true, Some(id)) => f.signal = Some(engine.import(*id).map_err(|_| NtStatus::INVALID_HANDLE)?),
+                        (false, None) => {}
+                        _ => return Err(bad),
+                    }
+                    f.pipe = Some(crate::handles::PipeState {
+                        server: *server,
+                        server_reads: *server_reads,
+                        inbound_quota: *inbound_quota,
+                        outbound_quota: *outbound_quota,
+                        max_instances: *max_instances,
+                        client: std::sync::Mutex::new(None),
+                    });
                     let f = Arc::new(f);
                     files.insert(*fd, f.clone());
                     Object::File(f)

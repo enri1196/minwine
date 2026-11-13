@@ -36,6 +36,7 @@ NtCreateEvent
 NtCreateFile
 NtCreateIoCompletion
 NtCreateMutant
+NtCreateNamedPipeFile
 NtCreateSection
 NtCreateSemaphore
 NtCreateThreadEx
@@ -47,6 +48,7 @@ NtFlushBuffersFile
 NtFlushInstructionCache
 NtFlushVirtualMemory
 NtFreeVirtualMemory
+NtFsControlFile
 NtGetContextThread
 NtGetNextProcess
 NtGetTickCount
@@ -421,6 +423,7 @@ ZwCreateEvent = NtCreateEvent
 ZwCreateFile = NtCreateFile
 ZwCreateIoCompletion = NtCreateIoCompletion
 ZwCreateMutant = NtCreateMutant
+ZwCreateNamedPipeFile = NtCreateNamedPipeFile
 ZwCreateSection = NtCreateSection
 ZwCreateSemaphore = NtCreateSemaphore
 ZwCreateThreadEx = NtCreateThreadEx
@@ -432,6 +435,7 @@ ZwFlushBuffersFile = NtFlushBuffersFile
 ZwFlushInstructionCache = NtFlushInstructionCache
 ZwFlushVirtualMemory = NtFlushVirtualMemory
 ZwFreeVirtualMemory = NtFreeVirtualMemory
+ZwFsControlFile = NtFsControlFile
 ZwGetContextThread = NtGetContextThread
 ZwGetNextProcess = NtGetNextProcess
 ZwLockFile = NtLockFile

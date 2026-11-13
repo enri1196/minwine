@@ -47,6 +47,7 @@ mod info;
 pub mod inherit;
 mod objects;
 pub mod pending;
+pub mod pipes;
 pub mod ports;
 pub mod process;
 pub mod sections;
@@ -564,6 +565,18 @@ impl NtLayer {
         self.executor = Some(executor);
     }
 
+    /// A pipe end's completion in Windows' terms (D282): an executor's end
+    /// of file is `STATUS_PIPE_BROKEN`, a write's broken pipe
+    /// `STATUS_PIPE_CLOSING`.
+    fn pipe_completion(&self, mut c: pending::Completion) -> pending::Completion {
+        if let Some(r) = self.pending.get(c.id)
+            && pipes::end_of(r.file()).is_some()
+        {
+            c.result = pipes::completion_result(c.result, r.is_read());
+        }
+        c
+    }
+
     /// An executor's terminal completion of a request whose call has
     /// returned (D257): published under this lock through `out` (guarded
     /// guest copies), in D255's order, then retired, unless a cancel of it
@@ -575,7 +588,7 @@ impl NtLayer {
         out: &mut dyn pending::CopyOut,
     ) -> Result<pending::Report, pending::IoError> {
         let id = c.id;
-        self.pending.complete(c)?;
+        self.pending.complete(self.pipe_completion(c))?;
         let initiator = self.pending.get(id).map(pending::Request::initiator);
         let suppress = !initiator.is_some_and(|i| self.serves(i.tid));
         let NtLayer { pending, engine, threads, .. } = self;
@@ -620,7 +633,7 @@ impl NtLayer {
     /// opened, as a file object with these create `options` and `access`.
     /// Without `FILE_SYNCHRONOUS_IO_*` it is an asynchronous file object
     /// (D260), with its own event; tests of the reactor use this for host
-    /// pipes, which no guest can open before Task 15.
+    /// pipes (a guest's anonymous pipes are `pipes`' objects, D282).
     pub fn insert_host_file(
         &mut self,
         file: std::fs::File,
@@ -661,6 +674,7 @@ impl NtLayer {
     ) -> Option<NtStatus> {
         let id = c.id;
         let initiator = self.pending.get(id).map(pending::Request::initiator);
+        let c = self.pipe_completion(c);
         if self.pending.complete(c).is_err() {
             // Not a live submitted request: nothing to publish.
             return self.serves(ctx.tid).then_some(NtStatus::INTERNAL_ERROR);
@@ -865,6 +879,10 @@ impl NtLayer {
             }
             NtRequest::CancelIoFileEx { file, request, io_status } => files::cancel_io(self, file, request, io_status),
             NtRequest::CancelIoFile { file, io_status } => files::cancel_io_thread(self, ctx, file, io_status),
+            NtRequest::CreateNamedPipeFile(cp) => pipes::create(self, cp),
+            NtRequest::FsControlFile { file, notify, io_status, code, output, output_length, .. } => {
+                pipes::fs_control(self, file, notify, io_status, code, output, output_length)
+            }
             NtRequest::QueryInformationProcess { process, class, buffer, length, return_length } => {
                 process::query(self, process, class, length, buffer.addr())
                     .unwrap_or_else(|| info::query_process(self, process, class, length, buffer.addr()))
@@ -1114,13 +1132,19 @@ impl NtLayer {
         if access & acc::ACCESS_SYSTEM_SECURITY != 0 {
             return Err(NtStatus::PRIVILEGE_NOT_HELD);
         }
-        let path = self.normalize(&cf.object)?;
         if access & acc::MAXIMUM_ALLOWED != 0 {
             access = (access & !acc::MAXIMUM_ALLOWED) | acc::FILE_ALL_ACCESS;
         }
+        // Relative to a pipe end or the pipe root (D282): the client end of
+        // an anonymous pipe, or a named pipe (not yet).
+        if let Some(r) = pipes::open_relative(self, &cf, access) {
+            return r;
+        }
+        let path = self.normalize(&cf.object)?;
 
         let (object, information) = match path {
             NtPath::NullDevice => (Object::NullDevice, nt_types::file::created::FILE_OPENED),
+            NtPath::NamedPipeRoot => (Object::NamedPipeRoot, nt_types::file::created::FILE_OPENED),
             path => {
                 let mode = vfs::OpenMode {
                     disposition: cf.disposition,

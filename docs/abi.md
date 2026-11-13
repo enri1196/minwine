@@ -148,6 +148,8 @@ D54, D65) is not exported by our ntdll; it may be `Local` or `Broker`.
 | 101 | MinwineCreateProcess | Local | 1 |
 | 102 | NtOpenProcess | Broker | 4 |
 | 103 | NtGetNextProcess | Broker | 5 |
+| 104 | NtCreateNamedPipeFile | Broker | 14 |
+| 105 | NtFsControlFile | Broker | 10 |
 
 Numbers 94 to 100 are the completion-port calls ("M9 completion ports and
 thread-pool I/O" below).
@@ -1296,7 +1298,13 @@ guests.
   last two since D277); an inheritable process or thread handle, a file
   associated with a port and a file with delete-on-close pending end the
   export with `STATUS_NOT_SUPPORTED` (D276).
-  `NtCreateFile` records `OBJ_INHERIT` (D274).
+  `NtCreateFile` records `OBJ_INHERIT` (D274). An anonymous pipe end transfers
+  as record kind 12 (D282): descriptor index `u32`; opened access, share
+  access, mode `u32`; flags `u32` (bit 1 asynchronous); end `u32` (1 server,
+  0 client); direction `u32` (0 the server reads); inbound quota, outbound
+  quota, maximum instances `u32` (each nonzero); the asynchronous end's
+  event (slot, generation, present flag) as for kind 1. A `\Device\NamedPipe\`
+  handle does not transfer.
 - **The family arena (D272, D276, D277; `crates/nt-layer/src/family.rs`).** A
   memfd (`MWFAMLY2`, layout version 2) mapped by every member: a robust
   process-shared mutex, the id allocator (process and thread ids are never
@@ -1316,6 +1324,25 @@ guests.
   family member are in the family catalog; named sections, ports and timers
   stay in the creating process. Independent root launches do not share
   names.
+
+## M9 anonymous pipes (D282)
+
+- **`NtCreateNamedPipeFile`, 104, `Broker`, argc 14,** Windows' arguments. Only
+  an anonymous instance: `RootDirectory` a handle to `\Device\NamedPipe\`
+  (which `NtOpenFile`/`NtCreateFile` now open as a stateless pipe-root object,
+  device `FILE_DEVICE_NAMED_PIPE`) and an empty name; any other name or root
+  is `STATUS_NOT_IMPLEMENTED` until named pipes (Task 15 step 2). The client
+  end is an `NtOpenFile`/`NtCreateFile` with the server end as
+  `RootDirectory` and an empty name. One Linux pipe (`pipe2(O_CLOEXEC)`) per
+  instance; `PIPE_NOWAIT` is `O_NONBLOCK` on the end's open file
+  description. The pipe information classes 23 to 25 and the observed
+  statuses (`STATUS_PIPE_BROKEN` at end of file, `STATUS_PIPE_CLOSING` for a
+  write with no reader, `STATUS_PIPE_EMPTY` for a nonblocking read of nothing)
+  are D282's.
+- **`NtFsControlFile`, 105, `Broker`, argc 10,** Windows' arguments; the input
+  buffer is copied in (at most the information-length bound), the output is
+  written by the reply. Only `FSCTL_PIPE_PEEK` (0x11400C) is implemented;
+  every other code, and an event or APC routine, is `STATUS_NOT_IMPLEMENTED`.
 
 ## M9 CreateProcess (D278)
 

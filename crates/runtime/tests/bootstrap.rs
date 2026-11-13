@@ -566,3 +566,98 @@ fn role_tp_child() {
     c.set_timer(300);
     std::process::exit(0);
 }
+
+// ----- M9 Task 15 step 1 (D282): an inherited anonymous pipe end -----
+
+const PIPE_READ: Handle = Handle(20);
+const PIPE_WRITE: Handle = Handle(24);
+
+/// `CreatePipe`'s sequence with both ends inheritable: (read, write).
+fn make_pipe(nt: &mut Nt) {
+    let oa = nt.oa(Some(r"\Device\NamedPipe\"), OBJ_CASE_INSENSITIVE);
+    let root = nt.handle_out(Sysno::NtOpenFile, &[OUT, (acc::GENERIC_READ | acc::SYNCHRONIZE) as u64, oa, IOSB, 3, 0]);
+    assert_eq!(root, Handle(16));
+    let oa = nt.oa(Some(""), OBJ_CASE_INSENSITIVE | OBJ_INHERIT);
+    nt.m.write_u64(OA + oa::ROOT_DIRECTORY as u64, root.0).unwrap();
+    let read_access = acc::GENERIC_READ | acc::FILE_WRITE_ATTRIBUTES | acc::SYNCHRONIZE;
+    let sync = opt::FILE_SYNCHRONOUS_IO_NONALERT as u64;
+    let args = [OUT, read_access as u64, oa, IOSB, 3, disp::FILE_CREATE as u64, sync, 0, 0, 0, 1, 0, 0, 0];
+    assert_eq!(nt.handle_out(Sysno::NtCreateNamedPipeFile, &args), PIPE_READ);
+    nt.m.write_u64(OA + oa::ROOT_DIRECTORY as u64, PIPE_READ.0).unwrap();
+    let write_access = acc::GENERIC_WRITE | acc::FILE_READ_ATTRIBUTES | acc::SYNCHRONIZE;
+    let args = [OUT, write_access as u64, oa, IOSB, 3, sync | opt::FILE_NON_DIRECTORY_FILE as u64];
+    assert_eq!(nt.handle_out(Sysno::NtOpenFile, &args), PIPE_WRITE);
+    assert_eq!(nt.call(Sysno::NtClose, &[root.0]), NtStatus::SUCCESS);
+}
+
+/// How many of this process's descriptors name the pipe with inode `ino`.
+fn pipe_fds(ino: u64) -> usize {
+    let want = format!("pipe:[{ino}]");
+    std::fs::read_dir("/proc/self/fd")
+        .unwrap()
+        .filter_map(|e| std::fs::read_link(e.ok()?.path()).ok())
+        .filter(|l| l.as_os_str().as_bytes() == want.as_bytes())
+        .count()
+}
+
+/// A child writes into an inherited pipe end and exits; the parent reads its
+/// bytes, then the end of file once it has closed its own write end: the
+/// export left no copy of the end in the parent (D273 custody, D282).
+#[test]
+fn an_inherited_pipe_end_carries_bytes_and_the_parent_keeps_no_copy() {
+    if role().is_some() {
+        return;
+    }
+    let d = scratch("pipe");
+    let mut p = Nt::new(root_layer(&d), CallCtx { pid: 8, tid: 12 });
+    make_pipe(&mut p);
+    let ino = {
+        let Object::File(f) = &p.b.handles().get(PIPE_READ).unwrap().object else { panic!("a pipe end") };
+        std::os::unix::fs::MetadataExt::ino(&f.file.metadata().unwrap())
+    };
+    assert_eq!(pipe_fds(ino), 2, "the parent's two ends");
+    let child = spawn_child(&mut p, &d, "pipe", "role_pipe_child");
+    assert_eq!(pipe_fds(ino), 2, "the export's copies went with its commit");
+    assert_eq!(p.call(Sysno::NtClose, &[PIPE_WRITE.0]), NtStatus::SUCCESS);
+    assert_eq!(pipe_fds(ino), 1, "only the read end is left in the parent");
+    // Nonblocking, so a surviving copy shows as STATUS_PIPE_EMPTY forever
+    // rather than a hang.
+    p.m.write_u32(BUF + 0x9000, 0).unwrap();
+    p.m.write_u32(BUF + 0x9004, 1).unwrap();
+    assert_eq!(p.call(Sysno::NtSetInformationFile, &[PIPE_READ.0, IOSB, BUF + 0x9000, 8, 23]), NtStatus::SUCCESS);
+    let mut got = Vec::new();
+    let start = Instant::now();
+    loop {
+        let st = p.call(Sysno::NtReadFile, &[PIPE_READ.0, 0, 0, 0, IOSB, BUF, 4096, 0, 0]);
+        match st {
+            NtStatus::SUCCESS => {
+                let n = p.m.read_u64(IOSB + 8).unwrap() as usize;
+                got.extend(p.m.read_vec(BUF, n).unwrap());
+            }
+            NtStatus::PIPE_EMPTY => {
+                assert!(start.elapsed() < Duration::from_secs(20), "no end of file: a copy of the write end survived");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            NtStatus::PIPE_BROKEN => break,
+            s => panic!("unexpected {s:?}"),
+        }
+    }
+    assert_eq!(got, b"from the child".repeat(1000));
+    finish(child, Duration::from_secs(10));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn role_pipe_child() {
+    if role().as_deref() != Some("pipe") {
+        return;
+    }
+    let mut c = receive();
+    // The read end was inherited too: the child closes it, as a well-behaved
+    // child closes the end it does not use.
+    assert_eq!(c.call(Sysno::NtClose, &[PIPE_READ.0]), NtStatus::SUCCESS);
+    let data = b"from the child".repeat(1000);
+    for chunk in data.chunks(1000) {
+        c.write(PIPE_WRITE, chunk);
+    }
+}

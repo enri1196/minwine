@@ -1102,3 +1102,65 @@ mod create_process {
         assert_eq!(d(next(OUT + 1)).err(), Some(NtStatus::DATATYPE_MISALIGNMENT));
     }
 }
+
+#[test]
+fn create_named_pipe_file_decodes() {
+    // D282: 14 arguments; the timeout pointer may be NULL.
+    let m = mem();
+    put_oa(&m, 0x40, "");
+    let c = |out, oa, iosb, timeout| {
+        RawCall::new(
+            Sysno::NtCreateNamedPipeFile,
+            &[out, 0x8010_0100, oa, iosb, 3, 2, 0x20, 0, 0, 1, 1, 4096, 8192, timeout],
+        )
+    };
+    let Ok(NtRequest::CreateNamedPipeFile(cp)) = d(c(OUT, OA, IOSB, OFF), &m) else { panic!("decoded") };
+    assert_eq!(cp.object.root, Handle(0x40));
+    assert_eq!(cp.object.name.as_deref(), Some(&[][..]));
+    assert_eq!(
+        (cp.access, cp.share_access, cp.disposition, cp.options, cp.completion_mode, cp.max_instances),
+        (0x8010_0100, 3, 2, 0x20, 1, 1)
+    );
+    assert_eq!((cp.inbound_quota, cp.outbound_quota, cp.default_timeout), (4096, 8192, Some(-1)));
+    let Ok(NtRequest::CreateNamedPipeFile(cp)) = d(c(OUT, OA, IOSB, 0), &m) else { panic!("decoded") };
+    assert_eq!(cp.default_timeout, None);
+    // Bad pointers and the argument count.
+    assert_eq!(d(c(0, OA, IOSB, 0), &m), Err(NtStatus::ACCESS_VIOLATION));
+    assert_eq!(d(c(OUT + 4, OA, IOSB, 0), &m), Err(NtStatus::DATATYPE_MISALIGNMENT));
+    assert_eq!(d(c(OUT, OA, 0, 0), &m), Err(NtStatus::ACCESS_VIOLATION));
+    assert_eq!(d(c(OUT, OA, IOSB, 0x7000_0000), &m), Err(NtStatus::ACCESS_VIOLATION));
+    assert_eq!(d(c(OUT, 0x7000_0000, IOSB, 0), &m), Err(NtStatus::ACCESS_VIOLATION));
+    let mut short = c(OUT, OA, IOSB, 0);
+    short.argc = 13;
+    assert_eq!(d(short, &m), Err(NtStatus::INVALID_PARAMETER));
+}
+
+#[test]
+fn fs_control_file_decodes() {
+    // D282: (FileHandle, Event, ApcRoutine, ApcContext, IoStatusBlock,
+    // FsControlCode, InputBuffer, InputBufferLength, OutputBuffer,
+    // OutputBufferLength); the input is copied in, the output length bounded.
+    let m = mem();
+    let c = |input, ilen, output, olen| {
+        RawCall::new(Sysno::NtFsControlFile, &[8, 4, 0x1000, 0x55, IOSB, 0x11_400C, input, ilen, output, olen])
+    };
+    assert_eq!(
+        d(c(BUF, 5, OUT, 1000), &m),
+        Ok(NtRequest::FsControlFile {
+            file: Handle(8),
+            notify: IoNotify { event: Handle(4), apc_routine: 0x1000, apc_context: 0x55 },
+            io_status: GuestPtr::new(IOSB),
+            code: 0x11_400C,
+            input: b"hello".to_vec(),
+            output: GuestPtr::new(OUT),
+            output_length: 64,
+        })
+    );
+    assert_eq!(d(c(0, 4, OUT, 16), &m), Err(NtStatus::ACCESS_VIOLATION));
+    assert_eq!(d(c(BUF, 0, 0, 16), &m), Err(NtStatus::ACCESS_VIOLATION));
+    assert_eq!(d(c(BUF, 0, u64::MAX - 4, 16), &m), Err(NtStatus::ACCESS_VIOLATION));
+    assert_eq!(d(c(BUF, 1 << 20, OUT, 16), &m), Err(NtStatus::INVALID_PARAMETER));
+    assert_eq!(d(c(0x7000_0000, 8, OUT, 16), &m), Err(NtStatus::ACCESS_VIOLATION));
+    let c0 = RawCall::new(Sysno::NtFsControlFile, &[8, 0, 0, 0, 0, 0x11_400C, 0, 0, OUT, 16]);
+    assert_eq!(d(c0, &m), Err(NtStatus::ACCESS_VIOLATION));
+}

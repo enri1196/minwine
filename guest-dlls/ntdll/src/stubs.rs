@@ -455,6 +455,81 @@ pub extern "system" fn NtCancelIoFile(file: u64, io_status: u64) -> u32 {
     call(Sysno::NtCancelIoFile, &[file, io_status])
 }
 
+/// `NTSTATUS NtCreateNamedPipeFile(PHANDLE FileHandle, ULONG DesiredAccess,
+/// POBJECT_ATTRIBUTES ObjectAttributes, PIO_STATUS_BLOCK IoStatusBlock, ULONG ShareAccess,
+/// ULONG CreateDisposition, ULONG CreateOptions, ULONG NamedPipeType, ULONG ReadMode,
+/// ULONG CompletionMode, ULONG MaximumInstances, ULONG InboundQuota, ULONG OutboundQuota,
+/// PLARGE_INTEGER DefaultTimeout)` (D282: anonymous pipes)
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn NtCreateNamedPipeFile(
+    handle: u64,
+    access: u32,
+    object_attributes: u64,
+    io_status: u64,
+    share_access: u32,
+    disposition: u32,
+    options: u32,
+    pipe_type: u32,
+    read_mode: u32,
+    completion_mode: u32,
+    max_instances: u32,
+    inbound_quota: u32,
+    outbound_quota: u32,
+    default_timeout: u64,
+) -> u32 {
+    let args = [
+        handle,
+        access as u64,
+        object_attributes,
+        io_status,
+        share_access as u64,
+        disposition as u64,
+        options as u64,
+        pipe_type as u64,
+        read_mode as u64,
+        completion_mode as u64,
+        max_instances as u64,
+        inbound_quota as u64,
+        outbound_quota as u64,
+        default_timeout,
+    ];
+    call(Sysno::NtCreateNamedPipeFile, &args)
+}
+
+/// `NTSTATUS NtFsControlFile(HANDLE FileHandle, HANDLE Event, PIO_APC_ROUTINE ApcRoutine,
+/// PVOID ApcContext, PIO_STATUS_BLOCK IoStatusBlock, ULONG FsControlCode, PVOID InputBuffer,
+/// ULONG InputBufferLength, PVOID OutputBuffer, ULONG OutputBufferLength)` (D282:
+/// `FSCTL_PIPE_PEEK` only)
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn NtFsControlFile(
+    file: u64,
+    event: u64,
+    apc_routine: u64,
+    apc_context: u64,
+    io_status: u64,
+    code: u32,
+    input: u64,
+    input_length: u32,
+    output: u64,
+    output_length: u32,
+) -> u32 {
+    let args = [
+        file,
+        event,
+        apc_routine,
+        apc_context,
+        io_status,
+        code as u64,
+        input,
+        input_length as u64,
+        output,
+        output_length as u64,
+    ];
+    call(Sysno::NtFsControlFile, &args)
+}
+
 /// `NTSTATUS NtCreateIoCompletion(PHANDLE IoCompletionHandle, ACCESS_MASK DesiredAccess,
 /// POBJECT_ATTRIBUTES ObjectAttributes, ULONG NumberOfConcurrentThreads)` (D267)
 #[unsafe(no_mangle)]

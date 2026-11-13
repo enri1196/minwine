@@ -147,7 +147,7 @@ fn file_of(b: &mut NtLayer, h: Handle) -> Result<(Arc<FileObject>, Access), NtSt
         | Object::IoCompletion(_)
         | Object::Child(_)
         | Object::ChildThread(_) => Err(NtStatus::OBJECT_TYPE_MISMATCH),
-        _ => Err(NtStatus::INVALID_DEVICE_REQUEST),
+        Object::StdStream(_) | Object::NullDevice | Object::NamedPipeRoot => Err(NtStatus::INVALID_DEVICE_REQUEST),
     }
 }
 
@@ -287,8 +287,11 @@ pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -
     };
     // The I/O manager keeps a file position only for a synchronous file
     // object (documented for ZwReadFile/ZwWriteFile): an asynchronous one
-    // needs an explicit offset.
-    if mode == pending::Mode::Asynchronous && matches!(offset, None | Some(FILE_USE_FILE_POINTER_POSITION)) {
+    // needs an explicit offset, unless it is a pipe, where offsets mean
+    // nothing (D282).
+    let is_pipe = crate::pipes::end_of(&object).is_some();
+    if mode == pending::Mode::Asynchronous && !is_pipe && matches!(offset, None | Some(FILE_USE_FILE_POINTER_POSITION))
+    {
         return Err(NtStatus::INVALID_PARAMETER);
     }
     explicit_offset_or_special(offset)?;
@@ -338,8 +341,16 @@ pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -
     // file state (D257): an explicit offset, no append, no byte-range lock in
     // the process. The rest completes on the blocking executor before the
     // call returns, which Windows allows for an asynchronous file object.
+    // A pipe end in nonblocking mode completes at once, as on Windows
+    // (D282): its requests stay on the blocking executor.
     let executor = match &object {
-        Object::File(f) if mode == pending::Mode::Asynchronous && !f.is_dir => b.executor.clone(),
+        Object::File(f)
+            if mode == pending::Mode::Asynchronous
+                && !f.is_dir
+                && !(f.pipe.is_some() && sys::pipe::is_nonblocking(&f.file).unwrap_or(false)) =>
+        {
+            b.executor.clone()
+        }
         _ => None,
     };
     let is_write = matches!(operation, pending::Operation::Write { .. });
@@ -347,7 +358,7 @@ pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -
     // A zero-length read pends like any other read; a zero-length write
     // completes before its call returns (D264, on native evidence).
     let executor = executor.filter(|_| {
-        matches!(offset, Some(o) if o >= 0)
+        (is_pipe || matches!(offset, Some(o) if o >= 0))
             && (length > 0 || !is_write)
             && !append_only
             && b.locks.lock().unwrap_or_else(|p| p.into_inner()).is_empty()
@@ -478,6 +489,8 @@ impl Target {
             }
             Object::StdStream(_) => Err(NtStatus::ACCESS_DENIED),
             Object::NullDevice => Ok(if length > 0 { ReadResult::EndOfFile } else { ReadResult::Data(Vec::new()) }),
+            Object::NamedPipeRoot => Err(NtStatus::INVALID_DEVICE_REQUEST),
+            Object::File(f) if f.pipe.is_some() => crate::pipes::read(f, length),
             Object::Process
             | Object::Thread(_)
             | Object::Sync(_)
@@ -528,6 +541,8 @@ impl Target {
             Object::StdStream(StdStream::Stdout | StdStream::Stderr) => self.writer.as_ref().expect("output").clone(),
             Object::StdStream(StdStream::Stdin) => return Err(NtStatus::ACCESS_DENIED),
             Object::NullDevice => return Ok(data.len()),
+            Object::NamedPipeRoot => return Err(NtStatus::INVALID_DEVICE_REQUEST),
+            Object::File(f) if f.pipe.is_some() => return crate::pipes::write(f, data),
             Object::Process
             | Object::Thread(_)
             | Object::Sync(_)
@@ -571,7 +586,9 @@ impl Target {
         }
         match &self.object {
             Object::File(f) if f.is_dir => Err(NtStatus::INVALID_DEVICE_REQUEST),
+            Object::File(f) if f.pipe.is_some() => crate::pipes::flush(f),
             Object::File(f) => f.file.sync_data().map_err(|e| io_status(&e)),
+            Object::NamedPipeRoot => Err(NtStatus::INVALID_DEVICE_REQUEST),
             Object::StdStream(StdStream::Stdout | StdStream::Stderr) => self
                 .writer
                 .as_ref()
@@ -597,6 +614,14 @@ impl Target {
         }
         let value = i64::from_le_bytes(data[..8].try_into().expect("8 bytes"));
         let f = match &self.object {
+            // A pipe keeps no position (D282); its sizes are its quotas.
+            Object::File(f) if f.pipe.is_some() => {
+                return match class {
+                    ic::FILE_POSITION_INFORMATION if value < 0 => Err(NtStatus::INVALID_PARAMETER),
+                    ic::FILE_POSITION_INFORMATION => Ok(()),
+                    _ => Err(NtStatus::NOT_IMPLEMENTED),
+                };
+            }
             Object::File(f) => f,
             Object::Process
             | Object::Thread(_)
@@ -770,6 +795,17 @@ pub(crate) fn query_information(
     length: u32,
     buffer: u64,
 ) -> Result<(NtStatus, Vec<u8>), NtStatus> {
+    if matches!(class, ic::FILE_PIPE_INFORMATION | ic::FILE_PIPE_LOCAL_INFORMATION | ic::FILE_PIPE_REMOTE_INFORMATION) {
+        return crate::pipes::query_class(b, h, class, length, buffer).map(|v| (NtStatus::SUCCESS, v));
+    }
+    // A pipe end answers the set-only FileLinkInformation with
+    // STATUS_INVALID_INFO_CLASS (observed, D282's "internal" line).
+    if class == ic::FILE_LINK_INFORMATION
+        && !h.is_pseudo()
+        && b.handles.get(h).is_ok_and(|e| crate::pipes::end_of(&e.object).is_some())
+    {
+        return Err(NtStatus::INVALID_INFO_CLASS);
+    }
     let size = query_size(class)?;
     if (length as usize) < size {
         return Err(NtStatus::INFO_LENGTH_MISMATCH);
@@ -780,9 +816,10 @@ pub(crate) fn query_information(
     let e = entry(b, h)?;
     let (object, granted) = (e.object.clone(), e.access.0);
     let f = match &object {
+        Object::File(f) if f.pipe.is_some() => return crate::pipes::query_end(f, class, granted, length),
         Object::File(f) => f.clone(),
         Object::StdStream(s) => return std_query(b, *s, class, granted),
-        Object::NullDevice => return device_query(class, granted),
+        Object::NullDevice | Object::NamedPipeRoot => return device_query(class, granted),
         Object::Process
         | Object::Thread(_)
         | Object::Sync(_)
@@ -881,7 +918,7 @@ pub(crate) fn cancel_io(
 ) -> Result<NtReply, NtStatus> {
     let f = match &entry(b, h)?.object {
         Object::File(f) => f.clone(),
-        Object::StdStream(_) | Object::NullDevice => return Err(NtStatus::NOT_FOUND),
+        Object::StdStream(_) | Object::NullDevice | Object::NamedPipeRoot => return Err(NtStatus::NOT_FOUND),
         Object::Process
         | Object::Thread(_)
         | Object::Sync(_)
@@ -920,7 +957,9 @@ pub(crate) fn cancel_io_thread(
 ) -> Result<NtReply, NtStatus> {
     let f = match &entry(b, h)?.object {
         Object::File(f) => f.clone(),
-        Object::StdStream(_) | Object::NullDevice => return Ok(NtReply::io(NtStatus::SUCCESS, 0, io_status)),
+        Object::StdStream(_) | Object::NullDevice | Object::NamedPipeRoot => {
+            return Ok(NtReply::io(NtStatus::SUCCESS, 0, io_status));
+        }
         Object::Process
         | Object::Thread(_)
         | Object::Sync(_)
@@ -1015,6 +1054,20 @@ pub(crate) fn set_information(
     class: u32,
     data: &[u8],
 ) -> Result<(), NtStatus> {
+    // The pipe classes (D282): only FilePipeInformation is set, on a pipe
+    // end; on any other file it is an invalid parameter (observed).
+    if matches!(class, ic::FILE_PIPE_INFORMATION | ic::FILE_PIPE_LOCAL_INFORMATION | ic::FILE_PIPE_REMOTE_INFORMATION) {
+        let e = entry(b, h)?;
+        return match &e.object {
+            Object::File(f) if f.pipe.is_some() && class == ic::FILE_PIPE_INFORMATION => {
+                crate::pipes::set_information(f, e.access.0, data)
+            }
+            Object::File(_) | Object::StdStream(_) | Object::NullDevice | Object::NamedPipeRoot => {
+                Err(NtStatus::INVALID_PARAMETER)
+            }
+            _ => Err(NtStatus::OBJECT_TYPE_MISMATCH),
+        };
+    }
     let min = match class {
         ic::FILE_BASIC_INFORMATION => fbi::SIZE,
         ic::FILE_RENAME_INFORMATION | ic::FILE_RENAME_INFORMATION_EX => fri::FILE_NAME,
@@ -1053,6 +1106,13 @@ pub(crate) fn set_information(
         _ => return Err(NtStatus::INVALID_DEVICE_REQUEST),
     };
     let need = |right: u32| if granted & right != 0 { Ok(()) } else { Err(NtStatus::ACCESS_DENIED) };
+    // A pipe end takes its completion settings; times, names and
+    // dispositions are not implemented for it (D282).
+    if f.pipe.is_some()
+        && !matches!(class, ic::FILE_COMPLETION_INFORMATION | ic::FILE_IO_COMPLETION_NOTIFICATION_INFORMATION)
+    {
+        return Err(NtStatus::NOT_IMPLEMENTED);
+    }
     match class {
         ic::FILE_POSITION_INFORMATION | ic::FILE_END_OF_FILE_INFORMATION | ic::FILE_ALLOCATION_INFORMATION => {
             unreachable!("deferred to IoOp outside the NT-layer mutex")
@@ -1225,9 +1285,11 @@ pub(crate) fn query_volume(
     let e = entry(b, h)?;
     let object = e.object.clone();
     let device_type = match &object {
+        Object::File(f) if f.pipe.is_some() => device::NAMED_PIPE,
         Object::File(_) => device::DISK,
         Object::StdStream(s) => std_device(b, *s),
         Object::NullDevice => device::NULL,
+        Object::NamedPipeRoot => device::NAMED_PIPE,
         Object::Process
         | Object::Thread(_)
         | Object::Sync(_)
@@ -1245,7 +1307,7 @@ pub(crate) fn query_volume(
         put(&mut v, ffd::CHARACTERISTICS, &chars.to_le_bytes());
         return Ok((NtStatus::SUCCESS, v));
     }
-    if !matches!(object, Object::File(_)) {
+    if !matches!(&object, Object::File(f) if f.pipe.is_none()) {
         return Err(NtStatus::INVALID_DEVICE_REQUEST);
     }
     let (total, free) = (VOLUME_BYTES / CLUSTER, VOLUME_FREE_BYTES / CLUSTER);
@@ -1420,7 +1482,8 @@ pub(crate) fn lock(
     exclusive: bool,
 ) -> Result<(), NtStatus> {
     let (f, granted) = file_of(b, h)?;
-    if f.is_dir {
+    // A pipe has no byte ranges (D282, a default).
+    if f.is_dir || f.pipe.is_some() {
         return Err(NtStatus::INVALID_DEVICE_REQUEST);
     }
     if granted.0 & (acc::FILE_READ_DATA | acc::FILE_WRITE_DATA) == 0 {
@@ -1505,7 +1568,7 @@ pub(crate) fn release_locks(b: &mut NtLayer, f: &Arc<FileObject>) {
 /// The metadata `NtQueryAttributesFile` reports for a path.
 pub(crate) fn path_attributes(b: &mut NtLayer, path: &NtPath, full: bool) -> Result<Vec<u8>, NtStatus> {
     let m = match path {
-        NtPath::NullDevice => return Err(NtStatus::INVALID_DEVICE_REQUEST),
+        NtPath::NullDevice | NtPath::NamedPipeRoot => return Err(NtStatus::INVALID_DEVICE_REQUEST),
         NtPath::File { .. } => b.vfs.stat(path)?,
     };
     Ok(if full { network_open(&m) } else { basic(&m) })
