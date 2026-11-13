@@ -1,0 +1,439 @@
+m9 npipe probe: zero
+observe anon-zero-read-empty pending
+observe anon-zero-read-pending-at-200 1
+observe anon-zero-read-pending-at-1000 1
+observe anon-zero-read-pending-at-5000 1
+observe anon-zero-read-pending-at-15000 1
+observe anon-zero-write-five ok err=997 nt=0x103
+observe anon-zero-read-completed-by-data 1
+observe anon-zero-read-by-data-result ok err=0 nt=0x0
+observe anon-zero-read-by-data-result-n 0
+observe anon-zero-peek-after-data ok err=0 nt=0x0
+observe anon-zero-peek-after-data-values read=3 avail=5 left=4294967293
+observe anon-zero-read-with-data ok
+observe anon-zero-read-with-data-pending-at-1000 0
+observe anon-zero-read-with-data-result ok err=0 nt=0x0
+observe anon-zero-read-with-data-result-n 0
+observe anon-zero-peek-after-zero-read ok err=0 nt=0x0
+observe anon-zero-peek-after-zero-read-values read=3 avail=5 left=4294967293
+observe anon-zero-drained 5
+observe anon-zero-read-for-zero-write pending
+observe anon-zero-write-zero ok err=997 nt=0x103
+observe anon-zero-read-completed-by-zero-write 0
+observe anon-zero-cancel ok err=997 nt=0x103
+observe anon-zero-read-completed-by-cancel 1
+observe anon-zero-read-by-cancel-result fail err=995 nt=0xc0000120
+observe anon-zero-read-by-cancel-result-n 0
+observe anon-ten-read-for-zero-write pending
+observe anon-ten-read-completed-by-zero-write 0
+observe anon-zero-read-for-close pending
+observe anon-zero-read-completed-by-close 1
+observe anon-zero-read-by-close-result fail err=109 nt=0xc000014b
+observe anon-zero-read-by-close-result-n 0
+observe anon-zero-read-after-close fail err=109 nt=0xc000014b
+observe named-zero-setup ok err=0 nt=0xc000014b
+observe named-zero-read-empty pending
+observe named-zero-read-pending-at-200 1
+observe named-zero-read-pending-at-1000 1
+observe named-zero-write-five ok err=997 nt=0x103
+observe named-zero-read-completed-by-data 1
+observe named-zero-read-by-data-result ok err=0 nt=0x0
+observe named-zero-read-by-data-result-n 0
+observe named-zero-peek-after-data ok err=0 nt=0x0
+observe named-zero-peek-after-data-values read=3 avail=5 left=4294967293
+observe named-zero-read-with-data ok
+observe named-zero-read-with-data-pending-at-1000 0
+observe named-zero-read-with-data-result ok err=0 nt=0x0
+observe named-zero-read-with-data-result-n 0
+observe named-zero-peek-after-zero-read ok err=0 nt=0x0
+observe named-zero-peek-after-zero-read-values read=3 avail=5 left=4294967293
+observe named-zero-drained 5
+observe named-zero-read-for-zero-write pending
+observe named-zero-write-zero ok err=997 nt=0x103
+observe named-zero-read-completed-by-zero-write 0
+observe named-zero-cancel ok err=997 nt=0x103
+observe named-zero-read-completed-by-cancel 1
+observe named-zero-read-by-cancel-result fail err=995 nt=0xc0000120
+observe named-zero-read-by-cancel-result-n 0
+observe named-ten-read-for-zero-write pending
+observe named-ten-read-completed-by-zero-write 0
+observe named-zero-read-for-close pending
+observe named-zero-read-completed-by-close 1
+observe named-zero-read-by-close-result fail err=109 nt=0xc000014b
+observe named-zero-read-by-close-result-n 0
+observe named-zero-read-after-close fail err=109 nt=0xc000014b
+observe msg-zero-setmode ok err=0 nt=0xc000014b
+observe msg-zero-read-empty pending
+observe msg-zero-read-pending-at-200 1
+observe msg-zero-read-pending-at-1000 1
+observe msg-zero-write-five ok err=997 nt=0x103
+observe msg-zero-read-completed-by-data 1
+observe msg-zero-read-by-data-result fail err=234 nt=0x80000005
+observe msg-zero-read-by-data-result-n 0
+observe msg-zero-peek-after-data ok err=234 nt=0x80000005
+observe msg-zero-peek-after-data-values read=3 avail=5 left=2
+observe msg-zero-read-with-data fail err=234 nt=0x80000005
+observe msg-zero-read-with-data-pending-at-1000 0
+observe msg-zero-read-with-data-result fail err=234 nt=0x80000005
+observe msg-zero-read-with-data-result-n 0
+observe msg-zero-peek-after-zero-read ok err=234 nt=0x80000005
+observe msg-zero-peek-after-zero-read-values read=3 avail=5 left=2
+observe msg-zero-drained 5
+observe msg-zero-read-for-zero-write pending
+observe msg-zero-write-zero ok err=997 nt=0x103
+observe msg-zero-read-completed-by-zero-write 1
+observe msg-zero-read-by-zero-write-result ok err=0 nt=0x0
+observe msg-zero-read-by-zero-write-result-n 0
+observe msg-zero-cancel ok err=997 nt=0x103
+observe msg-zero-read-completed-by-cancel 1
+observe msg-zero-read-by-cancel-result fail err=995 nt=0xc0000120
+observe msg-zero-read-by-cancel-result-n 0
+observe msg-ten-read-for-zero-write pending
+observe msg-ten-read-completed-by-zero-write 1
+observe msg-ten-read-by-zero-write-result ok err=0 nt=0x0
+observe msg-ten-read-by-zero-write-result-n 0
+observe msg-zero-read-for-close pending
+observe msg-zero-read-completed-by-close 1
+observe msg-zero-read-by-close-result fail err=109 nt=0xc000014b
+observe msg-zero-read-by-close-result-n 0
+observe msg-zero-read-after-close fail err=109 nt=0xc000014b
+observe sync-zero-read-blocked-at-500 1
+observe sync-zero-read-returned-after-data 1
+observe sync-zero-read-ok 1
+observe sync-zero-read-err 0
+observe sync-zero-read-n 0
+observe sync-zero-read-avail-after 2
+m9 npipe probe: names
+observe name-empty fail err=123 nt=0xc0000033
+observe name-no-separator fail err=2 nt=0xc0000034
+observe name-not-pipe fail err=3 nt=0xc000003a
+observe name-upper-prefix ok err=0 nt=0xc000003a
+observe name-upper-prefix-client ok err=0 nt=0xc000003a
+observe name-backslash-inside ok err=0 nt=0xc000003a
+observe name-backslash-inside-client ok err=0 nt=0xc000003a
+observe name-forward-slashes ok err=0 nt=0xc000003a
+observe name-forward-slashes-client ok err=0 nt=0xc000003a
+observe name-question-prefix ok err=0 nt=0xc000003a
+observe name-question-prefix-client ok err=0 nt=0xc000003a
+observe name-relative fail err=123 nt=0xc0000033
+observe name-length-256 ok err=0
+observe name-length-256-client ok
+observe name-length-257 ok err=0
+observe name-length-257-client ok
+observe name-length-260 fail err=3 nt=0xc0000033
+observe name-length-300 fail err=3 nt=0xc0000033
+observe name-length-1000 fail err=3 nt=0xc0000033
+observe name-case-client ok err=0 nt=0xc0000033
+observe name-case-second-instance-of-one fail err=231 nt=0xc00000ab
+m9 npipe probe: instances
+observe max-0 fail err=87 nt=0xc000000d
+observe max-1 ok err=0 nt=0xc000000d
+observe max-1-reported 1
+observe max-254 ok err=0 nt=0xc000000d
+observe max-254-reported 254
+observe max-255 ok err=0 nt=0xc000000d
+observe max-255-reported 255
+observe max-256 fail err=87 nt=0xc000000d
+observe max-1000 fail err=87 nt=0xc000000d
+observe open-mode-0 fail err=87 nt=0xc000000d
+observe byte-type-message-readmode fail err=87 nt=0xc000000d
+observe pipe-mode-bad-bit fail err=87 nt=0xc000000d
+observe open-mode-bad-bit fail err=87 nt=0xc000000d
+observe first-instance-alone ok err=0 nt=0xc000000d
+observe first-instance-second fail err=5 nt=0xc0000022
+observe second-other-access fail err=5 nt=0xc0000022
+observe second-other-type ok err=183 nt=0xc0000022
+observe second-other-max ok err=183 nt=0xc0000022
+observe second-other-sizes ok err=183 nt=0xc0000022
+observe third-of-two fail err=231 nt=0xc00000ab
+observe size-0-0 out=0 in=0
+observe size-1-1 out=1 in=1
+observe size-1000-3000 out=1000 in=3000
+observe size-4096-4096 out=4096 in=4096
+observe size-65536-65536 out=65536 in=65536
+observe size-1000000-1000000 out=1000000 in=1000000
+m9 npipe probe: clients
+observe client-no-server fail err=2 nt=0xc0000034
+observe client-listening-no-connect-call ok err=0 nt=0xc0000034
+observe client-file-type 3
+observe client-local-connected status=0x0 words=0,2,1,1,4096,0,4096,4096,3,0
+observe server-local-client-before-connect-call status=0x0 words=0,2,1,1,4096,0,4096,4096,3,1
+observe client-all-busy fail err=231 nt=0xc00000ac
+observe server-local-client-closed-before-connect-call status=0x0 words=0,2,1,1,4096,0,4096,4096,4,1
+observe client-create-always ok err=0 nt=0xc00000ac
+observe client-open-always ok err=183 nt=0xc00000ac
+observe inbound-client-write ok err=0 nt=0xc00000ac
+observe inbound-client-read fail err=5 nt=0xc0000022
+observe inbound-client-rw fail err=5 nt=0xc0000022
+observe outbound-client-read ok err=0 nt=0xc0000022
+observe outbound-client-write fail err=5 nt=0xc0000022
+observe outbound-client-rw fail err=5 nt=0xc0000022
+observe inbound-server-write fail err=5 nt=0xc0000022
+observe inbound-client-write-data ok err=5 nt=0xc0000022
+observe inbound-server-read ok err=5 nt=0xc0000022
+observe inbound-server-read-n 3
+observe inbound-server-local status=0x0 words=0,0,1,1,4096,0,4096,4096,3,1
+observe inbound-client-local status=0x0 words=0,0,1,1,4096,0,4096,4096,3,0
+observe inbound-server-info ok err=5 nt=0xc0000022
+observe inbound-server-info-values flags=1 out=4096 in=4096 max=1
+observe inbound-server-handlestate ok err=5 nt=0xc0000022
+observe inbound-server-handlestate-values state=0 cur=1
+observe inbound-client-info ok err=5 nt=0xc0000022
+observe inbound-client-info-values flags=0 out=4096 in=4096 max=1
+observe inbound-client-handlestate ok err=5 nt=0xc0000022
+observe inbound-client-handlestate-values state=0 cur=1
+observe outbound-server-local status=0xc0000022 words=0,0,0,0,0,0,0,0,0,0
+observe outbound-client-local status=0x0 words=0,1,1,1,4096,0,4096,4096,3,0
+observe nt-open-device-path 0x0
+observe nt-open-device-path-absent 0xc0000034
+m9 npipe probe: connects
+observe listen-local-fresh status=0x0 words=0,2,1,1,4096,0,4096,4096,2,1
+observe listen-fresh-info ok err=0 nt=0xc0000022
+observe listen-fresh-info-values flags=1 out=4096 in=4096 max=1
+observe listen-fresh-handlestate ok err=0 nt=0xc0000022
+observe listen-fresh-handlestate-values state=0 cur=1
+observe listen-read fail err=536 nt=0xc00000b3
+observe listen-write fail err=536 nt=0xc00000b3
+observe listen-peek fail err=230 nt=0xc00000ad
+observe listen-peek-values read=0 avail=0 left=0
+observe listen-disconnect ok err=230 nt=0xc00000ad
+observe listen-local-after-disconnect status=0x0 words=0,2,1,1,4096,0,4096,4096,1,1
+observe listen-client-after-disconnect fail err=231 nt=0xc00000ac
+observe connect-overlapped pending
+observe connect-pending-local status=0x0 words=0,2,1,1,4096,0,4096,4096,2,1
+observe connect-pending-at-200 1
+observe connect-second-while-pending pending
+observe connect-client ok err=0 nt=0x103
+observe connect-completed-by-client 1
+observe connect-result ok err=0 nt=0x0
+observe connect-result-n 0
+observe connect-local-connected status=0x0 words=0,2,1,1,4096,0,4096,4096,3,1
+observe connect-connected-server-info ok err=0 nt=0x0
+observe connect-connected-server-info-values flags=1 out=4096 in=4096 max=1
+observe connect-connected-server-handlestate ok err=0 nt=0x0
+observe connect-connected-server-handlestate-values state=0 cur=1
+observe connect-connected-client-info ok err=0 nt=0x0
+observe connect-connected-client-info-values flags=0 out=4096 in=4096 max=1
+observe connect-connected-client-handlestate ok err=0 nt=0x0
+observe connect-connected-client-handlestate-values state=0 cur=1
+observe connect-again-connected fail err=535 nt=0xc00000b2
+observe connect-on-client fail err=1 nt=0xc00000af
+observe disconnect-on-client fail err=1 nt=0xc00000af
+observe early-closed-local status=0x0 words=0,2,1,1,4096,0,4096,4096,4,1
+observe connect-after-client-closed fail err=232 nt=0xc00000b1
+observe early-closed-read fail err=109 nt=0xc000014b
+observe early-closed-disconnect ok err=109 nt=0xc000014b
+observe early-closed-connect-after-disconnect pending
+observe early-closed-new-client ok err=0 nt=0x103
+observe early-closed-new-connect-done 1
+observe early-closed-new-connect ok err=0 nt=0x0
+observe early-closed-new-connect-n 0
+observe connect-after-client-wrote-and-closed fail err=232 nt=0xc00000b1
+observe early-data-read ok err=232 nt=0xc00000b1
+observe early-data-read-n 3
+observe early-data-read-again fail err=109 nt=0xc000014b
+observe early-server-read-before-connect ok err=0 nt=0xc000014b
+observe early-server-read-before-connect-n 3
+observe early-server-write-before-connect ok err=0 nt=0xc000014b
+observe connect-after-client-open fail err=535 nt=0xc00000b2
+observe cancel-connect-start pending
+observe cancel-connect ok err=997 nt=0x103
+observe cancel-connect-done 1
+observe cancel-connect-result fail err=995 nt=0xc0000120
+observe cancel-connect-result-n 0
+observe cancel-connect-local status=0x0 words=0,2,1,1,4096,0,4096,4096,2,1
+observe cancel-connect-client-after ok err=0 nt=0xc0000120
+observe cancel-connect-again fail err=535 nt=0xc00000b2
+observe cancelio-connect-start pending
+observe cancelio-connect ok err=997 nt=0x103
+observe cancelio-connect-done 1
+observe cancelio-connect-result fail err=995 nt=0xc0000120
+observe cancelio-connect-result-n 0
+observe close-connect-start pending
+observe close-connect-done 1
+observe close-connect-internal 0xc000014b
+observe sync-connect-blocked-at-300 1
+observe sync-connect-returned 1
+observe sync-connect-ok 1
+observe sync-connect-err 0
+observe nowait-connect-no-client fail err=536 nt=0xc00000b3
+observe nowait-connect-client fail err=535 nt=0xc00000b2
+observe nowait-read-empty fail err=232 nt=0xc00000d9
+observe nowait-connect-again fail err=535 nt=0xc00000b2
+observe nowait-connect-client-gone fail err=232 nt=0xc00000b1
+observe nowait-read-client-gone fail err=109 nt=0xc000014b
+observe nowait-connect-after-disconnect fail err=536 nt=0xc00000b3
+m9 npipe probe: disconnects
+observe disc-client-pending-read pending
+observe disc-disconnect ok err=997 nt=0x103
+observe disc-client-read-done 1
+observe disc-client-read-result fail err=233 nt=0xc00000b0
+observe disc-client-read-result-n 0
+observe disc-server-local status=0x0 words=0,2,1,1,4096,0,4096,4096,1,1
+observe disc-client-local status=0xc00000b0 words=0,0,0,0,0,0,0,0,0,0
+observe disc-server-info ok err=233 nt=0xc00000b0
+observe disc-server-info-values flags=1 out=4096 in=4096 max=1
+observe disc-server-handlestate ok err=233 nt=0xc00000b0
+observe disc-server-handlestate-values state=0 cur=1
+observe disc-client-read fail err=233 nt=0xc00000b0
+observe disc-client-write fail err=233 nt=0xc00000b0
+observe disc-client-peek fail err=233 nt=0xc00000b0
+observe disc-client-peek-values read=0 avail=0 left=0
+observe disc-server-read fail err=233 nt=0xc00000b0
+observe disc-server-write fail err=233 nt=0xc00000b0
+observe disc-disconnect-again fail err=233 nt=0xc00000b0
+observe disc-new-client-before-connect fail err=231 nt=0xc00000ac
+observe disc-wait-before-connect fail err=121 nt=0xc00000b5
+observe disc-reconnect pending
+observe disc-reconnect-client ok err=0 nt=0x103
+observe disc-reconnect-done 1
+observe disc-reconnect-server-peek ok err=0 nt=0x103
+observe disc-reconnect-server-peek-values read=0 avail=0 left=0
+observe disc-old-client-read-after-reconnect fail err=233 nt=0xc00000b0
+observe closed-client-server-local status=0x0 words=0,2,1,1,4096,0,4096,4096,4,1
+observe closed-client-server-read fail err=109 nt=0xc000014b
+observe closed-client-server-write fail err=232 nt=0xc00000b1
+observe closed-client-server-peek fail err=109 nt=0xc000014b
+observe closed-client-server-peek-values read=0 avail=0 left=0
+observe closed-client-server-info ok err=109 nt=0xc000014b
+observe closed-client-server-info-values flags=1 out=4096 in=4096 max=1
+observe closed-client-server-handlestate ok err=109 nt=0xc000014b
+observe closed-client-server-handlestate-values state=0 cur=1
+observe closed-client-connect fail err=232 nt=0xc00000b1
+observe pending-server-read-before-client-close pending
+observe pending-server-read-done-by-client-close 1
+observe pending-server-read-by-client-close fail err=109 nt=0xc000014b
+observe pending-server-read-by-client-close-n 0
+observe pending-server-read-before-disconnect pending
+observe pending-server-read-done-by-disconnect 1
+observe pending-server-read-by-disconnect fail err=233 nt=0xc00000b0
+observe pending-server-read-by-disconnect-n 0
+observe server-close-client-pending-read fail err=233 nt=0xc00000b0
+observe server-close-client-read-done 0
+observe server-close-client-read fail err=996 nt=0xc00000b0
+observe server-close-client-read-n 0
+observe server-closed-client-local status=0xc00000b0 words=0,0,0,0,0,0,0,0,0,0
+observe server-closed-client-read fail err=233 nt=0xc00000b0
+observe server-closed-client-write fail err=233 nt=0xc00000b0
+m9 npipe probe: messages
+observe msg-client-default-info ok err=535 nt=0xc00000b2
+observe msg-client-default-info-values flags=4 out=4096 in=4096 max=1
+observe msg-client-default-handlestate ok err=535 nt=0xc00000b2
+observe msg-client-default-handlestate-values state=0 cur=1
+observe msg-client-class23 status=0x0 words=0,0
+observe msg-server-class23 status=0x0 words=1,0
+observe msg-server-local status=0x0 words=1,2,1,1,4096,0,4096,4096,3,1
+observe msg-peek-two ok err=535 nt=0xc00000b2
+observe msg-peek-two-values read=3 avail=12 left=2
+observe msg-read-1 ok err=535 nt=0xc00000b2
+observe msg-read-1-n 5
+observe msg-read-short fail err=234 nt=0x80000005
+observe msg-read-short-n 0
+observe msg-peek-rest ok err=234 nt=0x80000005
+observe msg-peek-rest-values read=3 avail=4 left=1
+observe msg-read-rest ok err=234 nt=0x80000005
+observe msg-read-rest-n 4
+observe msg-read-rest-byte0 108
+observe msg-readfile-short-immediate fail err=234 nt=0x80000005
+observe msg-readfile-short-immediate-n 0
+observe msg-readfile-short-overlapped fail err=234 nt=0x80000005
+observe msg-readfile-short-overlapped-n 4
+observe msg-readfile-short-internal 0x80000005
+observe msg-readfile-short-internalhigh 4
+observe msg-pending-short-read pending
+observe msg-pending-short-read-result fail err=234 nt=0x80000005
+observe msg-pending-short-read-result-n 4
+observe msg-pending-short-rest-n 6
+observe msg-write-zero ok err=234 nt=0x80000005
+observe msg-peek-zero ok err=234 nt=0x80000005
+observe msg-peek-zero-values read=0 avail=0 left=0
+observe msg-local-zero status=0x0 words=1,2,1,1,4096,0,4096,4096,3,1
+observe msg-read-zero-message ok
+observe msg-read-zero-message-done 1
+observe msg-read-zero-message-result ok err=0 nt=0x0
+observe msg-read-zero-message-result-n 0
+observe msg-server-set-byte ok err=0 nt=0x0
+observe msg-byte-read ok err=0 nt=0x0
+observe msg-byte-read-n 8
+observe msg-byte-read-2 ok err=0 nt=0x0
+observe msg-byte-read-2-n 2
+observe msg-server-set-message ok err=0 nt=0x0
+observe msg-read-after-mode ok err=0 nt=0x0
+observe msg-read-after-mode-n 1
+observe msg-client-set-message ok err=0 nt=0x0
+observe msg-client-message-info ok err=0 nt=0x0
+observe msg-client-message-info-values flags=4 out=4096 in=4096 max=1
+observe msg-client-message-handlestate ok err=0 nt=0x0
+observe msg-client-message-handlestate-values state=2 cur=1
+observe msg-client-read ok err=0 nt=0x0
+observe msg-client-read-n 3
+observe msg-large-write pending
+observe msg-large-write-pending-at-300 1
+observe msg-large-peek ok err=997 nt=0x103
+observe msg-large-peek-values read=3 avail=10000 left=9997
+observe msg-large-read ok err=997 nt=0x103
+observe msg-large-read-n 10000
+observe msg-large-write-done 1
+observe msg-large-write-result ok err=0 nt=0x0
+observe msg-large-write-result-n 10000
+observe msg-set-nowait ok err=0 nt=0x0
+observe msg-nowait-read-empty fail err=232 nt=0xc00000d9
+observe msg-set-collection fail err=87 nt=0xc000000d
+observe msg-handlestate-collection-server fail err=87 nt=0xc000000d
+observe msg-handlestate-collection-client fail err=87 nt=0xc000000d
+observe msg-handlestate-user-server ok err=0 nt=0xc0000034
+observe msg-handlestate-user-client fail err=1 nt=0xc00000af
+observe byte-pipe-client-set-message fail err=87 nt=0xc000000d
+observe byte-pipe-server-set-message fail err=87 nt=0xc000000d
+observe byte-pipe-client-class23 status=0x0 words=0,0
+m9 npipe probe: transacts
+observe call-ok ok err=0 nt=0xc000000d
+observe call-ok-n 7
+observe call-ok-ms-under-1000 1
+observe call-short fail err=234 nt=0x80000005
+observe call-short-n 3
+observe transact-ok ok err=0 nt=0x80000005
+observe transact-ok-n 6
+observe transact-short fail err=234 nt=0x80000005
+observe transact-short-n 4
+observe transact-short-rest ok err=234 nt=0x80000005
+observe transact-short-rest-n 5
+observe echo-rounds 4
+observe transact-byte-readmode fail err=230 nt=0xc00000ad
+observe transact-data-unread fail err=231 nt=0xc00000ae
+observe transact-byte-pipe fail err=230 nt=0xc00000ad
+observe transact-overlapped pending
+observe transact-overlapped-pending-at-300 1
+observe transact-overlapped-server-got 1
+observe transact-overlapped-done 1
+observe transact-overlapped-result ok err=0 nt=0x0
+observe transact-overlapped-result-n 6
+observe call-no-server fail err=2 nt=0xc0000034
+observe call-no-server-ms-under-400 1
+observe call-byte-pipe fail err=87 nt=0xc000000d
+observe call-byte-pipe-n 6
+observe call-busy fail err=231 nt=0xc00000ac
+observe call-busy-ms 297
+m9 npipe probe: waits
+observe wait-no-pipe fail err=2 nt=0xc0000034
+observe wait-no-pipe-ms-under-500 1
+observe wait-bad-name fail err=161 nt=0xc000003b
+observe wait-not-pipe-device fail err=161 nt=0xc000003b
+observe wait-listening ok err=0 nt=0xc000003b
+observe wait-listening-ms-under-500 1
+observe wait-busy-300 fail err=121 nt=0xc00000b5
+observe wait-busy-300-ms 297
+observe wait-busy-default-0 fail err=121 nt=0xc00000b5
+observe wait-busy-default-0-ms 47
+observe wait-busy-nowait fail err=121 nt=0xc00000b5
+observe wait-busy-nowait-ms 16
+observe wait-becomes-free ok err=121 nt=0xc00000b5
+observe wait-becomes-free-ms 203
+observe wait-busy-default-400 fail err=121 nt=0xc00000b5
+observe wait-busy-default-400-ms 390
+m9 npipe probe: races
+observe race-rounds-both 0
+observe race-rounds-one 50
+observe race-rounds-none 0
+observe race-loser-err 231
+m9 npipe probe: done
