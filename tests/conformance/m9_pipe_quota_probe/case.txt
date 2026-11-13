@@ -1,0 +1,16 @@
+# M9 Task 15 fix (D285): an observation-only probe of a pipe write larger
+# than the pipe's free quota, with no verdict and no golden
+# (tests/guest-progs/m9_pipe_quota_probe.c): for anonymous and named pipes,
+# byte and message type, synchronous and overlapped writers, whether a write
+# of N bytes pends against a 4,096-byte quota, what the reader sees while it
+# pends, after how many bytes read it completes, and what a reader's close,
+# CancelIoEx, DisconnectNamedPipe, PIPE_NOWAIT and a pending read do to it;
+# other quotas (0, 1,000, asymmetric, 1 MB); two pending messages; two
+# threads writing messages through one handle. Native Windows only: the
+# values settle the D285 rules the documentation leaves open.
+exe = m9_pipe_quota_probe.exe
+since = M9
+oracle = no
+timeout-seconds = 280
+profiles = native-windows
+release-profiles = native-windows
