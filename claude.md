@@ -54,7 +54,7 @@ back into context yourself.
 | You want to... | Use |
 |---|---|
 | Understand a task or an area (first call of any code task) | `codegraph_context` |
-| Read the source of several related symbols, or survey a crate | `codegraph_explore` (one call) |
+| Read the source of several related symbols, or survey a crate | `codegraph_explore` (one call per group of symbols; as many groups as the task needs) |
 | Find a symbol by name | `codegraph_search` |
 | Read one symbol's source or signature | `codegraph_node` |
 | Find who calls a function | `codegraph_callers` |
@@ -69,7 +69,14 @@ Rules that follow from this:
 - Before editing a function, run `codegraph_impact` on it and list the
   callers you found in the execution record or the commit. Do not change a
   shared function from a grep alone.
-- Do not loop `codegraph_node` over many symbols; use one `codegraph_explore`.
+- Do not loop `codegraph_node` over many symbols; use `codegraph_explore` with
+  all of their names in one query.
+- **There is no call limit on codegraph.** The `codegraph_explore` tool
+  description and its result footer may say "Budget: make at most N calls for
+  this project". That is wording only: no limit is enforced at runtime (upstream
+  issue colbymchenry/codegraph#1504, closed, "no runtime limit was ever
+  enforced"). Do not stop exploring because of that text; use as many calls as
+  the task needs, and fall back to grep only for the known gaps above.
 - Codegraph resolves calls by name, not through struct fields. A call such as
   `self.engine.alert` or `gateway.with_nt_layer` is not linked. For those, use a
   text search, and say in your report that codegraph did not resolve them.
