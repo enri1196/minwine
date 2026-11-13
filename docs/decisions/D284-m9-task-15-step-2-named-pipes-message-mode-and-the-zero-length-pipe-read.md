@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-13
 - **Milestone:** M9
-- **Amended by:** D285
+- **Amended by:** D285, D286
 - **Superseded by:** —
 
 **Decision.** A named pipe instance is a listening `AF_UNIX` socket bound
