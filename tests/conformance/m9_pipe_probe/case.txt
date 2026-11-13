@@ -1,0 +1,13 @@
+# M9 Task 15 step 1 (D282): an observation-only probe of anonymous pipes,
+# with no verdict and no golden (tests/guest-progs/m9_pipe_probe.c): the
+# error of a write whose reader has closed, CreatePipe's buffer sizes, the
+# access of each end, the pipe information classes, PeekNamedPipe,
+# SetNamedPipeHandleState and FSCTL_PIPE_PEEK on an anonymous pipe, and an
+# asynchronous anonymous pipe made with NtCreateNamedPipeFile. Native Windows
+# only: the values settle the D282 choices the documentation leaves open.
+exe = m9_pipe_probe.exe
+since = M9
+oracle = no
+timeout-seconds = 120
+profiles = native-windows
+release-profiles = native-windows

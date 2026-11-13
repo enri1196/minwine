@@ -1327,7 +1327,7 @@ Native run r1 (2026-11-13, Task 14, committed revision 965797e): GitHub Actions 
 
 Native run r2 and closure (2026-11-13): the rule that r1 exposed is D281 (a non-empty file with no PE signature at `e_lfanew` gives 216; an empty file gives 193), measured by the probe run `43392278080` (`docs/m9-evidence/task14-probe-r1-windows/`, twelve files). The fixture now checks both (`errors-empty-image` 193, `errors-not-an-image` 216). The local `no-display` run passes. Native run `43393652866` on `windows-2025` (Windows Server 2025 build 10.0.26100.33674, exe SHA-256 in `docs/m9-evidence/task14-r2-windows/build-SHA256SUMS`, revision 86a465f) prints `m9 createprocess: pass`, exit 0, evidence `docs/m9-evidence/task14-r2-windows/`, named by the case's `windows-evidence`. Regression under minwine after the `rtl` change: `cargo xtask conformance` on `k32_basics k32_more k32_pool k32_threads m9_createprocess m9_inherit_native m9_iocp m9_timer m9_wait_races ntdll_m4 ntdll_sync` exits 0, all `ok`. Decisions: D278 (process design), D279 (a hosted Windows runner is native evidence), D280 (console flags accepted and logged; cross-member `OpenProcess` deferred to Task 46 unless a program needs it; host panics record `STATUS_INTERNAL_ERROR`), D281 (the non-image rule). Follow-ups: cross-member `OpenProcess`, `NtOpenProcess` and `NtGetNextProcess` (Task 46, D280); console object and the console flags' real effect (Task 40); pipes and `m9_childpipe` (Task 15); CRT spawn (Task 42); ledger row promotion (Task 47). The closure is committed after revision 86a465f.
 
-### Task 15 [TODO] — Complete pipes and cross-process sharing/locking semantics
+### Task 15 [PROGRESS] — Complete pipes and cross-process sharing/locking semantics
 
 **Dependencies:** 11, 14. **Primary files:** NT file/pipe objects and VFS;
 sys pipe/socket/OFD-lock boundaries; kernelbase pipe APIs; shared prefix metadata.
@@ -1363,6 +1363,14 @@ crash releases metadata without orphan locks; async named-pipe cancel/connect ra
 - [ ] Child pipe traffic, EOF and full-status exit match the M9 exit requirement.
 - [ ] Supported named-pipe modes have independent data and completion checks.
 - [ ] Cross-process sharing/locking and crash cleanup are demonstrated, not inferred from host locks.
+
+Execution record (step 1 of 4: anonymous pipes, inherited pipe traffic and the pipe part of the `m9_uring` family)
+Owner / agent / session: agent session (implementation owner brief for step 1), 2026-11-13.
+Claimed UTC: 2026-11-13T11:12Z (Task 11 [DONE], Task 14 [DONE]).
+Starting branch, HEAD and worktree changes: master at 7cca0fe, clean.
+Dependency evidence checked: Task 11 [DONE] (D260, D261, D263, D264, D266: asynchronous file objects, `CancelIo`, the IOSB order, zero length; the guest pipe traffic of `m9_uring` moved here); Task 14 [DONE] (D278, D280, D281: `CreateProcessW`, the private child entry, the bootstrap and handle export); Task 13 [DONE] (D271, D273, D274, D275, D276, D277: the bootstrap, descriptor custody, transferable classes); Task 10 [DONE] (D257, D258: the reactor, cancellation, last close); Task 12 [DONE] (D267, D269: completion ports); D89, D92, D93, D95.
+Plan (step 1): (1) D282 recorded before code; (2) native probe of the pipe error codes (run r1); (3) `sys::pipe`; (4) anonymous pipe objects in the NT layer (`NtCreateNamedPipeFile` with an anonymous name, pipe information classes, nonblocking state); (5) ntdll and kernelbase exports; (6) inheritance and parent duplicate release; (7) fixtures `m9_childpipe` and the pipe cases of `m9_uring`; (8) native run r2. Steps 2 to 4 (named pipes, cross-process byte-range locks, share modes) follow.
+Decision entries and scope-ledger rows: (filled in below as the step proceeds)
 
 ### Task 16 [TODO] — Implement directory notifications through inotify and pending I/O
 
