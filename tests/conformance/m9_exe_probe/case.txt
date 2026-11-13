@@ -1,0 +1,12 @@
+# M9 Task 14 (D280): an observation-only probe, with no verdict and no golden.
+# It starts files named *.exe that are not runnable images (empty, truncated
+# headers, text of several lengths, a bad e_lfanew, PE headers for x64, ARM64,
+# i386 and a DLL) and prints the error CreateProcessW returned for each
+# (tests/guest-progs/m9_exe_probe.c). Native Windows only: the values settle
+# the rule that m9_createprocess's errors-not-an-image check asserts.
+exe = m9_exe_probe.exe
+since = M9
+oracle = no
+timeout-seconds = 120
+profiles = native-windows
+release-profiles = native-windows
