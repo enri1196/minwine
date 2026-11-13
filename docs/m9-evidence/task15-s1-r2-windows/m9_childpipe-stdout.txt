@@ -1,0 +1,5 @@
+exchange: ok
+custody: ok
+duplicate: ok
+loop: ok
+m9 childpipe: pass

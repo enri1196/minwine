@@ -1,0 +1,301 @@
+observe createpipe-inherit ok err=0
+observe read-query-object-status 0x0
+observe read-granted-access 0x120189
+observe read-object-attributes 0x2
+observe read-handle-flags 1
+observe read-file-type 3
+observe write-query-object-status 0x0
+observe write-granted-access 0x120196
+observe write-object-attributes 0x2
+observe write-handle-flags 1
+observe write-file-type 3
+observe read-class23-pipe status=0x0 info=8 words=0,0
+observe read-class24-pipe-local status=0x0 info=40 words=0,2,1,1,4096,0,4096,4096,3,1
+observe read-class25-pipe-remote status=0xc000000d info=0
+observe read-class5-standard status=0x0 info=24 words=8192,0,0,0,1,1
+observe read-class9-name status=0x0 info=4 words=0,0,0,0,0,0,0,0,0,0
+observe read-class14-position status=0x0 info=8 words=0,0
+observe read-class16-mode status=0x0 info=4 words=32
+observe read-class11-link status=0xc0000003 info=0
+observe read-class6-internal status=0x0 info=8 words=493,0
+observe read-class8-access status=0x0 info=4 words=1180041
+observe read-class4-basic status=0x0 info=40 words=0,0,0,0,0,0,0,0,128,0
+observe read-class24-short-status 0xc0000004
+observe write-class23-pipe status=0x0 info=8 words=0,0
+observe write-class24-pipe-local status=0x0 info=40 words=0,2,1,1,4096,0,4096,4096,3,0
+observe write-class25-pipe-remote status=0xc000000d info=0
+observe write-class5-standard status=0x0 info=24 words=8192,0,0,0,1,1
+observe write-class9-name status=0x0 info=4 words=0,0,0,0,0,0,0,0,0,0
+observe write-class14-position status=0x0 info=8 words=0,0
+observe write-class16-mode status=0x0 info=4 words=32
+observe write-class11-link status=0xc0000003 info=0
+observe write-class6-internal status=0x0 info=8 words=493,0
+observe write-class8-access status=0x0 info=4 words=1180054
+observe write-class4-basic status=0x0 info=40 words=0,0,0,0,0,0,0,0,128,0
+observe write-class24-short-status 0xc0000004
+observe read-getnamedpipeinfo ok err=0
+observe read-info-flags 1
+observe read-info-out 4096
+observe read-info-in 4096
+observe read-info-maxinst 1
+observe read-handlestate ok err=0
+observe read-state 0
+observe read-curinst 1
+observe write-getnamedpipeinfo ok err=0
+observe write-info-flags 0
+observe write-info-out 4096
+observe write-info-in 4096
+observe write-info-maxinst 1
+observe write-handlestate ok err=0
+observe write-state 0
+observe write-curinst 1
+observe peek-empty ok err=0
+observe peek-empty-read 0
+observe peek-empty-avail 0
+observe peek-empty-left 0
+observe write-five ok err=0
+observe write-five-n 5
+observe standard-read-after-five words=8192,0,5,0,1,1
+observe standard-write-after-five words=8192,0,0,0,1,1
+observe peek-three ok err=0
+observe peek-three-read 3
+observe peek-three-avail 5
+observe peek-three-left 4294967293
+observe peek-three-byte0 104
+observe peek-null-buffer ok err=0
+observe peek-null-buffer-avail 5
+observe peek-write-end fail err=5
+observe peek-write-end-avail 43690
+observe local-read-available-after-five 5
+observe local-read-write-quota-after-five 4096
+observe local-write-read-available-after-five 0
+observe local-write-write-quota-after-five 4091
+observe local-write-state 3
+observe local-write-end 0
+observe write-on-read-end fail err=5
+observe read-on-write-end fail err=5
+observe nt-write-on-read-end 0xc0000022
+observe nt-read-on-write-end 0xc0000022
+observe read-more-than-there ok err=0
+observe read-more-than-there-n 5
+observe write-zero ok err=0
+observe write-zero-n 0
+observe write-with-offset ok err=0
+observe write-with-offset-n 2
+observe write-with-offset-internalhigh 2
+observe read-with-offset ok err=0
+observe read-with-offset-n 2
+observe dup-write ok err=0
+observe write-through-dup ok err=0
+observe read-buffered-after-writer-closed ok err=0
+observe read-buffered-after-writer-closed-n 3
+observe read-after-writer-closed fail err=109
+observe read-after-writer-closed-n 0
+observe nt-read-after-writer-closed 0xc000014b
+observe nt-read-after-writer-closed-iosb 0x0
+observe read-zero-after-writer-closed fail err=109
+observe peek-after-writer-closed fail err=109
+observe local-after-writer-closed-status 0x0
+observe local-after-writer-closed-state 4
+observe read-after-writer-closed-getnamedpipeinfo ok err=0
+observe read-after-writer-closed-info-flags 1
+observe read-after-writer-closed-info-out 4096
+observe read-after-writer-closed-info-in 4096
+observe read-after-writer-closed-info-maxinst 1
+observe read-after-writer-closed-handlestate ok err=0
+observe read-after-writer-closed-state 0
+observe read-after-writer-closed-curinst 1
+observe write-after-reader-closed fail err=232
+observe write-after-reader-closed-n 0
+observe nt-write-after-reader-closed 0xc00000b1
+observe nt-write-after-reader-closed-iosb 0x0
+observe write-zero-after-reader-closed fail err=232
+observe local-after-reader-closed-status 0x0
+observe local-after-reader-closed-state 4
+observe write-after-reader-closed-with-data fail err=232
+observe set-nowait-read ok err=0
+observe read-nowait-getnamedpipeinfo ok err=0
+observe read-nowait-info-flags 1
+observe read-nowait-info-out 4096
+observe read-nowait-info-in 4096
+observe read-nowait-info-maxinst 1
+observe read-nowait-handlestate ok err=0
+observe read-nowait-state 1
+observe read-nowait-curinst 1
+observe nowait-class23-readmode 0
+observe nowait-class23-completion 1
+observe nowait-read-empty fail err=232
+observe nowait-read-empty-n 0
+observe nt-nowait-read-empty 0xc00000d9
+observe nowait-read-zero-empty fail err=232
+observe nowait-read-data ok err=0
+observe nowait-read-data-n 2
+observe set-wait-read ok err=0
+observe set-message-read fail err=87
+observe set-nowait-write ok err=0
+observe set-collect-count fail err=87
+observe set-bad-mode fail err=87
+observe set-nothing ok err=0
+observe nowait-write-large ok err=0
+observe nowait-write-large-n 0
+observe nowait-write-full ok err=0
+observe nowait-write-full-n 16
+observe nowait-write-partly-free ok err=0
+observe nowait-write-partly-free-n 0
+observe nowait-write-rest ok err=0
+observe nowait-write-rest-n 4080
+observe info-on-file fail err=87
+observe set-on-file fail err=87
+observe peek-on-file fail err=1
+observe class24-on-file 0xc000000d
+observe peek-bad-handle fail err=6
+observe size ask=0 read-out=4096 read-in=4096 write-out=4096 write-in=4096 local-inbound=4096 local-outbound=4096 write-quota-available=4096
+observe size-fill ask=0 total=4096 last-n=0 err=0
+observe size ask=1 read-out=1 read-in=1 write-out=1 write-in=1 local-inbound=1 local-outbound=1 write-quota-available=1
+observe size-fill ask=1 total=0 last-n=0 err=0
+observe size ask=512 read-out=512 read-in=512 write-out=512 write-in=512 local-inbound=512 local-outbound=512 write-quota-available=512
+observe size-fill ask=512 total=0 last-n=0 err=0
+observe size ask=4095 read-out=4095 read-in=4095 write-out=4095 write-in=4095 local-inbound=4095 local-outbound=4095 write-quota-available=4095
+observe size-fill ask=4095 total=0 last-n=0 err=0
+observe size ask=4096 read-out=4096 read-in=4096 write-out=4096 write-in=4096 local-inbound=4096 local-outbound=4096 write-quota-available=4096
+observe size-fill ask=4096 total=4096 last-n=0 err=0
+observe size ask=4097 read-out=4097 read-in=4097 write-out=4097 write-in=4097 local-inbound=4097 local-outbound=4097 write-quota-available=4097
+observe size-fill ask=4097 total=4096 last-n=0 err=0
+observe size ask=65536 read-out=65536 read-in=65536 write-out=65536 write-in=65536 local-inbound=65536 local-outbound=65536 write-quota-available=65536
+observe size-fill ask=65536 total=65536 last-n=0 err=0
+observe size ask=65537 read-out=65537 read-in=65537 write-out=65537 write-in=65537 local-inbound=65537 local-outbound=65537 write-quota-available=65537
+observe size-fill ask=65537 total=65536 last-n=0 err=0
+observe size ask=1048576 read-out=1048576 read-in=1048576 write-out=1048576 write-in=1048576 local-inbound=1048576 local-outbound=1048576 write-quota-available=1048576
+observe size-fill ask=1048576 total=262144 last-n=4096 err=0
+observe fsctl-peek-status 0x0
+observe fsctl-peek-info 21
+observe fsctl-peek-words 3,5,0,0,1801807216,33
+observe fsctl-peek-short-status 0xc000000d
+observe fsctl-peek-header-only-status 0x80000005
+observe fsctl-peek-header-only-info 16
+observe fsctl-peek-write-end-status 0xc0000022
+observe nt-open-root 0x0
+observe nt-open-root-info 1
+observe root-query-object-status 0x0
+observe root-granted-access 0x120089
+observe root-object-attributes 0x0
+observe root-handle-flags 0
+observe root-file-type 3
+observe root-file-type 3
+observe nt-create-absolute-root 0xc0000033
+observe nt-create-anon-async 0x0
+observe nt-create-anon-async-info 2
+observe async-read-query-object-status 0x0
+observe async-read-granted-access 0x120189
+observe async-read-object-attributes 0x0
+observe async-read-handle-flags 0
+observe async-read-file-type 3
+observe async-read-class23-pipe status=0x0 info=8 words=0,0
+observe async-read-class24-pipe-local status=0x0 info=40 words=0,2,1,1,4096,0,4096,4096,2,1
+observe async-read-class25-pipe-remote status=0xc000000d info=0
+observe async-read-class5-standard status=0x0 info=24 words=8192,0,0,0,1,1
+observe async-read-class9-name status=0x0 info=4 words=0,0,0,0,0,0,0,0,0,0
+observe async-read-class14-position status=0x0 info=8 words=0,0
+observe async-read-class16-mode status=0x0 info=4 words=0
+observe async-read-class11-link status=0xc0000003 info=0
+observe async-read-class6-internal status=0x0 info=8 words=507,0
+observe async-read-class8-access status=0x0 info=4 words=1180041
+observe async-read-class4-basic status=0x0 info=40 words=0,0,0,0,0,0,0,0,128,0
+observe async-read-class24-short-status 0xc0000004
+observe nt-create-anon-message 0x0
+observe nt-create-variant-info 2
+observe nt-create-anon-complete-op 0x0
+observe nt-create-variant-info 2
+observe nt-create-anon-maxinst2 0x0
+observe nt-create-variant-info 2
+observe nt-create-anon-maxinst-unlimited 0x0
+observe nt-create-variant-info 2
+observe nt-create-anon-open-if 0x0
+observe nt-create-variant-info 2
+observe nt-create-anon-open 0xc0000034
+observe nt-create-anon-share0 0xc000000d
+observe nt-create-anon-sync 0x0
+observe nt-create-variant-info 2
+observe nt-create-anon-dirfile 0xc000000d
+observe nt-create-anon-delete-on-close 0xc000000d
+observe nt-create-anon-bad-type 0x0
+observe nt-create-variant-info 2
+observe nt-create-anon-byte-type-message-read 0xc000000d
+observe nt-create-anon-null-timeout 0xc000000d
+observe nt-create-anon-duplex-zero-quota 0x0
+observe duplex-class23-pipe status=0x0 info=8 words=0,0
+observe duplex-class24-pipe-local status=0x0 info=40 words=0,2,1,1,0,0,0,0,2,1
+observe duplex-class25-pipe-remote status=0xc000000d info=0
+observe duplex-class5-standard status=0x0 info=24 words=0,0,0,0,1,1
+observe duplex-class9-name status=0x0 info=4 words=0,0,0,0,0,0,0,0,0,0
+observe duplex-class14-position status=0x0 info=8 words=0,0
+observe duplex-class16-mode status=0x0 info=4 words=0
+observe duplex-class11-link status=0xc0000003 info=0
+observe duplex-class6-internal status=0x0 info=8 words=515,0
+observe duplex-class8-access status=0x0 info=4 words=1180063
+observe duplex-class4-basic status=0x0 info=40 words=0,0,0,0,0,0,0,0,128,0
+observe duplex-class24-short-status 0xc0000004
+observe nt-open-write-end-async 0x0
+observe nt-open-write-end-async-info 1
+observe async-write-query-object-status 0x0
+observe async-write-granted-access 0x120196
+observe async-write-object-attributes 0x0
+observe async-write-handle-flags 0
+observe async-write-file-type 3
+observe async-write-class23-pipe status=0x0 info=8 words=0,0
+observe async-write-class24-pipe-local status=0x0 info=40 words=0,2,1,1,4096,0,4096,4096,3,0
+observe async-write-class25-pipe-remote status=0xc000000d info=0
+observe async-write-class5-standard status=0x0 info=24 words=8192,0,0,0,1,1
+observe async-write-class9-name status=0x0 info=4 words=0,0,0,0,0,0,0,0,0,0
+observe async-write-class14-position status=0x0 info=8 words=0,0
+observe async-write-class16-mode status=0x0 info=4 words=0
+observe async-write-class11-link status=0xc0000003 info=0
+observe async-write-class6-internal status=0x0 info=8 words=507,0
+observe async-write-class8-access status=0x0 info=4 words=1180054
+observe async-write-class4-basic status=0x0 info=40 words=0,0,0,0,0,0,0,0,128,0
+observe async-write-class24-short-status 0xc0000004
+observe nt-open-second-client 0xc00000ac
+observe async-read-zero-empty 0x103
+observe async-read-zero-empty-wait 258
+observe async-read-zero-empty-iosb 0xc0000120
+observe async-read-empty 0x103
+observe async-read-empty-wait 258
+observe async-read-empty-handle-wait 258
+observe async-write-sync-call ok err=0
+observe async-write-sync-call-n 5
+observe async-read-after-write-wait 0
+observe async-read-iosb-status 0x0
+observe async-read-iosb-info 5
+observe overlapped-read-empty fail err=997
+observe cancelioex ok err=0
+observe cancelled-wait 0
+observe cancelled-result fail err=995
+observe cancelled-internal 0xc0000120
+observe cancelled-n 0
+observe async-read-2 0x103
+observe nt-cancel-ex 0x0
+observe nt-cancel-ex-iosb 0x0
+observe nt-cancelled-iosb-status 0xc0000120
+observe nt-cancelled-iosb-info 0
+observe overlapped-write-large fail err=997
+observe overlapped-write-large-wait 258
+observe overlapped-write-large-reads 3
+observe overlapped-write-large-total 20000
+observe overlapped-write-large-done-wait 0
+observe overlapped-write-large-result ok err=0
+observe overlapped-write-large-n 20000
+observe async-set-nowait ok err=0
+observe async-nowait-read-empty fail err=232
+observe async-read-3 0x103
+observe async-read-3-wait 0
+observe async-read-3-iosb 0xc000014b
+observe async-read-at-eof 0xc000014b
+observe async-read-at-eof-iosb 0x0
+observe overlapped-read-at-eof fail err=109
+observe overlapped-write-reader-closes fail err=997
+observe overlapped-write-reader-closes-wait 0
+observe overlapped-write-reader-closes-result fail err=109
+observe overlapped-write-reader-closes-internal 0xc000014b
+observe overlapped-write-reader-closes-n 0
+observe async-write-after-reader-closed 0xc00000b1
+m9 pipe probe: done

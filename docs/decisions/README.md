@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-282 entries: 271 active, 11 superseded.
+283 entries: 272 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -306,6 +306,7 @@ is in `claude.md`, section "Decisions".
 | D279 | M9 evidence: a GitHub-hosted Windows runner counts as native evidence | active | M9 | — | — | [D279-m9-evidence-a-github-hosted-windows-runner-counts-as-native-evidence.md](D279-m9-evidence-a-github-hosted-windows-runner-counts-as-native-evidence.md) |
 | D280 | M9 Task 14: decisions on console flags, cross-member OpenProcess and unrecorded deaths | active | M9 | — | — | [D280-m9-task-14-decisions-on-console-flags-cross-member-openprocess-and-signal-deaths.md](D280-m9-task-14-decisions-on-console-flags-cross-member-openprocess-and-signal-deaths.md) |
 | D281 | M9 Task 14: the status of a file named `.exe` that is not an image | active | M9 | — | — | [D281-m9-task-14-the-status-of-a-file-that-is-not-an-image.md](D281-m9-task-14-the-status-of-a-file-that-is-not-an-image.md) |
-| D282 | M9 Task 15 step 1: anonymous pipes and child pipe traffic | active | M9 | — | — | [D282-m9-task-15-step-1-anonymous-pipes-and-child-pipe-traffic.md](D282-m9-task-15-step-1-anonymous-pipes-and-child-pipe-traffic.md) |
+| D282 | M9 Task 15 step 1: anonymous pipes and child pipe traffic | active | M9 | D283 | — | [D282-m9-task-15-step-1-anonymous-pipes-and-child-pipe-traffic.md](D282-m9-task-15-step-1-anonymous-pipes-and-child-pipe-traffic.md) |
+| D283 | M9 Task 15 step 1: native evidence of run r2 (amends D282) | active | M9 | — | — | [D283-m9-task-15-step-1-native-evidence-of-run-r2-amends-d282.md](D283-m9-task-15-step-1-native-evidence-of-run-r2-amends-d282.md) |
 
 <!-- index:end -->

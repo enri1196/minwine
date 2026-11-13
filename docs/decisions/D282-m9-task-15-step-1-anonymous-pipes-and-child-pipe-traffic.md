@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-13
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D283
 - **Superseded by:** —
 
 **Decision.** An anonymous pipe is two file objects, one per end, made the way
