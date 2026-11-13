@@ -1,0 +1,10 @@
+pending: ok
+cancel: ok
+eof: ok
+broken: ok
+large: ok
+apc: ok
+port: ok
+observe stress-reads-pended-of-10000 10000
+stress: ok
+m9 uring pipe: pass
