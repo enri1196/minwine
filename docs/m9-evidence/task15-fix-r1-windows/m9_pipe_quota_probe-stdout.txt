@@ -1,0 +1,25 @@
+m9 pipe quota probe: drains
+observe anon-sync-half-pending-at-200 0
+observe anon-sync-half-peek-available 2048
+observe anon-sync-half-reader-read-available 2048
+observe anon-sync-half-reader-write-quota-available 4096
+observe anon-sync-half-writer-read-available 0
+observe anon-sync-half-writer-write-quota-available 2048
+observe anon-sync-half-done-after 0
+observe anon-sync-half-read-total 2048
+observe anon-sync-half-mismatches 0
+observe anon-sync-half-result ok err=0 n=2048
+observe anon-sync-quota-pending-at-200 0
+observe anon-sync-quota-peek-available 4096
+observe anon-sync-quota-reader-read-available 4096
+observe anon-sync-quota-reader-write-quota-available 4096
+observe anon-sync-quota-writer-read-available 0
+observe anon-sync-quota-writer-write-quota-available 0
+observe anon-sync-quota-done-after 0
+observe anon-sync-quota-read-total 4096
+observe anon-sync-quota-mismatches 0
+observe anon-sync-quota-result ok err=0 n=4096
+observe anon-sync-quota-plus-1-pending-at-200 1
+observe anon-sync-quota-plus-1-peek-available 4097
+observe anon-sync-quota-plus-1-reader-read-available 4097
+observe anon-sync-quota-plus-1-reader-write-quota-available 4096

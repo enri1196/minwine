@@ -538,7 +538,12 @@ static void scenario(const char *tag, P *p, DWORD n, DWORD chunk) {
     if (!w.thread && !write_done(&w, 0))
         observe2(tag, "pending-internal-high", (long long)w.o.InternalHigh);
     local_words(tag, "reader", p->r);
-    local_words(tag, "writer", p->w);
+    // A synchronous handle's query waits behind its write in progress (the
+    // I/O of a synchronous file object is serialized): skip it then.
+    if (!p->sync_w || write_done(&w, 0))
+        local_words(tag, "writer", p->w);
+    else
+        observe2(tag, "writer-query-skipped", 1);
     long long done_after;
     DWORD err;
     long long total = drain(p, &w, n, chunk, 0, &done_after, &err);
@@ -568,8 +573,14 @@ static void close_scenario(const char *tag, P *p, DWORD n, DWORD pre) {
     p->r = 0;
     observe2(tag, "done-after-close", write_done(&w, 2000));
     write_result(tag, &w);
+    // A write after the reader's close (on a synchronous handle only once
+    // the first write has returned: it would wait behind it).
+    if (p->sync_w && !write_done(&w, 0)) {
+        observe2(tag, "write-after-close-skipped", 1);
+        finish_write(&w);
+        return;
+    }
     finish_write(&w);
-    // A write after the reader's close.
     if (!p->sync_w) {
         OVERLAPPED o;
         HANDLE ev = new_event();

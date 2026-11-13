@@ -75,6 +75,8 @@ Imports must be standard Windows exports, never `Minwine*`.
 | `qpc` | one `QueryPerformanceCounter`, checked monotonic |
 | `seh-throw-catch` | `RaiseException` caught by `__except` one frame up |
 | `printf` | one `fprintf` record to a binary file, return value and final bytes checked |
+| `pipe-ping-pong` | one 64-byte message round trip between two threads through a message-type named pipe (M9 Task 15 fix, D285) |
+| `pipe-stream` | one 4,096-byte chunk through a byte-type named pipe with 65,536-byte quotas, every byte checked (D285) |
 
 `printf` measures **fprintf-to-file throughput** (D180). It makes 100,000
 calls with `%08u %s %.6f\n`, `(unsigned)i`, `"minwine"`, `1.25`, for
