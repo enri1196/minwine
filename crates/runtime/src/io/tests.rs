@@ -20,6 +20,10 @@ const LIMIT: Duration = Duration::from_secs(5);
 const OUT: u64 = 0x1_0000;
 const OFF: u64 = 0x1_0100;
 const TIMEOUT: u64 = 0x1_0200;
+const PIPE_TIMEOUT: u64 = 0x1_0300;
+const OA: u64 = 0x1_0400;
+const US: u64 = 0x1_0440;
+const NAME: u64 = 0x1_0480;
 const IOSBS: u64 = 0x10_0000; // 16 bytes per request
 const BUFS: u64 = 0x80_0000; // 64 bytes per request
 const N: u64 = 10_000;
@@ -74,6 +78,9 @@ impl P {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let vfs = Vfs::new(&Roots { drive_c: &dir, system32: Some(&dir), work: Some(&dir) }).unwrap();
+        // Named pipes stay in the test's directory (D284).
+        std::fs::create_dir_all(dir.join(".pipes")).unwrap();
+        assert!(vfs.set_pipe_root(&dir.join(".pipes")));
         let streams = Streams::new(Box::new(std::io::empty()), Box::new(std::io::sink()), Box::new(std::io::sink()));
         let nt = NtLayer::new(streams, vfs, SystemInfo { number_of_processors: 1, physical_pages: 1 });
         let ctx = nt.startup_info().main_thread;
@@ -123,6 +130,38 @@ impl P {
         let (r, w) = std::io::pipe().unwrap();
         let f = std::fs::File::from(OwnedFd::from(w));
         (self.gw.with_nt_layer(|nt| nt.insert_host_file(f, "pipe", 0, RW)).unwrap(), r)
+    }
+
+    /// `NtCreateNamedPipeFile` of `name` (absolute; empty with `root` for an
+    /// anonymous instance), asynchronous, 4 KiB quotas.
+    fn pipe_server(&self, root: Handle, name: &str, access: u32, kind: u32) -> (NtStatus, Handle) {
+        self.set_oa(root, name);
+        self.mem.write_u64(PIPE_TIMEOUT, (-500_000i64) as u64).unwrap();
+        let s = self.call(
+            Sysno::NtCreateNamedPipeFile,
+            &[OUT, access as u64, OA, iosb(N - 1), 3, 3, 0, kind as u64, kind as u64, 0, 1, 4096, 4096, PIPE_TIMEOUT],
+        );
+        (s, Handle(self.mem.read_u64(OUT).unwrap()))
+    }
+
+    /// `NtCreateFile` of `name` relative to `root`, asynchronous.
+    fn pipe_open(&self, root: Handle, name: &str, access: u32) -> (NtStatus, Handle) {
+        self.set_oa(root, name);
+        let s = self.call(Sysno::NtCreateFile, &[OUT, access as u64, OA, iosb(N - 1), 0, 0x80, 3, 1, 0x40, 0, 0]);
+        (s, Handle(self.mem.read_u64(OUT).unwrap()))
+    }
+
+    fn set_oa(&self, root: Handle, name: &str) {
+        let units: Vec<u8> = name.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        self.mem.write(OA, &[0u8; 48]).unwrap();
+        self.mem.write_u32(OA, 48).unwrap();
+        self.mem.write_u64(OA + 8, root.0).unwrap();
+        self.mem.write_u64(OA + 16, US).unwrap();
+        self.mem.write_u32(OA + 24, 0x40).unwrap();
+        self.mem.write(US, &(units.len() as u16).to_le_bytes()).unwrap();
+        self.mem.write(US + 2, &(units.len() as u16).to_le_bytes()).unwrap();
+        self.mem.write_u64(US + 8, NAME).unwrap();
+        self.mem.write(NAME, &units).unwrap();
     }
 
     fn event(&self) -> Handle {
@@ -235,6 +274,102 @@ fn pipe_reads_pend_until_data_and_return_what_one_read_got() {
     assert_eq!(p.io(Sysno::NtWriteFile, h, e, 3, 4, 0), NtStatus::PENDING);
     assert_eq!(p.wait(e), NtStatus::SUCCESS);
     assert_eq!(p.iosb(3).0, NtStatus::PIPE_BROKEN);
+    p.until("retirement", || p.idle());
+}
+
+#[test]
+fn a_zero_length_pipe_read_pends_until_data_and_leaves_it_queued() {
+    // D284 (observed natively): the reactor waits for readiness, completes
+    // with 0 bytes and consumes nothing; a cancel and the writer's close end
+    // it; with data queued it completes before the call returns.
+    if !ring_available() {
+        return;
+    }
+    let p = P::new("zero-read");
+    let (s, root) = p.pipe_open(Handle::NULL, r"\Device\NamedPipe\", acc::GENERIC_READ | acc::SYNCHRONIZE);
+    assert_eq!(s, NtStatus::SUCCESS);
+    let (s, r) = p.pipe_server(root, "", acc::GENERIC_READ | acc::FILE_WRITE_ATTRIBUTES | acc::SYNCHRONIZE, 0);
+    assert_eq!(s, NtStatus::SUCCESS);
+    let (s, w) = p.pipe_open(r, "", acc::GENERIC_WRITE | acc::FILE_READ_ATTRIBUTES | acc::SYNCHRONIZE);
+    assert_eq!(s, NtStatus::SUCCESS);
+    let e = p.event();
+    assert_eq!(p.io(Sysno::NtReadFile, r, e, 0, 0, 0), NtStatus::PENDING);
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(!p.gw.with_nt_layer(|nt| nt.requests().is_empty()), "nothing queued: still pending");
+    p.mem.write(buf(1), b"hello").unwrap();
+    let e1 = p.event();
+    assert_eq!(p.io(Sysno::NtWriteFile, w, e1, 1, 5, 0), NtStatus::PENDING);
+    assert_eq!(p.wait(e1), NtStatus::SUCCESS);
+    assert_eq!(p.wait(e), NtStatus::SUCCESS);
+    assert_eq!(p.iosb(0), (NtStatus::SUCCESS, 0));
+    // With data queued: success before the call returns, nothing consumed.
+    let e2 = p.event();
+    assert_eq!(p.io(Sysno::NtReadFile, r, e2, 2, 0, 0), NtStatus::SUCCESS);
+    let e3 = p.event();
+    assert_eq!(p.io(Sysno::NtReadFile, r, e3, 3, 64, 0), NtStatus::PENDING, "a ring read (D257)");
+    assert_eq!(p.wait(e3), NtStatus::SUCCESS);
+    assert_eq!(p.iosb(3), (NtStatus::SUCCESS, 5), "the five bytes stayed for it");
+    // A cancel ends a pending zero read.
+    let e4 = p.event();
+    assert_eq!(p.io(Sysno::NtReadFile, r, e4, 4, 0, 0), NtStatus::PENDING);
+    assert_eq!(p.cancel(r, iosb(4)), NtStatus::SUCCESS);
+    assert_eq!(p.wait(e4), NtStatus::SUCCESS);
+    assert_eq!(p.iosb(4).0, NtStatus::CANCELLED);
+    // The writer's close ends one with STATUS_PIPE_BROKEN.
+    let e5 = p.event();
+    assert_eq!(p.io(Sysno::NtReadFile, r, e5, 5, 0, 0), NtStatus::PENDING);
+    assert_eq!(p.call(Sysno::NtClose, &[w.0]), NtStatus::SUCCESS);
+    assert_eq!(p.wait(e5), NtStatus::SUCCESS);
+    assert_eq!(p.iosb(5).0, NtStatus::PIPE_BROKEN);
+    p.until("retirement", || p.idle());
+}
+
+#[test]
+fn a_named_pipe_listen_and_message_reads_complete_on_the_reactor() {
+    if !ring_available() {
+        return;
+    }
+    let p = P::new("named");
+    let duplex = acc::GENERIC_READ | acc::GENERIC_WRITE | acc::SYNCHRONIZE;
+    let (s, srv) = p.pipe_server(Handle::NULL, r"\??\pipe\reactor", duplex, 1);
+    assert_eq!(s, NtStatus::SUCCESS);
+    let e = p.event();
+    let listen =
+        |e: Handle, i: u64| p.call(Sysno::NtFsControlFile, &[srv.0, e.0, 0, 0, iosb(i), 0x0011_0008, 0, 0, 0, 0]);
+    assert_eq!(listen(e, 0), NtStatus::PENDING);
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(!p.gw.with_nt_layer(|nt| nt.requests().is_empty()), "no client: still pending");
+    let (s, cl) = p.pipe_open(Handle::NULL, r"\??\pipe\reactor", duplex);
+    assert_eq!(s, NtStatus::SUCCESS);
+    assert_eq!(p.wait(e), NtStatus::SUCCESS);
+    assert_eq!(p.iosb(0), (NtStatus::SUCCESS, 0));
+    // A message read pends until a message, and a short buffer keeps the rest.
+    let e1 = p.event();
+    assert_eq!(p.io(Sysno::NtReadFile, srv, e1, 1, 4, 0), NtStatus::PENDING);
+    p.mem.write(buf(2), b"0123456789").unwrap();
+    let e2 = p.event();
+    assert_eq!(p.io(Sysno::NtWriteFile, cl, e2, 2, 10, 0), NtStatus::PENDING);
+    assert_eq!(p.wait(e2), NtStatus::SUCCESS);
+    assert_eq!(p.iosb(2), (NtStatus::SUCCESS, 10));
+    assert_eq!(p.wait(e1), NtStatus::SUCCESS);
+    assert_eq!(p.iosb(1), (NtStatus::BUFFER_OVERFLOW, 4));
+    assert_eq!(p.mem.read_vec(buf(1), 4).unwrap(), b"0123");
+    let e3 = p.event();
+    assert_eq!(p.io(Sysno::NtReadFile, srv, e3, 3, 64, 0), NtStatus::SUCCESS, "the rest, at once");
+    assert_eq!(p.iosb(3), (NtStatus::SUCCESS, 6));
+    assert_eq!(p.mem.read_vec(buf(3), 6).unwrap(), b"456789");
+    // A disconnect ends the client's pending read with 233's status.
+    let e4 = p.event();
+    assert_eq!(p.io(Sysno::NtReadFile, cl, e4, 4, 64, 0), NtStatus::PENDING);
+    assert_eq!(p.call(Sysno::NtFsControlFile, &[srv.0, 0, 0, 0, iosb(5), 0x0011_0004, 0, 0, 0, 0]), NtStatus::SUCCESS);
+    assert_eq!(p.wait(e4), NtStatus::SUCCESS);
+    assert_eq!(p.iosb(4).0, NtStatus::PIPE_DISCONNECTED);
+    // A pending listen when the server closes ends STATUS_PIPE_BROKEN.
+    let e6 = p.event();
+    assert_eq!(listen(e6, 6), NtStatus::PENDING);
+    assert_eq!(p.call(Sysno::NtClose, &[srv.0]), NtStatus::SUCCESS);
+    assert_eq!(p.wait(e6), NtStatus::SUCCESS);
+    assert_eq!(p.iosb(6).0, NtStatus::PIPE_BROKEN);
     p.until("retirement", || p.idle());
 }
 

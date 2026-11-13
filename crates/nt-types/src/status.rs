@@ -92,6 +92,23 @@ impl NtStatus {
     pub const PIPE_EMPTY: Self = Self(0xC000_00D9);
     /// A second client open of an anonymous instance (`ERROR_PIPE_BUSY`).
     pub const PIPE_NOT_AVAILABLE: Self = Self(0xC000_00AC);
+    // M9 Task 15 step 2: named pipes (D284, observed).
+    /// One instance too many (`ERROR_PIPE_BUSY`).
+    pub const INSTANCE_NOT_AVAILABLE: Self = Self(0xC000_00AB);
+    /// Peek of a listening instance; transact on a byte pipe (`ERROR_BAD_PIPE`).
+    pub const INVALID_PIPE_STATE: Self = Self(0xC000_00AD);
+    /// Transact with unread data (`ERROR_PIPE_BUSY`).
+    pub const PIPE_BUSY: Self = Self(0xC000_00AE);
+    /// Connect or disconnect of a client end (`ERROR_INVALID_FUNCTION`).
+    pub const ILLEGAL_FUNCTION: Self = Self(0xC000_00AF);
+    /// After `DisconnectNamedPipe` (`ERROR_PIPE_NOT_CONNECTED`).
+    pub const PIPE_DISCONNECTED: Self = Self(0xC000_00B0);
+    /// Connect with a client already there (`ERROR_PIPE_CONNECTED`).
+    pub const PIPE_CONNECTED: Self = Self(0xC000_00B2);
+    /// I/O on a listening instance (`ERROR_PIPE_LISTENING`).
+    pub const PIPE_LISTENING: Self = Self(0xC000_00B3);
+    /// `WaitNamedPipe` timed out (`ERROR_SEM_TIMEOUT`).
+    pub const IO_TIMEOUT: Self = Self(0xC000_00B5);
     // M6: waits, synchronization objects and threads.
     pub const ABANDONED_WAIT_0: Self = Self(0x0000_0080);
     pub const USER_APC: Self = Self(0x0000_00C0);
@@ -254,6 +271,14 @@ impl NtStatus {
             0xC000_00B1 => "STATUS_PIPE_CLOSING",
             0xC000_00D9 => "STATUS_PIPE_EMPTY",
             0xC000_00AC => "STATUS_PIPE_NOT_AVAILABLE",
+            0xC000_00AB => "STATUS_INSTANCE_NOT_AVAILABLE",
+            0xC000_00AD => "STATUS_INVALID_PIPE_STATE",
+            0xC000_00AE => "STATUS_PIPE_BUSY",
+            0xC000_00AF => "STATUS_ILLEGAL_FUNCTION",
+            0xC000_00B0 => "STATUS_PIPE_DISCONNECTED",
+            0xC000_00B2 => "STATUS_PIPE_CONNECTED",
+            0xC000_00B3 => "STATUS_PIPE_LISTENING",
+            0xC000_00B5 => "STATUS_IO_TIMEOUT",
             0x0000_0080 => "STATUS_ABANDONED_WAIT_0",
             0x0000_00C0 => "STATUS_USER_APC",
             0x0000_0101 => "STATUS_ALERTED",

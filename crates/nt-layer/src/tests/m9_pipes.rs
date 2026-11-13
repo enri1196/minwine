@@ -11,11 +11,11 @@ use nt_types::file::{info_class as ic, pipe};
 use super::*;
 use crate::pending::{AsyncJob, CancelTicket, CopyFault, CopyOut, Executor};
 
-const TIMEOUT: u64 = BUF + 0xA000;
-const PEEK: u64 = BUF + 0xB000;
-const READ_END: u32 = acc::GENERIC_READ | acc::FILE_WRITE_ATTRIBUTES | acc::SYNCHRONIZE;
-const WRITE_END: u32 = acc::GENERIC_WRITE | acc::FILE_READ_ATTRIBUTES | acc::SYNCHRONIZE;
-const SHARE: u64 = 3;
+pub(super) const TIMEOUT: u64 = BUF + 0xA000;
+pub(super) const PEEK: u64 = BUF + 0xB000;
+pub(super) const READ_END: u32 = acc::GENERIC_READ | acc::FILE_WRITE_ATTRIBUTES | acc::SYNCHRONIZE;
+pub(super) const WRITE_END: u32 = acc::GENERIC_WRITE | acc::FILE_READ_ATTRIBUTES | acc::SYNCHRONIZE;
+pub(super) const SHARE: u64 = 3;
 
 /// The parameters of one `NtCreateNamedPipeFile`.
 #[derive(Clone, Copy)]
@@ -115,7 +115,7 @@ impl T {
         ))
     }
 
-    fn peek(&mut self, h: Handle, len: u64) -> NtStatus {
+    pub(super) fn peek(&mut self, h: Handle, len: u64) -> NtStatus {
         self.call(RawCall::new(
             Sysno::NtFsControlFile,
             &[h.0, 0, 0, 0, IOSB, pipe::FSCTL_PIPE_PEEK as u64, 0, 0, PEEK, len],
@@ -132,7 +132,7 @@ impl T {
         (s, Handle(self.m.read_u64(OUT).unwrap()))
     }
 
-    fn mark_iosb(&self) {
+    pub(super) fn mark_iosb(&self) {
         self.m.write_u32(IOSB, 0x1234).unwrap();
         self.m.write_u64(IOSB + 8, 0x5678).unwrap();
     }
@@ -245,13 +245,15 @@ fn create_arguments_are_checked_and_named_pipes_are_not_yet() {
     let both = opt::FILE_SYNCHRONOUS_IO_ALERT | opt::FILE_SYNCHRONOUS_IO_NONALERT;
     assert_eq!(bad(&mut t, Create { options: both, ..d }), NtStatus::INVALID_PARAMETER);
     assert_eq!(bad(&mut t, Create { access: acc::FILE_READ_DATA, ..d }), NtStatus::INVALID_PARAMETER, "SYNCHRONIZE");
-    // Message mode and duplex instances: step 2.
+    // Anonymous message and duplex instances stay refused (D283, D284).
     assert_eq!(bad(&mut t, Create { pipe_type: 1, read_mode: 1, ..d }), NtStatus::NOT_SUPPORTED);
     assert_eq!(bad(&mut t, Create { access: RW, ..d }), NtStatus::NOT_SUPPORTED);
-    // Named pipes: a name, an absolute path, a root that is not the pipe
-    // file system's.
-    assert_eq!(t.create_pipe(root.0, "foo", d).0, NtStatus::NOT_IMPLEMENTED);
-    assert_eq!(t.create_pipe(0, r"\Device\NamedPipe\foo", d).0, NtStatus::NOT_IMPLEMENTED);
+    // Named pipes (D284): a name relative to the root, an absolute path to
+    // the same name (FILE_CREATE: the first instance only), a root that is
+    // not the pipe file system's.
+    assert_eq!(t.create_pipe(root.0, "foo", d).0, NtStatus::SUCCESS);
+    assert_eq!(t.info(), created::FILE_CREATED);
+    assert_eq!(t.create_pipe(0, r"\Device\NamedPipe\FOO", d).0, NtStatus::ACCESS_DENIED);
     assert_eq!(t.create_pipe(0, r"\Device\NamedPipe\", d).0, NtStatus::OBJECT_NAME_INVALID, "observed");
     let dir = t.open(r"\??\C:\work", acc::GENERIC_READ);
     assert_eq!(t.create_pipe(dir.0, "", d).0, NtStatus::NOT_IMPLEMENTED);
@@ -314,11 +316,11 @@ fn the_client_open_takes_the_other_end_once() {
     assert_eq!(t.open_client(r, WRITE_END, SYNC).0, NtStatus::PIPE_NOT_AVAILABLE, "a second client");
     assert_eq!(t.open_client(w, WRITE_END, SYNC).0, NtStatus::PIPE_NOT_AVAILABLE, "relative to the client");
     // A name relative to a pipe end is no directory; relative to the root it
-    // is a named pipe.
+    // is a named pipe, here one that does not exist (D284).
     let (s, _) = t.create(r.0, "x", WRITE_END, disp::FILE_OPEN, SYNC);
     assert_eq!(s, NtStatus::NOT_A_DIRECTORY);
     let (s, _) = t.create(root.0, "x", WRITE_END, disp::FILE_OPEN, SYNC);
-    assert_eq!(s, NtStatus::NOT_IMPLEMENTED);
+    assert_eq!(s, NtStatus::OBJECT_NAME_NOT_FOUND);
     // The server writes when it asks only to write: the client then reads.
     let (s, sw) = t.create_pipe(root.0, "", Create { access: WRITE_END, ..Create::default() });
     assert_eq!(s, NtStatus::SUCCESS);
@@ -344,11 +346,11 @@ fn the_pipe_root_is_a_named_pipe_device_with_no_data() {
     assert_eq!(t.call(c), NtStatus::SUCCESS);
     assert_eq!(t.m.read_u32(BUF).unwrap(), nt_types::file::device::NAMED_PIPE);
     assert_eq!(t.query_file(root, ic::FILE_PIPE_LOCAL_INFORMATION, 40), NtStatus::INVALID_PARAMETER);
-    // Named pipes keep the result they had before Task 15.
+    // A named pipe with no instance is not found (observed, D284).
     let (s, _) = t.create(0, r"\Device\NamedPipe\x", WRITE_END, disp::FILE_OPEN, SYNC);
-    assert_eq!(s, NtStatus::OBJECT_PATH_NOT_FOUND);
+    assert_eq!(s, NtStatus::OBJECT_NAME_NOT_FOUND);
     let (s, _) = t.create(0, r"\??\pipe\x", WRITE_END, disp::FILE_OPEN, SYNC);
-    assert_eq!(s, NtStatus::OBJECT_PATH_NOT_FOUND);
+    assert_eq!(s, NtStatus::OBJECT_NAME_NOT_FOUND);
 }
 
 #[test]
@@ -549,9 +551,9 @@ fn a_full_handle_table_rolls_the_create_back() {
 
 /// An injected executor that holds the jobs, as `m9_async` does.
 #[derive(Debug, Default)]
-struct Fake {
-    jobs: StdMutex<Vec<AsyncJob>>,
-    tickets: StdMutex<Vec<CancelTicket>>,
+pub(super) struct Fake {
+    pub(super) jobs: StdMutex<Vec<AsyncJob>>,
+    pub(super) tickets: StdMutex<Vec<CancelTicket>>,
 }
 
 impl Executor for Fake {
@@ -568,7 +570,7 @@ impl Executor for Fake {
     }
 }
 
-struct Mem<'a>(&'a VecMemory);
+pub(super) struct Mem<'a>(pub(super) &'a VecMemory);
 impl CopyOut for Mem<'_> {
     fn write(&mut self, addr: u64, data: &[u8]) -> Result<(), CopyFault> {
         GuestMemory::write(self.0, addr, data).map_err(|_| CopyFault)

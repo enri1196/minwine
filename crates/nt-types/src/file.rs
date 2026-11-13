@@ -283,9 +283,13 @@ pub mod pipe {
     /// (`PIPE_NOWAIT`).
     pub const QUEUE_OPERATION: u32 = 0;
     pub const COMPLETE_OPERATION: u32 = 1;
-    /// `FILE_PIPE_FULL_DUPLEX` (`NamedPipeConfiguration`, observed).
+    /// `FILE_PIPE_INBOUND`, `FILE_PIPE_OUTBOUND`, `FILE_PIPE_FULL_DUPLEX`
+    /// (`NamedPipeConfiguration`, observed, D282, D284).
+    pub const INBOUND: u32 = 0;
+    pub const OUTBOUND: u32 = 1;
     pub const FULL_DUPLEX: u32 = 2;
     /// `NamedPipeState`.
+    pub const DISCONNECTED_STATE: u32 = 1;
     pub const LISTENING_STATE: u32 = 2;
     pub const CONNECTED_STATE: u32 = 3;
     pub const CLOSING_STATE: u32 = 4;
@@ -298,6 +302,17 @@ pub mod pipe {
     pub const DEFAULT_QUOTA: u32 = 4096;
     /// `FSCTL_PIPE_PEEK`.
     pub const FSCTL_PIPE_PEEK: u32 = 0x0011_400C;
+    /// `FSCTL_PIPE_DISCONNECT`, `_LISTEN`, `_WAIT`, `_TRANSCEIVE` (D284).
+    pub const FSCTL_PIPE_DISCONNECT: u32 = 0x0011_0004;
+    pub const FSCTL_PIPE_LISTEN: u32 = 0x0011_0008;
+    pub const FSCTL_PIPE_WAIT: u32 = 0x0011_0018;
+    pub const FSCTL_PIPE_TRANSCEIVE: u32 = 0x0011_C017;
+    /// `FILE_PIPE_WAIT_FOR_BUFFER`'s fixed part: Timeout (i64), NameLength
+    /// (bytes, u32), TimeoutSpecified (u8), a pad byte; the name follows.
+    pub const WAIT_HEADER: usize = 14;
+    /// The default timeout a pipe created with `nDefaultTimeOut` 0 gives
+    /// `WaitNamedPipe` (documented: 50 ms), in 100 ns units.
+    pub const DEFAULT_WAIT_100NS: i64 = 500_000;
     /// `FILE_PIPE_PEEK_BUFFER`'s fixed part: state, ReadDataAvailable,
     /// NumberOfMessages, MessageLength.
     pub const PEEK_HEADER: usize = 16;

@@ -95,6 +95,9 @@ pub enum Operation {
     Read { offset: Option<i64>, length: usize },
     /// `data` is the host staging copy of the guest buffer.
     Write { offset: Option<i64>, data: Vec<u8> },
+    /// `FSCTL_PIPE_LISTEN` (`ConnectNamedPipe`) on a named pipe's server
+    /// end (D284): no data; it ends when a client connects.
+    Listen,
 }
 
 impl Operation {
@@ -103,6 +106,7 @@ impl Operation {
         match self {
             Operation::Read { length, .. } => *length,
             Operation::Write { data, .. } => data.len(),
+            Operation::Listen => 0,
         }
     }
 }
@@ -157,6 +161,9 @@ pub struct Job {
     pub id: RequestId,
     pub operation: Operation,
 }
+
+/// An operation's outcome: `Ok((status, information))` or a failure.
+pub type IoResult = Result<(NtStatus, u64), NtStatus>;
 
 /// The one terminal completion of an original operation.
 #[derive(Debug)]
@@ -324,6 +331,7 @@ pub struct Request {
     /// `None` while the executor holds it.
     operation: Option<Operation>,
     is_read: bool,
+    listen: bool,
     io_status: u64,
     buffer: u64,
     event: Option<SyncObject>,
@@ -357,6 +365,11 @@ impl Request {
         self.mode
     }
     /// A read (else a write).
+    /// A `FSCTL_PIPE_LISTEN` request (D284)?
+    pub fn is_listen(&self) -> bool {
+        self.listen
+    }
+
     pub fn is_read(&self) -> bool {
         self.is_read
     }
@@ -469,6 +482,7 @@ impl Requests {
             }
         };
         let is_read = matches!(p.operation, Operation::Read { .. });
+        let listen = matches!(p.operation, Operation::Listen);
         let slot = &mut self.slots[index as usize];
         slot.request = Some(Request {
             state: State::Prepared,
@@ -478,6 +492,7 @@ impl Requests {
             mode: p.mode,
             operation: Some(p.operation),
             is_read,
+            listen,
             io_status: p.io_status,
             buffer: p.buffer,
             event: p.event,
@@ -560,7 +575,7 @@ impl Requests {
                 r.result = Some(Err(NtStatus::CANCELLED));
                 r.staging = r.operation.take().map(|op| match op {
                     Operation::Write { data, .. } => data,
-                    Operation::Read { .. } => Vec::new(),
+                    Operation::Read { .. } | Operation::Listen => Vec::new(),
                 });
                 CancelOutcome::Cancelled
             }

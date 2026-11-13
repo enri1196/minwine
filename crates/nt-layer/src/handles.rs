@@ -93,6 +93,8 @@ pub struct PipeState {
     /// `FileInternalInformation`: one id for both ends of an instance
     /// (D283), from [`next_pipe_instance`].
     pub instance: u64,
+    /// A named pipe end (D284); `None` for an anonymous one.
+    pub named: Option<crate::named::NamedEnd>,
 }
 
 /// A new pipe instance id: a process-wide counter (D283).
@@ -102,9 +104,21 @@ pub fn next_pipe_instance() -> u64 {
 }
 
 impl PipeState {
-    /// Does this end read (else it writes)?
+    /// Does this end read? An anonymous end reads or writes; a named
+    /// end of a duplex pipe does both (D284).
     pub fn reads(&self) -> bool {
-        self.server == self.server_reads
+        match &self.named {
+            Some(n) if n.config == nt_types::file::pipe::FULL_DUPLEX => true,
+            _ => self.server == self.server_reads,
+        }
+    }
+
+    /// Does this end write?
+    pub fn writes(&self) -> bool {
+        match &self.named {
+            Some(n) if n.config == nt_types::file::pipe::FULL_DUPLEX => true,
+            _ => self.server != self.server_reads,
+        }
     }
 
     /// The quota of the direction the bytes flow: inbound when the server
@@ -341,6 +355,11 @@ impl HandleTable {
     /// Every handle value in use, lowest first.
     pub fn values(&self) -> Vec<Handle> {
         self.slots.iter().enumerate().filter(|(_, e)| e.is_some()).map(|(i, _)| Handle((i as u64 + 1) * 4)).collect()
+    }
+
+    /// Can one more handle be inserted?
+    pub fn has_room(&self) -> bool {
+        self.live < self.limit
     }
 
     pub fn insert_entry(&mut self, entry: Entry) -> Result<Handle, NtStatus> {

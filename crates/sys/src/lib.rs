@@ -26,6 +26,8 @@
 //!   mutex, shared futexes and OFD liveness locks (M9 Task 13, D272).
 //! - [`pipe`]: anonymous pipes for the NT layer's pipe ends (M9 Task 15,
 //!   D282), on `rustix`.
+//! - [`socket`]: `AF_UNIX` sockets for named pipe instances and the `dup3`
+//!   that swaps a server end's connection (M9 Task 15 step 2, D284).
 //! - [`sdl`]: SDL3 version and driver probes on `sdl3-sys` (D228).
 //! - [`tsc`]: the ordered `rdtsc` and the invariant-TSC checks behind
 //!   the user-mode performance counter (D109).
@@ -53,6 +55,7 @@ pub mod process;
 pub mod sdl;
 pub mod shm;
 pub mod signals;
+pub mod socket;
 pub mod terminal;
 pub mod thread;
 pub mod timer;

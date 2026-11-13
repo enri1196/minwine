@@ -1344,6 +1344,36 @@ guests.
   written by the reply. Only `FSCTL_PIPE_PEEK` (0x11400C) is implemented;
   every other code, and an event or APC routine, is `STATUS_NOT_IMPLEMENTED`.
 
+## M9 named pipes (D284)
+
+- **No new call.** `NtCreateNamedPipeFile` (104) now takes a name: an
+  absolute `\Device\NamedPipe\<name>` or `\??\pipe\<name>`, or a name
+  relative to a `\Device\NamedPipe\` handle; `NtCreateFile`/`NtOpenFile` of
+  such a name is a client open. Message type, message read mode and duplex
+  instances are named-pipe only (an anonymous instance keeps D282's
+  refusals).
+- **`NtFsControlFile` (105)** gains `FSCTL_PIPE_LISTEN` (0x110008: pends on
+  an asynchronous server end, with Windows' event, APC and completion-port
+  arguments), `FSCTL_PIPE_DISCONNECT` (0x110004) and `FSCTL_PIPE_WAIT`
+  (0x110018, on a `\Device\NamedPipe\` handle; input
+  `FILE_PIPE_WAIT_FOR_BUFFER`: `Timeout` i64 at 0, `NameLength` u32 (bytes)
+  at 8, `TimeoutSpecified` u8 at 12, the name at 14; a `Timeout` of
+  `i64::MIN` waits for ever, as kernelbase passes `NMPWAIT_WAIT_FOREVER`).
+  `FSCTL_PIPE_TRANSCEIVE` stays `STATUS_NOT_IMPLEMENTED` (kernelbase's
+  `TransactNamedPipe` is a write and a read).
+- **Host layout.** `<prefix>/named-pipes/<128-bit FNV-1a of the upcased
+  UTF-16 name, hex>/`: `lock` (settings at 0: magic `MWPP`, version 1, type,
+  configuration, maximum instances, default timeout i64 at 24; slot records
+  of 32 bytes from offset 64: state, listening generation, disconnected
+  generation, inbound and outbound quota; OFD lock bytes from 1 MiB, one per
+  slot, and a creation byte at 1 MiB + 4096) and `s<slot>` listening
+  `AF_UNIX` sockets (`SOCK_STREAM` byte type, `SOCK_SEQPACKET` with
+  `SO_PASSCRED` message type).
+- **Transfer.** Record kind 12 flags: bit 1 asynchronous, bit 2 a named
+  client end, bit 3 message type, bit 4 message read mode; for a named end
+  the direction field is the configuration (0 inbound, 1 outbound, 2 full
+  duplex). A named server end does not transfer (`STATUS_NOT_SUPPORTED`).
+
 ## M9 CreateProcess (D278)
 
 - **`MinwineCreateProcess(Request)`, 101, `Local`, argc 1.** A private call

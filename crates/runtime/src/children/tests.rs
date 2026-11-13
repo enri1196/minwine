@@ -453,10 +453,49 @@ fn with_pipe(f: impl FnOnce(&mut Inherited)) -> R<Bootstrap> {
         outbound_quota: 10_000,
         max_instances: 1,
         event: None,
+        named: None,
     };
     f(&mut object);
     b.handles.push(HandleRecord { value: 60, access: 0x0012_0196, inherit: true, protect: false, object });
     decode(&encode(&b), 7)
+}
+
+#[test]
+fn a_named_client_end_record_carries_its_type_mode_and_configuration() {
+    // D284: flags bit 2 a named client end, bit 3 message type, bit 4
+    // message read mode; the direction field is the configuration.
+    for named in [(true, true, 2), (true, false, 0), (false, false, 1)] {
+        let b = with_pipe(|o| {
+            if let Inherited::Pipe { named: n, .. } = o {
+                *n = Some(named);
+            }
+        })
+        .unwrap();
+        let Inherited::Pipe { named: got, server, .. } = &b.handles.last().unwrap().object else { panic!() };
+        assert_eq!((*got, *server), (Some(named), false));
+    }
+    let bad = |f: fn(&mut Inherited)| malformed(with_pipe(f));
+    assert_eq!(
+        bad(|o| if let Inherited::Pipe { named, server, .. } = o {
+            *named = Some((true, true, 2));
+            *server = true;
+        }),
+        "bad named pipe end",
+        "a named server end does not transfer"
+    );
+    assert_eq!(
+        bad(|o| if let Inherited::Pipe { named, .. } = o {
+            *named = Some((false, true, 2));
+        }),
+        "bad named pipe end",
+        "message read mode needs a message pipe"
+    );
+    assert_eq!(
+        bad(|o| if let Inherited::Pipe { named, .. } = o {
+            *named = Some((false, false, 3));
+        }),
+        "bad named pipe end"
+    );
 }
 
 #[test]

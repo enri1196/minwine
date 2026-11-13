@@ -53,7 +53,11 @@ impl Dirs {
     }
 
     fn vfs(&self) -> Vfs {
-        Vfs::new(&Roots { drive_c: &self.base, system32: Some(&self.path("system32")), work: None }).unwrap()
+        let vfs = Vfs::new(&Roots { drive_c: &self.base, system32: Some(&self.path("system32")), work: None }).unwrap();
+        // Named pipes stay in the test's own directory (D284).
+        std::fs::create_dir_all(self.path(".pipes")).unwrap();
+        assert!(vfs.set_pipe_root(&self.path(".pipes")));
+        vfs
     }
 }
 
@@ -752,6 +756,7 @@ mod m4;
 mod m6;
 mod m9_async;
 mod m9_io;
+mod m9_named_pipes;
 mod m9_pipes;
 mod m9_ports;
 mod m9_process;

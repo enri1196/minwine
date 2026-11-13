@@ -1,4 +1,5 @@
-//! Anonymous pipes (M9 Task 15 step 1, D282).
+//! Anonymous pipes (M9 Task 15 step 1, D282) and what anonymous and named
+//! pipe ends share (step 2, D284; the named part is `named`).
 //!
 //! An anonymous pipe is one host pipe and two file objects: the server end,
 //! which `NtCreateNamedPipeFile` creates relative to a `\Device\NamedPipe\`
@@ -72,27 +73,34 @@ pub(crate) fn create(b: &mut NtLayer, cp: CreateNamedPipe) -> Result<NtReply, Nt
     {
         return Err(NtStatus::INVALID_PARAMETER);
     }
-    // Only an anonymous instance: a pipe-root handle and an empty name.
-    // Anything else names a named pipe (step 2).
-    // The pipe file system's root itself is no pipe name (observed, D283).
-    if cp.object.root == Handle::NULL
-        && cp
-            .object
-            .name
-            .as_deref()
-            .map(crate::vfs::utf16_name)
-            .and_then(Result::ok)
-            .is_some_and(|n| matches!(crate::vfs::normalize_absolute(&n), Ok(NtPath::NamedPipeRoot)))
-    {
-        return Err(NtStatus::OBJECT_NAME_INVALID);
-    }
-    if cp.object.root == Handle::NULL || cp.object.name.as_ref().is_some_and(|n| !n.is_empty()) {
-        return Err(NtStatus::NOT_IMPLEMENTED);
+    // An anonymous instance: a pipe-root handle and an empty name. A name
+    // under the pipe file system is a named pipe (D284); the root itself is
+    // no pipe name (observed, D283).
+    let name = cp.object.name.clone().unwrap_or_default();
+    if cp.object.root == Handle::NULL {
+        if let Some(n) = crate::named::absolute_pipe_name(&name) {
+            if n.is_empty() {
+                return Err(NtStatus::OBJECT_NAME_INVALID);
+            }
+            return crate::named::create(b, &cp, n, access);
+        }
+        let text = crate::vfs::utf16_name(&name)?;
+        return Err(match crate::vfs::normalize_absolute(&text) {
+            Ok(_) => NtStatus::OBJECT_NAME_INVALID,
+            // `\??\pipex`: no such device name (observed 2).
+            Err(NtStatus::OBJECT_PATH_NOT_FOUND)
+                if text.get(..4).is_some_and(|p| p == r"\??\") && !text[4..].contains('\\') =>
+            {
+                NtStatus::OBJECT_NAME_NOT_FOUND
+            }
+            Err(s) => s,
+        });
     }
     if cp.object.root.is_pseudo() {
         return Err(NtStatus::OBJECT_TYPE_MISMATCH);
     }
     match &b.handles.get(cp.object.root)?.object {
+        Object::NamedPipeRoot if !name.is_empty() => return crate::named::create(b, &cp, &name, access),
         Object::NamedPipeRoot => {}
         _ => return Err(NtStatus::NOT_IMPLEMENTED),
     }
@@ -100,7 +108,8 @@ pub(crate) fn create(b: &mut NtLayer, cp: CreateNamedPipe) -> Result<NtReply, Nt
     if cp.disposition == d::FILE_OPEN {
         return Err(NtStatus::OBJECT_NAME_NOT_FOUND);
     }
-    // Message mode needs framing (step 2).
+    // An anonymous instance stays a byte stream with one direction (D282,
+    // D283: recorded differences); named pipes have both (D284).
     if cp.pipe_type == pipe::MESSAGE_TYPE {
         return Err(NtStatus::NOT_SUPPORTED);
     }
@@ -121,6 +130,7 @@ pub(crate) fn create(b: &mut NtLayer, cp: CreateNamedPipe) -> Result<NtReply, Nt
         max_instances: cp.max_instances,
         client: Mutex::new(None),
         instance: crate::handles::next_pipe_instance(),
+        named: None,
     };
     let (r, w) = sys::pipe::create(state.flow_quota()).map_err(|e| match e.raw_os_error() {
         Some(23 | 24) => NtStatus::TOO_MANY_OPENED_FILES,
@@ -151,7 +161,7 @@ pub(crate) fn create(b: &mut NtLayer, cp: CreateNamedPipe) -> Result<NtReply, Nt
 /// A pipe end's file object: its own I/O mutex (the two ends share one
 /// pipefs inode, so the per-inode lock would join them), and its own event
 /// if it is asynchronous.
-fn new_end(
+pub(crate) fn new_end(
     b: &NtLayer,
     file: std::fs::File,
     options: u32,
@@ -181,7 +191,10 @@ pub(crate) fn open_relative(b: &mut NtLayer, cf: &CreateFile, access: u32) -> Op
     let empty = cf.object.name.as_ref().is_none_or(|n| n.is_empty());
     match &root {
         Object::NamedPipeRoot if empty => None,
-        Object::NamedPipeRoot => Some(Err(NtStatus::NOT_IMPLEMENTED)),
+        Object::NamedPipeRoot => {
+            let name = cf.object.name.clone().unwrap_or_default();
+            Some(crate::named::open_client(b, cf, &name, access))
+        }
         Object::File(f) if f.pipe.is_some() && empty => Some(open_client(b, f, cf, access)),
         _ => None,
     }
@@ -199,7 +212,7 @@ fn open_client(b: &mut NtLayer, server: &Arc<FileObject>, cf: &CreateFile, acces
     if cf.options & !(PIPE_OPTIONS | opt::FILE_SEQUENTIAL_ONLY) != 0 {
         return Err(NtStatus::INVALID_PARAMETER);
     }
-    if !p.server {
+    if !p.server || p.named.is_some() {
         return Err(NtStatus::PIPE_NOT_AVAILABLE);
     }
     // The client end has the other direction; the data right of the
@@ -226,6 +239,7 @@ fn open_client(b: &mut NtLayer, server: &Arc<FileObject>, cf: &CreateFile, acces
         max_instances: p.max_instances,
         client: Mutex::new(None),
         instance: p.instance,
+        named: None,
     };
     let object = match new_end(b, std::fs::File::from(fd), cf.options, access, cf.share_access, state) {
         Ok(o) => o,
@@ -262,15 +276,22 @@ pub(crate) fn read(f: &FileObject, length: usize) -> Result<ReadResult, NtStatus
     if !p.reads() {
         return Err(NtStatus::ACCESS_DENIED);
     }
+    if let Some(ne) = &p.named {
+        return crate::named::read(f, ne, length).map(|(s, data)| {
+            if s == NtStatus::BUFFER_OVERFLOW { ReadResult::Partial(data) } else { ReadResult::Data(data) }
+        });
+    }
     if length == 0 {
-        let queued = sys::pipe::available(&f.file).unwrap_or(0);
-        if queued == 0 && sys::pipe::peer_closed(&f.file).unwrap_or(false) {
-            return Err(NtStatus::PIPE_BROKEN);
+        // It waits for data or the writer's end (observed, D284).
+        loop {
+            match read_now(f, p, 0) {
+                Some(r) => return r.map(|_| ReadResult::Data(Vec::new())),
+                None if sys::pipe::is_nonblocking(&f.file).unwrap_or(false) => return Err(NtStatus::PIPE_EMPTY),
+                None => {
+                    let _ = sys::socket::readable(&f.file, None);
+                }
+            }
         }
-        if queued == 0 && sys::pipe::is_nonblocking(&f.file).unwrap_or(false) {
-            return Err(NtStatus::PIPE_EMPTY);
-        }
-        return Ok(ReadResult::Data(Vec::new()));
     }
     let mut buf = vec![0u8; length];
     loop {
@@ -292,8 +313,11 @@ pub(crate) fn read(f: &FileObject, length: usize) -> Result<ReadResult, NtStatus
 /// `STATUS_PIPE_CLOSING` when no reader is left.
 pub(crate) fn write(f: &FileObject, data: &[u8]) -> Result<usize, NtStatus> {
     let p = f.pipe.as_ref().expect("a pipe end");
-    if p.reads() {
+    if !p.writes() {
         return Err(NtStatus::ACCESS_DENIED);
+    }
+    if let Some(ne) = &p.named {
+        return crate::named::write(f, ne, data);
     }
     if sys::pipe::peer_closed(&f.file).unwrap_or(false) {
         return Err(NtStatus::PIPE_CLOSING);
@@ -324,7 +348,9 @@ pub(crate) fn write(f: &FileObject, data: &[u8]) -> Result<usize, NtStatus> {
 /// NT-layer lock, until the reader has read everything or is gone.
 pub(crate) fn flush(f: &FileObject) -> Result<(), NtStatus> {
     let p = f.pipe.as_ref().expect("a pipe end");
-    if p.reads() {
+    // A named end's queue is in its peer's socket: nothing to wait for
+    // here (default, D284).
+    if !p.writes() || p.named.is_some() {
         return Ok(());
     }
     loop {
@@ -356,9 +382,14 @@ fn host_status(e: &std::io::Error) -> NtStatus {
 /// file is `STATUS_PIPE_BROKEN`; a begun write's `EPIPE` stays
 /// `STATUS_PIPE_BROKEN`.
 pub(crate) fn completion_result(
+    f: &FileObject,
     result: Result<(NtStatus, u64), NtStatus>,
     is_read: bool,
+    is_listen: bool,
 ) -> Result<(NtStatus, u64), NtStatus> {
+    if let Some(ne) = f.pipe.as_ref().and_then(|p| p.named.as_ref()) {
+        return crate::named::completion_result(ne, result, is_read, is_listen);
+    }
     match result {
         Ok((NtStatus::END_OF_FILE, 0)) if is_read => Err(NtStatus::PIPE_BROKEN),
         r => r,
@@ -367,8 +398,11 @@ pub(crate) fn completion_result(
 
 /// What fails at once, before a pipe request begins (D283): a read with no
 /// writer and nothing queued, a write with no reader.
-pub(crate) fn fails_at_once(f: &FileObject, is_write: bool) -> Option<NtStatus> {
+pub(crate) fn fails_at_once(f: &FileObject, is_write: bool, length: usize) -> Option<NtStatus> {
     let p = f.pipe.as_ref()?;
+    if let Some(ne) = &p.named {
+        return crate::named::fails_at_once(f, ne, is_write, length);
+    }
     if p.reads() == is_write || !closing(f) {
         return None;
     }
@@ -384,44 +418,59 @@ fn closing(f: &FileObject) -> bool {
 }
 
 /// `NamedPipeState`: listening while a server's client has not opened
-/// (D283), closing once the other end is gone, else connected.
-fn state(f: &FileObject, p: &PipeState) -> u32 {
-    if p.server && p.client.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+/// (D283), closing once the other end is gone, else connected; a named
+/// end's own states (D284).
+fn state(f: &FileObject, p: &PipeState) -> Result<u32, NtStatus> {
+    if let Some(ne) = &p.named {
+        return ne.state(f);
+    }
+    Ok(if p.server && p.client.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
         pipe::LISTENING_STATE
     } else if closing(f) {
         pipe::CLOSING_STATE
     } else {
         pipe::CONNECTED_STATE
-    }
+    })
 }
 
 /// The bytes queued for the read end; 0 for the write end.
 fn read_available(f: &FileObject, p: &PipeState) -> u32 {
+    if let Some(ne) = &p.named {
+        return ne.queued(f).0.min(u32::MAX as u64) as u32;
+    }
     if p.reads() { sys::pipe::available(&f.file).unwrap_or(0).min(u32::MAX as u64) as u32 } else { 0 }
 }
 
-/// `FILE_PIPE_LOCAL_INFORMATION` (observed layout and values, D282).
-fn local_information(f: &FileObject, p: &PipeState) -> Vec<u8> {
-    let write_quota = if p.reads() {
+/// `FILE_PIPE_LOCAL_INFORMATION` (observed layout and values, D282, D284).
+fn local_information(f: &FileObject, p: &PipeState) -> Result<Vec<u8>, NtStatus> {
+    let state = state(f, p)?;
+    let write_quota = if p.named.is_some() {
+        // The peer's queue is not visible here: the quota (default, D284).
+        if p.server { p.outbound_quota } else { p.inbound_quota }
+    } else if p.reads() {
         // The end's own outbound direction is unused.
         if p.server { p.outbound_quota } else { p.inbound_quota }
     } else {
         let queued = sys::pipe::available(&f.file).unwrap_or(0);
         (p.flow_quota() as u64).saturating_sub(queued) as u32
     };
+    let (kind, config, instances) = match &p.named {
+        Some(ne) => (ne.message as u32, ne.config, ne.instances()),
+        None => (pipe::BYTE_STREAM_TYPE, pipe::FULL_DUPLEX, 1),
+    };
     let words = [
-        pipe::BYTE_STREAM_TYPE,
-        pipe::FULL_DUPLEX,
+        kind,
+        config,
         p.max_instances,
-        1,
+        instances,
         p.inbound_quota,
         read_available(f, p),
         p.outbound_quota,
         write_quota,
-        state(f, p),
+        state,
         if p.server { pipe::SERVER_END } else { pipe::CLIENT_END },
     ];
-    words.iter().flat_map(|w| w.to_le_bytes()).collect()
+    Ok(words.iter().flat_map(|w| w.to_le_bytes()).collect())
 }
 
 /// `FilePipeInformation`, `FilePipeLocalInformation` and
@@ -439,7 +488,8 @@ pub(crate) fn query_class(
     if h.is_pseudo() {
         return Err(NtStatus::OBJECT_TYPE_MISMATCH);
     }
-    let object = b.handles.get(h)?.object.clone();
+    let e = b.handles.get(h)?;
+    let (object, granted) = (e.object.clone(), e.access.0);
     let f = match &object {
         Object::File(f) if f.pipe.is_some() => f.clone(),
         Object::File(_) | Object::StdStream(_) | Object::NullDevice | Object::NamedPipeRoot => {
@@ -448,26 +498,33 @@ pub(crate) fn query_class(
         _ => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
     };
     let p = f.pipe.as_ref().expect("a pipe end");
+    // An outbound server end has no FILE_READ_ATTRIBUTES (observed, D284).
+    if matches!(class, ic::FILE_PIPE_INFORMATION | ic::FILE_PIPE_LOCAL_INFORMATION)
+        && granted & acc::FILE_READ_ATTRIBUTES == 0
+    {
+        return Err(NtStatus::ACCESS_DENIED);
+    }
     match class {
         ic::FILE_PIPE_INFORMATION => {
             if length < 8 {
                 return Err(NtStatus::INFO_LENGTH_MISMATCH);
             }
-            let nowait = sys::pipe::is_nonblocking(&f.file).unwrap_or(false);
+            let nowait = sys::pipe::is_nonblocking(&f.file).unwrap_or(false)
+                || p.named.as_ref().is_some_and(|n| n.nowait.load(std::sync::atomic::Ordering::Relaxed));
             let completion = if nowait { pipe::COMPLETE_OPERATION } else { pipe::QUEUE_OPERATION };
-            Ok([pipe::BYTE_STREAM_MODE, completion].iter().flat_map(|w| w.to_le_bytes()).collect())
+            let mode = p.named.as_ref().map_or(pipe::BYTE_STREAM_MODE, crate::named::read_mode);
+            Ok([mode, completion].iter().flat_map(|w| w.to_le_bytes()).collect())
         }
         ic::FILE_PIPE_LOCAL_INFORMATION => {
             if (length as usize) < pipe::LOCAL_INFORMATION_SIZE {
                 return Err(NtStatus::INFO_LENGTH_MISMATCH);
             }
-            Ok(local_information(&f, p))
+            local_information(&f, p)
         }
         // A local pipe has no remote information (observed).
         _ => Err(NtStatus::INVALID_PARAMETER),
     }
 }
-
 /// The ordinary classes of a pipe end (observed, D282). `length` has
 /// passed the class's size check.
 pub(crate) fn query_end(
@@ -512,8 +569,9 @@ pub(crate) fn query_end(
     Ok((NtStatus::SUCCESS, v))
 }
 
-/// `NtSetInformationFile(FilePipeInformation)` (observed, D282): byte read
-/// mode only; completion mode 1 is `PIPE_NOWAIT`, the end's open file
+/// `NtSetInformationFile(FilePipeInformation)` (observed, D282, D284):
+/// byte read mode only on an anonymous end; message read mode on a named
+/// message pipe; completion mode 1 is `PIPE_NOWAIT`, the end's open file
 /// description's `O_NONBLOCK`.
 pub(crate) fn set_information(f: &FileObject, granted: u32, data: &[u8]) -> Result<(), NtStatus> {
     if data.len() < 8 {
@@ -524,13 +582,18 @@ pub(crate) fn set_information(f: &FileObject, granted: u32, data: &[u8]) -> Resu
     }
     let read_mode = u32::from_le_bytes(data[0..4].try_into().expect("4 bytes"));
     let completion = u32::from_le_bytes(data[4..8].try_into().expect("4 bytes"));
+    if let Some(ne) = f.pipe.as_ref().and_then(|p| p.named.as_ref()) {
+        return crate::named::set_modes(f, ne, read_mode, completion);
+    }
     if read_mode != pipe::BYTE_STREAM_MODE || completion > pipe::COMPLETE_OPERATION {
         return Err(NtStatus::INVALID_PARAMETER);
     }
     sys::pipe::set_nonblocking(&f.file, completion == pipe::COMPLETE_OPERATION).map_err(|_| NtStatus::UNSUCCESSFUL)
 }
 
-/// `NtFsControlFile` (D282): `FSCTL_PIPE_PEEK` on a pipe end; every other
+/// `NtFsControlFile` (D282, D284): `FSCTL_PIPE_PEEK` on a pipe end and
+/// `FSCTL_PIPE_DISCONNECT` on a named server end; `FSCTL_PIPE_LISTEN` and
+/// `FSCTL_PIPE_WAIT` are dispatched before this (they can wait). Every other
 /// control code is `STATUS_NOT_IMPLEMENTED` (Task 17 owns the rest).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn fs_control(
@@ -553,7 +616,7 @@ pub(crate) fn fs_control(
     let f = match &object {
         Object::File(f) if f.pipe.is_some() => f.clone(),
         Object::File(_) | Object::StdStream(_) | Object::NullDevice | Object::NamedPipeRoot => {
-            return Err(if code == pipe::FSCTL_PIPE_PEEK {
+            return Err(if matches!(code, pipe::FSCTL_PIPE_PEEK | pipe::FSCTL_PIPE_DISCONNECT) {
                 NtStatus::INVALID_DEVICE_REQUEST
             } else {
                 NtStatus::NOT_IMPLEMENTED
@@ -561,10 +624,15 @@ pub(crate) fn fs_control(
         }
         _ => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
     };
+    let p = f.pipe.as_ref().expect("a pipe end");
+    if code == pipe::FSCTL_PIPE_DISCONNECT {
+        // A client end, or an anonymous end: an illegal function (observed
+        // for a named client, default for an anonymous end).
+        return crate::named::disconnect(&f).map(|()| NtReply::io(NtStatus::SUCCESS, 0, io_status));
+    }
     if code != pipe::FSCTL_PIPE_PEEK {
         return Err(NtStatus::NOT_IMPLEMENTED);
     }
-    let p = f.pipe.as_ref().expect("a pipe end");
     // Shorter than the header: an invalid parameter (observed, D283).
     if (output_length as usize) < pipe::PEEK_HEADER {
         return Err(NtStatus::INVALID_PARAMETER);
@@ -572,17 +640,106 @@ pub(crate) fn fs_control(
     if !p.reads() || !granted.contains(Access::READ) {
         return Err(NtStatus::ACCESS_DENIED);
     }
-    let queued = sys::pipe::available(&f.file).unwrap_or(0);
-    let gone = closing(&f);
-    if queued == 0 && gone {
-        return Err(NtStatus::PIPE_BROKEN);
-    }
     let room = output_length as usize - pipe::PEEK_HEADER;
-    let data = sys::pipe::peek(f.file.as_fd(), room).map_err(|_| NtStatus::UNSUCCESSFUL)?;
-    let state = state(&f, p);
+    let (state, queued, message_length, data) = match &p.named {
+        Some(ne) => crate::named::peek(&f, ne, room)?,
+        None => {
+            let queued = sys::pipe::available(&f.file).unwrap_or(0);
+            if queued == 0 && closing(&f) {
+                return Err(NtStatus::PIPE_BROKEN);
+            }
+            let data = sys::pipe::peek(f.file.as_fd(), room).map_err(|_| NtStatus::UNSUCCESSFUL)?;
+            (state(&f, p)?, queued, 0, data)
+        }
+    };
+    let messages = u32::from(message_length > 0);
     let mut out: Vec<u8> =
-        [state, queued.min(u32::MAX as u64) as u32, 0, 0].iter().flat_map(|w| w.to_le_bytes()).collect();
-    let status = if (data.len() as u64) < queued { NtStatus::BUFFER_OVERFLOW } else { NtStatus::SUCCESS };
+        [state, queued.min(u32::MAX as u64) as u32, messages, message_length.min(u32::MAX as u64) as u32]
+            .iter()
+            .flat_map(|w| w.to_le_bytes())
+            .collect();
+    let status = if (data.len() as u64) < queued.max(message_length) && data.len() == room {
+        NtStatus::BUFFER_OVERFLOW
+    } else {
+        NtStatus::SUCCESS
+    };
     out.extend(data);
     Ok(NtReply::io_data(status, output, out, io_status))
+}
+
+/// A read that never blocks (D284): `None` when it has to wait. The
+/// zero-length read of an anonymous end waits for data or the writer's end
+/// and leaves the data queued.
+pub(crate) fn read_now(f: &FileObject, p: &PipeState, length: usize) -> Option<Result<(NtStatus, Vec<u8>), NtStatus>> {
+    if let Some(ne) = &p.named {
+        return crate::named::read_now(f, ne, length);
+    }
+    let queued = sys::pipe::available(&f.file).unwrap_or(0);
+    if queued == 0 {
+        return closing(f).then_some(Err(NtStatus::PIPE_BROKEN));
+    }
+    if length == 0 {
+        return Some(Ok((NtStatus::SUCCESS, Vec::new())));
+    }
+    let mut buf = vec![0u8; length];
+    match (&f.file).read(&mut buf) {
+        Ok(0) => Some(Err(NtStatus::PIPE_BROKEN)),
+        Ok(n) => {
+            buf.truncate(n);
+            Some(Ok((NtStatus::SUCCESS, buf)))
+        }
+        Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted) => None,
+        Err(e) => Some(Err(host_status(&e))),
+    }
+}
+
+/// Would a readiness request of `f` complete now (data, a message, the
+/// other end gone, or a named instance that refuses I/O)? It then completes
+/// before its call returns, as on Windows (observed, D284). Consumes nothing.
+pub(crate) fn ready(f: &FileObject) -> bool {
+    let Some(p) = &f.pipe else { return false };
+    if let Some(ne) = &p.named {
+        if !matches!(ne.settle(f), None | Some(crate::named::ServerState::Connected)) {
+            return true;
+        }
+        if ne.rest.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+            return true;
+        }
+    }
+    sys::socket::readable(&f.file, Some(0)).unwrap_or(false)
+}
+
+/// A request the reactor completes on readiness, not with a ring read
+/// (D284): a zero-length pipe read, a read of a message pipe, a listen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PollOp {
+    Read(usize),
+    Listen,
+}
+
+/// Does this request of `f` complete on readiness?
+pub fn poll_op(f: &FileObject, op: &crate::pending::Operation) -> Option<PollOp> {
+    let p = f.pipe.as_ref()?;
+    match op {
+        crate::pending::Operation::Listen => Some(PollOp::Listen),
+        crate::pending::Operation::Read { length, .. }
+            if *length == 0 || p.named.as_ref().is_some_and(|n| n.message) =>
+        {
+            Some(PollOp::Read(*length))
+        }
+        _ => None,
+    }
+}
+
+/// The outcome of a readiness request once its descriptor is ready, or
+/// `None` to wait again. Never blocks; called on the reactor thread
+/// without the NT-layer lock.
+pub fn poll_ready(f: &FileObject, op: PollOp) -> Option<(crate::pending::IoResult, Vec<u8>)> {
+    match op {
+        PollOp::Listen => crate::named::listen_ready(f).map(|r| (r, Vec::new())),
+        PollOp::Read(length) => match read_now(f, f.pipe.as_ref()?, length)? {
+            Ok((s, data)) => Some((Ok((s, data.len() as u64)), data)),
+            Err(e) => Some((Err(e), Vec::new())),
+        },
+    }
 }

@@ -235,14 +235,18 @@ fn encode_record(w: &mut Writer, r: &HandleRecord) {
             outbound_quota,
             max_instances,
             event,
+            named,
         } => {
             p.u32(*fd);
             p.u32(*opened_access);
             p.u32(*share_access);
             p.u32(*mode);
-            p.u32((*asynchronous as u32) << 1);
+            // D284: bit 2 a named client end, bit 3 message type, bit 4
+            // message read mode; its direction field is the configuration.
+            let named_bits = named.map_or(0, |(m, r, _)| 4 | (m as u32) << 3 | (r as u32) << 4);
+            p.u32((*asynchronous as u32) << 1 | named_bits);
             p.u32(*server as u32);
-            p.u32(!*server_reads as u32);
+            p.u32(named.map_or(!*server_reads as u32, |(_, _, c)| c));
             p.u32(*inbound_quota);
             p.u32(*outbound_quota);
             p.u32(*max_instances);
@@ -485,7 +489,7 @@ fn decode_record(r: &mut Reader<'_>) -> R<HandleRecord> {
         kind::PIPE => {
             let fd = p.u32()?;
             let (opened_access, share_access, mode, flags) = (p.u32()?, p.u32()?, p.u32()?, p.u32()?);
-            if flags & !2 != 0 {
+            if flags & !(2 | 4 | 8 | 16) != 0 || (flags & 4 == 0 && flags & (8 | 16) != 0) {
                 return Err(bad("unknown pipe flags"));
             }
             let flag = |v: u32, what: &'static str| match v {
@@ -494,7 +498,20 @@ fn decode_record(r: &mut Reader<'_>) -> R<HandleRecord> {
                 _ => Err(bad(what)),
             };
             let server = flag(p.u32()?, "bad pipe end")?;
-            let server_reads = !flag(p.u32()?, "bad pipe direction")?;
+            let direction = p.u32()?;
+            let named = if flags & 4 != 0 {
+                // A named end transfers only as a client (D284).
+                if server || direction > 2 || (flags & 8 == 0 && flags & 16 != 0) {
+                    return Err(bad("bad named pipe end"));
+                }
+                Some((flags & 8 != 0, flags & 16 != 0, direction))
+            } else {
+                None
+            };
+            let server_reads = match named {
+                Some((_, _, c)) => c != 1,
+                None => !flag(direction, "bad pipe direction")?,
+            };
             let (inbound_quota, outbound_quota, max_instances) = (p.u32()?, p.u32()?, p.u32()?);
             // A quota may be 0 (D283); an instance has at least one.
             if max_instances == 0 {
@@ -522,6 +539,7 @@ fn decode_record(r: &mut Reader<'_>) -> R<HandleRecord> {
                 outbound_quota,
                 max_instances,
                 event,
+                named,
             }
         }
         kind::PROCESS | kind::THREAD => {

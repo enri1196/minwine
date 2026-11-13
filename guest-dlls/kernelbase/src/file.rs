@@ -216,6 +216,13 @@ fn transfer(write: bool, h: u64, buffer: u64, n: u32, count: u64, ov: u64) -> u3
             base::nt_error(s);
             return FALSE;
         }
+        if !NtStatus(s).is_success() {
+            // A warning (a message longer than the buffer, D284): FALSE with
+            // ERROR_MORE_DATA and the count left 0; the OVERLAPPED has it
+            // (observed).
+            base::nt_error(s);
+            return FALSE;
+        }
         if count != 0 {
             write_u32(count, read_u64(ov + ovl::INTERNAL_HIGH) as u32);
         }
@@ -235,6 +242,11 @@ fn transfer(write: bool, h: u64, buffer: u64, n: u32, count: u64, ov: u64) -> u3
         return TRUE;
     }
     if s != 0 && !NtStatus(s).is_success() {
+        // A warning reports its count with the error (observed for
+        // ERROR_MORE_DATA, D284).
+        if !nt_is_error(s) && count != 0 {
+            write_u32(count, iosb.information as u32);
+        }
         return bool_of(s);
     }
     if count != 0 {

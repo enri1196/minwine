@@ -12,6 +12,8 @@ AllocConsoleWithOptions
 AreFileApisANSI
 AttachConsole
 CallbackMayRunLong
+CallNamedPipeA
+CallNamedPipeW
 CancelIo
 CancelIoEx
 CancelWaitableTimer
@@ -19,6 +21,7 @@ CloseConsoleHandle
 CloseHandle
 ClosePseudoConsole
 CompareFileTime
+ConnectNamedPipe
 CopyContext
 CopyFile2
 CopyFileA
@@ -44,6 +47,8 @@ CreateMutexA
 CreateMutexExA
 CreateMutexExW
 CreateMutexW
+CreateNamedPipeA
+CreateNamedPipeW
 CreatePipe
 CreateProcessA
 CreateProcessInternalW
@@ -70,6 +75,7 @@ DeleteProcThreadAttributeList
 DeleteSynchronizationBarrier
 DeviceIoControl
 DisableThreadLibraryCalls
+DisconnectNamedPipe
 DosDateTimeToFileTime
 DuplicateHandle
 EnterSynchronizationBarrier
@@ -214,6 +220,7 @@ GetModuleHandleA
 GetModuleHandleExA
 GetModuleHandleExW
 GetModuleHandleW
+GetNamedPipeHandleStateW
 GetNamedPipeInfo
 GetNativeSystemInfo
 GetNumberOfConsoleInputEvents
@@ -487,6 +494,7 @@ TlsFree
 TlsGetValue
 TlsGetValue2
 TlsSetValue
+TransactNamedPipe
 TrySubmitThreadpoolCallback
 TzSpecificLocalTimeToSystemTime
 TzSpecificLocalTimeToSystemTimeEx
@@ -515,6 +523,8 @@ WaitForMultipleObjects
 WaitForMultipleObjectsEx
 WaitForSingleObject
 WaitForSingleObjectEx
+WaitNamedPipeA
+WaitNamedPipeW
 WaitOnAddress
 WideCharToMultiByte
 WriteConsoleA

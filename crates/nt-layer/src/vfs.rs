@@ -242,6 +242,8 @@ pub struct Vfs {
     system32: Option<File>,
     work: Option<File>,
     names: Mutex<HashMap<(u64, u64), NameCache>>,
+    /// `<prefix>/named-pipes/`, made on first use (D284).
+    pipes: std::sync::OnceLock<Option<std::os::fd::OwnedFd>>,
 }
 
 #[derive(Debug)]
@@ -289,7 +291,40 @@ impl Vfs {
             system32: roots.system32.map(dir).transpose()?,
             work: roots.work.map(dir).transpose()?,
             names: Mutex::new(HashMap::new()),
+            pipes: std::sync::OnceLock::new(),
         })
+    }
+
+    /// Use `dir` as the named pipes' directory instead of
+    /// `<prefix>/named-pipes/` (tests, which keep their pipes in their own
+    /// temporary directory). `false` once the directory is chosen.
+    pub fn set_pipe_root(&self, dir: &Path) -> bool {
+        use sys::fs::flags::{O_DIRECTORY, O_PATH};
+        let Ok(fd) =
+            sys::fs::open_at(self.drive_c.as_fd(), dir.as_os_str().as_encoded_bytes(), O_PATH | O_DIRECTORY, 0)
+        else {
+            return false;
+        };
+        self.pipes.set(Some(fd)).is_ok()
+    }
+
+    /// The named pipes' directory, `<prefix>/named-pipes/`: the prefix is
+    /// the directory that holds `drive_c` (D97, D284). `None` if it cannot
+    /// be made.
+    pub fn pipe_root(&self) -> Option<std::os::fd::BorrowedFd<'_>> {
+        use sys::fs::flags::{O_DIRECTORY, O_PATH};
+        self.pipes
+            .get_or_init(|| {
+                let parent = sys::fs::open_at(self.drive_c.as_fd(), b"..", O_PATH | O_DIRECTORY, 0).ok()?;
+                match sys::fs::mkdir_in(parent.as_fd(), b"named-pipes", 0o700) {
+                    Ok(()) => {}
+                    Err(e) if e.raw_os_error() == Some(sys::fs::EEXIST) => {}
+                    Err(_) => return None,
+                }
+                sys::fs::open_at(parent.as_fd(), b"named-pipes", O_PATH | O_DIRECTORY, 0).ok()
+            })
+            .as_ref()
+            .map(|f| f.as_fd())
     }
 
     /// The host name of `want` in `dir`: the exact name if it exists,

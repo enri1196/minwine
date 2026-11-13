@@ -45,6 +45,7 @@ pub mod files;
 pub mod handles;
 mod info;
 pub mod inherit;
+pub mod named;
 mod objects;
 pub mod pending;
 pub mod pipes;
@@ -198,6 +199,8 @@ pub enum Blocking {
     Section(sections::SectionOp),
     /// `NtRemoveIoCompletion(Ex)` (D267).
     Remove(ports::RemoveOp),
+    /// `FSCTL_PIPE_WAIT` (`WaitNamedPipeW`, D284).
+    PipeWait(named::WaitOp),
 }
 
 /// How a blocking call ended.
@@ -233,6 +236,7 @@ impl Blocking {
             }
             Blocking::Wait(w) => w.run(),
             Blocking::Remove(r) => r.run(),
+            Blocking::PipeWait(w) => return Unblocked::Reply(w.run()),
             Blocking::Start(s) => s.run(),
             Blocking::Lock { wait, retry } => {
                 return wait.run().map_or(Unblocked::Cancelled, |_| Unblocked::Retry(retry));
@@ -570,9 +574,9 @@ impl NtLayer {
     /// `STATUS_PIPE_CLOSING`.
     fn pipe_completion(&self, mut c: pending::Completion) -> pending::Completion {
         if let Some(r) = self.pending.get(c.id)
-            && pipes::end_of(r.file()).is_some()
+            && let Some(f) = pipes::end_of(r.file())
         {
-            c.result = pipes::completion_result(c.result, r.is_read());
+            c.result = pipes::completion_result(f, c.result, r.is_read(), r.is_listen());
         }
         c
     }
@@ -770,6 +774,34 @@ impl NtLayer {
                     // The executor has it (D257): the outcome comes by
                     // publication.
                     Ok(files::Prepared::Pending) => Handled::Reply(NtReply::Status(NtStatus::PENDING)),
+                    Err(s) => Handled::Reply(NtReply::Status(s)),
+                };
+            }
+            // Named pipes (D284): a listen can wait for a client, a wait for
+            // an instance; neither waits under this lock.
+            NtRequest::FsControlFile {
+                file, notify, io_status, code: nt_types::file::pipe::FSCTL_PIPE_LISTEN, ..
+            } => {
+                return match files::prepare_listen(self, ctx, file, notify, io_status) {
+                    Ok(files::Prepared::Block(op)) => Handled::Block(Blocking::Io(op)),
+                    Ok(files::Prepared::Pending) => Handled::Reply(NtReply::Status(NtStatus::PENDING)),
+                    Err(s) => Handled::Reply(NtReply::Status(s)),
+                };
+            }
+            NtRequest::FsControlFile {
+                file,
+                notify,
+                io_status,
+                code: nt_types::file::pipe::FSCTL_PIPE_WAIT,
+                input,
+                ..
+            } => {
+                if notify.event != Handle::NULL || notify.apc_routine != 0 {
+                    return Handled::Reply(NtReply::Status(NtStatus::NOT_IMPLEMENTED));
+                }
+                return match named::prepare_wait(self, file, &input, io_status) {
+                    Ok(Ok(w)) => Handled::Block(Blocking::PipeWait(w)),
+                    Ok(Err(reply)) => Handled::Reply(reply),
                     Err(s) => Handled::Reply(NtReply::Status(s)),
                 };
             }
@@ -1031,6 +1063,8 @@ impl NtLayer {
             && !self.handles.contains_file(f)
         {
             files::release_locks(self, f);
+            // A named pipe end stops serving at once (D284).
+            named::closing(f);
             // The last handle went: its file object's pending requests are
             // asked to cancel (D255, D258). The blocking executor cannot
             // cancel, so its requests end normally; the reactor's get a
@@ -1136,9 +1170,17 @@ impl NtLayer {
             access = (access & !acc::MAXIMUM_ALLOWED) | acc::FILE_ALL_ACCESS;
         }
         // Relative to a pipe end or the pipe root (D282): the client end of
-        // an anonymous pipe, or a named pipe (not yet).
+        // an anonymous pipe, or a named pipe (D284).
         if let Some(r) = pipes::open_relative(self, &cf, access) {
             return r;
+        }
+        // A named pipe by its absolute name (D284).
+        if cf.object.root == Handle::NULL
+            && let Some(name) = cf.object.name.as_deref().and_then(named::absolute_pipe_name)
+            && !name.is_empty()
+        {
+            let name = name.to_vec();
+            return named::open_client(self, &cf, &name, access);
         }
         let path = self.normalize(&cf.object)?;
 

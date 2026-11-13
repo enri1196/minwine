@@ -2,10 +2,10 @@
 //! `PeekNamedPipe`, `GetNamedPipeInfo`, `SetNamedPipeHandleState`, over
 //! `NtCreateNamedPipeFile`, the pipe information classes and
 //! `FSCTL_PIPE_PEEK`, as Windows' own kernelbase makes them (the access of
-//! each end and the quotas are native observations). Named pipes are Task 15
-//! step 2.
+//! each end and the quotas are native observations); named pipes (step 2,
+//! D284) below.
 
-use guest_common::ptr::{self, addr_of, read_u32, write_u32, write_u64};
+use guest_common::ptr::{self, addr_of, read_u32, read_u64, write_u32, write_u64};
 use nt_types::NtStatus;
 use nt_types::file::{access as acc, disposition as d, info_class as ic, options as opt, pipe};
 
@@ -222,6 +222,477 @@ pub extern "system" fn SetNamedPipeHandleState(h: u64, mode: u64, count: u64, ti
         if s != 0 {
             return fail_nt(s);
         }
+    }
+    TRUE
+}
+
+// Named pipes (M9 Task 15 step 2, D284): the Win32 calls over
+// `NtCreateNamedPipeFile`, `NtCreateFile`, the pipe information classes and
+// `FSCTL_PIPE_LISTEN`/`_DISCONNECT`/`_WAIT`, with the error codes observed
+// natively (run r1).
+
+const PIPE_ACCESS_INBOUND: u32 = 1;
+const PIPE_ACCESS_OUTBOUND: u32 = 2;
+const FILE_FLAG_FIRST_PIPE_INSTANCE: u32 = 0x0008_0000;
+const FILE_FLAG_WRITE_THROUGH: u32 = 0x8000_0000;
+const FILE_FLAG_OVERLAPPED: u32 = 0x4000_0000;
+const WRITE_DAC: u32 = 0x0004_0000;
+const ACCESS_SYSTEM_SECURITY: u32 = 0x0100_0000;
+const PIPE_NOWAIT: u32 = 1;
+const PIPE_READMODE_MESSAGE: u32 = 2;
+const PIPE_TYPE_MESSAGE: u32 = 4;
+const PIPE_REJECT_REMOTE_CLIENTS: u32 = 8;
+const PIPE_UNLIMITED_INSTANCES: u32 = 255;
+/// `MAX_PATH`: a pipe name string this long is refused (observed: 260 and
+/// longer give ERROR_PATH_NOT_FOUND, 257 works).
+const MAX_PATH: usize = 260;
+const NMPWAIT_USE_DEFAULT_WAIT: u32 = 0;
+const NMPWAIT_WAIT_FOREVER: u32 = 0xFFFF_FFFF;
+const ERROR_PIPE_BUSY: u32 = 231;
+const ERROR_BAD_PATHNAME: u32 = 161;
+const ERROR_BAD_NETPATH: u32 = 53;
+const ERROR_IO_PENDING: u32 = 997;
+const STATUS_PENDING: u32 = 0x103;
+
+/// `HANDLE CreateNamedPipeW(LPCWSTR lpName, DWORD dwOpenMode, DWORD
+/// dwPipeMode, DWORD nMaxInstances, DWORD nOutBufferSize, DWORD
+/// nInBufferSize, DWORD nDefaultTimeOut, LPSECURITY_ATTRIBUTES)`
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn CreateNamedPipeW(
+    name: u64,
+    open_mode: u32,
+    pipe_mode: u32,
+    max: u32,
+    out_size: u32,
+    in_size: u32,
+    timeout_ms: u32,
+    sa: u64,
+) -> u64 {
+    const OPEN_VALID: u32 = PIPE_ACCESS_INBOUND
+        | PIPE_ACCESS_OUTBOUND
+        | FILE_FLAG_FIRST_PIPE_INSTANCE
+        | FILE_FLAG_WRITE_THROUGH
+        | FILE_FLAG_OVERLAPPED
+        | WRITE_DAC
+        | ACCESS_SYSTEM_SECURITY;
+    const MODE_VALID: u32 = PIPE_NOWAIT | PIPE_READMODE_MESSAGE | PIPE_TYPE_MESSAGE | PIPE_REJECT_REMOTE_CLIENTS;
+    // Observed: no direction, unknown bits, byte type with message read
+    // mode, and a maximum of 0 or above 255 are all 87.
+    if open_mode & !OPEN_VALID != 0
+        || open_mode & (PIPE_ACCESS_INBOUND | PIPE_ACCESS_OUTBOUND) == 0
+        || pipe_mode & !MODE_VALID != 0
+        || pipe_mode & (PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE) == PIPE_READMODE_MESSAGE
+        || max == 0
+        || max > PIPE_UNLIMITED_INSTANCES
+    {
+        base::set_error(err::INVALID_PARAMETER);
+        return base::INVALID_HANDLE_VALUE;
+    }
+    if name != 0 && ptr::wcslen(name) >= MAX_PATH {
+        base::set_error(err::PATH_NOT_FOUND);
+        return base::INVALID_HANDLE_VALUE;
+    }
+    if let Some(e) = remote(name) {
+        base::set_error(e);
+        return base::INVALID_HANDLE_VALUE;
+    }
+    let mut path = match base::NtPath::new(name) {
+        Ok(p) => p,
+        Err(s) => {
+            base::nt_error(s);
+            return base::INVALID_HANDLE_VALUE;
+        }
+    };
+    let mut access = acc::SYNCHRONIZE | open_mode & (WRITE_DAC | ACCESS_SYSTEM_SECURITY);
+    if open_mode & PIPE_ACCESS_INBOUND != 0 {
+        access |= acc::GENERIC_READ;
+    }
+    if open_mode & PIPE_ACCESS_OUTBOUND != 0 {
+        access |= acc::GENERIC_WRITE;
+    }
+    let mut options = 0;
+    if open_mode & FILE_FLAG_OVERLAPPED == 0 {
+        options |= opt::FILE_SYNCHRONOUS_IO_NONALERT;
+    }
+    if open_mode & FILE_FLAG_WRITE_THROUGH != 0 {
+        options |= opt::FILE_WRITE_THROUGH;
+    }
+    let disposition = if open_mode & FILE_FLAG_FIRST_PIPE_INSTANCE != 0 { d::FILE_CREATE } else { d::FILE_OPEN_IF };
+    let mut attrs = OBJ_CASE_INSENSITIVE;
+    if sa != 0 && read_u32(sa + 16) != 0 {
+        attrs |= OBJ_INHERIT;
+    }
+    // nDefaultTimeOut 0 is 50 ms (documented).
+    let ms = if timeout_ms == 0 { 50 } else { timeout_ms };
+    let mut timeout = -(ms as i64 * 10_000);
+    let mut oa = ObjectAttributes::new(&mut path.us, attrs);
+    let (mut h, mut iosb) = (0u64, IoStatus::default());
+    let s = imports::NtCreateNamedPipeFile(
+        addr_of(&mut h),
+        access,
+        addr_of(&mut oa),
+        addr_of(&mut iosb),
+        SHARE_READ_WRITE,
+        disposition,
+        options,
+        if pipe_mode & PIPE_TYPE_MESSAGE != 0 { pipe::MESSAGE_TYPE } else { pipe::BYTE_STREAM_TYPE },
+        if pipe_mode & PIPE_READMODE_MESSAGE != 0 { pipe::MESSAGE_MODE } else { pipe::BYTE_STREAM_MODE },
+        if pipe_mode & PIPE_NOWAIT != 0 { pipe::COMPLETE_OPERATION } else { pipe::QUEUE_OPERATION },
+        if max == PIPE_UNLIMITED_INSTANCES { pipe::UNLIMITED_INSTANCES } else { max },
+        in_size,
+        out_size,
+        addr_of(&mut timeout),
+    );
+    if s != 0 {
+        base::nt_error(s);
+        return base::INVALID_HANDLE_VALUE;
+    }
+    // A later instance of an existing pipe: ERROR_ALREADY_EXISTS (observed).
+    base::set_error(if iosb.information == nt_types::file::created::FILE_CREATED {
+        err::SUCCESS
+    } else {
+        err::ALREADY_EXISTS
+    });
+    h
+}
+
+/// `HANDLE CreateNamedPipeA(...)`
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn CreateNamedPipeA(
+    name: u64,
+    open_mode: u32,
+    pipe_mode: u32,
+    max: u32,
+    out_size: u32,
+    in_size: u32,
+    timeout_ms: u32,
+    sa: u64,
+) -> u64 {
+    let Some(w) = base::Wide::from_ansi(name) else {
+        base::set_error(err::NOT_ENOUGH_MEMORY);
+        return base::INVALID_HANDLE_VALUE;
+    };
+    CreateNamedPipeW(w.ptr(), open_mode, pipe_mode, max, out_size, in_size, timeout_ms, sa)
+}
+
+/// `\\server\pipe\` names (not `\\.\`, `\\?\`): remote pipes are not
+/// supported (default, D284).
+fn remote(name: u64) -> Option<u32> {
+    if name == 0 || ptr::wcslen(name) < 3 {
+        return None;
+    }
+    let c = |i: u64| ptr::read_u16(name + 2 * i);
+    let sep = |u: u16| u == b'\\' as u16 || u == b'/' as u16;
+    if sep(c(0)) && sep(c(1)) && !(c(2) == b'.' as u16 || c(2) == b'?' as u16) {
+        return Some(ERROR_BAD_NETPATH);
+    }
+    None
+}
+
+/// An `OVERLAPPED`'s request, or a private one waited for: the shape every
+/// pipe control call here shares (as `ReadFile`'s, D260).
+fn control(h: u64, code: u32, input: u64, input_len: u32, ov: u64) -> u32 {
+    if ov != 0 {
+        let event = read_u64(ov + 24);
+        let ctx = if event & 1 != 0 { 0 } else { ov };
+        write_u64(ov, STATUS_PENDING as u64);
+        let s = imports::NtFsControlFile(h, event, 0, ctx, ov, code, input, input_len, 0, 0);
+        if s == STATUS_PENDING {
+            return base::fail(ERROR_IO_PENDING);
+        }
+        return base::bool_of(s);
+    }
+    let mut iosb = IoStatus::default();
+    let mut s = imports::NtFsControlFile(h, 0, 0, 0, addr_of(&mut iosb), code, input, input_len, 0, 0);
+    if s == STATUS_PENDING {
+        // An asynchronous handle with no OVERLAPPED: wait on the file.
+        imports::NtWaitForSingleObject(h, 0, 0);
+        s = iosb.status as u32;
+    }
+    base::bool_of(s)
+}
+
+/// `BOOL ConnectNamedPipe(HANDLE hNamedPipe, LPOVERLAPPED lpOverlapped)`
+#[unsafe(no_mangle)]
+pub extern "system" fn ConnectNamedPipe(h: u64, ov: u64) -> u32 {
+    control(h, pipe::FSCTL_PIPE_LISTEN, 0, 0, ov)
+}
+
+/// `BOOL DisconnectNamedPipe(HANDLE hNamedPipe)`
+#[unsafe(no_mangle)]
+pub extern "system" fn DisconnectNamedPipe(h: u64) -> u32 {
+    control(h, pipe::FSCTL_PIPE_DISCONNECT, 0, 0, 0)
+}
+
+/// The pipe name of `\\.\pipe\<name>` (prefix not case sensitive): its
+/// first unit's address and length, or `ERROR_BAD_PATHNAME` (observed for
+/// `C:\...` and `\\.\foo\x`).
+fn pipe_name(name: u64) -> Result<(u64, usize), u32> {
+    if name == 0 {
+        return Err(ERROR_BAD_PATHNAME);
+    }
+    let n = ptr::wcslen(name);
+    let prefix = b"\\\\.\\pipe\\";
+    if n < prefix.len() {
+        return Err(ERROR_BAD_PATHNAME);
+    }
+    for (i, &b) in prefix.iter().enumerate() {
+        let u = ptr::read_u16(name + 2 * i as u64);
+        let u = if (b'a' as u16..=b'z' as u16).contains(&u) { u - 32 } else { u };
+        let want = if b.is_ascii_lowercase() { (b - 32) as u16 } else { b as u16 };
+        if u != want {
+            return Err(remote(name).unwrap_or(ERROR_BAD_PATHNAME));
+        }
+    }
+    Ok((name + 2 * prefix.len() as u64, n - prefix.len()))
+}
+
+/// `BOOL WaitNamedPipeW(LPCWSTR lpNamedPipeName, DWORD nTimeOut)` (D284):
+/// `FSCTL_PIPE_WAIT` to `\Device\NamedPipe\`.
+#[unsafe(no_mangle)]
+pub extern "system" fn WaitNamedPipeW(name: u64, timeout_ms: u32) -> u32 {
+    let (units, n) = match pipe_name(name) {
+        Ok(v) => v,
+        Err(e) => return base::fail(e),
+    };
+    let bytes = 2 * n;
+    let total = pipe::WAIT_HEADER + bytes;
+    let heap = base::process_heap();
+    let buf = imports::RtlAllocateHeap(heap, 0, total as u64);
+    if buf == 0 {
+        return base::fail(err::NOT_ENOUGH_MEMORY);
+    }
+    // FILE_PIPE_WAIT_FOR_BUFFER: Timeout, NameLength, TimeoutSpecified.
+    let (timeout, specified) = match timeout_ms {
+        NMPWAIT_USE_DEFAULT_WAIT => (0i64, 0u8),
+        NMPWAIT_WAIT_FOREVER => (i64::MIN, 1),
+        ms => (-(ms as i64 * 10_000), 1),
+    };
+    write_u64(buf, timeout as u64);
+    write_u32(buf + 8, bytes as u32);
+    ptr::write_u16(buf + 12, specified as u16);
+    ptr::copy(buf + pipe::WAIT_HEADER as u64, units, bytes as u64);
+    let mut root_name = string_of(&ROOT);
+    let mut root_oa = ObjectAttributes::new(&mut root_name, OBJ_CASE_INSENSITIVE);
+    let (mut root, mut iosb) = (0u64, IoStatus::default());
+    let mut s = imports::NtOpenFile(
+        addr_of(&mut root),
+        acc::GENERIC_READ | acc::SYNCHRONIZE,
+        addr_of(&mut root_oa),
+        addr_of(&mut iosb),
+        SHARE_READ_WRITE,
+        opt::FILE_SYNCHRONOUS_IO_NONALERT,
+    );
+    if s == 0 {
+        s = imports::NtFsControlFile(root, 0, 0, 0, addr_of(&mut iosb), pipe::FSCTL_PIPE_WAIT, buf, total as u32, 0, 0);
+        imports::NtClose(root);
+    }
+    imports::RtlFreeHeap(heap, 0, buf);
+    base::bool_of(s)
+}
+
+/// `BOOL WaitNamedPipeA(LPCSTR lpNamedPipeName, DWORD nTimeOut)`
+#[unsafe(no_mangle)]
+pub extern "system" fn WaitNamedPipeA(name: u64, timeout_ms: u32) -> u32 {
+    let Some(w) = base::Wide::from_ansi(name) else {
+        return base::fail(err::NOT_ENOUGH_MEMORY);
+    };
+    WaitNamedPipeW(w.ptr(), timeout_ms)
+}
+
+/// The local information of a pipe handle, or the failure's status.
+fn local_info(h: u64) -> Result<[u32; 10], u32> {
+    let mut info = [0u32; 10];
+    let mut iosb = IoStatus::default();
+    let s = imports::NtQueryInformationFile(
+        h,
+        addr_of(&mut iosb),
+        addr_of(&mut info),
+        pipe::LOCAL_INFORMATION_SIZE as u32,
+        ic::FILE_PIPE_LOCAL_INFORMATION,
+    );
+    if s != 0 { Err(s) } else { Ok(info) }
+}
+
+/// `BOOL TransactNamedPipe(HANDLE hNamedPipe, LPVOID lpInBuffer, DWORD
+/// nInBufferSize, LPVOID lpOutBuffer, DWORD nOutBufferSize, LPDWORD
+/// lpBytesRead, LPOVERLAPPED lpOverlapped)` (D284): after the observed
+/// checks (a byte pipe or byte read mode 230, unread data 231), a write of
+/// the message, then a read of the reply as `ReadFile` makes it.
+#[unsafe(no_mangle)]
+pub extern "system" fn TransactNamedPipe(
+    h: u64,
+    input: u64,
+    input_len: u32,
+    output: u64,
+    output_len: u32,
+    read: u64,
+    ov: u64,
+) -> u32 {
+    let info = match local_info(h) {
+        Ok(i) => i,
+        Err(s) => return fail_nt(s),
+    };
+    let mut modes = [0u32; 2];
+    let mut iosb = IoStatus::default();
+    let s = imports::NtQueryInformationFile(h, addr_of(&mut iosb), addr_of(&mut modes), 8, ic::FILE_PIPE_INFORMATION);
+    if s != 0 {
+        return fail_nt(s);
+    }
+    if info[0] != pipe::MESSAGE_TYPE || modes[0] != pipe::MESSAGE_MODE {
+        return fail_nt(NtStatus::INVALID_PIPE_STATE.to_raw());
+    }
+    if info[5] != 0 {
+        return fail_nt(NtStatus::PIPE_BUSY.to_raw());
+    }
+    // The write, whole, before the read begins.
+    let mut n = 0u32;
+    let wrote = if ov != 0 {
+        let mut wov = [0u64; 4];
+        let ev = event();
+        if ev == 0 {
+            return base::fail(err::NOT_ENOUGH_MEMORY);
+        }
+        // The low bit: no completion-port packet for this private write.
+        wov[3] = ev | 1;
+        let ok = crate::file::WriteFile(h, input, input_len, addr_of(&mut n), addr_of(&mut wov));
+        let ok = ok != 0
+            || (ptr::last_error() == ERROR_IO_PENDING
+                && crate::file::GetOverlappedResult(h, addr_of(&mut wov), addr_of(&mut n), TRUE) != 0);
+        imports::NtClose(ev);
+        ok
+    } else {
+        crate::file::WriteFile(h, input, input_len, addr_of(&mut n), 0) != 0
+    };
+    if !wrote {
+        return FALSE;
+    }
+    crate::file::ReadFile(h, output, output_len, read, ov)
+}
+
+/// A private notification event, not signalled.
+fn event() -> u64 {
+    let mut h = 0u64;
+    let s = imports::NtCreateEvent(addr_of(&mut h), 0x1F_0003, 0, 0, 0);
+    if s != 0 { 0 } else { h }
+}
+
+/// `BOOL CallNamedPipeW(LPCWSTR lpNamedPipeName, LPVOID lpInBuffer, DWORD
+/// nInBufferSize, LPVOID lpOutBuffer, DWORD nOutBufferSize, LPDWORD
+/// lpBytesRead, DWORD nTimeOut)` (D284, observed): open (a busy pipe:
+/// wait, then one more open, whose error is returned), message read mode,
+/// transact, close.
+#[unsafe(no_mangle)]
+pub extern "system" fn CallNamedPipeW(
+    name: u64,
+    input: u64,
+    input_len: u32,
+    output: u64,
+    output_len: u32,
+    read: u64,
+    timeout_ms: u32,
+) -> u32 {
+    let open = || crate::file::CreateFileW(name, acc::GENERIC_READ | acc::GENERIC_WRITE, 0, 0, 3, 0, 0);
+    let mut h = open();
+    if h == base::INVALID_HANDLE_VALUE {
+        if ptr::last_error() != ERROR_PIPE_BUSY {
+            return FALSE;
+        }
+        WaitNamedPipeW(name, timeout_ms);
+        h = open();
+        if h == base::INVALID_HANDLE_VALUE {
+            return FALSE;
+        }
+    }
+    let mut mode = PIPE_READMODE_MESSAGE;
+    let ok = SetNamedPipeHandleState(h, addr_of(&mut mode), 0, 0) != 0
+        && TransactNamedPipe(h, input, input_len, output, output_len, read, 0) != 0;
+    let e = ptr::last_error();
+    imports::NtClose(h);
+    if !ok {
+        return base::fail(e);
+    }
+    TRUE
+}
+
+/// `BOOL CallNamedPipeA(...)`
+#[unsafe(no_mangle)]
+pub extern "system" fn CallNamedPipeA(
+    name: u64,
+    input: u64,
+    input_len: u32,
+    output: u64,
+    output_len: u32,
+    read: u64,
+    timeout_ms: u32,
+) -> u32 {
+    let Some(w) = base::Wide::from_ansi(name) else {
+        return base::fail(err::NOT_ENOUGH_MEMORY);
+    };
+    CallNamedPipeW(w.ptr(), input, input_len, output, output_len, read, timeout_ms)
+}
+
+/// `BOOL GetNamedPipeHandleStateW(HANDLE hNamedPipe, LPDWORD lpState,
+/// LPDWORD lpCurInstances, LPDWORD lpMaxCollectionCount, LPDWORD
+/// lpCollectDataTimeout, LPWSTR lpUserName, DWORD nMaxUserNameSize)`
+/// (observed, D284): a collection count or timeout is 87 on a local pipe;
+/// the user name is answered on a server end only (an empty name here,
+/// default), a client's is `ERROR_INVALID_FUNCTION`.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetNamedPipeHandleStateW(
+    h: u64,
+    state: u64,
+    cur: u64,
+    max_count: u64,
+    collect_timeout: u64,
+    user: u64,
+    user_size: u32,
+) -> u32 {
+    if max_count != 0 || collect_timeout != 0 {
+        return base::fail(err::INVALID_PARAMETER);
+    }
+    let mut modes = [0u32; 2];
+    let mut iosb = IoStatus::default();
+    if state != 0 {
+        let s =
+            imports::NtQueryInformationFile(h, addr_of(&mut iosb), addr_of(&mut modes), 8, ic::FILE_PIPE_INFORMATION);
+        if s != 0 {
+            return fail_nt(s);
+        }
+    }
+    let info = if cur != 0 || user != 0 {
+        match local_info(h) {
+            Ok(i) => Some(i),
+            Err(s) => return fail_nt(s),
+        }
+    } else {
+        None
+    };
+    if user != 0 {
+        if info.is_some_and(|i| i[9] != pipe::SERVER_END) {
+            return fail_nt(NtStatus::ILLEGAL_FUNCTION.to_raw());
+        }
+        if user_size == 0 {
+            return base::fail(err::INSUFFICIENT_BUFFER);
+        }
+        ptr::write_u16(user, 0);
+    }
+    if state != 0 {
+        let mut st = 0;
+        if modes[1] == pipe::COMPLETE_OPERATION {
+            st |= PIPE_NOWAIT;
+        }
+        if modes[0] == pipe::MESSAGE_MODE {
+            st |= PIPE_READMODE_MESSAGE;
+        }
+        write_u32(state, st);
+    }
+    if cur != 0
+        && let Some(i) = info
+    {
+        write_u32(cur, i[3].min(PIPE_UNLIMITED_INSTANCES));
     }
     TRUE
 }

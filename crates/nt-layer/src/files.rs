@@ -42,6 +42,8 @@ use nt_types::sync::event as event_access;
 #[derive(Debug)]
 pub(crate) enum ReadResult {
     Data(Vec<u8>),
+    /// Part of a message that did not fit (`STATUS_BUFFER_OVERFLOW`, D284).
+    Partial(Vec<u8>),
     /// Nothing to read at the offset (`STATUS_END_OF_FILE`).
     EndOfFile,
 }
@@ -259,6 +261,7 @@ pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -
     let (allowed, length, offset) = match &operation {
         pending::Operation::Read { offset, length } => (access.contains(Access::READ), *length, *offset),
         pending::Operation::Write { offset, data } => (access.intersects(Access::WRITE), data.len(), *offset),
+        pending::Operation::Listen => unreachable!("prepared by pipes::prepare_listen"),
     };
     if !allowed {
         return Err(NtStatus::ACCESS_DENIED);
@@ -313,7 +316,7 @@ pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -
     // A pipe request that cannot begin fails at once, with no IOSB, not
     // pending (observed, D283).
     if let Object::File(f) = &object
-        && let Some(s) = crate::pipes::fails_at_once(f, matches!(operation, pending::Operation::Write { .. }))
+        && let Some(s) = crate::pipes::fails_at_once(f, matches!(operation, pending::Operation::Write { .. }), length)
     {
         return Err(s);
     }
@@ -364,8 +367,15 @@ pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -
     let append_only = is_write && access.0 & acc::FILE_WRITE_DATA == 0;
     // A zero-length read pends like any other read; a zero-length write
     // completes before its call returns (D264, on native evidence).
+    // A readiness request of a pipe end that is ready now completes before
+    // its call returns (observed, D284): the blocking executor runs it.
+    let ready_now = match &object {
+        Object::File(f) => crate::pipes::poll_op(f, &operation).is_some() && crate::pipes::ready(f),
+        _ => false,
+    };
     let executor = executor.filter(|_| {
-        (is_pipe || matches!(offset, Some(o) if o >= 0))
+        !ready_now
+            && (is_pipe || matches!(offset, Some(o) if o >= 0))
             && (length > 0 || !is_write)
             && !append_only
             && b.locks.lock().unwrap_or_else(|p| p.into_inner()).is_empty()
@@ -396,7 +406,7 @@ pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -
                 // and no notification (D255).
                 let staging = match back.job.operation {
                     pending::Operation::Write { data, .. } => data,
-                    pending::Operation::Read { .. } => Vec::new(),
+                    pending::Operation::Read { .. } | pending::Operation::Listen => Vec::new(),
                 };
                 let c = pending::Completion { id, result: Err(status), staging };
                 let _ = b.complete_request(c, &mut pending::Recorder::default());
@@ -417,6 +427,94 @@ pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -
         port,
         cancellable: false,
     })?;
+    let job = b.submit_request(id);
+    Ok(Prepared::Block(io_op(b, object, access, Work::Data(job))))
+}
+
+/// `FSCTL_PIPE_LISTEN` (`ConnectNamedPipe`, D284): the instance's checks
+/// under this lock, then a request that waits for a client: on the reactor
+/// for an asynchronous server end (the call returns `STATUS_PENDING`), on
+/// the blocking executor for a synchronous one. Its event, APC and port
+/// follow D255 and D267 as a read's do.
+pub(crate) fn prepare_listen(
+    b: &mut NtLayer,
+    ctx: &CallCtx,
+    file: Handle,
+    notify: nt_abi::IoNotify,
+    io_status: guest_mem::GuestPtr<nt_abi::IoStatusBlock>,
+) -> Result<Prepared, NtStatus> {
+    if file.is_pseudo() {
+        return Err(NtStatus::OBJECT_TYPE_MISMATCH);
+    }
+    let (access, object) = entry(b, file).map(|e| (e.access, e.object.clone()))?;
+    let f = match &object {
+        Object::File(f) if f.pipe.is_some() => f.clone(),
+        Object::File(_) | Object::StdStream(_) | Object::NullDevice | Object::NamedPipeRoot => {
+            return Err(NtStatus::INVALID_DEVICE_REQUEST);
+        }
+        _ => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
+    };
+    let event = match notify.event {
+        Handle::NULL => None,
+        h => Some(crate::waits::sync_of(b, h, nt_abi::SyncKind::Event, event_access::MODIFY_STATE)?.obj.clone()),
+    };
+    crate::named::listen_check(&f)?;
+    let mode = if f.mode & (opt::FILE_SYNCHRONOUS_IO_ALERT | opt::FILE_SYNCHRONOUS_IO_NONALERT) == 0 {
+        pending::Mode::Asynchronous
+    } else {
+        pending::Mode::Synchronous
+    };
+    let apc = (notify.apc_routine != 0)
+        .then_some(pending::ApcDescriptor { routine: notify.apc_routine, context: notify.apc_context });
+    if apc.is_some() && f.completion.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+        return Err(NtStatus::INVALID_PARAMETER);
+    }
+    let port = if apc.is_none() && notify.apc_context != 0 {
+        f.completion.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|a| pending::PortAssociation {
+            port: a.port.clone(),
+            key: a.key,
+            context: notify.apc_context,
+            skip_on_success: mode == pending::Mode::Asynchronous
+                && f.completion_modes.load(Ordering::Relaxed)
+                    & nt_types::file::completion_modes::SKIP_COMPLETION_PORT_ON_SUCCESS
+                    != 0,
+        })
+    } else {
+        None
+    };
+    let executor = b.executor.clone().filter(|_| mode == pending::Mode::Asynchronous);
+    let prepare = |cancellable| pending::Prepare {
+        initiator: *ctx,
+        file: object.clone(),
+        access,
+        mode,
+        operation: pending::Operation::Listen,
+        io_status: io_status.addr(),
+        buffer: 0,
+        event: event.clone(),
+        apc,
+        port: port.clone(),
+        cancellable,
+    };
+    if mode == pending::Mode::Asynchronous {
+        // As every asynchronous request: no executor, no request (D257).
+        let executor = executor.ok_or(NtStatus::NOT_SUPPORTED)?;
+        executor.ready()?;
+        let id = b.pending.prepare(prepare(true))?;
+        let job = b.submit_request(id);
+        return match executor.submit(pending::AsyncJob { job, file: f.clone() }) {
+            Ok(()) => {
+                b.pending.pend(id).expect("a submitted request of an asynchronous file object");
+                Ok(Prepared::Pending)
+            }
+            Err((_, status)) => {
+                let c = pending::Completion { id, result: Err(status), staging: Vec::new() };
+                let _ = b.complete_request(c, &mut pending::Recorder::default());
+                Err(status)
+            }
+        };
+    }
+    let id = b.pending.prepare(prepare(false))?;
     let job = b.submit_request(id);
     Ok(Prepared::Block(io_op(b, object, access, Work::Data(job))))
 }
@@ -464,12 +562,18 @@ impl Target {
         let (result, staging) = match job.operation {
             pending::Operation::Read { offset, length } => match self.read(length, offset) {
                 Ok(ReadResult::Data(buf)) => (Ok((NtStatus::SUCCESS, buf.len() as u64)), buf),
+                Ok(ReadResult::Partial(buf)) => (Ok((NtStatus::BUFFER_OVERFLOW, buf.len() as u64)), buf),
                 Ok(ReadResult::EndOfFile) => (Ok((NtStatus::END_OF_FILE, 0)), Vec::new()),
                 Err(s) => (Err(s), Vec::new()),
             },
             pending::Operation::Write { offset, data } => match self.write(&data, offset) {
                 Ok(n) => (Ok((NtStatus::SUCCESS, n as u64)), data),
                 Err(s) => (Err(s), data),
+            },
+            // ConnectNamedPipe on a synchronous server end (D284).
+            pending::Operation::Listen => match &self.object {
+                Object::File(f) => (crate::named::blocking_listen(f), Vec::new()),
+                _ => (Err(NtStatus::OBJECT_TYPE_MISMATCH), Vec::new()),
             },
         };
         pending::Completion { id: job.id, result, staging }

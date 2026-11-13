@@ -412,6 +412,9 @@ struct Entry {
     retries: u8,
     /// A cancel was asked.
     cancelled: bool,
+    /// A request that completes on readiness, not with a ring read (D284):
+    /// its file object and what to do when the descriptor is ready.
+    ready: Option<(Arc<nt_layer::FileObject>, nt_layer::pipes::PollOp)>,
 }
 
 /// The reactor thread's state.
@@ -621,11 +624,18 @@ impl Loop {
     fn start_job(&mut self, job: AsyncJob) {
         let AsyncJob { job, file } = job;
         let id = job.id;
+        // A zero-length pipe read, a message pipe's read and a listen wait
+        // for readiness, then the NT layer completes them without the
+        // NT-layer lock (D284).
+        if let Some(op) = nt_layer::pipes::poll_op(&file, &job.operation) {
+            return self.start_ready(id, file, op);
+        }
         let stream = file.file.metadata().map(|m| !m.is_file()).unwrap_or(false);
         let file: Holder = file;
         let (write, offset, buf) = match job.operation {
             Operation::Read { offset, length } => (false, offset, vec![0u8; length]),
             Operation::Write { offset, data } => (true, offset, data),
+            Operation::Listen => unreachable!("a listen completes on readiness"),
         };
         let offset = if stream { 0 } else { offset.and_then(|o| u64::try_from(o).ok()).unwrap_or(0) };
         let len = buf.len();
@@ -649,6 +659,7 @@ impl Loop {
                 at: At::Data,
                 retries: 0,
                 cancelled: false,
+                ready: None,
             },
         );
         match self.shared.config.hold {
@@ -659,6 +670,60 @@ impl Loop {
                 self.held.push_back((Instant::now() + hold, raw));
             }
             None => self.issue(raw),
+        }
+    }
+
+    /// A readiness request (D284): it may be ready at once; otherwise a
+    /// poll for input, which [`Loop::check_ready`] answers.
+    fn start_ready(&mut self, id: RequestId, file: Arc<nt_layer::FileObject>, op: nt_layer::pipes::PollOp) {
+        if let Some((result, staging)) = nt_layer::pipes::poll_ready(&file, op) {
+            self.shared.stats.completed.fetch_add(1, Ordering::Relaxed);
+            self.shared.sink.complete(Completion { id, result, staging });
+            return;
+        }
+        let raw = id.to_raw();
+        let holder: Holder = file.clone();
+        self.entries.insert(
+            raw,
+            Entry {
+                id,
+                file: holder,
+                write: false,
+                stream: true,
+                offset: 0,
+                len: 0,
+                done: 0,
+                buf: Some(Vec::new()),
+                at: At::Retry,
+                retries: 0,
+                cancelled: false,
+                ready: Some((file, op)),
+            },
+        );
+        self.arm_ready(raw);
+    }
+
+    fn arm_ready(&mut self, raw: u64) {
+        let Some(e) = self.entries.get_mut(&raw) else { return };
+        e.at = At::Retry;
+        let fd = e.file.clone();
+        self.push(user_data(KIND_RETRY, raw), Op::Poll { fd, events: codes::POLLIN });
+    }
+
+    /// A readiness request's poll fired: complete it, or poll again.
+    fn check_ready(&mut self, raw: u64) {
+        let Some((file, op)) = self.entries.get(&raw).and_then(|e| e.ready.clone()) else { return };
+        match nt_layer::pipes::poll_ready(&file, op) {
+            Some((result, staging)) => {
+                if let Some(e) = self.entries.get_mut(&raw) {
+                    e.buf = Some(staging);
+                }
+                self.finish(raw, result);
+            }
+            None => {
+                self.shared.stats.resubmitted.fetch_add(1, Ordering::Relaxed);
+                self.arm_ready(raw);
+            }
         }
     }
 
@@ -725,6 +790,8 @@ impl Loop {
                     self.shared.stats.stale.fetch_add(1, Ordering::Relaxed);
                 } else if c.result == -codes::ECANCELED || self.entries.get(&raw).is_some_and(|e| e.cancelled) {
                     self.finish_cancelled(raw);
+                } else if self.entries.get(&raw).is_some_and(|e| e.ready.is_some()) {
+                    self.check_ready(raw);
                 } else {
                     self.shared.stats.resubmitted.fetch_add(1, Ordering::Relaxed);
                     self.issue(raw);
@@ -822,7 +889,7 @@ impl Loop {
                 Command::Submit(job) => {
                     let staging = match job.job.operation {
                         Operation::Write { data, .. } => data,
-                        Operation::Read { .. } => Vec::new(),
+                        Operation::Read { .. } | Operation::Listen => Vec::new(),
                     };
                     let c = Completion { id: job.job.id, result: Err(NtStatus::IO_DEVICE_ERROR), staging };
                     self.shared.sink.complete(c);

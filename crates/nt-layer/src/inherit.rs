@@ -110,6 +110,9 @@ pub enum Inherited {
         outbound_quota: u32,
         max_instances: u32,
         event: Option<ObjId>,
+        /// A named pipe's client end (D284): (message type, message read
+        /// mode, configuration).
+        named: Option<(bool, bool, u32)>,
     },
 }
 
@@ -320,6 +323,15 @@ impl NtLayer {
         }
         let key = Arc::as_ptr(f) as usize;
         if let Some(p) = &f.pipe {
+            // A named server end, or an end holding part of a message, stays
+            // (D284, D276 point 1).
+            let named = match &p.named {
+                Some(n) if n.is_server() || n.rest.lock().unwrap_or_else(|e| e.into_inner()).is_some() => {
+                    return Err(unsupported());
+                }
+                Some(n) => Some((n.message, n.read_message.load(std::sync::atomic::Ordering::Relaxed), n.config)),
+                None => None,
+            };
             let event = match &f.signal {
                 Some(ev) => Some(self.engine.promote(ev)?),
                 None => None,
@@ -336,6 +348,7 @@ impl NtLayer {
                 outbound_quota: p.outbound_quota,
                 max_instances: p.max_instances,
                 event,
+                named,
             });
         }
         let fd = fds.index(key, f.file.as_fd())?;
@@ -497,6 +510,7 @@ fn import(
                 outbound_quota,
                 max_instances,
                 event,
+                named,
             } => {
                 if let Some(f) = files.get(fd) {
                     Object::File(f.clone())
@@ -518,6 +532,7 @@ fn import(
                         max_instances: *max_instances,
                         client: std::sync::Mutex::new(None),
                         instance: crate::handles::next_pipe_instance(),
+                        named: named.map(|(m, r, c)| crate::named::NamedEnd::transferred(m, r, c)),
                     });
                     let f = Arc::new(f);
                     files.insert(*fd, f.clone());
