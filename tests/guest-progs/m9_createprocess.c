@@ -552,8 +552,15 @@ static void errors(void) {
     DWORD n = 0;
     WriteFile(f, "not an image\r\n", 14, &n, 0);
     CloseHandle(f);
+    // D281, from the native probe (run 43392278080): an empty file is a bad
+    // image (193); a non-empty file with no PE signature is not an image at
+    // all (216, ERROR_EXE_MACHINE_TYPE_MISMATCH, whatever its name says).
+    HANDLE empty = CreateFileW(L"m9cp-empty.exe", GENERIC_WRITE, 0, 0, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
+    CloseHandle(empty);
+    ok = CreateProcessW(L"m9cp-empty.exe", 0, 0, 0, FALSE, 0, 0, 0, &si, &pi);
+    expect("errors-empty-image", !ok && GetLastError() == ERROR_BAD_EXE_FORMAT, ok ? -1 : (long long)GetLastError());
     ok = CreateProcessW(L"m9cp-text.exe", 0, 0, 0, FALSE, 0, 0, 0, &si, &pi);
-    expect("errors-not-an-image", !ok && GetLastError() == ERROR_BAD_EXE_FORMAT, ok ? -1 : (long long)GetLastError());
+    expect("errors-not-an-image", !ok && GetLastError() == 216, ok ? -1 : (long long)GetLastError());
     ok = start(command(L"status 0"), 0, FALSE, 0, L"m9cp-no-such-dir");
     expect("errors-bad-directory", !ok && GetLastError() == ERROR_DIRECTORY, ok ? -1 : (long long)GetLastError());
     if (ok)

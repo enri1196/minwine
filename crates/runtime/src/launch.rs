@@ -58,6 +58,18 @@ pub(crate) fn check_flags(flags: u32) -> Result<(), NtStatus> {
     Ok(())
 }
 
+/// Whether `bytes` has a PE signature at the offset its DOS header names
+/// (`e_lfanew`, a little-endian u32 at 0x3C). Native Windows Server 2025
+/// reports 216 for a non-empty file without one and 193 for a file with
+/// one (probe run 43392278080, D281).
+pub(crate) fn has_pe_signature(bytes: &[u8]) -> bool {
+    let Some(field) = bytes.get(0x3C..0x40) else {
+        return false;
+    };
+    let off = u32::from_le_bytes([field[0], field[1], field[2], field[3]]) as usize;
+    bytes.get(off..off + 4) == Some(b"PE\0\0")
+}
+
 /// An `execve` error of the child entry, as the creation's status.
 fn exec_status(errno: i32) -> NtStatus {
     const ENOENT: i32 = 2;
@@ -101,6 +113,11 @@ impl<H: Host> Runtime<H> {
         let gateway = self.in_process.clone().ok_or(NtStatus::NOT_SUPPORTED)?;
         let launch = self.launch.get().cloned().ok_or(NtStatus::NOT_SUPPORTED)?;
         check_flags(req.creation_flags)?;
+        // D280: accepted until the console object (Task 40); the child keeps
+        // the host standard streams, and that difference is logged.
+        if req.creation_flags & (cp::CREATE_NEW_CONSOLE | cp::DETACHED_PROCESS) != 0 {
+            self.log("CreateProcess: CREATE_NEW_CONSOLE or DETACHED_PROCESS accepted; the child keeps the host standard streams until Task 40 (D280)");
+        }
         let inherit = req.flags & cp::FLAG_INHERIT_HANDLES != 0;
         if req.handle_list.is_some() && !inherit {
             return Err(NtStatus::INVALID_PARAMETER);
@@ -108,6 +125,14 @@ impl<H: Host> Runtime<H> {
         // The image: found, a PE32+ x86-64 executable (D278).
         let image = utf16_string(&req.image)?;
         let bytes = self.read_file(&format!(r"\??\{image}"))?;
+        // D281: an empty file is a bad image (193); a non-empty file with no PE
+        // signature at e_lfanew is not an image at all (216).
+        if bytes.is_empty() {
+            return Err(NtStatus::INVALID_IMAGE_FORMAT);
+        }
+        if !has_pe_signature(&bytes) {
+            return Err(NtStatus::INVALID_IMAGE_NOT_MZ);
+        }
         let pe = pe::parse(&bytes).map_err(|_| NtStatus::INVALID_IMAGE_FORMAT)?;
         if pe.is_dll {
             return Err(NtStatus::INVALID_IMAGE_FORMAT);

@@ -54,6 +54,9 @@ impl NtStatus {
     pub const PRIVILEGE_NOT_HELD: Self = Self(0xC000_0061);
     pub const PROCEDURE_NOT_FOUND: Self = Self(0xC000_007A);
     pub const INVALID_IMAGE_FORMAT: Self = Self(0xC000_007B);
+    /// A file that is not an image at all (no PE signature at `e_lfanew`);
+    /// `CreateProcess` reports 216 for it (D281).
+    pub const INVALID_IMAGE_NOT_MZ: Self = Self(0xC000_012F);
     pub const RANGE_NOT_LOCKED: Self = Self(0xC000_007E);
     pub const DISK_FULL: Self = Self(0xC000_007F);
     pub const INTEGER_DIVIDE_BY_ZERO: Self = Self(0xC000_0094);
@@ -213,6 +216,7 @@ impl NtStatus {
             0xC000_0061 => "STATUS_PRIVILEGE_NOT_HELD",
             0xC000_007A => "STATUS_PROCEDURE_NOT_FOUND",
             0xC000_007B => "STATUS_INVALID_IMAGE_FORMAT",
+            0xC000_012F => "STATUS_INVALID_IMAGE_NOT_MZ",
             0xC000_007E => "STATUS_RANGE_NOT_LOCKED",
             0xC000_007F => "STATUS_DISK_FULL",
             0xC000_0094 => "STATUS_INTEGER_DIVIDE_BY_ZERO",

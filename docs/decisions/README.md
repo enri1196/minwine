@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-279 entries: 268 active, 11 superseded.
+281 entries: 270 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -304,5 +304,7 @@ is in `claude.md`, section "Decisions".
 | D277 | M9 Task 13: family waitable timers and family completion ports | active | M9 | — | — | [D277-m9-task-13-family-waitable-timers-and-family-completion-ports.md](D277-m9-task-13-family-waitable-timers-and-family-completion-ports.md) |
 | D278 | M9 Task 14: CreateProcess through a private child entry, a clone3/exec stub and pidfd-backed process objects | active | M9 | — | — | [D278-m9-task-14-createprocess-a-private-child-entry-clone3-exec-and-pidfd-process-objects.md](D278-m9-task-14-createprocess-a-private-child-entry-clone3-exec-and-pidfd-process-objects.md) |
 | D279 | M9 evidence: a GitHub-hosted Windows runner counts as native evidence | active | M9 | — | — | [D279-m9-evidence-a-github-hosted-windows-runner-counts-as-native-evidence.md](D279-m9-evidence-a-github-hosted-windows-runner-counts-as-native-evidence.md) |
+| D280 | M9 Task 14: decisions on console flags, cross-member OpenProcess and unrecorded deaths | active | M9 | — | — | [D280-m9-task-14-decisions-on-console-flags-cross-member-openprocess-and-signal-deaths.md](D280-m9-task-14-decisions-on-console-flags-cross-member-openprocess-and-signal-deaths.md) |
+| D281 | M9 Task 14: the status of a file named `.exe` that is not an image | active | M9 | — | — | [D281-m9-task-14-the-status-of-a-file-that-is-not-an-image.md](D281-m9-task-14-the-status-of-a-file-that-is-not-an-image.md) |
 
 <!-- index:end -->

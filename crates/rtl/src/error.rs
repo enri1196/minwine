@@ -108,6 +108,7 @@ const TABLE: &[(u32, u32)] = &[
     (0xC000_0121, 5),    // CANNOT_DELETE -> ERROR_ACCESS_DENIED
     (0xC000_0123, 5),    // FILE_DELETED -> ERROR_ACCESS_DENIED
     (0xC000_0129, 565),  // TOO_MANY_THREADS -> ERROR_TOO_MANY_THREADS
+    (0xC000_012F, 216),  // INVALID_IMAGE_NOT_MZ -> ERROR_EXE_MACHINE_TYPE_MISMATCH (D281)
     (0xC000_0135, 126),  // DLL_NOT_FOUND -> ERROR_MOD_NOT_FOUND
     (0xC000_0138, 182),  // ORDINAL_NOT_FOUND -> ERROR_INVALID_ORDINAL
     (0xC000_0139, 127),  // ENTRYPOINT_NOT_FOUND -> ERROR_PROC_NOT_FOUND
@@ -156,6 +157,7 @@ mod tests {
         assert_eq!(dos_error(0xC000_0034), 2);
         assert_eq!(dos_error(0xC000_003A), 3);
         assert_eq!(dos_error(0xC000_0022), 5);
+        assert_eq!(dos_error(0xC000_012F), 216, "a non-image file (D281)");
         assert_eq!(dos_error(0xC007_0005), 5, "FACILITY_WIN32 error");
         assert_eq!(dos_error(0x8007_0057), 87, "FACILITY_WIN32 warning");
         assert_eq!(dos_error(0xC0FF_EE00), ERROR_MR_MID_NOT_FOUND);

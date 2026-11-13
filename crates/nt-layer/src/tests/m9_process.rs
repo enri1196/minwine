@@ -124,6 +124,8 @@ fn exit_codes_follow_d278s_order() {
     // Otherwise the record, whatever the host status.
     assert_eq!(exit_code(Some(Exit::Code(0x34)), rec, None), 0xC0DE_1234);
     assert_eq!(exit_code(Some(Exit::Signal(11)), rec, Some(77)), 0xC0DE_1234);
+    // A host panic in the child records kind 3 with STATUS_INTERNAL_ERROR (D280).
+    assert_eq!(exit_code(Some(Exit::Signal(6)), Some((3, 0xC000_00E5)), None), 0xC000_00E5);
     // No record: a plain exit's 8 bits, then the signal mapping.
     assert_eq!(exit_code(Some(Exit::Code(3)), None, None), 3);
     assert_eq!(exit_code(Some(Exit::Signal(2)), None, None), NtStatus::CONTROL_C_EXIT.to_raw());
