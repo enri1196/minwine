@@ -1,0 +1,157 @@
+observe x-rw-shR-ready 0
+observe x-rw-shR-r-shRWD 0
+observe x-rw-shR-w-shRWD 32 st=0xc0000043
+observe x-rw-shR-r-shR 32 st=0xc0000043
+observe x-rw-shR-attrs-sh0 0
+observe x-rw-shR-delete-shRWD 32 st=0xc0000043
+observe x-rw-shR-r-sh0 32 st=0xc0000043
+observe x-rw-shR-rw-shRW 32 st=0xc0000043
+observe x-rw-shR-exit 0
+observe x-r-shRW-ready 0
+observe x-r-shRW-r-shRWD 0
+observe x-r-shRW-w-shRWD 0
+observe x-r-shRW-r-shR 0
+observe x-r-shRW-attrs-sh0 0
+observe x-r-shRW-delete-shRWD 32 st=0xc0000043
+observe x-r-shRW-r-sh0 32 st=0xc0000043
+observe x-r-shRW-rw-shRW 0
+observe x-r-shRW-exit 0
+observe x-attrs-sh0-ready 0
+observe x-attrs-sh0-r-shRWD 0
+observe x-attrs-sh0-w-shRWD 0
+observe x-attrs-sh0-r-shR 0
+observe x-attrs-sh0-attrs-sh0 0
+observe x-attrs-sh0-delete-shRWD 0
+observe x-attrs-sh0-r-sh0 0
+observe x-attrs-sh0-rw-shRW 0
+observe x-attrs-sh0-exit 0
+observe x-delete-shRW-ready 0
+observe x-delete-shRW-r-shRWD 0
+observe x-delete-shRW-w-shRWD 0
+observe x-delete-shRW-r-shR 32 st=0xc0000043
+observe x-delete-shRW-attrs-sh0 0
+observe x-delete-shRW-delete-shRWD 32 st=0xc0000043
+observe x-delete-shRW-r-sh0 32 st=0xc0000043
+observe x-delete-shRW-rw-shRW 32 st=0xc0000043
+observe x-delete-shRW-exit 0
+observe x-rw-sh0-ready 0
+observe x-rw-sh0-r-shRWD 32 st=0xc0000043
+observe x-rw-sh0-w-shRWD 32 st=0xc0000043
+observe x-rw-sh0-r-shR 32 st=0xc0000043
+observe x-rw-sh0-attrs-sh0 0
+observe x-rw-sh0-delete-shRWD 32 st=0xc0000043
+observe x-rw-sh0-r-sh0 32 st=0xc0000043
+observe x-rw-sh0-rw-shRW 32 st=0xc0000043
+observe x-rw-sh0-exit 0
+observe in-rw-shR-r-shRWD 0
+observe in-rw-shR-w-shRWD 32 st=0xc0000043
+observe in-rw-shR-r-shR 32 st=0xc0000043
+observe in-rw-shR-attrs-sh0 0
+observe in-rw-shR-delete-shRWD 32 st=0xc0000043
+observe in-rw-shR-r-sh0 32 st=0xc0000043
+observe in-rw-shR-rw-shRW 32 st=0xc0000043
+observe in-delete-shRW-r-shRWD 0
+observe in-delete-shRW-w-shRWD 0
+observe in-delete-shRW-r-shR 32 st=0xc0000043
+observe in-delete-shRW-attrs-sh0 0
+observe in-delete-shRW-delete-shRWD 32 st=0xc0000043
+observe in-delete-shRW-r-sh0 32 st=0xc0000043
+observe in-delete-shRW-rw-shRW 32 st=0xc0000043
+observe in-attrs-sh0-r-shRWD 0
+observe in-attrs-sh0-w-shRWD 0
+observe in-attrs-sh0-r-shR 0
+observe in-attrs-sh0-attrs-sh0 0
+observe in-attrs-sh0-delete-shRWD 0
+observe in-attrs-sh0-r-sh0 0
+observe in-attrs-sh0-rw-shRW 0
+observe kill-ready 0
+observe kill-r-before 32 st=0xc0000043
+observe kill-exit 77
+observe kill-r-after 0
+observe inherit-open 0
+observe inherit-ready 0
+observe inherit-w-after-parent-close 32 st=0xc0000043
+observe inherit-exit 0
+observe inherit-w-after-child-exit 0
+observe dup-narrow 0
+observe dup-narrow-w-after 32 st=0xc0000043
+observe link-create 0
+observe link-ready 0
+observe link-r-through-link 32 st=0xc0000043
+observe link-exit 0
+observe doc-child-ready 0
+observe doc-child-r-shRWD 0
+observe doc-child-r-shRW 32 st=0xc0000043
+observe doc-child-hold-open 0
+observe doc-child-exit 0
+observe doc-child-exists-after-exit 0
+observe doc-child-new-open-after-exit 5 st=0xc0000056
+observe doc-child-read-after-exit 0
+observe doc-child-exists-after-all-closed 0
+observe doc-parent-open 0
+observe doc-parent-child-ready 0
+observe doc-parent-exists-after-close 0
+observe doc-parent-new-open-after-close 5 st=0xc0000056
+observe doc-parent-child-exit 0
+observe doc-parent-exists-after-child-exit 0
+observe doc-noshare-ready 0
+observe doc-noshare-open 32 st=0xc0000043
+observe doc-noshare-exit 0
+observe disp-ready 0
+observe disp-set 0
+observe disp-exists-pending 0
+observe disp-new-open-pending 5 st=0xc0000056
+observe disp-reset 0
+observe disp-new-open-after-reset 0
+observe disp-set-again 0
+observe disp-exists-after-setter-close 0
+observe disp-new-open-after-setter-close 5 st=0xc0000056
+observe disp-child-exit 0
+observe disp-exists-after-all-closed 0
+observe posix-ready 0
+observe posix-set 0
+observe posix-exists 0
+observe posix-create-new-name 5 st=0xc0000056
+observe posix-read-old-handle 0
+observe posix-child-exit 0
+observe crash-alone-ready 0
+observe crash-alone-exists-pending 0
+observe crash-alone-exit 77
+observe crash-alone-exists-after 0
+observe crash-held-ready 0
+observe crash-held-exit 77
+observe crash-held-exists-after-kill 0
+observe crash-held-new-open-after-kill 5 st=0xc0000056
+observe crash-held-exists-after-close 0
+observe delfile-shRW-ready 0
+observe delfile-shRW 32 st=0xc0000043
+observe delfile-shRW-exit 0
+observe delfile-shRWD-ready 0
+observe delfile-shRWD 0
+observe delfile-shRWD-exists 0
+observe delfile-shRWD-exit 0
+observe delfile-shRWD-exists-after-exit 0
+observe mv-src-shRWD-ready 0
+observe mv-src-shRWD 0
+observe mv-src-shRWD-old-exists 0
+observe mv-src-shRWD-exit 0
+observe mv-src-shRW-ready 0
+observe mv-src-shRW 32 st=0xc0000043
+observe mv-src-shRW-exit 0
+observe mv-over-shRWD-ready 0
+observe mv-over-shRWD 5 st=0xc0000022
+observe mv-over-shRWD-exit 0
+observe mv-over-shRW-ready 0
+observe mv-over-shRW 5 st=0xc0000022
+observe mv-over-shRW-exit 0
+observe mv-over-attrs-sh0-ready 0
+observe mv-over-attrs-sh0 5 st=0xc0000022
+observe mv-over-attrs-sh0-exit 0
+observe posixmv-ready 0
+observe posixmv 0
+observe posixmv-src-exists 0
+observe posixmv-exit 0
+observe dirmv-ready 0
+observe dirmv 32 st=0xc0000043
+observe dirmv-exit 0
+m9 share probe: done
