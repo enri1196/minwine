@@ -9,11 +9,16 @@
 # m9_copy_probe printed (docs/m9-evidence/task17-probe-r1-windows,
 # task17-probe-r2-windows); file contents are checked by an independent read.
 # What D302 records as differences (compressed sizes, CopyFile2's message
-# order between chunks) is an observe line. No goldens. The native-windows
-# profile waits for a native run of this fixture.
+# order between chunks) is an observe line. No goldens. Native run
+# 43655334574 (windows-2025, build 10.0.26100.33674, built from 3aaa08d):
+# "m9 copyfile: pass", exit 0, every family ok, the hard-link self-copy and
+# the cross-volume move included; only observe lines differ from minwine
+# (compressed sizes, D302; the two cases minwine skips). Evidence:
+# docs/m9-evidence/task17-r1-windows.
 exe = m9_copyfile.exe
 since = M9
 oracle = no
 timeout-seconds = 300
 profiles = no-display native-windows
-release-profiles = no-display
+release-profiles = no-display native-windows
+windows-evidence = docs/m9-evidence/task17-r1-windows
