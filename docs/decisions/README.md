@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-290 entries: 279 active, 11 superseded.
+291 entries: 280 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -312,8 +312,9 @@ is in `claude.md`, section "Decisions".
 | D285 | M9 Task 15 fix: the pipe quota, a pending write and message fragments (amends D284) | active | M9 | D286, D287 | — | [D285-m9-task-15-fix-the-pipe-quota-a-pending-write-and-message-fragments-amends-d284.md](D285-m9-task-15-fix-the-pipe-quota-a-pending-write-and-message-fragments-amends-d284.md) |
 | D286 | M9 Task 15 fix: the message sender word and the flow block layout (amends D285) | active | M9 | — | — | [D286-m9-task-15-fix-the-message-sender-word-and-the-flow-block-layout-amends-d285.md](D286-m9-task-15-fix-the-message-sender-word-and-the-flow-block-layout-amends-d285.md) |
 | D287 | M9 Task 15 fix: native evidence of run r2, the quota rules confirmed and two recorded differences (amends D285) | active | M9 | — | — | [D287-m9-task-15-fix-native-evidence-of-run-r2-the-quota-rules-confirmed-and-two-recorded-differences.md](D287-m9-task-15-fix-native-evidence-of-run-r2-the-quota-rules-confirmed-and-two-recorded-differences.md) |
-| D288 | M9 Task 15 step 3: byte-range lock rules from native run r1 | active | M9 | — | — | [D288-m9-task-15-step-3-byte-range-lock-rules-from-native-run-r1.md](D288-m9-task-15-step-3-byte-range-lock-rules-from-native-run-r1.md) |
+| D288 | M9 Task 15 step 3: byte-range lock rules from native run r1 | active | M9 | D291 | — | [D288-m9-task-15-step-3-byte-range-lock-rules-from-native-run-r1.md](D288-m9-task-15-step-3-byte-range-lock-rules-from-native-run-r1.md) |
 | D289 | M9 Task 15 step 3: cross-process byte-range locks through private OFD descriptions (amends D97, D95, D257) | active | M9 | D290 | — | [D289-m9-task-15-step-3-cross-process-byte-range-locks-through-private-ofd-descriptions.md](D289-m9-task-15-step-3-cross-process-byte-range-locks-through-private-ofd-descriptions.md) |
 | D290 | M9 Task 15 step 3: lock ranges past Linux offsets are not mirrored (amends D289) | active | M9 | — | — | [D290-m9-task-15-step-3-lock-ranges-past-linux-offsets-are-not-mirrored-amends-d289.md](D290-m9-task-15-step-3-lock-ranges-past-linux-offsets-are-not-mirrored-amends-d289.md) |
+| D291 | M9 Task 15 step 3: native evidence of run r2, zero-length ranges and the overlapped waiting lock (amends D288) | active | M9 | — | — | [D291-m9-task-15-step-3-native-evidence-of-run-r2-zero-length-ranges-and-the-overlapped-waiting-lock-amends-d288.md](D291-m9-task-15-step-3-native-evidence-of-run-r2-zero-length-ranges-and-the-overlapped-waiting-lock-amends-d288.md) |
 
 <!-- index:end -->

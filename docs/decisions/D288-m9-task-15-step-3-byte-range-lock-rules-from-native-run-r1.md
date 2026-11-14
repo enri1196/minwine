@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-14
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D291
 - **Superseded by:** —
 
 **Decision.** `NtLockFile`, `NtUnlockFile` and the lock checks of

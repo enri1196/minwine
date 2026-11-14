@@ -1,0 +1,10 @@
+observe ex-h1-65-10-over-other-zero 33
+observe sh-h1-15-0-inside-own-exclusive 0
+rules: ok
+child: ok
+files: ok
+observe ov-wait-call-returned 1
+observe ov-wait-call 997
+wait: ok
+stress: ok
+m9 locks: pass
