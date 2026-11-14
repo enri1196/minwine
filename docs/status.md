@@ -29,5 +29,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - Share modes, delete-on-close, the delete disposition and the replace check
   of a rename coordinate across minwine processes in one prefix through its
   share catalog (D293, D295, M9 Task 15 step 4); byte-range locks do too
-  (D289, step 3). A directory with a file open inside can still be renamed
-  (D293).
+  (D289, step 3). M9 Task 15 is done; its open differences from Windows
+  (a directory renamed with a file open inside, a dead process's pending
+  delete carried out late, a file left by a full catalog, processes outside
+  the prefix) are listed under "Recorded differences" in
+  [`m9-implementation-tasks.md`](m9-implementation-tasks.md) (D293, D295).
