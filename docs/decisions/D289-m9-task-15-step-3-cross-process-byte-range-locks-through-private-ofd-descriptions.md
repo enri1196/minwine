@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-14
 - **Milestone:** M9
-- **Amended by:** D290
+- **Amended by:** D290, D293
 - **Superseded by:** —
 
 **Decision.** Byte-range locks (D288's rules) hold across every minwine process

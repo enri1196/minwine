@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-291 entries: 280 active, 11 superseded.
+293 entries: 282 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -121,7 +121,7 @@ is in `claude.md`, section "Decisions".
 | D94 | Dedicated full-status descriptor (M8a) | active | M8a | — | — | [D94-dedicated-full-status-descriptor-m8a.md](D94-dedicated-full-status-descriptor-m8a.md) |
 | D95 | Synchronous data I/O outside the NT-layer mutex (M8a) | active | M8a | D255, D289 | — | [D95-synchronous-data-io-outside-the-nt-layer-mutex-m8a.md](D95-synchronous-data-io-outside-the-nt-layer-mutex-m8a.md) |
 | D96 | Remove the transport after direct-path validation (M8a) | active | M8a | — | — | [D96-remove-the-transport-after-direct-path-validation-m8a.md](D96-remove-the-transport-after-direct-path-validation-m8a.md) |
-| D97 | Persistent prefixes and the C:/Z: namespace (M8a, checkpoint 5) | active | M8a | D289 | — | [D97-persistent-prefixes-and-the-cz-namespace-m8a-checkpoint-5.md](D97-persistent-prefixes-and-the-cz-namespace-m8a-checkpoint-5.md) |
+| D97 | Persistent prefixes and the C:/Z: namespace (M8a, checkpoint 5) | active | M8a | D289, D293 | — | [D97-persistent-prefixes-and-the-cz-namespace-m8a-checkpoint-5.md](D97-persistent-prefixes-and-the-cz-namespace-m8a-checkpoint-5.md) |
 | D98 | RWX memory, W+X images and instruction-cache flushing (M8a, checkpoint 6) | active | M8a | — | — | [D98-rwx-memory-wx-images-and-instruction-cache-flushing-m8a-checkpoint-6.md](D98-rwx-memory-wx-images-and-instruction-cache-flushing-m8a-checkpoint-6.md) |
 | D99 | Common benchmark workloads, the comparison runner, and target-set timing (M8a) | active | M8a | — | — | [D99-common-benchmark-workloads-the-comparison-runner-and-target-set-timing-m8a.md](D99-common-benchmark-workloads-the-comparison-runner-and-target-set-timing-m8a.md) |
 | D100 | API targets across the whole ladder and the finished-milestone check (M8a) | active | M8a | — | — | [D100-api-targets-across-the-whole-ladder-and-the-finished-milestone-check-m8a.md](D100-api-targets-across-the-whole-ladder-and-the-finished-milestone-check-m8a.md) |
@@ -313,8 +313,10 @@ is in `claude.md`, section "Decisions".
 | D286 | M9 Task 15 fix: the message sender word and the flow block layout (amends D285) | active | M9 | — | — | [D286-m9-task-15-fix-the-message-sender-word-and-the-flow-block-layout-amends-d285.md](D286-m9-task-15-fix-the-message-sender-word-and-the-flow-block-layout-amends-d285.md) |
 | D287 | M9 Task 15 fix: native evidence of run r2, the quota rules confirmed and two recorded differences (amends D285) | active | M9 | — | — | [D287-m9-task-15-fix-native-evidence-of-run-r2-the-quota-rules-confirmed-and-two-recorded-differences.md](D287-m9-task-15-fix-native-evidence-of-run-r2-the-quota-rules-confirmed-and-two-recorded-differences.md) |
 | D288 | M9 Task 15 step 3: byte-range lock rules from native run r1 | active | M9 | D291 | — | [D288-m9-task-15-step-3-byte-range-lock-rules-from-native-run-r1.md](D288-m9-task-15-step-3-byte-range-lock-rules-from-native-run-r1.md) |
-| D289 | M9 Task 15 step 3: cross-process byte-range locks through private OFD descriptions (amends D97, D95, D257) | active | M9 | D290 | — | [D289-m9-task-15-step-3-cross-process-byte-range-locks-through-private-ofd-descriptions.md](D289-m9-task-15-step-3-cross-process-byte-range-locks-through-private-ofd-descriptions.md) |
+| D289 | M9 Task 15 step 3: cross-process byte-range locks through private OFD descriptions (amends D97, D95, D257) | active | M9 | D290, D293 | — | [D289-m9-task-15-step-3-cross-process-byte-range-locks-through-private-ofd-descriptions.md](D289-m9-task-15-step-3-cross-process-byte-range-locks-through-private-ofd-descriptions.md) |
 | D290 | M9 Task 15 step 3: lock ranges past Linux offsets are not mirrored (amends D289) | active | M9 | — | — | [D290-m9-task-15-step-3-lock-ranges-past-linux-offsets-are-not-mirrored-amends-d289.md](D290-m9-task-15-step-3-lock-ranges-past-linux-offsets-are-not-mirrored-amends-d289.md) |
 | D291 | M9 Task 15 step 3: native evidence of run r2, zero-length ranges and the overlapped waiting lock (amends D288) | active | M9 | — | — | [D291-m9-task-15-step-3-native-evidence-of-run-r2-zero-length-ranges-and-the-overlapped-waiting-lock-amends-d288.md](D291-m9-task-15-step-3-native-evidence-of-run-r2-zero-length-ranges-and-the-overlapped-waiting-lock-amends-d288.md) |
+| D292 | M9 Task 15 step 4: share, delete and rename rules from native run r1 | active | M9 | — | — | [D292-m9-task-15-step-4-share-delete-and-rename-rules-from-native-run-r1.md](D292-m9-task-15-step-4-share-delete-and-rename-rules-from-native-run-r1.md) |
+| D293 | M9 Task 15 step 4: the prefix share catalog, delete pending and crash cleanup (amends D97, D289) | active | M9 | — | — | [D293-m9-task-15-step-4-the-prefix-share-catalog-delete-pending-and-crash-cleanup.md](D293-m9-task-15-step-4-the-prefix-share-catalog-delete-pending-and-crash-cleanup.md) |
 
 <!-- index:end -->

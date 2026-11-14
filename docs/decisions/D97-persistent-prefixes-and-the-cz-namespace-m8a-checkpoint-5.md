@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** —
 - **Milestone:** M8a
-- **Amended by:** D289
+- **Amended by:** D289, D293
 - **Superseded by:** —
 
 - Default prefix: `$HOME/.local/share/minwine/prefix`, independent of XDG_DATA_HOME;
