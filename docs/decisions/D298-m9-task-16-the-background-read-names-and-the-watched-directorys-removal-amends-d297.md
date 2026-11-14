@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-14
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D299
 - **Superseded by:** —
 
 **Decision.** A watch is read by the reactor in the background, not only
