@@ -224,6 +224,10 @@ fn contend(l: &mut Layer, p: &Path) {
 /// there, unlock, close. Another process does the same: a lost lock is a
 /// lost update. No descriptor may be left behind.
 fn rounds(l: &mut Layer, p: &Path, count: u32) {
+    // The first open joins the prefix's share catalog, whose two
+    // descriptors stay for the process's life (D295).
+    let h = l.open(r"\??\C:\work\db");
+    l.close(h);
     let before = descriptors();
     for _ in 0..count {
         let h = l.open(r"\??\C:\work\db");

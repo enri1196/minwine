@@ -79,6 +79,7 @@ const TABLE: &[(u32, u32)] = &[
     (0xC000_009A, 1450),        // INSUFFICIENT_RESOURCES -> ERROR_NO_SYSTEM_RESOURCES
     (0xC000_009F, 487),         // FREE_VM_NOT_AT_BASE -> ERROR_INVALID_ADDRESS
     (0xC000_00A0, 487),         // MEMORY_NOT_ALLOCATED -> ERROR_INVALID_ADDRESS
+    (0xC000_00A3, 21),          // DEVICE_NOT_READY -> ERROR_NOT_READY (D294)
     (0xC000_00AB, 231),         // INSTANCE_NOT_AVAILABLE -> ERROR_PIPE_BUSY (observed, D284)
     (0xC000_00AC, 231),         // PIPE_NOT_AVAILABLE -> ERROR_PIPE_BUSY
     (0xC000_00AD, 230),         // INVALID_PIPE_STATE -> ERROR_BAD_PIPE (observed, D284)
@@ -169,6 +170,8 @@ mod tests {
         assert_eq!(dos_error(0xC000_003A), 3);
         assert_eq!(dos_error(0xC000_0022), 5);
         assert_eq!(dos_error(0xC000_012F), 216, "a non-image file (D281)");
+        assert_eq!(dos_error(0xC000_00A3), 21, "an unusable share catalog (D294)");
+        assert_eq!(dos_error(0xC000_0056), 5, "a delete pending (D292)");
         assert_eq!(dos_error(0xC007_0005), 5, "FACILITY_WIN32 error");
         assert_eq!(dos_error(0x8007_0057), 87, "FACILITY_WIN32 warning");
         assert_eq!(dos_error(0xC0FF_EE00), ERROR_MR_MID_NOT_FOUND);

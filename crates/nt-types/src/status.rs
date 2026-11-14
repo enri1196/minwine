@@ -63,6 +63,8 @@ impl NtStatus {
     pub const INSUFFICIENT_RESOURCES: Self = Self(0xC000_009A);
     pub const FREE_VM_NOT_AT_BASE: Self = Self(0xC000_009F);
     pub const MEMORY_NOT_ALLOCATED: Self = Self(0xC000_00A0);
+    /// The open of a file in a prefix whose share catalog cannot be used (D294).
+    pub const DEVICE_NOT_READY: Self = Self(0xC000_00A3);
     pub const FILE_IS_A_DIRECTORY: Self = Self(0xC000_00BA);
     pub const NOT_SUPPORTED: Self = Self(0xC000_00BB);
     pub const NOT_SAME_DEVICE: Self = Self(0xC000_00D4);
@@ -247,6 +249,7 @@ impl NtStatus {
             0xC000_009A => "STATUS_INSUFFICIENT_RESOURCES",
             0xC000_009F => "STATUS_FREE_VM_NOT_AT_BASE",
             0xC000_00A0 => "STATUS_MEMORY_NOT_ALLOCATED",
+            0xC000_00A3 => "STATUS_DEVICE_NOT_READY",
             0xC000_00BA => "STATUS_FILE_IS_A_DIRECTORY",
             0xC000_00BB => "STATUS_NOT_SUPPORTED",
             0xC000_00D4 => "STATUS_NOT_SAME_DEVICE",
@@ -373,5 +376,22 @@ mod tests {
         assert!(NtStatus::END_OF_FILE.is_error());
         assert!(!NtStatus::SUCCESS.is_error() && !NtStatus::PENDING.is_error());
         assert!(!NtStatus(0x8000_0005).is_error(), "STATUS_BUFFER_OVERFLOW is a warning");
+    }
+
+    /// A full share catalog fails the open with this status (D294).
+    #[test]
+    fn insufficient_resources_is_the_windows_value() {
+        assert_eq!(NtStatus::INSUFFICIENT_RESOURCES.to_raw(), 0xC000_009A);
+        assert_eq!(NtStatus::INSUFFICIENT_RESOURCES.name(), Some("STATUS_INSUFFICIENT_RESOURCES"));
+        assert!(NtStatus::INSUFFICIENT_RESOURCES.is_error());
+    }
+
+    /// A prefix whose share catalog cannot be used fails the open with this
+    /// status (D294 point 4).
+    #[test]
+    fn device_not_ready_is_the_windows_value() {
+        assert_eq!(NtStatus::DEVICE_NOT_READY.to_raw(), 0xC000_00A3);
+        assert_eq!(NtStatus::DEVICE_NOT_READY.name(), Some("STATUS_DEVICE_NOT_READY"));
+        assert!(NtStatus::DEVICE_NOT_READY.is_error());
     }
 }

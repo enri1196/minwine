@@ -318,6 +318,15 @@ impl Vfs {
         Some(std::fs::File::from(fd))
     }
 
+    /// The prefix's share catalog, `<prefix>/share-catalog` (D293, D295),
+    /// opened read-write and made if missing.
+    pub fn share_catalog(&self) -> io::Result<std::fs::File> {
+        use sys::fs::flags::{O_CLOEXEC, O_CREAT, O_DIRECTORY, O_PATH, O_RDWR};
+        let parent = sys::fs::open_at(self.drive_c.as_fd(), b"..", O_PATH | O_DIRECTORY, 0)?;
+        let fd = sys::fs::open_at(parent.as_fd(), b"share-catalog", O_RDWR | O_CREAT | O_CLOEXEC, 0o600)?;
+        Ok(std::fs::File::from(fd))
+    }
+
     /// The named pipes' directory, `<prefix>/named-pipes/`: the prefix is
     /// the directory that holds `drive_c` (D97, D284). `None` if it cannot
     /// be made.

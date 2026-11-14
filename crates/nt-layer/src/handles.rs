@@ -15,8 +15,6 @@
 //! - The table is bounded (plan §8, invariant 5).
 
 use std::fs::File;
-use std::os::fd::AsFd;
-use std::os::unix::fs::MetadataExt;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -150,8 +148,8 @@ pub struct FileObject {
     /// Set when the open may delete or rename (DELETE access, or
     /// delete-on-close).
     pub host: Mutex<Option<HostName>>,
-    /// `FILE_DELETE_ON_CLOSE`, or a disposition set without POSIX
-    /// semantics: unlinked when the last handle closes.
+    /// Opened with `FILE_DELETE_ON_CLOSE` (its catalog record carries the
+    /// delete, D293).
     pub delete_on_close: AtomicBool,
     pub scan: Mutex<Option<DirScan>>,
     /// An asynchronous file object's own notification event (D260): a wait
@@ -171,6 +169,9 @@ pub struct FileObject {
     pub pipe: Option<PipeState>,
     /// Its byte-range lock state across processes (D289).
     pub ranges: crate::locks::Ranges,
+    /// Its record in the prefix's share catalog (D293, D295): a file or
+    /// directory of the drives.
+    pub share: Option<crate::share::Rec>,
 }
 
 /// The host descriptor, for an asynchronous executor (D257), which keeps
@@ -201,6 +202,7 @@ impl FileObject {
             shared_position: AtomicBool::new(false),
             pipe: None,
             ranges: crate::locks::Ranges::default(),
+            share: None,
         }
     }
 
@@ -247,24 +249,6 @@ impl FileObject {
     /// The current path.
     pub fn nt_path(&self) -> NtPath {
         self.path.lock().unwrap_or_else(|p| p.into_inner()).clone()
-    }
-}
-
-impl Drop for FileObject {
-    fn drop(&mut self) {
-        if !self.delete_on_close.load(Ordering::Relaxed) {
-            return;
-        }
-        let host = self.host.lock().unwrap_or_else(|p| p.into_inner());
-        let Some(h) = host.as_ref() else { return };
-        // Only if the name still refers to this file: something else may
-        // have been renamed over it since.
-        let (Ok(mine), Ok(there)) = (self.file.metadata(), sys::fs::stat_in(h.parent.as_fd(), &h.name)) else {
-            return;
-        };
-        if (mine.dev(), mine.ino()) == (there.dev(), there.ino()) {
-            let _ = sys::fs::unlink_in(h.parent.as_fd(), &h.name, self.is_dir);
-        }
     }
 }
 
@@ -407,33 +391,6 @@ impl HandleTable {
     /// Is a handle to completion port `p` still open?
     pub fn contains_port(&self, p: &Arc<crate::ports::PortObject>) -> bool {
         self.slots.iter().flatten().any(|e| matches!(&e.object, Object::IoCompletion(q) if Arc::ptr_eq(p, q)))
-    }
-
-    /// Check both directions against live opens, across DOS and symlink aliases.
-    pub fn check_sharing(&self, meta: &std::fs::Metadata, access: u32, share: u32) -> Result<(), NtStatus> {
-        use nt_types::file::{access as a, share as s};
-        let needs = |access: u32| {
-            (u32::from(access & (a::FILE_READ_DATA | a::FILE_EXECUTE) != 0) * s::READ)
-                | (u32::from(access & (a::FILE_WRITE_DATA | a::FILE_APPEND_DATA) != 0) * s::WRITE)
-                | (u32::from(access & a::DELETE != 0) * s::DELETE)
-        };
-        // Attribute-only opens do not participate in data/delete sharing.
-        if needs(access) == 0 {
-            return Ok(());
-        }
-        for entry in self.slots.iter().flatten() {
-            let Object::File(f) = &entry.object else { continue };
-            if needs(f.opened_access) == 0 {
-                continue;
-            }
-            let m = f.file.metadata().map_err(|_| NtStatus::ACCESS_DENIED)?;
-            if (meta.dev(), meta.ino()) == (m.dev(), m.ino())
-                && (needs(access) & !f.share_access != 0 || needs(f.opened_access) & !share != 0)
-            {
-                return Err(NtStatus::SHARING_VIOLATION);
-            }
-        }
-        Ok(())
     }
 
     pub fn len(&self) -> usize {

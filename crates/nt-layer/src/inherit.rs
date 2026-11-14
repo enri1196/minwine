@@ -407,7 +407,12 @@ impl NtLayer {
             ids.1,
             crate::threads::process_affinity(b.system.number_of_processors),
         );
-        let (entries, family_timers) = import(&b.engine, &family, records, fds, &b.sections, b.vfs.pipe_root())?;
+        // An inherited file of the drives gets the child's own record in the
+        // share catalog (D293 "Import", D295): the catalog first.
+        let catalog =
+            if records.iter().any(|r| matches!(r.object, Inherited::File { .. })) { Some(b.catalog()?) } else { None };
+        let (entries, family_timers) =
+            import(&b.engine, &family, records, fds, &b.sections, b.vfs.pipe_root(), catalog.as_ref())?;
         for t in &family_timers {
             crate::timers::register(&mut b, t);
         }
@@ -449,6 +454,7 @@ fn import(
     fds: &mut [Option<OwnedFd>],
     sections: &crate::sections::Registry,
     pipe_root: Option<std::os::fd::BorrowedFd<'_>>,
+    catalog: Option<&Arc<crate::share::Catalog>>,
 ) -> Result<Imported, NtStatus> {
     let mut timers = Vec::new();
     let bad = NtStatus::INVALID_PARAMETER;
@@ -491,9 +497,13 @@ fn import(
                         }),
                         None => None,
                     };
+                    let id = file.metadata().map(|m| (m.dev(), m.ino())).map_err(|_| bad)?;
                     let mut f = FileObject::new(file, path.clone(), *directory, *mode, host);
                     f.opened_access = *opened_access;
                     f.share_access = *share_access;
+                    if let Some(c) = catalog {
+                        f.share = Some(c.import(id, *opened_access, *share_access)?);
+                    }
                     match (asynchronous, event) {
                         (true, Some(id)) => f.signal = Some(engine.import(*id).map_err(|_| NtStatus::INVALID_HANDLE)?),
                         (false, None) => f.adopt_shared_position(),

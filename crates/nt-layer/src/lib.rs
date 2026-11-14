@@ -33,6 +33,7 @@
 //! after releasing the NT-layer lock.
 
 use std::io::{Read, Write};
+use std::os::unix::fs::MetadataExt;
 use std::sync::{Arc, Mutex};
 
 use nt_abi::{CreateFile, NtReply, NtRequest, Output};
@@ -53,6 +54,7 @@ pub mod pipes;
 pub mod ports;
 pub mod process;
 pub mod sections;
+pub mod share;
 pub mod sync;
 pub mod threads;
 pub mod timers;
@@ -296,6 +298,9 @@ pub struct NtLayer {
     children: Vec<std::sync::Weak<process::ChildProcess>>,
     /// The process's creation time, an NT system time (`ProcessTimes`).
     create_time: u64,
+    /// Its membership of the prefix's share catalog (D293, D295), from its
+    /// first open of a file of the drives.
+    share: Option<Arc<share::Catalog>>,
 }
 
 impl NtLayer {
@@ -355,7 +360,28 @@ impl NtLayer {
             exiting: None,
             children: Vec::new(),
             create_time: 0,
+            share: None,
         }
+    }
+
+    /// The prefix's share catalog, joined at the first need (D295). A
+    /// catalog that cannot be made or mapped is `STATUS_DEVICE_NOT_READY`,
+    /// a full process table `STATUS_INSUFFICIENT_RESOURCES` (D294); the next
+    /// call tries again.
+    pub(crate) fn catalog(&mut self) -> Result<Arc<share::Catalog>, NtStatus> {
+        if let Some(c) = &self.share {
+            return Ok(c.clone());
+        }
+        let file = self.vfs.share_catalog().map_err(|_| NtStatus::DEVICE_NOT_READY)?;
+        let c = share::Catalog::attach(file)?;
+        self.share = Some(c.clone());
+        Ok(c)
+    }
+
+    /// The live records of the prefix's share catalog: this process's and
+    /// every process's, after a sweep of the dead (tests, D295).
+    pub fn share_census(&mut self) -> Result<(usize, usize), NtStatus> {
+        Ok(self.catalog()?.census())
     }
 
     /// Does this process hold a family timer (D277)? Then its timer
@@ -999,6 +1025,11 @@ impl NtLayer {
             // The shutdown commits: no pending request writes to the guest
             // or notifies from now on (D255).
             self.pending.close();
+            // Every handle closes at exit: the process's share-catalog
+            // records go, and the deletes they carry happen (D295).
+            if let Some(c) = self.share.take() {
+                c.leave();
+            }
             return Ok(NtReply::ExitProcess { exit_status });
         }
         if process == Handle::NULL {
@@ -1049,6 +1080,11 @@ impl NtLayer {
         {
             if self.locks.release(f) {
                 self.locks_released();
+            }
+            // Its share-catalog record goes: a delete it carries becomes
+            // pending, or happens if it was the file's last open (D293).
+            if let Some(rec) = &f.share {
+                rec.close();
             }
             // A named pipe end stops serving at once (D284).
             named::closing(f);
@@ -1112,10 +1148,11 @@ impl NtLayer {
     }
 
     /// `NtDeleteFile`: open for delete, mark, close (Windows deletes on
-    /// close too).
+    /// close too), through the share catalog (D292 rule 10, D295).
     fn delete_file(&mut self, _ctx: &CallCtx, object: &nt_abi::ObjectAttributes) -> Result<(), NtStatus> {
         let path = self.normalize(object)?;
         let NtPath::File { .. } = &path else { return Err(NtStatus::OBJECT_TYPE_MISMATCH) };
+        let cat = self.catalog()?;
         let mode = vfs::OpenMode {
             disposition: nt_types::file::disposition::FILE_OPEN,
             directory: false,
@@ -1124,13 +1161,19 @@ impl NtLayer {
             write: false,
             keep_name: true,
         };
-        let opened = self.vfs.open(&path, &mode)?;
-        self.handles.check_sharing(
-            &opened.file.metadata().map_err(|_| NtStatus::ACCESS_DENIED)?,
-            acc::DELETE,
-            nt_types::file::share::VALID,
-        )?;
-        let f = FileObject::new(opened.file, path, opened.is_dir, 0, opened.host);
+        let mut retried = false;
+        let (opened, rec) = loop {
+            let opened = self.vfs.open(&path, &mode)?;
+            let meta = opened.file.metadata().map_err(|_| NtStatus::ACCESS_DENIED)?;
+            match cat.open((meta.dev(), meta.ino()), acc::DELETE, nt_types::file::share::VALID, None) {
+                Ok(rec) => break (opened, rec),
+                Err(crate::share::Refused::Gone) if !retried => retried = true,
+                Err(crate::share::Refused::Gone) => return Err(NtStatus::DELETE_PENDING),
+                Err(crate::share::Refused::Status(s)) => return Err(s),
+            }
+        };
+        let mut f = FileObject::new(opened.file, path, opened.is_dir, 0, opened.host);
+        f.share = Some(rec);
         files::dispose(&f, nt_types::file::disposition_ex::DELETE)
     }
 
@@ -1193,10 +1236,48 @@ impl NtLayer {
                     write: access & (acc::FILE_WRITE_DATA | acc::FILE_APPEND_DATA) != 0,
                     keep_name: access & acc::DELETE != 0,
                 };
-                let opened = self.vfs.open(&path, &mode)?;
-                // Vfs opens without truncating: a sharing failure must leave data intact.
-                let meta = opened.file.metadata().map_err(|_| NtStatus::ACCESS_DENIED)?;
-                self.handles.check_sharing(&meta, access, cf.share_access)?;
+                // Every open of a file of the drives is in the prefix's share
+                // catalog, or fails (D293, D294 point 4).
+                let cat = self.catalog()?;
+                let doc = o & opt::FILE_DELETE_ON_CLOSE != 0;
+                let mut retried = false;
+                let (opened, meta, rec) = loop {
+                    let opened = match self.vfs.open(&path, &mode) {
+                        // The name of a file whose delete is pending (D292 rule 5).
+                        Err(NtStatus::OBJECT_NAME_COLLISION) => {
+                            let Ok(m) = self.vfs.stat(&path) else { return Err(NtStatus::OBJECT_NAME_COLLISION) };
+                            match cat.check_name((m.dev(), m.ino())) {
+                                Ok(()) => return Err(NtStatus::OBJECT_NAME_COLLISION),
+                                Err(crate::share::Refused::Gone) if !retried => {
+                                    retried = true;
+                                    continue;
+                                }
+                                Err(crate::share::Refused::Gone) => return Err(NtStatus::DELETE_PENDING),
+                                Err(crate::share::Refused::Status(s)) => return Err(s),
+                            }
+                        }
+                        r => r?,
+                    };
+                    // Vfs opens without truncating: a sharing failure must leave data intact.
+                    let meta = opened.file.metadata().map_err(|_| NtStatus::ACCESS_DENIED)?;
+                    // Delete-on-close needs a name to delete and a file that
+                    // can be deleted (checked before the open, as Windows).
+                    let doc_path = if doc {
+                        files::deletable(&opened.file, opened.is_dir, 0)?;
+                        let host = opened.host.as_ref().ok_or(NtStatus::ACCESS_DENIED)?;
+                        Some(crate::share::host_path(host).ok_or(NtStatus::ACCESS_DENIED)?)
+                    } else {
+                        None
+                    };
+                    match cat.open((meta.dev(), meta.ino()), access, cf.share_access, doc_path.as_deref()) {
+                        Ok(rec) => break (opened, meta, rec),
+                        // A dead process's pending delete was carried out:
+                        // the name is gone, open it again (D295).
+                        Err(crate::share::Refused::Gone) if !retried => retried = true,
+                        Err(crate::share::Refused::Gone) => return Err(NtStatus::DELETE_PENDING),
+                        Err(crate::share::Refused::Status(s)) => return Err(s),
+                    }
+                };
                 if matches!(
                     opened.information,
                     nt_types::file::created::FILE_SUPERSEDED | nt_types::file::created::FILE_OVERWRITTEN
@@ -1227,16 +1308,16 @@ impl NtLayer {
                 object.opened_access = access;
                 object.share_access = cf.share_access;
                 object.io = io;
+                object.share = Some(rec);
                 // Its identity for the byte-range checks, from this stat (D289).
-                {
-                    use std::os::unix::fs::MetadataExt;
-                    object.ranges.know(meta.dev(), meta.ino());
-                }
+                object.ranges.know(meta.dev(), meta.ino());
                 if sync == 0 {
                     object.signal = Some(self.file_signal()?);
                 }
-                if o & opt::FILE_DELETE_ON_CLOSE != 0 {
-                    files::dispose(&object, nt_types::file::disposition_ex::DELETE)?;
+                // Its record carries the delete: pending when it closes (D292
+                // rule 6).
+                if doc {
+                    object.delete_on_close.store(true, std::sync::atomic::Ordering::Relaxed);
                 }
                 (Object::File(std::sync::Arc::new(object)), opened.information)
             }

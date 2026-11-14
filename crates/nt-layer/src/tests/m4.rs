@@ -288,11 +288,14 @@ fn deleting_files_and_directories() {
     assert_eq!(t.set_file(h, ic::FILE_DISPOSITION_INFORMATION, &[0]), NtStatus::SUCCESS);
     t.close(h);
     assert!(t.exists("work/b.txt"));
-    // POSIX semantics: gone at once.
+    // POSIX semantics: pending at once, the name goes when the setter
+    // closes (D292 rule 8).
     let h = t.open(r"\??\C:\work\b.txt", acc::DELETE);
     assert_eq!(t.set_file(h, ic::FILE_DISPOSITION_INFORMATION_EX, &3u32.to_le_bytes()), NtStatus::SUCCESS);
-    assert!(!t.exists("work/b.txt"));
+    assert_eq!(t.create(0, r"\??\C:\work\b.txt", acc::GENERIC_READ, disp::FILE_OPEN, SYNC).0, NtStatus::DELETE_PENDING);
+    assert!(t.exists("work/b.txt"));
     t.close(h);
+    assert!(!t.exists("work/b.txt"));
     // FILE_DELETE_ON_CLOSE at create.
     let (s, h) = t.create(0, r"\??\C:\work\tmp", DELETE_RW, disp::FILE_CREATE, SYNC | opt::FILE_DELETE_ON_CLOSE);
     assert_eq!(s, NtStatus::SUCCESS);
@@ -1076,7 +1079,8 @@ fn sharing_is_symmetric_survives_duplicates_and_precedes_truncation() {
     assert_eq!(t.call(RawCall::new(Sysno::NtDeleteFile, &[OA])), NtStatus::SHARING_VIOLATION);
     t.put("work/replacement", b"source");
     let source = t.open(r"\??\C:\work\replacement", acc::DELETE);
-    assert_eq!(t.rename(source, Handle::NULL, r"\??\C:\work\shared", true), NtStatus::SHARING_VIOLATION);
+    // A target another open holds is not replaced (D292 rule 12).
+    assert_eq!(t.rename(source, Handle::NULL, r"\??\C:\work\shared", true), NtStatus::ACCESS_DENIED);
     t.close(source);
     assert_eq!(std::fs::read(t._dirs.path("work/replacement")).unwrap(), b"source");
     assert_eq!(open(&mut t, acc::GENERIC_WRITE, 7, disp::FILE_OVERWRITE).0, NtStatus::SHARING_VIOLATION);

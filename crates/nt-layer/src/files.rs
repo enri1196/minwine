@@ -935,7 +935,7 @@ pub(crate) fn query_information(
         }
     };
     let m = f.file.metadata().map_err(|e| io_status(&e))?;
-    let pending = f.delete_on_close.load(Ordering::Relaxed);
+    let pending = f.share.as_ref().is_some_and(|r| r.pending());
     let id = b.ids.id(&m);
     let name = utf16_bytes(&volume_path(&f.nt_path()));
     let mode = f.mode;
@@ -1278,46 +1278,61 @@ pub(crate) fn set_information(
                 .map(|c| u16::from_le_bytes([c[0], c[1]]))
                 .collect();
             let name = vfs::utf16_name(&units)?;
-            rename(b, &f, root, &name, flags & rename_ex::REPLACE_IF_EXISTS != 0)
+            rename(
+                b,
+                &f,
+                root,
+                &name,
+                flags & rename_ex::REPLACE_IF_EXISTS != 0,
+                flags & rename_ex::POSIX_SEMANTICS != 0,
+            )
         }
         _ => unreachable!("matched above"),
     }
 }
 
-/// Mark a file for deletion, or delete it now with POSIX semantics. A
-/// directory must be empty and a read-only file is refused, as Windows
-/// does.
+/// Can `file` be deleted? A directory must be empty and a read-only file
+/// is refused unless `flags` ignore it, as Windows does.
+pub(crate) fn deletable(file: &std::fs::File, is_dir: bool, flags: u32) -> Result<(), NtStatus> {
+    let m = file.metadata().map_err(|e| io_status(&e))?;
+    if is_dir && !Vfs::is_empty_dir(file)? {
+        return Err(NtStatus::DIRECTORY_NOT_EMPTY);
+    }
+    if !is_dir && m.mode() & 0o200 == 0 && flags & disposition_ex::IGNORE_READONLY_ATTRIBUTE == 0 {
+        return Err(NtStatus::CANNOT_DELETE);
+    }
+    Ok(())
+}
+
+/// Set or reset the delete disposition through `f` (D292 rules 7 and 8):
+/// the file's, kept in the prefix's share catalog (D293, D295). The delete
+/// is pending at once; the name goes when the last open of the file
+/// closes, or, with POSIX semantics, when `f` closes.
 pub(crate) fn dispose(f: &FileObject, flags: u32) -> Result<(), NtStatus> {
+    let Some(rec) = f.share.as_ref() else { return Err(NtStatus::ACCESS_DENIED) };
     if flags & disposition_ex::DELETE == 0 {
-        f.delete_on_close.store(false, Ordering::Relaxed);
-        return Ok(());
+        return rec.dispose(false, false, None);
     }
     let host = f.host.lock().unwrap_or_else(|p| p.into_inner());
     let Some(h) = host.as_ref() else {
-        // A root directory, or already deleted.
+        // A root directory.
         return Err(NtStatus::ACCESS_DENIED);
     };
-    let m = f.file.metadata().map_err(|e| io_status(&e))?;
-    if f.is_dir && !Vfs::is_empty_dir(&f.file)? {
-        return Err(NtStatus::DIRECTORY_NOT_EMPTY);
-    }
-    if !f.is_dir && m.mode() & 0o200 == 0 && flags & disposition_ex::IGNORE_READONLY_ATTRIBUTE == 0 {
-        return Err(NtStatus::CANNOT_DELETE);
-    }
-    if flags & disposition_ex::POSIX_SEMANTICS != 0 {
-        use std::os::fd::AsFd;
-        sys::fs::unlink_in(h.parent.as_fd(), &h.name, f.is_dir).map_err(|e| io_status(&e))?;
-        drop(host);
-        *f.host.lock().unwrap_or_else(|p| p.into_inner()) = None;
-        return Ok(());
-    }
-    f.delete_on_close.store(true, Ordering::Relaxed);
-    Ok(())
+    deletable(&f.file, f.is_dir, flags)?;
+    let path = crate::share::host_path(h).ok_or(NtStatus::ACCESS_DENIED)?;
+    rec.dispose(true, flags & disposition_ex::POSIX_SEMANTICS != 0, Some(&path))
 }
 
 /// `FileRenameInformation`: a name with no separator stays in the same
 /// directory; otherwise it is relative to `root`, or an absolute NT path.
-fn rename(b: &mut NtLayer, f: &Arc<FileObject>, root: Handle, name: &str, replace: bool) -> Result<(), NtStatus> {
+fn rename(
+    b: &mut NtLayer,
+    f: &Arc<FileObject>,
+    root: Handle,
+    name: &str,
+    replace: bool,
+    posix: bool,
+) -> Result<(), NtStatus> {
     let from = f.nt_path();
     let target = if root != Handle::NULL {
         let base = match &b.handles.get(root)?.object {
@@ -1345,9 +1360,17 @@ fn rename(b: &mut NtLayer, f: &Arc<FileObject>, root: Handle, name: &str, replac
         (NtPath::File { root: a, .. }, NtPath::File { root: c, .. }) if a == c => {}
         _ => return Err(NtStatus::NOT_SAME_DEVICE),
     }
-    if replace {
+    // A target any process has open, even attribute-only, is not replaced
+    // (D292 rule 12), unless it is this file; a POSIX rename replaces it
+    // (rule 13).
+    if replace && !posix {
         match b.vfs.stat(&target) {
-            Ok(meta) => b.handles.check_sharing(&meta, acc::DELETE, nt_types::file::share::VALID)?,
+            Ok(meta) => {
+                let mine = f.file.metadata().map_err(|e| io_status(&e))?;
+                if (meta.dev(), meta.ino()) != (mine.dev(), mine.ino()) {
+                    b.catalog()?.replace_check((meta.dev(), meta.ino()))?;
+                }
+            }
             Err(NtStatus::OBJECT_NAME_NOT_FOUND) => {}
             Err(status) => return Err(status),
         }
@@ -1355,6 +1378,10 @@ fn rename(b: &mut NtLayer, f: &Arc<FileObject>, root: Handle, name: &str, replac
     let mut host = f.host.lock().unwrap_or_else(|p| p.into_inner());
     let h = host.as_ref().ok_or(NtStatus::ACCESS_DENIED)?;
     let new = b.vfs.rename(h, &target, replace)?;
+    // A pending delete's recorded name follows the file (D295).
+    if let Some(rec) = &f.share {
+        rec.renamed(crate::share::host_path(&new).as_deref());
+    }
     *host = Some(new);
     *f.path.lock().unwrap_or_else(|p| p.into_inner()) = target;
     Ok(())
@@ -1578,6 +1605,15 @@ pub(crate) fn path_attributes(b: &mut NtLayer, path: &NtPath, full: bool) -> Res
         NtPath::NullDevice | NtPath::NamedPipeRoot => return Err(NtStatus::INVALID_DEVICE_REQUEST),
         NtPath::File { .. } => b.vfs.stat(path)?,
     };
+    // A file whose delete is pending is not found by name: `STATUS_DELETE_PENDING`
+    // (D292, D295). Without a catalog there is nothing to say.
+    if let Ok(cat) = b.catalog() {
+        match cat.check_name((m.dev(), m.ino())) {
+            Ok(()) => {}
+            Err(crate::share::Refused::Gone) => return Err(NtStatus::OBJECT_NAME_NOT_FOUND),
+            Err(crate::share::Refused::Status(s)) => return Err(s),
+        }
+    }
     Ok(if full { network_open(&m) } else { basic(&m) })
 }
 
