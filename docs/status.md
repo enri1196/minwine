@@ -34,3 +34,13 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   delete carried out late, a file left by a full catalog, processes outside
   the prefix) are listed under "Recorded differences" in
   [`m9-implementation-tasks.md`](m9-implementation-tasks.md) (D293, D295).
+- Directory change notifications (`ReadDirectoryChangesW`/`ExW`,
+  `FindFirst/Next/CloseChangeNotification`, `NtNotifyChangeDirectoryFile(Ex)`)
+  run over inotify, read in the background by the reactor (D297, D298, D299,
+  M9 Task 16). M9 Task 16 is done; its open differences from Windows (the
+  extended class refused, an inherited directory handle's own watch, the
+  first subtree walk under the NT-layer lock, no `MODIFIED` for a
+  subdirectory's contents, the reactor-time race inside a new subdirectory,
+  no order between two waiting requests, one inotify instance per watching
+  handle) are listed under "Recorded differences" in
+  [`m9-implementation-tasks.md`](m9-implementation-tasks.md).
