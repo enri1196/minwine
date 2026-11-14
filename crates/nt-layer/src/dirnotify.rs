@@ -452,8 +452,16 @@ impl Watch {
                 && let Some(to_dir) = st.dirs.get(&to.wd)
             {
                 let to_rel = join(to_dir, &to.name);
-                self.emit(st, n::ACTION_RENAMED_OLD_NAME, &rel, is_dir, Change::Name);
-                self.emit(st, n::ACTION_RENAMED_NEW_NAME, &to_rel, is_dir, Change::Name);
+                if to.wd == e.wd {
+                    // A rename within one directory: a pair (D297).
+                    self.emit(st, n::ACTION_RENAMED_OLD_NAME, &rel, is_dir, Change::Name);
+                    self.emit(st, n::ACTION_RENAMED_NEW_NAME, &to_rel, is_dir, Change::Name);
+                } else {
+                    // A move between two directories of the watched tree:
+                    // removed, then added, as Windows reports it (D299).
+                    self.emit(st, n::ACTION_REMOVED, &rel, is_dir, Change::Name);
+                    self.emit(st, n::ACTION_ADDED, &to_rel, is_dir, Change::Name);
+                }
                 if is_dir && self.subtree {
                     Self::move_tree(st, &rel, &to_rel);
                 }
@@ -811,7 +819,7 @@ mod tests {
     }
 
     #[test]
-    fn modifications_in_a_row_are_one_record_and_renames_pair_by_cookie() {
+    fn modifications_in_a_row_are_one_record_and_only_same_directory_renames_pair() {
         let s = Scratch::new("coalesce");
         let w = s.watch(n::CHANGE_FILE_NAME | n::CHANGE_LAST_WRITE, false, 4096);
         let mut st = w.lock();
@@ -827,6 +835,10 @@ mod tests {
         assert!(!w.event(&mut st, &to, None));
         let to = ev(root, m::MOVED_TO, 9, "q");
         assert!(w.event(&mut st, &ev(root, m::MOVED_FROM, 9, "p"), Some(&to)));
+        // Between two directories of the tree: removed, then added (D299).
+        st.dirs.insert(root + 100, b"sub".to_vec());
+        let to = ev(root + 100, m::MOVED_TO, 10, "r");
+        assert!(w.event(&mut st, &ev(root, m::MOVED_FROM, 10, "q"), Some(&to)));
         let data = std::mem::take(&mut st.buffer);
         assert_eq!(
             names(&data),
@@ -838,6 +850,8 @@ mod tests {
                 (n::ACTION_ADDED, "y".into()),
                 (n::ACTION_RENAMED_OLD_NAME, "p".into()),
                 (n::ACTION_RENAMED_NEW_NAME, "q".into()),
+                (n::ACTION_REMOVED, "q".into()),
+                (n::ACTION_ADDED, r"sub\r".into()),
             ]
         );
     }

@@ -1,7 +1,7 @@
 // level: kernel32-only
 // cflags: -ffreestanding -fno-builtin -fms-extensions -D_WIN32_WINNT=0x0A00
 //
-// M9 Task 16 (D297, D298): directory change notifications, self-checking.
+// M9 Task 16 (D297, D298, D299): directory change notifications, self-checking.
 // ReadDirectoryChangesW (overlapped with an event, with a completion
 // routine, through a completion port, and synchronous), ReadDirectoryChangesExW
 // and the FindFirst/Next/CloseChangeNotification handles watch directories
@@ -14,7 +14,8 @@
 // in the order they were made), not one complete sequence. Families:
 // - child: a child creates, renames, makes and removes names in the watched
 //   directory and moves a file out of it and another into it;
-// - subtree: a child makes a directory tree and renames inside it; a second
+// - subtree: a child makes a directory tree and moves a file between two of
+//   its directories (removed, then added, D299); a second
 //   handle without the subtree sees only the top name;
 // - buffer: a first call's 64-byte buffer overflows (TRUE, 0 bytes) and the
 //   next change is reported again; a request smaller than what is recorded;
@@ -372,10 +373,11 @@ static void subtree_family(void) {
     dump("tree");
     expect("tree-count", ngot, 5);
     int s = find(ADDED, L"s", 0), u = find(ADDED, L"s\\u", 0), f = find(ADDED, L"s\\u\\f", 0);
-    int o = find(OLD, L"s\\u\\f", 0), g = find(NEW, L"s\\g", 0);
+    // A move between two directories of the tree: removed, then added
+    // (observed natively, run 43601710163, D299).
+    int o = find(REMOVED, L"s\\u\\f", 0), g = find(ADDED, L"s\\g", 0);
     expect("tree-all-found", s >= 0 && u >= 0 && f >= 0 && o >= 0 && g >= 0, 1);
-    expect("tree-rename-pair-adjacent", g == o + 1, 1);
-    expect("tree-order", s < u && u < f && f < o, 1);
+    expect("tree-order", s < u && u < f && f < o && o < g, 1);
     // The flat handle: the top name only.
     n = 0;
     if (WaitForSingleObject(fov.hEvent, 5000) == WAIT_OBJECT_0 && GetOverlappedResult(flat_async, &fov, &n, FALSE)) {

@@ -305,6 +305,24 @@ fn a_subtree_watch_covers_new_moved_and_deep_directories_and_releases_their_watc
     assert_eq!(records(&t.m, BUF, t.block().1 as usize), [r(ADDED, r"in\kept\w")]);
     // root, sub2, in, in/kept, a, a/b, a/b/c: old and old/inner were let go.
     assert_eq!(t.watch(h).unwrap().watched(), 7);
+    // Moves between two directories of the tree: removed, then added
+    // (observed natively, D299); a directory keeps its watch under its new
+    // path.
+    std::fs::rename(root.join("in/kept/w"), root.join("sub2/w2")).unwrap();
+    std::fs::rename(root.join("in/kept"), root.join("sub2/kept")).unwrap();
+    std::fs::write(root.join("sub2/kept/z"), b"").unwrap();
+    assert_eq!(t.notify(h, 8192, NAMES, true), NtStatus::SUCCESS);
+    assert_eq!(
+        records(&t.m, BUF, t.block().1 as usize),
+        [
+            r(REMOVED, r"in\kept\w"),
+            r(ADDED, r"sub2\w2"),
+            r(REMOVED, r"in\kept"),
+            r(ADDED, r"sub2\kept"),
+            r(ADDED, r"sub2\kept\z"),
+        ]
+    );
+    assert_eq!(t.watch(h).unwrap().watched(), 7);
     // Removing a tree releases its watches as their IN_IGNORED arrive.
     std::fs::remove_dir_all(root.join("a")).unwrap();
     assert_eq!(t.notify(h, 8192, NAMES, true), NtStatus::SUCCESS);
