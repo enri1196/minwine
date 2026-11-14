@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-297 entries: 286 active, 11 superseded.
+298 entries: 287 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -321,6 +321,7 @@ is in `claude.md`, section "Decisions".
 | D294 | M9 Task 15 step 4: the user's decisions on the share catalog's four choices (amends D293) | active | M9 | D296 | — | [D294-m9-task-15-step-4-the-users-decisions-on-the-share-catalog-choices-amends-d293.md](D294-m9-task-15-step-4-the-users-decisions-on-the-share-catalog-choices-amends-d293.md) |
 | D295 | M9 Task 15 step 4: how the share catalog is built (amends D293) | active | M9 | — | — | [D295-m9-task-15-step-4-how-the-share-catalog-is-built-amends-d293.md](D295-m9-task-15-step-4-how-the-share-catalog-is-built-amends-d293.md) |
 | D296 | M9 Task 15 step 4: the user confirms STATUS_DEVICE_NOT_READY (amends D294) | active | M9 | — | — | [D296-m9-task-15-step-4-the-user-confirms-status-device-not-ready-amends-d294.md](D296-m9-task-15-step-4-the-user-confirms-status-device-not-ready-amends-d294.md) |
-| D297 | M9 Task 16: directory change notifications through inotify and pending requests | active | M9 | — | — | [D297-m9-task-16-directory-change-notifications-through-inotify-and-pending-requests.md](D297-m9-task-16-directory-change-notifications-through-inotify-and-pending-requests.md) |
+| D297 | M9 Task 16: directory change notifications through inotify and pending requests | active | M9 | D298 | — | [D297-m9-task-16-directory-change-notifications-through-inotify-and-pending-requests.md](D297-m9-task-16-directory-change-notifications-through-inotify-and-pending-requests.md) |
+| D298 | M9 Task 16: the background read, names and the watched directory's removal (amends D297) | active | M9 | — | — | [D298-m9-task-16-the-background-read-names-and-the-watched-directorys-removal-amends-d297.md](D298-m9-task-16-the-background-read-names-and-the-watched-directorys-removal-amends-d297.md) |
 
 <!-- index:end -->
