@@ -1,0 +1,15 @@
+# M9 Task 15 step 3: an observation-only probe of byte-range locks, with no
+# verdict and no golden (tests/guest-progs/m9_lock_probe.c): exclusive and
+# shared locks of two handles, one handle's overlapping locks, unlock rules,
+# reads and writes into locked ranges, beyond the end, zero length, high
+# offsets, duplicates, inherited handles in child processes, a child that
+# exits or is terminated holding a lock, waiting, overlapped and cancelled
+# locks, deleted, replaced and aliased files, directories and access rights.
+# Native Windows only: the values settle the rules the documentation leaves
+# open for the step 3 decisions.
+exe = m9_lock_probe.exe
+since = M9
+oracle = no
+timeout-seconds = 280
+profiles = native-windows
+release-profiles = native-windows
