@@ -1,0 +1,56 @@
+progress: ok
+-- cancel-0
+-- cancel-1
+-- cancel-3
+-- cancel-1-old
+-- cancel-0-old
+-- stop-0
+-- stop-1
+-- stop-1-old
+-- quiet-0
+-- quiet-1
+-- unknown-1
+-- flag-preset
+-- flag-preset-old
+-- flag-at-1
+-- flag-at-0
+actions: ok
+-- normal
+-- archive
+-- readonly
+metadata: ok
+-- src-none
+-- src-read
+-- src-write-share-read
+-- src-delete-share-rw
+-- src-read-share-rd
+-- dst-none
+-- dst-read
+-- dst-rwd
+-- dst-write-share-rwd
+-- dst-delete-share-rwd
+-- dst-read-share-rw
+-- dst-attr-only
+sharing: ok
+copyfile2: ok
+observe mv-cross-volume 1
+move: ok
+-- 64k
+observe sparse-compressed 983040
+-- 4k
+observe sparse-compressed 983040
+-- small
+observe sparse-compressed 983040
+-- straddle
+observe sparse-compressed 983040
+-- big
+observe sparse-compressed 458752
+-- whole
+observe sparse-compressed 0
+-- tail
+observe sparse-compressed 0
+observe new-one-byte-compressed 0
+sparse: ok
+ioctl: ok
+validdata: ok
+m9 copyfile: pass
