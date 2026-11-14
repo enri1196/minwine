@@ -1551,7 +1551,7 @@ Native comparison of the extended records (2026-11-14): the user approved the pu
 
 Second native run of the extended records (2026-11-14): the user approved one run of the changed fixture. Run `43648620119` of `m9-inherit-windows` (`programs=m9_dirnotify`) on `windows-2025` (Windows Server 2025 Datacenter, build 10.0.26100, UBR 0x838a, runner image `win25-vs2026 20261103.298.1`), built from a395be9 (`source-revision.txt` a395be9bb6c66047f30577fe275898296c39e8f8); `m9_dirnotify.exe` sha256 94fabd8af49084a0f41db0b67f47bd5cd7d676b1dce92b439fc038f14005dbe5 (`build-SHA256SUMS` and `hashes-run.txt` agree); `m9 dirnotify: pass`, exit 0, `extended: ok`, so the `ext-removed-*` checks (size 5, attributes 32, four nonzero times, the id of `pre`) pass natively. Evidence `docs/m9-evidence/task16-s2-r2-windows/` (`SHA256SUMS` checked). The fixture under minwine (`m9-check --profile no-display m9_dirnotify` 0, pass; `logs/r2-m9-check.log`, its output `logs/r2-fixture-run.log`) against that run (`logs/r2-native-vs-minwine.diff`): one line differs, `observe ext-03-allocated` (8 natively, 4096 under minwine: D301's recorded difference). The case's `windows-evidence` is now `docs/m9-evidence/task16-s2-r2-windows`.
 
-### Task 17 [TODO] — Add CopyFileEx progress/cancellation and sparse-file operations
+### Task 17 [PROGRESS] — Add CopyFileEx progress/cancellation and sparse-file operations
 
 **Dependencies:** 11. **Primary files:** kernelbase fileops; NT file metadata and
 FSCTL handlers; `crates/sys/src/fs.rs`; guest progress callback bridge.
@@ -1583,6 +1583,17 @@ range checks. Record before/after throughput for retained fast paths.
 - [ ] Copy effects, callbacks, cancel and failure cleanup have guest/native evidence.
 - [ ] Sparse behavior is verified by reads and allocation observations.
 - [ ] Fast paths retain semantics and have measured benefit.
+
+Execution record
+Owner / agent / session: agent session (Claude Code, desktop), 2026-11-14.
+Claimed UTC: 2026-11-14T23:00Z (Task 11 [DONE], Task 03 [DONE]).
+Starting branch, HEAD and worktree changes: master at 92b12a0, clean.
+Dependency evidence checked: Task 11 [DONE] (D260, D261, D263, D264, D266: asynchronous file objects, the Win32 overlapped wrappers, `CancelIo`); Task 03 [DONE] (D230 to D232: the callback bridge; not needed for the progress routine, which kernelbase calls on the copying thread, since the copy loop is guest code); Task 15 (D292 to D296: share and delete rules, the prefix share catalog); D58 (files, volumes, cluster-rounded allocation); D179 (`DeviceIoControl` fails every code); D190 (`CopyFileExW` partial: the progress routine is never called); D89, D92, D95, D97.
+Plan: (1) this claim; (2) an observation-only probe fixture `m9_copy_probe` (profile native-windows only) and one native run of it, approved by the user on 2026-11-14 with the probe-first choice; (3) the decision from that evidence, before any implementation code; (4) `sys` wrappers (`copy_file_range`, `fallocate` punch-hole, `SEEK_DATA`/`SEEK_HOLE`, the sparse xattr); (5) the NT layer: `NtFsControlFile` for `FSCTL_SET_SPARSE`, `FSCTL_SET_ZERO_DATA`, `FSCTL_QUERY_ALLOCATED_RANGES` and a minwine-private range-copy control code, the sparse attribute, `FileValidDataLengthInformation`; (6) kernelbase: `CopyFileExW` progress, actions, cancel and cleanup, `CopyFile2` callbacks, `MoveFileWithProgressW`, `DeviceIoControl` over `NtFsControlFile`, `SetFileValidData`; (7) tests (`VecMemory` units, the host fast path on reflink, copy_file_range and cross-device filesystems), a self-checking fixture and case, a native comparison run (its own approval), before/after throughput.
+User decisions (2026-11-14): the sparse flag is kept in a minwine-named user xattr on the host file; the fast copy is a minwine-private control code on `NtFsControlFile` (copy_file_range, no new syscall number), with kernelbase keeping the loop so progress and cancel stay between chunks; native evidence comes first from a probe run.
+Decision entries: none yet (the decision follows the probe run).
+Scope-ledger rows: the 21 T17 rows (`CopyFileExA/W`, `CopyFile2`, `MoveFileWithProgressA/W`, `DeviceIoControl` in kernel32, kernelbase and the file API sets; `SetFileValidData`; `NtFsControlFile`, `ZwFsControlFile`); rules unchanged.
+Probe (step 2): `tests/guest-progs/m9_copy_probe.c` and `tests/conformance/m9_copy_probe/case.txt` (`oracle = no`, profile native-windows only, observe lines only, exit 0). `cargo xtask guest-progs` 0 (`target/m9/task-17/logs/probe-guest-progs.log`; imports KERNEL32 only; `SetFileValidData`, `CreateHardLinkW` and the advapi32 token functions through `GetProcAddress`). Under minwine in a fresh prefix with `--system32 target/guest/system32` it runs to `m9 copy probe: done`, exit 0, 393 lines (`logs/probe-minwine-run.log`): today's behaviour, for the comparison.
 
 ### Task 18 [TODO] — Build prefix-backed registry storage with durable concurrency
 

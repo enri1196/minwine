@@ -1,0 +1,17 @@
+# M9 Task 17: an observation-only probe of CopyFileExW (the progress
+# routine's calls and their values for several sizes, its actions and the
+# cancel flag, what each leaves at the destination, COPY_FILE_RESTARTABLE),
+# the attributes and times copied, sharing and self-copy, CopyFile2's
+# messages, MoveFileWithProgressW within and across volumes, the sparse
+# control codes (FSCTL_SET_SPARSE, FSCTL_SET_ZERO_DATA,
+# FSCTL_QUERY_ALLOCATED_RANGES: argument and access errors, read-back,
+# allocated sizes), other control codes, and SetFileValidData with and
+# without SeManageVolumePrivilege (tests/guest-progs/m9_copy_probe.c). No
+# verdict and no golden: every line is an observe line. Native Windows only:
+# its values settle the rules Task 17's decision records.
+exe = m9_copy_probe.exe
+since = M9
+oracle = no
+timeout-seconds = 280
+profiles = native-windows
+release-profiles = native-windows
