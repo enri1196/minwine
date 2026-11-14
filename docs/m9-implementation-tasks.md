@@ -1471,7 +1471,7 @@ Each is a known difference from Windows that Task 15 leaves in place. None has a
 | (c) An open that creates a file and then meets a full share-catalog table | No such bound | The open fails `STATUS_INSUFFICIENT_RESOURCES` (D294 point 3), but the file it created stays on the host (the check needs the new inode) | D295 (recorded difference); `nt_layer::tests::m9_share::pending_delete_names_are_bounded` reaches the full table | D295 "Process exit, inheritance and the rest" | unassigned |
 | (d) Processes outside the prefix | One share state per file for every process on the machine | Only processes of the same prefix coordinate: processes of another prefix and native Linux programs are neither checked against the catalog nor recorded in it (their byte-range locks are still seen through the kernel query, D289) | D293 | D293 "Not done in step 4" | unassigned |
 
-### Task 16 [TODO] — Implement directory notifications through inotify and pending I/O
+### Task 16 [PROGRESS] — Implement directory notifications through inotify and pending I/O
 
 **Dependencies:** 12. **Primary files:** sys inotify boundary; runtime reactor;
 NT directory change handlers; kernelbase notification APIs.
@@ -1504,6 +1504,14 @@ race, deliberate overflow and close/cancel stress.
 - [ ] Real external changes produce valid Windows records with tested error/overflow behavior.
 - [ ] Recursive coverage and cancellation do not lose resource/lifetime accounting.
 - [ ] Backend choice and any unobservable ordering limits are documented.
+
+Execution record
+Owner / agent / session: agent session (implementation owner brief for Task 16), 2026-11-14.
+Claimed UTC: 2026-11-14T13:06Z (Task 12 [DONE]; Tasks 09, 10, 11 [DONE]).
+Starting branch, HEAD and worktree changes: master at 5e65c8a, clean.
+Dependency evidence checked: Task 12 [DONE] (D267, D269, D270: completion ports, `Notify::post_port`; Task 12's record names Task 16 as a user of the same packets); Task 09 (D255: requests, terminal publication); Task 10 (D257, D258: the reactor, `Reactor::poll` for runtime-owned descriptors such as inotify, last-close cancellation); Task 11 (D260, D261, D263, D264: asynchronous file objects, the file object's own event, `CancelIo`); Task 15 (D284: readiness requests completed on the reactor without the NT-layer lock; D293, D295: the share catalog keeps a deleted directory pending while a handle is open); Task 02 (D229, `notify::inotify_probe`); D89, D92, D93, D95.
+Plan: (1) this claim; (2) the decision for the design, before any code; (3) `sys` inotify wrappers; (4) `nt-types`/`nt-abi`: `NtNotifyChangeDirectoryFile(Ex)`, the statuses; (5) the NT layer: the watch of a directory file object, the records, the request on the reactor or the calling thread, close and cancel; (6) ntdll, kernelbase and kernel32 exports; (7) tests (`VecMemory` units, the reactor, real external processes, overflow, the subtree race, close and cancel stress); (8) fixture `m9_dirnotify` and its case (profiles no-display and native-windows); (9) a native run of the fixture, which needs the user's approval.
+Decision entries: recorded as D297 (`docs/decisions/D297-m9-task-16-directory-change-notifications-through-inotify-and-pending-requests.md`), before any implementation code. No native probe ran first (no native run is approved for Task 16): D297 marks each rule documented (Microsoft Learn, read 2026-11-14) or default, and the fixture prints an `observe` line for each default so its first native run settles them. Index regenerated, `decisions --check` 0 (297 entries).
 
 ### Task 17 [TODO] — Add CopyFileEx progress/cancellation and sparse-file operations
 
