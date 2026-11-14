@@ -24,10 +24,14 @@
 # says except the removed record's state (size 5, attributes 32, four
 # times, allocated 8), which D301 adopts (allocation stays cluster-rounded:
 # minwine prints 4096). Evidence: docs/m9-evidence/task16-s2-r1-windows.
+# Native run 43648620119 (built from a395be9, with the ext-removed-*
+# checks): "m9 dirnotify: pass", exit 0; one line differs from minwine,
+# observe ext-03-allocated (8, minwine 4096: D301's recorded difference).
+# Evidence: docs/m9-evidence/task16-s2-r2-windows.
 exe = m9_dirnotify.exe
 since = M9
 oracle = no
 timeout-seconds = 300
 profiles = no-display native-windows
 release-profiles = no-display native-windows
-windows-evidence = docs/m9-evidence/task16-s2-r1-windows
+windows-evidence = docs/m9-evidence/task16-s2-r2-windows
