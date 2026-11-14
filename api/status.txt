@@ -37,7 +37,7 @@ ntdll.dll NtFlushBuffersFile                           tested   tests=conformanc
 ntdll.dll NtFlushInstructionCache                      tested   tests=conformance:ntdll_m4,runtime::dispatch::tests,conformance:k32_rwx
 ntdll.dll NtFreeVirtualMemory                          tested   tests=conformance:ntdll_io,runtime::local::tests
 ntdll.dll NtGetTickCount                               tested   tests=conformance:ntdll_m4
-ntdll.dll NtLockFile                                   tested   tests=conformance:k32_basics,conformance:k32_selfcheck,conformance:ntdll_selfcheck,broker::tests::m4,nt_abi::tests
+ntdll.dll NtLockFile                                   tested   tests=conformance:k32_basics,conformance:k32_selfcheck,conformance:ntdll_selfcheck,broker::tests::m4,nt_abi::tests,conformance:m9_locks
 ntdll.dll NtOpenFile                                   tested   tests=conformance:ntdll_io,broker::tests,nt_abi::tests
 ntdll.dll NtProtectVirtualMemory                       tested   tests=conformance:ntdll_io,runtime::local::tests,conformance:k32_rwx
 ntdll.dll NtQueryAttributesFile                        tested   tests=conformance:ntdll_m4,broker::tests::m4
@@ -56,7 +56,7 @@ ntdll.dll NtReadFile                                   tested   tests=conformanc
 ntdll.dll NtSetInformationFile                         partial  tests=conformance:ntdll_io,conformance:k32_basics,conformance:k32_more,broker::tests,broker::tests::m4   # basic, rename (ex), disposition (ex), position, allocation, end of file; others NOT_IMPLEMENTED
 ntdll.dll NtSetInformationObject                       tested   tests=conformance:ntdll_m4,conformance:ntdll_selfcheck,broker::tests::m4
 ntdll.dll NtTerminateProcess                           tested   tests=conformance:ntdll_io,conformance:ntdll_rtl,broker::tests,gateway::tests,nt_layer::tests::m9_process,conformance:m9_createprocess   # a child: its code, then SIGKILL through the pidfd (D278)
-ntdll.dll NtUnlockFile                                 tested   tests=conformance:k32_basics,conformance:ntdll_selfcheck,broker::tests::m4,nt_abi::tests
+ntdll.dll NtUnlockFile                                 tested   tests=conformance:k32_basics,conformance:ntdll_selfcheck,broker::tests::m4,nt_abi::tests,conformance:m9_locks
 ntdll.dll NtWriteFile                                  tested   tests=conformance:ntdll_io,broker::tests,nt_abi::tests,nt_layer::pending::tests,nt_layer::tests::m9_io,gateway::tests::requests,runtime::dispatch::tests::apc,nt_layer::tests::m9_async,runtime::io::tests,conformance:m9_uring,conformance:m9_uring_held   # Event, ApcRoutine and ApcContext accepted (D255): pending-request registry, event reset at start and set after the IOSB, APC queued on the caller; the D255 choices where the documentation is silent are unverified natively; asynchronous file objects pend on the io_uring reactor (D257, D260), zero length completes at once, the IOSB is written Information then Status (D263), the file object's own event follows the request's (D260)
 ntdll.dll RtlAcquirePebLock                            tested   tests=conformance:ntdll_m4
 ntdll.dll RtlAllocateHeap                              tested   tests=conformance:ntdll_rtl,rtl::heap
@@ -226,7 +226,7 @@ ntdll.dll ZwDuplicateObject                            tested   tests=conformanc
 ntdll.dll ZwFlushBuffersFile                           tested   tests=conformance:ntdll_m4,broker::tests::m4   # (alias of NtFlushBuffersFile)
 ntdll.dll ZwFlushInstructionCache                      tested   tests=conformance:ntdll_m4,runtime::dispatch::tests,conformance:k32_rwx   # (alias of NtFlushInstructionCache)
 ntdll.dll ZwFreeVirtualMemory                          tested   tests=conformance:ntdll_io,conformance:ntdll_rtl,runtime::local::tests   # (alias of NtFreeVirtualMemory)
-ntdll.dll ZwLockFile                                   tested   tests=conformance:k32_basics,conformance:k32_selfcheck,conformance:ntdll_selfcheck,broker::tests::m4,nt_abi::tests   # (alias of NtLockFile)
+ntdll.dll ZwLockFile                                   tested   tests=conformance:k32_basics,conformance:k32_selfcheck,conformance:ntdll_selfcheck,broker::tests::m4,nt_abi::tests,conformance:m9_locks   # (alias of NtLockFile)
 ntdll.dll ZwOpenFile                                   tested   tests=conformance:ntdll_io,conformance:ntdll_rtl,broker::tests,nt_abi::tests   # (alias of NtOpenFile)
 ntdll.dll ZwProtectVirtualMemory                       tested   tests=conformance:ntdll_io,conformance:ntdll_rtl,runtime::local::tests   # (alias of NtProtectVirtualMemory)
 ntdll.dll ZwQueryAttributesFile                        tested   tests=conformance:ntdll_m4,broker::tests::m4   # (alias of NtQueryAttributesFile)
@@ -245,7 +245,7 @@ ntdll.dll ZwReadFile                                   tested   tests=conformanc
 ntdll.dll ZwSetInformationFile                         partial  tests=conformance:ntdll_io,conformance:k32_basics,conformance:k32_more,broker::tests,broker::tests::m4   # basic, rename (ex), disposition (ex), position, allocation, end of file; others NOT_IMPLEMENTED
 ntdll.dll ZwSetInformationObject                       tested   tests=conformance:ntdll_m4,conformance:ntdll_selfcheck,broker::tests::m4   # (alias of NtSetInformationObject)
 ntdll.dll ZwTerminateProcess                           tested   tests=conformance:ntdll_io,conformance:ntdll_rtl,broker::tests,gateway::tests,nt_layer::tests::m9_process,conformance:m9_createprocess   # (alias of NtTerminateProcess)
-ntdll.dll ZwUnlockFile                                 tested   tests=conformance:k32_basics,conformance:ntdll_selfcheck,broker::tests::m4,nt_abi::tests   # (alias of NtUnlockFile)
+ntdll.dll ZwUnlockFile                                 tested   tests=conformance:k32_basics,conformance:ntdll_selfcheck,broker::tests::m4,nt_abi::tests,conformance:m9_locks   # (alias of NtUnlockFile)
 ntdll.dll ZwWriteFile                                  tested   tests=conformance:ntdll_io,conformance:ntdll_rtl,broker::tests,nt_abi::tests,nt_layer::pending::tests,nt_layer::tests::m9_io,gateway::tests::requests,runtime::dispatch::tests::apc,nt_layer::tests::m9_async,runtime::io::tests,conformance:m9_uring,conformance:m9_uring_held   # (alias of NtWriteFile); Event, ApcRoutine and ApcContext accepted (D255): pending-request registry, event reset at start and set after the IOSB, APC queued on the caller; the D255 choices where the documentation is silent are unverified natively; asynchronous file objects pend on the io_uring reactor (D257, D260), zero length completes at once, the IOSB is written Information then Status (D263), the file object's own event follows the request's (D260)
 
 # kernelbase (M4): thin wrappers over our ntdll; kernel32 forwards to it.
@@ -515,8 +515,8 @@ kernelbase.dll LocalShrink                                  implemented
 kernelbase.dll LocalSize                                    tested   tests=conformance:k32_basics,conformance:k32_more
 kernelbase.dll LocalSystemTimeToLocalFileTime               tested   tests=conformance:k32_selfcheck,rtl::time
 kernelbase.dll LocalUnlock                                  tested   tests=conformance:k32_more
-kernelbase.dll LockFile                                     tested   tests=conformance:k32_basics,conformance:k32_selfcheck
-kernelbase.dll LockFileEx                                   tested   tests=conformance:k32_more,broker::tests::m4
+kernelbase.dll LockFile                                     tested   tests=conformance:k32_basics,conformance:k32_selfcheck,conformance:m9_locks
+kernelbase.dll LockFileEx                                   tested   tests=conformance:k32_more,broker::tests::m4,conformance:m9_locks
 kernelbase.dll PathCchSkipRoot                         partial    # D179: drive, UNC and rooted roots; device prefixes unmodelled; NULL is E_INVALIDARG (unverified)
 kernelbase.dll lstrcat                                      tested   tests=conformance:k32_more   # (alias of lstrcatA)
 kernelbase.dll lstrcatA                                     tested   tests=conformance:k32_more
@@ -641,8 +641,8 @@ kernelbase.dll uaw_wcscpy                                   tested   tests=confo
 kernelbase.dll uaw_wcsicmp                                  tested   tests=conformance:k32_selfcheck
 kernelbase.dll uaw_wcslen                                   tested   tests=conformance:k32_selfcheck
 kernelbase.dll uaw_wcsrchr                                  tested   tests=conformance:k32_selfcheck
-kernelbase.dll UnlockFile                                   tested   tests=conformance:k32_basics,conformance:k32_selfcheck
-kernelbase.dll UnlockFileEx                                 tested   tests=conformance:k32_more
+kernelbase.dll UnlockFile                                   tested   tests=conformance:k32_basics,conformance:k32_selfcheck,conformance:m9_locks
+kernelbase.dll UnlockFileEx                                 tested   tests=conformance:k32_more,conformance:m9_locks
 kernelbase.dll VerifyConsoleIoHandle                        implemented   # no console (D57)
 kernelbase.dll VerifyVersionInfoA                           tested   tests=conformance:k32_more,rtl::version
 kernelbase.dll VerifyVersionInfoW                           tested   tests=conformance:k32_more,rtl::version

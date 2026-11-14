@@ -26,5 +26,5 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 
 - The programs and games for the target set are chosen once minwine can run
   them (D99).
-- Separate minwine processes do not yet coordinate sharing or byte-range
-  locks (D97).
+- Separate minwine processes do not yet coordinate sharing (D97); byte-range
+  locks do (D289, M9 Task 15 step 3).

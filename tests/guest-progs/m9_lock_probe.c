@@ -31,6 +31,10 @@
 //   after it closes its handle while a child still holds the file object;
 // - files: a locked file deleted, replaced by a rename, opened through a
 //   hard link, a symbolic link and its full path.
+// - added for run r2: zero-length locks of one owner against another's
+//   ranges, ends past 2^64; the overlapped waiting lock's issuing thread
+//   now stays alive until its case ends (r1's helper thread exited at once,
+//   and Windows ended the pending request with it).
 //
 // No call blocks without a bound: a lock that may wait runs on a thread
 // waited for with a timeout, a child is waited for with a timeout and then
@@ -532,6 +536,48 @@ static void basic(void) {
     CloseHandle(h3);
 }
 
+// ------------------------------------------------------------ zero length and range ends (r2)
+
+/// Added for run r2 (D288 rules 5 and 6): whose zero-length lock refuses a
+/// range over it, the zero-length lock of one owner inside another's shared
+/// range or its own exclusive one, and ends past 2^64.
+static void zero_and_ends(void) {
+    const WCHAR *f = L"lp-zero.dat";
+    make(f, 100);
+    HANDLE h1 = rw(f), h2 = rw(f);
+    rec("z2-ex-h1-70-0", lk(h1, 70, 0, EX));
+    rec("z2-ex-h2-65-10-over-other-zero", lk(h2, 65, 10, EX));
+    rec("z2-sh-h2-65-10-over-other-zero", lk(h2, 65, 10, SH));
+    ul(h2, 65, 10);
+    ul(h2, 65, 10);
+    ul(h1, 70, 0);
+    rec("z2-ex-h2-80-0", lk(h2, 80, 0, EX));
+    rec("z2-ex-h2-75-10-over-own-zero", lk(h2, 75, 10, EX));
+    rec("z2-sh-h2-75-10-over-own-zero", lk(h2, 75, 10, SH));
+    ul(h2, 75, 10);
+    ul(h2, 75, 10);
+    ul(h2, 80, 0);
+    rec("z2-ex-h1-10-10", lk(h1, 10, 10, EX));
+    rec("z2-sh-h1-15-0-inside-own-exclusive", lk(h1, 15, 0, SH));
+    ul(h1, 15, 0);
+    ul(h1, 10, 10);
+    rec("z2-sh-h1-40-10", lk(h1, 40, 10, SH));
+    rec("z2-ex-h2-45-0-inside-other-shared", lk(h2, 45, 0, EX));
+    rec("z2-sh-h2-45-0-inside-other-shared", lk(h2, 45, 0, SH));
+    rec("z2-ex-h1-45-0-inside-own-shared", lk(h1, 45, 0, EX));
+    ul(h2, 45, 0);
+    ul(h2, 45, 0);
+    ul(h1, 45, 0);
+    ul(h1, 40, 10);
+    rec("z2-ex-h1-2-max-end-past-2^64", lk(h1, 2, 0xffffffffffffffffull, EX));
+    rec("z2-ex-h1-max-2-end-past-2^64", lk(h1, 0xffffffffffffffffull, 2, EX));
+    rec("z2-unlock-h1-2-max", ul(h1, 2, 0xffffffffffffffffull));
+    rec("z2-ex-h1-max-1-free", lk(h1, 0xffffffffffffffffull, 1, EX));
+    ul(h1, 0xffffffffffffffffull, 1);
+    CloseHandle(h1);
+    CloseHandle(h2);
+}
+
 // ------------------------------------------------------------ access
 
 static void access_rules(void) {
@@ -653,7 +699,7 @@ static void ov_result(const char *what, HANDLE h, OVERLAPPED *o) {
 
 /// An overlapped LockFileEx that may wait, issued on a thread.
 struct ovjob {
-    HANDLE h, ev;
+    HANDLE h, ev, back, stay;
     OVERLAPPED *o;
     unsigned long long off, len;
     BOOL ok, returned;
@@ -661,11 +707,16 @@ struct ovjob {
     LONG st;
 };
 
+/// Issue the lock, report that the call returned, then stay alive until the
+/// case ends: Windows ends a pending lock request when the thread that
+/// issued it exits (observed in r1), so the thread must outlive the request.
 static DWORD WINAPI ov_thread(void *p) {
     struct ovjob *j = (struct ovjob *)p;
     j->ok = ov_lock(j->h, j->o, j->ev, j->off, j->len, LOCKFILE_EXCLUSIVE_LOCK);
     j->err = j->ok ? 0 : GetLastError();
     j->st = RtlGetLastNtStatus_ ? RtlGetLastNtStatus_() : 0;
+    SetEvent(j->back);
+    WaitForSingleObject(j->stay, 30000);
     return 0;
 }
 
@@ -673,8 +724,10 @@ static HANDLE ov_issue(const char *returned, struct ovjob *j, HANDLE h, OVERLAPP
                        unsigned long long off, unsigned long long len) {
     zero(j, sizeof *j);
     j->h = h, j->o = o, j->ev = ev, j->off = off, j->len = len;
+    j->back = CreateEventW(0, TRUE, FALSE, 0);
+    j->stay = CreateEventW(0, TRUE, FALSE, 0);
     HANDLE t = CreateThread(0, 0, ov_thread, j, 0, 0);
-    j->returned = WaitForSingleObject(t, 1000) == WAIT_OBJECT_0;
+    j->returned = WaitForSingleObject(j->back, 1000) == WAIT_OBJECT_0;
     observe(returned, j->returned);
     return t;
 }
@@ -691,18 +744,23 @@ static void ov_call(const char *what, struct ovjob *j) {
     out("\n");
 }
 
-/// A call that had not returned after 1 s is waited for once more (its
-/// holder has unlocked by now), then its outcome observed.
+/// At the end of a case: a call that had not returned after 1 s is waited
+/// for once more (its holder has unlocked by now) and its outcome observed;
+/// then the issuing thread may exit.
 static void ov_join(const char *what, struct ovjob *j, HANDLE t) {
     if (!j->returned) {
-        observe(what, WaitForSingleObject(t, 5000) == WAIT_OBJECT_0);
+        observe(what, WaitForSingleObject(j->back, 5000) == WAIT_OBJECT_0);
         out("observe ");
         out(what);
         out("-call ");
         dec(j->err);
         out("\n");
     }
+    SetEvent(j->stay);
+    WaitForSingleObject(t, 5000);
     CloseHandle(t);
+    CloseHandle(j->back);
+    CloseHandle(j->stay);
 }
 
 static void wait_overlapped(void) {
@@ -738,13 +796,13 @@ static void wait_overlapped(void) {
         ov_call("ov-ex-o2-12-2-wait", &j);
     observe("ov-wait-signalled-at-300ms", WaitForSingleObject(ev2, 300) == WAIT_OBJECT_0);
     rec("ov-wait-holder-unlock", ul(o1, 10, 10));
-    ov_join("ov-wait-returned-after-unlock", &j, t);
     if (pending) {
         observe("ov-wait-signalled-after-unlock", WaitForSingleObject(ev2, 5000) == WAIT_OBJECT_0);
         ov_result("ov-wait-result", o2, &b);
     }
     rec("ov-wait-ex-s3-12-2-taken", lk(s3, 12, 2, EX));
     rec("ov-wait-unlock-o2", ul(o2, 12, 2));
+    ov_join("ov-wait-returned-after-unlock", &j, t);
 
     // A waiting lock cancelled with CancelIoEx.
     ov_lock(o1, &a, ev1, 30, 5, EX);
@@ -759,10 +817,10 @@ static void wait_overlapped(void) {
         ov_result("ov-cancel-result", o2, &b);
     }
     rec("ov-cancel-holder-unlock", ul(o1, 30, 5));
-    ov_join("ov-cancel-returned-after-unlock", &j, t);
     rec("ov-cancel-ex-s3-30-5-free", lk(s3, 30, 5, EX));
     ul(s3, 30, 5);
     rec("ov-cancel-unlock-o2-not-granted", ul(o2, 30, 5));
+    ov_join("ov-cancel-returned-after-unlock", &j, t);
 
     // A waiting lock whose own handle closes.
     HANDLE o3 = open_file(f, GENERIC_READ | GENERIC_WRITE, FILE_FLAG_OVERLAPPED, FALSE);
@@ -1005,6 +1063,7 @@ void entry(void) {
     }
     tag = GetCurrentProcessId() * 100;
     basic();
+    zero_and_ends();
     access_rules();
     wait_sync();
     wait_overlapped();

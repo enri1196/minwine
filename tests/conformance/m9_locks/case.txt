@@ -1,0 +1,20 @@
+# M9 Task 15 step 3 (D288, D289, D290): byte-range locks within a process
+# and across processes (tests/guest-progs/m9_locks.c): exclusive and shared
+# conflicts, a shared lock over the owner's own exclusive one, unlock rules,
+# reads and writes into locked ranges, the same range twice, beyond the end,
+# zero length, offsets past 2^63 and a range ending at 2^64, a duplicate,
+# close, a directory, an append-only handle, a pipe; a child process with
+# the inherited handle is another owner; a child that exits or is
+# terminated holding a lock; the parent's last close while a child holds
+# the file object; a deleted file, a full path and a hard link; waiting
+# locks granted by an unlock or a close, here and in a child; an overlapped
+# waiting lock (observe lines); 1,000 rounds of a counter under the lock in
+# each of two processes. Self-checking against Microsoft's documentation
+# and the native observations of probe run 43567497681
+# (docs/m9-evidence/task15-s3-r1-windows); no goldens.
+exe = m9_locks.exe
+since = M9
+oracle = no
+timeout-seconds = 300
+profiles = no-display native-windows
+release-profiles = no-display native-windows
