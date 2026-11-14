@@ -80,9 +80,10 @@ Use `--system32 DIR` to select development DLLs explicitly. `--work-dir DIR`
 keeps its C:\work mapping and selects that as the initial directory;
 `--keep` is a deprecated no-op because prefixes always persist. Guest
 environment defaults follow the prefix; `--env K=V` still overrides them.
-In-process sharing checks recognize C:/Z:/symlink aliases. Byte-range locks
-coordinate across minwine processes in one prefix, independent launches
-included (D289); separate processes do not yet coordinate sharing (D97).
+Sharing checks recognize C:/Z:/symlink and hard-link aliases. Share modes,
+delete-on-close and byte-range locks coordinate across minwine processes in
+one prefix, independent launches included, through `<prefix>/share-catalog`
+and `<prefix>/byte-range-locks` (D289, D293, D295).
 
 `cargo xtask bench` samples the common Windows workloads (startup, NT call,
 file I/O, heap, locks, events, QPC, SEH) under minwine, the installed Wine and

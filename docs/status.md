@@ -26,5 +26,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 
 - The programs and games for the target set are chosen once minwine can run
   them (D99).
-- Separate minwine processes do not yet coordinate sharing (D97); byte-range
-  locks do (D289, M9 Task 15 step 3).
+- Share modes, delete-on-close, the delete disposition and the replace check
+  of a rename coordinate across minwine processes in one prefix through its
+  share catalog (D293, D295, M9 Task 15 step 4); byte-range locks do too
+  (D289, step 3). A directory with a file open inside can still be renamed
+  (D293).
