@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-294 entries: 283 active, 11 superseded.
+295 entries: 284 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -317,7 +317,8 @@ is in `claude.md`, section "Decisions".
 | D290 | M9 Task 15 step 3: lock ranges past Linux offsets are not mirrored (amends D289) | active | M9 | — | — | [D290-m9-task-15-step-3-lock-ranges-past-linux-offsets-are-not-mirrored-amends-d289.md](D290-m9-task-15-step-3-lock-ranges-past-linux-offsets-are-not-mirrored-amends-d289.md) |
 | D291 | M9 Task 15 step 3: native evidence of run r2, zero-length ranges and the overlapped waiting lock (amends D288) | active | M9 | — | — | [D291-m9-task-15-step-3-native-evidence-of-run-r2-zero-length-ranges-and-the-overlapped-waiting-lock-amends-d288.md](D291-m9-task-15-step-3-native-evidence-of-run-r2-zero-length-ranges-and-the-overlapped-waiting-lock-amends-d288.md) |
 | D292 | M9 Task 15 step 4: share, delete and rename rules from native run r1 | active | M9 | — | — | [D292-m9-task-15-step-4-share-delete-and-rename-rules-from-native-run-r1.md](D292-m9-task-15-step-4-share-delete-and-rename-rules-from-native-run-r1.md) |
-| D293 | M9 Task 15 step 4: the prefix share catalog, delete pending and crash cleanup (amends D97, D289) | active | M9 | D294 | — | [D293-m9-task-15-step-4-the-prefix-share-catalog-delete-pending-and-crash-cleanup.md](D293-m9-task-15-step-4-the-prefix-share-catalog-delete-pending-and-crash-cleanup.md) |
+| D293 | M9 Task 15 step 4: the prefix share catalog, delete pending and crash cleanup (amends D97, D289) | active | M9 | D294, D295 | — | [D293-m9-task-15-step-4-the-prefix-share-catalog-delete-pending-and-crash-cleanup.md](D293-m9-task-15-step-4-the-prefix-share-catalog-delete-pending-and-crash-cleanup.md) |
 | D294 | M9 Task 15 step 4: the user's decisions on the share catalog's four choices (amends D293) | active | M9 | — | — | [D294-m9-task-15-step-4-the-users-decisions-on-the-share-catalog-choices-amends-d293.md](D294-m9-task-15-step-4-the-users-decisions-on-the-share-catalog-choices-amends-d293.md) |
+| D295 | M9 Task 15 step 4: how the share catalog is built (amends D293) | active | M9 | — | — | [D295-m9-task-15-step-4-how-the-share-catalog-is-built-amends-d293.md](D295-m9-task-15-step-4-how-the-share-catalog-is-built-amends-d293.md) |
 
 <!-- index:end -->
