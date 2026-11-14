@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-301 entries: 290 active, 11 superseded.
+302 entries: 291 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -82,7 +82,7 @@ is in `claude.md`, section "Decisions".
 | D55 | The loader, complete for M4 (M4) | active | M4 | — | — | [D55-the-loader-complete-for-m4-m4.md](D55-the-loader-complete-for-m4-m4.md) |
 | D56 | DOS paths follow Windows 10 (M4) | active | M4 | — | — | [D56-dos-paths-follow-windows-10-m4.md](D56-dos-paths-follow-windows-10-m4.md) |
 | D57 | No console object (M4) | active | M4 | — | — | [D57-no-console-object-m4.md](D57-no-console-object-m4.md) |
-| D58 | Files, volumes and handles in the broker, M4 (M4) | active | M4 | — | — | [D58-files-volumes-and-handles-in-the-broker-m4-m4.md](D58-files-volumes-and-handles-in-the-broker-m4-m4.md) |
+| D58 | Files, volumes and handles in the broker, M4 (M4) | active | M4 | D302 | — | [D58-files-volumes-and-handles-in-the-broker-m4-m4.md](D58-files-volumes-and-handles-in-the-broker-m4-m4.md) |
 | D59 | The version a program sees (M4) | active | M4 | — | — | [D59-the-version-a-program-sees-m4.md](D59-the-version-a-program-sees-m4.md) |
 | D60 | M4 scope, moves and statuses (M4) | active | M4 | — | — | [D60-m4-scope-moves-and-statuses-m4.md](D60-m4-scope-moves-and-statuses-m4.md) |
 | D61 | M4 test programs (M4) | active | M4 | — | — | [D61-m4-test-programs-m4.md](D61-m4-test-programs-m4.md) |
@@ -203,7 +203,7 @@ is in `claude.md`, section "Decisions".
 | D176 | Applying the approved Windows mapping amendments (M8b Task 17) | active | M8b | — | — | [D176-applying-the-approved-windows-mapping-amendments-m8b-task-17.md](D176-applying-the-approved-windows-mapping-amendments-m8b-task-17.md) |
 | D177 | Retained locale, classification and UTC clock subset (M8b Task 18) | active | M8b | D192, D206 | — | [D177-retained-locale-classification-and-utc-clock-subset-m8b-task-18.md](D177-retained-locale-classification-and-utc-clock-subset-m8b-task-18.md) |
 | D178 | Task 19's reached corpus blockers: what is implemented and what is a scope conflict (M8b Task 19) | active | M8b | D204 | — | [D178-task-19s-reached-corpus-blockers-what-is-implemented-and-what-is-a-scope-conflict-m8b-task-19.md](D178-task-19s-reached-corpus-blockers-what-is-implemented-and-what-is-a-scope-conflict-m8b-task-19.md) |
-| D179 | Scope conflicts and three later blockers tagged, cheap blockers implemented (M8b Task 19 follow-up) | active | M8b | — | — | [D179-scope-conflicts-and-three-later-blockers-tagged-cheap-blockers-implemented-m8b-task-19-follow-up.md](D179-scope-conflicts-and-three-later-blockers-tagged-cheap-blockers-implemented-m8b-task-19-follow-up.md) |
+| D179 | Scope conflicts and three later blockers tagged, cheap blockers implemented (M8b Task 19 follow-up) | active | M8b | D302 | — | [D179-scope-conflicts-and-three-later-blockers-tagged-cheap-blockers-implemented-m8b-task-19-follow-up.md](D179-scope-conflicts-and-three-later-blockers-tagged-cheap-blockers-implemented-m8b-task-19-follow-up.md) |
 | D180 | The printf fprintf-to-file throughput workload (M8b Task 20) | active | M8b | — | — | [D180-the-printf-fprintf-to-file-throughput-workload-m8b-task-20.md](D180-the-printf-fprintf-to-file-throughput-workload-m8b-task-20.md) |
 | D181 | Approved Task 21 scope reconciliation and retained missing APIs (M8b) | active | M8b | — | — | [D181-approved-task-21-scope-reconciliation-and-retained-missing-apis-m8b.md](D181-approved-task-21-scope-reconciliation-and-retained-missing-apis-m8b.md) |
 | D182 | Task 21 phase 3: corpus-required CRT exports and the oracle (M8b) | active | M8b | D204 | — | [D182-task-21-phase-3-corpus-required-crt-exports-and-the-oracle-m8b.md](D182-task-21-phase-3-corpus-required-crt-exports-and-the-oracle-m8b.md) |
@@ -214,7 +214,7 @@ is in `claude.md`, section "Decisions".
 | D187 | Native Windows Task 21 observations and corrections (M8b) | active | M8b | — | — | [D187-native-windows-task-21-observations-and-corrections-m8b.md](D187-native-windows-task-21-observations-and-corrections-m8b.md) |
 | D188 | Task 21 authorized Windows corrections and remaining observations (M8b) | active | M8b | — | — | [D188-task-21-authorized-windows-corrections-and-remaining-observations-m8b.md](D188-task-21-authorized-windows-corrections-and-remaining-observations-m8b.md) |
 | D189 | User approval of the D117 correction: ReadFileEx and WriteFileEx are M9 (M8b Task 21) | active | M8b | — | — | [D189-user-approval-of-the-d117-correction-readfileex-and-writefileex-are-m9-m8b-task-21.md](D189-user-approval-of-the-d117-correction-readfileex-and-writefileex-are-m9-m8b-task-21.md) |
-| D190 | Approved corrections: CopyFileExW partial, AddDllDirectory record, pycache untracked (M8b) | active | M8b | — | — | [D190-approved-corrections-copyfileexw-partial-adddlldirectory-record-pycache-untracked-m8b.md](D190-approved-corrections-copyfileexw-partial-adddlldirectory-record-pycache-untracked-m8b.md) |
+| D190 | Approved corrections: CopyFileExW partial, AddDllDirectory record, pycache untracked (M8b) | active | M8b | D302 | — | [D190-approved-corrections-copyfileexw-partial-adddlldirectory-record-pycache-untracked-m8b.md](D190-approved-corrections-copyfileexw-partial-adddlldirectory-record-pycache-untracked-m8b.md) |
 | D191 | Windows-observed fixes to the classification and locale subset (M8b Task 18) | active | M8b | D206 | — | [D191-windows-observed-fixes-to-the-classification-and-locale-subset-m8b-task-18.md](D191-windows-observed-fixes-to-the-classification-and-locale-subset-m8b-task-18.md) |
 | D192 | localeconv lifetime and probe coverage (M8b Task 18) | active | M8b | — | — | [D192-localeconv-lifetime-and-probe-coverage-m8b-task-18.md](D192-localeconv-lifetime-and-probe-coverage-m8b-task-18.md) |
 | D193 | Locale names: ucrtbase amendment to D107 (M8b Task 18) | active | M8b | D203 | — | [D193-locale-names-ucrtbase-amendment-to-d107-m8b-task-18.md](D193-locale-names-ucrtbase-amendment-to-d107-m8b-task-18.md) |
@@ -326,5 +326,6 @@ is in `claude.md`, section "Decisions".
 | D299 | M9 Task 16: native evidence of run r1, moves between directories and the extended class (amends D297 and D298) | active | M9 | — | — | [D299-m9-task-16-native-evidence-of-run-r1-moves-between-directories-and-the-extended-class-amends-d297-and-d298.md](D299-m9-task-16-native-evidence-of-run-r1-moves-between-directories-and-the-extended-class-amends-d297-and-d298.md) |
 | D300 | M9 Task 16: the extended notify class and the shared file-id table (amends D297) | active | M9 | D301 | — | [D300-m9-task-16-the-extended-notify-class-and-the-shared-file-id-table-amends-d297.md](D300-m9-task-16-the-extended-notify-class-and-the-shared-file-id-table-amends-d297.md) |
 | D301 | M9 Task 16: a removed name's extended record keeps its last known state (amends D300) | active | M9 | — | — | [D301-m9-task-16-a-removed-names-extended-record-keeps-its-last-known-state-amends-d300.md](D301-m9-task-16-a-removed-names-extended-record-keeps-its-last-known-state-amends-d300.md) |
+| D302 | M9 Task 17: copy progress and cancellation, sparse files and the file system control codes | active | M9 | — | — | [D302-m9-task-17-copy-progress-and-cancellation-sparse-files-and-the-file-system-control-codes.md](D302-m9-task-17-copy-progress-and-cancellation-sparse-files-and-the-file-system-control-codes.md) |
 
 <!-- index:end -->
