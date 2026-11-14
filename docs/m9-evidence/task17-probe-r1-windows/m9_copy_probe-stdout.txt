@@ -1,0 +1,568 @@
+observe volume-fs NTFS
+observe volume-flags 0x3e72eff
+observe volume-sparse-flag 1
+observe volume-refcount-flag 0
+observe volume-cluster 4096
+observe copy-0 0
+observe calls-0 1
+observe cb-0-0 reason=1 stream=1 total=0 done=0 ssize=0 sdone=0 dsize=0 dpos=0 thread=1 src=1 dst=1 data=1
+observe hash-ok-0 1
+observe copy-5 0
+observe calls-5 2
+observe cb-5-0 reason=1 stream=1 total=5 done=0 ssize=5 sdone=0 dsize=5 dpos=0 thread=1 src=1 dst=1 data=1
+observe cb-5-1 reason=0 stream=1 total=5 done=5 ssize=5 sdone=5 dsize=5 dpos=0 thread=1 src=1 dst=1 data=1
+observe hash-ok-5 1
+observe copy-64k 0
+observe calls-64k 2
+observe cb-64k-0 reason=1 stream=1 total=65536 done=0 ssize=65536 sdone=0 dsize=65536 dpos=0 thread=1 src=1 dst=1 data=1
+observe cb-64k-1 reason=0 stream=1 total=65536 done=65536 ssize=65536 sdone=65536 dsize=65536 dpos=0 thread=1 src=1 dst=1 data=1
+observe hash-ok-64k 1
+observe copy-64k1 0
+observe calls-64k1 2
+observe cb-64k1-0 reason=1 stream=1 total=65537 done=0 ssize=65537 sdone=0 dsize=65537 dpos=0 thread=1 src=1 dst=1 data=1
+observe cb-64k1-1 reason=0 stream=1 total=65537 done=65537 ssize=65537 sdone=65537 dsize=65537 dpos=0 thread=1 src=1 dst=1 data=1
+observe hash-ok-64k1 1
+observe copy-1m3 0
+observe calls-1m3 3
+observe cb-1m3-0 reason=1 stream=1 total=1048579 done=0 ssize=1048579 sdone=0 dsize=1048579 dpos=0 thread=1 src=1 dst=1 data=1
+observe cb-1m3-1 reason=0 stream=1 total=1048579 done=1048576 ssize=1048579 sdone=1048576 dsize=1048579 dpos=0 thread=1 src=1 dst=1 data=1
+observe cb-1m3-2 reason=0 stream=1 total=1048579 done=1048579 ssize=1048579 sdone=1048579 dsize=1048579 dpos=0 thread=1 src=1 dst=1 data=1
+observe hash-ok-1m3 1
+observe copy-4m1 0
+observe calls-4m1 6
+observe cb-4m1-0 reason=1 stream=1 total=4194305 done=0 ssize=4194305 sdone=0 dsize=4194305 dpos=0 thread=1 src=1 dst=1 data=1
+observe cb-4m1-1 reason=0 stream=1 total=4194305 done=1048576 ssize=4194305 sdone=1048576 dsize=4194305 dpos=0 thread=1 src=1 dst=1 data=1
+observe cb-4m1-2 reason=0 stream=1 total=4194305 done=2097152 ssize=4194305 sdone=2097152 dsize=4194305 dpos=0 thread=1 src=1 dst=1 data=1
+observe cb-4m1-3 reason=0 stream=1 total=4194305 done=3145728 ssize=4194305 sdone=3145728 dsize=4194305 dpos=0 thread=1 src=1 dst=1 data=1
+observe cb-4m1-4 reason=0 stream=1 total=4194305 done=4194304 ssize=4194305 sdone=4194304 dsize=4194305 dpos=0 thread=1 src=1 dst=1 data=1
+observe cb-4m1-5 reason=0 stream=1 total=4194305 done=4194305 ssize=4194305 sdone=4194305 dsize=4194305 dpos=0 thread=1 src=1 dst=1 data=1
+observe hash-ok-4m1 1
+observe copy-17m9 0
+observe calls-17m9 19
+observe cb-17m9-0 reason=1 stream=1 total=17825801 done=0 ssize=17825801 sdone=0 dsize=17825801 dpos=0 thread=1 src=1 dst=1 data=1
+observe cb-17m9-1 reason=0 stream=1 total=17825801 done=1048576 ssize=17825801 sdone=1048576 dsize=17825801 dpos=0 thread=1 src=1 dst=1 data=1
+observe cb-17m9-2 reason=0 stream=1 total=17825801 done=2097152 ssize=17825801 sdone=2097152 dsize=17825801 dpos=0 thread=1 src=1 dst=1 data=1
+observe cb-17m9-3 reason=0 stream=1 total=17825801 done=3145728 ssize=17825801 sdone=3145728 dsize=17825801 dpos=0 thread=1 src=1 dst=1 data=1
+observe cb-17m9-4 reason=0 stream=1 total=17825801 done=4194304 ssize=17825801 sdone=4194304 dsize=17825801 dpos=0 thread=1 src=1 dst=1 data=1
+observe cb-17m9-5 reason=0 stream=1 total=17825801 done=5242880 ssize=17825801 sdone=5242880 dsize=17825801 dpos=0 thread=1 src=1 dst=1 data=1
+observe cb-17m9-6 reason=0 stream=1 total=17825801 done=6291456 ssize=17825801 sdone=6291456 dsize=17825801 dpos=0 thread=1 src=1 dst=1 data=1
+observe cb-17m9-7 reason=0 stream=1 total=17825801 done=7340032 ssize=17825801 sdone=7340032 dsize=17825801 dpos=0 thread=1 src=1 dst=1 data=1
+observe cb-17m9-8 reason=0 stream=1 total=17825801 done=8388608 ssize=17825801 sdone=8388608 dsize=17825801 dpos=0 thread=1 src=1 dst=1 data=1
+observe cb-17m9-9 reason=0 stream=1 total=17825801 done=9437184 ssize=17825801 sdone=9437184 dsize=17825801 dpos=0 thread=1 src=1 dst=1 data=1
+observe cb-17m9-10 reason=0 stream=1 total=17825801 done=10485760 ssize=17825801 sdone=10485760 dsize=17825801 dpos=0 thread=1 src=1 dst=1 data=1
+observe cb-17m9-11 reason=0 stream=1 total=17825801 done=11534336 ssize=17825801 sdone=11534336 dsize=17825801 dpos=0 thread=1 src=1 dst=1 data=1
+observe cb-17m9-12 reason=0 stream=1 total=17825801 done=12582912 ssize=17825801 sdone=12582912 dsize=17825801 dpos=0 thread=1 src=1 dst=1 data=1
+observe cb-17m9-13 reason=0 stream=1 total=17825801 done=13631488 ssize=17825801 sdone=13631488 dsize=17825801 dpos=0 thread=1 src=1 dst=1 data=1
+observe cb-17m9-14 reason=0 stream=1 total=17825801 done=14680064 ssize=17825801 sdone=14680064 dsize=17825801 dpos=0 thread=1 src=1 dst=1 data=1
+observe cb-17m9-15 reason=0 stream=1 total=17825801 done=15728640 ssize=17825801 sdone=15728640 dsize=17825801 dpos=0 thread=1 src=1 dst=1 data=1
+observe cb-17m9-16 reason=0 stream=1 total=17825801 done=16777216 ssize=17825801 sdone=16777216 dsize=17825801 dpos=0 thread=1 src=1 dst=1 data=1
+observe cb-17m9-17 reason=0 stream=1 total=17825801 done=17825792 ssize=17825801 sdone=17825792 dsize=17825801 dpos=0 thread=1 src=1 dst=1 data=1
+observe cb-17m9-18 reason=0 stream=1 total=17825801 done=17825801 ssize=17825801 sdone=17825801 dsize=17825801 dpos=0 thread=1 src=1 dst=1 data=1
+observe hash-ok-17m9 1
+observe copy-4m1-nobuf 0
+observe calls-4m1-nobuf 6
+observe cb-4m1-nobuf-0 reason=1 stream=1 total=4194305 done=0 ssize=4194305 sdone=0 dsize=4194816 dpos=0 thread=1 src=1 dst=1 data=1
+observe cb-4m1-nobuf-1 reason=0 stream=1 total=4194305 done=1048576 ssize=4194305 sdone=1048576 dsize=4194816 dpos=0 thread=1 src=1 dst=1 data=1
+observe cb-4m1-nobuf-2 reason=0 stream=1 total=4194305 done=2097152 ssize=4194305 sdone=2097152 dsize=5242880 dpos=0 thread=1 src=1 dst=1 data=1
+observe cb-4m1-nobuf-3 reason=0 stream=1 total=4194305 done=3145728 ssize=4194305 sdone=3145728 dsize=5242880 dpos=0 thread=1 src=1 dst=1 data=1
+observe cb-4m1-nobuf-4 reason=0 stream=1 total=4194305 done=4194304 ssize=4194305 sdone=4194304 dsize=5242880 dpos=0 thread=1 src=1 dst=1 data=1
+observe cb-4m1-nobuf-5 reason=0 stream=1 total=4194305 done=4194305 ssize=4194305 sdone=4194305 dsize=4194305 dpos=0 thread=1 src=1 dst=1 data=1
+observe hash-ok-4m1-nobuf 1
+observe copy-noroutine 0
+observe hash-ok-noroutine 1
+observe act-cancel-0 1235
+observe act-calls-cancel-0 1
+observe act-last-cancel-0 reason=1 done=0
+observe act-exists-cancel-0 0
+observe act-size-cancel-0 -1
+observe act-old-cancel-0 0
+observe act-hash-ok-cancel-0 0
+observe act-src-ok-cancel-0 1
+observe act-cancel-1 1235
+observe act-calls-cancel-1 2
+observe act-last-cancel-1 reason=0 done=1048576
+observe act-exists-cancel-1 0
+observe act-size-cancel-1 -1
+observe act-old-cancel-1 0
+observe act-hash-ok-cancel-1 0
+observe act-src-ok-cancel-1 1
+observe act-cancel-3 1235
+observe act-calls-cancel-3 4
+observe act-last-cancel-3 reason=0 done=3145728
+observe act-exists-cancel-3 0
+observe act-size-cancel-3 -1
+observe act-old-cancel-3 0
+observe act-hash-ok-cancel-3 0
+observe act-src-ok-cancel-3 1
+observe act-cancel-1-old 1235
+observe act-calls-cancel-1-old 2
+observe act-last-cancel-1-old reason=0 done=1048576
+observe act-exists-cancel-1-old 0
+observe act-size-cancel-1-old -1
+observe act-old-cancel-1-old 0
+observe act-hash-ok-cancel-1-old 0
+observe act-src-ok-cancel-1-old 1
+observe act-cancel-0-old 1235
+observe act-calls-cancel-0-old 1
+observe act-last-cancel-0-old reason=1 done=0
+observe act-exists-cancel-0-old 0
+observe act-size-cancel-0-old -1
+observe act-old-cancel-0-old 0
+observe act-hash-ok-cancel-0-old 0
+observe act-src-ok-cancel-0-old 1
+observe act-stop-0 1235
+observe act-calls-stop-0 1
+observe act-last-stop-0 reason=1 done=0
+observe act-exists-stop-0 1
+observe act-size-stop-0 17825801
+observe act-old-stop-0 0
+observe act-hash-ok-stop-0 0
+observe act-src-ok-stop-0 1
+observe act-stop-1 1235
+observe act-calls-stop-1 2
+observe act-last-stop-1 reason=0 done=1048576
+observe act-exists-stop-1 0
+observe act-size-stop-1 -1
+observe act-old-stop-1 0
+observe act-hash-ok-stop-1 0
+observe act-src-ok-stop-1 1
+observe act-stop-3 1235
+observe act-calls-stop-3 4
+observe act-last-stop-3 reason=0 done=3145728
+observe act-exists-stop-3 0
+observe act-size-stop-3 -1
+observe act-old-stop-3 0
+observe act-hash-ok-stop-3 0
+observe act-src-ok-stop-3 1
+observe act-stop-1-old 1235
+observe act-calls-stop-1-old 2
+observe act-last-stop-1-old reason=0 done=1048576
+observe act-exists-stop-1-old 0
+observe act-size-stop-1-old -1
+observe act-old-stop-1-old 0
+observe act-hash-ok-stop-1-old 0
+observe act-src-ok-stop-1-old 1
+observe act-quiet-0 0
+observe act-calls-quiet-0 1
+observe act-last-quiet-0 reason=1 done=0
+observe act-exists-quiet-0 1
+observe act-size-quiet-0 17825801
+observe act-old-quiet-0 0
+observe act-hash-ok-quiet-0 1
+observe act-src-ok-quiet-0 1
+observe act-quiet-1 0
+observe act-calls-quiet-1 2
+observe act-last-quiet-1 reason=0 done=1048576
+observe act-exists-quiet-1 1
+observe act-size-quiet-1 17825801
+observe act-old-quiet-1 0
+observe act-hash-ok-quiet-1 1
+observe act-src-ok-quiet-1 1
+observe act-unknown-1 0
+observe act-calls-unknown-1 19
+observe act-last-unknown-1 reason=0 done=17825801
+observe act-exists-unknown-1 1
+observe act-size-unknown-1 17825801
+observe act-old-unknown-1 0
+observe act-hash-ok-unknown-1 1
+observe act-src-ok-unknown-1 1
+observe act-flag-preset 1235
+observe act-calls-flag-preset 1
+observe act-last-flag-preset reason=1 done=0
+observe act-exists-flag-preset 0
+observe act-size-flag-preset -1
+observe act-old-flag-preset 0
+observe act-hash-ok-flag-preset 0
+observe act-src-ok-flag-preset 1
+observe act-flag-preset-old 1235
+observe act-calls-flag-preset-old 1
+observe act-last-flag-preset-old reason=1 done=0
+observe act-exists-flag-preset-old 0
+observe act-size-flag-preset-old -1
+observe act-old-flag-preset-old 0
+observe act-hash-ok-flag-preset-old 0
+observe act-src-ok-flag-preset-old 1
+observe act-flag-at-1 1235
+observe act-calls-flag-at-1 2
+observe act-last-flag-at-1 reason=0 done=1048576
+observe act-exists-flag-at-1 0
+observe act-size-flag-at-1 -1
+observe act-old-flag-at-1 0
+observe act-hash-ok-flag-at-1 0
+observe act-src-ok-flag-at-1 1
+observe act-flag-at-0 1235
+observe act-calls-flag-at-0 1
+observe act-last-flag-at-0 reason=1 done=0
+observe act-exists-flag-at-0 0
+observe act-size-flag-at-0 -1
+observe act-old-flag-at-0 0
+observe act-hash-ok-flag-at-0 0
+observe act-src-ok-flag-at-0 1
+observe act-restart-stop 1235
+observe act-calls-restart-stop 2
+observe act-last-restart-stop reason=0 done=1048576
+observe act-exists-restart-stop 0
+observe act-size-restart-stop -1
+observe act-old-restart-stop 0
+observe act-hash-ok-restart-stop 0
+observe act-src-ok-restart-stop 1
+observe act-restart-again 0
+observe calls-restart-again 19
+observe cb-restart-again-0 reason=1 stream=1 total=17825801 done=0 ssize=17825801 sdone=0 dsize=17825801 dpos=0 thread=1 src=1 dst=1 data=1
+observe cb-restart-again-1 reason=0 stream=1 total=17825801 done=1048576 ssize=17825801 sdone=1048576 dsize=17825801 dpos=3145728 thread=1 src=1 dst=1 data=1
+observe cb-restart-again-2 reason=0 stream=1 total=17825801 done=2097152 ssize=17825801 sdone=2097152 dsize=17825801 dpos=4194304 thread=1 src=1 dst=1 data=1
+observe cb-restart-again-3 reason=0 stream=1 total=17825801 done=3145728 ssize=17825801 sdone=3145728 dsize=17825801 dpos=5242880 thread=1 src=1 dst=1 data=1
+observe cb-restart-again-4 reason=0 stream=1 total=17825801 done=4194304 ssize=17825801 sdone=4194304 dsize=17825801 dpos=6291456 thread=1 src=1 dst=1 data=1
+observe cb-restart-again-5 reason=0 stream=1 total=17825801 done=5242880 ssize=17825801 sdone=5242880 dsize=17825801 dpos=7340032 thread=1 src=1 dst=1 data=1
+observe cb-restart-again-6 reason=0 stream=1 total=17825801 done=6291456 ssize=17825801 sdone=6291456 dsize=17825801 dpos=8388608 thread=1 src=1 dst=1 data=1
+observe cb-restart-again-7 reason=0 stream=1 total=17825801 done=7340032 ssize=17825801 sdone=7340032 dsize=17825801 dpos=9437184 thread=1 src=1 dst=1 data=1
+observe cb-restart-again-8 reason=0 stream=1 total=17825801 done=8388608 ssize=17825801 sdone=8388608 dsize=17825801 dpos=10485760 thread=1 src=1 dst=1 data=1
+observe cb-restart-again-9 reason=0 stream=1 total=17825801 done=9437184 ssize=17825801 sdone=9437184 dsize=17825801 dpos=11534336 thread=1 src=1 dst=1 data=1
+observe cb-restart-again-10 reason=0 stream=1 total=17825801 done=10485760 ssize=17825801 sdone=10485760 dsize=17825801 dpos=12582912 thread=1 src=1 dst=1 data=1
+observe cb-restart-again-11 reason=0 stream=1 total=17825801 done=11534336 ssize=17825801 sdone=11534336 dsize=17825801 dpos=13631488 thread=1 src=1 dst=1 data=1
+observe cb-restart-again-12 reason=0 stream=1 total=17825801 done=12582912 ssize=17825801 sdone=12582912 dsize=17825801 dpos=14680064 thread=1 src=1 dst=1 data=1
+observe cb-restart-again-13 reason=0 stream=1 total=17825801 done=13631488 ssize=17825801 sdone=13631488 dsize=17825801 dpos=15728640 thread=1 src=1 dst=1 data=1
+observe cb-restart-again-14 reason=0 stream=1 total=17825801 done=14680064 ssize=17825801 sdone=14680064 dsize=17825801 dpos=16777216 thread=1 src=1 dst=1 data=1
+observe cb-restart-again-15 reason=0 stream=1 total=17825801 done=15728640 ssize=17825801 sdone=15728640 dsize=17825801 dpos=17825792 thread=1 src=1 dst=1 data=1
+observe cb-restart-again-16 reason=0 stream=1 total=17825801 done=16777216 ssize=17825801 sdone=16777216 dsize=17825801 dpos=17825801 thread=1 src=1 dst=1 data=1
+observe cb-restart-again-17 reason=0 stream=1 total=17825801 done=17825792 ssize=17825801 sdone=17825792 dsize=17825801 dpos=17825801 thread=1 src=1 dst=1 data=1
+observe cb-restart-again-18 reason=0 stream=1 total=17825801 done=17825801 ssize=17825801 sdone=17825801 dsize=17825801 dpos=17825801 thread=1 src=1 dst=1 data=1
+observe act-hash-ok-restart-again 1
+observe meta-copy-normal 0
+observe meta-src-attr-normal 0x80
+observe meta-dst-attr-normal 0x20
+observe meta-creation-same-normal 0
+observe meta-write-same-normal 1
+observe meta-access-same-normal 0
+observe meta-creation-recent-normal 1
+observe meta-copy-archive 0
+observe meta-src-attr-archive 0x20
+observe meta-dst-attr-archive 0x20
+observe meta-creation-same-archive 0
+observe meta-write-same-archive 1
+observe meta-access-same-archive 0
+observe meta-creation-recent-archive 1
+observe meta-copy-readonly 0
+observe meta-src-attr-readonly 0x1
+observe meta-dst-attr-readonly 0x21
+observe meta-creation-same-readonly 0
+observe meta-write-same-readonly 1
+observe meta-access-same-readonly 0
+observe meta-creation-recent-readonly 1
+observe meta-copy-hidden-system 0
+observe meta-src-attr-hidden-system 0x26
+observe meta-dst-attr-hidden-system 0x26
+observe meta-creation-same-hidden-system 0
+observe meta-write-same-hidden-system 1
+observe meta-access-same-hidden-system 0
+observe meta-creation-recent-hidden-system 1
+observe meta-copy-temporary 0
+observe meta-src-attr-temporary 0x100
+observe meta-dst-attr-temporary 0x120
+observe meta-creation-same-temporary 0
+observe meta-write-same-temporary 1
+observe meta-access-same-temporary 0
+observe meta-creation-recent-temporary 1
+observe meta-copy-not-indexed 0
+observe meta-src-attr-not-indexed 0x2000
+observe meta-dst-attr-not-indexed 0x20
+observe meta-creation-same-not-indexed 0
+observe meta-write-same-not-indexed 1
+observe meta-access-same-not-indexed 0
+observe meta-creation-recent-not-indexed 1
+observe meta-over-readonly 5
+observe meta-over-readonly-old 1
+observe meta-over-hidden 5
+observe meta-over-hidden-old 1
+observe meta-hidden-over-hidden 0
+observe meta-fail-if-exists 80
+observe meta-fail-if-exists-old 1
+observe meta-over-longer 0
+observe meta-over-longer-ok 1
+observe meta-missing-src 2
+observe meta-src-dir 5
+observe meta-dst-dir 5
+observe meta-dst-parent-missing 3
+observe meta-bad-flags 87
+observe meta-empty-dst 3
+observe share-hold-src-none 0
+observe share-copy-src-none 32
+observe share-dst-old-src-none 1
+observe share-dst-new-src-none 0
+observe share-hold-src-read 0
+observe share-copy-src-read 0
+observe share-dst-old-src-read 0
+observe share-dst-new-src-read 1
+observe share-hold-src-write-share-read 0
+observe share-copy-src-write-share-read 0
+observe share-dst-old-src-write-share-read 0
+observe share-dst-new-src-write-share-read 1
+observe share-hold-src-read-share-rw 0
+observe share-copy-src-read-share-rw 0
+observe share-dst-old-src-read-share-rw 0
+observe share-dst-new-src-read-share-rw 1
+observe share-hold-dst-none 0
+observe share-copy-dst-none 32
+observe share-dst-old-dst-none 1
+observe share-dst-new-dst-none 0
+observe share-hold-dst-read 0
+observe share-copy-dst-read 32
+observe share-dst-old-dst-read 1
+observe share-dst-new-dst-read 0
+observe share-hold-dst-rwd 0
+observe share-copy-dst-rwd 0
+observe share-dst-old-dst-rwd 0
+observe share-dst-new-dst-rwd 1
+observe share-hold-dst-attr-only 0
+observe share-copy-dst-attr-only 0
+observe share-dst-old-dst-attr-only 0
+observe share-dst-new-dst-attr-only 1
+observe self-same 32
+observe self-src-ok-same 1
+observe self-case 32
+observe self-src-ok-case 1
+observe self-dot 32
+observe self-src-ok-dot 1
+observe self-link-made 0
+observe self-link 32
+observe self-src-ok-link 1
+observe c2-5 0x0
+observe c2-error-5 0
+observe c2-msgs-5 4
+observe c2-5-0 type=3 stream=1 chunk=0 chunk-size=0 stream-size=5 stream-done=0 total=5 done=0 flags=0x0
+observe c2-5-1 type=1 stream=1 chunk=0 chunk-size=5 stream-size=5 stream-done=0 total=5 done=0 flags=0x0
+observe c2-5-2 type=2 stream=1 chunk=0 chunk-size=5 stream-size=5 stream-done=5 total=5 done=5 flags=0x0
+observe c2-5-3 type=4 stream=1 chunk=0 chunk-size=0 stream-size=5 stream-done=5 total=5 done=5 flags=0x0
+observe c2-exists-5 1
+observe c2-old-5 0
+observe c2-hash-ok-5 1
+observe c2-4m1 0x0
+observe c2-error-4m1 0
+observe c2-msgs-4m1 12
+observe c2-4m1-0 type=3 stream=1 chunk=0 chunk-size=0 stream-size=4194305 stream-done=0 total=4194305 done=0 flags=0x0
+observe c2-4m1-1 type=1 stream=1 chunk=0 chunk-size=1048576 stream-size=4194305 stream-done=0 total=4194305 done=0 flags=0x0
+observe c2-4m1-2 type=1 stream=1 chunk=1 chunk-size=1048576 stream-size=4194305 stream-done=0 total=4194305 done=0 flags=0x0
+observe c2-4m1-3 type=1 stream=1 chunk=2 chunk-size=1048576 stream-size=4194305 stream-done=0 total=4194305 done=0 flags=0x0
+observe c2-4m1-4 type=2 stream=1 chunk=0 chunk-size=1048576 stream-size=4194305 stream-done=1048576 total=4194305 done=1048576 flags=0x0
+observe c2-4m1-5 type=1 stream=1 chunk=3 chunk-size=1048576 stream-size=4194305 stream-done=0 total=4194305 done=0 flags=0x0
+observe c2-4m1-6 type=2 stream=1 chunk=1 chunk-size=1048576 stream-size=4194305 stream-done=2097152 total=4194305 done=2097152 flags=0x0
+observe c2-4m1-7 type=1 stream=1 chunk=4 chunk-size=1048576 stream-size=4194305 stream-done=0 total=4194305 done=0 flags=0x0
+observe c2-4m1-8 type=2 stream=1 chunk=2 chunk-size=1048576 stream-size=4194305 stream-done=3145728 total=4194305 done=3145728 flags=0x0
+observe c2-4m1-9 type=2 stream=1 chunk=3 chunk-size=1048576 stream-size=4194305 stream-done=4194304 total=4194305 done=4194304 flags=0x0
+observe c2-4m1-10 type=2 stream=1 chunk=4 chunk-size=1 stream-size=4194305 stream-done=4194305 total=4194305 done=4194305 flags=0x0
+observe c2-4m1-11 type=4 stream=1 chunk=0 chunk-size=0 stream-size=4194305 stream-done=4194305 total=4194305 done=4194305 flags=0x0
+observe c2-exists-4m1 1
+observe c2-old-4m1 0
+observe c2-hash-ok-4m1 1
+observe c2-cancel-1 0x800704d3
+observe c2-error-cancel-1 1235
+observe c2-msgs-cancel-1 3
+observe c2-cancel-1-0 type=3 stream=1 chunk=0 chunk-size=0 stream-size=4194305 stream-done=0 total=4194305 done=0 flags=0x0
+observe c2-cancel-1-1 type=1 stream=1 chunk=0 chunk-size=1048576 stream-size=4194305 stream-done=0 total=4194305 done=0 flags=0x0
+observe c2-cancel-1-2 type=4 stream=1 chunk=0 chunk-size=0 stream-size=4194305 stream-done=0 total=4194305 done=0 flags=0x0
+observe c2-exists-cancel-1 0
+observe c2-old-cancel-1 0
+observe c2-hash-ok-cancel-1 0
+observe c2-cancel-3 0x800704d3
+observe c2-error-cancel-3 1235
+observe c2-msgs-cancel-3 5
+observe c2-cancel-3-0 type=3 stream=1 chunk=0 chunk-size=0 stream-size=4194305 stream-done=0 total=4194305 done=0 flags=0x0
+observe c2-cancel-3-1 type=1 stream=1 chunk=0 chunk-size=1048576 stream-size=4194305 stream-done=0 total=4194305 done=0 flags=0x0
+observe c2-cancel-3-2 type=1 stream=1 chunk=1 chunk-size=1048576 stream-size=4194305 stream-done=0 total=4194305 done=0 flags=0x0
+observe c2-cancel-3-3 type=1 stream=1 chunk=2 chunk-size=1048576 stream-size=4194305 stream-done=0 total=4194305 done=0 flags=0x0
+observe c2-cancel-3-4 type=4 stream=1 chunk=0 chunk-size=0 stream-size=4194305 stream-done=0 total=4194305 done=0 flags=0x0
+observe c2-exists-cancel-3 0
+observe c2-old-cancel-3 0
+observe c2-hash-ok-cancel-3 0
+observe c2-cancel-1-old 0x800704d3
+observe c2-error-cancel-1-old 1235
+observe c2-msgs-cancel-1-old 3
+observe c2-cancel-1-old-0 type=3 stream=1 chunk=0 chunk-size=0 stream-size=4194305 stream-done=0 total=4194305 done=0 flags=0x0
+observe c2-cancel-1-old-1 type=1 stream=1 chunk=0 chunk-size=1048576 stream-size=4194305 stream-done=0 total=4194305 done=0 flags=0x0
+observe c2-cancel-1-old-2 type=4 stream=1 chunk=0 chunk-size=0 stream-size=4194305 stream-done=0 total=4194305 done=0 flags=0x0
+observe c2-exists-cancel-1-old 0
+observe c2-old-cancel-1-old 0
+observe c2-hash-ok-cancel-1-old 0
+observe c2-stop-3 0x800704d3
+observe c2-error-stop-3 1235
+observe c2-msgs-stop-3 5
+observe c2-stop-3-0 type=3 stream=1 chunk=0 chunk-size=0 stream-size=4194305 stream-done=0 total=4194305 done=0 flags=0x0
+observe c2-stop-3-1 type=1 stream=1 chunk=0 chunk-size=1048576 stream-size=4194305 stream-done=0 total=4194305 done=0 flags=0x0
+observe c2-stop-3-2 type=1 stream=1 chunk=1 chunk-size=1048576 stream-size=4194305 stream-done=0 total=4194305 done=0 flags=0x0
+observe c2-stop-3-3 type=1 stream=1 chunk=2 chunk-size=1048576 stream-size=4194305 stream-done=0 total=4194305 done=0 flags=0x0
+observe c2-stop-3-4 type=4 stream=1 chunk=0 chunk-size=0 stream-size=4194305 stream-done=0 total=4194305 done=0 flags=0x0
+observe c2-exists-stop-3 0
+observe c2-old-stop-3 0
+observe c2-hash-ok-stop-3 0
+observe c2-quiet-1 0x0
+observe c2-error-quiet-1 0
+observe c2-msgs-quiet-1 2
+observe c2-quiet-1-0 type=3 stream=1 chunk=0 chunk-size=0 stream-size=4194305 stream-done=0 total=4194305 done=0 flags=0x0
+observe c2-quiet-1-1 type=1 stream=1 chunk=0 chunk-size=1048576 stream-size=4194305 stream-done=0 total=4194305 done=0 flags=0x0
+observe c2-exists-quiet-1 1
+observe c2-old-quiet-1 0
+observe c2-hash-ok-quiet-1 1
+observe c2-flag-at-2 0x800704d3
+observe c2-error-flag-at-2 1235
+observe c2-msgs-flag-at-2 4
+observe c2-flag-at-2-0 type=3 stream=1 chunk=0 chunk-size=0 stream-size=4194305 stream-done=0 total=4194305 done=0 flags=0x0
+observe c2-flag-at-2-1 type=1 stream=1 chunk=0 chunk-size=1048576 stream-size=4194305 stream-done=0 total=4194305 done=0 flags=0x0
+observe c2-flag-at-2-2 type=1 stream=1 chunk=1 chunk-size=1048576 stream-size=4194305 stream-done=0 total=4194305 done=0 flags=0x0
+observe c2-flag-at-2-3 type=4 stream=1 chunk=0 chunk-size=0 stream-size=4194305 stream-done=0 total=4194305 done=0 flags=0x0
+observe c2-exists-flag-at-2 0
+observe c2-old-flag-at-2 0
+observe c2-hash-ok-flag-at-2 0
+observe c2-flag-preset 0x800704d3
+observe c2-error-flag-preset 1235
+observe c2-msgs-flag-preset 2
+observe c2-flag-preset-0 type=3 stream=1 chunk=0 chunk-size=0 stream-size=4194305 stream-done=0 total=4194305 done=0 flags=0x0
+observe c2-flag-preset-1 type=4 stream=1 chunk=0 chunk-size=0 stream-size=4194305 stream-done=0 total=4194305 done=0 flags=0x0
+observe c2-exists-flag-preset 0
+observe c2-old-flag-preset 0
+observe c2-hash-ok-flag-preset 0
+observe c2-bad-size 0x80070057
+observe c2-error-bad-size 2
+observe c2-msgs-bad-size 0
+observe c2-exists-bad-size 0
+observe c2-old-bad-size 0
+observe c2-hash-ok-bad-size 0
+observe c2-null-ex 0x0
+observe c2-fail-if-exists 0x80070050
+observe c2-missing-src 0x80070002
+observe mv-rename 0
+observe mv-rename-calls 0
+observe mv-rename-ok 1
+observe mv-collide 183
+observe mv-replace 0
+observe mv-replace-calls 0
+observe mv-cross-volume 1
+observe mv-cross-nocopy 17
+observe mv-cross 0
+observe calls-mv-cross 19
+observe cb-mv-cross-0 reason=1 stream=1 total=17825801 done=0 ssize=17825801 sdone=0 dsize=17825801 dpos=0 thread=1 src=1 dst=1 data=1
+observe cb-mv-cross-1 reason=0 stream=1 total=17825801 done=1048576 ssize=17825801 sdone=1048576 dsize=17825801 dpos=0 thread=1 src=1 dst=1 data=1
+observe cb-mv-cross-2 reason=0 stream=1 total=17825801 done=2097152 ssize=17825801 sdone=2097152 dsize=17825801 dpos=0 thread=1 src=1 dst=1 data=1
+observe cb-mv-cross-3 reason=0 stream=1 total=17825801 done=3145728 ssize=17825801 sdone=3145728 dsize=17825801 dpos=0 thread=1 src=1 dst=1 data=1
+observe cb-mv-cross-4 reason=0 stream=1 total=17825801 done=4194304 ssize=17825801 sdone=4194304 dsize=17825801 dpos=0 thread=1 src=1 dst=1 data=1
+observe cb-mv-cross-5 reason=0 stream=1 total=17825801 done=5242880 ssize=17825801 sdone=5242880 dsize=17825801 dpos=0 thread=1 src=1 dst=1 data=1
+observe cb-mv-cross-6 reason=0 stream=1 total=17825801 done=6291456 ssize=17825801 sdone=6291456 dsize=17825801 dpos=0 thread=1 src=1 dst=1 data=1
+observe cb-mv-cross-7 reason=0 stream=1 total=17825801 done=7340032 ssize=17825801 sdone=7340032 dsize=17825801 dpos=0 thread=1 src=1 dst=1 data=1
+observe cb-mv-cross-8 reason=0 stream=1 total=17825801 done=8388608 ssize=17825801 sdone=8388608 dsize=17825801 dpos=0 thread=1 src=1 dst=1 data=1
+observe cb-mv-cross-9 reason=0 stream=1 total=17825801 done=9437184 ssize=17825801 sdone=9437184 dsize=17825801 dpos=0 thread=1 src=1 dst=1 data=1
+observe cb-mv-cross-10 reason=0 stream=1 total=17825801 done=10485760 ssize=17825801 sdone=10485760 dsize=17825801 dpos=0 thread=1 src=1 dst=1 data=1
+observe cb-mv-cross-11 reason=0 stream=1 total=17825801 done=11534336 ssize=17825801 sdone=11534336 dsize=17825801 dpos=0 thread=1 src=1 dst=1 data=1
+observe cb-mv-cross-12 reason=0 stream=1 total=17825801 done=12582912 ssize=17825801 sdone=12582912 dsize=17825801 dpos=0 thread=1 src=1 dst=1 data=1
+observe cb-mv-cross-13 reason=0 stream=1 total=17825801 done=13631488 ssize=17825801 sdone=13631488 dsize=17825801 dpos=0 thread=1 src=1 dst=1 data=1
+observe cb-mv-cross-14 reason=0 stream=1 total=17825801 done=14680064 ssize=17825801 sdone=14680064 dsize=17825801 dpos=0 thread=1 src=1 dst=1 data=1
+observe cb-mv-cross-15 reason=0 stream=1 total=17825801 done=15728640 ssize=17825801 sdone=15728640 dsize=17825801 dpos=0 thread=1 src=1 dst=1 data=1
+observe cb-mv-cross-16 reason=0 stream=1 total=17825801 done=16777216 ssize=17825801 sdone=16777216 dsize=17825801 dpos=0 thread=1 src=1 dst=1 data=1
+observe cb-mv-cross-17 reason=0 stream=1 total=17825801 done=17825792 ssize=17825801 sdone=17825792 dsize=17825801 dpos=0 thread=1 src=1 dst=1 data=1
+observe cb-mv-cross-18 reason=0 stream=1 total=17825801 done=17825801 ssize=17825801 sdone=17825801 dsize=17825801 dpos=0 thread=1 src=1 dst=1 data=1
+observe mv-cross-src-exists 0
+observe mv-cross-dst-ok 1
+observe mv-cross-cancel 1235
+observe mv-cross-cancel-calls 2
+observe mv-cross-cancel-src-ok 1
+observe mv-cross-cancel-dst-exists 0
+observe mv-cross-stop 1235
+observe mv-cross-stop-src-ok 1
+observe mv-cross-stop-dst-exists 0
+observe sp-attr-before 0x20
+observe sp-compressed-before 1048576
+observe ranges-plain 0 returned=16
+observe ranges-plain-0 0 1048576
+observe sp-zero-plain 0 returned=0
+observe sp-zero-plain-compressed 1048576
+observe sp-zero-plain-reads 1
+observe ranges-plain-after-zero 0 returned=16
+observe ranges-plain-after-zero-0 0 1048576
+observe sp-set 0 returned=0
+observe sp-attr-after 0x220
+observe sp-attr-handle 0x220
+observe sp-set-again 0 returned=0
+observe ranges-sparse-full 0 returned=16
+observe ranges-sparse-full-0 0 1048576
+observe sp-zero-64k 0 returned=0
+observe sp-zero-64k-compressed 1048576
+observe sp-zero-64k-reads 1
+observe ranges-sparse-64k 0 returned=16
+observe ranges-sparse-64k-0 0 1048576
+observe sp-zero-small 0 returned=0
+observe sp-zero-small-compressed 1048576
+observe ranges-sparse-small 0 returned=16
+observe ranges-sparse-small-0 0 1048576
+observe sp-zero-big 0 returned=0
+observe sp-zero-big-compressed 1048576
+observe ranges-sparse-big 0 returned=16
+observe ranges-sparse-big-0 0 1048576
+observe sp-zero-big-reads 1
+observe ranges-sparse-big-fresh 0 returned=16
+observe ranges-sparse-big-fresh-0 0 1048576
+observe ranges-sub 0 returned=16
+observe ranges-sub-0 200000 500000
+observe ranges-past-end 0 returned=0
+observe ranges-one-slot 0 returned=16
+observe ranges-one-slot-0 0 1048576
+observe ranges-short-out 122 returned=57005
+observe ranges-zero-len 0 returned=0
+observe ranges-neg-off 87 returned=57005
+observe ranges-huge-len 0 returned=16
+observe ranges-huge-len-0 0 1048576
+observe ranges-short-in 87 returned=57005
+observe sp-zero-reversed 87 returned=57005
+observe sp-zero-negative 87 returned=57005
+observe sp-zero-empty 0 returned=0
+observe sp-zero-short-in 87 returned=57005
+observe sp-zero-past-end 0 returned=0
+observe sp-zero-past-end-size-same 1
+observe sp-zero-over-end 0 returned=0
+observe sp-zero-over-end-size 1048576
+observe sp-extend 0
+observe sp-extend-compressed 67108864
+observe ranges-extended 0 returned=16
+observe ranges-extended-0 0 67108864
+observe sp-copy 0
+observe sp-copy-attr 0x20
+observe sp-copy-compressed 1048576
+observe sp-copy-reads 1
+observe sp-clear 0 returned=0
+observe sp-clear-attr 0x20
+observe sp-clear-compressed 1048576
+observe ranges-cleared 0 returned=16
+observe ranges-cleared-0 0 1048576
+observe sp-set-true 0 returned=0
+observe sp-set-zero-in 0 returned=0
+observe sp-set-readonly-handle 5 returned=57005
+observe sp-zero-readonly-handle 5 returned=57005
+observe ranges-readonly-handle 0 returned=16
+observe ranges-readonly-handle-0 0 1048576
+observe sp-set-attr-handle 0 returned=0
+observe ranges-attr-handle 5 returned=57005
+observe sp-set-data-handle 0 returned=0
+observe sp-set-dir 87 returned=57005
+observe ranges-dir 87 returned=57005
+observe sp-set-overlapped 0 returned=0
+observe sp-set-overlapped-result 0
+observe sp-set-overlapped-bytes 0
+observe ioctl-get-reparse 4390 returned=57005
+observe ioctl-duplicate-extents 1 returned=57005
+observe ioctl-get-compression 0 returned=2
+observe ioctl-get-ntfs-volume-data 0 returned=128
+observe ioctl-disk-geometry 87 returned=57005
+observe ioctl-storage-device-number 87 returned=57005
+observe ioctl-code-zero 87 returned=57005
+observe ioctl-private-fs-function 1 returned=57005
+observe ioctl-bad-handle 6 returned=57005
+observe vd-export 1
+observe vd-unprivileged 1314
+observe vd-bad-handle 6
+observe vd-adjust 0
+observe vd-privileged 1314
+observe vd-lower 1314
+observe vd-same 1314
+observe vd-past-end 1314
+observe vd-negative 1314
+observe vd-to-end 1314
+observe vd-readonly-handle 5
+observe vd-sparse 0
+m9 copy probe: done
