@@ -13,3 +13,4 @@ seh-throw-catch               ready     guest   bench_seh.exe             20000
 printf                        ready     guest   bench_printf.exe          100000
 pipe-ping-pong                ready     guest   bench_pipe.exe            20000
 pipe-stream                   ready     guest   bench_pipe_stream.exe     4096
+file-read-write               ready     guest   bench_file_rw.exe         100000

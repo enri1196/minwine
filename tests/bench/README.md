@@ -77,6 +77,7 @@ Imports must be standard Windows exports, never `Minwine*`.
 | `printf` | one `fprintf` record to a binary file, return value and final bytes checked |
 | `pipe-ping-pong` | one 64-byte message round trip between two threads through a message-type named pipe (M9 Task 15 fix, D285) |
 | `pipe-stream` | one 4,096-byte chunk through a byte-type named pipe with 65,536-byte quotas, every byte checked (D285) |
+| `file-read-write` | one 64-byte `WriteFile` and one 64-byte `ReadFile` at an explicit offset of an open synchronous handle, every byte checked (M9 Task 15 step 3) |
 
 `printf` measures **fprintf-to-file throughput** (D180). It makes 100,000
 calls with `%08u %s %.6f\n`, `(unsigned)i`, `"minwine"`, `1.25`, for
