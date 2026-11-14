@@ -11,10 +11,19 @@
 # waiting lock (observe lines); 1,000 rounds of a counter under the lock in
 # each of two processes. Self-checking against Microsoft's documentation
 # and the native observations of probe run 43567497681
-# (docs/m9-evidence/task15-s3-r1-windows); no goldens.
+# (docs/m9-evidence/task15-s3-r1-windows); no goldens. The native-windows
+# profile is claimed by run 43570857835 (windows-2025, Windows Server 2025
+# build 10.0.26100.33674, built from e3700a7): "m9 locks: pass", exit 0, with
+# the observe lines ex-h1-65-10-over-other-zero 33,
+# sh-h1-15-0-inside-own-exclusive 0 (minwine prints the same),
+# ov-wait-call-returned 1 and ov-wait-call 997 (minwine waits on the calling
+# thread and prints ov-wait-call-returned 0, ov-wait-call-after-unlock 0: the
+# difference D288 and D291 record). Evidence:
+# docs/m9-evidence/task15-s3-r2-windows.
 exe = m9_locks.exe
 since = M9
 oracle = no
 timeout-seconds = 300
 profiles = no-display native-windows
 release-profiles = no-display native-windows
+windows-evidence = docs/m9-evidence/task15-s3-r2-windows

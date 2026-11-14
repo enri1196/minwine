@@ -6,7 +6,10 @@
 # exits or is terminated holding a lock, waiting, overlapped and cancelled
 # locks, deleted, replaced and aliased files, directories and access rights.
 # Native Windows only: the values settle the rules the documentation leaves
-# open for the step 3 decisions.
+# open for the step 3 decisions: run 43567497681 (r1, D288;
+# docs/m9-evidence/task15-s3-r1-windows) and run 43570857835 (r2, with the
+# overlapped waiting thread kept alive, zero-length owners and ends past
+# 2^64; D291; docs/m9-evidence/task15-s3-r2-windows).
 exe = m9_lock_probe.exe
 since = M9
 oracle = no
