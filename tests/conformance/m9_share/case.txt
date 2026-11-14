@@ -14,10 +14,15 @@
 # native observations of probe run 43574101400
 # (docs/m9-evidence/task15-s4-r1-windows); no goldens. A directory renamed
 # with a file open inside is an observe line (Windows refuses it, minwine
-# renames it: the difference D293 records).
+# renames it: the difference D293 records). The native-windows profile is
+# claimed by run 43596712656 (windows-2025, Windows Server 2025 build
+# 10.0.26100.33674, built from 2472911): "m9 share: pass", exit 0, with
+# observe dirmv 32 (minwine prints dirmv 0). Evidence:
+# docs/m9-evidence/task15-s4-r2-windows.
 exe = m9_share.exe
 since = M9
 oracle = no
 timeout-seconds = 300
 profiles = no-display native-windows
 release-profiles = no-display native-windows
+windows-evidence = docs/m9-evidence/task15-s4-r2-windows

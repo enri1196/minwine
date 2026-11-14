@@ -1,0 +1,8 @@
+share: ok
+delete: ok
+observe dirmv-ready 0
+observe dirmv 32
+observe dirmv-exit 0
+rename: ok
+stress: ok
+m9 share: pass
