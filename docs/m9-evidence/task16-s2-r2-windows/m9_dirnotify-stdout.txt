@@ -1,0 +1,84 @@
+names record 1 a
+names record 4 a
+names record 5 b
+names record 1 d
+names record 2 b
+names record 2 d
+names record 1 c
+names record 2 c
+names record 1 e
+child: ok
+tree record 1 s
+tree record 1 s\u
+tree record 1 s\u\f
+tree record 2 s\u\f
+tree record 1 s\g
+subtree: ok
+observe buf-overflow-result 0
+observe buf-overflow-status 268
+observe find-missing-error 2
+buffer: ok
+observe close-status 267
+observe rmdir-child 0
+observe rmdir-signalled 1
+observe rmdir-status 3221225558
+endings: ok
+observe zero-filter 87
+observe on-a-file 87
+observe no-list-access 5
+observe extended-class 0
+observe later-filter-dir-reported 0
+errors: ok
+observe stress-cancelled 499
+observe stress-cleaned 500
+observe stress-changed 1
+stress: ok
+observe ext-call-bytes 86
+observe ext-00-offset-mod-8 0
+observe ext-00-action 1
+observe ext-00-name-first-char 102
+observe ext-00-name-bytes 2
+observe ext-00-size 0
+observe ext-00-allocated 0
+observe ext-00-attributes 32
+observe ext-00-times-nonzero 4
+observe ext-00-id-is-f 1
+observe ext-00-id-is-pre 0
+observe ext-00-parent-is-dir 1
+observe ext-call-bytes 266
+observe ext-01-offset-mod-8 0
+observe ext-01-action 4
+observe ext-01-name-first-char 102
+observe ext-01-name-bytes 2
+observe ext-01-size 3000
+observe ext-01-allocated 4096
+observe ext-01-attributes 32
+observe ext-01-times-nonzero 4
+observe ext-01-id-is-f 1
+observe ext-01-id-is-pre 0
+observe ext-01-parent-is-dir 1
+observe ext-02-offset-mod-8 0
+observe ext-02-action 5
+observe ext-02-name-first-char 103
+observe ext-02-name-bytes 2
+observe ext-02-size 3000
+observe ext-02-allocated 4096
+observe ext-02-attributes 32
+observe ext-02-times-nonzero 4
+observe ext-02-id-is-f 1
+observe ext-02-id-is-pre 0
+observe ext-02-parent-is-dir 1
+observe ext-03-offset-mod-8 0
+observe ext-03-action 2
+observe ext-03-name-first-char 112
+observe ext-03-name-bytes 6
+observe ext-03-size 5
+observe ext-03-allocated 8
+observe ext-03-attributes 32
+observe ext-03-times-nonzero 4
+observe ext-03-id-is-f 0
+observe ext-03-id-is-pre 1
+observe ext-03-parent-is-dir 1
+observe ext-records 4
+extended: ok
+m9 dirnotify: pass
