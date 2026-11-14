@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-14
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D296
 - **Superseded by:** —
 
 **Decision.** The user decided on 2026-11-14 the four points D293 left marked
