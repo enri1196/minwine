@@ -10,11 +10,17 @@
 # a cancel or a close. Self-checking: the relations Windows permits are
 # checked (each name once, a rename's old name right before its new name,
 # each name's changes in order); every value D297 marks a default is an
-# observe line until a native run settles it. No goldens. The native-windows
-# profile has no run yet (it needs the user's approval).
+# observe line. No goldens. Native run r1 (43601710163, built from a41a8c2)
+# showed a move between two directories of the tree is removed then added
+# (D299). The native-windows profile is claimed by run 43620897001
+# (windows-2025, Windows Server 2025 build 10.0.26100.33674, built from
+# bd24a53): "m9 dirnotify: pass", exit 0, with observe extended-class 0
+# (minwine prints 50: the difference D299 records). Evidence:
+# docs/m9-evidence/task16-s1-r2-windows.
 exe = m9_dirnotify.exe
 since = M9
 oracle = no
 timeout-seconds = 300
 profiles = no-display native-windows
-release-profiles = no-display
+release-profiles = no-display native-windows
+windows-evidence = docs/m9-evidence/task16-s1-r2-windows

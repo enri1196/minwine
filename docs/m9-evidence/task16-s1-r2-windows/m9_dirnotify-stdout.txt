@@ -1,0 +1,36 @@
+names record 1 a
+names record 4 a
+names record 5 b
+names record 1 d
+names record 2 b
+names record 2 d
+names record 1 c
+names record 2 c
+names record 1 e
+child: ok
+tree record 1 s
+tree record 1 s\u
+tree record 1 s\u\f
+tree record 2 s\u\f
+tree record 1 s\g
+subtree: ok
+observe buf-overflow-result 0
+observe buf-overflow-status 268
+observe find-missing-error 2
+buffer: ok
+observe close-status 267
+observe rmdir-child 0
+observe rmdir-signalled 1
+observe rmdir-status 3221225558
+endings: ok
+observe zero-filter 87
+observe on-a-file 87
+observe no-list-access 5
+observe extended-class 0
+observe later-filter-dir-reported 0
+errors: ok
+observe stress-cancelled 499
+observe stress-cleaned 500
+observe stress-changed 1
+stress: ok
+m9 dirnotify: pass
