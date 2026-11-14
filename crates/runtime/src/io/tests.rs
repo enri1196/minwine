@@ -1015,3 +1015,233 @@ fn guarded_copy_child() {
     drop(reactor);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+// ---- M9 Task 16 (D297): directory change notifications on the reactor
+
+/// Region for notify records (inside BUFS, past the first 1,000 slots).
+const NOTIFY_BUF: u64 = BUFS + 64 * 1000;
+const NOTIFY_LEN: u64 = 0x1_0000;
+
+impl P {
+    /// `C:\<rel>` opened as an asynchronous directory for listing.
+    fn dir_handle(&self, rel: &str) -> Handle {
+        std::fs::create_dir_all(self.dir.join(rel)).unwrap();
+        self.set_oa(Handle::NULL, &format!(r"\??\C:\{rel}"));
+        let access = acc::FILE_LIST_DIRECTORY | acc::SYNCHRONIZE;
+        // Share all, FILE_OPEN, FILE_DIRECTORY_FILE, no synchronous option.
+        let s = self.call(Sysno::NtCreateFile, &[OUT, access as u64, OA, iosb(N - 1), 0, 0, 7, 1, 1, 0, 0]);
+        assert_eq!(s, NtStatus::SUCCESS);
+        Handle(self.mem.read_u64(OUT).unwrap())
+    }
+
+    fn notify(&self, h: Handle, e: Handle, i: u64, filter: u32, tree: bool) -> NtStatus {
+        self.call(
+            Sysno::NtNotifyChangeDirectoryFile,
+            &[h.0, e.0, 0, 0, iosb(i), NOTIFY_BUF, NOTIFY_LEN, filter as u64, tree as u64],
+        )
+    }
+
+    /// The records a completed request `i` wrote.
+    fn records(&self, i: u64) -> Vec<(u32, String)> {
+        let (status, info) = self.iosb(i);
+        assert_eq!(status, NtStatus::SUCCESS);
+        let mut out = Vec::new();
+        let mut off = 0u64;
+        while off < info {
+            let next = self.mem.read_u32(NOTIFY_BUF + off).unwrap() as u64;
+            let action = self.mem.read_u32(NOTIFY_BUF + off + 4).unwrap();
+            let len = self.mem.read_u32(NOTIFY_BUF + off + 8).unwrap() as usize;
+            let raw = self.mem.read_vec(NOTIFY_BUF + off + 12, len).unwrap();
+            let units: Vec<u16> = raw.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+            out.push((action, String::from_utf16(&units).unwrap()));
+            if next == 0 {
+                break;
+            }
+            off += next;
+        }
+        out
+    }
+
+    /// Records from repeated requests until `want` of them came, in order.
+    fn collect(&self, h: Handle, e: Handle, filter: u32, tree: bool, want: usize) -> Vec<(u32, String)> {
+        let mut got = Vec::new();
+        while got.len() < want {
+            match self.notify(h, e, 0, filter, tree) {
+                NtStatus::PENDING => assert_eq!(self.wait(e), NtStatus::SUCCESS),
+                s => assert_eq!(s, NtStatus::SUCCESS),
+            }
+            got.extend(self.records(0));
+        }
+        got
+    }
+}
+
+fn names(v: &[(u32, &str)]) -> Vec<(u32, String)> {
+    v.iter().map(|&(a, n)| (a, n.to_string())).collect()
+}
+
+#[test]
+fn another_process_changes_reach_a_pending_directory_request_on_the_reactor() {
+    use nt_types::file::notify as n;
+    if !ring_available() {
+        return;
+    }
+    let p = P::new("dirnotify");
+    let h = p.dir_handle("w");
+    let e = p.event();
+    let filter = n::CHANGE_FILE_NAME | n::CHANGE_DIR_NAME;
+    // The first call makes the watch and pends on the reactor.
+    assert_eq!(p.notify(h, e, 0, filter, true), NtStatus::PENDING);
+    // Another process creates, renames and deletes (sh is not this one).
+    let status = Command::new("sh")
+        .args(["-c", "touch a && mv a b && mkdir d && rm b && mkdir -p s/t/u && touch s/t/u/f"])
+        .current_dir(p.dir.join("w"))
+        .status()
+        .unwrap();
+    assert!(status.success());
+    assert_eq!(p.wait(e), NtStatus::SUCCESS);
+    let mut got = p.records(0);
+    // The rest is kept by the watch and comes with the next requests. The
+    // relations Windows permits: each name once, the pair adjacent, the
+    // subtree's new names (made before its watches could exist) all there.
+    let want = names(&[
+        (n::ACTION_ADDED, "a"),
+        (n::ACTION_RENAMED_OLD_NAME, "a"),
+        (n::ACTION_RENAMED_NEW_NAME, "b"),
+        (n::ACTION_ADDED, "d"),
+        (n::ACTION_REMOVED, "b"),
+        (n::ACTION_ADDED, "s"),
+        (n::ACTION_ADDED, r"s\t"),
+        (n::ACTION_ADDED, r"s\t\u"),
+        (n::ACTION_ADDED, r"s\t\u\f"),
+    ]);
+    if got.len() < want.len() {
+        got.extend(p.collect(h, e, filter, true, want.len() - got.len()));
+    }
+    assert_eq!(got, want);
+    assert!(p.idle());
+    assert_eq!(p.call(Sysno::NtClose, &[h.0]), NtStatus::SUCCESS);
+}
+
+#[test]
+fn a_thousand_cancels_and_closes_each_end_a_directory_request_once_and_free_its_watch() {
+    use nt_types::file::notify as n;
+    if !ring_available() {
+        return;
+    }
+    let p = P::new("dirnotify-stress");
+    std::fs::create_dir_all(p.dir.join("busy")).unwrap();
+    // Changes keep coming while requests are cancelled and closed.
+    let stop = Arc::new(AtomicBool::new(false));
+    let churn = {
+        let (stop, dir) = (stop.clone(), p.dir.join("busy"));
+        std::thread::spawn(move || {
+            let mut i = 0u64;
+            while !stop.load(Ordering::Relaxed) {
+                let f = dir.join(format!("f{}", i % 8));
+                let _ = std::fs::write(&f, b"x");
+                let _ = std::fs::remove_file(&f);
+                i += 1;
+                std::thread::sleep(Duration::from_micros(200));
+            }
+        })
+    };
+    let e = p.event();
+    let filter = n::CHANGE_FILE_NAME;
+    let mut watches = Vec::new();
+    let mut outcomes = std::collections::BTreeMap::<u32, usize>::new();
+    for round in 0..1000u32 {
+        let h = p.dir_handle("busy");
+        p.mem.write(iosb(0), &[0xEE; 16]).unwrap();
+        let first = p.notify(h, e, 0, filter, false);
+        if first == NtStatus::PENDING {
+            let w = p.gw.with_nt_layer(|nt| match nt.handles().get(h).map(|x| x.object.clone()) {
+                Ok(nt_layer::Object::File(f)) => f.watch.lock().unwrap().as_ref().map(Arc::downgrade),
+                _ => None,
+            });
+            watches.push(w.expect("a watch"));
+            // Even rounds cancel, then close after the outcome; odd rounds
+            // close with the request still waiting.
+            if round % 2 == 0 {
+                let _ = p.cancel(h, 0);
+                assert_eq!(p.wait(e), NtStatus::SUCCESS, "round {round}: one outcome");
+                assert_eq!(p.call(Sysno::NtClose, &[h.0]), NtStatus::SUCCESS);
+            } else {
+                assert_eq!(p.call(Sysno::NtClose, &[h.0]), NtStatus::SUCCESS);
+                assert_eq!(p.wait(e), NtStatus::SUCCESS, "round {round}: one outcome");
+            }
+            let (status, info) = p.iosb(0);
+            assert!(
+                matches!(status, NtStatus::SUCCESS | NtStatus::CANCELLED | NtStatus::NOTIFY_CLEANUP)
+                    && (status == NtStatus::SUCCESS || info == 0),
+                "round {round}: {status:?} {info}"
+            );
+            *outcomes.entry(status.0).or_default() += 1;
+        } else {
+            // Recorded changes completed the call before it returned.
+            assert!(matches!(first, NtStatus::SUCCESS | NtStatus::NOTIFY_ENUM_DIR), "round {round}: {first:?}");
+            assert_eq!(p.call(Sysno::NtClose, &[h.0]), NtStatus::SUCCESS);
+            *outcomes.entry(first.0).or_default() += 1;
+        }
+        p.until("the request to retire", || p.idle());
+    }
+    stop.store(true, Ordering::Relaxed);
+    churn.join().unwrap();
+    p.until("every watch to go", || watches.iter().all(|w| w.upgrade().is_none()));
+    assert!(p.idle());
+    // Both endings were exercised.
+    assert!(outcomes.contains_key(&NtStatus::CANCELLED.0), "{outcomes:?}");
+    assert!(outcomes.contains_key(&NtStatus::NOTIFY_CLEANUP.0), "{outcomes:?}");
+}
+
+#[test]
+fn the_reactor_reads_a_watch_between_requests_so_a_new_subdirectory_keeps_its_history() {
+    use nt_types::file::notify as n;
+    if !ring_available() {
+        return;
+    }
+    let p = P::new("dirnotify-bg");
+    let h = p.dir_handle("bg");
+    let e = p.event();
+    let filter = n::CHANGE_FILE_NAME | n::CHANGE_DIR_NAME;
+    assert_eq!(p.notify(h, e, 0, filter, true), NtStatus::PENDING);
+    let background = p.gw.with_nt_layer(|nt| match nt.handles().get(h).map(|x| x.object.clone()) {
+        Ok(nt_layer::Object::File(f)) => f.watch.lock().unwrap().as_ref().map(|w| w.in_background()),
+        _ => None,
+    });
+    assert_eq!(background, Some(true), "the reactor reads the watch (D298)");
+    std::fs::write(p.dir.join("bg/x"), b"").unwrap();
+    assert_eq!(p.wait(e), NtStatus::SUCCESS);
+    assert_eq!(p.records(0), names(&[(n::ACTION_ADDED, "x")]));
+    // No request waits now. A new subdirectory gets its watch from the
+    // background read, so what happens inside it afterwards keeps its
+    // history (a rename, not only the name left at the end).
+    std::fs::create_dir(p.dir.join("bg/s")).unwrap();
+    p.until("the new subdirectory's watch", || {
+        p.gw.with_nt_layer(|nt| match nt.handles().get(h).map(|x| x.object.clone()) {
+            Ok(nt_layer::Object::File(f)) => f.watch.lock().unwrap().as_ref().is_some_and(|w| w.watched() == 2),
+            _ => false,
+        })
+    });
+    std::fs::write(p.dir.join("bg/s/f"), b"").unwrap();
+    std::fs::rename(p.dir.join("bg/s/f"), p.dir.join("bg/s/g")).unwrap();
+    let got = p.collect(h, e, filter, true, 4);
+    assert_eq!(
+        got,
+        names(&[
+            (n::ACTION_ADDED, "s"),
+            (n::ACTION_ADDED, r"s\f"),
+            (n::ACTION_RENAMED_OLD_NAME, r"s\f"),
+            (n::ACTION_RENAMED_NEW_NAME, r"s\g"),
+        ])
+    );
+    // The last close stops the background read and frees the watch.
+    let watch = p.gw.with_nt_layer(|nt| match nt.handles().get(h).map(|x| x.object.clone()) {
+        Ok(nt_layer::Object::File(f)) => f.watch.lock().unwrap().as_ref().map(Arc::downgrade),
+        _ => None,
+    });
+    assert_eq!(p.call(Sysno::NtClose, &[h.0]), NtStatus::SUCCESS);
+    let watch = watch.unwrap();
+    p.until("the watch to go", || watch.upgrade().is_none());
+    assert!(p.idle());
+}

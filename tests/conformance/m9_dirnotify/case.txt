@@ -1,0 +1,20 @@
+# M9 Task 16 (D297, D298): directory change notifications
+# (tests/guest-progs/m9_dirnotify.c). ReadDirectoryChangesW overlapped with
+# an event, with a completion routine and through a completion port, and
+# without an OVERLAPPED; ReadDirectoryChangesExW; FindFirst/Next/Close-
+# ChangeNotification. A child process creates, renames, makes, removes and
+# moves names in and out of the watched directory, and makes a tree inside a
+# subtree watch; a 64-byte first call overflows (TRUE, 0 bytes) and the next
+# change is reported again; CancelIoEx, the last close and a removed
+# directory end waiting requests; 1,000 rounds of a pending request ended by
+# a cancel or a close. Self-checking: the relations Windows permits are
+# checked (each name once, a rename's old name right before its new name,
+# each name's changes in order); every value D297 marks a default is an
+# observe line until a native run settles it. No goldens. The native-windows
+# profile has no run yet (it needs the user's approval).
+exe = m9_dirnotify.exe
+since = M9
+oracle = no
+timeout-seconds = 300
+profiles = no-display native-windows
+release-profiles = no-display

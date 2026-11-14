@@ -1164,3 +1164,46 @@ fn fs_control_file_decodes() {
     let c0 = RawCall::new(Sysno::NtFsControlFile, &[8, 0, 0, 0, 0, 0x11_400C, 0, 0, OUT, 16]);
     assert_eq!(d(c0, &m), Err(NtStatus::ACCESS_VIOLATION));
 }
+
+#[test]
+fn notify_change_directory_file_decodes() {
+    // D297: (FileHandle, Event, ApcRoutine, ApcContext, IoStatusBlock,
+    // Buffer, Length, CompletionFilter, WatchTree[, Class]).
+    let m = mem();
+    let c = |buf, len, filter, tree| {
+        RawCall::new(Sysno::NtNotifyChangeDirectoryFile, &[8, 4, 0x1000, 0x55, IOSB, buf, len, filter, tree])
+    };
+    let expect = |buffer, length, filter, watch_tree, class| {
+        Ok(NtRequest::NotifyChangeDirectoryFile {
+            file: Handle(8),
+            notify: IoNotify { event: Handle(4), apc_routine: 0x1000, apc_context: 0x55 },
+            io_status: GuestPtr::new(IOSB),
+            buffer: GuestPtr::new(buffer),
+            length,
+            filter,
+            watch_tree,
+            class,
+        })
+    };
+    // The length is the caller's (the NT layer bounds the watch's buffer);
+    // WatchTree is a BOOLEAN (its low byte); the upper halves are dropped.
+    assert_eq!(d(c(BUF, 0x1_0000_1000, 0x1_0000_0003, 0x100), &m), expect(BUF, 0x1000, 3, false, 1));
+    assert_eq!(d(c(BUF, 1 << 30, 3, 1), &m), expect(BUF, 1 << 30, 3, true, 1));
+    // A zero-length request may have no buffer.
+    assert_eq!(d(c(0, 0, 1, 0), &m), expect(0, 0, 1, false, 1));
+    // NULL with a length, misaligned, wrapping.
+    assert_eq!(d(c(0, 16, 1, 0), &m), Err(NtStatus::ACCESS_VIOLATION));
+    assert_eq!(d(c(BUF + 2, 16, 1, 0), &m), Err(NtStatus::DATATYPE_MISALIGNMENT));
+    assert_eq!(d(c(u64::MAX - 7, 16, 1, 0), &m), Err(NtStatus::ACCESS_VIOLATION));
+    // No IO_STATUS_BLOCK, or a misaligned one.
+    let no_iosb = RawCall::new(Sysno::NtNotifyChangeDirectoryFile, &[8, 0, 0, 0, 0, BUF, 16, 1, 0]);
+    assert_eq!(d(no_iosb, &m), Err(NtStatus::ACCESS_VIOLATION));
+    let odd_iosb = RawCall::new(Sysno::NtNotifyChangeDirectoryFile, &[8, 0, 0, 0, IOSB + 1, BUF, 16, 1, 0]);
+    assert_eq!(d(odd_iosb, &m), Err(NtStatus::DATATYPE_MISALIGNMENT));
+    // The Ex form carries its class.
+    let ex = RawCall::new(Sysno::NtNotifyChangeDirectoryFileEx, &[8, 4, 0x1000, 0x55, IOSB, BUF, 64, 3, 1, 2]);
+    assert_eq!(d(ex, &m), expect(BUF, 64, 3, true, 2));
+    // Wrong argument count.
+    let short = RawCall::new(Sysno::NtNotifyChangeDirectoryFile, &[8, 0, 0, 0, IOSB, BUF, 16, 1]);
+    assert!(d(short, &m).is_err());
+}

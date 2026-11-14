@@ -150,6 +150,8 @@ D54, D65) is not exported by our ntdll; it may be `Local` or `Broker`.
 | 103 | NtGetNextProcess | Broker | 5 |
 | 104 | NtCreateNamedPipeFile | Broker | 14 |
 | 105 | NtFsControlFile | Broker | 10 |
+| 106 | NtNotifyChangeDirectoryFile | Broker | 9 |
+| 107 | NtNotifyChangeDirectoryFileEx | Broker | 10 |
 
 Numbers 94 to 100 are the completion-port calls ("M9 completion ports and
 thread-pool I/O" below).
@@ -1388,6 +1390,29 @@ guests.
 - **Transfer.** Record kind 12 flags bit 5: a named client end's flow block
   follows the event fields: its directory key (bytes, 32 hex digits), slot
   `u32` and generation `u32` (non-zero).
+
+## M9 directory change notifications (D297, D298)
+
+- **`NtNotifyChangeDirectoryFile`, 106, `Broker`, argc 9,** and
+  **`NtNotifyChangeDirectoryFileEx`, 107, `Broker`, argc 10,** Windows'
+  arguments (`FileHandle, Event, ApcRoutine, ApcContext, IoStatusBlock,
+  Buffer, Length, CompletionFilter, WatchTree[, DirectoryNotifyInformationClass]`).
+  The decoder refuses a NULL buffer with a length (`STATUS_ACCESS_VIOLATION`),
+  a buffer not 4-byte aligned (`STATUS_DATATYPE_MISALIGNMENT`) and a wrapping
+  range. Class 1 (`DirectoryNotifyInformation`) only; class 2 is
+  `STATUS_NOT_SUPPORTED`, any other `STATUS_INVALID_INFO_CLASS`. The request
+  is a Task 09 request (`Operation::Notify`) whose data is
+  `FILE_NOTIFY_INFORMATION` records (`NextEntryOffset` u32 at 0, `Action` u32
+  at 4, `FileNameLength` u32 at 8, the UTF-16 name at 12; each record at a
+  multiple of 4), copied out as a read's data. Completion statuses:
+  `STATUS_SUCCESS` with the bytes, `STATUS_NOTIFY_ENUM_DIR` (0x10C) with 0 for
+  an overflow, `STATUS_NOTIFY_CLEANUP` (0x10B) at the last close,
+  `STATUS_CANCELLED`, `STATUS_DELETE_PENDING` once the directory is gone.
+- **Host side.** One inotify instance per watched directory file object
+  (a watch per subdirectory for `WatchTree`, the parent watched for the
+  directory's own removal), read in the background by the process's reactor
+  (`Executor::watch`, D298); a waiting request polls the watch's eventfd.
+  Nothing of it is guest-visible.
 
 ## M9 CreateProcess (D278)
 

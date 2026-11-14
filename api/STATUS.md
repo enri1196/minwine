@@ -8,13 +8,13 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 
 | DLL | total | tested | implemented | partial | stub | missing | unplanned | % tested |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| api-ms-win-core-* | 1671 | 439 | 101 | 107 | 2 | 1022 | 0 | 26.3% |
+| api-ms-win-core-* | 1671 | 439 | 101 | 113 | 2 | 1016 | 0 | 26.3% |
 | api-ms-win-crt-* | 2383 | 186 | 126 | 452 | 1 | 1618 | 0 | 7.8% |
-| kernel32.dll | 1669 | 467 | 116 | 100 | 2 | 984 | 0 | 28.0% |
-| ntdll.dll | 2522 | 392 | 28 | 94 | 0 | 2008 | 0 | 15.5% |
+| kernel32.dll | 1669 | 467 | 116 | 106 | 2 | 978 | 0 | 28.0% |
+| ntdll.dll | 2522 | 392 | 28 | 98 | 0 | 2004 | 0 | 15.5% |
 | ucrtbase.dll | 2387 | 186 | 126 | 452 | 1 | 1622 | 0 | 7.8% |
 | vcruntime140.dll | 71 | 12 | 1 | 4 | 0 | 54 | 0 | 16.9% |
-| **total** | 10703 | 1682 | 498 | 1209 | 6 | 7308 | 0 | 15.7% |
+| **total** | 10703 | 1682 | 498 | 1225 | 6 | 7292 | 0 | 15.7% |
 
 ### Core tier by target milestone
 
@@ -32,7 +32,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | M9 | 290 | 4 | 0 | 0 | 0 | 286 |
 | M10 | 0 | 0 | 0 | 0 | 0 | 0 |
 | M11 | 22 | 0 | 0 | 0 | 0 | 22 |
-| later | 6187 | 69 | 0 | 55 | 0 | 6063 |
+| later | 6187 | 69 | 0 | 71 | 0 | 6047 |
 | wontfix | 955 | 4 | 8 | 6 | 0 | 937 |
 
 ## Later tier
@@ -90,7 +90,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 
 ## NT syscalls (gateway table)
 
-84 of 473 NT syscalls of the target build (10.0.19045) have a number in `nt-types` (506 known across all x64 builds).
+86 of 473 NT syscalls of the target build (10.0.19045) have a number in `nt-types` (506 known across all x64 builds).
 
 | nr | syscall | class | argc |
 |---:|---|---|---:|
@@ -196,3 +196,5 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | 103 | NtGetNextProcess | Broker | 5 |
 | 104 | NtCreateNamedPipeFile | Broker | 14 |
 | 105 | NtFsControlFile | Broker | 10 |
+| 106 | NtNotifyChangeDirectoryFile | Broker | 9 |
+| 107 | NtNotifyChangeDirectoryFileEx | Broker | 10 |

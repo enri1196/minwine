@@ -729,3 +729,132 @@ pub(crate) fn prepare(
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A private directory, removed at the end.
+    struct Scratch(PathBuf);
+    impl Scratch {
+        fn new(name: &str) -> Scratch {
+            let p = std::env::temp_dir().join(format!("minwine-dirnotify-{}-{name}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&p);
+            std::fs::create_dir_all(&p).unwrap();
+            Scratch(p)
+        }
+        fn watch(&self, filter: u32, subtree: bool, length: usize) -> Watch {
+            Watch::new(&std::fs::File::open(&self.0).unwrap(), filter, subtree, length).unwrap()
+        }
+    }
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn names(data: &[u8]) -> Vec<(u32, String)> {
+        let mut out = Vec::new();
+        let mut off = 0;
+        while off < data.len() {
+            let word = |at: usize| u32::from_le_bytes(data[at..at + 4].try_into().unwrap());
+            let (next, action, len) = (word(off) as usize, word(off + 4), word(off + 8) as usize);
+            let units: Vec<u16> =
+                data[off + 12..off + 12 + len].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+            out.push((action, String::from_utf16(&units).unwrap()));
+            if next == 0 {
+                break;
+            }
+            off += next;
+        }
+        out
+    }
+
+    fn ev(wd: i32, mask: u32, cookie: u32, name: &str) -> InotifyEvent {
+        InotifyEvent { wd, mask, cookie, name: name.as_bytes().to_vec() }
+    }
+
+    #[test]
+    fn a_scanned_name_is_not_reported_again_by_its_own_create_event() {
+        let s = Scratch::new("dedupe");
+        let w = s.watch(n::CHANGE_FILE_NAME | n::CHANGE_DIR_NAME, true, 4096);
+        std::fs::create_dir(s.0.join("d")).unwrap();
+        std::fs::write(s.0.join("d/k"), b"").unwrap();
+        let mut st = w.lock();
+        let root = st.root;
+        // The directory's create: its watch and its scan, which finds k.
+        w.event(&mut st, &ev(root, m::CREATE | m::ISDIR, 0, "d"), None);
+        let dwd = *st.dirs.iter().find(|(_, p)| p.as_slice() == b"d").unwrap().0;
+        // inotify's own create of k, had the watch come first: not again.
+        w.event(&mut st, &ev(dwd, m::CREATE, 0, "k"), None);
+        let data = std::mem::take(&mut st.buffer);
+        assert_eq!(names(&data), [(n::ACTION_ADDED, "d".into()), (n::ACTION_ADDED, r"d\k".into())]);
+        assert!(st.scanned.is_empty());
+    }
+
+    #[test]
+    fn a_queue_overflow_discards_the_records_and_invents_no_name() {
+        let s = Scratch::new("qover");
+        let w = s.watch(n::CHANGE_FILE_NAME, false, 4096);
+        let mut st = w.lock();
+        let root = st.root;
+        w.event(&mut st, &ev(root, m::CREATE, 0, "a"), None);
+        assert!(!st.buffer.is_empty());
+        w.event(&mut st, &ev(-1, m::Q_OVERFLOW, 0, ""), None);
+        assert!(st.overflow && st.buffer.is_empty());
+        // Records after it are not kept until the overflow is taken.
+        w.event(&mut st, &ev(root, m::CREATE, 0, "b"), None);
+        assert!(st.buffer.is_empty());
+        drop(st);
+        assert_eq!(w.take(4096), Some((Ok((NtStatus::NOTIFY_ENUM_DIR, 0)), Vec::new())));
+        assert_eq!(w.take(4096), None);
+    }
+
+    #[test]
+    fn modifications_in_a_row_are_one_record_and_renames_pair_by_cookie() {
+        let s = Scratch::new("coalesce");
+        let w = s.watch(n::CHANGE_FILE_NAME | n::CHANGE_LAST_WRITE, false, 4096);
+        let mut st = w.lock();
+        let root = st.root;
+        for _ in 0..3 {
+            w.event(&mut st, &ev(root, m::MODIFY, 0, "f"), None);
+        }
+        w.event(&mut st, &ev(root, m::MODIFY, 0, "g"), None);
+        w.event(&mut st, &ev(root, m::MODIFY, 0, "f"), None);
+        // A pair with another cookie next is not a pair: removed, added.
+        let to = ev(root, m::MOVED_TO, 8, "y");
+        assert!(!w.event(&mut st, &ev(root, m::MOVED_FROM, 7, "x"), Some(&to)));
+        assert!(!w.event(&mut st, &to, None));
+        let to = ev(root, m::MOVED_TO, 9, "q");
+        assert!(w.event(&mut st, &ev(root, m::MOVED_FROM, 9, "p"), Some(&to)));
+        let data = std::mem::take(&mut st.buffer);
+        assert_eq!(
+            names(&data),
+            [
+                (n::ACTION_MODIFIED, "f".into()),
+                (n::ACTION_MODIFIED, "g".into()),
+                (n::ACTION_MODIFIED, "f".into()),
+                (n::ACTION_REMOVED, "x".into()),
+                (n::ACTION_ADDED, "y".into()),
+                (n::ACTION_RENAMED_OLD_NAME, "p".into()),
+                (n::ACTION_RENAMED_NEW_NAME, "q".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn names_that_cannot_be_windows_names_are_not_reported() {
+        use std::os::unix::ffi::OsStrExt;
+        let s = Scratch::new("names");
+        let w = s.watch(n::CHANGE_FILE_NAME, false, 4096);
+        std::fs::write(s.0.join(std::ffi::OsStr::from_bytes(b"bad\xff")), b"").unwrap();
+        std::fs::write(s.0.join("a:b"), b"").unwrap();
+        std::fs::write(s.0.join("ok"), b"").unwrap();
+        let (r, data) = w.take(4096).unwrap();
+        assert_eq!(r, Ok((NtStatus::SUCCESS, data.len() as u64)));
+        assert_eq!(names(&data), [(n::ACTION_ADDED, "ok".into())]);
+        assert_eq!(windows_path(b"a/b"), Some("a\\b".encode_utf16().flat_map(u16::to_le_bytes).collect()));
+        assert!(below(b"a/b", b"a") && below(b"a", b"a") && !below(b"ab", b"a"));
+        assert_eq!(join(b"", b"x"), b"x");
+    }
+}

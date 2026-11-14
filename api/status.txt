@@ -2366,3 +2366,22 @@ ntdll.dll NtCreateNamedPipeFile                         partial  tests=nt_layer:
 ntdll.dll ZwCreateNamedPipeFile                         partial  tests=nt_layer::tests::m9_pipes,nt_abi::tests   # (alias of NtCreateNamedPipeFile)
 ntdll.dll NtFsControlFile                               partial  tests=nt_layer::tests::m9_pipes,nt_layer::tests::m9_named_pipes,nt_abi::tests   # FSCTL_PIPE_PEEK, _LISTEN, _DISCONNECT and _WAIT only (Task 15, D282, D284); every other code STATUS_NOT_IMPLEMENTED (Task 17 owns the rest)
 ntdll.dll ZwFsControlFile                               partial  tests=nt_layer::tests::m9_pipes,nt_abi::tests   # (alias of NtFsControlFile)
+
+# M9 Task 16 (D297, D298): directory change notifications over one inotify
+# instance per watched directory file object, read in the background by the
+# reactor; records in FILE_NOTIFY_INFORMATION form; the buffer the first
+# call sizes, its overflow (STATUS_NOTIFY_ENUM_DIR, no bytes), the subtree's
+# watches, rename pairing by cookie, cancel, close and the directory's
+# removal. The rows stay partial: no native run has checked the defaults
+# D297 lists, the extended class is refused, and the recorded differences of
+# D297 and D298 stand; promotion is Task 47's.
+ntdll.dll NtNotifyChangeDirectoryFile                   partial  tests=nt_layer::tests::m9_dirnotify,nt_layer::dirnotify::tests,nt_abi::tests,runtime::io::tests,conformance:m9_dirnotify   # DirectoryNotifyInformation records over inotify (D297, D298)
+ntdll.dll ZwNotifyChangeDirectoryFile                   partial  tests=nt_layer::tests::m9_dirnotify,nt_abi::tests   # (alias of NtNotifyChangeDirectoryFile)
+ntdll.dll NtNotifyChangeDirectoryFileEx                 partial  tests=nt_layer::tests::m9_dirnotify,nt_abi::tests,conformance:m9_dirnotify   # class 1 only; class 2 STATUS_NOT_SUPPORTED (D297)
+ntdll.dll ZwNotifyChangeDirectoryFileEx                 partial  tests=nt_layer::tests::m9_dirnotify,nt_abi::tests   # (alias of NtNotifyChangeDirectoryFileEx)
+kernelbase.dll ReadDirectoryChangesW                    partial  tests=conformance:m9_dirnotify,runtime::io::tests   # overlapped (event, completion routine, port) and synchronous (D297)
+kernelbase.dll ReadDirectoryChangesExW                  partial  tests=conformance:m9_dirnotify   # ReadDirectoryNotifyInformation; the extended class ERROR_NOT_SUPPORTED (D297)
+kernelbase.dll FindFirstChangeNotificationW             partial  tests=conformance:m9_dirnotify   # the directory handle with a zero-length request; waits on its own event (D297)
+kernelbase.dll FindFirstChangeNotificationA             partial  tests=conformance:m9_dirnotify   # (ANSI form of FindFirstChangeNotificationW; no direct test)
+kernelbase.dll FindNextChangeNotification               partial  tests=conformance:m9_dirnotify   # the next zero-length request; the first call's filter stays (D297)
+kernelbase.dll FindCloseChangeNotification              partial  tests=conformance:m9_dirnotify   # NtClose (D297)
