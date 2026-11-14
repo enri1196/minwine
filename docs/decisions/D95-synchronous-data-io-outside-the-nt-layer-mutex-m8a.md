@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** —
 - **Milestone:** M8a
-- **Amended by:** D255
+- **Amended by:** D255, D289
 - **Superseded by:** —
 
 Read/write/flush and file position/size updates resolve owned objects under

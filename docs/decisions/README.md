@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-287 entries: 276 active, 11 superseded.
+289 entries: 278 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -119,9 +119,9 @@ is in `claude.md`, section "Decisions".
 | D92 | Claimed-range guarded copies (M8a) | active | M8a | — | — | [D92-claimed-range-guarded-copies-m8a.md](D92-claimed-range-guarded-copies-m8a.md) |
 | D93 | Typed startup and slot-free in-process lifecycle (M8a) | active | M8a | — | — | [D93-typed-startup-and-slot-free-in-process-lifecycle-m8a.md](D93-typed-startup-and-slot-free-in-process-lifecycle-m8a.md) |
 | D94 | Dedicated full-status descriptor (M8a) | active | M8a | — | — | [D94-dedicated-full-status-descriptor-m8a.md](D94-dedicated-full-status-descriptor-m8a.md) |
-| D95 | Synchronous data I/O outside the NT-layer mutex (M8a) | active | M8a | D255 | — | [D95-synchronous-data-io-outside-the-nt-layer-mutex-m8a.md](D95-synchronous-data-io-outside-the-nt-layer-mutex-m8a.md) |
+| D95 | Synchronous data I/O outside the NT-layer mutex (M8a) | active | M8a | D255, D289 | — | [D95-synchronous-data-io-outside-the-nt-layer-mutex-m8a.md](D95-synchronous-data-io-outside-the-nt-layer-mutex-m8a.md) |
 | D96 | Remove the transport after direct-path validation (M8a) | active | M8a | — | — | [D96-remove-the-transport-after-direct-path-validation-m8a.md](D96-remove-the-transport-after-direct-path-validation-m8a.md) |
-| D97 | Persistent prefixes and the C:/Z: namespace (M8a, checkpoint 5) | active | M8a | — | — | [D97-persistent-prefixes-and-the-cz-namespace-m8a-checkpoint-5.md](D97-persistent-prefixes-and-the-cz-namespace-m8a-checkpoint-5.md) |
+| D97 | Persistent prefixes and the C:/Z: namespace (M8a, checkpoint 5) | active | M8a | D289 | — | [D97-persistent-prefixes-and-the-cz-namespace-m8a-checkpoint-5.md](D97-persistent-prefixes-and-the-cz-namespace-m8a-checkpoint-5.md) |
 | D98 | RWX memory, W+X images and instruction-cache flushing (M8a, checkpoint 6) | active | M8a | — | — | [D98-rwx-memory-wx-images-and-instruction-cache-flushing-m8a-checkpoint-6.md](D98-rwx-memory-wx-images-and-instruction-cache-flushing-m8a-checkpoint-6.md) |
 | D99 | Common benchmark workloads, the comparison runner, and target-set timing (M8a) | active | M8a | — | — | [D99-common-benchmark-workloads-the-comparison-runner-and-target-set-timing-m8a.md](D99-common-benchmark-workloads-the-comparison-runner-and-target-set-timing-m8a.md) |
 | D100 | API targets across the whole ladder and the finished-milestone check (M8a) | active | M8a | — | — | [D100-api-targets-across-the-whole-ladder-and-the-finished-milestone-check-m8a.md](D100-api-targets-across-the-whole-ladder-and-the-finished-milestone-check-m8a.md) |
@@ -281,7 +281,7 @@ is in `claude.md`, section "Decisions".
 | D254 | M9 Task 08: threadpool timers keep their one guest thread; host timer sinks share the scheduler (amends D253) | active | M9 | — | — | [D254-m9-task-08-threadpool-timers-keep-one-guest-thread-host-timer-sinks-on-the-scheduler-amends-d253.md](D254-m9-task-08-threadpool-timers-keep-one-guest-thread-host-timer-sinks-on-the-scheduler-amends-d253.md) |
 | D255 | M9 Task 09: pending I/O requests, one terminal publication, and the completion arguments of NtReadFile/NtWriteFile (amends D95) | active | M9 | — | — | [D255-m9-task-09-pending-io-requests-terminal-publication-and-read-write-completion-arguments-amends-d95.md](D255-m9-task-09-pending-io-requests-terminal-publication-and-read-write-completion-arguments-amends-d95.md) |
 | D256 | M9 Task 09: item 3 closes on the NT-layer pended path; the kernelbase OVERLAPPED path moves to Task 11 | active | M9 | — | — | [D256-m9-task-09-item-3-closes-on-the-nt-layer-pended-path-the-kernelbase-overlapped-path-moves-to-task-11.md](D256-m9-task-09-item-3-closes-on-the-nt-layer-pended-path-the-kernelbase-overlapped-path-moves-to-task-11.md) |
-| D257 | M9 Task 10: one bounded io_uring reactor per process, the second executor of pending requests | active | M9 | D282, D284 | — | [D257-m9-task-10-one-bounded-io-uring-reactor-per-process-and-its-request-executor.md](D257-m9-task-10-one-bounded-io-uring-reactor-per-process-and-its-request-executor.md) |
+| D257 | M9 Task 10: one bounded io_uring reactor per process, the second executor of pending requests | active | M9 | D282, D284, D289 | — | [D257-m9-task-10-one-bounded-io-uring-reactor-per-process-and-its-request-executor.md](D257-m9-task-10-one-bounded-io-uring-reactor-per-process-and-its-request-executor.md) |
 | D258 | M9 Task 10: NtCancelIoFileEx finds pending requests; a request survives its thread; the last close cancels | active | M9 | — | — | [D258-m9-task-10-ntcanceliofileex-finds-requests-a-request-survives-its-thread-the-last-close-cancels.md](D258-m9-task-10-ntcanceliofileex-finds-requests-a-request-survives-its-thread-the-last-close-cancels.md) |
 | D259 | M9 Task 10: closes on its host tests; the guest case family and the end-to-end disabled-ring run move to Task 11 | active | M9 | — | — | [D259-m9-task-10-closes-on-its-host-tests-the-guest-case-family-and-the-end-to-end-disabled-ring-run-move-to-task-11.md](D259-m9-task-10-closes-on-its-host-tests-the-guest-case-family-and-the-end-to-end-disabled-ring-run-move-to-task-11.md) |
 | D260 | M9 Task 11: asynchronous file objects and the Win32 overlapped wrappers | active | M9 | D264 | — | [D260-m9-task-11-asynchronous-file-objects-and-the-win32-overlapped-wrappers.md](D260-m9-task-11-asynchronous-file-objects-and-the-win32-overlapped-wrappers.md) |
@@ -312,5 +312,7 @@ is in `claude.md`, section "Decisions".
 | D285 | M9 Task 15 fix: the pipe quota, a pending write and message fragments (amends D284) | active | M9 | D286, D287 | — | [D285-m9-task-15-fix-the-pipe-quota-a-pending-write-and-message-fragments-amends-d284.md](D285-m9-task-15-fix-the-pipe-quota-a-pending-write-and-message-fragments-amends-d284.md) |
 | D286 | M9 Task 15 fix: the message sender word and the flow block layout (amends D285) | active | M9 | — | — | [D286-m9-task-15-fix-the-message-sender-word-and-the-flow-block-layout-amends-d285.md](D286-m9-task-15-fix-the-message-sender-word-and-the-flow-block-layout-amends-d285.md) |
 | D287 | M9 Task 15 fix: native evidence of run r2, the quota rules confirmed and two recorded differences (amends D285) | active | M9 | — | — | [D287-m9-task-15-fix-native-evidence-of-run-r2-the-quota-rules-confirmed-and-two-recorded-differences.md](D287-m9-task-15-fix-native-evidence-of-run-r2-the-quota-rules-confirmed-and-two-recorded-differences.md) |
+| D288 | M9 Task 15 step 3: byte-range lock rules from native run r1 | active | M9 | — | — | [D288-m9-task-15-step-3-byte-range-lock-rules-from-native-run-r1.md](D288-m9-task-15-step-3-byte-range-lock-rules-from-native-run-r1.md) |
+| D289 | M9 Task 15 step 3: cross-process byte-range locks through private OFD descriptions (amends D97, D95, D257) | active | M9 | — | — | [D289-m9-task-15-step-3-cross-process-byte-range-locks-through-private-ofd-descriptions.md](D289-m9-task-15-step-3-cross-process-byte-range-locks-through-private-ofd-descriptions.md) |
 
 <!-- index:end -->
