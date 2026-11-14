@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-300 entries: 289 active, 11 superseded.
+301 entries: 290 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -324,6 +324,7 @@ is in `claude.md`, section "Decisions".
 | D297 | M9 Task 16: directory change notifications through inotify and pending requests | active | M9 | D298, D299, D300 | — | [D297-m9-task-16-directory-change-notifications-through-inotify-and-pending-requests.md](D297-m9-task-16-directory-change-notifications-through-inotify-and-pending-requests.md) |
 | D298 | M9 Task 16: the background read, names and the watched directory's removal (amends D297) | active | M9 | D299 | — | [D298-m9-task-16-the-background-read-names-and-the-watched-directorys-removal-amends-d297.md](D298-m9-task-16-the-background-read-names-and-the-watched-directorys-removal-amends-d297.md) |
 | D299 | M9 Task 16: native evidence of run r1, moves between directories and the extended class (amends D297 and D298) | active | M9 | — | — | [D299-m9-task-16-native-evidence-of-run-r1-moves-between-directories-and-the-extended-class-amends-d297-and-d298.md](D299-m9-task-16-native-evidence-of-run-r1-moves-between-directories-and-the-extended-class-amends-d297-and-d298.md) |
-| D300 | M9 Task 16: the extended notify class and the shared file-id table (amends D297) | active | M9 | — | — | [D300-m9-task-16-the-extended-notify-class-and-the-shared-file-id-table-amends-d297.md](D300-m9-task-16-the-extended-notify-class-and-the-shared-file-id-table-amends-d297.md) |
+| D300 | M9 Task 16: the extended notify class and the shared file-id table (amends D297) | active | M9 | D301 | — | [D300-m9-task-16-the-extended-notify-class-and-the-shared-file-id-table-amends-d297.md](D300-m9-task-16-the-extended-notify-class-and-the-shared-file-id-table-amends-d297.md) |
+| D301 | M9 Task 16: a removed name's extended record keeps its last known state (amends D300) | active | M9 | — | — | [D301-m9-task-16-a-removed-names-extended-record-keeps-its-last-known-state-amends-d300.md](D301-m9-task-16-a-removed-names-extended-record-keeps-its-last-known-state-amends-d300.md) |
 
 <!-- index:end -->

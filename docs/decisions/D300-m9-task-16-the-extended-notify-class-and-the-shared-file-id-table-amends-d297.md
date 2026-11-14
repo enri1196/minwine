@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-14
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D301
 - **Superseded by:** —
 
 **Decision.** `NtNotifyChangeDirectoryFileEx` accepts class 2,
