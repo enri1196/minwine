@@ -26,8 +26,9 @@
 // - stress: 1,000 rounds of a pending request ended by a cancel or a close,
 //   each with one outcome;
 // - extended: ReadDirectoryChangesExW with ReadDirectoryNotifyExtendedInformation
-//   (D300): a file created, renamed and a file that existed before the
-//   watch removed; every field of every record is printed as observe lines
+//   (D300, D301): a file created, renamed and a file that existed before the
+//   watch removed (its last known size, attributes, times and id are
+//   checked, D301); every field of every record is printed as observe lines
 //   (whether FileId and ParentFileId equal GetFileInformationByHandle's
 //   index of the file and of the directory), for a native run to compare.
 // No call blocks without a bound.
@@ -753,6 +754,19 @@ static void extended_family(void) {
             observe_field(records, "id-is-f", id == f_id);
             observe_field(records, "id-is-pre", id == pre_id);
             observe_field(records, "parent-is-dir", (unsigned long long)r->ParentFileId.QuadPart == dir_id);
+            if (r->Action == FILE_ACTION_REMOVED) {
+                // A removed name keeps its last known state (observed
+                // natively, run 43623819638, D301); its allocation stays
+                // an observe line (NTFS's small-file allocation, D301's
+                // recorded difference).
+                expect("ext-removed-size", r->FileSize.QuadPart, 5);
+                expect("ext-removed-attributes", r->FileAttributes, FILE_ATTRIBUTE_ARCHIVE);
+                expect("ext-removed-times-nonzero",
+                       (r->CreationTime.QuadPart != 0) + (r->LastModificationTime.QuadPart != 0) +
+                           (r->LastChangeTime.QuadPart != 0) + (r->LastAccessTime.QuadPart != 0),
+                       4);
+                expect("ext-removed-id-is-pre", (unsigned long long)r->FileId.QuadPart == pre_id, 1);
+            }
             records++;
             if (r->NextEntryOffset == 0)
                 break;

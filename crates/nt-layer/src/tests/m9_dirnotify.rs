@@ -645,26 +645,32 @@ fn extended_records_carry_the_ids_sizes_and_attributes_of_added_removed_renamed_
     assert_eq!(
         seen,
         [
-            (REMOVED, "old.txt", old_id, 0),
+            (REMOVED, "old.txt", old_id, 5),
             (OLD, "new.bin", new_id, 3000),
             (NEW, "renamed.bin", new_id, 3000),
             (ADDED, "in.dat", in_id, 2),
         ]
     );
-    // A removed name's other fields are 0 (D300); its parent is known.
-    assert_eq!((got[0].attributes, got[0].times, got[0].parent_id), (0, [0; 4], dir_id));
+    // A removed name keeps its last known state (D301): the first walk's
+    // snapshot here, with cluster-rounded allocation; its parent is known.
+    let removed = &got[0];
+    assert_eq!(
+        (removed.attributes, removed.allocated, removed.parent_id),
+        (nt_types::file::attribute::ARCHIVE, 4096, dir_id)
+    );
+    assert!(removed.times.iter().all(|&x| x > 0), "{:?}", removed.times);
     // Moved out of the watched directory: removed, with the cached id.
     std::fs::rename(t._dirs.path("work/x/in.dat"), t._dirs.path("outside/in2.dat")).unwrap();
     assert_eq!(t.notify_ex(h, XBUF, 0x4000, NAMES, false, EXT), NtStatus::SUCCESS);
     let got = ext_records(&t.m, XBUF, t.block().1 as usize);
-    let seen: Vec<(u32, &str, u64)> = got.iter().map(|r| (r.action, r.name.as_str(), r.file_id)).collect();
-    assert_eq!(seen, [(REMOVED, "in.dat", in_id)]);
+    let seen: Vec<(u32, &str, u64, u64)> = got.iter().map(|r| (r.action, r.name.as_str(), r.file_id, r.size)).collect();
+    assert_eq!(seen, [(REMOVED, "in.dat", in_id, 2)]);
     assert_eq!(t.notify_ex(h, XBUF, 0x4000, NAMES, false, EXT), NtStatus::PENDING);
     std::fs::remove_file(t._dirs.path("work/x/renamed.bin")).unwrap();
     t.settle(take_job(&fake));
     let got = ext_records(&t.m, XBUF, t.block().1 as usize);
-    let seen: Vec<(u32, &str, u64)> = got.iter().map(|r| (r.action, r.name.as_str(), r.file_id)).collect();
-    assert_eq!(seen, [(REMOVED, "renamed.bin", new_id)]);
+    let seen: Vec<(u32, &str, u64, u64)> = got.iter().map(|r| (r.action, r.name.as_str(), r.file_id, r.size)).collect();
+    assert_eq!(seen, [(REMOVED, "renamed.bin", new_id, 3000)]);
 }
 
 #[test]
@@ -724,4 +730,34 @@ fn the_extended_class_keeps_the_argument_buffer_and_class_rules() {
     let r = t.settle(job);
     assert_eq!(r.status, NtStatus::ACCESS_VIOLATION);
     assert_eq!(t.block(), (NtStatus::ACCESS_VIOLATION, 0));
+}
+
+#[test]
+fn a_removed_names_record_keeps_its_last_known_state_which_lags_between_sightings() {
+    let (mut t, fake, h) = T::with_dir("dn-ext-snap", "work/s");
+    // Names only: a write is not a sighting, so the removal reports the
+    // state the creation's sighting saw (D301's lag).
+    assert_eq!(t.notify_ex(h, XBUF, 0x4000, NAMES, false, EXT), NtStatus::PENDING);
+    std::fs::write(t._dirs.path("work/s/a"), b"12345").unwrap();
+    t.settle(take_job(&fake));
+    std::fs::write(t._dirs.path("work/s/a"), vec![1u8; 9000]).unwrap();
+    std::fs::remove_file(t._dirs.path("work/s/a")).unwrap();
+    assert_eq!(t.notify_ex(h, XBUF, 0x4000, NAMES, false, EXT), NtStatus::SUCCESS);
+    let got = ext_records(&t.m, XBUF, t.block().1 as usize);
+    assert_eq!((got[0].action, got[0].name.as_str(), got[0].size, got[0].allocated), (REMOVED, "a", 5, 4096));
+    // With LAST_WRITE in the filter, each write is a sighting: the removal
+    // reports the last write's size.
+    let w = t.open_dir("work/s", LIST, 0);
+    let filter = NAMES | n::CHANGE_LAST_WRITE | n::CHANGE_SIZE;
+    assert_eq!(t.notify_ex(w, XBUF, 0x4000, filter, false, EXT), NtStatus::PENDING);
+    std::fs::write(t._dirs.path("work/s/b"), b"1").unwrap();
+    t.settle(fake.jobs.lock().unwrap().pop().unwrap());
+    std::fs::write(t._dirs.path("work/s/b"), vec![1u8; 9000]).unwrap();
+    assert_eq!(t.notify_ex(w, XBUF, 0x4000, filter, false, EXT), NtStatus::SUCCESS);
+    std::fs::remove_file(t._dirs.path("work/s/b")).unwrap();
+    assert_eq!(t.notify_ex(w, XBUF, 0x4000, filter, false, EXT), NtStatus::SUCCESS);
+    let got = ext_records(&t.m, XBUF, t.block().1 as usize);
+    let last = got.last().unwrap();
+    assert_eq!((last.action, last.name.as_str(), last.size, last.allocated), (REMOVED, "b", 9000, 12288));
+    assert_eq!(last.attributes, nt_types::file::attribute::ARCHIVE);
 }

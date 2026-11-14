@@ -86,9 +86,10 @@ struct State {
     scanned: HashSet<Vec<u8>>,
     /// The last record's action and name, for coalescing (D297).
     last_key: Option<(u32, Vec<u8>)>,
-    /// Extended records (D300): each name seen, with its device and inode,
-    /// so a name that is gone still has its file id.
-    inodes: HashMap<Vec<u8>, (u64, u64)>,
+    /// Extended records (D300, D301): each name seen, with its file's
+    /// metadata then, so a name that is gone still has its file id and its
+    /// last known state.
+    inodes: HashMap<Vec<u8>, std::fs::Metadata>,
 }
 
 /// The most names a watch's inode cache keeps (D300).
@@ -99,7 +100,7 @@ const MAX_INODES: usize = 1 << 20;
 enum From<'a> {
     /// At this path below the watched directory now.
     At(&'a [u8]),
-    /// Gone: its id from the cache, its other fields 0.
+    /// Gone: its id and its last known state from the cache (D301).
     Gone,
 }
 
@@ -290,11 +291,11 @@ impl Watch {
         self.ids.is_some()
     }
 
-    /// Remember `rel`'s device and inode (D300).
+    /// Remember `rel`'s file as it is now: its device and inode (D300) and
+    /// its metadata, the last known state a removal reports (D301).
     fn remember(&self, st: &mut State, rel: &[u8], m: &std::fs::Metadata) {
-        use std::os::unix::fs::MetadataExt;
         if st.inodes.len() < MAX_INODES || st.inodes.contains_key(rel) {
-            st.inodes.insert(rel.to_vec(), (m.dev(), m.ino()));
+            st.inodes.insert(rel.to_vec(), m.clone());
         }
     }
 
@@ -438,21 +439,24 @@ impl Watch {
         // whether or not a record is made (D300).
         let (meta, key) = if self.extended() {
             use std::os::unix::fs::MetadataExt;
-            let meta = match from {
+            let now = match from {
                 From::At(p) => std::fs::symlink_metadata(self.host_path(p)).ok(),
                 From::Gone => None,
             };
-            let key = meta.as_ref().map(|m| (m.dev(), m.ino())).or_else(|| st.inodes.get(rel).copied());
             match action {
-                n::ACTION_REMOVED | n::ACTION_RENAMED_OLD_NAME => {
-                    st.inodes.remove(rel);
-                }
+                n::ACTION_REMOVED | n::ACTION_RENAMED_OLD_NAME => {}
                 _ => {
-                    if let Some(m) = &meta {
+                    if let Some(m) = &now {
                         self.remember(st, rel, m);
                     }
                 }
             }
+            // A file that is gone is described as it was last seen (D301).
+            let meta = now.or_else(|| st.inodes.get(rel).cloned());
+            if matches!(action, n::ACTION_REMOVED | n::ACTION_RENAMED_OLD_NAME) {
+                st.inodes.remove(rel);
+            }
+            let key = meta.as_ref().map(|m| (m.dev(), m.ino()));
             (meta, key)
         } else {
             (None, None)
@@ -500,7 +504,8 @@ impl Watch {
     }
 
     /// A `FILE_NOTIFY_EXTENDED_INFORMATION` record (D300): the times, sizes
-    /// and attributes of `meta` (0 for a file that is gone), `FileId` from
+    /// and attributes of `meta` (a gone file's last known state, D301; 0 if
+    /// it was never seen), `FileId` from
     /// `key`, `ParentFileId` from a stat of the parent directory.
     fn extended_record(
         &self,
