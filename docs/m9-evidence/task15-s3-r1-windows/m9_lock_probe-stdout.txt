@@ -1,0 +1,236 @@
+observe basic-open 1
+observe ex-h1-10-10 0
+observe sh-h2-15-5 33 st=0xc0000055
+observe ex-h2-15-5 33 st=0xc0000055
+observe lockfile-h2-15-1 33 st=0xc0000055
+observe ex-h1-15-1-same-handle 33 st=0xc0000055
+observe sh-h1-15-1-over-own-exclusive 0
+observe unlock-h1-15-1-own-shared 0
+observe ex-h2-20-10-adjacent-above 0
+observe ex-h2-0-10-adjacent-below 0
+observe read-h2-12-2 33 st=0xc0000054
+observe write-h2-12-2 33 st=0xc0000054
+observe read-h1-12-2-owner 0
+observe write-h1-12-2-owner 0
+observe read-h3-12-2-readonly-handle 33 st=0xc0000054
+observe read-h1-5-10-owner-over-two-owners 33 st=0xc0000054
+observe read-h1-5-10-got 0
+observe read-h2-25-10-own-and-free 0
+observe read-h2-25-10-got 10
+observe read-h3-8-4-overlaps-start 33 st=0xc0000054
+observe read-h3-8-4-got 0
+observe read-h3-19-4-overlaps-end 33 st=0xc0000054
+observe read-h3-19-4-got 0
+observe write-h3-30-1-readonly 5 st=0xc0000022
+observe unlock-h2-0-10 0
+observe unlock-h2-20-10 0
+observe sh-h1-40-10 0
+observe sh-h2-45-10 0
+observe sh-h1-42-2-over-own-shared 0
+observe ex-h1-42-2-over-own-shared 33 st=0xc0000055
+observe ex-h2-46-2-over-shared 33 st=0xc0000055
+observe ex-h2-52-2-over-own-shared-only 33 st=0xc0000055
+observe read-h3-46-2-shared 0
+observe read-h1-41-2-own-shared 0
+observe write-h1-41-1-own-shared 33 st=0xc0000054
+observe write-h2-41-1-other-shared 33 st=0xc0000054
+observe write-h2-53-1-own-shared-only 33 st=0xc0000054
+observe unlock-h1-10-5-partial 158 st=0xc000007e
+observe unlock-h1-12-4-inside 158 st=0xc000007e
+observe ex-h2-12-1-after-inside-unlock 33 st=0xc0000055
+observe unlock-h1-10-30-wider 158 st=0xc000007e
+observe unlock-h2-10-10-not-owner 158 st=0xc000007e
+observe unlock-h1-10-10 0
+observe unlock-h1-10-10-again 158 st=0xc000007e
+observe unlock-h1-70-5-never 158 st=0xc000007e
+observe unlockfile-h1-70-5-never 158 st=0xc000007e
+observe ex-h2-10-10-after-unlock 0
+observe unlock-h2-10-10 0
+observe unlock-h1-40-10-first-of-two 0
+observe write-h3-41-1-after-first-unlock 5 st=0xc0000022
+observe ex-h3-41-1-after-first-unlock 0
+observe ex-h3-42-1-in-second 33 st=0xc0000055
+observe unlock-h1-42-2-second 0
+observe unlock-h2-45-10 0
+observe sh-h1-60-5-first 0
+observe sh-h1-60-5-second 0
+observe unlock-h1-60-5-one 0
+observe ex-h2-61-1-after-one-unlock 33 st=0xc0000055
+observe unlock-h1-60-5-two 0
+observe unlock-h1-60-5-three 158 st=0xc000007e
+observe ex-h1-1000-10-beyond-eof 0
+observe ex-h2-1005-1-beyond-eof 33 st=0xc0000055
+observe read-h2-1000-4-beyond-eof-locked 33 st=0xc0000054
+observe read-h2-1000-4-got 0
+observe read-h2-98-4-short-no-lock 0
+observe read-h2-98-4-got 2
+observe write-h2-1000-4-beyond-eof-locked 33 st=0xc0000054
+observe unlock-h1-1000-10 0
+observe ex-h1-70-0-zero 0
+observe ex-h2-70-0-zero-same-offset 0
+observe ex-h1-70-0-zero-same-handle 0
+observe ex-h2-65-10-over-zero 33 st=0xc0000055
+observe write-h2-70-1-over-own-and-zero 0
+observe unlock-h1-70-0-zero 0
+observe unlock-h1-70-0-zero-again 0
+observe unlock-h1-70-0-zero-third 158 st=0xc000007e
+observe unlock-h2-70-0-zero 0
+observe ex-h1-10-10-for-zero 0
+observe ex-h2-15-0-zero-inside-exclusive 33 st=0xc0000055
+observe sh-h2-15-0-zero-inside-exclusive 33 st=0xc0000055
+observe ex-h2-10-0-zero-at-start 0
+observe ex-h2-20-0-zero-at-end 0
+observe read-h2-15-0-zero-in-locked 0
+observe write-h2-15-0-zero-in-locked 0
+observe unlock-h1-10-10-zero-done 0
+observe ex-h1-4g5-10 0
+observe ex-h2-4g10-1 33 st=0xc0000055
+observe ex-h2-4g15-1-adjacent 0
+observe unlock-h1-4g5-10 0
+observe ex-h1-7fff-1 0
+observe ex-h2-7fff-1 33 st=0xc0000055
+observe ex-h1-8000-1 0
+observe ex-h2-8000-1 33 st=0xc0000055
+observe ex-h2-8000-1-plus-1 0
+observe ex-h1-fff0-16-to-2^64 0
+observe ex-h1-ffff-1 33 st=0xc0000055
+observe ex-h1-1-max-overflow 33 st=0xc0000055
+observe ex-h1-ffff-0-zero-at-top 33 st=0xc0000055
+observe unlock-h1-7fff-1 0
+observe unlock-h1-8000-1 0
+observe unlock-h2-8000-1-plus-1 0
+observe unlock-h1-fff0-16 0
+observe unlock-h1-ffff-1 158 st=0xc000007e
+observe unlock-h1-ffff-0 158 st=0xc000007e
+observe ex-h2-0-max-whole-file 0
+observe ex-h1-8000-1-vs-whole 33 st=0xc0000055
+observe ex-h1-fffe-1-vs-whole 33 st=0xc0000055
+observe ex-h1-ffff-1-vs-whole 0
+observe read-h1-50-1-vs-whole 33 st=0xc0000054
+observe unlock-h2-0-max 0
+observe ex-h1-80-5 0
+observe ex-h2-80-5-after-close 0
+observe duplicate 0
+observe read-dup-12-2 0
+observe write-dup-12-2 0
+observe unlock-dup-10-10 0
+observe ex-h2-10-10-after-dup-unlock 0
+observe ex-dup-10-10 0
+observe unlock-h1-10-10-dup-lock 0
+observe ex-h2-10-10-after-close-dup-open 33 st=0xc0000055
+observe ex-h2-10-10-after-both-closed 0
+observe dir-open 1
+observe dir-ex-0-1 87 st=0xc000000d
+observe attributes-ex-0-1 5 st=0xc0000022
+observe attributes-sh-0-1 5 st=0xc0000022
+observe readonly-ex-0-1 0
+observe readonly-sh-2-1 0
+observe writeonly-ex-0-1 0
+observe appendonly-ex-0-1 5 st=0xc0000022
+observe readdata-ex-0-1 0
+observe pipe-create 1
+observe pipe-read-end-ex-0-1 1 st=0xc0000010
+observe pipe-write-end-ex-0-1 1 st=0xc0000010
+observe reserved-1 87 st=0xc0000010
+observe unlock-reserved-1 87 st=0xc0000010
+observe flags-only-exclusive-no-fail-flag-free 0
+observe flags-unknown-0x100 0
+observe sync-wait-done-at-300ms 0
+observe sync-wait-holder-unlock 0
+observe sync-wait-done-after-unlock 1
+observe sync-wait-result 0
+observe sync-wait-ex-h3-12-2-taken 33 st=0xc0000055
+observe sync-wait-unlock-h2-12-2 0
+observe sync-close-done-at-300ms 0
+observe sync-close-done-after-close 1
+observe sync-close-result 0
+observe sync-cancel-done-at-300ms 0
+observe sync-cancel-call 0
+observe sync-cancel-done-after-cancel 1
+observe sync-cancel-result 995 st=0xc0000120
+observe sync-cancel-ex-h3-50-5 0
+observe ov-ex-o1-10-10-free 0
+observe ov-ex-o2-12-2-fail-immediately 33 st=0xc0000055
+observe ov-fi-internal -1073741739
+observe ov-wait-returned 1
+observe ov-ex-o2-12-2-wait 997 st=0x103
+observe ov-wait-signalled-at-300ms 1
+observe ov-wait-holder-unlock 0
+observe ov-wait-signalled-after-unlock 1
+observe ov-wait-result 995 st=0xc0000120
+observe ov-wait-ex-s3-12-2-taken 0
+observe ov-wait-unlock-o2 158 st=0xc000007e
+observe ov-cancel-returned 1
+observe ov-cancel-lock 997 st=0x103
+observe ov-cancel-call 1168 st=0xc0000225
+observe ov-cancel-signalled 1
+observe ov-cancel-result 995 st=0xc0000120
+observe ov-cancel-holder-unlock 0
+observe ov-cancel-ex-s3-30-5-free 0
+observe ov-cancel-unlock-o2-not-granted 158 st=0xc000007e
+observe ov-close-returned 1
+observe ov-close-lock 997 st=0x103
+observe ov-close-signalled 1
+observe ov-close-internal 0xc0000120
+observe ov-read-locked 997 st=0x103
+observe ov-read-locked-result 33 st=0xc0000054
+observe ov-write-locked 33 st=0xc0000054
+observe child-parent-ex-10-10 0
+observe child-read-inherited-12-2 33
+observe child-write-inherited-12-2 33
+observe child-read-inherited-30-2-free 0
+observe child-unlock-inherited-10-10 158
+observe child-parent-hp-ex-10-10-after-child-unlock 33 st=0xc0000055
+observe child-lock-inherited-12-2 33
+observe child-lock-inherited-90-2-free 0
+observe child-parent-hp-ex-90-2-after-child-exit 0
+observe child-own-open-read-12-2 33
+observe child-own-open-lock-12-2 33
+observe child-parent-unlock-hi-10-10 0
+observe child-hold-ready 1
+observe child-hold-parent-read-hi-31-1 33 st=0xc0000054
+observe child-hold-parent-write-hi-31-1 33 st=0xc0000054
+observe child-hold-parent-unlock-hi-30-5 158 st=0xc000007e
+observe child-hold-parent-ex-hi-30-5 33 st=0xc0000055
+observe child-hold-parent-ex-hp-30-5 33 st=0xc0000055
+observe child-hold-exit 0
+observe child-hold-parent-ex-hp-30-5-after-exit 0
+observe child-kill-ready 1
+observe child-kill-parent-ex-hp-40-5-before 33 st=0xc0000055
+observe child-kill-terminate 0
+observe child-kill-exit 77
+observe child-kill-parent-ex-hp-40-5-after 0
+observe child-own-ready 1
+observe child-own-parent-ex-hp-60-5 33 st=0xc0000055
+observe child-own-parent-read-hi-61-1 33 st=0xc0000054
+observe child-own-exit 0
+observe child-own-parent-ex-hp-60-5-after-exit 0
+observe child-close-parent-ex-hi-50-5 0
+observe child-close-ready 1
+observe child-close-parent-ex-hp-50-5-after-parent-close 0
+observe child-close-exit 0
+observe child-close-parent-ex-hp-50-5-after-child-exit 0
+observe del-lock-a1-0-10 0
+observe del-delete 0
+observe del-name-after 2 st=0xc0000034
+observe del-a2-ex-0-10 33 st=0xc0000055
+observe del-a2-read-2-2 33 st=0xc0000054
+observe del-a2-ex-20-5-free 0
+observe del-create-new 0
+observe del-new-ex-0-10 0
+observe del-a2-ex-0-10-after-a1-close 0
+observe rep-lock-b1-0-10 0
+observe rep-move 5 st=0xc0000022
+observe rep-open-new 1
+observe rep-new-ex-0-10 33 st=0xc0000055
+observe rep-old-b2-ex-0-10 33 st=0xc0000055
+observe alias-lock-c1-0-10 0
+observe alias-hardlink-create 0
+observe alias-hardlink-ex-0-10 33 st=0xc0000055
+observe alias-hardlink-read-2-2 33 st=0xc0000054
+observe alias-symlink-create 0
+observe alias-symlink-open 1
+observe alias-symlink-ex-0-10 33 st=0xc0000055
+observe alias-fullpath 1
+observe alias-fullpath-ex-0-10 33 st=0xc0000055
+m9 lock probe: done
