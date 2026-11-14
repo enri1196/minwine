@@ -227,6 +227,9 @@ syscalls! {
     // M9 Task 15: anonymous pipes and FSCTL_PIPE_PEEK (D282).
     104 NtCreateNamedPipeFile       Broker  14;
     105 NtFsControlFile             Broker  10;
+    // M9 Task 16: directory change notifications (D297).
+    106 NtNotifyChangeDirectoryFile   Broker  9;
+    107 NtNotifyChangeDirectoryFileEx Broker  10;
 }
 
 impl Sysno {
@@ -351,7 +354,13 @@ mod tests {
         assert_eq!(Sysno::NtCreateNamedPipeFile.desc().argc, 14);
         assert_eq!(Sysno::from_raw(105), Some(Sysno::NtFsControlFile));
         assert_eq!(Sysno::NtFsControlFile.desc().argc, 10);
-        assert_eq!(Sysno::from_raw(106), None);
+        // D297: appended after 105.
+        assert_eq!(Sysno::from_raw(106), Some(Sysno::NtNotifyChangeDirectoryFile));
+        assert_eq!(Sysno::NtNotifyChangeDirectoryFile.desc().class, Class::Broker);
+        assert_eq!(Sysno::NtNotifyChangeDirectoryFile.desc().argc, 9);
+        assert_eq!(Sysno::from_raw(107), Some(Sysno::NtNotifyChangeDirectoryFileEx));
+        assert_eq!(Sysno::NtNotifyChangeDirectoryFileEx.desc().argc, 10);
+        assert_eq!(Sysno::from_raw(108), None);
     }
 
     #[test]

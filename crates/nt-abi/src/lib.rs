@@ -419,6 +419,22 @@ pub enum NtRequest {
         output: GuestPtr<u8>,
         output_length: u32,
     },
+    // M9 Task 16: directory change notifications (D297).
+    /// `NtNotifyChangeDirectoryFile(FileHandle, Event, ApcRoutine,
+    /// ApcContext, IoStatusBlock, Buffer, Length, CompletionFilter,
+    /// WatchTree)` and its `Ex` form (`..., DirectoryNotifyInformationClass`;
+    /// `class` is 1 for the plain call). `buffer` is checked non-NULL for a
+    /// nonzero length and 4-byte aligned; `length` is the caller's.
+    NotifyChangeDirectoryFile {
+        file: Handle,
+        notify: IoNotify,
+        io_status: GuestPtr<IoStatusBlock>,
+        buffer: GuestPtr<u8>,
+        length: u32,
+        filter: u32,
+        watch_tree: bool,
+        class: u32,
+    },
     QueryInformationThread {
         thread: Handle,
         class: u32,
@@ -1141,6 +1157,35 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
                 input: mem.read_vec(input, input_length)?,
                 output: GuestPtr::new(output),
                 output_length: output_length.min(limits.max_info_len as u32),
+            })
+        }
+        Sysno::NtNotifyChangeDirectoryFile | Sysno::NtNotifyChangeDirectoryFileEx => {
+            let io_status = io_status_ptr(a[4])?;
+            let (buffer, length) = (a[5], a[6] as u32);
+            if buffer == 0 && length != 0 {
+                return Err(NtStatus::ACCESS_VIOLATION);
+            }
+            // A ULONG probe of the records (D297).
+            if !buffer.is_multiple_of(4) {
+                return Err(NtStatus::DATATYPE_MISALIGNMENT);
+            }
+            if buffer.checked_add(length as u64).is_none() {
+                return Err(NtStatus::ACCESS_VIOLATION);
+            }
+            let class = if nr == Sysno::NtNotifyChangeDirectoryFileEx {
+                a[9] as u32
+            } else {
+                nt_types::file::notify::CLASS_INFORMATION
+            };
+            Ok(NtRequest::NotifyChangeDirectoryFile {
+                file: Handle(a[0]),
+                notify: io_notify(a),
+                io_status,
+                buffer: GuestPtr::new(buffer),
+                length,
+                filter: a[7] as u32,
+                watch_tree: boolean(a[8]),
+                class,
             })
         }
         Sysno::NtQueryInformationThread => Ok(NtRequest::QueryInformationThread {

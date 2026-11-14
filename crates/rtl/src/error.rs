@@ -16,6 +16,8 @@ const TABLE: &[(u32, u32)] = &[
     (0x0000_0102, 1460),        // TIMEOUT -> ERROR_TIMEOUT
     (0x0000_0103, 997),         // PENDING -> ERROR_IO_PENDING
     (0x0000_0107, 1301),        // SOME_NOT_MAPPED
+    (0x0000_010B, 745),         // NOTIFY_CLEANUP -> ERROR_NOTIFY_CLEANUP (D297)
+    (0x0000_010C, 1022),        // NOTIFY_ENUM_DIR -> ERROR_NOTIFY_ENUM_DIR (D297)
     (0x4000_0000, 698),         // OBJECT_NAME_EXISTS
     (0x4000_000E, 706),         // IMAGE_MACHINE_TYPE_MISMATCH -> ERROR_IMAGE_MACHINE_TYPE_MISMATCH
     (0x8000_0002, 998),         // DATATYPE_MISALIGNMENT -> ERROR_NOACCESS
@@ -172,6 +174,8 @@ mod tests {
         assert_eq!(dos_error(0xC000_012F), 216, "a non-image file (D281)");
         assert_eq!(dos_error(0xC000_00A3), 21, "an unusable share catalog (D294)");
         assert_eq!(dos_error(0xC000_0056), 5, "a delete pending (D292)");
+        assert_eq!(dos_error(0x0000_010B), 745, "a notify request cleaned up (D297)");
+        assert_eq!(dos_error(0x0000_010C), 1022, "a notify overflow (D297)");
         assert_eq!(dos_error(0xC007_0005), 5, "FACILITY_WIN32 error");
         assert_eq!(dos_error(0x8007_0057), 87, "FACILITY_WIN32 warning");
         assert_eq!(dos_error(0xC0FF_EE00), ERROR_MR_MID_NOT_FOUND);

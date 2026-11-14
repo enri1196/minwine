@@ -54,6 +54,8 @@ NtGetNextProcess
 NtGetTickCount
 NtLockFile
 NtMapViewOfSection
+NtNotifyChangeDirectoryFile
+NtNotifyChangeDirectoryFileEx
 NtOpenEvent
 NtOpenFile
 NtOpenIoCompletion
@@ -440,6 +442,8 @@ ZwGetContextThread = NtGetContextThread
 ZwGetNextProcess = NtGetNextProcess
 ZwLockFile = NtLockFile
 ZwMapViewOfSection = NtMapViewOfSection
+ZwNotifyChangeDirectoryFile = NtNotifyChangeDirectoryFile
+ZwNotifyChangeDirectoryFileEx = NtNotifyChangeDirectoryFileEx
 ZwOpenEvent = NtOpenEvent
 ZwOpenFile = NtOpenFile
 ZwOpenIoCompletion = NtOpenIoCompletion

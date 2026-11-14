@@ -740,10 +740,25 @@ pub fn write_cancel(f: &FileObject, w: &mut PipeWrite) -> crate::pending::IoResu
 pub enum PollOp {
     Read(usize),
     Listen,
+    /// A directory change-notification request (D297): its descriptor is
+    /// the watch's inotify instance.
+    Notify(usize),
+}
+
+/// The descriptor a readiness request of `f` polls: the watch's inotify
+/// instance for a notify request (D297), else the file's own.
+pub fn poll_fd(f: &Arc<FileObject>, op: PollOp) -> sys::uring::Holder {
+    match op {
+        PollOp::Notify(_) => crate::dirnotify::holder(f).unwrap_or_else(|| f.clone()),
+        _ => f.clone(),
+    }
 }
 
 /// Does this request of `f` complete on readiness?
 pub fn poll_op(f: &FileObject, op: &crate::pending::Operation) -> Option<PollOp> {
+    if let crate::pending::Operation::Notify { length } = op {
+        return Some(PollOp::Notify(*length));
+    }
     let p = f.pipe.as_ref()?;
     match op {
         crate::pending::Operation::Listen => Some(PollOp::Listen),
@@ -760,6 +775,7 @@ pub fn poll_op(f: &FileObject, op: &crate::pending::Operation) -> Option<PollOp>
 pub fn poll_ready(f: &FileObject, op: PollOp) -> Option<(crate::pending::IoResult, Vec<u8>)> {
     match op {
         PollOp::Listen => crate::named::listen_ready(f).map(|r| (r, Vec::new())),
+        PollOp::Notify(length) => crate::dirnotify::poll_ready(f, length),
         PollOp::Read(length) => match read_now(f, f.pipe.as_ref()?, length)? {
             Ok((s, data)) => Some((Ok((s, data.len() as u64)), data)),
             Err(e) => Some((Err(e), Vec::new())),

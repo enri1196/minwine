@@ -164,7 +164,7 @@ fn overlapped_offset(ov: u64) -> u64 {
 /// `OVERLAPPED` members (D260): `Internal` (the `IO_STATUS_BLOCK`'s status),
 /// `InternalHigh` (its information), `Offset`/`OffsetHigh` (a
 /// `LARGE_INTEGER`), `hEvent`.
-mod ovl {
+pub(crate) mod ovl {
     pub const INTERNAL: u64 = 0;
     pub const INTERNAL_HIGH: u64 = 8;
     pub const OFFSET: u64 = 16;
@@ -172,13 +172,13 @@ mod ovl {
 }
 
 /// `STATUS_PENDING`.
-const STATUS_PENDING: u32 = 0x0000_0103;
+pub(crate) const STATUS_PENDING: u32 = 0x0000_0103;
 /// `ERROR_IO_PENDING`, `ERROR_IO_INCOMPLETE`.
 const ERROR_IO_PENDING: u32 = 997;
 const ERROR_IO_INCOMPLETE: u32 = 996;
 
 /// `NT_ERROR(status)`.
-fn nt_is_error(s: u32) -> bool {
+pub(crate) fn nt_is_error(s: u32) -> bool {
     s >> 30 == 3
 }
 
@@ -312,7 +312,7 @@ pub extern "system" fn GetOverlappedResult(h: u64, ov: u64, count: u64, wait: u3
 /// thread at an alertable wait, `ApcRoutine(ApcContext, IoStatusBlock, 0)`
 /// with the completion routine as the context and the `OVERLAPPED` as the
 /// block.
-extern "system" fn io_completion(routine: u64, ov: u64, _reserved: u64) {
+pub(crate) extern "system" fn io_completion(routine: u64, ov: u64, _reserved: u64) {
     let error = imports::RtlNtStatusToDosError(ov_status(ov));
     ptr::call3(routine, error as u64, read_u64(ov + ovl::INTERNAL_HIGH) & 0xFFFF_FFFF, ov);
 }

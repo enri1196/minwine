@@ -176,6 +176,9 @@ struct Target {
 enum Work {
     /// A submitted read or write request.
     Data(pending::Job),
+    /// A request whose outcome was known under the lock (a notify request
+    /// with recorded changes, D297): published as it is.
+    Done(pending::Completion),
     /// `NtFlushBuffersFile`, `NtSetInformationFile` (position, sizes).
     Other(NtRequest),
 }
@@ -185,6 +188,7 @@ impl std::fmt::Debug for IoOp {
         match &self.work {
             Work::Data(job) => f.debug_struct("IoOp").field("job", job).finish_non_exhaustive(),
             Work::Other(request) => f.debug_struct("IoOp").field("request", request).finish_non_exhaustive(),
+            Work::Done(c) => f.debug_struct("IoOp").field("done", c).finish_non_exhaustive(),
         }
     }
 }
@@ -200,6 +204,17 @@ fn io_op(b: &NtLayer, object: Object, access: Access, work: Work) -> IoOp {
         target: Target { object, access, reader, writer, locks: b.locks.clone(), sections: b.sections.clone() },
         work,
     }
+}
+
+/// A request the blocking executor runs (a synchronous notify request,
+/// D297).
+pub(crate) fn job_op(b: &NtLayer, object: Object, access: Access, job: pending::Job) -> IoOp {
+    io_op(b, object, access, Work::Data(job))
+}
+
+/// A request whose terminal completion is already known (D297).
+pub(crate) fn done_op(b: &NtLayer, object: Object, access: Access, c: pending::Completion) -> IoOp {
+    io_op(b, object, access, Work::Done(c))
 }
 
 /// Flush and the position/size information classes.
@@ -248,6 +263,7 @@ pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -
         pending::Operation::Read { offset, length } => (access.contains(Access::READ), *length, *offset),
         pending::Operation::Write { offset, data } => (access.intersects(Access::WRITE), data.len(), *offset),
         pending::Operation::Listen => unreachable!("prepared by pipes::prepare_listen"),
+        pending::Operation::Notify { .. } => unreachable!("prepared by dirnotify::prepare"),
     };
     if !allowed {
         return Err(NtStatus::ACCESS_DENIED);
@@ -399,7 +415,9 @@ pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -
                 // and no notification (D255).
                 let staging = match back.job.operation {
                     pending::Operation::Write { data, .. } => data,
-                    pending::Operation::Read { .. } | pending::Operation::Listen => Vec::new(),
+                    pending::Operation::Read { .. }
+                    | pending::Operation::Listen
+                    | pending::Operation::Notify { .. } => Vec::new(),
                 };
                 let c = pending::Completion { id, result: Err(status), staging };
                 let _ = b.complete_request(c, &mut pending::Recorder::default());
@@ -528,12 +546,20 @@ impl IoOp {
     pub fn run(self) -> crate::Unblocked {
         let IoOp { target, work } = self;
         // Acquiring this lock can block behind another operation, so even
-        // lock acquisition belongs outside the global NT-layer mutex.
+        // lock acquisition belongs outside the global NT-layer mutex. A
+        // notify request transfers no file data and may wait for a change:
+        // it never holds it (D297).
+        let notify = match &work {
+            Work::Data(job) => matches!(job.operation, pending::Operation::Notify { .. }),
+            Work::Done(_) => true,
+            Work::Other(_) => false,
+        };
         let _serial = match &target.object {
-            Object::File(f) => Some(f.io.lock().unwrap_or_else(|p| p.into_inner())),
+            Object::File(f) if !notify => Some(f.io.lock().unwrap_or_else(|p| p.into_inner())),
             _ => None,
         };
         let r = match work {
+            Work::Done(c) => return crate::Unblocked::Io(c),
             Work::Data(job) => return crate::Unblocked::Io(target.execute(job)),
             Work::Other(NtRequest::FlushBuffersFile { io_status, .. }) => {
                 target.flush().map(|()| NtReply::io(NtStatus::SUCCESS, 0, io_status))
@@ -566,6 +592,11 @@ impl Target {
             // ConnectNamedPipe on a synchronous server end (D284).
             pending::Operation::Listen => match &self.object {
                 Object::File(f) => (crate::named::blocking_listen(f), Vec::new()),
+                _ => (Err(NtStatus::OBJECT_TYPE_MISMATCH), Vec::new()),
+            },
+            // A notify request of a synchronous directory handle (D297).
+            pending::Operation::Notify { length } => match &self.object {
+                Object::File(f) => crate::dirnotify::blocking(f, length),
                 _ => (Err(NtStatus::OBJECT_TYPE_MISMATCH), Vec::new()),
             },
         };

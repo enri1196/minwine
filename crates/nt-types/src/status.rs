@@ -12,6 +12,11 @@ impl NtStatus {
     pub const SUCCESS: Self = Self(0x0000_0000);
     pub const PENDING: Self = Self(0x0000_0103);
     pub const SOME_NOT_MAPPED: Self = Self(0x0000_0107);
+    /// A notify-change request ended because its handle closed (D297).
+    pub const NOTIFY_CLEANUP: Self = Self(0x0000_010B);
+    /// A notify-change request's changes did not fit: enumerate the
+    /// directory (D297).
+    pub const NOTIFY_ENUM_DIR: Self = Self(0x0000_010C);
     pub const OBJECT_NAME_EXISTS: Self = Self(0x4000_0000);
     pub const IMAGE_MACHINE_TYPE_MISMATCH: Self = Self(0x4000_000E);
     pub const DATATYPE_MISALIGNMENT: Self = Self(0x8000_0002);
@@ -200,6 +205,8 @@ impl NtStatus {
             0x0000_0000 => "STATUS_SUCCESS",
             0x0000_0103 => "STATUS_PENDING",
             0x0000_0107 => "STATUS_SOME_NOT_MAPPED",
+            0x0000_010B => "STATUS_NOTIFY_CLEANUP",
+            0x0000_010C => "STATUS_NOTIFY_ENUM_DIR",
             0x4000_0000 => "STATUS_OBJECT_NAME_EXISTS",
             0x4000_000E => "STATUS_IMAGE_MACHINE_TYPE_MISMATCH",
             0x8000_0002 => "STATUS_DATATYPE_MISALIGNMENT",
@@ -388,6 +395,14 @@ mod tests {
 
     /// A prefix whose share catalog cannot be used fails the open with this
     /// status (D294 point 4).
+    #[test]
+    fn notify_statuses_are_the_windows_values_and_succeed() {
+        assert_eq!(NtStatus::NOTIFY_CLEANUP.0, 0x0000_010B);
+        assert_eq!(NtStatus::NOTIFY_ENUM_DIR.0, 0x0000_010C);
+        assert!(NtStatus::NOTIFY_ENUM_DIR.is_success() && !NtStatus::NOTIFY_ENUM_DIR.is_error());
+        assert!(NtStatus::NOTIFY_CLEANUP.is_success());
+    }
+
     #[test]
     fn device_not_ready_is_the_windows_value() {
         assert_eq!(NtStatus::DEVICE_NOT_READY.to_raw(), 0xC000_00A3);

@@ -229,7 +229,7 @@ pub fn ntfs_cmp(a: &str, b: &str) -> std::cmp::Ordering {
 }
 
 /// Can a host name be a Windows name? Valid UTF-8, a valid component.
-fn windows_name(raw: &[u8]) -> Option<String> {
+pub(crate) fn windows_name(raw: &[u8]) -> Option<String> {
     let s = std::str::from_utf8(raw).ok()?;
     component(s).ok()
 }

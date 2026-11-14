@@ -98,13 +98,17 @@ pub enum Operation {
     /// `FSCTL_PIPE_LISTEN` (`ConnectNamedPipe`) on a named pipe's server
     /// end (D284): no data; it ends when a client connects.
     Listen,
+    /// `NtNotifyChangeDirectoryFile` (D297): `FILE_NOTIFY_INFORMATION`
+    /// records, published as a read's data; `length` is already bounded by
+    /// `dirnotify::MAX_BUFFER`.
+    Notify { length: usize },
 }
 
 impl Operation {
     /// The staging bytes it needs.
     fn staging(&self) -> usize {
         match self {
-            Operation::Read { length, .. } => *length,
+            Operation::Read { length, .. } | Operation::Notify { length } => *length,
             Operation::Write { data, .. } => data.len(),
             Operation::Listen => 0,
         }
@@ -218,6 +222,27 @@ pub trait Executor: Send + Sync + std::fmt::Debug {
     /// Ask it to cancel a job of its. `false` if it cannot take the ticket
     /// (stopped): the caller then completes the ticket as not found.
     fn cancel(&self, ticket: CancelTicket) -> bool;
+    /// Keep `fd` polled for input, with no request waiting (D298): each
+    /// time it is readable, `target.readable()` runs on the executor's
+    /// thread without the NT-layer lock, until it returns `false` or
+    /// [`Executor::unwatch`] is called with the returned key. An executor
+    /// that cannot (the default) refuses.
+    fn watch(&self, fd: sys::uring::Holder, target: std::sync::Arc<dyn Readable>) -> Result<u64, NtStatus> {
+        let _ = (fd, target);
+        Err(NtStatus::NOT_SUPPORTED)
+    }
+    /// Stop a watch; after this returns, `readable` is called at most once
+    /// more (a readiness already being handled) and the watch is not armed
+    /// again.
+    fn unwatch(&self, key: u64) {
+        let _ = key;
+    }
+}
+
+/// What an executor's watch calls when its descriptor is readable (D298).
+pub trait Readable: Send + Sync {
+    /// Take what is there; `false` ends the watch.
+    fn readable(&self) -> bool;
 }
 
 /// What a cancel request did.
@@ -481,7 +506,8 @@ impl Requests {
                 i
             }
         };
-        let is_read = matches!(p.operation, Operation::Read { .. });
+        // A notify request's records are copied out as a read's data (D297).
+        let is_read = matches!(p.operation, Operation::Read { .. } | Operation::Notify { .. });
         let listen = matches!(p.operation, Operation::Listen);
         let slot = &mut self.slots[index as usize];
         slot.request = Some(Request {
@@ -575,7 +601,7 @@ impl Requests {
                 r.result = Some(Err(NtStatus::CANCELLED));
                 r.staging = r.operation.take().map(|op| match op {
                     Operation::Write { data, .. } => data,
-                    Operation::Read { .. } | Operation::Listen => Vec::new(),
+                    Operation::Read { .. } | Operation::Listen | Operation::Notify { .. } => Vec::new(),
                 });
                 CancelOutcome::Cancelled
             }

@@ -95,11 +95,15 @@ FillConsoleOutputAttribute
 FillConsoleOutputCharacterA
 FillConsoleOutputCharacterW
 FindClose
+FindCloseChangeNotification
+FindFirstChangeNotificationA
+FindFirstChangeNotificationW
 FindFirstFileA
 FindFirstFileExA
 FindFirstFileExW
 FindFirstFileW
 FindFirstStreamW
+FindNextChangeNotification
 FindNextFileA
 FindNextFileW
 FindNextStreamW
@@ -397,6 +401,8 @@ ReadConsoleOutputCharacterA
 ReadConsoleOutputCharacterW
 ReadConsoleOutputW
 ReadConsoleW
+ReadDirectoryChangesExW
+ReadDirectoryChangesW
 ReadFile
 ReadFileEx
 RegisterWaitForSingleObject

@@ -530,6 +530,58 @@ pub extern "system" fn NtFsControlFile(
     call(Sysno::NtFsControlFile, &args)
 }
 
+/// `NTSTATUS NtNotifyChangeDirectoryFile(HANDLE FileHandle, HANDLE Event,
+/// PIO_APC_ROUTINE ApcRoutine, PVOID ApcContext, PIO_STATUS_BLOCK IoStatusBlock,
+/// PVOID Buffer, ULONG Length, ULONG CompletionFilter, BOOLEAN WatchTree)` (D297)
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn NtNotifyChangeDirectoryFile(
+    file: u64,
+    event: u64,
+    apc_routine: u64,
+    apc_context: u64,
+    io_status: u64,
+    buffer: u64,
+    length: u32,
+    filter: u32,
+    watch_tree: u8,
+) -> u32 {
+    let args =
+        [file, event, apc_routine, apc_context, io_status, buffer, length as u64, filter as u64, watch_tree as u64];
+    call(Sysno::NtNotifyChangeDirectoryFile, &args)
+}
+
+/// `NTSTATUS NtNotifyChangeDirectoryFileEx(..., BOOLEAN WatchTree,
+/// DIRECTORY_NOTIFY_INFORMATION_CLASS DirectoryNotifyInformationClass)` (D297)
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn NtNotifyChangeDirectoryFileEx(
+    file: u64,
+    event: u64,
+    apc_routine: u64,
+    apc_context: u64,
+    io_status: u64,
+    buffer: u64,
+    length: u32,
+    filter: u32,
+    watch_tree: u8,
+    class: u32,
+) -> u32 {
+    let args = [
+        file,
+        event,
+        apc_routine,
+        apc_context,
+        io_status,
+        buffer,
+        length as u64,
+        filter as u64,
+        watch_tree as u64,
+        class as u64,
+    ];
+    call(Sysno::NtNotifyChangeDirectoryFileEx, &args)
+}
+
 /// `NTSTATUS NtCreateIoCompletion(PHANDLE IoCompletionHandle, ACCESS_MASK DesiredAccess,
 /// POBJECT_ATTRIBUTES ObjectAttributes, ULONG NumberOfConcurrentThreads)` (D267)
 #[unsafe(no_mangle)]

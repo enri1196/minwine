@@ -172,6 +172,9 @@ pub struct FileObject {
     /// Its record in the prefix's share catalog (D293, D295): a file or
     /// directory of the drives.
     pub share: Option<crate::share::Rec>,
+    /// A directory's change-notification watch, made by its first
+    /// `NtNotifyChangeDirectoryFile` (D297).
+    pub watch: Mutex<Option<Arc<crate::dirnotify::Watch>>>,
 }
 
 /// The host descriptor, for an asynchronous executor (D257), which keeps
@@ -203,6 +206,7 @@ impl FileObject {
             pipe: None,
             ranges: crate::locks::Ranges::default(),
             share: None,
+            watch: Mutex::new(None),
         }
     }
 

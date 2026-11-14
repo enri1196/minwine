@@ -4,9 +4,13 @@
 //! The eventfd probe signals and reads back (R6). The inotify probe creates a
 //! private temporary directory, watches it for `MOVED_TO`, renames a file inside
 //! it, reads the event back and removes what it made (R7).
+//!
+//! The inotify wrappers below serve directory change notifications (M9 Task
+//! 16, D297): a non-blocking instance, watches by path with an explicit
+//! mask, and a reader that parses `struct inotify_event` records.
 
 use std::io;
-use std::os::fd::OwnedFd;
+use std::os::fd::{AsFd, OwnedFd};
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -67,6 +71,99 @@ pub fn inotify() -> io::Result<OwnedFd> {
 /// Watch `path` for `MOVED_TO` on `fd`. Returns the watch descriptor.
 pub fn add_watch(fd: &OwnedFd, path: &str) -> io::Result<i32> {
     rustix::fs::inotify::add_watch(fd, path, WatchFlags::MOVED_TO).map_err(io::Error::from)
+}
+
+/// `IN_*` bits of `<sys/inotify.h>` (event masks and watch flags).
+pub mod mask {
+    pub const MODIFY: u32 = 0x0000_0002;
+    pub const ATTRIB: u32 = 0x0000_0004;
+    pub const MOVED_FROM: u32 = 0x0000_0040;
+    pub const MOVED_TO: u32 = 0x0000_0080;
+    pub const CREATE: u32 = 0x0000_0100;
+    pub const DELETE: u32 = 0x0000_0200;
+    pub const DELETE_SELF: u32 = 0x0000_0400;
+    pub const MOVE_SELF: u32 = 0x0000_0800;
+    pub const UNMOUNT: u32 = 0x0000_2000;
+    pub const Q_OVERFLOW: u32 = 0x0000_4000;
+    pub const IGNORED: u32 = 0x0000_8000;
+    pub const ONLYDIR: u32 = 0x0100_0000;
+    pub const DONT_FOLLOW: u32 = 0x0200_0000;
+    pub const EXCL_UNLINK: u32 = 0x0400_0000;
+    pub const ISDIR: u32 = 0x4000_0000;
+}
+
+/// One `struct inotify_event`, its name without the padding NULs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InotifyEvent {
+    pub wd: i32,
+    pub mask: u32,
+    pub cookie: u32,
+    pub name: Vec<u8>,
+}
+
+/// A close-on-exec, non-blocking inotify instance (D297).
+pub fn inotify_nonblocking() -> io::Result<OwnedFd> {
+    rustix::fs::inotify::init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK).map_err(io::Error::from)
+}
+
+/// Add (or replace) the watch of `path` with the raw `mask`. Returns the
+/// watch descriptor.
+pub fn watch<Fd: AsFd>(fd: Fd, path: &std::path::Path, mask: u32) -> io::Result<i32> {
+    rustix::fs::inotify::add_watch(fd, path, WatchFlags::from_bits_retain(mask)).map_err(io::Error::from)
+}
+
+/// Remove watch `wd`; its `IN_IGNORED` event follows in the queue.
+pub fn unwatch<Fd: AsFd>(fd: Fd, wd: i32) -> io::Result<()> {
+    rustix::fs::inotify::remove_watch(fd, wd).map_err(io::Error::from)
+}
+
+/// Read what is queued on a non-blocking inotify descriptor, without
+/// waiting, and append the parsed events to `out`. Returns whether any
+/// event was read (false when nothing was queued).
+pub fn read_events<Fd: AsFd>(fd: Fd, out: &mut Vec<InotifyEvent>) -> io::Result<bool> {
+    // Larger than one event with the longest name (16 + NAME_MAX + 1).
+    let mut buf = vec![0u8; 64 * 1024];
+    let n = loop {
+        match rustix::io::read(&fd, &mut buf) {
+            Ok(n) => break n,
+            Err(rustix::io::Errno::INTR) => continue,
+            Err(rustix::io::Errno::AGAIN) => return Ok(false),
+            Err(e) => return Err(e.into()),
+        }
+    };
+    parse_events(&buf[..n], out);
+    Ok(n > 0)
+}
+
+/// Parse `struct inotify_event { int wd; uint32_t mask; uint32_t cookie;
+/// uint32_t len; char name[len]; }` records. A truncated tail is ignored
+/// (the kernel never returns one).
+pub fn parse_events(mut b: &[u8], out: &mut Vec<InotifyEvent>) {
+    let word = |b: &[u8], at: usize| u32::from_ne_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]);
+    while b.len() >= 16 {
+        let len = word(b, 12) as usize;
+        if b.len() < 16 + len {
+            break;
+        }
+        let raw = &b[16..16 + len];
+        let name = raw[..raw.iter().position(|&c| c == 0).unwrap_or(raw.len())].to_vec();
+        out.push(InotifyEvent { wd: word(b, 0) as i32, mask: word(b, 4), cookie: word(b, 8), name });
+        b = &b[16 + len..];
+    }
+}
+
+/// Wait until `fd` is readable, at most `timeout` (`None`: no limit).
+/// Returns whether it is readable.
+pub fn wait_readable<Fd: AsFd>(fd: Fd, timeout: Option<std::time::Duration>) -> io::Result<bool> {
+    let ts = timeout.map(|d| Timespec { tv_sec: d.as_secs() as i64, tv_nsec: d.subsec_nanos() as _ });
+    let mut fds = [PollFd::new(&fd, PollFlags::IN)];
+    loop {
+        match rustix::event::poll(&mut fds, ts.as_ref()) {
+            Ok(n) => return Ok(n > 0),
+            Err(rustix::io::Errno::INTR) => continue,
+            Err(e) => return Err(e.into()),
+        }
+    }
 }
 
 /// A fresh, unused directory under the system temporary directory.
@@ -131,6 +228,74 @@ mod tests {
     #[test]
     fn inotify_probe_sees_a_rename_into_its_watched_directory() {
         inotify_probe().expect("inotify MOVED_TO event on a temporary directory");
+    }
+
+    /// A private directory for one test, removed at the end.
+    struct Scratch(PathBuf);
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn a_nonblocking_instance_reports_creates_renames_and_deletes_with_names() {
+        let dir = Scratch(scratch_dir().unwrap());
+        let fd = inotify_nonblocking().unwrap();
+        let mut events = Vec::new();
+        assert!(!read_events(&fd, &mut events).unwrap(), "nothing queued: no wait");
+        assert!(!wait_readable(&fd, Some(std::time::Duration::ZERO)).unwrap());
+        let m = mask::CREATE | mask::DELETE | mask::MOVED_FROM | mask::MOVED_TO | mask::ONLYDIR;
+        let wd = watch(&fd, &dir.0, m).unwrap();
+        std::fs::write(dir.0.join("a"), b"x").unwrap();
+        std::fs::rename(dir.0.join("a"), dir.0.join("b")).unwrap();
+        std::fs::create_dir(dir.0.join("d")).unwrap();
+        std::fs::remove_file(dir.0.join("b")).unwrap();
+        assert!(wait_readable(&fd, Some(std::time::Duration::from_secs(1))).unwrap());
+        while read_events(&fd, &mut events).unwrap() {}
+        let seen: Vec<(u32, &[u8])> = events.iter().map(|e| (e.mask, e.name.as_slice())).collect();
+        assert_eq!(
+            seen,
+            [
+                (mask::CREATE, &b"a"[..]),
+                (mask::MOVED_FROM, b"a"),
+                (mask::MOVED_TO, b"b"),
+                (mask::CREATE | mask::ISDIR, b"d"),
+                (mask::DELETE, b"b"),
+            ]
+        );
+        assert!(events.iter().all(|e| e.wd == wd));
+        assert_eq!(events[1].cookie, events[2].cookie, "a rename's two halves share a cookie");
+        assert_ne!(events[1].cookie, 0);
+        // Removing the watch queues IN_IGNORED.
+        unwatch(&fd, wd).unwrap();
+        events.clear();
+        while read_events(&fd, &mut events).unwrap() {}
+        assert_eq!(events.last().map(|e| (e.wd, e.mask)), Some((wd, mask::IGNORED)));
+        assert!(unwatch(&fd, wd).is_err(), "a removed watch descriptor is gone");
+    }
+
+    #[test]
+    fn parse_events_splits_records_and_strips_name_padding() {
+        let mut b = Vec::new();
+        for (wd, m, cookie, name) in [(1i32, mask::CREATE, 0u32, &b"ab\0\0"[..]), (2, mask::Q_OVERFLOW, 0, b"")] {
+            b.extend_from_slice(&wd.to_ne_bytes());
+            b.extend_from_slice(&m.to_ne_bytes());
+            b.extend_from_slice(&cookie.to_ne_bytes());
+            b.extend_from_slice(&(name.len() as u32).to_ne_bytes());
+            b.extend_from_slice(name);
+        }
+        b.extend_from_slice(&[0u8; 7]);
+        let mut out = Vec::new();
+        parse_events(&b, &mut out);
+        assert_eq!(
+            out,
+            [
+                InotifyEvent { wd: 1, mask: mask::CREATE, cookie: 0, name: b"ab".to_vec() },
+                InotifyEvent { wd: 2, mask: mask::Q_OVERFLOW, cookie: 0, name: Vec::new() },
+            ],
+            "a truncated tail is ignored"
+        );
     }
 
     #[test]

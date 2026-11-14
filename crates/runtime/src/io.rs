@@ -33,7 +33,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use gateway::InProcessGateway;
-use nt_layer::pending::{AsyncJob, CancelTicket, Completion, Executor, Operation, RequestId};
+use nt_layer::pending::{AsyncJob, CancelTicket, Completion, Executor, Operation, Readable, RequestId};
 use nt_types::NtStatus;
 use sys::uring::{Cqe, Holder, Op, PushError, Ring, codes};
 
@@ -205,6 +205,8 @@ struct Shared {
     sink: Arc<dyn Sink>,
     polls: AtomicUsize,
     next_poll: AtomicU64,
+    /// The NT layer's background watches (D298), each with its stop flag.
+    watches: Mutex<HashMap<u64, Arc<Mutex<bool>>>>,
     stats: Stats,
 }
 
@@ -240,6 +242,7 @@ impl Reactor {
             sink,
             polls: AtomicUsize::new(0),
             next_poll: AtomicU64::new(1),
+            watches: Mutex::new(HashMap::new()),
             stats: Stats::default(),
         });
         Ok(Reactor { shared })
@@ -384,6 +387,65 @@ impl Executor for Handle {
     fn cancel(&self, ticket: CancelTicket) -> bool {
         push(&self.0, Command::Cancel(ticket)).is_ok()
     }
+
+    /// A background watch (D298): a one-shot poll that its sink arms again
+    /// after each `readable`, under the watch's stop flag, so a stop and a
+    /// re-arm are queued in one order and the stop's poll removal always
+    /// finds the armed poll.
+    fn watch(&self, fd: Holder, target: Arc<dyn Readable>) -> Result<u64, NtStatus> {
+        start(&self.0).map_err(|_| NtStatus::NOT_SUPPORTED)?;
+        let key = PollKey(self.0.next_poll.fetch_add(1, Ordering::Relaxed) & ((1 << 56) - 1));
+        let stop = Arc::new(Mutex::new(false));
+        lock(&self.0.watches).insert(key.0, stop.clone());
+        if let Err(s) = arm_watch(&self.0, key, fd, target, stop) {
+            lock(&self.0.watches).remove(&key.0);
+            return Err(s);
+        }
+        Ok(key.0)
+    }
+
+    fn unwatch(&self, key: u64) {
+        let Some(stop) = lock(&self.0.watches).remove(&key) else { return };
+        let mut stopped = lock(&stop);
+        *stopped = true;
+        let _ = push(&self.0, Command::RemovePoll(PollKey(key)));
+    }
+}
+
+/// Arm one poll of a background watch (D298); its sink calls `readable`
+/// and arms the next unless the watch stopped.
+fn arm_watch(
+    shared: &Arc<Shared>,
+    key: PollKey,
+    fd: Holder,
+    target: Arc<dyn Readable>,
+    stop: Arc<Mutex<bool>>,
+) -> Result<(), NtStatus> {
+    if shared.polls.fetch_add(1, Ordering::AcqRel) >= MAX_POLLS {
+        shared.polls.fetch_sub(1, Ordering::AcqRel);
+        return Err(NtStatus::INSUFFICIENT_RESOURCES);
+    }
+    let weak = Arc::downgrade(shared);
+    let again = fd.clone();
+    let sink: PollSink = Box::new(move |r: i32| {
+        // Removed, stopped, or failed: the watch ends.
+        if r <= 0 {
+            return;
+        }
+        let more = target.readable();
+        let Some(shared) = weak.upgrade() else { return };
+        let flag = stop.clone();
+        let stopped = lock(&flag);
+        if more && !*stopped {
+            let _ = arm_watch(&shared, key, again, target, stop);
+        }
+        drop(stopped);
+    });
+    if push(shared, Command::Poll { key, fd, events: codes::POLLIN, sink }).is_err() {
+        shared.polls.fetch_sub(1, Ordering::AcqRel);
+        return Err(NtStatus::IO_DEVICE_ERROR);
+    }
+    Ok(())
 }
 
 /// Where a request's current operation is.
@@ -658,9 +720,9 @@ impl Loop {
     fn start_job(&mut self, job: AsyncJob) {
         let AsyncJob { job, file } = job;
         let id = job.id;
-        // A zero-length pipe read, a message pipe's read and a listen wait
-        // for readiness, then the NT layer completes them without the
-        // NT-layer lock (D284).
+        // A zero-length pipe read, a message pipe's read, a listen and a
+        // directory notify request (D297) wait for readiness, then the NT
+        // layer completes them without the NT-layer lock (D284).
         if let Some(op) = nt_layer::pipes::poll_op(&file, &job.operation) {
             return self.start_ready(id, file, op);
         }
@@ -674,7 +736,7 @@ impl Loop {
         let (write, offset, buf) = match job.operation {
             Operation::Read { offset, length } => (false, offset, vec![0u8; length]),
             Operation::Write { offset, data } => (true, offset, data),
-            Operation::Listen => unreachable!("a listen completes on readiness"),
+            Operation::Listen | Operation::Notify { .. } => unreachable!("completes on readiness"),
         };
         let offset = if stream { 0 } else { offset.and_then(|o| u64::try_from(o).ok()).unwrap_or(0) };
         let len = buf.len();
@@ -725,7 +787,8 @@ impl Loop {
             return;
         }
         let raw = id.to_raw();
-        let holder: Holder = file.clone();
+        // A notify request polls its watch's inotify instance (D297).
+        let holder: Holder = nt_layer::pipes::poll_fd(&file, op);
         self.entries.insert(
             raw,
             Entry {
@@ -1083,7 +1146,7 @@ impl Loop {
                 Command::Submit(job) => {
                     let staging = match job.job.operation {
                         Operation::Write { data, .. } => data,
-                        Operation::Read { .. } | Operation::Listen => Vec::new(),
+                        Operation::Read { .. } | Operation::Listen | Operation::Notify { .. } => Vec::new(),
                     };
                     let c = Completion { id: job.job.id, result: Err(NtStatus::IO_DEVICE_ERROR), staging };
                     self.shared.sink.complete(c);

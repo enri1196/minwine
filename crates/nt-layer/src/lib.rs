@@ -41,6 +41,7 @@ use nt_types::file::{access as acc, info_class, options as opt};
 use nt_types::{Handle, NtStatus};
 
 pub mod diag;
+pub mod dirnotify;
 pub mod family;
 pub mod files;
 pub mod handles;
@@ -603,6 +604,13 @@ impl NtLayer {
         {
             c.result = pipes::completion_result(f, c.result, r.is_read(), r.is_listen());
         }
+        // A notify request cancelled by its handle's close (D297).
+        if let Some(r) = self.pending.get(c.id)
+            && let Object::File(f) = r.file()
+            && f.is_dir
+        {
+            c.result = dirnotify::completion_result(f, c.result);
+        }
         c
     }
 
@@ -784,6 +792,36 @@ impl NtLayer {
                     Ok(files::Prepared::Block(op)) => Handled::Block(Blocking::Io(op)),
                     // The executor has it (D257): the outcome comes by
                     // publication.
+                    Ok(files::Prepared::Pending) => Handled::Reply(NtReply::Status(NtStatus::PENDING)),
+                    Err(s) => Handled::Reply(NtReply::Status(s)),
+                };
+            }
+            // Directory change notifications (D297): recorded changes now,
+            // else a request on the reactor or the calling thread.
+            NtRequest::NotifyChangeDirectoryFile {
+                file,
+                notify,
+                io_status,
+                buffer,
+                length,
+                filter,
+                watch_tree,
+                class,
+            } => {
+                let prepared = dirnotify::prepare(
+                    self,
+                    ctx,
+                    file,
+                    notify,
+                    io_status,
+                    buffer.addr(),
+                    length,
+                    filter,
+                    watch_tree,
+                    class,
+                );
+                return match prepared {
+                    Ok(files::Prepared::Block(op)) => Handled::Block(Blocking::Io(op)),
                     Ok(files::Prepared::Pending) => Handled::Reply(NtReply::Status(NtStatus::PENDING)),
                     Err(s) => Handled::Reply(NtReply::Status(s)),
                 };
@@ -1088,6 +1126,9 @@ impl NtLayer {
             }
             // A named pipe end stops serving at once (D284).
             named::closing(f);
+            // A watched directory's waiting requests end with
+            // STATUS_NOTIFY_CLEANUP (D297).
+            dirnotify::closing(f);
             // The last handle went: its file object's pending requests are
             // asked to cancel (D255, D258). The blocking executor cannot
             // cancel, so its requests end normally; the reactor's get a

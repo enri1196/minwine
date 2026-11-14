@@ -327,3 +327,40 @@ pub mod completion_modes {
     pub const SKIP_SET_USER_EVENT_ON_FAST_IO: u32 = 0x4;
     pub const VALID: u32 = 0x7;
 }
+
+/// Directory change notifications (`NtNotifyChangeDirectoryFile`, D297).
+pub mod notify {
+    /// `FILE_NOTIFY_CHANGE_*` (the `CompletionFilter`).
+    pub const CHANGE_FILE_NAME: u32 = 0x001;
+    pub const CHANGE_DIR_NAME: u32 = 0x002;
+    pub const CHANGE_ATTRIBUTES: u32 = 0x004;
+    pub const CHANGE_SIZE: u32 = 0x008;
+    pub const CHANGE_LAST_WRITE: u32 = 0x010;
+    pub const CHANGE_LAST_ACCESS: u32 = 0x020;
+    pub const CHANGE_CREATION: u32 = 0x040;
+    pub const CHANGE_EA: u32 = 0x080;
+    pub const CHANGE_SECURITY: u32 = 0x100;
+    pub const CHANGE_STREAM_NAME: u32 = 0x200;
+    pub const CHANGE_STREAM_SIZE: u32 = 0x400;
+    pub const CHANGE_STREAM_WRITE: u32 = 0x800;
+    /// `FILE_NOTIFY_VALID_MASK`.
+    pub const VALID_MASK: u32 = 0xFFF;
+
+    /// `FILE_ACTION_*`.
+    pub const ACTION_ADDED: u32 = 1;
+    pub const ACTION_REMOVED: u32 = 2;
+    pub const ACTION_MODIFIED: u32 = 3;
+    pub const ACTION_RENAMED_OLD_NAME: u32 = 4;
+    pub const ACTION_RENAMED_NEW_NAME: u32 = 5;
+
+    /// `DIRECTORY_NOTIFY_INFORMATION_CLASS`.
+    pub const CLASS_INFORMATION: u32 = 1;
+    pub const CLASS_EXTENDED_INFORMATION: u32 = 2;
+
+    /// `FILE_NOTIFY_INFORMATION`: `NextEntryOffset`, `Action`,
+    /// `FileNameLength`, then the name.
+    pub const NEXT_ENTRY_OFFSET: usize = 0;
+    pub const ACTION: usize = 4;
+    pub const FILE_NAME_LENGTH: usize = 8;
+    pub const FILE_NAME: usize = 12;
+}
