@@ -880,6 +880,7 @@ fn byte_range_lock_rules_observed_natively() {
     // Ranges up to 2^64 (rule 5).
     assert_eq!(t.lock(a, u64::MAX - 15, 16, true, true), NtStatus::SUCCESS, "ends at 2^64");
     assert_eq!(t.lock(a, 2, u64::MAX, true, true), NtStatus::INVALID_LOCK_RANGE, "past 2^64");
+    assert_eq!(t.unlock(a, 2, u64::MAX), NtStatus::INVALID_LOCK_RANGE, "an unlock past 2^64 too (D291)");
     assert_eq!(t.lock(b, 0, u64::MAX, true, true), NtStatus::LOCK_NOT_GRANTED, "the whole-file idiom meets it");
     assert_eq!(t.lock(b, 1 << 63, 1, true, true), NtStatus::SUCCESS, "distinct ranges above 2^63");
     assert_eq!(t.lock(a, (1 << 63) + 1, 1, true, true), NtStatus::SUCCESS);

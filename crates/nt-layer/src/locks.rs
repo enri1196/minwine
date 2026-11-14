@@ -576,6 +576,10 @@ pub(crate) fn prepare(b: &mut NtLayer, ctx: &CallCtx, req: NtRequest) -> Result<
 /// `NtUnlockFile` (D288 rule 8): a release, run under the NT-layer lock.
 pub(crate) fn unlock(b: &mut NtLayer, h: Handle, offset: i64, length: i64, key: u32) -> Result<(), NtStatus> {
     let (f, _) = crate::files::file_of(b, h)?;
+    // A range past 2^64 is refused as by NtLockFile (observed, D291).
+    if offset as u64 as u128 + length as u64 as u128 > 1u128 << 64 {
+        return Err(NtStatus::INVALID_LOCK_RANGE);
+    }
     b.locks.unlock(&f, offset as u64, length as u64, key)?;
     b.locks_released();
     Ok(())
