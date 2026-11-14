@@ -53,16 +53,23 @@ back into context yourself.
 
 | You want to... | Use |
 |---|---|
-| Understand a task or an area (first call of any code task) | `codegraph_context` |
+| Understand a task or an area (first call of any code task) | `codegraph_explore` with the symbol and file names of the area |
 | Read the source of several related symbols, or survey a crate | `codegraph_explore` (one call per group of symbols; as many groups as the task needs) |
 | Find a symbol by name | `codegraph_search` |
 | Read one symbol's source or signature | `codegraph_node` |
 | Find who calls a function | `codegraph_callers` |
 | Find what a function calls | `codegraph_callees` |
 | Know what a change would break, before editing | `codegraph_impact` |
-| Find how one function reaches another | `codegraph_trace` |
+| Find how one function reaches another | `codegraph_explore` naming both ends (it returns the call path among them) |
 | List a directory's indexed files | `codegraph_files` |
 | Check the index is current | `codegraph_status` |
+
+The tools are those of codegraph 1.6.2. By default its MCP server lists only
+`codegraph_explore`. The user's Claude Code config starts it with
+`CODEGRAPH_MCP_TOOLS=explore,search,node,callers,callees,impact,status,files`,
+which lists the others. If a tool named here is missing from the session, check
+that setting and restart the MCP server before falling back to grep. There is
+no `codegraph_context` or `codegraph_trace` in this build.
 
 Rules that follow from this:
 
