@@ -1,4 +1,4 @@
-# M9 Task 16 (D297, D298, D299): directory change notifications
+# M9 Task 16 (D297, D298, D299, D300): directory change notifications
 # (tests/guest-progs/m9_dirnotify.c). ReadDirectoryChangesW overlapped with
 # an event, with a completion routine and through a completion port, and
 # without an OVERLAPPED; ReadDirectoryChangesExW; FindFirst/Next/Close-
@@ -16,7 +16,10 @@
 # (windows-2025, Windows Server 2025 build 10.0.26100.33674, built from
 # bd24a53): "m9 dirnotify: pass", exit 0, with observe extended-class 0
 # (minwine prints 50: the difference D299 records). Evidence:
-# docs/m9-evidence/task16-s1-r2-windows.
+# docs/m9-evidence/task16-s1-r2-windows. The extended family (D300, after
+# r2: ReadDirectoryChangesExW with ReadDirectoryNotifyExtendedInformation)
+# prints every field of its records as observe lines; no native run has
+# printed them yet, and r2's evidence predates the family.
 exe = m9_dirnotify.exe
 since = M9
 oracle = no

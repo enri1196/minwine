@@ -52,10 +52,13 @@ pub struct Watch {
     /// A descriptor of the watched directory, so `/proc/self/fd/<n>` names
     /// it for as long as the watch lives, wherever it is moved.
     dir: OwnedFd,
-    /// The first call's filter and `WatchTree`.
+    /// The first call's filter, `WatchTree` and class (D297, D300).
     filter: u32,
     subtree: bool,
+    class: u32,
     capacity: usize,
+    /// The process's file-id table, for extended records (D300).
+    ids: Option<crate::files::SharedIds>,
     /// Its file object's last handle closed.
     closed: AtomicBool,
     state: Mutex<State>,
@@ -81,6 +84,23 @@ struct State {
     parent: Option<(i32, Vec<u8>)>,
     /// Paths a new subdirectory's scan reported as added.
     scanned: HashSet<Vec<u8>>,
+    /// The last record's action and name, for coalescing (D297).
+    last_key: Option<(u32, Vec<u8>)>,
+    /// Extended records (D300): each name seen, with its device and inode,
+    /// so a name that is gone still has its file id.
+    inodes: HashMap<Vec<u8>, (u64, u64)>,
+}
+
+/// The most names a watch's inode cache keeps (D300).
+const MAX_INODES: usize = 1 << 20;
+
+/// Where an extended record's file is (D300).
+#[derive(Clone, Copy)]
+enum From<'a> {
+    /// At this path below the watched directory now.
+    At(&'a [u8]),
+    /// Gone: its id from the cache, its other fields 0.
+    Gone,
 }
 
 impl std::fmt::Debug for Watch {
@@ -156,6 +176,19 @@ impl Watch {
     /// Watch the directory `dir` (D297): its own inotify instance, a watch
     /// on the directory and, for a subtree, on each subdirectory.
     pub fn new(dir: &std::fs::File, filter: u32, subtree: bool, length: usize) -> Result<Watch, NtStatus> {
+        Self::with_class(dir, filter, subtree, length, n::CLASS_INFORMATION, None)
+    }
+
+    /// [`Watch::new`] for records of `class`; extended records (D300) need
+    /// the file-id table.
+    pub fn with_class(
+        dir: &std::fs::File,
+        filter: u32,
+        subtree: bool,
+        length: usize,
+        class: u32,
+        ids: Option<crate::files::SharedIds>,
+    ) -> Result<Watch, NtStatus> {
         let inotify = sys::notify::inotify_nonblocking().map_err(|e| host_status(&e))?;
         let dir = OwnedFd::from(dir.try_clone().map_err(|e| host_status(&e))?);
         let w = Watch {
@@ -166,7 +199,9 @@ impl Watch {
             dir,
             filter,
             subtree,
+            class,
             capacity: length.min(MAX_BUFFER),
+            ids: if class == n::CLASS_EXTENDED_INFORMATION { ids } else { None },
             closed: AtomicBool::new(false),
             state: Mutex::new(State::default()),
         };
@@ -180,6 +215,9 @@ impl Watch {
         st.parent = w.watch_parent();
         if subtree {
             w.add_tree(&mut st, Vec::new(), false, false);
+        } else if w.extended() {
+            // The names already there, for their ids once gone (D300).
+            w.cache_entries(&mut st, &[]);
         }
         drop(st);
         Ok(w)
@@ -243,6 +281,43 @@ impl Watch {
         (self.filter, self.subtree, self.capacity)
     }
 
+    /// The first call's class (D300).
+    pub fn class(&self) -> u32 {
+        self.class
+    }
+
+    fn extended(&self) -> bool {
+        self.ids.is_some()
+    }
+
+    /// Remember `rel`'s device and inode (D300).
+    fn remember(&self, st: &mut State, rel: &[u8], m: &std::fs::Metadata) {
+        use std::os::unix::fs::MetadataExt;
+        if st.inodes.len() < MAX_INODES || st.inodes.contains_key(rel) {
+            st.inodes.insert(rel.to_vec(), (m.dev(), m.ino()));
+        }
+    }
+
+    /// Cache the entries of the directory at `rel` (D300's first walk).
+    fn cache_entries(&self, st: &mut State, rel: &[u8]) {
+        let Ok(entries) = std::fs::read_dir(self.host_path(rel)) else { return };
+        for entry in entries.flatten() {
+            use std::os::unix::ffi::OsStrExt;
+            if let Ok(m) = entry.metadata() {
+                self.remember(st, &join(rel, entry.file_name().as_bytes()), &m);
+            }
+        }
+    }
+
+    /// The id of a host file in the shared table (D300); the table's lock
+    /// is the last taken and is released here.
+    fn file_id(&self, key: (u64, u64)) -> u64 {
+        match &self.ids {
+            Some(ids) => ids.lock().unwrap_or_else(|e| e.into_inner()).id_of(key),
+            None => 0,
+        }
+    }
+
     /// Its file object's last handle closed: a waiting request ends with
     /// `STATUS_NOTIFY_CLEANUP`, and the background read stops.
     pub fn close(&self) {
@@ -303,8 +378,14 @@ impl Watch {
             let name = entry.file_name().as_bytes().to_vec();
             let is_dir = entry.file_type().is_ok_and(|t| t.is_dir());
             let path = join(&rel, &name);
+            if !report
+                && self.extended()
+                && let Ok(m) = entry.metadata()
+            {
+                self.remember(st, &path, &m);
+            }
             if report {
-                self.emit(st, n::ACTION_ADDED, &path, is_dir, Change::Name);
+                self.emit(st, n::ACTION_ADDED, &path, is_dir, Change::Name, From::At(&path));
                 if st.scanned.len() >= MAX_SCANNED {
                     st.scanned.clear();
                 }
@@ -323,22 +404,59 @@ impl Watch {
             st.dirs.remove(&wd);
             let _ = sys::notify::unwatch(&self.inotify, wd);
         }
+        st.inodes.retain(|p, _| !below(p, rel));
     }
 
     /// A directory moved within the tree: its watches keep their paths
     /// below the new name.
     fn move_tree(st: &mut State, from: &[u8], to: &[u8]) {
+        let moved = |p: &[u8]| {
+            let mut q = to.to_vec();
+            q.extend_from_slice(&p[from.len()..]);
+            q
+        };
         for p in st.dirs.values_mut() {
             if below(p, from) {
-                let mut q = to.to_vec();
-                q.extend_from_slice(&p[from.len()..]);
-                *p = q;
+                *p = moved(p);
+            }
+        }
+        // The cache's names below it (D300); the directory's own name is
+        // moved by its records.
+        let below_from: Vec<Vec<u8>> =
+            st.inodes.keys().filter(|p| below(p, from) && p.len() > from.len()).cloned().collect();
+        for p in below_from {
+            if let Some(v) = st.inodes.remove(&p) {
+                st.inodes.insert(moved(&p), v);
             }
         }
     }
 
-    /// Add the record of `action` on `rel` if the filter wants it (D297).
-    fn emit(&self, st: &mut State, action: u32, rel: &[u8], is_dir: bool, change: Change) {
+    /// Add the record of `action` on `rel` if the filter wants it (D297);
+    /// an extended record (D300) describes the file `from` names.
+    fn emit(&self, st: &mut State, action: u32, rel: &[u8], is_dir: bool, change: Change, from: From<'_>) {
+        // Extended records: the file's state now, and the inode cache kept
+        // whether or not a record is made (D300).
+        let (meta, key) = if self.extended() {
+            use std::os::unix::fs::MetadataExt;
+            let meta = match from {
+                From::At(p) => std::fs::symlink_metadata(self.host_path(p)).ok(),
+                From::Gone => None,
+            };
+            let key = meta.as_ref().map(|m| (m.dev(), m.ino())).or_else(|| st.inodes.get(rel).copied());
+            match action {
+                n::ACTION_REMOVED | n::ACTION_RENAMED_OLD_NAME => {
+                    st.inodes.remove(rel);
+                }
+                _ => {
+                    if let Some(m) = &meta {
+                        self.remember(st, rel, m);
+                    }
+                }
+            }
+            (meta, key)
+        } else {
+            (None, None)
+        };
         let wanted = match change {
             Change::Name => self.filter & if is_dir { n::CHANGE_DIR_NAME } else { n::CHANGE_FILE_NAME } != 0,
             Change::Data => self.filter & DATA_BITS != 0,
@@ -349,22 +467,26 @@ impl Watch {
         }
         // Names that cannot be Windows names are not listed (D298).
         let Some(name) = windows_path(rel) else { return };
-        let mut tail = action.to_le_bytes().to_vec();
-        tail.extend_from_slice(&(name.len() as u32).to_le_bytes());
-        tail.extend_from_slice(&name);
-        if action == n::ACTION_MODIFIED
-            && let Some(last) = st.last
-            && st.buffer[last + n::ACTION..] == tail[..]
-        {
+        if action == n::ACTION_MODIFIED && st.last_key.as_ref().is_some_and(|(a, nm)| *a == action && *nm == name) {
             // The same modification again: one record (D297).
             return;
         }
-        let record_len = n::FILE_NAME + name.len();
-        let start = st.buffer.len().next_multiple_of(4);
-        if start + record_len > self.capacity {
+        let record = if self.extended() {
+            self.extended_record(action, rel, &name, meta.as_ref(), key)
+        } else {
+            let mut r = vec![0u8; n::FILE_NAME];
+            r[n::ACTION..n::ACTION + 4].copy_from_slice(&action.to_le_bytes());
+            r[n::FILE_NAME_LENGTH..n::FILE_NAME_LENGTH + 4].copy_from_slice(&(name.len() as u32).to_le_bytes());
+            r.extend_from_slice(&name);
+            r
+        };
+        // Records start at a multiple of 4 (D297), extended ones of 8 (D300).
+        let start = st.buffer.len().next_multiple_of(if self.extended() { 8 } else { 4 });
+        if start + record.len() > self.capacity {
             st.overflow = true;
             st.buffer.clear();
             st.last = None;
+            st.last_key = None;
             return;
         }
         st.buffer.resize(start, 0);
@@ -372,9 +494,48 @@ impl Watch {
             let next = ((start - last) as u32).to_le_bytes();
             st.buffer[last..last + 4].copy_from_slice(&next);
         }
-        st.buffer.extend_from_slice(&0u32.to_le_bytes());
-        st.buffer.extend_from_slice(&tail);
+        st.buffer.extend_from_slice(&record);
         st.last = Some(start);
+        st.last_key = Some((action, name));
+    }
+
+    /// A `FILE_NOTIFY_EXTENDED_INFORMATION` record (D300): the times, sizes
+    /// and attributes of `meta` (0 for a file that is gone), `FileId` from
+    /// `key`, `ParentFileId` from a stat of the parent directory.
+    fn extended_record(
+        &self,
+        action: u32,
+        rel: &[u8],
+        name: &[u8],
+        meta: Option<&std::fs::Metadata>,
+        key: Option<(u64, u64)>,
+    ) -> Vec<u8> {
+        use nt_types::file::notify::ext as x;
+        use std::os::unix::fs::MetadataExt;
+        let mut r = vec![0u8; x::FILE_NAME];
+        let mut put = |at: usize, v: &[u8]| r[at..at + v.len()].copy_from_slice(v);
+        put(x::ACTION, &action.to_le_bytes());
+        if let Some(m) = meta {
+            let [created, access, write, change] = crate::files::times(m);
+            let (size, allocated) = crate::files::sizes(m);
+            put(x::CREATION_TIME, &created.to_le_bytes());
+            put(x::LAST_MODIFICATION_TIME, &write.to_le_bytes());
+            put(x::LAST_CHANGE_TIME, &change.to_le_bytes());
+            put(x::LAST_ACCESS_TIME, &access.to_le_bytes());
+            put(x::ALLOCATED_LENGTH, &allocated.to_le_bytes());
+            put(x::FILE_SIZE, &size.to_le_bytes());
+            put(x::FILE_ATTRIBUTES, &crate::files::attributes(m).to_le_bytes());
+        }
+        if let Some(k) = key {
+            put(x::FILE_ID, &self.file_id(k).to_le_bytes());
+        }
+        let parent = rel.iter().rposition(|&c| c == b'/').map_or(&rel[..0], |i| &rel[..i]);
+        if let Ok(p) = std::fs::metadata(self.host_path(parent)) {
+            put(x::PARENT_FILE_ID, &self.file_id((p.dev(), p.ino())).to_le_bytes());
+        }
+        put(x::FILE_NAME_LENGTH, &(name.len() as u32).to_le_bytes());
+        r.extend_from_slice(name);
+        r
     }
 
     /// Read what inotify has queued, without waiting, into records.
@@ -407,6 +568,7 @@ impl Watch {
             st.overflow = true;
             st.buffer.clear();
             st.last = None;
+            st.last_key = None;
             return false;
         }
         if e.mask & m::IGNORED != 0 {
@@ -441,12 +603,12 @@ impl Watch {
                 // A new subdirectory's scan reported it already.
                 return false;
             }
-            self.emit(st, n::ACTION_ADDED, &rel, is_dir, Change::Name);
+            self.emit(st, n::ACTION_ADDED, &rel, is_dir, Change::Name, From::At(&rel));
             if is_dir && self.subtree {
                 self.add_tree(st, rel, true, true);
             }
         } else if e.mask & m::DELETE != 0 {
-            self.emit(st, n::ACTION_REMOVED, &rel, is_dir, Change::Name);
+            self.emit(st, n::ACTION_REMOVED, &rel, is_dir, Change::Name, From::Gone);
         } else if e.mask & m::MOVED_FROM != 0 {
             if let Some(to) = next.filter(|t| t.mask & m::MOVED_TO != 0 && t.cookie == e.cookie)
                 && let Some(to_dir) = st.dirs.get(&to.wd)
@@ -454,13 +616,13 @@ impl Watch {
                 let to_rel = join(to_dir, &to.name);
                 if to.wd == e.wd {
                     // A rename within one directory: a pair (D297).
-                    self.emit(st, n::ACTION_RENAMED_OLD_NAME, &rel, is_dir, Change::Name);
-                    self.emit(st, n::ACTION_RENAMED_NEW_NAME, &to_rel, is_dir, Change::Name);
+                    self.emit(st, n::ACTION_RENAMED_OLD_NAME, &rel, is_dir, Change::Name, From::At(&to_rel));
+                    self.emit(st, n::ACTION_RENAMED_NEW_NAME, &to_rel, is_dir, Change::Name, From::At(&to_rel));
                 } else {
                     // A move between two directories of the watched tree:
                     // removed, then added, as Windows reports it (D299).
-                    self.emit(st, n::ACTION_REMOVED, &rel, is_dir, Change::Name);
-                    self.emit(st, n::ACTION_ADDED, &to_rel, is_dir, Change::Name);
+                    self.emit(st, n::ACTION_REMOVED, &rel, is_dir, Change::Name, From::At(&to_rel));
+                    self.emit(st, n::ACTION_ADDED, &to_rel, is_dir, Change::Name, From::At(&to_rel));
                 }
                 if is_dir && self.subtree {
                     Self::move_tree(st, &rel, &to_rel);
@@ -468,20 +630,20 @@ impl Watch {
                 return true;
             }
             // Moved out of the watched tree.
-            self.emit(st, n::ACTION_REMOVED, &rel, is_dir, Change::Name);
+            self.emit(st, n::ACTION_REMOVED, &rel, is_dir, Change::Name, From::Gone);
             if is_dir && self.subtree {
                 self.remove_tree(st, &rel);
             }
         } else if e.mask & m::MOVED_TO != 0 {
             // Moved in from outside the watched tree: only its own name.
-            self.emit(st, n::ACTION_ADDED, &rel, is_dir, Change::Name);
+            self.emit(st, n::ACTION_ADDED, &rel, is_dir, Change::Name, From::At(&rel));
             if is_dir && self.subtree {
                 self.add_tree(st, rel, true, false);
             }
         } else if e.mask & m::MODIFY != 0 {
-            self.emit(st, n::ACTION_MODIFIED, &rel, is_dir, Change::Data);
+            self.emit(st, n::ACTION_MODIFIED, &rel, is_dir, Change::Data, From::At(&rel));
         } else if e.mask & m::ATTRIB != 0 {
-            self.emit(st, n::ACTION_MODIFIED, &rel, is_dir, Change::Attributes);
+            self.emit(st, n::ACTION_MODIFIED, &rel, is_dir, Change::Attributes, From::At(&rel));
         }
         false
     }
@@ -499,11 +661,13 @@ impl Watch {
             st.overflow = false;
             st.buffer.clear();
             st.last = None;
+            st.last_key = None;
             return Some((Ok((NtStatus::NOTIFY_ENUM_DIR, 0)), Vec::new()));
         }
         if !st.buffer.is_empty() {
             let data = std::mem::take(&mut st.buffer);
             st.last = None;
+            st.last_key = None;
             if data.len() > length {
                 return Some((Ok((NtStatus::NOTIFY_ENUM_DIR, 0)), Vec::new()));
             }
@@ -561,18 +725,25 @@ fn windows_path(rel: &[u8]) -> Option<Vec<u8>> {
 
 /// The watch of `f`, made by this first call (D297), or the one an earlier
 /// call made, whose filter and subtree stay.
+#[allow(clippy::too_many_arguments)]
 fn watch_of(
     f: &FileObject,
     filter: u32,
     subtree: bool,
     length: usize,
+    class: u32,
+    ids: &crate::files::SharedIds,
     executor: Option<&Arc<dyn pending::Executor>>,
 ) -> Result<Arc<Watch>, NtStatus> {
     let mut slot = f.watch.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(w) = slot.as_ref() {
+        // The first call's class stays; another class is refused (D300).
+        if w.class() != class {
+            return Err(NtStatus::INVALID_PARAMETER);
+        }
         return Ok(w.clone());
     }
-    let w = Arc::new(Watch::new(&f.file, filter, subtree, length)?);
+    let w = Arc::new(Watch::with_class(&f.file, filter, subtree, length, class, Some(ids.clone()))?);
     if let Some(executor) = executor {
         w.read_in_background(executor);
     }
@@ -637,10 +808,9 @@ pub(crate) fn prepare(
     watch_tree: bool,
     class: u32,
 ) -> Result<Prepared, NtStatus> {
-    match class {
-        n::CLASS_INFORMATION => {}
-        n::CLASS_EXTENDED_INFORMATION => return Err(NtStatus::NOT_SUPPORTED),
-        _ => return Err(NtStatus::INVALID_INFO_CLASS),
+    // DirectoryNotifyInformation and, since D300, the extended class.
+    if !matches!(class, n::CLASS_INFORMATION | n::CLASS_EXTENDED_INFORMATION) {
+        return Err(NtStatus::INVALID_INFO_CLASS);
     }
     if file.is_pseudo() {
         return Err(NtStatus::OBJECT_TYPE_MISMATCH);
@@ -693,7 +863,7 @@ pub(crate) fn prepare(
     };
     let length = (length as usize).min(MAX_BUFFER);
     let executor = b.executor.clone();
-    let watch = watch_of(&f, filter, watch_tree, length, executor.as_ref())?;
+    let watch = watch_of(&f, filter, watch_tree, length, class, &b.ids, executor.as_ref())?;
     let prepare = |cancellable| pending::Prepare {
         initiator: *ctx,
         file: object.clone(),

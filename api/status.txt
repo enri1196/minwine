@@ -2377,10 +2377,10 @@ ntdll.dll ZwFsControlFile                               partial  tests=nt_layer:
 # D297 and D298 stand; promotion is Task 47's.
 ntdll.dll NtNotifyChangeDirectoryFile                   partial  tests=nt_layer::tests::m9_dirnotify,nt_layer::dirnotify::tests,nt_abi::tests,runtime::io::tests,conformance:m9_dirnotify   # DirectoryNotifyInformation records over inotify (D297, D298)
 ntdll.dll ZwNotifyChangeDirectoryFile                   partial  tests=nt_layer::tests::m9_dirnotify,nt_abi::tests   # (alias of NtNotifyChangeDirectoryFile)
-ntdll.dll NtNotifyChangeDirectoryFileEx                 partial  tests=nt_layer::tests::m9_dirnotify,nt_abi::tests,conformance:m9_dirnotify   # class 1 only; class 2 STATUS_NOT_SUPPORTED (D297)
+ntdll.dll NtNotifyChangeDirectoryFileEx                 partial  tests=nt_layer::tests::m9_dirnotify,nt_abi::tests,conformance:m9_dirnotify   # classes 1 and 2 (extended records, D300); the first call's class stays
 ntdll.dll ZwNotifyChangeDirectoryFileEx                 partial  tests=nt_layer::tests::m9_dirnotify,nt_abi::tests   # (alias of NtNotifyChangeDirectoryFileEx)
 kernelbase.dll ReadDirectoryChangesW                    partial  tests=conformance:m9_dirnotify,runtime::io::tests   # overlapped (event, completion routine, port) and synchronous (D297)
-kernelbase.dll ReadDirectoryChangesExW                  partial  tests=conformance:m9_dirnotify   # ReadDirectoryNotifyInformation; the extended class ERROR_NOT_SUPPORTED (D297)
+kernelbase.dll ReadDirectoryChangesExW                  partial  tests=conformance:m9_dirnotify,nt_layer::tests::m9_dirnotify   # ReadDirectoryNotifyInformation and ReadDirectoryNotifyExtendedInformation (D300); no native run of the extended records yet
 kernelbase.dll FindFirstChangeNotificationW             partial  tests=conformance:m9_dirnotify   # the directory handle with a zero-length request; waits on its own event (D297)
 kernelbase.dll FindFirstChangeNotificationA             partial  tests=conformance:m9_dirnotify   # (ANSI form of FindFirstChangeNotificationW; no direct test)
 kernelbase.dll FindNextChangeNotification               partial  tests=conformance:m9_dirnotify   # the next zero-length request; the first call's filter stays (D297)

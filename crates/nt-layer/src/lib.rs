@@ -269,7 +269,8 @@ pub struct NtLayer {
     /// `ProcessCookie`, for `RtlEncodePointer`.
     cookie: u32,
     diagnostics: Diagnostics,
-    ids: files::FileIds,
+    /// The file-id table, shared with directory watches (D300).
+    ids: files::SharedIds,
     io_locks: files::IoLocks,
     locks: Arc<locks::Locks>,
     /// The mapped-file registry (D170).
@@ -344,7 +345,7 @@ impl NtLayer {
             started: false,
             cookie: 0,
             diagnostics: Diagnostics::stderr(),
-            ids: files::FileIds::default(),
+            ids: files::SharedIds::default(),
             io_locks: files::IoLocks::default(),
             locks: Arc::new(locks::Locks::new(lock_hints)),
             sections: sections::Registry::default(),

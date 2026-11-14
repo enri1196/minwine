@@ -24,7 +24,12 @@
 //   port, the directory removed by another process;
 // - errors: the documented and the default error codes;
 // - stress: 1,000 rounds of a pending request ended by a cancel or a close,
-//   each with one outcome.
+//   each with one outcome;
+// - extended: ReadDirectoryChangesExW with ReadDirectoryNotifyExtendedInformation
+//   (D300): a file created, renamed and a file that existed before the
+//   watch removed; every field of every record is printed as observe lines
+//   (whether FileId and ParentFileId equal GetFileInformationByHandle's
+//   index of the file and of the directory), for a native run to compare.
 // No call blocks without a bound.
 
 #include "k32.h"
@@ -672,6 +677,103 @@ static void stress_family(void) {
     DeleteFileW(at(0, L"s\\churn"));
 }
 
+// ------------------------------------------------------------ extended
+
+/// `nFileIndexHigh:nFileIndexLow` of a handle.
+static unsigned long long file_index(HANDLE h) {
+    BY_HANDLE_FILE_INFORMATION i;
+    zero(&i, sizeof i);
+    if (!GetFileInformationByHandle(h, &i))
+        return 0;
+    return ((unsigned long long)i.nFileIndexHigh << 32) | i.nFileIndexLow;
+}
+
+static void observe_field(int i, const char *field, long long v) {
+    char name[48];
+    int n = 0;
+    const char *pre = "ext-";
+    while (*pre)
+        name[n++] = *pre++;
+    name[n++] = (char)('0' + i / 10);
+    name[n++] = (char)('0' + i % 10);
+    name[n++] = '-';
+    while (*field && n < 46)
+        name[n++] = *field++;
+    name[n] = 0;
+    observe(name, v);
+}
+
+static void extended_family(void) {
+    CreateDirectoryW(at(0, L"xe"), 0);
+    HANDLE pre = CreateFileW(at(0, L"xe\\pre"), GENERIC_WRITE, SHARE_RWD, 0, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
+    DWORD w = 0;
+    WriteFile(pre, "hello", 5, &w, 0);
+    unsigned long long pre_id = file_index(pre);
+    CloseHandle(pre);
+    HANDLE h = open_dir(L"xe", FILE_LIST_DIRECTORY, TRUE);
+    unsigned long long dir_id = file_index(h);
+    OVERLAPPED ov;
+    zero(&ov, sizeof ov);
+    ov.hEvent = CreateEventW(0, TRUE, FALSE, 0);
+    expect("ext-call", ReadDirectoryChangesExW(h, rbuf, sizeof rbuf, FALSE, NAMES, 0, &ov, 0, ReadDirectoryNotifyExtendedInformation), 1);
+    HANDLE f = CreateFileW(at(0, L"xe\\f"), GENERIC_WRITE, SHARE_RWD, 0, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
+    static unsigned char data[3000];
+    WriteFile(f, data, sizeof data, &w, 0);
+    unsigned long long f_id = file_index(f);
+    CloseHandle(f);
+    MoveFileW(at(0, L"xe\\f"), at(1, L"xe\\g"));
+    DeleteFileW(at(0, L"xe\\pre"));
+    // Records until four came or 5 s passed: added f, the rename's two
+    // names, removed pre (in whatever calls they come).
+    DWORD start = GetTickCount();
+    int records = 0;
+    for (;;) {
+        DWORD n = 0;
+        if (WaitForSingleObject(ov.hEvent, 5000) != WAIT_OBJECT_0 || !GetOverlappedResult(h, &ov, &n, FALSE)) {
+            fail("ext-result", GetLastError(), 0);
+            break;
+        }
+        observe("ext-call-bytes", n);
+        unsigned char *b = (unsigned char *)rbuf;
+        DWORD off = 0;
+        while (n && off + 84 <= n) {
+            FILE_NOTIFY_EXTENDED_INFORMATION *r = (FILE_NOTIFY_EXTENDED_INFORMATION *)(b + off);
+            observe_field(records, "offset-mod-8", off % 8);
+            observe_field(records, "action", r->Action);
+            WCHAR one = r->FileNameLength >= 2 ? r->FileName[0] : 0;
+            observe_field(records, "name-first-char", one);
+            observe_field(records, "name-bytes", r->FileNameLength);
+            observe_field(records, "size", r->FileSize.QuadPart);
+            observe_field(records, "allocated", r->AllocatedLength.QuadPart);
+            observe_field(records, "attributes", r->FileAttributes);
+            observe_field(records, "times-nonzero",
+                          (r->CreationTime.QuadPart != 0) + (r->LastModificationTime.QuadPart != 0) +
+                              (r->LastChangeTime.QuadPart != 0) + (r->LastAccessTime.QuadPart != 0));
+            unsigned long long id = (unsigned long long)r->FileId.QuadPart;
+            observe_field(records, "id-is-f", id == f_id);
+            observe_field(records, "id-is-pre", id == pre_id);
+            observe_field(records, "parent-is-dir", (unsigned long long)r->ParentFileId.QuadPart == dir_id);
+            records++;
+            if (r->NextEntryOffset == 0)
+                break;
+            off += r->NextEntryOffset;
+        }
+        if (records >= 4 || GetTickCount() - start > 5000)
+            break;
+        zero(&ov, sizeof ov);
+        ov.hEvent = CreateEventW(0, TRUE, FALSE, 0);
+        if (!ReadDirectoryChangesExW(h, rbuf, sizeof rbuf, FALSE, NAMES, 0, &ov, 0, ReadDirectoryNotifyExtendedInformation)) {
+            fail("ext-again", GetLastError(), 0);
+            break;
+        }
+    }
+    observe("ext-records", records);
+    expect("ext-four-records", records, 4);
+    CloseHandle(h);
+    DeleteFileW(at(0, L"xe\\g"));
+    RemoveDirectoryW(at(0, L"xe"));
+}
+
 // ------------------------------------------------------------ main
 
 static void cleanup(void) {
@@ -739,6 +841,9 @@ void entry(void) {
     before = failures;
     stress_family();
     family("stress", before);
+    before = failures;
+    extended_family();
+    family("extended", before);
     cleanup();
     out(failures ? "m9 dirnotify: fail\n" : "m9 dirnotify: pass\n");
     ExitProcess((UINT)failures);

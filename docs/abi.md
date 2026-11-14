@@ -1399,8 +1399,12 @@ guests.
   Buffer, Length, CompletionFilter, WatchTree[, DirectoryNotifyInformationClass]`).
   The decoder refuses a NULL buffer with a length (`STATUS_ACCESS_VIOLATION`),
   a buffer not 4-byte aligned (`STATUS_DATATYPE_MISALIGNMENT`) and a wrapping
-  range. Class 1 (`DirectoryNotifyInformation`) only; class 2 is
-  `STATUS_NOT_SUPPORTED`, any other `STATUS_INVALID_INFO_CLASS`. The request
+  range. Class 1 (`DirectoryNotifyInformation`) and, since D300, class 2
+  (`DirectoryNotifyExtendedInformation`: `FILE_NOTIFY_EXTENDED_INFORMATION`
+  records, the name at 84, `FileId` at 64 and `ParentFileId` at 72 from the
+  same table as `FileInternalInformation`, each record at a multiple of 8);
+  any other class is `STATUS_INVALID_INFO_CLASS`, and a later call with the
+  other class than the first is `STATUS_INVALID_PARAMETER`. The request
   is a Task 09 request (`Operation::Notify`) whose data is
   `FILE_NOTIFY_INFORMATION` records (`NextEntryOffset` u32 at 0, `Action` u32
   at 4, `FileNameLength` u32 at 8, the UTF-16 name at 12; each record at a

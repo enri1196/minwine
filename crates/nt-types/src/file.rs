@@ -363,4 +363,22 @@ pub mod notify {
     pub const ACTION: usize = 4;
     pub const FILE_NAME_LENGTH: usize = 8;
     pub const FILE_NAME: usize = 12;
+
+    /// `FILE_NOTIFY_EXTENDED_INFORMATION` (D300).
+    pub mod ext {
+        pub const NEXT_ENTRY_OFFSET: usize = 0;
+        pub const ACTION: usize = 4;
+        pub const CREATION_TIME: usize = 8;
+        pub const LAST_MODIFICATION_TIME: usize = 16;
+        pub const LAST_CHANGE_TIME: usize = 24;
+        pub const LAST_ACCESS_TIME: usize = 32;
+        pub const ALLOCATED_LENGTH: usize = 40;
+        pub const FILE_SIZE: usize = 48;
+        pub const FILE_ATTRIBUTES: usize = 56;
+        pub const REPARSE_POINT_TAG: usize = 60;
+        pub const FILE_ID: usize = 64;
+        pub const PARENT_FILE_ID: usize = 72;
+        pub const FILE_NAME_LENGTH: usize = 80;
+        pub const FILE_NAME: usize = 84;
+    }
 }

@@ -74,12 +74,27 @@ impl FileIds {
     const MAX: usize = 1 << 20;
 
     pub fn id(&mut self, m: &std::fs::Metadata) -> u64 {
+        self.id_of((m.dev(), m.ino()))
+    }
+
+    /// The id of a host file by its device and inode (a watch's cache of a
+    /// name that is gone, D300).
+    pub fn id_of(&mut self, key: (u64, u64)) -> u64 {
         let next = Self::FIRST + self.ids.len() as u64;
         if self.ids.len() >= Self::MAX {
-            return *self.ids.get(&(m.dev(), m.ino())).unwrap_or(&0);
+            return *self.ids.get(&key).unwrap_or(&0);
         }
-        *self.ids.entry((m.dev(), m.ino())).or_insert(next)
+        *self.ids.entry(key).or_insert(next)
     }
+}
+
+/// The process's file-id table, shared with directory watches (D300): a
+/// plain mutex, never held while another lock is taken.
+pub type SharedIds = Arc<Mutex<FileIds>>;
+
+/// The id of `m` in the shared table.
+pub(crate) fn file_id(ids: &SharedIds, m: &std::fs::Metadata) -> u64 {
+    ids.lock().unwrap_or_else(|p| p.into_inner()).id(m)
 }
 
 /// Live opens of the same inode serialize data operations. In particular,
@@ -815,7 +830,7 @@ fn unix_time(ft: u64) -> std::time::SystemTime {
 
 /// Creation, last access, last write and change times. Without a birth
 /// time on the host, creation is the last write.
-fn times(m: &std::fs::Metadata) -> [u64; 4] {
+pub(crate) fn times(m: &std::fs::Metadata) -> [u64; 4] {
     let write = filetime(m.mtime(), m.mtime_nsec());
     let created = m
         .created()
@@ -839,7 +854,7 @@ pub fn attributes(m: &std::fs::Metadata) -> u32 {
 }
 
 /// End of file and allocation size (whole clusters).
-fn sizes(m: &std::fs::Metadata) -> (u64, u64) {
+pub(crate) fn sizes(m: &std::fs::Metadata) -> (u64, u64) {
     if m.is_dir() { (0, 0) } else { (m.len(), m.len().next_multiple_of(CLUSTER)) }
 }
 
@@ -967,7 +982,7 @@ pub(crate) fn query_information(
     };
     let m = f.file.metadata().map_err(|e| io_status(&e))?;
     let pending = f.share.as_ref().is_some_and(|r| r.pending());
-    let id = b.ids.id(&m);
+    let id = file_id(&b.ids, &m);
     let name = utf16_bytes(&volume_path(&f.nt_path()));
     let mode = f.mode;
     let fixed: Vec<u8> = match class {
@@ -1604,7 +1619,7 @@ pub(crate) fn query_directory(
             }
             // Not even one whole entry fits: as much as does, and the scan
             // moves on.
-            let id = b.ids.id(&e.meta);
+            let id = file_id(&b.ids, &e.meta);
             out = dir_entry(class, e, id, &name[..room & !1]);
             let full = name.len() as u32;
             let len_at =
@@ -1614,7 +1629,7 @@ pub(crate) fn query_directory(
             status = NtStatus::BUFFER_OVERFLOW;
             break;
         }
-        let id = b.ids.id(&e.meta);
+        let id = file_id(&b.ids, &e.meta);
         let bytes = dir_entry(class, e, id, &name);
         out.resize(start, 0);
         if let Some(p) = prev {

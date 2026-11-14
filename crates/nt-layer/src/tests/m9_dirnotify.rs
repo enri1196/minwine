@@ -429,7 +429,8 @@ fn bad_arguments_handles_types_and_access_fail_before_any_watch() {
     let ex = |class: u64| {
         RawCall::new(Sysno::NtNotifyChangeDirectoryFileEx, &[h.0, 0, 0, 0, IOSB, BUF, 64, NAMES as u64, 0, class])
     };
-    assert_eq!(t.call(ex(2)), NtStatus::NOT_SUPPORTED);
+    // Class 2 is the extended class (D300); 3 and up are refused.
+    assert_eq!(t.call(ex(3)), NtStatus::INVALID_INFO_CLASS);
     assert_eq!(t.call(ex(9)), NtStatus::INVALID_INFO_CLASS);
     assert!(t.watch(h).is_none(), "nothing was watched (rollback)");
     // Handles: none, pseudo, stale, the wrong type, a std stream, a file.
@@ -524,4 +525,203 @@ fn a_full_kernel_queue_is_the_overflow_outcome() {
     }
     assert_eq!(t.notify(h, big, n::CHANGE_FILE_NAME, false), NtStatus::NOTIFY_ENUM_DIR);
     assert_eq!(t.block(), (NtStatus::NOTIFY_ENUM_DIR, 0));
+}
+
+// ---- the extended class (D300)
+
+const XBUF: u64 = BUF + 0x4000;
+const FILE_INTERNAL_INFORMATION: u32 = 6;
+
+/// One `FILE_NOTIFY_EXTENDED_INFORMATION` record.
+#[derive(Debug)]
+struct Ext {
+    action: u32,
+    name: String,
+    times: [u64; 4],
+    allocated: u64,
+    size: u64,
+    attributes: u32,
+    file_id: u64,
+    parent_id: u64,
+}
+
+/// The extended records at `at` (`len` bytes): each 8-byte aligned, the last
+/// with `NextEntryOffset` 0 and ending at `len`.
+fn ext_records(m: &VecMemory, at: u64, len: usize) -> Vec<Ext> {
+    use nt_types::file::notify::ext as x;
+    let mut out = Vec::new();
+    let mut off = 0usize;
+    if len == 0 {
+        return out;
+    }
+    loop {
+        assert_eq!(off % 8, 0, "extended records are 8-byte aligned");
+        let a = at + off as u64;
+        let u32_at = |o: usize| m.read_u32(a + o as u64).unwrap();
+        let u64_at = |o: usize| m.read_u64(a + o as u64).unwrap();
+        let name_len = u32_at(x::FILE_NAME_LENGTH) as usize;
+        let raw = m.read_vec(a + x::FILE_NAME as u64, name_len).unwrap();
+        let units: Vec<u16> = raw.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        out.push(Ext {
+            action: u32_at(x::ACTION),
+            name: String::from_utf16(&units).unwrap(),
+            times: [
+                u64_at(x::CREATION_TIME),
+                u64_at(x::LAST_MODIFICATION_TIME),
+                u64_at(x::LAST_CHANGE_TIME),
+                u64_at(x::LAST_ACCESS_TIME),
+            ],
+            allocated: u64_at(x::ALLOCATED_LENGTH),
+            size: u64_at(x::FILE_SIZE),
+            attributes: u32_at(x::FILE_ATTRIBUTES),
+            file_id: u64_at(x::FILE_ID),
+            parent_id: u64_at(x::PARENT_FILE_ID),
+        });
+        let next = u32_at(x::NEXT_ENTRY_OFFSET) as usize;
+        if next == 0 {
+            assert_eq!(off + x::FILE_NAME + name_len, len, "the last record ends the data");
+            return out;
+        }
+        assert!(next >= x::FILE_NAME + name_len);
+        off += next;
+    }
+}
+
+impl T {
+    fn notify_ex(&mut self, h: Handle, buf: u64, len: u64, filter: u32, tree: bool, class: u32) -> NtStatus {
+        self.call(RawCall::new(
+            Sysno::NtNotifyChangeDirectoryFileEx,
+            &[h.0, 0, 0, 0, IOSB, buf, len, filter as u64, tree as u64, class as u64],
+        ))
+    }
+
+    /// `FileInternalInformation` of a handle.
+    fn internal_id(&mut self, h: Handle) -> u64 {
+        assert_eq!(self.query_file(h, FILE_INTERNAL_INFORMATION, 8), NtStatus::SUCCESS);
+        self.m.read_u64(BUF).unwrap()
+    }
+
+    /// `FileInternalInformation` of the file at `C:\<rel>`.
+    fn id_of(&mut self, rel: &str) -> u64 {
+        let h = self.open(&format!(r"\??\C:\{}", rel.replace('/', "\\")), acc::FILE_READ_ATTRIBUTES);
+        let id = self.internal_id(h);
+        assert_eq!(self.close(h), NtStatus::SUCCESS);
+        id
+    }
+}
+
+const EXT: u32 = n::CLASS_EXTENDED_INFORMATION;
+
+#[test]
+fn extended_records_carry_the_ids_sizes_and_attributes_of_added_removed_renamed_and_moved_names() {
+    let (mut t, fake, h) = T::with_dir("dn-ext", "work/x");
+    std::fs::create_dir_all(t._dirs.path("outside")).unwrap();
+    std::fs::write(t._dirs.path("work/x/old.txt"), b"hello").unwrap();
+    let dir_id = t.internal_id(h);
+    let old_id = t.id_of("work/x/old.txt");
+    // The first call: the names already there are remembered (D300).
+    assert_eq!(t.notify_ex(h, XBUF, 0x4000, NAMES, false, EXT), NtStatus::PENDING);
+    std::fs::write(t._dirs.path("work/x/new.bin"), vec![7u8; 3000]).unwrap();
+    t.settle(take_job(&fake));
+    let got = ext_records(&t.m, XBUF, t.block().1 as usize);
+    let new_id = t.id_of("work/x/new.bin");
+    assert_eq!(got.len(), 1, "{got:?}");
+    let a = &got[0];
+    assert_eq!((a.action, a.name.as_str()), (ADDED, "new.bin"));
+    assert_eq!((a.size, a.attributes), (3000, nt_types::file::attribute::ARCHIVE));
+    assert!(a.allocated >= 3000 && a.allocated.is_multiple_of(512), "{}", a.allocated);
+    assert!(a.times.iter().all(|&x| x > 0), "{:?}", a.times);
+    assert_eq!((a.file_id, a.parent_id), (new_id, dir_id), "FileInternalInformation's ids");
+    // A name that was there before the watch, removed; a rename; a file
+    // moved in, then out.
+    std::fs::remove_file(t._dirs.path("work/x/old.txt")).unwrap();
+    std::fs::rename(t._dirs.path("work/x/new.bin"), t._dirs.path("work/x/renamed.bin")).unwrap();
+    std::fs::write(t._dirs.path("outside/in.dat"), b"in").unwrap();
+    let in_id = t.id_of("outside/in.dat");
+    std::fs::rename(t._dirs.path("outside/in.dat"), t._dirs.path("work/x/in.dat")).unwrap();
+    assert_eq!(t.notify_ex(h, XBUF, 0x4000, NAMES, false, EXT), NtStatus::SUCCESS);
+    let got = ext_records(&t.m, XBUF, t.block().1 as usize);
+    let seen: Vec<(u32, &str, u64, u64)> = got.iter().map(|r| (r.action, r.name.as_str(), r.file_id, r.size)).collect();
+    assert_eq!(
+        seen,
+        [
+            (REMOVED, "old.txt", old_id, 0),
+            (OLD, "new.bin", new_id, 3000),
+            (NEW, "renamed.bin", new_id, 3000),
+            (ADDED, "in.dat", in_id, 2),
+        ]
+    );
+    // A removed name's other fields are 0 (D300); its parent is known.
+    assert_eq!((got[0].attributes, got[0].times, got[0].parent_id), (0, [0; 4], dir_id));
+    // Moved out of the watched directory: removed, with the cached id.
+    std::fs::rename(t._dirs.path("work/x/in.dat"), t._dirs.path("outside/in2.dat")).unwrap();
+    assert_eq!(t.notify_ex(h, XBUF, 0x4000, NAMES, false, EXT), NtStatus::SUCCESS);
+    let got = ext_records(&t.m, XBUF, t.block().1 as usize);
+    let seen: Vec<(u32, &str, u64)> = got.iter().map(|r| (r.action, r.name.as_str(), r.file_id)).collect();
+    assert_eq!(seen, [(REMOVED, "in.dat", in_id)]);
+    assert_eq!(t.notify_ex(h, XBUF, 0x4000, NAMES, false, EXT), NtStatus::PENDING);
+    std::fs::remove_file(t._dirs.path("work/x/renamed.bin")).unwrap();
+    t.settle(take_job(&fake));
+    let got = ext_records(&t.m, XBUF, t.block().1 as usize);
+    let seen: Vec<(u32, &str, u64)> = got.iter().map(|r| (r.action, r.name.as_str(), r.file_id)).collect();
+    assert_eq!(seen, [(REMOVED, "renamed.bin", new_id)]);
+}
+
+#[test]
+fn an_extended_subtree_watch_knows_the_ids_of_names_below_that_existed_before_it() {
+    let (mut t, fake, h) = T::with_dir("dn-ext-tree", "work/y");
+    std::fs::create_dir_all(t._dirs.path("work/y/sub")).unwrap();
+    std::fs::write(t._dirs.path("work/y/sub/deep.txt"), b"d").unwrap();
+    let deep_id = t.id_of("work/y/sub/deep.txt");
+    let sub_id = t.id_of("work/y/sub");
+    assert_eq!(t.notify_ex(h, XBUF, 0x4000, NAMES, true, EXT), NtStatus::PENDING);
+    std::fs::remove_file(t._dirs.path("work/y/sub/deep.txt")).unwrap();
+    t.settle(take_job(&fake));
+    let got = ext_records(&t.m, XBUF, t.block().1 as usize);
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!((got[0].action, got[0].name.as_str()), (REMOVED, r"sub\deep.txt"));
+    assert_eq!((got[0].file_id, got[0].parent_id), (deep_id, sub_id));
+    // A directory moved within the tree keeps its names' ids below it.
+    std::fs::write(t._dirs.path("work/y/sub/kept"), b"k").unwrap();
+    assert_eq!(t.notify_ex(h, XBUF, 0x4000, NAMES, true, EXT), NtStatus::SUCCESS);
+    let kept_id = t.id_of("work/y/sub/kept");
+    std::fs::rename(t._dirs.path("work/y/sub"), t._dirs.path("work/y/sub2")).unwrap();
+    std::fs::remove_file(t._dirs.path("work/y/sub2/kept")).unwrap();
+    assert_eq!(t.notify_ex(h, XBUF, 0x4000, NAMES, true, EXT), NtStatus::SUCCESS);
+    let got = ext_records(&t.m, XBUF, t.block().1 as usize);
+    let seen: Vec<(u32, &str, u64)> = got.iter().map(|r| (r.action, r.name.as_str(), r.file_id)).collect();
+    assert_eq!(seen, [(OLD, "sub", sub_id), (NEW, "sub2", sub_id), (REMOVED, r"sub2\kept", kept_id)]);
+}
+
+#[test]
+fn the_extended_class_keeps_the_argument_buffer_and_class_rules() {
+    let (mut t, fake, h) = T::with_dir("dn-ext-args", "work/z");
+    // NULL with a length, a misaligned buffer: the decoder (D297).
+    assert_eq!(t.notify_ex(h, 0, 64, NAMES, false, EXT), NtStatus::ACCESS_VIOLATION);
+    assert_eq!(t.notify_ex(h, XBUF + 2, 64, NAMES, false, EXT), NtStatus::DATATYPE_MISALIGNMENT);
+    assert!(t.watch(h).is_none());
+    // A buffer too small for one record (84 bytes and a name): every change
+    // is the overflow outcome.
+    assert_eq!(t.notify_ex(h, XBUF, 64, NAMES, false, EXT), NtStatus::PENDING);
+    std::fs::write(t._dirs.path("work/z/a"), b"").unwrap();
+    let r = t.settle(take_job(&fake));
+    assert_eq!((r.status, t.block()), (NtStatus::NOTIFY_ENUM_DIR, (NtStatus::NOTIFY_ENUM_DIR, 0)));
+    assert_eq!(t.watch(h).unwrap().class(), EXT);
+    // The first call's class stays: the other class is refused.
+    assert_eq!(t.notify_ex(h, XBUF, 64, NAMES, false, n::CLASS_INFORMATION), NtStatus::INVALID_PARAMETER);
+    assert_eq!(t.notify(h, 64, NAMES, false), NtStatus::INVALID_PARAMETER);
+    let one = t.open_dir("work/z", LIST, 0);
+    assert_eq!(t.notify(one, 4096, NAMES, false), NtStatus::PENDING);
+    let _class1 = take_job(&fake);
+    assert_eq!(t.notify_ex(one, XBUF, 4096, NAMES, false, EXT), NtStatus::INVALID_PARAMETER);
+    // A huge length is bounded; a buffer past the mapping faults at
+    // publication.
+    let big = t.open_dir("work/z", LIST, 0);
+    assert_eq!(t.notify_ex(big, RO, 0xFFFF_FFFF, NAMES, false, EXT), NtStatus::PENDING);
+    assert_eq!(t.watch(big).unwrap().settings().2, crate::dirnotify::MAX_BUFFER);
+    std::fs::write(t._dirs.path("work/z/b"), b"").unwrap();
+    let job = fake.jobs.lock().unwrap().pop().unwrap();
+    let r = t.settle(job);
+    assert_eq!(r.status, NtStatus::ACCESS_VIOLATION);
+    assert_eq!(t.block(), (NtStatus::ACCESS_VIOLATION, 0));
 }
