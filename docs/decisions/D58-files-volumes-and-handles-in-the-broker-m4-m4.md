@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** —
 - **Milestone:** M4
-- **Amended by:** D302
+- **Amended by:** D302, D303
 - **Superseded by:** —
 
 - **Ids.** File ids (`FileInternalInformation`, `FileIdInformation`, directory entries) are synthetic, from 0x10000 in the order files are first seen, and stable for a process; host inode numbers never reach the guest. The volume is a fixed virtual one: serial 0x4D57494E, 64 GiB with 32 GiB free, 512-byte sectors, 4 KiB clusters, `NTFS` with case-preserved and Unicode names, on a `FILE_DEVICE_DISK` (the oracle says `FILE_DEVICE_DISK_FILE_SYSTEM`, so the type is in `ntdll_selfcheck`). Host disk sizes never reach the guest.

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-15
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D303
 - **Superseded by:** —
 
 **Decision.** `CopyFileExW` copies in 1 MiB chunks and calls its progress

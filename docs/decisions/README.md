@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-302 entries: 291 active, 11 superseded.
+303 entries: 292 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -82,7 +82,7 @@ is in `claude.md`, section "Decisions".
 | D55 | The loader, complete for M4 (M4) | active | M4 | — | — | [D55-the-loader-complete-for-m4-m4.md](D55-the-loader-complete-for-m4-m4.md) |
 | D56 | DOS paths follow Windows 10 (M4) | active | M4 | — | — | [D56-dos-paths-follow-windows-10-m4.md](D56-dos-paths-follow-windows-10-m4.md) |
 | D57 | No console object (M4) | active | M4 | — | — | [D57-no-console-object-m4.md](D57-no-console-object-m4.md) |
-| D58 | Files, volumes and handles in the broker, M4 (M4) | active | M4 | D302 | — | [D58-files-volumes-and-handles-in-the-broker-m4-m4.md](D58-files-volumes-and-handles-in-the-broker-m4-m4.md) |
+| D58 | Files, volumes and handles in the broker, M4 (M4) | active | M4 | D302, D303 | — | [D58-files-volumes-and-handles-in-the-broker-m4-m4.md](D58-files-volumes-and-handles-in-the-broker-m4-m4.md) |
 | D59 | The version a program sees (M4) | active | M4 | — | — | [D59-the-version-a-program-sees-m4.md](D59-the-version-a-program-sees-m4.md) |
 | D60 | M4 scope, moves and statuses (M4) | active | M4 | — | — | [D60-m4-scope-moves-and-statuses-m4.md](D60-m4-scope-moves-and-statuses-m4.md) |
 | D61 | M4 test programs (M4) | active | M4 | — | — | [D61-m4-test-programs-m4.md](D61-m4-test-programs-m4.md) |
@@ -326,6 +326,7 @@ is in `claude.md`, section "Decisions".
 | D299 | M9 Task 16: native evidence of run r1, moves between directories and the extended class (amends D297 and D298) | active | M9 | — | — | [D299-m9-task-16-native-evidence-of-run-r1-moves-between-directories-and-the-extended-class-amends-d297-and-d298.md](D299-m9-task-16-native-evidence-of-run-r1-moves-between-directories-and-the-extended-class-amends-d297-and-d298.md) |
 | D300 | M9 Task 16: the extended notify class and the shared file-id table (amends D297) | active | M9 | D301 | — | [D300-m9-task-16-the-extended-notify-class-and-the-shared-file-id-table-amends-d297.md](D300-m9-task-16-the-extended-notify-class-and-the-shared-file-id-table-amends-d297.md) |
 | D301 | M9 Task 16: a removed name's extended record keeps its last known state (amends D300) | active | M9 | — | — | [D301-m9-task-16-a-removed-names-extended-record-keeps-its-last-known-state-amends-d300.md](D301-m9-task-16-a-removed-names-extended-record-keeps-its-last-known-state-amends-d300.md) |
-| D302 | M9 Task 17: copy progress and cancellation, sparse files and the file system control codes | active | M9 | — | — | [D302-m9-task-17-copy-progress-and-cancellation-sparse-files-and-the-file-system-control-codes.md](D302-m9-task-17-copy-progress-and-cancellation-sparse-files-and-the-file-system-control-codes.md) |
+| D302 | M9 Task 17: copy progress and cancellation, sparse files and the file system control codes | active | M9 | D303 | — | [D302-m9-task-17-copy-progress-and-cancellation-sparse-files-and-the-file-system-control-codes.md](D302-m9-task-17-copy-progress-and-cancellation-sparse-files-and-the-file-system-control-codes.md) |
+| D303 | M9 Task 17: the volume reports sparse support, CopyFile2's first chunk size, and zeros written, not reserved (amends D302 and D58) | active | M9 | — | — | [D303-m9-task-17-the-volume-reports-sparse-support-copyfile2s-first-chunk-size-and-zeros-written-not-reserved-amends-d302-and-d58.md](D303-m9-task-17-the-volume-reports-sparse-support-copyfile2s-first-chunk-size-and-zeros-written-not-reserved-amends-d302-and-d58.md) |
 
 <!-- index:end -->
