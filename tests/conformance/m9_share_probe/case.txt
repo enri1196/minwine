@@ -1,0 +1,19 @@
+# M9 Task 15 step 4: an observation-only probe of share modes,
+# delete-on-close, the delete disposition and rename across processes, with
+# no verdict and no golden (tests/guest-progs/m9_share_probe.c): a child
+# holds a file with given access and share and this process opens it with
+# others (and the same pairs within one process); attribute-only and
+# DELETE-access holders; a terminated holder; an inherited handle that
+# outlives the parent's; a narrowed duplicate; a hard link;
+# FILE_FLAG_DELETE_ON_CLOSE and the delete disposition (classic, reset,
+# POSIX) with another process holding the file; new opens of a file with a
+# delete pending; a holder terminated with a delete pending; DeleteFileW;
+# rename of and over held files, POSIX rename, a directory rename. Native
+# Windows only: the values settle the rules the documentation leaves open
+# for the step 4 decisions.
+exe = m9_share_probe.exe
+since = M9
+oracle = no
+timeout-seconds = 280
+profiles = native-windows
+release-profiles = native-windows
