@@ -31,6 +31,10 @@
 //   argument and access errors, read-back of zeroed ranges, compressed
 //   (allocated) sizes, a copy of a sparse file, other control codes;
 // - validdata: SetFileValidData without and with SeManageVolumePrivilege.
+// r2 (after native run 43651144200): the sparse family rewrites data through
+// the same handle (r1 re-created the file, which cleared the attribute) and
+// reports attributes, allocation and ranges after each step; more sharing
+// holders.
 // Every call is bounded; the probe exits 0.
 
 #include "k32.h"
@@ -585,6 +589,12 @@ static void sharing_family(void) {
     hold_and_copy("dst-read", 1, GENERIC_READ, FILE_SHARE_READ);
     hold_and_copy("dst-rwd", 1, GENERIC_READ, SHARE_RWD);
     hold_and_copy("dst-attr-only", 1, FILE_READ_ATTRIBUTES, 0);
+    // Which share modes the copy's own opens grant (r2).
+    hold_and_copy("src-delete-share-rw", 0, DELETE, FILE_SHARE_READ | FILE_SHARE_WRITE);
+    hold_and_copy("src-read-share-rd", 0, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE);
+    hold_and_copy("dst-write-share-rwd", 1, GENERIC_WRITE, SHARE_RWD);
+    hold_and_copy("dst-delete-share-rwd", 1, DELETE, SHARE_RWD);
+    hold_and_copy("dst-read-share-rw", 1, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE);
     // Self-copies.
     self_copy("same", at(0, L"self.bin"), at(1, L"self.bin"));
     self_copy("case", at(0, L"self.bin"), at(1, L"SELF.BIN"));
@@ -892,63 +902,90 @@ static int zeros_where(const WCHAR *p, unsigned long long n, long long from, lon
     return ok;
 }
 
+/// Rewrite the pattern's first `n` bytes through `h` and set the end of
+/// file there: the file object, and its sparse attribute, stay (r2; r1's
+/// CREATE_ALWAYS rewrite cleared the attribute).
+static void refill(HANDLE h, unsigned long long n) {
+    LARGE_INTEGER z;
+    z.QuadPart = 0;
+    SetFilePointerEx(h, z, 0, FILE_BEGIN);
+    unsigned long long o = 0;
+    while (o < n) {
+        DWORD k = n - o > sizeof buf ? (DWORD)sizeof buf : (DWORD)(n - o);
+        for (DWORD i = 0; i < k; i++)
+            buf[i] = pattern(o + i);
+        DWORD w = 0;
+        if (!WriteFile(h, buf, k, &w, 0) || w != k)
+            break;
+        o += k;
+    }
+    SetEndOfFile(h);
+}
+
+/// Attributes, allocated size and ranges of `p` through `h`.
+static void state(const char *label, const WCHAR *p, HANDLE h, unsigned long long n) {
+    obs_hex("sp-attr", label, GetFileAttributesW(p));
+    obs("sp-compressed", label, compressed(p));
+    query_ranges(label, h, 0, (long long)n, sizeof ranges);
+}
+
+static void zero_case(const char *label, const WCHAR *p, HANDLE h, unsigned long long n, long long from, long long to) {
+    refill(h, n);
+    DWORD ret;
+    BOOL ok = zero_data(h, from, to, sizeof(FILE_ZERO_DATA_INFORMATION), &ret);
+    obs_ioctl("sp-zero", label, ok, ret);
+    state(label, p, h, n);
+    obs("sp-reads", label, zeros_where(p, n, from, to));
+}
+
 static void sparse_family(void) {
     const WCHAR *p = at(0, L"sp.bin");
     const unsigned long long n = 1048576;
     remove_file(p);
     make_file(p, n);
     HANDLE h = CreateFileW(p, GENERIC_READ | GENERIC_WRITE, SHARE_RWD, 0, OPEN_EXISTING, 0, 0);
-    obs_hex("sp-attr-before", "", GetFileAttributesW(p));
-    obs("sp-compressed-before", "", compressed(p));
-    query_ranges("plain", h, 0, n, sizeof ranges);
+    state("plain", p, h, n);
     // Zeroing an ordinary file.
-    DWORD ret;
-    BOOL ok = zero_data(h, 65536, 131072, sizeof(FILE_ZERO_DATA_INFORMATION), &ret);
-    obs_ioctl("sp-zero-plain", "", ok, ret);
-    obs("sp-zero-plain-compressed", "", compressed(p));
-    obs("sp-zero-plain-reads", "", zeros_where(p, n, 65536, 131072));
-    query_ranges("plain-after-zero", h, 0, n, sizeof ranges);
+    zero_case("plain-64k", p, h, n, 65536, 131072);
     // FSCTL_SET_SPARSE without an input buffer.
-    ret = 0xdead;
-    ok = DeviceIoControl(h, FSCTL_SET_SPARSE, 0, 0, 0, 0, &ret, 0);
+    DWORD ret = 0xdead;
+    BOOL ok = DeviceIoControl(h, FSCTL_SET_SPARSE, 0, 0, 0, 0, &ret, 0);
     obs_ioctl("sp-set", "", ok, ret);
-    obs_hex("sp-attr-after", "", GetFileAttributesW(p));
     BY_HANDLE_FILE_INFORMATION bi;
     if (GetFileInformationByHandle(h, &bi))
         obs_hex("sp-attr-handle", "", bi.dwFileAttributes);
     ret = 0xdead;
     ok = DeviceIoControl(h, FSCTL_SET_SPARSE, 0, 0, 0, 0, &ret, 0);
     obs_ioctl("sp-set-again", "", ok, ret);
-    query_ranges("sparse-full", h, 0, n, sizeof ranges);
-    // Zero ranges of a sparse file: aligned to 64 KiB, small and unaligned,
-    // large.
-    make_file(p, n);
-    ok = zero_data(h, 65536, 131072, sizeof(FILE_ZERO_DATA_INFORMATION), &ret);
-    obs_ioctl("sp-zero-64k", "", ok, ret);
-    obs("sp-zero-64k-compressed", "", compressed(p));
-    obs("sp-zero-64k-reads", "", zeros_where(p, n, 65536, 131072));
-    query_ranges("sparse-64k", h, 0, n, sizeof ranges);
-    ok = zero_data(h, 100, 5000, sizeof(FILE_ZERO_DATA_INFORMATION), &ret);
-    obs_ioctl("sp-zero-small", "", ok, ret);
-    obs("sp-zero-small-compressed", "", compressed(p));
-    query_ranges("sparse-small", h, 0, n, sizeof ranges);
-    ok = zero_data(h, 300000, 900000, sizeof(FILE_ZERO_DATA_INFORMATION), &ret);
-    obs_ioctl("sp-zero-big", "", ok, ret);
-    obs("sp-zero-big-compressed", "", compressed(p));
-    query_ranges("sparse-big", h, 0, n, sizeof ranges);
-    // Each zeroed range reads as zeros (checked one at a time on fresh data).
-    make_file(p, n);
-    zero_data(h, 300000, 900000, sizeof(FILE_ZERO_DATA_INFORMATION), &ret);
-    obs("sp-zero-big-reads", "", zeros_where(p, n, 300000, 900000));
-    query_ranges("sparse-big-fresh", h, 0, n, sizeof ranges);
-    // Sub-ranges, an offset past the end, a cut output buffer.
-    query_ranges("sub", h, 200000, 500000, sizeof ranges);
-    query_ranges("past-end", h, 4 * n, n, sizeof ranges);
+    state("sparse-full", p, h, n);
+    // Zero ranges of a sparse file (each on freshly written data): aligned
+    // to 64 KiB, inside one 64 KiB unit, across units without covering one,
+    // large and unaligned, the whole file, the last bytes.
+    zero_case("64k", p, h, n, 65536, 131072);
+    zero_case("4k", p, h, n, 4096, 8192);
+    zero_case("small", p, h, n, 100, 5000);
+    zero_case("straddle", p, h, n, 65536 + 100, 3 * 65536 - 100);
+    zero_case("big", p, h, n, 300000, 900000);
+    zero_case("whole", p, h, n, 0, (long long)n);
+    zero_case("tail", p, h, n, (long long)n - 65536, (long long)n);
+    // Two holes, then the queries' slicing.
+    refill(h, n);
+    zero_data(h, 131072, 262144, sizeof(FILE_ZERO_DATA_INFORMATION), &ret);
+    zero_data(h, 524288, 786432, sizeof(FILE_ZERO_DATA_INFORMATION), &ret);
+    state("two-holes", p, h, n);
+    query_ranges("in-hole", h, 140000, 100000, sizeof ranges);
+    query_ranges("from-hole", h, 140000, 600000, sizeof ranges);
+    query_ranges("unaligned", h, 1000, 3000, sizeof ranges);
     query_ranges("one-slot", h, 0, n, sizeof ranges[0]);
+    query_ranges("two-slots", h, 0, n, 2 * sizeof ranges[0]);
     query_ranges("short-out", h, 0, n, 8);
+    query_ranges("odd-out", h, 0, n, sizeof ranges[0] + 8);
+    query_ranges("past-end", h, 4 * n, n, sizeof ranges);
     query_ranges("zero-len", h, 0, 0, sizeof ranges);
     query_ranges("neg-off", h, -1, n, sizeof ranges);
+    query_ranges("neg-len", h, 0, -1, sizeof ranges);
     query_ranges("huge-len", h, 0, 0x7fffffffffffffffLL, sizeof ranges);
+    query_ranges("overflow", h, 0x7fffffffffff0000LL, 0x100000, sizeof ranges);
     {
         DWORD r2 = 0xdead;
         FILE_ALLOCATED_RANGE_BUFFER in;
@@ -956,6 +993,18 @@ static void sparse_family(void) {
         in.Length.QuadPart = n;
         ok = DeviceIoControl(h, FSCTL_QUERY_ALLOCATED_RANGES, &in, 8, ranges, sizeof ranges, &r2, 0);
         obs_ioctl("ranges-short-in", "", ok, r2);
+        r2 = 0xdead;
+        ok = DeviceIoControl(h, FSCTL_QUERY_ALLOCATED_RANGES, &in, sizeof in + 8, ranges, sizeof ranges, &r2, 0);
+        obs_ioctl("ranges-long-in", "", ok, r2);
+    }
+    // Writing into a hole allocates again.
+    {
+        LARGE_INTEGER at_;
+        at_.QuadPart = 600000;
+        SetFilePointerEx(h, at_, 0, FILE_BEGIN);
+        DWORD w;
+        WriteFile(h, "data", 4, &w, 0);
+        state("written-in-hole", p, h, n);
     }
     // Zero-data argument errors.
     ok = zero_data(h, 5000, 100, sizeof(FILE_ZERO_DATA_INFORMATION), &ret);
@@ -966,34 +1015,53 @@ static void sparse_family(void) {
     obs_ioctl("sp-zero-empty", "", ok, ret);
     ok = zero_data(h, 100, 200, 8, &ret);
     obs_ioctl("sp-zero-short-in", "", ok, ret);
-    LARGE_INTEGER size_before;
-    GetFileSizeEx(h, &size_before);
+    ok = zero_data(h, 100, 200, sizeof(FILE_ZERO_DATA_INFORMATION) + 8, &ret);
+    obs_ioctl("sp-zero-long-in", "", ok, ret);
+    refill(h, n);
     ok = zero_data(h, 2 * n, 3 * n, sizeof(FILE_ZERO_DATA_INFORMATION), &ret);
     obs_ioctl("sp-zero-past-end", "", ok, ret);
-    LARGE_INTEGER size_after;
-    GetFileSizeEx(h, &size_after);
-    obs("sp-zero-past-end-size-same", "", size_after.QuadPart == size_before.QuadPart);
+    state("past-end", p, h, n);
     ok = zero_data(h, n / 2, 2 * n, sizeof(FILE_ZERO_DATA_INFORMATION), &ret);
     obs_ioctl("sp-zero-over-end", "", ok, ret);
+    LARGE_INTEGER size_after;
     GetFileSizeEx(h, &size_after);
     obs("sp-zero-over-end-size", "", size_after.QuadPart);
-    // Extending a sparse file leaves the new part unallocated.
-    make_file(p, n);
+    state("over-end", p, h, n);
+    // Extending a sparse file, and reading the new part.
+    refill(h, n);
     LARGE_INTEGER big;
     big.QuadPart = 64 * (long long)n;
     SetFilePointerEx(h, big, 0, FILE_BEGIN);
     obs("sp-extend", "", outcome(SetEndOfFile(h)));
-    obs("sp-extend-compressed", "", compressed(p));
-    query_ranges("extended", h, 0, big.QuadPart, sizeof ranges);
-    // A copy of a sparse file with holes.
-    make_file(p, n);
+    state("extended", p, h, (unsigned long long)big.QuadPart);
+    obs("sp-extend-reads", "", zeros_where(p, n, (long long)n, big.QuadPart));
+    // Writing far past the end of a sparse file.
+    refill(h, n);
+    {
+        LARGE_INTEGER past;
+        past.QuadPart = 16 * (long long)n;
+        SetFilePointerEx(h, past, 0, FILE_BEGIN);
+        DWORD w;
+        WriteFile(h, "far", 3, &w, 0);
+        state("written-far", p, h, 16 * n + 3);
+    }
+    // Copies of a sparse file with holes: CopyFileExW and CopyFile2.
+    refill(h, n);
     zero_data(h, 131072, 524288, sizeof(FILE_ZERO_DATA_INFORMATION), &ret);
     const WCHAR *cp = at(1, L"sp.copy");
     remove_file(cp);
-    obs("sp-copy", "", outcome(CopyFileExW(p, cp, 0, 0, 0, 0)));
-    obs_hex("sp-copy-attr", "", GetFileAttributesW(cp));
-    obs("sp-copy-compressed", "", compressed(cp));
+    reset_ctl();
+    obs("sp-copy", "", outcome(CopyFileExW(p, cp, progress, &ctl, 0, 0)));
+    print_recs("sp-copy");
+    HANDLE c = CreateFileW(cp, GENERIC_READ, SHARE_RWD, 0, OPEN_EXISTING, 0, 0);
+    state("copy", cp, c, n);
+    CloseHandle(c);
     obs("sp-copy-reads", "", zeros_where(cp, n, 131072, 524288));
+    remove_file(cp);
+    obs_hex("sp-copy2", "", (unsigned long)CopyFile2(p, cp, 0));
+    c = CreateFileW(cp, GENERIC_READ, SHARE_RWD, 0, OPEN_EXISTING, 0, 0);
+    state("copy2", cp, c, n);
+    CloseHandle(c);
     remove_file(cp);
     // Clearing the flag on a file with holes.
     FILE_SET_SPARSE_BUFFER clear;
@@ -1001,9 +1069,8 @@ static void sparse_family(void) {
     ret = 0xdead;
     ok = DeviceIoControl(h, FSCTL_SET_SPARSE, &clear, sizeof clear, 0, 0, &ret, 0);
     obs_ioctl("sp-clear", "", ok, ret);
-    obs_hex("sp-clear-attr", "", GetFileAttributesW(p));
-    obs("sp-clear-compressed", "", compressed(p));
-    query_ranges("cleared", h, 0, n, sizeof ranges);
+    state("cleared", p, h, n);
+    obs("sp-cleared-reads", "", zeros_where(p, n, 131072, 524288));
     FILE_SET_SPARSE_BUFFER set;
     set.SetSparse = TRUE;
     ret = 0xdead;
@@ -1012,6 +1079,65 @@ static void sparse_family(void) {
     ret = 0xdead;
     ok = DeviceIoControl(h, FSCTL_SET_SPARSE, &set, 0, 0, 0, &ret, 0);
     obs_ioctl("sp-set-zero-in", "", ok, ret);
+    ret = 0xdead;
+    ok = DeviceIoControl(h, FSCTL_SET_SPARSE, &set, 1, 0, 0, &ret, 0);
+    obs_ioctl("sp-set-one-byte-in", "", ok, ret);
+    ret = 0xdead;
+    ok = DeviceIoControl(h, FSCTL_SET_SPARSE, &set, sizeof set, buf, 16, &ret, 0);
+    obs_ioctl("sp-set-with-out", "", ok, ret);
+    CloseHandle(h);
+    // Which opens keep the attribute: OPEN_EXISTING, TRUNCATE_EXISTING,
+    // CREATE_ALWAYS, a rename, SetFileAttributesW(NORMAL).
+    static const struct {
+        const char *label;
+        DWORD disposition;
+    } opens[] = {
+        {"keep-open-existing", OPEN_EXISTING},
+        {"keep-truncate", TRUNCATE_EXISTING},
+        {"keep-open-always", OPEN_ALWAYS},
+        {"keep-create-always", CREATE_ALWAYS},
+    };
+    for (unsigned i = 0; i < sizeof opens / sizeof opens[0]; i++) {
+        h = CreateFileW(p, GENERIC_READ | GENERIC_WRITE, SHARE_RWD, 0, OPEN_EXISTING, 0, 0);
+        DeviceIoControl(h, FSCTL_SET_SPARSE, 0, 0, 0, 0, &ret, 0);
+        CloseHandle(h);
+        h = CreateFileW(p, GENERIC_READ | GENERIC_WRITE, SHARE_RWD, 0, opens[i].disposition, 0, 0);
+        obs_hex("sp-attr", opens[i].label, GetFileAttributesW(p));
+        CloseHandle(h);
+    }
+    h = CreateFileW(p, GENERIC_READ | GENERIC_WRITE, SHARE_RWD, 0, OPEN_EXISTING, 0, 0);
+    DeviceIoControl(h, FSCTL_SET_SPARSE, 0, 0, 0, 0, &ret, 0);
+    CloseHandle(h);
+    obs("sp-set-attributes-normal", "", outcome(SetFileAttributesW(p, FILE_ATTRIBUTE_NORMAL)));
+    obs_hex("sp-attr", "after-set-attributes", GetFileAttributesW(p));
+    obs("sp-set-attributes-sparse", "", outcome(SetFileAttributesW(p, FILE_ATTRIBUTE_SPARSE_FILE)));
+    obs_hex("sp-attr", "after-set-attributes-sparse", GetFileAttributesW(p));
+    obs("sp-rename", "", outcome(MoveFileExW(p, at(2, L"sp.moved"), 0)));
+    obs_hex("sp-attr", "after-rename", GetFileAttributesW(at(2, L"sp.moved")));
+    MoveFileExW(at(2, L"sp.moved"), p, 0);
+    {
+        WIN32_FIND_DATAW fd;
+        HANDLE fh = FindFirstFileW(p, &fd);
+        obs_hex("sp-attr", "find", fh == INVALID_HANDLE_VALUE ? 0 : fd.dwFileAttributes);
+        if (fh != INVALID_HANDLE_VALUE)
+            FindClose(fh);
+    }
+    // A new sparse file created empty: its allocation as it grows.
+    remove_file(p);
+    h = CreateFileW(p, GENERIC_READ | GENERIC_WRITE, SHARE_RWD, 0, CREATE_NEW, 0, 0);
+    DeviceIoControl(h, FSCTL_SET_SPARSE, 0, 0, 0, 0, &ret, 0);
+    {
+        LARGE_INTEGER e;
+        e.QuadPart = 10 * (long long)n;
+        SetFilePointerEx(h, e, 0, FILE_BEGIN);
+        SetEndOfFile(h);
+        state("new-empty-10m", p, h, 10 * n);
+        e.QuadPart = 5 * (long long)n + 1000;
+        SetFilePointerEx(h, e, 0, FILE_BEGIN);
+        DWORD w;
+        WriteFile(h, "x", 1, &w, 0);
+        state("new-one-byte", p, h, 10 * n);
+    }
     CloseHandle(h);
     // Access: read-only handle, attributes-only handle, a directory.
     h = CreateFileW(p, GENERIC_READ, SHARE_RWD, 0, OPEN_EXISTING, 0, 0);
@@ -1024,17 +1150,23 @@ static void sparse_family(void) {
     h = CreateFileW(p, FILE_WRITE_ATTRIBUTES, SHARE_RWD, 0, OPEN_EXISTING, 0, 0);
     ret = 0xdead;
     obs_ioctl("sp-set-attr-handle", "", DeviceIoControl(h, FSCTL_SET_SPARSE, 0, 0, 0, 0, &ret, 0), ret);
+    obs_ioctl("sp-zero-attr-handle", "", zero_data(h, 0, 4096, sizeof(FILE_ZERO_DATA_INFORMATION), &ret), ret);
     query_ranges("attr-handle", h, 0, n, sizeof ranges);
     CloseHandle(h);
     h = CreateFileW(p, FILE_WRITE_DATA, SHARE_RWD, 0, OPEN_EXISTING, 0, 0);
     ret = 0xdead;
     obs_ioctl("sp-set-data-handle", "", DeviceIoControl(h, FSCTL_SET_SPARSE, 0, 0, 0, 0, &ret, 0), ret);
+    obs_ioctl("sp-zero-data-handle", "", zero_data(h, 0, 4096, sizeof(FILE_ZERO_DATA_INFORMATION), &ret), ret);
+    CloseHandle(h);
+    h = CreateFileW(p, FILE_READ_DATA, SHARE_RWD, 0, OPEN_EXISTING, 0, 0);
+    query_ranges("read-data-handle", h, 0, n, sizeof ranges);
     CloseHandle(h);
     CreateDirectoryW(at(2, L"sp.dir"), 0);
     h = CreateFileW(at(2, L"sp.dir"), GENERIC_READ | GENERIC_WRITE, SHARE_RWD, 0, OPEN_EXISTING,
                     FILE_FLAG_BACKUP_SEMANTICS, 0);
     ret = 0xdead;
     obs_ioctl("sp-set-dir", "", DeviceIoControl(h, FSCTL_SET_SPARSE, 0, 0, 0, 0, &ret, 0), ret);
+    obs_ioctl("sp-zero-dir", "", zero_data(h, 0, 4096, sizeof(FILE_ZERO_DATA_INFORMATION), &ret), ret);
     query_ranges("dir", h, 0, n, sizeof ranges);
     CloseHandle(h);
     RemoveDirectoryW(at(2, L"sp.dir"));
@@ -1049,7 +1181,20 @@ static void sparse_family(void) {
     DWORD got = 0xdead;
     obs("sp-set-overlapped-result", "", outcome(GetOverlappedResult(h, &ov, &got, TRUE)));
     obs("sp-set-overlapped-bytes", "", got);
-    CloseHandle(ov.hEvent);
+    {
+        FILE_ALLOCATED_RANGE_BUFFER in;
+        in.FileOffset.QuadPart = 0;
+        in.Length.QuadPart = 10 * n;
+        zero(&ov, sizeof ov);
+        ov.hEvent = CreateEventW(0, TRUE, FALSE, 0);
+        ret = 0xdead;
+        ok = DeviceIoControl(h, FSCTL_QUERY_ALLOCATED_RANGES, &in, sizeof in, ranges, sizeof ranges, &ret, &ov);
+        obs_ioctl("ranges-overlapped", "", ok, ret);
+        got = 0xdead;
+        obs("ranges-overlapped-result", "", outcome(GetOverlappedResult(h, &ov, &got, TRUE)));
+        obs("ranges-overlapped-bytes", "", got);
+        CloseHandle(ov.hEvent);
+    }
     CloseHandle(h);
     // Other control codes on a file, and a bad handle.
     h = CreateFileW(p, GENERIC_READ | GENERIC_WRITE, SHARE_RWD, 0, OPEN_EXISTING, 0, 0);
@@ -1061,6 +1206,9 @@ static void sparse_family(void) {
         {"duplicate-extents", FSCTL_DUPLICATE_EXTENTS_TO_FILE},
         {"get-compression", FSCTL_GET_COMPRESSION},
         {"get-ntfs-volume-data", FSCTL_GET_NTFS_VOLUME_DATA},
+        {"get-object-id", FSCTL_GET_OBJECT_ID},
+        {"get-retrieval-pointers", FSCTL_GET_RETRIEVAL_POINTERS},
+        {"is-volume-dirty", FSCTL_IS_VOLUME_DIRTY},
         {"disk-geometry", IOCTL_DISK_GET_DRIVE_GEOMETRY},
         {"storage-device-number", IOCTL_STORAGE_GET_DEVICE_NUMBER},
         {"code-zero", 0},
