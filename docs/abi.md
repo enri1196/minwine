@@ -1418,6 +1418,42 @@ guests.
   (`Executor::watch`, D298); a waiting request polls the watch's eventfd.
   Nothing of it is guest-visible.
 
+## M9 file system control codes of files (D302)
+
+- **`NtFsControlFile` (Task 15's number) on a file that is not a pipe end**
+  takes `FSCTL_SET_SPARSE` (0x900C4), `FSCTL_SET_ZERO_DATA` (0x980C8),
+  `FSCTL_QUERY_ALLOCATED_RANGES` (0x940CF, `FILE_ALLOCATED_RANGE_BUFFER`
+  records of 16 bytes as output), `FSCTL_GET_REPARSE_POINT` (0x900A8,
+  always `STATUS_NOT_A_REPARSE_POINT`), `FSCTL_GET_COMPRESSION` (0x9003C,
+  the 2-byte `COMPRESSION_FORMAT_NONE`) and minwine's private copy below;
+  any other code on a file is `STATUS_INVALID_DEVICE_REQUEST`. The input is
+  copied in once (at most `Limits::max_info_len`); the request is a Task 09
+  request (`Operation::Control`) on the blocking executor whose output is
+  copied out as a read's data, then the `IO_STATUS_BLOCK`, the event, the
+  APC or the port packet. It completes before the call returns, also on an
+  asynchronous file object.
+- **`FSCTL_MINWINE_COPY_RANGE` = 0x93400**
+  (`CTL_CODE(FILE_DEVICE_FILE_SYSTEM, 0xD00, METHOD_BUFFERED, FILE_ANY_ACCESS)`),
+  private to minwine's kernelbase (`CopyFileExW`'s chunks): issued on the
+  destination handle with 32 bytes of input, four little-endian `u64`:
+  the source handle, the source offset, the destination offset and the
+  length (at most 1 MiB, `fsctl::MAX_COPY_RANGE`). `Information` is the
+  bytes copied, fewer at the source's end of file. The destination needs
+  `FILE_WRITE_DATA`, the source `FILE_READ_DATA` (`STATUS_ACCESS_DENIED`);
+  a directory or a pipe end on either side is
+  `STATUS_INVALID_DEVICE_REQUEST`, after which kernelbase copies with
+  `NtReadFile`/`NtWriteFile`. Neither handle's file position moves. On
+  Windows the code is an unused function (`ERROR_INVALID_FUNCTION`).
+- **`FileValidDataLengthInformation` (39, 8 bytes)** in
+  `NtSetInformationFile`: `STATUS_ACCESS_DENIED` without `FILE_WRITE_DATA`,
+  else `STATUS_PRIVILEGE_NOT_HELD` (`SetFileValidData`).
+- **Host side.** The sparse flag is the xattr `user.minwine.sparse` on the
+  host file; zeroed whole 64 KiB units are punched (`FALLOC_FL_PUNCH_HOLE`),
+  other zeroing writes zeros; ranges come from `SEEK_DATA`/`SEEK_HOLE` on a
+  second open file description; the copy is `copy_file_range` with a host
+  read/write fallback. Nothing of it is guest-visible beyond the values
+  above.
+
 ## M9 CreateProcess (D278)
 
 - **`MinwineCreateProcess(Request)`, 101, `Local`, argc 1.** A private call

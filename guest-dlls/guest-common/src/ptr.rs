@@ -395,6 +395,15 @@ pub fn call6(f: u64, a: u64, b: u64, c: u64, d: u64, e: u64, g6: u64) -> u64 {
     g(a, b, c, d, e, g6)
 }
 
+/// As [`call1`], with nine arguments: `CopyFileEx`'s `LPPROGRESS_ROUTINE`
+/// (D302).
+pub fn call9(f: u64, a: [u64; 9]) -> u64 {
+    type Nine = extern "system" fn(u64, u64, u64, u64, u64, u64, u64, u64, u64) -> u64;
+    // SAFETY: as for `call1`.
+    let g = unsafe { core::mem::transmute::<u64, Nine>(f) };
+    g(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8])
+}
+
 /// As [`call1`], with two arguments.
 pub fn call2(f: u64, a: u64, b: u64) -> u64 {
     // SAFETY: as for `call1`.

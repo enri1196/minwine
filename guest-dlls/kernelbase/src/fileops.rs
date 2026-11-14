@@ -11,8 +11,9 @@ use nt_types::NtStatus;
 use nt_types::file::{access as acc, attribute, disposition as d, disposition_ex, info_class as ic, options as opt};
 
 use crate::base::{
-    self, Block, FALSE, IoStatus, NtPath, OBJ_CASE_INSENSITIVE, ObjectAttributes, TRUE, Wide, bool_of, err, fail,
+    self, Block, IoStatus, NtPath, OBJ_CASE_INSENSITIVE, ObjectAttributes, TRUE, Wide, bool_of, err, fail,
 };
+use crate::copy::{COPY_FILE_FAIL_IF_EXISTS, Reporter, copy_file};
 use crate::file;
 use crate::imports;
 
@@ -215,10 +216,10 @@ const MOVEFILE_COPY_ALLOWED: u32 = 2;
 const MOVEFILE_DELAY_UNTIL_REBOOT: u32 = 4;
 
 /// `BOOL MoveFileWithProgressW(LPCWSTR lpExistingFileName, LPCWSTR lpNewFileName,
-/// LPPROGRESS_ROUTINE lpProgressRoutine, LPVOID lpData, DWORD dwFlags)`: the
-/// progress routine is not called.
+/// LPPROGRESS_ROUTINE lpProgressRoutine, LPVOID lpData, DWORD dwFlags)`: a
+/// rename never calls the routine; the copy across volumes does (D302).
 #[unsafe(no_mangle)]
-pub extern "system" fn MoveFileWithProgressW(from: u64, to: u64, _progress: u64, _data: u64, flags: u32) -> u32 {
+pub extern "system" fn MoveFileWithProgressW(from: u64, to: u64, progress: u64, data: u64, flags: u32) -> u32 {
     if flags & MOVEFILE_DELAY_UNTIL_REBOOT != 0 || to == 0 {
         // There is no reboot to wait for.
         return fail(err::ACCESS_DENIED);
@@ -246,8 +247,9 @@ pub extern "system" fn MoveFileWithProgressW(from: u64, to: u64, _progress: u64,
     let s = file::set_info(h, ic::FILE_RENAME_INFORMATION, info.0, (20 + n) as u32);
     base::close(h);
     if s == NtStatus::NOT_SAME_DEVICE.to_raw() && flags & MOVEFILE_COPY_ALLOWED != 0 {
-        if CopyFileW(from, to, (flags & MOVEFILE_REPLACE_EXISTING == 0) as u32) == FALSE {
-            return FALSE;
+        let copy_flags = (flags & MOVEFILE_REPLACE_EXISTING == 0) as u32 * COPY_FILE_FAIL_IF_EXISTS;
+        if let Err(e) = copy_file(from, to, copy_flags, Reporter::Ex { routine: progress, data }, 0) {
+            return fail(e);
         }
         return DeleteFileW(from);
     }
@@ -294,53 +296,16 @@ pub extern "system" fn MoveFileA(from: u64, to: u64) -> u32 {
     with_two(from, to, |a, b| MoveFileW(a, b))
 }
 
-/// `COPY_FILE_FAIL_IF_EXISTS`.
-const COPY_FILE_FAIL_IF_EXISTS: u32 = 1;
-
 /// `BOOL CopyFileExW(LPCWSTR lpExistingFileName, LPCWSTR lpNewFileName,
 /// LPPROGRESS_ROUTINE lpProgressRoutine, LPVOID lpData, LPBOOL pbCancel, DWORD dwCopyFlags)`:
-/// the data, the attributes and the last-write time; the progress routine
-/// is not called.
+/// 1 MiB chunks, the progress routine between them, cancel and cleanup as
+/// Windows (D302).
 #[unsafe(no_mangle)]
-pub extern "system" fn CopyFileExW(from: u64, to: u64, _progress: u64, _data: u64, _cancel: u64, flags: u32) -> u32 {
-    let src = file::CreateFileW(from, acc::GENERIC_READ, 1, 0, 3, 0x0800_0000, 0);
-    if src == base::INVALID_HANDLE_VALUE {
-        return FALSE;
+pub extern "system" fn CopyFileExW(from: u64, to: u64, progress: u64, data: u64, cancel: u64, flags: u32) -> u32 {
+    match copy_file(from, to, flags, Reporter::Ex { routine: progress, data }, cancel) {
+        Ok(()) => TRUE,
+        Err(e) => fail(e),
     }
-    let basic = file::query::<5>(src, ic::FILE_BASIC_INFORMATION).unwrap_or([0; 5]);
-    let creation = if flags & COPY_FILE_FAIL_IF_EXISTS != 0 { 1 } else { 2 };
-    let attrs = (basic[4] as u32) & !attribute::DIRECTORY;
-    let dst = file::CreateFileW(to, acc::GENERIC_WRITE | acc::DELETE, 0, 0, creation, attrs & !attribute::READONLY, 0);
-    if dst == base::INVALID_HANDLE_VALUE {
-        base::close(src);
-        return FALSE;
-    }
-    const CHUNK: u32 = 64 * 1024;
-    let r = match Block::new(CHUNK as u64) {
-        None => fail(err::NOT_ENOUGH_MEMORY),
-        Some(buf) => loop {
-            let (mut n, mut w) = (0u32, 0u32);
-            if file::ReadFile(src, buf.0, CHUNK, addr_of(&mut n), 0) == FALSE {
-                break FALSE;
-            }
-            if n == 0 {
-                break TRUE;
-            }
-            if file::WriteFile(dst, buf.0, n, addr_of(&mut w), 0) == FALSE {
-                break FALSE;
-            }
-        },
-    };
-    if r == TRUE {
-        let mut times = basic;
-        times[0] = 0;
-        times[3] = 0;
-        times[4] = attrs as u64;
-        file::set_info(dst, ic::FILE_BASIC_INFORMATION, addr_of(&mut times), 40);
-    }
-    base::close(src);
-    base::close(dst);
-    r
 }
 
 /// `BOOL CopyFileW(LPCWSTR lpExistingFileName, LPCWSTR lpNewFileName, BOOL bFailIfExists)`
@@ -362,15 +327,27 @@ pub extern "system" fn CopyFileExA(from: u64, to: u64, progress: u64, data: u64,
 }
 
 /// `HRESULT CopyFile2(PCWSTR pwszExistingFileName, PCWSTR pwszNewFileName,
-/// COPYFILE2_EXTENDED_PARAMETERS *pExtendedParameters)`
+/// COPYFILE2_EXTENDED_PARAMETERS *pExtendedParameters)`: the copy of
+/// `CopyFileExW` with `CopyFile2`'s messages (D302).
 #[unsafe(no_mangle)]
 pub extern "system" fn CopyFile2(from: u64, to: u64, ex: u64) -> u32 {
-    let flags = if ex == 0 { 0 } else { read_u32(ex + 4) };
-    if CopyFileExW(from, to, 0, 0, 0, flags) == TRUE {
-        0
+    // COPYFILE2_EXTENDED_PARAMETERS { dwSize, dwCopyFlags, pfCancel,
+    // pProgressRoutine, pvCallbackContext }: 32 bytes.
+    let (flags, cancel, rep) = if ex == 0 {
+        (0, 0, Reporter::None)
     } else {
-        // HRESULT_FROM_WIN32(GetLastError())
-        0x8007_0000 | (ptr::last_error() & 0xFFFF)
+        if read_u32(ex) != 32 {
+            return 0x8007_0057; // E_INVALIDARG, no message (r1)
+        }
+        (read_u32(ex + 4), read_u64(ex + 8), Reporter::Two { routine: read_u64(ex + 16), context: read_u64(ex + 24) })
+    };
+    match copy_file(from, to, flags, rep, cancel) {
+        Ok(()) => 0,
+        Err(e) => {
+            base::set_error(e);
+            // HRESULT_FROM_WIN32
+            0x8007_0000 | (e & 0xFFFF)
+        }
     }
 }
 
@@ -793,15 +770,19 @@ pub extern "system" fn SearchPathA(path: u64, name: u64, ext: u64, size: u32, bu
 }
 
 /// `DWORD GetCompressedFileSizeW(LPCWSTR lpFileName, LPDWORD lpFileSizeHigh)`: nothing
-/// is compressed.
+/// is compressed, so the size, except for a sparse file: its allocation
+/// (D302).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetCompressedFileSizeW(name: u64, high: u64) -> u32 {
     match full_attributes(name) {
         Ok(n) => {
+            // FILE_NETWORK_OPEN_INFORMATION: AllocationSize, EndOfFile,
+            // FileAttributes.
+            let v = if (n[6] as u32) & attribute::SPARSE_FILE != 0 { n[4] } else { n[5] };
             if high != 0 {
-                write_u32(high, (n[5] >> 32) as u32);
+                write_u32(high, (v >> 32) as u32);
             }
-            n[5] as u32
+            v as u32
         }
         Err(s) => {
             base::nt_error(s);

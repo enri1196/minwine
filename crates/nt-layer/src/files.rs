@@ -57,10 +57,11 @@ const SECTOR: u32 = 512;
 const SECTORS_PER_CLUSTER: u32 = 8;
 const CLUSTER: u64 = (SECTOR * SECTORS_PER_CLUSTER) as u64;
 
-/// `FILE_CASE_PRESERVED_NAMES | FILE_UNICODE_ON_DISK`: what the virtual
-/// file system really does (names keep their case and are Unicode; there
+/// `FILE_CASE_PRESERVED_NAMES | FILE_UNICODE_ON_DISK |
+/// FILE_SUPPORTS_SPARSE_FILES`: what the virtual file system really does
+/// (names keep their case and are Unicode; sparse files since D302; there
 /// are no ACLs, streams, compression or hard links).
-const FS_ATTRIBUTES: u32 = 0x0000_0006;
+const FS_ATTRIBUTES: u32 = 0x0000_0046;
 
 /// Synthetic file ids: the guest sees small numbers in the order files are
 /// first asked about, never host inode numbers.
@@ -256,6 +257,61 @@ pub enum Prepared {
     Pending,
 }
 
+/// The event of a request's notification: an event with
+/// `EVENT_MODIFY_STATE`, or none.
+pub(crate) fn event_of(b: &mut NtLayer, notify: nt_abi::IoNotify) -> Result<Option<crate::sync::SyncObject>, NtStatus> {
+    Ok(match notify.event {
+        Handle::NULL => None,
+        h => Some(crate::waits::sync_of(b, h, nt_abi::SyncKind::Event, event_access::MODIFY_STATE)?.obj.clone()),
+    })
+}
+
+/// A file object's I/O mode (D260).
+pub(crate) fn mode_of(object: &Object) -> pending::Mode {
+    match object {
+        Object::File(f) if f.mode & (opt::FILE_SYNCHRONOUS_IO_ALERT | opt::FILE_SYNCHRONOUS_IO_NONALERT) == 0 => {
+            pending::Mode::Asynchronous
+        }
+        _ => pending::Mode::Synchronous,
+    }
+}
+
+/// The APC routine and the completion port of a request's notification.
+pub(crate) fn apc_and_port(
+    object: &Object,
+    notify: nt_abi::IoNotify,
+    mode: pending::Mode,
+) -> Result<(Option<pending::ApcDescriptor>, Option<pending::PortAssociation>), NtStatus> {
+    let apc = (notify.apc_routine != 0)
+        .then_some(pending::ApcDescriptor { routine: notify.apc_routine, context: notify.apc_context });
+    // A file object with a completion port refuses an APC routine
+    // (ReadFileEx/WriteFileEx), observed natively (D269).
+    if let Object::File(f) = object
+        && apc.is_some()
+        && f.completion.lock().unwrap_or_else(|e| e.into_inner()).is_some()
+    {
+        return Err(NtStatus::INVALID_PARAMETER);
+    }
+    // The file object's completion port, for a call with no APC routine and
+    // a nonzero ApcContext (D267 item 5; kernelbase passes 0 for an event
+    // with its low bit set, D260).
+    let port = match object {
+        Object::File(f) if apc.is_none() && notify.apc_context != 0 => {
+            f.completion.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|a| pending::PortAssociation {
+                port: a.port.clone(),
+                key: a.key,
+                context: notify.apc_context,
+                skip_on_success: mode == pending::Mode::Asynchronous
+                    && f.completion_modes.load(Ordering::Relaxed)
+                        & nt_types::file::completion_modes::SKIP_COMPLETION_PORT_ON_SUCCESS
+                        != 0,
+            })
+        }
+        _ => None,
+    };
+    Ok((apc, port))
+}
+
 /// `NtReadFile` and `NtWriteFile` (D255): resolve and check everything the
 /// call can refuse before the operation begins, record the request, submit
 /// it (which resets its event) and hand its job to the blocking executor.
@@ -279,6 +335,7 @@ pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -
         pending::Operation::Write { offset, data } => (access.intersects(Access::WRITE), data.len(), *offset),
         pending::Operation::Listen => unreachable!("prepared by pipes::prepare_listen"),
         pending::Operation::Notify { .. } => unreachable!("prepared by dirnotify::prepare"),
+        pending::Operation::Control { .. } => unreachable!("prepared by fsctl::prepare"),
     };
     if !allowed {
         return Err(NtStatus::ACCESS_DENIED);
@@ -295,16 +352,8 @@ pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -
     ) {
         return Err(NtStatus::OBJECT_TYPE_MISMATCH);
     }
-    let event = match notify.event {
-        Handle::NULL => None,
-        h => Some(crate::waits::sync_of(b, h, nt_abi::SyncKind::Event, event_access::MODIFY_STATE)?.obj.clone()),
-    };
-    let mode = match &object {
-        Object::File(f) if f.mode & (opt::FILE_SYNCHRONOUS_IO_ALERT | opt::FILE_SYNCHRONOUS_IO_NONALERT) == 0 => {
-            pending::Mode::Asynchronous
-        }
-        _ => pending::Mode::Synchronous,
-    };
+    let event = event_of(b, notify)?;
+    let mode = mode_of(&object);
     // The I/O manager keeps a file position only for a synchronous file
     // object (documented for ZwReadFile/ZwWriteFile): an asynchronous one
     // needs an explicit offset, unless it is a pipe, where offsets mean
@@ -337,33 +386,7 @@ pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -
     {
         return Err(s);
     }
-    let apc = (notify.apc_routine != 0)
-        .then_some(pending::ApcDescriptor { routine: notify.apc_routine, context: notify.apc_context });
-    // A file object with a completion port refuses an APC routine
-    // (ReadFileEx/WriteFileEx), observed natively (D269).
-    if let Object::File(f) = &object
-        && apc.is_some()
-        && f.completion.lock().unwrap_or_else(|e| e.into_inner()).is_some()
-    {
-        return Err(NtStatus::INVALID_PARAMETER);
-    }
-    // The file object's completion port, for a call with no APC routine and
-    // a nonzero ApcContext (D267 item 5; kernelbase passes 0 for an event
-    // with its low bit set, D260).
-    let port = match &object {
-        Object::File(f) if apc.is_none() && notify.apc_context != 0 => {
-            f.completion.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|a| pending::PortAssociation {
-                port: a.port.clone(),
-                key: a.key,
-                context: notify.apc_context,
-                skip_on_success: mode == pending::Mode::Asynchronous
-                    && f.completion_modes.load(Ordering::Relaxed)
-                        & nt_types::file::completion_modes::SKIP_COMPLETION_PORT_ON_SUCCESS
-                        != 0,
-            })
-        }
-        _ => None,
-    };
+    let (apc, port) = apc_and_port(&object, notify, mode)?;
     // The asynchronous executor takes what it can run without this lock's
     // file state (D257): an explicit offset, no append, no byte-range lock in
     // the process. The rest completes on the blocking executor before the
@@ -432,7 +455,8 @@ pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -
                     pending::Operation::Write { data, .. } => data,
                     pending::Operation::Read { .. }
                     | pending::Operation::Listen
-                    | pending::Operation::Notify { .. } => Vec::new(),
+                    | pending::Operation::Notify { .. }
+                    | pending::Operation::Control { .. } => Vec::new(),
                 };
                 let c = pending::Completion { id, result: Err(status), staging };
                 let _ = b.complete_request(c, &mut pending::Recorder::default());
@@ -612,6 +636,11 @@ impl Target {
             // A notify request of a synchronous directory handle (D297).
             pending::Operation::Notify { length } => match &self.object {
                 Object::File(f) => crate::dirnotify::blocking(f, length),
+                _ => (Err(NtStatus::OBJECT_TYPE_MISMATCH), Vec::new()),
+            },
+            // A file system control code of a file (D302).
+            pending::Operation::Control { code, input, length, source } => match &self.object {
+                Object::File(f) => crate::fsctl::execute(f, code, &input, length, source.as_ref()),
                 _ => (Err(NtStatus::OBJECT_TYPE_MISMATCH), Vec::new()),
             },
         };
@@ -841,8 +870,8 @@ pub(crate) fn times(m: &std::fs::Metadata) -> [u64; 4] {
 }
 
 /// `FILE_ATTRIBUTE_*` of a host file: a directory, or an archived file,
-/// read-only when the owner may not write it.
-pub fn attributes(m: &std::fs::Metadata) -> u32 {
+/// read-only when the owner may not write it, sparse with its flag (D302).
+pub fn attributes(m: &std::fs::Metadata, sparse: bool) -> u32 {
     if m.is_dir() {
         return attr::DIRECTORY;
     }
@@ -850,15 +879,25 @@ pub fn attributes(m: &std::fs::Metadata) -> u32 {
     if m.mode() & 0o200 == 0 {
         a |= attr::READONLY;
     }
+    if sparse {
+        a |= attr::SPARSE_FILE;
+    }
     a
 }
 
-/// End of file and allocation size (whole clusters).
-pub(crate) fn sizes(m: &std::fs::Metadata) -> (u64, u64) {
-    if m.is_dir() { (0, 0) } else { (m.len(), m.len().next_multiple_of(CLUSTER)) }
+/// End of file and allocation size: whole clusters (D58), or for a sparse
+/// file the host's allocated bytes in whole 64 KiB units (D302).
+pub(crate) fn sizes(m: &std::fs::Metadata, sparse: bool) -> (u64, u64) {
+    if m.is_dir() {
+        (0, 0)
+    } else if sparse {
+        (m.len(), (m.blocks() * 512).next_multiple_of(nt_types::file::fsctl::SPARSE_UNIT))
+    } else {
+        (m.len(), m.len().next_multiple_of(CLUSTER))
+    }
 }
 
-fn basic(m: &std::fs::Metadata) -> Vec<u8> {
+fn basic(m: &std::fs::Metadata, sparse: bool) -> Vec<u8> {
     let mut b = vec![0u8; fbi::SIZE];
     let t = times(m);
     for (i, off) in
@@ -866,23 +905,23 @@ fn basic(m: &std::fs::Metadata) -> Vec<u8> {
     {
         put(&mut b, *off, &t[i].to_le_bytes());
     }
-    put(&mut b, fbi::FILE_ATTRIBUTES, &attributes(m).to_le_bytes());
+    put(&mut b, fbi::FILE_ATTRIBUTES, &attributes(m, sparse).to_le_bytes());
     b
 }
 
-fn network_open(m: &std::fs::Metadata) -> Vec<u8> {
+fn network_open(m: &std::fs::Metadata, sparse: bool) -> Vec<u8> {
     let mut b = vec![0u8; fno::SIZE];
-    b[..32].copy_from_slice(&basic(m)[..32]);
-    let (eof, alloc) = sizes(m);
+    b[..32].copy_from_slice(&basic(m, sparse)[..32]);
+    let (eof, alloc) = sizes(m, sparse);
     put(&mut b, fno::ALLOCATION_SIZE, &alloc.to_le_bytes());
     put(&mut b, fno::END_OF_FILE, &eof.to_le_bytes());
-    put(&mut b, fno::FILE_ATTRIBUTES, &attributes(m).to_le_bytes());
+    put(&mut b, fno::FILE_ATTRIBUTES, &attributes(m, sparse).to_le_bytes());
     b
 }
 
-fn standard(m: &std::fs::Metadata, delete_pending: bool) -> Vec<u8> {
+fn standard(m: &std::fs::Metadata, delete_pending: bool, sparse: bool) -> Vec<u8> {
     let mut b = vec![0u8; fsi::SIZE];
-    let (eof, alloc) = sizes(m);
+    let (eof, alloc) = sizes(m, sparse);
     put(&mut b, fsi::ALLOCATION_SIZE, &alloc.to_le_bytes());
     put(&mut b, fsi::END_OF_FILE, &eof.to_le_bytes());
     put(&mut b, fsi::NUMBER_OF_LINKS, &(m.nlink().min(u32::MAX as u64) as u32).to_le_bytes());
@@ -981,13 +1020,14 @@ pub(crate) fn query_information(
         }
     };
     let m = f.file.metadata().map_err(|e| io_status(&e))?;
+    let sparse = m.is_file() && sys::fs::is_sparse(std::os::fd::AsFd::as_fd(&f.file));
     let pending = f.share.as_ref().is_some_and(|r| r.pending());
     let id = file_id(&b.ids, &m);
     let name = utf16_bytes(&volume_path(&f.nt_path()));
     let mode = f.mode;
     let fixed: Vec<u8> = match class {
-        ic::FILE_BASIC_INFORMATION => basic(&m),
-        ic::FILE_STANDARD_INFORMATION => standard(&m, pending),
+        ic::FILE_BASIC_INFORMATION => basic(&m, sparse),
+        ic::FILE_STANDARD_INFORMATION => standard(&m, pending, sparse),
         ic::FILE_INTERNAL_INFORMATION => id.to_le_bytes().to_vec(),
         ic::FILE_EA_INFORMATION | ic::FILE_ALIGNMENT_INFORMATION => vec![0; 4],
         ic::FILE_ACCESS_INFORMATION => granted.to_le_bytes().to_vec(),
@@ -996,9 +1036,9 @@ pub(crate) fn query_information(
         ic::FILE_IO_COMPLETION_NOTIFICATION_INFORMATION => {
             f.completion_modes.load(Ordering::Relaxed).to_le_bytes().to_vec()
         }
-        ic::FILE_NETWORK_OPEN_INFORMATION => network_open(&m),
+        ic::FILE_NETWORK_OPEN_INFORMATION => network_open(&m, sparse),
         ic::FILE_ATTRIBUTE_TAG_INFORMATION => {
-            let mut v = attributes(&m).to_le_bytes().to_vec();
+            let mut v = attributes(&m, sparse).to_le_bytes().to_vec();
             v.extend([0; 4]);
             v
         }
@@ -1011,11 +1051,11 @@ pub(crate) fn query_information(
         ic::FILE_NAME_INFORMATION | ic::FILE_NORMALIZED_NAME_INFORMATION => {
             return Ok(with_name(vec![0; 4], 0, 4, &name, length));
         }
-        ic::FILE_STREAM_INFORMATION => return Ok(streams(&m, length)),
+        ic::FILE_STREAM_INFORMATION => return Ok(streams(&m, length, sparse)),
         ic::FILE_ALL_INFORMATION => {
             let mut v = vec![0u8; fai::FIXED_SIZE];
-            put(&mut v, fai::BASIC, &basic(&m));
-            put(&mut v, fai::STANDARD, &standard(&m, pending));
+            put(&mut v, fai::BASIC, &basic(&m, sparse));
+            put(&mut v, fai::STANDARD, &standard(&m, pending, sparse));
             put(&mut v, fai::INTERNAL, &id.to_le_bytes());
             put(&mut v, fai::ACCESS, &granted.to_le_bytes());
             put(&mut v, fai::POSITION, &f.position().to_le_bytes());
@@ -1032,12 +1072,12 @@ pub(crate) fn query_information(
 /// has exactly its unnamed data stream, `::$DATA`, and a directory has no
 /// stream at all (an empty answer). Entries are written whole: one that
 /// does not fit in `length` ends the answer with `STATUS_BUFFER_OVERFLOW`.
-fn streams(m: &std::fs::Metadata, length: u32) -> (NtStatus, Vec<u8>) {
+fn streams(m: &std::fs::Metadata, length: u32, sparse: bool) -> (NtStatus, Vec<u8>) {
     if m.is_dir() {
         return (NtStatus::SUCCESS, Vec::new());
     }
     let name = utf16_bytes("::$DATA");
-    let (eof, alloc) = sizes(m);
+    let (eof, alloc) = sizes(m, sparse);
     let mut v = vec![0u8; fst::STREAM_NAME];
     put(&mut v, fst::NEXT_ENTRY_OFFSET, &0u32.to_le_bytes());
     put(&mut v, fst::STREAM_NAME_LENGTH, &(name.len() as u32).to_le_bytes());
@@ -1158,12 +1198,12 @@ fn std_query(b: &NtLayer, s: StdStream, class: u32, granted: u32) -> Result<(NtS
         f.stream_position().unwrap_or(0)
     };
     let v = match class {
-        ic::FILE_BASIC_INFORMATION => basic(&m),
-        ic::FILE_STANDARD_INFORMATION => standard(&m, false),
+        ic::FILE_BASIC_INFORMATION => basic(&m, false),
+        ic::FILE_STANDARD_INFORMATION => standard(&m, false, false),
         ic::FILE_POSITION_INFORMATION => pos().to_le_bytes().to_vec(),
-        ic::FILE_NETWORK_OPEN_INFORMATION => network_open(&m),
+        ic::FILE_NETWORK_OPEN_INFORMATION => network_open(&m, false),
         ic::FILE_ATTRIBUTE_TAG_INFORMATION => {
-            let mut v = attributes(&m).to_le_bytes().to_vec();
+            let mut v = attributes(&m, false).to_le_bytes().to_vec();
             v.extend([0; 4]);
             v
         }
@@ -1226,6 +1266,7 @@ pub(crate) fn set_information(
         ic::FILE_POSITION_INFORMATION | ic::FILE_ALLOCATION_INFORMATION | ic::FILE_END_OF_FILE_INFORMATION => 8,
         ic::FILE_COMPLETION_INFORMATION => nt_types::sync::io_completion::FILE_COMPLETION_INFORMATION_SIZE,
         ic::FILE_IO_COMPLETION_NOTIFICATION_INFORMATION => 4,
+        ic::FILE_VALID_DATA_LENGTH_INFORMATION => 8,
         c if known_file_class(c) => return Err(NtStatus::NOT_IMPLEMENTED),
         _ => return Err(NtStatus::INVALID_INFO_CLASS),
     };
@@ -1279,6 +1320,12 @@ pub(crate) fn set_information(
             }
             f.completion_modes.fetch_or(modes, Ordering::Relaxed);
             Ok(())
+        }
+        // SetFileValidData (D302): Windows checks SeManageVolumePrivilege
+        // when the handle is opened; no minwine handle can hold it.
+        ic::FILE_VALID_DATA_LENGTH_INFORMATION => {
+            need(acc::FILE_WRITE_DATA)?;
+            Err(NtStatus::PRIVILEGE_NOT_HELD)
         }
         ic::FILE_BASIC_INFORMATION => {
             need(acc::FILE_WRITE_ATTRIBUTES)?;
@@ -1549,10 +1596,10 @@ fn dir_entry(class: u32, e: &DirEntry, id: u64, name: &[u8]) -> Vec<u8> {
     put(&mut v, fdi::LAST_ACCESS_TIME, &t[1].to_le_bytes());
     put(&mut v, fdi::LAST_WRITE_TIME, &t[2].to_le_bytes());
     put(&mut v, fdi::CHANGE_TIME, &t[3].to_le_bytes());
-    let (eof, alloc) = sizes(&e.meta);
+    let (eof, alloc) = sizes(&e.meta, e.sparse);
     put(&mut v, fdi::END_OF_FILE, &eof.to_le_bytes());
     put(&mut v, fdi::ALLOCATION_SIZE, &alloc.to_le_bytes());
-    put(&mut v, fdi::FILE_ATTRIBUTES, &attributes(&e.meta).to_le_bytes());
+    put(&mut v, fdi::FILE_ATTRIBUTES, &attributes(&e.meta, e.sparse).to_le_bytes());
     put(&mut v, fdi::FILE_NAME_LENGTH, &(name.len() as u32).to_le_bytes());
     match class {
         ic::FILE_ID_FULL_DIRECTORY_INFORMATION => put(&mut v, fdi::FILE_ID_FULL, &id.to_le_bytes()),
@@ -1592,8 +1639,10 @@ pub(crate) fn query_directory(
         let star = [b'*' as u16];
         let expr = pattern.unwrap_or(&star);
         let me = f.file.metadata().map_err(|e| io_status(&e))?;
-        let mut entries =
-            vec![DirEntry { name: ".".into(), meta: me.clone() }, DirEntry { name: "..".into(), meta: me }];
+        let mut entries = vec![
+            DirEntry { name: ".".into(), meta: me.clone(), sparse: false },
+            DirEntry { name: "..".into(), meta: me, sparse: false },
+        ];
         entries.extend(Vfs::list(&f.file)?);
         entries.retain(|e| {
             let n: Vec<u16> = e.name.encode_utf16().collect();
@@ -1647,9 +1696,9 @@ pub(crate) fn query_directory(
 
 /// The metadata `NtQueryAttributesFile` reports for a path.
 pub(crate) fn path_attributes(b: &mut NtLayer, path: &NtPath, full: bool) -> Result<Vec<u8>, NtStatus> {
-    let m = match path {
+    let (m, sparse) = match path {
         NtPath::NullDevice | NtPath::NamedPipeRoot => return Err(NtStatus::INVALID_DEVICE_REQUEST),
-        NtPath::File { .. } => b.vfs.stat(path)?,
+        NtPath::File { .. } => b.vfs.stat_sparse(path)?,
     };
     // A file whose delete is pending is not found by name: `STATUS_DELETE_PENDING`
     // (D292, D295). Without a catalog there is nothing to say.
@@ -1660,7 +1709,7 @@ pub(crate) fn path_attributes(b: &mut NtLayer, path: &NtPath, full: bool) -> Res
             Err(crate::share::Refused::Status(s)) => return Err(s),
         }
     }
-    Ok(if full { network_open(&m) } else { basic(&m) })
+    Ok(if full { network_open(&m, sparse) } else { basic(&m, sparse) })
 }
 
 #[cfg(test)]

@@ -138,6 +138,7 @@ const TABLE: &[(u32, u32)] = &[
     (0xC000_0235, 6),    // HANDLE_NOT_CLOSABLE -> ERROR_INVALID_HANDLE
     (0xC000_0243, 1224), // USER_MAPPED_FILE
     (0xC000_0264, 288),  // RESOURCE_NOT_OWNED -> ERROR_NOT_OWNER
+    (0xC000_0275, 4390), // NOT_A_REPARSE_POINT (D302)
 ];
 
 /// The Win32 error for `status`.

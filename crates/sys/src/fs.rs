@@ -167,6 +167,186 @@ pub fn list_dir(dir: BorrowedFd<'_>) -> io::Result<Vec<Vec<u8>>> {
     }
 }
 
+// ---------------------------------------------------------- M9 Task 17 (D302)
+//
+// Sparse files and range copies. Every call here is a safe `rustix` call or
+// `std` positioned I/O: no new `unsafe`.
+
+/// The user xattr that holds a file's sparse flag (D302).
+pub const SPARSE_XATTR: &str = "user.minwine.sparse";
+
+/// The most data extents [`data_extents`] reports; past it the rest of the
+/// range counts as one extent (plan §8, invariant 5).
+pub const MAX_EXTENTS: usize = 1 << 16;
+
+static ZEROS: [u8; 64 * 1024] = [0; 64 * 1024];
+
+/// Is the open file's sparse flag set?
+pub fn is_sparse(fd: BorrowedFd<'_>) -> bool {
+    let mut b = [0u8; 4];
+    rustix::fs::fgetxattr(fd, SPARSE_XATTR, &mut b[..]).is_ok()
+}
+
+/// Is the sparse flag of `name` (one component) in `dir` set? Follows a
+/// symlink, as [`stat_in`] does; false if anything fails.
+pub fn is_sparse_in(dir: BorrowedFd<'_>, name: &[u8]) -> bool {
+    if single_component(name).is_err() {
+        return false;
+    }
+    let mut path = format!("/proc/self/fd/{}/", dir.as_raw_fd()).into_bytes();
+    path.extend_from_slice(name);
+    let Ok(path) = CString::new(path) else { return false };
+    let mut b = [0u8; 4];
+    rustix::fs::getxattr(path.as_c_str(), SPARSE_XATTR, &mut b[..]).is_ok()
+}
+
+/// Is the sparse flag of the host file at `path` set? False if anything
+/// fails.
+pub fn is_sparse_at(path: &std::path::Path) -> bool {
+    let mut b = [0u8; 4];
+    rustix::fs::getxattr(path, SPARSE_XATTR, &mut b[..]).is_ok()
+}
+
+/// Set or clear the sparse flag. A filesystem without user xattrs fails
+/// with `EOPNOTSUPP`; clearing a flag that is not set succeeds.
+pub fn set_sparse(fd: BorrowedFd<'_>, on: bool) -> io::Result<()> {
+    if on {
+        return Ok(rustix::fs::fsetxattr(fd, SPARSE_XATTR, b"1", rustix::fs::XattrFlags::empty())?);
+    }
+    match rustix::fs::fremovexattr(fd, SPARSE_XATTR) {
+        Err(rustix::io::Errno::NODATA) => Ok(()),
+        r => Ok(r?),
+    }
+}
+
+/// The data extents of `file` within `[from, to)`, as `(start, end)` cut to
+/// the range, through `SEEK_DATA`/`SEEK_HOLE` on a second open file
+/// description, so no handle's file offset moves. A filesystem that cannot
+/// answer reports the whole range as data.
+pub fn data_extents(file: &std::fs::File, from: u64, to: u64) -> io::Result<Vec<(u64, u64)>> {
+    use rustix::fs::SeekFrom;
+    if from >= to {
+        return Ok(Vec::new());
+    }
+    let whole = Ok(vec![(from, to)]);
+    let proc = format!("/proc/self/fd/{}", file.as_raw_fd());
+    let Ok(own) = rustix::fs::open(proc.as_str(), rustix::fs::OFlags::RDONLY | rustix::fs::OFlags::CLOEXEC, 0.into())
+    else {
+        return whole;
+    };
+    let mut out = Vec::new();
+    let mut at = from;
+    while at < to {
+        let start = match rustix::fs::seek(&own, SeekFrom::Data(at)) {
+            Ok(s) => s,
+            // No data from `at` to the end of the file.
+            Err(rustix::io::Errno::NXIO) => break,
+            Err(_) if out.is_empty() => return whole,
+            Err(e) => return Err(e.into()),
+        };
+        if start >= to {
+            break;
+        }
+        let end = match rustix::fs::seek(&own, SeekFrom::Hole(start)) {
+            Ok(e) => e.min(to),
+            Err(_) => to,
+        };
+        if out.len() + 1 >= MAX_EXTENTS {
+            out.push((start, to));
+            break;
+        }
+        out.push((start, end));
+        at = end;
+    }
+    Ok(out)
+}
+
+/// Write zeros over `[off, off + len)`, which allocates it.
+pub fn write_zeros(file: &std::fs::File, off: u64, len: u64) -> io::Result<()> {
+    use std::os::unix::fs::FileExt;
+    let mut done = 0u64;
+    while done < len {
+        let n = (len - done).min(ZEROS.len() as u64) as usize;
+        file.write_all_at(&ZEROS[..n], off + done)?;
+        done += n as u64;
+    }
+    Ok(())
+}
+
+/// Free `[off, off + len)` (`FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE`):
+/// it reads as zeros and has no blocks.
+pub fn punch_hole(file: &std::fs::File, off: u64, len: u64) -> io::Result<()> {
+    use rustix::fs::FallocateFlags as F;
+    Ok(rustix::fs::fallocate(file, F::PUNCH_HOLE | F::KEEP_SIZE, off, len)?)
+}
+
+/// Write zeros into every hole of `[off, off + len)`, so the whole range is
+/// data. Not `fallocate`: reserved (unwritten or preallocated) extents
+/// still count as holes to `SEEK_DATA` on ext4, btrfs and tmpfs.
+pub fn fill_holes(file: &std::fs::File, off: u64, len: u64) -> io::Result<()> {
+    let mut at = off;
+    for (s, e) in data_extents(file, off, off + len)? {
+        write_zeros(file, at, s - at)?;
+        at = e;
+    }
+    write_zeros(file, at, off + len - at)
+}
+
+/// Copy up to `len` bytes from `src` at `src_off` to `dst` at `dst_off`;
+/// returns how many (fewer at the source's end). `copy_file_range` (which
+/// shares extents where the filesystem can), else a read/write loop
+/// through one buffer of at most `len` bytes. Neither file offset moves.
+pub fn copy_range(
+    src: &std::fs::File,
+    src_off: u64,
+    dst: &std::fs::File,
+    dst_off: u64,
+    len: usize,
+) -> io::Result<usize> {
+    let mut done = 0usize;
+    while done < len {
+        let (mut i, mut o) = (src_off + done as u64, dst_off + done as u64);
+        match rustix::fs::copy_file_range(src, Some(&mut i), dst, Some(&mut o), len - done) {
+            Ok(0) => return Ok(done),
+            Ok(n) => done += n,
+            Err(
+                rustix::io::Errno::XDEV
+                | rustix::io::Errno::INVAL
+                | rustix::io::Errno::OPNOTSUPP
+                | rustix::io::Errno::NOSYS
+                | rustix::io::Errno::BADF,
+            ) => {
+                return copy_by_reading(src, src_off + done as u64, dst, dst_off + done as u64, len - done)
+                    .map(|n| done + n);
+            }
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Ok(done)
+}
+
+fn copy_by_reading(
+    src: &std::fs::File,
+    src_off: u64,
+    dst: &std::fs::File,
+    dst_off: u64,
+    len: usize,
+) -> io::Result<usize> {
+    use std::os::unix::fs::FileExt;
+    let mut buf = vec![0u8; len];
+    let mut got = 0usize;
+    while got < len {
+        match src.read_at(&mut buf[got..], src_off + got as u64) {
+            Ok(0) => break,
+            Ok(n) => got += n,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+    dst.write_all_at(&buf[..got], dst_off)?;
+    Ok(got)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -242,6 +422,97 @@ mod tests {
         let mut names = list_dir(r).unwrap();
         names.sort();
         assert_eq!(names, vec![b"dir".to_vec(), b"new".to_vec()]);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    fn pattern(n: usize) -> Vec<u8> {
+        (0..n).map(|i| (i * 131 + (i >> 13)) as u8 ^ 0x5a).collect()
+    }
+
+    #[test]
+    fn the_sparse_flag_is_an_xattr_that_follows_the_inode() {
+        let d = scratch("sparse-flag");
+        let f = std::fs::File::create(d.join("a")).unwrap();
+        assert!(!is_sparse(f.as_fd()));
+        match set_sparse(f.as_fd(), true) {
+            Err(e) if e.raw_os_error() == Some(95) => return, // no user xattrs here
+            r => r.unwrap(),
+        }
+        assert!(is_sparse(f.as_fd()));
+        let dir = std::fs::File::open(&d).unwrap();
+        assert!(is_sparse_in(dir.as_fd(), b"a"));
+        assert!(is_sparse_at(&d.join("a")));
+        std::fs::rename(d.join("a"), d.join("b")).unwrap();
+        assert!(is_sparse_in(dir.as_fd(), b"b"), "a rename keeps it");
+        assert!(!is_sparse_in(dir.as_fd(), b"a"));
+        assert!(!is_sparse_in(dir.as_fd(), b"../b"), "one component only");
+        set_sparse(f.as_fd(), false).unwrap();
+        assert!(!is_sparse(f.as_fd()));
+        set_sparse(f.as_fd(), false).unwrap();
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn holes_are_punched_found_and_filled_without_moving_the_offset() {
+        use std::io::{Seek, SeekFrom, Write};
+        let d = scratch("holes");
+        let mut f =
+            std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(true).open(d.join("h")).unwrap();
+        let data = pattern(1 << 20);
+        f.write_all(&data).unwrap();
+        f.sync_all().unwrap();
+        f.seek(SeekFrom::Start(12345)).unwrap();
+        assert_eq!(data_extents(&f, 0, 1 << 20).unwrap(), vec![(0, 1 << 20)]);
+        assert_eq!(data_extents(&f, 100, 200).unwrap(), vec![(100, 200)]);
+        assert_eq!(data_extents(&f, 5, 5).unwrap(), vec![]);
+        if punch_hole(&f, 1 << 18, 1 << 18).is_err() {
+            return; // no punch-hole support here
+        }
+        let ext = data_extents(&f, 0, 1 << 20).unwrap();
+        assert_eq!(ext, vec![(0, 1 << 18), (1 << 19, 1 << 20)], "one hole");
+        let mut back = vec![0u8; 1 << 20];
+        use std::os::unix::fs::FileExt;
+        f.read_exact_at(&mut back, 0).unwrap();
+        assert!(back[1 << 18..1 << 19].iter().all(|&b| b == 0));
+        assert_eq!(back[..1 << 18], data[..1 << 18]);
+        assert_eq!(back[1 << 19..], data[1 << 19..]);
+        use std::os::unix::fs::MetadataExt;
+        assert!(f.metadata().unwrap().blocks() * 512 < 1 << 20);
+        fill_holes(&f, 0, 1 << 20).unwrap();
+        assert_eq!(data_extents(&f, 0, 1 << 20).unwrap(), vec![(0, 1 << 20)], "filled: all data");
+        assert!(f.metadata().unwrap().blocks() * 512 >= 1 << 20);
+        f.read_exact_at(&mut back, 0).unwrap();
+        assert!(back[1 << 18..1 << 19].iter().all(|&b| b == 0) && back[..1 << 18] == data[..1 << 18]);
+        write_zeros(&f, 1000, 70_000).unwrap();
+        f.read_exact_at(&mut back, 0).unwrap();
+        assert!(back[1000..71_000].iter().all(|&b| b == 0) && back[71_000..1 << 18] == data[71_000..1 << 18]);
+        assert_eq!(f.stream_position().unwrap(), 12345, "no handle's offset moved");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn ranges_copy_exactly_and_stop_at_the_source_end() {
+        use std::os::unix::fs::FileExt;
+        let d = scratch("copy");
+        let data = pattern(3 << 20);
+        std::fs::write(d.join("s"), &data).unwrap();
+        let s = std::fs::File::open(d.join("s")).unwrap();
+        let t =
+            std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(true).open(d.join("t")).unwrap();
+        assert_eq!(copy_range(&s, 0, &t, 0, 1 << 20).unwrap(), 1 << 20);
+        assert_eq!(copy_range(&s, 1 << 20, &t, 1 << 20, 1 << 20).unwrap(), 1 << 20);
+        assert_eq!(copy_range(&s, 2 << 20, &t, 2 << 20, 1 << 20).unwrap(), 1 << 20);
+        assert_eq!(copy_range(&s, 3 << 20, &t, 3 << 20, 1 << 20).unwrap(), 0, "at the end");
+        assert_eq!(std::fs::read(d.join("t")).unwrap(), data);
+        assert_eq!(copy_range(&s, (3 << 20) - 5, &t, 7, 100).unwrap(), 5, "short at the end");
+        let mut b = [0u8; 5];
+        t.read_exact_at(&mut b, 7).unwrap();
+        assert_eq!(b, data[(3 << 20) - 5..]);
+        // The fallback path gives the same bytes.
+        let u =
+            std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(true).open(d.join("u")).unwrap();
+        assert_eq!(copy_by_reading(&s, 0, &u, 0, 3 << 20).unwrap(), 3 << 20);
+        assert_eq!(std::fs::read(d.join("u")).unwrap(), data);
         std::fs::remove_dir_all(&d).unwrap();
     }
 }

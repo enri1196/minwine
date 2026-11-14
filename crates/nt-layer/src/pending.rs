@@ -102,13 +102,37 @@ pub enum Operation {
     /// records, published as a read's data; `length` is already bounded by
     /// `dirnotify::MAX_BUFFER`.
     Notify { length: usize },
+    /// `NtFsControlFile` on a file (D302): `input` validated, its output
+    /// (at most `length` bytes) published as a read's data; `source` is the
+    /// other file of a range copy.
+    Control { code: u32, input: Vec<u8>, length: usize, source: Option<SourceFile> },
+}
+
+/// The source file of a range copy (D302), compared by identity.
+#[derive(Clone)]
+pub struct SourceFile(pub std::sync::Arc<crate::handles::FileObject>);
+
+impl PartialEq for SourceFile {
+    fn eq(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for SourceFile {}
+
+impl std::fmt::Debug for SourceFile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SourceFile")
+    }
 }
 
 impl Operation {
     /// The staging bytes it needs.
     fn staging(&self) -> usize {
         match self {
-            Operation::Read { length, .. } | Operation::Notify { length } => *length,
+            Operation::Read { length, .. } | Operation::Notify { length } | Operation::Control { length, .. } => {
+                *length
+            }
             Operation::Write { data, .. } => data.len(),
             Operation::Listen => 0,
         }
@@ -507,7 +531,9 @@ impl Requests {
             }
         };
         // A notify request's records are copied out as a read's data (D297).
-        let is_read = matches!(p.operation, Operation::Read { .. } | Operation::Notify { .. });
+        // A control request's output too (D302).
+        let is_read =
+            matches!(p.operation, Operation::Read { .. } | Operation::Notify { .. } | Operation::Control { .. });
         let listen = matches!(p.operation, Operation::Listen);
         let slot = &mut self.slots[index as usize];
         slot.request = Some(Request {
@@ -601,7 +627,10 @@ impl Requests {
                 r.result = Some(Err(NtStatus::CANCELLED));
                 r.staging = r.operation.take().map(|op| match op {
                     Operation::Write { data, .. } => data,
-                    Operation::Read { .. } | Operation::Listen | Operation::Notify { .. } => Vec::new(),
+                    Operation::Read { .. }
+                    | Operation::Listen
+                    | Operation::Notify { .. }
+                    | Operation::Control { .. } => Vec::new(),
                 });
                 CancelOutcome::Cancelled
             }

@@ -306,21 +306,52 @@ fn path_drive(name: u64) -> Result<u16, u32> {
 
 /// `BOOL DeviceIoControl(HANDLE hDevice, DWORD dwIoControlCode, LPVOID
 /// lpInBuffer, DWORD nInBufferSize, LPVOID lpOutBuffer, DWORD nOutBufferSize,
-/// LPDWORD lpBytesReturned, LPOVERLAPPED lpOverlapped)`. The runtime does not
-/// implement control codes, so every one fails with `ERROR_NOT_SUPPORTED`,
-/// including `FSCTL_SET_SPARSE` (0x900C4). That fails visibly: a host file
-/// cannot take the sparse attribute here, and the documentation names no
-/// error for a filesystem without sparse support (D179).
+/// LPDWORD lpBytesReturned, LPOVERLAPPED lpOverlapped)` (D302): a file system
+/// code goes to `NtFsControlFile`, with an `OVERLAPPED`'s request as
+/// `ReadFile`'s (D260); `*lpBytesReturned` gets `Information` unless the
+/// status is an error (r1: `ERROR_MORE_DATA` reports 16). Other device
+/// types need `NtDeviceIoControlFile` (`later`): `ERROR_INVALID_PARAMETER`,
+/// as Windows answers them on a disk file (r1).
 #[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
 pub extern "system" fn DeviceIoControl(
-    _device: u64,
-    _code: u32,
-    _in: u64,
-    _in_len: u32,
-    _out: u64,
-    _out_len: u32,
-    _returned: u64,
-    _overlapped: u64,
+    device: u64,
+    code: u32,
+    input: u64,
+    in_len: u32,
+    output: u64,
+    out_len: u32,
+    returned: u64,
+    overlapped: u64,
 ) -> u32 {
-    fail(err::NOT_SUPPORTED)
+    const STATUS_PENDING: u32 = 0x103;
+    const ERROR_IO_PENDING: u32 = 997;
+    if code >> 16 != nt_types::file::fsctl::DEVICE_FILE_SYSTEM {
+        return fail(err::INVALID_PARAMETER);
+    }
+    let not_error = |s: u32| s >> 30 != 3;
+    if overlapped != 0 {
+        let event = ptr::read_u64(overlapped + 24);
+        let ctx = if event & 1 != 0 { 0 } else { overlapped };
+        write_u64(overlapped, STATUS_PENDING as u64);
+        let s = imports::NtFsControlFile(device, event, 0, ctx, overlapped, code, input, in_len, output, out_len);
+        if s == STATUS_PENDING {
+            return fail(ERROR_IO_PENDING);
+        }
+        if returned != 0 && not_error(s) {
+            write_u32(returned, ptr::read_u64(overlapped + 8) as u32);
+        }
+        return bool_of(s);
+    }
+    let mut iosb = IoStatus { status: STATUS_PENDING as u64, information: 0 };
+    let mut s = imports::NtFsControlFile(device, 0, 0, 0, addr_of(&mut iosb), code, input, in_len, output, out_len);
+    if s == STATUS_PENDING {
+        // An asynchronous handle with no OVERLAPPED: wait on the file.
+        imports::NtWaitForSingleObject(device, 0, 0);
+        s = iosb.status as u32;
+    }
+    if returned != 0 && not_error(s) {
+        write_u32(returned, iosb.information as u32);
+    }
+    bool_of(s)
 }

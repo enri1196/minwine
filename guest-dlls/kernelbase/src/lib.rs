@@ -26,6 +26,7 @@
 
 mod base;
 pub mod console;
+mod copy;
 pub mod create;
 pub mod env;
 pub mod error;

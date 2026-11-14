@@ -530,11 +530,17 @@ impl Vfs {
     /// The metadata of `path` (a [`NtPath::File`]) without opening it for
     /// I/O.
     pub fn stat(&self, path: &NtPath) -> Result<std::fs::Metadata, NtStatus> {
+        self.stat_sparse(path).map(|(m, _)| m)
+    }
+
+    /// [`Vfs::stat`] and the file's sparse flag (D302).
+    pub fn stat_sparse(&self, path: &NtPath) -> Result<(std::fs::Metadata, bool), NtStatus> {
         let NtPath::File { root, components, trailing_separator } = path else {
             return Err(NtStatus::OBJECT_TYPE_MISMATCH);
         };
         let Some((last, parents)) = components.split_last().filter(|_| !self.overlay_root(*root, components)) else {
-            return self.walk(*root, components)?.metadata().map_err(|_| NtStatus::ACCESS_DENIED);
+            let m = self.walk(*root, components)?.metadata().map_err(|_| NtStatus::ACCESS_DENIED)?;
+            return Ok((m, false));
         };
         let parent = self.walk(*root, parents)?;
         let name = self.find(&parent, last)?.ok_or(NtStatus::OBJECT_NAME_NOT_FOUND)?;
@@ -546,7 +552,8 @@ impl Vfs {
         if *trailing_separator && !m.is_dir() {
             return Err(NtStatus::OBJECT_NAME_INVALID);
         }
-        Ok(m)
+        let sparse = m.is_file() && sys::fs::is_sparse_in(parent.as_fd(), &name);
+        Ok((m, sparse))
     }
 
     /// The entries of an open directory that can be Windows names, regular
@@ -561,7 +568,9 @@ impl Vfs {
             let Some(name) = windows_name(&raw) else { continue };
             let Ok(meta) = sys::fs::stat_in(dir.as_fd(), &raw) else { continue };
             if meta.is_file() || meta.is_dir() {
-                out.push(DirEntry { name, meta });
+                // One xattr read per file (D302).
+                let sparse = meta.is_file() && sys::fs::is_sparse_in(dir.as_fd(), &raw);
+                out.push(DirEntry { name, meta, sparse });
             }
         }
         out.sort_by(|a, b| ntfs_cmp(&a.name, &b.name));

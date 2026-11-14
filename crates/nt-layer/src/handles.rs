@@ -55,6 +55,8 @@ pub enum StdStream {
 pub struct DirEntry {
     pub name: String,
     pub meta: std::fs::Metadata,
+    /// The sparse flag (D302).
+    pub sparse: bool,
 }
 
 /// The state of `NtQueryDirectoryFile` on a directory handle: the

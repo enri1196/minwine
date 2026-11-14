@@ -145,6 +145,8 @@ pub mod attribute {
     pub const DEVICE: u32 = 0x0040;
     pub const NORMAL: u32 = 0x0080;
     pub const TEMPORARY: u32 = 0x0100;
+    /// The sparse flag (D302): a minwine-named xattr on the host file.
+    pub const SPARSE_FILE: u32 = 0x0200;
     pub const REPARSE_POINT: u32 = 0x0400;
 }
 
@@ -255,6 +257,9 @@ pub mod info_class {
     /// port (D267).
     pub const FILE_COMPLETION_INFORMATION: u32 = 30;
     pub const FILE_NETWORK_OPEN_INFORMATION: u32 = 34;
+    /// `FILE_VALID_DATA_LENGTH_INFORMATION` {ValidDataLength}
+    /// (`SetFileValidData`, D302).
+    pub const FILE_VALID_DATA_LENGTH_INFORMATION: u32 = 39;
     pub const FILE_ATTRIBUTE_TAG_INFORMATION: u32 = 35;
     pub const FILE_ID_BOTH_DIRECTORY_INFORMATION: u32 = 37;
     pub const FILE_ID_FULL_DIRECTORY_INFORMATION: u32 = 38;
@@ -326,6 +331,38 @@ pub mod completion_modes {
     pub const SKIP_SET_EVENT_ON_HANDLE: u32 = 0x2;
     pub const SKIP_SET_USER_EVENT_ON_FAST_IO: u32 = 0x4;
     pub const VALID: u32 = 0x7;
+}
+
+/// File system control codes of files (`NtFsControlFile`, D302). Each is
+/// `CTL_CODE(FILE_DEVICE_FILE_SYSTEM, function, method, access)`.
+pub mod fsctl {
+    /// `FILE_DEVICE_FILE_SYSTEM`: the device type of every code here;
+    /// `DeviceIoControl` sends these to `NtFsControlFile`.
+    pub const DEVICE_FILE_SYSTEM: u32 = 9;
+    /// `FSCTL_GET_REPARSE_POINT` (42, METHOD_BUFFERED, FILE_ANY_ACCESS).
+    pub const GET_REPARSE_POINT: u32 = 0x0009_00A8;
+    /// `FSCTL_SET_SPARSE` (49, METHOD_BUFFERED, FILE_SPECIAL_ACCESS).
+    pub const SET_SPARSE: u32 = 0x0009_00C4;
+    /// `FSCTL_SET_ZERO_DATA` (50, METHOD_BUFFERED, FILE_WRITE_DATA).
+    pub const SET_ZERO_DATA: u32 = 0x0009_80C8;
+    /// `FSCTL_QUERY_ALLOCATED_RANGES` (51, METHOD_NEITHER, FILE_READ_DATA).
+    pub const QUERY_ALLOCATED_RANGES: u32 = 0x0009_40CF;
+    /// `FSCTL_GET_COMPRESSION` (15, METHOD_BUFFERED, FILE_ANY_ACCESS).
+    pub const GET_COMPRESSION: u32 = 0x0009_003C;
+    /// minwine's private range copy (function 0xD00, METHOD_BUFFERED,
+    /// FILE_ANY_ACCESS; D302, `docs/abi.md`): on the destination handle,
+    /// input [`COPY_RANGE_INPUT`] bytes {source handle, source offset,
+    /// destination offset, length}, `Information` = bytes copied.
+    pub const MINWINE_COPY_RANGE: u32 = 0x0009_3400;
+    /// The input of [`MINWINE_COPY_RANGE`]: four `u64`.
+    pub const COPY_RANGE_INPUT: usize = 32;
+    /// The most one [`MINWINE_COPY_RANGE`] copies (the copy's chunk).
+    pub const MAX_COPY_RANGE: u64 = 1 << 20;
+    /// `FILE_ZERO_DATA_INFORMATION` and `FILE_ALLOCATED_RANGE_BUFFER`: two
+    /// `i64`.
+    pub const RANGE_SIZE: usize = 16;
+    /// NTFS's sparse allocation unit with 4 KiB clusters (D302).
+    pub const SPARSE_UNIT: u64 = 64 * 1024;
 }
 
 /// Directory change notifications (`NtNotifyChangeDirectoryFile`, D297).

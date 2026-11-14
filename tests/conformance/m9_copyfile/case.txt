@@ -1,0 +1,19 @@
+# M9 Task 17 (D302): CopyFileExW's progress routine, its actions and the
+# cancel flag with the cleanup each leaves, the attributes and write time
+# copied, sharing and self-copy, CopyFile2's messages,
+# MoveFileWithProgressW, the sparse-file control codes (the flag, zeroed and
+# allocated ranges in 64 KiB units, argument and access errors, opens that
+# keep or clear it, copies of a sparse file), DeviceIoControl's device types
+# and SetFileValidData (tests/guest-progs/m9_copyfile.c). Self-checking: the
+# checks are the values native runs 43651144200 (r1) and 43652072571 (r2) of
+# m9_copy_probe printed (docs/m9-evidence/task17-probe-r1-windows,
+# task17-probe-r2-windows); file contents are checked by an independent read.
+# What D302 records as differences (compressed sizes, CopyFile2's message
+# order between chunks) is an observe line. No goldens. The native-windows
+# profile waits for a native run of this fixture.
+exe = m9_copyfile.exe
+since = M9
+oracle = no
+timeout-seconds = 300
+profiles = no-display native-windows
+release-profiles = no-display

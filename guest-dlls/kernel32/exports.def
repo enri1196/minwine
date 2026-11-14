@@ -531,6 +531,7 @@ SetFileInformationByHandle = kernelbase.SetFileInformationByHandle
 SetFilePointer = kernelbase.SetFilePointer
 SetFilePointerEx = kernelbase.SetFilePointerEx
 SetFileTime = kernelbase.SetFileTime
+SetFileValidData = kernelbase.SetFileValidData
 SetHandleCount = kernelbase.SetHandleCount
 SetHandleInformation = kernelbase.SetHandleInformation
 SetLastError = kernelbase.SetLastError

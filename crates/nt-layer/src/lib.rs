@@ -44,6 +44,7 @@ pub mod diag;
 pub mod dirnotify;
 pub mod family;
 pub mod files;
+mod fsctl;
 pub mod handles;
 mod info;
 pub mod inherit;
@@ -855,6 +856,15 @@ impl NtLayer {
                     Err(s) => Handled::Reply(NtReply::Status(s)),
                 };
             }
+            // The control codes of a file (D302): checked here, run without
+            // this lock.
+            req @ NtRequest::FsControlFile { file, .. } if fsctl::serves(self, file) => {
+                return match fsctl::prepare(self, ctx, req) {
+                    Ok(files::Prepared::Block(op)) => Handled::Block(Blocking::Io(op)),
+                    Ok(files::Prepared::Pending) => Handled::Reply(NtReply::Status(NtStatus::PENDING)),
+                    Err(s) => Handled::Reply(NtReply::Status(s)),
+                };
+            }
             req @ NtRequest::FlushBuffersFile { .. } => {
                 return match files::prepare_io(self, req) {
                     Ok(op) => Handled::Block(Blocking::Io(op)),
@@ -1325,6 +1335,14 @@ impl NtLayer {
                     nt_types::file::created::FILE_SUPERSEDED | nt_types::file::created::FILE_OVERWRITTEN
                 ) {
                     opened.file.set_len(0).map_err(|_| NtStatus::ACCESS_DENIED)?;
+                    // An overwrite that may create clears the sparse flag;
+                    // FILE_OVERWRITE keeps it (D302, r2).
+                    if matches!(
+                        cf.disposition,
+                        nt_types::file::disposition::FILE_SUPERSEDE | nt_types::file::disposition::FILE_OVERWRITE_IF
+                    ) {
+                        let _ = sys::fs::set_sparse(std::os::fd::AsFd::as_fd(&opened.file), false);
+                    }
                 }
                 // A file this call made gets its read-only attribute now;
                 // the handle keeps the access it was opened with, as on

@@ -263,10 +263,10 @@ kernelbase.dll CloseConsoleHandle                           implemented   # no c
 kernelbase.dll CloseHandle                                  tested   tests=conformance:k32_basics,conformance:k32_more,conformance:k32_selfcheck
 kernelbase.dll ClosePseudoConsole                           implemented   # no console (D57)
 kernelbase.dll CompareFileTime                              tested   tests=conformance:k32_basics,conformance:k32_more,rtl::time
-kernelbase.dll CopyFile2                                    implemented
+kernelbase.dll CopyFile2                                    tested   tests=conformance:m9_copyfile  # D302; chunks are started and finished in turn (Windows starts up to three ahead)
 kernelbase.dll CopyFileA                                    tested   tests=conformance:k32_basics,rtl::path
 kernelbase.dll CopyFileExA                                  implemented
-kernelbase.dll CopyFileExW                                  partial  tests=conformance:k32_more,rtl::path  # the progress routine is never called (D190; unverified on Windows)
+kernelbase.dll CopyFileExW                                  tested   tests=conformance:m9_copyfile,conformance:k32_more,rtl::path  # D302: 1 MiB chunks, the routine, actions, cancel and cleanup as native runs r1/r2
 kernelbase.dll CopyFileW                                    tested   tests=conformance:k32_more,rtl::path
 kernelbase.dll CreateConsoleScreenBuffer                    tested   tests=conformance:k32_more   # no console (D57)
 kernelbase.dll CreateDirectoryA                             tested   tests=conformance:k32_basics,rtl::path
@@ -279,7 +279,7 @@ kernelbase.dll CreateFileW                                  tested   tests=confo
 kernelbase.dll CreatePseudoConsole                          implemented   # no console (D57)
 kernelbase.dll DeleteFileA                                  tested   tests=conformance:k32_basics,rtl::path
 kernelbase.dll DeleteFileW                                  tested   tests=conformance:k32_more,rtl::path
-kernelbase.dll DeviceIoControl                         partial    # D179: every control code, FSCTL_SET_SPARSE included, fails ERROR_NOT_SUPPORTED
+kernelbase.dll DeviceIoControl                         partial  tests=conformance:m9_copyfile  # D302: file system codes through NtFsControlFile; other device types ERROR_INVALID_PARAMETER (NtDeviceIoControlFile is later)
 kernelbase.dll DisableThreadLibraryCalls                    tested   tests=conformance:k32_delay,conformance:k32_dllmain,conformance:k32_more
 kernelbase.dll DosDateTimeToFileTime                        tested   tests=conformance:k32_more,rtl::time
 kernelbase.dll DuplicateHandle                              tested   tests=conformance:k32_basics
@@ -541,7 +541,7 @@ kernelbase.dll MoveFileExA                                  tested   tests=confo
 kernelbase.dll MoveFileExW                                  tested   tests=conformance:k32_more,rtl::path
 kernelbase.dll MoveFileW                                    tested   tests=conformance:k32_more,rtl::path
 kernelbase.dll MoveFileWithProgressA                        implemented
-kernelbase.dll MoveFileWithProgressW                        tested   tests=conformance:k32_more,rtl::path
+kernelbase.dll MoveFileWithProgressW                        tested   tests=conformance:m9_copyfile,conformance:k32_more,rtl::path
 kernelbase.dll MulDiv                                       tested   tests=conformance:k32_more
 kernelbase.dll MultiByteToWideChar                          tested   tests=conformance:k32_basics,conformance:k32_classification_subset
 kernelbase.dll NeedCurrentDirectoryForExePathA              implemented
@@ -613,6 +613,7 @@ kernelbase.dll SetFileInformationByHandle                   partial  tests=confo
 kernelbase.dll SetFilePointer                               tested   tests=conformance:k32_basics,conformance:k32_selfcheck
 kernelbase.dll SetFilePointerEx                             tested   tests=conformance:k32_basics
 kernelbase.dll SetFileTime                                  tested   tests=conformance:k32_basics
+kernelbase.dll SetFileValidData                             partial  tests=conformance:m9_copyfile,nt_layer::tests::m9_fsctl  # D302: no handle holds SeManageVolumePrivilege, so ERROR_PRIVILEGE_NOT_HELD after the handle and access checks
 kernelbase.dll SetHandleCount                               tested   tests=conformance:k32_more
 kernelbase.dll SetHandleInformation                         tested   tests=conformance:k32_more
 kernelbase.dll SetLastError                                 tested   tests=conformance:k32_basics,conformance:k32_delay,conformance:k32_dllmain,conformance:k32_more,conformance:k32_selfcheck
@@ -2364,7 +2365,7 @@ kernelbase.dll TransactNamedPipe                        partial  tests=conforman
 kernelbase.dll GetNamedPipeHandleStateW                 partial  tests=conformance:m9_pipes   # state and instances; the user name is empty on a server end (D284)
 ntdll.dll NtCreateNamedPipeFile                         partial  tests=nt_layer::tests::m9_pipes,nt_layer::tests::m9_named_pipes,nt_abi::tests,conformance:m9_uring_pipe,conformance:m9_pipes   # anonymous instances (byte, one direction, D282) and named instances in the prefix (D284)
 ntdll.dll ZwCreateNamedPipeFile                         partial  tests=nt_layer::tests::m9_pipes,nt_abi::tests   # (alias of NtCreateNamedPipeFile)
-ntdll.dll NtFsControlFile                               partial  tests=nt_layer::tests::m9_pipes,nt_layer::tests::m9_named_pipes,nt_abi::tests   # FSCTL_PIPE_PEEK, _LISTEN, _DISCONNECT and _WAIT only (Task 15, D282, D284); every other code STATUS_NOT_IMPLEMENTED (Task 17 owns the rest)
+ntdll.dll NtFsControlFile                               partial  tests=nt_layer::tests::m9_pipes,nt_layer::tests::m9_named_pipes,nt_layer::tests::m9_fsctl,nt_abi::tests,conformance:m9_copyfile   # pipe codes (D282, D284); on files FSCTL_SET_SPARSE, _SET_ZERO_DATA, _QUERY_ALLOCATED_RANGES, _GET_REPARSE_POINT, _GET_COMPRESSION and the private range copy (D302); other file codes STATUS_INVALID_DEVICE_REQUEST
 ntdll.dll ZwFsControlFile                               partial  tests=nt_layer::tests::m9_pipes,nt_abi::tests   # (alias of NtFsControlFile)
 
 # M9 Task 16 (D297, D298): directory change notifications over one inotify

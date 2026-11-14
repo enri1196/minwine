@@ -89,7 +89,18 @@ struct State {
     /// Extended records (D300, D301): each name seen, with its file's
     /// metadata then, so a name that is gone still has its file id and its
     /// last known state.
-    inodes: HashMap<Vec<u8>, std::fs::Metadata>,
+    inodes: HashMap<Vec<u8>, Snapshot>,
+}
+
+/// A name's file as last seen: its metadata and its sparse flag (D301,
+/// D302).
+type Snapshot = (std::fs::Metadata, bool);
+
+/// The file at `path` now, not following a symlink (D300, D302).
+fn snapshot(path: &std::path::Path) -> Option<Snapshot> {
+    let m = std::fs::symlink_metadata(path).ok()?;
+    let sparse = m.is_file() && sys::fs::is_sparse_at(path);
+    Some((m, sparse))
 }
 
 /// The most names a watch's inode cache keeps (D300).
@@ -293,9 +304,9 @@ impl Watch {
 
     /// Remember `rel`'s file as it is now: its device and inode (D300) and
     /// its metadata, the last known state a removal reports (D301).
-    fn remember(&self, st: &mut State, rel: &[u8], m: &std::fs::Metadata) {
+    fn remember(&self, st: &mut State, rel: &[u8], s: &Snapshot) {
         if st.inodes.len() < MAX_INODES || st.inodes.contains_key(rel) {
-            st.inodes.insert(rel.to_vec(), m.clone());
+            st.inodes.insert(rel.to_vec(), s.clone());
         }
     }
 
@@ -305,7 +316,8 @@ impl Watch {
         for entry in entries.flatten() {
             use std::os::unix::ffi::OsStrExt;
             if let Ok(m) = entry.metadata() {
-                self.remember(st, &join(rel, entry.file_name().as_bytes()), &m);
+                let sparse = m.is_file() && sys::fs::is_sparse_at(&entry.path());
+                self.remember(st, &join(rel, entry.file_name().as_bytes()), &(m, sparse));
             }
         }
     }
@@ -383,7 +395,8 @@ impl Watch {
                 && self.extended()
                 && let Ok(m) = entry.metadata()
             {
-                self.remember(st, &path, &m);
+                let sparse = m.is_file() && sys::fs::is_sparse_at(&entry.path());
+                self.remember(st, &path, &(m, sparse));
             }
             if report {
                 self.emit(st, n::ACTION_ADDED, &path, is_dir, Change::Name, From::At(&path));
@@ -440,7 +453,7 @@ impl Watch {
         let (meta, key) = if self.extended() {
             use std::os::unix::fs::MetadataExt;
             let now = match from {
-                From::At(p) => std::fs::symlink_metadata(self.host_path(p)).ok(),
+                From::At(p) => snapshot(&self.host_path(p)),
                 From::Gone => None,
             };
             match action {
@@ -456,7 +469,7 @@ impl Watch {
             if matches!(action, n::ACTION_REMOVED | n::ACTION_RENAMED_OLD_NAME) {
                 st.inodes.remove(rel);
             }
-            let key = meta.as_ref().map(|m| (m.dev(), m.ino()));
+            let key = meta.as_ref().map(|(m, _)| (m.dev(), m.ino()));
             (meta, key)
         } else {
             (None, None)
@@ -512,7 +525,7 @@ impl Watch {
         action: u32,
         rel: &[u8],
         name: &[u8],
-        meta: Option<&std::fs::Metadata>,
+        meta: Option<&Snapshot>,
         key: Option<(u64, u64)>,
     ) -> Vec<u8> {
         use nt_types::file::notify::ext as x;
@@ -520,16 +533,16 @@ impl Watch {
         let mut r = vec![0u8; x::FILE_NAME];
         let mut put = |at: usize, v: &[u8]| r[at..at + v.len()].copy_from_slice(v);
         put(x::ACTION, &action.to_le_bytes());
-        if let Some(m) = meta {
+        if let Some((m, sparse)) = meta {
             let [created, access, write, change] = crate::files::times(m);
-            let (size, allocated) = crate::files::sizes(m);
+            let (size, allocated) = crate::files::sizes(m, *sparse);
             put(x::CREATION_TIME, &created.to_le_bytes());
             put(x::LAST_MODIFICATION_TIME, &write.to_le_bytes());
             put(x::LAST_CHANGE_TIME, &change.to_le_bytes());
             put(x::LAST_ACCESS_TIME, &access.to_le_bytes());
             put(x::ALLOCATED_LENGTH, &allocated.to_le_bytes());
             put(x::FILE_SIZE, &size.to_le_bytes());
-            put(x::FILE_ATTRIBUTES, &crate::files::attributes(m).to_le_bytes());
+            put(x::FILE_ATTRIBUTES, &crate::files::attributes(m, *sparse).to_le_bytes());
         }
         if let Some(k) = key {
             put(x::FILE_ID, &self.file_id(k).to_le_bytes());

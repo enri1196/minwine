@@ -459,6 +459,7 @@ SetFileInformationByHandle
 SetFilePointer
 SetFilePointerEx
 SetFileTime
+SetFileValidData
 SetHandleCount
 SetHandleInformation
 SetLastError

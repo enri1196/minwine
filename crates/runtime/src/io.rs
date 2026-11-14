@@ -737,6 +737,7 @@ impl Loop {
             Operation::Read { offset, length } => (false, offset, vec![0u8; length]),
             Operation::Write { offset, data } => (true, offset, data),
             Operation::Listen | Operation::Notify { .. } => unreachable!("completes on readiness"),
+            Operation::Control { .. } => unreachable!("runs on the blocking executor (D302)"),
         };
         let offset = if stream { 0 } else { offset.and_then(|o| u64::try_from(o).ok()).unwrap_or(0) };
         let len = buf.len();
@@ -1146,7 +1147,10 @@ impl Loop {
                 Command::Submit(job) => {
                     let staging = match job.job.operation {
                         Operation::Write { data, .. } => data,
-                        Operation::Read { .. } | Operation::Listen | Operation::Notify { .. } => Vec::new(),
+                        Operation::Read { .. }
+                        | Operation::Listen
+                        | Operation::Notify { .. }
+                        | Operation::Control { .. } => Vec::new(),
                     };
                     let c = Completion { id: job.job.id, result: Err(NtStatus::IO_DEVICE_ERROR), staging };
                     self.shared.sink.complete(c);

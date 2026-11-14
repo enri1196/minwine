@@ -384,6 +384,16 @@ pub(crate) fn set_info(h: u64, class: u32, data: u64, len: u32) -> u32 {
     imports::NtSetInformationFile(h, addr_of(&mut iosb), data, len, class)
 }
 
+/// `BOOL SetFileValidData(HANDLE hFile, LONGLONG ValidDataLength)` (D302):
+/// `FileValidDataLengthInformation`; no minwine handle holds
+/// `SeManageVolumePrivilege`, so a writable handle gets
+/// `ERROR_PRIVILEGE_NOT_HELD`.
+#[unsafe(no_mangle)]
+pub extern "system" fn SetFileValidData(h: u64, length: i64) -> u32 {
+    let mut v = length;
+    base::bool_of(set_info(h, ic::FILE_VALID_DATA_LENGTH_INFORMATION, addr_of(&mut v), 8))
+}
+
 /// The file's end of file.
 fn size_of(h: u64) -> Result<u64, u32> {
     query::<3>(h, ic::FILE_STANDARD_INFORMATION).map(|b| b[1])

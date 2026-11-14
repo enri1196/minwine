@@ -141,6 +141,9 @@ impl NtStatus {
     pub const TOO_MANY_THREADS: Self = Self(0xC000_0129);
     pub const NOT_FOUND: Self = Self(0xC000_0225);
     pub const HANDLE_NOT_CLOSABLE: Self = Self(0xC000_0235);
+    /// M9 Task 17 (D302): `FSCTL_GET_REPARSE_POINT` on a file that is not
+    /// one (`ERROR_NOT_A_REPARSE_POINT`, 4390).
+    pub const NOT_A_REPARSE_POINT: Self = Self(0xC000_0275);
     // M7: exceptions.
     pub const GUARD_PAGE_VIOLATION: Self = Self(0x8000_0001);
     pub const IN_PAGE_ERROR: Self = Self(0xC000_0006);
@@ -311,6 +314,7 @@ impl NtStatus {
             0xC000_0129 => "STATUS_TOO_MANY_THREADS",
             0xC000_0225 => "STATUS_NOT_FOUND",
             0xC000_0235 => "STATUS_HANDLE_NOT_CLOSABLE",
+            0xC000_0275 => "STATUS_NOT_A_REPARSE_POINT",
             0x8000_0001 => "STATUS_GUARD_PAGE_VIOLATION",
             0xC000_0006 => "STATUS_IN_PAGE_ERROR",
             0x8000_0003 => "STATUS_BREAKPOINT",

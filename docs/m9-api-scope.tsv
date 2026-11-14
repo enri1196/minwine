@@ -1428,7 +1428,7 @@ api-ms-win-core-file-l1-1-0.dll	SetFileInformationByHandle	core	M4	partial	POST	
 api-ms-win-core-file-l1-1-0.dll	SetFilePointer	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-file-l1-1-0.dll	SetFilePointerEx	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-file-l1-1-0.dll	SetFileTime	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-core-file-l1-1-0.dll	SetFileValidData	core	later	missing	T17	M9-bounded	copy-progress-sparse	copy-sparse
+api-ms-win-core-file-l1-1-0.dll	SetFileValidData	core	later	partial	T17	M9-bounded	copy-progress-sparse	copy-sparse
 api-ms-win-core-file-l1-1-0.dll	UnlockFile	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-file-l1-1-0.dll	UnlockFileEx	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-file-l1-1-0.dll	WriteFile	core	M4	tested	T11	M9-owned-earlier	overlapped-win32	overlapped
@@ -1453,8 +1453,8 @@ api-ms-win-core-file-l1-2-2.dll	SetFileApisToANSI	core	M4	tested	POST	post-M9	ti
 api-ms-win-core-file-l1-2-2.dll	SetFileApisToOEM	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-file-l1-2-3.dll	GetDiskSpaceInformationA	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-file-l1-2-3.dll	GetDiskSpaceInformationW	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-core-file-l2-1-0.dll	CopyFile2	core	M4	implemented	T17	M9-owned-earlier	copy-progress-sparse	copy-sparse
-api-ms-win-core-file-l2-1-0.dll	CopyFileExW	core	M4	partial	T17	M9-owned-earlier	copy-progress-sparse	copy-sparse
+api-ms-win-core-file-l2-1-0.dll	CopyFile2	core	M4	tested	T17	M9-owned-earlier	copy-progress-sparse	copy-sparse
+api-ms-win-core-file-l2-1-0.dll	CopyFileExW	core	M4	tested	T17	M9-owned-earlier	copy-progress-sparse	copy-sparse
 api-ms-win-core-file-l2-1-0.dll	CreateDirectoryExW	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-file-l2-1-0.dll	CreateHardLinkW	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-file-l2-1-0.dll	CreateSymbolicLinkW	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -7540,10 +7540,10 @@ kernel32.dll	ConvertThreadToFiber	core	later	missing	POST	post-M9	tier-default-p
 kernel32.dll	ConvertThreadToFiberEx	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	CopyContext	core	M7	partial	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	CopyExtendedContext	core	M7	partial	POST	post-M9	tier-default-post-m9	post-tracked
-kernel32.dll	CopyFile2	core	M4	implemented	T17	M9-owned-earlier	copy-progress-sparse	copy-sparse
+kernel32.dll	CopyFile2	core	M4	tested	T17	M9-owned-earlier	copy-progress-sparse	copy-sparse
 kernel32.dll	CopyFileA	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	CopyFileExA	core	M4	implemented	T17	M9-owned-earlier	copy-progress-sparse	copy-sparse
-kernel32.dll	CopyFileExW	core	M4	partial	T17	M9-owned-earlier	copy-progress-sparse	copy-sparse
+kernel32.dll	CopyFileExW	core	M4	tested	T17	M9-owned-earlier	copy-progress-sparse	copy-sparse
 kernel32.dll	CopyFileTransactedA	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	CopyFileTransactedW	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	CopyFileW	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
@@ -8719,7 +8719,7 @@ kernel32.dll	SetFilePointerEx	core	M4	tested	POST	post-M9	tier-default-post-m9	p
 kernel32.dll	SetFileShortNameA	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	SetFileShortNameW	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	SetFileTime	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
-kernel32.dll	SetFileValidData	core	later	missing	T17	M9-bounded	copy-progress-sparse	copy-sparse
+kernel32.dll	SetFileValidData	core	later	partial	T17	M9-bounded	copy-progress-sparse	copy-sparse
 kernel32.dll	SetFirmwareEnvironmentVariableA	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	SetFirmwareEnvironmentVariableExA	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	SetFirmwareEnvironmentVariableExW	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -9046,10 +9046,10 @@ kernelbase.dll	CompareStringW	core	M8	partial	POST	post-M9	tier-default-post-m9	
 kernelbase.dll	ConnectNamedPipe	core	later	partial	T15	M9-bounded	pipes-named-anonymous	pipes
 kernelbase.dll	ConvertDefaultLocale	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	CopyContext	core	M7	partial	POST	post-M9	tier-default-post-m9	post-tracked
-kernelbase.dll	CopyFile2	core	M4	implemented	T17	M9-owned-earlier	copy-progress-sparse	copy-sparse
+kernelbase.dll	CopyFile2	core	M4	tested	T17	M9-owned-earlier	copy-progress-sparse	copy-sparse
 kernelbase.dll	CopyFileA	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	CopyFileExA	core	M4	implemented	T17	M9-owned-earlier	copy-progress-sparse	copy-sparse
-kernelbase.dll	CopyFileExW	core	M4	partial	T17	M9-owned-earlier	copy-progress-sparse	copy-sparse
+kernelbase.dll	CopyFileExW	core	M4	tested	T17	M9-owned-earlier	copy-progress-sparse	copy-sparse
 kernelbase.dll	CopyFileW	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	CreateConsoleScreenBuffer	core	M4	tested	T40	M9-owned-earlier	console-terminal-core	console
 kernelbase.dll	CreateDirectoryA	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
@@ -9598,6 +9598,7 @@ kernelbase.dll	SetFileInformationByHandle	core	M4	partial	POST	post-M9	tier-defa
 kernelbase.dll	SetFilePointer	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	SetFilePointerEx	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	SetFileTime	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
+kernelbase.dll	SetFileValidData	core	later	partial	T17	M9-bounded	copy-progress-sparse	copy-sparse
 kernelbase.dll	SetHandleCount	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	SetHandleInformation	core	M4	tested	T13	M9-owned-earlier	process-identity-handles	process-identity
 kernelbase.dll	SetLastError	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
