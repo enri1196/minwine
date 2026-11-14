@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-14
 - **Milestone:** M9
-- **Amended by:** D298, D299
+- **Amended by:** D298, D299, D300
 - **Superseded by:** —
 
 **Decision.** `NtNotifyChangeDirectoryFile` and `NtNotifyChangeDirectoryFileEx`
