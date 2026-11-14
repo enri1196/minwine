@@ -37,8 +37,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - Directory change notifications (`ReadDirectoryChangesW`/`ExW`,
   `FindFirst/Next/CloseChangeNotification`, `NtNotifyChangeDirectoryFile(Ex)`)
   run over inotify, read in the background by the reactor (D297, D298, D299,
-  M9 Task 16). M9 Task 16 is done; its open differences from Windows (the
-  extended class refused, an inherited directory handle's own watch, the
+  M9 Task 16); the extended records of `ReadDirectoryChangesExW` too (D300,
+  not yet compared natively). M9 Task 16 is done; its open differences from
+  Windows (an inherited directory handle's own watch, the
   first subtree walk under the NT-layer lock, no `MODIFIED` for a
   subdirectory's contents, the reactor-time race inside a new subdirectory,
   no order between two waiting requests, one inotify instance per watching
