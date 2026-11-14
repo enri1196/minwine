@@ -169,6 +169,8 @@ pub struct FileObject {
     shared_position: AtomicBool,
     /// An anonymous pipe end (D282); `None` for a file or directory.
     pub pipe: Option<PipeState>,
+    /// Its byte-range lock state across processes (D289).
+    pub ranges: crate::locks::Ranges,
 }
 
 /// The host descriptor, for an asynchronous executor (D257), which keeps
@@ -198,6 +200,7 @@ impl FileObject {
             completion_modes: std::sync::atomic::AtomicU32::new(0),
             shared_position: AtomicBool::new(false),
             pipe: None,
+            ranges: crate::locks::Ranges::default(),
         }
     }
 

@@ -101,21 +101,7 @@ impl IoLocks {
     }
 }
 
-/// A byte-range lock (`NtLockFile`).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Lock {
-    /// The locked file, as (device, inode): opens of the same file
-    /// conflict.
-    file: (u64, u64),
-    /// The file object holding it.
-    owner: usize,
-    key: u32,
-    offset: u64,
-    len: u64,
-    exclusive: bool,
-}
-
-fn io_status(e: &std::io::Error) -> NtStatus {
+pub(crate) fn io_status(e: &std::io::Error) -> NtStatus {
     match e.kind() {
         ErrorKind::BrokenPipe => NtStatus::PIPE_BROKEN,
         ErrorKind::StorageFull | ErrorKind::FileTooLarge | ErrorKind::QuotaExceeded => NtStatus::DISK_FULL,
@@ -138,7 +124,7 @@ fn entry(b: &mut NtLayer, h: Handle) -> Result<&mut crate::handles::Entry, NtSta
 }
 
 /// A file object and the access its handle grants.
-fn file_of(b: &mut NtLayer, h: Handle) -> Result<(Arc<FileObject>, Access), NtStatus> {
+pub(crate) fn file_of(b: &mut NtLayer, h: Handle) -> Result<(Arc<FileObject>, Access), NtStatus> {
     let e = entry(b, h)?;
     match &e.object {
         Object::File(f) => Ok((f.clone(), e.access)),
@@ -183,7 +169,7 @@ struct Target {
     access: Access,
     reader: Option<Arc<Mutex<Box<dyn Read + Send>>>>,
     writer: Option<Arc<Mutex<Box<dyn Write + Send>>>>,
-    locks: Arc<Mutex<Vec<Lock>>>,
+    locks: Arc<crate::locks::Locks>,
     sections: crate::sections::Registry,
 }
 
@@ -378,9 +364,16 @@ pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -
             && (is_pipe || matches!(offset, Some(o) if o >= 0))
             && (length > 0 || !is_write)
             && !append_only
-            && b.locks.lock().unwrap_or_else(|p| p.into_inner()).is_empty()
+            && b.locks.is_empty()
     });
     if let (Some(executor), Object::File(f)) = (executor, &object) {
+        // No lock of this process is in the way (above); another process's
+        // is checked now, before the request begins (D289).
+        if f.pipe.is_none()
+            && let Some(o) = offset.filter(|&o| o >= 0)
+        {
+            b.locks.check(f, o as u64, length as u64, is_write)?;
+        }
         executor.ready()?;
         let id = b.pending.prepare(pending::Prepare {
             initiator: *ctx,
@@ -617,7 +610,7 @@ impl Target {
                 if length == 0 {
                     return Ok(ReadResult::Data(Vec::new()));
                 }
-                check_locks(&self.locks, f, offset, length as u64, false)?;
+                self.locks.check(f, offset, length as u64, false)?;
                 // Nothing exists past the largest offset (pread refuses to go
                 // there): a read that reaches it stops at it.
                 let room = (i64::MAX as u64).saturating_sub(offset);
@@ -675,7 +668,7 @@ impl Target {
                 };
                 let new_pos = offset.checked_add(data.len() as u64).filter(|&p| p <= i64::MAX as u64);
                 let new_pos = new_pos.ok_or(NtStatus::INVALID_PARAMETER)?;
-                check_locks(&self.locks, f, offset, data.len() as u64, true)?;
+                self.locks.check(f, offset, data.len() as u64, true)?;
                 f.file.write_all_at(data, offset).map_err(|e| io_status(&e))?;
                 f.set_position(new_pos);
                 return Ok(data.len());
@@ -1577,103 +1570,6 @@ pub(crate) fn query_directory(
         }
     }
     Ok((status, out))
-}
-
-/// `NtLockFile`. Locks of any open of the same file conflict where they
-/// overlap, unless both are shared. Without `FailImmediately` a conflict
-/// would wait, which needs threads (M6): it fails closed.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn lock(
-    b: &mut NtLayer,
-    h: Handle,
-    offset: i64,
-    length: i64,
-    key: u32,
-    fail_immediately: bool,
-    exclusive: bool,
-) -> Result<(), NtStatus> {
-    let (f, granted) = file_of(b, h)?;
-    // A pipe has no byte ranges (D282, a default).
-    if f.is_dir || f.pipe.is_some() {
-        return Err(NtStatus::INVALID_DEVICE_REQUEST);
-    }
-    if granted.0 & (acc::FILE_READ_DATA | acc::FILE_WRITE_DATA) == 0 {
-        return Err(NtStatus::ACCESS_DENIED);
-    }
-    let (offset, len) = (offset as u64, length as u64);
-    offset.checked_add(len).ok_or(NtStatus::INVALID_LOCK_RANGE)?;
-    let m = f.file.metadata().map_err(|e| io_status(&e))?;
-    let new = Lock { file: (m.dev(), m.ino()), owner: Arc::as_ptr(&f) as usize, key, offset, len, exclusive };
-    let overlaps = |l: &Lock| l.len > 0 && len > 0 && l.offset < offset + len && offset < l.offset + l.len;
-    let mut locks = b.locks.lock().unwrap_or_else(|p| p.into_inner());
-    if locks.iter().any(|l| l.file == new.file && overlaps(l) && (l.exclusive || exclusive)) {
-        // STATUS_PENDING asks the dispatcher to wait for a lock to go.
-        return Err(if fail_immediately { NtStatus::LOCK_NOT_GRANTED } else { NtStatus::PENDING });
-    }
-    if locks.len() >= MAX_LOCKS {
-        return Err(NtStatus::INSUFFICIENT_RESOURCES);
-    }
-    locks.push(new);
-    Ok(())
-}
-
-/// Reads and writes respect the byte-range locks, as on Windows: another
-/// file object's exclusive lock stops both, and a shared lock stops every
-/// write, the owner's too.
-fn check_locks(
-    locks: &Mutex<Vec<Lock>>,
-    f: &Arc<FileObject>,
-    offset: u64,
-    len: u64,
-    write: bool,
-) -> Result<(), NtStatus> {
-    if len == 0 || locks.lock().unwrap_or_else(|p| p.into_inner()).is_empty() {
-        return Ok(());
-    }
-    // Never hold the shared range-lock state across a host syscall.
-    let m = f.file.metadata().map_err(|e| io_status(&e))?;
-    let (file, owner) = ((m.dev(), m.ino()), Arc::as_ptr(f) as usize);
-    let end = offset.saturating_add(len);
-    let conflict = locks.lock().unwrap_or_else(|p| p.into_inner()).iter().any(|l| {
-        l.file == file
-            && l.len > 0
-            && l.offset < end
-            && offset < l.offset.saturating_add(l.len)
-            && if l.exclusive { l.owner != owner } else { write }
-    });
-    if conflict { Err(NtStatus::FILE_LOCK_CONFLICT) } else { Ok(()) }
-}
-
-/// Most byte-range locks at once (plan §8, invariant 5).
-pub const MAX_LOCKS: usize = 4096;
-
-/// `NtUnlockFile`: exactly the range a lock of this file object took.
-pub(crate) fn unlock(b: &mut NtLayer, h: Handle, offset: i64, length: i64, key: u32) -> Result<(), NtStatus> {
-    let (f, _) = file_of(b, h)?;
-    let owner = Arc::as_ptr(&f) as usize;
-    let (offset, len) = (offset as u64, length as u64);
-    let mut locks = b.locks.lock().unwrap_or_else(|p| p.into_inner());
-    let i = locks
-        .iter()
-        .position(|l| l.owner == owner && l.key == key && l.offset == offset && l.len == len)
-        .ok_or(NtStatus::RANGE_NOT_LOCKED)?;
-    locks.remove(i);
-    drop(locks);
-    b.locks_released();
-    Ok(())
-}
-
-/// The locks of a file object go when its last handle closes.
-pub(crate) fn release_locks(b: &mut NtLayer, f: &Arc<FileObject>) {
-    let owner = Arc::as_ptr(f) as usize;
-    let mut locks = b.locks.lock().unwrap_or_else(|p| p.into_inner());
-    let before = locks.len();
-    locks.retain(|l| l.owner != owner);
-    let changed = locks.len() != before;
-    drop(locks);
-    if changed {
-        b.locks_released();
-    }
 }
 
 /// The metadata `NtQueryAttributesFile` reports for a path.

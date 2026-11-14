@@ -308,6 +308,16 @@ impl Vfs {
         self.pipes.set(Some(fd)).is_ok()
     }
 
+    /// The prefix's byte-range lock hint file, `<prefix>/byte-range-locks`
+    /// (D289), opened read-write and made if missing; `None` if it cannot
+    /// be. Every process of the prefix maps the same file.
+    pub fn lock_hints(&self) -> Option<std::fs::File> {
+        use sys::fs::flags::{O_CLOEXEC, O_CREAT, O_DIRECTORY, O_PATH, O_RDWR};
+        let parent = sys::fs::open_at(self.drive_c.as_fd(), b"..", O_PATH | O_DIRECTORY, 0).ok()?;
+        let fd = sys::fs::open_at(parent.as_fd(), b"byte-range-locks", O_RDWR | O_CREAT | O_CLOEXEC, 0o600).ok()?;
+        Some(std::fs::File::from(fd))
+    }
+
     /// The named pipes' directory, `<prefix>/named-pipes/`: the prefix is
     /// the directory that holds `drive_c` (D97, D284). `None` if it cannot
     /// be made.

@@ -252,6 +252,94 @@ pub fn ofd_locked_elsewhere(fd: BorrowedFd<'_>, offset: u64) -> io::Result<bool>
     Ok(l.l_type != libc::F_UNLCK as i16)
 }
 
+/// The kind of an open-file-description range lock.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RangeKind {
+    Read,
+    Write,
+    Unlock,
+}
+
+/// The largest offset a Linux lock range can reach, plus one (`OFFSET_MAX`
+/// + 1): ranges are `[start, end)` with `end` at most this.
+pub const RANGE_END: u64 = 1 << 63;
+
+/// A `struct flock` for `[start, end)`; `end` [`RANGE_END`] means "to the
+/// end of the offsets" (`l_len` 0).
+fn range(kind: RangeKind, start: u64, end: u64) -> io::Result<libc::flock> {
+    if start >= end || end > RANGE_END {
+        return Err(io::Error::from_raw_os_error(libc::EINVAL));
+    }
+    let mut l = flock(
+        match kind {
+            RangeKind::Read => libc::F_RDLCK,
+            RangeKind::Write => libc::F_WRLCK,
+            RangeKind::Unlock => libc::F_UNLCK,
+        },
+        start,
+    );
+    l.l_len = if end == RANGE_END { 0 } else { (end - start) as i64 };
+    Ok(l)
+}
+
+/// Set the open-file-description lock of `kind` on `[start, end)` of `fd`'s
+/// description (or clear it, [`RangeKind::Unlock`]), without waiting. The
+/// range's previous kinds on this description are replaced, as `fcntl` does.
+/// `Ok(false)` if another description holds a conflicting lock (nothing
+/// changed).
+pub fn ofd_set(fd: BorrowedFd<'_>, kind: RangeKind, start: u64, end: u64) -> io::Result<bool> {
+    let l = range(kind, start, end)?;
+    // SAFETY: `l` is a valid `struct flock` the kernel only reads.
+    let r = unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_OFD_SETLK, &l as *const libc::flock) };
+    if r == 0 {
+        return Ok(true);
+    }
+    let e = io::Error::last_os_error();
+    match e.raw_os_error() {
+        Some(libc::EAGAIN | libc::EACCES) => Ok(false),
+        _ => Err(e),
+    }
+}
+
+/// Does a description other than `fd`'s hold a lock on `[start, end)` that
+/// conflicts with one of `kind` (a write lock for [`RangeKind::Read`], any
+/// lock for [`RangeKind::Write`])?
+pub fn ofd_conflict(fd: BorrowedFd<'_>, kind: RangeKind, start: u64, end: u64) -> io::Result<bool> {
+    if kind == RangeKind::Unlock {
+        return Err(io::Error::from_raw_os_error(libc::EINVAL));
+    }
+    let mut l = range(kind, start, end)?;
+    // SAFETY: `l` is a valid `struct flock` the kernel reads and overwrites.
+    let r = unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_OFD_GETLK, &mut l as *mut libc::flock) };
+    if r != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(l.l_type != libc::F_UNLCK as i16)
+}
+
+/// How a description from [`reopen_any`] was opened.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Opened {
+    pub read: bool,
+    pub write: bool,
+}
+
+/// A new open file description of the file behind `fd` (through
+/// `/proc/self/fd`), close-on-exec: read-write if the file allows it, else
+/// read-only, else write-only. Its OFD locks are its own.
+pub fn reopen_any(fd: BorrowedFd<'_>) -> io::Result<(OwnedFd, Opened)> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let path = format!("/proc/self/fd/{}", fd.as_raw_fd());
+    let mut last = io::Error::from_raw_os_error(libc::EACCES);
+    for (read, write) in [(true, true), (true, false), (false, true)] {
+        match std::fs::OpenOptions::new().read(read).write(write).custom_flags(libc::O_CLOEXEC).open(&path) {
+            Ok(f) => return Ok((OwnedFd::from(f), Opened { read, write })),
+            Err(e) => last = e,
+        }
+    }
+    Err(last)
+}
+
 /// An owned descriptor from a raw number this process owns (for tests that
 /// hand a descriptor to a child through its environment).
 ///
@@ -330,6 +418,62 @@ mod tests {
         assert!(!ofd_locked_elsewhere(mine.as_fd(), byte).unwrap(), "not elsewhere for its holder");
         drop(mine);
         assert!(!ofd_locked_elsewhere(other.as_fd(), byte).unwrap(), "released with the description");
+    }
+
+    #[test]
+    fn range_locks_conflict_by_kind_and_release_with_the_description() {
+        let (fd, _a) = SharedMap::create("minwine-test", 4096).unwrap();
+        let (mine, how) = reopen_any(fd.as_fd()).unwrap();
+        assert_eq!(how, Opened { read: true, write: true });
+        let (other, _) = reopen_any(fd.as_fd()).unwrap();
+        use RangeKind::*;
+        assert!(ofd_set(mine.as_fd(), Read, 10, 20).unwrap());
+        assert!(!ofd_conflict(other.as_fd(), Read, 0, 100).unwrap(), "reads share");
+        assert!(ofd_conflict(other.as_fd(), Write, 15, 16).unwrap(), "a write meets the read lock");
+        assert!(!ofd_conflict(other.as_fd(), Write, 20, 30).unwrap(), "adjacent");
+        assert!(ofd_set(other.as_fd(), Read, 15, 25).unwrap(), "shared");
+        assert!(!ofd_set(other.as_fd(), Write, 5, 12).unwrap(), "refused");
+        assert!(!ofd_conflict(other.as_fd(), Write, 5, 10).unwrap(), "a refused set changes nothing");
+        // Upgrade on its own description, then lower it again.
+        assert!(!ofd_set(mine.as_fd(), Write, 10, 20).unwrap(), "the other's read lock is in the way");
+        assert!(ofd_set(mine.as_fd(), Unlock, 10, 20).unwrap());
+        assert!(ofd_set(mine.as_fd(), Write, 0, 15).unwrap());
+        assert!(ofd_conflict(other.as_fd(), Read, 14, 15).unwrap());
+        assert!(ofd_set(mine.as_fd(), Read, 0, 15).unwrap(), "a write lock lowered to a read lock");
+        assert!(!ofd_conflict(other.as_fd(), Read, 0, 15).unwrap());
+        // To the end of the offsets.
+        assert!(ofd_set(mine.as_fd(), Write, RANGE_END - 1, RANGE_END).unwrap());
+        assert!(ofd_conflict(other.as_fd(), Read, 1 << 62, RANGE_END).unwrap());
+        assert!(ofd_set(mine.as_fd(), Unlock, 0, RANGE_END).unwrap());
+        assert!(!ofd_conflict(other.as_fd(), Write, 0, 15).unwrap());
+        // Bad ranges.
+        assert!(ofd_set(mine.as_fd(), Read, 5, 5).is_err());
+        assert!(ofd_set(mine.as_fd(), Read, 0, RANGE_END + 1).is_err());
+        assert!(ofd_conflict(mine.as_fd(), Unlock, 0, 1).is_err());
+        assert!(ofd_set(mine.as_fd(), Write, 100, 200).unwrap());
+        drop(mine);
+        assert!(!ofd_conflict(other.as_fd(), Write, 100, 200).unwrap(), "released with the description");
+    }
+
+    #[test]
+    fn reopen_falls_back_to_the_access_the_file_allows() {
+        let dir = std::env::temp_dir().join(format!("minwine-reopen-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("ro");
+        std::fs::write(&p, b"x").unwrap();
+        let f = std::fs::File::open(&p).unwrap();
+        let mut perm = std::fs::metadata(&p).unwrap().permissions();
+        use std::os::unix::fs::PermissionsExt;
+        perm.set_mode(0o400);
+        std::fs::set_permissions(&p, perm).unwrap();
+        let (fd, how) = reopen_any(f.as_fd()).unwrap();
+        // root may open it read-write anyway.
+        if rustix::process::geteuid().as_raw() != 0 {
+            assert_eq!(how, Opened { read: true, write: false });
+            assert!(ofd_set(fd.as_fd(), RangeKind::Write, 0, 1).is_err(), "no write lock on a read-only description");
+        }
+        assert!(ofd_set(fd.as_fd(), RangeKind::Read, 0, 1).unwrap());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

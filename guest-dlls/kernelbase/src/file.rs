@@ -674,7 +674,10 @@ pub extern "system" fn SetFileTime(h: u64, creation: u64, access: u64, write: u6
 const LOCK_FAIL_IMMEDIATELY: u32 = 1;
 const LOCK_EXCLUSIVE: u32 = 2;
 
-fn lock(h: u64, offset: u64, length: u64, flags: u32) -> u32 {
+/// `ov`: `LockFileEx`'s `OVERLAPPED`, which gets the final status (D288 rule
+/// 13): `InternalHigh` 0, then `Internal` (D263's order). minwine's lock call
+/// completes before it returns (a waiting lock waits on this thread, D288).
+fn lock(h: u64, offset: u64, length: u64, flags: u32, ov: u64) -> u32 {
     let (mut off, mut len, mut iosb) = (offset, length, IoStatus::default());
     let s = imports::NtLockFile(
         h,
@@ -688,6 +691,10 @@ fn lock(h: u64, offset: u64, length: u64, flags: u32) -> u32 {
         (flags & LOCK_FAIL_IMMEDIATELY != 0) as u8,
         (flags & LOCK_EXCLUSIVE != 0) as u8,
     );
+    if ov != 0 {
+        write_u64(ov + ovl::INTERNAL_HIGH, 0);
+        write_u64(ov + ovl::INTERNAL, s as u64);
+    }
     bool_of(s)
 }
 
@@ -704,7 +711,7 @@ fn dwords(low: u32, high: u32) -> u64 {
 /// DWORD nNumberOfBytesToLockLow, DWORD nNumberOfBytesToLockHigh)`
 #[unsafe(no_mangle)]
 pub extern "system" fn LockFile(h: u64, off_lo: u32, off_hi: u32, len_lo: u32, len_hi: u32) -> u32 {
-    lock(h, dwords(off_lo, off_hi), dwords(len_lo, len_hi), LOCK_FAIL_IMMEDIATELY | LOCK_EXCLUSIVE)
+    lock(h, dwords(off_lo, off_hi), dwords(len_lo, len_hi), LOCK_FAIL_IMMEDIATELY | LOCK_EXCLUSIVE, 0)
 }
 
 /// `BOOL LockFileEx(HANDLE hFile, DWORD dwFlags, DWORD dwReserved,
@@ -714,7 +721,7 @@ pub extern "system" fn LockFileEx(h: u64, flags: u32, reserved: u32, len_lo: u32
     if reserved != 0 || ov == 0 {
         return fail(err::INVALID_PARAMETER);
     }
-    lock(h, overlapped_offset(ov), dwords(len_lo, len_hi), flags)
+    lock(h, overlapped_offset(ov), dwords(len_lo, len_hi), flags, ov)
 }
 
 /// `BOOL UnlockFile(HANDLE hFile, DWORD dwFileOffsetLow, DWORD dwFileOffsetHigh,

@@ -803,14 +803,15 @@ fn byte_range_locks() {
     assert_eq!(t.lock(a, 105, 1, true, true), NtStatus::LOCK_NOT_GRANTED, "even through the same handle");
     assert_eq!(t.lock(b, 110, 10, true, true), NtStatus::SUCCESS, "adjacent");
     assert_eq!(t.lock(b, 0, 1, false, true), NtStatus::SUCCESS);
-    // A lock that has to wait blocks until the one in its way goes (D58).
-    let Handled::Block(wait) = t.lock_dispatch(a, 0, 1) else { panic!("a conflicting lock must block") };
-    let waiter = std::thread::spawn(move || wait.run());
-    std::thread::sleep(std::time::Duration::from_millis(20));
-    assert!(!waiter.is_finished(), "still blocked while b holds the range");
+    // A lock that has to wait waits for a release, at most WAIT_POLL, then
+    // the call is dispatched again (D289): not granted while b holds it.
+    let Handled::Block(wait) = t.lock_dispatch(a, 0, 1) else { panic!("every lock attempt runs blocked") };
+    let started = std::time::Instant::now();
+    let Unblocked::Retry(retry) = wait.run() else { panic!("still in the way: try again") };
+    assert!(started.elapsed() >= crate::locks::WAIT_POLL / 2, "it waited");
     assert_eq!(t.unlock(b, 0, 1), NtStatus::SUCCESS);
-    let Unblocked::Retry(retry) = waiter.join().unwrap() else { panic!("an unlock wakes the waiter") };
-    let reply = t.b.handle(&CTX, retry);
+    let Handled::Block(op) = t.b.dispatch(&CTX, retry) else { panic!("the retry runs blocked") };
+    let Unblocked::Reply(reply) = op.run() else { panic!("granted once b let go") };
     assert_eq!(nt_abi::complete(&reply, &t.m).status, NtStatus::SUCCESS);
     assert_eq!(t.lock(b, 0, 1, true, true), NtStatus::LOCK_NOT_GRANTED, "a now holds it");
     assert_eq!(t.unlock(a, 0, 1), NtStatus::SUCCESS);
@@ -838,11 +839,72 @@ fn byte_range_locks() {
     let c = RawCall::new(Sysno::NtUnlockFile, &[a.0, IOSB, RO, OUT + 8, 0]);
     assert_eq!(t.call(c), NtStatus::ACCESS_VIOLATION);
     let d = t.dir(r"\??\C:\work", acc::FILE_LIST_DIRECTORY);
-    assert_eq!(t.lock(d, 0, 1, true, true), NtStatus::INVALID_DEVICE_REQUEST);
+    assert_eq!(t.lock(d, 0, 1, true, true), NtStatus::INVALID_PARAMETER, "a directory (observed, D288)");
     assert_eq!(t.lock(STD_OUTPUT, 0, 1, true, true), NtStatus::INVALID_DEVICE_REQUEST);
     assert_eq!(t.lock(Handle::CURRENT_THREAD, 0, 1, true, true), NtStatus::OBJECT_TYPE_MISMATCH);
     let attrs_only = t.open(r"\??\C:\work\db", acc::FILE_READ_ATTRIBUTES);
     assert_eq!(t.lock(attrs_only, 0, 1, true, true), NtStatus::ACCESS_DENIED);
+}
+
+/// The rules native run r1 settled (D288).
+#[test]
+fn byte_range_lock_rules_observed_natively() {
+    let mut t = t("lockrules");
+    t.put("work/db", b"0123456789");
+    let a = t.open(r"\??\C:\work\db", acc::GENERIC_READ | acc::GENERIC_WRITE);
+    let b = t.open(r"\??\C:\work\db", acc::GENERIC_READ | acc::GENERIC_WRITE);
+    // A shared lock over the owner's own exclusive one is granted; another
+    // owner's is not (rule 2).
+    assert_eq!(t.lock(a, 10, 10, true, true), NtStatus::SUCCESS);
+    assert_eq!(t.lock(a, 15, 1, true, false), NtStatus::SUCCESS, "shared over its own exclusive");
+    assert_eq!(t.lock(b, 15, 1, true, false), NtStatus::LOCK_NOT_GRANTED);
+    assert_eq!(t.lock(a, 12, 1, true, true), NtStatus::LOCK_NOT_GRANTED, "exclusive over its own");
+    assert_eq!(t.unlock(a, 15, 1), NtStatus::SUCCESS);
+    // Zero length (rule 6): strictly inside an exclusive range is refused,
+    // the owner's own too unless shared; at its edges it is granted.
+    assert_eq!(t.lock(b, 15, 0, true, true), NtStatus::LOCK_NOT_GRANTED);
+    assert_eq!(t.lock(b, 15, 0, true, false), NtStatus::LOCK_NOT_GRANTED);
+    assert_eq!(t.lock(a, 15, 0, true, true), NtStatus::LOCK_NOT_GRANTED, "inside its own exclusive range");
+    assert_eq!(t.lock(b, 10, 0, true, true), NtStatus::SUCCESS, "at the start");
+    assert_eq!(t.lock(b, 20, 0, true, true), NtStatus::SUCCESS, "at the end");
+    assert_eq!(t.unlock(a, 10, 10), NtStatus::SUCCESS);
+    // Any number of zero-length locks at one offset, each unlocked once.
+    assert_eq!(t.lock(a, 70, 0, true, true), NtStatus::SUCCESS);
+    assert_eq!(t.lock(a, 70, 0, true, true), NtStatus::SUCCESS);
+    assert_eq!(t.lock(b, 70, 0, true, true), NtStatus::SUCCESS);
+    assert_eq!(t.lock(b, 65, 10, true, true), NtStatus::LOCK_NOT_GRANTED, "a range over zero-length locks");
+    assert_eq!(t.write(b, b"x", Some(70)), NtStatus::SUCCESS, "zero-length locks stop no write");
+    assert_eq!(t.unlock(a, 70, 0), NtStatus::SUCCESS);
+    assert_eq!(t.unlock(a, 70, 0), NtStatus::SUCCESS);
+    assert_eq!(t.unlock(a, 70, 0), NtStatus::RANGE_NOT_LOCKED);
+    // Ranges up to 2^64 (rule 5).
+    assert_eq!(t.lock(a, u64::MAX - 15, 16, true, true), NtStatus::SUCCESS, "ends at 2^64");
+    assert_eq!(t.lock(a, 2, u64::MAX, true, true), NtStatus::INVALID_LOCK_RANGE, "past 2^64");
+    assert_eq!(t.lock(b, 0, u64::MAX, true, true), NtStatus::LOCK_NOT_GRANTED, "the whole-file idiom meets it");
+    assert_eq!(t.lock(b, 1 << 63, 1, true, true), NtStatus::SUCCESS, "distinct ranges above 2^63");
+    assert_eq!(t.lock(a, (1 << 63) + 1, 1, true, true), NtStatus::SUCCESS);
+    assert_eq!(t.unlock(a, u64::MAX - 15, 16), NtStatus::SUCCESS);
+    // Access (rule 12): append-only and attributes-only handles cannot lock.
+    let append = t.open(r"\??\C:\work\db", acc::FILE_APPEND_DATA | acc::SYNCHRONIZE);
+    assert_eq!(t.lock(append, 0, 1, true, true), NtStatus::ACCESS_DENIED);
+    let ro = t.open(r"\??\C:\work\db", acc::GENERIC_READ);
+    assert_eq!(t.lock(ro, 300, 1, true, true), NtStatus::SUCCESS, "a read-only handle locks exclusively");
+    // Bad and stale handles.
+    assert_eq!(t.lock(Handle(0x9990), 0, 1, true, true), NtStatus::INVALID_HANDLE);
+    assert_eq!(t.unlock(Handle(0x9990), 0, 1), NtStatus::INVALID_HANDLE);
+    assert_eq!(t.unlock(Handle::CURRENT_PROCESS, 0, 1), NtStatus::OBJECT_TYPE_MISMATCH);
+    // An attempt whose handle's last close came first takes nothing (D289).
+    let c = t.open(r"\??\C:\work\db", acc::GENERIC_READ | acc::GENERIC_WRITE);
+    let Handled::Block(op) = t.lock_dispatch(c, 500, 1) else { panic!("every lock attempt runs blocked") };
+    t.close(c);
+    let Unblocked::Reply(reply) = op.run() else { panic!("ended") };
+    assert_eq!(nt_abi::complete(&reply, &t.m).status, NtStatus::CANCELLED);
+    assert_eq!(t.lock(b, 500, 1, true, true), NtStatus::SUCCESS, "nothing left behind");
+    let held = t.b.locks.len();
+    t.close(a);
+    t.close(b);
+    t.close(ro);
+    assert!(t.b.locks.len() < held && t.b.locks.is_empty(), "every lock went with its last handle");
 }
 
 #[test]
@@ -921,7 +983,7 @@ fn resolved_io_survives_handle_reuse_and_last_close_releases_locks() {
     };
     let Handled::Block(op) = t.b.dispatch(&CTX, req) else { panic!("read must be deferred") };
     assert_eq!(t.close(h), NtStatus::SUCCESS);
-    assert!(t.b.locks.lock().unwrap().is_empty(), "count handles, not the pending I/O Arc");
+    assert!(t.b.locks.is_empty(), "count handles, not the pending I/O Arc");
     let replacement = t.open(r"\??\C:\work\replacement", acc::GENERIC_READ);
     assert_eq!(replacement, h, "reuse the numeric handle");
     let Unblocked::Io(done) = op.run() else { panic!("a read ends with its request's completion") };

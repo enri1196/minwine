@@ -45,6 +45,7 @@ pub mod files;
 pub mod handles;
 mod info;
 pub mod inherit;
+pub mod locks;
 pub mod named;
 mod objects;
 pub mod pending;
@@ -190,11 +191,9 @@ pub enum Blocking {
     Diagnostic(diag::DiagnosticWrite),
     Wait(waits::WaitOp),
     Start(threads::StartOp),
-    /// Wait for a lock to be released, then try `retry` again.
-    Lock {
-        wait: waits::WaitOp,
-        retry: NtRequest,
-    },
+    /// `NtLockFile`'s attempt; a conflict waits for a release, then the
+    /// call is dispatched again (D289).
+    Lock(locks::LockOp),
     /// `NtCreateSection`'s host work (D170, phase 2).
     Section(sections::SectionOp),
     /// `NtRemoveIoCompletion(Ex)` (D267).
@@ -238,9 +237,7 @@ impl Blocking {
             Blocking::Remove(r) => r.run(),
             Blocking::PipeWait(w) => return Unblocked::Reply(w.run()),
             Blocking::Start(s) => s.run(),
-            Blocking::Lock { wait, retry } => {
-                return wait.run().map_or(Unblocked::Cancelled, |_| Unblocked::Retry(retry));
-            }
+            Blocking::Lock(op) => return op.run(),
             Blocking::Section(op) => {
                 return match op.run() {
                     Ok(prepared) => Unblocked::Finish(Finish::Section(prepared)),
@@ -271,7 +268,7 @@ pub struct NtLayer {
     diagnostics: Diagnostics,
     ids: files::FileIds,
     io_locks: files::IoLocks,
-    locks: Arc<Mutex<Vec<files::Lock>>>,
+    locks: Arc<locks::Locks>,
     /// The mapped-file registry (D170).
     pub(crate) sections: sections::Registry,
     client_ids: ClientIds,
@@ -303,6 +300,8 @@ pub struct NtLayer {
 
 impl NtLayer {
     pub fn new(streams: Streams, vfs: Vfs, system: SystemInfo) -> Self {
+        // The prefix's byte-range lock hints (D289).
+        let lock_hints = vfs.lock_hints();
         let mut handles = HandleTable::new(HandleTable::DEFAULT_LIMIT);
         let std = [
             (StdStream::Stdin, acc::FILE_GENERIC_READ, STD_INPUT),
@@ -341,7 +340,7 @@ impl NtLayer {
             diagnostics: Diagnostics::stderr(),
             ids: files::FileIds::default(),
             io_locks: files::IoLocks::default(),
-            locks: Arc::new(Mutex::new(Vec::new())),
+            locks: Arc::new(locks::Locks::new(lock_hints)),
             sections: sections::Registry::default(),
             client_ids,
             engine,
@@ -738,26 +737,12 @@ impl NtLayer {
             NtRequest::RemoveIoCompletion { port, outputs, max, timeout, alertable } => {
                 Some(ports::remove(self, ctx, *port, *outputs, *max, *timeout, *alertable).map(Blocking::Remove))
             }
-            NtRequest::LockFile { file, offset, length, key, fail_immediately, exclusive, .. } => {
-                match files::lock(self, *file, *offset, *length, *key, *fail_immediately, *exclusive) {
-                    // Another lock is in the way: wait for one to go.
-                    Err(NtStatus::PENDING) => {
-                        let _ = sync::SyncBackend::reset_event(&self.engine, &self.lock_event);
-                        let wait = waits::WaitOp::new(
-                            self.engine.clone(),
-                            vec![self.lock_event.clone()],
-                            false,
-                            ctx.tid,
-                            sync::Timeout::Infinite,
-                        );
-                        return Handled::Block(Blocking::Lock { wait, retry: req });
-                    }
-                    Err(s) => Some(Err(s)),
-                    Ok(()) => {
-                        let NtRequest::LockFile { io_status, .. } = req else { unreachable!() };
-                        return Handled::Reply(NtReply::io(NtStatus::SUCCESS, 0, io_status));
-                    }
-                }
+            // Acquisition and waiting run without this lock (D95, D289).
+            NtRequest::LockFile { .. } => {
+                return match locks::prepare(self, ctx, req) {
+                    Ok(op) => Handled::Block(Blocking::Lock(op)),
+                    Err(s) => Handled::Reply(NtReply::Status(s)),
+                };
             }
             _ => None,
         };
@@ -907,7 +892,7 @@ impl NtLayer {
                 ports::query(self, port, class, buffer.addr(), length, return_length)
             }
             NtRequest::UnlockFile { file, io_status, offset, length, key } => {
-                files::unlock(self, file, offset, length, key).map(|()| NtReply::io(NtStatus::SUCCESS, 0, io_status))
+                locks::unlock(self, file, offset, length, key).map(|()| NtReply::io(NtStatus::SUCCESS, 0, io_status))
             }
             NtRequest::CancelIoFileEx { file, request, io_status } => files::cancel_io(self, file, request, io_status),
             NtRequest::CancelIoFile { file, io_status } => files::cancel_io_thread(self, ctx, file, io_status),
@@ -1062,7 +1047,9 @@ impl NtLayer {
         if let Object::File(f) = &e.object
             && !self.handles.contains_file(f)
         {
-            files::release_locks(self, f);
+            if self.locks.release(f) {
+                self.locks_released();
+            }
             // A named pipe end stops serving at once (D284).
             named::closing(f);
             // The last handle went: its file object's pending requests are
@@ -1074,6 +1061,16 @@ impl NtLayer {
             self.send_cancels(&outcomes);
         }
         Ok(())
+    }
+
+    /// How many byte-range locks the process holds (D289).
+    pub fn byte_range_locks(&self) -> usize {
+        self.locks.len()
+    }
+
+    /// Does the prefix's byte-range lock hint file serve this process (D289)?
+    pub fn has_lock_hints(&self) -> bool {
+        self.locks.has_hints()
     }
 
     /// A byte-range lock went: wake the locks waiting for one.
@@ -1198,11 +1195,8 @@ impl NtLayer {
                 };
                 let opened = self.vfs.open(&path, &mode)?;
                 // Vfs opens without truncating: a sharing failure must leave data intact.
-                self.handles.check_sharing(
-                    &opened.file.metadata().map_err(|_| NtStatus::ACCESS_DENIED)?,
-                    access,
-                    cf.share_access,
-                )?;
+                let meta = opened.file.metadata().map_err(|_| NtStatus::ACCESS_DENIED)?;
+                self.handles.check_sharing(&meta, access, cf.share_access)?;
                 if matches!(
                     opened.information,
                     nt_types::file::created::FILE_SUPERSEDED | nt_types::file::created::FILE_OVERWRITTEN
@@ -1233,6 +1227,11 @@ impl NtLayer {
                 object.opened_access = access;
                 object.share_access = cf.share_access;
                 object.io = io;
+                // Its identity for the byte-range checks, from this stat (D289).
+                {
+                    use std::os::unix::fs::MetadataExt;
+                    object.ranges.know(meta.dev(), meta.ino());
+                }
                 if sync == 0 {
                     object.signal = Some(self.file_signal()?);
                 }
