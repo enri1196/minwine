@@ -353,11 +353,17 @@ void entry(void) {
 #ifndef PART_B
     int ok = t && family("values", step_values) && family("save", step_save) && family("app", step_app) &&
              family("restore", step_restore);
+#elif PART_B == 1
+    // Part B needs saved files of its own: the save step again, then one of
+    // the calls that take hive-wide locks per program (r5: run 43706554804 of
+    // part B with all four wedged its machine).
+    int ok = t && family("save", step_save) && family("load", step_load);
+#elif PART_B == 2
+    int ok = t && family("save", step_save) && family("compact", step_compact);
+#elif PART_B == 3
+    int ok = t && family("save", step_save) && family("replace", step_replace);
 #else
-    // Part B needs saved files of its own: the save step again, then the
-    // calls that take hive-wide locks.
-    int ok = t && family("save", step_save) && family("load", step_load) && family("compact", step_compact) &&
-             family("replace", step_replace) && family("busy-root", step_busy_root);
+    int ok = t && family("save", step_save) && family("busy-root", step_busy_root);
 #endif
     if (!ok) {
         out("m9 registry hive probe: incomplete\n");

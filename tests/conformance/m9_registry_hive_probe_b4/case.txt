@@ -1,0 +1,11 @@
+# M9 Task 19: part B4 of the registry hive probe
+# (tests/guest-progs/m9_registry_hive_probe_b4.c): RegSaveKey for its own
+# files, then the "busy-root" step of m9_registry_hive_probe.c alone. No verdict
+# and no golden: every line is an observe line. Native Windows only, in a
+# run of its own (part B as one program wedged native run 43706554804).
+exe = m9_registry_hive_probe_b4.exe
+since = M9
+oracle = no
+timeout-seconds = 280
+profiles = native-windows
+release-profiles = native-windows
