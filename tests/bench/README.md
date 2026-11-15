@@ -78,6 +78,17 @@ Imports must be standard Windows exports, never `Minwine*`.
 | `pipe-ping-pong` | one 64-byte message round trip between two threads through a message-type named pipe (M9 Task 15 fix, D285) |
 | `pipe-stream` | one 4,096-byte chunk through a byte-type named pipe with 65,536-byte quotas, every byte checked (D285) |
 | `file-read-write` | one 64-byte `WriteFile` and one 64-byte `ReadFile` at an explicit offset of an open synchronous handle, every byte checked (M9 Task 15 step 3) |
+| `registry-query` | `RegOpenKeyExW` of a key under `HKCU\Software`, `RegQueryValueExW` of a `REG_DWORD` (checked), `RegCloseKey` (M9 Task 19) |
+| `registry-set` | one `RegSetValueExW` of a changing `REG_DWORD` on an open key; the last value read back (M9 Task 19) |
+| `registry-enum` | one `RegEnumKeyExW` of a key with 64 subkeys, the name's length checked (M9 Task 19) |
+| `registry-hkcr` | a COM class lookup: `RegOpenKeyExW(HKEY_CLASSES_ROOT, <class>\CLSID)` found in the machine half only, its default value checked, `RegCloseKey` (M9 Task 19) |
+| `wait-multiple` | one `SetEvent` of one of eight auto-reset events and a zero-timeout `WaitForMultipleObjects` returning its index, one thread |
+| `iocp-read` | one overlapped 4,096-byte `ReadFile` of a file bound to a completion port and the `GetQueuedCompletionStatus` that returns it, bytes checked |
+| `threadpool-work` | one `SubmitThreadpoolWork` run by the pool; the batch ends with `WaitForThreadpoolWorkCallbacks`, the count checked |
+| `sleep-1ms` | one `Sleep(1)` (at least 0.5 ms each): the frame limiter's granularity, closer to 1 ms is better |
+| `virtual-alloc-free` | one 64 KiB `VirtualAlloc` (reserve and commit), a write to its first and last byte, `VirtualFree(MEM_RELEASE)` |
+| `directory-list` | one `FindFirstFileW`/`FindNextFileW`/`FindClose` pass over 2,000 files, the count checked |
+| `load-library-loaded` | `LoadLibraryW` of a DLL already held, `GetProcAddress` of one of eight exports, `FreeLibrary` |
 
 `printf` measures **fprintf-to-file throughput** (D180). It makes 100,000
 calls with `%08u %s %.6f\n`, `(unsigned)i`, `"minwine"`, `1.25`, for

@@ -14,3 +14,15 @@ printf                        ready     guest   bench_printf.exe          100000
 pipe-ping-pong                ready     guest   bench_pipe.exe            20000
 pipe-stream                   ready     guest   bench_pipe_stream.exe     4096
 file-read-write               ready     guest   bench_file_rw.exe         100000
+# M9 Task 19: the registry, and paths games use (wait, I/O, jobs, pacing, memory, assets, modules).
+registry-query                ready     guest   bench_reg_query.exe       20000
+registry-set                  ready     guest   bench_reg_set.exe         20000
+registry-enum                 ready     guest   bench_reg_enum.exe        50000
+registry-hkcr                 ready     guest   bench_reg_hkcr.exe        20000
+wait-multiple                 ready     guest   bench_wait_multiple.exe   200000
+iocp-read                     ready     guest   bench_iocp_read.exe       20000
+threadpool-work               ready     guest   bench_threadpool.exe      50000
+sleep-1ms                     ready     guest   bench_sleep.exe           500
+virtual-alloc-free            ready     guest   bench_virtual.exe         50000
+directory-list                ready     guest   bench_dir_list.exe        200
+load-library-loaded           ready     guest   bench_load_library.exe    50000
