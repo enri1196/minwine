@@ -1,0 +1,46 @@
+observe server-present yes
+observe begin-init 
+observe init-none 0x800401f0 type=-1 qualifier=0
+observe init-type-null 0x80070057
+observe init-none-context-token 0x800401f0
+observe init-none-caller-tid 0x0 zero
+observe init-reserved 0x80070057
+observe init-bad-flags 0x80070057
+observe init-bad-flags-high 0x80070057
+observe init-mta 0x0
+observe init-mta-again 0x1
+observe init-mta-then-sta 0x80010106
+observe init-mta-then-coinitialize 0x80010106
+observe init-mta-then-ole 0x80010106
+observe init-mta-type 0x0 type=1 qualifier=0
+observe init-mta-context-token 0x0
+observe init-mta-caller-tid 0x0 zero
+observe init-implicit-with-mta 0x0 type=1 qualifier=1
+observe init-implicit-context-token-with-mta 0x0
+observe init-after-one-uninit 0x0 type=1 qualifier=0
+observe init-after-two-uninit 0x800401f0 type=-1 qualifier=0
+observe init-after-extra-uninit 0x800401f0 type=-1 qualifier=0
+observe init-implicit-without-mta 0x800401f0 type=-1 qualifier=0
+observe init-implicit-context-token-without-mta 0x800401f0
+observe init-sta 0x0
+observe init-sta-type 0x0 type=3 qualifier=0
+observe init-sta-again 0x1
+observe init-sta-then-mta 0x80010106
+observe init-sta-coinitialize 0x1
+observe init-sta-coinitialize-reserved 0x80070057
+observe init-sta2 0x0
+observe init-sta2-type 0x0 type=0 qualifier=0
+observe init-implicit-sta-only 0x800401f0 type=-1 qualifier=0
+observe init-implicit-context-token-sta-only 0x800401f0
+observe init-implicit-other-thread-mta 0x0 type=1 qualifier=1
+observe init-implicit-context-token-other-thread-mta 0x0
+observe init-sta-after-three-uninit 0x800401f0 type=-1 qualifier=0
+observe init-sta-after-four-uninit 0x800401f0 type=-1 qualifier=0
+observe init-usage-before 0x800401f0 type=-1 qualifier=0
+observe init-usage-inc 0x0 cookie
+observe init-usage-after-inc 0x0 type=1 qualifier=1
+observe init-usage-inc2 0x0 other
+observe init-usage-dec 0x0
+observe init-usage-after-dec1 0x0 type=1 qualifier=1
+observe init-usage-dec2 0x0
+observe init-usage-after-dec2 0x800401f0 type=-1 qualifier=0

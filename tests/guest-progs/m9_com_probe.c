@@ -581,16 +581,8 @@ static void mta_usage(void *p) {
     apt("init-usage-after-dec1", "");
     obs_hr("init-usage-dec2", "", CoDecrementMTAUsage(c2));
     apt("init-usage-after-dec2", "");
-    __try {
-        obs_hr("init-usage-dec-again", "", CoDecrementMTAUsage(c2));
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        obs_hex("init-usage-dec-again-exception", "", GetExceptionCode());
-    }
-    __try {
-        obs_hr("init-usage-inc-null", "", CoIncrementMTAUsage(0));
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        obs_hex("init-usage-inc-null-exception", "", GetExceptionCode());
-    }
+    // A released cookie and a NULL one: in child processes (run r1: the
+    // released cookie ends the process with a fail-fast), see fatal().
 }
 
 static void sta_second(void *p) {
@@ -2877,6 +2869,58 @@ static void family_ole(void) {
     apt("ole-after-three-uninit", "");
 }
 
+// ------------------------------------------------------------ fatal
+
+/// Calls that may end the process (run r1: a released MTA usage cookie
+/// fails fast, which no handler sees): each runs in a child, `<exe> fatal
+/// <n>`, and the parent prints the child's exit code.
+static void fatal_case(int n) {
+    CO_MTA_USAGE_COOKIE c = 0;
+    switch (n) {
+    case 1:
+        CoIncrementMTAUsage(&c);
+        CoDecrementMTAUsage(c);
+        obs_hr("fatal-dec-released", "", CoDecrementMTAUsage(c));
+        break;
+    case 2:
+        obs_hr("fatal-inc-null", "", CoIncrementMTAUsage(0));
+        break;
+    case 3:
+        obs_hr("fatal-dec-null", "", CoDecrementMTAUsage(0));
+        break;
+    case 4:
+        obs_hr("fatal-dec-bogus", "", CoDecrementMTAUsage((CO_MTA_USAGE_COOKIE)(ULONG_PTR)0x1234));
+        break;
+    }
+}
+
+static void family_fatal(void) {
+    static WCHAR cmd[MAX_PATH + 32];
+    for (int n = 1; n <= 4; n++) {
+        WCHAR *d = wput(cmd, L"\"");
+        GetModuleFileNameW(0, d, MAX_PATH);
+        d = wput(d + wlen(d), L"\" fatal ");
+        wnum(d, n);
+        STARTUPINFOW si;
+        zero(&si, sizeof si);
+        si.cb = sizeof si;
+        PROCESS_INFORMATION pi;
+        zero(&pi, sizeof pi);
+        char t[4] = {(char)('0' + n), 0};
+        if (!CreateProcessW(0, cmd, 0, 0, TRUE, 0, 0, 0, &si, &pi)) {
+            obs("fatal-create-error", t, GetLastError());
+            continue;
+        }
+        DWORD exit = 0;
+        if (WaitForSingleObject(pi.hProcess, 20000) != WAIT_OBJECT_0)
+            TerminateProcess(pi.hProcess, 1);
+        GetExitCodeProcess(pi.hProcess, &exit);
+        obs_hex("fatal-exit", t, exit);
+        CloseHandle(pi.hProcess);
+        CloseHandle(pi.hThread);
+    }
+}
+
 // ------------------------------------------------------------ main
 
 /// A family under an exception guard: a fault is an observation, and the
@@ -2897,6 +2941,15 @@ static int fam(const char *name, void (*f)(void)) {
 }
 
 void entry(void) {
+    // "<exe> fatal <n>": one call that may end the process.
+    const WCHAR *cl = GetCommandLineW();
+    for (unsigned i = 0; cl[i]; i++)
+        if (cl[i] == 'f' && cl[i + 1] == 'a' && cl[i + 2] == 't' && cl[i + 3] == 'a' && cl[i + 4] == 'l' &&
+            cl[i + 5] == ' ') {
+            fatal_case(cl[i + 6] - '0');
+            out("observe fatal-returned\n");
+            ExitProcess(0);
+        }
     GetModuleFileNameW(0, exe_dir, MAX_PATH);
     unsigned n = wlen(exe_dir);
     while (n && exe_dir[n - 1] != '\\')
@@ -2910,7 +2963,8 @@ void entry(void) {
         fam("guid", family_guid) && fam("activate", family_activate) && fam("actctx", family_actctx) &&
         fam("aggregate", family_aggregate) && fam("marshal", family_marshal) && fam("wait", family_wait) &&
         fam("bstr", family_bstr) && fam("variant", family_variant) && fam("safearray", family_safearray) &&
-        fam("errorinfo", family_errorinfo) && fam("stream", family_stream) && fam("ole", family_ole))
+        fam("errorinfo", family_errorinfo) && fam("stream", family_stream) && fam("ole", family_ole) &&
+        fam("fatal", family_fatal))
         out("observe done\n");
     unreg_all();
     ExitProcess(0);
