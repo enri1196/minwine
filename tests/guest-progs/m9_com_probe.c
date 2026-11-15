@@ -1199,7 +1199,7 @@ static void family_activate(void) {
     create_one("ctx-server", 1, &IID_IUnknown_, CLSCTX_SERVER);
     create_one("unregistered", 0x1f, &IID_IUnknown_, CLSCTX_INPROC_SERVER);
     create_one("refuses", 6, &IID_IUnknown_, CLSCTX_INPROC_SERVER);
-    create_one("raises", 8, &IID_IUnknown_, CLSCTX_INPROC_SERVER);
+    // Class 08 raises in CreateInstance: in a child (run r2), see fatal().
     create_one("missing-dll", 0x10, &IID_IUnknown_, CLSCTX_INPROC_SERVER);
     create_one("no-entry", 0x11, &IID_IUnknown_, CLSCTX_INPROC_SERVER);
     create_one("no-path", 0x12, &IID_IUnknown_, CLSCTX_INPROC_SERVER);
@@ -2891,12 +2891,34 @@ static void fatal_case(int n) {
     case 4:
         obs_hr("fatal-dec-bogus", "", CoDecrementMTAUsage((CO_MTA_USAGE_COOKIE)(ULONG_PTR)0x1234));
         break;
+    case 5:
+    case 6: {
+        // Run r2: an exception leaving CreateInstance under CoCreateInstance
+        // ended the process. 5 repeats it under __try; 6 is the control,
+        // the factory called directly.
+        CoInitializeEx(0, COINIT_APARTMENTTHREADED);
+        GUID c = clsid(8);
+        IUnknown *u = 0;
+        __try {
+            if (n == 5) {
+                obs_hr("fatal-create-raises", "", CoCreateInstance(&c, 0, CLSCTX_INPROC_SERVER, &IID_IUnknown_, (void **)&u));
+            } else {
+                IClassFactory *f = 0;
+                CoGetClassObject(&c, CLSCTX_INPROC_SERVER, 0, &IID_IClassFactory_, (void **)&f);
+                if (f)
+                    obs_hr("fatal-factory-raises", "", IClassFactory_CreateInstance(f, 0, &IID_IUnknown_, (void **)&u));
+            }
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            obs_hex("fatal-caught", n == 5 ? "create" : "factory", GetExceptionCode());
+        }
+        break;
+    }
     }
 }
 
 static void family_fatal(void) {
     static WCHAR cmd[MAX_PATH + 32];
-    for (int n = 1; n <= 4; n++) {
+    for (int n = 1; n <= 6; n++) {
         WCHAR *d = wput(cmd, L"\"");
         GetModuleFileNameW(0, d, MAX_PATH);
         d = wput(d + wlen(d), L"\" fatal ");
