@@ -1,0 +1,1389 @@
+observe server-present yes
+observe begin-init 
+observe init-none 0x800401f0 type=-1 qualifier=0
+observe init-type-null 0x80070057
+observe init-none-context-token 0x800401f0
+observe init-none-caller-tid 0x0 zero
+observe init-reserved 0x80070057
+observe init-bad-flags 0x80070057
+observe init-bad-flags-high 0x80070057
+observe init-mta 0x0
+observe init-mta-again 0x1
+observe init-mta-then-sta 0x80010106
+observe init-mta-then-coinitialize 0x80010106
+observe init-mta-then-ole 0x80010106
+observe init-mta-type 0x0 type=1 qualifier=0
+observe init-mta-context-token 0x0
+observe init-mta-caller-tid 0x0 zero
+observe init-implicit-with-mta 0x0 type=1 qualifier=1
+observe init-implicit-context-token-with-mta 0x0
+observe init-after-one-uninit 0x0 type=1 qualifier=0
+observe init-after-two-uninit 0x800401f0 type=-1 qualifier=0
+observe init-after-extra-uninit 0x800401f0 type=-1 qualifier=0
+observe init-implicit-without-mta 0x800401f0 type=-1 qualifier=0
+observe init-implicit-context-token-without-mta 0x800401f0
+observe init-sta 0x0
+observe init-sta-type 0x0 type=3 qualifier=0
+observe init-sta-again 0x1
+observe init-sta-then-mta 0x80010106
+observe init-sta-coinitialize 0x1
+observe init-sta-coinitialize-reserved 0x80070057
+observe init-sta2 0x0
+observe init-sta2-type 0x0 type=0 qualifier=0
+observe init-implicit-sta-only 0x800401f0 type=-1 qualifier=0
+observe init-implicit-context-token-sta-only 0x800401f0
+observe init-implicit-other-thread-mta 0x0 type=1 qualifier=1
+observe init-implicit-context-token-other-thread-mta 0x0
+observe init-sta-after-three-uninit 0x800401f0 type=-1 qualifier=0
+observe init-sta-after-four-uninit 0x800401f0 type=-1 qualifier=0
+observe init-usage-before 0x800401f0 type=-1 qualifier=0
+observe init-usage-inc 0x0 cookie
+observe init-usage-after-inc 0x0 type=1 qualifier=1
+observe init-usage-inc2 0x0 other
+observe init-usage-dec 0x0
+observe init-usage-after-dec1 0x0 type=1 qualifier=1
+observe init-usage-dec2 0x0
+observe init-usage-after-dec2 0x800401f0 type=-1 qualifier=0
+observe init-current-process stable not-pid
+observe init-addref-server-1 1
+observe init-addref-server-2 2
+observe init-release-server-1 1
+observe init-release-server-2 0
+observe init-release-server-3 4294967295
+observe init-cancel-object-none 0x0
+observe init-cancel-object-uninit 0x80004002
+observe init-cancel-object-mta 0x80004002
+observe init-cancel-object-mta-null 0x0
+observe init-cancel-object-refs 1
+observe begin-exports 
+observe exports-loaded 7
+observe export-CoInitialize ole32=ole32.dll combase=- oleaut32=-
+observe export-CoInitializeEx ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoUninitialize ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoGetClassObject ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoCreateInstance ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoCreateInstanceEx ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoRegisterClassObject ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoRevokeClassObject ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoGetMalloc ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoTaskMemAlloc ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoTaskMemFree ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoTaskMemRealloc ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoMarshalInterface ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoUnmarshalInterface ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoMarshalInterThreadInterfaceInStream ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoGetInterfaceAndReleaseStream ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoReleaseMarshalData ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoDisconnectObject ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoCreateGuid ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoIncrementMTAUsage ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoDecrementMTAUsage ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoWaitForMultipleHandles ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoWaitForMultipleObjects ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoGetApartmentType ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoSetProxyBlanket ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoQueryProxyBlanket ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoFreeUnusedLibraries ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoFreeUnusedLibrariesEx ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CLSIDFromString ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CLSIDFromProgID ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CLSIDFromProgIDEx ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-ProgIDFromCLSID ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-IIDFromString ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-StringFromGUID2 ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-StringFromCLSID ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-StringFromIID ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-OleInitialize ole32=ole32.dll combase=- oleaut32=-
+observe export-OleUninitialize ole32=ole32.dll combase=- oleaut32=-
+observe export-CoAddRefServerProcess ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoReleaseServerProcess ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoGetCallerTID ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoGetCurrentProcess ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoGetContextToken ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoSetCancelObject ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CreateStreamOnHGlobal ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-GetHGlobalFromStream ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CreateErrorInfo ole32=combase.dll combase=combase.dll oleaut32=oleaut32.dll
+observe export-GetErrorInfo ole32=combase.dll combase=combase.dll oleaut32=oleaut32.dll
+observe export-SetErrorInfo ole32=combase.dll combase=combase.dll oleaut32=oleaut32.dll
+observe export-OleRun ole32=ole32.dll combase=- oleaut32=-
+observe export-ReleaseStgMedium ole32=ole32.dll combase=- oleaut32=-
+observe export-RegisterDragDrop ole32=ole32.dll combase=- oleaut32=-
+observe export-RevokeDragDrop ole32=ole32.dll combase=- oleaut32=-
+observe export-DoDragDrop ole32=ole32.dll combase=- oleaut32=-
+observe export-CoCreateFreeThreadedMarshaler ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoGetMarshalSizeMax ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoGetStandardMarshal ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoLockObjectExternal ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoGetObjectContext ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoInitializeSecurity ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoGetCurrentLogicalThreadId ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoFileTimeNow ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-IsEqualGUID ole32=ole32.dll combase=- oleaut32=-
+observe export-CoTreatAsClass ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoGetTreatAsClass ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoLoadLibrary ole32=ole32.dll combase=- oleaut32=-
+observe export-CoFreeLibrary ole32=ole32.dll combase=- oleaut32=-
+observe export-CoRegisterMessageFilter ole32=ole32.dll combase=combase.dll oleaut32=-
+observe oleaut32-SysAllocString ordinal=2 in=oleaut32.dll combase=-
+observe oleaut32-SysAllocStringLen ordinal=4 in=oleaut32.dll combase=-
+observe oleaut32-SysAllocStringByteLen ordinal=150 in=oleaut32.dll combase=-
+observe oleaut32-SysFreeString ordinal=6 in=oleaut32.dll combase=-
+observe oleaut32-SysReAllocString ordinal=3 in=oleaut32.dll combase=-
+observe oleaut32-SysReAllocStringLen ordinal=5 in=oleaut32.dll combase=-
+observe oleaut32-SysStringLen ordinal=7 in=oleaut32.dll combase=-
+observe oleaut32-SysStringByteLen ordinal=149 in=oleaut32.dll combase=-
+observe oleaut32-SysAddRefString ordinal=356 in=oleaut32.dll combase=-
+observe oleaut32-SysReleaseString ordinal=357 in=oleaut32.dll combase=-
+observe oleaut32-VariantInit ordinal=8 in=oleaut32.dll combase=-
+observe oleaut32-VariantClear ordinal=9 in=oleaut32.dll combase=-
+observe oleaut32-VariantCopy ordinal=10 in=oleaut32.dll combase=-
+observe oleaut32-VariantCopyInd ordinal=11 in=oleaut32.dll combase=-
+observe oleaut32-VariantChangeType ordinal=12 in=oleaut32.dll combase=-
+observe oleaut32-VariantChangeTypeEx ordinal=147 in=oleaut32.dll combase=-
+observe oleaut32-SafeArrayCreate ordinal=15 in=oleaut32.dll combase=-
+observe oleaut32-SafeArrayCreateEx ordinal=42 in=oleaut32.dll combase=-
+observe oleaut32-SafeArrayCreateVector ordinal=411 in=oleaut32.dll combase=-
+observe oleaut32-SafeArrayCreateVectorEx ordinal=43 in=oleaut32.dll combase=-
+observe oleaut32-SafeArrayDestroy ordinal=16 in=oleaut32.dll combase=-
+observe oleaut32-SafeArrayGetDim ordinal=17 in=oleaut32.dll combase=-
+observe oleaut32-SafeArrayGetElemsize ordinal=18 in=oleaut32.dll combase=-
+observe oleaut32-SafeArrayGetUBound ordinal=19 in=oleaut32.dll combase=-
+observe oleaut32-SafeArrayGetLBound ordinal=20 in=oleaut32.dll combase=-
+observe oleaut32-SafeArrayLock ordinal=21 in=oleaut32.dll combase=-
+observe oleaut32-SafeArrayUnlock ordinal=22 in=oleaut32.dll combase=-
+observe oleaut32-SafeArrayAccessData ordinal=23 in=oleaut32.dll combase=-
+observe oleaut32-SafeArrayUnaccessData ordinal=24 in=oleaut32.dll combase=-
+observe oleaut32-SafeArrayGetElement ordinal=25 in=oleaut32.dll combase=-
+observe oleaut32-SafeArrayPutElement ordinal=26 in=oleaut32.dll combase=-
+observe oleaut32-SafeArrayCopy ordinal=27 in=oleaut32.dll combase=-
+observe oleaut32-SafeArrayCopyData ordinal=412 in=oleaut32.dll combase=-
+observe oleaut32-SafeArrayAllocDescriptor ordinal=36 in=oleaut32.dll combase=-
+observe oleaut32-SafeArrayAllocDescriptorEx ordinal=41 in=oleaut32.dll combase=-
+observe oleaut32-SafeArrayAllocData ordinal=37 in=oleaut32.dll combase=-
+observe oleaut32-SafeArrayDestroyDescriptor ordinal=38 in=oleaut32.dll combase=-
+observe oleaut32-SafeArrayDestroyData ordinal=39 in=oleaut32.dll combase=-
+observe oleaut32-SafeArrayGetVartype ordinal=77 in=oleaut32.dll combase=-
+observe oleaut32-SafeArrayRedim ordinal=40 in=oleaut32.dll combase=-
+observe oleaut32-SafeArrayPtrOfIndex ordinal=148 in=oleaut32.dll combase=-
+observe oleaut32-GetErrorInfo ordinal=200 in=oleaut32.dll combase=combase.dll
+observe oleaut32-SetErrorInfo ordinal=201 in=oleaut32.dll combase=combase.dll
+observe oleaut32-CreateErrorInfo ordinal=202 in=oleaut32.dll combase=combase.dll
+observe oleaut32-VarBstrCmp ordinal=314 in=oleaut32.dll combase=-
+observe oleaut32-VarBstrCat ordinal=313 in=oleaut32.dll combase=-
+observe oleaut32-SystemTimeToVariantTime ordinal=184 in=oleaut32.dll combase=-
+observe oleaut32-VariantTimeToSystemTime ordinal=185 in=oleaut32.dll combase=-
+observe oleaut32-VarI4FromStr ordinal=64 in=oleaut32.dll combase=-
+observe oleaut32-VarR8FromStr ordinal=84 in=oleaut32.dll combase=-
+observe oleaut32-VarBstrFromR8 ordinal=112 in=oleaut32.dll combase=-
+observe oleaut32-VarBstrFromI4 ordinal=110 in=oleaut32.dll combase=-
+observe oleaut32-DispGetParam ordinal=28 in=oleaut32.dll combase=-
+observe oleaut32-LoadTypeLib ordinal=161 in=oleaut32.dll combase=-
+observe oleaut32-LoadRegTypeLib ordinal=162 in=oleaut32.dll combase=-
+observe oleaut32-OaBuildVersion ordinal=170 in=oleaut32.dll combase=-
+observe oleaut32-VariantClear ordinal=9 in=oleaut32.dll combase=-
+observe oleaut32-ordinal 2 SysAllocString
+observe oleaut32-ordinal 4 SysAllocStringLen
+observe oleaut32-ordinal 6 SysFreeString
+observe oleaut32-ordinal 7 SysStringLen
+observe oleaut32-ordinal 8 VariantInit
+observe oleaut32-ordinal 9 VariantClear
+observe oleaut32-ordinal 10 VariantCopy
+observe oleaut32-ordinal 26 SafeArrayPutElement
+observe oleaut32-ordinal 149 SysStringByteLen
+observe oleaut32-ordinal 150 SysAllocStringByteLen
+observe oleaut32-ordinal 200 GetErrorInfo
+observe oleaut32-ordinal 201 SetErrorInfo
+observe oleaut32-ordinal 411 SafeArrayCreateVector
+observe apiset api-ms-win-core-com-l1-1-0.dll combase
+observe apiset api-ms-win-core-com-l1-1-1.dll combase
+observe apiset api-ms-win-core-com-l1-1-2.dll combase
+observe apiset api-ms-win-downlevel-ole32-l1-1-0.dll combase
+observe begin-memory 
+observe memory-alloc-0 nonnull
+observe memory-align 0
+observe memory-heap-size 10
+observe memory-realloc-keeps yes
+observe memory-realloc-0 null
+observe memory-realloc-null nonnull
+observe memory-huge null
+observe memory-getmalloc-0 0x80070057
+observe memory-getmalloc-0-out null
+observe memory-getmalloc-1 0x0
+observe memory-getmalloc-stable yes
+observe memory-getmalloc-null-exception 0xc0000005
+observe memory-imalloc-getsize 24
+observe memory-imalloc-didalloc 1
+observe memory-imalloc-didalloc-stack 0
+observe memory-imalloc-didalloc-null -1
+observe memory-imalloc-getsize-null -1
+observe memory-imalloc-getsize-cotask 7
+observe memory-imalloc-addref 1
+observe memory-imalloc-release 1
+observe memory-imalloc-qi-unknown 0x0
+observe begin-guid 
+observe guid-create 0x0
+observe guid-create-bits version=4 variant=2 differs
+observe guid-create-null 0x80070057
+observe guid-string2-38 0
+observe guid-string2-38-first 21845
+observe guid-string2-39 39
+observe guid-string2-text {6D770000-0000-4D77-8000-000000000001}
+observe guid-string2-0 0
+observe guid-from-clsid 0x0
+observe guid-from-clsid-text {6D770000-0000-4D77-8000-000000000001}
+observe guid-from-clsid-cotask 1
+observe guid-from-iid 0x0
+observe guid-from-iid-text {0000000C-0000-0000-C000-000000000046}
+observe guid-from-clsid-null-out 0x80070057
+observe guid-from-clsid-null-in 0x80070057
+observe guid-clsid-upper 0x0 0000776d0000774d8000000000000001
+observe guid-iid-upper 0x0 0000776d0000774d8000000000000001
+observe guid-clsid-lower 0x0 0000776d0000774d8000000000000001
+observe guid-iid-lower 0x0 0000776d0000774d8000000000000001
+observe guid-clsid-no-braces 0x800401f3 00000000000000000000000000000000
+observe guid-iid-no-braces 0x80070057 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+observe guid-clsid-no-close 0x800401f3 0000776d0000774d8000000000000001
+observe guid-iid-no-close 0x80070057 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+observe guid-clsid-no-open 0x800401f3 00000000000000000000000000000000
+observe guid-iid-no-open 0x80070057 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+observe guid-clsid-trailing 0x800401f3 0000776d0000774d8000000000000001
+observe guid-iid-trailing 0x80070057 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+observe guid-clsid-leading-space 0x800401f3 00000000000000000000000000000000
+observe guid-iid-leading-space 0x80070057 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+observe guid-clsid-trailing-space 0x800401f3 0000776d0000774d8000000000000001
+observe guid-iid-trailing-space 0x80070057 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+observe guid-clsid-inner-space 0x800401f3 0000776d0000774d80000000000000aa
+observe guid-iid-inner-space 0x80070057 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+observe guid-clsid-bad-hex 0x800401f3 0000776d0000774d80000000000000aa
+observe guid-iid-bad-hex 0x800401f4 0000776d0000774d80000000000000aa
+observe guid-clsid-bad-hex-first 0x800401f3 00000000aaaaaaaaaaaaaaaaaaaaaaaa
+observe guid-iid-bad-hex-first 0x800401f4 00000000aaaaaaaaaaaaaaaaaaaaaaaa
+observe guid-clsid-short 0x800401f3 0000776d0000774d80000000000000aa
+observe guid-iid-short 0x80070057 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+observe guid-clsid-long 0x800401f3 0000776d0000774d8000000000000000
+observe guid-iid-long 0x80070057 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+observe guid-clsid-no-dashes 0x800401f3 0000776daaaaaaaaaaaaaaaaaaaaaaaa
+observe guid-iid-no-dashes 0x80070057 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+observe guid-clsid-dash-moved 0x800401f3 0000776daaaaaaaaaaaaaaaaaaaaaaaa
+observe guid-iid-dash-moved 0x800401f4 0000776daaaaaaaaaaaaaaaaaaaaaaaa
+observe guid-clsid-parens 0x800401f3 00000000000000000000000000000000
+observe guid-iid-parens 0x800401f4 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+observe guid-clsid-plus 0x800401f3 00000000aaaaaaaaaaaaaaaaaaaaaaaa
+observe guid-iid-plus 0x800401f4 00000000aaaaaaaaaaaaaaaaaaaaaaaa
+observe guid-clsid-zero 0x0 00000000000000000000000000000000
+observe guid-iid-zero 0x0 00000000000000000000000000000000
+observe guid-clsid-empty 0x800401f3 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+observe guid-iid-empty 0x80070057 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+observe guid-clsid-progid 0x0 0000776d0000774d8000000000000001
+observe guid-iid-progid 0x80070057 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+observe guid-clsid-progid-vi 0x0 0000776d0000774d8000000000000001
+observe guid-iid-progid-vi 0x80070057 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+observe guid-clsid-progid-unknown 0x800401f3 00000000000000000000000000000000
+observe guid-iid-progid-unknown 0x80070057 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+observe guid-clsid-brace-only 0x800401f3 00000000aaaaaaaaaaaaaaaaaaaaaaaa
+observe guid-iid-brace-only 0x80070057 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+observe guid-clsid-null 0x0 00000000000000000000000000000000
+observe guid-iid-null 0x0 00000000000000000000000000000000
+observe guid-clsid-null-out 0x80070057
+observe guid-progid-versioned 0x0 0000776d0000774d8000000000000001
+observe guid-progid-ex-versioned 0x0 0000776d0000774d8000000000000001
+observe guid-progid-independent 0x0 0000776d0000774d8000000000000001
+observe guid-progid-ex-independent 0x0 0000776d0000774d8000000000000001
+observe guid-progid-case 0x0 0000776d0000774d8000000000000001
+observe guid-progid-ex-case 0x0 0000776d0000774d8000000000000001
+observe guid-progid-unknown 0x800401f3 00000000000000000000000000000000
+observe guid-progid-ex-unknown 0x800401f3 00000000000000000000000000000000
+observe guid-progid-empty 0x800401f3 00000000000000000000000000000000
+observe guid-progid-ex-empty 0x800401f3 00000000000000000000000000000000
+observe guid-progid-guid-text 0x800401f3 00000000000000000000000000000000
+observe guid-progid-ex-guid-text 0x800401f3 00000000000000000000000000000000
+observe guid-progid-null 0x80070057
+observe guid-progid-null-out 0x80070057
+observe guid-progid-from-clsid-registered 0x0 Minwine.ComProbe.1
+observe guid-progid-from-clsid-none 0x80040154 (null)
+observe guid-progid-from-unknown 0x80040154
+observe guid-progid-from-unknown-out null
+observe guid-uninit-clsid 0x0
+observe guid-uninit-progid 0x0
+observe guid-uninit-clsid-progid 0x0
+observe begin-activate 
+observe activate-uninit 0x800401f0 null
+observe activate-sta-type 0x0 type=3 qualifier=0
+observe activate-sta-apartment 0x0 out=set gco=1 ci=1 created=self direct=yes
+observe activate-qi-probe-sta-apartment 0x0 set
+observe activate-call-sta-apartment 0x0 self
+observe activate-release-sta-apartment 0
+observe activate-sta-apartment-probe 0x0 out=set gco=1 ci=1 created=self direct=yes
+observe activate-qi-probe-sta-apartment-probe 0x0 set
+observe activate-call-sta-apartment-probe 0x0 self
+observe activate-release-sta-apartment-probe 0
+observe activate-sta-free 0x0 out=set gco=1 ci=1 created=other direct=no
+observe activate-qi-probe-sta-free 0x80004002 null
+observe activate-release-sta-free 0
+observe activate-sta-free-probe 0x80004002 out=null gco=1 ci=1 created=other direct=no
+observe activate-sta-both 0x0 out=set gco=1 ci=1 created=self direct=yes
+observe activate-qi-probe-sta-both 0x0 set
+observe activate-call-sta-both 0x0 self
+observe activate-release-sta-both 0
+observe activate-sta-both-probe 0x0 out=set gco=1 ci=1 created=self direct=yes
+observe activate-qi-probe-sta-both-probe 0x0 set
+observe activate-call-sta-both-probe 0x0 self
+observe activate-release-sta-both-probe 0
+observe activate-sta-neutral 0x0 out=set gco=1 ci=1 created=self direct=no
+observe activate-qi-probe-sta-neutral 0x80040155 null
+observe activate-release-sta-neutral 0
+observe activate-sta-neutral-probe 0x80004002 out=null gco=1 ci=1 created=self direct=no
+observe activate-sta-none 0x0 out=set gco=1 ci=1 created=self direct=yes
+observe activate-qi-probe-sta-none 0x0 set
+observe activate-call-sta-none 0x0 self
+observe activate-release-sta-none 0
+observe activate-sta-none-probe 0x0 out=set gco=1 ci=1 created=self direct=yes
+observe activate-qi-probe-sta-none-probe 0x0 set
+observe activate-call-sta-none-probe 0x0 self
+observe activate-release-sta-none-probe 0
+observe activate-ctx-local 0x80040154 out=null gco=0 ci=0 created=none direct=no
+observe activate-ctx-handler 0x80040154 out=null gco=0 ci=0 created=none direct=no
+observe activate-ctx-all 0x0 out=set gco=1 ci=1 created=self direct=yes
+observe activate-qi-probe-ctx-all 0x0 set
+observe activate-call-ctx-all 0x0 self
+observe activate-release-ctx-all 0
+observe activate-ctx-zero 0x80040154 out=null gco=0 ci=0 created=none direct=no
+observe activate-ctx-bad 0x80040154 out=null gco=0 ci=0 created=none direct=no
+observe activate-ctx-server 0x0 out=set gco=1 ci=1 created=self direct=yes
+observe activate-qi-probe-ctx-server 0x0 set
+observe activate-call-ctx-server 0x0 self
+observe activate-release-ctx-server 0
+observe activate-unregistered 0x80040154 out=null gco=0 ci=0 created=none direct=no
+observe activate-refuses 0x80040111 out=null gco=1 ci=0 created=none direct=no
+observe activate-missing-dll 0x8007007e out=null gco=0 ci=0 created=none direct=no
+observe activate-no-entry 0x800401f9 out=null gco=0 ci=0 created=none direct=no
+observe activate-no-path 0x80040154 out=null gco=0 ci=0 created=none direct=no
+observe activate-bad-iid 0x80004002 out=null gco=1 ci=1 created=self direct=no
+observe activate-null-out 0x80070057
+observe activate-null-clsid-exception 0xc0000005
+observe activate-gco-1 0x0
+observe activate-gco-2 0x0
+observe activate-gco-server-calls 2
+observe activate-gco-same yes
+observe activate-gco-serverinfo 0x0
+observe activate-gco-unknown-iid 0x0
+observe activate-ex 0x80012 0x0:set 0x0:set 0x80004002:null
+observe activate-ex-zero 0x80070057
+observe activate-ex-serverinfo 0x0 set
+observe activate-ex-none 0x80004002 2147500034
+observe activate-mta-apartment 0x0 out=set gco=1 ci=1 created=other direct=no
+observe activate-qi-probe-mta-apartment 0x80004002 null
+observe activate-release-mta-apartment 0
+observe activate-mta-apartment-probe 0x80004002 out=null gco=1 ci=1 created=other direct=no
+observe activate-mta-free 0x0 out=set gco=1 ci=1 created=self direct=yes
+observe activate-qi-probe-mta-free 0x0 set
+observe activate-call-mta-free 0x0 self
+observe activate-release-mta-free 0
+observe activate-mta-free-probe 0x0 out=set gco=1 ci=1 created=self direct=yes
+observe activate-qi-probe-mta-free-probe 0x0 set
+observe activate-call-mta-free-probe 0x0 self
+observe activate-release-mta-free-probe 0
+observe activate-mta-both 0x0 out=set gco=1 ci=1 created=self direct=yes
+observe activate-qi-probe-mta-both 0x0 set
+observe activate-call-mta-both 0x0 self
+observe activate-release-mta-both 0
+observe activate-mta-both-probe 0x0 out=set gco=1 ci=1 created=self direct=yes
+observe activate-qi-probe-mta-both-probe 0x0 set
+observe activate-call-mta-both-probe 0x0 self
+observe activate-release-mta-both-probe 0
+observe activate-mta-neutral 0x0 out=set gco=1 ci=1 created=self direct=no
+observe activate-qi-probe-mta-neutral 0x80040155 null
+observe activate-release-mta-neutral 0
+observe activate-mta-neutral-probe 0x80004002 out=null gco=1 ci=1 created=self direct=no
+observe activate-mta-none 0x0 out=set gco=1 ci=1 created=other direct=no
+observe activate-qi-probe-mta-none 0x80004002 null
+observe activate-release-mta-none 0
+observe activate-mta-none-probe 0x80004002 out=null gco=1 ci=1 created=other direct=no
+observe activate-unload-create 0x0 out=set gco=1 ci=1 created=self direct=yes
+observe activate-qi-probe-unload-create 0x0 set
+observe activate-call-unload-create 0x0 self
+observe activate-release-unload-create 0
+observe unload-loaded-after-release yes
+observe unload-free-1 no
+observe unload-free-ex-0 no
+observe unload-free-ex-0-again no
+observe unload-free-ex-0-third no
+observe unload-held yes
+observe unload-held-can-unload-result 1
+observe unload-getclassobject 0x0
+observe unload-factory-refs 1
+observe unload-factory-refs-released 0
+observe unload-locked yes
+observe unload-unlocked no
+observe activate-unload-recreate 0x0 out=set gco=1 ci=1 created=self direct=yes
+observe activate-qi-probe-unload-recreate 0x0 set
+observe activate-call-unload-recreate 0x0 self
+observe activate-release-unload-recreate 0
+observe unload-recreate-attach 1
+observe unload-after-thread-uninit no
+observe register 0x0
+observe register-factory-refs 1
+observe register-cookie nonzero
+observe register-twice 0x0
+observe register-create 0x0
+observe register-create-ci 1
+observe register-getclassobject 0x0 same
+observe register-local-server-ctx 0x80040154
+observe register-other-mta 0x80040154 ci=0 in=none
+observe register-revoke-other-thread-mta 0x0
+observe register-revoke 0x0
+observe register-factory-refs-after-revoke 0
+observe register-revoke-again 0x0
+observe register-revoke-zero 0x0
+observe register-create-after-revoke 0x80040154
+observe register-single 0x0
+observe register-single-create-1 0x0 1
+observe register-single-create-2 0x80040154 0
+observe register-single-revoke 0x0
+observe register-null-factory 0x80070057
+observe register-null-cookie 0x80070057
+observe register-bad-flags 0x80070057
+observe register-bad-ctx 0x80070057
+observe register-uninit-releases 1
+observe register-revoke-after-uninit 0x800401fb
+observe register-uninit 0x800401f0
+observe begin-actctx 
+observe actctx-create ok
+observe activate-inactive-manifest-only 0x80040154 out=null server=unloaded
+observe activate-inactive-both-registry-apartment 0x0 out=set gco=1 ci=1 created=self direct=yes
+observe activate-qi-probe-inactive-both-registry-apartment 0x0 set
+observe activate-call-inactive-both-registry-apartment 0x0 self
+observe activate-release-inactive-both-registry-apartment 0
+observe activate-inactive-progid-element 0x80040154 out=null gco=0 ci=0 created=none direct=no
+observe activate-inactive-missing-dll 0x80040154 out=null gco=0 ci=0 created=none direct=no
+observe activate-active-manifest-only 0x0 out=set gco=1 ci=1 created=self direct=yes
+observe activate-qi-probe-active-manifest-only 0x0 set
+observe activate-call-active-manifest-only 0x0 self
+observe activate-release-active-manifest-only 0
+observe activate-active-both-registry-apartment 0x0 out=set gco=1 ci=1 created=other direct=no
+observe activate-qi-probe-active-both-registry-apartment 0x80004002 null
+observe activate-release-active-both-registry-apartment 0
+observe activate-active-progid-element 0x0 out=set gco=1 ci=1 created=self direct=yes
+observe activate-qi-probe-active-progid-element 0x0 set
+observe activate-call-active-progid-element 0x0 self
+observe activate-release-active-progid-element 0
+observe activate-active-missing-dll 0x8007007e out=null gco=0 ci=0 created=none direct=no
+observe actctx-progid-attribute 0x0 525b4f27873bd94db327b932e4b0c724
+observe actctx-clsidfromstring-attribute 0x800401f3 00000000000000000000000000000000
+observe actctx-progid-element 0x0 d8534100911c7144b44bbe7f6d3e504f
+observe actctx-clsidfromstring-element 0x800401f3 00000000000000000000000000000000
+observe actctx-progid-registry 0x0 0000776d0000774d8000000000000001
+observe actctx-clsidfromstring-registry 0x0 0000776d0000774d8000000000000001
+observe actctx-progid-from-clsid-manifest 0x0 Minwine.Manifest.1
+observe actctx-progid-from-clsid-element 0x80040154 (null)
+observe actctx-server-path registered-path
+observe activate-thread-manifest-only 0x0 out=set gco=1 ci=1 created=self direct=yes
+observe activate-qi-probe-thread-manifest-only 0x0 set
+observe activate-call-thread-manifest-only 0x0 self
+observe activate-release-thread-manifest-only 0
+observe activate-thread-both-registry-apartment 0x0 out=set gco=1 ci=1 created=self direct=yes
+observe activate-qi-probe-thread-both-registry-apartment 0x0 set
+observe activate-call-thread-both-registry-apartment 0x0 self
+observe activate-release-thread-both-registry-apartment 0
+observe activate-thread-missing-dll 0x8007007e out=null gco=0 ci=0 created=none direct=no
+observe activate-deactivated-manifest-only 0x80040154 out=null gco=0 ci=0 created=none direct=no
+observe activate-deactivated-both-registry-apartment 0x0 out=set gco=1 ci=1 created=self direct=yes
+observe activate-qi-probe-deactivated-both-registry-apartment 0x0 set
+observe activate-call-deactivated-both-registry-apartment 0x0 self
+observe activate-release-deactivated-both-registry-apartment 0
+observe activate-deactivated-progid-element 0x80040154 out=null gco=0 ci=0 created=none direct=no
+observe activate-deactivated-missing-dll 0x80040154 out=null gco=0 ci=0 created=none direct=no
+observe begin-aggregate 
+observe aggregate-aggregatable-iunknown 0x0 out=set ci=1 outer-seen=yes
+observe aggregate-inner-qi-aggregatable-iunknown 0x0 set
+observe aggregate-delegates-to-outer-aggregatable-iunknown 1
+observe aggregate-inner-release-aggregatable-iunknown 0
+observe aggregate-aggregatable-probe 0x80040110 out=null ci=1 outer-seen=yes
+observe aggregate-plain-iunknown 0x80040110 out=null ci=1 outer-seen=yes
+observe aggregate-plain-probe 0x80040110 out=null ci=1 outer-seen=yes
+observe aggregate-free-iunknown 0x80040110 out=null ci=0 outer-seen=no
+observe begin-marshal 
+observe marshal-table-strong 0x0
+observe marshal-stream-unknown 0x0
+observe marshal-unmarshal-mta 0x0 proxy
+observe marshal-proxy-qi-probe-mta 0x80004002 server-qi=2 on=server
+observe marshal-proxy-qi-unknown-mta 0x0 same
+observe marshal-proxy-qi-unknown-server-calls-mta 0
+observe marshal-proxy-qi-droptarget-mta 0x0 server-qi=2 caller-tid=zero caller-hr=0x0
+observe marshal-proxy-qi-imarshal-mta 0x0
+observe marshal-proxy-qi-clientsecurity-mta 0x0
+observe marshal-proxy-qi-raise-mta 0x80010105
+observe marshal-proxy-after-raise-mta 0x0
+observe marshal-query-blanket-mta 0x0 authn=10 authz=0 level=6 imp=2 caps=0
+observe marshal-set-blanket-mta 0x0
+observe marshal-query-blanket-plain-mta 0x80004002
+observe marshal-set-blanket-plain-mta 0x80004002
+observe marshal-wrong-apartment-qi 0x8001010e
+observe marshal-disconnect 0x0
+observe marshal-after-disconnect-qi-mta 0x0
+observe marshal-after-disconnect-qi-new-mta 0x800401fd
+observe marshal-proxy-release-mta 0
+observe marshal-probe-stream-hr-mta 0x80040155
+observe marshal-istream-stream-hr-mta 0x0
+observe marshal-istream-unmarshal-mta 0x0
+observe marshal-istream-seek-mta 0x0 0
+observe marshal-istream-read-mta 0x0 5 hello
+observe marshal-istream-write-mta 0x0 2
+observe marshal-istream-stat-mta 0x0 7
+observe marshal-istream-clone-mta 0x0 set
+observe marshal-istream-release-mta 0
+observe marshal-factory-stream-hr-mta 0x0
+observe marshal-factory-unmarshal-mta 0x0
+observe marshal-factory-create-mta 0x0 ci=1 on=server proxy
+observe marshal-factory-create-probe-mta 0x80040155
+observe marshal-factory-lock-mta 0x0
+observe marshal-ftm-stream-hr-mta 0x0
+observe marshal-ftm-unmarshal-mta 0x0 direct
+observe marshal-agile-stream-hr-mta 0x0
+observe marshal-agile-unmarshal-mta 0x0 proxy
+observe marshal-table-unmarshal-1 0x0 proxy
+observe marshal-table-unmarshal-2 0x0 proxy
+observe marshal-release-table 0x0
+observe marshal-form-inproc-normal 0x0
+observe marshal-data-inproc-normal size=68 signature=4d454f57 flags=01000000 iid=0000000000000000c000000000000046 std-flags=00000000 refs=05000000
+observe marshal-form-unmarshal-inproc-normal 0x0 direct
+observe marshal-form-inproc-tablestrong 0x0
+observe marshal-data-inproc-tablestrong size=68 signature=4d454f57 flags=01000000 iid=0000000000000000c000000000000046 std-flags=00000000 refs=00000000
+observe marshal-form-unmarshal-inproc-tablestrong 0x0 direct
+observe marshal-form-release-inproc-tablestrong 0x0
+observe marshal-form-inproc-tableweak 0x0
+observe marshal-data-inproc-tableweak size=68 signature=4d454f57 flags=01000000 iid=0000000000000000c000000000000046 std-flags=01000000 refs=00000000
+observe marshal-form-unmarshal-inproc-tableweak 0x0 direct
+observe marshal-form-release-inproc-tableweak 0x0
+observe marshal-form-inproc-noping 0x0
+observe marshal-data-inproc-noping size=68 signature=4d454f57 flags=01000000 iid=0000000000000000c000000000000046 std-flags=00100000 refs=05000000
+observe marshal-form-unmarshal-inproc-noping 0x0 direct
+observe marshal-form-release-inproc-noping 0x0
+observe marshal-form-local-normal 0x0
+observe marshal-data-local-normal size=68 signature=4d454f57 flags=01000000 iid=0000000000000000c000000000000046 std-flags=00000000 refs=05000000
+observe marshal-form-unmarshal-local-normal 0x0 direct
+observe marshal-form-nosharedmem-normal 0x0
+observe marshal-data-nosharedmem-normal size=68 signature=4d454f57 flags=01000000 iid=0000000000000000c000000000000046 std-flags=00000000 refs=05000000
+observe marshal-form-unmarshal-nosharedmem-normal 0x0 direct
+observe marshal-form-differentmachine-normal 0x0
+observe marshal-data-differentmachine-normal size=194 signature=4d454f57 flags=01000000 iid=0000000000000000c000000000000046 std-flags=00000000 refs=05000000
+observe marshal-form-unmarshal-differentmachine-normal 0x0 direct
+observe marshal-form-bad-ctx 0x80070057
+observe marshal-form-bad-flags 0x80070057
+observe marshal-normal-holds-refs 1
+observe marshal-release-normal 0x0
+observe marshal-normal-after-release 0
+observe marshal-release-again 0x0
+observe marshal-unmarshal-garbage 0x8001011d
+observe marshal-unmarshal-empty 0x8003001e
+observe marshal-null-stream 0x80070057
+observe marshal-null-object 0x80070057
+observe marshal-thread-stream-null-object 0x80070057
+observe marshal-disconnect-unmarshaled 0x0
+observe marshal-disconnect-null 0x80070057
+observe marshal-uninit-thread-stream 0x800401f0
+observe marshal-mta-stream 0x0
+observe marshal-mta-to-sta-unmarshal 0x0 proxy
+observe marshal-mta-to-sta-qi 0x0 on=other-mta
+observe marshal-table-strong 0x0
+observe marshal-release-table 0x0
+observe marshal-server-gone-qi 0x80010012
+observe marshal-server-gone-release 0
+observe begin-wait 
+observe wait-uninit-signaled 0x0 index=0x0
+observe wait-uninit-second 0x0 index=0x1
+observe wait-uninit-timeout 0x80010115 index=0x102
+observe wait-uninit-waitall-one 0x80010115 index=0x102
+observe wait-uninit-waitall-both 0x0 index=0x0
+observe wait-uninit-count-0 0x80010120 index=0x0
+observe wait-uninit-null-handles 0x80070057 index=0x0
+observe wait-uninit-null-index 0x80070057 index=untouched
+observe wait-uninit-bad-flags 0x80070057 index=0x0
+observe wait-uninit-bad-handle 0x80070006 index=0xffffffff
+observe wait-uninit-count-56 0x0 index=0x0
+observe wait-uninit-count-63 0x0 index=0x0
+observe wait-uninit-count-64 0x0 index=0x0
+observe wait-uninit-count-65 0x80070057 index=0xffffffff
+observe wait-uninit-mutex 0x0 index=0x0
+observe wait-uninit-apc-not-alertable 0x80010115 index=0x102
+observe wait-apc-runs-not-alertable-uninit 0
+observe wait-uninit-apc-alertable 0x0 index=0xc0
+observe wait-apc-runs-alertable-uninit 1
+observe wait-uninit-objects-signaled 0x0 index=0x0
+observe wait-uninit-objects-timeout 0x80010115 index=0x102
+observe wait-uninit-objects-dispatch-calls 0x0 index=0x0
+observe wait-uninit-objects-dispatch-window 0x80004021 index=0x0
+observe wait-uninit-objects-bad-flags 0x80070057 index=0x0
+observe wait-uninit-objects-count-0 0x80010120 index=0x0
+observe wait-exception-uninit-objects-null-index 0xc0000005
+observe wait-uninit-objects-count-64 0x80070057 index=0x0
+observe wait-mta-signaled 0x0 index=0x0
+observe wait-mta-second 0x0 index=0x1
+observe wait-mta-timeout 0x80010115 index=0x102
+observe wait-mta-waitall-one 0x80010115 index=0x102
+observe wait-mta-waitall-both 0x0 index=0x0
+observe wait-mta-count-0 0x80010120 index=0x0
+observe wait-mta-null-handles 0x80070057 index=0x0
+observe wait-mta-null-index 0x80070057 index=untouched
+observe wait-mta-bad-flags 0x80070057 index=0x0
+observe wait-mta-bad-handle 0x80070006 index=0xffffffff
+observe wait-mta-count-56 0x0 index=0x0
+observe wait-mta-count-63 0x0 index=0x0
+observe wait-mta-count-64 0x0 index=0x0
+observe wait-mta-count-65 0x80070057 index=0xffffffff
+observe wait-mta-mutex 0x0 index=0x0
+observe wait-mta-apc-not-alertable 0x80010115 index=0x102
+observe wait-apc-runs-not-alertable-mta 0
+observe wait-mta-apc-alertable 0x0 index=0xc0
+observe wait-apc-runs-alertable-mta 1
+observe wait-mta-objects-signaled 0x0 index=0x0
+observe wait-mta-objects-timeout 0x80010115 index=0x102
+observe wait-mta-objects-dispatch-calls 0x0 index=0x0
+observe wait-mta-objects-dispatch-window 0x80004021 index=0x0
+observe wait-mta-objects-bad-flags 0x80070057 index=0x0
+observe wait-mta-objects-count-0 0x80010120 index=0x0
+observe wait-exception-mta-objects-null-index 0xc0000005
+observe wait-mta-objects-count-64 0x80070057 index=0x0
+observe wait-sta-signaled 0x0 index=0x0
+observe wait-sta-second 0x0 index=0x1
+observe wait-sta-timeout 0x80010115 index=untouched
+observe wait-sta-waitall-one 0x80010115 index=untouched
+observe wait-sta-waitall-both 0x0 index=0x0
+observe wait-sta-count-0 0x80010120 index=0x0
+observe wait-sta-null-handles 0x80070057 index=0x0
+observe wait-sta-null-index 0x80070057 index=untouched
+observe wait-sta-bad-flags 0x80070057 index=0x0
+observe wait-sta-bad-handle 0x80010115 index=untouched
+observe wait-sta-count-56 0x0 index=0x0
+observe wait-sta-count-63 0x0 index=0x0
+observe wait-sta-count-64 0x0 index=0x0
+observe wait-sta-count-65 0x80010115 index=untouched
+observe wait-sta-mutex 0x0 index=0x0
+observe wait-sta-apc-not-alertable 0x80010115 index=untouched
+observe wait-apc-runs-not-alertable-sta 0
+observe wait-sta-apc-alertable 0x0 index=0xc0
+observe wait-apc-runs-alertable-sta 1
+observe wait-sta-objects-signaled 0x0 index=0x0
+observe wait-sta-objects-timeout 0x80010115 index=0x0
+observe wait-sta-objects-dispatch-calls 0x0 index=0x0
+observe wait-sta-objects-dispatch-window 0x80004021 index=0x0
+observe wait-sta-objects-bad-flags 0x80070057 index=0x0
+observe wait-sta-objects-count-0 0x80010120 index=0x0
+observe wait-exception-sta-objects-null-index 0xc0000005
+observe wait-sta-objects-count-64 0x80070057 index=0x0
+observe wait-posted-uninit-default 0x80010115 index=0x102 still-queued=yes
+observe wait-posted-uninit-dispatch-calls 0x80010115 index=0x102 still-queued=yes
+observe wait-posted-uninit-dispatch-window 0x80004021 index=untouched still-queued=yes
+observe wait-posted-uninit-inputavailable 0x80010115 index=0x102 still-queued=yes
+observe wait-posted-uninit-quit 0x80010115 index=0x102 still-queued=yes
+observe wait-posted-uninit-quit-dispatch-window 0x80004021 index=untouched still-queued=yes
+observe wait-posted-mta-default 0x80010115 index=0x102 still-queued=yes
+observe wait-posted-mta-dispatch-calls 0x80010115 index=0x102 still-queued=yes
+observe wait-posted-mta-dispatch-window 0x80004021 index=untouched still-queued=yes
+observe wait-posted-mta-inputavailable 0x80010115 index=0x102 still-queued=yes
+observe wait-posted-mta-quit 0x80010115 index=0x102 still-queued=yes
+observe wait-posted-mta-quit-dispatch-window 0x80004021 index=untouched still-queued=yes
+observe wait-posted-sta-default 0x80010115 index=untouched still-queued=yes
+observe wait-posted-sta-dispatch-calls 0x80010115 index=untouched still-queued=yes
+observe wait-posted-sta-dispatch-window 0x80004021 index=untouched still-queued=yes
+observe wait-posted-hung-sta inputavailable
+observe wait-posted-sta-quit 0x80010115 index=untouched still-queued=yes
+observe wait-posted-sta-quit-dispatch-window 0x80004021 index=untouched still-queued=yes
+observe begin-bstr 
+observe bstr-alloc len=5 bytes=10 prefix=10 align=8 data=680065006c006c006f000000
+observe bstr-alloc-null null
+observe bstr-alloc-empty len=0 bytes=0 prefix=0 align=8 data=0000
+observe bstr-alloclen len=3 bytes=6 prefix=6 align=8 data=6100620063000000
+observe bstr-alloclen-null set len=4 terminator=0
+observe bstr-alloc-bytes-odd len=1 bytes=3 prefix=3 align=8 data=6162630000
+observe bstr-alloc-bytes-odd-tail 616263000000
+observe bstr-alloc-bytes-null set bytes=5 tail=000000
+observe bstr-alloclen-huge null
+observe bstr-alloclen-limit set
+observe bstr-allocbytes-huge null
+observe bstr-allocbytes-limit null
+observe bstr-allocbytes-2g set
+observe bstr-len-null 0
+observe bstr-bytelen-null 0
+observe bstr-realloc 1
+observe bstr-realloc-value len=32 bytes=64 prefix=64 align=8 data=610020006d0075006300680020006c006f006e00670065007200200073007400720069006e00670020007400680061006e0020006200650066006f00720065000000
+observe bstr-realloc-moved moved
+observe bstr-realloc-null-source 1
+observe bstr-realloc-null-source-value null
+observe bstr-realloclen-null-source 1
+observe bstr-realloclen-null-source-head 610062006300 len=6 terminator=0
+observe bstr-realloc-overlap 1
+observe bstr-realloc-overlap-value len=4 bytes=8 prefix=8 align=8 data=63006400650066000000
+observe bstr-realloc-null-ptr-exception 0xc0000005
+observe bstr-realloc-from-null 1
+observe bstr-realloc-from-null-value len=9 bytes=18 prefix=18 align=8 data=660072006f006d0020006e0075006c006c000000
+observe bstr-cache-reuse same
+observe bstr-embedded-nul len=3 bytes=6 prefix=6 align=8 data=6100000062000000
+observe bstr-addref-export yes
+observe begin-variant 
+observe variant-init 000000000000000000000000000000000000000000000000
+observe variant-clear-bstr 0x0 vt=0x0 -
+observe variant-clear-bad 0x80020008 vt=0x7f 0846725589020000
+observe variant-clear-ffff 0x80020008 vt=0xffff 0846725589020000
+observe variant-clear-byref 0x0 vt=0x0 -
+observe variant-clear-unknown 0x0 vt=0x0 -
+observe variant-clear-unknown-refs 1
+observe variant-clear-null-bstr 0x0 vt=0x0 -
+observe variant-clear-array 0x0 vt=0x0 -
+observe variant-clear-i4 0x0 vt=0x0 -
+observe variant-clear-reserved 4369
+observe variant-clear-null-exception 0xc0000005
+observe variant-copy-bstr 0x0 vt=0x8 copy
+observe variant-copy-bstr-deep yes
+observe variant-copy-self 0x0 vt=0x8 copy
+observe variant-copy-unknown 0x0 1
+observe variant-copy-bad 0x80020008 vt=0x0 -
+observe variant-copy-byref shallow
+observe variant-copyind-byref 0x0 vt=0x3 0500000000000000
+observe variant-copyind-bstr 0x0 vt=0x8 byref
+observe variant-copyind-bstr-deep yes
+observe variant-copyind-self 0x0 vt=0x8 byref
+observe variant-copy-array 0x0 deep
+observe variant-copy-over-bstr 0x0 vt=0x3 0400000089020000
+observe variant-change-i2-to-i2 0x0 vt=0x2 fbff000000000000
+observe variant-change-i2-to-i4 0x0 vt=0x3 fbffffff00000000
+observe variant-change-i2-to-i8 0x0 vt=0x14 fbffffffffffffff
+observe variant-change-i2-to-ui1 0x8002000a vt=0x0 -
+observe variant-change-i2-to-ui4 0x8002000a vt=0x0 -
+observe variant-change-i2-to-r4 0x0 vt=0x4 0000a0c000000000
+observe variant-change-i2-to-r8 0x0 vt=0x5 00000000000014c0
+observe variant-change-i2-to-bool 0x0 vt=0xb ffff000000000000
+observe variant-change-i2-to-bstr 0x0 vt=0x8 -5
+observe variant-change-i2-to-cy 0x0 vt=0x6 b03cffffffffffff
+observe variant-change-i2-to-date 0x0 vt=0x7 00000000000014c0
+observe variant-change-i2-to-empty 0x0 vt=0x0 -
+observe variant-change-i2-to-null 0x0 vt=0x1 -
+observe variant-change-i2-to-error 0x80020005 vt=0x0 -
+observe variant-change-i4-to-i2 0x8002000a vt=0x0 -
+observe variant-change-i4-to-i4 0x0 vt=0x3 7011010000000000
+observe variant-change-i4-to-i8 0x0 vt=0x14 7011010000000000
+observe variant-change-i4-to-ui1 0x8002000a vt=0x0 -
+observe variant-change-i4-to-ui4 0x0 vt=0x13 7011010000000000
+observe variant-change-i4-to-r4 0x0 vt=0x4 00b8884700000000
+observe variant-change-i4-to-r8 0x0 vt=0x5 000000000017f140
+observe variant-change-i4-to-bool 0x0 vt=0xb ffff000000000000
+observe variant-change-i4-to-bstr 0x0 vt=0x8 70000
+observe variant-change-i4-to-cy 0x0 vt=0x6 0027b92900000000
+observe variant-change-i4-to-date 0x0 vt=0x7 000000000017f140
+observe variant-change-i4-to-empty 0x0 vt=0x0 -
+observe variant-change-i4-to-null 0x0 vt=0x1 -
+observe variant-change-i4-to-error 0x80020005 vt=0x0 -
+observe variant-change-i4-neg-to-i2 0x0 vt=0x2 ffff000000000000
+observe variant-change-i4-neg-to-i4 0x0 vt=0x3 ffffffff00000000
+observe variant-change-i4-neg-to-i8 0x0 vt=0x14 ffffffffffffffff
+observe variant-change-i4-neg-to-ui1 0x8002000a vt=0x0 -
+observe variant-change-i4-neg-to-ui4 0x0 vt=0x13 ffffffff00000000
+observe variant-change-i4-neg-to-r4 0x0 vt=0x4 000080bf00000000
+observe variant-change-i4-neg-to-r8 0x0 vt=0x5 000000000000f0bf
+observe variant-change-i4-neg-to-bool 0x0 vt=0xb ffff000000000000
+observe variant-change-i4-neg-to-bstr 0x0 vt=0x8 -1
+observe variant-change-i4-neg-to-cy 0x0 vt=0x6 f0d8ffffffffffff
+observe variant-change-i4-neg-to-date 0x0 vt=0x7 000000000000f0bf
+observe variant-change-i4-neg-to-empty 0x0 vt=0x0 -
+observe variant-change-i4-neg-to-null 0x0 vt=0x1 -
+observe variant-change-i4-neg-to-error 0x80020005 vt=0x0 -
+observe variant-change-i8-to-i2 0x8002000a vt=0x0 -
+observe variant-change-i8-to-i4 0x8002000a vt=0x0 -
+observe variant-change-i8-to-i8 0x0 vt=0x14 0000000000010000
+observe variant-change-i8-to-ui1 0x8002000a vt=0x0 -
+observe variant-change-i8-to-ui4 0x8002000a vt=0x0 -
+observe variant-change-i8-to-r4 0x0 vt=0x4 0000805300000000
+observe variant-change-i8-to-r8 0x0 vt=0x5 0000000000007042
+observe variant-change-i8-to-bool 0x0 vt=0xb ffff000000000000
+observe variant-change-i8-to-bstr 0x0 vt=0x8 1099511627776
+observe variant-change-i8-to-cy 0x0 vt=0x6 0000000000102700
+observe variant-change-i8-to-date 0x8002000a vt=0x0 -
+observe variant-change-i8-to-empty 0x0 vt=0x0 -
+observe variant-change-i8-to-null 0x0 vt=0x1 -
+observe variant-change-i8-to-error 0x80020005 vt=0x0 -
+observe variant-change-ui1-to-i2 0x0 vt=0x2 c800000000000000
+observe variant-change-ui1-to-i4 0x0 vt=0x3 c800000000000000
+observe variant-change-ui1-to-i8 0x0 vt=0x14 c800000000000000
+observe variant-change-ui1-to-ui1 0x0 vt=0x11 c800000000000000
+observe variant-change-ui1-to-ui4 0x0 vt=0x13 c800000000000000
+observe variant-change-ui1-to-r4 0x0 vt=0x4 0000484300000000
+observe variant-change-ui1-to-r8 0x0 vt=0x5 0000000000006940
+observe variant-change-ui1-to-bool 0x0 vt=0xb ffff000000000000
+observe variant-change-ui1-to-bstr 0x0 vt=0x8 200
+observe variant-change-ui1-to-cy 0x0 vt=0x6 80841e0000000000
+observe variant-change-ui1-to-date 0x0 vt=0x7 0000000000006940
+observe variant-change-ui1-to-empty 0x0 vt=0x0 -
+observe variant-change-ui1-to-null 0x0 vt=0x1 -
+observe variant-change-ui1-to-error 0x80020005 vt=0x0 -
+observe variant-change-ui4-to-i2 0x8002000a vt=0x0 -
+observe variant-change-ui4-to-i4 0x0 vt=0x3 ffffffff00000000
+observe variant-change-ui4-to-i8 0x0 vt=0x14 ffffffff00000000
+observe variant-change-ui4-to-ui1 0x8002000a vt=0x0 -
+observe variant-change-ui4-to-ui4 0x0 vt=0x13 ffffffff00000000
+observe variant-change-ui4-to-r4 0x0 vt=0x4 0000804f00000000
+observe variant-change-ui4-to-r8 0x0 vt=0x5 0000e0ffffffef41
+observe variant-change-ui4-to-bool 0x0 vt=0xb ffff000000000000
+observe variant-change-ui4-to-bstr 0x0 vt=0x8 4294967295
+observe variant-change-ui4-to-cy 0x0 vt=0x6 f0d8ffff0f270000
+observe variant-change-ui4-to-date 0x8002000a vt=0x0 -
+observe variant-change-ui4-to-empty 0x0 vt=0x0 -
+observe variant-change-ui4-to-null 0x0 vt=0x1 -
+observe variant-change-ui4-to-error 0x80020005 vt=0x0 -
+observe variant-change-r4-to-i2 0x0 vt=0x2 0200000000000000
+observe variant-change-r4-to-i4 0x0 vt=0x3 0200000000000000
+observe variant-change-r4-to-i8 0x0 vt=0x14 0200000000000000
+observe variant-change-r4-to-ui1 0x0 vt=0x11 0200000000000000
+observe variant-change-r4-to-ui4 0x0 vt=0x13 0200000000000000
+observe variant-change-r4-to-r4 0x0 vt=0x4 0000c03f00000000
+observe variant-change-r4-to-r8 0x0 vt=0x5 000000000000f83f
+observe variant-change-r4-to-bool 0x0 vt=0xb ffff000000000000
+observe variant-change-r4-to-bstr 0x0 vt=0x8 1.5
+observe variant-change-r4-to-cy 0x0 vt=0x6 983a000000000000
+observe variant-change-r4-to-date 0x0 vt=0x7 000000000000f83f
+observe variant-change-r4-to-empty 0x0 vt=0x0 -
+observe variant-change-r4-to-null 0x0 vt=0x1 -
+observe variant-change-r4-to-error 0x80020005 vt=0x0 -
+observe variant-change-r8-2.5-to-i2 0x0 vt=0x2 0200000000000000
+observe variant-change-r8-2.5-to-i4 0x0 vt=0x3 0200000000000000
+observe variant-change-r8-2.5-to-i8 0x0 vt=0x14 0200000000000000
+observe variant-change-r8-2.5-to-ui1 0x0 vt=0x11 0200000000000000
+observe variant-change-r8-2.5-to-ui4 0x0 vt=0x13 0200000000000000
+observe variant-change-r8-2.5-to-r4 0x0 vt=0x4 0000204000000000
+observe variant-change-r8-2.5-to-r8 0x0 vt=0x5 0000000000000440
+observe variant-change-r8-2.5-to-bool 0x0 vt=0xb ffff000000000000
+observe variant-change-r8-2.5-to-bstr 0x0 vt=0x8 2.5
+observe variant-change-r8-2.5-to-cy 0x0 vt=0x6 a861000000000000
+observe variant-change-r8-2.5-to-date 0x0 vt=0x7 0000000000000440
+observe variant-change-r8-2.5-to-empty 0x0 vt=0x0 -
+observe variant-change-r8-2.5-to-null 0x0 vt=0x1 -
+observe variant-change-r8-2.5-to-error 0x80020005 vt=0x0 -
+observe variant-change-r8-3.5-to-i2 0x0 vt=0x2 0400000000000000
+observe variant-change-r8-3.5-to-i4 0x0 vt=0x3 0400000000000000
+observe variant-change-r8-3.5-to-i8 0x0 vt=0x14 0400000000000000
+observe variant-change-r8-3.5-to-ui1 0x0 vt=0x11 0400000000000000
+observe variant-change-r8-3.5-to-ui4 0x0 vt=0x13 0400000000000000
+observe variant-change-r8-3.5-to-r4 0x0 vt=0x4 0000604000000000
+observe variant-change-r8-3.5-to-r8 0x0 vt=0x5 0000000000000c40
+observe variant-change-r8-3.5-to-bool 0x0 vt=0xb ffff000000000000
+observe variant-change-r8-3.5-to-bstr 0x0 vt=0x8 3.5
+observe variant-change-r8-3.5-to-cy 0x0 vt=0x6 b888000000000000
+observe variant-change-r8-3.5-to-date 0x0 vt=0x7 0000000000000c40
+observe variant-change-r8-3.5-to-empty 0x0 vt=0x0 -
+observe variant-change-r8-3.5-to-null 0x0 vt=0x1 -
+observe variant-change-r8-3.5-to-error 0x80020005 vt=0x0 -
+observe variant-change-r8-neg-2.5-to-i2 0x0 vt=0x2 feff000000000000
+observe variant-change-r8-neg-2.5-to-i4 0x0 vt=0x3 feffffff00000000
+observe variant-change-r8-neg-2.5-to-i8 0x0 vt=0x14 feffffffffffffff
+observe variant-change-r8-neg-2.5-to-ui1 0x8002000a vt=0x0 -
+observe variant-change-r8-neg-2.5-to-ui4 0x8002000a vt=0x0 -
+observe variant-change-r8-neg-2.5-to-r4 0x0 vt=0x4 000020c000000000
+observe variant-change-r8-neg-2.5-to-r8 0x0 vt=0x5 00000000000004c0
+observe variant-change-r8-neg-2.5-to-bool 0x0 vt=0xb ffff000000000000
+observe variant-change-r8-neg-2.5-to-bstr 0x0 vt=0x8 -2.5
+observe variant-change-r8-neg-2.5-to-cy 0x0 vt=0x6 589effffffffffff
+observe variant-change-r8-neg-2.5-to-date 0x0 vt=0x7 00000000000004c0
+observe variant-change-r8-neg-2.5-to-empty 0x0 vt=0x0 -
+observe variant-change-r8-neg-2.5-to-null 0x0 vt=0x1 -
+observe variant-change-r8-neg-2.5-to-error 0x80020005 vt=0x0 -
+observe variant-change-r8-big-to-i2 0x8002000a vt=0x0 -
+observe variant-change-r8-big-to-i4 0x8002000a vt=0x0 -
+observe variant-change-r8-big-to-i8 0x8002000a vt=0x0 -
+observe variant-change-r8-big-to-ui1 0x8002000a vt=0x0 -
+observe variant-change-r8-big-to-ui4 0x8002000a vt=0x0 -
+observe variant-change-r8-big-to-r4 0x0 vt=0x4 ec78ad6000000000
+observe variant-change-r8-big-to-r8 0x0 vt=0x5 408cb5781daf1544
+observe variant-change-r8-big-to-bool 0x0 vt=0xb ffff000000000000
+observe variant-change-r8-big-to-bstr 0x0 vt=0x8 1E+20
+observe variant-change-r8-big-to-cy 0x8002000a vt=0x0 -
+observe variant-change-r8-big-to-date 0x8002000a vt=0x0 -
+observe variant-change-r8-big-to-empty 0x0 vt=0x0 -
+observe variant-change-r8-big-to-null 0x0 vt=0x1 -
+observe variant-change-r8-big-to-error 0x80020005 vt=0x0 -
+observe variant-change-r8-frac-to-i2 0x0 vt=0x2 0000000000000000
+observe variant-change-r8-frac-to-i4 0x0 vt=0x3 0000000000000000
+observe variant-change-r8-frac-to-i8 0x0 vt=0x14 0000000000000000
+observe variant-change-r8-frac-to-ui1 0x0 vt=0x11 0000000000000000
+observe variant-change-r8-frac-to-ui4 0x0 vt=0x13 0000000000000000
+observe variant-change-r8-frac-to-r4 0x0 vt=0x4 cdcccc3d00000000
+observe variant-change-r8-frac-to-r8 0x0 vt=0x5 9a9999999999b93f
+observe variant-change-r8-frac-to-bool 0x0 vt=0xb ffff000000000000
+observe variant-change-r8-frac-to-bstr 0x0 vt=0x8 0.1
+observe variant-change-r8-frac-to-cy 0x0 vt=0x6 e803000000000000
+observe variant-change-r8-frac-to-date 0x0 vt=0x7 9a9999999999b93f
+observe variant-change-r8-frac-to-empty 0x0 vt=0x0 -
+observe variant-change-r8-frac-to-null 0x0 vt=0x1 -
+observe variant-change-r8-frac-to-error 0x80020005 vt=0x0 -
+observe variant-change-bool-true-to-i2 0x0 vt=0x2 ffff000000000000
+observe variant-change-bool-true-to-i4 0x0 vt=0x3 ffffffff00000000
+observe variant-change-bool-true-to-i8 0x0 vt=0x14 ffffffffffffffff
+observe variant-change-bool-true-to-ui1 0x0 vt=0x11 ff00000000000000
+observe variant-change-bool-true-to-ui4 0x0 vt=0x13 ffffffff00000000
+observe variant-change-bool-true-to-r4 0x0 vt=0x4 000080bf00000000
+observe variant-change-bool-true-to-r8 0x0 vt=0x5 000000000000f0bf
+observe variant-change-bool-true-to-bool 0x0 vt=0xb ffff000000000000
+observe variant-change-bool-true-to-bstr 0x0 vt=0x8 -1
+observe variant-change-bool-true-to-cy 0x0 vt=0x6 f0d8ffffffffffff
+observe variant-change-bool-true-to-date 0x0 vt=0x7 000000000000f0bf
+observe variant-change-bool-true-to-empty 0x0 vt=0x0 -
+observe variant-change-bool-true-to-null 0x0 vt=0x1 -
+observe variant-change-bool-true-to-error 0x80020005 vt=0x0 -
+observe variant-change-bool-false-to-i2 0x0 vt=0x2 0000000000000000
+observe variant-change-bool-false-to-i4 0x0 vt=0x3 0000000000000000
+observe variant-change-bool-false-to-i8 0x0 vt=0x14 0000000000000000
+observe variant-change-bool-false-to-ui1 0x0 vt=0x11 0000000000000000
+observe variant-change-bool-false-to-ui4 0x0 vt=0x13 0000000000000000
+observe variant-change-bool-false-to-r4 0x0 vt=0x4 0000000000000000
+observe variant-change-bool-false-to-r8 0x0 vt=0x5 0000000000000000
+observe variant-change-bool-false-to-bool 0x0 vt=0xb 0000000000000000
+observe variant-change-bool-false-to-bstr 0x0 vt=0x8 0
+observe variant-change-bool-false-to-cy 0x0 vt=0x6 0000000000000000
+observe variant-change-bool-false-to-date 0x0 vt=0x7 0000000000000000
+observe variant-change-bool-false-to-empty 0x0 vt=0x0 -
+observe variant-change-bool-false-to-null 0x0 vt=0x1 -
+observe variant-change-bool-false-to-error 0x80020005 vt=0x0 -
+observe variant-change-bstr-12-to-i2 0x0 vt=0x2 0c00000000000000
+observe variant-change-bstr-12-to-i4 0x0 vt=0x3 0c00000000000000
+observe variant-change-bstr-12-to-i8 0x0 vt=0x14 0c00000000000000
+observe variant-change-bstr-12-to-ui1 0x0 vt=0x11 0c00000000000000
+observe variant-change-bstr-12-to-ui4 0x0 vt=0x13 0c00000000000000
+observe variant-change-bstr-12-to-r4 0x0 vt=0x4 0000404100000000
+observe variant-change-bstr-12-to-r8 0x0 vt=0x5 0000000000002840
+observe variant-change-bstr-12-to-bool 0x0 vt=0xb ffff000000000000
+observe variant-change-bstr-12-to-bstr 0x0 vt=0x8 12
+observe variant-change-bstr-12-to-cy 0x0 vt=0x6 c0d4010000000000
+observe variant-change-bstr-12-to-date 0x80020005 vt=0x0 -
+observe variant-change-bstr-12-to-empty 0x0 vt=0x0 -
+observe variant-change-bstr-12-to-null 0x0 vt=0x1 -
+observe variant-change-bstr-12-to-error 0x80020005 vt=0x0 -
+observe variant-change-bstr-spaces-to-i2 0x0 vt=0x2 0c00000000000000
+observe variant-change-bstr-spaces-to-i4 0x0 vt=0x3 0c00000000000000
+observe variant-change-bstr-spaces-to-i8 0x0 vt=0x14 0c00000000000000
+observe variant-change-bstr-spaces-to-ui1 0x0 vt=0x11 0c00000000000000
+observe variant-change-bstr-spaces-to-ui4 0x0 vt=0x13 0c00000000000000
+observe variant-change-bstr-spaces-to-r4 0x0 vt=0x4 0000404100000000
+observe variant-change-bstr-spaces-to-r8 0x0 vt=0x5 0000000000002840
+observe variant-change-bstr-spaces-to-bool 0x0 vt=0xb ffff000000000000
+observe variant-change-bstr-spaces-to-bstr 0x0 vt=0x8 \u0020\u002012\u0020\u0020
+observe variant-change-bstr-spaces-to-cy 0x0 vt=0x6 c0d4010000000000
+observe variant-change-bstr-spaces-to-date 0x80020005 vt=0x0 -
+observe variant-change-bstr-spaces-to-empty 0x0 vt=0x0 -
+observe variant-change-bstr-spaces-to-null 0x0 vt=0x1 -
+observe variant-change-bstr-spaces-to-error 0x80020005 vt=0x0 -
+observe variant-change-bstr-1.5-to-i2 0x0 vt=0x2 0200000000000000
+observe variant-change-bstr-1.5-to-i4 0x0 vt=0x3 0200000000000000
+observe variant-change-bstr-1.5-to-i8 0x0 vt=0x14 0200000000000000
+observe variant-change-bstr-1.5-to-ui1 0x0 vt=0x11 0200000000000000
+observe variant-change-bstr-1.5-to-ui4 0x0 vt=0x13 0200000000000000
+observe variant-change-bstr-1.5-to-r4 0x0 vt=0x4 0000c03f00000000
+observe variant-change-bstr-1.5-to-r8 0x0 vt=0x5 000000000000f83f
+observe variant-change-bstr-1.5-to-bool 0x0 vt=0xb ffff000000000000
+observe variant-change-bstr-1.5-to-bstr 0x0 vt=0x8 1.5
+observe variant-change-bstr-1.5-to-cy 0x0 vt=0x6 983a000000000000
+observe variant-change-bstr-1.5-to-date 0x0 vt=0x7 c7711cc7711ca73f
+observe variant-change-bstr-1.5-to-empty 0x0 vt=0x0 -
+observe variant-change-bstr-1.5-to-null 0x0 vt=0x1 -
+observe variant-change-bstr-1.5-to-error 0x80020005 vt=0x0 -
+observe variant-change-bstr-1,5-to-i2 0x0 vt=0x2 0f00000000000000
+observe variant-change-bstr-1,5-to-i4 0x0 vt=0x3 0f00000000000000
+observe variant-change-bstr-1,5-to-i8 0x0 vt=0x14 0f00000000000000
+observe variant-change-bstr-1,5-to-ui1 0x0 vt=0x11 0f00000000000000
+observe variant-change-bstr-1,5-to-ui4 0x0 vt=0x13 0f00000000000000
+observe variant-change-bstr-1,5-to-r4 0x0 vt=0x4 0000704100000000
+observe variant-change-bstr-1,5-to-r8 0x0 vt=0x5 0000000000002e40
+observe variant-change-bstr-1,5-to-bool 0x0 vt=0xb ffff000000000000
+observe variant-change-bstr-1,5-to-bstr 0x0 vt=0x8 1,5
+observe variant-change-bstr-1,5-to-cy 0x0 vt=0x6 f049020000000000
+observe variant-change-bstr-1,5-to-date 0x0 vt=0x7 000000006079e640
+observe variant-change-bstr-1,5-to-empty 0x0 vt=0x0 -
+observe variant-change-bstr-1,5-to-null 0x0 vt=0x1 -
+observe variant-change-bstr-1,5-to-error 0x80020005 vt=0x0 -
+observe variant-change-bstr-abc-to-i2 0x80020005 vt=0x0 -
+observe variant-change-bstr-abc-to-i4 0x80020005 vt=0x0 -
+observe variant-change-bstr-abc-to-i8 0x80020005 vt=0x0 -
+observe variant-change-bstr-abc-to-ui1 0x80020005 vt=0x0 -
+observe variant-change-bstr-abc-to-ui4 0x80020005 vt=0x0 -
+observe variant-change-bstr-abc-to-r4 0x80020005 vt=0x0 -
+observe variant-change-bstr-abc-to-r8 0x80020005 vt=0x0 -
+observe variant-change-bstr-abc-to-bool 0x80020005 vt=0x0 -
+observe variant-change-bstr-abc-to-bstr 0x0 vt=0x8 abc
+observe variant-change-bstr-abc-to-cy 0x80020005 vt=0x0 -
+observe variant-change-bstr-abc-to-date 0x80020005 vt=0x0 -
+observe variant-change-bstr-abc-to-empty 0x0 vt=0x0 -
+observe variant-change-bstr-abc-to-null 0x0 vt=0x1 -
+observe variant-change-bstr-abc-to-error 0x80020005 vt=0x0 -
+observe variant-change-bstr-empty-to-i2 0x80020005 vt=0x0 -
+observe variant-change-bstr-empty-to-i4 0x80020005 vt=0x0 -
+observe variant-change-bstr-empty-to-i8 0x80020005 vt=0x0 -
+observe variant-change-bstr-empty-to-ui1 0x80020005 vt=0x0 -
+observe variant-change-bstr-empty-to-ui4 0x80020005 vt=0x0 -
+observe variant-change-bstr-empty-to-r4 0x80020005 vt=0x0 -
+observe variant-change-bstr-empty-to-r8 0x80020005 vt=0x0 -
+observe variant-change-bstr-empty-to-bool 0x80020005 vt=0x0 -
+observe variant-change-bstr-empty-to-bstr 0x0 vt=0x8 (empty)
+observe variant-change-bstr-empty-to-cy 0x80020005 vt=0x0 -
+observe variant-change-bstr-empty-to-date 0x80020005 vt=0x0 -
+observe variant-change-bstr-empty-to-empty 0x0 vt=0x0 -
+observe variant-change-bstr-empty-to-null 0x0 vt=0x1 -
+observe variant-change-bstr-empty-to-error 0x80020005 vt=0x0 -
+observe variant-change-bstr-true-to-i2 0x80020005 vt=0x0 -
+observe variant-change-bstr-true-to-i4 0x80020005 vt=0x0 -
+observe variant-change-bstr-true-to-i8 0x80020005 vt=0x0 -
+observe variant-change-bstr-true-to-ui1 0x80020005 vt=0x0 -
+observe variant-change-bstr-true-to-ui4 0x80020005 vt=0x0 -
+observe variant-change-bstr-true-to-r4 0x80020005 vt=0x0 -
+observe variant-change-bstr-true-to-r8 0x80020005 vt=0x0 -
+observe variant-change-bstr-true-to-bool 0x0 vt=0xb ffff000000000000
+observe variant-change-bstr-true-to-bstr 0x0 vt=0x8 True
+observe variant-change-bstr-true-to-cy 0x80020005 vt=0x0 -
+observe variant-change-bstr-true-to-date 0x80020005 vt=0x0 -
+observe variant-change-bstr-true-to-empty 0x0 vt=0x0 -
+observe variant-change-bstr-true-to-null 0x0 vt=0x1 -
+observe variant-change-bstr-true-to-error 0x80020005 vt=0x0 -
+observe variant-change-bstr-hash-true-to-i2 0x80020005 vt=0x0 -
+observe variant-change-bstr-hash-true-to-i4 0x80020005 vt=0x0 -
+observe variant-change-bstr-hash-true-to-i8 0x80020005 vt=0x0 -
+observe variant-change-bstr-hash-true-to-ui1 0x80020005 vt=0x0 -
+observe variant-change-bstr-hash-true-to-ui4 0x80020005 vt=0x0 -
+observe variant-change-bstr-hash-true-to-r4 0x80020005 vt=0x0 -
+observe variant-change-bstr-hash-true-to-r8 0x80020005 vt=0x0 -
+observe variant-change-bstr-hash-true-to-bool 0x0 vt=0xb ffff000000000000
+observe variant-change-bstr-hash-true-to-bstr 0x0 vt=0x8 #TRUE#
+observe variant-change-bstr-hash-true-to-cy 0x80020005 vt=0x0 -
+observe variant-change-bstr-hash-true-to-date 0x80020005 vt=0x0 -
+observe variant-change-bstr-hash-true-to-empty 0x0 vt=0x0 -
+observe variant-change-bstr-hash-true-to-null 0x0 vt=0x1 -
+observe variant-change-bstr-hash-true-to-error 0x80020005 vt=0x0 -
+observe variant-change-bstr-1e3-to-i2 0x0 vt=0x2 e803000000000000
+observe variant-change-bstr-1e3-to-i4 0x0 vt=0x3 e803000000000000
+observe variant-change-bstr-1e3-to-i8 0x0 vt=0x14 e803000000000000
+observe variant-change-bstr-1e3-to-ui1 0x8002000a vt=0x0 -
+observe variant-change-bstr-1e3-to-ui4 0x0 vt=0x13 e803000000000000
+observe variant-change-bstr-1e3-to-r4 0x0 vt=0x4 00007a4400000000
+observe variant-change-bstr-1e3-to-r8 0x0 vt=0x5 0000000000408f40
+observe variant-change-bstr-1e3-to-bool 0x0 vt=0xb ffff000000000000
+observe variant-change-bstr-1e3-to-bstr 0x0 vt=0x8 1e3
+observe variant-change-bstr-1e3-to-cy 0x0 vt=0x6 8096980000000000
+observe variant-change-bstr-1e3-to-date 0x80020005 vt=0x0 -
+observe variant-change-bstr-1e3-to-empty 0x0 vt=0x0 -
+observe variant-change-bstr-1e3-to-null 0x0 vt=0x1 -
+observe variant-change-bstr-1e3-to-error 0x80020005 vt=0x0 -
+observe variant-change-bstr-hex-to-i2 0x0 vt=0x2 1000000000000000
+observe variant-change-bstr-hex-to-i4 0x0 vt=0x3 1000000000000000
+observe variant-change-bstr-hex-to-i8 0x0 vt=0x14 1000000000000000
+observe variant-change-bstr-hex-to-ui1 0x0 vt=0x11 1000000000000000
+observe variant-change-bstr-hex-to-ui4 0x0 vt=0x13 1000000000000000
+observe variant-change-bstr-hex-to-r4 0x0 vt=0x4 0000804100000000
+observe variant-change-bstr-hex-to-r8 0x0 vt=0x5 0000000000003040
+observe variant-change-bstr-hex-to-bool 0x0 vt=0xb ffff000000000000
+observe variant-change-bstr-hex-to-bstr 0x0 vt=0x8 &H10
+observe variant-change-bstr-hex-to-cy 0x0 vt=0x6 0071020000000000
+observe variant-change-bstr-hex-to-date 0x80020005 vt=0x0 -
+observe variant-change-bstr-hex-to-empty 0x0 vt=0x0 -
+observe variant-change-bstr-hex-to-null 0x0 vt=0x1 -
+observe variant-change-bstr-hex-to-error 0x80020005 vt=0x0 -
+observe variant-change-bstr-0x-to-i2 0x80020005 vt=0x0 -
+observe variant-change-bstr-0x-to-i4 0x80020005 vt=0x0 -
+observe variant-change-bstr-0x-to-i8 0x80020005 vt=0x0 -
+observe variant-change-bstr-0x-to-ui1 0x80020005 vt=0x0 -
+observe variant-change-bstr-0x-to-ui4 0x80020005 vt=0x0 -
+observe variant-change-bstr-0x-to-r4 0x80020005 vt=0x0 -
+observe variant-change-bstr-0x-to-r8 0x80020005 vt=0x0 -
+observe variant-change-bstr-0x-to-bool 0x80020005 vt=0x0 -
+observe variant-change-bstr-0x-to-bstr 0x0 vt=0x8 0x10
+observe variant-change-bstr-0x-to-cy 0x80020005 vt=0x0 -
+observe variant-change-bstr-0x-to-date 0x80020005 vt=0x0 -
+observe variant-change-bstr-0x-to-empty 0x0 vt=0x0 -
+observe variant-change-bstr-0x-to-null 0x0 vt=0x1 -
+observe variant-change-bstr-0x-to-error 0x80020005 vt=0x0 -
+observe variant-change-bstr-plus-to-i2 0x0 vt=0x2 0700000000000000
+observe variant-change-bstr-plus-to-i4 0x0 vt=0x3 0700000000000000
+observe variant-change-bstr-plus-to-i8 0x0 vt=0x14 0700000000000000
+observe variant-change-bstr-plus-to-ui1 0x0 vt=0x11 0700000000000000
+observe variant-change-bstr-plus-to-ui4 0x0 vt=0x13 0700000000000000
+observe variant-change-bstr-plus-to-r4 0x0 vt=0x4 0000e04000000000
+observe variant-change-bstr-plus-to-r8 0x0 vt=0x5 0000000000001c40
+observe variant-change-bstr-plus-to-bool 0x0 vt=0xb ffff000000000000
+observe variant-change-bstr-plus-to-bstr 0x0 vt=0x8 +7
+observe variant-change-bstr-plus-to-cy 0x0 vt=0x6 7011010000000000
+observe variant-change-bstr-plus-to-date 0x80020005 vt=0x0 -
+observe variant-change-bstr-plus-to-empty 0x0 vt=0x0 -
+observe variant-change-bstr-plus-to-null 0x0 vt=0x1 -
+observe variant-change-bstr-plus-to-error 0x80020005 vt=0x0 -
+observe variant-change-bstr-neg-to-i2 0x0 vt=0x2 fdff000000000000
+observe variant-change-bstr-neg-to-i4 0x0 vt=0x3 fdffffff00000000
+observe variant-change-bstr-neg-to-i8 0x0 vt=0x14 fdffffffffffffff
+observe variant-change-bstr-neg-to-ui1 0x8002000a vt=0x0 -
+observe variant-change-bstr-neg-to-ui4 0x8002000a vt=0x0 -
+observe variant-change-bstr-neg-to-r4 0x0 vt=0x4 000040c000000000
+observe variant-change-bstr-neg-to-r8 0x0 vt=0x5 00000000000008c0
+observe variant-change-bstr-neg-to-bool 0x0 vt=0xb ffff000000000000
+observe variant-change-bstr-neg-to-bstr 0x0 vt=0x8 -3
+observe variant-change-bstr-neg-to-cy 0x0 vt=0x6 d08affffffffffff
+observe variant-change-bstr-neg-to-date 0x80020005 vt=0x0 -
+observe variant-change-bstr-neg-to-empty 0x0 vt=0x0 -
+observe variant-change-bstr-neg-to-null 0x0 vt=0x1 -
+observe variant-change-bstr-neg-to-error 0x80020005 vt=0x0 -
+observe variant-change-bstr-thousands-to-i2 0x0 vt=0x2 d204000000000000
+observe variant-change-bstr-thousands-to-i4 0x0 vt=0x3 d204000000000000
+observe variant-change-bstr-thousands-to-i8 0x0 vt=0x14 d204000000000000
+observe variant-change-bstr-thousands-to-ui1 0x8002000a vt=0x0 -
+observe variant-change-bstr-thousands-to-ui4 0x0 vt=0x13 d204000000000000
+observe variant-change-bstr-thousands-to-r4 0x0 vt=0x4 00409a4400000000
+observe variant-change-bstr-thousands-to-r8 0x0 vt=0x5 0000000000489340
+observe variant-change-bstr-thousands-to-bool 0x0 vt=0xb ffff000000000000
+observe variant-change-bstr-thousands-to-bstr 0x0 vt=0x8 1,234
+observe variant-change-bstr-thousands-to-cy 0x0 vt=0x6 204bbc0000000000
+observe variant-change-bstr-thousands-to-date 0x0 vt=0x7 00000000d89122c1
+observe variant-change-bstr-thousands-to-empty 0x0 vt=0x0 -
+observe variant-change-bstr-thousands-to-null 0x0 vt=0x1 -
+observe variant-change-bstr-thousands-to-error 0x80020005 vt=0x0 -
+observe variant-change-bstr-big-to-i2 0x8002000a vt=0x0 -
+observe variant-change-bstr-big-to-i4 0x8002000a vt=0x0 -
+observe variant-change-bstr-big-to-i8 0x0 vt=0x14 ffe7764817000000
+observe variant-change-bstr-big-to-ui1 0x8002000a vt=0x0 -
+observe variant-change-bstr-big-to-ui4 0x8002000a vt=0x0 -
+observe variant-change-bstr-big-to-r4 0x0 vt=0x4 b743ba5100000000
+observe variant-change-bstr-big-to-r8 0x0 vt=0x5 0000ffe776483742
+observe variant-change-bstr-big-to-bool 0x0 vt=0xb ffff000000000000
+observe variant-change-bstr-big-to-bstr 0x0 vt=0x8 99999999999
+observe variant-change-bstr-big-to-cy 0x0 vt=0x6 f058c6a47e8d0300
+observe variant-change-bstr-big-to-date 0x80020005 vt=0x0 -
+observe variant-change-bstr-big-to-empty 0x0 vt=0x0 -
+observe variant-change-bstr-big-to-null 0x0 vt=0x1 -
+observe variant-change-bstr-big-to-error 0x80020005 vt=0x0 -
+observe variant-change-empty-to-i2 0x0 vt=0x2 0000000000000000
+observe variant-change-empty-to-i4 0x0 vt=0x3 0000000000000000
+observe variant-change-empty-to-i8 0x0 vt=0x14 0000000000000000
+observe variant-change-empty-to-ui1 0x0 vt=0x11 0000000000000000
+observe variant-change-empty-to-ui4 0x0 vt=0x13 0000000000000000
+observe variant-change-empty-to-r4 0x0 vt=0x4 0000000000000000
+observe variant-change-empty-to-r8 0x0 vt=0x5 0000000000000000
+observe variant-change-empty-to-bool 0x0 vt=0xb 0000000000000000
+observe variant-change-empty-to-bstr 0x0 vt=0x8 (empty)
+observe variant-change-empty-to-cy 0x0 vt=0x6 0000000000000000
+observe variant-change-empty-to-date 0x0 vt=0x7 0000000000000000
+observe variant-change-empty-to-empty 0x0 vt=0x0 -
+observe variant-change-empty-to-null 0x0 vt=0x1 -
+observe variant-change-empty-to-error 0x80020005 vt=0x0 -
+observe variant-change-null-to-i2 0x80020005 vt=0x0 -
+observe variant-change-null-to-i4 0x80020005 vt=0x0 -
+observe variant-change-null-to-i8 0x80020005 vt=0x0 -
+observe variant-change-null-to-ui1 0x80020005 vt=0x0 -
+observe variant-change-null-to-ui4 0x80020005 vt=0x0 -
+observe variant-change-null-to-r4 0x80020005 vt=0x0 -
+observe variant-change-null-to-r8 0x80020005 vt=0x0 -
+observe variant-change-null-to-bool 0x80020005 vt=0x0 -
+observe variant-change-null-to-bstr 0x80020005 vt=0x0 -
+observe variant-change-null-to-cy 0x80020005 vt=0x0 -
+observe variant-change-null-to-date 0x80020005 vt=0x0 -
+observe variant-change-null-to-empty 0x80020005 vt=0x0 -
+observe variant-change-null-to-null 0x0 vt=0x1 -
+observe variant-change-null-to-error 0x80020005 vt=0x0 -
+observe variant-change-cy-to-i2 0x0 vt=0x2 0100000000000000
+observe variant-change-cy-to-i4 0x0 vt=0x3 0100000000000000
+observe variant-change-cy-to-i8 0x0 vt=0x14 0100000000000000
+observe variant-change-cy-to-ui1 0x0 vt=0x11 0100000000000000
+observe variant-change-cy-to-ui4 0x0 vt=0x13 0100000000000000
+observe variant-change-cy-to-r4 0x0 vt=0x4 19049e3f00000000
+observe variant-change-cy-to-r8 0x0 vt=0x5 8d976e1283c0f33f
+observe variant-change-cy-to-bool 0x0 vt=0xb ffff000000000000
+observe variant-change-cy-to-bstr 0x0 vt=0x8 1.2345
+observe variant-change-cy-to-cy 0x0 vt=0x6 3930000000000000
+observe variant-change-cy-to-date 0x0 vt=0x7 8d976e1283c0f33f
+observe variant-change-cy-to-empty 0x0 vt=0x0 -
+observe variant-change-cy-to-null 0x0 vt=0x1 -
+observe variant-change-cy-to-error 0x80020005 vt=0x0 -
+observe variant-change-date-to-i2 0x0 vt=0x2 0200000000000000
+observe variant-change-date-to-i4 0x0 vt=0x3 0200000000000000
+observe variant-change-date-to-i8 0x0 vt=0x14 0200000000000000
+observe variant-change-date-to-ui1 0x0 vt=0x11 0200000000000000
+observe variant-change-date-to-ui4 0x0 vt=0x13 0200000000000000
+observe variant-change-date-to-r4 0x0 vt=0x4 0000c03f00000000
+observe variant-change-date-to-r8 0x0 vt=0x5 000000000000f83f
+observe variant-change-date-to-bool 0x0 vt=0xb ffff000000000000
+observe variant-change-date-to-bstr 0x0 vt=0x8 12/31/1899\u002012:00:00\u0020PM
+observe variant-change-date-to-cy 0x0 vt=0x6 983a000000000000
+observe variant-change-date-to-date 0x0 vt=0x7 000000000000f83f
+observe variant-change-date-to-empty 0x0 vt=0x0 -
+observe variant-change-date-to-null 0x0 vt=0x1 -
+observe variant-change-date-to-error 0x80020005 vt=0x0 -
+observe variant-change-error-to-i2 0x80020005 vt=0x0 -
+observe variant-change-error-to-i4 0x80020005 vt=0x0 -
+observe variant-change-error-to-i8 0x80020005 vt=0x0 -
+observe variant-change-error-to-ui1 0x80020005 vt=0x0 -
+observe variant-change-error-to-ui4 0x80020005 vt=0x0 -
+observe variant-change-error-to-r4 0x80020005 vt=0x0 -
+observe variant-change-error-to-r8 0x80020005 vt=0x0 -
+observe variant-change-error-to-bool 0x80020005 vt=0x0 -
+observe variant-change-error-to-bstr 0x80020005 vt=0x0 -
+observe variant-change-error-to-cy 0x80020005 vt=0x0 -
+observe variant-change-error-to-date 0x80020005 vt=0x0 -
+observe variant-change-error-to-empty 0x80020005 vt=0x0 -
+observe variant-change-error-to-null 0x80020005 vt=0x0 -
+observe variant-change-error-to-error 0x0 vt=0xa 0540008000000000
+observe variant-change-ex-alphabool 0x0 vt=0x8 True
+observe variant-change-ex-localbool-de 0x0 vt=0x8 Wahr
+observe variant-change-ex-r8-to-bstr-de 0x0 vt=0x8 2,5
+observe variant-change-ex-r8-to-bstr-us 0x0 vt=0x8 2.5
+observe variant-change-ex-bstr-1,5-to-r8-de 0x0 vt=0x5 000000000000f83f
+observe variant-change-ex-bstr-1.5-to-r8-de 0x0 vt=0x5 0000000000002e40
+observe variant-change-ex-bstr-1,5-to-r8-us 0x0 vt=0x5 0000000000002e40
+observe variant-change-ex-bstr-thousands-to-i4-us 0x0 vt=0x3 d204000000000000
+observe variant-change-ex-date-to-bstr-us 0x0 vt=0x8 12/31/1899\u002012:00:00\u0020PM
+observe variant-change-ex-date-to-bstr-de 0x0 vt=0x8 31.12.1899\u002012:00:00
+observe variant-change-ex-cy-to-bstr-us 0x0 vt=0x8 1.2345
+observe variant-change-ex-r8-frac-to-bstr-us 0x0 vt=0x8 0.1
+observe variant-change-ex-r4-to-bstr-us 0x0 vt=0x8 1.5
+observe variant-change-ex-bstr-true-to-bool-nouser 0x0 vt=0xb ffff000000000000
+observe variant-change-ex-novalueprop 0x8002000a vt=0x0 -
+observe variant-change-ex-bad-flags 0x8002000a vt=0x0 -
+observe variant-change-in-place 0x0 vt=0x8 70000
+observe variant-change-to-bad 0x80020008 vt=0x0 -
+observe variant-change-to-byref 0x80020005 vt=0x0 -
+observe variant-change-to-array 0x80020005 vt=0x0 -
+observe variant-change-to-unknown 0x80020005 vt=0x0 -
+observe variant-change-from-byref 0x0 vt=0x8 5
+observe variant-change-unknown-to-i4 0x80020005 vt=0x0 -
+observe variant-change-from-bad 0x80020008 vt=0x0 -
+observe begin-safearray 
+observe safearray-vector-i4 dims=1 features=0x2080 elemsize=4 locks=0 data=set bounds=5:4 vt-before=3
+observe safearray-put-4 0x8002000b
+observe safearray-get-4 0x8002000b 0
+observe safearray-put-5 0x0
+observe safearray-get-5 0x0 77
+observe safearray-put-6 0x0
+observe safearray-get-6 0x0 77
+observe safearray-put-7 0x0
+observe safearray-get-7 0x0 77
+observe safearray-put-8 0x0
+observe safearray-get-8 0x0 77
+observe safearray-put-9 0x8002000b
+observe safearray-get-9 0x8002000b 0
+observe safearray-lbound 0x0 5
+observe safearray-ubound 0x0 8
+observe safearray-lbound-dim0 0x8002000b
+observe safearray-lbound-dim2 0x8002000b
+observe safearray-dim 1
+observe safearray-elemsize 4
+observe safearray-vartype 0x0 3
+observe safearray-access 0x0
+observe safearray-accessed dims=1 features=0x2080 elemsize=4 locks=1 data=set bounds=5:4 vt-before=3
+observe safearray-destroy-locked 0x8002000d
+observe safearray-unaccess 0x0
+observe safearray-unaccess-again 0x8000ffff
+observe safearray-lock 0x0
+observe safearray-unlock 0x0
+observe safearray-unlock-again 0x8000ffff
+observe safearray-copy 0x0
+observe safearray-copied dims=1 features=0x80 elemsize=4 locks=0 data=set bounds=5:4 vt-before=3
+observe safearray-destroy 0x0
+observe safearray-destroy-null 0x0
+observe safearray-vector-bstr dims=1 features=0x2180 elemsize=8 locks=0 data=set bounds=0:2 vt-before=8
+observe safearray-put-bstr 0x0
+observe safearray-get-bstr 0x0
+observe safearray-bstr-copies yes
+observe safearray-vector-unknown dims=1 features=0x2240 elemsize=8 locks=0 data=set bounds=0:1 
+observe safearray-put-unknown 0x0 1
+observe safearray-destroy-unknown-refs 0
+observe safearray-vector-variant dims=1 features=0x2880 elemsize=24 locks=0 data=set bounds=0:1 vt-before=12
+observe safearray-vector-empty null
+observe safearray-vector-zero dims=1 features=0x2080 elemsize=4 locks=0 data=set bounds=0:0 vt-before=3
+observe safearray-vector-bad null
+observe safearray-create-2d dims=2 features=0x80 elemsize=2 locks=0 data=set bounds=-1:3 1:2 vt-before=2
+observe safearray-put-2d 0x8002000b
+observe safearray-put-2d-bad 0x8002000b
+observe safearray-create-0d null
+observe safearray-put-null 0x80070057
+observe begin-errorinfo 
+observe errorinfo-none 0x1 null
+observe errorinfo-create 0x0
+observe errorinfo-qi 0x0
+observe errorinfo-set-reserved 0x80070057
+observe errorinfo-set 0x0
+observe errorinfo-other-thread 0x1 null
+observe errorinfo-get 0x0 same
+observe errorinfo-description description
+observe errorinfo-get-again 0x1 null
+observe errorinfo-get-reserved 0x80070057
+observe errorinfo-set-null 0x0
+observe errorinfo-get-null 0x80070057
+observe errorinfo-release 1
+observe errorinfo-release-create 0
+observe errorinfo-create-null 0x80070057
+observe begin-stream 
+observe stream-create 0x0
+observe stream-write 0x0 10
+observe stream-seek-cur 0x0 10
+observe stream-seek-end-neg 0x0 7
+observe stream-seek-before 0x80030019 7
+observe stream-seek-past 0x0 20
+observe stream-read-past 0x0 0
+observe stream-seek-bad-origin 0x80030019
+observe stream-read 0x0 10
+observe stream-stat 0x0 type=2 size=10 mode=0x0 locks=0x0 name=null
+observe stream-stat-default 0x0 noname
+observe stream-stat-bad-flag 0x0
+observe stream-setsize 0x0
+observe stream-setsize-size 4
+observe stream-setsize-pos 10
+observe stream-clone 0x0
+observe stream-clone-pos 10
+observe stream-clone-shares AB23
+observe stream-commit 0x0
+observe stream-revert 0x0
+observe stream-lock 0x80030001
+observe stream-unlock 0x80030001
+observe stream-copyto 0x0
+observe stream-copyto-counts 4 4
+observe stream-gethglobal 0x0
+observe stream-hglobal-size 4
+observe stream-gethglobal-foreign 0x80070057
+observe stream-gethglobal-null 0x80070057
+observe stream-release 0
+observe stream-create-on-hglobal 0x0
+observe stream-create-on-hglobal-size 7
+observe stream-hglobal-kept 7
+observe stream-create-null-out 0x80070057
+observe stream-create-on-fixed 0x0
+observe begin-ole 
+observe ole-initialize 0x0
+observe ole-initialize-type 0x0 type=0 qualifier=0
+observe ole-initialize-again 0x1
+observe ole-coinit-after 0x1
+observe ole-initialize-reserved 0x80070057
+observe ole-initialize-in-mta 0x80010106
+observe ole-run-plain 0x0
+observe ole-run-runnable 0x0
+observe ole-run-calls 1
+observe ole-run-null 0x80070057
+observe ole-release-hglobal freed medium=0 handle-set
+observe ole-release-unk kept released=1 medium=0
+observe ole-release-istream-medium 0
+observe ole-release-null returned
+observe ole-release-bad 0
+observe ole-register-drag 0x0 refs=1 qi=0
+observe ole-register-drag-twice 0x80040101
+observe ole-register-drag-prop set
+observe ole-register-drag-null-hwnd 0x80040102
+observe ole-register-drag-null-target 0x80070057
+observe ole-revoke-drag 0x0
+observe ole-revoke-drag-refs 0
+observe ole-revoke-drag-again 0x80040100
+observe ole-revoke-drag-null 0x80040102
+observe ole-register-drag-coinit-only 0x0
+observe ole-after-one-uninit 0x0 type=0 qualifier=0
+observe ole-after-two-uninit 0x800401f0 type=-1 qualifier=0
+observe ole-after-three-uninit 0x800401f0 type=-1 qualifier=0
+observe begin-fatal 
+observe fatal-exit-1 0xc0000602
+observe fatal-exit-2 0xc0000005
+observe fatal-exit-3 0xc0000005
+observe fatal-exit-4 0xc0000005
+observe fatal-caught-create 0xe0000008
+observe fatal-returned
+observe fatal-exit-5 0x0
+observe fatal-caught-factory 0xe0000008
+observe fatal-returned
+observe fatal-exit-6 0x0
+observe done
