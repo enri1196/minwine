@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-316 entries: 305 active, 11 superseded.
+317 entries: 306 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -265,7 +265,7 @@ is in `claude.md`, section "Decisions".
 | D238 | Test compositor and bcrypt library choices (user decisions, M9 planning) | active | — | — | — | [D238-test-compositor-and-bcrypt-library-choices-user-decisions-m9-planning.md](D238-test-compositor-and-bcrypt-library-choices-user-decisions-m9-planning.md) |
 | D239 | Remove the `/dev/ntsync` device; the sync engine keeps ntsync's interface (M9) | active | M9 | — | — | [D239-remove-the-devntsync-device-the-sync-engine-keeps-ntsyncs-interface-m9.md](D239-remove-the-devntsync-device-the-sync-engine-keeps-ntsyncs-interface-m9.md) |
 | D240 | Hold WM_QUIT behind pending messages (M9 Task 04) | active | M9 | — | — | [D240-hold-wm-quit-behind-pending-messages-m9-task-04.md](D240-hold-wm-quit-behind-pending-messages-m9-task-04.md) |
-| D241 | M9 host profiles, result schema and native evidence replay (M9 Task 05) | active | M9 | — | — | [D241-m9-host-profiles-result-schema-and-native-evidence-replay-m9-task-05.md](D241-m9-host-profiles-result-schema-and-native-evidence-replay-m9-task-05.md) |
+| D241 | M9 host profiles, result schema and native evidence replay (M9 Task 05) | active | M9 | D317 | — | [D241-m9-host-profiles-result-schema-and-native-evidence-replay-m9-task-05.md](D241-m9-host-profiles-result-schema-and-native-evidence-replay-m9-task-05.md) |
 | D242 | M9 win32-tier target set: Notepad++, SumatraPDF, Chocolate Doom and OpenTTD (M9 Task 05) | active | M9 | — | — | [D242-m9-target-set-notepad-plus-plus-sumatrapdf-chocolate-doom-and-openttd-m9-task-05.md](D242-m9-target-set-notepad-plus-plus-sumatrapdf-chocolate-doom-and-openttd-m9-task-05.md) |
 | D243 | M9 Task 06: the unified NT wait contract, readiness sources and the alert channel | active | M9 | D247 | — | [D243-m9-task-06-unified-nt-wait-contract-readiness-sources-and-alert-channel.md](D243-m9-task-06-unified-nt-wait-contract-readiness-sources-and-alert-channel.md) |
 | D244 | M9 Task 06 closed with its native Windows run deferred; Task 07 unblocked (M9) | active | M9 | — | — | [D244-m9-task-06-closed-with-its-native-windows-run-deferred-m9-task-07-unblocked.md](D244-m9-task-06-closed-with-its-native-windows-run-deferred-m9-task-07-unblocked.md) |
@@ -341,5 +341,6 @@ is in `claude.md`, section "Decisions".
 | D314 | M9 Task 20: the process manifest, version, code page and DPI at startup (amends D59, D48) | active | M9 | — | — | [D314-m9-task-20-the-process-manifest-version-code-page-and-dpi-at-startup-amends-d59-d48.md](D314-m9-task-20-the-process-manifest-version-code-page-and-dpi-at-startup-amends-d59-d48.md) |
 | D315 | M9 Task 20: activation contexts: handles, stacks, cookies and inheritance | active | M9 | — | — | [D315-m9-task-20-activation-contexts-handles-stacks-cookies-and-inheritance.md](D315-m9-task-20-activation-contexts-handles-stacks-cookies-and-inheritance.md) |
 | D316 | M9 Task 20: the built-in assembly store and dependency resolution | active | M9 | — | — | [D316-m9-task-20-the-built-in-assembly-store-and-dependency-resolution.md](D316-m9-task-20-the-built-in-assembly-store-and-dependency-resolution.md) |
+| D317 | Per-case observation files for native evidence shared by several cases | active | M9 | — | — | [D317-per-case-observation-files-for-native-evidence-shared-by-several-cases.md](D317-per-case-observation-files-for-native-evidence-shared-by-several-cases.md) |
 
 <!-- index:end -->

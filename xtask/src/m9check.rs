@@ -22,8 +22,10 @@
 //!   PipeWire session, and an owned PipeWire instance is Task 31's.
 //! - `native-windows` never executes here. It replays a recorded native run
 //!   (`windows-evidence`, or `--evidence <dir>` for one case): the files are
-//!   checked against `SHA256SUMS`, the OS build in `observation.txt` against
-//!   the build capture, and the outputs against the case's expectations.
+//!   checked against `SHA256SUMS`, the OS build in the observation against
+//!   the build capture, and the outputs against the case's expectations. The
+//!   observation is `observation-<case>.txt` when the folder has one (a run
+//!   of several claimed cases), else `observation.txt`.
 //! - The case runs go through `conformance`'s runner: lossless argv, staged
 //!   and hash-checked programs, fixtures, file-effect comparison, bounded
 //!   time and process-group cleanup by exact PID.
@@ -676,10 +678,18 @@ pub fn replay_native(root: &Path, case: &Case, dir: &str, release_required: bool
 
 type Replayed = (Status, Vec<String>, Vec<(String, Json)>);
 
+/// The observation of `case` in the evidence folder `base`: its own
+/// `observation-<case>.txt` when the folder records several claimed cases,
+/// else the folder's `observation.txt`.
+fn observation_file(base: &Path, case: &Case) -> String {
+    let own = format!("observation-{}.txt", case.name);
+    if base.join(&own).is_file() { own } else { "observation.txt".into() }
+}
+
 fn replay_inner(root: &Path, case: &Case, dir: &str) -> Result<Replayed> {
     corpus::safe_relative(dir)?;
     let base = root.join(dir);
-    let obs = parse_observation(&util::read(&base.join("observation.txt"))?)?;
+    let obs = parse_observation(&util::read(&base.join(observation_file(&base, case)))?)?;
     let f = |k: &str| obs.fields[k].as_str();
     if f("case") != case.name {
         return Err(format!("observation is for case {}, not {}", f("case"), case.name));
@@ -1412,6 +1422,34 @@ mod tests {
                 std::env::temp_dir().join(format!("minwine-m9check-{d}-{}", std::process::id())),
             );
         }
+    }
+
+    #[test]
+    fn native_replay_reads_a_per_case_observation_first() {
+        let host = HostMeta {
+            profiles: vec![Profile::NativeWindows],
+            release: vec![Profile::NativeWindows],
+            windows_evidence: None,
+        };
+        let t = case("t", false, host.clone());
+        let u = Case { exe: "t.exe".into(), ..case("u", false, host) };
+        let root = scratch("replay-per-case");
+        let dir = evidence(&root, "0", "t: pass\n", "26300");
+        let ev = root.join(&dir);
+        let shared = std::fs::read_to_string(ev.join("observation.txt")).unwrap();
+        // Without its own file, u reads observation.txt, which is t's.
+        assert_eq!(replay_native(&root, &u, &dir, true).status, Status::Error);
+        // u's own file wins; t still reads observation.txt.
+        std::fs::write(ev.join("observation-u.txt"), shared.replace("case = t", "case = u")).unwrap();
+        let o = replay_native(&root, &u, &dir, true);
+        assert_eq!(o.status, Status::Pass, "{:?}", o.details);
+        assert_eq!(replay_native(&root, &t, &dir, true).status, Status::Pass);
+        // t's own file is read in preference to observation.txt, even when wrong.
+        std::fs::write(ev.join("observation-t.txt"), shared.replace("case = t", "case = u")).unwrap();
+        let o = replay_native(&root, &t, &dir, true);
+        assert_eq!(o.status, Status::Error);
+        assert!(o.details[0].contains("for case u"), "{:?}", o.details);
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]

@@ -1,0 +1,26 @@
+# Native Windows observation manifest (case m9_tpio, native run 43282231905). Written after the run
+# (2026-11-15) from the files in this folder: workflow m9-iocp-windows wrote none then. The run.ps1
+# and exe lines of SHA256SUMS were added with it: run.ps1 copied from docs/m9-evidence/task12-windows/run.ps1,
+# whose only version before 4d5d922 is b6b9dca's, so it is the one the run used (built at f84492b);
+# the exe hash from hashes-run.txt (the run job checked it against the build job's hash; that job's SHA256SUMS was not kept). This file is itself not listed. This folder records m9_iocp and m9_tpio, each with its own observation-<case>.txt.
+schema = minwine-m9-observation/1
+case = m9_tpio
+host = GitHub-hosted runner windows-2025, image win25-vs2026 20261103.298.1 (workflow m9-iocp-windows, run 43282231905)
+recorded = 2026-11-12
+product = Windows Server 2025 Datacenter
+display-version = 24H2
+os-version = 10.0.26100.33674
+os-build = 26100
+os-ubr = 33674
+build-capture = winver.txt
+source = tests/guest-progs/m9_tpio.c
+source-revision = f84492b
+source-revision-basis = built by workflow m9-iocp-windows (run 43282231905) on ubuntu-24.04 from the commit it ran on, with cargo xtask guest-dlls --release and cargo xtask guest-progs; PE builds are not bit-reproducible, so the exe hash is recorded and not matched to a rebuild
+exe = m9_tpio.exe
+exe-sha256 = 77f9cffbbf993e23fbd07cb718f56fd8d997157130edcee8c1d961b3c89fb062
+not-retained = m9_tpio.exe
+not-retained = m9_iocp.exe
+runner = run.ps1
+stdout = m9_tpio-stdout.txt
+stderr = m9_tpio-stderr.txt
+exit = m9_tpio-exit.txt

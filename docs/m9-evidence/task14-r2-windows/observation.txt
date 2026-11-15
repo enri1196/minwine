@@ -1,0 +1,25 @@
+# Native Windows observation manifest (case m9_createprocess, native run 43393652866). Written after the run
+# (2026-11-15) from the files in this folder: workflow m9-inherit-windows wrote none then. The run.ps1
+# and exe lines of SHA256SUMS were added with it: run.ps1 copied from docs/m9-evidence/task13-windows/run.ps1,
+# whose only version before 4d5d922 is 5fca252's, so it is the one the run used (built at 86a465f);
+# the exe hash from build-SHA256SUMS and hashes-run.txt, which agree. This file is itself not listed.
+schema = minwine-m9-observation/1
+case = m9_createprocess
+host = GitHub-hosted runner windows-2025, image win25-vs2026 20261103.298.1 (workflow m9-inherit-windows, run 43393652866)
+recorded = 2026-11-13
+product = Windows Server 2025 Datacenter
+display-version = 24H2
+os-version = 10.0.26100.33674
+os-build = 26100
+os-ubr = 33674
+build-capture = winver.txt
+source = tests/guest-progs/m9_createprocess.c
+source-revision = 86a465f
+source-revision-basis = built by workflow m9-inherit-windows (run 43393652866) on ubuntu-24.04 from the commit it ran on, with cargo xtask guest-dlls --release and cargo xtask guest-progs; PE builds are not bit-reproducible, so the exe hash is recorded and not matched to a rebuild
+exe = m9_createprocess.exe
+exe-sha256 = 39b9f5aff34a22273cc3e700665c43d995cce73c81b095f78f70aad6014af554
+not-retained = m9_createprocess.exe
+runner = run.ps1
+stdout = m9_createprocess-stdout.txt
+stderr = m9_createprocess-stderr.txt
+exit = m9_createprocess-exit.txt

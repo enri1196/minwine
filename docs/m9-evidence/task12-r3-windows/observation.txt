@@ -1,0 +1,25 @@
+# Native Windows observation manifest (case m9_iocp_suspend, native run 43286953807). Written after the run
+# (2026-11-15) from the files in this folder: workflow m9-iocp-windows wrote none then. The run.ps1
+# and exe lines of SHA256SUMS were added with it: run.ps1 copied from docs/m9-evidence/task12-windows/run.ps1,
+# whose only version before 4d5d922 is b6b9dca's, so it is the one the run used (built at 762df79);
+# the exe hash from hashes-run.txt (the run job checked it against the build job's hash; that job's SHA256SUMS was not kept). This file is itself not listed.
+schema = minwine-m9-observation/1
+case = m9_iocp_suspend
+host = GitHub-hosted runner windows-2025, image win25-vs2026 20261103.298.1 (workflow m9-iocp-windows, run 43286953807)
+recorded = 2026-11-12
+product = Windows Server 2025 Datacenter
+display-version = 24H2
+os-version = 10.0.26100.33674
+os-build = 26100
+os-ubr = 33674
+build-capture = winver.txt
+source = tests/guest-progs/m9_iocp_suspend.c
+source-revision = 762df79
+source-revision-basis = built by workflow m9-iocp-windows (run 43286953807) on ubuntu-24.04 from the commit it ran on, with cargo xtask guest-dlls --release and cargo xtask guest-progs; PE builds are not bit-reproducible, so the exe hash is recorded and not matched to a rebuild
+exe = m9_iocp_suspend.exe
+exe-sha256 = 5bc7369af779451905a90076f8bcb05fa9582c8645137b859689b4d0e51f4c06
+not-retained = m9_iocp_suspend.exe
+runner = run.ps1
+stdout = m9_iocp_suspend-stdout.txt
+stderr = m9_iocp_suspend-stderr.txt
+exit = m9_iocp_suspend-exit.txt
