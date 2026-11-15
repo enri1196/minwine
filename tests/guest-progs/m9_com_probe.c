@@ -195,7 +195,7 @@ static DWORD run_on(int init, void (*fn)(void *), void *arg) {
     HANDLE h = start(&j);
     if (!h)
         return 0;
-    if (WaitForSingleObject(h, 20000) != WAIT_OBJECT_0)
+    if (WaitForSingleObject(h, 40000) != WAIT_OBJECT_0)
         obs_s("run-on", "timeout", "yes");
     CloseHandle(h);
     return j.tid;
@@ -1320,9 +1320,10 @@ static void actctx_in_thread(void *p) {
 }
 
 static void family_actctx(void) {
+    // Next to the exe and the server (run r3: from the temporary
+    // directory, the file was looked for beside the manifest).
     WCHAR path[MAX_PATH];
-    GetTempPathW(MAX_PATH, path);
-    wput(wput(path + wlen(path), L"m9_com_probe_"), L"");
+    wput(wput(path, exe_dir), L"m9_com_probe_");
     WCHAR *e = path + wlen(path);
     wnum(e, GetCurrentProcessId());
     wput(path + wlen(path), L".manifest");
@@ -1682,6 +1683,12 @@ static void marshal_client(void *p) {
         obs_hr("marshal-after-disconnect-qi", t, hr);
         if (q)
             IUnknown_Release(q);
+        // An IID never asked (run r3: a cached answer succeeded).
+        q = 0;
+        hr = IUnknown_QueryInterface(u, &IID_IRunnableObject_, (void **)&q);
+        obs_hr("marshal-after-disconnect-qi-new", t, hr);
+        if (q)
+            IUnknown_Release(q);
         obs("marshal-proxy-release", t, IUnknown_Release(u));
     }
     // The custom interface: no proxy/stub.
@@ -2022,24 +2029,6 @@ static void waits(void *p) {
     obs("wait-apc-runs-not-alertable", t, apc_runs);
     W("apc-alertable", CoWaitForMultipleHandles(COWAIT_ALERTABLE, 10, 1, &off, &idx));
     obs("wait-apc-runs-alertable", t, apc_runs);
-    // A posted thread message: is it dispatched, kept, or removed?
-    MSG msg;
-    PeekMessageW(&msg, 0, 0, 0, PM_NOREMOVE); // make the queue
-    PostThreadMessageW(GetCurrentThreadId(), WM_USER + 7, 0, 0);
-    W("posted", CoWaitForMultipleHandles(0, 10, 1, &off, &idx));
-    obs_s("wait-posted-still-queued", t, yn(PeekMessageW(&msg, 0, WM_USER + 7, WM_USER + 7, PM_REMOVE)));
-    PostThreadMessageW(GetCurrentThreadId(), WM_USER + 7, 0, 0);
-    W("posted-inputavailable", CoWaitForMultipleHandles(COWAIT_INPUTAVAILABLE, 10, 1, &off, &idx));
-    obs_s("wait-posted-inputavailable-still-queued", t, yn(PeekMessageW(&msg, 0, WM_USER + 7, WM_USER + 7, PM_REMOVE)));
-    PostThreadMessageW(GetCurrentThreadId(), WM_USER + 7, 0, 0);
-    W("posted-dispatch-window", CoWaitForMultipleHandles(COWAIT_DISPATCH_WINDOW_MESSAGES, 10, 1, &off, &idx));
-    obs_s("wait-posted-dispatch-window-still-queued", t, yn(PeekMessageW(&msg, 0, WM_USER + 7, WM_USER + 7, PM_REMOVE)));
-    PostThreadMessageW(GetCurrentThreadId(), WM_USER + 7, 0, 0);
-    W("posted-dispatch-calls", CoWaitForMultipleHandles(COWAIT_DISPATCH_CALLS, 10, 1, &off, &idx));
-    obs_s("wait-posted-dispatch-calls-still-queued", t, yn(PeekMessageW(&msg, 0, WM_USER + 7, WM_USER + 7, PM_REMOVE)));
-    PostQuitMessage(3);
-    W("quit", CoWaitForMultipleHandles(0, 10, 1, &off, &idx));
-    obs_s("wait-quit-still-queued", t, yn(PeekMessageW(&msg, 0, WM_QUIT, WM_QUIT, PM_REMOVE)));
     W("objects-signaled", CoWaitForMultipleObjects(CWMO_DEFAULT, 0, 1, &on, &idx));
     W("objects-timeout", CoWaitForMultipleObjects(CWMO_DEFAULT, 10, 1, &off, &idx));
     W("objects-dispatch-calls", CoWaitForMultipleObjects(CWMO_DISPATCH_CALLS, 0, 1, &on, &idx));
@@ -2054,10 +2043,90 @@ static void waits(void *p) {
     CloseHandle(mx);
 }
 
+// A posted thread message during a wait: dispatched, kept or removed?
+// Each case on its own thread, at most 5 s (run r3: in an STA, the
+// COWAIT_INPUTAVAILABLE case did not return).
+typedef struct {
+    const char *apt;
+    const char *name;
+    DWORD flags;
+    int quit;
+} posted_case;
+
+static void posted_run(void *p) {
+    posted_case *c = (posted_case *)p;
+    char tag[64];
+    int n = 0;
+    for (const char *a = c->apt; *a; a++)
+        tag[n++] = *a;
+    tag[n++] = '-';
+    for (const char *a = c->name; *a; a++)
+        tag[n++] = *a;
+    tag[n] = 0;
+    HANDLE off = CreateEventW(0, TRUE, FALSE, 0);
+    MSG msg;
+    PeekMessageW(&msg, 0, 0, 0, PM_NOREMOVE); // make the queue
+    if (c->quit)
+        PostQuitMessage(3);
+    else
+        PostThreadMessageW(GetCurrentThreadId(), WM_USER + 7, 0, 0);
+    DWORD idx = 0xAAAA;
+    HRESULT hr = CoWaitForMultipleHandles(c->flags, 10, 1, &off, &idx);
+    head("wait-posted", tag);
+    hex((unsigned)hr);
+    out(" index=");
+    if (idx == 0xAAAA)
+        out("untouched");
+    else
+        hex(idx);
+    UINT m = c->quit ? WM_QUIT : WM_USER + 7;
+    out(" still-queued=");
+    out(yn(PeekMessageW(&msg, 0, m, m, PM_REMOVE)));
+    out("\n");
+    CloseHandle(off);
+}
+
+static void posted_cases(int init, const char *apt) {
+    static const struct {
+        const char *n;
+        DWORD flags;
+        int quit;
+    } cs[] = {{"default", 0, 0},
+              {"dispatch-calls", COWAIT_DISPATCH_CALLS, 0},
+              {"dispatch-window", COWAIT_DISPATCH_WINDOW_MESSAGES, 0},
+              {"inputavailable", COWAIT_INPUTAVAILABLE, 0},
+              {"quit", 0, 1},
+              {"quit-dispatch-window", COWAIT_DISPATCH_WINDOW_MESSAGES, 1},
+              {0, 0, 0}};
+    static posted_case pc[8];
+    for (int i = 0; cs[i].n; i++) {
+        pc[i].apt = apt;
+        pc[i].name = cs[i].n;
+        pc[i].flags = cs[i].flags;
+        pc[i].quit = cs[i].quit;
+        job *j = (job *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(job));
+        j->fn = posted_run;
+        j->arg = &pc[i];
+        j->init = init != 0;
+        j->model = init ? (DWORD)(init - 1) : 0;
+        HANDLE h = start(j);
+        if (h && WaitForSingleObject(h, 5000) != WAIT_OBJECT_0) {
+            head("wait-posted-hung", apt);
+            out(cs[i].n);
+            out("\n");
+        }
+        if (h)
+            CloseHandle(h);
+    }
+}
+
 static void family_wait(void) {
     run_on(0, waits, (void *)"uninit");
     run_on(MTA, waits, (void *)"mta");
     run_on(STA, waits, (void *)"sta");
+    posted_cases(0, "uninit");
+    posted_cases(MTA, "mta");
+    posted_cases(STA, "sta");
 }
 
 // ------------------------------------------------------------ bstr
@@ -2926,6 +2995,12 @@ static void family_fatal(void) {
         STARTUPINFOW si;
         zero(&si, sizeof si);
         si.cb = sizeof si;
+        si.dwFlags = STARTF_USESTDHANDLES;
+        si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+        si.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
+        si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+        SetHandleInformation(si.hStdOutput, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+        SetHandleInformation(si.hStdError, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
         PROCESS_INFORMATION pi;
         zero(&pi, sizeof pi);
         char t[4] = {(char)('0' + n), 0};

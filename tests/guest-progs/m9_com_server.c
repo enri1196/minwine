@@ -1,6 +1,6 @@
 // level: kernel32-only
 // output: dll
-// cflags: -ffreestanding -fno-builtin -D_WIN32_WINNT=0x0A00
+// cflags: -ffreestanding -fno-builtin -fasynchronous-unwind-tables -D_WIN32_WINNT=0x0A00
 //
 // M9 Task 21: an original in-process COM server for the COM probe and
 // fixture (m9_com_probe.c, m9_com.c). It serves every CLSID of the form
@@ -285,7 +285,7 @@ static HRESULT STDMETHODCALLTYPE f_lock(IClassFactory *f, BOOL lock) {
     return S_OK;
 }
 static const IClassFactoryVtbl factory_vt = {f_qi, f_addref, f_release, f_create, f_lock};
-static factory factories[16];
+static factory factories[0x20];
 
 // ------------------------------------------------------------ exports
 
@@ -298,7 +298,7 @@ __declspec(dllexport) HRESULT WINAPI DllGetClassObject(REFCLSID clsid, REFIID ri
     if (!out)
         return E_POINTER;
     *out = 0;
-    if (kind < 0 || kind >= 16 || kind == 0x06)
+    if (kind < 0 || kind >= 0x20 || kind == 0x06)
         return CLASS_E_CLASSNOTAVAILABLE;
     factories[kind].vtbl = &factory_vt;
     factories[kind].kind = kind;
