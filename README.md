@@ -94,6 +94,15 @@ D307): predefined keys, `HKEY_CLASSES_ROOT`'s two halves, the 32-bit view,
 change notification across processes, and Windows hive files (save, load,
 restore, application hives).
 
+COM is in-process (D318 to D322): new `combase.dll`, `ole32.dll` (which
+forwards to it, as Windows 10's does) and `oleaut32.dll` (at Windows'
+ordinals). Apartments and their counts, `CoCreateInstance` of in-process
+servers found through registered class objects, an activation context or
+`HKEY_CLASSES_ROOT`, with each threading model's apartment, unloading,
+standard marshaling of IUnknown, IClassFactory and IStream between
+apartments, `CoWaitForMultipleHandles`, BSTR, VARIANT, SAFEARRAY and error
+objects. Out-of-process servers and DCOM are not supported.
+
 Application manifests (an exe's `RT_MANIFEST` resource, else
 `<exe>.manifest`) are read before any guest code runs (D313, D314): their
 `supportedOS` decides what `GetVersionEx` and `VerifyVersionInfo` report,

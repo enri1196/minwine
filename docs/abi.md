@@ -1599,3 +1599,34 @@ process default.
 
 New prefixes get `C:\Windows\WinSxS\Manifests\` with the built-in store's
 manifests (D316); their files resolve to `C:\Windows\System32`.
+
+## M9 COM (D318 to D322)
+
+No new call: combase keeps apartments, stubs, proxies and call queues in
+guest memory. Guest-visible details:
+
+- **Exports.** ole32 forwards to combase the functions Windows 10's ole32
+  forwards (native run r2); oleaut32's exports carry Windows' ordinals.
+  A guest DLL's `exports.def` line `Name @N` makes guest-build emit
+  `-export:Name,@N`; such a function is exported through an assembly label
+  that jumps to it (rustc would otherwise export it at an ordinal of its
+  choosing), and `check-guest-binaries` checks the ordinal.
+- **The pump hook.** `HANDLE minwine_com_set_pump(void (*pump)(void))`, a
+  combase export of minwine's own (D320): an STA's waits call `pump` each
+  time they wake and wake when the returned auto-reset event is signalled;
+  NULL removes the pump. Task 23 sets it to the real message pump.
+- **BSTR.** A process-heap block: 4 bytes of padding, the byte length, the
+  string, a NUL unit; the BSTR points 8 bytes into the block (8 mod 16),
+  `crates/com/src/bstr.rs`. combase makes error objects' strings the same
+  way, so oleaut32's `SysFreeString` frees them.
+- **Marshal data.** 68 bytes: `MEOW`, `OBJREF_STANDARD`, the IID, a
+  STDOBJREF whose OXID, OID and IPID are combase's per-process numbers,
+  an empty resolver address; the free-threaded marshaler's data is
+  `OBJREF_CUSTOM` with `CLSID_InProcFreeMarshaler` and the object's
+  address (`crates/com/src/objref.rs`). Neither means anything outside
+  the process.
+- **COM server lookups.** `RtlFindActivationContextSectionGuid` for the COM
+  server section sets `lpSectionGlobalData`/`ulSectionGlobalDataLength`
+  to the compiled context, whose entry names the ProgID and DLL by offset
+  (D319).
+

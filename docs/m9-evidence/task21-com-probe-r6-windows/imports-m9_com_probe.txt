@@ -1,0 +1,217 @@
+
+build-output/m9_com_probe.exe:	file format coff-x86-64
+Characteristics 0x22
+	executable
+	large address aware
+
+Time/Date               Sun Nov 15 22:23:51 2026
+Magic                   020b	(PE32+)
+MajorLinkerVersion      14
+MinorLinkerVersion      0
+SizeOfCode              0000000000015000
+SizeOfInitializedData   0000000000008400
+SizeOfUninitializedData 0000000000000000
+AddressOfEntryPoint     0000000000001000
+BaseOfCode              0000000000001000
+ImageBase               0000000140000000
+SectionAlignment        00001000
+FileAlignment           00000200
+MajorOSystemVersion     6
+MinorOSystemVersion     0
+MajorImageVersion       0
+MinorImageVersion       0
+MajorSubsystemVersion   6
+MinorSubsystemVersion   0
+Win32Version            00000000
+SizeOfImage             00022000
+SizeOfHeaders           00000400
+CheckSum                00000000
+Subsystem               00000003	(Windows CUI)
+DllCharacteristics      00008160
+					HIGH_ENTROPY_VA
+					DYNAMIC_BASE
+					NX_COMPAT
+					TERMINAL_SERVER_AWARE
+SizeOfStackReserve      0000000000100000
+SizeOfStackCommit       0000000000001000
+SizeOfHeapReserve       0000000000100000
+SizeOfHeapCommit        0000000000001000
+LoaderFlags             00000000
+NumberOfRvaAndSizes     00000010
+
+The Data Directory
+Entry 0 0000000000000000 00000000 Export Directory [.edata (or where ever we found it)]
+Entry 1 000000000001bbb0 00000078 Import Directory [parts of .idata]
+Entry 2 0000000000000000 00000000 Resource Directory [.rsrc]
+Entry 3 0000000000020000 00000390 Exception Directory [.pdata]
+Entry 4 0000000000000000 00000000 Security Directory
+Entry 5 0000000000021000 000002e4 Base Relocation Directory [.reloc]
+Entry 6 000000000001e000 0000001c Debug Directory
+Entry 7 0000000000000000 00000000 Description Directory
+Entry 8 0000000000000000 00000000 Special Directory
+Entry 9 0000000000000000 00000000 Thread Storage Directory [.tls]
+Entry a 0000000000000000 00000000 Load Configuration Directory
+Entry b 0000000000000000 00000000 Bound Import Directory
+Entry c 000000000001c070 00000448 Import Address Table Directory
+Entry d 0000000000000000 00000000 Delay Import Directory
+Entry e 0000000000000000 00000000 CLR Runtime Header
+Entry f 0000000000000000 00000000 Reserved
+
+The Import Tables:
+  lookup 0001bc28 time 00000000 fwd 00000000 name 0001ce7e addr 0001c070
+
+    DLL Name: ADVAPI32.dll
+    Hint/Ord  Name
+           0  RegCloseKey
+           0  RegCreateKeyExW
+           0  RegDeleteTreeW
+           0  RegSetValueExW
+
+  lookup 0001bc50 time 00000000 fwd 00000000 name 0001ce8b addr 0001c098
+
+    DLL Name: USER32.dll
+    Hint/Ord  Name
+           0  CreateWindowExW
+           0  DefWindowProcW
+           0  DestroyWindow
+           0  GetPropW
+           0  PeekMessageW
+           0  PostQuitMessage
+           0  PostThreadMessageW
+           0  RegisterClassExW
+
+  lookup 0001bc98 time 00000000 fwd 00000000 name 0001ce96 addr 0001c0e0
+
+    DLL Name: ole32.dll
+    Hint/Ord  Name
+           0  CLSIDFromProgID
+           0  CLSIDFromString
+           0  CoAddRefServerProcess
+           0  CoCreateGuid
+           0  CoCreateInstance
+           0  CoCreateInstanceEx
+           0  CoDisconnectObject
+           0  CoFreeUnusedLibraries
+           0  CoFreeUnusedLibrariesEx
+           0  CoGetApartmentType
+           0  CoGetClassObject
+           0  CoGetContextToken
+           0  CoGetCurrentProcess
+           0  CoGetInterfaceAndReleaseStream
+           0  CoGetMalloc
+           0  CoInitialize
+           0  CoInitializeEx
+           0  CoMarshalInterThreadInterfaceInStream
+           0  CoMarshalInterface
+           0  CoQueryProxyBlanket
+           0  CoRegisterClassObject
+           0  CoReleaseMarshalData
+           0  CoReleaseServerProcess
+           0  CoRevokeClassObject
+           0  CoSetProxyBlanket
+           0  CoTaskMemAlloc
+           0  CoTaskMemFree
+           0  CoTaskMemRealloc
+           0  CoUninitialize
+           0  CoUnmarshalInterface
+           0  CoWaitForMultipleHandles
+           0  CreateErrorInfo
+           0  CreateStreamOnHGlobal
+           0  GetErrorInfo
+           0  GetHGlobalFromStream
+           0  IIDFromString
+           0  OleInitialize
+           0  OleRun
+           0  OleUninitialize
+           0  ProgIDFromCLSID
+           0  RegisterDragDrop
+           0  ReleaseStgMedium
+           0  RevokeDragDrop
+           0  SetErrorInfo
+           0  StringFromCLSID
+           0  StringFromGUID2
+           0  StringFromIID
+
+  lookup 0001be18 time 00000000 fwd 00000000 name 0001cea0 addr 0001c260
+
+    DLL Name: OLEAUT32.dll
+    Hint/Ord  Name
+           0  SafeArrayAccessData
+           0  SafeArrayCopy
+           0  SafeArrayCreate
+           0  SafeArrayCreateVector
+           0  SafeArrayDestroy
+           0  SafeArrayGetDim
+           0  SafeArrayGetElement
+           0  SafeArrayGetElemsize
+           0  SafeArrayGetLBound
+           0  SafeArrayGetUBound
+           0  SafeArrayGetVartype
+           0  SafeArrayLock
+           0  SafeArrayPutElement
+           0  SafeArrayUnaccessData
+           0  SafeArrayUnlock
+           0  SysAllocString
+           0  SysAllocStringByteLen
+           0  SysAllocStringLen
+           0  SysFreeString
+           0  SysReAllocString
+           0  SysReAllocStringLen
+           0  SysStringByteLen
+           0  SysStringLen
+           0  VariantChangeType
+           0  VariantChangeTypeEx
+           0  VariantClear
+           0  VariantCopy
+           0  VariantCopyInd
+           0  VariantInit
+
+  lookup 0001bf08 time 00000000 fwd 00000000 name 0001cead addr 0001c350
+
+    DLL Name: KERNEL32.dll
+    Hint/Ord  Name
+           0  ActivateActCtx
+           0  CloseHandle
+           0  CompareStringOrdinal
+           0  CreateActCtxW
+           0  CreateEventW
+           0  CreateFileW
+           0  CreateMutexW
+           0  CreateProcessW
+           0  CreateThread
+           0  DeactivateActCtx
+           0  DeleteFileW
+           0  ExitProcess
+           0  GetCommandLineW
+           0  GetCurrentProcessId
+           0  GetCurrentThread
+           0  GetCurrentThreadId
+           0  GetExitCodeProcess
+           0  GetFileAttributesW
+           0  GetLastError
+           0  GetModuleFileNameW
+           0  GetModuleHandleExW
+           0  GetModuleHandleW
+           0  GetProcAddress
+           0  GetProcessHeap
+           0  GetStdHandle
+           0  GlobalAlloc
+           0  GlobalFree
+           0  GlobalSize
+           0  HeapAlloc
+           0  HeapSize
+           0  LoadLibraryW
+           0  QueueUserAPC
+           0  RaiseException
+           0  ReleaseActCtx
+           0  ReleaseMutex
+           0  ResetEvent
+           0  SetEvent
+           0  SetHandleInformation
+           0  SetLastError
+           0  Sleep
+           0  TerminateProcess
+           0  WaitForSingleObject
+           0  WriteFile
+           0  __C_specific_handler
+

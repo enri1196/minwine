@@ -193,10 +193,11 @@ pub const DATE_MIN: f64 = -657_434.0;
 pub const DATE_MAX: f64 = 2_958_466.0;
 
 fn date_ok(d: f64) -> Result<f64, u32> {
-    if d >= DATE_MIN && d < DATE_MAX { Ok(d) } else { Err(hr::DISP_E_OVERFLOW) }
+    if (DATE_MIN..DATE_MAX).contains(&d) { Ok(d) } else { Err(hr::DISP_E_OVERFLOW) }
 }
 
-const CY_LIMIT: f64 = 922_337_203_685_477.5807;
+/// The largest currency value, 922,337,203,685,477.5807, as an f64.
+const CY_LIMIT: f64 = 922_337_203_685_477.6;
 
 /// Convert a scalar to type `to` (not BSTR: the caller formats).
 pub fn convert(src: Val, to: u16) -> Result<Val, u32> {
@@ -422,10 +423,11 @@ pub fn parse(s: &[u16], loc: Locale) -> Option<Num> {
         return None;
     }
     let text = core::str::from_utf8(&buf[..len]).ok()?;
-    if !frac && !exp {
-        if let Ok(v) = text.parse::<i128>() {
-            return Some(Num::Int(v));
-        }
+    if !frac
+        && !exp
+        && let Ok(v) = text.parse::<i128>()
+    {
+        return Some(Num::Int(v));
     }
     text.parse::<f64>().ok().map(Num::Real)
 }
@@ -574,8 +576,11 @@ fn general(x: f64, digits: usize, loc: Locale, out: &mut Text) {
         }
     } else {
         let int_digits = exp as usize + 1;
-        for k in 0..int_digits {
-            out.push(if k < nd { ds[k] } else { b'0' });
+        for &d in ds.iter().take(nd.min(int_digits)) {
+            out.push(d);
+        }
+        for _ in nd..int_digits {
+            out.push(b'0');
         }
         if nd > int_digits {
             out.push(dec);

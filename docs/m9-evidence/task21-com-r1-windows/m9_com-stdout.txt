@@ -1,0 +1,17 @@
+init: ok
+exports: ok
+memory: ok
+guid: ok
+activate: ok
+actctx: ok
+aggregate: ok
+marshal: ok
+wait: ok
+bstr: ok
+variant: ok
+safearray: ok
+errorinfo: ok
+stream: ok
+ole: ok
+fatal: ok
+m9 com: pass
