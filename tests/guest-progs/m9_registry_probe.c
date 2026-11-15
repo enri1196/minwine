@@ -35,7 +35,12 @@
 // - hive: RegSaveKey(Ex) in each format with hex dumps of the files,
 //   RegLoadAppKey, RegLoadKey/RegUnLoadKey, RegRestoreKey, RegReplaceKey,
 //   NtCompactKeys, NtCompressKey, privileges;
-// - misc: transacted functions, reflection, the predefined cache.
+// - misc: transacted functions, reflection, the predefined cache;
+// - connect: RegConnectRegistry with this machine's own name.
+// r2 (run 43700954994 hung in the kernel past run.ps1's kill and left no
+// output): every family runs in its own thread, at most 60 s, after a
+// "begin" line, and the probe stops at the first family that does not end;
+// no 100 MiB value; the own-name RegConnectRegistry cases are last.
 // Every key it makes is under HKCU\Software\mwprobe-<pid> or
 // HKLM\SOFTWARE\mwprobe-<pid> and removed at the end. The probe exits 0.
 
@@ -780,8 +785,8 @@ static void limits_family(void) {
     close_key(cur);
     obs("limits-delete-deep-tree", "", RegDeleteTreeW(t, L"deep"));
     // Data sizes.
-    unsigned long long sizes[] = {0, 1, 4, 5, 16344, 16345, 1 << 20, 64ull << 20, (64ull << 20) + 1, 100ull << 20};
-    unsigned char *mem = (unsigned char *)VirtualAlloc(0, (100u << 20) + 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    unsigned long long sizes[] = {0, 1, 4, 5, 16344, 16345, 1 << 20, 64ull << 20, (64ull << 20) + 1};
+    unsigned char *mem = (unsigned char *)VirtualAlloc(0, (65u << 20) + 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
     for (unsigned i = 0; i < sizeof sizes / sizeof sizes[0] && mem; i++) {
         for (unsigned long long j = 0; j < sizes[i]; j += 4096)
             mem[j] = (unsigned char)j;
@@ -800,7 +805,7 @@ static void limits_family(void) {
     }
     if (mem) {
         // Read the largest one back.
-        DWORD sz = (100u << 20) + 4096;
+        DWORD sz = (65u << 20) + 4096;
         LONG q = RegQueryValueExW(t, L"data", 0, 0, mem, &sz);
         obs2("limits-data-readback", "", q, sz);
         VirtualFree(mem, 0, MEM_RELEASE);
@@ -1876,17 +1881,6 @@ static void predef_family(void) {
     k = 0;
     r = RegConnectRegistryW(0, HKEY_USERS, &k);
     obs("predef-connect-hku", "", r);
-    close_key(k);
-    k = 0;
-    WCHAR cn[MAX_COMPUTERNAME_LENGTH + 4] = L"\\\\";
-    DWORD cnl = MAX_COMPUTERNAME_LENGTH + 1;
-    GetComputerNameW(cn + 2, &cnl);
-    r = RegConnectRegistryW(cn, HKEY_LOCAL_MACHINE, &k);
-    obs("predef-connect-own-name", "", r);
-    close_key(k);
-    k = 0;
-    r = RegConnectRegistryW(cn + 2, HKEY_LOCAL_MACHINE, &k);
-    obs("predef-connect-own-name-no-slashes", "", r);
     close_key(k);
     k = 0;
     typedef LONG(WINAPI * connect_ex_fn)(LPCWSTR, HKEY, ULONG, PHKEY);
@@ -3014,6 +3008,51 @@ static void misc_family(void) {
     obs("misc-flush-hklm", "", RegFlushKey(HKEY_LOCAL_MACHINE));
 }
 
+// ------------------------------------------------------------ connect
+
+static void connect_family(void) {
+    HKEY k = 0;
+    LONG r;
+    WCHAR cn[MAX_COMPUTERNAME_LENGTH + 4] = L"\\\\";
+    DWORD cnl = MAX_COMPUTERNAME_LENGTH + 1;
+    GetComputerNameW(cn + 2, &cnl);
+    r = RegConnectRegistryW(cn, HKEY_LOCAL_MACHINE, &k);
+    obs("predef-connect-own-name", "", r);
+    close_key(k);
+    k = 0;
+    r = RegConnectRegistryW(cn + 2, HKEY_LOCAL_MACHINE, &k);
+    obs("predef-connect-own-name-no-slashes", "", r);
+    close_key(k);
+    k = 0;
+}
+
+// ------------------------------------------------------------ runner
+
+static DWORD WINAPI family_thread(void *f) {
+    ((void (*)(void))f)();
+    return 0;
+}
+
+/// Run one family in its own thread, at most 60 s. False if it did not end:
+/// the probe stops there (a call stuck in the kernel may hold locks the
+/// next families need).
+static int family(const char *name, void (*f)(void)) {
+    head("begin", name);
+    out("\n");
+    HANDLE th = CreateThread(0, 0, family_thread, (void *)f, 0, 0);
+    if (!th) {
+        obs("family-thread-error", name, GetLastError());
+        return 1;
+    }
+    DWORD w = WaitForSingleObject(th, 60000);
+    CloseHandle(th);
+    if (w != WAIT_OBJECT_0) {
+        obs("family-timeout", name, w);
+        return 0;
+    }
+    return 1;
+}
+
 void entry(void) {
     HMODULE nt = GetModuleHandleW(L"ntdll.dll");
     NtCompactKeys_ = (compact_fn)GetProcAddress(nt, "NtCompactKeys");
@@ -3031,27 +3070,21 @@ void entry(void) {
     wput(e, probe_name);
     lm_root = mk(HKEY_LOCAL_MACHINE, p);
     obs("env-roots", "", (cu_root != 0) + 2 * (lm_root != 0));
-    env_family();
-    layout_family();
-    if (cu_root) {
-        order_family();
-        lastwrite_family();
-        limits_family();
-        volatile_family();
-        deleted_family();
-        access_family();
-        buffers_family();
-        ansi_family();
-        default_family();
-        predef_family();
-        wow64_family();
-        notify_family();
-        nt_family();
-        tree_family();
-        security_family();
-        hive_family();
-        misc_family();
+    int ok = family("env", env_family) && family("layout", layout_family);
+    if (ok && cu_root) {
+        ok = family("order", order_family) && family("lastwrite", lastwrite_family) &&
+             family("limits", limits_family) && family("volatile", volatile_family) &&
+             family("deleted", deleted_family) && family("access", access_family) &&
+             family("buffers", buffers_family) && family("ansi", ansi_family) &&
+             family("default", default_family) && family("predef", predef_family) &&
+             family("wow64", wow64_family) && family("notify", notify_family) && family("nt", nt_family) &&
+             family("tree", tree_family) && family("security", security_family) &&
+             family("hive", hive_family) && family("misc", misc_family) && family("connect", connect_family);
         RegCloseKey(cu_root);
+    }
+    if (!ok) {
+        out("m9 registry probe: incomplete\n");
+        ExitProcess(0);
     }
     // Cleanup.
     e = wput(p, L"Software\\");

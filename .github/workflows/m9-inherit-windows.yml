@@ -104,6 +104,9 @@ jobs:
 
       - name: Run the fixtures and record the outputs
         if: ${{ !cancelled() }}
+        # A program stuck in the kernel can outlive run.ps1's kill: end the
+        # step, so that the outputs written so far are still hashed and kept.
+        timeout-minutes: 12
         shell: pwsh
         run: |
           $programs = $env:PROGRAMS -split '\s+' | Where-Object { $_ }
