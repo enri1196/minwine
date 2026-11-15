@@ -1,0 +1,17 @@
+# M9 Task 19: an observation-only probe of the registry
+# (tests/guest-progs/m9_registry_probe.c): the seeded layout, case folding
+# and enumeration order, last write times, limits, volatile and link keys,
+# deleted keys, access masks, buffer sizes and the NT information classes,
+# the A functions, the default value and the Win 3.1 functions, HKCR
+# merging and predefined handles, WOW64 views, change notification,
+# NtCreateKey/NtRenameKey/NtSetInformationKey, the tree helpers, key
+# security, and RegSaveKey/RegLoadAppKey/RegLoadKey/RegRestoreKey/
+# RegReplaceKey with hex dumps of the saved hive files. No verdict and no
+# golden: every line is an observe line. Native Windows only: its values
+# settle the rules Task 19's decisions record.
+exe = m9_registry_probe.exe
+since = M9
+oracle = no
+timeout-seconds = 280
+profiles = native-windows
+release-profiles = native-windows

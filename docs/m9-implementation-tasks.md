@@ -1655,7 +1655,7 @@ Remaining limitations / follow-up owners: value data over 64 MiB is refused (Win
 Native evidence (user, 2026-11-15): no native run for this task. The storage has no Windows counterpart, and the Windows facts D304 assumes (subkey and value order, the parent's last write time, the name and size limits, the volatile-child error, the seeded layout) are compared when minwine can run the same fixture, in Task 19's `m9_registry`.
 Finished UTC: 2026-11-15 (the user approved marking it done); final revision: the commit that marks it `[DONE]`, after 1a4d415.
 
-### Task 19 [TODO] — Implement NT registry APIs and the advapi32 facade
+### Task 19 [PROGRESS] — Implement NT registry APIs and the advapi32 facade
 
 **Dependencies:** 06, 18. **Primary files:** new NT registry objects/handlers;
 nt-types/nt-abi/ntdll; new `guest-dlls/advapi32`; API-set/import/base tables.
@@ -1686,6 +1686,15 @@ default values and ANSI/Unicode enumeration.
 - [ ] Application registry operations are backed by durable prefix data.
 - [ ] Return/copy-size/access and notification behavior have Windows evidence.
 - [ ] advapi32 build/ABI/coverage entries distinguish registry from unimplemented families.
+
+Execution record
+Owner / agent / session: agent session (Claude Code, desktop), 2026-11-15, continuing from Task 18.
+Claimed UTC: 2026-11-15 (Task 06 [DONE], Task 18 [DONE]).
+Starting branch, HEAD and worktree changes: master at 76dccde, clean.
+Dependency evidence checked: Task 18 [DONE] (D304: `crates/registry`, the prefix store, its change counter and flush hooks; the Windows facts it assumes are compared here); Task 06 [DONE] (the unified wait contract); Tasks 09 to 12 and 16 (pending requests, the reactor, completion ports, the directory-notify model for `NtNotifyChangeKey`); D89, D92, D97, D223, D273.
+User decisions (2026-11-15, before any code): the whole ledger of the task, the hive-file family included (a reader and writer of Windows' regf format for save, load, restore, replace and application hives); a minwine process acts as an elevated administrator (access masks are validated per handle, no ACL denies; key security descriptors are stored and returned); `KEY_WOW64_32KEY` redirects as Windows does for the keys it documents as redirected; native evidence first, from an observation-only probe run through `gh` with the user's approval per run (Task 17's pattern), then the implementation, then the self-checking fixture natively and under minwine.
+Scope-ledger rows: the 245 T19 rows (`registry-nt` 58 in ntdll; `registry-win32` 76 in advapi32 and 111 in the registry and downlevel-advapi32 API sets), all `M9-bounded`, target `later` until Task 47.
+Probe (step 1): `tests/guest-progs/m9_registry_probe.c` and `tests/conformance/m9_registry_probe/case.txt` (`oracle = no`, profile native-windows only, observe lines only, exit 0); kernel32-only level linking llvm-mingw's `advapi32` and `ntdll` import libraries, with the functions Wine lacks resolved through `GetProcAddress`. Families: env, layout, order, lastwrite, limits, volatile (and link keys), deleted, access, buffers, ansi, default (and the Win 3.1 functions), predef (HKCR, predefined handles, override, connect), wow64, notify, nt, tree, security, hive (save in each format with hex dumps, application hives, load/unload, restore, replace), misc. Every key it makes is under `HKCU\Software\mwprobe-<pid>` or `HKLM\SOFTWARE\mwprobe-<pid>`. `cargo xtask guest-progs` 0 (`target/m9/task-19/logs/probe-build-8.log`); a smoke run under the local Wine 11.21 (not evidence; only that it runs to `done` without a fault) exit 0, 3,302 lines (`logs/probe-wine.log`), after making four calls Wine lacks dynamic and two bad-pointer cases safe (`(PVOID)1` became a valid misaligned buffer; the NULL size of `RegGetKeySecurity` was dropped). A native run needs the user's approval.
 
 ### Task 20 [TODO] — Parse manifests and implement activation-context startup behavior
 
