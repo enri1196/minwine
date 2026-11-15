@@ -18,13 +18,19 @@ const CP_ASCII: u32 = 20127;
 const ANSI: u32 = 1252;
 const OEM: u32 = 437;
 
+/// The process's ANSI code page (D314).
+fn acp() -> u32 {
+    crate::ansi::acp()
+}
+
 const MB_ERR_INVALID_CHARS: u32 = 0x8;
 const WC_ERR_INVALID_CHARS: u32 = 0x80;
 
 /// The code page a request means, if we convert it.
 fn resolve(cp: u32) -> Option<u32> {
     match cp {
-        CP_ACP | CP_THREAD_ACP | ANSI => Some(ANSI),
+        CP_ACP | CP_THREAD_ACP => Some(acp()),
+        ANSI => Some(ANSI),
         CP_UTF8 => Some(CP_UTF8),
         CP_ASCII => Some(CP_ASCII),
         _ => None,
@@ -34,7 +40,7 @@ fn resolve(cp: u32) -> Option<u32> {
 /// `UINT GetACP(void)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetACP() -> u32 {
-    ANSI
+    acp()
 }
 
 /// `UINT GetOEMCP(void)`
@@ -350,9 +356,24 @@ fn cmp_a(a: u64, b: u64, fold: fn(u16) -> u16) -> i32 {
         _ => {}
     }
     let (na, nb) = (ptr::strlen(a), ptr::strlen(b));
-    let wa = (0..na as u64).map(|i| cp1252::to_unicode(read_u8(a + i)));
-    let wb = (0..nb as u64).map(|i| cp1252::to_unicode(read_u8(b + i)));
-    sign(rtl::compare(wa, wb, fold))
+    // Through the ANSI code page (D314), into small buffers; longer
+    // strings compare on their first 1024 units.
+    let mut ua = [0u16; 1024];
+    let mut ub = [0u16; 1024];
+    let (mut ka, mut kb) = (0usize, 0usize);
+    crate::ansi::decode(a, na, |u| {
+        if ka < ua.len() {
+            ua[ka] = u;
+            ka += 1;
+        }
+    });
+    crate::ansi::decode(b, nb, |u| {
+        if kb < ub.len() {
+            ub[kb] = u;
+            kb += 1;
+        }
+    });
+    sign(rtl::compare(ua[..ka].iter().copied(), ub[..kb].iter().copied(), fold))
 }
 
 /// `int lstrcmpW(LPCWSTR lpString1, LPCWSTR lpString2)`

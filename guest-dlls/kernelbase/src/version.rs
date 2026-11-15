@@ -13,13 +13,41 @@ use crate::base::{FALSE, TRUE, err, fail, set_error};
 use crate::imports;
 
 /// What a program without a manifest is told: Windows 8, 6.2.9200.
-const COMPAT: Version =
+const WIN8: Version =
     Version { major: 6, minor: 2, build: 9200, platform: 2, sp_major: 0, sp_minor: 0, suite: 0x100, product_type: 1 };
+
+/// The version the process manifest's `supportedOS` selects (D314, run
+/// r1), worked out once.
+fn compat() -> Version {
+    use core::sync::atomic::{AtomicU8, Ordering};
+    static OS: AtomicU8 = AtomicU8::new(0);
+    let os = match OS.load(Ordering::Relaxed) {
+        0 => {
+            let v = match manifest::policy::os(crate::actctx::process_blob().as_ref()) {
+                manifest::policy::Os::Win8 => 1,
+                manifest::policy::Os::Win81 => 2,
+                manifest::policy::Os::Win10 => 3,
+            };
+            OS.store(v, Ordering::Relaxed);
+            v
+        }
+        v => v,
+    };
+    use nt_types::layout::{OS_BUILD, OS_MAJOR, OS_MINOR};
+    match os {
+        3 => Version { major: OS_MAJOR, minor: OS_MINOR, build: OS_BUILD, ..WIN8 },
+        2 => Version { major: 6, minor: 3, build: 9600, ..WIN8 },
+        _ => WIN8,
+    }
+}
 
 /// `DWORD GetVersion(void)`: build << 16 | minor << 8 | major.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetVersion() -> u32 {
-    COMPAT.build << 16 | COMPAT.minor << 8 | COMPAT.major
+    {
+        let c = compat();
+        c.build << 16 | c.minor << 8 | c.major
+    }
 }
 
 /// `BOOL GetVersionExW(LPOSVERSIONINFOW lpVersionInformation)`
@@ -29,16 +57,17 @@ pub extern "system" fn GetVersionExW(info: u64) -> u32 {
     if size != 276 && size != 284 {
         return fail(err::INSUFFICIENT_BUFFER);
     }
-    write_u32(info + 4, COMPAT.major);
-    write_u32(info + 8, COMPAT.minor);
-    write_u32(info + 12, COMPAT.build);
-    write_u32(info + 16, COMPAT.platform);
+    let c = compat();
+    write_u32(info + 4, c.major);
+    write_u32(info + 8, c.minor);
+    write_u32(info + 12, c.build);
+    write_u32(info + 16, c.platform);
     ptr::fill(info + 20, 256, 0);
     if size == 284 {
         write_u16(info + 276, 0);
         write_u16(info + 278, 0);
-        write_u16(info + 280, COMPAT.suite);
-        ptr::write_u8(info + 282, COMPAT.product_type);
+        write_u16(info + 280, c.suite);
+        ptr::write_u8(info + 282, c.product_type);
         ptr::write_u8(info + 283, 0);
     }
     TRUE
@@ -51,16 +80,17 @@ pub extern "system" fn GetVersionExA(info: u64) -> u32 {
     if size != 148 && size != 156 {
         return fail(err::INSUFFICIENT_BUFFER);
     }
-    write_u32(info + 4, COMPAT.major);
-    write_u32(info + 8, COMPAT.minor);
-    write_u32(info + 12, COMPAT.build);
-    write_u32(info + 16, COMPAT.platform);
+    let c = compat();
+    write_u32(info + 4, c.major);
+    write_u32(info + 8, c.minor);
+    write_u32(info + 12, c.build);
+    write_u32(info + 16, c.platform);
     ptr::fill(info + 20, 128, 0);
     if size == 156 {
         write_u16(info + 148, 0);
         write_u16(info + 150, 0);
-        write_u16(info + 152, COMPAT.suite);
-        ptr::write_u8(info + 154, COMPAT.product_type);
+        write_u16(info + 152, c.suite);
+        ptr::write_u8(info + 154, c.product_type);
         ptr::write_u8(info + 155, 0);
     }
     TRUE
@@ -71,7 +101,7 @@ const ERROR_OLD_WIN_VERSION: u32 = 1150;
 const ERROR_BAD_ARGUMENTS: u32 = 160;
 
 fn verify(wanted: Version, type_mask: u32, conditions: u64) -> u32 {
-    match rtl::version::verify(&COMPAT, &wanted, type_mask, conditions) {
+    match rtl::version::verify(&compat(), &wanted, type_mask, conditions) {
         Ok(()) => TRUE,
         Err(nt_types::NtStatus::REVISION_MISMATCH) => fail(ERROR_OLD_WIN_VERSION),
         // An empty type mask or condition.

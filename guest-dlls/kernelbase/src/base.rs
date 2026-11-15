@@ -254,11 +254,15 @@ impl Wide {
     }
 
     pub fn from_ansi_len(s: u64, n: usize) -> Option<Wide> {
-        let b = Block::new(2 * (n as u64 + 1))?;
-        for i in 0..n {
-            write_u16(b.0 + 2 * i as u64, rtl::cp1252::to_unicode(ptr::read_u8(s + i as u64)));
-        }
-        write_u16(b.0 + 2 * n as u64, 0);
+        // Through the ANSI code page (D314).
+        let units = crate::ansi::decode_len(s, n);
+        let b = Block::new(2 * (units as u64 + 1))?;
+        let mut at = b.0;
+        crate::ansi::decode(s, n, |u| {
+            write_u16(at, u);
+            at += 2;
+        });
+        write_u16(at, 0);
         Some(Wide { block: Some(b) })
     }
 
@@ -267,19 +271,22 @@ impl Wide {
     }
 }
 
-/// Copy the `n` UTF-16 units at `src` to `dst` as code page 1252 with a
-/// NUL, if `n + 1 <= size`. Returns the units written without the NUL, or
-/// the size needed with it.
+/// Copy the `n` UTF-16 units at `src` to `dst` in the ANSI code page (D314)
+/// with a NUL, if it fits in `size` bytes. Returns the bytes written
+/// without the NUL, or the size needed with it.
 pub fn to_ansi(src: u64, n: usize, dst: u64, size: usize) -> usize {
-    if n + 1 > size {
-        return n + 1;
+    let units = || (0..n as u64).map(|i| read_u16(src + 2 * i));
+    let len = crate::ansi::encode_len(units());
+    if len + 1 > size {
+        return len + 1;
     }
-    for i in 0..n {
-        let c = read_u16(src + 2 * i as u64);
-        ptr::write_u8(dst + i as u64, rtl::cp1252::from_unicode(c).unwrap_or(rtl::cp1252::DEFAULT_CHAR));
-    }
-    ptr::write_u8(dst + n as u64, 0);
-    n
+    let mut at = dst;
+    crate::ansi::encode(units(), |b| {
+        ptr::write_u8(at, b);
+        at += 1;
+    });
+    ptr::write_u8(dst + len as u64, 0);
+    len
 }
 
 /// The `std` and `dir` fields of the process parameters.

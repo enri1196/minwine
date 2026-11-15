@@ -136,7 +136,9 @@ fn environment(env: u64, unicode: bool) -> Option<Units> {
     while ptr::read_u8(env + i as u64) != 0 || ptr::read_u8(env + i as u64 + 1) != 0 {
         i += 1;
     }
-    (0..i + 2).all(|k| u.push(rtl::cp1252::to_unicode(ptr::read_u8(env + k as u64)))).then_some(u)
+    let mut ok = true;
+    crate::ansi::decode(env, i + 2, |w| ok &= u.push(w));
+    ok.then_some(u)
 }
 
 /// Is `p` an existing directory?

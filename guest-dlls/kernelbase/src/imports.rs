@@ -38,6 +38,17 @@ macro_rules! ntdll {
 
 ntdll! {
     fn LdrAccessResource(base: u64, entry: u64, data: u64, size: u64) -> u32;
+    fn RtlActivateActivationContext(flags: u32, h: u64, cookie: u64) -> u32;
+    fn RtlAddRefActivationContext(h: u64) -> ();
+    fn RtlCreateActivationContext(flags: u32, data: u64, extra: u32, notify: u64, context: u64, out: u64) -> u32;
+    fn RtlDeactivateActivationContext(flags: u32, cookie: u64) -> ();
+    fn RtlFindActivationContextSectionGuid(flags: u32, ext: u64, section: u32, guid: u64, data: u64) -> u32;
+    fn RtlFindActivationContextSectionString(flags: u32, ext: u64, section: u32, name: u64, data: u64) -> u32;
+    fn RtlGetActiveActivationContext(out: u64) -> u32;
+    fn RtlQueryActivationContextApplicationSettings(flags: u32, h: u64, ns: u64, name: u64, buf: u64, size: u64, written: u64) -> u32;
+    fn RtlQueryInformationActivationContext(flags: u32, h: u64, sub: u64, class: u32, buf: u64, len: u64, ret: u64) -> u32;
+    fn RtlReleaseActivationContext(h: u64) -> ();
+    fn RtlZombifyActivationContext(h: u64) -> u32;
     fn LdrFindResource_U(base: u64, info: u64, level: u32, out: u64) -> u32;
     fn LdrEnumResources(base: u64, info: u64, level: u32, count: u64, out: u64) -> u32;
 

@@ -99,6 +99,21 @@ pub extern "system" fn CreateRemoteThreadEx(
         return 0;
     }
     let (commit, reserve) = if flags & STACK_SIZE_PARAM_IS_A_RESERVATION != 0 { (0, stack) } else { (stack, 0) };
+    // A thread of this process starts with its creator's active context
+    // (D315): through a trampoline, only when one is active.
+    let ctx = if process == Handle::CURRENT_PROCESS.0 { crate::actctx::active() } else { 0 };
+    let tramp = if ctx != 0 { base::alloc(24) } else { 0 };
+    let (start, parameter) = if tramp != 0 {
+        ptr::write_u64(tramp, start);
+        ptr::write_u64(tramp + 8, parameter);
+        ptr::write_u64(tramp + 16, ctx);
+        (thread_with_context as extern "system" fn(u64) -> u32 as usize as u64, tramp)
+    } else {
+        if ctx != 0 {
+            imports::RtlReleaseActivationContext(ctx);
+        }
+        (start, parameter)
+    };
     let mut cid = [0u64; 2];
     let list = [8 + 32, th::ATTRIBUTE_CLIENT_ID, 16, addr_of(&mut cid), 0];
     let mut empty = UnicodeString::default();
@@ -122,6 +137,10 @@ pub extern "system" fn CreateRemoteThreadEx(
         list.as_ptr() as u64,
     );
     if s != 0 {
+        if tramp != 0 {
+            base::free(tramp);
+            imports::RtlReleaseActivationContext(ctx);
+        }
         base::nt_error(s);
         return 0;
     }
@@ -129,6 +148,14 @@ pub extern "system" fn CreateRemoteThreadEx(
         write_u32(tid, cid[1] as u32);
     }
     h
+}
+
+/// The start of a thread created while a context was active: activate it,
+/// then run the real start routine (D315).
+extern "system" fn thread_with_context(t: u64) -> u32 {
+    let (start, parameter, ctx) = (ptr::read_u64(t), ptr::read_u64(t + 8), ptr::read_u64(t + 16));
+    base::free(t);
+    crate::actctx::with_context(ctx, || ptr::call1(start, parameter)) as u32
 }
 
 /// `HANDLE CreateRemoteThread(HANDLE hProcess, LPSECURITY_ATTRIBUTES lpThreadAttributes,
@@ -177,8 +204,9 @@ pub extern "system" fn TerminateThread(h: u64, code: u32) -> u32 {
 /// activation context (Task 20). Windows' kernelbase queues ntdll's
 /// `RtlDispatchAPC` the same way, so `pfnAPC` is only a value to the
 /// runtime: it may be any guest address, and its module is not pinned.
-extern "system" fn dispatch_user_apc(routine: u64, data: u64, _activation_context: u64) {
-    ptr::call1(routine, data);
+extern "system" fn dispatch_user_apc(routine: u64, data: u64, activation_context: u64) {
+    // With the context that was active when it was queued (D315).
+    crate::actctx::with_context(activation_context, || ptr::call1(routine, data));
 }
 
 /// `DWORD QueueUserAPC(PAPCFUNC pfnAPC, HANDLE hThread, ULONG_PTR dwData)`:
@@ -187,7 +215,12 @@ extern "system" fn dispatch_user_apc(routine: u64, data: u64, _activation_contex
 #[unsafe(no_mangle)]
 pub extern "system" fn QueueUserAPC(routine: u64, h: u64, data: u64) -> u32 {
     let dispatcher = dispatch_user_apc as extern "system" fn(u64, u64, u64) as usize as u64;
-    base::bool_of(imports::NtQueueApcThread(h, dispatcher, routine, data, 0))
+    let ctx = crate::actctx::active();
+    let s = imports::NtQueueApcThread(h, dispatcher, routine, data, ctx);
+    if s != 0 && ctx != 0 {
+        imports::RtlReleaseActivationContext(ctx);
+    }
+    base::bool_of(s)
 }
 
 /// `DWORD SuspendThread(HANDLE hThread)`: the previous suspend count, or

@@ -34,9 +34,28 @@ impl Env for Slots {
     }
     fn store(&mut self, _addr: u64, _value: u64, _size: usize) {}
     fn mb_to_wide(&self, bytes: &[u8]) -> Option<([u16; 2], usize, usize)> {
+        if crate::actctx::utf8_ansi() {
+            // One UTF-8 character (D314); an invalid sequence is U+FFFD.
+            let head = &bytes[..bytes.len().min(4)];
+            let valid = match core::str::from_utf8(head) {
+                Ok(s) => s,
+                Err(e) => core::str::from_utf8(&head[..e.valid_up_to()]).unwrap_or(""),
+            };
+            let Some(c) = valid.chars().next() else {
+                return (!bytes.is_empty()).then_some(([0xFFFD, 0], 1, 1));
+            };
+            let mut w = [0u16; 2];
+            let n = c.encode_utf16(&mut w).len();
+            return Some((w, n, c.len_utf8()));
+        }
         bytes.first().map(|&b| ([rtl::cp1252::to_unicode(b), 0], 1, 1))
     }
     fn wide_to_mb(&self, c: u32) -> Option<([u8; 4], usize)> {
+        if crate::actctx::utf8_ansi() {
+            let mut b = [0u8; 4];
+            let n = char::from_u32(c)?.encode_utf8(&mut b).len();
+            return Some((b, n));
+        }
         Some(([rtl::cp1252::from_unicode(u16::try_from(c).ok()?)?, 0, 0, 0], 1))
     }
 }

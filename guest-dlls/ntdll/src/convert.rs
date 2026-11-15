@@ -1,4 +1,5 @@
-//! Conversions between UTF-16 and the ANSI code page (1252, D48) or UTF-8.
+//! Conversions between UTF-16 and the ANSI code page (1252, D48, or UTF-8
+//! when the process manifest's `activeCodePage` selects it, D314) or UTF-8.
 //! The OEM code page arrives with NLS in M8.
 
 use nt_types::NtStatus;
@@ -21,6 +22,13 @@ fn opt_write_u32(p: u64, v: u32) {
 /// PULONG BytesInUnicodeString, const CHAR *MultiByteString, ULONG BytesInMultiByteString)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlMultiByteToUnicodeN(dst: u64, dst_bytes: u32, written: u64, src: u64, src_bytes: u32) -> u32 {
+    if crate::actctx::utf8_ansi() {
+        let r = utf8::to_utf16(ptr::bytes(src, src_bytes as usize), Some(dst_bytes as usize / 2), |i, u| {
+            write_u16(dst + 2 * i as u64, u)
+        });
+        opt_write_u32(written, (2 * r.units) as u32);
+        return NtStatus::SUCCESS.to_raw();
+    }
     let n = (src_bytes as u64).min(dst_bytes as u64 / 2);
     for i in 0..n {
         write_u16(dst + 2 * i, cp1252::to_unicode(read_u8(src + i)));
@@ -32,12 +40,32 @@ pub extern "system" fn RtlMultiByteToUnicodeN(dst: u64, dst_bytes: u32, written:
 /// `NTSTATUS RtlMultiByteToUnicodeSize(PULONG BytesInUnicodeString,
 /// const CHAR *MultiByteString, ULONG BytesInMultiByteString)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlMultiByteToUnicodeSize(size: u64, _src: u64, src_bytes: u32) -> u32 {
+pub extern "system" fn RtlMultiByteToUnicodeSize(size: u64, src: u64, src_bytes: u32) -> u32 {
+    if crate::actctx::utf8_ansi() {
+        write_u32(size, (2 * utf8_units(src, src_bytes as usize)) as u32);
+        return NtStatus::SUCCESS.to_raw();
+    }
     write_u32(size, src_bytes.wrapping_mul(2));
     NtStatus::SUCCESS.to_raw()
 }
 
+/// UTF-16 units the UTF-8 bytes at `src` decode to.
+fn utf8_units(src: u64, n: usize) -> usize {
+    utf8::to_utf16(ptr::bytes(src, n), None, |_, _| {}).units
+}
+
+/// UTF-8 bytes the UTF-16 units at `src` encode to.
+fn utf8_bytes(src: u64, units: usize) -> usize {
+    utf8::to_utf8((0..units as u64).map(|i| read_u16(src + 2 * i)), None, |_, _| {}).units
+}
+
 fn to_ansi(dst: u64, dst_bytes: u32, written: u64, src: u64, src_bytes: u32, f: fn(u16) -> u16) -> u32 {
+    if crate::actctx::utf8_ansi() {
+        let units = (0..src_bytes as u64 / 2).map(|i| f(read_u16(src + 2 * i)));
+        let r = utf8::to_utf8(units, Some(dst_bytes as usize), |i, b| write_u8(dst + i as u64, b));
+        opt_write_u32(written, r.units as u32);
+        return NtStatus::SUCCESS.to_raw();
+    }
     let n = (src_bytes as u64 / 2).min(dst_bytes as u64);
     for i in 0..n {
         let c = f(read_u16(src + 2 * i));
@@ -70,7 +98,11 @@ pub extern "system" fn RtlUpcaseUnicodeToMultiByteN(
 /// `NTSTATUS RtlUnicodeToMultiByteSize(PULONG BytesInMultiByteString, PCWCH UnicodeString,
 /// ULONG BytesInUnicodeString)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlUnicodeToMultiByteSize(size: u64, _src: u64, src_bytes: u32) -> u32 {
+pub extern "system" fn RtlUnicodeToMultiByteSize(size: u64, src: u64, src_bytes: u32) -> u32 {
+    if crate::actctx::utf8_ansi() {
+        write_u32(size, utf8_bytes(src, src_bytes as usize / 2) as u32);
+        return NtStatus::SUCCESS.to_raw();
+    }
     write_u32(size, src_bytes / 2);
     NtStatus::SUCCESS.to_raw()
 }
@@ -79,7 +111,11 @@ pub extern "system" fn RtlUnicodeToMultiByteSize(size: u64, _src: u64, src_bytes
 /// including the terminator.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlAnsiStringToUnicodeSize(s: u64) -> u32 {
-    (get(s).len as u32 + 1) * 2
+    let a = get(s);
+    if crate::actctx::utf8_ansi() {
+        return (utf8_units(a.buf, a.len as usize) as u32 + 1) * 2;
+    }
+    (a.len as u32 + 1) * 2
 }
 
 /// `ULONG RtlxAnsiStringToUnicodeSize(PCANSI_STRING AnsiString)`
@@ -92,7 +128,11 @@ pub extern "system" fn RtlxAnsiStringToUnicodeSize(s: u64) -> u32 {
 /// including the terminator.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlUnicodeStringToAnsiSize(s: u64) -> u32 {
-    get(s).len as u32 / 2 + 1
+    let u = get(s);
+    if crate::actctx::utf8_ansi() {
+        return utf8_bytes(u.buf, u.len as usize / 2) as u32 + 1;
+    }
+    u.len as u32 / 2 + 1
 }
 
 /// `ULONG RtlxUnicodeStringToAnsiSize(PCUNICODE_STRING UnicodeString)`

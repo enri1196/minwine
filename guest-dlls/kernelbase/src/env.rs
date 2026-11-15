@@ -94,17 +94,20 @@ pub extern "system" fn GetEnvironmentStringsW() -> u64 {
 }
 
 /// `LPCH GetEnvironmentStringsA(void)` (also exported as
-/// `GetEnvironmentStrings`): code page 1252.
+/// `GetEnvironmentStrings`): in the ANSI code page (D314).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetEnvironmentStringsA() -> u64 {
     imports::RtlAcquirePebLock();
     let (b, n) = block();
-    let copy = base::alloc(n as u64);
+    // In the ANSI code page (D314).
+    let units = || (0..n as u64).map(|i| read_u16(b + 2 * i));
+    let copy = base::alloc(crate::ansi::encode_len(units()) as u64);
     if copy != 0 {
-        for i in 0..n {
-            let c = read_u16(b + 2 * i as u64);
-            ptr::write_u8(copy + i as u64, rtl::cp1252::from_unicode(c).unwrap_or(rtl::cp1252::DEFAULT_CHAR));
-        }
+        let mut at = copy;
+        crate::ansi::encode(units(), |c| {
+            ptr::write_u8(at, c);
+            at += 1;
+        });
     }
     imports::RtlReleasePebLock();
     if copy == 0 {

@@ -29,6 +29,7 @@
 #![no_std]
 #![allow(non_snake_case)]
 
+pub mod actctx;
 pub mod convert;
 pub mod critsec;
 pub mod env;
@@ -83,6 +84,7 @@ extern "system" fn dll_main(_instance: u64, reason: u32, _reserved: u64) -> u32 
         if !process::init() {
             return 0;
         }
+        actctx::init();
     }
     1
 }

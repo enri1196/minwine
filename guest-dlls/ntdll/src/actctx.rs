@@ -1,0 +1,727 @@
+//! Activation contexts (D315) over compiled contexts (D313).
+//!
+//! A context is a reference-counted object on the process heap; its handle
+//! is its address, as on Windows. NULL stands for the process default
+//! context (`PEB.ActivationContextData`), and the system default context
+//! (`PEB.SystemDefaultActivationContextData`) answers lookups the others do
+//! not. Each thread's activation stack hangs off
+//! `TEB.ActivationContextStackPointer`; an activation frame holds no
+//! reference (run r1).
+
+use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+
+use manifest::blob::{self, Blob, Found};
+use nt_types::NtStatus;
+use nt_types::layout::{peb as p, teb as t};
+
+use crate::ptr::{self, read_u16, read_u32, read_u64, write_u32, write_u64};
+
+/// A context object.
+mod obj {
+    pub const MAGIC: u64 = 0;
+    pub const FLAGS: u64 = 4;
+    pub const REFS: u64 = 8;
+    pub const BLOB: u64 = 16;
+    pub const LEN: u64 = 24;
+    pub const OWNED: u64 = 32;
+    pub const SIZE: u64 = 40;
+}
+const MAGIC: u32 = u32::from_le_bytes(*b"mwCX");
+const ZOMBIE: u32 = 1;
+/// The process and system defaults: never freed.
+const STATIC: u32 = 2;
+
+/// The activation stack (`ACTIVATION_CONTEXT_STACK`'s fields that run r1
+/// showed) and a frame.
+mod st {
+    pub const ACTIVE: u64 = 0;
+    pub const FLAGS: u64 = 0x18;
+    pub const NEXT_SEQ: u64 = 0x1C;
+    pub const ID: u64 = 0x20;
+    pub const SIZE: u64 = 0x28;
+}
+mod fr {
+    pub const PREV: u64 = 0;
+    pub const CTX: u64 = 8;
+    pub const COOKIE: u64 = 16;
+    pub const SIZE: u64 = 24;
+}
+
+static PROCESS: AtomicU64 = AtomicU64::new(0);
+static SYSTEM: AtomicU64 = AtomicU64::new(0);
+static NEXT_STACK: AtomicU32 = AtomicU32::new(1);
+
+const INVALID_HANDLE: u64 = u64::MAX;
+const STATUS_INVALID_PARAMETER_3: u32 = 0xC000_00F1;
+const STATUS_SXS_SECTION_NOT_FOUND: u32 = 0xC015_0001;
+const STATUS_SXS_INVALID_ACTCTXDATA_FORMAT: u32 = 0xC015_0003;
+const STATUS_SXS_KEY_NOT_FOUND: u32 = 0xC015_0008;
+const STATUS_SXS_EARLY_DEACTIVATION: u32 = 0xC015_000F;
+
+/// `RTL_QUERY_ACTIVATION_CONTEXT_FLAG_*`.
+pub const QUERY_USE_ACTIVE: u32 = 1;
+pub const QUERY_IS_HMODULE: u32 = 2;
+pub const QUERY_IS_ADDRESS: u32 = 4;
+pub const QUERY_NO_ADDREF: u32 = 0x8000_0000;
+
+/// `FIND_ACTCTX_SECTION_KEY_RETURN_*`.
+const FIND_RETURN_HACTCTX: u32 = 1;
+const FIND_RETURN_FLAGS: u32 = 2;
+const FIND_RETURN_METADATA: u32 = 4;
+
+fn new_object(blob_addr: u64, len: u64, owned: bool, flags: u32) -> u64 {
+    let o = crate::heap::process_alloc(rtl::heap::HEAP_ZERO_MEMORY, obj::SIZE);
+    if o != 0 {
+        write_u32(o + obj::MAGIC, MAGIC);
+        write_u32(o + obj::FLAGS, flags);
+        write_u32(o + obj::REFS, 1);
+        write_u64(o + obj::BLOB, blob_addr);
+        write_u64(o + obj::LEN, len);
+        write_u64(o + obj::OWNED, owned as u64);
+    }
+    o
+}
+
+/// A compiled context at `addr`, if it is one.
+fn blob_at(addr: u64) -> Option<(u64, u64)> {
+    if addr == 0 {
+        return None;
+    }
+    let len = read_u32(addr + 8) as u64;
+    Blob::new(ptr::bytes(addr, len as usize)).ok().map(|_| (addr, len))
+}
+
+/// Process initialization (ntdll's attach): the defaults from the PEB.
+pub(crate) fn init() {
+    let peb = crate::peb();
+    for (field, slot) in [(p::ACTIVATION_CONTEXT_DATA, &PROCESS), (p::SYSTEM_DEFAULT_ACTIVATION_CONTEXT_DATA, &SYSTEM)]
+    {
+        if let Some((addr, len)) = blob_at(read_u64(peb + field as u64)) {
+            slot.store(new_object(addr, len, false, STATIC), Ordering::Release);
+        }
+    }
+}
+
+/// The compiled context of the process default (for kernelbase's version
+/// and code page through the PEB, and the Rtl queries here).
+fn blob_of(o: u64) -> Option<Blob<'static>> {
+    if o == 0 {
+        return None;
+    }
+    Blob::new(ptr::bytes(read_u64(o + obj::BLOB), read_u64(o + obj::LEN) as usize)).ok()
+}
+
+fn is_object(h: u64) -> bool {
+    h != 0 && h != INVALID_HANDLE && read_u32(h + obj::MAGIC) == MAGIC
+}
+
+fn add_ref(h: u64) {
+    if is_object(h) && read_u32(h + obj::FLAGS) & STATIC == 0 {
+        ptr::atomic_add_i32(h + obj::REFS, 1);
+    }
+}
+
+fn release(h: u64) {
+    if !is_object(h) || read_u32(h + obj::FLAGS) & STATIC != 0 {
+        return;
+    }
+    if ptr::atomic_add_i32(h + obj::REFS, -1) == 0 {
+        write_u32(h + obj::MAGIC, 0);
+        if read_u64(h + obj::OWNED) != 0 {
+            crate::heap::process_free(read_u64(h + obj::BLOB));
+        }
+        crate::heap::process_free(h);
+    }
+}
+
+// ------------------------------------------------------------ the stack
+
+/// This thread's stack, made on first use.
+fn stack() -> u64 {
+    let slot = ptr::teb() + t::ACTIVATION_CONTEXT_STACK_POINTER as u64;
+    let s = read_u64(slot);
+    if s != 0 {
+        return s;
+    }
+    let s = crate::heap::process_alloc(rtl::heap::HEAP_ZERO_MEMORY, st::SIZE);
+    if s != 0 {
+        write_u32(s + st::FLAGS, 2);
+        write_u32(s + st::NEXT_SEQ, 1);
+        write_u32(s + st::ID, NEXT_STACK.fetch_add(1, Ordering::Relaxed) & 0x0FFF_FFFF);
+        write_u64(slot, s);
+    }
+    s
+}
+
+fn cookie_high(s: u64) -> u64 {
+    (0x1000_0000 | read_u32(s + st::ID) as u64) << 32
+}
+
+/// The top frame, 0 without one.
+fn top() -> u64 {
+    let s = read_u64(ptr::teb() + t::ACTIVATION_CONTEXT_STACK_POINTER as u64);
+    if s == 0 { 0 } else { read_u64(s + st::ACTIVE) }
+}
+
+/// The context of the top frame: `None` without a frame, `Some(0)` for a
+/// frame of NULL.
+fn active() -> Option<u64> {
+    let f = top();
+    (f != 0).then(|| read_u64(f + fr::CTX))
+}
+
+/// Push a frame for `h` (0 allowed); its cookie.
+pub(crate) fn push(h: u64) -> Option<u64> {
+    let s = stack();
+    if s == 0 {
+        return None;
+    }
+    let f = crate::heap::process_alloc(0, fr::SIZE);
+    if f == 0 {
+        return None;
+    }
+    let seq = read_u32(s + st::NEXT_SEQ);
+    write_u32(s + st::NEXT_SEQ, seq.wrapping_add(1));
+    let cookie = cookie_high(s) | seq as u64;
+    write_u64(f + fr::PREV, read_u64(s + st::ACTIVE));
+    write_u64(f + fr::CTX, h);
+    write_u64(f + fr::COOKIE, cookie);
+    write_u64(s + st::ACTIVE, f);
+    Some(cookie)
+}
+
+/// Pop the frame of `cookie`: `Ok` when popped or ignorable, otherwise the
+/// status Windows raises (run r2).
+pub(crate) fn pop(cookie: u64) -> Result<(), u32> {
+    if cookie == 0 {
+        return Ok(());
+    }
+    let s = read_u64(ptr::teb() + t::ACTIVATION_CONTEXT_STACK_POINTER as u64);
+    if s == 0 {
+        return Err(NtStatus::INVALID_PARAMETER.to_raw());
+    }
+    let f = read_u64(s + st::ACTIVE);
+    if f != 0 && read_u64(f + fr::COOKIE) == cookie {
+        write_u64(s + st::ACTIVE, read_u64(f + fr::PREV));
+        crate::heap::process_free(f);
+        return Ok(());
+    }
+    let mut g = if f == 0 { 0 } else { read_u64(f + fr::PREV) };
+    while g != 0 {
+        if read_u64(g + fr::COOKIE) == cookie {
+            return Err(STATUS_SXS_EARLY_DEACTIVATION);
+        }
+        g = read_u64(g + fr::PREV);
+    }
+    // Issued by this stack and gone already: nothing to do.
+    let seq = cookie as u32;
+    if cookie & !0xFFFF_FFFF == cookie_high(s) && seq != 0 && seq < read_u32(s + st::NEXT_SEQ) {
+        return Ok(());
+    }
+    Err(NtStatus::INVALID_PARAMETER.to_raw())
+}
+
+// ------------------------------------------------------------ exports
+
+/// `NTSTATUS RtlCreateActivationContext(ULONG Flags, PVOID ActivationContextData,
+/// ULONG ExtraBytes, PVOID NotificationRoutine, PVOID NotificationContext, PHANDLE ActCtx)`:
+/// the data is a compiled context (D313), copied.
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlCreateActivationContext(
+    _flags: u32,
+    data: u64,
+    _extra: u32,
+    _notify: u64,
+    _context: u64,
+    out: u64,
+) -> u32 {
+    if data == 0 || out == 0 {
+        return NtStatus::INVALID_PARAMETER.to_raw();
+    }
+    let Some((addr, len)) = blob_at(data) else { return STATUS_SXS_INVALID_ACTCTXDATA_FORMAT };
+    let copy = crate::heap::process_alloc(0, len);
+    if copy == 0 {
+        return NtStatus::NO_MEMORY.to_raw();
+    }
+    ptr::copy(copy, addr, len);
+    let o = new_object(copy, len, true, 0);
+    if o == 0 {
+        crate::heap::process_free(copy);
+        return NtStatus::NO_MEMORY.to_raw();
+    }
+    write_u64(out, o);
+    NtStatus::SUCCESS.to_raw()
+}
+
+/// `VOID RtlAddRefActivationContext(HANDLE ActCtx)`: NULL and
+/// `INVALID_HANDLE_VALUE` are ignored.
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlAddRefActivationContext(h: u64) {
+    add_ref(h);
+}
+
+/// `VOID RtlReleaseActivationContext(HANDLE ActCtx)`: the last reference
+/// frees it, active or not (run r1).
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlReleaseActivationContext(h: u64) {
+    release(h);
+}
+
+/// `NTSTATUS RtlZombifyActivationContext(HANDLE ActCtx)`: marked; a zombie
+/// still answers (run r2).
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlZombifyActivationContext(h: u64) -> u32 {
+    if !is_object(h) {
+        return NtStatus::INVALID_PARAMETER.to_raw();
+    }
+    write_u32(h + obj::FLAGS, read_u32(h + obj::FLAGS) | ZOMBIE);
+    NtStatus::SUCCESS.to_raw()
+}
+
+/// `NTSTATUS RtlActivateActivationContext(ULONG Flags, HANDLE ActCtx, PULONG_PTR Cookie)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlActivateActivationContext(flags: u32, h: u64, cookie: u64) -> u32 {
+    if flags != 0 || h == INVALID_HANDLE || cookie == 0 || (h != 0 && !is_object(h)) {
+        return NtStatus::INVALID_PARAMETER.to_raw();
+    }
+    match push(h) {
+        Some(c) => {
+            write_u64(cookie, c);
+            NtStatus::SUCCESS.to_raw()
+        }
+        None => NtStatus::NO_MEMORY.to_raw(),
+    }
+}
+
+/// `VOID RtlDeactivateActivationContext(ULONG Flags, ULONG_PTR Cookie)`:
+/// raises on an earlier frame's or an unknown cookie (D315).
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlDeactivateActivationContext(_flags: u32, cookie: u64) {
+    if let Err(s) = pop(cookie) {
+        crate::except::RtlRaiseStatus(s);
+    }
+}
+
+/// `NTSTATUS RtlGetActiveActivationContext(PHANDLE ActCtx)`: with a
+/// reference; NULL while nothing (or NULL) is activated.
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlGetActiveActivationContext(out: u64) -> u32 {
+    if out == 0 {
+        return NtStatus::INVALID_PARAMETER.to_raw();
+    }
+    let h = active().unwrap_or(0);
+    add_ref(h);
+    write_u64(out, h);
+    NtStatus::SUCCESS.to_raw()
+}
+
+/// The object a query is about; 0 when that is the process default and
+/// there is none.
+fn resolve(flags: u32, h: u64) -> Result<u64, u32> {
+    if flags & !(QUERY_USE_ACTIVE | QUERY_IS_HMODULE | QUERY_IS_ADDRESS | QUERY_NO_ADDREF) != 0 {
+        return Err(NtStatus::INVALID_PARAMETER.to_raw());
+    }
+    if flags & QUERY_USE_ACTIVE != 0 {
+        return Ok(match active() {
+            Some(c) if c != 0 => c,
+            _ => PROCESS.load(Ordering::Acquire),
+        });
+    }
+    // A module's own manifest is not read (D315): its context is the
+    // process default.
+    if flags & (QUERY_IS_HMODULE | QUERY_IS_ADDRESS) != 0 || h == 0 {
+        return Ok(PROCESS.load(Ordering::Acquire));
+    }
+    if !is_object(h) {
+        return Err(NtStatus::INVALID_PARAMETER.to_raw());
+    }
+    Ok(h)
+}
+
+/// Writes an answer of `need` bytes, or reports the size.
+struct Answer {
+    buf: u64,
+    len: u64,
+    need: u64,
+}
+
+impl Answer {
+    fn fits(&self) -> bool {
+        self.buf != 0 && self.need <= self.len
+    }
+}
+
+fn copy_str(dst: u64, b: &Blob<'_>, s: blob::Str) {
+    let mut a = dst;
+    for u in b.units(s) {
+        ptr::write_u16(a, u);
+        a += 2;
+    }
+    ptr::write_u16(a, 0);
+}
+
+/// `NTSTATUS RtlQueryInformationActivationContext(ULONG Flags, HANDLE ActCtx, PVOID SubInstanceIndex,
+/// ACTIVATION_CONTEXT_INFO_CLASS Class, PVOID Buffer, SIZE_T Length, PSIZE_T Returned)`:
+/// the basic (1), detailed (2), assembly-detailed (3), run-level (5) and
+/// compatibility (6) classes.
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlQueryInformationActivationContext(
+    flags: u32,
+    h: u64,
+    sub: u64,
+    class: u32,
+    buf: u64,
+    len: u64,
+    ret: u64,
+) -> u32 {
+    let o = match resolve(flags, h) {
+        Ok(o) => o,
+        Err(s) => return s,
+    };
+    let b = blob_of(o);
+    let mut a = Answer { buf, len, need: 0 };
+    let status = match class {
+        1 => {
+            a.need = 16;
+            if a.fits() {
+                // The process default answers NULL (run r1).
+                let handle = if o == PROCESS.load(Ordering::Acquire) && (flags & QUERY_USE_ACTIVE != 0 || h == 0) {
+                    0
+                } else {
+                    o
+                };
+                if flags & QUERY_NO_ADDREF == 0 {
+                    add_ref(handle);
+                }
+                write_u64(buf, handle);
+                write_u64(buf + 8, 0);
+            }
+            0
+        }
+        2 => detailed(&mut a, b.as_ref()),
+        3 => {
+            let idx = if sub == 0 { 0 } else { read_u32(sub) as usize };
+            match b {
+                Some(b) if idx >= 1 && idx <= b.count(blob::S_ASSEMBLY) => assembly(&mut a, &b, idx - 1),
+                _ => return NtStatus::INVALID_PARAMETER.to_raw(),
+            }
+        }
+        5 => {
+            a.need = 12;
+            if a.fits() {
+                let (level, ui) = b.map_or((0, 0), |b| b.run_level());
+                write_u32(buf, 0);
+                write_u32(buf + 4, level);
+                write_u32(buf + 8, ui);
+            }
+            0
+        }
+        6 => match b {
+            None => {
+                // No context: nothing returned (run r1: size 0).
+                if buf != 0 && len >= 4 {
+                    write_u32(buf, 0);
+                }
+                0
+            }
+            Some(b) => {
+                let c = b.compat();
+                a.need = 8 + c.len() as u64;
+                if a.fits() {
+                    write_u32(buf, (c.len() / blob::COMPAT_SIZE) as u32);
+                    write_u32(buf + 4, 0);
+                    for (i, &x) in c.iter().enumerate() {
+                        ptr::write_u8(buf + 8 + i as u64, x);
+                    }
+                }
+                0
+            }
+        },
+        4 => return NtStatus::NOT_SUPPORTED.to_raw(),
+        _ => return STATUS_INVALID_PARAMETER_3,
+    };
+    if status != 0 {
+        return status;
+    }
+    if ret != 0 {
+        write_u64(ret, a.need);
+    }
+    if a.need > 0 && !a.fits() {
+        return NtStatus::BUFFER_TOO_SMALL.to_raw();
+    }
+    NtStatus::SUCCESS.to_raw()
+}
+
+/// `ACTIVATION_CONTEXT_DETAILED_INFORMATION`: 64 bytes, then the root
+/// manifest's path and the application directory.
+fn detailed(a: &mut Answer, b: Option<&Blob<'_>>) -> u32 {
+    let Some(b) = b else {
+        a.need = 64;
+        if a.fits() {
+            ptr::fill(a.buf, 64, 0);
+        }
+        return 0;
+    };
+    let root = b.assembly(0);
+    let man = root.manifest.len as u64 + 2;
+    let dir = root.directory.len as u64 + 4;
+    a.need = 64 + man + dir;
+    if a.fits() {
+        let buf = a.buf;
+        ptr::fill(buf, 64, 0);
+        write_u32(buf + 4, 1);
+        write_u32(buf + 8, b.count(blob::S_ASSEMBLY) as u32);
+        write_u32(buf + 12, 2);
+        write_u32(buf + 16, root.manifest.len / 2);
+        write_u32(buf + 20, 1);
+        write_u32(buf + 28, 2);
+        write_u32(buf + 32, root.directory.len / 2 + 1);
+        copy_str(buf + 64, b, root.manifest);
+        write_u64(buf + 40, buf + 64);
+        let d = buf + 64 + man;
+        copy_str(d, b, root.directory);
+        ptr::write_u16(d + root.directory.len as u64, b'\\' as u16);
+        ptr::write_u16(d + root.directory.len as u64 + 2, 0);
+        write_u64(buf + 56, d);
+    }
+    0
+}
+
+/// `ACTIVATION_CONTEXT_ASSEMBLY_DETAILED_INFORMATION`: 104 bytes, then the
+/// encoded identity, the manifest path and the directory (none for the
+/// root, as run r2 showed).
+fn assembly(a: &mut Answer, b: &Blob<'_>, i: usize) -> u32 {
+    let x = b.assembly(i);
+    let root = i == 0;
+    let id = x.identity.len as u64 + 2;
+    let man = x.manifest.len as u64 + 2;
+    let dir = if root { 0 } else { x.directory.len as u64 + 2 };
+    a.need = 104 + id + man + dir;
+    if a.fits() {
+        let buf = a.buf;
+        ptr::fill(buf, 104, 0);
+        write_u32(buf, if root { 0x11 } else { 0 });
+        write_u32(buf + 4, x.identity.len);
+        write_u32(buf + 8, 2);
+        write_u32(buf + 12, x.manifest.len);
+        write_u32(buf + 24, 1);
+        write_u32(buf + 44, 1);
+        write_u32(buf + 60, if root { 0 } else { x.directory.len });
+        let s = buf + 104;
+        copy_str(s, b, x.identity);
+        write_u64(buf + 64, s);
+        copy_str(s + id, b, x.manifest);
+        write_u64(buf + 72, s + id);
+        if !root {
+            copy_str(s + id + man, b, x.directory);
+            write_u64(buf + 88, s + id + man);
+        }
+    }
+    0
+}
+
+/// Where a lookup goes: the active frame's context, the process default,
+/// the system default; a frame of NULL leaves the system default only.
+fn search(mut f: impl FnMut(u64, &Blob<'static>) -> Option<Found>) -> Option<(u64, Blob<'static>, Found)> {
+    let process = PROCESS.load(Ordering::Acquire);
+    let system = SYSTEM.load(Ordering::Acquire);
+    let order: [u64; 3] = match active() {
+        Some(0) => [system, 0, 0],
+        Some(c) => [c, process, system],
+        None => [process, system, 0],
+    };
+    for o in order {
+        if let Some(b) = blob_of(o)
+            && let Some(found) = f(o, &b)
+        {
+            return Some((o, b, found));
+        }
+    }
+    None
+}
+
+/// Fill an `ACTCTX_SECTION_KEYED_DATA` (`cbSize` at least 0x40, checked by
+/// the caller).
+fn fill_keyed(data: u64, flags: u32, o: u64, b: &Blob<'_>, f: &Found) {
+    let size = read_u32(data) as u64;
+    let base = b.bytes().as_ptr() as u64;
+    write_u32(data + 4, 1);
+    write_u64(data + 8, base + f.data.off as u64);
+    write_u32(data + 16, f.data.len);
+    write_u64(data + 24, 0);
+    write_u32(data + 32, 0);
+    write_u64(data + 40, base + f.section.off as u64);
+    write_u32(data + 48, f.section.len);
+    let defaults = o == PROCESS.load(Ordering::Acquire) || o == SYSTEM.load(Ordering::Acquire);
+    let h = if flags & FIND_RETURN_HACTCTX != 0 && !defaults { o } else { 0 };
+    add_ref(h);
+    write_u64(data + 56, h);
+    if size >= 68 {
+        write_u32(data + 64, f.roster);
+    }
+    if size >= 72 {
+        write_u32(data + 68, 0);
+    }
+}
+
+fn check_keyed(flags: u32, data: u64) -> Result<(), u32> {
+    if flags & !(FIND_RETURN_HACTCTX | FIND_RETURN_FLAGS | FIND_RETURN_METADATA) != 0
+        || data == 0
+        || read_u32(data) < 0x40
+    {
+        return Err(NtStatus::INVALID_PARAMETER.to_raw());
+    }
+    Ok(())
+}
+
+/// `NTSTATUS RtlFindActivationContextSectionString(ULONG Flags, const GUID *ExtensionGuid,
+/// ULONG SectionId, PCUNICODE_STRING String, PVOID ReturnedData)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlFindActivationContextSectionString(
+    flags: u32,
+    ext: u64,
+    section: u32,
+    name: u64,
+    data: u64,
+) -> u32 {
+    if let Err(s) = check_keyed(flags, data) {
+        return s;
+    }
+    if ext != 0 || name == 0 {
+        return NtStatus::INVALID_PARAMETER.to_raw();
+    }
+    let s = match section {
+        blob::SECTION_DLL_REDIRECTION => blob::S_DLL,
+        blob::SECTION_WINDOW_CLASS_REDIRECTION => blob::S_CLASS,
+        blob::SECTION_COM_PROGID_REDIRECTION => blob::S_PROGID,
+        // String sections minwine keeps nothing in.
+        1 | 8 | 12 | 13 => return STATUS_SXS_KEY_NOT_FOUND,
+        // GUID sections.
+        4..=6 | 9..=11 => return STATUS_SXS_INVALID_ACTCTXDATA_FORMAT,
+        _ => return STATUS_SXS_SECTION_NOT_FOUND,
+    };
+    let n = read_u16(name) as u64 / 2;
+    let buf = read_u64(name + 8);
+    let key = (0..n).map(move |i| read_u16(buf + 2 * i));
+    match search(|_, b| b.find(s, key.clone())) {
+        Some((o, b, f)) => {
+            fill_keyed(data, flags, o, &b, &f);
+            NtStatus::SUCCESS.to_raw()
+        }
+        None => STATUS_SXS_KEY_NOT_FOUND,
+    }
+}
+
+/// `NTSTATUS RtlFindActivationContextSectionGuid(ULONG Flags, const GUID *ExtensionGuid,
+/// ULONG SectionId, const GUID *Guid, PVOID ReturnedData)`: the COM server
+/// section (Task 21 consumes it); other GUID sections hold nothing.
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlFindActivationContextSectionGuid(
+    flags: u32,
+    ext: u64,
+    section: u32,
+    guid: u64,
+    data: u64,
+) -> u32 {
+    if let Err(s) = check_keyed(flags, data) {
+        return s;
+    }
+    if ext != 0 || guid == 0 {
+        return NtStatus::INVALID_PARAMETER.to_raw();
+    }
+    match section {
+        blob::SECTION_COM_SERVER_REDIRECTION => {}
+        5 | 6 | 9..=11 => return STATUS_SXS_KEY_NOT_FOUND,
+        1..=3 | 7 | 8 | 12 | 13 => return STATUS_SXS_INVALID_ACTCTXDATA_FORMAT,
+        _ => return STATUS_SXS_SECTION_NOT_FOUND,
+    }
+    let mut g = [0u8; 16];
+    for (i, x) in g.iter_mut().enumerate() {
+        *x = ptr::read_u8(guid + i as u64);
+    }
+    match search(|_, b| b.find_com(&g)) {
+        Some((o, b, f)) => {
+            fill_keyed(data, flags, o, &b, &f);
+            NtStatus::SUCCESS.to_raw()
+        }
+        None => STATUS_SXS_KEY_NOT_FOUND,
+    }
+}
+
+/// `NTSTATUS RtlQueryActivationContextApplicationSettings(DWORD Flags, HANDLE ActCtx,
+/// const WCHAR *Namespace, const WCHAR *Settings, WCHAR *Buffer, SIZE_T Size, SIZE_T *Written)`:
+/// a setting's text (`QueryActCtxSettingsW`); NULL namespace is the 2005
+/// WindowsSettings one.
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlQueryActivationContextApplicationSettings(
+    flags: u32,
+    h: u64,
+    ns: u64,
+    name: u64,
+    buf: u64,
+    size: u64,
+    written: u64,
+) -> u32 {
+    if flags != 0 || name == 0 {
+        return NtStatus::INVALID_PARAMETER.to_raw();
+    }
+    let o = match if h == 0 { resolve(QUERY_USE_ACTIVE, 0) } else { resolve(0, h) } {
+        Ok(o) => o,
+        Err(s) => return s,
+    };
+    let Some(b) = blob_of(o) else { return STATUS_SXS_KEY_NOT_FOUND };
+    let mut nsb = [0u16; 128];
+    let nn = if ns == 0 {
+        let mut k = 0;
+        for u in manifest::schema::WS_2005.encode_utf16() {
+            nsb[k] = u;
+            k += 1;
+        }
+        k
+    } else {
+        let n = ptr::wcslen(ns).min(nsb.len());
+        for (i, x) in nsb[..n].iter_mut().enumerate() {
+            *x = read_u16(ns + 2 * i as u64);
+        }
+        n
+    };
+    let mut nameb = [0u16; 128];
+    let mn = ptr::wcslen(name).min(nameb.len());
+    for (i, x) in nameb[..mn].iter_mut().enumerate() {
+        *x = read_u16(name + 2 * i as u64);
+    }
+    let Some(v) = b.setting(&nsb[..nn], &nameb[..mn]) else { return STATUS_SXS_KEY_NOT_FOUND };
+    let chars = v.len as u64 / 2 + 1;
+    if written != 0 {
+        write_u64(written, chars);
+    }
+    if buf == 0 || size < chars {
+        return NtStatus::BUFFER_TOO_SMALL.to_raw();
+    }
+    copy_str(buf, &b, v);
+    NtStatus::SUCCESS.to_raw()
+}
+
+/// The compiled context the process default names, for the code page and
+/// version (D314).
+pub(crate) fn process_blob() -> Option<Blob<'static>> {
+    blob_of(PROCESS.load(Ordering::Acquire))
+}
+
+static ACP: AtomicU32 = AtomicU32::new(0);
+
+/// The ANSI code page the process manifest selects (D314): 1252 or 65001.
+pub(crate) fn ansi_code_page() -> u32 {
+    let v = ACP.load(Ordering::Relaxed);
+    if v != 0 {
+        return v;
+    }
+    let cp = manifest::policy::ansi_code_page(process_blob().as_ref());
+    ACP.store(cp, Ordering::Relaxed);
+    cp
+}
+
+/// Is the ANSI code page UTF-8?
+pub(crate) fn utf8_ansi() -> bool {
+    ansi_code_page() == 65001
+}

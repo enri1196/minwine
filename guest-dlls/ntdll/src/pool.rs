@@ -109,7 +109,10 @@ mod obj {
     pub const IO_LOCK: u64 = 160;
     /// Reserved for kernelbase (`guest_common::pool::TP_IO_WIN32_CALLBACK`).
     pub const WIN32_CALLBACK: u64 = 168;
-    pub const SIZE: u64 = 176;
+    /// The activation context active when the object was made, with a
+    /// reference; its callbacks run with it (D315).
+    pub const ACTCTX: u64 = 176;
+    pub const SIZE: u64 = 184;
 }
 
 /// A cleanup group.
@@ -380,6 +383,7 @@ fn wait_idle(o: u64) {
 /// Drop a reference to `o`; the last frees it.
 fn release(o: u64) {
     if fetch_add_u64(o + obj::REFS, u64::MAX) == 1 {
+        crate::actctx::RtlReleaseActivationContext(read_u64(o + obj::ACTCTX));
         free(o);
     }
 }
@@ -392,6 +396,8 @@ fn run(o: u64, n: u64) {
     write_u64(i + inst::OBJECT, o);
     let (cb, ctx) = (read_u64(o + obj::CALLBACK), read_u64(o + obj::CONTEXT));
     let arg = read_u64(n + node::ARG);
+    let actctx = read_u64(o + obj::ACTCTX);
+    let cookie = if actctx != 0 { crate::actctx::push(actctx) } else { None };
     match load_u32(o + obj::KIND) {
         SIMPLE => {
             call2(cb, i, ctx);
@@ -414,6 +420,9 @@ fn run(o: u64, n: u64) {
     let fin = read_u64(o + obj::FINALIZE);
     if fin != 0 {
         call2(fin, i, ctx);
+    }
+    if let Some(c) = cookie {
+        let _ = crate::actctx::pop(c);
     }
     let e = read_u64(i + inst::EVENT);
     if e != 0 {
@@ -463,6 +472,9 @@ fn new_object(out: u64, kind: u32, callback: u64, context: u64, e: u64) -> u32 {
     write_u64(o + obj::CONTEXT, context);
     write_u64(o + obj::POOL, p);
     store_u64(o + obj::REFS, 1);
+    let mut actctx = 0u64;
+    crate::actctx::RtlGetActiveActivationContext(addr_of(&mut actctx));
+    write_u64(o + obj::ACTCTX, actctx);
     if e != 0 {
         write_u64(o + obj::FINALIZE, read_u64(e + env::FINALIZATION));
         let g = read_u64(e + env::CLEANUP_GROUP);

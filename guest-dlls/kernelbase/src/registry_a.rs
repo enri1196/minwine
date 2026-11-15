@@ -32,9 +32,10 @@ macro_rules! wide {
 fn data_to_wide(t: u32, data: u64, size: u32) -> Option<Buf> {
     let mut b = Buf::new();
     let n = size as usize;
-    for i in 0..n {
-        b.push_u16(rtl::cp1252::to_unicode(ptr::read_u8(data + i as u64)));
-    }
+    // In the ANSI code page (D314).
+    crate::ansi::decode(data, n, |u| {
+        b.push_u16(u);
+    });
     if (n == 0 || ptr::read_u8(data + n as u64 - 1) != 0) && is_string(t) {
         b.push_u16(0);
     }

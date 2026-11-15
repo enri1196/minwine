@@ -3,7 +3,12 @@ use crate::base::{self, Block, Wide, err};
 use crate::{file, process};
 use guest_common::ptr::{self, addr_of, read_u16, read_u32, write_u16, write_u32};
 #[path = "../../../crates/pe/src/resource_file.rs"]
-mod resource_file;
+pub(crate) mod resource_file;
+
+/// The whole file `name` names, for `CreateActCtx` too (D315).
+pub(crate) fn read_whole(name: u64, flags: u32) -> Option<(Block, u32)> {
+    bytes(name, flags)
+}
 
 fn bytes(name: u64, flags: u32) -> Option<(Block, u32)> {
     if name == 0 || read_u16(name) == 0 || flags & !7 != 0 {
