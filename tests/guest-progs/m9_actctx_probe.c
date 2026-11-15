@@ -727,6 +727,12 @@ static const variant variants[] = {
     {"ext-utf16", GEN, 0, 0, 0, 0, 0, 1},
     {"ext-deep-100", GEN, 0, 0, 0, 0, 0, 2},
     {"ext-deep-3000", GEN, 0, 0, 0, 0, 0, 3},
+    {"ext-deep-200", GEN, 0, 0, 0, 0, 0, 200},
+    {"ext-deep-255", GEN, 0, 0, 0, 0, 0, 255},
+    {"ext-deep-256", GEN, 0, 0, 0, 0, 0, 256},
+    {"ext-deep-500", GEN, 0, 0, 0, 0, 0, 500},
+    {"ext-deep-1000", GEN, 0, 0, 0, 0, 0, 1000},
+    {"ext-deep-2000", GEN, 0, 0, 0, 0, 0, 2000},
     {"ext-big-1m", GEN, 0, 0, 0, 0, 0, 4},
     {"ext-empty", EXT, ""},
     {"ext-two-roots", EXT, APP("") ASM_OPEN ASM_CLOSE},
@@ -771,8 +777,8 @@ static void generate(int which) {
         return;
     }
     m_add(XMLDECL ASM_OPEN IDENTITY);
-    if (which == 2 || which == 3) {
-        int depth = which == 2 ? 100 : 3000;
+    if (which == 2 || which == 3 || which >= 100) {
+        int depth = which == 2 ? 100 : which == 3 ? 3000 : which;
         m_add("<x:d xmlns:x=\"urn:minwine-probe\">");
         for (int i = 1; i < depth; i++)
             m_add("<x:d>");
@@ -1266,16 +1272,19 @@ static void lifetime_family(void) {
     AddRefActCtx(h);
     ReleaseActCtx(h);
     query_basic("life-after-addref-release", h, 0);
+    // Run r1: releasing the last reference while the context was active
+    // freed it (the next query faulted), so the activation holds none.
+    // Here GetCurrentActCtx's reference keeps it while the creator's goes.
     ULONG_PTR c = 0;
     ActivateActCtx(h, &c);
-    ReleaseActCtx(h); // the activation keeps it
     HANDLE cur = (HANDLE)1;
     GetCurrentActCtx(&cur);
-    obs("life-released-still-current", 0, cur == h);
-    query_compat("life-released-query", cur, 0);
+    ReleaseActCtx(h);
+    obs("life-current-after-creator-release", 0, cur == h);
+    query_compat("life-current-ref-query", cur, 0);
+    obs_deact("life-current-ref-deactivate", 0, c);
     if (cur)
         ReleaseActCtx(cur);
-    obs_deact("life-released-deactivate", 0, c);
     h = create_w("life-create-2", sizeof(ACTCTXW), 0, ok_path, 0, 0);
     SetLastError(0);
     BOOL ok = ZombifyActCtx(h);
@@ -1537,7 +1546,11 @@ static void threads_family(void) {
 // ------------------------------------------------------------ runner
 
 static DWORD WINAPI family_thread(void *f) {
-    ((void (*)(void))f)();
+    __try {
+        ((void (*)(void))f)();
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        obs_hex("family-exception", 0, GetExceptionCode());
+    }
     return 0;
 }
 
