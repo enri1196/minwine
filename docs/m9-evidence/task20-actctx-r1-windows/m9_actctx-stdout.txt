@@ -1,0 +1,25 @@
+none.child: ok
+identity.child: ok
+win81.child: ok
+win10.child: ok
+win10-unknown.child: ok
+utf8.child: ok
+utf8-lower.child: ok
+foo.child: ok
+legacy.child: ok
+en-us.child: ok
+dpi.child: ok
+comctl6.child: ok
+win10-utf16.child: ok
+process: ok
+FAIL create-hmodule-nosource 14001 126
+FAIL limit-depth-1636 14001 0
+create: fail
+FAIL query-default-size 294 64
+FAIL query-default-assemblies 3 0
+query: fail
+stack: ok
+lifetime: ok
+find: ok
+threads: ok
+m9 actctx: fail

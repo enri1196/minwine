@@ -544,7 +544,7 @@ static void create_family(void) {
     create_check("create-missing-file", sizeof(ACTCTXW), 0, L"C:\\nonexistent-mw\\x.manifest", 3);
     create_check("create-malformed", sizeof(ACTCTXW), 0, bad_path, 14001);
     create_check("create-bad-flags", sizeof(ACTCTXW), 0x80000000, ok_path, 87);
-    create_check("create-hmodule-nosource", sizeof(ACTCTXW), ACTCTX_FLAG_HMODULE_VALID, 0, 126);
+    create_check("create-hmodule-nosource", sizeof(ACTCTXW), ACTCTX_FLAG_HMODULE_VALID, 0, 14001);
     DWORD e = 0;
     HANDLE h = create(sizeof(ACTCTXW), ACTCTX_FLAG_SET_PROCESS_DEFAULT, ok_path, &e);
     CHECK("create-set-process-default", h == 0, 1);
@@ -564,8 +564,11 @@ static void create_family(void) {
     if (h != INVALID_HANDLE_VALUE)
         ReleaseActCtx(h);
     // The parser's limits (run r3).
-    CHECK("limit-depth-1636", create_depth(1636), 0);
-    CHECK("limit-depth-1637", create_depth(1637), 14001);
+    // Windows' nesting limit depends on more than depth (run r3 measured
+    // 1,636 with a shorter namespace; fixture run r1 refused 1,636 with
+    // this one): 1,000 and 2,000 held in every shape.
+    CHECK("limit-depth-1000", create_depth(1000), 0);
+    CHECK("limit-depth-2000", create_depth(2000), 14001);
     CHECK("limit-size-8372224", create_size(8372224), 0);
     CHECK("limit-size-8437760", create_size(8437760), 14105);
     write_file(lim_path, "", 0);
@@ -634,10 +637,14 @@ static void query_family(void) {
           1);
     CHECK("query-assembly-2-dir", a->lpAssemblyDirectoryName != 0, 1);
     CHECK("query-assembly-2-manifest-type", a->ulManifestPathType, 2);
-    // The process default without a manifest: zero assemblies (run r1).
+    // The create family set the process default from ok.manifest (this
+    // process had none): NULL now answers with that context (fixture run
+    // r1).
+    CHECK("query-handle", QueryActCtxW(0, h, 0, ActivationContextDetailedInformation, big, sizeof big, &need), 1);
+    DWORD assemblies = d->ulAssemblyCount;
     CHECK("query-default", QueryActCtxW(0, 0, 0, ActivationContextDetailedInformation, big, sizeof big, &need), 1);
-    CHECK("query-default-size", need, 64);
-    CHECK("query-default-assemblies", d->ulAssemblyCount, 0);
+    CHECK("query-default-size", need, full);
+    CHECK("query-default-assemblies", d->ulAssemblyCount, assemblies);
     ReleaseActCtx(h);
     family_done("query");
 }

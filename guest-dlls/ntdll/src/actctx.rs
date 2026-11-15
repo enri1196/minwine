@@ -91,6 +91,26 @@ fn blob_at(addr: u64) -> Option<(u64, u64)> {
     Blob::new(ptr::bytes(addr, len as usize)).ok().map(|_| (addr, len))
 }
 
+/// The process default's object: made from the PEB at attach, or later
+/// when `CreateActCtx` with `ACTCTX_FLAG_SET_PROCESS_DEFAULT` names one in a
+/// process that had none (fixture run r1).
+fn process_obj() -> u64 {
+    let o = PROCESS.load(Ordering::Acquire);
+    if o != 0 {
+        return o;
+    }
+    let field = crate::peb() + p::ACTIVATION_CONTEXT_DATA as u64;
+    let Some((addr, len)) = blob_at(read_u64(field)) else { return 0 };
+    let n = new_object(addr, len, false, STATIC);
+    match PROCESS.compare_exchange(0, n, Ordering::AcqRel, Ordering::Acquire) {
+        Ok(_) => n,
+        Err(other) => {
+            crate::heap::process_free(n);
+            other
+        }
+    }
+}
+
 /// Process initialization (ntdll's attach): the defaults from the PEB.
 pub(crate) fn init() {
     let peb = crate::peb();
@@ -324,13 +344,13 @@ fn resolve(flags: u32, h: u64) -> Result<u64, u32> {
     if flags & QUERY_USE_ACTIVE != 0 {
         return Ok(match active() {
             Some(c) if c != 0 => c,
-            _ => PROCESS.load(Ordering::Acquire),
+            _ => process_obj(),
         });
     }
     // A module's own manifest is not read (D315): its context is the
     // process default.
     if flags & (QUERY_IS_HMODULE | QUERY_IS_ADDRESS) != 0 || h == 0 {
-        return Ok(PROCESS.load(Ordering::Acquire));
+        return Ok(process_obj());
     }
     if !is_object(h) {
         return Err(NtStatus::INVALID_PARAMETER.to_raw());
@@ -385,7 +405,7 @@ pub extern "system" fn RtlQueryInformationActivationContext(
             a.need = 16;
             if a.fits() {
                 // The process default answers NULL (run r1).
-                let handle = if o == PROCESS.load(Ordering::Acquire) && (flags & QUERY_USE_ACTIVE != 0 || h == 0) {
+                let handle = if o == process_obj() && (flags & QUERY_USE_ACTIVE != 0 || h == 0) {
                     0
                 } else {
                     o
@@ -523,7 +543,7 @@ fn assembly(a: &mut Answer, b: &Blob<'_>, i: usize) -> u32 {
 /// Where a lookup goes: the active frame's context, the process default,
 /// the system default; a frame of NULL leaves the system default only.
 fn search(mut f: impl FnMut(u64, &Blob<'static>) -> Option<Found>) -> Option<(u64, Blob<'static>, Found)> {
-    let process = PROCESS.load(Ordering::Acquire);
+    let process = process_obj();
     let system = SYSTEM.load(Ordering::Acquire);
     let order: [u64; 3] = match active() {
         Some(0) => [system, 0, 0],
@@ -552,7 +572,7 @@ fn fill_keyed(data: u64, flags: u32, o: u64, b: &Blob<'_>, f: &Found) {
     write_u32(data + 32, 0);
     write_u64(data + 40, base + f.section.off as u64);
     write_u32(data + 48, f.section.len);
-    let defaults = o == PROCESS.load(Ordering::Acquire) || o == SYSTEM.load(Ordering::Acquire);
+    let defaults = o == process_obj() || o == SYSTEM.load(Ordering::Acquire);
     let h = if flags & FIND_RETURN_HACTCTX != 0 && !defaults { o } else { 0 };
     add_ref(h);
     write_u64(data + 56, h);
@@ -705,7 +725,7 @@ pub extern "system" fn RtlQueryActivationContextApplicationSettings(
 /// The compiled context the process default names, for the code page and
 /// version (D314).
 pub(crate) fn process_blob() -> Option<Blob<'static>> {
-    blob_of(PROCESS.load(Ordering::Acquire))
+    blob_of(process_obj())
 }
 
 static ACP: AtomicU32 = AtomicU32::new(0);

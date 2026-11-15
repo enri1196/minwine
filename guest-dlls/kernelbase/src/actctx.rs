@@ -32,6 +32,7 @@ const ERROR_MOD_NOT_FOUND: u32 = 126;
 const ERROR_RESOURCE_DATA_NOT_FOUND: u32 = 1812;
 const ERROR_RESOURCE_TYPE_NOT_FOUND: u32 = 1813;
 const ERROR_RESOURCE_NAME_NOT_FOUND: u32 = 1814;
+const ERROR_SXS_PROCESS_DEFAULT_ALREADY_SET: u32 = 14011;
 
 /// Assemblies one `CreateActCtx` loads (a bound of this implementation).
 const MAX_ITEMS: usize = 16;
@@ -243,12 +244,14 @@ fn create(actctx: u64) -> Result<u64, u32> {
     if size == 0 || flags & !FLAGS_KNOWN != 0 {
         return Err(err::INVALID_PARAMETER);
     }
-    if flags & FLAG_SET_PROCESS_DEFAULT != 0 {
-        // The process default is set at start (D314): NULL, error 0 (run r2).
-        return Ok(0);
-    }
     if source == 0 {
-        return Err(if flags & FLAG_HMODULE_VALID != 0 { ERROR_MOD_NOT_FOUND } else { err::INVALID_PARAMETER });
+        // Without a source: a module's resource is 126 (run r2), a module
+        // alone 14001 (fixture run r1), nothing at all 87.
+        return Err(match (flags & FLAG_HMODULE_VALID != 0, flags & FLAG_RESOURCE_NAME_VALID != 0) {
+            (true, true) => ERROR_MOD_NOT_FOUND,
+            (true, false) => manifest::ERROR_SXS_CANT_GEN_ACTCTX,
+            _ => err::INVALID_PARAMETER,
+        });
     }
     // The full path of the source, and its directory for private
     // assemblies (or lpAssemblyDirectory).
@@ -300,6 +303,27 @@ fn create(actctx: u64) -> Result<u64, u32> {
         Ok(out)
     })();
     let blob = built.map_err(|e| if e == Error::TooMany { err::NOT_ENOUGH_MEMORY } else { e.win32() })?;
+    if flags & FLAG_SET_PROCESS_DEFAULT != 0 {
+        // The process default, when the process has none: NULL, error 0
+        // (runs r2 and fixture r1). The compiled context stays for the
+        // process's life. One already set is 14011 (not measured).
+        let field = read_u64(ptr::teb() + nt_types::layout::teb::PEB as u64)
+            + nt_types::layout::peb::ACTIVATION_CONTEXT_DATA as u64;
+        if read_u64(field) != 0 {
+            return Err(ERROR_SXS_PROCESS_DEFAULT_ALREADY_SET);
+        }
+        let len = read_u32(blob.0 + 8) as u64;
+        let keep = base::alloc(len);
+        if keep == 0 {
+            return Err(err::NOT_ENOUGH_MEMORY);
+        }
+        ptr::copy(keep, blob.0, len);
+        if !ptr::cas_u64(field, 0, keep) {
+            base::free(keep);
+            return Err(ERROR_SXS_PROCESS_DEFAULT_ALREADY_SET);
+        }
+        return Ok(0);
+    }
     let mut h = 0u64;
     let s = imports::RtlCreateActivationContext(0, blob.0, 0, 0, 0, addr_of(&mut h));
     if s != 0 {
