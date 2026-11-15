@@ -255,6 +255,13 @@ impl<'b> Blob<'b> {
         })
     }
 
+    /// A [`Blob::find_com`] answer's threading model (0 none, 1 Apartment,
+    /// 2 Free, 3 Both, 4 Neutral), ProgID and DLL file name (D319).
+    pub fn com_entry(&self, f: &Found) -> (u32, Str, Str) {
+        let e = f.data.off as usize;
+        (self.u32(e + 20), self.str_at(e + 24), self.str_at(e + 32))
+    }
+
     /// The DLL redirection's full path for a [`S_DLL`] answer.
     pub fn dll_path(&self, f: &Found) -> Str {
         // data: Size, Flags, TotalPathLength, PathSegmentCount,

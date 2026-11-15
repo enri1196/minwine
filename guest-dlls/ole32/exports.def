@@ -1,0 +1,61 @@
+; Exports of our ole32.dll (M9 Task 21, D318, D321). As Windows 10's
+; (native run r2), the COM runtime is combase's and forwarded; ole32's own
+; are CoInitialize, OleInitialize, OleUninitialize, OleRun,
+; ReleaseStgMedium, RegisterDragDrop and RevokeDragDrop. DoDragDrop is
+; Task 26's.
+LIBRARY ole32.dll
+EXPORTS
+CoInitialize
+OleInitialize
+OleUninitialize
+OleRun
+ReleaseStgMedium
+RegisterDragDrop
+RevokeDragDrop
+CLSIDFromProgID = combase.CLSIDFromProgID
+CLSIDFromProgIDEx = combase.CLSIDFromProgIDEx
+CLSIDFromString = combase.CLSIDFromString
+CoAddRefServerProcess = combase.CoAddRefServerProcess
+CoCreateFreeThreadedMarshaler = combase.CoCreateFreeThreadedMarshaler
+CoCreateGuid = combase.CoCreateGuid
+CoCreateInstance = combase.CoCreateInstance
+CoCreateInstanceEx = combase.CoCreateInstanceEx
+CoDecrementMTAUsage = combase.CoDecrementMTAUsage
+CoDisconnectObject = combase.CoDisconnectObject
+CoFreeUnusedLibraries = combase.CoFreeUnusedLibraries
+CoFreeUnusedLibrariesEx = combase.CoFreeUnusedLibrariesEx
+CoGetApartmentType = combase.CoGetApartmentType
+CoGetCallerTID = combase.CoGetCallerTID
+CoGetClassObject = combase.CoGetClassObject
+CoGetContextToken = combase.CoGetContextToken
+CoGetCurrentProcess = combase.CoGetCurrentProcess
+CoGetInterfaceAndReleaseStream = combase.CoGetInterfaceAndReleaseStream
+CoGetMalloc = combase.CoGetMalloc
+CoIncrementMTAUsage = combase.CoIncrementMTAUsage
+CoInitializeEx = combase.CoInitializeEx
+CoMarshalInterThreadInterfaceInStream = combase.CoMarshalInterThreadInterfaceInStream
+CoMarshalInterface = combase.CoMarshalInterface
+CoQueryProxyBlanket = combase.CoQueryProxyBlanket
+CoRegisterClassObject = combase.CoRegisterClassObject
+CoReleaseMarshalData = combase.CoReleaseMarshalData
+CoReleaseServerProcess = combase.CoReleaseServerProcess
+CoRevokeClassObject = combase.CoRevokeClassObject
+CoSetCancelObject = combase.CoSetCancelObject
+CoSetProxyBlanket = combase.CoSetProxyBlanket
+CoTaskMemAlloc = combase.CoTaskMemAlloc
+CoTaskMemFree = combase.CoTaskMemFree
+CoTaskMemRealloc = combase.CoTaskMemRealloc
+CoUninitialize = combase.CoUninitialize
+CoUnmarshalInterface = combase.CoUnmarshalInterface
+CoWaitForMultipleHandles = combase.CoWaitForMultipleHandles
+CoWaitForMultipleObjects = combase.CoWaitForMultipleObjects
+CreateErrorInfo = combase.CreateErrorInfo
+CreateStreamOnHGlobal = combase.CreateStreamOnHGlobal
+GetErrorInfo = combase.GetErrorInfo
+GetHGlobalFromStream = combase.GetHGlobalFromStream
+IIDFromString = combase.IIDFromString
+ProgIDFromCLSID = combase.ProgIDFromCLSID
+SetErrorInfo = combase.SetErrorInfo
+StringFromCLSID = combase.StringFromCLSID
+StringFromGUID2 = combase.StringFromGUID2
+StringFromIID = combase.StringFromIID

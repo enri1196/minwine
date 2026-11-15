@@ -1,0 +1,37 @@
+; Exports of our oleaut32.dll (M9 Task 21, D321): BSTR, VARIANT, SAFEARRAY
+; and error information, at Windows' ordinals (native run r2; the
+; selected targets import oleaut32 by ordinal only).
+LIBRARY oleaut32.dll
+EXPORTS
+SysAllocString @2
+SysReAllocString @3
+SysAllocStringLen @4
+SysReAllocStringLen @5
+SysFreeString @6
+SysStringLen @7
+VariantInit @8
+VariantClear @9
+VariantCopy @10
+VariantCopyInd @11
+VariantChangeType @12
+SafeArrayCreate @15
+SafeArrayDestroy @16
+SafeArrayGetDim @17
+SafeArrayGetElemsize @18
+SafeArrayGetUBound @19
+SafeArrayGetLBound @20
+SafeArrayLock @21
+SafeArrayUnlock @22
+SafeArrayAccessData @23
+SafeArrayUnaccessData @24
+SafeArrayGetElement @25
+SafeArrayPutElement @26
+SafeArrayCopy @27
+SafeArrayGetVartype @77
+VariantChangeTypeEx @147
+SysStringByteLen @149
+SysAllocStringByteLen @150
+GetErrorInfo @200
+SetErrorInfo @201
+CreateErrorInfo @202
+SafeArrayCreateVector @411

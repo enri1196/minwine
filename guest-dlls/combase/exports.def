@@ -1,0 +1,54 @@
+; Exports of our combase.dll (M9 Task 21, D318 to D321): the COM runtime.
+; ole32 forwards the api-ms-win-core-com functions here, as Windows 10's
+; does (native run r2). minwine_com_set_pump is minwine's private pump
+; hook for Task 23 (D320).
+LIBRARY combase.dll
+EXPORTS
+CLSIDFromProgID
+CLSIDFromProgIDEx
+CLSIDFromString
+CoAddRefServerProcess
+CoCreateFreeThreadedMarshaler
+CoCreateGuid
+CoCreateInstance
+CoCreateInstanceEx
+CoDecrementMTAUsage
+CoDisconnectObject
+CoFreeUnusedLibraries
+CoFreeUnusedLibrariesEx
+CoGetApartmentType
+CoGetCallerTID
+CoGetClassObject
+CoGetContextToken
+CoGetCurrentProcess
+CoGetInterfaceAndReleaseStream
+CoGetMalloc
+CoIncrementMTAUsage
+CoInitializeEx
+CoMarshalInterThreadInterfaceInStream
+CoMarshalInterface
+CoQueryProxyBlanket
+CoRegisterClassObject
+CoReleaseMarshalData
+CoReleaseServerProcess
+CoRevokeClassObject
+CoSetCancelObject
+CoSetProxyBlanket
+CoTaskMemAlloc
+CoTaskMemFree
+CoTaskMemRealloc
+CoUninitialize
+CoUnmarshalInterface
+CoWaitForMultipleHandles
+CoWaitForMultipleObjects
+CreateErrorInfo
+CreateStreamOnHGlobal
+GetErrorInfo
+GetHGlobalFromStream
+IIDFromString
+ProgIDFromCLSID
+SetErrorInfo
+StringFromCLSID
+StringFromGUID2
+StringFromIID
+minwine_com_set_pump

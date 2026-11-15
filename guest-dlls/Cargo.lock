@@ -13,6 +13,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "com"
+version = "0.0.0"
+
+[[package]]
+name = "combase"
+version = "0.0.0"
+dependencies = [
+ "com",
+ "guest-build",
+ "guest-common",
+ "manifest",
+ "nt-types",
+ "rtl",
+]
+
+[[package]]
 name = "crt"
 version = "0.0.0"
 
@@ -89,6 +105,28 @@ dependencies = [
  "guest-build",
  "guest-common",
  "manifest",
+ "nt-types",
+ "rtl",
+]
+
+[[package]]
+name = "ole32"
+version = "0.0.0"
+dependencies = [
+ "com",
+ "guest-build",
+ "guest-common",
+ "nt-types",
+ "rtl",
+]
+
+[[package]]
+name = "oleaut32"
+version = "0.0.0"
+dependencies = [
+ "com",
+ "guest-build",
+ "guest-common",
  "nt-types",
  "rtl",
 ]

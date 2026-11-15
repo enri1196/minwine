@@ -3,7 +3,7 @@
 # Build with `cargo xtask guest-dlls` from the repository root.
 [workspace]
 resolver = "3"
-members = ["guest-build", "guest-common", "ntdll", "kernelbase", "kernel32", "ucrtbase", "vcruntime140", "vcruntime140_1", "msvcrt", "msvcp140", "user32", "advapi32"]
+members = ["guest-build", "guest-common", "ntdll", "kernelbase", "kernel32", "ucrtbase", "vcruntime140", "vcruntime140_1", "msvcrt", "msvcp140", "user32", "advapi32", "combase", "ole32", "oleaut32"]
 
 [workspace.package]
 version = "0.0.0"
@@ -24,6 +24,7 @@ undocumented_unsafe_blocks = "deny"
 nt-types = { path = "../crates/nt-types" }
 rtl = { path = "../crates/rtl" }
 manifest = { path = "../crates/manifest" }
+com = { path = "../crates/com" }
 crt = { path = "../crates/crt" }
 guest-common = { path = "guest-common" }
 guest-build = { path = "guest-build" }

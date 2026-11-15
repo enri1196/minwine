@@ -164,7 +164,7 @@ pub fn guest_unsafe(root: &Path) -> Vec<String> {
 /// Each guest DLL's preferred base (`docs/abi.md`) and the DLLs it may
 /// import from (the import direction of D103; vcruntime140 per D164). A
 /// new guest DLL must be added here.
-const GUEST_DLLS: [(&str, u64, &[&str]); 10] = [
+const GUEST_DLLS: [(&str, u64, &[&str]); 13] = [
     ("ntdll.dll", 0x3ff8_0000_0000, &[]),
     ("kernelbase.dll", 0x3ff8_0100_0000, &["ntdll.dll"]),
     ("kernel32.dll", 0x3ff8_0200_0000, &["ntdll.dll", "kernelbase.dll"]),
@@ -175,6 +175,9 @@ const GUEST_DLLS: [(&str, u64, &[&str]); 10] = [
     ("msvcp140.dll", 0x3ff8_0700_0000, &["ntdll.dll", "ucrtbase.dll", "vcruntime140.dll"]),
     ("user32.dll", 0x3ff8_0800_0000, &[]),
     ("advapi32.dll", 0x3ff8_0900_0000, &["ntdll.dll", "kernelbase.dll"]),
+    ("combase.dll", 0x3ff8_0a00_0000, &["ntdll.dll", "kernelbase.dll"]),
+    ("ole32.dll", 0x3ff8_0b00_0000, &["ntdll.dll", "kernelbase.dll", "combase.dll", "user32.dll"]),
+    ("oleaut32.dll", 0x3ff8_0c00_0000, &["ntdll.dll", "kernelbase.dll", "combase.dll"]),
 ];
 
 /// After `guest-dlls` is built: each DLL imports only from the DLLs
@@ -229,6 +232,23 @@ pub fn guest_binaries(root: &Path) -> Result<Vec<String>> {
             };
             if !got.eq_ignore_ascii_case(want) {
                 errs.push(format!("{dll} exports {} forwarded to {got:?}, but its exports.def says {want}", e.name));
+            }
+        }
+        // An explicit ordinal (`Name @N`, oleaut32's, D321) must be the
+        // ordinal the binary exports the name at.
+        if let Some(ed) = &pe.export_data {
+            let base = ed.export_directory_table.ordinal_base;
+            for e in def.exports.iter().filter(|e| e.forward.is_none()) {
+                let Some(want) = e.ordinal else { continue };
+                let rva = pe.exports.iter().find(|x| x.name == Some(e.name.as_str())).map(|x| x.rva as u32);
+                let at = want.checked_sub(base).and_then(|i| ed.export_address_table.get(i as usize));
+                let got = match at {
+                    Some(goblin::pe::export::ExportAddressTableEntry::ExportRVA(r)) => Some(*r),
+                    _ => None,
+                };
+                if rva.is_none() || rva != got {
+                    errs.push(format!("{dll} does not export {} at ordinal {want}, as its exports.def says", e.name));
+                }
             }
         }
         let built: BTreeSet<String> = pe.exports.iter().filter_map(|e| e.name.map(String::from)).collect();

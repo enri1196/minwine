@@ -662,6 +662,11 @@ pub extern "system" fn RtlFindActivationContextSectionGuid(
     match search(|_, b| b.find_com(&g)) {
         Some((o, b, f)) => {
             fill_keyed(data, flags, o, &b, &f);
+            // The entry names its ProgID and DLL by offsets in the
+            // compiled context: the answer names that context as the
+            // section's global data (D319, amending D313).
+            write_u64(data + 24, b.bytes().as_ptr() as u64);
+            write_u32(data + 32, b.len() as u32);
             NtStatus::SUCCESS.to_raw()
         }
         None => STATUS_SXS_KEY_NOT_FOUND,

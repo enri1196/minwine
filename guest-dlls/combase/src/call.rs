@@ -1,0 +1,371 @@
+//! Cross-apartment calls and waits (D320): call records, STA queues, MTA
+//! workers, `CoWaitForMultipleHandles`/`Objects`, the pump hook for Task 23.
+
+use core::sync::atomic::{AtomicU64, Ordering};
+
+use com::hr;
+use com::wait::{self as cw, Check};
+use nt_types::layout::{disposition as disp, exception_record as er};
+
+use crate::apt::{self, EVENT, MTA, QHEAD, QTAIL};
+use crate::base::{self, lock, ts};
+use crate::f;
+use crate::imports as k;
+use crate::ptr::{self, read_u32, read_u64, write_u32, write_u64};
+
+/// A call record (heap).
+pub mod rec {
+    pub const NEXT: u64 = 0;
+    pub const METHOD: u64 = 8;
+    /// The stub's index (a method call) or 0.
+    pub const STUB: u64 = 16;
+    pub const ARGS: u64 = 24; // 8 words
+    pub const RESULT: u64 = 88;
+    /// The reply event, 0 for an asynchronous call.
+    pub const DONE: u64 = 104;
+    /// The calling thread if it is an STA's, else 0.
+    pub const CALLER: u64 = 112;
+    pub const STATE: u64 = 116;
+    pub const APT: u64 = 120;
+    /// Marshal data returned by the call (68 bytes).
+    pub const OBJREF: u64 = 128;
+    pub const SIZE: u64 = 208;
+}
+
+pub fn new_record(method: u64) -> u64 {
+    let r = base::alloc(rec::SIZE);
+    if r != 0 {
+        write_u64(r + rec::METHOD, method);
+    }
+    r
+}
+
+pub fn arg(r: u64, i: u64) -> u64 {
+    read_u64(r + rec::ARGS + 8 * i)
+}
+
+pub fn set_arg(r: u64, i: u64, v: u64) {
+    write_u64(r + rec::ARGS + 8 * i, v);
+}
+
+/// Finish a record: the caller is told, or an asynchronous one is freed.
+fn complete(r: u64, result: u32) {
+    write_u32(r + rec::RESULT, result);
+    let done = read_u64(r + rec::DONE);
+    if done == 0 {
+        base::free(r);
+        return;
+    }
+    ptr::store_u32(r + rec::STATE, 1);
+    k::SetEvent(done);
+}
+
+/// Run a record on this thread (its target apartment's).
+pub fn run(r: u64) {
+    let saved = base::ts_u32(ts::CALLER);
+    base::set_ts_u32(ts::CALLER, read_u32(r + rec::CALLER));
+    let result = crate::marshal::dispatch(r);
+    base::set_ts_u32(ts::CALLER, saved);
+    complete(r, result);
+}
+
+extern "system" fn mta_worker(r: u64) -> u32 {
+    apt::CoInitializeEx(0, 0);
+    base::set_ts_u32(ts::WORKER, 1);
+    run(r);
+    apt::CoUninitialize();
+    0
+}
+
+/// Post `r` to apartment `a`: an STA's queue, or an MTA worker thread.
+pub fn post(a: usize, r: u64) {
+    write_u64(r + rec::APT, a as u64);
+    if a == MTA {
+        let h = k::CreateThread(0, 0, f!(mta_worker), r, 0, 0);
+        if h == 0 {
+            complete(r, hr::E_OUTOFMEMORY);
+        } else {
+            k::CloseHandle(h);
+        }
+        return;
+    }
+    let e = {
+        let _g = lock();
+        if !apt::is_sta(a) {
+            0
+        } else {
+            let tail = QTAIL[a].load(Ordering::Acquire);
+            if tail == 0 {
+                QHEAD[a].store(r, Ordering::Release);
+            } else {
+                write_u64(tail + rec::NEXT, r);
+            }
+            QTAIL[a].store(r, Ordering::Release);
+            EVENT[a].load(Ordering::Acquire)
+        }
+    };
+    if e == 0 {
+        complete(r, hr::RPC_E_SERVER_DIED_DNE);
+    } else {
+        k::SetEvent(e);
+    }
+}
+
+fn pop(a: usize) -> u64 {
+    let _g = lock();
+    let r = QHEAD[a].load(Ordering::Acquire);
+    if r != 0 {
+        let next = read_u64(r + rec::NEXT);
+        QHEAD[a].store(next, Ordering::Release);
+        if next == 0 {
+            QTAIL[a].store(0, Ordering::Release);
+        }
+        write_u64(r + rec::NEXT, 0);
+    }
+    r
+}
+
+/// Run every call queued for the calling thread's STA; then the pump hook.
+pub fn drain() {
+    let Some(a) = apt::own() else { return };
+    if !apt::is_sta(a) {
+        return;
+    }
+    loop {
+        let r = pop(a);
+        if r == 0 {
+            break;
+        }
+        run(r);
+    }
+    let cb = PUMP_CB.load(Ordering::Acquire);
+    if cb != 0 {
+        ptr::call1(cb, 0);
+    }
+}
+
+/// Apartment `a` ended: its queued calls fail.
+pub fn apartment_ended(a: usize) {
+    if a == MTA {
+        return;
+    }
+    loop {
+        let r = pop(a);
+        if r == 0 {
+            break;
+        }
+        complete(r, hr::RPC_E_SERVER_DIED_DNE);
+    }
+}
+
+/// An STA host's loop step: serve calls for up to `ms`.
+pub fn serve(ms: u32) {
+    drain();
+    let Some(a) = apt::own() else {
+        k::Sleep(ms.min(1000));
+        return;
+    };
+    let e = EVENT[a].load(Ordering::Acquire);
+    k::WaitForSingleObject(e, ms);
+}
+
+/// Wait for the reply to `r`, serving incoming calls when the caller is an
+/// STA (D320); returns the result.
+pub fn wait_reply(r: u64) -> u32 {
+    let done = read_u64(r + rec::DONE);
+    match apt::own().filter(|&a| apt::is_sta(a)) {
+        Some(a) => {
+            let mut hs = [done, EVENT[a].load(Ordering::Acquire)];
+            while ptr::load_u32(r + rec::STATE) == 0 {
+                drain();
+                k::WaitForMultipleObjectsEx(2, ptr::addr_of(&mut hs), 0, u32::MAX, 0);
+            }
+        }
+        None => {
+            k::WaitForSingleObject(done, u32::MAX);
+        }
+    }
+    read_u32(r + rec::RESULT)
+}
+
+/// Make a synchronous call: post `r` (its method and arguments set) to
+/// apartment `a`, wait, and return the result; the record stays for the
+/// caller to read and free.
+pub fn call(a: usize, r: u64) -> u32 {
+    let done = k::CreateEventW(0, 1, 0, 0);
+    if done == 0 {
+        return hr::E_OUTOFMEMORY;
+    }
+    write_u64(r + rec::DONE, done);
+    let caller = match apt::own() {
+        Some(x) if apt::is_sta(x) => k::GetCurrentThreadId(),
+        _ => 0,
+    };
+    write_u32(r + rec::CALLER, caller);
+    post(a, r);
+    let result = wait_reply(r);
+    k::CloseHandle(done);
+    result
+}
+
+// ------------------------------------------------------------ the guarded caller
+
+/// The handler of `minwine_com_call`'s frame (ptr.rs): any exception
+/// leaving the called method is caught, its frames unwound, and the call
+/// returns the exception code (D320: `RPC_E_SERVERFAULT` to the caller).
+#[cfg_attr(not(windows), allow(dead_code))] // named by ptr.rs's assembly, Windows-only
+pub(crate) extern "system" fn guard_handler(record: u64, frame: u64, context: u64, _dc: u64) -> u32 {
+    if read_u32(record + er::FLAGS as u64) & er::UNWIND != 0 {
+        return disp::CONTINUE_SEARCH;
+    }
+    let code = read_u32(record + er::CODE as u64);
+    k::RtlUnwindEx(frame, ptr::caught_landing(), record, u64::from(code), context, 0);
+    disp::CONTINUE_SEARCH
+}
+
+// ------------------------------------------------------------ the pump hook
+
+static PUMP_CB: AtomicU64 = AtomicU64::new(0);
+static PUMP_EVENT: AtomicU64 = AtomicU64::new(0);
+
+/// `HANDLE minwine_com_set_pump(void (*pump)(void))`: minwine's private
+/// hook (D320) through which Task 23 gives STAs a message pump. An STA's
+/// waits call `pump` each time they wake and wake when the returned event
+/// is signalled. NULL removes the pump.
+#[unsafe(no_mangle)]
+pub extern "system" fn minwine_com_set_pump(cb: u64) -> u64 {
+    let mut e = PUMP_EVENT.load(Ordering::Acquire);
+    if e == 0 {
+        e = k::CreateEventW(0, 0, 0, 0);
+        PUMP_EVENT.store(e, Ordering::Release);
+    }
+    PUMP_CB.store(cb, Ordering::Release);
+    e
+}
+
+// ------------------------------------------------------------ CoWait
+
+const WAIT_ABANDONED_0: u32 = 0x80;
+
+/// An STA's wait: serve calls and the pump until a handle signals or the
+/// time runs out (run r5's STA rules).
+fn sta_wait(a: usize, flags: u32, ms: u32, count: u32, handles: u64, index: u64) -> u32 {
+    let all = flags & cw::COWAIT_WAITALL != 0;
+    let alertable = u32::from(flags & cw::COWAIT_ALERTABLE != 0);
+    let start = k::GetTickCount64();
+    let mut list = [0u64; 64];
+    for (i, slot) in list.iter_mut().take(count as usize).enumerate() {
+        *slot = ptr::read_u64(handles + 8 * i as u64);
+    }
+    let queue = EVENT[a].load(Ordering::Acquire);
+    let pump = if PUMP_CB.load(Ordering::Acquire) != 0 { PUMP_EVENT.load(Ordering::Acquire) } else { 0 };
+    loop {
+        drain();
+        let elapsed = k::GetTickCount64() - start;
+        let left = if ms == u32::MAX { u32::MAX } else { (u64::from(ms).saturating_sub(elapsed)) as u32 };
+        // With room for the queue's (and the pump's) event, wait on all of
+        // them at once; otherwise in slices, serving between them.
+        let mut n = count;
+        let sliced = all || count as usize + 2 > 64;
+        if !sliced {
+            list[n as usize] = queue;
+            n += 1;
+            if pump != 0 {
+                list[n as usize] = pump;
+                n += 1;
+            }
+        }
+        let slice = if sliced { left.min(10) } else { left };
+        let r = k::WaitForMultipleObjectsEx(n, ptr::addr_of(&mut list), u32::from(all), slice, alertable);
+        match r {
+            _ if r < count || (WAIT_ABANDONED_0..WAIT_ABANDONED_0 + count).contains(&r) => {
+                write_u32(index, r);
+                return hr::S_OK;
+            }
+            cw::WAIT_IO_COMPLETION => {
+                write_u32(index, r);
+                return hr::S_OK;
+            }
+            cw::WAIT_FAILED => {
+                // Windows waits out the time and reports a timeout (run r5).
+                if left != u32::MAX {
+                    k::Sleep(left);
+                } else {
+                    k::Sleep(u32::MAX);
+                }
+                return hr::RPC_S_CALLPENDING;
+            }
+            cw::WAIT_TIMEOUT if left == 0 || (!sliced && slice == left) => return hr::RPC_S_CALLPENDING,
+            _ => {
+                if ms != u32::MAX && k::GetTickCount64() - start >= u64::from(ms) {
+                    return hr::RPC_S_CALLPENDING;
+                }
+            }
+        }
+    }
+}
+
+fn wait_common(flags: u32, ms: u32, count: u32, handles: u64, index: u64) -> u32 {
+    if let Some(a) = apt::own().filter(|&a| apt::is_sta(a)) {
+        if count > 64 {
+            // More than a wait can take: Windows' STA wait times out (run r5).
+            if ms != u32::MAX {
+                k::Sleep(ms);
+            }
+            return hr::RPC_S_CALLPENDING;
+        }
+        return sta_wait(a, flags, ms, count, handles, index);
+    }
+    let mut list = [0u64; 64];
+    let n = (count as usize).min(64);
+    for (i, slot) in list.iter_mut().take(n).enumerate() {
+        *slot = ptr::read_u64(handles + 8 * i as u64);
+    }
+    let r = if count > 64 {
+        k::SetLastError(87);
+        cw::WAIT_FAILED
+    } else {
+        k::WaitForMultipleObjectsEx(
+            count,
+            ptr::addr_of(&mut list),
+            u32::from(flags & cw::COWAIT_WAITALL != 0),
+            ms,
+            u32::from(flags & cw::COWAIT_ALERTABLE != 0),
+        )
+    };
+    let (h, i) = cw::outside_sta(r, k::GetLastError());
+    write_u32(index, i);
+    h
+}
+
+/// `HRESULT CoWaitForMultipleHandles(DWORD dwFlags, DWORD dwTimeout, ULONG cHandles,
+/// LPHANDLE pHandles, LPDWORD lpdwindex)`
+#[unsafe(no_mangle)]
+pub extern "system" fn CoWaitForMultipleHandles(flags: u32, ms: u32, count: u32, handles: u64, index: u64) -> u32 {
+    match cw::check_handles(flags, count, handles == 0, index == 0) {
+        Check::NoIndex => hr::E_INVALIDARG,
+        Check::Fail(h) => {
+            write_u32(index, 0);
+            h
+        }
+        Check::Wait(f) => wait_common(f, ms, count, handles, index),
+    }
+}
+
+/// `HRESULT CoWaitForMultipleObjects(DWORD dwFlags, DWORD dwTimeout, ULONG cHandles,
+/// const HANDLE *pHandles, LPDWORD lpdwindex)`: the index is set to 0 first
+/// (a NULL one faults, run r5).
+#[unsafe(no_mangle)]
+pub extern "system" fn CoWaitForMultipleObjects(flags: u32, ms: u32, count: u32, handles: u64, index: u64) -> u32 {
+    write_u32(index, 0);
+    match cw::check_objects(flags, count) {
+        Check::NoIndex => hr::E_INVALIDARG,
+        Check::Fail(h) => h,
+        Check::Wait(f) => {
+            if handles == 0 {
+                return hr::E_INVALIDARG;
+            }
+            wait_common(f, ms, count, handles, index)
+        }
+    }
+}

@@ -1,0 +1,229 @@
+//! Our ole32.dll (M9 Task 21, D318, D321): forwarders to combase for the
+//! COM runtime (`exports.def`, as Windows 10's, native run r2), and
+//! ole32's own functions: `CoInitialize`, `OleInitialize`/`OleUninitialize`,
+//! `OleRun`, `ReleaseStgMedium`, `RegisterDragDrop`/`RevokeDragDrop`.
+//! `DoDragDrop` is Task 26's (a missing export until then).
+
+#![no_std]
+#![allow(non_snake_case)]
+
+mod imports;
+
+use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+
+use com::guid::IID_IRUNNABLEOBJECT;
+use com::hr;
+use guest_common::ptr::{self, addr_of, read_u32, read_u64, write_u32};
+
+use imports as k;
+
+#[cfg(windows)]
+core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
+
+const COINIT_APARTMENTTHREADED: u32 = 2;
+
+// ------------------------------------------------------------ initialization
+
+/// The thread's `OleInitialize` count, in a TLS slot.
+static OLE_SLOT: AtomicU32 = AtomicU32::new(u32::MAX);
+
+fn ole_count() -> u64 {
+    let s = OLE_SLOT.load(Ordering::Relaxed);
+    if s == u32::MAX {
+        return 0;
+    }
+    let e = k::GetLastError();
+    let v = k::TlsGetValue(s);
+    k::SetLastError(e);
+    v
+}
+
+fn set_ole_count(v: u64) {
+    let s = OLE_SLOT.load(Ordering::Relaxed);
+    if s != u32::MAX {
+        k::TlsSetValue(s, v);
+    }
+}
+
+extern "system" fn dll_main(_instance: u64, reason: u32, _reserved: u64) -> u32 {
+    if reason == 1 {
+        let s = k::TlsAlloc();
+        OLE_SLOT.store(s, Ordering::Relaxed);
+        return u32::from(s != u32::MAX);
+    }
+    1
+}
+
+guest_common::dll_entry!(dll_main);
+
+/// `HRESULT CoInitialize(LPVOID pvReserved)`: the STA form of
+/// `CoInitializeEx`; a non-NULL argument is `E_INVALIDARG` (run r1).
+#[unsafe(no_mangle)]
+pub extern "system" fn CoInitialize(reserved: u64) -> u32 {
+    if reserved != 0 {
+        return hr::E_INVALIDARG;
+    }
+    k::CoInitializeEx(0, COINIT_APARTMENTTHREADED)
+}
+
+/// `HRESULT OleInitialize(LPVOID pvReserved)`
+#[unsafe(no_mangle)]
+pub extern "system" fn OleInitialize(reserved: u64) -> u32 {
+    if reserved != 0 {
+        return hr::E_INVALIDARG;
+    }
+    let r = k::CoInitializeEx(0, COINIT_APARTMENTTHREADED);
+    if r & 0x8000_0000 != 0 {
+        return r;
+    }
+    set_ole_count(ole_count() + 1);
+    r
+}
+
+/// `void OleUninitialize(void)`
+#[unsafe(no_mangle)]
+pub extern "system" fn OleUninitialize() {
+    let n = ole_count();
+    if n == 0 {
+        return;
+    }
+    set_ole_count(n - 1);
+    k::CoUninitialize();
+}
+
+// ------------------------------------------------------------ OleRun, ReleaseStgMedium
+
+fn method(obj: u64, slot: u64) -> u64 {
+    read_u64(read_u64(obj) + 8 * slot)
+}
+
+fn release(obj: u64) {
+    ptr::call1(method(obj, 2), obj);
+}
+
+/// `HRESULT OleRun(LPUNKNOWN pUnknown)`: `IRunnableObject::Run` when the
+/// object has it, else `S_OK`.
+#[unsafe(no_mangle)]
+pub extern "system" fn OleRun(unk: u64) -> u32 {
+    if unk == 0 {
+        return hr::E_INVALIDARG;
+    }
+    let mut iid = IID_IRUNNABLEOBJECT;
+    let mut r = 0u64;
+    let q = ptr::call3(method(unk, 0), unk, addr_of(&mut iid), addr_of(&mut r)) as u32;
+    if q & 0x8000_0000 != 0 || r == 0 {
+        return hr::S_OK;
+    }
+    let res = ptr::call2(method(r, 4), r, 0) as u32;
+    release(r);
+    res
+}
+
+const TYMED_HGLOBAL: u32 = 1;
+const TYMED_FILE: u32 = 2;
+const TYMED_ISTREAM: u32 = 4;
+const TYMED_ISTORAGE: u32 = 8;
+
+/// `void ReleaseStgMedium(LPSTGMEDIUM pmedium)`: by its type, or through
+/// `pUnkForRelease`; `tymed` becomes `TYMED_NULL`, the handle field stays
+/// (run r5). GDI media are left (Task 24).
+#[unsafe(no_mangle)]
+pub extern "system" fn ReleaseStgMedium(m: u64) {
+    if m == 0 {
+        return;
+    }
+    let ty = read_u32(m);
+    let h = read_u64(m + 8);
+    let unk = read_u64(m + 16);
+    if unk != 0 {
+        release(unk);
+    } else if h != 0 {
+        match ty {
+            TYMED_HGLOBAL => {
+                k::GlobalFree(h);
+            }
+            TYMED_FILE => {
+                k::DeleteFileW(h);
+                k::CoTaskMemFree(h);
+            }
+            TYMED_ISTREAM | TYMED_ISTORAGE => release(h),
+            _ => {}
+        }
+    }
+    write_u32(m, 0);
+}
+
+// ------------------------------------------------------------ drag and drop
+
+const MAX_TARGETS: usize = 64;
+static LOCK: AtomicU64 = AtomicU64::new(0);
+static TARGET_HWND: [AtomicU64; MAX_TARGETS] = [const { AtomicU64::new(0) }; MAX_TARGETS];
+static TARGET_OBJ: [AtomicU64; MAX_TARGETS] = [const { AtomicU64::new(0) }; MAX_TARGETS];
+
+struct Guard;
+fn lock() -> Guard {
+    k::RtlAcquireSRWLockExclusive(LOCK.as_ptr() as u64);
+    Guard
+}
+impl Drop for Guard {
+    fn drop(&mut self) {
+        k::RtlReleaseSRWLockExclusive(LOCK.as_ptr() as u64);
+    }
+}
+
+/// A window of user32's (its window procedure is never NULL).
+fn is_window(h: u64) -> bool {
+    h != 0 && k::GetWindowLongPtrW(h, -4) != 0
+}
+
+fn has_apartment() -> bool {
+    let (mut t, mut q) = (0u32, 0u32);
+    k::CoGetApartmentType(addr_of(&mut t), addr_of(&mut q)) == hr::S_OK
+}
+
+/// `HRESULT RegisterDragDrop(HWND hwnd, LPDROPTARGET pDropTarget)`: the
+/// target is kept (one reference), asked nothing (run r5). No drop is
+/// delivered before Task 26.
+#[unsafe(no_mangle)]
+pub extern "system" fn RegisterDragDrop(hwnd: u64, target: u64) -> u32 {
+    if !is_window(hwnd) {
+        return hr::DRAGDROP_E_INVALIDHWND;
+    }
+    if target == 0 {
+        return hr::E_INVALIDARG;
+    }
+    if !has_apartment() {
+        return hr::CO_E_NOTINITIALIZED;
+    }
+    let _g = lock();
+    if (0..MAX_TARGETS).any(|i| TARGET_HWND[i].load(Ordering::Acquire) == hwnd) {
+        return hr::DRAGDROP_E_ALREADYREGISTERED;
+    }
+    let Some(i) = (0..MAX_TARGETS).find(|&i| TARGET_HWND[i].load(Ordering::Acquire) == 0) else {
+        return hr::E_OUTOFMEMORY;
+    };
+    ptr::call1(method(target, 1), target);
+    TARGET_OBJ[i].store(target, Ordering::Release);
+    TARGET_HWND[i].store(hwnd, Ordering::Release);
+    hr::S_OK
+}
+
+/// `HRESULT RevokeDragDrop(HWND hwnd)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RevokeDragDrop(hwnd: u64) -> u32 {
+    if !is_window(hwnd) {
+        return hr::DRAGDROP_E_INVALIDHWND;
+    }
+    let obj = {
+        let _g = lock();
+        let Some(i) = (0..MAX_TARGETS).find(|&i| TARGET_HWND[i].load(Ordering::Acquire) == hwnd) else {
+            return hr::DRAGDROP_E_NOTREGISTERED;
+        };
+        TARGET_HWND[i].store(0, Ordering::Release);
+        TARGET_OBJ[i].swap(0, Ordering::AcqRel)
+    };
+    if obj != 0 {
+        release(obj);
+    }
+    hr::S_OK
+}

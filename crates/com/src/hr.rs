@@ -1,0 +1,52 @@
+//! The HRESULTs COM returns (winerror.h values).
+
+pub const S_OK: u32 = 0;
+pub const S_FALSE: u32 = 1;
+pub const E_NOTIMPL: u32 = 0x8000_4001;
+pub const E_NOINTERFACE: u32 = 0x8000_4002;
+pub const E_POINTER: u32 = 0x8000_4003;
+pub const E_UNEXPECTED: u32 = 0x8000_FFFF;
+pub const E_OUTOFMEMORY: u32 = 0x8007_000E;
+pub const E_INVALIDARG: u32 = 0x8007_0057;
+pub const E_HANDLE: u32 = 0x8007_0006;
+pub const CO_E_NOT_SUPPORTED: u32 = 0x8000_4021;
+
+pub const REGDB_E_CLASSNOTREG: u32 = 0x8004_0154;
+pub const REGDB_E_IIDNOTREG: u32 = 0x8004_0155;
+pub const CLASS_E_NOAGGREGATION: u32 = 0x8004_0110;
+pub const CLASS_E_CLASSNOTAVAILABLE: u32 = 0x8004_0111;
+pub const CO_E_NOTINITIALIZED: u32 = 0x8004_01F0;
+pub const CO_E_CLASSSTRING: u32 = 0x8004_01F3;
+pub const CO_E_IIDSTRING: u32 = 0x8004_01F4;
+pub const CO_E_ERRORINDLL: u32 = 0x8004_01F9;
+pub const CO_E_OBJNOTREG: u32 = 0x8004_01FB;
+pub const CO_E_OBJNOTCONNECTED: u32 = 0x8004_01FD;
+pub const CO_S_NOTALLINTERFACES: u32 = 0x0008_0012;
+
+pub const RPC_E_SERVER_DIED_DNE: u32 = 0x8001_0012;
+pub const RPC_E_SERVERFAULT: u32 = 0x8001_0105;
+pub const RPC_E_CHANGED_MODE: u32 = 0x8001_0106;
+pub const RPC_E_DISCONNECTED: u32 = 0x8001_0108;
+pub const RPC_E_WRONG_THREAD: u32 = 0x8001_010E;
+pub const RPC_E_INVALID_OBJREF: u32 = 0x8001_011D;
+pub const RPC_S_CALLPENDING: u32 = 0x8001_0115;
+pub const RPC_E_NO_SYNC: u32 = 0x8001_0120;
+
+pub const STG_E_INVALIDFUNCTION: u32 = 0x8003_0001;
+pub const STG_E_SEEKERROR: u32 = 0x8003_0019;
+pub const STG_E_READFAULT: u32 = 0x8003_001E;
+
+pub const DISP_E_TYPEMISMATCH: u32 = 0x8002_0005;
+pub const DISP_E_BADVARTYPE: u32 = 0x8002_0008;
+pub const DISP_E_OVERFLOW: u32 = 0x8002_000A;
+pub const DISP_E_BADINDEX: u32 = 0x8002_000B;
+pub const DISP_E_ARRAYISLOCKED: u32 = 0x8002_000D;
+
+pub const DRAGDROP_E_NOTREGISTERED: u32 = 0x8004_0100;
+pub const DRAGDROP_E_ALREADYREGISTERED: u32 = 0x8004_0101;
+pub const DRAGDROP_E_INVALIDHWND: u32 = 0x8004_0102;
+
+/// `HRESULT_FROM_WIN32`.
+pub const fn from_win32(e: u32) -> u32 {
+    if e == 0 || e & 0x8000_0000 != 0 { e } else { (e & 0xFFFF) | 0x8007_0000 }
+}

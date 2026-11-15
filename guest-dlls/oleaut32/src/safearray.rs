@@ -1,0 +1,410 @@
+//! SAFEARRAYs (D321, run r5's safearray family).
+//!
+//! A descriptor (`cDims`, `fFeatures`, `cbElements`, `cLocks`, `pvData`,
+//! then the bounds, the last dimension first) is preceded by 16 bytes that
+//! hold the `VARTYPE` (at -4) or the IID (at -16). `SafeArrayCreateVector`
+//! puts the data in the same block (`FADF_CREATEVECTOR`); otherwise it is
+//! a block of its own.
+
+use com::hr;
+use com::variant::vt;
+use guest_common::ptr::{self, read_u16, read_u32, read_u64, write_u16, write_u32, write_u64};
+
+use crate::bstr;
+use crate::imports as k;
+use crate::variant;
+
+const FADF_HAVEIID: u16 = 0x40;
+const FADF_HAVEVARTYPE: u16 = 0x80;
+const FADF_BSTR: u16 = 0x100;
+const FADF_UNKNOWN: u16 = 0x200;
+const FADF_DISPATCH: u16 = 0x400;
+const FADF_VARIANT: u16 = 0x800;
+const FADF_CREATEVECTOR: u16 = 0x2000;
+
+const PRE: u64 = 16;
+const DIMS: u64 = 0;
+const FEATURES: u64 = 2;
+const ELEMSIZE: u64 = 4;
+const LOCKS: u64 = 8;
+const DATA: u64 = 16;
+const BOUNDS: u64 = 24;
+
+const IID_IUNKNOWN: [u8; 16] = com::guid::IID_IUNKNOWN;
+const IID_IDISPATCH: [u8; 16] = com::guid::ole(0x0002_0400);
+
+fn heap() -> u64 {
+    k::GetProcessHeap()
+}
+
+fn alloc(n: u64) -> u64 {
+    k::RtlAllocateHeap(heap(), 0x8, n)
+}
+
+fn free(p: u64) {
+    if p != 0 {
+        k::RtlFreeHeap(heap(), 0, p);
+    }
+}
+
+/// The element size and type flags of `t`; `None` for a type an array
+/// cannot hold.
+fn layout(t: u16) -> Option<(u32, u16)> {
+    Some(match t {
+        vt::BSTR => (8, FADF_BSTR | FADF_HAVEVARTYPE),
+        vt::UNKNOWN => (8, FADF_UNKNOWN | FADF_HAVEIID),
+        vt::DISPATCH => (8, FADF_DISPATCH | FADF_HAVEIID),
+        vt::VARIANT => (24, FADF_VARIANT | FADF_HAVEVARTYPE),
+        vt::DECIMAL => (16, FADF_HAVEVARTYPE),
+        _ => (com::variant::scalar_size(t)? as u32, FADF_HAVEVARTYPE),
+    })
+}
+
+fn dims(psa: u64) -> u32 {
+    u32::from(read_u16(psa + DIMS))
+}
+
+fn features(psa: u64) -> u16 {
+    read_u16(psa + FEATURES)
+}
+
+fn elem_size(psa: u64) -> u64 {
+    u64::from(read_u32(psa + ELEMSIZE))
+}
+
+/// Bound `i` as stored (the last dimension is stored first): (count, lbound).
+fn bound(psa: u64, i: u32) -> (u32, i32) {
+    let b = psa + BOUNDS + 8 * u64::from(i);
+    (read_u32(b), read_u32(b + 4) as i32)
+}
+
+fn count(psa: u64) -> u64 {
+    (0..dims(psa)).fold(1u64, |acc, i| acc.saturating_mul(u64::from(bound(psa, i).0)))
+}
+
+/// The descriptor for `t` with `n` dimensions (`bounds` in the caller's
+/// order) and `data` bytes of data in the same block, or 0.
+fn descriptor(t: u16, n: u32, bounds: &[(u32, i32)], inline: bool) -> u64 {
+    let Some((size, flags)) = layout(t) else { return 0 };
+    let total: u64 = bounds.iter().fold(1u64, |a, b| a.saturating_mul(u64::from(b.0)));
+    let desc = BOUNDS + 8 * u64::from(n);
+    let data = if inline { total.saturating_mul(u64::from(size)) } else { 0 };
+    let block = alloc(PRE + desc + data);
+    if block == 0 {
+        return 0;
+    }
+    let psa = block + PRE;
+    write_u16(psa + DIMS, n as u16);
+    write_u16(psa + FEATURES, flags | if inline { FADF_CREATEVECTOR } else { 0 });
+    write_u32(psa + ELEMSIZE, size);
+    for (i, &(c, lb)) in bounds.iter().rev().enumerate() {
+        let b = psa + BOUNDS + 8 * i as u64;
+        write_u32(b, c);
+        write_u32(b + 4, lb as u32);
+    }
+    if flags & FADF_HAVEIID != 0 {
+        let iid = if t == vt::DISPATCH { IID_IDISPATCH } else { IID_IUNKNOWN };
+        for (i, &x) in iid.iter().enumerate() {
+            ptr::write_u8(block + i as u64, x);
+        }
+    } else {
+        write_u32(psa - 4, u32::from(t));
+    }
+    if inline {
+        write_u64(psa + DATA, psa + desc);
+    } else {
+        let d = alloc(total.saturating_mul(u64::from(size)).max(1));
+        if d == 0 {
+            free(block);
+            return 0;
+        }
+        write_u64(psa + DATA, d);
+    }
+    psa
+}
+
+/// `SAFEARRAY *SafeArrayCreate(VARTYPE vt, UINT cDims, SAFEARRAYBOUND *rgsabound)`
+pub extern "system" fn SafeArrayCreate(t: u16, n: u32, bounds: u64) -> u64 {
+    if n == 0 || bounds == 0 || n > 64 || matches!(t, vt::EMPTY | vt::NULL) {
+        return 0;
+    }
+    let mut b = [(0u32, 0i32); 64];
+    for (i, slot) in b.iter_mut().take(n as usize).enumerate() {
+        let p = bounds + 8 * i as u64;
+        *slot = (read_u32(p), read_u32(p + 4) as i32);
+    }
+    descriptor(t, n, &b[..n as usize], false)
+}
+
+/// `SAFEARRAY *SafeArrayCreateVector(VARTYPE vt, LONG lLbound, ULONG cElements)`
+pub extern "system" fn SafeArrayCreateVector(t: u16, lb: i32, n: u32) -> u64 {
+    if matches!(t, vt::EMPTY | vt::NULL) {
+        return 0;
+    }
+    descriptor(t, 1, &[(n, lb)], true)
+}
+
+/// The address of the element at the caller's indices (the first index is
+/// the first dimension, which varies fastest).
+fn element(psa: u64, indices: u64) -> Result<u64, u32> {
+    let n = dims(psa);
+    let mut off: u64 = 0;
+    let mut stride: u64 = 1;
+    for i in 0..n {
+        let (c, lb) = bound(psa, n - 1 - i);
+        let idx = read_u32(indices + 4 * u64::from(i)) as i32;
+        let rel = i64::from(idx) - i64::from(lb);
+        if rel < 0 || rel >= i64::from(c) {
+            return Err(hr::DISP_E_BADINDEX);
+        }
+        off += rel as u64 * stride;
+        stride = stride.saturating_mul(u64::from(c));
+    }
+    Ok(read_u64(psa + DATA) + off * elem_size(psa))
+}
+
+/// `HRESULT SafeArrayPutElement(SAFEARRAY *psa, LONG *rgIndices, void *pv)`
+pub extern "system" fn SafeArrayPutElement(psa: u64, indices: u64, pv: u64) -> u32 {
+    if psa == 0 || indices == 0 {
+        return hr::E_INVALIDARG;
+    }
+    let at = match element(psa, indices) {
+        Ok(a) => a,
+        Err(e) => return e,
+    };
+    let f = features(psa);
+    if f & FADF_BSTR != 0 {
+        let new = bstr::dup(pv);
+        if pv != 0 && new == 0 {
+            return hr::E_OUTOFMEMORY;
+        }
+        bstr::free(read_u64(at));
+        write_u64(at, new);
+    } else if f & (FADF_UNKNOWN | FADF_DISPATCH) != 0 {
+        if pv != 0 {
+            variant::add_ref(pv);
+        }
+        let old = read_u64(at);
+        write_u64(at, pv);
+        if old != 0 {
+            variant::release(old);
+        }
+    } else if f & FADF_VARIANT != 0 {
+        return variant::VariantCopy(at, pv);
+    } else {
+        ptr::copy(at, pv, elem_size(psa));
+    }
+    hr::S_OK
+}
+
+/// `HRESULT SafeArrayGetElement(SAFEARRAY *psa, LONG *rgIndices, void *pv)`
+pub extern "system" fn SafeArrayGetElement(psa: u64, indices: u64, pv: u64) -> u32 {
+    if psa == 0 || indices == 0 || pv == 0 {
+        return hr::E_INVALIDARG;
+    }
+    let at = match element(psa, indices) {
+        Ok(a) => a,
+        Err(e) => return e,
+    };
+    let f = features(psa);
+    if f & FADF_BSTR != 0 {
+        let v = read_u64(at);
+        let c = bstr::dup(v);
+        if v != 0 && c == 0 {
+            return hr::E_OUTOFMEMORY;
+        }
+        write_u64(pv, c);
+    } else if f & (FADF_UNKNOWN | FADF_DISPATCH) != 0 {
+        let v = read_u64(at);
+        if v != 0 {
+            variant::add_ref(v);
+        }
+        write_u64(pv, v);
+    } else if f & FADF_VARIANT != 0 {
+        variant::VariantInit(pv);
+        return variant::VariantCopy(pv, at);
+    } else {
+        ptr::copy(pv, at, elem_size(psa));
+    }
+    hr::S_OK
+}
+
+/// `UINT SafeArrayGetDim(SAFEARRAY *psa)`
+pub extern "system" fn SafeArrayGetDim(psa: u64) -> u32 {
+    if psa == 0 { 0 } else { dims(psa) }
+}
+
+/// `UINT SafeArrayGetElemsize(SAFEARRAY *psa)`
+pub extern "system" fn SafeArrayGetElemsize(psa: u64) -> u32 {
+    if psa == 0 { 0 } else { read_u32(psa + ELEMSIZE) }
+}
+
+fn bound_of(psa: u64, n: u32, out: u64, upper: bool) -> u32 {
+    if psa == 0 || out == 0 {
+        return hr::E_INVALIDARG;
+    }
+    let d = dims(psa);
+    if n == 0 || n > d {
+        return hr::DISP_E_BADINDEX;
+    }
+    let (c, lb) = bound(psa, d - n);
+    let v = if upper { lb.wrapping_add(c as i32).wrapping_sub(1) } else { lb };
+    write_u32(out, v as u32);
+    hr::S_OK
+}
+
+/// `HRESULT SafeArrayGetLBound(SAFEARRAY *psa, UINT nDim, LONG *plLbound)`
+pub extern "system" fn SafeArrayGetLBound(psa: u64, n: u32, out: u64) -> u32 {
+    bound_of(psa, n, out, false)
+}
+
+/// `HRESULT SafeArrayGetUBound(SAFEARRAY *psa, UINT nDim, LONG *plUbound)`
+pub extern "system" fn SafeArrayGetUBound(psa: u64, n: u32, out: u64) -> u32 {
+    bound_of(psa, n, out, true)
+}
+
+/// `HRESULT SafeArrayGetVartype(SAFEARRAY *psa, VARTYPE *pvt)`
+pub extern "system" fn SafeArrayGetVartype(psa: u64, out: u64) -> u32 {
+    if psa == 0 || out == 0 {
+        return hr::E_INVALIDARG;
+    }
+    let f = features(psa);
+    let t = if f & FADF_HAVEVARTYPE != 0 {
+        read_u32(psa - 4) as u16
+    } else if f & FADF_DISPATCH != 0 {
+        vt::DISPATCH
+    } else if f & FADF_UNKNOWN != 0 {
+        vt::UNKNOWN
+    } else {
+        return hr::E_INVALIDARG;
+    };
+    write_u16(out, t);
+    hr::S_OK
+}
+
+/// `HRESULT SafeArrayLock(SAFEARRAY *psa)`
+pub extern "system" fn SafeArrayLock(psa: u64) -> u32 {
+    if psa == 0 {
+        return hr::E_INVALIDARG;
+    }
+    let n = read_u32(psa + LOCKS);
+    if n == u32::MAX {
+        return hr::E_UNEXPECTED;
+    }
+    write_u32(psa + LOCKS, n + 1);
+    hr::S_OK
+}
+
+/// `HRESULT SafeArrayUnlock(SAFEARRAY *psa)`: `E_UNEXPECTED` when not
+/// locked (run r5).
+pub extern "system" fn SafeArrayUnlock(psa: u64) -> u32 {
+    if psa == 0 {
+        return hr::E_INVALIDARG;
+    }
+    let n = read_u32(psa + LOCKS);
+    if n == 0 {
+        return hr::E_UNEXPECTED;
+    }
+    write_u32(psa + LOCKS, n - 1);
+    hr::S_OK
+}
+
+/// `HRESULT SafeArrayAccessData(SAFEARRAY *psa, void **ppvData)`
+pub extern "system" fn SafeArrayAccessData(psa: u64, out: u64) -> u32 {
+    if psa == 0 || out == 0 {
+        return hr::E_INVALIDARG;
+    }
+    let r = SafeArrayLock(psa);
+    if r == hr::S_OK {
+        write_u64(out, read_u64(psa + DATA));
+    }
+    r
+}
+
+/// `HRESULT SafeArrayUnaccessData(SAFEARRAY *psa)`
+pub extern "system" fn SafeArrayUnaccessData(psa: u64) -> u32 {
+    SafeArrayUnlock(psa)
+}
+
+/// Free each element's resources.
+fn clear_elements(psa: u64) {
+    let f = features(psa);
+    let data = read_u64(psa + DATA);
+    let size = elem_size(psa);
+    for i in 0..count(psa) {
+        let at = data + i * size;
+        if f & FADF_BSTR != 0 {
+            bstr::free(read_u64(at));
+            write_u64(at, 0);
+        } else if f & (FADF_UNKNOWN | FADF_DISPATCH) != 0 {
+            let p = read_u64(at);
+            if p != 0 {
+                variant::release(p);
+            }
+            write_u64(at, 0);
+        } else if f & FADF_VARIANT != 0 {
+            variant::VariantClear(at);
+        }
+    }
+}
+
+/// `HRESULT SafeArrayDestroy(SAFEARRAY *psa)`
+pub extern "system" fn SafeArrayDestroy(psa: u64) -> u32 {
+    if psa == 0 {
+        return hr::S_OK;
+    }
+    if read_u32(psa + LOCKS) != 0 {
+        return hr::DISP_E_ARRAYISLOCKED;
+    }
+    clear_elements(psa);
+    if features(psa) & FADF_CREATEVECTOR == 0 {
+        free(read_u64(psa + DATA));
+    }
+    free(psa - PRE);
+    hr::S_OK
+}
+
+/// `HRESULT SafeArrayCopy(SAFEARRAY *psa, SAFEARRAY **ppsaOut)`: a plain
+/// copy, deep for owned elements.
+pub extern "system" fn SafeArrayCopy(psa: u64, out: u64) -> u32 {
+    if out == 0 {
+        return hr::E_INVALIDARG;
+    }
+    write_u64(out, 0);
+    if psa == 0 {
+        return hr::S_OK;
+    }
+    let mut t = 0u16;
+    if SafeArrayGetVartype(psa, ptr::addr_of(&mut t)) != hr::S_OK {
+        return hr::E_INVALIDARG;
+    }
+    let n = dims(psa);
+    let mut b = [(0u32, 0i32); 64];
+    for i in 0..n {
+        b[i as usize] = bound(psa, n - 1 - i);
+    }
+    let c = descriptor(t, n, &b[..n as usize], false);
+    if c == 0 {
+        return hr::E_OUTOFMEMORY;
+    }
+    let f = features(psa);
+    let (src, dst, size) = (read_u64(psa + DATA), read_u64(c + DATA), elem_size(psa));
+    for i in 0..count(psa) {
+        let (s, d) = (src + i * size, dst + i * size);
+        if f & FADF_BSTR != 0 {
+            write_u64(d, bstr::dup(read_u64(s)));
+        } else if f & (FADF_UNKNOWN | FADF_DISPATCH) != 0 {
+            let p = read_u64(s);
+            if p != 0 {
+                variant::add_ref(p);
+            }
+            write_u64(d, p);
+        } else if f & FADF_VARIANT != 0 {
+            variant::VariantCopy(d, s);
+        } else {
+            ptr::copy(d, s, size);
+        }
+    }
+    write_u64(out, c);
+    hr::S_OK
+}
