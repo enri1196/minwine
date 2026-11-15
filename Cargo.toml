@@ -40,6 +40,7 @@ gateway = { path = "crates/gateway" }
 loader = { path = "crates/loader" }
 runtime = { path = "crates/runtime" }
 sys = { path = "crates/sys" }
+registry = { path = "crates/registry" }
 platform = { path = "crates/platform" }
 
 [profile.dev]

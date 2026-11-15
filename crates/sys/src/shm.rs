@@ -301,6 +301,25 @@ pub fn ofd_set(fd: BorrowedFd<'_>, kind: RangeKind, start: u64, end: u64) -> io:
     }
 }
 
+/// Set the open-file-description lock of `kind` on `[start, end)` of `fd`'s
+/// description, waiting while another description holds a conflicting one
+/// (`F_OFD_SETLKW`; an interrupted wait is retried). OFD locks have no
+/// deadlock detection: a caller takes one such lock at a time.
+pub fn ofd_wait(fd: BorrowedFd<'_>, kind: RangeKind, start: u64, end: u64) -> io::Result<()> {
+    let l = range(kind, start, end)?;
+    loop {
+        // SAFETY: `l` is a valid `struct flock` the kernel only reads.
+        let r = unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_OFD_SETLKW, &l as *const libc::flock) };
+        if r == 0 {
+            return Ok(());
+        }
+        let e = io::Error::last_os_error();
+        if e.raw_os_error() != Some(libc::EINTR) {
+            return Err(e);
+        }
+    }
+}
+
 /// Does a description other than `fd`'s hold a lock on `[start, end)` that
 /// conflicts with one of `kind` (a write lock for [`RangeKind::Read`], any
 /// lock for [`RangeKind::Write`])?
@@ -453,6 +472,31 @@ mod tests {
         assert!(ofd_set(mine.as_fd(), Write, 100, 200).unwrap());
         drop(mine);
         assert!(!ofd_conflict(other.as_fd(), Write, 100, 200).unwrap(), "released with the description");
+    }
+
+    #[test]
+    fn a_waiting_lock_waits_for_the_holder() {
+        use std::sync::atomic::AtomicBool;
+        let (fd, _a) = SharedMap::create("minwine-test", 4096).unwrap();
+        let (holder, _) = reopen_any(fd.as_fd()).unwrap();
+        let (waiter, _) = reopen_any(fd.as_fd()).unwrap();
+        ofd_wait(holder.as_fd(), RangeKind::Write, 1, 2).unwrap();
+        ofd_wait(waiter.as_fd(), RangeKind::Read, 2, 3).unwrap();
+        let got = std::sync::Arc::new(AtomicBool::new(false));
+        let g = got.clone();
+        let t = std::thread::spawn(move || {
+            ofd_wait(waiter.as_fd(), RangeKind::Read, 1, 2).unwrap();
+            g.store(true, Ordering::SeqCst);
+            waiter
+        });
+        std::thread::sleep(Duration::from_millis(50));
+        assert!(!got.load(Ordering::SeqCst), "the write lock holds the reader back");
+        ofd_wait(holder.as_fd(), RangeKind::Unlock, 1, 2).unwrap();
+        let waiter = t.join().unwrap();
+        assert!(got.load(Ordering::SeqCst));
+        assert!(ofd_conflict(holder.as_fd(), RangeKind::Write, 1, 2).unwrap());
+        assert!(!ofd_conflict(holder.as_fd(), RangeKind::Read, 1, 2).unwrap());
+        assert!(ofd_wait(waiter.as_fd(), RangeKind::Read, 3, 3).is_err());
     }
 
     #[test]

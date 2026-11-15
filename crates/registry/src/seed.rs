@@ -1,0 +1,163 @@
+//! The seeds: the original data a new store starts with (D304 "Seeds"),
+//! each entry with its source. A level names each batch; a store at an
+//! older level gets the newer entries when it is next opened, added only
+//! where missing. Fixtures and test data never go here.
+//!
+//! Level 1 (M9 Task 18): the root skeleton, the emulated version and the
+//! prefix user's identity. Later tasks raise [`LEVEL`] for what they need
+//! (COM, known folders, audio) and add their entries with that level.
+
+use crate::hive::Txn;
+use crate::tree::{ROOT, flags};
+use crate::{Error, HiveKind, utf16};
+
+/// The newest seed level.
+pub const LEVEL: u32 = 1;
+
+pub const REG_SZ: u32 = 1;
+pub const REG_EXPAND_SZ: u32 = 2;
+pub const REG_BINARY: u32 = 3;
+pub const REG_DWORD: u32 = 4;
+pub const REG_LINK: u32 = 6;
+
+/// What the seeds depend on: the prefix user's SID and name.
+#[derive(Clone, Copy, Debug)]
+pub struct Context<'a> {
+    pub sid: &'a str,
+    pub user: &'a str,
+}
+
+/// One seeded key: its path below the hive's root, its flags if it is
+/// created, and the values it gets if they are missing.
+#[derive(Debug)]
+struct Entry {
+    level: u32,
+    hive: HiveKind,
+    path: &'static str,
+    /// A component `{SID}` is the user's SID.
+    flags: u32,
+    values: Vec<(&'static str, u32, Vec<u8>)>,
+}
+
+/// A `REG_SZ`/`REG_EXPAND_SZ` payload: UTF-16LE with its terminating NUL,
+/// as `RegSetValueExW` stores a counted string that includes it.
+pub fn sz(s: &str) -> Vec<u8> {
+    s.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect()
+}
+
+/// A `REG_LINK` payload: the target's UTF-16LE, without a NUL.
+pub fn link(s: &str) -> Vec<u8> {
+    s.encode_utf16().flat_map(u16::to_le_bytes).collect()
+}
+
+pub fn dword(v: u32) -> Vec<u8> {
+    v.to_le_bytes().to_vec()
+}
+
+/// The binary form of a SID `S-1-<authority>-<sub>...` (revision 1).
+pub fn sid_bytes(sid: &str) -> Option<Vec<u8>> {
+    let mut parts = sid.strip_prefix("S-1-")?.split('-');
+    let authority: u64 = parts.next()?.parse().ok()?;
+    let subs: Vec<u32> = parts.map(|p| p.parse().ok()).collect::<Option<_>>()?;
+    if subs.is_empty() || subs.len() > 15 || authority >= 1 << 48 {
+        return None;
+    }
+    let mut b = vec![1, subs.len() as u8];
+    b.extend_from_slice(&authority.to_be_bytes()[2..]);
+    for s in subs {
+        b.extend_from_slice(&s.to_le_bytes());
+    }
+    Some(b)
+}
+
+fn entries(ctx: &Context<'_>) -> Vec<Entry> {
+    use HiveKind::{Machine, User};
+    let key = |hive, path| Entry { level: 1, hive, path, flags: 0, values: Vec::new() };
+    vec![
+        // The roots of HKEY_LOCAL_MACHINE that programs open directly
+        // (Microsoft Learn, "Registry Hives": SOFTWARE, SYSTEM).
+        key(Machine, "SOFTWARE"),
+        // HKEY_CLASSES_ROOT's machine half (Microsoft Learn, "HKEY_CLASSES_ROOT
+        // Key": HKLM\Software\Classes merged with HKCU\Software\Classes).
+        key(Machine, r"SOFTWARE\Classes"),
+        // The emulated version, 10.0.19045 (plan §4.4, D59); the value
+        // names and types Windows 10 keeps there. Task 19's native fixture
+        // compares them.
+        Entry {
+            values: vec![
+                ("CurrentMajorVersionNumber", REG_DWORD, dword(10)),
+                ("CurrentMinorVersionNumber", REG_DWORD, dword(0)),
+                ("CurrentBuild", REG_SZ, sz("19045")),
+                ("CurrentBuildNumber", REG_SZ, sz("19045")),
+                ("CurrentVersion", REG_SZ, sz("6.3")),
+                ("ProductName", REG_SZ, sz("Windows 10 Pro")),
+                ("EditionID", REG_SZ, sz("Professional")),
+                ("InstallationType", REG_SZ, sz("Client")),
+                ("SystemRoot", REG_SZ, sz(r"C:\Windows")),
+            ],
+            ..key(Machine, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion")
+        },
+        // The user profile list and the prefix user's profile (Microsoft
+        // Learn, Windows Client troubleshooting, "Renaming user account
+        // doesn't change profile path": ProfileList\<SID>\ProfileImagePath),
+        // at C:\Users\<user> as the prefix lays it out (D97).
+        Entry {
+            values: vec![("ProfilesDirectory", REG_EXPAND_SZ, sz(r"%SystemDrive%\Users"))],
+            ..key(Machine, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList")
+        },
+        Entry {
+            values: vec![
+                ("ProfileImagePath", REG_EXPAND_SZ, sz(&format!(r"C:\Users\{}", ctx.user))),
+                ("Sid", REG_BINARY, sid_bytes(ctx.sid).unwrap_or_default()),
+            ],
+            ..key(Machine, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\{SID}")
+        },
+        key(Machine, "SYSTEM"),
+        // The control set and its selection, with CurrentControlSet a link
+        // to it (Microsoft Learn, "HKLM\SYSTEM\CurrentControlSet\Control
+        // Registry Tree" for the key, [MS-RRP] "Symbolic Links" for link
+        // keys); Select's values are compared natively by Task 19.
+        key(Machine, r"SYSTEM\ControlSet001"),
+        Entry {
+            values: vec![("Current", REG_DWORD, dword(1)), ("Default", REG_DWORD, dword(1))],
+            ..key(Machine, r"SYSTEM\Select")
+        },
+        Entry {
+            flags: flags::LINK,
+            values: vec![("SymbolicLinkValue", REG_LINK, link(r"\Registry\Machine\SYSTEM\ControlSet001"))],
+            ..key(Machine, r"SYSTEM\CurrentControlSet")
+        },
+        // The user's Software key, and its Classes key: the classes hive
+        // (Microsoft Learn, "HKEY_CLASSES_ROOT Key"; mounted at
+        // \REGISTRY\USER\<SID>_Classes, D304).
+        key(User, "Software"),
+        Entry {
+            flags: flags::LINK,
+            values: vec![("SymbolicLinkValue", REG_LINK, link(&format!(r"\REGISTRY\USER\{}_Classes", ctx.sid)))],
+            ..key(User, r"Software\Classes")
+        },
+    ]
+}
+
+/// Add the entries of `hive` newer than the tree's seed level, where
+/// missing, and raise the level to [`LEVEL`].
+pub(crate) fn apply(txn: &mut Txn<'_>, hive: HiveKind, ctx: &Context<'_>) -> Result<(), Error> {
+    let from = txn.tree().seed_level();
+    for e in entries(ctx).into_iter().filter(|e| e.hive == hive && e.level > from) {
+        let comps: Vec<&str> = e.path.split('\\').collect();
+        let mut id = ROOT;
+        for (i, c) in comps.iter().enumerate() {
+            let name = if *c == "{SID}" { utf16(ctx.sid) } else { utf16(c) };
+            let f = if i + 1 == comps.len() { e.flags } else { 0 };
+            id = txn.create_key(id, &name, None, f)?.0;
+        }
+        for (name, ty, data) in &e.values {
+            let n = utf16(name);
+            let present = txn.tree().key(id).is_some_and(|k| k.value(&n).is_some());
+            if !present {
+                txn.set_value(id, &n, *ty, data)?;
+            }
+        }
+    }
+    txn.set_seed_level(LEVEL)
+}

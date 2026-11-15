@@ -1,0 +1,217 @@
+# Registry storage of a prefix (format version 1)
+
+This page specifies the files of `<prefix>/registry/` and the rules for
+reading and writing them. The decisions behind them are in
+[D304](decisions/D304-m9-task-18-prefix-registry-storage-hive-files-journal-checkpoints-and-cross-process-commits.md).
+The code is `crates/registry`. NT semantics on top (handles, statuses,
+predefined keys, `HKEY_CLASSES_ROOT` precedence, links) belong to M9 Task 19.
+
+All integers are little-endian. A *name* (`str16`) is a `u16` count of UTF-16
+units followed by the units, kept exactly as given: lone surrogates and NULs
+included. *Bytes* (`bytes32`) are a `u32` length followed by the bytes. An
+*optional* field is a `u8` (0 absent, 1 present) followed by the field when
+it is present. Checksums are CRC-32C (Castagnoli, reflected polynomial
+`0x82F63B78`, initial value and final XOR `0xFFFFFFFF`; `"123456789"` gives
+`0xE3069283`).
+
+## Files
+
+| File | What it is |
+|---|---|
+| `shared` | 4 KiB, mapped shared by every process: change sequences, change counters, locks |
+| `machine.hive`, `machine.log` | `\REGISTRY\MACHINE` (`HKEY_LOCAL_MACHINE`) |
+| `user.hive`, `user.log` | `\REGISTRY\USER\<SID>` (`HKEY_CURRENT_USER`) |
+| `classes.hive`, `classes.log` | `\REGISTRY\USER\<SID>_Classes`, the user's half of `HKEY_CLASSES_ROOT` |
+| `*.hive.tmp`, `*.log.tmp` | a checkpoint being written; a leftover is deleted by the next process that locks its hive |
+
+`HKEY_CLASSES_ROOT` is the classes hive layered over the machine hive's
+`SOFTWARE\Classes`. The user hive's `Software\Classes` is a link key whose
+`SymbolicLinkValue` names the classes hive.
+
+## `shared`
+
+| Offset | Size | Field |
+|---:|---:|---|
+| 0 | 8 | magic `MWREGSHM` |
+| 8 | 4 | version, 1 |
+| 16 | 16 | the boot id the page was last reset in |
+| 64 + 64·h | 8 | hive *h*'s published sequence (0 machine, 1 user, 2 classes) |
+| 72 + 64·h | 4 | hive *h*'s change counter, a futex word |
+
+Locks are open-file-description locks on single bytes of this file. Byte 0
+is the store lock (creation and the page's set-up). Byte 1 + *h* is hive
+*h*'s lock: exclusive to commit, flush, checkpoint or repair; shared to
+catch up. The page is only a cache. A process that finds another boot id
+there zeroes the sequences and writes its boot id, under the store lock.
+
+## Checkpoint (`<hive>.hive`)
+
+| Field | Type |
+|---|---|
+| magic | 8 bytes `MWREGHIV` |
+| version | `u32` 1 |
+| hive kind | `u32` (0 machine, 1 user, 2 classes) |
+| hive id | 16 bytes, random at creation; the journal must carry the same |
+| sequence | `u64`: the last record the checkpoint contains |
+| next key id | `u64` |
+| boot id | 16 bytes: the boot it was written in |
+| seed level | `u32` |
+| key count | `u32` |
+| identity | `str16`: the NT path the hive is mounted at |
+| keys | *key count* keys, in preorder: the root first, every parent before its subkeys |
+| checksum | `u32`: CRC-32C of every byte before it |
+
+A key:
+
+| Field | Type |
+|---|---|
+| id | `u64` (the root is 1) |
+| parent | `u64` (0 for the root) |
+| flags | `u32`: 1 volatile, 2 link |
+| boot id | 16 bytes: a volatile key's boot (zero for a persistent key) |
+| last write | `u64` FILETIME |
+| user flags | `u32` |
+| name | `str16` (empty for the root) |
+| class | optional `str16` |
+| security descriptor | optional `bytes32` |
+| value count | `u32` |
+| values | each: name `str16` (empty is the default value), type `u32`, data `bytes32` |
+
+## Journal (`<hive>.log`)
+
+Header, 64 bytes:
+
+| Offset | Size | Field |
+|---:|---:|---|
+| 0 | 8 | magic `MWREGLOG` |
+| 8 | 4 | version, 1 |
+| 12 | 4 | hive kind |
+| 16 | 16 | hive id |
+| 32 | 8 | base sequence: the checkpoint's sequence it continues |
+| 40 | 8 | durable length: the file's length at its last flush |
+| 48 | 12 | zero |
+| 60 | 4 | CRC-32C of bytes 0 to 59 |
+
+Then records, back to back, from offset 64:
+
+| Offset | Size | Field |
+|---:|---:|---|
+| 0 | 4 | length of the whole record (44 to 80 MiB) |
+| 4 | 4 | CRC-32C of bytes 8 to the end of the record |
+| 8 | 8 | sequence: the previous record's plus one (the first is base + 1) |
+| 16 | 16 | boot id of the writer |
+| 32 | 8 | FILETIME of the commit: the last write time it sets |
+| 40 | 4 | operation count |
+| 44 | … | operations |
+
+Operations, each a `u8` tag and its fields:
+
+| Tag | Operation | Fields |
+|---:|---|---|
+| 1 | create key | id `u64`, parent `u64`, flags `u32`, name `str16`, class optional `str16` |
+| 2 | delete key | id `u64` |
+| 3 | rename key | id `u64`, name `str16` |
+| 4 | set value | key `u64`, name `str16`, type `u32`, data `bytes32` |
+| 5 | delete value | key `u64`, name `str16` |
+| 6 | set last write | key `u64`, FILETIME `u64` |
+| 7 | set user flags | key `u64`, flags `u32` |
+| 8 | set security | key `u64`, optional `bytes32` |
+| 9 | seed level | level `u32` |
+
+A record's operations apply all or none. Applying an operation also sets the
+last write time of the key it changes to the record's FILETIME, and that of
+the parent of a key created, deleted or renamed.
+
+## Keys, values and limits
+
+- Names compare case-insensitively, unit by unit, through
+  `RtlUpcaseUnicodeChar`'s table. Subkeys are ordered by upcased name.
+  Values are kept in creation order: a set of an existing value keeps its
+  place, a delete closes the gap.
+- A key id is never reused within a hive. A key with subkeys, and the root,
+  cannot be deleted. Only volatile keys can be created below a volatile key.
+- Limits: a key name component of 1 to 255 units without `\`; a value name
+  of up to 16,383 units; a class name of up to 32,767 units; 512 keys deep
+  below the root; a security descriptor of up to 64 KiB; value data of up to
+  64 MiB; a record of up to 80 MiB.
+- A volatile key lives until the host's boot id changes. Replay removes the
+  volatile keys of other boots before it applies a record of a new boot, and
+  loading removes those that are not of the current boot.
+
+## Reading and writing
+
+- **Read:** compare the hive's published sequence in `shared` with your own.
+  If they are equal, your tree is current. Otherwise take the shared lock and
+  catch up.
+- **Catch up:** if `<hive>.hive` or `<hive>.log` is no longer the file you
+  loaded (device and inode), load again. Otherwise apply the records from
+  your position to the end of the file. Then raise the published sequence to
+  yours if it is lower.
+- **Commit:** take the exclusive lock, catch up, check the changes against
+  that state, then append one record with one write. Raise the published
+  sequence, add one to the change counter, wake its futex waiters, and
+  unlock. Nothing is fsync'd.
+- **Flush:** under the exclusive lock, `fdatasync` the journal, write the
+  header with the new durable length, and `fdatasync` again. A process that
+  committed flushes when it closes the store.
+- **Checkpoint:** when a commit leaves the journal larger than 1 MiB and
+  larger than the checkpoint, the writer, still under the lock:
+  1. writes `<hive>.hive.tmp` and `fsync`s it;
+  2. renames it over `<hive>.hive` and `fsync`s the directory;
+  3. writes `<hive>.log.tmp` (header only, base = the checkpoint's sequence,
+     durable length 64) and `fsync`s it;
+  4. renames it over `<hive>.log` and `fsync`s the directory.
+
+## Loading, recovery and corruption
+
+1. Delete leftover `*.tmp` files (only with the exclusive lock).
+2. Read the checkpoint. A bad magic, version, checksum or structure makes
+   the hive **corrupt**.
+3. Read the journal header. A bad header, another hive's id or kind, a base
+   above the checkpoint's sequence, or a durable length past the end of the
+   file makes it corrupt.
+4. If the base is below the checkpoint's sequence, a checkpoint stopped
+   between steps 2 and 4: the checkpoint holds everything. With the
+   exclusive lock, replace the journal as in steps 3 and 4.
+5. Otherwise apply the records in order. A record is *bad* in any of these
+   cases: fewer than 44 bytes are left, its length is out of range, it runs
+   past the end of the file, or its checksum fails. A bad record at or after
+   the durable length ends the journal: with the exclusive lock, the file is
+   cut there. Those commits are lost, as unflushed changes are lost on
+   Windows. A bad record before the durable length, a record whose sequence
+   does not follow, or one that does not apply makes the hive corrupt.
+6. Remove the volatile keys that are not of the current boot.
+
+A corrupt hive refuses every operation. Its files are never rewritten or
+replaced. To start over, remove `<prefix>/registry/`.
+
+**Creation**, under the store lock, when `machine.hive` is missing:
+
+1. Remove every hive file left by a creation that never finished.
+2. Draw the user SID, `S-1-5-21-a-b-c-1001` with random *a*, *b* and *c*.
+3. Write the classes, user and machine hives, in that order. For each, write
+   the journal (temporary file, then rename) and then the checkpoint
+   (sequence 0, holding the seeds).
+4. `fsync` the directory.
+
+A missing file of a store whose `machine.hive` exists is corruption.
+`minwine run` creates the store with the prefix when it is missing.
+
+## Seeds (level 1)
+
+Seeds are added once per level, only where missing. They never overwrite a
+value a program has set. Values of type `REG_SZ` and `REG_EXPAND_SZ` include
+their terminating NUL; `REG_LINK` targets do not.
+
+| Hive | Key | Values | Source |
+|---|---|---|---|
+| machine | `SOFTWARE`, `SYSTEM` | — | Microsoft Learn, "Registry Hives" |
+| machine | `SOFTWARE\Classes` | — | Microsoft Learn, "HKEY_CLASSES_ROOT Key" |
+| machine | `SOFTWARE\Microsoft\Windows NT\CurrentVersion` | `CurrentMajorVersionNumber` 10, `CurrentMinorVersionNumber` 0 (`REG_DWORD`); `CurrentBuild`, `CurrentBuildNumber` "19045", `CurrentVersion` "6.3", `ProductName` "Windows 10 Pro", `EditionID` "Professional", `InstallationType` "Client", `SystemRoot` "C:\Windows" (`REG_SZ`) | the emulated version, plan §4.4 and D59; to be compared with Windows by Task 19's native fixture |
+| machine | `…\CurrentVersion\ProfileList` | `ProfilesDirectory` "%SystemDrive%\Users" (`REG_EXPAND_SZ`) | the key: Microsoft Learn, Windows Client troubleshooting, "Renaming user account doesn't change profile path"; the value: to be compared natively by Task 19 |
+| machine | `…\ProfileList\<SID>` | `ProfileImagePath` "C:\Users\\<user>" (`REG_EXPAND_SZ`), `Sid` (`REG_BINARY`) | the same article (`ProfileImagePath` under the SID's subkey); the prefix layout of D97 |
+| machine | `SYSTEM\ControlSet001`; `SYSTEM\Select` | `Current`, `Default` 1 (`REG_DWORD`) | Windows' control-set layout; `Select`'s values to be compared natively by Task 19 |
+| machine | `SYSTEM\CurrentControlSet` (link) | `SymbolicLinkValue` `\Registry\Machine\SYSTEM\ControlSet001` (`REG_LINK`) | Microsoft Learn, "HKLM\SYSTEM\CurrentControlSet\Control Registry Tree" (the key); [MS-RRP] "Symbolic Links" (link keys) |
+| user | `Software` | — | Microsoft Learn, "Registry Hives" |
+| user | `Software\Classes` (link) | `SymbolicLinkValue` `\REGISTRY\USER\<SID>_Classes` (`REG_LINK`) | Microsoft Learn, "HKEY_CLASSES_ROOT Key"; D304 |
+| classes | the root only | — | — |

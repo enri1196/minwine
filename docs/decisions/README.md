@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-303 entries: 292 active, 11 superseded.
+304 entries: 293 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -328,5 +328,6 @@ is in `claude.md`, section "Decisions".
 | D301 | M9 Task 16: a removed name's extended record keeps its last known state (amends D300) | active | M9 | — | — | [D301-m9-task-16-a-removed-names-extended-record-keeps-its-last-known-state-amends-d300.md](D301-m9-task-16-a-removed-names-extended-record-keeps-its-last-known-state-amends-d300.md) |
 | D302 | M9 Task 17: copy progress and cancellation, sparse files and the file system control codes | active | M9 | D303 | — | [D302-m9-task-17-copy-progress-and-cancellation-sparse-files-and-the-file-system-control-codes.md](D302-m9-task-17-copy-progress-and-cancellation-sparse-files-and-the-file-system-control-codes.md) |
 | D303 | M9 Task 17: the volume reports sparse support, CopyFile2's first chunk size, and zeros written, not reserved (amends D302 and D58) | active | M9 | — | — | [D303-m9-task-17-the-volume-reports-sparse-support-copyfile2s-first-chunk-size-and-zeros-written-not-reserved-amends-d302-and-d58.md](D303-m9-task-17-the-volume-reports-sparse-support-copyfile2s-first-chunk-size-and-zeros-written-not-reserved-amends-d302-and-d58.md) |
+| D304 | M9 Task 18: prefix registry storage: hive files, journal, checkpoints and cross-process commits | active | M9 | — | — | [D304-m9-task-18-prefix-registry-storage-hive-files-journal-checkpoints-and-cross-process-commits.md](D304-m9-task-18-prefix-registry-storage-hive-files-journal-checkpoints-and-cross-process-commits.md) |
 
 <!-- index:end -->

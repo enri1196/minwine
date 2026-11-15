@@ -34,6 +34,13 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   delete carried out late, a file left by a full catalog, processes outside
   the prefix) are listed under "Recorded differences" in
   [`m9-implementation-tasks.md`](m9-implementation-tasks.md) (D293, D295).
+- The prefix registry storage exists (M9 Task 18, D304): `<prefix>/registry/`
+  holds the machine, user and user-classes hives as checkpoints plus
+  journals; every process of the prefix commits under a file lock and sees
+  others' commits through a shared change sequence; volatile keys last until
+  the host reboots; `minwine run` creates the store with its seeds and a
+  per-prefix user SID. No program reaches it yet: the key APIs are Task 19.
+  Format: [`registry.md`](registry.md).
 - Directory change notifications (`ReadDirectoryChangesW`/`ExW`,
   `FindFirst/Next/CloseChangeNotification`, `NtNotifyChangeDirectoryFile(Ex)`)
   run over inotify, read in the background by the reactor (D297, D298, D299,

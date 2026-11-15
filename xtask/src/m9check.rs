@@ -53,7 +53,7 @@ pub const OBSERVATION_SCHEMA: &str = "minwine-m9-observation/1";
 /// Where `m9-check` writes, one directory per profile.
 pub const OUT_DIR: &str = "target/m9/task-05/check";
 /// The host test packages the `unit-mock` profile runs.
-pub const UNIT_PACKAGES: [&str; 3] = ["xtask", "nt-layer", "platform"];
+pub const UNIT_PACKAGES: [&str; 4] = ["xtask", "nt-layer", "platform", "registry"];
 /// The bound on one `unit-mock` package run.
 const UNIT_TIMEOUT: Duration = Duration::from_secs(1800);
 /// How long a nested compositor may take to create its socket.

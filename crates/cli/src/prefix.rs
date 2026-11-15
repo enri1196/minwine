@@ -57,6 +57,10 @@ impl Prefix {
             ensure_dir(&drive_c, dir)?;
         }
         ensure_dir(&drive_c, &format!("Users/{user}/AppData/Local/Temp"))?;
+        // The registry store with its user identity (D304). A failure here
+        // does not stop the run: the first registry access opens the store
+        // again and reports the error to the program.
+        let _ = registry::Store::create_if_missing(path, &user);
         Ok(Self { drive_c: drive_c.canonicalize()?, user, system32 })
     }
 
@@ -188,6 +192,21 @@ mod tests {
         assert!(p.dos_path(&source).unwrap().starts_with(r"Z:\"));
         assert_eq!(p.dos_path(Path::new("/")).unwrap(), r"Z:\");
         assert_eq!(Prefix::new(&prefix, Some("../invalid")).unwrap().user, "minwine");
+        // One registry store, made once by the concurrent set-ups.
+        let store = registry::Store::open(&prefix, "ignored").unwrap();
+        assert!(store.sid().starts_with("S-1-5-21-"));
+        let profile = format!(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\{}", store.sid());
+        let comps: Vec<Vec<u16>> = profile.split('\\').map(registry::utf16).collect();
+        let refs: Vec<&[u16]> = comps.iter().map(Vec::as_slice).collect();
+        let image = store
+            .hive(registry::HiveKind::Machine)
+            .read(|t| {
+                let id = t.lookup(registry::ROOT, &refs)?;
+                t.key(id)?.value(&registry::utf16("ProfileImagePath")).map(|v| v.data.clone())
+            })
+            .unwrap();
+        assert_eq!(image, Some(registry::seed::sz(r"C:\Users\test")));
+        drop(store);
         fs::remove_dir_all(base).unwrap();
     }
 }

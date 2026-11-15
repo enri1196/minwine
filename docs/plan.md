@@ -80,6 +80,8 @@ minwine/
 │  ├─ gateway/       forbid(unsafe): NtGateway trait, InProcessGateway; RingGateway removed in M8a
 │  ├─ loader/        forbid(unsafe): module graph, API set resolution, PEB/TEB/LDR building,
 │  │                 LoadLibrary logic, import thunks. Runs in the guest process.
+│  ├─ registry/      forbid(unsafe): prefix registry storage: hive checkpoints, journal,
+│  │                 cross-process commits, seeds (M9 Task 18, D304; docs/registry.md)
 │  ├─ runtime/       forbid(unsafe): guest-process runtime: dispatcher, VA manager,
 │  │                 thread bookkeeping. Uses sys for raw operations.
 │  ├─ sys/           UNSAFE (audited): mmap/mprotect (MAP_FIXED_NOREPLACE), arch_prctl(GS),

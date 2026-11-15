@@ -83,7 +83,11 @@ environment defaults follow the prefix; `--env K=V` still overrides them.
 Sharing checks recognize C:/Z:/symlink and hard-link aliases. Share modes,
 delete-on-close and byte-range locks coordinate across minwine processes in
 one prefix, independent launches included, through `<prefix>/share-catalog`
-and `<prefix>/byte-range-locks` (D289, D293, D295).
+and `<prefix>/byte-range-locks` (D289, D293, D295). The registry of a prefix
+is kept in `<prefix>/registry/`: three hives (machine, user, user classes),
+each a checkpoint plus a journal that every minwine process of the prefix
+commits to under a file lock, with no registry server (D304,
+[`docs/registry.md`](docs/registry.md)).
 
 `cargo xtask bench` samples the common Windows workloads (startup, NT call,
 file I/O, heap, locks, events, QPC, SEH) under minwine, the installed Wine and
@@ -96,7 +100,7 @@ validates the manifest. See [`tests/bench/README.md`](tests/bench/README.md).
 
 ```text
 crates/        host workspace: nt-types, nt-abi, guest-mem, pe, nt-layer,
-               gateway, loader, runtime, sys (unsafe, confined), cli
+               gateway, loader, runtime, registry, sys (unsafe, confined), cli
 guest-dlls/    separate workspace for our PE DLLs (x86_64-pc-windows-gnu, no_std)
 xtask/         automation: builds, checks, API coverage, Wine oracle
 fuzz/          cargo-fuzz targets (separate workspace, pinned nightly)

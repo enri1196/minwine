@@ -1,0 +1,732 @@
+//! Unit tests of the storage (D304): rules of the tree, the format, and
+//! stores opened twice in one process (two open file descriptions, so their
+//! locks conflict as two processes' do).
+
+use std::os::unix::fs::FileExt;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use crate::format::{self, LOG_HEADER, LogHeader, Next, Record};
+use crate::seed::{self, REG_BINARY, REG_DWORD, REG_EXPAND_SZ, REG_LINK, REG_SZ};
+use crate::tree::{ChangeKind, Op, ROOT, Tree, flags};
+use crate::{Error, HiveKind, Store, limits, utf16};
+
+const BOOT_A: [u8; 16] = [0xA; 16];
+const BOOT_B: [u8; 16] = [0xB; 16];
+
+fn scratch(name: &str) -> PathBuf {
+    let base = std::env::var_os("TMPDIR").map_or_else(std::env::temp_dir, PathBuf::from);
+    let p = base.join(format!("minwine-registry-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&p);
+    std::fs::create_dir_all(&p).unwrap();
+    p
+}
+
+fn open(p: &Path, boot: [u8; 16]) -> Store {
+    Store::open_at_boot(p, "tester", boot).unwrap()
+}
+
+fn u(s: &str) -> Vec<u16> {
+    utf16(s)
+}
+
+/// `path` below the hive's root.
+fn lookup(store: &Store, kind: HiveKind, path: &str) -> Option<u64> {
+    let comps: Vec<Vec<u16>> = path.split('\\').map(utf16).collect();
+    let refs: Vec<&[u16]> = comps.iter().map(Vec::as_slice).collect();
+    store.hive(kind).read(|t| t.lookup(ROOT, &refs)).unwrap()
+}
+
+fn value(store: &Store, kind: HiveKind, path: &str, name: &str) -> Option<(u32, Vec<u8>)> {
+    let id = lookup(store, kind, path)?;
+    store.hive(kind).read(|t| t.key(id).and_then(|k| k.value(&u(name))).map(|v| (v.ty, v.data.clone()))).unwrap()
+}
+
+fn set(store: &Store, kind: HiveKind, path: &str, name: &str, ty: u32, data: &[u8]) {
+    store
+        .hive(kind)
+        .write(|t| {
+            let mut id = ROOT;
+            for c in path.split('\\').filter(|c| !c.is_empty()) {
+                id = t.create_key(id, &u(c), None, 0)?.0;
+            }
+            t.set_value(id, &u(name), ty, data)
+        })
+        .unwrap();
+}
+
+fn log_path(p: &Path, kind: HiveKind) -> PathBuf {
+    Store::dir(p).join(format!("{}.log", kind.stem()))
+}
+
+fn hive_path(p: &Path, kind: HiveKind) -> PathBuf {
+    Store::dir(p).join(format!("{}.hive", kind.stem()))
+}
+
+// ------------------------------------------------------------------ tree
+
+#[test]
+fn names_are_case_insensitive_and_keep_their_spelling() {
+    let mut t = Tree::new(1);
+    let mut ch = Vec::new();
+    t.apply(&Op::CreateKey { id: 2, parent: ROOT, name: u("MixedCase"), class: None, flags: 0 }, 5, &BOOT_A, &mut ch)
+        .unwrap();
+    assert_eq!(t.root().child(&u("MIXEDCASE")), Some(2));
+    assert_eq!(t.root().child(&u("mixedcase")), Some(2));
+    assert_eq!(t.key(2).unwrap().name(), u("MixedCase"));
+    // Non-ASCII through the upcase table; a lone surrogate is kept as it is.
+    let greek = u("αβγ");
+    t.apply(&Op::CreateKey { id: 3, parent: ROOT, name: greek, class: None, flags: 0 }, 5, &BOOT_A, &mut ch).unwrap();
+    assert_eq!(t.root().child(&u("ΑΒΓ")), Some(3));
+    let lone = vec![0xD800, b'x' as u16];
+    t.apply(&Op::CreateKey { id: 4, parent: ROOT, name: lone.clone(), class: None, flags: 0 }, 5, &BOOT_A, &mut ch)
+        .unwrap();
+    assert_eq!(t.root().child(&[0xD800, b'X' as u16]), Some(4));
+    assert_eq!(t.key(4).unwrap().name(), lone);
+    assert_eq!(
+        t.apply(
+            &Op::CreateKey { id: 5, parent: ROOT, name: u("MIXEDcase"), class: None, flags: 0 },
+            5,
+            &BOOT_A,
+            &mut ch
+        ),
+        Err(Error::Exists)
+    );
+    assert_eq!(t.root().last_write(), 5, "a new subkey is a write of its parent");
+}
+
+#[test]
+fn subkeys_sort_by_upcased_name_and_values_keep_creation_order() {
+    let mut t = Tree::new(1);
+    let mut ch = Vec::new();
+    for (i, n) in ["b", "C", "a", "_z"].iter().enumerate() {
+        let op = Op::CreateKey { id: 2 + i as u64, parent: ROOT, name: u(n), class: None, flags: 0 };
+        t.apply(&op, 1, &BOOT_A, &mut ch).unwrap();
+    }
+    let names: Vec<String> = t.root().subkeys().map(|id| String::from_utf16_lossy(t.key(id).unwrap().name())).collect();
+    assert_eq!(names, ["a", "b", "C", "_z"], "upcased: A B C _ (0x5F after the letters)");
+    assert_eq!(t.root().subkey_at(2), Some(3));
+    for n in ["one", "two", "three"] {
+        t.apply(&Op::SetValue { key: ROOT, name: u(n), ty: 1, data: vec![] }, 1, &BOOT_A, &mut ch).unwrap();
+    }
+    t.apply(&Op::SetValue { key: ROOT, name: u("ONE"), ty: 4, data: vec![1, 0, 0, 0] }, 1, &BOOT_A, &mut ch).unwrap();
+    t.apply(&Op::DeleteValue { key: ROOT, name: u("Two") }, 1, &BOOT_A, &mut ch).unwrap();
+    let vals: Vec<(String, u32)> =
+        t.root().values().iter().map(|v| (String::from_utf16_lossy(&v.name), v.ty)).collect();
+    assert_eq!(vals, [("one".to_string(), 4), ("three".to_string(), 1)], "replaced in place, gap closed");
+    assert_eq!(t.apply(&Op::DeleteValue { key: ROOT, name: u("two") }, 1, &BOOT_A, &mut ch), Err(Error::NotFound));
+}
+
+#[test]
+fn deletion_ids_and_rename() {
+    let mut t = Tree::new(1);
+    let mut ch = Vec::new();
+    let mk = |t: &mut Tree, id, parent, n: &str, ch: &mut Vec<_>| {
+        t.apply(&Op::CreateKey { id, parent, name: u(n), class: None, flags: 0 }, 1, &BOOT_A, ch)
+    };
+    mk(&mut t, 2, ROOT, "a", &mut ch).unwrap();
+    mk(&mut t, 3, 2, "b", &mut ch).unwrap();
+    assert_eq!(t.check(&Op::DeleteKey { id: 2 }), Err(Error::HasSubkeys));
+    assert_eq!(t.check(&Op::DeleteKey { id: ROOT }), Err(Error::CannotDelete));
+    ch.clear();
+    t.apply(&Op::DeleteKey { id: 3 }, 9, &BOOT_A, &mut ch).unwrap();
+    assert_eq!(ch[0].kind, ChangeKind::Deleted);
+    assert_eq!((ch[1].key, ch[1].kind), (2, ChangeKind::Name));
+    assert!(t.key(3).is_none());
+    assert_eq!(t.check(&Op::SetValue { key: 3, name: vec![], ty: 1, data: vec![] }), Err(Error::KeyDeleted));
+    // A new key of the same name is another key: ids are never reused.
+    assert!(mk(&mut t, 3, 2, "b", &mut ch).is_err());
+    mk(&mut t, 4, 2, "b", &mut ch).unwrap();
+    mk(&mut t, 5, 2, "c", &mut ch).unwrap();
+    assert_eq!(t.check(&Op::RenameKey { id: 5, name: u("B") }), Err(Error::Exists));
+    t.apply(&Op::RenameKey { id: 4, name: u("B2") }, 1, &BOOT_A, &mut ch).unwrap();
+    assert_eq!(t.key(2).unwrap().child(&u("b2")), Some(4));
+    assert_eq!(t.key(2).unwrap().child(&u("b")), None);
+    assert!(t.is_ancestor_or_self(ROOT, 4) && t.is_ancestor_or_self(2, 4) && !t.is_ancestor_or_self(5, 4));
+}
+
+#[test]
+fn limits_are_enforced_before_any_change() {
+    let mut t = Tree::new(1);
+    let mut ch = Vec::new();
+    let mk = |id, parent, name: Vec<u16>, flags| Op::CreateKey { id, parent, name, class: None, flags };
+    assert!(t.check(&mk(2, ROOT, vec![b'k' as u16; limits::KEY_NAME], 0)).is_ok());
+    assert_eq!(t.check(&mk(2, ROOT, vec![b'k' as u16; limits::KEY_NAME + 1], 0)), Err(Error::NameInvalid));
+    assert_eq!(t.check(&mk(2, ROOT, vec![], 0)), Err(Error::NameInvalid));
+    assert_eq!(t.check(&mk(2, ROOT, u(r"a\b"), 0)), Err(Error::NameInvalid));
+    assert_eq!(t.check(&mk(2, ROOT, u("a"), 8)), Err(Error::NameInvalid), "an unknown flag");
+    let long_class = Op::CreateKey { id: 2, parent: ROOT, name: u("a"), class: Some(vec![1; 32_768]), flags: 0 };
+    assert_eq!(t.check(&long_class), Err(Error::NameInvalid));
+    let v = |name: Vec<u16>, data: Vec<u8>| Op::SetValue { key: ROOT, name, ty: 3, data };
+    assert!(t.check(&v(vec![b'v' as u16; limits::VALUE_NAME], vec![])).is_ok());
+    assert_eq!(t.check(&v(vec![b'v' as u16; limits::VALUE_NAME + 1], vec![])), Err(Error::NameInvalid));
+    assert!(t.check(&v(vec![], vec![0; limits::VALUE_DATA])).is_ok());
+    assert_eq!(t.check(&v(vec![], vec![0; limits::VALUE_DATA + 1])), Err(Error::TooLarge));
+    let sd = |n| Op::SetSecurity { key: ROOT, security: Some(vec![0; n]) };
+    assert!(t.check(&sd(limits::SECURITY)).is_ok());
+    assert_eq!(t.check(&sd(limits::SECURITY + 1)), Err(Error::TooLarge));
+    // Depth.
+    let mut parent = ROOT;
+    for d in 1..=limits::DEPTH {
+        let id = 1 + d as u64;
+        t.apply(&mk(id, parent, u("d"), 0), 1, &BOOT_A, &mut ch).unwrap();
+        parent = id;
+    }
+    assert_eq!(t.key(parent).unwrap().depth(), limits::DEPTH);
+    assert_eq!(t.check(&mk(parent + 1, parent, u("d"), 0)), Err(Error::TooDeep));
+    // Volatility.
+    t.apply(&mk(parent + 1, ROOT, u("vol"), flags::VOLATILE), 1, &BOOT_A, &mut ch).unwrap();
+    assert_eq!(t.check(&mk(parent + 2, parent + 1, u("p"), 0)), Err(Error::ChildMustBeVolatile));
+    assert!(t.check(&mk(parent + 2, parent + 1, u("p"), flags::VOLATILE)).is_ok());
+}
+
+#[test]
+fn volatile_keys_of_another_boot_are_pruned_with_their_subtree() {
+    let mut t = Tree::new(1);
+    let mut ch = Vec::new();
+    let mk = |id, parent, n: &str, f| Op::CreateKey { id, parent, name: u(n), class: None, flags: f };
+    t.apply(&mk(2, ROOT, "v", flags::VOLATILE), 1, &BOOT_A, &mut ch).unwrap();
+    t.apply(&mk(3, 2, "w", flags::VOLATILE), 1, &BOOT_A, &mut ch).unwrap();
+    t.apply(&mk(4, ROOT, "p", 0), 1, &BOOT_A, &mut ch).unwrap();
+    assert_eq!(t.key(2).unwrap().boot(), BOOT_A);
+    assert_eq!(t.key(4).unwrap().boot(), [0; 16]);
+    assert!(t.prune_volatile(&BOOT_A).is_empty());
+    let ch = t.prune_volatile(&BOOT_B);
+    assert!(t.key(2).is_none() && t.key(3).is_none() && t.key(4).is_some());
+    assert!(t.root().child(&u("v")).is_none());
+    assert!(ch.contains(&crate::Change { key: ROOT, kind: ChangeKind::Name }));
+    t.apply(&mk(5, ROOT, "v", 0), 1, &BOOT_B, &mut Vec::new()).unwrap();
+}
+
+// ----------------------------------------------------------------- format
+
+#[test]
+fn records_and_checkpoints_round_trip() {
+    let ops = vec![
+        Op::CreateKey { id: 2, parent: ROOT, name: u("k"), class: Some(u("cls")), flags: flags::LINK },
+        Op::SetValue { key: 2, name: u(""), ty: 0xDEAD_BEEF, data: vec![0, 1, 2] },
+        Op::DeleteValue { key: 2, name: u("x") },
+        Op::RenameKey { id: 2, name: u("k2") },
+        Op::SetLastWrite { key: 2, time: 77 },
+        Op::SetUserFlags { key: 2, flags: 3 },
+        Op::SetSecurity { key: 2, security: Some(vec![9; 20]) },
+        Op::SetSecurity { key: 2, security: None },
+        Op::DeleteKey { id: 2 },
+        Op::SeedLevel { level: 7 },
+    ];
+    let r = Record { seq: 42, boot: BOOT_A, time: 1234, ops };
+    let bytes = r.encode().unwrap();
+    match format::next_record(&bytes, 0).unwrap() {
+        Next::Record(back, len) => {
+            assert_eq!(back, r);
+            assert_eq!(len, bytes.len() as u64);
+        }
+        other => panic!("{other:?}"),
+    }
+    let mut bad = bytes.clone();
+    *bad.last_mut().unwrap() ^= 1;
+    assert!(matches!(format::next_record(&bad, 0).unwrap(), Next::Bad(_)));
+    assert!(matches!(format::next_record(&bytes[..bytes.len() - 1], 0).unwrap(), Next::Bad(_)));
+    assert!(matches!(format::next_record(&[0u8; 100], 0).unwrap(), Next::Bad(_)));
+    assert!(matches!(format::next_record(&bytes, bytes.len() as u64).unwrap(), Next::End));
+    let h = LogHeader { kind: HiveKind::User, hive_id: BOOT_B, base_seq: 9, durable_len: 1000 };
+    assert_eq!(LogHeader::decode(&h.encode()).unwrap(), h);
+    let mut hb = h.encode();
+    hb[33] ^= 1;
+    assert!(matches!(LogHeader::decode(&hb), Err(Error::Corrupt(_))));
+}
+
+// ------------------------------------------------------------------ store
+
+#[test]
+fn a_new_store_is_seeded_and_keeps_its_identity() {
+    let p = scratch("seeded");
+    let s = open(&p, BOOT_A);
+    let sid = s.sid().to_string();
+    let parts: Vec<&str> = sid.split('-').collect();
+    assert_eq!(&parts[..4], ["S", "1", "5", "21"]);
+    assert_eq!(parts.len(), 8);
+    assert_eq!(parts[7], "1001");
+    assert!(parts[4..7].iter().all(|p| p.parse::<u32>().is_ok()));
+    let cv = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
+    assert_eq!(value(&s, HiveKind::Machine, cv, "CurrentBuildNumber"), Some((REG_SZ, seed::sz("19045"))));
+    assert_eq!(value(&s, HiveKind::Machine, cv, "currentmajorversionnumber"), Some((REG_DWORD, seed::dword(10))));
+    let profile = format!(r"{cv}\ProfileList\{sid}");
+    assert_eq!(
+        value(&s, HiveKind::Machine, &profile, "ProfileImagePath"),
+        Some((REG_EXPAND_SZ, seed::sz(r"C:\Users\tester")))
+    );
+    assert_eq!(value(&s, HiveKind::Machine, &profile, "Sid"), Some((REG_BINARY, seed::sid_bytes(&sid).unwrap())));
+    let ccs = lookup(&s, HiveKind::Machine, r"SYSTEM\CurrentControlSet").unwrap();
+    assert!(s.hive(HiveKind::Machine).read(|t| t.key(ccs).unwrap().is_link()).unwrap());
+    assert_eq!(
+        value(&s, HiveKind::User, r"Software\Classes", "SymbolicLinkValue"),
+        Some((REG_LINK, seed::link(&format!(r"\REGISTRY\USER\{sid}_Classes"))))
+    );
+    assert_eq!(s.hive(HiveKind::Classes).read(|t| t.key_count()).unwrap(), 1, "the classes hive starts empty");
+    assert_eq!(
+        String::from_utf16_lossy(s.hive(HiveKind::Classes).identity()),
+        format!(r"\REGISTRY\USER\{sid}_Classes")
+    );
+    for k in HiveKind::ALL {
+        assert_eq!(s.hive(k).read(|t| t.seed_level()).unwrap(), seed::LEVEL);
+        assert_eq!(s.hive(k).sequence().unwrap(), 0, "seeds are the checkpoint, not a commit");
+    }
+    drop(s);
+    let again = open(&p, BOOT_A);
+    assert_eq!(again.sid(), sid, "the identity is the store's, not the opener's");
+    assert_eq!(Store::open_at_boot(&p, "someone-else", BOOT_A).unwrap().sid(), sid);
+    let _ = std::fs::remove_dir_all(p);
+}
+
+#[test]
+fn seeds_add_what_is_missing_and_never_overwrite() {
+    let mut t = Tree::new(1);
+    let ctx = seed::Context { sid: "S-1-5-21-1-2-3-1001", user: "u" };
+    {
+        let mut txn = crate::Txn::new(&mut t, 1, BOOT_A);
+        let (sw, _) = txn.create_key(ROOT, &u("SOFTWARE"), None, 0).unwrap();
+        let (ms, _) = txn.create_key(sw, &u("Microsoft"), None, 0).unwrap();
+        let (nt, _) = txn.create_key(ms, &u("Windows NT"), None, 0).unwrap();
+        let (cv, _) = txn.create_key(nt, &u("CurrentVersion"), None, 0).unwrap();
+        txn.set_value(cv, &u("ProductName"), REG_SZ, &seed::sz("changed by a program")).unwrap();
+        seed::apply(&mut txn, HiveKind::Machine, &ctx).unwrap();
+    }
+    let cv = t.lookup(ROOT, &[&u("SOFTWARE"), &u("Microsoft"), &u("Windows NT"), &u("CurrentVersion")]).unwrap();
+    assert_eq!(t.key(cv).unwrap().value(&u("ProductName")).unwrap().data, seed::sz("changed by a program"));
+    assert_eq!(t.key(cv).unwrap().value(&u("CurrentBuild")).unwrap().data, seed::sz("19045"));
+    assert_eq!(t.seed_level(), seed::LEVEL);
+    assert_eq!(seed::sid_bytes("S-1-5-18").unwrap(), [1, 1, 0, 0, 0, 0, 0, 5, 18, 0, 0, 0]);
+    assert!(seed::sid_bytes("S-1-5").is_none() && seed::sid_bytes("X-1-5-18").is_none());
+}
+
+#[test]
+fn every_value_type_and_unicode_name_round_trips_through_reopen_and_checkpoint() {
+    let p = scratch("roundtrip");
+    let s = open(&p, BOOT_A);
+    let names: Vec<Vec<u16>> = vec![
+        vec![], // the default value
+        u("plain"),
+        u("ÄÖÜ ß and 日本語"),
+        u("😀 pair"),
+        vec![0xDC00, 0x41], // a lone low surrogate
+        vec![b'x' as u16; limits::VALUE_NAME],
+        u(r"back\slash ok in a value"),
+    ];
+    let mut expect = Vec::new();
+    let key = s
+        .hive(HiveKind::User)
+        .write(|t| {
+            let (k, created) = t.create_key(ROOT, &u("Ünïcödé 😀"), Some(&u("MyClass")), 0)?;
+            assert!(created);
+            t.set_security(k, Some(&[1, 0, 4, 0x80]))?;
+            t.set_user_flags(k, 5)?;
+            for (i, n) in names.iter().enumerate() {
+                for ty in [0u32, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 0x1234_5678] {
+                    let name: Vec<u16> = if n.is_empty() && ty != 0 {
+                        continue;
+                    } else if ty == 0 {
+                        n.clone()
+                    } else {
+                        let mut m = n.clone();
+                        m.truncate(limits::VALUE_NAME - 12);
+                        m.extend(utf16(&format!("#{ty}")));
+                        m
+                    };
+                    let data: Vec<u8> = (0..(i * 37 + ty as usize % 50)).map(|b| (b * 7) as u8).collect();
+                    t.set_value(k, &name, ty, &data)?;
+                    expect.push((name, ty, data));
+                }
+            }
+            t.set_value(k, &u("big"), 3, &vec![0x5A; 1 << 20])?;
+            t.set_value(k, &u("nuls"), 1, &[0, 0, 0, 0, 65, 0, 0, 0])?;
+            Ok(k)
+        })
+        .unwrap();
+    expect.push((u("big"), 3, vec![0x5A; 1 << 20]));
+    expect.push((u("nuls"), 1, vec![0, 0, 0, 0, 65, 0, 0, 0]));
+    let check = |s: &Store| {
+        s.hive(HiveKind::User)
+            .read(|t| {
+                let k = t.key(key).expect("the key");
+                assert_eq!(k.name(), u("Ünïcödé 😀"));
+                assert_eq!(k.class(), Some(&u("MyClass")[..]));
+                assert_eq!(k.security(), Some(&[1u8, 0, 4, 0x80][..]));
+                assert_eq!(k.user_flags(), 5);
+                let got: Vec<(Vec<u16>, u32, Vec<u8>)> =
+                    k.values().iter().map(|v| (v.name.clone(), v.ty, v.data.clone())).collect();
+                assert_eq!(got, expect, "every value, in creation order");
+            })
+            .unwrap();
+    };
+    check(&s);
+    // Another description of the store reads it from the journal...
+    check(&open(&p, BOOT_A));
+    // ...and from a checkpoint.
+    s.hive(HiveKind::User).write_checkpoint().unwrap();
+    let log_len = std::fs::metadata(log_path(&p, HiveKind::User)).unwrap().len();
+    assert_eq!(log_len, LOG_HEADER, "a checkpoint starts an empty journal");
+    check(&open(&p, BOOT_A));
+    let _ = std::fs::remove_dir_all(p);
+}
+
+#[test]
+fn commits_are_seen_by_another_store_and_nothing_is_lost_between_two_writers() {
+    let p = scratch("two-writers");
+    let a = open(&p, BOOT_A);
+    let b = open(&p, BOOT_A);
+    set(&a, HiveKind::Machine, r"SOFTWARE\T", "v", REG_SZ, &seed::sz("from a"));
+    assert_eq!(value(&b, HiveKind::Machine, r"SOFTWARE\T", "v"), Some((REG_SZ, seed::sz("from a"))));
+    let counter = |s: &Store| {
+        s.hive(HiveKind::Machine)
+            .write(|t| {
+                let (k, _) = t.create_key(ROOT, &u("Counter"), None, 0)?;
+                let n = t
+                    .tree()
+                    .key(k)
+                    .and_then(|k| k.value(&u("n")))
+                    .map_or(0, |v| u32::from_le_bytes(v.data[..4].try_into().unwrap()));
+                t.set_value(k, &u("n"), REG_DWORD, &(n + 1).to_le_bytes())
+            })
+            .unwrap();
+    };
+    std::thread::scope(|sc| {
+        sc.spawn(|| (0..200).for_each(|_| counter(&a)));
+        sc.spawn(|| (0..200).for_each(|_| counter(&b)));
+    });
+    assert_eq!(value(&a, HiveKind::Machine, "Counter", "n"), Some((REG_DWORD, 400u32.to_le_bytes().to_vec())));
+    assert_eq!(value(&b, HiveKind::Machine, "Counter", "n"), Some((REG_DWORD, 400u32.to_le_bytes().to_vec())));
+    assert_eq!(a.hive(HiveKind::Machine).sequence().unwrap(), b.hive(HiveKind::Machine).sequence().unwrap());
+    let _ = std::fs::remove_dir_all(p);
+}
+
+#[test]
+fn a_failed_commit_changes_nothing_and_an_empty_one_writes_nothing() {
+    let p = scratch("rollback");
+    let s = open(&p, BOOT_A);
+    let other = open(&p, BOOT_A);
+    let len = || std::fs::metadata(log_path(&p, HiveKind::Machine)).unwrap().len();
+    let before = len();
+    let r = s.hive(HiveKind::Machine).write(|t| {
+        let (k, _) = t.create_key(ROOT, &u("Half"), None, 0)?;
+        t.set_value(k, &u("v"), 1, &[1])?;
+        t.delete_value(k, &u("absent"))
+    });
+    assert_eq!(r, Err(Error::NotFound));
+    assert_eq!(len(), before);
+    assert_eq!(lookup(&s, HiveKind::Machine, "Half"), None, "rolled back in this store's cache");
+    assert_eq!(lookup(&other, HiveKind::Machine, "Half"), None);
+    let r = s.hive(HiveKind::Machine).write(|t| t.create_key(ROOT, &u("SOFTWARE"), None, 0));
+    assert!(!r.unwrap().1, "opening an existing key commits nothing");
+    assert_eq!(len(), before);
+    assert_eq!(s.hive(HiveKind::Machine).sequence().unwrap(), 0);
+    let r = s.hive(HiveKind::Machine).write(|t| t.set_value(ROOT, &u("big"), 3, &vec![0; limits::VALUE_DATA + 1]));
+    assert_eq!(r, Err(Error::TooLarge));
+    assert_eq!(len(), before);
+    let _ = std::fs::remove_dir_all(p);
+}
+
+#[test]
+fn volatile_keys_live_until_the_boot_changes() {
+    let p = scratch("volatile");
+    let a = open(&p, BOOT_A);
+    let vol = a
+        .hive(HiveKind::Machine)
+        .write(|t| {
+            let (v, _) = t.create_key(ROOT, &u("Vol"), None, flags::VOLATILE)?;
+            t.set_value(v, &u("x"), 1, &[1])?;
+            assert_eq!(t.create_key(v, &u("persistent"), None, 0), Err(Error::ChildMustBeVolatile));
+            t.create_key(v, &u("child"), None, flags::VOLATILE)?;
+            Ok(v)
+        })
+        .unwrap();
+    // Same boot, another store: there.
+    let a2 = open(&p, BOOT_A);
+    assert!(lookup(&a2, HiveKind::Machine, r"Vol\child").is_some());
+    // A checkpoint in boot A keeps them.
+    a.hive(HiveKind::Machine).write_checkpoint().unwrap();
+    assert!(lookup(&open(&p, BOOT_A), HiveKind::Machine, "Vol").is_some());
+    drop((a, a2));
+    // After a "reboot": gone, and the name can be taken by a persistent key.
+    let b = open(&p, BOOT_B);
+    assert_eq!(lookup(&b, HiveKind::Machine, "Vol"), None);
+    assert!(b.hive(HiveKind::Machine).read(|t| t.key(vol).is_none()).unwrap());
+    set(&b, HiveKind::Machine, "Vol", "p", 1, &[2]);
+    // The journal now holds boot A's volatile key and boot B's persistent
+    // one of the same name: replay prunes at the change of boot.
+    let b2 = open(&p, BOOT_B);
+    assert_eq!(value(&b2, HiveKind::Machine, "Vol", "p"), Some((1, vec![2])));
+    assert_eq!(value(&b2, HiveKind::Machine, "Vol", "x"), None);
+    let _ = std::fs::remove_dir_all(p);
+}
+
+#[test]
+fn a_torn_tail_is_cut_and_the_store_goes_on() {
+    let p = scratch("torn");
+    let s = open(&p, BOOT_A);
+    set(&s, HiveKind::User, "K", "a", 1, &[1]);
+    s.hive(HiveKind::User).flush().unwrap();
+    set(&s, HiveKind::User, "K", "b", 1, &[2]);
+    drop(s);
+    let log = log_path(&p, HiveKind::User);
+    // Half a record past the durable length, a tail of zeros, a whole
+    // record with a bad checksum.
+    let r = Record { seq: 9, boot: BOOT_A, time: 1, ops: vec![Op::SeedLevel { level: 1 }] }.encode().unwrap();
+    let mut flipped = r.clone();
+    flipped[20] ^= 0xFF;
+    for (round, tail) in [r[..r.len() / 2].to_vec(), vec![0u8; 4096], flipped].into_iter().enumerate() {
+        let good = std::fs::metadata(&log).unwrap().len();
+        let f = std::fs::OpenOptions::new().write(true).open(&log).unwrap();
+        f.write_all_at(&tail, good).unwrap();
+        drop(f);
+        let s = open(&p, BOOT_A);
+        assert_eq!(std::fs::metadata(&log).unwrap().len(), good, "cut back to the last whole record");
+        assert_eq!(value(&s, HiveKind::User, "K", "a"), Some((1, vec![1])));
+        assert_eq!(value(&s, HiveKind::User, "K", "b"), Some((1, vec![2])));
+        let name = format!("c{round}");
+        set(&s, HiveKind::User, "K", &name, 1, &[3]);
+        assert_eq!(value(&open(&p, BOOT_A), HiveKind::User, "K", &name), Some((1, vec![3])));
+    }
+    let _ = std::fs::remove_dir_all(p);
+}
+
+#[test]
+fn records_lost_after_the_last_flush_are_dropped_from_the_first_bad_one() {
+    let p = scratch("lost-after-flush");
+    let s = open(&p, BOOT_A);
+    for v in 0..3u8 {
+        set(&s, HiveKind::User, "K", &format!("v{v}"), 1, &[v]);
+    }
+    s.hive(HiveKind::User).flush().unwrap();
+    let durable = std::fs::metadata(log_path(&p, HiveKind::User)).unwrap().len();
+    let log = log_path(&p, HiveKind::User);
+    let flushed_header = std::fs::read(&log).unwrap()[..LOG_HEADER as usize].to_vec();
+    set(&s, HiveKind::User, "K", "v3", 1, &[3]);
+    set(&s, HiveKind::User, "K", "v4", 1, &[4]);
+    drop(s);
+    // "Power loss" before the exit flush reached the disk: the header as it
+    // was flushed, record 4's pages lost, record 5's written back.
+    let f = std::fs::OpenOptions::new().write(true).open(&log).unwrap();
+    f.write_all_at(&flushed_header, 0).unwrap();
+    f.write_all_at(&[0u8; 30], durable + 10).unwrap();
+    drop(f);
+    let s = open(&p, BOOT_A);
+    for v in 0..3u8 {
+        assert_eq!(value(&s, HiveKind::User, "K", &format!("v{v}")), Some((1, vec![v])));
+    }
+    assert_eq!(value(&s, HiveKind::User, "K", "v3"), None);
+    assert_eq!(value(&s, HiveKind::User, "K", "v4"), None, "nothing after the first bad record");
+    assert_eq!(std::fs::metadata(&log).unwrap().len(), durable);
+    let _ = std::fs::remove_dir_all(p);
+}
+
+fn hashes(p: &Path) -> Vec<(String, Vec<u8>)> {
+    let mut v: Vec<(String, Vec<u8>)> = std::fs::read_dir(Store::dir(p))
+        .unwrap()
+        .map(|e| e.unwrap())
+        .filter(|e| e.file_name() != "shared")
+        .map(|e| (e.file_name().to_string_lossy().into_owned(), std::fs::read(e.path()).unwrap()))
+        .collect();
+    v.sort();
+    v
+}
+
+#[test]
+fn corruption_is_refused_and_the_files_are_left_alone() {
+    let p = scratch("corrupt");
+    let s = open(&p, BOOT_A);
+    set(&s, HiveKind::User, "K", "a", 1, &[1]);
+    set(&s, HiveKind::User, "K", "b", 1, &[2]);
+    s.hive(HiveKind::User).flush().unwrap();
+    drop(s);
+    let log = log_path(&p, HiveKind::User);
+    let hive = hive_path(&p, HiveKind::User);
+    let pristine_log = std::fs::read(&log).unwrap();
+    let pristine_hive = std::fs::read(&hive).unwrap();
+    type Damage<'a> = (&'a str, Box<dyn Fn()>);
+    let damage: Vec<Damage<'_>> = vec![
+        ("a bad record before the durable length", {
+            let log = log.clone();
+            Box::new(move || {
+                let f = std::fs::OpenOptions::new().write(true).open(&log).unwrap();
+                f.write_all_at(&[0xEE], LOG_HEADER + 50).unwrap();
+            })
+        }),
+        ("a bad checkpoint", {
+            let hive = hive.clone();
+            Box::new(move || {
+                let f = std::fs::OpenOptions::new().write(true).open(&hive).unwrap();
+                f.write_all_at(&[0xEE], 40).unwrap();
+            })
+        }),
+        ("a missing journal", {
+            let log = log.clone();
+            Box::new(move || std::fs::remove_file(&log).unwrap())
+        }),
+        ("another hive's journal", {
+            let (log, other) = (log.clone(), log_path(&p, HiveKind::Classes));
+            Box::new(move || std::fs::copy(&other, &log).map(|_| ()).unwrap())
+        }),
+        ("a journal shorter than its durable length", {
+            let log = log.clone();
+            Box::new(move || {
+                let f = std::fs::OpenOptions::new().write(true).open(&log).unwrap();
+                let len = f.metadata().unwrap().len();
+                f.set_len(len - 1).unwrap();
+            })
+        }),
+    ];
+    for (what, hurt) in damage {
+        std::fs::write(&log, &pristine_log).unwrap();
+        std::fs::write(&hive, &pristine_hive).unwrap();
+        hurt();
+        let before = hashes(&p);
+        match Store::open_at_boot(&p, "tester", BOOT_A) {
+            Err(Error::Corrupt(_)) => {}
+            other => panic!("{what}: {other:?}"),
+        }
+        assert_eq!(hashes(&p), before, "{what}: nothing rewritten, nothing replaced");
+    }
+    std::fs::write(&log, &pristine_log).unwrap();
+    std::fs::write(&hive, &pristine_hive).unwrap();
+    let s = open(&p, BOOT_A);
+    assert_eq!(value(&s, HiveKind::User, "K", "b"), Some((1, vec![2])));
+    let _ = std::fs::remove_dir_all(p);
+}
+
+#[test]
+fn a_hive_found_corrupt_while_open_stays_refused() {
+    let p = scratch("corrupt-live");
+    let s = open(&p, BOOT_A);
+    let other = open(&p, BOOT_A);
+    set(&s, HiveKind::Machine, "K", "a", 1, &[1]);
+    s.hive(HiveKind::Machine).flush().unwrap();
+    let f = std::fs::OpenOptions::new().write(true).open(log_path(&p, HiveKind::Machine)).unwrap();
+    f.write_all_at(&[0xEE], LOG_HEADER + 50).unwrap();
+    set(&s, HiveKind::Machine, "K", "b", 1, &[2]);
+    // `other` has not read record 1 yet: it meets the damage.
+    assert!(matches!(other.hive(HiveKind::Machine).read(|_| ()), Err(Error::Corrupt(_))));
+    assert!(matches!(other.hive(HiveKind::Machine).write(|_| Ok(())), Err(Error::Corrupt(_))));
+    assert!(matches!(other.hive(HiveKind::Machine).flush(), Err(Error::Corrupt(_))));
+    assert!(other.hive(HiveKind::User).read(|_| ()).is_ok(), "the other hives go on");
+    let _ = std::fs::remove_dir_all(p);
+}
+
+#[test]
+fn an_interrupted_checkpoint_and_leftovers_are_repaired() {
+    let p = scratch("interrupted");
+    let s = open(&p, BOOT_A);
+    set(&s, HiveKind::User, "K", "a", 1, &[1]);
+    let old_log = std::fs::read(log_path(&p, HiveKind::User)).unwrap();
+    s.hive(HiveKind::User).write_checkpoint().unwrap();
+    drop(s);
+    // As if the checkpoint stopped after its first rename: the new
+    // checkpoint with the old journal, and stray temporary files.
+    std::fs::write(log_path(&p, HiveKind::User), &old_log).unwrap();
+    let dir = Store::dir(&p);
+    std::fs::write(dir.join("user.hive.tmp"), b"half").unwrap();
+    std::fs::write(dir.join("user.log.tmp"), b"half").unwrap();
+    let s = open(&p, BOOT_A);
+    assert_eq!(value(&s, HiveKind::User, "K", "a"), Some((1, vec![1])));
+    assert!(!dir.join("user.hive.tmp").exists() && !dir.join("user.log.tmp").exists());
+    let hdr = LogHeader::decode(&std::fs::read(log_path(&p, HiveKind::User)).unwrap()).unwrap();
+    assert_eq!(hdr.base_seq, 1, "the old journal was replaced by one after the checkpoint");
+    set(&s, HiveKind::User, "K", "b", 1, &[2]);
+    let again = open(&p, BOOT_A);
+    assert_eq!(value(&again, HiveKind::User, "K", "a"), Some((1, vec![1])));
+    assert_eq!(value(&again, HiveKind::User, "K", "b"), Some((1, vec![2])));
+    let _ = std::fs::remove_dir_all(p);
+}
+
+#[test]
+fn a_store_whose_creation_never_finished_is_created_again() {
+    let p = scratch("half-created");
+    let s = open(&p, BOOT_A);
+    let first = s.sid().to_string();
+    drop(s);
+    std::fs::remove_file(hive_path(&p, HiveKind::Machine)).unwrap();
+    let s = open(&p, BOOT_A);
+    assert_ne!(s.sid(), first, "started over");
+    assert!(value(&s, HiveKind::Machine, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuild").is_some());
+    drop(s);
+    // Any other missing file is corruption.
+    std::fs::remove_file(hive_path(&p, HiveKind::User)).unwrap();
+    assert!(matches!(Store::open_at_boot(&p, "tester", BOOT_A), Err(Error::Corrupt(_))));
+    let _ = std::fs::remove_dir_all(p);
+}
+
+#[test]
+fn a_checkpoint_by_one_store_is_followed_by_the_other() {
+    let p = scratch("checkout");
+    let a = open(&p, BOOT_A);
+    let b = open(&p, BOOT_A);
+    set(&a, HiveKind::Machine, "K", "1", 1, &[1]);
+    assert_eq!(value(&b, HiveKind::Machine, "K", "1"), Some((1, vec![1])));
+    a.hive(HiveKind::Machine).write_checkpoint().unwrap();
+    set(&a, HiveKind::Machine, "K", "2", 1, &[2]);
+    // b still has the old journal open: it must notice the new files.
+    assert_eq!(value(&b, HiveKind::Machine, "K", "2"), Some((1, vec![2])));
+    set(&b, HiveKind::Machine, "K", "3", 1, &[3]);
+    assert_eq!(value(&a, HiveKind::Machine, "K", "3"), Some((1, vec![3])));
+    assert_eq!(value(&open(&p, BOOT_A), HiveKind::Machine, "K", "3"), Some((1, vec![3])));
+    let _ = std::fs::remove_dir_all(p);
+}
+
+#[test]
+fn changes_are_reported_and_waiters_wake() {
+    let p = scratch("changes");
+    let a = open(&p, BOOT_A);
+    let b = open(&p, BOOT_A);
+    let hb = b.hive(HiveKind::User);
+    let seq = hb.sequence().unwrap();
+    let seen = hb.change_counter();
+    assert!(!hb.wait_change(seen, Duration::from_millis(10)));
+    std::thread::scope(|sc| {
+        let w = sc.spawn(|| hb.wait_change(seen, Duration::from_secs(10)));
+        std::thread::sleep(Duration::from_millis(20));
+        set(&a, HiveKind::User, "Watched", "v", 1, &[1]);
+        assert!(w.join().unwrap());
+    });
+    let ch = hb.changes_since(seq).unwrap().unwrap();
+    let id = lookup(&b, HiveKind::User, "Watched").unwrap();
+    assert!(ch.contains(&crate::Change { key: ROOT, kind: ChangeKind::Name }));
+    assert!(ch.contains(&crate::Change { key: id, kind: ChangeKind::LastSet }));
+    assert_eq!(hb.changes_since(hb.sequence().unwrap()).unwrap().unwrap(), vec![]);
+    let _ = std::fs::remove_dir_all(p);
+}
+
+#[test]
+fn a_flush_records_the_durable_length() {
+    let p = scratch("flush");
+    let s = open(&p, BOOT_A);
+    set(&s, HiveKind::Classes, ".txt", "", 1, &seed::sz("txtfile"));
+    let log = log_path(&p, HiveKind::Classes);
+    let hdr = |l: &Path| LogHeader::decode(&std::fs::read(l).unwrap()).unwrap();
+    assert_eq!(hdr(&log).durable_len, LOG_HEADER);
+    s.hive(HiveKind::Classes).flush().unwrap();
+    assert_eq!(hdr(&log).durable_len, std::fs::metadata(&log).unwrap().len());
+    set(&s, HiveKind::Classes, ".txt", "x", 1, &[]);
+    let before = hdr(&log).durable_len;
+    drop(s); // a store that wrote flushes when it goes
+    assert!(hdr(&log).durable_len > before);
+    assert_eq!(hdr(&log).durable_len, std::fs::metadata(&log).unwrap().len());
+    let _ = std::fs::remove_dir_all(p);
+}
+
+#[test]
+fn a_new_boot_resets_the_shared_sequences() {
+    let p = scratch("shared-boot");
+    let a = open(&p, BOOT_A);
+    set(&a, HiveKind::User, "K", "a", 1, &[1]);
+    drop(a);
+    let map = std::fs::read(Store::dir(&p).join("shared")).unwrap();
+    let slot = |m: &[u8], k: HiveKind| u64::from_le_bytes(m[64 + 64 * k as usize..][..8].try_into().unwrap());
+    assert_eq!(slot(&map, HiveKind::User), 1);
+    // The page says boot A; a store at boot B resets it, then catches up.
+    let b = open(&p, BOOT_B);
+    let map = std::fs::read(Store::dir(&p).join("shared")).unwrap();
+    assert_eq!(slot(&map, HiveKind::User), 1, "raised again by the load");
+    assert_eq!(&map[16..32], &BOOT_B);
+    assert_eq!(value(&b, HiveKind::User, "K", "a"), Some((1, vec![1])));
+    let _ = std::fs::remove_dir_all(p);
+}

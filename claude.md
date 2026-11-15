@@ -100,6 +100,7 @@ Rules that follow from this:
 | an `Rtl*` function | the logic in `crates/rtl` (no_std, host-tested), the export in `guest-dlls/ntdll` | Raw guest memory only through ntdll's `ptr.rs`. Read UTF-16 through iterators: guest buffers may be unaligned. |
 | a Win32 function | `guest-dlls/kernelbase` (the implementation) + a forwarder line in `guest-dlls/kernel32/exports.def` | Implement over our ntdll exports; never call the host. |
 | a CRT function | `guest-dlls/ucrtbase` / `vcruntime140` (M8) | Reached via `api-ms-win-crt-*` (see `api/apiset.txt`). |
+| registry storage (hive files, journal, commits, seeds) | `crates/registry` | Safe Rust over `sys` locks and the shared map; no NT semantics (D304, `docs/registry.md`). NT key objects go in `crates/nt-layer` (Task 19). |
 | PE parsing/validation | `crates/pe` | Every malformed input gets an explicit `PeError`. |
 | loader logic | `crates/loader` | Gets image bytes through NT file requests. Reads no files itself; the API set schema is compiled in (D21). |
 | fuzz targets | `fuzz/` | Separate workspace on a pinned nightly (D23). Run from inside `fuzz/`. |
