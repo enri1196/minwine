@@ -94,6 +94,17 @@ D307): predefined keys, `HKEY_CLASSES_ROOT`'s two halves, the 32-bit view,
 change notification across processes, and Windows hive files (save, load,
 restore, application hives).
 
+Application manifests (an exe's `RT_MANIFEST` resource, else
+`<exe>.manifest`) are read before any guest code runs (D313, D314): their
+`supportedOS` decides what `GetVersionEx` and `VerifyVersionInfo` report,
+`activeCodePage` UTF-8 makes the ANSI code page 65001, and a manifest Windows
+would refuse stops the start, as `CreateProcess` reports it. Activation
+contexts (`CreateActCtx`, `ActivateActCtx`, `FindActCtxSectionString` and
+their `Rtl*` forms, D315) follow Windows' cookies, deactivation rules and
+lookups, and resolve dependencies against a small assembly store in the
+prefix (`C:\Windows\WinSxS\Manifests`, Common-Controls 6.0 and 5.82) and
+private assemblies beside the exe (D316).
+
 `cargo xtask bench` samples the common Windows workloads (startup, NT call,
 file I/O, heap, locks, events, QPC, SEH) under minwine, the installed Wine and
 GE-Proton (`cargo xtask bench-engines` fetches and verifies GE-Proton), and writes raw samples, medians, spread and ratios under

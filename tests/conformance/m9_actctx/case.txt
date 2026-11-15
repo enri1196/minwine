@@ -7,10 +7,16 @@
 # and zombies, section lookups, and the context new threads, thread-pool
 # callbacks and APCs see. Every expected value is one native probe runs
 # r1 to r3 printed (docs/m9-evidence/task20-actctx-probe-r{1,2,3}-windows).
-# No goldens.
+# No goldens. Native run 43733608179 (r1, built from c986d3e) failed four
+# in-process checks, fixed in cd2c8d7 (SET_PROCESS_DEFAULT sets the process
+# default, HMODULE_VALID without a source is 14001, the nesting limit is not
+# a pure depth); native run 43734051479 (r2, windows-2025 build
+# 10.0.26100.33674, built from cd2c8d7): "m9 actctx: pass", exit 0.
+# Evidence: docs/m9-evidence/task20-actctx-r2-windows.
 exe = m9_actctx.exe
 since = M9
 oracle = no
 timeout-seconds = 300
 profiles = no-display native-windows
 release-profiles = no-display native-windows
+windows-evidence = docs/m9-evidence/task20-actctx-r2-windows
