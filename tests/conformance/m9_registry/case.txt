@@ -7,10 +7,16 @@
 # restore, load and unload) and the transacted, reflection and tree
 # functions. Every expected value is one native runs r3 to r6 printed
 # (docs/m9-evidence/task19-*); the seeded values Task 18 left to compare
-# are observe lines. No goldens.
+# are observe lines. No goldens. Native run 43713932808 (r7, built from
+# 92505b6) failed three checks, fixed in 34af2ea (an odd byte in the A
+# read, RegSaveKeyEx's file made before its flags are checked, NtUnloadKey's
+# STATUS_CANNOT_DELETE); native run 43714784138 (r8, windows-2025 build
+# 10.0.26100.33674, built from 34af2ea): "m9 registry: pass", exit 0.
+# Evidence: docs/m9-evidence/task19-registry-r8-windows.
 exe = m9_registry.exe
 since = M9
 oracle = no
 timeout-seconds = 300
 profiles = no-display native-windows
 release-profiles = no-display native-windows
+windows-evidence = docs/m9-evidence/task19-registry-r8-windows

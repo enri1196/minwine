@@ -1,0 +1,20 @@
+values: ok
+order: ok
+times: ok
+limits: ok
+deleted: ok
+getvalue: ok
+FAIL ansi-query-odd-size 1 2
+ansi: fail
+win31: ok
+predef: ok
+wow64: ok
+notify: ok
+FAIL hive-save-bad-flags 183 87
+FAIL hive-unload-busy 3221225761 3221225506
+hive: fail
+observe seed-major-version 10
+observe seed-select-current 0
+observe seed-select-current-value 1
+misc: ok
+m9 registry: fail
