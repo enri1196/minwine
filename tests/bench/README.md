@@ -87,7 +87,7 @@ workloads.
 | `wait-multiple` | one `SetEvent` of one of eight auto-reset events and a zero-timeout `WaitForMultipleObjects` returning its index, one thread |
 | `iocp-read` | one overlapped 4,096-byte `ReadFile` of a file bound to a completion port and the `GetQueuedCompletionStatus` that returns it, bytes checked |
 | `threadpool-work` | one `SubmitThreadpoolWork` run by the pool; the batch ends with `WaitForThreadpoolWorkCallbacks`, the count checked |
-| `sleep-1ms` | one `Sleep(1)` (at least 0.5 ms each): the frame limiter's granularity, closer to 1 ms is better |
+| `sleep-1ms` | one `Sleep(1)`, the clock checked to advance: the frame limiter's granularity, closer to 1 ms is better |
 | `virtual-alloc-free` | one 64 KiB `VirtualAlloc` (reserve and commit), a write to its first and last byte, `VirtualFree(MEM_RELEASE)` |
 | `directory-list` | one `FindFirstFileW`/`FindNextFileW`/`FindClose` pass over 2,000 files, the count checked |
 | `load-library-loaded` | `LoadLibraryW` of a DLL already held, `GetProcAddress` of one of eight exports, `FreeLibrary` |
