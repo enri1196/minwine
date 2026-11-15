@@ -41,11 +41,12 @@ fn data_to_wide(t: u32, data: u64, size: u32) -> Option<Buf> {
     b.reserve(b.len + 2).then_some(b)
 }
 
-/// The size string data has in ANSI: a unit each, the odd byte dropped,
-/// a NUL added if missing.
+/// The size string data has in ANSI: a unit each; even data without its
+/// NUL gets one, odd data loses its last byte and gets none (r3
+/// `ansi-query-w-nonul`, `ansi-query-w-odd`; r7).
 fn ansi_len(p: u64, n: usize) -> usize {
     let u = n / 2;
-    if u > 0 && ptr::read_u16(p + 2 * (u as u64 - 1)) == 0 { u } else { u + 1 }
+    if n % 2 == 1 || (u > 0 && ptr::read_u16(p + 2 * (u as u64 - 1)) == 0) { u } else { u + 1 }
 }
 
 /// Convert UTF-16 string data to ANSI at `dst` (`dst` may be `src`).

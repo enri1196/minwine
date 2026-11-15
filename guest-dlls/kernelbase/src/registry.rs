@@ -1689,23 +1689,29 @@ pub extern "system" fn RegRestoreKeyW(hkey: u64, file: u64, flags: u32) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "system" fn RegSaveKeyExW(hkey: u64, file: u64, _sa: u64, flags: u32) -> u32 {
     let format = match flags {
-        1 => 1,
-        2 | 6 => 2,
-        _ => return e::INVALID_PARAMETER,
+        1 => Some(1),
+        2 | 6 => Some(2),
+        _ => None,
     };
     save(hkey, file, format)
 }
 
-pub fn save(hkey: u64, file: u64, format: u32) -> u32 {
+/// Save `hkey` to a new file. The file is created before the format is
+/// checked, and a refused format leaves it (r7 `hive-save-bad-flags`: the
+/// next save to it is `ERROR_ALREADY_EXISTS`).
+pub fn save(hkey: u64, file: u64, format: Option<u32>) -> u32 {
     let k = match key(hkey) {
         Ok(k) => k,
         Err(x) => return x,
     };
     match hive_file(file, true) {
         Ok(f) => {
-            let s = imports::NtSaveKeyEx(k.h, f, format);
+            let r = match format {
+                Some(fmt) => st(imports::NtSaveKeyEx(k.h, f, fmt)),
+                None => e::INVALID_PARAMETER,
+            };
             base::close(f);
-            st(s)
+            r
         }
         Err(s) => st(s),
     }

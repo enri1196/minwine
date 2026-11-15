@@ -511,7 +511,8 @@ static void ansi_family(void) {
     RegSetValueExW(t, L"odd", 0, REG_SZ, (const BYTE *)L"xy", 3);
     sz = 64;
     expect("ansi-query-odd", RegQueryValueExA(t, "odd", 0, 0, big, &sz), 0);
-    expect("ansi-query-odd-size", sz, 2);
+    // The odd byte is dropped and no NUL added (r3, r7).
+    expect("ansi-query-odd-size", sz, 1);
     // Names: a key made through the A form reads back in UTF-16.
     HKEY c = 0;
     expect("ansi-create-key", RegCreateKeyExA(t, "Caf\xe9", 0, 0, 0, KEY_ALL_ACCESS, 0, &c, 0), 0);
@@ -868,7 +869,11 @@ static void hive_family(void) {
     expect("hive-save-latest", RegSaveKeyExW(src, f2, 0, REG_LATEST_FORMAT), 0);
     expect("hive-save-existing", RegSaveKeyExW(src, f2, 0, REG_LATEST_FORMAT), ERROR_ALREADY_EXISTS);
     expect("hive-save-no-compression-alone", RegSaveKeyExW(src, f3, 0, REG_NO_COMPRESSION), ERROR_INVALID_PARAMETER);
-    expect("hive-save-bad-flags", RegSaveKeyExW(src, f3, 0, 0x100), ERROR_INVALID_PARAMETER);
+    // The file is made before the flags are checked, and stays (r7).
+    expect("hive-save-refused-leaves-file", GetFileAttributesW(f3) != INVALID_FILE_ATTRIBUTES, 1);
+    expect("hive-save-bad-flags", RegSaveKeyExW(src, f3, 0, 0x100), ERROR_ALREADY_EXISTS);
+    DeleteFileW(f3);
+    expect("hive-save-bad-flags-new-file", RegSaveKeyExW(src, f3, 0, 0x100), ERROR_INVALID_PARAMETER);
     HANDLE fh = CreateFileW(f2, GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, 0, 0);
     DWORD got = 0;
     ReadFile(fh, big, 512, &got, 0);
@@ -923,7 +928,7 @@ static void hive_family(void) {
     us.MaximumLength = us.Length + 2;
     OBJECT_ATTRIBUTES oa;
     InitializeObjectAttributes(&oa, &us, OBJ_CASE_INSENSITIVE, 0, 0);
-    expect("hive-unload-busy", (ULONG)NtUnloadKey(&oa), 0xC0000022);
+    expect("hive-unload-busy", (ULONG)NtUnloadKey(&oa), 0xC0000121);
     RegCloseKey(l);
     expect("hive-unload", NtUnloadKey(&oa), 0);
     expect("hive-unload-again", (ULONG)NtUnloadKey(&oa), 0xC000000D);

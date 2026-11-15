@@ -277,8 +277,8 @@ fn unload(b: &mut NtLayer, target: ObjectAttributes, event: Handle) -> Result<Nt
     let i = mount_of(b, &target)?;
     if handles_in(b, HiveRef::Mount(i)) > 0 {
         if event == Handle::NULL {
-            // r6: a handle open in the hive.
-            return Err(NtStatus::ACCESS_DENIED);
+            // A handle open in the hive (r6: Win32 5; r7: the status).
+            return Err(NtStatus::CANNOT_DELETE);
         }
         let e =
             crate::waits::sync_of(b, event, nt_abi::SyncKind::Event, nt_types::sync::event::MODIFY_STATE)?.obj.clone();

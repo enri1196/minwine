@@ -649,7 +649,7 @@ fn hive_files_save_load_unload_and_restore() {
     assert_eq!(r.m.read_u32(DISP).unwrap(), 3);
     // Unload: refused while a handle is open (r6), then written back.
     r.set(l, "after", 1, &sz("load"));
-    assert_eq!(r.unload(r"\Registry\Machine\Loaded"), NtStatus::ACCESS_DENIED);
+    assert_eq!(r.unload(r"\Registry\Machine\Loaded"), NtStatus::CANNOT_DELETE, "r7");
     assert_eq!(r.unload(r"\Registry\Machine\SOFTWARE"), NtStatus::ACCESS_DENIED);
     assert_eq!(r.unload(r"\Registry\Machine\Nothing"), NtStatus::INVALID_PARAMETER);
     r.close(l);
