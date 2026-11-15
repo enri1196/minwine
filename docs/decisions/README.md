@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-312 entries: 301 active, 11 superseded.
+316 entries: 305 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -72,7 +72,7 @@ is in `claude.md`, section "Decisions".
 | D45 | File I/O, information classes and copy-out (M3) | active | M3 | — | — | [D45-file-io-information-classes-and-copy-out-m3.md](D45-file-io-information-classes-and-copy-out-m3.md) |
 | D46 | Loading DLLs in M3 | active | — | — | — | [D46-loading-dlls-in-m3.md](D46-loading-dlls-in-m3.md) |
 | D47 | `Ldr*` and `NtOpenFile` in the syscall table (M3) | active | M3 | — | — | [D47-ldr-and-ntopenfile-in-the-syscall-table-m3.md](D47-ldr-and-ntopenfile-in-the-syscall-table-m3.md) |
-| D48 | ntdll v0 (M3) | active | M3 | — | — | [D48-ntdll-v0-m3.md](D48-ntdll-v0-m3.md) |
+| D48 | ntdll v0 (M3) | active | M3 | D314 | — | [D48-ntdll-v0-m3.md](D48-ntdll-v0-m3.md) |
 | D49 | Self-checking cases for what the oracle lacks (M3) | active | M3 | — | — | [D49-self-checking-cases-for-what-the-oracle-lacks-m3.md](D49-self-checking-cases-for-what-the-oracle-lacks-m3.md) |
 | D50 | The `minwine run` work directory (M3) | active | M3 | D76 | — | [D50-the-minwine-run-work-directory-m3.md](D50-the-minwine-run-work-directory-m3.md) |
 | D51 | The decoder fuzz target (M3) | active | M3 | — | — | [D51-the-decoder-fuzz-target-m3.md](D51-the-decoder-fuzz-target-m3.md) |
@@ -83,7 +83,7 @@ is in `claude.md`, section "Decisions".
 | D56 | DOS paths follow Windows 10 (M4) | active | M4 | — | — | [D56-dos-paths-follow-windows-10-m4.md](D56-dos-paths-follow-windows-10-m4.md) |
 | D57 | No console object (M4) | active | M4 | — | — | [D57-no-console-object-m4.md](D57-no-console-object-m4.md) |
 | D58 | Files, volumes and handles in the broker, M4 (M4) | active | M4 | D302, D303 | — | [D58-files-volumes-and-handles-in-the-broker-m4-m4.md](D58-files-volumes-and-handles-in-the-broker-m4-m4.md) |
-| D59 | The version a program sees (M4) | active | M4 | — | — | [D59-the-version-a-program-sees-m4.md](D59-the-version-a-program-sees-m4.md) |
+| D59 | The version a program sees (M4) | active | M4 | D314 | — | [D59-the-version-a-program-sees-m4.md](D59-the-version-a-program-sees-m4.md) |
 | D60 | M4 scope, moves and statuses (M4) | active | M4 | — | — | [D60-m4-scope-moves-and-statuses-m4.md](D60-m4-scope-moves-and-statuses-m4.md) |
 | D61 | M4 test programs (M4) | active | M4 | — | — | [D61-m4-test-programs-m4.md](D61-m4-test-programs-m4.md) |
 | D62 | Kernel interfaces for M5, M6 and M9 (after M4) | superseded | — | — | D89 | [D62-kernel-interfaces-for-m5-m6-and-m9-after-m4.md](archive/D62-kernel-interfaces-for-m5-m6-and-m9-after-m4.md) |
@@ -337,5 +337,9 @@ is in `claude.md`, section "Decisions".
 | D310 | The thread that ends the process is not waited for at teardown | active | M9 | — | — | [D310-the-thread-that-ends-the-process-is-not-waited-for-at-teardown.md](D310-the-thread-that-ends-the-process-is-not-waited-for-at-teardown.md) |
 | D311 | Registry commits skip the file check while the shared sequence and files generation stand (amends D304) | active | M9 | — | — | [D311-registry-commits-skip-the-file-check-while-the-shared-sequence-and-files-generation-stand.md](D311-registry-commits-skip-the-file-check-while-the-shared-sequence-and-files-generation-stand.md) |
 | D312 | Synchronous transfers skip the request table, and guest copies take fewer leases (amends D95, D255, D92, D106, D302) | active | M9 | — | — | [D312-synchronous-transfers-skip-the-request-table-and-guest-copies-take-fewer-leases.md](D312-synchronous-transfers-skip-the-request-table-and-guest-copies-take-fewer-leases.md) |
+| D313 | M9 Task 20: manifest parsing with xmlparser, its limits, and the compiled context format | active | M9 | — | — | [D313-m9-task-20-manifest-parsing-with-xmlparser-limits-and-the-compiled-context-format.md](D313-m9-task-20-manifest-parsing-with-xmlparser-limits-and-the-compiled-context-format.md) |
+| D314 | M9 Task 20: the process manifest, version, code page and DPI at startup (amends D59, D48) | active | M9 | — | — | [D314-m9-task-20-the-process-manifest-version-code-page-and-dpi-at-startup-amends-d59-d48.md](D314-m9-task-20-the-process-manifest-version-code-page-and-dpi-at-startup-amends-d59-d48.md) |
+| D315 | M9 Task 20: activation contexts: handles, stacks, cookies and inheritance | active | M9 | — | — | [D315-m9-task-20-activation-contexts-handles-stacks-cookies-and-inheritance.md](D315-m9-task-20-activation-contexts-handles-stacks-cookies-and-inheritance.md) |
+| D316 | M9 Task 20: the built-in assembly store and dependency resolution | active | M9 | — | — | [D316-m9-task-20-the-built-in-assembly-store-and-dependency-resolution.md](D316-m9-task-20-the-built-in-assembly-store-and-dependency-resolution.md) |
 
 <!-- index:end -->
