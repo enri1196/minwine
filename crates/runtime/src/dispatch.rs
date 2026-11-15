@@ -594,7 +594,15 @@ impl<H: Host> Runtime<H> {
     /// Handle the call whose `RawCall` is at guest address `call`.
     pub fn dispatch(&self, call: u64) -> GateResult {
         let mut raw = [0u8; RawCall::SIZE];
-        if self.mem.read(call, &mut raw).is_err() {
+        // The header and the first arguments in one copy below 128 bytes,
+        // where a short copy costs a quarter of a full record's (D312); the
+        // last slots only for a call that has that many arguments.
+        const HEAD: usize = 120;
+        if self.mem.read(call, &mut raw[..HEAD]).is_err() {
+            return status(NtStatus::ACCESS_VIOLATION);
+        }
+        let argc = u32::from_le_bytes([raw[4], raw[5], raw[6], raw[7]]) as usize;
+        if 8 + 8 * argc.min(nt_types::MAX_ARGS) > HEAD && self.mem.read(call + HEAD as u64, &mut raw[HEAD..]).is_err() {
             return status(NtStatus::ACCESS_VIOLATION);
         }
         // Copied once; nothing below reads the guest's record again.

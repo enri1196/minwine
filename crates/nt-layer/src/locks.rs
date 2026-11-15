@@ -270,6 +270,9 @@ impl Hints {
 #[derive(Debug)]
 pub struct Locks {
     table: Mutex<Vec<Lock>>,
+    /// The table's length, kept under its lock: a check reads it without
+    /// the lock while the process holds no lock (D312).
+    held: std::sync::atomic::AtomicUsize,
     /// Serializes taking and releasing (the table check and the mirror).
     ops: Mutex<()>,
     hints: Option<Hints>,
@@ -279,7 +282,12 @@ impl Locks {
     /// `hints`: the prefix's hint file (`Vfs::lock_hints`); without it every
     /// check asks the kernel.
     pub fn new(hints: Option<File>) -> Locks {
-        Locks { table: Mutex::new(Vec::new()), ops: Mutex::new(()), hints: hints.and_then(Hints::open) }
+        Locks {
+            table: Mutex::new(Vec::new()),
+            held: std::sync::atomic::AtomicUsize::new(0),
+            ops: Mutex::new(()),
+            hints: hints.and_then(Hints::open),
+        }
     }
 
     fn table(&self) -> MutexGuard<'_, Vec<Lock>> {
@@ -351,7 +359,9 @@ impl Locks {
                 }
             }
         }
-        self.table().push(new);
+        let mut t = self.table();
+        t.push(new);
+        self.held.store(t.len(), Ordering::Release);
         Ok(true)
     }
 
@@ -366,6 +376,7 @@ impl Locks {
                 .position(|l| l.owner == owner && l.key == key && l.offset == offset && l.len == len)
                 .ok_or(NtStatus::RANGE_NOT_LOCKED)?;
             t.remove(i);
+            self.held.store(t.len(), Ordering::Release);
             owner_spans(&t, owner)
         };
         self.lower_mirror(f, linux(offset, len), spans);
@@ -407,6 +418,7 @@ impl Locks {
             let mut t = self.table();
             let before = t.len();
             t.retain(|l| l.owner != owner);
+            self.held.store(t.len(), Ordering::Release);
             t.len() != before
         };
         if f.ranges.mirrored.load(Ordering::Relaxed)
@@ -426,7 +438,7 @@ impl Locks {
         }
         let id = ident(f)?;
         let owner = f as *const FileObject as usize;
-        {
+        if self.held.load(Ordering::Acquire) != 0 {
             let t = self.table();
             let stops = |l: &Lock| {
                 l.file == id
@@ -434,7 +446,7 @@ impl Locks {
                     && overlap(l.offset, l.len, offset, len)
                     && if l.exclusive { l.owner != owner } else { write }
             };
-            if !t.is_empty() && t.iter().any(stops) {
+            if t.iter().any(stops) {
                 return Err(NtStatus::FILE_LOCK_CONFLICT);
             }
         }

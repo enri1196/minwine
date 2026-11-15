@@ -35,6 +35,18 @@ impl From<MemError> for NtStatus {
 pub trait GuestMemory: Send + Sync {
     fn read(&self, addr: u64, buf: &mut [u8]) -> Result<(), MemError>;
     fn write(&self, addr: u64, data: &[u8]) -> Result<(), MemError>;
+
+    /// [`GuestMemory::write`] of each part in order, stopping at the first
+    /// failure. An implementation may batch them (one ownership lease).
+    fn write_parts(&self, parts: &[(u64, &[u8])]) -> Result<(), MemError> {
+        parts.iter().try_for_each(|&(addr, data)| self.write(addr, data))
+    }
+
+    /// [`GuestMemory::read`] of each part in order, stopping at the first
+    /// failure.
+    fn read_parts(&self, parts: &mut [(u64, &mut [u8])]) -> Result<(), MemError> {
+        parts.iter_mut().try_for_each(|(addr, buf)| self.read(*addr, buf))
+    }
 }
 
 /// Convenience readers. Implemented for every [`GuestMemory`].
@@ -201,6 +213,18 @@ impl GuestMemory for DirectMemory {
 
     fn write(&self, addr: u64, data: &[u8]) -> Result<(), MemError> {
         self.0.write(addr, data).map_err(|e| Self::error(addr, data.len(), e))
+    }
+
+    fn write_parts(&self, parts: &[(u64, &[u8])]) -> Result<(), MemError> {
+        let len = parts.iter().map(|p| p.1.len()).sum();
+        let addr = parts.first().map_or(0, |p| p.0);
+        self.0.write_parts(parts).map_err(|e| Self::error(addr, len, e))
+    }
+
+    fn read_parts(&self, parts: &mut [(u64, &mut [u8])]) -> Result<(), MemError> {
+        let len = parts.iter().map(|p| p.1.len()).sum();
+        let addr = parts.first().map_or(0, |p| p.0);
+        self.0.read_parts(parts).map_err(|e| Self::error(addr, len, e))
     }
 }
 

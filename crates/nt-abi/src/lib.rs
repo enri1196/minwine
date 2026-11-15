@@ -1377,6 +1377,45 @@ fn offset_and_key(
     Ok((byte_offset, key))
 }
 
+/// A read's or write's arguments, without a write's data or the offset:
+/// for the gateway's synchronous transfer (D312), which copies both in and
+/// falls back to [`decode`] on any error.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Transfer {
+    pub write: bool,
+    pub file: Handle,
+    pub notify: IoNotify,
+    pub io_status: u64,
+    pub buffer: u64,
+    /// A read's length is already bounded by `Limits::max_io_len`.
+    pub length: usize,
+    /// The `ByteOffset` pointer (0 for none); the caller reads it.
+    pub byte_offset_ptr: u64,
+}
+
+/// The arguments of `NtReadFile` or `NtWriteFile` with the checks of
+/// [`decode`] that need no guest memory. `None` for another call, a `Key`
+/// (a pointer [`decode`] reads) or any error: the caller then decodes the
+/// call as usual.
+pub fn decode_transfer(call: &RawCall, limits: &Limits) -> Option<Transfer> {
+    let write = match shape(call, Class::Broker).ok()? {
+        Sysno::NtWriteFile => true,
+        Sysno::NtReadFile => false,
+        _ => return None,
+    };
+    let a = &call.args;
+    let (buffer, length) = (a[5], a[6] as u32 as usize);
+    let io_status = io_status_ptr(a[4]).ok()?.addr();
+    if (buffer == 0 && length != 0) || buffer.checked_add(length as u64).is_none() {
+        return None;
+    }
+    if (write && length > limits.max_io_len) || a[8] != 0 {
+        return None;
+    }
+    let length = length.min(limits.max_io_len);
+    Some(Transfer { write, file: Handle(a[0]), notify: io_notify(a), io_status, buffer, length, byte_offset_ptr: a[7] })
+}
+
 fn decode_write_file(a: &[u64], mem: &dyn GuestMemory, limits: &Limits) -> Result<NtRequest, NtStatus> {
     let (file, notify) = (Handle(a[0]), io_notify(a));
     let (buffer, length) = (a[5], a[6] as u32 as usize);

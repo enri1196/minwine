@@ -220,6 +220,9 @@ pub enum Unblocked {
     /// A read or write request's terminal completion (D255): publish it
     /// under the NT-layer lock ([`NtLayer::complete_io`]).
     Io(pending::Completion),
+    /// A synchronous transfer's outcome (D312): publish it under the
+    /// NT-layer lock ([`NtLayer::complete_transfer`]).
+    Transfer(files::Transfer),
 }
 
 /// Work a blocking call leaves for the NT-layer lock.
@@ -361,6 +364,7 @@ impl NtLayer {
             names: waits::Names::default(),
             timers: timers::Timers::default(),
             pending: pending::Requests::new(pending::RequestLimits::default()),
+
             executor: None,
             process_event,
             always_signaled,
@@ -589,6 +593,13 @@ impl NtLayer {
                 Unblocked::Cancelled => NtReply::Status(NtStatus::THREAD_IS_TERMINATING),
                 Unblocked::Finish(f) => self.finish(ctx, f),
                 Unblocked::Io(c) => self.complete_io_recorded(ctx, c),
+                Unblocked::Transfer(t) => {
+                    let mut recorder = pending::Recorder::default();
+                    match self.complete_transfer(ctx, t, &mut recorder) {
+                        Some(status) => NtReply::Out { status, outputs: recorder.outputs },
+                        None => NtReply::Status(NtStatus::THREAD_IS_TERMINATING),
+                    }
+                }
             },
         }
     }
@@ -760,6 +771,37 @@ impl NtLayer {
         let report = pending.publish(id, suppress, out, &mut LayerNotify { engine, threads }).ok()?;
         let _ = pending.retire(id);
         (!report.suppressed && self.serves(ctx.tid)).then_some(report.status)
+    }
+
+    /// The process's byte-range lock table, for [`files::FastIo::run`] (fixed
+    /// for the NT layer's life).
+    pub fn locks_table(&self) -> Arc<locks::Locks> {
+        self.locks.clone()
+    }
+
+    /// A synchronous transfer the gateway can run without a decoded request
+    /// (D312), or `None`: the call then takes the ordinary path.
+    pub fn fast_io(&mut self, ctx: &CallCtx, t: &nt_abi::Transfer, byte_offset: Option<i64>) -> Option<files::FastIo> {
+        if !self.serves(ctx.tid) {
+            return None;
+        }
+        files::fast_io(self, t, byte_offset)
+    }
+
+    /// Publish a synchronous transfer's outcome (D312) as
+    /// [`NtLayer::complete_io`] publishes a request's: a read's data, then
+    /// the `IO_STATUS_BLOCK`, unless the process no longer serves the
+    /// thread or its shutdown committed (`None`: nothing is written).
+    pub fn complete_transfer(
+        &mut self,
+        ctx: &CallCtx,
+        t: files::Transfer,
+        out: &mut dyn pending::CopyOut,
+    ) -> Option<NtStatus> {
+        if !self.serves(ctx.tid) || self.pending.is_closed() {
+            return None;
+        }
+        Some(t.publish(out))
     }
 
     /// [`NtLayer::complete_io`] for callers with no guest memory (tests,

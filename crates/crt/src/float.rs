@@ -79,6 +79,34 @@ struct Digits {
     point: i32,
 }
 
+/// Digits and their point, borrowed: a [`Digits`] or the integer path's
+/// few digits.
+#[derive(Clone, Copy)]
+struct View<'a> {
+    d: &'a [u8],
+    point: i32,
+}
+
+impl View<'_> {
+    /// Digit at index `i` of the infinite expansion.
+    fn at(&self, i: i32) -> u8 {
+        if i >= 0 && (i as usize) < self.d.len() { self.d[i as usize] } else { b'0' }
+    }
+}
+
+/// The integer path's digits (at most 20: below 2^64).
+struct Small {
+    d: [u8; 20],
+    len: usize,
+    point: i32,
+}
+
+impl Small {
+    fn view(&self) -> View<'_> {
+        View { d: &self.d[..self.len], point: self.point }
+    }
+}
+
 struct Buf<'a> {
     b: &'a mut [u8],
     n: usize,
@@ -100,8 +128,64 @@ impl Digits {
     }
 
     /// `x` (finite, non-negative) with `prec` fraction digits, rounded to
-    /// nearest even by `core`.
-    fn fixed_even(x: f64, prec: usize) -> Digits {
+    /// nearest even, in integer arithmetic: `x * 10^prec` is computed
+    /// exactly as `m * 10^prec / 2^k` and rounded on its exact remainder.
+    /// `None` when that does not fit (huge or tiny values, `prec` past 19,
+    /// or a result of 2^64 or more); [`Digits::fixed_even`] covers those.
+    fn fixed_even_small(x: f64, prec: usize) -> Option<Small> {
+        const POW10: [u64; 20] = {
+            let mut p = [1u64; 20];
+            let mut i = 1;
+            while i < 20 {
+                p[i] = p[i - 1] * 10;
+                i += 1;
+            }
+            p
+        };
+        let scale = u128::from(*POW10.get(prec)?);
+        let bits = x.to_bits();
+        let field = ((bits >> 52) & 0x7ff) as i32;
+        let frac = bits & ((1u64 << 52) - 1);
+        let (m, e) = if field == 0 { (frac, -1074) } else { (frac | (1u64 << 52), field - 1075) };
+        let q = if e >= 0 {
+            // An integer: m * 2^e * 10^prec, exact if it fits.
+            if e > 11 {
+                return None;
+            }
+            u128::from(m << e).checked_mul(scale)?
+        } else {
+            let k = -e as u32;
+            if k > 127 {
+                return None;
+            }
+            // m < 2^53 and 10^prec < 2^64: the product fits in 117 bits.
+            let n = u128::from(m) * scale;
+            let q = n >> k;
+            let rem = n & ((1u128 << k) - 1);
+            let half = 1u128 << (k - 1);
+            if rem > half || (rem == half && q & 1 == 1) { q + 1 } else { q }
+        };
+        let mut v = u64::try_from(q).ok()?;
+        let mut tmp = [0u8; 20];
+        let mut n = 0;
+        loop {
+            tmp[n] = b'0' + (v % 10) as u8;
+            v /= 10;
+            n += 1;
+            if v == 0 {
+                break;
+            }
+        }
+        let mut out = Small { d: [0; 20], len: n, point: n as i32 - prec as i32 };
+        for (i, &c) in tmp[..n].iter().rev().enumerate() {
+            out.d[i] = c;
+        }
+        Some(out)
+    }
+
+    /// `x` (finite, non-negative) with `prec` fraction digits, rounded to
+    /// nearest even by `core`, for any value and precision.
+    fn fixed_even_core(x: f64, prec: usize) -> Digits {
         let mut raw = [0u8; HEAD];
         let mut b = Buf { b: &mut raw, n: 0 };
         let _ = write!(b, "{:.*}", prec.min(FRAC_CAP), x);
@@ -207,7 +291,11 @@ impl Digits {
 
     /// Digit at index `i` of the infinite expansion.
     fn at(&self, i: i32) -> u8 {
-        if i >= 0 && (i as usize) < self.len { self.d[i as usize] } else { b'0' }
+        self.view().at(i)
+    }
+
+    fn view(&self) -> View<'_> {
+        View { d: &self.d[..self.len], point: self.point }
     }
 }
 
@@ -294,7 +382,7 @@ impl Body {
 }
 
 /// Fixed layout of `digits` with `prec` fraction digits.
-fn layout_fixed(digits: &Digits, prec: usize, hash: bool) -> Body {
+fn layout_fixed(digits: View<'_>, prec: usize, hash: bool) -> Body {
     let mut body = Body::new();
     if digits.point <= 0 {
         body.push(b'0');
@@ -307,7 +395,7 @@ fn layout_fixed(digits: &Digits, prec: usize, hash: bool) -> Body {
         body.push(b'.');
     }
     // Digits past the expansion are zeros, counted rather than stored.
-    let last = digits.len as i32;
+    let last = digits.d.len() as i32;
     let mut i = 0;
     while i < prec {
         let idx = digits.point + i as i32;
@@ -379,15 +467,20 @@ fn significant(x: f64, neg: bool, sig: usize, rounding: Rounding) -> Digits {
 
 /// `%f` of the magnitude `x` (finite), whose sign is `neg`.
 pub fn fixed(x: f64, neg: bool, prec: usize, style: Style) -> Body {
+    if style.rounding == Rounding::NearestEven
+        && let Some(d) = Digits::fixed_even_small(x, prec)
+    {
+        return layout_fixed(d.view(), prec, style.hash);
+    }
     let digits = if style.rounding == Rounding::NearestEven {
-        Digits::fixed_even(x, prec)
+        Digits::fixed_even_core(x, prec)
     } else {
         let mut d = Digits::exact(x);
         let keep = (d.point as i64 + prec as i64).min(i32::MAX as i64) as i32;
         d.round(keep, style.rounding.on_magnitude(neg));
         d
     };
-    layout_fixed(&digits, prec, style.hash)
+    layout_fixed(digits.view(), prec, style.hash)
 }
 
 /// `%e` of the magnitude `x` (finite), whose sign is `neg`.
@@ -404,7 +497,7 @@ pub fn general(x: f64, neg: bool, prec: usize, style: Style) -> Body {
     let x_exp = if digits.is_zero() { 0 } else { digits.point as i64 - 1 };
     let mut body = if (p as i64) > x_exp && x_exp >= -4 {
         // The digits are already rounded at the place this precision ends.
-        layout_fixed(&digits, (p as i64 - 1 - x_exp) as usize, style.hash)
+        layout_fixed(digits.view(), (p as i64 - 1 - x_exp) as usize, style.hash)
     } else {
         layout_exp(&digits, p - 1, style.hash, style.marker(b'e'), style.min_exp())
     };
@@ -569,6 +662,54 @@ mod tests {
         assert_eq!(f(0.001, 2, AWAY), "0.00");
         assert_eq!(f(0.005, 2, AWAY), "0.01"); // 0.005000000000000000104
         assert_eq!(f(0.0005, 2, AWAY), "0.00");
+    }
+
+    #[test]
+    fn the_integer_fast_path_matches_core() {
+        let mut seed = 0x9E37_79B9_7F4A_7C15u64;
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        let mut values: Vec<f64> = std::vec![
+            0.0,
+            0.5,
+            1.5,
+            2.5,
+            1.25,
+            0.125,
+            1e-7,
+            5e-7,
+            0.000_000_5,
+            9.999_999_5,
+            1e18,
+            1.8e19,
+            4503599627370495.5
+        ];
+        values.extend([f64::MIN_POSITIVE, 4.9e-324, 2f64.powi(63), 2f64.powi(64) - 2048.0, 123_456.789]);
+        for _ in 0..20_000 {
+            let r = next();
+            // Mostly ordinary magnitudes, some anywhere.
+            let x = if r & 3 == 0 { f64::from_bits(r >> 1) } else { (r >> 11) as f64 / (1u64 << (r & 63)) as f64 };
+            if x.is_finite() {
+                values.push(x);
+                // Ties: values with few fraction bits.
+                values.push(((r >> 20) as f64 / 64.0).floor() / 64.0);
+            }
+        }
+        let mut fast = 0;
+        for &x in &values {
+            for prec in 0..=20 {
+                let core = text(&layout_fixed(Digits::fixed_even_core(x, prec).view(), prec, false));
+                if let Some(d) = Digits::fixed_even_small(x, prec) {
+                    fast += 1;
+                    assert_eq!(text(&layout_fixed(d.view(), prec, false)), core, "{x:e} at {prec}");
+                }
+            }
+        }
+        assert!(fast > values.len() * 10, "the fast path ran {fast} times");
     }
 
     #[test]

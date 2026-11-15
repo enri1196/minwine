@@ -130,7 +130,7 @@ impl std::fmt::Debug for SourceFile {
 
 impl Operation {
     /// The staging bytes it needs.
-    fn staging(&self) -> usize {
+    pub(crate) fn staging(&self) -> usize {
         match self {
             Operation::Read { length, .. } | Operation::Notify { length } | Operation::Control { length, .. } => {
                 *length
@@ -304,6 +304,12 @@ pub struct CopyFault;
 /// the gateway implements this with its guarded copies.
 pub trait CopyOut {
     fn write(&mut self, addr: u64, data: &[u8]) -> Result<(), CopyFault>;
+
+    /// Each part in order, stopping at the first fault (the gateway batches
+    /// them under one ownership lease).
+    fn write_parts(&mut self, parts: &[(u64, &[u8])]) -> Result<(), CopyFault> {
+        parts.iter().try_for_each(|&(addr, data)| self.write(addr, data))
+    }
 }
 
 /// A [`CopyOut`] that records the copies in order and never faults, for
@@ -511,6 +517,19 @@ impl Requests {
     /// The state of `id`: `Retired` for a stale id.
     pub fn state(&self, id: RequestId) -> State {
         self.get(id).map_or(State::Retired, Request::state)
+    }
+
+    /// Could a request for `op` be recorded now? The checks of
+    /// [`Requests::prepare`], without recording anything: a synchronous
+    /// transfer that runs on its calling thread outside this table (D312).
+    pub fn admits(&self, staging: usize) -> Result<(), NtStatus> {
+        if self.closed {
+            return Err(NtStatus::PROCESS_IS_TERMINATING);
+        }
+        if self.live >= self.limits.max_requests || staging > self.limits.max_staging - self.staged {
+            return Err(NtStatus::INSUFFICIENT_RESOURCES);
+        }
+        Ok(())
     }
 
     /// Record a request. `STATUS_INSUFFICIENT_RESOURCES` past the request or
@@ -853,7 +872,12 @@ fn skips_file_event(file: &Object) -> bool {
 
 /// Write an `IO_STATUS_BLOCK` as two copies, `Information` then `Status`
 /// (D263), so a thread that polls the status never reads a stale count.
-fn write_iosb_ordered(out: &mut dyn CopyOut, at: u64, status: NtStatus, information: u64) -> Result<(), CopyFault> {
+pub(crate) fn write_iosb_ordered(
+    out: &mut dyn CopyOut,
+    at: u64,
+    status: NtStatus,
+    information: u64,
+) -> Result<(), CopyFault> {
     let b = nt_abi::Output::io_status(guest_mem::GuestPtr::new(0), status, information).data;
     let info = nt_types::layout::io_status_block::INFORMATION;
     out.write(at + info as u64, &b[info..])?;

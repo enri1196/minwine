@@ -260,7 +260,12 @@ impl Reactor {
 
     /// Why the ring is unavailable, once: the caller logs it (D257).
     pub fn take_unreported_failure(&self) -> Option<String> {
-        if self.shared.unreported.swap(false, Ordering::AcqRel) { lock(&self.shared.failure).clone() } else { None }
+        // A plain load first: the swap's exclusive access only when set.
+        if self.shared.unreported.load(Ordering::Acquire) && self.shared.unreported.swap(false, Ordering::AcqRel) {
+            lock(&self.shared.failure).clone()
+        } else {
+            None
+        }
     }
 
     /// Why the ring is unavailable, if it is.

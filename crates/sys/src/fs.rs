@@ -187,12 +187,68 @@ pub fn is_sparse(fd: BorrowedFd<'_>) -> bool {
     rustix::fs::fgetxattr(fd, SPARSE_XATTR, &mut b[..]).is_ok()
 }
 
+const SYS_GETXATTRAT: i64 = 464;
+const ENOSYS: i32 = 38;
+const SPARSE_XATTR_C: &std::ffi::CStr = c"user.minwine.sparse";
+
+/// Set once `getxattrat` turned out to be missing (`ENOSYS`).
+static NO_GETXATTRAT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Does `name` in `dir` (following a symlink) have the attribute `attr`?
+/// `None` when the kernel has no `getxattrat`.
+fn getxattrat(dir: BorrowedFd<'_>, name: &std::ffi::CStr, attr: &std::ffi::CStr) -> Option<bool> {
+    use std::sync::atomic::Ordering;
+    if NO_GETXATTRAT.load(Ordering::Relaxed) {
+        return None;
+    }
+    // struct xattr_args { __aligned_u64 value; __u32 size; __u32 flags; }
+    #[repr(C, align(8))]
+    struct XattrArgs {
+        value: u64,
+        size: u32,
+        flags: u32,
+    }
+    let mut value = [0u8; 4];
+    let mut args = XattrArgs { value: value.as_mut_ptr() as u64, size: value.len() as u32, flags: 0 };
+    // SAFETY: `name` and `attr` are NUL-terminated; `args` names `value`,
+    // writable for `size` bytes, and is passed with its own size; flags 0
+    // follow a symlink as `getxattr` does.
+    let r = unsafe {
+        syscall(
+            SYS_GETXATTRAT,
+            dir.as_raw_fd(),
+            name.as_ptr(),
+            0,
+            attr.as_ptr(),
+            &raw mut args,
+            std::mem::size_of::<XattrArgs>(),
+        )
+    };
+    if r >= 0 {
+        return Some(true);
+    }
+    if io::Error::last_os_error().raw_os_error() == Some(ENOSYS) {
+        NO_GETXATTRAT.store(true, Ordering::Relaxed);
+        return None;
+    }
+    Some(false)
+}
+
 /// Is the sparse flag of `name` (one component) in `dir` set? Follows a
 /// symlink, as [`stat_in`] does; false if anything fails.
 pub fn is_sparse_in(dir: BorrowedFd<'_>, name: &[u8]) -> bool {
-    if single_component(name).is_err() {
-        return false;
+    let Ok(cname) = single_component(name) else { return false };
+    // `getxattrat` (Linux 6.13) reads it relative to `dir`, one lookup; a
+    // name through `/proc/self/fd` costs a procfs walk on top. Directory
+    // listings read it for every file (D302).
+    if let Some(set) = getxattrat(dir, &cname, SPARSE_XATTR_C) {
+        return set;
     }
+    is_sparse_in_proc(dir, name)
+}
+
+/// [`is_sparse_in`] without `getxattrat`: the name through `/proc/self/fd`.
+fn is_sparse_in_proc(dir: BorrowedFd<'_>, name: &[u8]) -> bool {
     let mut path = format!("/proc/self/fd/{}/", dir.as_raw_fd()).into_bytes();
     path.extend_from_slice(name);
     let Ok(path) = CString::new(path) else { return false };
@@ -445,6 +501,10 @@ mod tests {
         std::fs::rename(d.join("a"), d.join("b")).unwrap();
         assert!(is_sparse_in(dir.as_fd(), b"b"), "a rename keeps it");
         assert!(!is_sparse_in(dir.as_fd(), b"a"));
+        // The procfs fallback of kernels without getxattrat agrees.
+        assert!(is_sparse_in_proc(dir.as_fd(), b"b"));
+        assert!(!is_sparse_in_proc(dir.as_fd(), b"a"));
+        assert!(!is_sparse_in(dir.as_fd(), b"missing"));
         assert!(!is_sparse_in(dir.as_fd(), b"../b"), "one component only");
         set_sparse(f.as_fd(), false).unwrap();
         assert!(!is_sparse(f.as_fd()));

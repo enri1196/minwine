@@ -969,6 +969,13 @@ fn process_cookie_and_processor_information() {
     assert_eq!(t.call(q), NtStatus::INFO_LENGTH_MISMATCH);
 }
 
+/// Publish a synchronous transfer's outcome (D312) to the test memory.
+fn publish_transfer(t: &mut T, done: crate::files::Transfer) -> NtStatus {
+    let mut recorder = crate::pending::Recorder::default();
+    let status = t.b.complete_transfer(&CTX, done, &mut recorder).expect("the thread is served");
+    nt_abi::complete(&NtReply::Out { status, outputs: recorder.outputs }, &t.m).status
+}
+
 #[test]
 fn resolved_io_survives_handle_reuse_and_last_close_releases_locks() {
     let mut t = t("io-close-reuse");
@@ -990,9 +997,9 @@ fn resolved_io_survives_handle_reuse_and_last_close_releases_locks() {
     assert!(t.b.locks.is_empty(), "count handles, not the pending I/O Arc");
     let replacement = t.open(r"\??\C:\work\replacement", acc::GENERIC_READ);
     assert_eq!(replacement, h, "reuse the numeric handle");
-    let Unblocked::Io(done) = op.run() else { panic!("a read ends with its request's completion") };
-    let reply = t.b.complete_io_recorded(&CTX, done);
-    assert_eq!(nt_abi::complete(&reply, &t.m).status, NtStatus::SUCCESS);
+    // A synchronous read is a direct transfer (D312).
+    let Unblocked::Transfer(done) = op.run() else { panic!("a synchronous read ends with its transfer") };
+    assert_eq!(publish_transfer(&mut t, done), NtStatus::SUCCESS);
     assert_eq!(t.m.read_vec(BUF, 8).unwrap(), b"original");
     assert_eq!(t.read(replacement, 11, None).1, b"replacement");
 }
@@ -1030,11 +1037,10 @@ fn concurrent_shared_position_and_independent_append_handles_preserve_every_writ
             }));
         }
         for op in operations {
-            let Unblocked::Io(done) = op.join().unwrap() else { panic!("a write ends with its request's completion") };
-            let reply = t.b.complete_io_recorded(&CTX, done);
-            assert_eq!(nt_abi::complete(&reply, &t.m).status, NtStatus::SUCCESS);
+            let Unblocked::Transfer(done) = op.join().unwrap() else { panic!("a synchronous write is a transfer") };
+            assert_eq!(publish_transfer(&mut t, done), NtStatus::SUCCESS);
         }
-        assert!(t.b.requests().is_empty(), "every request retired");
+        assert!(t.b.requests().is_empty(), "a direct transfer records no request (D312)");
         let data = std::fs::read(t._dirs.path("work/f")).unwrap();
         assert_eq!(data.len(), 16 * 256);
         let mut values: Vec<_> = data

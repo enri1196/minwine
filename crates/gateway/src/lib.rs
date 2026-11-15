@@ -60,6 +60,10 @@ impl nt_layer::pending::CopyOut for GuestCopy<'_> {
     fn write(&mut self, addr: u64, data: &[u8]) -> Result<(), nt_layer::pending::CopyFault> {
         self.0.write(addr, data).map_err(|_| nt_layer::pending::CopyFault)
     }
+
+    fn write_parts(&mut self, parts: &[(u64, &[u8])]) -> Result<(), nt_layer::pending::CopyFault> {
+        self.0.write_parts(parts).map_err(|_| nt_layer::pending::CopyFault)
+    }
 }
 
 /// The NT layer runs in the same process, on the calling thread's
@@ -68,6 +72,8 @@ pub struct InProcessGateway {
     // One lock for the NT layer; blocking calls run outside it (D69). An
     // `Arc`, so the registry watcher thread can hold it weakly (D306).
     nt_layer: Arc<Mutex<NtLayer>>,
+    /// The NT layer's byte-range locks, for synchronous transfers (D312).
+    locks: Arc<nt_layer::locks::Locks>,
     mem: Arc<dyn GuestMemory>,
     limits: Limits,
     /// The registry watcher thread has been started (D306).
@@ -83,6 +89,7 @@ impl std::fmt::Debug for InProcessGateway {
 impl InProcessGateway {
     pub fn new(nt_layer: NtLayer, mem: Arc<dyn GuestMemory>, limits: Limits) -> Self {
         Self {
+            locks: nt_layer.locks_table(),
             nt_layer: Arc::new(Mutex::new(nt_layer)),
             mem,
             limits,
@@ -153,6 +160,13 @@ impl InProcessGateway {
                         let mut out = GuestCopy(&*self.mem);
                         return b.complete_io(ctx, c, &mut out).map(NtReply::Status);
                     }
+                    Unblocked::Transfer(t) => {
+                        // A synchronous transfer (D312), published the same way.
+                        let mut b = self.lock();
+                        let mut out = GuestCopy(&*self.mem);
+                        let r = b.complete_transfer(ctx, t, &mut out).map(NtReply::Status);
+                        return r;
+                    }
                 },
             }
         }
@@ -203,8 +217,47 @@ impl InProcessGateway {
     }
 }
 
+thread_local! {
+    /// The calling thread's write staging for fast transfers (D312).
+    static WRITE_BUFFER: std::cell::Cell<Vec<u8>> = const { std::cell::Cell::new(Vec::new()) };
+}
+
+/// The largest write staging a thread keeps.
+const WRITE_BUFFER_KEEP: usize = 64 * 1024;
+
+impl InProcessGateway {
+    /// A synchronous file transfer with nothing to notify (D312): the
+    /// handle resolved and checked under the lock, the host I/O without it,
+    /// the outcome published under it again, as the ordinary path does, but
+    /// with no request decoded, recorded or dispatched. `None` before
+    /// anything happened sends the call down the ordinary path.
+    fn fast_transfer(&self, ctx: &CallCtx, call: &RawCall) -> Option<Completion> {
+        let t = nt_abi::decode_transfer(call, &self.limits)?;
+        // The offset and a write's data (in the thread's staging, kept
+        // between calls up to WRITE_BUFFER_KEEP bytes), in one batch.
+        let mut data = if t.write { WRITE_BUFFER.take() } else { Vec::new() };
+        data.clear();
+        data.resize(if t.write { t.length } else { 0 }, 0);
+        let mut offset = [0u8; 8];
+        let offset_len = if t.byte_offset_ptr == 0 { 0 } else { 8 };
+        let mut parts = [(t.byte_offset_ptr, &mut offset[..offset_len]), (t.buffer, &mut data[..])];
+        let copied = self.mem.read_parts(&mut parts).is_ok();
+        let byte_offset = (offset_len != 0).then(|| i64::from_le_bytes(offset));
+        let io = if copied { self.lock().fast_io(ctx, &t, byte_offset) } else { None };
+        let outcome = io.map(|io| io.run(&data, &self.locks));
+        if t.write && data.capacity() <= WRITE_BUFFER_KEEP {
+            WRITE_BUFFER.set(data);
+        }
+        let status = self.lock().complete_transfer(ctx, outcome?, &mut GuestCopy(&*self.mem));
+        Some(status.map_or(Completion::Park, Completion::Return))
+    }
+}
+
 impl NtGateway for InProcessGateway {
     fn call(&self, ctx: CallCtx, call: &RawCall) -> Completion {
+        if let Some(done) = self.fast_transfer(&ctx, call) {
+            return done;
+        }
         let req = match nt_abi::decode(call, &*self.mem, &self.limits) {
             Ok(r) => r,
             Err(s) => return Completion::Return(s),
@@ -397,5 +450,6 @@ mod tests {
     mod io;
     mod requests;
     mod timers;
+    mod transfer;
     mod waits;
 }

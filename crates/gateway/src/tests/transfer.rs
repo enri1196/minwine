@@ -1,0 +1,134 @@
+//! A synchronous file object's reads and writes take the gateway's own path
+//! (D312) when nothing about them is unusual. Each scenario runs twice: as
+//! is, and with a `Key` pointer, which sends every call down the ordinary
+//! decode and dispatch. The guest sees the same either way.
+use super::*;
+use nt_types::layout::object_attributes as oa;
+
+const HANDLE_OUT: u64 = OA + 0x1F0;
+const OFFSET: u64 = OA + 0x1E0;
+const KEY: u64 = OA + 0x1D8;
+const UNMAPPED: u64 = 0x7000_0000;
+const SYNC_NON_DIRECTORY: u64 = 0x20 | 0x40;
+
+/// A file under `C:\work` with `access`, created or opened.
+fn create(gw: &InProcessGateway, mem: &VecMemory, name: &str, access: u64, disposition: u64) -> u64 {
+    let name: Vec<u8> = format!("\\??\\C:\\work\\{name}").encode_utf16().flat_map(u16::to_le_bytes).collect();
+    mem.write_u32(OA, oa::SIZE as u32).unwrap();
+    mem.write_u64(OA + oa::OBJECT_NAME as u64, OA + 0x80).unwrap();
+    mem.write(OA + 0x80, &(name.len() as u16).to_le_bytes()).unwrap();
+    mem.write(OA + 0x82, &(name.len() as u16).to_le_bytes()).unwrap();
+    mem.write_u64(OA + 0x88, OA + 0x100).unwrap();
+    mem.write(OA + 0x100, &name).unwrap();
+    let c = RawCall::new(
+        Sysno::NtCreateFile,
+        &[HANDLE_OUT, access, OA, IOSB, 0, 0x80, 7, disposition, SYNC_NON_DIRECTORY, 0, 0],
+    );
+    assert_eq!(gw.call(CTX, &c), Completion::Return(NtStatus::SUCCESS));
+    mem.read_u64(HANDLE_OUT).unwrap()
+}
+
+/// A gateway and its memory; `key` passes a `Key` pointer with each call.
+struct Rig<'a> {
+    gw: &'a InProcessGateway,
+    mem: &'a VecMemory,
+    key: bool,
+}
+
+impl Rig<'_> {
+    /// One read or write: what it returned, the IO_STATUS_BLOCK (which
+    /// starts as 0xCC bytes) and the first bytes of the buffer.
+    fn transfer(&self, write: bool, h: u64, buffer: u64, length: u64, offset: Option<i64>) -> Outcome {
+        let mem = self.mem;
+        mem.write(IOSB, &[0xCC; 16]).unwrap();
+        let offset_ptr = match offset {
+            Some(o) => {
+                mem.write_u64(OFFSET, o as u64).unwrap();
+                OFFSET
+            }
+            None => 0,
+        };
+        let key_ptr = if self.key { KEY } else { 0 };
+        let nr = if write { Sysno::NtWriteFile } else { Sysno::NtReadFile };
+        let c = self.gw.call(CTX, &RawCall::new(nr, &[h, 0, 0, 0, IOSB, buffer, length, offset_ptr, key_ptr]));
+        (c, mem.read_vec(IOSB, 16).unwrap(), mem.read_vec(BUF, 12).unwrap())
+    }
+}
+
+type Outcome = (Completion, Vec<u8>, Vec<u8>);
+
+/// The scenario's observable trace, with or without the `Key` pointer.
+fn scenario(key: bool) -> Vec<Outcome> {
+    let (gw, mem, _, dir) = setup(if key { "transfer-key" } else { "transfer" });
+    std::fs::create_dir_all(dir.join("work")).unwrap();
+    let rw = 0xC010_0000;
+    let h = create(&gw, &mem, "f", rw, 5);
+    let mut trace = Vec::new();
+    let rig = Rig { gw: &gw, mem: &mem, key };
+    let mut go = |write, h, buffer, length, offset| {
+        let r = rig.transfer(write, h, buffer, length, offset);
+        trace.push(r.clone());
+        r
+    };
+    mem.write(BUF, b"hello world!").unwrap();
+    // A write at an offset, then the file position's.
+    let (c, iosb, _) = go(true, h, BUF, 5, Some(3));
+    assert_eq!(c, Completion::Return(NtStatus::SUCCESS));
+    assert_eq!(iosb, [0, 0, 0, 0, 0, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(go(true, h, BUF + 6, 6, None).0, Completion::Return(NtStatus::SUCCESS));
+    // Read it back from 0: three zero bytes, "hello", "world!".
+    mem.write(BUF, &[0xEE; 12]).unwrap();
+    let (c, iosb, data) = go(false, h, BUF, 12, Some(0));
+    assert_eq!(c, Completion::Return(NtStatus::SUCCESS));
+    assert_eq!(iosb[8], 12);
+    assert_eq!(&data[..], b"\0\0\0helloworl");
+    // Past the end: END_OF_FILE, reported in the IO_STATUS_BLOCK too.
+    let (c, iosb, _) = go(false, h, BUF, 4, Some(100));
+    assert_eq!(c, Completion::Return(NtStatus::END_OF_FILE));
+    assert_eq!(&iosb[..4], &NtStatus::END_OF_FILE.to_raw().to_le_bytes());
+    // Bad buffers: an access violation and no IO_STATUS_BLOCK.
+    let (c, iosb, _) = go(false, h, UNMAPPED, 4, Some(0));
+    assert_eq!(c, Completion::Return(NtStatus::ACCESS_VIOLATION));
+    assert_eq!(iosb, [0xCC; 16]);
+    let (c, iosb, _) = go(true, h, UNMAPPED, 4, Some(0));
+    assert_eq!(c, Completion::Return(NtStatus::ACCESS_VIOLATION));
+    assert_eq!(iosb, [0xCC; 16]);
+    // A read-only handle cannot write.
+    let ro = create(&gw, &mem, "f", 0x8010_0000, 1);
+    assert_eq!(go(true, ro, BUF, 4, Some(0)).0, Completion::Return(NtStatus::ACCESS_DENIED));
+    // Another handle's exclusive byte-range lock stops both directions (D288).
+    let other = create(&gw, &mem, "f", rw, 1);
+    mem.write_u64(OFFSET, 0).unwrap();
+    mem.write_u64(OFFSET + 8, 4).unwrap();
+    let lock = RawCall::new(Sysno::NtLockFile, &[other, 0, 0, 0, IOSB, OFFSET, OFFSET + 8, 0, 1, 1]);
+    assert_eq!(gw.call(CTX, &lock), Completion::Return(NtStatus::SUCCESS));
+    assert_eq!(go(true, h, BUF, 4, Some(2)).0, Completion::Return(NtStatus::FILE_LOCK_CONFLICT));
+    assert_eq!(go(false, h, BUF, 4, Some(0)).0, Completion::Return(NtStatus::FILE_LOCK_CONFLICT));
+    // Outside the locked range both work.
+    assert_eq!(go(false, h, BUF, 4, Some(4)).0, Completion::Return(NtStatus::SUCCESS));
+    assert_eq!(go(true, h, BUF, 4, Some(8)).0, Completion::Return(NtStatus::SUCCESS));
+    // An invalid handle.
+    assert_eq!(go(false, 0x7FFC, BUF, 4, Some(0)).0, Completion::Return(NtStatus::INVALID_HANDLE));
+    std::fs::remove_dir_all(dir).unwrap();
+    trace
+}
+
+#[test]
+fn synchronous_transfers_report_what_the_ordinary_path_reports() {
+    assert_eq!(scenario(false), scenario(true));
+}
+
+#[test]
+fn only_a_plain_read_or_write_takes_the_fast_decode() {
+    let limits = Limits::default();
+    let call = |nr, key| RawCall::new(nr, &[4, 0, 0, 0, IOSB, BUF, 8, OFFSET, key]);
+    let t = nt_abi::decode_transfer(&call(Sysno::NtReadFile, 0), &limits).expect("a plain read");
+    assert!(!t.write && t.byte_offset_ptr == OFFSET && t.length == 8);
+    assert!(nt_abi::decode_transfer(&call(Sysno::NtWriteFile, 0), &limits).is_some_and(|t| t.write));
+    assert!(nt_abi::decode_transfer(&call(Sysno::NtReadFile, KEY), &limits).is_none(), "a key pointer");
+    assert!(nt_abi::decode_transfer(&call(Sysno::NtClose, 0), &limits).is_none(), "another call");
+    let big = RawCall::new(Sysno::NtWriteFile, &[4, 0, 0, 0, IOSB, BUF, u32::MAX as u64, 0, 0]);
+    assert!(nt_abi::decode_transfer(&big, &limits).is_none(), "a write past the bound");
+    let misaligned = RawCall::new(Sysno::NtReadFile, &[4, 0, 0, 0, IOSB + 1, BUF, 8, 0, 0]);
+    assert!(nt_abi::decode_transfer(&misaligned, &limits).is_none(), "a misaligned IO_STATUS_BLOCK");
+}

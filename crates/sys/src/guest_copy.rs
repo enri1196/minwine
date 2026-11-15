@@ -62,9 +62,13 @@ impl GuestAccess {
         if buf.is_empty() {
             return Ok(());
         }
+        if let Some(r) = self.read_unleased(&mut [(addr, &mut *buf)]) {
+            return r;
+        }
         let host = buf.as_mut_ptr();
         self.check(addr, host as u64, buf.len())?;
-        let _mapping = crate::mm::owned(addr, buf.len() as u64).map_err(|_| CopyError::Fault)?;
+        let _mapping = crate::mm::lease().map_err(|_| CopyError::Fault)?;
+        leased(&_mapping, (0, 0), addr, buf.len())?;
         let _active =
             ActiveGuard::enter(Active { guest: addr, host: host as u64, len: buf.len() as u64, write: false })?;
         // SAFETY: `addr` is in the claimed interval with no Rust objects;
@@ -75,13 +79,118 @@ impl GuestAccess {
         if result == 0 { Ok(()) } else { Err(CopyError::Fault) }
     }
 
+    /// Copy into guest memory part by part, in order, under one ownership
+    /// lease: the copies [`GuestAccess::write`] would make one after the
+    /// other. The first failure stops them; earlier parts stay written.
+    pub fn write_parts(&self, parts: &[(u64, &[u8])]) -> Result<(), CopyError> {
+        let regions = crate::mm::lease().map_err(|_| CopyError::Fault)?;
+        let mut run = (0, 0);
+        for &(addr, data) in parts {
+            if data.is_empty() {
+                continue;
+            }
+            self.check(addr, data.as_ptr() as u64, data.len())?;
+            run = leased(&regions, run, addr, data.len())?;
+            let _active = ActiveGuard::enter(Active {
+                guest: addr,
+                host: data.as_ptr() as u64,
+                len: data.len() as u64,
+                write: true,
+            })?;
+            // SAFETY: as for `write`: the lease covers the guest range for
+            // the whole loop, and `data` is a disjoint host slice.
+            let result = unsafe { minwine_guest_copy(addr as *mut u8, data.as_ptr(), data.len()) };
+            if result != 0 {
+                return Err(CopyError::Fault);
+            }
+        }
+        Ok(())
+    }
+
+    /// Copy out of guest memory part by part, in order, under one
+    /// ownership lease. The first failure stops them.
+    pub fn read_parts(&self, parts: &mut [(u64, &mut [u8])]) -> Result<(), CopyError> {
+        if let Some(r) = self.read_unleased(parts) {
+            return r;
+        }
+        let regions = crate::mm::lease().map_err(|_| CopyError::Fault)?;
+        let mut run = (0, 0);
+        for (addr, buf) in parts.iter_mut() {
+            let (addr, buf) = (*addr, &mut **buf);
+            if buf.is_empty() {
+                continue;
+            }
+            let host = buf.as_mut_ptr();
+            self.check(addr, host as u64, buf.len())?;
+            run = leased(&regions, run, addr, buf.len())?;
+            let _active =
+                ActiveGuard::enter(Active { guest: addr, host: host as u64, len: buf.len() as u64, write: false })?;
+            // SAFETY: as for `read`: the lease covers the guest range for the
+            // whole loop, and `buf` is exclusively borrowed host memory.
+            let result = unsafe { minwine_guest_copy(host, addr as *const u8, buf.len()) };
+            if result != 0 {
+                return Err(CopyError::Fault);
+            }
+        }
+        Ok(())
+    }
+
+    /// A read without the ownership lease (D312): when every part lies in a
+    /// run this thread found owned under the current ownership version, copy
+    /// it, then check that the version did not change. Ownership changes
+    /// bump the version before they unmap anything, so an unchanged version
+    /// means every byte came from guest storage. `None` (a part outside a
+    /// known run, or a change meanwhile) asks for the leased copy, which
+    /// overwrites whatever this one read. Writes never do this: a write
+    /// must not land in memory that stopped being the guest's.
+    fn read_unleased(&self, parts: &mut [(u64, &mut [u8])]) -> Option<Result<(), CopyError>> {
+        let version = crate::mm::owned_version_acquire();
+        let runs = RUNS.with(Cell::get);
+        for (addr, buf) in parts.iter() {
+            let end = addr.checked_add(buf.len() as u64)?;
+            if !buf.is_empty() && !runs.iter().any(|&(v, s, e)| v == version && s <= *addr && end <= e) {
+                return None;
+            }
+        }
+        let mut result = Ok(());
+        for (addr, buf) in parts.iter_mut() {
+            let (addr, buf) = (*addr, &mut **buf);
+            if buf.is_empty() {
+                continue;
+            }
+            let host = buf.as_mut_ptr();
+            if let Err(e) = self.check(addr, host as u64, buf.len()) {
+                return Some(Err(e));
+            }
+            let active =
+                ActiveGuard::enter(Active { guest: addr, host: host as u64, len: buf.len() as u64, write: false });
+            let _active = match active {
+                Ok(a) => a,
+                Err(e) => return Some(Err(e)),
+            };
+            // SAFETY: `addr..addr + len` is in the claimed interval and was
+            // owned guest storage under `version`; should it change during
+            // the copy, a fault is recovered as for any guest copy and the
+            // result is discarded below. `buf` is exclusively borrowed host
+            // memory outside the interval.
+            if unsafe { minwine_guest_copy(host, addr as *const u8, buf.len()) } != 0 {
+                result = Err(CopyError::Fault);
+                break;
+            }
+        }
+        // The copies' loads complete before the version is read again.
+        std::sync::atomic::fence(Ordering::SeqCst);
+        (crate::mm::owned_version_acquire() == version).then_some(result)
+    }
+
     /// Copy into guest memory. An error does not roll back a written prefix.
     pub fn write(&self, addr: u64, data: &[u8]) -> Result<(), CopyError> {
         if data.is_empty() {
             return Ok(());
         }
         self.check(addr, data.as_ptr() as u64, data.len())?;
-        let _mapping = crate::mm::owned(addr, data.len() as u64).map_err(|_| CopyError::Fault)?;
+        let _mapping = crate::mm::lease().map_err(|_| CopyError::Fault)?;
+        leased(&_mapping, (0, 0), addr, data.len())?;
         let _active = ActiveGuard::enter(Active {
             guest: addr,
             host: data.as_ptr() as u64,
@@ -93,6 +202,37 @@ impl GuestAccess {
         let result = unsafe { minwine_guest_copy(addr as *mut u8, data.as_ptr(), data.len()) };
         if result == 0 { Ok(()) } else { Err(CopyError::Fault) }
     }
+}
+
+thread_local! {
+    /// Owned runs this thread's copies found, with the ownership version
+    /// they were found under (two: a stack and a data buffer).
+    static RUNS: Cell<[(u64, u64, u64); 2]> = const { Cell::new([(u64::MAX, 0, 0); 2]) };
+}
+
+/// The owned run covering `addr..addr + len` under `regions`: `run` (the
+/// last one found under the same lease), a run this thread found under the
+/// current ownership version (the lease holds it), else a lookup.
+fn leased(
+    regions: &std::collections::BTreeMap<u64, u64>,
+    run: (u64, u64),
+    addr: u64,
+    len: usize,
+) -> Result<(u64, u64), CopyError> {
+    let end = addr.checked_add(len as u64).ok_or(CopyError::Overflow)?;
+    if run.0 <= addr && end <= run.1 {
+        return Ok(run);
+    }
+    let version = crate::mm::owned_version();
+    let mut runs = RUNS.with(Cell::get);
+    if let Some(&(_, s, e)) = runs.iter().find(|&&(v, s, e)| v == version && s <= addr && end <= e) {
+        return Ok((s, e));
+    }
+    let (s, e) = crate::mm::leased_run(regions, addr, len as u64).ok_or(CopyError::Fault)?;
+    runs[1] = runs[0];
+    runs[0] = (version, s, e);
+    RUNS.with(|r| r.set(runs));
+    Ok((s, e))
 }
 
 #[derive(Clone, Copy, Debug)]

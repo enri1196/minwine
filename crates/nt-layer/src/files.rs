@@ -187,12 +187,16 @@ struct Target {
     reader: Option<Arc<Mutex<Box<dyn Read + Send>>>>,
     writer: Option<Arc<Mutex<Box<dyn Write + Send>>>>,
     locks: Arc<crate::locks::Locks>,
-    sections: crate::sections::Registry,
+    /// For a size change only (`Work::Other`).
+    sections: Option<crate::sections::Registry>,
 }
 
 enum Work {
     /// A submitted read or write request.
     Data(pending::Job),
+    /// A read or write of a synchronous file object that notifies nothing
+    /// (D312): no request is recorded.
+    Direct { operation: pending::Operation, io_status: u64, buffer: u64 },
     /// A request whose outcome was known under the lock (a notify request
     /// with recorded changes, D297): published as it is.
     Done(pending::Completion),
@@ -204,6 +208,7 @@ impl std::fmt::Debug for IoOp {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match &self.work {
             Work::Data(job) => f.debug_struct("IoOp").field("job", job).finish_non_exhaustive(),
+            Work::Direct { operation, .. } => f.debug_struct("IoOp").field("direct", operation).finish_non_exhaustive(),
             Work::Other(request) => f.debug_struct("IoOp").field("request", request).finish_non_exhaustive(),
             Work::Done(c) => f.debug_struct("IoOp").field("done", c).finish_non_exhaustive(),
         }
@@ -218,7 +223,14 @@ fn io_op(b: &NtLayer, object: Object, access: Access, work: Work) -> IoOp {
         _ => None,
     };
     IoOp {
-        target: Target { object, access, reader, writer, locks: b.locks.clone(), sections: b.sections.clone() },
+        target: Target {
+            sections: matches!(work, Work::Other(_)).then(|| b.sections.clone()),
+            object,
+            access,
+            reader,
+            writer,
+            locks: b.locks.clone(),
+        },
         work,
     }
 }
@@ -317,6 +329,142 @@ pub(crate) fn apc_and_port(
 /// call can refuse before the operation begins, record the request, submit
 /// it (which resets its event) and hand its job to the blocking executor.
 ///
+/// The outcome of a synchronous transfer (D312), published under the
+/// NT-layer lock as an immediate request's would be (D255, D263).
+#[derive(Debug)]
+pub struct Transfer {
+    result: Result<(NtStatus, u64), NtStatus>,
+    /// A read's data; empty for a write.
+    data: Vec<u8>,
+    io_status: u64,
+    buffer: u64,
+}
+
+impl Transfer {
+    /// A read's data to its buffer, then the `IO_STATUS_BLOCK`
+    /// (Information, then Status). A failure without a transfer writes
+    /// nothing; a faulting copy stops the copies and is the status.
+    pub(crate) fn publish(self, out: &mut dyn pending::CopyOut) -> NtStatus {
+        let status = self.copy_out(out);
+        // A read's staging goes back for the thread's next read.
+        if self.data.capacity() != 0 && self.data.capacity() <= READ_BUFFER_KEEP {
+            READ_BUFFER.set(self.data);
+        }
+        status
+    }
+
+    fn copy_out(&self, out: &mut dyn pending::CopyOut) -> NtStatus {
+        let (status, information) = match self.result {
+            Ok(r) => r,
+            Err(s) => return s,
+        };
+        let n = (information as usize).min(self.data.len());
+        // The data, then the IO_STATUS_BLOCK's Information, then its Status
+        // (D263), in one batch that stops at the first fault (D45).
+        use nt_types::layout::io_status_block as isb;
+        let mut iosb = [0u8; isb::SIZE];
+        iosb[isb::STATUS..isb::STATUS + 4].copy_from_slice(&status.to_raw().to_le_bytes());
+        iosb[isb::INFORMATION..].copy_from_slice(&information.to_le_bytes());
+        let info = isb::INFORMATION;
+        let parts = [
+            (self.buffer, &self.data[..n]),
+            (self.io_status + info as u64, &iosb[info..]),
+            (self.io_status, &iosb[..info]),
+        ];
+        if out.write_parts(&parts).is_err() {
+            return NtStatus::ACCESS_VIOLATION;
+        }
+        status
+    }
+}
+
+/// A synchronous transfer the gateway runs without decoding a request
+/// (D312): the resolved file object, run on the calling thread.
+pub struct FastIo {
+    file: Arc<FileObject>,
+    /// A write handle without `FILE_WRITE_DATA` appends.
+    append_only: bool,
+    write: bool,
+    length: usize,
+    byte_offset: Option<i64>,
+    io_status: u64,
+    buffer: u64,
+}
+
+impl std::fmt::Debug for FastIo {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FastIo").field("write", &self.write).field("length", &self.length).finish_non_exhaustive()
+    }
+}
+
+/// [`FastIo`] for `t` if [`prepare_data`] would make it a direct transfer
+/// (D312) and nothing about it is unusual; `None` sends the call down the
+/// ordinary path, which checks and reports everything itself. Nothing has
+/// happened either way.
+pub(crate) fn fast_io(b: &mut NtLayer, t: &nt_abi::Transfer, byte_offset: Option<i64>) -> Option<FastIo> {
+    if t.notify.event != Handle::NULL || t.notify.apc_routine != 0 || t.file.is_pseudo() {
+        return None;
+    }
+    let e = b.handles.get_mut(t.file).ok()?;
+    let access = e.access;
+    let Object::File(f) = &e.object else { return None };
+    let sync = opt::FILE_SYNCHRONOUS_IO_ALERT | opt::FILE_SYNCHRONOUS_IO_NONALERT;
+    if f.pipe.is_some() || f.is_dir || f.mode & sync == 0 || f.mode & opt::FILE_NO_INTERMEDIATE_BUFFERING != 0 {
+        return None;
+    }
+    let allowed = if t.write { access.intersects(Access::WRITE) } else { access.contains(Access::READ) };
+    if !allowed || explicit_offset_or_special(byte_offset).is_err() {
+        return None;
+    }
+    // A synchronous file object has no completion port (D269), so there is
+    // no packet to post.
+    let file = f.clone();
+    b.pending.admits(t.length).ok()?;
+    Some(FastIo {
+        file,
+        append_only: access.0 & acc::FILE_WRITE_DATA == 0,
+        write: t.write,
+        length: t.length,
+        byte_offset,
+        io_status: t.io_status,
+        buffer: t.buffer,
+    })
+}
+
+thread_local! {
+    /// The calling thread's read staging for fast transfers, kept between
+    /// calls up to [`READ_BUFFER_KEEP`] bytes.
+    static READ_BUFFER: std::cell::Cell<Vec<u8>> = const { std::cell::Cell::new(Vec::new()) };
+}
+
+/// The largest read staging a thread keeps.
+const READ_BUFFER_KEEP: usize = 64 * 1024;
+
+impl FastIo {
+    /// The host read, or the write of `data` (the write's guest data), in
+    /// the file's serialization, without the NT-layer lock.
+    /// `locks` are the process's byte-range locks (the NT layer's, D289).
+    pub fn run(self, data: &[u8], locks: &crate::locks::Locks) -> Transfer {
+        let f = &*self.file;
+        let _serial = f.io.lock().unwrap_or_else(|p| p.into_inner());
+        let (result, data) = if self.write {
+            match write_file(f, self.append_only, locks, data, self.byte_offset) {
+                Ok(n) => (Ok((NtStatus::SUCCESS, n as u64)), Vec::new()),
+                Err(s) => (Err(s), Vec::new()),
+            }
+        } else {
+            let buf = READ_BUFFER.take();
+            match read_file(f, locks, self.length, self.byte_offset, buf) {
+                Ok(ReadResult::Data(buf)) => (Ok((NtStatus::SUCCESS, buf.len() as u64)), buf),
+                Ok(ReadResult::Partial(buf)) => (Ok((NtStatus::BUFFER_OVERFLOW, buf.len() as u64)), buf),
+                Ok(ReadResult::EndOfFile) => (Ok((NtStatus::END_OF_FILE, 0)), Vec::new()),
+                Err(s) => (Err(s), Vec::new()),
+            }
+        };
+        Transfer { result, data, io_status: self.io_status, buffer: self.buffer }
+    }
+}
+
 /// The order follows the I/O manager's: the file handle and its access,
 /// then the event handle (an event with `EVENT_MODIFY_STATE`), then the
 /// offset rules of the file object's mode, then the request bound.
@@ -390,6 +538,20 @@ pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -
         return Err(s);
     }
     let (apc, port) = apc_and_port(&object, notify, mode)?;
+    // A synchronous file object's read or write that sets no event, queues
+    // no APC and posts no packet completes on this thread before the call
+    // returns, and nothing can reach it meanwhile (the blocking executor
+    // cannot cancel): it needs no request (D312).
+    if mode == pending::Mode::Synchronous
+        && !is_pipe
+        && matches!(object, Object::File(_))
+        && event.is_none()
+        && apc.is_none()
+        && port.is_none()
+    {
+        b.pending.admits(operation.staging())?;
+        return Ok(Prepared::Block(io_op(b, object, access, Work::Direct { operation, io_status, buffer })));
+    }
     // The asynchronous executor takes what it can run without this lock's
     // file state (D257): an explicit offset, no append, no byte-range lock in
     // the process. The rest completes on the blocking executor before the
@@ -595,7 +757,7 @@ impl IoOp {
         let notify = match &work {
             Work::Data(job) => matches!(job.operation, pending::Operation::Notify { .. }),
             Work::Done(_) => true,
-            Work::Other(_) => false,
+            Work::Direct { .. } | Work::Other(_) => false,
         };
         let _serial = match &target.object {
             Object::File(f) if !notify => Some(f.io.lock().unwrap_or_else(|p| p.into_inner())),
@@ -604,6 +766,12 @@ impl IoOp {
         let r = match work {
             Work::Done(c) => return crate::Unblocked::Io(c),
             Work::Data(job) => return crate::Unblocked::Io(target.execute(job)),
+            Work::Direct { operation, io_status, buffer } => {
+                let is_read = matches!(operation, pending::Operation::Read { .. });
+                let (result, staging) = target.read_write(operation);
+                let data = if is_read { staging } else { Vec::new() };
+                return crate::Unblocked::Transfer(Transfer { result, data, io_status, buffer });
+            }
             Work::Other(NtRequest::FlushBuffersFile { io_status, .. }) => {
                 target.flush().map(|()| NtReply::io(NtStatus::SUCCESS, 0, io_status))
             }
@@ -622,16 +790,7 @@ impl Target {
     /// a write's data.
     fn execute(&self, job: pending::Job) -> pending::Completion {
         let (result, staging) = match job.operation {
-            pending::Operation::Read { offset, length } => match self.read(length, offset) {
-                Ok(ReadResult::Data(buf)) => (Ok((NtStatus::SUCCESS, buf.len() as u64)), buf),
-                Ok(ReadResult::Partial(buf)) => (Ok((NtStatus::BUFFER_OVERFLOW, buf.len() as u64)), buf),
-                Ok(ReadResult::EndOfFile) => (Ok((NtStatus::END_OF_FILE, 0)), Vec::new()),
-                Err(s) => (Err(s), Vec::new()),
-            },
-            pending::Operation::Write { offset, data } => match self.write(&data, offset) {
-                Ok(n) => (Ok((NtStatus::SUCCESS, n as u64)), data),
-                Err(s) => (Err(s), data),
-            },
+            op @ (pending::Operation::Read { .. } | pending::Operation::Write { .. }) => self.read_write(op),
             // ConnectNamedPipe on a synchronous server end (D284).
             pending::Operation::Listen => match &self.object {
                 Object::File(f) => (crate::named::blocking_listen(f), Vec::new()),
@@ -650,6 +809,24 @@ impl Target {
             pending::Operation::KeyNotify => (Err(NtStatus::OBJECT_TYPE_MISMATCH), Vec::new()),
         };
         pending::Completion { id: job.id, result, staging }
+    }
+
+    /// The host read or write of a request: its result and staging (a
+    /// read's data, a write's data).
+    fn read_write(&self, operation: pending::Operation) -> (Result<(NtStatus, u64), NtStatus>, Vec<u8>) {
+        match operation {
+            pending::Operation::Read { offset, length } => match self.read(length, offset) {
+                Ok(ReadResult::Data(buf)) => (Ok((NtStatus::SUCCESS, buf.len() as u64)), buf),
+                Ok(ReadResult::Partial(buf)) => (Ok((NtStatus::BUFFER_OVERFLOW, buf.len() as u64)), buf),
+                Ok(ReadResult::EndOfFile) => (Ok((NtStatus::END_OF_FILE, 0)), Vec::new()),
+                Err(s) => (Err(s), Vec::new()),
+            },
+            pending::Operation::Write { offset, data } => match self.write(&data, offset) {
+                Ok(n) => (Ok((NtStatus::SUCCESS, n as u64)), data),
+                Err(s) => (Err(s), data),
+            },
+            _ => unreachable!("only reads and writes"),
+        }
     }
 
     fn read(&self, length: usize, byte_offset: Option<i64>) -> Result<ReadResult, NtStatus> {
@@ -683,39 +860,79 @@ impl Target {
             | Object::Child(_)
             | Object::ChildThread(_)
             | Object::Key(_) => Err(NtStatus::OBJECT_TYPE_MISMATCH),
-            Object::File(f) => {
-                if f.is_dir {
-                    return Err(NtStatus::INVALID_DEVICE_REQUEST);
-                }
-                let offset = explicit_offset(byte_offset)?.unwrap_or(f.position());
-                if length == 0 {
-                    return Ok(ReadResult::Data(Vec::new()));
-                }
-                self.locks.check(f, offset, length as u64, false)?;
-                // Nothing exists past the largest offset (pread refuses to go
-                // there): a read that reaches it stops at it.
-                let room = (i64::MAX as u64).saturating_sub(offset);
-                let mut buf = vec![0u8; length.min(usize::try_from(room).unwrap_or(usize::MAX))];
-                let mut n = 0;
-                while n < buf.len() {
-                    let at = offset.checked_add(n as u64).ok_or(NtStatus::INVALID_PARAMETER)?;
-                    match f.file.read_at(&mut buf[n..], at) {
-                        Ok(0) => break,
-                        Ok(k) => n += k,
-                        Err(e) if e.kind() == ErrorKind::Interrupted => continue,
-                        Err(e) => return Err(io_status(&e)),
-                    }
-                }
-                if n == 0 {
-                    return Ok(ReadResult::EndOfFile);
-                }
-                buf.truncate(n);
-                f.set_position(offset + n as u64);
-                Ok(ReadResult::Data(buf))
-            }
+            Object::File(f) => read_file(f, &self.locks, length, byte_offset, Vec::new()),
         }
     }
+}
 
+/// A regular file's read into `buf` (emptied first; a reused buffer keeps
+/// its allocation).
+fn read_file(
+    f: &FileObject,
+    locks: &crate::locks::Locks,
+    length: usize,
+    byte_offset: Option<i64>,
+    mut buf: Vec<u8>,
+) -> Result<ReadResult, NtStatus> {
+    if f.is_dir {
+        return Err(NtStatus::INVALID_DEVICE_REQUEST);
+    }
+    let offset = explicit_offset(byte_offset)?.unwrap_or(f.position());
+    if length == 0 {
+        return Ok(ReadResult::Data(Vec::new()));
+    }
+    locks.check(f, offset, length as u64, false)?;
+    // Nothing exists past the largest offset (pread refuses to go
+    // there): a read that reaches it stops at it.
+    let room = (i64::MAX as u64).saturating_sub(offset);
+    buf.clear();
+    buf.resize(length.min(usize::try_from(room).unwrap_or(usize::MAX)), 0);
+    let mut n = 0;
+    while n < buf.len() {
+        let at = offset.checked_add(n as u64).ok_or(NtStatus::INVALID_PARAMETER)?;
+        match f.file.read_at(&mut buf[n..], at) {
+            Ok(0) => break,
+            Ok(k) => n += k,
+            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+            Err(e) => return Err(io_status(&e)),
+        }
+    }
+    if n == 0 {
+        return Ok(ReadResult::EndOfFile);
+    }
+    buf.truncate(n);
+    f.set_position(offset + n as u64);
+    Ok(ReadResult::Data(buf))
+}
+
+/// A regular file's write of `data`: at the end of file for an
+/// append-only handle or `FILE_WRITE_TO_END_OF_FILE`, else at the offset or
+/// the file position.
+fn write_file(
+    f: &FileObject,
+    append_only: bool,
+    locks: &crate::locks::Locks,
+    data: &[u8],
+    byte_offset: Option<i64>,
+) -> Result<usize, NtStatus> {
+    if f.is_dir {
+        return Err(NtStatus::INVALID_DEVICE_REQUEST);
+    }
+    let end = || f.file.metadata().map(|m| m.len()).map_err(|e| io_status(&e));
+    let offset = match byte_offset {
+        _ if append_only => end()?,
+        Some(FILE_WRITE_TO_END_OF_FILE) => end()?,
+        other => explicit_offset(other)?.unwrap_or(f.position()),
+    };
+    let new_pos = offset.checked_add(data.len() as u64).filter(|&p| p <= i64::MAX as u64);
+    let new_pos = new_pos.ok_or(NtStatus::INVALID_PARAMETER)?;
+    locks.check(f, offset, data.len() as u64, true)?;
+    f.file.write_all_at(data, offset).map_err(|e| io_status(&e))?;
+    f.set_position(new_pos);
+    Ok(data.len())
+}
+
+impl Target {
     fn write(&self, data: &[u8], byte_offset: Option<i64>) -> Result<usize, NtStatus> {
         let (access, object) = (self.access, &self.object);
         if !access.intersects(Access::WRITE) {
@@ -738,23 +955,7 @@ impl Target {
             | Object::Key(_) => {
                 return Err(NtStatus::OBJECT_TYPE_MISMATCH);
             }
-            Object::File(f) => {
-                if f.is_dir {
-                    return Err(NtStatus::INVALID_DEVICE_REQUEST);
-                }
-                let end = || f.file.metadata().map(|m| m.len()).map_err(|e| io_status(&e));
-                let offset = match byte_offset {
-                    _ if append_only => end()?,
-                    Some(FILE_WRITE_TO_END_OF_FILE) => end()?,
-                    other => explicit_offset(other)?.unwrap_or(f.position()),
-                };
-                let new_pos = offset.checked_add(data.len() as u64).filter(|&p| p <= i64::MAX as u64);
-                let new_pos = new_pos.ok_or(NtStatus::INVALID_PARAMETER)?;
-                self.locks.check(f, offset, data.len() as u64, true)?;
-                f.file.write_all_at(data, offset).map_err(|e| io_status(&e))?;
-                f.set_position(new_pos);
-                return Ok(data.len());
-            }
+            Object::File(f) => return write_file(f, append_only, &self.locks, data, byte_offset),
         };
         // Synchronous I/O only (plan §1); the byte offset is meaningless on a
         // stream and ignored, as Windows does for pipes and consoles.
@@ -843,7 +1044,8 @@ impl Target {
         // A file a section or view maps cannot shrink; the same size and
         // growth are allowed (D173). Checked under the file's I/O mutex, so it is
         // atomic with a section's extension (D170).
-        if (value as u64) < len && self.sections.is_mapped((m.dev(), m.ino())) {
+        let sections = self.sections.as_ref().expect("a size change's target has the section registry");
+        if (value as u64) < len && sections.is_mapped((m.dev(), m.ino())) {
             return Err(NtStatus::USER_MAPPED_FILE);
         }
         if class == ic::FILE_END_OF_FILE_INFORMATION || (value as u64) < len {

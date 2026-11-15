@@ -115,6 +115,54 @@ fn covers(regions: &BTreeMap<u64, u64>, addr: u64, end: u64) -> bool {
 
 /// Pin ownership through a copy or permission operation. Never used in signal
 /// context. Unmapping cannot expose a host allocation until the lease drops.
+/// Bumped whenever the ownership map may change (under its write lock),
+/// so a run a copy found owned can be remembered until then.
+static OWNED_VERSION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The ownership map for a change: every holder of a lease has left, and
+/// later leases see the new version.
+fn owned_write() -> io::Result<std::sync::RwLockWriteGuard<'static, BTreeMap<u64, u64>>> {
+    let g = OWNED.write().map_err(|_| io::Error::other("guest mapping ownership lock poisoned"))?;
+    // A locked RMW: visible to every thread before the change itself.
+    OWNED_VERSION.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    Ok(g)
+}
+
+/// The version of the ownership map, read under a lease.
+pub(crate) fn owned_version() -> u64 {
+    OWNED_VERSION.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The version of the ownership map, read without a lease (D312).
+pub(crate) fn owned_version_acquire() -> u64 {
+    OWNED_VERSION.load(std::sync::atomic::Ordering::Acquire)
+}
+
+/// The ownership lease alone, for several ranges checked with
+/// [`leased_covers`] under one lease (batched guarded copies).
+pub(crate) fn lease() -> io::Result<RwLockReadGuard<'static, BTreeMap<u64, u64>>> {
+    OWNED.read().map_err(|_| io::Error::other("guest mapping ownership lock poisoned"))
+}
+
+/// The owned run `start..end` (adjacent mappings joined) that covers
+/// `addr..addr + len`, if one does: the caller may skip the lookup for later
+/// ranges inside it while it holds the same lease.
+pub(crate) fn leased_run(regions: &BTreeMap<u64, u64>, addr: u64, len: u64) -> Option<(u64, u64)> {
+    let end = addr.checked_add(len)?;
+    let (&start, &first_end) = regions.range(..=addr).next_back()?;
+    let mut at = first_end;
+    if at <= addr {
+        return None;
+    }
+    while at < end {
+        match regions.get(&at) {
+            Some(&next) if next > at => at = next,
+            _ => return covers(regions, at, end).then_some((start, end)),
+        }
+    }
+    Some((start, at))
+}
+
 pub(crate) fn owned(addr: u64, len: u64) -> io::Result<RwLockReadGuard<'static, BTreeMap<u64, u64>>> {
     let end = addr.checked_add(len).ok_or(err(EINVAL))?;
     let regions = OWNED.read().map_err(|_| io::Error::other("guest mapping ownership lock poisoned"))?;
@@ -231,7 +279,7 @@ fn check_guest(addr: u64, len: u64) -> io::Result<()> {
 pub fn map_fixed_noreplace(addr: u64, len: u64, prot: Prot) -> io::Result<()> {
     check_guest(addr, len)?;
     let bits = prot.bits();
-    let mut regions = OWNED.write().map_err(|_| io::Error::other("guest mapping ownership lock poisoned"))?;
+    let mut regions = owned_write()?;
     let flags = MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE;
     // SAFETY: MAP_FIXED_NOREPLACE never replaces an existing mapping, and the
     // range is inside the claimed guest range, where no Rust object lives.
@@ -281,7 +329,7 @@ pub fn decommit(addr: u64, len: u64) -> io::Result<()> {
 /// Unmap guest pages.
 pub fn unmap(addr: u64, len: u64) -> io::Result<()> {
     check_guest(addr, len)?;
-    let mut regions = OWNED.write().map_err(|_| io::Error::other("guest mapping ownership lock poisoned"))?;
+    let mut regions = owned_write()?;
     if !covers(&regions, addr, addr + len) {
         return Err(err(EINVAL));
     }
@@ -389,7 +437,7 @@ impl SharedPage {
     /// manager: this is only for a page it reserved itself.
     pub fn map_into_guest(&self, addr: u64) -> io::Result<()> {
         check_guest(addr, PAGE)?;
-        let mut regions = OWNED.write().map_err(|_| io::Error::other("guest mapping ownership lock poisoned"))?;
+        let mut regions = owned_write()?;
         if !covers(&regions, addr, addr + PAGE) {
             return Err(err(EINVAL));
         }
@@ -479,7 +527,7 @@ impl Backing {
         check_guest(addr, len)?;
         let off = i64::try_from(offset).ok().filter(|_| offset.is_multiple_of(PAGE)).ok_or(err(EINVAL))?;
         let bits = prot.bits();
-        let mut regions = OWNED.write().map_err(|_| io::Error::other("guest mapping ownership lock poisoned"))?;
+        let mut regions = owned_write()?;
         let flags = (if shared { MAP_SHARED } else { MAP_PRIVATE }) | MAP_FIXED_NOREPLACE;
         // SAFETY: MAP_FIXED_NOREPLACE never replaces an existing mapping, and
         // the range is inside the claimed guest range, where no Rust object
@@ -641,6 +689,62 @@ pub(crate) mod tests {
         assert!(matches!(claim_guest_range(0x3_0000, 0x2_0000), Err(ClaimError::BadRange { .. })));
         assert!(matches!(claim_guest_range(0, TEST_END), Err(ClaimError::BadRange { .. })));
         assert!(matches!(claim_guest_range(TEST_START, 0x8000_0000_0000), Err(ClaimError::BadRange { .. })));
+    }
+
+    #[test]
+    fn reads_without_a_lease_never_outlive_an_ownership_change() {
+        claim();
+        let _alt = crate::signals::install_fault_handlers().unwrap();
+        let mem = crate::guest_copy::GuestAccess::new().unwrap();
+        let a = 0x2000_0060_0000;
+        let mut b = [0u8; 4];
+        for round in 0..3u8 {
+            map_fixed_noreplace(a, 0x1000, Prot::RW).unwrap();
+            mem.write(a, &[round; 4]).unwrap();
+            // The first read finds the run under the lease, the next ones
+            // reuse it without one.
+            for _ in 0..3 {
+                mem.read(a, &mut b).unwrap();
+                assert_eq!(b, [round; 4]);
+            }
+            unmap(a, 0x1000).unwrap();
+            // The remembered run is stale now: the hole is not guest storage.
+            assert!(mem.read(a, &mut b).is_err(), "round {round}: a read after the unmap");
+            assert!(mem.read_parts(&mut [(a, &mut b[..])]).is_err());
+        }
+    }
+
+    #[test]
+    fn batched_copies_run_in_order_and_stop_at_the_first_fault() {
+        claim();
+        let _alt = crate::signals::install_fault_handlers().unwrap();
+        let mem = crate::guest_copy::GuestAccess::new().unwrap();
+        // Two adjacent owned mappings (one run), a hole, then a third.
+        let a = 0x2000_0050_0000;
+        map_fixed_noreplace(a, 0x1000, Prot::RW).unwrap();
+        map_fixed_noreplace(a + 0x1000, 0x1000, Prot::RW).unwrap();
+        map_fixed_noreplace(a + 0x3000, 0x1000, Prot::RW).unwrap();
+        // Across the two adjacent mappings, then into the third.
+        mem.write_parts(&[(a + 0xFFC, &[1u8; 8]), (a + 0x3000, &[2u8; 4])]).unwrap();
+        let (mut x, mut y) = ([0u8; 8], [0u8; 4]);
+        mem.read_parts(&mut [(a + 0xFFC, &mut x[..]), (a + 0x3000, &mut y[..])]).unwrap();
+        assert_eq!((x, y), ([1; 8], [2; 4]));
+        // The hole is not owned: the batch stops there, after the first part.
+        let r = mem.write_parts(&[(a, &[7u8; 4]), (a + 0x2000, &[8u8; 4]), (a + 0x3000, &[9u8; 4])]);
+        assert!(r.is_err());
+        let mut z = [0u8; 4];
+        mem.read(a, &mut z).unwrap();
+        assert_eq!(z, [7; 4], "the part before the fault is written");
+        mem.read(a + 0x3000, &mut z).unwrap();
+        assert_eq!(z, [2; 4], "the part after it is not");
+        // A read-only page faults inside the copy: the batch stops there.
+        protect(a + 0x3000, 0x1000, Prot::R).unwrap();
+        assert!(mem.write_parts(&[(a + 4, &[5u8; 4]), (a + 0x3000, &[6u8; 4])]).is_err());
+        mem.read(a + 4, &mut z).unwrap();
+        assert_eq!(z, [5; 4]);
+        assert!(mem.read_parts(&mut [(a, &mut x[..]), (a + 0x2000, &mut y[..])]).is_err());
+        unmap(a, 0x2000).unwrap();
+        unmap(a + 0x3000, 0x1000).unwrap();
     }
 
     #[test]

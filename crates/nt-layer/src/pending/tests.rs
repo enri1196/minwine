@@ -645,6 +645,21 @@ fn closing_a_file_or_ending_a_thread_requests_cancellation_of_its_requests_only(
 }
 
 #[test]
+fn admission_checks_the_bounds_and_records_nothing() {
+    let mut t = t_with(RequestLimits { max_requests: 2, max_staging: 10 });
+    assert_eq!(t.reqs.admits(10), Ok(()));
+    assert_eq!(t.reqs.admits(11), Err(NtStatus::INSUFFICIENT_RESOURCES));
+    assert!(t.reqs.is_empty() && t.reqs.staged() == 0, "admission records nothing (D312)");
+    let _a = t.prepare(read(6), None, None);
+    assert_eq!(t.reqs.admits(4), Ok(()));
+    assert_eq!(t.reqs.admits(5), Err(NtStatus::INSUFFICIENT_RESOURCES), "6 staged, 4 left");
+    let _b = t.prepare(read(0), None, None);
+    assert_eq!(t.reqs.admits(0), Err(NtStatus::INSUFFICIENT_RESOURCES), "two requests at most");
+    t.reqs.close();
+    assert_eq!(t.reqs.admits(0), Err(NtStatus::PROCESS_IS_TERMINATING));
+}
+
+#[test]
 fn the_request_and_staging_bounds_refuse_before_anything_happens() {
     let mut t = t_with(RequestLimits { max_requests: 2, max_staging: 10 });
     let event = t.event(true);
