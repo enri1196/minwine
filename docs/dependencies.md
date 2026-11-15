@@ -37,6 +37,12 @@ Where a maintained crate exists, the code uses it rather than hand-written FFI.
 | clone3, futex_waitv | `libc` | 0.2.191 | MIT OR Apache-2.0 | raw syscalls with no `rustix` wrapper |
 | FAudio | none on crates.io | — | — | Task 34 declares or generates its API |
 
+## 1b. Manifest parsing (D313)
+
+| Crate | Version | Source and identity | Licence | Consumer | Notes |
+|---|---|---|---|---|---|
+| `xmlparser` | 0.13.6 (`=0.13.6`, `default-features = false`) | crates.io; crate SHA-256 `66fee0b777b0f5ac1c69bb06d361268faafa61cd4682ae064a171c16c433e9e4` | MIT OR Apache-2.0 | `crates/manifest`, so the host runtime and the guest DLLs (the guest workspace's first crates.io dependency) | `#![no_std]`, core only, no dependencies; a pull tokenizer that expands and fetches no entities. The namespace handling and limits are `crates/manifest`'s |
+
 ## 2. Cryptography for Tasks 36–38 (selected, not yet locked)
 
 The plan requires mature, permissively licensed primitives and no hand-written

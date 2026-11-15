@@ -128,11 +128,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f9f8bd3e56ce4dfc153cf470fffbfa98c7620958b312ca5c3a4b8d5181fd13c6"
 
 [[package]]
+name = "manifest"
+version = "0.0.0"
+dependencies = [
+ "rtl",
+ "xmlparser",
+]
+
+[[package]]
 name = "minwine-fuzz"
 version = "0.0.0"
 dependencies = [
  "guest-mem",
  "libfuzzer-sys",
+ "manifest",
  "nt-abi",
  "nt-types",
  "pe",
@@ -192,6 +201,13 @@ name = "r-efi"
 version = "6.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
+
+[[package]]
+name = "rtl"
+version = "0.0.0"
+dependencies = [
+ "nt-types",
+]
 
 [[package]]
 name = "rustix"
@@ -283,3 +299,9 @@ checksum = "ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc"
 dependencies = [
  "windows-link",
 ]
+
+[[package]]
+name = "xmlparser"
+version = "0.13.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "66fee0b777b0f5ac1c69bb06d361268faafa61cd4682ae064a171c16c433e9e4"

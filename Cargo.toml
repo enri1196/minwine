@@ -35,6 +35,7 @@ nt-abi = { path = "crates/nt-abi" }
 guest-mem = { path = "crates/guest-mem" }
 pe = { path = "crates/pe" }
 rtl = { path = "crates/rtl" }
+manifest = { path = "crates/manifest" }
 nt-layer = { path = "crates/nt-layer" }
 gateway = { path = "crates/gateway" }
 loader = { path = "crates/loader" }
