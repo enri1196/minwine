@@ -1,8 +1,9 @@
 name: m9-inherit-windows
 
-# M9 Task 13 native-Windows observation of the self-checking handle-inheritance
-# fixture (D271, D272, D273). Manual only: evidence collection,
-# never run on push or pull request.
+# M9 native-Windows runs of self-checking fixtures, first written for the
+# Task 13 handle-inheritance fixture (D271, D272, D273) and since used by
+# later tasks. Manual only: evidence collection, never run on push or pull
+# request.
 #
 # Job `build` (Linux, pinned llvm-mingw) builds the programs named by the
 # `programs` input the same way `cargo xtask guest-progs` does, then retains
@@ -11,9 +12,12 @@ name: m9-inherit-windows
 # and retains its outputs.
 #
 # The job makes no verdict. Each fixture prints its own pass or fail line and
-# its "observe" lines; the evidence is read, committed under
-# docs/m9-evidence/task13-r<N>-windows/ and only then named by
-# `windows-evidence` in the cases' case.txt.
+# its "observe" lines. run.ps1 writes one folder per program, evidence/<program>/,
+# holding the outputs, a copy of run.ps1 and observation.txt
+# (minwine-m9-observation/1); the hash step adds SHA256SUMS with the exe's
+# line. Each folder is a native-windows record `cargo xtask m9-check` replays
+# (D241): it is read, committed as it is under docs/m9-evidence/<task>-r<N>-windows/
+# and only then named by `windows-evidence` in the case's case.txt.
 
 on:
   workflow_dispatch:
@@ -33,7 +37,7 @@ env:
 
 jobs:
   build:
-    name: build the Task 13 fixture with the pinned llvm-mingw
+    name: build the fixtures with the pinned llvm-mingw
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -78,7 +82,7 @@ jobs:
           if-no-files-found: error
 
   run:
-    name: run the Task 13 fixture on Windows Server 2025
+    name: run the fixtures on Windows Server 2025
     needs: build
     runs-on: windows-2025
     timeout-minutes: 30
@@ -115,11 +119,26 @@ jobs:
       - name: Hash the outputs
         if: always()
         shell: pwsh
+        # Per program folder: every file, then the exe (not retained) with
+        # the hash the build job recorded and the previous step checked.
         run: |
-          Get-ChildItem -Path evidence -File | Where-Object { $_.Name -ne 'SHA256SUMS' } | ForEach-Object {
-            "$((Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower())  $($_.Name)"
-          } | Out-File -Encoding ascii evidence/SHA256SUMS
-          Get-Content evidence/SHA256SUMS
+          $built = @{}
+          foreach ($line in Get-Content binary/SHA256SUMS) {
+            $hash, $name = $line -split '\s+', 2
+            $built[$name.TrimStart('*')] = $hash.ToLower()
+          }
+          Get-ChildItem -Path evidence -Directory -ErrorAction SilentlyContinue | ForEach-Object {
+            $dir = $_.FullName
+            $sums = Join-Path $dir 'SHA256SUMS'
+            $lines = @(Get-ChildItem -Path $dir -File | Where-Object { $_.Name -ne 'SHA256SUMS' } | ForEach-Object {
+              "$((Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower())  $($_.Name)"
+            })
+            $exe = "$($_.Name).exe"
+            if ($built.ContainsKey($exe)) { $lines += "$($built[$exe])  $exe" }
+            $lines | Out-File -Encoding ascii $sums
+            "--- $($_.Name)/SHA256SUMS"
+            Get-Content $sums
+          }
 
       - name: Retain the evidence
         if: always()
