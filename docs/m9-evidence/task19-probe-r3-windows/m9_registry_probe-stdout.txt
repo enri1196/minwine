@@ -1,0 +1,938 @@
+observe env-roots 3
+observe begin-env 
+observe env-elevated 1
+observe env-sid-subauthorities 5
+observe env-sid-rid 500
+observe env-sid-is-s-1-5-21 1
+observe env-build 26100
+observe env-product-type 3
+observe begin-layout 
+observe layout-subkeys-hklm BCD00000000 COMPONENTS DRIVERS HARDWARE SAM SECURITY SOFTWARE SYSTEM end=259
+observe layout-hku-count 6
+observe layout-hku .DEFAULT
+observe layout-hku S-1-5-19
+observe layout-hku S-1-5-20
+observe layout-hku <user>
+observe layout-hku <user>_Classes
+observe layout-hku S-1-5-18
+observe layout-open-cv 0
+observe layout-values-cv SystemRoot:1:22:43003a005c00570069006e0064006f00770073000000 BaseBuildRevisionNumber:4:4:70830000 BuildBranch:1:22:670065005f00720065006c0065006100730065000000 BuildGUID:1:74:660066006600660066006600660066002d0066006600660066002d0066006600660066002d0066006600660066002d006600660066006600660066006600660066006600660066000000 BuildLab:1:58:320036003100300030002e00670065005f00720065006c0065006100730065002e003200340030003300330031002d0031003400330035000000 BuildLabEx:1:80:320036003100300030002e0031002e0061006d006400360034006600720065002e00670065005f00720065006c0065006100730065002e003200340030003300330031002d0031003400330035000000 CompositionEditionID:1:34:5300650072007600650072004400610074006100630065006e007400650072000000 CurrentBuild:1:12:320036003100300030000000 CurrentBuildNumber:1:12:320036003100300030000000 CurrentMajorVersionNumber:4:4:0a000000 CurrentMinorVersionNumber:4:4:00000000 CurrentType:1:40:4d0075006c0074006900700072006f0063006500730073006f007200200046007200650065000000 CurrentVersion:1:8:36002e0033000000 DisplayVersion:1:10:32003400480032000000 EditionID:1:34:5300650072007600650072004400610074006100630065006e007400650072000000 EditionSubManufacturer:1:2:0000 EditionSubstring:1:2:0000 EditionSubVersion:1:2:0000 InstallationType:1:14:5300650072007600650072000000 InstallDate:4:4:f926ea6a ProductName:1:62:570069006e0064006f007700730020005300650072007600650072002000320030003200350020004400610074006100630065006e007400650072000000 ReleaseId:1:10:32003000300039000000 SoftwareType:1:14:530079007300740065006d000000 UBR:4:4:8a830000 PathName:1:22:43003a005c00570069006e0064006f00770073000000 PendingInstall:4:4:00000000 LCUVer:1:34:310030002e0030002e00320036003100300030002e00330033003600370034000000 ProductId:1:48:300030003400390031002d00350030003000300030002d00300030003000300031002d00410041003400340035000000 DigitalProductId:3:164:len=164 fnv=0x2455deadeb70b22e DigitalProductId4:3:1272:len=1272 fnv=0xdecebe4adc08bcb4 InstallTime:11:8:97dc80a1c06bdd01 end=259
+observe layout-subkeys-cv Accessibility AdaptiveDisplayBrightness AeDebug AppCompatFlags ASR Audit BackgroundModel ClipSVC Compatibility32 Console Containers CorruptedFileRecovery DefaultProductKey DefaultProductKey2 DeviceDisplayObjects DiskDiagnostics drivers.desc Drivers32 EFS Event\u0020Viewer Font\u0020Drivers Font\u0020Management FontDPI FontIntensityCorrection FontLink FontMapper FontMapperFamilyFallback Fonts FontSubstitutes GRE_Initialize HostComputeNetwork HostComputeService HumanPresence ICM Image\u0020File\u0020Execution\u0020Options IniFileMapping KnownFunctionTableDlls KnownManagedDebuggingDlls LanguagePack LicensingDiag MCI\u0020Extensions MCI32 MediaIdentifier MiniDumpAuxiliaryDlls MsiCorruptedFileRecovery Multimedia NaAuth NetworkCards NetworkList NoImeModeImes Notifications NowPlayingSessionManager NtVdm64 OEM OpenGLDrivers PasswordLess PeerDist Perflib PerHwIdStorage Ports Prefetcher Print ProfileList ProfileNotification RemoteRegistry ResourceManager SBI Schedule SeCEdit Sensor Server setup SoftwareProtectionPlatform SRUM Subscriptions Superfetch Svchost Terminal\u0020Server TileDataModel Time\u0020Zones TokenBroker Tracing UAC Update VersionsList Virtualization WbemPerf WiFiDirectAPI Windows WindowsServerBackup Winlogon WirelessDocking WorkloadManager WUDF ProfileService VolatileNotifications end=259
+observe layout-open-cv-windows 0
+observe layout-values-cv-windows ProgramFilesDir:1:34:43003a005c00500072006f006700720061006d002000460069006c00650073000000 CommonFilesDir:1:60:43003a005c00500072006f006700720061006d002000460069006c00650073005c0043006f006d006d006f006e002000460069006c00650073000000 ProgramFilesDir\u0020(x86):1:46:43003a005c00500072006f006700720061006d002000460069006c00650073002000280078003800360029000000 CommonFilesDir\u0020(x86):1:72:43003a005c00500072006f006700720061006d002000460069006c00650073002000280078003800360029005c0043006f006d006d006f006e002000460069006c00650073000000 CommonW6432Dir:1:60:43003a005c00500072006f006700720061006d002000460069006c00650073005c0043006f006d006d006f006e002000460069006c00650073000000 DevicePath:2:34:2500530079007300740065006d0052006f006f00740025005c0069006e0066000000 MediaPathUnexpanded:2:38:2500530079007300740065006d0052006f006f00740025005c004d0065006400690061000000 ProgramFilesPath:2:30:2500500072006f006700720061006d00460069006c006500730025000000 ProgramW6432Dir:1:34:43003a005c00500072006f006700720061006d002000460069006c00650073000000 SM_ConfigureProgramsName:1:64:5300650074002000500072006f006700720061006d002000410063006300650073007300200061006e0064002000440065006600610075006c00740073000000 SM_GamesName:1:12:470061006d00650073000000 end=259
+observe layout-subkeys-cv-windows AccountPicture ActionCenter App\u0020Management App\u0020Paths AppHost Applets ApplicationAssociationToasts ApplicationFrame AppModel AppModelUnlock AppReadiness Appx Audio Authentication AutoRotation BitLocker BITS Bluetooth CapabilityAccessManager CapabilityConsentStorage Casting CEIPRole Census ClickNote ClosedCaptioning CloudDesktop CloudExperienceHost CloudStore Communications Component\u0020Based\u0020Servicing ConnectedSearch ConsentExperienceCommon ContainerMappedPaths Control\u0020Panel Controls\u0020Folder CPSS DateTime Device\u0020Installer Device\u0020Metadata DeviceAccess DevicePicker DeviceSetup Diagnostics DPX DriverConfiguration DriverSearching EditionOverrides EventCollector EventForwarding Explorer Ext Fcon FileExplorer FilePicker FlightedFeatures Flighting GameInput GameInstaller GamingConfiguration Group\u0020Policy HardwareIdentification HelpAndSupport Hints IME ImmersiveShell Installer InstallService Internet\u0020Settings LanguageComponentsInstaller LAPS Lock\u0020Screen Lxss Management\u0020Infrastructure Media\u0020Center MicrosoftEdge MMDevices MonitorConfiguration NetCache NetworkServiceTriggers Notifications OEMInformation OneSettings OOBE OpenWith OptimalLayout Parental\u0020Controls PenWorkspace Personalization PhotoPropertyHandler PlayReady Policies PowerEfficiencyDiagnostics PrecisionTouchPad PreviewHandlers Privacy PropertySystem Proximity PushNotifications REC Reliability ReserveManager Reset Run RunOnce SDProvider SearchBoxEventArgsProvider SecondaryAuthFactor SecureBoot Security\u0020and\u0020Maintenance SettingSync Setup SharedAccess SharedDLLs SharedPC Shell Shell\u0020Extensions ShellAppRuntime ShellCompatibility ShellServiceObjectDelayLoad SHUTDOWN SideBySide SignalManager SmartGlass SMDEn SMI StorageSense Store SyncMgr SysPrepTapi SystemProtectedUserData Tablet\u0020PC Telephony ThemeManager Themes TouchKeyboard UFH Uninstall UpdatePlatform URL UserPictureChange UserState WaaSAssessment WebCheck WinBio Windows\u0020To\u0020Go WindowsAnytimeUpgrade WindowsBackupAndRestore WindowsUpdate WindowTabManager WINEVT Wosc WSMAN WSX XboxGaming XWizards end=259
+observe layout-values-profilelist Default:2:56:2500530079007300740065006d004400720069007600650025005c00550073006500720073005c00440065006600610075006c0074000000 ProfilesDirectory:2:40:2500530079007300740065006d004400720069007600650025005c00550073006500720073000000 ProgramData:2:52:2500530079007300740065006d004400720069007600650025005c00500072006f006700720061006d0044006100740061000000 Public:2:54:2500530079007300740065006d004400720069007600650025005c00550073006500720073005c005000750062006c00690063000000 end=259
+observe layout-profile S-1-5-18
+observe layout-profile-values-other Flags:4:4 ProfileImagePath:2:86 RefCount:4:4 Sid:3:12 State:4:4 end=259
+observe layout-profile S-1-5-19
+observe layout-profile-values-other Flags:4:4 ProfileImagePath:2:84 State:4:4 end=259
+observe layout-profile S-1-5-20
+observe layout-profile-values-other Flags:4:4 ProfileImagePath:2:88 State:4:4 end=259
+observe layout-profile <user>
+observe layout-profile-values-user ProfileImagePath:2:42 Flags:4:4 FullProfile:4:4 State:4:4 Sid:3:28 LocalProfileLoadTimeLow:4:4 LocalProfileLoadTimeHigh:4:4 ProfileAttemptedProfileDownloadTimeLow:4:4 ProfileAttemptedProfileDownloadTimeHigh:4:4 ProfileLoadTimeLow:4:4 ProfileLoadTimeHigh:4:4 LocalProfileUnloadTimeLow:4:4 LocalProfileUnloadTimeHigh:4:4 end=259
+observe layout-open-select 0
+observe layout-values-select Current:4:4:01000000 Default:4:4:01000000 Failed:4:4:00000000 LastKnownGood:4:4:02000000 end=259
+observe layout-subkeys-select end=259
+observe layout-subkeys-system BCD00000000 COMPONENTS DRIVERS HARDWARE SAM SECURITY SOFTWARE SYSTEM end=259
+observe layout-subkeys-system-children ActivationBroker ControlSet001 ControlSet002 DriverDatabase HardwareConfig Input Keyboard\u0020Layout Maps MountedDevices ResourceManager ResourcePolicyStore RNG Select Setup Software WaaS WPA CurrentControlSet end=259
+observe layout-subkeys-hkcu AppEvents Console Control\u0020Panel Environment EUDC Keyboard\u0020Layout Network PersistentPropertyBag Printers SOFTWARE System Volatile\u0020Environment end=259
+observe layout-name-hkcu 0xc0000008
+observe layout-name-hkcu-software 0x0 \u005cREGISTRY\u005cUSER\u005cS-1-5-21-3289802278-1561746829-1498425070-500\u005cSOFTWARE
+observe layout-name-hkcr 0xc0000008
+observe layout-name-hklm 0xc0000008
+observe layout-name-hku 0xc0000008
+observe layout-link-open-ccs 0
+observe layout-link-value-ccs 0 type=6 size=76 \u005cRegistry\u005cMachine\u005cSYSTEM\u005cControlSet001
+observe layout-link-counts-ccs 0 1
+observe layout-link-name-ccs 0x0 \u005cREGISTRY\u005cMACHINE\u005cSYSTEM\u005cCurrentControlSet
+observe layout-follow-open-ccs 0
+observe layout-follow-name-ccs 0x0 \u005cREGISTRY\u005cMACHINE\u005cSYSTEM\u005cControlSet001
+observe layout-link-open-hkcu-classes 0
+observe layout-link-value-hkcu-classes 0 type=6 size=136 \u005cRegistry\u005cUser\u005cS-1-5-21-3289802278-1561746829-1498425070-500_Classes
+observe layout-link-counts-hkcu-classes 0 1
+observe layout-link-name-hkcu-classes 0x0 \u005cREGISTRY\u005cUSER\u005cS-1-5-21-3289802278-1561746829-1498425070-500\u005cSOFTWARE\u005cClasses
+observe layout-follow-open-hkcu-classes 0
+observe layout-follow-name-hkcu-classes 0x0 \u005cREGISTRY\u005cUSER\u005cS-1-5-21-3289802278-1561746829-1498425070-500_Classes
+observe layout-link-open-software-not-link 0
+observe layout-link-value-software-not-link 2 type=0 size=131072 
+observe layout-link-counts-software-not-link 32 0
+observe layout-link-name-software-not-link 0x0 \u005cREGISTRY\u005cMACHINE\u005cSOFTWARE
+observe layout-follow-open-software-not-link 0
+observe layout-follow-name-software-not-link 0x0 \u005cREGISTRY\u005cMACHINE\u005cSOFTWARE
+observe begin-order 
+observe order-create b 0 1
+observe order-create C 0 1
+observe order-create a 0 1
+observe order-create _z 0 1
+observe order-create `x 0 1
+observe order-create [x 0 1
+observe order-create Z_ 0 1
+observe order-create \u00e9 0 1
+observe order-create \u00c9 0 2
+observe order-create \u00df 0 1
+observe order-create \u1e9e 0 1
+observe order-create \u03c3 0 1
+observe order-create \u03a3 0 2
+observe order-create \u03c2 0 1
+observe order-create \u0131 0 1
+observe order-create I 0 1
+observe order-create i 0 2
+observe order-create \u0130 0 1
+observe order-create \u01c5 0 1
+observe order-create \u01c6 0 1
+observe order-create \u01c4 0 2
+observe order-create a1 0 1
+observe order-create A0 0 1
+observe order-create ~ 0 1
+observe order-create @ 0 1
+observe order-create \u03a9 0 1
+observe order-create \u03c9 0 2
+observe order-create \uff41 0 1
+observe order-create \uff21 0 2
+observe order-create \u0434 0 1
+observe order-create \u0414 0 2
+observe order-create \u2c65 0 1
+observe order-create \u023a 0 2
+observe order-create \u00ff 0 1
+observe order-create \u0178 0 2
+observe order-create \u0101 0 1
+observe order-create \u0100 0 2
+observe order-create zz 0 1
+observe order-create ZZZ 0 1
+observe order-create a\u0020b 0 1
+observe order-create a.b 0 1
+observe order-create a-b 0 1
+observe order-create \u007f 0 1
+observe order-create \u0001 0 1
+observe order-create \ud800x 0 1
+observe order-create \udc00x 0 1
+observe order-create (empty) 0 2
+observe order-enum-keys \u0001 @ a a\u0020b a-b a.b A0 a1 b C I zz ZZZ Z_ [x _z `x ~ \u007f \u00e9 \u00df \u0101 \u0130 \u0131 \u00ff \u01c6 \u01c5 \u2c65 \u03c3 \u03a9 \u03c2 \u0434 \u1e9e \ud800x \udc00x \uff41 end=259
+observe order-reopen-disposition 2
+observe order-values-initial v1:4:4 v2:4:4 v3:4:4 end=259
+observe order-values-replaced-v1-as-V1 v1:1:4 v2:4:4 v3:4:4 end=259
+observe order-values-deleted-v2 v1:1:4 v3:4:4 end=259
+observe order-values-added-v4-v2 v1:1:4 v3:4:4 v4:4:4 v2:4:4 end=259
+observe order-values-default-last v1:1:4 v3:4:4 v4:4:4 v2:4:4 (empty):4:4 end=259
+observe order-delete-value-other-case 0
+observe order-values-deleted-V3 v1:1:4 v4:4:4 v2:4:4 (empty):4:4 end=259
+observe order-values-many n00:4:4 n01:4:4 n02:4:4 n03:4:4 n04:4:4 n06:4:4 n07:4:4 n08:4:4 n09:4:4 n10:4:4 n11:4:4 n13:4:4 n14:4:4 n15:4:4 n16:4:4 n17:4:4 n18:4:4 n20:4:4 n21:4:4 n22:4:4 n23:4:4 n24:4:4 n25:4:4 n27:4:4 n28:4:4 n29:4:4 n30:4:4 n31:4:4 n32:4:4 n34:4:4 n35:4:4 n36:4:4 n37:4:4 n38:4:4 n39:4:4 late:4:4 end=259
+observe begin-lastwrite 
+observe lastwrite-parent-after-create-child 1
+observe lastwrite-parent-after-create-grandchild 0
+observe lastwrite-parent-after-child-value 0
+observe lastwrite-child-after-own-value 1
+observe lastwrite-child-after-delete-value 1
+observe lastwrite-child-after-failed-delete 0
+observe lastwrite-child-after-same-value 0
+observe lastwrite-child-after-delete-subkey 1
+observe lastwrite-parent-after-delete-grandchild 0
+observe lastwrite-rename-status 0x0
+observe lastwrite-parent-after-rename 1
+observe lastwrite-child-after-rename 0
+observe lastwrite-class-query 0
+observe lastwrite-class-name MyClass
+observe lastwrite-class-after-reopen MyClass
+observe begin-limits 
+observe limits-key-name 255 0
+observe limits-key-name-nt 255 0x0
+observe limits-key-name 256 0
+observe limits-key-name-nt 256 0x0
+observe limits-key-name 257 87
+observe limits-key-name-nt 257 0xc000000d
+observe limits-key-name 512 87
+observe limits-key-name-nt 512 0xc000000d
+observe limits-path-empty-component 0 1
+observe limits-path-name-empty-component 0x0 \u005cREGISTRY\u005cUSER\u005cS-1-5-21-3289802278-1561746829-1498425070-500\u005cSOFTWARE\u005cmwprobe-8672\u005climits\u005ca\u005cb
+observe limits-path-leading 161 0
+observe limits-path-trailing 0 1
+observe limits-path-name-trailing 0x0 \u005cREGISTRY\u005cUSER\u005cS-1-5-21-3289802278-1561746829-1498425070-500\u005cSOFTWARE\u005cmwprobe-8672\u005climits\u005ctrail
+observe limits-path-three-levels 0 1
+observe limits-path-name-three-levels 0x0 \u005cREGISTRY\u005cUSER\u005cS-1-5-21-3289802278-1561746829-1498425070-500\u005cSOFTWARE\u005cmwprobe-8672\u005climits\u005cx\u005cy\u005cz
+observe limits-path-empty 0 2
+observe limits-path-dot 0 1
+observe limits-path-name-dot 0x0 \u005cREGISTRY\u005cUSER\u005cS-1-5-21-3289802278-1561746829-1498425070-500\u005cSOFTWARE\u005cmwprobe-8672\u005climits\u005c.
+observe limits-path-dotdot 0 1
+observe limits-path-name-dotdot 0x0 \u005cREGISTRY\u005cUSER\u005cS-1-5-21-3289802278-1561746829-1498425070-500\u005cSOFTWARE\u005cmwprobe-8672\u005climits\u005c..
+observe limits-path-slash 0 1
+observe limits-path-name-slash 0x0 \u005cREGISTRY\u005cUSER\u005cS-1-5-21-3289802278-1561746829-1498425070-500\u005cSOFTWARE\u005cmwprobe-8672\u005climits\u005ca/b
+observe limits-path-trailing-space 0 1
+observe limits-path-name-trailing-space 0x0 \u005cREGISTRY\u005cUSER\u005cS-1-5-21-3289802278-1561746829-1498425070-500\u005cSOFTWARE\u005cmwprobe-8672\u005climits\u005csp\u0020
+observe limits-path-leading-space 0 1
+observe limits-path-name-leading-space 0x0 \u005cREGISTRY\u005cUSER\u005cS-1-5-21-3289802278-1561746829-1498425070-500\u005cSOFTWARE\u005cmwprobe-8672\u005climits\u005c\u0020sp
+observe limits-path-tab 0 1
+observe limits-path-name-tab 0x0 \u005cREGISTRY\u005cUSER\u005cS-1-5-21-3289802278-1561746829-1498425070-500\u005cSOFTWARE\u005cmwprobe-8672\u005climits\u005ctab\u0009
+observe limits-path-nul 0 1
+observe limits-path-name-nul 0x0 \u005cREGISTRY\u005cUSER\u005cS-1-5-21-3289802278-1561746829-1498425070-500\u005cSOFTWARE\u005cmwprobe-8672\u005climits\u005cnul
+observe limits-path-wild 0 1
+observe limits-path-name-wild 0x0 \u005cREGISTRY\u005cUSER\u005cS-1-5-21-3289802278-1561746829-1498425070-500\u005cSOFTWARE\u005cmwprobe-8672\u005climits\u005cq?*
+observe limits-after-paths \u0020sp . .. a a/b kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk nul q?* sp\u0020 tab\u0009 trail x end=259
+observe limits-value-name 16383 0
+observe limits-value-name-nt 16383 0x0
+observe limits-value-name 16384 87
+observe limits-value-name-nt 16384 0xc000000d
+observe limits-value-name 16385 87
+observe limits-value-name-nt 16385 0xc000000d
+observe limits-value-name 19999 87
+observe limits-value-name-nt 19999 0xc000000d
+observe limits-info-max-value-name-and-data 16383 4
+observe limits-class 255 0 255
+observe limits-class 256 0 256
+observe limits-class 1000 0 1000
+observe limits-class 32767 206 0
+observe limits-depth-made-and-error 505 87
+observe limits-depth-name-len 0x0 \u005cREGISTRY\u005cUSER\u005cS-1-5-21-3289802278-1561746829-1498425070-500\u005cSOFTWARE\u005cmwprobe-8672\u005climits\u005cdeep\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd\u005cd
+observe limits-delete-deep-tree 0
+observe limits-data 0 0 0 0
+observe limits-data 1 0 0 1
+observe limits-data 4 0 0 4
+observe limits-data 5 0 0 5
+observe limits-data 16344 0 0 16344
+observe limits-data 16345 0 0 16345
+observe limits-data 1048576 0 0 1048576
+observe limits-data 1048577 0 0 1048577
+observe limits-data 4194304 0 0 4194304
+observe limits-data-readback 0 4194304
+observe limits-sz-3-bytes 0 3
+observe limits-dword-2-bytes 0 2
+observe limits-dword-8-bytes 0 8
+observe limits-odd-type 0 305419896
+observe limits-null-data-4 998
+observe limits-null-data-0 0
+observe limits-reserved-1 87
+observe limits-reg-link-in-normal-key 0
+observe limits-symboliclinkvalue-in-normal-key 0
+observe begin-volatile 
+observe volatile-create 0 1
+observe volatile-persistent-child 1021
+observe volatile-volatile-child 0
+observe volatile-reopen-as-persistent 0 2
+observe volatile-flags-info 0x0 12 000000000100000000000000
+observe volatile-cached-info 0x0 40
+observe volatile-reopen-persistent-as-volatile 0 2
+observe volatile-under-persistent 0
+observe volatile-bad-option-0x80 87
+observe volatile-backup-restore-option 5
+observe volatile-create-link 0
+observe volatile-link-set-target 0
+observe volatile-link-other-value 5
+observe volatile-link-target-as-sz 5
+observe volatile-link-follow 5
+observe volatile-link-follow-below 5
+observe volatile-link-create-existing 5 1
+observe volatile-link-open-link-delete 0
+observe volatile-link-delete 0
+observe volatile-dangling-open 5
+observe volatile-dangling-create 5 1
+observe begin-deleted 
+observe deleted-with-subkey-regdeletekey 5
+observe deleted-with-subkey-ntdeletekey 0xc0000121
+observe deleted-ntdeletekey 0x0
+observe deleted-ntdeletekey-again 0x0
+observe deleted-query-value 1018
+observe deleted-set-value 1018
+observe deleted-delete-value 1018
+observe deleted-enum-key 1018
+observe deleted-enum-value 1018
+observe deleted-create-subkey 1018
+observe deleted-open-subkey-empty 1018
+observe deleted-query-info 1018
+observe deleted-flush 1018
+observe deleted-key-name 0xc000017c
+observe deleted-ntquerykey-basic 0xc000017c
+observe deleted-notify 1018
+observe deleted-rename 0xc000017c
+observe deleted-new-key-old-value 2
+observe deleted-old-handle-sees-new 1018
+observe deleted-close-old 0
+observe deleted-hkcu-root 5
+observe deleted-hklm-software 5
+observe deleted-missing 2
+observe deleted-missing-value 2
+observe begin-access 
+observe access-open 0x20019 0 0x20019
+observe access-ntopen 0x20019 0x0 0x20019
+observe access-open 0x20006 0 0x20006
+observe access-ntopen 0x20006 0x0 0x20006
+observe access-open 0x20019 0 0x20019
+observe access-ntopen 0x20019 0x0 0x20019
+observe access-open 0xf003f 0 0xf003f
+observe access-ntopen 0xf003f 0x0 0xf003f
+observe access-open 0x80000000 0 0x20019
+observe access-ntopen 0x80000000 0x0 0x20019
+observe access-open 0x40000000 0 0x20006
+observe access-ntopen 0x40000000 0x0 0x20006
+observe access-open 0x20000000 0 0x20039
+observe access-ntopen 0x20000000 0x0 0x20039
+observe access-open 0x10000000 0 0xf003f
+observe access-ntopen 0x10000000 0x0 0xf003f
+observe access-open 0x2000000 0 0xf003f
+observe access-ntopen 0x2000000 0x0 0xf003f
+observe access-open 0x0 5 0x0
+observe access-ntopen 0x0 0xc0000022 0x0
+observe access-open 0x1 0 0x1
+observe access-ntopen 0x1 0x0 0x1
+observe access-open 0x20119 0 0x20019
+observe access-ntopen 0x20119 0x0 0x20019
+observe access-open 0x20219 0 0x20019
+observe access-ntopen 0x20219 0x0 0x20019
+observe access-open 0x1020019 5 0x0
+observe access-ntopen 0x1020019 0xc0000022 0x0
+observe access-open 0x10000 0 0x10000
+observe access-ntopen 0x10000 0x0 0x10000
+observe access-open 0x88000000 5 0x0
+observe access-ntopen 0x88000000 0xc0000022 0x0
+observe access-open 0x400 5 0x0
+observe access-ntopen 0x400 0xc0000022 0x0
+observe access-query-query-only 0
+observe access-set-query-only 5
+observe access-enum-key-query-only 5
+observe access-enum-value-query-only 0
+observe access-create-sub-query-only 0
+observe access-open-sub-query-only 0
+observe access-query-info-query-only 0
+observe access-notify-query-only 5
+observe access-flush-query-only 0
+observe access-delete-value-query-only 5
+observe access-get-security-query-only 5
+observe access-ntquerykey-basic-query-only 0x0
+observe access-ntquerykey-name-query-only 0x0
+observe access-query-set-only 5
+observe access-set-set-only 0
+observe access-enum-key-set-only 5
+observe access-enum-value-set-only 5
+observe access-create-sub-set-only 0
+observe access-open-sub-set-only 0
+observe access-query-info-set-only 5
+observe access-notify-set-only 5
+observe access-flush-set-only 0
+observe access-delete-value-set-only 0
+observe access-get-security-set-only 5
+observe access-ntquerykey-basic-set-only 0xc0000022
+observe access-ntquerykey-name-set-only 0x0
+observe access-query-enum-only 5
+observe access-set-enum-only 5
+observe access-enum-key-enum-only 0
+observe access-enum-value-enum-only 5
+observe access-create-sub-enum-only 0
+observe access-open-sub-enum-only 0
+observe access-query-info-enum-only 5
+observe access-notify-enum-only 5
+observe access-flush-enum-only 0
+observe access-delete-value-enum-only 5
+observe access-get-security-enum-only 5
+observe access-ntquerykey-basic-enum-only 0xc0000022
+observe access-ntquerykey-name-enum-only 0x0
+observe access-query-create-only 5
+observe access-set-create-only 5
+observe access-enum-key-create-only 5
+observe access-enum-value-create-only 5
+observe access-create-sub-create-only 0
+observe access-open-sub-create-only 0
+observe access-query-info-create-only 5
+observe access-notify-create-only 5
+observe access-flush-create-only 0
+observe access-delete-value-create-only 5
+observe access-get-security-create-only 5
+observe access-ntquerykey-basic-create-only 0xc0000022
+observe access-ntquerykey-name-create-only 0x0
+observe access-query-notify-only 5
+observe access-set-notify-only 5
+observe access-enum-key-notify-only 5
+observe access-enum-value-notify-only 5
+observe access-create-sub-notify-only 0
+observe access-open-sub-notify-only 0
+observe access-query-info-notify-only 5
+observe access-notify-notify-only 0
+observe access-flush-notify-only 0
+observe access-delete-value-notify-only 5
+observe access-get-security-notify-only 5
+observe access-ntquerykey-basic-notify-only 0xc0000022
+observe access-ntquerykey-name-notify-only 0x0
+observe access-query-read-control 5
+observe access-set-read-control 5
+observe access-enum-key-read-control 5
+observe access-enum-value-read-control 5
+observe access-create-sub-read-control 0
+observe access-open-sub-read-control 0
+observe access-query-info-read-control 5
+observe access-notify-read-control 5
+observe access-flush-read-control 0
+observe access-delete-value-read-control 5
+observe access-get-security-read-control 122
+observe access-ntquerykey-basic-read-control 0xc0000022
+observe access-ntquerykey-name-read-control 0x0
+observe access-query-delete-only 5
+observe access-set-delete-only 5
+observe access-enum-key-delete-only 5
+observe access-enum-value-delete-only 5
+observe access-create-sub-delete-only 0
+observe access-open-sub-delete-only 0
+observe access-query-info-delete-only 5
+observe access-notify-delete-only 5
+observe access-flush-delete-only 0
+observe access-delete-value-delete-only 5
+observe access-get-security-delete-only 5
+observe access-ntquerykey-basic-delete-only 0xc0000022
+observe access-ntquerykey-name-delete-only 0x0
+observe access-delete-subkey-through-read-parent 0
+observe access-event-as-key 6
+observe access-bad-handle 6
+observe access-null-handle 6
+observe access-close-bad 6
+observe access-close-null 6
+observe access-object-type 0x0 Key
+observe access-object-name 0x0 \u005cREGISTRY\u005cUSER\u005c<sid>...
+observe access-dup-granted 0x1
+observe access-dup-generic-read 0x20019
+observe access-dup-more 0x5
+observe access-wait-on-key 0xffffffff
+observe access-wait-error 5
+observe begin-buffers 
+observe buf-query-sz 0 0 size=12 type=1 bytes=cccccccccccccccccccccccccccccccc
+observe buf-query-sz 1 234 size=12 type=1 bytes=cccccccccccccccccccccccccccccccc
+observe buf-query-sz 4 234 size=12 type=1 bytes=cccccccccccccccccccccccccccccccc
+observe buf-query-sz 11 234 size=12 type=1 bytes=cccccccccccccccccccccccccccccccc
+observe buf-query-sz 12 0 size=12 type=1 bytes=680065006c006c006f000000cccccccc
+observe buf-query-sz 13 0 size=12 type=1 bytes=680065006c006c006f000000cccccccc
+observe buf-query-sz 100 0 size=12 type=1 bytes=680065006c006c006f000000cccccccc
+observe buf-query-no-size-no-data 0 1
+observe buf-query-data-no-size 87
+observe buf-query-missing 2
+observe buf-query-reserved-nonnull 87
+observe buf-ntqueryvalue 0 0 0xc0000023 rl=16 -
+observe buf-ntqueryvalue 0 4 0xc0000023 rl=16 cccccccc
+observe buf-ntqueryvalue 0 8 0xc0000023 rl=16 cccccccccccccccc
+observe buf-ntqueryvalue 0 12 0x80000005 rl=16 000000000100000004000000
+observe buf-ntqueryvalue 0 15 0x80000005 rl=16 000000000100000004000000730000
+observe buf-ntqueryvalue 0 16 0x0 rl=16 00000000010000000400000073007a00
+observe buf-ntqueryvalue 0 20 0x0 rl=16 00000000010000000400000073007a00cccccccc
+observe buf-ntqueryvalue 0 24 0x0 rl=16 00000000010000000400000073007a00cccccccccccccccc
+observe buf-ntqueryvalue 0 30 0x0 rl=16 00000000010000000400000073007a00cccccccccccccccccccccccccccc
+observe buf-ntqueryvalue 0 1000 0x0 rl=16 00000000010000000400000073007a00cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe buf-ntqueryvalue 1 0 0xc0000023 rl=36 -
+observe buf-ntqueryvalue 1 4 0xc0000023 rl=36 cccccccc
+observe buf-ntqueryvalue 1 8 0xc0000023 rl=36 cccccccccccccccc
+observe buf-ntqueryvalue 1 12 0xc0000023 rl=36 cccccccccccccccccccccccc
+observe buf-ntqueryvalue 1 15 0xc0000023 rl=36 cccccccccccccccccccccccccccccc
+observe buf-ntqueryvalue 1 16 0xc0000023 rl=36 cccccccccccccccccccccccccccccccc
+observe buf-ntqueryvalue 1 20 0x80000005 rl=36 0000000001000000180000000c00000004000000
+observe buf-ntqueryvalue 1 24 0x80000005 rl=36 0000000001000000180000000c0000000400000073007a00
+observe buf-ntqueryvalue 1 30 0x80000005 rl=36 0000000001000000180000000c0000000400000073007a00680065006c00
+observe buf-ntqueryvalue 1 1000 0x0 rl=36 0000000001000000180000000c0000000400000073007a00680065006c006c006f000000cccccccccccccccccccccccc
+observe buf-ntqueryvalue 2 0 0xc0000023 rl=24 -
+observe buf-ntqueryvalue 2 4 0xc0000023 rl=24 cccccccc
+observe buf-ntqueryvalue 2 8 0xc0000023 rl=24 cccccccccccccccc
+observe buf-ntqueryvalue 2 12 0x80000005 rl=24 00000000010000000c000000
+observe buf-ntqueryvalue 2 15 0x80000005 rl=24 00000000010000000c000000680065
+observe buf-ntqueryvalue 2 16 0x80000005 rl=24 00000000010000000c00000068006500
+observe buf-ntqueryvalue 2 20 0x80000005 rl=24 00000000010000000c000000680065006c006c00
+observe buf-ntqueryvalue 2 24 0x0 rl=24 00000000010000000c000000680065006c006c006f000000
+observe buf-ntqueryvalue 2 30 0x0 rl=24 00000000010000000c000000680065006c006c006f000000cccccccccccc
+observe buf-ntqueryvalue 2 1000 0x0 rl=24 00000000010000000c000000680065006c006c006f000000cccccccccccccccccccccccccccccccccccccccccccccccc
+observe buf-ntqueryvalue 3 0 0xc0000023 rl=36 -
+observe buf-ntqueryvalue 3 4 0xc0000023 rl=36 cccccccc
+observe buf-ntqueryvalue 3 8 0xc0000023 rl=36 cccccccccccccccc
+observe buf-ntqueryvalue 3 12 0xc0000023 rl=36 cccccccccccccccccccccccc
+observe buf-ntqueryvalue 3 15 0xc0000023 rl=36 cccccccccccccccccccccccccccccc
+observe buf-ntqueryvalue 3 16 0xc0000023 rl=36 cccccccccccccccccccccccccccccccc
+observe buf-ntqueryvalue 3 20 0x80000005 rl=36 0000000001000000180000000c00000004000000
+observe buf-ntqueryvalue 3 24 0x80000005 rl=36 0000000001000000180000000c0000000400000073007a00
+observe buf-ntqueryvalue 3 30 0x80000005 rl=36 0000000001000000180000000c0000000400000073007a00680065006c00
+observe buf-ntqueryvalue 3 1000 0x0 rl=36 0000000001000000180000000c0000000400000073007a00680065006c006c006f000000cccccccccccccccccccccccc
+observe buf-ntqueryvalue 4 0 0xc0000023 rl=20 -
+observe buf-ntqueryvalue 4 4 0xc0000023 rl=20 cccccccc
+observe buf-ntqueryvalue 4 8 0x80000005 rl=20 010000000c000000
+observe buf-ntqueryvalue 4 12 0x80000005 rl=20 010000000c00000068006500
+observe buf-ntqueryvalue 4 15 0x80000005 rl=20 010000000c000000680065006c006c
+observe buf-ntqueryvalue 4 16 0x80000005 rl=20 010000000c000000680065006c006c00
+observe buf-ntqueryvalue 4 20 0x0 rl=20 010000000c000000680065006c006c006f000000
+observe buf-ntqueryvalue 4 24 0x0 rl=20 010000000c000000680065006c006c006f000000cccccccc
+observe buf-ntqueryvalue 4 30 0x0 rl=20 010000000c000000680065006c006c006f000000cccccccccccccccccccc
+observe buf-ntqueryvalue 4 1000 0x0 rl=20 010000000c000000680065006c006c006f000000cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe buf-ntqueryvalue 5 0 0xc000000d rl=57005 -
+observe buf-ntqueryvalue 5 4 0xc000000d rl=57005 cccccccc
+observe buf-ntqueryvalue 5 8 0xc000000d rl=57005 cccccccccccccccc
+observe buf-ntqueryvalue 5 12 0xc000000d rl=57005 cccccccccccccccccccccccc
+observe buf-ntqueryvalue 5 15 0xc000000d rl=57005 cccccccccccccccccccccccccccccc
+observe buf-ntqueryvalue 5 16 0xc000000d rl=57005 cccccccccccccccccccccccccccccccc
+observe buf-ntqueryvalue 5 20 0xc000000d rl=57005 cccccccccccccccccccccccccccccccccccccccc
+observe buf-ntqueryvalue 5 24 0xc000000d rl=57005 cccccccccccccccccccccccccccccccccccccccccccccccc
+observe buf-ntqueryvalue 5 30 0xc000000d rl=57005 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe buf-ntqueryvalue 5 1000 0xc000000d rl=57005 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe buf-ntqueryvalue 6 0 0xc000000d rl=57005 -
+observe buf-ntqueryvalue 6 4 0xc000000d rl=57005 cccccccc
+observe buf-ntqueryvalue 6 8 0xc000000d rl=57005 cccccccccccccccc
+observe buf-ntqueryvalue 6 12 0xc000000d rl=57005 cccccccccccccccccccccccc
+observe buf-ntqueryvalue 6 15 0xc000000d rl=57005 cccccccccccccccccccccccccccccc
+observe buf-ntqueryvalue 6 16 0xc000000d rl=57005 cccccccccccccccccccccccccccccccc
+observe buf-ntqueryvalue 6 20 0xc000000d rl=57005 cccccccccccccccccccccccccccccccccccccccc
+observe buf-ntqueryvalue 6 24 0xc000000d rl=57005 cccccccccccccccccccccccccccccccccccccccccccccccc
+observe buf-ntqueryvalue 6 30 0xc000000d rl=57005 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe buf-ntqueryvalue 6 1000 0xc000000d rl=57005 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe buf-ntqueryvalue-null-resultlength 0xc0000005
+observe buf-ntqueryvalue-bad-class 0xc000000d
+observe buf-ntqueryvalue-misaligned 0x80000002
+observe buf-ntquerykey 0 0 0xc0000023 rl=22
+observe buf-ntquerykey 0 4 0xc0000023 rl=22
+observe buf-ntquerykey 0 16 0x80000005 rl=22
+observe buf-ntquerykey 0 24 0x0 rl=22 0000000006000000620075006600
+observe buf-ntquerykey 0 1000 0x0 rl=22 0000000006000000620075006600
+observe buf-ntquerykey 1 0 0xc0000023 rl=30
+observe buf-ntquerykey 1 4 0xc0000023 rl=30
+observe buf-ntquerykey 1 16 0xc0000023 rl=30
+observe buf-ntquerykey 1 24 0x80000005 rl=30
+observe buf-ntquerykey 1 1000 0x0 rl=30 00000000ffffffff0000000006000000620075006600
+observe buf-ntquerykey 2 0 0xc0000023 rl=44
+observe buf-ntquerykey 2 4 0xc0000023 rl=44
+observe buf-ntquerykey 2 16 0xc0000023 rl=44
+observe buf-ntquerykey 2 24 0xc0000023 rl=44
+observe buf-ntquerykey 2 1000 0x0 rl=44 00000000ffffffff00000000000000000000000000000000040000000a0000000c000000
+observe buf-ntquerykey 3 0 0xc0000023 rl=176
+observe buf-ntquerykey 3 4 0x80000005 rl=176
+observe buf-ntquerykey 3 16 0x80000005 rl=176
+observe buf-ntquerykey 3 24 0x80000005 rl=176
+observe buf-ntquerykey 3 1000 0x0 rl=176
+observe buf-ntquerykey 4 0 0xc0000023 rl=40
+observe buf-ntquerykey 4 4 0xc0000023 rl=40
+observe buf-ntquerykey 4 16 0xc0000023 rl=40
+observe buf-ntquerykey 4 24 0xc0000023 rl=40
+observe buf-ntquerykey 4 1000 0x0 rl=40 000000000000000000000000040000000a0000000c0000000600000000000000
+observe buf-ntquerykey 5 0 0xc0000023 rl=12
+observe buf-ntquerykey 5 4 0xc0000023 rl=12
+observe buf-ntquerykey 5 16 0x0 rl=12 00000000
+observe buf-ntquerykey 5 24 0x0 rl=12 00000000
+observe buf-ntquerykey 5 1000 0x0 rl=12 00000000
+observe buf-ntquerykey 6 0 0xc0000023 rl=4
+observe buf-ntquerykey 6 4 0x0 rl=4 -
+observe buf-ntquerykey 6 16 0x0 rl=4 -
+observe buf-ntquerykey 6 24 0x0 rl=4 -
+observe buf-ntquerykey 6 1000 0x0 rl=4 -
+observe buf-ntquerykey 7 0 0xc0000023 rl=4
+observe buf-ntquerykey 7 4 0x0 rl=4 -
+observe buf-ntquerykey 7 16 0x0 rl=4 -
+observe buf-ntquerykey 7 24 0x0 rl=4 -
+observe buf-ntquerykey 7 1000 0x0 rl=4 -
+observe buf-ntquerykey 8 0 0xc0000023 rl=4
+observe buf-ntquerykey 8 4 0x0 rl=4 -
+observe buf-ntquerykey 8 16 0x0 rl=4 -
+observe buf-ntquerykey 8 24 0x0 rl=4 -
+observe buf-ntquerykey 8 1000 0x0 rl=4 -
+observe buf-ntquerykey 9 0 0xc000000d rl=57005
+observe buf-ntquerykey 9 4 0xc000000d rl=57005
+observe buf-ntquerykey 9 16 0xc000000d rl=57005
+observe buf-ntquerykey 9 24 0xc000000d rl=57005
+observe buf-ntquerykey 9 1000 0xc000000d rl=57005
+observe buf-ntenumkey 0 0x0 rl=28 000000000c0000007300750062006b0065007900
+observe buf-ntenumkey-past-end 0x8000001a
+observe buf-ntenumkey-small 3221225507 28
+observe buf-ntenumkey 1 0x0 rl=42 0000000024000000060000000c0000007300750062006b006500790063006c007300
+observe buf-ntenumkey-past-end 0x8000001a
+observe buf-ntenumkey-small 3221225507 42
+observe buf-ntenumkey 2 0x0 rl=50 000000002c0000000600000000000000000000000000000000000000000000000000000063006c007300
+observe buf-ntenumkey-past-end 0x8000001a
+observe buf-ntenumkey-small 3221225507 50
+observe buf-ntenumkey 3 0xc000000d rl=0 -
+observe buf-ntenumkey-past-end 0xc000000d
+observe buf-ntenumkey-small 3221225485 0
+observe buf-ntenumvalue 0 0x0 rl=16 00000000010000000400000073007a00
+observe buf-ntenumvalue-past-end 0x8000001a
+observe buf-ntenumvalue 1 0x0 rl=36 0000000001000000180000000c0000000400000073007a00680065006c006c006f000000
+observe buf-ntenumvalue-past-end 0x8000001a
+observe buf-ntenumvalue 2 0x0 rl=24 00000000010000000c000000680065006c006c006f000000
+observe buf-ntenumvalue-past-end 0x8000001a
+observe buf-enumkey-small-name 234 3
+observe buf-enumkey-small-name-bytes cccccccccccccccccccccccccccccccc
+observe buf-enumkey-exact-no-nul 234 6
+observe buf-enumkey-exact 0 6
+observe buf-enumkey-small-class 234 0
+observe buf-enumvalue-small-name 234 1
+observe buf-enumvalue-small-data 234 2 12 cccccccccccccccccccccccccccccccc
+observe buf-enumvalue-past-end 259
+observe buf-enumkey-past-end 259
+observe buf-info 0 class=0 subkeys=1 maxsub=6 maxclass=3 values=4 maxname=5 maxdata=12 sd=172
+observe buf-info-empty-class-zero-buffer 0 0
+observe buf-info-reserved 87
+observe buf-info-maxname-with-40 40
+observe buf-info-maxname-after-delete 40
+observe buf-info-maxsub-21 21
+observe buf-info-maxsub-after-delete 21
+observe buf-info-maxsub-24-units 24
+observe begin-ansi 
+observe ansi-acp 1252
+observe ansi-set-sz-read-w 0 10 610062006300e9000000
+observe ansi-set-sz-no-nul-read-w 0 8 6100620063000000
+observe ansi-set-multi-read-w 0 610000006200630000000000
+observe ansi-set-expand-read-w 2500780025000000
+observe ansi-set-bin-read-w 616263
+observe ansi-set-dword-read-w 61626364
+observe ansi-set-link 0
+observe ansi-query-w 0 0 7 cccccccccccccccccccccccccccccccc
+observe ansi-query-w 1 234 7 cccccccccccccccccccccccccccccccc
+observe ansi-query-w 3 234 7 cccccccccccccccccccccccccccccccc
+observe ansi-query-w 7 0 7 68e96c6c6f8000cccccccccccccccccc
+observe ansi-query-w 8 0 7 68e96c6c6f8000cccccccccccccccccc
+observe ansi-query-w 9 0 7 68e96c6c6f8000cccccccccccccccccc
+observe ansi-query-w 100 0 7 68e96c6c6f8000006f00ac200000cccc
+observe ansi-query-w-nonul 0 4 78797a00
+observe ansi-query-w-odd 0 2
+observe ansi-query-w-multi 0 6100620000
+observe ansi-query-bin 0 3
+observe ansi-enum-value 0 2 737a00 5
+observe ansi-enum-value 0 9 737a2d6e6f2d6e756c00 4
+observe ansi-enum-value 0 5 6d756c746900 6
+observe ansi-enum-value 0 6 657870616e6400 4
+observe ansi-enum-value 0 3 62696e00 3
+observe ansi-enum-value 0 2 647700 4
+observe ansi-enum-value 0 4 6c696e6b00 2
+observe ansi-enum-value 0 1 7700 7
+observe ansi-enum-value 0 7 772d6e6f6e756c00 4
+observe ansi-enum-value 0 5 772d6f646400 2
+observe ansi-enum-value 0 7 772d6d756c746900 5
+observe ansi-enum-value 0 2 803f00 4
+observe ansi-enum-value-small-name 234 2
+observe ansi-create-key-cp1252 0
+observe ansi-key-name-as-w Caf\u00e9
+observe ansi-enum-key 0 4 436166e900
+observe ansi-enum-key-small 234 2
+observe ansi-info 0 4 9 14
+observe begin-default 
+observe default-query-none 2
+observe default-query-none-empty-name 2
+observe default-old-query-none 0 2
+observe default-old-query-missing-subkey 2 64
+observe default-old-set-creates-path 0
+observe default-old-query 0 8 760061006c000000
+observe default-old-set-dword 87
+observe default-old-set-cbdata-ignored 0
+observe default-old-set-stored 6100620063000000
+observe default-old-query-small 234 8
+observe default-old-query-dword 13 4
+observe default-old-open-null 0 1
+observe default-old-open-empty 0 1
+observe default-old-create-null 1010 0
+observe default-openex-null 0 0
+observe default-old-open-predef-null 0 1
+observe default-openex-predef-null 0 1
+observe default-old-enumkey 0
+observe default-old-enumkey-name made
+observe default-old-enumkey-small 234
+observe default-openex-null-result 87
+observe default-createex-null-result 1010
+observe default-createex-null-name 1010
+observe begin-predef 
+observe predef-made-halves 1
+observe predef-hkcr-open 0
+observe predef-hkcr-default 0 type=1 data=75007300650072000000
+observe predef-hkcr-machine-only 0 type=1 data=6d000000
+observe predef-hkcr-user-only 0 type=1 data=75000000
+observe predef-hkcr-values (empty):1:10 machine-only:1:4 user-only:1:4 end=259
+observe predef-hkcr-subkeys both msub usub end=259
+observe predef-hkcr-name 0x0 \u005cREGISTRY\u005cUSER\u005cS-1-5-21-3289802278-1561746829-1498425070-500_Classes\u005c.mwprobe-8672
+observe predef-hkcr-counts 3 3
+observe predef-hkcr-write-user 0 type=1 data=77000000
+observe predef-hkcr-write-machine 2
+observe predef-hkcr-create-sub 0 1
+observe predef-hkcr-newsub-in-user 2
+observe predef-hkcr-newsub-in-machine 0
+observe predef-hkcr-both-x 0 type=1 data=6d000000
+observe predef-hkcr-both-name 0x0 \u005cREGISTRY\u005cUSER\u005cS-1-5-21-3289802278-1561746829-1498425070-500_Classes\u005c.mwprobe-8672\u005cboth
+observe predef-hkcr-both-write-user 0 type=1 data=79000000
+observe predef-hkcr-both-write-machine 2
+observe predef-hkcr-open-machine-sub 0
+observe predef-hkcr-machine-sub-name 0x0 \u005cREGISTRY\u005cMACHINE\u005cSOFTWARE\u005cClasses\u005c.mwprobe-8672\u005cmsub
+observe predef-hkcr-delete-value-machine-only 0
+observe predef-hkcr-machine-only-after-delete 2
+observe predef-hkcr-machine-only-key-name 0x0 \u005cREGISTRY\u005cMACHINE\u005cSOFTWARE\u005cClasses\u005c.mwprobe-8672-machine-only
+observe predef-hkcr-machine-only-key-write 0 type=1 data=76000000
+observe predef-hkcr-create-top 0 1
+observe predef-hkcr-create-top-name 0x0 \u005cREGISTRY\u005cMACHINE\u005cSOFTWARE\u005cClasses\u005c.mwprobe-8672-new
+observe predef-open 0xffffffff80000000 0 same=1
+observe predef-name 0xc0000008
+observe predef-info 0xffffffff80000000 0
+observe predef-open 0xffffffff80000001 0 same=1
+observe predef-name 0xc0000008
+observe predef-info 0xffffffff80000001 0
+observe predef-open 0xffffffff80000002 0 same=1
+observe predef-name 0xc0000008
+observe predef-info 0xffffffff80000002 0
+observe predef-open 0xffffffff80000003 0 same=1
+observe predef-name 0xc0000008
+observe predef-info 0xffffffff80000003 0
+observe predef-open 0xffffffff80000004 6 same=0
+observe predef-info 0xffffffff80000004 0
+observe predef-open 0xffffffff80000005 0 same=1
+observe predef-name 0xc0000008
+observe predef-info 0xffffffff80000005 0
+observe predef-open 0xffffffff80000006 120 same=0
+observe predef-info 0xffffffff80000006 120
+observe predef-open 0xffffffff80000050 6 same=0
+observe predef-info 0xffffffff80000050 0
+observe predef-open 0xffffffff80000060 6 same=0
+observe predef-info 0xffffffff80000060 0
+observe predef-open 0x80000009 6 same=0
+observe predef-info 0x80000009 6
+observe predef-open 0x8000000f 6 same=0
+observe predef-info 0x8000000f 6
+observe predef-open 0x80000050 6 same=0
+observe predef-info 0x80000050 0
+observe predef-close-hkcu 0
+observe predef-close-hkcu-again 0
+observe predef-usable-after-close 0
+observe predef-current-config-name 0xc0000008
+observe predef-open-current-user 0
+observe predef-open-current-user-name 0x0 len=60
+observe predef-open-current-user-is-predef 0
+observe predef-open-user-classes-root 0
+observe predef-user-classes-root-name-tail 0x0 _Classes
+observe predef-open-user-classes-root-options-1 87
+observe predef-override 0
+observe predef-override-restore 0
+observe predef-override-landed 0
+observe predef-override-not-in-real-hkcu 2
+observe predef-override-bad-key 6
+observe predef-override-non-predef 6
+observe predef-connect-null 0 0
+observe predef-connect-null-name 0x0 \u005cREGISTRY\u005cMACHINE
+observe predef-connect-empty 0
+observe predef-connect-hkcu 0
+observe predef-connect-hkcr 0
+observe predef-connect-hku 0
+observe predef-connect-ex-null 0
+observe begin-wow64 
+observe wow64-create-32 0 1
+observe wow64-create-32-name 0x0 \u005cREGISTRY\u005cMACHINE\u005cSOFTWARE\u005cWow6432Node\u005cmwprobe-8672
+observe wow64-found-under-wow6432node 0
+observe wow64-not-in-64-view 0
+observe wow64-both-flags 87
+observe wow64-open-32 SOFTWARE 0 \u005cREGISTRY\u005cMACHINE\u005cSOFTWARE\u005cWow6432Node
+observe wow64-open-32 SOFTWARE\u005cClasses 0 \u005cREGISTRY\u005cMACHINE\u005cSOFTWARE\u005cClasses
+observe wow64-open-32 SOFTWARE\u005cClasses\u005cCLSID 0 \u005cREGISTRY\u005cMACHINE\u005cSOFTWARE\u005cClasses\u005cWOW6432Node\u005cCLSID
+observe wow64-open-32 SOFTWARE\u005cClasses\u005cInterface 0 \u005cREGISTRY\u005cMACHINE\u005cSOFTWARE\u005cClasses\u005cWOW6432Node\u005cInterface
+observe wow64-open-32 SOFTWARE\u005cMicrosoft 0 \u005cREGISTRY\u005cMACHINE\u005cSOFTWARE\u005cWow6432Node\u005cMicrosoft
+observe wow64-open-32 SOFTWARE\u005cMicrosoft\u005cWindows\u005cCurrentVersion 0 \u005cREGISTRY\u005cMACHINE\u005cSOFTWARE\u005cWow6432Node\u005cMicrosoft\u005cWindows\u005cCurrentVersion
+observe wow64-open-32 SOFTWARE\u005cMicrosoft\u005cWindows\u0020NT\u005cCurrentVersion 0 \u005cREGISTRY\u005cMACHINE\u005cSOFTWARE\u005cWow6432Node\u005cMicrosoft\u005cWindows\u0020NT\u005cCurrentVersion
+observe wow64-open-32 SOFTWARE\u005cMicrosoft\u005cWindows\u005cCurrentVersion\u005cRun 0 \u005cREGISTRY\u005cMACHINE\u005cSOFTWARE\u005cWow6432Node\u005cMicrosoft\u005cWindows\u005cCurrentVersion\u005cRun
+observe wow64-open-32 SOFTWARE\u005cMicrosoft\u005cCryptography 0 \u005cREGISTRY\u005cMACHINE\u005cSOFTWARE\u005cWow6432Node\u005cMicrosoft\u005cCryptography
+observe wow64-open-32 SYSTEM 0 \u005cREGISTRY\u005cMACHINE\u005cSYSTEM
+observe wow64-open-32 SYSTEM\u005cCurrentControlSet 0 \u005cREGISTRY\u005cMACHINE\u005cSYSTEM\u005cControlSet001
+observe wow64-open-32 SOFTWARE\u005cWOW6432Node 0 \u005cREGISTRY\u005cMACHINE\u005cSOFTWARE\u005cWow6432Node
+observe wow64-open-32 SOFTWARE\u005cMicrosoft\u005cWindows\u005cCurrentVersion\u005cUninstall 0 \u005cREGISTRY\u005cMACHINE\u005cSOFTWARE\u005cWow6432Node\u005cMicrosoft\u005cWindows\u005cCurrentVersion\u005cUninstall
+observe wow64-hkcu-software 0
+observe wow64-hkcu-software-name 0x0 \u005cREGISTRY\u005cUSER\u005cS-1-5-21-3289802278-1561746829-1498425070-500\u005cSOFTWARE
+observe wow64-hkcr-clsid 0
+observe wow64-hkcr-clsid-name 0x0 \u005cREGISTRY\u005cMACHINE\u005cSOFTWARE\u005cClasses\u005cWOW6432Node\u005cCLSID
+observe wow64-relative-through-32-handle 0
+observe wow64-delete-ex-32 0
+observe wow64-delete-ex-bad-reserved 87
+observe wow64-query-reflection 0 1
+observe wow64-disable-reflection 0
+observe begin-notify 
+observe notify-lastset-own-value 0 before=0 after=1
+observe notify-name-own-value 0 before=1 after=1
+observe notify-name-new-subkey 0 before=1 after=1
+observe notify-lastset-new-subkey 0 before=1 after=1
+observe notify-lastset-sub-value-no-tree 0 before=1 after=1
+observe notify-lastset-sub-value-tree 0 before=1 after=1
+observe notify-name-under-sub-no-tree 0 before=1 after=1
+observe notify-name-under-sub-tree 0 before=1 after=1
+observe notify-lastset-delete-value 0 before=1 after=1
+observe notify-security-own 0 before=1 after=1
+observe notify-attributes-own-value 0 before=1 after=1
+observe notify-one-shot-second-change 0
+observe notify-two-on-one-handle 0 0 1 1
+observe notify-close-signals 1
+observe notify-delete-signals 1
+observe notify-async-null-event 87
+observe notify-bad-filter 87
+observe notify-zero-filter 0
+observe notify-thread-agnostic 0
+observe notify-sync 1 1 0
+observe notify-nt-async 0x103 iosb-before=03010000cccccccc0000000000000000 iosb-after=0c010000cccccccc0000000000000000
+observe notify-nt-with-buffer 0x103
+observe notify-nt-null-iosb 0xc0000005
+observe notify-nt-bad-filter 0xc000000d
+observe notify-nt-close 0x103 0b010000cccccccc0000000000000000
+observe notify-multiple 0xc000000d 0 03010000cccccccc0000000000000000
+observe notify-multiple-count-2 0xc000000d
+observe begin-nt 
+observe nt-create-absolute 0 1
+observe nt-open-upcased-no-ci 0x0
+observe nt-open \u005cRegistry 0x0
+observe nt-open-name 0x0 \u005cREGISTRY
+observe nt-open \u005cREGISTRY\u005cMACHINE 0x0
+observe nt-open-name 0x0 \u005cREGISTRY\u005cMACHINE
+observe nt-open \u005cRegistry\u005cMachine\u005c 0x0
+observe nt-open-name 0x0 \u005cREGISTRY\u005cMACHINE
+observe nt-open \u005cRegistry\u005cUser 0x0
+observe nt-open-name 0x0 \u005cREGISTRY\u005cUSER
+observe nt-open \u005cRegistry\u005cMachine\u005cSOFTWARE\u005c..\u005cSOFTWARE 0xc0000034
+observe nt-open \u005cRegistry\u005c\u005cMachine 0x0
+observe nt-open-name 0x0 \u005cREGISTRY\u005cMACHINE
+observe nt-open \u005c??\u005cHKLM 0xc0000034
+observe nt-open \u005cRegistry\u005cNonexistent 0xc0000034
+observe nt-open Registry\u005cMachine 0xc000003b
+observe nt-open \u005cregistry\u005cmachine\u005csoftware\u005cclasses 0x0
+observe nt-open-name 0x0 \u005cREGISTRY\u005cMACHINE\u005cSOFTWARE\u005cClasses
+observe nt-create-missing-parent 0xc0000034
+observe nt-create-two-levels-existing-parent 0 1
+observe nt-create-options 0x0 0x0
+observe nt-openex-options 0x0 0x0
+observe nt-create-options 0x1 0x0
+observe nt-openex-options 0x1 0xc00000f2
+observe nt-create-options 0x2 0x0
+observe nt-openex-options 0x2 0xc00000f2
+observe nt-create-options 0x4 0xc0000022
+observe nt-openex-options 0x4 0xc0000034
+observe nt-create-options 0x8 0x0
+observe nt-openex-options 0x8 0x0
+observe nt-create-options 0x10 0x0
+observe nt-openex-options 0x10 0x0
+observe nt-create-options 0x20 0xc000000d
+observe nt-openex-options 0x20 0xc00000f2
+observe nt-create-options 0x40 0xc000000d
+observe nt-openex-options 0x40 0xc00000f2
+observe nt-create-options 0x80 0xc000000d
+observe nt-openex-options 0x80 0xc00000f2
+observe nt-create-options 0xffffffff 0xc000000d
+observe nt-openex-options 0xffffffff 0xc00000f2
+observe nt-create-titleindex 0x0
+observe nt-node-info 9f64b6caed74dd0100000000240000000a0000000c0000007400690074006c00650064004b006c00610073007300
+observe nt-create-null-oa 0xc0000005
+observe nt-open-null-name 0xc0000005
+observe nt-open-empty-no-root 0xc000003b
+observe nt-open-bad-length 0xc000000d
+observe nt-open-bad-attributes 0xc000000d
+observe nt-open-odd-length 0xc0000033
+observe nt-open-event-root 0xc0000024
+observe nt-open-null-handle-ptr 0xc0000005
+observe nt-rename-collision 0xc0000121
+observe nt-rename-same-other-case 0xc0000121
+observe nt-after-rename a Abs oa oc oe of ren1 ren2 titled ob end=259
+observe nt-rename-backslash 0xc000000d
+observe nt-rename-empty 0xc000000d
+observe nt-rename-null 0xc0000005
+observe nt-rename-read-only-handle 0xc0000022
+observe nt-rename-write-handle 0x0
+observe nt-set-write-time 0x0 0x1d0000000000000
+observe nt-set-write-time-short 0xc0000004
+observe nt-set-info-class 0 0xc0000004
+observe nt-set-info-class 1 0x0
+observe nt-set-info-class 2 0x0
+observe nt-set-info-class 3 0x0
+observe nt-set-info-class 4 0x0
+observe nt-set-info-class 5 0x0
+observe nt-set-info-class 6 0xc0000003
+observe nt-set-info-class 7 0xc0000003
+observe nt-flags-after-set 0x0 030000000000000003000000
+observe nt-query-multiple 0x0 bl=12 req=12 8/0/1 4/8/4 6f006e006500000002000000cccccccc
+observe nt-query-multiple-small 2147483653 12
+observe nt-query-multiple-missing 0xc0000034
+observe nt-flush 0x0
+observe nt-query-open-subkeys-nonroot 3221225485 0
+observe nt-set-value-titleindex 0x0
+observe nt-value-full-info 00000000040000001800000004000000040000007400690001000000
+observe nt-delete-default-absent 0xc0000034
+observe nt-set-value-null-name 0xc0000005
+observe nt-set-value-null-data 0xc0000005
+observe nt-set-value-null-data-0 0x0
+observe begin-tree 
+observe tree-copy 0
+observe tree-copy-values pre:4:4:09000000 (empty):1:8:6400650066000000 d:4:4:01000000 end=259
+observe tree-copy-subkeys s1 vol end=259
+observe tree-copy-class klass
+observe tree-copy-volatile-flags 000000000100000000000000
+observe tree-copy-subkey 0
+observe tree-copy-subkey-subkeys s1 s2 vol end=259
+observe tree-copy-missing 2
+observe tree-copy-onto-self 0
+observe tree-delete-null 0
+observe tree-after-delete-null-values end=259
+observe tree-after-delete-null-subkeys end=259
+observe tree-delete-named 0
+observe tree-src-gone 2
+observe tree-delete-missing 2
+observe tree-src-handle-after 1018
+observe tree-setkeyvalue-creates-path 0
+observe tree-setkeyvalue-null-subkey 0
+observe tree-deletekeyvalue 0
+observe tree-deletekeyvalue-missing-key 2
+observe tree-getvalue-sz-any 0 type=1 size=8 6100620063000000
+observe tree-getvalue-size-sz-any 0 10
+observe tree-getvalue-sz-as-dword 1630 type=1 size=8 6100620063000000cccccccccccccccc
+observe tree-getvalue-size-sz-as-dword 1630 10
+observe tree-getvalue-sz-nonul 0 type=1 size=8 6100620063000000
+observe tree-getvalue-size-sz-nonul 0 10
+observe tree-getvalue-sz-nonul-exact 234 type=1 size=10 cccccccccccccccccccccccccccccccc
+observe tree-getvalue-size-sz-nonul-exact 0 10
+observe tree-getvalue-sz-nonul-plus2 0 type=1 size=8 6100620063000000
+observe tree-getvalue-size-sz-nonul-plus2 0 10
+observe tree-getvalue-sz-small 234 type=1 size=10 cccccccccccccccccccccccccccccccc
+observe tree-getvalue-size-sz-small 0 10
+observe tree-getvalue-sz-small-zero 234 type=1 size=10 00000000cccccccccccccccccccccccc
+observe tree-getvalue-size-sz-small-zero 0 10
+observe tree-getvalue-exp 0 type=1 size=30 43003a005c00570069006e0064006f00770073005c007800000078000000
+observe tree-getvalue-size-exp 0 30
+observe tree-getvalue-exp-as-expand 1630 type=1 size=30 43003a005c00570069006e0064006f00
+observe tree-getvalue-size-exp-as-expand 1630 30
+observe tree-getvalue-exp-noexpand 0 type=2 size=30 2500530079007300740065006d0052006f006f00740025005c0078000000
+observe tree-getvalue-size-exp-noexpand 0 32
+observe tree-getvalue-exp-any-noexpand 0 type=2 size=30 2500530079007300740065006d0052006f006f00740025005c0078000000
+observe tree-getvalue-size-exp-any-noexpand 0 32
+observe tree-getvalue-exp-small 234 type=1 size=30 cccccccccccccccccccccccccccccccc
+observe tree-getvalue-size-exp-small 0 30
+observe tree-getvalue-dw 0 type=4 size=4 07000000
+observe tree-getvalue-size-dw 0 4
+observe tree-getvalue-dw-small 234 type=4 size=4 cccccccccccccccccccccccccccccccc
+observe tree-getvalue-size-dw-small 0 4
+observe tree-getvalue-qw 0 type=11 size=8 3132333435363738
+observe tree-getvalue-size-qw 0 8
+observe tree-getvalue-qw-as-dword 1630 type=11 size=8 3132333435363738cccccccccccccccc
+observe tree-getvalue-size-qw-as-dword 1630 8
+observe tree-getvalue-multi-nonul 0 type=7 size=10 61000000620000000000
+observe tree-getvalue-size-multi-nonul 0 12
+observe tree-getvalue-missing 2 type=0 size=64 cccccccccccccccccccccccccccccccc
+observe tree-getvalue-size-missing 2 0
+observe tree-getvalue-no-flags 87 type=99 size=64 cccccccccccccccccccccccccccccccc
+observe tree-getvalue-size-no-flags 87 0
+observe tree-getvalue-bad-flags 0 type=1 size=8 6100620063000000
+observe tree-getvalue-size-bad-flags 0 10
+observe tree-getvalue-subkey-wow 0 type=1 size=8 6100620063000000
+observe tree-getvalue-size-subkey-wow 0 10
+observe tree-getvalue-subkey-default-missing 2
+observe tree-query-multiple 0 tot=20 8/0/1 4/8/4 8/12/11
+observe tree-query-multiple-small 234 20
+observe tree-query-multiple-null-buffer 998 0
+observe tree-query-multiple-missing 2
+observe begin-security 
+observe security-get 0x1 122 36 0 ctl=0x8000 sddl=O:BA
+observe security-get 0x2 122 48 0 ctl=0x8000 sddl=G:S-1-5-21-3289802278-1561746829-1498425070-513
+observe security-get 0x4 122 128 0 ctl=0x8004 sddl=D:(A;OICI;KA;;;LA)(A;OICI;KA;;;SY)(A;OICI;KA;;;BA)(A;OICI;KR;;;RC)
+observe security-get 0x8 5 0 5 
+observe security-get 0x7 122 172 0 ctl=0x8004 sddl=O:BAG:S-1-5-21-3289802278-1561746829-1498425070-513D:(A;OICI;KA;;;LA)(A;OICI;KA;;;SY)(A;OICI;KA;;;BA)(A;OICI;KR;;;RC)
+observe security-hklm-software ctl=0x9404 sddl=O:BAG:SYD:PAI(A;CI;KR;;;BU)(A;CI;KA;;;BA)(A;CI;KA;;;SY)(A;CI;KA;;;CO)(A;CI;KR;;;AC)(A;CI;KR;;;S-1-15-3-1024-1065365936-1281604716-3511738428-1654721687-432734479-3232135806-4053264122-3456934681)
+observe security-set-dacl 0
+observe security-after-set ctl=0x8004 sddl=D:(A;OICI;KA;;;WD)(A;;KR;;;BA)
+observe security-child-inherits ctl=0x8004 sddl=D:(A;OICI;KA;;;WD)
+observe security-set-owner-missing 87
+observe security-set-nothing 0
+observe security-set-null 87
+observe security-get-small 122
+observe security-get-small-size 72
+observe begin-misc 
+observe misc-create-transacted-bad 6
+observe misc-create-transacted-null 6700
+observe misc-open-transacted-null 6700
+observe misc-delete-transacted-null 6700
+observe misc-disable-predefined-cache 0
+observe misc-disable-predefined-cache-ex 0
+observe misc-flush-hkcu 0
+observe misc-flush-hklm 0
+observe begin-connect 
+observe predef-connect-own-name 0
+observe predef-connect-own-name-no-slashes 0
+observe cleanup-hkcu-tree 2
+observe cleanup-hkcu-key 5
+observe cleanup-hklm-tree 0
+observe cleanup-hklm-key 2
+m9 registry probe: done

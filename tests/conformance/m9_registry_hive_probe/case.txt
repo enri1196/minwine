@@ -1,8 +1,8 @@
-# M9 Task 19: the registry probe's hive-file part and its other risky calls
+# M9 Task 19: part A of the registry hive probe
 # (tests/guest-progs/m9_registry_hive_probe.c): data up to 64 MiB + 1,
 # RegSaveKey(Ex) in each format with hex dumps of the saved hives,
-# RegLoadAppKey, RegRestoreKey, RegLoadKey/RegUnLoadKey, NtCompressKey,
-# NtCompactKeys, RegReplaceKey and a loaded hive's busy root, step by step.
+# RegLoadAppKey and RegRestoreKey, step by step (part B, the hive-wide
+# calls, is m9_registry_hive_probe_b).
 # No verdict and no golden: every line is an observe line. Native Windows
 # only, run on its own after m9_registry_probe.
 exe = m9_registry_hive_probe.exe

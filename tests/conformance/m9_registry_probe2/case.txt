@@ -1,0 +1,13 @@
+# M9 Task 19: follow-ups to m9_registry_probe's native run r3
+# (tests/guest-progs/m9_registry_probe2.c): the RtlUpcaseUnicodeChar table,
+# change notification case by case on fresh handles, queued changes,
+# NtNotifyChangeMultipleKeys, volatile subkey order, HKCR merged values and
+# subkeys, KeyValueFullInformation offsets, a renamed key's last write
+# time, waiting on a key. No verdict and no golden: every line is an
+# observe line. Native Windows only.
+exe = m9_registry_probe2.exe
+since = M9
+oracle = no
+timeout-seconds = 280
+profiles = native-windows
+release-profiles = native-windows

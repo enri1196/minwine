@@ -27,6 +27,9 @@
 
 #include "regprobe.h"
 
+// Each part runs only some of the steps.
+#pragma clang diagnostic ignored "-Wunused-function"
+
 
 static void dump_file(const char *label, const WCHAR *path, int full) {
     HANDLE f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, 0, OPEN_EXISTING, 0, 0);
@@ -347,9 +350,15 @@ void entry(void) {
     cu_root = mk(HKEY_CURRENT_USER, p);
     t = cu_root ? mk(cu_root, L"hive") : 0;
     obs("env-roots", "", t != 0);
+#ifndef PART_B
     int ok = t && family("values", step_values) && family("save", step_save) && family("app", step_app) &&
-             family("restore", step_restore) && family("load", step_load) && family("compact", step_compact) &&
+             family("restore", step_restore);
+#else
+    // Part B needs saved files of its own: the save step again, then the
+    // calls that take hive-wide locks.
+    int ok = t && family("save", step_save) && family("load", step_load) && family("compact", step_compact) &&
              family("replace", step_replace) && family("busy-root", step_busy_root);
+#endif
     if (!ok) {
         out("m9 registry hive probe: incomplete\n");
         ExitProcess(0);
