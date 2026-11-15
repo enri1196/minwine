@@ -1,2 +1,3 @@
 # schema=1 commit host run engines
 65028791038a cachyos-pc 1793104541998157728-203753 minwine:this-build,wine:wine-11.20,proton:GE-Proton11-7
+f5d592ec5bbf cachyos-pc 1794782501733104898-1131634 minwine:this-build,wine:no,proton:GE-Proton11-7
