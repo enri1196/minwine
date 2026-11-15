@@ -137,6 +137,10 @@ impl<H: Host> Runtime<H> {
         if pe.is_dll {
             return Err(NtStatus::INVALID_IMAGE_FORMAT);
         }
+        // A manifest Windows would refuse fails the creation here, in the
+        // parent (D314: error 14001, 1006 or 14105).
+        let read = |p: &str| self.read_file(p);
+        crate::actctx::process_context(&read, &image, &bytes).map_err(|e| NtStatus(e.status()))?;
         drop(bytes);
         // The directory: it must open as one.
         let cwd = utf16_string(&req.current_directory)?;

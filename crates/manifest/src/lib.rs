@@ -85,11 +85,12 @@ impl Error {
     }
 
     /// The NTSTATUS behind [`Error::win32`]: `STATUS_SXS_CANT_GEN_ACTCTX`,
-    /// `STATUS_FILE_INVALID`, `STATUS_SXS_MANIFEST_TOO_BIG`.
+    /// `STATUS_FILE_INVALID`, and for an oversized manifest the
+    /// FACILITY_WIN32 form of 14105.
     pub fn status(self) -> u32 {
         match self {
             Error::Empty => 0xC000_0098,
-            Error::TooBig => 0xC015_0034,
+            Error::TooBig => 0xC007_0000 | ERROR_SXS_MANIFEST_TOO_BIG,
             Error::Buffer => 0xC000_0023,
             _ => 0xC015_0002,
         }

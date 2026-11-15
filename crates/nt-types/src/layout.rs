@@ -52,6 +52,8 @@ pub mod teb {
     /// stores here.
     pub const LAST_STATUS_VALUE: usize = 0x1250;
     pub const DEALLOCATION_STACK: usize = 0x1478;
+    /// `PACTIVATION_CONTEXT_STACK ActivationContextStackPointer` (D315).
+    pub const ACTIVATION_CONTEXT_STACK_POINTER: usize = 0x2C8;
     pub const TLS_SLOTS: usize = 0x1480;
     /// `TLS_MINIMUM_AVAILABLE` slots in the TEB itself.
     pub const TLS_SLOT_COUNT: usize = 64;
@@ -91,6 +93,9 @@ pub mod peb {
     pub const IMAGE_SUBSYSTEM: usize = 0x128;
     pub const IMAGE_SUBSYSTEM_MAJOR_VERSION: usize = 0x12C;
     pub const IMAGE_SUBSYSTEM_MINOR_VERSION: usize = 0x130;
+    /// The process default and system default compiled contexts (D314).
+    pub const ACTIVATION_CONTEXT_DATA: usize = 0x2F8;
+    pub const SYSTEM_DEFAULT_ACTIVATION_CONTEXT_DATA: usize = 0x308;
     /// `PRTL_BITMAP TlsExpansionBitmap` and `ULONG TlsExpansionBitmapBits[32]`.
     pub const TLS_EXPANSION_BITMAP: usize = 0x238;
     pub const TLS_EXPANSION_BITMAP_BITS: usize = 0x240;

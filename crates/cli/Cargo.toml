@@ -18,6 +18,7 @@ path = "src/child.rs"
 
 [dependencies]
 pe.workspace = true
+manifest.workspace = true
 runtime.workspace = true
 nt-layer.workspace = true
 gateway.workspace = true

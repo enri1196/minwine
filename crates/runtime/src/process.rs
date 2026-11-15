@@ -274,6 +274,26 @@ pub fn build<H: Host>(vm: &mut Vm<H>, spec: &ProcessSpec, exe: &ExeInfo) -> Resu
     Ok(Process { image_base: exe.base, entry: exe.entry, peb, teb, stack_base, stack_limit, deallocation_stack: stack })
 }
 
+/// Place the compiled activation contexts read-only and name them in the
+/// PEB (D314): `ActivationContextData` (absent without a manifest) and
+/// `SystemDefaultActivationContextData`.
+pub fn place_activation_contexts<H: Host>(
+    vm: &mut Vm<H>,
+    peb: u64,
+    process: Option<&[u8]>,
+    system: &[u8],
+) -> Result<(), RunError> {
+    let mut put = |field: usize, blob: &[u8]| -> Result<(), RunError> {
+        let b = blob.to_vec();
+        let at = place(vm, "activation context", None, b.len(), Protect::ReadOnly, |_| Ok(b))?;
+        vm.write(peb + field as u64, &at.to_le_bytes()).map_err(vm_err("PEB"))
+    };
+    if let Some(p) = process {
+        put(layout::peb::ACTIVATION_CONTEXT_DATA, p)?;
+    }
+    put(layout::peb::SYSTEM_DEFAULT_ACTIVATION_CONTEXT_DATA, system)
+}
+
 /// A new thread's stack and TEB (M6).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ThreadMemory {

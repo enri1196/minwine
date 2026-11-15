@@ -39,42 +39,80 @@ fn child(b: &[u8], dir: usize, id: Option<u32>, directory: bool) -> Result<usize
     }
     Err(PeError::MissingVersion)
 }
-/// Return the root VS_VERSION_INFO block directly from a raw file. Headers,
-/// section raw ranges, directory offsets, payload and root value are bounded.
-pub fn version(file: &[u8]) -> Result<&[u8], PeError> {
-    if u16at(file, 0)? != 0x5a4d {
-        return Err(PeError::InvalidHeader);
+/// A raw file's section table, for mapping RVAs to file ranges.
+struct Raw<'a> {
+    file: &'a [u8],
+    sections: usize,
+    count: usize,
+    /// The resource directory's RVA and size (0 when absent).
+    res: (u32, u32),
+}
+
+impl<'a> Raw<'a> {
+    fn new(file: &'a [u8]) -> Result<Self, PeError> {
+        if u16at(file, 0)? != 0x5a4d {
+            return Err(PeError::InvalidHeader);
+        }
+        let nt = u32at(file, 0x3c)? as usize;
+        if u32at(file, nt)? != 0x4550 || u16at(file, nt + 4)? != 0x8664 {
+            return Err(PeError::InvalidHeader);
+        }
+        let opt = nt + 24;
+        let opts = u16at(file, nt + 20)? as usize;
+        if opts < 136 || u16at(file, opt)? != 0x20b || u32at(file, opt + 108)? < 3 {
+            return Err(PeError::InvalidHeader);
+        }
+        span(file, opt, opts)?;
+        let sections = opt + opts;
+        let count = u16at(file, nt + 6)? as usize;
+        if count == 0 || count > 96 {
+            return Err(PeError::InvalidHeader);
+        }
+        span(file, sections, 40 * count)?;
+        Ok(Raw { file, sections, count, res: (u32at(file, opt + 128)?, u32at(file, opt + 132)?) })
     }
-    let nt = u32at(file, 0x3c)? as usize;
-    if u32at(file, nt)? != 0x4550 || u16at(file, nt + 4)? != 0x8664 {
-        return Err(PeError::InvalidHeader);
-    }
-    let opt = nt + 24;
-    let opts = u16at(file, nt + 20)? as usize;
-    if opts < 136 || u16at(file, opt)? != 0x20b || u32at(file, opt + 108)? < 3 {
-        return Err(PeError::InvalidHeader);
-    }
-    span(file, opt, opts)?;
-    let sections = opt + opts;
-    let count = u16at(file, nt + 6)? as usize;
-    if count == 0 || count > 96 {
-        return Err(PeError::InvalidHeader);
-    }
-    span(file, sections, 40 * count)?;
-    let raw = |rva: u32, n: u32| -> Result<&[u8], PeError> {
-        for i in 0..count {
-            let s = sections + 40 * i;
-            let start = u32at(file, s + 12)?;
-            let size = u32at(file, s + 16)?;
+
+    fn raw(&self, rva: u32, n: u32) -> Result<&'a [u8], PeError> {
+        for i in 0..self.count {
+            let s = self.sections + 40 * i;
+            let start = u32at(self.file, s + 12)?;
+            let size = u32at(self.file, s + 16)?;
             if rva >= start && rva - start <= size && n <= size - (rva - start) {
-                let offset = u32at(file, s + 20)? as usize + (rva - start) as usize;
-                return span(file, offset, n as usize);
+                let offset = u32at(self.file, s + 20)? as usize + (rva - start) as usize;
+                return span(self.file, offset, n as usize);
             }
         }
         Err(PeError::InvalidResource)
+    }
+}
+
+/// The data of resource type `kind`, ID `id`, its first language, from a
+/// raw file; `None` when the file has no such resource. An exe's manifest
+/// is `RT_MANIFEST` (24) ID 1 in any language (D314, run r1).
+pub fn resource(file: &[u8], kind: u32, id: u32) -> Result<Option<&[u8]>, PeError> {
+    let img = Raw::new(file)?;
+    let (rva, size) = img.res;
+    if rva == 0 || size == 0 {
+        return Ok(None);
+    }
+    let res = img.raw(rva, size)?;
+    let found = |r: Result<usize, PeError>| match r {
+        Ok(p) => Ok(Some(p)),
+        Err(PeError::MissingVersion) => Ok(None),
+        Err(e) => Err(e),
     };
-    let rva = u32at(file, opt + 128)?;
-    let size = u32at(file, opt + 132)?;
+    let Some(names) = found(child(res, 0, Some(kind), true))? else { return Ok(None) };
+    let Some(langs) = found(child(res, names, Some(id), true))? else { return Ok(None) };
+    let Some(entry) = found(child(res, langs, None, false))? else { return Ok(None) };
+    Ok(Some(img.raw(u32at(res, entry)?, u32at(res, entry + 4)?)?))
+}
+
+/// Return the root VS_VERSION_INFO block directly from a raw file. Headers,
+/// section raw ranges, directory offsets, payload and root value are bounded.
+pub fn version(file: &[u8]) -> Result<&[u8], PeError> {
+    let img = Raw::new(file)?;
+    let raw = |rva, n| img.raw(rva, n);
+    let (rva, size) = img.res;
     if rva == 0 || size == 0 {
         return Err(PeError::MissingResource);
     }
@@ -115,6 +153,18 @@ mod tests {
         for off in [0, 1, 0x80, u32::MAX] {
             b[60..64].copy_from_slice(&off.to_le_bytes());
             assert!(version(&b).is_err());
+        }
+    }
+    #[test]
+    fn resource_lookups_bound_hostile_headers() {
+        for n in 0..200 {
+            assert!(resource(&[0u8; 200][..n], 24, 1).is_err());
+        }
+        let mut b = [0u8; 200];
+        b[..2].copy_from_slice(&0x5a4du16.to_le_bytes());
+        for off in [0, 1, 0x80, u32::MAX] {
+            b[60..64].copy_from_slice(&off.to_le_bytes());
+            assert!(resource(&b, 24, 1).is_err());
         }
     }
     #[test]

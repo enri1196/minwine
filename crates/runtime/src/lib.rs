@@ -41,6 +41,7 @@ use nt_types::layout::{GUEST_END, GUEST_START};
 use sys::entry::GuestReturn;
 use threads::{Current, ThreadInfo};
 
+pub mod actctx;
 mod apc;
 pub mod callbacks;
 pub mod children;
@@ -486,6 +487,12 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
         .read_file(&format!(r"\??\{image_path}"))
         .map_err(|status| RunError::Status { what: format!("reading {image_path}"), status })?;
     let (image, base) = rt.load_process_modules(image_path, &exe)?;
+    // The manifest, before any guest code (D314): a bad one ends the start.
+    let read = |p: &str| rt.read_file(p);
+    let context = actctx::process_context(&read, image_path, &exe).map_err(|e| RunError::Status {
+        what: format!("the side-by-side configuration of {image_path} (manifest error {e:?})"),
+        status: NtStatus(e.status()),
+    })?;
     let cwd = rt
         .open_directory(&startup.current_directory)
         .map_err(|status| RunError::Status { what: "opening the current directory".into(), status })?;
@@ -503,6 +510,8 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
         current_directory: cwd,
     };
     let p = rt.with_vm(|vm| process::build(vm, &spec, &process::ExeInfo::new(&image, base)))?;
+    let system = actctx::system_default();
+    rt.with_vm(|vm| process::place_activation_contexts(vm, p.peb, context.as_deref(), &system))?;
     rt.process_started(p.peb)
         .map_err(|status| RunError::Status { what: "registering the process PEB".into(), status })?;
     rt.set_peb(p.peb)?;

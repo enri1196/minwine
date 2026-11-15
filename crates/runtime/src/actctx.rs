@@ -1,0 +1,218 @@
+//! The process's activation contexts at startup (D314, D316): the exe's
+//! manifest compiled with its dependencies, and the system default
+//! context, both placed before ntdll's initialization and named by the PEB.
+
+use manifest::blob::{ASM_PRIVATE, ASM_STORE};
+use manifest::compile::{self, Ident, Source};
+use manifest::{Error, schema, store, text};
+use nt_types::NtStatus;
+
+/// One manifest the context is built from.
+struct Item {
+    text: String,
+    dir: String,
+    manifest: String,
+    flags: u32,
+}
+
+/// Manifests read through NT file requests (`read` takes an NT path).
+struct HostSource<'r> {
+    read: &'r dyn Fn(&str) -> Result<Vec<u8>, NtStatus>,
+    /// The application directory, without a trailing backslash.
+    app_dir: String,
+    items: Vec<Item>,
+}
+
+fn decode(bytes: &[u8]) -> Result<String, Error> {
+    let mut scratch = vec![0u8; text::scratch_len(bytes)];
+    Ok(text::decode(bytes, &mut scratch)?.to_string())
+}
+
+/// The identity a manifest declares for itself.
+struct OwnIdentity(Option<Ident>);
+
+impl<'a> schema::Visitor<'a> for OwnIdentity {
+    fn identity(&mut self, id: &schema::Identity<'a>) -> Result<(), Error> {
+        self.0 = Some(Ident::of(id, false)?);
+        Ok(())
+    }
+}
+
+impl HostSource<'_> {
+    fn add(&mut self, text: String, dir: String, manifest: String, flags: u32) -> usize {
+        if let Some(i) = self.items.iter().position(|it| it.manifest.eq_ignore_ascii_case(&manifest)) {
+            return i;
+        }
+        self.items.push(Item { text, dir, manifest, flags });
+        self.items.len() - 1
+    }
+
+    /// A private assembly at `path` (D316): its own identity must name the
+    /// same assembly and, when one was asked for, the same version.
+    fn private(&mut self, path: &str, id: &Ident) -> Result<Option<usize>, Error> {
+        let Ok(bytes) = (self.read)(&format!(r"\??\{path}")) else { return Ok(None) };
+        let text = decode(&bytes)?;
+        let mut own = OwnIdentity(None);
+        schema::parse(&text, &mut own)?;
+        let Some(own) = own.0 else { return Ok(None) };
+        if !own.name.as_str().eq_ignore_ascii_case(id.name.as_str())
+            || (id.version.is_some() && own.version != id.version)
+        {
+            return Ok(None);
+        }
+        let dir = path.rsplit_once('\\').map_or(String::new(), |(d, _)| d.to_string());
+        Ok(Some(self.add(text, dir, path.to_string(), ASM_PRIVATE)))
+    }
+}
+
+impl Source for HostSource<'_> {
+    fn text(&self, i: usize) -> &str {
+        &self.items[i].text
+    }
+    fn dir(&self, i: usize) -> &str {
+        &self.items[i].dir
+    }
+    fn manifest_path(&self, i: usize) -> &str {
+        &self.items[i].manifest
+    }
+    fn flags(&self, i: usize) -> u32 {
+        self.items[i].flags
+    }
+
+    fn load(&mut self, _from: usize, id: &Ident) -> Result<Option<usize>, Error> {
+        // The store: the prefix's file, or the same built-in text when an
+        // older prefix lacks it.
+        let mut buf = [0u8; 512];
+        if let Some(name) = store::file_name(id, &mut buf) {
+            let path = format!(r"{}\{name}", store::DIR);
+            let text = match (self.read)(&format!(r"\??\{path}")) {
+                Ok(bytes) => Some(decode(&bytes)?),
+                Err(_) => store::FILES.iter().find(|(n, _)| *n == name).map(|(_, t)| t.to_string()),
+            };
+            if let Some(text) = text {
+                return Ok(Some(self.add(text, store::FILES_DIR.to_string(), path, ASM_STORE)));
+            }
+        }
+        // Private assemblies, in Microsoft's documented probing order for
+        // manifest files.
+        let name = id.name.as_str();
+        if name.is_empty() || name.contains(['\\', '/', ':']) || name == "." || name == ".." {
+            return Ok(None);
+        }
+        let app = self.app_dir.clone();
+        if let Some(i) = self.private(&format!(r"{app}\{name}.manifest"), id)? {
+            return Ok(Some(i));
+        }
+        self.private(&format!(r"{app}\{name}\{name}.manifest"), id)
+    }
+}
+
+fn build(src: &mut HostSource<'_>) -> Result<Vec<u8>, Error> {
+    let r = compile::roster(src)?;
+    let n = compile::compile(src, &r, &mut [])?;
+    let mut out = vec![0u8; n];
+    compile::compile(src, &r, &mut out)?;
+    Ok(out)
+}
+
+/// The exe's compiled context, `None` without a manifest: its
+/// `RT_MANIFEST` ID 1 resource in any language, otherwise
+/// `<exe>.manifest` (D314, run r1).
+pub fn process_context(
+    read: &dyn Fn(&str) -> Result<Vec<u8>, NtStatus>,
+    image_path: &str,
+    exe: &[u8],
+) -> Result<Option<Vec<u8>>, Error> {
+    let (bytes, manifest_path) = match pe::resource_file::resource(exe, 24, 1) {
+        Ok(Some(b)) => (b.to_vec(), image_path.to_string()),
+        _ => {
+            let path = format!("{image_path}.manifest");
+            match read(&format!(r"\??\{path}")) {
+                Ok(b) => (b, path),
+                Err(_) => return Ok(None),
+            }
+        }
+    };
+    let text = decode(&bytes)?;
+    let app_dir = image_path.rsplit_once('\\').map_or(String::new(), |(d, _)| d.to_string());
+    let mut src = HostSource { read, app_dir: app_dir.clone(), items: Vec::new() };
+    src.items.push(Item { text, dir: app_dir, manifest: manifest_path, flags: 0 });
+    build(&mut src).map(Some)
+}
+
+/// The system default context: Common-Controls 5.82 (D316).
+pub fn system_default() -> Vec<u8> {
+    let none = |_: &str| -> Result<Vec<u8>, NtStatus> { Err(NtStatus::OBJECT_NAME_NOT_FOUND) };
+    let mut src = HostSource { read: &none, app_dir: String::new(), items: Vec::new() };
+    src.items.push(Item {
+        text: store::COMCTL5.to_string(),
+        dir: store::FILES_DIR.to_string(),
+        manifest: format!(r"{}\{}", store::DIR, store::FILES[1].0),
+        flags: ASM_STORE,
+    });
+    build(&mut src).expect("the built-in 5.82 manifest compiles")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use manifest::blob::{self, Blob};
+
+    const ROOT: &str = concat!(
+        "<assembly xmlns=\"urn:schemas-microsoft-com:asm.v1\" manifestVersion=\"1.0\">",
+        "<dependency><dependentAssembly><assemblyIdentity type=\"win32\" name=\"Microsoft.Windows.Common-Controls\" ",
+        "version=\"6.0.0.0\" processorArchitecture=\"*\" publicKeyToken=\"6595b64144ccf1df\" language=\"*\"/>",
+        "</dependentAssembly></dependency>",
+        "<dependency><dependentAssembly><assemblyIdentity type=\"win32\" name=\"Vendor.Lib\" version=\"1.2.0.0\" ",
+        "processorArchitecture=\"amd64\"/></dependentAssembly></dependency></assembly>"
+    );
+    const LIB: &str = concat!(
+        "<assembly xmlns=\"urn:schemas-microsoft-com:asm.v1\" manifestVersion=\"1.0\">",
+        "<assemblyIdentity type=\"win32\" name=\"Vendor.Lib\" version=\"1.2.0.0\" processorArchitecture=\"amd64\"/>",
+        "<file name=\"vlib.dll\"/></assembly>"
+    );
+
+    fn files(path: &str) -> Result<Vec<u8>, NtStatus> {
+        match path {
+            r"\??\C:\app\a.exe.manifest" => Ok(ROOT.as_bytes().to_vec()),
+            r"\??\C:\app\Vendor.Lib\Vendor.Lib.manifest" => Ok(LIB.as_bytes().to_vec()),
+            _ => Err(NtStatus::OBJECT_NAME_NOT_FOUND),
+        }
+    }
+
+    #[test]
+    fn an_external_manifest_with_store_and_private_dependencies() {
+        let b = process_context(&files, r"C:\app\a.exe", b"not a PE").unwrap().unwrap();
+        let blob = Blob::new(&b).unwrap();
+        assert_eq!(blob.count(blob::S_ASSEMBLY), 3);
+        assert_eq!(blob.assembly(1).flags, ASM_STORE, "the store's built-in text when the prefix lacks the file");
+        assert_eq!(blob.assembly(2).flags, ASM_PRIVATE, "the subdirectory probe");
+        let f = blob.find(blob::S_DLL, "vlib.dll".encode_utf16()).unwrap();
+        let path: String = char::decode_utf16(blob.units(blob.dll_path(&f))).map(|c| c.unwrap()).collect();
+        assert_eq!(path, r"C:\app\Vendor.Lib\vlib.dll");
+    }
+
+    #[test]
+    fn no_manifest_a_wrong_private_version_and_a_bad_manifest() {
+        assert_eq!(process_context(&files, r"C:\app\b.exe", b"x").unwrap(), None);
+        let wrong = |p: &str| -> Result<Vec<u8>, NtStatus> {
+            match p {
+                r"\??\C:\app\a.exe.manifest" => Ok(ROOT.as_bytes().to_vec()),
+                r"\??\C:\app\Vendor.Lib.manifest" => Ok(LIB.replace("1.2.0.0", "1.3.0.0").into_bytes()),
+                _ => Err(NtStatus::OBJECT_NAME_NOT_FOUND),
+            }
+        };
+        assert_eq!(process_context(&wrong, r"C:\app\a.exe", b"x"), Err(Error::MissingDependency));
+        let empty = |_: &str| -> Result<Vec<u8>, NtStatus> { Ok(Vec::new()) };
+        assert_eq!(process_context(&empty, r"C:\app\a.exe", b"x"), Err(Error::Empty));
+    }
+
+    #[test]
+    fn the_system_default_redirects_comctl32_to_5_82() {
+        let b = system_default();
+        let blob = Blob::new(&b).unwrap();
+        assert_eq!(blob.assembly(0).version, [5, 82, 19041, 1]);
+        assert!(blob.find(blob::S_DLL, "comctl32.dll".encode_utf16()).is_some());
+        assert!(blob.find(blob::S_CLASS, "Button".encode_utf16()).is_some());
+    }
+}

@@ -47,6 +47,47 @@ fn ensure_dir(base: &Path, relative: &str) -> io::Result<PathBuf> {
     Ok(dir)
 }
 
+/// Is there a file `name` in `dir`, in any case?
+fn present(dir: &Path, name: &str) -> io::Result<bool> {
+    Ok(fs::read_dir(dir)?
+        .any(|e| e.is_ok_and(|e| e.file_name().to_str().is_some_and(|n| n.eq_ignore_ascii_case(name)))))
+}
+
+/// Publish `bytes` as `dir/name` completely or not at all: a temporary
+/// file linked into place, so concurrent launchers never see a partial
+/// file and an existing one stays.
+fn publish(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let stamp =
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(io::Error::other)?.as_nanos();
+    let temp =
+        dir.join(format!(".minwine-install-{}-{stamp}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+    let mut file = OpenOptions::new().write(true).create_new(true).open(&temp)?;
+    let result = (|| {
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        match fs::hard_link(&temp, dir.join(name)) {
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(()),
+            other => other,
+        }
+    })();
+    let _ = fs::remove_file(&temp);
+    result
+}
+
+/// The built-in assembly store's manifests (D316), where missing. A
+/// failure does not stop the run: the resolver falls back to the same
+/// built-in text.
+fn write_store(drive_c: &Path) -> io::Result<()> {
+    let dir = ensure_dir(drive_c, "Windows/WinSxS/Manifests")?;
+    for (name, text) in manifest::store::FILES {
+        if !present(&dir, name)? {
+            publish(&dir, name, text.as_bytes())?;
+        }
+    }
+    Ok(())
+}
+
 impl Prefix {
     pub fn new(path: &Path, user: Option<&str>) -> io::Result<Self> {
         let user = user.filter(|u| valid_component(u)).unwrap_or("minwine").to_string();
@@ -61,17 +102,15 @@ impl Prefix {
         // does not stop the run: the first registry access opens the store
         // again and reports the error to the program.
         let _ = registry::Store::create_if_missing(path, &user);
+        let _ = write_store(&drive_c);
         Ok(Self { drive_c: drive_c.canonicalize()?, user, system32 })
     }
 
     /// Install complete copies only when the name is absent. Atomic link
     /// publication tolerates concurrent launchers; existing DLLs stay intact.
     pub fn install(&self, source: &Path) -> io::Result<()> {
-        let dest = &self.system32;
         for name in ["ntdll.dll", "kernelbase.dll", "kernel32.dll", "user32.dll", "ucrtbase.dll", "msvcrt.dll"] {
-            let exists = fs::read_dir(dest)?
-                .any(|e| e.is_ok_and(|e| e.file_name().to_str().is_some_and(|n| n.eq_ignore_ascii_case(name))));
-            if exists {
+            if present(&self.system32, name)? {
                 continue;
             }
             let bytes = match fs::read(source.join(name)) {
@@ -79,27 +118,7 @@ impl Prefix {
                 Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
                 Err(e) => return Err(e),
             };
-            static NEXT: AtomicU64 = AtomicU64::new(0);
-            let stamp = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_err(io::Error::other)?
-                .as_nanos();
-            let temp = dest.join(format!(
-                ".minwine-install-{}-{stamp}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
-            let mut file = OpenOptions::new().write(true).create_new(true).open(&temp)?;
-            let result = (|| {
-                file.write_all(&bytes)?;
-                file.sync_all()?;
-                match fs::hard_link(&temp, dest.join(name)) {
-                    Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(()),
-                    other => other,
-                }
-            })();
-            let _ = fs::remove_file(&temp);
-            result?;
+            publish(&self.system32, name, &bytes)?;
         }
         Ok(())
     }
@@ -131,6 +150,22 @@ impl Prefix {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_new_prefix_has_the_assembly_store_and_keeps_edited_files() {
+        let base = std::env::temp_dir().join(format!("minwine-prefix-store-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let p = Prefix::new(&base, Some("tester")).unwrap();
+        let dir = p.drive_c.join("Windows/WinSxS/Manifests");
+        for (name, text) in manifest::store::FILES {
+            assert_eq!(fs::read_to_string(dir.join(name)).unwrap(), *text);
+        }
+        let first = dir.join(manifest::store::FILES[0].0);
+        fs::write(&first, "edited").unwrap();
+        Prefix::new(&base, Some("tester")).unwrap();
+        assert_eq!(fs::read_to_string(&first).unwrap(), "edited", "an existing file stays");
+        let _ = fs::remove_dir_all(&base);
+    }
 
     #[test]
     fn home_contract() {

@@ -20,6 +20,7 @@ version = "0.0.0"
 dependencies = [
  "gateway",
  "guest-mem",
+ "manifest",
  "nt-abi",
  "nt-layer",
  "nt-types",
@@ -215,6 +216,7 @@ dependencies = [
  "gateway",
  "guest-mem",
  "loader",
+ "manifest",
  "nt-abi",
  "nt-layer",
  "nt-types",
