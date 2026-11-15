@@ -179,10 +179,25 @@ fn build_cli(root: &Path) -> Result<PathBuf> {
     Ok(root.join("target/release/minwine"))
 }
 
-fn common_import(dll: &str, name: &str, crt: bool) -> bool {
+/// Which DLLs beyond ntdll, kernel32 and kernelbase a workload may import:
+/// the CRT for `printf`, advapi32 for the `registry-*` workloads.
+#[derive(Clone, Copy)]
+struct Extra {
+    crt: bool,
+    advapi: bool,
+}
+
+impl Extra {
+    fn of(id: &str) -> Extra {
+        Extra { crt: id == "printf", advapi: id.starts_with("registry-") }
+    }
+}
+
+fn common_import(dll: &str, name: &str, extra: Extra) -> bool {
     let dll = dll.to_ascii_lowercase();
     (["ntdll.dll", "kernel32.dll", "kernelbase.dll"].contains(&dll.as_str())
-        || (crt && (dll == "ucrtbase.dll" || (dll.starts_with("api-ms-win-crt-") && dll.ends_with(".dll")))))
+        || (extra.crt && (dll == "ucrtbase.dll" || (dll.starts_with("api-ms-win-crt-") && dll.ends_with(".dll"))))
+        || (extra.advapi && dll == "advapi32.dll"))
         && !name.is_empty()
         && !name.to_ascii_lowercase().starts_with("minwine")
 }
@@ -194,7 +209,7 @@ fn common_binary(path: &Path, workload: &Workload) -> Result<()> {
     if pe.is_lib
         || !pe.is_64
         || pe.imports.is_empty()
-        || pe.imports.iter().any(|i| !common_import(i.dll, &i.name, workload.id == "printf"))
+        || pe.imports.iter().any(|i| !common_import(i.dll, &i.name, Extra::of(&workload.id)))
     {
         return Err(format!(
             "{}: expected an x64 exe importing only common Windows APIs, not private calls",
@@ -1682,7 +1697,9 @@ mod tests {
 
     #[test]
     fn refuses_private_imports_and_noncommon_dlls() {
-        for crt in [false, true] {
+        let none = Extra { crt: false, advapi: false };
+        let crt_only = Extra { crt: true, advapi: false };
+        for crt in [none, crt_only, Extra::of("registry-query")] {
             assert!(common_import("NTDLL.DLL", "NtQueryInformationProcess", crt));
             assert!(!common_import("ntdll.dll", "MinwineLog", crt));
             assert!(!common_import("kernel32.dll", "minwinePrivate", crt));
@@ -1691,11 +1708,14 @@ mod tests {
             assert!(!common_import("msvcrt.dll", "fprintf", crt));
         }
         for dll in ["UCRTBASE.DLL", "api-ms-win-crt-stdio-l1-1-0.dll"] {
-            assert!(common_import(dll, "fprintf", true));
-            assert!(!common_import(dll, "fprintf", false));
-            assert!(!common_import(dll, "MinwinePrivate", true));
-            assert!(!common_import(dll, "", true));
+            assert!(common_import(dll, "fprintf", crt_only));
+            assert!(!common_import(dll, "fprintf", none));
+            assert!(!common_import(dll, "MinwinePrivate", crt_only));
+            assert!(!common_import(dll, "", crt_only));
         }
+        assert!(common_import("ADVAPI32.dll", "RegOpenKeyExW", Extra::of("registry-hkcr")));
+        assert!(!common_import("advapi32.dll", "RegOpenKeyExW", Extra::of("printf")));
+        assert!(!common_import("advapi32.dll", "MinwineQueryKeySecurity", Extra::of("registry-query")));
     }
 
     #[test]

@@ -60,7 +60,9 @@ equal the operation count. Ticks and frequency come from the engine's
 `QueryPerformanceCounter`. A `host` workload writes exactly
 `MWBENCH 1 <id> entry` at its entry point. Unsupported imports, a guest
 failure or any other output fail the run instead of producing a timing.
-Imports must be standard Windows exports, never `Minwine*`.
+Imports must be standard Windows exports, never `Minwine*`: ntdll, kernel32
+and kernelbase, plus the CRT for `printf` and advapi32 for the `registry-*`
+workloads.
 
 | workload | what one operation is |
 |---|---|
