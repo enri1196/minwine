@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-15
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D322
 - **Superseded by:** —
 
 **Decision.** combase marshals interface pointers between apartments of
