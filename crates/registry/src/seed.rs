@@ -142,6 +142,18 @@ fn entries(ctx: &Context<'_>) -> Vec<Entry> {
             )],
             ..key(Machine, r"SYSTEM\ControlSet001\Hardware Profiles\Current")
         },
+        // Level 2: the 32-bit view's nodes (D305; Microsoft Learn, "Registry
+        // Keys Affected by WOW64": SOFTWARE\Wow6432Node, the Classes nodes,
+        // and the link Wow6432Node\Classes to Classes\Wow6432Node).
+        Entry { level: 2, ..key(Machine, r"SOFTWARE\Wow6432Node") },
+        Entry { level: 2, ..key(Machine, r"SOFTWARE\Classes\Wow6432Node") },
+        Entry {
+            level: 2,
+            flags: flags::LINK,
+            values: vec![("SymbolicLinkValue", REG_LINK, link(r"\REGISTRY\MACHINE\SOFTWARE\Classes\Wow6432Node"))],
+            ..key(Machine, r"SOFTWARE\Wow6432Node\Classes")
+        },
+        Entry { level: 2, ..key(HiveKind::Classes, "Wow6432Node") },
         // The user's Software key, and its Classes key: the classes hive
         // (Microsoft Learn, "HKEY_CLASSES_ROOT Key"; mounted at
         // \REGISTRY\USER\<SID>_Classes, D304).

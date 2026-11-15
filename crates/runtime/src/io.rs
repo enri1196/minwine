@@ -738,6 +738,7 @@ impl Loop {
             Operation::Write { offset, data } => (true, offset, data),
             Operation::Listen | Operation::Notify { .. } => unreachable!("completes on readiness"),
             Operation::Control { .. } => unreachable!("runs on the blocking executor (D302)"),
+            Operation::KeyNotify => unreachable!("completed by the registry (D306)"),
         };
         let offset = if stream { 0 } else { offset.and_then(|o| u64::try_from(o).ok()).unwrap_or(0) };
         let len = buf.len();
@@ -1150,7 +1151,8 @@ impl Loop {
                         Operation::Read { .. }
                         | Operation::Listen
                         | Operation::Notify { .. }
-                        | Operation::Control { .. } => Vec::new(),
+                        | Operation::Control { .. }
+                        | Operation::KeyNotify => Vec::new(),
                     };
                     let c = Completion { id: job.job.id, result: Err(NtStatus::IO_DEVICE_ERROR), staging };
                     self.shared.sink.complete(c);

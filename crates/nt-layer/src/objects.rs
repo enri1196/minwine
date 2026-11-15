@@ -65,6 +65,14 @@ pub(crate) fn duplicate(
             let want = match &object {
                 Object::Process | Object::Child(_) => nt_types::sync::process::MAPPING.map(access),
                 Object::ChildThread(_) => nt_types::sync::thread::MAPPING.map(access),
+                // A duplicate cannot add rights to a key (D305).
+                Object::Key(_) => {
+                    let want = nt_types::registry::MAPPING.map(access & !nt_types::registry::access::WOW64_RES);
+                    if want & !granted != 0 {
+                        return Err(NtStatus::ACCESS_DENIED);
+                    }
+                    want
+                }
                 Object::Thread(_) => nt_types::sync::thread::MAPPING.map(access),
                 Object::Sync(s) => crate::waits::mapping(s.kind).map(access),
                 Object::IoCompletion(_) => nt_types::sync::io_completion::MAPPING.map(access),
@@ -115,6 +123,7 @@ fn type_name(o: &Object) -> &'static str {
         Object::File(_) | Object::StdStream(_) | Object::NullDevice | Object::NamedPipeRoot => "File",
         Object::Process | Object::Child(_) => "Process",
         Object::Thread(_) | Object::ChildThread(_) => "Thread",
+        Object::Key(_) => "Key",
         Object::Sync(s) => match s.kind {
             nt_abi::SyncKind::Event => "Event",
             nt_abi::SyncKind::Mutant => "Mutant",
@@ -184,6 +193,7 @@ pub(crate) fn query(
                 Object::Sync(s) => s.name.clone().unwrap_or_default(),
                 Object::Section(s) => s.name.clone().unwrap_or_default(),
                 Object::IoCompletion(p) => p.name.clone().unwrap_or_default(),
+                Object::Key(k) => b.registry.key_name(k).unwrap_or_default(),
             };
             unicode(&name, 16)
         }

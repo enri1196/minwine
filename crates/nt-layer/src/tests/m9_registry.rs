@@ -1,0 +1,575 @@
+//! The registry calls (M9 Task 19, D305 to D307) against `VecMemory`: the
+//! rules native runs r3 to r6 measured, argument errors included. Each test
+//! has its own prefix, so its own store (D304).
+
+use std::path::PathBuf;
+
+use guest_mem::{GuestMemory, GuestMemoryExt, VecMemory};
+use nt_abi::Limits;
+use nt_types::layout::object_attributes as oa;
+use nt_types::registry::{access as ka, key_class as kc, notify as nf, options as ko, value_class as vc};
+use nt_types::{Handle, NtStatus, RawCall, Sysno};
+
+use crate::pending::{CopyFault, CopyOut};
+use crate::{CallCtx, NtLayer, Roots, Streams, SystemInfo, Vfs};
+
+const CTX: CallCtx = CallCtx { pid: 8, tid: 12 };
+
+const OUT: u64 = 0x1_0000;
+const DISP: u64 = 0x1_0008;
+const RLEN: u64 = 0x1_0010;
+const IOSB: u64 = 0x1_0020;
+const OA: u64 = 0x1_0100;
+const NAME: u64 = 0x1_0200;
+const VNAME: u64 = 0x4_0000;
+const DATA: u64 = 0x2_0000;
+const BUF: u64 = 0x3_0000;
+
+struct Mem<'a>(&'a VecMemory);
+
+impl CopyOut for Mem<'_> {
+    fn write(&mut self, addr: u64, data: &[u8]) -> Result<(), CopyFault> {
+        self.0.write(addr, data).map_err(|_| CopyFault)
+    }
+}
+
+/// A prefix (with `drive_c`) of its own, removed on drop.
+struct Prefix(PathBuf);
+
+impl Prefix {
+    fn new(name: &str) -> Prefix {
+        let p = std::env::temp_dir().join(format!("minwine-reg-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&p);
+        std::fs::create_dir_all(p.join("drive_c")).unwrap();
+        Prefix(p)
+    }
+
+    fn layer(&self) -> NtLayer {
+        let vfs = Vfs::new(&Roots { drive_c: &self.0.join("drive_c"), system32: None, work: None }).unwrap();
+        let streams = Streams::new(Box::new(std::io::empty()), Box::new(std::io::sink()), Box::new(std::io::sink()));
+        NtLayer::new(streams, vfs, SystemInfo { number_of_processors: 1, physical_pages: 1 })
+    }
+}
+
+impl Drop for Prefix {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+struct R {
+    b: NtLayer,
+    m: VecMemory,
+}
+
+fn u(s: &str) -> Vec<u16> {
+    s.encode_utf16().collect()
+}
+
+fn sz(s: &str) -> Vec<u8> {
+    s.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect()
+}
+
+impl R {
+    fn new(p: &Prefix) -> R {
+        let m = VecMemory::new();
+        m.map(OUT, 0x100).map(OA, 0x100).map(NAME, 0x2000).map(VNAME, 0x1_0000).map(DATA, 0x1_0000).map(BUF, 0x1_0000);
+        R { b: p.layer(), m }
+    }
+
+    fn call(&mut self, nr: Sysno, args: &[u64]) -> NtStatus {
+        let req = match nt_abi::decode(&RawCall::new(nr, args), &self.m, &Limits::default()) {
+            Ok(r) => r,
+            Err(s) => return s,
+        };
+        let reply = self.b.handle(&CTX, req);
+        let c = nt_abi::complete(&reply, &self.m);
+        if let Some(h) = c.orphan {
+            self.b.close_orphan(h);
+        }
+        self.b.publish_registry(&mut Mem(&self.m));
+        c.status
+    }
+
+    /// A `UNICODE_STRING` at `at` (its text 16 bytes after).
+    fn ustr(&self, at: u64, units: &[u16]) {
+        let bytes: Vec<u8> = units.iter().flat_map(|c| c.to_le_bytes()).collect();
+        self.m.write(at, &(bytes.len() as u16).to_le_bytes()).unwrap();
+        self.m.write(at + 2, &(bytes.len() as u16).to_le_bytes()).unwrap();
+        self.m.write_u64(at + 8, at + 16).unwrap();
+        self.m.write(at + 16, &bytes).unwrap();
+    }
+
+    fn oa(&self, root: Handle, name: &str) {
+        self.m.write(OA, &[0u8; 48]).unwrap();
+        self.m.write_u32(OA + oa::LENGTH as u64, oa::SIZE as u32).unwrap();
+        self.m.write_u64(OA + oa::ROOT_DIRECTORY as u64, root.0).unwrap();
+        self.m.write_u64(OA + oa::OBJECT_NAME as u64, NAME).unwrap();
+        self.m.write_u32(OA + oa::ATTRIBUTES as u64, 0x40).unwrap();
+        self.ustr(NAME, &u(name));
+    }
+
+    fn create(&mut self, root: Handle, name: &str, access: u32, options: u32) -> (NtStatus, Handle, u32) {
+        self.oa(root, name);
+        self.m.write_u64(OUT, 0).unwrap();
+        self.m.write_u32(DISP, 0).unwrap();
+        let s = self.call(Sysno::NtCreateKey, &[OUT, access as u64, OA, 0, 0, options as u64, DISP]);
+        (s, Handle(self.m.read_u64(OUT).unwrap()), self.m.read_u32(DISP).unwrap())
+    }
+
+    fn mk(&mut self, root: Handle, name: &str) -> Handle {
+        let (s, h, _) = self.create(root, name, ka::ALL, 0);
+        assert_eq!(s, NtStatus::SUCCESS, "{name}");
+        h
+    }
+
+    fn open(&mut self, root: Handle, name: &str, access: u32, options: u32) -> (NtStatus, Handle) {
+        self.oa(root, name);
+        self.m.write_u64(OUT, 0).unwrap();
+        let s = self.call(Sysno::NtOpenKeyEx, &[OUT, access as u64, OA, options as u64]);
+        (s, Handle(self.m.read_u64(OUT).unwrap()))
+    }
+
+    fn set(&mut self, h: Handle, name: &str, ty: u32, data: &[u8]) -> NtStatus {
+        self.ustr(VNAME, &u(name));
+        self.m.write(DATA, data).unwrap();
+        self.call(Sysno::NtSetValueKey, &[h.0, VNAME, 0, ty as u64, DATA, data.len() as u64])
+    }
+
+    fn query_value(&mut self, h: Handle, name: &str, class: u32, len: u32) -> (NtStatus, Vec<u8>, u32) {
+        self.ustr(VNAME, &u(name));
+        self.m.write(BUF, &[0xCC; 256]).unwrap();
+        self.m.write_u32(RLEN, 0xDEAD).unwrap();
+        let s = self.call(Sysno::NtQueryValueKey, &[h.0, VNAME, class as u64, BUF, len as u64, RLEN]);
+        (s, self.m.read_vec(BUF, len.min(256) as usize).unwrap(), self.m.read_u32(RLEN).unwrap())
+    }
+
+    fn query_key(&mut self, h: Handle, class: u32, len: u32) -> (NtStatus, Vec<u8>, u32) {
+        self.m.write_u32(RLEN, 0xDEAD).unwrap();
+        let s = self.call(Sysno::NtQueryKey, &[h.0, class as u64, BUF, len as u64, RLEN]);
+        let rl = self.m.read_u32(RLEN).unwrap();
+        (s, self.m.read_vec(BUF, (len.min(rl)) as usize).unwrap(), rl)
+    }
+
+    fn name_of(&mut self, h: Handle) -> String {
+        let (s, b, _) = self.query_key(h, kc::NAME, 4096);
+        assert_eq!(s, NtStatus::SUCCESS);
+        let n = u32::from_le_bytes(b[..4].try_into().unwrap()) as usize;
+        String::from_utf16_lossy(&b[4..4 + n].chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>())
+    }
+
+    fn enum_names(&mut self, h: Handle) -> Vec<String> {
+        let mut out = Vec::new();
+        for i in 0.. {
+            let s = self.call(Sysno::NtEnumerateKey, &[h.0, i, kc::BASIC as u64, BUF, 4096, RLEN]);
+            if s == NtStatus::NO_MORE_ENTRIES {
+                break;
+            }
+            assert_eq!(s, NtStatus::SUCCESS);
+            let b = self.m.read_vec(BUF, 4096).unwrap();
+            let n = u32::from_le_bytes(b[12..16].try_into().unwrap()) as usize;
+            out.push(String::from_utf16_lossy(
+                &b[16..16 + n].chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>(),
+            ));
+        }
+        out
+    }
+
+    fn close(&mut self, h: Handle) -> NtStatus {
+        self.call(Sysno::NtClose, &[h.0])
+    }
+}
+
+fn machine(r: &mut R) -> Handle {
+    let (s, h) = r.open(Handle::NULL, r"\Registry\Machine", ka::ALL, 0);
+    assert_eq!(s, NtStatus::SUCCESS);
+    h
+}
+
+#[test]
+fn names_paths_and_argument_errors() {
+    let p = Prefix::new("names");
+    let mut r = R::new(&p);
+    let (s, k, d) = r.create(Handle::NULL, r"\Registry\Machine\SOFTWARE\Test", ka::ALL, 0);
+    assert_eq!((s, d), (NtStatus::SUCCESS, 1));
+    assert_eq!(r.name_of(k), r"\REGISTRY\MACHINE\SOFTWARE\Test");
+    let (s, again, d) = r.create(Handle::NULL, r"\registry\MACHINE\software\TEST", ka::READ, 0);
+    assert_eq!((s, d), (NtStatus::SUCCESS, 2), "case-insensitive; opened");
+    assert_eq!(r.name_of(again), r"\REGISTRY\MACHINE\SOFTWARE\Test", "the spelling kept");
+    // Empty components and a trailing separator are skipped (r3).
+    let (s, sub, _) = r.create(k, r"a\\b", ka::ALL, 0);
+    assert_eq!(s, NtStatus::OBJECT_NAME_NOT_FOUND, "a is missing: only the last component is created");
+    let a = r.mk(k, "a");
+    let (s, sub2, _) = r.create(k, r"a\\b\", ka::ALL, 0);
+    assert_eq!(s, NtStatus::SUCCESS);
+    assert_eq!(r.name_of(sub2), r"\REGISTRY\MACHINE\SOFTWARE\Test\a\b");
+    let _ = (sub, a);
+    // `.` and `..` are names.
+    let dot = r.mk(k, "..");
+    assert_eq!(r.name_of(dot), r"\REGISTRY\MACHINE\SOFTWARE\Test\..");
+    // Absolute and relative syntax.
+    assert_eq!(r.open(Handle::NULL, "Registry\\Machine", ka::READ, 0).0, NtStatus::OBJECT_PATH_SYNTAX_BAD);
+    assert_eq!(r.open(k, r"\a", ka::READ, 0).0, NtStatus::OBJECT_PATH_SYNTAX_BAD);
+    assert_eq!(r.open(Handle::NULL, r"\??\HKLM", ka::READ, 0).0, NtStatus::OBJECT_NAME_NOT_FOUND);
+    assert_eq!(r.open(Handle::NULL, r"\Registry\Nonexistent", ka::READ, 0).0, NtStatus::OBJECT_NAME_NOT_FOUND);
+    let (s, root) = r.open(Handle::NULL, r"\Registry", ka::READ, 0);
+    assert_eq!(s, NtStatus::SUCCESS);
+    assert_eq!(r.name_of(root), r"\REGISTRY");
+    assert_eq!(r.enum_names(root), ["A", "MACHINE", "USER"]);
+    // Name lengths (r3: 256 units, 257 refused).
+    assert_eq!(r.create(k, &"k".repeat(256), ka::ALL, 0).0, NtStatus::SUCCESS);
+    assert_eq!(r.create(k, &"k".repeat(257), ka::ALL, 0).0, NtStatus::INVALID_PARAMETER);
+    // OBJECT_ATTRIBUTES errors.
+    assert_eq!(r.call(Sysno::NtCreateKey, &[OUT, ka::ALL as u64, 0, 0, 0, 0, 0]), NtStatus::ACCESS_VIOLATION);
+    r.oa(Handle::NULL, "x");
+    r.m.write_u64(OA + oa::OBJECT_NAME as u64, 0).unwrap();
+    assert_eq!(r.call(Sysno::NtOpenKey, &[OUT, ka::READ as u64, OA]), NtStatus::ACCESS_VIOLATION);
+    r.oa(k, "x");
+    r.m.write(NAME, &3u16.to_le_bytes()).unwrap();
+    assert_eq!(r.call(Sysno::NtOpenKey, &[OUT, ka::READ as u64, OA]), NtStatus::OBJECT_NAME_INVALID);
+    r.oa(k, "x");
+    r.m.write_u32(OA + oa::LENGTH as u64, 0).unwrap();
+    assert_eq!(r.call(Sysno::NtOpenKey, &[OUT, ka::READ as u64, OA]), NtStatus::INVALID_PARAMETER);
+    r.oa(k, "a");
+    r.m.write_u32(OA + oa::ATTRIBUTES as u64, 0x8000_0040).unwrap();
+    assert_eq!(r.call(Sysno::NtOpenKey, &[OUT, ka::READ as u64, OA]), NtStatus::INVALID_PARAMETER);
+    r.oa(Handle(0x1234), "a");
+    assert_eq!(r.call(Sysno::NtOpenKey, &[OUT, ka::READ as u64, OA]), NtStatus::INVALID_HANDLE);
+    r.oa(k, "a");
+    assert_eq!(r.call(Sysno::NtOpenKey, &[0, ka::READ as u64, OA]), NtStatus::ACCESS_VIOLATION);
+    // Options and access.
+    assert_eq!(r.create(k, "o", ka::ALL, 0x20).0, NtStatus::INVALID_PARAMETER);
+    assert_eq!(r.open(k, "a", ka::READ, ko::VOLATILE).0, NtStatus::INVALID_PARAMETER_4);
+    assert_eq!(r.open(k, "a", 0, 0).0, NtStatus::ACCESS_DENIED, "zero access (r3)");
+    assert_eq!(r.open(k, "a", ka::READ | 0x0010_0000, 0).0, NtStatus::ACCESS_DENIED, "SYNCHRONIZE (r4)");
+    assert_eq!(r.open(k, "a", ka::READ | ka::WOW64_32KEY | ka::WOW64_64KEY, 0).0, NtStatus::INVALID_PARAMETER);
+    r.oa(k, "t");
+    assert_eq!(
+        r.call(Sysno::NtCreateKeyTransacted, &[OUT, ka::ALL as u64, OA, 0, 0, 0, DISP, 0]),
+        NtStatus::INVALID_TRANSACTION
+    );
+    assert_eq!(
+        r.call(Sysno::NtCreateKeyTransacted, &[OUT, ka::ALL as u64, OA, 0, 0, 0, DISP, 0x44]),
+        NtStatus::INVALID_HANDLE
+    );
+    // Depth: the full path is at most 512 components (r3).
+    let mut cur = r.mk(k, "deep");
+    let mut made = 0;
+    loop {
+        let (s, h, _) = r.create(cur, "d", ka::ALL, 0);
+        if s != NtStatus::SUCCESS {
+            assert_eq!(s, NtStatus::INVALID_PARAMETER);
+            break;
+        }
+        cur = h;
+        made += 1;
+    }
+    // REGISTRY, MACHINE, SOFTWARE, Test, deep: 5 components, then 507.
+    assert_eq!(made, 507);
+}
+
+#[test]
+fn values_and_information_classes() {
+    let p = Prefix::new("values");
+    let mut r = R::new(&p);
+    let m = machine(&mut r);
+    let k = r.mk(m, r"SOFTWARE\buf");
+    assert_eq!(r.set(k, "sz", 1, &sz("hello")), NtStatus::SUCCESS);
+    // As r3 printed them (`buf-ntqueryvalue`).
+    let (s, b, rl) = r.query_value(k, "sz", vc::BASIC, 12);
+    assert_eq!((s, rl), (NtStatus::BUFFER_OVERFLOW, 16));
+    assert_eq!(&b[..12], [0, 0, 0, 0, 1, 0, 0, 0, 4, 0, 0, 0]);
+    let (s, b, rl) = r.query_value(k, "sz", vc::BASIC, 8);
+    assert_eq!((s, rl, b[0]), (NtStatus::BUFFER_TOO_SMALL, 16, 0xCC), "nothing copied");
+    let (s, b, rl) = r.query_value(k, "sz", vc::PARTIAL, 1000);
+    assert_eq!((s, rl), (NtStatus::SUCCESS, 24));
+    assert_eq!(&b[12..24], &sz("hello")[..]);
+    assert_eq!(r.query_value(k, "SZ", vc::FULL, 20).0, NtStatus::BUFFER_OVERFLOW, "case-insensitive");
+    assert_eq!(r.query_value(k, "absent", vc::BASIC, 100).0, NtStatus::OBJECT_NAME_NOT_FOUND);
+    assert_eq!(r.query_value(k, "sz", 5, 100).0, NtStatus::INVALID_PARAMETER);
+    // Argument errors.
+    r.ustr(VNAME, &u("sz"));
+    assert_eq!(r.call(Sysno::NtQueryValueKey, &[k.0, VNAME, 2, BUF + 1, 64, RLEN]), NtStatus::DATATYPE_MISALIGNMENT);
+    assert_eq!(r.call(Sysno::NtQueryValueKey, &[k.0, VNAME, 2, BUF, 64, 0]), NtStatus::ACCESS_VIOLATION);
+    assert_eq!(r.call(Sysno::NtQueryValueKey, &[k.0, 0, 2, BUF, 64, RLEN]), NtStatus::ACCESS_VIOLATION);
+    assert_eq!(r.call(Sysno::NtSetValueKey, &[k.0, VNAME, 0, 4, 0, 4]), NtStatus::ACCESS_VIOLATION);
+    assert_eq!(r.call(Sysno::NtSetValueKey, &[k.0, VNAME, 0, 4, 0, 0]), NtStatus::SUCCESS, "no data, size 0");
+    assert_eq!(r.set(k, &"v".repeat(16_384), 4, &[1, 0, 0, 0]), NtStatus::INVALID_PARAMETER);
+    assert_eq!(r.set(k, &"v".repeat(16_383), 4, &[1, 0, 0, 0]), NtStatus::SUCCESS);
+    // Key classes (r3 `buf-ntquerykey`): sizes and statuses.
+    let (s, _, rl) = r.query_key(k, kc::BASIC, 16);
+    assert_eq!((s, rl), (NtStatus::BUFFER_OVERFLOW, 22));
+    assert_eq!(r.query_key(k, kc::FULL, 24).0, NtStatus::BUFFER_TOO_SMALL);
+    let (s, b, _) = r.query_key(k, kc::FULL, 100);
+    assert_eq!(s, NtStatus::SUCCESS);
+    assert_eq!(u32::from_le_bytes(b[32..36].try_into().unwrap()), 2, "two values");
+    assert_eq!(u32::from_le_bytes(b[36..40].try_into().unwrap()), 16_383 * 2, "the longest name, in bytes");
+    assert_eq!(r.query_key(k, kc::FLAGS, 4).0, NtStatus::BUFFER_TOO_SMALL);
+    assert_eq!(r.query_key(k, 9, 100).0, NtStatus::INVALID_PARAMETER);
+    // Enumeration.
+    assert_eq!(r.call(Sysno::NtEnumerateValueKey, &[k.0, 5, 0, BUF, 100, RLEN]), NtStatus::NO_MORE_ENTRIES);
+    assert_eq!(r.call(Sysno::NtEnumerateKey, &[k.0, 0, 0, BUF, 100, RLEN]), NtStatus::NO_MORE_ENTRIES);
+    assert_eq!(r.call(Sysno::NtEnumerateKey, &[k.0, 0, kc::NAME as u64, BUF, 100, RLEN]), NtStatus::INVALID_PARAMETER);
+    // Deleting values.
+    r.ustr(VNAME, &u("SZ"));
+    assert_eq!(r.call(Sysno::NtDeleteValueKey, &[k.0, VNAME]), NtStatus::SUCCESS);
+    assert_eq!(r.call(Sysno::NtDeleteValueKey, &[k.0, VNAME]), NtStatus::OBJECT_NAME_NOT_FOUND);
+    // NtQueryMultipleValueKey: packed, the entries written (r3).
+    r.set(k, "m1", 1, &sz("one"));
+    r.set(k, "m2", 4, &2u32.to_le_bytes());
+    let entries = BUF + 0x1000;
+    r.ustr(VNAME, &u("m1"));
+    r.ustr(VNAME + 0x100, &u("m2"));
+    r.m.write_u64(entries, VNAME).unwrap();
+    r.m.write_u64(entries + 24, VNAME + 0x100).unwrap();
+    r.m.write_u32(RLEN, 64).unwrap();
+    assert_eq!(r.call(Sysno::NtQueryMultipleValueKey, &[k.0, entries, 2, BUF, RLEN, DISP]), NtStatus::SUCCESS);
+    assert_eq!((r.m.read_u32(RLEN).unwrap(), r.m.read_u32(DISP).unwrap()), (12, 12));
+    assert_eq!(r.m.read_vec(entries + 8, 12).unwrap(), [8, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0]);
+    assert_eq!(r.m.read_vec(entries + 32, 12).unwrap(), [4, 0, 0, 0, 8, 0, 0, 0, 4, 0, 0, 0]);
+    r.m.write_u32(RLEN, 4).unwrap();
+    assert_eq!(r.call(Sysno::NtQueryMultipleValueKey, &[k.0, entries, 2, BUF, RLEN, DISP]), NtStatus::BUFFER_OVERFLOW);
+}
+
+#[test]
+fn access_deleted_keys_rename_and_volatility() {
+    let p = Prefix::new("access");
+    let mut r = R::new(&p);
+    let m = machine(&mut r);
+    let k = r.mk(m, r"SOFTWARE\acc");
+    r.set(k, "x", 4, &[1, 0, 0, 0]);
+    let (_, q) = r.open(k, "", ka::QUERY_VALUE, 0);
+    assert_eq!(r.set(q, "y", 4, &[1, 0, 0, 0]), NtStatus::ACCESS_DENIED);
+    assert_eq!(r.query_value(q, "x", 2, 64).0, NtStatus::SUCCESS);
+    let (_, w) = r.open(k, "", ka::SET_VALUE, 0);
+    assert_eq!(r.query_key(w, kc::BASIC, 100).0, NtStatus::ACCESS_DENIED);
+    assert_eq!(r.query_key(w, kc::NAME, 100).0, NtStatus::SUCCESS, "names need no access (r3)");
+    // Relative opens need no access on the root (r3).
+    let (_, n) = r.open(k, "", ka::NOTIFY, 0);
+    assert_eq!(r.create(n, "child", ka::ALL, 0).0, NtStatus::SUCCESS);
+    // A duplicate cannot add rights (r3).
+    assert_eq!(
+        r.call(
+            Sysno::NtDuplicateObject,
+            &[Handle::CURRENT_PROCESS.0, q.0, Handle::CURRENT_PROCESS.0, OUT, ka::SET_VALUE as u64, 0, 0]
+        ),
+        NtStatus::ACCESS_DENIED
+    );
+    // Waiting on a key (r3, r4).
+    assert_eq!(r.call(Sysno::NtWaitForSingleObject, &[k.0, 0, 0]), NtStatus::ACCESS_DENIED);
+    // Deleting.
+    let (_, del) = r.open(k, "", ka::ALL, 0);
+    assert_eq!(r.call(Sysno::NtDeleteKey, &[del.0]), NtStatus::CANNOT_DELETE, "a subkey");
+    let (_, c) = r.open(k, "child", ka::ALL, 0);
+    assert_eq!(r.call(Sysno::NtDeleteKey, &[c.0]), NtStatus::SUCCESS);
+    assert_eq!(r.call(Sysno::NtDeleteKey, &[c.0]), NtStatus::SUCCESS, "again (r3)");
+    assert_eq!(r.set(c, "v", 4, &[0; 4]), NtStatus::KEY_DELETED);
+    assert_eq!(r.query_key(c, kc::BASIC, 100).0, NtStatus::KEY_DELETED);
+    assert_eq!(r.create(c, "x", ka::ALL, 0).0, NtStatus::KEY_DELETED);
+    let (_, q2) = r.open(Handle::NULL, r"\Registry\Machine", ka::READ, 0);
+    assert_eq!(r.call(Sysno::NtDeleteKey, &[q2.0]), NtStatus::ACCESS_DENIED, "no DELETE");
+    assert_eq!(r.call(Sysno::NtDeleteKey, &[m.0]), NtStatus::ACCESS_DENIED, "a hive root");
+    // Rename (r3): collisions, even another spelling, are STATUS_CANNOT_DELETE.
+    let r1 = r.mk(k, "ren1");
+    let _r2 = r.mk(k, "ren2");
+    r.ustr(VNAME, &u("REN2"));
+    assert_eq!(r.call(Sysno::NtRenameKey, &[r1.0, VNAME]), NtStatus::CANNOT_DELETE);
+    r.ustr(VNAME, &u("REN1"));
+    assert_eq!(r.call(Sysno::NtRenameKey, &[r1.0, VNAME]), NtStatus::CANNOT_DELETE);
+    r.ustr(VNAME, &u(r"a\b"));
+    assert_eq!(r.call(Sysno::NtRenameKey, &[r1.0, VNAME]), NtStatus::INVALID_PARAMETER);
+    r.ustr(VNAME, &u("ren3"));
+    assert_eq!(r.call(Sysno::NtRenameKey, &[q.0, VNAME]), NtStatus::ACCESS_DENIED);
+    assert_eq!(r.call(Sysno::NtRenameKey, &[r1.0, VNAME]), NtStatus::SUCCESS);
+    assert_eq!(r.name_of(r1), r"\REGISTRY\MACHINE\SOFTWARE\acc\ren3");
+    // Volatility and enumeration order (r3, r4).
+    let o = r.mk(k, "order");
+    for (n, opt) in [("b", ko::VOLATILE), ("a", 0), ("c", 0), ("a2", ko::VOLATILE), ("B1", 0), ("0", ko::VOLATILE)] {
+        assert_eq!(r.create(o, n, ka::ALL, opt).0, NtStatus::SUCCESS);
+    }
+    assert_eq!(r.enum_names(o), ["a", "B1", "c", "0", "a2", "b"]);
+    let (_, v) = r.open(o, "b", ka::ALL, 0);
+    assert_eq!(r.create(v, "p", ka::ALL, 0).0, NtStatus::CHILD_MUST_BE_VOLATILE);
+    let (s, _, d) = r.create(o, "a", ka::ALL, ko::VOLATILE);
+    assert_eq!((s, d), (NtStatus::SUCCESS, 2), "an existing key keeps its kind");
+    let (_, b, _) = r.query_key(v, kc::FLAGS, 12);
+    assert_eq!(b, [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
+    // NtSetInformationKey (r3).
+    assert_eq!(r.call(Sysno::NtSetInformationKey, &[o.0, 0, DATA, 4]), NtStatus::INFO_LENGTH_MISMATCH);
+    assert_eq!(r.call(Sysno::NtSetInformationKey, &[o.0, 6, DATA, 4]), NtStatus::INVALID_INFO_CLASS);
+    r.m.write_u32(DATA, 0x2).unwrap();
+    assert_eq!(r.call(Sysno::NtSetInformationKey, &[o.0, 5, DATA, 4]), NtStatus::SUCCESS);
+    let (_, b, _) = r.query_key(o, kc::HANDLE_TAGS, 4);
+    assert_eq!(b, [2, 0, 0, 0]);
+    assert_eq!(r.call(Sysno::NtSetInformationKey, &[q.0, 1, DATA, 4]), NtStatus::ACCESS_DENIED);
+}
+
+#[test]
+fn links_trust_and_the_32_bit_view() {
+    let p = Prefix::new("links");
+    let mut r = R::new(&p);
+    // A seeded machine link (D304): CurrentControlSet.
+    let (s, ccs) = r.open(Handle::NULL, r"\Registry\Machine\SYSTEM\CurrentControlSet", ka::READ, 0);
+    assert_eq!(s, NtStatus::SUCCESS);
+    assert_eq!(r.name_of(ccs), r"\REGISTRY\MACHINE\SYSTEM\ControlSet001");
+    let (s, l) = r.open(Handle::NULL, r"\Registry\Machine\SYSTEM\CurrentControlSet", ka::READ, ko::OPEN_LINK);
+    assert_eq!(s, NtStatus::SUCCESS);
+    assert_eq!(r.name_of(l), r"\REGISTRY\MACHINE\SYSTEM\CurrentControlSet");
+    // A user hive's link into the machine hive is refused (r3).
+    let sid = r.b.registry.sid().unwrap();
+    let (s, hkcu) = r.open(Handle::NULL, &format!(r"\Registry\User\{sid}\Software"), ka::ALL, 0);
+    assert_eq!(s, NtStatus::SUCCESS);
+    let (s, link, _) = r.create(hkcu, "lnk", ka::ALL | ka::CREATE_LINK, ko::CREATE_LINK);
+    assert_eq!(s, NtStatus::SUCCESS);
+    let target: Vec<u8> = u(r"\Registry\Machine\SOFTWARE").iter().flat_map(|c| c.to_le_bytes()).collect();
+    assert_eq!(r.set(link, "other", 1, &sz("x")), NtStatus::ACCESS_DENIED, "a link takes only its target");
+    assert_eq!(r.set(link, "SymbolicLinkValue", 1, &sz("x")), NtStatus::ACCESS_DENIED, "as REG_LINK");
+    assert_eq!(r.set(link, "SymbolicLinkValue", 6, &target), NtStatus::SUCCESS);
+    assert_eq!(r.open(hkcu, "lnk", ka::READ, 0).0, NtStatus::ACCESS_DENIED);
+    assert_eq!(r.open(hkcu, "lnk", ka::READ, ko::OPEN_LINK).0, NtStatus::SUCCESS);
+    // The user's Classes link reaches the classes hive.
+    let (s, cls) = r.open(hkcu, "Classes", ka::READ, 0);
+    assert_eq!(s, NtStatus::SUCCESS);
+    assert_eq!(r.name_of(cls), format!(r"\REGISTRY\USER\{sid}_Classes"));
+    // The 32-bit view (r3).
+    let (s, k, _) = r.create(Handle::NULL, r"\Registry\Machine\SOFTWARE\Probe32", ka::ALL | ka::WOW64_32KEY, 0);
+    assert_eq!(s, NtStatus::SUCCESS);
+    assert_eq!(r.name_of(k), r"\REGISTRY\MACHINE\SOFTWARE\Wow6432Node\Probe32");
+    let (s, sw) = r.open(Handle::NULL, r"\Registry\Machine\SOFTWARE", ka::READ | ka::WOW64_32KEY, 0);
+    assert_eq!(s, NtStatus::SUCCESS);
+    assert_eq!(r.name_of(sw), r"\REGISTRY\MACHINE\SOFTWARE\Wow6432Node");
+    let (s, rel) = r.open(sw, "Probe32", ka::READ, 0);
+    assert_eq!(s, NtStatus::SUCCESS, "relative opens keep the view");
+    assert_eq!(r.name_of(rel), r"\REGISTRY\MACHINE\SOFTWARE\Wow6432Node\Probe32");
+    let (s, shared) = r.open(sw, "Classes", ka::READ, 0);
+    assert_eq!(s, NtStatus::SUCCESS);
+    assert_eq!(r.name_of(shared), r"\REGISTRY\MACHINE\SOFTWARE\Classes", "shared");
+    let (s, _, _) = r.create(Handle::NULL, r"\Registry\Machine\SOFTWARE\Classes\CLSID", ka::ALL, 0);
+    assert_eq!(s, NtStatus::SUCCESS);
+    let (s, _, _) = r.create(Handle::NULL, r"\Registry\Machine\SOFTWARE\Classes\Wow6432Node\CLSID", ka::ALL, 0);
+    assert_eq!(s, NtStatus::SUCCESS);
+    let (s, clsid) = r.open(Handle::NULL, r"\Registry\Machine\SOFTWARE\Classes\CLSID", ka::READ | ka::WOW64_32KEY, 0);
+    assert_eq!(s, NtStatus::SUCCESS);
+    assert_eq!(r.name_of(clsid), r"\REGISTRY\MACHINE\SOFTWARE\Classes\Wow6432Node\CLSID");
+}
+
+#[test]
+fn notification_requests_complete_queue_and_clean_up() {
+    let p = Prefix::new("notify");
+    let mut r = R::new(&p);
+    let m = machine(&mut r);
+    let k = r.mk(m, r"SOFTWARE\watch");
+    let sub = r.mk(k, "sub");
+    let arm = |r: &mut R, h: Handle, filter: u32, tree: bool| {
+        r.m.write(IOSB, &[0xCC; 16]).unwrap();
+        r.call(Sysno::NtNotifyChangeKey, &[h.0, 0, 0, 0, IOSB, filter as u64, tree as u64, 0, 0, 1])
+    };
+    let iosb = |r: &R| (r.m.read_u32(IOSB).unwrap(), r.m.read_u64(IOSB + 8).unwrap());
+    // Pending: STATUS_PENDING in the IOSB, information 0 (r3).
+    assert_eq!(arm(&mut r, k, nf::LAST_SET, false), NtStatus::PENDING);
+    assert_eq!(iosb(&r), (NtStatus::PENDING.0, 0));
+    // A subkey's create does not complete LAST_SET (r4); a value does.
+    r.mk(k, "newsub");
+    assert_eq!(iosb(&r).0, NtStatus::PENDING.0);
+    r.set(k, "x", 4, &[1, 0, 0, 0]);
+    assert_eq!(iosb(&r), (NtStatus::NOTIFY_ENUM_DIR.0, 0), "completed before the setting call returned");
+    // Queued: a change while none is armed completes the next request at
+    // once, whatever its filter (r4).
+    r.set(k, "y", 4, &[1, 0, 0, 0]);
+    assert_eq!(arm(&mut r, k, nf::NAME, false), NtStatus::SUCCESS);
+    assert_eq!(iosb(&r).0, NtStatus::NOTIFY_ENUM_DIR.0);
+    // An identical re-set is no change (D305).
+    assert_eq!(arm(&mut r, k, nf::LAST_SET, false), NtStatus::PENDING);
+    r.set(k, "x", 4, &[1, 0, 0, 0]);
+    assert_eq!(iosb(&r).0, NtStatus::PENDING.0);
+    // A subtree watch sees a subkey's value.
+    let (_, k2) = r.open(m, r"SOFTWARE\watch", ka::NOTIFY, 0);
+    let iosb2 = IOSB + 0x40;
+    assert_eq!(
+        r.call(Sysno::NtNotifyChangeKey, &[k2.0, 0, 0, 0, iosb2, nf::LAST_SET as u64, 1, 0, 0, 1]),
+        NtStatus::PENDING
+    );
+    r.set(sub, "deep", 4, &[1, 0, 0, 0]);
+    assert_eq!(r.m.read_u32(iosb2).unwrap(), NtStatus::NOTIFY_ENUM_DIR.0);
+    // The close of the handle with a request armed: STATUS_NOTIFY_CLEANUP.
+    assert_eq!(r.close(k), NtStatus::SUCCESS);
+    assert_eq!(iosb(&r).0, NtStatus::NOTIFY_CLEANUP.0);
+    // Argument errors.
+    assert_eq!(arm(&mut r, k2, 0x100, false), NtStatus::INVALID_PARAMETER);
+    assert_eq!(arm(&mut r, k2, nf::THREAD_AGNOSTIC | nf::NAME, false), NtStatus::INVALID_PARAMETER);
+    assert_eq!(
+        r.call(Sysno::NtNotifyChangeKey, &[k2.0, 0, 0, 0, 0, nf::NAME as u64, 0, 0, 0, 1]),
+        NtStatus::ACCESS_VIOLATION
+    );
+    let (_, q) = r.open(m, r"SOFTWARE\watch", ka::QUERY_VALUE, 0);
+    assert_eq!(arm(&mut r, q, nf::NAME, false), NtStatus::ACCESS_DENIED);
+    // NtNotifyChangeMultipleKeys: the subordinate must be in another hive (r4).
+    r.oa(Handle::NULL, r"\Registry\Machine\SOFTWARE\watch\sub");
+    assert_eq!(
+        r.call(Sysno::NtNotifyChangeMultipleKeys, &[k2.0, 1, OA, 0, 0, 0, IOSB, 4, 0, 0, 0, 1]),
+        NtStatus::INVALID_PARAMETER
+    );
+    assert_eq!(
+        r.call(Sysno::NtNotifyChangeMultipleKeys, &[k2.0, 2, OA, 0, 0, 0, IOSB, 4, 0, 0, 0, 1]),
+        NtStatus::INVALID_PARAMETER
+    );
+}
+
+#[test]
+fn another_process_s_commits_are_seen_and_complete_requests() {
+    let p = Prefix::new("two");
+    let mut a = R::new(&p);
+    let mut b = R::new(&p);
+    let ma = machine(&mut a);
+    let ka_ = a.mk(ma, r"SOFTWARE\shared");
+    let mb = machine(&mut b);
+    let (s, kb) = b.open(mb, r"SOFTWARE\shared", ka::ALL, 0);
+    assert_eq!(s, NtStatus::SUCCESS);
+    b.m.write(IOSB, &[0xCC; 16]).unwrap();
+    assert_eq!(
+        b.call(Sysno::NtNotifyChangeKey, &[kb.0, 0, 0, 0, IOSB, nf::LAST_SET as u64, 0, 0, 0, 1]),
+        NtStatus::PENDING
+    );
+    assert_eq!(a.set(ka_, "v", 1, &sz("from a")), NtStatus::SUCCESS);
+    // The watcher thread's step (D306).
+    b.b.poll_registry();
+    b.b.publish_registry(&mut Mem(&b.m));
+    assert_eq!(b.m.read_u32(IOSB).unwrap(), NtStatus::NOTIFY_ENUM_DIR.0);
+    let (s, data, _) = b.query_value(kb, "v", vc::PARTIAL, 64);
+    assert_eq!(s, NtStatus::SUCCESS);
+    assert_eq!(&data[12..12 + 14], &sz("from a")[..]);
+}
+
+#[test]
+fn security_descriptors() {
+    let p = Prefix::new("security");
+    let mut r = R::new(&p);
+    let sid = r.b.registry.sid().unwrap();
+    let (s, k) = r.open(Handle::NULL, &format!(r"\Registry\User\{sid}\Software"), ka::ALL, 0);
+    assert_eq!(s, NtStatus::SUCCESS);
+    let k = r.mk(k, "sec");
+    let q = |r: &mut R, h: Handle, info: u32, len: u32| {
+        let s = r.call(Sysno::MinwineQueryKeySecurity, &[h.0, info as u64, BUF, len as u64, RLEN]);
+        (s, r.m.read_u32(RLEN).unwrap())
+    };
+    // r3: owner 36, group 48, DACL 128, all three 172.
+    assert_eq!(q(&mut r, k, 1, 4096), (NtStatus::SUCCESS, 36));
+    assert_eq!(q(&mut r, k, 2, 4096), (NtStatus::SUCCESS, 48));
+    assert_eq!(q(&mut r, k, 4, 4096), (NtStatus::SUCCESS, 128));
+    assert_eq!(q(&mut r, k, 7, 4096), (NtStatus::SUCCESS, 172));
+    assert_eq!(q(&mut r, k, 7, 4), (NtStatus::BUFFER_TOO_SMALL, 172));
+    assert_eq!(q(&mut r, k, 8, 4096).0, NtStatus::ACCESS_DENIED, "a SACL needs a privilege not held");
+    let (_, ro) = r.open(k, "", ka::QUERY_VALUE, 0);
+    assert_eq!(q(&mut r, ro, 4, 4096).0, NtStatus::ACCESS_DENIED, "READ_CONTROL");
+    // Set a DACL: Everyone OICI all, BA read; a child inherits the CI entry.
+    use crate::registry::security::{acl, build, sid as bsid};
+    let d = acl(&[(0x3, 0xF003F, bsid("S-1-1-0").unwrap()), (0, 0x20019, bsid("S-1-5-32-544").unwrap())]);
+    let sd = build(0, None, None, None, Some(&d));
+    r.m.write(DATA, &sd).unwrap();
+    assert_eq!(r.call(Sysno::MinwineSetKeySecurity, &[k.0, 4, DATA]), NtStatus::SUCCESS);
+    assert_eq!(q(&mut r, k, 4, 4096), (NtStatus::SUCCESS, 20 + 8 + 20 + 24));
+    let c = r.mk(k, "child");
+    assert_eq!(q(&mut r, c, 4, 4096), (NtStatus::SUCCESS, 20 + 8 + 20));
+    assert_eq!(r.call(Sysno::MinwineSetKeySecurity, &[k.0, 1, DATA]), NtStatus::INVALID_PARAMETER, "no owner in it");
+    assert_eq!(r.call(Sysno::MinwineSetKeySecurity, &[k.0, 0, DATA]), NtStatus::SUCCESS);
+}

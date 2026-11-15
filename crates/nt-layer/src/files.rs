@@ -150,7 +150,8 @@ pub(crate) fn file_of(b: &mut NtLayer, h: Handle) -> Result<(Arc<FileObject>, Ac
         | Object::Section(_)
         | Object::IoCompletion(_)
         | Object::Child(_)
-        | Object::ChildThread(_) => Err(NtStatus::OBJECT_TYPE_MISMATCH),
+        | Object::ChildThread(_)
+        | Object::Key(_) => Err(NtStatus::OBJECT_TYPE_MISMATCH),
         Object::StdStream(_) | Object::NullDevice | Object::NamedPipeRoot => Err(NtStatus::INVALID_DEVICE_REQUEST),
     }
 }
@@ -336,6 +337,7 @@ pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -
         pending::Operation::Listen => unreachable!("prepared by pipes::prepare_listen"),
         pending::Operation::Notify { .. } => unreachable!("prepared by dirnotify::prepare"),
         pending::Operation::Control { .. } => unreachable!("prepared by fsctl::prepare"),
+        pending::Operation::KeyNotify => unreachable!("prepared by the registry"),
     };
     if !allowed {
         return Err(NtStatus::ACCESS_DENIED);
@@ -349,6 +351,7 @@ pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -
             | Object::IoCompletion(_)
             | Object::Child(_)
             | Object::ChildThread(_)
+            | Object::Key(_)
     ) {
         return Err(NtStatus::OBJECT_TYPE_MISMATCH);
     }
@@ -456,7 +459,8 @@ pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -
                     pending::Operation::Read { .. }
                     | pending::Operation::Listen
                     | pending::Operation::Notify { .. }
-                    | pending::Operation::Control { .. } => Vec::new(),
+                    | pending::Operation::Control { .. }
+                    | pending::Operation::KeyNotify => Vec::new(),
                 };
                 let c = pending::Completion { id, result: Err(status), staging };
                 let _ = b.complete_request(c, &mut pending::Recorder::default());
@@ -643,6 +647,7 @@ impl Target {
                 Object::File(f) => crate::fsctl::execute(f, code, &input, length, source.as_ref()),
                 _ => (Err(NtStatus::OBJECT_TYPE_MISMATCH), Vec::new()),
             },
+            pending::Operation::KeyNotify => (Err(NtStatus::OBJECT_TYPE_MISMATCH), Vec::new()),
         };
         pending::Completion { id: job.id, result, staging }
     }
@@ -676,7 +681,8 @@ impl Target {
             | Object::Section(_)
             | Object::IoCompletion(_)
             | Object::Child(_)
-            | Object::ChildThread(_) => Err(NtStatus::OBJECT_TYPE_MISMATCH),
+            | Object::ChildThread(_)
+            | Object::Key(_) => Err(NtStatus::OBJECT_TYPE_MISMATCH),
             Object::File(f) => {
                 if f.is_dir {
                     return Err(NtStatus::INVALID_DEVICE_REQUEST);
@@ -728,7 +734,8 @@ impl Target {
             | Object::Section(_)
             | Object::IoCompletion(_)
             | Object::Child(_)
-            | Object::ChildThread(_) => {
+            | Object::ChildThread(_)
+            | Object::Key(_) => {
                 return Err(NtStatus::OBJECT_TYPE_MISMATCH);
             }
             Object::File(f) => {
@@ -783,7 +790,8 @@ impl Target {
             | Object::Section(_)
             | Object::IoCompletion(_)
             | Object::Child(_)
-            | Object::ChildThread(_) => Err(NtStatus::OBJECT_TYPE_MISMATCH),
+            | Object::ChildThread(_)
+            | Object::Key(_) => Err(NtStatus::OBJECT_TYPE_MISMATCH),
         }
     }
 
@@ -808,7 +816,8 @@ impl Target {
             | Object::Section(_)
             | Object::IoCompletion(_)
             | Object::Child(_)
-            | Object::ChildThread(_) => {
+            | Object::ChildThread(_)
+            | Object::Key(_) => {
                 return Err(NtStatus::OBJECT_TYPE_MISMATCH);
             }
             _ if class == ic::FILE_POSITION_INFORMATION => {
@@ -1015,7 +1024,8 @@ pub(crate) fn query_information(
         | Object::Section(_)
         | Object::IoCompletion(_)
         | Object::Child(_)
-        | Object::ChildThread(_) => {
+        | Object::ChildThread(_)
+        | Object::Key(_) => {
             return Err(NtStatus::OBJECT_TYPE_MISMATCH);
         }
     };
@@ -1115,7 +1125,8 @@ pub(crate) fn cancel_io(
         | Object::Section(_)
         | Object::IoCompletion(_)
         | Object::Child(_)
-        | Object::ChildThread(_) => {
+        | Object::ChildThread(_)
+        | Object::Key(_) => {
             return Err(NtStatus::OBJECT_TYPE_MISMATCH);
         }
     };
@@ -1156,7 +1167,8 @@ pub(crate) fn cancel_io_thread(
         | Object::Section(_)
         | Object::IoCompletion(_)
         | Object::Child(_)
-        | Object::ChildThread(_) => {
+        | Object::ChildThread(_)
+        | Object::Key(_) => {
             return Err(NtStatus::OBJECT_TYPE_MISMATCH);
         }
     };
@@ -1286,7 +1298,8 @@ pub(crate) fn set_information(
         | Object::Section(_)
         | Object::IoCompletion(_)
         | Object::Child(_)
-        | Object::ChildThread(_) => {
+        | Object::ChildThread(_)
+        | Object::Key(_) => {
             return Err(NtStatus::OBJECT_TYPE_MISMATCH);
         }
         // Positions of streams and devices are not kept; nothing else
@@ -1520,7 +1533,8 @@ pub(crate) fn query_volume(
         | Object::Section(_)
         | Object::IoCompletion(_)
         | Object::Child(_)
-        | Object::ChildThread(_) => {
+        | Object::ChildThread(_)
+        | Object::Key(_) => {
             return Err(NtStatus::OBJECT_TYPE_MISMATCH);
         }
     };

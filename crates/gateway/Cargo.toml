@@ -12,6 +12,7 @@ nt-abi.workspace = true
 guest-mem.workspace = true
 nt-layer.workspace = true
 sys.workspace = true
+registry.workspace = true
 
 [lints]
 workspace = true

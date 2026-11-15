@@ -284,6 +284,8 @@ pub enum Object {
     Child(Arc<crate::process::ChildProcess>),
     /// A child's initial thread (D278).
     ChildThread(Arc<crate::process::ChildProcess>),
+    /// A registry key (D305).
+    Key(Arc<crate::registry::KeyObject>),
 }
 
 /// `PROCESS_ALL_ACCESS` and `THREAD_ALL_ACCESS` (10.0.19045).
@@ -392,6 +394,19 @@ impl HandleTable {
     /// when deciding whether a close releases the object's byte-range locks.
     pub fn contains_file(&self, file: &Arc<FileObject>) -> bool {
         self.slots.iter().flatten().any(|e| matches!(&e.object, Object::File(f) if Arc::ptr_eq(f, file)))
+    }
+
+    /// Is a handle to the key object `k` still open?
+    pub fn contains_key(&self, k: &Arc<crate::registry::KeyObject>) -> bool {
+        self.slots.iter().flatten().any(|e| matches!(&e.object, Object::Key(q) if Arc::ptr_eq(k, q)))
+    }
+
+    /// The open handles to keys.
+    pub fn keys(&self) -> impl Iterator<Item = &Arc<crate::registry::KeyObject>> {
+        self.slots.iter().flatten().filter_map(|e| match &e.object {
+            Object::Key(k) => Some(k),
+            _ => None,
+        })
     }
 
     /// Is a handle to completion port `p` still open?

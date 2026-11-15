@@ -763,6 +763,7 @@ mod m9_pipe_quota;
 mod m9_pipes;
 mod m9_ports;
 mod m9_process;
+mod m9_registry;
 mod m9_share;
 mod sections;
 

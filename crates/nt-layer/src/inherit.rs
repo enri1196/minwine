@@ -293,7 +293,8 @@ impl NtLayer {
                 | Object::Process
                 | Object::Thread(_)
                 | Object::Child(_)
-                | Object::ChildThread(_) => {
+                | Object::ChildThread(_)
+                | Object::Key(_) => {
                     return Err(unsupported());
                 }
             };

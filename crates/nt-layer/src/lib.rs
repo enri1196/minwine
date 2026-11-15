@@ -55,6 +55,7 @@ pub mod pending;
 pub mod pipes;
 pub mod ports;
 pub mod process;
+pub mod registry;
 pub mod sections;
 pub mod share;
 pub mod sync;
@@ -304,12 +305,16 @@ pub struct NtLayer {
     /// Its membership of the prefix's share catalog (D293, D295), from its
     /// first open of a file of the drives.
     share: Option<Arc<share::Catalog>>,
+    /// The registry: keys, loaded hives, notification (D305 to D308).
+    pub(crate) registry: registry::Registry,
 }
 
 impl NtLayer {
     pub fn new(streams: Streams, vfs: Vfs, system: SystemInfo) -> Self {
         // The prefix's byte-range lock hints (D289).
         let lock_hints = vfs.lock_hints();
+        // The registry store is in the prefix, opened at first use (D304).
+        let registry = registry::Registry::new(vfs.prefix_dir().ok());
         let mut handles = HandleTable::new(HandleTable::DEFAULT_LIMIT);
         let std = [
             (StdStream::Stdin, acc::FILE_GENERIC_READ, STD_INPUT),
@@ -364,6 +369,7 @@ impl NtLayer {
             children: Vec::new(),
             create_time: 0,
             share: None,
+            registry,
         }
     }
 
@@ -636,6 +642,37 @@ impl NtLayer {
         Ok(report)
     }
 
+    /// Publish the registry notifications that changes completed (D306),
+    /// under this lock, through `out`; the gateway calls it after every
+    /// dispatch, so a process's own change has signalled its waiters when
+    /// the changing call returns.
+    pub fn publish_registry(&mut self, out: &mut dyn pending::CopyOut) {
+        for (id, status) in self.registry.take_ready() {
+            let c = pending::Completion { id, result: Ok((status, 0)), staging: Vec::new() };
+            if self.pending.complete(c).is_err() {
+                continue;
+            }
+            let initiator = self.pending.get(id).map(pending::Request::initiator);
+            let suppress = !initiator.is_some_and(|i| self.serves(i.tid));
+            let NtLayer { pending, engine, threads, .. } = self;
+            if pending.publish(id, suppress, out, &mut LayerNotify { engine, threads }).is_ok() {
+                let _ = pending.retire(id);
+            }
+        }
+    }
+
+    /// Another process may have changed the registry: catch up and
+    /// complete what it matches (the watcher thread, D306).
+    pub fn poll_registry(&mut self) {
+        self.registry.check();
+    }
+
+    /// The store whose change counter the watcher thread sleeps on, once a
+    /// notification has been armed (D306).
+    pub fn registry_watch(&self) -> Option<Arc<::registry::Store>> {
+        if self.registry.watcher_wanted { self.registry.opened_store().cloned() } else { None }
+    }
+
     /// A cancel operation's own completion (D255, D257): `found` if the
     /// executor reached the operation. `Ok(true)` if that retired the
     /// request (it was already published).
@@ -762,6 +799,10 @@ impl NtLayer {
         if let NtRequest::CreateFile(cf) = req {
             return Handled::Reply(self.create_file(ctx, cf).unwrap_or_else(NtReply::Status));
         }
+        // The registry (D305 to D308).
+        if let NtRequest::Key(r) = req {
+            return Handled::Reply(registry::calls::dispatch(self, ctx, r).unwrap_or_else(NtReply::Status));
+        }
         let blocking = match &req {
             NtRequest::Wait { handles, all, alertable, timeout } => {
                 Some(waits::wait(self, ctx, handles, *all, *alertable, *timeout).map(Blocking::Wait))
@@ -788,6 +829,7 @@ impl NtLayer {
             None => {}
         }
         let r = match req {
+            NtRequest::Key(_) => unreachable!("dispatched above"),
             NtRequest::TerminateProcess { process, exit_status } => self.terminate_process(ctx, process, exit_status),
             req @ (NtRequest::WriteFile { .. } | NtRequest::ReadFile { .. }) => {
                 return match files::prepare_data(self, ctx, req) {
@@ -1118,6 +1160,14 @@ impl NtLayer {
     /// Remove a handle; the last handle of a file object takes its locks.
     fn drop_handle(&mut self, handle: Handle) -> Result<(), NtStatus> {
         let e = self.handles.remove(handle)?;
+        // The last handle of a key object ends its notification (D306) and
+        // may unload an application hive (D308).
+        if let Object::Key(k) = &e.object
+            && !self.handles.contains_key(k)
+        {
+            self.registry.closing(k);
+            registry::hivefile::closed(self, k);
+        }
         // The last handle of a completion port closes it (D267 item 8).
         if let Object::IoCompletion(p) = &e.object
             && !self.handles.contains_port(p)

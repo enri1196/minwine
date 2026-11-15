@@ -106,6 +106,8 @@ pub enum Operation {
     /// (at most `length` bytes) published as a read's data; `source` is the
     /// other file of a range copy.
     Control { code: u32, input: Vec<u8>, length: usize, source: Option<SourceFile> },
+    /// `NtNotifyChangeKey` (D306): no data; the registry completes it.
+    KeyNotify,
 }
 
 /// The source file of a range copy (D302), compared by identity.
@@ -134,7 +136,7 @@ impl Operation {
                 *length
             }
             Operation::Write { data, .. } => data.len(),
-            Operation::Listen => 0,
+            Operation::Listen | Operation::KeyNotify => 0,
         }
     }
 }
@@ -630,7 +632,8 @@ impl Requests {
                     Operation::Read { .. }
                     | Operation::Listen
                     | Operation::Notify { .. }
-                    | Operation::Control { .. } => Vec::new(),
+                    | Operation::Control { .. }
+                    | Operation::KeyNotify => Vec::new(),
                 });
                 CancelOutcome::Cancelled
             }

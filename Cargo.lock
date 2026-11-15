@@ -55,6 +55,7 @@ dependencies = [
  "nt-abi",
  "nt-layer",
  "nt-types",
+ "registry",
  "sys",
 ]
 
@@ -131,6 +132,7 @@ dependencies = [
  "guest-mem",
  "nt-abi",
  "nt-types",
+ "registry",
  "rtl",
  "sys",
 ]

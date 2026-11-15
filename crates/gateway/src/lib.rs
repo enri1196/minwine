@@ -38,6 +38,21 @@ pub trait NtGateway: Send + Sync {
     fn call(&self, ctx: CallCtx, call: &RawCall) -> Completion;
 }
 
+/// The registry watcher (D306): sleep on the store's change counter, then
+/// catch up and publish what another process's commit completed. Ends when
+/// the NT layer is gone.
+fn registry_watcher(nt: std::sync::Weak<Mutex<NtLayer>>, mem: Arc<dyn GuestMemory>, store: Arc<registry::Store>) {
+    let mut seen = store.change_counter();
+    loop {
+        store.wait_change(seen, std::time::Duration::from_secs(1));
+        seen = store.change_counter();
+        let Some(nt) = nt.upgrade() else { return };
+        let mut b = nt.lock().unwrap_or_else(|p| p.into_inner());
+        b.poll_registry();
+        b.publish_registry(&mut GuestCopy(&*mem));
+    }
+}
+
 /// Guarded guest copies for a request's publication (D255).
 struct GuestCopy<'a>(&'a dyn GuestMemory);
 
@@ -50,10 +65,13 @@ impl nt_layer::pending::CopyOut for GuestCopy<'_> {
 /// The NT layer runs in the same process, on the calling thread's
 /// host stack (plan §4.3, concurrency model).
 pub struct InProcessGateway {
-    // One lock for the NT layer; blocking calls run outside it (D69).
-    nt_layer: Mutex<NtLayer>,
+    // One lock for the NT layer; blocking calls run outside it (D69). An
+    // `Arc`, so the registry watcher thread can hold it weakly (D306).
+    nt_layer: Arc<Mutex<NtLayer>>,
     mem: Arc<dyn GuestMemory>,
     limits: Limits,
+    /// The registry watcher thread has been started (D306).
+    watcher: std::sync::atomic::AtomicBool,
 }
 
 impl std::fmt::Debug for InProcessGateway {
@@ -64,7 +82,29 @@ impl std::fmt::Debug for InProcessGateway {
 
 impl InProcessGateway {
     pub fn new(nt_layer: NtLayer, mem: Arc<dyn GuestMemory>, limits: Limits) -> Self {
-        Self { nt_layer: Mutex::new(nt_layer), mem, limits }
+        Self {
+            nt_layer: Arc::new(Mutex::new(nt_layer)),
+            mem,
+            limits,
+            watcher: std::sync::atomic::AtomicBool::new(false),
+        }
+    }
+
+    /// After a dispatch, under the NT-layer lock: publish the registry
+    /// notifications it completed (D306), and start the watcher thread the
+    /// first time a notification is armed.
+    fn after_dispatch(&self, b: &mut NtLayer) {
+        b.publish_registry(&mut GuestCopy(&*self.mem));
+        if !self.watcher.load(std::sync::atomic::Ordering::Relaxed)
+            && let Some(store) = b.registry_watch()
+            && !self.watcher.swap(true, std::sync::atomic::Ordering::AcqRel)
+        {
+            let nt = Arc::downgrade(&self.nt_layer);
+            let mem = self.mem.clone();
+            let _ = std::thread::Builder::new().name("minwine-registry".into()).spawn(move || {
+                registry_watcher(nt, mem, store);
+            });
+        }
     }
 
     /// The NT layer, locked. A poisoned lock means a handler panicked
@@ -83,7 +123,9 @@ impl InProcessGateway {
                 if !b.serves(ctx.tid) {
                     return None;
                 }
-                b.dispatch(ctx, req)
+                let h = b.dispatch(ctx, req);
+                self.after_dispatch(&mut b);
+                h
             };
             match handled {
                 Handled::Reply(r) => return Some(r),

@@ -111,7 +111,9 @@ pub struct Txn<'a> {
 }
 
 impl<'a> Txn<'a> {
-    pub(crate) fn new(tree: &'a mut Tree, time: u64, boot: BootId) -> Txn<'a> {
+    /// A transaction on a tree in memory (a hive file, D308); a store's
+    /// hives make theirs through [`Hive::write`].
+    pub fn new(tree: &'a mut Tree, time: u64, boot: BootId) -> Txn<'a> {
         Txn { tree, ops: Vec::new(), changes: Vec::new(), time, boot, size: format::RECORD_HEADER }
     }
 
@@ -207,6 +209,11 @@ impl<'a> Txn<'a> {
 
     pub(crate) fn into_ops(self) -> Vec<Op> {
         self.ops
+    }
+
+    /// The changes made so far, for notification (D306).
+    pub fn changes(&self) -> &[Change] {
+        &self.changes
     }
 }
 

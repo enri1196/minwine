@@ -318,6 +318,14 @@ impl Vfs {
         Some(std::fs::File::from(fd))
     }
 
+    /// The prefix directory, the one that holds `drive_c` (D97): where the
+    /// registry store lives (D304).
+    pub fn prefix_dir(&self) -> io::Result<std::path::PathBuf> {
+        use std::os::fd::AsRawFd;
+        let c = std::fs::read_link(format!("/proc/self/fd/{}", self.drive_c.as_raw_fd()))?;
+        c.parent().map(|p| p.to_path_buf()).ok_or_else(|| io::Error::other("drive_c has no parent"))
+    }
+
     /// The prefix's share catalog, `<prefix>/share-catalog` (D293, D295),
     /// opened read-write and made if missing.
     pub fn share_catalog(&self) -> io::Result<std::fs::File> {

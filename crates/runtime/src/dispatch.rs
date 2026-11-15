@@ -613,6 +613,17 @@ impl<H: Host> Runtime<H> {
                 {
                     return status(s);
                 }
+                // A registry notification's APC routine too (D306).
+                let notify_apc = match nr {
+                    Sysno::NtNotifyChangeKey => call.args[2],
+                    Sysno::NtNotifyChangeMultipleKeys => call.args[4],
+                    _ => 0,
+                };
+                if notify_apc != 0
+                    && let Err(s) = self.pin_routine(notify_apc)
+                {
+                    return status(s);
+                }
                 let c = self.gw_call(&call);
                 if matches!(nr, Sysno::NtReadFile | Sysno::NtWriteFile)
                     && let Some(why) = self.io.as_ref().and_then(crate::io::Reactor::take_unreported_failure)

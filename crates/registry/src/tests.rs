@@ -263,7 +263,7 @@ fn a_new_store_is_seeded_and_keeps_its_identity() {
         value(&s, HiveKind::User, r"Software\Classes", "SymbolicLinkValue"),
         Some((REG_LINK, seed::link(&format!(r"\REGISTRY\USER\{sid}_Classes"))))
     );
-    assert_eq!(s.hive(HiveKind::Classes).read(|t| t.key_count()).unwrap(), 1, "the classes hive starts empty");
+    assert_eq!(s.hive(HiveKind::Classes).read(|t| t.key_count()).unwrap(), 2, "the root and its Wow6432Node (level 2)");
     assert_eq!(
         String::from_utf16_lossy(s.hive(HiveKind::Classes).identity()),
         format!(r"\REGISTRY\USER\{sid}_Classes")
@@ -834,7 +834,7 @@ fn high_water_marks_never_drop_and_survive_a_checkpoint() {
         .write(|t| {
             let (k, _) = t.create_key(ROOT, &u("m"), None, 0)?;
             t.create_key(k, &u("LongerSubkeyName12345"), Some(&u("cls")), 0)?;
-            t.set_value(k, &vec![b'L' as u16; 40], REG_DWORD, &[0; 4])?;
+            t.set_value(k, &[b'L' as u16; 40], REG_DWORD, &[0; 4])?;
             t.set_value(k, &u("data"), REG_BINARY, &[0; 99])?;
             Ok(k)
         })
@@ -842,7 +842,7 @@ fn high_water_marks_never_drop_and_survive_a_checkpoint() {
     h.write(|t| {
         let sub = t.tree().key(k).unwrap().child(&u("LongerSubkeyName12345")).unwrap();
         t.delete_key(sub)?;
-        t.delete_value(k, &vec![b'L' as u16; 40])?;
+        t.delete_value(k, &[b'L' as u16; 40])?;
         t.delete_value(k, &u("data"))
     })
     .unwrap();

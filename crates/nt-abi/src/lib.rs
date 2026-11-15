@@ -24,6 +24,7 @@ use nt_types::layout::{io_status_block, object_attributes, unicode_string};
 use nt_types::{Class, Handle, NtStatus, RawCall, Sysno};
 
 pub mod local;
+pub mod registry;
 
 /// Marker type for `GuestPtr<IoStatusBlock>`.
 #[derive(Debug)]
@@ -403,6 +404,8 @@ pub enum NtRequest {
         flags: u32,
         handle_out: GuestPtr<Handle>,
     },
+    /// A registry call (M9 Task 19, D305 to D308).
+    Key(registry::KeyRequest),
     // M9 Task 15: anonymous pipes (D282).
     /// `NtCreateNamedPipeFile`, decoded.
     CreateNamedPipeFile(CreateNamedPipe),
@@ -619,7 +622,7 @@ pub struct Completion {
     pub orphan: Option<Handle>,
 }
 
-fn misaligned(addr: u64, align: u64) -> bool {
+pub(crate) fn misaligned(addr: u64, align: u64) -> bool {
     !addr.is_multiple_of(align)
 }
 
@@ -641,7 +644,7 @@ pub(crate) fn opt_out_ptr<T>(addr: u64, align: u64) -> Result<Option<GuestPtr<T>
 }
 
 /// The `IO_STATUS_BLOCK` pointer of an I/O call.
-fn io_status_ptr(addr: u64) -> Result<GuestPtr<IoStatusBlock>, NtStatus> {
+pub(crate) fn io_status_ptr(addr: u64) -> Result<GuestPtr<IoStatusBlock>, NtStatus> {
     out_ptr(addr, 8)
 }
 
@@ -1159,6 +1162,37 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
                 output_length: output_length.min(limits.max_info_len as u32),
             })
         }
+        Sysno::NtCreateKey
+        | Sysno::NtOpenKey
+        | Sysno::NtOpenKeyEx
+        | Sysno::NtQueryKey
+        | Sysno::NtEnumerateKey
+        | Sysno::NtQueryValueKey
+        | Sysno::NtEnumerateValueKey
+        | Sysno::NtSetValueKey
+        | Sysno::NtDeleteKey
+        | Sysno::NtDeleteValueKey
+        | Sysno::NtFlushKey
+        | Sysno::NtRenameKey
+        | Sysno::NtSetInformationKey
+        | Sysno::NtQueryMultipleValueKey
+        | Sysno::NtNotifyChangeKey
+        | Sysno::NtNotifyChangeMultipleKeys
+        | Sysno::NtCreateKeyTransacted
+        | Sysno::NtLoadKey
+        | Sysno::NtLoadKeyEx
+        | Sysno::NtUnloadKey
+        | Sysno::NtUnloadKeyEx
+        | Sysno::NtSaveKey
+        | Sysno::NtSaveKeyEx
+        | Sysno::NtRestoreKey
+        | Sysno::NtReplaceKey
+        | Sysno::NtCompactKeys
+        | Sysno::NtCompressKey
+        | Sysno::NtQueryOpenSubKeys
+        | Sysno::NtQueryOpenSubKeysEx
+        | Sysno::MinwineQueryKeySecurity
+        | Sysno::MinwineSetKeySecurity => registry::decode(nr, a, mem),
         Sysno::NtNotifyChangeDirectoryFile | Sysno::NtNotifyChangeDirectoryFileEx => {
             let io_status = io_status_ptr(a[4])?;
             let (buffer, length) = (a[5], a[6] as u32);
