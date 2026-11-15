@@ -1566,3 +1566,33 @@ guests.
   `ProcessTimes` (class 4, `KERNEL_USER_TIMES`, 32 bytes) is answered for the
   current process and for children.
 
+
+## M9 manifests and activation contexts (D313 to D316)
+
+No new call. Before ntdll's initialization the runtime reads the exe's
+`RT_MANIFEST` ID 1 resource (any language), else `<exe>.manifest`, and
+places two read-only compiled contexts (D313), naming them in the PEB:
+
+| PEB field | Offset | Content |
+|---|---|---|
+| `ActivationContextData` | 0x2F8 | the process default: the manifest and its resolved dependencies; NULL without a manifest |
+| `SystemDefaultActivationContextData` | 0x308 | the system default: Common-Controls 5.82 (D316) |
+
+A compiled context starts with the magic `mwAC` (0x4341776D), version 1,
+its total size and a table of eight sections (`crates/manifest/src/blob.rs`);
+it is not Windows' `xtcA` format. `RtlCreateActivationContext` takes one.
+A manifest that does not compile stops `minwine run` with
+`STATUS_SXS_CANT_GEN_ACTCTX` (`STATUS_FILE_INVALID` for an empty one,
+FACILITY_WIN32 14105 for one over 8 MiB); `MinwineCreateProcess` (D278)
+returns the same statuses before spawning the child.
+
+`TEB.ActivationContextStackPointer` (0x2C8) points at ntdll's activation
+stack (`ActiveFrame` at 0, `Flags` at 0x18, `NextCookieSequenceNumber` at
+0x1C, the stack id at 0x20), made on the thread's first activation-context
+call; Windows makes it at thread start. Cookies are
+`(0x10000000 | stack id) << 32 | sequence`, the sequence counting from 1.
+Context handles are the addresses of ntdll's context objects; NULL is the
+process default.
+
+New prefixes get `C:\Windows\WinSxS\Manifests\` with the built-in store's
+manifests (D316); their files resolve to `C:\Windows\System32`.

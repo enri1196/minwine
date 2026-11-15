@@ -2529,3 +2529,32 @@ advapi32.dll RegSaveKeyA                                partial  tests=conforman
 advapi32.dll RegSaveKeyW                                partial  tests=conformance:m9_registry   # the standard format (D308)
 advapi32.dll RegSetValueA                               partial  tests=conformance:m9_registry   # (ANSI form of RegSetValueW)
 advapi32.dll RegSetValueW                               partial  tests=conformance:m9_registry   # REG_SZ only; cbData ignored; the path created (r3)
+
+# M9 Task 20 (D313 to D316): activation contexts. The Rtl logic is ntdll's
+# actctx.rs over crates/manifest; the Win32 functions are kernelbase's
+# actctx.rs, kernel32 forwards. Partial until Task 47 promotes M9 rows; a
+# DLL's own manifest is not read (D315).
+ntdll.dll RtlActivateActivationContext                 partial  tests=conformance:m9_actctx,manifest::tests
+ntdll.dll RtlAddRefActivationContext                   partial  tests=conformance:m9_actctx,manifest::tests
+ntdll.dll RtlCreateActivationContext                   partial  tests=conformance:m9_actctx,manifest::tests   # takes minwine's compiled context, not Windows' format (D313)
+ntdll.dll RtlDeactivateActivationContext               partial  tests=conformance:m9_actctx,manifest::tests
+ntdll.dll RtlFindActivationContextSectionGuid          partial  tests=conformance:m9_actctx,manifest::tests   # COM server section only (D315)
+ntdll.dll RtlFindActivationContextSectionString        partial  tests=conformance:m9_actctx,manifest::tests   # DLL, window class and ProgID sections (D315)
+ntdll.dll RtlGetActiveActivationContext                partial  tests=conformance:m9_actctx,manifest::tests
+ntdll.dll RtlQueryActivationContextApplicationSettings partial  tests=conformance:m9_actctx,manifest::tests
+ntdll.dll RtlQueryInformationActivationContext         partial  tests=conformance:m9_actctx,manifest::tests   # classes 1, 2, 3, 5, 6; module contexts are the process default (D315)
+ntdll.dll RtlReleaseActivationContext                  partial  tests=conformance:m9_actctx,manifest::tests
+ntdll.dll RtlZombifyActivationContext                  partial  tests=conformance:m9_actctx,manifest::tests
+kernelbase.dll ActivateActCtx                          partial  tests=conformance:m9_actctx
+kernelbase.dll AddRefActCtx                            partial  tests=conformance:m9_actctx
+kernelbase.dll CreateActCtxA                           partial  tests=conformance:m9_actctx   # kernel32's on Windows; here forwarded to kernelbase (D315)
+kernelbase.dll CreateActCtxW                           partial  tests=conformance:m9_actctx   # manifest files and integer resource IDs; the store and private manifest files only (D316)
+kernelbase.dll DeactivateActCtx                        partial  tests=conformance:m9_actctx
+kernelbase.dll FindActCtxSectionGuid                   partial  tests=conformance:m9_actctx
+kernelbase.dll FindActCtxSectionStringA                partial  tests=conformance:m9_actctx   # kernel32's on Windows; here forwarded to kernelbase (D315)
+kernelbase.dll FindActCtxSectionStringW                partial  tests=conformance:m9_actctx
+kernelbase.dll GetCurrentActCtx                        partial  tests=conformance:m9_actctx
+kernelbase.dll QueryActCtxSettingsW                    partial  tests=conformance:m9_actctx
+kernelbase.dll QueryActCtxW                            partial  tests=conformance:m9_actctx   # classes 1, 2, 3, 5, 6 (D315)
+kernelbase.dll ReleaseActCtx                           partial  tests=conformance:m9_actctx
+kernelbase.dll ZombifyActCtx                           partial  tests=conformance:m9_actctx
