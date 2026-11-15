@@ -1,0 +1,21 @@
+# M9 Task 21: an observation-only probe of COM (tests/guest-progs/m9_com_probe.c)
+# with its in-process server (m9_com_server.c, next to the exe; the
+# m9-inherit-windows workflow carries it with dlls=m9_com_server). It
+# registers its classes per user and prints what Windows does: which DLL
+# serves each export and oleaut32's ordinals; apartment initialization,
+# types and MTA usage; CoTaskMem and IMalloc; GUID text in and out and
+# ProgIDs; activation for each threading model from an STA and the MTA,
+# class contexts, registration errors, CoRegisterClassObject, factories and
+# unloading; a manifest's comClass and progid; aggregation; marshaling,
+# proxies of IUnknown, IClassFactory and IStream, disconnection, the wrong
+# apartment and exceptions in calls; CoWaitForMultipleHandles/Objects;
+# BSTR, VARIANT (VariantChangeType's matrix), SAFEARRAY and error info;
+# CreateStreamOnHGlobal; OleInitialize, OleRun, ReleaseStgMedium and
+# drag-and-drop registration. No verdict and no golden: every line is an
+# observe line. Native Windows only: its values settle Task 21's decisions.
+exe = m9_com_probe.exe
+since = M9
+oracle = no
+timeout-seconds = 290
+profiles = native-windows
+release-profiles = native-windows

@@ -12,7 +12,9 @@ name: m9-inherit-windows
 # and retains its outputs.
 #
 # The job makes no verdict. Each fixture prints its own pass or fail line and
-# its "observe" lines. run.ps1 writes one folder per program, evidence/<program>/,
+# its "observe" lines. DLL programs named by `dlls` (a COM server, M9 Task 21)
+# sit next to the exes and are hashed like them. run.ps1 writes one folder per
+# program, evidence/<program>/,
 # holding the outputs, a copy of run.ps1 and observation.txt
 # (minwine-m9-observation/1); the hash step adds SHA256SUMS with the exe's
 # line. Each folder is a native-windows record `cargo xtask m9-check` replays
@@ -26,6 +28,10 @@ on:
         description: "Space-separated fixture names (without .exe)"
         required: true
         default: "m9_inherit_native"
+      dlls:
+        description: "Space-separated DLL programs (`// output: dll`, without .dll) placed next to the exes"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -34,6 +40,7 @@ env:
   # Pinned toolchain for guest DLLs and test programs (same pin as ci.yml, D15).
   LLVM_MINGW_VERSION: "20261006"
   PROGRAMS: ${{ inputs.programs }}
+  DLLS: ${{ inputs.dlls }}
 
 jobs:
   build:
@@ -66,10 +73,14 @@ jobs:
         run: |
           mkdir -p build-output
           for f in $PROGRAMS; do cp "target/guest-progs/$f.exe" build-output/; done
-          (cd build-output && sha256sum *.exe > SHA256SUMS)
+          for d in $DLLS; do cp "target/guest-progs/$d.dll" build-output/; done
+          (cd build-output && sha256sum *.exe $(for d in $DLLS; do echo "$d.dll"; done) > SHA256SUMS)
           echo "$GITHUB_SHA" > build-output/source-revision.txt
           for f in $PROGRAMS; do
             x86_64-w64-mingw32-objdump -p "build-output/$f.exe" > "build-output/imports-$f.txt"
+          done
+          for d in $DLLS; do
+            x86_64-w64-mingw32-objdump -p "build-output/$d.dll" > "build-output/imports-$d.txt"
           done
           cat build-output/SHA256SUMS build-output/source-revision.txt
           grep "DLL Name" build-output/imports-*.txt
@@ -119,8 +130,9 @@ jobs:
       - name: Hash the outputs
         if: always()
         shell: pwsh
-        # Per program folder: every file, then the exe (not retained) with
-        # the hash the build job recorded and the previous step checked.
+        # Per program folder: every file, then the exe and the DLL programs
+        # beside it (not retained) with the hashes the build job recorded and
+        # the previous step checked.
         run: |
           $built = @{}
           foreach ($line in Get-Content binary/SHA256SUMS) {
@@ -135,6 +147,7 @@ jobs:
             })
             $exe = "$($_.Name).exe"
             if ($built.ContainsKey($exe)) { $lines += "$($built[$exe])  $exe" }
+            foreach ($dll in ($built.Keys | Where-Object { $_ -like '*.dll' } | Sort-Object)) { $lines += "$($built[$dll])  $dll" }
             $lines | Out-File -Encoding ascii $sums
             "--- $($_.Name)/SHA256SUMS"
             Get-Content $sums

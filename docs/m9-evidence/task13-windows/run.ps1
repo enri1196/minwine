@@ -10,7 +10,8 @@
 # program's stdout, stderr and exit code, a copy of this script (run.ps1)
 # and observation.txt (minwine-m9-observation/1) naming them. The workflow
 # then writes SHA256SUMS in each folder, with the exe's line; the exe itself
-# is not retained (`not-retained`).
+# is not retained (`not-retained`), nor are the DLL programs beside it (the
+# workflow's `dlls`), whose hashes it also records.
 #
 # It makes no verdict: each fixture prints its own "pass" or "fail" line and
 # its "observe" lines, and exits with its failure count. Each program runs
@@ -74,7 +75,10 @@ foreach ($name in $Programs) {
 
     $exe = Join-Path $bin "$name.exe"
     $exeHash = (Get-FileHash -Algorithm SHA256 $exe).Hash.ToLower()
-    "$exeHash  $name.exe" | Out-File -Encoding ascii (Join-Path $dir 'hashes-run.txt')
+    $dlls = @(Get-ChildItem -Path $bin -Filter '*.dll' -File | Sort-Object Name)
+    $runHashes = @("$exeHash  $name.exe")
+    foreach ($d in $dlls) { $runHashes += "$((Get-FileHash -Algorithm SHA256 $d.FullName).Hash.ToLower())  $($d.Name)" }
+    $runHashes | Out-File -Encoding ascii (Join-Path $dir 'hashes-run.txt')
     $source = "tests/guest-progs/$name.c"
     if (-not (Test-Path (Join-Path $repo $source))) { $source = "tests/guest-progs/$name.cpp" }
 
@@ -115,6 +119,7 @@ foreach ($name in $Programs) {
         "exe = $name.exe"
         "exe-sha256 = $exeHash"
         "not-retained = $name.exe"
+        $dlls | ForEach-Object { "not-retained = $($_.Name)" }
         "runner = run.ps1"
         "stdout = $name-stdout.txt"
         "stderr = $name-stderr.txt"
