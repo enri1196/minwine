@@ -1,0 +1,25 @@
+# Native Windows observation manifest, written by run.ps1 during the run
+# (workflow m9-inherit-windows, run 43748058549 attempt 1). SHA256SUMS lists it; replay it with
+# cargo xtask m9-check --profile native-windows m9_com_probe
+# once this folder is committed and named by the case's windows-evidence.
+schema = minwine-m9-observation/1
+case = m9_com_probe
+host = GitHub-hosted runner win25-vs2026 20261103.298.1 (workflow m9-inherit-windows, run 43748058549 attempt 1)
+recorded = 2026-11-15
+product = Windows Server 2025 Datacenter
+display-version = 24H2
+os-version = 10.0.26100.33674
+os-build = 26100
+os-ubr = 33674
+build-capture = winver.txt
+source = tests/guest-progs/m9_com_probe.c
+source-revision = 6852e80bd3c743503b3cf2fe334b2693f257b45d
+source-revision-basis = built by the build job of the same run on ubuntu-24.04 from 6852e80bd3c743503b3cf2fe334b2693f257b45d with cargo xtask guest-dlls --release and cargo xtask guest-progs; PE builds are not bit-reproducible, so the exe hash is recorded and not matched to a rebuild
+exe = m9_com_probe.exe
+exe-sha256 = e43c969ea7f5bad006af90227477c2e357a98883cb08fa3adf07da1e27f58796
+not-retained = m9_com_probe.exe
+not-retained = m9_com_server.dll
+runner = run.ps1
+stdout = m9_com_probe-stdout.txt
+stderr = m9_com_probe-stderr.txt
+exit = m9_com_probe-exit.txt
