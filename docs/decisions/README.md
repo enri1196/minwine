@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-310 entries: 299 active, 11 superseded.
+311 entries: 300 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -256,7 +256,7 @@ is in `claude.md`, section "Decisions".
 | D229 | Task 02 probe coverage and the R11 disposition (M9 Task 02) | active | M9 | — | — | [D229-task-02-probe-coverage-and-the-r11-disposition-m9-task-02.md](D229-task-02-probe-coverage-and-the-r11-disposition-m9-task-02.md) |
 | D230 | Explicit Win64 callback frames and untagged RAX (M9 Task 03) | active | M9 | — | — | [D230-explicit-win64-callback-frames-and-untagged-rax-m9-task-03.md](D230-explicit-win64-callback-frames-and-untagged-rax-m9-task-03.md) |
 | D231 | Original-main platform owner and bounded private commands (M9 Task 03) | active | M9 | — | — | [D231-original-main-platform-owner-and-bounded-private-commands-m9-task-03.md](D231-original-main-platform-owner-and-bounded-private-commands-m9-task-03.md) |
-| D232 | Callback registration, lock order and shutdown (M9 Task 03) | active | M9 | — | — | [D232-callback-registration-lock-order-and-shutdown-m9-task-03.md](D232-callback-registration-lock-order-and-shutdown-m9-task-03.md) |
+| D232 | Callback registration, lock order and shutdown (M9 Task 03) | active | M9 | D310 | — | [D232-callback-registration-lock-order-and-shutdown-m9-task-03.md](D232-callback-registration-lock-order-and-shutdown-m9-task-03.md) |
 | D233 | Original PE user32 and Task 04 export boundary | active | — | — | — | [D233-original-pe-user32-and-task-04-export-boundary.md](D233-original-pe-user32-and-task-04-export-boundary.md) |
 | D234 | Process-owned generation identities and callback lifetime | active | — | — | — | [D234-process-owned-generation-identities-and-callback-lifetime.md](D234-process-owned-generation-identities-and-callback-lifetime.md) |
 | D235 | Thread queues and synchronous lifetime transactions | active | — | — | — | [D235-thread-queues-and-synchronous-lifetime-transactions.md](D235-thread-queues-and-synchronous-lifetime-transactions.md) |
@@ -334,6 +334,7 @@ is in `claude.md`, section "Decisions".
 | D307 | M9 Task 19: the Win32 registry functions, advapi32, predefined keys and HKCR | active | M9 | — | — | [D307-m9-task-19-the-win32-registry-functions-advapi32-predefined-keys-and-hkcr.md](D307-m9-task-19-the-win32-registry-functions-advapi32-predefined-keys-and-hkcr.md) |
 | D308 | M9 Task 19: hive files (regf): save, load, restore, replace and application hives | active | M9 | — | — | [D308-m9-task-19-hive-files-regf-save-load-restore-replace-and-application-hives.md](D308-m9-task-19-hive-files-regf-save-load-restore-replace-and-application-hives.md) |
 | D309 | M9 Task 19: RtlUpcaseUnicodeChar is Windows' measured table | active | M9 | — | — | [D309-m9-task-19-rtlupcaseunicodechar-is-windows-measured-table.md](D309-m9-task-19-rtlupcaseunicodechar-is-windows-measured-table.md) |
+| D310 | The thread that ends the process is not waited for at teardown | active | M9 | — | — | [D310-the-thread-that-ends-the-process-is-not-waited-for-at-teardown.md](D310-the-thread-that-ends-the-process-is-not-waited-for-at-teardown.md) |
 | D311 | Registry commits skip the file check while the shared sequence and files generation stand (amends D304) | active | M9 | — | — | [D311-registry-commits-skip-the-file-check-while-the-shared-sequence-and-files-generation-stand.md](D311-registry-commits-skip-the-file-check-while-the-shared-sequence-and-files-generation-stand.md) |
 
 <!-- index:end -->

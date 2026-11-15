@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-08
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D310
 - **Superseded by:** —
 
 Recorded 2026-11-08 before implementation. Callback contexts bind an entry,

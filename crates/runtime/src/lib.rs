@@ -432,12 +432,18 @@ fn run_prepared(rt: Arc<Runtime<LinuxHost>>, startup: Startup) -> Result<u32, Ru
         .name("guest-main".into())
         .stack_size(MAIN_HOST_STACK)
         .spawn(move || {
-            r.host_thread(|| match main_thread(&r, &startup) {
-                Ok(Ended::Process(code)) => r.process_exit(code),
-                Ok(Ended::Thread) => {
-                    r.threads.remove(startup.identity.main_thread.tid);
+            r.host_thread(|| {
+                let ended = main_thread(&r, &startup);
+                // Out of guest code for good: leave the table before the
+                // owner's `park_others`, which would otherwise wait all of
+                // `PARK_WAIT` for a thread that never parks (D310). Other
+                // threads do the same in `thread_main`.
+                r.threads.remove(startup.identity.main_thread.tid);
+                match ended {
+                    Ok(Ended::Process(code)) => r.process_exit(code),
+                    Ok(Ended::Thread) => {}
+                    Err(e) => r.process_failed(e),
                 }
-                Err(e) => r.process_failed(e),
             })
         })
         .map_err(host_err("starting the guest main thread"))?;
