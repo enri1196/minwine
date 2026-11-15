@@ -1121,6 +1121,8 @@ impl NtLayer {
             if let Some(c) = self.share.take() {
                 c.leave();
             }
+            // Loaded hives are written back to their files (D308).
+            registry::hivefile::flush_all(&mut self.registry);
             return Ok(NtReply::ExitProcess { exit_status });
         }
         if process == Handle::NULL {
@@ -1218,7 +1220,7 @@ impl NtLayer {
 
     /// Normalize an object name: absolute, or relative to a directory
     /// handle.
-    fn normalize(&self, object: &nt_abi::ObjectAttributes) -> Result<NtPath, NtStatus> {
+    pub(crate) fn normalize(&self, object: &nt_abi::ObjectAttributes) -> Result<NtPath, NtStatus> {
         let name = object.name.as_deref().map(vfs::utf16_name).transpose()?;
         if object.root == Handle::NULL {
             return match name {

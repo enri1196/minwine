@@ -14,6 +14,7 @@
 pub mod crc;
 mod format;
 mod hive;
+pub mod regf;
 pub mod seed;
 mod store;
 #[doc(hidden)]

@@ -573,3 +573,141 @@ fn security_descriptors() {
     assert_eq!(r.call(Sysno::MinwineSetKeySecurity, &[k.0, 1, DATA]), NtStatus::INVALID_PARAMETER, "no owner in it");
     assert_eq!(r.call(Sysno::MinwineSetKeySecurity, &[k.0, 0, DATA]), NtStatus::SUCCESS);
 }
+
+impl R {
+    /// An `OBJECT_ATTRIBUTES` at `at`, its name at `name_at`.
+    fn oa_at(&self, at: u64, name_at: u64, root: Handle, name: &str) {
+        self.m.write(at, &[0u8; 48]).unwrap();
+        self.m.write_u32(at + oa::LENGTH as u64, oa::SIZE as u32).unwrap();
+        self.m.write_u64(at + oa::ROOT_DIRECTORY as u64, root.0).unwrap();
+        self.m.write_u64(at + oa::OBJECT_NAME as u64, name_at).unwrap();
+        self.m.write_u32(at + oa::ATTRIBUTES as u64, 0x40).unwrap();
+        self.ustr(name_at, &u(name));
+    }
+
+    /// A file of the prefix's C: drive, opened for reading and writing.
+    fn file(&mut self, name: &str, disposition: u32) -> (NtStatus, Handle) {
+        self.oa(Handle::NULL, &format!(r"\??\C:\{name}"));
+        self.m.write_u64(OUT, 0).unwrap();
+        let s =
+            self.call(Sysno::NtCreateFile, &[OUT, 0xC010_0000, OA, IOSB, 0, 0x80, 0, disposition as u64, 0x60, 0, 0]);
+        (s, Handle(self.m.read_u64(OUT).unwrap()))
+    }
+
+    /// `NtLoadKeyEx(target, file, flags, ..., access, root)`.
+    fn load(&mut self, target: &str, file: &str, flags: u32, root_out: bool) -> (NtStatus, Handle) {
+        self.oa_at(OA, NAME, Handle::NULL, target);
+        self.oa_at(OA + 0x80, NAME + 0x1000, Handle::NULL, &format!(r"\??\C:\{file}"));
+        self.m.write_u64(OUT, 0).unwrap();
+        let out = if root_out { OUT } else { 0 };
+        let s = self.call(Sysno::NtLoadKeyEx, &[OA, OA + 0x80, flags as u64, 0, 0, ka::ALL as u64, out, 0]);
+        (s, Handle(self.m.read_u64(OUT).unwrap()))
+    }
+
+    fn unload(&mut self, target: &str) -> NtStatus {
+        self.oa(Handle::NULL, target);
+        self.call(Sysno::NtUnloadKey, &[OA])
+    }
+}
+
+#[test]
+fn hive_files_save_load_unload_and_restore() {
+    let p = Prefix::new("hivefile");
+    let mut r = R::new(&p);
+    let m = machine(&mut r);
+    let k = r.mk(m, r"SOFTWARE\tosave");
+    r.set(k, "s", 1, &sz("saved"));
+    r.set(k, "big", 3, &vec![7u8; 20_000]);
+    let sub = r.mk(k, "sub");
+    r.set(sub, "n", 4, &5u32.to_le_bytes());
+    // Save (r4): a format other than 1 or 2 is refused.
+    let (s, f) = r.file("h.dat", 5);
+    assert_eq!(s, NtStatus::SUCCESS);
+    assert_eq!(r.call(Sysno::NtSaveKeyEx, &[k.0, f.0, 3]), NtStatus::INVALID_PARAMETER);
+    assert_eq!(r.call(Sysno::NtSaveKeyEx, &[k.0, f.0, 2]), NtStatus::SUCCESS);
+    assert_eq!(r.call(Sysno::NtSaveKeyEx, &[k.0, k.0, 2]), NtStatus::OBJECT_TYPE_MISMATCH);
+    r.close(f);
+    let bytes = std::fs::read(p.0.join("drive_c/h.dat")).unwrap();
+    assert_eq!(&bytes[..4], b"regf");
+    assert_eq!(u32::from_le_bytes(bytes[0x18..0x1C].try_into().unwrap()), 5, "the latest format");
+    // Load: only directly below MACHINE or USER (r6).
+    assert_eq!(r.load(r"\Registry\Machine\SOFTWARE\x", "h.dat", 0, false).0, NtStatus::ACCESS_DENIED);
+    assert_eq!(r.load(r"\Registry\Machine\SOFTWARE", "h.dat", 0, false).0, NtStatus::OBJECT_NAME_COLLISION);
+    assert_eq!(r.load(r"\Registry\Machine\Loaded", "h.dat", 0, false).0, NtStatus::SUCCESS);
+    let (s, l) = r.open(Handle::NULL, r"\Registry\Machine\Loaded\sub", ka::ALL, 0);
+    assert_eq!(s, NtStatus::SUCCESS);
+    assert_eq!(r.name_of(l), r"\REGISTRY\MACHINE\Loaded\sub");
+    let (s, d, _) = r.query_value(l, "n", vc::PARTIAL, 64);
+    assert_eq!((s, &d[12..16]), (NtStatus::SUCCESS, &5u32.to_le_bytes()[..]));
+    let (_, root) = r.open(Handle::NULL, r"\Registry\Machine\Loaded", ka::ALL, 0);
+    let (s, d, _) = r.query_value(root, "big", vc::PARTIAL, 64);
+    assert_eq!((s, d[12]), (NtStatus::BUFFER_OVERFLOW, 7), "big data, partly copied");
+    assert_eq!(r.enum_names(m).iter().filter(|n| *n == "Loaded").count(), 1, "a mount enumerates (HKLM\\BCD00000000)");
+    // Open subkeys: the handles in the hive, plus one (r6).
+    r.oa(Handle::NULL, r"\Registry\Machine\Loaded");
+    assert_eq!(r.call(Sysno::NtQueryOpenSubKeys, &[OA, DISP]), NtStatus::SUCCESS);
+    assert_eq!(r.m.read_u32(DISP).unwrap(), 3);
+    // Unload: refused while a handle is open (r6), then written back.
+    r.set(l, "after", 1, &sz("load"));
+    assert_eq!(r.unload(r"\Registry\Machine\Loaded"), NtStatus::ACCESS_DENIED);
+    assert_eq!(r.unload(r"\Registry\Machine\SOFTWARE"), NtStatus::ACCESS_DENIED);
+    assert_eq!(r.unload(r"\Registry\Machine\Nothing"), NtStatus::INVALID_PARAMETER);
+    r.close(l);
+    r.close(root);
+    assert_eq!(r.unload(r"\Registry\Machine\Loaded"), NtStatus::SUCCESS);
+    assert_eq!(r.open(Handle::NULL, r"\Registry\Machine\Loaded", ka::READ, 0).0, NtStatus::OBJECT_NAME_NOT_FOUND);
+    let back = registry::regf::read(&std::fs::read(p.0.join("drive_c/h.dat")).unwrap()).unwrap();
+    let t = &back.tree;
+    let s_id = t.lookup(registry::ROOT, &[&u("sub")]).unwrap();
+    assert!(t.key(s_id).unwrap().value(&u("after")).is_some(), "the change was written back");
+    // Restore into another key: its contents replaced.
+    let dst = r.mk(m, r"SOFTWARE\restored");
+    r.set(dst, "old", 4, &[0; 4]);
+    r.mk(dst, "gone");
+    let (_, f) = r.file("h.dat", 1);
+    let (_, ro) = r.open(dst, "", ka::READ, 0);
+    assert_eq!(r.call(Sysno::NtRestoreKey, &[ro.0, f.0, 0]), NtStatus::ACCESS_DENIED);
+    assert_eq!(r.call(Sysno::NtRestoreKey, &[dst.0, f.0, 1]), NtStatus::INVALID_PARAMETER, "volatile, not a root");
+    assert_eq!(r.call(Sysno::NtRestoreKey, &[dst.0, f.0, 0]), NtStatus::SUCCESS);
+    assert_eq!(r.enum_names(dst), ["sub"]);
+    assert_eq!(r.query_value(dst, "old", vc::BASIC, 64).0, NtStatus::OBJECT_NAME_NOT_FOUND);
+    assert_eq!(r.query_value(dst, "s", vc::BASIC, 64).0, NtStatus::SUCCESS);
+    // Compress: a hive's root only (r6).
+    assert_eq!(r.call(Sysno::NtCompressKey, &[m.0]), NtStatus::SUCCESS);
+    assert_eq!(r.call(Sysno::NtCompressKey, &[dst.0]), NtStatus::INVALID_PARAMETER);
+    r.m.write_u64(DATA, dst.0).unwrap();
+    assert_eq!(r.call(Sysno::NtCompactKeys, &[1, DATA]), NtStatus::SUCCESS);
+}
+
+#[test]
+fn application_hives() {
+    let p = Prefix::new("apphive");
+    let mut r = R::new(&p);
+    let app = r"\Registry\A\{5D0A6C2B-1F0E-4C3A-9B7E-0123456789AB}";
+    // A missing file is created as an empty hive (r4).
+    assert_eq!(r.load(app, "app.dat", 0x10, true).0, NtStatus::SUCCESS);
+    let (_, h) = r.load(app, "app.dat", 0x10, true);
+    assert_ne!(h, Handle::NULL, "a second load shares the hive");
+    let (s, root) = r.load(app, "app.dat", 0x10, true);
+    assert_eq!(s, NtStatus::SUCCESS);
+    let k = r.mk(root, "made");
+    r.set(k, "v", 4, &9u32.to_le_bytes());
+    assert_eq!(r.load(app, "app.dat", 0x30, true).0, NtStatus::SHARING_VIOLATION, "process-private");
+    // Not a hive file: STATUS_REGISTRY_IO_FAILED (r4).
+    std::fs::write(p.0.join("drive_c/win.ini"), b"[fonts]\r\n").unwrap();
+    assert_eq!(r.load(r"\Registry\A\x", "win.ini", 0x10, true).0, NtStatus::REGISTRY_IO_FAILED);
+    // The hive goes when its last handle closes, written back.
+    let open: Vec<Handle> =
+        r.b.handles
+            .values()
+            .into_iter()
+            .filter(|h| matches!(r.b.handles.get(*h).map(|e| &e.object), Ok(crate::handles::Object::Key(_))))
+            .collect();
+    for h in open {
+        r.close(h);
+    }
+    assert!(r.b.registry.mounts.iter().all(Option::is_none), "unloaded");
+    let back = registry::regf::read(&std::fs::read(p.0.join("drive_c/app.dat")).unwrap()).unwrap();
+    let id = back.tree.lookup(registry::ROOT, &[&u("made")]).unwrap();
+    assert!(back.tree.key(id).unwrap().value(&u("v")).is_some());
+}

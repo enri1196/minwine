@@ -314,7 +314,7 @@ fn link_value_ok(r: &mut Registry, h: HiveRef, id: KeyId, name: &[u16], ty: u32)
     Ok(())
 }
 
-fn security_of(r: &mut Registry, k: &KeyObject) -> Result<Vec<u8>, NtStatus> {
+pub(crate) fn security_of(r: &mut Registry, k: &KeyObject) -> Result<Vec<u8>, NtStatus> {
     let Node::Key(h, id) = k.node else {
         return Ok(security::root(security::Kind::Machine, &r.sid()?));
     };

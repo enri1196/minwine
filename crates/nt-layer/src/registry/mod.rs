@@ -76,24 +76,30 @@ impl KeyObject {
 /// A hive file loaded below `\REGISTRY\MACHINE`, `\REGISTRY\USER` or
 /// `\REGISTRY\A` (D308).
 #[derive(Debug)]
-#[allow(dead_code)] // the hive-file calls use every field (D308)
 pub(crate) struct Mount {
     /// Where: `MACHINE`, `USER` or `A`.
     pub parent: MountParent,
     pub name: Vec<u16>,
+    /// The root key's own name in the file.
+    pub root_name: Vec<u16>,
+    /// The base block's file name.
+    pub file_name: Vec<u16>,
     pub tree: Tree,
-    pub file: PathBuf,
+    /// The hive file, held open while loaded (as Windows does), and its
+    /// identity (device, inode), so a second load of it shares the hive.
+    pub file: std::fs::File,
+    pub id: (u64, u64),
     /// The regf minor version it was read in (written back the same).
     pub minor: u32,
     pub dirty: bool,
-    /// An application hive loaded with `REG_PROCESS_APPKEY`.
+    /// An application hive loaded process-private (`REG_PROCESS_APPKEY`).
     pub exclusive: bool,
     /// Unload when the last handle in it closes (an application hive, or
-    /// `NtUnloadKeyEx` with an event).
+    /// `NtUnloadKeyEx` with an event), then set `unload_event`.
     pub unload_when_idle: bool,
     pub unload_event: Option<crate::sync::SyncObject>,
-    /// `NtReplaceKey`'s files, swapped at unload (D308).
-    pub replace: Option<(PathBuf, PathBuf)>,
+    /// `NtReplaceKey`'s new file and old name, swapped at unload (D308).
+    pub replace: Option<(std::fs::File, crate::NtPath)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

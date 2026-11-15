@@ -194,6 +194,9 @@ impl NtStatus {
     pub const KEY_HAS_CHILDREN: Self = Self(0xC000_0180);
     pub const CHILD_MUST_BE_VOLATILE: Self = Self(0xC000_0181);
     pub const INVALID_TRANSACTION: Self = Self(0xC019_0002);
+    pub const INVALID_ACL: Self = Self(0xC000_0077);
+    pub const INVALID_SID: Self = Self(0xC000_0078);
+    pub const INVALID_SECURITY_DESCR: Self = Self(0xC000_0079);
 
     /// `NT_SUCCESS(status)`: success and informational codes.
     pub const fn is_success(self) -> bool {
@@ -368,6 +371,9 @@ impl NtStatus {
             0xC000_0180 => "STATUS_KEY_HAS_CHILDREN",
             0xC000_0181 => "STATUS_CHILD_MUST_BE_VOLATILE",
             0xC019_0002 => "STATUS_INVALID_TRANSACTION",
+            0xC000_0077 => "STATUS_INVALID_ACL",
+            0xC000_0078 => "STATUS_INVALID_SID",
+            0xC000_0079 => "STATUS_INVALID_SECURITY_DESCR",
             _ => return None,
         })
     }

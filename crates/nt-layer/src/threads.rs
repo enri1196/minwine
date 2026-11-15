@@ -418,6 +418,7 @@ fn exit_current(b: &mut NtLayer, t: &Arc<ThreadObject>, code: u32) -> NtReply {
         // The last thread: the process ends with its code.
         let code = sys::terminal::select(sys::terminal::Kind::Guest, code);
         b.exit_status = Some(code);
+        crate::registry::hivefile::flush_all(&mut b.registry);
         return NtReply::ExitProcess { exit_status: code };
     }
     NtReply::ExitThread { exit_status: code }
