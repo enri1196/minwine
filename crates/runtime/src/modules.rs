@@ -458,7 +458,11 @@ impl Modules {
             self.finish_unload(env, &names);
             return Err(e);
         }
-        self.write_function_table(env);
+        // A module that was loaded already adds nothing: the table stays as
+        // it is (the common LoadLibrary of a held DLL).
+        if !added.is_empty() {
+            self.write_function_table(env);
+        }
         Ok(Loaded { base, steps: self.init_steps(&root) })
     }
 
@@ -1114,6 +1118,10 @@ impl Modules {
 
     /// Unmap modules [`Modules::release`] gave up, after their detach calls.
     pub fn finish_unload<E: ModuleEnv>(&mut self, env: &mut E, names: &[String]) {
+        // A release that only dropped a reference changes no list or table.
+        if names.is_empty() {
+            return;
+        }
         let mut release = Vec::new();
         for name in names {
             let Some(i) = self.loaded.iter().position(|m| &m.name == name) else { continue };

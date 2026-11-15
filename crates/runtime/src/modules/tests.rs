@@ -472,6 +472,15 @@ fn the_inverted_function_table_follows_loads_and_unloads() {
     let a = m.load_dynamic(&mut e, &Request::Name("extra.dll".into()), Search::DEFAULT).unwrap();
     assert_eq!((size(&e), epoch(&e)), (6, 4));
     assert!((0..6).any(|i| entry(&e, i) == (0, a.base, m.get("extra.dll").unwrap().size as u32, 0)), "no .pdata");
+    // A load that adds nothing and a release that frees nothing leave it
+    // alone.
+    let again = m.load_dynamic(&mut e, &Request::Name("extra.dll".into()), Search::DEFAULT).unwrap();
+    assert_eq!(again.base, a.base);
+    assert_eq!((size(&e), epoch(&e)), (6, 4), "nothing added: not rewritten");
+    let (_, names) = m.release(a.base).unwrap();
+    assert!(names.is_empty(), "one reference left");
+    m.finish_unload(&mut e, &names);
+    assert_eq!((size(&e), epoch(&e)), (6, 4), "nothing freed: not rewritten");
     let (_, names) = m.release(a.base).unwrap();
     m.finish_unload(&mut e, &names);
     assert_eq!((size(&e), epoch(&e)), (5, 6));
