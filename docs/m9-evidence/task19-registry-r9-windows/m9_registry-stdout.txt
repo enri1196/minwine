@@ -1,0 +1,17 @@
+values: ok
+order: ok
+times: ok
+limits: ok
+deleted: ok
+getvalue: ok
+ansi: ok
+win31: ok
+predef: ok
+wow64: ok
+notify: ok
+hive: ok
+observe seed-major-version 10
+observe seed-select-current 0
+observe seed-select-current-value 1
+misc: ok
+m9 registry: pass
