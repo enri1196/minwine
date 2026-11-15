@@ -24,6 +24,8 @@ const SHARED_LEN: usize = 4096;
 const S_MAGIC: usize = 0;
 const S_VERSION: usize = 8;
 const S_BOOT: usize = 16;
+/// The store's change counter: raised by every commit of any hive (D306).
+const S_STORE: usize = 48;
 /// Hive `i`'s slot: the published sequence (u64), then the change counter (u32).
 const S_SLOTS: usize = 64;
 const SLOT_SIZE: usize = 64;
@@ -92,8 +94,11 @@ impl Shared {
         self.map.u64_at(S_SLOTS + kind as usize * SLOT_SIZE)
     }
 
-    fn counter_word(&self, kind: HiveKind) -> &AtomicU32 {
-        self.map.u32_at(S_SLOTS + kind as usize * SLOT_SIZE + 8)
+    fn counter_word(&self, kind: Option<HiveKind>) -> &AtomicU32 {
+        match kind {
+            Some(kind) => self.map.u32_at(S_SLOTS + kind as usize * SLOT_SIZE + 8),
+            None => self.map.u32_at(S_STORE),
+        }
     }
 
     /// The highest sequence any process published for the hive.
@@ -105,17 +110,20 @@ impl Shared {
         self.seq_word(kind).fetch_max(seq, Ordering::AcqRel);
     }
 
+    /// A commit of `kind`: its counter and the store's are raised and woken.
     pub(crate) fn notify(&self, kind: HiveKind) {
-        let w = self.counter_word(kind);
-        w.fetch_add(1, Ordering::AcqRel);
-        sys::shm::futex_wake(w, i32::MAX as u32);
+        for w in [self.counter_word(Some(kind)), self.counter_word(None)] {
+            w.fetch_add(1, Ordering::AcqRel);
+            sys::shm::futex_wake(w, i32::MAX as u32);
+        }
     }
 
-    pub(crate) fn counter(&self, kind: HiveKind) -> u32 {
+    /// A hive's change counter, or the store's (`None`).
+    pub(crate) fn counter(&self, kind: Option<HiveKind>) -> u32 {
         self.counter_word(kind).load(Ordering::Acquire)
     }
 
-    pub(crate) fn wait(&self, kind: HiveKind, seen: u32, timeout: Duration) -> bool {
+    pub(crate) fn wait(&self, kind: Option<HiveKind>, seen: u32, timeout: Duration) -> bool {
         let w = self.counter_word(kind);
         let deadline = std::time::Instant::now() + timeout;
         loop {
@@ -190,6 +198,7 @@ impl Shared {
 #[derive(Debug)]
 pub struct Store {
     dir: PathBuf,
+    shared: Arc<Shared>,
     sid: String,
     machine: Hive,
     user: Hive,
@@ -301,7 +310,7 @@ impl Store {
             .ok_or_else(|| Error::Corrupt("the user hive is mounted nowhere".into()))?
             .to_string();
         let machine = Hive::open(&dir, HiveKind::Machine, shared.clone(), boot)?;
-        let classes = Hive::open(&dir, HiveKind::Classes, shared, boot)?;
+        let classes = Hive::open(&dir, HiveKind::Classes, shared.clone(), boot)?;
         for h in [&machine, &user_hive, &classes] {
             if String::from_utf16_lossy(h.identity()) != h.kind().identity(&sid) {
                 return Err(Error::Corrupt(format!("the {} hive is mounted elsewhere", h.kind().stem())));
@@ -311,7 +320,7 @@ impl Store {
         for h in [&classes, &user_hive, &machine] {
             h.upgrade_seeds(&ctx)?;
         }
-        Ok(Store { dir, sid, machine, user: user_hive, classes })
+        Ok(Store { dir, shared, sid, machine, user: user_hive, classes })
     }
 
     /// The prefix user's SID.
@@ -322,6 +331,18 @@ impl Store {
     /// Its directory, `<prefix>/registry`.
     pub fn path(&self) -> &Path {
         &self.dir
+    }
+
+    /// The store's change counter: it changes at every commit of any hive
+    /// by any process of the prefix (D306).
+    pub fn change_counter(&self) -> u32 {
+        self.shared.counter(None)
+    }
+
+    /// Sleep until the store's change counter differs from `seen`, at most
+    /// `timeout`. False if the timeout passed.
+    pub fn wait_change(&self, seen: u32, timeout: Duration) -> bool {
+        self.shared.wait(None, seen, timeout)
     }
 
     pub fn hive(&self, kind: HiveKind) -> &Hive {

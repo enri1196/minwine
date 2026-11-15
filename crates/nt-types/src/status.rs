@@ -186,6 +186,14 @@ impl NtStatus {
     pub const INVALID_PARAMETER_6: Self = Self(0xC000_00F4);
     pub const INVALID_PARAMETER_8: Self = Self(0xC000_00F6);
     pub const INVALID_PARAMETER_9: Self = Self(0xC000_00F7);
+    // The registry (M9 Task 19, D305 to D308).
+    pub const REGISTRY_CORRUPT: Self = Self(0xC000_014C);
+    pub const REGISTRY_IO_FAILED: Self = Self(0xC000_014D);
+    pub const NOT_REGISTRY_FILE: Self = Self(0xC000_015C);
+    pub const KEY_DELETED: Self = Self(0xC000_017C);
+    pub const KEY_HAS_CHILDREN: Self = Self(0xC000_0180);
+    pub const CHILD_MUST_BE_VOLATILE: Self = Self(0xC000_0181);
+    pub const INVALID_TRANSACTION: Self = Self(0xC019_0002);
 
     /// `NT_SUCCESS(status)`: success and informational codes.
     pub const fn is_success(self) -> bool {
@@ -353,6 +361,13 @@ impl NtStatus {
             0xC000_00F4 => "STATUS_INVALID_PARAMETER_6",
             0xC000_00F6 => "STATUS_INVALID_PARAMETER_8",
             0xC000_00F7 => "STATUS_INVALID_PARAMETER_9",
+            0xC000_014C => "STATUS_REGISTRY_CORRUPT",
+            0xC000_014D => "STATUS_REGISTRY_IO_FAILED",
+            0xC000_015C => "STATUS_NOT_REGISTRY_FILE",
+            0xC000_017C => "STATUS_KEY_DELETED",
+            0xC000_0180 => "STATUS_KEY_HAS_CHILDREN",
+            0xC000_0181 => "STATUS_CHILD_MUST_BE_VOLATILE",
+            0xC019_0002 => "STATUS_INVALID_TRANSACTION",
             _ => return None,
         })
     }

@@ -10,6 +10,7 @@
 pub mod file;
 pub mod layout;
 pub mod memory;
+pub mod registry;
 pub mod section;
 pub mod status;
 pub mod sync;

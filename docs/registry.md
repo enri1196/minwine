@@ -1,4 +1,4 @@
-# Registry storage of a prefix (format version 1)
+# Registry storage of a prefix (format version 2)
 
 This page specifies the files of `<prefix>/registry/` and the rules for
 reading and writing them. The decisions behind them are in
@@ -37,6 +37,7 @@ it is present. Checksums are CRC-32C (Castagnoli, reflected polynomial
 | 16 | 16 | the boot id the page was last reset in |
 | 64 + 64·h | 8 | hive *h*'s published sequence (0 machine, 1 user, 2 classes) |
 | 72 + 64·h | 4 | hive *h*'s change counter, a futex word |
+| 48 | 4 | the store's change counter, raised by every commit of any hive, a futex word (D306) |
 
 Locks are open-file-description locks on single bytes of this file. Byte 0
 is the store lock (creation and the page's set-up). Byte 1 + *h* is hive
@@ -49,7 +50,7 @@ there zeroes the sequences and writes its boot id, under the store lock.
 | Field | Type |
 |---|---|
 | magic | 8 bytes `MWREGHIV` |
-| version | `u32` 1 |
+| version | `u32` 2 (1 is still read: no control flags and marks, D305) |
 | hive kind | `u32` (0 machine, 1 user, 2 classes) |
 | hive id | 16 bytes, random at creation; the journal must carry the same |
 | sequence | `u64`: the last record the checkpoint contains |
@@ -71,6 +72,8 @@ A key:
 | boot id | 16 bytes: a volatile key's boot (zero for a persistent key) |
 | last write | `u64` FILETIME |
 | user flags | `u32` |
+| control flags | `u32` (version 2) |
+| high-water marks | 4 × `u32` (version 2): longest subkey name and class (units), value name (units), value data (bytes) |
 | name | `str16` (empty for the root) |
 | class | optional `str16` |
 | security descriptor | optional `bytes32` |
@@ -84,7 +87,7 @@ Header, 64 bytes:
 | Offset | Size | Field |
 |---:|---:|---|
 | 0 | 8 | magic `MWREGLOG` |
-| 8 | 4 | version, 1 |
+| 8 | 4 | version, 2 (1 is still read) |
 | 12 | 4 | hive kind |
 | 16 | 16 | hive id |
 | 32 | 8 | base sequence: the checkpoint's sequence it continues |
@@ -117,23 +120,32 @@ Operations, each a `u8` tag and its fields:
 | 7 | set user flags | key `u64`, flags `u32` |
 | 8 | set security | key `u64`, optional `bytes32` |
 | 9 | seed level | level `u32` |
+| 10 | set control flags | key `u64`, flags `u32` (version 2) |
 
 A record's operations apply all or none. Applying an operation also sets the
 last write time of the key it changes to the record's FILETIME, and that of
-the parent of a key created, deleted or renamed.
+the parent of a key created, deleted or renamed (D305): a value's set or
+delete and user flags move the key's time; a rename moves only the parent's;
+a write time is set as given; control flags and security move no time. A
+value set to the type and bytes it already has is no change and is never
+recorded.
 
 ## Keys, values and limits
 
 - Names compare case-insensitively, unit by unit, through
-  `RtlUpcaseUnicodeChar`'s table. Subkeys are ordered by upcased name.
+  `RtlUpcaseUnicodeChar`'s table (Windows' own, D309). Subkeys are ordered
+  persistent first, then volatile, each by upcased name (D305).
   Values are kept in creation order: a set of an existing value keeps its
   place, a delete closes the gap.
 - A key id is never reused within a hive. A key with subkeys, and the root,
   cannot be deleted. Only volatile keys can be created below a volatile key.
-- Limits: a key name component of 1 to 255 units without `\`; a value name
-  of up to 16,383 units; a class name of up to 32,767 units; 512 keys deep
-  below the root; a security descriptor of up to 64 KiB; value data of up to
-  64 MiB; a record of up to 80 MiB.
+- Limits (D305): a key name component of 1 to 256 units without `\`; a
+  value name of up to 16,383 units; a class name of up to 32,767 units; 512
+  keys deep below the root (the NT layer bounds the full path); a security
+  descriptor of up to 64 KiB; value data of up to 1 GiB; a record of up to
+  1 GiB + 1 MiB.
+- Each key keeps the high-water marks of its subkeys' names and classes and
+  its values' names and data: they grow, and a delete never lowers them.
 - A volatile key lives until the host's boot id changes. Replay removes the
   volatile keys of other boots before it applies a record of a new boot, and
   loading removes those that are not of the current boot.
@@ -197,7 +209,7 @@ replaced. To start over, remove `<prefix>/registry/`.
 A missing file of a store whose `machine.hive` exists is corruption.
 `minwine run` creates the store with the prefix when it is missing.
 
-## Seeds (level 1)
+## Seeds (levels 1 and 2)
 
 Seeds are added once per level, only where missing. They never overwrite a
 value a program has set. Values of type `REG_SZ` and `REG_EXPAND_SZ` include
@@ -212,6 +224,7 @@ their terminating NUL; `REG_LINK` targets do not.
 | machine | `…\ProfileList\<SID>` | `ProfileImagePath` "C:\Users\\<user>" (`REG_EXPAND_SZ`), `Sid` (`REG_BINARY`) | the same article (`ProfileImagePath` under the SID's subkey); the prefix layout of D97 |
 | machine | `SYSTEM\ControlSet001`; `SYSTEM\Select` | `Current`, `Default` 1 (`REG_DWORD`) | Windows' control-set layout; `Select`'s values to be compared natively by Task 19 |
 | machine | `SYSTEM\CurrentControlSet` (link) | `SymbolicLinkValue` `\Registry\Machine\SYSTEM\ControlSet001` (`REG_LINK`) | Microsoft Learn, "HKLM\SYSTEM\CurrentControlSet\Control Registry Tree" (the key); [MS-RRP] "Symbolic Links" (link keys) |
+| machine | `SYSTEM\ControlSet001\Hardware Profiles\0001`; `…\Hardware Profiles\Current` (link) | `SymbolicLinkValue` `\Registry\Machine\SYSTEM\ControlSet001\Hardware Profiles\0001` (`REG_LINK`); level 2 | Microsoft Learn, "HKEY_CURRENT_CONFIG" (an alias of `…\Hardware Profiles\Current`); D307 |
 | user | `Software` | — | Microsoft Learn, "Registry Hives" |
 | user | `Software\Classes` (link) | `SymbolicLinkValue` `\REGISTRY\USER\<SID>_Classes` (`REG_LINK`) | Microsoft Learn, "HKEY_CLASSES_ROOT Key"; D304 |
 | classes | the root only | — | — |

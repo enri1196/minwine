@@ -126,6 +126,10 @@ impl<'a> Txn<'a> {
     }
 
     fn push(&mut self, op: Op, size: usize) -> Result<(), Error> {
+        // An identical re-set is no change (D305): checked, not recorded.
+        if !self.tree.changes(&op) {
+            return self.tree.check(&op);
+        }
         let size = self.size.saturating_add(size);
         if size > limits::RECORD {
             return Err(Error::TooLarge);
@@ -190,6 +194,11 @@ impl<'a> Txn<'a> {
     pub fn set_security(&mut self, key: KeyId, security: Option<&[u8]>) -> Result<(), Error> {
         let size = 16 + security.map_or(0, <[u8]>::len);
         self.push(Op::SetSecurity { key, security: security.map(<[u8]>::to_vec) }, size)
+    }
+
+    /// Set a key's control flags (`KeyControlFlagsInformation`, D305).
+    pub fn set_control_flags(&mut self, key: KeyId, flags: u32) -> Result<(), Error> {
+        self.push(Op::SetControlFlags { key, flags }, 16)
     }
 
     pub(crate) fn set_seed_level(&mut self, level: u32) -> Result<(), Error> {
@@ -633,13 +642,13 @@ impl Hive {
     /// The hive's change counter: it changes at every commit of any
     /// process of the prefix.
     pub fn change_counter(&self) -> u32 {
-        self.shared.counter(self.kind)
+        self.shared.counter(Some(self.kind))
     }
 
     /// Sleep until the change counter differs from `seen`, at most
     /// `timeout`. False if the timeout passed.
     pub fn wait_change(&self, seen: u32, timeout: Duration) -> bool {
-        self.shared.wait(self.kind, seen, timeout)
+        self.shared.wait(Some(self.kind), seen, timeout)
     }
 
     /// Commit seed entries newer than the hive's seed level (D304 "Seeds").

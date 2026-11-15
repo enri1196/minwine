@@ -12,7 +12,7 @@ use crate::tree::{ROOT, flags};
 use crate::{Error, HiveKind, utf16};
 
 /// The newest seed level.
-pub const LEVEL: u32 = 1;
+pub const LEVEL: u32 = 2;
 
 pub const REG_SZ: u32 = 1;
 pub const REG_EXPAND_SZ: u32 = 2;
@@ -126,6 +126,21 @@ fn entries(ctx: &Context<'_>) -> Vec<Entry> {
             flags: flags::LINK,
             values: vec![("SymbolicLinkValue", REG_LINK, link(r"\Registry\Machine\SYSTEM\ControlSet001"))],
             ..key(Machine, r"SYSTEM\CurrentControlSet")
+        },
+        // Level 2 (M9 Task 19, D307): the hardware profile behind
+        // HKEY_CURRENT_CONFIG, `Hardware Profiles\Current` a link to
+        // `0001`, as Windows lays it out (Microsoft Learn,
+        // "HKEY_CURRENT_CONFIG": a link to the current hardware profile).
+        Entry { level: 2, ..key(Machine, r"SYSTEM\ControlSet001\Hardware Profiles\0001") },
+        Entry {
+            level: 2,
+            flags: flags::LINK,
+            values: vec![(
+                "SymbolicLinkValue",
+                REG_LINK,
+                link(r"\Registry\Machine\SYSTEM\ControlSet001\Hardware Profiles\0001"),
+            )],
+            ..key(Machine, r"SYSTEM\ControlSet001\Hardware Profiles\Current")
         },
         // The user's Software key, and its Classes key: the classes hive
         // (Microsoft Learn, "HKEY_CLASSES_ROOT Key"; mounted at

@@ -22,7 +22,7 @@ pub mod tree;
 
 pub use hive::{Hive, Txn};
 pub use store::{Store, boot_id};
-pub use tree::{BootId, Change, ChangeKind, Key, KeyId, ROOT, Tree, Value, flags};
+pub use tree::{BootId, Change, ChangeKind, Key, KeyId, Marks, ROOT, Tree, Value, flags};
 
 /// A hive of the prefix.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -64,8 +64,8 @@ impl HiveKind {
 /// Limits of names and sizes (D304; Microsoft's "Registry element size
 /// limits" where it gives one).
 pub mod limits {
-    /// UTF-16 units of one key name component.
-    pub const KEY_NAME: usize = 255;
+    /// UTF-16 units of one key name component (D305: 256, as measured).
+    pub const KEY_NAME: usize = 256;
     /// UTF-16 units of a value name.
     pub const VALUE_NAME: usize = 16_383;
     /// UTF-16 units of a class name (a `UNICODE_STRING`'s).
@@ -74,11 +74,11 @@ pub mod limits {
     pub const DEPTH: u32 = 512;
     /// Bytes of a security descriptor.
     pub const SECURITY: usize = 64 << 10;
-    /// Bytes of a value's data (Windows: available memory; a recorded
-    /// difference).
-    pub const VALUE_DATA: usize = 64 << 20;
+    /// Bytes of a value's data (D305: 1 GiB; Windows: available memory, a
+    /// recorded difference).
+    pub const VALUE_DATA: usize = 1 << 30;
     /// Bytes of one journal record (one commit).
-    pub const RECORD: usize = 80 << 20;
+    pub const RECORD: usize = (1 << 30) + (1 << 20);
 }
 
 /// Why a registry operation failed.

@@ -3,10 +3,11 @@
 //! CRC-32C.
 
 use crate::crc::crc32c;
-use crate::tree::{BootId, KeyId, KeyParts, Op, Tree, Value};
+use crate::tree::{BootId, KeyId, KeyParts, Marks, Op, Tree, Value};
 use crate::{Error, HiveKind, limits};
 
-pub const VERSION: u32 = 1;
+/// The version written; version 1 (Task 18) is still read (D305).
+pub const VERSION: u32 = 2;
 pub const HIVE_MAGIC: &[u8; 8] = b"MWREGHIV";
 pub const LOG_MAGIC: &[u8; 8] = b"MWREGLOG";
 /// The journal header's size; records start here.
@@ -23,6 +24,7 @@ const OP_SET_LAST_WRITE: u8 = 6;
 const OP_SET_USER_FLAGS: u8 = 7;
 const OP_SET_SECURITY: u8 = 8;
 const OP_SEED_LEVEL: u8 = 9;
+const OP_SET_CONTROL_FLAGS: u8 = 10;
 
 /// Little-endian output.
 #[derive(Debug, Default)]
@@ -195,6 +197,11 @@ fn put_op(o: &mut Out, op: &Op) {
             o.u8(OP_SEED_LEVEL);
             o.u32(*level);
         }
+        Op::SetControlFlags { key, flags } => {
+            o.u8(OP_SET_CONTROL_FLAGS);
+            o.u64(*key);
+            o.u32(*flags);
+        }
     }
 }
 
@@ -219,6 +226,7 @@ fn get_op(i: &mut In<'_>) -> Result<Op, Error> {
         OP_SET_USER_FLAGS => Op::SetUserFlags { key: i.u64()?, flags: i.u32()? },
         OP_SET_SECURITY => Op::SetSecurity { key: i.u64()?, security: i.opt_bytes(limits::SECURITY)? },
         OP_SEED_LEVEL => Op::SeedLevel { level: i.u32()? },
+        OP_SET_CONTROL_FLAGS => Op::SetControlFlags { key: i.u64()?, flags: i.u32()? },
         _ => return Err(i.bad()),
     })
 }
@@ -346,7 +354,7 @@ impl LogHeader {
             return Err(bad("checksum"));
         }
         let mut i = In::new(&h[8..60], "journal header");
-        if i.u32()? != VERSION {
+        if !(1..=VERSION).contains(&i.u32()?) {
             return Err(bad("version"));
         }
         let kind = HiveKind::from_u32(i.u32()?).ok_or_else(|| bad("hive kind"))?;
@@ -392,6 +400,12 @@ pub fn encode_checkpoint(c: &Checkpoint, tree: &Tree) -> Vec<u8> {
         o.raw(&k.boot());
         o.u64(k.last_write());
         o.u32(k.user_flags());
+        o.u32(k.control_flags());
+        let m = k.marks();
+        o.u32(m.subkey_name);
+        o.u32(m.subkey_class);
+        o.u32(m.value_name);
+        o.u32(m.value_data);
         o.str16(k.name());
         o.opt_str16(k.class());
         o.opt_bytes(k.security());
@@ -418,7 +432,8 @@ pub fn decode_checkpoint(b: &[u8]) -> Result<(Checkpoint, Tree), Error> {
         return Err(bad("checksum"));
     }
     let mut i = In::new(&body[8..], "checkpoint");
-    if i.u32()? != VERSION {
+    let version = i.u32()?;
+    if !(1..=VERSION).contains(&version) {
         return Err(bad("version"));
     }
     let kind = HiveKind::from_u32(i.u32()?).ok_or_else(|| bad("hive kind"))?;
@@ -437,6 +452,13 @@ pub fn decode_checkpoint(b: &[u8]) -> Result<(Checkpoint, Tree), Error> {
         let kboot = i.boot()?;
         let last_write = i.u64()?;
         let user_flags = i.u32()?;
+        let (control_flags, marks) = if version >= 2 {
+            let control = i.u32()?;
+            let m = Marks { subkey_name: i.u32()?, subkey_class: i.u32()?, value_name: i.u32()?, value_data: i.u32()? };
+            (control, Some(m))
+        } else {
+            (0, None)
+        };
         let name = i.str16()?;
         let class = i.opt_str16()?;
         let security = i.opt_bytes(limits::SECURITY)?;
@@ -447,7 +469,20 @@ pub fn decode_checkpoint(b: &[u8]) -> Result<(Checkpoint, Tree), Error> {
             let ty = i.u32()?;
             values.push(Value { name, ty, data: i.bytes(limits::VALUE_DATA)? });
         }
-        keys.push(KeyParts { id, parent, name, class, flags, boot: kboot, last_write, user_flags, security, values });
+        keys.push(KeyParts {
+            id,
+            parent,
+            name,
+            class,
+            flags,
+            boot: kboot,
+            last_write,
+            user_flags,
+            control_flags,
+            security,
+            marks,
+            values,
+        });
     }
     i.done()?;
     let tree = Tree::from_keys(keys, next_id, seed_level)?;

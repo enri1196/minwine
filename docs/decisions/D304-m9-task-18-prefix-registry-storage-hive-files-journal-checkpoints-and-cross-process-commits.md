@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-15
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D305, D306
 - **Superseded by:** —
 
 **Decision.** The registry of a prefix is kept in `<prefix>/registry/`. There

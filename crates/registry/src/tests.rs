@@ -730,3 +730,193 @@ fn a_new_boot_resets_the_shared_sequences() {
     assert_eq!(value(&b, HiveKind::User, "K", "a"), Some((1, vec![1])));
     let _ = std::fs::remove_dir_all(p);
 }
+
+// ------------------------------------------------------- D305 and D306
+
+#[test]
+fn volatile_subkeys_enumerate_after_the_persistent_ones() {
+    let p = scratch("volatile-order");
+    let s = open(&p, BOOT_A);
+    let t = s
+        .hive(HiveKind::User)
+        .write(|t| {
+            let (k, _) = t.create_key(ROOT, &u("order"), None, 0)?;
+            for (n, f) in
+                [("b", flags::VOLATILE), ("a", 0), ("c", 0), ("a2", flags::VOLATILE), ("B1", 0), ("0", flags::VOLATILE)]
+            {
+                t.create_key(k, &u(n), None, f)?;
+            }
+            Ok(k)
+        })
+        .unwrap();
+    let names = |s: &Store| {
+        s.hive(HiveKind::User)
+            .read(|tr| {
+                tr.key(t)
+                    .unwrap()
+                    .subkeys()
+                    .map(|id| String::from_utf16_lossy(tr.key(id).unwrap().name()))
+                    .collect::<Vec<_>>()
+            })
+            .unwrap()
+    };
+    // As native run r4 printed it (`order-mixed-volatile`).
+    assert_eq!(names(&s), ["a", "B1", "c", "0", "a2", "b"]);
+    s.hive(HiveKind::User).write_checkpoint().unwrap();
+    assert_eq!(names(&open(&p, BOOT_A)), ["a", "B1", "c", "0", "a2", "b"]);
+    assert!(s.hive(HiveKind::User).read(|tr| tr.key(t).unwrap().child(&u("A2")).is_some()).unwrap());
+    let _ = std::fs::remove_dir_all(p);
+}
+
+#[test]
+fn an_identical_set_is_no_change_and_times_move_as_windows_moves_them() {
+    let p = scratch("times");
+    let s = open(&p, BOOT_A);
+    let h = s.hive(HiveKind::User);
+    let (k, c) = h
+        .write(|t| {
+            let (k, _) = t.create_key(ROOT, &u("k"), None, 0)?;
+            let (c, _) = t.create_key(k, &u("child"), None, 0)?;
+            t.set_value(c, &u("v"), REG_DWORD, &[1, 0, 0, 0])?;
+            t.set_last_write(k, 100)?;
+            t.set_last_write(c, 200)?;
+            Ok((k, c))
+        })
+        .unwrap();
+    let seq = h.sequence().unwrap();
+    let len = || std::fs::metadata(log_path(&p, HiveKind::User)).unwrap().len();
+    let before = len();
+    h.write(|t| t.set_value(c, &u("V"), REG_DWORD, &[1, 0, 0, 0])).unwrap();
+    assert_eq!((h.sequence().unwrap(), len()), (seq, before), "no record for an identical set");
+    assert_eq!(h.changes_since(seq).unwrap().unwrap(), vec![]);
+    assert_eq!(h.read(|t| t.key(c).unwrap().last_write()).unwrap(), 200);
+    // Another type with the same bytes is a change.
+    h.write(|t| t.set_value(c, &u("v"), REG_BINARY, &[1, 0, 0, 0])).unwrap();
+    assert_ne!(h.read(|t| t.key(c).unwrap().last_write()).unwrap(), 200);
+    // A rename moves the parent's time, not the key's own.
+    h.write(|t| {
+        t.set_last_write(k, 100)?;
+        t.set_last_write(c, 200)
+    })
+    .unwrap();
+    let seq = h.sequence().unwrap();
+    h.write(|t| t.rename_key(c, &u("renamed"))).unwrap();
+    let (kt, ct) = h.read(|t| (t.key(k).unwrap().last_write(), t.key(c).unwrap().last_write())).unwrap();
+    assert!(kt != 100 && ct == 200, "{kt} {ct}");
+    let ch = h.changes_since(seq).unwrap().unwrap();
+    assert_eq!(
+        ch,
+        vec![crate::Change { key: c, kind: ChangeKind::Renamed }, crate::Change { key: k, kind: ChangeKind::Name }]
+    );
+    // Another spelling of its own name collides (r3: STATUS_CANNOT_DELETE).
+    assert_eq!(h.write(|t| t.rename_key(c, &u("RENAMED"))), Err(Error::Exists));
+    // User flags move the time and notify nothing; control flags neither.
+    let seq = h.sequence().unwrap();
+    h.write(|t| t.set_last_write(c, 300)).unwrap();
+    h.write(|t| t.set_user_flags(c, 3)).unwrap();
+    let after_user = h.read(|t| t.key(c).unwrap().last_write()).unwrap();
+    assert_ne!(after_user, 300);
+    h.write(|t| t.set_control_flags(c, 5)).unwrap();
+    assert_eq!(
+        h.read(|t| (t.key(c).unwrap().last_write(), t.key(c).unwrap().control_flags())).unwrap(),
+        (after_user, 5)
+    );
+    assert_eq!(h.changes_since(seq).unwrap().unwrap(), vec![]);
+    let _ = std::fs::remove_dir_all(p);
+}
+
+#[test]
+fn high_water_marks_never_drop_and_survive_a_checkpoint() {
+    let p = scratch("marks");
+    let s = open(&p, BOOT_A);
+    let h = s.hive(HiveKind::User);
+    let k = h
+        .write(|t| {
+            let (k, _) = t.create_key(ROOT, &u("m"), None, 0)?;
+            t.create_key(k, &u("LongerSubkeyName12345"), Some(&u("cls")), 0)?;
+            t.set_value(k, &vec![b'L' as u16; 40], REG_DWORD, &[0; 4])?;
+            t.set_value(k, &u("data"), REG_BINARY, &[0; 99])?;
+            Ok(k)
+        })
+        .unwrap();
+    h.write(|t| {
+        let sub = t.tree().key(k).unwrap().child(&u("LongerSubkeyName12345")).unwrap();
+        t.delete_key(sub)?;
+        t.delete_value(k, &vec![b'L' as u16; 40])?;
+        t.delete_value(k, &u("data"))
+    })
+    .unwrap();
+    let want = crate::Marks { subkey_name: 21, subkey_class: 3, value_name: 40, value_data: 99 };
+    assert_eq!(h.read(|t| t.key(k).unwrap().marks()).unwrap(), want);
+    h.write_checkpoint().unwrap();
+    assert_eq!(open(&p, BOOT_A).hive(HiveKind::User).read(|t| t.key(k).unwrap().marks()).unwrap(), want);
+    let _ = std::fs::remove_dir_all(p);
+}
+
+#[test]
+fn a_version_1_checkpoint_is_read_and_its_marks_computed() {
+    // A version-1 checkpoint of one key with one value, from the format of
+    // Task 18 (no control flags, no marks), as docs/registry.md had it.
+    fn s16(o: &mut Vec<u8>, s: &[u16]) {
+        o.extend((s.len() as u16).to_le_bytes());
+        s.iter().for_each(|c| o.extend(c.to_le_bytes()));
+    }
+    let mut o = Vec::new();
+    o.extend(b"MWREGHIV");
+    o.extend(1u32.to_le_bytes());
+    o.extend((HiveKind::User as u32).to_le_bytes());
+    o.extend([7u8; 16]);
+    o.extend(0u64.to_le_bytes()); // seq
+    o.extend(3u64.to_le_bytes()); // next id
+    o.extend(BOOT_A);
+    o.extend(1u32.to_le_bytes()); // seed level
+    o.extend(2u32.to_le_bytes()); // keys
+    s16(&mut o, &u(r"\REGISTRY\USER\S-1-5-21-1-2-3-1001"));
+    for (id, parent, name, values) in
+        [(1u64, 0u64, u(""), vec![]), (2, 1, u("k"), vec![(u("value"), 3u32, vec![9u8; 5])])]
+    {
+        o.extend(id.to_le_bytes());
+        o.extend(parent.to_le_bytes());
+        o.extend(0u32.to_le_bytes()); // flags
+        o.extend([0u8; 16]);
+        o.extend(42u64.to_le_bytes());
+        o.extend(0u32.to_le_bytes()); // user flags
+        s16(&mut o, &name);
+        o.push(0); // no class
+        o.push(0); // no security
+        o.extend((values.len() as u32).to_le_bytes());
+        for (n, ty, d) in values {
+            s16(&mut o, &n);
+            o.extend(ty.to_le_bytes());
+            o.extend((d.len() as u32).to_le_bytes());
+            o.extend(d);
+        }
+    }
+    let crc = crate::crc::crc32c(&o);
+    o.extend(crc.to_le_bytes());
+    let (ck, tree) = format::decode_checkpoint(&o).unwrap();
+    assert_eq!(ck.seq, 0);
+    assert_eq!(tree.root().marks(), crate::Marks { subkey_name: 1, ..Default::default() });
+    let k = tree.root().child(&u("k")).unwrap();
+    assert_eq!(tree.key(k).unwrap().marks(), crate::Marks { value_name: 5, value_data: 5, ..Default::default() });
+    assert_eq!(tree.key(k).unwrap().last_write(), 42);
+    // And it is written back as version 2.
+    let again = format::encode_checkpoint(&ck, &tree);
+    assert_eq!(u32::from_le_bytes(again[8..12].try_into().unwrap()), 2);
+    assert_eq!(format::decode_checkpoint(&again).unwrap().1, tree);
+}
+
+#[test]
+fn a_store_change_counter_moves_with_every_hive() {
+    let p = scratch("store-counter");
+    let a = open(&p, BOOT_A);
+    let b = open(&p, BOOT_A);
+    for k in HiveKind::ALL {
+        let seen = b.change_counter();
+        set(&a, k, "K", "v", 1, &[k as u8]);
+        assert!(b.wait_change(seen, Duration::from_secs(5)), "{k:?}");
+    }
+    let seen = b.change_counter();
+    assert!(!b.wait_change(seen, Duration::from_millis(20)));
+    let _ = std::fs::remove_dir_all(p);
+}

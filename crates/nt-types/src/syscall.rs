@@ -230,6 +230,40 @@ syscalls! {
     // M9 Task 16: directory change notifications (D297).
     106 NtNotifyChangeDirectoryFile   Broker  9;
     107 NtNotifyChangeDirectoryFileEx Broker  10;
+    // M9 Task 19: the registry (D305 to D308).
+    108 NtCreateKey                 Broker  7;
+    109 NtOpenKey                   Broker  3;
+    110 NtOpenKeyEx                 Broker  4;
+    111 NtQueryKey                  Broker  5;
+    112 NtEnumerateKey              Broker  6;
+    113 NtQueryValueKey             Broker  6;
+    114 NtEnumerateValueKey         Broker  6;
+    115 NtSetValueKey               Broker  6;
+    116 NtDeleteKey                 Broker  1;
+    117 NtDeleteValueKey            Broker  2;
+    118 NtFlushKey                  Broker  1;
+    119 NtRenameKey                 Broker  2;
+    120 NtSetInformationKey         Broker  4;
+    121 NtQueryMultipleValueKey     Broker  6;
+    122 NtNotifyChangeKey           Broker  10;
+    123 NtNotifyChangeMultipleKeys  Broker  12;
+    124 NtCreateKeyTransacted       Broker  8;
+    125 NtLoadKey                   Broker  2;
+    126 NtLoadKeyEx                 Broker  8;
+    127 NtUnloadKey                 Broker  1;
+    128 NtUnloadKeyEx               Broker  2;
+    129 NtSaveKey                   Broker  2;
+    130 NtSaveKeyEx                 Broker  3;
+    131 NtRestoreKey                Broker  3;
+    132 NtReplaceKey                Broker  3;
+    133 NtCompactKeys               Broker  2;
+    134 NtCompressKey               Broker  1;
+    135 NtQueryOpenSubKeys          Broker  2;
+    136 NtQueryOpenSubKeysEx        Broker  4;
+    // Private: a key's security descriptor (D307), with
+    // NtQuerySecurityObject's and NtSetSecurityObject's arguments.
+    137 MinwineQueryKeySecurity     Broker  5;
+    138 MinwineSetKeySecurity       Broker  3;
 }
 
 impl Sysno {
@@ -360,7 +394,15 @@ mod tests {
         assert_eq!(Sysno::NtNotifyChangeDirectoryFile.desc().argc, 9);
         assert_eq!(Sysno::from_raw(107), Some(Sysno::NtNotifyChangeDirectoryFileEx));
         assert_eq!(Sysno::NtNotifyChangeDirectoryFileEx.desc().argc, 10);
-        assert_eq!(Sysno::from_raw(108), None);
+        // D305 to D308: appended after 107.
+        assert_eq!(Sysno::from_raw(108), Some(Sysno::NtCreateKey));
+        assert_eq!(Sysno::NtCreateKey.desc().argc, 7);
+        assert_eq!(Sysno::from_raw(122), Some(Sysno::NtNotifyChangeKey));
+        assert_eq!(Sysno::NtNotifyChangeKey.desc().argc, 10);
+        assert_eq!(Sysno::NtNotifyChangeMultipleKeys.desc().argc, 12);
+        assert_eq!(Sysno::from_raw(136), Some(Sysno::NtQueryOpenSubKeysEx));
+        assert_eq!(Sysno::from_raw(138), Some(Sysno::MinwineSetKeySecurity));
+        assert_eq!(Sysno::from_raw(139), None);
     }
 
     #[test]

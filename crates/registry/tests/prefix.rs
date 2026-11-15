@@ -341,7 +341,7 @@ fn checkpoint_values(b: &[u8]) -> (String, Vec<Found<Vec<u16>>>) {
     let n = b.len();
     assert_eq!(crc(&b[..n - 4]), u32::from_le_bytes(b[n - 4..].try_into().unwrap()));
     let mut c = Cur(&b[..n - 4], 8);
-    assert_eq!(c.u32(), 1);
+    assert_eq!(c.u32(), 2, "version 2 (D305)");
     c.u32();
     c.take(16);
     c.u64();
@@ -357,7 +357,11 @@ fn checkpoint_values(b: &[u8]) -> (String, Vec<Found<Vec<u16>>>) {
         c.u32();
         c.take(16);
         c.u64();
-        c.u32();
+        c.u32(); // user flags
+        c.u32(); // control flags
+        for _ in 0..4 {
+            c.u32(); // high-water marks
+        }
         let name = c.s16();
         if c.u8() == 1 {
             c.s16();
