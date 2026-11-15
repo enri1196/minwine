@@ -30,11 +30,15 @@ NtCancelIoFileEx
 NtCancelTimer
 NtClearEvent
 NtClose
+NtCompactKeys
+NtCompressKey
 NtContinue
 NtContinueEx
 NtCreateEvent
 NtCreateFile
 NtCreateIoCompletion
+NtCreateKey
+NtCreateKeyTransacted
 NtCreateMutant
 NtCreateNamedPipeFile
 NtCreateSection
@@ -43,22 +47,33 @@ NtCreateThreadEx
 NtCreateTimer
 NtDelayExecution
 NtDeleteFile
+NtDeleteKey
+NtDeleteValueKey
 NtDuplicateObject
+NtEnumerateKey
+NtEnumerateValueKey
 NtFlushBuffersFile
 NtFlushInstructionCache
+NtFlushKey
 NtFlushVirtualMemory
 NtFreeVirtualMemory
 NtFsControlFile
 NtGetContextThread
 NtGetNextProcess
 NtGetTickCount
+NtLoadKey
+NtLoadKeyEx
 NtLockFile
 NtMapViewOfSection
 NtNotifyChangeDirectoryFile
 NtNotifyChangeDirectoryFileEx
+NtNotifyChangeKey
+NtNotifyChangeMultipleKeys
 NtOpenEvent
 NtOpenFile
 NtOpenIoCompletion
+NtOpenKey
+NtOpenKeyEx
 NtOpenMutant
 NtOpenSection
 NtOpenSemaphore
@@ -76,12 +91,17 @@ NtQueryInformationFile
 NtQueryInformationProcess
 NtQueryInformationThread
 NtQueryIoCompletion
+NtQueryKey
+NtQueryMultipleValueKey
 NtQueryMutant
 NtQueryObject
+NtQueryOpenSubKeys
+NtQueryOpenSubKeysEx
 NtQueryPerformanceCounter
 NtQuerySemaphore
 NtQuerySystemInformation
 NtQuerySystemTime
+NtQueryValueKey
 NtQueryVirtualMemory
 NtQueryVolumeInformationFile
 NtQueueApcThread
@@ -91,22 +111,31 @@ NtReleaseMutant
 NtReleaseSemaphore
 NtRemoveIoCompletion
 NtRemoveIoCompletionEx
+NtRenameKey
+NtReplaceKey
 NtResetEvent
+NtRestoreKey
 NtResumeThread
+NtSaveKey
+NtSaveKeyEx
 NtSetContextThread
 NtSetEvent
 NtSetEventBoostPriority
 NtSetInformationFile
+NtSetInformationKey
 NtSetInformationObject
 NtSetInformationThread
 NtSetIoCompletion
 NtSetIoCompletionEx
 NtSetTimer
+NtSetValueKey
 NtSignalAndWaitForSingleObject
 NtSuspendThread
 NtTerminateProcess
 NtTerminateThread
 NtTestAlert
+NtUnloadKey
+NtUnloadKeyEx
 NtUnlockFile
 NtUnmapViewOfSection
 NtWaitForAlertByThreadId
@@ -419,11 +448,15 @@ ZwCancelIoFileEx = NtCancelIoFileEx
 ZwCancelTimer = NtCancelTimer
 ZwClearEvent = NtClearEvent
 ZwClose = NtClose
+ZwCompactKeys = NtCompactKeys
+ZwCompressKey = NtCompressKey
 ZwContinue = NtContinue
 ZwContinueEx = NtContinueEx
 ZwCreateEvent = NtCreateEvent
 ZwCreateFile = NtCreateFile
 ZwCreateIoCompletion = NtCreateIoCompletion
+ZwCreateKey = NtCreateKey
+ZwCreateKeyTransacted = NtCreateKeyTransacted
 ZwCreateMutant = NtCreateMutant
 ZwCreateNamedPipeFile = NtCreateNamedPipeFile
 ZwCreateSection = NtCreateSection
@@ -432,21 +465,32 @@ ZwCreateThreadEx = NtCreateThreadEx
 ZwCreateTimer = NtCreateTimer
 ZwDelayExecution = NtDelayExecution
 ZwDeleteFile = NtDeleteFile
+ZwDeleteKey = NtDeleteKey
+ZwDeleteValueKey = NtDeleteValueKey
 ZwDuplicateObject = NtDuplicateObject
+ZwEnumerateKey = NtEnumerateKey
+ZwEnumerateValueKey = NtEnumerateValueKey
 ZwFlushBuffersFile = NtFlushBuffersFile
 ZwFlushInstructionCache = NtFlushInstructionCache
+ZwFlushKey = NtFlushKey
 ZwFlushVirtualMemory = NtFlushVirtualMemory
 ZwFreeVirtualMemory = NtFreeVirtualMemory
 ZwFsControlFile = NtFsControlFile
 ZwGetContextThread = NtGetContextThread
 ZwGetNextProcess = NtGetNextProcess
+ZwLoadKey = NtLoadKey
+ZwLoadKeyEx = NtLoadKeyEx
 ZwLockFile = NtLockFile
 ZwMapViewOfSection = NtMapViewOfSection
 ZwNotifyChangeDirectoryFile = NtNotifyChangeDirectoryFile
 ZwNotifyChangeDirectoryFileEx = NtNotifyChangeDirectoryFileEx
+ZwNotifyChangeKey = NtNotifyChangeKey
+ZwNotifyChangeMultipleKeys = NtNotifyChangeMultipleKeys
 ZwOpenEvent = NtOpenEvent
 ZwOpenFile = NtOpenFile
 ZwOpenIoCompletion = NtOpenIoCompletion
+ZwOpenKey = NtOpenKey
+ZwOpenKeyEx = NtOpenKeyEx
 ZwOpenMutant = NtOpenMutant
 ZwOpenSection = NtOpenSection
 ZwOpenSemaphore = NtOpenSemaphore
@@ -464,12 +508,17 @@ ZwQueryInformationFile = NtQueryInformationFile
 ZwQueryInformationProcess = NtQueryInformationProcess
 ZwQueryInformationThread = NtQueryInformationThread
 ZwQueryIoCompletion = NtQueryIoCompletion
+ZwQueryKey = NtQueryKey
+ZwQueryMultipleValueKey = NtQueryMultipleValueKey
 ZwQueryMutant = NtQueryMutant
 ZwQueryObject = NtQueryObject
+ZwQueryOpenSubKeys = NtQueryOpenSubKeys
+ZwQueryOpenSubKeysEx = NtQueryOpenSubKeysEx
 ZwQueryPerformanceCounter = NtQueryPerformanceCounter
 ZwQuerySemaphore = NtQuerySemaphore
 ZwQuerySystemInformation = NtQuerySystemInformation
 ZwQuerySystemTime = NtQuerySystemTime
+ZwQueryValueKey = NtQueryValueKey
 ZwQueryVirtualMemory = NtQueryVirtualMemory
 ZwQueryVolumeInformationFile = NtQueryVolumeInformationFile
 ZwQueueApcThread = NtQueueApcThread
@@ -479,21 +528,30 @@ ZwReleaseMutant = NtReleaseMutant
 ZwReleaseSemaphore = NtReleaseSemaphore
 ZwRemoveIoCompletion = NtRemoveIoCompletion
 ZwRemoveIoCompletionEx = NtRemoveIoCompletionEx
+ZwRenameKey = NtRenameKey
+ZwReplaceKey = NtReplaceKey
 ZwResetEvent = NtResetEvent
+ZwRestoreKey = NtRestoreKey
 ZwResumeThread = NtResumeThread
+ZwSaveKey = NtSaveKey
+ZwSaveKeyEx = NtSaveKeyEx
 ZwSetContextThread = NtSetContextThread
 ZwSetEvent = NtSetEvent
 ZwSetEventBoostPriority = NtSetEventBoostPriority
 ZwSetInformationFile = NtSetInformationFile
+ZwSetInformationKey = NtSetInformationKey
 ZwSetInformationObject = NtSetInformationObject
 ZwSetInformationThread = NtSetInformationThread
 ZwSetIoCompletion = NtSetIoCompletion
 ZwSetIoCompletionEx = NtSetIoCompletionEx
 ZwSetTimer = NtSetTimer
+ZwSetValueKey = NtSetValueKey
 ZwSignalAndWaitForSingleObject = NtSignalAndWaitForSingleObject
 ZwSuspendThread = NtSuspendThread
 ZwTerminateProcess = NtTerminateProcess
 ZwTerminateThread = NtTerminateThread
+ZwUnloadKey = NtUnloadKey
+ZwUnloadKeyEx = NtUnloadKeyEx
 ZwUnlockFile = NtUnlockFile
 ZwUnmapViewOfSection = NtUnmapViewOfSection
 ZwWaitForAlertByThreadId = NtWaitForAlertByThreadId

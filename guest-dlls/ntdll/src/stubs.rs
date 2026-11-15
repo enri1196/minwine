@@ -1127,3 +1127,341 @@ pub extern "system" fn NtUnmapViewOfSection(process: u64, base: u64) -> u32 {
 pub extern "system" fn NtFlushVirtualMemory(process: u64, base: u64, size: u64, io_status: u64) -> u32 {
     call(Sysno::NtFlushVirtualMemory, &[process, base, size, io_status])
 }
+
+// M9 Task 19: the registry calls (D305 to D308).
+
+/// `NTSTATUS NtCreateKey(PHANDLE KeyHandle, ACCESS_MASK DesiredAccess,
+/// POBJECT_ATTRIBUTES ObjectAttributes, ULONG TitleIndex, PUNICODE_STRING Class,
+/// ULONG CreateOptions, PULONG Disposition)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtCreateKey(
+    key: u64,
+    access: u32,
+    attributes: u64,
+    title_index: u32,
+    class: u64,
+    options: u32,
+    disposition: u64,
+) -> u32 {
+    let args = [key, access as u64, attributes, title_index as u64, class, options as u64, disposition];
+    call(Sysno::NtCreateKey, &args)
+}
+
+/// `NTSTATUS NtCreateKeyTransacted(..., ULONG CreateOptions, HANDLE TransactionHandle,
+/// PULONG Disposition)`
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn NtCreateKeyTransacted(
+    key: u64,
+    access: u32,
+    attributes: u64,
+    title_index: u32,
+    class: u64,
+    options: u32,
+    transaction: u64,
+    disposition: u64,
+) -> u32 {
+    let args =
+        [key, access as u64, attributes, title_index as u64, class, options as u64, transaction, disposition];
+    call(Sysno::NtCreateKeyTransacted, &args)
+}
+
+/// `NTSTATUS NtOpenKey(PHANDLE KeyHandle, ACCESS_MASK DesiredAccess,
+/// POBJECT_ATTRIBUTES ObjectAttributes)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtOpenKey(key: u64, access: u32, attributes: u64) -> u32 {
+    call(Sysno::NtOpenKey, &[key, access as u64, attributes])
+}
+
+/// `NTSTATUS NtOpenKeyEx(PHANDLE KeyHandle, ACCESS_MASK DesiredAccess,
+/// POBJECT_ATTRIBUTES ObjectAttributes, ULONG OpenOptions)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtOpenKeyEx(key: u64, access: u32, attributes: u64, options: u32) -> u32 {
+    call(Sysno::NtOpenKeyEx, &[key, access as u64, attributes, options as u64])
+}
+
+/// `NTSTATUS NtQueryKey(HANDLE KeyHandle, KEY_INFORMATION_CLASS KeyInformationClass,
+/// PVOID KeyInformation, ULONG Length, PULONG ResultLength)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtQueryKey(key: u64, class: u32, info: u64, length: u32, result: u64) -> u32 {
+    call(Sysno::NtQueryKey, &[key, class as u64, info, length as u64, result])
+}
+
+/// `NTSTATUS NtEnumerateKey(HANDLE KeyHandle, ULONG Index,
+/// KEY_INFORMATION_CLASS KeyInformationClass, PVOID KeyInformation, ULONG Length,
+/// PULONG ResultLength)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtEnumerateKey(key: u64, index: u32, class: u32, info: u64, length: u32, result: u64) -> u32 {
+    call(Sysno::NtEnumerateKey, &[key, index as u64, class as u64, info, length as u64, result])
+}
+
+/// `NTSTATUS NtQueryValueKey(HANDLE KeyHandle, PUNICODE_STRING ValueName,
+/// KEY_VALUE_INFORMATION_CLASS KeyValueInformationClass, PVOID KeyValueInformation,
+/// ULONG Length, PULONG ResultLength)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtQueryValueKey(key: u64, name: u64, class: u32, info: u64, length: u32, result: u64) -> u32 {
+    call(Sysno::NtQueryValueKey, &[key, name, class as u64, info, length as u64, result])
+}
+
+/// `NTSTATUS NtEnumerateValueKey(HANDLE KeyHandle, ULONG Index,
+/// KEY_VALUE_INFORMATION_CLASS KeyValueInformationClass, PVOID KeyValueInformation,
+/// ULONG Length, PULONG ResultLength)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtEnumerateValueKey(
+    key: u64,
+    index: u32,
+    class: u32,
+    info: u64,
+    length: u32,
+    result: u64,
+) -> u32 {
+    call(Sysno::NtEnumerateValueKey, &[key, index as u64, class as u64, info, length as u64, result])
+}
+
+/// `NTSTATUS NtSetValueKey(HANDLE KeyHandle, PUNICODE_STRING ValueName,
+/// ULONG TitleIndex, ULONG Type, PVOID Data, ULONG DataSize)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtSetValueKey(key: u64, name: u64, title_index: u32, ty: u32, data: u64, size: u32) -> u32 {
+    call(Sysno::NtSetValueKey, &[key, name, title_index as u64, ty as u64, data, size as u64])
+}
+
+/// `NTSTATUS NtDeleteKey(HANDLE KeyHandle)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtDeleteKey(key: u64) -> u32 {
+    call(Sysno::NtDeleteKey, &[key])
+}
+
+/// `NTSTATUS NtDeleteValueKey(HANDLE KeyHandle, PUNICODE_STRING ValueName)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtDeleteValueKey(key: u64, name: u64) -> u32 {
+    call(Sysno::NtDeleteValueKey, &[key, name])
+}
+
+/// `NTSTATUS NtFlushKey(HANDLE KeyHandle)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtFlushKey(key: u64) -> u32 {
+    call(Sysno::NtFlushKey, &[key])
+}
+
+/// `NTSTATUS NtRenameKey(HANDLE KeyHandle, PUNICODE_STRING NewName)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtRenameKey(key: u64, name: u64) -> u32 {
+    call(Sysno::NtRenameKey, &[key, name])
+}
+
+/// `NTSTATUS NtSetInformationKey(HANDLE KeyHandle,
+/// KEY_SET_INFORMATION_CLASS KeySetInformationClass, PVOID KeySetInformation,
+/// ULONG KeySetInformationLength)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtSetInformationKey(key: u64, class: u32, info: u64, length: u32) -> u32 {
+    call(Sysno::NtSetInformationKey, &[key, class as u64, info, length as u64])
+}
+
+/// `NTSTATUS NtQueryMultipleValueKey(HANDLE KeyHandle, PKEY_VALUE_ENTRY ValueEntries,
+/// ULONG EntryCount, PVOID ValueBuffer, PULONG BufferLength, PULONG RequiredBufferLength)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtQueryMultipleValueKey(
+    key: u64,
+    entries: u64,
+    count: u32,
+    buffer: u64,
+    length: u64,
+    required: u64,
+) -> u32 {
+    call(Sysno::NtQueryMultipleValueKey, &[key, entries, count as u64, buffer, length, required])
+}
+
+/// A synchronous notify request waits in ntdll (D306): it is armed as an
+/// asynchronous one with the caller's event or a private one, then waited
+/// for alertably. A request a queued change completed at once returns
+/// `STATUS_NOTIFY_ENUM_DIR` (r4 `notify-nt-sync-queued`).
+fn notify_sync(nr: Sysno, mut args: [u64; 12], argc: usize, event_at: usize, io_status: u64) -> u32 {
+    let async_at = argc - 1;
+    if args[async_at] as u8 != 0 {
+        return call(nr, &args[..argc]);
+    }
+    let mut private = 0u64;
+    let event = if args[event_at] != 0 {
+        args[event_at]
+    } else {
+        // NotificationEvent, not signalled.
+        if NtCreateEvent(addr_of(&mut private), 0x1F_0003, 0, 0, 0) != 0 {
+            return NtStatus::INSUFFICIENT_RESOURCES.to_raw();
+        }
+        private
+    };
+    args[event_at] = event;
+    args[async_at] = 1;
+    let mut status = call(nr, &args[..argc]);
+    if status == NtStatus::SUCCESS.to_raw() {
+        status = NtStatus::NOTIFY_ENUM_DIR.to_raw();
+    } else if status == NtStatus::PENDING.to_raw() {
+        status = NtWaitForSingleObject(event, 1, 0);
+        if status == NtStatus::SUCCESS.to_raw() && io_status != 0 {
+            status = read_u32(io_status);
+        }
+    }
+    if private != 0 {
+        NtClose(private);
+    }
+    status
+}
+
+/// `NTSTATUS NtNotifyChangeKey(HANDLE KeyHandle, HANDLE Event,
+/// PIO_APC_ROUTINE ApcRoutine, PVOID ApcContext, PIO_STATUS_BLOCK IoStatusBlock,
+/// ULONG CompletionFilter, BOOLEAN WatchTree, PVOID Buffer, ULONG BufferSize,
+/// BOOLEAN Asynchronous)` (D306)
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn NtNotifyChangeKey(
+    key: u64,
+    event: u64,
+    apc_routine: u64,
+    apc_context: u64,
+    io_status: u64,
+    filter: u32,
+    watch_tree: u8,
+    buffer: u64,
+    size: u32,
+    asynchronous: u8,
+) -> u32 {
+    let args = [
+        key,
+        event,
+        apc_routine,
+        apc_context,
+        io_status,
+        filter as u64,
+        watch_tree as u64,
+        buffer,
+        size as u64,
+        asynchronous as u64,
+        0,
+        0,
+    ];
+    notify_sync(Sysno::NtNotifyChangeKey, args, 10, 1, io_status)
+}
+
+/// `NTSTATUS NtNotifyChangeMultipleKeys(HANDLE MasterKeyHandle, ULONG Count,
+/// OBJECT_ATTRIBUTES SubordinateObjects[], HANDLE Event, PIO_APC_ROUTINE ApcRoutine,
+/// PVOID ApcContext, PIO_STATUS_BLOCK IoStatusBlock, ULONG CompletionFilter,
+/// BOOLEAN WatchTree, PVOID Buffer, ULONG BufferSize, BOOLEAN Asynchronous)` (D306)
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn NtNotifyChangeMultipleKeys(
+    key: u64,
+    count: u32,
+    subordinate: u64,
+    event: u64,
+    apc_routine: u64,
+    apc_context: u64,
+    io_status: u64,
+    filter: u32,
+    watch_tree: u8,
+    buffer: u64,
+    size: u32,
+    asynchronous: u8,
+) -> u32 {
+    let args = [
+        key,
+        count as u64,
+        subordinate,
+        event,
+        apc_routine,
+        apc_context,
+        io_status,
+        filter as u64,
+        watch_tree as u64,
+        buffer,
+        size as u64,
+        asynchronous as u64,
+    ];
+    notify_sync(Sysno::NtNotifyChangeMultipleKeys, args, 12, 3, io_status)
+}
+
+/// `NTSTATUS NtLoadKey(POBJECT_ATTRIBUTES TargetKey, POBJECT_ATTRIBUTES SourceFile)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtLoadKey(target: u64, file: u64) -> u32 {
+    call(Sysno::NtLoadKey, &[target, file])
+}
+
+/// `NTSTATUS NtLoadKeyEx(POBJECT_ATTRIBUTES TargetKey, POBJECT_ATTRIBUTES SourceFile,
+/// ULONG Flags, HANDLE TrustClassKey, HANDLE Event, ACCESS_MASK DesiredAccess,
+/// PHANDLE RootHandle, PIO_STATUS_BLOCK IoStatus)` (D308)
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn NtLoadKeyEx(
+    target: u64,
+    file: u64,
+    flags: u32,
+    trust_class: u64,
+    event: u64,
+    access: u32,
+    root: u64,
+    io_status: u64,
+) -> u32 {
+    let args = [target, file, flags as u64, trust_class, event, access as u64, root, io_status];
+    call(Sysno::NtLoadKeyEx, &args)
+}
+
+/// `NTSTATUS NtUnloadKey(POBJECT_ATTRIBUTES TargetKey)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtUnloadKey(target: u64) -> u32 {
+    call(Sysno::NtUnloadKey, &[target])
+}
+
+/// `NTSTATUS NtUnloadKeyEx(POBJECT_ATTRIBUTES TargetKey, HANDLE Event)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtUnloadKeyEx(target: u64, event: u64) -> u32 {
+    call(Sysno::NtUnloadKeyEx, &[target, event])
+}
+
+/// `NTSTATUS NtSaveKey(HANDLE KeyHandle, HANDLE FileHandle)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtSaveKey(key: u64, file: u64) -> u32 {
+    call(Sysno::NtSaveKey, &[key, file])
+}
+
+/// `NTSTATUS NtSaveKeyEx(HANDLE KeyHandle, HANDLE FileHandle, ULONG Format)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtSaveKeyEx(key: u64, file: u64, format: u32) -> u32 {
+    call(Sysno::NtSaveKeyEx, &[key, file, format as u64])
+}
+
+/// `NTSTATUS NtRestoreKey(HANDLE KeyHandle, HANDLE FileHandle, ULONG Flags)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtRestoreKey(key: u64, file: u64, flags: u32) -> u32 {
+    call(Sysno::NtRestoreKey, &[key, file, flags as u64])
+}
+
+/// `NTSTATUS NtReplaceKey(POBJECT_ATTRIBUTES NewFile, HANDLE TargetHandle,
+/// POBJECT_ATTRIBUTES OldFile)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtReplaceKey(new_file: u64, key: u64, old_file: u64) -> u32 {
+    call(Sysno::NtReplaceKey, &[new_file, key, old_file])
+}
+
+/// `NTSTATUS NtCompactKeys(ULONG Count, HANDLE KeyArray[])`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtCompactKeys(count: u32, keys: u64) -> u32 {
+    call(Sysno::NtCompactKeys, &[count as u64, keys])
+}
+
+/// `NTSTATUS NtCompressKey(HANDLE Key)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtCompressKey(key: u64) -> u32 {
+    call(Sysno::NtCompressKey, &[key])
+}
+
+/// `NTSTATUS NtQueryOpenSubKeys(POBJECT_ATTRIBUTES TargetKey, PULONG HandleCount)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtQueryOpenSubKeys(target: u64, count: u64) -> u32 {
+    call(Sysno::NtQueryOpenSubKeys, &[target, count])
+}
+
+/// `NTSTATUS NtQueryOpenSubKeysEx(POBJECT_ATTRIBUTES TargetKey, ULONG BufferLength,
+/// PVOID Buffer, PULONG RequiredSize)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtQueryOpenSubKeysEx(target: u64, length: u32, buffer: u64, required: u64) -> u32 {
+    call(Sysno::NtQueryOpenSubKeysEx, &[target, length as u64, buffer, required])
+}
