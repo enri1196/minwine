@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-309 entries: 298 active, 11 superseded.
+310 entries: 299 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -328,11 +328,12 @@ is in `claude.md`, section "Decisions".
 | D301 | M9 Task 16: a removed name's extended record keeps its last known state (amends D300) | active | M9 | — | — | [D301-m9-task-16-a-removed-names-extended-record-keeps-its-last-known-state-amends-d300.md](D301-m9-task-16-a-removed-names-extended-record-keeps-its-last-known-state-amends-d300.md) |
 | D302 | M9 Task 17: copy progress and cancellation, sparse files and the file system control codes | active | M9 | D303 | — | [D302-m9-task-17-copy-progress-and-cancellation-sparse-files-and-the-file-system-control-codes.md](D302-m9-task-17-copy-progress-and-cancellation-sparse-files-and-the-file-system-control-codes.md) |
 | D303 | M9 Task 17: the volume reports sparse support, CopyFile2's first chunk size, and zeros written, not reserved (amends D302 and D58) | active | M9 | — | — | [D303-m9-task-17-the-volume-reports-sparse-support-copyfile2s-first-chunk-size-and-zeros-written-not-reserved-amends-d302-and-d58.md](D303-m9-task-17-the-volume-reports-sparse-support-copyfile2s-first-chunk-size-and-zeros-written-not-reserved-amends-d302-and-d58.md) |
-| D304 | M9 Task 18: prefix registry storage: hive files, journal, checkpoints and cross-process commits | active | M9 | D305, D306 | — | [D304-m9-task-18-prefix-registry-storage-hive-files-journal-checkpoints-and-cross-process-commits.md](D304-m9-task-18-prefix-registry-storage-hive-files-journal-checkpoints-and-cross-process-commits.md) |
+| D304 | M9 Task 18: prefix registry storage: hive files, journal, checkpoints and cross-process commits | active | M9 | D305, D306, D311 | — | [D304-m9-task-18-prefix-registry-storage-hive-files-journal-checkpoints-and-cross-process-commits.md](D304-m9-task-18-prefix-registry-storage-hive-files-journal-checkpoints-and-cross-process-commits.md) |
 | D305 | M9 Task 19: NT registry keys, names, access and information classes (amends D304) | active | M9 | — | — | [D305-m9-task-19-nt-registry-keys-names-access-and-information-classes-amends-d304.md](D305-m9-task-19-nt-registry-keys-names-access-and-information-classes-amends-d304.md) |
 | D306 | M9 Task 19: registry change notification | active | M9 | — | — | [D306-m9-task-19-registry-change-notification.md](D306-m9-task-19-registry-change-notification.md) |
 | D307 | M9 Task 19: the Win32 registry functions, advapi32, predefined keys and HKCR | active | M9 | — | — | [D307-m9-task-19-the-win32-registry-functions-advapi32-predefined-keys-and-hkcr.md](D307-m9-task-19-the-win32-registry-functions-advapi32-predefined-keys-and-hkcr.md) |
 | D308 | M9 Task 19: hive files (regf): save, load, restore, replace and application hives | active | M9 | — | — | [D308-m9-task-19-hive-files-regf-save-load-restore-replace-and-application-hives.md](D308-m9-task-19-hive-files-regf-save-load-restore-replace-and-application-hives.md) |
 | D309 | M9 Task 19: RtlUpcaseUnicodeChar is Windows' measured table | active | M9 | — | — | [D309-m9-task-19-rtlupcaseunicodechar-is-windows-measured-table.md](D309-m9-task-19-rtlupcaseunicodechar-is-windows-measured-table.md) |
+| D311 | Registry commits skip the file check while the shared sequence and files generation stand (amends D304) | active | M9 | — | — | [D311-registry-commits-skip-the-file-check-while-the-shared-sequence-and-files-generation-stand.md](D311-registry-commits-skip-the-file-check-while-the-shared-sequence-and-files-generation-stand.md) |
 
 <!-- index:end -->

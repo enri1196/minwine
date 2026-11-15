@@ -26,8 +26,11 @@ const S_VERSION: usize = 8;
 const S_BOOT: usize = 16;
 /// The store's change counter: raised by every commit of any hive (D306).
 const S_STORE: usize = 48;
-/// Hive `i`'s slot: the published sequence (u64), then the change counter (u32).
+/// Hive `i`'s slot: the published sequence (u64), the change counter (u32),
+/// then the files generation (u32).
 const S_SLOTS: usize = 64;
+/// The files generation's offset in a slot.
+const SLOT_GENERATION: usize = 12;
 const SLOT_SIZE: usize = 64;
 /// The store's lock byte (creation); hive `i` locks byte `1 + i`.
 const STORE_BYTE: u64 = 0;
@@ -99,6 +102,21 @@ impl Shared {
             Some(kind) => self.map.u32_at(S_SLOTS + kind as usize * SLOT_SIZE + 8),
             None => self.map.u32_at(S_STORE),
         }
+    }
+
+    fn generation_word(&self, kind: HiveKind) -> &AtomicU32 {
+        self.map.u32_at(S_SLOTS + kind as usize * SLOT_SIZE + SLOT_GENERATION)
+    }
+
+    /// The hive's files generation: raised whenever a process replaces the
+    /// hive's checkpoint or journal, under the hive's exclusive lock.
+    pub(crate) fn generation(&self, kind: HiveKind) -> u32 {
+        self.generation_word(kind).load(Ordering::Acquire)
+    }
+
+    /// Raise the files generation (the hive's exclusive lock held); the new value.
+    pub(crate) fn replaced(&self, kind: HiveKind) -> u32 {
+        self.generation_word(kind).fetch_add(1, Ordering::AcqRel).wrapping_add(1)
     }
 
     /// The highest sequence any process published for the hive.

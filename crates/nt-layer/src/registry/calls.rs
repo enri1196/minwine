@@ -307,8 +307,11 @@ fn value_of(r: &mut Registry, k: &KeyObject, by: Result<&[u16], u32>) -> Result<
 /// of type `REG_LINK`.
 fn link_value_ok(r: &mut Registry, h: HiveRef, id: KeyId, name: &[u16], ty: u32) -> Result<(), NtStatus> {
     let link = r.read(h, |t| t.key(id).map(|k| k.is_link()))?.ok_or(NtStatus::KEY_DELETED)?;
+    if !link {
+        return Ok(());
+    }
     let target: Vec<u16> = "SymbolicLinkValue".encode_utf16().collect();
-    if link && (!registry::tree::eq_fold(name, &target) || ty != nt_types::registry::value_type::LINK) {
+    if !registry::tree::eq_fold(name, &target) || ty != nt_types::registry::value_type::LINK {
         return Err(NtStatus::ACCESS_DENIED);
     }
     Ok(())
@@ -374,6 +377,15 @@ pub(crate) fn dispatch(b: &mut NtLayer, ctx: &CallCtx, r: KeyRequest) -> Result<
                 _ => acc::QUERY_VALUE,
             };
             let (k, _) = key_of(b, key, needed)?;
+            if class == nt_types::registry::key_class::HANDLE_TAGS {
+                // kernelbase asks before most calls: the handle's tags, and
+                // the view's one failure (the key deleted), without the view.
+                if let Node::Key(h, id) = k.node {
+                    alive(&mut b.registry, h, id)?;
+                }
+                let v = info::KeyView { tags: k.tags(), ..Default::default() };
+                return Ok(info_reply(&info::key(&v, class)?, buffer, length, result_length));
+            }
             let v = view(&mut b.registry, &k)?;
             let i = info::key(&v, class)?;
             Ok(info_reply(&i, buffer, length, result_length))

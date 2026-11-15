@@ -57,6 +57,13 @@ struct State {
     snapshot_len: u64,
     hive_id: [u8; 16],
     identity: Vec<u16>,
+    /// The shared files generation when these files were last found to be
+    /// the hive's.
+    generation: u32,
+    /// Loaded without the write lock between a checkpoint's two renames:
+    /// the journal is the old one, which the next writer must replace
+    /// before appending (D304 "Recovery").
+    stale: bool,
     /// This process appended since its last flush.
     dirty: bool,
     /// Recent changes, with their record's sequence.
@@ -338,6 +345,8 @@ impl Hive {
             return Err(Error::Corrupt("the journal is shorter than its durable length".into()));
         }
         let mut st = State {
+            generation: self.shared.generation(self.kind),
+            stale: false,
             tree,
             seq: ck.seq,
             last_boot: ck.boot,
@@ -360,6 +369,7 @@ impl Hive {
                 self.new_log(&mut st)?;
             } else {
                 st.pos = bytes.len() as u64;
+                st.stale = true;
             }
         } else {
             let r = replay(
@@ -397,34 +407,49 @@ impl Hive {
         st.log = log;
         st.pos = LOG_HEADER;
         st.base_seq = st.seq;
+        st.generation = self.shared.replaced(self.kind);
         Ok(())
     }
 
-    /// Bring `st` up to the journal's end (under the hive's lock).
+    /// Bring `st` up to the journal's end (under the hive's lock). False if
+    /// the files are no longer the ones `st` has: load them again.
     fn catch_up(&self, st: &mut State, exclusive: bool) -> Result<bool, Error> {
-        let hive_now = file_id(&std::fs::metadata(self.path("hive")).map_err(|e| match e.kind() {
-            ErrorKind::NotFound => missing(&self.path("hive")),
-            k => Error::Io(k),
-        })?);
-        let log_now = file_id(&std::fs::metadata(self.path("log")).map_err(|e| match e.kind() {
-            ErrorKind::NotFound => missing(&self.path("log")),
-            k => Error::Io(k),
-        })?);
-        if hive_now != st.hive_file || log_now != st.log_file {
-            // Another process checked out: start from its files.
+        if st.stale && exclusive {
+            // Repair the interrupted checkpoint before appending (D304).
             return Ok(false);
         }
+        // Files are replaced only under the exclusive lock, which raises the
+        // generation, and only by a checkpoint after its commit is published
+        // or by recovery from one: with neither moved since `st` last found
+        // its files current, they still are, and only the journal's length
+        // needs a look (D311).
+        let generation = self.shared.generation(self.kind);
+        if st.stale || generation != st.generation || self.shared.seq(self.kind) != st.seq {
+            let hive_now = file_id(&std::fs::metadata(self.path("hive")).map_err(|e| match e.kind() {
+                ErrorKind::NotFound => missing(&self.path("hive")),
+                k => Error::Io(k),
+            })?);
+            let log_now = file_id(&std::fs::metadata(self.path("log")).map_err(|e| match e.kind() {
+                ErrorKind::NotFound => missing(&self.path("log")),
+                k => Error::Io(k),
+            })?);
+            if hive_now != st.hive_file || log_now != st.log_file {
+                // Another process checked out: start from its files.
+                return Ok(false);
+            }
+            st.generation = generation;
+        }
         let len = st.log.metadata()?.len();
-        let mut head = [0u8; LOG_HEADER as usize];
-        st.log.read_exact_at(&mut head, 0)?;
-        let hdr = LogHeader::decode(&head)?;
-        if hdr.hive_id != st.hive_id || hdr.base_seq != st.base_seq || hdr.durable_len > len {
-            return Err(Error::Corrupt("the journal changed under its lock".into()));
-        }
-        if len < st.pos {
-            return Err(Error::Corrupt("the journal lost records already read".into()));
-        }
-        if len > st.pos {
+        if len != st.pos {
+            let mut head = [0u8; LOG_HEADER as usize];
+            st.log.read_exact_at(&mut head, 0)?;
+            let hdr = LogHeader::decode(&head)?;
+            if hdr.hive_id != st.hive_id || hdr.base_seq != st.base_seq || hdr.durable_len > len {
+                return Err(Error::Corrupt("the journal changed under its lock".into()));
+            }
+            if len < st.pos {
+                return Err(Error::Corrupt("the journal lost records already read".into()));
+            }
             let mut bytes = vec![0u8; (len - st.pos) as usize];
             st.log.read_exact_at(&mut bytes, st.pos)?;
             let mut got = Vec::new();
@@ -576,6 +601,7 @@ impl Hive {
         write_new(&tmp, &bytes)?;
         testing::hit(CrashPoint::CheckpointTmp);
         std::fs::rename(&tmp, self.path("hive"))?;
+        st.generation = self.shared.replaced(self.kind);
         sync_dir(&self.dir)?;
         st.hive_file = file_id(&std::fs::metadata(self.path("hive"))?);
         st.snapshot_len = bytes.len() as u64;

@@ -216,6 +216,30 @@ fn every_crash_point_leaves_a_store_the_next_process_repairs() {
     let _ = std::fs::remove_dir_all(p);
 }
 
+#[test]
+fn a_process_that_caught_up_between_a_checkpoint_s_renames_loses_no_commit() {
+    if std::env::var(ROLE).is_ok() {
+        return;
+    }
+    for point in ["CheckpointRenamed", "CheckpointLogTmp"] {
+        let p = scratch(&format!("stale-{point}"));
+        let s = Store::open(&p, "it").unwrap();
+        set(&s, HiveKind::User, "K", "before", &[7]);
+        let status = spawn(point, &p, "checkpoint").wait().unwrap();
+        assert_eq!(status.signal(), Some(libc_sigabrt()), "{point}: the child aborted at its point");
+        // `s` catches up without the write lock: the new checkpoint with
+        // the old journal. Its next commit must not go to that journal.
+        assert_eq!(get(&s, HiveKind::User, "K", "crashed"), Some(vec![1]), "{point}");
+        set(&s, HiveKind::User, "K", "after", &[8]);
+        assert_eq!(get(&s, HiveKind::User, "K", "after"), Some(vec![8]), "{point}");
+        drop(s);
+        let again = Store::open(&p, "it").unwrap();
+        assert_eq!(get(&again, HiveKind::User, "K", "after"), Some(vec![8]), "{point}: the commit was kept");
+        assert_eq!(get(&again, HiveKind::User, "K", "crashed"), Some(vec![1]), "{point}");
+        let _ = std::fs::remove_dir_all(p);
+    }
+}
+
 fn libc_sigabrt() -> i32 {
     6
 }

@@ -386,6 +386,19 @@ pub struct Key {
     pub half: u32,
 }
 
+/// Resolve a handle value to the handle the NT calls take, without its HKCR
+/// half: for the functions that act on the handle's own key whatever its
+/// half (a value set, a flush), which then make one NT call, not two.
+pub fn handle(h: u64) -> Result<u64, u32> {
+    if h == 0 {
+        return Err(e::INVALID_HANDLE);
+    }
+    match predefined(h) {
+        Some(i) => predef_handle(i),
+        None => Ok(h),
+    }
+}
+
 /// Resolve a handle value: a predefined key's cached handle, or the handle.
 pub fn key(h: u64) -> Result<Key, u32> {
     if h == 0 {
@@ -829,8 +842,8 @@ pub extern "system" fn RegSetValueExW(hkey: u64, name: u64, reserved: u32, t: u3
     if data == 0 && size != 0 {
         return e::NOACCESS;
     }
-    match key(hkey) {
-        Ok(k) => set_value(k.h, name, t, data, size),
+    match handle(hkey) {
+        Ok(h) => set_value(h, name, t, data, size),
         Err(x) => x,
     }
 }
@@ -1431,8 +1444,8 @@ pub extern "system" fn RegQueryInfoKeyW(
 /// `LSTATUS RegFlushKey(HKEY hKey)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RegFlushKey(hkey: u64) -> u32 {
-    match key(hkey) {
-        Ok(k) => st(imports::NtFlushKey(k.h)),
+    match handle(hkey) {
+        Ok(h) => st(imports::NtFlushKey(h)),
         Err(x) => x,
     }
 }

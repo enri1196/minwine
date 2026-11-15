@@ -37,6 +37,7 @@ it is present. Checksums are CRC-32C (Castagnoli, reflected polynomial
 | 16 | 16 | the boot id the page was last reset in |
 | 64 + 64·h | 8 | hive *h*'s published sequence (0 machine, 1 user, 2 classes) |
 | 72 + 64·h | 4 | hive *h*'s change counter, a futex word |
+| 76 + 64·h | 4 | hive *h*'s files generation: raised by whoever replaces the hive's checkpoint or journal (D311) |
 | 48 | 4 | the store's change counter, raised by every commit of any hive, a futex word (D306) |
 
 Locks are open-file-description locks on single bytes of this file. Byte 0
@@ -158,7 +159,13 @@ recorded.
 - **Catch up:** if `<hive>.hive` or `<hive>.log` is no longer the file you
   loaded (device and inode), load again. Otherwise apply the records from
   your position to the end of the file. Then raise the published sequence to
-  yours if it is lower.
+  yours if it is lower. The files need no look while the published sequence
+  and the files generation are both what they were when you last found the
+  files current: files are replaced only under the exclusive lock, which
+  raises the generation, and only by a checkpoint after its commit is
+  published or by the repair of one (D311). A process that loaded, without
+  the exclusive lock, a checkpoint newer than its journal (step 4 of
+  loading) loads again with the exclusive lock before it commits.
 - **Commit:** take the exclusive lock, catch up, check the changes against
   that state, then append one record with one write. Raise the published
   sequence, add one to the change counter, wake its futex waiters, and
@@ -173,6 +180,9 @@ recorded.
   3. writes `<hive>.log.tmp` (header only, base = the checkpoint's sequence,
      durable length 64) and `fsync`s it;
   4. renames it over `<hive>.log` and `fsync`s the directory.
+
+  Steps 2 and 4 each raise the files generation, as does the journal's
+  replacement in step 4 of loading.
 
 ## Loading, recovery and corruption
 
