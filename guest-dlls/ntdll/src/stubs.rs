@@ -1161,8 +1161,7 @@ pub extern "system" fn NtCreateKeyTransacted(
     transaction: u64,
     disposition: u64,
 ) -> u32 {
-    let args =
-        [key, access as u64, attributes, title_index as u64, class, options as u64, transaction, disposition];
+    let args = [key, access as u64, attributes, title_index as u64, class, options as u64, transaction, disposition];
     call(Sysno::NtCreateKeyTransacted, &args)
 }
 

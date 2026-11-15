@@ -3,6 +3,16 @@
 version = 4
 
 [[package]]
+name = "advapi32"
+version = "0.0.0"
+dependencies = [
+ "guest-build",
+ "guest-common",
+ "nt-types",
+ "rtl",
+]
+
+[[package]]
 name = "crt"
 version = "0.0.0"
 

@@ -193,4 +193,22 @@ ntdll! {
     fn RtlGetExtendedContextLength2(flags: u32, length: u64, mask: u64) -> u32;
     fn RtlInitializeExtendedContext2(buffer: u64, flags: u32, context_ex: u64, mask: u64) -> u32;
     fn RtlLocateLegacyContext(context_ex: u64, length: u64) -> u64;
+    // M9 Task 19: the registry calls (D305 to D308).
+    fn NtCreateKey(key: u64, access: u32, oa: u64, title: u32, class: u64, options: u32, disposition: u64) -> u32;
+    fn NtOpenKeyEx(key: u64, access: u32, oa: u64, options: u32) -> u32;
+    fn NtQueryKey(key: u64, class: u32, info: u64, length: u32, result: u64) -> u32;
+    fn NtEnumerateKey(key: u64, index: u32, class: u32, info: u64, length: u32, result: u64) -> u32;
+    fn NtQueryValueKey(key: u64, name: u64, class: u32, info: u64, length: u32, result: u64) -> u32;
+    fn NtEnumerateValueKey(key: u64, index: u32, class: u32, info: u64, length: u32, result: u64) -> u32;
+    fn NtSetValueKey(key: u64, name: u64, title: u32, ty: u32, data: u64, size: u32) -> u32;
+    fn NtDeleteKey(key: u64) -> u32;
+    fn NtDeleteValueKey(key: u64, name: u64) -> u32;
+    fn NtFlushKey(key: u64) -> u32;
+    fn NtSetInformationKey(key: u64, class: u32, info: u64, length: u32) -> u32;
+    fn NtQueryMultipleValueKey(key: u64, entries: u64, count: u32, buffer: u64, length: u64, required: u64) -> u32;
+    fn NtNotifyChangeKey(key: u64, event: u64, apc: u64, ctx: u64, iosb: u64, filter: u32, tree: u8, buffer: u64, size: u32, asynchronous: u8) -> u32;
+    fn NtLoadKey(target: u64, file: u64) -> u32;
+    fn NtLoadKeyEx(target: u64, file: u64, flags: u32, trust: u64, event: u64, access: u32, root: u64, iosb: u64) -> u32;
+    fn NtSaveKeyEx(key: u64, file: u64, format: u32) -> u32;
+    fn NtRestoreKey(key: u64, file: u64, flags: u32) -> u32;
 }

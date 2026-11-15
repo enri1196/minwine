@@ -1,0 +1,82 @@
+; Exports of our advapi32.dll (M9 Task 19, D307): the registry functions
+; only. Those of api-ms-win-core-registry-l1 (and RegOverridePredefKey,
+; whose predefined-key table is kernelbase's) forward to kernelbase, as
+; Windows' advapi32 does through the API sets; the l2 ones are here.
+LIBRARY advapi32.dll
+EXPORTS
+RegCloseKey = kernelbase.RegCloseKey
+RegConnectRegistryA
+RegConnectRegistryExA
+RegConnectRegistryExW
+RegConnectRegistryW
+RegCopyTreeA
+RegCopyTreeW = kernelbase.RegCopyTreeW
+RegCreateKeyA
+RegCreateKeyExA = kernelbase.RegCreateKeyExA
+RegCreateKeyExW = kernelbase.RegCreateKeyExW
+RegCreateKeyTransactedA
+RegCreateKeyTransactedW
+RegCreateKeyW
+RegDeleteKeyA
+RegDeleteKeyExA = kernelbase.RegDeleteKeyExA
+RegDeleteKeyExW = kernelbase.RegDeleteKeyExW
+RegDeleteKeyTransactedA
+RegDeleteKeyTransactedW
+RegDeleteKeyValueA = kernelbase.RegDeleteKeyValueA
+RegDeleteKeyValueW = kernelbase.RegDeleteKeyValueW
+RegDeleteKeyW
+RegDeleteTreeA = kernelbase.RegDeleteTreeA
+RegDeleteTreeW = kernelbase.RegDeleteTreeW
+RegDeleteValueA = kernelbase.RegDeleteValueA
+RegDeleteValueW = kernelbase.RegDeleteValueW
+RegDisablePredefinedCache
+RegDisablePredefinedCacheEx = kernelbase.RegDisablePredefinedCacheEx
+RegDisableReflectionKey
+RegEnumKeyA
+RegEnumKeyExA = kernelbase.RegEnumKeyExA
+RegEnumKeyExW = kernelbase.RegEnumKeyExW
+RegEnumKeyW
+RegEnumValueA = kernelbase.RegEnumValueA
+RegEnumValueW = kernelbase.RegEnumValueW
+RegFlushKey = kernelbase.RegFlushKey
+RegGetKeySecurity = kernelbase.RegGetKeySecurity
+RegGetValueA = kernelbase.RegGetValueA
+RegGetValueW = kernelbase.RegGetValueW
+RegLoadAppKeyA = kernelbase.RegLoadAppKeyA
+RegLoadAppKeyW = kernelbase.RegLoadAppKeyW
+RegLoadKeyA = kernelbase.RegLoadKeyA
+RegLoadKeyW = kernelbase.RegLoadKeyW
+RegNotifyChangeKeyValue = kernelbase.RegNotifyChangeKeyValue
+RegOpenCurrentUser = kernelbase.RegOpenCurrentUser
+RegOpenKeyA
+RegOpenKeyExA = kernelbase.RegOpenKeyExA
+RegOpenKeyExW = kernelbase.RegOpenKeyExW
+RegOpenKeyTransactedA
+RegOpenKeyTransactedW
+RegOpenKeyW
+RegOpenUserClassesRoot = kernelbase.RegOpenUserClassesRoot
+RegOverridePredefKey = kernelbase.RegOverridePredefKey
+RegQueryInfoKeyA = kernelbase.RegQueryInfoKeyA
+RegQueryInfoKeyW = kernelbase.RegQueryInfoKeyW
+RegQueryMultipleValuesA = kernelbase.RegQueryMultipleValuesA
+RegQueryMultipleValuesW = kernelbase.RegQueryMultipleValuesW
+RegQueryReflectionKey
+RegQueryValueA
+RegQueryValueExA = kernelbase.RegQueryValueExA
+RegQueryValueExW = kernelbase.RegQueryValueExW
+RegQueryValueW
+RegReplaceKeyA
+RegReplaceKeyW
+RegRestoreKeyA = kernelbase.RegRestoreKeyA
+RegRestoreKeyW = kernelbase.RegRestoreKeyW
+RegSaveKeyA
+RegSaveKeyExA = kernelbase.RegSaveKeyExA
+RegSaveKeyExW = kernelbase.RegSaveKeyExW
+RegSaveKeyW
+RegSetKeySecurity = kernelbase.RegSetKeySecurity
+RegSetKeyValueA = kernelbase.RegSetKeyValueA
+RegSetKeyValueW = kernelbase.RegSetKeyValueW
+RegSetValueA
+RegSetValueExA = kernelbase.RegSetValueExA
+RegSetValueExW = kernelbase.RegSetValueExW
+RegSetValueW

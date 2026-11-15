@@ -132,6 +132,8 @@ fn entries(ctx: &Context<'_>) -> Vec<Entry> {
         // `0001`, as Windows lays it out (Microsoft Learn,
         // "HKEY_CURRENT_CONFIG": a link to the current hardware profile).
         Entry { level: 2, ..key(Machine, r"SYSTEM\ControlSet001\Hardware Profiles\0001") },
+        Entry { level: 2, ..key(Machine, r"SYSTEM\ControlSet001\Hardware Profiles\0001\Software") },
+        Entry { level: 2, ..key(Machine, r"SYSTEM\ControlSet001\Hardware Profiles\0001\System") },
         Entry {
             level: 2,
             flags: flags::LINK,

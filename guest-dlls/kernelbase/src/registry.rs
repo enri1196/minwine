@@ -1,0 +1,1717 @@
+//! The Win32 registry functions of `api-ms-win-core-registry-l1` (M9 Task
+//! 19, D307) over our ntdll's key calls (D305, D306, D308): predefined
+//! keys, `HKEY_CLASSES_ROOT`'s two halves, and the W functions. The A
+//! functions are in [`crate::registry_a`].
+//!
+//! The functions return a Win32 error and leave the last error alone, as
+//! Windows' do.
+
+use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+
+use guest_common::ptr::{
+    self, addr_of, copy, fill, gate_call, read_u16, read_u32, read_u64, write_u16, write_u32, write_u64,
+};
+use nt_types::registry::{access as ka, key_class as kc, options as ko, value_class as vc, value_type as ty};
+use nt_types::{NtStatus, RawCall, Sysno};
+
+use crate::base::{self, IoStatus, NtPath, OBJ_CASE_INSENSITIVE, OBJ_INHERIT, ObjectAttributes, UnicodeString};
+use crate::imports;
+
+/// Win32 errors these functions return.
+pub mod e {
+    pub const SUCCESS: u32 = 0;
+    pub const FILE_NOT_FOUND: u32 = 2;
+    pub const ACCESS_DENIED: u32 = 5;
+    pub const INVALID_HANDLE: u32 = 6;
+    pub const NOT_ENOUGH_MEMORY: u32 = 8;
+    pub const BAD_NETPATH: u32 = 53;
+    pub const INVALID_PARAMETER: u32 = 87;
+    pub const CALL_NOT_IMPLEMENTED: u32 = 120;
+    pub const BAD_PATHNAME: u32 = 161;
+    pub const MORE_DATA: u32 = 234;
+    pub const NO_MORE_ITEMS: u32 = 259;
+    pub const NOACCESS: u32 = 998;
+    pub const BADKEY: u32 = 1010;
+    pub const UNSUPPORTED_TYPE: u32 = 1630;
+    pub const INVALID_TRANSACTION: u32 = 6700;
+}
+
+const NOT_FOUND: u32 = NtStatus::OBJECT_NAME_NOT_FOUND.0;
+const BUFFER_OVERFLOW: u32 = NtStatus::BUFFER_OVERFLOW.0;
+const BUFFER_TOO_SMALL: u32 = NtStatus::BUFFER_TOO_SMALL.0;
+const NO_MORE_ENTRIES: u32 = NtStatus::NO_MORE_ENTRIES.0;
+const BACKSLASH: u16 = b'\\' as u16;
+
+/// The Win32 error of an NTSTATUS (0 for a success).
+pub fn st(s: u32) -> u32 {
+    if s == 0 { 0 } else { imports::RtlNtStatusToDosError(s) }
+}
+
+// ---------------------------------------------------------------------------
+// Growable heap buffers (kernelbase has no allocator crate).
+
+/// Bytes on the process heap, grown as needed, freed on drop.
+#[derive(Default)]
+pub struct Buf {
+    pub p: u64,
+    cap: usize,
+    pub len: usize,
+}
+
+impl Buf {
+    pub fn new() -> Buf {
+        Buf { p: 0, cap: 0, len: 0 }
+    }
+
+    pub fn with(n: usize) -> Option<Buf> {
+        let mut b = Buf::new();
+        b.reserve(n).then_some(b)
+    }
+
+    /// Room for `n` bytes in all.
+    pub fn reserve(&mut self, n: usize) -> bool {
+        if n <= self.cap {
+            return true;
+        }
+        let cap = n.max(64).max(self.cap * 2);
+        let p = if self.p == 0 {
+            base::alloc(cap as u64)
+        } else {
+            imports::RtlReAllocateHeap(base::process_heap(), 0, self.p, cap as u64)
+        };
+        if p == 0 {
+            return false;
+        }
+        self.p = p;
+        self.cap = cap;
+        true
+    }
+
+    pub fn push(&mut self, src: u64, n: usize) -> bool {
+        if !self.reserve(self.len + n) {
+            return false;
+        }
+        if n != 0 {
+            copy(self.p + self.len as u64, src, n as u64);
+        }
+        self.len += n;
+        true
+    }
+
+    pub fn push_u16(&mut self, v: u16) -> bool {
+        let mut v = v;
+        self.push(addr_of(&mut v), 2)
+    }
+
+    pub fn push_u32(&mut self, v: u32) -> bool {
+        let mut v = v;
+        self.push(addr_of(&mut v), 4)
+    }
+
+    pub fn units(&self) -> usize {
+        self.len / 2
+    }
+
+    pub fn us(&self) -> UnicodeString {
+        UnicodeString::counted(self.p, self.units())
+    }
+}
+
+impl Drop for Buf {
+    fn drop(&mut self) {
+        base::free(self.p);
+    }
+}
+
+/// A UTF-16 path: `parts` joined with `\`.
+fn join(parts: &[(u64, usize)]) -> Option<Buf> {
+    let mut b = Buf::new();
+    for &(p, n) in parts {
+        if n == 0 {
+            continue;
+        }
+        if b.len != 0 && !b.push_u16(BACKSLASH) {
+            return None;
+        }
+        if !b.push(p, 2 * n) {
+            return None;
+        }
+    }
+    b.reserve(b.len + 2).then_some(b)
+}
+
+/// The units of the NUL-terminated string at `s` (0 for NULL).
+fn wlen(s: u64) -> usize {
+    if s == 0 { 0 } else { ptr::wcslen(s) }
+}
+
+fn ascii(s: &str) -> Buf {
+    let mut b = Buf::new();
+    for c in s.bytes() {
+        b.push_u16(c as u16);
+    }
+    b
+}
+
+// ---------------------------------------------------------------------------
+// NT calls.
+
+/// `NtOpenKeyEx(root\name)`.
+pub fn nt_open(root: u64, name: (u64, usize), access: u32, options: u32) -> Result<u64, u32> {
+    let mut us = UnicodeString::counted(name.0, name.1);
+    let mut oa = ObjectAttributes::new(&mut us, OBJ_CASE_INSENSITIVE);
+    oa.root = root;
+    let mut h = 0u64;
+    let s = imports::NtOpenKeyEx(addr_of(&mut h), access, addr_of(&mut oa), options);
+    if s == 0 { Ok(h) } else { Err(s) }
+}
+
+/// `NtCreateKey(root\name)`, with its disposition.
+fn nt_create(root: u64, name: (u64, usize), access: u32, options: u32, class: u64, sa: u64) -> Result<(u64, u32), u32> {
+    let mut us = UnicodeString::counted(name.0, name.1);
+    let mut attributes = OBJ_CASE_INSENSITIVE;
+    let mut sd = 0;
+    if sa != 0 {
+        // SECURITY_ATTRIBUTES: nLength, lpSecurityDescriptor, bInheritHandle.
+        sd = read_u64(sa + 8);
+        if read_u32(sa + 16) != 0 {
+            attributes |= OBJ_INHERIT;
+        }
+    }
+    let mut oa = ObjectAttributes::new(&mut us, attributes);
+    oa.root = root;
+    oa.security_descriptor = sd;
+    let mut cls = UnicodeString::of(class);
+    let class = if class == 0 { 0 } else { cls.addr() };
+    let (mut h, mut disp) = (0u64, 0u32);
+    let s = imports::NtCreateKey(addr_of(&mut h), access, addr_of(&mut oa), 0, class, options, addr_of(&mut disp));
+    if s == 0 { Ok((h, disp)) } else { Err(s) }
+}
+
+/// A key information or value information class, read whole: `(buffer,
+/// length)`. `index` is `None` for the query forms.
+fn info(h: u64, index: Option<u32>, class: u32, value: Option<&mut UnicodeString>, of_value: bool) -> Result<Buf, u32> {
+    let mut b = Buf::with(512).ok_or(NtStatus::NO_MEMORY.0)?;
+    let name = match value {
+        Some(v) => v.addr(),
+        None => 0,
+    };
+    loop {
+        let mut rl = 0u32;
+        let s = match (of_value, index) {
+            (false, None) => imports::NtQueryKey(h, class, b.p, b.cap as u32, addr_of(&mut rl)),
+            (false, Some(i)) => imports::NtEnumerateKey(h, i, class, b.p, b.cap as u32, addr_of(&mut rl)),
+            (true, None) => imports::NtQueryValueKey(h, name, class, b.p, b.cap as u32, addr_of(&mut rl)),
+            (true, Some(i)) => imports::NtEnumerateValueKey(h, i, class, b.p, b.cap as u32, addr_of(&mut rl)),
+        };
+        if s == BUFFER_OVERFLOW || s == BUFFER_TOO_SMALL {
+            if !b.reserve(rl as usize + 8) {
+                return Err(NtStatus::NO_MEMORY.0);
+            }
+            continue;
+        }
+        if s != 0 {
+            return Err(s);
+        }
+        b.len = rl as usize;
+        return Ok(b);
+    }
+}
+
+/// A value's type and data: `(type, buffer, data offset, data length)`.
+fn value(h: u64, name: u64) -> Result<(u32, Buf, usize, usize), u32> {
+    let mut us = UnicodeString::of(name);
+    let b = info(h, None, vc::PARTIAL, Some(&mut us), true)?;
+    let (t, n) = (read_u32(b.p + 4), read_u32(b.p + 8) as usize);
+    Ok((t, b, 12, n))
+}
+
+/// A key's full name (`KeyNameInformation`).
+fn name_of(h: u64) -> Result<Buf, u32> {
+    let b = info(h, None, kc::NAME, None, false)?;
+    let n = read_u32(b.p) as usize;
+    let mut out = Buf::with(n + 2).ok_or(NtStatus::NO_MEMORY.0)?;
+    out.push(b.p + 4, n);
+    Ok(out)
+}
+
+fn tag_of(h: u64) -> u32 {
+    let (mut t, mut rl) = (0u32, 0u32);
+    if imports::NtQueryKey(h, kc::HANDLE_TAGS, addr_of(&mut t), 4, addr_of(&mut rl)) == 0 { t } else { 0 }
+}
+
+fn set_tag(h: u64, tag: u32) {
+    let mut t = tag;
+    imports::NtSetInformationKey(h, nt_types::registry::set_class::SET_HANDLE_TAGS, addr_of(&mut t), 4);
+}
+
+// ---------------------------------------------------------------------------
+// Predefined keys (D307).
+
+pub const HKCR: u64 = 0xFFFF_FFFF_8000_0000;
+pub const HKCU: u64 = HKCR + 1;
+pub const HKLM: u64 = HKCR + 2;
+pub const HKU: u64 = HKCR + 3;
+pub const HKPD: u64 = HKCR + 4;
+pub const HKCC: u64 = HKCR + 5;
+
+/// The predefined key a handle value names: 0 to 6, or 0x50 and 0x60.
+pub fn predefined(h: u64) -> Option<u32> {
+    let (hi, lo) = ((h >> 32) as u32, h as u32);
+    if (hi == 0 || hi == u32::MAX) && lo & 0xFFFF_FF00 == 0x8000_0000 { Some(lo & 0xFF) } else { None }
+}
+
+/// The cached handles of HKCR to HKCC (0 when not opened yet) and their
+/// overrides (`RegOverridePredefKey`).
+static CACHE: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
+static OVERRIDE: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
+/// The machine half of HKCR, `\REGISTRY\MACHINE\SOFTWARE\Classes`.
+static MACHINE_CLASSES: AtomicU64 = AtomicU64::new(0);
+
+/// The user's SID string, once found: units in `SID`, count in `SID_LEN`.
+static SID: [AtomicU32; 96] = [const { AtomicU32::new(0) }; 96];
+static SID_LEN: AtomicU32 = AtomicU32::new(0);
+
+/// The user's SID: the key of `\REGISTRY\USER` that is a user's
+/// (`S-1-5-21-…`), not its `_Classes` hive.
+fn sid() -> Option<Buf> {
+    let n = SID_LEN.load(Ordering::Acquire) as usize;
+    let mut out = Buf::new();
+    if n != 0 {
+        for c in SID.iter().take(n) {
+            out.push_u16(c.load(Ordering::Relaxed) as u16);
+        }
+        return Some(out);
+    }
+    let users = ascii(r"\REGISTRY\USER");
+    let h = nt_open(0, (users.p, users.units()), ka::ENUMERATE_SUB_KEYS, 0).ok()?;
+    let mut found = None;
+    for i in 0.. {
+        let Ok(b) = info(h, Some(i), kc::BASIC, None, false) else { break };
+        let n = read_u32(b.p + 12) as usize / 2;
+        let name = |j: usize| read_u16(b.p + 16 + 2 * j as u64);
+        let prefix = "S-1-5-21-".encode_utf16().enumerate().all(|(j, c)| j < n && name(j) == c);
+        let classes = n > 8 && (0..8).all(|j| name(n - 8 + j) == "_Classes".as_bytes()[j] as u16);
+        if prefix && !classes && n <= SID.len() {
+            for (j, slot) in SID.iter().enumerate().take(n) {
+                slot.store(name(j) as u32, Ordering::Relaxed);
+                out.push_u16(name(j));
+            }
+            SID_LEN.store(n as u32, Ordering::Release);
+            found = Some(());
+            break;
+        }
+    }
+    base::close(h);
+    found.map(|()| out)
+}
+
+/// `\REGISTRY\USER\<SID>` (classes: `…_Classes`).
+fn user_path(classes: bool) -> Option<Buf> {
+    let mut p = ascii(r"\REGISTRY\USER\");
+    let s = sid()?;
+    p.push(s.p, s.len);
+    if classes {
+        let c = ascii("_Classes");
+        p.push(c.p, c.len);
+    }
+    Some(p)
+}
+
+/// Open an absolute NT path.
+fn open_abs(path: &Buf, access: u32) -> Result<u64, u32> {
+    nt_open(0, (path.p, path.units()), access, 0)
+}
+
+/// The handle behind predefined key `i`: opened once and cached (D307).
+fn predef_handle(i: u32) -> Result<u64, u32> {
+    match i {
+        0..=3 | 5 => {}
+        4 | 0x50 | 0x60 => return Err(e::INVALID_HANDLE),
+        6 => return Err(e::CALL_NOT_IMPLEMENTED),
+        _ => return Err(e::INVALID_HANDLE),
+    }
+    let i = i as usize;
+    let o = OVERRIDE[i].load(Ordering::Acquire);
+    if o != 0 {
+        return Ok(o);
+    }
+    let c = CACHE[i].load(Ordering::Acquire);
+    if c != 0 {
+        return Ok(c);
+    }
+    let path = match i {
+        0 => user_path(true),
+        1 => user_path(false),
+        2 => Some(ascii(r"\REGISTRY\MACHINE")),
+        3 => Some(ascii(r"\REGISTRY\USER")),
+        _ => Some(ascii(r"\REGISTRY\MACHINE\SYSTEM\CurrentControlSet\Hardware Profiles\Current")),
+    }
+    .ok_or(e::FILE_NOT_FOUND)?;
+    let h = open_abs(&path, ka::ALL).map_err(st)?;
+    if i == 0 {
+        set_tag(h, 1);
+    }
+    match CACHE[i].compare_exchange(0, h, Ordering::AcqRel, Ordering::Acquire) {
+        Ok(_) => Ok(h),
+        Err(other) => {
+            base::close(h);
+            Ok(other)
+        }
+    }
+}
+
+/// The machine half's root.
+fn machine_classes() -> Result<u64, u32> {
+    let c = MACHINE_CLASSES.load(Ordering::Acquire);
+    if c != 0 {
+        return Ok(c);
+    }
+    let h = open_abs(&ascii(r"\REGISTRY\MACHINE\SOFTWARE\Classes"), ka::ALL).map_err(st)?;
+    set_tag(h, 2);
+    match MACHINE_CLASSES.compare_exchange(0, h, Ordering::AcqRel, Ordering::Acquire) {
+        Ok(_) => Ok(h),
+        Err(other) => {
+            base::close(h);
+            Ok(other)
+        }
+    }
+}
+
+/// A key a function was given: the handle the NT calls take, and its HKCR
+/// half (0: not an HKCR key; 1: the user half; 2: the machine half).
+#[derive(Clone, Copy)]
+pub struct Key {
+    pub h: u64,
+    pub half: u32,
+}
+
+/// Resolve a handle value: a predefined key's cached handle, or the handle.
+pub fn key(h: u64) -> Result<Key, u32> {
+    if h == 0 {
+        return Err(e::INVALID_HANDLE);
+    }
+    match predefined(h) {
+        Some(i) => {
+            let real = predef_handle(i)?;
+            let half = if i == 0 && OVERRIDE[0].load(Ordering::Relaxed) == 0 { 1 } else { 0 };
+            Ok(Key { h: real, half })
+        }
+        None => Ok(Key { h, half: tag_of(h) & 3 }),
+    }
+}
+
+/// An HKCR key's path below its half's root (no leading `\`).
+fn classes_rel(k: Key) -> Result<Buf, u32> {
+    let full = name_of(k.h)?;
+    let root =
+        if k.half == 1 { user_path(true).ok_or(NOT_FOUND)? } else { ascii(r"\REGISTRY\MACHINE\SOFTWARE\Classes") };
+    let skip = (root.units() + 1).min(full.units());
+    let mut out = Buf::new();
+    out.push(full.p + 2 * skip as u64, 2 * (full.units() - skip));
+    Ok(out)
+}
+
+/// Open `rel` below HKCR: the user half's key if it exists, else the
+/// machine half's (D307). The handle is tagged with its half.
+fn hkcr_open(rel: &Buf, access: u32, options: u32) -> Result<(u64, u32), u32> {
+    let user = predef_handle(0).map_err(|_| NOT_FOUND)?;
+    match nt_open(user, (rel.p, rel.units()), access, options) {
+        Ok(h) => {
+            set_tag(h, 1);
+            return Ok((h, 1));
+        }
+        Err(s) if s != NOT_FOUND => return Err(s),
+        Err(_) => {}
+    }
+    let m = machine_classes().map_err(|_| NOT_FOUND)?;
+    let h = nt_open(m, (rel.p, rel.units()), access, options)?;
+    set_tag(h, 2);
+    Ok((h, 2))
+}
+
+/// The other half's key of an HKCR user-half key: the machine key of the
+/// same path, if there is one.
+fn counterpart(k: Key, access: u32) -> Option<u64> {
+    if k.half != 1 {
+        return None;
+    }
+    let rel = classes_rel(k).ok()?;
+    let m = machine_classes().ok()?;
+    nt_open(m, (rel.p, rel.units()), access, 0).ok()
+}
+
+/// Open `sub` below `k` (`(0, 0)`: the key itself, as a new handle).
+pub fn open_sub(k: Key, sub: (u64, usize), access: u32, options: u32) -> Result<u64, u32> {
+    if k.half != 0 {
+        let rel = classes_rel(k)?;
+        let path = join(&[(rel.p, rel.units()), sub]).ok_or(NtStatus::NO_MEMORY.0)?;
+        return hkcr_open(&path, access, options).map(|(h, _)| h);
+    }
+    nt_open(k.h, sub, access, options)
+}
+
+/// A key the caller closes when done: either a new handle or the caller's.
+pub struct Opened {
+    pub k: Key,
+    owned: bool,
+}
+
+impl Drop for Opened {
+    fn drop(&mut self) {
+        if self.owned {
+            base::close(self.k.h);
+        }
+    }
+}
+
+/// `hkey\sub` for a function that takes an optional subkey: the key itself
+/// when `sub` is NULL or empty.
+pub fn open_opt(hkey: u64, sub: u64, access: u32) -> Result<Opened, u32> {
+    let k = key(hkey)?;
+    let n = wlen(sub);
+    if n == 0 {
+        return Ok(Opened { k, owned: false });
+    }
+    let h = open_sub(k, (sub, n), access, 0).map_err(st)?;
+    Ok(Opened { k: Key { h, half: tag_of(h) & 3 }, owned: true })
+}
+
+// ---------------------------------------------------------------------------
+// Opening, creating, closing.
+
+/// `LSTATUS RegOpenKeyExW(HKEY hKey, LPCWSTR lpSubKey, DWORD ulOptions,
+/// REGSAM samDesired, PHKEY phkResult)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RegOpenKeyExW(hkey: u64, sub: u64, options: u32, sam: u32, out: u64) -> u32 {
+    if out == 0 {
+        return e::INVALID_PARAMETER;
+    }
+    let n = wlen(sub);
+    if n == 0 && predefined(hkey).is_some() {
+        // The predefined value itself (r3 `same=1`), once it can be opened.
+        return match key(hkey) {
+            Ok(_) => {
+                write_u64(out, hkey);
+                e::SUCCESS
+            }
+            Err(x) => x,
+        };
+    }
+    if n != 0 && read_u16(sub) == BACKSLASH {
+        return e::BAD_PATHNAME;
+    }
+    let r = key(hkey).and_then(|k| open_sub(k, (sub, n), sam, options & ko::OPEN_VALID).map_err(st));
+    match r {
+        Ok(h) => {
+            write_u64(out, h);
+            e::SUCCESS
+        }
+        Err(x) => {
+            write_u64(out, 0);
+            x
+        }
+    }
+}
+
+/// Create `path` below `root` one component at a time, the last with
+/// `access`, `class` and `sa`.
+fn create_path(
+    root: u64,
+    path: (u64, usize),
+    access: u32,
+    options: u32,
+    class: u64,
+    sa: u64,
+) -> Result<(u64, u32), u32> {
+    // The whole path first: the common case, and links and views stay the
+    // NT layer's.
+    match nt_create(root, path, access, options, class, sa) {
+        Err(s) if s == NOT_FOUND || s == NtStatus::OBJECT_PATH_NOT_FOUND.0 => {}
+        r => return r,
+    }
+    let mut cur = root;
+    let mut owned = false;
+    let mut at = 0;
+    let units = ptr::u16_slice_mut(path.0, path.1);
+    let mut result = Err(NOT_FOUND);
+    while at < path.1 {
+        let mut end = at;
+        while end < path.1 && units[end] != BACKSLASH {
+            end += 1;
+        }
+        let last = units[end..].iter().all(|&c| c == BACKSLASH);
+        if end > at {
+            let comp = (path.0 + 2 * at as u64, end - at);
+            let r = if last {
+                nt_create(cur, comp, access, options, class, sa)
+            } else {
+                nt_create(cur, comp, ka::CREATE_SUB_KEY | (access & ka::WOW64_RES), options, 0, 0)
+            };
+            if owned {
+                base::close(cur);
+            }
+            match r {
+                Ok((h, d)) if last => {
+                    result = Ok((h, d));
+                    owned = false;
+                    break;
+                }
+                Ok((h, _)) => {
+                    cur = h;
+                    owned = true;
+                }
+                Err(s) => {
+                    result = Err(s);
+                    owned = false;
+                    break;
+                }
+            }
+        }
+        at = end + 1;
+    }
+    if owned {
+        base::close(cur);
+    }
+    result
+}
+
+/// `RegCreateKeyExW` for a resolved key.
+pub fn create(k: Key, sub: (u64, usize), class: u64, options: u32, sam: u32, sa: u64) -> Result<(u64, u32), u32> {
+    if k.half == 0 {
+        return create_path(k.h, sub, sam, options, class, sa).map_err(st);
+    }
+    // HKCR: an existing key as an open finds it; a new one goes to the
+    // machine half (r4).
+    let rel = classes_rel(k).map_err(st)?;
+    let path = join(&[(rel.p, rel.units()), sub]).ok_or(e::NOT_ENOUGH_MEMORY)?;
+    match hkcr_open(&path, sam, 0) {
+        Ok((h, _)) => return Ok((h, nt_types::registry::disposition::OPENED_EXISTING_KEY)),
+        Err(s) if s != NOT_FOUND => return Err(st(s)),
+        Err(_) => {}
+    }
+    let m = machine_classes()?;
+    let (h, d) = create_path(m, (path.p, path.units()), sam, options, class, sa).map_err(st)?;
+    set_tag(h, 2);
+    Ok((h, d))
+}
+
+/// `LSTATUS RegCreateKeyExW(HKEY hKey, LPCWSTR lpSubKey, DWORD Reserved, LPWSTR lpClass,
+/// DWORD dwOptions, REGSAM samDesired, const LPSECURITY_ATTRIBUTES lpSecurityAttributes,
+/// PHKEY phkResult, LPDWORD lpdwDisposition)`
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn RegCreateKeyExW(
+    hkey: u64,
+    sub: u64,
+    reserved: u32,
+    class: u64,
+    options: u32,
+    sam: u32,
+    sa: u64,
+    out: u64,
+    disposition: u64,
+) -> u32 {
+    if out == 0 || sub == 0 {
+        return e::BADKEY;
+    }
+    if reserved != 0 {
+        return e::INVALID_PARAMETER;
+    }
+    let n = wlen(sub);
+    if n != 0 && read_u16(sub) == BACKSLASH {
+        return e::BAD_PATHNAME;
+    }
+    let r = key(hkey).and_then(|k| create(k, (sub, n), class, options, sam, sa));
+    match r {
+        Ok((h, d)) => {
+            write_u64(out, h);
+            if disposition != 0 {
+                write_u32(disposition, d);
+            }
+            e::SUCCESS
+        }
+        Err(x) => x,
+    }
+}
+
+/// `LSTATUS RegCloseKey(HKEY hKey)`: a predefined key stays open (D307).
+#[unsafe(no_mangle)]
+pub extern "system" fn RegCloseKey(hkey: u64) -> u32 {
+    if predefined(hkey).is_some() {
+        return e::SUCCESS;
+    }
+    if hkey == 0 {
+        return e::INVALID_HANDLE;
+    }
+    st(imports::NtClose(hkey))
+}
+
+/// `LSTATUS RegOverridePredefKey(HKEY hKey, HKEY hNewHKey)`: maps a
+/// predefined key for this process; NULL restores it (D307).
+#[unsafe(no_mangle)]
+pub extern "system" fn RegOverridePredefKey(hkey: u64, new: u64) -> u32 {
+    let Some(i) = predefined(hkey).filter(|&i| i <= 5 && i != 4) else { return e::INVALID_HANDLE };
+    let mut dup = 0u64;
+    if new != 0 {
+        let real = match key(new) {
+            Ok(k) => k.h,
+            Err(x) => return x,
+        };
+        let s =
+            imports::NtDuplicateObject(base::CURRENT_PROCESS, real, base::CURRENT_PROCESS, addr_of(&mut dup), 0, 0, 2);
+        if s != 0 {
+            return st(s);
+        }
+    }
+    let old = OVERRIDE[i as usize].swap(dup, Ordering::AcqRel);
+    if old != 0 {
+        base::close(old);
+    }
+    e::SUCCESS
+}
+
+/// `LSTATUS RegDisablePredefinedCacheEx(void)`: succeeds (D307).
+#[unsafe(no_mangle)]
+pub extern "system" fn RegDisablePredefinedCacheEx() -> u32 {
+    e::SUCCESS
+}
+
+/// `LSTATUS RegOpenCurrentUser(REGSAM samDesired, PHKEY phkResult)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RegOpenCurrentUser(sam: u32, out: u64) -> u32 {
+    open_user(false, sam, out)
+}
+
+/// `LSTATUS RegOpenUserClassesRoot(HANDLE hToken, DWORD dwOptions, REGSAM samDesired,
+/// PHKEY phkResult)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RegOpenUserClassesRoot(_token: u64, options: u32, sam: u32, out: u64) -> u32 {
+    if options != 0 {
+        return e::INVALID_PARAMETER;
+    }
+    open_user(true, sam, out)
+}
+
+fn open_user(classes: bool, sam: u32, out: u64) -> u32 {
+    if out == 0 {
+        return e::INVALID_PARAMETER;
+    }
+    let Some(p) = user_path(classes) else { return e::FILE_NOT_FOUND };
+    match open_abs(&p, sam) {
+        Ok(h) => {
+            write_u64(out, h);
+            e::SUCCESS
+        }
+        Err(s) => st(s),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Deleting.
+
+/// `LSTATUS RegDeleteKeyExW(HKEY hKey, LPCWSTR lpSubKey, REGSAM samDesired, DWORD Reserved)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RegDeleteKeyExW(hkey: u64, sub: u64, sam: u32, reserved: u32) -> u32 {
+    if sub == 0 || reserved != 0 {
+        return e::INVALID_PARAMETER;
+    }
+    let k = match key(hkey) {
+        Ok(k) => k,
+        Err(x) => return x,
+    };
+    match open_sub(k, (sub, wlen(sub)), ka::DELETE | (sam & ka::WOW64_RES), 0) {
+        Ok(h) => {
+            let s = imports::NtDeleteKey(h);
+            base::close(h);
+            st(s)
+        }
+        Err(s) => st(s),
+    }
+}
+
+/// Delete value `name` of `k`; an HKCR user key's falls back to the
+/// machine half's (D307).
+fn delete_value(k: Key, name: u64) -> u32 {
+    let mut us = UnicodeString::of(name);
+    let s = imports::NtDeleteValueKey(k.h, us.addr());
+    if s == NOT_FOUND
+        && let Some(m) = counterpart(k, ka::SET_VALUE)
+    {
+        let s = imports::NtDeleteValueKey(m, us.addr());
+        base::close(m);
+        return st(s);
+    }
+    st(s)
+}
+
+/// `LSTATUS RegDeleteValueW(HKEY hKey, LPCWSTR lpValueName)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RegDeleteValueW(hkey: u64, name: u64) -> u32 {
+    match key(hkey) {
+        Ok(k) => delete_value(k, name),
+        Err(x) => x,
+    }
+}
+
+/// `LSTATUS RegDeleteKeyValueW(HKEY hKey, LPCWSTR lpSubKey, LPCWSTR lpValueName)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RegDeleteKeyValueW(hkey: u64, sub: u64, name: u64) -> u32 {
+    match open_opt(hkey, sub, ka::SET_VALUE) {
+        Ok(o) => delete_value(o.k, name),
+        Err(x) => x,
+    }
+}
+
+/// Delete every subkey and value of `h`, depth first.
+fn clear(h: u64) -> u32 {
+    loop {
+        let b = match info(h, Some(0), kc::BASIC, None, false) {
+            Ok(b) => b,
+            Err(NO_MORE_ENTRIES) => break,
+            Err(s) => return st(s),
+        };
+        let n = read_u32(b.p + 12) as usize / 2;
+        let c = match nt_open(h, (b.p + 16, n), ka::ALL, ko::OPEN_LINK) {
+            Ok(c) => c,
+            Err(s) => return st(s),
+        };
+        let r = clear(c);
+        let s = imports::NtDeleteKey(c);
+        base::close(c);
+        if r != 0 {
+            return r;
+        }
+        if s != 0 {
+            return st(s);
+        }
+    }
+    loop {
+        let b = match info(h, Some(0), vc::BASIC, None, true) {
+            Ok(b) => b,
+            Err(NO_MORE_ENTRIES) => return e::SUCCESS,
+            Err(s) => return st(s),
+        };
+        let mut us = UnicodeString::counted(b.p + 12, read_u32(b.p + 8) as usize / 2);
+        let s = imports::NtDeleteValueKey(h, us.addr());
+        if s != 0 {
+            return st(s);
+        }
+    }
+}
+
+/// `LSTATUS RegDeleteTreeW(HKEY hKey, LPCWSTR lpSubKey)`: the subkey and
+/// everything below it; with no subkey, the key's subkeys and values.
+#[unsafe(no_mangle)]
+pub extern "system" fn RegDeleteTreeW(hkey: u64, sub: u64) -> u32 {
+    let n = wlen(sub);
+    let o = match open_opt(hkey, sub, ka::ALL) {
+        Ok(o) => o,
+        Err(x) => return x,
+    };
+    let r = clear(o.k.h);
+    if r != 0 || n == 0 {
+        return r;
+    }
+    st(imports::NtDeleteKey(o.k.h))
+}
+
+// ---------------------------------------------------------------------------
+// Values.
+
+/// `LSTATUS RegSetValueExW(HKEY hKey, LPCWSTR lpValueName, DWORD Reserved, DWORD dwType,
+/// const BYTE *lpData, DWORD cbData)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RegSetValueExW(hkey: u64, name: u64, reserved: u32, t: u32, data: u64, size: u32) -> u32 {
+    if reserved != 0 {
+        return e::INVALID_PARAMETER;
+    }
+    if data == 0 && size != 0 {
+        return e::NOACCESS;
+    }
+    match key(hkey) {
+        Ok(k) => set_value(k.h, name, t, data, size),
+        Err(x) => x,
+    }
+}
+
+pub fn set_value(h: u64, name: u64, t: u32, data: u64, size: u32) -> u32 {
+    let mut us = UnicodeString::of(name);
+    st(imports::NtSetValueKey(h, us.addr(), 0, t, data, size))
+}
+
+/// `LSTATUS RegSetKeyValueW(HKEY hKey, LPCWSTR lpSubKey, LPCWSTR lpValueName, DWORD dwType,
+/// LPCVOID lpData, DWORD cbData)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RegSetKeyValueW(hkey: u64, sub: u64, name: u64, t: u32, data: u64, size: u32) -> u32 {
+    if data == 0 && size != 0 {
+        return e::NOACCESS;
+    }
+    let k = match key(hkey) {
+        Ok(k) => k,
+        Err(x) => return x,
+    };
+    let n = wlen(sub);
+    if n == 0 {
+        return set_value(k.h, name, t, data, size);
+    }
+    match create(k, (sub, n), 0, 0, ka::SET_VALUE, 0) {
+        Ok((h, _)) => {
+            let r = set_value(h, name, t, data, size);
+            base::close(h);
+            r
+        }
+        Err(x) => x,
+    }
+}
+
+/// A value of `k`, an HKCR user key's falling back to the machine half's.
+pub fn read_value(k: Key, name: u64) -> Result<(u32, Buf, usize, usize), u32> {
+    match value(k.h, name) {
+        Err(NOT_FOUND) => {
+            let m = counterpart(k, ka::QUERY_VALUE).ok_or(NOT_FOUND)?;
+            let r = value(m, name);
+            base::close(m);
+            r
+        }
+        r => r,
+    }
+}
+
+/// `LSTATUS RegQueryValueExW(HKEY hKey, LPCWSTR lpValueName, LPDWORD lpReserved,
+/// LPDWORD lpType, LPBYTE lpData, LPDWORD lpcbData)`: `ERROR_MORE_DATA` copies
+/// nothing and stores the size needed (r3).
+#[unsafe(no_mangle)]
+pub extern "system" fn RegQueryValueExW(hkey: u64, name: u64, reserved: u64, t: u64, data: u64, size: u64) -> u32 {
+    if reserved != 0 || (data != 0 && size == 0) {
+        return e::INVALID_PARAMETER;
+    }
+    let k = match key(hkey) {
+        Ok(k) => k,
+        Err(x) => return x,
+    };
+    let (vt, b, off, n) = match read_value(k, name) {
+        Ok(v) => v,
+        Err(s) => return st(s),
+    };
+    if t != 0 {
+        write_u32(t, vt);
+    }
+    let mut r = e::SUCCESS;
+    if data != 0 {
+        if n > read_u32(size) as usize {
+            r = e::MORE_DATA;
+        } else {
+            copy(data, b.p + off as u64, n as u64);
+        }
+    }
+    if size != 0 {
+        write_u32(size, n as u32);
+    }
+    r
+}
+
+/// The size a string type's data has with its terminators: one NUL for
+/// `REG_SZ` and `REG_EXPAND_SZ`, two for `REG_MULTI_SZ` (D307).
+fn terminated(t: u32, p: u64, n: usize) -> usize {
+    let n = n & !1;
+    let unit = |i: usize| read_u16(p + 2 * i as u64);
+    let u = n / 2;
+    match t {
+        ty::SZ | ty::EXPAND_SZ => {
+            if u > 0 && unit(u - 1) == 0 {
+                n
+            } else {
+                n + 2
+            }
+        }
+        ty::MULTI_SZ => {
+            if u >= 2 && unit(u - 1) == 0 && unit(u - 2) == 0 {
+                n
+            } else if u >= 1 && unit(u - 1) == 0 {
+                n + 2
+            } else {
+                n + 4
+            }
+        }
+        _ => n,
+    }
+}
+
+/// `RRF_*` flags.
+pub mod rrf {
+    pub const RT_ANY: u32 = 0xFFFF;
+    pub const NOEXPAND: u32 = 0x1000_0000;
+    pub const ZEROONFAILURE: u32 = 0x2000_0000;
+    pub const SUBKEY_WOW6464KEY: u32 = 0x0001_0000;
+    pub const SUBKEY_WOW6432KEY: u32 = 0x0002_0000;
+}
+
+/// Does `RRF_RT_*` mask `rt` take type `t`?
+fn type_ok(rt: u32, t: u32) -> bool {
+    if rt == rrf::RT_ANY {
+        return true;
+    }
+    let bit = match t {
+        ty::NONE => 0x01,
+        ty::SZ => 0x02,
+        ty::EXPAND_SZ => 0x04,
+        ty::BINARY => 0x08,
+        ty::DWORD => 0x10,
+        ty::MULTI_SZ => 0x20,
+        ty::QWORD => 0x40,
+        _ => 0,
+    };
+    rt & bit != 0
+}
+
+/// `LSTATUS RegGetValueW(HKEY hkey, LPCWSTR lpSubKey, LPCWSTR lpValue, DWORD dwFlags,
+/// LPDWORD pdwType, PVOID pvData, LPDWORD pcbData)`, as r3 measured it (D307).
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn RegGetValueW(hkey: u64, sub: u64, name: u64, flags: u32, t: u64, data: u64, size: u64) -> u32 {
+    let rt = flags & rrf::RT_ANY;
+    if rt == 0 || (data != 0 && size == 0) {
+        return e::INVALID_PARAMETER;
+    }
+    let cap = if data != 0 { read_u32(size) as usize } else { 0 };
+    let r = get_value(hkey, sub, name, flags, t, data, size, cap);
+    if r != 0 && data != 0 && flags & rrf::ZEROONFAILURE != 0 {
+        fill(data, cap as u64, 0);
+    }
+    r
+}
+
+#[allow(clippy::too_many_arguments)]
+fn get_value(hkey: u64, sub: u64, name: u64, flags: u32, t: u64, data: u64, size: u64, cap: usize) -> u32 {
+    let rt = flags & rrf::RT_ANY;
+    let mut view = 0;
+    if flags & rrf::SUBKEY_WOW6464KEY != 0 {
+        view |= ka::WOW64_64KEY;
+    }
+    if flags & rrf::SUBKEY_WOW6432KEY != 0 {
+        view |= ka::WOW64_32KEY;
+    }
+    let o = match open_opt(hkey, sub, ka::QUERY_VALUE | view) {
+        Ok(o) => o,
+        Err(x) => return x,
+    };
+    let (vt, b, off, n) = match read_value(o.k, name) {
+        Ok(v) => v,
+        Err(s) => {
+            if s == NOT_FOUND && t != 0 {
+                write_u32(t, ty::NONE);
+            }
+            return st(s);
+        }
+    };
+    let raw = b.p + off as u64;
+    if vt == ty::EXPAND_SZ && flags & rrf::NOEXPAND == 0 {
+        // Expanded: reported as REG_SZ with the stored size, or the
+        // expansion's if larger (r3 `tree-getvalue-exp`).
+        let mut src = Buf::new();
+        src.push(raw, n & !1);
+        src.push_u16(0);
+        let need = 2 * crate::env::ExpandEnvironmentStringsW(src.p, 0, 0) as usize;
+        let report = n.max(need);
+        if t != 0 {
+            write_u32(t, ty::SZ);
+        }
+        write_u32(size, report as u32);
+        if data != 0 {
+            if n <= cap {
+                copy(data, raw, n as u64);
+            }
+            if need > cap {
+                return e::MORE_DATA;
+            }
+            crate::env::ExpandEnvironmentStringsW(src.p, data, (cap / 2) as u32);
+        }
+        return if type_ok(rt, ty::SZ) { e::SUCCESS } else { e::UNSUPPORTED_TYPE };
+    }
+    if t != 0 {
+        write_u32(t, vt);
+    }
+    let string = matches!(vt, ty::SZ | ty::EXPAND_SZ | ty::MULTI_SZ);
+    let full = if string { terminated(vt, raw, n) } else { n };
+    let (reported, fits) = if data == 0 {
+        (if string { full + 2 } else { full }, true)
+    } else if full <= cap {
+        (full, true)
+    } else {
+        (if string { full + 2 } else { full }, false)
+    };
+    write_u32(size, reported as u32);
+    if !type_ok(rt, vt) {
+        return e::UNSUPPORTED_TYPE;
+    }
+    if !fits {
+        return e::MORE_DATA;
+    }
+    if data != 0 {
+        copy(data, raw, n as u64);
+        fill(data + n as u64, (full - n) as u64, 0);
+    }
+    e::SUCCESS
+}
+
+/// `LSTATUS RegQueryMultipleValuesW(HKEY hKey, PVALENTW val_list, DWORD num_vals,
+/// LPWSTR lpValueBuf, LPDWORD ldwTotsize)`: `NtQueryMultipleValueKey`'s
+/// packing (D305); a NULL buffer is `ERROR_NOACCESS` (D307).
+#[unsafe(no_mangle)]
+pub extern "system" fn RegQueryMultipleValuesW(hkey: u64, list: u64, count: u32, buffer: u64, total: u64) -> u32 {
+    if total == 0 {
+        return e::INVALID_PARAMETER;
+    }
+    if buffer == 0 {
+        return e::NOACCESS;
+    }
+    let k = match key(hkey) {
+        Ok(k) => k,
+        Err(x) => return x,
+    };
+    // KEY_VALUE_ENTRY { PUNICODE_STRING, DataLength, DataOffset, Type }
+    // and the names' UNICODE_STRINGs.
+    let n = count as usize;
+    let Some(mut tab) = Buf::with(n * (24 + 16) + 8) else { return e::NOT_ENOUGH_MEMORY };
+    let strings = tab.p + 24 * n as u64;
+    for i in 0..n {
+        let name = read_u64(list + 32 * i as u64);
+        let mut us = UnicodeString::of(name);
+        copy(strings + 16 * i as u64, addr_of(&mut us), 16);
+        write_u64(tab.p + 24 * i as u64, strings + 16 * i as u64);
+    }
+    tab.len = tab.cap;
+    let mut length = read_u32(total);
+    let mut required = 0u32;
+    let s = imports::NtQueryMultipleValueKey(k.h, tab.p, count, buffer, addr_of(&mut length), addr_of(&mut required));
+    if s == BUFFER_OVERFLOW {
+        write_u32(total, required);
+        return e::MORE_DATA;
+    }
+    if s != 0 {
+        return st(s);
+    }
+    write_u32(total, length);
+    for i in 0..n {
+        let entry = tab.p + 24 * i as u64;
+        let v = list + 32 * i as u64;
+        write_u32(v + 8, read_u32(entry + 8));
+        write_u64(v + 16, buffer + read_u32(entry + 12) as u64);
+        write_u32(v + 24, read_u32(entry + 16));
+    }
+    e::SUCCESS
+}
+
+// ---------------------------------------------------------------------------
+// Enumeration and information, with HKCR's halves merged (D307).
+
+/// The merged entries of an HKCR key's two halves: names (UTF-16, in
+/// `chars`) with the half and index they come from, sorted by upcased
+/// name, the user's entry first.
+struct Merged {
+    chars: Buf,
+    /// `(offset in units, units, key, index)`, 24 bytes each.
+    entries: Buf,
+}
+
+impl Merged {
+    fn count(&self) -> usize {
+        self.entries.len / 24
+    }
+
+    fn entry(&self, i: usize) -> (usize, usize, u64, u32) {
+        let at = self.entries.p + 24 * i as u64;
+        (read_u32(at) as usize, read_u32(at + 4) as usize, read_u64(at + 8), read_u32(at + 16))
+    }
+
+    fn name(&self, i: usize) -> (u64, usize) {
+        let (off, n, _, _) = self.entry(i);
+        (self.chars.p + 2 * off as u64, n)
+    }
+}
+
+fn cmp_fold(a: (u64, usize), b: (u64, usize)) -> core::cmp::Ordering {
+    for i in 0..a.1.min(b.1) {
+        let (x, y) = (rtl::case::upcase(read_u16(a.0 + 2 * i as u64)), rtl::case::upcase(read_u16(b.0 + 2 * i as u64)));
+        if x != y {
+            return x.cmp(&y);
+        }
+    }
+    a.1.cmp(&b.1)
+}
+
+/// The merged subkeys (`values` false) or values of `k` and its machine
+/// counterpart; `m` is that counterpart (closed by the caller).
+fn merge(k: Key, m: u64, values: bool) -> Result<Merged, u32> {
+    let mut out = Merged { chars: Buf::new(), entries: Buf::new() };
+    for h in [k.h, m] {
+        for i in 0.. {
+            let b = match info(h, Some(i), if values { vc::BASIC } else { kc::BASIC }, None, values) {
+                Ok(b) => b,
+                Err(NO_MORE_ENTRIES) => break,
+                Err(s) => return Err(s),
+            };
+            let (p, n) = if values {
+                (b.p + 12, read_u32(b.p + 8) as usize / 2)
+            } else {
+                (b.p + 16, read_u32(b.p + 12) as usize / 2)
+            };
+            // The user's entry wins a name both halves have.
+            if h == m && (0..out.count()).any(|j| cmp_fold(out.name(j), (p, n)).is_eq()) {
+                continue;
+            }
+            let off = out.chars.units();
+            if !out.chars.push(p, 2 * n) {
+                return Err(NtStatus::NO_MEMORY.0);
+            }
+            let mut rec = [off as u32, n as u32, h as u32, (h >> 32) as u32, i, 0];
+            if !out.entries.push(addr_of(&mut rec), 24) {
+                return Err(NtStatus::NO_MEMORY.0);
+            }
+        }
+    }
+    // Insertion sort by upcased name.
+    let count = out.count();
+    for i in 1..count {
+        let mut j = i;
+        while j > 0 && cmp_fold(out.name(j - 1), out.name(j)).is_gt() {
+            let (a, b) = (out.entries.p + 24 * (j - 1) as u64, out.entries.p + 24 * j as u64);
+            let mut tmp = [0u8; 24];
+            copy(addr_of(&mut tmp), a, 24);
+            copy(a, b, 24);
+            copy(b, addr_of(&mut tmp), 24);
+            j -= 1;
+        }
+    }
+    Ok(out)
+}
+
+/// The key and index entry `index` of an enumeration is read from.
+fn source(k: Key, index: u32, values: bool) -> Result<(u64, u32, Option<u64>), u32> {
+    let Some(m) = counterpart(k, if values { ka::QUERY_VALUE } else { ka::ENUMERATE_SUB_KEYS }) else {
+        return Ok((k.h, index, None));
+    };
+    let r = merge(k, m, values).map(|mg| {
+        if (index as usize) < mg.count() {
+            let (_, _, h, i) = mg.entry(index as usize);
+            (h, i)
+        } else {
+            (k.h, u32::MAX)
+        }
+    });
+    match r {
+        Ok((h, i)) => Ok((h, i, Some(m))),
+        Err(s) => {
+            base::close(m);
+            Err(s)
+        }
+    }
+}
+
+/// Copy `n` units at `src` with a NUL to `dst` of `*cch` units: the name
+/// must fit with its NUL (r3 `buf-enumkey-exact-no-nul`).
+fn put_name(src: u64, n: usize, dst: u64, cch: u64) -> bool {
+    if n + 1 > read_u32(cch) as usize {
+        return false;
+    }
+    copy(dst, src, 2 * n as u64);
+    write_u16(dst + 2 * n as u64, 0);
+    write_u32(cch, n as u32);
+    true
+}
+
+/// `LSTATUS RegEnumKeyExW(HKEY hKey, DWORD dwIndex, LPWSTR lpName, LPDWORD lpcchName,
+/// LPDWORD lpReserved, LPWSTR lpClass, LPDWORD lpcchClass, PFILETIME lpftLastWriteTime)`
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn RegEnumKeyExW(
+    hkey: u64,
+    index: u32,
+    name: u64,
+    cch: u64,
+    reserved: u64,
+    class: u64,
+    cch_class: u64,
+    time: u64,
+) -> u32 {
+    if name == 0 || cch == 0 || reserved != 0 || (class != 0 && cch_class == 0) {
+        return e::INVALID_PARAMETER;
+    }
+    let k = match key(hkey) {
+        Ok(k) => k,
+        Err(x) => return x,
+    };
+    let (h, i, m) = match source(k, index, false) {
+        Ok(v) => v,
+        Err(s) => return st(s),
+    };
+    let r = if i == u32::MAX { Err(NO_MORE_ENTRIES) } else { info(h, Some(i), kc::NODE, None, false) };
+    if let Some(m) = m {
+        base::close(m);
+    }
+    let b = match r {
+        Ok(b) => b,
+        Err(s) => return st(s),
+    };
+    // KEY_NODE_INFORMATION: time, title, class offset, class length, name length, name.
+    let (coff, clen, nlen) =
+        (read_u32(b.p + 12) as u64, read_u32(b.p + 16) as usize / 2, read_u32(b.p + 20) as usize / 2);
+    if !put_name(b.p + 24, nlen, name, cch) {
+        return e::MORE_DATA;
+    }
+    if class != 0 && !put_name(b.p + coff, clen, class, cch_class) {
+        return e::MORE_DATA;
+    }
+    if time != 0 {
+        write_u64(time, read_u64(b.p));
+    }
+    e::SUCCESS
+}
+
+/// `LSTATUS RegEnumValueW(HKEY hKey, DWORD dwIndex, LPWSTR lpValueName,
+/// LPDWORD lpcchValueName, LPDWORD lpReserved, LPDWORD lpType, LPBYTE lpData,
+/// LPDWORD lpcbData)`
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn RegEnumValueW(
+    hkey: u64,
+    index: u32,
+    name: u64,
+    cch: u64,
+    reserved: u64,
+    t: u64,
+    data: u64,
+    size: u64,
+) -> u32 {
+    if name == 0 || cch == 0 || reserved != 0 || (data != 0 && size == 0) {
+        return e::INVALID_PARAMETER;
+    }
+    let (vt, b, nlen, doff, dlen) = match enum_value(hkey, index) {
+        Ok(v) => v,
+        Err(x) => return x,
+    };
+    let names_fit = nlen < read_u32(cch) as usize;
+    let data_fits = data == 0 || dlen <= read_u32(size) as usize;
+    if t != 0 {
+        write_u32(t, vt);
+    }
+    if size != 0 {
+        write_u32(size, dlen as u32);
+    }
+    if !names_fit || !data_fits {
+        return e::MORE_DATA;
+    }
+    put_name(b.p + 20, nlen, name, cch);
+    if data != 0 {
+        copy(data, b.p + doff as u64, dlen as u64);
+    }
+    e::SUCCESS
+}
+
+/// Value `index` of `hkey` (merged for HKCR): `(type, KEY_VALUE_FULL_INFORMATION,
+/// name units, data offset, data length)`.
+pub fn enum_value(hkey: u64, index: u32) -> Result<(u32, Buf, usize, usize, usize), u32> {
+    let k = key(hkey)?;
+    let (h, i, m) = source(k, index, true).map_err(st)?;
+    let r = if i == u32::MAX { Err(NO_MORE_ENTRIES) } else { info(h, Some(i), vc::FULL, None, true) };
+    if let Some(m) = m {
+        base::close(m);
+    }
+    let b = r.map_err(st)?;
+    let vt = read_u32(b.p + 4);
+    let (doff, dlen, nlen) = (read_u32(b.p + 8) as usize, read_u32(b.p + 12) as usize, read_u32(b.p + 16) as usize / 2);
+    Ok((vt, b, nlen, doff, dlen))
+}
+
+/// `RegQueryInfoKey`'s numbers: `[subkeys, max subkey name, max class,
+/// values, max value name, max data]` (names in units), the class, the
+/// time.
+pub struct KeyInfo {
+    pub n: [u32; 6],
+    pub class: Buf,
+    pub time: u64,
+    pub sd: u32,
+}
+
+pub fn query_info(hkey: u64) -> Result<KeyInfo, u32> {
+    if let Some(i) = predefined(hkey)
+        && matches!(i, 4 | 0x50 | 0x60)
+    {
+        // The performance keys: zeros (r3 `predef-info`).
+        return Ok(KeyInfo { n: [0; 6], class: Buf::new(), time: 0, sd: 0 });
+    }
+    let k = key(hkey)?;
+    let full = |h: u64| -> Result<([u32; 6], Buf, u64), u32> {
+        let b = info(h, None, kc::FULL, None, false)?;
+        let n = [
+            read_u32(b.p + 20),
+            read_u32(b.p + 24) / 2,
+            read_u32(b.p + 28) / 2,
+            read_u32(b.p + 32),
+            read_u32(b.p + 36) / 2,
+            read_u32(b.p + 40),
+        ];
+        let mut class = Buf::new();
+        class.push(b.p + read_u32(b.p + 12) as u64, read_u32(b.p + 16) as usize);
+        Ok((n, class, read_u64(b.p)))
+    };
+    let (mut n, class, time) = full(k.h).map_err(st)?;
+    if let Some(m) = counterpart(k, ka::READ) {
+        let r = (|| {
+            let (mn, _, _) = full(m)?;
+            for j in [1, 2, 4, 5] {
+                n[j] = n[j].max(mn[j]);
+            }
+            n[0] = merge(k, m, false)?.count() as u32;
+            n[3] = merge(k, m, true)?.count() as u32;
+            Ok::<(), u32>(())
+        })();
+        base::close(m);
+        r.map_err(st)?;
+    }
+    let mut sd = 0u32;
+    let _ = gate_call(&RawCall::new(Sysno::MinwineQueryKeySecurity, &[k.h, 7, 0, 0, addr_of(&mut sd)]));
+    Ok(KeyInfo { n, class, time, sd })
+}
+
+/// `LSTATUS RegQueryInfoKeyW(HKEY hKey, LPWSTR lpClass, LPDWORD lpcchClass, LPDWORD
+/// lpReserved, LPDWORD lpcSubKeys, LPDWORD lpcbMaxSubKeyLen, LPDWORD lpcbMaxClassLen,
+/// LPDWORD lpcValues, LPDWORD lpcbMaxValueNameLen, LPDWORD lpcbMaxValueLen,
+/// LPDWORD lpcbSecurityDescriptor, PFILETIME lpftLastWriteTime)`
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn RegQueryInfoKeyW(
+    hkey: u64,
+    class: u64,
+    cch_class: u64,
+    reserved: u64,
+    subkeys: u64,
+    max_sub: u64,
+    max_class: u64,
+    values: u64,
+    max_name: u64,
+    max_data: u64,
+    sd: u64,
+    time: u64,
+) -> u32 {
+    if reserved != 0 || (class != 0 && cch_class == 0) {
+        return e::INVALID_PARAMETER;
+    }
+    let ki = match query_info(hkey) {
+        Ok(v) => v,
+        Err(x) => return x,
+    };
+    let mut r = e::SUCCESS;
+    if class != 0 && !put_name(ki.class.p, ki.class.units(), class, cch_class) {
+        write_u32(cch_class, ki.class.units() as u32);
+        r = e::MORE_DATA;
+    } else if class == 0 && cch_class != 0 {
+        write_u32(cch_class, ki.class.units() as u32);
+    }
+    for (p, v) in [
+        (subkeys, ki.n[0]),
+        (max_sub, ki.n[1]),
+        (max_class, ki.n[2]),
+        (values, ki.n[3]),
+        (max_name, ki.n[4]),
+        (max_data, ki.n[5]),
+        (sd, ki.sd),
+    ] {
+        if p != 0 {
+            write_u32(p, v);
+        }
+    }
+    if time != 0 {
+        write_u64(time, ki.time);
+    }
+    r
+}
+
+/// `LSTATUS RegFlushKey(HKEY hKey)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RegFlushKey(hkey: u64) -> u32 {
+    match key(hkey) {
+        Ok(k) => st(imports::NtFlushKey(k.h)),
+        Err(x) => x,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Copying a tree.
+
+fn copy_tree(src: u64, dst: u64) -> u32 {
+    for i in 0.. {
+        let b = match info(src, Some(i), vc::FULL, None, true) {
+            Ok(b) => b,
+            Err(NO_MORE_ENTRIES) => break,
+            Err(s) => return st(s),
+        };
+        let mut us = UnicodeString::counted(b.p + 20, read_u32(b.p + 16) as usize / 2);
+        let s = imports::NtSetValueKey(
+            dst,
+            us.addr(),
+            0,
+            read_u32(b.p + 4),
+            b.p + read_u32(b.p + 8) as u64,
+            read_u32(b.p + 12),
+        );
+        if s != 0 {
+            return st(s);
+        }
+    }
+    for i in 0.. {
+        let b = match info(src, Some(i), kc::NODE, None, false) {
+            Ok(b) => b,
+            Err(NO_MORE_ENTRIES) => break,
+            Err(s) => return st(s),
+        };
+        let name = (b.p + 24, read_u32(b.p + 20) as usize / 2);
+        let mut cls = Buf::new();
+        cls.push(b.p + read_u32(b.p + 12) as u64, read_u32(b.p + 16) as usize);
+        cls.push_u16(0);
+        let c = match nt_open(src, name, ka::READ, 0) {
+            Ok(c) => c,
+            Err(s) => return st(s),
+        };
+        let r = match nt_create(dst, name, ka::ALL, 0, if cls.len > 2 { cls.p } else { 0 }, 0) {
+            Ok((d, _)) => {
+                let r = copy_tree(c, d);
+                base::close(d);
+                r
+            }
+            Err(s) => st(s),
+        };
+        base::close(c);
+        if r != 0 {
+            return r;
+        }
+    }
+    e::SUCCESS
+}
+
+/// `LSTATUS RegCopyTreeW(HKEY hKeySrc, LPCWSTR lpSubKey, HKEY hKeyDest)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RegCopyTreeW(src: u64, sub: u64, dst: u64) -> u32 {
+    let d = match key(dst) {
+        Ok(k) => k,
+        Err(x) => return x,
+    };
+    match open_opt(src, sub, ka::READ) {
+        Ok(o) => copy_tree(o.k.h, d.h),
+        Err(x) => x,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Notification and security.
+
+/// The `IO_STATUS_BLOCK` of asynchronous `RegNotifyChangeKeyValue` requests:
+/// the event reports the change, so no one reads it (D306).
+static NOTIFY_IOSB: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
+
+/// `LSTATUS RegNotifyChangeKeyValue(HKEY hKey, BOOL bWatchSubtree, DWORD dwNotifyFilter,
+/// HANDLE hEvent, BOOL fAsynchronous)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RegNotifyChangeKeyValue(
+    hkey: u64,
+    tree: u32,
+    filter: u32,
+    event: u64,
+    asynchronous: u32,
+) -> u32 {
+    if asynchronous != 0 && event == 0 {
+        return e::INVALID_PARAMETER;
+    }
+    let k = match key(hkey) {
+        Ok(k) => k,
+        Err(x) => return x,
+    };
+    let filter = filter & !nt_types::registry::notify::THREAD_AGNOSTIC;
+    let mut local = IoStatus::default();
+    let iosb = if asynchronous != 0 { NOTIFY_IOSB.as_ptr() as u64 } else { addr_of(&mut local) };
+    let s =
+        imports::NtNotifyChangeKey(k.h, event, 0, 0, iosb, filter, (tree != 0) as u8, 0, 0, (asynchronous != 0) as u8);
+    if NtStatus(s).is_success() { e::SUCCESS } else { st(s) }
+}
+
+/// `LSTATUS RegGetKeySecurity(HKEY hKey, SECURITY_INFORMATION SecurityInformation,
+/// PSECURITY_DESCRIPTOR pSecurityDescriptor, LPDWORD lpcbSecurityDescriptor)` (D307)
+#[unsafe(no_mangle)]
+pub extern "system" fn RegGetKeySecurity(hkey: u64, info: u32, sd: u64, size: u64) -> u32 {
+    if size == 0 {
+        return e::NOACCESS;
+    }
+    let k = match key(hkey) {
+        Ok(k) => k,
+        Err(x) => return x,
+    };
+    let len = read_u32(size) as u64;
+    let s = gate_call(&RawCall::new(Sysno::MinwineQueryKeySecurity, &[k.h, info as u64, sd, len, size]));
+    st(s.0)
+}
+
+/// `LSTATUS RegSetKeySecurity(HKEY hKey, SECURITY_INFORMATION SecurityInformation,
+/// PSECURITY_DESCRIPTOR pSecurityDescriptor)` (D307)
+#[unsafe(no_mangle)]
+pub extern "system" fn RegSetKeySecurity(hkey: u64, info: u32, sd: u64) -> u32 {
+    if sd == 0 {
+        return e::INVALID_PARAMETER;
+    }
+    let k = match key(hkey) {
+        Ok(k) => k,
+        Err(x) => return x,
+    };
+    st(gate_call(&RawCall::new(Sysno::MinwineSetKeySecurity, &[k.h, info as u64, sd])).0)
+}
+
+// ---------------------------------------------------------------------------
+// Hive files (D308).
+
+/// An `OBJECT_ATTRIBUTES` over the NT path of DOS path `file`.
+fn file_oa(p: &mut NtPath) -> ObjectAttributes {
+    ObjectAttributes::new(&mut p.us, OBJ_CASE_INSENSITIVE)
+}
+
+/// `LSTATUS RegLoadKeyW(HKEY hKey, LPCWSTR lpSubKey, LPCWSTR lpFile)`: the
+/// hive mounted at `hKey\lpSubKey` (directly below MACHINE or USER, r6).
+#[unsafe(no_mangle)]
+pub extern "system" fn RegLoadKeyW(hkey: u64, sub: u64, file: u64) -> u32 {
+    if sub == 0 || file == 0 {
+        return e::INVALID_PARAMETER;
+    }
+    let k = match key(hkey) {
+        Ok(k) => k,
+        Err(x) => return x,
+    };
+    let base_name = match name_of(k.h) {
+        Ok(b) => b,
+        Err(s) => return st(s),
+    };
+    let Some(target) = join(&[(base_name.p, base_name.units()), (sub, wlen(sub))]) else { return e::NOT_ENOUGH_MEMORY };
+    let mut tus = target.us();
+    let mut toa = ObjectAttributes::new(&mut tus, OBJ_CASE_INSENSITIVE);
+    let mut p = match NtPath::new(file) {
+        Ok(p) => p,
+        Err(s) => return st(s),
+    };
+    let mut foa = file_oa(&mut p);
+    st(imports::NtLoadKey(addr_of(&mut toa), addr_of(&mut foa)))
+}
+
+static APP_HIVES: AtomicU32 = AtomicU32::new(0);
+
+/// `LSTATUS RegLoadAppKeyW(LPCWSTR lpFile, PHKEY phkResult, REGSAM samDesired,
+/// DWORD dwOptions, DWORD Reserved)`: mounted at `\REGISTRY\A\{GUID}` (r4).
+#[unsafe(no_mangle)]
+pub extern "system" fn RegLoadAppKeyW(file: u64, out: u64, sam: u32, options: u32, reserved: u32) -> u32 {
+    if file == 0 || out == 0 || reserved != 0 {
+        return e::INVALID_PARAMETER;
+    }
+    // A GUID of its own for each load.
+    let seed = ptr::rdtsc_ordered() ^ ((APP_HIVES.fetch_add(1, Ordering::Relaxed) as u64) << 40) ^ base::peb_addr();
+    let mut x = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    let mut target = ascii(r"\REGISTRY\A\{");
+    let hex = b"0123456789ABCDEF";
+    for (i, group) in [8, 4, 4, 4, 12].iter().enumerate() {
+        if i != 0 {
+            target.push_u16(b'-' as u16);
+        }
+        for _ in 0..*group {
+            x = x.rotate_left(4) ^ (x >> 7).wrapping_mul(31);
+            target.push_u16(hex[(x & 15) as usize] as u16);
+        }
+    }
+    target.push_u16(b'}' as u16);
+    let mut tus = target.us();
+    let mut toa = ObjectAttributes::new(&mut tus, OBJ_CASE_INSENSITIVE);
+    let mut p = match NtPath::new(file) {
+        Ok(p) => p,
+        Err(s) => return st(s),
+    };
+    let mut foa = file_oa(&mut p);
+    // REG_APP_HIVE, and REG_PROCESS_PRIVATE for REG_PROCESS_APPKEY.
+    let flags = 0x10 | if options & 1 != 0 { 0x20 } else { 0 };
+    let mut h = 0u64;
+    let s = imports::NtLoadKeyEx(addr_of(&mut toa), addr_of(&mut foa), flags, 0, 0, sam, addr_of(&mut h), 0);
+    if s != 0 {
+        return st(s);
+    }
+    write_u64(out, h);
+    e::SUCCESS
+}
+
+/// Open DOS path `file` for a hive call.
+fn hive_file(file: u64, write: bool) -> Result<u64, u32> {
+    let mut p = NtPath::new(file)?;
+    let mut oa = file_oa(&mut p);
+    let (mut h, mut iosb) = (0u64, IoStatus::default());
+    // GENERIC_WRITE or GENERIC_READ with SYNCHRONIZE; FILE_CREATE or
+    // FILE_OPEN; synchronous, not a directory.
+    let (access, disposition) = if write { (0x4000_0000, 2) } else { (0x8000_0000, 1) };
+    let s = imports::NtCreateFile(
+        addr_of(&mut h),
+        access | 0x0010_0000,
+        addr_of(&mut oa),
+        addr_of(&mut iosb),
+        0,
+        0x80,
+        if write { 0 } else { 1 },
+        disposition,
+        0x60,
+        0,
+        0,
+    );
+    if s == 0 { Ok(h) } else { Err(s) }
+}
+
+/// `LSTATUS RegRestoreKeyW(HKEY hKey, LPCWSTR lpFile, DWORD dwFlags)`
+#[unsafe(no_mangle)]
+pub extern "system" fn RegRestoreKeyW(hkey: u64, file: u64, flags: u32) -> u32 {
+    let k = match key(hkey) {
+        Ok(k) => k,
+        Err(x) => return x,
+    };
+    match hive_file(file, false) {
+        Ok(f) => {
+            let s = imports::NtRestoreKey(k.h, f, flags);
+            base::close(f);
+            st(s)
+        }
+        Err(s) => st(s),
+    }
+}
+
+/// `LSTATUS RegSaveKeyExW(HKEY hKey, LPCWSTR lpFile, const LPSECURITY_ATTRIBUTES
+/// lpSecurityAttributes, DWORD Flags)`: `REG_STANDARD_FORMAT` (1) or
+/// `REG_LATEST_FORMAT` (2), the latter optionally with `REG_NO_COMPRESSION`
+/// (4); an existing file is `ERROR_ALREADY_EXISTS` (r4).
+#[unsafe(no_mangle)]
+pub extern "system" fn RegSaveKeyExW(hkey: u64, file: u64, _sa: u64, flags: u32) -> u32 {
+    let format = match flags {
+        1 => 1,
+        2 | 6 => 2,
+        _ => return e::INVALID_PARAMETER,
+    };
+    save(hkey, file, format)
+}
+
+pub fn save(hkey: u64, file: u64, format: u32) -> u32 {
+    let k = match key(hkey) {
+        Ok(k) => k,
+        Err(x) => return x,
+    };
+    match hive_file(file, true) {
+        Ok(f) => {
+            let s = imports::NtSaveKeyEx(k.h, f, format);
+            base::close(f);
+            st(s)
+        }
+        Err(s) => st(s),
+    }
+}
+
+/// The NUL-terminated units of `s`, for the A functions' callers.
+pub fn units(s: u64) -> usize {
+    wlen(s)
+}

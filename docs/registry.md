@@ -224,7 +224,8 @@ their terminating NUL; `REG_LINK` targets do not.
 | machine | `…\ProfileList\<SID>` | `ProfileImagePath` "C:\Users\\<user>" (`REG_EXPAND_SZ`), `Sid` (`REG_BINARY`) | the same article (`ProfileImagePath` under the SID's subkey); the prefix layout of D97 |
 | machine | `SYSTEM\ControlSet001`; `SYSTEM\Select` | `Current`, `Default` 1 (`REG_DWORD`) | Windows' control-set layout; `Select`'s values to be compared natively by Task 19 |
 | machine | `SYSTEM\CurrentControlSet` (link) | `SymbolicLinkValue` `\Registry\Machine\SYSTEM\ControlSet001` (`REG_LINK`) | Microsoft Learn, "HKLM\SYSTEM\CurrentControlSet\Control Registry Tree" (the key); [MS-RRP] "Symbolic Links" (link keys) |
-| machine | `SYSTEM\ControlSet001\Hardware Profiles\0001`; `…\Hardware Profiles\Current` (link) | `SymbolicLinkValue` `\Registry\Machine\SYSTEM\ControlSet001\Hardware Profiles\0001` (`REG_LINK`); level 2 | Microsoft Learn, "HKEY_CURRENT_CONFIG" (an alias of `…\Hardware Profiles\Current`); D307 |
+| machine | `SYSTEM\ControlSet001\Hardware Profiles\0001` with its `Software` and `System` subkeys; `…\Hardware Profiles\Current` (link) | `SymbolicLinkValue` `\Registry\Machine\SYSTEM\ControlSet001\Hardware Profiles\0001` (`REG_LINK`); level 2 | Microsoft Learn, "HKEY_CURRENT_CONFIG" (an alias of `…\Hardware Profiles\Current`); D307 |
+| machine | `SOFTWARE\Wow6432Node`, `SOFTWARE\Classes\Wow6432Node`; `SOFTWARE\Wow6432Node\Classes` (link) | `SymbolicLinkValue` `\Registry\Machine\SOFTWARE\Classes\Wow6432Node` (`REG_LINK`); level 2 | Microsoft Learn, "Registry Keys Affected by WOW64"; D305 |
 | user | `Software` | — | Microsoft Learn, "Registry Hives" |
 | user | `Software\Classes` (link) | `SymbolicLinkValue` `\REGISTRY\USER\<SID>_Classes` (`REG_LINK`) | Microsoft Learn, "HKEY_CLASSES_ROOT Key"; D304 |
-| classes | the root only | — | — |
+| classes | `Wow6432Node`; level 2 | — | Microsoft Learn, "Registry Keys Affected by WOW64"; D305 |

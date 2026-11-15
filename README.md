@@ -87,7 +87,12 @@ and `<prefix>/byte-range-locks` (D289, D293, D295). The registry of a prefix
 is kept in `<prefix>/registry/`: three hives (machine, user, user classes),
 each a checkpoint plus a journal that every minwine process of the prefix
 commits to under a file lock, with no registry server (D304,
-[`docs/registry.md`](docs/registry.md)).
+[`docs/registry.md`](docs/registry.md)). Programs reach it through the NT key
+calls (`NtCreateKey` to `NtQueryOpenSubKeysEx`, D305 to D308) and the `Reg*`
+functions of kernelbase and a new `advapi32.dll` (registry functions only,
+D307): predefined keys, `HKEY_CLASSES_ROOT`'s two halves, the 32-bit view,
+change notification across processes, and Windows hive files (save, load,
+restore, application hives).
 
 `cargo xtask bench` samples the common Windows workloads (startup, NT call,
 file I/O, heap, locks, events, QPC, SEH) under minwine, the installed Wine and

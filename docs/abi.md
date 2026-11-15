@@ -152,6 +152,37 @@ D54, D65) is not exported by our ntdll; it may be `Local` or `Broker`.
 | 105 | NtFsControlFile | Broker | 10 |
 | 106 | NtNotifyChangeDirectoryFile | Broker | 9 |
 | 107 | NtNotifyChangeDirectoryFileEx | Broker | 10 |
+| 108 | NtCreateKey | Broker | 7 |
+| 109 | NtOpenKey | Broker | 3 |
+| 110 | NtOpenKeyEx | Broker | 4 |
+| 111 | NtQueryKey | Broker | 5 |
+| 112 | NtEnumerateKey | Broker | 6 |
+| 113 | NtQueryValueKey | Broker | 6 |
+| 114 | NtEnumerateValueKey | Broker | 6 |
+| 115 | NtSetValueKey | Broker | 6 |
+| 116 | NtDeleteKey | Broker | 1 |
+| 117 | NtDeleteValueKey | Broker | 2 |
+| 118 | NtFlushKey | Broker | 1 |
+| 119 | NtRenameKey | Broker | 2 |
+| 120 | NtSetInformationKey | Broker | 4 |
+| 121 | NtQueryMultipleValueKey | Broker | 6 |
+| 122 | NtNotifyChangeKey | Broker | 10 |
+| 123 | NtNotifyChangeMultipleKeys | Broker | 12 |
+| 124 | NtCreateKeyTransacted | Broker | 8 |
+| 125 | NtLoadKey | Broker | 2 |
+| 126 | NtLoadKeyEx | Broker | 8 |
+| 127 | NtUnloadKey | Broker | 1 |
+| 128 | NtUnloadKeyEx | Broker | 2 |
+| 129 | NtSaveKey | Broker | 2 |
+| 130 | NtSaveKeyEx | Broker | 3 |
+| 131 | NtRestoreKey | Broker | 3 |
+| 132 | NtReplaceKey | Broker | 3 |
+| 133 | NtCompactKeys | Broker | 2 |
+| 134 | NtCompressKey | Broker | 1 |
+| 135 | NtQueryOpenSubKeys | Broker | 2 |
+| 136 | NtQueryOpenSubKeysEx | Broker | 4 |
+| 137 | MinwineQueryKeySecurity | Broker | 5 |
+| 138 | MinwineSetKeySecurity | Broker | 3 |
 
 Numbers 94 to 100 are the completion-port calls ("M9 completion ports and
 thread-pool I/O" below).
@@ -437,6 +468,7 @@ each DLL's `build.rs`.
 | vcruntime140_1.dll (M8, D166) | `0x3FF8_0600_0000` |
 | msvcp140.dll (M8, D166, D169) | `0x3FF8_0700_0000` |
 | user32.dll (M9 Task 04, D233) | `0x3FF8_0800_0000` |
+| advapi32.dll (M9 Task 19, D307) | `0x3FF8_0900_0000` |
 
 They sit just below the end of the guest range. Windows uses
 `0x7FF8_xxxx_xxxx`, but on Linux that is where host mappings live (D27).
@@ -1390,6 +1422,46 @@ guests.
 - **Transfer.** Record kind 12 flags bit 5: a named client end's flow block
   follows the event fields: its directory key (bytes, 32 hex digits), slot
   `u32` and generation `u32` (non-zero).
+
+## M9 registry calls (D305 to D308)
+
+- **Calls 108 to 136** are Windows' key calls with Windows' arguments
+  (`NtCreateKey` to `NtQueryOpenSubKeysEx`, table above), all `Broker`.
+  The decoder (`nt-abi::registry`) reads `OBJECT_ATTRIBUTES` and
+  `UNICODE_STRING`s as the file calls do: a NULL attributes block or name
+  pointer is `STATUS_ACCESS_VIOLATION`, an odd name length
+  `STATUS_OBJECT_NAME_INVALID`, a wrong `Length` or undefined attribute bits
+  `STATUS_INVALID_PARAMETER`; information buffers must be 4-byte aligned
+  (`STATUS_DATATYPE_MISALIGNMENT`). The information classes' layouts, the
+  `STATUS_BUFFER_TOO_SMALL` (below the fixed part, nothing copied) and
+  `STATUS_BUFFER_OVERFLOW` (a partial copy) rules, names, limits and access
+  are D305's; notification is D306's; hive files are D308's.
+- **`NtNotifyChangeKey` and `NtNotifyChangeMultipleKeys`** are Task 09
+  requests (`Operation::KeyNotify`). An armed request completes with
+  `STATUS_NOTIFY_ENUM_DIR` (0x10C) and information 0, or
+  `STATUS_NOTIFY_CLEANUP` (0x10B) at the handle's last close. Completions
+  are queued by the NT layer (`Registry.ready`) and written by the gateway
+  after each dispatch; a thread of the gateway (`minwine-registry`) waits
+  on the store's change counter (offset 48 of `registry/shared`, D304,
+  D306) for other processes' commits. ntdll waits for a synchronous request
+  itself: it arms an asynchronous one with the caller's event or a private
+  one and waits alertably (D306).
+- **`MinwineQueryKeySecurity` (137, argc 5) and `MinwineSetKeySecurity`
+  (138, argc 3)** take `NtQuerySecurityObject`'s and
+  `NtSetSecurityObject`'s arguments (`Handle, SecurityInformation,
+  SecurityDescriptor[, Length, LengthNeeded]`) on key handles only; they
+  are kernelbase's `RegGetKeySecurity` and `RegSetKeySecurity` (D307).
+  Windows' two exports stay post-M9 rows.
+- **Hive files.** `NtSaveKey(Ex)` writes regf 1.3 (format 1) or 1.5
+  (format 2) through the file handle (`registry::regf`); `NtLoadKey(Ex)`
+  mounts a file directly below `\REGISTRY\MACHINE` or `\REGISTRY\USER`, or,
+  with `REG_APP_HIVE` (0x10), at `\REGISTRY\A\<name>` (`REG_PROCESS_PRIVATE`
+  0x20: not shared); a loaded hive is written back at `NtFlushKey`, at
+  unload and at process exit (D308).
+- **Handles.** A key handle is an `Object::Key` in the process's handle
+  table; key handles are not waitable (`STATUS_ACCESS_DENIED`, r3). Its
+  handle tags (`KeyHandleTagsInformation`, set class 5) carry kernelbase's
+  HKCR half: 1 the user's classes, 2 the machine's (D307).
 
 ## M9 directory change notifications (D297, D298)
 

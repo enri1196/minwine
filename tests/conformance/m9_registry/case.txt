@@ -1,0 +1,16 @@
+# M9 Task 19 (D304 to D309): the registry, self-checking
+# (tests/guest-progs/m9_registry.c). Values and their sizes, enumeration
+# order, last write times, limits, deleted keys, RegGetValueW, the A
+# functions, the Win 3.1 functions, predefined keys (override, connect,
+# HKCR's two halves), KEY_WOW64_32KEY, RegNotifyChangeKeyValue (with a
+# change another process makes), hive files (save, application hives,
+# restore, load and unload) and the transacted, reflection and tree
+# functions. Every expected value is one native runs r3 to r6 printed
+# (docs/m9-evidence/task19-*); the seeded values Task 18 left to compare
+# are observe lines. No goldens.
+exe = m9_registry.exe
+since = M9
+oracle = no
+timeout-seconds = 300
+profiles = no-display native-windows
+release-profiles = no-display native-windows

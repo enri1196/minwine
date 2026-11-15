@@ -2407,6 +2407,8 @@ plan kernel*.dll SetConsoleLocalEUDC|SetConsoleMaximumWindowSize|SetConsoleMenuC
 plan kernel*.dll *PrivateProfile*|*ProfileString*|*ProfileInt*|*ProfileSection*|OpenProfileUserMapping|CloseProfileUserMapping|*Atom*|Heap32*|HeapWalk|HeapSummary|HeapUsage|HeapExtend|HeapCreateTagsW|HeapQueryTagW   later
 plan kernel*.dll ReplaceFile*|OpenFile|OpenFileById|ReOpenFile|OpenDataFile|CreateFile3|CreateDirectory2*|RemoveDirectory2*|DeleteFile2*|GetFileInformationByName|FindFirstFileNameW|FindNextFileNameW   later
 plan kernel*.dll GetDiskSpaceInformation*|QueryDosDevice*|GetVolumePathNamesForVolumeName*|ReadDirectoryChanges*|SetFileShortName*|SetFileValidData|*FileBandwidthReservation|SetFileCompletionNotificationModes   later
+# M9 Task 19 (D307): the registry functions kernelbase holds, as advapi32's rows.
+plan kernelbase.dll Reg*   later
 plan kernel*.dll GetSystemFileCacheSize|SetSystemFileCacheSize|GetSystemTimes|GetLogicalProcessorInformation*|LZ*|CopyLZFile|K32*|DuplicateEncryptionInfoFileExt|GetEncryptedFileVersionExt|GetCPFileNameFromRegistry   later
 plan kernel*.dll DelayLoadFailureHook|ResolveDelayLoadedAPI|ResolveDelayLoadsFromDll|QueryOptionalDelayLoadedAPI|SetSearchPathMode|SetEnvironmentStringsA|ReleasePseudoConsole|WTSGetActiveConsoleSessionId|WerRegisterFile*|WerUnregisterFile*   later
 

@@ -12,6 +12,8 @@
 //! - [`pool`]: the thread pool (M6);
 //! - [`module`]: `LoadLibrary`, `GetProcAddress`, module names;
 //! - [`env`]: the environment and the command line;
+//! - [`registry`], [`registry_a`]: the `Reg*` functions of the registry
+//!   API sets (M9 Task 19, D307);
 //! - [`time`], [`version`], [`string`], [`console`], [`error`]
 //!   (`FormatMessage`);
 //! - [`except`]: `RaiseException`, the unhandled-exception filter, thread
@@ -45,6 +47,8 @@ pub mod pathcch;
 pub mod pipe;
 pub mod pool;
 pub mod process;
+pub mod registry;
+pub mod registry_a;
 pub mod resource;
 pub mod string;
 pub mod sync;
