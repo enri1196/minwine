@@ -186,19 +186,19 @@ static HANDLE start(job *j) {
 /// Run `fn(arg)` on a new thread (0: no COM, else COINIT_* + 1) and wait at
 /// most 20 s; its thread id.
 static DWORD run_on(int init, void (*fn)(void *), void *arg) {
-    job j;
-    zero(&j, sizeof j);
-    j.fn = fn;
-    j.arg = arg;
-    j.init = init != 0;
-    j.model = init ? (DWORD)(init - 1) : 0;
-    HANDLE h = start(&j);
+    // On the heap: a thread that outlives the wait still owns it (run r4).
+    job *j = (job *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(job));
+    j->fn = fn;
+    j->arg = arg;
+    j->init = init != 0;
+    j->model = init ? (DWORD)(init - 1) : 0;
+    HANDLE h = start(j);
     if (!h)
         return 0;
     if (WaitForSingleObject(h, 40000) != WAIT_OBJECT_0)
         obs_s("run-on", "timeout", "yes");
     CloseHandle(h);
-    return j.tid;
+    return j->tid;
 }
 #define STA (1 + COINIT_APARTMENTTHREADED)
 #define MTA (1 + COINIT_MULTITHREADED)
@@ -1302,6 +1302,10 @@ static void actctx_creates(void *p) {
         int k;
     } cls[] = {{"manifest-only", 7}, {"both-registry-apartment", 0x13}, {"progid-element", 0x14}, {"missing-dll", 0x15}, {0, 0}};
     for (int i = 0; cls[i].n; i++) {
+        // Class 14 has no threading model: from the MTA it waits for the
+        // main STA, which is this family's blocked thread (run r4).
+        if (t[0] == 't' && cls[i].k == 0x14)
+            continue;
         int n = 0;
         for (const char *a = t; *a; a++)
             tag[n++] = *a;

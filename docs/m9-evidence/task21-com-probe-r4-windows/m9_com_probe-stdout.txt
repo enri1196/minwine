@@ -1,0 +1,500 @@
+observe server-present yes
+observe begin-init 
+observe init-none 0x800401f0 type=-1 qualifier=0
+observe init-type-null 0x80070057
+observe init-none-context-token 0x800401f0
+observe init-none-caller-tid 0x0 zero
+observe init-reserved 0x80070057
+observe init-bad-flags 0x80070057
+observe init-bad-flags-high 0x80070057
+observe init-mta 0x0
+observe init-mta-again 0x1
+observe init-mta-then-sta 0x80010106
+observe init-mta-then-coinitialize 0x80010106
+observe init-mta-then-ole 0x80010106
+observe init-mta-type 0x0 type=1 qualifier=0
+observe init-mta-context-token 0x0
+observe init-mta-caller-tid 0x0 zero
+observe init-implicit-with-mta 0x0 type=1 qualifier=1
+observe init-implicit-context-token-with-mta 0x0
+observe init-after-one-uninit 0x0 type=1 qualifier=0
+observe init-after-two-uninit 0x800401f0 type=-1 qualifier=0
+observe init-after-extra-uninit 0x800401f0 type=-1 qualifier=0
+observe init-implicit-without-mta 0x800401f0 type=-1 qualifier=0
+observe init-implicit-context-token-without-mta 0x800401f0
+observe init-sta 0x0
+observe init-sta-type 0x0 type=3 qualifier=0
+observe init-sta-again 0x1
+observe init-sta-then-mta 0x80010106
+observe init-sta-coinitialize 0x1
+observe init-sta-coinitialize-reserved 0x80070057
+observe init-sta2 0x0
+observe init-sta2-type 0x0 type=0 qualifier=0
+observe init-implicit-sta-only 0x800401f0 type=-1 qualifier=0
+observe init-implicit-context-token-sta-only 0x800401f0
+observe init-implicit-other-thread-mta 0x0 type=1 qualifier=1
+observe init-implicit-context-token-other-thread-mta 0x0
+observe init-sta-after-three-uninit 0x800401f0 type=-1 qualifier=0
+observe init-sta-after-four-uninit 0x800401f0 type=-1 qualifier=0
+observe init-usage-before 0x800401f0 type=-1 qualifier=0
+observe init-usage-inc 0x0 cookie
+observe init-usage-after-inc 0x0 type=1 qualifier=1
+observe init-usage-inc2 0x0 other
+observe init-usage-dec 0x0
+observe init-usage-after-dec1 0x0 type=1 qualifier=1
+observe init-usage-dec2 0x0
+observe init-usage-after-dec2 0x800401f0 type=-1 qualifier=0
+observe init-current-process stable not-pid
+observe init-addref-server-1 1
+observe init-addref-server-2 2
+observe init-release-server-1 1
+observe init-release-server-2 0
+observe init-release-server-3 4294967295
+observe init-cancel-object-none 0x0
+observe init-cancel-object-uninit 0x80004002
+observe init-cancel-object-mta 0x80004002
+observe init-cancel-object-mta-null 0x0
+observe init-cancel-object-refs 1
+observe begin-exports 
+observe exports-loaded 7
+observe export-CoInitialize ole32=ole32.dll combase=- oleaut32=-
+observe export-CoInitializeEx ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoUninitialize ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoGetClassObject ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoCreateInstance ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoCreateInstanceEx ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoRegisterClassObject ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoRevokeClassObject ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoGetMalloc ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoTaskMemAlloc ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoTaskMemFree ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoTaskMemRealloc ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoMarshalInterface ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoUnmarshalInterface ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoMarshalInterThreadInterfaceInStream ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoGetInterfaceAndReleaseStream ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoReleaseMarshalData ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoDisconnectObject ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoCreateGuid ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoIncrementMTAUsage ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoDecrementMTAUsage ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoWaitForMultipleHandles ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoWaitForMultipleObjects ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoGetApartmentType ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoSetProxyBlanket ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoQueryProxyBlanket ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoFreeUnusedLibraries ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoFreeUnusedLibrariesEx ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CLSIDFromString ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CLSIDFromProgID ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CLSIDFromProgIDEx ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-ProgIDFromCLSID ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-IIDFromString ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-StringFromGUID2 ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-StringFromCLSID ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-StringFromIID ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-OleInitialize ole32=ole32.dll combase=- oleaut32=-
+observe export-OleUninitialize ole32=ole32.dll combase=- oleaut32=-
+observe export-CoAddRefServerProcess ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoReleaseServerProcess ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoGetCallerTID ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoGetCurrentProcess ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoGetContextToken ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoSetCancelObject ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CreateStreamOnHGlobal ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-GetHGlobalFromStream ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CreateErrorInfo ole32=combase.dll combase=combase.dll oleaut32=oleaut32.dll
+observe export-GetErrorInfo ole32=combase.dll combase=combase.dll oleaut32=oleaut32.dll
+observe export-SetErrorInfo ole32=combase.dll combase=combase.dll oleaut32=oleaut32.dll
+observe export-OleRun ole32=ole32.dll combase=- oleaut32=-
+observe export-ReleaseStgMedium ole32=ole32.dll combase=- oleaut32=-
+observe export-RegisterDragDrop ole32=ole32.dll combase=- oleaut32=-
+observe export-RevokeDragDrop ole32=ole32.dll combase=- oleaut32=-
+observe export-DoDragDrop ole32=ole32.dll combase=- oleaut32=-
+observe export-CoCreateFreeThreadedMarshaler ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoGetMarshalSizeMax ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoGetStandardMarshal ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoLockObjectExternal ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoGetObjectContext ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoInitializeSecurity ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoGetCurrentLogicalThreadId ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoFileTimeNow ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-IsEqualGUID ole32=ole32.dll combase=- oleaut32=-
+observe export-CoTreatAsClass ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoGetTreatAsClass ole32=combase.dll combase=combase.dll oleaut32=-
+observe export-CoLoadLibrary ole32=ole32.dll combase=- oleaut32=-
+observe export-CoFreeLibrary ole32=ole32.dll combase=- oleaut32=-
+observe export-CoRegisterMessageFilter ole32=ole32.dll combase=combase.dll oleaut32=-
+observe oleaut32-SysAllocString ordinal=2 in=oleaut32.dll combase=-
+observe oleaut32-SysAllocStringLen ordinal=4 in=oleaut32.dll combase=-
+observe oleaut32-SysAllocStringByteLen ordinal=150 in=oleaut32.dll combase=-
+observe oleaut32-SysFreeString ordinal=6 in=oleaut32.dll combase=-
+observe oleaut32-SysReAllocString ordinal=3 in=oleaut32.dll combase=-
+observe oleaut32-SysReAllocStringLen ordinal=5 in=oleaut32.dll combase=-
+observe oleaut32-SysStringLen ordinal=7 in=oleaut32.dll combase=-
+observe oleaut32-SysStringByteLen ordinal=149 in=oleaut32.dll combase=-
+observe oleaut32-SysAddRefString ordinal=356 in=oleaut32.dll combase=-
+observe oleaut32-SysReleaseString ordinal=357 in=oleaut32.dll combase=-
+observe oleaut32-VariantInit ordinal=8 in=oleaut32.dll combase=-
+observe oleaut32-VariantClear ordinal=9 in=oleaut32.dll combase=-
+observe oleaut32-VariantCopy ordinal=10 in=oleaut32.dll combase=-
+observe oleaut32-VariantCopyInd ordinal=11 in=oleaut32.dll combase=-
+observe oleaut32-VariantChangeType ordinal=12 in=oleaut32.dll combase=-
+observe oleaut32-VariantChangeTypeEx ordinal=147 in=oleaut32.dll combase=-
+observe oleaut32-SafeArrayCreate ordinal=15 in=oleaut32.dll combase=-
+observe oleaut32-SafeArrayCreateEx ordinal=42 in=oleaut32.dll combase=-
+observe oleaut32-SafeArrayCreateVector ordinal=411 in=oleaut32.dll combase=-
+observe oleaut32-SafeArrayCreateVectorEx ordinal=43 in=oleaut32.dll combase=-
+observe oleaut32-SafeArrayDestroy ordinal=16 in=oleaut32.dll combase=-
+observe oleaut32-SafeArrayGetDim ordinal=17 in=oleaut32.dll combase=-
+observe oleaut32-SafeArrayGetElemsize ordinal=18 in=oleaut32.dll combase=-
+observe oleaut32-SafeArrayGetUBound ordinal=19 in=oleaut32.dll combase=-
+observe oleaut32-SafeArrayGetLBound ordinal=20 in=oleaut32.dll combase=-
+observe oleaut32-SafeArrayLock ordinal=21 in=oleaut32.dll combase=-
+observe oleaut32-SafeArrayUnlock ordinal=22 in=oleaut32.dll combase=-
+observe oleaut32-SafeArrayAccessData ordinal=23 in=oleaut32.dll combase=-
+observe oleaut32-SafeArrayUnaccessData ordinal=24 in=oleaut32.dll combase=-
+observe oleaut32-SafeArrayGetElement ordinal=25 in=oleaut32.dll combase=-
+observe oleaut32-SafeArrayPutElement ordinal=26 in=oleaut32.dll combase=-
+observe oleaut32-SafeArrayCopy ordinal=27 in=oleaut32.dll combase=-
+observe oleaut32-SafeArrayCopyData ordinal=412 in=oleaut32.dll combase=-
+observe oleaut32-SafeArrayAllocDescriptor ordinal=36 in=oleaut32.dll combase=-
+observe oleaut32-SafeArrayAllocDescriptorEx ordinal=41 in=oleaut32.dll combase=-
+observe oleaut32-SafeArrayAllocData ordinal=37 in=oleaut32.dll combase=-
+observe oleaut32-SafeArrayDestroyDescriptor ordinal=38 in=oleaut32.dll combase=-
+observe oleaut32-SafeArrayDestroyData ordinal=39 in=oleaut32.dll combase=-
+observe oleaut32-SafeArrayGetVartype ordinal=77 in=oleaut32.dll combase=-
+observe oleaut32-SafeArrayRedim ordinal=40 in=oleaut32.dll combase=-
+observe oleaut32-SafeArrayPtrOfIndex ordinal=148 in=oleaut32.dll combase=-
+observe oleaut32-GetErrorInfo ordinal=200 in=oleaut32.dll combase=combase.dll
+observe oleaut32-SetErrorInfo ordinal=201 in=oleaut32.dll combase=combase.dll
+observe oleaut32-CreateErrorInfo ordinal=202 in=oleaut32.dll combase=combase.dll
+observe oleaut32-VarBstrCmp ordinal=314 in=oleaut32.dll combase=-
+observe oleaut32-VarBstrCat ordinal=313 in=oleaut32.dll combase=-
+observe oleaut32-SystemTimeToVariantTime ordinal=184 in=oleaut32.dll combase=-
+observe oleaut32-VariantTimeToSystemTime ordinal=185 in=oleaut32.dll combase=-
+observe oleaut32-VarI4FromStr ordinal=64 in=oleaut32.dll combase=-
+observe oleaut32-VarR8FromStr ordinal=84 in=oleaut32.dll combase=-
+observe oleaut32-VarBstrFromR8 ordinal=112 in=oleaut32.dll combase=-
+observe oleaut32-VarBstrFromI4 ordinal=110 in=oleaut32.dll combase=-
+observe oleaut32-DispGetParam ordinal=28 in=oleaut32.dll combase=-
+observe oleaut32-LoadTypeLib ordinal=161 in=oleaut32.dll combase=-
+observe oleaut32-LoadRegTypeLib ordinal=162 in=oleaut32.dll combase=-
+observe oleaut32-OaBuildVersion ordinal=170 in=oleaut32.dll combase=-
+observe oleaut32-VariantClear ordinal=9 in=oleaut32.dll combase=-
+observe oleaut32-ordinal 2 SysAllocString
+observe oleaut32-ordinal 4 SysAllocStringLen
+observe oleaut32-ordinal 6 SysFreeString
+observe oleaut32-ordinal 7 SysStringLen
+observe oleaut32-ordinal 8 VariantInit
+observe oleaut32-ordinal 9 VariantClear
+observe oleaut32-ordinal 10 VariantCopy
+observe oleaut32-ordinal 26 SafeArrayPutElement
+observe oleaut32-ordinal 149 SysStringByteLen
+observe oleaut32-ordinal 150 SysAllocStringByteLen
+observe oleaut32-ordinal 200 GetErrorInfo
+observe oleaut32-ordinal 201 SetErrorInfo
+observe oleaut32-ordinal 411 SafeArrayCreateVector
+observe apiset api-ms-win-core-com-l1-1-0.dll combase
+observe apiset api-ms-win-core-com-l1-1-1.dll combase
+observe apiset api-ms-win-core-com-l1-1-2.dll combase
+observe apiset api-ms-win-downlevel-ole32-l1-1-0.dll combase
+observe begin-memory 
+observe memory-alloc-0 nonnull
+observe memory-align 0
+observe memory-heap-size 10
+observe memory-realloc-keeps yes
+observe memory-realloc-0 null
+observe memory-realloc-null nonnull
+observe memory-huge null
+observe memory-getmalloc-0 0x80070057
+observe memory-getmalloc-0-out null
+observe memory-getmalloc-1 0x0
+observe memory-getmalloc-stable yes
+observe memory-getmalloc-null-exception 0xc0000005
+observe memory-imalloc-getsize 24
+observe memory-imalloc-didalloc 1
+observe memory-imalloc-didalloc-stack 0
+observe memory-imalloc-didalloc-null -1
+observe memory-imalloc-getsize-null -1
+observe memory-imalloc-getsize-cotask 7
+observe memory-imalloc-addref 1
+observe memory-imalloc-release 1
+observe memory-imalloc-qi-unknown 0x0
+observe begin-guid 
+observe guid-create 0x0
+observe guid-create-bits version=4 variant=2 differs
+observe guid-create-null 0x80070057
+observe guid-string2-38 0
+observe guid-string2-38-first 21845
+observe guid-string2-39 39
+observe guid-string2-text {6D770000-0000-4D77-8000-000000000001}
+observe guid-string2-0 0
+observe guid-from-clsid 0x0
+observe guid-from-clsid-text {6D770000-0000-4D77-8000-000000000001}
+observe guid-from-clsid-cotask 1
+observe guid-from-iid 0x0
+observe guid-from-iid-text {0000000C-0000-0000-C000-000000000046}
+observe guid-from-clsid-null-out 0x80070057
+observe guid-from-clsid-null-in 0x80070057
+observe guid-clsid-upper 0x0 0000776d0000774d8000000000000001
+observe guid-iid-upper 0x0 0000776d0000774d8000000000000001
+observe guid-clsid-lower 0x0 0000776d0000774d8000000000000001
+observe guid-iid-lower 0x0 0000776d0000774d8000000000000001
+observe guid-clsid-no-braces 0x800401f3 00000000000000000000000000000000
+observe guid-iid-no-braces 0x80070057 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+observe guid-clsid-no-close 0x800401f3 0000776d0000774d8000000000000001
+observe guid-iid-no-close 0x80070057 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+observe guid-clsid-no-open 0x800401f3 00000000000000000000000000000000
+observe guid-iid-no-open 0x80070057 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+observe guid-clsid-trailing 0x800401f3 0000776d0000774d8000000000000001
+observe guid-iid-trailing 0x80070057 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+observe guid-clsid-leading-space 0x800401f3 00000000000000000000000000000000
+observe guid-iid-leading-space 0x80070057 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+observe guid-clsid-trailing-space 0x800401f3 0000776d0000774d8000000000000001
+observe guid-iid-trailing-space 0x80070057 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+observe guid-clsid-inner-space 0x800401f3 0000776d0000774d80000000000000aa
+observe guid-iid-inner-space 0x80070057 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+observe guid-clsid-bad-hex 0x800401f3 0000776d0000774d80000000000000aa
+observe guid-iid-bad-hex 0x800401f4 0000776d0000774d80000000000000aa
+observe guid-clsid-bad-hex-first 0x800401f3 00000000aaaaaaaaaaaaaaaaaaaaaaaa
+observe guid-iid-bad-hex-first 0x800401f4 00000000aaaaaaaaaaaaaaaaaaaaaaaa
+observe guid-clsid-short 0x800401f3 0000776d0000774d80000000000000aa
+observe guid-iid-short 0x80070057 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+observe guid-clsid-long 0x800401f3 0000776d0000774d8000000000000000
+observe guid-iid-long 0x80070057 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+observe guid-clsid-no-dashes 0x800401f3 0000776daaaaaaaaaaaaaaaaaaaaaaaa
+observe guid-iid-no-dashes 0x80070057 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+observe guid-clsid-dash-moved 0x800401f3 0000776daaaaaaaaaaaaaaaaaaaaaaaa
+observe guid-iid-dash-moved 0x800401f4 0000776daaaaaaaaaaaaaaaaaaaaaaaa
+observe guid-clsid-parens 0x800401f3 00000000000000000000000000000000
+observe guid-iid-parens 0x800401f4 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+observe guid-clsid-plus 0x800401f3 00000000aaaaaaaaaaaaaaaaaaaaaaaa
+observe guid-iid-plus 0x800401f4 00000000aaaaaaaaaaaaaaaaaaaaaaaa
+observe guid-clsid-zero 0x0 00000000000000000000000000000000
+observe guid-iid-zero 0x0 00000000000000000000000000000000
+observe guid-clsid-empty 0x800401f3 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+observe guid-iid-empty 0x80070057 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+observe guid-clsid-progid 0x0 0000776d0000774d8000000000000001
+observe guid-iid-progid 0x80070057 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+observe guid-clsid-progid-vi 0x0 0000776d0000774d8000000000000001
+observe guid-iid-progid-vi 0x80070057 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+observe guid-clsid-progid-unknown 0x800401f3 00000000000000000000000000000000
+observe guid-iid-progid-unknown 0x80070057 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+observe guid-clsid-brace-only 0x800401f3 00000000aaaaaaaaaaaaaaaaaaaaaaaa
+observe guid-iid-brace-only 0x80070057 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+observe guid-clsid-null 0x0 00000000000000000000000000000000
+observe guid-iid-null 0x0 00000000000000000000000000000000
+observe guid-clsid-null-out 0x80070057
+observe guid-progid-versioned 0x0 0000776d0000774d8000000000000001
+observe guid-progid-ex-versioned 0x0 0000776d0000774d8000000000000001
+observe guid-progid-independent 0x0 0000776d0000774d8000000000000001
+observe guid-progid-ex-independent 0x0 0000776d0000774d8000000000000001
+observe guid-progid-case 0x0 0000776d0000774d8000000000000001
+observe guid-progid-ex-case 0x0 0000776d0000774d8000000000000001
+observe guid-progid-unknown 0x800401f3 00000000000000000000000000000000
+observe guid-progid-ex-unknown 0x800401f3 00000000000000000000000000000000
+observe guid-progid-empty 0x800401f3 00000000000000000000000000000000
+observe guid-progid-ex-empty 0x800401f3 00000000000000000000000000000000
+observe guid-progid-guid-text 0x800401f3 00000000000000000000000000000000
+observe guid-progid-ex-guid-text 0x800401f3 00000000000000000000000000000000
+observe guid-progid-null 0x80070057
+observe guid-progid-null-out 0x80070057
+observe guid-progid-from-clsid-registered 0x0 Minwine.ComProbe.1
+observe guid-progid-from-clsid-none 0x80040154 (null)
+observe guid-progid-from-unknown 0x80040154
+observe guid-progid-from-unknown-out null
+observe guid-uninit-clsid 0x0
+observe guid-uninit-progid 0x0
+observe guid-uninit-clsid-progid 0x0
+observe begin-activate 
+observe activate-uninit 0x800401f0 null
+observe activate-sta-type 0x0 type=3 qualifier=0
+observe activate-sta-apartment 0x0 out=set gco=1 ci=1 created=self direct=yes
+observe activate-qi-probe-sta-apartment 0x0 set
+observe activate-call-sta-apartment 0x0 self
+observe activate-release-sta-apartment 0
+observe activate-sta-apartment-probe 0x0 out=set gco=1 ci=1 created=self direct=yes
+observe activate-qi-probe-sta-apartment-probe 0x0 set
+observe activate-call-sta-apartment-probe 0x0 self
+observe activate-release-sta-apartment-probe 0
+observe activate-sta-free 0x0 out=set gco=1 ci=1 created=other direct=no
+observe activate-qi-probe-sta-free 0x80004002 null
+observe activate-release-sta-free 0
+observe activate-sta-free-probe 0x80004002 out=null gco=1 ci=1 created=other direct=no
+observe activate-sta-both 0x0 out=set gco=1 ci=1 created=self direct=yes
+observe activate-qi-probe-sta-both 0x0 set
+observe activate-call-sta-both 0x0 self
+observe activate-release-sta-both 0
+observe activate-sta-both-probe 0x0 out=set gco=1 ci=1 created=self direct=yes
+observe activate-qi-probe-sta-both-probe 0x0 set
+observe activate-call-sta-both-probe 0x0 self
+observe activate-release-sta-both-probe 0
+observe activate-sta-neutral 0x0 out=set gco=1 ci=1 created=self direct=no
+observe activate-qi-probe-sta-neutral 0x80040155 null
+observe activate-release-sta-neutral 0
+observe activate-sta-neutral-probe 0x80004002 out=null gco=1 ci=1 created=self direct=no
+observe activate-sta-none 0x0 out=set gco=1 ci=1 created=self direct=yes
+observe activate-qi-probe-sta-none 0x0 set
+observe activate-call-sta-none 0x0 self
+observe activate-release-sta-none 0
+observe activate-sta-none-probe 0x0 out=set gco=1 ci=1 created=self direct=yes
+observe activate-qi-probe-sta-none-probe 0x0 set
+observe activate-call-sta-none-probe 0x0 self
+observe activate-release-sta-none-probe 0
+observe activate-ctx-local 0x80040154 out=null gco=0 ci=0 created=none direct=no
+observe activate-ctx-handler 0x80040154 out=null gco=0 ci=0 created=none direct=no
+observe activate-ctx-all 0x0 out=set gco=1 ci=1 created=self direct=yes
+observe activate-qi-probe-ctx-all 0x0 set
+observe activate-call-ctx-all 0x0 self
+observe activate-release-ctx-all 0
+observe activate-ctx-zero 0x80040154 out=null gco=0 ci=0 created=none direct=no
+observe activate-ctx-bad 0x80040154 out=null gco=0 ci=0 created=none direct=no
+observe activate-ctx-server 0x0 out=set gco=1 ci=1 created=self direct=yes
+observe activate-qi-probe-ctx-server 0x0 set
+observe activate-call-ctx-server 0x0 self
+observe activate-release-ctx-server 0
+observe activate-unregistered 0x80040154 out=null gco=0 ci=0 created=none direct=no
+observe activate-refuses 0x80040111 out=null gco=1 ci=0 created=none direct=no
+observe activate-missing-dll 0x8007007e out=null gco=0 ci=0 created=none direct=no
+observe activate-no-entry 0x800401f9 out=null gco=0 ci=0 created=none direct=no
+observe activate-no-path 0x80040154 out=null gco=0 ci=0 created=none direct=no
+observe activate-bad-iid 0x80004002 out=null gco=1 ci=1 created=self direct=no
+observe activate-null-out 0x80070057
+observe activate-null-clsid-exception 0xc0000005
+observe activate-gco-1 0x0
+observe activate-gco-2 0x0
+observe activate-gco-server-calls 2
+observe activate-gco-same yes
+observe activate-gco-serverinfo 0x0
+observe activate-gco-unknown-iid 0x0
+observe activate-ex 0x80012 0x0:set 0x0:set 0x80004002:null
+observe activate-ex-zero 0x80070057
+observe activate-ex-serverinfo 0x0 set
+observe activate-ex-none 0x80004002 2147500034
+observe activate-mta-apartment 0x0 out=set gco=1 ci=1 created=other direct=no
+observe activate-qi-probe-mta-apartment 0x80004002 null
+observe activate-release-mta-apartment 0
+observe activate-mta-apartment-probe 0x80004002 out=null gco=1 ci=1 created=other direct=no
+observe activate-mta-free 0x0 out=set gco=1 ci=1 created=self direct=yes
+observe activate-qi-probe-mta-free 0x0 set
+observe activate-call-mta-free 0x0 self
+observe activate-release-mta-free 0
+observe activate-mta-free-probe 0x0 out=set gco=1 ci=1 created=self direct=yes
+observe activate-qi-probe-mta-free-probe 0x0 set
+observe activate-call-mta-free-probe 0x0 self
+observe activate-release-mta-free-probe 0
+observe activate-mta-both 0x0 out=set gco=1 ci=1 created=self direct=yes
+observe activate-qi-probe-mta-both 0x0 set
+observe activate-call-mta-both 0x0 self
+observe activate-release-mta-both 0
+observe activate-mta-both-probe 0x0 out=set gco=1 ci=1 created=self direct=yes
+observe activate-qi-probe-mta-both-probe 0x0 set
+observe activate-call-mta-both-probe 0x0 self
+observe activate-release-mta-both-probe 0
+observe activate-mta-neutral 0x0 out=set gco=1 ci=1 created=self direct=no
+observe activate-qi-probe-mta-neutral 0x80040155 null
+observe activate-release-mta-neutral 0
+observe activate-mta-neutral-probe 0x80004002 out=null gco=1 ci=1 created=self direct=no
+observe activate-mta-none 0x0 out=set gco=1 ci=1 created=other direct=no
+observe activate-qi-probe-mta-none 0x80004002 null
+observe activate-release-mta-none 0
+observe activate-mta-none-probe 0x80004002 out=null gco=1 ci=1 created=other direct=no
+observe activate-unload-create 0x0 out=set gco=1 ci=1 created=self direct=yes
+observe activate-qi-probe-unload-create 0x0 set
+observe activate-call-unload-create 0x0 self
+observe activate-release-unload-create 0
+observe unload-loaded-after-release yes
+observe unload-free-1 no
+observe unload-free-ex-0 no
+observe unload-free-ex-0-again no
+observe unload-free-ex-0-third no
+observe unload-held yes
+observe unload-held-can-unload-result 1
+observe unload-getclassobject 0x0
+observe unload-factory-refs 1
+observe unload-factory-refs-released 0
+observe unload-locked yes
+observe unload-unlocked no
+observe activate-unload-recreate 0x0 out=set gco=1 ci=1 created=self direct=yes
+observe activate-qi-probe-unload-recreate 0x0 set
+observe activate-call-unload-recreate 0x0 self
+observe activate-release-unload-recreate 0
+observe unload-recreate-attach 1
+observe unload-after-thread-uninit no
+observe register 0x0
+observe register-factory-refs 1
+observe register-cookie nonzero
+observe register-twice 0x0
+observe register-create 0x0
+observe register-create-ci 1
+observe register-getclassobject 0x0 same
+observe register-local-server-ctx 0x80040154
+observe register-other-mta 0x80040154 ci=0 in=none
+observe register-revoke-other-thread-mta 0x0
+observe register-revoke 0x0
+observe register-factory-refs-after-revoke 0
+observe register-revoke-again 0x0
+observe register-revoke-zero 0x0
+observe register-create-after-revoke 0x80040154
+observe register-single 0x0
+observe register-single-create-1 0x0 1
+observe register-single-create-2 0x80040154 0
+observe register-single-revoke 0x0
+observe register-null-factory 0x80070057
+observe register-null-cookie 0x80070057
+observe register-bad-flags 0x80070057
+observe register-bad-ctx 0x80070057
+observe register-uninit-releases 1
+observe register-revoke-after-uninit 0x800401fb
+observe register-uninit 0x800401f0
+observe begin-actctx 
+observe actctx-create ok
+observe activate-inactive-manifest-only 0x80040154 out=null server=unloaded
+observe activate-inactive-both-registry-apartment 0x0 out=set gco=1 ci=1 created=self direct=yes
+observe activate-qi-probe-inactive-both-registry-apartment 0x0 set
+observe activate-call-inactive-both-registry-apartment 0x0 self
+observe activate-release-inactive-both-registry-apartment 0
+observe activate-inactive-progid-element 0x80040154 out=null gco=0 ci=0 created=none direct=no
+observe activate-inactive-missing-dll 0x80040154 out=null gco=0 ci=0 created=none direct=no
+observe activate-active-manifest-only 0x0 out=set gco=1 ci=1 created=self direct=yes
+observe activate-qi-probe-active-manifest-only 0x0 set
+observe activate-call-active-manifest-only 0x0 self
+observe activate-release-active-manifest-only 0
+observe activate-active-both-registry-apartment 0x0 out=set gco=1 ci=1 created=other direct=no
+observe activate-qi-probe-active-both-registry-apartment 0x80004002 null
+observe activate-release-active-both-registry-apartment 0
+observe activate-active-progid-element 0x0 out=set gco=1 ci=1 created=self direct=yes
+observe activate-qi-probe-active-progid-element 0x0 set
+observe activate-call-active-progid-element 0x0 self
+observe activate-release-active-progid-element 0
+observe activate-active-missing-dll 0x8007007e out=null gco=0 ci=0 created=none direct=no
+observe actctx-progid-attribute 0x0 31fee2743569854496980e478717fdc4
+observe actctx-clsidfromstring-attribute 0x800401f3 00000000000000000000000000000000
+observe actctx-progid-element 0x0 8c76b715f7fdd14da489851ebf17a5f4
+observe actctx-clsidfromstring-element 0x800401f3 00000000000000000000000000000000
+observe actctx-progid-registry 0x0 0000776d0000774d8000000000000001
+observe actctx-clsidfromstring-registry 0x0 0000776d0000774d8000000000000001
+observe actctx-progid-from-clsid-manifest 0x0 Minwine.Manifest.1
+observe actctx-progid-from-clsid-element 0x80040154 (null)
+observe actctx-server-path registered-path
+observe activate-thread-manifest-only 0x0 out=set gco=1 ci=1 created=self direct=yes
+observe activate-qi-probe-thread-manifest-only 0x0 set
+observe activate-call-thread-manifest-only 0x0 self
+observe activate-release-thread-manifest-only 0
+observe activate-thread-both-registry-apartment 0x0 out=set gco=1 ci=1 created=self direct=yes
+observe activate-qi-probe-thread-both-registry-apartment 0x0 set
+observe activate-call-thread-both-registry-apartment 0x0 self
+observe activate-release-thread-both-registry-apartment 0
+observe run-on-timeout yes
+observe activate-deactivated-manifest-only 0x80040154 out=null gco=0 ci=0 created=none direct=no
+observe activate-deactivated-both-registry-apartment 0x0 out=set gco=1 ci=1 created=self direct=yes
+observe activate-qi-probe-deactivated-both-registry-apartment 0x0 set
+observe activate-call-deactivated-both-registry-apartment 0x0 self
+observe activate-release-deactivated-both-registry-apartment 0
+observe activate-deactivated-progid-element 0x80040154 out=null gco=0 ci=0 created=none direct=no
+observe activate-deactivated-missing-dll 0x80040154 out=null gco=0 ci=0 created=none direct=no
+observe activate-thread-progid-element 0x80070057 out=null gco=1 ci=1 created=other direct=no
+observe begin-aggregate 
+observe activate-thread-missing-dll 0x8007007e out=null gco=1 ci=1 created=other direct=no
+observe 
