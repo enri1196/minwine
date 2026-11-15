@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-15
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D319
 - **Superseded by:** —
 
 **Decision.** Application and assembly manifests are parsed by a new

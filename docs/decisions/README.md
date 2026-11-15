@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-317 entries: 306 active, 11 superseded.
+321 entries: 310 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -337,10 +337,14 @@ is in `claude.md`, section "Decisions".
 | D310 | The thread that ends the process is not waited for at teardown | active | M9 | — | — | [D310-the-thread-that-ends-the-process-is-not-waited-for-at-teardown.md](D310-the-thread-that-ends-the-process-is-not-waited-for-at-teardown.md) |
 | D311 | Registry commits skip the file check while the shared sequence and files generation stand (amends D304) | active | M9 | — | — | [D311-registry-commits-skip-the-file-check-while-the-shared-sequence-and-files-generation-stand.md](D311-registry-commits-skip-the-file-check-while-the-shared-sequence-and-files-generation-stand.md) |
 | D312 | Synchronous transfers skip the request table, and guest copies take fewer leases (amends D95, D255, D92, D106, D302) | active | M9 | — | — | [D312-synchronous-transfers-skip-the-request-table-and-guest-copies-take-fewer-leases.md](D312-synchronous-transfers-skip-the-request-table-and-guest-copies-take-fewer-leases.md) |
-| D313 | M9 Task 20: manifest parsing with xmlparser, its limits, and the compiled context format | active | M9 | — | — | [D313-m9-task-20-manifest-parsing-with-xmlparser-limits-and-the-compiled-context-format.md](D313-m9-task-20-manifest-parsing-with-xmlparser-limits-and-the-compiled-context-format.md) |
+| D313 | M9 Task 20: manifest parsing with xmlparser, its limits, and the compiled context format | active | M9 | D319 | — | [D313-m9-task-20-manifest-parsing-with-xmlparser-limits-and-the-compiled-context-format.md](D313-m9-task-20-manifest-parsing-with-xmlparser-limits-and-the-compiled-context-format.md) |
 | D314 | M9 Task 20: the process manifest, version, code page and DPI at startup (amends D59, D48) | active | M9 | — | — | [D314-m9-task-20-the-process-manifest-version-code-page-and-dpi-at-startup-amends-d59-d48.md](D314-m9-task-20-the-process-manifest-version-code-page-and-dpi-at-startup-amends-d59-d48.md) |
 | D315 | M9 Task 20: activation contexts: handles, stacks, cookies and inheritance | active | M9 | — | — | [D315-m9-task-20-activation-contexts-handles-stacks-cookies-and-inheritance.md](D315-m9-task-20-activation-contexts-handles-stacks-cookies-and-inheritance.md) |
 | D316 | M9 Task 20: the built-in assembly store and dependency resolution | active | M9 | — | — | [D316-m9-task-20-the-built-in-assembly-store-and-dependency-resolution.md](D316-m9-task-20-the-built-in-assembly-store-and-dependency-resolution.md) |
 | D317 | Per-case observation files for native evidence shared by several cases | active | M9 | — | — | [D317-per-case-observation-files-for-native-evidence-shared-by-several-cases.md](D317-per-case-observation-files-for-native-evidence-shared-by-several-cases.md) |
+| D318 | M9 Task 21: the COM runtime: DLLs, apartments, memory and GUID text | active | M9 | — | — | [D318-m9-task-21-the-com-runtime-dlls-apartments-memory-and-guid-text.md](D318-m9-task-21-the-com-runtime-dlls-apartments-memory-and-guid-text.md) |
+| D319 | M9 Task 21: activation: class objects, threading models and unloading (amends D313) | active | M9 | — | — | [D319-m9-task-21-activation-class-objects-threading-models-and-unloading-amends-d313.md](D319-m9-task-21-activation-class-objects-threading-models-and-unloading-amends-d313.md) |
+| D320 | M9 Task 21: cross-apartment calls: the standard marshaling subset, call queues and CoWait | active | M9 | — | — | [D320-m9-task-21-cross-apartment-calls-standard-marshaling-subset-and-cowait.md](D320-m9-task-21-cross-apartment-calls-standard-marshaling-subset-and-cowait.md) |
+| D321 | M9 Task 21: oleaut32's BSTR, VARIANT and SAFEARRAY subset, and the ole32 functions programs reach | active | M9 | — | — | [D321-m9-task-21-oleaut32-bstr-variant-safearray-and-the-ole32-functions-programs-reach.md](D321-m9-task-21-oleaut32-bstr-variant-safearray-and-the-ole32-functions-programs-reach.md) |
 
 <!-- index:end -->
