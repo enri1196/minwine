@@ -32,338 +32,23 @@
 // - tree: RegCopyTree, RegDeleteTree, RegSetKeyValue, RegDeleteKeyValue,
 //   RegGetValue, RegQueryMultipleValues;
 // - security: a new key's descriptor, RegSetKeySecurity;
-// - hive: RegSaveKey(Ex) in each format with hex dumps of the files,
-//   RegLoadAppKey, RegLoadKey/RegUnLoadKey, RegRestoreKey, RegReplaceKey,
-//   NtCompactKeys, NtCompressKey, privileges;
 // - misc: transacted functions, reflection, the predefined cache;
 // - connect: RegConnectRegistry with this machine's own name.
 // r2 (run 43700954994 hung in the kernel past run.ps1's kill and left no
 // output): every family runs in its own thread, at most 60 s, after a
 // "begin" line, and the probe stops at the first family that does not end;
 // no 100 MiB value; the own-name RegConnectRegistry cases are last.
+// r3 (run 43703196297 hung the same way, and its step timeout never fired:
+// the whole machine's registry is taken to be wedged): the hive-file
+// family, NtCompressKey, NtCompactKeys and values over 4 MiB move to
+// m9_registry_hive_probe.c, run on its own; helpers are in regprobe.h.
 // Every key it makes is under HKCU\Software\mwprobe-<pid> or
 // HKLM\SOFTWARE\mwprobe-<pid> and removed at the end. The probe exits 0.
 
-#include "k32.h"
-#include <winternl.h>
-#include <sddl.h>
-
-typedef LONG NTSTATUS_;
-
-NTSTATUS NTAPI NtCreateKey(PHANDLE, ACCESS_MASK, POBJECT_ATTRIBUTES, ULONG, PUNICODE_STRING, ULONG, PULONG);
-NTSTATUS NTAPI NtOpenKey(PHANDLE, ACCESS_MASK, POBJECT_ATTRIBUTES);
-NTSTATUS NTAPI NtOpenKeyEx(PHANDLE, ACCESS_MASK, POBJECT_ATTRIBUTES, ULONG);
-NTSTATUS NTAPI NtQueryKey(HANDLE, ULONG, PVOID, ULONG, PULONG);
-NTSTATUS NTAPI NtEnumerateKey(HANDLE, ULONG, ULONG, PVOID, ULONG, PULONG);
-NTSTATUS NTAPI NtEnumerateValueKey(HANDLE, ULONG, ULONG, PVOID, ULONG, PULONG);
-NTSTATUS NTAPI NtQueryValueKey(HANDLE, PUNICODE_STRING, ULONG, PVOID, ULONG, PULONG);
-NTSTATUS NTAPI NtSetValueKey(HANDLE, PUNICODE_STRING, ULONG, ULONG, PVOID, ULONG);
-NTSTATUS NTAPI NtDeleteKey(HANDLE);
-NTSTATUS NTAPI NtDeleteValueKey(HANDLE, PUNICODE_STRING);
-NTSTATUS NTAPI NtFlushKey(HANDLE);
-NTSTATUS NTAPI NtNotifyChangeKey(HANDLE, HANDLE, PVOID, PVOID, PIO_STATUS_BLOCK, ULONG, BOOLEAN, PVOID, ULONG, BOOLEAN);
-// Resolved at run time, so the probe also runs where they are missing.
-typedef NTSTATUS(NTAPI *compact_fn)(ULONG, HANDLE *);
-typedef NTSTATUS(NTAPI *compress_fn)(HANDLE);
-typedef NTSTATUS(NTAPI *open_subkeys_fn)(POBJECT_ATTRIBUTES, PULONG);
-static compact_fn NtCompactKeys_;
-static compress_fn NtCompressKey_;
-static open_subkeys_fn NtQueryOpenSubKeys_;
-static NTSTATUS NtCompactKeys(ULONG n, HANDLE *h) { return NtCompactKeys_ ? NtCompactKeys_(n, h) : (NTSTATUS)0xC0000002; }
-static NTSTATUS NtCompressKey(HANDLE h) { return NtCompressKey_ ? NtCompressKey_(h) : (NTSTATUS)0xC0000002; }
-static NTSTATUS NtQueryOpenSubKeys(POBJECT_ATTRIBUTES o, PULONG c) {
-    return NtQueryOpenSubKeys_ ? NtQueryOpenSubKeys_(o, c) : (NTSTATUS)0xC0000002;
-}
-
-#define REG_OPTION_OPEN_LINK_ 0x8
-#define OBJ_CI 0x40
-
-static WCHAR tmpdir[MAX_PATH];
-static WCHAR probe_name[64];   // mwprobe-<pid>
-static HKEY cu_root, lm_root;  // HKCU\Software\<probe>, HKLM\SOFTWARE\<probe>
-static unsigned char big[1 << 17];
-static unsigned char buf2[1 << 16];
-static WCHAR wbuf[20000];
-static WCHAR wbuf2[20000];
-static char abuf[4096];
-
-// ------------------------------------------------------------ output
-
-static void zero(void *p, unsigned n) {
-    for (unsigned i = 0; i < n; i++)
-        ((char *)p)[i] = 0;
-}
-
-static void fill(void *p, unsigned n, unsigned char v) {
-    for (unsigned i = 0; i < n; i++)
-        ((unsigned char *)p)[i] = v;
-}
-
-static void head(const char *a, const char *b) {
-    out("observe ");
-    out(a);
-    if (b && *b) {
-        out("-");
-        out(b);
-    }
-    out(" ");
-}
-
-static void obs(const char *a, const char *b, long long v) {
-    head(a, b);
-    dec(v);
-    out("\n");
-}
-
-static void obs_hex(const char *a, const char *b, unsigned long long v) {
-    head(a, b);
-    hex(v);
-    out("\n");
-}
-
-static void obs2(const char *a, const char *b, long long v, long long w) {
-    head(a, b);
-    dec(v);
-    out(" ");
-    dec(w);
-    out("\n");
-}
-
-static void put_hexbytes(const unsigned char *p, unsigned n) {
-    static const char d[] = "0123456789abcdef";
-    char t[2];
-    for (unsigned i = 0; i < n; i++) {
-        t[0] = d[p[i] >> 4];
-        t[1] = d[p[i] & 15];
-        out_n(t, 2);
-    }
-}
-
-static unsigned long long fnv(const unsigned char *p, unsigned n) {
-    unsigned long long h = 0xcbf29ce484222325ull;
-    for (unsigned i = 0; i < n; i++) {
-        h ^= p[i];
-        h *= 0x100000001b3ull;
-    }
-    return h;
-}
-
-/// Bytes: hex if short, else "len=<n> fnv=<hash>".
-static void put_bytes(const unsigned char *p, unsigned n) {
-    if (n <= 96) {
-        if (n == 0)
-            out("-");
-        put_hexbytes(p, n);
-    } else {
-        out("len=");
-        dec(n);
-        out(" fnv=");
-        hex(fnv(p, n));
-    }
-}
-
-static void obs_bytes(const char *a, const char *b, const void *p, unsigned n) {
-    head(a, b);
-    put_bytes((const unsigned char *)p, n);
-    out("\n");
-}
-
-/// A name of `n` units: ASCII as is, other units as \uXXXX.
-static void put_name(const WCHAR *s, unsigned n) {
-    static const char d[] = "0123456789abcdef";
-    if (n == 0)
-        out("(empty)");
-    for (unsigned i = 0; i < n; i++) {
-        WCHAR c = s[i];
-        if (c > 0x20 && c < 0x7f && c != '\\') {
-            char ch = (char)c;
-            out_n(&ch, 1);
-        } else {
-            char t[6] = {'\\', 'u', d[(c >> 12) & 15], d[(c >> 8) & 15], d[(c >> 4) & 15], d[c & 15]};
-            out_n(t, 6);
-        }
-    }
-}
-
-static unsigned wlen(const WCHAR *s) {
-    unsigned n = 0;
-    while (s[n])
-        n++;
-    return n;
-}
-
-static void obs_name(const char *a, const char *b, const WCHAR *s, unsigned n) {
-    head(a, b);
-    put_name(s, n);
-    out("\n");
-}
-
-static WCHAR *wput(WCHAR *d, const WCHAR *s) {
-    while (*s)
-        *d++ = *s++;
-    *d = 0;
-    return d;
-}
-
-static WCHAR *wnum(WCHAR *d, unsigned long long v) {
-    WCHAR t[24];
-    int n = 0;
-    do {
-        t[n++] = (WCHAR)(L'0' + v % 10);
-        v /= 10;
-    } while (v);
-    while (n)
-        *d++ = t[--n];
-    *d = 0;
-    return d;
-}
-
-static void us(UNICODE_STRING *u, const WCHAR *s) {
-    unsigned n = wlen(s);
-    u->Buffer = (PWSTR)s;
-    u->Length = (USHORT)(2 * n);
-    u->MaximumLength = (USHORT)(2 * n + 2);
-}
-
-static void oa(OBJECT_ATTRIBUTES *o, HANDLE root, UNICODE_STRING *name, ULONG attrs) {
-    zero(o, sizeof *o);
-    o->Length = sizeof *o;
-    o->RootDirectory = root;
-    o->ObjectName = name;
-    o->Attributes = attrs;
-}
-
-// ------------------------------------------------------------ helpers
-
-static HKEY mk(HKEY parent, const WCHAR *name) {
-    HKEY k = 0;
-    LONG r = RegCreateKeyExW(parent, name, 0, 0, 0, KEY_ALL_ACCESS, 0, &k, 0);
-    return r == 0 ? k : 0;
-}
-
-static void close_key(HKEY k) {
-    if (k)
-        RegCloseKey(k);
-}
-
-static void set_sz(HKEY k, const WCHAR *name, const WCHAR *v) {
-    RegSetValueExW(k, name, 0, REG_SZ, (const BYTE *)v, 2 * (wlen(v) + 1));
-}
-
-static void set_dw(HKEY k, const WCHAR *name, DWORD v) {
-    RegSetValueExW(k, name, 0, REG_DWORD, (const BYTE *)&v, 4);
-}
-
-/// The subkey names of `k` in enumeration order on one line.
-static void obs_subkeys(const char *a, const char *b, HKEY k) {
-    head(a, b);
-    for (DWORD i = 0;; i++) {
-        DWORD n = 512;
-        LONG r = RegEnumKeyExW(k, i, wbuf, &n, 0, 0, 0, 0);
-        if (r != 0) {
-            out("end=");
-            dec(r);
-            break;
-        }
-        put_name(wbuf, n);
-        out(" ");
-    }
-    out("\n");
-}
-
-/// The values of `k` in enumeration order: name:type:size, one line.
-static void obs_values(const char *a, const char *b, HKEY k, int data) {
-    head(a, b);
-    for (DWORD i = 0;; i++) {
-        DWORD n = 16384, t = 0, sz = sizeof big;
-        LONG r = RegEnumValueW(k, i, wbuf, &n, 0, &t, big, &sz);
-        if (r != 0) {
-            out("end=");
-            dec(r);
-            break;
-        }
-        put_name(wbuf, n);
-        out(":");
-        dec(t);
-        out(":");
-        dec(sz);
-        if (data) {
-            out(":");
-            put_bytes(big, sz);
-        }
-        out(" ");
-    }
-    out("\n");
-}
-
-static void obs_value(const char *a, const char *b, HKEY k, const WCHAR *name) {
-    DWORD t = 0, sz = sizeof big;
-    LONG r = RegQueryValueExW(k, name, 0, &t, big, &sz);
-    head(a, b);
-    dec(r);
-    if (r == 0) {
-        out(" type=");
-        dec(t);
-        out(" data=");
-        put_bytes(big, sz);
-    }
-    out("\n");
-}
-
-static FILETIME last_write(HKEY k) {
-    FILETIME ft;
-    zero(&ft, sizeof ft);
-    RegQueryInfoKeyW(k, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, &ft);
-    return ft;
-}
-
-static int ft_eq(FILETIME a, FILETIME b) {
-    return a.dwLowDateTime == b.dwLowDateTime && a.dwHighDateTime == b.dwHighDateTime;
-}
-
-/// The key's full NT name (KeyNameInformation).
-static void obs_key_name(const char *a, const char *b, HANDLE k) {
-    ULONG len = 0;
-    NTSTATUS s = NtQueryKey(k, 3, buf2, sizeof buf2, &len);
-    head(a, b);
-    hex((unsigned)s);
-    if (s == 0) {
-        ULONG n = *(ULONG *)buf2;
-        out(" ");
-        put_name((WCHAR *)(buf2 + 4), n / 2);
-    }
-    out("\n");
-}
-
-static ACCESS_MASK granted(HANDLE h) {
-    ULONG len = 0;
-    zero(buf2, 64);
-    if (NtQueryObject(h, ObjectBasicInformation, buf2, 56, &len) != 0)
-        return 0xFFFFFFFF;
-    return *(ULONG *)(buf2 + 4);
-}
-
-static int enable_privilege(const WCHAR *name) {
-    HANDLE tok;
-    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &tok))
-        return (int)GetLastError();
-    TOKEN_PRIVILEGES tp;
-    tp.PrivilegeCount = 1;
-    tp.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
-    int r = 0;
-    if (!LookupPrivilegeValueW(0, name, &tp.Privileges[0].Luid))
-        r = (int)GetLastError();
-    else if (!AdjustTokenPrivileges(tok, FALSE, &tp, sizeof tp, 0, 0))
-        r = (int)GetLastError();
-    else
-        r = (int)GetLastError();
-    CloseHandle(tok);
-    return r;
-}
+#include "regprobe.h"
 
 // ------------------------------------------------------------ env
 
-static WCHAR user_sid[256];
 
 static void env_family(void) {
     HANDLE tok;
@@ -785,8 +470,8 @@ static void limits_family(void) {
     close_key(cur);
     obs("limits-delete-deep-tree", "", RegDeleteTreeW(t, L"deep"));
     // Data sizes.
-    unsigned long long sizes[] = {0, 1, 4, 5, 16344, 16345, 1 << 20, 64ull << 20, (64ull << 20) + 1};
-    unsigned char *mem = (unsigned char *)VirtualAlloc(0, (65u << 20) + 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    unsigned long long sizes[] = {0, 1, 4, 5, 16344, 16345, 1 << 20, (1 << 20) + 1, 4ull << 20};
+    unsigned char *mem = (unsigned char *)VirtualAlloc(0, (5u << 20) + 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
     for (unsigned i = 0; i < sizeof sizes / sizeof sizes[0] && mem; i++) {
         for (unsigned long long j = 0; j < sizes[i]; j += 4096)
             mem[j] = (unsigned char)j;
@@ -805,7 +490,7 @@ static void limits_family(void) {
     }
     if (mem) {
         // Read the largest one back.
-        DWORD sz = (65u << 20) + 4096;
+        DWORD sz = (5u << 20) + 4096;
         LONG q = RegQueryValueExW(t, L"data", 0, 0, mem, &sz);
         obs2("limits-data-readback", "", q, sz);
         VirtualFree(mem, 0, MEM_RELEASE);
@@ -2428,9 +2113,6 @@ static void nt_family(void) {
     }
     // NtFlushKey, NtCompressKey, NtCompactKeys, NtQueryOpenSubKeys.
     obs_hex("nt-flush", "", (unsigned)NtFlushKey(t));
-    obs_hex("nt-compress-nonroot", "", (unsigned)NtCompressKey(t));
-    HANDLE ks[1] = {t};
-    obs_hex("nt-compact", "", (unsigned)NtCompactKeys(1, ks));
     {
         us(&u, abs_);
         oa(&o, 0, &u, OBJ_CI);
@@ -2718,261 +2400,6 @@ static void security_family(void) {
     RegCloseKey(t);
 }
 
-// ------------------------------------------------------------ hive
-
-static void dump_file(const char *label, const WCHAR *path, int full) {
-    HANDLE f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, 0, OPEN_EXISTING, 0, 0);
-    if (f == INVALID_HANDLE_VALUE) {
-        obs("hive-dump-open", label, GetLastError());
-        return;
-    }
-    LARGE_INTEGER sz;
-    GetFileSizeEx(f, &sz);
-    obs("hive-dump-size", label, sz.QuadPart);
-    unsigned long long off = 0;
-    unsigned long long h = 0xcbf29ce484222325ull;
-    while (off < (unsigned long long)sz.QuadPart) {
-        DWORD got = 0;
-        if (!ReadFile(f, big, 4096, &got, 0) || got == 0)
-            break;
-        for (DWORD i = 0; i < got; i++) {
-            h ^= big[i];
-            h *= 0x100000001b3ull;
-        }
-        if (full) {
-            for (DWORD i = 0; i < got; i += 64) {
-                // Skip all-zero lines to keep the output short.
-                int nz = 0;
-                DWORD n = got - i < 64 ? got - i : 64;
-                for (DWORD j = 0; j < n; j++)
-                    nz |= big[i + j];
-                if (!nz)
-                    continue;
-                head("hive-hex", label);
-                hex(off + i);
-                out(" ");
-                put_hexbytes(big + i, n);
-                out("\n");
-            }
-        } else {
-            head("hive-page", label);
-            hex(off);
-            out(" ");
-            put_hexbytes(big, 64);
-            out("\n");
-        }
-        off += got;
-    }
-    obs_hex("hive-dump-fnv", label, h);
-    CloseHandle(f);
-}
-
-static WCHAR hive_paths[8][MAX_PATH];
-
-static const WCHAR *hpath(int i, const WCHAR *name) {
-    WCHAR *d = wput(hive_paths[i], tmpdir);
-    d = wput(d, probe_name);
-    d = wput(d, L"-");
-    wput(d, name);
-    DeleteFileW(hive_paths[i]);
-    return hive_paths[i];
-}
-
-static void fill_save_tree(HKEY t) {
-    set_sz(t, 0, L"root default");
-    set_dw(t, L"dw", 0x01020304);
-    RegSetValueExW(t, L"tiny", 0, REG_BINARY, (const BYTE *)"ab", 2);
-    RegSetValueExW(t, L"zero", 0, REG_BINARY, 0, 0);
-    RegSetValueExW(t, L"qw", 0, REG_QWORD, (const BYTE *)"12345678", 8);
-    set_sz(t, L"\u00c9t\u00e9", L"unicode name");
-    for (unsigned i = 0; i < 3000; i++)
-        big[i] = (unsigned char)(i * 7);
-    RegSetValueExW(t, L"medium", 0, REG_BINARY, big, 3000);
-    for (unsigned i = 0; i < 20000; i++)
-        big[i] = (unsigned char)(i * 13 + 1);
-    RegSetValueExW(t, L"bigdata", 0, REG_BINARY, big, 20000);
-    HKEY a = 0;
-    RegCreateKeyExW(t, L"Alpha", 0, (LPWSTR)L"AlphaClass", 0, KEY_ALL_ACCESS, 0, &a, 0);
-    set_dw(a, L"a", 1);
-    HKEY b = mk(a, L"beta");
-    set_sz(b, L"s", L"deep");
-    close_key(b);
-    close_key(a);
-    HKEY v = 0;
-    RegCreateKeyExW(t, L"VolatileOne", 0, 0, REG_OPTION_VOLATILE, KEY_ALL_ACCESS, 0, &v, 0);
-    close_key(v);
-    for (int i = 0; i < 30; i++) {
-        WCHAR n[8] = {L'k', (WCHAR)(L'0' + i / 10), (WCHAR)(L'0' + i % 10), 0};
-        close_key(mk(t, n));
-    }
-    HKEY l = 0;
-    RegCreateKeyExW(t, L"LinkKey", 0, 0, REG_OPTION_CREATE_LINK, KEY_ALL_ACCESS | KEY_CREATE_LINK, 0, &l, 0);
-    if (l) {
-        RegSetValueExW(l, L"SymbolicLinkValue", 0, REG_LINK, (const BYTE *)L"\\Registry\\Machine\\SOFTWARE", 52);
-        close_key(l);
-    }
-}
-
-static void hive_family(void) {
-    HKEY t = mk(cu_root, L"hive");
-    if (!t)
-        return;
-    fill_save_tree(t);
-    // Without the privilege.
-    LONG r = RegSaveKeyW(t, hpath(0, L"nopriv.hiv"), 0);
-    obs("hive-save-without-privilege", "", r);
-    obs("hive-enable-backup", "", enable_privilege(L"SeBackupPrivilege"));
-    obs("hive-enable-restore", "", enable_privilege(L"SeRestorePrivilege"));
-    r = RegSaveKeyW(t, hpath(1, L"std.hiv"), 0);
-    obs("hive-save", "", r);
-    dump_file("std", hive_paths[1], 1);
-    r = RegSaveKeyW(t, hive_paths[1], 0);
-    obs("hive-save-existing", "", r);
-    r = RegSaveKeyExW(t, hpath(2, L"latest.hiv"), 0, REG_LATEST_FORMAT);
-    obs("hive-save-latest", "", r);
-    dump_file("latest", hive_paths[2], 1);
-    r = RegSaveKeyExW(t, hpath(3, L"nocomp.hiv"), 0, REG_NO_COMPRESSION);
-    obs("hive-save-nocompression", "", r);
-    dump_file("nocomp", hive_paths[3], 0);
-    r = RegSaveKeyExW(t, hpath(4, L"bad.hiv"), 0, 3);
-    obs("hive-save-flags-3", "", r);
-    r = RegSaveKeyExW(t, hpath(4, L"bad.hiv"), 0, 8);
-    obs("hive-save-flags-8", "", r);
-    HKEY v = 0;
-    RegOpenKeyExW(t, L"VolatileOne", 0, KEY_READ, &v);
-    r = RegSaveKeyW(v, hpath(5, L"vol.hiv"), 0);
-    obs("hive-save-volatile-key", "", r);
-    close_key(v);
-    // A key opened read-only.
-    HKEY ro = 0;
-    RegOpenKeyExW(t, L"Alpha", 0, KEY_READ, &ro);
-    r = RegSaveKeyW(ro, hpath(6, L"ro.hiv"), 0);
-    obs("hive-save-read-handle", "", r);
-    close_key(ro);
-    // RegLoadAppKey of the saved file.
-    HKEY app = 0;
-    r = RegLoadAppKeyW(hive_paths[1], &app, KEY_ALL_ACCESS, 0, 0);
-    obs("hive-load-app", "", r);
-    if (app) {
-        obs_values("hive-load-app-values", "", app, 0);
-        obs_subkeys("hive-load-app-subkeys", "", app);
-        obs_key_name("hive-load-app-name-len", "", app);
-        HKEY a = 0;
-        if (RegOpenKeyExW(app, L"Alpha", 0, KEY_READ, &a) == 0) {
-            DWORD cl = 64;
-            RegQueryInfoKeyW(a, wbuf, &cl, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-            obs_name("hive-load-app-class", "", wbuf, cl);
-            RegCloseKey(a);
-        }
-        a = 0;
-        obs("hive-load-app-link", "", RegOpenKeyExW(app, L"LinkKey", REG_OPTION_OPEN_LINK_, KEY_READ, &a));
-        if (a) {
-            obs_values("hive-load-app-link-values", "", a, 1);
-            RegCloseKey(a);
-        }
-        HKEY w = mk(app, L"written");
-        obs("hive-load-app-write", "", w != 0);
-        close_key(w);
-        HKEY app2 = 0;
-        r = RegLoadAppKeyW(hive_paths[1], &app2, KEY_READ, 0, 0);
-        obs("hive-load-app-twice", "", r);
-        close_key(app2);
-        app2 = 0;
-        r = RegLoadAppKeyW(hive_paths[1], &app2, KEY_READ, REG_PROCESS_APPKEY, 0);
-        obs("hive-load-app-twice-process", "", r);
-        close_key(app2);
-        RegCloseKey(app);
-        dump_file("after-app-write", hive_paths[1], 0);
-    }
-    // RegLoadAppKey of a missing file: it is created.
-    app = 0;
-    r = RegLoadAppKeyW(hpath(7, L"new-app.hiv"), &app, KEY_ALL_ACCESS, 0, 0);
-    obs("hive-load-app-new", "", r);
-    if (app) {
-        obs_subkeys("hive-load-app-new-subkeys", "", app);
-        RegCloseKey(app);
-        dump_file("new-app", hive_paths[7], 1);
-    }
-    app = 0;
-    r = RegLoadAppKeyW(L"C:\\Windows\\win.ini", &app, KEY_READ, 0, 0);
-    obs("hive-load-app-not-a-hive", "", r);
-    close_key(app);
-    // RegLoadKey / RegUnLoadKey.
-    WCHAR mount[64];
-    WCHAR *d = wput(mount, probe_name);
-    wput(d, L"-load");
-    r = RegLoadKeyW(HKEY_LOCAL_MACHINE, mount, hive_paths[2]);
-    obs("hive-load", "", r);
-    if (r == 0) {
-        HKEY m = 0;
-        RegOpenKeyExW(HKEY_LOCAL_MACHINE, mount, 0, KEY_ALL_ACCESS, &m);
-        if (m) {
-            obs_values("hive-load-values", "", m, 0);
-            obs_subkeys("hive-load-subkeys", "", m);
-            obs_key_name("hive-load-name", "", m);
-            UNICODE_STRING u;
-            WCHAR np[128];
-            WCHAR *q = wput(np, L"\\Registry\\Machine\\");
-            wput(q, mount);
-            us(&u, np);
-            OBJECT_ATTRIBUTES o;
-            oa(&o, 0, &u, OBJ_CI);
-            ULONG cnt = 0;
-            NTSTATUS s = NtQueryOpenSubKeys(&o, &cnt);
-            obs2("hive-open-subkeys", "", (long long)(unsigned)s, cnt);
-            obs_hex("hive-compress-root", "", (unsigned)NtCompressKey(m));
-            r = RegUnLoadKeyW(HKEY_LOCAL_MACHINE, mount);
-            obs("hive-unload-while-open", "", r);
-            r = RegDeleteKeyW(HKEY_LOCAL_MACHINE, mount);
-            obs("hive-delete-root", "", r);
-            RegCloseKey(m);
-        }
-        r = RegUnLoadKeyW(HKEY_LOCAL_MACHINE, mount);
-        obs("hive-unload", "", r);
-        r = RegUnLoadKeyW(HKEY_LOCAL_MACHINE, mount);
-        obs("hive-unload-again", "", r);
-    }
-    r = RegLoadKeyW(HKEY_CURRENT_USER, mount, hive_paths[2]);
-    obs("hive-load-under-hkcu", "", r);
-    r = RegLoadKeyW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\x", hive_paths[2]);
-    obs("hive-load-nested", "", r);
-    r = RegUnLoadKeyW(HKEY_LOCAL_MACHINE, L"SOFTWARE");
-    obs("hive-unload-software", "", r);
-    // RegRestoreKey.
-    HKEY rt = mk(t, L"restored");
-    set_dw(rt, L"old", 1);
-    close_key(mk(rt, L"oldkey"));
-    r = RegRestoreKeyW(rt, hive_paths[1], 0);
-    obs("hive-restore", "", r);
-    obs_values("hive-restore-values", "", rt, 0);
-    obs_subkeys("hive-restore-subkeys", "", rt);
-    r = RegRestoreKeyW(rt, hive_paths[1], REG_FORCE_RESTORE);
-    obs("hive-restore-force", "", r);
-    r = RegRestoreKeyW(rt, hive_paths[1], REG_WHOLE_HIVE_VOLATILE);
-    obs("hive-restore-volatile-nonroot", "", r);
-    r = RegRestoreKeyW(rt, hpath(5, L"missing.hiv"), 0);
-    obs("hive-restore-missing-file", "", r);
-    HKEY rro = 0;
-    RegOpenKeyExW(t, L"restored", 0, KEY_READ, &rro);
-    r = RegRestoreKeyW(rro, hive_paths[1], 0);
-    obs("hive-restore-read-handle", "", r);
-    close_key(rro);
-    close_key(rt);
-    // RegReplaceKey on a loaded hive.
-    r = RegLoadKeyW(HKEY_LOCAL_MACHINE, mount, hive_paths[2]);
-    if (r == 0) {
-        r = RegReplaceKeyW(HKEY_LOCAL_MACHINE, mount, hive_paths[3], hpath(6, L"replaced-old.hiv"));
-        obs("hive-replace", "", r);
-        r = RegUnLoadKeyW(HKEY_LOCAL_MACHINE, mount);
-        obs("hive-unload-after-replace", "", r);
-    }
-    r = RegReplaceKeyW(t, 0, hive_paths[3], hpath(6, L"replaced-old2.hiv"));
-    obs("hive-replace-nonroot", "", r);
-    for (int i = 0; i < 8; i++)
-        DeleteFileW(hive_paths[i]);
-    RegCloseKey(t);
-}
-
 // ------------------------------------------------------------ misc
 
 static void misc_family(void) {
@@ -3026,33 +2453,6 @@ static void connect_family(void) {
     k = 0;
 }
 
-// ------------------------------------------------------------ runner
-
-static DWORD WINAPI family_thread(void *f) {
-    ((void (*)(void))f)();
-    return 0;
-}
-
-/// Run one family in its own thread, at most 60 s. False if it did not end:
-/// the probe stops there (a call stuck in the kernel may hold locks the
-/// next families need).
-static int family(const char *name, void (*f)(void)) {
-    head("begin", name);
-    out("\n");
-    HANDLE th = CreateThread(0, 0, family_thread, (void *)f, 0, 0);
-    if (!th) {
-        obs("family-thread-error", name, GetLastError());
-        return 1;
-    }
-    DWORD w = WaitForSingleObject(th, 60000);
-    CloseHandle(th);
-    if (w != WAIT_OBJECT_0) {
-        obs("family-timeout", name, w);
-        return 0;
-    }
-    return 1;
-}
-
 void entry(void) {
     HMODULE nt = GetModuleHandleW(L"ntdll.dll");
     NtCompactKeys_ = (compact_fn)GetProcAddress(nt, "NtCompactKeys");
@@ -3079,7 +2479,7 @@ void entry(void) {
              family("default", default_family) && family("predef", predef_family) &&
              family("wow64", wow64_family) && family("notify", notify_family) && family("nt", nt_family) &&
              family("tree", tree_family) && family("security", security_family) &&
-             family("hive", hive_family) && family("misc", misc_family) && family("connect", connect_family);
+             family("misc", misc_family) && family("connect", connect_family);
         RegCloseKey(cu_root);
     }
     if (!ok) {
