@@ -1,0 +1,16 @@
+# M9 Task 20 (D313 to D316): manifests and activation contexts,
+# self-checking (tests/guest-progs/m9_actctx.c). Child processes with
+# external manifests check the version answer per supportedOS, the ANSI
+# code page per activeCodePage, settings, comctl32's redirection and the
+# manifests CreateProcess refuses; in-process: CreateActCtxW and its
+# errors and limits, QueryActCtxW, cookies and deactivation, references
+# and zombies, section lookups, and the context new threads, thread-pool
+# callbacks and APCs see. Every expected value is one native probe runs
+# r1 to r3 printed (docs/m9-evidence/task20-actctx-probe-r{1,2,3}-windows).
+# No goldens.
+exe = m9_actctx.exe
+since = M9
+oracle = no
+timeout-seconds = 300
+profiles = no-display native-windows
+release-profiles = no-display native-windows

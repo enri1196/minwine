@@ -243,7 +243,9 @@ impl<'a, 'p, 'o> Visitor<'a> for Pass<'a, 'p, 'o> {
             let data = out.heap;
             out.heap += 28;
             let path = out.units(self.dir.encode_utf16().chain([b'\\' as u16]).chain(xml::units(name)));
-            let data_len = (out.heap - data) as u32;
+            // `ulLength` is the entry's header, as Windows reports it (run
+            // r1: 20); the segment and path follow it.
+            let data_len = 20;
             out.u32(data, 20);
             out.u32(data + 4, 2); // the path includes the base name
             out.u32(data + 8, path.len);
