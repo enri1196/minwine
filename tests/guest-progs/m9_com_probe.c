@@ -315,6 +315,11 @@ static IUnknown *unk(lobj *o) {
 // ------------------------------------------------------------ the server
 
 static WCHAR exe_dir[MAX_PATH];
+/// "<exe> fixture": run for m9_com.exe, without what needs Task 23.
+static int fixture_mode;
+/// "<exe> fixture nowindow": no window either (m9_com --no-window runs
+/// where there is no display).
+static int nowindow_mode;
 static WCHAR server_path[MAX_PATH];
 
 struct m9_state {
@@ -2128,6 +2133,10 @@ static void family_wait(void) {
     run_on(0, waits, (void *)"uninit");
     run_on(MTA, waits, (void *)"mta");
     run_on(STA, waits, (void *)"sta");
+    // The fixture (m9_com.c) runs the probe without them: posted thread
+    // messages are Task 23's.
+    if (fixture_mode)
+        return;
     posted_cases(0, "uninit");
     posted_cases(MTA, "mta");
     posted_cases(STA, "sta");
@@ -2830,11 +2839,12 @@ static void ole_mta(void *p) {
 
 static void ole_coinit(void *p) {
     (void)p;
-    WNDCLASSW wc;
+    WNDCLASSEXW wc;
     zero(&wc, sizeof wc);
+    wc.cbSize = sizeof wc;
     wc.lpfnWndProc = wndproc;
     wc.lpszClassName = L"m9_com_probe_win2";
-    RegisterClassW(&wc);
+    RegisterClassExW(&wc);
     HWND h = CreateWindowExW(0, L"m9_com_probe_win2", L"", 0, 0, 0, 10, 10, 0, 0, 0, 0);
     lobj o;
     lobj_init(&o);
@@ -2906,12 +2916,15 @@ static void family_ole(void) {
     m.tymed = 0x80;
     ReleaseStgMedium(&m);
     obs("ole-release-bad", "", m.tymed);
-    // Drag and drop registration.
-    WNDCLASSW wc;
+    // Drag and drop registration (a window: not without a display).
+    if (nowindow_mode)
+        goto uninit;
+    WNDCLASSEXW wc;
     zero(&wc, sizeof wc);
+    wc.cbSize = sizeof wc;
     wc.lpfnWndProc = wndproc;
     wc.lpszClassName = L"m9_com_probe_win";
-    RegisterClassW(&wc);
+    RegisterClassExW(&wc);
     HWND h = CreateWindowExW(0, L"m9_com_probe_win", L"", 0, 0, 0, 10, 10, 0, 0, 0, 0);
     lobj d;
     lobj_init(&d);
@@ -2925,7 +2938,9 @@ static void family_ole(void) {
     dec(d.qi_calls);
     out("\n");
     obs_hr("ole-register-drag-twice", "", RegisterDragDrop(h, (IDropTarget *)&d.drop));
-    obs_s("ole-register-drag-prop", "", GetPropW(h, L"OleDropTargetInterface") ? "set" : "none");
+    // Window properties are not in minwine's user32 yet (D321).
+    if (!fixture_mode)
+        obs_s("ole-register-drag-prop", "", GetPropW(h, L"OleDropTargetInterface") ? "set" : "none");
     obs_hr("ole-register-drag-null-hwnd", "", RegisterDragDrop(0, (IDropTarget *)&d.drop));
     obs_hr("ole-register-drag-null-target", "", RegisterDragDrop(h, 0));
     obs_hr("ole-revoke-drag", "", RevokeDragDrop(h));
@@ -2934,6 +2949,7 @@ static void family_ole(void) {
     obs_hr("ole-revoke-drag-null", "", RevokeDragDrop(0));
     DestroyWindow(h);
     run_on(STA, ole_coinit, 0);
+uninit:
     OleUninitialize();
     apt("ole-after-one-uninit", "");
     OleUninitialize();
@@ -3051,6 +3067,14 @@ void entry(void) {
             out("observe fatal-returned\n");
             ExitProcess(0);
         }
+    for (unsigned i = 0; cl[i]; i++)
+        if (cl[i] == 'f' && cl[i + 1] == 'i' && cl[i + 2] == 'x' && cl[i + 3] == 't' && cl[i + 4] == 'u' &&
+            cl[i + 5] == 'r' && cl[i + 6] == 'e')
+            fixture_mode = 1;
+    for (unsigned i = 0; cl[i]; i++)
+        if (cl[i] == 'n' && cl[i + 1] == 'o' && cl[i + 2] == 'w' && cl[i + 3] == 'i' && cl[i + 4] == 'n' &&
+            cl[i + 5] == 'd' && cl[i + 6] == 'o' && cl[i + 7] == 'w')
+            nowindow_mode = 1;
     GetModuleFileNameW(0, exe_dir, MAX_PATH);
     unsigned n = wlen(exe_dir);
     while (n && exe_dir[n - 1] != '\\')

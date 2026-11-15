@@ -1,0 +1,10 @@
+# M9 Task 21: m9_com without a window (--no-window), where there is no
+# display: everything but drag-and-drop registration.
+exe = m9_com.exe
+args = --no-window
+files = m9_com_probe.exe m9_com_server.dll
+since = M9
+oracle = no
+timeout-seconds = 300
+profiles = no-display
+release-profiles = no-display

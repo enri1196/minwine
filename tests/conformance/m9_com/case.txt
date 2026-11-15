@@ -1,0 +1,18 @@
+# M9 Task 21 (D318 to D322): COM, self-checking (tests/guest-progs/m9_com.c).
+# The fixture runs the native probe (m9_com_probe.exe in its fixture mode,
+# with its server m9_com_server.dll) and compares each line with the line
+# of the same name native probe run r5 printed
+# (docs/m9-evidence/task21-com-probe-r5-windows), under the stated rules:
+# apartments and initialization, CoTaskMem, GUID text and ProgIDs,
+# activation and threading models, registered class objects, unloading,
+# activation contexts, aggregation, marshaling and proxies, CoWait, BSTR,
+# VARIANT, SAFEARRAY, error information, the HGLOBAL stream, ole32's own
+# functions with drag-and-drop registration (a window: a display), the
+# fail-fast cases. No goldens.
+exe = m9_com.exe
+files = m9_com_probe.exe m9_com_server.dll
+since = M9
+oracle = no
+timeout-seconds = 300
+profiles = nested-wayland physical-desktop native-windows
+release-profiles = nested-wayland native-windows

@@ -1,0 +1,12 @@
+# M9 Task 21 (D320): combase's private pump hook, minwine_com_set_pump,
+# tested with an injected pump (tests/guest-progs/m9_com_pump.c), as Task
+# 21's instruction 4 asks; Task 23 replaces it with the real message pump.
+# STA waits call the pump and wake for its event, the MTA's never; a
+# cross-apartment call is served during an STA's wait. minwine only: the
+# export is minwine's.
+exe = m9_com_pump.exe
+since = M9
+oracle = no
+timeout-seconds = 60
+profiles = no-display
+release-profiles = no-display
