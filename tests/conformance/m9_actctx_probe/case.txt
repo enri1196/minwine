@@ -1,0 +1,20 @@
+# M9 Task 20: an observation-only probe of manifests and activation
+# contexts (tests/guest-progs/m9_actctx_probe.c). The parent copies itself
+# once per manifest variant (external <exe>.manifest files and RT_MANIFEST
+# resources added with UpdateResource: supportedOS GUIDs, activeCodePage,
+# dpiAware/dpiAwareness, Common-Controls 6.0 and missing dependencies,
+# malformed, oversized and deep XML, resource IDs, languages and
+# precedence) and prints what each child observes (version functions,
+# code pages, PEB/TEB activation fields, the default context's information
+# classes and settings, DPI awareness, comctl32's redirection) or why
+# CreateProcess refused it. Then CreateActCtx/QueryActCtx/Activate/
+# Deactivate/Zombify/FindActCtxSection* in the parent, cookies and
+# out-of-order deactivation, and the context a new thread, a thread-pool
+# callback and an APC see. No verdict and no golden: every line is an
+# observe line. Native Windows only: its values settle Task 20's decisions.
+exe = m9_actctx_probe.exe
+since = M9
+oracle = no
+timeout-seconds = 290
+profiles = native-windows
+release-profiles = native-windows
