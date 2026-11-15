@@ -1368,6 +1368,9 @@ static void find_one(const char *name, DWORD flags, ULONG section, const WCHAR *
 static void find_family(void) {
     if (ctx_a == INVALID_HANDLE_VALUE || !ctx_a)
         return;
+    obs_current("find-current-at-start");
+    find_one("find-nothing-active-comctl32-hactctx", FIND_ACTCTX_SECTION_KEY_RETURN_HACTCTX,
+             ACTIVATION_CONTEXT_SECTION_DLL_REDIRECTION, L"comctl32.dll", sizeof(ACTCTX_SECTION_KEYED_DATA));
     find_one("find-nothing-active-comctl32", 0, ACTIVATION_CONTEXT_SECTION_DLL_REDIRECTION, L"comctl32.dll",
              sizeof(ACTCTX_SECTION_KEYED_DATA));
     ULONG_PTR c = 0;
@@ -1543,6 +1546,110 @@ static void threads_family(void) {
     CloseHandle(pool_done);
 }
 
+// ------------------------------------------------------------ limits
+
+static WCHAR lim_path[MAX_PATH];
+
+static int create_ok(const WCHAR *path) {
+    ACTCTXW c;
+    zero(&c, sizeof c);
+    c.cbSize = sizeof c;
+    c.lpSource = path;
+    HANDLE h = CreateActCtxW(&c);
+    if (h == INVALID_HANDLE_VALUE)
+        return -(int)GetLastError();
+    ReleaseActCtx(h);
+    return 1;
+}
+
+static int depth_ok(int depth) {
+    generate(depth < 100 ? 100 : depth);
+    if (depth < 100) {
+        m_reset();
+        m_add(XMLDECL ASM_OPEN IDENTITY "<x:d xmlns:x=\"urn:minwine-probe\">");
+        for (int i = 1; i < depth; i++)
+            m_add("<x:d>");
+        for (int i = 0; i < depth; i++)
+            m_add("</x:d>");
+        m_add(COMPAT_OPEN OS_WIN10 COMPAT_CLOSE ASM_CLOSE);
+    }
+    write_file(lim_path, mbuf, mlen);
+    return create_ok(lim_path);
+}
+
+/// A manifest of exactly `total` bytes: a comment pads it.
+static int size_ok(unsigned total) {
+    static const char pre[] = XMLDECL ASM_OPEN IDENTITY COMPAT_OPEN OS_WIN10 COMPAT_CLOSE "<!--";
+    static const char post[] = "-->" ASM_CLOSE;
+    unsigned fixed = slen(pre) + slen(post);
+    if (total < fixed)
+        return 0;
+    HANDLE f = CreateFileW(lim_path, GENERIC_WRITE, 0, 0, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
+    if (f == INVALID_HANDLE_VALUE)
+        return -(int)GetLastError();
+    DWORD w;
+    WriteFile(f, pre, slen(pre), &w, 0);
+    unsigned left = total - fixed;
+    for (unsigned i = 0; i < sizeof mbuf; i++)
+        mbuf[i] = 'p';
+    while (left) {
+        unsigned n = left < sizeof mbuf ? left : sizeof mbuf;
+        WriteFile(f, mbuf, n, &w, 0);
+        left -= n;
+    }
+    WriteFile(f, post, slen(post), &w, 0);
+    CloseHandle(f);
+    return create_ok(lim_path);
+}
+
+static void limits_family(void) {
+    wput(wput(lim_path, dir), L"\\limit.manifest");
+    // Nesting depth of foreign elements inside <assembly>: 1000 passed and
+    // 2000 failed at process start in run r2.
+    obs("limit-depth-1", 0, depth_ok(1));
+    obs("limit-depth-1000", 0, depth_ok(1000));
+    obs("limit-depth-2000", 0, depth_ok(2000));
+    int lo = 1000, hi = 2000;
+    while (hi - lo > 1) {
+        int mid = (lo + hi) / 2;
+        if (depth_ok(mid) == 1)
+            lo = mid;
+        else
+            hi = mid;
+    }
+    obs("limit-depth-max-ok", 0, lo);
+    obs("limit-depth-first-fail", 0, depth_ok(hi));
+    // File size: 1 MiB passed at process start in run r1.
+    unsigned sizes[] = {1u << 20, 4u << 20, 16u << 20, 64u << 20};
+    unsigned last_ok = 0, first_fail = 0;
+    for (int i = 0; i < 4; i++) {
+        int r = size_ok(sizes[i]);
+        head("limit-size", 0);
+        dec(sizes[i]);
+        out(" ");
+        dec(r);
+        out("\n");
+        if (r == 1)
+            last_ok = sizes[i];
+        else if (!first_fail)
+            first_fail = sizes[i];
+    }
+    if (first_fail && last_ok && first_fail > last_ok) {
+        unsigned a = last_ok, b = first_fail;
+        // To 64 KiB: each step writes and parses a file of up to 64 MiB.
+        while (b - a > (64u << 10)) {
+            unsigned mid = a + (b - a) / 2;
+            if (size_ok(mid) == 1)
+                a = mid;
+            else
+                b = mid;
+        }
+        obs("limit-size-max-ok", 0, a);
+        obs("limit-size-first-fail", 0, size_ok(b));
+    }
+    DeleteFileW(lim_path);
+}
+
 // ------------------------------------------------------------ runner
 
 static DWORD WINAPI family_thread(void *f) {
@@ -1562,7 +1669,7 @@ static int family(const char *name, void (*f)(void)) {
         obs("family-thread-error", name, GetLastError());
         return 1;
     }
-    DWORD w = WaitForSingleObject(th, name[0] == 'v' ? 280000 : 60000);
+    DWORD w = WaitForSingleObject(th, name[0] == 'v' ? 280000 : name[0] == 'l' ? 150000 : 60000);
     CloseHandle(th);
     if (w != WAIT_OBJECT_0) {
         obs("family-timeout", name, w);
@@ -1614,6 +1721,7 @@ void entry(void) {
     go = go && family("lifetime", lifetime_family);
     go = go && family("find", find_family);
     go = go && family("threads", threads_family);
+    go = go && family("limits", limits_family);
     release(ctx_a);
     release(ctx_b);
     cleanup();

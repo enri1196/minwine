@@ -1,0 +1,141 @@
+
+build-output/m9_actctx_probe.exe:	file format coff-x86-64
+Characteristics 0x22
+	executable
+	large address aware
+
+Time/Date               Sun Nov 15 14:51:33 2026
+Magic                   020b	(PE32+)
+MajorLinkerVersion      14
+MinorLinkerVersion      0
+SizeOfCode              0000000000009400
+SizeOfInitializedData   0000000000009200
+SizeOfUninitializedData 0000000000000000
+AddressOfEntryPoint     0000000000001000
+BaseOfCode              0000000000001000
+ImageBase               0000000140000000
+SectionAlignment        00001000
+FileAlignment           00000200
+MajorOSystemVersion     6
+MinorOSystemVersion     0
+MajorImageVersion       0
+MinorImageVersion       0
+MajorSubsystemVersion   6
+MinorSubsystemVersion   0
+Win32Version            00000000
+SizeOfImage             0022c000
+SizeOfHeaders           00000400
+CheckSum                00000000
+Subsystem               00000003	(Windows CUI)
+DllCharacteristics      00008160
+					HIGH_ENTROPY_VA
+					DYNAMIC_BASE
+					NX_COMPAT
+					TERMINAL_SERVER_AWARE
+SizeOfStackReserve      0000000000100000
+SizeOfStackCommit       0000000000001000
+SizeOfHeapReserve       0000000000100000
+SizeOfHeapCommit        0000000000001000
+LoaderFlags             00000000
+NumberOfRvaAndSizes     00000010
+
+The Data Directory
+Entry 0 0000000000000000 00000000 Export Directory [.edata (or where ever we found it)]
+Entry 1 0000000000012e58 0000003c Import Directory [parts of .idata]
+Entry 2 0000000000000000 00000000 Resource Directory [.rsrc]
+Entry 3 000000000022a000 00000180 Exception Directory [.pdata]
+Entry 4 0000000000000000 00000000 Security Directory
+Entry 5 000000000022b000 00000118 Base Relocation Directory [.reloc]
+Entry 6 0000000000014000 0000001c Debug Directory
+Entry 7 0000000000000000 00000000 Description Directory
+Entry 8 0000000000000000 00000000 Special Directory
+Entry 9 0000000000000000 00000000 Thread Storage Directory [.tls]
+Entry a 0000000000000000 00000000 Load Configuration Directory
+Entry b 0000000000000000 00000000 Bound Import Directory
+Entry c 00000000000130e0 00000248 Import Address Table Directory
+Entry d 0000000000000000 00000000 Delay Import Directory
+Entry e 0000000000000000 00000000 CLR Runtime Header
+Entry f 0000000000000000 00000000 Reserved
+
+The Import Tables:
+  lookup 00012e98 time 00000000 fwd 00000000 name 0001383c addr 000130e0
+
+    DLL Name: ntdll.dll
+    Hint/Ord  Name
+           0  VerSetConditionMask
+
+  lookup 00012ea8 time 00000000 fwd 00000000 name 00013846 addr 000130f0
+
+    DLL Name: KERNEL32.dll
+    Hint/Ord  Name
+           0  ActivateActCtx
+           0  AddRefActCtx
+           0  BeginUpdateResourceW
+           0  CloseHandle
+           0  CloseThreadpoolWork
+           0  CopyFileW
+           0  CreateActCtxA
+           0  CreateActCtxW
+           0  CreateDirectoryW
+           0  CreateEventW
+           0  CreateFileW
+           0  CreatePipe
+           0  CreateProcessW
+           0  CreateThread
+           0  CreateThreadpoolWork
+           0  DeactivateActCtx
+           0  DeleteFileW
+           0  EndUpdateResourceW
+           0  ExitProcess
+           0  FindActCtxSectionGuid
+           0  FindActCtxSectionStringA
+           0  FindActCtxSectionStringW
+           0  FindClose
+           0  FindFirstFileW
+           0  FindNextFileW
+           0  FreeLibrary
+           0  GetACP
+           0  GetCPInfo
+           0  GetCommandLineW
+           0  GetCurrentActCtx
+           0  GetCurrentProcessId
+           0  GetCurrentThread
+           0  GetExitCodeProcess
+           0  GetFileAttributesW
+           0  GetLastError
+           0  GetModuleFileNameW
+           0  GetModuleHandleW
+           0  GetOEMCP
+           0  GetProcAddress
+           0  GetStdHandle
+           0  GetTempPathW
+           0  GetTickCount
+           0  GetVersion
+           0  GetVersionExW
+           0  LoadLibraryExW
+           0  LoadLibraryW
+           0  MultiByteToWideChar
+           0  PeekNamedPipe
+           0  QueryActCtxW
+           0  QueueUserAPC
+           0  ReadFile
+           0  ReleaseActCtx
+           0  RemoveDirectoryW
+           0  ResetEvent
+           0  SetEvent
+           0  SetHandleInformation
+           0  SetLastError
+           0  SleepEx
+           0  SubmitThreadpoolWork
+           0  TerminateProcess
+           0  TrySubmitThreadpoolCallback
+           0  UpdateResourceW
+           0  VerifyVersionInfoW
+           0  WaitForSingleObject
+           0  WaitForSingleObjectEx
+           0  WaitForThreadpoolWorkCallbacks
+           0  WideCharToMultiByte
+           0  WriteFile
+           0  ZombifyActCtx
+           0  __C_specific_handler
+
