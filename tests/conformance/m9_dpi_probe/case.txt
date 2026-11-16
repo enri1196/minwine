@@ -1,0 +1,18 @@
+# M9 Task 25: an observation-only probe of DPI awareness, monitor topology,
+# window geometry, resizing and display modes (tests/guest-progs/m9_dpi_probe.c).
+# It prints what Windows does with awareness from manifests and from
+# SetProcessDpiAwarenessContext, SetProcessDpiAwareness and SetProcessDPIAware
+# (in child copies of itself), thread overrides and window contexts, the
+# context functions, GetSystemMetrics(ForDpi), AdjustWindowRect(Ex)(ForDpi),
+# SystemParametersInfo(ForDpi), monitors and their DPI, EnumDisplayDevices,
+# EnumDisplaySettings, ChangeDisplaySettings(Ex) with CDS_TEST, window creation
+# and SetWindowPos/MoveWindow/ShowWindow/placement traces, coordinate mapping,
+# DeferWindowPos, and a real mode change to 800x600 and back. No verdict and
+# no golden: every line is an observe line. Native Windows only: its values
+# settle Task 25's decisions.
+exe = m9_dpi_probe.exe
+since = M9
+oracle = no
+timeout-seconds = 290
+profiles = native-windows
+release-profiles = native-windows
