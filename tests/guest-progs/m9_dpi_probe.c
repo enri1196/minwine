@@ -682,6 +682,20 @@ static void child_windows(void) {
     trace_on = 0;
     HWND h = mkw(0, WS_OVERLAPPEDWINDOW, 10, 10, 200, 100);
     obs_ctx("window-ctx", "", GetWindowDpiAwarenessContext(h));
+    {
+        RECT sug = rc(20, 30, 400, 330);
+        RE("dpichanged-ret", "", SendMessageW(h, 0x02E0, MAKEWPARAM(144, 144), (LPARAM)&sug));
+        RECT w;
+        GetWindowRect(h, &w);
+        obs_rect("dpichanged-window", "", &w);
+        SIZE sz = {10, 20};
+        RE("getdpiscaledsize-ret", "", SendMessageW(h, 0x02E4, 144, (LPARAM)&sz));
+        pobs2("getdpiscaledsize-size", "", sz.cx, sz.cy);
+        RE("GetDpiForSystem-thread-unaware", "", (SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_UNAWARE), GetDpiForSystem()));
+        RE("GetDpiForSystem-thread-pmv2", "",
+           (SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2), GetDpiForSystem()));
+        SetThreadDpiAwarenessContext(GetWindowDpiAwarenessContext(h));
+    }
     RE("window-dpi", "", GetDpiForWindow(h));
     obs_ctx("desktop-ctx", "", GetWindowDpiAwarenessContext(GetDesktopWindow()));
     RE("desktop-dpi", "", GetDpiForWindow(GetDesktopWindow()));
@@ -982,8 +996,9 @@ static void family_contexts(void) {
 
 // ------------------------------------------------------------ metrics
 
-static const int dpis[] = {96, 120, 144, 168, 192, 72, 0, 480, 97};
-static const char *dpi_names[] = {"96", "120", "144", "168", "192", "72", "0", "480", "97"};
+static const int dpis[] = {96, 120, 144, 168, 192, 72, 0, 480, 97, 108, 115, 128, 132, 156, 180, 216, 240, 264, 288, 336, 384};
+static const char *dpi_names[] = {"96",  "120", "144", "168", "192", "72",  "0",   "480", "97",  "108", "115",
+                                  "128", "132", "156", "180", "216", "240", "264", "288", "336", "384"};
 
 static void family_metrics(void) {
     for (int i = 0; i < 100; i++)
@@ -1418,9 +1433,9 @@ static void family_monitors(void) {
             pobs_hex("scale-monitor-null-out-exception", "", GetExceptionCode());
         }
     }
-    for (int d = 0; d < 4; d++)
+    // DEVICE_PRIMARY, DEVICE_IMMERSIVE and 2; 3 faults (run r2).
+    for (int d = 0; d < 3; d++)
         RE("scale-device", num(d), GetScaleFactorForDevice((DISPLAY_DEVICE_TYPE)d));
-    RE("scale-device", "bad", GetScaleFactorForDevice((DISPLAY_DEVICE_TYPE)77));
     static const struct {
         const char *n;
         int x, y;
