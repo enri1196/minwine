@@ -1,0 +1,93 @@
+observe use-inh-exit 0
+observe use-inh-pipe-inh [C:use-inh:out|C:use-inh:err|]
+observe use-inh-pipe-noinh []
+observe use-inh-child-in null type=0 err=6 inherit=error-6
+observe use-inh-child-out expected type=3 err=0 inherit=1 write=14
+observe use-inh-child-err expected type=3 err=0 inherit=1 write=14
+C:plain:out
+observe plain-exit 0
+observe plain-pipe-inh []
+observe plain-pipe-noinh []
+observe plain-child-in expected type=3 err=0 inherit=1
+observe plain-child-out expected type=1 err=0 inherit=1 write=12
+observe plain-child-err expected type=1 err=0 inherit=1 write=12
+C:plain-noinherit:out
+observe plain-noinherit-exit 0
+observe plain-noinherit-pipe-inh []
+observe plain-noinherit-pipe-noinh []
+observe plain-noinherit-child-in other type=3 err=0 inherit=1
+observe plain-noinherit-child-out other type=1 err=0 inherit=1 write=22
+observe plain-noinherit-child-err other type=1 err=0 inherit=1 write=22
+observe set-inh-exit 0
+observe set-inh-pipe-inh [C:set-inh:out|C:set-inh:err|]
+observe set-inh-pipe-noinh []
+observe set-inh-child-in expected type=3 err=0 inherit=1
+observe set-inh-child-out expected type=3 err=0 inherit=1 write=14
+observe set-inh-child-err expected type=3 err=0 inherit=1 write=14
+observe set-inh-noinherit-exit 0
+observe set-inh-noinherit-pipe-inh [C:set-inh-noinherit:out|C:set-inh-noinherit:err|]
+observe set-inh-noinherit-pipe-noinh []
+observe set-inh-noinherit-child-in other type=3 err=0 inherit=1
+observe set-inh-noinherit-child-out other type=3 err=0 inherit=1 write=24
+observe set-inh-noinherit-child-err other type=3 err=0 inherit=1 write=24
+observe set-noinh-exit 0
+observe set-noinh-pipe-inh []
+observe set-noinh-pipe-noinh []
+observe set-noinh-child-in expected type=3 err=0 inherit=1
+observe set-noinh-child-out expected type=0 err=6 inherit=error-6 write=error-6
+observe set-noinh-child-err expected type=0 err=6 inherit=error-6 write=error-6
+observe use-noinh-exit 0
+observe use-noinh-pipe-inh []
+observe use-noinh-pipe-noinh []
+observe use-noinh-child-in null type=0 err=6 inherit=error-6
+observe use-noinh-child-out expected type=0 err=6 inherit=error-6 write=error-6
+observe use-noinh-child-err expected type=0 err=6 inherit=error-6 write=error-6
+observe use-null-exit 0
+observe use-null-pipe-inh []
+observe use-null-pipe-noinh []
+observe use-null-child-in null type=0 err=6 inherit=error-6
+observe use-null-child-out null type=0 err=6 inherit=error-6 write=error-6
+observe use-null-child-err null type=0 err=6 inherit=error-6 write=error-6
+observe use-inh-noinherit-exit 0
+observe use-inh-noinherit-pipe-inh []
+observe use-inh-noinherit-pipe-noinh []
+observe use-inh-noinherit-child-in null type=0 err=6 inherit=error-6
+observe use-inh-noinherit-child-out null type=0 err=6 inherit=error-6 write=error-6
+observe use-inh-noinherit-child-err null type=0 err=6 inherit=error-6 write=error-6
+observe middle-exit 0
+observe middle-pipe-inh [M:middle|C:middle:out|C:middle:err|]
+observe middle-pipe-noinh []
+observe middle-child-in null type=0 err=6 inherit=error-6
+observe middle-child-out expected type=3 err=0 inherit=1 write=13
+observe middle-child-err expected type=3 err=0 inherit=1 write=13
+observe middle-noinherit-exit 0
+observe middle-noinherit-pipe-inh [M:middle-noinherit|C:middle-noinherit:out|C:middle-noinherit:err|]
+observe middle-noinherit-pipe-noinh []
+observe middle-noinherit-child-in null type=0 err=6 inherit=error-6
+observe middle-noinherit-child-out other type=3 err=0 inherit=1 write=23
+observe middle-noinherit-child-err other type=3 err=0 inherit=1 write=23
+observe set-inh-detached-exit 0
+observe set-inh-detached-pipe-inh []
+observe set-inh-detached-pipe-noinh []
+observe set-inh-detached-child-in null type=0 err=6 inherit=error-6
+observe set-inh-detached-child-out null type=0 err=6 inherit=error-6 write=error-6
+observe set-inh-detached-child-err null type=0 err=6 inherit=error-6 write=error-6
+observe set-inh-nowindow-exit 0
+observe set-inh-nowindow-pipe-inh []
+observe set-inh-nowindow-pipe-noinh []
+observe set-inh-nowindow-child-in other type=2 err=0 inherit=1
+observe set-inh-nowindow-child-out other type=2 err=0 inherit=1 write=23
+observe set-inh-nowindow-child-err other type=2 err=0 inherit=1 write=23
+observe set-inh-newconsole-exit 0
+observe set-inh-newconsole-pipe-inh []
+observe set-inh-newconsole-pipe-noinh []
+observe set-inh-newconsole-child-in other type=2 err=0 inherit=1
+observe set-inh-newconsole-child-out other type=2 err=0 inherit=1 write=25
+observe set-inh-newconsole-child-err other type=2 err=0 inherit=1 write=25
+observe use-inh-detached-exit 0
+observe use-inh-detached-pipe-inh [C:use-inh-detached:out|C:use-inh-detached:err|]
+observe use-inh-detached-pipe-noinh []
+observe use-inh-detached-child-in null type=0 err=6 inherit=error-6
+observe use-inh-detached-child-out expected type=3 err=0 inherit=1 write=23
+observe use-inh-detached-child-err expected type=3 err=0 inherit=1 write=23
+m9 stdinherit-probe: done

@@ -34,7 +34,7 @@ fn sample(fd_count: u32) -> Bootstrap {
         environment: env,
         current_directory: units(r"C:\app\"),
         prefix: Prefix { drive_c: Some(b"/tmp/p\xff/drive_c".to_vec()), system32: None, work: Some(b"/w".to_vec()) },
-        std_handles: [0, 24, 0],
+        std_handles: [StdSource::Null, StdSource::Value(24), StdSource::Host],
         family_fd: 1,
         family_version: nt_layer::family::VERSION,
         handles: vec![
@@ -238,7 +238,9 @@ fn inconsistent_bootstraps_are_refused() {
         "one descriptor names two objects"
     );
     assert_eq!(e(|b| b.handles.truncate(8)), "a descriptor no record names");
-    assert_eq!(e(|b| b.std_handles[0] = 1000), "a standard handle that is not inherited");
+    // D328: a value may name nothing in the child; 0 is NULL, never a value.
+    assert_eq!(with(|b| b.std_handles[0] = StdSource::Value(1000)).unwrap().std_handles[0], StdSource::Value(1000));
+    assert_eq!(e(|b| b.std_handles[0] = StdSource::Value(0)), "bad standard handle");
     assert_eq!(e(|b| b.environment = units("A=1")), "the environment block is not double-NUL terminated");
     assert_eq!(e(|b| b.process_id = 6), "invalid process or thread id");
     assert_eq!(e(|b| b.thread_id = b.process_id), "invalid process or thread id");
@@ -300,7 +302,8 @@ fn header_versions_and_sections_are_checked() {
         decode(&b, 6)
     };
     assert_eq!(malformed(patch(0, b"MWBOOTXX")), "not bootstrap metadata");
-    assert_eq!(malformed(patch(8, &2u16.to_le_bytes())), "unsupported metadata version");
+    assert_eq!(malformed(patch(8, &1u16.to_le_bytes())), "unsupported metadata version");
+    assert_eq!(malformed(patch(8, &3u16.to_le_bytes())), "unsupported metadata version");
     assert_eq!(malformed(patch(16, &1u64.to_le_bytes())), "length does not match");
     let secs = sections(&good);
     assert_eq!(secs.len(), 9);
@@ -361,7 +364,7 @@ fn descriptors_cross_in_batches_and_keep_their_identity() {
             object: Inherited::Section { fd, size: 1, protection: 2, file: false, name: None },
         });
     }
-    boot.std_handles = [0; 3];
+    boot.std_handles = [StdSource::Host; 3];
     let borrowed: Vec<BorrowedFd<'_>> = files.iter().map(|f| f.as_fd()).collect();
     send(a.as_fd(), &boot, &borrowed).unwrap();
     let (got, fds) = receive(b.as_fd()).unwrap();

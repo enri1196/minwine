@@ -13,6 +13,10 @@
 //!   descriptors and the arena before it builds any object, builds one object
 //!   per descriptor (two records with one descriptor are two handles to one
 //!   object), then fills the table. No host descriptor number is a handle.
+//! - **Standard handles** (D328): each of the child's three is NULL, a value
+//!   copied as it is (an inherited handle, or a value naming nothing in the
+//!   child, as Windows copies it), a duplicate of a creator's handle at a
+//!   value of its own, or a host stream.
 
 use std::collections::HashMap;
 use std::os::fd::{AsFd, OwnedFd};
@@ -29,6 +33,20 @@ use crate::sync::Engine;
 use crate::vfs::NtPath;
 use crate::waits::SyncHandle;
 use crate::{NtLayer, Object, Streams, SystemInfo, Vfs};
+
+/// Where a child's standard handle comes from (D328, the bootstrap's tag 7).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum StdSource {
+    /// NULL: no handle.
+    #[default]
+    Null,
+    /// This value, as the creator passed it: an inherited handle, or a value
+    /// that names nothing in the child (Windows copies it all the same).
+    Value(u64),
+    /// A host stream entry at the lowest free value (no console object yet,
+    /// D280).
+    Host,
+}
 
 /// The record kinds of D271's handle table.
 pub mod kind {
@@ -165,6 +183,9 @@ pub struct ChildExport {
     pub records: Vec<HandleRecord>,
     /// Descriptors for indices 1, 2, ...: the arena first.
     pub fds: Vec<OwnedFd>,
+    /// For each handle of `export_inheritable`'s `duplicates`, the value of
+    /// its copy in the child, or `None` when it names nothing that can cross.
+    pub duplicates: Vec<Option<u64>>,
     family: Arc<Family>,
     committed: bool,
 }
@@ -238,13 +259,27 @@ impl NtLayer {
     /// Prepare a child's inherited handles (D271): every inheritable handle,
     /// or those of `only` (an attribute list), each transferred or the whole
     /// export refused with `STATUS_NOT_SUPPORTED`. `child_pid` is the child's
-    /// Windows process id. The returned export holds the child's member
-    /// reservation until it is committed or dropped.
-    pub fn export_inheritable(&mut self, only: Option<&[Handle]>, child_pid: u32) -> Result<ChildExport, NtStatus> {
+    /// Windows process id. `duplicates` are handles copied into the child at
+    /// values of their own, whatever their inherit flag (the standard handles
+    /// of a creation without inheritance, D328): each becomes an inheritable
+    /// record at the lowest value no other record uses. The returned export
+    /// holds the child's member reservation until it is committed or dropped.
+    pub fn export_inheritable(
+        &mut self,
+        only: Option<&[Handle]>,
+        child_pid: u32,
+        duplicates: &[Handle],
+    ) -> Result<ChildExport, NtStatus> {
         let family = self.family()?;
         let member = family.reserve_member(child_pid)?;
-        let mut export =
-            ChildExport { member, records: Vec::new(), fds: Vec::new(), family: family.clone(), committed: false };
+        let mut export = ChildExport {
+            member,
+            records: Vec::new(),
+            fds: Vec::new(),
+            duplicates: Vec::new(),
+            family: family.clone(),
+            committed: false,
+        };
         let arena = family.fd().try_clone_to_owned().map_err(|_| NtStatus::TOO_MANY_OPENED_FILES)?;
         let mut fds = Fds { list: vec![arena], by_key: HashMap::new() };
         let handles: Vec<Handle> = match only {
@@ -261,11 +296,45 @@ impl NtLayer {
                 self.handles.values().into_iter().filter(|&h| self.handles.get(h).is_ok_and(|e| e.inherit)).collect()
             }
         };
+        // The duplicates' values in the child: the lowest that no inherited
+        // record uses. One that names nothing, or an object that cannot
+        // cross, gives the child NULL.
+        let mut used: std::collections::HashSet<u64> = handles.iter().map(|h| h.0).collect();
+        let mut next = 4u64;
+        let mut jobs: Vec<(Handle, Option<u64>)> = handles.iter().map(|&h| (h, None)).collect();
+        for &d in duplicates {
+            let crosses = self.handles.get(d).is_ok_and(|e| {
+                !matches!(
+                    e.object,
+                    Object::NamedPipeRoot
+                        | Object::Process
+                        | Object::Thread(_)
+                        | Object::Child(_)
+                        | Object::ChildThread(_)
+                        | Object::Key(_)
+                )
+            });
+            if !crosses {
+                export.duplicates.push(None);
+                continue;
+            }
+            while used.contains(&next) {
+                next += 4;
+            }
+            used.insert(next);
+            export.duplicates.push(Some(next));
+            jobs.push((d, Some(next)));
+        }
         let mut ids = Vec::new();
         let mut ports = Vec::new();
-        for h in handles {
+        for (h, copy) in jobs {
             let e = self.handles.get(h)?;
-            let (access, inherit, protect) = (e.access.0, e.inherit, e.protect);
+            // A duplicate: inheritable in the child (observed), never
+            // protected.
+            let (access, inherit, protect) = match copy {
+                Some(_) => (e.access.0, true, false),
+                None => (e.access.0, e.inherit, e.protect),
+            };
             let object = match e.object.clone() {
                 Object::File(f) => self.export_file(&f, &mut fds)?,
                 Object::NullDevice => Inherited::NullDevice,
@@ -302,7 +371,7 @@ impl NtLayer {
                 ports.push(*id);
             }
             ids.extend(object.family_ids());
-            export.records.push(HandleRecord { value: h.0, access, inherit, protect, object });
+            export.records.push(HandleRecord { value: copy.unwrap_or(h.0), access, inherit, protect, object });
         }
         let g = family.lock();
         for id in ids {
@@ -385,8 +454,7 @@ impl NtLayer {
     /// A child's NT layer (D271): ids `(process, thread)` from its parent,
     /// the family it joined, and its inherited handles at their values. `fds`
     /// are the bootstrap's descriptors by index (0, the metadata, and 1, the
-    /// arena, already taken). `std` names the standard handles: an inherited
-    /// value, or 0 for a host stream entry at the lowest free value.
+    /// arena, already taken). `std` names the standard handles (D328).
     #[allow(clippy::too_many_arguments)]
     pub fn new_child(
         streams: Streams,
@@ -396,7 +464,7 @@ impl NtLayer {
         family: Arc<Family>,
         records: &[HandleRecord],
         fds: &mut [Option<OwnedFd>],
-        std: [u64; 3],
+        std: [StdSource; 3],
     ) -> Result<NtLayer, NtStatus> {
         let mut b = NtLayer::new(streams, vfs, system);
         b.engine.set_family(family.clone()).map_err(|_| NtStatus::INTERNAL_ERROR)?;
@@ -429,11 +497,16 @@ impl NtLayer {
             nt_types::file::access::FILE_GENERIC_WRITE,
         ];
         for i in 0..3 {
-            std_handles[i] = if std[i] == 0 {
-                table.insert(Object::StdStream(streams_of[i]), Access(rights[i]))?
-            } else {
-                table.get(Handle(std[i])).map_err(|_| NtStatus::INVALID_PARAMETER)?;
-                Handle(std[i])
+            std_handles[i] = match std[i] {
+                StdSource::Null => Handle::NULL,
+                StdSource::Value(v) => Handle(v),
+                // Inheritable, as a new console's handles are (observed).
+                StdSource::Host => table.insert_entry(Entry {
+                    object: Object::StdStream(streams_of[i]),
+                    access: Access(rights[i]),
+                    inherit: true,
+                    protect: false,
+                })?,
             };
         }
         b.handles = table;

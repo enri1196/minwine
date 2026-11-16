@@ -13,7 +13,7 @@ use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use nt_abi::SyncKind;
 use nt_layer::family::ObjId;
 use nt_layer::handles::StdStream;
-use nt_layer::inherit::{HandleRecord, Inherited, kind};
+use nt_layer::inherit::{HandleRecord, Inherited, StdSource, kind};
 use nt_layer::vfs::{NtPath, Root};
 
 /// `MWBOOT\0\1`: the hello's magic.
@@ -25,8 +25,9 @@ const ACK_MAGIC: [u8; 8] = *b"MWBOOTOK";
 /// `MWBOOTMD`: the metadata header.
 const META_MAGIC: [u8; 8] = *b"MWBOOTMD";
 
-/// The protocol and metadata version (D271).
-pub const VERSION: u32 = 1;
+/// The protocol and metadata version (D271; 2 since D328's standard
+/// handles).
+pub const VERSION: u32 = 2;
 const HELLO_SIZE: usize = 32;
 const HEADER_SIZE: usize = 32;
 /// Longest metadata accepted.
@@ -77,7 +78,7 @@ pub struct Bootstrap {
     pub environment: Vec<u16>,
     pub current_directory: Vec<u16>,
     pub prefix: Prefix,
-    pub std_handles: [u64; 3],
+    pub std_handles: [StdSource; 3],
     pub family_fd: u32,
     pub family_version: u32,
     pub handles: Vec<HandleRecord>,
@@ -296,9 +297,18 @@ pub fn encode(b: &Bootstrap) -> Vec<u8> {
         p.bytes(d.as_deref());
     }
     body.section(tag::PREFIX, p);
+    // D328: per handle a kind (0 NULL, 1 a value, 2 a host stream), a
+    // reserved u32 and the value (0 unless the kind is 1).
     let mut p = Writer::default();
     for h in b.std_handles {
-        p.u64(h);
+        let (k, v) = match h {
+            StdSource::Null => (0, 0),
+            StdSource::Value(v) => (1, v),
+            StdSource::Host => (2, 0),
+        };
+        p.u32(k);
+        p.u32(0);
+        p.u64(v);
     }
     body.section(tag::STD_HANDLES, p);
     let mut p = Writer::default();
@@ -654,7 +664,14 @@ pub fn decode(bytes: &[u8], fd_count: u32) -> R<Bootstrap> {
             }
             tag::STD_HANDLES => {
                 for h in &mut b.std_handles {
-                    *h = p.u64()?;
+                    let (k, reserved, v) = (p.u32()?, p.u32()?, p.u64()?);
+                    *h = match (k, v) {
+                        _ if reserved != 0 => return Err(bad("bad standard handle")),
+                        (0, 0) => StdSource::Null,
+                        (1, v) if v != 0 => StdSource::Value(v),
+                        (2, 0) => StdSource::Host,
+                        _ => return Err(bad("bad standard handle")),
+                    };
                 }
             }
             tag::FAMILY => {
@@ -720,11 +737,7 @@ fn validate_references(b: &Bootstrap, fd_count: u32) -> R<()> {
     if used.iter().any(|u| !u) {
         return Err(bad("a descriptor no record names"));
     }
-    for &h in &b.std_handles {
-        if h != 0 && !values.contains(&h) {
-            return Err(bad("a standard handle that is not inherited"));
-        }
-    }
+    // A standard handle's value may name nothing in the child (D328).
     Ok(())
 }
 

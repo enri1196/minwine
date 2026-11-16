@@ -363,7 +363,7 @@ fn an_inheritable_child_handle_refuses_the_export() {
     t.m.write(INFO, &[1, 0]).unwrap();
     let st = t.call(RawCall::new(Sysno::NtSetInformationObject, &[ph.0, oc::HANDLE_FLAG as u64, INFO, 2]));
     assert_eq!(st, NtStatus::SUCCESS);
-    assert_eq!(t.b.export_inheritable(None, 0x2000).err(), Some(NtStatus::NOT_SUPPORTED));
+    assert_eq!(t.b.export_inheritable(None, 0x2000, &[]).err(), Some(NtStatus::NOT_SUPPORTED));
     c.terminate(1).unwrap();
     reap(&c);
 }

@@ -1,0 +1,17 @@
+# M9 Task 14 follow-up (D328): the standard handles a child receives from
+# CreateProcessW: STARTF_USESTDHANDLES with inheritable, non-inheritable and
+# NULL handles, with and without bInheritHandles; the creator's current
+# standard handles (SetStdHandle) copied as they are with bInheritHandles and
+# duplicated without; DETACHED_PROCESS; a grandchild of a process whose
+# handles came from STARTF_USESTDHANDLES (the case Task 22 found broken);
+# the program's own standard handles inheritable
+# (tests/guest-progs/m9_stdinherit.c). Self-checking against probe run
+# 43875426758 (windows-2025, Windows Server 2025 build 10.0.26100.33674),
+# docs/m9-evidence/task14-stdinherit-probe-r1-windows; the console flags are
+# Task 40's and not checked.
+exe = m9_stdinherit.exe
+since = M9
+oracle = no
+timeout-seconds = 300
+profiles = no-display
+release-profiles = no-display

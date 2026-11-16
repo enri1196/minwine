@@ -264,8 +264,17 @@ fn create(
     write_u32(r + cp::FLAGS as u64, fl);
     write_u64(r + cp::CURRENT_DIRECTORY as u64, dir.0);
     write_u32(r + cp::CURRENT_DIRECTORY_LEN as u64, dir_len as u32);
-    for i in 0..3u64 {
-        write_u64(r + cp::STD_HANDLES as u64 + 8 * i, read_u64(si + 80 + 8 * i));
+    // The standard handles: STARTUPINFO's with STARTF_USESTDHANDLES, else
+    // the creator's current ones (what GetStdHandle returns, after any
+    // SetStdHandle). The runtime decides what the child gets (D328).
+    for (i, which) in [0xFFFF_FFF6u32, 0xFFFF_FFF5, 0xFFFF_FFF4].into_iter().enumerate() {
+        let i = i as u64;
+        let h = if si_flags & cp::STARTF_USESTDHANDLES != 0 {
+            read_u64(si + 80 + 8 * i)
+        } else {
+            base::std_handle_slot(which).map_or(0, read_u64)
+        };
+        write_u64(r + cp::STD_HANDLES as u64 + 8 * i, h);
     }
     let status = ptr::gate_call(&RawCall::new(Sysno::MinwineCreateProcess, &[r]));
     if !status.is_success() {

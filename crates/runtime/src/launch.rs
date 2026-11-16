@@ -16,6 +16,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use nt_abi::local::CreateProcess;
+use nt_layer::inherit::StdSource;
 use nt_layer::process::{ChildProcess, ChildSpec};
 use nt_types::layout::create_process as cp;
 use nt_types::{Handle, NtStatus};
@@ -41,6 +42,43 @@ pub(crate) struct Created {
     pub thread: Handle,
     pub pid: u32,
     pub tid: u32,
+}
+
+/// What a child's standard handle is to be (D328).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Std {
+    Null,
+    /// The value as the creator gave it, inherited or not.
+    Value(u64),
+    /// A copy of the creator's handle at a value of the child's own.
+    Duplicate(Handle),
+    /// A new console: the host streams until Task 40.
+    Host,
+}
+
+/// The rules Windows Server 2025 follows (D328, probe run 43875426758). With
+/// `STARTF_USESTDHANDLES`: `STARTUPINFO`'s values as they are with
+/// `bInheritHandles`, NULL without. Otherwise from the creator's current
+/// standard handles: NULL for `DETACHED_PROCESS`, a new console for
+/// `CREATE_NEW_CONSOLE` or `CREATE_NO_WINDOW`, the values as they are with
+/// `bInheritHandles`, and duplicates at the child's own values without. A
+/// NULL handle stays NULL.
+pub(crate) fn std_plan(req: &CreateProcess, inherit: bool) -> [Std; 3] {
+    req.std_handles.map(|h| {
+        if req.startup_flags & cp::STARTF_USESTDHANDLES != 0 {
+            if inherit && h.0 != 0 { Std::Value(h.0) } else { Std::Null }
+        } else if req.creation_flags & cp::DETACHED_PROCESS != 0 {
+            Std::Null
+        } else if req.creation_flags & (cp::CREATE_NEW_CONSOLE | cp::CREATE_NO_WINDOW) != 0 {
+            Std::Host
+        } else if h.0 == 0 {
+            Std::Null
+        } else if inherit {
+            Std::Value(h.0)
+        } else {
+            Std::Duplicate(h)
+        }
+    })
 }
 
 /// The creation flags of D278's table: refused, invalid, or accepted.
@@ -113,12 +151,13 @@ impl<H: Host> Runtime<H> {
         let gateway = self.in_process.clone().ok_or(NtStatus::NOT_SUPPORTED)?;
         let launch = self.launch.get().cloned().ok_or(NtStatus::NOT_SUPPORTED)?;
         check_flags(req.creation_flags)?;
-        // D280: accepted until the console object (Task 40); the child keeps
-        // the host standard streams, and that difference is logged.
-        if req.creation_flags & (cp::CREATE_NEW_CONSOLE | cp::DETACHED_PROCESS) != 0 {
-            self.log("CreateProcess: CREATE_NEW_CONSOLE or DETACHED_PROCESS accepted; the child keeps the host standard streams until Task 40 (D280)");
-        }
         let inherit = req.flags & cp::FLAG_INHERIT_HANDLES != 0;
+        let plan = std_plan(req, inherit);
+        // D280, D328: a new console is the host streams until the console
+        // object (Task 40); that difference is logged.
+        if plan.contains(&Std::Host) {
+            self.log("CreateProcess: CREATE_NEW_CONSOLE or CREATE_NO_WINDOW accepted; the child's standard handles are the host streams until Task 40 (D280, D328)");
+        }
         if req.handle_list.is_some() && !inherit {
             return Err(NtStatus::INVALID_PARAMETER);
         }
@@ -162,19 +201,24 @@ impl<H: Host> Runtime<H> {
                 (Some(list), true) => Some(list.iter().map(|h| Handle(h.0 & !3)).collect()),
                 (None, true) => None,
             };
-            let export = nt.export_inheritable(only.as_deref(), pid)?;
+            let duplicates: Vec<Handle> = plan
+                .iter()
+                .filter_map(|s| match s {
+                    Std::Duplicate(h) => Some(*h),
+                    _ => None,
+                })
+                .collect();
+            let export = nt.export_inheritable(only.as_deref(), pid, &duplicates)?;
             Ok::<_, NtStatus>((pid, tid, nt.process_id() as u32, export))
         })?;
         let (pid, tid, parent_pid, export) = prepared;
-        let mut std_handles = [0u64; 3];
-        if req.startup_flags & cp::STARTF_USESTDHANDLES != 0 {
-            for (i, h) in req.std_handles.iter().enumerate() {
-                let v = h.0 & !3;
-                if export.records.iter().any(|r| r.value == v) {
-                    std_handles[i] = v;
-                }
-            }
-        }
+        let mut copies = export.duplicates.iter();
+        let std_handles = plan.map(|s| match s {
+            Std::Null => StdSource::Null,
+            Std::Value(v) => StdSource::Value(v),
+            Std::Host => StdSource::Host,
+            Std::Duplicate(_) => copies.next().copied().flatten().map_or(StdSource::Null, StdSource::Value),
+        });
         let suspended = req.creation_flags & cp::CREATE_SUSPENDED != 0;
         let boot = Bootstrap {
             process_id: pid,

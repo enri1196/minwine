@@ -94,13 +94,32 @@ fn fds_of(export: &crate::inherit::ChildExport) -> Vec<Option<OwnedFd>> {
 fn child_with(
     fam: Arc<crate::family::Family>,
     records: &[HandleRecord],
+    fds: Vec<Option<OwnedFd>>,
+    name: &str,
+) -> Result<T, NtStatus> {
+    // As launch does with inheritance: the creator's standard handles, now
+    // inheritable records at 4, 8 and 12 (D328).
+    let std = [4u64, 8, 12].map(|v| {
+        if records.iter().any(|r| r.value == v) {
+            crate::inherit::StdSource::Value(v)
+        } else {
+            crate::inherit::StdSource::Host
+        }
+    });
+    child_with_std(fam, records, fds, name, std)
+}
+
+fn child_with_std(
+    fam: Arc<crate::family::Family>,
+    records: &[HandleRecord],
     mut fds: Vec<Option<OwnedFd>>,
     name: &str,
+    std: [crate::inherit::StdSource; 3],
 ) -> Result<T, NtStatus> {
     let dirs = Dirs::new(name);
     let (out, err) = (Capture::default(), Capture::default());
     let streams = Streams::new(Box::new(&b""[..]), Box::new(out.clone()), Box::new(err.clone()));
-    let b = NtLayer::new_child(streams, dirs.vfs(), SYSTEM, (40, 44), fam, records, &mut fds, [0; 3])?;
+    let b = NtLayer::new_child(streams, dirs.vfs(), SYSTEM, (40, 44), fam, records, &mut fds, std)?;
     let m = VecMemory::new();
     m.map(BUF, 0x1_0000).map(IOSB, 16).map(OUT, 16).map(OA, 0x100).map(NAME, 0x1000);
     Ok(T { b, m, out, err, _dirs: dirs })
@@ -129,7 +148,7 @@ fn inherited_handles_keep_their_values_access_flags_and_objects() {
     p.b.handles.get_mut(ev).unwrap().protect = true;
     assert_eq!(p.write(f, b"hello", None), NtStatus::SUCCESS);
 
-    let export = p.b.export_inheritable(None, 40).unwrap();
+    let export = p.b.export_inheritable(None, 40, &[]).unwrap();
     let mut c = child_of(&p, &export, "inherit-child").unwrap();
     export.commit();
 
@@ -180,7 +199,7 @@ fn a_name_in_one_family_is_not_found_by_an_independent_root() {
     let mut p = T::new("inherit-root-a");
     let e = p.inh_event(Some(r"\BaseNamedObjects\only-in-a"));
     p.inheritable(e);
-    let export = p.b.export_inheritable(None, 40).unwrap();
+    let export = p.b.export_inheritable(None, 40, &[]).unwrap();
     let mut c = child_of(&p, &export, "inherit-root-a-child").unwrap();
     export.commit();
     let oa = c.oa_named(Some(r"\BaseNamedObjects\only-in-a"));
@@ -221,13 +240,14 @@ fn objects_that_do_not_transfer_end_the_export_and_roll_it_back() {
             }
         };
         p.inheritable(h);
-        assert_eq!(p.b.export_inheritable(None, 40).unwrap_err(), NtStatus::NOT_SUPPORTED, "{which}");
+        assert_eq!(p.b.export_inheritable(None, 40, &[]).unwrap_err(), NtStatus::NOT_SUPPORTED, "{which}");
         let fam = p.b.engine.family().unwrap().clone();
         assert_eq!(fam.member_info(1), None, "{which}: the child's reservation was rolled back");
         // Without that handle the export goes through.
         p.b.handles.get_mut(h).unwrap().inherit = false;
-        let export = p.b.export_inheritable(None, 40).unwrap();
-        assert_eq!(export.records.len(), 1, "{which}");
+        let export = p.b.export_inheritable(None, 40, &[]).unwrap();
+        // The standard handles (inheritable, D328) and the one handle.
+        assert_eq!(export.records.len(), 4, "{which}");
         drop(export);
         assert_eq!(fam.member_info(1), None, "an export dropped without commit is rolled back");
     }
@@ -240,12 +260,12 @@ fn an_attribute_list_names_only_inheritable_handles() {
     let b = p.inh_event(None);
     p.inheritable(a);
     p.inheritable(b);
-    let export = p.b.export_inheritable(Some(&[b]), 40).unwrap();
+    let export = p.b.export_inheritable(Some(&[b]), 40, &[]).unwrap();
     assert_eq!(export.records.iter().map(|r| r.value).collect::<Vec<_>>(), vec![b.0]);
     drop(export);
     let c = p.inh_event(None);
-    assert_eq!(p.b.export_inheritable(Some(&[c]), 40).unwrap_err(), NtStatus::INVALID_PARAMETER);
-    assert_eq!(p.b.export_inheritable(Some(&[Handle(0x400)]), 40).unwrap_err(), NtStatus::INVALID_HANDLE);
+    assert_eq!(p.b.export_inheritable(Some(&[c]), 40, &[]).unwrap_err(), NtStatus::INVALID_PARAMETER);
+    assert_eq!(p.b.export_inheritable(Some(&[Handle(0x400)]), 40, &[]).unwrap_err(), NtStatus::INVALID_HANDLE);
 }
 
 #[test]
@@ -256,7 +276,7 @@ fn an_import_refuses_inconsistent_records_before_building_anything() {
     let (st, f) = p.create(0, r"\??\C:\app\bad.txt", RW, disp::FILE_OVERWRITE_IF, SYNC);
     assert_eq!(st, NtStatus::SUCCESS);
     p.inheritable(f);
-    let export = p.b.export_inheritable(None, 40).unwrap();
+    let export = p.b.export_inheritable(None, 40, &[]).unwrap();
     let fam = attach(&export);
     let fds = || fds_of(&export);
     let good = export.records.clone();
@@ -297,7 +317,7 @@ fn ids_come_from_one_family_allocator_once_a_family_exists() {
     assert_eq!(after, before + 4, "the arena continues the process's own counter");
     let e = p.inh_event(None);
     p.inheritable(e);
-    let export = p.b.export_inheritable(None, fam.allocate_id().unwrap() as u32).unwrap();
+    let export = p.b.export_inheritable(None, fam.allocate_id().unwrap() as u32, &[]).unwrap();
     let mut c = child_of(&p, &export, "inherit-ids-child").unwrap();
     export.commit();
     let mut ids = vec![
@@ -338,7 +358,7 @@ impl T {
 fn timer_pair(name: &str) -> (T, T, Handle) {
     let mut p = T::new(&format!("{name}-parent"));
     let t = p.inh_timer();
-    let export = p.b.export_inheritable(None, 40).unwrap();
+    let export = p.b.export_inheritable(None, 40, &[]).unwrap();
     let c = child_of(&p, &export, &format!("{name}-child")).unwrap();
     export.commit();
     (p, c, t)
@@ -407,7 +427,7 @@ fn an_armed_timer_exported_keeps_its_driver() {
     let mut p = T::new("farmed-parent");
     let t = p.inh_timer();
     p.fam_set_timer(&CTX, t, -10_000, 0, 0, 1_000_000);
-    let export = p.b.export_inheritable(None, 40).unwrap();
+    let export = p.b.export_inheritable(None, 40, &[]).unwrap();
     let mut c = child_of(&p, &export, "farmed-child").unwrap();
     export.commit();
     assert_eq!(c.b.fire_due(2_000_000, REAL).signalled, 0);
@@ -421,7 +441,7 @@ fn an_inherited_port_is_one_port() {
     let (st, port) = p.out_handle(RawCall::new(Sysno::NtCreateIoCompletion, &[OUT, 0x1F_0003, 0, 2]));
     assert_eq!(st, NtStatus::SUCCESS);
     p.inheritable(port);
-    let export = p.b.export_inheritable(None, 40).unwrap();
+    let export = p.b.export_inheritable(None, 40, &[]).unwrap();
     let mut c = child_of(&p, &export, "fport-child").unwrap();
     export.commit();
     // NtSetIoCompletion in the child, NtRemoveIoCompletion in the parent.
@@ -452,11 +472,17 @@ fn an_inherited_pipe_end_is_one_open_description_and_the_export_keeps_no_copy() 
     // The pipe root does not transfer (D282).
     let root = p.pipe_root();
     p.inheritable(root);
-    assert_eq!(p.b.export_inheritable(None, 40).unwrap_err(), NtStatus::NOT_SUPPORTED);
+    assert_eq!(p.b.export_inheritable(None, 40, &[]).unwrap_err(), NtStatus::NOT_SUPPORTED);
     assert_eq!(p.close(root), NtStatus::SUCCESS);
 
-    let export = p.b.export_inheritable(None, 40).unwrap();
-    assert!(export.records.iter().all(|r| r.object.kind() == crate::inherit::kind::PIPE));
+    let export = p.b.export_inheritable(None, 40, &[]).unwrap();
+    // The pipe ends and the standard handles (inheritable, D328).
+    assert!(
+        export
+            .records
+            .iter()
+            .all(|r| matches!(r.object.kind(), crate::inherit::kind::PIPE | crate::inherit::kind::STD_STREAM))
+    );
     let mut c = child_of(&p, &export, "inherit-pipe-child").unwrap();
     // The ack: the parent's copies go with the committed export.
     export.commit();
@@ -486,4 +512,34 @@ fn an_inherited_pipe_end_is_one_open_description_and_the_export_keeps_no_copy() 
     assert_eq!(p.read(r, 8, None).0, NtStatus::PIPE_EMPTY, "the child still holds the write end");
     assert_eq!(c.close(w), NtStatus::SUCCESS);
     assert_eq!(p.read(r, 8, None).0, NtStatus::PIPE_BROKEN);
+}
+
+/// D328: a process's own standard handles are inheritable; a creation
+/// without inheritance copies the creator's standard handles into the child
+/// at values of its own (inheritable there), NULL stays NULL, and a value
+/// copied as it is may name nothing in the child.
+#[test]
+fn standard_handles_duplicate_into_the_child_and_values_may_dangle() {
+    use crate::inherit::StdSource;
+    let mut p = T::new("std-parent");
+    for h in [Handle::STD_INPUT, Handle::STD_OUTPUT, Handle::STD_ERROR] {
+        assert!(p.b.handles.get(h).unwrap().inherit, "{h:?}");
+    }
+    let (st, f) = p.create(0, r"\??\C:\app\std.txt", RW, disp::FILE_OVERWRITE_IF, SYNC);
+    assert_eq!(st, NtStatus::SUCCESS);
+    assert!(!p.b.handles.get(f).unwrap().inherit);
+    let export = p.b.export_inheritable(Some(&[]), 40, &[f, Handle::STD_ERROR, Handle(0x4000)]).unwrap();
+    assert_eq!(export.duplicates, vec![Some(4), Some(8), None], "the lowest free values; nothing at 0x4000");
+    let fam = attach(&export);
+    let std = [StdSource::Value(4), StdSource::Value(0x400), StdSource::Null];
+    let mut c = child_with_std(fam, &export.records, fds_of(&export), "std-child", std).unwrap();
+    export.commit();
+    assert_eq!(c.b.std_handles, [Handle(4), Handle(0x400), Handle::NULL]);
+    let e = c.b.handles.get(Handle(4)).unwrap();
+    assert!(e.inherit && !e.protect, "a duplicate is inheritable in the child");
+    assert!(matches!(c.b.handles.get(Handle(8)).unwrap().object, Object::StdStream(StdStream::Stderr)));
+    assert!(c.b.handles.get(Handle(0x400)).is_err(), "a copied value that names nothing");
+    // One object: the child's write shows through the parent's handle.
+    assert_eq!(c.write(Handle(4), b"dup", Some(0)), NtStatus::SUCCESS);
+    assert_eq!(p.read(f, 16, Some(0)), (NtStatus::SUCCESS, b"dup".to_vec()));
 }

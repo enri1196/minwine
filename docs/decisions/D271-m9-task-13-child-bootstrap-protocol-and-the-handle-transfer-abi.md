@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-12
 - **Milestone:** M9
-- **Amended by:** D274, D275, D276, D282
+- **Amended by:** D274, D275, D276, D282, D328
 - **Superseded by:** —
 
 **Decision.** An application child receives its whole start state from its
@@ -67,7 +67,7 @@ as units: unpaired surrogates and embedded NULs survive (lossless).
 | 4 | environment | `u32` count, units: the whole block, double-NUL terminated as Windows passes it |
 | 5 | current directory | `u32` count, units (a DOS path) |
 | 6 | prefix | `drive_c`, `system32` and `work` host paths, each `u32` length + raw bytes (`OsStr` bytes, lossless); length `u32::MAX` for an absent one |
-| 7 | standard handles | three `u64` values: an inherited handle value, or 0 for "the child's host stream" (a `StdStream` entry the child creates at the lowest free value) |
+| 7 | standard handles | three `u64` values: an inherited handle value, or 0 for "the child's host stream" (a `StdStream` entry the child creates at the lowest free value). Since D328 (version 2): per handle a kind `u32` (0 NULL, 1 a value, 2 a host stream), a reserved `u32` and the value `u64`; a value need not be inherited |
 | 8 | family | the arena descriptor index `u32`, arena version `u32` (D272) |
 | 9 | handles | `u32` count, then records |
 

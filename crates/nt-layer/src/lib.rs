@@ -356,8 +356,17 @@ impl NtLayer {
             (StdStream::Stderr, acc::FILE_GENERIC_WRITE, STD_ERROR),
         ];
         let mut std_handles = [Handle::NULL; 3];
+        // Inheritable, as a process started with its standard handles
+        // redirected has them (observed, D328).
         for (i, (s, access, expected)) in std.into_iter().enumerate() {
-            let h = handles.insert(Object::StdStream(s), Access(access)).expect("fresh table");
+            let h = handles
+                .insert_entry(handles::Entry {
+                    object: Object::StdStream(s),
+                    access: Access(access),
+                    inherit: true,
+                    protect: false,
+                })
+                .expect("fresh table");
             debug_assert_eq!(h, expected);
             std_handles[i] = h;
         }

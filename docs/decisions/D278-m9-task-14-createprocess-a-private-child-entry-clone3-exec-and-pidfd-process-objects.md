@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-13
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D328
 - **Superseded by:** —
 
 **Decision.** `CreateProcessW` resolves and validates in kernelbase, then makes
@@ -63,7 +63,7 @@ closing a process handle kills nothing and a parent's exit kills no child
   with `CREATE_UNICODE_ENVIRONMENT`, else ANSI converted.
 - Current directory: NULL is the creator's; otherwise a full path to an
   existing directory, else `ERROR_DIRECTORY` (267).
-- Standard handles: with `STARTF_USESTDHANDLES` the three handles of
+- Standard handles (replaced by D328, which measured Windows): with `STARTF_USESTDHANDLES` the three handles of
   `STARTUPINFO` become the child's when they are inherited; otherwise (and for
   a handle not inherited, or NULL) the child's standard handle is its own host
   stream, as D271 tag 7 encodes (a recorded difference until the console

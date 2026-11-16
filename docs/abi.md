@@ -1318,9 +1318,9 @@ guests.
 
 - **The child bootstrap (D271, D274; `crates/runtime/src/children.rs`).** A
   `SOCK_SEQPACKET` socketpair carries a 32-byte hello (`MWBOOT\0\1`, protocol
-  version 1, descriptor count, metadata length) with `SCM_RIGHTS`
+  version 2 since D328, descriptor count, metadata length) with `SCM_RIGHTS`
   descriptors in batches of at most 253; descriptor 0 is a memfd sealed with
-  `SHRINK|GROW|WRITE|SEAL` holding the metadata (`MWBOOTMD`, version 1,
+  `SHRINK|GROW|WRITE|SEAL` holding the metadata (`MWBOOTMD`, version 2,
   tagged critical sections: process ids and flags, image, command line,
   environment, current directory, prefix, standard handles, family, handle
   records), descriptor 1 the family arena, the rest one per file object,
@@ -1331,8 +1331,9 @@ guests.
 - **Inherited handles (D271, D274; `crates/nt-layer/src/inherit.rs`).** A
   child's handle table holds the inherited handles at the parent's values,
   with the same granted access and inherit/protect flags; its standard
-  handles are inherited values or host stream entries at the lowest free
-  values. Files, directories, `\Device\Null`, std streams, events, mutexes,
+  handles are NULL, a value (inherited or naming nothing), a duplicate of
+  the creator's handle exported at a free value, or host stream entries at
+  the lowest free values (D328). Files, directories, `\Device\Null`, std streams, events, mutexes,
   semaphores, sections, waitable timers and completion ports transfer (the
   last two since D277); an inheritable process or thread handle, a file
   associated with a port and a file with delete-on-close pending end the
@@ -1542,7 +1543,8 @@ guests.
   (0x2C: 1 inherit handles, 2 and 4 the process and thread handles
   inheritable, 8 a handle list present); current directory pointer + units,
   handle count `u32` (0x3C); handle list pointer (0x40); the three
-  `STARTUPINFO` standard handles (0x48); outputs on success: process handle
+  standard handles (0x48: `STARTUPINFO`'s with `STARTF_USESTDHANDLES`, else
+  the creator's current ones; the runtime applies D328's table); outputs on success: process handle
   (0x60), thread handle (0x68), process id `u32` (0x70), thread id `u32`
   (0x74). Bounds: 32,767 units for a path or the command line, 4 Mi units for
   the environment, 4,096 handles; an unknown flag, an empty path, an

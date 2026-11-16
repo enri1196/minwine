@@ -66,3 +66,38 @@ fn a_pe_signature_is_found_only_where_e_lfanew_names_it() {
     nosig[0x80..0x84].copy_from_slice(&[0; 4]);
     assert!(!has_pe_signature(&nosig));
 }
+
+/// D328's table, as Windows Server 2025 answered probe run 43875426758.
+#[test]
+fn the_standard_handle_rules() {
+    use super::{Std, std_plan};
+    use nt_abi::local::CreateProcess;
+    use nt_types::Handle;
+    let req = |startup_flags: u32, creation_flags: u32, std: [u64; 3]| CreateProcess {
+        block: guest_mem::GuestPtr::new(0x1000),
+        image: Vec::new(),
+        command_line: Vec::new(),
+        environment: vec![0, 0],
+        current_directory: Vec::new(),
+        creation_flags,
+        startup_flags,
+        flags: 0,
+        handle_list: None,
+        std_handles: std.map(Handle),
+    };
+    const USE: u32 = cp::STARTF_USESTDHANDLES;
+    let v = [0, 0x24, 0x28];
+    // STARTF_USESTDHANDLES: the values as they are, or NULL without
+    // inheritance; DETACHED_PROCESS does not change that.
+    assert_eq!(std_plan(&req(USE, 0, v), true), [Std::Null, Std::Value(0x24), Std::Value(0x28)]);
+    assert_eq!(std_plan(&req(USE, 0, v), false), [Std::Null; 3]);
+    assert_eq!(std_plan(&req(USE, cp::DETACHED_PROCESS, v), true), [Std::Null, Std::Value(0x24), Std::Value(0x28)]);
+    // The creator's handles: as they are, or duplicated; NULL stays NULL.
+    assert_eq!(std_plan(&req(0, 0, v), true), [Std::Null, Std::Value(0x24), Std::Value(0x28)]);
+    assert_eq!(std_plan(&req(0, 0, v), false), [Std::Null, Std::Duplicate(Handle(0x24)), Std::Duplicate(Handle(0x28))]);
+    // DETACHED_PROCESS: NULL; a new console (hidden or not): the host
+    // streams until Task 40.
+    assert_eq!(std_plan(&req(0, cp::DETACHED_PROCESS, v), true), [Std::Null; 3]);
+    assert_eq!(std_plan(&req(0, cp::CREATE_NEW_CONSOLE, v), false), [Std::Host; 3]);
+    assert_eq!(std_plan(&req(0, cp::CREATE_NO_WINDOW, v), true), [Std::Host; 3]);
+}

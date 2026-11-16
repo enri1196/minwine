@@ -180,7 +180,7 @@ fn spawn_child(nt: &mut Nt, dir: &Path, role: &str, test: &str) -> Child {
     let fam = nt.b.family().unwrap();
     let pid = fam.allocate_id().unwrap() as u32;
     let tid = fam.allocate_id().unwrap() as u32;
-    let export = nt.b.export_inheritable(None, pid).unwrap();
+    let export = nt.b.export_inheritable(None, pid, &[]).unwrap();
     let mut env = units("PATH=C:\\Windows");
     env.extend([0, 0]);
     let boot = Bootstrap {
@@ -195,7 +195,7 @@ fn spawn_child(nt: &mut Nt, dir: &Path, role: &str, test: &str) -> Child {
         environment: env,
         current_directory: units(r"C:\app\"),
         prefix: prefix(dir),
-        std_handles: [0; 3],
+        std_handles: [nt_layer::inherit::StdSource::Host; 3],
         family_fd: 1,
         family_version: nt_layer::family::VERSION,
         handles: export.records.clone(),
