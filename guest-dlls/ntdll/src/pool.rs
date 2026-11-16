@@ -57,7 +57,13 @@ mod pl {
     pub const CLOSING: u64 = 48;
     pub const STACK_RESERVE: u64 = 56;
     pub const STACK_COMMIT: u64 = 64;
-    pub const SIZE: u64 = 72;
+    /// Spent nodes kept for reuse (D324), linked through `node::NEXT`,
+    /// and how many; under `LOCK`.
+    pub const FREE: u64 = 72;
+    pub const FREE_COUNT: u64 = 80;
+    /// 1 while an idle worker polls the queue before it sleeps (D324).
+    pub const LINGERING: u64 = 84;
+    pub const SIZE: u64 = 88;
 }
 
 /// A queued callback.
@@ -246,7 +252,8 @@ fn env_pool(e: u64) -> u64 {
 /// pool's lock; the thread itself starts after it.
 fn want_worker(p: u64) -> bool {
     let threads = load_u32(p + pl::THREADS);
-    if load_u32(p + pl::IDLE) == 0 && threads < load_u32(p + pl::MAX) {
+    let idle = load_u32(p + pl::IDLE) + load_u32(p + pl::LINGERING);
+    if idle == 0 && threads < load_u32(p + pl::MAX) {
         store_u32(p + pl::THREADS, threads + 1);
         return true;
     }
@@ -264,11 +271,35 @@ fn start_worker(p: u64) -> bool {
     }
 }
 
-/// A worker thread: run queued callbacks until the pool closes.
+/// How many rounds an idle worker polls its pool's queue before it sleeps:
+/// a few microseconds, about what a sleep and a wake-up cost (D110, D324).
+const LINGER_SPINS: u32 = 256;
+
+/// A worker thread: run queued callbacks until the pool closes. Its spent
+/// node goes back to the pool's free list the next time it holds the lock.
 extern "system" fn worker(p: u64) -> u32 {
+    let mut spent = 0u64;
     loop {
         lock(p + pl::LOCK);
+        if spent != 0 {
+            keep_node(p, spent);
+        }
         while read_u64(p + pl::HEAD) == 0 && load_u32(p + pl::CLOSING) == 0 {
+            // One idle worker at a time polls the queue for a moment before
+            // it sleeps (D324): work posted meanwhile needs no wake-up. The
+            // others sleep at once, so pollers never crowd the lock.
+            if load_u32(p + pl::LINGERING) == 0 {
+                store_u32(p + pl::LINGERING, 1);
+                unlock(p + pl::LOCK);
+                let mut n = 0;
+                while n < LINGER_SPINS && load_u64(p + pl::HEAD) == 0 && load_u32(p + pl::CLOSING) == 0 {
+                    core::hint::spin_loop();
+                    n += 1;
+                }
+                lock(p + pl::LOCK);
+                store_u32(p + pl::LINGERING, 0);
+                continue;
+            }
             store_u32(p + pl::IDLE, load_u32(p + pl::IDLE) + 1);
             crate::sync::RtlSleepConditionVariableSRW(p + pl::CV, p + pl::LOCK, 0, 0);
             store_u32(p + pl::IDLE, load_u32(p + pl::IDLE) - 1);
@@ -280,7 +311,7 @@ extern "system" fn worker(p: u64) -> u32 {
             store_u32(p + pl::THREADS, left);
             unlock(p + pl::LOCK);
             if left == 0 {
-                free(p);
+                free_pool(p);
             }
             return 0;
         }
@@ -291,30 +322,74 @@ extern "system" fn worker(p: u64) -> u32 {
         }
         unlock(p + pl::LOCK);
         run(read_u64(n + node::OBJECT), n);
-        free(n);
+        spent = n;
     }
+}
+
+/// Most spent nodes a pool keeps.
+const FREE_MAX: u32 = 256;
+
+/// Put spent node `n` on `p`'s free list, or free it past [`FREE_MAX`].
+/// Under the pool's lock.
+fn keep_node(p: u64, n: u64) {
+    let count = load_u32(p + pl::FREE_COUNT);
+    if count >= FREE_MAX {
+        free(n);
+        return;
+    }
+    write_u64(n + node::NEXT, read_u64(p + pl::FREE));
+    write_u64(p + pl::FREE, n);
+    store_u32(p + pl::FREE_COUNT, count + 1);
+}
+
+/// Free pool `p` and the nodes it kept.
+fn free_pool(p: u64) {
+    let mut n = read_u64(p + pl::FREE);
+    while n != 0 {
+        let next = read_u64(n + node::NEXT);
+        free(n);
+        n = next;
+    }
+    free(p);
 }
 
 /// Queue a callback of object `o` (with `arg`, a wait result). False if
 /// out of memory.
 fn submit(o: u64, arg: u64) -> bool {
-    let n = zeroed(node::SIZE);
-    if n == 0 {
-        return false;
-    }
-    write_u64(n + node::ARG, arg);
     fetch_add_u64(o + obj::PENDING, 1);
     fetch_add_u64(o + obj::REFS, 1);
-    enqueue(o, n);
-    true
+    if enqueue(o, arg, 0, 0) {
+        return true;
+    }
+    done_pending(o);
+    release(o);
+    false
 }
 
-/// Put node `n` of object `o` on its pool's queue; the node's count and
-/// reference are already taken.
-fn enqueue(o: u64, n: u64) {
-    write_u64(n + node::OBJECT, o);
+/// Queue a callback of object `o` with `arg` (and an I/O callback's status
+/// and information) on its pool; the callback's count and reference are
+/// already taken. Its node comes from the pool's free list (D324), or the
+/// heap when that is empty. False if out of memory.
+fn enqueue(o: u64, arg: u64, status: u64, information: u64) -> bool {
     let p = read_u64(o + obj::POOL);
     lock(p + pl::LOCK);
+    let mut n = read_u64(p + pl::FREE);
+    if n != 0 {
+        write_u64(p + pl::FREE, read_u64(n + node::NEXT));
+        store_u32(p + pl::FREE_COUNT, load_u32(p + pl::FREE_COUNT) - 1);
+    } else {
+        unlock(p + pl::LOCK);
+        n = zeroed(node::SIZE);
+        if n == 0 {
+            return false;
+        }
+        lock(p + pl::LOCK);
+    }
+    write_u64(n + node::NEXT, 0);
+    write_u64(n + node::OBJECT, o);
+    write_u64(n + node::ARG, arg);
+    write_u64(n + node::STATUS, status);
+    write_u64(n + node::INFORMATION, information);
     let tail = read_u64(p + pl::TAIL);
     if tail == 0 {
         write_u64(p + pl::HEAD, n);
@@ -323,11 +398,16 @@ fn enqueue(o: u64, n: u64) {
     }
     write_u64(p + pl::TAIL, n);
     let start = want_worker(p);
-    crate::sync::RtlWakeConditionVariable(p + pl::CV);
+    // Only an idle worker sleeps on the variable (D324); busy ones come
+    // back to the queue by themselves, and a polling one sees the work.
+    if load_u32(p + pl::IDLE) != 0 && load_u32(p + pl::LINGERING) == 0 {
+        crate::sync::RtlWakeConditionVariable(p + pl::CV);
+    }
     unlock(p + pl::LOCK);
     if start {
         start_worker(p);
     }
+    true
 }
 
 /// Drop the queued callbacks of `o`; how many there were.
@@ -347,7 +427,7 @@ fn cancel_queued(o: u64) -> u64 {
             if read_u64(p + pl::TAIL) == n {
                 write_u64(p + pl::TAIL, prev);
             }
-            free(n);
+            keep_node(p, n);
             dropped += 1;
         } else {
             prev = n;
@@ -573,7 +653,7 @@ pub extern "system" fn TpReleasePool(p: u64) {
     crate::sync::RtlWakeAllConditionVariable(p + pl::CV);
     unlock(p + pl::LOCK);
     if none {
-        free(p);
+        free_pool(p);
     }
 }
 
@@ -1199,18 +1279,12 @@ extern "system" fn io_thread(port: u64) -> u32 {
             release(o);
             continue;
         }
-        let n = zeroed(node::SIZE);
-        if n == 0 {
+        if !enqueue(o, ctx, iosb[0] & 0xFFFF_FFFF, iosb[1]) {
             // Out of memory: the callback cannot run; its count and
             // reference go.
             done_pending(o);
             release(o);
-            continue;
         }
-        write_u64(n + node::ARG, ctx);
-        write_u64(n + node::STATUS, iosb[0] & 0xFFFF_FFFF);
-        write_u64(n + node::INFORMATION, iosb[1]);
-        enqueue(o, n);
     }
 }
 

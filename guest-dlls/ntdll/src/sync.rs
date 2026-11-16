@@ -286,9 +286,32 @@ pub extern "system" fn RtlInitializeSRWLock(l: u64) {
     store_u64(l, 0);
 }
 
-/// `VOID RtlAcquireSRWLockExclusive(PRTL_SRWLOCK SRWLock)`
+/// How long an SRW acquisition polls a held lock before it announces a
+/// wait: a critical section's default spin (D108, D324).
+const SRW_SPINS: u32 = 256;
+
+/// Poll `l` until `free` holds for its value, for at most [`SRW_SPINS`]
+/// rounds on a multiprocessor; reading only, so the holder keeps its line.
+/// True if it became free.
+fn srw_spin(l: u64, free: impl Fn(u64) -> bool) -> bool {
+    if ptr::read_u32(crate::peb() + nt_types::layout::peb::NUMBER_OF_PROCESSORS as u64) <= 1 {
+        return false;
+    }
+    for _ in 0..SRW_SPINS {
+        if free(load_u64(l)) {
+            return true;
+        }
+        core::hint::spin_loop();
+    }
+    false
+}
+
+/// `VOID RtlAcquireSRWLockExclusive(PRTL_SRWLOCK SRWLock)`. A held lock is
+/// polled briefly before the wait is announced (D324): one freed meanwhile
+/// is taken without a sleep, and its holder's release wakes nobody.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlAcquireSRWLockExclusive(l: u64) {
+    let mut spun = false;
     loop {
         let v = load_u64(l);
         if v & !SRW_WAITING == 0 {
@@ -297,6 +320,12 @@ pub extern "system" fn RtlAcquireSRWLockExclusive(l: u64) {
             }
             continue;
         }
+        if !spun {
+            spun = true;
+            if srw_spin(l, |v| v & !SRW_WAITING == 0) {
+                continue;
+            }
+        }
         if v & SRW_WAITING == 0 && !cas_u64(l, v, v | SRW_WAITING) {
             continue;
         }
@@ -304,9 +333,11 @@ pub extern "system" fn RtlAcquireSRWLockExclusive(l: u64) {
     }
 }
 
-/// `VOID RtlAcquireSRWLockShared(PRTL_SRWLOCK SRWLock)`
+/// `VOID RtlAcquireSRWLockShared(PRTL_SRWLOCK SRWLock)`, with the same
+/// poll before a wait.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlAcquireSRWLockShared(l: u64) {
+    let mut spun = false;
     loop {
         let v = load_u64(l);
         if shared_ok(v) {
@@ -314,6 +345,12 @@ pub extern "system" fn RtlAcquireSRWLockShared(l: u64) {
                 return;
             }
             continue;
+        }
+        if !spun {
+            spun = true;
+            if srw_spin(l, shared_ok) {
+                continue;
+            }
         }
         if v & SRW_WAITING == 0 && !cas_u64(l, v, v | SRW_WAITING) {
             continue;
