@@ -19,6 +19,7 @@ Read these before a non-trivial task:
 | `docs/abi.md` | syscall numbers, gate ABI, fixed addresses, DLL bases |
 | `docs/api-coverage.md` | how API work is planned and tracked |
 | `api/STATUS.md` | what exists right now |
+| `tests/bench/README.md` | benchmark runs, their layout, publishing to `bench-results` |
 
 ## Starting a task
 
@@ -41,6 +42,57 @@ Read these before a non-trivial task:
    ambiguous or wrong for the task, ask the user before inventing an
    architecture. Record each decision taken as a new entry in
    `docs/decisions/` (see "Decisions"), and update `docs/plan.md` if it changes.
+
+## Observing Windows and native runs
+
+When Windows' behaviour is not documented exactly, observe it rather than
+guess.
+
+- **Probe first.** Write an observation-only guest program in
+  `tests/guest-progs/` that prints named result lines. It prints no addresses,
+  pids or host paths ("Known pitfalls"). Implement what it shows, and record
+  each rule taken from it in a decision.
+- **Native runs** go through the manual (`workflow_dispatch`) workflows in
+  `.github/workflows/`.
+  - Each workflow's header comment says what it builds, which inputs it takes
+    and what it returns.
+  - They build the pushed ref, so the commits must be pushed first.
+  - Each run needs the user's yes.
+  - Use `gh workflow run`, `gh run watch` and `gh run download`.
+- **Filing evidence.** Commit a run's output unedited under
+  `docs/<area>-evidence/`, named after the run. A failed run keeps its number.
+- **Conformance cases.** A case that checks itself against native evidence
+  (`oracle = no`) names that evidence in its `case.txt`, and its header comment
+  cites the decisions and the run ids. Copy the layout of the newest similar
+  case rather than inventing one.
+- **After a change visible to programs,** update the user-facing docs too:
+  - a `docs/abi.md` section for any guest ABI change (a new NT call, a
+    bootstrap field, a fixed address, a new DLL and its base);
+  - the `README.md` paragraph on what works;
+  - the "Implemented" list in `docs/status.md`.
+
+## Performance work
+
+- **Benchmarks.** Runs land in `target/bench/<commit>[-dirty]/<host>/<run>/`
+  (`tests/bench/README.md`). To publish a clean run, run
+  `cargo xtask bench-publish <run dir>` and then `git push origin bench-results`,
+  only when the user asks.
+- **Measure before and after with `cargo xtask bench --engines minwine --samples 25 <workload>`.**
+  Interleave the old and new builds rather than running all of one and then
+  all of the other.
+  - `critical-section-contention` and other lock workloads move by up to ±10%
+    with any change to ntdll, through code layout alone (D324). Compare them
+    only in interleaved runs.
+  - Record rejected experiments, with their numbers, in the decision.
+- **Profiling:**
+  - `perf record -e cycles:u` gives a flat profile. It needs perf event access,
+    which a sandboxed shell may lack.
+  - For call stacks, build with frame pointers and record with
+    `--call-graph fp --user-callchain`:
+    `RUSTFLAGS="-C force-frame-pointers=yes" cargo build --release -p cli --target-dir target/prof-fp`.
+  - Guest DLLs sit at the bases listed in `docs/abi.md` (ntdll at
+    `0x3FF8_0000_0000`), so map their addresses to symbols with
+    `x86_64-w64-mingw32-nm -n target/guest/system32/<dll>`.
 
 ## Exploring code: codegraph first
 
