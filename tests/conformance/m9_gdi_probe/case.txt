@@ -1,0 +1,18 @@
+# M9 Task 24: an observation-only probe of the GDI clear/blit subset and the
+# paint lifecycle (tests/guest-progs/m9_gdi_probe.c). It prints what Windows
+# does with stock objects, brushes, GetObject, DDBs and DIB sections of every
+# header, depth and compression, memory DCs and GetDeviceCaps, SelectObject
+# and DeleteObject lifetimes, FillRect and PatBlt, BitBlt with every named
+# ROP, overlap, clipping and mirroring, StretchBlt, blits between 1, 4, 8,
+# 16, 24 and 32 bpp, SetDIBitsToDevice, StretchDIBits and GetDIBits; a
+# WS_POPUP window's update regions, WM_ERASEBKGND and WM_PAINT with
+# BeginPaint/EndPaint, window DCs and their pixels read back; SetWindowPos
+# resizes (Task 25's function); 20,000 create/delete rounds. No verdict and
+# no golden: every line is an observe line. Native Windows only: its values
+# settle Task 24's decisions.
+exe = m9_gdi_probe.exe
+since = M9
+oracle = no
+timeout-seconds = 290
+profiles = native-windows
+release-profiles = native-windows
