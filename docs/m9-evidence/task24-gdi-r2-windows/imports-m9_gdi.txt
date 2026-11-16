@@ -1,0 +1,112 @@
+
+build-output/m9_gdi.exe:	file format coff-x86-64
+Characteristics 0x22
+	executable
+	large address aware
+
+Time/Date               Mon Nov 16 19:27:19 2026
+Magic                   020b	(PE32+)
+MajorLinkerVersion      14
+MinorLinkerVersion      0
+SizeOfCode              0000000000003200
+SizeOfInitializedData   0000000000017e00
+SizeOfUninitializedData 0000000000000000
+AddressOfEntryPoint     0000000000001000
+BaseOfCode              0000000000001000
+ImageBase               0000000140000000
+SectionAlignment        00001000
+FileAlignment           00000200
+MajorOSystemVersion     6
+MinorOSystemVersion     0
+MajorImageVersion       0
+MinorImageVersion       0
+MajorSubsystemVersion   6
+MinorSubsystemVersion   0
+Win32Version            00000000
+SizeOfImage             00220000
+SizeOfHeaders           00000400
+CheckSum                00000000
+Subsystem               00000003	(Windows CUI)
+DllCharacteristics      00008160
+					HIGH_ENTROPY_VA
+					DYNAMIC_BASE
+					NX_COMPAT
+					TERMINAL_SERVER_AWARE
+SizeOfStackReserve      0000000000100000
+SizeOfStackCommit       0000000000001000
+SizeOfHeapReserve       0000000000100000
+SizeOfHeapCommit        0000000000001000
+LoaderFlags             00000000
+NumberOfRvaAndSizes     00000010
+
+The Data Directory
+Entry 0 0000000000000000 00000000 Export Directory [.edata (or where ever we found it)]
+Entry 1 000000000001c420 00000050 Import Directory [parts of .idata]
+Entry 2 0000000000000000 00000000 Resource Directory [.rsrc]
+Entry 3 0000000000000000 00000000 Exception Directory [.pdata]
+Entry 4 0000000000000000 00000000 Security Directory
+Entry 5 000000000021f000 00000040 Base Relocation Directory [.reloc]
+Entry 6 000000000001d000 0000001c Debug Directory
+Entry 7 0000000000000000 00000000 Description Directory
+Entry 8 0000000000000000 00000000 Special Directory
+Entry 9 0000000000000000 00000000 Thread Storage Directory [.tls]
+Entry a 0000000000000000 00000000 Load Configuration Directory
+Entry b 0000000000000000 00000000 Bound Import Directory
+Entry c 000000000001c5b0 00000140 Import Address Table Directory
+Entry d 0000000000000000 00000000 Delay Import Directory
+Entry e 0000000000000000 00000000 CLR Runtime Header
+Entry f 0000000000000000 00000000 Reserved
+
+The Import Tables:
+  lookup 0001c470 time 00000000 fwd 00000000 name 0001c960 addr 0001c5b0
+
+    DLL Name: user32.dll
+    Hint/Ord  Name
+           0  BeginPaint
+           0  CreateWindowExW
+           0  DefWindowProcW
+           0  DestroyWindow
+           0  DispatchMessageW
+           0  EndPaint
+           0  FillRect
+           0  GetDC
+           0  MsgWaitForMultipleObjects
+           0  PeekMessageW
+           0  RegisterClassExW
+           0  ReleaseDC
+           0  UpdateWindow
+
+  lookup 0001c4e0 time 00000000 fwd 00000000 name 0001c96b addr 0001c620
+
+    DLL Name: gdi32.dll
+    Hint/Ord  Name
+           0  BitBlt
+           0  CreateCompatibleDC
+           0  CreateDIBSection
+           0  CreateSolidBrush
+           0  DeleteDC
+           0  DeleteObject
+           0  SelectObject
+           0  SetDIBitsToDevice
+           0  StretchDIBits
+
+  lookup 0001c530 time 00000000 fwd 00000000 name 0001c975 addr 0001c670
+
+    DLL Name: KERNEL32.dll
+    Hint/Ord  Name
+           0  CloseHandle
+           0  CreatePipe
+           0  CreateProcessW
+           0  ExitProcess
+           0  GetCommandLineW
+           0  GetExitCodeProcess
+           0  GetModuleFileNameW
+           0  GetModuleHandleW
+           0  GetProcAddress
+           0  GetStdHandle
+           0  GetTickCount
+           0  ReadFile
+           0  SetHandleInformation
+           0  WaitForSingleObject
+           0  WriteFile
+

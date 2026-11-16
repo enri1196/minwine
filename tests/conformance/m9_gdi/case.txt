@@ -15,7 +15,9 @@
 # 0503621): "m9 gdi: pass", exit 0, every family ok; the probe's own run in
 # that job (probe r4) showed Windows' DC cache giving BeginPaint another
 # handle than ShowWindow's erase, now the ERASEDC rule.
-# Evidence: docs/m9-evidence/task24-gdi-r1-windows.
+# Native run 43939251533 (r2, built from adbda82, the rule in place):
+# "m9 gdi: pass", exit 0, every family ok.
+# Evidence: docs/m9-evidence/task24-gdi-r2-windows (r1 beside it).
 exe = m9_gdi.exe
 files = m9_gdi_probe.exe
 since = M9
@@ -23,4 +25,4 @@ oracle = no
 timeout-seconds = 300
 profiles = nested-wayland physical-desktop native-windows
 release-profiles = nested-wayland native-windows
-windows-evidence = docs/m9-evidence/task24-gdi-r1-windows
+windows-evidence = docs/m9-evidence/task24-gdi-r2-windows
