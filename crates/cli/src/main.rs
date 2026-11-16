@@ -232,6 +232,9 @@ fn loader_environment(user: &str) -> Vec<(String, String)> {
     let temp = format!(r"{profile}\AppData\Local\Temp");
     vec![
         ("USERNAME".into(), user.into()),
+        ("APPDATA".into(), format!(r"{profile}\AppData\Roaming")),
+        ("LOCALAPPDATA".into(), format!(r"{profile}\AppData\Local")),
+        ("HOMEPATH".into(), format!(r"\Users\{user}")),
         ("USERPROFILE".into(), profile),
         ("TEMP".into(), temp.clone()),
         ("TMP".into(), temp),

@@ -1,0 +1,13 @@
+; Exports of our shell32.dll (M9 Task 22, D325, D326): the known-folder
+; functions the approved programs reach and their relatives. The ID-list
+; and shell-item functions (SHGetKnownFolderIDList, SHGetKnownFolderItem,
+; SHGetFolderLocation, SHGetSpecialFolderLocation) and the rest of the
+; desktop shell are missing exports (D325).
+LIBRARY shell32.dll
+EXPORTS
+SHGetFolderPathA
+SHGetFolderPathW
+SHGetKnownFolderPath
+SHGetSpecialFolderPathA
+SHGetSpecialFolderPathW
+SHSetKnownFolderPath

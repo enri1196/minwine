@@ -1,0 +1,50 @@
+; Exports of our shlwapi.dll (M9 Task 22, D325). Windows Server 2025's
+; shlwapi has its own copy of each Path* helper and kernelbase a second one;
+; native run r2 found them identical on every probe case, so these forward
+; to kernelbase's. PathIsDirectoryA/W is shlwapi's alone, as on Windows.
+; The other shlwapi functions the approved programs import stay missing
+; (D325).
+LIBRARY shlwapi.dll
+EXPORTS
+PathIsDirectoryA
+PathIsDirectoryW
+PathAddBackslashA = kernelbase.PathAddBackslashA
+PathAddBackslashW = kernelbase.PathAddBackslashW
+PathAddExtensionA = kernelbase.PathAddExtensionA
+PathAddExtensionW = kernelbase.PathAddExtensionW
+PathAppendA = kernelbase.PathAppendA
+PathAppendW = kernelbase.PathAppendW
+PathCanonicalizeA = kernelbase.PathCanonicalizeA
+PathCanonicalizeW = kernelbase.PathCanonicalizeW
+PathCombineA = kernelbase.PathCombineA
+PathCombineW = kernelbase.PathCombineW
+PathFileExistsA = kernelbase.PathFileExistsA
+PathFileExistsW = kernelbase.PathFileExistsW
+PathFindExtensionA = kernelbase.PathFindExtensionA
+PathFindExtensionW = kernelbase.PathFindExtensionW
+PathFindFileNameA = kernelbase.PathFindFileNameA
+PathFindFileNameW = kernelbase.PathFindFileNameW
+PathGetDriveNumberA = kernelbase.PathGetDriveNumberA
+PathGetDriveNumberW = kernelbase.PathGetDriveNumberW
+PathIsRelativeA = kernelbase.PathIsRelativeA
+PathIsRelativeW = kernelbase.PathIsRelativeW
+PathIsRootA = kernelbase.PathIsRootA
+PathIsRootW = kernelbase.PathIsRootW
+PathIsUNCA = kernelbase.PathIsUNCA
+PathIsUNCW = kernelbase.PathIsUNCW
+PathQuoteSpacesA = kernelbase.PathQuoteSpacesA
+PathQuoteSpacesW = kernelbase.PathQuoteSpacesW
+PathRemoveBackslashA = kernelbase.PathRemoveBackslashA
+PathRemoveBackslashW = kernelbase.PathRemoveBackslashW
+PathRemoveExtensionA = kernelbase.PathRemoveExtensionA
+PathRemoveExtensionW = kernelbase.PathRemoveExtensionW
+PathRemoveFileSpecA = kernelbase.PathRemoveFileSpecA
+PathRemoveFileSpecW = kernelbase.PathRemoveFileSpecW
+PathRenameExtensionA = kernelbase.PathRenameExtensionA
+PathRenameExtensionW = kernelbase.PathRenameExtensionW
+PathSkipRootA = kernelbase.PathSkipRootA
+PathSkipRootW = kernelbase.PathSkipRootW
+PathStripToRootA = kernelbase.PathStripToRootA
+PathStripToRootW = kernelbase.PathStripToRootW
+PathUnquoteSpacesA = kernelbase.PathUnquoteSpacesA
+PathUnquoteSpacesW = kernelbase.PathUnquoteSpacesW

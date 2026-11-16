@@ -18,6 +18,7 @@ guest-common.workspace = true
 rtl.workspace = true
 manifest.workspace = true
 crt.workspace = true
+shell.workspace = true
 
 [build-dependencies]
 guest-build.workspace = true

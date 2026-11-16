@@ -1237,6 +1237,11 @@ static void child(const WCHAR *arg) {
     PROCESS_INFORMATION pi;
     zero(&si, sizeof si);
     si.cb = sizeof si;
+    // The child prints on this process's standard handles.
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+    si.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
+    si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
     if (!CreateProcessW(exe, cl, 0, 0, TRUE, 0, 0, 0, &si, &pi)) {
         obs("persist-child-error", "", GetLastError());
         return;

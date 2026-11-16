@@ -472,6 +472,8 @@ each DLL's `build.rs`.
 | combase.dll (M9 Task 21) | `0x3FF8_0A00_0000` |
 | ole32.dll (M9 Task 21) | `0x3FF8_0B00_0000` |
 | oleaut32.dll (M9 Task 21) | `0x3FF8_0C00_0000` |
+| shlwapi.dll (M9 Task 22) | `0x3FF8_0D00_0000` |
+| shell32.dll (M9 Task 22) | `0x3FF8_0E00_0000` |
 
 They sit just below the end of the guest range. Windows uses
 `0x7FF8_xxxx_xxxx`, but on Linux that is where host mappings live (D27).

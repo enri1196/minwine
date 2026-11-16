@@ -1,0 +1,60 @@
+//! Functions imported from our ntdll.dll, kernelbase.dll and combase.dll, through the import libraries
+//! guest-build generates from their `exports.def`.
+//!
+//! Each import gets a safe wrapper of the same name: the arguments are
+//! integers and guest pointers (numbers). On a host `cargo check` there is
+//! nothing to link, so the wrappers are compiled to a fail-fast there.
+
+macro_rules! imports {
+    ($lib:literal, $raw:ident; $( fn $name:ident($($arg:ident: $ty:ty),* $(,)?) -> $ret:ty; )*) => {
+        #[cfg(windows)]
+        mod $raw {
+            #[link(name = $lib, kind = "dylib")]
+            unsafe extern "system" {
+                $( pub fn $name($($arg: $ty),*) -> $ret; )*
+            }
+        }
+        $(
+            #[allow(clippy::too_many_arguments, dead_code)]
+            pub fn $name($($arg: $ty),*) -> $ret {
+                #[cfg(windows)]
+                {
+                    // SAFETY: an export of our own DLL with this exact
+                    // signature (see its source); every argument is a
+                    // plain integer or a guest pointer passed through.
+                    unsafe { $raw::$name($($arg),*) }
+                }
+                #[cfg(not(windows))]
+                {
+                    let _ = ($($arg,)*);
+                    guest_common::rt::fail_fast(nt_types::NtStatus::NOT_IMPLEMENTED)
+                }
+            }
+        )*
+    };
+}
+
+imports! { "minwine_ntdll", raw_ntdll;
+    fn NtQueryKey(key: u64, class: u32, buf: u64, len: u32, result: u64) -> u32;
+}
+
+imports! { "minwine_kernelbase", raw_kernelbase;
+    fn RegOpenKeyExW(key: u64, sub: u64, options: u32, sam: u32, out: u64) -> u32;
+    fn RegCreateKeyExW(key: u64, sub: u64, reserved: u32, class: u64, options: u32, sam: u32, sa: u64, out: u64, disp: u64) -> u32;
+    fn RegOpenCurrentUser(sam: u32, out: u64) -> u32;
+    fn RegCloseKey(key: u64) -> u32;
+    fn RegGetValueW(key: u64, sub: u64, name: u64, flags: u32, ty: u64, data: u64, size: u64) -> u32;
+    fn RegSetValueExW(key: u64, name: u64, reserved: u32, ty: u32, data: u64, size: u32) -> u32;
+    fn ExpandEnvironmentStringsW(src: u64, dst: u64, size: u32) -> u32;
+    fn GetEnvironmentVariableW(name: u64, buf: u64, size: u32) -> u32;
+    fn GetFileAttributesW(name: u64) -> u32;
+    fn CreateDirectoryW(name: u64, sa: u64) -> u32;
+    fn GetWindowsDirectoryW(buf: u64, size: u32) -> u32;
+    fn GetLastError() -> u32;
+    fn SetLastError(e: u32) -> ();
+    fn WideCharToMultiByte(cp: u32, flags: u32, src: u64, len: i32, dst: u64, cap: i32, default: u64, used: u64) -> i32;
+}
+
+imports! { "minwine_combase", raw_combase;
+    fn CoTaskMemAlloc(size: u64) -> u64;
+}

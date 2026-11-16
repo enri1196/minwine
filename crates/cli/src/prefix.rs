@@ -4,6 +4,8 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use shell::known::{self, Fixed};
+
 pub struct Prefix {
     pub drive_c: PathBuf,
     pub user: String,
@@ -88,6 +90,65 @@ fn write_store(drive_c: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// Where a fixed known folder lives below `drive_c`, for `user` (D326).
+fn fixed_dir(f: Fixed, user: &str) -> Option<String> {
+    Some(match f {
+        Fixed::Profile => format!("Users/{user}"),
+        Fixed::Public => "Users/Public".into(),
+        Fixed::ProgramData => "ProgramData".into(),
+        Fixed::UserProfiles => "Users".into(),
+        Fixed::Windows => "Windows".into(),
+        Fixed::System => "Windows/System32".into(),
+        Fixed::SystemX86 => "Windows/SysWOW64".into(),
+        Fixed::Fonts => "Windows/Fonts".into(),
+        Fixed::Resources => "Windows/resources".into(),
+        Fixed::LocalizedResources => "Windows/resources/0409".into(),
+        Fixed::ProgramFiles => "Program Files".into(),
+        Fixed::ProgramFilesX86 => "Program Files (x86)".into(),
+        Fixed::CommonFiles => "Program Files/Common Files".into(),
+        Fixed::CommonFilesX86 => "Program Files (x86)/Common Files".into(),
+        Fixed::None => return None,
+    })
+}
+
+/// The known folders a new Windows profile has (D326: the folders native
+/// run r2's profile had), for `user` and the default user, made where
+/// missing. Done once per prefix and user, then remembered by a marker
+/// beside `drive_c`, so an existing prefix gains them on its next start.
+fn known_folders(path: &Path, drive_c: &Path, user: &str) -> io::Result<()> {
+    let marker = path.join(format!(".known-folders-1-{user}"));
+    if marker.exists() {
+        return Ok(());
+    }
+    // The User Shell Folders paths first, in their spelling (`Startup`,
+    // where the folder table's default says `StartUp`); the table's
+    // folders then reuse them, whatever their case.
+    for (_, rel) in registry::seed::USER_SHELL_FOLDERS {
+        for u in [user, "Default"] {
+            ensure_dir(drive_c, &format!("Users/{u}/{}", rel.replace('\\', "/")))?;
+        }
+    }
+    for (_, var, rel) in registry::seed::COMMON_SHELL_FOLDERS {
+        let base = if var == "PUBLIC" { "Users/Public" } else { "ProgramData" };
+        let rel = rel.replace('\\', "/");
+        ensure_dir(drive_c, &if rel.is_empty() { base.to_string() } else { format!("{base}/{rel}") })?;
+    }
+    for i in known::new_profile_folders() {
+        let mut parts: Vec<&str> = Vec::new();
+        let base = known::default_rel(i, |r| parts.push(r));
+        let users: &[&str] = if base == Fixed::Profile { &[user, "Default"] } else { &[user] };
+        for u in users {
+            let Some(mut rel) = fixed_dir(base, u) else { continue };
+            for p in &parts {
+                rel.push('/');
+                rel.push_str(&p.replace('\\', "/"));
+            }
+            ensure_dir(drive_c, &rel)?;
+        }
+    }
+    fs::write(marker, b"")
+}
+
 impl Prefix {
     pub fn new(path: &Path, user: Option<&str>) -> io::Result<Self> {
         let user = user.filter(|u| valid_component(u)).unwrap_or("minwine").to_string();
@@ -98,6 +159,7 @@ impl Prefix {
             ensure_dir(&drive_c, dir)?;
         }
         ensure_dir(&drive_c, &format!("Users/{user}/AppData/Local/Temp"))?;
+        known_folders(path, &drive_c, &user)?;
         // The registry store with its user identity (D304). A failure here
         // does not stop the run: the first registry access opens the store
         // again and reports the error to the program.
@@ -165,6 +227,37 @@ mod tests {
         Prefix::new(&base, Some("tester")).unwrap();
         assert_eq!(fs::read_to_string(&first).unwrap(), "edited", "an existing file stays");
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_new_prefix_has_the_known_folders_of_a_new_profile() {
+        let base = std::env::temp_dir().join(format!("minwine-prefix-known-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        // An existing prefix made before them: no known folders yet.
+        fs::create_dir_all(base.join("drive_c/Users/tester/Documents")).unwrap();
+        Prefix::new(&base, Some("tester")).unwrap();
+        let c = base.join("drive_c");
+        for d in [
+            "Users/tester/AppData/Roaming/Microsoft/Windows/SendTo",
+            "Users/tester/AppData/LocalLow",
+            "Users/tester/Downloads",
+            "Users/tester/Saved Games",
+            "Users/Default/Desktop",
+            "Users/Public/Music",
+            "ProgramData/Microsoft/Windows/Start Menu/Programs/Startup",
+            "Program Files (x86)/Common Files",
+            "Windows/Fonts",
+        ] {
+            assert!(c.join(d).is_dir(), "{d}");
+        }
+        // Not made: library files, the localized resources, Sample Music.
+        assert!(!c.join("Users/tester/AppData/Roaming/Microsoft/Windows/Libraries/Documents.library-ms").exists());
+        assert!(!c.join("Windows/resources/0409").exists());
+        // A folder the user removed stays removed.
+        fs::remove_dir(c.join("Users/tester/Downloads")).unwrap();
+        Prefix::new(&base, Some("tester")).unwrap();
+        assert!(!c.join("Users/tester/Downloads").exists());
+        fs::remove_dir_all(base).unwrap();
     }
 
     #[test]

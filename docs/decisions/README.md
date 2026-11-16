@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-324 entries: 313 active, 11 superseded.
+327 entries: 316 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -203,7 +203,7 @@ is in `claude.md`, section "Decisions".
 | D176 | Applying the approved Windows mapping amendments (M8b Task 17) | active | M8b | — | — | [D176-applying-the-approved-windows-mapping-amendments-m8b-task-17.md](D176-applying-the-approved-windows-mapping-amendments-m8b-task-17.md) |
 | D177 | Retained locale, classification and UTC clock subset (M8b Task 18) | active | M8b | D192, D206 | — | [D177-retained-locale-classification-and-utc-clock-subset-m8b-task-18.md](D177-retained-locale-classification-and-utc-clock-subset-m8b-task-18.md) |
 | D178 | Task 19's reached corpus blockers: what is implemented and what is a scope conflict (M8b Task 19) | active | M8b | D204 | — | [D178-task-19s-reached-corpus-blockers-what-is-implemented-and-what-is-a-scope-conflict-m8b-task-19.md](D178-task-19s-reached-corpus-blockers-what-is-implemented-and-what-is-a-scope-conflict-m8b-task-19.md) |
-| D179 | Scope conflicts and three later blockers tagged, cheap blockers implemented (M8b Task 19 follow-up) | active | M8b | D302 | — | [D179-scope-conflicts-and-three-later-blockers-tagged-cheap-blockers-implemented-m8b-task-19-follow-up.md](D179-scope-conflicts-and-three-later-blockers-tagged-cheap-blockers-implemented-m8b-task-19-follow-up.md) |
+| D179 | Scope conflicts and three later blockers tagged, cheap blockers implemented (M8b Task 19 follow-up) | active | M8b | D302, D327 | — | [D179-scope-conflicts-and-three-later-blockers-tagged-cheap-blockers-implemented-m8b-task-19-follow-up.md](D179-scope-conflicts-and-three-later-blockers-tagged-cheap-blockers-implemented-m8b-task-19-follow-up.md) |
 | D180 | The printf fprintf-to-file throughput workload (M8b Task 20) | active | M8b | — | — | [D180-the-printf-fprintf-to-file-throughput-workload-m8b-task-20.md](D180-the-printf-fprintf-to-file-throughput-workload-m8b-task-20.md) |
 | D181 | Approved Task 21 scope reconciliation and retained missing APIs (M8b) | active | M8b | — | — | [D181-approved-task-21-scope-reconciliation-and-retained-missing-apis-m8b.md](D181-approved-task-21-scope-reconciliation-and-retained-missing-apis-m8b.md) |
 | D182 | Task 21 phase 3: corpus-required CRT exports and the oracle (M8b) | active | M8b | D204 | — | [D182-task-21-phase-3-corpus-required-crt-exports-and-the-oracle-m8b.md](D182-task-21-phase-3-corpus-required-crt-exports-and-the-oracle-m8b.md) |
@@ -349,5 +349,8 @@ is in `claude.md`, section "Decisions".
 | D322 | M9 Task 21: server DLLs, host apartments and table marshal data (amends D319, D320) | active | M9 | — | — | [D322-m9-task-21-server-dlls-host-apartments-and-table-marshal-data-amends-d319-d320.md](D322-m9-task-21-server-dlls-host-apartments-and-table-marshal-data-amends-d319-d320.md) |
 | D323 | The wait and wake paths: polling waits, a lock-free shutdown check and reused wait outcomes (M9) | active | M9 | — | — | [D323-the-wait-and-wake-paths-polling-waits-a-lock-free-shutdown-check-and-reused-wait-outcomes-m9.md](D323-the-wait-and-wake-paths-polling-waits-a-lock-free-shutdown-check-and-reused-wait-outcomes-m9.md) |
 | D324 | SRW locks spin before waiting, and the thread pool keeps one polling worker and its nodes (M9) | active | M9 | — | — | [D324-srw-locks-spin-before-waiting-and-the-thread-pool-keeps-one-polling-worker-and-its-nodes-m9.md](D324-srw-locks-spin-before-waiting-and-the-thread-pool-keeps-one-polling-worker-and-its-nodes-m9.md) |
+| D325 | M9 Task 22: shell32, shlwapi and kernelbase layout, and the imported-only shell breadth | active | M9 | — | — | [D325-m9-task-22-shell32-shlwapi-and-kernelbase-layout-and-the-imported-only-shell-breadth.md](D325-m9-task-22-shell32-shlwapi-and-kernelbase-layout-and-the-imported-only-shell-breadth.md) |
+| D326 | M9 Task 22: known folders: the folder table, resolution, redirection and the new prefix | active | M9 | — | — | [D326-m9-task-22-known-folders-the-folder-table-resolution-redirection-and-the-new-prefix.md](D326-m9-task-22-known-folders-the-folder-table-resolution-redirection-and-the-new-prefix.md) |
+| D327 | M9 Task 22: the path helpers' exact rules, and the indirect-string interface (amends D179) | active | M9 | — | — | [D327-m9-task-22-the-path-helpers-exact-rules-and-the-indirect-string-interface-amends-d179.md](D327-m9-task-22-the-path-helpers-exact-rules-and-the-indirect-string-interface-amends-d179.md) |
 
 <!-- index:end -->

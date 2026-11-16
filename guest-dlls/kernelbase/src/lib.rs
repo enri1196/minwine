@@ -52,6 +52,7 @@ pub mod process;
 pub mod registry;
 pub mod registry_a;
 pub mod resource;
+pub mod shlwapi;
 pub mod string;
 pub mod sync;
 pub mod thread;

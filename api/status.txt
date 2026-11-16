@@ -517,7 +517,68 @@ kernelbase.dll LocalSystemTimeToLocalFileTime               tested   tests=confo
 kernelbase.dll LocalUnlock                                  tested   tests=conformance:k32_more
 kernelbase.dll LockFile                                     tested   tests=conformance:k32_basics,conformance:k32_selfcheck,conformance:m9_locks
 kernelbase.dll LockFileEx                                   tested   tests=conformance:k32_more,broker::tests::m4,conformance:m9_locks
-kernelbase.dll PathCchSkipRoot                         partial    # D179: drive, UNC and rooted roots; device prefixes unmodelled; NULL is E_INVALIDARG (unverified)
+# Path helpers (M9 Task 22, D325, D327): shlwapi's legacy set and
+# api-ms-win-core-path, the rules of crates/shell, replayed against native
+# run r2 (shell::evidence) and run by the probe under the fixture.
+kernelbase.dll PathAddBackslashA                          tested   tests=conformance:m9_known_folders,shell::evidence   # every native r2 case, buffers included (D327); no \\?\ paths in the A form
+kernelbase.dll PathAddBackslashW                          tested   tests=conformance:m9_known_folders,shell::evidence   # every native r2 case, buffers included (D327)
+kernelbase.dll PathAddExtensionA                          tested   tests=conformance:m9_known_folders,shell::evidence   # every native r2 case, buffers included (D327); no \\?\ paths in the A form
+kernelbase.dll PathAddExtensionW                          tested   tests=conformance:m9_known_folders,shell::evidence   # every native r2 case, buffers included (D327)
+kernelbase.dll PathAppendA                                tested   tests=conformance:m9_known_folders,shell::evidence   # every native r2 case, buffers included (D327); no \\?\ paths in the A form
+kernelbase.dll PathAppendW                                tested   tests=conformance:m9_known_folders,shell::evidence   # every native r2 case, buffers included (D327)
+kernelbase.dll PathCanonicalizeA                          tested   tests=conformance:m9_known_folders,shell::evidence   # every native r2 case, buffers included (D327); no \\?\ paths in the A form
+kernelbase.dll PathCanonicalizeW                          tested   tests=conformance:m9_known_folders,shell::evidence   # every native r2 case, buffers included (D327)
+kernelbase.dll PathCchAddBackslash                        tested   tests=conformance:m9_known_folders,shell::evidence   # every native r2 case, buffers included (D327)
+kernelbase.dll PathCchAddBackslashEx                      tested   tests=conformance:m9_known_folders,shell::evidence   # every native r2 case, buffers included (D327)
+kernelbase.dll PathCchAddExtension                        tested   tests=conformance:m9_known_folders,shell::evidence   # every native r2 case, buffers included (D327)
+kernelbase.dll PathCchAppend                              tested   tests=conformance:m9_known_folders,shell::evidence   # every native r2 case, buffers included (D327)
+kernelbase.dll PathCchAppendEx                            tested   tests=conformance:m9_known_folders,shell::evidence   # every native r2 case, buffers included (D327)
+kernelbase.dll PathCchCanonicalize                        tested   tests=conformance:m9_known_folders,shell::evidence   # every native r2 case, buffers included (D327)
+kernelbase.dll PathCchCanonicalizeEx                      tested   tests=conformance:m9_known_folders,shell::evidence   # every native r2 case, buffers included (D327)
+kernelbase.dll PathCchCombine                             tested   tests=conformance:m9_known_folders,shell::evidence   # every native r2 case, buffers included (D327)
+kernelbase.dll PathCchCombineEx                           tested   tests=conformance:m9_known_folders,shell::evidence   # every native r2 case, buffers included (D327)
+kernelbase.dll PathCchFindExtension                       tested   tests=conformance:m9_known_folders,shell::evidence   # every native r2 case, buffers included (D327)
+kernelbase.dll PathCchIsRoot                              tested   tests=conformance:m9_known_folders,shell::evidence   # every native r2 case, buffers included (D327)
+kernelbase.dll PathCchRemoveBackslash                     tested   tests=conformance:m9_known_folders,shell::evidence   # every native r2 case, buffers included (D327)
+kernelbase.dll PathCchRemoveBackslashEx                   tested   tests=conformance:m9_known_folders,shell::evidence   # every native r2 case, buffers included (D327)
+kernelbase.dll PathCchRemoveExtension                     tested   tests=conformance:m9_known_folders,shell::evidence   # every native r2 case, buffers included (D327)
+kernelbase.dll PathCchRemoveFileSpec                      tested   tests=conformance:m9_known_folders,shell::evidence   # every native r2 case, buffers included (D327)
+kernelbase.dll PathCchRenameExtension                     tested   tests=conformance:m9_known_folders,shell::evidence   # every native r2 case, buffers included (D327)
+kernelbase.dll PathCchSkipRoot                            tested   tests=conformance:m9_known_folders,shell::evidence   # every native r2 case, buffers included (D327)
+kernelbase.dll PathCchStripPrefix                         tested   tests=conformance:m9_known_folders,shell::evidence   # every native r2 case, buffers included (D327)
+kernelbase.dll PathCchStripToRoot                         tested   tests=conformance:m9_known_folders,shell::evidence   # every native r2 case, buffers included (D327)
+kernelbase.dll PathCombineA                               tested   tests=conformance:m9_known_folders,shell::evidence   # every native r2 case, buffers included (D327); no \\?\ paths in the A form
+kernelbase.dll PathCombineW                               tested   tests=conformance:m9_known_folders,shell::evidence   # every native r2 case, buffers included (D327)
+kernelbase.dll PathFileExistsA                            partial  tests=conformance:m9_known_folders,shell::evidence   # GetFileAttributes' answer for device, UNC and malformed names (D325, D327)
+kernelbase.dll PathFileExistsW                            partial  tests=conformance:m9_known_folders,shell::evidence   # GetFileAttributes' answer for device, UNC and malformed names (D325, D327)
+kernelbase.dll PathFindExtensionA                         tested   tests=conformance:m9_known_folders,shell::evidence   # every native r2 case, buffers included (D327); no \\?\ paths in the A form
+kernelbase.dll PathFindExtensionW                         tested   tests=conformance:m9_known_folders,shell::evidence   # every native r2 case, buffers included (D327)
+kernelbase.dll PathFindFileNameA                          tested   tests=conformance:m9_known_folders,shell::evidence   # every native r2 case, buffers included (D327); no \\?\ paths in the A form
+kernelbase.dll PathFindFileNameW                          tested   tests=conformance:m9_known_folders,shell::evidence   # every native r2 case, buffers included (D327)
+kernelbase.dll PathGetDriveNumberA                        tested   tests=conformance:m9_known_folders,shell::evidence   # every native r2 case, buffers included (D327); no \\?\ paths in the A form
+kernelbase.dll PathGetDriveNumberW                        tested   tests=conformance:m9_known_folders,shell::evidence   # every native r2 case, buffers included (D327)
+kernelbase.dll PathIsRelativeA                            tested   tests=conformance:m9_known_folders,shell::evidence   # every native r2 case, buffers included (D327); no \\?\ paths in the A form
+kernelbase.dll PathIsRelativeW                            tested   tests=conformance:m9_known_folders,shell::evidence   # every native r2 case, buffers included (D327)
+kernelbase.dll PathIsRootA                                tested   tests=conformance:m9_known_folders,shell::evidence   # every native r2 case, buffers included (D327); no \\?\ paths in the A form
+kernelbase.dll PathIsRootW                                tested   tests=conformance:m9_known_folders,shell::evidence   # every native r2 case, buffers included (D327)
+kernelbase.dll PathIsUNCA                                 tested   tests=conformance:m9_known_folders,shell::evidence   # every native r2 case, buffers included (D327); no \\?\ paths in the A form
+kernelbase.dll PathIsUNCW                                 tested   tests=conformance:m9_known_folders,shell::evidence   # every native r2 case, buffers included (D327)
+kernelbase.dll PathQuoteSpacesA                           tested   tests=conformance:m9_known_folders,shell::evidence   # every native r2 case, buffers included (D327); no \\?\ paths in the A form
+kernelbase.dll PathQuoteSpacesW                           tested   tests=conformance:m9_known_folders,shell::evidence   # every native r2 case, buffers included (D327)
+kernelbase.dll PathRemoveBackslashA                       tested   tests=conformance:m9_known_folders,shell::evidence   # every native r2 case, buffers included (D327); no \\?\ paths in the A form
+kernelbase.dll PathRemoveBackslashW                       tested   tests=conformance:m9_known_folders,shell::evidence   # every native r2 case, buffers included (D327)
+kernelbase.dll PathRemoveExtensionA                       tested   tests=conformance:m9_known_folders,shell::evidence   # every native r2 case, buffers included (D327); no \\?\ paths in the A form
+kernelbase.dll PathRemoveExtensionW                       tested   tests=conformance:m9_known_folders,shell::evidence   # every native r2 case, buffers included (D327)
+kernelbase.dll PathRemoveFileSpecA                        tested   tests=conformance:m9_known_folders,shell::evidence   # every native r2 case, buffers included (D327); no \\?\ paths in the A form
+kernelbase.dll PathRemoveFileSpecW                        tested   tests=conformance:m9_known_folders,shell::evidence   # every native r2 case, buffers included (D327)
+kernelbase.dll PathRenameExtensionA                       tested   tests=conformance:m9_known_folders,shell::evidence   # every native r2 case, buffers included (D327); no \\?\ paths in the A form
+kernelbase.dll PathRenameExtensionW                       tested   tests=conformance:m9_known_folders,shell::evidence   # every native r2 case, buffers included (D327)
+kernelbase.dll PathSkipRootA                              tested   tests=conformance:m9_known_folders,shell::evidence   # every native r2 case, buffers included (D327); no \\?\ paths in the A form
+kernelbase.dll PathSkipRootW                              tested   tests=conformance:m9_known_folders,shell::evidence   # every native r2 case, buffers included (D327)
+kernelbase.dll PathStripToRootA                           tested   tests=conformance:m9_known_folders,shell::evidence   # every native r2 case, buffers included (D327); no \\?\ paths in the A form
+kernelbase.dll PathStripToRootW                           tested   tests=conformance:m9_known_folders,shell::evidence   # every native r2 case, buffers included (D327)
+kernelbase.dll PathUnquoteSpacesA                         tested   tests=conformance:m9_known_folders,shell::evidence   # every native r2 case, buffers included (D327); no \\?\ paths in the A form
+kernelbase.dll PathUnquoteSpacesW                         tested   tests=conformance:m9_known_folders,shell::evidence   # every native r2 case, buffers included (D327)
 kernelbase.dll lstrcat                                      tested   tests=conformance:k32_more   # (alias of lstrcatA)
 kernelbase.dll lstrcatA                                     tested   tests=conformance:k32_more
 kernelbase.dll lstrcatW                                     tested   tests=conformance:k32_more
@@ -2648,3 +2709,15 @@ oleaut32.dll GetErrorInfo                              partial  tests=conformanc
 oleaut32.dll SetErrorInfo                              partial  tests=conformance:m9_com,conformance:m9_com_nowindow   # (D321)
 oleaut32.dll CreateErrorInfo                           partial  tests=conformance:m9_com,conformance:m9_com_nowindow   # (D321)
 oleaut32.dll SafeArrayCreateVector                     partial  tests=conformance:m9_com,conformance:m9_com_nowindow   # (D321)
+
+# shlwapi and shell32 (M9 Task 22, D325, D326). shlwapi's Path* helpers
+# forward to kernelbase; PathIsDirectory is its own. shell32 has the
+# known-folder functions only.
+shlwapi.dll PathIsDirectoryA                           partial  tests=conformance:m9_known_folders,shell::evidence   # GetFileAttributes' answer for device, UNC and malformed names (D325)
+shlwapi.dll PathIsDirectoryW                           partial  tests=conformance:m9_known_folders,shell::evidence   # GetFileAttributes' answer for device, UNC and malformed names (D325)
+shell32.dll SHGetFolderPathA                           partial  tests=conformance:m9_known_folders,shell::evidence   # no token objects; no per-process cache (D326)
+shell32.dll SHGetFolderPathW                           partial  tests=conformance:m9_known_folders,shell::evidence   # no token objects; no per-process cache (D326)
+shell32.dll SHGetKnownFolderPath                       partial  tests=conformance:m9_known_folders,shell::evidence   # no token objects, no desktop.ini or read-only attribute on creation, no per-process cache (D326)
+shell32.dll SHGetSpecialFolderPathA                    partial  tests=conformance:m9_known_folders,shell::evidence   # as SHGetFolderPathA (D326)
+shell32.dll SHGetSpecialFolderPathW                    partial  tests=conformance:m9_known_folders,shell::evidence   # as SHGetFolderPathW (D326)
+shell32.dll SHSetKnownFolderPath                       partial  tests=conformance:m9_known_folders,shell::evidence   # current user only; the Shell Folders value written too (D326)

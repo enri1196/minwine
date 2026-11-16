@@ -1,0 +1,27 @@
+//! Known folders and the shell path helpers' pure logic (M9 Task 22).
+//!
+//! `no_std`, no allocator, no `unsafe`: kernelbase, shlwapi and shell32
+//! call it over guest strings through [`text::Text`], and the host tests it
+//! with what the native probe runs printed
+//! (`docs/m9-evidence/task22-shell-probe-r*-windows/`). The pieces:
+//!
+//! - [`text`]: a NUL-terminated string in a caller's buffer, by unit;
+//! - [`legacy`]: shlwapi's `Path*` helpers (A and W), in place, with the
+//!   writes Windows makes;
+//! - [`cch`]: the `PathCch*` functions: roots, canonicalization, sized
+//!   buffers and their HRESULTs;
+//! - [`known`]: the known-folder table, CSIDLs and how a folder's path is
+//!   made;
+//! - [`indirect`]: the `@file,-id` indirect string form, for Task 41.
+
+#![no_std]
+
+pub mod cch;
+pub mod hr;
+pub mod indirect;
+pub mod known;
+pub mod legacy;
+pub mod text;
+
+#[cfg(test)]
+mod tests;

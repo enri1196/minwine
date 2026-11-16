@@ -12,7 +12,7 @@ use crate::tree::{ROOT, flags};
 use crate::{Error, HiveKind, utf16};
 
 /// The newest seed level.
-pub const LEVEL: u32 = 2;
+pub const LEVEL: u32 = 3;
 
 pub const REG_SZ: u32 = 1;
 pub const REG_EXPAND_SZ: u32 = 2;
@@ -168,11 +168,120 @@ fn entries(ctx: &Context<'_>) -> Vec<Entry> {
     ]
 }
 
+/// HKCU's User Shell Folders values, as native run r2 of the M9 Task 22
+/// probe dumped them (D326): name and path below the profile.
+pub const USER_SHELL_FOLDERS: [(&str, &str); 20] = [
+    ("AppData", "AppData\\Roaming"),
+    ("Cache", "AppData\\Local\\Microsoft\\Windows\\INetCache"),
+    ("Cookies", "AppData\\Local\\Microsoft\\Windows\\INetCookies"),
+    ("Desktop", "Desktop"),
+    ("Favorites", "Favorites"),
+    ("History", "AppData\\Local\\Microsoft\\Windows\\History"),
+    ("Local AppData", "AppData\\Local"),
+    ("My Music", "Music"),
+    ("My Pictures", "Pictures"),
+    ("My Video", "Videos"),
+    ("NetHood", "AppData\\Roaming\\Microsoft\\Windows\\Network Shortcuts"),
+    ("Personal", "Documents"),
+    ("PrintHood", "AppData\\Roaming\\Microsoft\\Windows\\Printer Shortcuts"),
+    ("Programs", "AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs"),
+    ("Recent", "AppData\\Roaming\\Microsoft\\Windows\\Recent"),
+    ("SendTo", "AppData\\Roaming\\Microsoft\\Windows\\SendTo"),
+    ("Start Menu", "AppData\\Roaming\\Microsoft\\Windows\\Start Menu"),
+    ("Startup", "AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup"),
+    ("Templates", "AppData\\Roaming\\Microsoft\\Windows\\Templates"),
+    ("{374DE290-123F-4565-9164-39C4925E467B}", "Downloads"),
+];
+
+/// HKLM's User Shell Folders values (run r2): name, variable, path below
+/// it.
+pub const COMMON_SHELL_FOLDERS: [(&str, &str, &str); 11] = [
+    ("Common AppData", "ProgramData", ""),
+    ("Common Desktop", "PUBLIC", "Desktop"),
+    ("Common Documents", "PUBLIC", "Documents"),
+    ("Common Programs", "ProgramData", "Microsoft\\Windows\\Start Menu\\Programs"),
+    ("Common Start Menu", "ProgramData", "Microsoft\\Windows\\Start Menu"),
+    ("Common Startup", "ProgramData", "Microsoft\\Windows\\Start Menu\\Programs\\Startup"),
+    ("Common Templates", "ProgramData", "Microsoft\\Windows\\Templates"),
+    ("CommonMusic", "PUBLIC", "Music"),
+    ("CommonPictures", "PUBLIC", "Pictures"),
+    ("CommonVideo", "PUBLIC", "Videos"),
+    ("{3D644C9B-1FB8-4f30-9B45-F670235F79C0}", "PUBLIC", "Downloads"),
+];
+
+/// `var`'s value in a new prefix (the fallback environment, D326).
+fn common_base(var: &str) -> &'static str {
+    if var == "PUBLIC" { "C:\\Users\\Public" } else { "C:\\ProgramData" }
+}
+
+fn joined(a: &str, b: &str) -> String {
+    if b.is_empty() { a.to_string() } else { format!("{a}\\{b}") }
+}
+
+/// Level 3 (M9 Task 22, D326): the known folders' registry values.
+fn known_folder_entries(ctx: &Context<'_>) -> Vec<Entry> {
+    use HiveKind::{Machine, User};
+    let key = |hive, path| Entry { level: 3, hive, path, flags: 0, values: Vec::new() };
+    let profile = format!("C:\\Users\\{}", ctx.user);
+    let usf =
+        USER_SHELL_FOLDERS.iter().map(|(n, rel)| (*n, REG_EXPAND_SZ, sz(&joined("%USERPROFILE%", rel)))).collect();
+    let mut sf: Vec<(&'static str, u32, Vec<u8>)> = vec![(
+        "!Do not use this registry key",
+        REG_SZ,
+        sz("Use the SHGetFolderPath or SHGetKnownFolderPath function instead"),
+    )];
+    sf.extend(USER_SHELL_FOLDERS.iter().map(|(n, rel)| (*n, REG_SZ, sz(&joined(&profile, rel)))));
+    let common_usf = COMMON_SHELL_FOLDERS
+        .iter()
+        .map(|(n, var, rel)| (*n, REG_EXPAND_SZ, sz(&joined(&format!("%{var}%"), rel))))
+        .collect();
+    let common_sf =
+        COMMON_SHELL_FOLDERS.iter().map(|(n, var, rel)| (*n, REG_SZ, sz(&joined(common_base(var), rel)))).collect();
+    let pf = |s: &str| (REG_SZ, sz(s));
+    vec![
+        Entry { values: usf, ..key(User, r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders") },
+        Entry { values: sf, ..key(User, r"Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders") },
+        Entry {
+            values: common_usf,
+            ..key(Machine, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders")
+        },
+        Entry {
+            values: common_sf,
+            ..key(Machine, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders")
+        },
+        // ProfileList's machine-wide profiles (run r2's registry family).
+        Entry {
+            values: vec![
+                ("Default", REG_EXPAND_SZ, sz(r"%SystemDrive%\Users\Default")),
+                ("ProgramData", REG_EXPAND_SZ, sz(r"%SystemDrive%\ProgramData")),
+                ("Public", REG_EXPAND_SZ, sz(r"%SystemDrive%\Users\Public")),
+            ],
+            ..key(Machine, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList")
+        },
+        // Program Files, where Windows keeps it for programs and the shell.
+        Entry {
+            values: [
+                ("ProgramFilesDir", pf(r"C:\Program Files")),
+                ("ProgramFilesDir (x86)", pf(r"C:\Program Files (x86)")),
+                ("ProgramW6432Dir", pf(r"C:\Program Files")),
+                ("CommonFilesDir", pf(r"C:\Program Files\Common Files")),
+                ("CommonFilesDir (x86)", pf(r"C:\Program Files (x86)\Common Files")),
+                ("CommonW6432Dir", pf(r"C:\Program Files\Common Files")),
+            ]
+            .into_iter()
+            .map(|(n, (t, v))| (n, t, v))
+            .collect(),
+            ..key(Machine, r"SOFTWARE\Microsoft\Windows\CurrentVersion")
+        },
+    ]
+}
+
 /// Add the entries of `hive` newer than the tree's seed level, where
 /// missing, and raise the level to [`LEVEL`].
 pub(crate) fn apply(txn: &mut Txn<'_>, hive: HiveKind, ctx: &Context<'_>) -> Result<(), Error> {
     let from = txn.tree().seed_level();
-    for e in entries(ctx).into_iter().filter(|e| e.hive == hive && e.level > from) {
+    let all = entries(ctx).into_iter().chain(known_folder_entries(ctx));
+    for e in all.filter(|e| e.hive == hive && e.level > from) {
         let comps: Vec<&str> = e.path.split('\\').collect();
         let mut id = ROOT;
         for (i, c) in comps.iter().enumerate() {

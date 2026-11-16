@@ -29,14 +29,26 @@ pub const MAX_ENVIRONMENT: usize = 1 << 20;
 
 /// Prefix defaults for the fallback user minwine. The CLI supplies the
 /// selected prefix user; --env overrides come last. Host variables stay host-side.
-pub const BASE_ENVIRONMENT: [(&str, &str); 15] = [
+/// The known folders' variables are Windows' (M9 Task 22, D326).
+pub const BASE_ENVIRONMENT: [(&str, &str); 26] = [
+    ("ALLUSERSPROFILE", r"C:\ProgramData"),
+    ("APPDATA", r"C:\Users\minwine\AppData\Roaming"),
+    ("CommonProgramFiles", r"C:\Program Files\Common Files"),
+    ("CommonProgramFiles(x86)", r"C:\Program Files (x86)\Common Files"),
+    ("CommonProgramW6432", r"C:\Program Files\Common Files"),
     ("COMPUTERNAME", "MINWINE"),
+    ("HOMEDRIVE", "C:"),
+    ("HOMEPATH", r"\Users\minwine"),
+    ("LOCALAPPDATA", r"C:\Users\minwine\AppData\Local"),
     ("OS", "Windows_NT"),
     ("PATH", r"C:\Windows\System32;C:\Windows"),
     ("PATHEXT", ".COM;.EXE;.BAT;.CMD"),
     ("PROCESSOR_ARCHITECTURE", "AMD64"),
     ("ProgramData", r"C:\ProgramData"),
     ("ProgramFiles", r"C:\Program Files"),
+    ("ProgramFiles(x86)", r"C:\Program Files (x86)"),
+    ("ProgramW6432", r"C:\Program Files"),
+    ("PUBLIC", r"C:\Users\Public"),
     ("SystemDrive", "C:"),
     ("SystemRoot", SYSTEM_ROOT),
     ("TEMP", r"C:\Users\minwine\AppData\Local\Temp"),

@@ -1,0 +1,18 @@
+# M9 Task 22 (D325 to D327): known folders and the path helpers,
+# self-checking (tests/guest-progs/m9_known_folders.c). The fixture runs the
+# native probe (m9_shell_probe.exe in its fixture mode) twice in the same
+# prefix, fresh and then existing, and compares each line with the line of
+# the same name native probe run r2 printed
+# (docs/m9-evidence/task22-shell-probe-r2-windows), under the stated rules:
+# exports and forwarders, every FOLDERID with each flag and the token forms,
+# CSIDLs through SHGetFolderPath(A/W) and SHGetSpecialFolderPath(A/W),
+# redirection and creation effects, environment dependence, a two-process
+# persistence check, the shlwapi Path* helpers (A and W, exact buffers) and
+# every PathCch* function. No goldens.
+exe = m9_known_folders.exe
+files = m9_shell_probe.exe
+since = M9
+oracle = no
+timeout-seconds = 600
+profiles = no-display native-windows
+release-profiles = no-display

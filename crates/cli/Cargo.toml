@@ -28,6 +28,7 @@ nt-types.workspace = true
 sys.workspace = true
 platform.workspace = true
 registry.workspace = true
+shell.workspace = true
 
 [lints]
 workspace = true

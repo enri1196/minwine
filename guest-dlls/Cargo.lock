@@ -63,6 +63,7 @@ dependencies = [
  "manifest",
  "nt-types",
  "rtl",
+ "shell",
 ]
 
 [[package]]
@@ -136,6 +137,31 @@ name = "rtl"
 version = "0.0.0"
 dependencies = [
  "nt-types",
+]
+
+[[package]]
+name = "shell"
+version = "0.0.0"
+
+[[package]]
+name = "shell32"
+version = "0.0.0"
+dependencies = [
+ "guest-build",
+ "guest-common",
+ "nt-types",
+ "rtl",
+ "shell",
+]
+
+[[package]]
+name = "shlwapi"
+version = "0.0.0"
+dependencies = [
+ "guest-build",
+ "guest-common",
+ "nt-types",
+ "rtl",
 ]
 
 [[package]]
