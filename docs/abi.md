@@ -1846,7 +1846,11 @@ Guest-visible details:
   another thread's window) reaches the window's thread as a notify send of
   a private message number (`nt_types::window::private`, from
   `0x7FFF0000`), which user32 handles itself and never passes to a window
-  procedure (D341).
+  procedure (D341). It runs, like every window procedure user32 calls
+  (creation, SendMessage, DispatchMessage, CallWindowProc), with the
+  thread in the window's DPI context: DPI selector 15 (`dpi::ENTER`,
+  `[hwnd]`) switches it and answers the context to restore with selector
+  1, or 0 when nothing changed (D339).
 - **WM_DISPLAYCHANGE** goes to every window when the outputs change or the
   process changes its display mode (D342).
 - **HMONITOR** values are `0x10000 | n`, kept while an output exists; the

@@ -1,0 +1,15 @@
+probe aw: ok
+probe contexts: ok
+probe metrics: ok
+probe adjust: ok
+probe spi: ok
+probe monitors: ok
+probe modes: ok
+probe geometry: ok
+probe modechange: ok
+live monitors: ok
+live frames: ok
+live resize: ok
+live views: ok
+live fullscreen: ok
+m9 dpi: pass

@@ -24,3 +24,4 @@ oracle = no
 timeout-seconds = 400
 profiles = nested-wayland physical-desktop native-windows
 release-profiles = nested-wayland native-windows
+windows-evidence = docs/m9-evidence/task25-dpi-r4-windows
