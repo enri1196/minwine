@@ -8,7 +8,11 @@
 # threads, queue status bits, MsgWaitForMultipleObjects(Ex), timers, paint
 # and their priority, a nested modal loop, ANSI and Unicode classes and
 # procedures, CoWaitForMultipleHandles in an STA and the MTA, exceptions
-# leaving window and timer procedures. No goldens.
+# leaving window and timer procedures. No goldens. Native run 43895660831
+# (r5, windows-2025 build 10.0.26100, built from c2c52a5): "m9 msg: pass",
+# exit 0, every family ok. Evidence: docs/m9-evidence/task23-msg-r5-windows
+# (runs r1 to r4 are kept beside it: r1 passed, r2 to r4 each failed one
+# line that differs between native runs, now a stated rule).
 exe = m9_msg.exe
 files = m9_msg_probe.exe
 since = M9
@@ -16,3 +20,4 @@ oracle = no
 timeout-seconds = 300
 profiles = nested-wayland physical-desktop native-windows
 release-profiles = nested-wayland native-windows
+windows-evidence = docs/m9-evidence/task23-msg-r5-windows
