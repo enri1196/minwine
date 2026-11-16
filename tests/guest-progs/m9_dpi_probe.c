@@ -1310,7 +1310,8 @@ static void family_monitors(void) {
     RECT far_r = rc(-100000, -100000, -99990, -99990);
     RE("enum-ret", "far", EnumDisplayMonitors(0, &far_r, enum_cb, (LPARAM) "far"));
     RE("enum-ret", "stop", EnumDisplayMonitors(0, 0, enum_stop, 0));
-    RE("enum-ret", "nullcb", EnumDisplayMonitors(0, 0, 0, 0));
+    // A NULL callback is called from the kernel and ends the process with
+    // 0xC000041D (run r1), so it is not probed.
     nmons = n;
     for (unsigned i = 0; i < nmons && i < 4; i++) {
         MONITORINFOEXW mi;
