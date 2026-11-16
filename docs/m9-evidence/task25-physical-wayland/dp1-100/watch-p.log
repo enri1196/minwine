@@ -1,0 +1,8 @@
+watch monitor 0 0,0,3840,2160 work=0,0,3840,2160 dpi=96 primary
+watch monitor 1 -2394,0,0,1346 work=-2394,0,0,1346 dpi=77
+watch system-dpi 96
+watch 15 pmv2 size dpi=96 client=404x281 window=140,140,560,460 monitor=0,0,3840,2160 monitor-dpi=96
+watch 15 pmv2 move dpi=96 client=404x281 window=140,140,560,460 monitor=0,0,3840,2160 monitor-dpi=96
+watch 15 pmv2 created dpi=96 client=404x281 window=140,140,560,460 monitor=0,0,3840,2160 monitor-dpi=96
+watch 7031 pmv2 end dpi=96 client=404x281 window=140,140,560,460 monitor=0,0,3840,2160 monitor-dpi=96
+watch exit 0

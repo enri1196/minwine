@@ -1,0 +1,31 @@
+watch monitor 0 0,0,1920,1080 work=0,0,1920,1080 dpi=192 primary
+watch monitor 1 -2394,0,0,1346 work=-2394,0,0,1346 dpi=77
+watch system-dpi 192
+watch 31 unaware size dpi=96 client=404x281 window=60,60,480,380 monitor=0,0,1920,1080 monitor-dpi=192
+watch 31 unaware move dpi=96 client=404x281 window=60,60,480,380 monitor=0,0,1920,1080 monitor-dpi=192
+watch 31 unaware created dpi=96 client=404x281 window=60,60,480,380 monitor=0,0,1920,1080 monitor-dpi=192
+watch 31 system size dpi=192 client=394x249 window=100,100,520,420 monitor=0,0,3840,2160 monitor-dpi=192
+watch 31 system move dpi=192 client=394x249 window=100,100,520,420 monitor=0,0,3840,2160 monitor-dpi=192
+watch 31 system created dpi=192 client=394x249 window=100,100,520,420 monitor=0,0,3840,2160 monitor-dpi=192
+watch 31 pmv2 size dpi=192 client=394x249 window=140,140,560,460 monitor=0,0,3840,2160 monitor-dpi=192
+watch 31 pmv2 move dpi=192 client=394x249 window=140,140,560,460 monitor=0,0,3840,2160 monitor-dpi=192
+watch 31 pmv2 created dpi=192 client=394x249 window=140,140,560,460 monitor=0,0,3840,2160 monitor-dpi=192
+watch 7890 pmv2 move dpi=77 client=165x124 window=-337,112,-158,269 monitor=-1920,0,0,1080 monitor-dpi=77
+watch 7890 pmv2 size dpi=77 client=165x124 window=-337,112,-158,269 monitor=-1920,0,0,1080 monitor-dpi=77
+watch dpichanged 77 suggested=-337,112,-265,175
+watch 7890 pmv2 size dpi=77 client=104x30 window=-337,112,-219,175 monitor=-1920,0,0,1080 monitor-dpi=77
+watch 7890 pmv2 after-dpichanged dpi=77 client=104x30 window=-337,112,-219,175 monitor=-1920,0,0,1080 monitor-dpi=77
+watch 11031 pmv2 move dpi=192 client=522x143 window=0,224,548,438 monitor=0,0,3840,2160 monitor-dpi=192
+watch 11031 pmv2 size dpi=192 client=522x143 window=0,224,548,438 monitor=0,0,3840,2160 monitor-dpi=192
+watch dpichanged 192 suggested=0,224,1366,758
+watch 11031 pmv2 size dpi=192 client=1340x463 window=0,224,1366,758 monitor=0,0,3840,2160 monitor-dpi=192
+watch 11031 pmv2 after-dpichanged dpi=192 client=1340x463 window=0,224,1366,758 monitor=0,0,3840,2160 monitor-dpi=192
+watch 12734 pmv2 move dpi=77 client=544x210 window=-1096,180,-538,423 monitor=-1920,0,0,1080 monitor-dpi=77
+watch 12734 pmv2 size dpi=77 client=544x210 window=-1096,180,-538,423 monitor=-1920,0,0,1080 monitor-dpi=77
+watch dpichanged 77 suggested=-1096,180,-872,277
+watch 12734 pmv2 size dpi=77 client=210x64 window=-1096,180,-872,277 monitor=-1920,0,0,1080 monitor-dpi=77
+watch 12734 pmv2 after-dpichanged dpi=77 client=210x64 window=-1096,180,-872,277 monitor=-1920,0,0,1080 monitor-dpi=77
+watch 17812 unaware move dpi=96 client=404x281 window=-420,60,0,380 monitor=-2394,0,0,1346 monitor-dpi=77
+watch 150078 unaware end dpi=96 client=404x281 window=-420,60,0,380 monitor=-2394,0,0,1346 monitor-dpi=77
+watch 150078 system end dpi=192 client=394x249 window=100,100,520,420 monitor=0,0,3840,2160 monitor-dpi=192
+watch 150078 pmv2 end dpi=77 client=210x64 window=-1096,180,-872,277 monitor=-1920,0,0,1080 monitor-dpi=77

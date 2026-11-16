@@ -1,0 +1,8 @@
+watch monitor 0 0,0,1920,1080 work=0,0,1920,1080 dpi=192 primary
+watch monitor 1 -2394,0,0,1346 work=-2394,0,0,1346 dpi=77
+watch system-dpi 192
+watch 15 unaware size dpi=96 client=404x281 window=60,60,480,380 monitor=0,0,1920,1080 monitor-dpi=192
+watch 31 unaware move dpi=96 client=404x281 window=60,60,480,380 monitor=0,0,1920,1080 monitor-dpi=192
+watch 31 unaware created dpi=96 client=404x281 window=60,60,480,380 monitor=0,0,1920,1080 monitor-dpi=192
+watch 7046 unaware end dpi=96 client=404x281 window=60,60,480,380 monitor=0,0,1920,1080 monitor-dpi=192
+watch exit 0

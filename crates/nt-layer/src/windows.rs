@@ -153,9 +153,12 @@ pub struct Geometry {
     pub need_size: bool,
     /// Compositor fullscreen (D342).
     pub fullscreen: bool,
-    /// The monitor the compositor shows it on, and that monitor's DPI.
+    /// The monitor the compositor shows it on, and the DPI the window is
+    /// at (a per-monitor window's old DPI until its WM_DPICHANGED).
     pub monitor: u64,
     pub monitor_dpi: u32,
+    /// The DPI of a WM_DPICHANGED queued and not yet done (0: none).
+    pub dpi_queued: u32,
     /// The logical size last asked of the compositor.
     pub asked: (i32, i32),
     /// Sizes and states asked of the compositor and not yet answered: its

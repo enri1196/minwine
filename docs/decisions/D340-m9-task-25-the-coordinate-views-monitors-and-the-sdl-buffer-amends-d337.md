@@ -35,7 +35,19 @@ fabricated compositor coordinates. The code is
   where its window is, nor let it choose. The rectangle a program sets is
   kept; the compositor reports which output shows the window, and when
   that output does not hold the rectangle the record moves onto it
-  (offset kept, clamped), as geometry work for the window's thread (D341).
+  (offset kept, clamped, size kept), as geometry work for the window's
+  thread (D341), as a dragged window is on Windows.
+- *DPI changes* (desktop runs: drag, live rescale, hotplug). A per-monitor
+  window shown on an output of another DPI, or on an output whose scale
+  changes, gets WM_DPICHANGED after that move: the suggested rectangle
+  keeps its top-left and scales its size from the DPI the window was at
+  (kept until then) to the new one (WM_GETDPISCALEDSIZE first for per
+  monitor v2). Work queued for a DPI the window has by the time it runs
+  is dropped. The SDL window keeps its logical size meanwhile (its frame
+  is scaled to it); a program that takes the suggestion is back at its
+  logical size, one that does not keeps its pixels, as on Windows.
+  Unaware and system-aware windows keep their DPI (the compositor scales
+  them) and get WM_DISPLAYCHANGE only.
 - *Identity.* An HMONITOR (`0x10000 | n`) lasts as long as its output
   (SDL's display id), whatever the order of SDL's list; the number of
   `\\.\DISPLAYn` stays with the output's name, so a reconnected output gets

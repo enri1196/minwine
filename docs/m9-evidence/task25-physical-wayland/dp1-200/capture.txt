@@ -1,0 +1,9 @@
+unaware: client 404x281 at 96 dpi (units 96/96) on a 192-dpi monitor, box 402x279 at 3159,167, want 402x279 within 2: ok; grid mean 10.00 gaps [10], want 10.00: ok
+capture: pass
+capture_check u exit 0
+system: client 394x249 at 192 dpi (units 96/192) on a 192-dpi monitor, box 195x123 at 3263,167, want 195x122 within 2: ok; grid mean 5.00 gaps [5], want 5.00: ok
+capture: pass
+capture_check s exit 0
+pmv2: client 394x249 at 192 dpi (units 96/192) on a 192-dpi monitor, box 195x123 at 3263,167, want 195x122 within 2: ok; grid mean 5.00 gaps [5], want 5.00: ok
+capture: pass
+capture_check p exit 0

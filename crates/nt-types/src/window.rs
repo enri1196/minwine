@@ -244,6 +244,10 @@ pub mod dpi {
     pub const MANIFEST: u64 = 13;
     /// `[hwnd]`: EnableNonClientDpiScaling.
     pub const NONCLIENT: u64 = 14;
+    /// `[hwnd]`: before a window procedure the system calls, the thread
+    /// takes the window's context; the old context to restore with
+    /// [`SET_THREAD`] afterwards, or 0 when they were the same.
+    pub const ENTER: u64 = 15;
 }
 
 /// SetWindowPos steps ([`POS_BEGIN`] to [`POS_DEFAULT`]).
@@ -287,8 +291,9 @@ pub mod show {
 /// Private sent work the host queues on a window's thread (notify sends of
 /// these message numbers; user32 handles them instead of the procedure).
 pub mod private {
-    /// The compositor resized or moved the window: SetWindowPos(wParam =
-    /// x | y << 32, lParam = cx | cy << 32) from the compositor.
+    /// The compositor shows the window on another output: SetWindowPos
+    /// (wParam = x | y << 32 in the window's view) onto that monitor, its
+    /// size kept (a per-monitor window's size is its WM_DPICHANGED's).
     pub const GEOMETRY: u32 = 0x7FFF_0001;
     /// The window's monitor DPI changed ([`super::DPI_CHANGE`]).
     pub const DPI_CHANGED: u32 = 0x7FFF_0002;

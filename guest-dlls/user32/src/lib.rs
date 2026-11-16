@@ -56,12 +56,14 @@ fn ansi_source(r: &Record) -> bool {
 fn serve(r: &Record) {
     match r[0] {
         rec::SENT => {
-            // The host's own geometry work (M9 Task 25, D341) is user32's.
+            // The host's own geometry work (M9 Task 25, D341) is user32's,
+            // done as the system does, in the window's context (its
+            // coordinates are in the window's view).
             let message = r[2] as u32;
             let res = if message >= nt_types::window::private::FIRST {
-                geometry::serve_private(r[1], message, r[3], r[4])
+                in_window_context(r[1], || geometry::serve_private(r[1], message, r[3], r[4]))
             } else {
-                call_proc(Guard::Fatal, r[5], unicode_of(r), r[1], message, r[3], r[4], ansi_source(r))
+                call_window(Guard::Fatal, r[5], unicode_of(r), r[1], message, r[3], r[4], ansi_source(r))
             };
             call(op::RECEIVED, &[r[7], res]);
         }
@@ -160,11 +162,29 @@ fn proc_of(hwnd: u64) -> Option<(u64, bool)> {
     (v != 0).then(|| (r[5], unicode_of(&r)))
 }
 
+/// [`call_proc`] for a call the system makes: the thread runs the procedure
+/// in the window's DPI awareness context and gets its own back after
+/// (M9 Task 25, D339).
+#[allow(clippy::too_many_arguments)]
+fn call_window(guard: Guard, proc: u64, unicode: bool, hwnd: u64, msg: u32, wp: u64, lp: u64, ansi: bool) -> u64 {
+    in_window_context(hwnd, || call_proc(guard, proc, unicode, hwnd, msg, wp, lp, ansi))
+}
+
+/// `f` with the thread in window `hwnd`'s DPI awareness context.
+fn in_window_context(hwnd: u64, f: impl FnOnce() -> u64) -> u64 {
+    let old = call_e(op::DPI, &[nt_types::window::dpi::ENTER, hwnd]).0;
+    let v = f();
+    if old != 0 {
+        call_e(op::DPI, &[nt_types::window::dpi::SET_THREAD, old]);
+    }
+    v
+}
+
 /// Send `msg` to a window of this thread as Windows' kernel does during
 /// creation and destruction.
 fn notify(hwnd: u64, msg: u32, wp: u64, lp: u64) -> Option<u64> {
     let (p, u) = proc_of(hwnd)?;
-    Some(call_proc(Guard::Fatal, p, u, hwnd, msg, wp, lp, false))
+    Some(call_window(Guard::Fatal, p, u, hwnd, msg, wp, lp, false))
 }
 
 /// The common creation path: CREATESTRUCTW `cs` on this stack (D235's
@@ -588,7 +608,7 @@ fn dispatch(msg: u64, ansi: bool) -> u64 {
     match r[0] {
         // TIMERPROC(hwnd, WM_TIMER, id, time); an exception is swallowed.
         rec::TIMER => proc::call4(Guard::Swallow, r[5], hwnd, u64::from(message), wp, u64::from(time)),
-        rec::LOCAL => call_proc(Guard::None, r[5], unicode_of(&r), hwnd, message, wp, lp, ansi),
+        rec::LOCAL => call_window(Guard::None, r[5], unicode_of(&r), hwnd, message, wp, lp, ansi),
         _ => 0,
     }
 }
@@ -632,7 +652,7 @@ fn send(
     }
     match r[0] {
         rec::LOCAL => {
-            let result = call_proc(Guard::None, r[5], unicode_of(&r), hwnd, message, wp, lp, ansi);
+            let result = call_window(Guard::None, r[5], unicode_of(&r), hwnd, message, wp, lp, ansi);
             // A callback send to this thread calls back at once (run r1,
             // send-callback-same-order).
             if kind == sf::CALLBACK && cb != 0 {

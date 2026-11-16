@@ -125,7 +125,14 @@ fn adjust(rect: u64, style: u32, menu: u32, ex: u32, dpi: u32, for_dpi: bool) ->
     let mut f: Record = [0; 8];
     let (_, e) = call_e(
         op::ADJUST,
-        &[ptr::addr_of(&mut f), u64::from(style), u64::from(menu != 0), u64::from(ex), u64::from(dpi), u64::from(for_dpi)],
+        &[
+            ptr::addr_of(&mut f),
+            u64::from(style),
+            u64::from(menu != 0),
+            u64::from(ex),
+            u64::from(dpi),
+            u64::from(for_dpi),
+        ],
     );
     if e != 0 {
         ptr::set_last_error(e);
@@ -383,7 +390,8 @@ impl Pos {
         }
         if bits & 256 != 0 {
             // Another thread's window: done on its thread.
-            let mut args = [after, x as i64 as u64, y as i64 as u64, cx as i64 as u64, cy as i64 as u64, u64::from(flags)];
+            let mut args =
+                [after, x as i64 as u64, y as i64 as u64, cx as i64 as u64, cy as i64 as u64, u64::from(flags)];
             let r = crate::SendMessageW(self.hwnd, private::SETPOS, 0, ptr::addr_of(&mut args));
             return if r != 0 { Some(false) } else { None };
         }
@@ -692,8 +700,12 @@ pub(crate) fn serve_private(hwnd: u64, message: u32, wp: u64, lp: u64) -> u64 {
     let lo = |v: u64| v as u32 as i32;
     let hi = |v: u64| (v >> 32) as u32 as i32;
     match message {
-        private::GEOMETRY | private::SIZE => {
-            let flags = SWP_NOZORDER | SWP_NOACTIVATE | if message == private::SIZE { 0x2 } else { 0 };
+        private::GEOMETRY => {
+            let flags = SWP_NOZORDER | SWP_NOACTIVATE | 0x1;
+            u64::from(set_window_pos(hwnd, 0, lo(wp), hi(wp), 0, 0, flags, 0))
+        }
+        private::SIZE => {
+            let flags = SWP_NOZORDER | SWP_NOACTIVATE | 0x2;
             u64::from(set_window_pos(hwnd, 0, lo(wp), hi(wp), lo(lp), hi(lp), flags, pos::FROM_COMPOSITOR))
         }
         private::DPI_CHANGED => {
@@ -709,7 +721,8 @@ pub(crate) fn serve_private(hwnd: u64, message: u32, wp: u64, lp: u64) -> u64 {
                 // Per monitor v2: the program may choose the new size.
                 let l = ptr::read_u32(at) as i32;
                 let t = ptr::read_u32(at + 4) as i32;
-                let mut size = [((ptr::read_u32(at + 8) as i32 - l) as u32), ((ptr::read_u32(at + 12) as i32 - t) as u32)];
+                let mut size =
+                    [((ptr::read_u32(at + 8) as i32 - l) as u32), ((ptr::read_u32(at + 12) as i32 - t) as u32)];
                 if notify(hwnd, WM_GETDPISCALEDSIZE, d, ptr::addr_of(&mut size)).is_some_and(|v| v != 0) {
                     ptr::write_u32(at + 8, (l + size[0] as i32) as u32);
                     ptr::write_u32(at + 12, (t + size[1] as i32) as u32);

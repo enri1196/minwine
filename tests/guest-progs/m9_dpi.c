@@ -35,7 +35,13 @@
 //     activation state; dropped;
 //   - EMPTY: GetUpdateRect of a window whose client is 0 pixels high
 //     (Windows answers TRUE with an empty rectangle; minwine's update
-//     region cannot hold one); skipped.
+//     region cannot hold one); skipped;
+//   - SYSDPI: the system DPI, 96 on the runner: on a desktop at another
+//     scale an aware thread's value is this session's system DPI, so the
+//     line matches exactly or with 96 and the system context 0x6011 put
+//     at this session's (at 96 both are the native line);
+//   - SYSCTX: a system-aware context at 120 or 144 DPI, "other" natively,
+//     is the system context ("system") where that is the system DPI.
 // - live: checks of the display as this process sees it, which hold on any
 //   display: metrics against monitors, monitors against MonitorFrom*,
 //   window rectangles against AdjustWindowRectEx, the DPI views of an
@@ -49,7 +55,8 @@
 // failures (at most 255).
 //
 // `m9_dpi.exe watch <seconds>` instead shows an unaware, a system-aware and
-// a per-monitor-aware window and prints the monitors, then every
+// a per-monitor-aware window (`watch <seconds> u|s|p`: only that one) and
+// prints the monitors, then every
 // WM_DPICHANGED, WM_SIZE, WM_MOVE and WM_DISPLAYCHANGE with each window's
 // DPI, client size and monitor, for the physical Wayland tests (scales,
 // mixed outputs, hotplug); each window is red, green or blue with a black
@@ -66,6 +73,8 @@
 #define DWM 5
 #define ACTNC 6
 #define EMPTY 7
+#define SYSDPI 8
+#define SYSCTX 9
 
 static const struct {
     const char *prefix;
@@ -139,6 +148,27 @@ static const struct {
     {"spw-pumped-fs-back ", DWM},
     {"sw-pumped-forceminimize ", ACTNC},
     {"swp-place-trace-min ", ACTNC},
+    // The system DPI (96 on the native runner): here the primary monitor's
+    // at the process's start, so a session at another scale answers it
+    // where native answered 96 (D339).
+    // A 200-wide sizing window is clamped to the minimum tracking width,
+    // which passes 200 at a system DPI of 168 and up.
+    {"dpichanged-window ", DISPLAY},
+    {"ctx-0x7811 ", SYSCTX},
+    {"ctx-0x9011 ", SYSCTX},
+    {"caps-logpixelsx-", SYSDPI},
+    {"GetDpiForSystem-", SYSDPI},
+    {"ctx-m2 ", SYSDPI},
+    {"returned-m2 ", SYSDPI},
+    {"set-returned-gives-m2 ", SYSDPI},
+    {"desktop-dpi ", SYSDPI},
+    {"new-thread-ctx ", SYSDPI},
+    {"thread-ctx-", SYSDPI},
+    {"override-caps-", SYSDPI},
+    {"override-window-ctx-", SYSDPI},
+    {"override-window-dpi-", SYSDPI},
+    {"window-ctx ", SYSDPI},
+    {"window-dpi ", SYSDPI},
     {"spw-update-negative ", EMPTY},
     {"spw-pumped-negative ", EMPTY},
     {0, 0},
@@ -314,9 +344,77 @@ static int next_item(const char *s, unsigned n, unsigned *at, int rule, char *b,
     }
 }
 
+/// This session's system DPI (GetDpiForSystem in a system-aware thread).
+static unsigned system_dpi;
+
+/// `want` with the native system DPI replaced by this session's: each
+/// token "96" (also after "=" or ",") and the system context 0x6011.
+static unsigned sysdpi_of(const char *w, unsigned n, char *b, unsigned cap) {
+    char d[12], h[16];
+    unsigned dn = 0, hn = 0, v = system_dpi;
+    char t[12];
+    int m = 0;
+    do {
+        t[m++] = (char)('0' + v % 10);
+        v /= 10;
+    } while (v);
+    while (m)
+        d[dn++] = t[--m];
+    unsigned long c = ((unsigned long)system_dpi << 8) | 0x11;
+    h[hn++] = '0', h[hn++] = 'x';
+    int started = 0;
+    for (int sh = 28; sh >= 0; sh -= 4) {
+        unsigned x = (unsigned)(c >> sh) & 15;
+        if (x || started || sh == 0) {
+            h[hn++] = (char)(x < 10 ? '0' + x : 'a' + x - 10);
+            started = 1;
+        }
+    }
+    unsigned k = 0;
+    for (unsigned i = 0; i < n && k + 16 < cap;) {
+        int edge = i == 0 || w[i - 1] == ' ' || w[i - 1] == '=' || w[i - 1] == ',';
+        if (edge && i + 2 <= n && w[i] == '9' && w[i + 1] == '6' &&
+            (i + 2 == n || w[i + 2] == ' ' || w[i + 2] == ',')) {
+            for (unsigned j = 0; j < dn; j++)
+                b[k++] = d[j];
+            i += 2;
+        } else if (edge && i + 6 <= n && same_n(w + i, 6, "0x6011", 6) && (i + 6 == n || w[i + 6] == ' ')) {
+            for (unsigned j = 0; j < hn; j++)
+                b[k++] = h[j];
+            i += 6;
+        } else {
+            b[k++] = w[i++];
+        }
+    }
+    return k;
+}
+
 static int matches(const char *got, unsigned gn, const char *want, unsigned wn, int rule) {
     if (rule == 0)
         return same_n(got, gn, want, wn);
+    if (rule == SYSCTX) {
+        // A system-aware context at a DPI: "other" on the native runner
+        // (system DPI 96), this session's system context when the DPI is
+        // its system DPI.
+        static char b[512];
+        unsigned ks;
+        unsigned kn = key_at(want, wn, &ks);
+        unsigned long v = 0;
+        for (unsigned i = ks + 6; i < ks + kn; i++)
+            v = v * 16 + (unsigned long)(want[i] <= '9' ? want[i] - '0' : want[i] - 'a' + 10);
+        if (v != (((unsigned long)system_dpi << 8) | 0x11) || wn < 10 || !same_n(want + wn - 10, 10, "name=other", 10))
+            return same_n(got, gn, want, wn);
+        unsigned k = 0;
+        for (unsigned i = 0; i < wn - 5; i++)
+            b[k++] = want[i];
+        for (const char *t = "system"; *t; t++)
+            b[k++] = *t;
+        return same_n(got, gn, b, k);
+    }
+    if (rule == SYSDPI) {
+        static char b[512];
+        return same_n(got, gn, want, wn) || same_n(got, gn, b, sysdpi_of(want, wn, b, sizeof b));
+    }
     unsigned gv, wv;
     const char *g = value_of(got, gn, &gv);
     const char *w = value_of(want, wn, &wv);
@@ -776,6 +874,12 @@ static void live(void) {
 
 static HWND watched[3];
 static const char *watched_name[3] = {"unaware", "system", "pmv2"};
+// The window CreateWindowExW is making (its messages come before it returns).
+static int creating;
+
+static int watched_index(HWND h) {
+    return h == watched[0] ? 0 : h == watched[1] ? 1 : h == watched[2] ? 2 : creating;
+}
 
 static void put_rect(const RECT *r) {
     dec(r->left);
@@ -788,7 +892,9 @@ static void put_rect(const RECT *r) {
 }
 
 static void report(HWND h, const char *why) {
-    int i = h == watched[0] ? 0 : h == watched[1] ? 1 : 2;
+    int i = watched_index(h);
+    // In the window's own context, as its window procedure sees it.
+    DPI_AWARENESS_CONTEXT was = SetThreadDpiAwarenessContext(GetWindowDpiAwarenessContext(h));
     RECT wr, cr;
     GetWindowRect(h, &wr);
     GetClientRect(h, &cr);
@@ -817,6 +923,28 @@ static void report(HWND h, const char *why) {
     out(" monitor-dpi=");
     dec(mx);
     out("\n");
+    SetThreadDpiAwarenessContext(was);
+}
+
+static void watch_monitors(void) {
+    nmons = 0;
+    EnumDisplayMonitors(0, 0, collect, 0);
+    for (unsigned i = 0; i < nmons; i++) {
+        MONITORINFOEXW mi;
+        mi.cbSize = sizeof mi;
+        GetMonitorInfoW(mons[i], (MONITORINFO *)&mi);
+        UINT mx = 0, my = 0;
+        GetDpiForMonitor(mons[i], MDT_EFFECTIVE_DPI, &mx, &my);
+        out("watch monitor ");
+        dec(i);
+        out(" ");
+        put_rect(&mi.rcMonitor);
+        out(" work=");
+        put_rect(&mi.rcWork);
+        out(" dpi=");
+        dec(mx);
+        out(mi.dwFlags & 1 ? " primary\n" : "\n");
+    }
 }
 
 static LRESULT CALLBACK watch_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
@@ -828,7 +956,7 @@ static LRESULT CALLBACK watch_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         GetClientRect(h, &cr);
         // Red (unaware), green (system aware), blue (per monitor v2), with
         // a black line every 10 client pixels.
-        int i = h == watched[0] ? 0 : h == watched[1] ? 1 : 2;
+        int i = watched_index(h);
         static const COLORREF colours[3] = {RGB(255, 0, 0), RGB(0, 255, 0), RGB(0, 0, 255)};
         HBRUSH fill = CreateSolidBrush(colours[i]), black = (HBRUSH)GetStockObject(BLACK_BRUSH);
         FillRect(dc, &cr, fill);
@@ -863,6 +991,9 @@ static LRESULT CALLBACK watch_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         break;
     case WM_DISPLAYCHANGE:
         report(h, "displaychange");
+        // The monitors again, once (by the last window made).
+        if (watched_index(h) == creating)
+            watch_monitors();
         break;
     case WM_CLOSE:
         PostQuitMessage(0);
@@ -871,7 +1002,7 @@ static LRESULT CALLBACK watch_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     return DefWindowProcW(h, m, wp, lp);
 }
 
-static void watch(DWORD seconds) {
+static void watch(DWORD seconds, int only) {
     WNDCLASSEXW wc;
     for (unsigned i = 0; i < sizeof wc; i++)
         ((char *)&wc)[i] = 0;
@@ -883,28 +1014,17 @@ static void watch(DWORD seconds) {
     static const DPI_AWARENESS_CONTEXT ctx[3] = {DPI_AWARENESS_CONTEXT_UNAWARE, DPI_AWARENESS_CONTEXT_SYSTEM_AWARE,
                                                  DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
     static const WCHAR *titles[3] = {L"m9 dpi unaware", L"m9 dpi system", L"m9 dpi pmv2"};
-    nmons = 0;
-    EnumDisplayMonitors(0, 0, collect, 0);
-    for (unsigned i = 0; i < nmons; i++) {
-        MONITORINFOEXW mi;
-        mi.cbSize = sizeof mi;
-        GetMonitorInfoW(mons[i], (MONITORINFO *)&mi);
-        UINT mx = 0, my = 0;
-        GetDpiForMonitor(mons[i], MDT_EFFECTIVE_DPI, &mx, &my);
-        out("watch monitor ");
-        dec(i);
-        out(" ");
-        put_rect(&mi.rcMonitor);
-        out(" work=");
-        put_rect(&mi.rcWork);
-        out(" dpi=");
-        dec(mx);
-        out(mi.dwFlags & 1 ? " primary\n" : "\n");
-    }
+    watch_monitors();
+    // The system DPI as an aware thread gets it (an unaware one gets 96).
+    DPI_AWARENESS_CONTEXT was = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_SYSTEM_AWARE);
     out("watch system-dpi ");
     dec(GetDpiForSystem());
     out("\n");
+    SetThreadDpiAwarenessContext(was);
     for (int i = 0; i < 3; i++) {
+        if (only >= 0 && i != only)
+            continue;
+        creating = i;
         DPI_AWARENESS_CONTEXT old = SetThreadDpiAwarenessContext(ctx[i]);
         watched[i] = CreateWindowExW(0, L"M9DpiWatch", titles[i], WS_OVERLAPPEDWINDOW | WS_VISIBLE, 60 + 40 * i,
                                      60 + 40 * i, 420, 320, 0, 0, inst, 0);
@@ -923,6 +1043,8 @@ static void watch(DWORD seconds) {
     }
 done:
     for (int i = 0; i < 3; i++) {
+        if (!watched[i])
+            continue;
         report(watched[i], "end");
         DestroyWindow(watched[i]);
     }
@@ -947,9 +1069,17 @@ void entry(void) {
         DWORD s = 0;
         while (cl[at] >= '0' && cl[at] <= '9')
             s = s * 10 + (DWORD)(cl[at++] - '0');
-        watch(s ? s : 60);
+        // An optional letter shows one window only: u(naware), s(ystem
+        // aware) or p(er monitor v2), so the compositor cannot stack them.
+        while (cl[at] == ' ')
+            at++;
+        int only = cl[at] == 'u' ? 0 : cl[at] == 's' ? 1 : cl[at] == 'p' ? 2 : -1;
+        watch(s ? s : 60, only);
         ExitProcess(0);
     }
+    DPI_AWARENESS_CONTEXT was = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_SYSTEM_AWARE);
+    system_dpi = GetDpiForSystem();
+    SetThreadDpiAwarenessContext(was);
     DWORD code = run_probe();
     if (code != 0) {
         failures++;

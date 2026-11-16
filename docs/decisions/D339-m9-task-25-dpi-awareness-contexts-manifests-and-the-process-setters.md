@@ -50,7 +50,13 @@ below are those runs' lines; the code is `crates/display/src/dpi.rs`.
   window, the system DPI for a system-aware one and its monitor's DPI for
   a per-monitor one. GetDpiForSystem is 96 for an unaware thread and the
   system DPI otherwise (documented; at 96 dpi the runs cannot tell).
-  The desktop window's context is 0x12.
+  The desktop window's context is 0x12. A window procedure the system
+  calls (the creation messages, a sent or dispatched message, the host's
+  geometry work) runs with the thread in the window's context, the
+  thread's own restored after, as Microsoft documents for mixed-mode DPI;
+  probe run r4 (`proc-ctx-*`) measures it, CallWindowProc included, which
+  minwine leaves in the caller's context. Without it a per-monitor window
+  made by an unaware thread paints its 96-DPI size (desktop run at 125%).
 - *shcore's GetProcessDpiAwareness* answers for this process (NULL or the
   current-process pseudo-handle); another handle is E_INVALIDARG with -1
   written (run r1, bad-handle), since minwine cannot read another

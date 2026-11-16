@@ -242,7 +242,9 @@ fn logical_request(ds: &DisplayState, w: &Window) -> (i32, i32, bool) {
         Awareness::Unaware | Awareness::GdiScaled => (cw, ch),
         Awareness::System => (dpi::scale(cw, c.dpi, dpi::BASE), dpi::scale(ch, c.dpi, dpi::BASE)),
         _ => {
-            let d = window_dpi(ds, w);
+            // The DPI its pixels are at: its monitor's, or the one before
+            // until its WM_DPICHANGED.
+            let d = if w.geo.monitor_dpi != 0 { w.geo.monitor_dpi } else { window_dpi(ds, w) };
             (dpi::scale(cw, d, dpi::BASE), dpi::scale(ch, d, dpi::BASE))
         }
     };
@@ -275,6 +277,17 @@ fn queue_private(ui: &mut Desktop, hwnd: u64, message: u32, wparam: u64, lparam:
     let _ = ui.queues.send(0, tid, e, now);
 }
 
+/// Queue a per-monitor window's WM_DPICHANGED work for `dpi`, unless the
+/// window is at that DPI or the work is queued already.
+fn queue_dpi_change(ui: &mut Desktop, h: u64, dpi: u32, now: u64) {
+    let Ok(w) = ui.windows.get_mut(h) else { return };
+    if w.geo.monitor_dpi == dpi || w.geo.dpi_queued == dpi {
+        return;
+    }
+    w.geo.dpi_queued = dpi;
+    queue_private(ui, h, private::DPI_CHANGED, u64::from(dpi), 0, now);
+}
+
 fn pack(a: i32, b: i32) -> u64 {
     u64::from(a as u32) | (u64::from(b as u32) << 32)
 }
@@ -293,6 +306,25 @@ pub(crate) fn geometry_event(ui: &mut Desktop, e: &platform::video::WindowEvent,
             let changes = ui.display.topology.update(&outputs(list));
             if !changes.any {
                 return;
+            }
+            // A monitor's scale changed: WM_DPICHANGED to the per-monitor
+            // windows on it.
+            for &(handle, _, new) in &changes.dpi {
+                let on: Vec<u64> = ui
+                    .windows
+                    .all_windows()
+                    .into_iter()
+                    .map(|(h, _)| h)
+                    .filter(|&h| {
+                        ui.windows.get(h).is_ok_and(|w| {
+                            w.geo.context.is_some_and(|c| c.awareness.per_monitor())
+                                && window_monitor(&ui.display, w) == handle
+                        })
+                    })
+                    .collect();
+                for h in on {
+                    queue_dpi_change(ui, h, new, now);
+                }
             }
             // WM_DISPLAYCHANGE to every top-level window (wParam the depth,
             // lParam the primary monitor's size in the window's view).
@@ -345,14 +377,18 @@ pub(crate) fn geometry_event(ui: &mut Desktop, e: &platform::video::WindowEvent,
             let Ok(w) = ui.windows.get_mut(*h) else { return };
             let old = w.geo.monitor_dpi;
             w.geo.monitor = m.handle;
-            w.geo.monitor_dpi = m.dpi;
             let pm = w.geo.context.is_some_and(|c| c.awareness.per_monitor());
+            // A per-monitor window keeps its old DPI until its WM_DPICHANGED
+            // (dpi_change scales the suggested size from it).
+            let dpi_changed = pm && old != 0 && old != m.dpi;
+            if !dpi_changed {
+                w.geo.monitor_dpi = m.dpi;
+            }
             let iconic = w.geo.state == ShowState::Minimized;
             let rect = w.geo.rect;
-            if pm && old != 0 && old != m.dpi {
-                queue_private(ui, *h, private::DPI_CHANGED, u64::from(m.dpi), 0, now);
-            }
-            // Keep the record on the output the compositor shows it on.
+            // Keep the record on the output the compositor shows it on, first:
+            // WM_DPICHANGED's rectangle is then on the new monitor, as the
+            // dragged window is on Windows.
             let Ok(w) = ui.windows.get(*h) else { return };
             let view = window_view(&ui.display, w);
             if !iconic
@@ -362,6 +398,9 @@ pub(crate) fn geometry_event(ui: &mut Desktop, e: &platform::video::WindowEvent,
                 let x = mr.left + (rect.left - mr.left).clamp(0, (mr.width() - rect.width()).max(0));
                 let y = mr.top + (rect.top - mr.top).clamp(0, (mr.height() - rect.height()).max(0));
                 queue_private(ui, *h, private::GEOMETRY, pack(x, y), pack(rect.width(), rect.height()), now);
+            }
+            if dpi_changed {
+                queue_dpi_change(ui, *h, m.dpi, now);
             }
         }
         E::State(h, s) => {
@@ -600,6 +639,19 @@ impl<H: Host> Runtime<H> {
             sel::NONCLIENT => {
                 ui.windows.get(a[1])?;
                 Ok(1)
+            }
+            sel::ENTER => {
+                // Windows runs a window procedure in its window's context
+                // (D339).
+                let Desktop { windows, display, .. } = &mut *ui;
+                let Ok(w) = windows.get(a[1]) else { return Ok(0) };
+                let c = window_context(display, w);
+                let old = display.thread(tid);
+                if old == c {
+                    return Ok(0);
+                }
+                display.threads.insert(tid, c);
+                Ok(old.value())
             }
             _ => Err(INVALID_PARAMETER),
         }
@@ -2001,31 +2053,31 @@ impl<H: Host> Runtime<H> {
     // ------------------------------------------------------------ DPI changes
 
     /// `[hwnd, RECT*, record*]`: a per-monitor window's DPI changed: the
-    /// suggested rectangle keeps its top-left and scales its size; the SDL
-    /// window keeps the client's pixels until the program resizes it.
+    /// suggested rectangle keeps its top-left and scales its size (0 and
+    /// no WM_DPICHANGED when the window is at its monitor's DPI already). The SDL
+    /// window keeps its logical size (the frame is scaled to it) until the
+    /// program resizes the window; one that does not keeps its pixels, as
+    /// on Windows.
     fn dpi_change(&self, a: [u64; 12]) -> R {
-        let (r, new_dpi, v2, native) = {
+        let (r, new_dpi, v2) = {
             let mut ui = lock(&self.windows);
             let Desktop { windows, display, .. } = &mut *ui;
             let w = windows.get_mut(a[0])?;
             let old = w.geo.monitor_dpi.max(1);
             let mon = w.geo.monitor;
             let new_dpi = display.topology.get(mon).map_or(old, |m| m.dpi);
+            w.geo.dpi_queued = 0;
+            // Work queued for a change that another one undid or did first.
+            if new_dpi == old {
+                return Ok(0);
+            }
             let r = w.geo.rect;
             let s =
                 Rect::sized(r.left, r.top, dpi::scale(r.width(), old, new_dpi), dpi::scale(r.height(), old, new_dpi));
             let v2 = w.geo.context.is_some_and(|c| c.awareness == Awareness::PerMonitorV2);
             w.geo.monitor_dpi = new_dpi;
-            let (lw, lh, _) = logical_request(display, w);
-            let native = (w.geo.asked != (lw, lh)).then_some((lw, lh));
-            if native.is_some() {
-                w.geo.ask_size((lw, lh));
-            }
-            (s, new_dpi, v2, native)
+            (s, new_dpi, v2)
         };
-        if let Some((lw, lh)) = native {
-            self.video(Video::Resize { id: a[0], width: lw, height: lh });
-        }
         self.write_rect_at(a[1], r)?;
         self.write_slots(a[2], &[0, u64::from(new_dpi), u64::from(v2)])?;
         Ok(1)

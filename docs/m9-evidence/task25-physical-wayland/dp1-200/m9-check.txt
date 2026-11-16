@@ -1,0 +1,3 @@
+m9_dpi: pass (local)
+m9-check physical-desktop: pass (results in target/m9/task-05/check/physical-desktop/results.json)
+m9-check exit 0

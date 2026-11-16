@@ -81,6 +81,8 @@ static FARPROC resolve(HMODULE m, const char *n) {
 #define PeekMessageW(...) UF(PeekMessageW)(__VA_ARGS__)
 #define DispatchMessageW(...) UF(DispatchMessageW)(__VA_ARGS__)
 #define SendMessageW(...) UF(SendMessageW)(__VA_ARGS__)
+#define PostMessageW(...) UF(PostMessageW)(__VA_ARGS__)
+#define CallWindowProcW(...) UF(CallWindowProcW)(__VA_ARGS__)
 #define GetClientRect(...) UF(GetClientRect)(__VA_ARGS__)
 #define GetWindowRect(...) UF(GetWindowRect)(__VA_ARGS__)
 #define GetUpdateRect(...) UF(GetUpdateRect)(__VA_ARGS__)
@@ -677,6 +679,55 @@ static DWORD WINAPI new_thread_ctx(void *p) {
     return 0;
 }
 
+// The thread's context inside a window procedure, per way of calling it:
+// creation, SendMessage, DispatchMessage, CallWindowProc (M9 Task 25, r4).
+static const char *ctx_seen[4];
+
+static LRESULT CALLBACK ctx_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
+    int k = m == WM_CREATE ? 0 : m == WM_APP ? 1 : m == WM_APP + 1 ? 2 : m == WM_APP + 2 ? 3 : -1;
+    if (k >= 0) {
+        ctx_seen[k] = ctx_name(GetThreadDpiAwarenessContext());
+        return 0;
+    }
+    return DefWindowProcW(h, m, wp, lp);
+}
+
+static void proc_ctx(const char *n, DPI_AWARENESS_CONTEXT window, DPI_AWARENESS_CONTEXT thread) {
+    static int registered;
+    if (!registered) {
+        WNDCLASSEXW wc;
+        zero(&wc, sizeof wc);
+        wc.cbSize = sizeof wc;
+        wc.lpfnWndProc = ctx_proc;
+        wc.hInstance = inst;
+        wc.lpszClassName = L"M9DpiCtx";
+        RegisterClassExW(&wc);
+        registered = 1;
+    }
+    for (int i = 0; i < 4; i++)
+        ctx_seen[i] = "none";
+    DPI_AWARENESS_CONTEXT old = SetThreadDpiAwarenessContext(window);
+    HWND w = CreateWindowExW(0, L"M9DpiCtx", L"ctx", WS_OVERLAPPEDWINDOW, 10, 10, 200, 100, 0, 0, inst, 0);
+    SetThreadDpiAwarenessContext(thread);
+    SendMessageW(w, WM_APP, 0, 0);
+    PostMessageW(w, WM_APP + 1, 0, 0);
+    pump();
+    CallWindowProcW(ctx_proc, w, WM_APP + 2, 0, 0);
+    static const char *how[4] = {"create", "send", "dispatch", "callwindowproc"};
+    for (int i = 0; i < 4; i++) {
+        phead("proc-ctx", n);
+        out(how[i]);
+        out(" ");
+        out(ctx_seen[i]);
+        out("\n");
+    }
+    phead("proc-ctx-after", n);
+    out(ctx_name(GetThreadDpiAwarenessContext()));
+    out("\n");
+    DestroyWindow(w);
+    SetThreadDpiAwarenessContext(old);
+}
+
 static void child_windows(void) {
     register_class();
     trace_on = 0;
@@ -729,6 +780,8 @@ static void child_windows(void) {
         if (old)
             SetThreadDpiAwarenessContext(old);
     }
+    proc_ctx("pmv2-window-unaware-thread", DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, DPI_AWARENESS_CONTEXT_UNAWARE);
+    proc_ctx("unaware-window-system-thread", DPI_AWARENESS_CONTEXT_UNAWARE, DPI_AWARENESS_CONTEXT_SYSTEM_AWARE);
     SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     HANDLE t = CreateThread(0, 0, new_thread_ctx, 0, 0, 0);
     WaitForSingleObject(t, 10000);

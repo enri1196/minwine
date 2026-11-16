@@ -1,0 +1,65 @@
+output "DP-1" enabled=#true {
+  description make="LG Electronics" model="LG HDR 4K"
+  physical 600 340
+  position 2400 0
+  scale 2.00
+  transform "normal"
+  adaptive_sync_support #true
+  adaptive_sync "automatic"
+  xwayland_primary #true
+  modes {
+    mode 3840 2160 59997 current=#true preferred=#true
+    mode 3840 2160 30000
+    mode 2560 1440 59951
+    mode 1920 1080 60000
+    mode 1920 1080 59940
+    mode 1600 900 60000
+    mode 1280 1024 60020
+    mode 1280 800 59810
+    mode 1280 720 60000
+    mode 1280 720 59940
+    mode 1152 864 59972
+    mode 1024 768 60004
+    mode 800 600 60317
+    mode 720 480 60000
+    mode 720 480 59940
+    mode 640 480 60000
+    mode 640 480 59940
+  }
+}
+output "DP-2" enabled=#true {
+  description make="PNP(BNQ)" model="BenQ GW2406Z"
+  physical 530 300
+  position 0 0
+  scale 0.80
+  transform "normal"
+  adaptive_sync_support #false
+  adaptive_sync #false
+  xwayland_primary #false
+  modes {
+    mode 1920 1080 60000 current=#true preferred=#true
+    mode 1920 1080 59940
+    mode 1920 1080 50000
+    mode 1680 1050 59954
+    mode 1600 900 60000
+    mode 1280 1024 75025
+    mode 1280 1024 60020
+    mode 1280 800 59810
+    mode 1280 720 60000
+    mode 1280 720 59940
+    mode 1280 720 50000
+    mode 1152 864 75000
+    mode 1024 768 75029
+    mode 1024 768 60004
+    mode 832 624 74551
+    mode 800 600 75000
+    mode 800 600 60317
+    mode 720 576 50000
+    mode 720 480 60000
+    mode 720 480 59940
+    mode 720 400 70082
+    mode 640 480 75000
+    mode 640 480 60000
+    mode 640 480 59940
+  }
+}

@@ -996,4 +996,118 @@ mod geometry_tests {
         }
         assert_eq!(sizes, 100);
     }
+
+    /// A per-monitor window the compositor shows on another output (the user
+    /// dragged it): its record moves onto that monitor first, then its
+    /// WM_DPICHANGED work, which still has the old DPI to scale from
+    /// (desktop drag run, M9 Task 25).
+    #[test]
+    fn a_window_on_another_output_moves_then_changes_dpi() {
+        use display::Rect as R;
+        use display::topology::Output;
+        use nt_types::window::private;
+        let out = |key: u32, x: i32, w: i32, h: i32, scale: u32, primary: bool| Output {
+            key,
+            name: format!("O{key}"),
+            logical: R::sized(x, 0, w, h),
+            usable: R::sized(x, 0, w, h),
+            pixels: (w * scale as i32 / 1000, h * scale as i32 / 1000),
+            scale_milli: scale,
+            refresh_mhz: 60_000,
+            primary,
+        };
+        let engine = Engine::new();
+        let mut ui = Desktop::default();
+        ui.display.known = true;
+        ui.display.topology.update(&[out(1, 2400, 1920, 1080, 2000, true), out(2, 0, 2400, 1350, 800, false)]);
+        let ctx = CallCtx { pid: 1, tid: 2 };
+        ui.queues.create(ctx.tid, engine.ready_source());
+        let class = Class {
+            pid: 1,
+            instance: 1,
+            name: "d".into(),
+            proc: 1,
+            style: 0,
+            class_extra: Vec::new(),
+            window_extra: 0,
+            icon: 0,
+            cursor: 0,
+            brush: 0,
+            menu: 0,
+            small_icon: 0,
+            live: 0,
+            unicode: true,
+        };
+        let atom = ui.windows.register(class).unwrap();
+        let hwnd = ui.windows.reserve(atom, ctx, 0x00CF0000, 0, 0, 420, 320).unwrap();
+        let primary = ui.display.topology.by_key(1).unwrap().handle;
+        {
+            let w = ui.windows.get_mut(hwnd).unwrap();
+            w.phase = Phase::Live;
+            w.visible = true;
+            w.geo.context = Some(display::dpi::Context::of(display::dpi::Awareness::PerMonitorV2, 96));
+            w.geo.rect = R::sized(140, 140, 420, 320);
+            w.geo.monitor = primary;
+            w.geo.monitor_dpi = 192;
+        }
+        let frames: FrameMap = Default::default();
+        assert!(post_events(&mut ui, &frames, vec![WindowEvent::Display(hwnd, 2, 800)], 0).is_empty());
+        assert_eq!(ui.windows.get(hwnd).unwrap().geo.monitor_dpi, 192, "the old DPI stays for WM_DPICHANGED");
+        let mut seen = Vec::new();
+        loop {
+            match ui.queues.next(ctx.tid, Filter::default(), true, u32::MAX, 1000, &ui.windows, &|_| true) {
+                Next::Sent(id, e) => {
+                    seen.push((e.message, e.wparam));
+                    ui.queues.received(ctx.tid, id, 0, 1000);
+                }
+                Next::Empty => break,
+                other => panic!("{other:?}"),
+            }
+        }
+        assert_eq!(seen.len(), 2, "{seen:x?}");
+        assert_eq!(seen[0].0, private::GEOMETRY, "the record moves first");
+        let (x, y) = (seen[0].1 as u32 as i32, (seen[0].1 >> 32) as u32 as i32);
+        let (mr, _) = ui
+            .display
+            .topology
+            .rect_of(ui.display.topology.by_key(2).unwrap().handle, display::topology::View::Physical)
+            .unwrap();
+        assert!(mr.contains(x, y), "onto the new monitor: {x},{y} in {mr:?}");
+        assert_eq!(seen[1], (private::DPI_CHANGED, 77));
+        // The window has done its WM_DPICHANGED; then its monitor's scale
+        // changes (hotplug run: COSMIC rescales an output): one more, once,
+        // whether SDL reports the window's display or the list first.
+        ui.windows.get_mut(hwnd).unwrap().geo.monitor_dpi = 77;
+        ui.windows.get_mut(hwnd).unwrap().geo.dpi_queued = 0;
+        let info = |id: u32, x: i32, w: i32, h: i32, scale: u32, primary: bool| platform::video::DisplayInfo {
+            id,
+            name: format!("O{id}"),
+            x,
+            y: 0,
+            w,
+            h,
+            usable: [x, 0, w, h],
+            pixels: (w * scale as i32 / 1000, h * scale as i32 / 1000),
+            scale_milli: scale,
+            refresh_mhz: 60_000,
+            primary,
+        };
+        let list = vec![info(1, 2400, 1920, 1080, 2000, true), info(2, 0, 1920, 1080, 1000, false)];
+        let events = vec![WindowEvent::Displays(list), WindowEvent::Display(hwnd, 2, 1000)];
+        assert!(post_events(&mut ui, &frames, events, 2).is_empty());
+        let mut dpi = Vec::new();
+        loop {
+            match ui.queues.next(ctx.tid, Filter::default(), true, u32::MAX, 1000, &ui.windows, &|_| true) {
+                Next::Sent(id, e) => {
+                    if e.message == private::DPI_CHANGED {
+                        dpi.push(e.wparam);
+                    }
+                    ui.queues.received(ctx.tid, id, 0, 1000);
+                }
+                Next::Empty => break,
+                other => panic!("{other:?}"),
+            }
+        }
+        assert_eq!(dpi, vec![96]);
+    }
 }

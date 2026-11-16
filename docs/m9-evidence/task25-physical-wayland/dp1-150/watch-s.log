@@ -1,0 +1,8 @@
+watch monitor 0 0,0,2560,1440 work=0,0,2560,1440 dpi=144 primary
+watch monitor 1 -2394,0,0,1346 work=-2394,0,0,1346 dpi=77
+watch system-dpi 144
+watch 15 system size dpi=144 client=398x264 window=100,100,520,420 monitor=0,0,3840,2160 monitor-dpi=144
+watch 15 system move dpi=144 client=398x264 window=100,100,520,420 monitor=0,0,3840,2160 monitor-dpi=144
+watch 15 system created dpi=144 client=398x264 window=100,100,520,420 monitor=0,0,3840,2160 monitor-dpi=144
+watch 7046 system end dpi=144 client=398x264 window=100,100,520,420 monitor=0,0,3840,2160 monitor-dpi=144
+watch exit 0
