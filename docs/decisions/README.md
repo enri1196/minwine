@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-334 entries: 323 active, 11 superseded.
+338 entries: 327 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -260,7 +260,7 @@ is in `claude.md`, section "Decisions".
 | D233 | Original PE user32 and Task 04 export boundary | active | — | D329 | — | [D233-original-pe-user32-and-task-04-export-boundary.md](D233-original-pe-user32-and-task-04-export-boundary.md) |
 | D234 | Process-owned generation identities and callback lifetime | active | — | — | — | [D234-process-owned-generation-identities-and-callback-lifetime.md](D234-process-owned-generation-identities-and-callback-lifetime.md) |
 | D235 | Thread queues and synchronous lifetime transactions | active | — | D329 | — | [D235-thread-queues-and-synchronous-lifetime-transactions.md](D235-thread-queues-and-synchronous-lifetime-transactions.md) |
-| D236 | SDL-only initial presentation on the original main thread | active | — | — | — | [D236-sdl-only-initial-presentation-on-the-original-main-thread.md](D236-sdl-only-initial-presentation-on-the-original-main-thread.md) |
+| D236 | SDL-only initial presentation on the original main thread | active | — | D337 | — | [D236-sdl-only-initial-presentation-on-the-original-main-thread.md](D236-sdl-only-initial-presentation-on-the-original-main-thread.md) |
 | D237 | Enable SDL's GLES presentation dependency for its Wayland surface API | active | — | — | — | [D237-enable-sdls-gles-presentation-dependency-for-its-wayland-surface-api.md](D237-enable-sdls-gles-presentation-dependency-for-its-wayland-surface-api.md) |
 | D238 | Test compositor and bcrypt library choices (user decisions, M9 planning) | active | — | — | — | [D238-test-compositor-and-bcrypt-library-choices-user-decisions-m9-planning.md](D238-test-compositor-and-bcrypt-library-choices-user-decisions-m9-planning.md) |
 | D239 | Remove the `/dev/ntsync` device; the sync engine keeps ntsync's interface (M9) | active | M9 | — | — | [D239-remove-the-devntsync-device-the-sync-engine-keeps-ntsyncs-interface-m9.md](D239-remove-the-devntsync-device-the-sync-engine-keeps-ntsyncs-interface-m9.md) |
@@ -354,10 +354,14 @@ is in `claude.md`, section "Decisions".
 | D327 | M9 Task 22: the path helpers' exact rules, and the indirect-string interface (amends D179) | active | M9 | — | — | [D327-m9-task-22-the-path-helpers-exact-rules-and-the-indirect-string-interface-amends-d179.md](D327-m9-task-22-the-path-helpers-exact-rules-and-the-indirect-string-interface-amends-d179.md) |
 | D328 | M9 Task 14 follow-up: a child's standard handles as Windows gives them (amends D271, D278, D280) | active | M9 | — | — | [D328-m9-task-14-follow-up-a-childs-standard-handles-as-windows-gives-them-amends-d271-d278-d280.md](D328-m9-task-14-follow-up-a-childs-standard-handles-as-windows-gives-them-amends-d271-d278-d280.md) |
 | D329 | M9 Task 23: sent messages, window procedures called by user32, and exceptions (amends D233, D235) | active | M9 | — | — | [D329-m9-task-23-sent-messages-procedures-called-by-user32-and-exceptions-amends-d233-d235.md](D329-m9-task-23-sent-messages-procedures-called-by-user32-and-exceptions-amends-d233-d235.md) |
-| D330 | M9 Task 23: queue status, retrieval order, timers and paint generation (amends D240) | active | M9 | — | — | [D330-m9-task-23-queue-status-retrieval-order-timers-and-paint-generation-amends-d240.md](D330-m9-task-23-queue-status-retrieval-order-timers-and-paint-generation-amends-d240.md) |
+| D330 | M9 Task 23: queue status, retrieval order, timers and paint generation (amends D240) | active | M9 | D336 | — | [D330-m9-task-23-queue-status-retrieval-order-timers-and-paint-generation-amends-d240.md](D330-m9-task-23-queue-status-retrieval-order-timers-and-paint-generation-amends-d240.md) |
 | D331 | M9 Task 23: MsgWaitForMultipleObjects and queue waits on the queue's readiness source | active | M9 | — | — | [D331-m9-task-23-msgwaitformultipleobjects-and-queue-waits-on-the-readiness-source.md](D331-m9-task-23-msgwaitformultipleobjects-and-queue-waits-on-the-readiness-source.md) |
 | D332 | M9 Task 23: ANSI and Unicode classes, procedures and message conversion | active | M9 | — | — | [D332-m9-task-23-ansi-and-unicode-classes-procedures-and-message-conversion.md](D332-m9-task-23-ansi-and-unicode-classes-procedures-and-message-conversion.md) |
 | D333 | M9 Task 23: the STA message pump and CoWait's window-message flags (amends D320) | active | M9 | — | — | [D333-m9-task-23-the-sta-message-pump-and-cowait-window-message-flags-amends-d320.md](D333-m9-task-23-the-sta-message-pump-and-cowait-window-message-flags-amends-d320.md) |
 | D334 | M9 Task 23: message scope across processes | active | M9 | — | — | [D334-m9-task-23-message-scope-across-processes.md](D334-m9-task-23-message-scope-across-processes.md) |
+| D335 | M9 Task 24: gdi32, the clear/blit subset, its objects and declared limits | active | M9 | — | — | [D335-m9-task-24-gdi32-the-clear-blit-subset-objects-and-declared-limits.md](D335-m9-task-24-gdi32-the-clear-blit-subset-objects-and-declared-limits.md) |
+| D336 | M9 Task 24: the paint lifecycle, update regions, erasing and window DCs (amends D330) | active | M9 | — | — | [D336-m9-task-24-paint-lifecycle-update-regions-erase-and-window-dcs-amends-d330.md](D336-m9-task-24-paint-lifecycle-update-regions-erase-and-window-dcs-amends-d330.md) |
+| D337 | M9 Task 24: window frames and presentation on the original main thread (amends D236) | active | M9 | — | — | [D337-m9-task-24-window-frames-and-presentation-on-the-original-main-thread-amends-d236.md](D337-m9-task-24-window-frames-and-presentation-on-the-original-main-thread-amends-d236.md) |
+| D338 | M9 Task 24: pixel rules taken from native runs | active | M9 | — | — | [D338-m9-task-24-pixel-rules-taken-from-native-runs.md](D338-m9-task-24-pixel-rules-taken-from-native-runs.md) |
 
 <!-- index:end -->

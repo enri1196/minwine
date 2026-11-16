@@ -13,6 +13,7 @@ rtl.workspace = true
 guest-mem.workspace = true
 sys.workspace = true
 registry.workspace = true
+gdi.workspace = true
 
 [lints]
 workspace = true

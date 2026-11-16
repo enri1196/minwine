@@ -1,0 +1,21 @@
+LIBRARY gdi32.dll
+EXPORTS
+BitBlt
+CreateBitmap
+CreateCompatibleBitmap
+CreateCompatibleDC
+CreateDIBSection
+CreateRectRgn
+CreateSolidBrush
+DeleteDC
+DeleteObject
+GetDIBits
+GetDeviceCaps
+GetObjectA
+GetObjectW
+GetStockObject
+PatBlt
+SelectObject
+SetDIBitsToDevice
+StretchBlt
+StretchDIBits

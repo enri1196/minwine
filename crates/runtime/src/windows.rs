@@ -49,6 +49,7 @@ const WM_SIZE: u32 = 0x05;
 const WM_CLOSE: u32 = 0x10;
 const WM_NCCREATE: u32 = 0x81;
 const WM_PAINT: u32 = 0x0F;
+const WM_ERASEBKGND: u32 = 0x14;
 const WM_TIMER: u32 = 0x113;
 const HWND_BROADCAST: u64 = 0xFFFF;
 /// `ERROR_MESSAGE_SYNC_ONLY`.
@@ -94,10 +95,12 @@ fn proc_flags(unicode: bool) -> u64 {
     if unicode { rec::FLAG_UNICODE } else { 0 }
 }
 
+type FrameMap = std::sync::Mutex<std::collections::HashMap<u64, platform::video::SharedFrame>>;
+
 /// Post the platform's window events to the windows' queues: a close
-/// request is WM_CLOSE, a new size WM_SIZE and a repaint. Errors are
-/// returned for the caller to log.
-fn post_events(ui: &mut Desktop, events: Vec<WindowEvent>, now: u64) -> Vec<String> {
+/// request is WM_CLOSE, a new size WM_SIZE, a resized frame and the area
+/// gained invalid (D336). Errors are returned for the caller to log.
+fn post_events(ui: &mut Desktop, frames: &FrameMap, events: Vec<WindowEvent>, now: u64) -> Vec<String> {
     let mut errors = Vec::new();
     for e in events {
         let (hwnd, message, lp) = match e {
@@ -107,12 +110,16 @@ fn post_events(ui: &mut Desktop, events: Vec<WindowEvent>, now: u64) -> Vec<Stri
                 errors.push(format!("SDL present {h:#x}: {e}"));
                 continue;
             }
+            WindowEvent::Exposed(_) => continue,
         };
+        let Ok(class) = ui.windows.get(hwnd).map(|w| w.class) else { continue };
+        let style = ui.windows.class(class).map_or(0, |c| c.style);
         let Ok(w) = ui.windows.get_mut(hwnd) else { continue };
         let tid = w.owner.tid;
-        let repaint = message == WM_SIZE && w.visible;
-        if repaint {
-            w.needs_paint = true;
+        let mut repaint = false;
+        if let WindowEvent::Size(_, width, height) = e {
+            repaint = w.resized(width, height, style);
+            crate::paint::resize_frame(frames, hwnd, width, height);
         }
         let m = Message { hwnd, message, lparam: lp, time: now as u32, ..Message::default() };
         let _ = ui.queues.post(tid, m, now);
@@ -194,6 +201,7 @@ impl<H: Host> Runtime<H> {
     /// waiting GetMessage wakes without polling.
     fn install_waker(&self, c: &platform::service::Client) {
         let windows = self.windows.clone();
+        let frames = self.frames.clone();
         let client = c.clone();
         let time = self.time();
         c.set_waker(Arc::new(move || {
@@ -202,7 +210,7 @@ impl<H: Host> Runtime<H> {
                 return;
             }
             let now = time.interrupt_time() / 10_000;
-            for e in post_events(&mut lock(&windows), events, now) {
+            for e in post_events(&mut lock(&windows), &frames, events, now) {
                 eprintln!("minwine: {e}");
             }
         }));
@@ -214,13 +222,14 @@ impl<H: Host> Runtime<H> {
             return;
         }
         let now = self.now_ms();
-        let errors = post_events(&mut lock(&self.windows), events, now);
+        let errors = post_events(&mut lock(&self.windows), &self.frames, events, now);
         for e in errors {
             self.log(&e);
         }
     }
     fn rollback_window(&self, hwnd: u64) {
         let _ = self.native_window(Video::Destroy { id: hwnd });
+        self.detach_frame(hwnd);
         let mut ui = lock(&self.windows);
         let _ = ui.windows.release(hwnd);
         ui.queues.remove_window(hwnd);
@@ -253,7 +262,9 @@ impl<H: Host> Runtime<H> {
             return Err(Error::Win(87));
         }
         self.ensure_queue(ctx.tid);
-        let hwnd = lock(&self.windows).windows.reserve(atom, ctx, style, ex_style, model::quad(&b, 16))?;
+        let hwnd =
+            lock(&self.windows).windows.reserve(atom, ctx, style, ex_style, model::quad(&b, 16), width, height)?;
+        self.attach_frame(hwnd, width, height);
         if let Err(e) = self.native_window(Video::Create { id: hwnd, title, width, height }) {
             self.rollback_window(hwnd);
             return Err(e);
@@ -306,15 +317,26 @@ impl<H: Host> Runtime<H> {
         let mut ui = lock(&self.windows);
         let w = ui.windows.owned(hwnd, self.window_ctx())?;
         w.visible = show != 0;
+        let mut kick = false;
         if show == 0 {
             w.style &= !0x1000_0000;
+            // A hidden window keeps no update region (D336).
+            w.validate(None);
+            w.internal = false;
+            w.frame = false;
         } else {
             w.style |= 0x1000_0000;
-            // Showing a window makes it invalid (run r1, paint-shown-*).
-            w.needs_paint = true;
+            // Showing a hidden window makes all of it invalid, its
+            // background and frame due now (Task 23 run r1, paint-shown-*;
+            // Task 24 run r1, show-trace: user32 sends WM_NCPAINT and
+            // WM_ERASEBKGND before ShowWindow returns).
+            if !old {
+                kick = w.invalidate(None, true);
+                w.frame = true;
+            }
         }
         let tid = w.owner.tid;
-        if show != 0 && w.phase == Phase::Live {
+        if kick && w.phase == Phase::Live {
             ui.queues.invalidated(tid, now);
         }
         Ok(u64::from(old))
@@ -366,6 +388,15 @@ impl<H: Host> Runtime<H> {
                 let mut ui = lock(&self.windows);
                 let Desktop { windows, queues } = &mut *ui;
                 let next = queues.next(ctx.tid, f, flags & 1 != 0, types, now, windows, &|h| windows.get(h).is_ok());
+                // A WM_PAINT with no update region was an internal paint:
+                // retrieving it, removed or not, ends it (D336).
+                if let Next::Message(m) = &next
+                    && m.message == WM_PAINT
+                    && let Ok(w) = windows.get_mut(m.hwnd)
+                    && w.update.is_empty()
+                {
+                    w.internal = false;
+                }
                 let proc = match &next {
                     Next::Sent(_, e) => windows.get(e.hwnd).map(|w| (w.proc, w.unicode)).ok(),
                     _ => None,
@@ -634,6 +665,9 @@ impl<H: Host> Runtime<H> {
         // thread a GUI thread at its first win32k call (run r2,
         // com-left-*-thread-message: a thread message to the caller itself).
         self.ensure_queue(ctx.tid);
+        if let Some(r) = self.paint_call(operation, a) {
+            return r.map_err(Error::Win);
+        }
         match operation {
             op::REGISTER => {
                 let mut class = model::Class::read(&*self.mem, a[0], ctx.pid)?;
@@ -740,15 +774,10 @@ impl<H: Host> Runtime<H> {
                 let message = a[1] as u32;
                 match message {
                     WM_NCCREATE => Ok(1),
-                    WM_PAINT => {
-                        // DefWindowProc validates the window (BeginPaint and
-                        // EndPaint, Task 24); run r1, paint-validated.
-                        let mut ui = lock(&self.windows);
-                        if let Ok(w) = ui.windows.owned(a[0], ctx) {
-                            w.needs_paint = false;
-                        }
-                        Ok(0)
-                    }
+                    // DefWindowProc's WM_PAINT is BeginPaint and EndPaint in
+                    // user32 (Task 23 run r1, paint-validated).
+                    WM_PAINT => Ok(0),
+                    WM_ERASEBKGND => Ok(self.default_erase(a[0], a[2])),
                     _ => Ok(0),
                 }
             }
@@ -894,5 +923,74 @@ impl<H: Host> Runtime<H> {
             Ok(()) => status(NtStatus::SUCCESS),
             Err(e) => status(e.into()),
         }
+    }
+}
+
+#[cfg(test)]
+mod resize_tests {
+    use super::*;
+    use nt_layer::windows::Class;
+
+    /// A compositor resizing a window 100 times: its frame follows, the
+    /// area gained is invalid each time (D336), WM_SIZE is posted, and a
+    /// destroyed window's frame goes.
+    #[test]
+    fn resize_loops_keep_frame_and_update_region_in_step() {
+        let engine = Engine::new();
+        let mut ui = Desktop::default();
+        let ctx = CallCtx { pid: 1, tid: 2 };
+        ui.queues.create(ctx.tid, engine.ready_source());
+        let class = Class {
+            pid: 1,
+            instance: 1,
+            name: "r".into(),
+            proc: 1,
+            style: 0,
+            class_extra: Vec::new(),
+            window_extra: 0,
+            icon: 0,
+            cursor: 0,
+            brush: 0,
+            menu: 0,
+            small_icon: 0,
+            live: 0,
+            unicode: true,
+        };
+        let atom = ui.windows.register(class).unwrap();
+        let hwnd = ui.windows.reserve(atom, ctx, 0, 0, 0, 40, 30).unwrap();
+        {
+            let w = ui.windows.get_mut(hwnd).unwrap();
+            w.phase = Phase::Live;
+            w.visible = true;
+        }
+        let frames: FrameMap = Default::default();
+        lock(&frames).insert(hwnd, Arc::new(std::sync::Mutex::new(platform::video::Frame::new(40, 30))));
+        for i in 0..100 {
+            let (w, h) = if i % 2 == 0 { (60 + i, 45) } else { (30, 20 + i) };
+            let errors = post_events(&mut ui, &frames, vec![WindowEvent::Size(hwnd, w, h)], i as u64);
+            assert!(errors.is_empty());
+            let f = lock(&frames)[&hwnd].clone();
+            let f = lock(&f);
+            assert_eq!((f.width, f.height), (w as u32, h as u32));
+            assert_eq!(f.pixels.len(), (w * h * 4) as usize);
+            let win = ui.windows.get(hwnd).unwrap();
+            assert_eq!(win.client(), gdi::rect::Rect::sized(w, h));
+            assert!(win.update.bounds().right <= w && win.update.bounds().bottom <= h);
+        }
+        // Every size change posted a WM_SIZE and a paint is due.
+        let mut sizes = 0;
+        loop {
+            let next = ui.queues.next(ctx.tid, Filter::default(), true, u32::MAX, 1000, &ui.windows, &|_| true);
+            match next {
+                Next::Message(m) if m.message == WM_SIZE => sizes += 1,
+                Next::Message(m) if m.message == WM_PAINT => break,
+                other => panic!("{other:?}"),
+            }
+        }
+        assert_eq!(sizes, 100);
+        ui.windows.release(hwnd).unwrap();
+        crate::paint::resize_frame(&frames, hwnd, 1, 1);
+        lock(&frames).remove(&hwnd);
+        assert!(lock(&frames).is_empty());
     }
 }

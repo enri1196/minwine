@@ -1,0 +1,20 @@
+# M9 Task 24: mapped Wayland capture of m9_gdi's hold window (D337)
+recorded = 2026-11-16
+host = the development desktop: COSMIC (cosmic-comp 1:1.11.0-1.1, xdg-desktop-portal-cosmic 1:1.11.0-1.1,
+       cosmic-screenshot 1:1.11.0-1.1), Linux 7.3.4-1-cachyos x86-64, SDL 3.4.20 (pinned, D228)
+program = tests/guest-progs/m9_gdi.c, built from the working tree of the Task 24 implementation commit
+          with release guest DLLs (cargo xtask guest-dlls --release)
+command = target/debug/minwine run --prefix target/m9/task-24/prefix --system32 target/guest/system32
+          m9_gdi.exe hold 90000   (output: hold.log)
+capture = cosmic-screenshot --interactive=false --modal=false --notify=false -s <dir>
+          (the user approved the portal's prompt); the full-desktop screenshot is not
+          retained here (it shows the user's desktop); its SHA-256 is
+          c5f65bccb50e2f8cc194d31444a250100a7a60809ce6c265391512baa1fd1621
+check = python3 -I tools/gdi/capture_check.py <screenshot> crop.png  (output: capture-check.txt)
+result = capture: pass. The window was found at desktop pixel 4241,301 at scale 1; its four
+         80 x 60 quadrants are exactly red, green, blue and yellow and all 64 cells of the
+         5-pixel checkerboard are exact white or black. crop.png is the window's 160 x 120
+         client cut from the screenshot (COSMIC rounds the bottom corners).
+what it shows = pixels drawn by guest GDI (FillRect into the BeginPaint DC) reached the
+         compositor through the window frame, the original-main SDL owner and SDL's
+         window framebuffer (opengles2 renderer, D237), on a mapped xdg-toplevel.

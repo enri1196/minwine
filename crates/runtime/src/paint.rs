@@ -1,0 +1,449 @@
+//! Painting and GDI (M9 Task 24, D335 to D338): user32's paint functions
+//! and gdi32's objects and blits behind the private window bridge.
+//!
+//! Window state (client size, update region) is nt-layer's; GDI objects
+//! and pixels are the `gdi` crate's; each window's client pixels are a
+//! frame the platform owner presents on the original main thread. A window
+//! DC draws into its frame and asks for a present; nothing here waits for
+//! the owner. Lock order: `windows`, then `gdi`, then `frames`, then a
+//! frame; the owner takes only a frame.
+
+use crate::{Runtime, dispatch::lock, vm::Host};
+use gdi::blit::Surface;
+use gdi::dib::{self, Info, Refused};
+use gdi::format::{Fault, Layout, Pixel};
+use gdi::objects::{Display, Frames, err};
+use gdi::rect::Rect;
+use gdi::region::Region;
+use guest_mem::GuestMemoryExt;
+use nt_types::window as op;
+use platform::video::{Frame, SharedFrame};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+type R = std::result::Result<u64, u32>;
+
+const INVALID_FLAGS: u32 = 1004;
+const BAD_POINTER: u32 = 998;
+
+pub(crate) const RDW_INVALIDATE: u32 = 0x1;
+pub(crate) const RDW_INTERNALPAINT: u32 = 0x2;
+pub(crate) const RDW_ERASE: u32 = 0x4;
+pub(crate) const RDW_VALIDATE: u32 = 0x8;
+pub(crate) const RDW_NOINTERNALPAINT: u32 = 0x10;
+pub(crate) const RDW_NOERASE: u32 = 0x20;
+pub(crate) const RDW_FRAME: u32 = 0x400;
+pub(crate) const RDW_NOFRAME: u32 = 0x800;
+
+/// The window frames GDI draws into (see [`Frames`]).
+pub(crate) struct RtFrames<'a> {
+    pub frames: &'a Mutex<HashMap<u64, SharedFrame>>,
+    pub client: Option<&'a platform::service::Client>,
+}
+
+impl Frames for RtFrames<'_> {
+    fn frame(&self, hwnd: u64, f: &mut dyn FnMut(&mut Surface) -> Result<Rect, Fault>) -> Option<Result<Rect, Fault>> {
+        let frame = lock(self.frames).get(&hwnd).cloned()?;
+        let mut g = lock(&frame);
+        let layout = Layout { width: g.width, height: g.height, stride: g.width * 4, top_down: true };
+        let r = {
+            let mut s = Surface { layout, pixel: &Pixel::Rgb32, bits: &mut g.pixels };
+            f(&mut s)
+        };
+        if let Ok(c) = &r
+            && !c.is_empty()
+        {
+            g.mark([c.left, c.top, c.right, c.bottom]);
+            drop(g);
+            if let Some(cl) = self.client {
+                cl.present(hwnd);
+            }
+        }
+        Some(r)
+    }
+}
+
+fn i(v: u64) -> i32 {
+    v as i32
+}
+
+impl<H: Host> Runtime<H> {
+    fn paint_tid(&self) -> u32 {
+        self.tid()
+    }
+
+    fn rt_frames(&self) -> RtFrames<'_> {
+        RtFrames { frames: &self.frames, client: self.platform.get() }
+    }
+
+    fn read_rect(&self, at: u64) -> std::result::Result<Rect, u32> {
+        let b = self.mem.read_vec(at, 16).map_err(|_| BAD_POINTER)?;
+        Ok(Rect::from_bytes(b.as_slice().try_into().expect("16 bytes")))
+    }
+
+    fn write_free(&self, at: u64, free: gdi::objects::Free) -> std::result::Result<(), u32> {
+        if at == 0 {
+            return Ok(());
+        }
+        let (base, len) = free.unwrap_or((0, 0));
+        let mut b = [0u8; 16];
+        b[..8].copy_from_slice(&base.to_le_bytes());
+        b[8..].copy_from_slice(&len.to_le_bytes());
+        self.mem.write(at, &b).map_err(|_| BAD_POINTER)
+    }
+
+    /// A window's frame: made at creation, black, the client's size.
+    pub(crate) fn attach_frame(&self, hwnd: u64, width: i32, height: i32) {
+        let f: SharedFrame = Arc::new(Mutex::new(Frame::new(width.max(0) as u32, height.max(0) as u32)));
+        lock(&self.frames).insert(hwnd, f.clone());
+        if let Some(c) = self.platform.get() {
+            c.attach_frame(hwnd, f);
+        }
+    }
+
+    /// A window went: its frame and DCs with it.
+    pub(crate) fn detach_frame(&self, hwnd: u64) {
+        lock(&self.frames).remove(&hwnd);
+        if let Some(c) = self.platform.get() {
+            c.detach_frame(hwnd);
+        }
+        lock(&self.gdi).window_destroyed(hwnd);
+    }
+
+    /// GetDeviceCaps' display: SDL's primary display, once; nothing (0 x
+    /// 0) where there is no display.
+    fn display_info(&self) -> Display {
+        *self.display.get_or_init(|| {
+            let none = Display { width: 0, height: 0, refresh: 0 };
+            let Some(c) = self.platform.get() else { return none };
+            let Ok(p) = c.submit(c.generation(), platform::service::Command::Window(platform::video::Command::Display))
+            else {
+                return none;
+            };
+            match crate::dispatch::blocked(|| p.wait(std::time::Duration::from_secs(10))) {
+                Ok(done) if done.payload.len() == 12 => {
+                    let v = |k: usize| i32::from_le_bytes(done.payload[k..k + 4].try_into().expect("4"));
+                    Display { width: v(0), height: v(4), refresh: v(8) }
+                }
+                _ => none,
+            }
+        })
+    }
+
+    /// Apply RDW_* `flags` to one window, `area` in client coordinates.
+    fn redraw_one(&self, hwnd: u64, area: Option<&Region>, flags: u32) -> std::result::Result<(), u32> {
+        let now = self.time().interrupt_time() / 10_000;
+        let mut ui = lock(&self.windows);
+        let w = ui.windows.get_mut(hwnd)?;
+        let tid = w.owner.tid;
+        let mut kick = false;
+        if flags & RDW_INVALIDATE != 0 {
+            kick |= w.invalidate(area, flags & RDW_ERASE != 0);
+            if w.visible {
+                w.frame |= flags & RDW_FRAME != 0;
+                if flags & RDW_INTERNALPAINT != 0 && !w.internal {
+                    w.internal = true;
+                    kick = true;
+                }
+            }
+        } else if flags & RDW_VALIDATE != 0 {
+            w.validate(area);
+        } else if flags & RDW_INTERNALPAINT != 0 && w.visible && !w.internal {
+            w.internal = true;
+            kick = true;
+        }
+        if flags & RDW_NOERASE != 0 {
+            w.erase = false;
+        }
+        if flags & RDW_NOFRAME != 0 {
+            w.frame = false;
+        }
+        if flags & RDW_NOINTERNALPAINT != 0 {
+            w.internal = false;
+        }
+        if kick {
+            ui.queues.invalidated(tid, now);
+        }
+        Ok(())
+    }
+
+    /// The paint and GDI operations; `None` for another operation.
+    pub(crate) fn paint_call(&self, operation: u32, a: [u64; 12]) -> Option<R> {
+        let tid = self.paint_tid();
+        let mem = &*self.mem;
+        Some(match operation {
+            op::CLIENT_RECT => (|| {
+                let r = lock(&self.windows).windows.get(a[0])?.client();
+                self.mem.write(a[1], &r.to_bytes()).map_err(|_| BAD_POINTER)?;
+                Ok(1)
+            })(),
+            op::GET_DC => (|| {
+                if a[0] == 0 {
+                    return lock(&self.gdi).window_dc(0, None, false, tid);
+                }
+                let own = {
+                    let ui = lock(&self.windows);
+                    let w = ui.windows.get(a[0])?;
+                    ui.windows.class(w.class)?.style & 0x60 != 0
+                };
+                let mut g = lock(&self.gdi);
+                if own && let Some(h) = g.own_dc(a[0]) {
+                    return Ok(h);
+                }
+                g.window_dc(a[0], None, own, tid)
+            })(),
+            op::RELEASE_DC => lock(&self.gdi).release_dc(a[1], tid).map(|()| 1),
+            op::BEGIN_PAINT => (|| {
+                let (update, erase, frame, unerased, own) = {
+                    let mut ui = lock(&self.windows);
+                    let w = ui.windows.get_mut(a[0])?;
+                    let class = w.class;
+                    let (u, e, f, n) = w.begin_paint();
+                    let own = ui.windows.class(class)?.style & 0x60 != 0;
+                    (u, e, f, n, own)
+                };
+                let hdc = {
+                    let mut g = lock(&self.gdi);
+                    match g.own_dc(a[0]).filter(|_| own) {
+                        Some(h) => {
+                            g.set_vis(h, Some(update.clone()));
+                            h
+                        }
+                        None => g.window_dc(a[0], Some(update.clone()), own, tid)?,
+                    }
+                };
+                let mut ps = [0u8; 72];
+                ps[..8].copy_from_slice(&hdc.to_le_bytes());
+                ps[12..28].copy_from_slice(&update.bounds().to_bytes());
+                self.mem.write(a[1], &ps).map_err(|_| BAD_POINTER)?;
+                let mut rec = [0u8; 64];
+                rec[8..16].copy_from_slice(&u64::from(frame).to_le_bytes());
+                rec[16..24].copy_from_slice(&u64::from(erase).to_le_bytes());
+                rec[56..64].copy_from_slice(&u64::from(unerased).to_le_bytes());
+                self.mem.write(a[2], &rec).map_err(|_| BAD_POINTER)?;
+                Ok(hdc)
+            })(),
+            op::END_PAINT => (|| {
+                let hdc = self.mem.read_u64(a[1]).map_err(|_| BAD_POINTER)?;
+                let mut g = lock(&self.gdi);
+                if let Some(d) = g.dc(hdc)
+                    && matches!(&d.kind, gdi::objects::DcKind::Window(w) if w.own)
+                {
+                    g.set_vis(hdc, None);
+                    return Ok(1);
+                }
+                g.release_dc(hdc, tid).map(|()| 1)
+            })(),
+            op::INVALIDATE => (|| {
+                let (hwnd, rect, hrgn, flags) = (a[0], a[1], a[2], a[3] as u32);
+                if flags & !0xFFF != 0 {
+                    return Err(INVALID_FLAGS);
+                }
+                let area = if hrgn != 0 {
+                    lock(&self.gdi).region(hrgn).cloned()
+                } else if rect != 0 {
+                    Some(Region::from_rect(self.read_rect(rect)?.normalized()))
+                } else {
+                    None
+                };
+                if hwnd == 0 {
+                    // The desktop: every window of this process.
+                    let all: Vec<u64> = lock(&self.windows).windows.all_windows().into_iter().map(|(h, _)| h).collect();
+                    for h in all {
+                        let _ = self.redraw_one(h, None, flags);
+                    }
+                    return Ok(1);
+                }
+                self.redraw_one(hwnd, area.as_ref(), flags)?;
+                Ok(1)
+            })(),
+            op::UPDATE_RECT => (|| {
+                let r = lock(&self.windows).windows.get(a[0])?.update.bounds();
+                if a[1] != 0 {
+                    self.mem.write(a[1], &r.to_bytes()).map_err(|_| BAD_POINTER)?;
+                }
+                Ok(u64::from(!r.is_empty()))
+            })(),
+            op::UPDATE_RGN => (|| {
+                let u = lock(&self.windows).windows.get(a[0])?.update.clone();
+                let kind = u.kind();
+                lock(&self.gdi).set_region(a[1], u);
+                Ok(kind as u64)
+            })(),
+            op::ERASE_NOW => (|| {
+                let ctx = nt_layer::CallCtx { pid: self.ctx.pid, tid };
+                let (update, erase, frame) = {
+                    let mut ui = lock(&self.windows);
+                    let w = ui.windows.owned(a[0], ctx)?;
+                    let erase = std::mem::take(&mut w.erase) && !w.update.is_empty();
+                    (w.update.clone(), erase, std::mem::take(&mut w.frame))
+                };
+                let hdc = if erase { lock(&self.gdi).window_dc(a[0], Some(update), false, tid)? } else { 0 };
+                let mut rec = [0u8; 64];
+                rec[8..16].copy_from_slice(&u64::from(frame).to_le_bytes());
+                rec[40..48].copy_from_slice(&hdc.to_le_bytes());
+                self.mem.write(a[1], &rec).map_err(|_| BAD_POINTER)?;
+                Ok(1)
+            })(),
+            op::ERASE_DONE => {
+                if a[2] == 0 {
+                    let ctx = nt_layer::CallCtx { pid: self.ctx.pid, tid };
+                    if let Ok(w) = lock(&self.windows).windows.owned(a[0], ctx) {
+                        w.unerased = true;
+                    }
+                }
+                lock(&self.gdi).release_dc(a[1], tid).map(|()| 1)
+            }
+            op::PAINT_PENDING => (|| {
+                let ui = lock(&self.windows);
+                let w = ui.windows.get(a[0])?;
+                Ok(u64::from(w.visible && !w.update.is_empty()))
+            })(),
+            op::GDI_STOCK => Ok(lock(&self.gdi).stock(a[0] as i32)),
+            op::GDI_CREATE_DC => lock(&self.gdi).create_compatible_dc(a[0], tid),
+            op::GDI_DELETE_DC => (|| {
+                let free = lock(&self.gdi).delete_dc(a[0])?;
+                self.write_free(a[1], free)?;
+                Ok(1)
+            })(),
+            op::GDI_CREATE_BITMAP => (|| {
+                let mut g = lock(&self.gdi);
+                let h = g.create_bitmap(i(a[0]), i(a[1]), a[2] as u32, a[3] as u32, None)?;
+                if a[4] != 0
+                    && g.bitmap(h).is_some_and(|b| b.layout.size() > 0)
+                    && h != g.stock(gdi::objects::STOCK_BITMAP)
+                {
+                    let n = g.bitmap(h).expect("made").layout.size() as usize;
+                    match self.mem.read_vec(a[4], n) {
+                        Ok(bits) => g.set_bitmap_bits(h, &bits),
+                        Err(_) => {
+                            let _ = g.delete_object(h);
+                            return Err(BAD_POINTER);
+                        }
+                    }
+                }
+                Ok(h)
+            })(),
+            op::GDI_COMPAT_BITMAP => lock(&self.gdi).create_compatible_bitmap(a[0], i(a[1]), i(a[2])),
+            op::GDI_DIB_PREPARE | op::GDI_DIB_CREATE => (|| {
+                let mut g = lock(&self.gdi);
+                let refused = |r: Refused| match r {
+                    Refused::Silent => (0, 0u64),
+                    Refused::Param | Refused::Fault => (err::INVALID_PARAMETER, 0),
+                    Refused::ParamUntouched => (err::INVALID_PARAMETER, 1),
+                };
+                let parsed = Info::read(mem, a[1]).and_then(|info| {
+                    let pal = if a[0] != 0 { g.dc_palette(a[0]) } else { None };
+                    dib::section(&info, a[2] as u32, pal)
+                });
+                let section = match parsed {
+                    Ok(s) => s,
+                    Err(r) => {
+                        let (e, flags) = refused(r);
+                        if operation == op::GDI_DIB_PREPARE {
+                            let _ = self.mem.write(a[3] + 8, &flags.to_le_bytes());
+                        }
+                        return Err(e);
+                    }
+                };
+                if operation == op::GDI_DIB_PREPARE {
+                    let flags = if section.sets_param_error { 2u64 } else { 0 };
+                    let mut out = [0u8; 16];
+                    out[..8].copy_from_slice(&section.layout.size().to_le_bytes());
+                    out[8..].copy_from_slice(&flags.to_le_bytes());
+                    self.mem.write(a[3], &out).map_err(|_| BAD_POINTER)?;
+                    return Ok(1);
+                }
+                g.add_section(section, a[3])
+            })(),
+            op::GDI_SELECT => (|| {
+                let (v, free) = lock(&self.gdi).select(a[0], a[1])?;
+                self.write_free(a[2], free)?;
+                Ok(v)
+            })(),
+            op::GDI_DELETE => (|| {
+                let free = lock(&self.gdi).delete_object(a[0])?;
+                self.write_free(a[1], free)?;
+                Ok(1)
+            })(),
+            op::GDI_OBJECT => (|| {
+                let (n, bytes) = lock(&self.gdi).object_bytes(a[0], a[1] as u32, a[2] != 0, a[3] != 0)?;
+                if a[2] != 0 && !bytes.is_empty() {
+                    self.mem.write(a[2], &bytes).map_err(|_| BAD_POINTER)?;
+                }
+                Ok(u64::from(n))
+            })(),
+            op::GDI_CAPS => {
+                let d = self.display_info();
+                lock(&self.gdi).caps(a[0], i(a[1]), d).map(|v| v as i64 as u64)
+            }
+            op::GDI_BRUSH => lock(&self.gdi).create_brush(a[0] as u32),
+            op::GDI_RECT_RGN => lock(&self.gdi).create_rect_rgn(i(a[0]), i(a[1]), i(a[2]), i(a[3])),
+            op::GDI_PATBLT => {
+                let f = self.rt_frames();
+                lock(&self.gdi).pat_blt(a[0], mem, &f, i(a[1]), i(a[2]), i(a[3]), i(a[4]), a[5] as u32).map(|()| 1)
+            }
+            op::GDI_FILL_RECT => (|| {
+                if !lock(&self.gdi).is_dc(a[0]) {
+                    return Err(err::INVALID_HANDLE);
+                }
+                let r = self.read_rect(a[1])?;
+                let f = self.rt_frames();
+                lock(&self.gdi).fill_rect(a[0], mem, &f, r, a[2]).map(|()| 1)
+            })(),
+            op::GDI_BLT => {
+                let f = self.rt_frames();
+                let (d, s) = ((i(a[1]), i(a[2]), i(a[3]), i(a[4])), (i(a[6]), i(a[7]), i(a[8]), i(a[9])));
+                lock(&self.gdi).stretch_blt(mem, &f, a[0], d, a[5], s, a[10] as u32, a[11] != 0).map(|()| 1)
+            }
+            op::GDI_SET_DIBITS => {
+                let f = self.rt_frames();
+                let (d, src) = ((i(a[1]), i(a[2]), i(a[3]), i(a[4])), (i(a[5]), i(a[6])));
+                lock(&self.gdi)
+                    .set_dibits(mem, &f, a[0], d, src, a[7] as u32, a[8] as u32, a[9], a[10], a[11] as u32)
+                    .map(u64::from)
+            }
+            op::GDI_STRETCH_DIBITS => (|| {
+                let b = self.mem.read_vec(a[0], 13 * 8).map_err(|_| BAD_POINTER)?;
+                let v: Vec<u64> = b.chunks_exact(8).map(|c| u64::from_le_bytes(c.try_into().expect("8"))).collect();
+                let f = self.rt_frames();
+                let (d, s) = ((i(v[1]), i(v[2]), i(v[3]), i(v[4])), (i(v[5]), i(v[6]), i(v[7]), i(v[8])));
+                lock(&self.gdi)
+                    .stretch_dibits(mem, &f, v[0], d, s, v[9], v[10], v[11] as u32, v[12] as u32)
+                    .map(u64::from)
+            })(),
+            op::GDI_GET_DIBITS => {
+                lock(&self.gdi).get_dibits(mem, a[0], a[1], a[2] as u32, a[3] as u32, a[4], a[5]).map(u64::from)
+            }
+            _ => return None,
+        })
+    }
+
+    /// DefWindowProc's WM_ERASEBKGND: the class background brush over the
+    /// DC's area; 1 if there is one (run r1, nobrush-ps: fErase stays set
+    /// without one).
+    pub(crate) fn default_erase(&self, hwnd: u64, hdc: u64) -> u64 {
+        let brush = {
+            let ui = lock(&self.windows);
+            match ui.windows.get(hwnd).and_then(|w| ui.windows.class(w.class)) {
+                Ok(c) => c.brush,
+                Err(_) => return 0,
+            }
+        };
+        if brush == 0 {
+            return 0;
+        }
+        let f = self.rt_frames();
+        let all =
+            Rect::new(gdi::region::MIN_COORD, gdi::region::MIN_COORD, gdi::region::MAX_COORD, gdi::region::MAX_COORD);
+        u64::from(lock(&self.gdi).fill_rect(hdc, &*self.mem, &f, all, brush).is_ok())
+    }
+}
+
+/// A new client size from the compositor: the frame follows, the window's
+/// update region grows (D336).
+pub(crate) fn resize_frame(frames: &Mutex<HashMap<u64, SharedFrame>>, hwnd: u64, width: i32, height: i32) {
+    if let Some(f) = lock(frames).get(&hwnd) {
+        lock(f).resize(width.max(0) as u32, height.max(0) as u32);
+    }
+}

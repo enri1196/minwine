@@ -1,6 +1,8 @@
-//! Windows-visible identities and class/lifetime state (D234–D235).
+//! Windows-visible identities and class/lifetime state (D234–D235), and
+//! since M9 Task 24 each window's client size and update region (D336).
 //! Independent of SDL and NT handles. Callers release state locks before effects.
 use crate::CallCtx;
+use gdi::{rect::Rect, region::Region};
 use guest_mem::{GuestMemory, GuestMemoryExt};
 pub type Result<T> = std::result::Result<T, u32>;
 pub const INVALID_WINDOW: u32 = 1400;
@@ -100,10 +102,94 @@ pub struct Window {
     pub visible: bool,
     /// Its procedure takes Unicode text (`IsWindowUnicode`).
     pub unicode: bool,
-    /// Invalid: a visible window gets a generated WM_PAINT until
-    /// `DefWindowProc` validates it (the whole window until Task 24's
-    /// update regions).
-    pub needs_paint: bool,
+    /// The client size (the whole window: minwine draws no frame, D336).
+    pub width: i32,
+    pub height: i32,
+    /// The update region, in client coordinates.
+    pub update: Region,
+    /// The update region's background still needs WM_ERASEBKGND.
+    pub erase: bool,
+    /// RDW_INTERNALPAINT: a WM_PAINT is due with no update region.
+    pub internal: bool,
+    /// RDW_FRAME: BeginPaint sends WM_NCPAINT first.
+    pub frame: bool,
+    /// A WM_ERASEBKGND sent outside BeginPaint returned 0: BeginPaint sets
+    /// fErase without sending another (run r1, nobrush-ps).
+    pub unerased: bool,
+}
+
+impl Window {
+    pub fn client(&self) -> Rect {
+        Rect::sized(self.width, self.height)
+    }
+
+    /// A visible live window with an update region or an internal paint
+    /// gets a generated WM_PAINT.
+    pub fn needs_paint(&self) -> bool {
+        self.phase == Phase::Live && self.visible && (!self.update.is_empty() || self.internal)
+    }
+
+    /// InvalidateRect/RedrawWindow's invalidation: `area` (client
+    /// coordinates, `None` for the whole client) joins the update region,
+    /// clipped to the client. A hidden window keeps nothing (run r1,
+    /// update-hidden-invalidated). True if the window became in need of
+    /// paint.
+    pub fn invalidate(&mut self, area: Option<&Region>, erase: bool) -> bool {
+        if !self.visible {
+            return false;
+        }
+        let before = self.needs_paint();
+        let add = match area {
+            Some(r) => r.intersect_rect(self.client()),
+            None => Region::from_rect(self.client()),
+        };
+        if add.is_empty() {
+            return false;
+        }
+        self.update = self.update.union(&add);
+        self.erase |= erase;
+        !before && self.needs_paint()
+    }
+
+    /// ValidateRect/RedrawWindow's validation (`None`: everything).
+    pub fn validate(&mut self, area: Option<&Region>) {
+        match area {
+            Some(r) => self.update = self.update.subtract(r),
+            None => self.update = Region::new(),
+        }
+        if self.update.is_empty() {
+            self.erase = false;
+        }
+    }
+
+    /// BeginPaint: the update region (clipped to the client), whether it
+    /// needs erasing, whether WM_NCPAINT is due and whether an earlier
+    /// erase went unhandled; the window is valid afterwards.
+    pub fn begin_paint(&mut self) -> (Region, bool, bool, bool) {
+        let update = std::mem::take(&mut self.update).intersect_rect(self.client());
+        let erase = std::mem::take(&mut self.erase) && !update.is_empty();
+        let frame = std::mem::take(&mut self.frame);
+        let unerased = std::mem::take(&mut self.unerased);
+        self.internal = false;
+        (update, erase, frame, unerased)
+    }
+
+    /// A new client size from the compositor: the area gained is invalid
+    /// and needs erasing, the whole client for a class with CS_HREDRAW
+    /// (width changed) or CS_VREDRAW (height changed) (run r1,
+    /// resize-*-update-*). True if the window became in need of paint.
+    pub fn resized(&mut self, width: i32, height: i32, class_style: u32) -> bool {
+        let old = self.client();
+        self.width = width.max(0);
+        self.height = height.max(0);
+        let whole = (class_style & 2 != 0 && width != old.width()) || (class_style & 1 != 0 && height != old.height());
+        self.update = self.update.intersect_rect(self.client());
+        if whole {
+            return self.invalidate(None, true);
+        }
+        let gained = Region::from_rect(self.client()).subtract(&Region::from_rect(old));
+        self.invalidate(Some(&gained), true)
+    }
 }
 #[derive(Debug)]
 struct Slot<T> {
@@ -187,7 +273,17 @@ impl Windows {
         s.generation += 1;
         Ok(())
     }
-    pub fn reserve(&mut self, atom: u16, ctx: CallCtx, style: u32, ex_style: u32, menu: u64) -> Result<u64> {
+    #[allow(clippy::too_many_arguments)]
+    pub fn reserve(
+        &mut self,
+        atom: u16,
+        ctx: CallCtx,
+        style: u32,
+        ex_style: u32,
+        menu: u64,
+        width: i32,
+        height: i32,
+    ) -> Result<u64> {
         let c = self.class(atom)?;
         if c.pid != ctx.pid {
             return Err(ACCESS);
@@ -205,7 +301,13 @@ impl Windows {
             phase: Phase::Creating,
             visible: false,
             unicode: c.unicode,
-            needs_paint: false,
+            width,
+            height,
+            update: Region::new(),
+            erase: false,
+            internal: false,
+            frame: false,
+            unerased: false,
         };
         let i = self
             .windows
@@ -297,7 +399,7 @@ impl Windows {
             .enumerate()
             .filter_map(|(i, s)| {
                 let w = s.value.as_ref()?;
-                (w.owner.tid == tid && w.phase == Phase::Live && w.visible && w.needs_paint)
+                (w.owner.tid == tid && w.needs_paint())
                     .then_some(0x4d57_0000_0000_0000 | (u64::from(s.generation) << 16) | (i + 1) as u64)
             })
             .collect()
@@ -409,7 +511,7 @@ mod tests {
         let mut s = Windows::default();
         let a = s.register(class()).unwrap();
         assert_eq!(s.register(class()), Err(1410));
-        let h = s.reserve(a, CTX, 0, 0, 0).unwrap();
+        let h = s.reserve(a, CTX, 0, 0, 0, 16, 12).unwrap();
         assert_eq!(s.unregister(a, 1), Err(1412));
         assert!(matches!(s.owned(h, CallCtx { pid: 1, tid: 3 }), Err(ACCESS)));
         assert!(s.get(4).is_err());
@@ -417,7 +519,7 @@ mod tests {
         assert_eq!(s.long(h, -21, 8), Ok(u64::MAX));
         s.release(h).unwrap();
         assert!(s.get(h).is_err());
-        let h2 = s.reserve(a, CTX, 0, 0, 0).unwrap();
+        let h2 = s.reserve(a, CTX, 0, 0, 0, 16, 12).unwrap();
         assert_ne!(h, h2);
         s.release(h2).unwrap();
         s.unregister(a, 1).unwrap();
@@ -434,7 +536,7 @@ mod tests {
         assert!(wide(&m, u64::MAX).is_err());
         let mut s = Windows::default();
         let a = s.register(class()).unwrap();
-        let h = s.reserve(a, CTX, 0, 0, 0).unwrap();
+        let h = s.reserve(a, CTX, 0, 0, 0, 16, 12).unwrap();
         s.release(h).unwrap();
         assert!(s.get(h).is_err());
         assert_eq!(s.unregister(a, 1), Ok(()));
@@ -450,5 +552,80 @@ pub struct Desktop {
 impl crate::messages::PaintSource for Windows {
     fn needs_paint(&self, tid: u32) -> Vec<u64> {
         Windows::needs_paint(self, tid)
+    }
+}
+
+#[cfg(test)]
+mod paint_tests {
+    use super::*;
+    use gdi::region::{COMPLEXREGION, SIMPLEREGION};
+
+    fn window() -> Window {
+        let mut s = Windows::default();
+        let a = s
+            .register(Class {
+                pid: 1,
+                instance: 1,
+                name: "p".into(),
+                proc: 1,
+                style: 0,
+                class_extra: Vec::new(),
+                window_extra: 0,
+                icon: 0,
+                cursor: 0,
+                brush: 0,
+                menu: 0,
+                small_icon: 0,
+                live: 0,
+                unicode: true,
+            })
+            .unwrap();
+        let h = s.reserve(a, CallCtx { pid: 1, tid: 2 }, 0, 0, 0, 16, 12).unwrap();
+        let mut w = s.get(h).unwrap().clone();
+        w.phase = Phase::Live;
+        w
+    }
+
+    #[test]
+    fn update_regions_follow_run_r1() {
+        let mut w = window();
+        // Hidden: nothing is kept (update-hidden-invalidated).
+        assert!(!w.invalidate(Some(&Region::from_rect(Rect::new(2, 2, 6, 6))), true));
+        assert!(w.update.is_empty());
+        w.visible = true;
+        assert!(w.invalidate(Some(&Region::from_rect(Rect::new(2, 3, 6, 7))), true));
+        w.invalidate(Some(&Region::from_rect(Rect::new(10, 8, 14, 11))), false);
+        assert_eq!((w.update.bounds(), w.update.kind()), (Rect::new(2, 3, 14, 11), COMPLEXREGION));
+        w.validate(Some(&Region::from_rect(Rect::new(2, 3, 6, 7))));
+        assert_eq!((w.update.bounds(), w.update.kind()), (Rect::new(10, 8, 14, 11), SIMPLEREGION));
+        // Clipped to the client (update-clipped), outside adds nothing.
+        w.invalidate(Some(&Region::from_rect(Rect::new(-5, -5, 3, 3))), false);
+        assert_eq!(w.update.bounds(), Rect::new(0, 0, 14, 11));
+        w.validate(None);
+        assert!(!w.invalidate(Some(&Region::from_rect(Rect::new(20, 20, 30, 30))), false));
+        assert!(!w.needs_paint());
+        // BeginPaint takes the region and the erase.
+        w.invalidate(Some(&Region::from_rect(Rect::new(4, 2, 8, 6))), true);
+        let (u, erase, frame, unerased) = w.begin_paint();
+        assert_eq!((u.bounds(), erase, frame, unerased), (Rect::new(4, 2, 8, 6), true, false, false));
+        assert!(!w.needs_paint());
+        w.internal = true;
+        assert!(w.needs_paint());
+    }
+
+    #[test]
+    fn growing_invalidates_the_gain_and_redraw_classes_everything() {
+        let mut w = window();
+        w.visible = true;
+        assert!(w.resized(22, 16, 0));
+        assert_eq!((w.update.bounds(), w.update.kind()), (Rect::new(0, 0, 22, 16), COMPLEXREGION));
+        w.validate(None);
+        assert!(!w.resized(12, 10, 0));
+        assert!(w.update.is_empty());
+        assert!(w.resized(16, 12, 3));
+        assert_eq!((w.update.bounds(), w.update.kind()), (Rect::new(0, 0, 16, 12), SIMPLEREGION));
+        w.validate(None);
+        assert!(w.resized(16, 6, 3));
+        assert_eq!(w.update.bounds(), Rect::new(0, 0, 16, 6));
     }
 }

@@ -55,7 +55,81 @@ pub const CALL_PROC: u32 = 31;
 pub const TIMER_PROC: u32 = 32;
 /// `[]`: give the calling thread its message queue.
 pub const QUEUE: u32 = 33;
-pub const LAST: u32 = QUEUE;
+
+// M9 Task 24 (D335 to D338): painting (user32) and GDI (gdi32). Handles of
+// GDI objects are the host table's; DIB section bits are guest memory
+// gdi32 allocates and frees.
+
+/// `[hwnd, RECT*]`: GetClientRect.
+pub const CLIENT_RECT: u32 = 34;
+/// `[hwnd, whole]`: GetDC (0) or GetWindowDC (1); hwnd 0 is the screen.
+pub const GET_DC: u32 = 35;
+/// `[hwnd, hdc]`: ReleaseDC.
+pub const RELEASE_DC: u32 = 36;
+/// `[hwnd, PAINTSTRUCT*, record*]`: BeginPaint's host part; the record's
+/// HWND slot is 1 when WM_NCPAINT is due, MESSAGE 1 when the background
+/// needs WM_ERASEBKGND (user32 sends both, then sets fErase), EXTRA 1 when
+/// an earlier WM_ERASEBKGND was not handled (fErase without a message).
+pub const BEGIN_PAINT: u32 = 37;
+/// `[hwnd, PAINTSTRUCT*]`: EndPaint.
+pub const END_PAINT: u32 = 38;
+/// `[hwnd, RECT* or 0, HRGN or 0, RDW_* flags]`: InvalidateRect,
+/// ValidateRect and RedrawWindow's region part.
+pub const INVALIDATE: u32 = 39;
+/// `[hwnd, RECT* or 0]`: GetUpdateRect (the erase is [`ERASE_NOW`]).
+pub const UPDATE_RECT: u32 = 40;
+/// `[hwnd, HRGN]`: GetUpdateRgn.
+pub const UPDATE_RGN: u32 = 41;
+/// `[hwnd, record*]`: a pending WM_NCPAINT and erase now: the record's
+/// HWND slot is 1 for WM_NCPAINT, PROC a DC on the update region for
+/// WM_ERASEBKGND (0 for none), which user32 releases.
+pub const ERASE_NOW: u32 = 42;
+/// `[hwnd]`: does UpdateWindow have a WM_PAINT to send?
+pub const PAINT_PENDING: u32 = 43;
+/// `[index]`: GetStockObject.
+pub const GDI_STOCK: u32 = 44;
+/// `[hdc]`: CreateCompatibleDC.
+pub const GDI_CREATE_DC: u32 = 45;
+/// `[hdc, free*]`: DeleteDC; `free` gets DIB bits to free (base, size).
+pub const GDI_DELETE_DC: u32 = 46;
+/// `[w, h, planes, bpp, bits*]`: CreateBitmap.
+pub const GDI_CREATE_BITMAP: u32 = 47;
+/// `[hdc, w, h]`: CreateCompatibleBitmap.
+pub const GDI_COMPAT_BITMAP: u32 = 48;
+/// `[hdc, BITMAPINFO*, usage, out*]`: a DIB section's size in out[0];
+/// out[1] bit 0: leave `*ppvBits` alone on failure; bit 1: set
+/// ERROR_INVALID_PARAMETER on success.
+pub const GDI_DIB_PREPARE: u32 = 49;
+/// `[hdc, BITMAPINFO*, usage, bits]`: the section over bits gdi32 allocated.
+pub const GDI_DIB_CREATE: u32 = 50;
+/// `[hdc, object, free*]`: SelectObject.
+pub const GDI_SELECT: u32 = 51;
+/// `[object, free*]`: DeleteObject.
+pub const GDI_DELETE: u32 = 52;
+/// `[object, cb, buffer*, ansi]`: GetObjectW/A.
+pub const GDI_OBJECT: u32 = 53;
+/// `[hdc, index]`: GetDeviceCaps.
+pub const GDI_CAPS: u32 = 54;
+/// `[COLORREF]`: CreateSolidBrush.
+pub const GDI_BRUSH: u32 = 55;
+/// `[left, top, right, bottom]`: CreateRectRgn.
+pub const GDI_RECT_RGN: u32 = 56;
+/// `[hdc, x, y, w, h, rop]`: PatBlt.
+pub const GDI_PATBLT: u32 = 57;
+/// `[hdc, RECT*, brush]`: user32's FillRect.
+pub const GDI_FILL_RECT: u32 = 58;
+/// `[dst, x, y, w, h, src, sx, sy, sw, sh, rop, stretch]`: BitBlt and StretchBlt.
+pub const GDI_BLT: u32 = 59;
+/// `[hdc, x, y, w, h, xs, ys, start, lines, bits*, BITMAPINFO*, usage]`.
+pub const GDI_SET_DIBITS: u32 = 60;
+/// `[args*]`: StretchDIBits' thirteen arguments in a guest array.
+pub const GDI_STRETCH_DIBITS: u32 = 61;
+/// `[hdc, hbm, start, lines, bits*, BITMAPINFO*, usage]`: GetDIBits.
+pub const GDI_GET_DIBITS: u32 = 62;
+/// `[hwnd, hdc, erased]`: [`ERASE_NOW`]'s WM_ERASEBKGND returned; release
+/// the DC, and remember a background nobody erased (BeginPaint's fErase).
+pub const ERASE_DONE: u32 = 63;
+pub const LAST: u32 = ERASE_DONE;
 pub const ARG_BYTES: usize = 96;
 pub const RESULT_BYTES: usize = 16;
 

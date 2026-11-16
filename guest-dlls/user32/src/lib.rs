@@ -192,7 +192,13 @@ fn create(cs: u64) -> u64 {
         }
         Some(_) => {}
     }
-    call(op::CREATE_DONE, &[hwnd, 1])
+    let h = call(op::CREATE_DONE, &[hwnd, 1]);
+    // A window created visible is shown: its frame and background now
+    // (Task 24 run r1, nobrush-trace).
+    if h != 0 && ptr::read_u32(cs + 48) & WS_VISIBLE != 0 {
+        erase_now(h);
+    }
+    h
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -279,6 +285,14 @@ pub extern "system" fn DestroyWindow(hwnd: u64) -> u32 {
 fn default_proc(hwnd: u64, message: u32, wparam: u64, lparam: u64) -> u64 {
     match message {
         proc::WM_NCCREATE => 1,
+        // BeginPaint and EndPaint validate (Task 23 run r1, paint-validated).
+        WM_PAINT => {
+            let mut ps = [0u8; 72];
+            if BeginPaint(hwnd, ptr::addr_of(&mut ps)) != 0 {
+                EndPaint(hwnd, ptr::addr_of(&mut ps));
+            }
+            0
+        }
         // WM_CLOSE's default destroys only that window (D235).
         0x10 => {
             DestroyWindow(hwnd);
@@ -300,7 +314,17 @@ pub extern "system" fn DefWindowProcA(hwnd: u64, message: u32, wparam: u64, lpar
 
 #[unsafe(no_mangle)]
 pub extern "system" fn ShowWindow(hwnd: u64, command: i32) -> u32 {
-    call(op::SHOW, &[hwnd, command as u64]) as u32
+    let (old, e) = call_e(op::SHOW, &[hwnd, command as u64]);
+    if e != 0 {
+        ptr::set_last_error(e);
+        return 0;
+    }
+    // A hidden window shown gets WM_NCPAINT and WM_ERASEBKGND before
+    // ShowWindow returns (Task 24 run r1, show-trace).
+    if old == 0 && command != 0 {
+        erase_now(hwnd);
+    }
+    old as u32
 }
 
 #[unsafe(no_mangle)]
@@ -770,3 +794,155 @@ pub extern "system" fn KillTimer(hwnd: u64, id: u64) -> u32 {
 guest_common::dll_entry!();
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
+
+// ------------------------------------------------------------ painting (M9 Task 24, D336)
+
+const WM_PAINT: u32 = 0x0F;
+const WM_ERASEBKGND: u32 = 0x14;
+const WM_NCPAINT: u32 = 0x85;
+const WS_VISIBLE: u32 = 0x1000_0000;
+const RDW_INVALIDATE: u32 = 0x1;
+const RDW_ERASE: u32 = 0x4;
+const RDW_VALIDATE: u32 = 0x8;
+const RDW_UPDATENOW: u32 = 0x100;
+const RDW_ERASENOW: u32 = 0x200;
+
+/// A pending WM_NCPAINT and background erase, sent now to a window of this
+/// thread (Windows sends them from the kernel: `notify`'s guard).
+fn erase_now(hwnd: u64) {
+    let mut r: Record = [0; 8];
+    let (ok, _) = call_e(op::ERASE_NOW, &[hwnd, ptr::addr_of(&mut r)]);
+    if ok == 0 {
+        return;
+    }
+    if r[1] != 0 {
+        let _ = notify(hwnd, WM_NCPAINT, 1, 0);
+    }
+    if r[5] != 0 {
+        let erased = notify(hwnd, WM_ERASEBKGND, r[5], 0).is_some_and(|v| v != 0);
+        call_e(op::ERASE_DONE, &[hwnd, r[5], u64::from(erased)]);
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetClientRect(hwnd: u64, rect: u64) -> u32 {
+    call(op::CLIENT_RECT, &[hwnd, rect]) as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetDC(hwnd: u64) -> u64 {
+    call(op::GET_DC, &[hwnd, 0])
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetWindowDC(hwnd: u64) -> u64 {
+    call(op::GET_DC, &[hwnd, 1])
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn ReleaseDC(hwnd: u64, hdc: u64) -> i32 {
+    call(op::RELEASE_DC, &[hwnd, hdc]) as i32
+}
+
+/// BeginPaint: the host takes the update region and gives a DC clipped to
+/// it; WM_NCPAINT (after RDW_FRAME) and WM_ERASEBKGND follow here, and a
+/// background nobody erased sets fErase (run r1, nobrush-ps).
+#[unsafe(no_mangle)]
+pub extern "system" fn BeginPaint(hwnd: u64, ps: u64) -> u64 {
+    let mut r: Record = [0; 8];
+    let hdc = call(op::BEGIN_PAINT, &[hwnd, ps, ptr::addr_of(&mut r)]);
+    if hdc == 0 {
+        return 0;
+    }
+    if r[1] != 0 {
+        let _ = notify(hwnd, WM_NCPAINT, 1, 0);
+    }
+    if (r[2] != 0 && notify(hwnd, WM_ERASEBKGND, hdc, 0) == Some(0)) || r[7] != 0 {
+        ptr::write_u32(ps + 8, 1);
+    }
+    hdc
+}
+
+/// EndPaint answers TRUE; a DC it cannot release leaves the error (run r1,
+/// endpaint-zero-ps: ERROR_DC_NOT_FOUND).
+#[unsafe(no_mangle)]
+pub extern "system" fn EndPaint(hwnd: u64, ps: u64) -> u32 {
+    let (_, e) = call_e(op::END_PAINT, &[hwnd, ps]);
+    if e != 0 {
+        ptr::set_last_error(e);
+    }
+    1
+}
+
+/// InvalidateRect answers TRUE even for a window that does not exist,
+/// with ERROR_INVALID_WINDOW_HANDLE (run r1, invalidate-invalid-hwnd).
+#[unsafe(no_mangle)]
+pub extern "system" fn InvalidateRect(hwnd: u64, rect: u64, erase: u32) -> u32 {
+    let flags = RDW_INVALIDATE | if erase != 0 { RDW_ERASE } else { 0 };
+    let (v, e) = call_e(op::INVALIDATE, &[hwnd, rect, 0, u64::from(flags)]);
+    if e != 0 {
+        ptr::set_last_error(e);
+        return u32::from(e == 1400);
+    }
+    v as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn ValidateRect(hwnd: u64, rect: u64) -> u32 {
+    call(op::INVALIDATE, &[hwnd, rect, 0, u64::from(RDW_VALIDATE)]) as u32
+}
+
+/// UpdateWindow sends WM_PAINT now if the update region is not empty.
+#[unsafe(no_mangle)]
+pub extern "system" fn UpdateWindow(hwnd: u64) -> u32 {
+    let (v, e) = call_e(op::PAINT_PENDING, &[hwnd]);
+    if e != 0 {
+        ptr::set_last_error(e);
+        return 0;
+    }
+    if v != 0 {
+        SendMessageW(hwnd, WM_PAINT, 0, 0);
+    }
+    1
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn RedrawWindow(hwnd: u64, rect: u64, region: u64, flags: u32) -> u32 {
+    let (_, e) = call_e(op::INVALIDATE, &[hwnd, rect, region, u64::from(flags)]);
+    if e != 0 {
+        ptr::set_last_error(e);
+        return 0;
+    }
+    if hwnd != 0 {
+        if flags & (RDW_ERASENOW | RDW_UPDATENOW) != 0 {
+            erase_now(hwnd);
+        }
+        if flags & RDW_UPDATENOW != 0 {
+            UpdateWindow(hwnd);
+        }
+    }
+    1
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetUpdateRect(hwnd: u64, rect: u64, erase: u32) -> u32 {
+    if erase != 0 {
+        erase_now(hwnd);
+    }
+    call(op::UPDATE_RECT, &[hwnd, rect]) as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetUpdateRgn(hwnd: u64, region: u64, erase: u32) -> i32 {
+    if erase != 0 {
+        erase_now(hwnd);
+    }
+    call(op::UPDATE_RGN, &[hwnd, region]) as i32
+}
+
+/// FillRect: user32's, drawn by the host's GDI (a brush handle or
+/// `COLOR_* + 1`).
+#[unsafe(no_mangle)]
+pub extern "system" fn FillRect(hdc: u64, rect: u64, brush: u64) -> i32 {
+    call(op::GDI_FILL_RECT, &[hdc, rect, brush]) as i32
+}

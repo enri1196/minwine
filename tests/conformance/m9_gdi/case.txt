@@ -1,0 +1,20 @@
+# M9 Task 24 (D335 to D338): the GDI clear/blit subset and paint
+# presentation, self-checking (tests/guest-progs/m9_gdi.c). The fixture runs
+# the native probe (m9_gdi_probe.exe beside it) and compares each line with
+# the line of the same name native probe run r3 printed
+# (docs/m9-evidence/task24-gdi-probe-r3-windows), under the stated rules:
+# stock objects, GetObject, DDBs, DIB sections, memory DCs, ROPs,
+# stretching, format conversions, DIB transfers, a window's update regions,
+# erasing, BeginPaint/EndPaint and window DCs read back, 20,000 object
+# rounds. It then checks pixels it computes itself: a FillRect
+# checkerboard, colours in 32/24/16 bpp, DIB strides, a window painted with
+# BitBlt and StretchDIBits read back, 50 window rounds and 10,000 objects.
+# No goldens. `m9_gdi.exe hold <ms>` shows the window a compositor capture
+# checks (tools/gdi/capture_check.py, docs/m9-evidence/task24-gdi-capture-r1).
+exe = m9_gdi.exe
+files = m9_gdi_probe.exe
+since = M9
+oracle = no
+timeout-seconds = 300
+profiles = nested-wayland physical-desktop native-windows
+release-profiles = nested-wayland native-windows

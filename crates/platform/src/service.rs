@@ -4,7 +4,7 @@
 //! never held during native work, guest execution, detach, or a caller wait.
 //! A timeout/drop cancels a waiter; a running command owns all its data.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak, mpsc};
 use std::time::Duration;
@@ -67,6 +67,10 @@ struct State {
     queue: VecDeque<Job>,
     pending: BTreeMap<CommandId, mpsc::Sender<Answer>>,
     events: VecDeque<crate::video::WindowEvent>,
+    /// Window frames GDI draws into (D337), and the windows whose frame
+    /// changed since the owner last presented it.
+    frames: BTreeMap<u64, crate::video::SharedFrame>,
+    presents: BTreeSet<u64>,
 }
 #[derive(Debug)]
 struct Shared {
@@ -126,6 +130,27 @@ impl Drop for Pending {
 }
 
 impl Client {
+    /// Give window `id` its frame: the owner presents it when it is shown,
+    /// exposed or asked to.
+    pub fn attach_frame(&self, id: u64, frame: crate::video::SharedFrame) {
+        lock(&self.shared.state).frames.insert(id, frame);
+    }
+
+    pub fn detach_frame(&self, id: u64) {
+        let mut s = lock(&self.shared.state);
+        s.frames.remove(&id);
+        s.presents.remove(&id);
+    }
+
+    /// Window `id`'s frame changed: present it soon, on the owner thread.
+    /// Requests coalesce; nobody waits for them.
+    pub fn present(&self, id: u64) {
+        let mut s = lock(&self.shared.state);
+        if s.phase == Phase::Running && s.frames.contains_key(&id) && s.presents.insert(id) {
+            self.shared.wake.notify_one();
+        }
+    }
+
     /// Call `waker` whenever the owner queues window events.
     pub fn set_waker(&self, waker: Waker) {
         *lock(&self.shared.waker) = Some(WakerSlot(waker));
@@ -196,6 +221,10 @@ pub trait Backend {
     fn window_events(&mut self) -> Vec<crate::video::WindowEvent> {
         Vec::new()
     }
+    /// Copy `frame`'s dirty part to window `id` and show it.
+    fn present(&mut self, _id: u64, _frame: &crate::video::Frame) -> Result<(), String> {
+        Err("window backend unavailable".into())
+    }
 }
 
 #[derive(Debug)]
@@ -213,6 +242,10 @@ impl Backend for SdlBackend {
     }
     fn window_events(&mut self) -> Vec<crate::video::WindowEvent> {
         self.owner.drain_window_events()
+    }
+    fn present(&mut self, id: u64, f: &crate::video::Frame) -> Result<(), String> {
+        let d = f.dirty.unwrap_or([0, 0, f.width as i32, f.height as i32]);
+        self.owner.present(id, f.width, f.height, &f.pixels, d)
     }
     fn tid(&self) -> u32 {
         sys::thread::gettid()
@@ -248,6 +281,8 @@ impl<B: Backend> Owner<B> {
                 queue: VecDeque::new(),
                 pending: BTreeMap::new(),
                 events: VecDeque::new(),
+                frames: BTreeMap::new(),
+                presents: BTreeSet::new(),
             }),
             wake: Condvar::new(),
             waker: Mutex::new(None),
@@ -262,7 +297,7 @@ impl<B: Backend> Owner<B> {
         loop {
             let job = {
                 let mut state = lock(&self.client.shared.state);
-                while state.phase == Phase::Running && state.queue.is_empty() {
+                while state.phase == Phase::Running && state.queue.is_empty() && state.presents.is_empty() {
                     if self.video {
                         let (next, _) = self
                             .client
@@ -281,6 +316,12 @@ impl<B: Backend> Owner<B> {
                 state.queue.pop_front()
             };
             if let Some(Job { id, command }) = job {
+                // A window shown presents its whole frame (after SDL's
+                // show, which waits for the compositor's configure).
+                let shown = match &command {
+                    Command::Window(crate::video::Command::Show { id, visible: true }) => Some(*id),
+                    _ => None,
+                };
                 let payload = match command {
                     Command::Identity(p) => Ok(p),
                     Command::Window(command) => self
@@ -300,6 +341,9 @@ impl<B: Backend> Owner<B> {
                         })
                         .map_err(Error::Native),
                 };
+                if let (Some(w), Ok(_)) = (shown, &payload) {
+                    self.present_frame(w, true);
+                }
                 // Finish a first pump before acknowledging init, for observable
                 // owner identity/pump evidence and no init-to-pump wait cycle.
                 if self.video {
@@ -314,6 +358,7 @@ impl<B: Backend> Owner<B> {
             } else if self.video {
                 self.pump_events();
             }
+            self.present_pending();
         }
         detach_workers();
         lock(&self.client.shared.state).phase = Phase::WorkersDetached;
@@ -324,10 +369,45 @@ impl<B: Backend> Owner<B> {
     }
 }
 impl<B: Backend> Owner<B> {
+    /// Present the frames that asked for it.
+    fn present_pending(&mut self) {
+        let ids = std::mem::take(&mut lock(&self.client.shared.state).presents);
+        for id in ids {
+            self.present_frame(id, false);
+        }
+    }
+
+    /// Present window `id`'s frame (all of it when `all`). Failures are
+    /// window events for the runtime to log.
+    fn present_frame(&mut self, id: u64, all: bool) {
+        let Some(frame) = lock(&self.client.shared.state).frames.get(&id).cloned() else { return };
+        let mut f = lock(&frame);
+        if all {
+            f.mark_all();
+        }
+        if f.dirty.is_none() {
+            return;
+        }
+        let r = self.backend.present(id, &f);
+        f.dirty = None;
+        drop(f);
+        if let Err(e) = r {
+            lock(&self.client.shared.state).events.push_back(crate::video::WindowEvent::Error(id, e));
+        }
+    }
+
     /// Pump the native events, queue the window events, wake the runtime.
+    /// An exposed window is presented again here (D337).
     fn pump_events(&mut self) {
         self.backend.pump();
-        let events = self.backend.window_events();
+        let mut events = self.backend.window_events();
+        events.retain(|e| match e {
+            crate::video::WindowEvent::Exposed(id) => {
+                self.present_frame(*id, true);
+                false
+            }
+            _ => true,
+        });
         let queued = !events.is_empty();
         let mut state = lock(&self.client.shared.state);
         for e in events {
@@ -462,6 +542,75 @@ mod tests {
             assert_eq!(client.phase(), Phase::Stopped);
             assert!(lock(&client.shared.state).pending.is_empty());
         }
+    }
+
+    #[test]
+    fn frames_present_on_show_on_request_coalesced_and_on_expose() {
+        type Log = Arc<Mutex<Vec<(u64, [i32; 4])>>>;
+        struct Frames {
+            presents: Log,
+            expose: bool,
+        }
+        impl Backend for Frames {
+            fn tid(&self) -> u32 {
+                1
+            }
+            fn initialize_video(&mut self) -> Result<String, String> {
+                Ok("mock".into())
+            }
+            fn pump(&mut self) {}
+            fn shutdown(&mut self) {}
+            fn window(&mut self, _: crate::video::Command) -> Result<Vec<u8>, String> {
+                Ok(Vec::new())
+            }
+            fn window_events(&mut self) -> Vec<crate::video::WindowEvent> {
+                if std::mem::take(&mut self.expose) { vec![crate::video::WindowEvent::Exposed(7)] } else { Vec::new() }
+            }
+            fn present(&mut self, id: u64, f: &crate::video::Frame) -> Result<(), String> {
+                lock(&self.presents).push((id, f.dirty.expect("only dirty frames are presented")));
+                Ok(())
+            }
+        }
+        let presents = Arc::new(Mutex::new(Vec::new()));
+        let (mut owner, c) = Owner::new(Frames { presents: presents.clone(), expose: false });
+        let frame: crate::video::SharedFrame = Arc::new(Mutex::new(crate::video::Frame::new(4, 3)));
+        c.attach_frame(7, frame.clone());
+        let cc = c.clone();
+        let f = frame.clone();
+        let p = presents.clone();
+        let worker = std::thread::spawn(move || {
+            let show = crate::video::Command::Show { id: 7, visible: true };
+            cc.submit(cc.generation(), Command::Window(show)).unwrap().wait(Duration::from_secs(2)).unwrap();
+            // Two changes before the owner looks: one present of their union.
+            lock(&f).mark([0, 0, 1, 1]);
+            lock(&f).mark([2, 1, 3, 3]);
+            cc.present(7);
+            cc.present(7);
+            let deadline = std::time::Instant::now() + Duration::from_secs(2);
+            while lock(&p).len() < 2 && std::time::Instant::now() < deadline {
+                std::thread::yield_now();
+            }
+            cc.detach_frame(7);
+            cc.present(7);
+            cc.stop();
+        });
+        owner.run(|| {});
+        worker.join().unwrap();
+        let got = lock(&presents).clone();
+        assert_eq!(got, vec![(7, [0, 0, 4, 3]), (7, [0, 0, 3, 3])]);
+        assert!(lock(&frame).dirty.is_none());
+        // An exposed window is presented whole again.
+        let presents = Arc::new(Mutex::new(Vec::new()));
+        let (mut owner, c) = Owner::new(Frames { presents: presents.clone(), expose: true });
+        c.attach_frame(7, Arc::new(Mutex::new(crate::video::Frame::new(2, 2))));
+        let cc = c.clone();
+        let worker = std::thread::spawn(move || {
+            cc.submit(cc.generation(), Command::InitializeVideo).unwrap().wait(Duration::from_secs(2)).unwrap();
+            cc.stop();
+        });
+        owner.run(|| {});
+        worker.join().unwrap();
+        assert_eq!(lock(&presents).first(), Some(&(7, [0, 0, 2, 2])));
     }
 
     #[test]

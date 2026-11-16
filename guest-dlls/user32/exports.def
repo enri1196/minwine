@@ -1,5 +1,6 @@
 LIBRARY user32.dll
 EXPORTS
+BeginPaint
 CallWindowProcA
 CallWindowProcW
 CreateWindowExA
@@ -9,10 +10,14 @@ DefWindowProcW
 DestroyWindow
 DispatchMessageA
 DispatchMessageW
+EndPaint
+FillRect
 GetClassLongA
 GetClassLongPtrA
 GetClassLongPtrW
 GetClassLongW
+GetClientRect
+GetDC
 GetInputState
 GetMessageA
 GetMessageExtraInfo
@@ -20,12 +25,16 @@ GetMessagePos
 GetMessageTime
 GetMessageW
 GetQueueStatus
+GetUpdateRect
+GetUpdateRgn
+GetWindowDC
 GetWindowLongA
 GetWindowLongPtrA
 GetWindowLongPtrW
 GetWindowLongW
 InSendMessage
 InSendMessageEx
+InvalidateRect
 IsWindowUnicode
 KillTimer
 MsgWaitForMultipleObjects
@@ -37,10 +46,12 @@ PostMessageW
 PostQuitMessage
 PostThreadMessageA
 PostThreadMessageW
+RedrawWindow
 RegisterClassA
 RegisterClassExA
 RegisterClassExW
 RegisterClassW
+ReleaseDC
 ReplyMessage
 SendMessageA
 SendMessageCallbackA
@@ -59,4 +70,6 @@ ShowWindow
 TranslateMessage
 UnregisterClassA
 UnregisterClassW
+UpdateWindow
+ValidateRect
 WaitMessage

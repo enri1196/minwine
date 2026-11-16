@@ -38,6 +38,7 @@ rtl = { path = "crates/rtl" }
 manifest = { path = "crates/manifest" }
 com = { path = "crates/com" }
 shell = { path = "crates/shell" }
+gdi = { path = "crates/gdi" }
 nt-layer = { path = "crates/nt-layer" }
 gateway = { path = "crates/gateway" }
 loader = { path = "crates/loader" }

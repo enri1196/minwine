@@ -180,36 +180,110 @@ impl Owner {
         self.windows.insert(id, p);
         Ok(())
     }
+    /// Show or hide. Showing presents nothing itself: the platform owner
+    /// presents the window's frame right after (M9 Task 24, D337).
     pub fn show_window(&mut self, id: u64, show: bool) -> Result<(), String> {
         let p = *self.windows.get(&id).ok_or("unknown native window")?;
         if show {
             // SAFETY: live SDL window, current original-main owner.
-            if !unsafe { sdl3_sys::video::SDL_ShowWindow(p) } {
-                return Err(last_error());
-            }
-            self.clear_window(id)
+            if unsafe { sdl3_sys::video::SDL_ShowWindow(p) } { Ok(()) } else { Err(last_error()) }
         } else {
             // SAFETY: live SDL window, current original-main owner.
             if unsafe { sdl3_sys::video::SDL_HideWindow(p) } { Ok(()) } else { Err(last_error()) }
         }
     }
-    fn clear_window(&mut self, id: u64) -> Result<(), String> {
+    /// Copy rectangle `r` (left, top, right, bottom) of a frame (`width` x
+    /// `height`, 32 bpp XRGB, top-down) to window `id`'s SDL surface and
+    /// update that part of the window. The surface is SDL's window
+    /// framebuffer, an `opengles2` texture renderer under Wayland (D237);
+    /// a surface larger than the window's size (a scaled output) gets the
+    /// frame scaled by nearest pixels. A hidden window presents nothing.
+    pub fn present(&mut self, id: u64, width: u32, height: u32, pixels: &[u8], r: [i32; 4]) -> Result<(), String> {
         let p = *self.windows.get(&id).ok_or("unknown native window")?;
-        // SAFETY: live SDL window; surface remains SDL-owned and is not retained.
-        let surface = unsafe { sdl3_sys::video::SDL_GetWindowSurface(p) };
-        if surface.is_null() {
+        // SAFETY: live SDL window owned by this token, on its thread.
+        let flags = unsafe { sdl3_sys::video::SDL_GetWindowFlags(p) };
+        let need = width as usize * height as usize * 4;
+        if flags.0 & sdl3_sys::video::SDL_WINDOW_HIDDEN.0 != 0 || width == 0 || height == 0 || pixels.len() < need {
+            return Ok(());
+        }
+        // SAFETY: live window on the owner thread; the surface stays SDL's.
+        let dst = unsafe { sdl3_sys::video::SDL_GetWindowSurface(p) };
+        if dst.is_null() {
             return Err(last_error());
         }
-        // SAFETY: valid SDL surface, null rectangle means whole surface.
-        if !unsafe { sdl3_sys::surface::SDL_FillSurfaceRect(surface, std::ptr::null(), 0xff303030) } {
+        let (mut ww, mut wh) = (0, 0);
+        // SAFETY: live window, two valid int outputs.
+        unsafe { sdl3_sys::video::SDL_GetWindowSize(p, &mut ww, &mut wh) };
+        // SAFETY: `dst` is the non-null surface SDL just returned.
+        let surface = unsafe { &*dst };
+        let (dw, dh) = (surface.w, surface.h);
+        // SAFETY: `pixels` holds `need` bytes and outlives the surface,
+        // which is destroyed below; a blit source is only read.
+        let src = unsafe {
+            sdl3_sys::surface::SDL_CreateSurfaceFrom(
+                width as i32,
+                height as i32,
+                sdl3_sys::pixels::SDL_PIXELFORMAT_XRGB8888,
+                pixels.as_ptr() as *mut std::ffi::c_void,
+                (width * 4) as i32,
+            )
+        };
+        if src.is_null() {
             return Err(last_error());
         }
-        // SAFETY: valid live window and freshly filled SDL surface on owner thread.
-        if !unsafe { sdl3_sys::video::SDL_UpdateWindowSurface(p) } {
+        let (sx, sy) = (f64::from(dw) / f64::from(ww.max(1)), f64::from(dh) / f64::from(wh.max(1)));
+        let srect = sdl3_sys::rect::SDL_Rect { x: r[0], y: r[1], w: r[2] - r[0], h: r[3] - r[1] };
+        let (x0, y0) = ((f64::from(r[0]) * sx).floor() as i32, (f64::from(r[1]) * sy).floor() as i32);
+        let (x1, y1) = ((f64::from(r[2]) * sx).ceil() as i32, (f64::from(r[3]) * sy).ceil() as i32);
+        let drect = sdl3_sys::rect::SDL_Rect { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+        let ok = if (dw, dh) == (ww, wh) {
+            // SAFETY: valid source and destination surfaces and rectangles.
+            unsafe { sdl3_sys::surface::SDL_BlitSurface(src, &srect, dst, &drect) }
+        } else {
+            // SAFETY: as above, with a scale mode constant.
+            unsafe {
+                sdl3_sys::surface::SDL_BlitSurfaceScaled(
+                    src,
+                    &srect,
+                    dst,
+                    &drect,
+                    sdl3_sys::surface::SDL_SCALEMODE_NEAREST,
+                )
+            }
+        };
+        // SAFETY: the surface made above, no longer used.
+        unsafe { sdl3_sys::surface::SDL_DestroySurface(src) };
+        if !ok {
             return Err(last_error());
         }
-        Ok(())
+        let up = sdl3_sys::rect::SDL_Rect {
+            x: x0.max(0),
+            y: y0.max(0),
+            w: x1.min(dw) - x0.max(0),
+            h: y1.min(dh) - y0.max(0),
+        };
+        if up.w <= 0 || up.h <= 0 {
+            return Ok(());
+        }
+        // SAFETY: live window whose surface was just written, one rectangle.
+        if unsafe { sdl3_sys::video::SDL_UpdateWindowSurfaceRects(p, &up, 1) } { Ok(()) } else { Err(last_error()) }
     }
+
+    /// The primary display's desktop mode: width, height and refresh rate.
+    pub fn display(&mut self) -> Result<(i32, i32, i32), String> {
+        self.initialize_video()?;
+        // SAFETY: video is initialized on this owner thread.
+        let id = unsafe { sdl3_sys::video::SDL_GetPrimaryDisplay() };
+        // SAFETY: as above; the mode pointer is SDL's, read at once.
+        let mode = unsafe { sdl3_sys::video::SDL_GetDesktopDisplayMode(id) };
+        if mode.is_null() {
+            return Err(last_error());
+        }
+        // SAFETY: non-null mode SDL keeps for the display's lifetime.
+        let m = unsafe { &*mode };
+        Ok((m.w, m.h, m.refresh_rate.round() as i32))
+    }
+
     pub fn destroy_window(&mut self, id: u64) {
         if let Some(p) = self.windows.remove(&id) {
             // SAFETY: uniquely owned live window removed before destruction.
@@ -248,18 +322,12 @@ impl Owner {
                     if let Some(id) = id {
                         if kind == SDL_EVENT_WINDOW_CLOSE_REQUESTED.0 {
                             self.events.push(WindowEvent::Close(id));
+                        } else if kind == SDL_EVENT_WINDOW_RESIZED.0 {
+                            self.events.push(WindowEvent::Size(id, w.data1, w.data2));
                         } else {
-                            let p = self.windows[&id];
-                            // SAFETY: live SDL window on the owner; hidden windows have no presentable role.
-                            let flags = unsafe { sdl3_sys::video::SDL_GetWindowFlags(p) };
-                            if flags.0 & sdl3_sys::video::SDL_WINDOW_HIDDEN.0 == 0
-                                && let Err(e) = self.clear_window(id)
-                            {
-                                self.events.push(WindowEvent::Error(id, e));
-                            }
-                            if kind == SDL_EVENT_WINDOW_RESIZED.0 {
-                                self.events.push(WindowEvent::Size(id, w.data1, w.data2));
-                            }
+                            // Exposed or a new pixel size: the platform
+                            // presents the window's frame again.
+                            self.events.push(WindowEvent::Exposed(id));
                         }
                     }
                 }
@@ -293,5 +361,7 @@ impl Drop for Owner {
 pub enum WindowEvent {
     Close(u64),
     Size(u64, i32, i32),
+    /// Present the window's frame again (handled by the platform owner).
+    Exposed(u64),
     Error(u64, String),
 }

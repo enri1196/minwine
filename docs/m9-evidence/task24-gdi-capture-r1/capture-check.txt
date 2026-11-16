@@ -1,0 +1,8 @@
+window: found at 4241,301, scale 1
+quadrant red: ok (255, 0, 0)
+quadrant green: ok (0, 255, 0)
+quadrant blue: ok (0, 0, 255)
+quadrant yellow: ok (255, 255, 0)
+checkerboard: 64 of 64 cells
+crop: 160x120
+capture: pass

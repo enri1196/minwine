@@ -1,0 +1,13 @@
+[package]
+name = "gdi"
+description = "GDI's clear/blit subset (M9 Task 24): rectangles and banded regions, pixel formats and DIB headers, ROP3, stretching, the blit engine over guest or owned bits, and the GDI object table. Safe Rust, host-tested against native evidence."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+guest-mem.workspace = true
+
+[lints]
+workspace = true

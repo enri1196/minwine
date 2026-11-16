@@ -1,0 +1,1061 @@
+observe user32 loaded
+observe gdi32 loaded
+observe begin-stock 
+observe stock-0 valid 0
+observe stock-same-0 1
+observe stock-size-0 16 0
+observe stock-1 valid 0
+observe stock-same-1 1
+observe stock-size-1 16 0
+observe stock-2 valid 0
+observe stock-same-2 1
+observe stock-size-2 16 0
+observe stock-3 valid 0
+observe stock-same-3 1
+observe stock-size-3 16 0
+observe stock-4 valid 0
+observe stock-same-4 1
+observe stock-size-4 16 0
+observe stock-5 valid 0
+observe stock-same-5 1
+observe stock-size-5 16 0
+observe stock-6 valid 0
+observe stock-same-6 1
+observe stock-size-6 16 0
+observe stock-7 valid 0
+observe stock-same-7 1
+observe stock-size-7 16 0
+observe stock-8 valid 0
+observe stock-same-8 1
+observe stock-size-8 16 0
+observe stock-9 null 0
+observe stock-10 valid 0
+observe stock-same-10 1
+observe stock-size-10 92 0
+observe stock-11 valid 0
+observe stock-same-11 1
+observe stock-size-11 92 0
+observe stock-12 valid 0
+observe stock-same-12 1
+observe stock-size-12 92 0
+observe stock-13 valid 0
+observe stock-same-13 1
+observe stock-size-13 92 0
+observe stock-14 valid 0
+observe stock-same-14 1
+observe stock-size-14 92 0
+observe stock-15 valid 0
+observe stock-same-15 1
+observe stock-size-15 2 0
+observe stock-16 valid 0
+observe stock-same-16 1
+observe stock-size-16 92 0
+observe stock-17 valid 0
+observe stock-same-17 1
+observe stock-size-17 92 0
+observe stock-18 valid 0
+observe stock-same-18 1
+observe stock-size-18 16 0
+observe stock-19 valid 0
+observe stock-same-19 1
+observe stock-size-19 16 0
+observe stock-20 valid 0
+observe stock-same-20 1
+observe stock-size-20 0 122
+observe stock-21 valid 0
+observe stock-same-21 1
+observe stock-size-21 32 0
+observe stock-brush-0 16 0 style=0 color=00ffffff hatch=0
+observe stock-brush-1 16 0 style=0 color=00c0c0c0 hatch=0
+observe stock-brush-2 16 0 style=0 color=00808080 hatch=0
+observe stock-brush-3 16 0 style=0 color=00404040 hatch=0
+observe stock-brush-4 16 0 style=0 color=00000000 hatch=0
+observe stock-brush-5 16 0 style=1 color=00000000 hatch=0
+observe stock-bytes-w-6 000000000000000000000000ffffff00
+observe stock-bytes-a-6 000000000000000000000000ffffff00
+observe stock-bytes-w-7 00000000000000000000000000000000
+observe stock-bytes-a-7 00000000000000000000000000000000
+observe stock-bytes-w-8 05000000010000000000000000000000
+observe stock-bytes-a-8 05000000010000000000000000000000
+observe stock-bytes-w-10 0c00000008000000000000000000000090010000000000ff010202315400650072006d0069006e0061006c000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000005400650072006d0069006e0061006c000000000000000000000000000000000000000000
+observe stock-bytes-a-10 0c00000008000000000000000000000090010000000000ff010202315465726d696e616c0000000000000000000000000000000000000000000000005465726d696e616c000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+observe stock-bytes-w-11 0c00000009000000000000000000000090010000000000000002020143006f00750072006900650072000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+observe stock-bytes-a-11 0c000000090000000000000000000000900100000000000000020201436f7572696572000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+observe stock-bytes-w-12 0c0000000900000000000000000000009001000000000000000202024d0053002000530061006e0073002000530065007200690066000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+observe stock-bytes-a-12 0c0000000900000000000000000000009001000000000000000202024d532053616e73205365726966000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+observe stock-bytes-w-13 10000000070000000000000000000000bc0200000000000001020222530079007300740065006d0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000530079007300740065006d00000000000000000000000000000000000000000000000000
+observe stock-bytes-a-13 10000000070000000000000000000000bc020000000000000102022253797374656d000000000000000000000000000000000000000000000000000053797374656d0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+observe stock-bytes-w-14 10000000070000000000000000000000bc0200000000000001020222530079007300740065006d0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000530079007300740065006d00000000000000000000000000000000000000000000000000
+observe stock-bytes-a-14 10000000070000000000000000000000bc020000000000000102022253797374656d000000000000000000000000000000000000000000000000000053797374656d0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+observe stock-bytes-w-15 1400
+observe stock-bytes-a-15 1400
+observe stock-bytes-w-16 0f00000008000000000000000000000090010000000000000102023146006900780065006400730079007300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000460069007800650064007300790073000000000000000000000000000000000000000000
+observe stock-bytes-a-16 0f00000008000000000000000000000090010000000000000102023146697865647379730000000000000000000000000000000000000000000000004669786564737973000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+observe stock-bytes-w-17 f5ffffff0000000000000000000000009001000000000000000000004d00530020005300680065006c006c00200044006c00670000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+observe stock-bytes-a-17 f5ffffff0000000000000000000000009001000000000000000000004d53205368656c6c20446c6700000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+observe stock-bytes-w-18 00000000ffffff000000000000000000
+observe stock-bytes-a-18 00000000ffffff000000000000000000
+observe stock-bytes-w-19 00000000000000000000000000000000
+observe stock-bytes-a-19 00000000000000000000000000000000
+observe stock-bytes-w-20 -
+observe stock-bytes-a-20 -
+observe stock-bytes-w-21 0000000001000000010000000200000001000100000000000000000000000000
+observe stock-bytes-a-21 0000000001000000010000000200000001000100000000000000000000000000
+observe syscolors 00c8c8c8 00000000 00d1b499 00dbcdbf 00f0f0f0 00ffffff 00646464 00000000 00000000 00000000 00b4b4b4 00fcf7f4 00ababab 00d47800 00ffffff 00f0f0f0 00a0a0a0 006d6d6d 00000000 00000000 00ffffff 00696969 00e3e3e3 00000000 00e1ffff 00000000 00cc6600 00ead1b9 00f2e4d7 00d47800 00f0f0f0 00000000 
+observe stock-brush-18 16 0 style=0 color=00ffffff hatch=0
+observe stock-delete-white 1 0
+observe stock-brush-after-delete-0 16 0 style=0 color=00ffffff hatch=0
+observe stock-negative 0 0
+observe brush-0 valid 0
+observe brush-object-0 16 0 style=0 color=00123456 hatch=0
+observe brush-delete-0 1 0
+observe brush-delete-again-0 0 0
+observe brush-deleted-0 0 87
+observe brush-1 valid 0
+observe brush-object-1 16 0 style=0 color=00ffffff hatch=0
+observe brush-delete-1 1 0
+observe brush-delete-again-1 0 0
+observe brush-deleted-1 0 87
+observe brush-2 valid 0
+observe brush-object-2 16 0 style=0 color=01000005 hatch=0
+observe brush-delete-2 1 0
+observe brush-delete-again-2 0 0
+observe brush-deleted-2 0 87
+observe brush-3 valid 0
+observe brush-object-3 16 0 style=0 color=02336699 hatch=0
+observe brush-delete-3 1 0
+observe brush-delete-again-3 0 0
+observe brush-deleted-3 0 87
+observe brush-4 valid 0
+observe brush-object-4 16 0 style=0 color=ff102030 hatch=0
+observe brush-delete-4 1 0
+observe brush-delete-again-4 0 0
+observe brush-deleted-4 0 87
+observe brush-5 valid 0
+observe brush-object-5 16 0 style=0 color=10ffffff hatch=0
+observe brush-delete-5 1 0
+observe brush-delete-again-5 0 0
+observe brush-deleted-5 0 87
+observe brush-sizes 16 16 16 16 16 16 16 16 16 16 A=16 e=0
+observe delete-null 0 0
+observe delete-garbage 0 0
+observe begin-objects 
+observe bitmap-1bpp valid 0
+observe bitmap-object-1bpp 32 0 type=0 w=4 h=4 wb=2 planes=1 bpp=1 bits=null
+observe bitmap-delete-1bpp 1 0
+observe bitmap-2bpp valid 0
+observe bitmap-object-2bpp 32 0 type=0 w=4 h=4 wb=2 planes=1 bpp=4 bits=null
+observe bitmap-delete-2bpp 1 0
+observe bitmap-4bpp valid 0
+observe bitmap-object-4bpp 32 0 type=0 w=4 h=4 wb=2 planes=1 bpp=4 bits=null
+observe bitmap-delete-4bpp 1 0
+observe bitmap-8bpp valid 0
+observe bitmap-object-8bpp 32 0 type=0 w=4 h=4 wb=4 planes=1 bpp=8 bits=null
+observe bitmap-delete-8bpp 1 0
+observe bitmap-16bpp valid 0
+observe bitmap-object-16bpp 32 0 type=0 w=3 h=4 wb=6 planes=1 bpp=16 bits=null
+observe bitmap-delete-16bpp 1 0
+observe bitmap-24bpp valid 0
+observe bitmap-object-24bpp 32 0 type=0 w=3 h=4 wb=10 planes=1 bpp=24 bits=null
+observe bitmap-delete-24bpp 1 0
+observe bitmap-32bpp valid 0
+observe bitmap-object-32bpp 32 0 type=0 w=3 h=4 wb=12 planes=1 bpp=32 bits=null
+observe bitmap-delete-32bpp 1 0
+observe bitmap-33bpp null 87
+observe bitmap-0bpp valid 0
+observe bitmap-object-0bpp 32 0 type=0 w=3 h=4 wb=2 planes=1 bpp=1 bits=null
+observe bitmap-delete-0bpp 1 0
+observe bitmap-planes2 valid 0
+observe bitmap-object-planes2 32 0 type=0 w=4 h=4 wb=2 planes=1 bpp=4 bits=null
+observe bitmap-delete-planes2 1 0
+observe bitmap-planes0 valid 0
+observe bitmap-object-planes0 32 0 type=0 w=4 h=4 wb=2 planes=1 bpp=1 bits=null
+observe bitmap-delete-planes0 1 0
+observe bitmap-zero valid 0
+observe bitmap-object-zero 32 0 type=0 w=1 h=1 wb=2 planes=1 bpp=1 bits=null
+observe bitmap-delete-zero 1 0
+observe bitmap-zero-width valid 0
+observe bitmap-object-zero-width 32 0 type=0 w=1 h=1 wb=2 planes=1 bpp=1 bits=null
+observe bitmap-delete-zero-width 1 0
+observe bitmap-negative null 87
+observe bitmap-huge null 87
+observe bitmap-wide valid 0
+observe bitmap-object-wide 32 0 type=0 w=1048576 h=1 wb=4194304 planes=1 bpp=32 bits=null
+observe bitmap-delete-wide 1 0
+observe bitmap-zero-same 1
+observe memdc valid 0
+observe screendc valid 0
+observe memdc-of-screen valid 0
+observe memdc-of-garbage null 0
+observe caps-mem 0=16384 2=1 4=271 6=203 8=1024 10=768 12=32 14=1 16=-1 18=-1 22=0 24=-1 40=36 42=36 44=51 26=0 36=1 104=0 106=20 108=24 110=0 111=0 112=0 116=64 118=1024 117=768 119=1 120=0 38=32409 28=511 30=254 32=255 34=30727 121=0 88=96 90=96 1000=0 
+observe caps-screen 0=16384 2=1 4=271 6=203 8=1024 10=768 12=32 14=1 16=-1 18=-1 22=0 24=-1 40=36 42=36 44=51 26=0 36=1 104=0 106=20 108=24 110=0 111=0 112=0 116=64 118=1024 117=768 119=1 120=0 38=32409 28=511 30=254 32=255 34=30727 121=0 88=96 90=96 1000=0 
+observe caps-null 0 6
+observe caps-garbage 0 6
+observe compat-mem valid 0
+observe compat-mem-object 32 0 type=0 w=5 h=3 wb=2 planes=1 bpp=1 bits=null
+observe compat-screen valid 0
+observe compat-screen-object 32 0 type=0 w=5 h=3 wb=20 planes=1 bpp=32 bits=null
+observe compat-screen-sizes 32 0 0 0 0 32 32 32 32 32 A=32 e=0
+observe compat-zero valid 0
+observe compat-zero-object 32 0 type=0 w=1 h=1 wb=2 planes=1 bpp=1 bits=null
+observe compat-null-dc null 0
+observe compat-negative null 87
+observe select-bitmap valid 0
+observe select-default-bitmap 32 0 type=0 w=1 h=1 wb=2 planes=1 bpp=1 bits=null
+observe select-default-bitmap-is-zero-bitmap 1
+observe memdc-caps-after-select 32 0 type=0 w=5 h=3 wb=20 planes=1 bpp=32 bits=null
+observe memdc-bitspixel-after-select 32
+observe select-same-bitmap-other-dc null 0
+observe delete-selected-bitmap 1 0
+observe delete-selected-bitmap-object 32 0 type=0 w=5 h=3 wb=20 planes=1 bpp=32 bits=null
+observe select-back-gives-bitmap 0
+observe select-back-gives valid 0
+observe delete-unselected-bitmap 0 0
+observe select-deleted-bitmap null 0
+observe select-brush-default-is-white 1
+observe delete-selected-brush 1 0
+observe delete-selected-brush-object 0 87
+observe select-brush-back 1
+observe delete-selected-brush-after-deselect 0 87
+observe select-garbage null 0
+observe select-into-null null 6
+observe select-mono-into-screen-mem valid 0
+observe rgn valid 0
+observe rgn-sizes 0 0 0 0 0 0 0 0 0 0 A=0 e=6
+observe select-rgn 1
+observe select-rgn-error 0
+observe rgn-delete 1 0
+observe rgn-reversed valid 0
+observe rgn-empty valid 0
+observe rgn-huge null 87
+observe deletedc-mem2 1 0
+observe deletedc-mem2-again 0 0
+observe mono-after-dc-deleted 32 0 type=0 w=5 h=3 wb=2 planes=1 bpp=1 bits=null
+observe delete-mono 1 0
+observe deletedc-mem 1 0
+observe deletedc-null 0 6
+observe deletedc-bitmap 0 6
+observe delete-dc-with-deleteobject 1 0
+observe releasedc-screen 1 0
+observe releasedc-screen-again 0 0
+observe delete-zero-bitmap 1 0
+observe begin-dibs 
+observe dib-rgb-1 valid 0 bits
+observe dib-object-rgb-1 104 0 type=0 w=5 h=3 wb=4 planes=1 bpp=1 bits=same hsize=40 hw=5 hh=3 hplanes=1 hbpp=1 comp=0 image=12 xppm=0 used=2 important=2 masks=00000000,00000000,00000000 section=null offset=0
+observe rgb-1-sizes 32 0 0 0 0 32 32 32 104 104 A=32 e=0
+observe dib-nonzero-bytes-rgb-1 0
+observe dib-delete-rgb-1 1 0
+observe dib-rgb-1td valid 0 bits
+observe dib-object-rgb-1td 104 0 type=0 w=5 h=3 wb=4 planes=1 bpp=1 bits=same hsize=40 hw=5 hh=3 hplanes=1 hbpp=1 comp=0 image=12 xppm=0 used=2 important=2 masks=00000000,00000000,00000000 section=null offset=0
+observe rgb-1td-sizes 32 0 0 0 0 32 32 32 104 104 A=32 e=0
+observe dib-nonzero-bytes-rgb-1td 0
+observe dib-delete-rgb-1td 1 0
+observe dib-rgb-4 valid 0 bits
+observe dib-object-rgb-4 104 0 type=0 w=5 h=3 wb=4 planes=1 bpp=4 bits=same hsize=40 hw=5 hh=3 hplanes=1 hbpp=4 comp=0 image=12 xppm=0 used=16 important=16 masks=00000000,00000000,00000000 section=null offset=0
+observe rgb-4-sizes 32 0 0 0 0 32 32 32 104 104 A=32 e=0
+observe dib-nonzero-bytes-rgb-4 0
+observe dib-delete-rgb-4 1 0
+observe dib-rgb-4td valid 0 bits
+observe dib-object-rgb-4td 104 0 type=0 w=5 h=3 wb=4 planes=1 bpp=4 bits=same hsize=40 hw=5 hh=3 hplanes=1 hbpp=4 comp=0 image=12 xppm=0 used=16 important=16 masks=00000000,00000000,00000000 section=null offset=0
+observe rgb-4td-sizes 32 0 0 0 0 32 32 32 104 104 A=32 e=0
+observe dib-nonzero-bytes-rgb-4td 0
+observe dib-delete-rgb-4td 1 0
+observe dib-rgb-8 valid 0 bits
+observe dib-object-rgb-8 104 0 type=0 w=5 h=3 wb=8 planes=1 bpp=8 bits=same hsize=40 hw=5 hh=3 hplanes=1 hbpp=8 comp=0 image=24 xppm=0 used=256 important=256 masks=00000000,00000000,00000000 section=null offset=0
+observe rgb-8-sizes 32 0 0 0 0 32 32 32 104 104 A=32 e=0
+observe dib-nonzero-bytes-rgb-8 0
+observe dib-delete-rgb-8 1 0
+observe dib-rgb-8td valid 0 bits
+observe dib-object-rgb-8td 104 0 type=0 w=5 h=3 wb=8 planes=1 bpp=8 bits=same hsize=40 hw=5 hh=3 hplanes=1 hbpp=8 comp=0 image=24 xppm=0 used=256 important=256 masks=00000000,00000000,00000000 section=null offset=0
+observe rgb-8td-sizes 32 0 0 0 0 32 32 32 104 104 A=32 e=0
+observe dib-nonzero-bytes-rgb-8td 0
+observe dib-delete-rgb-8td 1 0
+observe dib-rgb-16 valid 0 bits
+observe dib-object-rgb-16 104 0 type=0 w=5 h=3 wb=12 planes=1 bpp=16 bits=same hsize=40 hw=5 hh=3 hplanes=1 hbpp=16 comp=3 image=36 xppm=0 used=0 important=0 masks=00007c00,000003e0,0000001f section=null offset=0
+observe rgb-16-sizes 32 0 0 0 0 32 32 32 104 104 A=32 e=0
+observe dib-nonzero-bytes-rgb-16 0
+observe dib-delete-rgb-16 1 0
+observe dib-rgb-16td valid 0 bits
+observe dib-object-rgb-16td 104 0 type=0 w=5 h=3 wb=12 planes=1 bpp=16 bits=same hsize=40 hw=5 hh=3 hplanes=1 hbpp=16 comp=3 image=36 xppm=0 used=0 important=0 masks=00007c00,000003e0,0000001f section=null offset=0
+observe rgb-16td-sizes 32 0 0 0 0 32 32 32 104 104 A=32 e=0
+observe dib-nonzero-bytes-rgb-16td 0
+observe dib-delete-rgb-16td 1 0
+observe dib-rgb-24 valid 0 bits
+observe dib-object-rgb-24 104 0 type=0 w=5 h=3 wb=16 planes=1 bpp=24 bits=same hsize=40 hw=5 hh=3 hplanes=1 hbpp=24 comp=0 image=48 xppm=0 used=0 important=0 masks=00000000,00000000,00000000 section=null offset=0
+observe rgb-24-sizes 32 0 0 0 0 32 32 32 104 104 A=32 e=0
+observe dib-nonzero-bytes-rgb-24 0
+observe dib-delete-rgb-24 1 0
+observe dib-rgb-24td valid 0 bits
+observe dib-object-rgb-24td 104 0 type=0 w=5 h=3 wb=16 planes=1 bpp=24 bits=same hsize=40 hw=5 hh=3 hplanes=1 hbpp=24 comp=0 image=48 xppm=0 used=0 important=0 masks=00000000,00000000,00000000 section=null offset=0
+observe rgb-24td-sizes 32 0 0 0 0 32 32 32 104 104 A=32 e=0
+observe dib-nonzero-bytes-rgb-24td 0
+observe dib-delete-rgb-24td 1 0
+observe dib-rgb-32 valid 0 bits
+observe dib-object-rgb-32 104 0 type=0 w=5 h=3 wb=20 planes=1 bpp=32 bits=same hsize=40 hw=5 hh=3 hplanes=1 hbpp=32 comp=0 image=60 xppm=0 used=0 important=0 masks=00000000,00000000,00000000 section=null offset=0
+observe rgb-32-sizes 32 0 0 0 0 32 32 32 104 104 A=32 e=0
+observe dib-nonzero-bytes-rgb-32 0
+observe dib-delete-rgb-32 1 0
+observe dib-rgb-32td valid 0 bits
+observe dib-object-rgb-32td 104 0 type=0 w=5 h=3 wb=20 planes=1 bpp=32 bits=same hsize=40 hw=5 hh=3 hplanes=1 hbpp=32 comp=0 image=60 xppm=0 used=0 important=0 masks=00000000,00000000,00000000 section=null offset=0
+observe rgb-32td-sizes 32 0 0 0 0 32 32 32 104 104 A=32 e=0
+observe dib-nonzero-bytes-rgb-32td 0
+observe dib-delete-rgb-32td 1 0
+observe dib-bf16-565 valid 0 bits
+observe dib-object-bf16-565 104 0 type=0 w=5 h=3 wb=12 planes=1 bpp=16 bits=same hsize=40 hw=5 hh=3 hplanes=1 hbpp=16 comp=3 image=36 xppm=0 used=0 important=0 masks=0000f800,000007e0,0000001f section=null offset=0
+observe bf16-565-sizes 32 0 0 0 0 32 32 32 104 104 A=32 e=0
+observe dib-nonzero-bytes-bf16-565 0
+observe dib-delete-bf16-565 1 0
+observe dib-bf16-555 valid 0 bits
+observe dib-object-bf16-555 104 0 type=0 w=5 h=3 wb=12 planes=1 bpp=16 bits=same hsize=40 hw=5 hh=3 hplanes=1 hbpp=16 comp=3 image=36 xppm=0 used=0 important=0 masks=00007c00,000003e0,0000001f section=null offset=0
+observe bf16-555-sizes 32 0 0 0 0 32 32 32 104 104 A=32 e=0
+observe dib-nonzero-bytes-bf16-555 0
+observe dib-delete-bf16-555 1 0
+observe dib-bf16-gap valid 0 bits
+observe dib-object-bf16-gap 104 0 type=0 w=5 h=3 wb=12 planes=1 bpp=16 bits=same hsize=40 hw=5 hh=3 hplanes=1 hbpp=16 comp=3 image=36 xppm=0 used=0 important=0 masks=0000f0f0,00000f00,0000000f section=null offset=0
+observe bf16-gap-sizes 32 0 0 0 0 32 32 32 104 104 A=32 e=0
+observe dib-nonzero-bytes-bf16-gap 0
+observe dib-delete-bf16-gap 1 0
+observe dib-bf16-zero null 87 nobits
+observe dib-bf32-888 valid 0 bits
+observe dib-object-bf32-888 104 0 type=0 w=5 h=3 wb=20 planes=1 bpp=32 bits=same hsize=40 hw=5 hh=3 hplanes=1 hbpp=32 comp=3 image=60 xppm=0 used=0 important=0 masks=00ff0000,0000ff00,000000ff section=null offset=0
+observe bf32-888-sizes 32 0 0 0 0 32 32 32 104 104 A=32 e=0
+observe dib-nonzero-bytes-bf32-888 0
+observe dib-delete-bf32-888 1 0
+observe dib-bf32-bgr valid 0 bits
+observe dib-object-bf32-bgr 104 0 type=0 w=5 h=3 wb=20 planes=1 bpp=32 bits=same hsize=40 hw=5 hh=3 hplanes=1 hbpp=32 comp=3 image=60 xppm=0 used=0 important=0 masks=000000ff,0000ff00,00ff0000 section=null offset=0
+observe bf32-bgr-sizes 32 0 0 0 0 32 32 32 104 104 A=32 e=0
+observe dib-nonzero-bytes-bf32-bgr 0
+observe dib-delete-bf32-bgr 1 0
+observe dib-bf32-overlap valid 0 bits
+observe dib-object-bf32-overlap 104 0 type=0 w=5 h=3 wb=20 planes=1 bpp=32 bits=same hsize=40 hw=5 hh=3 hplanes=1 hbpp=32 comp=3 image=60 xppm=0 used=0 important=0 masks=0000ff00,0000ff00,000000ff section=null offset=0
+observe bf32-overlap-sizes 32 0 0 0 0 32 32 32 104 104 A=32 e=0
+observe dib-nonzero-bytes-bf32-overlap 0
+observe dib-delete-bf32-overlap 1 0
+observe dib-bf24 null 0 nobits
+observe dib-bf8 null 0 nobits
+observe dib-v4-565 valid 87 bits
+observe dib-object-v4-565 104 0 type=0 w=5 h=3 wb=12 planes=1 bpp=16 bits=same hsize=40 hw=5 hh=3 hplanes=1 hbpp=16 comp=3 image=36 xppm=0 used=0 important=0 masks=0000f800,000007e0,0000001f section=null offset=0
+observe v4-565-sizes 32 0 0 0 0 32 32 32 104 104 A=32 e=0
+observe dib-nonzero-bytes-v4-565 0
+observe dib-delete-v4-565 1 0
+observe dib-v5-32 valid 87 bits
+observe dib-object-v5-32 104 0 type=0 w=5 h=3 wb=20 planes=1 bpp=32 bits=same hsize=40 hw=5 hh=3 hplanes=1 hbpp=32 comp=0 image=60 xppm=0 used=0 important=0 masks=00000000,00000000,00000000 section=null offset=0
+observe v5-32-sizes 32 0 0 0 0 32 32 32 104 104 A=32 e=0
+observe dib-nonzero-bytes-v5-32 0
+observe dib-delete-v5-32 1 0
+observe dib-v5-bf32 valid 87 bits
+observe dib-object-v5-bf32 104 0 type=0 w=5 h=3 wb=20 planes=1 bpp=32 bits=same hsize=40 hw=5 hh=3 hplanes=1 hbpp=32 comp=3 image=60 xppm=0 used=0 important=0 masks=000000ff,0000ff00,00ff0000 section=null offset=0
+observe v5-bf32-sizes 32 0 0 0 0 32 32 32 104 104 A=32 e=0
+observe dib-nonzero-bytes-v5-bf32 0
+observe dib-delete-v5-bf32 1 0
+observe dib-hdr-12 null 0 nobits
+observe dib-hdr-39 null 0 nobits
+observe dib-hdr-41 valid 0 bits
+observe dib-object-hdr-41 104 0 type=0 w=5 h=3 wb=20 planes=1 bpp=32 bits=same hsize=40 hw=5 hh=3 hplanes=1 hbpp=32 comp=0 image=60 xppm=0 used=0 important=0 masks=00000000,00000000,00000000 section=null offset=0
+observe hdr-41-sizes 32 0 0 0 0 32 32 32 104 104 A=32 e=0
+observe dib-nonzero-bytes-hdr-41 0
+observe dib-delete-hdr-41 1 0
+observe dib-hdr-52 valid 0 bits
+observe dib-object-hdr-52 104 0 type=0 w=5 h=3 wb=12 planes=1 bpp=16 bits=same hsize=40 hw=5 hh=3 hplanes=1 hbpp=16 comp=3 image=36 xppm=0 used=0 important=0 masks=0000f800,000007e0,0000001f section=null offset=0
+observe hdr-52-sizes 32 0 0 0 0 32 32 32 104 104 A=32 e=0
+observe dib-nonzero-bytes-hdr-52 0
+observe dib-delete-hdr-52 1 0
+observe dib-hdr-0 null 0 nobits
+observe dib-planes0 null 0 nobits
+observe dib-planes2 null 87 nobits
+observe dib-bpp0 null 0 nobits
+observe dib-bpp2 null 0 nobits
+observe dib-bpp48 null 0 nobits
+observe dib-width0 null 0 nobits
+observe dib-height0 null 0 nobits
+observe dib-width-negative null 0 nobits
+observe dib-used-300 valid 0 bits
+observe dib-object-used-300 104 0 type=0 w=5 h=3 wb=8 planes=1 bpp=8 bits=same hsize=40 hw=5 hh=3 hplanes=1 hbpp=8 comp=0 image=24 xppm=0 used=256 important=256 masks=00000000,00000000,00000000 section=null offset=0
+observe used-300-sizes 32 0 0 0 0 32 32 32 104 104 A=32 e=0
+observe dib-nonzero-bytes-used-300 0
+observe dib-delete-used-300 1 0
+observe dib-used-2 valid 0 bits
+observe dib-object-used-2 104 0 type=0 w=5 h=3 wb=8 planes=1 bpp=8 bits=same hsize=40 hw=5 hh=3 hplanes=1 hbpp=8 comp=0 image=24 xppm=0 used=256 important=256 masks=00000000,00000000,00000000 section=null offset=0
+observe used-2-sizes 32 0 0 0 0 32 32 32 104 104 A=32 e=0
+observe dib-nonzero-bytes-used-2 0
+observe dib-delete-used-2 1 0
+observe dib-used-32bpp valid 0 bits
+observe dib-object-used-32bpp 104 0 type=0 w=5 h=3 wb=20 planes=1 bpp=32 bits=same hsize=40 hw=5 hh=3 hplanes=1 hbpp=32 comp=0 image=60 xppm=0 used=0 important=0 masks=00000000,00000000,00000000 section=null offset=0
+observe used-32bpp-sizes 32 0 0 0 0 32 32 32 104 104 A=32 e=0
+observe dib-nonzero-bytes-used-32bpp 0
+observe dib-delete-used-32bpp 1 0
+observe dib-rle8 null 0 nobits
+observe dib-jpeg null 87 untouched
+observe dib-comp-9 null 0 nobits
+observe dib-pal-colors-nodc null 87 nobits
+observe dib-pal-colors-screen valid 0 bits
+observe dib-object-pal-colors-screen 104 0 type=0 w=5 h=3 wb=8 planes=1 bpp=8 bits=same hsize=40 hw=5 hh=3 hplanes=1 hbpp=8 comp=0 image=24 xppm=0 used=256 important=256 masks=00000000,00000000,00000000 section=null offset=0
+observe pal-colors-screen-sizes 32 0 0 0 0 32 32 32 104 104 A=32 e=0
+observe dib-nonzero-bytes-pal-colors-screen 0
+observe dib-delete-pal-colors-screen 1 0
+observe dib-usage-5 null 87 nobits
+observe dib-screen-dc valid 0 bits
+observe dib-object-screen-dc 104 0 type=0 w=5 h=3 wb=20 planes=1 bpp=32 bits=same hsize=40 hw=5 hh=3 hplanes=1 hbpp=32 comp=0 image=60 xppm=0 used=0 important=0 masks=00000000,00000000,00000000 section=null offset=0
+observe screen-dc-sizes 32 0 0 0 0 32 32 32 104 104 A=32 e=0
+observe dib-nonzero-bytes-screen-dc 0
+observe dib-delete-screen-dc 1 0
+observe dib-huge null 0 nobits
+observe dib-overflow null 0 nobits
+observe dib-overflow-height null 0 nobits
+observe dib-big-ok valid 0 bits
+observe dib-object-big-ok 104 0 type=0 w=4096 h=4096 wb=16384 planes=1 bpp=32 bits=same hsize=40 hw=4096 hh=4096 hplanes=1 hbpp=32 comp=0 image=67108864 xppm=0 used=0 important=0 masks=00000000,00000000,00000000 section=null offset=0
+observe big-ok-sizes 32 0 0 0 0 32 32 32 104 104 A=32 e=0
+observe dib-nonzero-bytes-big-ok 0
+observe dib-delete-big-ok 1 0
+observe dib-null-info null 0
+observe dib-null-bits valid 0
+observe dib-null-bits-object 104 0 type=0 w=4 h=4 wb=16 planes=1 bpp=32 bits=other hsize=40 hw=4 hh=4 hplanes=1 hbpp=32 comp=0 image=64 xppm=0 used=0 important=0 masks=00000000,00000000,00000000 section=null offset=0
+observe begin-pixels 
+observe fill-ret 1 0
+observe fill-inner 8x4 aa112233*9 00eeffc0*3 aa112233*5 00eeffc0*3 aa112233*12
+observe fill-clipped 8x4 00eeffc0*3 aa112233*5 00eeffc0*3 aa112233*21
+observe fill-inverted-ret 1 0
+observe fill-inverted 8x4 aa112233*10 00eeffc0*3 aa112233*5 00eeffc0*3 aa112233*11
+observe fill-null-brush-ret 1 0
+observe fill-null-brush 8x4 aa112233*32
+observe fill-color-index-ret 1 0
+observe fill-color-index 8x4 00ffffff*32
+observe fill-garbage-brush-ret 1 0
+observe fill-null-dc-ret 0 6
+observe fill-black-brush-ret 1 0
+observe fill-black-brush 8x4 00000000*32
+observe patblt-ret-0 1 0
+observe patblt-0 8x4 aa6f119f aa946cd4 aab9c709 aade223e aa037d73 aa28d8a8 aa4d33dd aa728e12 aa97e947 00996633*5 aa750b85 aa9a66ba aabfc1ef 00996633*5 aa9de32d aac23e62 aae79997 aa0cf4cc aa314f01 aa56aa36 aa7b056b aaa060a0 aac5bbd5 aaea160a
+observe patblt-ret-1 1 0
+observe patblt-1 8x4 aa6f119f aa946cd4 aab9c709 aade223e aa037d73 aa28d8a8 aa4d33dd aa728e12 aa97e947 aa25224f aa78f982 aa9f9cd5 aab23328 aac9d663 aa750b85 aa9a66ba aabfc1ef aa7d7a17 aa90116a aab7b4bd aaca4bf0 aae1eecb aa9de32d aac23e62 aae79997 aa0cf4cc aa314f01 aa56aa36 aa7b056b aaa060a0 aac5bbd5 aaea160a
+observe patblt-ret-2 1 0
+observe patblt-2 8x4 aa6f119f aa946cd4 aab9c709 aade223e aa037d73 aa28d8a8 aa4d33dd aa728e12 aa97e947 5543bb83 551e604e 55f90519 55d4aae4 55af4faf aa750b85 aa9a66ba aabfc1ef 551be3db 55f688a6 55d12d71 55acd23c 55877707 aa9de32d aac23e62 aae79997 aa0cf4cc aa314f01 aa56aa36 aa7b056b aaa060a0 aac5bbd5 aaea160a
+observe patblt-ret-3 1 0
+observe patblt-3 8x4 aa6f119f aa946cd4 aab9c709 aade223e aa037d73 aa28d8a8 aa4d33dd aa728e12 aa97e947 00000000*5 aa750b85 aa9a66ba aabfc1ef 00000000*5 aa9de32d aac23e62 aae79997 aa0cf4cc aa314f01 aa56aa36 aa7b056b aaa060a0 aac5bbd5 aaea160a
+observe patblt-ret-4 1 0
+observe patblt-4 8x4 aa6f119f aa946cd4 aab9c709 aade223e aa037d73 aa28d8a8 aa4d33dd aa728e12 aa97e947 ffffffff*5 aa750b85 aa9a66ba aabfc1ef ffffffff*5 aa9de32d aac23e62 aae79997 aa0cf4cc aa314f01 aa56aa36 aa7b056b aaa060a0 aac5bbd5 aaea160a
+observe patblt-ret-5 1 0
+observe patblt-5 8x4 aa6f119f aa946cd4 aab9c709 aade223e aa037d73 aa28d8a8 aa4d33dd aa728e12 aa97e947 fffeddfc ffe79ffd ff66fbee ff6fdddf ff76b9dc aa750b85 aa9a66ba aabfc1ef ffe69dec ff6fffdd ff6edbce ff77bdcf ff7e99fc aa9de32d aac23e62 aae79997 aa0cf4cc aa314f01 aa56aa36 aa7b056b aaa060a0 aac5bbd5 aaea160a
+observe patblt-ret-6 1 0
+observe patblt-6 8x4 aa6f119f aa946cd4 aab9c709 aade223e aa037d73 aa28d8a8 aa4d33dd aa728e12 aa97e947 ff6699cc*5 aa750b85 aa9a66ba aabfc1ef ff6699cc*5 aa9de32d aac23e62 aae79997 aa0cf4cc aa314f01 aa56aa36 aa7b056b aaa060a0 aac5bbd5 aaea160a
+observe patblt-ret-7 0 0
+observe patblt-7 8x4 aa6f119f aa946cd4 aab9c709 aade223e aa037d73 aa28d8a8 aa4d33dd aa728e12 aa97e947 aabc447c aae19fb1 aa06fae6 aa2b551b aa50b050 aa750b85 aa9a66ba aabfc1ef aae41c24 aa097759 aa2ed28e aa532dc3 aa7888f8 aa9de32d aac23e62 aae79997 aa0cf4cc aa314f01 aa56aa36 aa7b056b aaa060a0 aac5bbd5 aaea160a
+observe patblt-ret-8 1 0
+observe patblt-8 8x4 aa6f119f aa946cd4 aab9c709 aade223e aa037d73 aa28d8a8 aa4d33dd aa728e12 aa97e947 aabd667f aaf9ffb3 aa9ffef7 aabb773b aad9f673 aa750b85 aa9a66ba aabfc1ef aafd7e37 aa99777b aabff6bf aadb6ff3 aaf9eefb aa9de32d aac23e62 aae79997 aa0cf4cc aa314f01 aa56aa36 aa7b056b aaa060a0 aac5bbd5 aaea160a
+observe patblt-negative-ret 1 0
+observe patblt-negative 8x4 aa6f119f aa946cd4 aab9c709 aade223e aa037d73 aa28d8a8 aa4d33dd aa728e12 aa97e947 aabc447c 00996633*4 aa750b85 aa9a66ba aabfc1ef aae41c24 00996633*4 aa9de32d aac23e62 aae79997 aa0cf4cc aa314f01 aa56aa36 aa7b056b aaa060a0 aac5bbd5 aaea160a
+observe patblt-outside-ret 1 0
+observe patblt-outside 8x4 aa6f119f aa946cd4 aab9c709 aade223e aa037d73 aa28d8a8 aa4d33dd aa728e12 aa97e947 aabc447c aae19fb1 aa06fae6 aa2b551b aa50b050 aa750b85 aa9a66ba aabfc1ef aae41c24 aa097759 aa2ed28e aa532dc3 aa7888f8 00996633*2 aae79997 aa0cf4cc aa314f01 aa56aa36 aa7b056b aaa060a0 00996633*2
+observe patblt-null-dc-ret 0 6
+observe bitblt-ret-0 1 0
+observe bitblt-0 8x4 aa6f119f 55097759 552ed28e 55532dc3 557888f8 559de32d 55c23e62 aa728e12 aa97e947 55314f01 5556aa36 557b056b 55a060a0 55c5bbd5 55ea160a aa9a66ba aabfc1ef 555927a9 557e82de 55a3dd13 55c83848 55ed937d 5512eeb2 aac23e62 aae79997 aa0cf4cc aa314f01 aa56aa36 aa7b056b aaa060a0 aac5bbd5 aaea160a
+observe bitblt-ret-1 1 0
+observe bitblt-1 8x4 aa6f119f ff9d7fdd ffbfd78f ffdf2fff ff7bfdfb ffbdfbad ffcf3fff aa728e12 aa97e947 ffbd4f7d fff7bfb7 ff7fffef ffab75bb ffd5bbd5 ffff1f8f aa9a66ba aabfc1ef fffd3fad ff7ff7df ffafdf9f ffdb3dcb fffd9bfd ff9fefbf aac23e62 aae79997 aa0cf4cc aa314f01 aa56aa36 aa7b056b aaa060a0 aac5bbd5 aaea160a
+observe bitblt-ret-2 1 0
+observe bitblt-2 8x4 aa6f119f 00006450 0028c208 00522002 00000870 0008c028 00403240 aa728e12 aa97e947 00304400 00408a30 00020062 00204000 0040b050 00600200 aa9a66ba aabfc1ef 00400420 00080258 0022d002 00402840 00688078 0010e220 aac23e62 aae79997 aa0cf4cc aa314f01 aa56aa36 aa7b056b aaa060a0 aac5bbd5 aaea160a
+observe bitblt-ret-3 1 0
+observe bitblt-3 8x4 aa6f119f ff9d1b8d ff971587 ff8d0ffd ff7bf58b ffb53b85 ff8f0dbf aa728e12 aa97e947 ff8d0b7d ffb73587 ff7dff8d ff8b35bb ff950b85 ff9f1d8f aa9a66ba aabfc1ef ffbd3b8d ff77f587 ff8d0f9d ff9b158b ff951b85 ff8f0d9f aac23e62 aae79997 aa0cf4cc aa314f01 aa56aa36 aa7b056b aaa060a0 aac5bbd5 aaea160a
+observe bitblt-ret-4 1 0
+observe bitblt-4 8x4 aa6f119f 55091309 55061086 55010dc1 55788088 55952305 55820c22 aa728e12 aa97e947 55010b01 55162006 55790509 558020a0 55850b85 558a140a aa9a66ba aabfc1ef 55192389 55768086 55810d11 55881008 55851305 55020c92 aac23e62 aae79997 aa0cf4cc aa314f01 aa56aa36 aa7b056b aaa060a0 aac5bbd5 aaea160a
+observe bitblt-ret-5 1 0
+observe bitblt-5 8x4 aa6f119f aaf688a6 aad12d71 aaacd23c aa877707 aa621cd2 aa3dc19d aa728e12 aa97e947 aaceb0fe aaa955c9 aa84fa94 aa5f9f5f aa3a442a aa15e9f5 aa9a66ba aabfc1ef aaa6d856 aa817d21 aa5c22ec aa37c7b7 aa126c82 aaed114d aac23e62 aae79997 aa0cf4cc aa314f01 aa56aa36 aa7b056b aaa060a0 aac5bbd5 aaea160a
+observe bitblt-ret-6 1 0
+observe bitblt-6 8x4 aa6f119f 00628022 00402870 0020d000 00840204 00420452 0030c000 aa728e12 aa97e947 0042b082 00084048 00800010 00548a44 002a442a 0000e070 aa9a66ba aabfc1ef 0002c052 00800820 00502060 0024c234 00026402 00601040 aac23e62 aae79997 aa0cf4cc aa314f01 aa56aa36 aa7b056b aaa060a0 aac5bbd5 aaea160a
+observe bitblt-ret-7 1 0
+observe bitblt-7 8x4 aa6f119f 00096611 00084202 00112403 00180030 00996221 00802622 aa728e12 aa97e947 00114601 00102232 00190423 00806020 00812211 00880602 aa9a66ba aabfc1ef 00192621 00180212 00814413 00882000 00890231 00106632 aac23e62 aae79997 aa0cf4cc aa314f01 aa56aa36 aa7b056b aaa060a0 aac5bbd5 aaea160a
+observe bitblt-ret-8 1 0
+observe bitblt-8 8x4 aa6f119f aaf6ecf6 aaf9ef79 aafef23e aa877f77 aa6adcfa aa7df3dd aa728e12 aa97e947 aafef4fe aae9dff9 aa86faf6 aa7fdf5f aa7af47a aa75ebf5 aa9a66ba aabfc1ef aae6dc76 aa897f79 aa7ef2ee aa77eff7 aa7aecfa aafdf36d aac23e62 aae79997 aa0cf4cc aa314f01 aa56aa36 aa7b056b aaa060a0 aac5bbd5 aaea160a
+observe bitblt-ret-9 1 0
+observe bitblt-9 8x4 aa6f119f 00996633*6 aa728e12 aa97e947 00996633*6 aa9a66ba aabfc1ef 00996633*6 aac23e62 aae79997 aa0cf4cc aa314f01 aa56aa36 aa7b056b aaa060a0 aac5bbd5 aaea160a
+observe bitblt-ret-10 1 0
+observe bitblt-10 8x4 aa6f119f aaffeef7 aaf9ef7b aafff63f aa9f7f77 aafbfefb aafdf7ff aa728e12 aa97e947 aafff6ff aaf9fffb aa9ffef7 aaffff7f aafbf67b aafdeff7 aa9a66ba aabfc1ef aafffe77 aa997f7b aafff6ff aaffeff7 aafbeefb aafdf77f aac23e62 aae79997 aa0cf4cc aa314f01 aa56aa36 aa7b056b aaa060a0 aac5bbd5 aaea160a
+observe bitblt-ret-11 1 0
+observe bitblt-11 8x4 aa6f119f aa0d0ae7 aa20a13a aa47440d aa9a1b40 aab1be9b aad455ee aa728e12 aa97e947 aa25224f aa78f982 aa9f9cd5 aab23328 aac9d663 aaec6db6 aa9a66ba aabfc1ef aa7d7a17 aa90116a aab7b4bd aaca4bf0 aae1eecb aa04851e aac23e62 aae79997 aa0cf4cc aa314f01 aa56aa36 aa7b056b aaa060a0 aac5bbd5 aaea160a
+observe bitblt-ret-12 1 0
+observe bitblt-12 8x4 aa6f119f 556b932b 554638f6 5521ddc1 55fc828c 55d72757 55b2cc22 aa728e12 aa97e947 5543bb83 551e604e 55f90519 55d4aae4 55af4faf 558af47a aa9a66ba aabfc1ef 551be3db 55f688a6 55d12d71 55acd23c 55877707 55621cd2 aac23e62 aae79997 aa0cf4cc aa314f01 aa56aa36 aa7b056b aaa060a0 aac5bbd5 aaea160a
+observe bitblt-ret-13 1 0
+observe bitblt-13 8x4 aa6f119f 00000000*6 aa728e12 aa97e947 00000000*6 aa9a66ba aabfc1ef 00000000*6 aac23e62 aae79997 aa0cf4cc aa314f01 aa56aa36 aa7b056b aaa060a0 aac5bbd5 aaea160a
+observe bitblt-ret-14 1 0
+observe bitblt-14 8x4 aa6f119f ffffffff*6 aa728e12 aa97e947 ffffffff*6 aa9a66ba aabfc1ef ffffffff*6 aac23e62 aae79997 aa0cf4cc aa314f01 aa56aa36 aa7b056b aaa060a0 aac5bbd5 aaea160a
+observe bitblt-ret-15 1 0
+observe bitblt-15 8x4 aa6f119f aa9d6e95 aa994703 aa9d263f aa1b7533 aab97aa1 aa8d27bf aa728e12 aa97e947 aa9d467d aab137b3 aa1dfea7 aa8b753b aa912211 aa9d0f87 aa9a66ba aabfc1ef aabd3e25 aa197713 aa8d469f aa9b2583 aa990ab1 aa9d673f aac23e62 aae79997 aa0cf4cc aa314f01 aa56aa36 aa7b056b aaa060a0 aac5bbd5 aaea160a
+observe bitblt-ret-16 1 0
+observe bitblt-16 8x4 aa6f119f 00906472 00b9e639 00da6232 00816e73 0008c43a 00597251 aa728e12 aa97e947 00b86432 00c9ce31 00826272 00394613 0058f472 00716231 aa9a66ba aabfc1ef 00c04432 00896679 003af222 00516e73 0078e47a 0099e221 aac23e62 aae79997 aa0cf4cc aa314f01 aa56aa36 aa7b056b aaa060a0 aac5bbd5 aaea160a
+observe bitblt-ret-17 1 0
+observe bitblt-17 8x4 aa6f119f 55097759 552ed28e 55532dc3 557888f8 559de32d 55c23e62 aa728e12 aa97e947 55314f01 5556aa36 557b056b 55a060a0 55c5bbd5 55ea160a aa9a66ba aabfc1ef 555927a9 557e82de 55a3dd13 55c83848 55ed937d 5512eeb2 aac23e62 aae79997 aa0cf4cc aa314f01 aa56aa36 aa7b056b aaa060a0 aac5bbd5 aaea160a
+observe bitblt-ret-18 1 0
+observe bitblt-18 8x4 aa6f119f 55097759 552ed28e 55532dc3 557888f8 559de32d 55c23e62 aa728e12 aa97e947 55314f01 5556aa36 557b056b 55a060a0 55c5bbd5 55ea160a aa9a66ba aabfc1ef 555927a9 557e82de 55a3dd13 55c83848 55ed937d 5512eeb2 aac23e62 aae79997 aa0cf4cc aa314f01 aa56aa36 aa7b056b aaa060a0 aac5bbd5 aaea160a
+observe bitblt-ret-19 1 0
+observe bitblt-19 8x4 aa6f119f 55097759 552ed28e 55532dc3 557888f8 559de32d 55c23e62 aa728e12 aa97e947 55314f01 5556aa36 557b056b 55a060a0 55c5bbd5 55ea160a aa9a66ba aabfc1ef 555927a9 557e82de 55a3dd13 55c83848 55ed937d 5512eeb2 aac23e62 aae79997 aa0cf4cc aa314f01 aa56aa36 aa7b056b aaa060a0 aac5bbd5 aaea160a
+observe bitblt-ret-20 1 0
+observe bitblt-20 8x4 aa6f119f aa946cd4 aab9c709 aade223e aa037d73 aa28d8a8 aa4d33dd aa728e12 aa97e947 aabc447c aae19fb1 aa06fae6 aa2b551b aa50b050 aa750b85 aa9a66ba aabfc1ef aae41c24 aa097759 aa2ed28e aa532dc3 aa7888f8 aa9de32d aac23e62 aae79997 aa0cf4cc aa314f01 aa56aa36 aa7b056b aaa060a0 aac5bbd5 aaea160a
+observe bitblt-ret-21 1 0
+observe bitblt-21 8x4 aa6f119f 55097759 552ed28e 55532dc3 557888f8 559de32d 55c23e62 aa728e12 aa97e947 55314f01 5556aa36 557b056b 55a060a0 55c5bbd5 55ea160a aa9a66ba aabfc1ef 555927a9 557e82de 55a3dd13 55c83848 55ed937d 5512eeb2 aac23e62 aae79997 aa0cf4cc aa314f01 aa56aa36 aa7b056b aaa060a0 aac5bbd5 aaea160a
+observe bitblt-ret-22 1 0
+observe bitblt-22 8x4 aa6f119f 55097759 552ed28e 55532dc3 557888f8 559de32d 55c23e62 aa728e12 aa97e947 55314f01 5556aa36 557b056b 55a060a0 55c5bbd5 55ea160a aa9a66ba aabfc1ef 555927a9 557e82de 55a3dd13 55c83848 55ed937d 5512eeb2 aac23e62 aae79997 aa0cf4cc aa314f01 aa56aa36 aa7b056b aaa060a0 aac5bbd5 aaea160a
+observe bitblt-ret-23 1 0
+observe bitblt-23 8x4 aa6f119f 00fb8241 00f18c4b 00eb9631 001d6c47 00d3a249 00e99473 aa728e12 aa97e947 00eb92b1 00d1ac4b 001b6641 00edac77 00f39249 00f98443 aa9a66ba aabfc1ef 00dba241 00116c4b 00eb9651 00fd8c47 00f38249 00e99453 aac23e62 aae79997 aa0cf4cc aa314f01 aa56aa36 aa7b056b aaa060a0 aac5bbd5 aaea160a
+observe bitblt-src-outside-ret 1 0
+observe bitblt-src-outside 8x4 557b056b 55a060a0 55c5bbd5 55ea160a aa037d73 aa28d8a8 aa4d33dd aa728e12 55a3dd13 55c83848 55ed937d 5512eeb2 aa2b551b aa50b050 aa750b85 aa9a66ba aabfc1ef aae41c24 aa097759 aa2ed28e aa532dc3 aa7888f8 aa9de32d aac23e62 aae79997 aa0cf4cc aa314f01 aa56aa36 aa7b056b aaa060a0 aac5bbd5 aaea160a
+observe bitblt-src-negative-ret 1 0
+observe bitblt-src-negative 8x4 aa6f119f aa946cd4 aab9c709 aade223e aa037d73 aa28d8a8 aa4d33dd aa728e12 aa97e947 aabc447c aae19fb1 5597e947 55bc447c 55e19fb1 5506fae6 552b551b aabfc1ef aae41c24 aa097759 55bfc1ef 55e41c24 55097759 552ed28e 55532dc3 aae79997 aa0cf4cc aa314f01 55e79997 550cf4cc 55314f01 5556aa36 557b056b
+observe bitblt-dst-outside-ret 1 0
+observe bitblt-dst-outside 8x4 aa6f119f aa946cd4 aab9c709 aade223e aa037d73 aa28d8a8 aa4d33dd aa728e12 aa97e947 aabc447c aae19fb1 aa06fae6 aa2b551b aa50b050 aa750b85 aa9a66ba aabfc1ef aae41c24 aa097759 aa2ed28e aa532dc3 5597e947 55bc447c 55e19fb1 aae79997 aa0cf4cc aa314f01 aa56aa36 aa7b056b 55bfc1ef 55e41c24 55097759
+observe bitblt-dst-negative-ret 1 0
+observe bitblt-dst-negative 8x4 55097759 552ed28e 55532dc3 557888f8 559de32d 55c23e62 aa4d33dd aa728e12 55314f01 5556aa36 557b056b 55a060a0 55c5bbd5 55ea160a aa750b85 aa9a66ba 555927a9 557e82de 55a3dd13 55c83848 55ed937d 5512eeb2 aa9de32d aac23e62 aae79997 aa0cf4cc aa314f01 aa56aa36 aa7b056b aaa060a0 aac5bbd5 aaea160a
+observe bitblt-negative-width-ret 1 0
+observe bitblt-negative-width 8x4 aa6f119f aa946cd4 aab9c709 aade223e aa037d73 aa28d8a8 aa4d33dd aa728e12 aa97e947 aabc447c 55e41c24 55097759 552ed28e 55532dc3 aa750b85 aa9a66ba aabfc1ef aae41c24 550cf4cc 55314f01 5556aa36 557b056b aa9de32d aac23e62 aae79997 aa0cf4cc aa314f01 aa56aa36 aa7b056b aaa060a0 aac5bbd5 aaea160a
+observe bitblt-overlap-right-ret 1 0
+observe bitblt-overlap-right 8x4 aa6f119f aa946cd4 aab9c709 aade223e aa037d73 aa28d8a8 aa4d33dd aa728e12 aa97e947 aabc447c aa6f119f aa946cd4 aab9c709 aade223e aa037d73 aa28d8a8 aabfc1ef aae41c24 aa97e947 aabc447c aae19fb1 aa06fae6 aa2b551b aa50b050 aae79997 aa0cf4cc aabfc1ef aae41c24 aa097759 aa2ed28e aa532dc3 aa7888f8
+observe bitblt-overlap-left-ret 1 0
+observe bitblt-overlap-left 8x4 aae19fb1 aa06fae6 aa2b551b aa50b050 aa750b85 aa9a66ba aa4d33dd aa728e12 aa097759 aa2ed28e aa532dc3 aa7888f8 aa9de32d aac23e62 aa750b85 aa9a66ba aa314f01 aa56aa36 aa7b056b aaa060a0 aac5bbd5 aaea160a aa9de32d aac23e62 aae79997 aa0cf4cc aa314f01 aa56aa36 aa7b056b aaa060a0 aac5bbd5 aaea160a
+observe bitblt-nosrc-srccopy-ret 0 0
+observe bitblt-nosrc-patcopy-ret 1 0
+observe bitblt-nosrc 8x4 00996633*2 aab9c709 aade223e aa037d73 aa28d8a8 aa4d33dd aa728e12 00996633*2 aae19fb1 aa06fae6 aa2b551b aa50b050 aa750b85 aa9a66ba aabfc1ef aae41c24 aa097759 aa2ed28e aa532dc3 aa7888f8 aa9de32d aac23e62 aae79997 aa0cf4cc aa314f01 aa56aa36 aa7b056b aaa060a0 aac5bbd5 aaea160a
+observe bitblt-null-dst-ret 0 6
+observe bitblt-zero-size-ret 1 0
+observe stretch-ret-0 1 0
+observe stretch-0 12x8 aa6f119f aa946cd4 aab9c709 aade223e aa037d73 aa28d8a8 aa4d33dd aa728e12 aa97e947 aabc447c aae19fb1 aa06fae6 aa2b551b 5597e947*2 55bc447c*3 55e19fb1*2 aa532dc3 aa7888f8 aa9de32d aac23e62 aae79997 5597e947*2 55bc447c*3 55e19fb1*2 aa0f713f aa34cc74 aa5927a9 aa7e82de aaa3dd13 55bfc1ef*2 55e41c24*3 55097759*2 aacbb5bb aaf010f0 aa156b25 aa3ac65a aa5f218f 55bfc1ef*2 55e41c24*3 55097759*2 aa87f937 aaac546c aad1afa1 aaf60ad6 aa1b650b 55bfc1ef*2 55e41c24*3 55097759*2 aa433db3 aa6898e8 aa8df31d aab24e52 aad7a987 aafc04bc aa215ff1 aa46ba26 aa6b155b aa907090 aab5cbc5 aada26fa aaff812f aa24dc64 aa493799 aa6e92ce aa93ed03 aab84838 aadda36d aa02fea2 aa2759d7 aa4cb40c aa710f41 aa966a76 aabbc5ab aae020e0 aa057b15 aa2ad64a
+observe stretch-ret-1 1 0
+observe stretch-1 12x8 55840004 55001200 55000000 aade223e aa037d73 aa28d8a8 aa4d33dd aa728e12 aa97e947 aabc447c aae19fb1 aa06fae6 55040004 55100200 55000000 aa9a66ba aabfc1ef aae41c24 aa097759 aa2ed28e aa532dc3 aa7888f8 aa9de32d aac23e62 aae79997 aa0cf4cc aa314f01 aa56aa36 aa7b056b aaa060a0 aac5bbd5 aaea160a aa0f713f aa34cc74 aa5927a9 aa7e82de aaa3dd13 aac83848 aaed937d aa12eeb2 aa3749e7 aa5ca41c aa81ff51 aaa65a86 aacbb5bb aaf010f0 aa156b25 aa3ac65a aa5f218f aa847cc4 aaa9d7f9 aace322e aaf38d63 aa18e898 aa3d43cd aa629e02 aa87f937 aaac546c aad1afa1 aaf60ad6 aa1b650b aa40c040 aa651b75 aa8a76aa aaafd1df aad42c14 aaf98749 aa1ee27e aa433db3 aa6898e8 aa8df31d aab24e52 aad7a987 aafc04bc aa215ff1 aa46ba26 aa6b155b aa907090 aab5cbc5 aada26fa aaff812f aa24dc64 aa493799 aa6e92ce aa93ed03 aab84838 aadda36d aa02fea2 aa2759d7 aa4cb40c aa710f41 aa966a76 aabbc5ab aae020e0 aa057b15 aa2ad64a
+observe stretch-ret-2 1 0
+observe stretch-2 12x8 aa6f119f aa946cd4 aab9c709 aade223e aa037d73 aa28d8a8 aa4d33dd aa728e12 aa97e947 aabc447c aae19fb1 aa06fae6 aa2b551b aa50b050 aa750b85 55e19fb1*2 55bc447c*3 5597e947*2 aa9de32d aac23e62 aae79997 aa0cf4cc aa314f01 55e19fb1*2 55bc447c*3 5597e947*2 aa5927a9 aa7e82de aaa3dd13 aac83848 aaed937d 55097759*2 55e41c24*3 55bfc1ef*2 aa156b25 aa3ac65a aa5f218f aa847cc4 aaa9d7f9 55097759*2 55e41c24*3 55bfc1ef*2 aad1afa1 aaf60ad6 aa1b650b aa40c040 aa651b75 55097759*2 55e41c24*3 55bfc1ef*2 aa8df31d aab24e52 aad7a987 aafc04bc aa215ff1 aa46ba26 aa6b155b aa907090 aab5cbc5 aada26fa aaff812f aa24dc64 aa493799 aa6e92ce aa93ed03 aab84838 aadda36d aa02fea2 aa2759d7 aa4cb40c aa710f41 aa966a76 aabbc5ab aae020e0 aa057b15 aa2ad64a
+observe stretch-ret-3 1 0
+observe stretch-3 12x8 aa6f119f aa946cd4 aab9c709 aade223e aa037d73 aa28d8a8 aa4d33dd aa728e12 aa97e947 aabc447c aae19fb1 aa06fae6 aa2b551b aa50b050 aa750b85 aa9a66ba aabfc1ef aae41c24 aa097759 aa2ed28e aa532dc3 aa7888f8 aa9de32d aac23e62 aae79997 55bfc1ef*2 55e41c24*3 55097759*2 aa0f713f aa34cc74 aa5927a9 aa7e82de aaa3dd13 55bfc1ef*2 55e41c24*3 55097759*2 aacbb5bb aaf010f0 aa156b25 aa3ac65a aa5f218f 5597e947*2 55bc447c*3 55e19fb1*2 aa87f937 aaac546c aad1afa1 aaf60ad6 aa1b650b 5597e947*2 55bc447c*3 55e19fb1*2 aa433db3 aa6898e8 aa8df31d aab24e52 aad7a987 5597e947*2 55bc447c*3 55e19fb1*2 aaff812f aa24dc64 aa493799 aa6e92ce aa93ed03 aab84838 aadda36d aa02fea2 aa2759d7 aa4cb40c aa710f41 aa966a76 aabbc5ab aae020e0 aa057b15 aa2ad64a
+observe stretch-ret-4 1 0
+observe stretch-4 12x8 aa6f119f aa946cd4 aab9c709 aade223e aa037d73 aa28d8a8 aa4d33dd aa728e12 aa97e947 aabc447c aae19fb1 aa06fae6 aa2b551b 5506fae6*2 55e19fb1*3 55bc447c*2 aa532dc3 aa7888f8 aa9de32d aac23e62 aae79997 5506fae6*2 55e19fb1*3 55bc447c*2 aa0f713f aa34cc74 aa5927a9 aa7e82de aaa3dd13 552ed28e*2 55097759*3 55e41c24*2 aacbb5bb aaf010f0 aa156b25 aa3ac65a aa5f218f 552ed28e*2 55097759*3 55e41c24*2 aa87f937 aaac546c aad1afa1 aaf60ad6 aa1b650b 552ed28e*2 55097759*3 55e41c24*2 aa433db3 aa6898e8 aa8df31d aab24e52 aad7a987 aafc04bc aa215ff1 aa46ba26 aa6b155b aa907090 aab5cbc5 aada26fa aaff812f aa24dc64 aa493799 aa6e92ce aa93ed03 aab84838 aadda36d aa02fea2 aa2759d7 aa4cb40c aa710f41 aa966a76 aabbc5ab aae020e0 aa057b15 aa2ad64a
+observe stretch-ret-5 1 0
+observe stretch-5 12x8 5597e947 55bc447c*2 55e19fb1 5506fae6*2 552b551b 5550b050*2 55750b85 559a66ba*2 5597e947 55bc447c*2 55e19fb1 5506fae6*2 552b551b 5550b050*2 55750b85 559a66ba*2 55bfc1ef 55e41c24*2 55097759 552ed28e*2 55532dc3 557888f8*2 559de32d 55c23e62*2 55bfc1ef 55e41c24*2 55097759 552ed28e*2 55532dc3 557888f8*2 559de32d 55c23e62*2 55e79997 550cf4cc*2 55314f01 5556aa36*2 557b056b 55a060a0*2 55c5bbd5 55ea160a*2 55e79997 550cf4cc*2 55314f01 5556aa36*2 557b056b 55a060a0*2 55c5bbd5 55ea160a*2 550f713f 5534cc74*2 555927a9 557e82de*2 55a3dd13 55c83848*2 55ed937d 5512eeb2*2 550f713f 5534cc74*2 555927a9 557e82de*2 55a3dd13 55c83848*2 55ed937d 5512eeb2*2
+observe stretch-ret-6 1 0
+observe stretch-6 12x8 5597e947 55a00430 55025002 5550b050 55100280 aa28d8a8 aa4d33dd aa728e12 aa97e947 aabc447c aae19fb1 aa06fae6 55a78187 55000400 55020002 552000a0 55800200 aae41c24 aa097759 aa2ed28e aa532dc3 aa7888f8 aa9de32d aac23e62 550f713f 55100420 55228012 55c83848 55008230 aaa060a0 aac5bbd5 aaea160a aa0f713f aa34cc74 aa5927a9 aa7e82de aaa3dd13 aac83848 aaed937d aa12eeb2 aa3749e7 aa5ca41c aa81ff51 aaa65a86 aacbb5bb aaf010f0 aa156b25 aa3ac65a aa5f218f aa847cc4 aaa9d7f9 aace322e aaf38d63 aa18e898 aa3d43cd aa629e02 aa87f937 aaac546c aad1afa1 aaf60ad6 aa1b650b aa40c040 aa651b75 aa8a76aa aaafd1df aad42c14 aaf98749 aa1ee27e aa433db3 aa6898e8 aa8df31d aab24e52 aad7a987 aafc04bc aa215ff1 aa46ba26 aa6b155b aa907090 aab5cbc5 aada26fa aaff812f aa24dc64 aa493799 aa6e92ce aa93ed03 aab84838 aadda36d aa02fea2 aa2759d7 aa4cb40c aa710f41 aa966a76 aabbc5ab aae020e0 aa057b15 aa2ad64a
+observe stretch-ret-7 1 0
+observe stretch-7 12x8 aa6f119f aa946cd4 aab9c709 aade223e aa037d73 aa28d8a8 aa4d33dd aa728e12 aa97e947 aabc447c aae19fb1 aa06fae6 aa2b551b aa50b050 aa750b85 aa9a66ba aabfc1ef aae41c24 aa097759 aa2ed28e aa532dc3 aa7888f8 aa9de32d aac23e62 aae79997 aa0cf4cc 55e41c24 55097759 552ed28e 55532dc3 aac5bbd5 aaea160a aa0f713f aa34cc74 aa5927a9 aa7e82de aaa3dd13 aac83848 550cf4cc 55314f01 5556aa36 557b056b aa81ff51 aaa65a86 aacbb5bb aaf010f0 aa156b25 aa3ac65a aa5f218f aa847cc4 5534cc74 555927a9 557e82de 55a3dd13 aa3d43cd aa629e02 aa87f937 aaac546c aad1afa1 aaf60ad6 aa1b650b aa40c040 aa651b75 aa8a76aa aaafd1df aad42c14 aaf98749 aa1ee27e aa433db3 aa6898e8 aa8df31d aab24e52 aad7a987 aafc04bc aa215ff1 aa46ba26 aa6b155b aa907090 aab5cbc5 aada26fa aaff812f aa24dc64 aa493799 aa6e92ce aa93ed03 aab84838 aadda36d aa02fea2 aa2759d7 aa4cb40c aa710f41 aa966a76 aabbc5ab aae020e0 aa057b15 aa2ad64a
+observe stretch-ret-8 1 0
+observe stretch-8 12x8 aa6f119f aa946cd4 aab9c709 aade223e aa037d73 aa28d8a8 aa4d33dd aa728e12 aa97e947 aabc447c aae19fb1 aa06fae6 aa2b551b ffc75917 ffe2e2c2 ff2622c6 ff038593 ff585858 ffe8e8e8 ffcf4d3f aa532dc3 aa7888f8 aa9de32d aac23e62 aae79997 ff9b1d8b ffa6a646 ffeaee4a ffc74117 ff1c24dc ff242464 ff0b89bb aa0f713f aa34cc74 aa5927a9 aa7e82de aaa3dd13 ff77f9a7 ff525292 fff6f296 ffd355c3 ffb8b838 ff888808 ffaf2ddf aacbb5bb aaf010f0 aa156b25 aa3ac65a aa5f218f ff3bbd2b ff161616 ff2a2e0a ff179147 fffcf4bc ff343494 ff6be95b aa87f937 aaac546c aad1afa1 aaf60ad6 aa1b650b ffff01af ffdada9a ff6e6a8e ff4bcdfb ff303030 fff0f010 ff179527 aa433db3 aa6898e8 aa8df31d aab24e52 aad7a987 aafc04bc aa215ff1 aa46ba26 aa6b155b aa907090 aab5cbc5 aada26fa aaff812f aa24dc64 aa493799 aa6e92ce aa93ed03 aab84838 aadda36d aa02fea2 aa2759d7 aa4cb40c aa710f41 aa966a76 aabbc5ab aae020e0 aa057b15 aa2ad64a
+observe stretch-ret-9 1 0
+observe stretch-9 12x8 55c5bbd5*3 55ea160a*3 aa4d33dd aa728e12 aa97e947 aabc447c aae19fb1 aa06fae6 55c5bbd5*3 55ea160a*3 aa097759 aa2ed28e aa532dc3 aa7888f8 aa9de32d aac23e62 55ed937d*3 5512eeb2*3 aac5bbd5 aaea160a aa0f713f aa34cc74 aa5927a9 aa7e82de 55ed937d*3 5512eeb2*3 aa81ff51 aaa65a86 aacbb5bb aaf010f0 aa156b25 aa3ac65a aa5f218f aa847cc4 aaa9d7f9 aace322e aaf38d63 aa18e898 aa3d43cd aa629e02 aa87f937 aaac546c aad1afa1 aaf60ad6 aa1b650b aa40c040 aa651b75 aa8a76aa aaafd1df aad42c14 aaf98749 aa1ee27e aa433db3 aa6898e8 aa8df31d aab24e52 aad7a987 aafc04bc aa215ff1 aa46ba26 aa6b155b aa907090 aab5cbc5 aada26fa aaff812f aa24dc64 aa493799 aa6e92ce aa93ed03 aab84838 aadda36d aa02fea2 aa2759d7 aa4cb40c aa710f41 aa966a76 aabbc5ab aae020e0 aa057b15 aa2ad64a
+observe stretch-ret-10 1 0
+observe stretch-10 12x8 552ed28e*2 55532dc3 557888f8*2 559de32d 55c23e62*2 aa97e947 aabc447c aae19fb1 aa06fae6 552ed28e*2 55532dc3 557888f8*2 559de32d 55c23e62*2 aa532dc3 aa7888f8 aa9de32d aac23e62 5556aa36*2 557b056b 55a060a0*2 55c5bbd5 55ea160a*2 aa0f713f aa34cc74 aa5927a9 aa7e82de 5556aa36*2 557b056b 55a060a0*2 55c5bbd5 55ea160a*2 aacbb5bb aaf010f0 aa156b25 aa3ac65a 557e82de*2 55a3dd13 55c83848*2 55ed937d 5512eeb2*2 aa87f937 aaac546c aad1afa1 aaf60ad6 557e82de*2 55a3dd13 55c83848*2 55ed937d 5512eeb2*2 aa433db3 aa6898e8 aa8df31d aab24e52 aad7a987 aafc04bc aa215ff1 aa46ba26 aa6b155b aa907090 aab5cbc5 aada26fa aaff812f aa24dc64 aa493799 aa6e92ce aa93ed03 aab84838 aadda36d aa02fea2 aa2759d7 aa4cb40c aa710f41 aa966a76 aabbc5ab aae020e0 aa057b15 aa2ad64a
+observe stretch-ret-11 1 0
+observe stretch-11 12x8 5597e947*4 55bc447c*3 55e19fb1*4 aa06fae6 5597e947*4 55bc447c*3 55e19fb1*4 aac23e62 55bfc1ef*4 55e41c24*3 55097759*4 aa7e82de 55bfc1ef*4 55e41c24*3 55097759*4 aa3ac65a 55bfc1ef*4 55e41c24*3 55097759*4 aaf60ad6 55e79997*4 550cf4cc*3 55314f01*4 aab24e52 55e79997*4 550cf4cc*3 55314f01*4 aa6e92ce aa93ed03 aab84838 aadda36d aa02fea2 aa2759d7 aa4cb40c aa710f41 aa966a76 aabbc5ab aae020e0 aa057b15 aa2ad64a
+observe stretch-ret-12 1 0
+observe stretch-12 12x8 55000000*2 aab9c709 aade223e aa037d73 aa28d8a8 aa4d33dd aa728e12 aa97e947 aabc447c aae19fb1 aa06fae6 aa2b551b aa50b050 aa750b85 aa9a66ba aabfc1ef aae41c24 aa097759 aa2ed28e aa532dc3 aa7888f8 aa9de32d aac23e62 aae79997 aa0cf4cc aa314f01 aa56aa36 aa7b056b aaa060a0 aac5bbd5 aaea160a aa0f713f aa34cc74 aa5927a9 aa7e82de aaa3dd13 aac83848 aaed937d aa12eeb2 aa3749e7 aa5ca41c aa81ff51 aaa65a86 aacbb5bb aaf010f0 aa156b25 aa3ac65a aa5f218f aa847cc4 aaa9d7f9 aace322e aaf38d63 aa18e898 aa3d43cd aa629e02 aa87f937 aaac546c aad1afa1 aaf60ad6 aa1b650b aa40c040 aa651b75 aa8a76aa aaafd1df aad42c14 aaf98749 aa1ee27e aa433db3 aa6898e8 aa8df31d aab24e52 aad7a987 aafc04bc aa215ff1 aa46ba26 aa6b155b aa907090 aab5cbc5 aada26fa aaff812f aa24dc64 aa493799 aa6e92ce aa93ed03 aab84838 aadda36d aa02fea2 aa2759d7 aa4cb40c aa710f41 aa966a76 aabbc5ab aae020e0 aa057b15 aa2ad64a
+observe stretch-ret-13 1 0
+observe stretch-13 12x8 aa6f119f aa946cd4 aab9c709 aade223e aa037d73 aa28d8a8 aa4d33dd aa728e12 aa97e947 aabc447c aae19fb1 aa06fae6 aa2b551b aa50b050 aa750b85 aa9a66ba aabfc1ef aae41c24 aa097759 aa2ed28e aa532dc3 aa7888f8 aa9de32d aac23e62 aae79997 aa0cf4cc aa314f01 aa56aa36 aa7b056b aaa060a0 aac5bbd5 aaea160a aa0f713f aa34cc74 aa5927a9 aa7e82de aaa3dd13 aac83848 aaed937d aa12eeb2 aa3749e7 aa5ca41c aa81ff51 aaa65a86 aacbb5bb aaf010f0 aa156b25 aa3ac65a aa5f218f aa847cc4 aaa9d7f9 aace322e aaf38d63 aa18e898 aa3d43cd aa629e02 aa87f937 aaac546c aad1afa1 aaf60ad6 aa1b650b aa40c040 aa651b75 aa8a76aa aaafd1df aad42c14 aaf98749 aa1ee27e aa433db3 aa6898e8 aa8df31d aab24e52 aad7a987 aafc04bc aa215ff1 aa46ba26 aa6b155b aa907090 aab5cbc5 aada26fa aaff812f aa24dc64 aa493799 aa6e92ce aa93ed03 aab84838 aadda36d aa02fea2 aa2759d7 aa4cb40c aa710f41 aa966a76 aabbc5ab aae020e0 aa057b15 aa2ad64a
+observe stretch-ret-14 1 0
+observe stretch-14 12x8 aa6f119f aa946cd4 aab9c709 aade223e aa037d73 aa28d8a8 aa4d33dd aa728e12 aa97e947 aabc447c aae19fb1 aa06fae6 aa2b551b 00996633*7 aa532dc3 aa7888f8 aa9de32d aac23e62 aae79997 00996633*7 aa0f713f aa34cc74 aa5927a9 aa7e82de aaa3dd13 00996633*7 aacbb5bb aaf010f0 aa156b25 aa3ac65a aa5f218f 00996633*7 aa87f937 aaac546c aad1afa1 aaf60ad6 aa1b650b 00996633*7 aa433db3 aa6898e8 aa8df31d aab24e52 aad7a987 aafc04bc aa215ff1 aa46ba26 aa6b155b aa907090 aab5cbc5 aada26fa aaff812f aa24dc64 aa493799 aa6e92ce aa93ed03 aab84838 aadda36d aa02fea2 aa2759d7 aa4cb40c aa710f41 aa966a76 aabbc5ab aae020e0 aa057b15 aa2ad64a
+observe stretch-row-1 00001f 
+observe stretch-row-mirror-1 ffffff 
+observe stretch-row-2 000007 000078 
+observe stretch-row-mirror-2 ffffff 0000e0 
+observe stretch-row-3 000003 00001c 000060 
+observe stretch-row-mirror-3 ffffff 0000c0 000038 
+observe stretch-row-4 000003 00000c 000030 0000c0 
+observe stretch-row-mirror-4 ffffff 0000c0 000030 00000c 
+observe stretch-row-5 000001 000006 000018 000020 0000c0 
+observe stretch-row-mirror-5 ffffff 000080 000060 000018 000004 
+observe stretch-row-6 000001 000006 000008 000010 000060 000080 
+observe stretch-row-mirror-6 ffffff 000080 000060 000010 000008 000006 
+observe stretch-row-7 000001 000002 000004 000008 000010 000020 000040 
+observe stretch-row-mirror-7 ffffff 000080 000040 000020 000018 000004 000002 
+observe stretch-row-8 000001 000002 000004 000008 000010 000020 000040 000080 
+observe stretch-row-mirror-8 ffffff 000080 000040 000020 000010 000008 000004 000002 
+observe stretch-row-9 000001 000002 000004 000008 000010 000020 000040 000080 000080 
+observe stretch-row-mirror-9 ffffff 000080 000040 000020 000010 000008 000008 000004 000002 
+observe stretch-row-10 000001 000002 000004 000004 000008 000010 000020 000040 000040 000080 
+observe stretch-row-mirror-10 ffffff 000080 000040 000020 000020 000010 000008 000004 000002 000002 
+observe stretch-row-11 000001 000002 000002 000004 000008 000010 000010 000020 000040 000040 000080 
+observe stretch-row-mirror-11 ffffff 000080 000040 000040 000020 000010 000008 000008 000004 000002 000002 
+observe stretch-col-1 000007 
+observe stretch-col-mirror-1 ffffff 
+observe stretch-col-2 000003 00000c 
+observe stretch-col-mirror-2 ffffff 00000c 
+observe stretch-col-3 000001 000002 000004 
+observe stretch-col-mirror-3 ffffff 000008 000006 
+observe stretch-col-4 000001 000002 000004 000008 
+observe stretch-col-mirror-4 ffffff 000008 000004 000002 
+observe stretch-col-5 000001 000002 000004 000008 000008 
+observe stretch-col-mirror-5 ffffff 000008 000004 000002 000002 
+observe stretch-col-6 000001 000002 000002 000004 000008 000008 
+observe stretch-col-mirror-6 ffffff 000008 000004 000004 000002 000001 
+observe stretch-col-7 000001 000001 000002 000004 000004 000008 000008 
+observe stretch-col-mirror-7 ffffff 000008 000008 000004 000002 000002 000001 
+observe stretch-col-8 000001 000001 000002 000002 000004 000004 000008 000008 
+observe stretch-col-mirror-8 ffffff 000008 000008 000004 000004 000002 000002 000001 
+observe stretch-col-9 000001 000001 000002 000002 000004 000004 000004 000008 000008 
+observe stretch-col-mirror-9 ffffff 000008 000008 000004 000004 000002 000002 000002 000001 
+observe stretch-col-10 000001 000001 000002 000002 000002 000004 000004 000008 000008 000008 
+observe stretch-col-mirror-10 ffffff 000008 000008 000004 000004 000004 000002 000002 000001 000001 
+observe stretch-col-11 000001 000001 000001 000002 000002 000004 000004 000004 000008 000008 000008 
+observe stretch-col-mirror-11 ffffff 000008 000008 000008 000004 000004 000002 000002 000002 000001 000001 
+observe begin-formats 
+observe from-ret-1 1 0
+observe from-1 6x3 000000ff*5 0000ff00 000000ff 0000ff00*4 000000ff 0000ff00*3 000000ff 0000ff00*2
+observe to-ret-1 1 0
+observe to-1 111e3b589d92afcc0d062340
+observe brush-to-1 791e3b587d92afcce9062340
+observe from-ret-4 1 0
+observe from-4 6x3 00000000 00315bd9 000e1a3e 001c347c*2 00070d1f 00315bd9 004d8f55 003f7517 003868f8 004d8f55 0023419b 0062b6b2 0069c3d1 00000000 00549c74 000e1a3e 003f7517
+observe to-ret-4 1 0
+observe to-4 f07a9c58ccef9bcc4ef9ad40
+observe brush-to-4 0aaaab587aaaafcce9062340
+observe from-ret-8 1 0
+observe from-8 6x3 00315bd9 00fcd45c 00c74ddf 0092c662 005d3fe5 0028b868 008923f1 00549c74 001f15f7 00ea8e7a 00b507fd 00808080 00e1eb09 00ac648c 0077dd0f 00425692 000dcf15 00d84898
+observe to-ret-8 1 0
+observe to-8 0000294b8d80afcc3af44800e0c197b4edcdad8eba9a7f9c
+observe brush-to-8 01a7a7a7a792afcce9a7a7a7a77a97b4d1ee0b2845627f9c
+observe from-ret-16 1 0
+observe from-16 6x3 004a0039 00bd9408 003118de 00a5adad 0018397b 008c8c4a 00001818 0073a5ef 00ef31bd 005a848c 00d6105a 0042a529 00bd29ff 0029bdce 00a5089c 00109c6b 008c2939 00ffbd08
+observe to-ret-16 1 0
+observe to-16 ff7f00001f00e003007c1042a84b0f5d7672fc034315ca2a3038974d1d5f6470cb055117
+observe brush-to-16 011e864d864d864d864d23405d7a864d864d864d864d7f9cb9d6f3102d4a6784a1bedbf8
+observe from-ret-565 1 0
+observe from-565 6x3 00218239 005acb08 009c0cde 00d655ad 00089e7b 0042c74a 00840c18 00bd51ef 00f79abd 0029c38c 006b085a 00a55129 00de96ff 0010dfce 0052049c 008c4d6b 00c69639 00ffdf08
+observe to-ret-565 1 0
+observe to-565 ffff00001f00e00700f8108448972fbaf6e4dc07a32a8a555070379b1dbee4e0ab0b912e
+observe brush-to-565 011e269b269b269b269b23405d7a269b269b269b269b7f9cb9d6f3102d4a6784a1bedbf8
+observe from-ret-555bf 1 0
+observe from-555bf 6x3 004a0039 00bd9408 003118de 00a5adad 0018397b 008c8c4a 00001818 0073a5ef 00ef31bd 005a848c 00d6105a 0042a529 00bd29ff 0029bdce 00a5089c 00109c6b 008c2939 00ffbd08
+observe to-ret-555bf 1 0
+observe to-555bf ff7f00001f00e003007c1042a84b0f5d7672fc034315ca2a3038974d1d5f6470cb055117
+observe brush-to-555bf 011e864d864d864d864d23405d7a864d864d864d864d7f9cb9d6f3102d4a6784a1bedbf8
+observe from-ret-24 1 0
+observe from-24 6x3 00412407 00987b5e 00efd2b5 0046290c 009d8063 00f4d7ba 0085684b 00dcbfa2 003316f9 008a6d50 00e1c4a7 00381bfe 00c9ac8f 002003e6 00775a3d 00ceb194 002508eb 007c5f42
+observe to-ret-24 1 0
+observe to-24 ffffff000000ff000000ff000100fe8080800b2847e9977c44bcb19fe1e6fa061b552b50b0504f6c850b75ba669aefc1bf241ce45977098ed22e93b0
+observe brush-to-24 011e3b336699336699336699336699b4d1ee0b2845627f336699336699336699336699f815324f6c89a6c3e0fd1a3754718eabc8e5021f3c597693b0
+observe from-ret-32 1 0
+observe from-32 6x3 5e412407 d2b5987b 46290cef ba9d8063 2e11f4d7 a285684b 16f9dcbf 8a6d5033 fee1c4a7 7255381b e6c9ac8f 5a3d2003 ceb19477 422508eb b6997c5f 2a0df0d3 9e816447 12f5d8bb
+observe to-ret-32 1 0
+observe to-32 ffffff0000000000ff00000000ff00000100fe008080800047e997557c44bc55b19fe155e6fa06551b552b5550b05055850b7555ba669a55efc1bf55241ce455597709558ed22e55
+observe brush-to-32 011e3b583366990033669900336699003366990045627f9cb9d6f31033669900336699003366990033669900fd1a3754718eabc8e5021f3c597693b0cdea0724415e7b98b5d2ef0c
+observe from-ret-32bf 1 0
+observe from-32bf 6x3 5e412407 d2b5987b 46290cef ba9d8063 2e11f4d7 a285684b 16f9dcbf 8a6d5033 fee1c4a7 7255381b e6c9ac8f 5a3d2003 ceb19477 422508eb b6997c5f 2a0df0d3 9e816447 12f5d8bb
+observe to-ret-32bf 1 0
+observe to-32bf ffffff0000000000ff00000000ff00000100fe008080800047e997557c44bc55b19fe155e6fa06551b552b5550b05055850b7555ba669a55efc1bf55241ce455597709558ed22e55
+observe brush-to-32bf 011e3b583366990033669900336699003366990045627f9cb9d6f31033669900336699003366990033669900fd1a3754718eabc8e5021f3c597693b0cdea0724415e7b98b5d2ef0c
+observe from-ret-32bgr 1 0
+observe from-32bgr 6x3 00072441 007b98b5 00ef0c29 0063809d 00d7f411 004b6885 00bfdcf9 0033506d 00a7c4e1 001b3855 008facc9 0003203d 007794b1 00eb0825 005f7c99 00d3f00d 00476481 00bbd8f5
+observe to-ret-32bgr 1 0
+observe to-32bgr ffffff00000000000000ff0000ff0000fe0001008080800097e94700bc447c00e19fb10006fae6002b551b0050b05000750b85009a66ba00bfc1ef00e41c2400097759002ed28e00
+observe brush-to-32bgr 011e3b589966330099663300996633009966330045627f9cb9d6f31099663300996633009966330099663300fd1a3754718eabc8e5021f3c597693b0cdea0724415e7b98b5d2ef0c
+observe from-ret-1bw 1 0
+observe from-1bw 6x3 00000000*5 00ffffff 00000000 00ffffff*4 00000000 00ffffff*3 00000000 00ffffff*2
+observe to-ret-1bw 1 0
+observe to-1bw 851e3b58b192afcc65062340
+observe brush-to-1bw 011e3b580592afcce9062340
+observe mono-from-ret 1 0
+observe mono-from 6x3 00ffffff 00000000 00ffffff 00000000*2 00ffffff 00000000*2 00ffffff*8 00000000*2
+observe mono-to-ret 1 0
+observe mono-to-getdibits 3 0
+observe mono-to 6x3 00ffffff 00000000*6 00ffffff 00000000*10
+observe mono-brush 6x3 00ffffff 00000000 00ffffff 00000000 00ffffff 00000000*2 00ffffff 00000000 00ffffff 00000000 00ffffff*2 00000000 00ffffff 00000000 00ffffff 00000000
+observe mono-brush-gray-0 1x1 00ffffff
+observe mono-brush-gray-1 1x1 00ffffff
+observe mono-brush-gray-2 1x1 00ffffff
+observe mono-brush-gray-3 1x1 00ffffff
+observe mono-brush-gray-4 1x1 00000000
+observe mono-dither-0 1010101001010101101010100101010110101010010101011010101001010101
+observe mono-dither-1 1111111101010101111111110101010111111111010101011111111101010101
+observe mono-dither-2 1010101000000000101010100000000010101010000000001010101000000000
+observe mono-dither-3 1010101001010101101010100001000110101010010101011010101000010001
+observe mono-dither-4 1010101001000100101010100000000010101010000001001010101000000000
+observe mono-dither-5 1000100000000000001000100000000010001000000000000000001000000000
+observe mono-dither-6 1110111001010101101110100101010111101110010101011010101001010101
+observe mono-dither-7 1111111111111111111111110111011111111111111111111111111101110111
+observe mono-dither-8 1000100000000000000000000000000010001000000000000000000000000000
+observe mono-dither-9 1010101001010101101010100101010110101010010101011010101001010101
+observe mono-dither-10 1111111111111111111111111111111111111111111111111111111101111111
+observe mono-dither-11 0000000000000000000000000000000000000000000000000000000000000000
+observe screen-ddb-roundtrip 6x3 55b9c709 55de223e 55037d73 5528d8a8 554d33dd 55728e12 5597e947 55bc447c 55e19fb1 5506fae6 552b551b 5550b050 55750b85 559a66ba 55bfc1ef 55e41c24 55097759 552ed28e
+observe begin-dibits 
+observe setdibits-ret-0 3 0
+observe setdibits-0 8x6 aa112233*9 56453423 9a897867 decdbcab 221100ef aa112233*4 46352413 8a796857 cebdac9b 1201f0df aa112233*4 36251403 7a695847 bead9c8b 02f1e0cf aa112233*19
+observe setdibits-ret-1 3 0
+observe setdibits-1 8x6 aa112233*9 36251403 7a695847 bead9c8b 02f1e0cf aa112233*4 46352413 8a796857 cebdac9b 1201f0df aa112233*4 56453423 9a897867 decdbcab 221100ef aa112233*19
+observe setdibits-ret-2 1 0
+observe setdibits-2 8x6 aa112233*17 36251403 7a695847 bead9c8b 02f1e0cf aa112233*27
+observe setdibits-ret-3 2 0
+observe setdibits-3 8x6 aa112233*9 46352413 8a796857 cebdac9b 1201f0df aa112233*4 36251403 7a695847 bead9c8b 02f1e0cf aa112233*27
+observe setdibits-ret-4 3 0
+observe setdibits-4 8x6 9a897867 decdbcab 221100ef aa112233*5 8a796857 cebdac9b 1201f0df aa112233*37
+observe setdibits-ret-5 3 0
+observe setdibits-5 8x6 56453423 9a897867 decdbcab 221100ef aa112233*4 46352413 8a796857 cebdac9b 1201f0df aa112233*4 36251403 7a695847 bead9c8b 02f1e0cf aa112233*28
+observe setdibits-ret-6 1 0
+observe setdibits-6 8x6 aa112233*8 36251403 7a695847 bead9c8b 02f1e0cf aa112233*36
+observe setdibits-ret-7 3 0
+observe setdibits-7 8x6 aa112233*9 00bdac9b 00f0dfce 00231201 00564534 aa112233*4 00f1e0cf 00241302 00574635 008a7968 aa112233*4 00251403 00584736 008b7a69 00bead9c aa112233*19
+observe setdibits-ret-8 3 0
+observe setdibits-8 8x6 aa112233*9 00cd0fd5 0044ece4 00bbc9f3 0032a602 aa112233*4 00f19b99 006878a8 00df55b7 005632c6 aa112233*4 0015275d 008c046c 0003e17b 007abe8a aa112233*19
+observe setdibits-ret-9 3 0
+observe setdibits-9 8x6 aa112233*9 004a009c 008c8cad 00d610bd 00109cce aa112233*4 0039215a 007bad6b 00c6317b 0000bd8c aa112233*4 00290018 006b8c29 00b51039 00f79c4a aa112233*19
+observe setdibits-ret-10 3 0
+observe setdibits-10 8x6 cebdac9b 1201f0df aa112233*6 bead9c8b 02f1e0cf aa112233*38
+observe setdibits-ret-11 3 0
+observe setdibits-11 8x6 aa112233*38 56453423 9a897867 aa112233*6 46352413 8a796857
+observe setdibits-ret-12 3 0
+observe setdibits-12 8x6 aa112233*16 56453423 9a897867 decdbcab 221100ef aa112233*4 46352413 8a796857 cebdac9b 1201f0df aa112233*4 36251403 7a695847 bead9c8b 02f1e0cf aa112233*12
+observe setdibits-ret-13 3 0
+observe setdibits-13 8x6 aa112233*9 00070d1f 00000000*3 aa112233*4 00000000 00070d1f 00000000*2 aa112233*4 00000000*4 aa112233*19
+observe setdibits-ret-14 0 0
+observe setdibits-14 8x6 aa112233*48
+observe setdibits-ret-15 0 0
+observe setdibits-15 8x6 aa112233*48
+observe setdibits-565-ret 3 0
+observe setdibits-565 8x6 aa112233*9 0021829c 0042c7ad 006b08bd 008c4dce aa112233*4 009c925a 00bdd76b 00e7187b 00005d8c aa112233*4 00108218 0031c729 005a0839 007b4d4a aa112233*19
+observe setdibits-null-bits 0 0
+observe setdibits-null-info 0 0
+observe setdibits-bad-header 0 0
+observe setdibits-null-dc 0 6
+observe stretchdib-ret-0 3 0
+observe stretchdib-0 8x6 aa112233*9 56453423 9a897867 decdbcab 221100ef aa112233*4 46352413 8a796857 cebdac9b 1201f0df aa112233*4 36251403 7a695847 bead9c8b 02f1e0cf aa112233*19
+observe stretchdib-ret-1 3 0
+observe stretchdib-1 8x6 aa112233*9 36251403 7a695847 bead9c8b 02f1e0cf aa112233*4 46352413 8a796857 cebdac9b 1201f0df aa112233*4 56453423 9a897867 decdbcab 221100ef aa112233*19
+observe stretchdib-ret-2 3 0
+observe stretchdib-2 8x6 56453423*2 9a897867*2 decdbcab*2 221100ef*2 56453423*2 9a897867*2 decdbcab*2 221100ef*2 46352413*2 8a796857*2 cebdac9b*2 1201f0df*2 46352413*2 8a796857*2 cebdac9b*2 1201f0df*2 36251403*2 7a695847*2 bead9c8b*2 02f1e0cf*2 36251403*2 7a695847*2 bead9c8b*2 02f1e0cf*2
+observe stretchdib-ret-3 3 0
+observe stretchdib-3 8x6 56453423 9a893823 221100ef aa112233*5 06250403 0a290803 0201e0cf aa112233*37
+observe stretchdib-ret-4 3 0
+observe stretchdib-4 8x6 aa112233*10 221100ef decdbcab 9a897867 56453423 aa112233*4 1201f0df cebdac9b 8a796857 46352413 aa112233*4 02f1e0cf bead9c8b 7a695847 36251403 aa112233*18
+observe stretchdib-ret-5 3 0
+observe stretchdib-5 8x6 aa112233*17 36251403 7a695847 bead9c8b 02f1e0cf aa112233*4 46352413 8a796857 cebdac9b 1201f0df aa112233*4 56453423 9a897867 decdbcab 221100ef aa112233*11
+observe stretchdib-ret-6 3 0
+observe stretchdib-6 8x6 aa112233*9 9a897867 decdbcab aa112233*6 8a796857 cebdac9b aa112233*29
+observe stretchdib-ret-7 3 0
+observe stretchdib-7 8x6 aa112233*9 fc541610 30985a54 74dc9e98 880022dc aa112233*4 ec240620 20684a64 64ac8ea8 b810d2ec aa112233*4 9c343630 d0787a74 14bcbeb8 a8e0c2fc aa112233*19
+observe stretchdib-ret-8 3 0
+observe stretchdib-8 8x6 aa112233*9 00bdac9b 00f0dfce 00231201 00564534 aa112233*4 00f1e0cf 00241302 00574635 008a7968 aa112233*4 00251403 00584736 008b7a69 00bead9c aa112233*19
+observe stretchdib-ret-9 3 0
+observe stretchdib-9 8x6 00cd0fd5*2 0044ece4*2 00bbc9f3*2 0032a602*2 00cd0fd5*2 0044ece4*2 00bbc9f3*2 0032a602*2 00f19b99*2 006878a8*2 00df55b7*2 005632c6*2 00f19b99*2 006878a8*2 00df55b7*2 005632c6*2 0015275d*2 008c046c*2 0003e17b*2 007abe8a*2 0015275d*2 008c046c*2 0003e17b*2 007abe8a*2
+observe stretchdib-ret-10 3 0
+observe stretchdib-10 8x6 00070d1f*2 00000000*6 00070d1f*2 00000000*8 00070d1f*2 00000000*6 00070d1f*2 00000000*20
+observe stretchdib-ret-11 3 0
+observe stretchdib-11 8x6 aa112233*17 decdbcab 221100ef aa112233*6 cebdac9b 1201f0df aa112233*21
+observe stretchdib-ret-12 0 0
+observe stretchdib-12 8x6 aa112233*48
+observe stretchdib-ret-13 3 0
+observe stretchdib-13 8x6 8a796857*4 cebdac9b*4 8a796857*4 cebdac9b*4 8a796857*4 cebdac9b*4 9a897867*4 decdbcab*4 9a897867*4 decdbcab*4 9a897867*4 decdbcab*4
+observe stretchdib-ret-14 1 0
+observe stretchdib-14 8x6 aa112233*9 00ffffff*4 aa112233*4 00ffffff*4 aa112233*4 00ffffff*4 aa112233*19
+observe stretchdib-ret-15 3 0
+observe stretchdib-15 8x6 aa112233*9 004a009c 008c8cad 00d610bd 00109cce aa112233*4 0039215a 007bad6b 00c6317b 0000bd8c aa112233*4 00290018 006b8c29 00b51039 00f79c4a aa112233*19
+observe stretchdib-null-bits 0 0
+observe stretchdib-null-info 0 0
+observe stretchdib-usage-7 0 0
+observe getdibits-query-ret 1 0
+observe getdibits-query-header 2800000001000000010000000100200003000000040000000000000000000000000000000000000000000000000000000000000000000000
+observe getdibits-query2-ret 1 0
+observe getdibits-query2-header 280000000100000001000000010020000300000004000000000000000000000000000000000000000000ff0000ff0000ff00000000000000
+observe getdibits-query32-ret 0 87
+observe getdibits-query32-header 2800000000000000000000000000200000000000000000000000000000000000000000000000000000000000000000000000000000000000
+observe getdibits-ret-0 6 0
+observe getdibits-0 f9d7a9552e32ce55638df35598e81855cd433d55029e625537f987556c54ac5551ff8155865aa655bbb5cb55f010f055256b15555ac63a558f215f55c47c8455a9275955de827e5513dda3554838c8557d93ed55b2ee1255e74937551ca45c55014f315536aa56556b057b55a060a055d5bbc5550a16ea553f710f5574cc3455597709558ed22e55c32d5355f88878552de39d55623ec2559799e755ccf40c55b19fe155e6fa06551b552b5550b05055850b7555ba669a55efc1bf55241ce455eeeeeeeeeeeeeeee
+observe getdibits-header-0 2800000008000000060000000100200000000000c000000000000000000000000000000000000000
+observe getdibits-ret-1 6 0
+observe getdibits-1 b19fe155e6fa06551b552b5550b05055850b7555ba669a55efc1bf55241ce455597709558ed22e55c32d5355f88878552de39d55623ec2559799e755ccf40c55014f315536aa56556b057b55a060a055d5bbc5550a16ea553f710f5574cc3455a9275955de827e5513dda3554838c8557d93ed55b2ee1255e74937551ca45c5551ff8155865aa655bbb5cb55f010f055256b15555ac63a558f215f55c47c8455f9d7a9552e32ce55638df35598e81855cd433d55029e625537f987556c54ac55eeeeeeeeeeeeeeee
+observe getdibits-header-1 2800000008000000faffffff0100200000000000c000000000000000000000000000000000000000
+observe getdibits-ret-2 2 0
+observe getdibits-2 51ff8155865aa655bbb5cb55f010f055256b15555ac63a558f215f55c47c8455a9275955de827e5513dda3554838c8557d93ed55b2ee1255e74937551ca45c55eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+observe getdibits-header-2 2800000008000000060000000100200000000000c000000000000000000000000000000000000000
+observe getdibits-ret-3 2 0
+observe getdibits-3 a9275955de827e5513dda3554838c8557d93ed55b2ee1255e74937551ca45c5551ff8155865aa655bbb5cb55f010f055256b15555ac63a558f215f55c47c8455eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+observe getdibits-header-3 2800000008000000faffffff0100200000000000c000000000000000000000000000000000000000
+observe getdibits-ret-4 6 0
+observe getdibits-4 f9d7a92e32ce638df398e818cd433d029e6237f9876c54ac51ff81865aa6bbb5cbf010f0256b155ac63a8f215fc47c84a92759de827e13dda34838c87d93edb2ee12e749371ca45c014f3136aa566b057ba060a0d5bbc50a16ea3f710f74cc345977098ed22ec32d53f888782de39d623ec29799e7ccf40cb19fe1e6fa061b552b50b050850b75ba669aefc1bf241ce4eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+observe getdibits-header-4 28000000080000000600000001001800000000009000000000000000000000000000000000000000
+observe getdibits-ret-5 6 0
+observe getdibits-5 5f57c5642c7ab30f191d6032e6434d55ea437051d7665e78a4090b1f912cf841952c1b3e6253e9644f76b60b3c19832e2019a62a0d3c9451fa624174c7052e1bcb055117b8283f3e854fec607272d9077672fc034315ca2a3038974d1d5f6470eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+observe getdibits-header-5 28000000080000000600000001001000000000006000000000000000000000000000000000000000
+observe getdibits-ret-6 6 0
+observe getdibits-6 f9d7a9552e32ce55638df35598e81855cd433d55029e625537f987556c54ac5551ff8155865aa655bbb5cb55f010f055256b15555ac63a558f215f55c47c8455a9275955de827e5513dda3554838c8557d93ed55b2ee1255e74937551ca45c55014f315536aa56556b057b55a060a055d5bbc5550a16ea553f710f5574cc3455597709558ed22e55c32d5355f88878552de39d55623ec2559799e755ccf40c55b19fe155e6fa06551b552b5550b05055850b7555ba669a55efc1bf55241ce455eeeeeeeeeeeeeeee
+observe getdibits-header-6 2800000008000000060000000100200000000000c000000000000000000000000000000000000000
+observe getdibits-ret-7 1 0
+observe getdibits-7 eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+observe getdibits-header-7 2800000008000000060000000100200000000000c000000000000000000000000000000000000000
+observe getdibits-ret-8 6 0
+observe getdibits-8 b2000000f10000006c000000180000005b000000c6000000eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+observe getdibits-header-8 2800000008000000060000000100010000000000180000000000000000000000000000000000000000000000ffffff00
+observe getdibits-ret-9 6 0
+observe getdibits-9 be56af00d22bbc9dbc9d07cf61728be4cbe43d56affe002b1a7305dd074f60ba61ba00eb7d96affeeffe1a7284dd074feeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+observe getdibits-header-9 280000000800000006000000010008000000000030000000000000000000000000000000000000000000000000008000
+observe getdibits-ret-10 1 0
+observe getdibits-10 eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+observe getdibits-header-10 2800000008000000060000000100200000000000c000000000000000000000000000000000000000
+observe getdibits-ret-11 1 0
+observe getdibits-11 b19fe155e6fa06551b552b5550b05055850b7555ba669a55efc1bf55241ce455eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+observe getdibits-header-11 2800000008000000060000000100200000000000c000000000000000000000000000000000000000
+observe getdibits-ret-12 1 0
+observe getdibits-12 eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+observe getdibits-header-12 2800000008000000060000000100200000000000c000000000000000000000000000000000000000
+observe getdibits-ret-13 1 0
+observe getdibits-13 b19fe155e6fa06551b552b5550b05055850b7555ba669a55efc1bf55241ce455eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+observe getdibits-header-13 2800000008000000faffffff0100200000000000c000000000000000000000000000000000000000
+observe getdibits-ret-14 1 0
+observe getdibits-14 eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+observe getdibits-header-14 2800000008000000faffffff0100200000000000c000000000000000000000000000000000000000
+observe getdibits-ret-15 3 0
+observe getdibits-15 014f315536aa56556b057b55a060a055d5bbc5550a16ea553f710f5574cc3455597709558ed22e55c32d5355f88878552de39d55623ec2559799e755ccf40c55b19fe155e6fa06551b552b5550b05055850b7555ba669a55efc1bf55241ce455eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+observe getdibits-header-15 28000000080000000300000001002000000000006000000000000000000000000000000000000000
+observe getdibits-ret-16 3 0
+observe getdibits-16 b19fe155e6fa06551b552b5550b05055850b7555ba669a55efc1bf55241ce455597709558ed22e55c32d5355f88878552de39d55623ec2559799e755ccf40c55014f315536aa56556b057b55a060a055d5bbc5550a16ea553f710f5574cc3455eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+observe getdibits-header-16 2800000008000000fdffffff01002000000000006000000000000000000000000000000000000000
+observe getdibits-ret-17 6 0
+observe getdibits-17 898ec3b7778d265757b98ec3235789266658b58e8e275789eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+observe getdibits-header-17 280000000800000006000000010004000000000018000000000000000000000000000000000000000000000000008000
+observe getdibits-unselected-ret 2 0
+observe getdibits-unselected 0000000000000000000000000000000000000000000000000000000000000000
+observe getdibits-garbage 0 0
+observe getdibits-bad-header 0 0
+observe getdibits-null-dc 0 87
+observe begin-window 
+observe register-brush 1
+observe register-nobrush 1
+observe register-sysbrush 1
+observe created 1
+observe create-trace size 
+observe client-ret 1 0
+observe client 0,0,16,12
+observe client-invalid 0 1400
+observe update-hidden-new 0 0 0,0,0,0 rgn=1 0 pending=no
+observe invalidate-hidden-ret 1 0
+observe update-hidden-invalidated 0 0 0,0,0,0 rgn=1 0 pending=no
+observe hidden-pump-trace -
+observe validate-null-ret 1 0
+observe update-hidden-validated 0 0 0,0,0,0 rgn=1 0 pending=no
+observe show-trace showwindow ncpaint erase erased poschanged 
+observe update-shown 1 0 0,0,16,12 rgn=2 0 pending=yes
+observe updatewindow-ret 1 0
+observe updatewindow-trace paint begin 
+observe updatewindow-ps dc erase=0 0,0,16,12 erase-dc=same
+observe update-after-paint 0 0 0,0,0,0 rgn=1 0 pending=no
+observe pixels-after-paint 16x12 00302010*192
+observe updatewindow-valid-ret 1 0
+observe updatewindow-valid-trace -
+observe invalidate-ret 1 0
+observe update-one 1 0 2,3,6,7 rgn=2 0 pending=yes
+observe update-two 1 0 2,3,14,11 rgn=3 0 pending=yes
+observe validate-ret 1 0
+observe update-validated-one 1 0 10,8,14,11 rgn=2 0 pending=yes
+observe update-clipped 1 0 0,0,14,11 rgn=3 0 pending=yes
+observe invalidate-outside-ret 1 0
+observe update-outside 0 0 0,0,0,0 rgn=1 0 pending=no
+observe invalidate-inverted-ret 1 0
+observe update-inverted 1 0 2,2,6,6 rgn=2 0 pending=yes
+observe invalidate-whole-ret 1 0
+observe update-whole 1 0 0,0,16,12 rgn=2 0 pending=yes
+observe invalidate-invalid-hwnd 1 1400
+observe validate-invalid-hwnd 0 1400
+observe getupdaterect-invalid-hwnd 0 1400
+observe getupdaterect-null-rect 0 0
+observe getupdaterect-null-rect-invalid 1 0
+observe getupdatergn-invalid-hwnd 0 1400
+observe getupdatergn-garbage-rgn 1 0
+observe pixels-before-clip 16x12 00302010*192
+observe clip-erase-trace paint erase erased begin 
+observe clip-erase-ps dc erase=0 4,2,8,6 erase-dc=same
+observe pixels-after-erase 16x12 00302010*36 00996633*4 00302010*12 00996633*4 00302010*12 00996633*4 00302010*12 00996633*4 00302010*104
+observe clip-fill-trace paint begin 
+observe clip-fill-ps dc erase=0 9,5,13,10 erase-dc=none
+observe pixels-after-clipped-fill 16x12 00302010*36 00996633*4 00302010*12 00996633*4 00302010*12 00996633*4 00302010*12 00996633*4 00302010 00c0b0a0*4 00302010*12 00c0b0a0*4 00302010*12 00c0b0a0*4 00302010*12 00c0b0a0*4 00302010*12 00c0b0a0*4 00302010*35
+observe getupdaterect-erase-ret 1 0
+observe getupdaterect-erase-trace erase erased 
+observe after-getupdaterect-erase-trace paint begin 
+observe after-getupdaterect-erase-ps dc erase=0 0,0,3,3 erase-dc=none
+observe beginpaint-valid-trace -
+observe beginpaint-valid-ps dc erase=0 0,0,0,0 erase-dc=none
+observe endpaint-ret 1 0
+observe endpaint-again 1 0
+observe beginpaint-invalid-hwnd 0 1400
+observe endpaint-zero-ps 1 1425
+observe ignored-paint-pending 1
+observe defproc-paint-pending 0
+observe ignored-trace paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint paint 
+observe redraw-before-invalidate -
+observe redraw-ret-invalidate 1 0
+observe redraw-trace-invalidate -
+observe redraw-update-invalidate 1 0 0,0,16,12 rgn=2 0 pending=yes
+observe redraw-pumped-invalidate paint begin 
+observe redraw-before-invalidate-erase -
+observe redraw-ret-invalidate-erase 1 0
+observe redraw-trace-invalidate-erase -
+observe redraw-update-invalidate-erase 1 0 3,3,9,7 rgn=2 0 pending=yes
+observe redraw-pumped-invalidate-erase paint erase erased begin 
+observe redraw-before-invalidate-updatenow -
+observe redraw-ret-invalidate-updatenow 1 0
+observe redraw-trace-invalidate-updatenow paint begin 
+observe redraw-update-invalidate-updatenow 0 0 0,0,0,0 rgn=1 0 pending=no
+observe redraw-pumped-invalidate-updatenow -
+observe redraw-before-invalidate-erase-erasenow -
+observe redraw-ret-invalidate-erase-erasenow 1 0
+observe redraw-trace-invalidate-erase-erasenow erase erased 
+observe redraw-update-invalidate-erase-erasenow 1 0 3,3,9,7 rgn=2 0 pending=yes
+observe redraw-pumped-invalidate-erase-erasenow paint begin 
+observe redraw-before-validate -
+observe redraw-ret-validate 1 0
+observe redraw-trace-validate -
+observe redraw-update-validate 0 0 0,0,0,0 rgn=1 0 pending=no
+observe redraw-pumped-validate -
+observe redraw-before-internalpaint -
+observe redraw-ret-internalpaint 1 0
+observe redraw-trace-internalpaint -
+observe redraw-update-internalpaint 0 0 0,0,0,0 rgn=1 0 pending=yes
+observe redraw-pumped-internalpaint -
+observe redraw-before-invalidate-frame -
+observe redraw-ret-invalidate-frame 1 0
+observe redraw-trace-invalidate-frame -
+observe redraw-update-invalidate-frame 1 0 0,0,16,12 rgn=2 0 pending=yes
+observe redraw-pumped-invalidate-frame paint ncpaint begin 
+observe redraw-before-none -
+observe redraw-ret-none 1 0
+observe redraw-trace-none -
+observe redraw-update-none 0 0 0,0,0,0 rgn=1 0 pending=no
+observe redraw-pumped-none -
+observe redraw-before-invalidate-validate -
+observe redraw-ret-invalidate-validate 1 0
+observe redraw-trace-invalidate-validate -
+observe redraw-update-invalidate-validate 1 0 3,3,9,7 rgn=2 0 pending=yes
+observe redraw-pumped-invalidate-validate paint begin 
+observe redraw-before-invalidate-noerase -
+observe redraw-ret-invalidate-noerase 1 0
+observe redraw-trace-invalidate-noerase paint begin 
+observe redraw-update-invalidate-noerase 0 0 0,0,0,0 rgn=1 0 pending=no
+observe redraw-pumped-invalidate-noerase -
+observe redraw-rgn-ret 1 0
+observe redraw-rgn-update 1 0 1,1,5,4 rgn=2 0 pending=yes
+observe redraw-invalid-hwnd 0 1400
+observe redraw-bad-flags 0 1004
+observe getdc-valid 1
+observe getdc-twice-same 0
+observe getdc-bitspixel 32
+observe getdc-technology 1
+observe releasedc-1 1 0
+observe releasedc-2 1 0
+observe releasedc-again 0 0
+observe releasedc-memdc 0 1425
+observe getdc-invalid-hwnd null 1400
+observe getwindowdc-valid 1
+observe releasedc-windowdc 1 0
+observe pixels-windowdc 16x12 00ff00ff*2 00c0b0a0*14 00ff00ff*2 00c0b0a0*174
+observe getdc-fill-ret 1 0
+observe getdc-patblt-ret 1 0
+observe deletedc-getdc 1 0
+observe releasedc-after-deletedc 0 0
+observe pixels-getdc 16x12 00ff00ff*2 00c0b0a0*10 00665544*4 00ff00ff*2 00c0b0a0*10 00665544*4 00c0b0a0*12 00665544*4 00c0b0a0*12 00665544*4 00c0b0a0*12 00665544*4 00c0b0a0*12 00665544*4 00c0b0a0*12 00665544*4 00c0b0a0*12 00665544*4 00c0b0a0*12 00665544*4 00c0b0a0*12 00665544*4 00000000*3 00c0b0a0*9 00665544*4 00000000*3 00c0b0a0*9 00665544*4
+observe update-after-getdc-drawing 0 0 0,0,0,0 rgn=1 0 pending=no
+observe releasedc-other-thread-dc 0 1425
+observe pixels-other-thread 16x12 0000c000*4 00c0b0a0*8 00665544*4 0000c000*4 00c0b0a0*8 00665544*4 0000c000*4 00c0b0a0*8 00665544*4 0000c000*4 00c0b0a0*8 00665544*4 00c0b0a0*12 00665544*4 00c0b0a0*12 00665544*4 00c0b0a0*12 00665544*4 00c0b0a0*12 00665544*4 00c0b0a0*12 00665544*4 00c0b0a0*12 00665544*4 00000000*3 00c0b0a0*9 00665544*4 00000000*3 00c0b0a0*9 00665544*4
+observe window-to-window-ret 1 0
+observe dib-to-window-ret 1 0
+observe stretch-to-window-ret 1 0
+observe stretchdib-to-window-ret 2 0
+observe setdibits-to-window-ret 2 0
+observe pixels-blits 16x12 0000c000*4 00c0b0a0*4 0000c000*4 00665544*4 0000c000*4 00c0b0a0*4 0000c000*4 00665544*4 0000c000*4 00c0b0a0*4 0000c000*4 00665544*4 0000c000*4 00c0b0a0*4 0000c000*4 00665544*4 00c0b0a0*12 00665544*2 bead9c8b 02f1e0cf 00c0b0a0*12 00665544*2 36251403 7a695847 00c0b0a0*12 00665544*4 00c0b0a0*12 00665544*4 55097759 552ed28e 55532dc3 557888f8 55097759*2 552ed28e*2 55532dc3*2 557888f8*2 bead9c8b*2 02f1e0cf*2 559de32d 55c23e62 55e79997 550cf4cc 559de32d*2 55c23e62*2 55e79997*2 550cf4cc*2 bead9c8b*2 02f1e0cf*2 55314f01 5556aa36 557b056b 55a060a0 55314f01*2 5556aa36*2 557b056b*2 55a060a0*2 36251403*2 7a695847*2 55c5bbd5 55ea160a 550f713f 5534cc74 55c5bbd5*2 55ea160a*2 550f713f*2 5534cc74*2 36251403*2 7a695847*2
+observe hide-trace showwindow poschanged 
+observe update-hidden-again 0 0 0,0,0,0 rgn=1 0 pending=no
+observe reshow-trace showwindow ncpaint erase erased poschanged 
+observe update-reshown 1 0 0,0,16,12 rgn=2 0 pending=yes
+observe reshow-pumped paint begin 
+observe nobrush-trace size showwindow ncpaint erase not-erased poschanged paint begin 
+observe nobrush-ps dc erase=1 0,0,16,12 erase-dc=none
+observe sysbrush-trace size showwindow ncpaint erase erased poschanged paint begin 
+observe sysbrush-ps dc erase=0 0,0,16,12 erase-dc=same
+observe destroy-ret 1 0
+observe destroy-trace poschanged poschanged poschanged poschanged poschanged 
+observe fill-destroyed-window-dc 0 6
+observe releasedc-destroyed 0 0
+observe releasedc-destroyed-null 0 0
+observe invalidate-destroyed 1 1400
+observe update-destroyed 0 1400 -286331154,-286331154,-286331154,-286331154 rgn=0 1400 pending=no
+observe redraw-null-hwnd 1 0
+observe invalidate-null-hwnd 1 0
+observe begin-resize 
+observe resize-grow-ret-plain 1 0
+observe resize-grow-trace-plain ncpaint erase erased poschanged size 
+observe resize-grow-update-plain 1 0 0,0,22,16 rgn=3 0 pending=yes
+observe resize-grow-pumped-plain paint begin 
+observe resize-shrink-ret-plain 1 0
+observe resize-shrink-trace-plain poschanged size 
+observe resize-shrink-update-plain 0 0 0,0,0,0 rgn=1 0 pending=no
+observe resize-destroy-plain poschanged 
+observe resize-grow-ret-redraw 1 0
+observe resize-grow-trace-redraw ncpaint erase erased poschanged size 
+observe resize-grow-update-redraw 1 0 0,0,22,16 rgn=2 0 pending=yes
+observe resize-grow-pumped-redraw paint begin 
+observe resize-shrink-ret-redraw 1 0
+observe resize-shrink-trace-redraw ncpaint erase erased poschanged size 
+observe resize-shrink-update-redraw 1 0 0,0,12,10 rgn=2 0 pending=yes
+observe resize-destroy-redraw paint begin poschanged 
+observe begin-limits 
+observe limits-rounds-ok 1
+observe limits-failed-at -1
+observe limits-getdc-ok 1
+observe limits-brushes-held 12000
+observe begin-extra 
+observe stretch2d-8x1-7x2 000001 000002 000004 000008 000010 000020 000040 
+observe stretch2d-8x2-7x1 000001 000002 000004 000008 000010 000020 000040 
+observe stretch2d-8x1-9x2 000001 000002 000004 000008 000010 000020 000040 000080 000080 
+observe stretch2d-8x4-7x3 000001 000002 000004 000008 000010 000020 000040 
+observe stretch2d-8x4-9x5 000001 000002 000004 000008 000010 000020 000040 000080 000080 
+observe stretch2d-1x4-2x3 000001 000002 000004 
+observe stretch2d-1x4-2x5 000001 000002 000004 000008 000008 
+observe stretch2d-8x4-7x4 000001 000002 000004 000008 000010 000020 000040 
+observe stretchdib-groups-dib-row-1 00001f 
+observe stretchdib-groups-dib-row-mirror-1 ffffff 
+observe stretchdib-groups-dib-row-2 000007 000078 
+observe stretchdib-groups-dib-row-mirror-2 ffffff 0000e0 
+observe stretchdib-groups-dib-row-3 000003 00001c 000060 
+observe stretchdib-groups-dib-row-mirror-3 ffffff 0000c0 000038 
+observe stretchdib-groups-dib-row-4 000003 00000c 000030 0000c0 
+observe stretchdib-groups-dib-row-mirror-4 ffffff 0000c0 000030 00000c 
+observe stretchdib-groups-dib-row-5 000001 000006 000018 000020 0000c0 
+observe stretchdib-groups-dib-row-mirror-5 ffffff 000080 000060 000018 000004 
+observe stretchdib-groups-dib-row-6 000001 000006 000008 000010 000060 000080 
+observe stretchdib-groups-dib-row-mirror-6 ffffff 000080 000060 000010 000008 000006 
+observe stretchdib-groups-dib-row-7 000001 000002 000004 000018 000020 000040 000080 
+observe stretchdib-groups-dib-row-mirror-7 ffffff 000080 000040 000020 000018 000004 000002 
+observe stretchdib-groups-dib-row-8 000001 000002 000004 000008 000010 000020 000040 000080 
+observe stretchdib-groups-dib-row-mirror-8 ffffff 000080 000040 000020 000010 000008 000004 000002 
+observe stretchdib-groups-dib-row-9 000001 000002 000004 000008 000010 000010 000020 000040 000080 
+observe stretchdib-groups-dib-row-mirror-9 ffffff 000080 000040 000020 000010 000008 000008 000004 000002 
+observe stretchdib-groups-dib-row-10 000001 000002 000004 000004 000008 000010 000020 000040 000040 000080 
+observe stretchdib-groups-dib-row-mirror-10 ffffff 000080 000040 000020 000020 000010 000008 000004 000002 000002 
+observe stretchdib-groups-dib-row-11 000001 000002 000002 000004 000008 000010 000010 000020 000040 000040 000080 
+observe stretchdib-groups-dib-row-mirror-11 ffffff 000080 000040 000040 000020 000010 000008 000008 000004 000002 000002 
+observe stretchdib-groups-dib-col-1 000007 
+observe stretchdib-groups-dib-col-mirror-1 ffffff 
+observe stretchdib-groups-dib-col-2 000003 00000c 
+observe stretchdib-groups-dib-col-mirror-2 ffffff 00000c 
+observe stretchdib-groups-dib-col-3 000001 000006 000008 
+observe stretchdib-groups-dib-col-mirror-3 ffffff 000008 000006 
+observe stretchdib-groups-dib-col-4 000001 000002 000004 000008 
+observe stretchdib-groups-dib-col-mirror-4 ffffff 000008 000004 000002 
+observe stretchdib-groups-dib-col-5 000001 000002 000004 000004 000008 
+observe stretchdib-groups-dib-col-mirror-5 ffffff 000008 000004 000002 000002 
+observe stretchdib-groups-dib-col-6 000001 000002 000002 000004 000008 000008 
+observe stretchdib-groups-dib-col-mirror-6 ffffff 000008 000004 000004 000002 000001 
+observe stretchdib-groups-dib-col-7 000001 000001 000002 000004 000004 000008 000008 
+observe stretchdib-groups-dib-col-mirror-7 ffffff 000008 000008 000004 000002 000002 000001 
+observe stretchdib-groups-dib-col-8 000001 000001 000002 000002 000004 000004 000008 000008 
+observe stretchdib-groups-dib-col-mirror-8 ffffff 000008 000008 000004 000004 000002 000002 000001 
+observe stretchdib-groups-dib-col-9 000001 000001 000002 000002 000004 000004 000004 000008 000008 
+observe stretchdib-groups-dib-col-mirror-9 ffffff 000008 000008 000004 000004 000002 000002 000002 000001 
+observe stretchdib-groups-dib-col-10 000001 000001 000002 000002 000002 000004 000004 000008 000008 000008 
+observe stretchdib-groups-dib-col-mirror-10 ffffff 000008 000008 000004 000004 000004 000002 000002 000001 000001 
+observe stretchdib-groups-dib-col-11 000001 000001 000001 000002 000002 000004 000004 000004 000008 000008 000008 
+observe stretchdib-groups-dib-col-mirror-11 ffffff 000008 000008 000008 000004 000004 000002 000002 000002 000001 000001 
+observe noaccess-stretchdib 3 0
+observe noaccess-setdibits 3 0
+observe noaccess-getdibits 0 0
+observe noaccess-info-exception 0xc0000005
+observe getdibits-describe-ddb 1 0
+observe getdibits-describe-ddb-header 28000000040000000300000001002000030000003000000000000000000000000000000000000000
+observe getdibits-describe-dib 1 0
+observe getdibits-describe-dib-header 28000000080000000400000001002000030000008000000000000000000000000000000000000000
+observe getobject-brush-4 16 0
+observe getobject-brush-4-bytes 00000000eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+observe select-doomed-gives stock
+observe setdibits-td-offset-ret 3 0
+observe setdibits-td-offset 12x12 aa112233*13 7a695847 bead9c8b 02f1e0cf aa112233*9 8a796857 cebdac9b 1201f0df aa112233*116
+observe setdibits-td-start-ret 2 0
+observe setdibits-td-start 12x12 aa112233*13 36251403 7a695847 bead9c8b 02f1e0cf aa112233*8 46352413 8a796857 cebdac9b 1201f0df aa112233*115
+observe done

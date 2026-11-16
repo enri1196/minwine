@@ -1,0 +1,1235 @@
+//! The GDI object table: handles, DCs, bitmaps, brushes, regions and stock
+//! objects, and every operation of the subset with the results and error
+//! codes native runs r1 and r2 printed.
+//!
+//! Handles are `uniq << 24 | type << 16 | index` with Windows' type
+//! numbers (DC 0x01, region 0x04, bitmap 0x05, palette 0x08, font 0x0A,
+//! brush 0x10, pen 0x30) and 0x80 in the type byte for stock objects, so a
+//! handle names its kind and a reused slot gets a new value. A DIB
+//! section's bits are guest memory gdi32 allocated; every other bitmap's
+//! are owned here.
+
+use crate::blit::{self, Brush, Gathered, Plan, Source, Surface};
+use crate::dib::{self, Info, Section};
+use crate::format::{DEFAULT_PALETTE, Fault, GuestBits, Layout, Pixel, VGA_PALETTE, ddb_stride, dib_stride};
+use crate::rect::Rect;
+use crate::region::{self, Region};
+use crate::rop;
+use crate::stock;
+use guest_mem::GuestMemory;
+
+pub type Handle = u64;
+
+pub mod kind {
+    pub const DC: u8 = 0x01;
+    pub const REGION: u8 = 0x04;
+    pub const BITMAP: u8 = 0x05;
+    pub const PALETTE: u8 = 0x08;
+    pub const COLORSPACE: u8 = 0x09;
+    pub const FONT: u8 = 0x0A;
+    pub const BRUSH: u8 = 0x10;
+    pub const PEN: u8 = 0x30;
+}
+
+/// Win32 errors the subset sets.
+pub mod err {
+    pub const INVALID_HANDLE: u32 = 6;
+    pub const NOT_ENOUGH_MEMORY: u32 = 8;
+    pub const NOT_SUPPORTED: u32 = 50;
+    pub const INVALID_PARAMETER: u32 = 87;
+    pub const INSUFFICIENT_BUFFER: u32 = 122;
+    pub const DC_NOT_FOUND: u32 = 1425;
+}
+
+const STOCK_FLAG: u8 = 0x80;
+const MAX_SLOTS: usize = 0xFFFF;
+/// The stock 1x1 monochrome bitmap: GetStockObject(21), every new memory
+/// DC's bitmap and what a zero-sized bitmap request returns (run r1,
+/// bitmap-zero-same, select-default-bitmap-is-zero-bitmap).
+pub const STOCK_BITMAP: i32 = 21;
+
+/// The display GetDeviceCaps answers for (Task 25 owns its topology).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Display {
+    pub width: i32,
+    pub height: i32,
+    pub refresh: i32,
+}
+
+/// Windows' default system colours (run r2, syscolors: GetSysColor 0 to
+/// 31 on Windows Server 2025), for brushes given as `COLOR_* + 1`.
+pub const SYS_COLORS: [u32; 32] = [
+    0xC8C8C8, 0x000000, 0xD1B499, 0xDBCDBF, 0xF0F0F0, 0xFFFFFF, 0x646464, 0x000000, 0x000000, 0x000000, 0xB4B4B4,
+    0xFCF7F4, 0xABABAB, 0xD47800, 0xFFFFFF, 0xF0F0F0, 0xA0A0A0, 0x6D6D6D, 0x000000, 0x000000, 0xFFFFFF, 0x696969,
+    0xE3E3E3, 0x000000, 0xE1FFFF, 0x000000, 0xCC6600, 0xEAD1B9, 0xF2E4D7, 0xD47800, 0xF0F0F0, 0x000000,
+];
+
+/// A COLORREF (0x00BBGGRR) as RGB (0x00RRGGBB). PALETTEINDEX and
+/// PALETTERGB values use their low 24 bits.
+pub fn colorref_rgb(c: u32) -> u32 {
+    ((c & 0xFF) << 16) | (c & 0xFF00) | ((c >> 16) & 0xFF)
+}
+
+/// Bits of a bitmap.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Store {
+    Owned(Vec<u8>),
+    /// A DIB section's guest memory, which gdi32 allocated and frees.
+    Guest {
+        base: u64,
+        len: u64,
+    },
+}
+
+#[derive(Clone, Debug)]
+pub struct Bitmap {
+    pub layout: Layout,
+    pub pixel: Pixel,
+    pub store: Store,
+    /// A DIB section: what GetObject reports beyond BITMAP.
+    pub section: Option<Section>,
+    /// The DC it is selected into (a slot index).
+    pub selected: Option<usize>,
+    /// DeleteObject while selected: it goes when deselected (run r1,
+    /// delete-selected-bitmap 1 then the object still answers).
+    pub doomed: bool,
+}
+
+/// A window DC's target.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WindowDc {
+    pub hwnd: u64,
+    /// The area drawing may touch, in the DC's coordinates (BeginPaint's
+    /// update region); `None` is the whole client.
+    pub vis: Option<Region>,
+    /// The window's own DC (CS_OWNDC): GetDC returns it, ReleaseDC keeps it.
+    pub own: bool,
+    /// Released into the window's cache: the next GetDC or BeginPaint of
+    /// the window takes this handle again, as Windows' DC cache does (run
+    /// r1, updatewindow-ps: ShowWindow's erase DC is BeginPaint's).
+    pub cached: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DcKind {
+    Memory,
+    /// GetDC(NULL): device caps only; this subset cannot draw on the screen.
+    Screen,
+    Window(WindowDc),
+}
+
+#[derive(Clone, Debug)]
+pub struct Dc {
+    pub kind: DcKind,
+    /// Memory DCs: the selected bitmap.
+    pub bitmap: Handle,
+    pub brush: Handle,
+    /// The selected brush as realized at selection: a deleted brush keeps
+    /// drawing until another is selected.
+    pub brush_value: Brush,
+    pub pen: Handle,
+    pub font: Handle,
+    pub palette: Handle,
+    /// SelectObject of a region (SelectClipRgn), in DC coordinates.
+    pub clip: Option<Region>,
+    /// The thread that got a window DC: only it may release it (run r1,
+    /// releasedc-other-thread-dc: ERROR_DC_NOT_FOUND).
+    pub tid: u32,
+}
+
+#[derive(Clone, Debug)]
+pub enum Object {
+    Brush { style: u32, color: u32 },
+    Pen([u8; 16]),
+    Font { w: &'static [u8; 128], a: &'static [u8; 128] },
+    Palette(u16),
+    ColorSpace,
+    Bitmap(Box<Bitmap>),
+    Region(Region),
+    Dc(Box<Dc>),
+}
+
+impl Object {
+    fn kind(&self) -> u8 {
+        match self {
+            Object::Brush { .. } => kind::BRUSH,
+            Object::Pen(_) => kind::PEN,
+            Object::Font { .. } => kind::FONT,
+            Object::Palette(_) => kind::PALETTE,
+            Object::ColorSpace => kind::COLORSPACE,
+            Object::Bitmap(_) => kind::BITMAP,
+            Object::Region(_) => kind::REGION,
+            Object::Dc(_) => kind::DC,
+        }
+    }
+}
+
+#[derive(Debug)]
+struct Slot {
+    uniq: u8,
+    stock: bool,
+    obj: Option<Object>,
+}
+
+/// Guest memory gdi32 must free: a DIB section's bits.
+pub type Free = Option<(u64, u64)>;
+
+/// Window surfaces, provided by the runtime: run `f` on the client surface
+/// of `hwnd` (32 bpp, top-down, row 0 at the client's top); the answer is
+/// `None` when the window has no surface. `f` returns the rectangle it
+/// changed, which the runtime presents.
+pub trait Frames {
+    fn frame(&self, hwnd: u64, f: &mut dyn FnMut(&mut Surface) -> Result<Rect, Fault>) -> Option<Result<Rect, Fault>>;
+}
+
+/// No window surfaces (tests of memory DCs).
+#[derive(Debug)]
+pub struct NoFrames;
+impl Frames for NoFrames {
+    fn frame(&self, _: u64, _: &mut dyn FnMut(&mut Surface) -> Result<Rect, Fault>) -> Option<Result<Rect, Fault>> {
+        None
+    }
+}
+
+/// An operation's failure: the Win32 error to set (0 for none).
+pub type Failed = u32;
+
+/// How a drawing operation gathers its source for the destination format
+/// and area.
+type SourceFn<'a> = &'a dyn Fn(&Gdi, &Pixel, Rect) -> Result<Gathered, Fault>;
+
+#[derive(Debug)]
+pub struct Gdi {
+    slots: Vec<Slot>,
+    free: Vec<usize>,
+    stock: [Handle; 22],
+}
+
+impl Default for Gdi {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+fn handle(index: usize, s: &Slot, k: u8) -> Handle {
+    (u64::from(s.uniq) << 24) | (u64::from(k | if s.stock { STOCK_FLAG } else { 0 }) << 16) | index as u64
+}
+
+impl Gdi {
+    pub fn new() -> Gdi {
+        let mut g = Gdi { slots: Vec::new(), free: Vec::new(), stock: [0; 22] };
+        let brushes = [(0, 0xFFFFFF), (0, 0xC0C0C0), (0, 0x808080), (0, 0x404040), (0, 0), (1, 0)];
+        for (i, (style, color)) in brushes.into_iter().enumerate() {
+            g.stock[i] = g.add_stock(Object::Brush { style, color });
+        }
+        g.stock[6] = g.add_stock(Object::Pen(stock::PEN_6));
+        g.stock[7] = g.add_stock(Object::Pen(stock::PEN_7));
+        g.stock[8] = g.add_stock(Object::Pen(stock::PEN_8));
+        let fonts: [(usize, &'static [u8; 128], &'static [u8; 128]); 7] = [
+            (10, &stock::FONT_10_W, &stock::FONT_10_A),
+            (11, &stock::FONT_11_W, &stock::FONT_11_A),
+            (12, &stock::FONT_12_W, &stock::FONT_12_A),
+            (13, &stock::FONT_13_W, &stock::FONT_13_A),
+            (14, &stock::FONT_14_W, &stock::FONT_14_A),
+            (16, &stock::FONT_16_W, &stock::FONT_16_A),
+            (17, &stock::FONT_17_W, &stock::FONT_17_A),
+        ];
+        for (i, w, a) in fonts {
+            g.stock[i] = g.add_stock(Object::Font { w, a });
+        }
+        g.stock[15] = g.add_stock(Object::Palette(20));
+        g.stock[18] = g.add_stock(Object::Brush { style: 0, color: 0xFFFFFF });
+        g.stock[19] = g.add_stock(Object::Pen(stock::PEN_19));
+        g.stock[20] = g.add_stock(Object::ColorSpace);
+        let mono = Bitmap {
+            layout: Layout { width: 1, height: 1, stride: 2, top_down: true },
+            pixel: Pixel::Mono,
+            store: Store::Owned(vec![0; 2]),
+            section: None,
+            selected: None,
+            doomed: false,
+        };
+        g.stock[21] = g.add_stock(Object::Bitmap(Box::new(mono)));
+        g
+    }
+
+    fn add_stock(&mut self, o: Object) -> Handle {
+        let k = o.kind();
+        let s = Slot { uniq: 1, stock: true, obj: Some(o) };
+        let i = self.slots.len();
+        let h = handle(i, &s, k);
+        self.slots.push(s);
+        h
+    }
+
+    fn add(&mut self, o: Object) -> Result<Handle, Failed> {
+        let k = o.kind();
+        let i = match self.free.pop() {
+            Some(i) => i,
+            None => {
+                if self.slots.len() >= MAX_SLOTS {
+                    return Err(err::NOT_ENOUGH_MEMORY);
+                }
+                self.slots.push(Slot { uniq: 0, stock: false, obj: None });
+                self.slots.len() - 1
+            }
+        };
+        let s = &mut self.slots[i];
+        s.uniq = if s.uniq >= 0x7F { 1 } else { s.uniq + 1 };
+        s.obj = Some(o);
+        Ok(handle(i, s, k))
+    }
+
+    /// The live objects (stock ones included), for leak checks.
+    pub fn live(&self) -> usize {
+        self.slots.iter().filter(|s| s.obj.is_some()).count()
+    }
+
+    fn index(&self, h: Handle) -> Option<usize> {
+        let i = (h & 0xFFFF) as usize;
+        let s = self.slots.get(i)?;
+        let o = s.obj.as_ref()?;
+        let want = handle(i, s, o.kind());
+        (want == h & 0xFFFF_FFFF && h >> 32 == 0).then_some(i)
+    }
+
+    fn obj(&self, h: Handle) -> Option<&Object> {
+        self.index(h).and_then(|i| self.slots[i].obj.as_ref())
+    }
+
+    fn release(&mut self, i: usize) -> Option<Object> {
+        let o = self.slots[i].obj.take();
+        self.free.push(i);
+        o
+    }
+
+    pub fn stock(&self, i: i32) -> Handle {
+        if (0..=21).contains(&i) { self.stock[i as usize] } else { 0 }
+    }
+
+    pub fn is_dc(&self, h: Handle) -> bool {
+        matches!(self.obj(h), Some(Object::Dc(_)))
+    }
+
+    pub fn dc(&self, h: Handle) -> Option<&Dc> {
+        match self.obj(h) {
+            Some(Object::Dc(d)) => Some(d),
+            _ => None,
+        }
+    }
+
+    fn dc_mut(&mut self, h: Handle) -> Option<&mut Dc> {
+        let i = self.index(h)?;
+        match self.slots[i].obj.as_mut() {
+            Some(Object::Dc(d)) => Some(d),
+            _ => None,
+        }
+    }
+
+    pub fn bitmap(&self, h: Handle) -> Option<&Bitmap> {
+        match self.obj(h) {
+            Some(Object::Bitmap(b)) => Some(b),
+            _ => None,
+        }
+    }
+
+    fn bitmap_mut(&mut self, h: Handle) -> Option<&mut Bitmap> {
+        let i = self.index(h)?;
+        match self.slots[i].obj.as_mut() {
+            Some(Object::Bitmap(b)) => Some(b),
+            _ => None,
+        }
+    }
+
+    pub fn region(&self, h: Handle) -> Option<&Region> {
+        match self.obj(h) {
+            Some(Object::Region(r)) => Some(r),
+            _ => None,
+        }
+    }
+
+    /// Replace a region object's area (GetUpdateRgn).
+    pub fn set_region(&mut self, h: Handle, r: Region) -> bool {
+        let Some(i) = self.index(h) else { return false };
+        match self.slots[i].obj.as_mut() {
+            Some(Object::Region(x)) => {
+                *x = r;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn brush_of(&self, h: Handle) -> Option<Brush> {
+        match self.obj(h) {
+            Some(Object::Brush { style: 1, .. }) => Some(Brush::Null),
+            Some(Object::Brush { color, .. }) => Some(Brush::Solid(colorref_rgb(*color))),
+            _ => None,
+        }
+    }
+
+    fn new_dc(&self, kind: DcKind, tid: u32) -> Dc {
+        Dc {
+            kind,
+            bitmap: self.stock[STOCK_BITMAP as usize],
+            brush: self.stock[0],
+            brush_value: Brush::Solid(0xFFFFFF),
+            pen: self.stock[7],
+            font: self.stock[13],
+            palette: self.stock[15],
+            clip: None,
+            tid,
+        }
+    }
+
+    // ------------------------------------------------------------ creation
+
+    pub fn create_brush(&mut self, colorref: u32) -> Result<Handle, Failed> {
+        self.add(Object::Brush { style: 0, color: colorref })
+    }
+
+    /// CreateRectRgn: corners in any order, 28-bit coordinates.
+    pub fn create_rect_rgn(&mut self, l: i32, t: i32, r: i32, b: i32) -> Result<Handle, Failed> {
+        let ok = |v: i32| (region::MIN_COORD..=region::MAX_COORD).contains(&v);
+        if !(ok(l) && ok(t) && ok(r) && ok(b)) {
+            return Err(err::INVALID_PARAMETER);
+        }
+        self.add(Object::Region(Region::from_rect(Rect::new(l, t, r, b))))
+    }
+
+    /// CreateCompatibleDC: of NULL (the screen), a memory DC or a window DC.
+    pub fn create_compatible_dc(&mut self, hdc: Handle, tid: u32) -> Result<Handle, Failed> {
+        if hdc != 0 && !self.is_dc(hdc) {
+            return Err(0);
+        }
+        let dc = self.new_dc(DcKind::Memory, tid);
+        self.add(Object::Dc(Box::new(dc)))
+    }
+
+    /// A window DC (GetDC, GetWindowDC, BeginPaint) or the screen's: a
+    /// cached DC of the window if one was released, else a new one.
+    pub fn window_dc(&mut self, hwnd: u64, vis: Option<Region>, own: bool, tid: u32) -> Result<Handle, Failed> {
+        let kind = if hwnd == 0 {
+            DcKind::Screen
+        } else {
+            DcKind::Window(WindowDc { hwnd, vis: vis.clone(), own, cached: false })
+        };
+        if hwnd != 0 && !own {
+            let reuse = self.slots.iter().enumerate().find_map(|(i, s)| match &s.obj {
+                Some(Object::Dc(d)) => match &d.kind {
+                    DcKind::Window(w) if w.hwnd == hwnd && w.cached => Some(handle(i, s, kind::DC)),
+                    _ => None,
+                },
+                _ => None,
+            });
+            if let Some(h) = reuse {
+                let dc = self.new_dc(kind, tid);
+                *self.dc_mut(h).expect("cached dc") = dc;
+                return Ok(h);
+            }
+        }
+        let dc = self.new_dc(kind, tid);
+        self.add(Object::Dc(Box::new(dc)))
+    }
+
+    fn live_dc(&self, h: Handle) -> Option<&Dc> {
+        self.dc(h).filter(|d| !matches!(&d.kind, DcKind::Window(w) if w.cached))
+    }
+
+    /// Set what a window DC may draw on (BeginPaint and EndPaint of an own DC).
+    pub fn set_vis(&mut self, hdc: Handle, vis: Option<Region>) {
+        if let Some(Dc { kind: DcKind::Window(w), .. }) = self.dc_mut(hdc) {
+            w.vis = vis;
+        }
+    }
+
+    /// CreateBitmap: planes x bits rounded up to 1, 4, 8, 16, 24 or 32
+    /// (run r1: 2 is 4, 0 is 1, planes 2 x 1 is 4, 33 fails); zero sizes give
+    /// the stock bitmap; rows are word aligned; `bits` initializes them.
+    pub fn create_bitmap(
+        &mut self,
+        w: i32,
+        h: i32,
+        planes: u32,
+        bpp: u32,
+        bits: Option<&[u8]>,
+    ) -> Result<Handle, Failed> {
+        let total = planes.max(1).saturating_mul(bpp.max(1));
+        let bpp = match total {
+            1 => 1,
+            2..=4 => 4,
+            5..=8 => 8,
+            9..=16 => 16,
+            17..=24 => 24,
+            25..=32 => 32,
+            _ => return Err(err::INVALID_PARAMETER),
+        };
+        if w < 0 || h < 0 {
+            return Err(err::INVALID_PARAMETER);
+        }
+        if w == 0 || h == 0 {
+            return Ok(self.stock[STOCK_BITMAP as usize]);
+        }
+        let stride = ddb_stride(w as u32, bpp).ok_or(err::INVALID_PARAMETER)?;
+        let layout = Layout { width: w as u32, height: h as u32, stride, top_down: true };
+        if layout.size() > dib::MAX_BYTES {
+            return Err(err::INVALID_PARAMETER);
+        }
+        let mut data = vec![0u8; layout.size() as usize];
+        if let Some(b) = bits {
+            let n = b.len().min(data.len());
+            data[..n].copy_from_slice(&b[..n]);
+        }
+        self.add(Object::Bitmap(Box::new(Bitmap {
+            layout,
+            pixel: ddb_pixel(bpp),
+            store: Store::Owned(data),
+            section: None,
+            selected: None,
+            doomed: false,
+        })))
+    }
+
+    /// CreateCompatibleBitmap: monochrome for a memory DC with a
+    /// monochrome bitmap (run r1, compat-mem), else 32 bpp; NULL DC fails
+    /// without an error code.
+    pub fn create_compatible_bitmap(&mut self, hdc: Handle, w: i32, h: i32) -> Result<Handle, Failed> {
+        let dc = self.dc(hdc).ok_or(0u32)?;
+        let mono = dc.kind == DcKind::Memory && self.bitmap(dc.bitmap).is_some_and(|b| b.pixel == Pixel::Mono);
+        self.create_bitmap(w, h, 1, if mono { 1 } else { 32 }, None)
+    }
+
+    /// The palette DIB_PAL_COLORS indexes for `hdc`: `None` without a DC.
+    pub fn dc_palette(&self, hdc: Handle) -> Option<&'static [u32]> {
+        self.dc(hdc).map(|_| &DEFAULT_PALETTE[..])
+    }
+
+    /// A DIB section over guest bits gdi32 allocated for `section`.
+    pub fn add_section(&mut self, section: Section, base: u64) -> Result<Handle, Failed> {
+        let len = section.layout.size();
+        self.add(Object::Bitmap(Box::new(Bitmap {
+            layout: section.layout,
+            pixel: section.pixel.clone(),
+            store: Store::Guest { base, len },
+            section: Some(section),
+            selected: None,
+            doomed: false,
+        })))
+    }
+
+    /// CreateBitmap's initial bits (word-aligned rows, as many as fit).
+    pub fn set_bitmap_bits(&mut self, h: Handle, bits: &[u8]) {
+        if let Some(Bitmap { store: Store::Owned(v), .. }) = self.bitmap_mut(h) {
+            let n = bits.len().min(v.len());
+            v[..n].copy_from_slice(&bits[..n]);
+        }
+    }
+
+    // ------------------------------------------------------------ selection and deletion
+
+    /// SelectObject. The value is the previous object (for a region, the
+    /// type of the new clip region); `Free` names guest bits to free.
+    pub fn select(&mut self, hdc: Handle, h: Handle) -> Result<(u64, Free), Failed> {
+        let Some(di) = self.index(hdc).filter(|_| self.is_dc(hdc)) else {
+            return Err(if hdc == 0 { err::INVALID_HANDLE } else { 0 });
+        };
+        let k = self.obj(h).ok_or(0u32)?.kind();
+        let dc = self.dc(hdc).expect("checked").clone();
+        match k {
+            kind::BRUSH => {
+                let v = self.brush_of(h).expect("a brush");
+                let d = self.dc_mut(hdc).expect("dc");
+                let old = std::mem::replace(&mut d.brush, h);
+                d.brush_value = v;
+                Ok((old, None))
+            }
+            kind::PEN => Ok((std::mem::replace(&mut self.dc_mut(hdc).expect("dc").pen, h), None)),
+            kind::FONT => Ok((std::mem::replace(&mut self.dc_mut(hdc).expect("dc").font, h), None)),
+            kind::REGION => {
+                let r = self.region(h).expect("a region").clone();
+                let bounds = self.dc_bounds(&dc);
+                let clip = r.intersect_rect(bounds);
+                let kind = clip.kind();
+                self.dc_mut(hdc).expect("dc").clip = Some(r);
+                Ok((kind as u64, None))
+            }
+            kind::BITMAP => {
+                if dc.kind != DcKind::Memory {
+                    return Err(0);
+                }
+                let stock = h == self.stock[STOCK_BITMAP as usize];
+                let selected = self.bitmap(h).expect("a bitmap").selected;
+                if !stock && selected.is_some_and(|s| s != di) {
+                    return Err(0);
+                }
+                let old = dc.bitmap;
+                if old == h {
+                    return Ok((old, None));
+                }
+                let mut free = None;
+                let mut answer = old;
+                if let Some(ob) = self.bitmap_mut(old) {
+                    ob.selected = None;
+                    if ob.doomed {
+                        free = self.destroy_bitmap(old);
+                        // What the replacement gives back for a doomed
+                        // bitmap is another valid handle (run r2,
+                        // select-back-gives valid, not the bitmap).
+                        answer = self.stock[STOCK_BITMAP as usize];
+                    }
+                }
+                if !stock {
+                    self.bitmap_mut(h).expect("bitmap").selected = Some(di);
+                }
+                self.dc_mut(hdc).expect("dc").bitmap = h;
+                Ok((answer, free))
+            }
+            _ => Err(0),
+        }
+    }
+
+    fn destroy_bitmap(&mut self, h: Handle) -> Free {
+        let i = self.index(h)?;
+        match self.release(i) {
+            Some(Object::Bitmap(b)) => match b.store {
+                Store::Guest { base, len } => Some((base, len)),
+                Store::Owned(_) => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// DeleteObject: stock objects stay and answer TRUE; a selected bitmap
+    /// goes when deselected; a selected brush goes now (run r1).
+    pub fn delete_object(&mut self, h: Handle) -> Result<Free, Failed> {
+        let i = self.index(h).ok_or(0u32)?;
+        if self.slots[i].stock {
+            return Ok(None);
+        }
+        match self.slots[i].obj.as_mut() {
+            Some(Object::Bitmap(b)) if b.selected.is_some() => {
+                b.doomed = true;
+                Ok(None)
+            }
+            Some(Object::Bitmap(_)) => Ok(self.destroy_bitmap(h)),
+            Some(Object::Dc(_)) => self.delete_dc(h),
+            _ => {
+                self.release(i);
+                Ok(None)
+            }
+        }
+    }
+
+    /// DeleteDC (and DeleteObject of a DC): its bitmap is deselected (and
+    /// goes if doomed). A window DC may be deleted too (run r1,
+    /// deletedc-getdc), and is then no longer releasable.
+    pub fn delete_dc(&mut self, hdc: Handle) -> Result<Free, Failed> {
+        let Some(i) = self.index(hdc).filter(|_| self.live_dc(hdc).is_some()) else {
+            // A DC handle that went answers no error code; anything else
+            // ERROR_INVALID_HANDLE (run r1, deletedc-mem2-again and
+            // deletedc-bitmap).
+            let dc_shaped = hdc != 0 && hdc >> 32 == 0 && (hdc >> 16) & 0x7F == u64::from(kind::DC);
+            return Err(if dc_shaped { 0 } else { err::INVALID_HANDLE });
+        };
+        let bm = self.dc(hdc).expect("dc").bitmap;
+        let mut free = None;
+        if let Some(b) = self.bitmap_mut(bm) {
+            b.selected = None;
+            if b.doomed {
+                free = self.destroy_bitmap(bm);
+            }
+        }
+        self.release(i);
+        Ok(free)
+    }
+
+    /// ReleaseDC: a window or screen DC this thread got (run r1:
+    /// releasedc-again 0 with no error, releasedc-memdc and another
+    /// thread's DC ERROR_DC_NOT_FOUND). An own DC stays.
+    /// (A released window DC goes to the window's cache.)
+    pub fn release_dc(&mut self, hdc: Handle, tid: u32) -> Result<(), Failed> {
+        if hdc == 0 {
+            return Err(err::DC_NOT_FOUND);
+        }
+        let Some(dc) = self.live_dc(hdc) else { return Err(0) };
+        match &dc.kind {
+            DcKind::Memory => Err(err::DC_NOT_FOUND),
+            _ if dc.tid != tid => Err(err::DC_NOT_FOUND),
+            DcKind::Window(w) if w.own => Ok(()),
+            DcKind::Window(_) => {
+                if let Some(Dc { kind: DcKind::Window(w), clip, .. }) = self.dc_mut(hdc) {
+                    w.cached = true;
+                    w.vis = None;
+                    *clip = None;
+                }
+                Ok(())
+            }
+            DcKind::Screen => {
+                let i = self.index(hdc).expect("dc");
+                self.release(i);
+                Ok(())
+            }
+        }
+    }
+
+    /// A window went: its DCs with it (run r1, fill-destroyed-window-dc:
+    /// ERROR_INVALID_HANDLE; releasedc-destroyed 0 with no error).
+    pub fn window_destroyed(&mut self, hwnd: u64) {
+        let gone: Vec<usize> = self
+            .slots
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| matches!(&s.obj, Some(Object::Dc(d)) if matches!(&d.kind, DcKind::Window(w) if w.hwnd == hwnd)))
+            .map(|(i, _)| i)
+            .collect();
+        for i in gone {
+            self.release(i);
+        }
+    }
+
+    /// The own DC of `hwnd`, if it has one.
+    pub fn own_dc(&self, hwnd: u64) -> Option<Handle> {
+        self.slots.iter().enumerate().find_map(|(i, s)| match &s.obj {
+            Some(Object::Dc(d)) => match &d.kind {
+                DcKind::Window(w) if w.hwnd == hwnd && w.own => Some(handle(i, s, kind::DC)),
+                _ => None,
+            },
+            _ => None,
+        })
+    }
+
+    // ------------------------------------------------------------ queries
+
+    /// GetObjectW/A: the size it answers and the bytes to copy (at most
+    /// `cb`). `buffer` false: a NULL buffer (the size alone).
+    pub fn object_bytes(&self, h: Handle, cb: u32, buffer: bool, ansi: bool) -> Result<(u32, Vec<u8>), Failed> {
+        let o = self.obj(h).ok_or(err::INVALID_PARAMETER)?;
+        let cb = if buffer { cb } else { 0 };
+        let full: Vec<u8> = match o {
+            Object::Brush { style, color } => {
+                let mut b = vec![0u8; 16];
+                b[..4].copy_from_slice(&style.to_le_bytes());
+                b[4..8].copy_from_slice(&color.to_le_bytes());
+                b
+            }
+            Object::Pen(p) => p.to_vec(),
+            Object::Font { w, a } => {
+                if cb == 0 {
+                    return Ok((if ansi { 60 } else { 92 }, Vec::new()));
+                }
+                let src = if ansi { a } else { w };
+                let n = cb.min(128) as usize;
+                return Ok((n as u32, src[..n].to_vec()));
+            }
+            Object::Palette(n) => n.to_le_bytes().to_vec(),
+            Object::ColorSpace => return Err(err::INSUFFICIENT_BUFFER),
+            Object::Region(_) | Object::Dc(_) => return Err(err::INVALID_HANDLE),
+            Object::Bitmap(b) => return Ok(bitmap_object(b, cb)),
+        };
+        if cb == 0 {
+            return Ok((full.len() as u32, Vec::new()));
+        }
+        // Brushes and pens answer their size and copy what fits (run r1,
+        // brush-sizes: 16 for every buffer size).
+        let n = (cb as usize).min(full.len());
+        Ok((full.len() as u32, full[..n].to_vec()))
+    }
+
+    /// GetDeviceCaps, the same for memory, window and screen DCs (run r1:
+    /// caps-mem equals caps-screen).
+    pub fn caps(&self, hdc: Handle, index: i32, d: Display) -> Result<i32, Failed> {
+        self.dc(hdc).ok_or(err::INVALID_HANDLE)?;
+        // HORZSIZE/VERTSIZE: millimetres at 96 dpi, rounded (1024 x 768 is
+        // 271 x 203).
+        let mm = |px: i32| (px * 254 + 480) / 960;
+        Ok(match index {
+            0 => 0x4000,      // DRIVERVERSION
+            2 => 1,           // TECHNOLOGY: DT_RASDISPLAY
+            4 => mm(d.width), // HORZSIZE
+            6 => mm(d.height),
+            8 | 118 => d.width,   // HORZRES, DESKTOPHORZRES
+            10 | 117 => d.height, // VERTRES, DESKTOPVERTRES
+            12 => 32,             // BITSPIXEL
+            14 => 1,              // PLANES
+            16 | 18 | 24 => -1,   // NUMBRUSHES, NUMPENS, NUMCOLORS
+            40 | 42 => 36,        // ASPECTX, ASPECTY
+            44 => 51,             // ASPECTXY
+            36 => 1,              // CLIPCAPS
+            106 => 20,            // NUMRESERVED
+            108 => 24,            // COLORRES
+            116 => d.refresh,     // VREFRESH
+            119 => 1,             // BLTALIGNMENT
+            38 => 0x7E99,         // RASTERCAPS
+            28 => 511,            // CURVECAPS
+            30 => 254,            // LINECAPS
+            32 => 255,            // POLYGONALCAPS
+            34 => 0x7807,         // TEXTCAPS
+            88 | 90 => 96,        // LOGPIXELSX/Y (DPI unaware until Task 25)
+            _ => 0,
+        })
+    }
+
+    fn dc_bounds(&self, dc: &Dc) -> Rect {
+        match &dc.kind {
+            DcKind::Memory => self.bitmap(dc.bitmap).map_or(Rect::default(), |b| b.layout.bounds()),
+            _ => Rect::new(region::MIN_COORD, region::MIN_COORD, region::MAX_COORD, region::MAX_COORD),
+        }
+    }
+
+    // ------------------------------------------------------------ drawing
+
+    /// The clip rectangles of a DC on a surface of `bounds`.
+    fn clip_of(dc: &Dc, bounds: Rect) -> Vec<Rect> {
+        let mut r = Region::from_rect(bounds);
+        if let DcKind::Window(WindowDc { vis: Some(v), .. }) = &dc.kind {
+            r = r.intersect(v);
+        }
+        if let Some(c) = &dc.clip {
+            r = r.intersect(c);
+        }
+        r.rects().to_vec()
+    }
+
+    /// Draw on `hdc`'s surface: `src` gathers the source for the clipped
+    /// destination area first (it is given the destination format).
+    #[allow(clippy::too_many_arguments)]
+    fn draw(
+        &mut self,
+        hdc: Handle,
+        mem: &dyn GuestMemory,
+        frames: &dyn Frames,
+        area: Rect,
+        r: u8,
+        brush: Option<Brush>,
+        src: Option<SourceFn>,
+    ) -> Result<(), Failed> {
+        let dc = self.live_dc(hdc).ok_or(err::INVALID_HANDLE)?.clone();
+        let brush = brush.unwrap_or(dc.brush_value);
+        match &dc.kind {
+            DcKind::Screen => Err(err::NOT_SUPPORTED),
+            DcKind::Memory => {
+                let b = self.bitmap(dc.bitmap).ok_or(err::INVALID_HANDLE)?;
+                let clip = Self::clip_of(&dc, b.layout.bounds());
+                let gathered = match src {
+                    Some(f) => Some(f(self, &b.pixel, area).map_err(|_| err::INVALID_PARAMETER)?),
+                    None => None,
+                };
+                let b = self.bitmap_mut(dc.bitmap).expect("bitmap");
+                let (layout, pixel) = (b.layout, b.pixel.clone());
+                let result = match &mut b.store {
+                    Store::Owned(v) => {
+                        let mut s = Surface { layout, pixel: &pixel, bits: v };
+                        blit::apply(&mut s, area, &clip, r, brush, gathered.as_ref())
+                    }
+                    Store::Guest { base, len } => {
+                        let mut g = GuestBits { mem, base: *base, len: *len };
+                        let mut s = Surface { layout, pixel: &pixel, bits: &mut g };
+                        blit::apply(&mut s, area, &clip, r, brush, gathered.as_ref())
+                    }
+                };
+                result.map(|_| ()).map_err(|_| err::INVALID_PARAMETER)
+            }
+            DcKind::Window(w) => {
+                let gathered = match src {
+                    Some(f) => Some(f(self, &Pixel::Rgb32, area).map_err(|_| err::INVALID_PARAMETER)?),
+                    None => None,
+                };
+                let dcc = dc.clone();
+                let res = frames.frame(w.hwnd, &mut |s: &mut Surface| {
+                    let clip = Self::clip_of(&dcc, s.layout.bounds());
+                    blit::apply(s, area, &clip, r, brush, gathered.as_ref())
+                });
+                match res {
+                    None => Err(err::INVALID_HANDLE),
+                    Some(Err(_)) => Err(err::INVALID_PARAMETER),
+                    Some(Ok(_)) => Ok(()),
+                }
+            }
+        }
+    }
+
+    /// Read a DC's surface for a source: a memory DC's bitmap or a
+    /// window's client.
+    fn gather_dc(
+        &self,
+        hdc: Handle,
+        mem: &dyn GuestMemory,
+        frames: &dyn Frames,
+        plan: &Plan,
+        dst: &Pixel,
+        area: Rect,
+    ) -> Result<Gathered, Fault> {
+        let dc = self.dc(hdc).ok_or(Fault)?;
+        match &dc.kind {
+            DcKind::Screen => Err(Fault),
+            DcKind::Memory => {
+                let b = self.bitmap(dc.bitmap).ok_or(Fault)?;
+                self.gather_bitmap(b, mem, plan, dst, area)
+            }
+            DcKind::Window(w) => {
+                let mut out = None;
+                frames.frame(w.hwnd, &mut |s: &mut Surface| {
+                    let src = Source { layout: s.layout, pixel: s.pixel, bits: &*s.bits };
+                    out = Some(blit::gather(plan, &src, dst, area));
+                    Ok(Rect::default())
+                });
+                out.ok_or(Fault)?
+            }
+        }
+    }
+
+    fn gather_bitmap(
+        &self,
+        b: &Bitmap,
+        mem: &dyn GuestMemory,
+        plan: &Plan,
+        dst: &Pixel,
+        area: Rect,
+    ) -> Result<Gathered, Fault> {
+        match &b.store {
+            Store::Owned(v) => blit::gather(plan, &Source { layout: b.layout, pixel: &b.pixel, bits: v }, dst, area),
+            Store::Guest { base, len } => {
+                let g = GuestBits { mem, base: *base, len: *len };
+                blit::gather(plan, &Source { layout: b.layout, pixel: &b.pixel, bits: &g }, dst, area)
+            }
+        }
+    }
+
+    /// PatBlt: a ROP that reads a source fails without an error code
+    /// (run r1, patblt-7); a negative extent covers the pixels before.
+    #[allow(clippy::too_many_arguments)]
+    pub fn pat_blt(
+        &mut self,
+        hdc: Handle,
+        mem: &dyn GuestMemory,
+        frames: &dyn Frames,
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+        rop_code: u32,
+    ) -> Result<(), Failed> {
+        self.dc(hdc).ok_or(err::INVALID_HANDLE)?;
+        let r = rop::index(rop_code);
+        if rop::uses_source(r) {
+            return Err(0);
+        }
+        let area = Plan::copy(x, y, w, h, 0, 0).dest;
+        self.draw(hdc, mem, frames, area, r, None, None)
+    }
+
+    /// FillRect: PATCOPY with `brush`, a brush handle or `COLOR_* + 1`; a
+    /// handle that is not a brush draws nothing and answers TRUE (run r1,
+    /// fill-garbage-brush).
+    pub fn fill_rect(
+        &mut self,
+        hdc: Handle,
+        mem: &dyn GuestMemory,
+        frames: &dyn Frames,
+        rect: Rect,
+        brush: u64,
+    ) -> Result<(), Failed> {
+        self.dc(hdc).ok_or(err::INVALID_HANDLE)?;
+        let b = if (1..=31).contains(&brush) {
+            Brush::Solid(SYS_COLORS[brush as usize - 1])
+        } else {
+            match self.brush_of(brush) {
+                Some(b) => b,
+                None => return Ok(()),
+            }
+        };
+        self.draw(hdc, mem, frames, rect.normalized(), 0xF0, Some(b), None)
+    }
+
+    /// BitBlt and StretchBlt.
+    #[allow(clippy::too_many_arguments)]
+    pub fn stretch_blt(
+        &mut self,
+        mem: &dyn GuestMemory,
+        frames: &dyn Frames,
+        dst: Handle,
+        (x, y, w, h): (i32, i32, i32, i32),
+        src: Handle,
+        (sx, sy, sw, sh): (i32, i32, i32, i32),
+        rop_code: u32,
+        stretch: bool,
+    ) -> Result<(), Failed> {
+        self.dc(dst).ok_or(err::INVALID_HANDLE)?;
+        let r = rop::index(rop_code);
+        let plan =
+            if stretch { Plan::stretch(x, y, w, h, sx, sy, sw, sh, true) } else { Plan::copy(x, y, w, h, sx, sy) };
+        if plan.dest.is_empty() {
+            return Ok(());
+        }
+        if !rop::uses_source(r) {
+            return self.draw(dst, mem, frames, plan.dest, r, None, None);
+        }
+        if !self.is_dc(src) {
+            return Err(0);
+        }
+        let f = |g: &Gdi, pixel: &Pixel, area: Rect| g.gather_dc(src, mem, frames, &plan, pixel, area);
+        self.draw(dst, mem, frames, plan.dest, r, None, Some(&f))
+    }
+
+    /// SetDIBitsToDevice: the value is the scan lines in the call (lines
+    /// from `start` inside the DIB), as run r1's setdibits-* show.
+    #[allow(clippy::too_many_arguments)]
+    pub fn set_dibits(
+        &mut self,
+        mem: &dyn GuestMemory,
+        frames: &dyn Frames,
+        hdc: Handle,
+        (x, y, w, h): (i32, i32, i32, i32),
+        (xs, ys): (i32, i32),
+        start: u32,
+        lines: u32,
+        bits: u64,
+        info: u64,
+        usage: u32,
+    ) -> Result<u32, Failed> {
+        self.dc(hdc).ok_or(err::INVALID_HANDLE)?;
+        if bits == 0 {
+            return Err(0);
+        }
+        let info = Info::read(mem, info).map_err(|_| 0u32)?;
+        let (layout, pixel) = dib::transfer(&info, usage, &DEFAULT_PALETTE).ok_or(0u32)?;
+        let full = layout.height;
+        if start >= full || lines == 0 {
+            return Ok(0);
+        }
+        let n = lines.min(full - start);
+        // The buffer holds scans start..start+n, counted from the bottom
+        // whatever the row order (run r3, setdibits-td-start): image rows
+        // full-start-n .. full-start, a DIB of n rows.
+        let part = Layout { height: n, ..layout };
+        let shift = (full - n - start) as i32;
+        // Source y counts from the bottom of the DIB (run r1, setdibits-4).
+        let top = full as i32 - ys - h;
+        let mut plan = Plan::copy(x, y, w, h, xs, top);
+        for row in &mut plan.rows {
+            for v in row.iter_mut() {
+                *v -= shift;
+            }
+        }
+        let bits_len = part.size();
+        let g = GuestBits { mem, base: bits, len: bits_len };
+        let f = |_: &Gdi, px: &Pixel, area: Rect| {
+            blit::gather(&plan, &Source { layout: part, pixel: &pixel, bits: &g }, px, area)
+        };
+        // Bits that cannot be read draw nothing and still count (run r3,
+        // noaccess-setdibits 3 with no error).
+        match self.draw(hdc, mem, frames, plan.dest, 0xCC, None, Some(&f)) {
+            Ok(()) | Err(err::INVALID_PARAMETER) => Ok(n),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// StretchDIBits: the value is the DIB's height (1 for a ROP without a
+    /// source, run r1 stretchdib-14).
+    #[allow(clippy::too_many_arguments)]
+    pub fn stretch_dibits(
+        &mut self,
+        mem: &dyn GuestMemory,
+        frames: &dyn Frames,
+        hdc: Handle,
+        (x, y, w, h): (i32, i32, i32, i32),
+        (xs, ys, ws, hs): (i32, i32, i32, i32),
+        bits: u64,
+        info: u64,
+        usage: u32,
+        rop_code: u32,
+    ) -> Result<u32, Failed> {
+        self.dc(hdc).ok_or(err::INVALID_HANDLE)?;
+        if bits == 0 || info == 0 {
+            return Err(0);
+        }
+        let info = Info::read(mem, info).map_err(|_| 0u32)?;
+        let (layout, pixel) = dib::transfer(&info, usage, &DEFAULT_PALETTE).ok_or(0u32)?;
+        if ws == 0 || hs == 0 || w == 0 || h == 0 {
+            return Err(0);
+        }
+        let r = rop::index(rop_code);
+        // Source y counts from the bottom of the DIB, whatever its row
+        // order (run r1, stretchdib-13).
+        let top = layout.height as i32 - ys - hs;
+        let plan = Plan::stretch(x, y, w, h, xs, top, ws, hs, false);
+        if !rop::uses_source(r) {
+            self.draw(hdc, mem, frames, plan.dest, r, None, None)?;
+            return Ok(1);
+        }
+        let g = GuestBits { mem, base: bits, len: layout.size() };
+        let f = |_: &Gdi, px: &Pixel, area: Rect| {
+            blit::gather(&plan, &Source { layout, pixel: &pixel, bits: &g }, px, area)
+        };
+        // Unreadable bits: nothing drawn, the height answered (run r3,
+        // noaccess-stretchdib).
+        match self.draw(hdc, mem, frames, plan.dest, r, None, Some(&f)) {
+            Ok(()) | Err(err::INVALID_PARAMETER) => Ok(layout.height),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// GetDIBits. With `bits` NULL and biBitCount 0 it describes the bitmap
+    /// (SDL's format query: 32 bpp BI_BITFIELDS, then the masks); with
+    /// bits it converts scans `start..start+lines` to the requested format
+    /// and returns how many (1 when none, run r2 getdibits-10 and -12).
+    /// 4 and 8 bpp output is not in this subset (ERROR_NOT_SUPPORTED).
+    #[allow(clippy::too_many_arguments)]
+    pub fn get_dibits(
+        &self,
+        mem: &dyn GuestMemory,
+        hdc: Handle,
+        hbm: Handle,
+        start: u32,
+        lines: u32,
+        bits: u64,
+        info_at: u64,
+    ) -> Result<u32, Failed> {
+        if hdc == 0 || !self.is_dc(hdc) {
+            return Err(err::INVALID_PARAMETER);
+        }
+        let b = self.bitmap(hbm).ok_or(0u32)?;
+        let hsize = guest_mem::GuestMemoryExt::read_u32(mem, info_at).map_err(|_| 0u32)?;
+        if hsize < 40 {
+            return Err(0);
+        }
+        let mut head = guest_mem::GuestMemoryExt::read_vec(mem, info_at, 40).map_err(|_| 0u32)?;
+        let bpp = u16::from_le_bytes([head[14], head[15]]);
+        let compression = u32::from_le_bytes(head[16..20].try_into().expect("4"));
+        let put = |head: &mut Vec<u8>, o: usize, v: u32| head[o..o + 4].copy_from_slice(&v.to_le_bytes());
+        if bits == 0 {
+            let w = i32::from_le_bytes(head[4..8].try_into().expect("4"));
+            let h = i32::from_le_bytes(head[8..12].try_into().expect("4"));
+            if bpp != 0 && (w <= 0 || h == 0) {
+                return Err(err::INVALID_PARAMETER);
+            }
+            if bpp == 0 {
+                // Describe the bitmap.
+                let bbpp = b.pixel.bpp();
+                // 32 bpp, DDB or DIB section, is described as BI_BITFIELDS
+                // (run r3, getdibits-describe-*).
+                let comp = if matches!(b.pixel, Pixel::Rgb32 | Pixel::Masks { .. }) { 3 } else { 0 };
+                put(&mut head, 4, b.layout.width);
+                put(&mut head, 8, b.layout.height);
+                head[12..16].copy_from_slice(&(1u32 | (bbpp << 16)).to_le_bytes());
+                put(&mut head, 16, comp);
+                let size = dib_stride(b.layout.width, bbpp).unwrap_or(0) * b.layout.height;
+                put(&mut head, 20, size);
+                mem.write(info_at, &head).map_err(|_| 0u32)?;
+                return Ok(1);
+            }
+            if bpp == 32 && compression == 3 {
+                let masks: Vec<u8> = [0xFF0000u32, 0xFF00, 0xFF].iter().flat_map(|m| m.to_le_bytes()).collect();
+                mem.write(info_at + u64::from(hsize), &masks).map_err(|_| 0u32)?;
+                return Ok(1);
+            }
+            return Ok(1);
+        }
+        let width = i32::from_le_bytes(head[4..8].try_into().expect("4"));
+        let height = i32::from_le_bytes(head[8..12].try_into().expect("4"));
+        if width <= 0 || height == 0 || height == i32::MIN {
+            return Err(err::INVALID_PARAMETER);
+        }
+        let (out_pixel, table): (Pixel, Option<Vec<u32>>) = match (bpp, compression) {
+            (1, _) => (Pixel::Indexed { bpp: 1, table: vec![0, 0xFFFFFF] }, Some(vec![0, 0xFFFFFF])),
+
+            (16, 3) | (32, 3) => {
+                let m = guest_mem::GuestMemoryExt::read_vec(mem, info_at + u64::from(hsize), 12).map_err(|_| 0u32)?;
+                let m = [0, 4, 8].map(|o| u32::from_le_bytes(m[o..o + 4].try_into().expect("4")));
+                (Pixel::masks(bpp as u8, m), None)
+            }
+            (16, _) => (Pixel::masks(16, crate::format::MASKS_555), None),
+            (24, _) => (Pixel::Rgb24, None),
+            (32, _) => (Pixel::Rgb32, None),
+            // Windows' colour matching into its default 4 and 8 bpp
+            // tables is not the nearest entry (run r2, getdibits-17): not in
+            // this subset (D335).
+            (4 | 8, _) => return Err(err::NOT_SUPPORTED),
+            _ => return Err(err::INVALID_PARAMETER),
+        };
+        let hh = height.unsigned_abs();
+        let stride = dib_stride(width as u32, u32::from(bpp)).ok_or(err::INVALID_PARAMETER)?;
+        put(&mut head, 20, stride.saturating_mul(hh));
+        mem.write(info_at, &head).map_err(|_| 0u32)?;
+        if let Some(t) = table {
+            let bytes: Vec<u8> = t.iter().flat_map(|c| c.to_le_bytes()).collect();
+            mem.write(info_at + u64::from(hsize), &bytes).map_err(|_| 0u32)?;
+        }
+        if start >= hh || lines == 0 {
+            return Ok(1);
+        }
+        let n = lines.min(hh - start);
+        // The output DIB of `hh` rows lies over the bitmap's top rows; scan
+        // s is image row hh-1-s, whatever the requested row order (run r2,
+        // getdibits-13 and -15). The buffer holds scans start..start+n.
+        let first_row = hh - start - n;
+        let out_layout = Layout { width: width as u32, height: n, stride, top_down: height < 0 };
+        let plan = Plan::copy(0, 0, width, n as i32, 0, first_row as i32);
+        let area = plan.dest;
+        let g = self.gather_bitmap(b, mem, &plan, &out_pixel, area).map_err(|_| 0u32)?;
+        // Whole rows are written: padding and unused bits are zero (run r1,
+        // getdibits-8).
+        mem.write(bits, &vec![0u8; out_layout.size() as usize]).map_err(|_| 0u32)?;
+        let mut gb = GuestBits { mem, base: bits, len: out_layout.size() };
+        let mut s = Surface { layout: out_layout, pixel: &out_pixel, bits: &mut gb };
+        blit::apply(&mut s, area, &[area], 0xCC, Brush::Null, Some(&g)).map_err(|_| 0u32)?;
+        Ok(n)
+    }
+}
+
+fn ddb_pixel(bpp: u32) -> Pixel {
+    match bpp {
+        1 => Pixel::Mono,
+        4 => Pixel::Indexed { bpp: 4, table: VGA_PALETTE.to_vec() },
+        8 => {
+            let mut t = vec![0u32; 256];
+            t[..10].copy_from_slice(&DEFAULT_PALETTE[..10]);
+            t[246..].copy_from_slice(&DEFAULT_PALETTE[10..]);
+            Pixel::Indexed { bpp: 8, table: t }
+        }
+        16 => Pixel::masks(16, crate::format::MASKS_555),
+        24 => Pixel::Rgb24,
+        _ => Pixel::Rgb32,
+    }
+}
+
+/// GetObject of a bitmap: BITMAP (32 bytes) or DIBSECTION (104) for a
+/// section and a large enough buffer; a smaller buffer gets 0, a NULL
+/// buffer the BITMAP size (run r1, *-sizes).
+fn bitmap_object(b: &Bitmap, cb: u32) -> (u32, Vec<u8>) {
+    let bpp = b.pixel.bpp();
+    let wb = match &b.section {
+        Some(_) => b.layout.stride,
+        None => ddb_stride(b.layout.width, bpp).unwrap_or(0),
+    };
+    let mut bm = vec![0u8; 32];
+    bm[4..8].copy_from_slice(&b.layout.width.to_le_bytes());
+    bm[8..12].copy_from_slice(&b.layout.height.to_le_bytes());
+    bm[12..16].copy_from_slice(&wb.to_le_bytes());
+    bm[16..18].copy_from_slice(&1u16.to_le_bytes());
+    bm[18..20].copy_from_slice(&(bpp as u16).to_le_bytes());
+    if let Store::Guest { base, .. } = b.store {
+        bm[24..32].copy_from_slice(&base.to_le_bytes());
+    }
+    if cb == 0 {
+        return (32, Vec::new());
+    }
+    if cb < 32 {
+        return (0, Vec::new());
+    }
+    match &b.section {
+        Some(s) if cb >= 104 => {
+            let mut ds = bm;
+            ds.extend_from_slice(&s.header);
+            for m in s.masks {
+                ds.extend_from_slice(&m.to_le_bytes());
+            }
+            ds.resize(104, 0);
+            (104, ds)
+        }
+        _ => (32, bm),
+    }
+}
+
+#[cfg(test)]
+mod tests;

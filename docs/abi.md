@@ -474,6 +474,7 @@ each DLL's `build.rs`.
 | oleaut32.dll (M9 Task 21) | `0x3FF8_0C00_0000` |
 | shlwapi.dll (M9 Task 22) | `0x3FF8_0D00_0000` |
 | shell32.dll (M9 Task 22) | `0x3FF8_0E00_0000` |
+| gdi32.dll (M9 Task 24) | `0x3FF8_0F00_0000` |
 
 They sit just below the end of the guest range. Windows uses
 `0x7FF8_xxxx_xxxx`, but on Linux that is where host mappings live (D27).
@@ -1725,3 +1726,70 @@ SendMessageTimeout, 2 SendNotifyMessage, 3 SendMessageCallback), bits 8 to
 - **combase** looks up user32's `MsgWaitForMultipleObjectsEx`,
   `PeekMessageW` and `GetQueueStatus` with `GetModuleHandleW` (it never
   loads user32) to serve sent messages in an STA's waits (D333).
+
+## M9 painting and GDI (D335 to D338)
+
+Call 83 keeps its envelope; operations 34 to 63 are `nt_types::window`'s
+painting (user32) and GDI (gdi32) operations. GDI objects are the host's
+(`crates/gdi`, `gdi::objects::Gdi`); a handle is `uniq << 24 | type << 16 |
+index` with Windows' type numbers (0x01 DC, 0x04 region, 0x05 bitmap, 0x08
+palette, 0x0A font, 0x10 brush, 0x30 pen) and 0x80 in the type byte for a
+stock object; it is never an NT handle or a host pointer. gdi32 imports
+ntdll only (`NtAllocateVirtualMemory`, `NtFreeVirtualMemory`) and is based
+at `0x3FF8_0F00_0000`. user32 calls the painting operations and FillRect's;
+it does not import gdi32.
+
+| op | operation | argument slots |
+|---:|---|---|
+| 34 | GetClientRect | HWND, RECT out |
+| 35 | GetDC, GetWindowDC | HWND (0: the screen), 1 for GetWindowDC |
+| 36 | ReleaseDC | HWND, HDC |
+| 37 | BeginPaint's host part | HWND, PAINTSTRUCT out (72 bytes), record (HWND slot: WM_NCPAINT due; MESSAGE: WM_ERASEBKGND due; EXTRA: fErase without a message) |
+| 38 | EndPaint | HWND, PAINTSTRUCT |
+| 39 | invalidate or validate | HWND (0: every window), RECT or 0, HRGN or 0, RDW_* flags |
+| 40 | GetUpdateRect | HWND, RECT out or 0 |
+| 41 | GetUpdateRgn | HWND, HRGN |
+| 42 | a pending WM_NCPAINT and erase | HWND, record (HWND slot: WM_NCPAINT; PROC: a DC on the update region for WM_ERASEBKGND, or 0) |
+| 43 | UpdateWindow has a WM_PAINT to send | HWND |
+| 44 | GetStockObject | index |
+| 45 | CreateCompatibleDC | HDC |
+| 46 | DeleteDC | HDC, free out (16 bytes) |
+| 47 | CreateBitmap | width, height, planes, bits per pixel, bits or 0 |
+| 48 | CreateCompatibleBitmap | HDC, width, height |
+| 49 | CreateDIBSection, check | HDC, BITMAPINFO, usage, out (size; flags: bit 0 leave `*ppvBits`, bit 1 set ERROR_INVALID_PARAMETER on success) |
+| 50 | CreateDIBSection, make | HDC, BITMAPINFO, usage, bits gdi32 allocated |
+| 51 | SelectObject | HDC, object, free out |
+| 52 | DeleteObject | object, free out |
+| 53 | GetObjectW/A | object, buffer size, buffer or 0, 1 for ANSI |
+| 54 | GetDeviceCaps | HDC, index |
+| 55 | CreateSolidBrush | COLORREF |
+| 56 | CreateRectRgn | left, top, right, bottom |
+| 57 | PatBlt | HDC, x, y, width, height, ROP |
+| 58 | FillRect (user32) | HDC, RECT, brush or `COLOR_* + 1` |
+| 59 | BitBlt, StretchBlt | destination HDC, x, y, w, h, source HDC, x, y, w, h, ROP, 1 to stretch |
+| 60 | SetDIBitsToDevice | HDC, x, y, w, h, source x, y, first scan, scans, bits, BITMAPINFO, usage |
+| 61 | StretchDIBits | pointer to its thirteen arguments as u64s |
+| 62 | GetDIBits | HDC, HBITMAP, first scan, scans, bits or 0, BITMAPINFO, usage |
+| 63 | WM_ERASEBKGND of op 42 returned | HWND, HDC, 1 if it erased |
+
+Coordinates travel as sign-extended slots and are read back as 32-bit
+values. Guest-visible details:
+
+- **DIB section bits** are guest memory: the host checks the BITMAPINFO and
+  answers the size (op 49), gdi32 commits read-write pages and the host
+  makes the section over them (op 50). A **free out** names bits to release
+  (base, size), when DeleteObject, SelectObject or DeleteDC ends a section
+  (a selected section DeleteObject dooms goes when deselected); gdi32
+  releases them. Every other bitmap's bits are host memory.
+- **Window DCs** draw on the window's client frame, 32 bpp, which the
+  platform owner presents (D337). A released window DC returns to its
+  window's cache: the next GetDC or BeginPaint of that window takes the same
+  handle, as Windows does (D336). A CS_OWNDC or CS_CLASSDC window has one DC.
+- **Painting messages**: user32 sends WM_NCPAINT (wParam 1) and
+  WM_ERASEBKGND (wParam the DC) itself, from BeginPaint, from ShowWindow
+  of a hidden window, after a visible creation, and for RDW_ERASENOW,
+  RDW_UPDATENOW and GetUpdateRect/GetUpdateRgn with bErase, under the
+  kernel-callback exception policy (D329).
+- **gdi32 reads the BITMAPINFO** of CreateDIBSection, SetDIBitsToDevice,
+  StretchDIBits and GetDIBits before the call, so an unreadable one is an
+  access violation in the caller, as on Windows (D338).

@@ -19,6 +19,12 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - The benchmark runner against the installed Wine and GE-Proton (D99, D101,
   D102). Runs are local under `target/bench/`; the `bench-results` branch holds
   the runs published so far.
+- Painting and GDI's clear/blit subset (M9 Task 24, D335 to D338): a new
+  `gdi32.dll` over the host's object table (`crates/gdi`), user32's
+  BeginPaint/EndPaint, update regions, window DCs and FillRect, and real
+  pixels on screen: each window's frame is presented by the original-main
+  SDL owner through SDL's window framebuffer. Text, fonts, pens and palettes
+  are not in the subset.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

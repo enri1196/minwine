@@ -66,6 +66,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "gdi"
+version = "0.0.0"
+dependencies = [
+ "guest-mem",
+]
+
+[[package]]
 name = "goblin"
 version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -143,6 +150,7 @@ dependencies = [
 name = "nt-layer"
 version = "0.0.0"
 dependencies = [
+ "gdi",
  "guest-mem",
  "nt-abi",
  "nt-types",
@@ -219,6 +227,7 @@ name = "runtime"
 version = "0.0.0"
 dependencies = [
  "gateway",
+ "gdi",
  "guest-mem",
  "loader",
  "manifest",

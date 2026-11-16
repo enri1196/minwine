@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-08
 - **Milestone:** —
-- **Amended by:** —
+- **Amended by:** D337
 - **Superseded by:** —
 
 Recorded 2026-11-08 before implementation. Extend the Task 03 owner with typed
