@@ -24,9 +24,9 @@
 //   for DispatchMessage; an STA's CoWaitForMultipleHandles with
 //   COWAIT_INPUTAVAILABLE, which never returned on Windows (D333 follows
 //   Microsoft's documentation), and with COWAIT_DISPATCH_CALLS |
-//   COWAIT_DISPATCH_WINDOW_MESSAGES, which dispatched a posted message in
-//   one of eight native samples (fixture run r3, run 43892493996; D333
-//   keeps the other seven's answer);
+//   COWAIT_DISPATCH_WINDOW_MESSAGES, whose posted and thread messages
+//   Windows dispatched in two of ten native samples (fixture runs r3 and
+//   r4) when its own windows' new messages woke the wait (D333);
 // - PAINTBIT: of a GetQueueStatus answer, only QS_PAINT in both words.
 // Output: "FAIL <line> | want <r2 line>" for a difference, "<family>:
 // ok|fail" per family, "m9 msg: pass|fail"; the exit code is the failures
@@ -53,6 +53,8 @@ static const struct {
     {"timer-proc-time ", SKIP},
     {"family-timeout-com-inputavailable", SKIP},
     {"com-dispatched-sta-calls-window ", SKIP},
+    {"com-dispatched-sta-event-later ", SKIP},
+    {"com-left-sta-thread-message ", SKIP},
     {0, 0},
 };
 

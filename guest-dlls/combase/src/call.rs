@@ -270,11 +270,15 @@ struct Ui {
     msg_wait: u64,
     peek: u64,
     status: u64,
+    dispatch: u64,
+    quit: u64,
 }
 
 static UI_MSG_WAIT: AtomicU64 = AtomicU64::new(0);
 static UI_PEEK: AtomicU64 = AtomicU64::new(0);
 static UI_STATUS: AtomicU64 = AtomicU64::new(0);
+static UI_DISPATCH: AtomicU64 = AtomicU64::new(0);
+static UI_QUIT: AtomicU64 = AtomicU64::new(0);
 
 const QS_SENDMESSAGE: u32 = 0x40;
 const QS_ALLINPUT: u32 = 0x1CFF;
@@ -290,6 +294,8 @@ fn ui() -> Option<Ui> {
             msg_wait: UI_MSG_WAIT.load(Ordering::Acquire),
             peek: p,
             status: UI_STATUS.load(Ordering::Acquire),
+            dispatch: UI_DISPATCH.load(Ordering::Acquire),
+            quit: UI_QUIT.load(Ordering::Acquire),
         });
     }
     let name: [u16; 11] = [117, 115, 101, 114, 51, 50, 46, 100, 108, 108, 0]; // "user32.dll"
@@ -307,12 +313,16 @@ fn ui() -> Option<Ui> {
         msg_wait: get(b"MsgWaitForMultipleObjectsEx"),
         peek: get(b"PeekMessageW"),
         status: get(b"GetQueueStatus"),
+        dispatch: get(b"DispatchMessageW"),
+        quit: get(b"PostQuitMessage"),
     };
-    if u.msg_wait == 0 || u.peek == 0 || u.status == 0 {
+    if u.msg_wait == 0 || u.peek == 0 || u.status == 0 || u.dispatch == 0 || u.quit == 0 {
         return None;
     }
     UI_MSG_WAIT.store(u.msg_wait, Ordering::Release);
     UI_STATUS.store(u.status, Ordering::Release);
+    UI_DISPATCH.store(u.dispatch, Ordering::Release);
+    UI_QUIT.store(u.quit, Ordering::Release);
     UI_PEEK.store(u.peek, Ordering::Release);
     Some(u)
 }
@@ -323,6 +333,20 @@ fn serve_sent() {
     if let Some(u) = ui() {
         let mut msg = [0u64; 6];
         ptr::call5(u.peek, ptr::addr_of(&mut msg), 0, 0, 0, u64::from(PM_QS_SENDMESSAGE));
+    }
+}
+
+/// COWAIT_DISPATCH_CALLS | COWAIT_DISPATCH_WINDOW_MESSAGES: new input woke
+/// the wait; dispatch every queued message (a WM_QUIT is put back for the
+/// thread's own loop, as Windows' modal loops do).
+fn dispatch_all(u: Ui) {
+    let mut msg = [0u64; 6];
+    while ptr::call5(u.peek, ptr::addr_of(&mut msg), 0, 0, 0, 1) != 0 {
+        if msg[1] as u32 == 0x12 {
+            ptr::call1(u.quit, msg[2]);
+            break;
+        }
+        ptr::call1(u.dispatch, ptr::addr_of(&mut msg));
     }
 }
 
@@ -365,7 +389,12 @@ fn sta_wait(a: usize, flags: u32, ms: u32, count: u32, handles: u64, index: u64)
             // are served; with COWAIT_INPUTAVAILABLE any input does.
             Some(u) => {
                 let input = flags & cw::COWAIT_INPUTAVAILABLE != 0;
-                let mask = if input { QS_ALLINPUT } else { QS_SENDMESSAGE };
+                // With COWAIT_DISPATCH_WINDOW_MESSAGES (which needs
+                // COWAIT_DISPATCH_CALLS) new input of any kind wakes the
+                // wait, which then dispatches what is queued; input already
+                // seen when it started does not (D333).
+                let pump_all = flags & cw::COWAIT_DISPATCH_WINDOW_MESSAGES != 0;
+                let mask = if input || pump_all { QS_ALLINPUT } else { QS_SENDMESSAGE };
                 let mwmo =
                     if alertable != 0 { MWMO_ALERTABLE } else { 0 } | if input { MWMO_INPUTAVAILABLE } else { 0 };
                 let r = ptr::call5(
@@ -378,6 +407,9 @@ fn sta_wait(a: usize, flags: u32, ms: u32, count: u32, handles: u64, index: u64)
                 ) as u32;
                 if r == n {
                     serve_sent();
+                    if pump_all {
+                        dispatch_all(u);
+                    }
                     // Input other than sent messages ends the wait
                     // (Microsoft's documented COWAIT_INPUTAVAILABLE; native
                     // Windows did not return in run r2, D333).
