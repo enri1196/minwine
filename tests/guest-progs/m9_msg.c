@@ -16,7 +16,9 @@
 //   differ between native runs: a 10 ms timer after its removal (r1 0, r2
 //   0x100000), the same timer looked at twice in a row and the time its
 //   procedure gets against its message's (r2 and r3, run 43887838739), how
-//   soon a MsgWait wakes for sent work (r1 <100ms, r2 100ms-1s); a 1 s
+//   soon a MsgWait wakes for sent work (r1 <100ms, r2 100ms-1s), whether
+//   a callback's result comes during the next send or at the next peek
+//   (r1 to r3 during, fixture run r2's probe after, run 43890992943); a 1 s
 //   MsgWait timeout read with the guest tick count, which can lag a tick,
 //   at the 1 s class boundary; the register a void timer procedure leaves
 //   for DispatchMessage; an STA's CoWaitForMultipleHandles with
@@ -36,6 +38,7 @@ static const struct {
     const char *prefix;
     int rule;
 } RULES[] = {
+    {"cross-callback-before-peek ", SKIP},
     {"cross-callback-after-peek", SKIP},
     {"cross-msgwait-send-span ", SKIP},
     {"cross-msgwait-post-only-span ", SKIP},
