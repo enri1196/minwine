@@ -65,7 +65,7 @@ const SMTO_NOTIMEOUTIFNOTHUNG: u64 = 8;
 /// Messages below WM_USER whose parameters are pointers: they cannot be
 /// posted or sent without waiting (`ERROR_MESSAGE_SYNC_ONLY`; run r1:
 /// WM_SETTEXT and WM_GETTEXT measured, the rest Microsoft's documented
-/// pointer-carrying messages, D3xx).
+/// pointer-carrying messages, D329).
 pub(crate) fn sync_only(m: u32) -> bool {
     matches!(
         m,
@@ -442,7 +442,7 @@ impl<H: Host> Runtime<H> {
         self.ensure_queue(ctx.tid);
         let now = self.now_ms();
         if hwnd == HWND_BROADCAST {
-            // This process's windows only (D3xx): nobody waits for them.
+            // This process's windows only (D334): nobody waits for them.
             let mut ui = lock(&self.windows);
             for (h, owner) in ui.windows.all_windows() {
                 let e = Envelope::new(h, message, wp, lp, ansi, SendKind::Notify);
@@ -542,7 +542,7 @@ impl<H: Host> Runtime<H> {
     }
 
     /// MsgWaitForMultipleObjectsEx: `[count, handles*, timeout, mask,
-    /// flags]`; the value is the NT status of the wait (D3xx). The queue is
+    /// flags]`; the value is the NT status of the wait (D331). The queue is
     /// looked at before the objects (run r1, msgwait-event-and-input: new
     /// input wins over a signalled event, and over a queued APC).
     fn msg_wait(&self, a: [u64; 12]) -> Result<u64> {

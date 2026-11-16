@@ -380,7 +380,7 @@ fn sta_wait(a: usize, flags: u32, ms: u32, count: u32, handles: u64, index: u64)
                     serve_sent();
                     // Input other than sent messages ends the wait
                     // (Microsoft's documented COWAIT_INPUTAVAILABLE; native
-                    // Windows did not return in run r2, D3xx).
+                    // Windows did not return in run r2, D333).
                     if input && (ptr::call1(u.status, u64::from(QS_ALLINPUT & !QS_SENDMESSAGE)) >> 16) != 0 {
                         write_u32(index, count);
                         return hr::S_OK;

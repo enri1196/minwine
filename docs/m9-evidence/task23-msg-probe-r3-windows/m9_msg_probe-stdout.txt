@@ -1,0 +1,497 @@
+observe user32 loaded
+observe register 1
+observe begin-exports 
+observe export-SendMessageW present
+observe export-SendMessageA present
+observe export-SendMessageTimeoutW present
+observe export-SendMessageTimeoutA present
+observe export-SendNotifyMessageW present
+observe export-SendNotifyMessageA present
+observe export-SendMessageCallbackW present
+observe export-SendMessageCallbackA present
+observe export-ReplyMessage present
+observe export-InSendMessage present
+observe export-InSendMessageEx present
+observe export-MsgWaitForMultipleObjects present
+observe export-MsgWaitForMultipleObjectsEx present
+observe export-WaitMessage present
+observe export-PostThreadMessageW present
+observe export-PostThreadMessageA present
+observe export-GetQueueStatus present
+observe export-GetInputState present
+observe export-SetTimer present
+observe export-KillTimer present
+observe export-CallWindowProcW present
+observe export-CallWindowProcA present
+observe export-IsWindowUnicode present
+observe export-RegisterClassW present
+observe export-RegisterClassA present
+observe export-RegisterClassExA present
+observe export-UnregisterClassA present
+observe export-CreateWindowExA present
+observe export-DefWindowProcA present
+observe export-PostMessageA present
+observe export-GetMessageA present
+observe export-PeekMessageA present
+observe export-DispatchMessageA present
+observe export-GetWindowLongA present
+observe export-SetWindowLongA present
+observe export-GetWindowLongPtrA present
+observe export-SetWindowLongPtrA present
+observe export-GetClassLongA present
+observe export-GetClassLongPtrA present
+observe export-GetMessageTime present
+observe export-GetMessagePos present
+observe export-GetMessageExtraInfo present
+observe begin-send 
+observe send-result 0x9955551111555599
+observe send-in-send 0
+observe send-in-send-ex 0x0
+observe send-reply-inside 0 57005
+observe send-in-send-outside 0
+observe send-in-send-ex-outside 0x0
+observe send-reply-outside 0 57005
+observe send-invalid 0 1400
+observe send-null 0 1400
+observe send-timeout-same 1 57005
+observe send-timeout-same-result 0x3
+observe send-timeout-null-result 1 57005
+observe send-timeout-bad-flags 0 57005
+observe send-timeout-zero 1 57005
+observe send-timeout-zero-result 0x3
+observe send-timeout-invalid 0 1400
+observe send-timeout-invalid-result 0x0
+observe send-notify-same 1 57005
+observe send-notify-same-ran 1
+observe send-callback-same 1 57005
+observe send-callback-same-ran 2 1
+observe send-callback-same-after-peek 1
+observe send-callback-same-hwnd same
+observe send-callback-same-msg 0x8002
+observe send-callback-same-data 0x77
+observe send-callback-same-lresult 0x7
+observe send-callback-same-thread owner
+observe send-callback-same-order handler handler callback
+observe send-callback-null-proc 1 57005
+observe send-notify-invalid 0 1400
+observe send-post-settext 0 1159
+observe send-post-gettext 0 1159
+observe send-post-user 1 57005
+observe send-post-invalid 0 1400
+observe send-post-thread-settext 0 1159
+observe send-notify-settext-same 0 1159
+observe send-post-thread 1 57005
+observe send-post-thread-got 1
+observe send-post-thread-hwnd null
+observe send-post-thread-params 1 2
+observe send-message-time same
+observe send-message-pos same
+observe send-message-extra 0x0
+observe send-post-thread-zero 0 1444
+observe send-post-thread-bogus 0 1444
+observe send-post-thread-noqueue 0 1444
+observe send-noqueue-later-peek 0
+observe send-post-big-message 1 57005
+observe send-post-big-message-got 1 74565
+observe begin-cross 
+observe cross-result 0x200000003
+observe cross-thread owner
+observe cross-in-send 1
+observe cross-flags 0x1
+observe cross-early-result 0x1234
+observe cross-early-flags-before 0x1
+observe cross-early-reply 1
+observe cross-early-flags-after 0x9
+observe cross-early-reply-again 0
+observe cross-timeout 0 1460
+observe cross-timeout-result 0x0
+observe cross-timeout-span 100ms-1s
+observe cross-timeout-later -
+observe cross-abortifhung 1 57005
+observe cross-abortifhung-result 0x3
+observe cross-notify 1 57005
+observe cross-notify-flags 0x2
+observe cross-notify-settext 0 1159
+observe cross-callback 1 57005
+observe cross-callback-flags 0x4
+observe cross-callback-before-peek 1
+observe cross-callback-after-peek 1 1
+observe cross-callback-after-peek-message 0x31f
+observe cross-callback-hwnd target
+observe cross-callback-msg 0x800d
+observe cross-callback-data 0x77
+observe cross-callback-lresult 0x4242
+observe cross-callback-thread owner
+observe cross-callback-settext 0 1159
+observe cross-order T15 T17 T14 T16
+observe cross-reciprocal-result 0x76
+observe cross-reciprocal-flags 0x1
+observe cross-reciprocal-order T15 A16 T17flags1 A16got11 T15got75
+observe cross-block 1 57005
+observe cross-block-result 0x12
+observe cross-block-span 100ms-1s
+observe cross-block-ran-during 0
+observe cross-block-ran-after 0
+observe cross-block-order T18sent0 T18err5b4
+observe cross-noblock 1 57005
+observe cross-noblock-ran-during 1
+observe cross-noblock-order A19 T18sent1 T18errdead
+observe cross-served-in-send 1
+observe cross-served-in-send-status 0x0
+observe msgwait-cross-served-in-send 0x102
+observe cross-msgwait-send 0x0
+observe cross-msgwait-send-span 100ms-1s
+observe cross-msgwait-send-ran-during 0
+observe cross-msgwait-send-ran-after-peek 1 0
+observe cross-msgwait-send-order A41 T40done
+observe cross-msgwait-post-only 0x102
+observe cross-msgwait-post-only-span 1s-5s
+observe cross-msgwait-post-only-ran-during 0
+observe cross-msgwait-post-only-ran-after 1
+observe cross-msgwait-post-only-order A43 T42sent1
+observe cross-waitmessage 1
+observe cross-waitmessage-span 100ms-1s
+observe cross-waitmessage-order A46
+observe cross-waitmessage-thread 1
+observe cross-waitmessage-thread-span 100ms-1s
+observe cross-waitmessage-thread-got 1 48
+observe cross-destroyed 1 57005
+observe cross-destroyed-result 0x0
+observe cross-destroyed-span 100ms-1s
+observe cross-destroyed-order destroying D-destroy destroyed1
+observe cross-thread-ended 1 57005
+observe cross-thread-ended-result 0x0
+observe cross-thread-ended-span 100ms-1s
+observe cross-thread-ended-order exiting
+observe cross-thread-ended-iswindow 0
+observe cross-thread-ended-send-after 0 1400
+observe begin-queue 
+observe queue-fresh 0x0
+observe queue-fresh-again 0x0
+observe queue-post 0x80008
+observe queue-post-again 0x80000
+observe queue-peek-nomatch 0x80000
+observe queue-post-second 0x80008
+observe queue-peek-nomatch-second 0x80000
+observe queue-peek-noremove 0x80000
+observe queue-peek-remove-one 0x80000
+observe queue-peek-remove-two 0x0
+observe queue-post-mask-post 0x80008
+observe queue-post-mask-allpost 0x1000100
+observe queue-post-mask-timer 0x0
+observe queue-post-mask-zero 0x0
+observe queue-post-mask-all-bits 0x0 err=1004
+observe queue-post-mask-bad 0x0 err=1004
+observe queue-post-mask-rawinput 0x0
+observe queue-input-state 0
+observe queue-quit 0x80008
+observe queue-quit-got 1 18
+observe queue-quit-removed 0x80000
+observe queue-timer 0x180010
+observe queue-timer-peeked 0x80000
+observe queue-timer-removed 0x0
+observe queue-window-hidden 0x0
+observe queue-window-shown 0x680068
+observe queue-window-shown-paint 0x200000
+observe queue-window-painted 0x0
+observe queue-sent-ran-before 0
+observe queue-sent 0x400040
+observe queue-sent-again 0x400000
+observe queue-sent-ran-after-peek 1
+observe queue-sent-peeked 0x0
+observe begin-msgwait 
+observe msgwait-empty 0x102
+observe msgwait-new-post 0x0
+observe msgwait-new-post-again 0x0
+observe msgwait-new-post-mask-timer 0x102
+observe msgwait-new-post-mask-post 0x0
+observe msgwait-new-post-mask-allpost 0x0
+observe msgwait-new-post-mask-zero 0x102
+observe msgwait-old-post 0x102
+observe msgwait-old-post-inputavailable 0x0
+observe msgwait-old-post-inputavailable-mask-timer 0x102
+observe msgwait-old-then-new 0x0
+observe msgwait-drained-inputavailable 0x102
+observe msgwait-filtered-peek-post 0x102
+observe msgwait-filtered-peek-allpost 0x0
+observe msgwait-after-getqueuestatus 0x102
+observe msgwait-event-and-input 0x1
+observe msgwait-event-taken-input 0x1
+observe msgwait-waitall-event-only 0x102
+observe msgwait-waitall-event-left 1
+observe msgwait-waitall-event-and-input 0x0
+observe msgwait-waitall-event-and-input-left 0
+observe msgwait-waitall-input-only 0x102
+observe msgwait-waitall-ex 0x0
+observe msgwait-apc-alertable 0xc0
+observe msgwait-apc-alertable-ran 1
+observe msgwait-apc-not-alertable 0x102
+observe msgwait-apc-not-alertable-ran 0
+observe msgwait-apc-and-input 0x0
+observe msgwait-apc-and-input-ran 0
+observe msgwait-apc-and-event 0xc0
+observe msgwait-apc-and-event-ran 1
+observe msgwait-count-63 0x102
+observe msgwait-count-64 0xffffffff err=87
+observe msgwait-count-65 0xffffffff err=87
+observe msgwait-count-64-ex 0xffffffff err=87
+observe msgwait-waitall-duplicates 0xffffffff err=87
+observe msgwait-bad-handle 0xffffffff err=6
+observe msgwait-null-handle 0xffffffff err=6
+observe msgwait-bad-flags 0xffffffff err=87
+observe msgwait-bad-mask 0x102
+observe msgwait-bad-mask-input 0x102
+observe msgwait-current-process 0xffffffff err=6
+observe msgwait-input-index-three 0x3
+observe msgwait-quit-post 0x0
+observe msgwait-quit-allinput 0x0
+observe msgwait-quit-timer 0x102
+observe msgwait-quit-inputavailable 0x0
+observe msgwait-quit-get 0
+observe msgwait-quit-taken-inputavailable 0x0
+observe msgwait-late-post 0x0
+observe msgwait-late-post-span 100ms-1s
+observe msgwait-timeout-200 0x102
+observe msgwait-timeout-200-span 100ms-1s
+observe begin-timer 
+observe timer-set 7 57005
+observe timer-set-again 7 57005
+observe timer-set-zero-id 1 57005
+observe timer-thread-id nonzero
+observe timer-thread-id-second different
+observe timer-thread-replace same
+observe timer-thread-chosen generated
+observe timer-set-invalid 0 1400
+observe timer-set-other-thread 1 57005
+observe timer-kill-other-thread 1 57005
+observe timer-kill 1 57005
+observe timer-kill-again 0 57005
+observe timer-kill-unknown 0 57005
+observe timer-kill-thread 1 57005
+observe timer-kill-thread-again 0 57005
+observe timer-kill-thread-with-window-arg 0 57005
+observe timer-kill-invalid 0 1400
+observe timer-coalesced 1
+observe timer-coalesced-right-after 1
+observe timer-msg-got 1
+observe timer-msg-wparam 0x9
+observe timer-msg-lparam 0x0
+observe timer-msg-hwnd window
+observe timer-order-posted post3c post3d timera
+observe timer-noremove 1
+observe timer-noremove-then-remove 1
+observe timer-killed-pending 0
+observe timer-thread-msg-got-minus-one 0
+observe timer-thread-msg-got 1
+observe timer-thread-msg-hwnd null
+observe timer-thread-msg-wparam id
+observe timer-proc-msg 1
+observe timer-proc-lparam proc
+observe timer-proc-dispatch 0x7ff6da43d050
+observe timer-proc-calls 1 0
+observe timer-proc-hwnd window
+observe timer-proc-msg-arg 0x113
+observe timer-proc-id 0xd
+observe timer-proc-time other
+observe timer-thread-proc 1 1
+observe timer-thread-proc-lparam proc
+observe timer-forged-dispatch 0 57005
+observe timer-forged-calls 0 0
+observe timer-forged-registered 1 0
+observe timer-destroyed-window 0
+observe timer-destroyed-kill 0 1400
+observe timer-zero-elapse 15 57005
+observe timer-huge-elapse 16 57005
+observe begin-paint 
+observe paint-hidden 0
+observe paint-shown-status 0x200020
+observe paint-shown-peek 1
+observe paint-shown-peek-again 1
+observe paint-remove 1
+observe paint-params 0 0
+observe paint-removed-again 1
+observe paint-ignored-again 1
+observe paint-validated 0
+observe paint-dispatched 2
+observe paint-hidden-again 0
+observe paint-order post46 paint timer1
+observe paint-filter-timer 1 275
+observe paint-quit-order quit paint
+observe paint-get-order post47 quit paint
+observe paint-destroyed 0
+observe begin-modal 
+observe modal-result 0x50
+observe modal-sender-got 0x54
+observe modal-order enter 81 destroy-h2 destroy21 sent84flags1 82 timer5 leave
+observe modal-posted-to-destroyed 0
+observe modal-destroyed-order destroy-h
+observe modal-nested-quit 0
+observe modal-nested-quit-code 9
+observe begin-aw 
+observe aw-acp 1252
+observe aw-register-ex-a 1 57005
+observe aw-register-w 1 57005
+observe aw-register-a-same-name 0 1410
+observe aw-register-a 1 57005
+observe aw-create-w-of-a A 74e93f
+observe aw-create-a-of-w W t\u00e9
+observe aw-create-a-of-a A 75e9
+observe aw-is-unicode 0 1
+observe aw-is-unicode-invalid 0
+observe aw-long-w-of-a other
+observe aw-long-a-of-a proc
+observe aw-long-w-of-w proc
+observe aw-long-a-of-w other
+observe aw-class-w-of-a other
+observe aw-class-a-of-a proc
+observe aw-class-a-of-w other
+observe aw-long-w-of-a-stable same
+observe aw-long-w-of-a-equals-class other
+observe aw-long-w-of-a-high 0xffff
+observe aw-long-a-of-w-high 0xffff
+observe aw-long-handles-equal other
+observe aw-get-long-a-style-equal 1
+observe aw-get-class-a-atom 1
+observe aw-callproc-w-handle-of-a A 78e93f
+observe aw-callproc-w-handle-of-a-result 1
+observe aw-callproc-a-handle-of-w W x\u00e9
+observe aw-callproc-w-direct-a A w=0x5 r=0x6
+observe aw-callproc-w-direct-w W y
+observe aw-callproc-a-direct-a A 7a
+observe aw-callproc-null 0 57005
+observe aw-send-w-settext-to-a A 73e93f
+observe aw-send-a-settext-to-w W s\u00e9
+observe aw-send-a-settext-to-a A 73e9
+observe aw-send-w-settext-to-w W s\u00e9
+observe aw-send-w-gettext-from-a A w=0x14 r=3 ab\u00e9\u0000\u7777\u7777
+observe aw-send-w-gettext-from-a-short A w=0x4 r=3 ab\u7777\u7777
+observe aw-send-a-gettext-from-w W w=0xa r=3 6162e9007777
+observe aw-send-a-gettext-from-w-short W w=0x2 r=1 61007777
+observe aw-send-w-gettextlength-from-a 3
+observe aw-send-a-gettextlength-from-w 3
+observe aw-send-w-char-to-a A w=0xe9 r=0x0
+observe aw-send-w-char-cjk-to-a A w=0x3f r=0x0
+observe aw-send-w-char-euro-to-a A w=0x80 r=0x0
+observe aw-send-a-char-to-w W w=0xe9 r=0x0
+observe aw-send-a-char-80-to-w W w=0x20ac r=0x0
+observe aw-send-a-char-high-to-w W w=0x100e9 r=0x0
+observe aw-send-a-other-to-w W w=0x1122334455667788 r=0x99aabbccddeeff00
+observe aw-post-a-char-get-w 0xe9
+observe aw-post-a-char-get-w-dispatch W w=0xe9 r=0x0
+observe aw-post-w-char-get-a 0xe9
+observe aw-post-w-char-get-a-dispatch-a W w=0xe9 r=0x0
+observe aw-post-w-cjk-get-a 0x3f
+observe aw-post-w-cjk-get-a-dispatch A w=0x3f r=0x0
+observe aw-post-a-char-peek-a 0xe9
+observe aw-post-a-char-peek-a-dispatch-w A w=0xe9 r=0x0
+observe aw-post-thread-a-char-peek-w 0xe9
+observe aw-set-w-proc-old handle
+observe aw-set-w-proc-unicode 1
+observe aw-set-w-proc-send-a W q\u00e9
+observe aw-set-a-proc-old other
+observe aw-set-a-proc-unicode 0
+observe aw-set-a-proc-of-w-old handle
+observe aw-set-a-proc-of-w-unicode 0
+observe aw-restored-unicode 1
+observe aw-cross-thread-w-to-a A 63e9
+observe aw-unregister-a 1 57005
+observe aw-unregister-a-again 0 1411
+observe aw-unregister-w-of-a2 1 57005
+observe begin-fatal 
+observe fatal-begin 1
+observe fatal-raising
+observe fatal-caught-dispatch 0xe0000023
+observe fatal-returned
+observe fatal-exit-1 0x0
+observe fatal-begin 2
+observe fatal-raising
+observe fatal-caught-send 0xe0000023
+observe fatal-returned
+observe fatal-exit-2 0x0
+observe fatal-begin 3
+observe fatal-raising
+observe fatal-exit-3 0xc000041d
+observe fatal-begin 4
+observe fatal-raising
+observe fatal-exit-4 0xc000041d
+observe fatal-begin 5
+observe fatal-timer-raising
+observe fatal-timer-dispatch-returned 0x0
+observe fatal-returned
+observe fatal-exit-5 0x0
+observe fatal-begin 6
+observe fatal-raising
+observe fatal-exit-6 0xe0000023
+observe begin-com-none 
+observe com-init-sta 0x0
+observe com-sta-noflags 0x80010115 0x5555
+observe com-dispatched-sta-noflags 0
+observe begin-com-calls 
+observe com-init-sta 0x0
+observe com-sta-calls 0x80010115 0x5555
+observe com-dispatched-sta-calls 0
+observe begin-com-window 
+observe com-init-sta 0x0
+observe com-sta-window 0x80004021 0x5555
+observe com-dispatched-sta-window 0
+observe begin-com-calls-window 
+observe com-init-sta 0x0
+observe com-sta-calls-window 0x80010115 0x5555
+observe com-dispatched-sta-calls-window 0
+observe begin-com-inputavailable-new 
+observe com-init-sta 0x0
+observe family-timeout-com-inputavailable-new 258
+observe begin-com-sent 
+observe com-init-sta 0x0
+observe com-sta-sent 0x80010115 0x5555
+observe com-ran-sta-sent 1
+observe com-result-sta-sent 103
+observe begin-com-event-later 
+observe com-init-sta 0x0
+observe com-sta-event-later 0x0 0x0
+observe com-dispatched-sta-event-later 0
+observe begin-com-thread-message 
+observe com-init-sta 0x0
+observe com-sta-thread-message 0x80010115 0x5555
+observe com-left-sta-thread-message 1
+observe begin-com-inputavailable 
+observe com-init-sta 0x0
+observe family-timeout-com-inputavailable 258
+observe begin-com-none 
+observe com-init-mta 0x0
+observe com-mta-noflags 0x80010115 0x102
+observe com-dispatched-mta-noflags 0
+observe begin-com-calls 
+observe com-init-mta 0x0
+observe com-mta-calls 0x80010115 0x102
+observe com-dispatched-mta-calls 0
+observe begin-com-window 
+observe com-init-mta 0x0
+observe com-mta-window 0x80004021 0x5555
+observe com-dispatched-mta-window 0
+observe begin-com-calls-window 
+observe com-init-mta 0x0
+observe com-mta-calls-window 0x80010115 0x102
+observe com-dispatched-mta-calls-window 0
+observe begin-com-inputavailable-new 
+observe com-init-mta 0x0
+observe com-mta-inputavailable-new 0x80010115 0x102
+observe com-dispatched-mta-inputavailable-new 0
+observe begin-com-sent 
+observe com-init-mta 0x0
+observe com-mta-sent 0x80010115 0x102
+observe com-ran-mta-sent 0
+observe com-result-mta-sent -1
+observe begin-com-event-later 
+observe com-init-mta 0x0
+observe com-mta-event-later 0x0 0x0
+observe com-dispatched-mta-event-later 0
+observe begin-com-thread-message 
+observe com-init-mta 0x0
+observe com-mta-thread-message 0x80010115 0x102
+observe com-left-mta-thread-message 1
+observe begin-com-inputavailable 
+observe com-init-mta 0x0
+observe com-mta-inputavailable-old 0x80010115 0x102
+observe com-dispatched-mta-inputavailable-old 0
+observe done

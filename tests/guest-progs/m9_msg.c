@@ -13,12 +13,13 @@
 // - SKIP: messages Windows' own windows send and post to a probe thread
 //   (WM_DWMNCRENDERINGCHANGED 0x31F after a callback send, the queue bits
 //   after a window was shown, a sent message after a peek); values that
-//   differ between native runs (a 10 ms timer after its removal, r1 0 and
-//   r2 0x100000; how soon a MsgWait wakes for sent work, r1 <100ms and r2
-//   100ms-1s; a 1 s MsgWait timeout read with the guest tick count,
-//   which can lag a tick, at the 1 s class boundary); the register a void
-//   timer procedure leaves for
-//   DispatchMessage; an STA's CoWaitForMultipleHandles with
+//   differ between native runs: a 10 ms timer after its removal (r1 0, r2
+//   0x100000), the same timer looked at twice in a row and the time its
+//   procedure gets against its message's (r2 and r3, run 43887838739), how
+//   soon a MsgWait wakes for sent work (r1 <100ms, r2 100ms-1s); a 1 s
+//   MsgWait timeout read with the guest tick count, which can lag a tick,
+//   at the 1 s class boundary; the register a void timer procedure leaves
+//   for DispatchMessage; an STA's CoWaitForMultipleHandles with
 //   COWAIT_INPUTAVAILABLE, which never returned on Windows (D333 follows
 //   Microsoft's documentation);
 // - PAINTBIT: of a GetQueueStatus answer, only QS_PAINT in both words.
@@ -42,6 +43,8 @@ static const struct {
     {"queue-sent-peeked ", SKIP},
     {"queue-timer-removed ", SKIP},
     {"timer-proc-dispatch ", SKIP},
+    {"timer-coalesced-right-after ", SKIP},
+    {"timer-proc-time ", SKIP},
     {"family-timeout-com-inputavailable", SKIP},
     {0, 0},
 };

@@ -1,4 +1,4 @@
-//! Original user32 (D233–D236; M9 Task 23 D3xx). Window, class and queue
+//! Original user32 (D233–D236; M9 Task 23 D329 to D334). Window, class and queue
 //! state lives behind the private bridge; window procedures are called
 //! here, in guest code (`proc.rs`), with A/W conversion and Windows'
 //! exception policies.
@@ -6,8 +6,8 @@
 #![allow(non_snake_case)]
 mod imports;
 mod proc;
+mod ptr;
 
-use guest_common::ptr;
 use imports as k;
 use nt_types::{
     RawCall, Sysno,
