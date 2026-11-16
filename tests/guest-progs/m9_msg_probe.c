@@ -517,6 +517,8 @@ static void family_send(void) {
 
 // ------------------------------------------------------------ cross
 
+static void mw(const char *name, DWORD n, const HANDLE *hs, BOOL all, DWORD ms, DWORD mask);
+
 static HWND hA, hT;
 static DWORD c_tid_seen;
 static int c_nflags, c_flags, c_in_send, c_flags1, c_flags2, c_reply1, c_reply2;
@@ -774,6 +776,8 @@ static void family_cross(void) {
     zero(&m, sizeof m);
     BOOL got = PeekMessageW(&m, 0, 0, 0, PM_NOREMOVE);
     obs2("cross-callback-after-peek", "", s_cb, got);
+    if (got)
+        obs_hex("cross-callback-after-peek-message", "", m.message);
     if (s_cb) {
         obs_s("cross-callback-hwnd", "", s_cb_hwnd == hT ? "target" : "other");
         obs_hex("cross-callback-msg", "", s_cb_msg);
@@ -829,6 +833,18 @@ static void family_cross(void) {
     obs_re("cross-noblock", "", r, GetLastError());
     obs("cross-noblock-ran-during", "", c_a19_ran);
     obs_trace("cross-noblock-order", "");
+
+    // Sent work served inside a SendMessage wait: is it still "new"?
+    drain();
+    c_a19_ran = 0;
+    SendMessageTimeoutW(hT, WM_APP + 18, 0, 0, SMTO_NORMAL, 3000, &res);
+    obs("cross-served-in-send", "", c_a19_ran);
+    obs_hex("cross-served-in-send-status", "", GetQueueStatus(QS_SENDMESSAGE));
+    c_a19_ran = 0;
+    SendMessageTimeoutW(hT, WM_APP + 18, 0, 0, SMTO_NORMAL, 3000, &res);
+    mw("cross-served-in-send", 0, 0, FALSE, 0, QS_SENDMESSAGE);
+    drain();
+    trace_clear();
 
     // Sent work while this thread waits in MsgWaitForMultipleObjects.
     trace_clear();
@@ -1360,6 +1376,11 @@ static void family_timer(void) {
     Sleep(60);
     zero(&m, sizeof m);
     got = PeekMessageW(&m, (HWND)-1, WM_TIMER, WM_TIMER, PM_REMOVE);
+    obs("timer-thread-msg-got-minus-one", "", got);
+    if (!got) {
+        zero(&m, sizeof m);
+        got = PeekMessageW(&m, 0, WM_TIMER, WM_TIMER, PM_REMOVE);
+    }
     obs("timer-thread-msg-got", "", got);
     obs_s("timer-thread-msg-hwnd", "", m.hwnd ? "window" : "null");
     obs_s("timer-thread-msg-wparam", "", m.wParam == tid ? "id" : "other");
@@ -1390,9 +1411,10 @@ static void family_timer(void) {
     tid = SetTimer(0, 0, 10, tproc);
     Sleep(60);
     zero(&m, sizeof m);
-    got = PeekMessageW(&m, (HWND)-1, WM_TIMER, WM_TIMER, PM_REMOVE);
+    got = PeekMessageW(&m, 0, WM_TIMER, WM_TIMER, PM_REMOVE);
     r = DispatchMessageW(&m);
     obs2("timer-thread-proc", "", got, tm_calls);
+    obs_s("timer-thread-proc-lparam", "", m.lParam == (LPARAM)tproc ? "proc" : m.lParam ? "other" : "zero");
     KillTimer(0, tid);
     // A forged WM_TIMER with a procedure nobody registered.
     tm_forged = 0;
@@ -2100,99 +2122,123 @@ static void cowait(const char *name, DWORD flags, DWORD ms, HANDLE e) {
     out("\n");
 }
 
-static void com_cases(const char *apt) {
+static int com_sta;
+static void com_begin(void) {
+    obs_hex("com-init", com_sta ? "sta" : "mta",
+            (unsigned)CoInitializeEx(0, com_sta ? COINIT_APARTMENTTHREADED : COINIT_MULTITHREADED));
+}
+
+static void com_posted_case(const char *name, DWORD flags, int old) {
+    com_begin();
+    HANDLE e = CreateEventW(0, TRUE, FALSE, 0);
+    HWND h = mkwin(h_com);
+    drain();
+    com_posted = 0;
+    PostMessageW(h, WM_APP + 100, 0, 0);
+    if (old) {
+        MSG m;
+        PeekMessageW(&m, 0, 0, 0, PM_NOREMOVE);
+    }
+    cowait(name, flags, 200, e);
+    obs("com-dispatched", name, com_posted);
+    drain();
+    DestroyWindow(h);
+    CloseHandle(e);
+    CoUninitialize();
+}
+
+static void com_none(void) {
+    com_posted_case(com_sta ? "sta-noflags" : "mta-noflags", 0, 0);
+}
+static void com_calls(void) {
+    com_posted_case(com_sta ? "sta-calls" : "mta-calls", COWAIT_DISPATCH_CALLS, 0);
+}
+static void com_window(void) {
+    com_posted_case(com_sta ? "sta-window" : "mta-window", COWAIT_DISPATCH_WINDOW_MESSAGES, 0);
+}
+static void com_calls_window(void) {
+    com_posted_case(com_sta ? "sta-calls-window" : "mta-calls-window",
+                    COWAIT_DISPATCH_CALLS | COWAIT_DISPATCH_WINDOW_MESSAGES, 0);
+}
+static void com_inputavailable(void) {
+    com_posted_case(com_sta ? "sta-inputavailable-old" : "mta-inputavailable-old", COWAIT_INPUTAVAILABLE, 1);
+}
+static void com_inputavailable_new(void) {
+    com_posted_case(com_sta ? "sta-inputavailable-new" : "mta-inputavailable-new", COWAIT_INPUTAVAILABLE, 0);
+}
+
+static void com_sent_case(void) {
+    com_begin();
     HANDLE e = CreateEventW(0, TRUE, FALSE, 0);
     HWND h = mkwin(h_com);
     com_target = h;
     drain();
-    char name[64];
-#define NAME(s)                                                                                                        \
-    do {                                                                                                               \
-        unsigned i_ = 0, j_ = 0;                                                                                       \
-        while (apt[j_])                                                                                                \
-            name[i_++] = apt[j_++];                                                                                    \
-        name[i_++] = '-';                                                                                              \
-        j_ = 0;                                                                                                        \
-        while ((s)[j_])                                                                                                \
-            name[i_++] = (s)[j_++];                                                                                    \
-        name[i_] = 0;                                                                                                  \
-    } while (0)
-    com_posted = 0;
-    PostMessageW(h, WM_APP + 100, 0, 0);
-    NAME("noflags-posted");
-    cowait(name, 0, 200, e);
-    NAME("noflags-posted-dispatched");
-    obs("com", name, com_posted);
-    drain();
-    com_posted = 0;
-    PostMessageW(h, WM_APP + 101, 0, 0);
-    NAME("dispatch-window");
-    cowait(name, COWAIT_DISPATCH_WINDOW_MESSAGES, 200, e);
-    NAME("dispatch-window-dispatched");
-    obs("com", name, com_posted);
-    drain();
-    com_posted = 0;
-    PostMessageW(h, WM_APP + 102, 0, 0);
-    MSG m;
-    PeekMessageW(&m, 0, 0, 0, PM_NOREMOVE);
-    NAME("inputavailable-old");
-    cowait(name, COWAIT_INPUTAVAILABLE, 200, e);
-    NAME("inputavailable-old-dispatched");
-    obs("com", name, com_posted);
-    drain();
-    com_posted = 0;
-    NAME("inputavailable-none");
-    cowait(name, COWAIT_INPUTAVAILABLE, 100, e);
-    // A send from another thread during the wait.
     com_sent = 0;
     LRESULT got = 0;
     HANDLE t = CreateThread(0, 0, com_sender, &got, 0, 0);
-    NAME("noflags-sent");
+    const char *name = com_sta ? "sta-sent" : "mta-sent";
     cowait(name, 0, 400, e);
-    NAME("noflags-sent-ran");
-    obs("com", name, com_sent);
+    obs("com-ran", name, com_sent);
     WaitForSingleObject(t, 5000);
     CloseHandle(t);
-    NAME("noflags-sent-result");
-    obs("com", name, got);
+    obs("com-result", name, got);
     drain();
-    // The event set by another thread while a message is posted.
-    com_posted = 0;
-    PostMessageW(h, WM_APP + 104, 0, 0);
-    t = CreateThread(0, 0, com_setter, e, 0, 0);
-    NAME("event-later");
-    cowait(name, COWAIT_DISPATCH_WINDOW_MESSAGES, 2000, e);
-    NAME("event-later-dispatched");
-    obs("com", name, com_posted);
-    WaitForSingleObject(t, 5000);
-    CloseHandle(t);
-    ResetEvent(e);
-    drain();
-    // A posted thread message.
-    PostThreadMessageW(GetCurrentThreadId(), WM_APP + 105, 0, 0);
-    NAME("thread-message");
-    cowait(name, COWAIT_DISPATCH_WINDOW_MESSAGES, 200, e);
-    zero(&m, sizeof m);
-    BOOL left = PeekMessageW(&m, (HWND)-1, WM_APP + 105, WM_APP + 105, PM_REMOVE);
-    NAME("thread-message-left");
-    obs("com", name, left);
     DestroyWindow(h);
-    drain();
     CloseHandle(e);
-#undef NAME
+    CoUninitialize();
 }
 
-static void family_com(void) {
+static void com_event_later(void) {
+    com_begin();
+    HANDLE e = CreateEventW(0, TRUE, FALSE, 0);
+    HWND h = mkwin(h_com);
+    drain();
+    com_posted = 0;
+    PostMessageW(h, WM_APP + 104, 0, 0);
+    HANDLE t = CreateThread(0, 0, com_setter, e, 0, 0);
+    const char *name = com_sta ? "sta-event-later" : "mta-event-later";
+    cowait(name, COWAIT_DISPATCH_CALLS | COWAIT_DISPATCH_WINDOW_MESSAGES, 2000, e);
+    obs("com-dispatched", name, com_posted);
+    WaitForSingleObject(t, 5000);
+    CloseHandle(t);
+    drain();
+    DestroyWindow(h);
+    CloseHandle(e);
+    CoUninitialize();
+}
+
+static void com_thread_message(void) {
+    com_begin();
+    HANDLE e = CreateEventW(0, TRUE, FALSE, 0);
+    PostThreadMessageW(GetCurrentThreadId(), WM_APP + 105, 0, 0);
+    const char *name = com_sta ? "sta-thread-message" : "mta-thread-message";
+    cowait(name, COWAIT_DISPATCH_CALLS | COWAIT_DISPATCH_WINDOW_MESSAGES, 200, e);
+    MSG m;
+    zero(&m, sizeof m);
+    obs("com-left", name, PeekMessageW(&m, (HWND)-1, WM_APP + 105, WM_APP + 105, PM_REMOVE));
+    drain();
+    CloseHandle(e);
+    CoUninitialize();
+}
+
+/// Each COM case in a family of its own: a case that does not end is an
+/// observation (family-timeout) and the next case still runs.
+static void run_com(void) {
+    static void (*const cases[])(void) = {com_none, com_calls, com_window, com_calls_window,
+                                         com_inputavailable_new, com_sent_case, com_event_later, com_thread_message,
+                                         com_inputavailable};
+    static const char *const names[] = {"com-none", "com-calls", "com-window", "com-calls-window",
+                                        "com-inputavailable-new", "com-sent", "com-event-later",
+                                        "com-thread-message", "com-inputavailable"};
     if (!ole32_) {
         obs_s("com-ole32", "", "absent");
         return;
     }
-    obs_hex("com-init-sta", "", (unsigned)CoInitializeEx(0, COINIT_APARTMENTTHREADED));
-    com_cases("sta");
-    CoUninitialize();
-    obs_hex("com-init-mta", "", (unsigned)CoInitializeEx(0, COINIT_MULTITHREADED));
-    com_cases("mta");
-    CoUninitialize();
+    for (int sta = 1; sta >= 0; sta--) {
+        com_sta = sta;
+        for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; i++)
+            family(names[i], cases[i]);
+    }
 }
 
 // ------------------------------------------------------------ fatal
@@ -2395,7 +2441,9 @@ void entry(void) {
     if (fam("exports", family_exports) && fam("send", family_send) && fam("cross", family_cross) &&
         fam("queue", family_queue) && fam("msgwait", family_msgwait) && fam("timer", family_timer) &&
         fam("paint", family_paint) && fam("modal", family_modal) && fam("aw", family_aw) &&
-        fam("com", family_com) && fam("fatal", family_fatal))
+        fam("fatal", family_fatal)) {
+        run_com();
         out("observe done\n");
+    }
     ExitProcess(0);
 }
