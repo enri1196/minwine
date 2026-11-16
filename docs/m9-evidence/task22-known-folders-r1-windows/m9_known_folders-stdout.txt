@@ -1,0 +1,88 @@
+fresh exports: ok
+fresh known: ok
+fresh csidl: ok
+fresh redirect: ok
+fresh env: ok
+fresh persist: ok
+fresh pathw: ok
+fresh patha: ok
+fresh pathcch: ok
+existing exports: ok
+FAIL existing observe kf-Music 0x8007000d null | want observe kf-Music 0x0 [%P%\Music] alloc-extra=0 didalloc=1
+FAIL existing observe kf-dontverify-Music 0x8007000d null | want observe kf-dontverify-Music 0x0 [%P%\Music] alloc-extra=0 didalloc=1
+FAIL existing observe kf-noalias-Music 0x8007000d null | want observe kf-noalias-Music 0x0 [%P%\Music] alloc-extra=0 didalloc=1
+FAIL existing observe kf-dontunexpand-Music 0x8007000d null | want observe kf-dontunexpand-Music 0x0 [%P%\Music] alloc-extra=0 didalloc=1
+FAIL existing observe kf-Playlists 0x8007000d null | want observe kf-Playlists 0x80070002 null
+FAIL existing observe kf-dontverify-Playlists 0x8007000d null | want observe kf-dontverify-Playlists 0x0 [%P%\Music\Playlists] alloc-extra=0 didalloc=1
+FAIL existing observe kf-default-Playlists 0x8007000d null | want observe kf-default-Playlists 0x0 [%P%\Music\Playlists] alloc-extra=0 didalloc=1
+FAIL existing observe kf-noalias-Playlists 0x8007000d null | want observe kf-noalias-Playlists 0x0 [%P%\Music\Playlists] alloc-extra=0 didalloc=1
+FAIL existing observe kf-dontunexpand-Playlists 0x8007000d null | want observe kf-dontunexpand-Playlists 0x0 [%P%\Music\Playlists] alloc-extra=0 didalloc=1
+existing known: fail
+FAIL existing observe csidl-000d 0x8007000d untouched tail=0 | want observe csidl-000d 0x0 [%P%\Music] tail=0
+FAIL existing observe csidl-dontverify-400d 0x8007000d untouched tail=0 | want observe csidl-dontverify-400d 0x0 [%P%\Music] tail=0
+FAIL existing observe csidl-nounexpand-200d 0x8007000d untouched tail=0 | want observe csidl-nounexpand-200d 0x0 [%P%\Music] tail=0
+FAIL existing observe csidl-noalias-100d 0x8007000d untouched tail=0 | want observe csidl-noalias-100d 0x0 [%P%\Music] tail=0
+FAIL existing observe csidl-a-000d 0x8007000d untouched | want observe csidl-a-000d 0x0 [C:\Users\runneradmin\Music]
+FAIL existing observe csidl-special-000d 0 err=1008 untouched | want observe csidl-special-000d 1 err=1008 [%P%\Music]
+FAIL existing observe csidl-special-a-000d 0 untouched | want observe csidl-special-a-000d 1 [C:\Users\runneradmin\Music]
+existing csidl: fail
+FAIL existing observe redirect-music-before [] | want observe redirect-music-before [%P%\Music]
+FAIL existing observe redirect-usf-before 0 type=4 [\u0007] | want observe redirect-usf-before 0 type=2 [%USERPROFILE%\Music]
+FAIL existing observe redirect-set 0x8007000d | want observe redirect-set 0x0
+FAIL existing observe redirect-usf-after 0 type=4 [\u0007] | want observe redirect-usf-after 0 type=2 [%USERPROFILE%\AppData\Local\Temp\mwshell\music]
+FAIL existing observe redirect-sf-after 0 type=1 [%P%\Music] | want observe redirect-sf-after 0 type=1 [%T%\music]
+FAIL existing observe redirect-get 0x8007000d null | want observe redirect-get 0x80070002 null
+FAIL existing observe redirect-get-dontverify 0x8007000d null | want observe redirect-get-dontverify 0x0 [%T%\music] alloc-extra=0 didalloc=1
+FAIL existing observe redirect-get-dontunexpand 0x8007000d null | want observe redirect-get-dontunexpand 0x0 [%T%\music] alloc-extra=0 didalloc=1
+FAIL existing observe redirect-playlists-dontverify 0x8007000d null | want observe redirect-playlists-dontverify 0x0 [%T%\music\Playlists] alloc-extra=0 didalloc=1
+FAIL existing observe redirect-csidl-000d 0x8007000d untouched tail=0 | want observe redirect-csidl-000d 0x80070002 untouched tail=0
+FAIL existing observe redirect-csidl-dontverify-400d 0x8007000d untouched tail=0 | want observe redirect-csidl-dontverify-400d 0x0 [%T%\music] tail=0
+FAIL existing observe redirect-create-playlists 0x8007000d null | want observe redirect-create-playlists 0x0 [%T%\music\Playlists] alloc-extra=0 didalloc=1
+FAIL existing observe redirect-target-after-child none err=2 | want observe redirect-target-after-child 0x11
+FAIL existing observe redirect-playlists-dir none err=3 | want observe redirect-playlists-dir 0x11
+FAIL existing observe redirect-create 0x8007000d null | want observe redirect-create 0x0 [%T%\music] alloc-extra=0 didalloc=1
+FAIL existing observe redirect-target-after-create none err=2 | want observe redirect-target-after-create 0x11
+FAIL existing observe redirect-create-again 0x8007000d null | want observe redirect-create-again 0x0 [%T%\music] alloc-extra=0 didalloc=1
+FAIL existing observe redirect-csidl-create-800d 0x8007000d untouched tail=0 | want observe redirect-csidl-create-800d 0x0 [%T%\music] tail=0
+FAIL existing observe redirect-target-after-csidl-create none err=2 | want observe redirect-target-after-csidl-create 0x11
+FAIL existing observe redirect-special-create 0 | want observe redirect-special-create 1
+FAIL existing observe redirect-target-after-special-create none err=2 | want observe redirect-target-after-special-create 0x11
+FAIL existing observe redirect-create-init 0x8007000d null | want observe redirect-create-init 0x0 [%T%\music] alloc-extra=0 didalloc=1
+FAIL existing observe redirect-set-deep 0x8007000d | want observe redirect-set-deep 0x0
+FAIL existing observe redirect-create-deep 0x8007000d null | want observe redirect-create-deep 0x0 [%T%\a\b\c] alloc-extra=0 didalloc=1
+FAIL existing observe redirect-deep-after none err=3 | want observe redirect-deep-after 0x11
+FAIL existing observe redirect-set-file 0x8007000d | want observe redirect-set-file 0x0
+FAIL existing observe redirect-get-file 0x8007000d null | want observe redirect-get-file 0x80070050 null
+FAIL existing observe redirect-create-file 0x8007000d null | want observe redirect-create-file 0x80070050 null
+FAIL existing observe redirect-get-relative 0x8007000d null | want observe redirect-get-relative 0x0 [%T%\afile] alloc-extra=0 didalloc=1
+FAIL existing observe redirect-usf-relative 0 type=4 [\u0007] | want observe redirect-usf-relative 0 type=2 [%USERPROFILE%\AppData\Local\Temp\mwshell\afile]
+FAIL existing observe redirect-set-envvar 0x8007000d | want observe redirect-set-envvar 0x0
+FAIL existing observe redirect-usf-envvar 0 type=4 [\u0007] | want observe redirect-usf-envvar 0 type=2 [%USERPROFILE%\mwshell-env]
+FAIL existing observe redirect-get-envvar 0x8007000d null | want observe redirect-get-envvar 0x0 [%P%\mwshell-env] alloc-extra=0 didalloc=1
+FAIL existing observe redirect-set-envvar-dontunexpand 0x8007000d | want observe redirect-set-envvar-dontunexpand 0x0
+FAIL existing observe redirect-usf-envvar-dontunexpand 0 type=4 [\u0007] | want observe redirect-usf-envvar-dontunexpand 0 type=2 [%USERPROFILE%\mwshell-env]
+FAIL existing observe redirect-set-under-profile 0x8007000d | want observe redirect-set-under-profile 0x0
+FAIL existing observe redirect-usf-under-profile 0 type=4 [\u0007] | want observe redirect-usf-under-profile 0 type=2 [%USERPROFILE%\mwshell-under]
+FAIL existing observe redirect-set-under-profile-dontunexpand 0x8007000d | want observe redirect-set-under-profile-dontunexpand 0x0
+FAIL existing observe redirect-usf-under-profile-dontunexpand 0 type=4 [\u0007] | want observe redirect-usf-under-profile-dontunexpand 0 type=2 [%USERPROFILE%\mwshell-under]
+FAIL existing observe redirect-set-trailing 0x8007000d | want observe redirect-set-trailing 0x0
+FAIL existing observe redirect-get-trailing 0x8007000d null | want observe redirect-get-trailing 0x0 [C:\mwshell-trail] alloc-extra=0 didalloc=1
+FAIL existing observe redirect-set-playlists 0x8007000d | want observe redirect-set-playlists 0x0
+FAIL existing observe redirect-usf-playlists 2 | want observe redirect-usf-playlists 0 type=2 [%USERPROFILE%\AppData\Local\Temp\mwshell\music]
+FAIL existing observe redirect-get-playlists 0x8007000d null | want observe redirect-get-playlists 0x0 [%T%\music] alloc-extra=0 didalloc=1
+FAIL existing (missing) | want observe redirect-restore-playlists 0x0
+FAIL existing observe redirect-usf-playlists-restored 2 | want observe redirect-usf-playlists-restored 0 type=2 [%SystemDrive%\mwshell-trail\Playlists]
+FAIL existing observe redirect-restore 0x800700a1 | want observe redirect-restore 0x0
+FAIL existing observe redirect-usf-restored 0 type=4 [\u0007] | want observe redirect-usf-restored 0 type=2 [%USERPROFILE%\Music]
+FAIL existing observe redirect-restored 0x8007000d null | want observe redirect-restored 0x0 [%P%\Music] alloc-extra=0 didalloc=1
+FAIL existing observe redirect-direct-deleted 0x0 [%P%\mwshell-direct] alloc-extra=0 didalloc=1 | want observe redirect-direct-deleted 0x0 [%P%\Music] alloc-extra=0 didalloc=1
+FAIL existing observe redirect-direct-deleted-csidl-400d 0x0 [%P%\mwshell-direct] tail=0 | want observe redirect-direct-deleted-csidl-400d 0x0 [%P%\Music] tail=0
+FAIL existing observe redirect-direct-dword 0x0 [%P%\mwshell-direct] alloc-extra=0 didalloc=1 | want observe redirect-direct-dword 0x0 [%P%\Music] alloc-extra=0 didalloc=1
+FAIL existing observe redirect-final 0x80070002 null | want observe redirect-final 0x0 [%P%\Music] alloc-extra=0 didalloc=1
+existing redirect: fail
+existing env: ok
+existing persist: ok
+existing pathw: ok
+existing patha: ok
+existing pathcch: ok
+m9 known folders: fail
