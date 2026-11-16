@@ -20,7 +20,13 @@ and the MTA.
   loaded), and serve sent messages with PeekMessageW(PM_QS_SENDMESSAGE)
   (com-sta-sent: the send completes during the wait). Posted messages and
   thread messages stay queued, whatever the flags (com-*-dispatched 0,
-  com-left-*-thread-message 1). The MTA serves none (com-mta-sent). A
+  com-left-*-thread-message 1). With COWAIT_DISPATCH_CALLS |
+  COWAIT_DISPATCH_WINDOW_MESSAGES Windows dispatched the posted message in
+  one of eight native samples (the probe run inside fixture run r3, run
+  43892493996) and in none of the other seven: its modal loop pumps posted
+  messages only at times this probe cannot control. minwine keeps the
+  seven's answer; a program that needs its posted messages dispatched
+  during a COM wait pumps them itself, as on Windows it must to be sure. The MTA serves none (com-mta-sent). A
   thread without user32 waits as before. The private pump hook stays for
   tests and runs before the queue is served.
 - *Flags.* COWAIT_DISPATCH_WINDOW_MESSAGES without COWAIT_DISPATCH_CALLS
