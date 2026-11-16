@@ -19,7 +19,11 @@
 //   - CAPS: GetDeviceCaps lines without the display's size, millimetres
 //     and refresh rate (the runner's display is 1024 x 768);
 //   - TRACE: message traces without WM_SIZE, WM_SHOWWINDOW and
-//     WM_WINDOWPOSCHANGED, which Task 25 owns.
+//     WM_WINDOWPOSCHANGED, which Task 25 owns;
+//   - ERASEDC: a PAINTSTRUCT line without its erase-dc relation where the
+//     erase DC came from ShowWindow: Windows' DC cache gave BeginPaint the
+//     same handle in runs r1 to r3 and another one in r4 (run 43938676978);
+//     minwine gives the same (D336).
 // - canon: checks whose expected pixels this program computes itself, not
 //   from any run: a checkerboard of FillRect squares; solid colours in 32,
 //   24, 16 (5-6-5 and 5-5-5) bpp; DIB strides with padding; a window that
@@ -40,6 +44,7 @@
 #define SKIP 1
 #define CAPS 2
 #define TRACE 3
+#define ERASEDC 4
 
 static const struct {
     const char *prefix;
@@ -64,6 +69,8 @@ static const struct {
     {"nobrush-trace ", TRACE},
     {"sysbrush-trace ", TRACE},
     {"destroy-trace ", TRACE},
+    {"updatewindow-ps ", ERASEDC},
+    {"sysbrush-ps ", ERASEDC},
     {0, 0},
 };
 
@@ -150,8 +157,11 @@ static int word(const char *s, unsigned n, unsigned *at, const char **w, unsigne
 }
 
 /// A word the rule drops: a display-dependent capability ("4=", "6=", "8=",
-/// "10=", "116=", "117=", "118=") or a Task 25 message in a trace.
+/// "10=", "116=", "117=", "118="), a Task 25 message in a trace, or the
+/// erase-dc relation.
 static int dropped(int rule, const char *w, unsigned wn) {
+    if (rule == ERASEDC)
+        return wn >= 9 && same_n(w, 9, "erase-dc=", 9);
     if (rule == CAPS) {
         static const char *const d[] = {"4=", "6=", "8=", "10=", "116=", "117=", "118="};
         for (unsigned i = 0; i < sizeof d / sizeof d[0]; i++) {
@@ -170,7 +180,7 @@ static int matches(const char *got, unsigned gn, const char *want, unsigned wn, 
     unsigned gv, wv;
     const char *g = value_of(got, gn, &gv);
     const char *w = value_of(want, wn, &wv);
-    // CAPS and TRACE: the same words in order, without the dropped ones;
+    // CAPS, TRACE and ERASEDC: the same words in order, without the dropped ones;
     // "-" (an empty trace) is no word.
     unsigned ga = 0, wa = 0;
     for (;;) {

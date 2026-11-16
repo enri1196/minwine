@@ -1,0 +1,11 @@
+probe stock: ok
+probe objects: ok
+probe dibs: ok
+probe pixels: ok
+probe formats: ok
+probe dibits: ok
+probe window: ok
+probe limits: ok
+probe extra: ok
+canon all: ok
+m9 gdi: pass

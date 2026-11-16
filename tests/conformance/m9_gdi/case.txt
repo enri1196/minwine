@@ -11,6 +11,11 @@
 # BitBlt and StretchDIBits read back, 50 window rounds and 10,000 objects.
 # No goldens. `m9_gdi.exe hold <ms>` shows the window a compositor capture
 # checks (tools/gdi/capture_check.py, docs/m9-evidence/task24-gdi-capture-r1).
+# Native run 43938676978 (r1, windows-2025 build 10.0.26100, built from
+# 0503621): "m9 gdi: pass", exit 0, every family ok; the probe's own run in
+# that job (probe r4) showed Windows' DC cache giving BeginPaint another
+# handle than ShowWindow's erase, now the ERASEDC rule.
+# Evidence: docs/m9-evidence/task24-gdi-r1-windows.
 exe = m9_gdi.exe
 files = m9_gdi_probe.exe
 since = M9
@@ -18,3 +23,4 @@ oracle = no
 timeout-seconds = 300
 profiles = nested-wayland physical-desktop native-windows
 release-profiles = nested-wayland native-windows
+windows-evidence = docs/m9-evidence/task24-gdi-r1-windows
