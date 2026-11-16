@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-16
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D341
 - **Superseded by:** —
 
 **Context.** D330 kept paint as a whole-window flag for Task 23 and said

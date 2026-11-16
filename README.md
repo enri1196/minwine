@@ -114,6 +114,18 @@ procedures are called by user32 itself, so exceptions behave as on
 Windows. An STA's COM waits serve sent messages. Messages do not cross
 processes.
 
+DPI, monitors and window geometry (D339 to D343): `user32.dll` and a new
+`shcore.dll` provide DPI awareness from manifests and the setters,
+per-thread and per-window contexts, the system metrics, frames and
+non-client metrics Windows reports at every DPI, the monitors of the
+compositor as a Windows virtual desktop in each awareness's coordinates,
+SetWindowPos, ShowWindow, minimize, maximize and placements with Windows'
+messages, and WM_DPICHANGED when a per-monitor-aware window changes output
+scale. A window covering its monitor becomes compositor fullscreen;
+ChangeDisplaySettings modes are emulated for the process that asks (the
+output's mode never changes). Wayland gives no global window positions:
+minwine keeps the positions programs set.
+
 Known folders and the shell path helpers (D325 to D327): a new
 `shell32.dll` answers `SHGetKnownFolderPath`, `SHGetFolderPath` and their
 relatives from the prefix registry (User Shell Folders, `ProfileList`) and

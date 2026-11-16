@@ -129,7 +129,182 @@ pub const GDI_GET_DIBITS: u32 = 62;
 /// `[hwnd, hdc, erased]`: [`ERASE_NOW`]'s WM_ERASEBKGND returned; release
 /// the DC, and remember a background nobody erased (BeginPaint's fErase).
 pub const ERASE_DONE: u32 = 63;
-pub const LAST: u32 = ERASE_DONE;
+
+// M9 Task 25 (D339 to D343): DPI awareness, metrics, monitors, display
+// modes and window geometry. Coordinates are in the calling thread's DPI
+// view; the host converts.
+
+/// `[selector, a, b]`: the DPI functions ([`dpi`] selectors).
+pub const DPI: u32 = 64;
+/// `[index, dpi, for_dpi]`: GetSystemMetrics (`for_dpi` 0) or
+/// GetSystemMetricsForDpi; the value is the metric as an i32.
+pub const METRICS: u32 = 65;
+/// `[record*, style, menu, ex_style, dpi, for_dpi]`: AdjustWindowRect(Ex)(ForDpi):
+/// the frame's thickness (left, top, right, bottom) into the record; user32
+/// grows the RECT itself.
+pub const ADJUST: u32 = 66;
+/// `[action, uiparam, pv, winini, dpi, for_dpi, ansi]`: SystemParametersInfo's subset.
+pub const SPI: u32 = 67;
+/// `[out*, capacity, clip RECT* or 0]`: the monitors, 24 bytes each
+/// (HMONITOR, RECT); the value is how many there are.
+pub const MONITORS: u32 = 68;
+/// `[hmonitor, MONITORINFO(EX)*, ansi, cbSize]`: GetMonitorInfoW/A (user32
+/// reads cbSize, so a NULL pointer faults in the guest, run r2).
+pub const MONITOR_INFO: u32 = 69;
+/// `[kind, a, b, flags]`: MonitorFromPoint (kind 0: a x, b y),
+/// MonitorFromRect (1: a RECT* or 0) or MonitorFromWindow (2: a hwnd).
+pub const MONITOR_FROM: u32 = 70;
+/// `[hmonitor, type, x*, y*]`: GetDpiForMonitor (types 0 to 2) and the
+/// scale factors (type 100: GetScaleFactorForMonitor into x*; 101:
+/// GetScaleFactorForDevice, hmonitor being the device type); the value is
+/// an HRESULT or the factor.
+pub const MONITOR_DPI: u32 = 71;
+/// `[device name* or 0, index, DISPLAY_DEVICE*, flags, ansi]`.
+pub const DISPLAY_DEVICE: u32 = 72;
+/// `[device name* or 0, mode, DEVMODE*, flags, ex, ansi]`: EnumDisplaySettings(Ex).
+pub const DISPLAY_SETTINGS: u32 = 73;
+/// `[device name* or 0, DEVMODE* or 0, hwnd, flags, lparam, ansi]`:
+/// ChangeDisplaySettings(Ex); the value is the DISP_CHANGE code.
+pub const CHANGE_DISPLAY: u32 = 74;
+/// `[hwnd, RECT*]`: GetWindowRect.
+pub const WINDOW_RECT: u32 = 75;
+/// `[from, to, POINT*, count]`: MapWindowPoints (the value is its result).
+pub const MAP_POINTS: u32 = 76;
+/// `[hwnd, after, x, y, cx, cy, flags, WINDOWPOS*, source]`: SetWindowPos
+/// begins; WINDOWPOS is filled; the value is [`pos`] bits.
+pub const POS_BEGIN: u32 = 77;
+/// `[hwnd, MINMAXINFO*]`: the default MINMAXINFO; the value is 1 when
+/// WM_GETMINMAXINFO is sent for this window.
+pub const POS_MINMAX: u32 = 78;
+/// `[WINDOWPOS*, MINMAXINFO* or 0, NCCALCSIZE_PARAMS*]`: the new rectangle
+/// after WM_WINDOWPOSCHANGING; the value is [`pos`] bits.
+pub const POS_CALC: u32 = 79;
+/// `[WINDOWPOS*, NCCALCSIZE_PARAMS*]`: apply; WINDOWPOS's flags become
+/// WM_WINDOWPOSCHANGED's; the value is [`pos`] bits.
+pub const POS_COMMIT: u32 = 80;
+/// `[hwnd, WINDOWPOS*, record*]`: DefWindowProc's WM_WINDOWPOSCHANGED:
+/// record slot 1 WM_MOVE's lParam, 2 WM_SIZE's wParam, 3 its lParam; the
+/// value is [`pos`] bits (MOVE, SIZE).
+pub const POS_DEFAULT: u32 = 81;
+/// `[hwnd, RECT*]`: DefWindowProc's WM_NCCALCSIZE: the window rectangle
+/// becomes the client rectangle.
+pub const NCCALC_DEFAULT: u32 = 82;
+/// `[hwnd, command, record*, source]`: ShowWindow's plan: the value is the
+/// previous visibility (24 or 0, run r2); record: 0 [`show`] bits,
+/// 1 x, 2 y, 3 cx, 4 cy, 5 SetWindowPos flags.
+pub const SHOW_PLAN: u32 = 83;
+/// `[hwnd, WINDOWPLACEMENT*, set]`: Get/SetWindowPlacement's host part.
+pub const PLACEMENT: u32 = 84;
+/// `[hwnd, step, ptr]`: creation geometry: step 0 the window rectangle
+/// into RECT* after WM_GETMINMAXINFO (ptr a MINMAXINFO or 0) then RECT*;
+/// step 1 the client from WM_NCCALCSIZE (RECT*); step 2 WM_SIZE/WM_MOVE
+/// due now (record*, as [`POS_DEFAULT`]).
+pub const CREATE_GEOMETRY: u32 = 85;
+/// `[hwnd, command]`: ShowWindowAsync.
+pub const SHOW_ASYNC: u32 = 86;
+/// `[]`: GetDesktopWindow.
+pub const DESKTOP: u32 = 87;
+/// `[hwnd, which]`: IsIconic (0), IsZoomed (1).
+pub const WINDOW_STATE: u32 = 88;
+/// `[hwnd, RECT*, record*]`: the DPI change sent to a window: record slot
+/// 1 the new DPI, 2 1 for per-monitor v2 (WM_GETDPISCALEDSIZE first); RECT
+/// the suggested window rectangle.
+pub const DPI_CHANGE: u32 = 89;
+pub const LAST: u32 = DPI_CHANGE;
+
+/// [`DPI`] selectors.
+pub mod dpi {
+    /// GetThreadDpiAwarenessContext.
+    pub const THREAD: u64 = 0;
+    /// `[ctx]`: SetThreadDpiAwarenessContext; the old value.
+    pub const SET_THREAD: u64 = 1;
+    /// `[ctx]`: SetProcessDpiAwarenessContext.
+    pub const SET_PROCESS: u64 = 2;
+    /// `[value]`: shcore's SetProcessDpiAwareness (an HRESULT).
+    pub const SET_SHCORE: u64 = 3;
+    /// SetProcessDPIAware.
+    pub const SET_AWARE: u64 = 4;
+    /// GetProcessDpiAwareness's value of this process.
+    pub const PROCESS: u64 = 5;
+    /// `[ctx]`: IsValidDpiAwarenessContext.
+    pub const VALID: u64 = 6;
+    /// `[ctx]`: GetAwarenessFromDpiAwarenessContext.
+    pub const AWARENESS: u64 = 7;
+    /// `[ctx]`: GetDpiFromDpiAwarenessContext.
+    pub const CONTEXT_DPI: u64 = 8;
+    /// `[a, b]`: AreDpiAwarenessContextsEqual.
+    pub const EQUAL: u64 = 9;
+    /// `[hwnd]`: GetWindowDpiAwarenessContext.
+    pub const WINDOW: u64 = 10;
+    /// `[hwnd]`: GetDpiForWindow.
+    pub const WINDOW_DPI: u64 = 11;
+    /// GetDpiForSystem.
+    pub const SYSTEM: u64 = 12;
+    /// `[awareness + 1 or 0, gdi scaling]`: the manifest's, at user32's attach.
+    pub const MANIFEST: u64 = 13;
+    /// `[hwnd]`: EnableNonClientDpiScaling.
+    pub const NONCLIENT: u64 = 14;
+}
+
+/// SetWindowPos steps ([`POS_BEGIN`] to [`POS_DEFAULT`]).
+pub mod pos {
+    /// Send WM_WINDOWPOSCHANGING.
+    pub const CHANGING: u64 = 1;
+    /// Send WM_GETMINMAXINFO (then [`super::POS_CALC`] with it).
+    pub const MINMAX: u64 = 2;
+    /// Send WM_NCCALCSIZE(TRUE).
+    pub const NCCALC: u64 = 4;
+    /// Nothing changes: stop.
+    pub const DONE: u64 = 8;
+    /// Send WM_NCPAINT and WM_ERASEBKGND now.
+    pub const ERASE: u64 = 16;
+    /// Send WM_WINDOWPOSCHANGED.
+    pub const CHANGED: u64 = 32;
+    /// DefWindowProc sends WM_MOVE.
+    pub const MOVE: u64 = 64;
+    /// DefWindowProc sends WM_SIZE.
+    pub const SIZE: u64 = 128;
+    /// SetWindowPos's source: a program (0), the compositor (1).
+    pub const FROM_COMPOSITOR: u64 = 1;
+}
+
+/// ShowWindow's plan bits ([`SHOW_PLAN`]).
+pub mod show {
+    /// Send WM_SHOWWINDOW(wParam = [`VISIBLE`] set).
+    pub const SHOWWINDOW: u64 = 1;
+    pub const VISIBLE: u64 = 2;
+    /// Send WM_QUERYOPEN first (restoring a minimized window).
+    pub const QUERYOPEN: u64 = 4;
+    /// Send WM_GETMINMAXINFO first (maximizing; then [`super::SHOW_PLAN`]
+    /// again with the MINMAXINFO in record slot 6).
+    pub const MINMAX: u64 = 8;
+    /// Then SetWindowPos with record slots 1 to 5.
+    pub const SETPOS: u64 = 16;
+    /// Nothing to do.
+    pub const NOTHING: u64 = 32;
+}
+
+/// Private sent work the host queues on a window's thread (notify sends of
+/// these message numbers; user32 handles them instead of the procedure).
+pub mod private {
+    /// The compositor resized or moved the window: SetWindowPos(wParam =
+    /// x | y << 32, lParam = cx | cy << 32) from the compositor.
+    pub const GEOMETRY: u32 = 0x7FFF_0001;
+    /// The window's monitor DPI changed ([`super::DPI_CHANGE`]).
+    pub const DPI_CHANGED: u32 = 0x7FFF_0002;
+    /// ShowWindowAsync(wParam).
+    pub const SHOW: u32 = 0x7FFF_0003;
+    /// The compositor minimized (1), maximized (2) or restored (0) it.
+    pub const STATE: u32 = 0x7FFF_0004;
+    /// A SetWindowPos from another thread of the process (a sync send;
+    /// lParam points at its six arguments in the sender's memory).
+    pub const SETPOS: u32 = 0x7FFF_0005;
+    /// The compositor resized the window: a size only, as [`GEOMETRY`]'s
+    /// (the host reads the size again when user32 does it).
+    pub const SIZE: u32 = 0x7FFF_0006;
+    /// The first private message number.
+    pub const FIRST: u32 = 0x7FFF_0000;
+}
 pub const ARG_BYTES: usize = 96;
 pub const RESULT_BYTES: usize = 16;
 

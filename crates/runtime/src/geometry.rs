@@ -1,0 +1,2033 @@
+//! DPI awareness, metrics, monitors, display modes and window geometry
+//! (M9 Task 25, D339 to D343) behind the private window bridge.
+//!
+//! The rules are `display`'s; the state is nt-layer's (`Desktop::display`
+//! and each window's `geo`); this adapter converts between the calling
+//! thread's coordinate view and the window's, writes guest structures and
+//! keeps the SDL window in step (outside the window-state lock: the
+//! platform owner's waker takes that lock).
+//!
+//! A window's rectangle is minwine's record (Wayland gives no global
+//! window position): the compositor decides where the client is shown and
+//! reports which output it is on, its size and its state; those reports
+//! become geometry work for the window's thread (private notify sends user32
+//! runs as SetWindowPos, D341). The SDL window shows the client only; the
+//! compositor draws the decorations.
+
+use crate::{
+    Runtime,
+    dispatch::{blocked, lock},
+    vm::Host,
+};
+use display::{
+    Rect,
+    dpi::{self, Awareness, Context},
+    metrics::{self, Screen},
+    topology::{self, Mode, Output, View},
+};
+use guest_mem::GuestMemoryExt;
+use nt_layer::messages::{Envelope, SendKind};
+use nt_layer::windows::{Desktop, DisplayState, PendingPos, ShowState, Window};
+use nt_types::window::{self as op, dpi as sel, pos, private, show};
+use platform::video::{Command as Video, DisplayInfo};
+use std::time::Duration;
+
+type R = std::result::Result<u64, u32>;
+
+/// GetDesktopWindow's handle (a fixed value outside the window table).
+pub(crate) const DESKTOP_HWND: u64 = 0x1_0010;
+
+const BAD_POINTER: u32 = 998;
+const INVALID_FLAGS: u32 = 1004;
+const INVALID_PARAMETER: u32 = 87;
+const INVALID_MONITOR: u32 = 1461;
+
+pub(crate) const WS_POPUP: u32 = 0x8000_0000;
+pub(crate) const WS_CHILD: u32 = 0x4000_0000;
+pub(crate) const WS_VISIBLE: u32 = 0x1000_0000;
+const WS_CAPTION: u32 = 0x00C0_0000;
+const WS_THICKFRAME: u32 = 0x0004_0000;
+const WS_EX_TOPMOST: u32 = 0x8;
+const WS_EX_TOOLWINDOW: u32 = 0x80;
+
+const SWP_NOSIZE: u32 = 0x1;
+const SWP_NOMOVE: u32 = 0x2;
+const SWP_NOZORDER: u32 = 0x4;
+const SWP_NOREDRAW: u32 = 0x8;
+const SWP_NOACTIVATE: u32 = 0x10;
+const SWP_FRAMECHANGED: u32 = 0x20;
+const SWP_SHOWWINDOW: u32 = 0x40;
+const SWP_HIDEWINDOW: u32 = 0x80;
+const SWP_NOSENDCHANGING: u32 = 0x400;
+const SWP_NOCLIENTSIZE: u32 = 0x800;
+const SWP_NOCLIENTMOVE: u32 = 0x1000;
+const SWP_STATECHANGED: u32 = 0x8000;
+/// The flags SetWindowPos takes: the public ones and the internal ones
+/// ShowWindow passes (run r2: 0x80000000 is ERROR_INVALID_FLAGS).
+const SWP_VALID: u32 = 0xFFFF;
+
+/// The minimized position and size (run r2: -32000, 160 by 28, which are
+/// SM_CXMINIMIZED and SM_CYMINIMIZED).
+const ICONIC: (i32, i32) = (-32000, -32000);
+
+const WM_DISPLAYCHANGE: u32 = 0x7E;
+
+/// ShowWindow's commands.
+const SW_HIDE: u32 = 0;
+const SW_SHOWNORMAL: u32 = 1;
+const SW_SHOWMINIMIZED: u32 = 2;
+const SW_MAXIMIZE: u32 = 3;
+const SW_SHOWNOACTIVATE: u32 = 4;
+const SW_SHOW: u32 = 5;
+const SW_MINIMIZE: u32 = 6;
+const SW_SHOWMINNOACTIVE: u32 = 7;
+const SW_SHOWNA: u32 = 8;
+const SW_RESTORE: u32 = 9;
+const SW_SHOWDEFAULT: u32 = 10;
+const SW_FORCEMINIMIZE: u32 = 11;
+/// Internal: the minimize SW_FORCEMINIMIZE queues (run r2: flags 0x8130).
+pub(crate) const SW_FORCED: u32 = 0x100;
+/// Internal: WS_MAXIMIZE or WS_MINIMIZE at creation (no showing).
+pub(crate) const SW_CREATE_MAXIMIZE: u32 = 0x101;
+pub(crate) const SW_CREATE_MINIMIZE: u32 = 0x102;
+
+/// The monitors the compositor reports, as `display` takes them.
+pub(crate) fn outputs(list: &[DisplayInfo]) -> Vec<Output> {
+    list.iter()
+        .map(|d| {
+            let logical = Rect::sized(d.x, d.y, d.w, d.h);
+            Output {
+                key: d.id,
+                name: d.name.clone(),
+                logical,
+                usable: Rect::sized(d.usable[0], d.usable[1], d.usable[2], d.usable[3]),
+                pixels: (d.pixels.0.max(1), d.pixels.1.max(1)),
+                scale_milli: d.scale_milli.max(1),
+                refresh_mhz: d.refresh_mhz,
+                primary: d.primary,
+            }
+        })
+        .collect()
+}
+
+/// The monitor minwine reports where no compositor answers (a run with
+/// no Wayland display, D340): 1920 by 1080 at 100%, 60 Hz.
+pub(crate) fn stand_in() -> Vec<Output> {
+    vec![Output {
+        key: 0,
+        name: "minwine".into(),
+        logical: Rect::new(0, 0, 1920, 1080),
+        usable: Rect::new(0, 0, 1920, 1080),
+        pixels: (1920, 1080),
+        scale_milli: 1000,
+        refresh_mhz: 60_000,
+        primary: true,
+    }]
+}
+
+/// The DPI a context's metrics are at: 96 unaware, the system DPI
+/// otherwise (per-monitor threads get GetSystemMetrics at the system DPI).
+fn context_dpi(ds: &DisplayState, c: Context) -> u32 {
+    if c.awareness.level() == 0 { dpi::BASE } else { ds.process.system_dpi }
+}
+
+/// The context of window `w`.
+fn window_context(ds: &DisplayState, w: &Window) -> Context {
+    w.geo.context.unwrap_or_else(|| ds.process.context())
+}
+
+/// Window `w`'s coordinate view.
+pub(crate) fn window_view(ds: &DisplayState, w: &Window) -> View {
+    ds.view(window_context(ds, w))
+}
+
+/// Window `w`'s monitor (from the compositor, else from its rectangle).
+fn window_monitor(ds: &DisplayState, w: &Window) -> u64 {
+    if w.geo.monitor != 0 && ds.topology.get(w.geo.monitor).is_some() {
+        return w.geo.monitor;
+    }
+    let r = if w.geo.state == ShowState::Minimized { w.geo.normal } else { w.geo.rect };
+    ds.topology
+        .from_rect(window_view(ds, w), &r, topology::DEFAULTTONEAREST)
+        .or_else(|| ds.topology.primary().map(|m| m.handle))
+        .unwrap_or(0)
+}
+
+/// GetDpiForWindow: 96 unaware, the system DPI system aware, the
+/// monitor's per monitor.
+pub(crate) fn window_dpi(ds: &DisplayState, w: &Window) -> u32 {
+    let c = window_context(ds, w);
+    if c.awareness.per_monitor() {
+        ds.topology.get(window_monitor(ds, w)).map_or(dpi::BASE, |m| m.dpi)
+    } else {
+        c.dpi.max(1)
+    }
+}
+
+/// What the display-describing metrics see in `view`.
+fn screen(ds: &DisplayState, view: View) -> Screen {
+    let t = &ds.topology;
+    let (primary, work) = t.primary().and_then(|m| t.rect_of(m.handle, view)).unwrap_or_default();
+    Screen {
+        primary,
+        work,
+        virt: t.virtual_screen(view),
+        monitors: t.monitors().len() as u32,
+        system_dpi: ds.process.system_dpi,
+    }
+}
+
+/// Windows that get WM_GETMINMAXINFO (run r2: overlapped windows and
+/// sizing borders, at creation and when sized).
+pub(crate) fn gets_minmax(style: u32) -> bool {
+    style & WS_THICKFRAME != 0 || style & (WS_POPUP | WS_CHILD) == 0
+}
+
+fn frame_of(w: &Window, d: u32) -> [i32; 4] {
+    metrics::frame(w.style, w.ex_style, w.menu != 0 && w.style & WS_CHILD == 0, d)
+}
+
+/// The default MINMAXINFO of `w` (run r2, the `minmax:` and `track:`
+/// trace items): maximized size and position the monitor with the frame
+/// outside it, the minimum track size SM_CXMINTRACK for captioned windows
+/// and both frames otherwise, the maximum track size SM_CXMAXTRACK.
+fn default_minmax(ds: &DisplayState, w: &Window) -> [i32; 10] {
+    let view = window_view(ds, w);
+    let d = window_dpi(ds, w);
+    // The sizing frame, without the client or static edge (run r2,
+    // create-trace-clientedge: -8 as for a plain overlapped window).
+    let f = metrics::frame(w.style, w.ex_style & !0x2_0200, false, d)[0];
+    let mon = window_monitor(ds, w);
+    let (m, _) = ds.topology.rect_of(mon, view).unwrap_or_default();
+    let s = screen(ds, view);
+    let captioned = w.style & WS_CAPTION == WS_CAPTION && w.ex_style & WS_EX_TOOLWINDOW == 0;
+    let (mtx, mty) =
+        if captioned { (metrics::metric(34, d, &s).0, metrics::metric(35, d, &s).0) } else { (2 * f, 2 * f) };
+    let (xx, xy) = (metrics::metric(59, d, &s).0, metrics::metric(60, d, &s).0);
+    [0, 0, m.width() + 2 * f, m.height() + 2 * f, -f, -f, mtx, mty, xx, xy]
+}
+
+/// A maximized window's rectangle: the work area with the frame outside
+/// it, unless WM_GETMINMAXINFO changed the maximized size or position
+/// (run r2: sw-*-maximize, minmax-maximize).
+fn maximized_rect(ds: &DisplayState, w: &Window, mm: &[i32; 10]) -> Rect {
+    let view = window_view(ds, w);
+    let def = default_minmax(ds, w);
+    let mon = window_monitor(ds, w);
+    let (m, work) = ds.topology.rect_of(mon, view).unwrap_or_default();
+    let f = metrics::frame(w.style, w.ex_style & !0x2_0200, false, window_dpi(ds, w))[0];
+    let (mut x, mut y, mut cx, mut cy) = if mm[2..6] == def[2..6] {
+        (work.left - f, work.top - f, work.width() + 2 * f, work.height() + 2 * f)
+    } else {
+        (m.left + mm[4], m.top + mm[5], mm[2], mm[3])
+    };
+    // The track sizes bound it in SetWindowPos (run r2, minmax-maximize-trace).
+    let _ = (&mut cx, &mut cy);
+    if x < -32000 {
+        x = -32000;
+    }
+    if y < -32000 {
+        y = -32000;
+    }
+    Rect::sized(x, y, cx, cy)
+}
+
+/// The size a client of `w`'s view asks of the compositor, in logical
+/// (96-dpi) units on the window's monitor, and whether its buffer is in
+/// output pixels (D340).
+fn logical_request(ds: &DisplayState, w: &Window) -> (i32, i32, bool) {
+    let (cw, ch) = (w.geo.client.width().max(0), w.geo.client.height().max(0));
+    let c = window_context(ds, w);
+    let (lw, lh) = match c.awareness {
+        Awareness::Unaware | Awareness::GdiScaled => (cw, ch),
+        Awareness::System => (dpi::scale(cw, c.dpi, dpi::BASE), dpi::scale(ch, c.dpi, dpi::BASE)),
+        _ => {
+            let d = window_dpi(ds, w);
+            (dpi::scale(cw, d, dpi::BASE), dpi::scale(ch, d, dpi::BASE))
+        }
+    };
+    (lw.clamp(1, 16384), lh.clamp(1, 16384), c.awareness.level() > 0)
+}
+
+/// The client size a compositor size means for `w`: logical units for an
+/// unaware window, the system DPI's for a system-aware one, pixels for a
+/// per-monitor one.
+fn client_from_compositor(ds: &DisplayState, w: &Window, lw: i32, lh: i32, pw: i32, ph: i32) -> (i32, i32) {
+    let c = window_context(ds, w);
+    match c.awareness {
+        Awareness::Unaware | Awareness::GdiScaled => (lw, lh),
+        Awareness::System => (dpi::scale(lw, dpi::BASE, c.dpi), dpi::scale(lh, dpi::BASE, c.dpi)),
+        _ => (pw, ph),
+    }
+}
+
+/// Is slot 6 (the MINMAXINFO of a second ShowWindow plan) of the record
+/// at `out` empty?
+fn mm_unset(mem: &std::sync::Arc<dyn guest_mem::GuestMemory>, out: u64) -> bool {
+    mem.read_u64(out + 48).is_ok_and(|v| v == 0)
+}
+
+/// Queue private geometry work for window `hwnd`'s thread.
+fn queue_private(ui: &mut Desktop, hwnd: u64, message: u32, wparam: u64, lparam: u64, now: u64) {
+    let Ok(w) = ui.windows.get(hwnd) else { return };
+    let tid = w.owner.tid;
+    let e = Envelope::new(hwnd, message, wparam, lparam, false, SendKind::Notify);
+    let _ = ui.queues.send(0, tid, e, now);
+}
+
+fn pack(a: i32, b: i32) -> u64 {
+    u64::from(a as u32) | (u64::from(b as u32) << 32)
+}
+
+/// Platform window events that concern geometry (D341, D342): the display
+/// list, a compositor size, the output a window is on and the
+/// compositor's minimize/maximize/restore. Each becomes geometry work on
+/// the window's thread; nothing here calls guest code or the platform.
+pub(crate) fn geometry_event(ui: &mut Desktop, e: &platform::video::WindowEvent, now: u64) {
+    use platform::video::WindowEvent as E;
+    match e {
+        E::Displays(list) => {
+            if !ui.display.known {
+                return;
+            }
+            let changes = ui.display.topology.update(&outputs(list));
+            if !changes.any {
+                return;
+            }
+            // WM_DISPLAYCHANGE to every top-level window (wParam the depth,
+            // lParam the primary monitor's size in the window's view).
+            for (h, _) in ui.windows.all_windows() {
+                let Ok(w) = ui.windows.get(h) else { continue };
+                let view = window_view(&ui.display, w);
+                let s = screen(&ui.display, view);
+                let lp = (s.primary.width() as u32 & 0xFFFF) | ((s.primary.height() as u32 & 0xFFFF) << 16);
+                queue_private(ui, h, WM_DISPLAYCHANGE, 32, u64::from(lp), now);
+            }
+        }
+        E::Size(h, lw, lh, pw, ph) => {
+            let Ok(w) = ui.windows.get_mut(*h) else { return };
+            // After a show, sizes up to the one asked again are stale.
+            if w.geo.settling > 0 {
+                w.geo.settling = if w.geo.asked == (*lw, *lh) { 0 } else { w.geo.settling - 1 };
+                w.geo.answered_size((*lw, *lh));
+                return;
+            }
+            // An answer to a size asked of the compositor is no user resize.
+            if w.geo.answered_size((*lw, *lh)) || w.geo.asked == (*lw, *lh) {
+                return;
+            }
+            // Another size while requests are outstanding answers the oldest
+            // (the compositor chose); it counts only when it answers the last
+            // and the compositor decides the size (a maximized window).
+            if !w.geo.requested.is_empty() {
+                w.geo.requested.remove(0);
+                if !w.geo.requested.is_empty() || w.geo.state != ShowState::Maximized {
+                    return;
+                }
+            }
+            if w.geo.fullscreen || w.geo.state == ShowState::Minimized || !w.visible {
+                return;
+            }
+            w.geo.asked = (*lw, *lh);
+            let Ok(w) = ui.windows.get(*h) else { return };
+            let (cw, ch) = client_from_compositor(&ui.display, w, *lw, *lh, *pw, *ph);
+            if (cw, ch) == (w.geo.client.width(), w.geo.client.height()) {
+                return;
+            }
+            // The client becomes the compositor's; the frame stays around it
+            // (the size is read again when the work is done).
+            let r = w.geo.rect;
+            let (fw, fh) = (r.width() - w.geo.client.width(), r.height() - w.geo.client.height());
+            queue_private(ui, *h, private::SIZE, pack(r.left, r.top), pack(cw + fw, ch + fh), now);
+        }
+        E::Display(h, key, _scale) => {
+            let Some(m) = ui.display.topology.by_key(*key).cloned() else { return };
+            let Ok(w) = ui.windows.get_mut(*h) else { return };
+            let old = w.geo.monitor_dpi;
+            w.geo.monitor = m.handle;
+            w.geo.monitor_dpi = m.dpi;
+            let pm = w.geo.context.is_some_and(|c| c.awareness.per_monitor());
+            let iconic = w.geo.state == ShowState::Minimized;
+            let rect = w.geo.rect;
+            if pm && old != 0 && old != m.dpi {
+                queue_private(ui, *h, private::DPI_CHANGED, u64::from(m.dpi), 0, now);
+            }
+            // Keep the record on the output the compositor shows it on.
+            let Ok(w) = ui.windows.get(*h) else { return };
+            let view = window_view(&ui.display, w);
+            if !iconic
+                && let Some((mr, _)) = ui.display.topology.rect_of(m.handle, view)
+                && ui.display.topology.from_rect(view, &rect, topology::DEFAULTTONULL) != Some(m.handle)
+            {
+                let x = mr.left + (rect.left - mr.left).clamp(0, (mr.width() - rect.width()).max(0));
+                let y = mr.top + (rect.top - mr.top).clamp(0, (mr.height() - rect.height()).max(0));
+                queue_private(ui, *h, private::GEOMETRY, pack(x, y), pack(rect.width(), rect.height()), now);
+            }
+        }
+        E::State(h, s) => {
+            let Ok(w) = ui.windows.get_mut(*h) else { return };
+            if w.geo.answered_state(*s) {
+                return;
+            }
+            // Wayland has no minimized state: what SDL reports about a
+            // minimized window is its own guess, not the user's restore.
+            if w.geo.state == ShowState::Minimized {
+                return;
+            }
+            w.geo.requested_states.clear();
+            let now_state = match w.geo.state {
+                ShowState::Normal => 0,
+                ShowState::Minimized => 1,
+                ShowState::Maximized => 2,
+            };
+            if *s != now_state && !w.geo.fullscreen {
+                queue_private(ui, *h, private::STATE, u64::from(*s), 0, now);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// What a geometry change asks of the SDL window, done after the lock.
+#[derive(Debug, Default)]
+struct Native {
+    hwnd: u64,
+    show: Option<bool>,
+    size: Option<(i32, i32)>,
+    state: Option<u32>,
+    fullscreen: Option<bool>,
+}
+
+impl<H: Host> Runtime<H> {
+    /// One SDL command; false without a platform or on its failure.
+    fn video(&self, command: Video) -> bool {
+        let Some(c) = self.platform.get() else { return false };
+        let Ok(p) = c.submit(c.generation(), platform::service::Command::Window(command)) else { return false };
+        blocked(|| p.wait(Duration::from_secs(10))).is_ok()
+    }
+
+    /// The SDL window's logical size, pixel size and state now.
+    fn native_place(&self, hwnd: u64) -> Option<(i32, i32, i32, i32, u32)> {
+        let c = self.platform.get()?;
+        let p = c.submit(c.generation(), platform::service::Command::Window(Video::Place { id: hwnd })).ok()?;
+        let d = blocked(|| p.wait(Duration::from_secs(10))).ok()?.payload;
+        if d.len() < 28 {
+            return None;
+        }
+        let v = |i: usize| i32::from_le_bytes(d[4 * i..4 * i + 4].try_into().expect("4"));
+        Some((v(2), v(3), v(4), v(5), v(6) as u32))
+    }
+
+    /// The monitors, read from the compositor once (and kept current by
+    /// its display events).
+    pub(crate) fn display_ready(&self) {
+        if lock(&self.windows).display.known {
+            return;
+        }
+        let list = self.platform.get().and_then(|c| {
+            let p = c.submit(c.generation(), platform::service::Command::Window(Video::Displays)).ok()?;
+            blocked(|| p.wait(Duration::from_secs(10))).ok()
+        });
+        let list = list.map(|d| platform::video::decode_displays(&d.payload)).unwrap_or_default();
+        let outs = if list.is_empty() { stand_in() } else { outputs(&list) };
+        let mut ui = lock(&self.windows);
+        if ui.display.known {
+            return;
+        }
+        ui.display.topology.update(&outs);
+        // The system DPI is the primary monitor's when the process starts.
+        ui.display.process.system_dpi = ui.display.topology.primary_dpi();
+        ui.display.known = true;
+    }
+
+    /// The process's DPI awareness from its manifest, before any guest
+    /// code (D339): `dpiAwareness` (2016), `dpiAware` (2005) and
+    /// `gdiScaling` (2017) of the compiled process context.
+    pub(crate) fn manifest_dpi(&self, blob: &[u8]) {
+        const WS_2017: &str = "http://schemas.microsoft.com/SMI/2017/WindowsSettings";
+        let aware = crate::actctx::setting(blob, manifest::schema::WS_2005, "dpiAware");
+        let awareness = crate::actctx::setting(blob, manifest::schema::WS_2016, "dpiAwareness");
+        let gdi =
+            crate::actctx::setting(blob, WS_2017, "gdiScaling").is_some_and(|v| v.trim().eq_ignore_ascii_case("true"));
+        let a = dpi::from_manifest(aware.as_deref(), awareness.as_deref());
+        lock(&self.windows).display.process.from_manifest(a, gdi);
+    }
+
+    fn caller_tid(&self) -> u32 {
+        self.tid()
+    }
+
+    /// GetDeviceCaps' display for the calling thread.
+    pub(crate) fn caps_display(&self) -> gdi::objects::Display {
+        self.display_ready();
+        let tid = self.caller_tid();
+        let ui = lock(&self.windows);
+        let ds = &ui.display;
+        let c = ds.thread(tid);
+        let view = ds.view(c);
+        let s = screen(ds, view);
+        let p = ds.topology.primary();
+        let (dw, dh) = p.map_or((s.primary.width(), s.primary.height()), |m| {
+            let md = m.mode();
+            (md.width, md.height)
+        });
+        gdi::objects::Display {
+            width: s.primary.width(),
+            height: s.primary.height(),
+            refresh: p.map_or(60, |m| m.mode().hz as i32),
+            desktop_width: dw,
+            desktop_height: dh,
+            dpi: context_dpi(ds, c) as i32,
+        }
+    }
+
+    /// The Task 25 operations; `None` for another operation.
+    pub(crate) fn geometry_call(&self, operation: u32, a: [u64; 12]) -> Option<R> {
+        if !(op::DPI..=op::DPI_CHANGE).contains(&operation) {
+            return None;
+        }
+        self.display_ready();
+        Some(match operation {
+            op::DPI => self.dpi_call(a),
+            op::METRICS => self.metrics_call(a),
+            op::ADJUST => self.adjust_call(a),
+            op::SPI => self.spi_call(a),
+            op::MONITORS => self.monitors_call(a),
+            op::MONITOR_INFO => self.monitor_info(a),
+            op::MONITOR_FROM => self.monitor_from(a),
+            op::MONITOR_DPI => self.monitor_dpi(a),
+            op::DISPLAY_DEVICE => self.display_device(a),
+            op::DISPLAY_SETTINGS => self.display_settings(a),
+            op::CHANGE_DISPLAY => self.change_display(a),
+            op::WINDOW_RECT => self.window_rect(a),
+            op::MAP_POINTS => self.map_points(a),
+            op::POS_BEGIN => self.pos_begin(a),
+            op::POS_MINMAX => self.pos_minmax(a),
+            op::POS_CALC => self.pos_calc(a),
+            op::POS_COMMIT => self.pos_commit(a),
+            op::POS_DEFAULT => self.pos_default(a),
+            op::NCCALC_DEFAULT => self.nccalc_default(a),
+            op::SHOW_PLAN => self.show_plan(a),
+            op::PLACEMENT => self.placement(a),
+            op::CREATE_GEOMETRY => self.create_geometry(a),
+            op::SHOW_ASYNC => self.show_async(a),
+            op::DESKTOP => Ok(DESKTOP_HWND),
+            op::WINDOW_STATE => self.window_state(a),
+            op::DPI_CHANGE => self.dpi_change(a),
+            _ => Err(50),
+        })
+    }
+
+    fn write(&self, at: u64, b: &[u8]) -> std::result::Result<(), u32> {
+        self.mem.write(at, b).map_err(|_| BAD_POINTER)
+    }
+
+    fn read_rect_at(&self, at: u64) -> std::result::Result<Rect, u32> {
+        let b = self.mem.read_vec(at, 16).map_err(|_| BAD_POINTER)?;
+        Ok(Rect::from_bytes(b.as_slice().try_into().expect("16 bytes")))
+    }
+
+    fn write_rect_at(&self, at: u64, r: Rect) -> std::result::Result<(), u32> {
+        self.write(at, &r.to_bytes())
+    }
+
+    fn write_slots(&self, at: u64, v: &[u64]) -> std::result::Result<(), u32> {
+        let b: Vec<u8> = v.iter().flat_map(|x| x.to_le_bytes()).collect();
+        self.write(at, &b)
+    }
+
+    // ------------------------------------------------------------ DPI
+
+    fn dpi_call(&self, a: [u64; 12]) -> R {
+        let tid = self.caller_tid();
+        let mut ui = lock(&self.windows);
+        let ds = &mut ui.display;
+        let sys = ds.process.system_dpi;
+        match a[0] {
+            sel::THREAD => Ok(ds.thread(tid).value()),
+            sel::SET_THREAD => {
+                let c = Context::decode(a[1], sys).ok_or(INVALID_PARAMETER)?;
+                let old = ds.thread(tid);
+                ds.threads.insert(tid, c);
+                Ok(old.value())
+            }
+            sel::SET_PROCESS => {
+                ds.process.set_context(a[1])?;
+                ds.threads.clear();
+                Ok(1)
+            }
+            sel::SET_SHCORE => {
+                let hr = ds.process.set_shcore(a[1] as u32);
+                if hr == 0 {
+                    ds.threads.clear();
+                }
+                Ok(u64::from(hr))
+            }
+            sel::SET_AWARE => {
+                ds.process.set_dpi_aware();
+                Ok(1)
+            }
+            sel::PROCESS => Ok(u64::from(ds.process.level())),
+            sel::VALID => Context::decode(a[1], sys).map(|_| 1).ok_or(INVALID_PARAMETER),
+            sel::AWARENESS => Context::decode(a[1], sys).map(|c| c.awareness.level() as u64).ok_or(INVALID_PARAMETER),
+            sel::CONTEXT_DPI => Context::decode(a[1], sys).map(|c| u64::from(c.dpi_value())).ok_or(INVALID_PARAMETER),
+            sel::EQUAL => dpi::equal(a[1], a[2], sys).map(u64::from).ok_or(INVALID_PARAMETER),
+            sel::WINDOW | sel::WINDOW_DPI => {
+                if a[1] == DESKTOP_HWND {
+                    let d = ds.topology.primary_dpi();
+                    return Ok(if a[0] == sel::WINDOW { 0x12 } else { u64::from(d) });
+                }
+                let Desktop { windows, display, .. } = &*ui;
+                let w = windows.get(a[1])?;
+                Ok(if a[0] == sel::WINDOW {
+                    window_context(display, w).value()
+                } else {
+                    u64::from(window_dpi(display, w))
+                })
+            }
+            sel::SYSTEM => Ok(u64::from(context_dpi(ds, ds.thread(tid)))),
+            sel::MANIFEST => {
+                let aw = match a[1] {
+                    1 => Some(Awareness::Unaware),
+                    2 => Some(Awareness::System),
+                    3 => Some(Awareness::PerMonitor),
+                    4 => Some(Awareness::PerMonitorV2),
+                    _ => None,
+                };
+                ds.process.from_manifest(aw, a[2] != 0);
+                Ok(1)
+            }
+            sel::NONCLIENT => {
+                ui.windows.get(a[1])?;
+                Ok(1)
+            }
+            _ => Err(INVALID_PARAMETER),
+        }
+    }
+
+    // ------------------------------------------------------------ metrics
+
+    /// The DPI and view a metrics call is for.
+    fn metrics_at(&self, d: u64, for_dpi: bool) -> (u32, View) {
+        let tid = self.caller_tid();
+        let ui = lock(&self.windows);
+        let ds = &ui.display;
+        let c = ds.thread(tid);
+        let at = if for_dpi { d as u32 } else { context_dpi(ds, c) };
+        (at, ds.view(c))
+    }
+
+    fn metrics_call(&self, a: [u64; 12]) -> R {
+        let (d, view) = self.metrics_at(a[1], a[2] != 0);
+        let ui = lock(&self.windows);
+        let s = screen(&ui.display, view);
+        let (v, e) = metrics::metric(a[0] as i32, d, &s);
+        if e != 0 {
+            return Err(e);
+        }
+        Ok(u64::from(v as u32))
+    }
+
+    /// `[record*, style, menu, ex, dpi, for_dpi]`: the frame's thickness on
+    /// each side into the record; user32 grows the RECT itself.
+    fn adjust_call(&self, a: [u64; 12]) -> R {
+        if a[5] != 0 && a[4] as u32 == 0 {
+            return Err(INVALID_PARAMETER);
+        }
+        let (d, _) = self.metrics_at(a[4], a[5] != 0);
+        let f = metrics::frame(a[1] as u32, a[3] as u32, a[2] != 0, d);
+        self.write_slots(a[0], &f.map(|v| v as i64 as u64))?;
+        Ok(1)
+    }
+
+    /// SystemParametersInfo(ForDpi)'s subset (D343): the work area, the
+    /// non-client metrics, the icon title font and the icon metrics.
+    fn spi_call(&self, a: [u64; 12]) -> R {
+        const SPI_GETICONTITLELOGFONT: u64 = 0x1F;
+        const SPI_GETNONCLIENTMETRICS: u64 = 0x29;
+        const SPI_GETICONMETRICS: u64 = 0x2D;
+        const SPI_GETWORKAREA: u64 = 0x30;
+        let (action, pv, for_dpi, ansi) = (a[0], a[2], a[5] != 0, a[6] != 0);
+        if for_dpi && !matches!(action, SPI_GETICONTITLELOGFONT | SPI_GETNONCLIENTMETRICS | SPI_GETICONMETRICS) {
+            return Err(INVALID_PARAMETER);
+        }
+        let (d, view) = self.metrics_at(a[4], for_dpi);
+        let d = if d == 0 { dpi::BASE } else { d };
+        if pv == 0 {
+            return Err(BAD_POINTER);
+        }
+        match action {
+            SPI_GETWORKAREA => {
+                let ui = lock(&self.windows);
+                let w = screen(&ui.display, view).work;
+                drop(ui);
+                self.write_rect_at(pv, w)?;
+                Ok(1)
+            }
+            SPI_GETNONCLIENTMETRICS => {
+                let cb = self.mem.read_u32(pv).map_err(|_| BAD_POINTER)?;
+                let full = if ansi { 344 } else { 504 };
+                // The size before iPaddedBorderWidth is the only other one
+                // taken; any other fails without an error (run r1).
+                if cb != full && cb != full - 4 {
+                    return Ok(0);
+                }
+                let n = metrics::nonclient(d);
+                let b = if ansi { n.bytes_a(cb) } else { n.bytes_w(cb) };
+                self.write(pv, &b)?;
+                Ok(1)
+            }
+            SPI_GETICONTITLELOGFONT => {
+                let f = metrics::icon_title_font(d);
+                if ansi {
+                    self.write(pv, &f.logfont_a())?
+                } else {
+                    self.write(pv, &f.logfont_w())?
+                }
+                Ok(1)
+            }
+            SPI_GETICONMETRICS => {
+                let cb = self.mem.read_u32(pv).map_err(|_| BAD_POINTER)?;
+                let full = if ansi { 76 } else { 108 };
+                if cb != full {
+                    return Ok(0);
+                }
+                let sp = metrics::icon_spacing(d);
+                let f = metrics::icon_title_font(d);
+                let mut b = Vec::new();
+                for v in [cb as i32, sp, sp, 1] {
+                    b.extend_from_slice(&v.to_le_bytes());
+                }
+                if ansi {
+                    b.extend_from_slice(&f.logfont_a());
+                } else {
+                    b.extend_from_slice(&f.logfont_w());
+                }
+                self.write(pv, &b)?;
+                Ok(1)
+            }
+            _ => {
+                self.log(&format!("SystemParametersInfo: action {action:#x} not provided (D343)"));
+                Err(50)
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ monitors
+
+    fn monitors_call(&self, a: [u64; 12]) -> R {
+        let (out, cap, clip) = (a[0], a[1], a[2]);
+        let clip = if clip != 0 { Some(self.read_rect_at(clip)?) } else { None };
+        let tid = self.caller_tid();
+        let ui = lock(&self.windows);
+        let ds = &ui.display;
+        let view = ds.thread_view(tid);
+        let mut list = Vec::new();
+        for (m, r) in ds.topology.monitors().iter().zip(ds.topology.rects(view)) {
+            let r = match clip {
+                Some(c) => r.intersect(&c),
+                None => r,
+            };
+            if r.is_empty() {
+                continue;
+            }
+            list.push((m.handle, r));
+        }
+        drop(ui);
+        for (i, (h, r)) in list.iter().enumerate().take(cap as usize) {
+            let mut b = [0u8; 24];
+            b[..8].copy_from_slice(&h.to_le_bytes());
+            b[8..].copy_from_slice(&r.to_bytes());
+            self.write(out + 24 * i as u64, &b)?;
+        }
+        Ok(list.len() as u64)
+    }
+
+    fn monitor_info(&self, a: [u64; 12]) -> R {
+        let (h, info, ansi, cb) = (a[0], a[1], a[2] != 0, a[3] as u32);
+        let ex = if ansi { 72 } else { 104 };
+        if cb != 40 && cb != ex {
+            return Err(INVALID_PARAMETER);
+        }
+        let tid = self.caller_tid();
+        let ui = lock(&self.windows);
+        let ds = &ui.display;
+        let view = ds.thread_view(tid);
+        let m = ds.topology.get(h).ok_or(INVALID_MONITOR)?;
+        let (r, w) = ds.topology.rect_of(h, view).ok_or(INVALID_MONITOR)?;
+        let primary = ds.topology.primary().is_some_and(|p| p.handle == h);
+        let device = format!(r"\\.\DISPLAY{}", m.device);
+        drop(ui);
+        let mut b = Vec::with_capacity(cb as usize);
+        b.extend_from_slice(&cb.to_le_bytes());
+        b.extend_from_slice(&r.to_bytes());
+        b.extend_from_slice(&w.to_bytes());
+        b.extend_from_slice(&u32::from(primary).to_le_bytes());
+        if cb == ex {
+            if ansi {
+                let mut n = [0u8; 32];
+                n[..device.len()].copy_from_slice(device.as_bytes());
+                b.extend_from_slice(&n);
+            } else {
+                let mut n = [0u8; 64];
+                for (i, u) in device.encode_utf16().enumerate() {
+                    n[2 * i..2 * i + 2].copy_from_slice(&u.to_le_bytes());
+                }
+                b.extend_from_slice(&n);
+            }
+        }
+        self.write(info, &b)?;
+        Ok(1)
+    }
+
+    /// MonitorFromPoint/Rect/Window (run r3): flags above 2 are
+    /// ERROR_INVALID_FLAGS; an empty or reversed rectangle is its
+    /// top-left point; a NULL window is no window, a bad one
+    /// ERROR_INVALID_WINDOW_HANDLE; a minimized window counts at its
+    /// restored rectangle.
+    fn monitor_from(&self, a: [u64; 12]) -> R {
+        let (kind, flags) = (a[0], a[3] as u32);
+        if flags > 2 {
+            return Err(INVALID_FLAGS);
+        }
+        let tid = self.caller_tid();
+        let rect = if kind == 1 && a[1] != 0 { Some(self.read_rect_at(a[1])?) } else { None };
+        let ui = lock(&self.windows);
+        let ds = &ui.display;
+        let t = &ds.topology;
+        let view = ds.thread_view(tid);
+        let found = match kind {
+            0 => t.from_point(view, a[1] as i32, a[2] as i32, flags),
+            1 => {
+                let r = rect.unwrap_or_default();
+                let r = Rect::new(r.left.min(r.right), r.top.min(r.bottom), r.left.max(r.right), r.top.max(r.bottom));
+                if r.is_empty() { t.from_point(view, r.left, r.top, flags) } else { t.from_rect(view, &r, flags) }
+            }
+            _ => {
+                let hwnd = a[1];
+                if hwnd == DESKTOP_HWND {
+                    t.primary().map(|m| m.handle)
+                } else if hwnd == 0 {
+                    if flags == topology::DEFAULTTONULL { None } else { t.primary().map(|m| m.handle) }
+                } else {
+                    let w = ui.windows.get(hwnd)?;
+                    let wv = window_view(ds, w);
+                    let r = if w.geo.state == ShowState::Minimized { w.geo.normal } else { w.geo.rect };
+                    t.from_rect(wv, &r, flags)
+                }
+            }
+        };
+        Ok(found.unwrap_or(0))
+    }
+
+    /// `[hmonitor, type, ...]`: the value is `HRESULT << 32 | value`.
+    fn monitor_dpi(&self, a: [u64; 12]) -> R {
+        let ui = lock(&self.windows);
+        let t = &ui.display.topology;
+        let factor = |dpi: u32| -> u64 {
+            // DEVICE_SCALE_FACTOR: the nearest of Windows' values.
+            const F: [u32; 16] = [100, 120, 125, 140, 150, 160, 175, 180, 200, 225, 250, 300, 350, 400, 450, 500];
+            let pct = dpi * 100 / dpi::BASE;
+            u64::from(*F.iter().min_by_key(|f| f.abs_diff(pct)).expect("factors"))
+        };
+        match a[1] {
+            // GetScaleFactorForMonitor: S_OK and 100 even for a bad monitor (run r2).
+            100 => Ok(t.get(a[0]).map_or(100, |m| factor(m.dpi))),
+            101 => Ok(factor(t.primary_dpi())),
+            ty => {
+                let Some(m) = t.get(a[0]) else { return Ok(0x8007_0006u64 << 32) };
+                Ok(match ty {
+                    0 | 1 => u64::from(m.dpi),
+                    // The raw DPI needs the output's physical size, which
+                    // minwine does not take from the scale (run r2: a display
+                    // without one answers ERROR_NOT_SUPPORTED).
+                    2 => 0x8007_0032u64 << 32,
+                    _ => 0x8007_00A0u64 << 32 | 0xFFFF_FFFF,
+                })
+            }
+        }
+    }
+
+    /// A device name argument: `None` (the primary) or a monitor's device
+    /// number; `Err` for a name minwine does not know.
+    fn device_arg(&self, name: u64, ansi: bool) -> std::result::Result<Option<u32>, u32> {
+        if name == 0 {
+            return Ok(None);
+        }
+        let s = if ansi {
+            let mut v = Vec::new();
+            for i in 0..64u64 {
+                let c = self.mem.read_vec(name + i, 1).map_err(|_| BAD_POINTER)?[0];
+                if c == 0 {
+                    break;
+                }
+                v.push(c);
+            }
+            String::from_utf8_lossy(&v).into_owned()
+        } else {
+            nt_layer::windows::wide(&*self.mem, name)?
+        };
+        let lower = s.to_ascii_lowercase();
+        let n = lower.strip_prefix(r"\\.\display").and_then(|n| n.parse::<u32>().ok()).ok_or(0u32)?;
+        Ok(Some(n))
+    }
+
+    /// EnumDisplayDevices (run r3): adapters `\\.\DISPLAYn` (primary first,
+    /// ATTACHED_TO_DESKTOP and PRIMARY_DEVICE), each with one monitor
+    /// `\\.\DISPLAYn\Monitor0` (ACTIVE and ATTACHED).
+    fn display_device(&self, a: [u64; 12]) -> R {
+        let (name, index, out, ansi) = (a[0], a[1] as u32, a[2], a[4] != 0);
+        let dev = self.device_arg(name, ansi).map_err(|_| 0u32)?;
+        let ui = lock(&self.windows);
+        let t = &ui.display.topology;
+        let mut devices: Vec<_> = t.monitors().iter().collect();
+        devices.sort_by_key(|m| m.device);
+        let primary = t.primary().map(|m| m.handle);
+        let (dname, string, flags) = match dev {
+            None => {
+                let Some(m) = devices.get(index as usize) else { return Ok(0) };
+                let f = 1 | if Some(m.handle) == primary { 4 } else { 0 };
+                (format!(r"\\.\DISPLAY{}", m.device), "minwine Wayland display".to_string(), f)
+            }
+            Some(n) => {
+                let Some(m) = t.by_device(n) else { return Ok(0) };
+                if index != 0 {
+                    return Ok(0);
+                }
+                (format!(r"\\.\DISPLAY{n}\Monitor0"), m.output.name.clone(), 3)
+            }
+        };
+        drop(ui);
+        let cb = self.mem.read_u32(out).map_err(|_| BAD_POINTER)?;
+        let mut b = Vec::new();
+        b.extend_from_slice(&cb.to_le_bytes());
+        let text = |s: &str, chars: usize, b: &mut Vec<u8>| {
+            let mut v: Vec<u8> = if ansi {
+                s.bytes().take(chars - 1).collect()
+            } else {
+                s.encode_utf16().take(chars - 1).flat_map(|u| u.to_le_bytes()).collect()
+            };
+            v.resize(chars * if ansi { 1 } else { 2 }, 0);
+            b.extend_from_slice(&v);
+        };
+        text(&dname, 32, &mut b);
+        text(&string, 128, &mut b);
+        b.extend_from_slice(&(flags as u32).to_le_bytes());
+        text("", 128, &mut b);
+        text("", 128, &mut b);
+        // A small cb is taken (run r3, device-small-cb): write what fits.
+        let n = (cb as usize).clamp(4, b.len());
+        self.write(out, &b[..n])?;
+        Ok(1)
+    }
+
+    /// The DEVMODEW (or DEVMODEA) bytes of a mode (run r2, enum-*).
+    fn devmode(m: Mode, pos: (i32, i32), current: bool, ex: bool, ansi: bool) -> Vec<u8> {
+        let name = if current { "CDD" } else { "cdd" };
+        let mut b = Vec::new();
+        if ansi {
+            let mut n = [0u8; 32];
+            n[..name.len()].copy_from_slice(name.as_bytes());
+            b.extend_from_slice(&n);
+        } else {
+            let mut n = [0u8; 64];
+            for (i, u) in name.encode_utf16().enumerate() {
+                n[2 * i..2 * i + 2].copy_from_slice(&u.to_le_bytes());
+            }
+            b.extend_from_slice(&n);
+        }
+        let size: u16 = match (ansi, ex) {
+            (true, _) => 124,
+            (false, false) => 188,
+            (false, true) => 220,
+        };
+        let fields: u32 = if current { 0x207C_00A0 } else { 0x007C_0080 };
+        b.extend_from_slice(&0x0401u16.to_le_bytes()); // dmSpecVersion
+        b.extend_from_slice(&0u16.to_le_bytes()); // dmDriverVersion
+        b.extend_from_slice(&size.to_le_bytes());
+        b.extend_from_slice(&0u16.to_le_bytes()); // dmDriverExtra
+        b.extend_from_slice(&fields.to_le_bytes());
+        let (px, py) = if current { pos } else { (0, 0) };
+        for v in [px, py, 0, 0] {
+            b.extend_from_slice(&v.to_le_bytes());
+        }
+        b.extend_from_slice(&[0u8; 10]); // dmColor .. dmCollate
+        b.extend_from_slice(&vec![0u8; if ansi { 32 } else { 64 }]); // dmFormName
+        b.extend_from_slice(&0u16.to_le_bytes()); // dmLogPixels
+        for v in [m.bpp, m.width as u32, m.height as u32, 0, m.hz] {
+            b.extend_from_slice(&v.to_le_bytes());
+        }
+        if !ansi && ex {
+            b.extend_from_slice(&[0u8; 32]);
+        }
+        b
+    }
+
+    fn display_settings(&self, a: [u64; 12]) -> R {
+        const ENUM_CURRENT: u32 = 0xFFFF_FFFF;
+        const ENUM_REGISTRY: u32 = 0xFFFF_FFFE;
+        let (name, mode, out, ex, ansi) = (a[0], a[1] as u32, a[2], a[4] != 0, a[5] != 0);
+        let Ok(dev) = self.device_arg(name, ansi) else { return Ok(0) };
+        let ui = lock(&self.windows);
+        let t = &ui.display.topology;
+        let m = match dev {
+            None => t.primary(),
+            Some(n) => t.by_device(n),
+        };
+        let Some(m) = m.cloned() else { return Ok(0) };
+        let pos = t.rect_of(m.handle, View::Physical).map_or((0, 0), |(r, _)| (r.left, r.top));
+        drop(ui);
+        let (md, current) = match mode {
+            ENUM_CURRENT => (m.mode(), true),
+            ENUM_REGISTRY => (m.native(), true),
+            i => match m.modes().get(i as usize) {
+                Some(x) => (*x, false),
+                None => return Ok(0),
+            },
+        };
+        self.write(out, &Self::devmode(md, pos, current, ex, ansi))?;
+        Ok(1)
+    }
+
+    /// ChangeDisplaySettings(Ex) (D342, run r2): the mode is emulated for
+    /// this process (the monitor looks that size) and the output never
+    /// changes; the registry mode stays the output's.
+    fn change_display(&self, a: [u64; 12]) -> R {
+        const DISP_CHANGE_FAILED: i64 = -1;
+        const DISP_CHANGE_BADMODE: i64 = -2;
+        const DISP_CHANGE_BADPARAM: i64 = -5;
+        const CDS_TEST: u32 = 2;
+        const CDS_KNOWN: u32 = 0x7000_003F;
+        let (name, dm, hwnd, flags, ansi) = (a[0], a[1], a[2], a[3] as u32, a[5] != 0);
+        let r = |v: i64| Ok(v as u64);
+        // Unknown flags: DISP_CHANGE_FAILED with ERROR_INVALID_PARAMETER
+        // (user32 turns this error into -1, run r2 cds-allflags).
+        let _ = DISP_CHANGE_FAILED;
+        if flags & !(CDS_KNOWN | 0x300) != 0 {
+            return Err(INVALID_PARAMETER);
+        }
+        if flags & 0x300 != 0 || hwnd != 0 {
+            return r(DISP_CHANGE_BADPARAM);
+        }
+        let Ok(dev) = self.device_arg(name, ansi) else { return r(DISP_CHANGE_BADPARAM) };
+        let mut ui = lock(&self.windows);
+        let t = &ui.display.topology;
+        let Some(m) = (match dev {
+            None => t.primary(),
+            Some(n) => t.by_device(n),
+        })
+        .cloned() else {
+            return r(DISP_CHANGE_BADPARAM);
+        };
+        let target = if dm == 0 {
+            None
+        } else {
+            drop(ui);
+            // DEVMODEW/A: the device name (64 or 32 bytes), then dmSize at +4,
+            // dmFields at +8, the form name (as long as the device name) at
+            // +38, and dmBitsPerPel to dmDisplayFrequency after it.
+            let off = if ansi { 32 } else { 64 };
+            let at = 2 * off + 40;
+            let b = self.mem.read_vec(dm, at + 20).map_err(|_| BAD_POINTER)?;
+            let u16_at = |i: usize| u16::from_le_bytes([b[i], b[i + 1]]);
+            let u32_at = |i: usize| u32::from_le_bytes(b[i..i + 4].try_into().expect("4"));
+            let size = u16_at(off + 4) as usize;
+            if size < at + 20 {
+                return r(DISP_CHANGE_BADMODE);
+            }
+            let fields = u32_at(off + 8);
+            let cur = m.mode();
+            let mut want = cur;
+            if fields & 0x40000 != 0 {
+                want.bpp = u32_at(at);
+            }
+            if fields & 0x80000 != 0 {
+                want.width = u32_at(at + 4) as i32;
+            }
+            if fields & 0x100000 != 0 {
+                want.height = u32_at(at + 8) as i32;
+            }
+            let freq = if fields & 0x400000 != 0 { u32_at(at + 16) } else { 0 };
+            let found = m.modes().into_iter().find(|x| {
+                x.bpp == want.bpp && x.width == want.width && x.height == want.height && (freq <= 1 || x.hz == freq)
+            });
+            let Some(found) = found else { return r(DISP_CHANGE_BADMODE) };
+            ui = lock(&self.windows);
+            Some(found)
+        };
+        if flags & CDS_TEST != 0 {
+            return r(0);
+        }
+        let now = self.time().interrupt_time() / 10_000;
+        if ui.display.topology.emulate(m.handle, target) {
+            let mode = ui.display.topology.get(m.handle).map(|x| x.mode()).unwrap_or(m.native());
+            let lp = (mode.width as u32 & 0xFFFF) | ((mode.height as u32 & 0xFFFF) << 16);
+            for (h, _) in ui.windows.all_windows() {
+                queue_private(&mut ui, h, WM_DISPLAYCHANGE, u64::from(mode.bpp), u64::from(lp), now);
+            }
+        }
+        r(0)
+    }
+
+    // ------------------------------------------------------------ geometry queries
+
+    /// Window `hwnd`'s rectangle in the calling thread's view.
+    fn rect_for_caller(&self, ui: &Desktop, tid: u32, hwnd: u64) -> std::result::Result<Rect, u32> {
+        let ds = &ui.display;
+        let view = ds.thread_view(tid);
+        if hwnd == DESKTOP_HWND {
+            return Ok(ds.topology.primary().and_then(|m| ds.topology.rect_of(m.handle, view)).unwrap_or_default().0);
+        }
+        let w = ui.windows.get(hwnd)?;
+        let wv = window_view(ds, w);
+        if w.geo.state == ShowState::Minimized {
+            return Ok(w.geo.rect);
+        }
+        Ok(ds.topology.rect(wv, view, &w.geo.rect))
+    }
+
+    /// The client rectangle's top-left in screen coordinates of the
+    /// calling thread's view (the desktop and 0: the origin).
+    fn client_origin(&self, ui: &Desktop, tid: u32, hwnd: u64) -> std::result::Result<(i32, i32), u32> {
+        if hwnd == 0 || hwnd == DESKTOP_HWND {
+            return Ok((0, 0));
+        }
+        let ds = &ui.display;
+        let w = ui.windows.get(hwnd)?;
+        let c = w.geo.client_screen();
+        if w.geo.state == ShowState::Minimized {
+            return Ok((c.left, c.top));
+        }
+        Ok(ds.topology.point(window_view(ds, w), ds.thread_view(tid), c.left, c.top))
+    }
+
+    fn window_rect(&self, a: [u64; 12]) -> R {
+        let tid = self.caller_tid();
+        let r = {
+            let ui = lock(&self.windows);
+            self.rect_for_caller(&ui, tid, a[0])?
+        };
+        self.write_rect_at(a[1], r)?;
+        Ok(1)
+    }
+
+    /// The client size in the calling thread's view (GetClientRect).
+    pub(crate) fn client_size_for_caller(&self, hwnd: u64) -> std::result::Result<(i32, i32), u32> {
+        self.display_ready();
+        let tid = self.caller_tid();
+        let ui = lock(&self.windows);
+        let ds = &ui.display;
+        if hwnd == DESKTOP_HWND {
+            let r = self.rect_for_caller(&ui, tid, hwnd)?;
+            return Ok((r.width(), r.height()));
+        }
+        let w = ui.windows.get(hwnd)?;
+        let (cw, ch) = (w.geo.client.width().max(0), w.geo.client.height().max(0));
+        let (wv, cv) = (window_view(ds, w), ds.thread_view(tid));
+        if wv == cv {
+            return Ok((cw, ch));
+        }
+        Ok(ds.topology.size(window_monitor(ds, w), wv, cv, cw, ch))
+    }
+
+    /// MapWindowPoints: the value is LOWORD the x offset, HIWORD the y
+    /// offset (run r2, map-*).
+    fn map_points(&self, a: [u64; 12]) -> R {
+        let tid = self.caller_tid();
+        let (from, to, pts, count) = (a[0], a[1], a[2], a[3] as u32);
+        let (fx, fy, tx, ty) = {
+            let ui = lock(&self.windows);
+            let (fx, fy) = self.client_origin(&ui, tid, from)?;
+            let (tx, ty) = self.client_origin(&ui, tid, to)?;
+            (fx, fy, tx, ty)
+        };
+        let (dx, dy) = (fx - tx, fy - ty);
+        for i in 0..u64::from(count.min(0x1_0000)) {
+            let at = pts + 8 * i;
+            let x = self.mem.read_u32(at).map_err(|_| BAD_POINTER)? as i32;
+            let y = self.mem.read_u32(at + 4).map_err(|_| BAD_POINTER)? as i32;
+            self.write(at, &(x.wrapping_add(dx)).to_le_bytes())?;
+            self.write(at + 4, &(y.wrapping_add(dy)).to_le_bytes())?;
+        }
+        Ok(u64::from((dx as u32 & 0xFFFF) | ((dy as u32 & 0xFFFF) << 16)))
+    }
+
+    fn window_state(&self, a: [u64; 12]) -> R {
+        if a[0] == DESKTOP_HWND {
+            return Ok(0);
+        }
+        let ui = lock(&self.windows);
+        let w = ui.windows.get(a[0])?;
+        Ok(u64::from(match a[1] {
+            0 => w.geo.state == ShowState::Minimized,
+            _ => w.geo.state == ShowState::Maximized,
+        }))
+    }
+
+    // ------------------------------------------------------------ SetWindowPos
+
+    fn read_windowpos(&self, at: u64) -> std::result::Result<(u64, u64, Rect, u32), u32> {
+        let b = self.mem.read_vec(at, 40).map_err(|_| BAD_POINTER)?;
+        let q = |i: usize| u64::from_le_bytes(b[i..i + 8].try_into().expect("8"));
+        let d = |i: usize| i32::from_le_bytes(b[i..i + 4].try_into().expect("4"));
+        Ok((q(0), q(8), Rect::sized(d(16), d(20), d(24), d(28)), d(32) as u32))
+    }
+
+    fn write_windowpos(&self, at: u64, hwnd: u64, after: u64, r: Rect, flags: u32) -> std::result::Result<(), u32> {
+        let mut b = [0u8; 40];
+        b[..8].copy_from_slice(&hwnd.to_le_bytes());
+        b[8..16].copy_from_slice(&after.to_le_bytes());
+        for (i, v) in [r.left, r.top, r.width(), r.height(), flags as i32].into_iter().enumerate() {
+            b[16 + 4 * i..20 + 4 * i].copy_from_slice(&v.to_le_bytes());
+        }
+        self.write(at, &b)
+    }
+
+    /// `[hwnd, after, x, y, cx, cy, flags, WINDOWPOS*, source]`.
+    fn pos_begin(&self, a: [u64; 12]) -> R {
+        let (hwnd, after, flags) = (a[0], a[1], a[6] as u32);
+        if hwnd == DESKTOP_HWND {
+            return Ok(0);
+        }
+        let mut a = a;
+        if a[8] == pos::FROM_COMPOSITOR {
+            // The compositor's report may be stale by now: take its size as
+            // it is (D341), and drop the work when the client already has it.
+            let Some((lw, lh, pw, ph, _)) = self.native_place(hwnd) else { return Ok(0) };
+            let mut ui = lock(&self.windows);
+            let w = ui.windows.get_mut(hwnd)?;
+            if w.geo.state == ShowState::Minimized || w.geo.fullscreen {
+                return Ok(0);
+            }
+            let (cw, ch) = client_from_compositor(&ui.display, ui.windows.get(hwnd)?, lw, lh, pw, ph);
+            let w = ui.windows.get_mut(hwnd)?;
+            w.geo.asked = (lw, lh);
+            if (cw, ch) == (w.geo.client.width(), w.geo.client.height()) && a[6] as u32 & SWP_NOMOVE != 0 {
+                return Ok(0);
+            }
+            let r = w.geo.rect;
+            a[4] = (cw + r.width() - w.geo.client.width()) as i64 as u64;
+            a[5] = (ch + r.height() - w.geo.client.height()) as i64 as u64;
+        }
+        let tid = self.caller_tid();
+        let mut ui = lock(&self.windows);
+        let w = ui.windows.get(hwnd)?;
+        if flags & !SWP_VALID != 0 {
+            return Err(INVALID_FLAGS);
+        }
+        if w.owner.tid != tid {
+            // Another thread's window: user32 sends the call to it.
+            return Ok(256);
+        }
+        // The arguments are in the caller's view; the window keeps its own.
+        let ds = &ui.display;
+        let (wv, cv) = (window_view(ds, w), ds.thread_view(tid));
+        // Negative sizes are 0 before WM_WINDOWPOSCHANGING (run r2, spw-trace-negative).
+        let (x, y, cx, cy) = (a[2] as i32, a[3] as i32, (a[4] as i32).max(0), (a[5] as i32).max(0));
+        let r = if wv == cv || flags & SWP_STATECHANGED != 0 {
+            Rect::sized(x, y, cx, cy)
+        } else {
+            let mon = window_monitor(ds, w);
+            let (px, py) = ds.topology.point(cv, wv, x, y);
+            let (pw, ph) = ds.topology.size(mon, cv, wv, cx, cy);
+            Rect::sized(px, py, pw, ph)
+        };
+        let p = PendingPos {
+            from_compositor: a[8] == pos::FROM_COMPOSITOR,
+            old_rect: w.geo.rect,
+            old_client: w.geo.client,
+            old_visible: w.visible,
+            rect: w.geo.rect,
+            flags,
+            state: w.geo.pending.and_then(|p| p.state),
+            old_state: w.geo.state,
+        };
+        ui.windows.get_mut(hwnd)?.geo.pending = Some(p);
+        drop(ui);
+        self.write_windowpos(a[7], hwnd, after, r, flags)?;
+        Ok(if flags & SWP_NOSENDCHANGING != 0 { 0 } else { pos::CHANGING } | pos::CHANGED)
+    }
+
+    /// `[hwnd, MINMAXINFO*]`.
+    fn pos_minmax(&self, a: [u64; 12]) -> R {
+        let (mm, sends) = {
+            let ui = lock(&self.windows);
+            let w = ui.windows.get(a[0])?;
+            (default_minmax(&ui.display, w), gets_minmax(w.style))
+        };
+        let b: Vec<u8> = mm.iter().flat_map(|v| v.to_le_bytes()).collect();
+        self.write(a[1], &b)?;
+        Ok(u64::from(sends))
+    }
+
+    fn read_minmax(&self, at: u64) -> std::result::Result<[i32; 10], u32> {
+        let b = self.mem.read_vec(at, 40).map_err(|_| BAD_POINTER)?;
+        let mut v = [0i32; 10];
+        for (i, x) in v.iter_mut().enumerate() {
+            *x = i32::from_le_bytes(b[4 * i..4 * i + 4].try_into().expect("4"));
+        }
+        Ok(v)
+    }
+
+    /// `[WINDOWPOS*, MINMAXINFO* or 0, NCCALCSIZE_PARAMS*]`.
+    fn pos_calc(&self, a: [u64; 12]) -> R {
+        let (hwnd, _after, r, flags) = self.read_windowpos(a[0])?;
+        let mm = if a[1] != 0 { Some(self.read_minmax(a[1])?) } else { None };
+        let mut ui = lock(&self.windows);
+        let w = ui.windows.get_mut(hwnd)?;
+        let Some(mut p) = w.geo.pending else { return Ok(pos::DONE) };
+        let mut nr = w.geo.rect;
+        if flags & SWP_NOMOVE == 0 {
+            nr = Rect::sized(r.left, r.top, nr.width(), nr.height());
+        }
+        if flags & SWP_NOSIZE == 0 {
+            let (mut cx, mut cy) = (r.width().max(0), r.height().max(0));
+            // The track sizes bound a window that is not being minimized
+            // (run r2: a minimized window is 160 by 28 whatever they say).
+            if let Some(m) = mm
+                && p.state != Some(ShowState::Minimized)
+            {
+                cx = cx.clamp(m[6].min(m[8]), m[8].max(m[6]));
+                cy = cy.clamp(m[7].min(m[9]), m[9].max(m[7]));
+            }
+            nr = Rect::sized(nr.left, nr.top, cx, cy);
+        }
+        // A minimized window keeps its place until its state changes; it is
+        // minimized at -32000.
+        if w.geo.state == ShowState::Minimized && flags & SWP_STATECHANGED == 0 {
+            nr = w.geo.rect;
+        }
+        if p.state == Some(ShowState::Minimized) {
+            nr = Rect::sized(ICONIC.0, ICONIC.1, nr.width(), nr.height());
+        }
+        let shows = flags & SWP_SHOWWINDOW != 0 && !w.visible;
+        let hides = flags & SWP_HIDEWINDOW != 0 && w.visible;
+        let topmost = if flags & SWP_NOZORDER != 0 {
+            None
+        } else {
+            match _after {
+                0xFFFF_FFFF_FFFF_FFFF => Some(true),
+                0xFFFF_FFFF_FFFF_FFFE => Some(false),
+                _ => None,
+            }
+        };
+        let topmost_changes = topmost.is_some_and(|t| t != (w.ex_style & WS_EX_TOPMOST != 0));
+        let sized = nr.width() != w.geo.rect.width() || nr.height() != w.geo.rect.height();
+        let changes =
+            nr != w.geo.rect || flags & (SWP_FRAMECHANGED | SWP_STATECHANGED) != 0 || shows || hides || topmost_changes;
+        if !changes {
+            w.geo.pending = None;
+            return Ok(pos::DONE);
+        }
+        if let Some(t) = topmost {
+            if t {
+                w.ex_style |= WS_EX_TOPMOST;
+            } else {
+                w.ex_style &= !WS_EX_TOPMOST;
+            }
+        }
+        p.rect = nr;
+        p.flags = flags;
+        w.geo.pending = Some(p);
+        if sized || flags & SWP_FRAMECHANGED != 0 {
+            // NCCALCSIZE_PARAMS: the new window rectangle, the old one and
+            // the old client rectangle, then the WINDOWPOS.
+            let old = w.geo.rect;
+            let oc = w.geo.client_screen();
+            drop(ui);
+            let mut b = Vec::with_capacity(56);
+            b.extend_from_slice(&nr.to_bytes());
+            b.extend_from_slice(&old.to_bytes());
+            b.extend_from_slice(&oc.to_bytes());
+            b.extend_from_slice(&a[0].to_le_bytes());
+            self.write(a[2], &b)?;
+            return Ok(pos::NCCALC);
+        }
+        Ok(0)
+    }
+
+    /// `[WINDOWPOS*, NCCALCSIZE_PARAMS* or 0]`: apply.
+    fn pos_commit(&self, a: [u64; 12]) -> R {
+        let (hwnd, after, _, _) = self.read_windowpos(a[0])?;
+        let client = if a[1] != 0 { Some(self.read_rect_at(a[1])?) } else { None };
+        let now = self.time().interrupt_time() / 10_000;
+        let (bits, final_flags, final_rect, native) = {
+            let mut ui = lock(&self.windows);
+            let class_style = {
+                let w = ui.windows.get(hwnd)?;
+                ui.windows.class(w.class).map_or(0, |c| c.style)
+            };
+            let Desktop { windows, display, queues } = &mut *ui;
+            let w = windows.get_mut(hwnd)?;
+            let Some(p) = w.geo.pending.take() else { return Ok(0) };
+            let flags = p.flags;
+            let nr = p.rect;
+            // The client: WM_NCCALCSIZE's answer, or where it was in the window.
+            let nc = match client {
+                Some(c) => {
+                    let c = c.offset(-nr.left, -nr.top);
+                    Rect::new(c.left, c.top, c.right.max(c.left), c.bottom.max(c.top))
+                }
+                None => w.geo.client,
+            };
+            let old_client_screen = p.old_client.offset(p.old_rect.left, p.old_rect.top);
+            let p = PendingPos { old_state: w.geo.state, ..p };
+            w.geo.rect = nr;
+            w.geo.client = nc;
+            if let Some(s) = p.state {
+                w.geo.state = s;
+            }
+            match w.geo.state {
+                ShowState::Minimized => w.geo.min_pos = ICONIC,
+                ShowState::Normal => w.geo.normal = nr,
+                ShowState::Maximized => {}
+            }
+            let mut native = Native { hwnd, ..Native::default() };
+            let was_visible = w.visible;
+            if flags & SWP_SHOWWINDOW != 0 && !was_visible {
+                w.visible = true;
+                w.style |= WS_VISIBLE;
+                native.show = Some(true);
+                w.geo.settling = 8;
+            } else if flags & SWP_HIDEWINDOW != 0 && was_visible {
+                w.visible = false;
+                w.style &= !WS_VISIBLE;
+                w.validate(None);
+                w.internal = false;
+                w.frame = false;
+                native.show = Some(false);
+            }
+            // The client's size and the paint it needs (D336).
+            let (cw, ch) = (nc.width(), nc.height());
+            let resized = (cw, ch) != (p.old_client.width(), p.old_client.height());
+            let mut kick = false;
+            if resized {
+                kick |= w.resized(cw, ch, class_style);
+            } else {
+                w.width = cw;
+                w.height = ch;
+            }
+            let redraw = w.visible && flags & SWP_NOREDRAW == 0;
+            if !redraw {
+                w.validate(None);
+            }
+            // SWP_NOCOPYBITS: none of the old client is kept (run r2,
+            // spw-update-nocopybits).
+            if redraw && resized && flags & 0x100 != 0 {
+                kick |= w.invalidate(None, true);
+            }
+            // A visible window whose frame changes (sized, framed anew, or
+            // moved while maximized) gets WM_NCPAINT and WM_ERASEBKGND over
+            // its client; the area gained stays invalid (D336; run r2:
+            // spw-trace-*, spw-update-*).
+            let sized = (nr.width(), nr.height()) != (p.old_rect.width(), p.old_rect.height());
+            let moved_max = w.geo.state == ShowState::Maximized && nr != p.old_rect;
+            let iconic = w.geo.state == ShowState::Minimized;
+            if redraw && !iconic && (sized || flags & SWP_FRAMECHANGED != 0 || moved_max) {
+                w.geo.erase_once = true;
+                w.frame = true;
+            }
+            let shown = native.show == Some(true);
+            if shown {
+                kick |= w.invalidate(None, true);
+            }
+            if redraw && shown && w.geo.state != ShowState::Minimized {
+                w.frame = true;
+            }
+            let erase = redraw && (w.frame || w.geo.erase_once || (w.erase && !w.update.is_empty()));
+            // The flags WM_WINDOWPOSCHANGED sees (run r2, swp: items).
+            let mut f = flags;
+            if (cw, ch) == (p.old_client.width(), p.old_client.height()) {
+                f |= SWP_NOCLIENTSIZE;
+            }
+            let ncs = nc.offset(nr.left, nr.top);
+            if (ncs.left, ncs.top) == (old_client_screen.left, old_client_screen.top) {
+                f |= SWP_NOCLIENTMOVE;
+            }
+            if !w.visible && !was_visible {
+                f |= SWP_NOREDRAW;
+            }
+            let tool = w.ex_style & WS_EX_TOOLWINDOW != 0;
+            if flags & SWP_SHOWWINDOW != 0 {
+                if was_visible {
+                    f &= !SWP_SHOWWINDOW;
+                } else if !tool {
+                    f |= 0x1000_0000
+                        | if flags & SWP_NOACTIVATE != 0 && flags & SWP_STATECHANGED == 0 { 0x4000_0000 } else { 0 };
+                }
+            }
+            if flags & SWP_HIDEWINDOW != 0 {
+                f |= SWP_NOZORDER;
+                if !tool {
+                    f |= 0x2000_0000;
+                }
+            }
+            if flags & SWP_STATECHANGED != 0 && w.geo.state == ShowState::Maximized {
+                f |= SWP_NOZORDER;
+            }
+            // HWND_TOP for a window on top changes no z-order (run r2, spw-trace-fs-cover).
+            if after == 0 && flags & (SWP_STATECHANGED | SWP_SHOWWINDOW | SWP_HIDEWINDOW) == 0 {
+                f |= SWP_NOZORDER;
+            }
+            // A hidden window minimized keeps "no client size" (run r2, cs-trace-minimize).
+            if !w.visible && w.geo.state == ShowState::Minimized {
+                f |= SWP_NOCLIENTSIZE;
+            }
+            // The SDL window follows (unless the compositor said so).
+            let tid = w.owner.tid;
+            let (lw, lh, _) = logical_request(display, w);
+            if !p.from_compositor {
+                if let Some(s) = p.state {
+                    let n = match s {
+                        ShowState::Normal => 0,
+                        ShowState::Minimized => 1,
+                        ShowState::Maximized => 2,
+                    };
+                    native.state = Some(n);
+                    // Leaving the minimized state SDL reports a restore first.
+                    if p.old_state == ShowState::Minimized && n == 2 {
+                        w.geo.ask_state(0);
+                    }
+                    w.geo.ask_state(n);
+                }
+                if w.geo.state != ShowState::Minimized && resized && w.geo.asked != (lw, lh) {
+                    native.size = Some((lw, lh));
+                    w.geo.ask_size((lw, lh));
+                }
+            } else if w.geo.state != ShowState::Minimized {
+                w.geo.asked = (lw, lh);
+            }
+            // Fullscreen (D342): a borderless visible window covering its monitor.
+            let mon = window_monitor(display, w);
+            let view = window_view(display, w);
+            let covers = display.topology.rect_of(mon, view).is_some_and(|(m, _)| m == nr);
+            let borderless = w.style & (WS_CAPTION | WS_THICKFRAME) == 0;
+            let fs = w.visible && covers && borderless && w.geo.state == ShowState::Normal;
+            if fs != w.geo.fullscreen {
+                w.geo.fullscreen = fs;
+                native.fullscreen = Some(fs);
+                if !fs && w.geo.state != ShowState::Minimized {
+                    native.size = Some((lw, lh));
+                    w.geo.ask_size((lw, lh));
+                }
+            }
+            let emulated = display.topology.get(mon).is_some_and(|m| m.emulated.is_some());
+            let fit = fs && emulated;
+            if kick && w.phase == nt_layer::windows::Phase::Live {
+                queues.invalidated(tid, now);
+            }
+            let mut bits = pos::CHANGED;
+            if erase {
+                bits |= pos::ERASE;
+            }
+            // A shown window is asked its size again (it maps at its first).
+            if native.show == Some(true) && w.geo.state != ShowState::Minimized && native.size.is_none() {
+                native.size = Some(w.geo.asked);
+            }
+            crate::paint::resize_frame(&self.frames, hwnd, cw.min(16384), ch.min(16384));
+            crate::paint::set_fit(&self.frames, hwnd, fit);
+            (bits, f, nr, native)
+        };
+        self.write_windowpos(a[0], hwnd, after, final_rect, final_flags)?;
+        self.apply_native(native);
+        Ok(bits)
+    }
+
+    fn apply_native(&self, n: Native) {
+        if let Some(s) = n.state
+            && s != 0
+        {
+            self.video(Video::State { id: n.hwnd, state: s });
+        }
+        if let Some(on) = n.fullscreen {
+            self.video(Video::Fullscreen { id: n.hwnd, on });
+        }
+        if n.state == Some(0) {
+            self.video(Video::State { id: n.hwnd, state: 0 });
+        }
+        if let Some(v) = n.show {
+            self.video(Video::Show { id: n.hwnd, visible: v });
+        }
+        if let Some((w, h)) = n.size {
+            self.video(Video::Resize { id: n.hwnd, width: w, height: h });
+        }
+    }
+
+    /// `[hwnd, WINDOWPOS*, record*]`: DefWindowProc's WM_WINDOWPOSCHANGED
+    /// (run r2: WM_MOVE unless SWP_NOCLIENTMOVE, WM_SIZE unless
+    /// SWP_NOCLIENTSIZE, both while the window still needs them, then
+    /// WM_SIZE first; a visible window needs them no more).
+    fn pos_default(&self, a: [u64; 12]) -> R {
+        let (_, _, _, flags) = self.read_windowpos(a[1])?;
+        let (bits, mv, wp, sz) = {
+            let mut ui = lock(&self.windows);
+            let w = ui.windows.get_mut(a[0])?;
+            let need = w.geo.need_size;
+            let mut bits = 0;
+            if flags & SWP_NOCLIENTMOVE == 0 || need {
+                bits |= pos::MOVE;
+            }
+            if flags & SWP_NOCLIENTSIZE == 0 || need {
+                bits |= pos::SIZE;
+            }
+            // Only messages both due because the window still needs them come
+            // WM_SIZE first (run r2: cs-trace-maximize).
+            if need && flags & (SWP_NOCLIENTMOVE | SWP_NOCLIENTSIZE) == SWP_NOCLIENTMOVE | SWP_NOCLIENTSIZE {
+                bits |= 512;
+            }
+            if w.visible {
+                w.geo.need_size = false;
+            }
+            let c = w.geo.client_screen();
+            let mv = u64::from((c.left as u32 & 0xFFFF) | ((c.top as u32 & 0xFFFF) << 16));
+            let wp = match w.geo.state {
+                ShowState::Normal => 0,
+                ShowState::Minimized => 1,
+                ShowState::Maximized => 2,
+            };
+            let (cw, ch) = if w.geo.state == ShowState::Minimized {
+                (0, 0)
+            } else {
+                (w.geo.client.width(), w.geo.client.height())
+            };
+            let sz = u64::from((cw as u32 & 0xFFFF) | ((ch as u32 & 0xFFFF) << 16));
+            (bits, mv, wp, sz)
+        };
+        self.write_slots(a[2], &[0, mv, wp, sz])?;
+        Ok(bits)
+    }
+
+    /// `[hwnd, RECT*]`: DefWindowProc's WM_NCCALCSIZE: the window rectangle
+    /// less the frame (a minimized window has no client, run r2).
+    fn nccalc_default(&self, a: [u64; 12]) -> R {
+        let r = self.read_rect_at(a[1])?;
+        let c = {
+            let ui = lock(&self.windows);
+            let w = ui.windows.get(a[0])?;
+            let iconic = match w.geo.pending.and_then(|p| p.state) {
+                Some(s) => s == ShowState::Minimized,
+                None => w.geo.state == ShowState::Minimized,
+            };
+            if iconic {
+                Rect::new(r.left, r.top, r.left, r.top)
+            } else {
+                let f = frame_of(w, window_dpi(&ui.display, w));
+                let c = Rect::new(r.left + f[0], r.top + f[1], r.right - f[2], r.bottom - f[3]);
+                Rect::new(c.left, c.top, c.right.max(c.left), c.bottom.max(c.top))
+            }
+        };
+        self.write_rect_at(a[1], c)?;
+        Ok(0)
+    }
+
+    // ------------------------------------------------------------ ShowWindow
+
+    /// `[hwnd, command, record*, source]`: ShowWindow's plan (run r2,
+    /// sw-*): what to send and the SetWindowPos that follows.
+    fn show_plan(&self, a: [u64; 12]) -> R {
+        let (hwnd, cmd, out) = (a[0], a[1] as u32, a[2]);
+        if hwnd == DESKTOP_HWND {
+            return Ok(0);
+        }
+        if a[3] == pos::FROM_COMPOSITOR && mm_unset(&self.mem, out) {
+            // A compositor state report may be stale: follow its state now.
+            let st = self.native_place(hwnd).map_or(0, |p| p.4);
+            let maximized = st & 2 != 0;
+            let want = cmd == SW_MAXIMIZE;
+            if maximized != want {
+                self.write_slots(out, &[show::NOTHING, 0, 0, 0, 0, 0])?;
+                return Ok(0);
+            }
+        }
+        if cmd > SW_FORCEMINIMIZE && !matches!(cmd, SW_FORCED | SW_CREATE_MAXIMIZE | SW_CREATE_MINIMIZE) {
+            return Err(INVALID_PARAMETER);
+        }
+        let tid = self.caller_tid();
+        // The second call of a maximize brings WM_GETMINMAXINFO's answer.
+        let mm_in = self.mem.read_u64(out + 48).map_err(|_| BAD_POINTER)?;
+        let mm = if mm_in != 0 { Some(self.read_minmax(mm_in)?) } else { None };
+        let mut ui = lock(&self.windows);
+        let w = ui.windows.get(hwnd)?;
+        if w.owner.tid != tid {
+            return Err(nt_layer::windows::ACCESS);
+        }
+        let visible = w.visible;
+        let old = if visible { 24 } else { 0 };
+        let state = w.geo.state;
+        let mut rec = [0u64; 6];
+        let none = |rec: &mut [u64; 6]| rec[0] = show::NOTHING;
+        let setpos = |rec: &mut [u64; 6], r: Rect, flags: u32| {
+            rec[0] |= show::SETPOS;
+            rec[1] = r.left as i64 as u64;
+            rec[2] = r.top as i64 as u64;
+            rec[3] = r.width() as i64 as u64;
+            rec[4] = r.height() as i64 as u64;
+            rec[5] = u64::from(flags);
+        };
+        // WM_WINDOWPOSCHANGING sees a WPF_SETMINPOSITION position; the window
+        // goes to -32000 all the same (run r2, swp-place-trace-min).
+        let mp = w.geo.min_pos;
+        let at = if mp != (-1, -1) && mp != ICONIC { mp } else { ICONIC };
+        let iconic_rect = Rect::sized(at.0, at.1, 160, 28);
+        let mut next_state = None;
+        match cmd {
+            SW_HIDE => {
+                if visible {
+                    rec[0] = show::SHOWWINDOW;
+                    setpos(&mut rec, Rect::default(), SWP_HIDEWINDOW | SWP_NOMOVE | SWP_NOSIZE);
+                } else {
+                    none(&mut rec);
+                }
+            }
+            SW_SHOWMINIMIZED | SW_MINIMIZE | SW_SHOWMINNOACTIVE | SW_FORCED | SW_CREATE_MINIMIZE => {
+                if state == ShowState::Minimized {
+                    none(&mut rec);
+                } else {
+                    let flags = match cmd {
+                        SW_SHOWMINIMIZED => 0x8160,
+                        SW_FORCED => 0x8120,
+                        SW_CREATE_MINIMIZE => 0x8130,
+                        _ => 0x8170,
+                    };
+                    next_state = Some(ShowState::Minimized);
+                    setpos(&mut rec, iconic_rect, flags);
+                }
+            }
+            SW_MAXIMIZE | SW_CREATE_MAXIMIZE => {
+                if state == ShowState::Maximized {
+                    none(&mut rec);
+                } else if let Some(m) = mm {
+                    next_state = Some(ShowState::Maximized);
+                    let r = maximized_rect(&ui.display, w, &m);
+                    let flags = if cmd == SW_CREATE_MAXIMIZE {
+                        0x8030
+                    } else if visible {
+                        0x8020
+                    } else {
+                        0x8060
+                    };
+                    setpos(&mut rec, r, flags);
+                } else {
+                    rec[0] = show::MINMAX;
+                }
+            }
+            SW_SHOWNORMAL | SW_RESTORE | SW_SHOWDEFAULT | SW_SHOWNOACTIVATE => {
+                let noact = if cmd == SW_SHOWNOACTIVATE { SWP_NOACTIVATE } else { 0 };
+                match state {
+                    ShowState::Minimized => {
+                        rec[0] = show::QUERYOPEN;
+                        if w.geo.restore_max {
+                            if let Some(m) = mm {
+                                next_state = Some(ShowState::Maximized);
+                                setpos(&mut rec, maximized_rect(&ui.display, w, &m), 0x8120 | noact);
+                            } else {
+                                rec[0] = show::MINMAX;
+                            }
+                        } else {
+                            next_state = Some(ShowState::Normal);
+                            setpos(&mut rec, w.geo.normal, 0x8120 | noact);
+                        }
+                    }
+                    ShowState::Maximized => {
+                        next_state = Some(ShowState::Normal);
+                        setpos(&mut rec, w.geo.normal, 0x8020 | noact);
+                    }
+                    _ if !visible => {
+                        rec[0] = show::SHOWWINDOW | show::VISIBLE;
+                        setpos(&mut rec, Rect::default(), SWP_SHOWWINDOW | SWP_NOMOVE | SWP_NOSIZE | noact);
+                    }
+                    _ => none(&mut rec),
+                }
+            }
+            SW_SHOW => {
+                if visible {
+                    none(&mut rec);
+                } else {
+                    rec[0] = show::SHOWWINDOW | show::VISIBLE;
+                    setpos(&mut rec, Rect::default(), SWP_SHOWWINDOW | SWP_NOMOVE | SWP_NOSIZE);
+                }
+            }
+            SW_SHOWNA => {
+                rec[0] = show::SHOWWINDOW | show::VISIBLE;
+                setpos(&mut rec, Rect::default(), SWP_SHOWWINDOW | SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            }
+            SW_FORCEMINIMIZE => {
+                // Minimized later, from the window's thread (run r2,
+                // sw-pumped-forceminimize).
+                let now = self.time().interrupt_time() / 10_000;
+                queue_private(&mut ui, hwnd, private::SHOW, u64::from(SW_FORCED), 0, now);
+                none(&mut rec);
+            }
+            _ => none(&mut rec),
+        }
+        // A window shown in a new state is shown by that SetWindowPos.
+        if next_state.is_some() && !visible && cmd != SW_CREATE_MAXIMIZE && cmd != SW_CREATE_MINIMIZE {
+            rec[5] |= u64::from(SWP_SHOWWINDOW);
+            rec[0] |= show::SHOWWINDOW | show::VISIBLE;
+        }
+        if let Some(s) = next_state {
+            let w = ui.windows.get_mut(hwnd)?;
+            // WPF_RESTORETOMAXIMIZED changes only when the window is
+            // minimized (run r2: sw-place-restore-again keeps it).
+            if s == ShowState::Minimized {
+                w.geo.restore_max = state == ShowState::Maximized;
+            }
+            // POS_BEGIN takes the state from here.
+            w.geo.pending = Some(PendingPos {
+                from_compositor: a[3] == pos::FROM_COMPOSITOR,
+                old_rect: w.geo.rect,
+                old_client: w.geo.client,
+                old_visible: visible,
+                rect: w.geo.rect,
+                flags: 0,
+                state: Some(s),
+                old_state: state,
+            });
+        }
+        drop(ui);
+        self.write_slots(out, &rec)?;
+        Ok(old)
+    }
+
+    /// `[hwnd, WINDOWPLACEMENT*, set]` (run r2): GetWindowPlacement writes
+    /// 44 bytes whatever the length says; SetWindowPlacement needs the
+    /// length 44 and takes the restored rectangle (user32 then moves the
+    /// window and shows it).
+    fn placement(&self, a: [u64; 12]) -> R {
+        let (hwnd, at, set) = (a[0], a[1], a[2] != 0);
+        let tid = self.caller_tid();
+        if set {
+            let b = self.mem.read_vec(at, 44).map_err(|_| BAD_POINTER)?;
+            let d = |i: usize| i32::from_le_bytes(b[i..i + 4].try_into().expect("4"));
+            if d(0) != 44 {
+                return Err(INVALID_PARAMETER);
+            }
+            let mut ui = lock(&self.windows);
+            let w = ui.windows.get_mut(hwnd)?;
+            let flags = d(4) as u32;
+            w.geo.normal = Rect::new(d(28), d(32), d(36), d(40));
+            // Without WPF_SETMINPOSITION a minimized window keeps its
+            // minimized position, another forgets it (run r2, swp-place-*).
+            if flags & 1 != 0 {
+                w.geo.min_pos = (d(12), d(16));
+            } else if w.geo.state != ShowState::Minimized {
+                w.geo.min_pos = (-1, -1);
+            }
+            w.geo.max_pos = (-1, -1);
+            w.geo.restore_max = flags & 2 != 0;
+            return Ok(u64::from(w.geo.state == ShowState::Normal));
+        }
+        let (flags, cmd, min, max, normal) = {
+            let ui = lock(&self.windows);
+            if hwnd == DESKTOP_HWND {
+                let r = self.rect_for_caller(&ui, tid, hwnd)?;
+                (0, 1, (-1, -1), (-1, -1), r)
+            } else {
+                let w = ui.windows.get(hwnd)?;
+                let ds = &ui.display;
+                let wv = window_view(ds, w);
+                let normal = ds.topology.rect(wv, ds.thread_view(tid), &w.geo.normal);
+                let restore_max = w.geo.state == ShowState::Maximized || w.geo.restore_max;
+                let cmd = match w.geo.state {
+                    ShowState::Normal => 1,
+                    ShowState::Minimized => 2,
+                    ShowState::Maximized => 3,
+                };
+                (if restore_max { 2 } else { 0 }, cmd, w.geo.min_pos, w.geo.max_pos, normal)
+            }
+        };
+        let mut b = Vec::with_capacity(44);
+        for v in [44, flags, cmd, min.0, min.1, max.0, max.1] {
+            b.extend_from_slice(&v.to_le_bytes());
+        }
+        b.extend_from_slice(&normal.to_bytes());
+        self.write(at, &b)?;
+        Ok(1)
+    }
+
+    fn show_async(&self, a: [u64; 12]) -> R {
+        let (hwnd, cmd) = (a[0], a[1] as u32);
+        let now = self.time().interrupt_time() / 10_000;
+        let mut ui = lock(&self.windows);
+        ui.windows.get(hwnd)?;
+        if cmd > SW_FORCEMINIMIZE {
+            return Err(INVALID_PARAMETER);
+        }
+        queue_private(&mut ui, hwnd, private::SHOW, u64::from(cmd), 0, now);
+        Ok(1)
+    }
+
+    // ------------------------------------------------------------ creation
+
+    /// The window rectangle a CREATESTRUCT asks for (run r2, cs-*): a
+    /// CW_USEDEFAULT position cascades from (104, 104) by 26 for an
+    /// overlapped window and is (0, 0) otherwise; a CW_USEDEFAULT size is
+    /// three quarters of the work area for an overlapped window and 0
+    /// otherwise; negative sizes are 0.
+    pub(crate) fn initial_rect(&self, style: u32, x: i32, y: i32, cx: i32, cy: i32) -> Rect {
+        let tid = self.caller_tid();
+        let mut ui = lock(&self.windows);
+        let overlapped = style & (WS_POPUP | WS_CHILD) == 0;
+        let view = ui.display.thread_view(tid);
+        let s = screen(&ui.display, view);
+        let (mut x, mut y) = (x, y);
+        if x == i32::MIN {
+            if overlapped {
+                let step = ui.display.cascade;
+                ui.display.cascade = (step + 1) % 8;
+                x = s.work.left + 104 + 26 * step as i32;
+                y = s.work.top + 104 + 26 * step as i32;
+            } else {
+                x = 0;
+                y = 0;
+            }
+        }
+        let (mut cx, mut cy) = (cx, cy);
+        if cx == i32::MIN {
+            if overlapped {
+                let (dw, dh) = metrics::default_size(&s.work);
+                cx = dw;
+                cy = dh;
+            } else {
+                cx = 0;
+                cy = 0;
+            }
+        }
+        Rect::sized(x, y, cx.max(0), cy.max(0))
+    }
+
+    /// The new window's geometry, set at its creation: the context it is
+    /// made in, its rectangle and a client of its size less the default
+    /// frame (WM_NCCALCSIZE may change it), its monitor.
+    pub(crate) fn begin_geometry(&self, hwnd: u64, rect: Rect) -> (i32, i32, i32, i32, bool) {
+        let tid = self.caller_tid();
+        let mut ui = lock(&self.windows);
+        let thread = ui.display.thread(tid);
+        let ctx = ui.display.process.window_context(thread);
+        let Desktop { windows, display, .. } = &mut *ui;
+        let Ok(w) = windows.get_mut(hwnd) else { return (1, 1, 0, 0, false) };
+        w.geo.context = Some(ctx);
+        w.geo.rect = rect;
+        w.geo.normal = rect;
+        // An overlapped window gets WM_SIZE and WM_MOVE at its first
+        // WM_WINDOWPOSCHANGED; others right after WM_CREATE (run r2, create-trace-*).
+        w.geo.need_size = w.style & (WS_POPUP | WS_CHILD) == 0;
+        let mon = window_monitor(display, w);
+        w.geo.monitor = mon;
+        w.geo.monitor_dpi = display.topology.get(mon).map_or(dpi::BASE, |m| m.dpi);
+        let f = frame_of(w, window_dpi(display, w));
+        let c = Rect::new(f[0], f[1], (rect.width() - f[2]).max(f[0]), (rect.height() - f[3]).max(f[1]));
+        w.geo.client = c;
+        w.width = c.width();
+        w.height = c.height();
+        let (lw, lh, hd) = logical_request(display, w);
+        w.geo.ask_size((lw, lh));
+        (lw, lh, c.width(), c.height(), hd)
+    }
+
+    /// `[hwnd, step, ptr]`.
+    fn create_geometry(&self, a: [u64; 12]) -> R {
+        let (hwnd, step, at) = (a[0], a[1], a[2]);
+        match step {
+            // The window rectangle after WM_GETMINMAXINFO (a MINMAXINFO in
+            // record slot 1 or 0) into the RECT in slot 0.
+            0 => {
+                let rect_at = self.mem.read_u64(at).map_err(|_| BAD_POINTER)?;
+                let mm_at = self.mem.read_u64(at + 8).map_err(|_| BAD_POINTER)?;
+                let mm = if mm_at != 0 { Some(self.read_minmax(mm_at)?) } else { None };
+                let r = {
+                    let mut ui = lock(&self.windows);
+                    let w = ui.windows.get_mut(hwnd)?;
+                    if let Some(m) = mm {
+                        let r = w.geo.rect;
+                        let cx = r.width().clamp(m[6].min(m[8]), m[8].max(m[6]));
+                        let cy = r.height().clamp(m[7].min(m[9]), m[9].max(m[7]));
+                        w.geo.rect = Rect::sized(r.left, r.top, cx, cy);
+                        w.geo.normal = w.geo.rect;
+                    }
+                    w.geo.rect
+                };
+                self.write_rect_at(rect_at, r)?;
+                Ok(1)
+            }
+            // WM_NCCALCSIZE(FALSE)'s answer: the client.
+            1 => {
+                let c = self.read_rect_at(at)?;
+                let (size, native) = {
+                    let mut ui = lock(&self.windows);
+                    let Desktop { windows, display, .. } = &mut *ui;
+                    let w = windows.get_mut(hwnd)?;
+                    let r = w.geo.rect;
+                    let c = c.offset(-r.left, -r.top);
+                    let c = Rect::new(c.left, c.top, c.right.max(c.left), c.bottom.max(c.top));
+                    w.geo.client = c;
+                    w.width = c.width();
+                    w.height = c.height();
+                    let (lw, lh, _) = logical_request(display, w);
+                    let native = (w.geo.asked != (lw, lh)).then_some((lw, lh));
+                    if native.is_some() {
+                        w.geo.ask_size((lw, lh));
+                    }
+                    ((c.width(), c.height()), native)
+                };
+                crate::paint::resize_frame(&self.frames, hwnd, size.0.min(16384), size.1.min(16384));
+                if let Some((lw, lh)) = native {
+                    self.video(Video::Resize { id: hwnd, width: lw, height: lh });
+                }
+                Ok(1)
+            }
+            // After WM_CREATE: WM_SIZE and WM_MOVE now for a window that does
+            // not wait for its first WM_WINDOWPOSCHANGED.
+            _ => {
+                let (need, mv, sz) = {
+                    let ui = lock(&self.windows);
+                    let w = ui.windows.get(hwnd)?;
+                    let c = w.geo.client_screen();
+                    let mv = u64::from((c.left as u32 & 0xFFFF) | ((c.top as u32 & 0xFFFF) << 16));
+                    let (cw, ch) = (w.geo.client.width() as u32, w.geo.client.height() as u32);
+                    (w.geo.need_size, mv, u64::from((cw & 0xFFFF) | ((ch & 0xFFFF) << 16)))
+                };
+                if need {
+                    self.write_slots(at, &[0, 0, 0, 0])?;
+                    return Ok(0);
+                }
+                // WM_SIZE, then WM_MOVE (run r2, create-trace-popup).
+                self.write_slots(at, &[0, mv, 0, sz])?;
+                Ok(pos::MOVE | pos::SIZE | 512)
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ DPI changes
+
+    /// `[hwnd, RECT*, record*]`: a per-monitor window's DPI changed: the
+    /// suggested rectangle keeps its top-left and scales its size; the SDL
+    /// window keeps the client's pixels until the program resizes it.
+    fn dpi_change(&self, a: [u64; 12]) -> R {
+        let (r, new_dpi, v2, native) = {
+            let mut ui = lock(&self.windows);
+            let Desktop { windows, display, .. } = &mut *ui;
+            let w = windows.get_mut(a[0])?;
+            let old = w.geo.monitor_dpi.max(1);
+            let mon = w.geo.monitor;
+            let new_dpi = display.topology.get(mon).map_or(old, |m| m.dpi);
+            let r = w.geo.rect;
+            let s =
+                Rect::sized(r.left, r.top, dpi::scale(r.width(), old, new_dpi), dpi::scale(r.height(), old, new_dpi));
+            let v2 = w.geo.context.is_some_and(|c| c.awareness == Awareness::PerMonitorV2);
+            w.geo.monitor_dpi = new_dpi;
+            let (lw, lh, _) = logical_request(display, w);
+            let native = (w.geo.asked != (lw, lh)).then_some((lw, lh));
+            if native.is_some() {
+                w.geo.ask_size((lw, lh));
+            }
+            (s, new_dpi, v2, native)
+        };
+        if let Some((lw, lh)) = native {
+            self.video(Video::Resize { id: a[0], width: lw, height: lh });
+        }
+        self.write_rect_at(a[1], r)?;
+        self.write_slots(a[2], &[0, u64::from(new_dpi), u64::from(v2)])?;
+        Ok(1)
+    }
+}

@@ -704,7 +704,7 @@ fn pixel_families_match_native_run_r3() {
     formats(&mut p);
     dibits(&mut p);
     extra(&mut p);
-    let _ = Display { width: 0, height: 0, refresh: 0 };
+    let _ = Display::plain(0, 0, 0);
     // Declared limitations (D335): colours into a 256-entry table are the
     // nearest entry, where Windows' matching differs (to-8); GetDIBits does
     // not write 8 bpp (getdibits-*-9).

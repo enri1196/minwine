@@ -116,6 +116,121 @@ pub struct Window {
     /// A WM_ERASEBKGND sent outside BeginPaint returned 0: BeginPaint sets
     /// fErase without sending another (run r1, nobrush-ps).
     pub unerased: bool,
+    /// M9 Task 25 (D339 to D342): the DPI awareness context it was made in
+    /// and its geometry in that context's view: the window rectangle, the
+    /// client rectangle relative to the window's top-left, its show state
+    /// and placement.
+    pub geo: Geometry,
+}
+
+/// A window's show state.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ShowState {
+    #[default]
+    Normal,
+    Minimized,
+    Maximized,
+}
+
+/// A window's geometry (D341), in the view of its context.
+#[derive(Clone, Debug, Default)]
+pub struct Geometry {
+    pub context: Option<display::dpi::Context>,
+    /// The window rectangle (screen coordinates of its view).
+    pub rect: display::Rect,
+    /// The client rectangle, relative to `rect`'s top-left.
+    pub client: display::Rect,
+    pub state: ShowState,
+    /// The restored rectangle (`rcNormalPosition`).
+    pub normal: display::Rect,
+    /// `ptMinPosition` and `ptMaxPosition` (-1, -1 until set).
+    pub min_pos: (i32, i32),
+    pub max_pos: (i32, i32),
+    /// WPF_RESTORETOMAXIMIZED: a minimized window restores maximized.
+    pub restore_max: bool,
+    /// WM_SIZE and WM_MOVE are still due (an overlapped window until its
+    /// first WM_WINDOWPOSCHANGED, run r2).
+    pub need_size: bool,
+    /// Compositor fullscreen (D342).
+    pub fullscreen: bool,
+    /// The monitor the compositor shows it on, and that monitor's DPI.
+    pub monitor: u64,
+    pub monitor_dpi: u32,
+    /// The logical size last asked of the compositor.
+    pub asked: (i32, i32),
+    /// Sizes and states asked of the compositor and not yet answered: its
+    /// answers arrive later, one per configure, and are acknowledgements,
+    /// not a user's resize (D341).
+    pub requested: Vec<(i32, i32)>,
+    pub requested_states: Vec<u32>,
+    /// SWP_FRAMECHANGED: WM_ERASEBKGND over the client once, leaving no
+    /// update region (run r2, spw-trace-framechanged).
+    pub erase_once: bool,
+    /// Compositor sizes still to ignore after a show: SDL maps a shown
+    /// window at the size it was created with before the size asked again
+    /// arrives (D341).
+    pub settling: u32,
+    /// A SetWindowPos in progress: its source and the rectangles before.
+    pub pending: Option<PendingPos>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PendingPos {
+    pub from_compositor: bool,
+    pub old_rect: display::Rect,
+    pub old_client: display::Rect,
+    pub old_visible: bool,
+    /// The new rectangle after WM_WINDOWPOSCHANGING and WM_GETMINMAXINFO.
+    pub rect: display::Rect,
+    pub flags: u32,
+    /// A show state ShowWindow's SetWindowPos enters.
+    pub state: Option<ShowState>,
+    /// The state before (set when the change is applied).
+    pub old_state: ShowState,
+}
+
+impl Geometry {
+    /// Note a size asked of the compositor.
+    pub fn ask_size(&mut self, size: (i32, i32)) {
+        self.asked = size;
+        if self.requested.len() >= 16 {
+            self.requested.remove(0);
+        }
+        self.requested.push(size);
+    }
+
+    /// Is `size` the answer to a request (then it and older ones are done)?
+    pub fn answered_size(&mut self, size: (i32, i32)) -> bool {
+        match self.requested.iter().position(|s| *s == size) {
+            Some(i) => {
+                self.requested.drain(..=i);
+                true
+            }
+            None => false,
+        }
+    }
+
+    pub fn ask_state(&mut self, state: u32) {
+        if self.requested_states.len() >= 16 {
+            self.requested_states.remove(0);
+        }
+        self.requested_states.push(state);
+    }
+
+    pub fn answered_state(&mut self, state: u32) -> bool {
+        match self.requested_states.iter().position(|s| *s == state) {
+            Some(i) => {
+                self.requested_states.drain(..=i);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// The client rectangle in screen coordinates.
+    pub fn client_screen(&self) -> display::Rect {
+        self.client.offset(self.rect.left, self.rect.top)
+    }
 }
 
 impl Window {
@@ -308,6 +423,14 @@ impl Windows {
             internal: false,
             frame: false,
             unerased: false,
+            geo: Geometry {
+                rect: display::Rect::sized(0, 0, width, height),
+                client: display::Rect::sized(0, 0, width, height),
+                normal: display::Rect::sized(0, 0, width, height),
+                min_pos: (-1, -1),
+                max_pos: (-1, -1),
+                ..Geometry::default()
+            },
         };
         let i = self
             .windows
@@ -547,6 +670,42 @@ mod tests {
 pub struct Desktop {
     pub windows: Windows,
     pub queues: crate::messages::Queues,
+    /// Monitors, DPI awareness and display modes (M9 Task 25).
+    pub display: DisplayState,
+}
+
+/// The process's display state (D339, D340, D342).
+#[derive(Debug, Default)]
+pub struct DisplayState {
+    pub topology: display::topology::Topology,
+    /// Read from the compositor (or, without one, the stand-in monitor).
+    pub known: bool,
+    pub process: display::dpi::Process,
+    /// SetThreadDpiAwarenessContext overrides.
+    pub threads: std::collections::HashMap<u32, display::dpi::Context>,
+    /// The next CW_USEDEFAULT cascade step.
+    pub cascade: u32,
+}
+
+impl DisplayState {
+    /// Thread `tid`'s context.
+    pub fn thread(&self, tid: u32) -> display::dpi::Context {
+        self.threads.get(&tid).copied().unwrap_or_else(|| self.process.context())
+    }
+
+    /// The coordinate view of a context (D340).
+    pub fn view(&self, c: display::dpi::Context) -> display::topology::View {
+        if c.awareness.per_monitor() {
+            display::topology::View::Physical
+        } else {
+            display::topology::View::Dpi(c.dpi.max(1))
+        }
+    }
+
+    /// Thread `tid`'s view.
+    pub fn thread_view(&self, tid: u32) -> display::topology::View {
+        self.view(self.thread(tid))
+    }
 }
 
 impl crate::messages::PaintSource for Windows {

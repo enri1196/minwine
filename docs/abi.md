@@ -475,6 +475,7 @@ each DLL's `build.rs`.
 | shlwapi.dll (M9 Task 22) | `0x3FF8_0D00_0000` |
 | shell32.dll (M9 Task 22) | `0x3FF8_0E00_0000` |
 | gdi32.dll (M9 Task 24) | `0x3FF8_0F00_0000` |
+| shcore.dll (M9 Task 25) | `0x3FF8_1000_0000` |
 
 They sit just below the end of the guest range. Windows uses
 `0x7FF8_xxxx_xxxx`, but on Linux that is where host mappings live (D27).
@@ -1793,3 +1794,65 @@ values. Guest-visible details:
 - **gdi32 reads the BITMAPINFO** of CreateDIBSection, SetDIBitsToDevice,
   StretchDIBits and GetDIBits before the call, so an unreadable one is an
   access violation in the caller, as on Windows (D338).
+
+## M9 DPI, monitors, display modes and window geometry (D339 to D343)
+
+M9 Task 25 appends operations 64 to 89 to the window bridge (call 83,
+`nt_types::window`). user32 and the new `shcore.dll` (base
+`0x3FF8_1000_0000`, imports ntdll only) call them; the rules are
+`crates/display`'s, the state the host's. Coordinates in and out are in
+the calling thread's DPI view (D340): per-monitor-aware threads see
+monitor pixels, unaware ones the 96-dpi view, system-aware ones the
+system-DPI view; the host converts through the monitor holding the point.
+
+| op | function | arguments |
+|---|---|---|
+| 64 | the DPI functions | selector (`nt_types::window::dpi`), up to two values |
+| 65 | GetSystemMetrics(ForDpi) | index, DPI, ForDpi |
+| 66 | AdjustWindowRect(Ex)(ForDpi) | record (the frame's sides out), style, menu, extended style, DPI, ForDpi |
+| 67 | SystemParametersInfoA/W(ForDpi) | action, uiParam, pvParam, fWinIni, DPI, ForDpi, ANSI |
+| 68 | EnumDisplayMonitors | out (HMONITOR and RECT, 24 bytes each), capacity, clip RECT or 0 |
+| 69 | GetMonitorInfoA/W | HMONITOR, MONITORINFO(EX), ANSI, its cbSize |
+| 70 | MonitorFromPoint/Rect/Window | kind (0, 1, 2), point or RECT or HWND, flags |
+| 71 | GetDpiForMonitor, the scale factors | HMONITOR (or device type), type (100, 101 for the factors); value `HRESULT << 32 \| value` |
+| 72 | EnumDisplayDevicesW | name or 0, index, DISPLAY_DEVICE, flags, ANSI |
+| 73 | EnumDisplaySettings(Ex)A/W | name or 0, mode, DEVMODE, flags, Ex, ANSI |
+| 74 | ChangeDisplaySettings(Ex)W | name or 0, DEVMODE or 0, HWND, flags, lParam, ANSI; value the DISP_CHANGE code |
+| 75 | GetWindowRect | HWND, RECT |
+| 76 | MapWindowPoints | from, to, POINTs, count |
+| 77 | SetWindowPos begins | HWND, insert-after, x, y, cx, cy, flags, WINDOWPOS out, source (1: the compositor) |
+| 78 | the default MINMAXINFO | HWND, MINMAXINFO out; value 1 when WM_GETMINMAXINFO is sent |
+| 79 | SetWindowPos computes | WINDOWPOS, MINMAXINFO or 0, NCCALCSIZE_PARAMS out |
+| 80 | SetWindowPos applies | WINDOWPOS (its flags become WM_WINDOWPOSCHANGED's), NCCALCSIZE_PARAMS or 0 |
+| 81 | DefWindowProc's WM_WINDOWPOSCHANGED | HWND, WINDOWPOS, record (WM_MOVE's lParam, WM_SIZE's wParam and lParam) |
+| 82 | DefWindowProc's WM_NCCALCSIZE | HWND, RECT (window in, client out) |
+| 83 | ShowWindow's plan | HWND, command, record, source |
+| 84 | Get/SetWindowPlacement | HWND, WINDOWPLACEMENT, set |
+| 85 | creation geometry | HWND, step (0 bounds, 1 client, 2 first WM_SIZE/WM_MOVE), pointer |
+| 86 | ShowWindowAsync | HWND, command |
+| 87 | GetDesktopWindow | — (the value 0x10010) |
+| 88 | IsIconic, IsZoomed | HWND, which |
+| 89 | a DPI change's WM_DPICHANGED | HWND, RECT out (the suggested rectangle), record (the DPI, per monitor v2) |
+
+Guest-visible details:
+
+- **Messages are user32's.** SetWindowPos, ShowWindow, creation and
+  DeferWindowPos send WM_WINDOWPOSCHANGING, WM_GETMINMAXINFO,
+  WM_NCCALCSIZE, WM_NCPAINT, WM_ERASEBKGND, WM_WINDOWPOSCHANGED,
+  WM_SHOWWINDOW and WM_QUERYOPEN in Windows' order; DefWindowProc sends
+  WM_MOVE and WM_SIZE (D341).
+- **Geometry work from the compositor** (a resize, an output change, a
+  maximize or restore, ShowWindowAsync, a DPI change, a SetWindowPos for
+  another thread's window) reaches the window's thread as a notify send of
+  a private message number (`nt_types::window::private`, from
+  `0x7FFF0000`), which user32 handles itself and never passes to a window
+  procedure (D341).
+- **WM_DISPLAYCHANGE** goes to every window when the outputs change or the
+  process changes its display mode (D342).
+- **HMONITOR** values are `0x10000 | n`, kept while an output exists; the
+  desktop window's handle is `0x10010` (D340).
+- **The process's awareness** comes from its manifest, read by the host from
+  the compiled process context before any guest code runs (D339).
+- **A NULL output** of GetMonitorInfo, GetScaleFactorForMonitor,
+  GetProcessDpiAwareness or AdjustWindowRect(Ex) faults in the guest, as on
+  Windows.

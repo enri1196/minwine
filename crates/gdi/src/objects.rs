@@ -48,12 +48,25 @@ const MAX_SLOTS: usize = 0xFFFF;
 /// bitmap-zero-same, select-default-bitmap-is-zero-bitmap).
 pub const STOCK_BITMAP: i32 = 21;
 
-/// The display GetDeviceCaps answers for (Task 25 owns its topology).
+/// The display GetDeviceCaps answers for, as the calling thread sees it
+/// (M9 Task 25, D340): the primary monitor in its DPI view, the same
+/// monitor's pixels (DESKTOPHORZRES/VERTRES) and the thread's DPI
+/// (LOGPIXELSX/Y: 96 unaware, the system DPI otherwise).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Display {
     pub width: i32,
     pub height: i32,
     pub refresh: i32,
+    pub desktop_width: i32,
+    pub desktop_height: i32,
+    pub dpi: i32,
+}
+
+impl Display {
+    /// A display of `width` by `height` at 96 dpi.
+    pub fn plain(width: i32, height: i32, refresh: i32) -> Display {
+        Display { width, height, refresh, desktop_width: width, desktop_height: height, dpi: 96 }
+    }
 }
 
 /// Windows' default system colours (run r2, syscolors: GetSysColor 0 to
@@ -747,24 +760,26 @@ impl Gdi {
             2 => 1,           // TECHNOLOGY: DT_RASDISPLAY
             4 => mm(d.width), // HORZSIZE
             6 => mm(d.height),
-            8 | 118 => d.width,   // HORZRES, DESKTOPHORZRES
-            10 | 117 => d.height, // VERTRES, DESKTOPVERTRES
-            12 => 32,             // BITSPIXEL
-            14 => 1,              // PLANES
-            16 | 18 | 24 => -1,   // NUMBRUSHES, NUMPENS, NUMCOLORS
-            40 | 42 => 36,        // ASPECTX, ASPECTY
-            44 => 51,             // ASPECTXY
-            36 => 1,              // CLIPCAPS
-            106 => 20,            // NUMRESERVED
-            108 => 24,            // COLORRES
-            116 => d.refresh,     // VREFRESH
-            119 => 1,             // BLTALIGNMENT
-            38 => 0x7E99,         // RASTERCAPS
-            28 => 511,            // CURVECAPS
-            30 => 254,            // LINECAPS
-            32 => 255,            // POLYGONALCAPS
-            34 => 0x7807,         // TEXTCAPS
-            88 | 90 => 96,        // LOGPIXELSX/Y (DPI unaware until Task 25)
+            8 => d.width,            // HORZRES
+            10 => d.height,          // VERTRES
+            118 => d.desktop_width,  // DESKTOPHORZRES
+            117 => d.desktop_height, // DESKTOPVERTRES
+            12 => 32,                // BITSPIXEL
+            14 => 1,                 // PLANES
+            16 | 18 | 24 => -1,      // NUMBRUSHES, NUMPENS, NUMCOLORS
+            40 | 42 => 36,           // ASPECTX, ASPECTY
+            44 => 51,                // ASPECTXY
+            36 => 1,                 // CLIPCAPS
+            106 => 20,               // NUMRESERVED
+            108 => 24,               // COLORRES
+            116 => d.refresh,        // VREFRESH
+            119 => 1,                // BLTALIGNMENT
+            38 => 0x7E99,            // RASTERCAPS
+            28 => 511,               // CURVECAPS
+            30 => 254,               // LINECAPS
+            32 => 255,               // POLYGONALCAPS
+            34 => 0x7807,            // TEXTCAPS
+            88 | 90 => d.dpi,        // LOGPIXELSX/Y
             _ => 0,
         })
     }

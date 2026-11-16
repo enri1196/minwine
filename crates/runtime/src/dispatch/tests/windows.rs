@@ -116,15 +116,15 @@ fn creation_steps_roll_back_and_no_window_callback_runs_on_the_host() {
     let (hwnd, e) = win(&t, op::CREATE, &[create]);
     assert_eq!(e, 0);
     assert_eq!(win(&t, op::CREATE_DONE, &[hwnd, 1]), (hwnd, 0));
-    events
-        .lock()
-        .unwrap()
-        .extend([platform::video::WindowEvent::Size(hwnd, 300, 200), platform::video::WindowEvent::Close(hwnd)]);
+    // A compositor size for a hidden window is no geometry work (M9 Task
+    // 25, D341); a close request is WM_CLOSE.
+    events.lock().unwrap().extend([
+        platform::video::WindowEvent::Size(hwnd, 300, 200, 300, 200),
+        platform::video::WindowEvent::Close(hwnd),
+    ]);
     // A platform round trip pumps the injected native events before acknowledgement.
     assert_eq!(win(&t, op::SHOW, &[hwnd, 0]), (0, 0));
     let msg = t.page + 0x2000;
-    assert_eq!(win(&t, op::PEEK, &[msg, hwnd, 5, 5, 1, rec]), (1, 0));
-    assert_eq!(t.mem.read_u64(msg + 24).unwrap(), 300 | (200 << 16));
     assert_eq!(win(&t, op::PEEK, &[msg, hwnd, 0x10, 0x10, 1, rec]), (1, 0));
     // DispatchMessage names the procedure; user32 calls it.
     assert_eq!(win(&t, op::DISPATCH, &[hwnd, 0x10, 0, 0, rec]), (1, 0));
@@ -171,4 +171,83 @@ fn output_faults_precede_side_effects_and_quit_is_not_a_dispatch() {
     assert_eq!(win(&t, op::SET_TIMER, &[0, 0, 10, 0]).1, 0);
     std::thread::sleep(std::time::Duration::from_millis(30));
     assert_eq!(win(&t, op::PEEK, &[msg, 0, 0x113, 0x113, 1, rec]), (1, 0));
+}
+/// M9 Task 25's operations check their arguments with Windows' errors
+/// (D339 to D343): bad pointers, windows, monitors, flags and sizes. Without
+/// a platform the process sees the stand-in monitor (D340).
+#[test]
+fn geometry_operations_check_their_arguments() {
+    use nt_types::window::dpi as sel;
+    let t = T::new("window-geometry-args");
+    let rec = t.page + 0x3000;
+    let info = t.page + 0x3100;
+    let name = t.page + 0x3200;
+    let bad = 0x7000_0000u64;
+    let no_window = 0x4d57_0000_0001_0001u64;
+    // DPI awareness (D339).
+    assert_eq!(win(&t, op::DPI, &[sel::THREAD]), (0x6010, 0));
+    assert_eq!(win(&t, op::DPI, &[sel::SET_THREAD, 0x1234]), (0, 87));
+    assert_eq!(win(&t, op::DPI, &[sel::VALID, 0x11]), (0, 87));
+    assert_eq!(win(&t, op::DPI, &[sel::EQUAL, u64::MAX - 1, 0x6011]), (1, 0));
+    assert_eq!(win(&t, op::DPI, &[sel::SET_PROCESS, u64::MAX - 77]), (0, 87));
+    assert_eq!(win(&t, op::DPI, &[sel::SET_PROCESS, u64::MAX - 3]), (1, 0));
+    assert_eq!(win(&t, op::DPI, &[sel::SET_PROCESS, u64::MAX - 3]), (0, 5));
+    assert_eq!(win(&t, op::DPI, &[sel::SET_SHCORE, 2]), (0x8007_0005, 0));
+    assert_eq!(win(&t, op::DPI, &[sel::THREAD]), (0x22, 0));
+    assert_eq!(win(&t, op::DPI, &[sel::WINDOW, no_window]), (0, 1400));
+    // Metrics and frames (D343): the stand-in monitor is 1920 x 1080.
+    assert_eq!(win(&t, op::METRICS, &[0, 0, 0]), (1920, 0));
+    assert_eq!(win(&t, op::METRICS, &[200, 0, 0]), (0, 87));
+    assert_eq!(win(&t, op::METRICS, &[2, 0, 1]), (0, 87));
+    assert_eq!(win(&t, op::ADJUST, &[rec, 0x00CF_0000, 0, 0, 0, 1]), (0, 87));
+    assert_eq!(win(&t, op::ADJUST, &[bad, 0x00CF_0000, 0, 0, 96, 1]), (0, 998));
+    assert_eq!(win(&t, op::ADJUST, &[rec, 0x00CF_0000, 0, 0, 96, 1]), (1, 0));
+    assert_eq!(record(&t, rec)[..4], [8, 31, 8, 8]);
+    assert_eq!(win(&t, op::SPI, &[0x30, 0, 0, 0, 0, 0, 0]), (0, 998));
+    assert_eq!(win(&t, op::SPI, &[0x30, 0, info, 0, 96, 1, 0]), (0, 87));
+    assert_eq!(win(&t, op::SPI, &[0x1234, 0, info, 0, 0, 0, 0]), (0, 50));
+    // Monitors (D340).
+    assert_eq!(win(&t, op::MONITORS, &[rec, 4, 0]), (1, 0));
+    let h = t.mem.read_u64(rec).unwrap();
+    assert_eq!(h & !0xFFFF, 0x1_0000);
+    assert_eq!(win(&t, op::MONITORS, &[bad, 4, 0]), (0, 998));
+    assert_eq!(win(&t, op::MONITOR_INFO, &[h, info, 0, 39]), (0, 87));
+    assert_eq!(win(&t, op::MONITOR_INFO, &[0x1234, info, 0, 40]), (0, 1461));
+    assert_eq!(win(&t, op::MONITOR_INFO, &[h, bad, 0, 40]), (0, 998));
+    assert_eq!(win(&t, op::MONITOR_INFO, &[h, info, 0, 104]), (1, 0));
+    assert_eq!(win(&t, op::MONITOR_FROM, &[0, 10, 10, 3]), (0, 1004));
+    assert_eq!(win(&t, op::MONITOR_FROM, &[0, 10, 10, 0]), (h, 0));
+    assert_eq!(win(&t, op::MONITOR_FROM, &[0, (-10i64) as u64, 10, 0]), (0, 0));
+    assert_eq!(win(&t, op::MONITOR_FROM, &[2, no_window, 0, 2]), (0, 1400));
+    assert_eq!(win(&t, op::MONITOR_FROM, &[1, bad, 0, 2]), (0, 998));
+    assert_eq!(win(&t, op::MONITOR_DPI, &[0x1234, 0]), (0x8007_0006u64 << 32, 0));
+    assert_eq!(win(&t, op::MONITOR_DPI, &[h, 0]), (96, 0));
+    // Display modes (D342).
+    let dev: Vec<u8> = r"\\.\DISPLAY9\0".encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+    t.mem.write(name, &dev).unwrap();
+    assert_eq!(win(&t, op::DISPLAY_SETTINGS, &[name, u64::from(u32::MAX), info, 0, 0, 0]), (0, 0));
+    assert_eq!(win(&t, op::DISPLAY_SETTINGS, &[0, u64::from(u32::MAX), bad, 0, 0, 0]), (0, 998));
+    assert_eq!(win(&t, op::CHANGE_DISPLAY, &[0, 0, 1, 2, 0, 0]), ((-5i64) as u64, 0));
+    assert_eq!(win(&t, op::CHANGE_DISPLAY, &[0, 0, 0, 0x7FFF_FFFF, 0, 0]), (0, 87));
+    assert_eq!(win(&t, op::CHANGE_DISPLAY, &[name, 0, 0, 2, 0, 0]), ((-5i64) as u64, 0));
+    assert_eq!(win(&t, op::CHANGE_DISPLAY, &[0, 0, 0, 0, 0, 0]), (0, 0));
+    // Geometry (D341).
+    assert_eq!(win(&t, op::WINDOW_RECT, &[no_window, info]), (0, 1400));
+    assert_eq!(win(&t, op::WINDOW_RECT, &[0x1_0010, bad]), (0, 998));
+    assert_eq!(win(&t, op::WINDOW_RECT, &[0x1_0010, info]), (1, 0));
+    assert_eq!(win(&t, op::MAP_POINTS, &[0, 0, bad, 1]), (0, 998));
+    assert_eq!(win(&t, op::MAP_POINTS, &[no_window, 0, info, 1]), (0, 1400));
+    assert_eq!(win(&t, op::POS_BEGIN, &[no_window, 0, 0, 0, 0, 0, 0, info, 0]), (0, 1400));
+    assert_eq!(win(&t, op::POS_BEGIN, &[0x1_0010, 0, 0, 0, 0, 0, 0, info, 0]), (0, 0));
+    t.mem.write(rec, &[0; 64]).unwrap();
+    assert_eq!(win(&t, op::SHOW_PLAN, &[no_window, 1, rec, 0]), (0, 1400));
+    assert_eq!(win(&t, op::SHOW_PLAN, &[0x1_0010, 77, rec, 0]), (0, 0));
+    assert_eq!(win(&t, op::SHOW_ASYNC, &[no_window, 5]), (0, 1400));
+    assert_eq!(win(&t, op::WINDOW_STATE, &[no_window, 0]), (0, 1400));
+    assert_eq!(win(&t, op::WINDOW_STATE, &[0x1_0010, 1]), (0, 0));
+    assert_eq!(win(&t, op::DESKTOP, &[]), (0x1_0010, 0));
+    t.mem.write(info, &[0; 44]).unwrap();
+    assert_eq!(win(&t, op::PLACEMENT, &[no_window, info, 1]), (0, 87));
+    assert_eq!(win(&t, op::PLACEMENT, &[0x1_0010, info, 0]), (1, 0));
+    assert_eq!(t.mem.read_u32(info).unwrap(), 44);
 }

@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-338 entries: 327 active, 11 superseded.
+343 entries: 332 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -360,8 +360,13 @@ is in `claude.md`, section "Decisions".
 | D333 | M9 Task 23: the STA message pump and CoWait's window-message flags (amends D320) | active | M9 | — | — | [D333-m9-task-23-the-sta-message-pump-and-cowait-window-message-flags-amends-d320.md](D333-m9-task-23-the-sta-message-pump-and-cowait-window-message-flags-amends-d320.md) |
 | D334 | M9 Task 23: message scope across processes | active | M9 | — | — | [D334-m9-task-23-message-scope-across-processes.md](D334-m9-task-23-message-scope-across-processes.md) |
 | D335 | M9 Task 24: gdi32, the clear/blit subset, its objects and declared limits | active | M9 | — | — | [D335-m9-task-24-gdi32-the-clear-blit-subset-objects-and-declared-limits.md](D335-m9-task-24-gdi32-the-clear-blit-subset-objects-and-declared-limits.md) |
-| D336 | M9 Task 24: the paint lifecycle, update regions, erasing and window DCs (amends D330) | active | M9 | — | — | [D336-m9-task-24-paint-lifecycle-update-regions-erase-and-window-dcs-amends-d330.md](D336-m9-task-24-paint-lifecycle-update-regions-erase-and-window-dcs-amends-d330.md) |
-| D337 | M9 Task 24: window frames and presentation on the original main thread (amends D236) | active | M9 | — | — | [D337-m9-task-24-window-frames-and-presentation-on-the-original-main-thread-amends-d236.md](D337-m9-task-24-window-frames-and-presentation-on-the-original-main-thread-amends-d236.md) |
+| D336 | M9 Task 24: the paint lifecycle, update regions, erasing and window DCs (amends D330) | active | M9 | D341 | — | [D336-m9-task-24-paint-lifecycle-update-regions-erase-and-window-dcs-amends-d330.md](D336-m9-task-24-paint-lifecycle-update-regions-erase-and-window-dcs-amends-d330.md) |
+| D337 | M9 Task 24: window frames and presentation on the original main thread (amends D236) | active | M9 | D340 | — | [D337-m9-task-24-window-frames-and-presentation-on-the-original-main-thread-amends-d236.md](D337-m9-task-24-window-frames-and-presentation-on-the-original-main-thread-amends-d236.md) |
 | D338 | M9 Task 24: pixel rules taken from native runs | active | M9 | — | — | [D338-m9-task-24-pixel-rules-taken-from-native-runs.md](D338-m9-task-24-pixel-rules-taken-from-native-runs.md) |
+| D339 | M9 Task 25: DPI awareness contexts, manifests and the process setters | active | M9 | — | — | [D339-m9-task-25-dpi-awareness-contexts-manifests-and-the-process-setters.md](D339-m9-task-25-dpi-awareness-contexts-manifests-and-the-process-setters.md) |
+| D340 | M9 Task 25: coordinate views, monitors and the SDL buffer (amends D337) | active | M9 | — | — | [D340-m9-task-25-the-coordinate-views-monitors-and-the-sdl-buffer-amends-d337.md](D340-m9-task-25-the-coordinate-views-monitors-and-the-sdl-buffer-amends-d337.md) |
+| D341 | M9 Task 25: window geometry, frames, SetWindowPos, ShowWindow and the compositor's answers (amends D336) | active | M9 | — | — | [D341-m9-task-25-window-geometry-frames-setwindowpos-showwindow-and-compositor-answers-amends-d336.md](D341-m9-task-25-window-geometry-frames-setwindowpos-showwindow-and-compositor-answers-amends-d336.md) |
+| D342 | M9 Task 25: display modes emulated per process, and compositor fullscreen | active | M9 | — | — | [D342-m9-task-25-display-modes-emulated-per-process-and-compositor-fullscreen.md](D342-m9-task-25-display-modes-emulated-per-process-and-compositor-fullscreen.md) |
+| D343 | M9 Task 25: system metrics, frames and SystemParametersInfo from native tables | active | M9 | — | — | [D343-m9-task-25-system-metrics-frames-and-systemparametersinfo-from-native-tables.md](D343-m9-task-25-system-metrics-frames-and-systemparametersinfo-from-native-tables.md) |
 
 <!-- index:end -->

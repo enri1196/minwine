@@ -44,6 +44,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "display"
+version = "0.0.0"
+
+[[package]]
 name = "errno"
 version = "0.3.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -150,6 +154,7 @@ dependencies = [
 name = "nt-layer"
 version = "0.0.0"
 dependencies = [
+ "display",
  "gdi",
  "guest-mem",
  "nt-abi",
@@ -226,6 +231,7 @@ dependencies = [
 name = "runtime"
 version = "0.0.0"
 dependencies = [
+ "display",
  "gateway",
  "gdi",
  "guest-mem",

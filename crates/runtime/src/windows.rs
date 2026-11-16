@@ -45,7 +45,6 @@ impl From<u32> for Error {
 }
 type Result<T> = std::result::Result<T, Error>;
 
-const WM_SIZE: u32 = 0x05;
 const WM_CLOSE: u32 = 0x10;
 const WM_NCCREATE: u32 = 0x81;
 const WM_PAINT: u32 = 0x0F;
@@ -98,33 +97,23 @@ fn proc_flags(unicode: bool) -> u64 {
 type FrameMap = std::sync::Mutex<std::collections::HashMap<u64, platform::video::SharedFrame>>;
 
 /// Post the platform's window events to the windows' queues: a close
-/// request is WM_CLOSE, a new size WM_SIZE, a resized frame and the area
-/// gained invalid (D336). Errors are returned for the caller to log.
-fn post_events(ui: &mut Desktop, frames: &FrameMap, events: Vec<WindowEvent>, now: u64) -> Vec<String> {
+/// request is WM_CLOSE; sizes, outputs, states and the display list are
+/// geometry work for the windows' threads (M9 Task 25, D341), which
+/// resizes the frame when user32 commits it. Errors are returned for the
+/// caller to log.
+fn post_events(ui: &mut Desktop, _frames: &FrameMap, events: Vec<WindowEvent>, now: u64) -> Vec<String> {
     let mut errors = Vec::new();
     for e in events {
-        let (hwnd, message, lp) = match e {
-            WindowEvent::Close(h) => (h, WM_CLOSE, 0),
-            WindowEvent::Size(h, w, hgt) => (h, WM_SIZE, ((w as u32 & 0xffff) | ((hgt as u32 & 0xffff) << 16)) as u64),
-            WindowEvent::Error(h, e) => {
-                errors.push(format!("SDL present {h:#x}: {e}"));
-                continue;
+        match e {
+            WindowEvent::Close(hwnd) => {
+                let Ok(w) = ui.windows.get(hwnd) else { continue };
+                let tid = w.owner.tid;
+                let m = Message { hwnd, message: WM_CLOSE, time: now as u32, ..Message::default() };
+                let _ = ui.queues.post(tid, m, now);
             }
-            WindowEvent::Exposed(_) => continue,
-        };
-        let Ok(class) = ui.windows.get(hwnd).map(|w| w.class) else { continue };
-        let style = ui.windows.class(class).map_or(0, |c| c.style);
-        let Ok(w) = ui.windows.get_mut(hwnd) else { continue };
-        let tid = w.owner.tid;
-        let mut repaint = false;
-        if let WindowEvent::Size(_, width, height) = e {
-            repaint = w.resized(width, height, style);
-            crate::paint::resize_frame(frames, hwnd, width, height);
-        }
-        let m = Message { hwnd, message, lparam: lp, time: now as u32, ..Message::default() };
-        let _ = ui.queues.post(tid, m, now);
-        if repaint {
-            ui.queues.invalidated(tid, now);
+            WindowEvent::Error(h, e) => errors.push(format!("SDL present {h:#x}: {e}")),
+            WindowEvent::Exposed(_) => {}
+            other => crate::geometry::geometry_event(ui, &other, now),
         }
     }
     errors
@@ -254,18 +243,27 @@ impl<H: Host> Runtime<H> {
         if model::quad(&b, 24) != 0 || style & 0x4000_0000 != 0 {
             return Err(Error::Win(50));
         }
-        let width = model::word(&b, 36) as i32;
-        let height = model::word(&b, 32) as i32;
-        let width = if width == i32::MIN { 640 } else { width.max(1) };
-        let height = if height == i32::MIN { 480 } else { height.max(1) };
-        if width > 16384 || height > 16384 {
-            return Err(Error::Win(87));
-        }
+        // The window rectangle (M9 Task 25, D341, run r2 cs-*): x, y, cx, cy
+        // with CW_USEDEFAULT, in the calling thread's view.
+        let (x, y) = (model::word(&b, 44) as i32, model::word(&b, 40) as i32);
+        let (cx, cy) = (model::word(&b, 36) as i32, model::word(&b, 32) as i32);
+        self.display_ready();
+        let rect = self.initial_rect(style, x, y, cx, cy);
         self.ensure_queue(ctx.tid);
-        let hwnd =
-            lock(&self.windows).windows.reserve(atom, ctx, style, ex_style, model::quad(&b, 16), width, height)?;
-        self.attach_frame(hwnd, width, height);
-        if let Err(e) = self.native_window(Video::Create { id: hwnd, title, width, height }) {
+        // Shown only after WM_CREATE, by user32's ShowWindow.
+        let hwnd = lock(&self.windows).windows.reserve(
+            atom,
+            ctx,
+            style & !0x1000_0000,
+            ex_style,
+            model::quad(&b, 16),
+            rect.width(),
+            rect.height(),
+        )?;
+        let (lw, lh, cw, ch, high_density) = self.begin_geometry(hwnd, rect);
+        self.attach_frame(hwnd, cw.min(16384), ch.min(16384));
+        let create = Video::Create { id: hwnd, title, width: lw, height: lh, high_density };
+        if let Err(e) = self.native_window(create) {
             self.rollback_window(hwnd);
             return Err(e);
         }
@@ -290,9 +288,9 @@ impl<H: Host> Runtime<H> {
             w.phase = Phase::Live;
             w.style
         };
-        if style & 0x1000_0000 != 0 {
-            self.show_window(hwnd, 1)?;
-        }
+        // WS_VISIBLE windows are shown by user32 after WM_CREATE (M9 Task
+        // 25: ShowWindow's sequence, run r2 cs-trace-visible).
+        let _ = style;
         Ok(hwnd)
     }
     fn destroy_begin(&self, hwnd: u64) -> Result<u64> {
@@ -386,7 +384,7 @@ impl<H: Host> Runtime<H> {
             let now = self.now_ms();
             let (next, wait) = {
                 let mut ui = lock(&self.windows);
-                let Desktop { windows, queues } = &mut *ui;
+                let Desktop { windows, queues, .. } = &mut *ui;
                 let next = queues.next(ctx.tid, f, flags & 1 != 0, types, now, windows, &|h| windows.get(h).is_ok());
                 // A WM_PAINT with no update region was an internal paint:
                 // retrieving it, removed or not, ends it (D336).
@@ -522,7 +520,7 @@ impl<H: Host> Runtime<H> {
             let now = self.now_ms();
             let step = {
                 let mut ui = lock(&self.windows);
-                let Desktop { windows, queues } = &mut *ui;
+                let Desktop { windows, queues, .. } = &mut *ui;
                 if let Some(r) = queues.take_reply(id) {
                     Some((rec::DONE, [0u64; 7], r))
                 } else {
@@ -602,7 +600,7 @@ impl<H: Host> Runtime<H> {
             let now = self.now_ms();
             let (ready, src, timer) = {
                 let mut ui = lock(&self.windows);
-                let Desktop { windows, queues } = &mut *ui;
+                let Desktop { windows, queues, .. } = &mut *ui;
                 let paint = !windows.needs_paint(ctx.tid).is_empty();
                 let ready = queues.arm(ctx.tid, Wake::Input { mask, available }, now, paint);
                 let src = queues.source(ctx.tid).cloned().expect("own queue");
@@ -666,6 +664,9 @@ impl<H: Host> Runtime<H> {
         // com-left-*-thread-message: a thread message to the caller itself).
         self.ensure_queue(ctx.tid);
         if let Some(r) = self.paint_call(operation, a) {
+            return r.map_err(Error::Win);
+        }
+        if let Some(r) = self.geometry_call(operation, a) {
             return r.map_err(Error::Win);
         }
         match operation {
@@ -858,6 +859,10 @@ impl<H: Host> Runtime<H> {
             }
             op::LONG | op::CLASS_LONG => {
                 let index = a[1] as i32;
+                // The desktop window's style (run r2, desktop-style).
+                if a[0] == crate::geometry::DESKTOP_HWND && operation == op::LONG && a[2] == 0 {
+                    return Ok(if index == -16 { 0x9600_0000 } else { 0 });
+                }
                 let width = if a[4] == 4 { 4 } else { 8 };
                 let want_unicode = a[5] == 0;
                 let mut ui = lock(&self.windows);
@@ -927,17 +932,21 @@ impl<H: Host> Runtime<H> {
 }
 
 #[cfg(test)]
-mod resize_tests {
+mod geometry_tests {
     use super::*;
     use nt_layer::windows::Class;
 
-    /// A compositor resizing a window 100 times: its frame follows, the
-    /// area gained is invalid each time (D336), WM_SIZE is posted, and a
-    /// destroyed window's frame goes.
+    /// A compositor resizing a visible window 100 times: each new size is
+    /// geometry work for the window's thread (a private notify send user32
+    /// runs as SetWindowPos, D341), the window rectangle growing by the
+    /// size the client grew; a size equal to the client's is no work.
     #[test]
-    fn resize_loops_keep_frame_and_update_region_in_step() {
+    fn compositor_sizes_become_geometry_work() {
+        use nt_types::window::private;
         let engine = Engine::new();
         let mut ui = Desktop::default();
+        ui.display.known = true;
+        ui.display.topology.update(&crate::geometry::stand_in());
         let ctx = CallCtx { pid: 1, tid: 2 };
         ui.queues.create(ctx.tid, engine.ready_source());
         let class = Class {
@@ -957,40 +966,34 @@ mod resize_tests {
             unicode: true,
         };
         let atom = ui.windows.register(class).unwrap();
-        let hwnd = ui.windows.reserve(atom, ctx, 0, 0, 0, 40, 30).unwrap();
+        let hwnd = ui.windows.reserve(atom, ctx, 0x80000000, 0, 0, 40, 30).unwrap();
         {
             let w = ui.windows.get_mut(hwnd).unwrap();
             w.phase = Phase::Live;
             w.visible = true;
+            w.geo.context = Some(display::dpi::Context::of(display::dpi::Awareness::Unaware, 96));
         }
         let frames: FrameMap = Default::default();
-        lock(&frames).insert(hwnd, Arc::new(std::sync::Mutex::new(platform::video::Frame::new(40, 30))));
+        let same = post_events(&mut ui, &frames, vec![WindowEvent::Size(hwnd, 40, 30, 40, 30)], 0);
+        assert!(same.is_empty());
         for i in 0..100 {
             let (w, h) = if i % 2 == 0 { (60 + i, 45) } else { (30, 20 + i) };
-            let errors = post_events(&mut ui, &frames, vec![WindowEvent::Size(hwnd, w, h)], i as u64);
+            let errors = post_events(&mut ui, &frames, vec![WindowEvent::Size(hwnd, w, h, w * 2, h * 2)], i as u64);
             assert!(errors.is_empty());
-            let f = lock(&frames)[&hwnd].clone();
-            let f = lock(&f);
-            assert_eq!((f.width, f.height), (w as u32, h as u32));
-            assert_eq!(f.pixels.len(), (w * h * 4) as usize);
-            let win = ui.windows.get(hwnd).unwrap();
-            assert_eq!(win.client(), gdi::rect::Rect::sized(w, h));
-            assert!(win.update.bounds().right <= w && win.update.bounds().bottom <= h);
         }
-        // Every size change posted a WM_SIZE and a paint is due.
         let mut sizes = 0;
         loop {
-            let next = ui.queues.next(ctx.tid, Filter::default(), true, u32::MAX, 1000, &ui.windows, &|_| true);
-            match next {
-                Next::Message(m) if m.message == WM_SIZE => sizes += 1,
-                Next::Message(m) if m.message == WM_PAINT => break,
+            match ui.queues.next(ctx.tid, Filter::default(), true, u32::MAX, 1000, &ui.windows, &|_| true) {
+                Next::Sent(id, e) if e.message == private::SIZE => {
+                    let (w, h) = if sizes % 2 == 0 { (60 + sizes, 45) } else { (30, 20 + sizes) };
+                    assert_eq!(e.lparam, (w as u64) | ((h as u64) << 32), "the window grows with the client");
+                    ui.queues.received(ctx.tid, id, 0, 1000);
+                    sizes += 1;
+                }
+                Next::Empty => break,
                 other => panic!("{other:?}"),
             }
         }
         assert_eq!(sizes, 100);
-        ui.windows.release(hwnd).unwrap();
-        crate::paint::resize_frame(&frames, hwnd, 1, 1);
-        lock(&frames).remove(&hwnd);
-        assert!(lock(&frames).is_empty());
     }
 }

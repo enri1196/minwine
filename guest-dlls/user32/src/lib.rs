@@ -4,6 +4,7 @@
 //! exception policies.
 #![no_std]
 #![allow(non_snake_case)]
+mod geometry;
 mod imports;
 mod proc;
 mod ptr;
@@ -55,7 +56,13 @@ fn ansi_source(r: &Record) -> bool {
 fn serve(r: &Record) {
     match r[0] {
         rec::SENT => {
-            let res = call_proc(Guard::Fatal, r[5], unicode_of(r), r[1], r[2] as u32, r[3], r[4], ansi_source(r));
+            // The host's own geometry work (M9 Task 25, D341) is user32's.
+            let message = r[2] as u32;
+            let res = if message >= nt_types::window::private::FIRST {
+                geometry::serve_private(r[1], message, r[3], r[4])
+            } else {
+                call_proc(Guard::Fatal, r[5], unicode_of(r), r[1], message, r[3], r[4], ansi_source(r))
+            };
             call(op::RECEIVED, &[r[7], res]);
         }
         rec::CALLBACK => {
@@ -167,6 +174,18 @@ fn create(cs: u64) -> u64 {
     if hwnd == 0 {
         return 0;
     }
+    // WM_GETMINMAXINFO before WM_NCCREATE, for overlapped and sizing
+    // windows, whose size it bounds (M9 Task 25, run r2 create-trace-*).
+    let mut mm = [0u64; 5];
+    let mut rect = [0u64; 2];
+    let mm_at = if call(op::POS_MINMAX, &[hwnd, ptr::addr_of(&mut mm)]) == 1 {
+        let _ = notify(hwnd, 0x24, 0, ptr::addr_of(&mut mm));
+        ptr::addr_of(&mut mm)
+    } else {
+        0
+    };
+    let mut slots = [ptr::addr_of(&mut rect), mm_at];
+    call(op::CREATE_GEOMETRY, &[hwnd, 0, ptr::addr_of(&mut slots)]);
     match notify(hwnd, proc::WM_NCCREATE, 0, cs) {
         None => {
             // Destroyed during WM_NCCREATE.
@@ -181,6 +200,9 @@ fn create(cs: u64) -> u64 {
         }
         Some(_) => {}
     }
+    // WM_NCCALCSIZE(FALSE) of the window rectangle gives the client.
+    let _ = notify(hwnd, 0x83, 0, ptr::addr_of(&mut rect));
+    call(op::CREATE_GEOMETRY, &[hwnd, 1, ptr::addr_of(&mut rect)]);
     match notify(hwnd, proc::WM_CREATE, 0, cs) {
         None => {
             ptr::set_last_error(1400);
@@ -193,11 +215,23 @@ fn create(cs: u64) -> u64 {
         Some(_) => {}
     }
     let h = call(op::CREATE_DONE, &[hwnd, 1]);
-    // A window created visible is shown: its frame and background now
-    // (Task 24 run r1, nobrush-trace).
-    if h != 0 && ptr::read_u32(cs + 48) & WS_VISIBLE != 0 {
-        erase_now(h);
+    if h == 0 {
+        return 0;
     }
+    // WM_SIZE and WM_MOVE now, unless the window waits for its first
+    // WM_WINDOWPOSCHANGED (an overlapped window, run r2).
+    let mut r: Record = [0; 8];
+    let bits = call(op::CREATE_GEOMETRY, &[h, 2, ptr::addr_of(&mut r)]);
+    if bits & nt_types::window::pos::SIZE != 0 {
+        SendMessageW(h, 0x05, r[2], r[3]);
+    }
+    if bits & nt_types::window::pos::MOVE != 0 {
+        SendMessageW(h, 0x03, 0, r[1]);
+    }
+    // WS_MAXIMIZE or WS_MINIMIZE, then WS_VISIBLE's ShowWindow, whose
+    // WM_NCPAINT and WM_ERASEBKGND come before it returns (Task 24 run r1,
+    // nobrush-trace).
+    geometry::create_states(h, ptr::read_u32(cs + 48));
     h
 }
 
@@ -276,6 +310,10 @@ pub extern "system" fn DestroyWindow(hwnd: u64) -> u32 {
     if call(op::DESTROY, &[hwnd]) == 0 {
         return 0;
     }
+    // A visible window is hidden first (M9 Task 25, run r2 geometry-destroy).
+    if call_e(op::LONG, &[hwnd, (-16i64) as u64, 0, 0, 4, 0]).0 & 0x1000_0000 != 0 {
+        geometry::set_window_pos(hwnd, 0, 0, 0, 0, 0, 0x97, 0);
+    }
     let _ = notify(hwnd, 0x02, 0, 0);
     let _ = notify(hwnd, 0x82, 0, 0);
     call(op::DESTROY_DONE, &[hwnd]);
@@ -298,6 +336,19 @@ fn default_proc(hwnd: u64, message: u32, wparam: u64, lparam: u64) -> u64 {
             DestroyWindow(hwnd);
             0
         }
+        // M9 Task 25 (D341, run r2): the client is the window less its
+        // frame; WM_WINDOWPOSCHANGED sends WM_MOVE and WM_SIZE; a minimized
+        // window may open; WM_DPICHANGED and WM_GETDPISCALEDSIZE do nothing
+        // (run r3, dpichanged-*).
+        0x83 => {
+            geometry::default_nccalc(hwnd, lparam);
+            0
+        }
+        0x47 => {
+            geometry::default_poschanged(hwnd, lparam);
+            0
+        }
+        0x13 => 1,
         _ => call(op::DEFAULT, &[hwnd, u64::from(message), wparam, lparam]),
     }
 }
@@ -312,19 +363,13 @@ pub extern "system" fn DefWindowProcA(hwnd: u64, message: u32, wparam: u64, lpar
     default_proc(hwnd, message, wparam, lparam)
 }
 
+/// ShowWindow (M9 Task 25, run r2 sw-*): WM_SHOWWINDOW and the
+/// SetWindowPos of the new state; a hidden window shown gets WM_NCPAINT and
+/// WM_ERASEBKGND before it returns (Task 24 run r1, show-trace). The value
+/// is 24 for a window that was visible, 0 otherwise.
 #[unsafe(no_mangle)]
 pub extern "system" fn ShowWindow(hwnd: u64, command: i32) -> u32 {
-    let (old, e) = call_e(op::SHOW, &[hwnd, command as u64]);
-    if e != 0 {
-        ptr::set_last_error(e);
-        return 0;
-    }
-    // A hidden window shown gets WM_NCPAINT and WM_ERASEBKGND before
-    // ShowWindow returns (Task 24 run r1, show-trace).
-    if old == 0 && command != 0 {
-        erase_now(hwnd);
-    }
-    old as u32
+    geometry::show_window(hwnd, command as u32, 0)
 }
 
 #[unsafe(no_mangle)]
@@ -360,6 +405,19 @@ pub extern "system" fn CallWindowProcA(prev: u64, hwnd: u64, message: u32, wpara
 // ------------------------------------------------------------ longs
 
 fn long(hwnd: u64, index: i32, set: bool, value: u64, width: u64, ansi: bool) -> u64 {
+    // A style change is announced with WM_STYLECHANGING, which may alter
+    // it, and WM_STYLECHANGED (M9 Task 25, run r2 fs-style-trace).
+    if set && (index == -16 || index == -20) {
+        let (old, e) = call_e(op::LONG, &[hwnd, index as u64, 0, 0, 4, u64::from(ansi)]);
+        if e == 0 {
+            let mut ss = [(old as u32) as u64 | (value << 32)];
+            let _ = notify(hwnd, 0x7C, index as i64 as u64, ptr::addr_of(&mut ss));
+            let new = ss[0] >> 32;
+            let r = call(op::LONG, &[hwnd, index as u64, 1, new, width, u64::from(ansi)]);
+            let _ = notify(hwnd, 0x7D, index as i64 as u64, ptr::addr_of(&mut ss));
+            return r;
+        }
+    }
     call(op::LONG, &[hwnd, index as u64, u64::from(set), value, width, u64::from(ansi)])
 }
 
@@ -800,7 +858,6 @@ core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")))
 const WM_PAINT: u32 = 0x0F;
 const WM_ERASEBKGND: u32 = 0x14;
 const WM_NCPAINT: u32 = 0x85;
-const WS_VISIBLE: u32 = 0x1000_0000;
 const RDW_INVALIDATE: u32 = 0x1;
 const RDW_ERASE: u32 = 0x4;
 const RDW_VALIDATE: u32 = 0x8;

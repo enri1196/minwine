@@ -140,6 +140,15 @@ pub fn process_context(
     build(&mut src).map(Some)
 }
 
+/// A setting of a compiled context (`namespace`, `name`), as text.
+pub fn setting(blob: &[u8], namespace: &str, name: &str) -> Option<String> {
+    let b = manifest::blob::Blob::new(blob).ok()?;
+    let ns: Vec<u16> = namespace.encode_utf16().collect();
+    let n: Vec<u16> = name.encode_utf16().collect();
+    let v = b.setting(&ns, &n)?;
+    Some(String::from_utf16_lossy(&b.units(v).collect::<Vec<u16>>()))
+}
+
 /// The system default context: Common-Controls 5.82 (D316).
 pub fn system_default() -> Vec<u8> {
     let none = |_: &str| -> Result<Vec<u8>, NtStatus> { Err(NtStatus::OBJECT_NAME_NOT_FOUND) };

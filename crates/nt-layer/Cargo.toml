@@ -14,6 +14,7 @@ guest-mem.workspace = true
 sys.workspace = true
 registry.workspace = true
 gdi.workspace = true
+display.workspace = true
 
 [lints]
 workspace = true

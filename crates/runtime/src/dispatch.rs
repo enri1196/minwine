@@ -126,8 +126,6 @@ pub struct Runtime<H: Host> {
     /// Each window's client frame, which GDI draws into and the platform
     /// owner presents (D337).
     pub(crate) frames: Arc<Mutex<std::collections::HashMap<u64, ::platform::video::SharedFrame>>>,
-    /// GetDeviceCaps' display, asked of SDL once.
-    pub(crate) display: OnceLock<gdi::objects::Display>,
     /// The engine of message-queue sources for a runtime without the
     /// in-process NT layer (dispatcher tests); otherwise the NT layer's.
     pub(crate) ui_engine: OnceLock<nt_layer::sync::Engine>,
@@ -226,7 +224,6 @@ impl<H: Host> Runtime<H> {
             windows: Arc::new(Mutex::new(nt_layer::windows::Desktop::default())),
             gdi: Arc::new(Mutex::new(gdi::objects::Gdi::new())),
             frames: Arc::default(),
-            display: OnceLock::new(),
             ui_engine: OnceLock::new(),
             timers: OnceLock::new(),
             io: None,

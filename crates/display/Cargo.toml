@@ -1,0 +1,12 @@
+[package]
+name = "display"
+description = "Windows DPI awareness contexts, system metrics and non-client frames, and the monitor topology with its coordinate views (M9 Task 25). Safe Rust, host-tested against native evidence."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

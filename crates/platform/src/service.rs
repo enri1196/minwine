@@ -245,7 +245,7 @@ impl Backend for SdlBackend {
     }
     fn present(&mut self, id: u64, f: &crate::video::Frame) -> Result<(), String> {
         let d = f.dirty.unwrap_or([0, 0, f.width as i32, f.height as i32]);
-        self.owner.present(id, f.width, f.height, &f.pixels, d)
+        self.owner.present(id, f.width, f.height, &f.pixels, d, f.fit)
     }
     fn tid(&self) -> u32 {
         sys::thread::gettid()

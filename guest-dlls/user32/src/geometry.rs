@@ -1,0 +1,736 @@
+//! DPI awareness, system metrics, monitors, display settings and window
+//! geometry (M9 Task 25, D339 to D343). The rules and state are the
+//! host's (`crates/display`, the private window bridge); here are the
+//! exports, the guest structures programs pass, and the messages user32
+//! sends while a window moves, sizes, shows, minimizes or maximizes, in
+//! Windows' order (run r2 of `m9_dpi_probe`).
+
+use crate::{Record, call, call_e, notify, proc, ptr};
+use nt_types::window::{self as op, dpi as sel, pos, private, show};
+
+const WM_MOVE: u32 = 0x03;
+const WM_SIZE: u32 = 0x05;
+const WM_QUERYOPEN: u32 = 0x13;
+const WM_SHOWWINDOW: u32 = 0x18;
+const WM_GETMINMAXINFO: u32 = 0x24;
+const WM_WINDOWPOSCHANGING: u32 = 0x46;
+const WM_WINDOWPOSCHANGED: u32 = 0x47;
+const WM_NCCALCSIZE: u32 = 0x83;
+const WM_DPICHANGED: u32 = 0x2E0;
+const WM_GETDPISCALEDSIZE: u32 = 0x2E4;
+
+const SWP_NOSIZE: u32 = 0x1;
+const SWP_NOZORDER: u32 = 0x4;
+const SWP_NOACTIVATE: u32 = 0x10;
+
+/// Internal ShowWindow commands the host knows (`geometry.rs` there).
+const SW_CREATE_MAXIMIZE: u32 = 0x101;
+const SW_CREATE_MINIMIZE: u32 = 0x102;
+
+// ------------------------------------------------------------ DPI awareness
+
+fn dpi(selector: u64, a: u64, b: u64) -> (u64, u32) {
+    call_e(op::DPI, &[selector, a, b])
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn SetProcessDPIAware() -> u32 {
+    dpi(sel::SET_AWARE, 0, 0).0 as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn IsProcessDPIAware() -> u32 {
+    u32::from(dpi(sel::PROCESS, 0, 0).0 != 0)
+}
+
+/// `BOOL SetProcessDpiAwarenessContext(ctx)` (run r1): ERROR_INVALID_PARAMETER
+/// for an invalid context, ERROR_ACCESS_DENIED once the awareness is set.
+#[unsafe(no_mangle)]
+pub extern "system" fn SetProcessDpiAwarenessContext(ctx: u64) -> u32 {
+    call(op::DPI, &[sel::SET_PROCESS, ctx]) as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetThreadDpiAwarenessContext() -> u64 {
+    dpi(sel::THREAD, 0, 0).0
+}
+
+/// The old context, or NULL with ERROR_INVALID_PARAMETER (run r1, set-thread-bad).
+#[unsafe(no_mangle)]
+pub extern "system" fn SetThreadDpiAwarenessContext(ctx: u64) -> u64 {
+    call(op::DPI, &[sel::SET_THREAD, ctx])
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetWindowDpiAwarenessContext(hwnd: u64) -> u64 {
+    call(op::DPI, &[sel::WINDOW, hwnd])
+}
+
+/// -1 with ERROR_INVALID_PARAMETER for an invalid context (run r1).
+#[unsafe(no_mangle)]
+pub extern "system" fn GetAwarenessFromDpiAwarenessContext(ctx: u64) -> i32 {
+    let (v, e) = dpi(sel::AWARENESS, ctx, 0);
+    if e != 0 {
+        ptr::set_last_error(e);
+        return -1;
+    }
+    v as i32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetDpiFromDpiAwarenessContext(ctx: u64) -> u32 {
+    call(op::DPI, &[sel::CONTEXT_DPI, ctx]) as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn IsValidDpiAwarenessContext(ctx: u64) -> u32 {
+    call(op::DPI, &[sel::VALID, ctx]) as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn AreDpiAwarenessContextsEqual(a: u64, b: u64) -> u32 {
+    call(op::DPI, &[sel::EQUAL, a, b]) as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn EnableNonClientDpiScaling(hwnd: u64) -> u32 {
+    call(op::DPI, &[sel::NONCLIENT, hwnd]) as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetDpiForWindow(hwnd: u64) -> u32 {
+    call(op::DPI, &[sel::WINDOW_DPI, hwnd]) as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetDpiForSystem() -> u32 {
+    dpi(sel::SYSTEM, 0, 0).0 as u32
+}
+
+// ------------------------------------------------------------ metrics
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetSystemMetrics(index: i32) -> i32 {
+    call(op::METRICS, &[index as i64 as u64, 0, 0]) as i32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetSystemMetricsForDpi(index: i32, dpi: u32) -> i32 {
+    call(op::METRICS, &[index as i64 as u64, u64::from(dpi), 1]) as i32
+}
+
+/// The frame's thickness from the host, then the RECT grown here (a NULL
+/// RECT faults, run r2).
+fn adjust(rect: u64, style: u32, menu: u32, ex: u32, dpi: u32, for_dpi: bool) -> u32 {
+    let mut f: Record = [0; 8];
+    let (_, e) = call_e(
+        op::ADJUST,
+        &[ptr::addr_of(&mut f), u64::from(style), u64::from(menu != 0), u64::from(ex), u64::from(dpi), u64::from(for_dpi)],
+    );
+    if e != 0 {
+        ptr::set_last_error(e);
+        return 0;
+    }
+    let side = |i: usize| f[i] as i32;
+    ptr::write_u32(rect, (ptr::read_u32(rect) as i32 - side(0)) as u32);
+    ptr::write_u32(rect + 4, (ptr::read_u32(rect + 4) as i32 - side(1)) as u32);
+    ptr::write_u32(rect + 8, (ptr::read_u32(rect + 8) as i32 + side(2)) as u32);
+    ptr::write_u32(rect + 12, (ptr::read_u32(rect + 12) as i32 + side(3)) as u32);
+    1
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn AdjustWindowRect(rect: u64, style: u32, menu: u32) -> u32 {
+    adjust(rect, style, menu, 0, 0, false)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn AdjustWindowRectEx(rect: u64, style: u32, menu: u32, ex: u32) -> u32 {
+    adjust(rect, style, menu, ex, 0, false)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn AdjustWindowRectExForDpi(rect: u64, style: u32, menu: u32, ex: u32, dpi: u32) -> u32 {
+    adjust(rect, style, menu, ex, dpi, true)
+}
+
+fn spi(action: u32, uiparam: u32, pv: u64, winini: u32, dpi: u32, for_dpi: bool, ansi: bool) -> u32 {
+    call(
+        op::SPI,
+        &[
+            u64::from(action),
+            u64::from(uiparam),
+            pv,
+            u64::from(winini),
+            u64::from(dpi),
+            u64::from(for_dpi),
+            u64::from(ansi),
+        ],
+    ) as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn SystemParametersInfoW(action: u32, uiparam: u32, pv: u64, winini: u32) -> u32 {
+    spi(action, uiparam, pv, winini, 0, false, false)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn SystemParametersInfoA(action: u32, uiparam: u32, pv: u64, winini: u32) -> u32 {
+    spi(action, uiparam, pv, winini, 0, false, true)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn SystemParametersInfoForDpi(action: u32, uiparam: u32, pv: u64, winini: u32, dpi: u32) -> u32 {
+    spi(action, uiparam, pv, winini, dpi, true, false)
+}
+
+// ------------------------------------------------------------ monitors
+
+/// `BOOL EnumDisplayMonitors(HDC, LPCRECT clip, MONITORENUMPROC, LPARAM)`:
+/// each monitor (clipped) to the procedure until it returns FALSE, which
+/// makes the function return FALSE (run r2, enum-ret-stop). The procedure
+/// is called back from the kernel on Windows (a NULL one ends the process
+/// with 0xC000041D, run r1): `Guard::Fatal`.
+#[unsafe(no_mangle)]
+pub extern "system" fn EnumDisplayMonitors(hdc: u64, clip: u64, f: u64, data: u64) -> u32 {
+    let mut list = [0u64; 3 * 16];
+    let (n, e) = call_e(op::MONITORS, &[ptr::addr_of(&mut list), 16, clip]);
+    if e != 0 {
+        ptr::set_last_error(e);
+        return 0;
+    }
+    for i in 0..(n as usize).min(16) {
+        let mut rect = [list[3 * i + 1], list[3 * i + 2]];
+        let h = list[3 * i];
+        if proc::call4(proc::Guard::Fatal, f, h, hdc, ptr::addr_of(&mut rect), data) == 0 {
+            return 0;
+        }
+    }
+    1
+}
+
+/// GetMonitorInfoW/A: the size is read here (a NULL pointer faults, run r2).
+fn monitor_info(h: u64, info: u64, ansi: bool) -> u32 {
+    let cb = ptr::read_u32(info);
+    call(op::MONITOR_INFO, &[h, info, u64::from(ansi), u64::from(cb)]) as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetMonitorInfoW(h: u64, info: u64) -> u32 {
+    monitor_info(h, info, false)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetMonitorInfoA(h: u64, info: u64) -> u32 {
+    monitor_info(h, info, true)
+}
+
+/// `HMONITOR MonitorFromPoint(POINT pt, DWORD flags)`: the POINT arrives in
+/// one register, x in its low half.
+#[unsafe(no_mangle)]
+pub extern "system" fn MonitorFromPoint(pt: u64, flags: u32) -> u64 {
+    let (x, y) = (pt as u32 as i32, (pt >> 32) as u32 as i32);
+    call(op::MONITOR_FROM, &[0, x as i64 as u64, y as i64 as u64, u64::from(flags)])
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn MonitorFromRect(rect: u64, flags: u32) -> u64 {
+    call(op::MONITOR_FROM, &[1, rect, 0, u64::from(flags)])
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn MonitorFromWindow(hwnd: u64, flags: u32) -> u64 {
+    call(op::MONITOR_FROM, &[2, hwnd, 0, u64::from(flags)])
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn EnumDisplayDevicesW(name: u64, index: u32, dd: u64, flags: u32) -> u32 {
+    call(op::DISPLAY_DEVICE, &[name, u64::from(index), dd, u64::from(flags), 0]) as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn EnumDisplaySettingsW(name: u64, mode: u32, dm: u64) -> u32 {
+    call(op::DISPLAY_SETTINGS, &[name, u64::from(mode), dm, 0, 0, 0]) as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn EnumDisplaySettingsExW(name: u64, mode: u32, dm: u64, flags: u32) -> u32 {
+    call(op::DISPLAY_SETTINGS, &[name, u64::from(mode), dm, u64::from(flags), 1, 0]) as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn EnumDisplaySettingsA(name: u64, mode: u32, dm: u64) -> u32 {
+    call(op::DISPLAY_SETTINGS, &[name, u64::from(mode), dm, 0, 0, 1]) as u32
+}
+
+/// ChangeDisplaySettingsExW (D342): the mode is emulated for this process.
+/// A change sends WM_DISPLAYCHANGE to every window; this thread's get it
+/// before the function returns (run r2, change-trace-800).
+#[unsafe(no_mangle)]
+pub extern "system" fn ChangeDisplaySettingsExW(name: u64, dm: u64, hwnd: u64, flags: u32, lparam: u64) -> i32 {
+    let (v, e) = call_e(op::CHANGE_DISPLAY, &[name, dm, hwnd, u64::from(flags), lparam, 0]);
+    if e != 0 {
+        // DISP_CHANGE_FAILED (run r2, cds-allflags).
+        ptr::set_last_error(e);
+        return -1;
+    }
+    if v == 0 && flags & 2 == 0 {
+        // Serve the WM_DISPLAYCHANGE sends to this thread now.
+        let mut msg = [0u64; 6];
+        crate::PeekMessageW(ptr::addr_of(&mut msg), 0, 0, 0, 0x0040_0000);
+    }
+    v as i32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn ChangeDisplaySettingsW(dm: u64, flags: u32) -> i32 {
+    ChangeDisplaySettingsExW(0, dm, 0, flags, 0)
+}
+
+// ------------------------------------------------------------ geometry queries
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetWindowRect(hwnd: u64, rect: u64) -> u32 {
+    call(op::WINDOW_RECT, &[hwnd, rect]) as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetDesktopWindow() -> u64 {
+    call(op::DESKTOP, &[])
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn MapWindowPoints(from: u64, to: u64, pts: u64, count: u32) -> i32 {
+    call(op::MAP_POINTS, &[from, to, pts, u64::from(count)]) as i32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn ClientToScreen(hwnd: u64, pt: u64) -> u32 {
+    let (_, e) = call_e(op::MAP_POINTS, &[hwnd, 0, pt, 1]);
+    if e != 0 {
+        ptr::set_last_error(e);
+        return 0;
+    }
+    1
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn ScreenToClient(hwnd: u64, pt: u64) -> u32 {
+    let (_, e) = call_e(op::MAP_POINTS, &[0, hwnd, pt, 1]);
+    if e != 0 {
+        ptr::set_last_error(e);
+        return 0;
+    }
+    1
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn IsIconic(hwnd: u64) -> u32 {
+    call(op::WINDOW_STATE, &[hwnd, 0]) as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn IsZoomed(hwnd: u64) -> u32 {
+    call(op::WINDOW_STATE, &[hwnd, 1]) as u32
+}
+
+// ------------------------------------------------------------ SetWindowPos
+
+/// One SetWindowPos in its steps, so DeferWindowPos can interleave them
+/// as Windows does (run r2, defer-trace).
+struct Pos {
+    hwnd: u64,
+    wp: [u64; 5],
+    params: [u64; 7],
+    mm: [u64; 5],
+    calc: u64,
+    committed: u64,
+}
+
+impl Pos {
+    fn new(hwnd: u64) -> Pos {
+        Pos { hwnd, wp: [0; 5], params: [0; 7], mm: [0; 5], calc: 0, committed: 0 }
+    }
+    fn wp(&mut self) -> u64 {
+        ptr::addr_of(&mut self.wp)
+    }
+
+    /// WM_WINDOWPOSCHANGING, WM_GETMINMAXINFO and WM_NCCALCSIZE: `None`
+    /// on failure (the error set), `Some(false)` when nothing changes.
+    #[allow(clippy::too_many_arguments)]
+    fn prepare(&mut self, after: u64, x: i32, y: i32, cx: i32, cy: i32, flags: u32, source: u64) -> Option<bool> {
+        let wp = self.wp();
+        let (bits, e) = call_e(
+            op::POS_BEGIN,
+            &[
+                self.hwnd,
+                after,
+                x as i64 as u64,
+                y as i64 as u64,
+                cx as i64 as u64,
+                cy as i64 as u64,
+                u64::from(flags),
+                wp,
+                source,
+            ],
+        );
+        if e != 0 {
+            ptr::set_last_error(e);
+            return None;
+        }
+        if bits == 0 {
+            return None;
+        }
+        if bits & 256 != 0 {
+            // Another thread's window: done on its thread.
+            let mut args = [after, x as i64 as u64, y as i64 as u64, cx as i64 as u64, cy as i64 as u64, u64::from(flags)];
+            let r = crate::SendMessageW(self.hwnd, private::SETPOS, 0, ptr::addr_of(&mut args));
+            return if r != 0 { Some(false) } else { None };
+        }
+        if bits & pos::CHANGING != 0 {
+            notify(self.hwnd, WM_WINDOWPOSCHANGING, 0, wp);
+        }
+        let now_flags = ptr::read_u32(wp + 32);
+        let mut mm_at = 0;
+        // No WM_GETMINMAXINFO under SWP_NOSENDCHANGING (run r2).
+        if now_flags & (SWP_NOSIZE | 0x400) == 0 {
+            let mm = ptr::addr_of(&mut self.mm);
+            if call(op::POS_MINMAX, &[self.hwnd, mm]) == 1 {
+                notify(self.hwnd, WM_GETMINMAXINFO, 0, mm);
+                mm_at = mm;
+            }
+        }
+        let params = ptr::addr_of(&mut self.params);
+        let b = call(op::POS_CALC, &[wp, mm_at, params]);
+        if b & pos::DONE != 0 {
+            return Some(false);
+        }
+        self.calc = 0;
+        if b & pos::NCCALC != 0 {
+            notify(self.hwnd, WM_NCCALCSIZE, 1, params);
+            self.calc = params;
+        }
+        Some(true)
+    }
+
+    /// Apply, and send WM_NCPAINT and WM_ERASEBKGND when due.
+    fn commit(&mut self) {
+        let wp = self.wp();
+        self.committed = call(op::POS_COMMIT, &[wp, self.calc]);
+        if self.committed & pos::ERASE != 0 {
+            crate::erase_now(self.hwnd);
+        }
+    }
+
+    fn changed(&mut self) {
+        if self.committed & pos::CHANGED != 0 {
+            let wp = self.wp();
+            notify(self.hwnd, WM_WINDOWPOSCHANGED, 0, wp);
+        }
+    }
+}
+
+/// SetWindowPos from a program (`source` 0) or the compositor (1).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn set_window_pos(hwnd: u64, after: u64, x: i32, y: i32, cx: i32, cy: i32, flags: u32, source: u64) -> u32 {
+    let mut p = Pos::new(hwnd);
+    match p.prepare(after, x, y, cx, cy, flags, source) {
+        None => 0,
+        Some(false) => 1,
+        Some(true) => {
+            p.commit();
+            p.changed();
+            1
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn SetWindowPos(hwnd: u64, after: u64, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> u32 {
+    set_window_pos(hwnd, after, x, y, cx, cy, flags, 0)
+}
+
+/// MoveWindow: SetWindowPos without a z-order change or activation, and
+/// SWP_NOREDRAW without repaint (run r2, move-trace-*).
+#[unsafe(no_mangle)]
+pub extern "system" fn MoveWindow(hwnd: u64, x: i32, y: i32, cx: i32, cy: i32, repaint: u32) -> u32 {
+    let flags = SWP_NOZORDER | SWP_NOACTIVATE | if repaint == 0 { 0x8 } else { 0 };
+    set_window_pos(hwnd, 0, x, y, cx, cy, flags, 0)
+}
+
+/// DefWindowProc's WM_WINDOWPOSCHANGED: WM_MOVE and WM_SIZE as due.
+pub(crate) fn default_poschanged(hwnd: u64, wp: u64) {
+    let mut r: Record = [0; 8];
+    let (bits, e) = call_e(op::POS_DEFAULT, &[hwnd, wp, ptr::addr_of(&mut r)]);
+    if e != 0 {
+        return;
+    }
+    let size_first = bits & 512 != 0;
+    if size_first && bits & pos::SIZE != 0 {
+        crate::SendMessageW(hwnd, WM_SIZE, r[2], r[3]);
+    }
+    if bits & pos::MOVE != 0 {
+        crate::SendMessageW(hwnd, WM_MOVE, 0, r[1]);
+    }
+    if !size_first && bits & pos::SIZE != 0 {
+        crate::SendMessageW(hwnd, WM_SIZE, r[2], r[3]);
+    }
+}
+
+/// DefWindowProc's WM_NCCALCSIZE (the first RECT of either form).
+pub(crate) fn default_nccalc(hwnd: u64, rect: u64) {
+    if rect != 0 {
+        call_e(op::NCCALC_DEFAULT, &[hwnd, rect]);
+    }
+}
+
+// ------------------------------------------------------------ ShowWindow
+
+/// ShowWindow: the host's plan, then WM_GETMINMAXINFO, WM_QUERYOPEN,
+/// WM_SHOWWINDOW and the SetWindowPos it calls for (run r2, sw-*).
+pub(crate) fn show_window(hwnd: u64, cmd: u32, source: u64) -> u32 {
+    let mut r: Record = [0; 8];
+    let rec = ptr::addr_of(&mut r);
+    let (old, e) = call_e(op::SHOW_PLAN, &[hwnd, u64::from(cmd), rec, source]);
+    if e != 0 {
+        ptr::set_last_error(e);
+        return 0;
+    }
+    let first = r[0];
+    let mut mm = [0u64; 5];
+    if first & show::MINMAX != 0 {
+        let at = ptr::addr_of(&mut mm);
+        call(op::POS_MINMAX, &[hwnd, at]);
+        notify(hwnd, WM_GETMINMAXINFO, 0, at);
+        r = [0; 8];
+        r[6] = at;
+        let (_, e) = call_e(op::SHOW_PLAN, &[hwnd, u64::from(cmd), rec, source]);
+        if e != 0 {
+            ptr::set_last_error(e);
+            return 0;
+        }
+    }
+    let bits = r[0] | (first & show::QUERYOPEN);
+    if bits & show::QUERYOPEN != 0 && notify(hwnd, WM_QUERYOPEN, 0, 0) == Some(0) {
+        return old as u32;
+    }
+    if bits & show::SHOWWINDOW != 0 {
+        notify(hwnd, WM_SHOWWINDOW, u64::from(bits & show::VISIBLE != 0), 0);
+    }
+    if bits & show::SETPOS != 0 {
+        set_window_pos(hwnd, 0, r[1] as i32, r[2] as i32, r[3] as i32, r[4] as i32, r[5] as u32, source);
+    }
+    old as u32
+}
+
+/// The styles a new window asks for, after WM_CREATE (run r2, cs-trace-*):
+/// WS_MAXIMIZE or WS_MINIMIZE first, then WS_VISIBLE's show.
+pub(crate) fn create_states(hwnd: u64, style: u32) {
+    if style & 0x0100_0000 != 0 {
+        show_window(hwnd, SW_CREATE_MAXIMIZE, 0);
+    } else if style & 0x2000_0000 != 0 {
+        show_window(hwnd, SW_CREATE_MINIMIZE, 0);
+    }
+    if style & 0x1000_0000 != 0 {
+        show_window(hwnd, 5, 0);
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn ShowWindowAsync(hwnd: u64, cmd: i32) -> u32 {
+    call(op::SHOW_ASYNC, &[hwnd, cmd as u32 as u64]) as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetWindowPlacement(hwnd: u64, wp: u64) -> u32 {
+    call(op::PLACEMENT, &[hwnd, wp, 0]) as u32
+}
+
+/// SetWindowPlacement (run r2, swp-place-*): the restored rectangle and
+/// positions are taken; a window in its normal state moves there; then
+/// ShowWindow(showCmd).
+#[unsafe(no_mangle)]
+pub extern "system" fn SetWindowPlacement(hwnd: u64, wp: u64) -> u32 {
+    let (normal, e) = call_e(op::PLACEMENT, &[hwnd, wp, 1]);
+    if e != 0 {
+        ptr::set_last_error(e);
+        return 0;
+    }
+    if normal != 0 {
+        let l = ptr::read_u32(wp + 28) as i32;
+        let t = ptr::read_u32(wp + 32) as i32;
+        let r = ptr::read_u32(wp + 36) as i32;
+        let b = ptr::read_u32(wp + 40) as i32;
+        set_window_pos(hwnd, 0, l, t, r - l, b - t, SWP_NOZORDER | SWP_NOACTIVATE, 0);
+    }
+    show_window(hwnd, ptr::read_u32(wp + 8), 0);
+    1
+}
+
+// ------------------------------------------------------------ DeferWindowPos
+
+/// An HDWP: a process-heap block holding a magic, a count, a capacity and
+/// that many (hwnd, after, x, y, cx, cy, flags) entries of 6 u64 each.
+const DWP_MAGIC: u64 = 0x5057_4457_4d6e_6957; // "WinMWDWP"
+const ERROR_INVALID_DWP_HANDLE: u32 = 1405;
+
+fn dwp_alloc(cap: u64) -> u64 {
+    match proc::Buf::new(24 + 48 * cap.max(1)) {
+        Some(b) => {
+            let p = b.0;
+            core::mem::forget(b);
+            ptr::write_u64(p, DWP_MAGIC);
+            ptr::write_u64(p + 8, 0);
+            ptr::write_u64(p + 16, cap.max(1));
+            p
+        }
+        None => 0,
+    }
+}
+
+fn dwp_free(p: u64) {
+    ptr::write_u64(p, 0);
+    drop(proc::Buf(p));
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn BeginDeferWindowPos(count: i32) -> u64 {
+    if count < 0 {
+        ptr::set_last_error(87);
+        return 0;
+    }
+    dwp_alloc(count as u64)
+}
+
+/// The entry is added (the block grows when full); an invalid window frees
+/// the HDWP and answers NULL (run r2, defer-invalid-hwnd).
+#[unsafe(no_mangle)]
+pub extern "system" fn DeferWindowPos(
+    dwp: u64,
+    hwnd: u64,
+    after: u64,
+    x: i32,
+    y: i32,
+    cx: i32,
+    cy: i32,
+    flags: u32,
+) -> u64 {
+    if dwp == 0 || ptr::read_u64(dwp) != DWP_MAGIC {
+        ptr::set_last_error(ERROR_INVALID_DWP_HANDLE);
+        return 0;
+    }
+    if call_e(op::WINDOW_STATE, &[hwnd, 0]).1 != 0 {
+        dwp_free(dwp);
+        ptr::set_last_error(1400);
+        return 0;
+    }
+    let (n, cap) = (ptr::read_u64(dwp + 8), ptr::read_u64(dwp + 16));
+    let mut p = dwp;
+    if n == cap {
+        let q = dwp_alloc(cap * 2);
+        if q == 0 {
+            ptr::set_last_error(8);
+            return 0;
+        }
+        ptr::copy(q + 24, dwp + 24, 48 * n);
+        ptr::write_u64(q + 8, n);
+        dwp_free(dwp);
+        p = q;
+    }
+    let e = p + 24 + 48 * n;
+    let last = u64::from(cy as u32) | (u64::from(flags) << 32);
+    for (i, v) in [hwnd, after, x as i64 as u64, y as i64 as u64, cx as i64 as u64, last].into_iter().enumerate() {
+        ptr::write_u64(e + 8 * i as u64, v);
+    }
+    ptr::write_u64(p + 8, n + 1);
+    p
+}
+
+/// EndDeferWindowPos: every WM_WINDOWPOSCHANGING and WM_NCCALCSIZE, then
+/// every repaint, then every WM_WINDOWPOSCHANGED (run r2, defer-trace).
+#[unsafe(no_mangle)]
+pub extern "system" fn EndDeferWindowPos(dwp: u64) -> u32 {
+    if dwp == 0 || ptr::read_u64(dwp) != DWP_MAGIC {
+        ptr::set_last_error(ERROR_INVALID_DWP_HANDLE);
+        return 0;
+    }
+    let n = ptr::read_u64(dwp + 8) as usize;
+    // In groups of 8 (a stack bound); a program defers a few windows.
+    let mut start = 0;
+    while start < n {
+        let mut done: [Option<Pos>; 8] = [const { None }; 8];
+        for (i, slot) in done.iter_mut().enumerate().take(n - start) {
+            let e = dwp + 24 + 48 * (start + i) as u64;
+            let v = |k: u64| ptr::read_u64(e + 8 * k);
+            let last = v(5);
+            // In place: the host keeps the addresses of its WINDOWPOS and
+            // NCCALCSIZE_PARAMS until the commit.
+            let p = slot.insert(Pos::new(v(0)));
+            let r = p.prepare(v(1), v(2) as i32, v(3) as i32, v(4) as i32, last as u32 as i32, (last >> 32) as u32, 0);
+            if r != Some(true) {
+                *slot = None;
+            }
+        }
+        for p in done.iter_mut().flatten() {
+            p.commit();
+        }
+        for p in done.iter_mut().flatten() {
+            p.changed();
+        }
+        start += 8;
+    }
+    dwp_free(dwp);
+    1
+}
+
+// ------------------------------------------------------------ private work
+
+/// Geometry work the host queued for a window of this thread (a private
+/// notify send): a compositor resize or move, a DPI change, ShowWindowAsync,
+/// a compositor state change, a SetWindowPos from another thread.
+pub(crate) fn serve_private(hwnd: u64, message: u32, wp: u64, lp: u64) -> u64 {
+    let lo = |v: u64| v as u32 as i32;
+    let hi = |v: u64| (v >> 32) as u32 as i32;
+    match message {
+        private::GEOMETRY | private::SIZE => {
+            let flags = SWP_NOZORDER | SWP_NOACTIVATE | if message == private::SIZE { 0x2 } else { 0 };
+            u64::from(set_window_pos(hwnd, 0, lo(wp), hi(wp), lo(lp), hi(lp), flags, pos::FROM_COMPOSITOR))
+        }
+        private::DPI_CHANGED => {
+            let mut rect = [0u64; 2];
+            let mut r: Record = [0; 8];
+            let (ok, _) = call_e(op::DPI_CHANGE, &[hwnd, ptr::addr_of(&mut rect), ptr::addr_of(&mut r)]);
+            if ok == 0 {
+                return 0;
+            }
+            let d = r[1];
+            let at = ptr::addr_of(&mut rect);
+            if r[2] != 0 {
+                // Per monitor v2: the program may choose the new size.
+                let l = ptr::read_u32(at) as i32;
+                let t = ptr::read_u32(at + 4) as i32;
+                let mut size = [((ptr::read_u32(at + 8) as i32 - l) as u32), ((ptr::read_u32(at + 12) as i32 - t) as u32)];
+                if notify(hwnd, WM_GETDPISCALEDSIZE, d, ptr::addr_of(&mut size)).is_some_and(|v| v != 0) {
+                    ptr::write_u32(at + 8, (l + size[0] as i32) as u32);
+                    ptr::write_u32(at + 12, (t + size[1] as i32) as u32);
+                }
+            }
+            notify(hwnd, WM_DPICHANGED, d | (d << 16), at);
+            0
+        }
+        private::SHOW => u64::from(show_window(hwnd, wp as u32, 0)),
+        private::STATE => {
+            let cmd = match wp {
+                1 => 6,
+                2 => 3,
+                _ => 9,
+            };
+            u64::from(show_window(hwnd, cmd, pos::FROM_COMPOSITOR))
+        }
+        private::SETPOS => {
+            let v = |k: u64| ptr::read_u64(lp + 8 * k);
+            u64::from(set_window_pos(hwnd, v(0), v(1) as i32, v(2) as i32, v(3) as i32, v(4) as i32, v(5) as u32, 0))
+        }
+        _ => 0,
+    }
+}

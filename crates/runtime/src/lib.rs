@@ -497,6 +497,9 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
         what: format!("the side-by-side configuration of {image_path} (manifest error {e:?})"),
         status: NtStatus(e.status()),
     })?;
+    if let Some(c) = context.as_deref() {
+        rt.manifest_dpi(c);
+    }
     let cwd = rt
         .open_directory(&startup.current_directory)
         .map_err(|status| RunError::Status { what: "opening the current directory".into(), status })?;
@@ -591,5 +594,6 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
     }
 }
 
+mod geometry;
 mod paint;
 mod windows;

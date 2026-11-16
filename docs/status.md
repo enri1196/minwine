@@ -25,6 +25,13 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   pixels on screen: each window's frame is presented by the original-main
   SDL owner through SDL's window framebuffer. Text, fonts, pens and palettes
   are not in the subset.
+- DPI, monitors, display modes and window geometry (M9 Task 25, D339 to
+  D343): DPI awareness from manifests and setters, the metrics and frames
+  Windows reports at every DPI (`crates/display`), monitors as a virtual
+  desktop per awareness view, SetWindowPos/ShowWindow/placements with
+  Windows' message order, compositor resizes and states taken as geometry
+  work, WM_DPICHANGED, compositor fullscreen and per-process emulated
+  display modes; a new `shcore.dll`. Activation and focus are Task 26's.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

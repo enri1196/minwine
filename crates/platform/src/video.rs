@@ -1,16 +1,43 @@
 //! Owned SDL commands and window frames. Windows policy and HWND validation
 //! live in nt-layer.
 use std::sync::{Arc, Mutex};
-pub use sys::sdl::WindowEvent;
+pub use sys::sdl::{DisplayInfo, WindowEvent};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {
+    /// A hidden window of `width` by `height` logical units; with
+    /// `high_density` its buffer is in output pixels (M9 Task 25, D340).
     Create {
         id: u64,
         title: String,
         width: i32,
         height: i32,
+        high_density: bool,
     },
+    /// A new logical size (the compositor answers with a size event).
+    Resize {
+        id: u64,
+        width: i32,
+        height: i32,
+    },
+    /// Compositor fullscreen on or off (D342).
+    Fullscreen {
+        id: u64,
+        on: bool,
+    },
+    /// Restore (0), minimize (1) or maximize (2).
+    State {
+        id: u64,
+        state: u32,
+    },
+    /// Where the window is: display, scale, logical and pixel size and
+    /// state (1 minimized, 2 maximized, 4 fullscreen): seven little-endian
+    /// 32-bit values.
+    Place {
+        id: u64,
+    },
+    /// Every display ([`decode_displays`]).
+    Displays,
     Show {
         id: u64,
         visible: bool,
@@ -26,7 +53,18 @@ impl Command {
     pub(crate) fn run(self, owner: &mut sys::sdl::Owner) -> Result<Vec<u8>, String> {
         let create = matches!(self, Self::Create { .. });
         match self {
-            Self::Create { id, title, width, height } => owner.create_window(id, &title, width, height)?,
+            Self::Create { id, title, width, height, high_density } => {
+                owner.create_window(id, &title, width, height, high_density)?
+            }
+            Self::Resize { id, width, height } => owner.set_size(id, width, height)?,
+            Self::Fullscreen { id, on } => owner.set_fullscreen(id, on)?,
+            Self::State { id, state } => owner.set_state(id, state)?,
+            Self::Place { id } => {
+                let (d, scale, w, h, pw, ph) = owner.window_place(id)?;
+                let st = owner.window_state(id)? as i32;
+                return Ok([d as i32, scale as i32, w, h, pw, ph, st].iter().flat_map(|v| v.to_le_bytes()).collect());
+            }
+            Self::Displays => return Ok(encode_displays(&owner.displays()?)),
             Self::Show { id, visible } => owner.show_window(id, visible)?,
             Self::Destroy { id } => owner.destroy_window(id),
             Self::Display => {
@@ -36,6 +74,65 @@ impl Command {
         }
         Ok(if create { owner.initialize_video()?.into_bytes() } else { Vec::new() })
     }
+}
+
+/// The display list as bytes: per display, 13 little-endian 32-bit
+/// values (id, x, y, w, h, usable x, y, w, h, pixel w, h, scale, refresh),
+/// primary as one byte, the name's length as one byte and its UTF-8.
+pub fn encode_displays(list: &[DisplayInfo]) -> Vec<u8> {
+    let mut b = Vec::new();
+    for d in list {
+        let u = d.usable;
+        for v in [
+            d.id as i32,
+            d.x,
+            d.y,
+            d.w,
+            d.h,
+            u[0],
+            u[1],
+            u[2],
+            u[3],
+            d.pixels.0,
+            d.pixels.1,
+            d.scale_milli as i32,
+            d.refresh_mhz as i32,
+        ] {
+            b.extend_from_slice(&v.to_le_bytes());
+        }
+        b.push(u8::from(d.primary));
+        let name = &d.name.as_bytes()[..d.name.len().min(200)];
+        b.push(name.len() as u8);
+        b.extend_from_slice(name);
+    }
+    b
+}
+
+/// The inverse of [`encode_displays`]; a short record ends the list.
+pub fn decode_displays(mut b: &[u8]) -> Vec<DisplayInfo> {
+    let mut out = Vec::new();
+    while b.len() >= 54 {
+        let v = |i: usize| i32::from_le_bytes(b[4 * i..4 * i + 4].try_into().expect("4 bytes"));
+        let n = b[53] as usize;
+        if b.len() < 54 + n {
+            break;
+        }
+        out.push(DisplayInfo {
+            id: v(0) as u32,
+            name: String::from_utf8_lossy(&b[54..54 + n]).into_owned(),
+            x: v(1),
+            y: v(2),
+            w: v(3),
+            h: v(4),
+            usable: [v(5), v(6), v(7), v(8)],
+            pixels: (v(9), v(10)),
+            scale_milli: v(11) as u32,
+            refresh_mhz: v(12) as u32,
+            primary: b[52] != 0,
+        });
+        b = &b[54 + n..];
+    }
+    out
 }
 
 /// A window's client pixels (M9 Task 24, D337): 32 bpp, 0x00RRGGBB little
@@ -50,13 +147,16 @@ pub struct Frame {
     pub pixels: Vec<u8>,
     /// What changed since the last present: left, top, right, bottom.
     pub dirty: Option<[i32; 4]>,
+    /// Keep the aspect when the surface's size differs (a fullscreen
+    /// window of an emulated display mode, M9 Task 25, D342).
+    pub fit: bool,
 }
 
 pub type SharedFrame = Arc<Mutex<Frame>>;
 
 impl Frame {
     pub fn new(width: u32, height: u32) -> Frame {
-        Frame { width, height, pixels: vec![0; width as usize * height as usize * 4], dirty: None }
+        Frame { width, height, pixels: vec![0; width as usize * height as usize * 4], dirty: None, fit: false }
     }
 
     /// A new size: the old pixels stay at the top left, the rest is black.
@@ -71,7 +171,7 @@ impl Frame {
             let dst = y * width as usize * 4;
             p[dst..dst + cw].copy_from_slice(&self.pixels[src..src + cw]);
         }
-        *self = Frame { width, height, pixels: p, dirty: None };
+        *self = Frame { width, height, pixels: p, dirty: None, fit: self.fit };
         self.mark_all();
     }
 

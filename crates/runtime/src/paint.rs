@@ -12,7 +12,7 @@ use crate::{Runtime, dispatch::lock, vm::Host};
 use gdi::blit::Surface;
 use gdi::dib::{self, Info, Refused};
 use gdi::format::{Fault, Layout, Pixel};
-use gdi::objects::{Display, Frames, err};
+use gdi::objects::{Frames, err};
 use gdi::rect::Rect;
 use gdi::region::Region;
 use guest_mem::GuestMemoryExt;
@@ -110,26 +110,6 @@ impl<H: Host> Runtime<H> {
         lock(&self.gdi).window_destroyed(hwnd);
     }
 
-    /// GetDeviceCaps' display: SDL's primary display, once; nothing (0 x
-    /// 0) where there is no display.
-    fn display_info(&self) -> Display {
-        *self.display.get_or_init(|| {
-            let none = Display { width: 0, height: 0, refresh: 0 };
-            let Some(c) = self.platform.get() else { return none };
-            let Ok(p) = c.submit(c.generation(), platform::service::Command::Window(platform::video::Command::Display))
-            else {
-                return none;
-            };
-            match crate::dispatch::blocked(|| p.wait(std::time::Duration::from_secs(10))) {
-                Ok(done) if done.payload.len() == 12 => {
-                    let v = |k: usize| i32::from_le_bytes(done.payload[k..k + 4].try_into().expect("4"));
-                    Display { width: v(0), height: v(4), refresh: v(8) }
-                }
-                _ => none,
-            }
-        })
-    }
-
     /// Apply RDW_* `flags` to one window, `area` in client coordinates.
     fn redraw_one(&self, hwnd: u64, area: Option<&Region>, flags: u32) -> std::result::Result<(), u32> {
         let now = self.time().interrupt_time() / 10_000;
@@ -173,8 +153,9 @@ impl<H: Host> Runtime<H> {
         let mem = &*self.mem;
         Some(match operation {
             op::CLIENT_RECT => (|| {
-                let r = lock(&self.windows).windows.get(a[0])?.client();
-                self.mem.write(a[1], &r.to_bytes()).map_err(|_| BAD_POINTER)?;
+                // In the calling thread's view (M9 Task 25, D340).
+                let (w, h) = self.client_size_for_caller(a[0])?;
+                self.mem.write(a[1], &Rect::sized(w, h).to_bytes()).map_err(|_| BAD_POINTER)?;
                 Ok(1)
             })(),
             op::GET_DC => (|| {
@@ -275,8 +256,15 @@ impl<H: Host> Runtime<H> {
                 let (update, erase, frame) = {
                     let mut ui = lock(&self.windows);
                     let w = ui.windows.owned(a[0], ctx)?;
-                    let erase = std::mem::take(&mut w.erase) && !w.update.is_empty();
-                    (w.update.clone(), erase, std::mem::take(&mut w.frame))
+                    // SWP_FRAMECHANGED erases the whole client once (M9 Task 25).
+                    if std::mem::take(&mut w.geo.erase_once) {
+                        // The background is erased now; BeginPaint does not again.
+                        w.erase = false;
+                        (Region::from_rect(w.client()), true, std::mem::take(&mut w.frame))
+                    } else {
+                        let erase = std::mem::take(&mut w.erase) && !w.update.is_empty();
+                        (w.update.clone(), erase, std::mem::take(&mut w.frame))
+                    }
                 };
                 let hdc = if erase { lock(&self.gdi).window_dc(a[0], Some(update), false, tid)? } else { 0 };
                 let mut rec = [0u8; 64];
@@ -374,7 +362,7 @@ impl<H: Host> Runtime<H> {
                 Ok(u64::from(n))
             })(),
             op::GDI_CAPS => {
-                let d = self.display_info();
+                let d = self.caps_display();
                 lock(&self.gdi).caps(a[0], i(a[1]), d).map(|v| v as i64 as u64)
             }
             op::GDI_BRUSH => lock(&self.gdi).create_brush(a[0] as u32),
@@ -440,8 +428,20 @@ impl<H: Host> Runtime<H> {
     }
 }
 
-/// A new client size from the compositor: the frame follows, the window's
-/// update region grows (D336).
+/// Whether window `hwnd`'s frame keeps its aspect on a surface of another
+/// size (a fullscreen window of an emulated mode, M9 Task 25, D342).
+pub(crate) fn set_fit(frames: &Mutex<HashMap<u64, SharedFrame>>, hwnd: u64, fit: bool) {
+    if let Some(f) = lock(frames).get(&hwnd) {
+        let mut f = lock(f);
+        if f.fit != fit {
+            f.fit = fit;
+            f.mark_all();
+        }
+    }
+}
+
+/// A new client size: the frame follows, keeping its top-left pixels
+/// (D336, D341).
 pub(crate) fn resize_frame(frames: &Mutex<HashMap<u64, SharedFrame>>, hwnd: u64, width: i32, height: i32) {
     if let Some(f) = lock(frames).get(&hwnd) {
         lock(f).resize(width.max(0) as u32, height.max(0) as u32);

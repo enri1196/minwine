@@ -102,7 +102,7 @@ fn window_dcs_belong_to_their_thread_and_go_with_the_window() {
     assert_eq!(g.release_dc(kept, TID), Err(0));
     // The screen DC answers caps and cannot be drawn on.
     let s = g.window_dc(0, None, false, TID).unwrap();
-    let disp = Display { width: 1024, height: 768, refresh: 64 };
+    let disp = Display::plain(1024, 768, 64);
     assert_eq!(g.caps(s, 4, disp), Ok(271));
     assert_eq!(g.caps(s, 6, disp), Ok(203));
     assert_eq!(g.caps(0, 12, disp), Err(err::INVALID_HANDLE));

@@ -158,22 +158,29 @@ impl Owner {
         Ok(driver)
     }
 
-    /// Hidden SDL window. Only opaque owned IDs leave sys.
-    pub fn create_window(&mut self, id: u64, title: &str, width: i32, height: i32) -> Result<(), String> {
+    /// Hidden SDL window of `width` by `height` logical units. Only opaque
+    /// owned IDs leave sys. `high_density` asks for a buffer in output
+    /// pixels (DPI-aware Windows windows, M9 Task 25, D340); without it the
+    /// buffer is in logical units and the compositor scales it.
+    pub fn create_window(
+        &mut self,
+        id: u64,
+        title: &str,
+        width: i32,
+        height: i32,
+        high_density: bool,
+    ) -> Result<(), String> {
         self.initialize_video()?;
         if self.windows.contains_key(&id) || width <= 0 || height <= 0 {
             return Err("invalid window request".into());
         }
         let title = std::ffi::CString::new(title).map_err(|_| "NUL in title")?;
+        let mut flags = sdl3_sys::video::SDL_WINDOW_HIDDEN | sdl3_sys::video::SDL_WINDOW_RESIZABLE;
+        if high_density {
+            flags |= sdl3_sys::video::SDL_WINDOW_HIGH_PIXEL_DENSITY;
+        }
         // SAFETY: owner thread, valid title copied synchronously; no guest pointer.
-        let p = unsafe {
-            sdl3_sys::video::SDL_CreateWindow(
-                title.as_ptr(),
-                width,
-                height,
-                sdl3_sys::video::SDL_WINDOW_HIDDEN | sdl3_sys::video::SDL_WINDOW_RESIZABLE,
-            )
-        };
+        let p = unsafe { sdl3_sys::video::SDL_CreateWindow(title.as_ptr(), width, height, flags) };
         if p.is_null() {
             return Err(last_error());
         }
@@ -196,9 +203,19 @@ impl Owner {
     /// `height`, 32 bpp XRGB, top-down) to window `id`'s SDL surface and
     /// update that part of the window. The surface is SDL's window
     /// framebuffer, an `opengles2` texture renderer under Wayland (D237);
-    /// a surface larger than the window's size (a scaled output) gets the
-    /// frame scaled by nearest pixels. A hidden window presents nothing.
-    pub fn present(&mut self, id: u64, width: u32, height: u32, pixels: &[u8], r: [i32; 4]) -> Result<(), String> {
+    /// a surface of another size than the frame gets the frame scaled by
+    /// nearest pixels: stretched to it, or with `fit` (a fullscreen window
+    /// of an emulated mode, D342) at the largest size that keeps its aspect,
+    /// centred on black. A hidden window presents nothing.
+    pub fn present(
+        &mut self,
+        id: u64,
+        width: u32,
+        height: u32,
+        pixels: &[u8],
+        r: [i32; 4],
+        fit: bool,
+    ) -> Result<(), String> {
         let p = *self.windows.get(&id).ok_or("unknown native window")?;
         // SAFETY: live SDL window owned by this token, on its thread.
         let flags = unsafe { sdl3_sys::video::SDL_GetWindowFlags(p) };
@@ -211,12 +228,28 @@ impl Owner {
         if dst.is_null() {
             return Err(last_error());
         }
-        let (mut ww, mut wh) = (0, 0);
-        // SAFETY: live window, two valid int outputs.
-        unsafe { sdl3_sys::video::SDL_GetWindowSize(p, &mut ww, &mut wh) };
         // SAFETY: `dst` is the non-null surface SDL just returned.
         let surface = unsafe { &*dst };
         let (dw, dh) = (surface.w, surface.h);
+        // Where the frame goes on the surface: all of it, or the centred
+        // aspect-keeping part.
+        let (ox, oy, ww, wh) = if fit && (dw, dh) != (width as i32, height as i32) {
+            let (fw, fh) = (i64::from(width), i64::from(height));
+            let (sw, sh) = (i64::from(dw), i64::from(dh));
+            let (tw, th) = if sw * fh <= sh * fw { (sw, (sw * fh / fw).max(1)) } else { ((sh * fw / fh).max(1), sh) };
+            (((sw - tw) / 2) as i32, ((sh - th) / 2) as i32, tw as i32, th as i32)
+        } else {
+            (0, 0, dw, dh)
+        };
+        let r = if fit && (ox, oy) != (0, 0) {
+            // The borders are black: present the whole frame each time.
+            let all = sdl3_sys::rect::SDL_Rect { x: 0, y: 0, w: dw, h: dh };
+            // SAFETY: valid surface and rectangle; SDL fills it with 0.
+            unsafe { sdl3_sys::surface::SDL_FillSurfaceRect(dst, &all, 0) };
+            [0, 0, width as i32, height as i32]
+        } else {
+            r
+        };
         // SAFETY: `pixels` holds `need` bytes and outlives the surface,
         // which is destroyed below; a blit source is only read.
         let src = unsafe {
@@ -231,12 +264,12 @@ impl Owner {
         if src.is_null() {
             return Err(last_error());
         }
-        let (sx, sy) = (f64::from(dw) / f64::from(ww.max(1)), f64::from(dh) / f64::from(wh.max(1)));
+        let (sx, sy) = (f64::from(ww) / f64::from(width.max(1)), f64::from(wh) / f64::from(height.max(1)));
         let srect = sdl3_sys::rect::SDL_Rect { x: r[0], y: r[1], w: r[2] - r[0], h: r[3] - r[1] };
-        let (x0, y0) = ((f64::from(r[0]) * sx).floor() as i32, (f64::from(r[1]) * sy).floor() as i32);
-        let (x1, y1) = ((f64::from(r[2]) * sx).ceil() as i32, (f64::from(r[3]) * sy).ceil() as i32);
+        let (x0, y0) = (ox + (f64::from(r[0]) * sx).floor() as i32, oy + (f64::from(r[1]) * sy).floor() as i32);
+        let (x1, y1) = (ox + (f64::from(r[2]) * sx).ceil() as i32, oy + (f64::from(r[3]) * sy).ceil() as i32);
         let drect = sdl3_sys::rect::SDL_Rect { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
-        let ok = if (dw, dh) == (ww, wh) {
+        let ok = if (ww, wh) == (width as i32, height as i32) {
             // SAFETY: valid source and destination surfaces and rectangles.
             unsafe { sdl3_sys::surface::SDL_BlitSurface(src, &srect, dst, &drect) }
         } else {
@@ -256,17 +289,143 @@ impl Owner {
         if !ok {
             return Err(last_error());
         }
-        let up = sdl3_sys::rect::SDL_Rect {
-            x: x0.max(0),
-            y: y0.max(0),
-            w: x1.min(dw) - x0.max(0),
-            h: y1.min(dh) - y0.max(0),
+        let up = if fit && (ox, oy) != (0, 0) {
+            sdl3_sys::rect::SDL_Rect { x: 0, y: 0, w: dw, h: dh }
+        } else {
+            sdl3_sys::rect::SDL_Rect {
+                x: x0.max(0),
+                y: y0.max(0),
+                w: x1.min(dw) - x0.max(0),
+                h: y1.min(dh) - y0.max(0),
+            }
         };
         if up.w <= 0 || up.h <= 0 {
             return Ok(());
         }
         // SAFETY: live window whose surface was just written, one rectangle.
         if unsafe { sdl3_sys::video::SDL_UpdateWindowSurfaceRects(p, &up, 1) } { Ok(()) } else { Err(last_error()) }
+    }
+
+    /// Resize window `id` to `width` by `height` logical units (the
+    /// compositor answers with a resize event, M9 Task 25, D341).
+    pub fn set_size(&mut self, id: u64, width: i32, height: i32) -> Result<(), String> {
+        let p = *self.windows.get(&id).ok_or("unknown native window")?;
+        // SAFETY: live SDL window, current original-main owner.
+        if unsafe { sdl3_sys::video::SDL_SetWindowSize(p, width.max(1), height.max(1)) } {
+            Ok(())
+        } else {
+            Err(last_error())
+        }
+    }
+
+    /// Compositor fullscreen on or off: the desktop mode, never a display
+    /// mode change (D342).
+    pub fn set_fullscreen(&mut self, id: u64, on: bool) -> Result<(), String> {
+        let p = *self.windows.get(&id).ok_or("unknown native window")?;
+        // SAFETY: live SDL window, current owner; NULL mode is the desktop mode.
+        unsafe { sdl3_sys::video::SDL_SetWindowFullscreenMode(p, std::ptr::null()) };
+        // SAFETY: as above.
+        if unsafe { sdl3_sys::video::SDL_SetWindowFullscreen(p, on) } { Ok(()) } else { Err(last_error()) }
+    }
+
+    /// Ask the compositor to minimize (1), maximize (2) or restore (0).
+    pub fn set_state(&mut self, id: u64, state: u32) -> Result<(), String> {
+        let p = *self.windows.get(&id).ok_or("unknown native window")?;
+        let ok = match state {
+            // SAFETY: live SDL window, current owner.
+            1 => unsafe { sdl3_sys::video::SDL_MinimizeWindow(p) },
+            // SAFETY: as above.
+            2 => unsafe { sdl3_sys::video::SDL_MaximizeWindow(p) },
+            // SAFETY: as above.
+            _ => unsafe { sdl3_sys::video::SDL_RestoreWindow(p) },
+        };
+        if ok { Ok(()) } else { Err(last_error()) }
+    }
+
+    /// Window `id`'s state: 1 minimized, 2 maximized, 4 fullscreen.
+    pub fn window_state(&mut self, id: u64) -> Result<u32, String> {
+        let p = *self.windows.get(&id).ok_or("unknown native window")?;
+        // SAFETY: live SDL window, current owner.
+        let f = unsafe { sdl3_sys::video::SDL_GetWindowFlags(p) };
+        use sdl3_sys::video::{SDL_WINDOW_FULLSCREEN, SDL_WINDOW_MAXIMIZED, SDL_WINDOW_MINIMIZED};
+        Ok(u32::from(f.0 & SDL_WINDOW_MINIMIZED.0 != 0)
+            | (u32::from(f.0 & SDL_WINDOW_MAXIMIZED.0 != 0) << 1)
+            | (u32::from(f.0 & SDL_WINDOW_FULLSCREEN.0 != 0) << 2))
+    }
+
+    /// Where window `id` is: its display, that display's scale in
+    /// thousandths, its logical and its pixel size.
+    pub fn window_place(&mut self, id: u64) -> Result<(u32, u32, i32, i32, i32, i32), String> {
+        let p = *self.windows.get(&id).ok_or("unknown native window")?;
+        // SAFETY: live SDL window, current owner.
+        let d = unsafe { sdl3_sys::video::SDL_GetDisplayForWindow(p) };
+        // SAFETY: as above.
+        let scale = unsafe { sdl3_sys::video::SDL_GetWindowDisplayScale(p) };
+        let (mut w, mut h, mut pw, mut ph) = (0, 0, 0, 0);
+        // SAFETY: live window, valid int outputs.
+        unsafe { sdl3_sys::video::SDL_GetWindowSize(p, &mut w, &mut h) };
+        // SAFETY: as above.
+        unsafe { sdl3_sys::video::SDL_GetWindowSizeInPixels(p, &mut pw, &mut ph) };
+        Ok((d.0, (f64::from(scale) * 1000.0).round().max(1.0) as u32, w, h, pw, ph))
+    }
+
+    /// Every display SDL knows: logical position and size, usable part,
+    /// pixel size, scale, refresh rate, name, primary (M9 Task 25, D340).
+    pub fn displays(&mut self) -> Result<Vec<DisplayInfo>, String> {
+        self.initialize_video()?;
+        let mut n = 0;
+        // SAFETY: video is initialized on this owner thread; SDL allocates the array.
+        let list = unsafe { sdl3_sys::video::SDL_GetDisplays(&mut n) };
+        if list.is_null() {
+            return Err(last_error());
+        }
+        // SAFETY: as above, no arguments.
+        let primary = unsafe { sdl3_sys::video::SDL_GetPrimaryDisplay() };
+        let mut out = Vec::new();
+        // SAFETY: SDL returned `n` initialized ids at `list`, freed below.
+        let ids = unsafe { std::slice::from_raw_parts(list, n.max(0) as usize) }.to_vec();
+        for id in ids {
+            let mut b = sdl3_sys::rect::SDL_Rect { x: 0, y: 0, w: 0, h: 0 };
+            let mut u = b;
+            // SAFETY: valid display id and output rectangle.
+            let ok = unsafe { sdl3_sys::video::SDL_GetDisplayBounds(id, &mut b) };
+            // SAFETY: as above.
+            let usable = unsafe { sdl3_sys::video::SDL_GetDisplayUsableBounds(id, &mut u) };
+            if !ok {
+                continue;
+            }
+            // SAFETY: valid display id; the mode is SDL's, read at once.
+            let mode = unsafe { sdl3_sys::video::SDL_GetDesktopDisplayMode(id) };
+            let (density, refresh) = if mode.is_null() {
+                (1.0f32, 0.0f32)
+            } else {
+                // SAFETY: non-null mode SDL keeps for the display's lifetime.
+                let m = unsafe { &*mode };
+                (m.pixel_density, m.refresh_rate)
+            };
+            let density = if density > 0.0 { density } else { 1.0 };
+            // SAFETY: valid display id; SDL owns the string.
+            let name = c_string(unsafe { sdl3_sys::video::SDL_GetDisplayName(id) });
+            out.push(DisplayInfo {
+                id: id.0,
+                name,
+                x: b.x,
+                y: b.y,
+                w: b.w,
+                h: b.h,
+                usable: if usable { [u.x, u.y, u.w, u.h] } else { [b.x, b.y, b.w, b.h] },
+                pixels: (
+                    (f64::from(b.w) * f64::from(density)).round() as i32,
+                    (f64::from(b.h) * f64::from(density)).round() as i32,
+                ),
+                scale_milli: (f64::from(density) * 1000.0).round() as u32,
+                refresh_mhz: (f64::from(refresh) * 1000.0).round() as u32,
+                primary: id == primary,
+            });
+        }
+        // SAFETY: the array SDL allocated above.
+        unsafe { sdl3_sys::stdinc::SDL_free(list.cast()) };
+        Ok(out)
     }
 
     /// The primary display's desktop mode: width, height and refresh rate.
@@ -297,6 +456,7 @@ impl Owner {
     pub fn pump(&mut self) {
         debug_assert_eq!(self.tid, crate::thread::gettid());
         if self.video {
+            let mut displays = false;
             loop {
                 let mut event = std::mem::MaybeUninit::<sdl3_sys::events::SDL_Event>::uninit();
                 // SAFETY: valid writable event storage; only this owner consumes SDL events.
@@ -308,10 +468,19 @@ impl Owner {
                 // SAFETY: the event type is the common initial field of every union variant.
                 let kind = unsafe { event.r#type };
                 use sdl3_sys::events::*;
+                if (SDL_EVENT_DISPLAY_FIRST.0..=SDL_EVENT_DISPLAY_LAST.0).contains(&kind) {
+                    displays = true;
+                    continue;
+                }
                 if kind == SDL_EVENT_WINDOW_CLOSE_REQUESTED.0
                     || kind == SDL_EVENT_WINDOW_EXPOSED.0
                     || kind == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED.0
                     || kind == SDL_EVENT_WINDOW_RESIZED.0
+                    || kind == SDL_EVENT_WINDOW_DISPLAY_CHANGED.0
+                    || kind == SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED.0
+                    || kind == SDL_EVENT_WINDOW_MINIMIZED.0
+                    || kind == SDL_EVENT_WINDOW_MAXIMIZED.0
+                    || kind == SDL_EVENT_WINDOW_RESTORED.0
                 {
                     // SAFETY: the type above identifies an SDL_WindowEvent variant.
                     let w = unsafe { event.window };
@@ -322,15 +491,36 @@ impl Owner {
                     if let Some(id) = id {
                         if kind == SDL_EVENT_WINDOW_CLOSE_REQUESTED.0 {
                             self.events.push(WindowEvent::Close(id));
-                        } else if kind == SDL_EVENT_WINDOW_RESIZED.0 {
-                            self.events.push(WindowEvent::Size(id, w.data1, w.data2));
+                        } else if kind == SDL_EVENT_WINDOW_RESIZED.0 || kind == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED.0 {
+                            if let Ok((_, _, lw, lh, pw, ph)) = self.window_place(id) {
+                                self.events.push(WindowEvent::Size(id, lw, lh, pw, ph));
+                            }
+                            if kind == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED.0 {
+                                self.events.push(WindowEvent::Exposed(id));
+                            }
+                        } else if kind == SDL_EVENT_WINDOW_DISPLAY_CHANGED.0
+                            || kind == SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED.0
+                        {
+                            if let Ok((d, scale, ..)) = self.window_place(id) {
+                                self.events.push(WindowEvent::Display(id, d, scale));
+                            }
+                        } else if kind == SDL_EVENT_WINDOW_MINIMIZED.0 {
+                            self.events.push(WindowEvent::State(id, 1));
+                        } else if kind == SDL_EVENT_WINDOW_MAXIMIZED.0 {
+                            self.events.push(WindowEvent::State(id, 2));
+                        } else if kind == SDL_EVENT_WINDOW_RESTORED.0 {
+                            self.events.push(WindowEvent::State(id, 0));
                         } else {
-                            // Exposed or a new pixel size: the platform
-                            // presents the window's frame again.
+                            // Exposed: the platform presents the window's
+                            // frame again.
                             self.events.push(WindowEvent::Exposed(id));
                         }
                     }
                 }
+            }
+            // The display list as it is now, read here on the owner thread.
+            if displays && let Ok(list) = self.displays() {
+                self.events.push(WindowEvent::Displays(list));
             }
         }
     }
@@ -360,8 +550,35 @@ impl Drop for Owner {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WindowEvent {
     Close(u64),
-    Size(u64, i32, i32),
+    /// A new size: logical width and height, then pixels.
+    Size(u64, i32, i32, i32, i32),
     /// Present the window's frame again (handled by the platform owner).
     Exposed(u64),
     Error(u64, String),
+    /// The window is on display `.1` (an SDL display id) at scale `.2`
+    /// (thousandths).
+    Display(u64, u32, u32),
+    /// The compositor restored (0), minimized (1) or maximized (2) it.
+    State(u64, u32),
+    /// A display was added, removed, moved or changed: the list now.
+    Displays(Vec<DisplayInfo>),
+}
+
+/// One display as SDL describes it (owned, no SDL pointer).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DisplayInfo {
+    pub id: u32,
+    pub name: String,
+    /// Logical position and size (Wayland: xdg-output's).
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+    /// The usable logical rectangle: x, y, w, h.
+    pub usable: [i32; 4],
+    /// The pixel size.
+    pub pixels: (i32, i32),
+    pub scale_milli: u32,
+    pub refresh_mhz: u32,
+    pub primary: bool,
 }
