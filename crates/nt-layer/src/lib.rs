@@ -46,6 +46,7 @@ pub mod family;
 pub mod files;
 mod fsctl;
 pub mod handles;
+mod idhash;
 mod info;
 pub mod inherit;
 pub mod locks;
@@ -847,6 +848,11 @@ impl NtLayer {
         }
         let blocking = match &req {
             NtRequest::Wait { handles, all, alertable, timeout } => {
+                if *timeout == Some(0)
+                    && let Some(r) = waits::poll(self, ctx, handles, *all, *alertable)
+                {
+                    return Handled::Reply(r);
+                }
                 Some(waits::wait(self, ctx, handles, *all, *alertable, *timeout).map(Blocking::Wait))
             }
             NtRequest::SignalAndWait { signal, wait, alertable, timeout } => {

@@ -194,6 +194,10 @@ impl Host for LinuxHost {
         sys::mm::protect(addr, len, host_prot(prot)).map_err(os)
     }
 
+    fn reserve_committed(&mut self, addr: u64, len: u64, prot: Protect) -> Result<(), HostError> {
+        sys::mm::map_fixed_noreplace(addr, len, host_prot(prot)).map_err(os)
+    }
+
     fn decommit(&mut self, addr: u64, len: u64) -> Result<(), HostError> {
         sys::mm::decommit(addr, len).map_err(os)
     }

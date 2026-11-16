@@ -59,7 +59,9 @@
 //! interface (`<linux/ntsync.h>`); no kernel device is opened, at run time
 //! or in tests (D69, D239).
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::VecDeque;
+
+use crate::idhash::{IdMap as HashMap, IdSet as HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, Weak};
 
@@ -1159,7 +1161,12 @@ impl Engine {
         if objs.len() > MAX_WAIT_OBJECTS {
             return Err(SyncError::Invalid);
         }
-        let ids = objs.iter().map(|o| self.id(o)).collect::<Result<Vec<u64>, _>>()?;
+        // The ids on the stack: a wait that does not block allocates nothing.
+        let mut id_buf = [0u64; MAX_WAIT_OBJECTS];
+        for (slot, o) in id_buf.iter_mut().zip(objs) {
+            *slot = self.id(o)?;
+        }
+        let ids = &id_buf[..objs.len()];
         if all && ids.iter().enumerate().any(|(i, id)| ids[..i].contains(id)) {
             return Err(SyncError::Invalid);
         }
@@ -1169,10 +1176,10 @@ impl Engine {
             if let Some(fam) = self.shared.family.get()
                 && (objs.iter().any(|o| Self::is_family(o)) || signal.is_some_and(|(o, _, _)| Self::is_family(o)))
             {
-                let spec = FamilyWait { objs, ids: &ids, all, owner, alertable, deadline };
+                let spec = FamilyWait { objs, ids, all, owner, alertable, deadline };
                 return self.wait_family(fam, spec, signal);
             }
-            match self.wait_local(&ids, all, owner, alertable, &mut signal, deadline) {
+            match self.wait_local(ids, all, owner, alertable, &mut signal, deadline) {
                 Ended::Done(r) => return r,
                 Ended::Retry => continue,
             }

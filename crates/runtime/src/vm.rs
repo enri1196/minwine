@@ -241,6 +241,17 @@ pub trait Host: Send + 'static {
     /// for that. Called without any lock (D170).
     fn sync_view(source: &Self::Source, offset: u64, len: u64) -> Result<(), HostError>;
     fn protect(&mut self, addr: u64, len: u64, prot: Protect) -> Result<(), HostError>;
+    /// Reserve `len` bytes at exactly `addr` and commit them with `prot`, as
+    /// [`Host::reserve`] then [`Host::protect`] do; a host that can maps them
+    /// accessible at once (one `mmap` instead of `mmap` and `mprotect`).
+    fn reserve_committed(&mut self, addr: u64, len: u64, prot: Protect) -> Result<(), HostError> {
+        self.reserve(addr, len)?;
+        if let Err(e) = self.protect(addr, len, prot) {
+            let _ = self.release(addr, len);
+            return Err(e);
+        }
+        Ok(())
+    }
     /// Make the pages inaccessible and drop their contents.
     fn decommit(&mut self, addr: u64, len: u64) -> Result<(), HostError>;
     fn release(&mut self, addr: u64, len: u64) -> Result<(), HostError>;
@@ -402,6 +413,37 @@ impl<H: Host> Vm<H> {
     /// regions report `PAGE_EXECUTE_WRITECOPY` as on Windows. Returns the
     /// base.
     pub fn reserve(&mut self, addr: Option<u64>, size: u64, kind: MemType, protect: Protect) -> Result<u64, VmError> {
+        self.place(addr, size, kind, protect, None)
+    }
+
+    /// [`Vm::reserve`] with every page of the reservation committed with
+    /// `protect` (`MEM_RESERVE | MEM_COMMIT`), in one host operation: the
+    /// same state as a reserve followed by a commit of the whole region.
+    pub fn reserve_committed(
+        &mut self,
+        addr: Option<u64>,
+        size: u64,
+        kind: MemType,
+        protect: Protect,
+    ) -> Result<u64, VmError> {
+        self.place(addr, size, kind, protect, Some(protect))
+    }
+
+    fn host_reserve(&mut self, base: u64, len: u64, commit: Option<Protect>) -> Result<(), HostError> {
+        match commit {
+            None => self.host.reserve(base, len),
+            Some(p) => self.host.reserve_committed(base, len, p),
+        }
+    }
+
+    fn place(
+        &mut self,
+        addr: Option<u64>,
+        size: u64,
+        kind: MemType,
+        protect: Protect,
+        commit: Option<Protect>,
+    ) -> Result<u64, VmError> {
         let alloc_protect = if kind == MemType::Image { PAGE_EXECUTE_WRITECOPY } else { protect.to_win32() };
         match addr {
             Some(addr) => {
@@ -413,12 +455,12 @@ impl<H: Host> Vm<H> {
                 if !self.is_free(base, end) {
                     return Err(VmError::Conflict { addr });
                 }
-                match self.host.reserve(base, end - base) {
+                match self.host_reserve(base, end - base, commit) {
                     Ok(()) => {}
                     Err(HostError::Occupied) => return Err(VmError::Conflict { addr }),
                     Err(e) => return Err(e.into()),
                 }
-                self.insert(base, end - base, kind, alloc_protect);
+                self.insert(base, end - base, kind, alloc_protect, commit);
                 Ok(base)
             }
             None => {
@@ -426,9 +468,9 @@ impl<H: Host> Vm<H> {
                 let mut from = self.start;
                 for _ in 0..MAX_PLACEMENT_RETRIES {
                     let base = self.find_free(from, size).ok_or(VmError::NoMemory { size })?;
-                    match self.host.reserve(base, size) {
+                    match self.host_reserve(base, size, commit) {
                         Ok(()) => {
-                            self.insert(base, size, kind, alloc_protect);
+                            self.insert(base, size, kind, alloc_protect, commit);
                             return Ok(base);
                         }
                         // Something of the host's is there: try the next
@@ -442,8 +484,8 @@ impl<H: Host> Vm<H> {
         }
     }
 
-    fn insert(&mut self, base: u64, size: u64, kind: MemType, alloc_protect: u32) {
-        let pages = vec![None; (size / PAGE_SIZE) as usize];
+    fn insert(&mut self, base: u64, size: u64, kind: MemType, alloc_protect: u32, commit: Option<Protect>) {
+        let pages = vec![commit; (size / PAGE_SIZE) as usize];
         self.regions.insert(base, Region { base, size, kind, alloc_protect, pages, view: None });
     }
 

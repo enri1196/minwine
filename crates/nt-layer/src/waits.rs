@@ -575,7 +575,26 @@ impl WaitOp {
 
     /// Wait; `None` if the waiter was cancelled.
     pub fn run(&self) -> Option<NtReply> {
-        let refs: Vec<&SyncObject> = self.objs.iter().collect();
+        // The objects by reference, on the stack: a wait allocates nothing
+        // it does not keep (at most `MAX_WAIT_OBJECTS`, as `add_ready` and
+        // `wait` enforce; a longer list takes the engine's refusal).
+        let buf: [&SyncObject; MAX_WAIT_OBJECTS];
+        let heap: Vec<&SyncObject>;
+        let refs: &[&SyncObject] = match self.objs.first() {
+            None => &[],
+            Some(first) if self.objs.len() <= MAX_WAIT_OBJECTS => {
+                let mut b = [first; MAX_WAIT_OBJECTS];
+                for (slot, o) in b.iter_mut().zip(&self.objs) {
+                    *slot = o;
+                }
+                buf = b;
+                &buf[..self.objs.len()]
+            }
+            Some(_) => {
+                heap = self.objs.iter().collect();
+                &heap
+            }
+        };
         let signal = self.signal.as_ref().map(|(o, kind)| {
             let s = match kind {
                 // A timer is never stored: signal_and_wait refuses it.
@@ -586,7 +605,7 @@ impl WaitOp {
             (o, s)
         });
         let spec = WaitSpec {
-            objs: &refs,
+            objs: refs,
             all: self.all,
             owner: self.owner,
             timeout: self.timeout,
@@ -594,9 +613,7 @@ impl WaitOp {
             signal,
         };
         let status = match self.engine.wait_with(spec) {
-            Ok(Woken { index, abandoned }) => {
-                NtStatus(if abandoned { sync::STATUS_ABANDONED_WAIT_0 } else { sync::STATUS_WAIT_0 } + index)
-            }
+            Ok(w) => woken_status(w),
             Err(SyncError::Timeout) => NtStatus::TIMEOUT,
             Err(SyncError::Cancelled) => return None,
             Err(SyncError::Alerted) => NtStatus::ALERTED,
@@ -614,6 +631,76 @@ impl WaitOp {
     }
 }
 
+/// The status of a satisfied wait: `STATUS_WAIT_0 + index`, or
+/// `STATUS_ABANDONED_WAIT_0 + index` for an abandoned mutex.
+fn woken_status(Woken { index, abandoned }: Woken) -> NtStatus {
+    NtStatus(if abandoned { sync::STATUS_ABANDONED_WAIT_0 } else { sync::STATUS_WAIT_0 } + index)
+}
+
+/// What [`waitable`] resolves `h` to, by reference into the handle table;
+/// `None` for the current thread's pseudo-handle and for every handle
+/// [`waitable`] refuses, which [`wait`] then reports.
+fn waitable_ref(b: &NtLayer, h: Handle) -> Option<&SyncObject> {
+    if h == Handle::CURRENT_PROCESS {
+        return Some(&b.process_event);
+    }
+    if h == Handle::CURRENT_THREAD {
+        return None;
+    }
+    let e = b.handles.get(h).ok()?;
+    if e.access.0 & SYNCHRONIZE == 0 {
+        return None;
+    }
+    Some(match &e.object {
+        Object::Sync(s) => &s.obj,
+        Object::Thread(t) => &t.exited,
+        Object::Process => &b.process_event,
+        Object::Child(c) | Object::ChildThread(c) => &c.exited,
+        Object::File(f) => f.signal.as_ref().unwrap_or(&b.always_signaled),
+        Object::StdStream(_) | Object::NullDevice | Object::NamedPipeRoot => &b.always_signaled,
+        Object::IoCompletion(p) => &p.obj,
+        Object::Section(_) | Object::Key(_) => return None,
+    })
+}
+
+/// A wait with a zero timeout (a poll, as a game loop's), done whole under
+/// the NT-layer lock without cloning its objects: it cannot block, so the
+/// engine's answer is final and nothing has to outlive the lock. It is the
+/// same engine step as [`wait`]'s with the same deadline (queued user APCs,
+/// then the objects, then a pending alert, then the timeout: D243, D247).
+/// `None` for a cancelled owner and for what [`wait`] refuses, which then
+/// takes the ordinary path. Waits that may block do not come here: a failed
+/// attempt before every blocking wait cost the event ping-pong 5%.
+pub(crate) fn poll(b: &NtLayer, ctx: &CallCtx, handles: &[Handle], all: bool, alertable: bool) -> Option<NtReply> {
+    let (&h0, rest) = handles.split_first()?;
+    if handles.len() > MAX_WAIT_OBJECTS {
+        return None;
+    }
+    let first = waitable_ref(b, h0)?;
+    let mut buf = [first; MAX_WAIT_OBJECTS];
+    for (slot, &h) in buf[1..].iter_mut().zip(rest) {
+        *slot = waitable_ref(b, h)?;
+    }
+    let objs = &buf[..handles.len()];
+    if all && objs.iter().enumerate().any(|(i, o)| objs[..i].contains(o)) {
+        return None;
+    }
+    let spec = WaitSpec {
+        objs,
+        all,
+        owner: ctx.tid,
+        timeout: Timeout::Relative(std::time::Duration::ZERO),
+        alertable,
+        signal: None,
+    };
+    match b.engine.wait_with(spec) {
+        Ok(w) => Some(NtReply::Status(woken_status(w))),
+        Err(SyncError::Alerted) => Some(NtReply::Status(NtStatus::ALERTED)),
+        Err(SyncError::Timeout) => Some(NtReply::Status(NtStatus::TIMEOUT)),
+        Err(_) => None,
+    }
+}
+
 /// `NtWaitForSingleObject` and `NtWaitForMultipleObjects`: resolve the
 /// handles now, wait later.
 pub(crate) fn wait(
@@ -624,7 +711,10 @@ pub(crate) fn wait(
     alertable: bool,
     t: Option<i64>,
 ) -> Result<WaitOp, NtStatus> {
-    let objs = handles.iter().map(|&h| waitable(b, ctx, h)).collect::<Result<Vec<_>, _>>()?;
+    let mut objs = Vec::with_capacity(handles.len());
+    for &h in handles {
+        objs.push(waitable(b, ctx, h)?);
+    }
     if all && objs.iter().enumerate().any(|(i, o)| objs[..i].contains(o)) {
         return Err(NtStatus::INVALID_PARAMETER_MIX);
     }

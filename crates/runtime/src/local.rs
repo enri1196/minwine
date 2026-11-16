@@ -165,7 +165,14 @@ fn allocate<H: Host>(
     let reserve = allocation_type & MEM_RESERVE != 0 || base == 0;
     if reserve {
         let at = (base != 0).then_some(base);
-        let start = vm.reserve(at, size, MemType::Private, prot).map_err(protect_status)?;
+        // MEM_COMMIT with it commits the whole reservation: one host mapping.
+        let commit = allocation_type & MEM_COMMIT != 0;
+        let start = if commit {
+            vm.reserve_committed(at, size, MemType::Private, prot)
+        } else {
+            vm.reserve(at, size, MemType::Private, prot)
+        }
+        .map_err(protect_status)?;
         let end = match at {
             Some(a) => page_bounds(a, size).ok_or(NtStatus::INVALID_PARAMETER)?.1,
             None => start + size.next_multiple_of(PAGE_SIZE),
@@ -173,12 +180,6 @@ fn allocate<H: Host>(
         if limit.is_some_and(|l| end - 1 > l) {
             let _ = vm.release(start);
             return Err(NtStatus::NO_MEMORY);
-        }
-        if allocation_type & MEM_COMMIT != 0
-            && let Err(e) = vm.commit(start, end - start, prot)
-        {
-            let _ = vm.release(start);
-            return Err(protect_status(e));
         }
         return Ok((start, end - start));
     }

@@ -134,6 +134,29 @@ fn commit_protect_decommit_and_query() {
 }
 
 #[test]
+fn reserve_committed_matches_a_reserve_then_a_whole_commit() {
+    let mut one = vm();
+    let mut two = vm();
+    for (at, size) in [(None, 0x4000), (Some(0x10_2345), 0x1800), (None, 0x1_0000)] {
+        let a = one.reserve_committed(at, size, MemType::Private, Protect::ReadWrite).unwrap();
+        let b = two.reserve(at, size, MemType::Private, Protect::ReadWrite).unwrap();
+        let len = two.query(b).unwrap().region_size;
+        two.commit(b, len, Protect::ReadWrite).unwrap();
+        assert_eq!(a, b);
+        assert_eq!(one.query(a), two.query(b));
+        assert_eq!(one.host.prot(a), Some(Some(Protect::ReadWrite)));
+        let mut buf = [9; 2];
+        one.read(a + len - 2, &mut buf).unwrap();
+        assert_eq!(buf, [0, 0], "committed pages read as zero");
+    }
+    // A conflict leaves nothing behind.
+    assert!(matches!(
+        one.reserve_committed(Some(0x10_0000), 0x1000, MemType::Private, Protect::ReadWrite),
+        Err(VmError::Conflict { .. })
+    ));
+}
+
+#[test]
 fn operations_must_stay_inside_one_reservation() {
     let mut vm = vm();
     let a = vm.reserve(Some(0x10_0000), 0x2000, MemType::Private, Protect::ReadWrite).unwrap();
