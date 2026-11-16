@@ -1,0 +1,19 @@
+# M9 Task 23: an observation-only probe of window messages
+# (tests/guest-progs/m9_msg_probe.c). It prints what Windows does with
+# same-thread and cross-thread sends (results, InSendMessageEx flags, early
+# replies, timeouts, notify and callback sends, the order of sent and posted
+# work, reciprocal and nested sends, SMTO_BLOCK, a window destroyed or a
+# thread ended while a send waits); GetQueueStatus bits; MsgWaitForMultipleObjects(Ex)
+# masks, old and new input, MWMO_INPUTAVAILABLE, wait-all, alertable waits,
+# handle limits and WM_QUIT; window and thread timers; WM_PAINT generation
+# and priority; a nested modal loop; ANSI and Unicode classes, procedures
+# and message conversion; CoWaitForMultipleHandles with window messages;
+# exceptions leaving window and timer procedures (child processes). No
+# verdict and no golden: every line is an observe line. Native Windows only:
+# its values settle Task 23's decisions.
+exe = m9_msg_probe.exe
+since = M9
+oracle = no
+timeout-seconds = 290
+profiles = native-windows
+release-profiles = native-windows
