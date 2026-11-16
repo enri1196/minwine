@@ -83,6 +83,7 @@ static FARPROC resolve(HMODULE m, const char *n) {
 #define GetUpdateRgn(...) UF(GetUpdateRgn)(__VA_ARGS__)
 #define RedrawWindow(...) UF(RedrawWindow)(__VA_ARGS__)
 #define SetWindowPos(...) UF(SetWindowPos)(__VA_ARGS__)
+#define GetSysColor(...) UF(GetSysColor)(__VA_ARGS__)
 
 #define BitBlt(...) GF(BitBlt)(__VA_ARGS__)
 #define StretchBlt(...) GF(StretchBlt)(__VA_ARGS__)
@@ -426,6 +427,23 @@ static void family_stock(void) {
     }
     for (int i = 0; i <= 5; i++)
         obs_logbrush("stock-brush", num(i), GetStockObject(i));
+    for (int i = 6; i <= 21; i++) {
+        static unsigned char b[128];
+        if (i == 9)
+            continue;
+        fill(b, sizeof b, 0xEE);
+        int n = GetObjectW(GetStockObject(i), sizeof b, b);
+        obs_raw("stock-bytes-w", num(i), b, n > 0 ? (unsigned)n : 0);
+        fill(b, sizeof b, 0xEE);
+        n = GetObjectA(GetStockObject(i), sizeof b, b);
+        obs_raw("stock-bytes-a", num(i), b, n > 0 ? (unsigned)n : 0);
+    }
+    head("syscolors", "");
+    for (int i = 0; i <= 31; i++) {
+        put_word(GetSysColor(i), 8);
+        out(" ");
+    }
+    out("\n");
     obs_logbrush("stock-brush", "18", GetStockObject(DC_BRUSH));
     RE("stock-delete", "white", DeleteObject(GetStockObject(WHITE_BRUSH)));
     obs_logbrush("stock-brush-after-delete", "0", GetStockObject(WHITE_BRUSH));
@@ -550,6 +568,7 @@ static void family_objects(void) {
     SetLastError(0);
     HGDIOBJ back = SelectObject(mem, prev);
     obs("select-back-gives-bitmap", "", back == cs);
+    obs_h("select-back-gives", "", back, GetLastError());
     RE("delete-unselected-bitmap", "", DeleteObject(cs));
     SetLastError(0);
     obs_h("select-deleted-bitmap", "", SelectObject(mem, cs), GetLastError());
@@ -851,6 +870,45 @@ static void family_pixels(void) {
             dump("stretch", k, &big);
         }
         SelectObject(big.dc, ob);
+        // Which source pixels each destination pixel takes (BLACKONWHITE
+        // ANDs them): source pixel i is ~(1 << i), so a result names them.
+        Surf row;
+        if (surf(&row, 12, 12)) {
+            for (int dir = 0; dir < 2; dir++)
+                for (int n = 1; n <= 11; n++) {
+                    for (int i = 0; i < 12 * 12; i++)
+                        row.px[i] = 0;
+                    for (int i = 0; i < (dir ? 4 : 8); i++)
+                        s.px[dir ? i * 8 : i] = 0x00FFFFFF & ~(1u << i);
+                    flush();
+                    if (dir)
+                        StretchBlt(row.dc, 0, 0, 1, n, s.dc, 0, 0, 1, 4, SRCCOPY);
+                    else
+                        StretchBlt(row.dc, 0, 0, n, 1, s.dc, 0, 0, 8, 1, SRCCOPY);
+                    flush();
+                    head(dir ? "stretch-col" : "stretch-row", num(n));
+                    for (int i = 0; i < n; i++) {
+                        put_word(row.px[dir ? i * 12 : i] ^ 0x00FFFFFF, 6);
+                        out(" ");
+                    }
+                    out("\n");
+                    // Mirrored destination.
+                    for (int i = 0; i < 12 * 12; i++)
+                        row.px[i] = 0;
+                    if (dir)
+                        StretchBlt(row.dc, 0, n, 1, -n, s.dc, 0, 0, 1, 4, SRCCOPY);
+                    else
+                        StretchBlt(row.dc, n, 0, -n, 1, s.dc, 0, 0, 8, 1, SRCCOPY);
+                    flush();
+                    head(dir ? "stretch-col-mirror" : "stretch-row-mirror", num(n));
+                    for (int i = 0; i < n; i++) {
+                        put_word(row.px[dir ? i * 12 : i] ^ 0x00FFFFFF, 6);
+                        out(" ");
+                    }
+                    out("\n");
+                }
+            unsurf(&row);
+        }
         unsurf(&big);
     }
     SelectObject(d.dc, oldbr);
@@ -1004,6 +1062,31 @@ static void family_formats(void) {
             DeleteObject(b2);
         }
     }
+    {
+        // Solid brushes in an 8x8 monochrome bitmap.
+        static const DWORD cols[] = {0x00808080, 0x00C0C0C0, 0x00404040, 0x00336699, 0x000000FF, 0x00FF0000,
+                                     0x0000FF00, 0x00F0F0F0, 0x00101010, 0x007F7F7F, 0x00FEFEFE, 0x00010101};
+        HBITMAP m8 = CreateBitmap(8, 8, 1, 1, 0);
+        HDC m8dc = CreateCompatibleDC(0);
+        for (unsigned i = 0; i < sizeof cols / sizeof cols[0]; i++) {
+            HGDIOBJ o8 = SelectObject(m8dc, m8);
+            HBRUSH b2 = CreateSolidBrush(cols[i]);
+            RECT r8 = rc(0, 0, 8, 8);
+            FillRect(m8dc, &r8, b2);
+            DeleteObject(b2);
+            SelectObject(m8dc, o8);
+            static unsigned char back[256];
+            BITMAPINFO bi;
+            info32(&bi, 8, -8);
+            GetDIBits(d.dc, m8, 0, 8, back, &bi, DIB_RGB_COLORS);
+            head("mono-dither", num(i));
+            for (int k = 0; k < 64; k++)
+                out(((DWORD *)back)[k] ? "1" : "0");
+            out("\n");
+        }
+        DeleteDC(m8dc);
+        DeleteObject(m8);
+    }
     DeleteDC(mdc);
     DeleteObject(mb);
     // A DDB compatible with the screen.
@@ -1144,7 +1227,9 @@ static void family_dibits(void) {
         WORD bpp;
         UINT start, lines;
     } gd[] = {{6, 32, 0, 6}, {-6, 32, 0, 6}, {6, 32, 1, 2}, {-6, 32, 1, 2}, {6, 24, 0, 6},
-              {6, 16, 0, 6}, {6, 32, 0, 9}, {6, 32, 7, 2},  {6, 1, 0, 6},   {6, 8, 0, 6}};
+              {6, 16, 0, 6}, {6, 32, 0, 9}, {6, 32, 7, 2},  {6, 1, 0, 6},   {6, 8, 0, 6},
+              {6, 32, 6, 1}, {6, 32, 5, 5}, {6, 32, 0, 0},  {-6, 32, 5, 5}, {-6, 32, 7, 2},
+              {3, 32, 0, 6}, {-3, 32, 0, 6}, {6, 4, 0, 6}};
     for (unsigned i = 0; i < sizeof gd / sizeof gd[0]; i++) {
         zero(q, sizeof q);
         qh->biSize = sizeof *qh;
@@ -1461,6 +1546,8 @@ static void family_window(void) {
     obs_ps("clip-erase-ps", "");
     readback("pixels-after-erase", "", h);
     paint_mode = 1;
+    DeleteObject(paint_brush);
+    paint_brush = CreateSolidBrush(0x00A0B0C0);
     r = rc(9, 5, 13, 10);
     InvalidateRect(h, &r, FALSE);
     last_erase_dc = 0;
