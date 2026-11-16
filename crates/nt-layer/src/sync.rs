@@ -421,6 +421,25 @@ impl Outcome {
         }))
     }
 
+    /// An outcome for a new wait: the calling thread's spare when nothing
+    /// else holds it any more (the signaller that published into it last
+    /// may still), reset; else a new one. Called without the engine lock.
+    fn take_spare() -> Arc<Outcome> {
+        if let Some(mut a) = SPARE_OUTCOME.with(std::cell::Cell::take)
+            && let Some(o) = Arc::get_mut(&mut a)
+        {
+            *o.word.get_mut() = 0;
+            o.packets.get_mut().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
+            return a;
+        }
+        Arc::new(Outcome::default())
+    }
+
+    /// Keep `a` as the calling thread's spare.
+    fn keep_spare(a: Arc<Outcome>) {
+        SPARE_OUTCOME.with(|s| s.set(Some(a)));
+    }
+
     /// Poll for up to [`SPIN`]; the outcome if it came.
     fn spin(&self) -> Option<Ended> {
         let start = Instant::now();
@@ -436,6 +455,12 @@ impl Outcome {
             }
         }
     }
+}
+
+thread_local! {
+    /// Each thread's outcome between its waits ([`Outcome::take_spare`]):
+    /// a blocking wait allocates nothing under the engine lock (D323).
+    static SPARE_OUTCOME: std::cell::Cell<Option<Arc<Outcome>>> = const { std::cell::Cell::new(None) };
 }
 
 /// How a queued wait ended.
@@ -1187,7 +1212,8 @@ impl Engine {
     }
 
     /// One attempt of a wait with no family proxy: `Retry` if one of its
-    /// objects turned into a proxy meanwhile.
+    /// objects turned into a proxy meanwhile. Its outcome is the thread's
+    /// spare (D323): made or reset before the engine lock, kept after.
     fn wait_local(
         &self,
         ids: &[u64],
@@ -1196,6 +1222,23 @@ impl Engine {
         alertable: bool,
         signal: &mut Option<(&SyncObject, u64, Signal)>,
         deadline: Deadline,
+    ) -> Ended {
+        let outcome = Outcome::take_spare();
+        let r = self.wait_local_with(ids, all, owner, alertable, signal, deadline, &outcome);
+        Outcome::keep_spare(outcome);
+        r
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn wait_local_with(
+        &self,
+        ids: &[u64],
+        all: bool,
+        owner: u32,
+        alertable: bool,
+        signal: &mut Option<(&SyncObject, u64, Signal)>,
+        deadline: Deadline,
+        outcome: &Arc<Outcome>,
     ) -> Ended {
         let mut st = lock(&self.shared);
         if self.shared.family.get().is_some()
@@ -1235,7 +1278,6 @@ impl Engine {
         }
         let wid = st.next_waiter;
         st.next_waiter += 1;
-        let outcome = Arc::new(Outcome::default());
         for id in ids {
             if let Some(o) = st.objs.get_mut(id) {
                 if all { o.all.push(wid) } else { o.any.push(wid) }
@@ -1255,7 +1297,7 @@ impl Engine {
             poke: None,
         };
         st.waiters.insert(wid, waiter);
-        self.block(st, wid, &outcome, owner, deadline)
+        self.block(st, wid, outcome, owner, deadline)
     }
 
     /// A wait on the family path (D272): the waiter tests and takes its

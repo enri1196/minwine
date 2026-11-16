@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-322 entries: 311 active, 11 superseded.
+323 entries: 312 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -347,5 +347,6 @@ is in `claude.md`, section "Decisions".
 | D320 | M9 Task 21: cross-apartment calls: the standard marshaling subset, call queues and CoWait | active | M9 | D322 | — | [D320-m9-task-21-cross-apartment-calls-standard-marshaling-subset-and-cowait.md](D320-m9-task-21-cross-apartment-calls-standard-marshaling-subset-and-cowait.md) |
 | D321 | M9 Task 21: oleaut32's BSTR, VARIANT and SAFEARRAY subset, and the ole32 functions programs reach | active | M9 | — | — | [D321-m9-task-21-oleaut32-bstr-variant-safearray-and-the-ole32-functions-programs-reach.md](D321-m9-task-21-oleaut32-bstr-variant-safearray-and-the-ole32-functions-programs-reach.md) |
 | D322 | M9 Task 21: server DLLs, host apartments and table marshal data (amends D319, D320) | active | M9 | — | — | [D322-m9-task-21-server-dlls-host-apartments-and-table-marshal-data-amends-d319-d320.md](D322-m9-task-21-server-dlls-host-apartments-and-table-marshal-data-amends-d319-d320.md) |
+| D323 | The wait and wake paths: polling waits, a lock-free shutdown check and reused wait outcomes (M9) | active | M9 | — | — | [D323-the-wait-and-wake-paths-polling-waits-a-lock-free-shutdown-check-and-reused-wait-outcomes-m9.md](D323-the-wait-and-wake-paths-polling-waits-a-lock-free-shutdown-check-and-reused-wait-outcomes-m9.md) |
 
 <!-- index:end -->

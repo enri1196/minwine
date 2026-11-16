@@ -78,6 +78,8 @@ pub struct InProcessGateway {
     limits: Limits,
     /// The registry watcher thread has been started (D306).
     watcher: std::sync::atomic::AtomicBool,
+    /// Whom the NT layer serves, readable without its lock (D323).
+    serving: Arc<nt_layer::Serving>,
 }
 
 impl std::fmt::Debug for InProcessGateway {
@@ -90,6 +92,7 @@ impl InProcessGateway {
     pub fn new(nt_layer: NtLayer, mem: Arc<dyn GuestMemory>, limits: Limits) -> Self {
         Self {
             locks: nt_layer.locks_table(),
+            serving: nt_layer.serving(),
             nt_layer: Arc::new(Mutex::new(nt_layer)),
             mem,
             limits,
@@ -141,6 +144,12 @@ impl InProcessGateway {
                         // A synchronous operation may finish after shutdown.
                         // Its resolved resources stay alive, but its thread
                         // must not resume guest code or copy a late reply out.
+                        // A bare status copies nothing out: the shutdown
+                        // check needs no NT-layer lock, which a woken waiter
+                        // would otherwise take on every wake-up (D323).
+                        if matches!(r, NtReply::Status(_)) {
+                            return self.serving.serves(ctx.tid).then_some(r);
+                        }
                         return self.lock().serves(ctx.tid).then_some(r);
                     }
                     Unblocked::Retry(r) => req = r,

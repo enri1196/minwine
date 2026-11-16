@@ -258,6 +258,34 @@ impl Blocking {
     }
 }
 
+/// Who the NT layer still serves (D72): [`NtLayer::serves`]'s answer, kept
+/// in one word that the gateway reads without the NT-layer lock (D323).
+/// Written under that lock, with the fields it copies.
+#[derive(Debug, Default)]
+pub struct Serving(std::sync::atomic::AtomicU64);
+
+impl Serving {
+    /// The process's exit was recorded: nothing is served.
+    const EXITED: u64 = 1 << 63;
+    /// `NtTerminateProcess(NULL)` ran: only the thread in the low half is.
+    const EXITING: u64 = 1 << 32;
+
+    /// [`NtLayer::serves`], read without the lock: sequentially consistent
+    /// with the writes, which happen under it.
+    pub fn serves(&self, tid: u32) -> bool {
+        let v = self.0.load(std::sync::atomic::Ordering::SeqCst);
+        v & Self::EXITED == 0 && (v & Self::EXITING == 0 || v as u32 == tid)
+    }
+
+    fn exited(&self) {
+        self.0.fetch_or(Self::EXITED, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    fn exiting(&self, tid: u32) {
+        self.0.fetch_or(Self::EXITING | u64::from(tid), std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
 /// NT state for one guest process.
 #[derive(Debug)]
 pub struct NtLayer {
@@ -302,6 +330,8 @@ pub struct NtLayer {
     /// The thread that called `NtTerminateProcess(NULL)`: from then on
     /// only it is served (D72).
     exiting: Option<u32>,
+    /// `exit_status` and `exiting` for lock-free readers (D323).
+    serving: Arc<Serving>,
     /// The children this process created, in creation order (D278).
     children: Vec<std::sync::Weak<process::ChildProcess>>,
     /// The process's creation time, an NT system time (`ProcessTimes`).
@@ -371,6 +401,7 @@ impl NtLayer {
             always_signaled,
             lock_event,
             exiting: None,
+            serving: Arc::default(),
             children: Vec::new(),
             create_time: 0,
             share: None,
@@ -499,6 +530,18 @@ impl NtLayer {
     /// (D67, D72).
     pub fn serves(&self, tid: u32) -> bool {
         self.exit_status.is_none() && self.exiting.is_none_or(|e| e == tid)
+    }
+
+    /// The same answer as [`NtLayer::serves`], for a reader that does not
+    /// hold the NT-layer lock (D323).
+    pub fn serving(&self) -> Arc<Serving> {
+        self.serving.clone()
+    }
+
+    /// Record the process's exit status: from now on nothing is served.
+    pub(crate) fn record_exit(&mut self, code: u32) {
+        self.exit_status = Some(code);
+        self.serving.exited();
     }
 
     /// Process setup: the process's pointer-encoding cookie, made by the
@@ -1160,7 +1203,7 @@ impl NtLayer {
             || !process.is_pseudo() && matches!(self.handles.get(process).map(|e| &e.object), Ok(Object::Process));
         if own {
             let exit_status = sys::terminal::select(sys::terminal::Kind::Guest, exit_status);
-            self.exit_status = Some(exit_status);
+            self.record_exit(exit_status);
             // The shutdown commits: no pending request writes to the guest
             // or notifies from now on (D255).
             self.pending.close();
@@ -1178,6 +1221,7 @@ impl NtLayer {
             // process and returns: their waits are cancelled and from now
             // on only this thread is served (D72). The runtime parks them.
             self.exiting = Some(ctx.tid);
+            self.serving.exiting(ctx.tid);
             self.engine.cancel_all(Some(ctx.tid));
             threads::end_others(self, ctx, exit_status);
             return Ok(NtReply::Status(NtStatus::SUCCESS));

@@ -617,6 +617,8 @@ fn threads_start_exit_and_are_waited_for() {
 fn the_last_thread_to_exit_ends_the_process() {
     let mut t = T::new("lastthread");
     let (_, tid) = t.running_thread();
+    let serving = t.b.serving();
+    assert!(serving.serves(12) && serving.serves(tid));
     assert_eq!(t.exit_thread(12, 1), NtReply::ExitThread { exit_status: 1 }, "the main thread may go first");
     assert_eq!(t.b.exit_status(), None);
     let r = t.b.handle(&ctx(tid), NtRequest::TerminateThread { thread: Handle::NULL, exit_status: 2 });
@@ -624,6 +626,7 @@ fn the_last_thread_to_exit_ends_the_process() {
     assert_eq!(t.exit_thread(tid, 2), NtReply::ExitProcess { exit_status: 2 });
     assert_eq!(t.b.exit_status(), Some(2));
     assert!(!t.b.serves(tid));
+    assert!(!serving.serves(tid) && !serving.serves(12), "the lock-free answer agrees (D323)");
     assert_eq!(t.create_thread(0).0, NtStatus::PROCESS_IS_TERMINATING);
 }
 
@@ -892,6 +895,7 @@ fn create_thread_malicious_arguments() {
 fn process_exit_cancels_the_other_threads_waits() {
     let mut t = T::new("procexit");
     let (h, tid) = t.running_thread();
+    let serving = t.b.serving();
     let m = ok(t.mutant(0, false));
     assert_eq!(t.wait_as(&ctx(tid), m, Some(0)), NtStatus(0));
     let e = ok(t.event(0, true, false));
@@ -901,6 +905,7 @@ fn process_exit_cancels_the_other_threads_waits() {
     assert_eq!(r, NtReply::Status(NtStatus::SUCCESS));
     assert!(matches!(waiter.join().unwrap(), Unblocked::Cancelled));
     assert!(t.b.serves(12) && !t.b.serves(tid), "only the exiting thread is served");
+    assert!(serving.serves(12) && !serving.serves(tid), "the lock-free answer agrees (D323)");
     assert_eq!(t.poll(h), NtStatus(0), "the other thread has ended");
     assert_eq!(t.query_thread(h, th::BASIC_INFORMATION, tbi::SIZE as u64), NtStatus::SUCCESS);
     assert_eq!(t.q32(tbi::EXIT_STATUS as u64), 0x55, "with the process's status");
@@ -916,6 +921,7 @@ fn process_exit_cancels_the_other_threads_waits() {
     let r = t.b.handle(&CTX, NtRequest::TerminateProcess { process: Handle::CURRENT_PROCESS, exit_status: 7 });
     assert_eq!(r, NtReply::ExitProcess { exit_status: 7 });
     assert!(!t.b.serves(12));
+    assert!(!serving.serves(12));
 }
 
 // ------------------------------------------------------------ user APCs (M9 Task 07, D245)
