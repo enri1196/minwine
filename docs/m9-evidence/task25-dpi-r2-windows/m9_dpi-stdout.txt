@@ -1,0 +1,18 @@
+probe aw: ok
+probe contexts: ok
+probe metrics: ok
+probe adjust: ok
+probe spi: ok
+probe monitors: ok
+probe modes: ok
+FAIL probe observe cs-trace-minimize minmax:1040,784,-8,-8 track:136,39,1044,788 nccreate nccalc:0,10,10,310 nccalc-b:210 create poschanging:-32000,-32000,160,28 swp:33056 minmax:1040,784,-8,-8 track:136,39,1044,788 nccalc:1,-32000,-32000,-31840 nccalc-b:-31972 poschanging:0,0,0,0 swp:3 activateapp:1 ncactivate:2097153 activate:1 poschanged:-32000,-32000,160,28 swp:35112 move:-32000,-32000 size:1,0,0 showwindow:1,0 poschanging:0,0,0,0 swp:67 poschanged:-32000,-32000,160,28 swp:1342183495 size:1,0,0 move:-32000,-32000  | want observe cs-trace-minimize minmax:1040,784,-8,-8 track:136,39,1044,788 nccreate nccalc:0,10,10,310 nccalc-b:210 create poschanging:-32000,-32000,160,28 swp:33072 minmax:1040,784,-8,-8 track:136,39,1044,788 nccalc:1,-32000,-32000,-31840 nccalc-b:-31972 poschanged:-32000,-32000,160,28 swp:35128 move:-32000,-32000 size:1,0,0 showwindow:1,0 poschanging:0,0,0,0 swp:67 poschanging:0,0,0,0 swp:3 activateapp:1 ncactivate:2097153 activate:1 poschanged:-32000,-32000,160,28 swp:268441667 size:1,0,0 move:-32000,-32000 
+FAIL probe observe sw-pumped-forceminimize poschanging:-32000,-32000,160,28 swp:33072 minmax:1040,784,-8,-8 track:136,39,1044,788 nccalc:1,-32000,-32000,-31840 nccalc-b:-31972 poschanged:-32000,-32000,160,28 swp:33072 move:-32000,-32000 size:1,0,0  | want observe sw-pumped-forceminimize poschanging:-32000,-32000,160,28 swp:33056 minmax:1040,784,-8,-8 track:136,39,1044,788 nccalc:1,-32000,-32000,-31840 nccalc-b:-31972 poschanging:0,0,0,0 swp:3 activateapp:1 ncactivate:2097152 activate:1 ncpaint poschanged:-32000,-32000,160,28 swp:33060 move:-32000,-32000 size:1,0,0 
+probe geometry: fail
+probe modechange: ok
+live monitors: ok
+live frames: ok
+live resize: ok
+live views: ok
+FAIL live cds-back-displaychange 0 1
+live fullscreen: fail
+m9 dpi: fail

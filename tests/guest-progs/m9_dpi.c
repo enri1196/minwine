@@ -7,9 +7,10 @@
 //
 // - probe: it runs the native probe (m9_dpi_probe.exe, beside it) and
 //   compares every line it prints with the line of the same name native
-//   run r3 printed on Windows Server 2025 (build 10.0.26100.33674; run
-//   43947414727), embedded unedited from
-//   docs/m9-evidence/task25-dpi-probe-r3-windows/m9_dpi_probe-stdout.txt.
+//   run r5 printed on Windows Server 2025 (build 10.0.26100.33674; run
+//   43967288572; r3's lines and the thread's context inside window
+//   procedures), embedded unedited from
+//   docs/m9-evidence/task25-dpi-probe-r5-windows/m9_dpi_probe-stdout.txt.
 //   Lines follow a stated rule instead of an exact match where the value
 //   is not the program's own:
 //   - DISPLAY: the value describes the runner's display (its 1024 x 768
@@ -33,6 +34,11 @@
 //     skipped;
 //   - ACTNC: a minimize's WM_NCPAINT, which Windows sends or not with its
 //     activation state; dropped;
+//   - ACTNAMES: a minimize whose SetWindowPos flags and WM_NCPAINT follow
+//     whether Windows activated the window (probe r5 against r3):
+//     compared by message names, without WM_NCPAINT;
+//   - WM_SYNCPAINT, in every trace, is left out (the runner's other
+//     windows decide it);
 //   - EMPTY: GetUpdateRect of a window whose client is 0 pixels high
 //     (Windows answers TRUE with an empty rectangle; minwine's update
 //     region cannot hold one); skipped;
@@ -42,6 +48,10 @@
 //     at this session's (at 96 both are the native line);
 //   - SYSCTX: a system-aware context at 120 or 144 DPI, "other" natively,
 //     is the system context ("system") where that is the system DPI.
+// - On a desktop with several outputs the compositor must map new windows
+//   on the primary one (COSMIC maps them on the output with the pointer):
+//   minwine moves a window mapped elsewhere onto that monitor in its record
+//   (D340), which adds a move to the traces.
 // - live: checks of the display as this process sees it, which hold on any
 //   display: metrics against monitors, monitors against MonitorFrom*,
 //   window rectangles against AdjustWindowRectEx, the DPI views of an
@@ -75,6 +85,7 @@
 #define EMPTY 7
 #define SYSDPI 8
 #define SYSCTX 9
+#define ACTNAMES 10
 
 static const struct {
     const char *prefix;
@@ -146,7 +157,8 @@ static const struct {
     {"spw-pumped-fs-cover ", DWM},
     {"spw-trace-fs-back ", DWM},
     {"spw-pumped-fs-back ", DWM},
-    {"sw-pumped-forceminimize ", ACTNC},
+    {"sw-pumped-forceminimize ", ACTNAMES},
+    {"cs-trace-minimize ", ACTNAMES},
     {"swp-place-trace-min ", ACTNC},
     // The system DPI (96 on the native runner): here the primary monitor's
     // at the process's start, so a session at another scale answers it
@@ -174,9 +186,9 @@ static const struct {
     {0, 0},
 };
 
-/// Native run r3's stdout, unedited.
+/// Native run r5's stdout, unedited.
 static const char NATIVE[] = {
-#embed "../../docs/m9-evidence/task25-dpi-probe-r3-windows/m9_dpi_probe-stdout.txt"
+#embed "../../docs/m9-evidence/task25-dpi-probe-r5-windows/m9_dpi_probe-stdout.txt"
     , 0};
 
 static int failures, family_failures;
@@ -277,7 +289,7 @@ static int is_activation(const char *w, unsigned n) {
 /// under NAMES the message name only.
 static unsigned norm_item(const char *w, unsigned n, int rule, char *b) {
     unsigned k = 0;
-    if (rule == NAMES) {
+    if (rule == NAMES || rule == ACTNAMES) {
         while (k < n && w[k] != ':' && k < 63) {
             b[k] = w[k];
             k++;
@@ -328,7 +340,12 @@ static int next_item(const char *s, unsigned n, unsigned *at, int rule, char *b,
             return 0;
         if (same_n(w, wn, "-", 1) || is_activation(w, wn))
             continue;
-        if (rule == ACTNC && same_n(w, wn, "ncpaint", 7))
+        if ((rule == ACTNC || rule == ACTNAMES) && same_n(w, wn, "ncpaint", 7))
+            continue;
+        // WM_SYNCPAINT: Windows sends it when the desktop repaints behind
+        // another window, which depends on the runner's other windows (probe
+        // r4's spw-pumped-nccalc1-size had one, r3 none).
+        if (same_n(w, wn, "syncpaint", 9))
             continue;
         // The activating SetWindowPos (flags 3).
         if (starts(w, wn, "poschanging:0,0,0,0")) {
@@ -838,6 +855,9 @@ static void live_fullscreen(void) {
         DestroyWindow(f);
         displaychanges = 0;
         lcheck("cds-back", ChangeDisplaySettingsW(0, 0) == DISP_CHANGE_SUCCESSFUL, 0, 0);
+        // Windows may deliver the restore's WM_DISPLAYCHANGE after the call
+        // returns (fixture runs r1 and r2: none yet at the return).
+        pump_for(500);
         lcheck("cds-back-displaychange", displaychanges >= 1, displaychanges, 1);
         lcheck("cds-back-sm", GetSystemMetrics(SM_CXSCREEN) == mw, GetSystemMetrics(SM_CXSCREEN), mw);
     }

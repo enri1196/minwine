@@ -7,9 +7,10 @@
 - **Superseded by:** —
 
 **Context.** Task 25 implements the DPI awareness functions of user32 and
-shcore. Native probe runs r1 to r3 of `m9_dpi_probe` (Windows Server 2025
+shcore. Native probe runs r1 to r5 of `m9_dpi_probe` (Windows Server 2025
 build 10.0.26100.33674; runs 43946106606, 43946622197, 43947414727,
-`docs/m9-evidence/task25-dpi-probe-r{1,2,3}-windows`) measured them in 29
+43957236838, 43967288572,
+`docs/m9-evidence/task25-dpi-probe-r{1,2,3,4,5}-windows`) measured them in 29
 child processes, each with its own manifest or first setter. The rules
 below are those runs' lines; the code is `crates/display/src/dpi.rs`.
 
@@ -50,13 +51,15 @@ below are those runs' lines; the code is `crates/display/src/dpi.rs`.
   window, the system DPI for a system-aware one and its monitor's DPI for
   a per-monitor one. GetDpiForSystem is 96 for an unaware thread and the
   system DPI otherwise (documented; at 96 dpi the runs cannot tell).
-  The desktop window's context is 0x12. A window procedure the system
-  calls (the creation messages, a sent or dispatched message, the host's
+  The desktop window's context is 0x12. A window procedure called
+  through user32 (the creation messages, SendMessage, DispatchMessage,
+  CallWindowProc even with a plain procedure pointer, and the host's
   geometry work) runs with the thread in the window's context, the
-  thread's own restored after, as Microsoft documents for mixed-mode DPI;
-  probe run r4 (`proc-ctx-*`) measures it, CallWindowProc included, which
-  minwine leaves in the caller's context. Without it a per-monitor window
-  made by an unaware thread paints its 96-DPI size (desktop run at 125%).
+  thread's own restored after (probe run r5, run 43967288572,
+  `proc-ctx-*`, both ways: a per-monitor-v2 window from an unaware thread
+  and an unaware window from a system-aware one). Without it a
+  per-monitor window made by an unaware thread paints its 96-DPI size
+  (desktop run at 125%).
 - *shcore's GetProcessDpiAwareness* answers for this process (NULL or the
   current-process pseudo-handle); another handle is E_INVALIDARG with -1
   written (run r1, bad-handle), since minwine cannot read another

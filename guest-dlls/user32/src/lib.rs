@@ -403,13 +403,17 @@ fn call_window_proc(prev: u64, hwnd: u64, message: u32, wparam: u64, lparam: u64
     }
     let mut r: Record = [0; 8];
     let (v, _) = call_e(op::CALL_PROC, &[prev, ptr::addr_of(&mut r)]);
-    if v != 0 {
-        call_proc(Guard::None, r[5], unicode_of(&r), hwnd, message, wparam, lparam, ansi)
-    } else {
-        // A procedure, not a handle: called as it is (run r1,
-        // aw-callproc-w-direct-a).
-        ptr::call4(prev, hwnd, u64::from(message), wparam, lparam)
-    }
+    // In the window's DPI context, a procedure handle or not (M9 Task 25,
+    // run r5 proc-ctx-*-callwindowproc).
+    in_window_context(hwnd, || {
+        if v != 0 {
+            call_proc(Guard::None, r[5], unicode_of(&r), hwnd, message, wparam, lparam, ansi)
+        } else {
+            // A procedure, not a handle: called as it is (run r1,
+            // aw-callproc-w-direct-a).
+            ptr::call4(prev, hwnd, u64::from(message), wparam, lparam)
+        }
+    })
 }
 
 #[unsafe(no_mangle)]

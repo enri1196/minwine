@@ -1,0 +1,17 @@
+probe aw: ok
+probe contexts: ok
+probe metrics: ok
+probe adjust: ok
+probe spi: ok
+probe monitors: ok
+probe modes: ok
+FAIL probe observe spw-pumped-nccalc1-size syncpaint m:49364 paint  | want observe spw-pumped-nccalc1-size m:49347 paint 
+probe geometry: fail
+probe modechange: ok
+live monitors: ok
+live frames: ok
+live resize: ok
+live views: ok
+FAIL live cds-back-displaychange 0 1
+live fullscreen: fail
+m9 dpi: fail

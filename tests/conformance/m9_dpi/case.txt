@@ -2,18 +2,21 @@
 # modes, window geometry, resizing and fullscreen, self-checking
 # (tests/guest-progs/m9_dpi.c). The fixture runs the native probe
 # (m9_dpi_probe.exe beside it) and compares each line with the line of the
-# same name native probe run r3 printed (docs/m9-evidence/task25-dpi-probe-r3-windows),
-# under the stated rules: the runner's display (DISPLAY), activation
-# messages and flags of Task 26 and WM_GETMINMAXINFO's display sizes
-# (TRACE), maximize traces by message (NAMES), the compositor's maximized
-# size (COMPOSITOR), the desktop window manager's extra frame changes
-# (DWM), a minimize's WM_NCPAINT (ACTNC) and an empty client's update
-# rectangle (EMPTY). Then live checks against the display it runs on:
+# same name native probe run r5 printed
+# (docs/m9-evidence/task25-dpi-probe-r5-windows), under the stated rules:
+# the runner's display (DISPLAY), activation messages and flags of Task 26
+# and WM_GETMINMAXINFO's display sizes (TRACE), maximize traces by message
+# (NAMES), the compositor's maximized size (COMPOSITOR), the desktop
+# window manager's extra frame changes (DWM), a minimize's WM_NCPAINT
+# (ACTNC), activation-dependent minimizes by message (ACTNAMES), an empty
+# client's update rectangle (EMPTY), the system DPI (SYSDPI, SYSCTX) and
+# WM_SYNCPAINT left out. Then live checks against the display it runs on:
 # monitors and metrics, frames, SetWindowPos with the compositor's answer,
 # minimize/maximize/restore, an unaware and a per-monitor view, a popup
 # covering its monitor and an emulated ChangeDisplaySettings mode. No
-# goldens. `m9_dpi.exe watch <seconds>` is the physical Wayland test's
-# window set.
+# goldens. On a desktop the compositor must map new windows on the primary
+# output (COSMIC: the pointer's output). `m9_dpi.exe watch <seconds>
+# [u|s|p]` is the physical Wayland test's window set.
 exe = m9_dpi.exe
 files = m9_dpi_probe.exe
 since = M9
