@@ -8,10 +8,13 @@
 # (tests/guest-progs/m9_stdinherit.c). Self-checking against probe run
 # 43875426758 (windows-2025, Windows Server 2025 build 10.0.26100.33674),
 # docs/m9-evidence/task14-stdinherit-probe-r1-windows; the console flags are
-# Task 40's and not checked.
+# Task 40's and not checked. The native-windows profile is claimed by run
+# 43877812973 (windows-2025, build 10.0.26100.33674, built from 97f905c):
+# "m9 stdinherit: pass", exit 0. Evidence: docs/m9-evidence/task14-stdinherit-r1-windows.
 exe = m9_stdinherit.exe
 since = M9
 oracle = no
 timeout-seconds = 300
-profiles = no-display
-release-profiles = no-display
+profiles = no-display native-windows
+release-profiles = no-display native-windows
+windows-evidence = docs/m9-evidence/task14-stdinherit-r1-windows

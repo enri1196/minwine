@@ -1,0 +1,13 @@
+own: ok
+use-inh: ok
+set-inh: ok
+set-inh-noinherit: ok
+set-noinh: ok
+use-noinh: ok
+use-null: ok
+use-inh-noinherit: ok
+middle: ok
+middle-noinherit: ok
+set-inh-detached: ok
+use-inh-detached: ok
+m9 stdinherit: pass
