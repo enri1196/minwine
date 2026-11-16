@@ -1,0 +1,17 @@
+probe aw: ok
+probe contexts: ok
+probe metrics: ok
+probe adjust: ok
+probe spi: ok
+probe monitors: ok
+probe modes: ok
+FAIL probe observe show-trace-dlgmodal showwindow:1,0 poschanging:0,0,0,0 swp:67 poschanging:0,0,0,0 swp:3 ncpaint erase poschanged:100,80,300,200 swp:6147 activateapp:1 ncactivate:1 activate:1 setfocus poschanged:100,80,300,200 swp:268441667  | want observe show-trace-dlgmodal showwindow:1,0 poschanging:0,0,0,0 swp:67 poschanging:0,0,0,0 swp:3 activateapp:1 ncactivate:1 activate:1 setfocus ncpaint erase poschanged:100,80,300,200 swp:268441667 
+FAIL probe observe sw-trace-showdefault queryopen ncactivate:1 poschanging:0,0,0,0 swp:3 poschanged:-32000,-32000,160,28 swp:6147 poschanging:100,80,300,200 swp:33056 minmax:1040,784,-8,-8 track:136,39,1044,788 nccalc:1,100,80,400 nccalc-b:280 ncpaint erase poschanged:100,80,300,200 swp:33060 move:108,111 size:0,284,161 setfocus activate:1  | want observe sw-trace-showdefault queryopen poschanging:100,80,300,200 swp:33056 minmax:1040,784,-8,-8 track:136,39,1044,788 nccalc:1,100,80,400 nccalc-b:280 poschanging:0,0,0,0 swp:3 activateapp:1 ncactivate:1 activate:1 setfocus ncpaint erase poschanged:100,80,300,200 swp:33056 move:108,111 size:0,284,161 activate:1 
+probe geometry: fail
+probe modechange: ok
+live monitors: ok
+live frames: ok
+live resize: ok
+live views: ok
+live fullscreen: ok
+m9 dpi: fail

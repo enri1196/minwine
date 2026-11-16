@@ -19,7 +19,9 @@
 //     topology of MonitorFrom*): skipped here, checked by the live part;
 //   - TRACE (every message trace): without the activation messages
 //     (WM_ACTIVATEAPP, WM_NCACTIVATE, WM_ACTIVATE, WM_SETFOCUS, WM_KILLFOCUS
-//     and the activating SetWindowPos with flags 3), which are Task 26's;
+//     and the activating SetWindowPos with flags 3 and, in a trace that
+//     has it, its WM_WINDOWPOSCHANGED with flags 0x1803), which are Task
+//     26's;
 //     without the shell's registered message (m:49xxx); with SWP_NOZORDER
 //     of a state change's WM_WINDOWPOSCHANGED, which follows activation;
 //     with WM_GETMINMAXINFO's display-dependent sizes (the maximized size,
@@ -331,10 +333,19 @@ static unsigned norm_item(const char *w, unsigned n, int rule, char *b) {
     return k;
 }
 
+/// Does trace `s` hold the activating SetWindowPos (flags 3)?
+static int activates(const char *s, unsigned n) {
+    for (unsigned i = 0; i + 6 <= n; i++)
+        if (same_n(s + i, 6, "swp:3 ", 6) && (i == 0 || s[i - 1] == ' '))
+            return 1;
+    return 0;
+}
+
 /// The next item of a trace that counts under `rule`.
 static int next_item(const char *s, unsigned n, unsigned *at, int rule, char *b, unsigned *bn) {
     const char *w;
     unsigned wn;
+    int activating = activates(s, n);
     for (;;) {
         if (!word(s, n, at, &w, &wn))
             return 0;
@@ -347,6 +358,17 @@ static int next_item(const char *s, unsigned n, unsigned *at, int rule, char *b,
         // r4's spw-pumped-nccalc1-size had one, r3 none).
         if (same_n(w, wn, "syncpaint", 9))
             continue;
+        // The activating SetWindowPos's WM_WINDOWPOSCHANGED (flags
+        // 0x1803), where Windows activated (probe r6's show-trace-dlgmodal
+        // and sw-trace-showdefault have it where r5 has none).
+        if (activating && starts(w, wn, "poschanged:")) {
+            unsigned save = *at;
+            const char *f;
+            unsigned fn;
+            if (word(s, n, at, &f, &fn) && same_n(f, fn, "swp:6147", 8))
+                continue;
+            *at = save;
+        }
         // The activating SetWindowPos (flags 3).
         if (starts(w, wn, "poschanging:0,0,0,0")) {
             unsigned save = *at;
