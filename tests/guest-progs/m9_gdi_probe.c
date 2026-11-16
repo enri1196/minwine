@@ -30,7 +30,11 @@
 //   windows, a DC used from another thread, destruction;
 // - resize: SetWindowPos (Task 25's) with and without CS_HREDRAW|CS_VREDRAW;
 // - limits: invalid DIB headers, overflowing sizes, 20,000 create/delete
-//   rounds.
+//   rounds;
+// - extra (run r3): stretches by one pixel with the other axis scaled,
+//   StretchDIBits' groupings, bits in unreadable memory, GetDIBits'
+//   description of other bitmaps, GetObject's copy into a small buffer,
+//   SetDIBitsToDevice of a top-down DIB with a source offset.
 
 #include "regprobe.h"
 
@@ -1820,6 +1824,152 @@ static void family_limits(void) {
     DestroyWindow(h);
 }
 
+// ------------------------------------------------------------ extra (run r3)
+
+/// Destination pixel i's source set, decoded as in family_pixels.
+static void obs_groups(const char *a, const char *b, Surf *row, int n, int col) {
+    flush();
+    head(a, b);
+    for (int i = 0; i < n; i++) {
+        put_word(row->px[col ? i * row->w : i] ^ 0x00FFFFFF, 6);
+        out(" ");
+    }
+    out("\n");
+}
+
+static void family_extra(void) {
+    Surf s, row;
+    if (!surf(&s, 8, 4) || !surf(&row, 12, 12))
+        return;
+    // Stretches by one pixel with the other axis scaled.
+    struct {
+        const char *name;
+        int dw, dh, sw, sh, col;
+    } t[] = {
+        {"8x1-7x2", 7, 2, 8, 1, 0}, {"8x2-7x1", 7, 1, 8, 2, 0}, {"8x1-9x2", 9, 2, 8, 1, 0}, {"8x4-7x3", 7, 3, 8, 4, 0},
+        {"8x4-9x5", 9, 5, 8, 4, 0}, {"1x4-2x3", 2, 3, 1, 4, 1}, {"1x4-2x5", 2, 5, 1, 4, 1}, {"8x4-7x4", 7, 4, 8, 4, 0},
+    };
+    for (unsigned k = 0; k < sizeof t / sizeof t[0]; k++) {
+        solid(&s, 0x00FFFFFF);
+        for (int i = 0; i < 8; i++)
+            s.px[i] = 0x00FFFFFF & ~(1u << i);
+        for (int i = 0; i < 4; i++)
+            s.px[i * 8] = 0x00FFFFFF & ~(1u << i);
+        solid(&row, 0);
+        StretchBlt(row.dc, 0, 0, t[k].dw, t[k].dh, s.dc, 0, 0, t[k].sw, t[k].sh, SRCCOPY);
+        obs_groups("stretch2d", t[k].name, &row, t[k].col ? t[k].dh : t[k].dw, t[k].col);
+    }
+    // StretchDIBits' groupings: a 8x1 and a 1x4 packed DIB (top-down).
+    static DWORD pk[8];
+    for (int dir = 0; dir < 2; dir++)
+        for (int n = 1; n <= 11; n++)
+            for (int mirror = 0; mirror < 2; mirror++) {
+                BITMAPINFO bi;
+                info32(&bi, dir ? 1 : 8, dir ? -4 : -1);
+                for (int i = 0; i < 8; i++)
+                    pk[i] = 0x00FFFFFF & ~(1u << i);
+                solid(&row, 0);
+                if (dir)
+                    StretchDIBits(row.dc, 0, mirror ? n : 0, 1, mirror ? -n : n, 0, 0, 1, 4, pk, &bi, DIB_RGB_COLORS, SRCCOPY);
+                else
+                    StretchDIBits(row.dc, mirror ? n : 0, 0, mirror ? -n : n, 1, 0, 0, 8, 1, pk, &bi, DIB_RGB_COLORS, SRCCOPY);
+                char k[32] = "dib-row-";
+                if (dir)
+                    k[4] = 'c', k[5] = 'o', k[6] = 'l';
+                const char *nn = num(n);
+                unsigned j = 8;
+                if (mirror) {
+                    const char *m = "mirror-";
+                    while (*m)
+                        k[j++] = *m++;
+                }
+                while (*nn)
+                    k[j++] = *nn++;
+                k[j] = 0;
+                head("stretchdib-groups", k);
+                flush();
+                for (int i = 0; i < n; i++) {
+                    put_word(row.px[dir ? i * 12 : i] ^ 0x00FFFFFF, 6);
+                    out(" ");
+                }
+                out("\n");
+            }
+    // Bits in memory that cannot be read.
+    BYTE *noacc = (BYTE *)VirtualAlloc(0, 65536, MEM_RESERVE | MEM_COMMIT, PAGE_NOACCESS);
+    BITMAPINFO bi;
+    info32(&bi, 4, 3);
+    __try {
+        RE("noaccess-stretchdib", "", StretchDIBits(row.dc, 0, 0, 4, 3, 0, 0, 4, 3, noacc, &bi, DIB_RGB_COLORS, SRCCOPY));
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        obs_hex("noaccess-stretchdib-exception", "", GetExceptionCode());
+    }
+    __try {
+        RE("noaccess-setdibits", "", SetDIBitsToDevice(row.dc, 0, 0, 4, 3, 0, 0, 0, 3, noacc, &bi, DIB_RGB_COLORS));
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        obs_hex("noaccess-setdibits-exception", "", GetExceptionCode());
+    }
+    __try {
+        RE("noaccess-getdibits", "", GetDIBits(row.dc, row.bm, 0, 3, noacc, &bi, DIB_RGB_COLORS));
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        obs_hex("noaccess-getdibits-exception", "", GetExceptionCode());
+    }
+    __try {
+        RE("noaccess-info", "", StretchDIBits(row.dc, 0, 0, 4, 3, 0, 0, 4, 3, dbits, (BITMAPINFO *)noacc, DIB_RGB_COLORS, SRCCOPY));
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        obs_hex("noaccess-info-exception", "", GetExceptionCode());
+    }
+    VirtualFree(noacc, 0, MEM_RELEASE);
+    // GetDIBits describing a 4x3 DDB and a 32 bpp DIB section.
+    {
+        static unsigned char q[sizeof(BITMAPINFOHEADER) + 64];
+        HDC screen = GetDC(0);
+        HBITMAP b43 = CreateCompatibleBitmap(screen, 4, 3);
+        zero(q, sizeof q);
+        ((BITMAPINFOHEADER *)q)->biSize = sizeof(BITMAPINFOHEADER);
+        RE("getdibits-describe-ddb", "", GetDIBits(screen, b43, 0, 0, 0, (BITMAPINFO *)q, DIB_RGB_COLORS));
+        obs_raw("getdibits-describe-ddb-header", "", q, sizeof(BITMAPINFOHEADER));
+        zero(q, sizeof q);
+        ((BITMAPINFOHEADER *)q)->biSize = sizeof(BITMAPINFOHEADER);
+        RE("getdibits-describe-dib", "", GetDIBits(screen, s.bm, 0, 0, 0, (BITMAPINFO *)q, DIB_RGB_COLORS));
+        obs_raw("getdibits-describe-dib-header", "", q, sizeof(BITMAPINFOHEADER));
+        DeleteObject(b43);
+        ReleaseDC(0, screen);
+    }
+    // GetObject into a 4-byte buffer.
+    {
+        static unsigned char b[32];
+        HBRUSH br = CreateSolidBrush(0x00123456);
+        fill(b, sizeof b, 0xEE);
+        RE("getobject-brush-4", "", GetObjectW(br, 4, b));
+        obs_raw("getobject-brush-4-bytes", "", b, 20);
+        DeleteObject(br);
+    }
+    // What SelectObject gives back for a bitmap DeleteObject doomed.
+    {
+        HDC mem = CreateCompatibleDC(0);
+        HBITMAP a = CreateBitmap(4, 4, 1, 32, 0), b = CreateBitmap(4, 4, 1, 32, 0);
+        HGDIOBJ stock = SelectObject(mem, a);
+        DeleteObject(a);
+        HGDIOBJ r = SelectObject(mem, b);
+        obs_s("select-doomed-gives", "", r == a ? "doomed" : r == stock ? "stock" : r == b ? "new" : r ? "other" : "null");
+        SelectObject(mem, stock);
+        DeleteObject(b);
+        DeleteDC(mem);
+    }
+    // SetDIBitsToDevice of a top-down DIB with a source offset.
+    {
+        BITMAPINFO *bi2 = packed(4, -3, 32, BI_RGB, 0, 0);
+        solid(&row, 0xAA112233);
+        RE("setdibits-td-offset-ret", "", SetDIBitsToDevice(row.dc, 1, 1, 3, 2, 1, 1, 0, 3, dbits, bi2, DIB_RGB_COLORS));
+        dump("setdibits-td-offset", "", &row);
+        solid(&row, 0xAA112233);
+        RE("setdibits-td-start-ret", "", SetDIBitsToDevice(row.dc, 1, 1, 4, 3, 0, 0, 1, 2, dbits, bi2, DIB_RGB_COLORS));
+        dump("setdibits-td-start", "", &row);
+    }
+    unsurf(&s);
+    unsurf(&row);
+}
+
 // ------------------------------------------------------------ main
 
 static const char *guard_name;
@@ -1846,7 +1996,8 @@ void entry(void) {
     obs_s("gdi32", "", gdi32_ ? "loaded" : "absent");
     if (fam("stock", family_stock) && fam("objects", family_objects) && fam("dibs", family_dibs) &&
         fam("pixels", family_pixels) && fam("formats", family_formats) && fam("dibits", family_dibits) &&
-        fam("window", family_window) && fam("resize", family_resize) && fam("limits", family_limits))
+        fam("window", family_window) && fam("resize", family_resize) && fam("limits", family_limits) &&
+        fam("extra", family_extra))
         out("observe done\n");
     ExitProcess(0);
 }
