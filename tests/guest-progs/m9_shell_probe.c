@@ -1086,11 +1086,6 @@ static void family_redirect(void) {
     obs_hex("redirect-set-trailing", "", (unsigned)kf_set(&FOLDERID_Music, 0, L"C:\\mwshell-trail\\"));
     kf_call("redirect-get-trailing", "", &FOLDERID_Music, KFF_DONT_VERIFY, 0);
     obs_hex("redirect-set-empty", "", (unsigned)kf_set(&FOLDERID_Music, 0, L""));
-    __try {
-        obs_hex("redirect-set-null", "", (unsigned)kf_set(&FOLDERID_Music, 0, 0));
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        obs_hex("redirect-set-null", "exception", GetExceptionCode());
-    }
     obs_hex("redirect-set-bogus", "", (unsigned)kf_set(&BOGUS_ID, 0, target));
     obs_hex("redirect-set-flags", "", (unsigned)kf_set(&FOLDERID_Music, KFF_CREATE, target));
     obs_hex("redirect-set-badflags", "", (unsigned)kf_set(&FOLDERID_Music, 0x1, target));
@@ -1104,8 +1099,14 @@ static void family_redirect(void) {
     obs_hex("redirect-set-playlists", "", (unsigned)kf_set(&FOLDERID_Playlists, 0, target));
     reg_value("redirect-usf-playlists", "", USF, L"{DE92C1C7-837F-4F69-A3BB-86E631204A23}");
     kf_call("redirect-get-playlists", "", &FOLDERID_Playlists, KFF_DONT_VERIFY, 0);
-    if (music_default[0])
-        kf_set(&FOLDERID_Playlists, 0, 0);
+    {
+        PWSTR d = 0;
+        if (f(&FOLDERID_Playlists, KFF_DEFAULT_PATH | KFF_DONT_VERIFY, 0, &d) == 0 && d) {
+            obs_hex("redirect-restore-playlists", "", (unsigned)kf_set(&FOLDERID_Playlists, 0, d));
+            CoTaskMemFree(d);
+        }
+        reg_value("redirect-usf-playlists-restored", "", USF, L"{DE92C1C7-837F-4F69-A3BB-86E631204A23}");
+    }
     // Restore: the default path, as Explorer's "Restore Default" writes.
     obs_hex("redirect-restore", "", (unsigned)kf_set(&FOLDERID_Music, 0, music_default));
     reg_value("redirect-usf-restored", "", USF, L"My Music");
@@ -1139,6 +1140,15 @@ static void family_redirect(void) {
     kf_set(&FOLDERID_Music, 0, music_default);
     reg_value("redirect-usf-final", "", USF, L"My Music");
     kf_call("redirect-final", "", &FOLDERID_Music, 0, 0);
+    // Last: on Windows Server 2025 a NULL path faults inside shell32 and
+    // the thread cannot go on (run r1).
+    if (!fixture_mode) {
+        __try {
+            obs_hex("redirect-set-null", "", (unsigned)kf_set(&FOLDERID_Music, 0, 0));
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            obs_hex("redirect-set-null", "exception", GetExceptionCode());
+        }
+    }
 }
 
 // ------------------------------------------------------------ environment
@@ -1148,13 +1158,25 @@ static void family_env(void) {
     DWORD n = GetEnvironmentVariableW(L"USERPROFILE", saved, MAX_PATH);
     obs("env-userprofile-set", "", n > 0);
     obs("env-userprofile-is-profile", "", n > 0 && weq(saved, prof));
+    // Warm: these are queried once before the environment changes, the
+    // others (roaming, csidl) first with it changed (run r1 kept the
+    // changed answer after the variable was restored).
+    kf_call("env-warm-localappdata", "", &FOLDERID_LocalAppData, KFF_DONT_VERIFY, 0);
+    kf_call("env-warm-desktop", "", &FOLDERID_Desktop, KFF_DONT_VERIFY, 0);
     SetEnvironmentVariableW(L"USERPROFILE", L"C:\\mwshell-bogus");
+    kf_call("env-bogus-localappdata", "", &FOLDERID_LocalAppData, KFF_DONT_VERIFY, 0);
+    kf_call("env-bogus-desktop", "", &FOLDERID_Desktop, KFF_DONT_VERIFY, 0);
+    kf_call("env-bogus-savedgames", "", &FOLDERID_SavedGames, KFF_DONT_VERIFY, 0);
+    kf_call("env-bogus-sendto", "", &FOLDERID_SendTo, KFF_DONT_VERIFY, 0);
     kf_call("env-bogus-profile", "", &FOLDERID_Profile, KFF_DONT_VERIFY, 0);
     kf_call("env-bogus-roaming", "", &FOLDERID_RoamingAppData, KFF_DONT_VERIFY, 0);
     kf_call("env-bogus-music", "", &FOLDERID_Music, KFF_DONT_VERIFY, 0);
     csidl_w(0x1a | 0x4000, 0, "env-bogus-csidl");
     if (n)
         SetEnvironmentVariableW(L"USERPROFILE", saved);
+    kf_call("env-restored-roaming", "", &FOLDERID_RoamingAppData, KFF_DONT_VERIFY, 0);
+    kf_call("env-restored-sendto", "", &FOLDERID_SendTo, KFF_DONT_VERIFY, 0);
+    kf_call("env-restored-localappdata", "", &FOLDERID_LocalAppData, KFF_DONT_VERIFY, 0);
     WCHAR app[MAX_PATH];
     DWORD m = GetEnvironmentVariableW(L"APPDATA", app, MAX_PATH);
     SetEnvironmentVariableW(L"APPDATA", L"C:\\mwshell-bogus2");
@@ -1455,6 +1477,85 @@ static FARPROC pathfn(const char *base, int wide) {
     return SW(n);
 }
 
+/// One call of `p` with fresh buffers: shape 0/1 one buffer, 2 buffer and
+/// argument, 3 destination and source, 4 destination and two sources.
+/// Returns the result with a pointer into a buffer made relative.
+static WCHAR kw1[BUF], kw2[BUF], kwd[BUF];
+static char ka1[BUF], ka2[BUF], kad[BUF];
+static ULONG_PTR kcall(FARPROC p, int shape, int wide, const char *in, const char *arg, void *b1, void *b2, void *d) {
+    if (wide) {
+        wset((WCHAR *)b1, in);
+        wset((WCHAR *)b2, arg ? arg : "");
+        for (unsigned k = 0; k < BUF; k++)
+            ((WCHAR *)d)[k] = 0xAAAA;
+    } else {
+        aset((char *)b1, in);
+        aset((char *)b2, arg ? arg : "");
+        fill(d, BUF, 0xAA);
+    }
+    ULONG_PTR r;
+    if (shape <= 1)
+        r = ((f1)p)(b1);
+    else if (shape == 2)
+        r = ((f2)p)(b1, b2);
+    else if (shape == 3)
+        r = ((f2)p)(d, b1);
+    else
+        r = ((f3)p)(d, b1, b2);
+    unsigned u = wide ? 2 : 1;
+    if (r >= (ULONG_PTR)b1 && r < (ULONG_PTR)b1 + u * BUF)
+        return 0x10000000 + (r - (ULONG_PTR)b1);
+    if (r >= (ULONG_PTR)d && r < (ULONG_PTR)d + u * BUF)
+        return 0x20000000 + (r - (ULONG_PTR)d);
+    return r;
+}
+
+/// The same case through kernelbase's export: a line only if it differs.
+static void kbcheck(const char *tag, const char *fn, int kind, int shape, const char *in, const char *arg, int wide) {
+    char n[64];
+    acpy(n, fn);
+    unsigned k = slen(n);
+    n[k] = wide ? 'W' : 'A';
+    n[k + 1] = 0;
+    FARPROC a = SW(n), b = sym(m_kernelbase, n);
+    if (!a || !b)
+        return;
+    __try {
+        ULONG_PTR ra, rb;
+        int same_bufs = 1;
+        if (wide) {
+            ra = kcall(a, shape, 1, in, arg, kw1, kw2, kwd);
+            static WCHAR s1[BUF], s2[BUF], sd[BUF];
+            for (unsigned j = 0; j < BUF; j++)
+                s1[j] = kw1[j], s2[j] = kw2[j], sd[j] = kwd[j];
+            rb = kcall(b, shape, 1, in, arg, kw1, kw2, kwd);
+            for (unsigned j = 0; j < BUF; j++)
+                if (s1[j] != kw1[j] || s2[j] != kw2[j] || sd[j] != kwd[j])
+                    same_bufs = 0;
+        } else {
+            ra = kcall(a, shape, 0, in, arg, ka1, ka2, kad);
+            static char s1[BUF], s2[BUF], sd[BUF];
+            for (unsigned j = 0; j < BUF; j++)
+                s1[j] = ka1[j], s2[j] = ka2[j], sd[j] = kad[j];
+            rb = kcall(b, shape, 0, in, arg, ka1, ka2, kad);
+            for (unsigned j = 0; j < BUF; j++)
+                if (s1[j] != ka1[j] || s2[j] != ka2[j] || sd[j] != kad[j])
+                    same_bufs = 0;
+        }
+        if (kind == RV)
+            ra = rb = 0;
+        if (ra != rb || !same_bufs) {
+            head("kbdiff", tag);
+            hex(ra);
+            sp();
+            hex(rb);
+            out(same_bufs ? " buffers-same\n" : " buffers-differ\n");
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        obs_hex("kbdiff-exception", tag, GetExceptionCode());
+    }
+}
+
 static void run_one(const char *fn, int kind, int shape, unsigned i, const char *in, int wide) {
     FARPROC p = pathfn(fn, wide);
     char t[64];
@@ -1507,6 +1608,7 @@ static void run_one(const char *fn, int kind, int shape, unsigned i, const char 
         hex(GetExceptionCode());
     }
     out("\n");
+    kbcheck(t, fn, kind, shape, in, 0, wide);
 }
 
 static void run_two(const char *fn, int kind, unsigned i, unsigned j, const char *in, const char *arg, int wide,
@@ -1565,6 +1667,7 @@ static void run_two(const char *fn, int kind, unsigned i, unsigned j, const char
         hex(GetExceptionCode());
     }
     out("\n");
+    kbcheck(t, fn, kind, combine ? 4 : 2, in, arg, wide);
 }
 
 /// A path of `n` characters: "C:\" then 'a's (n >= 3).
