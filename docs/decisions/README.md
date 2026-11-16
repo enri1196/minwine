@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-328 entries: 317 active, 11 superseded.
+334 entries: 323 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -257,14 +257,14 @@ is in `claude.md`, section "Decisions".
 | D230 | Explicit Win64 callback frames and untagged RAX (M9 Task 03) | active | M9 | — | — | [D230-explicit-win64-callback-frames-and-untagged-rax-m9-task-03.md](D230-explicit-win64-callback-frames-and-untagged-rax-m9-task-03.md) |
 | D231 | Original-main platform owner and bounded private commands (M9 Task 03) | active | M9 | — | — | [D231-original-main-platform-owner-and-bounded-private-commands-m9-task-03.md](D231-original-main-platform-owner-and-bounded-private-commands-m9-task-03.md) |
 | D232 | Callback registration, lock order and shutdown (M9 Task 03) | active | M9 | D310 | — | [D232-callback-registration-lock-order-and-shutdown-m9-task-03.md](D232-callback-registration-lock-order-and-shutdown-m9-task-03.md) |
-| D233 | Original PE user32 and Task 04 export boundary | active | — | — | — | [D233-original-pe-user32-and-task-04-export-boundary.md](D233-original-pe-user32-and-task-04-export-boundary.md) |
+| D233 | Original PE user32 and Task 04 export boundary | active | — | D329 | — | [D233-original-pe-user32-and-task-04-export-boundary.md](D233-original-pe-user32-and-task-04-export-boundary.md) |
 | D234 | Process-owned generation identities and callback lifetime | active | — | — | — | [D234-process-owned-generation-identities-and-callback-lifetime.md](D234-process-owned-generation-identities-and-callback-lifetime.md) |
-| D235 | Thread queues and synchronous lifetime transactions | active | — | — | — | [D235-thread-queues-and-synchronous-lifetime-transactions.md](D235-thread-queues-and-synchronous-lifetime-transactions.md) |
+| D235 | Thread queues and synchronous lifetime transactions | active | — | D329 | — | [D235-thread-queues-and-synchronous-lifetime-transactions.md](D235-thread-queues-and-synchronous-lifetime-transactions.md) |
 | D236 | SDL-only initial presentation on the original main thread | active | — | — | — | [D236-sdl-only-initial-presentation-on-the-original-main-thread.md](D236-sdl-only-initial-presentation-on-the-original-main-thread.md) |
 | D237 | Enable SDL's GLES presentation dependency for its Wayland surface API | active | — | — | — | [D237-enable-sdls-gles-presentation-dependency-for-its-wayland-surface-api.md](D237-enable-sdls-gles-presentation-dependency-for-its-wayland-surface-api.md) |
 | D238 | Test compositor and bcrypt library choices (user decisions, M9 planning) | active | — | — | — | [D238-test-compositor-and-bcrypt-library-choices-user-decisions-m9-planning.md](D238-test-compositor-and-bcrypt-library-choices-user-decisions-m9-planning.md) |
 | D239 | Remove the `/dev/ntsync` device; the sync engine keeps ntsync's interface (M9) | active | M9 | — | — | [D239-remove-the-devntsync-device-the-sync-engine-keeps-ntsyncs-interface-m9.md](D239-remove-the-devntsync-device-the-sync-engine-keeps-ntsyncs-interface-m9.md) |
-| D240 | Hold WM_QUIT behind pending messages (M9 Task 04) | active | M9 | — | — | [D240-hold-wm-quit-behind-pending-messages-m9-task-04.md](D240-hold-wm-quit-behind-pending-messages-m9-task-04.md) |
+| D240 | Hold WM_QUIT behind pending messages (M9 Task 04) | active | M9 | D330 | — | [D240-hold-wm-quit-behind-pending-messages-m9-task-04.md](D240-hold-wm-quit-behind-pending-messages-m9-task-04.md) |
 | D241 | M9 host profiles, result schema and native evidence replay (M9 Task 05) | active | M9 | D317 | — | [D241-m9-host-profiles-result-schema-and-native-evidence-replay-m9-task-05.md](D241-m9-host-profiles-result-schema-and-native-evidence-replay-m9-task-05.md) |
 | D242 | M9 win32-tier target set: Notepad++, SumatraPDF, Chocolate Doom and OpenTTD (M9 Task 05) | active | M9 | — | — | [D242-m9-target-set-notepad-plus-plus-sumatrapdf-chocolate-doom-and-openttd-m9-task-05.md](D242-m9-target-set-notepad-plus-plus-sumatrapdf-chocolate-doom-and-openttd-m9-task-05.md) |
 | D243 | M9 Task 06: the unified NT wait contract, readiness sources and the alert channel | active | M9 | D247 | — | [D243-m9-task-06-unified-nt-wait-contract-readiness-sources-and-alert-channel.md](D243-m9-task-06-unified-nt-wait-contract-readiness-sources-and-alert-channel.md) |
@@ -344,7 +344,7 @@ is in `claude.md`, section "Decisions".
 | D317 | Per-case observation files for native evidence shared by several cases | active | M9 | — | — | [D317-per-case-observation-files-for-native-evidence-shared-by-several-cases.md](D317-per-case-observation-files-for-native-evidence-shared-by-several-cases.md) |
 | D318 | M9 Task 21: the COM runtime: DLLs, apartments, memory and GUID text | active | M9 | — | — | [D318-m9-task-21-the-com-runtime-dlls-apartments-memory-and-guid-text.md](D318-m9-task-21-the-com-runtime-dlls-apartments-memory-and-guid-text.md) |
 | D319 | M9 Task 21: activation: class objects, threading models and unloading (amends D313) | active | M9 | D322 | — | [D319-m9-task-21-activation-class-objects-threading-models-and-unloading-amends-d313.md](D319-m9-task-21-activation-class-objects-threading-models-and-unloading-amends-d313.md) |
-| D320 | M9 Task 21: cross-apartment calls: the standard marshaling subset, call queues and CoWait | active | M9 | D322 | — | [D320-m9-task-21-cross-apartment-calls-standard-marshaling-subset-and-cowait.md](D320-m9-task-21-cross-apartment-calls-standard-marshaling-subset-and-cowait.md) |
+| D320 | M9 Task 21: cross-apartment calls: the standard marshaling subset, call queues and CoWait | active | M9 | D322, D333 | — | [D320-m9-task-21-cross-apartment-calls-standard-marshaling-subset-and-cowait.md](D320-m9-task-21-cross-apartment-calls-standard-marshaling-subset-and-cowait.md) |
 | D321 | M9 Task 21: oleaut32's BSTR, VARIANT and SAFEARRAY subset, and the ole32 functions programs reach | active | M9 | — | — | [D321-m9-task-21-oleaut32-bstr-variant-safearray-and-the-ole32-functions-programs-reach.md](D321-m9-task-21-oleaut32-bstr-variant-safearray-and-the-ole32-functions-programs-reach.md) |
 | D322 | M9 Task 21: server DLLs, host apartments and table marshal data (amends D319, D320) | active | M9 | — | — | [D322-m9-task-21-server-dlls-host-apartments-and-table-marshal-data-amends-d319-d320.md](D322-m9-task-21-server-dlls-host-apartments-and-table-marshal-data-amends-d319-d320.md) |
 | D323 | The wait and wake paths: polling waits, a lock-free shutdown check and reused wait outcomes (M9) | active | M9 | — | — | [D323-the-wait-and-wake-paths-polling-waits-a-lock-free-shutdown-check-and-reused-wait-outcomes-m9.md](D323-the-wait-and-wake-paths-polling-waits-a-lock-free-shutdown-check-and-reused-wait-outcomes-m9.md) |
@@ -353,5 +353,11 @@ is in `claude.md`, section "Decisions".
 | D326 | M9 Task 22: known folders: the folder table, resolution, redirection and the new prefix | active | M9 | — | — | [D326-m9-task-22-known-folders-the-folder-table-resolution-redirection-and-the-new-prefix.md](D326-m9-task-22-known-folders-the-folder-table-resolution-redirection-and-the-new-prefix.md) |
 | D327 | M9 Task 22: the path helpers' exact rules, and the indirect-string interface (amends D179) | active | M9 | — | — | [D327-m9-task-22-the-path-helpers-exact-rules-and-the-indirect-string-interface-amends-d179.md](D327-m9-task-22-the-path-helpers-exact-rules-and-the-indirect-string-interface-amends-d179.md) |
 | D328 | M9 Task 14 follow-up: a child's standard handles as Windows gives them (amends D271, D278, D280) | active | M9 | — | — | [D328-m9-task-14-follow-up-a-childs-standard-handles-as-windows-gives-them-amends-d271-d278-d280.md](D328-m9-task-14-follow-up-a-childs-standard-handles-as-windows-gives-them-amends-d271-d278-d280.md) |
+| D329 | M9 Task 23: sent messages, window procedures called by user32, and exceptions (amends D233, D235) | active | M9 | — | — | [D329-m9-task-23-sent-messages-procedures-called-by-user32-and-exceptions-amends-d233-d235.md](D329-m9-task-23-sent-messages-procedures-called-by-user32-and-exceptions-amends-d233-d235.md) |
+| D330 | M9 Task 23: queue status, retrieval order, timers and paint generation (amends D240) | active | M9 | — | — | [D330-m9-task-23-queue-status-retrieval-order-timers-and-paint-generation-amends-d240.md](D330-m9-task-23-queue-status-retrieval-order-timers-and-paint-generation-amends-d240.md) |
+| D331 | M9 Task 23: MsgWaitForMultipleObjects and queue waits on the queue's readiness source | active | M9 | — | — | [D331-m9-task-23-msgwaitformultipleobjects-and-queue-waits-on-the-readiness-source.md](D331-m9-task-23-msgwaitformultipleobjects-and-queue-waits-on-the-readiness-source.md) |
+| D332 | M9 Task 23: ANSI and Unicode classes, procedures and message conversion | active | M9 | — | — | [D332-m9-task-23-ansi-and-unicode-classes-procedures-and-message-conversion.md](D332-m9-task-23-ansi-and-unicode-classes-procedures-and-message-conversion.md) |
+| D333 | M9 Task 23: the STA message pump and CoWait's window-message flags (amends D320) | active | M9 | — | — | [D333-m9-task-23-the-sta-message-pump-and-cowait-window-message-flags-amends-d320.md](D333-m9-task-23-the-sta-message-pump-and-cowait-window-message-flags-amends-d320.md) |
+| D334 | M9 Task 23: message scope across processes | active | M9 | — | — | [D334-m9-task-23-message-scope-across-processes.md](D334-m9-task-23-message-scope-across-processes.md) |
 
 <!-- index:end -->

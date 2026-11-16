@@ -529,6 +529,20 @@ impl NtLayer {
         waits::delay(self, ctx, interval)
     }
 
+    /// `MsgWaitForMultipleObjectsEx`'s objects (M9 Task 23): resolved as
+    /// `NtWaitForMultipleObjects` resolves them; the runtime appends the
+    /// thread's message-queue source (D243) and runs the wait.
+    pub fn message_wait(
+        &self,
+        ctx: &CallCtx,
+        handles: &[Handle],
+        all: bool,
+        alertable: bool,
+        timeout: Option<i64>,
+    ) -> Result<waits::WaitOp, NtStatus> {
+        waits::wait(self, ctx, handles, all, alertable, timeout)
+    }
+
     /// The process thread objects.
     pub fn threads_mut(&mut self) -> &mut threads::Threads {
         &mut self.threads

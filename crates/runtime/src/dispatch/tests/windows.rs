@@ -5,7 +5,6 @@ use platform::{
     service::{Backend, Owner},
     video::Command as Video,
 };
-use std::sync::atomic::AtomicU32;
 #[derive(Default)]
 struct Native {
     fail: Arc<AtomicBool>,
@@ -32,29 +31,12 @@ impl Backend for Native {
         Ok(if matches!(c, Video::Create { .. }) { b"wayland".to_vec() } else { Vec::new() })
     }
 }
-struct Proc {
-    state: Arc<Mutex<nt_layer::windows::Desktop>>,
-    fail_on: Arc<AtomicU32>,
-    trace: Arc<Mutex<Vec<u32>>>,
-}
-impl GuestCaller for Proc {
-    fn call(&self, _entry: u64, f: &Win64CallFrame) -> Result<GuestReturn, RunError> {
-        let a = f.arguments();
-        let hwnd = a[0];
-        let msg = a[1] as u32;
-        // Also validates that no state mutex spans a guest invocation.
-        let state = self.state.try_lock().expect("window lock held across callback");
-        assert!(state.windows.get(hwnd).is_ok());
-        drop(state);
-        self.trace.lock().unwrap().push(msg);
-        let result = if self.fail_on.load(Ordering::Relaxed) == msg {
-            if msg == 0x81 { 0 } else { u64::MAX }
-        } else if msg == 0x81 {
-            1
-        } else {
-            0
-        };
-        Ok(GuestReturn::Returned(result))
+/// Window procedures are user32's to call (M9 Task 23): the runtime never
+/// calls guest code for a window.
+struct NoProc;
+impl GuestCaller for NoProc {
+    fn call(&self, entry: u64, _f: &Win64CallFrame) -> Result<GuestReturn, RunError> {
+        panic!("the runtime called guest code {entry:#x} for a window");
     }
 }
 fn win(t: &T, operation: u32, args: &[u64]) -> (u64, u32) {
@@ -68,8 +50,15 @@ fn win(t: &T, operation: u32, args: &[u64]) -> (u64, u32) {
     assert_eq!(t.status(RawCall::new(Sysno::MinwineWindow, &[u64::from(operation), at, out])), NtStatus::SUCCESS);
     (t.mem.read_u64(out).unwrap(), t.mem.read_u32(out + 8).unwrap())
 }
+fn record(t: &T, at: u64) -> [u64; 8] {
+    let mut r = [0; 8];
+    for (i, slot) in r.iter_mut().enumerate() {
+        *slot = t.mem.read_u64(at + 8 * i as u64).unwrap();
+    }
+    r
+}
 #[test]
-fn native_failure_and_callback_rejections_rollback_without_locks() {
+fn creation_steps_roll_back_and_no_window_callback_runs_on_the_host() {
     let t = T::new("window-rollback");
     t.mock();
     let base_out = t.page + 0x600;
@@ -78,13 +67,11 @@ fn native_failure_and_callback_rejections_rollback_without_locks() {
         NtStatus::SUCCESS
     );
     let base = t.mem.read_u64(base_out).unwrap();
-    let fail_on = Arc::new(AtomicU32::new(0));
-    let callbacks = Arc::new(Mutex::new(Vec::new()));
     let _current = threads::enter(Current {
         gw: t.rt.gw.clone(),
         ctx: t.rt.ctx,
         info: ThreadInfo::new(1, 0),
-        caller: Arc::new(Proc { state: t.rt.windows.clone(), fail_on: fail_on.clone(), trace: callbacks.clone() }),
+        caller: Arc::new(NoProc),
     });
     let native = Native::default();
     let fail = native.fail.clone();
@@ -102,7 +89,7 @@ fn native_failure_and_callback_rejections_rollback_without_locks() {
     wc[64..72].copy_from_slice(&name.to_le_bytes());
     let class = t.page + 0x800;
     t.mem.write(class, &wc).unwrap();
-    let (atom, error) = win(&t, op::REGISTER, &[class]);
+    let (atom, error) = win(&t, op::REGISTER, &[class, 0]);
     assert_eq!(error, 0);
     assert_ne!(atom, 0);
     let mut cs = [0; 80];
@@ -112,23 +99,23 @@ fn native_failure_and_callback_rejections_rollback_without_locks() {
     cs[36..40].copy_from_slice(&300u32.to_le_bytes());
     let create = t.page + 0x1000;
     t.mem.write(create, &cs).unwrap();
+    // A native failure rolls the reservation back.
     fail.store(true, Ordering::Relaxed);
     assert_eq!(win(&t, op::CREATE, &[create]), (0, 50));
-    assert!(callbacks.lock().unwrap().is_empty());
     assert_eq!(lock(&t.rt.windows).windows.class(atom as u16).unwrap().live, 0);
     fail.store(false, Ordering::Relaxed);
-    fail_on.store(0x81, Ordering::Relaxed);
-    assert_eq!(win(&t, op::CREATE, &[create]).0, 0);
-    assert_eq!(&*callbacks.lock().unwrap(), &[0x81, 0x82]);
-    callbacks.lock().unwrap().clear();
-    fail_on.store(1, Ordering::Relaxed);
-    assert_eq!(win(&t, op::CREATE, &[create]).0, 0);
-    assert_eq!(&*callbacks.lock().unwrap(), &[0x81, 1, 2, 0x82]);
-    callbacks.lock().unwrap().clear();
-    fail_on.store(0, Ordering::Relaxed);
+    // user32's rejection (WM_NCCREATE returned FALSE) rolls it back too.
     let (hwnd, e) = win(&t, op::CREATE, &[create]);
     assert_eq!(e, 0);
-    assert_ne!(hwnd, 0);
+    let rec = t.page + 0x3000;
+    assert_eq!(win(&t, op::PROC, &[hwnd, rec]), (1, 0));
+    assert_eq!(record(&t, rec)[5], base + 0x1000, "the class procedure, for user32 to call");
+    assert_eq!(win(&t, op::CREATE_DONE, &[hwnd, 0]), (0, 0));
+    assert!(lock(&t.rt.windows).windows.get(hwnd).is_err());
+    assert_eq!(lock(&t.rt.windows).windows.class(atom as u16).unwrap().live, 0);
+    let (hwnd, e) = win(&t, op::CREATE, &[create]);
+    assert_eq!(e, 0);
+    assert_eq!(win(&t, op::CREATE_DONE, &[hwnd, 1]), (hwnd, 0));
     events
         .lock()
         .unwrap()
@@ -136,16 +123,20 @@ fn native_failure_and_callback_rejections_rollback_without_locks() {
     // A platform round trip pumps the injected native events before acknowledgement.
     assert_eq!(win(&t, op::SHOW, &[hwnd, 0]), (0, 0));
     let msg = t.page + 0x2000;
-    assert_eq!(win(&t, op::PEEK, &[msg, hwnd, 5, 5, 1]), (1, 0));
+    assert_eq!(win(&t, op::PEEK, &[msg, hwnd, 5, 5, 1, rec]), (1, 0));
     assert_eq!(t.mem.read_u64(msg + 24).unwrap(), 300 | (200 << 16));
-    assert_eq!(win(&t, op::PEEK, &[msg, hwnd, 0x10, 0x10, 1]), (1, 0));
-    assert_eq!(win(&t, op::DISPATCH, &[msg]), (0, 0));
+    assert_eq!(win(&t, op::PEEK, &[msg, hwnd, 0x10, 0x10, 1, rec]), (1, 0));
+    // DispatchMessage names the procedure; user32 calls it.
+    assert_eq!(win(&t, op::DISPATCH, &[hwnd, 0x10, 0, 0, rec]), (1, 0));
+    assert_eq!(record(&t, rec)[0], nt_types::window::record::LOCAL);
     assert!(lock(&t.rt.windows).windows.get(hwnd).is_ok(), "native close is application policy");
     assert_eq!(win(&t, op::UNREGISTER, &[atom, base]), (0, 1412));
-    assert_eq!(win(&t, op::DEFAULT, &[hwnd, 0x10]), (0, 0));
-    assert_eq!(win(&t, op::GET, &[t.page + 0x2000, hwnd]), (u64::MAX, 1400));
+    assert_eq!(win(&t, op::DESTROY, &[hwnd]), (1, 0));
+    assert_eq!(win(&t, op::DESTROY, &[hwnd]), (0, 1400), "already being destroyed");
+    assert_eq!(win(&t, op::DESTROY_DONE, &[hwnd]), (1, 0));
+    assert_eq!(win(&t, op::GET, &[t.page + 0x2000, hwnd, 0, 0, 0, rec]), (u64::MAX, 1400));
     assert_eq!(win(&t, op::UNREGISTER, &[atom, base]), (1, 0));
-    assert!(trace.lock().unwrap().iter().filter(|c| matches!(c, Video::Destroy { .. })).count() >= 4);
+    assert!(trace.lock().unwrap().iter().filter(|c| matches!(c, Video::Destroy { .. })).count() >= 3);
     client.stop();
     join.join().unwrap();
 }
@@ -159,13 +150,25 @@ fn output_faults_precede_side_effects_and_quit_is_not_a_dispatch() {
         NtStatus::ACCESS_VIOLATION
     );
     let msg = t.page + 0x2000;
-    assert_eq!(win(&t, op::PEEK, &[msg, 0, 0, 0, 1]), (0, 0));
+    let rec = t.page + 0x3000;
+    assert_eq!(win(&t, op::PEEK, &[msg, 0, 0, 0, 1, rec]), (0, 0));
     assert_eq!(win(&t, op::REGISTER, &[0]), (0, 998));
     assert_eq!(win(&t, op::CREATE, &[u64::MAX]), (0, 998));
     assert_eq!(win(&t, op::GET, &[0]), (u64::MAX, 998));
     assert_eq!(win(&t, op::QUIT, &[99]), (0, 0));
-    assert_eq!(win(&t, op::PEEK, &[msg, 0, 0xffff, 0xffff, 0]), (1, 0));
-    assert_eq!(win(&t, op::GET, &[msg, 0, 0xffff, 0xffff]), (0, 0));
+    assert_eq!(win(&t, op::PEEK, &[msg, 0, 0xffff, 0xffff, 0, rec]), (1, 0));
+    assert_eq!(win(&t, op::GET, &[msg, 0, 0xffff, 0xffff, 0, rec]), (0, 0));
     assert_eq!(t.mem.read_u64(msg + 16).unwrap(), 99);
-    assert_eq!(win(&t, op::DISPATCH, &[msg]), (0, 0));
+    assert_eq!(win(&t, op::DISPATCH, &[0, 0x12, 99, 0, rec]), (0, 0));
+    // A message whose parameters are pointers is never posted (run r1).
+    assert_eq!(win(&t, op::POST, &[0, 0x0C, 0, 0x1000]), (0, 1159));
+    // Status bits: posted, then seen.
+    assert_eq!(win(&t, op::POST, &[0, 0x8000, 0, 0]), (1, 0));
+    assert_eq!(win(&t, op::QUEUE_STATUS, &[0x4FF]), (0x80008, 0));
+    assert_eq!(win(&t, op::QUEUE_STATUS, &[0x4FF]), (0x80000, 0));
+    assert_eq!(win(&t, op::QUEUE_STATUS, &[0xFFFF]), (0, 1004));
+    // Timers: an id, and its WM_TIMER once due.
+    assert_eq!(win(&t, op::SET_TIMER, &[0, 0, 10, 0]).1, 0);
+    std::thread::sleep(std::time::Duration::from_millis(30));
+    assert_eq!(win(&t, op::PEEK, &[msg, 0, 0x113, 0x113, 1, rec]), (1, 0));
 }

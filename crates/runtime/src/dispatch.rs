@@ -120,6 +120,9 @@ pub struct Runtime<H: Host> {
     clock: Mutex<Option<Clock>>,
     pub(crate) platform: OnceLock<platform::service::Client>,
     pub(crate) windows: Arc<Mutex<nt_layer::windows::Desktop>>,
+    /// The engine of message-queue sources for a runtime without the
+    /// in-process NT layer (dispatcher tests); otherwise the NT layer's.
+    pub(crate) ui_engine: OnceLock<nt_layer::sync::Engine>,
     /// The waitable-timer scheduler, started at the first `NtSetTimer`
     /// (D253).
     pub(crate) timers: OnceLock<crate::timers::Scheduler>,
@@ -213,6 +216,7 @@ impl<H: Host> Runtime<H> {
             clock: Mutex::new(None),
             platform: OnceLock::new(),
             windows: Arc::new(Mutex::new(nt_layer::windows::Desktop::default())),
+            ui_engine: OnceLock::new(),
             timers: OnceLock::new(),
             io: None,
             launch: OnceLock::new(),

@@ -1,0 +1,302 @@
+//! The queue model against native run r1 of `m9_msg_probe`
+//! (`docs/m9-evidence/task23-msg-probe-r1-windows`); line names in comments.
+use super::*;
+use crate::sync::Engine;
+
+const A: u32 = 1;
+const B: u32 = 2;
+
+fn queues(engine: &Engine) -> Queues {
+    let mut q = Queues::default();
+    q.create(A, engine.ready_source());
+    q.create(B, engine.ready_source());
+    q
+}
+
+fn post(q: &mut Queues, tid: u32, hwnd: u64, message: u32) {
+    q.post(tid, Message { hwnd, message, ..Message::default() }, 0).unwrap();
+}
+
+fn any() -> Filter {
+    Filter::default()
+}
+
+fn take(q: &mut Queues, tid: u32, f: Filter, remove: bool, now: u64) -> Next {
+    q.next(tid, f, remove, u32::MAX, now, &(), &|_| true)
+}
+
+fn msg(n: Next) -> u32 {
+    match n {
+        Next::Message(m) => m.message,
+        other => panic!("not a message: {other:?}"),
+    }
+}
+
+#[test]
+fn two_queues_thread_messages_filters_no_remove_and_quit() {
+    let e = Engine::new();
+    let mut q = queues(&e);
+    post(&mut q, A, 42, 0x401);
+    post(&mut q, A, 0, 0x402);
+    q.quit(B, 77, 0);
+    let m = take(&mut q, B, Filter { hwnd: 99, min: 999, max: 1000 }, true, 0);
+    assert_eq!(m, Next::Message(Message { message: WM_QUIT, wparam: 77, ..Message::default() }));
+    assert_eq!(take(&mut q, B, any(), true, 0), Next::Empty);
+    assert_eq!(msg(take(&mut q, A, Filter { hwnd: u64::MAX, ..any() }, false, 0)), 0x402);
+    assert_eq!(msg(take(&mut q, A, Filter { hwnd: u64::MAX, ..any() }, true, 0)), 0x402);
+    assert_eq!(take(&mut q, A, Filter { hwnd: 42, min: 0x402, max: 0x403 }, true, 0), Next::Empty);
+    q.quit(A, 9, 0);
+    assert_eq!(msg(take(&mut q, A, any(), true, 0)), 0x401);
+    assert_eq!(msg(take(&mut q, A, Filter { hwnd: 42, min: 100, max: 200 }, false, 0)), WM_QUIT);
+    assert_eq!(msg(take(&mut q, A, Filter { hwnd: u64::MAX, min: 100, max: 200 }, true, 0)), WM_QUIT);
+    assert_eq!(take(&mut q, A, any(), true, 0), Next::Empty);
+}
+
+#[test]
+fn quit_waits_for_pending_messages() {
+    let e = Engine::new();
+    let mut q = queues(&e);
+    // A pending message the filter does not take holds back the quit (D240).
+    post(&mut q, A, 0, 0x60);
+    q.quit(A, 37, 0);
+    let f = Filter { hwnd: 0, min: 0x8063, max: 0x8063 };
+    assert_eq!(take(&mut q, A, f, true, 0), Next::Empty);
+    assert_eq!(msg(take(&mut q, A, any(), true, 0)), 0x60);
+    assert_eq!(msg(take(&mut q, A, f, true, 0)), WM_QUIT);
+    assert_eq!(take(&mut q, A, any(), true, 0), Next::Empty);
+}
+
+#[test]
+fn status_bits_follow_run_r1() {
+    let e = Engine::new();
+    let mut q = queues(&e);
+    let all = qs::ALLINPUT;
+    assert_eq!(q.status(A, all, 0, false), 0); // queue-fresh
+    post(&mut q, A, 0, 0x8000);
+    assert_eq!(q.status(A, all, 0, false), 0x80008); // queue-post
+    assert_eq!(q.status(A, all, 0, false), 0x80000); // queue-post-again
+    let none = Filter { hwnd: 0, min: 0x805a, max: 0x805a };
+    take(&mut q, A, none, false, 0);
+    assert_eq!(q.status(A, all, 0, false), 0x80000); // queue-peek-nomatch
+    post(&mut q, A, 0, 0x8000);
+    assert_eq!(q.status(A, all, 0, false), 0x80008); // queue-post-second
+    take(&mut q, A, none, false, 0);
+    assert_eq!(q.status(A, all, 0, false), 0x80000); // queue-peek-nomatch-second
+    take(&mut q, A, any(), false, 0);
+    assert_eq!(q.status(A, all, 0, false), 0x80000); // queue-peek-noremove
+    take(&mut q, A, any(), true, 0);
+    assert_eq!(q.status(A, all, 0, false), 0x80000); // queue-peek-remove-one
+    take(&mut q, A, any(), true, 0);
+    assert_eq!(q.status(A, all, 0, false), 0); // queue-peek-remove-two
+    post(&mut q, A, 0, 0x8000);
+    assert_eq!(q.status(A, qs::POSTMESSAGE, 0, false), 0x80008); // queue-post-mask-post
+    assert_eq!(q.status(A, qs::ALLPOSTMESSAGE, 0, false), 0x1000100); // queue-post-mask-allpost
+    assert_eq!(q.status(A, qs::TIMER, 0, false), 0);
+    take(&mut q, A, any(), true, 0);
+    // The quit leaves QS_POSTMESSAGE present after its removal.
+    q.quit(A, 3, 0);
+    assert_eq!(q.status(A, all, 0, false), 0x80008); // queue-quit
+    assert_eq!(msg(take(&mut q, A, any(), true, 0)), WM_QUIT);
+    assert_eq!(q.status(A, all, 0, false), 0x80000); // queue-quit-removed
+    q.set_timer(A, 0, 0, 10, 0, 0).unwrap();
+    assert_eq!(q.status(A, all, 80, false), 0x180010); // queue-timer
+    assert_eq!(msg(take(&mut q, A, any(), false, 80)), WM_TIMER);
+    assert_eq!(q.status(A, all, 80, false), 0x80000); // queue-timer-peeked
+    assert_eq!(msg(take(&mut q, A, any(), true, 80)), WM_TIMER);
+    assert_eq!(q.status(A, all, 80, false), 0); // queue-timer-removed
+}
+
+#[test]
+fn input_waits_see_new_or_present_input() {
+    let e = Engine::new();
+    let mut q = queues(&e);
+    let mask = qs::ALLINPUT;
+    let new = Wake::Input { mask, available: false };
+    let present = Wake::Input { mask, available: true };
+    assert!(!q.arm(A, new, 0, false)); // msgwait-empty
+    post(&mut q, A, 0, 0x8000);
+    assert!(q.source(A).unwrap().observe().ready(), "a post wakes the wait");
+    assert!(q.arm(A, new, 0, false)); // msgwait-new-post
+    assert!(q.arm(A, new, 0, false)); // msgwait-new-post-again: a wait marks nothing seen
+    assert!(!q.arm(A, Wake::Input { mask: qs::TIMER, available: false }, 0, false));
+    assert!(q.arm(A, Wake::Input { mask: qs::ALLPOSTMESSAGE, available: false }, 0, false));
+    take(&mut q, A, any(), false, 0);
+    assert!(!q.arm(A, new, 0, false)); // msgwait-old-post
+    assert!(q.arm(A, present, 0, false)); // msgwait-old-post-inputavailable
+    // A filtered peek that takes nothing leaves QS_ALLPOSTMESSAGE new.
+    take(&mut q, A, any(), true, 0);
+    post(&mut q, A, 0, 0x8000);
+    take(&mut q, A, Filter { hwnd: 0, min: 0x805a, max: 0x805a }, false, 0);
+    assert!(!q.arm(A, Wake::Input { mask: qs::POSTMESSAGE, available: false }, 0, false));
+    assert!(q.arm(A, Wake::Input { mask: qs::ALLPOSTMESSAGE, available: false }, 0, false));
+    // GetQueueStatus marks input seen.
+    take(&mut q, A, any(), true, 0);
+    post(&mut q, A, 0, 0x8000);
+    q.status(A, mask, 0, false);
+    assert!(!q.arm(A, new, 0, false)); // msgwait-after-getqueuestatus
+    // A disarmed queue is not woken.
+    q.disarm(A);
+    let before = q.source(A).unwrap().observe().seq;
+    post(&mut q, A, 0, 0x8000);
+    assert_eq!(q.source(A).unwrap().observe().seq, before);
+}
+
+#[test]
+fn sync_sends_reply_early_and_time_out() {
+    let e = Engine::new();
+    let mut q = queues(&e);
+    let id = q.send(A, B, Envelope::new(7, 0x800a, 1, 2, false, SendKind::Sync), 0).unwrap();
+    assert!(!q.arm(A, Wake::Reply { id, block: false }, 0, false));
+    assert_eq!(q.status(B, qs::SENDMESSAGE, 0, false), 0x400040); // queue-sent
+    let Next::Sent(got, env) = take(&mut q, B, Filter { hwnd: 0, min: 1, max: 1 }, false, 0) else { panic!() };
+    assert_eq!((got, env.hwnd, env.sender), (id, 7, A));
+    assert_eq!(q.in_send(B), ismex::SEND); // cross-flags
+    assert_eq!(q.take_reply(id), None);
+    assert!(q.reply(B, 0x1234, 0)); // cross-early-reply
+    assert_eq!(q.in_send(B), ismex::SEND | ismex::REPLIED); // cross-early-flags-after
+    assert!(!q.reply(B, 0x99, 0)); // cross-early-reply-again
+    assert!(q.source(A).unwrap().observe().ready());
+    assert_eq!(q.take_reply(id), Some(0x1234)); // cross-early-result
+    q.received(B, id, 0x5555, 0);
+    assert_eq!(q.in_send(B), 0);
+    assert!(q.sends.is_empty());
+    // Not yet received: withdrawn, it never runs (cross-timeout-later).
+    let id = q.send(A, B, Envelope::new(7, 0x800e, 0, 0, false, SendKind::Sync), 0).unwrap();
+    assert_eq!(q.abandon(id), None);
+    assert_eq!(take(&mut q, B, any(), true, 0), Next::Empty);
+    // Being received: the result goes nowhere.
+    let id = q.send(A, B, Envelope::new(7, 0x800e, 0, 0, false, SendKind::Sync), 0).unwrap();
+    assert!(matches!(take(&mut q, B, any(), true, 0), Next::Sent(..)));
+    assert_eq!(q.abandon(id), None);
+    q.received(B, id, 14, 0);
+    assert!(q.sends.is_empty());
+}
+
+#[test]
+fn notify_and_callback_sends() {
+    let e = Engine::new();
+    let mut q = queues(&e);
+    let n = q.send(A, B, Envelope::new(7, 0x800c, 0, 0, false, SendKind::Notify), 0).unwrap();
+    assert!(matches!(take(&mut q, B, any(), true, 0), Next::Sent(..)));
+    assert_eq!(q.in_send(B), ismex::NOTIFY); // cross-notify-flags
+    assert!(!q.reply(B, 1, 0));
+    q.received(B, n, 0, 0);
+    let kind = SendKind::Callback { proc: 0x5000, data: 0x77 };
+    let c = q.send(A, B, Envelope::new(7, 0x800d, 5, 6, false, kind), 0).unwrap();
+    assert!(matches!(take(&mut q, B, any(), true, 0), Next::Sent(..)));
+    assert_eq!(q.in_send(B), ismex::CALLBACK); // cross-callback-flags
+    q.received(B, c, 0x4242, 0);
+    // The result comes to the sender with its sent work, before posted
+    // messages, whatever the filter.
+    post(&mut q, A, 0, 0x8000);
+    let got = take(&mut q, A, Filter { hwnd: 0, min: 1, max: 1 }, false, 0);
+    assert_eq!(got, Next::Callback(Completion { proc: 0x5000, hwnd: 7, message: 0x800d, data: 0x77, result: 0x4242 }));
+    assert!(q.sends.is_empty());
+}
+
+#[test]
+fn sent_work_comes_before_posted_messages() {
+    let e = Engine::new();
+    let mut q = queues(&e);
+    post(&mut q, B, 7, 0x8014);
+    let n1 = q.send(A, B, Envelope::new(7, 0x8015, 0, 0, false, SendKind::Notify), 0).unwrap();
+    post(&mut q, B, 7, 0x8016);
+    let n2 = q.send(A, B, Envelope::new(7, 0x8017, 0, 0, false, SendKind::Notify), 0).unwrap();
+    let mut order = Vec::new();
+    loop {
+        match take(&mut q, B, any(), true, 0) {
+            Next::Sent(id, env) => {
+                order.push(env.message);
+                q.received(B, id, 0, 0);
+            }
+            Next::Message(m) => order.push(m.message),
+            _ => break,
+        }
+    }
+    assert_eq!(order, [0x8015, 0x8017, 0x8014, 0x8016]); // cross-order
+    let _ = (n1, n2);
+}
+
+#[test]
+fn destroyed_windows_and_ended_threads_answer_zero() {
+    let e = Engine::new();
+    let mut q = queues(&e);
+    let id = q.send(A, B, Envelope::new(9, 0x801f, 0, 0, false, SendKind::Sync), 0).unwrap();
+    assert_eq!(q.next(B, any(), true, u32::MAX, 0, &(), &|h| h != 9), Next::Empty);
+    assert_eq!(q.take_reply(id), Some(0)); // cross-destroyed: TRUE and 0
+    let id = q.send(A, B, Envelope::new(7, 0x8021, 0, 0, false, SendKind::Sync), 0).unwrap();
+    q.end_thread(B, 0);
+    assert_eq!(q.take_reply(id), Some(0)); // cross-thread-ended
+    assert!(q.source(B).is_none());
+    assert!(q.sends.is_empty());
+}
+
+#[test]
+fn reciprocal_sends_nest() {
+    let e = Engine::new();
+    let mut q = queues(&e);
+    // A sends to B; B, receiving it, sends to A; A serves it while it waits.
+    let ab = q.send(A, B, Envelope::new(20, 0x800f, 0, 0, false, SendKind::Sync), 0).unwrap();
+    assert!(matches!(take(&mut q, B, any(), true, 0), Next::Sent(..)));
+    let ba = q.send(B, A, Envelope::new(10, 0x8010, 0, 0, false, SendKind::Sync), 0).unwrap();
+    assert!(q.arm(A, Wake::Reply { id: ab, block: false }, 0, false), "incoming work wakes the sender");
+    assert!(!q.arm(A, Wake::Reply { id: ab, block: true }, 0, false), "SMTO_BLOCK: not for incoming work");
+    assert!(matches!(take(&mut q, A, any(), true, 0), Next::Sent(..)));
+    assert_eq!(q.in_send(A), ismex::SEND); // cross-reciprocal-flags
+    q.received(A, ba, 117, 0);
+    assert_eq!(q.take_reply(ba), Some(117));
+    q.received(B, ab, 118, 0);
+    assert_eq!(q.take_reply(ab), Some(118)); // cross-reciprocal-result
+}
+
+#[test]
+fn timers_coalesce_rearm_and_follow_paint() {
+    struct Paint(Vec<u64>);
+    impl PaintSource for Paint {
+        fn needs_paint(&self, _: u32) -> Vec<u64> {
+            self.0.clone()
+        }
+    }
+    let e = Engine::new();
+    let mut q = queues(&e);
+    assert_eq!(q.set_timer(A, 5, 8, 10, 0, 0), Some(8));
+    // Many expirations, one WM_TIMER (timer-coalesced).
+    let f = Filter { hwnd: 5, min: WM_TIMER, max: WM_TIMER };
+    assert_eq!(msg(take(&mut q, A, f, true, 200)), WM_TIMER);
+    assert_eq!(take(&mut q, A, f, true, 200), Next::Empty);
+    assert_eq!(q.next_timer(A, 200), Some(10));
+    // PM_NOREMOVE leaves it (timer-noremove-then-remove); KillTimer removes it.
+    assert_eq!(msg(take(&mut q, A, f, false, 260)), WM_TIMER);
+    assert_eq!(msg(take(&mut q, A, f, false, 260)), WM_TIMER);
+    assert!(q.kill_timer(A, 5, 8));
+    assert!(!q.kill_timer(A, 5, 8));
+    assert_eq!(take(&mut q, A, f, true, 300), Next::Empty);
+    // Posted, then WM_QUIT, then WM_PAINT, then WM_TIMER (paint-order,
+    // paint-get-order).
+    q.set_timer(A, 5, 1, 10, 0, 0);
+    post(&mut q, A, 5, 0x8046);
+    q.quit(A, 6, 0);
+    let p = Paint(vec![5]);
+    let mut order = Vec::new();
+    for _ in 0..4 {
+        match q.next(A, any(), true, u32::MAX, 60, &p, &|_| true) {
+            Next::Message(m) => order.push(m.message),
+            other => panic!("{other:?}"),
+        }
+        if order.last() == Some(&WM_TIMER) {
+            break;
+        }
+    }
+    assert_eq!(order[..3], [0x8046, WM_QUIT, WM_PAINT]);
+    // A WM_TIMER filter skips the pending paint (paint-filter-timer).
+    let t = Filter { hwnd: 0, min: WM_TIMER, max: WM_TIMER };
+    assert_eq!(msg(q.next(A, t, true, u32::MAX, 60, &p, &|_| true)), WM_TIMER);
+    // Thread timers: new ids; a -1 filter does not take them.
+    let id = q.set_timer(A, 0, 0x1234, 10, 0, 0).unwrap();
+    assert_ne!(id, 0x1234); // timer-thread-chosen
+    assert_eq!(q.set_timer(A, 0, id, 60, 0, 0), Some(id)); // timer-thread-replace
+    let minus = Filter { hwnd: u64::MAX, ..any() };
+    assert_eq!(take(&mut q, A, minus, true, 100), Next::Empty);
+    q.remove_window(5);
+    assert!(!q.kill_timer(A, 5, 1));
+}

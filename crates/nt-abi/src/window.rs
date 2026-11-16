@@ -9,7 +9,7 @@ pub struct Request {
 }
 pub fn decode(mem: &dyn GuestMemory, a: &[u64; 16]) -> Result<Request, NtStatus> {
     let operation = u32::try_from(a[0]).map_err(|_| NtStatus::INVALID_PARAMETER)?;
-    if !(wire::REGISTER..=wire::TRANSLATE).contains(&operation) {
+    if !(wire::REGISTER..=wire::LAST).contains(&operation) {
         return Err(NtStatus::NOT_IMPLEMENTED);
     }
     a[1].checked_add(wire::ARG_BYTES as u64).ok_or(NtStatus::ACCESS_VIOLATION)?;

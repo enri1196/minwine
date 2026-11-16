@@ -1,6 +1,51 @@
-//! Posted messages and generated quit state, one queue per Windows thread.
-use crate::CallCtx;
-use std::collections::{BTreeMap, VecDeque};
+//! Window message queues: one per Windows thread (D235), with posted
+//! messages and the quit code (D240), and since M9 Task 23 sent-message
+//! envelopes, callback completions, window and thread timers, generated
+//! WM_PAINT, the `QS_*` status bits and the wake condition of the thread's
+//! current wait. Pure state: no guest memory, no clock (the caller passes
+//! `now`, milliseconds), no window procedure. Windows' order and rules are
+//! native run r1 of `m9_msg_probe` (`docs/m9-evidence/task23-msg-probe-r1-windows`).
+use crate::sync::ReadySource;
+use std::collections::{BTreeMap, HashMap, VecDeque};
+
+/// `QS_*`: queue status bits (`GetQueueStatus`, `MsgWaitForMultipleObjects`).
+pub mod qs {
+    pub const KEY: u32 = 0x1;
+    pub const MOUSEMOVE: u32 = 0x2;
+    pub const MOUSEBUTTON: u32 = 0x4;
+    pub const POSTMESSAGE: u32 = 0x8;
+    pub const TIMER: u32 = 0x10;
+    pub const PAINT: u32 = 0x20;
+    pub const SENDMESSAGE: u32 = 0x40;
+    pub const HOTKEY: u32 = 0x80;
+    pub const ALLPOSTMESSAGE: u32 = 0x100;
+    pub const RAWINPUT: u32 = 0x400;
+    pub const TOUCH: u32 = 0x800;
+    pub const POINTER: u32 = 0x1000;
+    /// The bits `GetQueueStatus` accepts; others are `ERROR_INVALID_FLAGS`.
+    pub const VALID: u32 = 0x1DFF;
+    /// Every kind of input: what `GetMessage` waits for.
+    pub const ALLINPUT: u32 = 0x1CFF;
+}
+
+/// `InSendMessageEx` flags.
+pub mod ismex {
+    pub const SEND: u32 = 1;
+    pub const NOTIFY: u32 = 2;
+    pub const CALLBACK: u32 = 4;
+    pub const REPLIED: u32 = 8;
+}
+
+pub const WM_QUIT: u32 = 0x12;
+pub const WM_PAINT: u32 = 0x0F;
+pub const WM_TIMER: u32 = 0x113;
+/// `ERROR_NOT_ENOUGH_QUOTA`: a queue holds at most [`MAX_POSTED`] messages.
+pub const QUOTA: u32 = 1816;
+pub const MAX_POSTED: usize = 10_000;
+/// `USER_TIMER_MINIMUM` and `USER_TIMER_MAXIMUM`, milliseconds.
+pub const TIMER_MIN: u32 = 0xA;
+pub const TIMER_MAX: u32 = 0x7FFF_FFFF;
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Message {
     pub hwnd: u64,
@@ -37,99 +82,658 @@ impl Message {
         })
     }
 }
-#[derive(Debug, Default)]
-struct Queue {
+
+/// A retrieval filter: `hWnd`, `wMsgFilterMin`, `wMsgFilterMax`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Filter {
+    /// 0 any, `u64::MAX` (-1) thread messages only, else that window.
+    pub hwnd: u64,
+    pub min: u32,
+    pub max: u32,
+}
+impl Filter {
+    pub fn window(&self, hwnd: u64) -> bool {
+        self.hwnd == 0 || (self.hwnd == u64::MAX && hwnd == 0) || self.hwnd == hwnd
+    }
+    pub fn message(&self, m: u32) -> bool {
+        (self.min == 0 && self.max == 0) || (m >= self.min && m <= self.max)
+    }
+    pub fn takes(&self, hwnd: u64, m: u32) -> bool {
+        self.window(hwnd) && self.message(m)
+    }
+}
+
+/// How a message was sent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SendKind {
+    /// `SendMessage`, `SendMessageTimeout`: the sender waits.
+    Sync,
+    /// `SendNotifyMessage`: nobody waits.
+    Notify,
+    /// `SendMessageCallback`: the sender's thread gets the result later.
+    Callback { proc: u64, data: u64 },
+}
+
+/// A sent message between threads (an envelope): what the receiver's
+/// window procedure gets, and where its result goes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Envelope {
+    pub hwnd: u64,
+    pub message: u32,
+    pub wparam: u64,
+    pub lparam: u64,
+    /// Sent with an ANSI function: the receiver converts for a Unicode
+    /// procedure (and the other way round).
+    pub ansi: bool,
+    pub kind: SendKind,
+    /// The sending thread (0 for a notify send).
+    pub sender: u32,
+    pub receiver: u32,
+    state: State,
+    /// The result, once replied (early, by `ReplyMessage`, or when the
+    /// window procedure returns).
+    reply: Option<u64>,
+    /// The sender took the reply or stopped waiting (a timeout).
+    sender_done: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum State {
+    /// In the receiver's incoming list.
+    Queued,
+    /// Its window procedure runs on the receiver.
+    Received,
+    /// The receiver is done with it.
+    Done,
+}
+
+impl Envelope {
+    pub fn new(hwnd: u64, message: u32, wparam: u64, lparam: u64, ansi: bool, kind: SendKind) -> Self {
+        Envelope {
+            hwnd,
+            message,
+            wparam,
+            lparam,
+            ansi,
+            kind,
+            sender: 0,
+            receiver: 0,
+            state: State::Queued,
+            reply: None,
+            sender_done: false,
+        }
+    }
+}
+
+/// A `SendMessageCallback` result for the sender's thread to call.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Completion {
+    pub proc: u64,
+    pub hwnd: u64,
+    pub message: u32,
+    pub data: u64,
+    pub result: u64,
+}
+
+/// A window or thread timer (`SetTimer`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Timer {
+    pub hwnd: u64,
+    pub id: u64,
+    pub period: u32,
+    pub proc: u64,
+    due: u64,
+    /// Seen by a retrieval that did not remove it: not in `QS_TIMER` until
+    /// it is due again.
+    reported: bool,
+    /// Its expiry is in the new bits already.
+    announced: bool,
+}
+
+/// What a thread's current wait waits for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Wake {
+    #[default]
+    Nothing,
+    /// New input of `mask`; with `available`, any input of `mask`
+    /// (`MWMO_INPUTAVAILABLE`).
+    Input { mask: u32, available: bool },
+    /// A sender's wait: the reply to `id`, and unless `block`, incoming
+    /// sent work and callback completions to serve meanwhile.
+    Reply { id: u64, block: bool },
+}
+
+#[derive(Debug)]
+pub struct Queue {
+    source: ReadySource,
     posted: VecDeque<Message>,
     quit: Option<u32>,
+    /// `QS_POSTMESSAGE` as Windows keeps it: set by a post or a quit,
+    /// cleared by a removing retrieval of anything but `WM_QUIT` that leaves
+    /// no posted message (run r1, `queue-quit-removed`, `queue-timer-removed`).
+    post_bit: bool,
+    /// The new bits (`GetQueueStatus`'s low word).
+    new_bits: u32,
+    incoming: VecDeque<u64>,
+    /// Envelopes whose window procedure runs now, innermost last.
+    receiving: Vec<u64>,
+    callbacks: VecDeque<Completion>,
+    timers: Vec<Timer>,
+    wake: Wake,
+    /// The last message retrieved: `GetMessageTime`, `GetMessagePos`.
+    pub last: Message,
 }
+
+/// What a `GetMessage`/`PeekMessage` step finds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Next {
+    /// Sent work for the caller to run and finish with [`Queues::received`].
+    Sent(u64, Envelope),
+    /// A callback result for the caller to call.
+    Callback(Completion),
+    Message(Message),
+    Empty,
+}
+
+/// The paint state the queue cannot see: the calling thread's windows that
+/// are visible and need painting, in creation order.
+pub trait PaintSource {
+    fn needs_paint(&self, tid: u32) -> Vec<u64>;
+}
+
+impl PaintSource for () {
+    fn needs_paint(&self, _: u32) -> Vec<u64> {
+        Vec::new()
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct Queues {
-    threads: BTreeMap<(u32, u32), Queue>,
+    threads: BTreeMap<u32, Queue>,
+    sends: HashMap<u64, Envelope>,
+    next_send: u64,
+    next_timer: u64,
 }
-impl Queues {
-    pub fn ensure(&mut self, ctx: CallCtx) {
-        self.threads.entry((ctx.pid, ctx.tid)).or_default();
+
+impl Queue {
+    fn new(source: ReadySource) -> Self {
+        Queue {
+            source,
+            posted: VecDeque::new(),
+            quit: None,
+            post_bit: false,
+            new_bits: 0,
+            incoming: VecDeque::new(),
+            receiving: Vec::new(),
+            callbacks: VecDeque::new(),
+            timers: Vec::new(),
+            wake: Wake::Nothing,
+            last: Message::default(),
+        }
     }
-    pub fn post(&mut self, ctx: CallCtx, m: Message) -> super::windows::Result<()> {
-        let q = self.threads.entry((ctx.pid, ctx.tid)).or_default();
-        if q.posted.len() >= 10000 {
-            return Err(1816);
+
+    /// Timers due by `now` enter the new bits once per expiry.
+    fn announce(&mut self, now: u64) {
+        for t in &mut self.timers {
+            if t.due <= now && !t.announced {
+                t.announced = true;
+                self.new_bits |= qs::TIMER;
+            }
+        }
+    }
+
+    /// The bits present now (`GetQueueStatus`'s high word).
+    fn current(&self, now: u64, paint: bool) -> u32 {
+        let mut b = 0;
+        if self.post_bit {
+            b |= qs::POSTMESSAGE;
+        }
+        if !self.posted.is_empty() || self.quit.is_some() {
+            b |= qs::ALLPOSTMESSAGE;
+        }
+        if !self.incoming.is_empty() || !self.callbacks.is_empty() {
+            b |= qs::SENDMESSAGE;
+        }
+        if self.timers.iter().any(|t| t.due <= now && !t.reported) {
+            b |= qs::TIMER;
+        }
+        if paint {
+            b |= qs::PAINT;
+        }
+        b
+    }
+
+    /// Is the thread's wait satisfied? (Its paint is not looked up: new
+    /// paint enters the new bits when a window becomes invalid.)
+    fn satisfied(&self, sends: &HashMap<u64, Envelope>, now: u64, paint: bool) -> bool {
+        match self.wake {
+            Wake::Nothing => false,
+            Wake::Input { mask, available } => {
+                self.new_bits & mask != 0 || (available && self.current(now, paint) & mask != 0)
+            }
+            Wake::Reply { id, block } => {
+                sends.get(&id).is_none_or(|e| e.reply.is_some())
+                    || (!block && (!self.incoming.is_empty() || !self.callbacks.is_empty()))
+            }
+        }
+    }
+
+    /// The next timer expiry after `now`, for a wait's timeout.
+    fn next_due(&self, now: u64) -> Option<u64> {
+        self.timers.iter().filter(|t| t.due > now).map(|t| t.due).min()
+    }
+}
+
+impl Queues {
+    /// Does thread `tid` have a queue?
+    pub fn has(&self, tid: u32) -> bool {
+        self.threads.contains_key(&tid)
+    }
+
+    /// Give thread `tid` its queue, waking through `source`.
+    pub fn create(&mut self, tid: u32, source: ReadySource) {
+        self.threads.entry(tid).or_insert_with(|| Queue::new(source));
+    }
+
+    pub fn source(&self, tid: u32) -> Option<&ReadySource> {
+        self.threads.get(&tid).map(|q| &q.source)
+    }
+
+    pub fn queue(&self, tid: u32) -> Option<&Queue> {
+        self.threads.get(&tid)
+    }
+
+    fn q(&mut self, tid: u32) -> Option<&mut Queue> {
+        self.threads.get_mut(&tid)
+    }
+
+    /// Wake thread `tid` if what it waits for is there.
+    fn kick(&mut self, tid: u32, now: u64, paint: bool) {
+        if let Some(q) = self.threads.get(&tid)
+            && q.satisfied(&self.sends, now, paint)
+        {
+            q.source.notify();
+        }
+    }
+
+    /// `PostMessage`/`PostThreadMessage` to thread `tid`.
+    pub fn post(&mut self, tid: u32, m: Message, now: u64) -> Result<(), u32> {
+        let q = self.q(tid).ok_or(1444u32)?;
+        if q.posted.len() >= MAX_POSTED {
+            return Err(QUOTA);
         }
         q.posted.push_back(m);
+        q.post_bit = true;
+        q.new_bits |= qs::POSTMESSAGE | qs::ALLPOSTMESSAGE;
+        self.kick(tid, now, false);
         Ok(())
     }
-    pub fn quit(&mut self, ctx: CallCtx, code: u32) {
-        self.threads.entry((ctx.pid, ctx.tid)).or_default().quit = Some(code);
+
+    /// `PostQuitMessage`: the quit flag and its code (D240).
+    pub fn quit(&mut self, tid: u32, code: u32, now: u64) {
+        if let Some(q) = self.q(tid) {
+            q.quit = Some(code);
+            q.post_bit = true;
+            q.new_bits |= qs::POSTMESSAGE | qs::ALLPOSTMESSAGE;
+            self.kick(tid, now, false);
+        }
     }
-    pub fn peek(&mut self, ctx: CallCtx, hwnd: u64, min: u32, max: u32, remove: bool) -> Option<Message> {
-        let q = self.threads.entry((ctx.pid, ctx.tid)).or_default();
-        let pos = q.posted.iter().position(|m| {
-            let window = hwnd == 0 || (hwnd == u64::MAX && m.hwnd == 0) || hwnd == m.hwnd;
-            m.message == 0x12 || (window && ((min == 0 && max == 0) || (m.message >= min && m.message <= max)))
+
+    /// A window of thread `tid` became visible and invalid.
+    pub fn invalidated(&mut self, tid: u32, now: u64) {
+        if let Some(q) = self.q(tid) {
+            q.new_bits |= qs::PAINT;
+            self.kick(tid, now, true);
+        }
+    }
+
+    /// `GetQueueStatus(flags)`: (present, new) in `flags`; the new bits of
+    /// `flags` are cleared (run r1: a later call reports them no more).
+    pub fn status(&mut self, tid: u32, flags: u32, now: u64, paint: bool) -> u32 {
+        let Some(q) = self.q(tid) else { return 0 };
+        q.announce(now);
+        let cur = q.current(now, paint) & flags;
+        let new = q.new_bits & flags;
+        q.new_bits &= !flags;
+        (cur << 16) | new
+    }
+
+    /// Present bits (for `GetInputState` and `MWMO_INPUTAVAILABLE`).
+    pub fn current(&mut self, tid: u32, now: u64, paint: bool) -> u32 {
+        let Some(q) = self.q(tid) else { return 0 };
+        q.announce(now);
+        q.current(now, paint)
+    }
+
+    /// Set what thread `tid` waits for and say whether it is there
+    /// already. When it is not, the queue's source is consumed under the
+    /// same lock, so a producer that makes it true later wakes the wait.
+    pub fn arm(&mut self, tid: u32, wake: Wake, now: u64, paint: bool) -> bool {
+        let Some(q) = self.threads.get_mut(&tid) else { return false };
+        q.announce(now);
+        q.wake = wake;
+        if q.satisfied(&self.sends, now, paint) {
+            return true;
+        }
+        let seq = q.source.observe().seq;
+        q.source.consume(seq);
+        false
+    }
+
+    /// The wait ended.
+    pub fn disarm(&mut self, tid: u32) {
+        if let Some(q) = self.q(tid) {
+            q.wake = Wake::Nothing;
+        }
+    }
+
+    /// Milliseconds after `now` until thread `tid`'s next timer is due.
+    pub fn next_timer(&self, tid: u32, now: u64) -> Option<u64> {
+        self.threads.get(&tid)?.next_due(now).map(|d| d - now)
+    }
+
+    /// One step of `GetMessage`/`PeekMessage` for thread `tid`: sent work
+    /// and callback results first (whatever the filter), then a posted
+    /// message the filter takes, then `WM_QUIT` once no posted message is
+    /// left (D240), then `WM_PAINT`, then `WM_TIMER` (run r1:
+    /// `cross-order`, `paint-order`, `paint-quit-order`, `timer-order-posted`).
+    /// `types` is the `PM_QS_*` selection as `QS_*` bits; `windows` says
+    /// which windows exist, for sent work to a destroyed one (replied 0).
+    #[allow(clippy::too_many_arguments)]
+    pub fn next(
+        &mut self,
+        tid: u32,
+        f: Filter,
+        remove: bool,
+        types: u32,
+        now: u64,
+        paint: &dyn PaintSource,
+        live: &dyn Fn(u64) -> bool,
+    ) -> Next {
+        let Some(q) = self.threads.get_mut(&tid) else { return Next::Empty };
+        q.announce(now);
+        // A retrieval marks the queue seen: only QS_ALLPOSTMESSAGE stays new
+        // while a posted message is left (run r1, msgwait-filtered-peek-*).
+        q.new_bits &= qs::ALLPOSTMESSAGE;
+        if q.posted.is_empty() && q.quit.is_none() {
+            q.new_bits = 0;
+        }
+        if types & qs::SENDMESSAGE != 0 {
+            if let Some(c) = q.callbacks.pop_front() {
+                return Next::Callback(c);
+            }
+            while let Some(id) = self.threads.get_mut(&tid).and_then(|q| q.incoming.pop_front()) {
+                let Some(e) = self.sends.get_mut(&id) else { continue };
+                e.state = State::Received;
+                if !live(e.hwnd) {
+                    // Destroyed while the send waited: the sender gets TRUE
+                    // and 0 (run r1, cross-destroyed).
+                    self.finish(id, 0, now);
+                    continue;
+                }
+                let e = e.clone();
+                self.threads.get_mut(&tid).expect("own queue").receiving.push(id);
+                return Next::Sent(id, e);
+            }
+        }
+        let q = self.threads.get_mut(&tid).expect("own queue");
+        if types & qs::POSTMESSAGE != 0 {
+            if let Some(i) = q.posted.iter().position(|m| f.takes(m.hwnd, m.message)) {
+                let m = if remove { q.posted.remove(i).expect("found") } else { q.posted[i].clone() };
+                if remove && q.posted.is_empty() {
+                    q.post_bit = false;
+                }
+                q.last = m.clone();
+                return Next::Message(m);
+            }
+            if q.posted.is_empty()
+                && let Some(code) = q.quit
+            {
+                if remove {
+                    q.quit = None;
+                }
+                let m = Message { message: WM_QUIT, wparam: u64::from(code), time: now as u32, ..Message::default() };
+                q.last = m.clone();
+                return Next::Message(m);
+            }
+        }
+        if types & qs::PAINT != 0 && f.message(WM_PAINT) {
+            let hwnd = paint.needs_paint(tid).into_iter().find(|&h| f.window(h) && f.hwnd != u64::MAX);
+            if let Some(hwnd) = hwnd {
+                if remove && q.posted.is_empty() {
+                    q.post_bit = false;
+                }
+                let m = Message { hwnd, message: WM_PAINT, time: now as u32, ..Message::default() };
+                q.last = m.clone();
+                return Next::Message(m);
+            }
+        }
+        if types & qs::TIMER != 0 && f.message(WM_TIMER) {
+            // Thread timers are not "thread messages" for a -1 filter (run r1).
+            if let Some(t) = q.timers.iter_mut().find(|t| t.due <= now && f.hwnd != u64::MAX && f.window(t.hwnd)) {
+                let m = Message {
+                    hwnd: t.hwnd,
+                    message: WM_TIMER,
+                    wparam: t.id,
+                    lparam: t.proc,
+                    time: now as u32,
+                    ..Message::default()
+                };
+                if remove {
+                    t.due = now + u64::from(t.period);
+                    t.reported = false;
+                    t.announced = false;
+                } else {
+                    t.reported = true;
+                }
+                if remove && q.posted.is_empty() {
+                    q.post_bit = false;
+                }
+                q.last = m.clone();
+                return Next::Message(m);
+            }
+        }
+        Next::Empty
+    }
+
+    // ------------------------------------------------------------ sends
+
+    /// Queue `e` from thread `from` on thread `to`'s queue: its id.
+    pub fn send(&mut self, from: u32, to: u32, mut e: Envelope, now: u64) -> Result<u64, u32> {
+        let q = self.threads.get_mut(&to).ok_or(1400u32)?;
+        if q.incoming.len() >= MAX_POSTED {
+            return Err(QUOTA);
+        }
+        self.next_send += 1;
+        let id = self.next_send;
+        e.sender = if e.kind == SendKind::Notify { 0 } else { from };
+        e.receiver = to;
+        e.state = State::Queued;
+        q.incoming.push_back(id);
+        q.new_bits |= qs::SENDMESSAGE;
+        self.sends.insert(id, e);
+        self.kick(to, now, false);
+        Ok(id)
+    }
+
+    /// The reply to send `id`, taken; `None` while it is pending.
+    pub fn take_reply(&mut self, id: u64) -> Option<u64> {
+        let Some(e) = self.sends.get_mut(&id) else { return Some(0) };
+        let r = e.reply?;
+        e.sender_done = true;
+        if e.state == State::Done {
+            self.sends.remove(&id);
+        }
+        Some(r)
+    }
+
+    /// The sender of `id` stops waiting (a timeout, run r1 cross-timeout):
+    /// a send not yet received is withdrawn (cross-timeout-later: it never
+    /// runs), the result of one being received goes nowhere. `Some(result)`
+    /// if the reply came first.
+    pub fn abandon(&mut self, id: u64) -> Option<u64> {
+        if let Some(r) = self.sends.get(&id).and_then(|e| e.reply) {
+            return self.take_reply(id).or(Some(r));
+        }
+        let e = self.sends.get_mut(&id)?;
+        match e.state {
+            State::Queued => {
+                let to = e.receiver;
+                self.sends.remove(&id);
+                if let Some(q) = self.threads.get_mut(&to) {
+                    q.incoming.retain(|&x| x != id);
+                }
+            }
+            State::Received => e.sender_done = true,
+            State::Done => {
+                self.sends.remove(&id);
+            }
+        }
+        None
+    }
+
+    /// Hand the result of `id` to whoever wants it, once: a waiting sender
+    /// wakes, a callback's result goes to its sender's queue, a notify's
+    /// goes nowhere.
+    fn deliver(&mut self, id: u64, result: u64, now: u64) {
+        let Some(e) = self.sends.get_mut(&id) else { return };
+        if e.reply.is_some() {
+            return;
+        }
+        e.reply = Some(result);
+        let (kind, sender, hwnd, message, gone) = (e.kind, e.sender, e.hwnd, e.message, e.sender_done);
+        match kind {
+            SendKind::Sync if !gone => self.kick(sender, now, false),
+            SendKind::Callback { proc, data } => {
+                if let Some(q) = self.threads.get_mut(&sender) {
+                    q.callbacks.push_back(Completion { proc, hwnd, message, data, result });
+                    q.new_bits |= qs::SENDMESSAGE;
+                    self.kick(sender, now, false);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The receiver is done with `id`, its window procedure having
+    /// returned `result` (ignored after an early reply).
+    fn finish(&mut self, id: u64, result: u64, now: u64) {
+        self.deliver(id, result, now);
+        let Some(e) = self.sends.get_mut(&id) else { return };
+        e.state = State::Done;
+        if e.kind != SendKind::Sync || e.sender_done {
+            self.sends.remove(&id);
+        }
+    }
+
+    /// The receiver's window procedure returned `result` for `id`.
+    pub fn received(&mut self, tid: u32, id: u64, result: u64, now: u64) {
+        if let Some(q) = self.q(tid)
+            && let Some(i) = q.receiving.iter().rposition(|&x| x == id)
+        {
+            q.receiving.remove(i);
+        }
+        self.finish(id, result, now);
+    }
+
+    /// `ReplyMessage(result)` on thread `tid`: true if the innermost sent
+    /// message it receives came from another thread that waits for it or
+    /// wants its result, and is not replied yet (run r1: a second reply, a
+    /// same-thread send and no send are FALSE). The window procedure goes
+    /// on; its return value is then ignored.
+    pub fn reply(&mut self, tid: u32, result: u64, now: u64) -> bool {
+        let Some(&id) = self.threads.get(&tid).and_then(|q| q.receiving.last()) else { return false };
+        let Some(e) = self.sends.get(&id) else { return false };
+        if e.reply.is_some() || e.kind == SendKind::Notify {
+            return false;
+        }
+        self.deliver(id, result, now);
+        true
+    }
+
+    /// `InSendMessageEx`: the innermost sent message thread `tid` receives.
+    pub fn in_send(&self, tid: u32) -> u32 {
+        let Some(&id) = self.threads.get(&tid).and_then(|q| q.receiving.last()) else { return 0 };
+        let Some(e) = self.sends.get(&id) else { return 0 };
+        let base = match e.kind {
+            SendKind::Sync => ismex::SEND,
+            SendKind::Notify => ismex::NOTIFY,
+            SendKind::Callback { .. } => ismex::CALLBACK,
+        };
+        base | if e.reply.is_some() { ismex::REPLIED } else { 0 }
+    }
+
+    // ------------------------------------------------------------ timers
+
+    /// `SetTimer` on thread `tid`'s queue: the id it returns. A window
+    /// timer replaces the window's timer of the same id; a thread timer
+    /// (`hwnd` 0) replaces the thread's timer `id` if there is one, else
+    /// gets a new id (run r1, timer-thread-*).
+    pub fn set_timer(&mut self, tid: u32, hwnd: u64, id: u64, elapse: u32, proc: u64, now: u64) -> Option<u64> {
+        let period = elapse.clamp(TIMER_MIN, TIMER_MAX);
+        let fresh = self.next_timer + 1;
+        let q = self.threads.get_mut(&tid)?;
+        let id = if hwnd == 0 && !q.timers.iter().any(|t| t.hwnd == 0 && t.id == id) {
+            self.next_timer = fresh;
+            0x7000_0000 + fresh
+        } else {
+            id
+        };
+        q.timers.retain(|t| !(t.hwnd == hwnd && t.id == id));
+        q.timers.push(Timer {
+            hwnd,
+            id,
+            period,
+            proc,
+            due: now + u64::from(period),
+            reported: false,
+            announced: false,
         });
-        if let Some(p) = pos {
-            return if remove { q.posted.remove(p) } else { q.posted.get(p).cloned() };
-        }
-        // WM_QUIT waits behind every other pending message on the thread, then comes
-        // out whatever the filter is. Observed on Windows (M9 Task 04 queue probes).
-        if !q.posted.is_empty() {
-            return None;
-        }
-        let code = q.quit?;
-        if remove {
-            q.quit = None;
-        }
-        Some(Message { message: 0x12, wparam: u64::from(code), ..Message::default() })
+        Some(id)
     }
+
+    /// `KillTimer`: true if there was such a timer.
+    pub fn kill_timer(&mut self, tid: u32, hwnd: u64, id: u64) -> bool {
+        let Some(q) = self.q(tid) else { return false };
+        let before = q.timers.len();
+        q.timers.retain(|t| !(t.hwnd == hwnd && t.id == id));
+        q.timers.len() != before
+    }
+
+    /// Is there a timer `hwnd`/`id` of procedure `proc`? (`DispatchMessage`
+    /// calls a WM_TIMER's procedure only then, run r1 timer-forged-*.)
+    pub fn timer_proc(&self, tid: u32, hwnd: u64, id: u64, proc: u64) -> bool {
+        self.threads.get(&tid).is_some_and(|q| q.timers.iter().any(|t| t.hwnd == hwnd && t.id == id && t.proc == proc))
+    }
+
+    // ------------------------------------------------------------ lifetime
+
+    /// Window `hwnd` went: its posted messages and timers go with it (run
+    /// r1, modal-posted-to-destroyed, timer-destroyed-window).
     pub fn remove_window(&mut self, hwnd: u64) {
         for q in self.threads.values_mut() {
             q.posted.retain(|m| m.hwnd != hwnd);
+            q.timers.retain(|t| t.hwnd != hwnd);
+        }
+    }
+
+    /// Thread `tid` ended: sends to it are answered 0 (run r1,
+    /// cross-thread-ended: TRUE and 0), the results of its own sends go
+    /// nowhere, its source is ready for good.
+    pub fn end_thread(&mut self, tid: u32, now: u64) {
+        let Some(q) = self.threads.remove(&tid) else { return };
+        q.source.close();
+        for id in q.incoming.into_iter().chain(q.receiving) {
+            self.finish(id, 0, now);
+        }
+        self.sends.retain(|_, e| !(e.sender == tid && e.kind == SendKind::Sync && e.state == State::Done));
+        for e in self.sends.values_mut() {
+            if e.sender == tid {
+                e.sender_done = true;
+            }
         }
     }
 }
+
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn two_queues_thread_messages_filters_no_remove_and_quit() {
-        let a = CallCtx { pid: 1, tid: 1 };
-        let b = CallCtx { pid: 1, tid: 2 };
-        let mut q = Queues::default();
-        q.post(a, Message { hwnd: 42, message: 0x401, ..Message::default() }).unwrap();
-        q.post(a, Message { message: 0x402, ..Message::default() }).unwrap();
-        q.quit(b, 77);
-        assert_eq!(q.peek(b, 99, 999, 1000, true).unwrap().wparam, 77);
-        assert!(q.peek(b, 0, 0, 0, true).is_none());
-        assert_eq!(q.peek(a, u64::MAX, 0, 0, false).unwrap().message, 0x402);
-        assert_eq!(q.peek(a, u64::MAX, 0, 0, true).unwrap().message, 0x402);
-        assert!(q.peek(a, 42, 0x402, 0x403, true).is_none());
-        q.quit(a, 9);
-        assert_eq!(q.peek(a, 0, 0, 0, true).unwrap().message, 0x401);
-        assert_eq!(q.peek(a, 42, 100, 200, false).unwrap().message, 0x12);
-        assert_eq!(q.peek(a, u64::MAX, 100, 200, true).unwrap().wparam, 9);
-        assert!(q.peek(a, 0, 0, 0, true).is_none());
-    }
-
-    #[test]
-    fn quit_waits_for_pending_messages() {
-        let a = CallCtx { pid: 1, tid: 1 };
-        let mut q = Queues::default();
-        // A pending message that the filter does not match holds back the quit.
-        q.post(a, Message { message: 0x60, wparam: 5, lparam: 4, ..Message::default() }).unwrap();
-        q.quit(a, 37);
-        assert!(q.peek(a, 0, 0x8063, 0x8063, true).is_none());
-        assert!(q.peek(a, 0, 0x8063, 0x8063, false).is_none());
-        assert_eq!(q.peek(a, 0, 0, 0, false).unwrap().message, 0x60);
-        assert_eq!(q.peek(a, 0, 0, 0, true).unwrap().message, 0x60);
-        // With nothing else pending the quit comes out, whatever the filter.
-        assert_eq!(q.peek(a, 0, 0x8063, 0x8063, true).unwrap().wparam, 37);
-        assert!(q.peek(a, 0, 0, 0, true).is_none());
-
-        // A matching message is returned first, then the quit.
-        let b = CallCtx { pid: 1, tid: 2 };
-        q.post(b, Message { message: 0x8063, ..Message::default() }).unwrap();
-        q.quit(b, 38);
-        assert_eq!(q.peek(b, 0, 0x8063, 0x8063, true).unwrap().message, 0x8063);
-        assert_eq!(q.peek(b, 0, 0x8063, 0x8063, true).unwrap().wparam, 38);
-    }
-}
+mod tests;

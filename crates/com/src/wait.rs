@@ -27,6 +27,9 @@ pub enum Check {
     Fail(u32),
     /// Return `E_INVALIDARG` without an index to write.
     NoIndex,
+    /// Return this HRESULT; the index stays as it was (M9 Task 23 run r2:
+    /// `CO_E_NOT_SUPPORTED`).
+    Untouched(u32),
 }
 
 /// `CoWaitForMultipleHandles(flags, timeout, count, handles, index)`'s
@@ -42,9 +45,10 @@ pub fn check_handles(flags: u32, count: u32, handles_null: bool, index_null: boo
     if handles_null || flags & !COWAIT_KNOWN != 0 {
         return Check::Fail(hr::E_INVALIDARG);
     }
-    if flags & COWAIT_DISPATCH_WINDOW_MESSAGES != 0 {
-        // Until Task 23 there is no window message pump (D320).
-        return Check::Fail(hr::CO_E_NOT_SUPPORTED);
+    if flags & COWAIT_DISPATCH_WINDOW_MESSAGES != 0 && flags & COWAIT_DISPATCH_CALLS == 0 {
+        // Dispatching window messages needs COWAIT_DISPATCH_CALLS, in an
+        // STA and in the MTA (M9 Task 23 run r2, the com families).
+        return Check::Untouched(hr::CO_E_NOT_SUPPORTED);
     }
     Check::Wait(flags)
 }
@@ -59,12 +63,15 @@ pub fn check_objects(flags: u32, count: u32) -> Check {
     if flags & !CWMO_KNOWN != 0 || count > 63 {
         return Check::Fail(hr::E_INVALIDARG);
     }
-    if flags & CWMO_DISPATCH_WINDOW_MESSAGES != 0 {
+    if flags & CWMO_DISPATCH_WINDOW_MESSAGES != 0 && flags & CWMO_DISPATCH_CALLS == 0 {
         return Check::Fail(hr::CO_E_NOT_SUPPORTED);
     }
     let mut f = 0;
     if flags & CWMO_DISPATCH_CALLS != 0 {
         f |= COWAIT_DISPATCH_CALLS;
+    }
+    if flags & CWMO_DISPATCH_WINDOW_MESSAGES != 0 {
+        f |= COWAIT_DISPATCH_WINDOW_MESSAGES;
     }
     Check::Wait(f)
 }

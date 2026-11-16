@@ -48,6 +48,8 @@ pub struct Class {
     pub menu: u64,
     pub small_icon: u64,
     pub live: usize,
+    /// Registered with an ANSI function: its procedure takes ANSI text.
+    pub unicode: bool,
 }
 impl Class {
     pub fn read(mem: &dyn GuestMemory, address: u64, pid: u32) -> Result<Self> {
@@ -73,6 +75,7 @@ impl Class {
             menu: quad(&b, 56),
             small_icon: quad(&b, 72),
             live: 0,
+            unicode: true,
         })
     }
 }
@@ -95,6 +98,12 @@ pub struct Window {
     pub extra: Vec<u8>,
     pub phase: Phase,
     pub visible: bool,
+    /// Its procedure takes Unicode text (`IsWindowUnicode`).
+    pub unicode: bool,
+    /// Invalid: a visible window gets a generated WM_PAINT until
+    /// `DefWindowProc` validates it (the whole window until Task 24's
+    /// update regions).
+    pub needs_paint: bool,
 }
 #[derive(Debug)]
 struct Slot<T> {
@@ -105,7 +114,15 @@ struct Slot<T> {
 pub struct Windows {
     classes: Vec<Slot<Class>>,
     windows: Vec<Slot<Window>>,
+    /// Procedure handles: what `GetWindowLongPtr`/`GetClassLongPtr` of the
+    /// other character set return, `0xFFFF0000 | index` (run r1:
+    /// aw-long-w-of-a-high is 0xffff), and what `CallWindowProc` and
+    /// `SetWindowLongPtr` resolve: (procedure, Unicode, of a class).
+    procs: Vec<(u64, bool, bool)>,
 }
+
+/// The first procedure handle; handles are `HANDLE_BASE | index`.
+pub const HANDLE_BASE: u64 = 0xFFFF_0000;
 impl Windows {
     pub fn register(&mut self, c: Class) -> Result<u16> {
         if self
@@ -187,6 +204,8 @@ impl Windows {
             extra: vec![0; c.window_extra],
             phase: Phase::Creating,
             visible: false,
+            unicode: c.unicode,
+            needs_paint: false,
         };
         let i = self
             .windows
@@ -244,6 +263,64 @@ impl Windows {
         self.windows[i].generation = self.windows[i].generation.saturating_add(1);
         Ok(())
     }
+    /// The value a procedure `proc` of character set `unicode` has for a
+    /// caller of character set `want`: itself, or a handle that
+    /// `CallWindowProc` converts through.
+    pub fn proc_value(&mut self, proc: u64, unicode: bool, want: bool, class: bool) -> u64 {
+        if proc == 0 || unicode == want {
+            return proc;
+        }
+        let key = (proc, unicode, class);
+        let i = match self.procs.iter().position(|&p| p == key) {
+            Some(i) => i,
+            None if self.procs.len() < 0xFFFF => {
+                self.procs.push(key);
+                self.procs.len() - 1
+            }
+            None => return proc,
+        };
+        HANDLE_BASE | i as u64
+    }
+
+    /// The procedure and character set behind a procedure handle.
+    pub fn resolve_proc(&self, value: u64) -> Option<(u64, bool)> {
+        if value & !0xFFFF != HANDLE_BASE {
+            return None;
+        }
+        self.procs.get((value & 0xFFFF) as usize).map(|&(p, u, _)| (p, u))
+    }
+
+    /// The live windows of thread `tid` that are visible and invalid.
+    pub fn needs_paint(&self, tid: u32) -> Vec<u64> {
+        self.windows
+            .iter()
+            .enumerate()
+            .filter_map(|(i, s)| {
+                let w = s.value.as_ref()?;
+                (w.owner.tid == tid && w.phase == Phase::Live && w.visible && w.needs_paint)
+                    .then_some(0x4d57_0000_0000_0000 | (u64::from(s.generation) << 16) | (i + 1) as u64)
+            })
+            .collect()
+    }
+
+    /// Every live window (top-level, for `HWND_BROADCAST`).
+    pub fn all_windows(&self) -> Vec<(u64, CallCtx)> {
+        self.windows
+            .iter()
+            .enumerate()
+            .filter_map(|(i, s)| {
+                let w = s.value.as_ref()?;
+                (w.phase == Phase::Live)
+                    .then_some((0x4d57_0000_0000_0000 | (u64::from(s.generation) << 16) | (i + 1) as u64, w.owner))
+            })
+            .collect()
+    }
+
+    pub fn get_mut(&mut self, hwnd: u64) -> Result<&mut Window> {
+        let i = self.index(hwnd)?;
+        Ok(self.windows[i].value.as_mut().expect("live"))
+    }
+
     pub fn long(&self, hwnd: u64, index: i32, width: usize) -> Result<u64> {
         let w = self.get(hwnd)?;
         match index {
@@ -323,6 +400,7 @@ mod tests {
             menu: 0,
             small_icon: 0,
             live: 0,
+            unicode: true,
         }
     }
     const CTX: CallCtx = CallCtx { pid: 1, tid: 2 };
@@ -367,4 +445,10 @@ mod tests {
 pub struct Desktop {
     pub windows: Windows,
     pub queues: crate::messages::Queues,
+}
+
+impl crate::messages::PaintSource for Windows {
+    fn needs_paint(&self, tid: u32) -> Vec<u64> {
+        Windows::needs_paint(self, tid)
+    }
 }

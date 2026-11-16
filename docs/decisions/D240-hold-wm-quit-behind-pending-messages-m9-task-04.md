@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-09
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D330
 - **Superseded by:** —
 
 The user decided on 2026-11-09 that a thread's `WM_QUIT` is returned by `GetMessageW` or `PeekMessageW` only when no other posted message is pending on that thread, whatever the filter. A filtered call still returns a matching message even when non-matching messages are queued ahead of it.

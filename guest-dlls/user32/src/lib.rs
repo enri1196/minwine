@@ -1,10 +1,22 @@
-//! Original Unicode user32 foundation (D233–D236). All pointer validation and
-//! Windows identities live behind the private, copied bridge.
+//! Original user32 (D233–D236; M9 Task 23 D3xx). Window, class and queue
+//! state lives behind the private bridge; window procedures are called
+//! here, in guest code (`proc.rs`), with A/W conversion and Windows'
+//! exception policies.
 #![no_std]
 #![allow(non_snake_case)]
+mod imports;
+mod proc;
+
 use guest_common::ptr;
-use nt_types::{RawCall, Sysno, window as op};
-fn call(operation: u32, args: &[u64]) -> u64 {
+use imports as k;
+use nt_types::{
+    RawCall, Sysno,
+    window::{self as op, record as rec, send as sf},
+};
+use proc::{Guard, call_proc, convert_char};
+
+/// One bridge call: the value and the Win32 error (0 for none).
+fn call_e(operation: u32, args: &[u64]) -> (u64, u32) {
     let mut slots = [0u64; 12];
     slots[..args.len()].copy_from_slice(args);
     let mut result = [0u64; 2];
@@ -13,23 +25,201 @@ fn call(operation: u32, args: &[u64]) -> u64 {
         &[u64::from(operation), slots.as_ptr() as u64, result.as_mut_ptr() as u64],
     ));
     if status != nt_types::NtStatus::SUCCESS {
-        ptr::set_last_error(998);
-        return if operation == op::GET { u64::MAX } else { 0 };
+        return (if operation == op::GET { u64::MAX } else { 0 }, 998);
     }
-    if result[1] != 0 {
-        ptr::set_last_error(result[1] as u32);
+    (result[0], result[1] as u32)
+}
+
+/// One bridge call; an error becomes the thread's last error.
+fn call(operation: u32, args: &[u64]) -> u64 {
+    let (v, e) = call_e(operation, args);
+    if e != 0 {
+        ptr::set_last_error(e);
     }
-    result[0]
+    v
+}
+
+type Record = [u64; 8];
+
+fn unicode_of(r: &Record) -> bool {
+    r[rec::FLAGS / 8] & rec::FLAG_UNICODE != 0
+}
+
+fn ansi_source(r: &Record) -> bool {
+    r[rec::FLAGS / 8] & rec::FLAG_ANSI_SOURCE != 0
+}
+
+/// Run sent work (`rec::SENT`) or a callback result (`rec::CALLBACK`) the
+/// bridge handed out. Sent work comes from another thread: Windows calls it
+/// back from the kernel (`Guard::Fatal`).
+fn serve(r: &Record) {
+    match r[0] {
+        rec::SENT => {
+            let res = call_proc(Guard::Fatal, r[5], unicode_of(r), r[1], r[2] as u32, r[3], r[4], ansi_source(r));
+            call(op::RECEIVED, &[r[7], res]);
+        }
+        rec::CALLBACK => {
+            // SENDASYNCPROC(hwnd, msg, data, result)
+            ptr::call4(r[5], r[1], r[2], r[7], r[4]);
+        }
+        _ => {}
+    }
+}
+
+// ------------------------------------------------------------ classes
+
+/// WNDCLASSW/WNDCLASSA (72 bytes) to WNDCLASSEXW (80): the same offsets
+/// from the procedure on, `cbSize` and the style in front.
+fn class_ex(wc: u64) -> [u8; 80] {
+    let mut ex = [0u8; 80];
+    ptr::copy(ptr::addr_of(&mut ex) + 8, wc + 8, 64);
+    ex[..4].copy_from_slice(&80u32.to_le_bytes());
+    ex[4..8].copy_from_slice(&ptr::read_u32(wc).to_le_bytes());
+    ex
+}
+
+fn register(ex: &mut [u8; 80], ansi: bool) -> u16 {
+    let mut name_buf = None;
+    if ansi {
+        let name = u64::from_le_bytes(ex[64..72].try_into().expect("8 bytes"));
+        if name > 0xFFFF {
+            name_buf = proc::a_to_w(name);
+            let Some(b) = &name_buf else {
+                ptr::set_last_error(8);
+                return 0;
+            };
+            ex[64..72].copy_from_slice(&b.0.to_le_bytes());
+        }
+    }
+    let atom = call(op::REGISTER, &[ptr::addr_of(ex), u64::from(ansi)]) as u16;
+    drop(name_buf);
+    atom
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn RegisterClassExW(class: u64) -> u16 {
-    call(op::REGISTER, &[class]) as u16
+    call(op::REGISTER, &[class, 0]) as u16
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn RegisterClassExA(class: u64) -> u16 {
+    if class == 0 || ptr::read_u32(class) != 80 {
+        ptr::set_last_error(87);
+        return 0;
+    }
+    let mut ex = [0u8; 80];
+    ptr::copy(ptr::addr_of(&mut ex), class, 80);
+    register(&mut ex, true)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn RegisterClassW(class: u64) -> u16 {
+    if class == 0 {
+        ptr::set_last_error(998);
+        return 0;
+    }
+    register(&mut class_ex(class), false)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn RegisterClassA(class: u64) -> u16 {
+    if class == 0 {
+        ptr::set_last_error(998);
+        return 0;
+    }
+    register(&mut class_ex(class), true)
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn UnregisterClassW(class: u64, instance: u64) -> u32 {
     call(op::UNREGISTER, &[class, instance]) as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn UnregisterClassA(class: u64, instance: u64) -> u32 {
+    if class <= 0xFFFF {
+        return UnregisterClassW(class, instance);
+    }
+    let Some(name) = proc::a_to_w(class) else { return 0 };
+    call(op::UNREGISTER, &[name.0, instance]) as u32
+}
+
+// ------------------------------------------------------------ windows
+
+/// The procedure of window `hwnd`: (procedure, Unicode).
+fn proc_of(hwnd: u64) -> Option<(u64, bool)> {
+    let mut r: Record = [0; 8];
+    let (v, _) = call_e(op::PROC, &[hwnd, ptr::addr_of(&mut r)]);
+    (v != 0).then(|| (r[5], unicode_of(&r)))
+}
+
+/// Send `msg` to a window of this thread as Windows' kernel does during
+/// creation and destruction.
+fn notify(hwnd: u64, msg: u32, wp: u64, lp: u64) -> Option<u64> {
+    let (p, u) = proc_of(hwnd)?;
+    Some(call_proc(Guard::Fatal, p, u, hwnd, msg, wp, lp, false))
+}
+
+/// The common creation path: CREATESTRUCTW `cs` on this stack (D235's
+/// order: WM_NCCREATE, WM_CREATE; a rejection rolls back).
+fn create(cs: u64) -> u64 {
+    let hwnd = call(op::CREATE, &[cs]);
+    if hwnd == 0 {
+        return 0;
+    }
+    match notify(hwnd, proc::WM_NCCREATE, 0, cs) {
+        None => {
+            // Destroyed during WM_NCCREATE.
+            ptr::set_last_error(1400);
+            return 0;
+        }
+        Some(0) => {
+            // WM_NCCREATE rejection still releases the nonclient lifetime.
+            let _ = notify(hwnd, 0x82, 0, 0);
+            call(op::CREATE_DONE, &[hwnd, 0]);
+            return 0;
+        }
+        Some(_) => {}
+    }
+    match notify(hwnd, proc::WM_CREATE, 0, cs) {
+        None => {
+            ptr::set_last_error(1400);
+            return 0;
+        }
+        Some(r) if r as i64 == -1 => {
+            DestroyWindow(hwnd);
+            return 0;
+        }
+        Some(_) => {}
+    }
+    call(op::CREATE_DONE, &[hwnd, 1])
+}
+
+#[allow(clippy::too_many_arguments)]
+fn create_struct(
+    ex_style: u32,
+    class: u64,
+    title: u64,
+    style: u32,
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+    parent: u64,
+    menu: u64,
+    instance: u64,
+    param: u64,
+) -> [u8; 80] {
+    let mut cs = [0u8; 80];
+    for (offset, value) in [(0, param), (8, instance), (16, menu), (24, parent), (56, title), (64, class)] {
+        cs[offset..offset + 8].copy_from_slice(&value.to_le_bytes());
+    }
+    for (offset, value) in
+        [(32, height as u32), (36, width as u32), (40, y as u32), (44, x as u32), (48, style), (72, ex_style)]
+    {
+        cs[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    cs
 }
 
 #[unsafe(no_mangle)]
@@ -48,26 +238,64 @@ pub extern "system" fn CreateWindowExW(
     param: u64,
 ) -> u64 {
     // CREATESTRUCTW stays on this Windows thread's guest stack until callbacks return.
-    let mut cs = [0u8; 80];
-    for (offset, value) in [(0, param), (8, instance), (16, menu), (24, parent), (56, title), (64, class)] {
-        cs[offset..offset + 8].copy_from_slice(&value.to_le_bytes());
-    }
-    for (offset, value) in
-        [(32, height as u32), (36, width as u32), (40, y as u32), (44, x as u32), (48, style), (72, ex_style)]
-    {
-        cs[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
-    }
-    call(op::CREATE, &[cs.as_ptr() as u64])
+    let mut cs = create_struct(ex_style, class, title, style, x, y, width, height, parent, menu, instance, param);
+    create(ptr::addr_of(&mut cs))
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn DefWindowProcW(hwnd: u64, message: u32, wparam: u64, lparam: u64) -> u64 {
-    call(op::DEFAULT, &[hwnd, u64::from(message), wparam, lparam])
+pub extern "system" fn CreateWindowExA(
+    ex_style: u32,
+    class: u64,
+    title: u64,
+    style: u32,
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+    parent: u64,
+    menu: u64,
+    instance: u64,
+    param: u64,
+) -> u64 {
+    let class_w = if class > 0xFFFF { proc::a_to_w(class) } else { None };
+    let title_w = if title != 0 { proc::a_to_w(title) } else { None };
+    let c = class_w.as_ref().map_or(class, |b| b.0);
+    let t = title_w.as_ref().map_or(0, |b| b.0);
+    let mut cs = create_struct(ex_style, c, t, style, x, y, width, height, parent, menu, instance, param);
+    create(ptr::addr_of(&mut cs))
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn DestroyWindow(hwnd: u64) -> u32 {
-    call(op::DESTROY, &[hwnd]) as u32
+    if call(op::DESTROY, &[hwnd]) == 0 {
+        return 0;
+    }
+    let _ = notify(hwnd, 0x02, 0, 0);
+    let _ = notify(hwnd, 0x82, 0, 0);
+    call(op::DESTROY_DONE, &[hwnd]);
+    1
+}
+
+fn default_proc(hwnd: u64, message: u32, wparam: u64, lparam: u64) -> u64 {
+    match message {
+        proc::WM_NCCREATE => 1,
+        // WM_CLOSE's default destroys only that window (D235).
+        0x10 => {
+            DestroyWindow(hwnd);
+            0
+        }
+        _ => call(op::DEFAULT, &[hwnd, u64::from(message), wparam, lparam]),
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn DefWindowProcW(hwnd: u64, message: u32, wparam: u64, lparam: u64) -> u64 {
+    default_proc(hwnd, message, wparam, lparam)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn DefWindowProcA(hwnd: u64, message: u32, wparam: u64, lparam: u64) -> u64 {
+    default_proc(hwnd, message, wparam, lparam)
 }
 
 #[unsafe(no_mangle)]
@@ -76,23 +304,180 @@ pub extern "system" fn ShowWindow(hwnd: u64, command: i32) -> u32 {
 }
 
 #[unsafe(no_mangle)]
+pub extern "system" fn IsWindowUnicode(hwnd: u64) -> u32 {
+    call_e(op::IS_UNICODE, &[hwnd]).0 as u32
+}
+
+fn call_window_proc(prev: u64, hwnd: u64, message: u32, wparam: u64, lparam: u64, ansi: bool) -> u64 {
+    if prev == 0 {
+        return 0;
+    }
+    let mut r: Record = [0; 8];
+    let (v, _) = call_e(op::CALL_PROC, &[prev, ptr::addr_of(&mut r)]);
+    if v != 0 {
+        call_proc(Guard::None, r[5], unicode_of(&r), hwnd, message, wparam, lparam, ansi)
+    } else {
+        // A procedure, not a handle: called as it is (run r1,
+        // aw-callproc-w-direct-a).
+        ptr::call4(prev, hwnd, u64::from(message), wparam, lparam)
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn CallWindowProcW(prev: u64, hwnd: u64, message: u32, wparam: u64, lparam: u64) -> u64 {
+    call_window_proc(prev, hwnd, message, wparam, lparam, false)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn CallWindowProcA(prev: u64, hwnd: u64, message: u32, wparam: u64, lparam: u64) -> u64 {
+    call_window_proc(prev, hwnd, message, wparam, lparam, true)
+}
+
+// ------------------------------------------------------------ longs
+
+fn long(hwnd: u64, index: i32, set: bool, value: u64, width: u64, ansi: bool) -> u64 {
+    call(op::LONG, &[hwnd, index as u64, u64::from(set), value, width, u64::from(ansi)])
+}
+
+fn class_long(hwnd: u64, index: i32, width: u64, ansi: bool) -> u64 {
+    call(op::CLASS_LONG, &[hwnd, index as u64, 0, 0, width, u64::from(ansi)])
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetWindowLongPtrW(hwnd: u64, index: i32) -> u64 {
+    long(hwnd, index, false, 0, 8, false)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetWindowLongPtrA(hwnd: u64, index: i32) -> u64 {
+    long(hwnd, index, false, 0, 8, true)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetWindowLongW(hwnd: u64, index: i32) -> u32 {
+    long(hwnd, index, false, 0, 4, false) as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetWindowLongA(hwnd: u64, index: i32) -> u32 {
+    long(hwnd, index, false, 0, 4, true) as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn SetWindowLongPtrW(hwnd: u64, index: i32, value: u64) -> u64 {
+    long(hwnd, index, true, value, 8, false)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn SetWindowLongPtrA(hwnd: u64, index: i32, value: u64) -> u64 {
+    long(hwnd, index, true, value, 8, true)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn SetWindowLongW(hwnd: u64, index: i32, value: u32) -> u32 {
+    long(hwnd, index, true, u64::from(value), 4, false) as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn SetWindowLongA(hwnd: u64, index: i32, value: u32) -> u32 {
+    long(hwnd, index, true, u64::from(value), 4, true) as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetClassLongPtrW(hwnd: u64, index: i32) -> u64 {
+    class_long(hwnd, index, 8, false)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetClassLongPtrA(hwnd: u64, index: i32) -> u64 {
+    class_long(hwnd, index, 8, true)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetClassLongW(hwnd: u64, index: i32) -> u32 {
+    class_long(hwnd, index, 4, false) as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetClassLongA(hwnd: u64, index: i32) -> u32 {
+    class_long(hwnd, index, 4, true) as u32
+}
+
+// ------------------------------------------------------------ posting
+
+#[unsafe(no_mangle)]
 pub extern "system" fn PostMessageW(hwnd: u64, message: u32, wparam: u64, lparam: u64) -> u32 {
     call(op::POST, &[hwnd, u64::from(message), wparam, lparam]) as u32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn PostQuitMessage(code: i32) -> () {
+pub extern "system" fn PostMessageA(hwnd: u64, message: u32, wparam: u64, lparam: u64) -> u32 {
+    // Queues hold Unicode characters; GetMessageA converts back.
+    PostMessageW(hwnd, message, convert_char(message, wparam, false), lparam)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn PostThreadMessageW(thread: u32, message: u32, wparam: u64, lparam: u64) -> u32 {
+    call(op::POST_THREAD, &[u64::from(thread), u64::from(message), wparam, lparam]) as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn PostThreadMessageA(thread: u32, message: u32, wparam: u64, lparam: u64) -> u32 {
+    PostThreadMessageW(thread, message, convert_char(message, wparam, false), lparam)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn PostQuitMessage(code: i32) {
     let _ = call(op::QUIT, &[code as u32 as u64]);
+}
+
+// ------------------------------------------------------------ retrieval
+
+/// GetMessage/PeekMessage: serve sent work and callback results until a
+/// message (or, for PeekMessage, nothing) is found.
+fn retrieve(msg: u64, hwnd: u64, min: u32, max: u32, flags: u32, get: bool, ansi: bool) -> u64 {
+    let operation = if get { op::GET } else { op::PEEK };
+    loop {
+        let mut r: Record = [0; 8];
+        let (v, e) =
+            call_e(operation, &[msg, hwnd, u64::from(min), u64::from(max), u64::from(flags), ptr::addr_of(&mut r)]);
+        if e != 0 {
+            ptr::set_last_error(e);
+            return v;
+        }
+        match r[0] {
+            rec::SENT | rec::CALLBACK => serve(&r),
+            rec::MESSAGE_KIND => {
+                if ansi {
+                    let m = ptr::read_u32(msg + 8);
+                    let wp = ptr::read_u64(msg + 16);
+                    ptr::write_u64(msg + 16, convert_char(m, wp, true));
+                }
+                return v;
+            }
+            _ => return v,
+        }
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn PeekMessageW(msg: u64, hwnd: u64, min: u32, max: u32, flags: u32) -> u32 {
-    call(op::PEEK, &[msg, hwnd, u64::from(min), u64::from(max), u64::from(flags)]) as u32
+    retrieve(msg, hwnd, min, max, flags, false, false) as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn PeekMessageA(msg: u64, hwnd: u64, min: u32, max: u32, flags: u32) -> u32 {
+    retrieve(msg, hwnd, min, max, flags, false, true) as u32
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn GetMessageW(msg: u64, hwnd: u64, min: u32, max: u32) -> i32 {
-    call(op::GET, &[msg, hwnd, u64::from(min), u64::from(max), 1]) as i32
+    retrieve(msg, hwnd, min, max, 1, true, false) as i32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetMessageA(msg: u64, hwnd: u64, min: u32, max: u32) -> i32 {
+    retrieve(msg, hwnd, min, max, 1, true, true) as i32
 }
 
 #[unsafe(no_mangle)]
@@ -100,39 +485,286 @@ pub extern "system" fn TranslateMessage(msg: u64) -> u32 {
     call(op::TRANSLATE, &[msg]) as u32
 }
 
+fn dispatch(msg: u64, ansi: bool) -> u64 {
+    if msg == 0 {
+        ptr::set_last_error(998);
+        return 0;
+    }
+    let (hwnd, message, wp, lp, time) = (
+        ptr::read_u64(msg),
+        ptr::read_u32(msg + 8),
+        ptr::read_u64(msg + 16),
+        ptr::read_u64(msg + 24),
+        ptr::read_u32(msg + 32),
+    );
+    let mut r: Record = [0; 8];
+    let (_, e) = call_e(op::DISPATCH, &[hwnd, u64::from(message), wp, lp, ptr::addr_of(&mut r)]);
+    if e != 0 {
+        ptr::set_last_error(e);
+        return 0;
+    }
+    match r[0] {
+        // TIMERPROC(hwnd, WM_TIMER, id, time); an exception is swallowed.
+        rec::TIMER => proc::call4(Guard::Swallow, r[5], hwnd, u64::from(message), wp, u64::from(time)),
+        rec::LOCAL => call_proc(Guard::None, r[5], unicode_of(&r), hwnd, message, wp, lp, ansi),
+        _ => 0,
+    }
+}
+
 #[unsafe(no_mangle)]
 pub extern "system" fn DispatchMessageW(msg: u64) -> u64 {
-    call(op::DISPATCH, &[msg])
+    dispatch(msg, false)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetWindowLongPtrW(hwnd: u64, index: i32) -> u64 {
-    call(op::LONG, &[hwnd, index as u64, 0, 0, 8]) as u64
+pub extern "system" fn DispatchMessageA(msg: u64) -> u64 {
+    dispatch(msg, true)
+}
+
+// ------------------------------------------------------------ sending
+
+/// A send of any kind: `Some(result)`, or `None` with the last error set
+/// (or, for SendMessageTimeout's unknown flags, unset).
+#[allow(clippy::too_many_arguments)]
+fn send(
+    hwnd: u64,
+    message: u32,
+    wp: u64,
+    lp: u64,
+    kind: u64,
+    smto: u32,
+    timeout: u32,
+    cb: u64,
+    data: u64,
+    ansi: bool,
+) -> Option<u64> {
+    let flags = u64::from(ansi) | (kind << sf::KIND_SHIFT) | (u64::from(smto) << sf::SMTO_SHIFT);
+    let mut r: Record = [0; 8];
+    let (v, e) = call_e(
+        op::SEND,
+        &[hwnd, u64::from(message), wp, lp, flags, u64::from(timeout), cb, data, ptr::addr_of(&mut r)],
+    );
+    if e != 0 {
+        ptr::set_last_error(e);
+        return None;
+    }
+    match r[0] {
+        rec::LOCAL => {
+            let result = call_proc(Guard::None, r[5], unicode_of(&r), hwnd, message, wp, lp, ansi);
+            // A callback send to this thread calls back at once (run r1,
+            // send-callback-same-order).
+            if kind == sf::CALLBACK && cb != 0 {
+                ptr::call4(cb, hwnd, u64::from(message), data, result);
+            }
+            Some(result)
+        }
+        rec::QUEUED => Some(0),
+        rec::PENDING => wait_reply(r[7], r[4], r[6]),
+        _ => (v != 0).then_some(0),
+    }
+}
+
+/// Wait for send `id`'s reply, serving sent work and callback results
+/// meanwhile (not under SMTO_BLOCK, which the bridge applies).
+fn wait_reply(id: u64, deadline: u64, block: u64) -> Option<u64> {
+    loop {
+        let mut r: Record = [0; 8];
+        let (_, e) = call_e(op::SEND_WAIT, &[id, deadline, block, ptr::addr_of(&mut r)]);
+        if e != 0 {
+            ptr::set_last_error(e);
+            return None;
+        }
+        match r[0] {
+            rec::DONE => return Some(r[7]),
+            rec::SENT | rec::CALLBACK => serve(&r),
+            _ => return None,
+        }
+    }
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetWindowLongW(hwnd: u64, index: i32) -> u32 {
-    call(op::LONG, &[hwnd, index as u64, 0, 0, 4]) as u32
+pub extern "system" fn SendMessageW(hwnd: u64, message: u32, wparam: u64, lparam: u64) -> u64 {
+    send(hwnd, message, wparam, lparam, sf::SYNC, 0, 0, 0, 0, false).unwrap_or(0)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetClassLongPtrW(hwnd: u64, index: i32) -> u64 {
-    call(op::CLASS_LONG, &[hwnd, index as u64, 0, 0, 8]) as u64
+pub extern "system" fn SendMessageA(hwnd: u64, message: u32, wparam: u64, lparam: u64) -> u64 {
+    send(hwnd, message, wparam, lparam, sf::SYNC, 0, 0, 0, 0, true).unwrap_or(0)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn send_timeout(hwnd: u64, message: u32, wp: u64, lp: u64, flags: u32, timeout: u32, result: u64, ansi: bool) -> u64 {
+    match send(hwnd, message, wp, lp, sf::TIMEOUT, flags, timeout, 0, 0, ansi) {
+        Some(r) => {
+            if result != 0 {
+                ptr::write_u64(result, r);
+            }
+            1
+        }
+        None => {
+            if result != 0 && flags & !0x2B == 0 {
+                ptr::write_u64(result, 0);
+            }
+            0
+        }
+    }
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetClassLongW(hwnd: u64, index: i32) -> u32 {
-    call(op::CLASS_LONG, &[hwnd, index as u64, 0, 0, 4]) as u32
+pub extern "system" fn SendMessageTimeoutW(
+    hwnd: u64,
+    message: u32,
+    wparam: u64,
+    lparam: u64,
+    flags: u32,
+    timeout: u32,
+    result: u64,
+) -> u64 {
+    send_timeout(hwnd, message, wparam, lparam, flags, timeout, result, false)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn SetWindowLongPtrW(hwnd: u64, index: i32, value: u64) -> u64 {
-    call(op::LONG, &[hwnd, index as u64, 1, value as u64, 8]) as u64
+pub extern "system" fn SendMessageTimeoutA(
+    hwnd: u64,
+    message: u32,
+    wparam: u64,
+    lparam: u64,
+    flags: u32,
+    timeout: u32,
+    result: u64,
+) -> u64 {
+    send_timeout(hwnd, message, wparam, lparam, flags, timeout, result, true)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn SetWindowLongW(hwnd: u64, index: i32, value: u32) -> u32 {
-    call(op::LONG, &[hwnd, index as u64, 1, value as u64, 4]) as u32
+pub extern "system" fn SendNotifyMessageW(hwnd: u64, message: u32, wparam: u64, lparam: u64) -> u32 {
+    u32::from(send(hwnd, message, wparam, lparam, sf::NOTIFY, 0, 0, 0, 0, false).is_some())
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn SendNotifyMessageA(hwnd: u64, message: u32, wparam: u64, lparam: u64) -> u32 {
+    u32::from(send(hwnd, message, wparam, lparam, sf::NOTIFY, 0, 0, 0, 0, true).is_some())
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn SendMessageCallbackW(
+    hwnd: u64,
+    message: u32,
+    wparam: u64,
+    lparam: u64,
+    callback: u64,
+    data: u64,
+) -> u32 {
+    u32::from(send(hwnd, message, wparam, lparam, sf::CALLBACK, 0, 0, callback, data, false).is_some())
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn SendMessageCallbackA(
+    hwnd: u64,
+    message: u32,
+    wparam: u64,
+    lparam: u64,
+    callback: u64,
+    data: u64,
+) -> u32 {
+    u32::from(send(hwnd, message, wparam, lparam, sf::CALLBACK, 0, 0, callback, data, true).is_some())
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn ReplyMessage(result: u64) -> u32 {
+    call_e(op::REPLY, &[result]).0 as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn InSendMessageEx(_reserved: u64) -> u32 {
+    call_e(op::IN_SEND, &[]).0 as u32
+}
+
+/// TRUE while processing a message another thread sent with SendMessage
+/// or SendMessageTimeout (ISMEX_SEND).
+#[unsafe(no_mangle)]
+pub extern "system" fn InSendMessage() -> u32 {
+    u32::from(InSendMessageEx(0) & 1 != 0)
+}
+
+// ------------------------------------------------------------ waits
+
+const WAIT_FAILED: u32 = u32::MAX;
+const STATUS_USER_APC: u32 = 0xC0;
+const STATUS_ALERTED: u32 = 0x101;
+const STATUS_TIMEOUT: u32 = 0x102;
+
+#[unsafe(no_mangle)]
+pub extern "system" fn MsgWaitForMultipleObjectsEx(count: u32, handles: u64, ms: u32, mask: u32, flags: u32) -> u32 {
+    let (v, e) = call_e(op::MSGWAIT, &[u64::from(count), handles, u64::from(ms), u64::from(mask), u64::from(flags)]);
+    if e != 0 {
+        ptr::set_last_error(e);
+        return WAIT_FAILED;
+    }
+    let s = v as u32;
+    match s {
+        // WAIT_OBJECT_0 + i (the queue at i == count) and WAIT_ABANDONED_0 + i.
+        _ if s <= count || (0x80..=0x80 + count).contains(&s) => s,
+        STATUS_USER_APC => {
+            // Queued user APCs run before the call returns (D245, D249).
+            k::NtTestAlert();
+            0xC0
+        }
+        STATUS_ALERTED => 0xC0,
+        STATUS_TIMEOUT => 258,
+        _ => {
+            ptr::set_last_error(k::RtlNtStatusToDosError(s));
+            WAIT_FAILED
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn MsgWaitForMultipleObjects(count: u32, handles: u64, all: u32, ms: u32, mask: u32) -> u32 {
+    MsgWaitForMultipleObjectsEx(count, handles, ms, mask, if all != 0 { 1 } else { 0 })
+}
+
+/// Wait for new input (any `QS_ALLINPUT` kind).
+#[unsafe(no_mangle)]
+pub extern "system" fn WaitMessage() -> u32 {
+    u32::from(MsgWaitForMultipleObjectsEx(0, 0, u32::MAX, 0x1CFF, 0) != WAIT_FAILED)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetQueueStatus(flags: u32) -> u32 {
+    call(op::QUEUE_STATUS, &[u64::from(flags)]) as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetInputState() -> u32 {
+    call(op::INPUT_STATE, &[]) as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetMessageTime() -> i32 {
+    call(op::MESSAGE_INFO, &[0]) as i32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetMessagePos() -> u32 {
+    call(op::MESSAGE_INFO, &[1]) as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetMessageExtraInfo() -> u64 {
+    call(op::MESSAGE_INFO, &[2])
+}
+
+// ------------------------------------------------------------ timers
+
+#[unsafe(no_mangle)]
+pub extern "system" fn SetTimer(hwnd: u64, id: u64, elapse: u32, proc: u64) -> u64 {
+    call(op::SET_TIMER, &[hwnd, id, u64::from(elapse), proc])
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn KillTimer(hwnd: u64, id: u64) -> u32 {
+    call(op::KILL_TIMER, &[hwnd, id]) as u32
 }
 
 guest_common::dll_entry!();

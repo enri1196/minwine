@@ -305,7 +305,7 @@ must add, by profile.
 | 20 | `m9_manifest`: activation contexts and manifest startup | no-display |
 | 21 | `m9_com`: apartments, class factories, marshaling | no-display |
 | 22 | `m9_known_folders`: known-folder paths and path helpers | no-display |
-| 23 | `m9_messages`: sent messages, modal loop, MsgWait | nested-wayland |
+| 23 | `m9_msg`: sent messages, modal loop, MsgWait, timers, paint, A/W, STA pump | nested-wayland, native-windows |
 | 24 | `m9_gdi`: clear and blit presentation, paint lifecycle | nested-wayland |
 | 25 | `m9_dpi`: DPI awareness, monitors, resize, fullscreen | nested-wayland, physical-desktop |
 | 26 | `m9_focus`: focus, clipboard, cursor, popups | nested-wayland |

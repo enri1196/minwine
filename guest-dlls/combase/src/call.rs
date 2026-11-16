@@ -142,6 +142,7 @@ pub fn drain() {
     if cb != 0 {
         ptr::call1(cb, 0);
     }
+    serve_sent();
 }
 
 /// Apartment `a` ended: its queued calls fail.
@@ -178,7 +179,22 @@ pub fn wait_reply(r: u64) -> u32 {
             let mut hs = [done, EVENT[a].load(Ordering::Acquire)];
             while ptr::load_u32(r + rec::STATE) == 0 {
                 drain();
-                k::WaitForMultipleObjectsEx(2, ptr::addr_of(&mut hs), 0, u32::MAX, 0);
+                // Sent messages are served while the STA waits (Task 23).
+                match ui() {
+                    Some(u) => {
+                        ptr::call5(
+                            u.msg_wait,
+                            2,
+                            ptr::addr_of(&mut hs),
+                            u64::from(u32::MAX),
+                            u64::from(QS_SENDMESSAGE),
+                            0,
+                        );
+                    }
+                    None => {
+                        k::WaitForMultipleObjectsEx(2, ptr::addr_of(&mut hs), 0, u32::MAX, 0);
+                    }
+                }
             }
         }
         None => {
@@ -243,6 +259,73 @@ pub extern "system" fn minwine_com_set_pump(cb: u64) -> u64 {
     e
 }
 
+// ------------------------------------------------------------ the message pump
+
+/// What an STA's waits use of user32 (M9 Task 23): its
+/// MsgWaitForMultipleObjectsEx, PeekMessageW and GetQueueStatus. A thread
+/// can only have a message queue once user32 is in the process, so it is
+/// looked up (not loaded) when a wait needs it.
+#[derive(Clone, Copy)]
+struct Ui {
+    msg_wait: u64,
+    peek: u64,
+    status: u64,
+}
+
+static UI_MSG_WAIT: AtomicU64 = AtomicU64::new(0);
+static UI_PEEK: AtomicU64 = AtomicU64::new(0);
+static UI_STATUS: AtomicU64 = AtomicU64::new(0);
+
+const QS_SENDMESSAGE: u32 = 0x40;
+const QS_ALLINPUT: u32 = 0x1CFF;
+const MWMO_ALERTABLE: u32 = 2;
+const MWMO_INPUTAVAILABLE: u32 = 4;
+/// PM_NOREMOVE | PM_QS_SENDMESSAGE: serve sent messages, take nothing.
+const PM_QS_SENDMESSAGE: u32 = QS_SENDMESSAGE << 16;
+
+fn ui() -> Option<Ui> {
+    let p = UI_PEEK.load(Ordering::Acquire);
+    if p != 0 {
+        return Some(Ui {
+            msg_wait: UI_MSG_WAIT.load(Ordering::Acquire),
+            peek: p,
+            status: UI_STATUS.load(Ordering::Acquire),
+        });
+    }
+    let name: [u16; 11] = [117, 115, 101, 114, 51, 50, 46, 100, 108, 108, 0]; // "user32.dll"
+    let mut name = name;
+    let m = k::GetModuleHandleW(ptr::addr_of(&mut name));
+    if m == 0 {
+        return None;
+    }
+    let get = |n: &[u8]| {
+        let mut b = [0u8; 32];
+        b[..n.len()].copy_from_slice(n);
+        k::GetProcAddress(m, ptr::addr_of(&mut b))
+    };
+    let u = Ui {
+        msg_wait: get(b"MsgWaitForMultipleObjectsEx"),
+        peek: get(b"PeekMessageW"),
+        status: get(b"GetQueueStatus"),
+    };
+    if u.msg_wait == 0 || u.peek == 0 || u.status == 0 {
+        return None;
+    }
+    UI_MSG_WAIT.store(u.msg_wait, Ordering::Release);
+    UI_STATUS.store(u.status, Ordering::Release);
+    UI_PEEK.store(u.peek, Ordering::Release);
+    Some(u)
+}
+
+/// Serve the sent messages queued for the calling thread (an STA's pump:
+/// run r2, com-sta-sent; posted messages stay, com-sta-thread-message).
+fn serve_sent() {
+    if let Some(u) = ui() {
+        let mut msg = [0u64; 6];
+        ptr::call5(u.peek, ptr::addr_of(&mut msg), 0, 0, 0, u64::from(PM_QS_SENDMESSAGE));
+    }
+}
+
 // ------------------------------------------------------------ CoWait
 
 const WAIT_ABANDONED_0: u32 = 0x80;
@@ -266,7 +349,7 @@ fn sta_wait(a: usize, flags: u32, ms: u32, count: u32, handles: u64, index: u64)
         // With room for the queue's (and the pump's) event, wait on all of
         // them at once; otherwise in slices, serving between them.
         let mut n = count;
-        let sliced = all || count as usize + 2 > 64;
+        let sliced = all || count as usize + 2 > 63;
         if !sliced {
             list[n as usize] = queue;
             n += 1;
@@ -276,7 +359,38 @@ fn sta_wait(a: usize, flags: u32, ms: u32, count: u32, handles: u64, index: u64)
             }
         }
         let slice = if sliced { left.min(10) } else { left };
-        let r = k::WaitForMultipleObjectsEx(n, ptr::addr_of(&mut list), u32::from(all), slice, alertable);
+        let pump = if sliced { None } else { ui() };
+        let r = match pump {
+            // The queue is the wait's last slot: sent messages wake it and
+            // are served; with COWAIT_INPUTAVAILABLE any input does.
+            Some(u) => {
+                let input = flags & cw::COWAIT_INPUTAVAILABLE != 0;
+                let mask = if input { QS_ALLINPUT } else { QS_SENDMESSAGE };
+                let mwmo =
+                    if alertable != 0 { MWMO_ALERTABLE } else { 0 } | if input { MWMO_INPUTAVAILABLE } else { 0 };
+                let r = ptr::call5(
+                    u.msg_wait,
+                    u64::from(n),
+                    ptr::addr_of(&mut list),
+                    u64::from(slice),
+                    u64::from(mask),
+                    u64::from(mwmo),
+                ) as u32;
+                if r == n {
+                    serve_sent();
+                    // Input other than sent messages ends the wait
+                    // (Microsoft's documented COWAIT_INPUTAVAILABLE; native
+                    // Windows did not return in run r2, D3xx).
+                    if input && (ptr::call1(u.status, u64::from(QS_ALLINPUT & !QS_SENDMESSAGE)) >> 16) != 0 {
+                        write_u32(index, count);
+                        return hr::S_OK;
+                    }
+                    continue;
+                }
+                r
+            }
+            None => k::WaitForMultipleObjectsEx(n, ptr::addr_of(&mut list), u32::from(all), slice, alertable),
+        };
         match r {
             _ if r < count || (WAIT_ABANDONED_0..WAIT_ABANDONED_0 + count).contains(&r) => {
                 write_u32(index, r);
@@ -344,6 +458,7 @@ fn wait_common(flags: u32, ms: u32, count: u32, handles: u64, index: u64) -> u32
 pub extern "system" fn CoWaitForMultipleHandles(flags: u32, ms: u32, count: u32, handles: u64, index: u64) -> u32 {
     match cw::check_handles(flags, count, handles == 0, index == 0) {
         Check::NoIndex => hr::E_INVALIDARG,
+        Check::Untouched(h) => h,
         Check::Fail(h) => {
             write_u32(index, 0);
             h
@@ -360,7 +475,7 @@ pub extern "system" fn CoWaitForMultipleObjects(flags: u32, ms: u32, count: u32,
     write_u32(index, 0);
     match cw::check_objects(flags, count) {
         Check::NoIndex => hr::E_INVALIDARG,
-        Check::Fail(h) => h,
+        Check::Fail(h) | Check::Untouched(h) => h,
         Check::Wait(f) => {
             if handles == 0 {
                 return hr::E_INVALIDARG;

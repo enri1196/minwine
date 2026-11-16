@@ -167,7 +167,7 @@ fn cowait_arguments_and_results() {
     assert_eq!(wait::check_handles(0x8000_0000, 1, false, false), Check::Fail(hr::E_INVALIDARG));
     assert_eq!(
         wait::check_handles(wait::COWAIT_DISPATCH_WINDOW_MESSAGES, 1, false, false),
-        Check::Fail(hr::CO_E_NOT_SUPPORTED)
+        Check::Untouched(hr::CO_E_NOT_SUPPORTED)
     );
     assert_eq!(wait::check_handles(wait::COWAIT_ALERTABLE, 1, false, false), Check::Wait(wait::COWAIT_ALERTABLE));
     assert_eq!(wait::check_objects(0x100, 1), Check::Fail(hr::E_INVALIDARG));
@@ -175,6 +175,12 @@ fn cowait_arguments_and_results() {
     assert_eq!(wait::check_objects(0, 0), Check::Fail(hr::RPC_E_NO_SYNC));
     assert_eq!(wait::check_objects(wait::CWMO_DISPATCH_WINDOW_MESSAGES, 1), Check::Fail(hr::CO_E_NOT_SUPPORTED));
     assert_eq!(wait::check_objects(wait::CWMO_DISPATCH_CALLS, 1), Check::Wait(wait::COWAIT_DISPATCH_CALLS));
+    let both = wait::COWAIT_DISPATCH_CALLS | wait::COWAIT_DISPATCH_WINDOW_MESSAGES;
+    assert_eq!(wait::check_handles(both, 1, false, false), Check::Wait(both));
+    assert_eq!(
+        wait::check_objects(wait::CWMO_DISPATCH_CALLS | wait::CWMO_DISPATCH_WINDOW_MESSAGES, 1),
+        Check::Wait(both)
+    );
     assert_eq!(wait::outside_sta(1, 0), (hr::S_OK, 1));
     assert_eq!(wait::outside_sta(258, 0), (hr::RPC_S_CALLPENDING, 258));
     assert_eq!(wait::outside_sta(0xC0, 0), (hr::S_OK, 0xC0));

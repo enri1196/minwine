@@ -65,6 +65,7 @@ imports! { "minwine_kernelbase", raw_kernelbase;
     fn GetTickCount64() -> u64;
     fn LoadLibraryExW(name: u64, file: u64, flags: u32) -> u64;
     fn GetProcAddress(module: u64, name: u64) -> u64;
+    fn GetModuleHandleW(name: u64) -> u64;
     fn FreeLibrary(module: u64) -> u32;
     fn RegOpenKeyExW(key: u64, sub: u64, options: u32, sam: u32, out: u64) -> u32;
     fn RegQueryValueExW(key: u64, name: u64, reserved: u64, ty: u64, data: u64, size: u64) -> u32;

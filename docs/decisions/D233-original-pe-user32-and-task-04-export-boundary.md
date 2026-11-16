@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-08
 - **Milestone:** —
-- **Amended by:** —
+- **Amended by:** D329
 - **Superseded by:** —
 
 Recorded 2026-11-08 before implementation. user32.dll is a no_std guest DLL

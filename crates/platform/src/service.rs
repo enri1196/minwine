@@ -73,6 +73,20 @@ struct Shared {
     generation: u64,
     state: Mutex<State>,
     wake: Condvar,
+    /// Called (outside the state lock) after window events were queued:
+    /// the runtime moves them to the windows' message queues at once.
+    waker: Mutex<Option<WakerSlot>>,
+}
+
+/// What [`Client::set_waker`] installs.
+pub type Waker = Arc<dyn Fn() + Send + Sync>;
+
+#[derive(Clone)]
+struct WakerSlot(Waker);
+impl std::fmt::Debug for WakerSlot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Waker")
+    }
 }
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
@@ -112,6 +126,10 @@ impl Drop for Pending {
 }
 
 impl Client {
+    /// Call `waker` whenever the owner queues window events.
+    pub fn set_waker(&self, waker: Waker) {
+        *lock(&self.shared.waker) = Some(WakerSlot(waker));
+    }
     pub fn drain_window_events(&self) -> Vec<crate::video::WindowEvent> {
         lock(&self.shared.state).events.drain(..).collect()
     }
@@ -232,6 +250,7 @@ impl<B: Backend> Owner<B> {
                 events: VecDeque::new(),
             }),
             wake: Condvar::new(),
+            waker: Mutex::new(None),
         });
         let client = Client { shared };
         (Self { client: client.clone(), backend, video: false, pumps: 0 }, client)
@@ -284,16 +303,7 @@ impl<B: Backend> Owner<B> {
                 // Finish a first pump before acknowledging init, for observable
                 // owner identity/pump evidence and no init-to-pump wait cycle.
                 if self.video {
-                    self.backend.pump();
-                    let events = self.backend.window_events();
-                    let mut state = lock(&self.client.shared.state);
-                    for e in events {
-                        if state.events.len() < 4096 {
-                            state.events.push_back(e);
-                        }
-                    }
-                    drop(state);
-                    self.pumps += 1;
+                    self.pump_events();
                 }
                 let answer =
                     payload.map(|payload| Completion { id, owner_tid: self.backend.tid(), pumps: self.pumps, payload });
@@ -302,16 +312,7 @@ impl<B: Backend> Owner<B> {
                     let _ = tx.send(answer);
                 }
             } else if self.video {
-                self.backend.pump();
-                let events = self.backend.window_events();
-                let mut state = lock(&self.client.shared.state);
-                for e in events {
-                    if state.events.len() < 4096 {
-                        state.events.push_back(e);
-                    }
-                }
-                drop(state);
-                self.pumps += 1;
+                self.pump_events();
             }
         }
         detach_workers();
@@ -320,6 +321,28 @@ impl<B: Backend> Owner<B> {
         self.video = false;
         lock(&self.client.shared.state).phase = Phase::ObjectsDestroyed;
         lock(&self.client.shared.state).phase = Phase::Stopped;
+    }
+}
+impl<B: Backend> Owner<B> {
+    /// Pump the native events, queue the window events, wake the runtime.
+    fn pump_events(&mut self) {
+        self.backend.pump();
+        let events = self.backend.window_events();
+        let queued = !events.is_empty();
+        let mut state = lock(&self.client.shared.state);
+        for e in events {
+            if state.events.len() < 4096 {
+                state.events.push_back(e);
+            }
+        }
+        drop(state);
+        self.pumps += 1;
+        if queued {
+            let waker = lock(&self.client.shared.waker).clone();
+            if let Some(w) = waker {
+                (w.0)();
+            }
+        }
     }
 }
 impl<B: Backend> Drop for Owner<B> {

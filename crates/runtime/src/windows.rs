@@ -1,25 +1,38 @@
 //! Typed adapter between validated user32 calls, nt-layer state and SDL owner.
+//!
+//! Since M9 Task 23 no window procedure is called from here: user32 calls
+//! them in guest code (DispatchMessage, sends to its own windows, sent work
+//! and callback results this adapter hands it, creation and destruction
+//! notifications), so an exception travels guest frames only and A/W
+//! conversion stays in user32. This adapter keeps the state: windows and
+//! classes, queues with sent envelopes, timers and paint (nt-layer), and
+//! the waits, which are engine waits on the thread's queue source (D243)
+//! plus, for MsgWaitForMultipleObjectsEx, the caller's objects.
 use crate::{
     Runtime,
-    dispatch::{blocked, lock, status},
+    dispatch::{blocked, completion, lock, status},
     vm::Host,
 };
+use gateway::Completion;
 use guest_mem::GuestMemoryExt;
 use nt_layer::{
     CallCtx,
-    messages::Message,
-    windows::{self as model, Phase},
+    messages::{Envelope, Filter, Message, Next, SendKind, Wake, qs},
+    sync::{Engine, Timeout, WaitSpec},
+    windows::{self as model, Desktop, Phase},
 };
-use nt_types::{NtStatus, window as op};
+use nt_types::{
+    Handle, NtStatus,
+    window::{self as op, record as rec, send as sf},
+};
 use platform::{
     service::Command,
     video::{Command as Video, WindowEvent},
 };
+use std::sync::Arc;
 use std::time::Duration;
-use sys::{
-    entry::{GuestReturn, Win64CallFrame},
-    gate::GateResult,
-};
+use sys::gate::GateResult;
+
 #[derive(Debug)]
 enum Error {
     Win(u32),
@@ -32,47 +45,128 @@ impl From<u32> for Error {
 }
 type Result<T> = std::result::Result<T, Error>;
 
-impl<H: Host> Runtime<H> {
-    pub(crate) fn shutdown_windows(&self) -> std::result::Result<(), GateResult> {
-        let owned = lock(&self.windows).windows.owned_windows(self.window_ctx());
-        for hwnd in owned {
-            if let Err(Error::Terminal(g)) = self.destroy_window(hwnd) {
-                return Err(g);
+const WM_SIZE: u32 = 0x05;
+const WM_CLOSE: u32 = 0x10;
+const WM_NCCREATE: u32 = 0x81;
+const WM_PAINT: u32 = 0x0F;
+const WM_TIMER: u32 = 0x113;
+const HWND_BROADCAST: u64 = 0xFFFF;
+/// `ERROR_MESSAGE_SYNC_ONLY`.
+const SYNC_ONLY: u32 = 1159;
+const INVALID_THREAD: u32 = 1444;
+const INVALID_FLAGS: u32 = 1004;
+const TIMEOUT: u32 = 1460;
+/// The `SMTO_*` flags SendMessageTimeout takes; others make it return 0
+/// without an error (run r1, send-timeout-bad-flags).
+const SMTO_VALID: u64 = 0x2B;
+const SMTO_BLOCK: u64 = 1;
+const SMTO_NOTIMEOUTIFNOTHUNG: u64 = 8;
+
+/// Messages below WM_USER whose parameters are pointers: they cannot be
+/// posted or sent without waiting (`ERROR_MESSAGE_SYNC_ONLY`; run r1:
+/// WM_SETTEXT and WM_GETTEXT measured, the rest Microsoft's documented
+/// pointer-carrying messages, D3xx).
+pub(crate) fn sync_only(m: u32) -> bool {
+    matches!(
+        m,
+        0x0001 // WM_CREATE
+            | 0x000C // WM_SETTEXT
+            | 0x000D // WM_GETTEXT
+            | 0x0024 // WM_GETMINMAXINFO
+            | 0x002B // WM_DRAWITEM
+            | 0x002C // WM_MEASUREITEM
+            | 0x002D // WM_DELETEITEM
+            | 0x0039 // WM_COMPAREITEM
+            | 0x0046 // WM_WINDOWPOSCHANGING
+            | 0x0047 // WM_WINDOWPOSCHANGED
+            | 0x004A // WM_COPYDATA
+            | 0x004E // WM_NOTIFY
+            | 0x0053 // WM_HELP
+            | 0x007C // WM_STYLECHANGING
+            | 0x007D // WM_STYLECHANGED
+            | 0x0081 // WM_NCCREATE
+            | 0x0083 // WM_NCCALCSIZE
+    )
+}
+
+/// What a window's procedure is, for user32 to call.
+fn proc_flags(unicode: bool) -> u64 {
+    if unicode { rec::FLAG_UNICODE } else { 0 }
+}
+
+/// Post the platform's window events to the windows' queues: a close
+/// request is WM_CLOSE, a new size WM_SIZE and a repaint. Errors are
+/// returned for the caller to log.
+fn post_events(ui: &mut Desktop, events: Vec<WindowEvent>, now: u64) -> Vec<String> {
+    let mut errors = Vec::new();
+    for e in events {
+        let (hwnd, message, lp) = match e {
+            WindowEvent::Close(h) => (h, WM_CLOSE, 0),
+            WindowEvent::Size(h, w, hgt) => (h, WM_SIZE, ((w as u32 & 0xffff) | ((hgt as u32 & 0xffff) << 16)) as u64),
+            WindowEvent::Error(h, e) => {
+                errors.push(format!("SDL present {h:#x}: {e}"));
+                continue;
             }
+        };
+        let Ok(w) = ui.windows.get_mut(hwnd) else { continue };
+        let tid = w.owner.tid;
+        let repaint = message == WM_SIZE && w.visible;
+        if repaint {
+            w.needs_paint = true;
         }
+        let m = Message { hwnd, message, lparam: lp, time: now as u32, ..Message::default() };
+        let _ = ui.queues.post(tid, m, now);
+        if repaint {
+            ui.queues.invalidated(tid, now);
+        }
+    }
+    errors
+}
+
+impl<H: Host> Runtime<H> {
+    /// The calling thread ends: its windows go without notifications (run
+    /// r1, cross-thread-ended-order: no WM_DESTROY reaches the procedure),
+    /// its queue ends and sends to it are answered 0.
+    pub(crate) fn shutdown_windows(&self) -> std::result::Result<(), GateResult> {
+        let ctx = self.window_ctx();
+        let owned = lock(&self.windows).windows.owned_windows(ctx);
+        for hwnd in owned {
+            self.rollback_window(hwnd);
+        }
+        let now = self.now_ms();
+        lock(&self.windows).queues.end_thread(ctx.tid, now);
         Ok(())
     }
     fn window_ctx(&self) -> CallCtx {
         CallCtx { pid: self.ctx.pid, tid: self.tid() }
     }
-    fn callback_at(&self, entry: u64) -> std::result::Result<crate::callbacks::CallbackContext, u32> {
-        let module = {
-            let modules = lock(&self.modules);
-            modules
-                .loaded()
-                .iter()
-                .find(|m| entry >= m.base && entry - m.base < m.size && !m.synthetic)
-                .map(|m| m.base)
-                .ok_or(87u32)?
-        };
-        self.register_callback(module, entry).map_err(|_| 87)
+    /// Milliseconds since process start: `GetTickCount`'s clock (D53).
+    fn now_ms(&self) -> u64 {
+        self.time().interrupt_time() / 10_000
     }
-    fn wndproc(&self, hwnd: u64, msg: u32, wp: u64, lp: u64) -> Result<u64> {
-        let proc = {
-            let ui = lock(&self.windows);
-            ui.windows.get(hwnd)?.proc
-        };
-        let c = self.callback_at(proc)?;
-        let frame = Win64CallFrame::new(&[hwnd, u64::from(msg), wp, lp]).map_err(|_| 87u32)?;
-        match c.invoke(&frame) {
-            Ok(GuestReturn::Returned(v)) => Ok(v),
-            Ok(GuestReturn::Exited(c)) => Err(Error::Terminal(GateResult::Exit(c))),
-            Ok(GuestReturn::ThreadExited(c)) => Err(Error::Terminal(GateResult::ExitThread(c))),
-            Err(e) => {
-                self.log(&format!("window callback: {e}"));
-                Err(Error::Win(998))
-            }
+    /// The engine queue sources and their waits belong to: the NT layer's,
+    /// so a MsgWait waits on objects and the queue in one engine wait.
+    fn ui_engine(&self) -> Engine {
+        match &self.in_process {
+            Some(g) => g.with_nt_layer(|nt| nt.engine().clone()),
+            None => self.ui_engine.get_or_init(Engine::new).clone(),
         }
+    }
+    /// The calling thread's message queue, made at its first need (as
+    /// Windows makes it at a thread's first user32 call that needs one).
+    fn ensure_queue(&self, tid: u32) {
+        if lock(&self.windows).queues.has(tid) {
+            return;
+        }
+        let src = self.ui_engine().ready_source();
+        lock(&self.windows).queues.create(tid, src);
+    }
+    fn write_record(&self, at: u64, v: [u64; 8]) -> Result<()> {
+        let mut b = [0u8; rec::SIZE];
+        for (slot, x) in b.chunks_exact_mut(8).zip(v) {
+            slot.copy_from_slice(&x.to_le_bytes());
+        }
+        self.mem.write(at, &b).map_err(|_| Error::Win(998))
     }
     fn native_window(&self, command: Video) -> Result<()> {
         let creating = matches!(command, Video::Create { .. });
@@ -86,6 +180,7 @@ impl<H: Host> Runtime<H> {
                         return Err(Error::Win(50));
                     }
                     self.log("SDL video driver: wayland");
+                    self.install_waker(c);
                 }
                 Ok(())
             }
@@ -95,25 +190,33 @@ impl<H: Host> Runtime<H> {
             }
         }
     }
+    /// Native events reach the queues as the platform delivers them, so a
+    /// waiting GetMessage wakes without polling.
+    fn install_waker(&self, c: &platform::service::Client) {
+        let windows = self.windows.clone();
+        let client = c.clone();
+        let time = self.time();
+        c.set_waker(Arc::new(move || {
+            let events = client.drain_window_events();
+            if events.is_empty() {
+                return;
+            }
+            let now = time.interrupt_time() / 10_000;
+            for e in post_events(&mut lock(&windows), events, now) {
+                eprintln!("minwine: {e}");
+            }
+        }));
+    }
     fn native_events(&self) {
         let Some(c) = self.platform.get() else { return };
         let events = c.drain_window_events();
-        let mut ui = lock(&self.windows);
-        for e in events {
-            let (hwnd, message, lp) = match e {
-                WindowEvent::Close(h) => (h, 0x10, 0),
-                WindowEvent::Size(h, w, hgt) => (h, 5, ((w as u32 & 0xffff) | ((hgt as u32 & 0xffff) << 16)) as u64),
-                WindowEvent::Error(h, e) => {
-                    drop(ui);
-                    self.log(&format!("SDL present {h:#x}: {e}"));
-                    ui = lock(&self.windows);
-                    continue;
-                }
-            };
-            if let Ok(w) = ui.windows.get(hwnd) {
-                let owner = w.owner;
-                let _ = ui.queues.post(owner, Message { hwnd, message, lparam: lp, ..Message::default() });
-            }
+        if events.is_empty() {
+            return;
+        }
+        let now = self.now_ms();
+        let errors = post_events(&mut lock(&self.windows), events, now);
+        for e in errors {
+            self.log(&e);
         }
     }
     fn rollback_window(&self, hwnd: u64) {
@@ -122,6 +225,9 @@ impl<H: Host> Runtime<H> {
         let _ = ui.windows.release(hwnd);
         ui.queues.remove_window(hwnd);
     }
+
+    // ------------------------------------------------------------ lifetime
+
     fn create_window(&self, a: [u64; 12]) -> Result<u64> {
         // CREATESTRUCTW is guest stack storage belonging to user32 for this call.
         let b = model::bytes(&*self.mem, a[0], 80)?;
@@ -135,7 +241,7 @@ impl<H: Host> Runtime<H> {
         };
         let style = model::word(&b, 48);
         let ex_style = model::word(&b, 72);
-        // Controls/child hierarchy require the Task 23/26 lifetime model.
+        // Controls/child hierarchy require the Task 26 lifetime model.
         if model::quad(&b, 24) != 0 || style & 0x4000_0000 != 0 {
             return Err(Error::Win(50));
         }
@@ -146,57 +252,46 @@ impl<H: Host> Runtime<H> {
         if width > 16384 || height > 16384 {
             return Err(Error::Win(87));
         }
-        let hwnd = {
-            let mut ui = lock(&self.windows);
-            ui.queues.ensure(ctx);
-            ui.windows.reserve(atom, ctx, style, ex_style, model::quad(&b, 16))?
-        };
-        let created = (|| {
-            self.native_window(Video::Create { id: hwnd, title, width, height })?;
-            if self.wndproc(hwnd, 0x81, 0, a[0])? == 0 {
-                // WM_NCCREATE rejection still releases the nonclient lifetime.
-                if lock(&self.windows).windows.get(hwnd).is_ok() {
-                    let _ = self.wndproc(hwnd, 0x82, 0, 0)?;
-                }
-                return Err(Error::Win(0));
-            }
-            if lock(&self.windows).windows.get(hwnd).is_err() {
-                return Err(Error::Win(1400));
-            }
-            if self.wndproc(hwnd, 1, 0, a[0])? as i64 == -1 {
-                self.destroy_window(hwnd)?;
-                return Err(Error::Win(0));
-            }
-            {
-                let mut ui = lock(&self.windows);
-                ui.windows.owned(hwnd, ctx)?.phase = Phase::Live;
-            }
-            if style & 0x1000_0000 != 0 {
-                self.show_window(hwnd, 1)?;
-            }
-            Ok(hwnd)
-        })();
-        if created.is_err() {
+        self.ensure_queue(ctx.tid);
+        let hwnd = lock(&self.windows).windows.reserve(atom, ctx, style, ex_style, model::quad(&b, 16))?;
+        if let Err(e) = self.native_window(Video::Create { id: hwnd, title, width, height }) {
             self.rollback_window(hwnd);
+            return Err(e);
         }
-        created
+        Ok(hwnd)
     }
-    fn destroy_window(&self, hwnd: u64) -> Result<u64> {
-        {
+    /// The creation notifications were sent: the window lives (and shows,
+    /// for WS_VISIBLE), or `ok` 0 rolls it back.
+    fn create_done(&self, hwnd: u64, ok: bool) -> Result<u64> {
+        let ctx = self.window_ctx();
+        if !ok {
+            if lock(&self.windows).windows.owned(hwnd, ctx).is_ok() {
+                self.rollback_window(hwnd);
+            }
+            return Ok(0);
+        }
+        let style = {
             let mut ui = lock(&self.windows);
-            let w = ui.windows.owned(hwnd, self.window_ctx())?;
-            if w.phase == Phase::Destroying {
+            let w = ui.windows.owned(hwnd, ctx)?;
+            if w.phase != Phase::Creating {
                 return Err(Error::Win(1400));
             }
-            w.phase = Phase::Destroying;
+            w.phase = Phase::Live;
+            w.style
+        };
+        if style & 0x1000_0000 != 0 {
+            self.show_window(hwnd, 1)?;
         }
-        let result = (|| {
-            self.wndproc(hwnd, 2, 0, 0)?;
-            self.wndproc(hwnd, 0x82, 0, 0)?;
-            Ok(1)
-        })();
-        self.rollback_window(hwnd);
-        result
+        Ok(hwnd)
+    }
+    fn destroy_begin(&self, hwnd: u64) -> Result<u64> {
+        let mut ui = lock(&self.windows);
+        let w = ui.windows.owned(hwnd, self.window_ctx())?;
+        if w.phase == Phase::Destroying {
+            return Err(Error::Win(1400));
+        }
+        w.phase = Phase::Destroying;
+        Ok(1)
     }
     fn show_window(&self, hwnd: u64, show: u64) -> Result<u64> {
         if !matches!(show, 0 | 1 | 4 | 5 | 8 | 9 | 10) {
@@ -207,24 +302,342 @@ impl<H: Host> Runtime<H> {
             ui.windows.owned(hwnd, self.window_ctx())?.visible
         };
         self.native_window(Video::Show { id: hwnd, visible: show != 0 })?;
-        {
-            let mut ui = lock(&self.windows);
-            let w = ui.windows.owned(hwnd, self.window_ctx())?;
-            w.visible = show != 0;
-            if show == 0 {
-                w.style &= !0x1000_0000;
-            } else {
-                w.style |= 0x1000_0000;
-            }
+        let now = self.now_ms();
+        let mut ui = lock(&self.windows);
+        let w = ui.windows.owned(hwnd, self.window_ctx())?;
+        w.visible = show != 0;
+        if show == 0 {
+            w.style &= !0x1000_0000;
+        } else {
+            w.style |= 0x1000_0000;
+            // Showing a window makes it invalid (run r1, paint-shown-*).
+            w.needs_paint = true;
+        }
+        let tid = w.owner.tid;
+        if show != 0 && w.phase == Phase::Live {
+            ui.queues.invalidated(tid, now);
         }
         Ok(u64::from(old))
     }
+
+    // ------------------------------------------------------------ waits
+
+    /// Block until thread `tid`'s queue source is notified or `ms` passes
+    /// (`None`: no limit); `Ok(false)` on the timeout.
+    fn queue_wait(&self, tid: u32, ms: Option<u64>) -> Result<bool> {
+        let Some(src) = lock(&self.windows).queues.source(tid).cloned() else { return Err(Error::Win(1400)) };
+        let engine = self.ui_engine();
+        let timeout = ms.map_or(Timeout::Infinite, |ms| Timeout::Relative(Duration::from_millis(ms)));
+        let objs = [src.object()];
+        let spec = WaitSpec { objs: &objs, all: false, owner: tid, timeout, alertable: false, signal: None };
+        match blocked(|| engine.wait_with(spec)) {
+            Ok(_) => Ok(true),
+            Err(nt_layer::sync::SyncError::Timeout) => Ok(false),
+            Err(nt_layer::sync::SyncError::Cancelled) => Err(Error::Terminal(completion(Completion::Park))),
+            Err(_) => Err(Error::Win(8)),
+        }
+    }
+
+    /// GetMessage/PeekMessage: `[MSG*, hwnd, min, max, flags, record*]`.
+    fn next(&self, a: [u64; 12], get: bool) -> Result<u64> {
+        // Probe the output before removing anything.
+        let original = model::bytes(&*self.mem, a[0], 48)?;
+        self.mem.write(a[0], &original).map_err(|_| 998u32)?;
+        let flags = if get { 1 } else { a[4] };
+        // PM_REMOVE, PM_NOYIELD and the PM_QS_* selection.
+        if flags & !0xFFFF_0003 != 0 {
+            return Err(Error::Win(87));
+        }
+        let types = if flags >> 16 == 0 { u32::MAX } else { (flags >> 16) as u32 };
+        let ctx = self.window_ctx();
+        let f = Filter { hwnd: a[1], min: a[2] as u32, max: a[3] as u32 };
+        if f.hwnd != 0 && f.hwnd != u64::MAX {
+            let ui = lock(&self.windows);
+            let w = ui.windows.get(f.hwnd)?;
+            if w.owner != ctx {
+                return Err(Error::Win(1400));
+            }
+        }
+        self.ensure_queue(ctx.tid);
+        loop {
+            self.native_events();
+            let now = self.now_ms();
+            let (next, wait) = {
+                let mut ui = lock(&self.windows);
+                let Desktop { windows, queues } = &mut *ui;
+                let next = queues.next(ctx.tid, f, flags & 1 != 0, types, now, windows, &|h| windows.get(h).is_ok());
+                let proc = match &next {
+                    Next::Sent(_, e) => windows.get(e.hwnd).map(|w| (w.proc, w.unicode)).ok(),
+                    _ => None,
+                };
+                // GetMessage waits for new input; a timer bounds the wait.
+                let wait = (matches!(next, Next::Empty) && get).then(|| {
+                    let paint = !windows.needs_paint(ctx.tid).is_empty();
+                    let wake = Wake::Input { mask: qs::ALLINPUT | qs::ALLPOSTMESSAGE, available: false };
+                    (queues.arm(ctx.tid, wake, now, paint), queues.next_timer(ctx.tid, now))
+                });
+                ((next, proc), wait)
+            };
+            match next {
+                (Next::Sent(id, e), Some((proc, unicode))) => {
+                    let flags = proc_flags(unicode) | if e.ansi { rec::FLAG_ANSI_SOURCE } else { 0 };
+                    self.write_record(
+                        a[5],
+                        [rec::SENT, e.hwnd, e.message.into(), e.wparam, e.lparam, proc, flags, id],
+                    )?;
+                    return Ok(2);
+                }
+                (Next::Sent(id, _), None) => {
+                    // The window went between the step and here.
+                    lock(&self.windows).queues.received(ctx.tid, id, 0, self.now_ms());
+                    continue;
+                }
+                (Next::Callback(c), _) => {
+                    self.write_record(a[5], [rec::CALLBACK, c.hwnd, c.message.into(), 0, c.result, c.proc, 0, c.data])?;
+                    return Ok(2);
+                }
+                (Next::Message(m), _) => {
+                    self.mem.write(a[0], &m.bytes()).map_err(|_| 998u32)?;
+                    self.write_record(
+                        a[5],
+                        [rec::MESSAGE_KIND, m.hwnd, m.message.into(), m.wparam, m.lparam, 0, 0, 0],
+                    )?;
+                    return Ok(if get && m.message == nt_layer::messages::WM_QUIT { 0 } else { 1 });
+                }
+                (Next::Empty, _) if !get => {
+                    self.write_record(a[5], [rec::EMPTY, 0, 0, 0, 0, 0, 0, 0])?;
+                    return Ok(0);
+                }
+                (Next::Empty, _) => {}
+            }
+            if self.platform.get().is_some_and(|p| p.phase() != platform::service::Phase::Running) {
+                return Err(Error::Win(6));
+            }
+            if let Some((false, timer)) = wait {
+                let r = self.queue_wait(ctx.tid, timer);
+                lock(&self.windows).queues.disarm(ctx.tid);
+                r?;
+            } else {
+                lock(&self.windows).queues.disarm(ctx.tid);
+            }
+        }
+    }
+
+    /// SendMessage and friends: `[hwnd, message, wparam, lparam, flags,
+    /// timeout, proc, data, record*]`.
+    fn send(&self, a: [u64; 12]) -> Result<u64> {
+        let (hwnd, message, wp, lp, flags) = (a[0], a[1] as u32, a[2], a[3], a[4]);
+        let kind = (flags >> sf::KIND_SHIFT) & 0xF;
+        let smto = (flags >> sf::SMTO_SHIFT) & 0xFF;
+        let ansi = flags & sf::ANSI != 0;
+        let out = a[8];
+        if kind == sf::TIMEOUT && smto & !SMTO_VALID != 0 {
+            self.write_record(out, [rec::DONE, 0, 0, 0, 0, 0, 0, 0])?;
+            return Ok(0);
+        }
+        if matches!(kind, sf::NOTIFY | sf::CALLBACK) && sync_only(message) {
+            return Err(Error::Win(SYNC_ONLY));
+        }
+        let ctx = self.window_ctx();
+        self.ensure_queue(ctx.tid);
+        let now = self.now_ms();
+        if hwnd == HWND_BROADCAST {
+            // This process's windows only (D3xx): nobody waits for them.
+            let mut ui = lock(&self.windows);
+            for (h, owner) in ui.windows.all_windows() {
+                let e = Envelope::new(h, message, wp, lp, ansi, SendKind::Notify);
+                let _ = ui.queues.send(ctx.tid, owner.tid, e, now);
+            }
+            self.write_record(out, [rec::DONE, 0, 0, 0, 0, 0, 0, 0])?;
+            return Ok(1);
+        }
+        let (owner, proc, unicode) = {
+            let ui = lock(&self.windows);
+            let w = ui.windows.get(hwnd)?;
+            (w.owner, w.proc, w.unicode)
+        };
+        if owner == ctx {
+            self.write_record(out, [rec::LOCAL, hwnd, message.into(), wp, lp, proc, proc_flags(unicode), 0])?;
+            return Ok(1);
+        }
+        let sk = match kind {
+            sf::NOTIFY => SendKind::Notify,
+            sf::CALLBACK => SendKind::Callback { proc: a[6], data: a[7] },
+            _ => SendKind::Sync,
+        };
+        let id =
+            lock(&self.windows).queues.send(ctx.tid, owner.tid, Envelope::new(hwnd, message, wp, lp, ansi, sk), now)?;
+        if !matches!(sk, SendKind::Sync) {
+            self.write_record(out, [rec::QUEUED, 0, 0, 0, 0, 0, 0, id])?;
+            return Ok(1);
+        }
+        let deadline = if kind == sf::TIMEOUT && smto & SMTO_NOTIMEOUTIFNOTHUNG == 0 {
+            now.saturating_add(a[5])
+        } else {
+            u64::MAX
+        };
+        let block = kind == sf::TIMEOUT && smto & SMTO_BLOCK != 0;
+        self.write_record(out, [rec::PENDING, hwnd, message.into(), 0, deadline, 0, u64::from(block), id])?;
+        Ok(1)
+    }
+
+    /// A sender waits: `[id, deadline, block, record*]`. Sent work to this
+    /// thread is handed out meanwhile (unless SMTO_BLOCK).
+    fn send_wait(&self, a: [u64; 12]) -> Result<u64> {
+        let (id, deadline, block, out) = (a[0], a[1], a[2] != 0, a[3]);
+        let ctx = self.window_ctx();
+        loop {
+            self.native_events();
+            let now = self.now_ms();
+            let step = {
+                let mut ui = lock(&self.windows);
+                let Desktop { windows, queues } = &mut *ui;
+                if let Some(r) = queues.take_reply(id) {
+                    Some((rec::DONE, [0u64; 7], r))
+                } else {
+                    let next = if block {
+                        Next::Empty
+                    } else {
+                        queues.next(ctx.tid, Filter::default(), true, qs::SENDMESSAGE, now, &(), &|h| {
+                            windows.get(h).is_ok()
+                        })
+                    };
+                    match next {
+                        Next::Sent(sid, e) => match windows.get(e.hwnd) {
+                            Ok(w) => {
+                                let f = proc_flags(w.unicode) | if e.ansi { rec::FLAG_ANSI_SOURCE } else { 0 };
+                                Some((rec::SENT, [e.hwnd, e.message.into(), e.wparam, e.lparam, w.proc, f, 0], sid))
+                            }
+                            Err(_) => {
+                                queues.received(ctx.tid, sid, 0, now);
+                                continue;
+                            }
+                        },
+                        Next::Callback(c) => {
+                            Some((rec::CALLBACK, [c.hwnd, c.message.into(), 0, c.result, c.proc, 0, 0], c.data))
+                        }
+                        _ if now >= deadline => match queues.abandon(id) {
+                            Some(r) => Some((rec::DONE, [0; 7], r)),
+                            None => {
+                                self.write_record(out, [rec::DONE, 0, 0, 0, 0, 0, 0, 0])?;
+                                return Err(Error::Win(TIMEOUT));
+                            }
+                        },
+                        _ => {
+                            queues.arm(ctx.tid, Wake::Reply { id, block }, now, false);
+                            None
+                        }
+                    }
+                }
+            };
+            if let Some((kind, v, extra)) = step {
+                self.write_record(out, [kind, v[0], v[1], v[2], v[3], v[4], v[5], extra])?;
+                return Ok(1);
+            }
+            let left = (deadline != u64::MAX).then(|| deadline.saturating_sub(now));
+            let r = self.queue_wait(ctx.tid, left);
+            lock(&self.windows).queues.disarm(ctx.tid);
+            r?;
+        }
+    }
+
+    /// MsgWaitForMultipleObjectsEx: `[count, handles*, timeout, mask,
+    /// flags]`; the value is the NT status of the wait (D3xx). The queue is
+    /// looked at before the objects (run r1, msgwait-event-and-input: new
+    /// input wins over a signalled event, and over a queued APC).
+    fn msg_wait(&self, a: [u64; 12]) -> Result<u64> {
+        let (count, at, ms, mask, flags) = (a[0] as u32, a[1], a[2] as u32, a[3] as u32, a[4] as u32);
+        if flags & !7 != 0 || count > 63 {
+            return Err(Error::Win(87));
+        }
+        let mut handles = Vec::with_capacity(count as usize);
+        for i in 0..u64::from(count) {
+            let h = self.mem.read_u64(at + 8 * i).map_err(|_| 998u32)?;
+            // The pseudo-handles are refused (run r1, msgwait-current-process).
+            if h == u64::MAX || h == u64::MAX - 1 {
+                return Err(Error::Win(6));
+            }
+            handles.push(Handle(h));
+        }
+        let (all, alertable, available) = (flags & 1 != 0, flags & 2 != 0, flags & 4 != 0);
+        let mask = mask & qs::VALID;
+        let ctx = self.window_ctx();
+        self.ensure_queue(ctx.tid);
+        let Some(gateway) = self.in_process.clone() else { return Err(Error::Win(50)) };
+        let start = self.now_ms();
+        let deadline = (ms != u32::MAX).then(|| start + u64::from(ms));
+        loop {
+            self.native_events();
+            let now = self.now_ms();
+            let (ready, src, timer) = {
+                let mut ui = lock(&self.windows);
+                let Desktop { windows, queues } = &mut *ui;
+                let paint = !windows.needs_paint(ctx.tid).is_empty();
+                let ready = queues.arm(ctx.tid, Wake::Input { mask, available }, now, paint);
+                let src = queues.source(ctx.tid).cloned().expect("own queue");
+                if all && ready {
+                    src.notify();
+                }
+                let timer = if mask & qs::TIMER != 0 { queues.next_timer(ctx.tid, now) } else { None };
+                (ready, src, timer)
+            };
+            if ready && !all {
+                lock(&self.windows).queues.disarm(ctx.tid);
+                return Ok(u64::from(nt_types::sync::STATUS_WAIT_0 + count));
+            }
+            let left = deadline.map(|d| d.saturating_sub(now));
+            let round = match (left, timer) {
+                (Some(l), Some(t)) => Some(l.min(t)),
+                (l, t) => l.or(t),
+            };
+            let nt_timeout = round.map(|ms| -((ms as i64) * 10_000));
+            let wait = gateway.with_nt_layer(|nt| {
+                nt.serves(ctx.tid).then(|| nt.message_wait(&ctx, &handles, all, alertable, nt_timeout))
+            });
+            let mut wait = match wait {
+                None => return Err(Error::Terminal(completion(Completion::Park))),
+                Some(Err(s)) => {
+                    lock(&self.windows).queues.disarm(ctx.tid);
+                    return Ok(u64::from(s.to_raw()));
+                }
+                Some(Ok(w)) => w,
+            };
+            wait.add_ready(&src).map_err(|_| 87u32)?;
+            let r = blocked(|| wait.run());
+            lock(&self.windows).queues.disarm(ctx.tid);
+            let s = match r {
+                None => return Err(Error::Terminal(completion(Completion::Park))),
+                Some(nt_abi::NtReply::Status(s)) => s,
+                Some(_) => return Err(Error::Win(87)),
+            };
+            if s == NtStatus::TIMEOUT {
+                if deadline.is_some_and(|d| self.now_ms() >= d) {
+                    return Ok(u64::from(s.to_raw()));
+                }
+                continue;
+            }
+            if s == NtStatus::ALERTED {
+                return Ok(match self.alerted() {
+                    GateResult::Return(raw) => u64::from(raw),
+                    other => return Err(Error::Terminal(other)),
+                });
+            }
+            return Ok(u64::from(s.to_raw()));
+        }
+    }
+
+    // ------------------------------------------------------------ the bridge
+
     fn window_call(&self, operation: u32, a: [u64; 12]) -> Result<u64> {
         let ctx = self.window_ctx();
+        // A thread's first user32 call gives it its queue, as Windows makes a
+        // thread a GUI thread at its first win32k call (run r2,
+        // com-left-*-thread-message: a thread message to the caller itself).
+        self.ensure_queue(ctx.tid);
         match operation {
             op::REGISTER => {
                 let mut class = model::Class::read(&*self.mem, a[0], ctx.pid)?;
-                self.callback_at(class.proc)?;
+                class.unicode = a[1] == 0;
                 if class.instance == 0 {
                     class.instance = lock(&self.modules).loaded().first().map_or(0, |m| m.base);
                 }
@@ -237,96 +650,216 @@ impl<H: Host> Runtime<H> {
                 Ok(1)
             }
             op::CREATE => self.create_window(a),
-            op::DESTROY => self.destroy_window(a[0]),
+            op::CREATE_DONE => self.create_done(a[0], a[1] != 0),
+            op::DESTROY => self.destroy_begin(a[0]),
+            op::DESTROY_DONE => {
+                lock(&self.windows).windows.owned(a[0], ctx)?;
+                self.rollback_window(a[0]);
+                Ok(1)
+            }
             op::SHOW => self.show_window(a[0], a[1]),
             op::POST => {
+                let (hwnd, message) = (a[0], a[1] as u32);
+                if sync_only(message) {
+                    return Err(Error::Win(SYNC_ONLY));
+                }
+                let now = self.now_ms();
+                let m = Message { hwnd, message, wparam: a[2], lparam: a[3], time: now as u32, ..Message::default() };
+                if hwnd == 0 {
+                    self.ensure_queue(ctx.tid);
+                    lock(&self.windows).queues.post(ctx.tid, m, now)?;
+                    return Ok(1);
+                }
                 let mut ui = lock(&self.windows);
-                let owner = if a[0] == 0 { ctx } else { ui.windows.get(a[0])?.owner };
-                ui.queues.post(
-                    owner,
-                    Message { hwnd: a[0], message: a[1] as u32, wparam: a[2], lparam: a[3], ..Message::default() },
-                )?;
+                if hwnd == HWND_BROADCAST {
+                    for (h, owner) in ui.windows.all_windows() {
+                        let _ = ui.queues.post(owner.tid, Message { hwnd: h, ..m.clone() }, now);
+                    }
+                    return Ok(1);
+                }
+                let owner = ui.windows.get(hwnd)?.owner;
+                ui.queues.post(owner.tid, m, now)?;
+                Ok(1)
+            }
+            op::POST_THREAD => {
+                let (tid, message) = (a[0] as u32, a[1] as u32);
+                if sync_only(message) {
+                    return Err(Error::Win(SYNC_ONLY));
+                }
+                let now = self.now_ms();
+                let m = Message { message, wparam: a[2], lparam: a[3], time: now as u32, ..Message::default() };
+                // A thread with no queue (run r1, send-post-thread-noqueue)
+                // and an unknown one: ERROR_INVALID_THREAD_ID.
+                lock(&self.windows).queues.post(tid, m, now).map_err(|e| if e == 1400 { INVALID_THREAD } else { e })?;
                 Ok(1)
             }
             op::QUIT => {
-                lock(&self.windows).queues.quit(ctx, a[0] as u32);
+                self.ensure_queue(ctx.tid);
+                let now = self.now_ms();
+                lock(&self.windows).queues.quit(ctx.tid, a[0] as u32, now);
                 Ok(0)
             }
-            op::PEEK | op::GET => {
-                // Probe all output bytes before removing a message.
-                let original = model::bytes(&*self.mem, a[0], 48)?;
-                self.mem.write(a[0], &original).map_err(|_| 998u32)?;
-                if a[4] & !3 != 0 {
-                    return Err(Error::Win(87));
-                }
-                loop {
-                    self.native_events();
-                    let m = {
-                        let mut ui = lock(&self.windows);
-                        if a[1] != 0 && a[1] != u64::MAX {
-                            let w = ui.windows.get(a[1])?;
-                            if w.owner != ctx {
-                                return Err(Error::Win(1400));
-                            }
-                        }
-                        ui.queues.peek(ctx, a[1], a[2] as u32, a[3] as u32, operation == op::GET || a[4] & 1 != 0)
-                    };
-                    if let Some(m) = m {
-                        self.mem.write(a[0], &m.bytes()).map_err(|_| 998u32)?;
-                        return Ok(if operation == op::GET && m.message == 0x12 { 0 } else { 1 });
-                    }
-                    if operation == op::PEEK {
-                        return Ok(0);
-                    }
-                    if self.platform.get().is_some_and(|p| p.phase() != platform::service::Phase::Running) {
-                        return Err(Error::Win(6));
-                    }
-                    blocked(|| std::thread::sleep(Duration::from_millis(4)));
-                }
-            }
+            op::PEEK => self.next(a, false),
+            op::GET => self.next(a, true),
             op::DISPATCH => {
-                let m = Message::read(&*self.mem, a[0])?;
-                if m.hwnd == 0 {
+                let (hwnd, message, wp, lp) = (a[0], a[1] as u32, a[2], a[3]);
+                let ui = lock(&self.windows);
+                // A WM_TIMER's procedure is called only for a timer that
+                // has it (run r1, timer-forged-*); a thread timer's too.
+                if message == WM_TIMER && lp != 0 {
+                    let tid = if hwnd == 0 { ctx.tid } else { ui.windows.get(hwnd).map_or(0, |w| w.owner.tid) };
+                    let ok = ui.queues.timer_proc(tid, hwnd, wp, lp);
+                    drop(ui);
+                    let kind = if ok { rec::TIMER } else { rec::EMPTY };
+                    self.write_record(a[4], [kind, hwnd, message.into(), wp, lp, lp, 0, 0])?;
                     return Ok(0);
                 }
-                {
-                    let mut ui = lock(&self.windows);
-                    ui.windows.owned(m.hwnd, ctx)?;
+                if hwnd == 0 {
+                    drop(ui);
+                    self.write_record(a[4], [rec::EMPTY, 0, 0, 0, 0, 0, 0, 0])?;
+                    return Ok(0);
                 }
-                self.wndproc(m.hwnd, m.message, m.wparam, m.lparam)
+                let w = ui.windows.get(hwnd)?;
+                if w.owner != ctx {
+                    return Err(Error::Win(model::ACCESS));
+                }
+                let (proc, unicode) = (w.proc, w.unicode);
+                drop(ui);
+                self.write_record(a[4], [rec::LOCAL, hwnd, message.into(), wp, lp, proc, proc_flags(unicode), 0])?;
+                Ok(1)
+            }
+            op::PROC => {
+                let ui = lock(&self.windows);
+                let w = ui.windows.get(a[0])?;
+                let (proc, unicode) = (w.proc, w.unicode);
+                drop(ui);
+                self.write_record(a[1], [rec::LOCAL, a[0], 0, 0, 0, proc, proc_flags(unicode), 0])?;
+                Ok(1)
             }
             op::DEFAULT => {
-                {
-                    let mut ui = lock(&self.windows);
-                    ui.windows.owned(a[0], ctx)?;
-                }
-                match a[1] as u32 {
-                    0x81 => Ok(1),
-                    0x10 => {
-                        self.destroy_window(a[0])?;
+                let message = a[1] as u32;
+                match message {
+                    WM_NCCREATE => Ok(1),
+                    WM_PAINT => {
+                        // DefWindowProc validates the window (BeginPaint and
+                        // EndPaint, Task 24); run r1, paint-validated.
+                        let mut ui = lock(&self.windows);
+                        if let Ok(w) = ui.windows.owned(a[0], ctx) {
+                            w.needs_paint = false;
+                        }
                         Ok(0)
                     }
                     _ => Ok(0),
                 }
             }
+            op::SEND => self.send(a),
+            op::SEND_WAIT => self.send_wait(a),
+            op::RECEIVED => {
+                let now = self.now_ms();
+                lock(&self.windows).queues.received(ctx.tid, a[0], a[1], now);
+                Ok(0)
+            }
+            op::REPLY => {
+                let now = self.now_ms();
+                Ok(u64::from(lock(&self.windows).queues.reply(ctx.tid, a[0], now)))
+            }
+            op::IN_SEND => Ok(u64::from(lock(&self.windows).queues.in_send(ctx.tid))),
+            op::MSGWAIT => self.msg_wait(a),
+            op::QUEUE_STATUS => {
+                let flags = a[0] as u32;
+                if flags & !qs::VALID != 0 {
+                    return Err(Error::Win(INVALID_FLAGS));
+                }
+                self.ensure_queue(ctx.tid);
+                self.native_events();
+                let now = self.now_ms();
+                let mut ui = lock(&self.windows);
+                let paint = !ui.windows.needs_paint(ctx.tid).is_empty();
+                Ok(u64::from(ui.queues.status(ctx.tid, flags, now, paint)))
+            }
+            op::INPUT_STATE => {
+                self.ensure_queue(ctx.tid);
+                let now = self.now_ms();
+                let input = qs::KEY | qs::MOUSEBUTTON;
+                Ok(u64::from(lock(&self.windows).queues.current(ctx.tid, now, false) & input != 0))
+            }
+            op::SET_TIMER => {
+                let (hwnd, id, elapse, proc) = (a[0], a[1], a[2] as u32, a[3]);
+                let tid = if hwnd == 0 { ctx.tid } else { lock(&self.windows).windows.get(hwnd)?.owner.tid };
+                self.ensure_queue(tid);
+                let now = self.now_ms();
+                let got = lock(&self.windows).queues.set_timer(tid, hwnd, id, elapse, proc, now).ok_or(1400u32)?;
+                // A window timer returns its id, 1 for id 0 (run r1, timer-set-zero-id).
+                Ok(if hwnd != 0 && got == 0 { 1 } else { got })
+            }
+            op::KILL_TIMER => {
+                let (hwnd, id) = (a[0], a[1]);
+                let mut ui = lock(&self.windows);
+                let tid = if hwnd == 0 { ctx.tid } else { ui.windows.get(hwnd)?.owner.tid };
+                Ok(u64::from(ui.queues.kill_timer(tid, hwnd, id)))
+            }
+            op::MESSAGE_INFO => {
+                let ui = lock(&self.windows);
+                let Some(q) = ui.queues.queue(ctx.tid) else { return Ok(0) };
+                Ok(match a[0] {
+                    0 => u64::from(q.last.time),
+                    1 => u64::from((q.last.x as u32 & 0xffff) | ((q.last.y as u32 & 0xffff) << 16)),
+                    _ => 0,
+                })
+            }
+            op::IS_UNICODE => Ok(lock(&self.windows).windows.get(a[0]).map_or(0, |w| u64::from(w.unicode))),
+            op::CALL_PROC => match lock(&self.windows).windows.resolve_proc(a[0]) {
+                Some((proc, unicode)) => {
+                    self.write_record(a[1], [rec::LOCAL, 0, 0, 0, 0, proc, proc_flags(unicode), 0])?;
+                    Ok(1)
+                }
+                None => {
+                    self.write_record(a[1], [rec::EMPTY, 0, 0, 0, 0, a[0], 0, 0])?;
+                    Ok(0)
+                }
+            },
+            op::TIMER_PROC => {
+                let ui = lock(&self.windows);
+                let tid = if a[0] == 0 { ctx.tid } else { ui.windows.get(a[0]).map_or(0, |w| w.owner.tid) };
+                Ok(u64::from(ui.queues.timer_proc(tid, a[0], a[1], a[2])))
+            }
+            op::QUEUE => {
+                self.ensure_queue(ctx.tid);
+                Ok(1)
+            }
             op::LONG | op::CLASS_LONG => {
                 let index = a[1] as i32;
                 let width = if a[4] == 4 { 4 } else { 8 };
+                let want_unicode = a[5] == 0;
+                let mut ui = lock(&self.windows);
                 if a[2] != 0 {
                     if operation == op::CLASS_LONG {
                         return Err(Error::Win(50));
                     }
                     if index == -4 {
-                        self.callback_at(a[3])?;
+                        let (proc, unicode) = ui.windows.resolve_proc(a[3]).unwrap_or((a[3], want_unicode));
+                        let w = ui.windows.owned(a[0], ctx)?;
+                        let (old, old_unicode) = (w.proc, w.unicode);
+                        w.proc = proc;
+                        w.unicode = unicode;
+                        return Ok(ui.windows.proc_value(old, old_unicode, want_unicode, false));
                     }
-                    Ok(lock(&self.windows).windows.set_long(a[0], ctx, index, a[3], width)?)
+                    Ok(ui.windows.set_long(a[0], ctx, index, a[3], width)?)
+                } else if operation == op::LONG {
+                    if index == -4 {
+                        let w = ui.windows.get(a[0])?;
+                        let (proc, unicode) = (w.proc, w.unicode);
+                        return Ok(ui.windows.proc_value(proc, unicode, want_unicode, false));
+                    }
+                    Ok(ui.windows.long(a[0], index, width)?)
                 } else {
-                    let ui = lock(&self.windows);
-                    Ok(if operation == op::LONG {
-                        ui.windows.long(a[0], index, width)?
-                    } else {
-                        ui.windows.class_long(a[0], index, width)?
-                    })
+                    if index == -24 {
+                        let class = ui.windows.get(a[0])?.class;
+                        let c = ui.windows.class(class)?;
+                        let (proc, unicode) = (c.proc, c.unicode);
+                        return Ok(ui.windows.proc_value(proc, unicode, want_unicode, true));
+                    }
+                    Ok(ui.windows.class_long(a[0], index, width)?)
                 }
             }
             op::TRANSLATE => {

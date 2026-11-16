@@ -103,6 +103,17 @@ standard marshaling of IUnknown, IClassFactory and IStream between
 apartments, `CoWaitForMultipleHandles`, BSTR, VARIANT, SAFEARRAY and error
 objects. Out-of-process servers and DCOM are not supported.
 
+Window messages (D329 to D334): `user32.dll` sends between threads
+(SendMessage, SendMessageTimeout, notify and callback sends, ReplyMessage,
+InSendMessageEx), with a waiting sender serving the sends it receives;
+MsgWaitForMultipleObjects(Ex), WaitMessage and GetMessage wait on the
+thread's queue in the sync engine without polling; window and thread
+timers and WM_PAINT are generated in Windows' order; ANSI and Unicode
+classes and window procedures convert text and character messages. Window
+procedures are called by user32 itself, so exceptions behave as on
+Windows. An STA's COM waits serve sent messages. Messages do not cross
+processes.
+
 Known folders and the shell path helpers (D325 to D327): a new
 `shell32.dll` answers `SHGetKnownFolderPath`, `SHGetFolderPath` and their
 relatives from the prefix registry (User Shell Folders, `ProfileList`) and

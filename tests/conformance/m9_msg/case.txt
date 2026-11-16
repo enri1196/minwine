@@ -1,0 +1,18 @@
+# M9 Task 23 (D329 to D334): window messages, self-checking
+# (tests/guest-progs/m9_msg.c). The fixture runs the native probe
+# (m9_msg_probe.exe beside it) and compares each line with the line of the
+# same name native probe run r2 printed
+# (docs/m9-evidence/task23-msg-probe-r2-windows), under the stated rules:
+# same-thread and cross-thread sends, replies, timeouts, notify and
+# callback sends, reciprocal sends, SMTO_BLOCK, destroyed windows and ended
+# threads, queue status bits, MsgWaitForMultipleObjects(Ex), timers, paint
+# and their priority, a nested modal loop, ANSI and Unicode classes and
+# procedures, CoWaitForMultipleHandles in an STA and the MTA, exceptions
+# leaving window and timer procedures. No goldens.
+exe = m9_msg.exe
+files = m9_msg_probe.exe
+since = M9
+oracle = no
+timeout-seconds = 300
+profiles = nested-wayland physical-desktop native-windows
+release-profiles = nested-wayland native-windows
