@@ -1632,3 +1632,28 @@ guest memory. Guest-visible details:
   to the compiled context, whose entry names the ProgID and DLL by offset
   (D319).
 
+
+## M9 known folders and path helpers (D325 to D327)
+
+No new call: shell32 makes known-folder paths from the prefix registry and
+the process environment; the path helpers work on the caller's buffers.
+Guest-visible details:
+
+- **Exports.** kernelbase has the shlwapi `Path*` helpers (A and W) and
+  every `PathCch*` function; shlwapi forwards its `Path*` helpers to them
+  and has its own `PathIsDirectoryA/W`; shell32 has
+  `SHGetKnownFolderPath`, `SHSetKnownFolderPath`, `SHGetFolderPathA/W` and
+  `SHGetSpecialFolderPathA/W` only (D325).
+- **A new prefix** has the directories a new Windows profile has
+  (`crates/shell/src/known_table.rs`'s `new_profile` folders) for the
+  prefix user and `C:\Users\Default`, Public, ProgramData's Start menu,
+  `Program Files (x86)`, `Windows\SysWOW64`, `Fonts` and `resources`;
+  they are made where missing once per prefix and user, remembered by
+  `<prefix>/.known-folders-1-<user>` (D326).
+- **Registry seed level 3**: HKCU and HKLM `User Shell Folders` and
+  `Shell Folders`, `ProfileList`'s `Default`, `ProgramData` and `Public`,
+  and `CurrentVersion`'s Program Files values (`crates/registry/src/seed.rs`).
+- **Environment**: `ALLUSERSPROFILE`, `APPDATA`, `LOCALAPPDATA`, `PUBLIC`,
+  `HOMEDRIVE`, `HOMEPATH`, `ProgramFiles(x86)`, `ProgramW6432`,
+  `CommonProgramFiles`, `CommonProgramFiles(x86)` and `CommonProgramW6432`
+  join the guest environment, the per-user ones for the prefix user.

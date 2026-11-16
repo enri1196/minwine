@@ -494,7 +494,9 @@ static void logon_environment(void) {
 }
 
 /// What the probe's redirect family leaves (natively too, run r2): its
-/// Playlists value and Public Music's, restored to a new profile's.
+/// Playlists value, Public Music's, and on Windows My Music as the
+/// REG_DWORD the probe wrote (Windows' cache skips the probe's final
+/// restore, D326), restored to a new profile's.
 static void restore_registry(void) {
     typedef LONG(WINAPI * open_fn)(HKEY, LPCWSTR, DWORD, REGSAM, HKEY *);
     typedef LONG(WINAPI * set_fn)(HKEY, LPCWSTR, DWORD, DWORD, const BYTE *, DWORD);
@@ -518,6 +520,20 @@ static void restore_registry(void) {
             rd(h, L"{DE92C1C7-837F-4F69-A3BB-86E631204A23}");
             rc(h);
         }
+    static WCHAR music[MAX_PATH + 16];
+    DWORD n = GetEnvironmentVariableW(L"USERPROFILE", music, MAX_PATH);
+    const WCHAR *m = L"\\Music", *um = L"%USERPROFILE%\\Music";
+    for (unsigned i = 0; m[i] && n; i++)
+        music[n++] = m[i];
+    music[n] = 0;
+    if (n && ro(HKEY_CURRENT_USER, k, 0, KEY_ALL_ACCESS, &h) == 0) {
+        rs(h, L"My Music", 0, REG_EXPAND_SZ, (const BYTE *)um, 2 * 20);
+        rc(h);
+    }
+    if (n && ro(HKEY_CURRENT_USER, sf, 0, KEY_ALL_ACCESS, &h) == 0) {
+        rs(h, L"My Music", 0, REG_SZ, (const BYTE *)music, 2 * (n + 1));
+        rc(h);
+    }
     const WCHAR *mv = L"%PUBLIC%\\Music", *sv = L"C:\\Users\\Public\\Music";
     if (ro(HKEY_LOCAL_MACHINE, k, 0, KEY_ALL_ACCESS, &h) == 0) {
         rs(h, L"CommonMusic", 0, REG_EXPAND_SZ, (const BYTE *)mv, 2 * 15);

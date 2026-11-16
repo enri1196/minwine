@@ -117,7 +117,9 @@ fn builds_a_freestanding_exe() {
     let env = h.peek_u64(params + pp::ENVIRONMENT as u64);
     let env_size = h.peek_u64(params + pp::ENVIRONMENT_SIZE as u64) as usize;
     let env = wide(&h.peek(env, env_size));
-    assert!(env.starts_with("COMPUTERNAME=MINWINE\0EXTRA=1\0NUMBER_OF_PROCESSORS=4\0"), "{env:?}");
+    assert!(env.starts_with("ALLUSERSPROFILE=C:\\ProgramData\0"), "sorted by name: {env:?}");
+    assert!(env.contains("\0COMPUTERNAME=MINWINE\0EXTRA=1\0HOMEDRIVE=C:\0"), "{env:?}");
+    assert!(env.contains("\0NUMBER_OF_PROCESSORS=4\0"), "{env:?}");
     assert_eq!(h.peek(p.peb + peb::NUMBER_OF_PROCESSORS as u64, 4), 4u32.to_le_bytes(), "same count as the env");
     assert!(env.ends_with("\0\0"));
 

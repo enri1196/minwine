@@ -103,6 +103,16 @@ standard marshaling of IUnknown, IClassFactory and IStream between
 apartments, `CoWaitForMultipleHandles`, BSTR, VARIANT, SAFEARRAY and error
 objects. Out-of-process servers and DCOM are not supported.
 
+Known folders and the shell path helpers (D325 to D327): a new
+`shell32.dll` answers `SHGetKnownFolderPath`, `SHGetFolderPath` and their
+relatives from the prefix registry (User Shell Folders, `ProfileList`) and
+the process environment, creates folders on request and redirects them
+with `SHSetKnownFolderPath`; a new prefix has the folders of a new Windows
+profile. kernelbase has shlwapi's `Path*` helpers and the `PathCch*`
+functions, which reproduce a native Windows run case for case; a new
+`shlwapi.dll` forwards to them. File associations, shell execution, ID
+lists and the rest of the desktop shell are not provided.
+
 Application manifests (an exe's `RT_MANIFEST` resource, else
 `<exe>.manifest`) are read before any guest code runs (D313, D314): their
 `supportedOS` decides what `GetVersionEx` and `VerifyVersionInfo` report,
