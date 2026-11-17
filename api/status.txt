@@ -2850,3 +2850,23 @@ shcore.dll GetProcessDpiAwareness                   partial  tests=conformance:m
 shcore.dll GetScaleFactorForDevice                  partial  tests=conformance:m9_dpi   # the primary monitor's
 shcore.dll GetScaleFactorForMonitor                 partial  tests=conformance:m9_dpi
 shcore.dll SetProcessDpiAwareness                   partial  tests=conformance:m9_dpi
+
+# M9 Task 04 follow-up (D344): window state, text, parents and class longs;
+# rules from native probe runs r1/r2 of m9_wnd_state_probe.
+user32.dll IsWindow                                 partial  tests=conformance:m9_wnd_state,runtime::dispatch::tests::windows   # this process's windows; a 32-bit-truncated HWND is not a window here (D344)
+user32.dll IsWindowVisible                          partial  tests=conformance:m9_wnd_state,runtime::dispatch::tests::windows   # the window's own WS_VISIBLE: no parent or owner exists yet (Task 26)
+user32.dll IsWindowEnabled                          tested   tests=conformance:m9_wnd_state,runtime::dispatch::tests::windows,nt_layer::windows
+user32.dll EnableWindow                             partial  tests=conformance:m9_wnd_state,nt_layer::windows   # WM_CANCELMODE, WS_DISABLED, WM_ENABLE as Windows; no focus to move (Task 26)
+user32.dll GetWindowThreadProcessId                 partial  tests=conformance:m9_wnd_state,runtime::dispatch::tests::windows   # the desktop window gives 0 and process 0 (D344)
+user32.dll GetParent                                partial  tests=conformance:m9_wnd_state,runtime::dispatch::tests::windows   # no child or owned windows exist yet: 0 (Task 26)
+user32.dll SetParent                                partial  tests=conformance:m9_wnd_state,runtime::dispatch::tests::windows   # to the desktop only, with no hide and show; a real parent is ERROR_INVALID_PARAMETER (D344, Task 26)
+user32.dll GetWindowTextW                           tested   tests=conformance:m9_wnd_state,nt_layer::windows
+user32.dll SetWindowTextW                           tested   tests=conformance:m9_wnd_state,nt_layer::windows
+user32.dll GetWindowTextA                           tested   tests=conformance:m9_wnd_state   # post-M9 row; the same code as GetWindowTextW
+user32.dll SetWindowTextA                           partial  tests=conformance:m9_wnd_state   # post-M9 row; through WM_SETTEXT's A/W conversion (D332), not probed on its own
+user32.dll GetWindowTextLengthW                     tested   tests=conformance:m9_wnd_state   # post-M9 row
+user32.dll GetWindowTextLengthA                     tested   tests=conformance:m9_wnd_state   # post-M9 row; SBCS code pages
+user32.dll SetClassLongW                            partial  tests=conformance:m9_wnd_state,nt_layer::windows   # cursor and icon values must be 0: no cursor or icon objects yet (Task 26)
+user32.dll SetClassLongPtrW                         partial  tests=conformance:m9_wnd_state,nt_layer::windows   # cursor and icon values must be 0 (Task 26); a menu name copy is kept for the process
+user32.dll SetClassLongA                            partial  tests=nt_layer::windows   # post-M9 row; as SetClassLongW in the ANSI character set
+user32.dll SetClassLongPtrA                         partial  tests=conformance:m9_wnd_state,nt_layer::windows   # post-M9 row; as SetClassLongPtrW

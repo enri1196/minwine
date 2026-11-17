@@ -1860,3 +1860,30 @@ Guest-visible details:
 - **A NULL output** of GetMonitorInfo, GetScaleFactorForMonitor,
   GetProcessDpiAwareness or AdjustWindowRect(Ex) faults in the guest, as on
   Windows.
+
+## M9 window state, text and parents (D344)
+
+The M9 Task 04 follow-up appends operations 90 to 93 to the window bridge
+(call 83, `nt_types::window`), and gives `CLASS_LONG` (13) a set form.
+
+| op | function | arguments |
+|---|---|---|
+| 90 | IsWindow, IsWindowVisible, IsWindowEnabled, GetWindowThreadProcessId, GetParent | HWND, selector (`nt_types::window::query`) |
+| 91 | EnableWindow's style change | HWND, enable; value 1 if the window was disabled |
+| 92 | the window text (UTF-16) | HWND, selector (`text::SET` string or 0, `GET` buffer and count, `LENGTH`) |
+| 93 | SetParent | HWND, parent; value the previous parent |
+| 13 | SetClassLong(Ptr)A/W | HWND, index, 1 (set), value, width (4 or 8), ANSI |
+
+Guest-visible details:
+
+- **IsWindow** leaves the last error alone; every other query of a bad
+  window sets ERROR_INVALID_WINDOW_HANDLE.
+- **The text** lives in the host window record; DefWindowProc's
+  WM_NCCREATE, WM_SETTEXT, WM_GETTEXT and WM_GETTEXTLENGTH use operation
+  92, DefWindowProcA in the ANSI code page. Each new text is the SDL
+  window's title (the platform service's `Title` command).
+- **SetParent** answers the desktop window (`0x10010`) for a top-level
+  window set to NULL or the desktop and refuses a real parent with
+  ERROR_INVALID_PARAMETER (no child windows yet, Task 26).
+- **SetClassLongPtr(GCLP_MENUNAME)** passes a process-heap copy of a menu
+  name string, which the class keeps.

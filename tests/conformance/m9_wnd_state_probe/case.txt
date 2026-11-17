@@ -1,0 +1,16 @@
+# M9 Task 04 follow-up (D344): an observation-only probe of window state
+# and text (tests/guest-progs/m9_wnd_state_probe.c): IsWindow,
+# IsWindowVisible, EnableWindow and IsWindowEnabled with their messages,
+# GetWindowThreadProcessId, the window text through CreateWindowEx,
+# DefWindowProc, SetWindowText and GetWindowText (truncation, A/W),
+# GetParent and SetParent, and SetClassLong(Ptr). No verdict and no golden:
+# every line is an observe line. Native Windows only: its values settle
+# D344. Native runs r1 (44077468717, no hashes: the run failed after the
+# probe) and r2 (44079918869).
+exe = m9_wnd_state_probe.exe
+since = M9
+oracle = no
+timeout-seconds = 200
+profiles = native-windows
+release-profiles = native-windows
+windows-evidence = docs/m9-evidence/task04-wnd-state-probe-r2-windows

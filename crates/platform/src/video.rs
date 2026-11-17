@@ -45,6 +45,11 @@ pub enum Command {
     Destroy {
         id: u64,
     },
+    /// The window's title (its window text, M9 Task 04 follow-up, D344).
+    Title {
+        id: u64,
+        title: String,
+    },
     /// The primary display's desktop size and refresh rate, for
     /// GetDeviceCaps (Task 25 owns monitor topology).
     Display,
@@ -67,6 +72,7 @@ impl Command {
             Self::Displays => return Ok(encode_displays(&owner.displays()?)),
             Self::Show { id, visible } => owner.show_window(id, visible)?,
             Self::Destroy { id } => owner.destroy_window(id),
+            Self::Title { id, title } => owner.set_title(id, &title)?,
             Self::Display => {
                 let (w, h, hz) = owner.display()?;
                 return Ok([w, h, hz].iter().flat_map(|v| v.to_le_bytes()).collect());

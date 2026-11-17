@@ -210,7 +210,48 @@ pub const WINDOW_STATE: u32 = 88;
 /// 1 the new DPI, 2 1 for per-monitor v2 (WM_GETDPISCALEDSIZE first); RECT
 /// the suggested window rectangle.
 pub const DPI_CHANGE: u32 = 89;
-pub const LAST: u32 = DPI_CHANGE;
+
+// M9 Task 04 follow-up (D344): window state, window text and parents.
+
+/// `[hwnd, which]`: a window's state ([`query`] selectors); the value is
+/// the answer, with the Win32 error of a bad window.
+pub const QUERY: u32 = 90;
+/// `[hwnd, enable]`: EnableWindow's style change, made only when the state
+/// changes; the value is 1 if the window was disabled before.
+pub const ENABLE: u32 = 91;
+/// `[hwnd, selector, ptr, count]`: the window's text ([`text`] selectors).
+pub const TEXT: u32 = 92;
+/// `[hwnd, parent]`: SetParent; the value is the previous parent (the
+/// desktop window for a top-level window).
+pub const SET_PARENT: u32 = 93;
+pub const LAST: u32 = SET_PARENT;
+
+/// [`QUERY`] selectors.
+pub mod query {
+    /// IsWindow: 1 for a window of this process, 0 (no error) otherwise.
+    pub const IS_WINDOW: u64 = 0;
+    /// IsWindowVisible: WS_VISIBLE on the window and every ancestor.
+    pub const VISIBLE: u64 = 1;
+    /// IsWindowEnabled: no WS_DISABLED.
+    pub const ENABLED: u64 = 2;
+    /// GetWindowThreadProcessId's thread id.
+    pub const THREAD: u64 = 3;
+    /// GetWindowThreadProcessId's process id.
+    pub const PROCESS: u64 = 4;
+    /// GetParent: the parent of a child, the owner of a popup, else 0.
+    pub const PARENT: u64 = 5;
+}
+
+/// [`TEXT`] selectors. The text is UTF-16; user32 converts for ANSI.
+pub mod text {
+    /// `[ptr or 0]`: set the text (a NUL-terminated string, 0 for empty).
+    pub const SET: u64 = 0;
+    /// `[buffer, count]`: copy at most `count - 1` units and a NUL; the
+    /// value is the units copied (0 and nothing written for count 0).
+    pub const GET: u64 = 1;
+    /// The text's length in units.
+    pub const LENGTH: u64 = 2;
+}
 
 /// [`DPI`] selectors.
 pub mod dpi {

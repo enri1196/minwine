@@ -318,6 +318,16 @@ impl Owner {
         }
     }
 
+    /// Window `id`'s title (a window's text, D344); text after a NUL is
+    /// left out.
+    pub fn set_title(&mut self, id: u64, title: &str) -> Result<(), String> {
+        let p = *self.windows.get(&id).ok_or("unknown native window")?;
+        let title = std::ffi::CString::new(title.split('\0').next().unwrap_or("")).map_err(|_| "NUL in title")?;
+        // SAFETY: live SDL window, current original-main owner; the title is
+        // copied by SDL before the call returns.
+        if unsafe { sdl3_sys::video::SDL_SetWindowTitle(p, title.as_ptr()) } { Ok(()) } else { Err(last_error()) }
+    }
+
     /// Compositor fullscreen on or off: the desktop mode, never a display
     /// mode change (D342).
     pub fn set_fullscreen(&mut self, id: u64, on: bool) -> Result<(), String> {
