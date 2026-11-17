@@ -75,6 +75,7 @@ ntdll! {
     fn NtFlushBuffersFile(file: u64, iosb: u64) -> u32;
     fn NtCancelIoFileEx(file: u64, request: u64, iosb: u64) -> u32;
     fn NtCancelIoFile(file: u64, iosb: u64) -> u32;
+    fn NtCancelSynchronousIoFile(thread: u64, request: u64, iosb: u64) -> u32;
     fn NtCreateNamedPipeFile(handle: u64, access: u32, oa: u64, iosb: u64, share: u32, disposition: u32, options: u32, pipe_type: u32, read_mode: u32, completion: u32, max_instances: u32, inbound: u32, outbound: u32, timeout: u64) -> u32;
     fn NtFsControlFile(file: u64, event: u64, apc: u64, ctx: u64, iosb: u64, code: u32, input: u64, input_len: u32, output: u64, output_len: u32) -> u32;
     fn NtNotifyChangeDirectoryFileEx(file: u64, event: u64, apc: u64, ctx: u64, iosb: u64, buffer: u64, length: u32, filter: u32, watch_tree: u8, class: u32) -> u32;

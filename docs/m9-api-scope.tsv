@@ -1525,7 +1525,7 @@ api-ms-win-core-io-l1-1-0.dll	GetQueuedCompletionStatus	core	later	tested	T12	M9
 api-ms-win-core-io-l1-1-0.dll	GetQueuedCompletionStatusEx	core	later	tested	T12	M9-bounded	iocp-threadpool-io	iocp
 api-ms-win-core-io-l1-1-0.dll	PostQueuedCompletionStatus	core	later	tested	T12	M9-bounded	iocp-threadpool-io	iocp
 api-ms-win-core-io-l1-1-1.dll	CancelIo	core	later	tested	T11	M9-bounded	overlapped-win32	overlapped
-api-ms-win-core-io-l1-1-1.dll	CancelSynchronousIo	core	wontfix	missing	T11	wontfix-kept	overlapped-win32	overlapped
+api-ms-win-core-io-l1-1-1.dll	CancelSynchronousIo	core	M9	partial	T11	M9	overlapped-win32	overlapped
 api-ms-win-core-io-l1-1-1.dll	GetOverlappedResultEx	core	later	tested	T11	M9-bounded	overlapped-win32	overlapped
 api-ms-win-core-job-l1-1-0.dll	IsProcessInJob	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-job-l2-1-0.dll	AssignProcessToJobObject	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -7533,7 +7533,7 @@ kernel32.dll	CalloutOnFiberStack	core	later	missing	POST	post-M9	tier-default-po
 kernel32.dll	CancelDeviceWakeupRequest	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	CancelIo	core	later	tested	T11	M9-bounded	overlapped-win32	overlapped
 kernel32.dll	CancelIoEx	core	M8	partial	T11	M9-owned-earlier	overlapped-win32	overlapped
-kernel32.dll	CancelSynchronousIo	core	wontfix	missing	T11	wontfix-kept	overlapped-win32	overlapped
+kernel32.dll	CancelSynchronousIo	core	M9	partial	T11	M9	overlapped-win32	overlapped
 kernel32.dll	CancelThreadpoolIo	core	later	tested	T12	M9-bounded	iocp-threadpool-io	iocp
 kernel32.dll	CancelTimerQueueTimer	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	CancelWaitableTimer	core	later	tested	T08	M9-bounded	timers-scheduler	timers
@@ -9084,6 +9084,7 @@ kernelbase.dll	CallNamedPipeW	core	later	partial	T15	M9-bounded	pipes-named-anon
 kernelbase.dll	CallbackMayRunLong	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	CancelIo	core	later	tested	T11	M9-bounded	overlapped-win32	overlapped
 kernelbase.dll	CancelIoEx	core	M8	partial	T11	M9-owned-earlier	overlapped-win32	overlapped
+kernelbase.dll	CancelSynchronousIo	core	M9	partial	T11	M9	overlapped-win32	overlapped
 kernelbase.dll	CancelWaitableTimer	core	later	tested	T08	M9-bounded	timers-scheduler	timers
 kernelbase.dll	CloseConsoleHandle	core	M4	implemented	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	CloseHandle	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
@@ -11565,7 +11566,7 @@ ntdll.dll	NtCallbackReturn	core	wontfix	missing	POST	post-M9	tier-default-post-m
 ntdll.dll	NtCancelDeviceWakeupRequest	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtCancelIoFile	core	later	tested	T11	M9-bounded	overlapped-win32	overlapped
 ntdll.dll	NtCancelIoFileEx	core	M8	partial	T11	M9-owned-earlier	overlapped-win32	overlapped
-ntdll.dll	NtCancelSynchronousIoFile	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	NtCancelSynchronousIoFile	core	M9	partial	T11	M9	overlapped-win32	overlapped
 ntdll.dll	NtCancelTimer	core	later	partial	T08	M9-bounded	timers-scheduler	timers
 ntdll.dll	NtCancelTimer2	core	later	missing	T08	M9-bounded	timers-scheduler	timers
 ntdll.dll	NtCancelWaitCompletionPacket	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -13190,7 +13191,7 @@ ntdll.dll	ZwCallbackReturn	core	wontfix	missing	POST	post-M9	tier-default-post-m
 ntdll.dll	ZwCancelDeviceWakeupRequest	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwCancelIoFile	core	later	tested	T11	M9-bounded	overlapped-win32	overlapped
 ntdll.dll	ZwCancelIoFileEx	core	M8	partial	T11	M9-owned-earlier	overlapped-win32	overlapped
-ntdll.dll	ZwCancelSynchronousIoFile	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	ZwCancelSynchronousIoFile	core	M9	partial	T11	M9	overlapped-win32	overlapped
 ntdll.dll	ZwCancelTimer	core	later	partial	T08	M9-bounded	timers-scheduler	timers
 ntdll.dll	ZwCancelTimer2	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwCancelWaitCompletionPacket	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked

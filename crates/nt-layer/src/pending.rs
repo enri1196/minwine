@@ -108,6 +108,9 @@ pub enum Operation {
     Control { code: u32, input: Vec<u8>, length: usize, source: Option<SourceFile> },
     /// `NtNotifyChangeKey` (D306): no data; the registry completes it.
     KeyNotify,
+    /// `NtFlushBuffersFile` of a file (D361): no data; the reactor's
+    /// `fdatasync`, which its caller waits for.
+    Flush,
 }
 
 /// The source file of a range copy (D302), compared by identity.
@@ -136,7 +139,7 @@ impl Operation {
                 *length
             }
             Operation::Write { data, .. } => data.len(),
-            Operation::Listen | Operation::KeyNotify => 0,
+            Operation::Listen | Operation::KeyNotify | Operation::Flush => 0,
         }
     }
 }
@@ -283,8 +286,26 @@ pub enum CancelOutcome {
     /// Its executor cannot cancel (the blocking executor): the operation
     /// ends normally.
     NotCancellable,
+    /// Its calling thread holds it, trying it without waiting before it
+    /// hands it to the executor (D361): found. Unless that try completes
+    /// it, it ends `STATUS_CANCELLED` at the hand-off, with no transfer.
+    Deferred,
     /// It is already terminal.
     TooLate,
+}
+
+impl CancelOutcome {
+    /// Did the cancel reach a request that was not yet terminal (what
+    /// `NtCancelIoFileEx` and `NtCancelSynchronousIoFile` count as found)?
+    pub fn found(&self) -> bool {
+        matches!(
+            self,
+            CancelOutcome::Cancelled
+                | CancelOutcome::Requested(_)
+                | CancelOutcome::AlreadyRequested
+                | CancelOutcome::Deferred
+        )
+    }
 }
 
 /// Refused transitions.
@@ -375,6 +396,50 @@ enum Cancel {
     Outstanding(u32),
     /// Its completion came back (`true`: the executor found the operation).
     Done(bool),
+    /// Asked while the calling thread held the operation (D361): its
+    /// hand-off to the executor ends it instead.
+    Early,
+}
+
+/// How a calling thread waits for its own request on the executor (D361):
+/// the executor's terminal completion is handed to it instead of being
+/// published from the executor's thread, and the caller publishes it as an
+/// immediate request.
+#[derive(Debug, Default)]
+pub struct Waiter {
+    slot: std::sync::Mutex<Option<Completion>>,
+    ready: std::sync::Condvar,
+}
+
+impl Waiter {
+    /// Hand the completion over and wake the caller.
+    pub fn deliver(&self, c: Completion) {
+        *self.slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(c);
+        self.ready.notify_all();
+    }
+
+    /// Wait for the completion, without the NT-layer lock. Not alertable
+    /// (the blocking executor's waits never were).
+    pub fn wait(&self) -> Completion {
+        let mut slot = self.slot.lock().unwrap_or_else(|e| e.into_inner());
+        loop {
+            if let Some(c) = slot.take() {
+                return c;
+            }
+            slot = self.ready.wait(slot).unwrap_or_else(|e| e.into_inner());
+        }
+    }
+}
+
+/// What a request its calling thread waits for does differently (D361).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Waited {
+    /// The last close of its file object cancels it (D255's rule), else the
+    /// operation goes on, as the blocking executor's did.
+    pub close_cancels: bool,
+    /// It resets and sets an asynchronous file object's own event (D260); a
+    /// flush does not.
+    pub file_event: bool,
 }
 
 /// One request.
@@ -399,6 +464,13 @@ pub struct Request {
     /// The call returned `STATUS_PENDING`: the caller learns the outcome
     /// only through the publication.
     pended: bool,
+    /// The calling thread waits for it (D361), and how.
+    waited: Option<Waited>,
+    /// The calling thread holds the operation: it is trying it before it
+    /// hands it to the executor (D361).
+    held: bool,
+    /// Where the executor's completion goes while the caller waits (D361).
+    waiter: Option<std::sync::Arc<Waiter>>,
     reserved: usize,
     result: Option<Result<(NtStatus, u64), NtStatus>>,
     staging: Option<Vec<u8>>,
@@ -574,6 +646,9 @@ impl Requests {
             cancellable: p.cancellable,
             cancel: Cancel::None,
             pended: false,
+            waited: None,
+            held: false,
+            waiter: None,
             reserved: need,
             result: None,
             staging: None,
@@ -582,6 +657,45 @@ impl Requests {
         self.live += 1;
         self.staged += need;
         Ok(RequestId { index, generation: slot.generation })
+    }
+
+    /// Its calling thread waits for it on the executor (D361), trying it
+    /// first: from its submission until [`Requests::hand_off`], a cancel
+    /// finds it held by the caller ([`CancelOutcome::Deferred`]). Only
+    /// before the submission.
+    pub fn set_waited(&mut self, id: RequestId, w: Waited) -> Result<(), IoError> {
+        let r = self.get_mut(id)?;
+        if r.state != State::Prepared {
+            return Err(IoError::WrongState(r.state));
+        }
+        r.waited = Some(w);
+        r.held = true;
+        Ok(())
+    }
+
+    /// The calling thread gives a waited request to the executor (D361):
+    /// `Ok(())` and the completion will go to `waiter`, or `Err(())` if a
+    /// cancel came while the caller held it: the request then ends
+    /// `STATUS_CANCELLED`, which the caller completes. Only for a submitted
+    /// waited request.
+    pub fn hand_off(&mut self, id: RequestId, waiter: std::sync::Arc<Waiter>) -> Result<Result<(), ()>, IoError> {
+        let r = self.get_mut(id)?;
+        if r.state != State::Submitted || r.waited.is_none() || !r.held {
+            return Err(IoError::WrongState(r.state));
+        }
+        r.held = false;
+        if r.cancel == Cancel::Early {
+            r.cancel = Cancel::Done(true);
+            return Ok(Err(()));
+        }
+        r.waiter = Some(waiter);
+        Ok(Ok(()))
+    }
+
+    /// The waiter of a request its caller waits for on the executor
+    /// (D361), taken: the executor's completion goes there, once.
+    pub fn take_waiter(&mut self, id: RequestId) -> Option<std::sync::Arc<Waiter>> {
+        self.get_mut(id).ok()?.waiter.take()
     }
 
     /// Prepared -> Submitted: reset the event (before the operation begins,
@@ -596,7 +710,7 @@ impl Requests {
             n.reset_event(e);
         }
         // An asynchronous file object's own event goes with it (D260).
-        if let Some(e) = file_signal(&r.file) {
+        if let Some(e) = file_signal(&r.file).filter(|_| r.waited.is_none_or(|w| w.file_event)) {
             n.reset_event(e);
         }
         r.state = State::Submitted;
@@ -652,12 +766,17 @@ impl Requests {
                     | Operation::Listen
                     | Operation::Notify { .. }
                     | Operation::Control { .. }
-                    | Operation::KeyNotify => Vec::new(),
+                    | Operation::KeyNotify
+                    | Operation::Flush => Vec::new(),
                 });
                 CancelOutcome::Cancelled
             }
-            (State::Submitted, Cancel::Outstanding(_)) => CancelOutcome::AlreadyRequested,
+            (State::Submitted, Cancel::Outstanding(_) | Cancel::Early) => CancelOutcome::AlreadyRequested,
             (State::Submitted, _) if !r.cancellable => CancelOutcome::NotCancellable,
+            (State::Submitted, _) if r.held => {
+                r.cancel = Cancel::Early;
+                CancelOutcome::Deferred
+            }
             (State::Submitted, _) => {
                 r.cancel = Cancel::Outstanding(serial);
                 CancelOutcome::Requested(CancelTicket { request: id, serial })
@@ -683,9 +802,25 @@ impl Requests {
     }
 
     /// Request cancellation of every live request on `file` (its last handle
-    /// closed, D255). The tickets for the executor.
+    /// closed, D255), except a waited one whose close does not cancel it
+    /// (D361). The tickets for the executor.
     pub fn cancel_file(&mut self, file: &std::sync::Arc<crate::FileObject>) -> Vec<(RequestId, CancelOutcome)> {
-        self.cancel_where(|r| matches!(&r.file, Object::File(f) if std::sync::Arc::ptr_eq(f, file)))
+        self.cancel_where(|r| {
+            matches!(&r.file, Object::File(f) if std::sync::Arc::ptr_eq(f, file))
+                && r.waited.is_none_or(|w| w.close_cancels)
+        })
+    }
+
+    /// `NtCancelSynchronousIoFile` (D362): request cancellation of the
+    /// synchronous request thread `tid` waits in, or only the one whose
+    /// `IO_STATUS_BLOCK` is at `io_status`.
+    pub fn cancel_synchronous(&mut self, tid: u32, io_status: Option<u64>) -> Vec<(RequestId, CancelOutcome)> {
+        self.cancel_where(|r| {
+            r.initiator.tid == tid
+                && r.mode == Mode::Synchronous
+                && r.waited.is_some()
+                && io_status.is_none_or(|a| a == r.io_status)
+        })
     }
 
     /// `NtCancelIoFileEx` (D258): request cancellation of the live requests
@@ -809,8 +944,10 @@ impl Requests {
                 report.event = true;
             }
             // FILE_SKIP_SET_EVENT_ON_HANDLE stops the file object's event
-            // only (D267 item 5).
-            if let Some(e) = file_signal(&r.file).filter(|_| !skips_file_event(&r.file)) {
+            // only (D267 item 5); a flush leaves it (D361).
+            if let Some(e) =
+                file_signal(&r.file).filter(|_| !skips_file_event(&r.file) && r.waited.is_none_or(|w| w.file_event))
+            {
                 n.set_event(e);
             }
             if let Some(apc) = r.apc {

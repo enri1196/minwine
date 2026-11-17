@@ -500,6 +500,8 @@ struct Entry {
     armed: Option<(Arc<sys::shm::SharedMap>, usize)>,
     /// The timer that may wake it (older timers are stale).
     timer: u64,
+    /// A flush (D361): its one operation is an `fdatasync`.
+    flush: bool,
 }
 
 /// The reactor thread's state.
@@ -736,6 +738,9 @@ impl Loop {
             let Operation::Write { data, .. } = job.operation else { unreachable!("a write") };
             return self.start_write(id, file, data);
         }
+        if matches!(job.operation, Operation::Flush) {
+            return self.start_flush(id, file);
+        }
         let stream = file.file.metadata().map(|m| !m.is_file()).unwrap_or(false);
         let file: Holder = file;
         let (write, offset, buf) = match job.operation {
@@ -744,6 +749,7 @@ impl Loop {
             Operation::Listen | Operation::Notify { .. } => unreachable!("completes on readiness"),
             Operation::Control { .. } => unreachable!("runs on the blocking executor (D302)"),
             Operation::KeyNotify => unreachable!("completed by the registry (D306)"),
+            Operation::Flush => unreachable!("started above"),
         };
         let offset = if stream { 0 } else { offset.and_then(|o| u64::try_from(o).ok()).unwrap_or(0) };
         let len = buf.len();
@@ -772,6 +778,7 @@ impl Loop {
                 backoff: WRITE_BACKOFF_FIRST,
                 armed: None,
                 timer: 0,
+                flush: false,
             },
         );
         match self.shared.config.hold {
@@ -783,6 +790,34 @@ impl Loop {
             }
             None => self.issue(raw),
         }
+    }
+
+    /// A flush (D361): one `fdatasync`, never held (D262 holds data).
+    fn start_flush(&mut self, id: RequestId, file: Arc<nt_layer::FileObject>) {
+        let raw = id.to_raw();
+        self.entries.insert(
+            raw,
+            Entry {
+                id,
+                file,
+                write: true,
+                stream: false,
+                offset: 0,
+                len: 0,
+                done: 0,
+                buf: None,
+                at: At::Data,
+                retries: 0,
+                cancelled: false,
+                ready: None,
+                pipe_write: None,
+                backoff: WRITE_BACKOFF_FIRST,
+                armed: None,
+                timer: 0,
+                flush: true,
+            },
+        );
+        self.issue(raw);
     }
 
     /// A readiness request (D284): it may be ready at once; otherwise a
@@ -815,6 +850,7 @@ impl Loop {
                 backoff: WRITE_BACKOFF_FIRST,
                 armed: None,
                 timer: 0,
+                flush: false,
             },
         );
         self.arm_ready(raw);
@@ -845,6 +881,7 @@ impl Loop {
                 backoff: WRITE_BACKOFF_FIRST,
                 armed: None,
                 timer: 0,
+                flush: false,
             },
         );
         let q = self.order.entry(key).or_default();
@@ -974,6 +1011,11 @@ impl Loop {
     /// Push the data operation for what is left of request `raw`.
     fn issue(&mut self, raw: u64) {
         let Some(e) = self.entries.get_mut(&raw) else { return };
+        if e.flush {
+            e.at = At::Data;
+            let fd = e.file.clone();
+            return self.push(user_data(KIND_DATA, raw), Op::Fsync { fd });
+        }
         let buf = e.buf.take().expect("the staging is not in flight");
         let (fd, offset, start) = (e.file.clone(), e.offset + if e.stream { 0 } else { e.done as u64 }, e.done);
         e.at = At::Data;
@@ -1086,6 +1128,24 @@ impl Loop {
         };
         e.buf = c.buf;
         let winding = self.winding;
+        if e.flush {
+            let stop = e.cancelled || winding;
+            match res {
+                0 => self.finish(raw, Ok((NtStatus::SUCCESS, 0))),
+                n if n == -codes::EINTR && !stop => {
+                    e.retries += 1;
+                    if e.retries > MAX_RETRIES {
+                        self.finish(raw, Err(NtStatus::IO_DEVICE_ERROR));
+                    } else {
+                        self.shared.stats.resubmitted.fetch_add(1, Ordering::Relaxed);
+                        self.issue(raw);
+                    }
+                }
+                n if n == -codes::EINTR || n == -codes::ECANCELED => self.finish_cancelled(raw),
+                n => self.finish(raw, Err(errno_status(-n))),
+            }
+            return;
+        }
         match res {
             n if n > 0 => {
                 e.done = (e.done + n as usize).min(e.len);
@@ -1157,7 +1217,8 @@ impl Loop {
                         | Operation::Listen
                         | Operation::Notify { .. }
                         | Operation::Control { .. }
-                        | Operation::KeyNotify => Vec::new(),
+                        | Operation::KeyNotify
+                        | Operation::Flush => Vec::new(),
                     };
                     let c = Completion { id: job.job.id, result: Err(NtStatus::IO_DEVICE_ERROR), staging };
                     self.shared.sink.complete(c);
@@ -1190,7 +1251,7 @@ impl Loop {
                     }
                     self.finish_cancelled(raw);
                 }
-                (KIND_RETRY, _) => self.finish_cancelled(raw),
+                (KIND_RETRY, _) | (KIND_DATA, Op::Fsync { .. }) => self.finish_cancelled(raw),
                 (KIND_POLL, _) => self.end_poll(raw, -codes::ECANCELED),
                 _ => {}
             }

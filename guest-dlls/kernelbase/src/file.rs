@@ -371,6 +371,18 @@ pub extern "system" fn CancelIo(h: u64) -> u32 {
     bool_of(imports::NtCancelIoFile(h, addr_of(&mut iosb)))
 }
 
+/// `BOOL CancelSynchronousIo(HANDLE hThread)`: through
+/// `NtCancelSynchronousIoFile` (D362): the synchronous request the thread
+/// waits in (a pipe read, `ConnectNamedPipe`, a directory change wait, a
+/// flush); FALSE with `ERROR_NOT_FOUND` when it waits in none. The handle
+/// needs `THREAD_TERMINATE`. A successful cancel is only a request: the
+/// operation may still complete.
+#[unsafe(no_mangle)]
+pub extern "system" fn CancelSynchronousIo(thread: u64) -> u32 {
+    let mut iosb = IoStatus::default();
+    bool_of(imports::NtCancelSynchronousIoFile(thread, 0, addr_of(&mut iosb)))
+}
+
 /// Query an information class into a stack buffer.
 pub(crate) fn query<const N: usize>(h: u64, class: u32) -> Result<[u64; N], u32> {
     let mut buf = [0u64; N];

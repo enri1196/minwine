@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-11
 - **Milestone:** M9
-- **Amended by:** D264
+- **Amended by:** D264, D362
 - **Superseded by:** —
 
 **Scope.** Task 11: `NtCreateFile` opens asynchronous file objects; the

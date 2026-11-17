@@ -202,12 +202,14 @@ pub mod id {
 }
 
 /// The io_uring opcodes Task 10's reactor requires (D218): name and check id.
-pub const REQUIRED_OPCODES: [(&str, &str); 5] = [
+pub const REQUIRED_OPCODES: [(&str, &str); 6] = [
     ("read", "io_uring.op.read"),
     ("write", "io_uring.op.write"),
     ("poll_add", "io_uring.op.poll_add"),
     ("timeout", "io_uring.op.timeout"),
     ("async_cancel", "io_uring.op.async_cancel"),
+    // D361: a flush on the reactor.
+    ("fsync", "io_uring.op.fsync"),
 ];
 
 /// The checks every M9 host needs (D216, D218).
@@ -219,6 +221,7 @@ pub const LINUX_CORE: &[&str] = &[
     "io_uring.op.poll_add",
     "io_uring.op.timeout",
     "io_uring.op.async_cancel",
+    "io_uring.op.fsync",
     id::PIDFD_OPEN,
     id::CLONE3,
     id::PIDFD_CHILD,
@@ -247,6 +250,7 @@ const GUI_CHECKS: &[&str] = &[
     "io_uring.op.poll_add",
     "io_uring.op.timeout",
     "io_uring.op.async_cancel",
+    "io_uring.op.fsync",
     id::PIDFD_OPEN,
     id::CLONE3,
     id::PIDFD_CHILD,
@@ -270,6 +274,7 @@ const AUDIO_CHECKS: &[&str] = &[
     "io_uring.op.poll_add",
     "io_uring.op.timeout",
     "io_uring.op.async_cancel",
+    "io_uring.op.fsync",
     id::PIDFD_OPEN,
     id::CLONE3,
     id::PIDFD_CHILD,

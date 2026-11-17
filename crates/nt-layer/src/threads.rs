@@ -186,6 +186,12 @@ fn thread_of(b: &NtLayer, ctx: &CallCtx, h: Handle, needed: u32) -> Result<Arc<T
     }
 }
 
+/// The id of the thread behind `h`, a thread of this process, if the
+/// handle grants `needed` (D362).
+pub(crate) fn tid_of(b: &NtLayer, ctx: &CallCtx, h: Handle, needed: u32) -> Result<u32, NtStatus> {
+    thread_of(b, ctx, h, needed).map(|t| t.tid)
+}
+
 pub(crate) fn register(
     b: &mut NtLayer,
     access: u32,

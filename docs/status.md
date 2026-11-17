@@ -32,6 +32,13 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   Windows' message order, compositor resizes and states taken as geometry
   work, WM_DPICHANGED, compositor fullscreen and per-process emulated
   display modes; a new `shcore.dll`. Activation and focus are Task 26's.
+- Cancelling synchronous I/O (D361, D362): a synchronous pipe read,
+  `ConnectNamedPipe`, a directory change wait and a file's flush wait on the
+  io_uring reactor once they would block, so `CancelSynchronousIo`,
+  `NtCancelSynchronousIoFile` and `CancelIoEx` from another thread reach
+  them. Regular-file reads and writes stay on the calling thread and are not
+  cancellable: moving them to the reactor measured 3 to 25 times slower
+  (D360). Not yet compared natively.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

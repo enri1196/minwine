@@ -8,13 +8,13 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 
 | DLL | total | tested | implemented | partial | stub | missing | unplanned | % tested |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| api-ms-win-core-* | 1671 | 460 | 100 | 241 | 2 | 868 | 0 | 27.5% |
+| api-ms-win-core-* | 1671 | 460 | 100 | 242 | 2 | 867 | 0 | 27.5% |
 | api-ms-win-crt-* | 2383 | 186 | 126 | 452 | 1 | 1618 | 0 | 7.8% |
-| kernel32.dll | 1669 | 469 | 115 | 119 | 2 | 964 | 0 | 28.1% |
-| ntdll.dll | 2522 | 392 | 28 | 167 | 0 | 1935 | 0 | 15.5% |
+| kernel32.dll | 1669 | 469 | 115 | 120 | 2 | 963 | 0 | 28.1% |
+| ntdll.dll | 2522 | 392 | 28 | 169 | 0 | 1933 | 0 | 15.5% |
 | ucrtbase.dll | 2387 | 186 | 126 | 452 | 1 | 1622 | 0 | 7.8% |
 | vcruntime140.dll | 71 | 12 | 1 | 4 | 0 | 54 | 0 | 16.9% |
-| **total** | 10703 | 1705 | 496 | 1435 | 6 | 7061 | 0 | 15.9% |
+| **total** | 10703 | 1705 | 496 | 1439 | 6 | 7057 | 0 | 15.9% |
 
 ### Core tier by target milestone
 
@@ -29,11 +29,11 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | M6 | 396 | 376 | 0 | 20 | 0 | 0 |
 | M7 | 151 | 68 | 35 | 48 | 0 | 0 |
 | M8 | 1678 | 397 | 253 | 1026 | 2 | 0 |
-| M9 | 290 | 4 | 0 | 0 | 0 | 286 |
+| M9 | 294 | 4 | 0 | 4 | 0 | 286 |
 | M10 | 0 | 0 | 0 | 0 | 0 | 0 |
 | M11 | 22 | 0 | 0 | 0 | 0 | 22 |
-| later | 6187 | 87 | 0 | 284 | 0 | 5816 |
-| wontfix | 955 | 4 | 8 | 6 | 0 | 937 |
+| later | 6185 | 87 | 0 | 284 | 0 | 5814 |
+| wontfix | 953 | 4 | 8 | 6 | 0 | 935 |
 
 ## Later tier
 
@@ -90,7 +90,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 
 ## NT syscalls (gateway table)
 
-115 of 473 NT syscalls of the target build (10.0.19045) have a number in `nt-types` (506 known across all x64 builds).
+116 of 473 NT syscalls of the target build (10.0.19045) have a number in `nt-types` (506 known across all x64 builds).
 
 | nr | syscall | class | argc |
 |---:|---|---|---:|
@@ -229,3 +229,4 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | 136 | NtQueryOpenSubKeysEx | Broker | 4 |
 | 137 | MinwineQueryKeySecurity | Broker | 5 |
 | 138 | MinwineSetKeySecurity | Broker | 3 |
+| 139 | NtCancelSynchronousIoFile | Broker | 3 |

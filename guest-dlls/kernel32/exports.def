@@ -21,6 +21,7 @@ CallNamedPipeA = kernelbase.CallNamedPipeA
 CallNamedPipeW = kernelbase.CallNamedPipeW
 CancelIo = kernelbase.CancelIo
 CancelIoEx = kernelbase.CancelIoEx
+CancelSynchronousIo = kernelbase.CancelSynchronousIo
 CancelThreadpoolIo = kernelbase.CancelThreadpoolIo
 CancelWaitableTimer = kernelbase.CancelWaitableTimer
 CloseConsoleHandle = kernelbase.CloseConsoleHandle

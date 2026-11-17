@@ -27,6 +27,7 @@ NtAlertThreadByThreadId
 NtAllocateVirtualMemory
 NtCancelIoFile
 NtCancelIoFileEx
+NtCancelSynchronousIoFile
 NtCancelTimer
 NtClearEvent
 NtClose
@@ -456,6 +457,7 @@ ZwAlertThreadByThreadId = NtAlertThreadByThreadId
 ZwAllocateVirtualMemory = NtAllocateVirtualMemory
 ZwCancelIoFile = NtCancelIoFile
 ZwCancelIoFileEx = NtCancelIoFileEx
+ZwCancelSynchronousIoFile = NtCancelSynchronousIoFile
 ZwCancelTimer = NtCancelTimer
 ZwClearEvent = NtClearEvent
 ZwClose = NtClose

@@ -206,6 +206,9 @@ pub enum Blocking {
     Remove(ports::RemoveOp),
     /// `FSCTL_PIPE_WAIT` (`WaitNamedPipeW`, D284).
     PipeWait(named::WaitOp),
+    /// A waited request already on the executor (a flush, D361): wait for
+    /// its completion.
+    IoWait(files::IoWait),
 }
 
 /// How a blocking call ended.
@@ -234,10 +237,21 @@ pub enum Finish {
 }
 
 impl Blocking {
-    /// Block. Takes no NT-layer lock.
+    /// Block. Takes no NT-layer lock; a waited request (D361) that must
+    /// wait goes to `hand_off`, which takes it ([`NtLayer::hand_off`]).
+    pub fn run_with(self, hand_off: &mut dyn FnMut(files::HandOff) -> files::IoWait) -> Unblocked {
+        match self {
+            Blocking::Io(op) => op.run_with(hand_off),
+            other => other.run(),
+        }
+    }
+
+    /// Block. Takes no NT-layer lock. A waited request (D361) needs
+    /// [`Blocking::run_with`].
     pub fn run(self) -> Unblocked {
         let r = match self {
             Blocking::Io(op) => return op.run(),
+            Blocking::IoWait(w) => return Unblocked::Io(w.run()),
             Blocking::Diagnostic(op) => {
                 op.run();
                 return Unblocked::Reply(NtReply::Status(NtStatus::SUCCESS));
@@ -654,7 +668,7 @@ impl NtLayer {
     pub fn handle(&mut self, ctx: &CallCtx, req: NtRequest) -> NtReply {
         match self.dispatch(ctx, req) {
             Handled::Reply(r) => r,
-            Handled::Block(b) => match b.run() {
+            Handled::Block(b) => match b.run_with(&mut |h| self.hand_off(ctx, h)) {
                 Unblocked::Reply(r) => r,
                 Unblocked::Retry(req) => self.handle(ctx, req),
                 Unblocked::Cancelled => NtReply::Status(NtStatus::THREAD_IS_TERMINATING),
@@ -704,13 +718,30 @@ impl NtLayer {
     /// returned (D257): published under this lock through `out` (guarded
     /// guest copies), in D255's order, then retired, unless a cancel of it
     /// is still outstanding. A stale or repeated completion is refused and
-    /// changes nothing.
+    /// changes nothing. A request its calling thread waits for (D361) is
+    /// not published here: the completion goes to that thread, which
+    /// publishes it ([`NtLayer::complete_io`]); the report then says
+    /// nothing was written.
     pub fn complete_request(
         &mut self,
         c: pending::Completion,
         out: &mut dyn pending::CopyOut,
     ) -> Result<pending::Report, pending::IoError> {
         let id = c.id;
+        if let Some(waiter) = self.pending.take_waiter(id) {
+            let status = match c.result {
+                Ok((s, _)) | Err(s) => s,
+            };
+            waiter.deliver(c);
+            return Ok(pending::Report {
+                status,
+                copy: pending::CopyOutcome::NotWritten,
+                suppressed: false,
+                event: false,
+                apc: None,
+                port: None,
+            });
+        }
         self.pending.complete(self.pipe_completion(c))?;
         let initiator = self.pending.get(id).map(pending::Request::initiator);
         let suppress = !initiator.is_some_and(|i| self.serves(i.tid));
@@ -808,6 +839,16 @@ impl NtLayer {
     /// event, not signalled.
     fn file_signal(&self) -> Result<sync::SyncObject, NtStatus> {
         sync::SyncBackend::create_event(&self.engine, true, false).map_err(|_| NtStatus::INSUFFICIENT_RESOURCES)
+    }
+
+    /// Give a waited request (D361) its calling thread could not complete
+    /// without waiting to the executor, under this lock. A thread no longer
+    /// served gets its request back cancelled.
+    pub fn hand_off(&mut self, ctx: &CallCtx, h: files::HandOff) -> files::IoWait {
+        if !self.serves(ctx.tid) {
+            return h.cancelled();
+        }
+        files::hand_off(self, h)
     }
 
     /// Submit a prepared request: its event is reset now (D255).
@@ -1021,7 +1062,13 @@ impl NtLayer {
                     Err(s) => Handled::Reply(NtReply::Status(s)),
                 };
             }
-            req @ NtRequest::FlushBuffersFile { .. } => {
+            req @ NtRequest::FlushBuffersFile { file, io_status } => {
+                // A file's flush waits on the executor (D361).
+                match files::prepare_flush(self, ctx, file, io_status) {
+                    Ok(Some(w)) => return Handled::Block(Blocking::IoWait(w)),
+                    Ok(None) => {}
+                    Err(s) => return Handled::Reply(NtReply::Status(s)),
+                }
                 return match files::prepare_io(self, req) {
                     Ok(op) => Handled::Block(Blocking::Io(op)),
                     Err(s) => Handled::Reply(NtReply::Status(s)),
@@ -1127,6 +1174,9 @@ impl NtLayer {
             }
             NtRequest::CancelIoFileEx { file, request, io_status } => files::cancel_io(self, file, request, io_status),
             NtRequest::CancelIoFile { file, io_status } => files::cancel_io_thread(self, ctx, file, io_status),
+            NtRequest::CancelSynchronousIoFile { thread, request, io_status } => {
+                files::cancel_synchronous_io(self, ctx, thread, request, io_status)
+            }
             NtRequest::CreateNamedPipeFile(cp) => pipes::create(self, cp),
             NtRequest::FsControlFile { file, notify, io_status, code, output, output_length, .. } => {
                 pipes::fs_control(self, file, notify, io_status, code, output, output_length)

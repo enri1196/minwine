@@ -264,6 +264,8 @@ syscalls! {
     // NtQuerySecurityObject's and NtSetSecurityObject's arguments.
     137 MinwineQueryKeySecurity     Broker  5;
     138 MinwineSetKeySecurity       Broker  3;
+    // Cancel the synchronous request a thread waits in (D362).
+    139 NtCancelSynchronousIoFile   Broker  3;
 }
 
 impl Sysno {
@@ -402,7 +404,10 @@ mod tests {
         assert_eq!(Sysno::NtNotifyChangeMultipleKeys.desc().argc, 12);
         assert_eq!(Sysno::from_raw(136), Some(Sysno::NtQueryOpenSubKeysEx));
         assert_eq!(Sysno::from_raw(138), Some(Sysno::MinwineSetKeySecurity));
-        assert_eq!(Sysno::from_raw(139), None);
+        // D362: appended after 138.
+        assert_eq!(Sysno::from_raw(139), Some(Sysno::NtCancelSynchronousIoFile));
+        assert_eq!(Sysno::NtCancelSynchronousIoFile.desc().argc, 3);
+        assert_eq!(Sysno::from_raw(140), None);
     }
 
     #[test]

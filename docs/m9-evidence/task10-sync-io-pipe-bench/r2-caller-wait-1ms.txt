@@ -1,0 +1,4 @@
+pipe-ping-pong   branch   median     4598.3 ns/op  min     4548.3  p95     4929.0  n=10
+pipe-ping-pong   master   median     5193.5 ns/op  min     4868.5  p95     5582.6  n=10
+pipe-stream      branch   median     1199.8 ns/op  min     1173.8  p95     1347.3  n=10
+pipe-stream      master   median     1198.9 ns/op  min     1175.9  p95     1236.7  n=10

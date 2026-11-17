@@ -1,0 +1,14 @@
+# D361, D362: cancelling synchronous I/O (CancelSynchronousIo,
+# NtCancelSynchronousIoFile) on a thread blocked in a synchronous pipe
+# read or ConnectNamedPipe, a thread handle without THREAD_TERMINATE, and
+# whether CancelIoEx or a close from another thread reaches such a read
+# (tests/guest-progs/m9_cancel_sync.c). Self-checking against the
+# documentation; what it leaves open is printed as observe lines: no
+# goldens. Wine has no CancelSynchronousIo for pipes worth comparing
+# (oracle = no). Native Windows evidence: not yet run.
+exe = m9_cancel_sync.exe
+since = M9
+oracle = no
+timeout-seconds = 120
+profiles = no-display native-windows
+release-profiles = no-display native-windows

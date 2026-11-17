@@ -2214,7 +2214,10 @@ plan ntdll.dll RtlCopyMappedMemory                                          M7
 plan ntdll.dll Rtl*Oem*|RtlUnicodeToOemN|RtlUpcaseUnicodeToOemN               M8
 # Moved from wontfix by D114: what CancelIoEx sits on.
 plan ntdll.dll NtCancelIoFileEx|ZwCancelIoFileEx                                M8
-plan ntdll.dll NtCancelIoFile|ZwCancelIoFile|NtCancelSynchronousIoFile|ZwCancelSynchronousIoFile|NtDeviceIoControlFile|ZwDeviceIoControlFile|NtFsControlFile|ZwFsControlFile|NtNotifyChangeDirectoryFile|ZwNotifyChangeDirectoryFile   later
+# D362: the synchronous request a thread waits in, moved from later on the
+# user's request (2026-11-17).
+plan ntdll.dll NtCancelSynchronousIoFile|ZwCancelSynchronousIoFile              M9
+plan ntdll.dll NtCancelIoFile|ZwCancelIoFile|NtDeviceIoControlFile|ZwDeviceIoControlFile|NtFsControlFile|ZwFsControlFile|NtNotifyChangeDirectoryFile|ZwNotifyChangeDirectoryFile   later
 plan ntdll.dll NtQueryEaFile|ZwQueryEaFile|NtSetEaFile|ZwSetEaFile|NtCreateNamedPipeFile|ZwCreateNamedPipeFile|NtCreateMailslotFile|ZwCreateMailslotFile|Nt*Profile|Zw*Profile   later
 # D170 approved scope: retained data section calls (Task 17).
 plan ntdll.dll NtCreateSection|ZwCreateSection|NtOpenSection|ZwOpenSection|NtMapViewOfSection|ZwMapViewOfSection|NtUnmapViewOfSection|ZwUnmapViewOfSection|NtFlushVirtualMemory|ZwFlushVirtualMemory   M8
@@ -2494,7 +2497,10 @@ plan kernel*.dll FindFirstStreamW|FindNextStreamW|CancelIoEx                   M
 # GUI, 16/32-bit, setting system state) and OS internals no console program
 # reaches (packaged apps, appcompat, enclaves, UMS, tape, TxF, firmware,
 # power, AWE, terminal server, WER internals).
-plan kernel*.dll QueueUserAPC*|CancelSynchronousIo|BindIoCompletionCallback|*IoRing*   wontfix
+# D362: CancelSynchronousIo, moved from wontfix on the user's request
+# (2026-11-17); the rule must come before the wontfix line below.
+plan kernel*.dll CancelSynchronousIo                                         M9
+plan kernel*.dll QueueUserAPC*|BindIoCompletionCallback|*IoRing*   wontfix
 plan kernel*.dll RegisterWaitForInputIdle|SetMessageWaitingIndicator|GetIntegratedDisplaySize|*VDM*|RegisterWow*|RaiseInvalid16BitExeError|BaseIsDosApplication|CmdBatNotification|UTRegister|UTUnRegister   wontfix
 plan kernel*.dll *Package*|*ApplicationUserModelId*|AppPolicy*|AppX*|GetStateFolder|GetSystemAppDataKey|OpenState*|CloseState|*Enclave*|*Ums*|*Tape*|*Transacted*   wontfix
 plan kernel*.dll Base*|Quirk*|Werp*|CeipIsOptedIn|*OOBE*|*Termsrv*|RegKrn*|NotifyMountMgr|InstallELAMCertificateInfo|IsNativeVhdBoot|CheckElevation*|CheckForReadOnlyResource*|LoadAppInitDlls|TokenBinding*   wontfix
